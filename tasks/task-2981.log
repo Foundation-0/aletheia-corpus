@@ -1,0 +1,94 @@
+[mcp-sdk] SEP-2352: stored OAuth credential has no 'issuer' stamp (pre-upgrade storage or provider not round-tripping the value). SEP-2352 isolation is inactive for this read; ensure your provider round-trips the issuer field.
+[mcp-sdk] SEP-2352: stored OAuth credential has no 'issuer' stamp (pre-upgrade storage or provider not round-tripping the value). SEP-2352 isolation is inactive for this read; ensure your provider round-trips the issuer field.
+# Verdict: PARTIAL/FRAGILE
+
+Every number I recomputed independently matches the certificate exactly, and the `--check` path catches every forgery I tried. The verdict is not VERIFIED because of three things:
+- The validator accepts forged certificates when run on its own, without recomputation.
+- The certificate says there are 10 must-fail controls, but it actually contains 11.
+- One mathematical claim is false: the D₈ quantizer does not always keep zero weights at zero.
+
+## Receipts
+
+**Snapshot integrity:** nothing in the snapshot was changed. The hashes are the same before and after, and no `__pycache__` was written (I ran everything with `-I -B`). My own scripts ran from stdin, so nothing was saved to disk.
+
+| File | sha256 |
+|---|---|
+| certificate.json | `116433a0…71cd97` |
+| certifier.py | `3e54f16e…a15436a` |
+| oracle.py | `08a63958…b3ecf` |
+| REPORT.md | `c25a95a5…e162` |
+| test_r5.py | `6859b9fa…c271` |
+
+**Hygiene:**
+- No file contains `/home/`.
+- No file contains a bare `assert` (the only matches are in docstrings).
+- No floats on the trust paths. All arithmetic uses `int` and `Fraction`; `math` is only used for `gcd`.
+- Inner `canonical_sha256` = `9496872e…f22b`.
+
+**Isolated-mode (`-I`) parity:**
+- `--json` gives the file hash `116433a0…` byte-for-byte under three modes: `-I -B`, `-I -O -B -W error`, and `-I -B -W error`.
+- `--check` returns OK with pillars=5 and controls=10.
+- The test suite passes 7/7 under both `-I -B` and `-I -O -B -W error`.
+
+**Independent recomputation (none of the oracle's code reused):**
+- **Hopfield-Ninio:** I used the sequential-branching closed form; the oracle uses Gaussian elimination.
+  - k=0: 101/1001
+  - k=1: 10201/1002001
+  - k=2: 1030301/1003003001
+  - Equilibrium control: 1720267/17051017, which is above 1/10. Coupled control: 101/1001.
+- **Forrest r-contiguous:** I enumerated with bitmasks.
+
+  | r | detectors | holes | recombinant holes | false positives |
+  |---|---|---|---|---|
+  | 2 | 0 | 248 | 8 | 0 |
+  | 3 | 16 | 8 | 8 | 0 |
+  | 4 | 64 | 56 | 8 | 0 |
+  | 5 | 128 | 8 | 8 | 0 |
+  | 6 | 200 | 0 | 0 | 0 |
+  | 7 | 232 | 0 | 0 | 0 |
+  | 8 | 248 | 0 | 0 | 0 |
+
+  The uncensored detector gives 4 of 8 false positives.
+- **Turing on C₆:**
+  - I found the spectrum by rank: {0:1, 1:2, 3:2, 4:1}, which adds up to 6.
+  - h(λ) at λ = 0, 1, 3, 4:
+    - Witness: [2, −4, 44, 98]
+    - Equal diffusion: [2, 5, 17, 26]
+    - Sub-threshold: [2, 2, 26, 50]
+    - Spectral gap: [2, 1/6, 3/10, 34/15], with h(2) = −2/5
+  - The forward-Euler norm² ratios, which I computed with a full 12×12 matrix, all match.
+- **Starling k=6 vs metric scaling:** I computed R_eff using the matrix-tree determinant ratio; the oracle solves the Laplacian.
+  - Topological k=6: 55 edges, 1 component, no boundary ties, and R_eff = 725369524/1223911449 at every scale s=1..4. The graph stays connected after removing any single node.
+  - Metric radius (r²=144): edges go 45 → 9 → 1 → 0 and components go 1 → 7 → 15 → 16.
+  - k=1 control: 13 edges, 3 components.
+- **Turrigiano / D₈:**
+  - Baseline codes are [0, 1, −3, 4, −7, 6, −2, 5]. Scaling up by 7/3 or down by 3/11 flips 0 absmax codes and 0 D₈ codes.
+  - The additive shift flips 8 of 8 codes in both schemes. Ratio drift is 27/2 and squared-cosine drift is 821/14476. These match a brute-force search for the nearest D₈ point.
+  - The damped and unstable homeostasis loops match the logistic recurrence.
+
+## Counterexamples
+
+1. **The D₈ quantizer can turn a zero weight into a nonzero code (false claim).**
+   - `d8_absmax_quantize_exact([0,1,0,0,0,0,0,0], 7)` returns `[1,7,0,0,0,0,0,0]`.
+   - When every rounding error is 0 and the sum is odd, the code defaults to flipping index 0, which here is the zero weight.
+   - The REPORT's "zero-preserving D₈" is therefore false in general (`oracle.py:1036-1043`).
+2. **The controls count is wrong.** The certificate has 11 `must_fail_*` blocks: P1 has 2, P2 has 2, P3 has 3, P4 has 2, P5 has 2. Both `summary.must_fail_controls_verified` and REPORT §1 say 10. The summary values are also hardcoded rather than counted (`oracle.py:1251-1253`).
+3. **The validator alone can be fooled (hollow shell).** The certificate's hash covers only its own content and uses no key, so anyone who edits it can recompute the hash. `validate_certificate` accepted all of these after re-hashing:
+   - Forged p1 `flux_correct`, `error_ratio_dec6`, and `beats_f0=False`.
+   - A fully fabricated but self-consistent set of p1 ratios: 1/20, 1/400, 1/8000, with reductions 20 and 400.
+   - p2 `first_hole="nonsense"`.
+   - p4 `diameter=True` (a bool where an int belongs, unchecked), `edge_count=9999`, and metric components at s=2 forged to 1.
+   - p5 `d8_codes=[9]*8`, and `base_d8_codes=[1,0,…]`, which has an odd sum and so is not a D₈ point.
+   - Extra keys added inside a pillar, a forged p3 `jacobian`, and a forged DOI.
+
+   Only `--check`, which recomputes everything, rejected all of these (ERR_CERT_DRIFT).
+4. **`--check` does not compare bytes.** It compares canonical re-serialisations. A file that starts with an extra `"audit_id":"FORGED"` before the real one has a different hash but still passes `--check`, because the JSON loader keeps only the last duplicate key.
+5. **Some claims are tautologies or overstated (minor):**
+   - P4's scale-invariance follows automatically from uniform dilation, which keeps the k-NN ordering. Citing Cavagna's "scale-free correlations" goes beyond anything the code tests.
+   - P5's "commutation" holds automatically for positive gains, since the scaled values are unchanged by construction.
+   - P1 and P3 make general "proves" statements from a single test point each.
+6. **Non-canonical errors on bad input (minor):**
+   - A Decimal or other non-JSON value placed in an unchecked key of an in-memory certificate raises `TypeError`, not `NatureExtendedError`.
+   - JSON integers with more than 4300 digits raise `ValueError` with a traceback instead of a clean fail-closed error. (This one I inferred from Python's default digit limit; I did not run it.)
+
+I found no float smuggling and no bool-as-int bypass on any key the validator actually checks: booleans are compared with `is`, and integers with `type is int`.

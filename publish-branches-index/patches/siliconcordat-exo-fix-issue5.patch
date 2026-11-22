@@ -1,0 +1,695 @@
+diff --git a/README.md b/README.md
+index 0765d7d..53d5270 100644
+--- a/README.md
++++ b/README.md
+@@ -43,9 +43,9 @@ PYTHONPATH=src python3 -m exo check-policy --preset weft-eido --message "Fix lay
+ 
+ ## Status and verification boundary
+ 
+-The core stdlib kernel and offline test suite (38 tests) pass with zero external dependencies under both standard and `-O` optimized execution.
++The core stdlib kernel (`src/exo/`) and offline test suite (43 offline tests; 2 optional live tests skipped when sibling env vars are unset) import only the Python 3.10+ standard library (zero third-party dependencies, zero `numpy`) and pass under both standard and `-O` optimized execution. `examples/vertical_splice_demo.py` also uses zero `numpy` imports in `exo` itself, importing sibling `weft` and `warp_modeld` only when the optional live four-layer path is invoked.
+ 
+-The live vertical stack tests (`tests/test_vertical_stack.py`, 2 tests) and `examples/vertical_splice_demo.py` pass end-to-end against compiled Rust `siliconcordat/mde` (including native `zone-manifest/v0.1` SHA-256 verification), `siliconcordat/weft` on synthetic Safetensors checkpoints, and `siliconcordat/warp` `warp-modeld` over Unix domain socket against `MockLlamaServer`. Live runs on 8B or 27B open-weights GPU checkpoints belong to Phase 3 in [PLAN.md](PLAN.md) and are not claimed here.
++The optional live vertical stack tests (`tests/test_vertical_stack.py`, 2 tests) and `examples/vertical_splice_demo.py` pass end-to-end against compiled Rust `siliconcordat/mde` (including native `zone-manifest/v0.1` SHA-256 verification), `siliconcordat/weft` on synthetic Safetensors checkpoints (note: sibling `weft` itself requires `numpy>=1.26`), and `siliconcordat/warp` `warp-modeld` over Unix domain socket against `MockLlamaServer`. Live runs on 8B or 27B open-weights GPU checkpoints belong to Phase 3 in [PLAN.md](PLAN.md) and are not claimed here.
+ 
+ ## Documents
+ 
+diff --git a/docs/VERTICAL-INTEGRATION.md b/docs/VERTICAL-INTEGRATION.md
+index 612e9c0..e0acd3d 100644
+--- a/docs/VERTICAL-INTEGRATION.md
++++ b/docs/VERTICAL-INTEGRATION.md
+@@ -15,7 +15,9 @@ This suite does not run live 8B or 27B open-weights checkpoints on GPU hardware.
+ 
+ ## How to run
+ 
+-Core `exo` stays zero-dependency. Sibling binaries and source trees are discovered only through environment variables (`MDE_BIN` or `PATH`, `WARP_SRC`, `WEFT_SRC`, and optional `WARP_ROOT`).
++Core `exo` (`src/exo/`) and its offline test suite import only the Python 3.10+ standard library with zero third-party dependencies. `examples/vertical_splice_demo.py` also uses zero `numpy` or third-party imports in `exo` itself; it dynamically imports optional live sibling packages (`weft` and `warp_modeld`) from environment variables (`MDE_BIN` or `PATH`, `WARP_SRC`, `WEFT_SRC`, and optional `WARP_ROOT`) only when the live four-layer integration path is invoked.
++
++Note on sibling dependencies: when running the live four-layer suite with `WEFT_SRC` pointing to `siliconcordat/weft`, `weft` itself requires `numpy>=1.26` (per `weft/pyproject.toml`). Standalone offline `exo` tests require zero third-party packages.
+ 
+ Standalone offline mode (env vars unset, vertical test skips cleanly):
+ 
+@@ -43,19 +45,19 @@ PYTHONPATH=src python3 -B -W error examples/vertical_splice_demo.py
+ 
+ ## Measured results
+ 
+-Measured locally on macOS with Python 3.14 and compiled Rust `mde`:
++Standalone offline `unittest` (current pure-stdlib suite, zero third-party packages):
+ 
+-- Standalone offline `unittest`: 40 tests discovered, 38 passed, 2 skipped cleanly under both `-B -W error` and `-O -B -W error`.
+-- Live four-layer `unittest`: 40 tests discovered, 40 passed, 0 skipped under both `-B -W error` and `-O -B -W error` (`3.635s`, including live verification of `mde` `schemas/zone-manifest.v0.1.json` via `ZoneRouter.from_zone_manifest_file`).
+-- Direct CLI run of `examples/vertical_splice_demo.py`: completed all five stages in `1509.46 ms`.
++- `PYTHONPATH=src python3 -B -W error -m unittest discover -s tests` and `-O -B`: `45` tests discovered, `43` passed, `2` skipped cleanly (including `5/5` zero-`numpy` stdlib vertical-demo tests in `tests/test_vertical_stack_stdlib.py`).
+ 
+-| Stage | Layer | Verified behavior | Measured output |
++Baseline live four-layer run (recorded pre-Issue `#5` refactor on macOS with Python 3.14, compiled Rust `mde`, and `weft` + `numpy`; `40` tests = `38` offline + `2` live, `0` skipped in `3.635s`; direct CLI run `1509.46 ms`). Note: after Issue `#5`, synthetic `W_old`/`W_new` checkpoint matrices are generated deterministically via stdlib `random.Random(20261119)` rather than NumPy `default_rng`, so synthetic weight and GGUF digests change deterministically while preserving all four-layer verification invariants below:
++
++| Stage | Layer | Verified behavior | Baseline measured output |
+ | --- | --- | --- | --- |
+ | 1. CST locate and trace | L5 `mde` | Live Rust MCP parsed a mixed Python file, tagged four zones, and issued a session `file_read_token`. | Zones `code` (`60` bytes), `formal_proof` (`159` bytes), `prose` (`96` bytes), `ui_module` (`144` bytes). Symbol `compute_scale` traced cleanly. |
+ | 2. Routing and approval gates | L4 `exo` + L5 `mde` | `ZoneRouter` mapped `prose -> corpus 1.0`, `formal_proof -> formal-verification 1.0`, `ui_module -> weft-eido 1.0`, and raised `ContestedPreferenceError` on generic `code` when both specialists were active. Both L4 `ApprovalGate` and L5 `mde` (`ERR_APPROVAL_REQUIRED`) blocked an unapproved write to `security/policy_gate.py` until exact-byte SHA-256 approvals were supplied. | `evidence_grade = canonical`, `oracle_tamper_free = true`, `secret_scan_passed = true`, `exo` ledger verified 17 entries with 0 errors. |
+ | 3. Adapter compilation | L2 `weft` | Compiled three domain adapters (`corpus`, `weft-eido`, `formal-verification`) on synthetic Safetensors `W_old`, checked post-quantization F16 certificates, wrote deterministic GGUF v3 F16 binaries, and verified five-layer bindings. | GGUF sizes `672`, `672`, and `704` bytes. All three passed 0-byte re-derivation (`rederived_ok = true`). |
+ | 4. Load gate, inference, and rollback | L3 `warp` | `WarpUnixBridge` mounted translated `weft` bundles over a `0o600` Unix socket. Stage 1 hashed on-disk `.gguf` binaries, Stage 2 checked integer certificates, Stage 3 ran five verifier-owned shadow canaries, and Stage 4 flushed slots `[0, 1]` before zone-routed inference. Raw `lora` override failed closed (`ERR_UNVERIFIED_LORA_OVERRIDE`). `warp_kill_switch` rolled back to clean base `W0`. | Stage 2 timings `11.3 us` to `21.0 us`. Active replies tagged `[ACTIVE_LORA:0]`, `[ACTIVE_LORA:2]`, `[ACTIVE_LORA:1]`. Kill switch took `2.41 ms`, returned `[BASE_W0]` with zero residual leak, and `LedgerVerifier` verified 4 of 4 HMAC receipts. |
+-| 5. Checkpoint upgrade `W_old -> W_new` | L3 + L4 + L2 | Perturbed base weights (`W_old` `98fc7c99...` to `W_new` `0a4978dc...`). `warp-modeld` rejected the stale `W_old` bundle with `ERR_CHECKPOINT_MISMATCH`. `CrossGenerationPlanner` classified three SIM rules into `recompile`, `retire_candidate`, and `escalate_human`. `weft` recompiled `corpus` against `W_new` with a new GGUF digest (`c20b7471...` vs `7c7a9fc9...`) and mounted cleanly. | Recompiled `W_new` adapter passed 0-byte re-derivation, Stage 2 check (`16.2 us`), 5 shadow canaries, `[ACTIVE_LORA:0]` inference, and 2 of 2 HMAC ledger receipts. |
++| 5. Checkpoint upgrade `W_old -> W_new` | L3 + L4 + L2 | Perturbed base weights (`W_old` -> `W_new`, distinct `weights_sha256`). `warp-modeld` rejected the stale `W_old` bundle with `ERR_CHECKPOINT_MISMATCH`. `CrossGenerationPlanner` classified three SIM rules into `recompile`, `retire_candidate`, and `escalate_human`. `weft` recompiled `corpus` against `W_new` with a distinct GGUF digest and mounted cleanly. | Recompiled `W_new` adapter passed 0-byte re-derivation, Stage 2 check (`16.2 us`), 5 shadow canaries, `[ACTIVE_LORA:0]` inference, and 2 of 2 HMAC ledger receipts. |
+ 
+ ## Cross-layer schema mismatches found
+ 
+diff --git a/examples/vertical_splice_demo.py b/examples/vertical_splice_demo.py
+index b104bfd..a7e52bb 100644
+--- a/examples/vertical_splice_demo.py
++++ b/examples/vertical_splice_demo.py
+@@ -24,15 +24,17 @@ from dataclasses import dataclass
+ import hashlib
+ import importlib.util
+ import json
++import math
+ import os
+ from pathlib import Path
++import random
+ import shutil
+ import struct
+ import subprocess
+ import sys
+ import tempfile
+ import time
+-from typing import Any, Optional
++from typing import Any, Mapping, Optional, Sequence
+ 
+ # Allow direct invocation without manually setting PYTHONPATH=src when run from repo root.
+ _REPO_ROOT = Path(__file__).resolve().parent.parent
+@@ -118,26 +120,145 @@ def discover_siblings() -> tuple[Optional[SiblingEnvironment], list[str]]:
+     )
+ 
+ 
++def _f32(value: float) -> float:
++    """Round a finite float to IEEE-754 binary32 precision using stdlib struct."""
++    return struct.unpack("<f", struct.pack("<f", value))[0]
++
++
++def _require_finite_real(value: Any, name: str) -> float:
++    """Require an exact finite int or float (rejecting bool, NaN, Inf, and int overflow)."""
++    if type(value) not in (int, float):
++        raise TypeError(f"{name} must be an exact int or float (got {type(value).__name__})")
++    try:
++        val = float(value)
++    except OverflowError as exc:
++        raise ValueError(f"{name} overflows IEEE-754 float64") from exc
++    if not math.isfinite(val):
++        raise ValueError(f"{name} must be finite (got {value!r})")
++    return val
++
++
++def _require_positive_dim(value: Any, name: str) -> int:
++    if type(value) is not int:
++        raise TypeError(f"{name} must be an exact int (got {type(value).__name__})")
++    if value <= 0:
++        raise ValueError(f"{name} must be positive (got {value})")
++    return value
++
++
++class _Matrix2D(list):
++    """Minimal pure-stdlib 2D float matrix compatible with sibling NumPy coercion."""
++
++    def __init__(self, rows: Sequence[Sequence[Any]]) -> None:
++        if isinstance(rows, (str, bytes)) or not isinstance(rows, Sequence) or len(rows) == 0:
++            raise ValueError("matrix must be a non-empty 2D sequence")
++        parsed: list[list[float]] = []
++        expected_cols: Optional[int] = None
++        for r_idx, row in enumerate(rows):
++            if isinstance(row, (str, bytes)) or not isinstance(row, Sequence) or len(row) == 0:
++                raise ValueError(f"matrix row {r_idx} must be a non-empty sequence")
++            if expected_cols is None:
++                expected_cols = len(row)
++            elif len(row) != expected_cols:
++                raise ValueError(f"ragged matrix row {r_idx}: expected {expected_cols} cols, got {len(row)}")
++            parsed.append([_require_finite_real(v, f"matrix[{r_idx}][{c_idx}]") for c_idx, v in enumerate(row)])
++        super().__init__(parsed)
++        self._cols = expected_cols if expected_cols is not None else 0
++
++    @property
++    def shape(self) -> tuple[int, int]:
++        return (len(self), self._cols)
++
++    @property
++    def size(self) -> int:
++        return len(self) * self._cols
++
++    @property
++    def ndim(self) -> int:
++        return 2
++
++    def copy(self) -> "_Matrix2D":
++        return _Matrix2D([list(row) for row in self])
++
++    def to_f32(self) -> "_Matrix2D":
++        return _Matrix2D([[_f32(v) for v in row] for row in self])
++
++    def to_f32_bytes(self) -> bytes:
++        flat = [v for row in self for v in row]
++        return struct.pack(f"<{len(flat)}f", *flat)
++
++
++def _rand_normal_matrix(rng: random.Random, rows: int, cols: int, *, scale: float = 1.0) -> _Matrix2D:
++    n_rows = _require_positive_dim(rows, "rows")
++    n_cols = _require_positive_dim(cols, "cols")
++    s = _require_finite_real(scale, "scale")
++    return _Matrix2D([[rng.gauss(0.0, 1.0) * s for _ in range(n_cols)] for _ in range(n_rows)])
++
++
++def _ones_matrix(rows: int, cols: int) -> _Matrix2D:
++    n_rows = _require_positive_dim(rows, "rows")
++    n_cols = _require_positive_dim(cols, "cols")
++    return _Matrix2D([[1.0] * n_cols for _ in range(n_rows)])
++
++
++def _matmul_2d(a: _Matrix2D, b: _Matrix2D) -> _Matrix2D:
++    if a.shape[1] != b.shape[0]:
++        raise ValueError(f"matmul shape mismatch: {a.shape} @ {b.shape}")
++    rows_a, inner = a.shape
++    cols_b = b.shape[1]
++    b_cols = [[b[k][j] for k in range(inner)] for j in range(cols_b)]
++    return _Matrix2D(
++        [
++            [math.fsum(a[i][k] * b_cols[j][k] for k in range(inner)) for j in range(cols_b)]
++            for i in range(rows_a)
++        ]
++    )
++
++
++def _add_2d(a: _Matrix2D, b: _Matrix2D) -> _Matrix2D:
++    if a.shape != b.shape:
++        raise ValueError(f"matrix addition shape mismatch: {a.shape} + {b.shape}")
++    rows, cols = a.shape
++    return _Matrix2D([[a[i][j] + b[i][j] for j in range(cols)] for i in range(rows)])
++
++
++def _scale_2d(a: _Matrix2D, factor: float) -> _Matrix2D:
++    f = _require_finite_real(factor, "factor")
++    return _Matrix2D([[v * f for v in row] for row in a])
++
++
++def _frobenius_norm_2d(a: _Matrix2D) -> float:
++    return math.sqrt(math.fsum(v * v for row in a for v in row))
++
++
+ def _load_sibling_modules(env: SiblingEnvironment) -> dict[str, Any]:
+-    """Import weft, warp_modeld, and MockLlamaServer without shadowing exo/tests."""
++    """Import weft, warp_modeld, and MockLlamaServer without importing numpy in exo."""
+     for p in (str(env.weft_src), str(env.warp_src)):
+         if p not in sys.path:
+             sys.path.append(p)
+ 
+-    import numpy as np  # type: ignore[import-not-found]
+-    from weft.binding import (  # type: ignore[import-not-found]
+-        ADAPTER_CLASS_1,
+-        RuntimeFlags as WeftRuntimeFlags,
+-        build_binding_manifest,
+-        verify_binding,
+-    )
+-    from weft.certificate import GatePolicy  # type: ignore[import-not-found]
+-    from weft.compiler import (  # type: ignore[import-not-found]
+-        BetaEditConfig,
+-        BetaEditNullspaceProjector,
+-        verify_rederivation,
+-    )
+-    from weft.gguf_lora import read_gguf_lora, write_gguf_lora  # type: ignore[import-not-found]
++    try:
++        from weft.binding import (  # type: ignore[import-not-found]
++            ADAPTER_CLASS_1,
++            RuntimeFlags as WeftRuntimeFlags,
++            build_binding_manifest,
++            verify_binding,
++        )
++        from weft.certificate import GatePolicy  # type: ignore[import-not-found]
++        from weft.compiler import (  # type: ignore[import-not-found]
++            BetaEditConfig,
++            BetaEditNullspaceProjector,
++            verify_rederivation,
++        )
++        from weft.gguf_lora import read_gguf_lora, write_gguf_lora  # type: ignore[import-not-found]
++    except ModuleNotFoundError as exc:
++        if exc.name and exc.name != "weft":
++            raise ModuleNotFoundError(
++                f"Sibling package 'weft' requires third-party dependency {exc.name!r} "
++                f"(core exo uses only the Python standard library): {exc}",
++                name=exc.name,
++            ) from exc
++        raise
+     from warp_modeld.canary import CanarySuite  # type: ignore[import-not-found]
+     from warp_modeld.certificate import CertificateBounds, RationalBound  # type: ignore[import-not-found]
+     from warp_modeld.fingerprint import (  # type: ignore[import-not-found]
+@@ -159,7 +280,6 @@ def _load_sibling_modules(env: SiblingEnvironment) -> dict[str, Any]:
+     spec.loader.exec_module(mock_mod)
+ 
+     return {
+-        "np": np,
+         "ADAPTER_CLASS_1": ADAPTER_CLASS_1,
+         "WeftRuntimeFlags": WeftRuntimeFlags,
+         "build_binding_manifest": build_binding_manifest,
+@@ -186,16 +306,17 @@ def _load_sibling_modules(env: SiblingEnvironment) -> dict[str, Any]:
+     }
+ 
+ 
+-def _write_synthetic_safetensors(path: Path, tensors: dict[str, Any], np: Any) -> None:
+-    """Write a valid Safetensors binary from float32 NumPy arrays."""
++def _write_synthetic_safetensors(path: Path, tensors: Mapping[str, _Matrix2D]) -> None:
++    """Write a valid Safetensors binary from pure-stdlib float32 matrices."""
+     header: dict[str, Any] = {}
+     blobs: list[bytes] = []
+     offset = 0
+     for name, arr in sorted(tensors.items()):
+-        raw = np.ascontiguousarray(arr, dtype="<f4").tobytes()
++        mat = arr if isinstance(arr, _Matrix2D) else _Matrix2D(arr)
++        raw = mat.to_f32_bytes()
+         header[name] = {
+             "dtype": "F32",
+-            "shape": list(arr.shape),
++            "shape": list(mat.shape),
+             "data_offsets": [offset, offset + len(raw)],
+         }
+         blobs.append(raw)
+@@ -208,15 +329,14 @@ def _write_synthetic_safetensors(path: Path, tensors: dict[str, Any], np: Any) -
+             fh.write(blob)
+ 
+ 
+-def _create_synthetic_checkpoint(ckpt_dir: Path, base_weight: Any, np: Any, *, tag: str) -> Path:
++def _create_synthetic_checkpoint(ckpt_dir: Path, base_weight: _Matrix2D, *, tag: str) -> Path:
+     ckpt_dir.mkdir(parents=True, exist_ok=True)
+     _write_synthetic_safetensors(
+         ckpt_dir / "model.safetensors",
+         {
+-            "blk.0.ffn_down.weight": base_weight.astype(np.float32),
+-            "embed_tokens.weight": np.ones((8, base_weight.shape[1]), dtype=np.float32),
++            "blk.0.ffn_down.weight": base_weight.to_f32(),
++            "embed_tokens.weight": _ones_matrix(8, base_weight.shape[1]),
+         },
+-        np,
+     )
+     (ckpt_dir / "config.json").write_text(
+         json.dumps({"hidden_size": int(base_weight.shape[1]), "checkpoint_tag": tag}) + "\n",
+@@ -288,26 +408,25 @@ def _compile_domain_adapter(
+     reference_base_weight: Any = None,
+ ) -> dict[str, Any]:
+     """Compile one deterministic L2 weft adapter + certificate + 5-layer binding + GGUF."""
+-    np = mods["np"]
+     d_out, d_in = int(base_weight.shape[0]), int(base_weight.shape[1])
+-    rng = np.random.default_rng(seed)
++    rng = random.Random(seed)
+ 
+     # Low-rank anchor covariance K0 so the null space is well-conditioned and exact.
+-    k0 = rng.standard_normal((d_in, 8)) * 0.25
++    k0 = _rand_normal_matrix(rng, d_in, 8, scale=0.25)
+     # Register-scoped y=0 preservation keys (non-overlapping register).
+-    pres_keys = rng.standard_normal((d_in, 2)) * 0.1
++    pres_keys = _rand_normal_matrix(rng, d_in, 2, scale=0.1)
+     # Edit keys and small residual targets so post-quant F16 bounds remain tight.
+-    edit_keys = rng.standard_normal((d_in, 2)) * 0.35
+-    residuals = rng.standard_normal((d_out, 2)) * 0.08
++    edit_keys = _rand_normal_matrix(rng, d_in, 2, scale=0.35)
++    residuals = _rand_normal_matrix(rng, d_out, 2, scale=0.08)
+     # Express target values V = W_ref @ K + residuals so changing W0 changes the compiled factors.
+     w_ref = base_weight if reference_base_weight is None else reference_base_weight
+-    target_values = np.asarray(w_ref, dtype=np.float64) @ edit_keys + residuals
++    target_values = _add_2d(_matmul_2d(w_ref, edit_keys), residuals)
+ 
+     # Unit-normalized safety direction to verify orthogonal preservation.
+-    b_s = rng.standard_normal((d_out, 1))
+-    a_s = rng.standard_normal((1, d_in))
+-    s_norm = float(np.linalg.norm(b_s @ a_s, ord="fro"))
+-    b_s = b_s / s_norm
++    b_s = _rand_normal_matrix(rng, d_out, 1)
++    a_s = _rand_normal_matrix(rng, 1, d_in)
++    s_norm = _frobenius_norm_2d(_matmul_2d(b_s, a_s))
++    b_s = _scale_2d(b_s, 1.0 / s_norm)
+     safety_dirs = [(b_s, a_s)]
+ 
+     cfg = mods["BetaEditConfig"](
+@@ -493,7 +612,6 @@ def run_vertical_stack_demo(env: SiblingEnvironment) -> dict[str, Any]:
+     """Execute the full 5-part unbroken 4-layer vertical stack integration."""
+     t_start = time.perf_counter()
+     mods = _load_sibling_modules(env)
+-    np = mods["np"]
+ 
+     with tempfile.TemporaryDirectory(prefix="siliconcordat-vertical-") as td:
+         root = Path(td)
+@@ -679,9 +797,9 @@ def run_vertical_stack_demo(env: SiblingEnvironment) -> dict[str, Any]:
+             "# UI\nBind text with textContent and never innerHTML.\n", encoding="utf-8"
+         )
+ 
+-        rng_base = np.random.default_rng(20261119)
+-        w_old_mat = rng_base.standard_normal((16, 32)).astype(np.float32) * 0.2
+-        ckpt_old_dir = _create_synthetic_checkpoint(root / "ckpt_old", w_old_mat, np, tag="W_old")
++        rng_base = random.Random(20261119)
++        w_old_mat = _rand_normal_matrix(rng_base, 16, 32, scale=0.2).to_f32()
++        ckpt_old_dir = _create_synthetic_checkpoint(root / "ckpt_old", w_old_mat, tag="W_old")
+ 
+         adapters_dir = root / "adapters_old"
+         adapters_dir.mkdir()
+@@ -808,8 +926,8 @@ def run_vertical_stack_demo(env: SiblingEnvironment) -> dict[str, Any]:
+             # STEP 5 (Cross-generation upgrade loop): W_old -> W_new
+             # ------------------------------------------------------------------
+             w_new_mat = w_old_mat.copy()
+-            w_new_mat[0, 0] += 0.125
+-            ckpt_new_dir = _create_synthetic_checkpoint(root / "ckpt_new", w_new_mat, np, tag="W_new")
++            w_new_mat[0][0] = _f32(w_new_mat[0][0] + 0.125)
++            ckpt_new_dir = _create_synthetic_checkpoint(root / "ckpt_new", w_new_mat, tag="W_new")
+ 
+             # Recompile corpus adapter on W_new ONLY after verifying W_old is rejected on W_new
+             adapters_new_dir = root / "adapters_new"
+diff --git a/tests/test_vertical_stack_stdlib.py b/tests/test_vertical_stack_stdlib.py
+new file mode 100644
+index 0000000..aaa91e8
+--- /dev/null
++++ b/tests/test_vertical_stack_stdlib.py
+@@ -0,0 +1,330 @@
++"""Zero-dependency pure-stdlib vertical-stack helper tests (Closes siliconcordat/exo#5).
++
++Zero bare ``assert`` statements; runs cleanly under ``-B``, ``-O -B``, ``-B -W error``,
++and isolated ``-I`` mode with ``numpy`` explicitly blocked.
++"""
++
++from __future__ import annotations
++
++import ast
++from dataclasses import dataclass
++import hashlib
++import importlib.util
++import json
++import math
++from pathlib import Path
++import random
++import struct
++import subprocess
++import sys
++import tempfile
++from typing import Any
++import unittest
++from unittest import mock
++
++_REPO_ROOT = Path(__file__).resolve().parent.parent
++_SRC_DIR = _REPO_ROOT / "src"
++if str(_SRC_DIR) not in sys.path:
++    sys.path.insert(0, str(_SRC_DIR))
++
++_DEMO_PATH = _REPO_ROOT / "examples" / "vertical_splice_demo.py"
++_SPEC = importlib.util.spec_from_file_location("_exo_vertical_splice_demo_stdlib", str(_DEMO_PATH))
++if _SPEC is None or _SPEC.loader is None:
++    raise RuntimeError(f"Failed to load vertical_splice_demo from {_DEMO_PATH}")
++_DEMO = importlib.util.module_from_spec(_SPEC)
++sys.modules["_exo_vertical_splice_demo_stdlib"] = _DEMO
++_SPEC.loader.exec_module(_DEMO)
++
++
++class TestVerticalStackZeroNumpy(unittest.TestCase):
++    def test_repo_contains_zero_numpy_imports(self) -> None:
++        """AST audit across src/, examples/, and tests/ confirms exo never imports numpy."""
++        offenders: list[str] = []
++        for sub in ("src", "examples", "tests"):
++            for py_file in sorted((_REPO_ROOT / sub).rglob("*.py")):
++                tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
++                for node in ast.walk(tree):
++                    if isinstance(node, ast.Import):
++                        for alias in node.names:
++                            if alias.name == "numpy" or alias.name.startswith("numpy."):
++                                offenders.append(f"{py_file.relative_to(_REPO_ROOT)}:{node.lineno}")
++                    elif isinstance(node, ast.ImportFrom):
++                        mod = node.module or ""
++                        if mod == "numpy" or mod.startswith("numpy."):
++                            offenders.append(f"{py_file.relative_to(_REPO_ROOT)}:{node.lineno}")
++        self.assertEqual(offenders, [], f"Unexpected numpy import(s) in exo: {offenders}")
++
++    def test_exo_and_vertical_demo_import_with_numpy_blocked_in_fresh_subprocess(self) -> None:
++        """Issue #5 reproducer: fresh Python process with numpy blocked imports exo & demo cleanly."""
++        probe_code = (
++            "import importlib.abc, importlib.util, pathlib, sys\n"
++            "class _BlockNumpy(importlib.abc.MetaPathFinder):\n"
++            "    def find_spec(self, fullname, path, target=None):\n"
++            "        if fullname == 'numpy' or fullname.startswith('numpy.'):\n"
++            "            raise ModuleNotFoundError(\"No module named 'numpy'\", name='numpy')\n"
++            "        return None\n"
++            "sys.meta_path.insert(0, _BlockNumpy())\n"
++            f"sys.path.insert(0, {str(_SRC_DIR)!r})\n"
++            "import exo, exo.bridge, exo.capabilities, exo.cli, exo.client, exo.gate, exo.ledger, exo.policy, exo.router, exo.sim\n"
++            f"spec = importlib.util.spec_from_file_location('_demo', {str(_DEMO_PATH)!r})\n"
++            "mod = importlib.util.module_from_spec(spec)\n"
++            "sys.modules['_demo'] = mod\n"
++            "spec.loader.exec_module(mod)\n"
++            "if 'numpy' in sys.modules:\n"
++            "    raise SystemExit('numpy unexpectedly imported')\n"
++            "print('ZERO_NUMPY_IMPORT_OK')\n"
++        )
++        res = subprocess.run(
++            [sys.executable, "-I", "-B", "-c", probe_code],
++            capture_output=True,
++            text=True,
++            check=False,
++        )
++        self.assertEqual(res.returncode, 0, msg=f"stderr={res.stderr}\nstdout={res.stdout}")
++        self.assertIn("ZERO_NUMPY_IMPORT_OK", res.stdout)
++
++    def test_pure_stdlib_matrix_helpers_and_validation_guards(self) -> None:
++        """Pure-stdlib _Matrix2D, linear algebra, and strict boundary guards work without numpy."""
++        m = _DEMO._Matrix2D([[1, 2.5], [3.0, -4]])
++        self.assertEqual(m.shape, (2, 2))
++        self.assertEqual(m.size, 4)
++        self.assertEqual(m.ndim, 2)
++        m_copy = m.copy()
++        m_copy[0][0] = 99.0
++        self.assertEqual(m[0][0], 1.0)
++        self.assertEqual(m_copy[0][0], 99.0)
++
++        # Float32 quantization & packed bytes match struct '<f'
++        m_f32 = _DEMO._Matrix2D([[0.2, 1.5]]).to_f32()
++        self.assertEqual(m_f32[0][0], struct.unpack("<f", struct.pack("<f", 0.2))[0])
++        self.assertEqual(m_f32[0][1], 1.5)
++        raw_bytes = m_f32.to_f32_bytes()
++        self.assertEqual(len(raw_bytes), 8)
++        self.assertEqual(struct.unpack("<2f", raw_bytes), (m_f32[0][0], 1.5))
++
++        # Deterministic RNG, ones, matmul, add, scale, Frobenius norm
++        r1 = _DEMO._rand_normal_matrix(random.Random(42), 3, 4, scale=0.25)
++        r2 = _DEMO._rand_normal_matrix(random.Random(42), 3, 4, scale=0.25)
++        self.assertEqual(r1, r2)
++        self.assertEqual(r1.shape, (3, 4))
++
++        ones = _DEMO._ones_matrix(2, 3)
++        self.assertEqual(ones, [[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
++
++        a = _DEMO._Matrix2D([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
++        b = _DEMO._Matrix2D([[7.0, 8.0], [9.0, 10.0], [11.0, 12.0]])
++        prod = _DEMO._matmul_2d(a, b)
++        self.assertEqual(prod, [[58.0, 64.0], [139.0, 154.0]])
++
++        added = _DEMO._add_2d(prod, _DEMO._Matrix2D([[2.0, -4.0], [1.0, 6.0]]))
++        self.assertEqual(added, [[60.0, 60.0], [140.0, 160.0]])
++        scaled = _DEMO._scale_2d(_DEMO._Matrix2D([[3.0, 4.0]]), 0.5)
++        self.assertEqual(scaled, [[1.5, 2.0]])
++        self.assertAlmostEqual(_DEMO._frobenius_norm_2d(_DEMO._Matrix2D([[3.0, 4.0]])), 5.0, places=12)
++
++        # Validation guards (TypeError & ValueError)
++        for bad_num in (True, False, "1.0", None):
++            with self.assertRaises(TypeError):
++                _DEMO._Matrix2D([[bad_num]])
++            with self.assertRaises(TypeError):
++                _DEMO._scale_2d(a, bad_num)  # type: ignore[arg-type]
++        for bad_finite in (float("nan"), float("inf"), float("-inf"), 10**400):
++            with self.assertRaises(ValueError):
++                _DEMO._Matrix2D([[bad_finite]])
++            with self.assertRaises(ValueError):
++                _DEMO._scale_2d(a, bad_finite)
++        for bad_dim_type in (True, 2.0, "2"):
++            with self.assertRaises(TypeError):
++                _DEMO._ones_matrix(bad_dim_type, 2)  # type: ignore[arg-type]
++        for bad_dim_val in (0, -1):
++            with self.assertRaises(ValueError) as dim_ctx1:
++                _DEMO._ones_matrix(bad_dim_val, 2)
++            self.assertIn("must be positive", str(dim_ctx1.exception))
++            with self.assertRaises(ValueError) as dim_ctx2:
++                _DEMO._rand_normal_matrix(random.Random(1), 2, bad_dim_val)
++            self.assertIn("must be positive", str(dim_ctx2.exception))
++        for bad_rows in ([], "ab", b"ab", 123, [[]], ["ab"], [[1.0], [1.0, 2.0]]):
++            with self.assertRaises(ValueError):
++                _DEMO._Matrix2D(bad_rows)  # type: ignore[arg-type]
++        with self.assertRaises(ValueError):
++            _DEMO._matmul_2d(_DEMO._Matrix2D([[1.0, 2.0]]), _DEMO._Matrix2D([[1.0, 2.0]]))
++        with self.assertRaises(ValueError):
++            _DEMO._add_2d(_DEMO._Matrix2D([[1.0, 2.0]]), _DEMO._Matrix2D([[1.0], [2.0]]))
++
++    def test_synthetic_safetensors_checkpoint_and_compile_adapter_without_numpy(self) -> None:
++        """Safetensors writer, synthetic checkpoint, and _compile_domain_adapter run with numpy blocked."""
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            rng_base = random.Random(20261119)
++            w_old = _DEMO._rand_normal_matrix(rng_base, 16, 32, scale=0.2).to_f32()
++            ckpt_dir = _DEMO._create_synthetic_checkpoint(root / "ckpt_old", w_old, tag="W_old")
++
++            # Verify valid Safetensors binary framing & exact float32 payload
++            st_bytes = (ckpt_dir / "model.safetensors").read_bytes()
++            hdr_len = struct.unpack("<Q", st_bytes[:8])[0]
++            header = json.loads(st_bytes[8 : 8 + hdr_len].decode("utf-8"))
++            self.assertEqual(sorted(header.keys()), ["blk.0.ffn_down.weight", "embed_tokens.weight"])
++            self.assertEqual(header["blk.0.ffn_down.weight"]["dtype"], "F32")
++            self.assertEqual(header["blk.0.ffn_down.weight"]["shape"], [16, 32])
++            self.assertEqual(header["embed_tokens.weight"]["shape"], [8, 32])
++            data_section = st_bytes[8 + hdr_len :]
++            s0, e0 = header["blk.0.ffn_down.weight"]["data_offsets"]
++            self.assertEqual(e0 - s0, 16 * 32 * 4)
++            unpacked_first = struct.unpack("<f", data_section[s0 : s0 + 4])[0]
++            self.assertEqual(unpacked_first, w_old[0][0])
++            s1, e1 = header["embed_tokens.weight"]["data_offsets"]
++            self.assertEqual(e1 - s1, 8 * 32 * 4)
++            self.assertEqual(struct.unpack("<f", data_section[s1 : s1 + 4])[0], 1.0)
++            cfg_json = json.loads((ckpt_dir / "config.json").read_text(encoding="utf-8"))
++            self.assertEqual(cfg_json, {"hidden_size": 32, "checkpoint_tag": "W_old"})
++
++            # Exercise _compile_domain_adapter with pure-stdlib stub weft modules and numpy blocked
++            plane1_root = root / "plane1"
++            (plane1_root / "principles").mkdir(parents=True)
++            (plane1_root / "principles" / "writing.md").write_text("# Writing\n", encoding="utf-8")
++
++            @dataclass(frozen=True)
++            class _FakeCert:
++                factor_digest: str
++                def verify_division_free(self, policy: Any) -> tuple[bool, list[str]]:
++                    return True, []
++                def sha256(self) -> str:
++                    return hashlib.sha256(self.factor_digest.encode("ascii")).hexdigest()
++
++            @dataclass(frozen=True)
++            class _FakePatch:
++                factor_b: Any
++                factor_a: Any
++                factor_digest: str
++                certificate: _FakeCert
++
++            class _FakeProjector:
++                def __init__(self, base_weight: Any, cfg: Any) -> None:
++                    self.base_weight = base_weight
++                    self.cfg = cfg
++                    self.k0 = None
++                    self.safety: list[tuple[Any, Any]] = []
++                def initialize_anchor_covariance(self, k0: Any) -> None:
++                    self.k0 = k0
++                def register_safety_direction(self, b_dir: Any, a_dir: Any) -> None:
++                    self.safety.append((b_dir, a_dir))
++                def stage_edit(self, edit_keys: Any, target_values: Any, **kwargs: Any) -> _FakePatch:
++                    # Confirm pure-stdlib _Matrix2D carries .shape, .size, .ndim for weft compatibility
++                    if edit_keys.shape != (32, 2) or target_values.shape != (16, 2):
++                        raise AssertionError("unexpected edit/target shapes")
++                    pres = kwargs["preservation_keys"]
++                    if pres.size != 64:
++                        raise AssertionError("unexpected preservation_keys size")
++                    digest = hashlib.sha256(self.base_weight.to_f32_bytes()).hexdigest()
++                    return _FakePatch(
++                        factor_b=target_values,
++                        factor_a=edit_keys,
++                        factor_digest=digest,
++                        certificate=_FakeCert(digest),
++                    )
++
++            def _fake_write_gguf(out_path: Path, **kwargs: Any) -> tuple[Path, str]:
++                payload = json.dumps(
++                    {"arch": kwargs["architecture"], "meta": kwargs["extra_metadata"]},
++                    sort_keys=True,
++                ).encode("utf-8")
++                out_path.write_bytes(payload)
++                return out_path, hashlib.sha256(payload).hexdigest()
++
++            @dataclass(frozen=True)
++            class _FakeParsedGguf:
++                tensors: dict[str, Any]
++
++            @dataclass(frozen=True)
++            class _FakeBindRes:
++                ok: bool
++                problems: list[str]
++
++            fake_mods: dict[str, Any] = {
++                "ADAPTER_CLASS_1": "class1_rederivable",
++                "BetaEditConfig": lambda **kw: kw,
++                "BetaEditNullspaceProjector": _FakeProjector,
++                "GatePolicy": lambda **kw: kw,
++                "verify_rederivation": lambda staged, **kw: (True, {}),
++                "write_gguf_lora": _fake_write_gguf,
++                "read_gguf_lora": lambda p: _FakeParsedGguf(
++                    tensors={"blk.0.ffn_down.lora_a": True, "blk.0.ffn_down.lora_b": True}
++                ),
++                "WeftRuntimeFlags": lambda **kw: kw,
++                "build_binding_manifest": lambda **kw: kw,
++                "verify_binding": lambda manifest, **kw: _FakeBindRes(True, []),
++            }
++            with mock.patch.dict(sys.modules, {"numpy": None}):
++                compiled = _DEMO._compile_domain_adapter(
++                    fake_mods,
++                    domain="corpus",
++                    adapter_id="mde:corpus",
++                    base_weight=w_old,
++                    ckpt_dir=ckpt_dir,
++                    plane1_root=plane1_root,
++                    plane1_relpath="principles/writing.md",
++                    gguf_out_path=root / "corpus.gguf",
++                    seed=101,
++                )
++            self.assertEqual(compiled["domain"], "corpus")
++            self.assertTrue(compiled["rederived_ok"])
++            self.assertEqual(len(compiled["gguf_sha256"]), 64)
++
++    def test_load_sibling_modules_attributes_missing_weft_dependency_honestly(self) -> None:
++        """If sibling weft itself raises ModuleNotFoundError('numpy'), error blames weft, not exo."""
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            weft_pkg = root / "weft_src" / "weft"
++            weft_pkg.mkdir(parents=True)
++            (weft_pkg / "__init__.py").write_text("", encoding="utf-8")
++            (weft_pkg / "binding.py").write_text(
++                "raise ModuleNotFoundError(\"No module named 'numpy'\", name='numpy')\n",
++                encoding="utf-8",
++            )
++            warp_src = root / "warp_src"
++            warp_src.mkdir()
++            env = _DEMO.SiblingEnvironment(
++                mde_bin=root / "mde",
++                warp_src=warp_src,
++                warp_root=root,
++                weft_src=root / "weft_src",
++            )
++            orig_path = list(sys.path)
++            clean_path = [
++                p
++                for p in orig_path
++                if not (Path(p or ".") / "weft").exists() and not (Path(p or ".") / "weft.py").exists()
++            ]
++            saved_weft = {k: v for k, v in sys.modules.items() if k == "weft" or k.startswith("weft.")}
++            try:
++                for k in list(saved_weft):
++                    sys.modules.pop(k, None)
++                sys.path[:] = [str(root / "weft_src"), *clean_path]
++                with self.assertRaises(ModuleNotFoundError) as ctx:
++                    _DEMO._load_sibling_modules(env)
++                self.assertEqual(ctx.exception.name, "numpy")
++                self.assertIn("Sibling package 'weft' requires third-party dependency 'numpy'", str(ctx.exception))
++
++                # Missing weft package itself re-raises directly without misattribution
++                for k in [k for k in list(sys.modules) if k == "weft" or k.startswith("weft.")]:
++                    sys.modules.pop(k, None)
++                sys.path[:] = list(clean_path)
++                missing_env = _DEMO.SiblingEnvironment(
++                    mde_bin=root / "mde",
++                    warp_src=warp_src,
++                    warp_root=root,
++                    weft_src=root / "no_weft_here",
++                )
++                with self.assertRaises(ModuleNotFoundError) as miss_ctx:
++                    _DEMO._load_sibling_modules(missing_env)
++                self.assertEqual(miss_ctx.exception.name, "weft")
++                self.assertNotIn("third-party dependency", str(miss_ctx.exception))
++            finally:
++                for k in [k for k in list(sys.modules) if k == "weft" or k.startswith("weft.")]:
++                    sys.modules.pop(k, None)
++                sys.modules.update(saved_weft)
++                sys.path[:] = orig_path
++
++
++if __name__ == "__main__":
++    unittest.main()

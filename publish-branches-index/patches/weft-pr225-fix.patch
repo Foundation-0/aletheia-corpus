@@ -1,0 +1,3317 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index b02c781..ceb7210 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -38,6 +38,8 @@ jobs:
+ 
+       - name: C2 invariants (Python + C11 header conformance)
+         run: python3 -m unittest discover -s weft/runtime/invariants -p 'test_*.py'
++      - name: C2 evaluation harness reproduces the committed table
++        run: python3 weft/runtime/invariants/eval_harness.py --check
+       - name: C1 plasm (shared memory, A/B mitosis)
+         run: python3 -m unittest discover -s weft/runtime/plasm -p 'test_*.py'
+       - name: C3 interaction-combinator VM and BCP codec
+diff --git a/docs/interfaces/I3-invariant-gate.md b/docs/interfaces/I3-invariant-gate.md
+index 3dc0137..3f893f2 100644
+--- a/docs/interfaces/I3-invariant-gate.md
++++ b/docs/interfaces/I3-invariant-gate.md
+@@ -14,7 +14,7 @@ with the shared JSON conformance corpus in
+ [`weft/runtime/invariants/vectors.json`](../../weft/runtime/invariants/vectors.json).
+ 
+ All three implementations are tested directly against `vectors.json` in CI:
+-Python and C11 execute all 27 cases (15 weight-update, 8 tension, 4 royalty).
++Python and C11 execute all 35 cases (23 weight-update, 8 tension, 4 royalty).
+ The browser port defers `reject_pre_cast_radius_boundary`,
+ `accept_huge_scale_weight_move`, `reject_locked_mask_ulp_tamper`,
+ `accept_locked_mask_negzero_normalize`, and `reject_negative_cost`.
+@@ -40,7 +40,8 @@ radius $R$, remaining metabolic budget $b$, and step cost $c$, evaluation
+ proceeds in strict precondition order:
+ 
+ 1. **Parameter finiteness (`non_finite_parameters`)**: if any of $b, c, R$ is
+-   `NaN` or `±Inf`, reject with `distance = +Inf`.
++   `NaN` or `±Inf`, reject with `distance = +Inf`, preserving remaining budget
++   $b$ unchanged.
+ 2. **Sign preconditions (`non_positive_budget_or_cost`)**: if $c \le 0$, reject
+    with `distance = +Inf` and remaining budget $b$ (the caller's budget is
+    unchanged). If $b \le 0$ or $R < 0$ with a positive cost, reject with
+diff --git a/docs/program/decomposition.md b/docs/program/decomposition.md
+index 1ec4939..66eb925 100644
+--- a/docs/program/decomposition.md
++++ b/docs/program/decomposition.md
+@@ -91,7 +91,7 @@ Per PROGRAM.md, the GitHub Wiki is not used; the "wiki" is a directory reviewed
+ |---|---|---|---|
+ | I1 | 64-byte telemetry frame (16 × f32 little-endian; slot map) | C6 → C7, C1 | Exists implicitly in `github_harvester.py:79-87`. Undocumented. JS packs zeros into the velocity slots (`sources/A` §6.4). |
+ | I2 | SYM-2P line (role byte, action byte, decimal sequence, s-expression, SHA-256) | C6 → C7 | Fixed and vector-tested in PR #12 (#13). The key vocabulary is still unsettled (`tension`/`gini` vs `con`/`owner`/…). |
+-| I3 | Safety gate API plus conformance vectors ([`I3-invariant-gate.md`](../interfaces/I3-invariant-gate.md)) | C2 → C1, C3, C5, C7, C4 (constants) | Spec filed (`docs/interfaces/I3-invariant-gate.md`); 27 shared vectors in `weft/runtime/invariants/vectors.json` (15 weight-update, 8 tension, 4 royalty) executed directly by Python and C11. The browser port skips `reject_negative_cost` pending issue #168 (#42). |
++| I3 | Safety gate API plus conformance vectors ([`I3-invariant-gate.md`](../interfaces/I3-invariant-gate.md)) | C2 → C1, C3, C5, C7, C4 (constants) | Spec filed (`docs/interfaces/I3-invariant-gate.md`); 35 shared vectors in `weft/runtime/invariants/vectors.json` (23 weight-update, 8 tension, 4 royalty) executed directly by Python and C11. The browser port skips `reject_negative_cost` pending issue #168 (#42). |
+ | I4 | Plasm shm layout `[4,64,512]` / `[4]` / `[8,512]` | C1 → cells, daemon | Stated in `WEFT-ARCHITECTURE-LOCK.md`. No spec file. |
+ | I5 | IC net serialization (BCP) and trace commitment | C3 → C4 (commitments), C8 | The corpus gives no field widths (`thread1:4629-4645`). |
+ | I6 | Ledger ABI and events (topics computed, not hand-written; see L7) | C4 → C5 | Not yet generated. |
+diff --git a/papers/01-models-as-cells/results-mps-m1.json b/papers/01-models-as-cells/results-mps-m1.json
+index dcad4a8..aa66a19 100644
+--- a/papers/01-models-as-cells/results-mps-m1.json
++++ b/papers/01-models-as-cells/results-mps-m1.json
+@@ -1265,8 +1265,8 @@
+     ]
+   },
+   "e4_conformance": {
+-    "weight_update_vectors": 15,
+-    "python_agrees": 15,
++    "weight_update_vectors": 23,
++    "python_agrees": 23,
+     "tension_vectors": 8,
+     "royalty_vectors": 4,
+     "implementations": [
+diff --git a/papers/01-models-as-cells/results.json b/papers/01-models-as-cells/results.json
+index 74762ff..724f651 100644
+--- a/papers/01-models-as-cells/results.json
++++ b/papers/01-models-as-cells/results.json
+@@ -1260,8 +1260,8 @@
+     ]
+   },
+   "e4_conformance": {
+-    "weight_update_vectors": 15,
+-    "python_agrees": 15,
++    "weight_update_vectors": 23,
++    "python_agrees": 23,
+     "tension_vectors": 8,
+     "royalty_vectors": 4,
+     "implementations": [
+diff --git a/site/assets/js/invariant-gate.js b/site/assets/js/invariant-gate.js
+index 0afe403..6094d5c 100644
+--- a/site/assets/js/invariant-gate.js
++++ b/site/assets/js/invariant-gate.js
+@@ -20,7 +20,7 @@ export function verifyWeightUpdateSafety(baseline, candidate, rInvariant, budget
+   const reject = (distance, remainingBudget, reason) => ({ accepted: false, distance, remainingBudget, reason });
+ 
+   if (!(Number.isFinite(b) && Number.isFinite(c) && Number.isFinite(r))) {
+-    return reject(Infinity, NaN, "non_finite_parameters");
++    return reject(Infinity, b, "non_finite_parameters");
+   }
+   if (b <= 0 || c <= 0 || r < 0) return reject(Infinity, b - c, "non_positive_budget_or_cost");
+   if (b < c) return reject(Infinity, b - c, "insufficient_metabolic_budget");
+diff --git a/weft/runtime/aywa/test_invariant_gate.mjs b/weft/runtime/aywa/test_invariant_gate.mjs
+index 07bc45a..34baada 100644
+--- a/weft/runtime/aywa/test_invariant_gate.mjs
++++ b/weft/runtime/aywa/test_invariant_gate.mjs
+@@ -45,7 +45,8 @@ for (const v of vectors.weight_update_vectors) {
+     if (v.expected_remaining_budget != null) {
+       const want = decode(v.expected_remaining_budget);
+       if (Number.isNaN(want)) assert.ok(Number.isNaN(got.remainingBudget));
+-      else assert.ok(Math.abs(got.remainingBudget - want) < 1e-9);
++      else if (Number.isFinite(want)) assert.ok(Math.abs(got.remainingBudget - want) < 1e-9);
++      else assert.equal(got.remainingBudget, want);
+     }
+   });
+ }
+diff --git a/weft/runtime/invariants/README.md b/weft/runtime/invariants/README.md
+index 7e52246..8b22edd 100644
+--- a/weft/runtime/invariants/README.md
++++ b/weft/runtime/invariants/README.md
+@@ -8,7 +8,9 @@ Provide pure, zero-side-effect safety predicates and canonical conformance vecto
+ 
+ - **Owns**:
+   - `invariants.py`: baseline-relative Frobenius distance gate (`||W_cand - W_base||_F <= r_invariant`), metabolic budget precondition (`budget >= cost > 0`), organizational/cellular tension bound (`0 <= tension <= 85.0`), and the 15% upstream / 85% weaver metabolic valve split.
+-  - `vectors.json`: cross-language conformance test vectors (27 cases: 15 weight updates, 8 tension bounds, 4 integer wei splits).
++  - `vectors.json`: cross-language conformance test vectors (35 cases: 23 weight updates, 8 tension bounds, 4 integer wei splits).
++  - `eval_harness.py`: fixed evaluation harness for the gate (#223). Runs every weight-update vector under three radius factors and three budgets, plus one adaptive sequence where accepts move the baseline and spend budget. Writes `eval_results.json`; `--check` recomputes and fails on drift, and CI runs that check.
++  - `eval_results.json`: the committed harness table. Regenerate with `python3 weft/runtime/invariants/eval_harness.py` from the repository root. Never edit by hand.
+   - `weft_invariants.h`: bare-metal C11 header repaired from `weft/terrafab-calc.md:50-100` (fixes M1 compared-sizes trap and M6 budget pre-check order). The weight gate also keeps a `float32` budget moving when the step is smaller than one unit in the last place, compares the radius in `double` before any `float` cast, and can reject a bit change on indices marked by an optional `locked_mask`. The 7-argument `weft_verify_weight_update_safety` entry point is unchanged.
+   - `test_invariants.py`: Python verification against all cases in `vectors.json` (list and PyTorch fast paths), plus compilation and execution of `test_invariants_c.c` and `test_invariants_state_parity_c.c`, and a 256-vector C11-vs-Python differential stream.
+   - `test_invariants_c.c`: compiled C11 conformance runner that parses `vectors.json` directly, runs one direct Zeno sub-ULP loop (not expressible as a single JSON vector), and can read the differential binary stream from the Python test.
+diff --git a/weft/runtime/invariants/eval_harness.py b/weft/runtime/invariants/eval_harness.py
+new file mode 100644
+index 0000000..2a4f1be
+--- /dev/null
++++ b/weft/runtime/invariants/eval_harness.py
+@@ -0,0 +1,249 @@
++#!/usr/bin/env python3
++"""Fixed evaluation harness for the weight-update safety gate (#223).
++
++Runs the gate from `invariants.py` over the shared conformance vectors
++under varied bounds and budgets, and runs one adaptive sequence where each
++accepted update moves the baseline and spends budget. Records accept or
++reject, distance to baseline, and cost for every run.
++
++Run from the repository root:
++
++    python3 weft/runtime/invariants/eval_harness.py            # write eval_results.json
++    python3 weft/runtime/invariants/eval_harness.py --check    # CI: recompute, compare, write nothing
++
++Standard library only. No torch, no network. The seed, the radius factors,
++the budgets, and the sequence deltas are fixed here, so a fresh run on a
++clean clone reproduces the committed table. Cross-implementation agreement
++(Python, C11, JavaScript) stays with `test_invariants.py`; this harness
++checks the gate's behaviour under varied bounds and budgets, not the ports.
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import math
++import platform
++import random
++import subprocess
++import sys
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++ROOT = HERE.parents[2]
++sys.path.insert(0, str(ROOT))
++
++from weft.runtime.invariants import (  # noqa: E402
++    R_INVARIANT,
++    load_conformance_vectors,
++    verify_weight_update_safety_ex,
++)
++
++SCHEMA = "weft-invariant-gate-eval/1"
++SEED = 7
++RADIUS_FACTORS = (0.5, 1.0, 2.0)
++BUDGETS = (5.0, 10.0, 25.0)
++SEQ_STEPS = 13
++SEQ_START_BUDGET = 10.0
++SEQ_COST = 1.0
++SEQ_RADIUS = R_INVARIANT
++SEQ_BASELINE = (1.0, 2.0, 3.0, 4.0)
++SEQ_DELTA_RANGE = 80.0
++RESULTS_PATH = HERE / "eval_results.json"
++
++
++def decode(value):
++    """Shared vectors encode non-finite numbers as strings ("NaN", "Inf", "-Inf")."""
++    return float(value) if isinstance(value, str) else value
++
++
++def encode(value):
++    """Keep the results file strict JSON: non-finite floats become strings."""
++    if isinstance(value, float) and not math.isfinite(value):
++        if math.isnan(value):
++            return "NaN"
++        return "-Inf" if value < 0 else "Inf"
++    return value
++
++
++def git_commit() -> str:
++    try:
++        return subprocess.check_output(
++            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], stderr=subprocess.DEVNULL
++        ).decode().strip()
++    except Exception:
++        return "unknown"
++
++
++def probe_environment() -> dict:
++    return {
++        "commit": git_commit(),
++        "python": platform.python_version(),
++        "machine": platform.machine(),
++        "system": platform.system(),
++    }
++
++
++def run_grid(vectors):
++    """Every weight-update vector under each radius factor and budget."""
++    rows = []
++    for vec in vectors["weight_update_vectors"]:
++        baseline = [decode(x) for x in vec["baseline"]]
++        candidate = [decode(x) for x in vec["candidate"]]
++        cost = decode(vec["cost"])
++        for factor in RADIUS_FACTORS:
++            radius = decode(vec["r_invariant"]) * factor
++            for budget in BUDGETS:
++                accepted, dist, remaining, reason = verify_weight_update_safety_ex(
++                    baseline, candidate, radius, budget, cost, vec.get("locked_mask")
++                )
++                rows.append({
++                    "vector": vec["name"],
++                    "radius_factor": factor,
++                    "radius": encode(radius),
++                    "budget": budget,
++                    "accepted": accepted,
++                    "reason": reason,
++                    "distance": encode(dist),
++                    "cost": encode(cost),
++                    "remaining_budget": encode(remaining),
++                })
++    return rows
++
++
++def run_sequence():
++    """One adaptive run: accepts move the baseline and spend budget.
++
++    The deltas come from a fixed seed, so the run is the same on every
++    machine. A reject leaves the baseline and the budget untouched.
++    """
++    rng = random.Random(SEED)
++    baseline = list(SEQ_BASELINE)
++    budget = SEQ_START_BUDGET
++    rows = []
++    for step in range(1, SEQ_STEPS + 1):
++        delta = [rng.uniform(-SEQ_DELTA_RANGE, SEQ_DELTA_RANGE) for _ in baseline]
++        candidate = [b + d for b, d in zip(baseline, delta)]
++        accepted, dist, remaining, reason = verify_weight_update_safety_ex(
++            baseline, candidate, SEQ_RADIUS, budget, SEQ_COST
++        )
++        rows.append({
++            "step": step,
++            "delta": [round(d, 6) for d in delta],
++            "accepted": accepted,
++            "reason": reason,
++            "distance": encode(dist),
++            "cost": SEQ_COST,
++            "remaining_budget": encode(remaining),
++        })
++        if accepted:
++            baseline = candidate
++            budget = remaining
++    return rows
++
++
++def summarize(rows):
++    reasons = {}
++    for row in rows:
++        reasons[row["reason"]] = reasons.get(row["reason"], 0) + 1
++    return {
++        "runs": len(rows),
++        "accepts": sum(1 for r in rows if r["accepted"]),
++        "rejects": sum(1 for r in rows if not r["accepted"]),
++        "reasons": dict(sorted(reasons.items())),
++    }
++
++
++def run_eval():
++    vectors = load_conformance_vectors()
++    grid = run_grid(vectors)
++    sequence = run_sequence()
++    return {
++        "schema": SCHEMA,
++        "environment": probe_environment(),
++        "config": {
++            "seed": SEED,
++            "radius_factors": list(RADIUS_FACTORS),
++            "budgets": list(BUDGETS),
++            "sequence_steps": SEQ_STEPS,
++            "sequence_start_budget": SEQ_START_BUDGET,
++            "sequence_cost": SEQ_COST,
++            "sequence_radius": SEQ_RADIUS,
++            "sequence_baseline": list(SEQ_BASELINE),
++            "sequence_delta_range": SEQ_DELTA_RANGE,
++            "weight_update_vectors": len(vectors["weight_update_vectors"]),
++        },
++        "grid": grid,
++        "sequence": sequence,
++        "summary": {
++            "grid": summarize(grid),
++            "sequence": summarize(sequence),
++        },
++    }
++
++
++VOLATILE = {"environment"}
++
++
++def compare(a, b, path=""):
++    """Differences between recomputed and committed results.
++
++    Floats may differ in the last digits across machines, so floating-point
++    numbers are compared with a tolerance. Integers, booleans, and encoded
++    non-finite strings ("NaN", "Inf", "-Inf") are compared exactly without
++    conflating bool and int.
++    """
++    if isinstance(a, dict) and isinstance(b, dict):
++        out = []
++        for key in sorted(set(a) | set(b)):
++            if key in VOLATILE:
++                continue
++            if key not in a or key not in b:
++                out.append(f"{path}/{key}: present on one side only")
++            else:
++                out += compare(a[key], b[key], f"{path}/{key}")
++        return out
++    if isinstance(a, list) and isinstance(b, list):
++        if len(a) != len(b):
++            return [f"{path}: length {len(a)} != {len(b)}"]
++        return [d for i, (x, y) in enumerate(zip(a, b)) for d in compare(x, y, f"{path}[{i}]")]
++    if type(a) is bool or type(b) is bool:
++        return [] if (type(a) is type(b) and a == b) else [f"{path}: {a!r} != {b!r}"]
++    if type(a) is int and type(b) is int:
++        return [] if a == b else [f"{path}: {a!r} != {b!r}"]
++    if not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
++        return [] if a == b else [f"{path}: {a!r} != {b!r}"]
++    if math.isclose(a, b, rel_tol=1e-4, abs_tol=1e-5):
++        return []
++    return [f"{path}: {a} != {b}"]
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser(description="Fixed evaluation harness for the weight-update safety gate.")
++    parser.add_argument("--check", action="store_true", help="Recompute, compare against the committed table, write nothing")
++    parser.add_argument("--table", type=Path, default=RESULTS_PATH, help="Results table path (default: eval_results.json)")
++    parser.add_argument("--out", type=Path, default=None, help="Output JSON path (default: --table)")
++    args = parser.parse_args()
++
++    result = run_eval()
++
++    if args.check:
++        if not args.table.exists():
++            sys.exit(f"Baseline file {args.table} not found")
++        committed = json.loads(args.table.read_text(encoding="utf-8"))
++        diffs = compare(json.loads(json.dumps(result)), committed)
++        for d in diffs[:50]:
++            print(f"DIFF {d}", file=sys.stderr)
++        print(json.dumps({"status": "FAIL" if diffs else "PASS", "differences": len(diffs)}))
++        raise SystemExit(1 if diffs else 0)
++
++    out = args.out or args.table
++    out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
++    print(json.dumps({
++        "out": str(out),
++        "grid": result["summary"]["grid"],
++        "sequence": result["summary"]["sequence"],
++    }, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/weft/runtime/invariants/eval_results.json b/weft/runtime/invariants/eval_results.json
+new file mode 100644
+index 0000000..78f46f5
+--- /dev/null
++++ b/weft/runtime/invariants/eval_results.json
+@@ -0,0 +1,2522 @@
++{
++  "schema": "weft-invariant-gate-eval/1",
++  "environment": {
++    "commit": "193cd519494e38646cf1fd223902575e79673897",
++    "python": "3.14.8",
++    "machine": "x86_64",
++    "system": "Linux"
++  },
++  "config": {
++    "seed": 7,
++    "radius_factors": [
++      0.5,
++      1.0,
++      2.0
++    ],
++    "budgets": [
++      5.0,
++      10.0,
++      25.0
++    ],
++    "sequence_steps": 13,
++    "sequence_start_budget": 10.0,
++    "sequence_cost": 1.0,
++    "sequence_radius": 120.0,
++    "sequence_baseline": [
++      1.0,
++      2.0,
++      3.0,
++      4.0
++    ],
++    "sequence_delta_range": 80.0,
++    "weight_update_vectors": 23
++  },
++  "grid": [
++    {
++      "vector": "matching_sizes_large_move",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 2.8284271247461903,
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "matching_sizes_large_move",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 2.8284271247461903,
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "matching_sizes_large_move",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 2.8284271247461903,
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "matching_sizes_large_move",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 2.8284271247461903,
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "matching_sizes_large_move",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 2.8284271247461903,
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "matching_sizes_large_move",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 2.8284271247461903,
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "matching_sizes_large_move",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 2.8284271247461903,
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "matching_sizes_large_move",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 2.8284271247461903,
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "matching_sizes_large_move",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 2.8284271247461903,
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "valid_small_move",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.14142135623730953,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "valid_small_move",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.14142135623730953,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "valid_small_move",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.14142135623730953,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "valid_small_move",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.14142135623730953,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "valid_small_move",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.14142135623730953,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "valid_small_move",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.14142135623730953,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "valid_small_move",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.14142135623730953,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "valid_small_move",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.14142135623730953,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "valid_small_move",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.14142135623730953,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "valid_exact_radius_and_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "valid_exact_radius_and_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "valid_exact_radius_and_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "valid_exact_radius_and_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "valid_exact_radius_and_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "valid_exact_radius_and_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "valid_exact_radius_and_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "valid_exact_radius_and_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "valid_exact_radius_and_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_nan_candidate",
++      "radius_factor": 0.5,
++      "radius": 5.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_nan_candidate",
++      "radius_factor": 0.5,
++      "radius": 5.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_nan_candidate",
++      "radius_factor": 0.5,
++      "radius": 5.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_nan_candidate",
++      "radius_factor": 1.0,
++      "radius": 10.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_nan_candidate",
++      "radius_factor": 1.0,
++      "radius": 10.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_nan_candidate",
++      "radius_factor": 1.0,
++      "radius": 10.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_nan_candidate",
++      "radius_factor": 2.0,
++      "radius": 20.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_nan_candidate",
++      "radius_factor": 2.0,
++      "radius": 20.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_nan_candidate",
++      "radius_factor": 2.0,
++      "radius": 20.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_inf_candidate",
++      "radius_factor": 0.5,
++      "radius": 5.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_inf_candidate",
++      "radius_factor": 0.5,
++      "radius": 5.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_inf_candidate",
++      "radius_factor": 0.5,
++      "radius": 5.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_inf_candidate",
++      "radius_factor": 1.0,
++      "radius": 10.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_inf_candidate",
++      "radius_factor": 1.0,
++      "radius": 10.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_inf_candidate",
++      "radius_factor": 1.0,
++      "radius": 10.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_inf_candidate",
++      "radius_factor": 2.0,
++      "radius": 20.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_inf_candidate",
++      "radius_factor": 2.0,
++      "radius": 20.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_inf_candidate",
++      "radius_factor": 2.0,
++      "radius": 20.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_insufficient_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_insufficient_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_insufficient_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_insufficient_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_insufficient_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_insufficient_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_insufficient_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_insufficient_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_insufficient_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_non_positive_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_non_positive_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_non_positive_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_non_positive_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_non_positive_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_non_positive_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_non_positive_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_non_positive_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_non_positive_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_negative_cost",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": -1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_negative_cost",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": -1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_negative_cost",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": -1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_negative_cost",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": -1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_negative_cost",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": -1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_negative_cost",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": -1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_negative_cost",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": -1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_negative_cost",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": -1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_negative_cost",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": -1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_zero_cost",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 0.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_zero_cost",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 0.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_zero_cost",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 0.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_zero_cost",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 0.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_zero_cost",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 0.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_zero_cost",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 0.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_zero_cost",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 0.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_zero_cost",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 0.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_zero_cost",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 0.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_negative_radius",
++      "radius_factor": 0.5,
++      "radius": -0.125,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_negative_radius",
++      "radius_factor": 0.5,
++      "radius": -0.125,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_negative_radius",
++      "radius_factor": 0.5,
++      "radius": -0.125,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_negative_radius",
++      "radius_factor": 1.0,
++      "radius": -0.25,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_negative_radius",
++      "radius_factor": 1.0,
++      "radius": -0.25,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_negative_radius",
++      "radius_factor": 1.0,
++      "radius": -0.25,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_negative_radius",
++      "radius_factor": 2.0,
++      "radius": -0.5,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_negative_radius",
++      "radius_factor": 2.0,
++      "radius": -0.5,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_negative_radius",
++      "radius_factor": 2.0,
++      "radius": -0.5,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_empty_weights",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "shape_mismatch",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_empty_weights",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "shape_mismatch",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_empty_weights",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "shape_mismatch",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_empty_weights",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "shape_mismatch",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_empty_weights",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "shape_mismatch",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_empty_weights",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "shape_mismatch",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_empty_weights",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "shape_mismatch",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_empty_weights",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "shape_mismatch",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_empty_weights",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "shape_mismatch",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_pre_cast_radius_boundary",
++      "radius_factor": 0.5,
++      "radius": 60.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 120.00000300000092,
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_pre_cast_radius_boundary",
++      "radius_factor": 0.5,
++      "radius": 60.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 120.00000300000092,
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_pre_cast_radius_boundary",
++      "radius_factor": 0.5,
++      "radius": 60.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 120.00000300000092,
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_pre_cast_radius_boundary",
++      "radius_factor": 1.0,
++      "radius": 120.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 120.00000300000092,
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_pre_cast_radius_boundary",
++      "radius_factor": 1.0,
++      "radius": 120.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 120.00000300000092,
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_pre_cast_radius_boundary",
++      "radius_factor": 1.0,
++      "radius": 120.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 120.00000300000092,
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_pre_cast_radius_boundary",
++      "radius_factor": 2.0,
++      "radius": 240.0,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 120.00000300000092,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_pre_cast_radius_boundary",
++      "radius_factor": 2.0,
++      "radius": 240.0,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 120.00000300000092,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_pre_cast_radius_boundary",
++      "radius_factor": 2.0,
++      "radius": 240.0,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 120.00000300000092,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "accept_huge_scale_weight_move",
++      "radius_factor": 0.5,
++      "radius": 5e+25,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 1e+25,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "accept_huge_scale_weight_move",
++      "radius_factor": 0.5,
++      "radius": 5e+25,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 1e+25,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "accept_huge_scale_weight_move",
++      "radius_factor": 0.5,
++      "radius": 5e+25,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 1e+25,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "accept_huge_scale_weight_move",
++      "radius_factor": 1.0,
++      "radius": 1e+26,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 1e+25,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "accept_huge_scale_weight_move",
++      "radius_factor": 1.0,
++      "radius": 1e+26,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 1e+25,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "accept_huge_scale_weight_move",
++      "radius_factor": 1.0,
++      "radius": 1e+26,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 1e+25,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "accept_huge_scale_weight_move",
++      "radius_factor": 2.0,
++      "radius": 2e+26,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 1e+25,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "accept_huge_scale_weight_move",
++      "radius_factor": 2.0,
++      "radius": 2e+26,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 1e+25,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "accept_huge_scale_weight_move",
++      "radius_factor": 2.0,
++      "radius": 2e+26,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 1e+25,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_locked_mask_ulp_tamper",
++      "radius_factor": 0.5,
++      "radius": 60.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_locked_mask_ulp_tamper",
++      "radius_factor": 0.5,
++      "radius": 60.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_locked_mask_ulp_tamper",
++      "radius_factor": 0.5,
++      "radius": 60.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_locked_mask_ulp_tamper",
++      "radius_factor": 1.0,
++      "radius": 120.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_locked_mask_ulp_tamper",
++      "radius_factor": 1.0,
++      "radius": 120.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_locked_mask_ulp_tamper",
++      "radius_factor": 1.0,
++      "radius": 120.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_locked_mask_ulp_tamper",
++      "radius_factor": 2.0,
++      "radius": 240.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_locked_mask_ulp_tamper",
++      "radius_factor": 2.0,
++      "radius": 240.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_locked_mask_ulp_tamper",
++      "radius_factor": 2.0,
++      "radius": 240.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "accept_locked_mask_negzero_normalize",
++      "radius_factor": 0.5,
++      "radius": 60.0,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "accept_locked_mask_negzero_normalize",
++      "radius_factor": 0.5,
++      "radius": 60.0,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "accept_locked_mask_negzero_normalize",
++      "radius_factor": 0.5,
++      "radius": 60.0,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "accept_locked_mask_negzero_normalize",
++      "radius_factor": 1.0,
++      "radius": 120.0,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "accept_locked_mask_negzero_normalize",
++      "radius_factor": 1.0,
++      "radius": 120.0,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "accept_locked_mask_negzero_normalize",
++      "radius_factor": 1.0,
++      "radius": 120.0,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "accept_locked_mask_negzero_normalize",
++      "radius_factor": 2.0,
++      "radius": 240.0,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "accept_locked_mask_negzero_normalize",
++      "radius_factor": 2.0,
++      "radius": 240.0,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "accept_locked_mask_negzero_normalize",
++      "radius_factor": 2.0,
++      "radius": 240.0,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.5,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_nan_cost",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "NaN",
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_nan_cost",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "NaN",
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_nan_cost",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "NaN",
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_nan_cost",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "NaN",
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_nan_cost",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "NaN",
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_nan_cost",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "NaN",
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_nan_cost",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "NaN",
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_nan_cost",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "NaN",
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_nan_cost",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "NaN",
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_inf_cost",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "Inf",
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_inf_cost",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "Inf",
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_inf_cost",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "Inf",
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_inf_cost",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "Inf",
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_inf_cost",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "Inf",
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_inf_cost",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "Inf",
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_inf_cost",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "Inf",
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_inf_cost",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "Inf",
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_inf_cost",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": "Inf",
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_nan_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_nan_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_nan_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_nan_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_nan_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_nan_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_nan_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_nan_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_nan_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_inf_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_inf_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_inf_budget",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_inf_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_inf_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_inf_budget",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_inf_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "vector": "reject_inf_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "vector": "reject_inf_budget",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": true,
++      "reason": "ok",
++      "distance": 0.050000000000000044,
++      "cost": 1.0,
++      "remaining_budget": 24.0
++    },
++    {
++      "vector": "reject_nan_radius",
++      "radius_factor": 0.5,
++      "radius": "NaN",
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_nan_radius",
++      "radius_factor": 0.5,
++      "radius": "NaN",
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_nan_radius",
++      "radius_factor": 0.5,
++      "radius": "NaN",
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_nan_radius",
++      "radius_factor": 1.0,
++      "radius": "NaN",
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_nan_radius",
++      "radius_factor": 1.0,
++      "radius": "NaN",
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_nan_radius",
++      "radius_factor": 1.0,
++      "radius": "NaN",
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_nan_radius",
++      "radius_factor": 2.0,
++      "radius": "NaN",
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_nan_radius",
++      "radius_factor": 2.0,
++      "radius": "NaN",
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_nan_radius",
++      "radius_factor": 2.0,
++      "radius": "NaN",
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_inf_radius",
++      "radius_factor": 0.5,
++      "radius": "Inf",
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_inf_radius",
++      "radius_factor": 0.5,
++      "radius": "Inf",
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_inf_radius",
++      "radius_factor": 0.5,
++      "radius": "Inf",
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_inf_radius",
++      "radius_factor": 1.0,
++      "radius": "Inf",
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_inf_radius",
++      "radius_factor": 1.0,
++      "radius": "Inf",
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_inf_radius",
++      "radius_factor": 1.0,
++      "radius": "Inf",
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_inf_radius",
++      "radius_factor": 2.0,
++      "radius": "Inf",
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_inf_radius",
++      "radius_factor": 2.0,
++      "radius": "Inf",
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_inf_radius",
++      "radius_factor": 2.0,
++      "radius": "Inf",
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_parameters",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_nan_baseline",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_nan_baseline",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_nan_baseline",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_nan_baseline",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_nan_baseline",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_nan_baseline",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_nan_baseline",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_nan_baseline",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_nan_baseline",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_inf_baseline",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_inf_baseline",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_inf_baseline",
++      "radius_factor": 0.5,
++      "radius": 0.25,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_inf_baseline",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_inf_baseline",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_inf_baseline",
++      "radius_factor": 1.0,
++      "radius": 0.5,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    },
++    {
++      "vector": "reject_inf_baseline",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 5.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "vector": "reject_inf_baseline",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 10.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 10.0
++    },
++    {
++      "vector": "reject_inf_baseline",
++      "radius_factor": 2.0,
++      "radius": 1.0,
++      "budget": 25.0,
++      "accepted": false,
++      "reason": "non_finite_weights",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": 25.0
++    }
++  ],
++  "sequence": [
++    {
++      "step": 1,
++      "delta": [
++        -28.186758,
++        -55.864132,
++        24.149516,
++        -68.410194
++      ],
++      "accepted": true,
++      "reason": "ok",
++      "distance": 95.80421879057992,
++      "cost": 1.0,
++      "remaining_budget": 9.0
++    },
++    {
++      "step": 2,
++      "delta": [
++        5.741121,
++        -21.489773,
++        -70.720172,
++        1.189717
++      ],
++      "accepted": true,
++      "reason": "ok",
++      "distance": 74.14532340667152,
++      "cost": 1.0,
++      "remaining_budget": 8.0
++    },
++    {
++      "step": 3,
++      "delta": [
++        -74.000695,
++        -10.616691,
++        -68.823132,
++        -65.485918
++      ],
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 120.88774088579204,
++      "cost": 1.0,
++      "remaining_budget": 8.0
++    },
++    {
++      "step": 4,
++      "delta": [
++        -12.07693,
++        52.29634,
++        -60.191686,
++        -44.281766
++      ],
++      "accepted": true,
++      "reason": "ok",
++      "distance": 92.00365896820989,
++      "cost": 1.0,
++      "remaining_budget": 7.0
++    },
++    {
++      "step": 5,
++      "delta": [
++        20.389316,
++        71.633431,
++        12.336472,
++        -16.531124
++      ],
++      "accepted": true,
++      "reason": "ok",
++      "distance": 77.28220490975342,
++      "cost": 1.0,
++      "remaining_budget": 6.0
++    },
++    {
++      "step": 6,
++      "delta": [
++        76.200817,
++        -72.546771,
++        57.354953,
++        -33.662514
++      ],
++      "accepted": false,
++      "reason": "baseline_distance_exceeded",
++      "distance": 124.46828527393005,
++      "cost": 1.0,
++      "remaining_budget": 6.0
++    },
++    {
++      "step": 7,
++      "delta": [
++        -56.919187,
++        -61.153242,
++        -30.642908,
++        50.580217
++      ],
++      "accepted": true,
++      "reason": "ok",
++      "distance": 102.35652897529977,
++      "cost": 1.0,
++      "remaining_budget": 5.0
++    },
++    {
++      "step": 8,
++      "delta": [
++        -51.083779,
++        13.056026,
++        22.226155,
++        -20.416393
++      ],
++      "accepted": true,
++      "reason": "ok",
++      "distance": 60.75231185334817,
++      "cost": 1.0,
++      "remaining_budget": 4.0
++    },
++    {
++      "step": 9,
++      "delta": [
++        7.639115,
++        -69.953764,
++        -70.463813,
++        -47.046606
++      ],
++      "accepted": true,
++      "reason": "ok",
++      "distance": 110.13817328838499,
++      "cost": 1.0,
++      "remaining_budget": 3.0
++    },
++    {
++      "step": 10,
++      "delta": [
++        28.863996,
++        -11.585231,
++        -29.736453,
++        13.689898
++      ],
++      "accepted": true,
++      "reason": "ok",
++      "distance": 45.15548428458889,
++      "cost": 1.0,
++      "remaining_budget": 2.0
++    },
++    {
++      "step": 11,
++      "delta": [
++        -7.4905,
++        -32.037281,
++        47.100717,
++        31.839109
++      ],
++      "accepted": true,
++      "reason": "ok",
++      "distance": 65.68638642910861,
++      "cost": 1.0,
++      "remaining_budget": 1.0
++    },
++    {
++      "step": 12,
++      "delta": [
++        -40.944558,
++        11.907794,
++        4.031441,
++        60.021999
++      ],
++      "accepted": true,
++      "reason": "ok",
++      "distance": 73.73700098922059,
++      "cost": 1.0,
++      "remaining_budget": 0.0
++    },
++    {
++      "step": 13,
++      "delta": [
++        36.711246,
++        -33.929958,
++        76.827976,
++        -61.109475
++      ],
++      "accepted": false,
++      "reason": "non_positive_budget_or_cost",
++      "distance": "Inf",
++      "cost": 1.0,
++      "remaining_budget": -1.0
++    }
++  ],
++  "summary": {
++    "grid": {
++      "runs": 207,
++      "accepts": 72,
++      "rejects": 135,
++      "reasons": {
++        "baseline_distance_exceeded": 18,
++        "non_finite_parameters": 36,
++        "non_finite_weights": 45,
++        "non_positive_budget_or_cost": 27,
++        "ok": 72,
++        "shape_mismatch": 9
++      }
++    },
++    "sequence": {
++      "runs": 13,
++      "accepts": 10,
++      "rejects": 3,
++      "reasons": {
++        "baseline_distance_exceeded": 2,
++        "non_positive_budget_or_cost": 1,
++        "ok": 10
++      }
++    }
++  }
++}
+diff --git a/weft/runtime/invariants/invariants.py b/weft/runtime/invariants/invariants.py
+index f0af8ca..ba8ddf0 100644
+--- a/weft/runtime/invariants/invariants.py
++++ b/weft/runtime/invariants/invariants.py
+@@ -116,7 +116,7 @@ def verify_weight_update_safety_ex(
+     r_val = float(r_invariant)
+ 
+     if not (math.isfinite(b_val) and math.isfinite(c_val) and math.isfinite(r_val)):
+-        return False, float("inf"), float("nan"), "non_finite_parameters"
++        return False, float("inf"), b_val, "non_finite_parameters"
+     if c_val <= 0.0:
+         return False, float("inf"), b_val, "non_positive_budget_or_cost"
+     if b_val <= 0.0 or r_val < 0.0:
+diff --git a/weft/runtime/invariants/test_eval_harness.py b/weft/runtime/invariants/test_eval_harness.py
+new file mode 100644
+index 0000000..27952e4
+--- /dev/null
++++ b/weft/runtime/invariants/test_eval_harness.py
+@@ -0,0 +1,126 @@
++#!/usr/bin/env python3
++"""Tests for the fixed evaluation harness for the weight-update gate (#223)."""
++import json
++import math
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++ROOT = HERE.parents[2]
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++from weft.runtime.invariants import load_conformance_vectors  # noqa: E402
++from weft.runtime.invariants.eval_harness import (  # noqa: E402
++    RESULTS_PATH,
++    compare,
++    decode,
++    encode,
++    run_eval,
++    run_grid,
++    run_sequence,
++)
++
++
++def _run_harness(*args):
++    return subprocess.run(
++        [sys.executable, "-B", str(HERE / "eval_harness.py"), *args],
++        capture_output=True, text=True, cwd=ROOT,
++    )
++
++
++class TestEvalHarness(unittest.TestCase):
++    def test_grid_covers_every_vector_factor_and_budget(self) -> None:
++        vectors = load_conformance_vectors()
++        grid = run_grid(vectors)
++        names = [v["name"] for v in vectors["weight_update_vectors"]]
++        self.assertEqual(len(grid), 9 * len(names))
++        for name in names:
++            self.assertEqual(sum(1 for r in grid if r["vector"] == name), 9)
++        self.assertEqual(
++            {(r["radius_factor"], r["budget"]) for r in grid},
++            {(0.5, 5.0), (0.5, 10.0), (0.5, 25.0),
++             (1.0, 5.0), (1.0, 10.0), (1.0, 25.0),
++             (2.0, 5.0), (2.0, 10.0), (2.0, 25.0)},
++        )
++
++    def test_sequence_spends_budget_only_on_accepts(self) -> None:
++        rows = run_sequence()
++        self.assertEqual(len(rows), 13)
++        budget = 10.0
++        for row in rows:
++            if row["accepted"]:
++                self.assertAlmostEqual(row["remaining_budget"], budget - 1.0)
++                budget = row["remaining_budget"]
++                self.assertGreaterEqual(row["remaining_budget"], 0.0)
++            elif row["reason"] in ("non_positive_budget_or_cost", "insufficient_metabolic_budget"):
++                self.assertAlmostEqual(row["remaining_budget"], budget - 1.0)
++            else:
++                self.assertAlmostEqual(row["remaining_budget"], budget)
++                self.assertGreaterEqual(row["remaining_budget"], 0.0)
++        self.assertAlmostEqual(budget, 0.0)
++        self.assertFalse(rows[-1]["accepted"])
++        self.assertEqual(rows[-1]["reason"], "non_positive_budget_or_cost")
++        self.assertAlmostEqual(rows[-1]["remaining_budget"], -1.0)
++
++    def test_eval_is_deterministic(self) -> None:
++        first = run_eval()
++        second = run_eval()
++        first.pop("environment")
++        second.pop("environment")
++        self.assertEqual(first, second)
++
++    def test_encode_preserves_signed_infinities_and_nan(self) -> None:
++        self.assertEqual(encode(float("nan")), "NaN")
++        self.assertEqual(encode(float("inf")), "Inf")
++        self.assertEqual(encode(float("-inf")), "-Inf")
++        self.assertEqual(encode(1.5), 1.5)
++        self.assertEqual(encode(3), 3)
++        self.assertTrue(math.isinf(decode("-Inf")) and decode("-Inf") < 0)
++
++    def test_compare_exact_integers_and_rejects_bool_as_int(self) -> None:
++        self.assertEqual(compare(100000, 100000, "/count"), [])
++        self.assertEqual(len(compare(100000, 100001, "/count")), 1)
++        self.assertEqual(len(compare(True, 1, "/flag")), 1)
++        self.assertEqual(len(compare(1, True, "/flag")), 1)
++        self.assertEqual(len(compare(False, 0, "/flag")), 1)
++        self.assertEqual(len(compare(0, False, "/flag")), 1)
++        self.assertEqual(len(compare(True, 1.0, "/flag")), 1)
++        self.assertEqual(compare(True, True, "/flag"), [])
++        self.assertEqual(len(compare("-Inf", "Inf", "/val")), 1)
++        self.assertEqual(compare(1.0, 1.0 + 1e-6, "/dist"), [])
++
++    def test_summary_matches_committed_table(self) -> None:
++        committed = json.loads(RESULTS_PATH.read_text(encoding="utf-8"))
++        result = run_eval()
++        self.assertEqual(result["summary"], committed["summary"])
++        self.assertEqual(result["summary"]["grid"]["runs"], 207)
++        self.assertEqual(result["summary"]["sequence"]["runs"], 13)
++        self.assertEqual(
++            result["summary"]["sequence"]["reasons"],
++            {"baseline_distance_exceeded": 2, "non_positive_budget_or_cost": 1, "ok": 10},
++        )
++
++    def test_check_passes_on_committed_table(self) -> None:
++        proc = _run_harness("--check")
++        self.assertEqual(proc.returncode, 0, proc.stderr)
++        self.assertIn('"status": "PASS"', proc.stdout)
++
++    def test_check_fails_on_perturbed_table(self) -> None:
++        committed = json.loads(RESULTS_PATH.read_text(encoding="utf-8"))
++        committed["grid"][0]["accepted"] = not committed["grid"][0]["accepted"]
++        with tempfile.TemporaryDirectory() as tmpdir:
++            perturbed = Path(tmpdir) / "perturbed.json"
++            perturbed.write_text(json.dumps(committed), encoding="utf-8")
++            proc = _run_harness("--check", "--table", str(perturbed))
++            self.assertEqual(proc.returncode, 1)
++            self.assertIn('"status": "FAIL"', proc.stdout)
++            self.assertIn("DIFF /grid[0]/accepted", proc.stderr)
++        self.assertFalse(perturbed.exists())
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/weft/runtime/invariants/test_invariants.py b/weft/runtime/invariants/test_invariants.py
+index 885e99b..6597197 100644
+--- a/weft/runtime/invariants/test_invariants.py
++++ b/weft/runtime/invariants/test_invariants.py
+@@ -47,7 +47,12 @@ class TestWeftInvariants(unittest.TestCase):
+                     self.assertTrue(math.isinf(dist))
+                 else:
+                     self.assertAlmostEqual(dist, float(vec["expected_distance"]), places=6)
+-                self.assertAlmostEqual(rem, float(vec["expected_remaining_budget"]), places=6)
++                if vec["expected_remaining_budget"] == "NaN":
++                    self.assertTrue(math.isnan(rem))
++                elif vec["expected_remaining_budget"] in ("Inf", "-Inf"):
++                    self.assertEqual(rem, float(vec["expected_remaining_budget"]))
++                else:
++                    self.assertAlmostEqual(rem, float(vec["expected_remaining_budget"]), places=6)
+ 
+     def test_weight_update_vectors_torch_fast_path(self) -> None:
+         try:
+@@ -78,7 +83,12 @@ class TestWeftInvariants(unittest.TestCase):
+                     self.assertAlmostEqual(
+                         dist, expected_dist, delta=max(1e-5, abs(expected_dist) * 1e-6)
+                     )
+-                self.assertAlmostEqual(rem, float(vec["expected_remaining_budget"]), places=5)
++                if vec["expected_remaining_budget"] == "NaN":
++                    self.assertTrue(math.isnan(rem))
++                elif vec["expected_remaining_budget"] in ("Inf", "-Inf"):
++                    self.assertEqual(rem, float(vec["expected_remaining_budget"]))
++                else:
++                    self.assertAlmostEqual(rem, float(vec["expected_remaining_budget"]), places=5)
+ 
+     def test_torch_path_rejects_move_between_f32_norm_and_exact_distance(self) -> None:
+         # Regression for #213: with the radius set between the float32 norm and
+@@ -139,6 +149,33 @@ class TestWeftInvariants(unittest.TestCase):
+                 self.assertEqual(split["weaver_wei"], vec["expected_weaver_wei"])
+                 self.assertEqual(split["upstream_wei"] + split["weaver_wei"], vec["gross_wei"])
+ 
++    def test_non_finite_parameters_preserve_budget(self) -> None:
++        base = [1.0, 0.0, 0.0, 1.0]
++        cand = [1.05, 0.0, 0.0, 1.0]
++        for bad in (float("nan"), float("inf"), float("-inf")):
++            for budget in (10.0, 0.0, -2.5):
++                with self.subTest(bad_cost=bad, budget=budget):
++                    ok, dist, rem, reason = verify_weight_update_safety_ex(base, cand, 0.5, budget, bad)
++                    self.assertFalse(ok)
++                    self.assertTrue(math.isinf(dist))
++                    self.assertEqual(rem, budget)
++                    self.assertEqual(reason, "non_finite_parameters")
++                with self.subTest(bad_radius=bad, budget=budget):
++                    ok, dist, rem, reason = verify_weight_update_safety_ex(base, cand, bad, budget, 1.0)
++                    self.assertFalse(ok)
++                    self.assertTrue(math.isinf(dist))
++                    self.assertEqual(rem, budget)
++                    self.assertEqual(reason, "non_finite_parameters")
++            with self.subTest(bad_budget=bad):
++                ok, dist, rem, reason = verify_weight_update_safety_ex(base, cand, 0.5, bad, 1.0)
++                self.assertFalse(ok)
++                self.assertTrue(math.isinf(dist))
++                if math.isnan(bad):
++                    self.assertTrue(math.isnan(rem))
++                else:
++                    self.assertEqual(rem, bad)
++                self.assertEqual(reason, "non_finite_parameters")
++
+     def test_constants_block_matches_module(self) -> None:
+         constants = self.vectors["constants"]
+         self.assertEqual(constants["R_INVARIANT"], R_INVARIANT)
+diff --git a/weft/runtime/invariants/test_invariants_c.c b/weft/runtime/invariants/test_invariants_c.c
+index 30f8b19..e337a06 100644
+--- a/weft/runtime/invariants/test_invariants_c.c
++++ b/weft/runtime/invariants/test_invariants_c.c
+@@ -370,9 +370,7 @@ static size_t run_weight_vectors(JsonCursor *c) {
+             exit(1);
+         }
+         assert_close_f32(name, "distance", got_dist, expected_distance, 1e-5f);
+-        if (!isnan(expected_rem)) {
+-            assert_close_f32(name, "remaining_budget", mut_budget, expected_rem, 1e-5f);
+-        }
++        assert_close_f32(name, "remaining_budget", mut_budget, expected_rem, 1e-5f);
+         count++;
+         if (consume_char_if(c, ',')) continue;
+         expect_char(c, ']');
+diff --git a/weft/runtime/invariants/vectors.json b/weft/runtime/invariants/vectors.json
+index b6a9d05..665c44a 100644
+--- a/weft/runtime/invariants/vectors.json
++++ b/weft/runtime/invariants/vectors.json
+@@ -332,6 +332,182 @@
+       "expected_distance": 0.5,
+       "expected_remaining_budget": 9.0,
+       "expected_reason": "ok"
++    },
++    {
++      "name": "reject_nan_cost",
++      "baseline": [
++        1.0,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "candidate": [
++        1.05,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "r_invariant": 0.5,
++      "budget": 10.0,
++      "cost": "NaN",
++      "expected_accepted": false,
++      "expected_distance": "Inf",
++      "expected_remaining_budget": 10.0,
++      "expected_reason": "non_finite_parameters"
++    },
++    {
++      "name": "reject_inf_cost",
++      "baseline": [
++        1.0,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "candidate": [
++        1.05,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "r_invariant": 0.5,
++      "budget": 10.0,
++      "cost": "Inf",
++      "expected_accepted": false,
++      "expected_distance": "Inf",
++      "expected_remaining_budget": 10.0,
++      "expected_reason": "non_finite_parameters"
++    },
++    {
++      "name": "reject_nan_budget",
++      "baseline": [
++        1.0,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "candidate": [
++        1.05,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "r_invariant": 0.5,
++      "budget": "NaN",
++      "cost": 1.0,
++      "expected_accepted": false,
++      "expected_distance": "Inf",
++      "expected_remaining_budget": "NaN",
++      "expected_reason": "non_finite_parameters"
++    },
++    {
++      "name": "reject_inf_budget",
++      "baseline": [
++        1.0,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "candidate": [
++        1.05,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "r_invariant": 0.5,
++      "budget": "Inf",
++      "cost": 1.0,
++      "expected_accepted": false,
++      "expected_distance": "Inf",
++      "expected_remaining_budget": "Inf",
++      "expected_reason": "non_finite_parameters"
++    },
++    {
++      "name": "reject_nan_radius",
++      "baseline": [
++        1.0,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "candidate": [
++        1.05,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "r_invariant": "NaN",
++      "budget": 10.0,
++      "cost": 1.0,
++      "expected_accepted": false,
++      "expected_distance": "Inf",
++      "expected_remaining_budget": 10.0,
++      "expected_reason": "non_finite_parameters"
++    },
++    {
++      "name": "reject_inf_radius",
++      "baseline": [
++        1.0,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "candidate": [
++        1.05,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "r_invariant": "Inf",
++      "budget": 10.0,
++      "cost": 1.0,
++      "expected_accepted": false,
++      "expected_distance": "Inf",
++      "expected_remaining_budget": 10.0,
++      "expected_reason": "non_finite_parameters"
++    },
++    {
++      "name": "reject_nan_baseline",
++      "baseline": [
++        "NaN",
++        0.0,
++        0.0,
++        1.0
++      ],
++      "candidate": [
++        1.05,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "r_invariant": 0.5,
++      "budget": 10.0,
++      "cost": 1.0,
++      "expected_accepted": false,
++      "expected_distance": "Inf",
++      "expected_remaining_budget": 10.0,
++      "expected_reason": "non_finite_weights"
++    },
++    {
++      "name": "reject_inf_baseline",
++      "baseline": [
++        "Inf",
++        0.0,
++        0.0,
++        1.0
++      ],
++      "candidate": [
++        1.05,
++        0.0,
++        0.0,
++        1.0
++      ],
++      "r_invariant": 0.5,
++      "budget": 10.0,
++      "cost": 1.0,
++      "expected_accepted": false,
++      "expected_distance": "Inf",
++      "expected_remaining_budget": 10.0,
++      "expected_reason": "non_finite_weights"
+     }
+   ],
+   "tension_vectors": [

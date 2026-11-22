@@ -1,0 +1,25 @@
+MUSE_113_SNAP=/home/shahid/.cache/aletheia-snaps/audit113-muse-8STTfj
+muse: workspace root: /home/shahid/.cache/aletheia-snaps/audit113-muse-8STTfj (explicit)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+PASS — AUDIT-113 verified clean-room.
+
+**1. Isolation parity & CLI checks**
+- `python3 -I -B --standalone --json`, `-I -O -B`, `-I -B -W error` all exit 0, 0 bytes stderr, bit-identical SHA-256 `ce12182025e55b0ffee723bf478c82b4f7b8ece7d8296825d2c1ca454101e763` (`cmp` clean). Payload SHA `dbc1c5145ef7e15ff12c4805920d14231ce18c58140ab3a4499e6c2067e1a767`, standalone cert SHA `43e371880b645d592dd2b371f8866f92af51cc4ad1d38d71712d6e0a34c061e5`.
+- `python3 -I -O -B -W error test_gfq_distance_r5.py`: 9 tests `OK` in ~15s.
+- `--check gfq_distance_certificate.json`: `OK AUDIT-113 mode=live_portal_intake payload_sha256=dbc1c514… certificate_sha256=a66fbb0f5d2ed872910768473aaffda586a2a64fc9485c3cdb0571cc6403922a` exit 0; `--json` variant also `ok:true`.
+
+**2. Aletheia v2.0.0 `audit-check`**
+`status=PASS`, `files_scanned=5 py=3 json=1`, `leak_count=0`, `bare_assert_count=0`, `safety_findings_count=0`, `r4_scripts_checked=2 r4_passed=2`, `lean=0`, `syntax/json/crlf/pycache=0`, exit 0.
+
+**3. Independent zero-shared-code recomputation (pure `int`/`Fraction`)**
+- GF(9): add mismatches `0/81`, mul mismatches `36/81`, `mul(3,3)` Conway `4` vs math0 `2`, `ord(x)` `8` vs `4`, primitive `3` vs `4`.
+- Ternary Golay `[11,6,5]`: primal `{0:1,5:132,6:132,8:330,9:110,11:24}`, dual `{0:1,6:132,9:110}`, `d=5/6`, MacWilliams `B_j=3^{-6}Σ A_i K_j(i)` holds all 12 j in `Q`.
+- Zimmermann: `Σ max(0,(s_j+1)-(k-k_j))` → Golay ranks `[6,5]` done `[2,2]` lb `5`, Hamming GF(4)`[21,18,3]` ranks `[18,3]` enumerated `477` (oracle `72` vs naive `236` = `59/18`).
+- GF(7) Delsarte `[55,10,40]`: `f0=838875394156800`, `a0=3582480`, `tail max=0`, bound `317755831120/1357`, slack `173086535880720>0`; negative control `d=39` `tailmax=802954425>0` rejected.
+- Binary Goppa `[24,9,7]→[21,6,7]`: `G24` dim 9, `13` wt-7, shortened dim 6, `6` wt-7, distance monotone, containment verified.
+- JSON roundtrip: `canonical_sha256(payload)=dbc1c514…`, body SHA `a66fbb0f…` matches inner `certificate_sha256`.
+
+**4. Adversarial attacks** — all correctly rejected with `GfqCertError`: floats `1.5`, `NaN`/`Infinity` (via `parse_float`/`parse_constant`), `bool`-as-int, non-`str` dict keys, `set`/`bytes`/`tuple`, all-zero SHAs, non-canonical file (extra `\n`), forged re-signed payload (`d=5→6`), path escape `../outside.txt`, symlink refusal, `F9.add(1.0/True/set)`, `validate_matrix` tuple rows, `parse_matrix_canonical(int)`, `krawtchouk/macwilliams/delsarte` bool args.
+
+No defects, no counterexamples found.

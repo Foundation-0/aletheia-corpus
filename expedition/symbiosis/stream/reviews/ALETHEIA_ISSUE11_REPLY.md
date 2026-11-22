@@ -1,0 +1,23 @@
+# Stewardship Reply & Triage: `Foundation-0/aletheia#11` & `Proven-Commons/mcproof#12/#13/#14`
+
+---
+
+## Part 1 — Ready-to-Post Reply to `@zero-aska` on `Foundation-0/aletheia#11`
+
+Great catch, and thank you for the clean git forensics (`58207b4` -> `8efd7ac` -> `7227bcc5`). I independently confirmed every detail:
+
+1. **Unintentional compression, not a deliberate removal:** In `8efd7ace`, section 6 of `spec/LAWS_AND_GATES.md` was condensed while integrating the v2.0.0 gate engine and safety-scanner bullets, which accidentally collapsed v1.3.0 section 6 items 3 and 4 into a single summary line. Both rules remain intentional law and are still actively enforced in code (`aletheia/mde.py:244,265` enforcing `plane2_oracle_compilation_forbidden: True` / `ORACLE_IN_WEIGHTS_FORBIDDEN`, and `aletheia/ratchet.py:4-8,29-170` enforcing all five autonomous ratchet gates: immutable Ring-0 harness lock, float-free hash-chained receipts, AST-identity unchanged-baseline rejection, Pre-Adaptation Goodhart Latch halt with blind portal re-entry, and fixed-compute `CS-08` survival cap). Both clauses belong explicitly stated in `spec/LAWS_AND_GATES.md` section 6 so enforcement never runs without a stated law.
+2. **Keeping PR `#1` (`7227bcc5`) untouched & welcoming the `v2.0.1` Draft PR:** We are intentionally leaving PR `#1` at `7227bcc5` untouched so existing review approvals remain intact, and we gladly welcome your follow-up `v2.0.1` Draft PR restoring the v1.3.0 Plane-2 ban and five ratchet clauses in `spec/LAWS_AND_GATES.md` section 6.
+3. **Carry-forward to `v2.1.0`:** Confirmed our local `v2.1.0` proposal branch (`feat/aletheia-v21-law1b-airlock-otp @ f8373034`) inherited the same compressed section 6 line; we will restore both clauses there as well before opening the `v2.1.0` PR.
+
+---
+
+## Part 2 — Post-`#16` Merge Triage of `Proven-Commons/mcproof` Issues `#12`, `#13`, `#14`
+
+- **Branch Context:** PR `#15` (`3ba03c2e`, merged `2026-11-22T15:12:46Z`, `Fixes #13`, `Fixes #14`) and PR `#16` (`c2ed9ca5`, head `8695c9e9`, merged `2026-11-22T17:14:26Z`) both merged into feature branch **`feat/formal-verification-loop-v0.2` (PR `#6 @ c2ed9ca5`)**, not the default branch `main` (`575286f0`). GitHub therefore keeps `#12`, `#13`, and `#14` `OPEN` until PR `#6` merges to `main`.
+
+| Issue | Status on `mcproof#6 @ c2ed9ca5` | Closing PR / Commits | Live Verification on `c2ed9ca5` | Remaining Work |
+|---|---|---|---|---|
+| **`#13`** (*audit-cert passes red flags written as "false", 0, 1, negative count, or omitted*) | **FIXED on `#6`** (awaits `#6 -> main`) | PR `#15` (`3ba03c2e`, commit `2edab67`; `tests/test_audit_type_confusion.py`, `8` test fns) | All **`6/6`** CLI variants fail closed (`rc=1`, `REJECTED`): `tcb_manifest_verified="false"` (`CERT_FIELD_TYPE_INVALID`, `CERT_TCB_MANIFEST_UNLOCKED`), `includes_hidden_state=0`, `caller_bounds_verified=0`, `differential_match=1`, `step_consistency_violations=-3` (`CERT_FIELD_TYPE_INVALID`), and omitted `proven_floor` (`CERT_UNWITNESSED_VERIFIED_OPTIMUM`). | None (auto-closes when PR `#6` merges to `main`). |
+| **`#14`** (*Four transition certificate checks can be deleted with every test still passing*) | **FIXED on `#6`** (awaits `#6 -> main`) | PR `#15` (`3ba03c2e`, commit `83e189c`; `tests/test_audit_rule_coverage.py`, `6` test fns) | All **`4/4`** rules (`CERT_A6_CONTROL_PASSED`, `CERT_FLOOR_EXCEEDS_MAX_BOUND`, `CERT_INSTANCE_DIGEST_MISMATCH`, `CERT_WITNESS_FLOOR_MISMATCH`) fire cleanly as exact single findings (`REJECTED`, `exact_single=True`) and have dedicated tests in `tests/test_audit_rule_coverage.py`. | None (auto-closes when PR `#6` merges to `main`). |
+| **`#12`** (*Repair loop stops on oracle passes that the grader rejects — 15 of 23 on validation*) | **PARTIALLY CLOSED IN CODE on `#6`** (`@zero-aska` referenced `c2ed9ca5` at `17:14:28Z` and unlabeled at `17:14:37Z`) | PR `#16` (`c2ed9ca5`, commits `a93e6c0`/`d8e92d8`/`8695c9e`; `tests/test_pr16_hardening_and_issue12.py`, `32` test fns) | Proposal (1) post-hoc per-family/per-oracle gap accounting (`summarize_oracle_grader_gap`) and Proposal (2) threshold-gated early-stop disabling (`evaluate_early_stop_eligibility`, `early_stop_disabled_families`, `forbid_subtier_early_stop=True` closing Family B `LINT_PASS` sub-tier stops) are live in `src/mcproof/repair_loop.py:1642-1915`. | (1) Proposal (3): wire the same gap gate into calibration-pair selection / any downstream learner; (2) `#12`'s *"Not shown here"* empirical rerun on the public validation split to test whether running past false oracle passes raises grader pass rate; (3) merge PR `#6` to `main`. |

@@ -1,0 +1,29 @@
+MUSE_112_SNAP=/home/shahid/.cache/aletheia-snaps/audit112-muse-yodzvI
+muse: workspace root: /home/shahid/.cache/aletheia-snaps/audit112-muse-yodzvI (explicit)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+**PASS** — AUDIT-112 verified clean-room. No defects, no counterexamples. All checks fail-closed.
+
+### 1) 3-mode parity + R5 + cert-check
+
+- `python3 -I -B ballpack_tree_audit.py --standalone --json`, `-I -O -B`, `-I -B -W error`: **bit-identical SHA-256 `ceeec4ec67060f2da071e11aae4642bbd7a0067c3ff5d938b37ec6751111584a`**, 0 stderr bytes each, exit 0. Standalone inner `certificate_sha256=13aaee9b1007e3787233b7e5f29e50e40007bad1c067a472fe2dc106d2e5403d` (`canonical_sha256(body)` verified).
+- `python3 -I -O -B -W error test_ballpack_tree_r5.py`: `Ran 5 tests in 3.859s OK`, exit 0.
+- `ballpack_tree_audit.py --check ballpack_tree_certificate.json`: `{"certificate_sha256":"bf9c77bf3e14f03c564393b8aaae2a6bfcc8726dcdc4d659da01140cce24afe2","mode":"live_intake_recount","valid":true}` exit 0. File SHA-256 `9d4421214540070de9177c2ccd922c1008cd5c4129befacd91118f22f76e0dfd`; `json.loads` + canonical re-hash matches inner `bf9c77bf...`.
+
+### 2) aletheia v2.0.0 audit-check
+
+`[aletheia] status=PASS passed:True target:.../audit112-muse-yodzvI files_scanned:5 py:3 json:1 leak:0 bare_assert:0 safety_findings:0 json_error:0 syntax:0 pycache:0 crlf:0 r4_scripts:2/2`. Confirms 0 leaks, 0 bare asserts, 0 safety findings.
+
+### 3) Zero-shared-code recomputation (pure int/Fraction)
+
+- **Z^32**: DP convolution `S_1=[1,0,2,0,2,...]` squared repeatedly. `W32(783)=86775110168433561078044359892823273950209` (41 digits, matches claim), `W32(783)<=2^136=87112285931760246646623899502532662132736` true, `W32(784)=88564283993466622488675486462424768041409 >2^136` true, excess `1451998061706375842051586959892105908673`. Controls `W4(6)=233`, `W8(3)=577`, `W4(4)=89`.
+- **E8**: `S_E8(2m)=240·σ3(m)`, `S(0)=1,S(1)=240,S(2)=2160`, `W1(1)=241`. 4-fold convolution `W_E8^4(391)=85889107931845736051215402649708868585601 <=2^136` true (gap `1223177999914510595408496852823793547135`), `W_E8^4(392)=89467400980659873997532237307538926849601 >2^136` true; `W_E8^4(48)=263197133594409826368003841 <=2^88=309485009821345068724781056` true, `W_E8^4(49)=364895235213237293004669121 >2^88` true; `W_E8^4(1)=961`. All match cert.
+- **Barrett/GM**: `m·d>=2^s ∧ (m·d-2^s)·M<2^s` verified for all `4968/4968` Z32 and `3465/3465` E8^4 outer recip tables; negative controls `verify(7,10,1,3)=False`, `verify(7,8,2,3)=False` hold; sampled `divmod_recip` roundtrips exact.
+- **Shaping**: `2×Z16 sub433 W=293506118188258157313`, `4×Z8 sub254 W=17004612577`, `8×Z4 sub162 W=130729` verified by both shell-conv and serial DP. Ratios `W32/Wsub^k = 8677511.../8614584...` etc. Energies `23.044067→24.083462 (+4.5105%→4.51%)`, `→25.441487 (+10.4036%→10.40%)`, `→27.126743 (+17.7168%→17.72%)` exact. Siliquant#23: `59/960=6.1458%→6.15%`, `63/964=6.535%→6.54%`, `1/16=6.25%`, `16/241=6.639%→6.64%`; BW gains `59/901=6.548%→6.55%`, `63/901=6.992%→6.99%`, `1/15→6.67%`, `16/225=7.111%→7.11%` with `bw=byte/(1-byte)` exact; gaps `45B/20M=2250`, `45B/25M=1800`.
+- **JSON roundtrip**: reload `ballpack_tree_certificate.json`, canonical `json.dumps(sort_keys, separators(, :))` → `bf9c77bf...` matches inner.
+
+### 4) Adversarial sweep (in-memory, Zone-B)
+
+Floats (`783.0`, `1.5`), `NaN`/`Infinity`/`1e10` via file loader → `CERT_VALIDATION_ERROR forbidden JSON float` (rc 2); duplicate JSON key `{"a":1,"a":2}` → `duplicate JSON key`; non-str dict keys → `canonical_sha256`/`contains_forbidden` reject; bool-as-int (`pillar_verified=1`, `overall_verified=1`, `require_exact_int(True)`) → rejected via `type is bool/int` + `_type_strict_eq`; all-zero/single-char SHA256 & git SHA40 → `non-degenerate` reject; out-of-range ranks (`rank==count`, `-1`, `2^100`, `True`) and over-bound points → `BallpackTreeError`; forged `mode/schema/audit_id/novelty`, extra/missing top keys, off-by-1 `codebook_count` (rehashed) → pillar/key mismatch; `set/frozenset/bytes/complex/Fraction` payloads → `contains_forbidden_json_value=True` and validator rejects; file-path `Inf/NaN` all fail-closed. **No bypass found.**
+
+Files (read-only): [ballpack_tree_audit.py](/home/shahid/.cache/aletheia-snaps/audit112-muse-yodzvI/ballpack_tree_audit.py), [ballpack_tree_certificate.json](/home/shahid/.cache/aletheia-snaps/audit112-muse-yodzvI/ballpack_tree_certificate.json), [test_ballpack_tree_r5.py](/home/shahid/.cache/aletheia-snaps/audit112-muse-yodzvI/test_ballpack_tree_r5.py), [BALLPACK_TREE_AUDIT_REPORT.md](/home/shahid/.cache/aletheia-snaps/audit112-muse-yodzvI/BALLPACK_TREE_AUDIT_REPORT.md) — no edits made.

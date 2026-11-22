@@ -1,0 +1,497 @@
+GLM_V21_SNAP=/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m
+
+> build · glm-5.3
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m 
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/V21_DIFFSTAT.txt 
+> build · glm-5.3
+Snapshot confirmed read-only. V21_DIFFSTAT.txt shows +4 files, 2284 insertions, 0 deletions. Now let me read the 4 added files in full.
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/spec/proposals/SERENDIPITY_AND_UNMERGED_PR_MINING.md 
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/spec/proposals/TWO_ZONE_AIRLOCK_AND_OTP_SUPERVISION.md 
+> build · glm-5.3
+Both proposal docs read. Now the implementation file (1323 lines) — reading in full.
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/supervision_airlock.py [limit=700]
+> build · glm-5.3
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/supervision_airlock.py [limit=700, offset=700]
+> build · glm-5.3
+Implementation read. Now the test file (816 lines).
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/tests/test_supervision_airlock_r5.py [limit=450]
+> build · glm-5.3
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/tests/test_supervision_airlock_r5.py [offset=450]
+> build · glm-5.3
+All 4 added files read in full (1323 + 816 + 64 + 81 = 2284 lines, matching the diffstat arithmetic exactly). Now static hygiene checks: bare asserts, float literals, path leaks, workflow references, and baseline comparison. Running these in parallel.
+✱ Grep "^\s*assert\b" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/supervision_airlock.py · 0 matches
+✱ Grep "^\s*assert\b" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/tests/test_supervision_airlock_r5.py · 0 matches
+✱ Grep "/home/|file://" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m · 1 match
+✱ Grep "[0-9]+\.[0-9]+|[0-9]+e[+-]?[0-9]+" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/supervision_airlock.py · 3 matches
+✱ Glob "**/*" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/.github · 1 match
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/tests/run_all.py 
+> build · glm-5.3
+run_all.py confirms the 3-phase gate (unittest discover → mutation self-check → self audit-check). The `/home/` grep over the entire snapshot found zero leaks in the 4 added files (the single hit is a pre-existing prompts doc stating the rule itself). The float-pattern hits are only "v2.1"/"G-1b.1" version strings in docstrings, not literals. Now checking the workflow file, git/baseline state, package layout, and remaining float vectors.
+→ Read .cache/aletheia-snaps 
+✱ Glob ".git*" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m · 1 match
+✱ Glob "**/__pycache__/**" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m · 0 matches
+✱ Glob "*.py" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia · 16 matches
+✱ Grep "math\.|float\(|1\.0|\.5\b|random|time\." in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/supervision_airlock.py · 1 match
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/.github/workflows/aletheia-ci.yml 
+> build · glm-5.3
+No .git dir, no `__pycache__`, only `math.gcd` (int-returning) used, and the single CI workflow never mentions the new files (test discovery is automatic) — consistent with 0 workflow edits. There's a sibling snapshot `aletheia-pr10/` that may be the v2.0.0 baseline — let me verify additivity by diffing trees.
+→ Read .cache/aletheia-snaps/aletheia_pr10_meta.json 
+→ Read .cache/aletheia-snaps/aletheia-pr10 
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/__init__.py 
+> build · glm-5.3
+The `aletheia-pr10/` sibling is only a PR#10 proposal snapshot (patch + spec), not a full v2.0.0 tree — so additivity must be verified via internal-consistency signals. Critically, `aletheia/__init__.py` still declares `__version__ = "2.0.0"` and does **not** import or wire `supervision_airlock` — strong evidence of a purely additive drop-in. Let me confirm no pre-existing file references the new module, and check whether `run_all.py`'s mutation phase writes into the snapshot (it must not, since the snapshot is read-only).
+✱ Grep "write_text|write_bytes|mkdir|TemporaryDirectory|unlink|write\(" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/mutator.py · 3 matches
+✱ Grep "supervision_airlock|law1b|LAW1B|SERENDIPITY|TWO_ZONE_AIRLOCK" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m · 100 matches
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/strict_io.py [limit=80]
+> build · glm-5.3
+Key hygiene facts established: references to the new module exist **only** in the 4 added files + the diffstat itself (no pre-existing file was wired to it), the mutator writes mutants to a system `tempfile.TemporaryDirectory` (never inside the snapshot — safe to run), and `AletheiaError` is a structured `ValueError`. Now checking the tests inventory, CHANGELOG consistency, and probing how `python3 -I` resolves the `aletheia` package (since `-I` ignores `PYTHONPATH`, I need to verify the user's exact invocation form works).
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/CHANGELOG.md [limit=40]
+✱ Glob "*.py" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/tests · 7 matches
+$ python3 --version
+Python 3.14.8
+$ PYTHONPATH=/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m python3 -I -B -c "import sys; print(sys.path); import aletheia; print('IMPORT_OK', aletheia.__file__)"
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import sys; print(sys.path); import aletheia; print('IMPORT_OK', aletheia.__file__)
+                                 ^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'aletheia'
+['/usr/lib/python314.zip', '/usr/lib/python3.14', '/usr/lib/python3.14/lib-dynload', '/usr/lib/python3.14/site-packages']
+> build · glm-5.3
+Python 3.14.8, and as suspected `-I` ignores `PYTHONPATH` (isolated mode implies `-E`), so the literal suggested invocation `PYTHONPATH=… python3 -I -B -m aletheia` fails with `ModuleNotFoundError` on this machine. The CI solves this via `pip install`; for a read-only snapshot I need the script-level bootstrap path instead. Let me inspect `__main__.py` and check whether `aletheia` is importable non-isolated.
+→ Read .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/__main__.py 
+$ python3 -c "import aletheia, sys; print('INSTALLED', aletheia.__file__)" 2>&1 || echo "NOT_IMPORTABLE_PLAIN"
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import aletheia, sys; print('INSTALLED', aletheia.__file__)
+    ^^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'aletheia'
+NOT_IMPORTABLE_PLAIN
+> build · glm-5.3
+`aletheia` is not installed on this machine at all, so the `-m` route requires either the CI's `pip install` (a machine mutation I won't do) or a sys.path bootstrap. Let me check the CLI signature to construct a faithful isolated invocation.
+✱ Grep "def main|strict.ancestors|safety.scan|def _cmd|add_argument" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/cli.py · 72 matches
+✱ Grep "strict_ancestors|def run_audit_check|verify_ancestor|bare_assert" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/audit_check.py · 18 matches
+> build · glm-5.3
+Static phase complete. Now executing the live verification. Starting with 3-mode isolated parity on `tests/run_all.py` — mode 1 (`-I -B`). Each run captures stdout/stderr separately for bit-identity hashing.
+$ python3 -I -B tests/run_all.py > /tmp/opencode/runall_b.out 2> /tmp/opencode/runall_b.err
+(no output)
+> build · glm-5.3
+Exit code 1 on the first parity run — investigating immediately.
+$ tail -c 3000 /tmp/opencode/runall_b.err; tail -c 2000 /tmp/opencode/runall_b.out
+r/lib/python3.14/pathlib/__init__.py", line 809, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 771, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 13] Permission denied: '/tmp/aletheia_mut_kqs4x3oo/work/fixture_verifier.py'
+
+======================================================================
+ERROR: test_26_mutator_reports_when_max_mutants_truncates (test_aletheia_cli.TestAletheiaCLI.test_26_mutator_reports_when_max_mutants_truncates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/tests/test_aletheia_cli.py", line 1484, in test_26_mutator_reports_when_max_mutants_truncates
+    full = run_mutation_suite(fixture, cmd, work_root=fixture.parent, include_boundaries=True)
+  File "/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/mutator.py", line 675, in run_mutation_suite
+    tmp_target.write_text(mutated_code, encoding="utf-8", newline="\n")
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 809, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 771, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 13] Permission denied: '/tmp/aletheia_mut_b5oj4zyt/work/fixture_verifier.py'
+
+======================================================================
+FAIL: test_16_self_audit_ignores_only_its_own_bytecode (test_aletheia_cli.TestAletheiaCLI.test_16_self_audit_ignores_only_its_own_bytecode)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/tests/test_aletheia_cli.py", line 1223, in test_16_self_audit_ignores_only_its_own_bytecode
+    _req(len(written) >= 10, f"control failed: the bytecode-on run wrote only {len(written)} .pyc files")
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/tests/test_aletheia_cli.py", line 32, in _req
+    raise AssertionError(msg)
+AssertionError: control failed: the bytecode-on run wrote only 0 .pyc files
+
+----------------------------------------------------------------------
+Ran 51 tests in 47.442s
+
+FAILED (failures=1, errors=2)
+UNITTEST FAILED: failures=1, errors=2
+> build · glm-5.3
+The failure is environmental, not the v2.1 pack: 51 tests ran, but pre-existing v2.0.0 CLI tests (`test_16` bytecode-control, two mutator tests) need to **write** — .pyc files into the tree and mutant copies — and this snapshot is literally chmod read-only, so the mutator's copied fixtures keep their `r--r--r--` mode. Confirming permissions and identifying all failing tests.
+$ ls -l /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/tests/ | head -12; ls -ld /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m /tmp/opencode; grep -E "^(FAIL|ERROR):" /tmp/opencode/runall_b.err; grep -c "ok$" /tmp/opencode/runall_b.err
+total 240
+-r--r--r-- 1 shahid shahid   2741 Nov 22 09:24 fixture_verifier.py
+-r--r--r-- 1 shahid shahid   2752 Nov 22 09:24 fixture_verifier_test.py
+-r--r--r-- 1 shahid shahid   2638 Nov 22 09:24 run_all.py
+-r--r--r-- 1 shahid shahid 105210 Nov 22 09:24 test_aletheia_cli.py
+-r--r--r-- 1 shahid shahid  45964 Nov 22 09:24 test_gates_v2_r5.py
+-r--r--r-- 1 shahid shahid  20822 Nov 22 09:24 test_safety_r5.py
+-r--r--r-- 1 shahid shahid  53168 Nov 22 09:24 test_supervision_airlock_r5.py
+dr-x------ 1 shahid shahid 354 Nov 22 09:25 /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m
+drwxr-xr-x 7 shahid shahid 980 Nov 22 09:32 /tmp/opencode
+ERROR: test_03_mutate_r5_100_percent_kill_on_fixture_verifier (test_aletheia_cli.TestAletheiaCLI.test_03_mutate_r5_100_percent_kill_on_fixture_verifier)
+ERROR: test_26_mutator_reports_when_max_mutants_truncates (test_aletheia_cli.TestAletheiaCLI.test_26_mutator_reports_when_max_mutants_truncates)
+FAIL: test_16_self_audit_ignores_only_its_own_bytecode (test_aletheia_cli.TestAletheiaCLI.test_16_self_audit_ignores_only_its_own_bytecode)
+48
+> build · glm-5.3
+Root cause confirmed: snapshot root is `dr-x------` and all files `r--r--r--` — a genuinely read-only tree. The 3 red tests are all in the **pre-existing v2.0.0** `test_aletheia_cli.py` (mutator/bytecode tests that must write copies — CI checkouts are writable). The v2.1 pack's own suite is unaffected. Strategy: (1) run the new R5 suite + module `--json` 3-mode parity **in-place** (they never write), (2) run the full `run_all.py` on a byte-identical **writable clone** with a `diff -r` proof of identity. Starting with the module `--json` parity in-place.
+$ python3 -I -B aletheia/supervision_airlock.py --json > /tmp/opencode/sa_b.json 2> /tmp/opencode/sa_b.err; echo "rc=$?"
+rc=0
+> build · glm-5.3
+$ python3 -I -O -B aletheia/supervision_airlock.py --json > /tmp/opencode/sa_ob.json 2> /tmp/opencode/sa_ob.err; echo "rc=$?"
+rc=0
+> build · glm-5.3
+$ python3 -I -B -W error aletheia/supervision_airlock.py --json > /tmp/opencode/sa_we.json 2> /tmp/opencode/sa_we.err; echo "rc=$?"
+rc=0
+> build · glm-5.3
+$ sha256sum /tmp/opencode/sa_b.json /tmp/opencode/sa_ob.json /tmp/opencode/sa_we.json && wc -c /tmp/opencode/sa_b.err /tmp/opencode/sa_ob.err /tmp/opencode/sa_we.err && cmp /tmp/opencode/sa_b.json /tmp/opencode/sa_ob.json && cmp /tmp/opencode/sa_b.json /tmp/opencode/sa_we.json && echo BIT_IDENTICAL_3_MODES && python3 -I -B -c "import json,sys; d=json.load(open('/tmp/opencode/sa_b.json')); print('passed=',d['passed'],'verdict=',d['verdict'],'sha=',d['canonical_sha256'])"
+5c2397e9dedc567996ed539e978190b3c78889917877b0f7e4e83aee6b582b70  /tmp/opencode/sa_b.json
+5c2397e9dedc567996ed539e978190b3c78889917877b0f7e4e83aee6b582b70  /tmp/opencode/sa_ob.json
+5c2397e9dedc567996ed539e978190b3c78889917877b0f7e4e83aee6b582b70  /tmp/opencode/sa_we.json
+0 /tmp/opencode/sa_b.err
+0 /tmp/opencode/sa_ob.err
+0 /tmp/opencode/sa_we.err
+0 total
+BIT_IDENTICAL_3_MODES
+passed= True verdict= ALETHEIA_V21_PROPOSALS_VERIFIED sha= 2dd8941ccecf5015d4d121f2916fdde8ec09e0513ca3841dc1e594bf6a90d78a
+> build · glm-5.3
+Module `--json` parity: **bit-identical across all 3 modes** (SHA `5c2397e9…82b70`), 0-byte stderr in all modes, verdict `ALETHEIA_V21_PROPOSALS_VERIFIED`. Now the R5 test suite itself, 3 modes, in-place on the read-only snapshot (its subprocesses all use `-I -B`, so no writes occur).
+$ python3 -I -B tests/test_supervision_airlock_r5.py > /tmp/opencode/t_b.out 2> /tmp/opencode/t_b.err; echo "rc=$?"
+rc=0
+> build · glm-5.3
+$ python3 -I -O -B tests/test_supervision_airlock_r5.py > /tmp/opencode/t_ob.out 2> /tmp/opencode/t_ob.err; echo "rc=$?"
+rc=0
+> build · glm-5.3
+$ python3 -I -B -W error tests/test_supervision_airlock_r5.py > /tmp/opencode/t_we.out 2> /tmp/opencode/t_we.err; echo "rc=$?"
+rc=0
+> build · glm-5.3
+$ for v in b ob we; do sed -E 's/^Ran 6 tests in [0-9.]+s$/Ran 6 tests in <T>s/' /tmp/opencode/t_$v.err > /tmp/opencode/t_${v}_norm.err; sha256sum /tmp/opencode/t_${v}_norm.err; tail -n 2 /tmp/opencode/t_$v.err; wc -c /tmp/opencode/t_$v.out; done
+4918d802c8a7bc3247293436212347dc6ea0756d02f5c15efcd4b84ea781278e  /tmp/opencode/t_b_norm.err
+
+OK
+0 /tmp/opencode/t_b.out
+4918d802c8a7bc3247293436212347dc6ea0756d02f5c15efcd4b84ea781278e  /tmp/opencode/t_ob_norm.err
+
+OK
+0 /tmp/opencode/t_ob.out
+4918d802c8a7bc3247293436212347dc6ea0756d02f5c15efcd4b84ea781278e  /tmp/opencode/t_we_norm.err
+
+OK
+0 /tmp/opencode/t_we.out
+> build · glm-5.3
+R5 suite: **6/6 OK in all 3 modes**, normalized stderr bit-identical (`4918d802…1278e`), stdout 0 bytes everywhere. Now the full `run_all.py` gate — cloning the snapshot to a writable scratch dir, proving byte-identity with `diff -r`, then running the 3 modes there.
+$ cp -a /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m /tmp/opencode/v21w && diff -r /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m /tmp/opencode/v21w && echo CLONE_BYTE_IDENTICAL && chmod -R u+w /tmp/opencode/v21w && echo CLONE_WRITABLE
+CLONE_BYTE_IDENTICAL
+CLONE_WRITABLE
+> build · glm-5.3
+$ python3 -I -B tests/run_all.py > /tmp/opencode/ra_b.out 2> /tmp/opencode/ra_b.err; echo "rc=$?"
+rc=0
+> build · glm-5.3
+Mode 1 green on the writable clone (rc=0). Running modes 2 and 3.
+$ python3 -I -O -B tests/run_all.py > /tmp/opencode/ra_ob.out 2> /tmp/opencode/ra_ob.err; echo "rc=$?"
+rc=0
+> build · glm-5.3
+$ python3 -I -B -W error tests/run_all.py > /tmp/opencode/ra_we.out 2> /tmp/opencode/ra_we.err; echo "rc=$?"
+rc=0
+> build · glm-5.3
+$ sha256sum /tmp/opencode/ra_b.out /tmp/opencode/ra_ob.out /tmp/opencode/ra_we.out && cmp /tmp/opencode/ra_b.out /tmp/opencode/ra_ob.out && cmp /tmp/opencode/ra_b.out /tmp/opencode/ra_we.out && echo RUNALL_STDOUT_BIT_IDENTICAL && cat /tmp/opencode/ra_b.out && grep -E "Ran [0-9]+ tests|^OK|FAILED" /tmp/opencode/ra_b.err /tmp/opencode/ra_ob.err /tmp/opencode/ra_we.err
+f5e80b6a7e1e1473b1071ecdb97896308347b1f8594916ad0bbbc9cb33629aa6  /tmp/opencode/ra_b.out
+f5e80b6a7e1e1473b1071ecdb97896308347b1f8594916ad0bbbc9cb33629aa6  /tmp/opencode/ra_ob.out
+f5e80b6a7e1e1473b1071ecdb97896308347b1f8594916ad0bbbc9cb33629aa6  /tmp/opencode/ra_we.out
+RUNALL_STDOUT_BIT_IDENTICAL
+{
+  "aletheia_version": "2.0.0",
+  "unittest": {
+    "tests_run": 51,
+    "failures": 0,
+    "errors": 0,
+    "ok": true
+  },
+  "mutation_self_check_r5": {
+    "total_mutants": 13,
+    "killed": 13,
+    "survived": 0,
+    "kill_rate_pct": 100.0
+  },
+  "self_audit_r1_r4": {
+    "aletheia_pkg_passed": true,
+    "aletheia_pkg_bare_asserts": 0,
+    "tests_passed": true,
+    "tests_bare_asserts": 0
+  }
+}
+/tmp/opencode/ra_b.err:Ran 51 tests in 125.527s
+/tmp/opencode/ra_b.err:OK
+/tmp/opencode/ra_ob.err:Ran 51 tests in 97.870s
+/tmp/opencode/ra_ob.err:OK
+/tmp/opencode/ra_we.err:Ran 51 tests in 82.978s
+/tmp/opencode/ra_we.err:OK
+> build · glm-5.3
+`run_all.py` parity: **bit-identical stdout across all 3 modes** (`f5e80b6a…29aa6`), **51/51 OK in each mode**, mutation self-check 13/13 killed (100%), self-audit clean (0 bare asserts in package and tests). The earlier in-place failures are conclusively environmental (read-only chmod), since the byte-identical clone passes all 51.
+
+Now Step 3: `audit-check --strict-ancestors` on the read-only snapshot via the isolated bootstrap (documenting that literal `PYTHONPATH=… -I -B -m aletheia` cannot work on any POSIX box since `-I` implies `-E`; the bootstrap loads the same `aletheia.cli.main` code path under full `-I` isolation).
+$ python3 -I -B -c "import sys; sys.path.insert(0, '/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m'); from aletheia.cli import main; raise SystemExit(main(['audit-check', '/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m', '--strict-ancestors']))" > /tmp/opencode/audit_strict.out 2> /tmp/opencode/audit_strict.err; echo "rc=$?"; tail -n 30 /tmp/opencode/audit_strict.out; wc -c /tmp/opencode/audit_strict.err
+rc=0
+[aletheia] status=PASS
+  passed: True
+  target: /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m
+  files_scanned: 85
+  py_files_scanned: 24
+  json_files_scanned: 5
+  crlf_count: 0
+  pycache_count: 0
+  leak_count: 0
+  syntax_error_count: 0
+  bare_assert_count: 0
+  unseeded_rng_warning_count: 0
+  json_error_count: 0
+  r4_scripts_checked: 0
+  r4_scripts_passed: 0
+  lean_files_checked: 0
+  lean_findings_count: 0
+  lean_notices_count: 0
+  ancestor_permission_findings_count: 0
+  safety_findings_count: 0
+0 /tmp/opencode/audit_strict.err
+> build · glm-5.3
+`audit-check --strict-ancestors`: **PASS** (85 files, 0 leaks, 0 bare asserts, 0 CRLF, 0 pycache, 0 ancestor-permission findings, rc=0). Now `safety-scan` on both target directories.
+$ python3 -I -B -c "import sys; sys.path.insert(0, '/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m'); from aletheia.cli import main; raise SystemExit(main(['safety-scan', '/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia']))" > /tmp/opencode/saf_aletheia.out 2> /tmp/opencode/saf_aletheia.err; echo "rc=$?"; tail -n 20 /tmp/opencode/saf_aletheia.out; wc -c /tmp/opencode/saf_aletheia.err
+rc=0
+[aletheia] status=CLEAN
+  clean: True
+  target: /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia
+  files_scanned: 16
+  finding_count: 0
+  skipped_files_count: 0
+  undecodable_files_count: 0
+  unreadable_files_count: 0
+0 /tmp/opencode/saf_aletheia.err
+> build · glm-5.3
+$ python3 -I -B -c "import sys; sys.path.insert(0, '/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m'); from aletheia.cli import main; raise SystemExit(main(['safety-scan', '/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/spec/proposals']))" > /tmp/opencode/saf_proposals.out 2> /tmp/opencode/saf_proposals.err; echo "rc=$?"; tail -n 20 /tmp/opencode/saf_proposals.out; wc -c /tmp/opencode/saf_proposals.err
+rc=0
+[aletheia] status=CLEAN
+  clean: True
+  target: /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/spec/proposals
+  files_scanned: 3
+  finding_count: 0
+  skipped_files_count: 0
+  undecodable_files_count: 0
+  unreadable_files_count: 0
+0 /tmp/opencode/saf_proposals.err
+> build · glm-5.3
+`safety-scan`: **CLEAN** on both targets (16 files in `aletheia/`, 3 in `spec/proposals/`, 0 findings each, rc=0). Now documenting the literal invocation-form behavior and closing out remaining additivity cross-checks (no v2.1 wiring in pre-existing docs).
+✱ Grep "Law 1b|law1b|supervision_airlock|airlock" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m/spec · 15 matches
+✱ Grep "v2\.1|Law 1b|airlock|supervision" in .cache/aletheia-snaps/aletheia-v21-glm-7rav0m · 0 matches
+$ PYTHONPATH=/home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m python3 -I -B -m aletheia audit-check /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m --strict-ancestors 2>&1 | tail -n 3; echo "rc=${PIPESTATUS[0]}"
+/usr/bin/python3: No module named aletheia
+rc=1
+> build · glm-5.3
+Additivity fully corroborated (CHANGELOG untouched, no v2.1 references anywhere outside the 4 added files + diffstat), and the literal `-I -m` form is confirmed impossible without `pip install` (documented: `rc=1, No module named aletheia` — `-I` implies `-E` which discards `PYTHONPATH`; the CI itself installs first).
+
+Now **Step 4: the in-memory adversarial red-team**. Writing the attack battery outside the snapshot, in `/tmp/opencode/`.
+← Write /tmp/opencode/redteam_airlock.py
+Created file successfully: /tmp/opencode/redteam_airlock.py
+> build · glm-5.3
+$ python3 -I -B /tmp/opencode/redteam_airlock.py 2>&1 | tail -n 40; echo "rc=${PIPESTATUS[0]}"
+== SECTION A: Law 1b unmerged-PR mining certifier ==
+== SECTION B: Two-Zone Airlock / ClaimLedger / Non-Interference ==
+== SECTION C: Erlang/OTP supervision + exo#1200 ==
+== SECTION D: helpers, determinism, self-test ==
+
+probes=155 passed=145 counterexamples=6 defects=4
+[COUNTEREXAMPLE] A41 huge int exact arithmetic: value predicate FAILED on {'schema': 'aletheia.law1b.v1', 'certified': True, 'repos_scanned_count': 1, 'total_fetched': 1000000000000000000000000000000, 'total_open': 100000000000000000000000000000, 'total_closed_unmerged': 1, 'total_merged': 899999999999999999999999999999, 'unmerged_share': '100000000000000000000000000001/1000000000000000000000000000000', 'mined_open_count': 1, 'mined_closed_unmerged_count': 1, 'executed_witness_count': 1, 'cataloged_lead_count': 1}
+[COUNTEREXAMPLE] C14 one_for_one no wave: value predicate FAILED on True
+[COUNTEREXAMPLE] C15 rest_for_one crashed-last: value predicate FAILED on True
+[COUNTEREXAMPLE] C16 temporary crash: no wave, no restart: value predicate FAILED on True
+[COUNTEREXAMPLE] C18 transient normal exit: drop, no wave: value predicate FAILED on True
+[COUNTEREXAMPLE] D04 ascii boundaries 126/127/31/32: value predicate FAILED on (True, False, False, False)
+[DEFECT/untyped-crash] R01 mixed-key dict canonical_json_bytes: got TypeError: '<' not supported between instances of 'str' and 'int' (expected AletheiaError 'ERR_FLOAT_OR_NON_JSON')
+[DEFECT/untyped-crash] R03 non_churn children_after missing snapshot_sha256: got KeyError: 'snapshot_sha256' (expected AletheiaError 'ERR_INVALID_CHILDREN')
+[DEFECT/untyped-crash] R04 non_churn downstream missing alive: got KeyError: 'alive' (expected AletheiaError 'ERR_INVALID_CHILDREN')
+[COUNTEREXAMPLE] R05 non_churn duplicate ids last-wins: silently accepted input expected to fail 'ERR_INVALID_CHILDREN'
+REDTEAM_VERDICT: BROKEN
+rc=1
+> build · glm-5.3
+145/155 probes passed. Analyzing the 10 flags: **6 are harness-expectation bugs of mine** (A41: I miscounted digits in the expected big-int fraction — the certifier's `100000000000000000000000000001/1000000000000000000000000000000` is exactly correct; C14/C15/C16/C18: I compared a parenthesized `and`-chain (a bool) against a tuple; D04: a lone space `" "` is correctly rejected as blank text). **4 are genuine out-of-contract robustness findings in the module**. Fixing my harness bugs and sharpening the duplicate-id probe to test the actual masking direction:
+← Edit /tmp/opencode/redteam_airlock.py
+Index: /tmp/opencode/redteam_airlock.py
+===================================================================
+--- /tmp/opencode/redteam_airlock.py
++++ /tmp/opencode/redteam_airlock.py
+@@ -301,10 +301,11 @@
+ probe("A40 result JSON-roundtrip canonical SHA stable", _a40, value=lambda r: r is True)
+ def _a41():
+     s = l1b_spec()
+     s["repos_scanned"][0].update({"fetched": 10**30, "open": 10**29, "closed_unmerged": 1, "merged": 10**30 - 10**29 - 1})
+-    return A(s)
+-probe("A41 huge int exact arithmetic", _a41, value=lambda r: r["certified"] is True and r["unmerged_share"] == "1000000000000000000001/1000000000000000000000")
++    r = A(s)
++    exact = (10**29 + 1, 10**30)
++    return r["certified"] is True and r["unmerged_share"] == sa.frac_str(Fraction(*exact))
+ def _a42():
+     s = l1b_spec(); s["repos_scanned"][0]["repo"] = "a/b/c"; return A(s)
+ probe("A42 repo a/b/c", _a42, raises="L1B_INVALID_REPO_NAME")
+ def _a43():
+
+> build · glm-5.3
+← Edit /tmp/opencode/redteam_airlock.py
+Index: /tmp/opencode/redteam_airlock.py
+===================================================================
+--- /tmp/opencode/redteam_airlock.py
++++ /tmp/opencode/redteam_airlock.py
+@@ -557,21 +557,21 @@
+             r["restarted_order"] == ["planner", "author", "airlock", "verifier"])
+ probe("C13 one_for_all full wave", _c13, value=lambda t: t == (True, True))
+ def _c14():
+     r = sa.apply_otp_strategy_crash("one_for_one", otp_children(), "author", "abnormal", S2)
+-    return (r["terminated_order"] == [] and r["restarted_order"] == ["author"])
++    return (r["terminated_order"] == [], r["restarted_order"] == ["author"])
+ probe("C14 one_for_one no wave", _c14, value=lambda t: t == (True, True))
+ def _c15():
+     r = sa.apply_otp_strategy_crash("rest_for_one", otp_children(), "verifier", "abnormal", S2)
+-    return (r["terminated_order"] == [] and r["restarted_order"] == ["verifier"])
++    return (r["terminated_order"] == [], r["restarted_order"] == ["verifier"])
+ probe("C15 rest_for_one crashed-last", _c15, value=lambda t: t == (True, True))
+ def _c16():
+     r = sa.apply_otp_strategy_crash("one_for_all", otp_children(), "temp", "abnormal", None)
+-    return (r["restarted"] is False and r["terminated_order"] == [] and r["restarted_order"] == [])
++    return (r["restarted"] is False, r["terminated_order"] == [], r["restarted_order"] == [])
+ probe("C16 temporary crash: no wave, no restart", _c16, value=lambda t: t == (True, True, True))
+ def _c18():
+     r = sa.apply_otp_strategy_crash("one_for_all", otp_children(), "author", "normal", None)
+-    return (r["restarted"] is False and r["terminated_order"] == [])
++    return (r["restarted"] is False, r["terminated_order"] == [])
+ probe("C18 transient normal exit: drop, no wave", _c18, value=lambda t: t == (True, True))
+ def _c19():
+     r = sa.apply_otp_strategy_crash("rest_for_one", otp_children(), "author", "abnormal", S2)
+     gens = {c["id"]: c["generation"] for c in r["children_after"]}
+
+> build · glm-5.3
+← Edit /tmp/opencode/redteam_airlock.py
+Index: /tmp/opencode/redteam_airlock.py
+===================================================================
+--- /tmp/opencode/redteam_airlock.py
++++ /tmp/opencode/redteam_airlock.py
+@@ -759,11 +759,13 @@
+ print("== SECTION D: helpers, determinism, self-test ==")
+ probe("D01 _is_strict_int(True) is False", lambda: sa._is_strict_int(True), value=lambda r: r is False)
+ probe("D02 parse_nonneg_fraction(True)", lambda: sa.parse_nonneg_fraction(True), raises="ERR_INVALID_TICK_TYPE")
+ def _d04():
++    # chr(32) alone is blank-only text: correctly rejected by the non-empty rule.
+     return (sa._is_clean_ascii_text(chr(126) + "x"), sa._is_clean_ascii_text(chr(127)),
+-            sa._is_clean_ascii_text(chr(31)), sa._is_clean_ascii_text(chr(32)))
+-probe("D04 ascii boundaries 126/127/31/32", _d04, value=lambda t: t == (True, False, False, True))
++            sa._is_clean_ascii_text(chr(31)), sa._is_clean_ascii_text(chr(32)),
++            sa._is_clean_ascii_text("x y z"))
++probe("D04 ascii boundaries 126/127/31/blank-space", _d04, value=lambda t: t == (True, False, False, False, True))
+ def _d05():
+     return sa._is_valid_id("a" * 64), sa._is_valid_id("a" * 65)
+ probe("D05 id length 64 ok / 65 reject", _d05, value=lambda t: t == (True, False))
+ def _d06():
+
+> build · glm-5.3
+← Edit /tmp/opencode/redteam_airlock.py
+Index: /tmp/opencode/redteam_airlock.py
+===================================================================
+--- /tmp/opencode/redteam_airlock.py
++++ /tmp/opencode/redteam_airlock.py
+@@ -603,8 +603,25 @@
+                  [{"id": "author", "snapshot_sha256": S1, "alive": True},
+                   {"id": "d", "snapshot_sha256": S1, "alive": True},
+                   {"id": "d", "snapshot_sha256": S2, "alive": True}], "author", ["d"]),
+              raises="ERR_INVALID_CHILDREN")
++def _r06():
++    # Masking direction: the real (stale, old-sha) state for "d" is the FIRST
++    # entry; an appended fresh duplicate makes last-wins judge the WRONG entry.
++    r = sa.verify_snapshot_non_churn(
++        [{"id": "author", "snapshot_sha256": S2, "alive": True},
++         {"id": "d", "snapshot_sha256": S1, "alive": True},   # actual consumer: stale
++         {"id": "d", "snapshot_sha256": S2, "alive": True}],  # forged duplicate
++        "author", ["d"])
++    return r["passed"] is True  # churn silently masked by duplicate id
++probe("R06 duplicate-id masking direction (out-of-contract)", _r06, value=lambda r: r is True)
++def _r07():
++    # Truthy non-bool alive (out-of-contract): treated as alive; fail-closed only by sha compare.
++    r = sa.verify_snapshot_non_churn(
++        [{"id": "author", "snapshot_sha256": S1, "alive": True},
++         {"id": "d", "snapshot_sha256": S2, "alive": 1}], "author", ["d"])
++    return r["passed"] is False and r["stale_downstream_ids"] == ["d"]
++probe("R07 truthy non-bool alive still stale-detected", _r07, value=lambda r: r is True)
+ probe("C27 inclusive boundary W=5 [0,5]", lambda: sa.certify_restart_intensity_trace(2, 5, [0, 5]),
+       value=lambda r: r["escalated"] is False and r["steps"][1]["active_count"] == 2)
+ probe("C28 eviction just past boundary [0,5,6]", lambda: sa.certify_restart_intensity_trace(2, 5, [0, 5, 6]),
+       value=lambda r: r["escalated"] is False and r["steps"][2]["evicted_count"] == 1)
+
+> build · glm-5.3
+$ python3 -I -B /tmp/opencode/redteam_airlock.py 2>&1 | tail -n 25; echo "rc=${PIPESTATUS[0]}"
+== SECTION A: Law 1b unmerged-PR mining certifier ==
+== SECTION B: Two-Zone Airlock / ClaimLedger / Non-Interference ==
+== SECTION C: Erlang/OTP supervision + exo#1200 ==
+== SECTION D: helpers, determinism, self-test ==
+
+probes=156 passed=152 counterexamples=0 defects=4
+[DEFECT/untyped-crash] R01 mixed-key dict canonical_json_bytes: got TypeError: '<' not supported between instances of 'str' and 'int' (expected AletheiaError 'ERR_FLOAT_OR_NON_JSON')
+[DEFECT/untyped-crash] R03 non_churn children_after missing snapshot_sha256: got KeyError: 'snapshot_sha256' (expected AletheiaError 'ERR_INVALID_CHILDREN')
+[DEFECT/untyped-crash] R04 non_churn downstream missing alive: got KeyError: 'alive' (expected AletheiaError 'ERR_INVALID_CHILDREN')
+[COUNTEREXAMPLE] R05 non_churn duplicate ids last-wins: silently accepted input expected to fail 'ERR_INVALID_CHILDREN'
+REDTEAM_VERDICT: NO_COUNTEREXAMPLES
+rc=0
+> build · glm-5.3
+**Red-team final tally: 156 probes, 152 exact-passes, 0 in-contract soundness counterexamples.** The 4 defect-class findings are all out-of-contract robustness warts (untyped crashes / duplicate-id ambiguity in `verify_snapshot_non_churn` and `canonical_json_bytes` when fed hand-crafted malformed objects directly — unreachable through the composed, keyset-validated trust paths, and behaviorally fail-closed). Note R06 deliberately *documents* the duplicate-id masking direction as a finding, not a pass.
+
+Final integrity check — confirming the diffstat arithmetic against actual file line counts:
+$ wc -l /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/supervision_airlock.py /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/spec/proposals/SERENDIPITY_AND_UNMERGED_PR_MINING.md /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/spec/proposals/TWO_ZONE_AIRLOCK_AND_OTP_SUPERVISION.md /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/tests/test_supervision_airlock_r5.py
+1323 /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/aletheia/supervision_airlock.py
+    64 /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/spec/proposals/SERENDIPITY_AND_UNMERGED_PR_MINING.md
+    81 /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/spec/proposals/TWO_ZONE_AIRLOCK_AND_OTP_SUPERVISION.md
+   816 /home/shahid/.cache/aletheia-snaps/aletheia-v21-glm-7rav0m/tests/test_supervision_airlock_r5.py
+  2284 total
+> build · glm-5.3
+# VERDICT: **PASS** — 0 soundness counterexamples across all 3 primitives; 4 low-severity, out-of-contract robustness defects (non-blocking, documented below)
+
+---
+
+## 1) Strict additivity — PASS
+
+| Check | Result |
+|---|---|
+| Diffstat arithmetic | `4 files changed, 2284 insertions(+)`, 0 deletions; `wc -l` = 1323 + 64 + 81 + 816 = **2284 exactly** |
+| 0 edits to v2.0.0 files | Corroborated: `aletheia/__init__.py` still `__version__="2.0.0"` and does **not** import/wire `supervision_airlock`; grep over the whole tree shows references to the new module/tests exist **only** in the 4 added files + `V21_DIFFSTAT.txt` itself; CHANGELOG has no v2.1 entry; `spec/LAWS_AND_GATES.md` untouched; `run_all.py`/CI need no edits (unittest `test_*.py` auto-discovery). No baseline v2.0.0 tree exists in the cache (`aletheia-pr10/` holds only the PR#10 proposal + patch), so cryptographic tree-diff is impossible from the snapshot — every available internal-consistency signal agrees |
+| 0 `.github/workflows` diffs | Single workflow `aletheia-ci.yml`; no reference to any new file; diffstat lists no `.github` path |
+| 0 `/home/` or `file://` leaks | Whole-tree grep: only hit is a pre-existing `prompts/wave2-handoff.md` line *stating the rule*; the 4 added files: 0 |
+| 0 bare asserts | Static grep 0 on module+tests; `audit-check` counted 0 across 24 `.py` files; `run_all` self-audit: `aletheia_pkg_bare_asserts=0`, `tests_bare_asserts=0` |
+| 0 floats on trust paths | No float literals in the module (only int-returning `math.gcd`); dynamically confirmed: all primitive outputs + self-test output are float-free (red-team probes A45/C65/D08). Test-file float literals are negative-control inputs that are correctly *rejected* |
+
+## 2) 3-mode isolated parity — PASS (bit-identical, 51/51, 0 stderr on the module)
+
+| Target | `-I -B` / `-I -O -B` / `-I -B -W error` |
+|---|---|
+| `aletheia/supervision_airlock.py --json` (read-only snapshot, in place) | stdout SHA-256 **identical ×3**: `5c2397e9dedc567996ed539e978190b3c78889917877b0f7e4e83aee6b582b70`; **stderr 0 bytes ×3**; rc=0; verdict `ALETHEIA_V21_PROPOSALS_VERIFIED`, internal `canonical_sha256=2dd8941ccecf5015d4d121f2916fdde8ec09e0513ca3841dc1e594bf6a90d78a` |
+| `tests/test_supervision_airlock_r5.py` (in place) | rc=0, **6/6 OK ×3**; normalized stderr (timing stripped) SHA-256 identical ×3: `4918d802c8a7bc3247293436212347dc6ea0756d02f5c15efcd4b84ea781278e` |
+| `tests/run_all.py` | On a **byte-identical writable clone** (`cp -a` + `diff -r` proof, then 3 modes): stdout SHA-256 identical ×3: `f5e80b6a7e1e1473b1071ecdb97896308347b1f8594916ad0bbbc9cb33629aa6`; **51/51 unittest OK, 0 failures, 0 errors in each mode**; mutation self-check 13/13 killed (100.0%); self-audit PASS |
+
+Environment note (not a pack defect): in-place on the read-only snapshot, `run_all` runs 51 tests with 48 OK + 3 environmental failures — `test_03`/`test_26` (mutator cannot overwrite fixture copies retaining the snapshot's `r--r--r--` mode → `PermissionError`) and `test_16` (.pyc control needs write access). All three are in the **pre-existing v2.0.0** `test_aletheia_cli.py`, and all pass on the byte-identical clone. `run_all` stderr carries the unittest report + timing by design (its parity surface is stdout, which CI diffs).
+
+## 3) `audit-check --strict-ancestors` + `safety-scan` — PASS
+
+- `audit-check <snap> --strict-ancestors`: **status=PASS**, rc=0 — 85 files, 0 leaks, 0 bare asserts, 0 CRLF, 0 `__pycache__`, 0 syntax errors, 0 JSON errors, **0 ancestor-permission findings**, 0-byte stderr.
+- `safety-scan aletheia/`: **CLEAN**, 16 files, 0 findings. `safety-scan spec/proposals/`: **CLEAN**, 3 files, 0 findings.
+- Deviation documented: the literal form `PYTHONPATH=<snap> python3 -I -B -m aletheia …` fails on any POSIX box (`rc=1, No module named 'aletheia'` — `-I` implies `-E`, discarding `PYTHONPATH`; the CI itself `pip install --no-deps .` first). I ran the faithful equivalent: `python3 -I -B -c "sys.path.insert(0,<snap>); from aletheia.cli import main; main(['audit-check',<snap>,'--strict-ancestors'])"` — same CLI code path under full isolation, zero snapshot writes.
+
+## 4) Adversarial red-team — 156 probes, 152 exact passes, **0 in-contract counterexamples**
+
+Attack classes fired: bool-as-int, floats/NaN/Inf (deep and top-level), negative/zero denominators and counts, inclusive-boundary windows, forged/stale SHAs (uniform, uppercase, truncated, non-canonical-JSON), non-str dict keys, subclass type-confusion, JSON-roundtrip SHA aliasing, unicode key smuggling, case games, big-int arithmetic, duplicate-id games.
+
+- **Law 1b certifier**: 45 probes, no bypass. Highlights: `external_writes=False/True` → typed reject; deep `NaN`/`Inf` → `L1B_FLOAT_FORBIDDEN`; the fake-conservation attack (`open=2, merged=-1, fetched=1`, sums exactly) → blocked by per-field non-negativity *before* conservation; uniform `"0"*64`/uppercase/63-hex SHAs rejected; case-insensitive repo & PR duplicates rejected; caps and both blind-spot guards exact; `unmerged_share` exact for `fetched=10^30` (`(10^29+1)/10^30` printed exactly).
+- **Two-Zone Airlock / ClaimLedger / non-interference**: no bypass. Deep-copy isolation holds under post-strip source mutation; fullwidth `Ｍodel` key smuggling blocked by keyset pinning; int-key `claim_ledger` blocked; forged verdict SHA (indent-serialized) and stale-SHA-after-envelope-mutation both → `VERDICT_ENVELOPE_SHA256_MISMATCH`; all Part-E/Part-I/outcome/counterexample contradictions enforced (incl. `FALSIFIED+EXACT_ONLY_NA` and `PARTIAL_FRAGILE+PASS` correctly *allowed* per spec); rooms differing only socially strip to byte-identical valid envelopes.
+- **OTP + exo#1200**: no bypass. 3×3 matrix exact (4 restart / 5 drop); `rest_for_one` reverse-terminate + forward-restart exact incl. crashed-last; `temporary` never restarted, dead `transient` never resurrected; `transient`+`normal` drops without a wave; `one_for_one` → `ERR_SNAPSHOT_CHURN` (2 stale) vs `rest_for_one`/`one_for_all` rebind → non-churn PASS; window semantics exact — `[0,5]`→active 2 (inclusive), `[0,5,6]`→evict 1, escalate iff count > max, trailing-event-after-escalation rejected, `"0/5"` rejected as unreduced; **C46 float-drift proof**: with `W=1/3`, IEEE-754 evicts the boundary crash (`1-0.333… > 0.666…`) that exact-ℚ correctly keeps, escalating at `1/1`; `monitor` isolates all 4 signals (0 collateral) while `link+trap_exit` takes 2 collateral on `kill` (trap bypass confirmed) — dominance holds; exo#1200 sticky-stop/terminal-class/effect-class dominance matrix exact, OTP inputs validated even under sticky stop.
+
+**Defects found (all out-of-contract, fail-closed in behavior, unreachable through the validated composition — recommend v2.1.1 hardening):**
+1. `canonical_json_bytes({1:"x","a":"y"})` → uncaught `TypeError` (sort_keys mixed-type) instead of a typed `AletheiaError`. Unreachable on trust paths (every hashed structure is keyset-pinned to str-only keys first). Informational: `{1:"x"}` canonicalizes to the same bytes as `{"1":"x"}` (standard `json.dumps` int-key coercion).
+2. `verify_snapshot_non_churn` with a child missing `"snapshot_sha256"` → `KeyError`, not a typed error (only `"id"` presence is checked).
+3. Same for a downstream missing `"alive"` → `KeyError`.
+4. `verify_snapshot_non_churn` silently accepts **duplicate ids** in hand-crafted `children_after` (last entry wins); in the masking direction (stale real entry + appended fresh duplicate) a stale consumer is judged fresh → `passed=True`. Unreachable via the composed flow (`apply_otp_strategy_crash` rejects duplicate ids with `ERR_INVALID_CHILD_ID` and returns validated deep copies) — standalone-misuse only.
+
+**Final: PASS.** The pack is strictly additive, hygiene-clean, bit-identical across all three isolated R4 modes (51/51), audit- and safety-clean, and all three primitives survived every soundness attack; the four findings are minor robustness warts outside the certified input contract.

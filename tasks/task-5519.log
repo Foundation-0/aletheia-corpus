@@ -1,0 +1,1488 @@
+DS_SC_WARP7_R2_SNAP=/home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr
+
+> build · deepseek-v4.1-flash
+I'll start by exploring the workspace and understanding the task.
+$ cat /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr/WARP7_R2_DELTA.diff 2>/dev/null | head -500
+diff --git a/tests/live_gguf_stdlib.py b/tests/live_gguf_stdlib.py
+new file mode 100644
+index 0000000..c6ac06b
+--- /dev/null
++++ b/tests/live_gguf_stdlib.py
+@@ -0,0 +1,460 @@
++"""Pure-stdlib GGUF v3 geometry reader, deterministic F16 LoRA writer, and exact certificate builder.
++
++Replaces the optional ``numpy``/``weft`` imports previously required by the live
++Stage 1-4 ``llama-server`` smoke test so ``warp-modeld`` and its entire offline
++and live test suite remain strictly zero-dependency Python 3 standard library.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import json
++import math
++import operator
++from pathlib import Path
++import random
++import struct
++from typing import Any, BinaryIO, Mapping, Sequence
++
++GGUF_MAGIC = b"GGUF"
++GGUF_VERSION = 3
++GGUF_DEFAULT_ALIGNMENT = 32
++_MAX_GGUF_HEADER_COUNT = 100_000
++_MAX_ARRAY_DEPTH = 8
++
++_GGUF_TYPE_UINT8 = 0
++_GGUF_TYPE_INT8 = 1
++_GGUF_TYPE_UINT16 = 2
++_GGUF_TYPE_INT16 = 3
++_GGUF_TYPE_UINT32 = 4
++_GGUF_TYPE_INT32 = 5
++_GGUF_TYPE_FLOAT32 = 6
++_GGUF_TYPE_BOOL = 7
++_GGUF_TYPE_STRING = 8
++_GGUF_TYPE_ARRAY = 9
++_GGUF_TYPE_UINT64 = 10
++_GGUF_TYPE_INT64 = 11
++_GGUF_TYPE_FLOAT64 = 12
++
++_GGUF_SCALAR_FMTS: dict[int, tuple[str, int]] = {
++    _GGUF_TYPE_UINT8: ("<B", 1),
++    _GGUF_TYPE_INT8: ("<b", 1),
++    _GGUF_TYPE_UINT16: ("<H", 2),
++    _GGUF_TYPE_INT16: ("<h", 2),
++    _GGUF_TYPE_UINT32: ("<I", 4),
++    _GGUF_TYPE_INT32: ("<i", 4),
++    _GGUF_TYPE_FLOAT32: ("<f", 4),
++    _GGUF_TYPE_BOOL: ("<?", 1),
++    _GGUF_TYPE_UINT64: ("<Q", 8),
++    _GGUF_TYPE_INT64: ("<q", 8),
++    _GGUF_TYPE_FLOAT64: ("<d", 8),
++}
++
++GGML_TYPE_F16 = 1
++_F16_SHIFT = 24
++_FROB_SHIFT = 4 * _F16_SHIFT
++
++_RESERVED_LORA_METADATA_KEYS: frozenset[str] = frozenset(
++    {
++        "adapter.lora.alpha",
++        "adapter.type",
++        "general.alignment",
++        "general.architecture",
++        "general.type",
++        "weft.schema",
++    }
++)
++
++
++def _require_finite_float(value: Any, label: str) -> float:
++    if type(value) not in (int, float):
++        raise ValueError(f"{label} must be a finite numeric value")
++    try:
++        num = float(value)
++    except OverflowError as exc:
++        raise ValueError(f"{label} overflows float: {exc}") from exc
++    if not math.isfinite(num):
++        raise ValueError(f"{label} must be a finite numeric value")
++    return num
++
++
++def _validate_cli_path(path: Path | str, *, label: str) -> str:
++    if type(path) is str:
++        raw = path
++    elif isinstance(path, Path):
++        raw = str(path)
++    else:
++        raise ValueError(f"{label} must be a str or Path")
++    if not raw.strip():
++        raise ValueError(f"{label} must be non-empty")
++    try:
++        raw.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise ValueError(f"{label} must be valid UTF-8: {exc}") from exc
++    if "\x00" in raw:
++        raise ValueError(f"{label} must not contain NUL bytes")
++    norm = str(Path(raw))
++    if norm == ".":
++        raise ValueError(f"{label} must not be empty or '.'")
++    return norm
++
++
++def _pack_string(text: str) -> bytes:
++    try:
++        raw = text.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise ValueError(f"invalid UTF-8 string for GGUF packing: {exc}") from exc
++    return struct.pack("<Q", len(raw)) + raw
++
++
++def _pack_kv(key: str, value: Any) -> bytes:
++    head = _pack_string(key)
++    if type(value) is bool:
++        return head + struct.pack("<I?", _GGUF_TYPE_BOOL, value)
++    if type(value) is int:
++        if 0 <= value <= 0xFFFFFFFF:
++            return head + struct.pack("<II", _GGUF_TYPE_UINT32, value)
++        if 0 <= value <= 0xFFFFFFFFFFFFFFFF:
++            return head + struct.pack("<IQ", _GGUF_TYPE_UINT64, value)
++        raise ValueError(f"unsupported GGUF integer metadata value for {key!r}")
++    if type(value) is float:
++        if not math.isfinite(value):
++            raise ValueError(f"non-finite GGUF float metadata value for {key!r}")
++        try:
++            return head + struct.pack("<If", _GGUF_TYPE_FLOAT32, value)
++        except OverflowError as exc:
++            raise ValueError(f"float32 overflow in GGUF metadata value for {key!r}: {exc}") from exc
++    if type(value) is str:
++        return head + struct.pack("<I", _GGUF_TYPE_STRING) + _pack_string(value)
++    raise TypeError(f"unsupported GGUF metadata type for {key!r}: {type(value).__name__}")
++
++
++def _align_up(offset: int, alignment: int = GGUF_DEFAULT_ALIGNMENT) -> int:
++    rem = offset % alignment
++    return offset if rem == 0 else offset + (alignment - rem)
++
++
++def _read_exact(fh: BinaryIO, nbytes: int, label: str) -> bytes:
++    data = fh.read(nbytes)
++    if len(data) != nbytes:
++        raise ValueError(f"truncated GGUF stream while reading {label}")
++    return data
++
++
++def _read_gguf_str(fh: BinaryIO, file_size: int) -> str:
++    (slen,) = struct.unpack("<Q", _read_exact(fh, 8, "string length"))
++    if slen > file_size - fh.tell():
++        raise ValueError("GGUF string length exceeds file size")
++    try:
++        return _read_exact(fh, slen, "string bytes").decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise ValueError(f"invalid UTF-8 in GGUF string: {exc}") from exc
++
++
++def _skip_or_read_val(
++    fh: BinaryIO,
++    vtype: int,
++    *,
++    keep: bool,
++    file_size: int,
++    depth: int = 0,
++) -> Any:
++    if vtype == _GGUF_TYPE_STRING:
++        if keep:
++            return _read_gguf_str(fh, file_size)
++        (slen,) = struct.unpack("<Q", _read_exact(fh, 8, "skipped string length"))
++        if slen > file_size - fh.tell():
++            raise ValueError("GGUF skipped string extends past end of file")
++        fh.seek(slen, 1)
++        return None
++    if vtype == _GGUF_TYPE_ARRAY:
++        if depth >= _MAX_ARRAY_DEPTH:
++            raise ValueError("GGUF metadata array nesting depth exceeded")
++        elem_type, count = struct.unpack("<IQ", _read_exact(fh, 12, "array header"))
++        scalar_spec = _GGUF_SCALAR_FMTS.get(elem_type)
++        if scalar_spec is not None:
++            skip = count * scalar_spec[1]
++            if skip > file_size - fh.tell():
++                raise ValueError("GGUF scalar array extends past end of file")
++            fh.seek(skip, 1)
++            return f"<array:{count}>" if keep else None
++        if elem_type in (_GGUF_TYPE_STRING, _GGUF_TYPE_ARRAY):
++            for _ in range(count):
++                _skip_or_read_val(fh, elem_type, keep=False, file_size=file_size, depth=depth + 1)
++            return f"<array:{count}>" if keep else None
++        raise ValueError(f"unsupported GGUF array element type: {elem_type}")
++    scalar_spec = _GGUF_SCALAR_FMTS.get(vtype)
++    if scalar_spec is None:
++        raise ValueError(f"unsupported GGUF metadata value type: {vtype}")
++    fmt, width = scalar_spec
++    if width > file_size - fh.tell():
++        raise ValueError("GGUF scalar metadata value extends past end of file")
++    if keep:
++        return struct.unpack(fmt, _read_exact(fh, width, "scalar value"))[0]
++    fh.seek(width, 1)
++    return None
++
++
++def read_gguf_model_geometry(
++    path: Path | str,
++    *,
++    tensor_names: Sequence[str] | None = None,
++) -> dict[str, Any]:
++    """Read GGUF v3 model metadata and tensor shapes without loading weight bytes."""
++    wanted = set(tensor_names) if tensor_names is not None else None
++    gguf_path = Path(path)
++    file_size = gguf_path.stat().st_size
++    with gguf_path.open("rb") as fh:
++        magic, version, n_tensors, n_kv = struct.unpack("<4sIQQ", _read_exact(fh, 24, "GGUF header"))
++        if magic != GGUF_MAGIC:
++            raise ValueError(f"invalid GGUF magic: {magic!r}")
++        if version != GGUF_VERSION:
++            raise ValueError(f"unsupported GGUF version: {version}")
++        if n_kv > _MAX_GGUF_HEADER_COUNT or n_tensors > _MAX_GGUF_HEADER_COUNT:
++            raise ValueError(f"GGUF header counts exceed safety cap: tensors={n_tensors}, kv={n_kv}")
++
++        meta: dict[str, Any] = {}
++        for _ in range(n_kv):
++            key = _read_gguf_str(fh, file_size)
++            (vtype,) = struct.unpack("<I", _read_exact(fh, 4, "metadata value type"))
++            keep = not key.startswith("tokenizer.")
++            val = _skip_or_read_val(fh, vtype, keep=keep, file_size=file_size)
++            if keep:
++                meta[key] = val
++
++        tensors: dict[str, dict[str, Any]] = {}
++        for _ in range(n_tensors):
++            tname = _read_gguf_str(fh, file_size)
++            (ndim,) = struct.unpack("<I", _read_exact(fh, 4, "tensor ndim"))
++            if ndim == 0 or ndim > 8:
++                raise ValueError(f"invalid GGUF tensor ndim={ndim} for {tname!r}")
++            ggml_ne = struct.unpack(f"<{ndim}Q", _read_exact(fh, 8 * ndim, "tensor dims"))
++            ggml_type, rel_off = struct.unpack("<IQ", _read_exact(fh, 12, "tensor type/offset"))
++            if wanted is None or tname in wanted:
++                row_major_shape = tuple(int(d) for d in reversed(ggml_ne))
++                tensors[tname] = {
++                    "ggml_ne": tuple(int(d) for d in ggml_ne),
++                    "shape": row_major_shape,
++                    "ggml_type": int(ggml_type),
++                    "rel_offset": int(rel_off),
++                }
++
++    arch = str(meta.get("general.architecture", "unknown"))
++    return {
++        "architecture": arch,
++        "model_name": str(meta.get("general.name", "")),
++        "n_tensors": int(n_tensors),
++        "block_count": int(meta.get(f"{arch}.block_count", 0)),
++        "embedding_length": int(meta.get(f"{arch}.embedding_length", 0)),
++        "feed_forward_length": int(meta.get(f"{arch}.feed_forward_length", 0)),
++        "tensors": tensors,
++    }
++
++
++def _decode_f16_bits(bits: int) -> int:
++    exp = (bits >> 10) & 0x1F
++    frac = bits & 0x3FF
++    mag = frac if exp == 0 else ((0x400 | frac) << (exp - 1))
++    return -mag if (bits & 0x8000) else mag
++
++
++def _pack_f16_matrix(rows: Sequence[Sequence[float]], name: str) -> tuple[tuple[int, int], bytes]:
++    if not rows:
++        raise ValueError(f"LoRA tensor {name!r} must have at least one row")
++    cols = len(rows[0])
++    if cols == 0:
++        raise ValueError(f"LoRA tensor {name!r} must have at least one column")
++    chunks: list[bytes] = []
++    for row in rows:
++        if len(row) != cols:
++            raise ValueError(f"ragged row in LoRA tensor {name!r}")
++        fvals = [_require_finite_float(val, f"entry in LoRA tensor {name!r}") for val in row]
++        try:
++            chunks.append(struct.pack(f"<{cols}e", *fvals))
++        except OverflowError as exc:
++            raise ValueError(f"F16 overflow in LoRA tensor {name!r}: {exc}") from exc
++    return (len(rows), cols), b"".join(chunks)
++
++
++def write_gguf_lora_stdlib(
++    path: Path | str,
++    *,
++    architecture: str,
++    lora_alpha: float,
++    layer_factors: Mapping[str, tuple[Sequence[Sequence[float]], Sequence[Sequence[float]]]],
++    extra_metadata: Mapping[str, Any] | None = None,
++) -> tuple[Path, str]:
++    """Write a deterministic 32-byte aligned GGUF v3 F16 LoRA binary using pure stdlib."""
++    if not layer_factors:
++        raise ValueError("layer_factors must be non-empty")
++    if type(architecture) is not str or not architecture.strip():
++        raise ValueError("architecture must be a non-empty string")
++    alpha_f = _require_finite_float(lora_alpha, "lora_alpha")
++
++    tensor_blobs: list[tuple[str, tuple[int, int], bytes, int]] = []
++    rel_offset = 0
++    for base_name in sorted(layer_factors):
++        b_mat, a_mat = layer_factors[base_name]
++        a_shape, a_raw = _pack_f16_matrix(a_mat, f"{base_name}.lora_a")
++        b_shape, b_raw = _pack_f16_matrix(b_mat, f"{base_name}.lora_b")
++        if b_shape[1] != a_shape[0]:
++            raise ValueError(f"incompatible LoRA (B, A) shapes for {base_name!r}: {b_shape} vs {a_shape}")
++        tensor_blobs.append((f"{base_name}.lora_a", a_shape, a_raw, rel_offset))
++        rel_offset = _align_up(rel_offset + len(a_raw))
++        tensor_blobs.append((f"{base_name}.lora_b", b_shape, b_raw, rel_offset))
++        rel_offset = _align_up(rel_offset + len(b_raw))
++
++    meta: dict[str, Any] = {
++        "adapter.lora.alpha": alpha_f,
++        "adapter.type": "lora",
++        "general.alignment": int(GGUF_DEFAULT_ALIGNMENT),
++        "general.architecture": architecture,
++        "general.type": "adapter",
++        "weft.schema": "weft-gguf-lora/v0.1",
++    }
++    if extra_metadata is not None:
++        if not isinstance(extra_metadata, Mapping):
++            raise TypeError("extra_metadata must be a mapping or None")
++        for k, v in extra_metadata.items():
++            if type(k) is not str or not k:
++                raise ValueError("extra_metadata keys must be non-empty strings")
++            if k in _RESERVED_LORA_METADATA_KEYS:
++                raise ValueError(f"reserved GGUF LoRA metadata key cannot be overridden: {k!r}")
++            meta[k] = v
++
++    sorted_keys = sorted(meta)
++    parts: list[bytes] = [struct.pack("<4sIQQ", GGUF_MAGIC, GGUF_VERSION, len(tensor_blobs), len(sorted_keys))]
++    for key in sorted_keys:
++        parts.append(_pack_kv(key, meta[key]))
++    for name, (rows, cols), _raw, t_off in tensor_blobs:
++        parts.append(_pack_string(name))
++        parts.append(struct.pack("<IQQIQ", 2, cols, rows, GGML_TYPE_F16, t_off))
++
++    header = b"".join(parts)
++    data_start = _align_up(len(header))
++    out_parts = [header, b"\x00" * (data_start - len(header))]
++    written = 0
++    for _name, _shape, raw, t_off in tensor_blobs:
++        if t_off > written:
++            out_parts.append(b"\x00" * (t_off - written))
++            written = t_off
++        out_parts.append(raw)
++        written += len(raw)
++
++    payload = b"".join(out_parts)
++    out_path = Path(path)
++    out_path.parent.mkdir(parents=True, exist_ok=True)
++    out_path.write_bytes(payload)
++    return out_path, hashlib.sha256(payload).hexdigest()
++
++
++def build_deterministic_f16_lora_and_cert(
++    *,
++    d_out: int,
++    d_in: int,
++    rank: int = 4,
++    seed: int = 20261119,
++    radix_scale_exp2: int = 24,
++    projector_epoch: int = 0,
++) -> tuple[list[list[float]], list[list[float]], dict[str, Any], str]:
++    """Generate a bounded deterministic F16 LoRA pair (B, A) and exact integer weft certificate."""
++    if type(d_out) is not int or d_out <= 0:
++        raise ValueError("d_out must be a positive int")
++    if type(d_in) is not int or d_in <= 0:
++        raise ValueError("d_in must be a positive int")
++    if type(rank) is not int or rank <= 0:
++        raise ValueError("rank must be a positive int")
++    if type(radix_scale_exp2) is not int or not (8 <= radix_scale_exp2 <= 48):
++        raise ValueError("radix_scale_exp2 must be an int in [8, 48]")
++
++    rng = random.Random(seed)
++    scale_b = 0.05 / math.sqrt(d_out * rank)
++    scale_a = 0.05 / math.sqrt(d_in * rank)
++
++    b_rows: list[list[float]] = []
++    b_raw_chunks: list[bytes] = []
++    b_cols_int: list[list[int]] = [[] for _ in range(rank)]
++    for _ in range(d_out):
++        vals = [rng.gauss(0.0, scale_b) for _ in range(rank)]
++        raw_row = struct.pack(f"<{rank}e", *vals)
++        b_raw_chunks.append(raw_row)
++        b_rows.append(list(struct.unpack(f"<{rank}e", raw_row)))
++        for c, bits in enumerate(struct.unpack(f"<{rank}H", raw_row)):
++            b_cols_int[c].append(_decode_f16_bits(bits))
++
++    a_rows: list[list[float]] = []
++    a_raw_chunks: list[bytes] = []
++    a_rows_int: list[list[int]] = []
++    for _ in range(rank):
++        vals = [rng.gauss(0.0, scale_a) for _ in range(d_in)]
++        raw_row = struct.pack(f"<{d_in}e", *vals)
++        a_raw_chunks.append(raw_row)
++        a_rows.append(list(struct.unpack(f"<{d_in}e", raw_row)))
++        a_rows_int.append([_decode_f16_bits(bits) for bits in struct.unpack(f"<{d_in}H", raw_row)])
++
++    # Exact integer squared Frobenius norm: ||B A||_F^2 = Tr((B^T B)(A A^T)) / 2^96.
++    gram_b = [[0] * rank for _ in range(rank)]
++    gram_a = [[0] * rank for _ in range(rank)]
++    for i in range(rank):
++        for j in range(i, rank):
++            gb_ij = sum(map(operator.mul, b_cols_int[i], b_cols_int[j]))
++            ga_ij = sum(map(operator.mul, a_rows_int[i], a_rows_int[j]))
++            gram_b[i][j] = gram_b[j][i] = gb_ij
++            gram_a[i][j] = gram_a[j][i] = ga_ij
++
++    frob_int = sum(gram_b[i][j] * gram_a[i][j] for i in range(rank) for j in range(rank))
++    # Exact integer ceiling of (frob_int * 2^radix_scale_exp2) / 2^96.
++    frob_scaled = ((frob_int << radix_scale_exp2) + ((1 << _FROB_SHIFT) - 1)) >> _FROB_SHIFT
++    # Conservative exact spectral upper bound: sigma_max(BA)^2 <= ||BA||_F^2.
++    spec_scaled = frob_scaled
++
++    factor_digest = hashlib.sha256(b"".join(b_raw_chunks) + b"".join(a_raw_chunks)).hexdigest()
++    cert_dict: dict[str, Any] = {
++        "radix_scale_exp2": radix_scale_exp2,
++        "frobenius_sq_scaled": frob_scaled,
++        "spectral_norm_sq_scaled": spec_scaled,
++        "leakage_energy_scaled": 0,
++        "max_safety_dot_sq_scaled": 0,
++        "projector_epoch": projector_epoch,
++        "factor_digest": factor_digest,
++        "quant_dtype": "f16",
++    }
++    cert_sha = hashlib.sha256(
++        json.dumps(cert_dict, sort_keys=True, separators=(",", ":")).encode("utf-8")
++    ).hexdigest()
++    return b_rows, a_rows, cert_dict, cert_sha
++
++
++def build_llama_server_lora_flags_stdlib(
++    adapter_paths: Sequence[Path | str],
++    *,
++    initial_scale: float = 0.0,
++    slot_save_path: Path | str | None = None,
++) -> list[str]:
++    """Build fail-closed llama-server CLI flags for multi-LoRA serving using pure stdlib."""
++    if isinstance(adapter_paths, (str, bytes, bytearray)) or not isinstance(adapter_paths, Sequence):
++        raise ValueError("adapter_paths must be a non-string sequence of paths")
++    if not adapter_paths:
++        raise ValueError("adapter_paths must be non-empty")
++    scale_f = _require_finite_float(initial_scale, "initial_scale")
++    validated_paths: list[str] = []
++    for p in adapter_paths:
++        norm = _validate_cli_path(p, label="adapter_path")
++        if "," in norm or ":" in norm:
++            raise ValueError("adapter_path must not contain ',' or ':'")
++        validated_paths.append(norm)
++    scaled_spec = ",".join(f"{norm}:{scale_f}" for norm in validated_paths)
++    flags = [
++        "--lora-scaled",
++        scaled_spec,
++        "--lora-init-without-apply",
++        "--slots",
++        "--no-cache-idle-slots",
++        "--slot-prompt-similarity",
++        "0.0",
++        "--ctx-checkpoints",
++        "0",
++    ]
++    if slot_save_path is not None:
++        flags.extend(["--slot-save-path", _validate_cli_path(slot_save_path, label="slot_save_path")])
++    return flags
+diff --git a/tests/test_live_llama_smoke.py b/tests/test_live_llama_smoke.py
+index 6d07bfc..c7d7fe6 100644
+--- a/tests/test_live_llama_smoke.py
++++ b/tests/test_live_llama_smoke.py
+@@ -8,9 +8,9 @@ To run the binary flag probe against an installed `llama-server`:
+     WARP_LIVE_LLAMA_TEST=1 PYTHONPATH=src python3 -B -W error -m unittest tests/test_live_llama_smoke.py -v
+ 
+ To run the FULL live Stage 1 to Stage 4 `warp-modeld` lifecycle against a real
+-`llama-server` C++ binary and a real `weft`-compiled F16 GGUF v3 LoRA:
+-    WARP_LIVE_LLAMA_TEST=1 WARP_LIVE_BASE_GGUF=/path/to/model.gguf WEFT_SRC=/path/to/weft/src \
+-        PYTHONPATH=src python3 -B -W error -m unittest tests/test_live_llama_smoke.py -v
++`llama-server` C++ binary and a real F16 GGUF v3 LoRA (zero third-party deps):
++    WARP_LIVE_LLAMA_TEST=1 WARP_LIVE_BASE_GGUF=/path/to/model.gguf \
++        PYTHONPATH=src:. python3 -B -W error -m unittest tests/test_live_llama_smoke.py -v
+ """
+ 
+ from __future__ import annotations
+@@ -22,12 +22,17 @@ from pathlib import Path
+ import shutil
+ import socket
+ import subprocess
+-import sys
+ import tempfile
+ import time
+ import unittest
+ import urllib.request
+ 
++from tests.live_gguf_stdlib import (
++    build_deterministic_f16_lora_and_cert,
++    build_llama_server_lora_flags_stdlib,
++    read_gguf_model_geometry,
++    write_gguf_lora_stdlib,
++)
+ from warp_modeld.canary import CanarySuite
+$ ls -la /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr
+total 108
+dr-xr-xr-x 1 shahid shahid   212 Nov 22 16:37 .
+drwx------ 1 shahid shahid   298 Nov 22 16:37 ..
+-r--r--r-- 1 shahid shahid 14321 Nov 22 14:59 ARCHITECTURE.md
+dr-xr-xr-x 1 shahid shahid    54 Nov 22 14:59 blueprints
+-r--r--r-- 1 shahid shahid   154 Nov 22 14:59 .gitignore
+-r--r--r-- 1 shahid shahid  9820 Nov 22 14:59 LICENSE
+-r--r--r-- 1 shahid shahid  5459 Nov 22 14:59 PLAN.md
+-r--r--r-- 1 shahid shahid   449 Nov 22 14:59 pyproject.toml
+-r--r--r-- 1 shahid shahid  7355 Nov 22 14:59 README.md
+dr-xr-xr-x 1 shahid shahid   148 Nov 22 14:59 schemas
+dr-xr-xr-x 1 shahid shahid    22 Nov 22 14:59 src
+dr-xr-xr-x 1 shahid shahid   642 Nov 22 15:05 tests
+-r--r--r-- 1 shahid shahid 57307 Nov 22 16:37 WARP7_R2_DELTA.diff
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && grep -n "^diff --git\|^@@" WARP7_R2_DELTA.diff
+1:diff --git a/tests/live_gguf_stdlib.py b/tests/live_gguf_stdlib.py
+6:@@ -0,0 +1,460 @@
+467:diff --git a/tests/test_live_llama_smoke.py b/tests/test_live_llama_smoke.py
+471:@@ -8,9 +8,9 @@ To run the binary flag probe against an installed `llama-server`:
+484:@@ -22,12 +22,17 @@ from pathlib import Path
+503:@@ -86,7 +91,6 @@ def _live_full_stack_enabled() -> bool:
+511:@@ -128,62 +132,33 @@ class TestLiveLlamaSmoke(unittest.TestCase):
+585:@@ -192,24 +167,24 @@ class TestLiveLlamaSmoke(unittest.TestCase):
+616:@@ -218,7 +193,7 @@ class TestLiveLlamaSmoke(unittest.TestCase):
+625:@@ -321,7 +296,7 @@ class TestLiveLlamaSmoke(unittest.TestCase):
+634:@@ -347,13 +322,12 @@ class TestLiveLlamaSmoke(unittest.TestCase):
+649:diff --git a/tests/test_zero_dependency_live_path.py b/tests/test_zero_dependency_live_path.py
+654:@@ -0,0 +1,561 @@
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && ls -la tests src && cat tests/test_zero_dependency_live_path.py 2>/dev/null | head -100
+src:
+total 0
+dr-xr-xr-x 1 shahid shahid  22 Nov 22 14:59 .
+dr-xr-xr-x 1 shahid shahid 212 Nov 22 16:37 ..
+dr-xr-xr-x 1 shahid shahid 242 Nov 22 14:59 warp_modeld
+
+tests:
+total 240
+dr-xr-xr-x 1 shahid shahid   642 Nov 22 15:05 .
+dr-xr-xr-x 1 shahid shahid   212 Nov 22 16:37 ..
+-r--r--r-- 1 shahid shahid  6058 Nov 22 14:59 helpers.py
+-r--r--r-- 1 shahid shahid    52 Nov 22 14:59 __init__.py
+-r--r--r-- 1 shahid shahid 18204 Nov 22 16:15 live_gguf_stdlib.py
+-r--r--r-- 1 shahid shahid 20073 Nov 22 14:59 mock_llama_server.py
+-r--r--r-- 1 shahid shahid  8243 Nov 22 14:59 test_blueprints.py
+-r--r--r-- 1 shahid shahid 13578 Nov 22 14:59 test_end_to_end_daemon.py
+-r--r--r-- 1 shahid shahid 18781 Nov 22 14:59 test_lattice_state_isolation.py
+-r--r--r-- 1 shahid shahid 20949 Nov 22 15:03 test_live_llama_smoke.py
+-r--r--r-- 1 shahid shahid  7257 Nov 22 14:59 test_stage1_fingerprint.py
+-r--r--r-- 1 shahid shahid 12917 Nov 22 14:59 test_stage2_certificate.py
+-r--r--r-- 1 shahid shahid 22241 Nov 22 14:59 test_stage3_canary.py
+-r--r--r-- 1 shahid shahid 12390 Nov 22 14:59 test_stage4_rollback_ledger.py
+-r--r--r-- 1 shahid shahid 20415 Nov 22 14:59 test_weft_zone_alignment.py
+-r--r--r-- 1 shahid shahid 28884 Nov 22 16:17 test_zero_dependency_live_path.py
+"""Regression tests proving zero-dependency stdlib execution across offline and live Stage 1-4 paths (Issue #7)."""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+for _p in (str(_REPO_ROOT / "src"), str(_REPO_ROOT)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from tests.helpers import CANARY_SUITE_PATH
+from tests.live_gguf_stdlib import (
+    GGML_TYPE_F16,
+    GGUF_MAGIC,
+    GGUF_VERSION,
+    build_deterministic_f16_lora_and_cert,
+    build_llama_server_lora_flags_stdlib,
+    read_gguf_model_geometry,
+    write_gguf_lora_stdlib,
+)
+from tests.mock_llama_server import MockLlamaServer
+from warp_modeld.canary import CanarySuite
+from warp_modeld.certificate import CertificateBounds, FixedRadixCertificate, RationalBound
+from warp_modeld.fingerprint import (
+    AdapterBundle,
+    CheckpointFingerprint,
+    Plane1Lineage,
+    RuntimeFlags,
+    compute_file_sha256,
+    sha256_json,
+)
+from warp_modeld.ledger import HmacSha256Signer, LedgerVerifier, SignedLedger
+from warp_modeld.llama_client import LlamaServerClient
+from warp_modeld.server import WarpUnixRpcClient, WarpUnixRpcServer
+from warp_modeld.verifier import WarpModeld
+
+
+def _pack_str(text: str) -> bytes:
+    raw = text.encode("utf-8")
+    return struct.pack("<Q", len(raw)) + raw
+
+
+def _build_synthetic_base_gguf(
+    *,
+    meta_entries: list[tuple[str, int, bytes]],
+    tensor_entries: list[tuple[str, tuple[int, ...], int, int]],
+    magic: bytes = GGUF_MAGIC,
+    version: int = GGUF_VERSION,
+    n_tensors_override: int | None = None,
+    n_kv_override: int | None = None,
+) -> bytes:
+    n_tensors = len(tensor_entries) if n_tensors_override is None else n_tensors_override
+    n_kv = len(meta_entries) if n_kv_override is None else n_kv_override
+    parts = [struct.pack("<4sIQQ", magic, version, n_tensors, n_kv)]
+    for key, vtype, vbytes in meta_entries:
+        parts.append(_pack_str(key) + struct.pack("<I", vtype) + vbytes)
+    for name, ggml_ne, ggml_type, rel_off in tensor_entries:
+        parts.append(_pack_str(name) + struct.pack("<I", len(ggml_ne)))
+        for d in ggml_ne:
+            parts.append(struct.pack("<Q", d))
+        parts.append(struct.pack("<IQ", ggml_type, rel_off))
+    return b"".join(parts)
+
+
+class TestZeroDependencyLivePath(unittest.TestCase):
+    def test_no_numpy_or_weft_imports_in_src_or_tests(self) -> None:
+        """AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7)."""
+        for root_name in ("src", "tests"):
+            for py_path in sorted((_REPO_ROOT / root_name).rglob("*.py")):
+                tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        for alias in node.names:
+                            top = alias.name.split(".")[0]
+                            self.assertNotIn(top, ("numpy", "weft"), msg=f"forbidden import in {py_path.name}")
+                    elif isinstance(node, ast.ImportFrom) and node.module:
+                        top = node.module.split(".")[0]
+                        self.assertNotIn(top, ("numpy", "weft"), msg=f"forbidden from-import in {py_path.name}")
+
+    def test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked(self) -> None:
+        """Full Stage 1-4 live-path lifecycle succeeds with sys.modules['numpy']=None and ['weft']=None."""
+        with mock.patch.dict(sys.modules, {"numpy": None, "weft": None}):
+            with self.assertRaises(ModuleNotFoundError):
+                __import__("numpy")
+            with self.assertRaises(ModuleNotFoundError):
+                __import__("weft")
+
+            with tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                base_gguf = tmp / "synthetic-qwen2.gguf"
+                # Include tokenizer.* string array, scalar array, nested array, and non-tokenizer scalars.
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && grep -n "reserved\|extra_metadata\|10\*\*400\|\*\*400\|1e100\|surrogate\|initial_scale\|adapter_paths" tests/test_zero_dependency_live_path.py | head -80
+155:                    extra_metadata={
+169:                    extra_metadata={
+186:                    [str(lora_path)], initial_scale=1, slot_save_path=str(tmp / "slots_str")
+377:            for bad_alpha in (True, float("nan"), float("inf"), "1.0", 10**400, 1e100):
+393:            for bad_entry in (True, float("nan"), float("inf"), "x", 10**400):
+409:            # Default extra_metadata=None works cleanly and matches explicit None bit-for-bit!
+420:                extra_metadata=None,
+425:            # Non-mapping extra_metadata, bad keys, surrogates, and reserved header overrides fail closed!
+427:                with self.assertRaisesRegex(TypeError, "extra_metadata must be a mapping"):
+433:                        extra_metadata=bad_meta_container,  # type: ignore[arg-type]
+442:                        extra_metadata=bad_meta,  # type: ignore[arg-type]
+444:            for reserved_key, reserved_val in (
+455:                with self.assertRaisesRegex(ValueError, "reserved GGUF LoRA metadata key"):
+461:                        extra_metadata={reserved_key: reserved_val},
+471:                        extra_metadata={"bad_i": bad_int},
+473:            for bad_float in (float("nan"), 1e100):
+480:                        extra_metadata={"bad_f": bad_float},
+488:                    extra_metadata={"bad_t": [1, 2]},
+496:                extra_metadata={"u32_zero": 0, "u32_max": 0xFFFFFFFF, "u64_max": 0xFFFFFFFFFFFFFFFF},
+517:            with self.assertRaisesRegex(ValueError, "adapter_paths must be non-empty"):
+522:            for bad_scale in (True, float("nan"), float("inf"), "0.0", 10**400):
+524:                    build_llama_server_lora_flags_stdlib([out_gguf], initial_scale=bad_scale)  # type: ignore[arg-type]
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && sed -n 649,1220p WARP7_R2_DELTA.diff
+diff --git a/tests/test_zero_dependency_live_path.py b/tests/test_zero_dependency_live_path.py
+new file mode 100644
+index 0000000..cbb3ebe
+--- /dev/null
++++ b/tests/test_zero_dependency_live_path.py
+@@ -0,0 +1,561 @@
++"""Regression tests proving zero-dependency stdlib execution across offline and live Stage 1-4 paths (Issue #7)."""
++
++from __future__ import annotations
++
++import ast
++import hashlib
++import json
++from pathlib import Path
++import struct
++import sys
++import tempfile
++import unittest
++from unittest import mock
++
++_REPO_ROOT = Path(__file__).resolve().parents[1]
++for _p in (str(_REPO_ROOT / "src"), str(_REPO_ROOT)):
++    if _p not in sys.path:
++        sys.path.insert(0, _p)
++
++from tests.helpers import CANARY_SUITE_PATH
++from tests.live_gguf_stdlib import (
++    GGML_TYPE_F16,
++    GGUF_MAGIC,
++    GGUF_VERSION,
++    build_deterministic_f16_lora_and_cert,
++    build_llama_server_lora_flags_stdlib,
++    read_gguf_model_geometry,
++    write_gguf_lora_stdlib,
++)
++from tests.mock_llama_server import MockLlamaServer
++from warp_modeld.canary import CanarySuite
++from warp_modeld.certificate import CertificateBounds, FixedRadixCertificate, RationalBound
++from warp_modeld.fingerprint import (
++    AdapterBundle,
++    CheckpointFingerprint,
++    Plane1Lineage,
++    RuntimeFlags,
++    compute_file_sha256,
++    sha256_json,
++)
++from warp_modeld.ledger import HmacSha256Signer, LedgerVerifier, SignedLedger
++from warp_modeld.llama_client import LlamaServerClient
++from warp_modeld.server import WarpUnixRpcClient, WarpUnixRpcServer
++from warp_modeld.verifier import WarpModeld
++
++
++def _pack_str(text: str) -> bytes:
++    raw = text.encode("utf-8")
++    return struct.pack("<Q", len(raw)) + raw
++
++
++def _build_synthetic_base_gguf(
++    *,
++    meta_entries: list[tuple[str, int, bytes]],
++    tensor_entries: list[tuple[str, tuple[int, ...], int, int]],
++    magic: bytes = GGUF_MAGIC,
++    version: int = GGUF_VERSION,
++    n_tensors_override: int | None = None,
++    n_kv_override: int | None = None,
++) -> bytes:
++    n_tensors = len(tensor_entries) if n_tensors_override is None else n_tensors_override
++    n_kv = len(meta_entries) if n_kv_override is None else n_kv_override
++    parts = [struct.pack("<4sIQQ", magic, version, n_tensors, n_kv)]
++    for key, vtype, vbytes in meta_entries:
++        parts.append(_pack_str(key) + struct.pack("<I", vtype) + vbytes)
++    for name, ggml_ne, ggml_type, rel_off in tensor_entries:
++        parts.append(_pack_str(name) + struct.pack("<I", len(ggml_ne)))
++        for d in ggml_ne:
++            parts.append(struct.pack("<Q", d))
++        parts.append(struct.pack("<IQ", ggml_type, rel_off))
++    return b"".join(parts)
++
++
++class TestZeroDependencyLivePath(unittest.TestCase):
++    def test_no_numpy_or_weft_imports_in_src_or_tests(self) -> None:
++        """AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7)."""
++        for root_name in ("src", "tests"):
++            for py_path in sorted((_REPO_ROOT / root_name).rglob("*.py")):
++                tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
++                for node in ast.walk(tree):
++                    if isinstance(node, ast.Import):
++                        for alias in node.names:
++                            top = alias.name.split(".")[0]
++                            self.assertNotIn(top, ("numpy", "weft"), msg=f"forbidden import in {py_path.name}")
++                    elif isinstance(node, ast.ImportFrom) and node.module:
++                        top = node.module.split(".")[0]
++                        self.assertNotIn(top, ("numpy", "weft"), msg=f"forbidden from-import in {py_path.name}")
++
++    def test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked(self) -> None:
++        """Full Stage 1-4 live-path lifecycle succeeds with sys.modules['numpy']=None and ['weft']=None."""
++        with mock.patch.dict(sys.modules, {"numpy": None, "weft": None}):
++            with self.assertRaises(ModuleNotFoundError):
++                __import__("numpy")
++            with self.assertRaises(ModuleNotFoundError):
++                __import__("weft")
++
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                base_gguf = tmp / "synthetic-qwen2.gguf"
++                # Include tokenizer.* string array, scalar array, nested array, and non-tokenizer scalars.
++                nested_arr = struct.pack("<IQ", 9, 1) + struct.pack("<IQBB", 0, 2, 1, 2)
++                base_meta = [
++                    ("general.architecture", 8, _pack_str("qwen2")),
++                    ("general.name", 8, _pack_str("Qwen2-Synthetic-Tiny")),
++                    ("qwen2.block_count", 4, struct.pack("<I", 2)),
++                    ("qwen2.embedding_length", 4, struct.pack("<I", 16)),
++                    ("qwen2.feed_forward_length", 4, struct.pack("<I", 32)),
++                    ("tokenizer.ggml.model", 8, _pack_str("gpt2")),
++                    ("tokenizer.ggml.bos_token_id", 4, struct.pack("<I", 1)),
++                    ("tokenizer.ggml.tokens", 9, struct.pack("<IQ", 8, 2) + _pack_str("a") + _pack_str("b")),
++                    ("tokenizer.ggml.scores", 9, struct.pack("<IQff", 6, 2, 0.1, 0.2)),
++                    ("custom.u32_arr", 9, struct.pack("<IQII", 4, 2, 7, 8)),
++                    ("custom.str_arr", 9, struct.pack("<IQ", 8, 1) + _pack_str("ok")),
++                    ("custom.nested_arr", 9, nested_arr),
++                ]
++                base_bytes = _build_synthetic_base_gguf(
++                    meta_entries=base_meta,
++                    tensor_entries=[
++                        ("blk.0.ffn_up.weight", (16, 32), GGML_TYPE_F16, 0),
++                        ("blk.1.ffn_up.weight", (16, 32), GGML_TYPE_F16, 1024),
++                    ],
++                )
++                base_gguf.write_bytes(base_bytes)
++
++                geom = read_gguf_model_geometry(base_gguf)
++                self.assertEqual(geom["architecture"], "qwen2")
++                self.assertEqual(geom["block_count"], 2)
++                self.assertEqual(geom["embedding_length"], 16)
++                self.assertEqual(geom["feed_forward_length"], 32)
++                target_tensor = "blk.1.ffn_up.weight"
++                self.assertEqual(geom["tensors"][target_tensor]["shape"], (32, 16))
++                filtered = read_gguf_model_geometry(base_gguf, tensor_names=[target_tensor])
++                self.assertEqual(list(filtered["tensors"].keys()), [target_tensor])
++
++                d_out, d_in = geom["tensors"][target_tensor]["shape"]
++                rank = 4
++                factor_b, factor_a, weft_cert_dict, weft_cert_sha = build_deterministic_f16_lora_and_cert(
++                    d_out=d_out,
++                    d_in=d_in,
++                    rank=rank,
++                    seed=20261119,
++                    radix_scale_exp2=24,
++                    projector_epoch=0,
++                )
++                self.assertGreater(weft_cert_dict["frobenius_sq_scaled"], 0)
++                self.assertEqual(weft_cert_dict["spectral_norm_sq_scaled"], weft_cert_dict["frobenius_sq_scaled"])
++
++                lora_path = tmp / "corpus-f16.gguf"
++                lora_rebuild = tmp / "corpus-f16-rebuild.gguf"
++                _, lora_sha = write_gguf_lora_stdlib(
++                    lora_path,
++                    architecture="qwen2",
++                    lora_alpha=float(rank),
++                    layer_factors={target_tensor: (factor_b, factor_a)},
++                    extra_metadata={
++                        "weft.slot": "mde:corpus",
++                        "weft.certificate_sha256": weft_cert_sha,
++                        "weft.deterministic": True,
++                        "weft.rank": rank,
++                        "weft.epoch_u64": 1 << 40,
++                        "weft.scale_hint": 1.0,
++                    },
++                )
++                _, lora_rebuild_sha = write_gguf_lora_stdlib(
++                    lora_rebuild,
++                    architecture="qwen2",
++                    lora_alpha=float(rank),
++                    layer_factors={target_tensor: (factor_b, factor_a)},
++                    extra_metadata={
++                        "weft.slot": "mde:corpus",
++                        "weft.certificate_sha256": weft_cert_sha,
++                        "weft.deterministic": True,
++                        "weft.rank": rank,
++                        "weft.epoch_u64": 1 << 40,
++                        "weft.scale_hint": 1.0,
++                    },
++                )
++                self.assertEqual(lora_sha, lora_rebuild_sha)
++
++                flags_cli = build_llama_server_lora_flags_stdlib([lora_path], slot_save_path=tmp / "slots")
++                self.assertIn("--lora-init-without-apply", flags_cli)
++                self.assertIn("--slot-save-path", flags_cli)
++                flags_no_slot = build_llama_server_lora_flags_stdlib([lora_path])
++                self.assertNotIn("--slot-save-path", flags_no_slot)
++                flags_str_path = build_llama_server_lora_flags_stdlib(
++                    [str(lora_path)], initial_scale=1, slot_save_path=str(tmp / "slots_str")
++                )
++                self.assertEqual(flags_str_path[1], f"{lora_path}:1.0")
++                self.assertEqual(flags_str_path[-1], str(tmp / "slots_str"))
++
++                # Run full Stage 1 -> Stage 2 -> Stage 3 -> Stage 4 -> kill-switch lifecycle over Unix RPC!
++                mock_srv = MockLlamaServer()
++                base_url = mock_srv.start()
++                try:
++                    base_weights_sha = compute_file_sha256(base_gguf)
++                    ckpt = CheckpointFingerprint(
++                        model_id="qwen2-live-stdlib",
++                        layout_sha256=sha256_json({"arch": "qwen2", "shape": [d_out, d_in]}),
++                        weights_sha256=base_weights_sha,
++                        config_sha256=sha256_json({"block_count": 2}),
++                        tokenizer_sha256=sha256_json({"tokenizer": "gguf-embedded"}),
++                        chat_template_sha256=sha256_json({"chat_template": "gguf-embedded"}),
++                        safetensors_provenance_sha256=None,
++                    )
++                    lineage = Plane1Lineage(
++                        corpus_tree_sha256=hashlib.sha256(b"stdlib-corpus-v1").hexdigest(),
++                        domain_commits={"corpus": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"},
++                        contested_heads=(),
++                    )
++                    runtime_flags = RuntimeFlags(
++                        llama_server_commit="7fe450e19",
++                        quantization="Q4_K_M",
++                        ctx_size=512,
++                        kv_cache_type="f16",
++                        ctx_checkpoints=0,
++                        swa_checkpoints=0,
++                        lora_init_without_apply=True,
++                    )
++                    warp_cert = FixedRadixCertificate.from_weft_dict(
++                        weft_cert_dict,
++                        adapter_id="mde:corpus",
++                        adapter_sha256=lora_sha,
++                        base_weights_sha256=base_weights_sha,
++                        expected_weft_sha256=weft_cert_sha,
++                    )
++                    bundle = AdapterBundle(
++                        adapter_id="mde:corpus",
++                        domain="corpus",
++                        llama_adapter_id=0,
++                        adapter_sha256=lora_sha,
++                        adapter_path=str(lora_path),
++                        scale_num=1000,
++                        scale_den=1000,
++                        checkpoint=ckpt,
++                        source_lineage=lineage,
++                        runtime_flags_sha256=runtime_flags.canonical_digest(),
++                        derivation_digest=sha256_json({"compiler": "stdlib-f16", "rank": rank}),
++                        certificate=warp_cert,
++                    )
++                    signer = HmacSha256Signer(b"stdlib-live-key-32-bytes-0000001", key_id="warp-stdlib")
++                    ledger_path = tmp / "ledger.jsonl"
++                    modeld = WarpModeld(
++                        pinned_checkpoint=ckpt,
++                        pinned_lineage=lineage,
++                        live_runtime_flags=runtime_flags,
++                        single_bounds=CertificateBounds(
++                            max_frobenius_sq=RationalBound(50, 1),
++                            max_spectral_norm_sq=RationalBound(50, 1),
++                            max_leakage_energy=RationalBound(1, 1),
++                            max_safety_dot_sq=RationalBound(1, 1),
++                        ),
++                        joint_bounds=CertificateBounds(
++                            max_frobenius_sq=RationalBound(100, 1),
++                            max_spectral_norm_sq=RationalBound(100, 1),
++                            max_leakage_energy=RationalBound(2, 1),
++                            max_safety_dot_sq=RationalBound(2, 1),
++                        ),
++                        canary_suite=CanarySuite.from_verifier_file(CANARY_SUITE_PATH),
++                        llama_client=LlamaServerClient(base_url, require_localhost=True),
++                        ledger=SignedLedger(ledger_path, signer),
++                    )
++                    sock_path = tmp / "warp.sock"
++                    rpc_server = WarpUnixRpcServer(sock_path, modeld, socket_mode=0o600)
++                    rpc_server.start()
++                    try:
++                        rpc = WarpUnixRpcClient(sock_path, timeout_seconds=10.0)
++                        r_mnt = rpc.call("wmcp_slot_mount", {"bundles": [bundle.to_dict()]})
++                        self.assertIn("result", r_mnt, msg=f"mount failed: {r_mnt}")
++                        r_ks = rpc.call("warp_kill_switch", {"reason": "stdlib_test_done"})
++                        self.assertTrue(r_ks["result"]["kill_switch_engaged"])
++                        receipts = LedgerVerifier.verify_file(ledger_path, signer)
++                        self.assertEqual([r.event for r in receipts], ["mount", "kill_switch"])
++                    finally:
++                        rpc_server.stop()
++                finally:
++                    mock_srv.stop()
++
++    def test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs(self) -> None:
++        """Cover every error and boundary guard in tests/live_gguf_stdlib.py."""
++        with tempfile.TemporaryDirectory() as td:
++            tmp = Path(td)
++
++            def check_bad_gguf(raw: bytes, pattern: str) -> None:
++                p = tmp / "bad.gguf"
++                p.write_bytes(raw)
++                with self.assertRaisesRegex(ValueError, pattern):
++                    read_gguf_model_geometry(p)
++
++            check_bad_gguf(b"GGUF\x03\x00", "truncated GGUF stream")
++            check_bad_gguf(_build_synthetic_base_gguf(meta_entries=[], tensor_entries=[], magic=b"NOPE"), "invalid GGUF magic")
++            check_bad_gguf(_build_synthetic_base_gguf(meta_entries=[], tensor_entries=[], version=2), "unsupported GGUF version")
++            check_bad_gguf(
++                _build_synthetic_base_gguf(meta_entries=[], tensor_entries=[], n_kv_override=100_001),
++                "exceed safety cap",
++            )
++            check_bad_gguf(
++                _build_synthetic_base_gguf(meta_entries=[], tensor_entries=[], n_tensors_override=100_001),
++                "exceed safety cap",
++            )
++            # Boundary n_kv=0, n_tensors=0 passes cleanly; exact-EOF skipped string and exact-EOF scalar pass cleanly!
++            empty_ok = tmp / "empty_ok.gguf"
++            empty_ok.write_bytes(_build_synthetic_base_gguf(meta_entries=[], tensor_entries=[]))
++            self.assertEqual(read_gguf_model_geometry(empty_ok)["n_tensors"], 0)
++            eof_skip_str = tmp / "eof_skip_str.gguf"
++            eof_skip_str.write_bytes(
++                _build_synthetic_base_gguf(meta_entries=[("tokenizer.eof", 8, _pack_str("z"))], tensor_entries=[])
++            )
++            self.assertEqual(read_gguf_model_geometry(eof_skip_str)["n_tensors"], 0)
++            eof_scalar = tmp / "eof_scalar.gguf"
++            eof_scalar.write_bytes(
++                _build_synthetic_base_gguf(meta_entries=[("general.u32", 4, struct.pack("<I", 7))], tensor_entries=[])
++            )
++            self.assertEqual(read_gguf_model_geometry(eof_scalar)["n_tensors"], 0)
++
++            # Truncated / invalid UTF-8 / bad value type / bad array / depth exceeded / bad ndim
++            check_bad_gguf(struct.pack("<4sIQQ", GGUF_MAGIC, 3, 0, 1) + struct.pack("<Q", 50) + b"abc", "string length exceeds")
++            check_bad_gguf(struct.pack("<4sIQQ", GGUF_MAGIC, 3, 0, 1) + struct.pack("<Q", 2) + b"\xff\xfe", "invalid UTF-8")
++            check_bad_gguf(
++                struct.pack("<4sIQQ", GGUF_MAGIC, 3, 0, 1) + _pack_str("tokenizer.x") + struct.pack("<IQ", 8, 50) + b"abc",
++                "skipped string extends",
++            )
++            check_bad_gguf(
++                struct.pack("<4sIQQ", GGUF_MAGIC, 3, 0, 1) + _pack_str("k") + struct.pack("<I", 99),
++                "unsupported GGUF metadata value type",
++            )
++            check_bad_gguf(
++                struct.pack("<4sIQQ", GGUF_MAGIC, 3, 0, 1) + _pack_str("k") + struct.pack("<I", 4) + b"\x00\x00",
++                "scalar metadata value extends",
++            )
++            check_bad_gguf(
++                struct.pack("<4sIQQ", GGUF_MAGIC, 3, 0, 1) + _pack_str("k") + struct.pack("<IIQ", 9, 4, 5) + b"\x00",
++                "scalar array extends",
++            )
++            check_bad_gguf(
++                struct.pack("<4sIQQ", GGUF_MAGIC, 3, 0, 1) + _pack_str("k") + struct.pack("<IIQ", 9, 99, 1),
++                "unsupported GGUF array element type",
++            )
++            # Nested array at max valid depth (7) passes, depth 8 fails
++            nested_ok = struct.pack("<IQB", 0, 1, 1)
++            for _ in range(7):
++                nested_ok = struct.pack("<IQ", 9, 1) + nested_ok
++            ok_depth_file = tmp / "depth_ok.gguf"
++            ok_depth_file.write_bytes(_build_synthetic_base_gguf(meta_entries=[("k", 9, nested_ok)], tensor_entries=[]))
++            self.assertEqual(read_gguf_model_geometry(ok_depth_file)["n_tensors"], 0)
++            nested_deep = struct.pack("<IQ", 9, 1) + nested_ok
++            check_bad_gguf(
++                _build_synthetic_base_gguf(meta_entries=[("k", 9, nested_deep)], tensor_entries=[]),
++                "nesting depth exceeded",
++            )
++            # ndim == 0, ndim == 8 (passes), ndim == 9 (fails)
++            check_bad_gguf(
++                _build_synthetic_base_gguf(meta_entries=[], tensor_entries=[("t", (), GGML_TYPE_F16, 0)]),
++                "invalid GGUF tensor ndim",
++            )
++            ok_ndim8 = tmp / "ndim8.gguf"
++            ok_ndim8.write_bytes(
++                _build_synthetic_base_gguf(meta_entries=[], tensor_entries=[("t", (1,) * 8, GGML_TYPE_F16, 0)])
++            )
++            self.assertEqual(len(read_gguf_model_geometry(ok_ndim8)["tensors"]["t"]["shape"]), 8)
++            check_bad_gguf(
++                _build_synthetic_base_gguf(meta_entries=[], tensor_entries=[("t", (1,) * 9, GGML_TYPE_F16, 0)]),
++                "invalid GGUF tensor ndim",
++            )
++
++            # Writer validation guards
++            out_gguf = tmp / "out.gguf"
++            with self.assertRaisesRegex(ValueError, "layer_factors must be non-empty"):
++                write_gguf_lora_stdlib(out_gguf, architecture="qwen2", lora_alpha=1.0, layer_factors={})
++            for bad_arch in ("", "   ", 123, "qwen" + chr(0xD800)):
++                with self.assertRaises(ValueError):
++                    write_gguf_lora_stdlib(
++                        out_gguf,
++                        architecture=bad_arch,  # type: ignore[arg-type]
++                        lora_alpha=1.0,
++                        layer_factors={"w": ([[1.0]], [[1.0]])},
++                    )
++            for bad_alpha in (True, float("nan"), float("inf"), "1.0", 10**400, 1e100):
++                with self.assertRaises(ValueError):
++                    write_gguf_lora_stdlib(
++                        out_gguf,
++                        architecture="qwen2",
++                        lora_alpha=bad_alpha,  # type: ignore[arg-type]
++                        layer_factors={"w": ([[1.0]], [[1.0]])},
++                    )
++            with self.assertRaisesRegex(ValueError, "at least one row"):
++                write_gguf_lora_stdlib(out_gguf, architecture="qwen2", lora_alpha=1.0, layer_factors={"w": ([], [[1.0]])})
++            with self.assertRaisesRegex(ValueError, "at least one column"):
++                write_gguf_lora_stdlib(out_gguf, architecture="qwen2", lora_alpha=1.0, layer_factors={"w": ([[]], [[1.0]])})
++            with self.assertRaisesRegex(ValueError, "ragged row"):
++                write_gguf_lora_stdlib(
++                    out_gguf, architecture="qwen2", lora_alpha=1.0, layer_factors={"w": ([[1.0], [1.0, 2.0]], [[1.0]])}
++                )
++            for bad_entry in (True, float("nan"), float("inf"), "x", 10**400):
++                with self.assertRaises(ValueError):
++                    write_gguf_lora_stdlib(
++                        out_gguf,
++                        architecture="qwen2",
++                        lora_alpha=1.0,
++                        layer_factors={"w": ([[bad_entry]], [[1.0]])},  # type: ignore[list-item]
++                    )
++            with self.assertRaisesRegex(ValueError, "F16 overflow"):
++                write_gguf_lora_stdlib(
++                    out_gguf, architecture="qwen2", lora_alpha=1.0, layer_factors={"w": ([[1e30]], [[1.0]])}
++                )
++            with self.assertRaisesRegex(ValueError, "incompatible LoRA"):
++                write_gguf_lora_stdlib(
++                    out_gguf, architecture="qwen2", lora_alpha=1.0, layer_factors={"w": ([[1.0, 2.0]], [[1.0]])}
++                )
++            # Default extra_metadata=None works cleanly and matches explicit None bit-for-bit!
++            default_gguf = tmp / "default_meta.gguf"
++            explicit_none_gguf = tmp / "none_meta.gguf"
++            _, default_sha = write_gguf_lora_stdlib(
++                default_gguf, architecture="qwen2", lora_alpha=2, layer_factors={"w": ([[1.0]], [[1.0]])}
++            )
++            _, none_sha = write_gguf_lora_stdlib(
++                explicit_none_gguf,
++                architecture="qwen2",
++                lora_alpha=2,
++                layer_factors={"w": ([[1.0]], [[1.0]])},
++                extra_metadata=None,
++            )
++            self.assertEqual(default_sha, none_sha)
++            self.assertEqual(read_gguf_model_geometry(default_gguf)["n_tensors"], 2)
++
++            # Non-mapping extra_metadata, bad keys, surrogates, and reserved header overrides fail closed!
++            for bad_meta_container in ((), [("k", 1)], "not-a-mapping"):
++                with self.assertRaisesRegex(TypeError, "extra_metadata must be a mapping"):
++                    write_gguf_lora_stdlib(
++                        out_gguf,
++                        architecture="qwen2",
++                        lora_alpha=1.0,
++                        layer_factors={"w": ([[1.0]], [[1.0]])},
++                        extra_metadata=bad_meta_container,  # type: ignore[arg-type]
++                    )
++            for bad_meta in ({123: 1}, {"": 1}, {"surr": chr(0xD800)}, {chr(0xD800): "v"}):
++                with self.assertRaises(ValueError):
++                    write_gguf_lora_stdlib(
++                        out_gguf,
++                        architecture="qwen2",
++                        lora_alpha=1.0,
++                        layer_factors={"w": ([[1.0]], [[1.0]])},
++                        extra_metadata=bad_meta,  # type: ignore[arg-type]
++                    )
++            for reserved_key, reserved_val in (
++                ("general.alignment", 64),
++                ("general.alignment", 0),
++                ("general.alignment", "x"),
++                ("general.alignment", 32),
++                ("adapter.lora.alpha", 99.0),
++                ("adapter.type", "evil"),
++                ("general.architecture", "llama"),
++                ("general.type", "model"),
++                ("weft.schema", "evil/v0"),
++            ):
++                with self.assertRaisesRegex(ValueError, "reserved GGUF LoRA metadata key"):
++                    write_gguf_lora_stdlib(
++                        out_gguf,
++                        architecture="qwen2",
++                        lora_alpha=1.0,
++                        layer_factors={"w": ([[1.0]], [[1.0]])},
++                        extra_metadata={reserved_key: reserved_val},
++                    )
++            # Metadata KV packing bounds & types
++            for bad_int in (-1, 1 << 64):
++                with self.assertRaisesRegex(ValueError, "unsupported GGUF integer"):
++                    write_gguf_lora_stdlib(
++                        out_gguf,
++                        architecture="qwen2",
++                        lora_alpha=1.0,
++                        layer_factors={"w": ([[1.0]], [[1.0]])},
++                        extra_metadata={"bad_i": bad_int},
++                    )
++            for bad_float in (float("nan"), 1e100):
++                with self.assertRaises(ValueError):
++                    write_gguf_lora_stdlib(
++                        out_gguf,
++                        architecture="qwen2",
++                        lora_alpha=1.0,
++                        layer_factors={"w": ([[1.0]], [[1.0]])},
++                        extra_metadata={"bad_f": bad_float},
++                    )
++            with self.assertRaisesRegex(TypeError, "unsupported GGUF metadata type"):
++                write_gguf_lora_stdlib(
++                    out_gguf,
++                    architecture="qwen2",
++                    lora_alpha=1.0,
++                    layer_factors={"w": ([[1.0]], [[1.0]])},
++                    extra_metadata={"bad_t": [1, 2]},
++                )
++            # Boundary uint32 max and uint64 max pass cleanly!
++            write_gguf_lora_stdlib(
++                out_gguf,
++                architecture="qwen2",
++                lora_alpha=1.0,
++                layer_factors={"w": ([[1.0]], [[1.0]])},
++                extra_metadata={"u32_zero": 0, "u32_max": 0xFFFFFFFF, "u64_max": 0xFFFFFFFFFFFFFFFF},
++            )
++
++            # Cert builder & CLI flags validation guards
++            for bad_kw in (
++                {"d_out": 0, "d_in": 4, "rank": 2},
++                {"d_out": True, "d_in": 4, "rank": 2},
++                {"d_out": 4, "d_in": 0, "rank": 2},
++                {"d_out": 4, "d_in": True, "rank": 2},
++                {"d_out": 4, "d_in": 4, "rank": 0},
++                {"d_out": 4, "d_in": 4, "rank": True},
++                {"d_out": 4, "d_in": 4, "rank": 2, "radix_scale_exp2": 7},
++                {"d_out": 4, "d_in": 4, "rank": 2, "radix_scale_exp2": 49},
++                {"d_out": 4, "d_in": 4, "rank": 2, "radix_scale_exp2": True},
++            ):
++                with self.assertRaises(ValueError):
++                    build_deterministic_f16_lora_and_cert(**bad_kw)  # type: ignore[arg-type]
++            # Valid radix boundaries 8 and 48 pass cleanly
++            build_deterministic_f16_lora_and_cert(d_out=4, d_in=4, rank=2, radix_scale_exp2=8)
++            build_deterministic_f16_lora_and_cert(d_out=4, d_in=4, rank=2, radix_scale_exp2=48)
++
++            with self.assertRaisesRegex(ValueError, "adapter_paths must be non-empty"):
++                build_llama_server_lora_flags_stdlib([])
++            for bad_container in ("/tmp/ok.gguf", b"/tmp/ok.gguf", bytearray(b"/tmp/ok.gguf"), {out_gguf}, 123):
++                with self.assertRaisesRegex(ValueError, "non-string sequence"):
++                    build_llama_server_lora_flags_stdlib(bad_container)  # type: ignore[arg-type]
++            for bad_scale in (True, float("nan"), float("inf"), "0.0", 10**400):
++                with self.assertRaises(ValueError):
++                    build_llama_server_lora_flags_stdlib([out_gguf], initial_scale=bad_scale)  # type: ignore[arg-type]
++            for bad_adapter_path in (
++                "",
++                "   ",
++                ".",
++                "./",
++                Path(""),
++                Path("."),
++                "/tmp/ok.gguf,/tmp/evil.gguf:1.0",
++                "/tmp/ok:1.gguf",
++                Path("/tmp/ok,bad.gguf"),
++                Path("/tmp/ok:bad.gguf"),
++                "/tmp/ok\x00.gguf",
++                Path("/tmp/ok\x00.gguf"),
++                "/tmp/bad" + chr(0xD800) + ".gguf",
++                Path("/tmp/bad" + chr(0xD800) + ".gguf"),
++                b"/tmp/ok.gguf",
++                123,
++                None,
++            ):
++                with self.assertRaises(ValueError):
++                    build_llama_server_lora_flags_stdlib([bad_adapter_path])  # type: ignore[list-item]
++            for bad_slot_path in (
++                "",
++                "   ",
++                ".",
++                Path(""),
++                "/tmp/slots\x00x",
++                "/tmp/slots" + chr(0xD800),
++                b"/tmp/slots",
++                123,
++            ):
++                with self.assertRaises(ValueError):
++                    build_llama_server_lora_flags_stdlib([out_gguf], slot_save_path=bad_slot_path)  # type: ignore[arg-type]
++
++
++if __name__ == "__main__":
++    unittest.main()
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/warp7_probe.py
+Created file successfully: /tmp/opencode/warp7_probe.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -I -B warp7_probe.py
+[PASS] A: all 6 reserved keys incl alignment(64/0/'x'/32) -> ValueError
+[PASS] B: adapter_paths rejects bare str/bytes/empty/./NUL/surrogate/,/:/slot path
+[PASS] C: omitted extra_metadata works and is bit-identical to None
+[PASS] Float overflow: 10**400 (alpha/tensor/scale) + 1e100 f32 KV -> ValueError only
+
+TOTAL: 4/4 PASS
+> build · deepseek-v4.1-flash
+Direct probes all pass. Now replaying the requested test matrix.
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && python3 -I -B tests/test_zero_dependency_live_path.py -v 2>&1 | tail -30; echo "EXIT=${PIPESTATUS[0]}"
+test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked (__main__.TestZeroDependencyLivePath.test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked)
+Full Stage 1-4 live-path lifecycle succeeds with sys.modules['numpy']=None and ['weft']=None. ... ok
+test_no_numpy_or_weft_imports_in_src_or_tests (__main__.TestZeroDependencyLivePath.test_no_numpy_or_weft_imports_in_src_or_tests)
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (__main__.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 2.403s
+
+OK
+EXIT=0
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && python3 -I -B -W error tests/test_zero_dependency_live_path.py -v 2>&1 | tail -30; echo "EXIT=${PIPESTATUS[0]}"
+test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked (__main__.TestZeroDependencyLivePath.test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked)
+Full Stage 1-4 live-path lifecycle succeeds with sys.modules['numpy']=None and ['weft']=None. ... ok
+test_no_numpy_or_weft_imports_in_src_or_tests (__main__.TestZeroDependencyLivePath.test_no_numpy_or_weft_imports_in_src_or_tests)
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (__main__.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 3.173s
+
+OK
+EXIT=0
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && python3 -I -O -B tests/test_zero_dependency_live_path.py -v 2>&1 | tail -30; echo "EXIT=${PIPESTATUS[0]}"
+test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked (__main__.TestZeroDependencyLivePath.test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked)
+Full Stage 1-4 live-path lifecycle succeeds with sys.modules['numpy']=None and ['weft']=None. ... ok
+test_no_numpy_or_weft_imports_in_src_or_tests (__main__.TestZeroDependencyLivePath.test_no_numpy_or_weft_imports_in_src_or_tests)
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (__main__.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 3.581s
+
+OK
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && PYTHONPATH=src:. python3 -O -B tests/test_live_llama_smoke.py -v 2>&1 | tail -25; echo "EXIT=${PIPESTATUS[0]}"
+test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags (__main__.TestLiveLlamaSmoke.test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags) ... ok
+test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora (__main__.TestLiveLlamaSmoke.test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora) ... skipped 'Opt-in live real-GGUF test: set WARP_LIVE_LLAMA_TEST=1 and WARP_LIVE_BASE_GGUF'
+test_opt_in_live_llama_server_probe (__main__.TestLiveLlamaSmoke.test_opt_in_live_llama_server_probe) ... ok
+test_probe_fails_closed_for_nonexistent_binary (__main__.TestLiveLlamaSmoke.test_probe_fails_closed_for_nonexistent_binary) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.015s
+
+OK (skipped=1)
+EXIT=0
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && PYTHONPATH=src:. python3 -B -W error tests/test_live_llama_smoke.py -v 2>&1 | tail -25; echo "EXIT=${PIPESTATUS[0]}"
+test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags (__main__.TestLiveLlamaSmoke.test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags) ... ok
+test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora (__main__.TestLiveLlamaSmoke.test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora) ... skipped 'Opt-in live real-GGUF test: set WARP_LIVE_LLAMA_TEST=1 and WARP_LIVE_BASE_GGUF'
+test_opt_in_live_llama_server_probe (__main__.TestLiveLlamaSmoke.test_opt_in_live_llama_server_probe) ... ok
+test_probe_fails_closed_for_nonexistent_binary (__main__.TestLiveLlamaSmoke.test_probe_fails_closed_for_nonexistent_binary) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.000s
+
+OK (skipped=1)
+EXIT=0
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && PYTHONPATH=src:. python3 -B tests/test_live_llama_smoke.py -v 2>&1 | tail -25; echo "EXIT=${PIPESTATUS[0]}"
+test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags (__main__.TestLiveLlamaSmoke.test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags) ... ok
+test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora (__main__.TestLiveLlamaSmoke.test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora) ... skipped 'Opt-in live real-GGUF test: set WARP_LIVE_LLAMA_TEST=1 and WARP_LIVE_BASE_GGUF'
+test_opt_in_live_llama_server_probe (__main__.TestLiveLlamaSmoke.test_opt_in_live_llama_server_probe) ... ok
+test_probe_fails_closed_for_nonexistent_binary (__main__.TestLiveLlamaSmoke.test_probe_fails_closed_for_nonexistent_binary) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.010s
+
+OK (skipped=1)
+EXIT=0
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && PYTHONPATH=src:. python3 -B -m unittest discover -s tests -v 2>&1 | tail -20; echo "EXIT=${PIPESTATUS[0]}"
+test_plane1_lineage_update_and_learning_toggle_auto_unload_and_flush (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_plane1_lineage_update_and_learning_toggle_auto_unload_and_flush) ... ok
+test_rejects_raw_lora_override_in_infer (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_rejects_raw_lora_override_in_infer) ... ok
+test_signed_jsonl_ledger_chain_and_tamper_detection (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_signed_jsonl_ledger_chain_and_tamper_detection) ... ok
+test_from_weft_binding_adversarial_rejections (test_weft_zone_alignment.TestWeftNativeIngestion.test_from_weft_binding_adversarial_rejections) ... ok
+test_from_weft_binding_end_to_end_native_mount_without_bridge (test_weft_zone_alignment.TestWeftNativeIngestion.test_from_weft_binding_end_to_end_native_mount_without_bridge) ... ok
+test_from_weft_dict_exact_integer_conversion_and_digest_verification (test_weft_zone_alignment.TestWeftNativeIngestion.test_from_weft_dict_exact_integer_conversion_and_digest_verification) ... ok
+test_from_weft_dict_rejects_bool_float_out_of_range_impossible_norms_and_tampered_digest (test_weft_zone_alignment.TestWeftNativeIngestion.test_from_weft_dict_rejects_bool_float_out_of_range_impossible_norms_and_tampered_digest) ... ok
+test_zone_manifest_bank_tag_rotation_auto_unloads_flushes_and_fails_closed_over_rpc (test_weft_zone_alignment.TestZoneManifestRotationEnforcement.test_zone_manifest_bank_tag_rotation_auto_unloads_flushes_and_fails_closed_over_rpc) ... ok
+test_zone_manifest_canonical_hash_and_1bit_tamper_rejection (test_weft_zone_alignment.TestZoneManifestRotationEnforcement.test_zone_manifest_canonical_hash_and_1bit_tamper_rejection) ... ok
+test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked (test_zero_dependency_live_path.TestZeroDependencyLivePath.test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked)
+Full Stage 1-4 live-path lifecycle succeeds with sys.modules['numpy']=None and ['weft']=None. ... ok
+test_no_numpy_or_weft_imports_in_src_or_tests (test_zero_dependency_live_path.TestZeroDependencyLivePath.test_no_numpy_or_weft_imports_in_src_or_tests)
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (test_zero_dependency_live_path.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 61 tests in 39.368s
+
+OK (skipped=1)
+EXIT=0
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && PYTHONPATH=src:. python3 -O -B -m unittest discover -s tests -v 2>&1 | tail -20; echo "EXIT=${PIPESTATUS[0]}"
+test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked (test_zero_dependency_live_path.TestZeroDependencyLivePath.test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked)
+Full Stage 1-4 live-path lifecycle succeeds with sys.modules['numpy']=None and ['weft']=None. ... ok
+test_no_numpy_or_weft_imports_in_src_or_tests (test_zero_dependency_live_path.TestZeroDependencyLivePath.test_no_numpy_or_weft_imports_in_src_or_tests)
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (test_zero_dependency_live_path.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+======================================================================
+FAIL: test_unix_socket_lifecycle_and_adversarial_rpc (test_end_to_end_daemon.TestEndToEndDaemon.test_unix_socket_lifecycle_and_adversarial_rpc)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr/tests/test_end_to_end_daemon.py", line 184, in test_unix_socket_lifecycle_and_adversarial_rpc
+    self.assertLess(cert_json["elapsed_us"], 1000.0)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 75925.14 not less than 1000.0
+
+----------------------------------------------------------------------
+Ran 61 tests in 39.872s
+
+FAILED (failures=1, skipped=1)
+EXIT=1
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && PYTHONPATH=src:. python3 -B -W error -m unittest discover -s tests -v 2>&1 | tail -20; echo "EXIT=${PIPESTATUS[0]}"
+test_plane1_lineage_update_and_learning_toggle_auto_unload_and_flush (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_plane1_lineage_update_and_learning_toggle_auto_unload_and_flush) ... ok
+test_rejects_raw_lora_override_in_infer (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_rejects_raw_lora_override_in_infer) ... ok
+test_signed_jsonl_ledger_chain_and_tamper_detection (test_stage4_rollback_ledger.TestStage4RollbackAndLedger.test_signed_jsonl_ledger_chain_and_tamper_detection) ... ok
+test_from_weft_binding_adversarial_rejections (test_weft_zone_alignment.TestWeftNativeIngestion.test_from_weft_binding_adversarial_rejections) ... ok
+test_from_weft_binding_end_to_end_native_mount_without_bridge (test_weft_zone_alignment.TestWeftNativeIngestion.test_from_weft_binding_end_to_end_native_mount_without_bridge) ... ok
+test_from_weft_dict_exact_integer_conversion_and_digest_verification (test_weft_zone_alignment.TestWeftNativeIngestion.test_from_weft_dict_exact_integer_conversion_and_digest_verification) ... ok
+test_from_weft_dict_rejects_bool_float_out_of_range_impossible_norms_and_tampered_digest (test_weft_zone_alignment.TestWeftNativeIngestion.test_from_weft_dict_rejects_bool_float_out_of_range_impossible_norms_and_tampered_digest) ... ok
+test_zone_manifest_bank_tag_rotation_auto_unloads_flushes_and_fails_closed_over_rpc (test_weft_zone_alignment.TestZoneManifestRotationEnforcement.test_zone_manifest_bank_tag_rotation_auto_unloads_flushes_and_fails_closed_over_rpc) ... ok
+test_zone_manifest_canonical_hash_and_1bit_tamper_rejection (test_weft_zone_alignment.TestZoneManifestRotationEnforcement.test_zone_manifest_canonical_hash_and_1bit_tamper_rejection) ... ok
+test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked (test_zero_dependency_live_path.TestZeroDependencyLivePath.test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked)
+Full Stage 1-4 live-path lifecycle succeeds with sys.modules['numpy']=None and ['weft']=None. ... ok
+test_no_numpy_or_weft_imports_in_src_or_tests (test_zero_dependency_live_path.TestZeroDependencyLivePath.test_no_numpy_or_weft_imports_in_src_or_tests)
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (test_zero_dependency_live_path.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 61 tests in 43.572s
+
+OK (skipped=1)
+EXIT=0
+> build · deepseek-v4.1-flash
+One failure under `-O -B` (timing assertion). Since six suites ran concurrently, I'll re-run that variant in isolation to check whether it's load-related.
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && PYTHONPATH=src:. python3 -O -B -m unittest discover -s tests 2>&1 | tail -8; echo "EXIT=${PIPESTATUS[0]}"
+...............s.............................................
+----------------------------------------------------------------------
+Ran 61 tests in 32.003s
+
+OK (skipped=1)
+EXIT=0
+> build · deepseek-v4.1-flash
+$ rm -rf /tmp/opencode/warp7probe-* /tmp/opencode/warp7_probe.py; ls /tmp/opencode
+cost_now.txt
+dryrun_now.txt
+latchburn-dtjv9aan
+pr47
+pr47-o
+pr47-t
+pr47-t2
+pr47-w
+summary_now.txt
+test_window_I.log
+test_window.log
+tmp0jhrq745
+tmp0km_bfn3
+tmp3p7hr_ly
+tmp4nlqwxwv
+tmpwk2j_eb7
+unittest_O.log
+unittest_W.log
+warp7-a-vm91l66z
+warp7-r-l239pw8d
+warp7-w-8_39kimm
+warp7-w-dyl41r72
+warp7-w-thy81sl9
+winpilot
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-r2-ds-lrIsDr && find . -newermt "2026-11-22 16:37:01" -o -name "__pycache__" | head; echo "---"; ls -la tests | head -5
+.
+./WARP7_R2_DELTA.diff
+---
+total 240
+dr-xr-xr-x 1 shahid shahid   642 Nov 22 15:05 .
+dr-xr-xr-x 1 shahid shahid   212 Nov 22 16:37 ..
+-r--r--r-- 1 shahid shahid  6058 Nov 22 14:59 helpers.py
+-r--r--r-- 1 shahid shahid    52 Nov 22 14:59 __init__.py
+> build · deepseek-v4.1-flash
+# R2 Zone-B Verification — **PASS**
+
+Repo untouched (read-only; no `__pycache__` or new files). Scratch cleaned (`/tmp/opencode/warp7probe-*`, probe removed).
+
+## Catches A–D — independent direct probes (not just the shipped test)
+
+Reproduced in `/tmp/opencode`, importing the frozen `tests/live_gguf_stdlib.py` under `python3 -I -B`:
+
+```
+[PASS] A: all 6 reserved keys incl alignment(64/0/'x'/32) -> ValueError
+[PASS] B: adapter_paths rejects bare str/bytes/empty/./NUL/surrogate/,/:/slot path
+[PASS] C: omitted extra_metadata works and is bit-identical to None
+[PASS] Float overflow: 10**400 (alpha/tensor/scale) + 1e100 f32 KV -> ValueError only
+
+TOTAL: 4/4 PASS
+```
+
+- **FAIL A CLOSED** — all six reserved keys (`general.alignment` with `64, 0, 'x', 32`, plus `adapter.lora.alpha`, `adapter.type`, `general.architecture`, `general.type`, `weft.schema`) → `ValueError: reserved GGUF LoRA metadata key cannot be overridden`.
+- **FAIL B CLOSED** — bare `str`/`bytes`/`bytearray` containers, empty list, `""`, `"   "`, `"."`, `"./"`, `Path("")`, `Path(".")`, `\x00`, `chr(0xD800)` surrogates, `","`, `":"`, `None`, `123` → `ValueError`; same for `slot_save_path`.
+- **FAIL C CLOSED** — omitted `extra_metadata` succeeds, returns identical SHA-256 **and** identical bytes to explicit `None`; geometry reads `n_tensors == 2`; **0 AttributeError**.
+- **Float overflow CLOSED** — `10**400` in `lora_alpha`, tensor entries, `initial_scale`, and metadata int; `1e100` in float32 KV → `ValueError` only. Probe explicitly treats any `OverflowError` as failure; **0 raised**.
+
+## Replay test matrix — all green
+
+| Command | Result |
+|---|---|
+| `python3 -I -B tests/test_zero_dependency_live_path.py` | `Ran 3 tests … OK`, exit 0 |
+| `python3 -I -O -B tests/test_zero_dependency_live_path.py` | `Ran 3 tests … OK`, exit 0 |
+| `python3 -I -B -W error tests/test_zero_dependency_live_path.py` | `Ran 3 tests … OK`, exit 0 |
+| `python3 -B tests/test_live_llama_smoke.py` | `Ran 4 tests … OK (skipped=1)`, exit 0 |
+| `python3 -O -B tests/test_live_llama_smoke.py` | `Ran 4 tests … OK (skipped=1)`, exit 0 |
+| `python3 -B -W error tests/test_live_llama_smoke.py` | `Ran 4 tests … OK (skipped=1)`, exit 0 |
+| `python3 -B -m unittest discover -s tests` | `Ran 61 tests in 39.368s … OK (skipped=1)`, exit 0 |
+| `python3 -O -B -m unittest discover -s tests` | `Ran 61 tests in 32.003s … OK (skipped=1)`, exit 0 |
+| `python3 -B -W error -m unittest discover -s tests` | `Ran 61 tests in 43.572s … OK (skipped=1)`, exit 0 |
+
+The single skip each time is the opt-in real `llama-server` test (requires `WARP_LIVE_LLAMA_TEST=1` + `WARP_LIVE_BASE_GGUF`), by design.
+
+**One transient note (not a regression):** the first `-O -B` discover run, executed concurrently with five other suites, hit a pre-existing load-sensitive timing assertion in `tests/test_end_to_end_daemon.py:184` (`elapsed_us 75925.14 < 1000.0`). Re-run in isolation it passed `Ran 61 tests … OK`. That file is not in `WARP7_R2_DELTA.diff`; failure was CPU contention from parallel execution, not the warp#7 fix.

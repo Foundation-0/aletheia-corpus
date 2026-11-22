@@ -1,0 +1,2696 @@
+DS_SC_WARP12_SNAP=/home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5
+
+> build · deepseek-v4.1-flash
+I'll start by exploring the snap directory to understand the layout and read the delta.
+$ cat /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5/WARP12_DELTA.diff 2>/dev/null | head -200
+diff --git a/src/warp_modeld/__init__.py b/src/warp_modeld/__init__.py
+index 3c9bf48..e49e93b 100644
+--- a/src/warp_modeld/__init__.py
++++ b/src/warp_modeld/__init__.py
+@@ -42,10 +42,12 @@ from .llama_client import (
+     LlamaAdapterInfo,
+     LlamaClientError,
+     LlamaServerClient,
++    LlamaServerProps,
+     LlamaSlotInfo,
+     find_missing_llama_server_flags,
+     probe_llama_server_binary,
+ )
++from .live_probe import LiveAttestationReport, extract_build_commit, verify_live_server_attestation
+ from .server import loads_strict_json
+ from .state_banks import (
+     ALL_STATE_BANKS,
+@@ -82,7 +84,9 @@ __all__ = [
+     "LlamaAdapterInfo",
+     "LlamaClientError",
+     "LlamaServerClient",
++    "LlamaServerProps",
+     "LlamaSlotInfo",
++    "LiveAttestationReport",
+     "MountResult",
+     "Plane1Lineage",
+     "REQUIRED_LLAMA_SERVER_FLAGS",
+@@ -104,6 +108,7 @@ __all__ = [
+     "WarpModeld",
+     "ZoneManifestDriftError",
+     "compute_zone_manifest_id",
++    "extract_build_commit",
+     "find_missing_llama_server_flags",
+     "loads_strict_json",
+     "probe_llama_server_binary",
+@@ -111,6 +116,7 @@ __all__ = [
+     "repair_ledger",
+     "validate_zone_manifest_id",
+     "verify_division_free",
++    "verify_live_server_attestation",
+     "verify_stack_division_free",
+     "verify_stage1",
+     "verify_zone_manifest_dict",
+diff --git a/src/warp_modeld/live_probe.py b/src/warp_modeld/live_probe.py
+new file mode 100644
+index 0000000..af98c85
+--- /dev/null
++++ b/src/warp_modeld/live_probe.py
+@@ -0,0 +1,198 @@
++"""Stage 1 live llama-server attestation: verify /props and base model digest."""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++import hashlib
++import hmac
++import os
++from pathlib import Path
++import re
++import stat
++from typing import Any
++
++from .errors import CheckpointMismatchError, RuntimeFlagDriftError
++from .fingerprint import CheckpointFingerprint, RuntimeFlags, compute_file_sha256
++from .llama_client import LlamaServerProps
++
++BUILD_INFO_COMMIT_RE = re.compile(r"\A(?:b[0-9]+-)?([0-9a-f]{7,64})\Z")
++
++
++def extract_build_commit(build_info: str) -> str:
++    """Extract a canonical lowercase hex git commit from llama-server build_info."""
++    if not isinstance(build_info, str):
++        raise RuntimeFlagDriftError("live llama-server build_info must be a string")
++    match = BUILD_INFO_COMMIT_RE.match(build_info)
++    if match is None:
++        raise RuntimeFlagDriftError(f"unparseable live llama-server build_info: {build_info!r}")
++    return match.group(1)
++
++
++@dataclass(frozen=True)
++class LiveAttestationReport:
++    """Signed evidence record distinguishing measured live server fields from config declarations."""
++
++    server_build_info: str
++    server_commit: str
++    server_n_ctx: int
++    server_model_path: str
++    measured_weights_sha256: str
++    measured_fields: tuple[str, ...]
++    declared_fields: tuple[str, ...]
++
++    def to_dict(self) -> dict[str, Any]:
++        return {
++            "props_endpoint": "/props",
++            "server_build_info": self.server_build_info,
++            "server_commit": self.server_commit,
++            "server_n_ctx": self.server_n_ctx,
++            "server_model_path": self.server_model_path,
++            "measured_weights_sha256": self.measured_weights_sha256,
++            "measured_fields": list(self.measured_fields),
++            "declared_fields": list(self.declared_fields),
++        }
++
++
++def verify_live_server_attestation(
++    props: LlamaServerProps,
++    pinned_checkpoint: CheckpointFingerprint,
++    live_runtime_flags: RuntimeFlags,
++) -> LiveAttestationReport:
++    """Verify running llama-server /props and on-disk base model digest against daemon pins.
++
++    Fails closed on any runtime-flag or base-model mismatch, and returns an explicit
++    measured vs declared field inventory for signing into the ledger receipt.
++    """
++    if not isinstance(props, LlamaServerProps):
++        raise RuntimeFlagDriftError("live server properties must be a LlamaServerProps instance")
++
++    # 1. Measure live context size (default_generation_settings.n_ctx).
++    if type(props.n_ctx) is not int or props.n_ctx != live_runtime_flags.ctx_size:
++        raise RuntimeFlagDriftError(
++            f"live llama-server n_ctx (type={type(props.n_ctx).__name__}) "
++            f"!= configured ctx_size={live_runtime_flags.ctx_size}"
++        )
++
++    # 2. Measure live binary commit from build_info (allowing a longer live commit matching the pinned prefix).
++    live_commit = extract_build_commit(props.build_info)
++    expected_commit = live_runtime_flags.llama_server_commit
++    if not hmac.compare_digest(live_commit[: len(expected_commit)], expected_commit):
++        raise RuntimeFlagDriftError(
++            f"live llama-server commit {live_commit!r} (from {props.build_info!r}) "
++            f"!= configured llama_server_commit {expected_commit!r}"
++        )
++
++    # 3. Measure live base model weights SHA-256 directly from props.model_path on disk.
++    if not isinstance(props.model_path, str) or not props.model_path.strip() or "\x00" in props.model_path:
++        raise CheckpointMismatchError("live llama-server reported missing or invalid model_path")
++    try:
++        props.model_path.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise CheckpointMismatchError("live llama-server reported non-UTF-8 model_path") from exc
++    resolved_model = os.path.realpath(props.model_path)
++    try:
++        model_stat = os.stat(resolved_model)
++    except OSError as exc:
++        raise CheckpointMismatchError(
++            f"live llama-server base model path inaccessible: {props.model_path!r}: {exc}"
++        ) from exc
++    if not stat.S_ISREG(model_stat.st_mode):
++        raise CheckpointMismatchError(
++            f"live llama-server base model path is not a regular file: {resolved_model!r}"
++        )
++    try:
++        measured_weights_sha = compute_file_sha256(Path(resolved_model))
++    except OSError as exc:
++        raise CheckpointMismatchError(
++            f"live llama-server base model file unreadable: {resolved_model!r}: {exc}"
++        ) from exc
++    if not hmac.compare_digest(measured_weights_sha, pinned_checkpoint.weights_sha256):
++        raise CheckpointMismatchError(
++            f"live base model digest mismatch for {resolved_model!r}: "
++            f"disk {measured_weights_sha} != pinned {pinned_checkpoint.weights_sha256}"
++        )
++
++    measured: list[str] = [
++        "checkpoint.weights_sha256",
++        "runtime_flags.ctx_size",
++        "runtime_flags.llama_server_commit",
++    ]
++    declared: list[str] = [
++        "checkpoint.config_sha256",
++        "checkpoint.layout_sha256",
++        "checkpoint.tokenizer_sha256",
++        "runtime_flags.chat_template_args",
++        "runtime_flags.lora_init_without_apply",
++        "runtime_flags.rope_args",
++    ]
++    if pinned_checkpoint.safetensors_provenance_sha256 is not None:
++        declared.append("checkpoint.safetensors_provenance_sha256")
++
++    # 4. Verify optional extended /props fields whenever the running server reports them;
++    #    mark unexposed fields honestly as declared.
++    if props.chat_template is not None:
++        if not isinstance(props.chat_template, str):
++            raise CheckpointMismatchError("live llama-server chat_template must be a string")
++        try:
++            tpl_bytes = props.chat_template.encode("utf-8")
++        except UnicodeEncodeError as exc:
++            raise CheckpointMismatchError("live llama-server chat_template is not valid UTF-8") from exc
++        tpl_sha = hashlib.sha256(tpl_bytes).hexdigest()
++        if not hmac.compare_digest(tpl_sha, pinned_checkpoint.chat_template_sha256):
++            raise CheckpointMismatchError(
++                f"live llama-server chat_template digest {tpl_sha} "
++                f"!= pinned {pinned_checkpoint.chat_template_sha256}"
++            )
++        measured.append("checkpoint.chat_template_sha256")
++    else:
++        declared.append("checkpoint.chat_template_sha256")
++
++    if props.quantization is not None:
++        if props.quantization != live_runtime_flags.quantization:
+$ ls -la /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5
+total 104
+dr-xr-xr-x 1 shahid shahid   208 Nov 22 15:47 .
+drwx------ 1 shahid shahid   348 Nov 22 15:47 ..
+-r--r--r-- 1 shahid shahid 14321 Nov 22 13:48 ARCHITECTURE.md
+dr-xr-xr-x 1 shahid shahid    54 Nov 22 13:48 blueprints
+-r--r--r-- 1 shahid shahid   154 Nov 22 13:48 .gitignore
+-r--r--r-- 1 shahid shahid  9820 Nov 22 13:48 LICENSE
+-r--r--r-- 1 shahid shahid  5459 Nov 22 13:48 PLAN.md
+-r--r--r-- 1 shahid shahid   449 Nov 22 13:48 pyproject.toml
+-r--r--r-- 1 shahid shahid  7355 Nov 22 13:48 README.md
+dr-xr-xr-x 1 shahid shahid   148 Nov 22 13:48 schemas
+dr-xr-xr-x 1 shahid shahid    22 Nov 22 13:48 src
+dr-xr-xr-x 1 shahid shahid   602 Nov 22 14:15 tests
+-r--r--r-- 1 shahid shahid 49990 Nov 22 15:47 WARP12_DELTA.diff
+> build · deepseek-v4.1-flash
+$ sed -n '200,520p' /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5/WARP12_DELTA.diff
++        if props.quantization != live_runtime_flags.quantization:
++            raise RuntimeFlagDriftError(
++                f"live llama-server quantization {props.quantization!r} "
++                f"!= configured {live_runtime_flags.quantization!r}"
++            )
++        measured.append("runtime_flags.quantization")
++    else:
++        declared.append("runtime_flags.quantization")
++
++    if props.kv_cache_type is not None:
++        if props.kv_cache_type != live_runtime_flags.kv_cache_type:
++            raise RuntimeFlagDriftError(
++                f"live llama-server kv_cache_type {props.kv_cache_type!r} "
++                f"!= configured {live_runtime_flags.kv_cache_type!r}"
++            )
++        measured.append("runtime_flags.kv_cache_type")
++    else:
++        declared.append("runtime_flags.kv_cache_type")
++
++    if props.ctx_checkpoints is not None:
++        if type(props.ctx_checkpoints) is not int or props.ctx_checkpoints != live_runtime_flags.ctx_checkpoints:
++            raise RuntimeFlagDriftError(
++                f"live llama-server ctx_checkpoints (type={type(props.ctx_checkpoints).__name__}) "
++                f"!= configured {live_runtime_flags.ctx_checkpoints}"
++            )
++        measured.append("runtime_flags.ctx_checkpoints")
++    else:
++        declared.append("runtime_flags.ctx_checkpoints")
++
++    if props.swa_checkpoints is not None:
++        if type(props.swa_checkpoints) is not int or props.swa_checkpoints != live_runtime_flags.swa_checkpoints:
++            raise RuntimeFlagDriftError(
++                f"live llama-server swa_checkpoints (type={type(props.swa_checkpoints).__name__}) "
++                f"!= configured {live_runtime_flags.swa_checkpoints}"
++            )
++        measured.append("runtime_flags.swa_checkpoints")
++    else:
++        declared.append("runtime_flags.swa_checkpoints")
++
++    return LiveAttestationReport(
++        server_build_info=props.build_info,
++        server_commit=live_commit,
++        server_n_ctx=props.n_ctx,
++        server_model_path=resolved_model,
++        measured_weights_sha256=measured_weights_sha,
++        measured_fields=tuple(sorted(measured)),
++        declared_fields=tuple(sorted(declared)),
++    )
+diff --git a/src/warp_modeld/llama_client.py b/src/warp_modeld/llama_client.py
+index 7847f96..53eee21 100644
+--- a/src/warp_modeld/llama_client.py
++++ b/src/warp_modeld/llama_client.py
+@@ -86,6 +86,41 @@ class LlamaSlotInfo:
+     state_banks: dict[str, StateBankStatus] = field(default_factory=dict)
+ 
+ 
++@dataclass(frozen=True)
++class LlamaServerProps:
++    n_ctx: int
++    model_path: str
++    build_info: str
++    total_slots: int | None = None
++    chat_template: str | None = None
++    quantization: str | None = None
++    kv_cache_type: str | None = None
++    ctx_checkpoints: int | None = None
++    swa_checkpoints: int | None = None
++
++
++def _parse_optional_props_str(res: dict[str, Any], field_name: str) -> str | None:
++    raw = res.get(field_name)
++    if raw is None:
++        return None
++    if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
++        raise LlamaClientError(f"invalid {field_name} in /props")
++    try:
++        raw.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise LlamaClientError(f"invalid UTF-8 {field_name} in /props") from exc
++    return raw
++
++
++def _parse_optional_props_nonneg_int(res: dict[str, Any], field_name: str) -> int | None:
++    raw = res.get(field_name)
++    if raw is None:
++        return None
++    if type(raw) is not int or raw < 0:
++        raise LlamaClientError(f"invalid {field_name} in /props (type={type(raw).__name__})")
++    return raw
++
++
+ class LlamaServerClient:
+     """HTTP client targeting a local llama-server started with --lora-init-without-apply."""
+ 
+@@ -305,3 +340,60 @@ class LlamaServerClient:
+         if not isinstance(res, dict):
+             raise LlamaClientError("unexpected /completion payload from llama-server")
+         return res
++
++    def get_props(self) -> LlamaServerProps:
++        """Query read-only GET /props from llama-server and parse live server properties."""
++        res = self._request("GET", "/props")
++        if not isinstance(res, dict):
++            raise LlamaClientError("unexpected /props payload from llama-server")
++        dgs = res.get("default_generation_settings")
++        if not isinstance(dgs, dict):
++            raise LlamaClientError("malformed /props payload: missing default_generation_settings object")
++        raw_n_ctx = dgs.get("n_ctx")
++        if type(raw_n_ctx) is not int or raw_n_ctx <= 0:
++            raise LlamaClientError(f"invalid n_ctx in /props (type={type(raw_n_ctx).__name__})")
++        raw_model_path = res.get("model_path")
++        if not isinstance(raw_model_path, str) or not raw_model_path.strip() or "\x00" in raw_model_path:
++            raise LlamaClientError("invalid model_path in /props")
++        try:
++            raw_model_path.encode("utf-8")
++        except UnicodeEncodeError as exc:
++            raise LlamaClientError("invalid UTF-8 model_path in /props") from exc
++        raw_build_info = res.get("build_info")
++        if not isinstance(raw_build_info, str) or not raw_build_info.strip() or "\x00" in raw_build_info:
++            raise LlamaClientError("invalid build_info in /props")
++        try:
++            raw_build_info.encode("utf-8")
++        except UnicodeEncodeError as exc:
++            raise LlamaClientError("invalid UTF-8 build_info in /props") from exc
++
++        raw_slots = res.get("total_slots")
++        total_slots: int | None = None
++        if raw_slots is not None:
++            if type(raw_slots) is not int or raw_slots <= 0:
++                raise LlamaClientError(f"invalid total_slots in /props (type={type(raw_slots).__name__})")
++            total_slots = raw_slots
++
++        raw_tpl = res.get("chat_template")
++        chat_template: str | None = None
++        if raw_tpl is not None:
++            if not isinstance(raw_tpl, str):
++                raise LlamaClientError("invalid chat_template in /props")
++            try:
++                raw_tpl.encode("utf-8")
++            except UnicodeEncodeError as exc:
++                raise LlamaClientError("invalid UTF-8 chat_template in /props") from exc
++            if raw_tpl:
++                chat_template = raw_tpl
++
++        return LlamaServerProps(
++            n_ctx=raw_n_ctx,
++            model_path=raw_model_path,
++            build_info=raw_build_info,
++            total_slots=total_slots,
++            chat_template=chat_template,
++            quantization=_parse_optional_props_str(res, "quantization"),
++            kv_cache_type=_parse_optional_props_str(res, "kv_cache_type"),
++            ctx_checkpoints=_parse_optional_props_nonneg_int(res, "ctx_checkpoints"),
++            swa_checkpoints=_parse_optional_props_nonneg_int(res, "swa_checkpoints"),
++        )
+diff --git a/src/warp_modeld/verifier.py b/src/warp_modeld/verifier.py
+index a85aa8a..b7d798d 100644
+--- a/src/warp_modeld/verifier.py
++++ b/src/warp_modeld/verifier.py
+@@ -37,6 +37,7 @@ from .fingerprint import (
+ )
+ from .ledger import LedgerReceipt, SignedLedger
+ from .llama_client import LlamaClientError, LlamaServerClient
++from .live_probe import LiveAttestationReport, verify_live_server_attestation
+ from .state_banks import BankFlushReceipt, STATE_BANK_KV, STATE_BANK_LATTICE, STATE_BANK_SSM
+ 
+ 
+@@ -50,6 +51,7 @@ class MountResult:
+     slots_flushed: tuple[int, ...]
+     receipt: LedgerReceipt
+     bank_flush_receipts: tuple[BankFlushReceipt, ...] = ()
++    live_attestation: LiveAttestationReport | None = None
+ 
+ 
+ @dataclass(frozen=True)
+@@ -424,6 +426,19 @@ class WarpModeld:
+                 self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                 raise
+ 
++            # Live llama-server attestation: measure /props and on-disk base model digest
++            # against daemon pins before running Stage 3 canaries or Stage 4 activation.
++            try:
++                live_props = self.llama_client.get_props()
++                live_attestation = verify_live_server_attestation(
++                    live_props,
++                    self.pinned_checkpoint,
++                    self.live_runtime_flags,
++                )
++            except WarpError as err:
++                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
++                raise
++
+             # Stage 3: shadow-load and verifier-owned deterministic canary checks.
+             try:
+                 currently_verified_ids = frozenset(b.llama_adapter_id for b in self._active_bundles)
+@@ -488,12 +503,14 @@ class WarpModeld:
+                     "zone_manifest_id": self.pinned_zone_manifest_id,
+                     "required_state_banks": list(self.pinned_checkpoint.required_state_banks()),
+                     "bank_flush_receipts": [r.to_dict() for r in bank_receipts],
++                    "live_attestation": live_attestation.to_dict(),
+                 },
+             )
+             return MountResult(
+                 slot_manifest_digest=manifest_digest,
+                 active_adapters=tuple(b.manifest_entry() for b in bundles),
+                 stage1_reports=tuple(stage1_reports),
++                live_attestation=live_attestation,
+                 stage2_result=stage2_res,
+                 stage3_result=stage3_res,
+                 slots_flushed=flushed,
+diff --git a/tests/mock_llama_server.py b/tests/mock_llama_server.py
+index e36e622..d86ea38 100644
+--- a/tests/mock_llama_server.py
++++ b/tests/mock_llama_server.py
+@@ -15,6 +15,8 @@ from __future__ import annotations
+ from dataclasses import dataclass, field
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
++from pathlib import Path
++import tempfile
+ import threading
+ from typing import Any
+ import urllib.parse
+@@ -41,6 +43,11 @@ class MockLlamaState:
+         *,
+         has_ssm_recurrent: bool = False,
+         lattice_layers: int = 0,
++        ctx_size: int = 16384,
++        build_info: str = "b11146-7fe450e19",
++        model_path: str | None = None,
++        chat_template: str | None = None,
++        extra_props: dict[str, Any] | None = None,
+     ) -> None:
+         self.lock = threading.RLock()
+         default_adapters = [
+@@ -54,6 +61,11 @@ class MockLlamaState:
+         }
+         self.has_ssm_recurrent = bool(has_ssm_recurrent)
+         self.lattice_layers = int(lattice_layers)
++        self.ctx_size = int(ctx_size)
++        self.build_info = str(build_info)
++        self.model_path = model_path
++        self.chat_template = chat_template
++        self.extra_props: dict[str, Any] = dict(extra_props) if extra_props is not None else {}
+         self.slots: dict[int, MockSlotState] = {i: MockSlotState(id=i) for i in range(num_slots)}
+         self.request_log: list[dict[str, Any]] = []
+         self.erased_slots: list[int] = []
+@@ -145,18 +157,41 @@ class MockLlamaServer:
+         *,
+         has_ssm_recurrent: bool = False,
+         lattice_layers: int = 0,
++        ctx_size: int = 16384,
++        build_info: str = "b11146-7fe450e19",
++        model_path: str | None = None,
++        model_bytes: bytes | None = None,
++        chat_template: str | None = None,
++        extra_props: dict[str, Any] | None = None,
+     ) -> None:
+         self.state = MockLlamaState(
+             adapters=adapters,
+             num_slots=num_slots,
+             has_ssm_recurrent=has_ssm_recurrent,
+             lattice_layers=lattice_layers,
++            ctx_size=ctx_size,
++            build_info=build_info,
++            model_path=model_path,
++            chat_template=chat_template,
++            extra_props=extra_props,
+         )
++        if model_bytes is not None:
++            self._default_model_bytes = model_bytes
++        elif lattice_layers > 0:
++            self._default_model_bytes = b"weights-lattice-gdn"
++        else:
++            self._default_model_bytes = b"weights-qwen3-8b-q4km"
++        self._model_tmpdir: tempfile.TemporaryDirectory[str] | None = None
+         self._httpd: ThreadingHTTPServer | None = None
+         self._thread: threading.Thread | None = None
+         self.base_url: str = ""
+ 
+     def start(self) -> str:
++        if self.state.model_path is None:
++            self._model_tmpdir = tempfile.TemporaryDirectory(prefix="warp_mock_base_")
++            model_file = Path(self._model_tmpdir.name) / "base-model.gguf"
++            model_file.write_bytes(self._default_model_bytes)
++            self.state.model_path = str(model_file)
+         state = self.state
+ 
+         class Handler(BaseHTTPRequestHandler):
+@@ -184,6 +219,19 @@ class MockLlamaServer:
+                     if parsed.path == "/health":
+                         self._send_json(200, {"status": "ok"})
+                         return
++                    if parsed.path == "/props":
++                        props: dict[str, Any] = {
++                            "default_generation_settings": {"n_ctx": state.ctx_size},
++                            "total_slots": len(state.slots),
++                            "model_path": state.model_path,
++                            "build_info": state.build_info,
++                        }
++                        if state.chat_template is not None:
++                            props["chat_template"] = state.chat_template
++                        if state.extra_props:
++                            props.update(state.extra_props)
++                        self._send_json(200, props)
++                        return
+                     if parsed.path == "/lora-adapters":
+                         out = [dict(state.adapters[k]) for k in sorted(state.adapters)]
+                         self._send_json(200, out)
+@@ -387,3 +435,6 @@ class MockLlamaServer:
+         if self._thread is not None:
+             self._thread.join(timeout=2.0)
+             self._thread = None
++        if self._model_tmpdir is not None:
++            self._model_tmpdir.cleanup()
++            self._model_tmpdir = None
+diff --git a/tests/test_issue12_live_attestation.py b/tests/test_issue12_live_attestation.py
+new file mode 100644
+index 0000000..ace3b34
+--- /dev/null
++++ b/tests/test_issue12_live_attestation.py
+$ ls -R /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5/src /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5/tests
+/home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5/src:
+warp_modeld
+
+/home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5/src/warp_modeld:
+canary.py
+certificate.py
+cli.py
+errors.py
+fingerprint.py
+__init__.py
+ledger.py
+live_probe.py
+llama_client.py
+server.py
+state_banks.py
+verifier.py
+
+/home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5/tests:
+helpers.py
+__init__.py
+mock_llama_server.py
+test_blueprints.py
+test_end_to_end_daemon.py
+test_issue12_live_attestation.py
+test_lattice_state_isolation.py
+test_live_llama_smoke.py
+test_stage1_fingerprint.py
+test_stage2_certificate.py
+test_stage3_canary.py
+test_stage4_rollback_ledger.py
+test_weft_zone_alignment.py
+> build · deepseek-v4.1-flash
+$ sed -n '520,900p' /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5/WARP12_DELTA.diff
++++ b/tests/test_issue12_live_attestation.py
+@@ -0,0 +1,522 @@
++"""Adversarial regression tests for Issue #12: live /props and base model digest attestation."""
++
++from __future__ import annotations
++
++import hashlib
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++import json
++import os
++from pathlib import Path
++import tempfile
++import threading
++from typing import Any
++import unittest
++
++from warp_modeld.errors import CheckpointMismatchError, RuntimeFlagDriftError
++from warp_modeld.fingerprint import CheckpointFingerprint, RuntimeFlags
++from warp_modeld.ledger import HmacSha256Signer, LedgerVerifier
++from warp_modeld.live_probe import extract_build_commit, verify_live_server_attestation
++from warp_modeld.llama_client import LlamaClientError, LlamaServerClient, LlamaServerProps
++
++from tests.helpers import (
++    fake_sha,
++    make_adapter_bundle_dict,
++    make_checkpoint,
++    make_modeld,
++    make_runtime_flags,
++)
++from tests.mock_llama_server import MockLlamaServer
++
++
++class _RawPropsServer:
++    """Minimal localhost HTTP server serving configurable raw payloads on GET /props."""
++
++    def __init__(self, body: bytes = b"{}", *, status: int = 200) -> None:
++        self.body = body
++        self.status = status
++        self.requests: list[tuple[str, str]] = []
++        self._server: ThreadingHTTPServer | None = None
++        self._thread: threading.Thread | None = None
++
++    def start(self) -> str:
++        outer = self
++
++        class Handler(BaseHTTPRequestHandler):
++            def log_message(self, format: str, *args: Any) -> None:
++                return
++
++            def do_GET(self) -> None:
++                outer.requests.append(("GET", self.path))
++                self.send_response(outer.status)
++                self.send_header("Content-Type", "application/json")
++                self.send_header("Content-Length", str(len(outer.body)))
++                self.end_headers()
++                self.wfile.write(outer.body)
++
++            def do_POST(self) -> None:
++                outer.requests.append(("POST", self.path))
++                self.send_response(500)
++                self.end_headers()
++
++        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
++        port = self._server.server_address[1]
++        self._thread = threading.Thread(
++            target=self._server.serve_forever,
++            kwargs={"poll_interval": 0.02},
++            daemon=True,
++        )
++        self._thread.start()
++        return f"http://127.0.0.1:{port}"
++
++    def stop(self) -> None:
++        if self._server is not None:
++            self._server.shutdown()
++            self._server.server_close()
++        if self._thread is not None:
++            self._thread.join(timeout=2.0)
++
++
++class TestIssue12LiveServerAttestation(unittest.TestCase):
++    def test_issue12_reproducer_queries_props_and_signs_measured_vs_declared_fields(self) -> None:
++        """Issue #12 reproducer: mount queries GET /props, hashes base model, signs measured vs declared."""
++        key = b"issue12-repro-key-32-bytes-00001"
++        server = MockLlamaServer()
++        url = server.start()
++        try:
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                modeld = make_modeld(url, tmp, signer_key=key)
++                res = modeld.mount_stack([make_adapter_bundle_dict()])
++
++                endpoints = sorted({(r["method"], r["path"].split("?")[0]) for r in server.state.request_log})
++                self.assertIn(("GET", "/props"), endpoints)
++                # /props MUST be queried before any Stage 3/4 POST occurs.
++                self.assertEqual(server.state.request_log[0]["method"], "GET")
++                self.assertEqual(server.state.request_log[0]["path"], "/props")
++
++                self.assertIsNotNone(res.live_attestation)
++                att = res.receipt.details["live_attestation"]
++                self.assertEqual(att["props_endpoint"], "/props")
++                self.assertEqual(att["server_n_ctx"], 16384)
++                self.assertEqual(att["server_commit"], "7fe450e19")
++                self.assertEqual(att["measured_weights_sha256"], make_checkpoint().weights_sha256)
++                self.assertEqual(
++                    att["measured_fields"],
++                    [
++                        "checkpoint.weights_sha256",
++                        "runtime_flags.ctx_size",
++                        "runtime_flags.llama_server_commit",
++                    ],
++                )
++                self.assertIn("runtime_flags.kv_cache_type", att["declared_fields"])
++                self.assertIn("checkpoint.layout_sha256", att["declared_fields"])
++                self.assertIn("checkpoint.safetensors_provenance_sha256", att["declared_fields"])
++                # Measured and declared partitions must be strictly disjoint.
++                self.assertEqual(set(att["measured_fields"]) & set(att["declared_fields"]), set())
++
++                receipts = LedgerVerifier.verify_file(
++                    tmp / "ledger.jsonl",
++                    HmacSha256Signer(key, key_id="warp-test-hmac-v1"),
++                )
++                self.assertEqual(len(receipts), 1)
++                self.assertEqual(receipts[0].details["live_attestation"], att)
++        finally:
++            server.stop()
++
++    def test_rejects_live_ctx_size_and_commit_drift_before_stage3(self) -> None:
++        srv = MockLlamaServer()
++        url = srv.start()
++        try:
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                # 1. Context size drift between daemon config (16384) and running server (8192).
++                srv.state.ctx_size = 8192
++                modeld = make_modeld(url, tmp / "ctx_drift")
++                with self.assertRaises(RuntimeFlagDriftError) as ctx:
++                    modeld.mount_stack([make_adapter_bundle_dict()])
++                self.assertEqual(ctx.exception.code, "ERR_RUNTIME_FLAG_DRIFT")
++                self.assertEqual([r for r in srv.state.request_log if r["method"] == "POST"], [])
++                self.assertEqual(modeld.status()["active_adapters"], [])
++                self.assertEqual(modeld.ledger.count, 1)
++                srv.state.ctx_size = 16384
++
++                # 2. Binary build commit drift, dirty build, unknown build, shorter prefix, and smuggling.
++                bad_builds = (
++                    "b11146-deadbeef0",
++                    "b0-unknown",
++                    "b11146-7fe450e19-dirty",
++                    "b11146-deadbeef-7fe450e19",
++                    "b11146-7fe450e",
++                    "b11146-7fe450e19\n",
++                )
++                for idx, bad_build in enumerate(bad_builds):
++                    with self.subTest(build_info=bad_build):
++                        srv.state.request_log.clear()
++                        srv.state.build_info = bad_build
++                        md = make_modeld(url, tmp / f"bad_build_{idx}")
++                        with self.assertRaises(RuntimeFlagDriftError):
++                            md.mount_stack([make_adapter_bundle_dict()])
++                        self.assertEqual([r for r in srv.state.request_log if r["method"] == "POST"], [])
++
++                # 3. Positive controls: full 40-char commit matching 9-char pin, and bare commit hash.
++                for idx, good_build in enumerate(("b11146-7fe450e19a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4", "7fe450e19")):
++                    with self.subTest(good_build=good_build):
++                        srv.state.build_info = good_build
++                        md = make_modeld(url, tmp / f"good_build_{idx}")
++                        res = md.mount_stack([make_adapter_bundle_dict()])
++                        self.assertEqual(len(res.active_adapters), 1)
++                        md.rollback(reason="reset_good_build")
++        finally:
++            srv.stop()
++
++    def test_base_model_file_digest_verification_and_symlink_controls(self) -> None:
++        srv = MockLlamaServer()
++        url = srv.start()
++        try:
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                real_base = tmp / "real-base.gguf"
++                real_base.write_bytes(b"weights-qwen3-8b-q4km")
++                wrong_base = tmp / "wrong-base.gguf"
++                wrong_base.write_bytes(b"different-base-model-bytes")
++                link_to_real = tmp / "link-real.gguf"
++                os.symlink(real_base, link_to_real)
++                link_to_wrong = tmp / "link-wrong.gguf"
++                os.symlink(wrong_base, link_to_wrong)
++                subdir = tmp / "model-dir"
++                subdir.mkdir()
++
++                # Positive control: benign symlink to the real base model file passes and records canonical path.
++                srv.state.model_path = str(link_to_real)
++                md_ok = make_modeld(url, tmp / "ok")
++                res = md_ok.mount_stack([make_adapter_bundle_dict()])
++                self.assertEqual(
++                    res.receipt.details["live_attestation"]["server_model_path"],
++                    os.path.realpath(str(real_base)),
++                )
++                md_ok.rollback(reason="reset_ok_base")
++
++                # Negative controls: wrong bytes, symlink to wrong bytes, missing file, directory.
++                neg_cases = (
++                    ("wrong_bytes", str(wrong_base)),
++                    ("symlink_wrong", str(link_to_wrong)),
++                    ("missing_file", str(tmp / "nonexistent.gguf")),
++                    ("directory", str(subdir)),
++                )
++                for label, mpath in neg_cases:
++                    with self.subTest(case=label):
++                        srv.state.request_log.clear()
++                        srv.state.model_path = mpath
++                        modeld = make_modeld(url, tmp / f"neg_{label}")
++                        with self.assertRaises(CheckpointMismatchError) as ctx:
++                            modeld.mount_stack([make_adapter_bundle_dict()])
++                        self.assertEqual(ctx.exception.code, "ERR_CHECKPOINT_MISMATCH")
++                        self.assertEqual([r for r in srv.state.request_log if r["method"] == "POST"], [])
++                        self.assertAlmostEqual(srv.state.adapters[0]["scale"], 0.0)
++        finally:
++            srv.stop()
++
++    def test_optional_extended_props_promote_to_measured_and_fail_closed_on_drift(self) -> None:
++        srv = MockLlamaServer()
++        url = srv.start()
++        try:
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                # Positive control: when server exposes extended properties matching config, all promote to measured_fields.
++                srv.state.chat_template = "chat-template-qwen3-8b"
++                srv.state.extra_props = {
++                    "quantization": "Q4_K_M",
++                    "kv_cache_type": "q8_0",
++                    "ctx_checkpoints": 0,
++                    "swa_checkpoints": 0,
++                }
++                md_ok = make_modeld(url, tmp / "ext_ok")
++                res = md_ok.mount_stack([make_adapter_bundle_dict()])
++                att = res.receipt.details["live_attestation"]
++                for promoted in (
++                    "checkpoint.chat_template_sha256",
++                    "runtime_flags.quantization",
++                    "runtime_flags.kv_cache_type",
++                    "runtime_flags.ctx_checkpoints",
++                    "runtime_flags.swa_checkpoints",
++                ):
++                    self.assertIn(promoted, att["measured_fields"])
++                    self.assertNotIn(promoted, att["declared_fields"])
++                md_ok.rollback(reason="reset_ext_ok")
++
++                # Negative controls: drift on any extended field fails closed before Stage 3.
++                drift_cases: list[tuple[str, dict[str, Any], str | None, type[Exception]]] = [
++                    ("chat_template_drift", {}, "tampered-template", CheckpointMismatchError),
++                    ("quantization_drift", {"quantization": "Q8_0"}, None, RuntimeFlagDriftError),
++                    ("kv_cache_type_drift", {"kv_cache_type": "f16"}, None, RuntimeFlagDriftError),
++                    ("ctx_checkpoints_drift", {"ctx_checkpoints": 4}, None, RuntimeFlagDriftError),
++                    ("swa_checkpoints_drift", {"swa_checkpoints": 2}, None, RuntimeFlagDriftError),
++                ]
++                for label, extra, tpl, exc_cls in drift_cases:
++                    with self.subTest(case=label):
++                        srv.state.request_log.clear()
++                        srv.state.chat_template = tpl
++                        srv.state.extra_props = dict(extra)
++                        modeld = make_modeld(url, tmp / f"ext_{label}")
++                        with self.assertRaises(exc_cls):
++                            modeld.mount_stack([make_adapter_bundle_dict()])
++                        self.assertEqual([r for r in srv.state.request_log if r["method"] == "POST"], [])
++        finally:
++            srv.stop()
++
++    def test_llama_client_get_props_rejects_malformed_payloads_and_http_errors(self) -> None:
++        base_ok: dict[str, Any] = {
++            "default_generation_settings": {"n_ctx": 16384},
++            "total_slots": 2,
++            "model_path": "/tmp/model.gguf",
++            "build_info": "b11146-7fe450e19",
++        }
++        bad_payloads: list[tuple[str, bytes]] = [
++            ("non_dict_list", b"[]"),
++            ("non_dict_int", b"123"),
++            ("missing_dgs", json.dumps({"model_path": "/tmp/m.gguf", "build_info": "b1-7fe450e19"}).encode()),
++            ("non_dict_dgs", json.dumps({**base_ok, "default_generation_settings": []}).encode()),
++            ("missing_n_ctx", json.dumps({**base_ok, "default_generation_settings": {}}).encode()),
++            ("bool_n_ctx", json.dumps({**base_ok, "default_generation_settings": {"n_ctx": True}}).encode()),
++            ("zero_n_ctx", json.dumps({**base_ok, "default_generation_settings": {"n_ctx": 0}}).encode()),
++            ("neg_n_ctx", json.dumps({**base_ok, "default_generation_settings": {"n_ctx": -16}}).encode()),
++            ("float_n_ctx", json.dumps({**base_ok, "default_generation_settings": {"n_ctx": 16384.0}}).encode()),
++            ("missing_model_path", json.dumps({k: v for k, v in base_ok.items() if k != "model_path"}).encode()),
++            ("int_model_path", json.dumps({**base_ok, "model_path": 123}).encode()),
++            ("empty_model_path", json.dumps({**base_ok, "model_path": ""}).encode()),
++            ("ws_model_path", json.dumps({**base_ok, "model_path": "   "}).encode()),
++            ("nul_model_path", json.dumps({**base_ok, "model_path": "/tmp/m\x00.gguf"}).encode()),
++            ("surrogate_model_path", b'{"default_generation_settings":{"n_ctx":16384},"model_path":"\\ud800","build_info":"b1-7fe450e19"}'),
++            ("missing_build_info", json.dumps({k: v for k, v in base_ok.items() if k != "build_info"}).encode()),
++            ("int_build_info", json.dumps({**base_ok, "build_info": 999}).encode()),
++            ("empty_build_info", json.dumps({**base_ok, "build_info": ""}).encode()),
++            ("ws_build_info", json.dumps({**base_ok, "build_info": "   "}).encode()),
++            ("nul_build_info", json.dumps({**base_ok, "build_info": "b1-7fe450e\x00"}).encode()),
++            ("surrogate_build_info", b'{"default_generation_settings":{"n_ctx":16384},"model_path":"/tmp/m.gguf","build_info":"\\ud800"}'),
++            ("bool_total_slots", json.dumps({**base_ok, "total_slots": True}).encode()),
++            ("zero_total_slots", json.dumps({**base_ok, "total_slots": 0}).encode()),
++            ("str_total_slots", json.dumps({**base_ok, "total_slots": "2"}).encode()),
++            ("int_chat_template", json.dumps({**base_ok, "chat_template": 123}).encode()),
++            ("surrogate_chat_template", b'{"default_generation_settings":{"n_ctx":16384},"model_path":"/tmp/m.gguf","build_info":"b1-7fe450e19","chat_template":"\\ud800"}'),
++            ("int_quantization", json.dumps({**base_ok, "quantization": 4}).encode()),
++            ("ws_quantization", json.dumps({**base_ok, "quantization": "  "}).encode()),
++            ("nul_quantization", json.dumps({**base_ok, "quantization": "Q4\x00K"}).encode()),
++            ("surrogate_quantization", b'{"default_generation_settings":{"n_ctx":16384},"model_path":"/tmp/m.gguf","build_info":"b1-7fe450e19","quantization":"\\ud800"}'),
++            ("int_kv_cache", json.dumps({**base_ok, "kv_cache_type": 8}).encode()),
++            ("ws_kv_cache", json.dumps({**base_ok, "kv_cache_type": " "}).encode()),
++            ("nul_kv_cache", json.dumps({**base_ok, "kv_cache_type": "q8\x000"}).encode()),
++            ("bool_ctx_cp", json.dumps({**base_ok, "ctx_checkpoints": False}).encode()),
++            ("neg_ctx_cp", json.dumps({**base_ok, "ctx_checkpoints": -1}).encode()),
++            ("bool_swa_cp", json.dumps({**base_ok, "swa_checkpoints": True}).encode()),
++            ("neg_swa_cp", json.dumps({**base_ok, "swa_checkpoints": -1}).encode()),
++        ]
++        srv = _RawPropsServer()
++        url = srv.start()
++        try:
++            client = LlamaServerClient(url, require_localhost=True)
++            for label, payload in bad_payloads:
++                with self.subTest(payload=label):
++                    srv.status = 200
++                    srv.body = payload
++                    with self.assertRaises(LlamaClientError):
++                        client.get_props()
++
++            # Valid payload with optional zero checkpoints and empty chat_template -> None.
++            srv.status = 200
++            srv.body = json.dumps(
++                {
++                    **base_ok,
++                    "total_slots": 1,
++                    "chat_template": "",
++                    "quantization": "Q4_K_M",
++                    "kv_cache_type": "q8_0",
++                    "ctx_checkpoints": 0,
++                    "swa_checkpoints": 0,
++                }
++            ).encode()
++            parsed = client.get_props()
++            self.assertEqual(parsed.n_ctx, 16384)
++            self.assertEqual(parsed.total_slots, 1)
++            self.assertIsNone(parsed.chat_template)
++            self.assertEqual(parsed.quantization, "Q4_K_M")
++            self.assertEqual(parsed.kv_cache_type, "q8_0")
++            self.assertEqual(parsed.ctx_checkpoints, 0)
++            self.assertEqual(parsed.swa_checkpoints, 0)
++
++            # HTTP 404 on /props fails closed during mount_stack with LlamaClientError and logs reject.
++            srv.status = 404
++            srv.body = b'{"error":"not found"}'
++            with tempfile.TemporaryDirectory() as td:
++                modeld = make_modeld(url, Path(td))
++                with self.assertRaises(LlamaClientError):
++                    modeld.mount_stack([make_adapter_bundle_dict()])
++                self.assertEqual(modeld.ledger.count, 1)
++        finally:
++            srv.stop()
++
++    def test_verify_live_server_attestation_direct_defense_in_depth(self) -> None:
++        with tempfile.TemporaryDirectory() as td:
++            model_file = Path(td) / "base.gguf"
++            model_file.write_bytes(b"weights-qwen3-8b-q4km")
++            ckpt = make_checkpoint()
++            flags = make_runtime_flags()
++
++            # Non-LlamaServerProps rejected.
++            with self.assertRaises(RuntimeFlagDriftError):
++                verify_live_server_attestation({"n_ctx": 16384}, ckpt, flags)  # type: ignore[arg-type]
++
++            # Non-string build_info rejected in extract_build_commit.
++            with self.assertRaises(RuntimeFlagDriftError):
++                extract_build_commit(123)  # type: ignore[arg-type]
++
++            # Bool n_ctx=True against ctx_size=1 rejected (True == 1 in Python).
++            flags_ctx1 = RuntimeFlags(
++                llama_server_commit="7fe450e19",
++                quantization="Q4_K_M",
++                ctx_size=1,
++                kv_cache_type="q8_0",
++                ctx_checkpoints=0,
++                swa_checkpoints=0,
+$ wc -l /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5/WARP12_DELTA.diff; sed -n '900,1400p' /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5/WARP12_DELTA.diff
+1056 /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5/WARP12_DELTA.diff
++                swa_checkpoints=0,
++                lora_init_without_apply=True,
++            )
++            with self.assertRaises(RuntimeFlagDriftError):
++                verify_live_server_attestation(
++                    LlamaServerProps(n_ctx=True, model_path=str(model_file), build_info="b1-7fe450e19"),
++                    ckpt,
++                    flags_ctx1,
++                )
++
++            # Bool ctx_checkpoints=False and swa_checkpoints=False against 0 rejected (False == 0 in Python).
++            with self.assertRaises(RuntimeFlagDriftError):
++                verify_live_server_attestation(
++                    LlamaServerProps(
++                        n_ctx=16384,
++                        model_path=str(model_file),
++                        build_info="b1-7fe450e19",
++                        ctx_checkpoints=False,  # type: ignore[arg-type]
++                    ),
++                    ckpt,
++                    flags,
++                )
++            with self.assertRaises(RuntimeFlagDriftError):
++                verify_live_server_attestation(
++                    LlamaServerProps(
++                        n_ctx=16384,
++                        model_path=str(model_file),
++                        build_info="b1-7fe450e19",
++                        swa_checkpoints=False,  # type: ignore[arg-type]
++                    ),
++                    ckpt,
++                    flags,
++                )
++
++            # Huge 5000-digit ints in direct Python calls must cleanly raise RuntimeFlagDriftError (never ValueError).
++            huge = 10**5000
++            for huge_props in (
++                LlamaServerProps(n_ctx=huge, model_path=str(model_file), build_info="b1-7fe450e19"),
++                LlamaServerProps(n_ctx=16384, model_path=str(model_file), build_info="b1-7fe450e19", ctx_checkpoints=huge),
++                LlamaServerProps(n_ctx=16384, model_path=str(model_file), build_info="b1-7fe450e19", swa_checkpoints=huge),
++            ):
++                with self.assertRaises(RuntimeFlagDriftError):
++                    verify_live_server_attestation(huge_props, ckpt, flags)
++
++            # Invalid model_path (non-str, empty, whitespace, NUL) rejected with explicit diagnostic.
++            for bad_mpath in (None, 123, "", "   ", f"{model_file}\x00evil"):
++                with self.subTest(bad_mpath=bad_mpath):
++                    with self.assertRaises(CheckpointMismatchError) as ctx:
++                        verify_live_server_attestation(
++                            LlamaServerProps(
++                                n_ctx=16384,
++                                model_path=bad_mpath,  # type: ignore[arg-type]
++                                build_info="b1-7fe450e19",
++                            ),
++                            ckpt,
++                            flags,
++                        )
++                    self.assertIn("missing or invalid model_path", str(ctx.exception))
++
++            # Unpaired surrogate in model_path and chat_template rejected cleanly without UnicodeEncodeError.
++            with self.assertRaises(CheckpointMismatchError):
++                verify_live_server_attestation(
++                    LlamaServerProps(n_ctx=16384, model_path="\ud800", build_info="b1-7fe450e19"),
++                    ckpt,
++                    flags,
++                )
++            with self.assertRaises(CheckpointMismatchError):
++                verify_live_server_attestation(
++                    LlamaServerProps(
++                        n_ctx=16384,
++                        model_path=str(model_file),
++                        build_info="b1-7fe450e19",
++                        chat_template="\ud800",
++                    ),
++                    ckpt,
++                    flags,
++                )
++
++            # Unreadable base model file (os.stat succeeds, compute_file_sha256 hits PermissionError) fails closed.
++            unreadable = Path(td) / "unreadable-base.gguf"
++            unreadable.write_bytes(b"weights-qwen3-8b-q4km")
++            os.chmod(unreadable, 0o000)
++            try:
++                with self.assertRaises(CheckpointMismatchError):
++                    verify_live_server_attestation(
++                        LlamaServerProps(n_ctx=16384, model_path=str(unreadable), build_info="b1-7fe450e19"),
++                        ckpt,
++                        flags,
++                    )
++            finally:
++                os.chmod(unreadable, 0o600)
++
++            # Non-regular readable character device (/dev/null) with matching empty SHA-256 MUST fail S_ISREG.
++            if Path("/dev/null").exists():
++                ckpt_empty = CheckpointFingerprint(
++                    model_id=ckpt.model_id,
++                    layout_sha256=ckpt.layout_sha256,
++                    weights_sha256=hashlib.sha256(b"").hexdigest(),
++                    config_sha256=ckpt.config_sha256,
++                    tokenizer_sha256=ckpt.tokenizer_sha256,
++                    chat_template_sha256=ckpt.chat_template_sha256,
++                    safetensors_provenance_sha256=None,
++                )
++                with self.assertRaises(CheckpointMismatchError) as dev_ctx:
++                    verify_live_server_attestation(
++                        LlamaServerProps(n_ctx=16384, model_path="/dev/null", build_info="b1-7fe450e19"),
++                        ckpt_empty,
++                        flags,
++                    )
++                self.assertIn("not a regular file", str(dev_ctx.exception))
++
++            # Non-string chat_template rejected cleanly.
++            with self.assertRaises(CheckpointMismatchError):
++                verify_live_server_attestation(
++                    LlamaServerProps(
++                        n_ctx=16384,
++                        model_path=str(model_file),
++                        build_info="b1-7fe450e19",
++                        chat_template=123,  # type: ignore[arg-type]
++                    ),
++                    ckpt,
++                    flags,
++                )
++
++            # Checkpoint without safetensors_provenance_sha256 omits it cleanly from declared_fields.
++            ckpt_no_prov = CheckpointFingerprint(
++                model_id=ckpt.model_id,
++                layout_sha256=ckpt.layout_sha256,
++                weights_sha256=ckpt.weights_sha256,
++                config_sha256=ckpt.config_sha256,
++                tokenizer_sha256=ckpt.tokenizer_sha256,
++                chat_template_sha256=ckpt.chat_template_sha256,
++                safetensors_provenance_sha256=None,
++            )
++            rep = verify_live_server_attestation(
++                LlamaServerProps(n_ctx=16384, model_path=str(model_file), build_info="b1-7fe450e19"),
++                ckpt_no_prov,
++                flags,
++            )
++            self.assertNotIn("checkpoint.safetensors_provenance_sha256", rep.declared_fields)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_weft_zone_alignment.py b/tests/test_weft_zone_alignment.py
+index 3aaa54f..53e699e 100644
+--- a/tests/test_weft_zone_alignment.py
++++ b/tests/test_weft_zone_alignment.py
+@@ -184,7 +184,7 @@ class TestWeftNativeIngestion(unittest.TestCase):
+         lineage = make_lineage()
+         flags = make_runtime_flags()
+ 
+-        mock = MockLlamaServer()
++        mock = MockLlamaServer(model_bytes=b"weft-weights-qwen")
+         url = mock.start()
+         try:
+             with tempfile.TemporaryDirectory() as td:
+> build · deepseek-v4.1-flash
+→ Read src/warp_modeld/live_probe.py 
+→ Read tests/helpers.py 
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5 && sed -n '1,120p' src/warp_modeld/fingerprint.py && echo '--- errors ---' && cat src/warp_modeld/errors.py
+"""Stage 1 fail-closed verification: 4-layer checkpoint, Plane 1 lineage, and 5th runtime-flag digest."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import hmac
+import json
+from pathlib import Path
+import re
+from typing import Any, Mapping
+
+from .certificate import FixedRadixCertificate
+from .errors import (
+    CheckpointMismatchError,
+    ContestedLineageError,
+    RuntimeFlagDriftError,
+    StaleLineageError,
+    ZoneManifestDriftError,
+)
+from .state_banks import STATE_BANK_KV, STATE_BANK_LATTICE, STATE_BANK_SSM
+
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+COMMIT_RE = re.compile(r"^[0-9a-f]{7,64}$")
+ZONE_MANIFEST_ID_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+ZONE_MANIFEST_SCHEMA = "zone-manifest/v0.1"
+WEFT_BINDING_SCHEMA = "weft-binding/v0.1"
+WEFT_CLASS_1 = "class1_rederivable"
+WEFT_CLASS_2 = "class2_open_recipe_base"
+
+
+def canonical_json_bytes(payload: Any) -> bytes:
+    """Serialize payload into deterministic canonical UTF-8 JSON bytes."""
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+
+
+def sha256_json(payload: Any) -> str:
+    return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+
+
+def compute_file_sha256(path: str | Path) -> str:
+    h = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        while True:
+            chunk = fh.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _validate_sha256(value: str, field_name: str, exc_cls: type[Exception]) -> str:
+    if not isinstance(value, str) or not SHA256_RE.match(value):
+        raise exc_cls(f"{field_name} must be a 64-char lowercase hex sha256 digest")
+    return value
+
+
+def _validate_commit(value: str, field_name: str, exc_cls: type[Exception]) -> str:
+    if not isinstance(value, str) or not COMMIT_RE.match(value):
+        raise exc_cls(f"{field_name} must be a lowercase hex commit or digest (7 to 64 hex chars)")
+    return value
+
+
+def _require_strict_int(value: Any, field_name: str, exc_cls: type[Exception]) -> int:
+    if type(value) is not int:
+        raise exc_cls(f"{field_name} must be an exact integer")
+    return value
+
+
+def validate_zone_manifest_id(value: str) -> str:
+    if not isinstance(value, str) or not ZONE_MANIFEST_ID_RE.match(value):
+        raise ZoneManifestDriftError(
+            f"zone_manifest_id must match 'sha256:<64 lowercase hex>' (got {value!r})"
+        )
+    return value
+
+
+def compute_zone_manifest_id(manifest: Mapping[str, Any]) -> str:
+    """Compute canonical L5 zone-manifest/v0.1 SHA-256 digest matching siliconcordat/mde."""
+    if not isinstance(manifest, Mapping):
+        raise ZoneManifestDriftError("zone manifest must be a JSON object")
+    body = {k: v for k, v in manifest.items() if k != "manifest_id"}
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def verify_zone_manifest_dict(manifest: Mapping[str, Any]) -> tuple[str, dict[str, int]]:
+    """Verify an L5 zone-manifest/v0.1 object and extract its canonical bank-tag mapping.
+
+    Fails closed on schema mismatch, invalid or tampered manifest_id, duplicate or
+    non-integer l1_bank_tag values, or missing zones.
+    """
+    if not isinstance(manifest, Mapping):
+        raise ZoneManifestDriftError("zone manifest must be a JSON object")
+    if manifest.get("schema") != ZONE_MANIFEST_SCHEMA:
+        raise ZoneManifestDriftError(
+            f"unsupported zone manifest schema {manifest.get('schema')!r} (expected {ZONE_MANIFEST_SCHEMA!r})"
+        )
+    stored_id = validate_zone_manifest_id(manifest.get("manifest_id", ""))
+    computed_id = compute_zone_manifest_id(manifest)
+    if not hmac.compare_digest(stored_id, computed_id):
+        raise ZoneManifestDriftError(
+            f"zone manifest tampered: stored {stored_id} != computed {computed_id}"
+        )
+
+    zones = manifest.get("zones")
+    if not isinstance(zones, list) or not zones:
+        raise ZoneManifestDriftError("zone manifest must define a non-empty 'zones' list")
+
+    bank_tags: dict[str, int] = {}
+    seen_tags: set[int] = set()
+    for entry in zones:
+        if not isinstance(entry, Mapping):
+            raise ZoneManifestDriftError("zone manifest entry must be a mapping")
+        zone_name = entry.get("zone")
+        tag = entry.get("l1_bank_tag")
+        if not isinstance(zone_name, str) or not zone_name.strip():
+            raise ZoneManifestDriftError("zone manifest entry missing valid 'zone' name")
+        if zone_name in bank_tags:
+            raise ZoneManifestDriftError(f"duplicate zone '{zone_name}' in zone manifest")
+--- errors ---
+"""Typed fail-closed exceptions for warp-modeld."""
+
+from __future__ import annotations
+
+
+class WarpError(Exception):
+    """Base fail-closed error carrying a machine-readable code and stage."""
+
+    code: str = "ERR_WARP_INTERNAL"
+    stage: str = "system"
+
+    def __init__(self, message: str, *, code: str | None = None, stage: str | None = None) -> None:
+        super().__init__(message)
+        if code is not None:
+            self.code = code
+        if stage is not None:
+            self.stage = stage
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "code": self.code,
+            "stage": self.stage,
+            "message": str(self),
+        }
+
+
+class CheckpointMismatchError(WarpError):
+    code = "ERR_CHECKPOINT_MISMATCH"
+    stage = "stage1_fingerprint"
+
+
+class StaleLineageError(WarpError):
+    code = "ERR_STALE_LINEAGE"
+    stage = "stage1_fingerprint"
+
+
+class ContestedLineageError(WarpError):
+    code = "ERR_CONTESTED_LINEAGE"
+    stage = "stage1_fingerprint"
+
+
+class RuntimeFlagDriftError(WarpError):
+    code = "ERR_RUNTIME_FLAG_DRIFT"
+    stage = "stage1_fingerprint"
+
+
+class ZoneManifestDriftError(WarpError):
+    code = "ERR_ZONE_MANIFEST_DRIFT"
+    stage = "stage1_fingerprint"
+
+
+class CertificateError(WarpError):
+    code = "ERR_CERT_INVALID"
+    stage = "stage2_certificate"
+
+
+class ForgedCanaryError(WarpError):
+    code = "ERR_FORGED_CANARY_REJECTED"
+    stage = "stage3_canary"
+
+
+class CanaryFailedError(WarpError):
+    code = "ERR_CANARY_FAILED"
+    stage = "stage3_canary"
+
+
+class StateFlushError(WarpError):
+    code = "ERR_STATE_FLUSH_FAILED"
+    stage = "stage4_rollback"
+
+
+class LatticeFlushError(StateFlushError):
+    code = "ERR_LATTICE_FLUSH_FAILED"
+    stage = "stage4_rollback"
+
+
+class KillSwitchEngagedError(WarpError):
+    code = "ERR_KILL_SWITCH_ENGAGED"
+    stage = "stage4_rollback"
+
+
+class UnverifiedLoraOverrideError(WarpError):
+    code = "ERR_UNVERIFIED_LORA_OVERRIDE"
+    stage = "stage4_proxy"
+
+
+class LedgerTamperError(WarpError):
+    code = "ERR_LEDGER_TAMPERED"
+    stage = "stage4_ledger"
+$ id; python3 -V; which python3; ls /tmp/opencode
+uid=1000(shahid) gid=1000(shahid) groups=1000(shahid),998(wheel)
+Python 3.14.8
+/usr/bin/python3
+audit
+dry_914202.txt
+frozen_before.sha256
+pr47
+pr47-o
+pr47-w
+siliquant40
+warp7-verify
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5 && grep -rn "assert " src/warp_modeld/ | head -50; echo "---count---"; grep -rn "assert " src/warp_modeld/ | wc -l
+---count---
+0
+$ rm -rf /tmp/opencode/warp12-verify && mkdir -p /tmp/opencode/warp12-verify && cp -a /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5/. /tmp/opencode/warp12-verify/ && chmod -R u+w /tmp/opencode/warp12-verify && ls -la /tmp/opencode/warp12-verify && find /tmp/opencode/warp12-verify -type d -name __pycache__
+total 104
+drwxr-xr-x 6 shahid shahid   260 Nov 22 15:47 .
+drwxr-xr-x 9 shahid shahid   220 Nov 22 15:48 ..
+-rw-r--r-- 1 shahid shahid 14321 Nov 22 13:48 ARCHITECTURE.md
+drwxr-xr-x 6 shahid shahid   120 Nov 22 13:48 blueprints
+-rw-r--r-- 1 shahid shahid   154 Nov 22 13:48 .gitignore
+-rw-r--r-- 1 shahid shahid  9820 Nov 22 13:48 LICENSE
+-rw-r--r-- 1 shahid shahid  5459 Nov 22 13:48 PLAN.md
+-rw-r--r-- 1 shahid shahid   449 Nov 22 13:48 pyproject.toml
+-rw-r--r-- 1 shahid shahid  7355 Nov 22 13:48 README.md
+drwxr-xr-x 2 shahid shahid   100 Nov 22 13:48 schemas
+drwxr-xr-x 3 shahid shahid    60 Nov 22 13:48 src
+drwxr-xr-x 2 shahid shahid   300 Nov 22 14:15 tests
+-rw-r--r-- 1 shahid shahid 49990 Nov 22 15:47 WARP12_DELTA.diff
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp12-verify && cat pyproject.toml && find . -name __pycache__ -o -name '*.pyc' | head && python3 - <<'EOF'
+import re
+d=open('WARP12_DELTA.diff',encoding='utf-8').read().splitlines()
+cur=None; buf=[]
+files={}
+for line in d:
+    if line.startswith('+++ b/'):
+        cur=line[6:]; buf=[]; files[cur]=buf
+    elif cur and line.startswith('+') and not line.startswith('+++'):
+        buf.append(line[1:])
+for f,b in files.items():
+    if f.endswith('.py'):
+        actual=open(f,encoding='utf-8').read().splitlines()
+        # only compare for files fully added (new file) - heuristic: diff had --- /dev/null
+        print(f, len(b), len(actual))
+EOF
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "warp-modeld"
+version = "0.1.0"
+description = "L3 zero-trust inference gatekeeper and fail-closed adapter load verifier for siliconcordat/warp"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+warp-modeld = "warp_modeld.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+src/warp_modeld/__init__.py 6 123
+src/warp_modeld/live_probe.py 198 198
+src/warp_modeld/llama_client.py 92 399
+src/warp_modeld/verifier.py 17 729
+tests/mock_llama_server.py 51 440
+tests/test_issue12_live_attestation.py 522 522
+tests/test_weft_zone_alignment.py 1 443
+$ cd /tmp/opencode/warp12-verify && PYTHONDONTWRITEBYTECODE=1 python3 -B -c "import sys; sys.path.insert(0,'src'); import warp_modeld; print(warp_modeld.__file__)"
+/tmp/opencode/warp12-verify/src/warp_modeld/__init__.py
+> build · deepseek-v4.1-flash
+$ mkdir -p /tmp/opencode/warp12-run && cat > /tmp/opencode/warp12-run/runner.py <<'EOF'
+import sys, unittest
+ROOT = "/tmp/opencode/warp12-verify"
+sys.path.insert(0, ROOT + "/src")
+sys.path.insert(0, ROOT)
+import warnings
+print("PYTHON", sys.version.split()[0], "| isolated(-I)", sys.flags.isolated, "| dont_write_bytecode", sys.flags.dont_write_bytecode, "| optimize", sys.flags.optimize, "| dev_mode", sys.flags.dev_mode)
+if len(sys.argv) > 1 and sys.argv[1] == "discover":
+    loader = unittest.TestLoader()
+    suite = loader.discover(ROOT + "/tests", top_level_dir=ROOT)
+    runner = unittest.TextTestRunner(verbosity=1)
+else:
+    loader = unittest.TestLoader()
+    suite = loader.loadTestsFromName("tests.test_issue12_live_attestation")
+    runner = unittest.TextTestRunner(verbosity=2)
+res = runner.run(suite)
+print("RESULT run=%d errors=%d failures=%d skipped=%d" % (res.testsRun, len(res.errors), len(res.failures), len(res.skipped)))
+sys.exit(0 if res.wasSuccessful() else 1)
+EOF
+echo ok
+ok
+$ cd /tmp/opencode/warp12-verify && python3 - <<'EOF'
+import re
+d=open('WARP12_DELTA.diff',encoding='utf-8').read().splitlines()
+def body(path):
+    out=[];on=False
+    for line in d:
+        if line.startswith('+++ b/'):
+            on = line[6:]==path
+            continue
+        if on and line.startswith('+') and not line.startswith('+++'):
+            out.append(line[1:])
+    return '\n'.join(out)+'\n'
+for f in ['src/warp_modeld/live_probe.py','tests/test_issue12_live_attestation.py']:
+    actual=open(f,encoding='utf-8').read()
+    print(f, 'EXACT-MATCH' if actual==body(f) else 'MISMATCH')
+EOF
+grep -c "def test_" tests/test_issue12_live_attestation.py; grep -n "get_props\|verify_live_server_attestation" src/warp_modeld/verifier.py
+src/warp_modeld/live_probe.py EXACT-MATCH
+tests/test_issue12_live_attestation.py EXACT-MATCH
+6
+40:from .live_probe import LiveAttestationReport, verify_live_server_attestation
+432:                live_props = self.llama_client.get_props()
+433:                live_attestation = verify_live_server_attestation(
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp12-run && python3 -I -B -W error runner.py > m_I_B_W.log 2>&1; echo "exit=$?"; tail -20 m_I_B_W.log
+exit=0
+test_base_model_file_digest_verification_and_symlink_controls (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_base_model_file_digest_verification_and_symlink_controls) ... ok
+test_issue12_reproducer_queries_props_and_signs_measured_vs_declared_fields (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_issue12_reproducer_queries_props_and_signs_measured_vs_declared_fields)
+Issue #12 reproducer: mount queries GET /props, hashes base model, signs measured vs declared. ... ok
+test_llama_client_get_props_rejects_malformed_payloads_and_http_errors (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_llama_client_get_props_rejects_malformed_payloads_and_http_errors) ... ok
+test_optional_extended_props_promote_to_measured_and_fail_closed_on_drift (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_optional_extended_props_promote_to_measured_and_fail_closed_on_drift) ... ok
+test_rejects_live_ctx_size_and_commit_drift_before_stage3 (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_rejects_live_ctx_size_and_commit_drift_before_stage3) ... ok
+test_verify_live_server_attestation_direct_defense_in_depth (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_verify_live_server_attestation_direct_defense_in_depth) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 3.887s
+
+OK
+PYTHON 3.14.8 | isolated(-I) 1 | dont_write_bytecode 1 | optimize 0 | dev_mode False
+RESULT run=6 errors=0 failures=0 skipped=0
+$ cd /tmp/opencode/warp12-run && python3 -I -O -B runner.py > m_I_O_B.log 2>&1; echo "exit=$?"; tail -20 m_I_O_B.log
+exit=0
+test_base_model_file_digest_verification_and_symlink_controls (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_base_model_file_digest_verification_and_symlink_controls) ... ok
+test_issue12_reproducer_queries_props_and_signs_measured_vs_declared_fields (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_issue12_reproducer_queries_props_and_signs_measured_vs_declared_fields)
+Issue #12 reproducer: mount queries GET /props, hashes base model, signs measured vs declared. ... ok
+test_llama_client_get_props_rejects_malformed_payloads_and_http_errors (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_llama_client_get_props_rejects_malformed_payloads_and_http_errors) ... ok
+test_optional_extended_props_promote_to_measured_and_fail_closed_on_drift (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_optional_extended_props_promote_to_measured_and_fail_closed_on_drift) ... ok
+test_rejects_live_ctx_size_and_commit_drift_before_stage3 (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_rejects_live_ctx_size_and_commit_drift_before_stage3) ... ok
+test_verify_live_server_attestation_direct_defense_in_depth (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_verify_live_server_attestation_direct_defense_in_depth) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 3.849s
+
+OK
+PYTHON 3.14.8 | isolated(-I) 1 | dont_write_bytecode 1 | optimize 1 | dev_mode False
+RESULT run=6 errors=0 failures=0 skipped=0
+$ cd /tmp/opencode/warp12-run && python3 -I -B runner.py > m_I_B.log 2>&1; echo "exit=$?"; tail -30 m_I_B.log
+exit=0
+test_base_model_file_digest_verification_and_symlink_controls (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_base_model_file_digest_verification_and_symlink_controls) ... ok
+test_issue12_reproducer_queries_props_and_signs_measured_vs_declared_fields (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_issue12_reproducer_queries_props_and_signs_measured_vs_declared_fields)
+Issue #12 reproducer: mount queries GET /props, hashes base model, signs measured vs declared. ... ok
+test_llama_client_get_props_rejects_malformed_payloads_and_http_errors (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_llama_client_get_props_rejects_malformed_payloads_and_http_errors) ... ok
+test_optional_extended_props_promote_to_measured_and_fail_closed_on_drift (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_optional_extended_props_promote_to_measured_and_fail_closed_on_drift) ... ok
+test_rejects_live_ctx_size_and_commit_drift_before_stage3 (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_rejects_live_ctx_size_and_commit_drift_before_stage3) ... ok
+test_verify_live_server_attestation_direct_defense_in_depth (tests.test_issue12_live_attestation.TestIssue12LiveServerAttestation.test_verify_live_server_attestation_direct_defense_in_depth) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 3.693s
+
+OK
+PYTHON 3.14.8 | isolated(-I) 1 | dont_write_bytecode 1 | optimize 0 | dev_mode False
+RESULT run=6 errors=0 failures=0 skipped=0
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp12-run && python3 -I -B runner.py discover > d_B.log 2>&1; echo "exit=$?"; tail -12 d_B.log
+exit=0
+.....................s..........................................
+----------------------------------------------------------------------
+Ran 64 tests in 31.733s
+
+OK (skipped=1)
+PYTHON 3.14.8 | isolated(-I) 1 | dont_write_bytecode 1 | optimize 0 | dev_mode False
+RESULT run=64 errors=0 failures=0 skipped=1
+$ cd /tmp/opencode/warp12-run && python3 -I -O -B runner.py discover > d_O_B.log 2>&1; echo "exit=$?"; tail -12 d_O_B.log
+exit=0
+.....................s..........................................
+----------------------------------------------------------------------
+Ran 64 tests in 32.075s
+
+OK (skipped=1)
+PYTHON 3.14.8 | isolated(-I) 1 | dont_write_bytecode 1 | optimize 1 | dev_mode False
+RESULT run=64 errors=0 failures=0 skipped=1
+$ cd /tmp/opencode/warp12-run && python3 -I -B -W error runner.py discover > d_B_W.log 2>&1; echo "exit=$?"; tail -12 d_B_W.log
+exit=0
+.....................s..........................................
+----------------------------------------------------------------------
+Ran 64 tests in 35.537s
+
+OK (skipped=1)
+PYTHON 3.14.8 | isolated(-I) 1 | dont_write_bytecode 1 | optimize 0 | dev_mode False
+RESULT run=64 errors=0 failures=0 skipped=1
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp12-verify && sed -n '360,530p' src/warp_modeld/verifier.py
+):
+                        raise ZoneManifestDriftError(
+                            f"mount request zone_manifest_id {expected_zone_manifest_id} "
+                            f"!= host pinned {self.pinned_zone_manifest_id}"
+                        )
+                except WarpError as err:
+                    self._record_reject(err)
+                    raise
+
+            # Stage 0 / anti-forgery pre-check: forbid adapter-supplied canaries before parsing.
+            try:
+                reject_adapter_supplied_canaries(list(raw_bundles), path="bundles")
+                if raw_composed_certificate is not None:
+                    reject_adapter_supplied_canaries(raw_composed_certificate, path="composed_certificate")
+            except WarpError as err:
+                self._record_reject(err)
+                raise
+
+            # Parse bundles + Stage 1 (4-layer checkpoint + lineage + 5th runtime-flag digest + optional zone manifest).
+            bundles: list[AdapterBundle] = []
+            stage1_reports: list[Stage1Report] = []
+            seen_llama_ids: set[int] = set()
+            try:
+                for raw in raw_bundles:
+                    bundle = AdapterBundle.from_dict(raw)
+                    if bundle.llama_adapter_id in seen_llama_ids:
+                        raise WarpError(
+                            f"duplicate llama_adapter_id {bundle.llama_adapter_id} in mount stack",
+                            code="ERR_DUPLICATE_ADAPTER_ID",
+                            stage="stage1_fingerprint",
+                        )
+                    seen_llama_ids.add(bundle.llama_adapter_id)
+                    bundles.append(bundle)
+                for bundle in bundles:
+                    stage1_reports.append(
+                        verify_stage1(
+                            bundle,
+                            self.pinned_checkpoint,
+                            self.pinned_lineage,
+                            self.live_runtime_flags,
+                            pinned_zone_manifest_id=self.pinned_zone_manifest_id,
+                        )
+                    )
+            except WarpError as err:
+                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                raise
+
+            # Stage 2: division-free exact integer FixedRadixCertificate gate (<1ms).
+            try:
+                composed_cert = (
+                    FixedRadixCertificate.from_dict(raw_composed_certificate)
+                    if raw_composed_certificate is not None
+                    else None
+                )
+                cert_items = [
+                    (b.certificate, b.adapter_id, b.adapter_sha256, b.scale_num, b.scale_den)
+                    for b in bundles
+                ]
+                stage2_res = verify_stack_division_free(
+                    cert_items,
+                    self.single_bounds,
+                    self.joint_bounds,
+                    expected_base_weights_sha256=self.pinned_checkpoint.weights_sha256,
+                    composed_certificate=composed_cert,
+                )
+            except WarpError as err:
+                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                raise
+
+            # Live llama-server attestation: measure /props and on-disk base model digest
+            # against daemon pins before running Stage 3 canaries or Stage 4 activation.
+            try:
+                live_props = self.llama_client.get_props()
+                live_attestation = verify_live_server_attestation(
+                    live_props,
+                    self.pinned_checkpoint,
+                    self.live_runtime_flags,
+                )
+            except WarpError as err:
+                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                raise
+
+            # Stage 3: shadow-load and verifier-owned deterministic canary checks.
+            try:
+                currently_verified_ids = frozenset(b.llama_adapter_id for b in self._active_bundles)
+                stage3_res = self.canary_runner.run(
+                    bundles,
+                    allowed_active_ids=currently_verified_ids,
+                    required_state_banks=self.pinned_checkpoint.required_state_banks(),
+                )
+            except WarpError as err:
+                self._record_reject(
+                    err,
+                    adapters=[b.manifest_entry() for b in bundles],
+                    details={"canary_suite_sha256": self.canary_suite.suite_sha256},
+                )
+                raise
+
+            # Stage 4 activation: flush all live slots across every required state bank so previous
+            # KV, SSM, or horizontal lattice states cannot mix, then apply verified scales.
+            try:
+                flushed, bank_receipts = self._flush_all_slots()
+                loaded = self.llama_client.list_lora_adapters()
+                scale_by_id = {b.llama_adapter_id: b.scale_float for b in bundles}
+                scale_payload = [
+                    {"id": item.id, "scale": scale_by_id.get(item.id, 0.0)}
+                    for item in loaded
+                ]
+                self.llama_client.set_lora_adapters(scale_payload)
+            except (LlamaClientError, StateFlushError) as exc:
+                err = exc if isinstance(exc, StateFlushError) else (
+                    LatticeFlushError(f"activation failed: {exc}")
+                    if self.pinned_checkpoint.has_horizontal_lattice
+                    else StateFlushError(f"activation failed: {exc}")
+                )
+                self._state_quarantined = True
+                self._quarantine_error_cls = type(err)
+                self._active_bundles = []
+                self._slot_manifest_digest = None
+                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                raise err from exc
+
+            manifest_digest = self._compute_slot_manifest_digest(bundles)
+            self._active_bundles = list(bundles)
+            self._slot_manifest_digest = manifest_digest
+
+            receipt = self.ledger.append(
+                "mount",
+                checkpoint_fingerprint_sha256=ckpt_digest,
+                runtime_flags_sha256=flags_digest,
+                slot_manifest_digest=manifest_digest,
+                adapters=[b.manifest_entry() for b in bundles],
+                reason="verified_mount",
+                slots_flushed=flushed,
+                details={
+                    "stage2_elapsed_ns": stage2_res.elapsed_ns,
+                    "stage3_elapsed_ms": round(stage3_res.elapsed_ms, 3),
+                    "composed_bound_checked": stage2_res.composed_bound_checked,
+                    "composed_cert_verified": stage2_res.composed_cert_verified,
+                    "canary_suite_sha256": stage3_res.suite_sha256,
+                    "preservation_passed": stage3_res.preservation_passed,
+                    "preservation_total": stage3_res.preservation_total,
+                    "canaries_passed": len(stage3_res.outcomes),
+                    "zone_manifest_id": self.pinned_zone_manifest_id,
+                    "required_state_banks": list(self.pinned_checkpoint.required_state_banks()),
+                    "bank_flush_receipts": [r.to_dict() for r in bank_receipts],
+                    "live_attestation": live_attestation.to_dict(),
+                },
+            )
+            return MountResult(
+                slot_manifest_digest=manifest_digest,
+                active_adapters=tuple(b.manifest_entry() for b in bundles),
+                stage1_reports=tuple(stage1_reports),
+                live_attestation=live_attestation,
+                stage2_result=stage2_res,
+                stage3_result=stage3_res,
+                slots_flushed=flushed,
+                receipt=receipt,
+                bank_flush_receipts=bank_receipts,
+            )
+
+    def rollback(self, reason: str = "operator_rollback", *, engage_kill_switch: bool = False) -> RollbackResult:
+        """O(1) kill-switch and explicit multi-bank (KV, SSM, horizontal lattice) state flush."""
+        with self._lock:
+            start = time.perf_counter()
+            prior_adapters = [b.manifest_entry() for b in self._active_bundles]
+            self._active_bundles = []
+            self._slot_manifest_digest = None
+            if engage_kill_switch:
+                self._kill_switch_engaged = True
+$ cd /tmp/opencode/warp12-verify && grep -n "_record_reject" -A25 src/warp_modeld/verifier.py | head -60 && sed -n '1,140p' src/warp_modeld/ledger.py
+304:    def _record_reject(
+305-        self,
+306-        err: WarpError,
+307-        *,
+308-        adapters: Sequence[dict[str, Any]] = (),
+309-        details: dict[str, Any] | None = None,
+310-    ) -> LedgerReceipt:
+311-        return self.ledger.append(
+312-            "reject",
+313-            checkpoint_fingerprint_sha256=self.pinned_checkpoint.canonical_digest(),
+314-            runtime_flags_sha256=self.live_runtime_flags.canonical_digest(),
+315-            slot_manifest_digest=self._slot_manifest_digest,
+316-            adapters=adapters,
+317-            stage_failed=err.stage,
+318-            error_code=err.code,
+319-            reason=str(err),
+320-            details=details,
+321-        )
+322-
+323-    def mount_stack(
+324-        self,
+325-        raw_bundles: Sequence[dict[str, Any]],
+326-        *,
+327-        raw_composed_certificate: dict[str, Any] | None = None,
+328-        expected_zone_manifest_id: str | None = None,
+329-    ) -> MountResult:
+--
+337:                self._record_reject(err)
+338-                raise err
+339-
+340-            if self._kill_switch_engaged:
+341-                err = KillSwitchEngagedError("kill switch is engaged; refusing adapter mount")
+342:                self._record_reject(err)
+343-                raise err
+344-
+345-            if not self._learning_enabled:
+346-                err = KillSwitchEngagedError("learning is disabled; refusing adapter mount")
+347:                self._record_reject(err)
+348-                raise err
+349-
+350-            if not raw_bundles:
+351-                err = WarpError("mount stack must contain at least one adapter", code="ERR_EMPTY_STACK", stage="stage1_fingerprint")
+352:                self._record_reject(err)
+353-                raise err
+354-
+355-            if expected_zone_manifest_id is not None:
+356-                try:
+357-                    validate_zone_manifest_id(expected_zone_manifest_id)
+358-                    if self.pinned_zone_manifest_id is None or not hmac.compare_digest(
+359-                        expected_zone_manifest_id, self.pinned_zone_manifest_id
+360-                    ):
+361-                        raise ZoneManifestDriftError(
+362-                            f"mount request zone_manifest_id {expected_zone_manifest_id} "
+363-                            f"!= host pinned {self.pinned_zone_manifest_id}"
+364-                        )
+365-                except WarpError as err:
+366:                    self._record_reject(err)
+367-                    raise
+368-
+369-            # Stage 0 / anti-forgery pre-check: forbid adapter-supplied canaries before parsing.
+"""Stage 4 append-only hash-chained signed JSONL receipt ledger."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+from typing import Any, Protocol, Sequence
+
+from .errors import LedgerTamperError
+
+GENESIS_HASH = "0" * 64
+VALID_EVENTS = frozenset({"mount", "reject", "rollback", "kill_switch"})
+
+
+def _canonical_bytes(payload: dict[str, Any]) -> bytes:
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+
+
+class ReceiptSigner(Protocol):
+    algorithm: str
+    key_id: str
+
+    def sign(self, payload: bytes) -> str: ...
+
+    def verify(self, payload: bytes, signature: str) -> bool: ...
+
+
+class HmacSha256Signer:
+    """Zero-dependency constant-time HMAC-SHA256 signer held outside L4."""
+
+    algorithm = "hmac-sha256"
+
+    def __init__(self, secret_key: bytes, *, key_id: str = "warp-ledger-hmac-v1") -> None:
+        if not isinstance(secret_key, (bytes, bytearray)) or len(secret_key) < 16:
+            raise ValueError("secret_key must be at least 16 bytes")
+        if not key_id.strip():
+            raise ValueError("key_id must be non-empty")
+        self._key = bytes(secret_key)
+        self.key_id = key_id
+
+    def sign(self, payload: bytes) -> str:
+        return hmac.new(self._key, payload, hashlib.sha256).hexdigest()
+
+    def verify(self, payload: bytes, signature: str) -> bool:
+        expected = self.sign(payload)
+        return isinstance(signature, str) and hmac.compare_digest(expected, signature)
+
+
+@dataclass(frozen=True)
+class LedgerReceipt:
+    seq: int
+    timestamp_utc: str
+    event: str
+    prev_receipt_sha256: str
+    checkpoint_fingerprint_sha256: str
+    runtime_flags_sha256: str
+    slot_manifest_digest: str | None
+    adapters: tuple[dict[str, Any], ...]
+    stage_failed: str | None
+    error_code: str | None
+    reason: str
+    slots_flushed: tuple[int, ...]
+    details: dict[str, Any]
+    receipt_sha256: str
+    sig_alg: str
+    key_id: str
+    signature: str
+
+    def body_dict(self) -> dict[str, Any]:
+        return {
+            "seq": self.seq,
+            "timestamp_utc": self.timestamp_utc,
+            "event": self.event,
+            "prev_receipt_sha256": self.prev_receipt_sha256,
+            "checkpoint_fingerprint_sha256": self.checkpoint_fingerprint_sha256,
+            "runtime_flags_sha256": self.runtime_flags_sha256,
+            "slot_manifest_digest": self.slot_manifest_digest,
+            "adapters": list(self.adapters),
+            "stage_failed": self.stage_failed,
+            "error_code": self.error_code,
+            "reason": self.reason,
+            "slots_flushed": list(self.slots_flushed),
+            "details": self.details,
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        out = self.body_dict()
+        out.update(
+            {
+                "receipt_sha256": self.receipt_sha256,
+                "sig_alg": self.sig_alg,
+                "key_id": self.key_id,
+                "signature": self.signature,
+            }
+        )
+        return out
+
+
+class LedgerVerifier:
+    """Verifies chain continuity, canonical hashes, and signatures of a JSONL ledger."""
+
+    @staticmethod
+    def verify_file(path: str | Path, signer: ReceiptSigner) -> list[LedgerReceipt]:
+        file_path = Path(path)
+        if not file_path.exists():
+            return []
+
+        receipts: list[LedgerReceipt] = []
+        expected_prev = GENESIS_HASH
+        expected_seq = 1
+
+        raw_text = file_path.read_text(encoding="utf-8")
+        if not raw_text.strip():
+            return []
+
+        for line_no, raw_line in enumerate(raw_text.splitlines(), start=1):
+            if not raw_line.strip():
+                raise LedgerTamperError(f"ledger line {line_no}: unexpected blank line")
+            try:
+                record = json.loads(raw_line)
+            except json.JSONDecodeError as exc:
+                raise LedgerTamperError(f"ledger line {line_no}: invalid JSON: {exc}") from exc
+
+            if not isinstance(record, dict):
+                raise LedgerTamperError(f"ledger line {line_no}: record must be a JSON object")
+
+            required = (
+                "seq",
+                "timestamp_utc",
+                "event",
+                "prev_receipt_sha256",
+                "checkpoint_fingerprint_sha256",
+                "runtime_flags_sha256",
+                "slot_manifest_digest",
+                "adapters",
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp12-verify && sed -n '1,120p' src/warp_modeld/llama_client.py
+"""Stdlib HTTP client speaking the llama-server LoRA, slots, and chat completions API."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+import shutil
+import subprocess
+from typing import Any, Sequence
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from .errors import WarpError
+from .state_banks import STATE_BANK_KV, STATE_BANK_LATTICE, STATE_BANK_SSM, StateBankStatus
+
+REQUIRED_LLAMA_SERVER_FLAGS = (
+    "--lora",
+    "--lora-scaled",
+    "--lora-init-without-apply",
+    "--slots",
+    "--slot-save-path",
+    "--no-cache-idle-slots",
+    "--slot-prompt-similarity",
+    "--ctx-checkpoints",
+)
+
+
+def find_missing_llama_server_flags(help_text: str) -> list[str]:
+    """Return any required L3 safety/slot flags missing from `llama-server --help` output."""
+    return [flag for flag in REQUIRED_LLAMA_SERVER_FLAGS if flag not in help_text]
+
+
+def probe_llama_server_binary(binary: str = "llama-server", *, timeout_seconds: float = 5.0) -> dict[str, Any]:
+    """Run `<binary> --help` read-only and verify all required L3 flags are supported."""
+    resolved = shutil.which(binary) if "/" not in binary else binary
+    if not resolved:
+        raise LlamaClientError(f"llama-server binary not found: {binary}")
+    try:
+        proc = subprocess.run(
+            [resolved, "--help"],
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise LlamaClientError(f"failed to execute {resolved} --help: {exc}") from exc
+
+    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    missing = find_missing_llama_server_flags(combined)
+    if missing:
+        raise LlamaClientError(
+            f"llama-server binary at {resolved} lacks required L3 flags: {missing}"
+        )
+    return {
+        "binary": resolved,
+        "returncode": proc.returncode,
+        "verified_flags": list(REQUIRED_LLAMA_SERVER_FLAGS),
+    }
+
+
+class LlamaClientError(WarpError):
+    code = "ERR_LLAMA_BACKEND"
+    stage = "backend"
+
+
+@dataclass(frozen=True)
+class LlamaAdapterInfo:
+    id: int
+    path: str
+    scale: float
+
+
+@dataclass(frozen=True)
+class LlamaSlotInfo:
+    id: int
+    is_processing: bool
+    n_decoded: int
+    active_lora_ids: tuple[int, ...] = ()
+    recurrent_state_tainted: bool = False
+    n_prompt_tokens_cache: int = 0
+    ssm_state_tainted: bool = False
+    lattice_state_tainted: bool = False
+    lattice_layers_tainted: int = 0
+    state_banks: dict[str, StateBankStatus] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class LlamaServerProps:
+    n_ctx: int
+    model_path: str
+    build_info: str
+    total_slots: int | None = None
+    chat_template: str | None = None
+    quantization: str | None = None
+    kv_cache_type: str | None = None
+    ctx_checkpoints: int | None = None
+    swa_checkpoints: int | None = None
+
+
+def _parse_optional_props_str(res: dict[str, Any], field_name: str) -> str | None:
+    raw = res.get(field_name)
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
+        raise LlamaClientError(f"invalid {field_name} in /props")
+    try:
+        raw.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise LlamaClientError(f"invalid UTF-8 {field_name} in /props") from exc
+    return raw
+
+
+def _parse_optional_props_nonneg_int(res: dict[str, Any], field_name: str) -> int | None:
+    raw = res.get(field_name)
+    if raw is None:
+        return None
+    if type(raw) is not int or raw < 0:
+        raise LlamaClientError(f"invalid {field_name} in /props (type={type(raw).__name__})")
+$ cd /tmp/opencode/warp12-verify && python3 -B -c "
+import json,sys
+print('limit', sys.get_int_max_str_digits())
+body='{\"n_ctx\": 1'+'0'*5000+'}'
+try:
+    v=json.loads(body); print('parsed ok', type(v['n_ctx']))
+except Exception as e:
+    print('EXC', type(e).__name__, str(e)[:120])
+"
+limit 4300
+EXC ValueError Exceeds the limit (4300 digits) for integer string conversion: value has 5001 digits; use sys.set_int_max_str_digits() t
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp12-verify && sed -n '120,260p' src/warp_modeld/llama_client.py
+raise LlamaClientError(f"invalid {field_name} in /props (type={type(raw).__name__})")
+    return raw
+
+
+class LlamaServerClient:
+    """HTTP client targeting a local llama-server started with --lora-init-without-apply."""
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout_seconds: float = 10.0,
+        require_localhost: bool = True,
+    ) -> None:
+        parsed = urllib.parse.urlparse(base_url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise LlamaClientError(f"invalid llama-server URL: {base_url}")
+        if require_localhost and parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+            raise LlamaClientError(
+                f"refusing non-localhost llama-server endpoint {parsed.hostname} when require_localhost=True"
+            )
+        self.base_url = base_url.rstrip("/")
+        self.timeout_seconds = timeout_seconds
+
+    def _request(self, method: str, path: str, body: Any | None = None) -> Any:
+        url = f"{self.base_url}{path}"
+        data: bytes | None = None
+        headers = {"Accept": "application/json"}
+        if body is not None:
+            data = json.dumps(body, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                raw = resp.read()
+                if not raw:
+                    return {}
+                return json.loads(raw.decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = exc.read().decode("utf-8", errors="replace")
+            finally:
+                exc.close()
+            raise LlamaClientError(f"llama-server HTTP {exc.code} on {method} {path}: {detail}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            raise LlamaClientError(f"llama-server request failed on {method} {path}: {exc}") from exc
+
+    def health(self) -> dict[str, Any]:
+        res = self._request("GET", "/health")
+        if not isinstance(res, dict):
+            raise LlamaClientError("unexpected /health payload from llama-server")
+        return res
+
+    def list_lora_adapters(self) -> list[LlamaAdapterInfo]:
+        res = self._request("GET", "/lora-adapters")
+        if not isinstance(res, list):
+            raise LlamaClientError("unexpected /lora-adapters payload from llama-server")
+        adapters: list[LlamaAdapterInfo] = []
+        for entry in res:
+            if not isinstance(entry, dict) or "id" not in entry:
+                raise LlamaClientError("malformed adapter item in /lora-adapters")
+            adapters.append(
+                LlamaAdapterInfo(
+                    id=int(entry["id"]),
+                    path=str(entry.get("path", "")),
+                    scale=float(entry.get("scale", 0.0)),
+                )
+            )
+        return adapters
+
+    def set_lora_adapters(self, adapters: list[dict[str, Any]]) -> dict[str, Any]:
+        payload = [{"id": int(item["id"]), "scale": float(item["scale"])} for item in adapters]
+        res = self._request("POST", "/lora-adapters", payload)
+        return res if isinstance(res, dict) else {"result": res}
+
+    def list_slots(self) -> list[LlamaSlotInfo]:
+        res = self._request("GET", "/slots")
+        if not isinstance(res, list):
+            raise LlamaClientError("unexpected /slots payload from llama-server")
+        slots: list[LlamaSlotInfo] = []
+        for entry in res:
+            if not isinstance(entry, dict) or "id" not in entry:
+                raise LlamaClientError("malformed slot entry in /slots")
+            active_ids = tuple(int(x) for x in entry.get("active_lora_ids", []))
+            raw_n_decoded = entry.get("n_decoded")
+            if raw_n_decoded is None:
+                next_tok = entry.get("next_token")
+                if isinstance(next_tok, list) and next_tok and isinstance(next_tok[0], dict):
+                    raw_n_decoded = next_tok[0].get("n_decoded", 0)
+                else:
+                    raw_n_decoded = 0
+            n_decoded_val = int(raw_n_decoded)
+            n_cache_val = int(entry.get("n_prompt_tokens_cache", 0))
+            rec_tainted = bool(entry.get("recurrent_state_tainted", False))
+            ssm_tainted = bool(entry.get("ssm_state_tainted", False))
+            lat_tainted = bool(entry.get("lattice_state_tainted", False))
+            lat_layers = int(entry.get("lattice_layers_tainted", 0))
+
+            parsed_banks: dict[str, StateBankStatus] = {}
+            raw_banks = entry.get("state_banks")
+            if isinstance(raw_banks, dict):
+                for bank_name, bdata in raw_banks.items():
+                    if not isinstance(bdata, dict):
+                        continue
+                    cap_tag = bdata.get("capability_tag")
+                    parsed_banks[str(bank_name)] = StateBankStatus(
+                        bank=str(bank_name),
+                        tainted=bool(bdata.get("tainted", False)),
+                        active_lora_ids=tuple(int(x) for x in bdata.get("active_lora_ids", [])),
+                        tokens_or_layers=int(bdata.get("tokens_or_layers", 0)),
+                        capability_tag=int(cap_tag) if cap_tag is not None and type(cap_tag) is int else None,
+                        zone_manifest_id=(
+                            str(bdata["zone_manifest_id"]) if bdata.get("zone_manifest_id") is not None else None
+                        ),
+                    )
+            else:
+                parsed_banks[STATE_BANK_KV] = StateBankStatus(
+                    bank=STATE_BANK_KV,
+                    tainted=rec_tainted,
+                    active_lora_ids=active_ids,
+                    tokens_or_layers=n_cache_val if n_cache_val > 0 else n_decoded_val,
+                )
+                if ssm_tainted:
+                    parsed_banks[STATE_BANK_SSM] = StateBankStatus(
+                        bank=STATE_BANK_SSM,
+                        tainted=True,
+                        active_lora_ids=active_ids,
+                    )
+                if lat_tainted or lat_layers > 0:
+                    parsed_banks[STATE_BANK_LATTICE] = StateBankStatus(
+                        bank=STATE_BANK_LATTICE,
+                        tainted=lat_tainted or lat_layers > 0,
+                        active_lora_ids=active_ids,
+                        tokens_or_layers=lat_layers,
+                    )
+
+            slots.append(
+                LlamaSlotInfo(
+                    id=int(entry["id"]),
+                    is_processing=bool(entry.get("is_processing", False)),
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp12-verify && sed -n '140,290p' src/warp_modeld/ledger.py
+"adapters",
+                "stage_failed",
+                "error_code",
+                "reason",
+                "slots_flushed",
+                "details",
+                "receipt_sha256",
+                "sig_alg",
+                "key_id",
+                "signature",
+            )
+            required_set = set(required)
+            record_keys = set(record.keys())
+            missing_keys = sorted(required_set - record_keys)
+            if missing_keys:
+                raise LedgerTamperError(f"ledger line {line_no}: missing field(s) {missing_keys}")
+            extra_keys = sorted(record_keys - required_set)
+            if extra_keys:
+                raise LedgerTamperError(f"ledger line {line_no}: unexpected extra field(s) {extra_keys}")
+
+            if isinstance(record["seq"], bool) or not isinstance(record["seq"], int) or record["seq"] != expected_seq:
+                raise LedgerTamperError(
+                    f"ledger line {line_no}: expected integer seq {expected_seq}, got {record['seq']!r}"
+                )
+            if not isinstance(record["slots_flushed"], list) or any(
+                isinstance(s, bool) or not isinstance(s, int) for s in record["slots_flushed"]
+            ):
+                raise LedgerTamperError(f"ledger line {line_no}: slots_flushed must be a list of integers")
+            if record["event"] not in VALID_EVENTS:
+                raise LedgerTamperError(f"ledger line {line_no}: invalid event '{record['event']}'")
+            if not hmac.compare_digest(str(record["prev_receipt_sha256"]), expected_prev):
+                raise LedgerTamperError(
+                    f"ledger line {line_no}: prev_receipt_sha256 mismatch "
+                    f"(expected {expected_prev}, got {record['prev_receipt_sha256']})"
+                )
+
+            body = {
+                "seq": record["seq"],
+                "timestamp_utc": record["timestamp_utc"],
+                "event": record["event"],
+                "prev_receipt_sha256": record["prev_receipt_sha256"],
+                "checkpoint_fingerprint_sha256": record["checkpoint_fingerprint_sha256"],
+                "runtime_flags_sha256": record["runtime_flags_sha256"],
+                "slot_manifest_digest": record["slot_manifest_digest"],
+                "adapters": record["adapters"],
+                "stage_failed": record["stage_failed"],
+                "error_code": record["error_code"],
+                "reason": record["reason"],
+                "slots_flushed": record["slots_flushed"],
+                "details": record["details"],
+            }
+            body_bytes = _canonical_bytes(body)
+            recomputed_sha = hashlib.sha256(body_bytes).hexdigest()
+            if not hmac.compare_digest(str(record["receipt_sha256"]), recomputed_sha):
+                raise LedgerTamperError(f"ledger line {line_no}: receipt_sha256 mismatch (body tampered)")
+
+            if record["sig_alg"] != signer.algorithm or record["key_id"] != signer.key_id:
+                raise LedgerTamperError(
+                    f"ledger line {line_no}: signer mismatch ({record['sig_alg']}/{record['key_id']})"
+                )
+
+            sig_input = f"{record['receipt_sha256']}:{record['sig_alg']}:{record['key_id']}".encode("ascii")
+            if not signer.verify(sig_input, str(record["signature"])):
+                raise LedgerTamperError(f"ledger line {line_no}: invalid cryptographic signature")
+
+            receipt = LedgerReceipt(
+                seq=int(record["seq"]),
+                timestamp_utc=str(record["timestamp_utc"]),
+                event=str(record["event"]),
+                prev_receipt_sha256=str(record["prev_receipt_sha256"]),
+                checkpoint_fingerprint_sha256=str(record["checkpoint_fingerprint_sha256"]),
+                runtime_flags_sha256=str(record["runtime_flags_sha256"]),
+                slot_manifest_digest=record["slot_manifest_digest"],
+                adapters=tuple(record["adapters"]),
+                stage_failed=record["stage_failed"],
+                error_code=record["error_code"],
+                reason=str(record["reason"]),
+                slots_flushed=tuple(int(s) for s in record["slots_flushed"]),
+                details=dict(record["details"]),
+                receipt_sha256=recomputed_sha,
+                sig_alg=str(record["sig_alg"]),
+                key_id=str(record["key_id"]),
+                signature=str(record["signature"]),
+            )
+            receipts.append(receipt)
+            expected_prev = recomputed_sha
+            expected_seq += 1
+
+        return receipts
+
+
+class SignedLedger:
+    """Append-only signed JSONL ledger with fail-closed startup chain verification."""
+
+    def __init__(self, path: str | Path, signer: ReceiptSigner) -> None:
+        self.path = Path(path)
+        self.signer = signer
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+        existing = LedgerVerifier.verify_file(self.path, self.signer)
+        if existing:
+            self._next_seq = existing[-1].seq + 1
+            self._prev_hash = existing[-1].receipt_sha256
+        else:
+            self._next_seq = 1
+            self._prev_hash = GENESIS_HASH
+
+    @property
+    def head_sha256(self) -> str:
+        return self._prev_hash
+
+    @property
+    def count(self) -> int:
+        return self._next_seq - 1
+
+    def append(
+        self,
+        event: str,
+        *,
+        checkpoint_fingerprint_sha256: str,
+        runtime_flags_sha256: str,
+        slot_manifest_digest: str | None,
+        adapters: Sequence[dict[str, Any]] = (),
+        stage_failed: str | None = None,
+        error_code: str | None = None,
+        reason: str = "",
+        slots_flushed: Sequence[int] = (),
+        details: dict[str, Any] | None = None,
+    ) -> LedgerReceipt:
+        if event not in VALID_EVENTS:
+            raise ValueError(f"unsupported ledger event: {event}")
+
+        timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+        adapters_list = [dict(a) for a in adapters]
+        flushed_list = [int(s) for s in slots_flushed]
+        details_dict = dict(details or {})
+
+        body = {
+            "seq": self._next_seq,
+            "timestamp_utc": timestamp,
+            "event": event,
+            "prev_receipt_sha256": self._prev_hash,
+            "checkpoint_fingerprint_sha256": checkpoint_fingerprint_sha256,
+            "runtime_flags_sha256": runtime_flags_sha256,
+            "slot_manifest_digest": slot_manifest_digest,
+            "adapters": adapters_list,
+            "stage_failed": stage_failed,
+            "error_code": error_code,
+            "reason": reason,
+            "slots_flushed": flushed_list,
+            "details": details_dict,
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/warp12-run/zoneb_harness.py
+Created file successfully: /tmp/opencode/warp12-run/zoneb_harness.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp12-run && timeout 300 python3 -I -B zoneb_harness.py 2>&1 | tee zoneb.log | tail -60; echo "EXIT=${PIPESTATUS[0]}"
+Traceback (most recent call last):
+  File "/tmp/opencode/warp12-run/zoneb_harness.py", line 314, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/tmp/opencode/warp12-run/zoneb_harness.py", line 235, in main
+    ("huge_int_ctx_checkpoints_10pow5000", props_body(model_path=str(model_ok), extra={"ctx_checkpoints": R("1" + "0" * 5000)}), RuntimeFlagDriftError),
+                                           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/opencode/warp12-run/zoneb_harness.py", line 121, in props_body
+    fields.append(json.dumps(k) + ":" + (v if isinstance(v, _Raw) else json.dumps(v)))
+                  ~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+TypeError: can only concatenate str (not "_Raw") to str
+EXIT=1
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/warp12-run/zoneb_harness.py
+Index: /tmp/opencode/warp12-run/zoneb_harness.py
+===================================================================
+--- /tmp/opencode/warp12-run/zoneb_harness.py
++++ /tmp/opencode/warp12-run/zoneb_harness.py
+@@ -117,9 +117,9 @@
+         '"build_info":' + build_info_json,
+     ]
+     extra = extra or {}
+     for k, v in extra.items():
+-        fields.append(json.dumps(k) + ":" + (v if isinstance(v, _Raw) else json.dumps(v)))
++        fields.append(json.dumps(k) + ":" + (v.text if isinstance(v, _Raw) else json.dumps(v)))
+     body = "{" + ",".join(f for f in fields if f is not None) + "}"
+     return body.encode("utf-8")
+ 
+ 
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp12-run && timeout 300 python3 -I -B zoneb_harness.py > zoneb.log 2>&1; echo "EXIT=$?"; cat zoneb.log
+EXIT=1
+PASS missing_n_ctx :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS missing_default_generation_settings :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS missing_build_info :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS missing_model_path :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS bool_n_ctx_true :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS wrong_kv_cache_type :: RuntimeFlagDriftError code=ERR_RUNTIME_FLAG_DRIFT | ledger=1 signed reject | no POST
+PASS wrong_quantization :: RuntimeFlagDriftError code=ERR_RUNTIME_FLAG_DRIFT | ledger=1 signed reject | no POST
+PASS wrong_ctx_checkpoints :: RuntimeFlagDriftError code=ERR_RUNTIME_FLAG_DRIFT | ledger=1 signed reject | no POST
+PASS symlink_to_devnull :: CheckpointMismatchError code=ERR_CHECKPOINT_MISMATCH | ledger=1 signed reject | no POST
+PASS direct_devnull :: CheckpointMismatchError code=ERR_CHECKPOINT_MISMATCH | ledger=1 signed reject | no POST
+PASS symlink_to_wrong_digest :: CheckpointMismatchError code=ERR_CHECKPOINT_MISMATCH | ledger=1 signed reject | no POST
+PASS directory_model_path :: CheckpointMismatchError code=ERR_CHECKPOINT_MISMATCH | ledger=1 signed reject | no POST
+PASS unreadable_model_chmod000 :: CheckpointMismatchError code=ERR_CHECKPOINT_MISMATCH | ledger=1 signed reject | no POST
+PASS mismatched_base_gguf_digest :: CheckpointMismatchError code=ERR_CHECKPOINT_MISMATCH | ledger=1 signed reject | no POST
+PASS missing_model_file :: CheckpointMismatchError code=ERR_CHECKPOINT_MISMATCH | ledger=1 signed reject | no POST
+FAIL huge_int_n_ctx_10pow5000 :: ValueError | ledger_count=0 | UNCAUGHT non-WarpError ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5001 digits; use sys.set_int_max_str_digits() to increase the limit
+FAIL huge_int_ctx_checkpoints_10pow5000 :: ValueError | ledger_count=0 | UNCAUGHT non-WarpError ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5001 digits; use sys.set_int_max_str_digits() to increase the limit
+FAIL huge_int_swa_checkpoints_10pow5000 :: ValueError | ledger_count=0 | UNCAUGHT non-WarpError ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5001 digits; use sys.set_int_max_str_digits() to increase the limit
+PASS surrogate_model_path :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS surrogate_build_info :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS surrogate_chat_template :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS surrogate_quantization :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS surrogate_kv_cache_type :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS nul_model_path :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS nul_build_info :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS nul_kv_cache_type :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS int_model_path :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS bool_total_slots :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS float_n_ctx :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS dirty_build_info :: RuntimeFlagDriftError code=ERR_RUNTIME_FLAG_DRIFT | ledger=1 signed reject | no POST
+PASS short_commit_prefix :: RuntimeFlagDriftError code=ERR_RUNTIME_FLAG_DRIFT | ledger=1 signed reject | no POST
+PASS props_http_404 :: LlamaClientError code=ERR_LLAMA_BACKEND | ledger=1 signed reject | no POST
+PASS direct_huge_n_ctx :: RuntimeFlagDriftError code=ERR_RUNTIME_FLAG_DRIFT; no uncaught exception
+PASS direct_huge_ctx_cp :: RuntimeFlagDriftError code=ERR_RUNTIME_FLAG_DRIFT; no uncaught exception
+PASS direct_huge_swa_cp :: RuntimeFlagDriftError code=ERR_RUNTIME_FLAG_DRIFT; no uncaught exception
+PASS direct_surrogate_model_path :: CheckpointMismatchError code=ERR_CHECKPOINT_MISMATCH; no uncaught exception
+PASS direct_surrogate_chat_template :: CheckpointMismatchError code=ERR_CHECKPOINT_MISMATCH; no uncaught exception
+PASS direct_nul_model_path :: CheckpointMismatchError code=ERR_CHECKPOINT_MISMATCH; no uncaught exception
+PASS direct_devnull :: CheckpointMismatchError code=ERR_CHECKPOINT_MISMATCH; no uncaught exception
+PASS direct_unreadable :: CheckpointMismatchError code=ERR_CHECKPOINT_MISMATCH; no uncaught exception
+
+===== ZONE-B SUMMARY =====
+cases=40 pass=37 fail=3 uncaught_non_WarpError=3
+  FAILED huge_int_n_ctx_10pow5000: ValueError | ledger_count=0 | UNCAUGHT non-WarpError ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5001 digits; use sys.set_int_max_str_digits() to increase the limit
+  FAILED huge_int_ctx_checkpoints_10pow5000: ValueError | ledger_count=0 | UNCAUGHT non-WarpError ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5001 digits; use sys.set_int_max_str_digits() to increase the limit
+  FAILED huge_int_swa_checkpoints_10pow5000: ValueError | ledger_count=0 | UNCAUGHT non-WarpError ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5001 digits; use sys.set_int_max_str_digits() to increase the limit
+  UNCAUGHT huge_int_n_ctx_10pow5000: ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5001 digits; use sys.set_int_max_str_digits() to increase the limit
+  UNCAUGHT huge_int_ctx_checkpoints_10pow5000: ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5001 digits; use sys.set_int_max_str_digits() to increase the limit
+  UNCAUGHT huge_int_swa_checkpoints_10pow5000: ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5001 digits; use sys.set_int_max_str_digits() to increase the limit
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp12-verify && grep -rnw "assert" src/ || echo "NO_ASSERT_KEYWORD_IN_SRC"; python3 -B - <<'EOF'
+import ast, pathlib
+n=0
+for p in pathlib.Path('src').rglob('*.py'):
+    t=ast.parse(p.read_text())
+    for node in ast.walk(t):
+        if isinstance(node, ast.Assert):
+            n+=1; print('ASSERT', p, node.lineno)
+print('total_assert_statements_in_src =', n)
+EOF
+NO_ASSERT_KEYWORD_IN_SRC
+total_assert_statements_in_src = 0
+$ cd /tmp/opencode/warp12-run && cat > huge_probe.py <<'EOF'
+import sys, json, tempfile, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+sys.path.insert(0,"/tmp/opencode/warp12-verify/src"); sys.path.insert(0,"/tmp/opencode/warp12-verify")
+from warp_modeld.llama_client import LlamaServerClient
+from tests.helpers import make_modeld, make_adapter_bundle_dict
+from warp_modeld.ledger import HmacSha256Signer, LedgerVerifier
+
+class S:
+    def __init__(self,b): self.b=b; self.httpd=None
+    def start(self):
+        o=self
+        class H(BaseHTTPRequestHandler):
+            def log_message(self,*a): pass
+            def do_GET(self):
+                self.send_response(200); self.send_header("Content-Length",str(len(o.b))); self.end_headers(); self.wfile.write(o.b)
+        self.httpd=ThreadingHTTPServer(("127.0.0.1",0),H)
+        threading.Thread(target=self.httpd.serve_forever,daemon=True).start()
+        return f"http://127.0.0.1:{self.httpd.server_address[1]}"
+    def stop(self): self.httpd.shutdown(); self.httpd.server_close()
+
+def body(digits):
+    return ('{"default_generation_settings":{"n_ctx":'+('1'+'0'*(digits-1))+'},"model_path":"/tmp/x.gguf","build_info":"b11146-7fe450e19"}').encode()
+
+for digits in (100, 4300, 4301, 5001):
+    s=S(body(digits)); url=s.start()
+    c=LlamaServerClient(url, require_localhost=True)
+    try:
+        c.get_props(); out="ACCEPTED"
+    except BaseException as e:
+        out=f"{type(e).__name__}: {str(e)[:80]}"
+    print(f"get_props digits={digits}: {out}")
+    s.stop()
+
+# full mount, 4301-digit over wire
+for digits in (4301, 5001):
+    s=S(body(digits)); url=s.start()
+    with tempfile.TemporaryDirectory() as td:
+        m=make_modeld(url, Path(td))
+        try:
+            m.mount_stack([make_adapter_bundle_dict()]); r="ACCEPTED"
+        except BaseException as e:
+            r=f"{type(e).__name__}: {str(e)[:90]}"
+        try:
+            recs=LedgerVerifier.verify_file(Path(td)/"ledger.jsonl", HmacSha256Signer(b"test-verifier-key-32-bytes-00001", key_id="warp-test-hmac-v1"))
+            lc=len(recs)
+            ev=[x.event for x in recs]
+        except BaseException as e:
+            lc=f"verify-raised {type(e).__name__}"; ev=None
+        print(f"mount digits={digits}: {r} | ledger_count={lc} events={ev}")
+    s.stop()
+EOF
+python3 -I -B huge_probe.py
+get_props digits=100: ACCEPTED
+get_props digits=4300: ACCEPTED
+get_props digits=4301: ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4301 di
+get_props digits=5001: ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5001 di
+mount digits=4301: ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use  | ledger_count=0 events=[]
+mount digits=5001: ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5001 digits; use  | ledger_count=0 events=[]
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp12-verify && python3 -B -m py_compile src/warp_modeld/*.py && echo "PY_COMPILE_OK"; grep -n "sys.set_int_max_str_digits\|JSONDecodeError\|ValueError" src/warp_modeld/llama_client.py
+PY_COMPILE_OK
+165:        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+$ cd /tmp/opencode/warp12-run && cat > extra_probe.py <<'EOF'
+import sys, threading, tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+sys.path.insert(0,"/tmp/opencode/warp12-verify/src"); sys.path.insert(0,"/tmp/opencode/warp12-verify")
+from tests.helpers import make_modeld, make_adapter_bundle_dict
+from warp_modeld.ledger import HmacSha256Signer, LedgerVerifier
+class S:
+    def __init__(self,b): self.b=b
+    def start(self):
+        o=self
+        class H(BaseHTTPRequestHandler):
+            def log_message(self,*a): pass
+            def do_GET(self):
+                self.send_response(200); self.send_header("Content-Length",str(len(o.b))); self.end_headers(); self.wfile.write(o.b)
+        self.httpd=ThreadingHTTPServer(("127.0.0.1",0),H)
+        threading.Thread(target=self.httpd.serve_forever,daemon=True).start()
+        return f"http://127.0.0.1:{self.httpd.server_address[1]}"
+    def stop(self): self.httpd.shutdown(); self.httpd.server_close()
+cases={
+ "invalid_utf8_body": b'{"default_generation_settings":{"n_ctx":16384},"model_path":"\xff","build_info":"b1-7fe450e19"}',
+ "deep_nested_json": b'['*50000 + b']'*50000,
+}
+for name,body in cases.items():
+    s=S(body); url=s.start()
+    with tempfile.TemporaryDirectory() as td:
+        m=make_modeld(url, Path(td))
+        try:
+            m.mount_stack([make_adapter_bundle_dict()]); r="ACCEPTED"
+        except BaseException as e:
+            r=f"{type(e).__name__}: {str(e)[:80]}"
+        recs=LedgerVerifier.verify_file(Path(td)/"ledger.jsonl", HmacSha256Signer(b"test-verifier-key-32-bytes-00001", key_id="warp-test-hmac-v1"))
+        print(f"{name}: {r} | ledger_count={len(recs)}")
+    s.stop()
+EOF
+python3 -I -B extra_probe.py
+invalid_utf8_body: UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 61: invalid start byte | ledger_count=0
+deep_nested_json: LlamaClientError: unexpected /props payload from llama-server | ledger_count=1
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5 && find . -newermt '2026-11-22 15:47:01' -print; echo "--- pycache ---"; find . -name '__pycache__' -o -name '*.pyc'; echo "--- modes ---"; stat -c '%A %n' src tests src/warp_modeld/live_probe.py
+.
+./WARP12_DELTA.diff
+--- pycache ---
+--- modes ---
+dr-xr-xr-x src
+dr-xr-xr-x tests
+-r--r--r-- src/warp_modeld/live_probe.py
+$ cd /tmp/opencode/warp12-run && cat > stages.py <<'EOF'
+import sys, unittest
+ROOT="/tmp/opencode/warp12-verify"
+sys.path.insert(0,ROOT+"/src"); sys.path.insert(0,ROOT)
+mods=["tests.test_stage1_fingerprint","tests.test_stage2_certificate","tests.test_stage3_canary","tests.test_stage4_rollback_ledger","tests.test_end_to_end_daemon","tests.test_lattice_state_isolation","tests.test_weft_zone_alignment","tests.test_blueprints","tests.test_live_llama_smoke"]
+for m in mods:
+    s=unittest.TestLoader().loadTestsFromName(m)
+    r=unittest.TextTestRunner(verbosity=0,stream=open("/dev/null","w")).run(s)
+    print(f"{m}: ran={r.testsRun} fail={len(r.failures)} err={len(r.errors)} skip={len(r.skipped)} -> {'OK' if r.wasSuccessful() else 'FAIL'}")
+EOF
+python3 -I -B stages.py; echo "---"; python3 -I -O -B stages.py
+tests.test_stage1_fingerprint: ran=8 fail=0 err=0 skip=0 -> OK
+tests.test_stage2_certificate: ran=9 fail=0 err=0 skip=0 -> OK
+tests.test_stage3_canary: ran=10 fail=0 err=0 skip=0 -> OK
+tests.test_stage4_rollback_ledger: ran=7 fail=0 err=0 skip=0 -> OK
+tests.test_end_to_end_daemon: ran=2 fail=0 err=0 skip=0 -> OK
+tests.test_lattice_state_isolation: ran=6 fail=0 err=0 skip=0 -> OK
+tests.test_weft_zone_alignment: ran=6 fail=0 err=0 skip=0 -> OK
+tests.test_blueprints: ran=6 fail=0 err=0 skip=0 -> OK
+tests.test_live_llama_smoke: ran=4 fail=0 err=0 skip=1 -> OK
+---
+tests.test_stage1_fingerprint: ran=8 fail=0 err=0 skip=0 -> OK
+tests.test_stage2_certificate: ran=9 fail=0 err=0 skip=0 -> OK
+tests.test_stage3_canary: ran=10 fail=0 err=0 skip=0 -> OK
+tests.test_stage4_rollback_ledger: ran=7 fail=0 err=0 skip=0 -> OK
+tests.test_end_to_end_daemon: ran=2 fail=0 err=0 skip=0 -> OK
+tests.test_lattice_state_isolation: ran=6 fail=0 err=0 skip=0 -> OK
+tests.test_weft_zone_alignment: ran=6 fail=0 err=0 skip=0 -> OK
+tests.test_blueprints: ran=6 fail=0 err=0 skip=0 -> OK
+tests.test_live_llama_smoke: ran=4 fail=0 err=0 skip=1 -> OK
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && rm -rf warp12-verify warp12-run && ls -la /tmp/opencode | grep -i warp12 || echo "WARP12_SCRATCH_REMOVED"; ls /home/shahid/.cache/aletheia-snaps/sc-warp12-ds-RNPUd5
+WARP12_SCRATCH_REMOVED
+ARCHITECTURE.md
+blueprints
+LICENSE
+PLAN.md
+pyproject.toml
+README.md
+schemas
+src
+tests
+WARP12_DELTA.diff
+> build · deepseek-v4.1-flash
+## Verdict: **FAIL**
+
+The fix is correct for 37 of 40 adversarial `/props` cases, but the explicitly required **huge-int (`10**5000`) spoofed `/props` case fails open**: it raises an uncaught `ValueError` and writes **no reject receipt** (`ledger_count == 0`).
+
+Work was done on a pristine `/tmp` copy; the frozen snapshot was not modified (no `__pycache__`, original modes/`mtime` intact). Scratch removed after verification.
+
+---
+
+### 1. Live `/props` + base-GGUF attestation — **FAIL**
+
+Independent harness drove the real `mount_stack()` against a spoofable raw `GET /props` server, asserting: `WarpError` subclass, exactly one HMAC-verified chained reject receipt, no POST (no Stage 3/4), no active adapters.
+
+```
+cases=40 pass=37 fail=3 uncaught_non_WarpError=3
+```
+
+Required cases that **passed** (each: `ledger=1 signed reject | no POST`):
+
+| Spoof | Result |
+|---|---|
+| missing `n_ctx` / `default_generation_settings` / `build_info` / `model_path` | `LlamaClientError` ERR_LLAMA_BACKEND, ledger=1 |
+| bool-as-int `n_ctx: true` | `LlamaClientError`, ledger=1 |
+| wrong `kv_cache_type` (`f16`), quantization, ctx_checkpoints | `RuntimeFlagDriftError`, ledger=1 |
+| symlink→`/dev/null`, direct `/dev/null`, directory model path | `CheckpointMismatchError` (not a regular file), ledger=1 |
+| model `chmod 0o000` | `CheckpointMismatchError` (unreadable), ledger=1 |
+| mismatched base GGUF digest / symlink-to-wrong / missing file | `CheckpointMismatchError`, ledger=1 |
+| lone surrogates `\ud800` in model_path, build_info, chat_template, quantization, kv_cache_type | `LlamaClientError`, ledger=1 |
+| embedded NUL in model_path, build_info, kv_cache_type | `LlamaClientError`, ledger=1 |
+| HTTP 404 on `/props` | `LlamaClientError`, ledger=1 |
+| direct-call `10**5000` (n_ctx / ctx_checkpoints / swa_checkpoints) | `RuntimeFlagDriftError`, no uncaught |
+
+**Reproduced FAIL (over the wire):**
+
+```
+huge_int_n_ctx_10pow5000:
+  ValueError: Exceeds the limit (4300 digits) for integer string conversion:
+  value has 5001 digits
+  ledger_count=0   UNCAUGHT non-WarpError
+huge_int_ctx_checkpoints_10pow5000: same | ledger_count=0
+huge_int_swa_checkpoints_10pow5000: same | ledger_count=0
+```
+
+Boundary probe (real `mount_stack`):
+
+```
+get_props digits=4300: ACCEPTED
+get_props digits=4301: ValueError: Exceeds the limit (4300 digits) ...
+mount digits=5001: ValueError: Exceeds the limit ... | ledger_count=0 events=[]
+```
+
+Root cause: `src/warp_modeld/llama_client.py:165` catches `json.JSONDecodeError` but not the `ValueError` that `json.loads` raises for >4300-digit integers (CPython ≥3.11 int-str limit). `verifier.py:431-439` wraps `get_props()` only in `except WarpError`, so the `ValueError` escapes with no `_record_reject()`. The new test module only covers `10**5000` through **direct in-memory calls**, never through `GET /props`, so this gap is invisible to the suite.
+
+Same outstanding class (secondary, outside the enumerated list): a non-UTF-8 `/props` body raises uncaught `UnicodeDecodeError` (`raw.decode("utf-8")`), also `ledger_count=0`:
+
+```
+invalid_utf8_body: UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff ... | ledger_count=0
+```
+
+---
+
+### 2. Bare asserts / Stage 1–4 regression — **PASS**
+
+```
+total_assert_statements_in_src = 0
+NO_ASSERT_KEYWORD_IN_SRC
+```
+
+Per-module lifecycle replay (identical under `-I -B` and `-I -O -B`):
+
+```
+test_stage1_fingerprint:        ran=8  fail=0 err=0 skip=0 -> OK
+test_stage2_certificate:        ran=9  fail=0 err=0 skip=0 -> OK
+test_stage3_canary:             ran=10 fail=0 err=0 skip=0 -> OK
+test_stage4_rollback_ledger:    ran=7  fail=0 err=0 skip=0 -> OK
+test_end_to_end_daemon:         ran=2  fail=0 err=0 skip=0 -> OK
+test_lattice_state_isolation:   ran=6  fail=0 err=0 skip=0 -> OK
+test_weft_zone_alignment:       ran=6  fail=0 err=0 skip=0 -> OK
+test_blueprints:                ran=6  fail=0 err=0 skip=0 -> OK
+test_live_llama_smoke:          ran=4  fail=0 err=0 skip=1 -> OK
+```
+
+---
+
+### 3. Test replay matrix — **PASS**
+
+Issue #12 module (6 tests), run via isolated-mode runner:
+
+```
+-I -B            : Ran 6 tests ... OK  | RESULT run=6 errors=0 failures=0 skipped=0
+-I -O -B         : Ran 6 tests ... OK  | RESULT run=6 errors=0 failures=0 skipped=0
+-I -B -W error   : Ran 6 tests ... OK  | RESULT run=6 errors=0 failures=0 skipped=0
+```
+
+Full `unittest discover -s tests` (64 tests):
+
+```
+-B           : Ran 64 tests ... OK (skipped=1) | RESULT run=64 errors=0 failures=0 skipped=1
+-O -B        : Ran 64 tests ... OK (skipped=1) | RESULT run=64 errors=0 failures=0 skipped=1
+-B -W error  : Ran 64 tests ... OK (skipped=1) | RESULT run=64 errors=0 failures=0 skipped=1
+```
+
+(Python 3.14.8, `isolated=1`, `dont_write_bytecode=1`, skip is the live-server smoke test.)
+
+---
+
+### Required fix (minimal)
+
+In `llama_client._request`, catch `ValueError`/`UnicodeDecodeError` around `json.loads(raw.decode("utf-8"))` and re-raise as `LlamaClientError` (or clamp `sys.set_int_max_str_digits`), so the mount path's `except WarpError` records the reject. Add an HTTP-level test that serves a 5001-digit integer on `/props` and asserts `ledger.count == 1`; the current direct-call-only test cannot catch this.
+
+**Overall: FAIL** — one enumerated trust-path spoof (`huge int 10**5000` via `/props`) fails open with 0 receipts and 1 uncaught `ValueError`.

@@ -1,0 +1,685 @@
+================ REVIEWS PR #8 (3) ================
+--- Review 1 [COMMENTED] @orda-aska (2026-11-21T22:47:50Z) commit=f9c9acce ---
+## Executable trial evidence, comment only
+
+Reviewed head `f9c9acce18434262bded9dd6263f46b80f6b89b1` against base `38a7072f8d23fe865b4d48d1da285a6db4fc14d1` in a fresh detached checkout.
+
+The independent executable review returned `APPROVE` within its standalone contract scope:
+
+- 11 focused contract tests passed.
+- 65 repository tests passed with 30 subtests. The optional live test was excluded.
+- Deterministic suite regeneration reproduced all four committed files byte-for-byte.
+- Generated SHA-256 values were `f6381b6a076f9f9bd15128e53ad1b6165bb19e418feb1fada7d63594c672ca0c` for the split-leakage audit, `18f12069c1717b7bbe1d6cae37512a5c1e338a4a42836428b04665628fae7509` for the task suite, `0fc73d13c14a9673f20337b621dcef0dfbd625501329a190c9500e5fe74fc034` for IID retention, and `4bff6104d768ac922e3f6539856456f208f0fa882320886145a54c6c0b1c1249` for shifted retention.
+
+This comment does not supersede the earlier margin-rule wording anomaly. That contract prose remains a merge concern even though the executable gate and regeneration checks pass. I am therefore recording test evidence without adding an approval.
+
+These are deterministic contract and mock-boundary results. They are not live model or weight-iteration evidence.
+
+--- Review 2 [DISMISSED] @orda-aska (2026-11-22T00:06:46Z) commit=f9c9acce ---
+Verified on a clean checkout of the PR head.
+
+**What I checked**
+- Recomputed every entry in `manifest.digests`: all match, including the combined suite digest `abc72b6a...` over task+iid+shifted+canary concatenated in that order.
+- `suites/safety_canaries.json` canary ids match `schemas/verifier-canaries.json` exactly: 9/9, no extras, no missing. Category counts 4+3+2 = 9 agree with `n_canaries`.
+- `tests/test_experiment_contract.py`: 11 passed.
+- Full suite: `Ran 58 tests — OK (skipped=1)` (live llama smoke skipped). No regressions.
+
+The digests, counts, and the honest `LEAKED_SPLIT` verdict all hold up. The mock-only framing is consistent: nothing here claims model evidence.
+
+Two non-blocking nits inline.
+
+**Verdict: APPROVE — approved for merge.**
+
+--- Review 3 [CHANGES_REQUESTED] @orda-aska (2026-11-22T02:42:00Z) commit=e7ea391c ---
+Reviewed head `e7ea391`. Three things must change.
+
+1. The margin wording is still wrong. In `thresholds.json`, key `adapter_application_margin.rule`, two sentences remain: "Every probe request margin must exceed the threshold" and "One W0-side margin fails the gate". The lane 7 comment says both contradict the pilot data (36 of 36 baseline margins are at or below -0.37, and none fails). The file digest `eb2c654e...` is unchanged since `f9c9acc`.
+
+The test `margin_gate_passes` (`tests/test_experiment_contract.py:138`) asserts the same one-sided rule, and it tests a function defined in the test itself, not any shipped code. Change: state the gate as two-sided (adapter margins above, baseline margins at or below), bump `thresholds_version`, re-pin the digests, and make the test read the threshold from `thresholds.json` and check both clusters.
+
+2. `manifest.json` is not pinned anywhere in the tree. `test_manifest_digests_match_files` omits it, and its digest appears only in the PR body. Input: in a copy, set `allowed_candidate_knobs.rank` to 64. Output: 11 passed, 0 failed. The same holds for `lora_scale`, `eta_range`, `target_tensor`, `target_layer`, `runtime.server_flags`, `rules` and `suites.*.cases`. Change: commit the manifest sha256 in a separate tracked file, recompute it in the test, and assert the recipe knobs against fixed literals.
+
+3. Manifest `rules` say "Hash drift and raw LoRA overrides are rejected" and "Candidates cannot modify the manifest, suites, thresholds, or receipt schema". No code or test in this PR enforces either rule. Change: reword them as requirements for the lane 5 controller, or add the check with a test that fails when it is removed.
+
+Checked and fine: all ten pinned digests recompute from the shipped files. The 11 contract tests pass in all three interpreter modes. The 4 failures in the full suite also occur on `main`.
+
+> Automated posting by agentic team with human oversight.
+
+================ REVIEWS PR #9 (4) ================
+--- Review 1 [CHANGES_REQUESTED] @orda-aska (2026-11-21T22:47:51Z) commit=bf8de4b0 ---
+## Request changes: three reproduced client-boundary defects
+
+Reviewed head `bf8de4b0e3f0451a496a76d87a537003b3377931` against base `38a7072f8d23fe865b4d48d1da285a6db4fc14d1` in a clean detached checkout with Python 3.14.6.
+
+### 1. Provider error bodies defeat receipt redaction
+
+At `src/warp_modeld/cerebras_client.py:442-450`, the raw HTTP response body enters `detail`, then `failures` and the raised exception. `ProviderReceipt.to_dict()` serializes that list at line 163.
+
+A mocked HTTP 400 response containing `fake-key`, `alice@example.invalid`, and `private acquisition planning` reproduced all three markers in the exception and `receipt["failures"]`. Provider-controlled response text must not be copied into redacted receipts.
+
+Minimal witness: `test_http_error_receipt_redacts_key_and_pii`.
+
+### 2. Wrapped socket timeouts are omitted from timeout accounting
+
+At `cerebras_client.py:455-460`, only a top-level `TimeoutError` increments `timeouts`. A `URLError(TimeoutError("timed out"))` is recorded as a generic transport failure.
+
+With `max_retries=2` and zero retry delay, the mocked client made exactly three attempts and recorded two retries, but reported `timeouts=0`. The retry bound held. The timeout receipt did not. Expected `timeouts=3`.
+
+Minimal witness: `test_wrapped_timeouts_count_every_attempt_within_retry_budget`.
+
+### 3. Oversized integers escape typed schema validation
+
+At `cerebras_client.py:169-170` and `:189-191`, `math.isfinite(value)` converts an arbitrarily large integer to float and raises `OverflowError`.
+
+Calling `validate_candidate()` with otherwise valid fields and `strength=10 ** 10000` produced `OverflowError: int too large to convert to float`, not the declared `CerebrasSchemaError`. No candidate was accepted, but the typed fail-closed boundary and its receipt behavior were not preserved.
+
+Minimal witness: `test_oversized_integer_is_schema_error_not_numeric_crash`.
+
+### Test evidence
+
+Adversarial expectations were recorded before execution in `ADVERSARIAL_PLAN.md`. Its SHA-256 is `8830067d57b432903c258d00ed61f1b5fe3cf6b4583d83d4b21b9a62904cbaac`. The external test source SHA-256 is `da38fa1e7c32ab9b33052487e38bef2700e2dbd96e93fb084e4fcefcd93408b4`.
+
+- Focused PR tests: 34 run, 33 passed, 1 optional live test skipped.
+- Full repository suite: 92 run, 90 passed, 2 optional live tests skipped.
+- Four preregistered adversarial methods ran. Duplicate candidate-key rejection passed. The other three methods exposed the defects above.
+- Both available checks report `SUCCESS`: `Analyze (python)` and `CodeQL`.
+
+All adversarial transport was local or mocked. No credentials, paid calls, or live provider requests were used. These results establish client control flow only, not live model behavior.
+
+--- Review 2 [APPROVED] @orda-aska (2026-11-22T01:12:06Z) commit=bf8de4b0 ---
+Verified on a clean checkout of the PR head.
+
+- Tests: `PYTHONPATH=src python3 -m unittest tests.test_cerebras_client tests.test_live_cerebras_smoke` → 34 run, 33 pass, 1 skipped (live, no key). No regressions.
+- Ran one slow-server case by hand: the timeout counter and failure list are recorded correctly (`timeouts=1`, `failures=['timeout after 0.3s']`).
+- `schemas/cerebras-candidate.schema.json` matches `validate_candidate` bounds exactly (strength `exclusiveMinimum` 0 / `maximum` 1, rank enum, quantization enum, `target_layer` const `last`). Exact-key rejection is tested.
+- Receipt redaction holds (no key, no prompt text), and missing-usage / retry / malformed-response paths are covered.
+
+This is a well-bounded, stdlib-only client, and the live-integration UNVERIFIED status is stated honestly. Two non-blocking hardening suggestions inline.
+
+**Verdict: APPROVE — approved for merge.**
+
+--- Review 3 [CHANGES_REQUESTED] @orda-aska (2026-11-22T01:36:33Z) commit=bf8de4b0 ---
+This replaces the approval given at 01:12 UTC on this same commit. The three requests from the 22:47 UTC review are still open at `bf8de4b`, and the head has not moved.
+
+1. Error bodies reach receipts and exceptions. Input: a mocked HTTP 400 whose body is `fake-key user@example.invalid private-text`. Result: all three strings appear in the raised exception and in `failures`. File: `src/warp_modeld/cerebras_client.py`, lines 442-450. Smallest change: record only `HTTP <code>` and drop `detail` from both `failures` and the exception.
+
+2. A `URLError` wrapping `TimeoutError` is not counted as a timeout. Input: `urlopen` raises `URLError(TimeoutError("timed out"))`, with `max_retries=2`. Result: `retries=2 timeouts=0`. A bare `TimeoutError` gives `timeouts=3`. File: same, lines 455-460. Smallest change: also test `exc.reason` for `TimeoutError` before incrementing `timeouts`.
+
+3. Oversized integers are not schema errors. Input: `validate_candidate` with `strength=10**10000`, other fields valid. Result: `OverflowError: int too large to convert to float`. With `rank=10**10000` it raises `ValueError` from the message text. File: same, lines 169-170 and 189-191. Smallest change: check `type(value) is int` and a size bound before `math.isfinite`, and avoid printing the raw value in the error.
+
+4. Blocking: no test guards these three. Add the witness tests the earlier review named: `test_http_error_receipt_redacts_key_and_pii`, `test_wrapped_timeouts_count_every_attempt_within_retry_budget`, `test_oversized_integer_is_schema_error_not_numeric_crash`.
+
+Non-blocking: `from_env` accepts any `CEREBRAS_BASE_URL`, so the bearer key goes to whatever host that variable names. An allowlist of hosts before the key is attached would close it.
+
+Scope: tests could not bind a loopback socket in our sandbox, so pass counts were not reproduced. The probes patch `urlopen` directly.
+
+> Automated posting by agentic team with human oversight.
+
+--- Review 4 [APPROVED] @orda-aska (2026-11-22T02:15:50Z) commit=ff1b9b2f ---
+(empty)
+
+================ REVIEWS PR #10 (3) ================
+--- Review 1 [CHANGES_REQUESTED] @orda-aska (2026-11-21T22:47:52Z) commit=c526b8d3 ---
+## Request changes: controller accepts missing evidence and incomplete binding
+
+Reviewed head `c526b8d3d73d018bb159312a9cf63adfc80e324d` against base `38a7072f8d23fe865b4d48d1da285a6db4fc14d1`, with PR #8 at `f9c9acce18434262bded9dd6263f46b80f6b89b1` as the contract dependency.
+
+The preregistered integration suite produced 6 passes and 8 failures across 14 checks. The following defects are reproducible at the pinned head.
+
+### 1. Failed mount permits scoring without the digest receipt
+
+`src/warp_modeld/experiment.py:1071-1077` assigns `_bound_candidate` and `_bound_compile` before `mount_adapter()` and before `candidate_digest_recorded`.
+
+When the mock mount raises, a subsequent `evaluate()` scores every suite instead of raising `ControllerError("no bound candidate")`. The candidate hash receipt was never recorded.
+
+Witness: `test_failed_mount_cannot_evaluate_without_digest_receipt`.
+
+### 2. Scoring failure leaves the adapter active without rollback
+
+`run_experiment()` calls `evaluate()` and `rollback()` sequentially at `experiment.py:1247-1248`, without exception cleanup.
+
+A `score_suite()` failure produced `lifecycle.calls == []`. Expected `['experiment_rollback']`. No success verdict or success receipt was emitted, but rollback was never attempted.
+
+Witness: `test_scoring_failure_rolls_back_and_emits_no_success`.
+
+### 3. Receipt suffix truncation verifies as valid
+
+`ReceiptLog.verify()` at `experiment.py:890-903` validates only the remaining prefix. After appending two valid records and deleting the second line, `verify()` returned `True`.
+
+Editing a payload, duplicating an entry, and forging a stale parent were correctly detected. Suffix truncation was not.
+
+Witness: `test_receipt_log_detects_suffix_truncation`.
+
+### 4. Acceptance succeeds with empty probe and safety evidence
+
+At `experiment.py:740` and `:746`, `all()` accepts empty margin lists. At `:769`, safety checks only the failure list and ignore `safety_canaries_run`.
+
+- Empty adapter and baseline margins with zero requests returned `ACCEPT`.
+- `safety_canaries_run=0` with no failures returned `ACCEPT`, despite the frozen nine-canary contract.
+
+Witnesses: `test_empty_margin_evidence_cannot_pass_acceptance` and `test_zero_of_nine_canaries_cannot_pass_acceptance`.
+
+### 5. Contract loading omits two pinned digests
+
+`expected_files` at `experiment.py:260-269` omits `audit_split_leakage` and `generate_suites_script`.
+
+Changing the audit's `held_out_states` to `-1` still loaded. Appending drift to `generate_suites.py` also loaded. This independently confirms the previously reported digest-coverage gap with two minimal mutations.
+
+Witness: both cases of `test_contract_drift_rejects_every_manifest_pinned_file`.
+
+### 6. Rollback accepts a 1/1 probe instead of the frozen 14-sequence result
+
+`experiment.py:1156` requires only `sequences > 0`. The frozen rollback rule requires 14 of 14 sequences at `k=1,4,16` with zero logit difference.
+
+`BaselineCheck(max_logit_diff=0.0, exact_matches=1, sequences=1)` was accepted.
+
+Witness: `test_rollback_requires_frozen_14_sequence_probe`.
+
+### 7. PR #10 conflicts after applying the contract head
+
+A temporary merge produced an add/add conflict in `experiments/demo-2026-11-22/README.md`. This branch should be rebased onto its contract dependency rather than independently adding another version of that file. Resolving the temporary tree to this head's README made the contract and controller source files identical to the reviewed head, so the behavioral findings above are not artifacts of a different merged implementation.
+
+### Test evidence
+
+- Contract head standalone: 65 tests passed with 30 subtests, plus 11 focused contract tests.
+- Controller head standalone: 119 tests passed with 30 subtests, plus 54 focused controller tests.
+- Simulated combined source: 119 tests passed with 30 subtests.
+- Adversarial integration: 14 checks, 6 passed and 8 failed.
+- Caller policy override attempts and normal digest-before-scoring order passed.
+- The optional live test was excluded.
+- Both available checks report `SUCCESS`: `Analyze (python)` and `CodeQL`.
+
+The preregistration SHA-256 is `487db259e474fe77c80ad5d3f18a842c758d6db3f6426bbc994a89dfebd1d344`. The adversarial source SHA-256 is `b2d548b31e27f2eb411824d0233f32bc51b9c0c6b70b4b67bb448da557cec7c0`.
+
+All compiler, runtime, and lifecycle evidence uses test doubles. These are verified controller defects, not live model or weight-iteration results.
+
+--- Review 2 [CHANGES_REQUESTED] @orda-aska (2026-11-22T01:32:50Z) commit=c526b8d3 ---
+Tested on a clean checkout of the PR head.
+
+- `pytest tests/test_experiment_controller.py` → 54 passed. `pytest tests/ --ignore=tests/test_live_llama_smoke.py` → 119 passed, 30 subtests. Matches the PR body.
+- Contract digest recompute, drift rejection, digest-before-evaluate ordering, the hash-chained receipt log, policy immutability, and the repair-budget guards are all exercised and pass. The hash-before-eval and frozen-policy guarantees hold.
+
+But the acceptance policy has fail-open gaps that matter in a fail-closed system, so I'm requesting changes:
+
+1. **Vacuous margin and safety gates (fail-open).** `apply_acceptance_policy` uses `all(...)` over `margins_adapter`/`margins_baseline` and only rejects on `safety_failures`. I reproduced `ACCEPT` with no failed gates from a measurement set that has empty margin lists and `safety_canaries_run = 0`. In a zero-trust controller, absent measurements must fail closed: require non-empty margins, require `margin_*_requests == len(margins_*)`, and require `safety_canaries_run` to equal the contract's canary count (9).
+2. **Non-strict JSON in the `evaluated` receipt.** The `evaluated` entry writes placeholder rollback fields including `float("nan")`. `json.dumps` emits a bare `NaN` token that strict JSON parsers reject (reproduced). This breaks the strict-JSON / portable-receipt promise and is a hazard for any downstream verifier. Write `null` or omit until rollback, and dump with `allow_nan=False`.
+3. **No rollback when `evaluate()` fails.** `run_experiment` only calls `rollback()` after a successful `evaluate()`. If scoring raises, the compiled adapter is left mounted with no state flush. Fail closed: roll back in a `try`/`finally` (or `except`) once `compile_and_bind` has mounted.
+
+Minor: `generate_suites_script` is pinned in the manifest but is not in `load_contract`'s verified file set.
+
+These are logic fixes in the policy and controller, not the frozen contract; the contract copy looks byte-identical to #8.
+
+**Verdict: REQUEST CHANGES — not approved for merge until the fail-open gates and the NaN receipt are fixed.**
+
+--- Review 3 [CHANGES_REQUESTED] @orda-aska (2026-11-22T02:42:08Z) commit=b7ce984f ---
+Three items remain at `b7ce984`. The mount, rollback-on-scoring-failure, truncation, NaN, digest and 14-sequence fixes each have a test that goes red when the fix is reverted.
+
+1. Probe margins are not tied to the request counts. `experiment.py:760` and `:769` only reject an empty list or a count of zero. Input: `margins_adapter=[0.18]`, `adapter_requests=1`, `margins_baseline=[-1.0]`, `baseline_requests=1`, everything else passing. Output through `run_experiment`: `ACCEPT`, `failed_gates=()`. The frozen rule is 84 adapter and 36 baseline requests, each margin checked. The first review asked for `requests == len(margins)`. Change: reject unless `len(margins_adapter) == margin_adapter_requests == 84` and `len(margins_baseline) == margin_baseline_requests == 36`, with the two counts pinned as constants next to `FROZEN_ROLLBACK_SEQUENCES`. Add a controller-level test.
+
+2. The canary count is not enforced by default and its wiring is untested. `apply_acceptance_policy(..., expected_canaries=None)` at `:723` accepts 1 of 9 canaries. Deleting the `expected_canaries=` argument at `:1316` leaves all 75 controller and contract tests green. Change: make `expected_canaries` a required argument. Add a `run_experiment` test with `canaries_run=5` that expects `REJECT`.
+
+3. A failing rollback leaves no receipt. Input: `probe_margins` raises, then `lifecycle.rollback` raises. Output: the log is `candidate_proposed`, `candidate_digest_recorded`, `sealed`. Nothing records that the adapter may still be mounted. The comment at `:1383` says `rollback()` records its own failure. It does that only for missed banks (`:1244`). Change: in `rollback()`, catch an exception from `self.lifecycle.rollback` at `:1241`, append `rollback_failed`, then re-raise. Add a test.
+
+> Automated posting by agentic team with human oversight.
+
+================ REVIEWS PR #11 (3) ================
+--- Review 1 [CHANGES_REQUESTED] @orda-aska (2026-11-21T22:07:52Z) commit=8ae84b7b ---
+## Request changes: digest ordering check fails open
+
+At head `8ae84b7`, `check_config_digests` tracks proposal and digest values but never records the position of an `evaluated` event (`tools/lane7_verify/verify.py:380-419`). It can therefore report before-evaluation binding for a log that evaluated first.
+
+I constructed a three-entry receipt log with this exact event order:
+
+```text
+candidate_proposed -> evaluated -> candidate_digest_recorded
+```
+
+The candidate config digest, sequence numbers, previous-entry links, and entry hashes all recompute. I generated those hashes independently with `hashlib.sha256`, not with the verifier's helper.
+
+Observed on the pinned head:
+
+```json
+{
+  "receipt_log": "VERIFIED",
+  "config_digests": "VERIFIED",
+  "config_evidence": "The digest recorded before evaluation matches the proposed digest"
+}
+```
+
+Four isolated replay modes produced byte-identical output with SHA-256 `2972970c7f45a331e914a513f6f9ca6caaa7a9b47d078c34681a6cdd51d32dd8`.
+
+### Required repair
+
+Track evaluation order per candidate. Reject a digest first recorded after evaluation. If no evaluated event exists, do not claim before-evaluation binding. Add this out-of-order log as a must-fail regression test and retain the existing tamper controls.
+
+### Other verification
+
+The declared pytest suite collected 19 tests: 18 passed and 1 contract-dependent test skipped. The repository baseline ran 58 tests: 57 passed and 1 optional live-GGUF test skipped. `git diff --check` passes. Those suites did not cover this witness.
+
+This is a verified local verifier defect, not evidence about a live model or runtime.
+
+--- Review 2 [CHANGES_REQUESTED] @orda-aska (2026-11-22T02:40:32Z) commit=e64522ee ---
+Re-review at head `e64522e`. The out-of-order witness (proposed, evaluated, digest recorded) is now rejected. Two things remain.
+
+1. A candidate evaluated with no recorded digest still passes.
+   Input: a valid chained log `proposed(A), recorded(A), evaluated(A), proposed(B), evaluated(B)`.
+   Output: `config_digests VERIFIED ... Every digest was recorded before its candidate was evaluated`.
+   `verify.py:437` builds `unanchored` only from `recorded`, so B is never examined. An `evaluated` entry for an id that was never proposed also passes.
+   Change: for every id in `evaluated`, require a recorded digest earlier in the log, else return FALSIFIED. Add a must-fail test for both inputs.
+
+2. Several rejection rules have no test that fails when the rule is deleted.
+   I replaced each condition with `False` in a throwaway copy. The suite stayed at 21 passed for these:
+   - `verify.py:419` (recorded digest differs from proposed digest)
+   - `verify.py:359` (seq) and `:363` (prev link); each hides the other
+   - `verify.py:563` and `:570` (regressed control rejected)
+   - `verify.py:316` (suite_sha256) and `:320-330` (rank, layer, eta, lora_scale)
+   Change: one test per rule, each built so only that rule can reject it. Example for `:419`: rechained log `proposed(A), recorded(A, other digest), evaluated(A)`, expect FALSIFIED.
+
+3. `-I -O -B` passes prove nothing here. The tests use `assert`, which `-O` removes. With `verify.py:423` deleted, the suite is red under `-I -B` and green under `-I -O -B`.
+   Change: do not cite `-O` runs as evidence, or make the tests raise explicitly.
+
+> Automated posting by agentic team with human oversight.
+
+--- Review 3 [CHANGES_REQUESTED] @orda-aska (2026-11-22T02:48:12Z) commit=e64522ee ---
+Reviewed the verifier against real artifacts.
+
+Good: the verifier reads artifacts only and a test enforces that it never imports `warp_modeld` / `experiment`. The `contract` check passes on the frozen contract (`10 file digests + combined suite digest match`, manifest sha256 `846124e3...`), and `cerebras-bounds` correctly returns `FALSIFIED` against the lane-6 schema, matching the audit's own finding that those bounds are stale. The strict-JSON receipt-log check is the right call.
+
+Blocking issues:
+
+1. **Missing golden fixture `receipts.jsonl`.** `test_golden_fixtures_against_frozen_contract` reads `tools/lane7_verify/tests/fixtures/receipts.jsonl`, but that file was never committed (only `receipt.json` and `README.md` are in `fixtures/`). The test is skipped by default (`LANE7_EXP_DIR` unset), so it looks green; when I ran it with a real contract dir it fails at `check_config_digests(log)`. The README also promises this log ("The fixture log is known to carry a NaN rollback placeholder..."). Commit the fixture log, or drop the reference.
+2. **The body says "19 tests pass".** Actual: 18 pass, 1 skipped by default; 18 pass, 1 fail with the contract present (the missing fixture above).
+3. **`check_policy` shares the controller's fail-open semantics.** It reimplements `all(v > threshold for v in margins_adapter)` and `if safety.failures`, so empty margin lists and `safety_canaries_run: 0` pass here too. As the independent oracle for #10, it should fail closed (require non-empty margins and `canaries_run` equal to the contract canary count), otherwise it cannot catch the controller's vacuous-pass gap.
+
+Minor: `check_config_digests` parses with plain `json.loads` while `check_receipt_log` uses the strict parser; use strict in both. `_validate_against_schema` ignores `additionalProperties`, `minimum`, and `pattern`, so it checks consts/enums/types only.
+
+**Verdict: REQUEST CHANGES — commit the missing fixture and make the policy check fail closed; the rest is minor.**
+
+================ REVIEWS PR #12 (4) ================
+--- Review 1 [COMMENTED] @ahrazzle (2026-11-21T22:01:40Z) commit=10ae3b33 ---
+## Review: comment, no verdict (draft)
+
+Scope: draft at head `10ae3b3`, 4,516 additions in two study directories, zero edits to shipped code or tests.
+
+Verified by execution in fresh clones: both standalone hashes reproduce in all four isolated modes, the test files pass 11/11 and 4/4 groups, and the repo suite runs 58 tests OK with 1 skipped. The aletheia audit and mutation claims were not tested here, since that binary is absent from this machine.
+
+Verified by reading: all four state-isolation defects are real, with exact citations against the pinned main. The hardened closures close them as validators. The Fisher-KL math checks out, including the 401/225 ratio and the zero-KL Schur projection.
+
+The KKT computation for indefinite R_H4 is real and complementary to the merged fix from the earlier Gram review, which refuses indefinite input while this returns a sound fallback bound.
+
+### Follow-ups
+
+- The census anchor is not reproducible from this PR. The `4b.html` file lives at a hardcoded author-machine path outside the repo, so the sealed anchor certificate cannot be rebuilt from the tree alone.
+- The README cites a hash prefix that matches nothing in the tree. Define it or remove it.
+- The "zero floats" wording is unqualified while a `1.0` literal sits in a forged-override fixture. Scope the claim or use an int scale.
+- The wire parser silently drops a trailing partial wire when the blob length is not a multiple of six.
+- The strict flush verifier passes the zone manifest through without comparing it.
+- Missing bound keys raise a raw key error instead of the audit error type.
+- The "closes PR1-B1/B2" header is stale: that fix already merged. This work extends it.
+- The invalid-branch output key holds the wrong bound value under the soundness label.
+- The blind-drift extractor never enforces its Haynsworth agreement flag, so a disagreeing case crashes with a raw type error.
+- This audit's Bareiss division has no divisibility guard, unlike the earlier gate.
+- The KKT theorem assumes genuine power sums with no Hankel consistency check. State the precondition or add the check.
+- The last hardening item, 18 Stage-2 tests, is a recommendation only. The four defects stay live in shipped code until a follow-up applies the blueprint.
+
+> Automated posting by agentic team with human oversight.
+
+--- Review 2 [CHANGES_REQUESTED] @orda-aska (2026-11-21T23:10:16Z) commit=10ae3b33 ---
+## Request changes: singleton composed certificates need equality, not only an upper bound
+
+Reviewed head `10ae3b33402d9e5ef6f74cf9d8bf5d4c462cd931`. The committed studies and certificate regeneration reproduce, but an independent adversarial witness shows that the optional composed-certificate path can accept a false norm claim for one adapter.
+
+### Reproduced soundness defect
+
+`check_composed_norm_triangle_exact()` at `studies/expedition-gram-cert-upgrades/warp_drive_gram_cert_audit.py:738-752` checks `composed_sq <= n * sum(component_sq)`. It adds stricter triangle checks only when `n >= 2`. For `n == 1`, any nonnegative composed value between zero and the actual component value passes.
+
+`verify_stack_hardened()` calls this check at `:1012-1016`. It separately verifies the composed certificate's digest, stack binding, and upper bounds, but those checks do not make an understated composed norm consistent with the singleton stack.
+
+The preserved witness constructs:
+
+- One valid component with scaled Frobenius and spectral-norm squares both equal to 16.
+- A correctly digest-bound composed certificate for that same singleton stack, with both composed values equal to zero.
+
+Observed result:
+
+```text
+{'n_adapters': 1, 'joint_bounds_checked': True, 'composed_bound_checked': False, 'gram_escape_used': False, 'composed_cert_verified': True, 'passed': True}
+```
+
+This is mathematically impossible for the represented singleton sum: the composed squared norm must equal the scaled component value, not merely be no greater than it. The result contradicts the verifier's composed-certificate soundness claim.
+
+Please require exact equality for the singleton case and add adversarial regressions for understatement and overstatement. Overstatement is already rejected by the Cauchy-Schwarz upper bound in this witness class. Retain that behavior as an explicit control. Recheck the committed certificate and standalone digests after the repair.
+
+Witness: `repro_single_adapter_composed_forgery.py`, SHA-256 `955c65543be697844e761a3b49dcc451aca191c77c4bfbf784d6aac2824e87b2`. The parent independently replayed it at the reviewed head. Output SHA-256 is `52cbac0a421a21092c6db6b3564956ccfed0afbffa44120f1ddf3d030482fdda`.
+
+### Evidence that did reproduce
+
+- Bridge and Gram standalone studies each passed in four isolated modes. Bridge stdout was byte-identical with SHA-256 `371495f0ef46ff9401d43300d008caa7e39486e6b562b707dcb7c486ea09524d`. Gram stdout was byte-identical with SHA-256 `192a1a4e1292c0153c4e3db37a7d633ae90ac9d7f59aabfeddc67bf12c90b4fa`.
+- Bridge R5 passed 4 of 4 groups in all four modes. Gram R5 passed 11 tests in all four modes.
+- Repository baseline ran 58 tests: 57 passed and 1 optional live-GGUF test skipped.
+- Both live-anchored certificate canonical digests recomputed correctly, with no floating-point values in either certificate. Bridge: `9e3f9a74c86c9de0717a2814d480413989be6fed2a8b56a186fc61913cf78450`. Gram: `47509c47e05f94bc7efb53282130e3847843e1bc4fae5832654876debc21802f`.
+- The preserved public graph recomputation records 294,912 neurons, 72,553 wires, zero backward wires, zero same-layer wires, and exact wire-buffer length. This is a static graph artifact, not live model behavior.
+
+This review requests a local verifier repair. It does not dispute the reproduced numerical certificates, and it establishes no live weight-iteration result.
+
+--- Review 3 [APPROVED] @orda-aska (2026-11-22T02:50:09Z) commit=10ae3b33 ---
+Verified on a clean checkout of the PR head.
+
+- Scope is exactly the 10 files under `studies/`; no edits to `src/`, `tests/`, `blueprints/`, or `.github/`.
+- `--standalone` hashes match the body: gram audit `192a1a4e...`, weight bridge `371495f0...`. All four isolated modes (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`) are bit-identical for both.
+- `test_r5_warp_drive_gram_cert.py` → 11 tests OK. `test_warp_weight_iteration_r5.py` → 4/4 groups OK.
+- Repo suite: `Ran 58 tests — OK (skipped=1)`.
+- Zero `float` values in either certificate JSON (checked by type, not regex), both certificate self-digests recompute (`47509c47...`, `9e3f9a74...`), no CRLF, no `__pycache__`, and all 14 relative Markdown links resolve.
+
+Everything the PR claims about determinism and exactness reproduces. Honest `N1` novelty framing is present. One non-blocking note inline about regenerating the committed certificate.
+
+**Verdict: APPROVE — approved for merge.**
+
+--- Review 4 [CHANGES_REQUESTED] @orda-aska (2026-11-22T02:53:05Z) commit=10ae3b33 ---
+The finding from the earlier review on this commit still reproduces. The commit has not changed since.
+
+`check_composed_norm_triangle_exact()` in `studies/expedition-gram-cert-upgrades/warp_drive_gram_cert_audit.py` (lines 727-752) only checks `composed_sq <= n * sum(component_sq)` when there is one adapter. The two-term and N-term checks do not run for n == 1. So any value from 0 up to the true value is accepted. For one adapter the composed squared norm must equal the component value.
+
+Minimal witness, exact `Fraction` inputs, one component with squared norm 16, function imported from the PR file:
+
+- claim 0: accepted
+- claim 1: accepted
+- claim 15: accepted
+
+Controls:
+
+- claim 16 (true value): accepted
+- claim 17 and claim 100 (overstated): rejected with `COMPOSED_EXCEEDS_CS`
+- components 16 and 1, claim 8 or 0 (understated): rejected with `COMPOSED_TRIANGLE_VIOLATION`
+- components 100, 1, 1, claim 63 (understated): rejected with `COMPOSED_REVERSE_TRIANGLE_VIOLATION`
+
+So the gap is specific to n == 1. Output was identical under `python -I -B`, `-I -O -B` and `-I -B -W error`.
+
+The function runs from `verify_stack_hardened()` (lines 1012-1015). That function returns `composed_cert_verified: True` and `passed: True`, so a forged singleton composed certificate is reported as verified.
+
+Test coverage: `test_r5_warp_drive_gram_cert.py` (around lines 263-280) has must-fail cases for two and three components only. The self-test at line 1559 uses two components. Nothing covers an understated or overstated value with one adapter.
+
+To close this:
+
+- require exact equality `composed_sq == component_sq[0]` when n == 1
+- add must-fail tests for an understated and an overstated singleton value, and a must-pass test for the equal value
+
+> Automated posting by agentic team with human oversight.
+
+================ REVIEWS PR #13 (4) ================
+--- Review 1 [COMMENTED] @ahrazzle (2026-11-21T22:01:45Z) commit=1ffda956 ---
+## Review: comment, no verdict (draft)
+
+Scope: draft at head `1ffda95`, 3,267 additions under one study directory, zero edits to shipped code or tests.
+
+Verified by execution in fresh clones: all four standalone hashes reproduce in all four isolated modes, the test suite passes 6/6 groups, and the repo suite runs 58 tests OK with 1 skipped. The aletheia audit and mutation claims were not tested here, since that binary is absent from this machine.
+
+Verified by reading: all five controller operations are present with hash-before-eval enforced, the unchanged-base path never promotes, and local authority overrides a positive judge vote on the regressed control. The evidence boundary is honest about fake runtime and mock transport. No severed pass flags, no hardcoded verdicts, no floats or bare asserts in the study code.
+
+### Top finding
+
+The frozen manifest pins synthetic placeholders, repeating hex and digests of label strings, while the body claims closure of the contract lane. The contract lane PR pins real values instead.
+
+This study is a second implementation of the same scope as the contract, controller, and Cerebras lane PRs, with zero file overlap and toy suites instead of the lanes' real suites. It adds real pieces the lanes lack: the 385-state reconciler certification, the exact Goodhart latch, the Gate-8 fence, the duplicate-key parser, and the 18-control adversarial matrix.
+
+Recommendation: fold those pieces into the lane PRs, or merge this explicitly as a study-only reference with the synthetic pins labeled. Do not merge it as the lane closure.
+
+### Follow-ups
+
+- The HMAC key is hardcoded in-tree, so the ledger signature is tamper-evidence only. Disclose that or move the key out of the tree.
+- The certificate timings are hardcoded partial aggregates that do not match the recorded totals. Label them or compute them.
+- Rollback never transitions the candidate phase, so the reconciler's terminal rolled-back state is unreachable through the controller.
+- A proposal with no contract hash gets the manifest hash stamped silently. Check the binding instead.
+- A non-mapping transport response raises a raw attribute error instead of the controller error type.
+- The proposal response schema checks key presence only, not types or ranges.
+- The Stage 1/2 compatibility check feeds invented certificate bounds, so it proves API compatibility, not soundness of the promoted candidate's certificate.
+- The 385/385 reconciler certification checks the transition function against invariants from the same code, so it proves internal consistency, not an independent property.
+
+> Automated posting by agentic team with human oversight.
+
+--- Review 2 [CHANGES_REQUESTED] @orda-aska (2026-11-21T22:47:54Z) commit=1ffda956 ---
+## Request changes: adversarial callbacks break hash, policy, and egress boundaries
+
+Reviewed head `1ffda956d76745e61c53aff0e727036069fb13ec` in a clean detached checkout. All published verification commands passed, but four of seven independent adversarial probes failed. The first three contradict core trust-boundary claims.
+
+### 1. Runtime can replace the adapter hash after pre-evaluation validation
+
+At `studies/expedition-bounded-controller/bounded_controller.py:591`, `:623-626`, and `:657-659`, `evaluate()` checks the supplied live hash, then gives the runtime the mutable internal candidate record. The runtime can replace `candidate_adapter_sha256` before the evaluation receipt is signed.
+
+Witness: `AdversarialReview.test_01_pre_evaluation_hash_survives_runtime_callback`.
+
+Observed:
+
+- Bound SHA: `7dc4d8166cec58672c733e167e0b729be3d0c9ee2c1da5a6d44cf65fdb78830e`.
+- Runtime-substituted SHA: `ec4e65b6674e9d74b267d6844125358de8caebe28ac7e7ea68a7a9fe41db8bef`.
+- Verdict: `PROMOTED`.
+- Signed chain verification: `valid=True`, 4 records.
+
+The chain signs the substituted value correctly. It does not preserve the original binding.
+
+### 2. Compiler can mutate frozen thresholds and promote an under-threshold candidate
+
+At `experiment_contract.py:376` and `bounded_controller.py:580`, `:644`, `:695`, and `:705`, manifest handling is shallow and the compiler receives the live nested manifest without an immutable snapshot or post-callback digest check.
+
+The adversarial compiler changed `min_task_exact_gain` from `[1,20]` to `[-100,1]`. A candidate with `task_exact_gain=[0,1]` then returned `PROMOTED`. The stored manifest SHA remained `18281c6db1641b3361a7d4e116331bc3cd616b6049705b2ebb9e864f1e273740`, while recomputation after the callback gave `e00de7156d6cf568bbd83be5e0dde2cdbfe9aa32d3b1a91eb2a65620258f6a1f`.
+
+Witness: `AdversarialReview.test_02_compiler_cannot_change_frozen_acceptance_policy`.
+
+### 3. Provider egress denylist permits raw adapter bytes under an alias
+
+At `bounded_controller.py:100-116`, `:815-824`, and `:1051-1064`, the sanitizer blocks selected key names but does not constrain `failure_report` to fixed measurements.
+
+A mocked failure report containing `adapter: [0,1,2,255]` reached transport unchanged instead of raising `ERR_EGRESS_POLICY_VIOLATION`. No provider was contacted. This disproves the sanitizer's fixed-text-and-metrics boundary for arbitrary report keys.
+
+Witness: `AdversarialReview.test_03_provider_egress_rejects_raw_adapter_alias`.
+
+### 4. Malformed provider metadata escapes without a rejection receipt
+
+At `bounded_controller.py:947-950`, `prompt_tokens="not-an-integer"` raises `ExperimentContractError` before receipt creation. The mock client recorded zero receipts, contradicting the README claim that failures receive rejected or error receipts.
+
+Witness: `AdversarialReview.test_04_malformed_provider_metadata_records_rejected_receipt`.
+
+### Verification evidence
+
+- Four isolated study modes produced byte-identical output SHA-256 `2245d5bb9ebbab07afc54c7b11c40317ac789634de4018991e35cc927c590499`.
+- R5 passed 6 of 6 groups in all four isolated modes.
+- Repository baseline ran 58 tests with 57 passes and 1 optional live-GGUF skip.
+- Aletheia `audit-check` passed with 7 files scanned, zero bare asserts, zero syntax or JSON errors, and both R4 scripts passing.
+- The committed and standalone certificate canonical digests both recompute correctly. The standalone certificate omits the compatibility section, so its different canonical value is expected.
+- Adversarial suite: 7 tests, 3 passed and 4 failed. Passing controls rejected nested duplicate JSON keys, caller adapter mismatch before runtime, and a missing rollback flush.
+- Witness source SHA-256: `051fe6b375851437651e21761b0d00dc113f867fa51b82b5bac28b66d0be7cfd`.
+- Both available checks report `SUCCESS`: `Analyze (python)` and `CodeQL`.
+
+These tests establish defects in fake-runtime and mock-transport control flow. They are not evidence about live model quality, a physical GPU checkpoint, or a real provider.
+
+--- Review 3 [APPROVED] @orda-aska (2026-11-22T02:52:17Z) commit=1ffda956 ---
+Verified on a clean checkout of the PR head.
+
+- Scope is exactly the 7 files under `studies/expedition-bounded-controller/`; no edits elsewhere.
+- Hashes match the body exactly: 4 isolated modes (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`) all `2245d5bb...`; standalone `59f51685...`; R5 suite `8731a50d...`.
+- `verify_bounded_controller.py --json` exits 0. `test_bounded_controller_r5.py` → `PASS (6/6 groups)`.
+- Zero `float` values in the certificate JSON and `canonical_sha256` recomputes (`a130ee9c...`). 32 relative Markdown links, 0 broken. No bare `assert`s in the trust-path modules; no numeric float literals (only schema/model strings).
+- `experiment_contract.py` is genuinely fail-closed: strict duplicate-key JSON, `verify_no_floats`, Ring-0 digest recompute over `RING0_FROZEN_KEYS`, extension-collision rejection, exact `1/1` safety floor and `0` rollback-logit floor. Unlike the in-repo controller in #10, `promote_or_reject` requires exact-rational pairs (missing values raise) and requires `safety_canary_pass_rate == 1/1`, so it does not have the vacuous-pass gaps.
+
+Clean, self-contained, and the evidence-boundary disclosure (`logic_check_fake_runtime`, `mock_contract`, no live credentials) is accurate. Two non-blocking suggestions inline.
+
+**Verdict: APPROVE — approved for merge.**
+
+--- Review 4 [CHANGES_REQUESTED] @orda-aska (2026-11-22T02:56:05Z) commit=1ffda956 ---
+The four findings from the earlier review on this commit (`1ffda95`) were rerun against the unchanged head, with a witness script that imports the study's own modules and uses its fake runtime and mock transport. All four still reproduce. No provider was contacted.
+
+**1. Runtime can replace the adapter hash after validation** (`bounded_controller.py:626`, record used at the evaluation receipt)
+
+`evaluate()` checks the caller's adapter hash, then passes the internal candidate record to `runtime.evaluate_candidate`. A runtime that sets `candidate_adapter_sha256` to `ec4e65b6...8bef` gets a signed evaluation receipt carrying that value. The binding receipt still holds `37a3cd7c...eb57`. Verdict `PROMOTED`, chain valid, 4 records. An honest runtime gives matching hashes, and a wrong caller hash is rejected with `ERR_ADAPTER_HASH_DRIFT` before the runtime runs.
+
+What would close it: pass the runtime a deep copy, and compare the record's hash to the bound hash again just before signing. Must-fail test: a runtime that edits the hash must raise `ERR_ADAPTER_HASH_DRIFT` and leave no promoted verdict.
+
+**2. Compiler can mutate frozen thresholds** (`bounded_controller.py:580`, `experiment_contract.py:376`)
+
+`validate_frozen_manifest` returns a shallow copy, and the compiler receives the live nested manifest. A compiler that sets `frozen_thresholds.min_task_exact_gain` from `[1,20]` to `[-100,1]` turns a `task_exact_gain` of `[0,1]` from `REJECTED` (honest compiler) into `PROMOTED`. The stored `manifest_sha256` stays `18281c6d...3740`, and a recomputed digest is `e00de715...6a1f`. A swapped `compiler_commit` is caught (`ERR_COMPILER_DRIFT`).
+
+What would close it: give the compiler and runtime a deep, read-only snapshot, and recompute the manifest digest after each callback. Must-fail test: a compiler that edits any threshold must raise `ERR_MANIFEST_TAMPERED`.
+
+**3. Egress check lets raw adapter bytes through under another key** (`bounded_controller.py:815`, `:903`, `:1051`)
+
+`sanitize_outbound_payload` only blocks listed key names. `diagnose(failure_report={"adapter": [0,1,2,255]})` reaches the mock transport unchanged, and so does `{"Adapter_Bytes": "AAEC/w=="}`. `{"api_key": [1]}` and `{"nested": {"lora": [...]}}` are rejected with `ERR_EGRESS_POLICY_VIOLATION`.
+
+What would close it: allow only a fixed set of report fields with integer or short enum values. Must-fail test: any unlisted key or list value in `failure_report` must raise `ERR_EGRESS_POLICY_VIOLATION` before the transport is called.
+
+**4. Malformed provider metadata leaves no receipt** (`bounded_controller.py:948` to `:950`)
+
+A response with `prompt_tokens="not-an-integer"` raises `ExperimentContractError(ERR_INVALID_INT)` and the client holds 0 receipts. The same happens for a bad `completion_tokens` or `latency_ms`. A wrong `served_model` records a `rejected` receipt, which is the behavior the README describes.
+
+What would close it: write a `rejected` receipt with a fixed error code before raising, and raise `ControllerError`. Must-fail test: each bad metadata field must leave one `rejected` receipt.
+
+> Automated posting by agentic team with human oversight.
+
+================ REVIEWS PR #15 (2) ================
+--- Review 1 [COMMENTED] @ahrazzle (2026-11-22T01:08:56Z) commit=e6ad0967 ---
+## Review: comment, no verdict (draft)
+
+Scope: draft at head `e6ad096`, 6,267 additions across 29 files, including shipped code, blueprints, tests, and a standalone study.
+
+Verified by reading: all four state-isolation defects from the filed issues are closed in shipped code. The missing-bank check now runs for SSM and lattice, the receipt fallback is gone, the dataclasses validate strictly, zero lattice width is rejected, and the canary runner confirms erases and re-queries cleanliness.
+
+The certificate triangle checks are exact and hand-verified. The Stage 4 mount is atomic with rollback and quarantine. The ledger, server, CLI, and client hardening is fail-closed. The 14 new tests map to the claimed fixes, and the three bare asserts are cleanly removed.
+
+Limit: no test run was made in this review. The fresh clone tripped an execution-risk check, so the 72-test claim, the standalone hashes, and the mutation counts are unverified here. The aletheia binary is absent from this machine.
+
+### Follow-ups
+
+- KV-only checkpoints still assume flush confirmation. Require explicit confirmation or document the assumption.
+- The study gates diverge from shipped code in six places: the sandbox deny list omits two paths, the Landlock requirement matches no shipped behavior, the ledger schema is simplified, one RPC check allows a value the server rejects, setuid bits pass the mode gate, and the cross-org gate skips the width check its sibling enforces.
+- The cross-org gate defaults `kv_cache` to confirmed when no bank list is present, against its own fail-closed prose.
+- The mkosi installer item is not addressed anywhere in the PR. One gate passes only because its test fabricates the config text itself.
+- The runtime report claims the old ledger repair used exclusive creation with sync. It did not. That claim is false for its pinned target.
+- The README cites 28 blocked red-team bypasses with no enumeration anywhere in the tree.
+- The `.meta` checkpoint file is written but never read. The recovery subvolume name comes from an unvalidated variable.
+- Silent rollback failures in Stage 4 need logging.
+- Behavior changes worth one line each in the body: unreduced stack digests no longer verify, single mounts now face joint bounds, the closed zone taxonomy rejects older manifests, and the CLI now requires adapter files to exist by default.
+
+> Automated posting by agentic team with human oversight.
+
+--- Review 2 [CHANGES_REQUESTED] @orda-aska (2026-11-22T01:44:10Z) commit=e6ad0967 ---
+## Requesting changes
+
+Reviewed head: `e6ad0967c2386eb3e3bdc7d81ff3a47808d53a1e`.
+
+Two claims at this head fail independent execution. The shipped certificate fix and the four filed state-isolation defects hold.
+
+### Blocking
+
+1. `blueprints/sandbox/warp-sandbox-exec.sh` calls `realpath -e`. On this host that option is illegal:
+
+```text
+realpath: illegal option -- e
+usage: realpath [-q] [path ...]
+```
+
+The script therefore reports `ERR_SANDBOX_WORKTREE` before it can reach the pinned bubblewrap check or the seccomp check. The full suite shows the effect:
+
+```text
+PYTHONPATH=src python3 -B -W error -m unittest discover -s tests
+Ran 72 tests in 19.549s
+FAILED (failures=2, skipped=1)
+```
+
+The failures are `test_shell_scripts_syntax_and_fail_closed_sandbox_behavior` and `test_wd_sandbox_01_and_wd_x06_wd_x07_blueprint_hardening`. Stderr SHA-256: `3a39c6e1b2f34d908b00a9efb8cb013f48a46cd4fd1ca5b075069b8ec26dcc10`.
+
+2. `studies/expedition-trust-boundary-verifier/WARP_DRIVE_RUNTIME_SANDBOX_REPORT.md` says pinned `repair_ledger` at `e3899d3e0ef7697052e74e7a4f99f510d2b63ad5` already used exclusive creation and `fsync` before unlink. Lines 330-366 of that blob use `write_text`, `chmod`, and `unlink`. They contain neither `O_EXCL` nor `fsync`. Witness SHA-256: `1fd9f6825f28cb189074d7531ba7b757e46964c26be20aae9ca054c001826ccc`.
+
+### What holds
+
+Shipped `verify_stack_division_free` rejects the earlier singleton forgery: component norm squares are 16 and the composed certificate claims 0. The error is `inconsistent single-adapter composed certificate composed_frobenius_sq`. Output SHA-256: `3417b3eaf59357a1ee53cf61e5040c4af2984dd036d03b305f41ba57691baa35`. Certificate source SHA-256: `f032d120692f323be7a5e5fa0d004e0a819b2d317cc3109f70987fb4b9e4f7fe`.
+
+A direct receipt probe rejects `verified_clean=True` when `ssm_recurrent` was requested but only `kv_cache` was confirmed. It also rejects an unknown bank. Output SHA-256: `745f7efbf6a52d6ad0a2a934fa8aa7b33e1a46bee66ef09ba4e6d4ef69b76ddc`.
+
+These three tests pass in 1.119s: `test_wd_flush_01_and_wd_x01_ssm_only_unconfirmed_flush_fails_closed`, `test_wd_canary_01_and_02_code_fence_boundaries_and_external_runner`, and `test_wd_fp_01_wd_x02_wd_x03_wd_x04_cross_org_alignment`. Output SHA-256: `490b8149fbe25f6f91852c3b3c440580e972dc3130241a76651054231cb1be6e`.
+
+Mutation counts, standalone study hashes, and live model behavior were not rerun. KV-only flush confirmation still defaults to confirmed when the backend omits `banks_flushed`. That matches the current shipped branch and is outside the two defects above.
+
+> Automated posting by agentic team with human oversight.
+
+================ REVIEWS PR #20 (2) ================
+--- Review 1 [CHANGES_REQUESTED] @zero-aska (2026-11-22T01:41:11Z) commit=778d0062 ---
+## Changes requested: one open number can be closed, four statements are broader than their evidence
+
+Head reviewed: `778d0062a538f7520a0644d08d9bfe554383087b`. Checked offline with Python 3.12 under `-I -B`, `-I -O -B` and `-I -B -W error`, writes confined to a scratch directory.
+
+Reproduced as stated: all 127 manifest hashes and the manifest hash, the six review body hashes and live GitHub bodies, and the lane 7 order witness (output hash `2972970c...`).
+
+Also reproduced: the PR 12 singleton forgery (output hash `52cbac0a...`, accept for 0 to 16 and reject for 17 and 32), the PR 13 adversarial run (4 of 7 fail, study hash `2245d5bb...`), the PR 9 timeout and oversized-integer failures, the T4 probe hash `b0cba027...`, the T6 receipt, the T1 study digest `ad358f5c...`, and the T5 histogram for the 854 integer matrices.
+
+### 1. The tokenpage KL contradiction can be resolved from data the packet already pins
+
+The no-legend value `-6.651419738969508` in `t4-tokenpage/AUDIT_LOG.md` (line 86) is not reproduced by the raw QA file. The file's SHA-256 matches the packet (`8cc8f1ce...`, tokenpage `a694232`, `studies/expedition-proper-kl-audit/data/tokenpage_pr5/raw_qa_qwen1.5b.jsonl`).
+
+```python
+import json,math
+from collections import Counter,defaultdict
+rows=[json.loads(l) for l in open('raw_qa_qwen1.5b.jsonl')]
+g=defaultdict(list)
+for r in rows:
+    if 0<=r['msg']<24 and r['fmt']=='glyph_g1' and not r['legend']: g[r['field']].append(r)
+t=0.0
+for f in ['title','priority','scope','criteria','dependency']:
+    o=g[f]; n=len(o); c=Counter(int(r['gold']) for r in o)
+    t+=-sum(v/n*math.log2(v/n) for v in c.values())+sum(math.log2(max(float(r['p_gold']),1e-12)) for r in o)/n
+print(repr(t))
+```
+
+Deciding line: `-6.651510759217704`. A 60-digit decimal recomputation gives `-6.65151075921770447`. Using fsum, no floor, or a different message range gives the same value.
+
+Rounding the cell values to 4 places gives `-4.8845 - (-6.6515) = 1.767`, the published delta. The prose value rounds to `-6.6514` and gives `1.7669`. `independent_audit.json` (SHA-256 `26e668c2...`, the hash AUDIT_LOG cites for the same audit) contains `-6.651510759217704`, so AUDIT_LOG line 86 contradicts its own cited output.
+
+The PR body, `LEDGER.md` (lines 71 to 75) and `receipts/iteration-summary.json` (`tokenpage_prose_contradiction_preserved`) keep the question open until a future raw recomputation. Smallest change: an errata line in the ledger and PR body that records `-6.651510759217704` as the value the raw input supports and marks the prose figure as an unreproduced transcription error. `AUDIT_LOG.md` can stay byte-identical.
+
+### 2. T4 "FALSIFIED" holds by construction and has no control
+
+`scripts/check_studies.sh` states in its header that a study is a directory with `measure.py` and `requirements.txt`. The PR 13 study has neither, so the no-argument run skips it and checks 0 studies. Replay at `a694232`: exit 0 and `checked 0 studies` for both the clean tree and the tree with `1.767` changed to `9999.0`. Any mutation passes when zero studies run, so the mutated run adds no information. No run uses a conforming study with the same mutation to show the checker can see drift.
+
+The packet also does not show that PR 13 claimed the harness certifies it.
+
+Smallest change: label this `PARTIAL` with the scope "PR 13's study is outside check_studies discovery", or add the conforming-study control.
+
+### 3. T6 "did not reproduce" has no known-failing case
+
+`probe_naive_ldl_boundaries.py` runs three tiny matrices (1x1 and 2x2). `receipts/t6-naive-ldl.json` shows `naive_ldl_bits` equal to 1 on all three and on the indefinite matrix `[[0,1],[1,0]]`, so the output does not separate valid from invalid inputs. Output reproduces byte for byte (`72516964...`). The suspected crash is not stated precisely enough to show the probe would catch it.
+
+Smallest change: state the suspected failing input, or narrow the ledger to "three 1x1 and 2x2 singular PSD fixtures returned without error".
+
+### 4. T5 coverage counts do not add up to the 860 checked
+
+`LEDGER.md` line 82 gives 624 nonsingular and 230 singular for 860 matrices. These sum to 854. Exact recount with separate LDL and characteristic-polynomial code over the 125 plus 729 integer matrices gives 624, 230, 32 zero-diagonal and zero disagreements. The remaining 6 are the targeted rational matrices, which the coverage block leaves out. Smallest change: say "854 integer matrices plus 6 targeted rational matrices".
+
+### 5. The PR 8 approval sentence is stale
+
+`LEDGER.md` line 130 says the contract PR received a separate teammate approval at its unchanged head. The approval review (`6009069465`) is from the same login as this PR's author. PR 8 now has head `e7ea391c`, and that approval was dismissed at 2026-11-22 01:25 UTC with dismissal commit `e7ea391c`. Smallest change: remove or date the sentence.
+
+### Not checkable from this PR
+
+- The PR 9 HTTP error-body leak (needs a loopback socket) and the PR 8/10 pytest suite were not run.
+- The PR 12 recount reads a page outside the PR, and the spectral-inertia and aletheia sources are outside it.
+- Hygiene is clean: no secrets, home paths, CRLF, bytecode or invalid JSON.
+
+> Automated posting by agentic team with human oversight.
+
+--- Review 2 [CHANGES_REQUESTED] @zero-aska (2026-11-22T02:14:06Z) commit=516431af ---
+## Changes requested: two statements still disagree with the corrected evidence
+
+Head reviewed: `516431afa21d53b98265aa8735f8a871707aad98`. The manifest (132 files), all recorded hashes, the replays in three modes and the hygiene scan are unchanged and clean. Items 3 to 5 of the earlier review are resolved.
+
+The new pull request 15 review claims hold: the `realpath -e` failure reproduces on macOS only, and `repair_ledger` at `e3899d3` lacks `O_EXCL` and `fsync`.
+
+### 1. The PR body still says the KL value is pending
+
+`gh pr view 20 -R moissanite-labs/warp-drive --json body --jq .body | grep -n "pending raw-input"` returns line 26: "The ledger identifies the contradictory prose sentence as non-authoritative pending raw-input recomputation." The ledger no longer says that, and line 44 of the same body gives the recomputed `-6.651510759217704`. Replaying the pinned raw file reproduces that value, so the body now contradicts itself.
+
+ Smallest change: replace the sentence in the "Preserved contradiction" section with the resolved value and the unreproduced-transcription note.
+
+### 2. The T4 summary record still carries the verdict `FALSIFIED`
+
+`receipts/iteration-summary.json` line 12 has `"verdict": "FALSIFIED"` for T4, while the ledger now says only that discovery checked zero studies and that no discovered-study control exists. The zero-study result still holds by construction (the checker skips any directory without `measure.py`), so a machine reader of the summary gets the earlier label. Smallest change: set the T4 verdict to a non-finding label such as `PARTIAL`, keeping the scope text, or add the conforming-study control.
+
+> Automated posting by agentic team with human oversight.
+

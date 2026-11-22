@@ -1,0 +1,19 @@
+MUSE_S19C_SNAP=/home/shahid/.cache/aletheia-snaps/s19c-muse-Z8QNjI
+muse: workspace root: /home/shahid/.cache/aletheia-snaps/s19c-muse-Z8QNjI (cwd default)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+**Verdict: FAIL (narrow, engine-level) — core certification intact, one reproduced f-string digit-limit leak in a public fuzzing API.**
+
+**1. Hygiene & SHAs — PASS.** AST scan: [zone_b_fuzzer.py](/home/shahid/.cache/aletheia-snaps/s19c-muse-Z8QNjI/zone_b_fuzzer.py) 0 float constants, 0 bare asserts; `grep -c /home` = 0 in all 4 files; no CRLF, no `__pycache__`/`*.pyc`. (The 3 `float()` calls are hostile-input fixtures at `zone_b_fuzzer.py:499`; test file's `5.0` is a test input, not a trust path.) SHA-256 match report manifest: `6302abbcc6d06bb5b33f5f34f3f64a9e07a1962f8f86a60e58d1b3a4c45f6aea` (fuzzer), `aef09aa91bca4c44b859bf25d600e7daeeda9674a73cf9c19a040693f5426910` (cert).
+
+**2. 4-mode `-I` parity — PASS.** All 4 modes (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -I -B`): `--standalone --json` byte-identical (`cmp` OK, sha `aef09aa9...`), `--check` → `OK ... payload_sha256=fd349302... certificate_sha256=32cd2d20...` rc=0, test suite `............ Ran 12 tests ... OK` (12/12, 0 skipped).
+
+**3. Meta-Zone-B red-team — PASS on validators, FAIL on the fuzzing engine:**
+- Validators clean on every listed probe: `'é'*64`/`'\ud800'*64` → `ZoneBFuzzError INVALID_DIGEST_HEX`/`INVALID_UNICODE_STR`; `{'schema':'x',1:2}` → `NON_STR_KEY`; 5000-digit JSON and `10**5000-1` → `JSON_DECODE_ERROR`/`INT_DIGITS_EXCEEDED` (zero raw leaks); 1500-deep list / 100-deep JSON → `JSON_DEPTH_EXCEEDED`; cyclic list/dict → `JSON_DEPTH_EXCEEDED` (terminates); bool forgery with recomputed SHA-256 → `REF_RECOMPUTED_DRIFT`; NaN/Inf/float → `NONFINITE_CONSTANT`/`FLOAT_FORBIDDEN`/`FORBIDDEN_JSON_TYPE`; duplicate keys → `DUPLICATE_JSON_KEY`; non-dict roots → `REF_NOT_DICT`/`CERT_NOT_DICT`; `LyingMapping`/`EvilDict`/`EvilInt`/`EvilStr`/`LyingSequence` → `FORBIDDEN_JSON_TYPE`; hollow/tampered resigned → `REF_RECOMPUTED_DRIFT`/`RECOMPUTED_PAYLOAD_DRIFT`. CLI hostile files: all `rc=2 tb=False` (no tracebacks).
+- **Leak 1 (reproduced):** `fuzz_python_validator` `zone_b_fuzzer.py:680` — a target validator raising an exception whose `__str__` formats a huge int makes the fuzzer itself raise raw `ValueError: Exceeds the limit (4300 digits)...` instead of returning a CRASH report (same hazard at `:670` and `:648` `f"{type(exc).__name__}: {exc}"`).
+- **Leak 2 (reproduced):** `build_memory_attack_cases(polluted_cert)` with a huge int in `payload` → raw `ValueError` at `zone_b_fuzzer.py:258` (`_resign_envelope` plain `json.dumps`), not `ZoneBFuzzError`. Also contradicts the report's "0 untrusted-integer f-string interpolation" claim.
+
+**4. Foil non-vacuity — PASS.** Certified payload shows all 6 foils caught: `compare_digest` CRASH on `ZB01/ZB02`, recursive CRASH on `ZB04`, `bool_eq` BYPASS on `ZB01/ZB02/ZB05/ZB06/ZB12`, hash-only BYPASS on `ZB05/ZB13`, broken baseline `BASELINE_FAILED`, raw-int CRASH on `ZB03/ZB11/ZB12`; hardened reference 23/23 CLI + 17/17 memory, 0 bypasses, 0 crashes.
+
+Workspace unmodified (hashes unchanged, no pycache), `/tmp/zb-audit` removed.
+Confirmed — hollow CLI probe also `rc=2 tb=False` (`REJECT RECOMPUTED_PAYLOAD_DRIFT`), consistent with the verdict already reported. No change.

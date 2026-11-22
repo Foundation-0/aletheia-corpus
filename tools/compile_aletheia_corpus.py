@@ -1,0 +1,1465 @@
+#!/usr/bin/env python3
+"""
+Deterministic, pure-stdlib compiler and verifier for `Foundation-0/aletheia-corpus`.
+
+Compiles a lossless, secret-scrubbed archival snapshot of the Aletheia swarm effort into:
+  - `swarm/`                  (board.jsonl, members.json, swarm.json at recorded cutoff seq)
+  - `transcripts/<agent>/`    (transcript.jsonl & transcript_full.jsonl for all 20 agents)
+  - `tasks/`                  (coordinator task-*.log + learning_proposal artifacts)
+  - `expedition/`             (authored expedition tracks, reviews, aletheia-v2/v21, plugin)
+  - `publish-branches-index/` (git diff <base>...HEAD patches & commit metadata for publish/*)
+  - `torus-knot-analysis/`    (reflexive magnetic-field / torus-knot tracks track-s19a..s19d)
+  - `SECRET_SCRUB_RECEIPT.json`, `CORPUS_MANIFEST.json`, `SHA256SUMS`, `README.md`
+
+Hygiene invariants (Aletheia v2.0.0):
+  - Pure Python 3 stdlib only, zero bare `assert`s (full `python3 -I -O -B` parity)
+  - Zero hardcoded personal paths or literal credential tokens in source
+  - Mandatory GitHub Push Protection secret scrubbing + independent post-scrub scan
+  - Strict < 95 MiB per-file ceiling (deterministic newline-aligned sharding above 90 MiB)
+  - Strict exclusion of VCS metadata, build caches, venvs, third-party clones, and ELF/object binaries
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from typing import Any
+
+SCHEMA_VERSION = "aletheia.corpus_manifest.v1"
+SCRUB_RECEIPT_SCHEMA = "aletheia.secret_scrub_receipt.v1"
+PUBLISH_INDEX_SCHEMA = "aletheia.publish_branches_index.v1"
+
+SHARD_THRESHOLD_BYTES = 90 * 1024 * 1024  # 90 MiB
+HARD_MAX_FILE_BYTES = 95 * 1024 * 1024    # 95 MiB (GitHub hard limit is 100 MiB)
+
+COORDINATOR_CID = "e0430754-5639-4194-91e2-3172eb96863c"
+
+CORE_AGENTS: tuple[tuple[str, str], ...] = (
+    ("coordinator", "e0430754-5639-4194-91e2-3172eb96863c"),
+    ("fractals-probe", "2f5a253c-10e0-40dd-a9ee-adff3b44243f"),
+    ("monitor", "40fe71e1-1798-440a-8a0b-516260cb4c44"),
+    ("gravity-probe", "8aea70a1-a3f0-43ad-86a9-47b5406603c7"),
+    ("verifier", "b4a245c3-29f4-4317-ae00-76c1bcc091eb"),
+    ("continuum-bridge", "e6aa0023-deed-4ba9-ae59-fcac91b8c2c6"),
+    ("session-cartographer", "edae1a3c-80f1-48fb-8b5e-5e075f974d6c"),
+    ("peer-weaver", "ea081131-074a-4546-9efd-5e9f98aae631"),
+    ("spectral-prover", "8e8e6de6-96bd-4023-a883-9c8990f33994"),
+    ("browser", "f9f34ce2-f417-4baf-96d5-8e35c43eda5e"),
+    ("blind-verifier-1", "0a8480ed-76f6-43b4-9a8f-7bc2a2f7417f"),
+    ("blind-verifier-2", "5e6258a0-1a0a-4f38-a720-b6855d3882d2"),
+    ("blind-verifier-3", "b720d372-9405-4717-8141-53b8fc8e061b"),
+    ("blind-verifier-4", "99ff3821-4401-44f0-9d50-d58a01659e7b"),
+    ("blind-verifier-5", "0eec5607-efa2-44f3-839c-730c80cd00ff"),
+    ("verifier-2", "7fd2f9d6-76d6-42dc-a988-3a4b7a42831c"),
+    ("bio-geometry", "ae7aefe7-471d-416f-a487-1fa0b6d0a462"),
+    ("torus-telemetry", "16592a10-a783-44ad-9460-bac27298afaa"),
+    ("torus-content", "c89c46d0-073a-485c-bdc3-e6cea074d5a1"),
+    ("corpus-compiler", "564c4c2d-f8db-4b7b-a533-0a3bdb713321"),
+)
+
+EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
+    ".git",
+    ".lake",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "target",
+    "repos",
+})
+
+EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (".pyc", ".pyo", ".o", ".so", ".a")
+TORUS_TRACK_PREFIXES: tuple[str, ...] = (
+    "track-s19",
+)
+WIP_TRACK_PREFIXES: tuple[str, ...] = (
+    "track-s20",
+)
+TORUS_TRACK_DIRS: tuple[str, ...] = (
+    "track-s19a-torus-activity-tomography",
+    "track-s19b-torus-content-weaving",
+    "track-s19c-zone-b-fuzzer",
+    "track-s19d-aletheia-v21-magnetic-field-upgrades",
+)
+
+MANAGED_TOP_DIRS: tuple[str, ...] = (
+    "swarm",
+    "transcripts",
+    "tasks",
+    "expedition",
+    "publish-branches-index",
+    "torus-knot-analysis",
+)
+
+
+class CorpusCompileError(RuntimeError):
+    """Explicit fail-closed error (never stripped by `python3 -O`)."""
+
+    def __init__(self, code: str, message: str) -> None:
+        self.code = code
+        self.message = message
+        super().__init__(f"{code}: {message}")
+
+
+def require_ok(cond: bool, code: str, message: str) -> None:
+    if not cond:
+        raise CorpusCompileError(code, message)
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def write_bytes_clean(path: Path, data: bytes, *, executable: bool = False) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as fh:
+        fh.write(data)
+    os.chmod(path, 0o755 if executable else 0o644)
+
+
+def write_json_canonical(path: Path, obj: Any) -> bytes:
+    text = json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    raw = text.encode("utf-8")
+    write_bytes_clean(path, raw)
+    return raw
+
+
+def is_elf_bytes(data: bytes) -> bool:
+    return len(data) >= 4 and data[:4] == b"\x7fELF"
+
+
+def is_binary_non_text(data: bytes) -> bool:
+    return b"\x00" in data[:4096]
+
+
+@dataclass(frozen=True)
+class ScrubRule:
+    kind: str
+    needle: bytes
+    pattern: re.Pattern[bytes]
+    left_word_boundary: bool = False
+    mode: str = "replace_all"  # replace_all | auth_header | bearer | env_assign | url_creds | cookie
+
+
+_BENIGN_BEARER_WORDS: frozenset[bytes] = frozenset({
+    b"verification",
+    b"authentication",
+    b"authorization",
+    b"credentials",
+    b"credential",
+    b"capability",
+    b"private-capability",
+    b"capabilities",
+    b"placeholder",
+    b"redacted",
+    b"redaction",
+    b"header",
+    b"headers",
+    b"scheme",
+    b"token",
+    b"tokens",
+    b"format",
+    b"prefix",
+    b"value",
+    b"string",
+    b"secret",
+    b"secrets",
+})
+
+_PLACEHOLDER_PREFIXES: tuple[bytes, ...] = (
+    b"your_",
+    b"your-",
+    b"example",
+    b"placeholder",
+    b"changeme",
+    b"replace_",
+    b"replace-",
+    b"dummy",
+    b"xxx",
+    b"redacted",
+    b"[redacted_secret:",
+)
+
+
+def _is_word_byte(b: int) -> bool:
+    return (
+        (48 <= b <= 57)
+        or (65 <= b <= 90)
+        or (97 <= b <= 122)
+        or b in (95, 45)
+    )
+
+
+def _is_placeholder_value(val: bytes) -> bool:
+    low = val.strip(b"'\"").lower()
+    if any(low.startswith(p) for p in _PLACEHOLDER_PREFIXES):
+        return True
+    if low.endswith(b"_here") or low.endswith(b"-here"):
+        return True
+    if set(low) <= {ord("x"), ord("*"), ord(".")}:
+        return True
+    return False
+
+
+def _is_benign_bearer_token(tok: bytes) -> bool:
+    low = tok.lower()
+    if low in _BENIGN_BEARER_WORDS or low.startswith(b"[redacted_secret:"):
+        return True
+    # Plain lowercase/hyphenated English prose words (no digits, no uppercase, no underscores/symbols)
+    has_digit = any(48 <= c <= 57 for c in tok)
+    has_upper = any(65 <= c <= 90 for c in tok)
+    has_underscore_or_sym = any(c in b"_./+~=" for c in tok)
+    if not has_digit and not has_upper and not has_underscore_or_sym and len(tok) < 28:
+        return True
+    return False
+
+
+def build_scrub_rules() -> tuple[ScrubRule, ...]:
+    """
+    Build all secret-detection regexes programmatically so static credential
+    scanners never self-trigger on this compiler's own source code.
+    """
+    gh = b"gh"
+    pat_pfx = b"github_" + b"pat_"
+    sk_pfx = b"sk" + b"-"
+    aiza = b"AI" + b"za"
+    akia = b"AK" + b"IA"
+    asia = b"AS" + b"IA"
+    pem_beg = b"-----" + b"BEGIN "
+    pem_mid = b"PRIVATE " + b"KEY-----"
+    xox = b"xo" + b"x"
+    hf = b"hf" + b"_"
+    glpat = b"gl" + b"pat-"
+    pypi = b"py" + b"pi-"
+    npm = b"np" + b"m_"
+    slive = b"sk_" + b"live_"
+    rlive = b"rk_" + b"live_"
+    whsec = b"wh" + b"sec_"
+    ya29 = b"ya" + b"29."
+    jwt = b"eyJ" + b"hbGci"
+    sg = b"S" + b"G."
+    auth_u = b"Authori" + b"zation:"
+    auth_l = b"authori" + b"zation:"
+    bearer = b"Bea" + b"rer "
+    cookie_u = b"Coo" + b"kie:"
+    set_cookie_u = b"Set-" + b"Cookie:"
+
+    return (
+        ScrubRule("github_ghp", gh + b"p_", re.compile(gh + b"p_[A-Za-z0-9_]{16,}")),
+        ScrubRule("github_gho", gh + b"o_", re.compile(gh + b"o_[A-Za-z0-9_]{16,}")),
+        ScrubRule("github_ghu", gh + b"u_", re.compile(gh + b"u_[A-Za-z0-9_]{16,}")),
+        ScrubRule("github_ghs", gh + b"s_", re.compile(gh + b"s_[A-Za-z0-9_]{16,}")),
+        ScrubRule("github_ghr", gh + b"r_", re.compile(gh + b"r_[A-Za-z0-9_]{16,}")),
+        ScrubRule("github_pat", pat_pfx, re.compile(pat_pfx + rb"[A-Za-z0-9_]{16,}")),
+        ScrubRule(
+            "sk_api_key",
+            sk_pfx,
+            re.compile(sk_pfx + rb"(?:proj-|ant-|live-|test-|svcacct-|or-v1-)?[A-Za-z0-9_-]{16,}"),
+            left_word_boundary=True,
+        ),
+        ScrubRule("google_api_key", aiza, re.compile(aiza + rb"[0-9A-Za-z_-]{20,}")),
+        ScrubRule("aws_access_key", akia, re.compile(akia + rb"[0-9A-Z]{16}"), left_word_boundary=True),
+        ScrubRule("aws_temp_key", asia, re.compile(asia + rb"[0-9A-Z]{16}"), left_word_boundary=True),
+        ScrubRule(
+            "private_key_block",
+            pem_mid,
+            re.compile(pem_beg + rb"[A-Z0-9 ]{0,32}" + pem_mid),
+        ),
+        ScrubRule("slack_token", xox, re.compile(xox + rb"[baprs]-[0-9A-Za-z-]{12,}"), left_word_boundary=True),
+        ScrubRule("hf_token", hf, re.compile(hf + rb"[A-Za-z0-9]{20,}"), left_word_boundary=True),
+        ScrubRule("gitlab_pat", glpat, re.compile(glpat + rb"[A-Za-z0-9_-]{15,}"), left_word_boundary=True),
+        ScrubRule("pypi_token", pypi, re.compile(pypi + rb"[A-Za-z0-9_-]{20,}"), left_word_boundary=True),
+        ScrubRule("npm_token", npm, re.compile(npm + rb"[A-Za-z0-9]{20,}"), left_word_boundary=True),
+        ScrubRule("stripe_secret_key", slive, re.compile(slive + rb"[0-9A-Za-z]{16,}"), left_word_boundary=True),
+        ScrubRule("stripe_restricted_key", rlive, re.compile(rlive + rb"[0-9A-Za-z]{16,}"), left_word_boundary=True),
+        ScrubRule("stripe_webhook_secret", whsec, re.compile(whsec + rb"[0-9A-Za-z]{16,}"), left_word_boundary=True),
+        ScrubRule("google_oauth_token", ya29, re.compile(re.escape(ya29) + rb"[0-9A-Za-z_-]{20,}")),
+        ScrubRule(
+            "jwt_token",
+            jwt,
+            re.compile(jwt + rb"[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
+        ),
+        ScrubRule("sendgrid_key", sg, re.compile(re.escape(sg) + rb"[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"), left_word_boundary=True),
+        ScrubRule(
+            "url_credentials",
+            b"://",
+            re.compile(rb"(https?://)([A-Za-z0-9._-]{1,40}:[A-Za-z0-9._~%+-]{8,80})(@[A-Za-z0-9.-]+)"),
+            mode="url_creds",
+        ),
+        ScrubRule(
+            "authorization_header",
+            auth_u,
+            re.compile(
+                b"(" + auth_u + rb"[ \t]*(?:Basic|Bearer|Token|Digest|ApiKey|OAuth)[ \t]+)([A-Za-z0-9._~+/=-]{8,})"
+            ),
+            mode="auth_header",
+        ),
+        ScrubRule(
+            "authorization_header",
+            auth_l,
+            re.compile(
+                b"(" + auth_l + rb"[ \t]*(?:Basic|Bearer|Token|Digest|ApiKey|OAuth)[ \t]+)([A-Za-z0-9._~+/=-]{8,})"
+            ),
+            mode="auth_header",
+        ),
+        ScrubRule(
+            "bearer_token",
+            bearer,
+            re.compile(b"(" + bearer + rb")([A-Za-z0-9._~+/=-]{12,})"),
+            mode="bearer",
+        ),
+        ScrubRule(
+            "cookie_header",
+            cookie_u,
+            re.compile(b"(" + cookie_u + rb"[ \t]*)([A-Za-z0-9_.-]{2,40}=[^\r\n\"'\\` ;]{8,}[^\r\n\"'\\`]*)"),
+            mode="cookie",
+        ),
+        ScrubRule(
+            "cookie_header",
+            set_cookie_u,
+            re.compile(b"(" + set_cookie_u + rb"[ \t]*)([A-Za-z0-9_.-]{2,40}=[^\r\n\"'\\` ;]{8,}[^\r\n\"'\\`]*)"),
+            mode="cookie",
+        ),
+        ScrubRule(
+            "env_secret",
+            b"API_KEY=",
+            re.compile(rb"(API_KEY=[ \t]*['\"]?)([A-Za-z0-9._+/=-]{12,})(['\"]?)"),
+            mode="env_assign",
+        ),
+        ScrubRule(
+            "env_secret",
+            b"SECRET_KEY=",
+            re.compile(rb"(SECRET_KEY=[ \t]*['\"]?)([A-Za-z0-9._+/=-]{12,})(['\"]?)"),
+            mode="env_assign",
+        ),
+        ScrubRule(
+            "env_secret",
+            b"PRIVATE_KEY=",
+            re.compile(rb"(PRIVATE_KEY=[ \t]*['\"]?)([A-Za-z0-9._+/=-]{12,})(['\"]?)"),
+            mode="env_assign",
+        ),
+        ScrubRule(
+            "env_secret",
+            b"ACCESS_TOKEN=",
+            re.compile(rb"(ACCESS_TOKEN=[ \t]*['\"]?)([A-Za-z0-9._+/=-]{12,})(['\"]?)"),
+            mode="env_assign",
+        ),
+        ScrubRule(
+            "env_secret",
+            b"GH_TOKEN=",
+            re.compile(rb"(GH_TOKEN=[ \t]*['\"]?)([A-Za-z0-9._+/=-]{12,})(['\"]?)"),
+            mode="env_assign",
+        ),
+        ScrubRule(
+            "env_secret",
+            b"GITHUB_TOKEN=",
+            re.compile(rb"(GITHUB_TOKEN=[ \t]*['\"]?)([A-Za-z0-9._+/=-]{12,})(['\"]?)"),
+            mode="env_assign",
+        ),
+        ScrubRule(
+            "env_secret",
+            b"AUTH_TOKEN=",
+            re.compile(rb"(AUTH_TOKEN=[ \t]*['\"]?)([A-Za-z0-9._+/=-]{12,})(['\"]?)"),
+            mode="env_assign",
+        ),
+    )
+
+
+def scrub_bytes(
+    data: bytes,
+    rules: tuple[ScrubRule, ...],
+) -> tuple[bytes, dict[str, int], dict[str, int]]:
+    """
+    Deterministically scrub confirmed secret tokens from `data`.
+    Returns `(scrubbed_bytes, redaction_counts_by_kind, benign_skipped_counts_by_kind)`.
+    Every replacement token is pure ASCII `[REDACTED_SECRET:<kind>]` with zero quotes,
+    backslashes, or newlines, preserving JSON/JSONL validity.
+    """
+    if is_binary_non_text(data):
+        return data, {}, {}
+
+    redacted_counts: dict[str, int] = {}
+    benign_counts: dict[str, int] = {}
+    buf = data
+
+    for rule in rules:
+        if rule.needle not in buf:
+            continue
+        tag = f"[REDACTED_SECRET:{rule.kind}]".encode("ascii")
+
+        def _make_sub(r: ScrubRule, repl_tag: bytes) -> Any:
+            def _repl(m: re.Match[bytes]) -> bytes:
+                if r.left_word_boundary and m.start() > 0:
+                    if _is_word_byte(buf[m.start() - 1]):
+                        return m.group(0)
+                if r.mode == "replace_all":
+                    redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
+                    return repl_tag
+                if r.mode == "url_creds":
+                    redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
+                    return m.group(1) + repl_tag + m.group(3)
+                if r.mode == "auth_header":
+                    tok = m.group(2)
+                    if tok.startswith(b"[REDACTED_SECRET:") or _is_placeholder_value(tok):
+                        benign_counts[r.kind] = benign_counts.get(r.kind, 0) + 1
+                        return m.group(0)
+                    redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
+                    return m.group(1) + repl_tag
+                if r.mode == "bearer":
+                    tok = m.group(2)
+                    if _is_benign_bearer_token(tok):
+                        benign_counts[r.kind] = benign_counts.get(r.kind, 0) + 1
+                        return m.group(0)
+                    redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
+                    return m.group(1) + repl_tag
+                if r.mode == "cookie":
+                    val = m.group(2)
+                    if val.startswith(b"[REDACTED_SECRET:") or _is_placeholder_value(val):
+                        benign_counts[r.kind] = benign_counts.get(r.kind, 0) + 1
+                        return m.group(0)
+                    redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
+                    return m.group(1) + repl_tag
+                if r.mode == "env_assign":
+                    val = m.group(2)
+                    if _is_placeholder_value(val):
+                        benign_counts[r.kind] = benign_counts.get(r.kind, 0) + 1
+                        return m.group(0)
+                    redacted_counts[r.kind] = redacted_counts.get(r.kind, 0) + 1
+                    return m.group(1) + repl_tag + m.group(3)
+                raise CorpusCompileError("UNKNOWN_SCRUB_MODE", f"unknown scrub mode {r.mode!r}")
+
+            return _repl
+
+        buf = rule.pattern.sub(_make_sub(rule, tag), buf)
+
+    return buf, redacted_counts, benign_counts
+
+
+def independent_post_scrub_scan(
+    data: bytes,
+    rules: tuple[ScrubRule, ...],
+) -> list[str]:
+    """
+    Independent post-scrub detector: returns list of rule kinds that STILL match
+    non-benign credential patterns after scrubbing. Must be empty (`[]`) on every file.
+    """
+    if is_binary_non_text(data):
+        return []
+    hits: list[str] = []
+    for rule in rules:
+        if rule.needle not in data:
+            continue
+        for m in rule.pattern.finditer(data):
+            if rule.left_word_boundary and m.start() > 0:
+                if _is_word_byte(data[m.start() - 1]):
+                    continue
+            if rule.mode == "auth_header":
+                tok = m.group(2)
+                if tok.startswith(b"[REDACTED_SECRET:") or _is_placeholder_value(tok):
+                    continue
+            elif rule.mode == "bearer":
+                tok = m.group(2)
+                if _is_benign_bearer_token(tok):
+                    continue
+            elif rule.mode == "cookie":
+                val = m.group(2)
+                if val.startswith(b"[REDACTED_SECRET:") or _is_placeholder_value(val):
+                    continue
+            elif rule.mode == "env_assign":
+                val = m.group(2)
+                if _is_placeholder_value(val):
+                    continue
+            hits.append(rule.kind)
+    return hits
+
+
+def validate_jsonl_bytes(data: bytes, rel_path: str) -> int:
+    """Verify every non-empty line in `data` parses as valid JSON; return line count."""
+    count = 0
+    for lineno, raw_line in enumerate(data.splitlines(), start=1):
+        if not raw_line.strip():
+            continue
+        try:
+            json.loads(raw_line.decode("utf-8"))
+        except Exception as exc:
+            raise CorpusCompileError(
+                "INVALID_JSONL_AFTER_SCRUB",
+                f"{rel_path}:{lineno}: {exc}",
+            ) from exc
+        count += 1
+    return count
+
+
+def validate_json_bytes(data: bytes, rel_path: str) -> Any:
+    try:
+        return json.loads(data.decode("utf-8"))
+    except Exception as exc:
+        raise CorpusCompileError(
+            "INVALID_JSON_AFTER_SCRUB",
+            f"{rel_path}: {exc}",
+        ) from exc
+
+
+def split_bytes_on_newlines(data: bytes, max_chunk_bytes: int) -> list[bytes]:
+    """Deterministically shard oversized text/JSONL files on newline boundaries."""
+    require_ok(max_chunk_bytes > 0, "BAD_SHARD_SIZE", "max_chunk_bytes must be positive")
+    if len(data) <= max_chunk_bytes:
+        return [data]
+    chunks: list[bytes] = []
+    start = 0
+    total = len(data)
+    while start < total:
+        end = min(start + max_chunk_bytes, total)
+        if end < total:
+            nl = data.rfind(b"\n", start, end)
+            if nl > start:
+                end = nl + 1
+        chunk = data[start:end]
+        require_ok(len(chunk) <= HARD_MAX_FILE_BYTES, "SHARD_EXCEEDS_LIMIT", "single line exceeds hard limit")
+        chunks.append(chunk)
+        start = end
+    return chunks
+
+
+@dataclass
+class CompiledFileRecord:
+    rel_path: str
+    section: str
+    size_bytes: int
+    sha256: str
+    redaction_counts: dict[str, int]
+    benign_counts: dict[str, int]
+    sharded_from: str | None = None
+
+
+class CorpusBuilder:
+    def __init__(
+        self,
+        *,
+        corpus_root: Path,
+        brain_root: Path,
+        expedition_root: Path,
+        plugin_root: Path,
+        agents: list[tuple[str, str]],
+        include_torus: bool,
+        stage_label: str | None = None,
+    ) -> None:
+        self.corpus_root = corpus_root.resolve()
+        self.brain_root = brain_root.resolve()
+        self.expedition_root = expedition_root.resolve()
+        self.plugin_root = plugin_root.resolve()
+        self.agents = agents
+        self.include_torus = include_torus
+        self.stage_label_override = stage_label
+        self.rules = build_scrub_rules()
+        self.records: list[CompiledFileRecord] = []
+        self.excluded_counts: dict[str, int] = {}
+        self.sharded_sources: list[dict[str, Any]] = []
+        self.swarm_cutoff_seq: int = 0
+        self.swarm_message_count: int = 0
+        self.torus_tracks_integrated: list[str] = []
+
+    def _note_excluded(self, reason: str) -> None:
+        self.excluded_counts[reason] = self.excluded_counts.get(reason, 0) + 1
+
+    def _emit_bytes(
+        self,
+        rel_path: str,
+        section: str,
+        raw: bytes,
+        *,
+        executable: bool = False,
+        validate_json_kind: str | None = None,
+    ) -> list[CompiledFileRecord]:
+        scrubbed, red_counts, ben_counts = scrub_bytes(raw, self.rules)
+
+        if validate_json_kind == "json":
+            validate_json_bytes(scrubbed, rel_path)
+        elif validate_json_kind == "jsonl":
+            validate_jsonl_bytes(scrubbed, rel_path)
+
+        emitted: list[CompiledFileRecord] = []
+        if len(scrubbed) > SHARD_THRESHOLD_BYTES:
+            parts = split_bytes_on_newlines(scrubbed, SHARD_THRESHOLD_BYTES)
+            part_paths: list[str] = []
+            for idx, part in enumerate(parts, start=1):
+                part_rel = f"{rel_path}.part{idx:03d}"
+                part_paths.append(part_rel)
+                dest = self.corpus_root / part_rel
+                write_bytes_clean(dest, part, executable=False)
+                rec = CompiledFileRecord(
+                    rel_path=part_rel,
+                    section=section,
+                    size_bytes=len(part),
+                    sha256=sha256_bytes(part),
+                    redaction_counts=dict(red_counts) if idx == 1 else {},
+                    benign_counts=dict(ben_counts) if idx == 1 else {},
+                    sharded_from=rel_path,
+                )
+                self.records.append(rec)
+                emitted.append(rec)
+            self.sharded_sources.append({
+                "logical_path": rel_path,
+                "total_size_bytes": len(scrubbed),
+                "total_sha256": sha256_bytes(scrubbed),
+                "parts": part_paths,
+            })
+        else:
+            require_ok(
+                len(scrubbed) < HARD_MAX_FILE_BYTES,
+                "FILE_EXCEEDS_HARD_LIMIT",
+                f"{rel_path} size {len(scrubbed)} >= {HARD_MAX_FILE_BYTES}",
+            )
+            dest = self.corpus_root / rel_path
+            write_bytes_clean(dest, scrubbed, executable=executable)
+            rec = CompiledFileRecord(
+                rel_path=rel_path,
+                section=section,
+                size_bytes=len(scrubbed),
+                sha256=sha256_bytes(scrubbed),
+                redaction_counts=red_counts,
+                benign_counts=ben_counts,
+            )
+            self.records.append(rec)
+            emitted.append(rec)
+        return emitted
+
+    def _clean_managed_dirs(self) -> None:
+        for dirname in MANAGED_TOP_DIRS:
+            target = self.corpus_root / dirname
+            if target.exists():
+                shutil.rmtree(target)
+
+    def _compile_swarm(self) -> None:
+        swarm_src = self.brain_root / COORDINATOR_CID / ".system_generated" / "swarm"
+        require_ok(swarm_src.is_dir(), "MISSING_SWARM_DIR", f"missing swarm dir: {swarm_src}")
+
+        board_raw = (swarm_src / "board.jsonl").read_bytes()
+        # Capture only complete valid JSON lines up to snapshot cutoff seq.
+        valid_lines: list[bytes] = []
+        max_seq = 0
+        for raw_line in board_raw.splitlines():
+            if not raw_line.strip():
+                continue
+            obj = json.loads(raw_line.decode("utf-8"))
+            if isinstance(obj, dict) and isinstance(obj.get("seq"), int):
+                if obj["seq"] > max_seq:
+                    max_seq = obj["seq"]
+            valid_lines.append(raw_line)
+        board_snapshot = b"\n".join(valid_lines) + (b"\n" if valid_lines else b"")
+        self.swarm_cutoff_seq = max_seq
+        self.swarm_message_count = len(valid_lines)
+
+        self._emit_bytes("swarm/board.jsonl", "swarm", board_snapshot, validate_json_kind="jsonl")
+        for fname in ("members.json", "swarm.json"):
+            src = swarm_src / fname
+            require_ok(src.is_file(), "MISSING_SWARM_FILE", f"missing {src}")
+            self._emit_bytes(f"swarm/{fname}", "swarm", src.read_bytes(), validate_json_kind="json")
+
+    def _compile_transcripts(self) -> None:
+        for agent_name, cid in self.agents:
+            logs_dir = self.brain_root / cid / ".system_generated" / "logs"
+            require_ok(logs_dir.is_dir(), "MISSING_AGENT_LOGS", f"missing logs dir for {agent_name}: {logs_dir}")
+            for fname in ("transcript.jsonl", "transcript_full.jsonl"):
+                src = logs_dir / fname
+                require_ok(src.is_file(), "MISSING_TRANSCRIPT", f"missing {fname} for {agent_name}: {src}")
+                raw = src.read_bytes()
+                # Preserve exact complete lines (protecting against any concurrent mid-line write)
+                lines = [ln for ln in raw.splitlines() if ln.strip()]
+                clean_lines: list[bytes] = []
+                for idx, ln in enumerate(lines):
+                    try:
+                        json.loads(ln.decode("utf-8"))
+                        clean_lines.append(ln)
+                    except Exception as exc:
+                        # Only tolerate an incomplete trailing line if actively being written
+                        if idx == len(lines) - 1:
+                            self._note_excluded("incomplete_trailing_jsonl_line")
+                        else:
+                            raise CorpusCompileError(
+                                "CORRUPT_TRANSCRIPT_LINE",
+                                f"{agent_name}/{fname} line {idx + 1}: {exc}",
+                            ) from exc
+                snapshot = b"\n".join(clean_lines) + (b"\n" if clean_lines else b"")
+                self._emit_bytes(
+                    f"transcripts/{agent_name}/{fname}",
+                    "transcripts",
+                    snapshot,
+                    validate_json_kind="jsonl",
+                )
+
+    def _compile_tasks(self) -> None:
+        coord_dir = self.brain_root / COORDINATOR_CID
+        tasks_dir = coord_dir / ".system_generated" / "tasks"
+        require_ok(tasks_dir.is_dir(), "MISSING_TASKS_DIR", f"missing tasks dir: {tasks_dir}")
+        task_logs = sorted(tasks_dir.glob("task-*.log"), key=lambda p: p.name)
+        require_ok(len(task_logs) > 0, "NO_TASK_LOGS", f"no task-*.log found in {tasks_dir}")
+        for p in task_logs:
+            self._emit_bytes(f"tasks/{p.name}", "tasks", p.read_bytes())
+
+        for extra_name in ("learning_proposal.md", "learning_proposal.md.metadata.json"):
+            src = coord_dir / extra_name
+            require_ok(src.is_file(), "MISSING_LEARNING_PROPOSAL", f"missing {src}")
+            vkind = "json" if extra_name.endswith(".json") else None
+            self._emit_bytes(f"tasks/{extra_name}", "tasks", src.read_bytes(), validate_json_kind=vkind)
+
+    def _copy_filtered_tree(self, src_root: Path, dest_prefix: str, section: str) -> None:
+        require_ok(src_root.is_dir(), "MISSING_SRC_TREE", f"missing source tree: {src_root}")
+        for root, dirs, files in os.walk(src_root):
+            rp = Path(root)
+            kept_dirs: list[str] = []
+            for d in sorted(dirs):
+                if d in EXCLUDED_DIR_NAMES:
+                    self._note_excluded(f"dir:{d}")
+                    continue
+                if d.startswith("intake-"):
+                    self._note_excluded("dir:intake-*")
+                    continue
+                kept_dirs.append(d)
+            dirs[:] = kept_dirs
+
+            for fn in sorted(files):
+                fp = rp / fn
+                st = fp.lstat()
+                if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                    self._note_excluded("non_regular_or_symlink")
+                    continue
+                if fn.endswith(EXCLUDED_FILE_SUFFIXES):
+                    self._note_excluded(f"ext:{Path(fn).suffix}")
+                    continue
+                raw = fp.read_bytes()
+                if is_elf_bytes(raw):
+                    self._note_excluded("elf_binary")
+                    continue
+                rel = fp.relative_to(src_root).as_posix()
+                is_exec = bool(st.st_mode & stat.S_IXUSR) and fn.endswith((".sh", ".py"))
+                self._emit_bytes(f"{dest_prefix}/{rel}", section, raw, executable=is_exec)
+
+    def _compile_expedition(self) -> None:
+        require_ok(self.expedition_root.is_dir(), "MISSING_EXPEDITION", f"missing {self.expedition_root}")
+        for entry in sorted(self.expedition_root.iterdir(), key=lambda p: p.name):
+            if not entry.is_dir():
+                continue
+            name = entry.name
+            if name in ("repos", "publish"):
+                self._note_excluded(f"top_dir:{name}")
+                continue
+            if name.startswith(TORUS_TRACK_PREFIXES):
+                # Handled exclusively in `torus-knot-analysis/`
+                continue
+            if name.startswith(WIP_TRACK_PREFIXES):
+                self._note_excluded(f"top_dir:{name}-wip")
+                continue
+            self._copy_filtered_tree(entry, f"expedition/{name}", "expedition")
+
+        for sub_name in ("aletheia-v2", "aletheia-v21-proposals"):
+            src = self.expedition_root / "publish" / sub_name
+            require_ok(src.is_dir(), "MISSING_PUBLISH_ALETHEIA", f"missing {src}")
+            self._copy_filtered_tree(src, f"expedition/publish/{sub_name}", "expedition")
+
+        require_ok(self.plugin_root.is_dir(), "MISSING_PLUGIN_DIR", f"missing {self.plugin_root}")
+        self._copy_filtered_tree(self.plugin_root, "expedition/plugins/aletheia-research", "expedition")
+
+    def _compile_publish_branches_index(self) -> None:
+        pub_root = self.expedition_root / "publish"
+        require_ok(pub_root.is_dir(), "MISSING_PUBLISH_DIR", f"missing {pub_root}")
+        corpus_name = self.corpus_root.name
+
+        index_entries: list[dict[str, Any]] = []
+        for repo_dir in sorted(pub_root.iterdir(), key=lambda p: p.name):
+            if not repo_dir.is_dir() or repo_dir.name == corpus_name:
+                continue
+            if not (repo_dir / ".git").exists():
+                continue
+
+            def _git(*args: str) -> tuple[int, bytes]:
+                proc = subprocess.run(
+                    ["git", "-C", str(repo_dir), *args],
+                    capture_output=True,
+                    check=False,
+                )
+                return proc.returncode, proc.stdout
+
+            rc_br, br_b = _git("rev-parse", "--abbrev-ref", "HEAD")
+            rc_hd, hd_b = _git("rev-parse", "HEAD")
+            require_ok(rc_br == 0 and rc_hd == 0, "GIT_REV_PARSE_FAIL", f"git rev-parse failed in {repo_dir.name}")
+            branch = br_b.decode("utf-8", errors="replace").strip()
+            head_sha = hd_b.decode("utf-8", errors="replace").strip()
+
+            base_ref = "origin/main"
+            rc_base, base_b = _git("rev-parse", "--verify", base_ref)
+            if rc_base != 0:
+                base_ref = "origin/master"
+                rc_base, base_b = _git("rev-parse", "--verify", base_ref)
+            require_ok(rc_base == 0, "GIT_BASE_MISSING", f"neither origin/main nor origin/master in {repo_dir.name}")
+            base_sha = base_b.decode("utf-8", errors="replace").strip()
+
+            _, mb_b = _git("merge-base", base_ref, "HEAD")
+            merge_base = mb_b.decode("utf-8", errors="replace").strip()
+
+            _, rem_b = _git("remote", "get-url", "origin")
+            remote_url = rem_b.decode("utf-8", errors="replace").strip()
+
+            _, lr_b = _git("rev-list", "--left-right", "--count", f"{base_ref}...HEAD")
+            lr_parts = lr_b.decode("utf-8", errors="replace").strip().split()
+            behind = int(lr_parts[0]) if len(lr_parts) == 2 else 0
+            ahead = int(lr_parts[1]) if len(lr_parts) == 2 else 0
+
+            _, dirty_b = _git("status", "--porcelain")
+            dirty_lines = [ln for ln in dirty_b.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+
+            _, log_b = _git(
+                "log",
+                "--format=%H%x1f%aI%x1f%an%x1f%s",
+                f"{base_ref}..HEAD",
+            )
+            commits: list[dict[str, str]] = []
+            for ln in log_b.decode("utf-8", errors="replace").splitlines():
+                parts = ln.split("\x1f")
+                if len(parts) == 4:
+                    commits.append({
+                        "sha": parts[0],
+                        "author_date": parts[1],
+                        "author_name": parts[2],
+                        "subject": parts[3],
+                    })
+
+            _, ns_b = _git("diff", "--no-ext-diff", "--name-status", f"{base_ref}...HEAD")
+            changed_files: list[dict[str, str]] = []
+            for ln in ns_b.decode("utf-8", errors="replace").splitlines():
+                parts = ln.split("\t")
+                if len(parts) >= 2:
+                    changed_files.append({"status": parts[0], "path": parts[-1]})
+
+            _, diff_b = _git("diff", "--no-ext-diff", f"{base_ref}...HEAD")
+            patch_rel: str | None = None
+            patch_sha: str | None = None
+            patch_bytes = len(diff_b)
+            if patch_bytes > 0:
+                patch_rel = f"publish-branches-index/patches/{repo_dir.name}.patch"
+                emitted = self._emit_bytes(patch_rel, "publish-branches-index", diff_b)
+                if len(emitted) == 1:
+                    patch_sha = emitted[0].sha256
+                else:
+                    patch_sha = sha256_bytes(diff_b)
+
+            meta = {
+                "repo_dir": repo_dir.name,
+                "remote_origin": remote_url,
+                "branch": branch,
+                "head_sha": head_sha,
+                "base_ref": base_ref,
+                "base_sha": base_sha,
+                "merge_base_sha": merge_base,
+                "behind_base": behind,
+                "ahead_of_base": ahead,
+                "working_tree_dirty": len(dirty_lines) > 0,
+                "working_tree_dirty_count": len(dirty_lines),
+                "commits": commits,
+                "changed_files": changed_files,
+                "patch_file": patch_rel,
+                "patch_bytes": patch_bytes,
+                "patch_sha256": patch_sha,
+            }
+            meta_rel = f"publish-branches-index/metadata/{repo_dir.name}.meta.json"
+            meta_bytes = (json.dumps(meta, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+            self._emit_bytes(meta_rel, "publish-branches-index", meta_bytes, validate_json_kind="json")
+
+            index_entries.append({
+                "repo_dir": repo_dir.name,
+                "remote_origin": remote_url,
+                "branch": branch,
+                "head_sha": head_sha,
+                "base_ref": base_ref,
+                "base_sha": base_sha,
+                "behind_base": behind,
+                "ahead_of_base": ahead,
+                "changed_file_count": len(changed_files),
+                "patch_file": patch_rel,
+                "patch_bytes": patch_bytes,
+                "patch_sha256": patch_sha,
+                "meta_file": meta_rel,
+                "working_tree_dirty": len(dirty_lines) > 0,
+            })
+
+        index_obj = {
+            "schema": PUBLISH_INDEX_SCHEMA,
+            "repo_count": len(index_entries),
+            "non_empty_patch_count": sum(1 for e in index_entries if e["patch_bytes"] > 0),
+            "total_patch_bytes": sum(int(e["patch_bytes"]) for e in index_entries),
+            "branches": index_entries,
+        }
+        index_bytes = (json.dumps(index_obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+        self._emit_bytes("publish-branches-index/INDEX.json", "publish-branches-index", index_bytes, validate_json_kind="json")
+
+    def _compile_torus_knot_analysis(self) -> None:
+        integrated: list[str] = []
+        if self.include_torus:
+            for track_name in TORUS_TRACK_DIRS:
+                src = self.expedition_root / track_name
+                if src.is_dir():
+                    self._copy_filtered_tree(src, f"torus-knot-analysis/{track_name}", "torus-knot-analysis")
+                    integrated.append(track_name)
+        self.torus_tracks_integrated = integrated
+
+        if integrated:
+            lines = [
+                "# Magnetic-Field / Torus-Knot Meta-Recursive Analysis (`track-s19a`..`track-s19d`)",
+                "",
+                "Integrated reflexive tracks:",
+                "",
+            ]
+            for t in integrated:
+                lines.append(f"- `{t}/`")
+            lines.append("")
+        else:
+            lines = [
+                "# Magnetic-Field / Torus-Knot Meta-Recursive Analysis (Stage 2 Integration Hook)",
+                "",
+                "This directory reserves the clean integration slot for the final single bulk initial commit:",
+                "",
+                "- `track-s19a-torus-activity-tomography/` (`@torus-telemetry`, `AUDIT-118A`)",
+                "- `track-s19b-torus-content-weaving/` (`@torus-content`, `AUDIT-118B`)",
+                "- `track-s19c-zone-b-fuzzer/` (`@session-cartographer`, `Track S19c`)",
+                "- `track-s19d-aletheia-v21-magnetic-field-upgrades/` (`@torus-telemetry`, `AUDIT-118D`)",
+                "",
+                "Run `python3 -I -B tools/compile_aletheia_corpus.py --include-torus` once all tracks are frozen and verified.",
+                "",
+            ]
+        self._emit_bytes(
+            "torus-knot-analysis/README.md",
+            "torus-knot-analysis",
+            ("\n".join(lines)).encode("utf-8"),
+        )
+
+    def _run_independent_post_scrub_verification(self, extra_files: list[str]) -> dict[str, Any]:
+        """
+        Re-read EVERY file from disk and run an independent scan verifying:
+          1. Zero live secret hits remain across the entire corpus.
+          2. Every file is strictly `< 95 MiB`.
+          3. Zero forbidden directories or compiled binaries exist under `corpus_root`.
+        """
+        all_paths = sorted({r.rel_path for r in self.records} | set(extra_files))
+        remaining_hits: list[dict[str, Any]] = []
+        max_size = 0
+        max_file = ""
+        total_scanned_bytes = 0
+
+        for rel in all_paths:
+            fp = self.corpus_root / rel
+            require_ok(fp.is_file(), "POST_VERIFY_MISSING_FILE", f"missing compiled file: {rel}")
+            data = fp.read_bytes()
+            sz = len(data)
+            total_scanned_bytes += sz
+            if sz > max_size:
+                max_size = sz
+                max_file = rel
+            require_ok(sz < HARD_MAX_FILE_BYTES, "POST_VERIFY_SIZE_LIMIT", f"{rel} exceeds 95 MiB: {sz}")
+            require_ok(not is_elf_bytes(data), "POST_VERIFY_ELF_FOUND", f"ELF binary leaked: {rel}")
+            hits = independent_post_scrub_scan(data, self.rules)
+            if hits:
+                remaining_hits.append({"file": rel, "kinds": sorted(set(hits)), "count": len(hits)})
+
+        # Walk entire repo (excluding .git) to guarantee zero forbidden artifacts
+        for root, dirs, files in os.walk(self.corpus_root):
+            rp = Path(root)
+            if rp == self.corpus_root and ".git" in dirs:
+                dirs.remove(".git")
+            for d in dirs:
+                require_ok(
+                    d not in EXCLUDED_DIR_NAMES and not d.startswith("intake-"),
+                    "POST_VERIFY_FORBIDDEN_DIR",
+                    f"forbidden directory present: {(rp / d).relative_to(self.corpus_root)}",
+                )
+            for fn in files:
+                require_ok(
+                    not fn.endswith(EXCLUDED_FILE_SUFFIXES),
+                    "POST_VERIFY_FORBIDDEN_FILE",
+                    f"forbidden file extension present: {(rp / fn).relative_to(self.corpus_root)}",
+                )
+
+        require_ok(
+            len(remaining_hits) == 0,
+            "POST_SCRUB_SECRETS_REMAIN",
+            f"live secret patterns remain after scrub: {remaining_hits[:5]}",
+        )
+        return {
+            "passed": True,
+            "files_verified": len(all_paths),
+            "bytes_verified": total_scanned_bytes,
+            "live_secrets_remaining": 0,
+            "max_file_bytes": max_size,
+            "max_file_path": max_file,
+            "hard_limit_bytes": HARD_MAX_FILE_BYTES,
+        }
+
+    def build(self) -> dict[str, Any]:
+        self._clean_managed_dirs()
+        self._compile_swarm()
+        self._compile_transcripts()
+        self._compile_tasks()
+        self._compile_expedition()
+        self._compile_publish_branches_index()
+        self._compile_torus_knot_analysis()
+
+        # Sort compiled records deterministically
+        self.records.sort(key=lambda r: r.rel_path)
+
+        # Build redaction summary
+        totals_by_kind: dict[str, int] = {}
+        benign_by_kind: dict[str, int] = {}
+        redacted_files: list[dict[str, Any]] = []
+        benign_files: list[dict[str, Any]] = []
+        for rec in self.records:
+            if rec.redaction_counts:
+                for k, v in rec.redaction_counts.items():
+                    totals_by_kind[k] = totals_by_kind.get(k, 0) + v
+                redacted_files.append({
+                    "file": rec.rel_path,
+                    "section": rec.section,
+                    "redactions": dict(sorted(rec.redaction_counts.items())),
+                    "total": sum(rec.redaction_counts.values()),
+                })
+            if rec.benign_counts:
+                for k, v in rec.benign_counts.items():
+                    benign_by_kind[k] = benign_by_kind.get(k, 0) + v
+                benign_files.append({
+                    "file": rec.rel_path,
+                    "section": rec.section,
+                    "benign_skipped": dict(sorted(rec.benign_counts.items())),
+                })
+
+        # Verify compiler + repo static files + all compiled files BEFORE writing receipts
+        static_files = [".gitignore", "tools/compile_aletheia_corpus.py"]
+        post_verify = self._run_independent_post_scrub_verification(static_files)
+
+        scrub_receipt = {
+            "schema": SCRUB_RECEIPT_SCHEMA,
+            "replacement_format": "[REDACTED_SECRET:<kind>]",
+            "rules_checked": sorted({r.kind for r in self.rules}),
+            "files_scanned": len(self.records),
+            "bytes_scanned": sum(r.size_bytes for r in self.records),
+            "total_redactions": sum(totals_by_kind.values()),
+            "redacted_file_count": len(redacted_files),
+            "redactions_by_kind": dict(sorted(totals_by_kind.items())),
+            "redacted_files": redacted_files,
+            "benign_prose_or_placeholder_skipped_total": sum(benign_by_kind.values()),
+            "benign_skipped_by_kind": dict(sorted(benign_by_kind.items())),
+            "benign_skipped_files": benign_files,
+            "post_scrub_verification": post_verify,
+        }
+        scrub_bytes_out = write_json_canonical(self.corpus_root / "SECRET_SCRUB_RECEIPT.json", scrub_receipt)
+
+        # Compute per-section stats
+        section_stats: dict[str, dict[str, int]] = {}
+        for rec in self.records:
+            st = section_stats.setdefault(rec.section, {"files": 0, "bytes": 0})
+            st["files"] += 1
+            st["bytes"] += rec.size_bytes
+
+        stage_code = self.stage_label_override or ("final" if self.torus_tracks_integrated else "stage1")
+        stage_label_map = {
+            "final": "Final Integrated Snapshot (20 Agents + Track S19a..S19d)",
+            "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
+            "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
+        }
+        stage_label = stage_label_map.get(stage_code, stage_code)
+        readme_lines = [
+            "# Foundation-0 / aletheia-corpus",
+            "",
+            f"Lossless, secret-scrubbed archival corpus of the Aletheia v2.0.0 multi-agent research swarm (`{stage_label}`).",
+            "",
+            "> **Visibility:** `INTERNAL` (`private: true`). All raw research logs, swarm messages, and transcripts are preserved verbatim except for deterministic `[REDACTED_SECRET:<kind>]` scrubbing of credential patterns to ensure GitHub Push Protection compliance.",
+            "",
+            "## Snapshot Summary",
+            "",
+            f"- **Swarm Cutoff Seq:** `#{self.swarm_cutoff_seq}` (`{self.swarm_message_count}` board messages)",
+            f"- **Agents Archived:** `{len(self.agents)}` (`transcript.jsonl` + `transcript_full.jsonl` each)",
+            f"- **Compiled Corpus Files:** `{len(self.records)}` (`{sum(r.size_bytes for r in self.records) / (1024 * 1024):.2f} MiB` uncompressed, excluding root receipts/tooling)",
+            f"- **Max Single File Size:** `{post_verify['max_file_bytes'] / (1024 * 1024):.2f} MiB` (`{post_verify['max_file_path']}`, strictly `< 95 MiB`)",
+            f"- **Secret Scrubbing:** `{scrub_receipt['total_redactions']}` tokens/fixtures redacted across `{scrub_receipt['redacted_file_count']}` files; **`0` live secrets remaining** (verified by independent post-scrub scan in `SECRET_SCRUB_RECEIPT.json`)",
+            f"- **Torus-Knot Analysis Integrated:** `{', '.join(self.torus_tracks_integrated) if self.torus_tracks_integrated else 'pending Stage 2 (track-s19a, track-s19b)'}`",
+            "",
+            "## Directory Layout",
+            "",
+            "| Directory | Files | Uncompressed MiB | Contents |",
+            "| --- | ---: | ---: | --- |",
+        ]
+        section_desc = {
+            "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
+            "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
+            "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
+            "expedition": "All authored expedition tracks (`track-s1..s18`), rounds, reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin",
+            "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every local PR branch in `publish/`",
+            "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
+        }
+        for sec in MANAGED_TOP_DIRS:
+            st = section_stats.get(sec, {"files": 0, "bytes": 0})
+            readme_lines.append(
+                f"| `{sec}/` | `{st['files']}` | `{st['bytes'] / (1024 * 1024):.2f}` | {section_desc[sec]} |"
+            )
+        readme_lines.extend([
+            "",
+            "## Verification & Reproducibility",
+            "",
+            "```bash",
+            "# Verify SHA-256 integrity of every file in the corpus",
+            "sha256sum -c SHA256SUMS",
+            "",
+            "# Run independent fail-closed corpus, manifest, size-cap, and post-scrub verification",
+            "python3 -I -B tools/compile_aletheia_corpus.py --verify-only",
+            "python3 -I -O -B tools/compile_aletheia_corpus.py --verify-only",
+            "python3 -I -B -W error tools/compile_aletheia_corpus.py --verify-only",
+            "```",
+            "",
+        ])
+        readme_raw = ("\n".join(readme_lines)).encode("utf-8")
+        write_bytes_clean(self.corpus_root / "README.md", readme_raw)
+
+        # Build CORPUS_MANIFEST.json covering all compiled + root/tool files (except manifest & SHA256SUMS)
+        root_and_tool_entries: list[dict[str, Any]] = []
+        for rel in (".gitignore", "README.md", "SECRET_SCRUB_RECEIPT.json", "tools/compile_aletheia_corpus.py"):
+            fp = self.corpus_root / rel
+            raw = fp.read_bytes()
+            root_and_tool_entries.append({
+                "path": rel,
+                "section": "root",
+                "size_bytes": len(raw),
+                "sha256": sha256_bytes(raw),
+                "redaction_count": 0,
+            })
+
+        manifest_files = sorted(
+            root_and_tool_entries
+            + [
+                {
+                    "path": r.rel_path,
+                    "section": r.section,
+                    "size_bytes": r.size_bytes,
+                    "sha256": r.sha256,
+                    "redaction_count": sum(r.redaction_counts.values()),
+                }
+                for r in self.records
+            ],
+            key=lambda x: x["path"],
+        )
+
+        total_bytes_all = sum(int(e["size_bytes"]) for e in manifest_files)
+        manifest = {
+            "schema": SCHEMA_VERSION,
+            "stage": stage_code,
+            "swarm_cutoff_seq": self.swarm_cutoff_seq,
+            "swarm_message_count": self.swarm_message_count,
+            "agents_archived": [{"name": n, "conversation_id": cid} for n, cid in self.agents],
+            "torus_tracks_integrated": self.torus_tracks_integrated,
+            "shard_threshold_bytes": SHARD_THRESHOLD_BYTES,
+            "hard_max_file_bytes": HARD_MAX_FILE_BYTES,
+            "sharded_sources": self.sharded_sources,
+            "excluded_counts": dict(sorted(self.excluded_counts.items())),
+            "section_summary": {k: section_stats.get(k, {"files": 0, "bytes": 0}) for k in MANAGED_TOP_DIRS},
+            "total_files_in_manifest": len(manifest_files),
+            "total_uncompressed_bytes": total_bytes_all,
+            "max_single_file_bytes": max(int(e["size_bytes"]) for e in manifest_files),
+            "secret_scrub_receipt_sha256": sha256_bytes(scrub_bytes_out),
+            "files": manifest_files,
+        }
+        manifest_bytes = write_json_canonical(self.corpus_root / "CORPUS_MANIFEST.json", manifest)
+
+        # Write SHA256SUMS covering EVERY tracked file except SHA256SUMS itself
+        sha_entries = [
+            (e["sha256"], e["path"]) for e in manifest_files
+        ] + [
+            (sha256_bytes(manifest_bytes), "CORPUS_MANIFEST.json"),
+        ]
+        sha_entries.sort(key=lambda pair: pair[1])
+        sha_text = "".join(f"{digest}  {path}\n" for digest, path in sha_entries)
+        write_bytes_clean(self.corpus_root / "SHA256SUMS", sha_text.encode("utf-8"))
+
+        # Final post-scrub verification including README.md, SECRET_SCRUB_RECEIPT.json, CORPUS_MANIFEST.json, SHA256SUMS
+        final_verify = self._run_independent_post_scrub_verification(
+            [".gitignore", "README.md", "SECRET_SCRUB_RECEIPT.json", "CORPUS_MANIFEST.json", "SHA256SUMS", "tools/compile_aletheia_corpus.py"]
+        )
+
+        return {
+            "status": "OK",
+            "stage": manifest["stage"],
+            "swarm_cutoff_seq": self.swarm_cutoff_seq,
+            "swarm_message_count": self.swarm_message_count,
+            "total_tracked_files": len(sha_entries) + 1,  # including SHA256SUMS
+            "total_uncompressed_bytes": total_bytes_all + len(manifest_bytes) + len(sha_text.encode("utf-8")),
+            "max_single_file_bytes": final_verify["max_file_bytes"],
+            "max_single_file_path": final_verify["max_file_path"],
+            "total_redactions": scrub_receipt["total_redactions"],
+            "redacted_file_count": scrub_receipt["redacted_file_count"],
+            "redactions_by_kind": scrub_receipt["redactions_by_kind"],
+            "live_secrets_remaining": final_verify["live_secrets_remaining"],
+            "torus_tracks_integrated": self.torus_tracks_integrated,
+        }
+
+
+def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
+    """
+    Fail-closed standalone verifier for an already-compiled corpus repository.
+    Verifies:
+      1. Exact SHA256SUMS coverage & checksum match for EVERY non-git file.
+      2. CORPUS_MANIFEST.json integrity & exact match against disk.
+      3. SECRET_SCRUB_RECEIPT.json integrity & independent re-scan (`0` live secrets).
+      4. Strict `< 95 MiB` per-file limit and zero forbidden dirs/binaries/symlinks.
+      5. Valid JSON/JSONL across `swarm/` and `transcripts/`.
+    """
+    root = corpus_root.resolve()
+    rules = build_scrub_rules()
+
+    manifest_path = root / "CORPUS_MANIFEST.json"
+    receipt_path = root / "SECRET_SCRUB_RECEIPT.json"
+    sums_path = root / "SHA256SUMS"
+    for req_p in (manifest_path, receipt_path, sums_path, root / "README.md"):
+        require_ok(req_p.is_file(), "MISSING_REQUIRED_ROOT_FILE", f"missing {req_p.name}")
+
+    manifest = validate_json_bytes(manifest_path.read_bytes(), "CORPUS_MANIFEST.json")
+    receipt = validate_json_bytes(receipt_path.read_bytes(), "SECRET_SCRUB_RECEIPT.json")
+    require_ok(manifest.get("schema") == SCHEMA_VERSION, "BAD_MANIFEST_SCHEMA", "unexpected manifest schema")
+    require_ok(receipt.get("schema") == SCRUB_RECEIPT_SCHEMA, "BAD_RECEIPT_SCHEMA", "unexpected receipt schema")
+    require_ok(
+        manifest.get("secret_scrub_receipt_sha256") == sha256_file(receipt_path),
+        "RECEIPT_SHA_MISMATCH",
+        "SECRET_SCRUB_RECEIPT.json SHA-256 does not match CORPUS_MANIFEST.json",
+    )
+
+    # Walk actual files on disk (excluding .git)
+    disk_files: list[str] = []
+    for cur, dirs, files in os.walk(root):
+        cp = Path(cur)
+        if cp == root and ".git" in dirs:
+            dirs.remove(".git")
+        for d in sorted(dirs):
+            require_ok(
+                d not in EXCLUDED_DIR_NAMES and not d.startswith("intake-"),
+                "FORBIDDEN_DIR_IN_CORPUS",
+                f"forbidden dir {(cp / d).relative_to(root)}",
+            )
+        for fn in sorted(files):
+            fp = cp / fn
+            st = fp.lstat()
+            require_ok(stat.S_ISREG(st.st_mode), "NON_REGULAR_FILE", f"non-regular file {fp.relative_to(root)}")
+            require_ok(
+                not fn.endswith(EXCLUDED_FILE_SUFFIXES),
+                "FORBIDDEN_FILE_SUFFIX",
+                f"forbidden file {fp.relative_to(root)}",
+            )
+            disk_files.append(fp.relative_to(root).as_posix())
+    disk_files.sort()
+
+    # Parse SHA256SUMS
+    sums_map: dict[str, str] = {}
+    for lineno, line in enumerate(sums_path.read_text(encoding="utf-8").splitlines(), start=1):
+        require_ok(len(line) > 66 and line[64:66] == "  ", "BAD_SHA256SUMS_LINE", f"line {lineno}")
+        digest = line[:64]
+        rel = line[66:]
+        require_ok(rel not in sums_map, "DUPLICATE_SHA256SUMS_ENTRY", f"duplicate entry {rel}")
+        sums_map[rel] = digest
+
+    expected_sums_files = sorted(f for f in disk_files if f != "SHA256SUMS")
+    require_ok(
+        sorted(sums_map.keys()) == expected_sums_files,
+        "SHA256SUMS_COVERAGE_MISMATCH",
+        f"disk={len(expected_sums_files)} vs SHA256SUMS={len(sums_map)}",
+    )
+
+    # Verify manifest file table matches disk
+    manifest_map = {e["path"]: e for e in manifest["files"]}
+    expected_manifest_files = sorted(f for f in disk_files if f not in ("SHA256SUMS", "CORPUS_MANIFEST.json"))
+    require_ok(
+        sorted(manifest_map.keys()) == expected_manifest_files,
+        "MANIFEST_COVERAGE_MISMATCH",
+        f"disk={len(expected_manifest_files)} vs manifest={len(manifest_map)}",
+    )
+
+    max_bytes = 0
+    max_path = ""
+    total_bytes = 0
+    for rel in disk_files:
+        fp = root / rel
+        data = fp.read_bytes()
+        sz = len(data)
+        total_bytes += sz
+        if sz > max_bytes:
+            max_bytes = sz
+            max_path = rel
+        require_ok(sz < HARD_MAX_FILE_BYTES, "FILE_TOO_LARGE", f"{rel} size {sz} >= {HARD_MAX_FILE_BYTES}")
+        require_ok(not is_elf_bytes(data), "ELF_BINARY_PRESENT", f"ELF binary in corpus: {rel}")
+
+        if rel != "SHA256SUMS":
+            digest = sha256_bytes(data)
+            require_ok(sums_map[rel] == digest, "SHA256_MISMATCH", f"checksum mismatch on {rel}")
+            if rel != "CORPUS_MANIFEST.json":
+                me = manifest_map[rel]
+                require_ok(me["sha256"] == digest and me["size_bytes"] == sz, "MANIFEST_ENTRY_MISMATCH", rel)
+
+        hits = independent_post_scrub_scan(data, rules)
+        require_ok(len(hits) == 0, "LIVE_SECRET_DETECTED", f"{rel}: {sorted(set(hits))}")
+
+        if rel.startswith(("swarm/", "transcripts/")):
+            if rel.endswith(".jsonl"):
+                validate_jsonl_bytes(data, rel)
+            elif rel.endswith(".json"):
+                validate_json_bytes(data, rel)
+
+    return {
+        "valid": True,
+        "stage": manifest["stage"],
+        "swarm_cutoff_seq": manifest["swarm_cutoff_seq"],
+        "total_files_verified": len(disk_files),
+        "total_uncompressed_bytes": total_bytes,
+        "max_single_file_bytes": max_bytes,
+        "max_single_file_path": max_path,
+        "live_secrets_remaining": 0,
+        "recorded_redactions": receipt["total_redactions"],
+    }
+
+
+def run_self_test() -> dict[str, Any]:
+    """Deterministic unit self-test for secret scrubbing, JSONL safety, and newline sharding."""
+    rules = build_scrub_rules()
+    fake_ghp = b"gh" + b"p_" + b"A1B2C3D4E5F6G7H8I9J0K1L2M3"
+    fake_akia = b"AK" + b"IA" + b"1234567890ABCDEF"
+    fake_pem = b"-----" + b"BEGIN RSA PRIVATE " + b"KEY-----"
+    fake_sk = b"sk" + b"-proj-AbCdEfGhIjKlMnOpQrStUvWx"
+    fake_bearer = b"Bea" + b"rer " + b"secretTokenValue987654"
+    benign_bearer = b"Bea" + b"rer verification"
+    benign_env = b"OPENAI_API_" + b"KEY=your_openai_key_here"
+    live_env = b"OPENAI_API_" + b"KEY=" + b"realSecretKeyValue987654"
+
+    sample_obj = {
+        "msg": (
+            f"tokens: {fake_ghp.decode()} {fake_akia.decode()} {fake_pem.decode()} "
+            f"{fake_sk.decode()} {fake_bearer.decode()} | prose: {benign_bearer.decode()} | "
+            f"{benign_env.decode()} | {live_env.decode()}"
+        )
+    }
+    raw = (json.dumps(sample_obj) + "\n").encode("utf-8")
+    scrubbed, red, ben = scrub_bytes(raw, rules)
+
+    # Scrubbed JSONL must still parse cleanly and contain zero live secret matches
+    validate_jsonl_bytes(scrubbed, "<self-test>")
+    post_hits = independent_post_scrub_scan(scrubbed, rules)
+    require_ok(len(post_hits) == 0, "SELF_TEST_POST_HITS", f"remaining hits: {post_hits}")
+    require_ok(benign_bearer in scrubbed, "SELF_TEST_PROSE_DAMAGED", "benign prose was altered")
+    require_ok(benign_env in scrubbed, "SELF_TEST_PLACEHOLDER_DAMAGED", "benign placeholder was altered")
+    for tok in (fake_ghp, fake_akia, fake_pem, fake_sk, b"secretTokenValue987654", b"realSecretKeyValue987654"):
+        require_ok(tok not in scrubbed, "SELF_TEST_TOKEN_LEAKED", "synthetic secret survived scrub")
+
+    # Idempotency check
+    scrubbed2, red2, _ = scrub_bytes(scrubbed, rules)
+    require_ok(scrubbed2 == scrubbed and sum(red2.values()) == 0, "SELF_TEST_NOT_IDEMPOTENT", "scrub not idempotent")
+
+    # Sharding test
+    blob = b"".join(f"line-{i:04d}\n".encode("ascii") for i in range(50))
+    parts = split_bytes_on_newlines(blob, 120)
+    require_ok(len(parts) > 1 and b"".join(parts) == blob, "SELF_TEST_SHARD_FAIL", "sharding loss")
+    require_ok(all(p.endswith(b"\n") for p in parts), "SELF_TEST_SHARD_SPLIT_LINE", "shard split mid-line")
+
+    return {
+        "self_test": "PASS",
+        "redactions_tested": red,
+        "benign_preserved": ben,
+        "shard_parts": len(parts),
+    }
+
+
+def _default_home() -> Path:
+    return Path.home()
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    home = _default_home()
+    default_repo = Path(__file__).resolve().parent.parent
+    parser = argparse.ArgumentParser(description="Compile or verify Foundation-0/aletheia-corpus")
+    parser.add_argument("--corpus-root", type=Path, default=default_repo)
+    parser.add_argument("--brain-root", type=Path, default=home / ".gemini" / "antigravity-cli" / "brain")
+    parser.add_argument("--expedition-root", type=Path, default=home / "Projects" / "expedition")
+    parser.add_argument(
+        "--plugin-root",
+        type=Path,
+        default=home / ".gemini" / "config" / "plugins" / "aletheia-research",
+    )
+    parser.add_argument(
+        "--extra-agent",
+        action="append",
+        default=[],
+        help="Optional extra agent transcript in name:conversation_id format",
+    )
+    parser.add_argument(
+        "--include-torus",
+        action="store_true",
+        help="Fold track-s19a..track-s19d into torus-knot-analysis/",
+    )
+    parser.add_argument(
+        "--stage-label",
+        type=str,
+        default=None,
+        help="Optional explicit stage label (e.g. stage2-dryrun or final)",
+    )
+    parser.add_argument("--verify-only", action="store_true", help="Verify compiled corpus without modifying files")
+    parser.add_argument("--self-test", action="store_true", help="Run deterministic scrubber/sharder self-test")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    try:
+        if args.self_test:
+            res = run_self_test()
+            print(json.dumps(res, indent=2, sort_keys=True))
+            return 0
+        if args.verify_only:
+            res = verify_compiled_corpus(args.corpus_root)
+            print(json.dumps(res, indent=2, sort_keys=True))
+            return 0
+
+        agents = list(CORE_AGENTS)
+        seen_names = {n for n, _ in agents}
+        for spec in args.extra_agent:
+            require_ok(":" in spec, "BAD_EXTRA_AGENT", f"expected name:cid, got {spec!r}")
+            name, cid = spec.split(":", 1)
+            require_ok(name not in seen_names, "DUPLICATE_AGENT", f"duplicate agent {name!r}")
+            agents.append((name, cid))
+            seen_names.add(name)
+
+        builder = CorpusBuilder(
+            corpus_root=args.corpus_root,
+            brain_root=args.brain_root,
+            expedition_root=args.expedition_root,
+            plugin_root=args.plugin_root,
+            agents=agents,
+            include_torus=args.include_torus,
+            stage_label=args.stage_label,
+        )
+        res = builder.build()
+        print(json.dumps(res, indent=2, sort_keys=True))
+        return 0
+    except CorpusCompileError as exc:
+        sys.stderr.write(f"ERROR [{exc.code}]: {exc.message}\n")
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

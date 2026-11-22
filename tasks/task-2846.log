@@ -1,0 +1,50 @@
+# Verdict: PARTIAL/FRAGILE
+
+The exact maths holds up: the E8 decoder, the R_eff values and the roofline rationals all checked out. The trust layer does not. A certificate claiming a live repo recount can be produced without running git, the package changed while I was auditing it, and the latest snapshot fails its own test suite.
+
+## Receipts
+**Package changed mid-audit.** At 05:39:50 and 05:40:11 something other than me edited the oracle and the audit runner. I wrote nothing.
+
+| File | sha256 at start | sha256 at end |
+|---|---|---|
+| siliquant_bridge_oracle.py | `48ee9c22…b4b2454` | `164f36b9…e89cc39` |
+| siliquant_bridge_audit.py | `8fe16434…f45b4d` | `27cb6500…6b871` |
+| test_siliquant_bridge_r5.py | `ab8cddba…1561195` | unchanged |
+| siliquant_bridge_certificate.json | `28b27e6a…214f4181` | unchanged |
+| SILIQUANT_BRIDGE_REPORT.md | `f2bc2701…6f283f3` | unchanged |
+
+- **Tests, `-I -O -B -W error`:**
+  - Original snapshot: 6 tests passed, printed `ALL_AUDIT103_SILIQUANT_BRIDGE_TESTS_PASSED`.
+  - New snapshot: **FAILED**. 4 tests ran, 1 error: `PROVENANCE_MISMATCH` in the live-repo test.
+- **Standalone parity:** the plain (`-I -B`), `-O` and `-OO -W error` modes all give rc 0 and byte-identical output (7758 bytes, sha `7417e4bc…`), with or without `--standalone`. **`--json` is not a real flag**: argparse exits with code 2 in every mode.
+- **Static checks:** no float literals in the oracle or the audit runner; the only ones are deliberate negative tests. Every true division is on a `Fraction`. No `assert` statements and no `/home/` or username leaks in any file. The committed certificate's self-hash checks out and it contains no JSON floats.
+
+## Branchless E8 decoder: holds
+- **No branches:** the AST of the decoder core contains no `if`, ternary, `while`, `and`/`or` or comparisons. Loops have fixed counts.
+- **Exact against brute force:** 17,332 vectors, 0 mismatches in distance, recomputed distance or E8 membership. This covered:
+  - all 3^8 tie-heavy grids at shifts 2 and 3;
+  - ±2²⁴ extremes and half-step ties at every shift from 2 to 16;
+  - 4,000 random vectors.
+- **Bounds:** 2²⁴+1 is rejected, and so is shift 17. Intermediate values peak at 52 bits, so the `>>60` sign masks are safe in Python.
+- **Fragile claim:** the "suitable for SIMD/Pallas lowering" claim needs int64 lanes. On int32 lanes `>>60` is undefined and the squared distances overflow.
+- **Overclaim:** "Exhaustive" applies only to the 512 candidates checked per vector. The audit itself runs 48 vectors.
+
+## Counterexamples
+1. **A forged "live" certificate passes (critical).** The new `diag_source` field is just a string the caller supplies. Passing the standalone fixture with `diag_source='live_git_inspection'` to `certify_siliquant_bridge_audit_exact('live_repo_recount', True, …)` gives `AUDITED_SILIQUANT_FORCE_MULTIPLIER_BRIDGES` with `live_repo_recounted: true`, and no git call happens. The certificate's "re-derivation" re-reads its own input, so it is circular. The original code had the same hole without needing the extra field.
+2. **Made-up commit SHAs are accepted.** `main_commit='0123456789abcdef0123456789abcdef01234567'` passes. Only the format is checked, never whether the commit exists.
+3. **The committed certificate is stale.** It has no `diag_source`, and current code rejects its diagnostics with `INVALID_DIAG`. It cannot be regenerated from the current package.
+4. **The design.out check can be fooled:**
+   - Original code matched by substring, so `EBG128:b560s16||||10.06099` passed.
+   - New code still accepts a file containing both a stale row and a fixed row for the same label, with junk in columns 2–4 and extra columns: `EBG128:b560s16|STALE|x|x|9, 0.0609|EXTRA` → `True`.
+5. **Roofline keys can be silently overridden.** Names are stripped after the required-key check, so `formats={**FORMAT_BPW, 'Q4_K_M ': 5}` replaces Q4_K_M with 5/1 and still reports `passed: True`. `' FP16': 1` does the same to FP16.
+6. **The al-Bīrūnī "exact amplification" holds only for the fixture.** With `w=(10,-9,1)` the ratio is 21/2 but κ is 10. The equality only appears because both fixtures have Σ|w| = 21.
+7. **R_eff (original snapshot):** `[[1,0],[0,0]]` falsely raised `SINGULAR_MATRIX`, although R_eff is 1. This is fixed in the new snapshot, which returns 1.
+8. **The live path differs from what the report says:**
+   - The report says 38 `lattice/` tests pass, but the verifier never runs `lattice/`.
+   - It runs the repo's scripts without `-I`.
+   - `git worktree add` writes to `.git/worktrees`, so the run is not strictly read-only.
+9. **`Gemma-4-E4B = 4,000,000,000` is a round placeholder, not an exact count.** The other three parameter counts match published figures.
+
+**Verified correct:** independent pseudo-inverse checks give R_eff = 3/5, 61/327 and 73/336. The MST weights are [5]×5 for both matrices. Roofline values such as 364 tok/s and 23/32 are exact, and the 819 GB/s HBM figure matches the published TPU v5e spec.
+
+Whatever is editing the package needs to stop before any audit result can be pinned to a hash. The changes look aimed at these exact issues: provenance, design.out parsing and R_eff connectivity.

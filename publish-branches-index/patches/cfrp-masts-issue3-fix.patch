@@ -1,0 +1,191 @@
+diff --git a/tests/test_verify_o_mode.py b/tests/test_verify_o_mode.py
+new file mode 100644
+index 0000000..7706a0a
+--- /dev/null
++++ b/tests/test_verify_o_mode.py
+@@ -0,0 +1,121 @@
++#!/usr/bin/env python3
++"""Regression tests proving verify.py fails closed under python3 -O (Issue #3)."""
++
++from __future__ import annotations
++
++import json
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++
++
++def _copy_repo(dst: Path) -> Path:
++    work = dst / "repo"
++    shutil.copytree(ROOT, work, ignore=shutil.ignore_patterns(".git", "__pycache__"))
++    return work
++
++
++class VerifyOptimizedModeTests(unittest.TestCase):
++    def test_clean_tree_passes_all_isolated_modes(self) -> None:
++        for flags in (["-I", "-B"], ["-I", "-O", "-B"], ["-I", "-B", "-W", "error"]):
++            proc = subprocess.run(
++                [sys.executable, *flags, "verify.py"],
++                cwd=ROOT,
++                text=True,
++                capture_output=True,
++                check=False,
++            )
++            self.assertEqual(proc.returncode, 0, msg=f"flags={flags} stderr={proc.stderr}")
++            self.assertIn("[PASS]", proc.stdout)
++
++    def test_lowered_modulus_fails_closed_under_standard_and_O_write(self) -> None:
++        """Issue #3 reproducer: 562.4 -> 150.0 GPa must fail and never overwrite certificate.json."""
++        old = "evaluate_incentre_mast(5.0, 0.25, 0.025, 562.4,"
++        new = "evaluate_incentre_mast(5.0, 0.25, 0.025, 150.0,"
++        for mode in ([], ["-O"]):
++            with tempfile.TemporaryDirectory() as td:
++                work = _copy_repo(Path(td))
++                verify_py = work / "verify.py"
++                cert_json = work / "results" / "certificate.json"
++                original_cert_bytes = cert_json.read_bytes()
++
++                src = verify_py.read_text(encoding="utf-8")
++                self.assertIn(old, src)
++                verify_py.write_text(src.replace(old, new, 1), encoding="utf-8")
++
++                for extra_args in ([], ["--write"], []):
++                    proc = subprocess.run(
++                        [sys.executable, "-I", *mode, "-B", "verify.py", *extra_args],
++                        cwd=work,
++                        text=True,
++                        capture_output=True,
++                        check=False,
++                    )
++                    self.assertNotEqual(
++                        proc.returncode,
++                        0,
++                        msg=f"mode={mode} args={extra_args} unexpectedly passed: {proc.stdout}",
++                    )
++                    self.assertIn("CheckFailure", proc.stderr)
++
++                self.assertEqual(cert_json.read_bytes(), original_cert_bytes)
++                cert = json.loads(cert_json.read_text(encoding="utf-8"))
++                self.assertEqual(
++                    cert["space_boom_5m_benchmark"]["specific_EI_gain_vs_ti_octet_x"],
++                    14.02,
++                )
++
++    def test_remaining_four_guards_fail_closed_under_O_write(self) -> None:
++        """Each of the other four former bare asserts must also fail closed under python3 -O --write."""
++        mutations = [
++            (
++                "thermal_drift",
++                "evaluate_incentre_mast(5.0, 0.25, 0.025, 562.4, 1800.0, -0.6,",
++                "evaluate_incentre_mast(5.0, 0.25, 0.025, 562.4, 1800.0, -5.0,",
++            ),
++            (
++                "compaction_ratio",
++                'compaction_ratio = phi_stowed_fcc / phi_deployed',
++                'compaction_ratio = 2.0',
++            ),
++            (
++                "pretension_buckling",
++                "T_pre_min_N = 50.0 / (2.0 * math.sqrt(2.0))",
++                "T_pre_min_N = P_cr_local_strut_N",
++            ),
++            (
++                "must_fail_control",
++                'k13_boom["tubular_buckling_gain"] > 4.5',
++                'k13_boom["tubular_buckling_gain"] > 100.0',
++            ),
++        ]
++        for label, old, new in mutations:
++            with self.subTest(guard=label), tempfile.TemporaryDirectory() as td:
++                work = _copy_repo(Path(td))
++                verify_py = work / "verify.py"
++                cert_json = work / "results" / "certificate.json"
++                original_cert_bytes = cert_json.read_bytes()
++
++                src = verify_py.read_text(encoding="utf-8")
++                self.assertIn(old, src)
++                verify_py.write_text(src.replace(old, new, 1), encoding="utf-8")
++
++                proc = subprocess.run(
++                    [sys.executable, "-I", "-O", "-B", "verify.py", "--write"],
++                    cwd=work,
++                    text=True,
++                    capture_output=True,
++                    check=False,
++                )
++                self.assertNotEqual(proc.returncode, 0, msg=f"guard={label} passed under -O --write")
++                self.assertIn("CheckFailure", proc.stderr)
++                self.assertEqual(cert_json.read_bytes(), original_cert_bytes)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/verify.py b/verify.py
+index f1f6668..c94a06f 100644
+--- a/verify.py
++++ b/verify.py
+@@ -14,6 +14,15 @@ ROOT = Path(__file__).resolve().parent
+ CERT_PATH = ROOT / "results" / "certificate.json"
+ 
+ 
++class CheckFailure(RuntimeError):
++    """A failed verification check, raised explicitly so python3 -O cannot strip it."""
++
++
++def require(ok: bool, message: str) -> None:
++    if not ok:
++        raise CheckFailure(message)
++
++
+ def evaluate_incentre_mast(
+     span_m: float,
+     bay_width_m: float,
+@@ -116,9 +125,18 @@ def run_verification() -> dict[str, Any]:
+ 
+     specific_EI_k13 = k13_boom["EI_Nm2"] / k13_boom["structural_mass_kg"]
+     specific_EI_ti = ti_boom["EI_Nm2"] / ti_boom["structural_mass_kg"]
+-    assert specific_EI_k13 > 10.0 * specific_EI_ti
+-    assert k13_boom["thermal_drift_100K_mm"] < al_boom["thermal_drift_100K_mm"] / 30.0
+-    assert abs(k13_boom["volumetric_compaction_ratio"] - 3.3166) < 1e-3
++    require(
++        specific_EI_k13 > 10.0 * specific_EI_ti,
++        f"K13 specific EI gain ({specific_EI_k13 / specific_EI_ti:.2f}x) does not exceed 10.0x",
++    )
++    require(
++        k13_boom["thermal_drift_100K_mm"] < al_boom["thermal_drift_100K_mm"] / 30.0,
++        f"K13 thermal drift ({k13_boom['thermal_drift_100K_mm']} mm) does not beat Al/30",
++    )
++    require(
++        abs(k13_boom["volumetric_compaction_ratio"] - 3.3166) < 1e-3,
++        f"K13 volumetric compaction ratio ({k13_boom['volumetric_compaction_ratio']}) drifted from 3.3166",
++    )
+ 
+     L_cell = 0.25
+     R_inc = math.sqrt(2.0) - 1.0
+@@ -130,7 +148,10 @@ def run_verification() -> dict[str, Any]:
+     P_cr_local_strut_N = (math.pi**2 * (562.4e9) * I_tube) / (L_strut**2)
+     T_pre_min_N = 50.0 / (2.0 * math.sqrt(2.0))
+     eps_pre_min = T_pre_min_N / (562.4e9 * A_cable)
+-    assert 3.0 * T_pre_min_N < 0.20 * P_cr_local_strut_N
++    require(
++        3.0 * T_pre_min_N < 0.20 * P_cr_local_strut_N,
++        f"3x pretension ({3.0 * T_pre_min_N:.3f} N) exceeds 20% of local tube buckling ({0.20 * P_cr_local_strut_N:.2f} N)",
++    )
+ 
+     controls = [
+         {"control": "unbraced_mast_carries_cantilever_shear_without_pore_cables", "rejected": unbraced_boom["GA_N"] == 0.0 and unbraced_boom["tip_deflection_mm"] == -1.0},
+@@ -139,7 +160,8 @@ def run_verification() -> dict[str, Any]:
+         {"control": "solid_rod_matches_hollow_tube_eta08_buckling", "rejected": k13_boom["tubular_buckling_gain"] > 4.5},
+         {"control": "fixed_metal_octet_matches_incentre_folding_compaction", "rejected": k13_boom["volumetric_compaction_ratio"] > 3.3 * ti_boom["volumetric_compaction_ratio"]},
+     ]
+-    assert all(c["rejected"] for c in controls)
++    failed_controls = [c["control"] for c in controls if not c["rejected"]]
++    require(not failed_controls, f"must-fail controls did not reject: {failed_controls}")
+ 
+     return {
+         "repository": "aska-physical/cfrp-masts",

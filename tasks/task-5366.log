@@ -1,0 +1,187 @@
+=== 1. Locate SILIQUANT_AUDIT116R docs & reviews ===
+PR_SILIQUANT_AUDIT116R_BODY.md -> ['/home/shahid/Projects/expedition/symbiosis/stream/reviews/PR_SILIQUANT_AUDIT116R_BODY.md', '/home/shahid/Projects/expedition/publish/aletheia-corpus/expedition/symbiosis/stream/reviews/PR_SILIQUANT_AUDIT116R_BODY.md']
+SILIQUANT_25_AUDIT116R_FOLLOWUP.md -> ['/home/shahid/Projects/expedition/symbiosis/stream/reviews/SILIQUANT_25_AUDIT116R_FOLLOWUP.md', '/home/shahid/Projects/expedition/publish/aletheia-corpus/expedition/symbiosis/stream/reviews/SILIQUANT_25_AUDIT116R_FOLLOWUP.md']
+SILIQUANT_PR38_REVIEW.md -> []
+=== 2. weft-loom#47 full files + body + timeline ===
+HEAD: fa18023ec849938282996f60d275f6a25ce08ac2 BRANCH: proposal/parallel-sampling UPDATED: 2026-11-22T19:38:42Z
+BODY:
+ A proposal, not approved. It builds the first of the three ways forward after the pilot's no-go on run time: sending several sampling calls at once. It is stacked on the record's branch so it can be read and reviewed on its own. See #45 for the pilot result and the choice.
+
+## What it changes
+
+- **A window.** The plan gains a window size. Up to that many sampling calls are in flight at once, sent in puzzle order, and each reply is handed back in order. The proposed size is 8. A window of 1 is today's behaviour, row for row in the spend ledger, and keeps the first pilot's plan fingerprint.
+- **Nothing in the locked harness.** The puzzle generator, the checker, the evaluation loop and the registry of decisions are untouched, and the harness hash is unchanged.
+- **How time is measured.** The pilot now times each evaluation as a whole and divides by its calls.
+
+## Spend with calls in flight
+
+- Every call is reserved in the ledger before it is sent, so the ceiling check counts all calls in flight.
+- After any error, calls already sent are awaited and settled before the error is raised.
+- A process killed with calls in flight leaves their reservations in the ledger. A restart counts them as spent.
+- With a window above 1 the client library's own retries are switched off for sampling. A retried call would be billed again where the meter cannot see it, and a window would multiply that.
+- What can still overshoot: replies that return more tokens than asked. With a window, up to that many can arrive before the run stops.
+
+## What a second pilot would need and show
+
+- A new run id and a new approval from the owner, because the plan fingerprint changes. Planned cost 0.1024 dollars against the same ceiling of 0.50.
+- The same checks as the first pilot.
+- One more: the untrained model is sampled on the 100 pilot puzzles with the window and one call at a time. The first pilot's committed replies are a third reference at no cost. The three counts say whether the window changes anything, or whether the service's greedy replies simply vary from call to call.
+
+## Checks
+
+Each under `-I -B`, `-I -O -B` and `-I -B -W error`:
+
+```
+python3 -I -B -m unittest discover -s tests     625 tests pass (10 skipped without the service library and tokenizer package)
+python3 -I -B dryrun.py                         46 checks, 0 failed
+python3 -I -B pilot/summarize.py                still reproduces the first pilot's summary
+```
+
+`mutate.py` holds 538 guard removals. The 284 on changed files were rerun and each is caught.
+
+The tests include a real process killed with four calls in flight and restarted, replies arriving in random order, a failure in the middle of a window, and every reply in a window oversize.
+
+## Review so far, and limits
+
+One independent review, with fixes for all its findings: the retry risk above, an overshoot bound that was stated too low, wrong text about interrupts, and an equality check that could not tell the window from the service. The fixes have not been reviewed by a second agent.
+
+Not known before a real run: whether the service takes 8 calls at once for this account without slowing them, and so whether the run time falls under the 12 hour limit. With retries off, one transient service error stops the run.
+
+The other two ways forward need no code: accept about 16 hours, or shrink the held-out sets and lose power.
+
+> Automated posting by agentic team with human oversight.
+
+FILES:
+  experiments/repair-signal-train-2026-11-21/PREREG.md +79/-0
+  experiments/repair-signal-train-2026-11-21/README.md +100/-13
+  experiments/repair-signal-train-2026-11-21/checks/tinker_api_check.py +121/-2
+  experiments/repair-signal-train-2026-11-21/cost.py +29/-7
+  experiments/repair-signal-train-2026-11-21/data/cost-rule.txt +13/-1
+  experiments/repair-signal-train-2026-11-21/data/cost-tokenizer.txt +13/-1
+  experiments/repair-signal-train-2026-11-21/data/dryrun.txt +1/-1
+  experiments/repair-signal-train-2026-11-21/data/tinker-api-check.txt +28/-12
+  experiments/repair-signal-train-2026-11-21/driver.py +140/-32
+  experiments/repair-signal-train-2026-11-21/fakes.py +92/-0
+  experiments/repair-signal-train-2026-11-21/mutate.py +99/-7
+  experiments/repair-signal-train-2026-11-21/pilot_cli.py +125/-26
+  experiments/repair-signal-train-2026-11-21/tests/_window_child.py +36/-0
+  experiments/repair-signal-train-2026-11-21/tests/test_driver.py +307/-4
+  experiments/repair-signal-train-2026-11-21/tests/test_pilot_cli.py +317/-31
+  experiments/repair-signal-train-2026-11-21/tests/test_window.py +743/-0
+  experiments/repair-signal-train-2026-11-21/tinker_backend.py +217/-5
+TIMELINE:
+ committed			
+committed			
+labeled	2026-11-22T19:38:42Z	github-actions[bot]
+ISSUE #45 COMMENTS:
+ 2026-11-22T04:30:27Z	orda-aska	2205	https://github.com/Moissanite-Labs/weft-loom/issues/45#issuecomment-7074215532
+2026-11-22T08:24:33Z	orda-aska	770	https://github.com/Moissanite-Labs/weft-loom/issues/45#issuecomment-7076499929
+2026-11-22T08:35:10Z	orda-aska	2960	https://github.com/Moissanite-Labs/weft-loom/issues/45#issuecomment-7076609025
+2026-11-22T15:00:21Z	orda-aska	1304	https://github.com/Moissanite-Labs/weft-loom/issues/45#issuecomment-7080968495
+2026-11-22T19:38:56Z	orda-aska	1273	https://github.com/Moissanite-Labs/weft-loom/issues/45#issuecomment-7084568570
+=== 3. task-5320.log lines 3620-3725 ===
+L3621: [PASS-SUT-ACCEPT] math/f16_zero/boundary
+L3622:     exact frob_scaled=0 spec_scaled=0 radix=2^96
+L3623: [PASS-SUT-ACCEPT] math/f32_zero/boundary
+L3624:     exact frob_scaled=0 spec_scaled=0 radix=2^596
+L3625: [PASS-SUT-ACCEPT] math/f16_subnormal/boundary :: AdapterFileCertificateReport(adapter_sha256='cec7e8834ec3243e122cd5097671ba122dcaeb8bb46d83c490c3fb7ec385486c', layer_count=1, lora_rank=1, frobenius_sq_num=921377545122446619199598286374089084696513969828232526459034741270904336521520715841339532514076847544303802497745079321233052888165232576308943909041185557531590656, frobenius_sq_shift=596, elapsed_ns=59151)
+L3626: [PASS-SUT-REJECT] math/f16_subnormal/frob-1LSB :: GGUF adapter squared Frobenius norm exceeds certificate frobenius_sq_scaled for mde:redteam
+L3627: [PASS-SUT-ACCEPT] math/f32_subnormal/boundary :: AdapterFileCertificateReport(adapter_sha256='18a2bce9a623ec59a38f3b496eb56d491287e6cf5edff6bf2e2440b73d6440aa', layer_count=1, lora_rank=1, frobenius_sq_num=509258994083621521567111422102344540262867098416484062659035112338595324940834176545849344, frobenius_sq_shift=596, elapsed_ns=57011)
+L3628: [PASS-SUT-REJECT] math/f32_subnormal/frob-1LSB :: GGUF adapter squared Frobenius norm exceeds certificate frobenius_sq_scaled for mde:redteam
+L3629: [PASS-SUT-ACCEPT] math/mixed_f16a_f32b/boundary :: AdapterFileCertificateReport(adapter_sha256='3f1dc73b10e1670cee4231abfb3ab93caf14246b441c989953d6dc0987ba3488', layer_count=1, lora_rank=2, frobenius_sq_num=583525626873889634790807355831569536861125251409092689061889311987748051604940208087458803758186471071777827804714173478774318119979780902671591773547276143492978691103337276768256, frobenius_sq_shift=596, elapsed_ns=131842)
+L3630: [PASS-SUT-REJECT] math/mixed_f16a_f32b/frob-1LSB :: GGUF adapter squared Frobenius norm exceeds certificate frobenius_sq_scaled for mde:redteam
+L3631: 
+L3632: ===== GGUF v3 PARSER RED-TEAM =====
+L3633: [PASS] bad_magic :: CERTERR: invalid GGUF magic: b'NOPE'
+L3634: [PASS] bad_version_2 :: CERTERR: unsupported GGUF version: 2
+L3635: [PASS] bad_version_4 :: CERTERR: unsupported GGUF version: 4
+L3636: [PASS] truncated_header_0 :: CERTERR: truncated GGUF header
+L3637: [PASS] truncated_header_23 :: CERTERR: truncated GGUF header
+L3638: [PASS] truncated_kv_keylen :: CERTERR: truncated GGUF string length
+L3639: [PASS] truncated_kv_key :: CERTERR: truncated GGUF string payload
+L3640: [PASS] bad_utf8_key :: CERTERR: invalid UTF-8 in GGUF string: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte
+L3641: [PASS] truncated_vtype :: CERTERR: truncated GGUF metadata value type for 'k'
+L3642: [PASS] bad_vtype :: CERTERR: unsupported GGUF metadata value type: 13
+L3643: [PASS] truncated_scalar :: CERTERR: truncated GGUF metadata scalar value
+L3644: [PASS] truncated_array_hdr :: CERTERR: truncated GGUF array header
+L3645: [PASS] bad_array_elem :: CERTERR: unsupported GGUF array element type: 99
+L3646: [PASS] huge_array_scalar_count :: CERTERR: truncated GGUF scalar array payload
+L3647: [PASS] truncated_array_payload :: CERTERR: truncated GGUF scalar array payload
+L3648: [PASS] duplicate_kv :: CERTERR: duplicate GGUF metadata key: 'adapter.lora.alpha'
+L3649: [PASS] duplicate_tensor :: CERTERR: duplicate GGUF tensor name: 'blk.0.w.lora_a'
+L3650: [PASS-SUT-ACCEPT] depth7_valid_accept :: AdapterFileCertificateReport(adapter_sha256='7c7914d6a03922074b82465763b0e4d5653d2546aafb9f0dfddbe0bc385d7cf1', layer_count=1, lora_rank=1, frobenius_sq_num=259344723055062059907025491480697571938277889515152306249728583105665800713306759149981690559193987143012367913206299323899696942213235956742929677132122730441323862712594345230336, frobenius_sq_shift=596, elapsed_ns=106872)
+L3651: [PASS] depth8_reject :: CERTERR: GGUF metadata array nesting depth exceeded
+L3652: [PASS] depth9_reject :: CERTERR: GGUF metadata array nesting depth exceeded
+L3653: [PASS] depth32_reject :: CERTERR: GGUF metadata array nesting depth exceeded
+L3654: [FAIL] huge_dims_2^32x2^32 :: CERTERR: LoRA rank mismatch for 'blk.0.w': B cols (1) != A rows (4294967296)
+L3655: [PASS] huge_dims_2^64-1 :: CERTERR: truncated F16 tensor payload for 'blk.0.w.lora_a'
+L3656: [PASS] huge_rel_offset :: CERTERR: truncated F16 tensor payload for 'blk.0.w.lora_a'
+L3657: [PASS] oob_rel_offset :: CERTERR: truncated F16 tensor payload for 'blk.0.w.lora_a'
+L3658: [OBSERVED-ACCEPT] overlapping_offsets :: AdapterFileCertificateReport(adapter_sha256='7d79af31efebacf571e821c46d49ee32c9366d3ebe011be7cbaa1a0ff4d636d9', layer_count=1, lora_rank=1, frobenius_sq_num=259344723055062059907025491480697571938277889515152306249728583105665800713306759149981690559193987143012367913206299323899696942213235956742929677132122730441323862712594345230336, frobenius_sq_shift=596, elapsed_ns=65781)
+L3659: [PASS] nonfinite_f16_nan :: CERTERR: non-finite F16 weight in GGUF tensor 'blk.0.w.lora_a'
+L3660: [PASS] nonfinite_f16_inf :: CERTERR: non-finite F16 weight in GGUF tensor 'blk.0.w.lora_a'
+L3661: [PASS] nonfinite_f32_nan :: CERTERR: non-finite F32 weight in GGUF tensor 'blk.0.w.lora_a'
+L3662: [PASS] nonfinite_f32_ninf :: CERTERR: non-finite F32 weight in GGUF tensor 'blk.0.w.lora_a'
+L3663: [PASS] alpha32_rank4 :: CERTERR: GGUF adapter.lora.alpha does not equal rank 4 for 'blk.0.w'; non-unit alpha/rank scaling is rejected
+L3664: [PASS] unpaired_a_only :: CERTERR: unpaired .lora_a/.lora_b tensor(s) in GGUF adapter
+L3665: [PASS] rank_mismatch :: CERTERR: LoRA rank mismatch for 'blk.0.w': B cols (2) != A rows (1)
+L3666: [FAIL] ndim1 :: CERTERR: truncated GGUF string payload
+L3667: [PASS] ndim3 :: CERTERR: expected 2D LoRA tensor for '', got ndim=14
+L3668: [PASS] wrong_dtype_q4_0 :: CERTERR: unsupported ggml_type 2 for 'blk.0.w.lora_a'; expected F16 or F32
+L3669: [PASS] non_lora_tensor :: CERTERR: unexpected non-LoRA tensor in GGUF adapter: 'output.weight'
+L3670: [OBSERVED-ACCEPT] extra_trailing_bytes :: AdapterFileCertificateReport(adapter_sha256='7e39553918d88fa841f6a6b6701a0987710a7f64f18d3f761b1745057d0a2d89', layer_count=1, lora_rank=1, frobenius_sq_num=259344723055062059907025491480697571938277889515152306249728583105665800713306759149981690559193987143012367913206299323899696942213235956742929677132122730441323862712594345230336, frobenius_sq_shift=596, elapsed_ns=3610539)
+L3671: [OBSERVED-ACCEPT] undeclared_hidden_tensor_descriptor :: AdapterFileCertificateReport(adapter_sha256='d0de072376e95c607b1a25783f3eef6fb3fb51334ca3c3ca84d23c028cfbbe93', layer_count=1, lora_rank=1, frobenius_sq_num=0, frobenius_sq_shift=596, elapsed_ns=80241)
+L3672: [OBSERVED-ACCEPT] unreferenced_payload_bytes :: AdapterFileCertificateReport(adapter_sha256='434349008fec0cd8e639b385b42ed0c42c58396b05aed85fa0b661d72a187262', layer_count=1, lora_rank=1, frobenius_sq_num=259344723055062059907025491480697571938277889515152306249728583105665800713306759149981690559193987143012367913206299323899696942213235956742929677132122730441323862712594345230336, frobenius_sq_shift=596, elapsed_ns=59371)
+L3673: [PASS] bad_alignment_0 :: CERTERR: invalid GGUF alignment: 0
+L3674: [PASS] bad_alignment_3 :: CERTERR: invalid GGUF alignment: 3
+L3675: [PASS] bad_alignment_48 :: CERTERR: invalid GGUF alignment: 48
+L3676: ---lines---
+L3677: 94 /tmp/warp13-redteam/out.log
+L3678: > build · deepseek-v4.1-flash
+L3679: $ cd /tmp/warp13-redteam && python3 - <<'PY'
+L3680: import sys; sys.path.insert(0,'.')
+L3681: import redteam as r
+L3682: raw = r.build_gguf(r.base_meta(1), [
+L3683:     dict(name="blk.0.w.lora_a", dims=(1,), ggml=r.GGML_F16, payload=r.struct.pack("<e",1)),
+L3684:     dict(name="blk.0.w.lora_b", rows=1, cols=1, ggml=r.GGML_F16, payload=r.struct.pack("<e",1)),
+L3685: ])
+L3686: print(len(raw), raw[:80])
+L3687: # parse manually
+L3688: import struct
+L3689: print(struct.unpack("<4sIQQ", raw[:24]))
+L3690: pos=24
+L3691: def ps(buf,pos):
+L3692:     n=struct.unpack("<Q",buf[pos:pos+8])[0]; pos+=8
+L3693:     return buf[pos:pos+n],pos+n
+L3694: for i in range(4):
+L3695:     k,pos=ps(raw,pos); vt=struct.unpack("<I",raw[pos:pos+4])[0]; pos+=4
+L3696:     if vt==8:
+L3697:         v,pos=ps(raw,pos)
+L3698:     elif vt==4:
+L3699:         v=struct.unpack("<I",raw[pos:pos+4])[0]; pos+=4
+L3700:     elif vt==6:
+L3701:         v=struct.unpack("<f",raw[pos:pos+4])[0]; pos+=4
+L3702:     else: v=None
+L3703:     print('meta',k,vt,v,pos)
+L3704: name,pos=ps(raw,pos); ndim=struct.unpack("<I",raw[pos:pos+4])[0]; pos+=4
+L3705: print('tensor',name,ndim,'pos',pos, 'next bytes', raw[pos:pos+40])
+L3706: PY
+L3707: 354 b'GGUF\x03\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x05\x00\x00\x00\x00\x00\x00\x00\x12\x00\x00\x00\x00\x00\x00\x00adapter.lora.alpha\x06\x00\x00\x00\x00\x00\x80?\x0c\x00\x00\x00\x00\x00\x00\x00adapter.type\x08\x00'
+L3708: (b'GGUF', 3, 2, 5)
+L3709: meta b'adapter.lora.alpha' 6 1.0 58
+L3710: meta b'adapter.type' 8 b'lora' 94
+L3711: meta b'general.architecture' 8 b'qwen2' 139
+L3712: meta b'general.type' 8 b'adapter' 178
+L3713: tensor b'general.alignment' 4 pos 207 next bytes b' \x00\x00\x00\x0e\x00\x00\x00\x00\x00\x00\x00blk.0.w.lora_a\x02\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00'
+L3714: > build · deepseek-v4.1-flash
+L3715: $ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && grep -nE '[0-9]+\.[0-9]+|[0-9]+e[+-]?[0-9]+' src/warp_modeld/gguf_lora_cert.py || echo "no float literals"; grep -n 'math\.' src/warp_modeld/gguf_lora_cert.py || echo "no math module"; grep -nE '\bfloat\b|/ ' src/warp_modeld/gguf_lora_cert.py | head -20
+L3716: no float literals
+L3717: 258:    """Verify GGUF v3 LoRA bytes directly against a FixedRadixCertificate using exact integer math.
+L3718: 458:    """Read a GGUF v3 LoRA file once and verify it against `certificate` in exact integer math."""
+L3719: 245:                val = (piv * s[i][j] - sik * s[j][k]) // prev
+L3720: 266:         and strictly paired `<base>.lora_a` / `<base>.lora_b` layers.
+L3721: 268:         applies unit scaling (`alpha / rank == 1`) and cannot amplify any of
+L3722: 271:      4. Exact squared spectral norm `sigma_max(B_l A_l)^2 <= spectral_norm_sq_scaled / radix_scale`
+L3723: 274:      5. Exact total squared Frobenius norm `sum_l ||B_l A_l||_F^2 <= frobenius_sq_scaled / radix_scale`
+L3724: > build · deepseek-v4.1-flash
+L3725: Error: Transport: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()

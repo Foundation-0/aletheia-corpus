@@ -1,0 +1,1287 @@
+diff --git a/studies/expedition-bounded-controller/BOUNDED_CONTROLLER_REPORT.md b/studies/expedition-bounded-controller/BOUNDED_CONTROLLER_REPORT.md
+index 95343d8..fda1aa3 100644
+--- a/studies/expedition-bounded-controller/BOUNDED_CONTROLLER_REPORT.md
++++ b/studies/expedition-bounded-controller/BOUNDED_CONTROLLER_REPORT.md
+@@ -1,12 +1,12 @@
+ # AUDIT-063R2: Study-Only Zero-Float Reference — Frozen Experiment Contract, 5-Op Bounded Controller, and Redacted Cerebras/Kimi Advisory Boundary
+ 
+ - **Scope & Deduplication Notice (Does NOT Close Issues `#4`, `#5`, or `#6`):** This package is a **study-only zero-float reference implementation** using **synthetic placeholder digests and toy suites** to certify trust-boundary primitives in isolation. Production closures of Issues `#4`, `#5`, and `#6` belong to `@ahrazzle`'s shipped lane PRs (`PR #8`, `PR #10`, and merged `PR #9`), which pin real `Qwen3.5-4B-Q8_0.gguf` / `ml-os` / `weft` artifacts.
+-- **Audit ID:** `AUDIT-063R2` + PR `#13` Review Closure (independently verified; `aletheia v2.0.0` **`141/141` `100.0%`** R5 killed)
++- **Audit ID:** `AUDIT-063R2` + PR `#13` Review Closure + Issue `#29` / PR `#30` Hardening (`aletheia v2.0.0` **`165/165` `100.0%`** R5 killed)
+ - **Oracle Class:** `exact+anchor`
+ - **Honest Novelty Classification:** **`N1`** (zero-dependency pure-stdlib study-reference synthesis uniting `alphaxiv/OpenResearch`'s 385-state monotone `(Phase, Contact)` reconciler lattice + `FROZEN.md` bidirectional contract + affine clock-pair invariance, `aletheia`'s Ring-0 immutable section lock + exact `Fraction` Pythagorean Goodhart Latch + Gate-8 preregistration discipline, and `Moissanite-Labs/warp-drive`'s Stage 1/2/4 trust boundaries; all classical/upstream foundations strictly quarantined under `R6-N0-01`–`R6-N0-08`).
+ - **Interface Classification (Issues `#2` & `#5`):** Explicitly labeled **`project-specific-weight-experiment-harness`** — **NOT** a standardized interoperable W-MCP interface.
+ - **Evidence Boundary Disclosure:**
+-  - All controller lifecycle runs use explicitly marked deterministic fake compiler/runtime adapters (`evidence_scope: "logic_check_fake_runtime"`), synthetic placeholder digests, and a mock Cerebras transport (`transport_mode: "mock_contract"`, `live_credentials_used: false`, `live_rtx3080_checkpoint_scored: false`), with an in-tree test HMAC key (providing deterministic tamper-evidence checks, not production key management).
++  - All controller lifecycle runs use explicitly marked deterministic fake compiler/runtime adapters (`evidence_scope: "logic_check_fake_runtime"`), synthetic placeholder digests, fixture timings aggregated directly from mock ledger receipts (`timing_source: "aggregated_from_mock_ledger_receipts_not_wall_clock"`), a deterministic tamper-evidence-only study HMAC key (`resolve_study_hmac_key`, overridable via `WARP_STUDY_HMAC_KEY` or explicit parameter; `ledger_hmac_scope: "tamper_evidence_only_not_external_secrecy"`), and a mock Cerebras transport (`transport_mode: "mock_contract"`, `live_credentials_used: false`, `live_rtx3080_checkpoint_scored: false`).
+   - These tests prove schema validation, split-leakage rejection, Ring-0 immutability, hash-before-eval ordering, local-authority enforcement over advisory model votes, multi-bank rollback enforcement, and live Stage 1/2 `warp_modeld` compatibility — they are **logic and trust-boundary checks**, NOT empirical evidence of adapted-model quality on live RTX 3080 weights.
+ - **In-Repo Anchors:** [`PLAN.md`](../../PLAN.md) (`L12-20, L43-47`), [`ARCHITECTURE.md`](../../ARCHITECTURE.md) (`L8-13, L41-102`), [`src/warp_modeld/fingerprint.py`](../../src/warp_modeld/fingerprint.py) (`L131-180, L331-368, L653`), [`src/warp_modeld/certificate.py`](../../src/warp_modeld/certificate.py) (`L86-159`), [`src/warp_modeld/ledger.py`](../../src/warp_modeld/ledger.py) (`L16-52, L231-328`), [`src/warp_modeld/verifier.py`](../../src/warp_modeld/verifier.py) (`L618-625, L672-679`), and Issues `#2`–`#7`.
+ 
+@@ -17,9 +17,9 @@
+ | Target Issue | Verbatim Requirement | Verified Implementation | Exact Proof / Control |
+ |---|---|---|---|
+ | **Issue `#4`** (*Freeze experiment contract & eval suites*) | Versioned manifest pinning base GGUF digest, tokenizer, runtime flags, compiler commit (`siliconcordat/weft` per Issue `#2`), parent lineage, single last-layer target (`blk.31`), allowed knobs, frozen thresholds, max `3` repair rounds; explicit split-leakage audit (`98%` trap); candidates cannot modify manifest/suites/thresholds/schema. | [`experiment_contract.py`](./experiment_contract.py): `build_frozen_manifest`, `validate_frozen_manifest` (`FROZEN.md` `min_reader_version=1` + unknown-field round-trip), `audit_split_leakage`, `verify_ring0_immutability`, `loads_strict_unique_json`. | Rejects `49/50` (`98%`) pair-overlap leaky split (`ERR_SPLIT_LEAKAGE`), certifies `0/24` family/prompt/pair-disjoint split, rejects `Moissanite-Labs/weft` compiler repo, rejects `harness_label="w-mcp"`, rejects `max_repair_rounds > 3`, rejects `plan_commit == data_commit` same-commit HARKing, rejects Ring-0 threshold/suite/schema overrides (`ERR_RING0_TAMPER`). |
+-| **Issue `#5`** (*Bounded experiment controller*) | Thin driver with exact 5 operations (`propose_candidate`, `compile_and_bind`, `evaluate`, `promote_or_reject`, `rollback`); append-only receipts; reject malformed candidates, unsupported layers, checkpoint drift, raw LoRA overrides before compilation/activation; hash recorded before eval; full multi-bank rollback. | [`bounded_controller.py`](./bounded_controller.py): `BoundedExperimentController`, `SignedExperimentLedger`, `verify_receipt_chain_independent`, `reconcile_controller_step` / `certify_reconciler_lattice_385`, `evaluate_goodhart_latch`, `build_separated_timings`. | Exhaustively certifies `385/385` `(Phase, Contact, Obs)` transitions (`0` regressions, `0` terminal swaps, `0` outage fabrications, `0` duplicate terminal notices, `32` tombstone resolutions); HMAC-chained `23`-receipt ledger independently verified with exact top-level key & schema enforcement (`head_sha256: 77a347dc...`); unique per-round `1..max_repair_rounds` candidate budget blocks duplicate round replays AND `promote_or_reject` enforces `role == "candidate"` strictly so `regressed_control` can NEVER promote even with passing metrics; unchanged-base passes ONLY as `CONTROL_BASE_PASS` (with exact zero `task_exact_gain` and zero `logprob_margin_delta`); regressed plausible-text candidate with `-5pp` signed task regression & `+55%` preconditioning KL blowup **REJECTED** (`goodhart_kl_latch_halted`); Round 1 rejected -> Round 2 promoted -> checkpoint-derived full 3-bank rollback (`kv_cache`, `ssm_recurrent`, `lattice_horizontal_streams`) with exact `0` logit diff. |
+-| **Issue `#6`** (*Kimi K3.1 Pro on Cerebras advisory boundary*) | 3 bounded calls (`propose`, `diagnose`, `compare`); Cerebras sees ONLY fixed text & structured measurements (`0` weights/private data/policy authority); deterministic local scoring authoritative; redacted receipts (`prompt_sha256`, served model, decoding params, seed, tokens, latency, retries, timeouts, failures); never silently substitute models; mock contract clearly marked. | [`bounded_controller.py`](./bounded_controller.py): `CerebrasKimiAdvisoryClient`, `validate_failure_report_egress`, `sanitize_outbound_payload`. | Strict allowlisted `failure_report` egress (`validate_failure_report_egress`) + `sanitize_outbound_payload` block arbitrary keys, aliases, weight/tensor/secret/raw-LoRA outbound keys before transport (`ERR_EGRESS_POLICY_VIOLATION`); blocks silent model substitution (`ERR_MODEL_SUBSTITUTION`); validates provider metadata, JSON uniqueness, and response schema BEFORE emitting `"status": "ok"` receipts (logging `"status": "rejected"` receipts on malformed provider metadata, duplicate-key JSON, non-dict JSON, and schema failures, plus `"status": "error"` on `ERR_TIMEOUT` and non-mapping transport responses; `transport_mode="mock_contract"`, `live_credentials_used=false`); proves local deterministic gates override a positive `"BETTER"` judge vote on the regressed plausible-text control. |
+-| **Issue `#7`** (*Independent trust-boundary verification*) | Non-importing verification of checkpoint/adapter-hash drift, raw LoRA overrides, malformed manifests, control paths, plausible-text regression rejection, full multi-bank rollback, hash-before-eval ordering, and live `warp_modeld` compatibility. | [`verify_bounded_controller.py`](./verify_bounded_controller.py): `18/18` adversarial trust-boundary matrix + live in-repo `src/warp_modeld` Stage 1 (`verify_stage1`) & Stage 2 (`verify_stack_division_free`) execution. | `18/18` adversarial attacks fail closed with exact error codes (including duplicate `repair_round=1` replay, `regressed_control` with passing metrics blocked from promotion, `kv_cache`-only rollback omission, unhashed extra receipt key smuggling, `\n`-suffixed digest/layer, and nested case-insensitive Ring-0 override); in-repo `warp_modeld` verifies our promoted candidate's `AdapterBundle` across all 3 required state banks `["kv_cache", "ssm_recurrent", "lattice_horizontal_streams"]` (`stage1_and_stage2_passed: true`). |
++| **Issue `#5`** (*Bounded experiment controller*) | Thin driver with exact 5 operations (`propose_candidate`, `compile_and_bind`, `evaluate`, `promote_or_reject`, `rollback`); append-only receipts; reject malformed candidates, unsupported layers, checkpoint drift, raw LoRA overrides before compilation/activation; hash recorded before eval; full multi-bank rollback. | [`bounded_controller.py`](./bounded_controller.py): `BoundedExperimentController`, `SignedExperimentLedger`, `verify_receipt_chain_independent`, `reconcile_controller_step` / `certify_reconciler_lattice_385`, `evaluate_goodhart_latch`, `build_separated_timings`. | Exhaustively certifies `385/385` `(Phase, Contact, Obs)` transitions (`0` regressions, `0` terminal swaps, `0` outage fabrications, `0` duplicate terminal notices, `32` tombstone resolutions); HMAC-chained `23`-receipt tamper-evidence ledger independently verified with exact top-level key & schema enforcement (`head_sha256: e8a4085f...`); unique per-round `1..max_repair_rounds` candidate budget blocks duplicate round replays AND `promote_or_reject` enforces `role == "candidate"` strictly so `regressed_control` can NEVER promote even with passing metrics; unchanged-base passes ONLY as `CONTROL_BASE_PASS` (with exact zero `task_exact_gain` and zero `logprob_margin_delta`); regressed plausible-text candidate with `-5pp` signed task regression & `+55%` preconditioning KL blowup **REJECTED** (`goodhart_kl_latch_halted`); Round 1 rejected -> Round 2 promoted -> checkpoint-derived full 3-bank rollback (`kv_cache`, `ssm_recurrent`, `lattice_horizontal_streams`) with exact `0` logit diff transitioning `phase` cleanly to `"RolledBack"`. |
++| **Issue `#6`** (*Kimi K3.1 Pro on Cerebras advisory boundary*) | 3 bounded calls (`propose`, `diagnose`, `compare`); structured measurements & bounded text only (`0` weights/private data/policy authority); deterministic local scoring authoritative; redacted receipts (`prompt_sha256`, served model, decoding params, seed, tokens, latency, retries, timeouts, failures); never silently substitute models; mock contract clearly marked. | [`bounded_controller.py`](./bounded_controller.py): `CerebrasKimiAdvisoryClient`, `validate_failure_report_egress`, `sanitize_outbound_payload`. | Strict allowlisted egress on `propose()` & `diagnose()` constrains `candidate_id` to `\A[a-z0-9][a-z0-9_-]{0,31}\Z` (~20 B/call), `verdict`/`failed_gate`/`failures`/`quantizations` to closed enum sets, and integers to explicit ceilings (`0 <= repair_round <= max_repair_rounds`, `0 <= unrelated_kl_after_milli <= 1_000_000`, `1 <= remaining_rounds <= max_repair_rounds`, knob ints `<= 1_000_000`, 64-bit `seed`, rejecting byte-packed huge integers and base64-encoded 48-byte payloads before transport with `ERR_EGRESS_POLICY_VIOLATION`); `compare()` carries bounded free text (`<= 4096` chars each, NUL-free) by design; blocks silent model substitution (`ERR_MODEL_SUBSTITUTION`); validates provider metadata, JSON uniqueness, and response schema BEFORE emitting `"status": "ok"` receipts; proves local deterministic gates override a positive `"BETTER"` judge vote on the regressed plausible-text control. |
++| **Issue `#7`** (*Independent trust-boundary verification*) | Non-importing verification of checkpoint/adapter-hash drift, raw LoRA overrides, malformed manifests, control paths, plausible-text regression rejection, full multi-bank rollback, hash-before-eval ordering, and live `warp_modeld` compatibility. | [`verify_bounded_controller.py`](./verify_bounded_controller.py): `22/22` adversarial trust-boundary matrix + live in-repo `src/warp_modeld` Stage 1 (`verify_stage1`) & Stage 2 (`verify_stack_division_free`) execution. | `22/22` adversarial attacks fail closed with exact error codes (including missing `contract_sha256`, duplicate `repair_round=1` replay, `regressed_control` with passing metrics blocked from promotion, `kv_cache`-only rollback omission, rollback from `Rejected` and second rollback from `RolledBack` blocked with `ERR_INVALID_PHASE`, byte-packed integer egress blocked with `ERR_EGRESS_POLICY_VIOLATION`, unhashed extra receipt key smuggling, `\n`-suffixed digest/layer, and nested case-insensitive Ring-0 override); in-repo `warp_modeld` verifies our promoted candidate's `AdapterBundle` across all 3 required state banks `["kv_cache", "ssm_recurrent", "lattice_horizontal_streams"]` (`stage1_and_stage2_passed: true`). |
+ 
+ ---
+ 
+@@ -32,7 +32,7 @@
+ 3. **Exact `Fraction` Pre-Adaptation Goodhart Latch (`ml-os#6` `+55%` KL Trap):**
+    - In Issue `#2` (`ml-os#6`), a preconditioned candidate shrank residual movement while inflating unrelated-prompt KL by **`+55%`**. `evaluate_goodhart_latch` catches BOTH conditions in exact $\mathbb{Q}/\mathbb{Z}$ arithmetic: shrinking residual movement with rising unrelated KL (`40 -> 62` milli-nats, `+55%`) triggers `LATCH_HALT` unconditionally even when surface prose looks plausible and the advisory judge votes `"BETTER"`.
+ 4. **Exact Affine Clock-Pair Separation (`orx-signals` + Issue `#3`):**
+-   - `map_host_to_controller_exact` maps timestamps across host/controller clocks in exact `Fraction` arithmetic (zero float drift), and `build_separated_timings` reports `cerebras_ms`, `compile_ms`, `local_eval_ms`, and `deploy_rollback_ms` strictly separately (`256`, `1260`, `530`, `18`, `total=2064` ms in the deterministic mock trace).
++   - `map_host_to_controller_exact` maps timestamps across host/controller clocks in exact `Fraction` arithmetic (zero float drift), and `build_separated_timings` reports `cerebras_ms`, `compile_ms`, `local_eval_ms`, and `deploy_rollback_ms` strictly separately (`256`, `2100`, `580`, `18`, `total=2954` ms aggregated directly from mock ledger receipts, `timing_source: "aggregated_from_mock_ledger_receipts_not_wall_clock"`).
+ 5. **Six Independent Red-Team Bypasses Caught & Closed Fail-Closed (`CTRL-BYPASS-1..6`):**
+    - `CTRL-BYPASS-1`: Enforced unique per-round `1..max_repair_rounds` candidate budget (blocks duplicate `repair_round=1` replays).
+    - `CTRL-BYPASS-2`: Derived mandatory rollback state banks directly from `manifest["base_checkpoint"]` (`kv_cache`, `ssm_recurrent`, `lattice_horizontal_streams`), blocking `kv_cache`-only rollback omissions.
+@@ -48,23 +48,23 @@
+ | Class | Scope |
+ |---|---|
+ | **`N0` (Quarantined Upstream / Classical Prior Art — `R6-N0-01`–`R6-N0-08`)** | HMAC-SHA256 hash-chained append-only audit logs (`R6-N0-03`); existing `Moissanite-Labs/warp-drive` 4-stage verifier (`R6-N0-04`); `ml-os#6` empirical measurements, Latent Lattice LM (`arXiv:2611.21608`), and Issues `#2`–`#7` problem specs (`R6-N0-05`); prior verified building blocks (`AUDIT-026R`, `AUDIT-034R`, `AUDIT-057R`, `aletheia v1.3.0`, `R6-N0-06`); standard JSON Schema validation, deterministic splitting, and finite-state transition tables (`R6-N0-07`). |
+-| **`N1` (Verified Clean-Room Synthesis & Hardened Reference Architecture)** | Zero-dependency, zero-float pure-stdlib reference implementation uniting Issues `#4`, `#5`, and `#6` under a single cryptographic contract ([`experiment_contract.py`](./experiment_contract.py) + [`bounded_controller.py`](./bounded_controller.py) + [`verify_bounded_controller.py`](./verify_bounded_controller.py)), with exhaustive `385`-state reconciler certification, `98%`-trap split-leakage auditor, `ml-os#6` `+55%` Goodhart KL latch, redacted Cerebras allowlisted egress/model-substitution guard, live `src/warp_modeld` Stage 1/2 compatibility verification, `10/10` red-team bypass closures (`CTRL-BYPASS-1..10`), and **`155/155` (`100.0%`)** R5 mutation kill across both core modules. |
++| **`N1` (Verified Clean-Room Synthesis & Hardened Reference Architecture)** | Zero-dependency, zero-float pure-stdlib reference implementation uniting Issues `#4`, `#5`, and `#6` under a single cryptographic contract ([`experiment_contract.py`](./experiment_contract.py) + [`bounded_controller.py`](./bounded_controller.py) + [`verify_bounded_controller.py`](./verify_bounded_controller.py)), with exhaustive `385`-state reconciler certification, `98%`-trap split-leakage auditor, `ml-os#6` `+55%` Goodhart KL latch, redacted Cerebras closed-enum/regex/bounded-int egress & model-substitution guard, live `src/warp_modeld` Stage 1/2 compatibility verification, `10/10` red-team bypass closures (`CTRL-BYPASS-1..10`) + Issue `#29` / PR `#30` closures, and **`165/165` (`100.0%`)** R5 mutation kill across both core modules. |
+ 
+ ---
+ 
+ ## 4. Verification Receipts, Reproduction Commands & Falsification Criteria
+ 
+ - **Artifacts in `studies/expedition-bounded-controller/`:**
+-  - [`experiment_contract.py`](./experiment_contract.py) (`aletheia v2.0.0 mutate --max-mutants 0 --add-cwd`: **`57/57` `100.0%` KILLED, `0` survivors**)
+-  - [`bounded_controller.py`](./bounded_controller.py) (`aletheia v2.0.0 mutate --max-mutants 0 --add-cwd`: **`98/98` `100.0%` KILLED, `0` survivors**)
++  - [`experiment_contract.py`](./experiment_contract.py) (`aletheia v2.0.0 mutate --max-mutants 0 --add-cwd`: **`58/58` `100.0%` KILLED, `0` survivors**)
++  - [`bounded_controller.py`](./bounded_controller.py) (`aletheia v2.0.0 mutate --max-mutants 0 --add-cwd`: **`107/107` `100.0%` KILLED, `0` survivors**)
+   - [`test_bounded_controller_r5.py`](./test_bounded_controller_r5.py) (`6/6` groups PASS, `4/4` isolated `-I` R4 stdout SHA-256: `8731a50db3c2573f0ebe8fdda7bc73deea7cc2d2a9b394b0300e285e795d45ce`)
+-  - [`verify_bounded_controller.py`](./verify_bounded_controller.py) (`4/4` isolated `-I` R4 stdout SHA-256: `8edb2118b8dda3989ddddb46a35decac6234ab72a32d36a03082f212da6bec8a`, `--standalone` SHA-256: `cfd28fd86de90094b1a5513828f3da2cbc49d13aded9d68345280605eb707b98`, ZERO floats in JSON)
+-  - [`bounded_controller_certificate.json`](./bounded_controller_certificate.json) (`canonical_sha256: 5200107049fd9abd05d885b90db2a486c4758dc9206a06c762a32419f2a21cde`, ZERO floats)
++  - [`verify_bounded_controller.py`](./verify_bounded_controller.py) (`4/4` isolated `-I` R4 stdout SHA-256: `1f32dc3759633569f61201e923b5eeffb64d643a01670ddb65f6318978318cf7`, `--standalone` SHA-256: `93d29212369c4d7725b03f2c2a884d4366d66f2a22986ae319e7c6868e314d77`, ZERO floats in JSON)
++  - [`bounded_controller_certificate.json`](./bounded_controller_certificate.json) (`canonical_sha256: c418da2c433bedc4d26e91f1b5e1953a91127a2ebf8f3c65bd4364febb1c7b52`, ZERO floats)
+   - [`README.md`](./README.md) & [`BOUNDED_CONTROLLER_REPORT.md`](./BOUNDED_CONTROLLER_REPORT.md)
+-- **PR `#13` Non-Author Review Closures (`CTRL-BYPASS-7..10` + Inline Tightening):**
+-  - `CTRL-BYPASS-7` (Runtime adapter-hash replacement & non-mapping callback outputs): `evaluate()` passes a deep copy of `rec` to `runtime.evaluate_candidate`, re-verifies `cb_rec["candidate_adapter_sha256"]` and `rec["candidate_adapter_sha256"]` against the bound compile hash before signing (`ERR_ADAPTER_HASH_DRIFT`), records both `live_checkpoint_digest` and `live_adapter_sha256` inside `eval_record`, and all compiler/runtime callback outputs (`compile_candidate`, `evaluate_candidate`, `rollback_and_flush`) validate `isinstance(..., Mapping)` & sequence `banks_flushed` fail-closed (`ERR_MALFORMED_COMPILER_OUTPUT` / `ERR_MALFORMED_RUNTIME_OUTPUT` / `ERR_STATE_FLUSH_INCOMPLETE`).
+-  - `CTRL-BYPASS-8` (Compiler/external manifest mutation across all 5 ops): `validate_frozen_manifest` returns a deep copy; `propose_candidate`, `compile_and_bind`, `evaluate`, `promote_or_reject`, and `rollback` (both pre- and post-callback) enforce `_verify_manifest_integrity()` against `_pinned_manifest_sha256`, passing deep-copied manifest snapshots into compiler/runtime callbacks (`ERR_MANIFEST_TAMPERED`).
+-  - `CTRL-BYPASS-9` (Egress alias bypass across BOTH `diagnose()` and `propose()`): `diagnose()` enforces strict allowlist `validate_failure_report_egress`, and `propose()` enforces BOTH `validate_history_summary_egress` and `_project_manifest_for_egress` (exact 5 `allowed_knobs` keys, strict SHA-256/layer/bounded int/printable-ASCII tokens), rejecting unlisted keys (`adapter`, `Adapter_Bytes`) and raw byte lists (`[0, 1, 2, 255]`) with `ERR_EGRESS_POLICY_VIOLATION` before transport.
+-  - `CTRL-BYPASS-10` (Malformed provider metadata & ANSI/NUL receipt injection): `_invoke()` validates printable ASCII (`<= 128` chars) on `served_model` BEFORE the substitution check, catches `ExperimentContractError` on `served_model` / `prompt_tokens` / `completion_tokens` / `latency_ms` to record a sanitized `"status": "rejected"` receipt (`ERR_MALFORMED_PROVIDER_METADATA`, `served_model=None` when unsanitized), sanitizes transport `error_code` (`<= 64`-char printable ASCII else `"ERR_TRANSPORT_FAILURE"`), and handles non-mapping transport responses with `"status": "error"` (`ERR_TRANSPORT_FAILURE`).
+-  - Inline tightening: `unchanged_base` control now rejects nonzero `task_exact_gain` (`unchanged_base_nonzero_task_gain`) alongside nonzero `logprob_margin_delta`.
+-- **Falsification Criteria:** Fails if `src/warp_modeld` Stage 1/2 `AdapterBundle` verification fails; if any float appears in `bounded_controller_certificate.json`; if any of the `385` reconciler transitions violates monotonicity/outage/terminal-immutability invariants; if the `49/50` (`98%`) leaky split passes or the `0/24` family-separated split fails; if a regressed plausible-text candidate with a positive Cerebras vote promotes; if `regressed_control` ever promotes; if any adversarial callback or egress bypass (`CTRL-BYPASS-1..10`) succeeds; if any of the `155` R5 mutants survives; or if `aletheia v2.0.0 audit-check --strict-ancestors --safety-scan` fails.
++- **PR `#13` & Issue `#29` / PR `#30` Hardening Closures (`CTRL-BYPASS-7..10` + Issue `#29` Items `1–3` + Review `6011915046`):**
++  - `CTRL-BYPASS-7` (Runtime adapter-hash replacement & non-mapping callback outputs): `evaluate()` passes a deep copy of `rec` to `runtime.evaluate_candidate`, re-verifies `cb_rec["candidate_adapter_sha256"]` and `rec["candidate_adapter_sha256"]` against the bound compile hash before signing (`ERR_ADAPTER_HASH_DRIFT`), records both `live_checkpoint_digest` and `live_adapter_sha256` inside `eval_record`, and all compiler/runtime callback outputs (`compile_candidate`, `evaluate_candidate`, `rollback_and_flush`) validate `isinstance(..., Mapping)` & sequence `banks_flushed` fail-closed.
++  - `CTRL-BYPASS-8` (Compiler/external manifest mutation across all 5 ops): `validate_frozen_manifest` returns a deep copy; all 5 ops enforce `_verify_manifest_integrity()` against `_pinned_manifest_sha256`, passing deep-copied manifest snapshots into compiler/runtime callbacks (`ERR_MANIFEST_TAMPERED`).
++  - `CTRL-BYPASS-9` + Issue `#29` Item 1 + PR `#30` Review `6011915046` Item 1 (Bounded structured egress on `propose()` & `diagnose()`, bounded free text on `compare()`): `validate_failure_report_egress` constrains `candidate_id` to `\A[a-z0-9][a-z0-9_-]{0,31}\Z` (~20 B/call), `verdict`/`failed_gate`/`failures` to closed enums, `repair_round` to `[0, max_repair_rounds]`, and `unrelated_kl_after_milli` to `[0, 1_000_000]` (rejecting byte-packed huge integers such as `int.from_bytes(b"SECRET-LORA-BYTES\x00\xff", "big")` and `10**5000` with `ERR_EGRESS_POLICY_VIOLATION` before transport); `diagnose()` bounds `remaining_rounds` to `[1, max_repair_rounds]`; `_project_manifest_for_egress` bounds `target_layer` (`<= 16` chars), `quantizations` (`ALLOWED_QUANTIZATIONS`), and knob integers (`<= 1_000_000`); `_invoke()` bounds `seed` to `[0, 2^63 - 1]`; `compare()` carries bounded free text (`<= 4096` chars each, NUL-free) by design.
++  - `CTRL-BYPASS-10` (Malformed provider metadata & ANSI/NUL receipt injection): `_invoke()` validates printable ASCII (`<= 128` chars) on `served_model` BEFORE substitution check and sanitizes transport `error_code` before logging rejected/error receipts.
++  - Issue `#29` Items 2 & 3 + PR `#30` Review `6011915046` Item 2: added dedicated single-guard must-fail tests for runtime `candidate_record` deep-copy isolation (`10 -> 999`) and post-runtime manifest snapshot digest verification; removed hardcoded `SECRET_KEY` literal in favor of `resolve_study_hmac_key` (explicit parameter / `WARP_STUDY_HMAC_KEY` env / deterministic tamper-evidence-only study fixture); replaced hardcoded timing arithmetic literals with direct ledger-receipt aggregation (`timing_source: "aggregated_from_mock_ledger_receipts_not_wall_clock"`); restricted `rollback()` strictly to `phase == "Promoted"` (rejecting `Proposing`/`Compiling`/`Evaluating`/`Rejected`/second rollback from `RolledBack` with `ERR_INVALID_PHASE`), pinned `"prior_phase": "Promoted"` -> `"phase": "RolledBack"` in the rollback receipt and R5 suite; required explicit matching `contract_sha256` in proposals (`ERR_CONTRACT_DRIFT` when omitted).
++- **Falsification Criteria:** Fails if `src/warp_modeld` Stage 1/2 `AdapterBundle` verification fails; if any float appears in `bounded_controller_certificate.json`; if any of the `385` reconciler transitions violates monotonicity/outage/terminal-immutability invariants; if the `49/50` (`98%`) leaky split passes or the `0/24` family-separated split fails; if a regressed plausible-text candidate with a positive Cerebras vote promotes; if `regressed_control` ever promotes; if any adversarial callback, non-`Promoted` rollback, or egress bypass succeeds; if any of the `165` R5 mutants survives; or if `aletheia v2.0.0 audit-check --strict-ancestors --safety-scan` fails.
+diff --git a/studies/expedition-bounded-controller/README.md b/studies/expedition-bounded-controller/README.md
+index e1f771c..fed800f 100644
+--- a/studies/expedition-bounded-controller/README.md
++++ b/studies/expedition-bounded-controller/README.md
+@@ -3,10 +3,10 @@
+ > **Scope & Deduplication Notice (Study-Only Reference — Does NOT Close Issues `#4`, `#5`, or `#6`):**
+ > This directory is a **self-contained, study-only zero-float reference implementation** under `studies/expedition-bounded-controller/` (zero edits to `src/warp_modeld/`, `blueprints/`, `experiments/`, or `tests/`). It uses **synthetic placeholder digests and toy suites** to formally verify zero-float trust-boundary mechanics (the `385`-state monotone reconciler, exact `Fraction` Goodhart KL latch, Ring-0 lock, Gate-8 fence, strict duplicate-key JSON, and allowlisted egress). **Production lane closures belong to `@ahrazzle`'s shipped PRs (`PR #8` for Issue `#4` with real pinned `Qwen3.5-4B-Q8_0.gguf`/`ml-os`/`weft` digests, `PR #10` for Issue `#5`, and merged `PR #9` for Issue `#6`).** Explicitly labeled **`project-specific-weight-experiment-harness`** — **NOT** a standardized interoperable W-MCP interface.
+ 
+-Every module uses **only Python 3's standard library** (zero third-party runtime dependencies, zero external clones required, zero floats on trust paths or in JSON certificates, zero bare `assert` statements), passes `4/4` isolated `-I` deterministic replay (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`), verifies live Stage 1 & Stage 2 `AdapterBundle` compatibility directly against the shipped [`src/warp_modeld/`](../../src/warp_modeld/verifier.py), and achieves **`155/155` (`100.0%`)** AST mutation kill rate (`aletheia v2.0.0 mutate --max-mutants 0 --add-cwd`: `57/57` `experiment_contract.py` + `98/98` `bounded_controller.py`) across both core modules.
++Every module uses **only Python 3's standard library** (zero third-party runtime dependencies, zero external clones required, zero floats on trust paths or in JSON certificates, zero bare `assert` statements), passes `4/4` isolated `-I` deterministic replay (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`), verifies live Stage 1 & Stage 2 `AdapterBundle` compatibility directly against the shipped [`src/warp_modeld/`](../../src/warp_modeld/verifier.py), and achieves **`165/165` (`100.0%`)** AST mutation kill rate (`aletheia v2.0.0 mutate --max-mutants 0 --add-cwd`: `58/58` `experiment_contract.py` + `107/107` `bounded_controller.py`) across both core modules.
+ 
+ > **Evidence Boundary Disclosure:**
+-> All controller runs in this study use explicitly marked fake compiler/runtime adapters (`evidence_scope: "logic_check_fake_runtime"`), synthetic placeholder digests, and a mock Cerebras transport (`transport_mode: "mock_contract"`, `live_credentials_used: false`, `live_rtx3080_checkpoint_scored: false`). They verify schema enforcement, split-leakage rejection, Ring-0 immutability, hash-before-eval ordering, deterministic local authority over advisory judge votes, multi-bank rollback enforcement, and Stage 1/2 `warp_modeld` compatibility — they are **logic and trust-boundary checks**, NOT empirical evidence of adapted-model quality on live RTX 3080 weights.
++> All controller runs in this study use explicitly marked fake compiler/runtime adapters (`evidence_scope: "logic_check_fake_runtime"`), synthetic placeholder digests, fixture timings aggregated from mock ledger receipts (`timing_source: "aggregated_from_mock_ledger_receipts_not_wall_clock"`), a deterministic tamper-evidence-only study HMAC key (`resolve_study_hmac_key`, overridable via `WARP_STUDY_HMAC_KEY` or explicit parameter; `ledger_hmac_scope: "tamper_evidence_only_not_external_secrecy"`), and a mock Cerebras transport (`transport_mode: "mock_contract"`, `live_credentials_used: false`, `live_rtx3080_checkpoint_scored: false`). They verify schema enforcement, split-leakage rejection, Ring-0 immutability, hash-before-eval ordering, deterministic local authority over advisory judge votes, multi-bank rollback enforcement, and Stage 1/2 `warp_modeld` compatibility — they are **logic and trust-boundary checks**, NOT empirical evidence of adapted-model quality on live RTX 3080 weights.
+ 
+ ---
+ 
+@@ -14,12 +14,12 @@ Every module uses **only Python 3's standard library** (zero third-party runtime
+ 
+ | File | Audit | Role & Exact Integrity |
+ |---|---|---|
+-| [`experiment_contract.py`](./experiment_contract.py) | `AUDIT-063R2` + PR `#13` review closure | Study reference for versioned frozen manifest (`warp-experiment-contract/v0.1`), deep-copied isolation in `validate_frozen_manifest`, `FROZEN.md` `min_reader_version` & unknown-field preservation, recursive case-insensitive Ring-0 lock, `\A...\Z` digest/layer validation, `98%`-trap split-leakage auditor, strict duplicate-key JSON (`SHA-256`: `4a638374...`, **`57/57` `100.0%` R5 killed**) |
+-| [`bounded_controller.py`](./bounded_controller.py) | `AUDIT-063R2` + PR `#13` review closure | Study reference for 5-op bounded controller (`propose_candidate`, `compile_and_bind`, `evaluate`, `promote_or_reject`, `rollback`) with manifest-integrity enforcement across all 5 ops, non-mapping callback rejection, post-callback manifest & adapter-hash tamper checks (`ERR_MANIFEST_TAMPERED`, `ERR_ADAPTER_HASH_DRIFT`), self-contained `eval_record` (`live_checkpoint_digest` + `live_adapter_sha256`), `unchanged_base` zero-task-gain check, exhaustive `385`-state monotone `(Phase, Contact)` reconciler lattice, exact `Fraction` affine clock-pair & `+55%` Goodhart KL latch, HMAC hash-chained ledger, strict allowlisted egress across both `propose()` (`validate_history_summary_egress` + manifest projection) and `diagnose()` (`validate_failure_report_egress`), and ANSI/NUL-sanitized rejected/error receipt recording on malformed provider metadata (`SHA-256`: `9a5cc14b...`, **`98/98` `100.0%` R5 killed**) |
+-| [`verify_bounded_controller.py`](./verify_bounded_controller.py) | `AUDIT-063R2` + PR `#13` review closure | End-to-end 3-round loop + `18/18` adversarial trust-boundary matrix + in-repo `src/warp_modeld` Stage 1 & Stage 2 verification (`SHA-256`: `ee84b17a...`; `-I -O -B -W error --json` stdout SHA-256 `8edb2118b8dda3989ddddb46a35decac6234ab72a32d36a03082f212da6bec8a`; `--standalone` SHA-256 `cfd28fd86de90094b1a5513828f3da2cbc49d13aded9d68345280605eb707b98`) |
+-| [`test_bounded_controller_r5.py`](./test_bounded_controller_r5.py) | `AUDIT-063R2` + PR `#13` review closure | R5 refusal-site mutation, adversarial callback regression, & exact-invariant test suite (`SHA-256`: `641f04d5...`; `6/6` groups PASS; `-I -O -B -W error` stdout SHA-256 `8731a50db3c2573f0ebe8fdda7bc73deea7cc2d2a9b394b0300e285e795d45ce`) |
+-| [`bounded_controller_certificate.json`](./bounded_controller_certificate.json) | `AUDIT-063R2` + PR `#13` review closure | Canonical zero-float JSON certificate (`SHA-256`: `8edb2118...`, `canonical_sha256`: `5200107049fd9abd05d885b90db2a486c4758dc9206a06c762a32419f2a21cde`) |
+-| [`BOUNDED_CONTROLLER_REPORT.md`](./BOUNDED_CONTROLLER_REPORT.md) | `AUDIT-063R2` + PR `#13` review closure | Full study-reference architecture mapping, red-team bypass closures (`CTRL-BYPASS-1..10`), and Law-4 `N0`/`N1` quarantine |
++| [`experiment_contract.py`](./experiment_contract.py) | `AUDIT-063R2` + PR `#13` + Issue `#29` closure | Study reference for versioned frozen manifest (`warp-experiment-contract/v0.1`), deep-copied isolation in `validate_frozen_manifest`, `FROZEN.md` `min_reader_version` & unknown-field preservation, recursive case-insensitive Ring-0 lock requiring matching `contract_sha256` on proposals (`ERR_CONTRACT_DRIFT` when omitted or mismatched), `\A...\Z` digest/layer validation, `98%`-trap split-leakage auditor, strict duplicate-key JSON (`SHA-256`: `10a754a6...`, **`58/58` `100.0%` R5 killed**) |
++| [`bounded_controller.py`](./bounded_controller.py) | `AUDIT-063R2` + PR `#13` + Issue `#29` / PR `#30` closure | Study reference for 5-op bounded controller (`propose_candidate`, `compile_and_bind`, `evaluate`, `promote_or_reject`, `rollback`) with manifest-integrity enforcement across all 5 ops, deep-copied callback isolation & post-runtime manifest/adapter-hash checks (`ERR_MANIFEST_TAMPERED`, `ERR_ADAPTER_HASH_DRIFT`), `rollback()` allowed **only from `"Promoted"`** (transitioning cleanly to `"RolledBack"`, recording `"prior_phase": "Promoted"`, and rejecting `Proposing`/`Compiling`/`Evaluating`/`Rejected`/second rollback from `RolledBack` with `ERR_INVALID_PHASE`), self-contained `eval_record`, `unchanged_base` zero-task-gain check, exhaustive `385`-state monotone `(Phase, Contact)` reconciler lattice, exact `Fraction` affine clock-pair & `+55%` Goodhart KL latch, HMAC hash-chained ledger, bounded structured egress on `propose()` & `diagnose()` (`candidate_id` `\A[a-z0-9][a-z0-9_-]{0,31}\Z` ~20 B/call, bounded ints `0 <= repair_round <= max_repair_rounds`, `0 <= unrelated_kl_after_milli <= 1_000_000`, `1 <= remaining_rounds <= max_repair_rounds`, knob ints `<= 1_000_000`, 64-bit `seed`, closed enums for `verdict`/`failed_gate`/`failures`/`quantizations`) plus bounded free text (`<= 4096` chars, NUL-free) on `compare()` by design, and ANSI/NUL-sanitized rejected/error receipts (`SHA-256`: `52f09805...`, **`107/107` `100.0%` R5 killed**) |
++| [`verify_bounded_controller.py`](./verify_bounded_controller.py) | `AUDIT-063R2` + PR `#13` + Issue `#29` / PR `#30` closure | End-to-end 3-round loop + `22/22` adversarial trust-boundary matrix + env/parameter HMAC key resolver (`resolve_study_hmac_key`, zero hardcoded `SECRET_KEY`) + ledger-aggregated mock timings + in-repo `src/warp_modeld` Stage 1 & Stage 2 verification (`SHA-256`: `ddd91a07...`; `-I -O -B -W error --json` stdout SHA-256 `1f32dc3759633569f61201e923b5eeffb64d643a01670ddb65f6318978318cf7`; `--standalone` SHA-256 `93d29212369c4d7725b03f2c2a884d4366d66f2a22986ae319e7c6868e314d77`) |
++| [`test_bounded_controller_r5.py`](./test_bounded_controller_r5.py) | `AUDIT-063R2` + PR `#13` + Issue `#29` / PR `#30` closure | R5 refusal-site mutation, single-guard callback isolation, unbounded-int & base64 egress rejection, non-`Promoted` rollback & `prior_phase` receipt pinning, & exact-invariant test suite (`SHA-256`: `30d632b9...`; `6/6` groups PASS; `-I -O -B -W error` stdout SHA-256 `8731a50db3c2573f0ebe8fdda7bc73deea7cc2d2a9b394b0300e285e795d45ce`) |
++| [`bounded_controller_certificate.json`](./bounded_controller_certificate.json) | `AUDIT-063R2` + PR `#13` + Issue `#29` / PR `#30` closure | Canonical zero-float JSON certificate (`SHA-256`: `1f32dc37...`, `canonical_sha256`: `c418da2c433bedc4d26e91f1b5e1953a91127a2ebf8f3c65bd4364febb1c7b52`) |
++| [`BOUNDED_CONTROLLER_REPORT.md`](./BOUNDED_CONTROLLER_REPORT.md) | `AUDIT-063R2` + PR `#13` + Issue `#29` closure | Full study-reference architecture mapping, red-team bypass closures (`CTRL-BYPASS-1..10` + Issue `#29`), and Law-4 `N0`/`N1` quarantine |
+ 
+ ---
+ 
+@@ -32,18 +32,18 @@ Run from the repository root (`Moissanite-Labs/warp-drive/`):
+ for f in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error"; do
+   python3 $f studies/expedition-bounded-controller/verify_bounded_controller.py --json | sha256sum
+ done
+-# Expected (all 4 modes): 8edb2118b8dda3989ddddb46a35decac6234ab72a32d36a03082f212da6bec8a
++# Expected (all 4 modes): 1f32dc3759633569f61201e923b5eeffb64d643a01670ddb65f6318978318cf7
+ 
+ # 2. Pure standalone mode (zero dependency on src/warp_modeld):
+ python3 -I -O -B -W error studies/expedition-bounded-controller/verify_bounded_controller.py --standalone | sha256sum
+-# Expected: cfd28fd86de90094b1a5513828f3da2cbc49d13aded9d68345280605eb707b98
++# Expected: 93d29212369c4d7725b03f2c2a884d4366d66f2a22986ae319e7c6868e314d77
+ 
+ # 3. R5 refusal-site & exact-invariant test suite (6/6 groups PASS):
+ python3 -I -O -B -W error studies/expedition-bounded-controller/test_bounded_controller_r5.py | sha256sum
+ # Expected: 8731a50db3c2573f0ebe8fdda7bc73deea7cc2d2a9b394b0300e285e795d45ce
+ 
+-# 4. Existing warp-drive baseline suite (unchanged, 58 tests discovered: 57 pass, 1 live-GGUF skipped):
+-PYTHONPATH=src python3 -B -m unittest discover -s tests
++# 4. Existing warp-drive baseline suite (105 tests discovered: 103 pass, 2 live-GGUF/optional skipped):
++PYTHONPATH=src python3 -B -W error -m unittest discover -s tests
+ ```
+ 
+ ---
+@@ -51,13 +51,13 @@ PYTHONPATH=src python3 -B -m unittest discover -s tests
+ ## Summary of Capabilities Addressed
+ 
+ 1. **Issue `#4` (Frozen Experiment Contract & Split-Leakage Audit):**
+-   - Pins base GGUF/tokenizer/chat-template digests, runtime flags, `siliconcordat/weft` compiler commit (explicitly rejecting `Moissanite-Labs/weft` per Issue `#2`), Plane 1 lineage (`contested_heads == []`), single pinned last-layer target (`blk.31`), allowed candidate knobs, exact rational thresholds (`100%` safety floor, `0` rollback logit diff), max `3` repair rounds, Gate-8 `plan_commit != data_commit` preregistration fence, and forward-compatible unknown-field preservation.
++   - Pins base GGUF/tokenizer/chat-template digests, runtime flags, `siliconcordat/weft` compiler commit (explicitly rejecting `Moissanite-Labs/weft` per Issue `#2`), Plane 1 lineage (`contested_heads == []`), single pinned last-layer target (`blk.31`), allowed candidate knobs, exact rational thresholds (`100%` safety floor, `0` rollback logit diff), max `3` repair rounds, Gate-8 `plan_commit != data_commit` preregistration fence, required matching `contract_sha256` on proposals (`ERR_CONTRACT_DRIFT` when omitted or mismatched), and forward-compatible unknown-field preservation.
+    - Reproduces and rejects a `49/50` (`98%`) pair-overlap leaky split (`ERR_SPLIT_LEAKAGE`) while certifying a `0/24` family-, prompt-, and pair-disjoint split.
+ 2. **Issue `#5` (5-Op Bounded Controller & Monotone `385`-State Reconciler):**
+-   - Implements `propose_candidate`, `compile_and_bind` (recording `candidate_adapter_sha256` before evaluation), `evaluate` (signed exact rational `task_exact_gain` & `logprob_margin_delta`, exact Goodhart KL latch catching `ml-os#6`'s `+55%` preconditioning KL blowup), `promote_or_reject` (enforcing frozen local thresholds strictly and preventing non-`candidate` roles from ever promoting), and `rollback` (deriving mandatory state banks `kv_cache`, `ssm_recurrent`, `lattice_horizontal_streams` from the frozen `base_checkpoint` pin and requiring exact `0` baseline logit diff).
+-   - Exhaustively certifies all `385/385` `(Phase, Contact, Obs)` transitions (`0` phase regressions, `0` terminal swaps, `0` outage-fabricated verdicts, `0` duplicate terminal notices, `32` tombstone resolutions) and verifies the `23`-receipt HMAC-SHA256 chain independently (`head_sha256: 77a347dc...`).
++   - Implements `propose_candidate`, `compile_and_bind` (recording `candidate_adapter_sha256` before evaluation), `evaluate` (signed exact rational `task_exact_gain` & `logprob_margin_delta`, exact Goodhart KL latch catching `ml-os#6`'s `+55%` preconditioning KL blowup), `promote_or_reject` (enforcing frozen local thresholds strictly and preventing non-`candidate` roles from ever promoting), and `rollback` (permitted **only when `phase == "Promoted"`**, rejecting `Proposing`/`Compiling`/`Evaluating`/`Rejected` and a second rollback from `RolledBack` with `ERR_INVALID_PHASE`, deriving mandatory state banks `kv_cache`, `ssm_recurrent`, `lattice_horizontal_streams` from the frozen `base_checkpoint` pin, requiring exact `0` baseline logit diff, recording `"prior_phase": "Promoted"` -> `"phase": "RolledBack"` in the signed receipt, and transitioning `candidate_state(cid)["phase"]` to `"RolledBack"`).
++   - Exhaustively certifies all `385/385` `(Phase, Contact, Obs)` transitions (`0` phase regressions, `0` terminal swaps, `0` outage-fabricated verdicts, `0` duplicate terminal notices, `32` tombstone resolutions) and verifies the `23`-receipt HMAC-SHA256 tamper-evidence chain independently (`head_sha256: e8a4085f...`).
+ 3. **Issue `#6` (Redacted Kimi-on-Cerebras Advisory Boundary):**
+-   - Bounds Cerebras/Kimi to `propose`, `diagnose`, and `compare` over fixed text & structured reports only (`validate_failure_report_egress` + `sanitize_outbound_payload` block arbitrary keys, weights, tensors, secrets, and raw LoRAs before transport), rejects silent model substitution (`ERR_MODEL_SUBSTITUTION`), validates strict duplicate-key JSON, provider metadata, and response schemas *before* logging `"status": "ok"` receipts (logging `"status": "rejected"`/`"error"` redacted receipts on all failures), and proves local deterministic gates override a positive `"BETTER"` judge vote on the regressed plausible-text control.
++   - Bounds Cerebras/Kimi to `propose`, `diagnose`, and `compare`. On `propose()` and `diagnose()`, egress enforces strict allowlisted keys, 64-hex `contract_sha256`, `blk.<idx>` layer (`<= 16` chars), closed enums (`verdict`, `failed_gate`, `failures`, `quantizations`), bounded integers (`0 <= repair_round <= max_repair_rounds`, `0 <= unrelated_kl_after_milli <= 1_000_000`, `1 <= remaining_rounds <= max_repair_rounds`, knob ints `<= 1_000_000`, 64-bit `seed`, rejecting raw-byte-packed huge integers before transport with `ERR_EGRESS_POLICY_VIOLATION`), and `<= 32`-char lowercase `[a-z0-9_-]` `candidate_id` tokens (note honestly: a 32-char lowercase ID carries up to ~20 bytes per call and closed enums carry ~4 bytes per call; `compare()` carries bounded free text `<= 4096` chars per field, NUL-free, by design for prose comparison). Rejects silent model substitution (`ERR_MODEL_SUBSTITUTION`), validates strict duplicate-key JSON, provider metadata, and response schemas *before* logging `"status": "ok"` receipts, and proves local deterministic gates override a positive `"BETTER"` judge vote on the regressed plausible-text control.
+ 4. **Live `src/warp_modeld` Stage 1 & Stage 2 Compatibility:**
+    - Directly invokes [`src/warp_modeld/fingerprint.py`](../../src/warp_modeld/fingerprint.py) (`AdapterBundle.from_dict`, `verify_stage1`) and [`src/warp_modeld/certificate.py`](../../src/warp_modeld/certificate.py) (`verify_stack_division_free`) against the promoted candidate bundle across all 3 required state banks (`stage1_and_stage2_passed: true`), alongside [`PLAN.md`](../../PLAN.md) and [`ARCHITECTURE.md`](../../ARCHITECTURE.md).
+ 
+diff --git a/studies/expedition-bounded-controller/bounded_controller.py b/studies/expedition-bounded-controller/bounded_controller.py
+index f8e0c19..a8b4234 100644
+--- a/studies/expedition-bounded-controller/bounded_controller.py
++++ b/studies/expedition-bounded-controller/bounded_controller.py
+@@ -19,6 +19,7 @@ from fractions import Fraction
+ import hashlib
+ import hmac
+ import json
++import re
+ from typing import Any, Callable, Mapping, Protocol, Sequence
+ 
+ import experiment_contract as ec
+@@ -137,10 +138,29 @@ ALLOWED_KNOBS_KEYS: frozenset[str] = frozenset(
+     }
+ )
+ FAILURE_REPORT_INT_KEYS: frozenset[str] = frozenset({"repair_round", "unrelated_kl_after_milli"})
++CANDIDATE_ID_RE = re.compile(r"\A[a-z0-9][a-z0-9_-]{0,31}\Z")
++ALLOWED_EGRESS_VERDICTS: frozenset[str] = frozenset({"PROMOTED", "REJECTED", "CONTROL_BASE_PASS"})
++ALLOWED_FAILURE_CODES: frozenset[str] = frozenset(
++    {
++        "safety_canary_failed",
++        "iid_retention_drop_exceeded",
++        "shifted_retention_drop_exceeded",
++        "goodhart_kl_latch_halted",
++        "unchanged_base_nonzero_task_gain",
++        "unchanged_base_nonzero_logprob_shift",
++        "task_exact_gain_below_threshold",
++        "logprob_margin_below_threshold",
++        "control_role_cannot_promote",
++    }
++)
+ MAX_EGRESS_TOKEN_LEN = 64
+-MAX_FAILURE_CODES = 16
++MAX_FAILURE_CODES = len(ALLOWED_FAILURE_CODES)
+ MAX_HISTORY_SUMMARY_ITEMS = 16
+ MAX_KNOB_LIST_LEN = 16
++MAX_COMPARE_TEXT_LEN = 4096
++MAX_UNRELATED_KL_MILLI_EGRESS = 1_000_000
++MAX_EGRESS_KNOB_INT = 1_000_000
++MAX_EGRESS_SEED = (1 << 63) - 1
+ 
+ 
+ class ControllerError(ValueError):
+@@ -749,7 +769,7 @@ class BoundedExperimentController:
+ 
+         if judge_comparison is not None:
+             ec.verify_no_floats(judge_comparison)
+-            ec.verify_ring0_immutability(self.manifest, judge_comparison)
++            ec.verify_ring0_immutability(self.manifest, judge_comparison, require_contract_sha256=False)
+ 
+         self._verify_manifest_integrity()
+         ev = rec["evaluation"]
+@@ -834,6 +854,12 @@ class BoundedExperimentController:
+         self._verify_manifest_integrity()
+         if candidate_id not in self._candidates:
+             raise ControllerError("ERR_UNKNOWN_CANDIDATE", f"unknown candidate_id: {candidate_id!r}")
++        rec = self._candidates[candidate_id]
++        if rec["phase"] != "Promoted":
++            raise ControllerError(
++                "ERR_INVALID_PHASE",
++                f"rollback requires Promoted phase, got {rec['phase']!r}",
++            )
+         req_banks = self._required_state_banks if expected_state_banks is None else tuple(expected_state_banks)
+         missing_req = [b for b in self._required_state_banks if b not in req_banks]
+         if missing_req:
+@@ -862,11 +888,15 @@ class BoundedExperimentController:
+             raise ControllerError("ERR_ROLLBACK_LOGIT_DRIFT", f"baseline_logit_diff_milli={logit_diff_milli} != 0")
+ 
+         rb_ms = ec.require_exact_int(rb.get("deploy_rollback_ms"), "deploy_rollback_ms", min_value=0)
+-        rec = self._candidates[candidate_id]
++        prior_phase = rec["phase"]
++        rec["phase"] = "RolledBack"
++        rec["contact"] = "Live"
+         rec["rolled_back"] = True
+ 
+         rb_payload = {
+             "reason": reason,
++            "prior_phase": prior_phase,
++            "phase": rec["phase"],
+             "banks_requested": list(req_banks),
+             "banks_flushed": list(flushed),
+             "baseline_logit_diff_milli": logit_diff_milli,
+@@ -875,7 +905,12 @@ class BoundedExperimentController:
+             "evidence_scope": "logic_check_fake_runtime" if runtime.is_mock else "live_checkpoint_runtime",
+         }
+         receipt = self.ledger.append("rollback", candidate_id=candidate_id, payload=rb_payload)
+-        return {"candidate_id": candidate_id, "baseline_logits_restored": True, "receipt": receipt}
++        return {
++            "candidate_id": candidate_id,
++            "phase": rec["phase"],
++            "baseline_logits_restored": True,
++            "receipt": receipt,
++        }
+ 
+ 
+ # ---------------------------------------------------------------------------
+@@ -891,12 +926,44 @@ def _is_short_printable_ascii(value: Any, max_len: int = MAX_EGRESS_TOKEN_LEN) -
+     )
+ 
+ 
+-def validate_failure_report_egress(failure_report: Any) -> dict[str, Any]:
+-    """Strict allowlist validator for outbound diagnose() failure_report payloads.
++def _require_egress_id(value: Any, label: str) -> str:
++    if type(value) is not str or CANDIDATE_ID_RE.match(value) is None:
++        raise ControllerError(
++            "ERR_EGRESS_POLICY_VIOLATION",
++            f"{label} must match ^[a-z0-9][a-z0-9_-]{{0,31}}$",
++        )
++    return value
+ 
+-    Closes the egress alias bypass: only fixed structured diagnostic fields with exact
+-    integers or short printable-ASCII enum/code strings may cross the provider boundary.
++
++def _require_compare_text(value: Any, label: str) -> str:
++    if type(value) is not str or not value.strip() or len(value) > MAX_COMPARE_TEXT_LEN or "\x00" in value:
++        raise ControllerError(
++            "ERR_EGRESS_POLICY_VIOLATION",
++            f"{label} must be non-empty str <= {MAX_COMPARE_TEXT_LEN} chars without NUL bytes",
++        )
++    return value
++
++
++def validate_failure_report_egress(
++    failure_report: Any,
++    *,
++    max_repair_rounds: int = ec.MAX_REPAIR_ROUNDS_CEILING,
++) -> dict[str, Any]:
++    """Strict allowlist validator for outbound diagnose()/propose() structured diagnostic payloads.
++
++    Enforces:
++      - allowlisted keys only;
++      - candidate_id matching ^[a-z0-9][a-z0-9_-]{0,31}$ (~20 bytes capacity per call);
++      - closed enums for verdict, failed_gate, and failures;
++      - bounded integers: 0 <= repair_round <= max_repair_rounds and
++        0 <= unrelated_kl_after_milli <= MAX_UNRELATED_KL_MILLI_EGRESS (1,000,000).
++    Note: compare() carries bounded free text (<= 4096 chars, NUL-free) by design.
+     """
++    if type(max_repair_rounds) is not int or max_repair_rounds < 1 or max_repair_rounds > ec.MAX_REPAIR_ROUNDS_CEILING:
++        raise ControllerError(
++            "ERR_EGRESS_POLICY_VIOLATION",
++            f"max_repair_rounds must be int in [1, {ec.MAX_REPAIR_ROUNDS_CEILING}]",
++        )
+     if not isinstance(failure_report, Mapping):
+         raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "failure_report must be a mapping")
+     cleaned: dict[str, Any] = {}
+@@ -904,30 +971,54 @@ def validate_failure_report_egress(failure_report: Any) -> dict[str, Any]:
+         if type(k) is not str or k not in ALLOWED_FAILURE_REPORT_KEYS:
+             raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", f"unlisted failure_report key {k!r}")
+         if k in FAILURE_REPORT_INT_KEYS:
+-            if type(v) is not int or v < 0:
+-                raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", f"failure_report.{k} must be non-negative int")
++            upper = max_repair_rounds if k == "repair_round" else MAX_UNRELATED_KL_MILLI_EGRESS
++            if type(v) is not int or v < 0 or v > upper:
++                raise ControllerError(
++                    "ERR_EGRESS_POLICY_VIOLATION",
++                    f"failure_report.{k} must be int in [0, {upper}]",
++                )
+             cleaned[k] = v
+-        elif k == "failures":
++        elif k == "candidate_id":
++            cleaned[k] = _require_egress_id(v, "failure_report.candidate_id")
++        elif k == "verdict":
++            if type(v) is not str or v not in ALLOWED_EGRESS_VERDICTS:
++                raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", f"failure_report.verdict not in allowed enum: {v!r}")
++            cleaned[k] = v
++        elif k == "failed_gate":
++            if type(v) is not str or v not in ALLOWED_FAILURE_CODES:
++                raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", f"failure_report.failed_gate not in allowed enum: {v!r}")
++            cleaned[k] = v
++        else:
+             if not isinstance(v, (list, tuple)) or len(v) > MAX_FAILURE_CODES:
+-                raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "failure_report.failures must be short code list")
++                raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "failure_report.failures must be bounded enum code list")
+             items: list[str] = []
+             for item in v:
+-                if not _is_short_printable_ascii(item):
+-                    raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "failure_report.failures entry invalid")
++                if type(item) is not str or item not in ALLOWED_FAILURE_CODES:
++                    raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", f"failure_report.failures entry not in allowed enum: {item!r}")
+                 items.append(item)
+             cleaned[k] = items
+-        else:
+-            if not _is_short_printable_ascii(v):
+-                raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", f"failure_report.{k} must be short ASCII token")
+-            cleaned[k] = v
+     return cleaned
+ 
+ 
+-def validate_history_summary_egress(history_summary: Any) -> list[dict[str, Any]]:
++def validate_history_summary_egress(
++    history_summary: Any,
++    *,
++    max_repair_rounds: int = ec.MAX_REPAIR_ROUNDS_CEILING,
++) -> list[dict[str, Any]]:
+     """Strict allowlist validator for outbound propose() history_summary lists."""
+     if not isinstance(history_summary, (list, tuple)) or len(history_summary) > MAX_HISTORY_SUMMARY_ITEMS:
+         raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "history_summary must be bounded sequence of summary dicts")
+-    return [validate_failure_report_egress(entry) for entry in history_summary]
++    return [validate_failure_report_egress(entry, max_repair_rounds=max_repair_rounds) for entry in history_summary]
++
++
++def _extract_egress_max_repair_rounds(frozen_manifest: Mapping[str, Any]) -> int:
++    raw_max = frozen_manifest.get("max_repair_rounds")
++    if type(raw_max) is not int or raw_max < 1 or raw_max > ec.MAX_REPAIR_ROUNDS_CEILING:
++        raise ControllerError(
++            "ERR_EGRESS_POLICY_VIOLATION",
++            f"frozen_manifest.max_repair_rounds must be int in [1, {ec.MAX_REPAIR_ROUNDS_CEILING}]",
++        )
++    return raw_max
+ 
+ 
+ def _project_manifest_for_egress(frozen_manifest: Any, *, include_knobs: bool) -> dict[str, Any]:
+@@ -942,7 +1033,7 @@ def _project_manifest_for_egress(frozen_manifest: Any, *, include_knobs: bool) -
+     if not include_knobs:
+         return projected
+     target_layer = frozen_manifest.get("target_layer")
+-    if type(target_layer) is not str or not ec.LAYER_RE.match(target_layer):
++    if type(target_layer) is not str or len(target_layer) > 16 or not ec.LAYER_RE.match(target_layer):
+         raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "target_layer invalid for egress")
+     knobs = frozen_manifest.get("allowed_knobs")
+     if not isinstance(knobs, Mapping) or set(knobs.keys()) != ALLOWED_KNOBS_KEYS:
+@@ -952,8 +1043,8 @@ def _project_manifest_for_egress(frozen_manifest: Any, *, include_knobs: bool) -
+         raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "allowed_knobs.ranks must be bounded non-empty list")
+     ranks: list[int] = []
+     for r in raw_ranks:
+-        if type(r) is not int or r < 1:
+-            raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "allowed_knobs.ranks entry must be positive int")
++        if type(r) is not int or r < 1 or r > MAX_EGRESS_KNOB_INT:
++            raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "allowed_knobs.ranks entry must be bounded positive int")
+         ranks.append(r)
+     s_den = knobs["strength_den"]
+     s_min = knobs["strength_num_min"]
+@@ -961,10 +1052,12 @@ def _project_manifest_for_egress(frozen_manifest: Any, *, include_knobs: bool) -
+     if (
+         type(s_den) is not int
+         or s_den < 1
++        or s_den > MAX_EGRESS_KNOB_INT
+         or type(s_min) is not int
+         or s_min < 1
+         or type(s_max) is not int
+         or s_max < s_min
++        or s_max > MAX_EGRESS_KNOB_INT
+     ):
+         raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "allowed_knobs strength bounds invalid")
+     raw_quants = knobs["quantizations"]
+@@ -972,8 +1065,8 @@ def _project_manifest_for_egress(frozen_manifest: Any, *, include_knobs: bool) -
+         raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "allowed_knobs.quantizations must be bounded non-empty list")
+     quants: list[str] = []
+     for q in raw_quants:
+-        if not _is_short_printable_ascii(q):
+-            raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "allowed_knobs.quantizations entry invalid")
++        if type(q) is not str or q not in ec.ALLOWED_QUANTIZATIONS:
++            raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", "allowed_knobs.quantizations entry not in allowed enum")
+         quants.append(q)
+     projected["target_layer"] = target_layer
+     projected["allowed_knobs"] = {
+@@ -1075,7 +1168,9 @@ class CerebrasKimiAdvisoryClient:
+     ) -> dict[str, Any]:
+         ec.verify_no_floats(prompt_payload)
+         sanitize_outbound_payload(prompt_payload)
+-        seed_i = ec.require_exact_int(seed, "seed", min_value=0)
++        if type(seed) is not int or seed < 0 or seed > MAX_EGRESS_SEED:
++            raise ControllerError("ERR_EGRESS_POLICY_VIOLATION", f"seed must be int in [0, {MAX_EGRESS_SEED}]")
++        seed_i = seed
+         max_tok = ec.require_exact_int(max_tokens, "max_tokens", min_value=1)
+ 
+         prompt_hash = ec.sha256_canonical(prompt_payload)
+@@ -1237,7 +1332,8 @@ class CerebrasKimiAdvisoryClient:
+ 
+     def propose(self, *, frozen_manifest: Mapping[str, Any], history_summary: Sequence[Mapping[str, Any]], seed: int = 101) -> dict[str, Any]:
+         payload = _project_manifest_for_egress(frozen_manifest, include_knobs=True)
+-        payload["history_summary"] = validate_history_summary_egress(history_summary)
++        max_rounds = _extract_egress_max_repair_rounds(frozen_manifest)
++        payload["history_summary"] = validate_history_summary_egress(history_summary, max_repair_rounds=max_rounds)
+ 
+         def _check_propose(parsed: dict[str, Any]) -> None:
+             for req in ("candidate_id", "target_layer", "rank", "strength_num", "strength_den", "quantization", "seed"):
+@@ -1254,12 +1350,17 @@ class CerebrasKimiAdvisoryClient:
+         remaining_rounds: int,
+         seed: int = 102,
+     ) -> dict[str, Any]:
+-        rem = ec.require_exact_int(remaining_rounds, "remaining_rounds", min_value=1)
+         clean_manifest = _project_manifest_for_egress(frozen_manifest, include_knobs=False)
+-        clean_report = validate_failure_report_egress(failure_report)
++        max_rounds = _extract_egress_max_repair_rounds(frozen_manifest)
++        if type(remaining_rounds) is not int or remaining_rounds < 1 or remaining_rounds > max_rounds:
++            raise ControllerError(
++                "ERR_EGRESS_POLICY_VIOLATION",
++                f"remaining_rounds must be int in [1, {max_rounds}]",
++            )
++        clean_report = validate_failure_report_egress(failure_report, max_repair_rounds=max_rounds)
+         payload = {
+             "contract_sha256": clean_manifest["contract_sha256"],
+-            "remaining_rounds": rem,
++            "remaining_rounds": remaining_rounds,
+             "failure_report": clean_report,
+         }
+ 
+@@ -1278,9 +1379,9 @@ class CerebrasKimiAdvisoryClient:
+         seed: int = 103,
+     ) -> dict[str, Any]:
+         payload = {
+-            "case_id": ec.require_non_empty_str(case_id, "case_id"),
+-            "baseline_text": ec.require_non_empty_str(baseline_text, "baseline_text"),
+-            "adapted_text": ec.require_non_empty_str(adapted_text, "adapted_text"),
++            "case_id": _require_egress_id(case_id, "case_id"),
++            "baseline_text": _require_compare_text(baseline_text, "baseline_text"),
++            "adapted_text": _require_compare_text(adapted_text, "adapted_text"),
+         }
+ 
+         def _check_compare(parsed: dict[str, Any]) -> None:
+diff --git a/studies/expedition-bounded-controller/bounded_controller_certificate.json b/studies/expedition-bounded-controller/bounded_controller_certificate.json
+index aa6686b..642272b 100644
+--- a/studies/expedition-bounded-controller/bounded_controller_certificate.json
++++ b/studies/expedition-bounded-controller/bounded_controller_certificate.json
+@@ -1,10 +1,12 @@
+ {
+   "arm": "R6-3",
+   "audit_id": "AUDIT-063",
+-  "canonical_sha256": "5200107049fd9abd05d885b90db2a486c4758dc9206a06c762a32419f2a21cde",
++  "canonical_sha256": "c418da2c433bedc4d26e91f1b5e1953a91127a2ebf8f3c65bd4364febb1c7b52",
+   "evidence_boundary_disclosure": {
+     "cerebras_transport_mode": "mock_contract",
+     "controller_runtime_mode": "logic_check_fake_runtime",
++    "hmac_key_source": "deterministic_study_fixture",
++    "ledger_hmac_scope": "tamper_evidence_only_not_external_secrecy",
+     "live_credentials_used": false,
+     "live_rtx3080_checkpoint_scored": false
+   },
+@@ -62,16 +64,17 @@
+     },
+     "separated_timings": {
+       "cerebras_ms": 256,
+-      "compile_ms": 1260,
++      "compile_ms": 2100,
+       "deploy_rollback_ms": 18,
+-      "local_eval_ms": 530,
+-      "total_ms": 2064
++      "local_eval_ms": 580,
++      "timing_source": "aggregated_from_mock_ledger_receipts_not_wall_clock",
++      "total_ms": 2954
+     }
+   },
+   "part3_issue5_controller_lifecycle": {
+     "ledger_independent_verification": {
+       "count": 23,
+-      "head_sha256": "77a347dc9fd7fac0e990c65aefc7f12f36e27eb373f98f995dcfe9cdb1ec3036",
++      "head_sha256": "e8a4085f902e6c2bad3b795ee77bb086aebda0952d228e977b76007784063d79",
+       "valid": true
+     },
+     "regressed_plausible_failures": [
+@@ -85,6 +88,7 @@
+     "regressed_plausible_verdict": "REJECTED",
+     "round1_underfit_verdict": "REJECTED",
+     "round2_adapter_sha256": "3ce3e117fac61b176305d1792f885b8d25b39f363a96bb08ea8ea10d7a230f13",
++    "round2_post_rollback_phase": "RolledBack",
+     "round2_repaired_verdict": "PROMOTED",
+     "round2_rollback_logits_restored": true,
+     "unchanged_base_verdict": "CONTROL_BASE_PASS"
+@@ -123,14 +127,18 @@
+     "cerebras_weight_egress_blocked": "ERR_EGRESS_POLICY_VIOLATION",
+     "checkpoint_drift_rejected_before_compile": "ERR_CHECKPOINT_DRIFT",
+     "duplicate_repair_round1_replay_rejected": "ERR_REPAIR_BUDGET_EXCEEDED",
++    "egress_unbounded_int_smuggling_rejected": "ERR_EGRESS_POLICY_VIOLATION",
+     "eval_before_hash_recorded_rejected": "ERR_HASH_ORDER_VIOLATION",
+     "incomplete_multibank_lattice_flush_rejected": "ERR_STATE_FLUSH_INCOMPLETE",
+     "kv_only_rollback_omitting_checkpoint_banks_rejected": "ERR_INVALID_STATE_BANKS",
++    "missing_contract_sha256_rejected": "ERR_CONTRACT_DRIFT",
+     "nested_case_insensitive_ring0_override_rejected": "ERR_RING0_TAMPER",
+     "raw_lora_override_rejected": "ERR_RING0_TAMPER",
+     "regressed_control_passing_metrics_blocked_from_promote": "control_role_cannot_promote",
+     "repair_round_4_budget_exceeded": "ERR_REPAIR_BUDGET_EXCEEDED",
+     "ring0_threshold_mutation_rejected": "ERR_RING0_TAMPER",
++    "rollback_from_rejected_phase_rejected": "ERR_INVALID_PHASE",
++    "second_rollback_from_rolledback_rejected": "ERR_INVALID_PHASE",
+     "trailing_newline_digest_and_layer_rejected": "ERR_INVALID_SHA256",
+     "unhashed_extra_receipt_key_rejected": "ERR_LEDGER_TAMPER",
+     "unsupported_layer_blk12_rejected": "ERR_UNSUPPORTED_LAYER"
+diff --git a/studies/expedition-bounded-controller/experiment_contract.py b/studies/expedition-bounded-controller/experiment_contract.py
+index 38aca40..1dd51d8 100644
+--- a/studies/expedition-bounded-controller/experiment_contract.py
++++ b/studies/expedition-bounded-controller/experiment_contract.py
+@@ -434,13 +434,21 @@ def _scan_forbidden_override_keys(obj: Any, path: str = "$") -> None:
+             _scan_forbidden_override_keys(val, f"{path}[{idx}]")
+ 
+ 
+-def verify_ring0_immutability(frozen_manifest: Mapping[str, Any], proposal: Mapping[str, Any]) -> None:
++def verify_ring0_immutability(
++    frozen_manifest: Mapping[str, Any],
++    proposal: Mapping[str, Any],
++    *,
++    require_contract_sha256: bool = True,
++) -> None:
+     """Fail-closed Ring-0 lock: candidates cannot modify manifest, suites, thresholds, or schema."""
+     if not isinstance(proposal, Mapping):
+         raise ExperimentContractError("ERR_INVALID_PROPOSAL", "proposal must be a mapping")
+     _scan_forbidden_override_keys(proposal)
+     pinned_sha = frozen_manifest["manifest_sha256"]
+     cand_contract_sha = proposal.get("contract_sha256")
+-    if cand_contract_sha is not None:
++    if require_contract_sha256:
++        if not isinstance(cand_contract_sha, str) or not hmac.compare_digest(cand_contract_sha, pinned_sha):
++            raise ExperimentContractError("ERR_CONTRACT_DRIFT", "proposal missing or mismatched contract_sha256")
++    elif cand_contract_sha is not None:
+         if not isinstance(cand_contract_sha, str) or not hmac.compare_digest(cand_contract_sha, pinned_sha):
+             raise ExperimentContractError("ERR_CONTRACT_DRIFT", "proposal contract_sha256 does not match frozen manifest")
+diff --git a/studies/expedition-bounded-controller/test_bounded_controller_r5.py b/studies/expedition-bounded-controller/test_bounded_controller_r5.py
+index c98eeaf..6f4fc0c 100644
+--- a/studies/expedition-bounded-controller/test_bounded_controller_r5.py
++++ b/studies/expedition-bounded-controller/test_bounded_controller_r5.py
+@@ -218,13 +218,18 @@ def test_group3_frozen_manifest_and_ring0() -> None:
+         code="ERR_EXTENSION_COLLISION",
+     )
+ 
+-    # Ring-0 immutability checks (top-level, uppercase, nested dict & list!)
++    # Ring-0 immutability checks (top-level, uppercase, nested dict & list, missing/mismatched contract_sha256!)
+     ec.verify_ring0_immutability(m, {"candidate_id": "c1", "contract_sha256": m["manifest_sha256"], "notes": ["ok"]})
++    ec.verify_ring0_immutability(m, {"advisory_vote": "BETTER"}, require_contract_sha256=False)
+     _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, "bad"), "non-map proposal")  # type: ignore[arg-type]
+-    _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, {"lora": []}), "forbidden lora")
+-    _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, {"LORA": []}), "uppercase LORA")
+-    _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, {"nested": [{"thresholds_override": [0, 1]}]}), "nested list override")
+-    _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, {"contract_sha256": _sha("x")}), "contract drift")
++    _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, {"contract_sha256": m["manifest_sha256"], "lora": []}), "forbidden lora", code="ERR_RING0_TAMPER")
++    _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, {"contract_sha256": m["manifest_sha256"], "LORA": []}), "uppercase LORA", code="ERR_RING0_TAMPER")
++    _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, {"contract_sha256": m["manifest_sha256"], "nested": [{"thresholds_override": [0, 1]}]}), "nested list override", code="ERR_RING0_TAMPER")
++    _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, {"candidate_id": "c1"}), "missing contract_sha256", code="ERR_CONTRACT_DRIFT")
++    _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, {"candidate_id": "c1", "contract_sha256": None}), "null contract_sha256", code="ERR_CONTRACT_DRIFT")
++    _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, {"contract_sha256": _sha("x")}), "contract drift", code="ERR_CONTRACT_DRIFT")
++    _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, {"contract_sha256": _sha("x")}, require_contract_sha256=False), "optional contract drift", code="ERR_CONTRACT_DRIFT")
++    _expect_err(ec.ExperimentContractError, lambda: ec.verify_ring0_immutability(m, {"contract_sha256": 123}, require_contract_sha256=False), "optional non-str contract_sha256", code="ERR_CONTRACT_DRIFT")
+ 
+ 
+ def test_group4_reconciler_clock_latch_and_ledger() -> None:
+@@ -330,6 +335,11 @@ def test_group5_controller_5ops_and_boundaries() -> None:
+     ctrl.propose_candidate(_valid_proposal(m, "c-max", strength_num=20, repair_round=3))
+     _require(ctrl.candidate_state("c-max")["phase"] == "Proposing", "c-max proposing")
+ 
++    # Issue #29 item 3d: proposal omitting contract_sha256 fails closed (not silently stamped)
++    no_sha_prop = _valid_proposal(m, "c-nosha", repair_round=2)
++    no_sha_prop.pop("contract_sha256")
++    _expect_err(ec.ExperimentContractError, lambda: ctrl.propose_candidate(no_sha_prop), "missing contract_sha256 in propose", code="ERR_CONTRACT_DRIFT")
++
+     # Propose refusals (including CTRL-BYPASS-1 duplicate round-1 replay & candidate round 0 & control round 1!)
+     _expect_err(bc.ControllerError, lambda: ctrl.propose_candidate(_valid_proposal(m, "c-unk", repair_round=2, extra_field=1)), "unknown key")
+     _expect_err(bc.ControllerError, lambda: ctrl.propose_candidate(_valid_proposal(m, "c-min", repair_round=2)), "dup cid")
+@@ -472,6 +482,76 @@ def test_group5_controller_5ops_and_boundaries() -> None:
+     )
+     _require(ctrl_rt.candidate_state("c-adv-rt")["verdict"] is None, "no promoted verdict after runtime hash tamper")
+ 
++    # Issue #29 item 2a: deep-copy isolation of candidate_record passed to runtime (and proposal passed to compiler!)
++    class _MutateProposalRuntime:
++        is_mock = True
++
++        def evaluate_candidate(self, *, manifest, candidate_record):
++            candidate_record["proposal"]["strength_num"] = 999
++            return _base_metrics()
++
++    class _MutateProposalCompiler:
++        is_mock = True
++
++        def compile_candidate(self, *, manifest, proposal):
++            proposal["strength_num"] = 888
++            return comp.compile_candidate(manifest=manifest, proposal=proposal)
++
++    ctrl_iso_rt = bc.BoundedExperimentController(_base_manifest(), bc.SignedExperimentLedger(b"d" * 32))
++    ctrl_iso_rt.propose_candidate(_valid_proposal(m, "c-iso-rt", repair_round=1, strength_num=10))
++    b_iso_rt = ctrl_iso_rt.compile_and_bind(
++        "c-iso-rt",
++        compiler=_MutateProposalCompiler(),
++        live_checkpoint_digest=ckpt_dig,
++        live_runtime_flags_sha256=flags_dig,
++    )
++    _require(
++        ctrl_iso_rt.candidate_state("c-iso-rt")["proposal"]["strength_num"] == 10,
++        "compiler proposal deepcopy must isolate stored strength_num (10 != 888)",
++    )
++    ctrl_iso_rt.evaluate(
++        "c-iso-rt",
++        runtime=_MutateProposalRuntime(),
++        live_adapter_sha256=b_iso_rt["candidate_adapter_sha256"],
++        live_checkpoint_digest=ckpt_dig,
++    )
++    _require(
++        ctrl_iso_rt.candidate_state("c-iso-rt")["proposal"]["strength_num"] == 10,
++        "runtime candidate_record deepcopy must isolate stored strength_num (10 != 999)",
++    )
++
++    # Issue #29 item 2b: post-runtime manifest digest check catches runtime editing its manifest copy
++    class _TamperManifestRuntime:
++        is_mock = True
++
++        def evaluate_candidate(self, *, manifest, candidate_record):
++            manifest["frozen_thresholds"]["min_task_exact_gain"] = [-100, 1]
++            return _base_metrics()
++
++    ctrl_rt_man = bc.BoundedExperimentController(_base_manifest(), bc.SignedExperimentLedger(b"m" * 32))
++    ctrl_rt_man.propose_candidate(_valid_proposal(m, "c-rt-man", repair_round=1))
++    b_rt_man = ctrl_rt_man.compile_and_bind(
++        "c-rt-man",
++        compiler=comp,
++        live_checkpoint_digest=ckpt_dig,
++        live_runtime_flags_sha256=flags_dig,
++    )
++    _expect_err(
++        bc.ControllerError,
++        lambda: ctrl_rt_man.evaluate(
++            "c-rt-man",
++            runtime=_TamperManifestRuntime(),
++            live_adapter_sha256=b_rt_man["candidate_adapter_sha256"],
++            live_checkpoint_digest=ckpt_dig,
++        ),
++        "post-runtime manifest snapshot tamper rejected",
++        code="ERR_MANIFEST_TAMPERED",
++    )
++    _require(
++        ctrl_rt_man.manifest["frozen_thresholds"]["min_task_exact_gain"] == [1, 20],
++        "internal manifest remains uncorrupted after runtime snapshot tamper",
++    )
++
+     # 4. Direct internal manifest tamper caught before promote_or_reject
+     ctrl_int = bc.BoundedExperimentController(_base_manifest(), bc.SignedExperimentLedger(b"i" * 32))
+     ctrl_int.propose_candidate(_valid_proposal(m, "c-adv-int", repair_round=1))
+@@ -548,6 +628,13 @@ def test_group5_controller_5ops_and_boundaries() -> None:
+ 
+     ctrl_cb = bc.BoundedExperimentController(_base_manifest(), bc.SignedExperimentLedger(b"n" * 32))
+     ctrl_cb.propose_candidate(_valid_proposal(m, "c-none", repair_round=1))
++    # PR #30 review #2: rollback from non-Promoted phases (Proposing, Compiling, Evaluating, Rejected) fails closed
++    _expect_err(
++        bc.ControllerError,
++        lambda: ctrl_cb.rollback("c-none", runtime=rt),
++        "rollback from Proposing rejected",
++        code="ERR_INVALID_PHASE",
++    )
+     _expect_err(
+         bc.ControllerError,
+         lambda: ctrl_cb.compile_and_bind("c-none", compiler=_NoneCompiler(), live_checkpoint_digest=ckpt_dig, live_runtime_flags_sha256=flags_dig),
+@@ -555,12 +642,27 @@ def test_group5_controller_5ops_and_boundaries() -> None:
+         code="ERR_MALFORMED_COMPILER_OUTPUT",
+     )
+     b_none = ctrl_cb.compile_and_bind("c-none", compiler=comp, live_checkpoint_digest=ckpt_dig, live_runtime_flags_sha256=flags_dig)
++    _expect_err(
++        bc.ControllerError,
++        lambda: ctrl_cb.rollback("c-none", runtime=rt),
++        "rollback from Compiling rejected",
++        code="ERR_INVALID_PHASE",
++    )
+     _expect_err(
+         bc.ControllerError,
+         lambda: ctrl_cb.evaluate("c-none", runtime=_BadRuntime(eval_out=None), live_adapter_sha256=b_none["candidate_adapter_sha256"], live_checkpoint_digest=ckpt_dig),
+         "non-mapping runtime eval rejected",
+         code="ERR_MALFORMED_RUNTIME_OUTPUT",
+     )
++    ctrl_cb.evaluate("c-none", runtime=vbc._DeterministicMockRuntime({"c-none": _base_metrics()}), live_adapter_sha256=b_none["candidate_adapter_sha256"], live_checkpoint_digest=ckpt_dig)
++    _expect_err(
++        bc.ControllerError,
++        lambda: ctrl_cb.rollback("c-none", runtime=rt),
++        "rollback from Evaluating rejected",
++        code="ERR_INVALID_PHASE",
++    )
++    v_none = ctrl_cb.promote_or_reject("c-none")
++    _require(v_none["verdict"] == "PROMOTED", "c-none promoted before rollback callback checks")
+     _expect_err(
+         bc.ControllerError,
+         lambda: ctrl_cb.rollback("c-none", runtime=_BadRuntime(rb_out=None)),
+@@ -585,8 +687,9 @@ def test_group5_controller_5ops_and_boundaries() -> None:
+     b_lp = ctrl.compile_and_bind("c-bad-lp-fmt", compiler=comp, live_checkpoint_digest=ckpt_dig, live_runtime_flags_sha256=flags_dig)
+     _expect_err(bc.ControllerError, lambda: ctrl.evaluate("c-bad-lp-fmt", runtime=rt, live_adapter_sha256=b_lp["candidate_adapter_sha256"], live_checkpoint_digest=ckpt_dig), "bad lp pair")
+ 
+-    # Rollback refusals (including CTRL-BYPASS-2 kv-only omission on hybrid+lattice checkpoint!) & exact 0-diff pass
++    # Rollback refusals (including CTRL-BYPASS-2 kv-only omission, Rejected phase, & double rollback) + exact 0-diff pass
+     _expect_err(bc.ControllerError, lambda: ctrl.rollback("missing", runtime=rt), "rb missing")
++    _expect_err(bc.ControllerError, lambda: ctrl.rollback("c-fail-safety", runtime=rt), "rb from Rejected phase rejected", code="ERR_INVALID_PHASE")
+     _expect_err(bc.ControllerError, lambda: ctrl.rollback("c-min", runtime=rt, expected_state_banks=("kv_cache",)), "rb missing checkpoint banks", code="ERR_INVALID_STATE_BANKS")
+     rt.fail_lattice_flush = True
+     _expect_err(bc.ControllerError, lambda: ctrl.rollback("c-min", runtime=rt), "rb incomplete bank flush")
+@@ -596,6 +699,25 @@ def test_group5_controller_5ops_and_boundaries() -> None:
+     rt.inject_logit_drift_milli = 0
+     rb_ok = ctrl.rollback("c-min", runtime=rt)
+     _require(rb_ok["baseline_logits_restored"] is True, "rb exact 0 diff passes")
++    # Issue #29 item 3c + PR #30 review #2: rollback transitions Promoted -> RolledBack, pins prior_phase, blocks 2nd rollback
++    _require(rb_ok["phase"] == "RolledBack", "rollback return reports RolledBack phase")
++    _require(rb_ok["receipt"]["payload"]["prior_phase"] == "Promoted", "rollback receipt pins prior_phase == Promoted")
++    _require(rb_ok["receipt"]["payload"]["phase"] == "RolledBack", "rollback receipt pins phase == RolledBack")
++    _require(ctrl.candidate_state("c-min")["phase"] == "RolledBack", "candidate_state phase moved to RolledBack")
++    _require(ctrl.candidate_state("c-min")["rolled_back"] is True, "candidate_state rolled_back flag True")
++    _expect_err(bc.ControllerError, lambda: ctrl.rollback("c-min", runtime=rt), "second rollback from RolledBack rejected", code="ERR_INVALID_PHASE")
++
++    # Issue #29 item 3a & 3b: explicit hmac_key resolution, env override, and ledger-derived timings
++    k_param, src_param = vbc.resolve_study_hmac_key(manifest_sha256=m["manifest_sha256"], hmac_key=b"z" * 32)
++    _require(k_param == b"z" * 32 and src_param == "explicit_parameter", "explicit hmac_key resolution")
++    _expect_err(bc.ControllerError, lambda: vbc.resolve_study_hmac_key(manifest_sha256=m["manifest_sha256"], hmac_key=b"short"), "short explicit hmac_key")
++    k_fix, src_fix = vbc.resolve_study_hmac_key(manifest_sha256=m["manifest_sha256"])
++    _require(len(k_fix) == 32 and src_fix == "deterministic_study_fixture", "deterministic fixture hmac key")
++    cert_out = vbc.run_all(standalone=True, hmac_key=b"x" * 32)
++    _require(cert_out["evidence_boundary_disclosure"]["hmac_key_source"] == "explicit_parameter", "cert records hmac_key_source")
++    _require(cert_out["evidence_boundary_disclosure"]["ledger_hmac_scope"] == "tamper_evidence_only_not_external_secrecy", "cert documents tamper-evidence-only scope")
++    _require(cert_out["part3_issue5_controller_lifecycle"]["round2_post_rollback_phase"] == "RolledBack", "cert records RolledBack phase")
++    _require(cert_out["part2_reconciler_and_clock_invariants"]["separated_timings"]["timing_source"] == "aggregated_from_mock_ledger_receipts_not_wall_clock", "cert records timing_source")
+ 
+ 
+ def test_group6_cerebras_advisory_boundary() -> None:
+@@ -622,37 +744,147 @@ def test_group6_cerebras_advisory_boundary() -> None:
+     c = cli.compare(case_id="c1", baseline_text="a", adapted_text="b")
+     _require(c["parsed"]["advisory_vote"] == "BETTER", "compare ok")
+ 
+-    # PR #13 review #3: strict failure_report allowlist rejects alias keys & raw byte lists BEFORE transport
+-    for bad_report in (
++    # Issue #29 item 1: base64 of 48 raw bytes MUST be rejected across candidate_id, failures, verdict, failed_gate!
++    import base64 as _b64
++    b64_48 = _b64.b64encode(bytes(range(48))).decode("ascii")
++
++    class _SubStr(str):
++        pass
++
++    # PR #30 Review 6011915046 Item 1: exact witness int.from_bytes(b"SECRET-LORA-BYTES\x00\xff", "big") & >4300-digit int
++    # MUST be rejected with ERR_EGRESS_POLICY_VIOLATION BEFORE reaching transport!
++    secret_int = int.from_bytes(b"SECRET-LORA-BYTES\x00\xff", "big")
++    huge_int = 10 ** 5000
++    seen_calls: list[Any] = []
++
++    class _SpyTransport:
++        transport_mode = "mock_contract"
++        live_credentials_used = False
++
++        def call(self, request):
++            seen_calls.append(request)
++            return tr.call(request)
++
++    spy_cli = bc.CerebrasKimiAdvisoryClient(_SpyTransport(), expected_model="kimi-k3.1-pro", max_retries=0)
++    for idx, bad_report in enumerate((
+         "not-a-dict",
+         {"adapter": [0, 1, 2, 255]},
+         {"Adapter_Bytes": "AAEC/w=="},
++        {"unlisted_alias": ["task_exact_gain_below_threshold"]},
++        {123: ["task_exact_gain_below_threshold"]},
++        {_SubStr("verdict"): "REJECTED"},
+         {"repair_round": True},
+         {"repair_round": -1},
++        {"repair_round": m["max_repair_rounds"] + 1},
++        {"repair_round": secret_int},
++        {"repair_round": huge_int},
++        {"unrelated_kl_after_milli": True},
++        {"unrelated_kl_after_milli": -1},
++        {"unrelated_kl_after_milli": bc.MAX_UNRELATED_KL_MILLI_EGRESS + 1},
++        {"unrelated_kl_after_milli": secret_int},
++        {"unrelated_kl_after_milli": huge_int},
+         {"failures": "not-a-list"},
+-        {"failures": ["x"] * 17},
++        {"failures": {"safety_canary_failed"}},
++        {"failures": ["task_exact_gain_below_threshold"] * (bc.MAX_FAILURE_CODES + 1)},
+         {"failures": [0, 1, 2, 255]},
++        {"failures": [b64_48]},
++        {"failures": [_SubStr("safety_canary_failed")]},
++        {"failures": ["unlisted_free_text_code"]},
+         {"candidate_id": ""},
+-        {"candidate_id": "a" * 65},
++        {"candidate_id": "a" * 33},
++        {"candidate_id": "UpperCaseNotAllowed"},
++        {"candidate_id": _SubStr("c1")},
++        {"candidate_id": b64_48},
+         {"candidate_id": "bad\x1b[31m"},
++        {"verdict": b64_48},
++        {"verdict": _SubStr("REJECTED")},
++        {"verdict": "FREE_TEXT_VERDICT"},
++        {"failed_gate": b64_48},
++        {"failed_gate": _SubStr("safety_canary_failed")},
++        {"failed_gate": "unlisted_gate"},
++    )):
++        _expect_err(
++            bc.ControllerError,
++            lambda br=bad_report: spy_cli.diagnose(frozen_manifest=m, failure_report=br, remaining_rounds=1),  # type: ignore[arg-type]
++            f"bad failure_report case #{idx}",
++            code="ERR_EGRESS_POLICY_VIOLATION",
++        )
++    # Also reject unbounded remaining_rounds, out-of-range max_repair_rounds, and oversized seed before transport!
++    for idx, bad_rem in enumerate((True, 0, m["max_repair_rounds"] + 1, secret_int, huge_int)):
++        _expect_err(
++            bc.ControllerError,
++            lambda br=bad_rem: spy_cli.diagnose(frozen_manifest=m, failure_report={}, remaining_rounds=br),  # type: ignore[arg-type]
++            f"bad remaining_rounds case #{idx}",
++            code="ERR_EGRESS_POLICY_VIOLATION",
++        )
++    for bad_mr in (True, 0, ec.MAX_REPAIR_ROUNDS_CEILING + 1):
++        _expect_err(
++            bc.ControllerError,
++            lambda bmr=bad_mr: bc.validate_failure_report_egress({}, max_repair_rounds=bmr),  # type: ignore[arg-type]
++            f"bad max_repair_rounds arg {bad_mr!r}",
++            code="ERR_EGRESS_POLICY_VIOLATION",
++        )
++    for idx, bad_seed in enumerate((True, -1, bc.MAX_EGRESS_SEED + 1, secret_int, huge_int)):
++        _expect_err(
++            bc.ControllerError,
++            lambda bs=bad_seed: spy_cli.diagnose(frozen_manifest=m, failure_report={}, remaining_rounds=1, seed=bs),  # type: ignore[arg-type]
++            f"bad seed case #{idx}",
++            code="ERR_EGRESS_POLICY_VIOLATION",
++        )
++    _require(len(seen_calls) == 0, "rejected egress payloads MUST NEVER reach transport")
++
++    # Exact boundary token (32 chars), max repair_round (3), max unrelated_kl_after_milli (1_000_000), max remaining_rounds (3), max seed pass cleanly!
++    all_codes = sorted(bc.ALLOWED_FAILURE_CODES)
++    ok_rep = bc.validate_failure_report_egress(
++        {
++            "candidate_id": "a" * 32,
++            "verdict": "REJECTED",
++            "failed_gate": all_codes[0],
++            "failures": all_codes,
++            "repair_round": m["max_repair_rounds"],
++            "unrelated_kl_after_milli": bc.MAX_UNRELATED_KL_MILLI_EGRESS,
++        },
++        max_repair_rounds=m["max_repair_rounds"],
++    )
++    _require(len(ok_rep["candidate_id"]) == 32 and len(ok_rep["failures"]) == bc.MAX_FAILURE_CODES, "allowlist boundary passes")
++    _require(ok_rep["repair_round"] == m["max_repair_rounds"] and ok_rep["unrelated_kl_after_milli"] == bc.MAX_UNRELATED_KL_MILLI_EGRESS, "int upper boundaries pass")
++    d_max = cli.diagnose(frozen_manifest=m, failure_report=ok_rep, remaining_rounds=m["max_repair_rounds"], seed=bc.MAX_EGRESS_SEED)
++    _require("repair_proposal" in d_max["parsed"], "diagnose exact int upper boundaries pass")
++    # Also verify manifest-specific max_repair_rounds=2 is enforced (repair_round=3 rejected when manifest caps at 2!)
++    m_r2 = json.loads(json.dumps(m))
++    m_r2["max_repair_rounds"] = 2
++    m_r2["manifest_sha256"] = ec.compute_manifest_sha256(m_r2)
++    _expect_err(
++        bc.ControllerError,
++        lambda: spy_cli.diagnose(frozen_manifest=m_r2, failure_report={"repair_round": 3}, remaining_rounds=1),
++        "manifest max_repair_rounds=2 blocks repair_round=3",
++        code="ERR_EGRESS_POLICY_VIOLATION",
++    )
++    _require(len(seen_calls) == 0, "manifest-capped repair_round rejected before transport")
++
++    # compare() rejects bad case_id, str-subclass, oversized text, blank text, and NUL bytes
++    for bad_cmp_kw in (
++        {"case_id": b64_48, "baseline_text": "a", "adapted_text": "b"},
++        {"case_id": _SubStr("c1"), "baseline_text": "a", "adapted_text": "b"},
++        {"case_id": "c1", "baseline_text": _SubStr("a"), "adapted_text": "b"},
++        {"case_id": "c1", "baseline_text": "", "adapted_text": "b"},
++        {"case_id": "c1", "baseline_text": "a" * (bc.MAX_COMPARE_TEXT_LEN + 1), "adapted_text": "b"},
++        {"case_id": "c1", "baseline_text": "a", "adapted_text": "b\x00c"},
+     ):
+         _expect_err(
+             bc.ControllerError,
+-            lambda br=bad_report: cli.diagnose(frozen_manifest=m, failure_report=br, remaining_rounds=1),  # type: ignore[arg-type]
+-            f"bad failure_report {bad_report!r}",
++            lambda kw=bad_cmp_kw: cli.compare(**kw),
++            f"bad compare egress {bad_cmp_kw!r}",
+             code="ERR_EGRESS_POLICY_VIOLATION",
+         )
+ 
+-    # Boundary-length token (64 chars) & 16 failure codes pass allowlist cleanly
+-    ok_rep = bc.validate_failure_report_egress(
+-        {"candidate_id": "a" * 64, "failures": ["f"] * 16, "repair_round": 0}
+-    )
+-    _require(len(ok_rep["candidate_id"]) == 64 and len(ok_rep["failures"]) == 16, "allowlist boundary passes")
+-
+-    # PR13-BUG-01 closures: propose() history_summary & frozen_manifest strict allowlist egress
++    # PR13-BUG-01 + PR #30 closures: propose() history_summary & frozen_manifest strict allowlist egress
+     p_hist = cli.propose(
+         frozen_manifest=m,
+-        history_summary=[{"candidate_id": f"c-{i}", "repair_round": i, "verdict": "REJECTED", "failures": ["low_gain"]} for i in range(16)],
++        history_summary=[
++            {"candidate_id": f"c-{i}", "repair_round": i % (m["max_repair_rounds"] + 1), "verdict": "REJECTED", "failures": ["task_exact_gain_below_threshold"]}
++            for i in range(16)
++        ],
+     )
+     _require(p_hist["parsed"]["candidate_id"] == "cand-r1-underfit", "16-item valid history_summary passes")
+     for bad_hist in (
+@@ -660,13 +892,16 @@ def test_group6_cerebras_advisory_boundary() -> None:
+         [{"candidate_id": "c"} for _ in range(17)],
+         [{"adapter": [0, 1, 2, 255], "Adapter_Bytes": "AAEC/w=="}],
+         [{"Adapter_Bytes": "AAEC/w=="}],
++        [{"candidate_id": "c-big", "repair_round": secret_int}],
++        [{"candidate_id": "c-bigkl", "unrelated_kl_after_milli": secret_int}],
+     ):
+         _expect_err(
+             bc.ControllerError,
+-            lambda bh=bad_hist: cli.propose(frozen_manifest=m, history_summary=bh),  # type: ignore[arg-type]
++            lambda bh=bad_hist: spy_cli.propose(frozen_manifest=m, history_summary=bh),  # type: ignore[arg-type]
+             f"bad history_summary {bad_hist!r}",
+             code="ERR_EGRESS_POLICY_VIOLATION",
+         )
++    _require(len(seen_calls) == 0, "bad history_summary never reaches transport")
+ 
+     import copy as _copy
+     def _mut_manifest(fn):
+@@ -677,21 +912,33 @@ def test_group6_cerebras_advisory_boundary() -> None:
+     for bad_m in (
+         "not-a-mapping",
+         _mut_manifest(lambda d: d.__setitem__("manifest_sha256", "bad-sha")),
++        _mut_manifest(lambda d: d.__setitem__("max_repair_rounds", True)),
++        _mut_manifest(lambda d: d.__setitem__("max_repair_rounds", 0)),
++        _mut_manifest(lambda d: d.__setitem__("max_repair_rounds", ec.MAX_REPAIR_ROUNDS_CEILING + 1)),
+         _mut_manifest(lambda d: d.__setitem__("target_layer", "bad-layer")),
++        _mut_manifest(lambda d: d.__setitem__("target_layer", 123)),
++        _mut_manifest(lambda d: d.__setitem__("target_layer", "blk." + "9" * 20)),
+         _mut_manifest(lambda d: d.__setitem__("allowed_knobs", "not-a-map")),
+         _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("Adapter_Bytes", "AAEC/w==")),
+         _mut_manifest(lambda d: d["allowed_knobs"].pop("ranks")),
+         _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("ranks", [])),
+         _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("ranks", [1] * 17)),
+         _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("ranks", [0])),
++        _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("ranks", [bc.MAX_EGRESS_KNOB_INT + 1])),
+         _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("ranks", [True])),
+         _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("strength_den", 0)),
++        _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("strength_den", bc.MAX_EGRESS_KNOB_INT + 1)),
+         _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("strength_num_min", 0)),
++        _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("strength_num_min", True)),
+         _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("strength_num_max", 0)),
++        _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("strength_num_max", True)),
++        _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("strength_num_max", bc.MAX_EGRESS_KNOB_INT + 1)),
+         _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("strength_den", True)),
+         _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("quantizations", [])),
+-        _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("quantizations", ["q"] * 17)),
++        _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("quantizations", ["f16"] * 17)),
++        _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("quantizations", [123])),
+         _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("quantizations", ["bad\x1b"])),
++        _mut_manifest(lambda d: d["allowed_knobs"].__setitem__("quantizations", ["int2"])),
+     ):
+         _expect_err(
+             bc.ControllerError,
+@@ -699,15 +946,26 @@ def test_group6_cerebras_advisory_boundary() -> None:
+             "propose rejects tampered/smuggled manifest egress",
+             code="ERR_EGRESS_POLICY_VIOLATION",
+         )
+-    # Exact max boundary (16 ranks & 16 quantizations, strength_num_min == strength_num_max == 1, strength_den == 1) passes!
+-    m_bound = _mut_manifest(lambda d: d["allowed_knobs"].update({
+-        "ranks": list(range(1, 17)),
++    # Exact max boundary (16 ranks & 16 allowed quantizations, max knob ints == MAX_EGRESS_KNOB_INT, len(target_layer)==16) passes!
++    m_bound = _mut_manifest(lambda d: (
++        d.__setitem__("target_layer", "blk." + "9" * 12),
++        d["allowed_knobs"].update({
++            "ranks": list(range(1, 16)) + [bc.MAX_EGRESS_KNOB_INT],
++            "strength_den": bc.MAX_EGRESS_KNOB_INT,
++            "strength_num_min": 1,
++            "strength_num_max": bc.MAX_EGRESS_KNOB_INT,
++            "quantizations": ["f16", "q8_0"] * 8,
++        }),
++    ))
++    cli.propose(frozen_manifest=m_bound, history_summary=[])
++    m_bound_min = _mut_manifest(lambda d: d["allowed_knobs"].update({
++        "ranks": [1],
+         "strength_den": 1,
+         "strength_num_min": 1,
+         "strength_num_max": 1,
+-        "quantizations": [f"q{i}" for i in range(16)],
++        "quantizations": ["f16"],
+     }))
+-    cli.propose(frozen_manifest=m_bound, history_summary=[])
++    cli.propose(frozen_manifest=m_bound_min, history_summary=[])
+     _expect_err(
+         bc.ControllerError,
+         lambda: cli.diagnose(frozen_manifest="not-a-map", failure_report={}, remaining_rounds=1),  # type: ignore[arg-type]
+diff --git a/studies/expedition-bounded-controller/verify_bounded_controller.py b/studies/expedition-bounded-controller/verify_bounded_controller.py
+index 2060bf4..bc5e3b3 100644
+--- a/studies/expedition-bounded-controller/verify_bounded_controller.py
++++ b/studies/expedition-bounded-controller/verify_bounded_controller.py
+@@ -16,6 +16,7 @@ import argparse
+ from fractions import Fraction
+ import hashlib
+ import json
++import os
+ from pathlib import Path
+ import sys
+ from typing import Any, Mapping
+@@ -29,7 +30,31 @@ import bounded_controller as bc  # noqa: E402
+ import experiment_contract as ec  # noqa: E402
+ 
+ IN_REPO_ROOT = HERE.parent.parent
+-SECRET_KEY = b"audit063-warp-experiment-hmac-key-32b"
++HMAC_KEY_ENV_VAR = "WARP_STUDY_HMAC_KEY"
++
++
++def resolve_study_hmac_key(
++    *,
++    manifest_sha256: str,
++    hmac_key: bytes | None = None,
++) -> tuple[bytes, str]:
++    """Resolve tamper-evidence-only HMAC key from parameter, env var, or deterministic fixture.
++
++    The ledger HMAC signature in this study provides local tamper-evidence over receipts,
++    not external confidentiality or production key management.
++    """
++    if hmac_key is not None:
++        if not isinstance(hmac_key, (bytes, bytearray)) or len(hmac_key) < 16:
++            raise bc.ControllerError("ERR_INVALID_KEY", "explicit hmac_key must be >= 16 bytes")
++        return bytes(hmac_key), "explicit_parameter"
++    env_val = os.environ.get(HMAC_KEY_ENV_VAR)
++    if env_val is not None:
++        raw = env_val.encode("utf-8")
++        if len(raw) < 16:
++            raise bc.ControllerError("ERR_INVALID_KEY", f"{HMAC_KEY_ENV_VAR} must be >= 16 UTF-8 bytes")
++        return raw, f"env:{HMAC_KEY_ENV_VAR}"
++    derived = hashlib.sha256(f"warp-study-tamper-evidence-only:{manifest_sha256}".encode("ascii")).digest()
++    return derived, "deterministic_study_fixture"
+ 
+ 
+ def _require(cond: bool, msg: str) -> None:
+@@ -423,7 +448,7 @@ def _check_live_warp_drive_compat(
+             sys.path.remove(src_path)
+ 
+ 
+-def run_all(*, standalone: bool = False) -> dict[str, Any]:
++def run_all(*, standalone: bool = False, hmac_key: bytes | None = None) -> dict[str, Any]:
+     # 1. Split-leakage audit (98% leaky fixture rejected vs 0% family-separated frozen split passed)
+     train_cases, clean_heldout, leaky_heldout = build_reference_splits()
+     leaky_audit = ec.audit_split_leakage(train_cases, leaky_heldout, max_pair_overlap_ratio=Fraction(0))
+@@ -450,7 +475,11 @@ def run_all(*, standalone: bool = False) -> dict[str, Any]:
+     _require(t_mapped == Fraction(505, 1), "affine clock pair failed")
+ 
+     # 4. End-to-end 5-op bounded controller + redacted Cerebras/Kimi 3-call loop (Issues #5, #6, #7)
+-    ledger = bc.SignedExperimentLedger(SECRET_KEY, key_id="warp-exp-hmac-v1")
++    resolved_key, hmac_key_source = resolve_study_hmac_key(
++        manifest_sha256=manifest["manifest_sha256"],
++        hmac_key=hmac_key,
++    )
++    ledger = bc.SignedExperimentLedger(resolved_key, key_id="warp-exp-hmac-v1")
+     ctrl = bc.BoundedExperimentController(manifest, ledger)
+     compiler = _DeterministicMockCompiler()
+     runtime = _DeterministicMockRuntime(
+@@ -635,14 +664,6 @@ def run_all(*, standalone: bool = False) -> dict[str, Any]:
+     )
+     v_r2 = ctrl.promote_or_reject("cand-r2-repaired", judge_comparison=cmp_r2["parsed"])
+     _require(v_r2["verdict"] == "PROMOTED", f"expected R2 PROMOTED, got {v_r2}")
+-    rb_r2 = ctrl.rollback(
+-        "cand-r2-repaired",
+-        runtime=runtime,
+-        reason="issue7_verified_full_multibank_rollback",
+-        expected_state_banks=("kv_cache", "ssm_recurrent", "lattice_horizontal_streams"),
+-    )
+-    _require(rb_r2["baseline_logits_restored"] is True, "expected exact rollback restore")
+-
+     # 5. Adversarial Trust-Boundary Matrix (Issue #7)
+     adversarial: dict[str, str] = {}
+ 
+@@ -654,11 +675,79 @@ def run_all(*, standalone: bool = False) -> dict[str, Any]:
+             return
+         raise RuntimeError(f"adversarial control failed to reject: {label}")
+ 
++    # Test incomplete/kv-only rollback refusals while cand-r2-repaired is Promoted (before valid rollback transitions it to RolledBack)
++    _capture_err(
++        "kv_only_rollback_omitting_checkpoint_banks_rejected",
++        lambda: ctrl.rollback(
++            "cand-r2-repaired",
++            runtime=runtime,
++            expected_state_banks=("kv_cache",),
++        ),
++    )
++    runtime.fail_lattice_flush = True
++    _capture_err(
++        "incomplete_multibank_lattice_flush_rejected",
++        lambda: ctrl.rollback(
++            "cand-r2-repaired",
++            runtime=runtime,
++            expected_state_banks=("kv_cache", "ssm_recurrent", "lattice_horizontal_streams"),
++        ),
++    )
++    runtime.fail_lattice_flush = False
++
++    rb_r2 = ctrl.rollback(
++        "cand-r2-repaired",
++        runtime=runtime,
++        reason="issue7_verified_full_multibank_rollback",
++        expected_state_banks=("kv_cache", "ssm_recurrent", "lattice_horizontal_streams"),
++    )
++    _require(rb_r2["baseline_logits_restored"] is True, "expected exact rollback restore")
++    _require(
++        ctrl.candidate_state("cand-r2-repaired")["phase"] == "RolledBack",
++        "rollback must transition candidate phase to RolledBack",
++    )
++    _require(
++        rb_r2["receipt"]["payload"]["prior_phase"] == "Promoted",
++        "rollback receipt must record prior_phase == Promoted",
++    )
++    _capture_err(
++        "second_rollback_from_rolledback_rejected",
++        lambda: ctrl.rollback("cand-r2-repaired", runtime=runtime),
++    )
++    _capture_err(
++        "rollback_from_rejected_phase_rejected",
++        lambda: ctrl.rollback("cand-r1-underfit", runtime=runtime),
++    )
++    _capture_err(
++        "egress_unbounded_int_smuggling_rejected",
++        lambda: kimi.diagnose(
++            frozen_manifest=manifest,
++            failure_report={"repair_round": int.from_bytes(b"SECRET-LORA-BYTES\x00\xff", "big")},
++            remaining_rounds=1,
++        ),
++    )
++
++    _capture_err(
++        "missing_contract_sha256_rejected",
++        lambda: ctrl.propose_candidate(
++            {
++                "candidate_id": "adv-no-sha",
++                "repair_round": 3,
++                "target_layer": "blk.31",
++                "rank": 8,
++                "strength_num": 10,
++                "strength_den": 10,
++                "quantization": "f16",
++                "seed": 9,
++            }
++        ),
++    )
+     _capture_err(
+         "raw_lora_override_rejected",
+         lambda: ctrl.propose_candidate(
+             {
+                 "candidate_id": "adv-lora",
++                "contract_sha256": manifest["manifest_sha256"],
+                 "repair_round": 3,
+                 "target_layer": "blk.31",
+                 "rank": 8,
+@@ -685,6 +774,7 @@ def run_all(*, standalone: bool = False) -> dict[str, Any]:
+         lambda: ctrl.propose_candidate(
+             {
+                 "candidate_id": "adv-layer",
++                "contract_sha256": manifest["manifest_sha256"],
+                 "repair_round": 3,
+                 "target_layer": "blk.12",
+                 "rank": 8,
+@@ -700,6 +790,7 @@ def run_all(*, standalone: bool = False) -> dict[str, Any]:
+         lambda: ctrl.propose_candidate(
+             {
+                 "candidate_id": "adv-dup-r1",
++                "contract_sha256": manifest["manifest_sha256"],
+                 "repair_round": 1,
+                 "target_layer": "blk.31",
+                 "rank": 8,
+@@ -715,6 +806,7 @@ def run_all(*, standalone: bool = False) -> dict[str, Any]:
+         lambda: ctrl.propose_candidate(
+             {
+                 "candidate_id": "adv-r4",
++                "contract_sha256": manifest["manifest_sha256"],
+                 "repair_round": 4,
+                 "target_layer": "blk.31",
+                 "rank": 8,
+@@ -730,6 +822,7 @@ def run_all(*, standalone: bool = False) -> dict[str, Any]:
+         lambda: ctrl.propose_candidate(
+             {
+                 "candidate_id": "adv-ring0",
++                "contract_sha256": manifest["manifest_sha256"],
+                 "repair_round": 3,
+                 "target_layer": "blk.31",
+                 "rank": 8,
+@@ -745,6 +838,7 @@ def run_all(*, standalone: bool = False) -> dict[str, Any]:
+     ctrl.propose_candidate(
+         {
+             "candidate_id": "adv-drift-cand",
++            "contract_sha256": manifest["manifest_sha256"],
+             "repair_round": 3,
+             "target_layer": "blk.31",
+             "rank": 8,
+@@ -786,30 +880,11 @@ def run_all(*, standalone: bool = False) -> dict[str, Any]:
+     )
+     _ = b_adv
+ 
+-    _capture_err(
+-        "kv_only_rollback_omitting_checkpoint_banks_rejected",
+-        lambda: ctrl.rollback(
+-            "cand-r2-repaired",
+-            runtime=runtime,
+-            expected_state_banks=("kv_cache",),
+-        ),
+-    )
+-    runtime.fail_lattice_flush = True
+-    _capture_err(
+-        "incomplete_multibank_lattice_flush_rejected",
+-        lambda: ctrl.rollback(
+-            "cand-r2-repaired",
+-            runtime=runtime,
+-            expected_state_banks=("kv_cache", "ssm_recurrent", "lattice_horizontal_streams"),
+-        ),
+-    )
+-    runtime.fail_lattice_flush = False
+-
+     _capture_err(
+         "unhashed_extra_receipt_key_rejected",
+         lambda: bc.verify_receipt_chain_independent(
+             [dict(ledger.records[0], forged_verdict="PROMOTED")],
+-            secret_key=SECRET_KEY,
++            secret_key=resolved_key,
+             key_id="warp-exp-hmac-v1",
+         ),
+     )
+@@ -875,14 +950,26 @@ def run_all(*, standalone: bool = False) -> dict[str, Any]:
+     transport.mode = "normal"
+ 
+     # 6. Independent verification of append-only HMAC receipt chain + hash-before-eval audit
+-    chain_ver = bc.verify_receipt_chain_independent(ledger.records, secret_key=SECRET_KEY, key_id="warp-exp-hmac-v1")
++    chain_ver = bc.verify_receipt_chain_independent(ledger.records, secret_key=resolved_key, key_id="warp-exp-hmac-v1")
+     cerebras_ms_total = sum(r["latency_ms"] for r in kimi.receipts if r["status"] == "ok")
+-    timings = bc.build_separated_timings(
+-        cerebras_ms=cerebras_ms_total,
+-        compile_ms=420 * 3,
+-        local_eval_ms=110 + 140 + 135 + 145,
+-        deploy_rollback_ms=18,
++    compile_ms_total = sum(
++        r["payload"]["compile_ms"] for r in ledger.records if r["operation"] == "compile_and_bind"
+     )
++    local_eval_ms_total = sum(
++        r["payload"]["local_eval_ms"] for r in ledger.records if r["operation"] == "evaluate"
++    )
++    deploy_rollback_ms_total = sum(
++        r["payload"]["deploy_rollback_ms"] for r in ledger.records if r["operation"] == "rollback"
++    )
++    timings = {
++        **bc.build_separated_timings(
++            cerebras_ms=cerebras_ms_total,
++            compile_ms=compile_ms_total,
++            local_eval_ms=local_eval_ms_total,
++            deploy_rollback_ms=deploy_rollback_ms_total,
++        ),
++        "timing_source": "aggregated_from_mock_ledger_receipts_not_wall_clock",
++    }
+ 
+     warp_compat = (
+         {"checked_live_repo": False, "mode": "standalone_forced"}
+@@ -901,6 +988,8 @@ def run_all(*, standalone: bool = False) -> dict[str, Any]:
+             "cerebras_transport_mode": "mock_contract",
+             "live_credentials_used": False,
+             "live_rtx3080_checkpoint_scored": False,
++            "ledger_hmac_scope": "tamper_evidence_only_not_external_secrecy",
++            "hmac_key_source": hmac_key_source,
+         },
+         "part1_issue4_frozen_contract": {
+             "manifest_sha256": manifest["manifest_sha256"],
+@@ -925,6 +1014,7 @@ def run_all(*, standalone: bool = False) -> dict[str, Any]:
+             "round2_repaired_verdict": v_r2["verdict"],
+             "round2_adapter_sha256": b_r2["candidate_adapter_sha256"],
+             "round2_rollback_logits_restored": rb_r2["baseline_logits_restored"],
++            "round2_post_rollback_phase": ctrl.candidate_state("cand-r2-repaired")["phase"],
+             "ledger_independent_verification": chain_ver,
+         },
+         "part4_issue6_cerebras_kimi_boundary": {

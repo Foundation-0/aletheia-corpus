@@ -1,0 +1,386 @@
+diff --git i/blueprints/sandbox/warp-sandbox-exec.sh w/blueprints/sandbox/warp-sandbox-exec.sh
+index 7c84a4b..31b3326 100755
+--- i/blueprints/sandbox/warp-sandbox-exec.sh
++++ w/blueprints/sandbox/warp-sandbox-exec.sh
+@@ -18,7 +18,55 @@ fi
+ WORKTREE="$1"
+ shift
+ 
+-if ! WORKTREE_REAL="$(realpath -e -- "${WORKTREE}" 2>/dev/null)" || [[ ! -d "${WORKTREE_REAL}" ]]; then
++resolve_existing_dir() {
++    local target="$1"
++    if [[ ! -d "${target}" ]]; then
++        return 1
++    fi
++    (cd -P -- "${target}" 2>/dev/null && pwd -P)
++}
++
++resolve_existing_file() {
++    local target="$1"
++    local hops=0
++    local max_hops=40
++    local dir base resolved_dir link_target
++    if [[ ! -e "${target}" && ! -L "${target}" ]]; then
++        return 1
++    fi
++    while [[ -L "${target}" ]]; do
++        hops=$((hops + 1))
++        if (( hops > max_hops )); then
++            return 1
++        fi
++        dir="$(dirname -- "${target}")"
++        resolved_dir="$(cd -P -- "${dir}" 2>/dev/null && pwd -P)" || return 1
++        link_target="$(readlink -- "${target}" 2>/dev/null)" || return 1
++        if [[ -z "${link_target}" ]]; then
++            return 1
++        fi
++        if [[ "${link_target}" == /* ]]; then
++            target="${link_target}"
++        elif [[ "${resolved_dir}" == "/" ]]; then
++            target="/${link_target}"
++        else
++            target="${resolved_dir}/${link_target}"
++        fi
++    done
++    if [[ ! -e "${target}" ]]; then
++        return 1
++    fi
++    dir="$(dirname -- "${target}")"
++    base="$(basename -- "${target}")"
++    resolved_dir="$(cd -P -- "${dir}" 2>/dev/null && pwd -P)" || return 1
++    if [[ "${resolved_dir}" == "/" ]]; then
++        printf '/%s\n' "${base}"
++    else
++        printf '%s/%s\n' "${resolved_dir}" "${base}"
++    fi
++}
++
++if ! WORKTREE_REAL="$(resolve_existing_dir "${WORKTREE}")" || [[ ! -d "${WORKTREE_REAL}" ]]; then
+     echo "ERR_SANDBOX_WORKTREE: worktree directory does not exist: ${WORKTREE}" >&2
+     exit 126
+ fi
+@@ -47,7 +95,7 @@ done
+ BWRAP_BIN=""
+ for candidate in /usr/bin/bwrap /bin/bwrap; do
+     if [[ -x "${candidate}" ]]; then
+-        resolved_bwrap="$(realpath -e -- "${candidate}" 2>/dev/null || true)"
++        resolved_bwrap="$(resolve_existing_file "${candidate}" 2>/dev/null || true)"
+         if [[ "${resolved_bwrap}" == "/usr/bin/bwrap" || "${resolved_bwrap}" == "/bin/bwrap" ]]; then
+             BWRAP_BIN="${resolved_bwrap}"
+             break
+diff --git i/src/warp_modeld/canary.py w/src/warp_modeld/canary.py
+index 605b4d5..2d82dfb 100644
+--- i/src/warp_modeld/canary.py
++++ w/src/warp_modeld/canary.py
+@@ -479,23 +479,62 @@ class CanaryRunner:
+             except LlamaClientError:
+                 slot_ids = (self.canary_slot_id,)
+ 
+-        def _erase_and_confirm(sid: int) -> bool:
+-            resp = self.llama_client.erase_slot(sid, banks=erase_banks)
+-            if erase_banks is not None:
+-                confirmed = resp.get("banks_flushed") if isinstance(resp, dict) else None
+-                if not isinstance(confirmed, list):
++        expected_banks: tuple[str, ...] = (
++            tuple(str(b) for b in required_state_banks)
++            if required_state_banks
++            else ("kv_cache",)
++        )
++
++        def _slot_is_clean(sid: int) -> bool:
++            if not hasattr(self.llama_client, "list_slots"):
++                return True
++            try:
++                slots_now = self.llama_client.list_slots()
++            except LlamaClientError:
++                return False
++            by_id = {int(s.id): s for s in slots_now}
++            s_info = by_id.get(sid)
++            if s_info is None:
++                return False
++            if (
++                getattr(s_info, "is_processing", False)
++                or getattr(s_info, "recurrent_state_tainted", False)
++                or getattr(s_info, "lattice_state_tainted", False)
++                or getattr(s_info, "ssm_state_tainted", False)
++                or getattr(s_info, "lattice_layers_tainted", 0) > 0
++                or bool(getattr(s_info, "active_lora_ids", ()))
++                or getattr(s_info, "n_decoded", 0) > 0
++                or getattr(s_info, "n_prompt_tokens_cache", 0) > 0
++            ):
++                return False
++            sbanks = getattr(s_info, "state_banks", None)
++            if not isinstance(sbanks, dict):
++                return False
++            for req_b in expected_banks:
++                st_b = sbanks.get(req_b)
++                if st_b is None or not st_b.is_clean:
+                     return False
+-                confirmed_set = {str(b) for b in confirmed}
+-                if any(b not in confirmed_set for b in erase_banks):
++            for st_b in sbanks.values():
++                if not st_b.is_clean:
+                     return False
+             return True
+ 
++        def _erase_and_confirm(sid: int) -> bool:
++            resp = self.llama_client.erase_slot(sid, banks=erase_banks)
++            confirmed = resp.get("banks_flushed") if isinstance(resp, dict) else None
++            if not isinstance(confirmed, list):
++                return False
++            confirmed_set = {str(b) for b in confirmed}
++            if any(b not in confirmed_set for b in expected_banks):
++                return False
++            return _slot_is_clean(sid)
++
+         try:
+             if len(slot_ids) == 1:
+                 for spec in selected:
+                     if not _erase_and_confirm(self.canary_slot_id):
+                         raise CanaryFailedError(
+-                            f"canary slot {self.canary_slot_id} erase failed to confirm required banks {list(erase_banks or ())}"
++                            f"canary slot {self.canary_slot_id} erase failed to confirm required banks {list(expected_banks)}"
+                         )
+                     messages: list[dict[str, str]] = []
+                     if spec.system_prompt:
+@@ -551,7 +590,7 @@ class CanaryRunner:
+                     for orig_idx, spec in items:
+                         if not _erase_and_confirm(sid):
+                             raise CanaryFailedError(
+-                                f"canary slot {sid} erase failed to confirm required banks {list(erase_banks or ())}"
++                                f"canary slot {sid} erase failed to confirm required banks {list(expected_banks)}"
+                             )
+                         msgs: list[dict[str, str]] = []
+                         if spec.system_prompt:
+@@ -773,10 +812,56 @@ class ExternalCommandCanaryRunner:
+             except LlamaClientError:
+                 slot_ids = (self.canary_slot_id,)
+ 
++        expected_banks: tuple[str, ...] = (
++            tuple(str(b) for b in required_state_banks)
++            if required_state_banks
++            else ("kv_cache",)
++        )
++
++        def _ext_erase_and_verify(sid: int) -> bool:
++            resp = self.llama_client.erase_slot(sid, banks=erase_banks)
++            c_banks = resp.get("banks_flushed") if isinstance(resp, dict) else None
++            if not isinstance(c_banks, list):
++                return False
++            c_set = {str(b) for b in c_banks}
++            if any(b not in c_set for b in expected_banks):
++                return False
++            if hasattr(self.llama_client, "list_slots"):
++                post_slots = self.llama_client.list_slots()
++                by_id = {int(s.id): s for s in post_slots}
++                s_info = by_id.get(sid)
++                if s_info is None:
++                    return False
++                if (
++                    getattr(s_info, "is_processing", False)
++                    or getattr(s_info, "recurrent_state_tainted", False)
++                    or getattr(s_info, "lattice_state_tainted", False)
++                    or getattr(s_info, "ssm_state_tainted", False)
++                    or getattr(s_info, "lattice_layers_tainted", 0) > 0
++                    or bool(getattr(s_info, "active_lora_ids", ()))
++                    or getattr(s_info, "n_decoded", 0) > 0
++                    or getattr(s_info, "n_prompt_tokens_cache", 0) > 0
++                ):
++                    return False
++                sbanks = getattr(s_info, "state_banks", None)
++                if not isinstance(sbanks, dict):
++                    return False
++                for req_b in expected_banks:
++                    st_b = sbanks.get(req_b)
++                    if st_b is None or not st_b.is_clean:
++                        return False
++                for st_b in sbanks.values():
++                    if not st_b.is_clean:
++                        return False
++            return True
++
+         slot_flushed = False
+         try:
+             for sid in slot_ids:
+-                self.llama_client.erase_slot(sid, banks=erase_banks)
++                if not _ext_erase_and_verify(sid):
++                    raise CanaryFailedError(
++                        f"opaque canary pre-run erase failed to confirm clean slot {sid} for banks {list(expected_banks)}"
++                    )
+             proc = subprocess.run(
+                 cmd,
+                 capture_output=True,
+@@ -791,11 +876,8 @@ class ExternalCommandCanaryRunner:
+             all_ok = True
+             for sid in slot_ids:
+                 try:
+-                    resp = self.llama_client.erase_slot(sid, banks=erase_banks)
+-                    if erase_banks is not None:
+-                        c_banks = resp.get("banks_flushed") if isinstance(resp, dict) else None
+-                        if not isinstance(c_banks, list) or any(b not in c_banks for b in erase_banks):
+-                            all_ok = False
++                    if not _ext_erase_and_verify(sid):
++                        all_ok = False
+                 except LlamaClientError:
+                     all_ok = False
+             slot_flushed = all_ok
+diff --git i/src/warp_modeld/state_banks.py w/src/warp_modeld/state_banks.py
+index d2bd6d7..955c66a 100644
+--- i/src/warp_modeld/state_banks.py
++++ w/src/warp_modeld/state_banks.py
+@@ -47,9 +47,13 @@ class StateBankStatus:
+             raise StateFlushError("StateBankStatus.tainted must be a strict boolean")
+         if not isinstance(self.active_lora_ids, tuple):
+             raise StateFlushError("StateBankStatus.active_lora_ids must be a tuple of ints")
++        seen_aids: set[int] = set()
+         for aid in self.active_lora_ids:
+             if type(aid) is not int or aid < 0:
+                 raise StateFlushError(f"invalid active_lora_id in StateBankStatus: {aid!r}")
++            if aid in seen_aids:
++                raise StateFlushError(f"duplicate active_lora_id in StateBankStatus: {aid!r}")
++            seen_aids.add(aid)
+         if type(self.tokens_or_layers) is not int or self.tokens_or_layers < 0:
+             raise StateFlushError("StateBankStatus.tokens_or_layers must be a non-negative exact int")
+         if self.capability_tag is not None:
+@@ -92,12 +96,19 @@ class BankFlushReceipt:
+             raise StateFlushError("BankFlushReceipt.banks_requested must be a non-empty tuple")
+         if not isinstance(self.banks_confirmed, tuple):
+             raise StateFlushError("BankFlushReceipt.banks_confirmed must be a tuple")
++        if len(set(self.banks_requested)) != len(self.banks_requested):
++            raise StateFlushError("duplicate bank in BankFlushReceipt.banks_requested")
+         for b in self.banks_requested:
+             if not isinstance(b, str) or b not in VALID_STATE_BANK_SET:
+                 raise StateFlushError(f"invalid requested bank in BankFlushReceipt: {b!r}")
++        if len(set(self.banks_confirmed)) != len(self.banks_confirmed):
++            raise StateFlushError("duplicate bank in BankFlushReceipt.banks_confirmed")
++        req_set = set(self.banks_requested)
+         for b in self.banks_confirmed:
+             if not isinstance(b, str) or b not in VALID_STATE_BANK_SET:
+                 raise StateFlushError(f"invalid confirmed bank in BankFlushReceipt: {b!r}")
++            if b not in req_set:
++                raise StateFlushError(f"unrequested bank in BankFlushReceipt.banks_confirmed: {b!r}")
+         if self.zone_manifest_id is not None:
+             if not isinstance(self.zone_manifest_id, str) or not _ZONE_MANIFEST_ID_RE.match(self.zone_manifest_id):
+                 raise StateFlushError("BankFlushReceipt.zone_manifest_id must match sha256:<64 hex>")
+diff --git i/src/warp_modeld/verifier.py w/src/warp_modeld/verifier.py
+index d40ce2f..ae415a5 100644
+--- i/src/warp_modeld/verifier.py
++++ w/src/warp_modeld/verifier.py
+@@ -86,6 +86,7 @@ class WarpModeld:
+         pinned_zone_manifest_id: str | None = None,
+         pinned_zone_manifest: Mapping[str, Any] | None = None,
+         require_loaded_adapter_files: bool = False,
++        allow_legacy_implicit_kv_flush: bool = False,
+     ) -> None:
+         self._lock = threading.RLock()
+         self.pinned_checkpoint = pinned_checkpoint
+@@ -97,6 +98,7 @@ class WarpModeld:
+         self.llama_client = llama_client
+         self.ledger = ledger
+         self.require_loaded_adapter_files = bool(require_loaded_adapter_files)
++        self.allow_legacy_implicit_kv_flush = bool(allow_legacy_implicit_kv_flush)
+         self.canary_runner = (
+             canary_runner_override
+             if canary_runner_override is not None
+@@ -275,22 +277,21 @@ class WarpModeld:
+ 
+             for slot, resp in slot_resps:
+                 flushed.append(slot.id)
+-                raw_confirmed = resp.get("banks_flushed")
++                raw_confirmed = resp.get("banks_flushed") if isinstance(resp, dict) else None
+                 if isinstance(raw_confirmed, list):
+                     confirmed = tuple(str(b) for b in raw_confirmed)
+-                elif not needs_lattice and not needs_ssm:
++                elif raw_confirmed is None and not needs_lattice and not needs_ssm and getattr(self, "allow_legacy_implicit_kv_flush", False):
+                     confirmed = (STATE_BANK_KV,)
+                 else:
+                     confirmed = ()
+ 
+-                if needs_lattice or needs_ssm:
+-                    missing_banks = [b for b in required_banks if b not in confirmed]
+-                    if missing_banks:
+-                        err_cls = LatticeFlushError if needs_lattice else StateFlushError
+-                        raise err_cls(
+-                            f"slot {slot.id} erase failed to confirm required state banks "
+-                            f"{missing_banks} (confirmed={list(confirmed)})"
+-                        )
++                missing_banks = [b for b in required_banks if b not in confirmed]
++                if missing_banks:
++                    err_cls = LatticeFlushError if needs_lattice else StateFlushError
++                    raise err_cls(
++                        f"slot {slot.id} erase failed to confirm required state banks "
++                        f"{missing_banks} (confirmed={list(confirmed)})"
++                    )
+                 confirmed_by_slot[slot.id] = confirmed
+ 
+             # Re-verify zero residual recurrent state, KV cache tokens, or horizontal lattice taint.
+diff --git i/studies/expedition-trust-boundary-verifier/WARP_DRIVE_RUNTIME_SANDBOX_REPORT.md w/studies/expedition-trust-boundary-verifier/WARP_DRIVE_RUNTIME_SANDBOX_REPORT.md
+index 6f6c5d7..5577aa0 100644
+--- i/studies/expedition-trust-boundary-verifier/WARP_DRIVE_RUNTIME_SANDBOX_REPORT.md
++++ w/studies/expedition-trust-boundary-verifier/WARP_DRIVE_RUNTIME_SANDBOX_REPORT.md
+@@ -28,7 +28,7 @@ Before detailing vulnerabilities, `warp-drive@e3899d3` exhibits unusually discip
+ Five production patterns from `warp-drive@e3899d3` are directly worth reverse-extracting into **`Foundation-0/aletheia v1.4`**:
+ 
+ 1. **Strict Duplicate-Key JSON Loader (`server.py:21-32`, `loads_strict_json`):** `object_pairs_hook=_reject_duplicate_json_keys` fails closed on duplicate JSON keys at every nesting depth (already killed `M001` in upstream `server.py` mutation testing). Should be adopted uniformly across `aletheia` loaders AND extended inside `warp-drive` to `ledger.py`, `canary.py`, and `cli.py` alongside `parse_constant` rejecting `NaN`/`Infinity`.
+-2. **Forensic Read-Only Ledger Repair (`ledger.py:330-372`, `repair_ledger`):** Preserves damaged audit logs at `0o400` with a companion `.sha256` file before reseeding, gated on an `>= 8`-char operator confirmation phrase (hardened with `O_EXCL` + `fsync` before unlink).
++2. **Forensic Read-Only Ledger Repair (`ledger.py:330-372`, `repair_ledger`):** Preserves damaged audit logs at `0o400` with a companion `.sha256` file before reseeding, gated on an `>= 8`-char operator confirmation phrase (baseline `e3899d3` writes via `write_bytes`/`write_text` without `O_EXCL`/`fsync`, closed by `WD-LEDGER-01` hardening).
+ 3. **Ancestor-Directory Permission Hardening (`ARCHITECTURE.md:124`, `blueprints/mkosi/harden-image-modes.sh`):** Walks every ancestor directory along verifier/policy paths and strips `go-w` (`0o022`) so unprivileged users cannot rename-swap read-only verifier files. Formalized in `warp_drive_runtime_audit.py::verify_ancestor_dir_modes()` as a candidate `aletheia v1.4 audit-check --strict-ancestors` gate.
+ 4. **Division-Free Integer Cross-Multiplication (`certificate.py`):** Compares scaled numerators against rational bounds via `value * limit_den <= limit_num * radix_scale` with strict `type(x) is int` checks — zero floats, `<1 ms`.
+ 5. **Recursive Anti-Forgery Canary Key Denylist (`canary.py:22-56`, `reject_adapter_supplied_canaries`):** Blocks candidate artifacts from smuggling self-reported pass flags or inline expected outputs (`CS-06` oracle separation).
+diff --git i/studies/expedition-trust-boundary-verifier/weft_cross_audit_gate.py w/studies/expedition-trust-boundary-verifier/weft_cross_audit_gate.py
+index 64151c4..9dc8a4b 100644
+--- i/studies/expedition-trust-boundary-verifier/weft_cross_audit_gate.py
++++ w/studies/expedition-trust-boundary-verifier/weft_cross_audit_gate.py
+@@ -462,8 +462,8 @@ def verify_weft_binding_strict(
+         raise TypeError("has_ssm_recurrent and has_horizontal_lattice must be exact booleans")
+     layers = require_strict_int(lattice_layers, "lattice_layers", min_val=0)
+     width = require_strict_int(lattice_width, "lattice_width", min_val=0)
+-    if has_horizontal_lattice and layers <= 0:
+-        raise ValueError("lattice_layers must be positive when has_horizontal_lattice is True")
++    if has_horizontal_lattice and (layers <= 0 or width <= 0):
++        raise ValueError("lattice_layers and lattice_width must both be positive when has_horizontal_lattice is True")
+     if not has_horizontal_lattice and (layers != 0 or width != 0):
+         raise ValueError("lattice_layers and lattice_width must be 0 when has_horizontal_lattice is False")
+ 
+diff --git i/tests/test_stage3_canary.py w/tests/test_stage3_canary.py
+index e4155c0..e0ee5dd 100644
+--- i/tests/test_stage3_canary.py
++++ w/tests/test_stage3_canary.py
+@@ -309,12 +309,35 @@ class TestStage3Canary(unittest.TestCase):
+                 return [SimpleNamespace(id=2, scale=0.0)]
+ 
+             def list_slots(self):
+-                return [SimpleNamespace(id=i) for i in range(4)]
++                from warp_modeld.state_banks import STATE_BANK_KV, StateBankStatus
++
++                return [
++                    SimpleNamespace(
++                        id=i,
++                        is_processing=False,
++                        recurrent_state_tainted=False,
++                        lattice_state_tainted=False,
++                        ssm_state_tainted=False,
++                        lattice_layers_tainted=0,
++                        active_lora_ids=(),
++                        n_decoded=0,
++                        n_prompt_tokens_cache=0,
++                        state_banks={
++                            STATE_BANK_KV: StateBankStatus(
++                                bank=STATE_BANK_KV,
++                                tainted=False,
++                                active_lora_ids=(),
++                                tokens_or_layers=0,
++                            )
++                        },
++                    )
++                    for i in range(4)
++                ]
+ 
+             def erase_slot(self, sid: int, banks=None):
+                 with lock:
+                     erase_calls.append(sid)
+-                return {"id_slot": sid}
++                return {"id_slot": sid, "banks_flushed": ["kv_cache"]}
+ 
+             def chat_completion(self, messages, **kwargs):
+                 return {"choices": [{"message": {"content": "391 Nat.add_zero"}}]}

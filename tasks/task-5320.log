@@ -1,0 +1,3725 @@
+DS_SC_WARP13_SNAP=/home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R
+
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && ls -la && echo "---GIT---" && git status 2>&1 | head -20 && echo "---FILES---" && find . -type f -not -path "./.git/*" | sort
+total 112
+dr-xr-xr-x 1 shahid shahid   208 Nov 22 14:37 .
+drwx------ 1 shahid shahid   292 Nov 22 14:37 ..
+-r--r--r-- 1 shahid shahid 14321 Nov 22 13:15 ARCHITECTURE.md
+dr-xr-xr-x 1 shahid shahid    54 Nov 22 13:15 blueprints
+-r--r--r-- 1 shahid shahid   154 Nov 22 13:15 .gitignore
+-r--r--r-- 1 shahid shahid  9820 Nov 22 13:15 LICENSE
+-r--r--r-- 1 shahid shahid  5459 Nov 22 13:15 PLAN.md
+-r--r--r-- 1 shahid shahid   449 Nov 22 13:15 pyproject.toml
+-r--r--r-- 1 shahid shahid  7355 Nov 22 13:15 README.md
+dr-xr-xr-x 1 shahid shahid   148 Nov 22 13:15 schemas
+dr-xr-xr-x 1 shahid shahid    22 Nov 22 13:15 src
+dr-xr-xr-x 1 shahid shahid   592 Nov 22 13:41 tests
+-r--r--r-- 1 shahid shahid 60973 Nov 22 14:37 WARP13_DELTA.diff
+---GIT---
+fatal: not a git repository (or any parent up to mount point /)
+Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).
+---FILES---
+./ARCHITECTURE.md
+./blueprints/mkosi/harden-image-modes.sh
+./blueprints/mkosi/mkosi.conf
+./blueprints/mkosi/mkosi.postinst
+./blueprints/mkosi/mkosi.profiles/client-omarchy/mkosi.conf
+./blueprints/mkosi/mkosi.profiles/compute-rtx3080/mkosi.conf
+./blueprints/mkosi/mkosi.profiles/vmtest/mkosi.conf
+./blueprints/recovery/warp-recovery.sh
+./blueprints/sandbox/landlock-policy.json
+./blueprints/sandbox/seccomp-tool-filter.json
+./blueprints/sandbox/warp-sandbox-exec.sh
+./blueprints/systemd/warp-llama-server.service
+./blueprints/systemd/warp-modeld.service
+./blueprints/systemd/warp-recovery-checkpoint.service
+./.gitignore
+./LICENSE
+./PLAN.md
+./pyproject.toml
+./README.md
+./schemas/adapter-bundle.schema.json
+./schemas/modeld-config.example.json
+./schemas/verifier-canaries.json
+./src/warp_modeld/canary.py
+./src/warp_modeld/certificate.py
+./src/warp_modeld/cli.py
+./src/warp_modeld/errors.py
+./src/warp_modeld/fingerprint.py
+./src/warp_modeld/gguf_lora_cert.py
+./src/warp_modeld/__init__.py
+./src/warp_modeld/ledger.py
+./src/warp_modeld/llama_client.py
+./src/warp_modeld/server.py
+./src/warp_modeld/state_banks.py
+./src/warp_modeld/verifier.py
+./tests/helpers.py
+./tests/__init__.py
+./tests/mock_llama_server.py
+./tests/test_blueprints.py
+./tests/test_end_to_end_daemon.py
+./tests/test_lattice_state_isolation.py
+./tests/test_live_llama_smoke.py
+./tests/test_stage1_fingerprint.py
+./tests/test_stage2_certificate.py
+./tests/test_stage2_gguf_binding.py
+./tests/test_stage3_canary.py
+./tests/test_stage4_rollback_ledger.py
+./tests/test_weft_zone_alignment.py
+./WARP13_DELTA.diff
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && wc -l WARP13_DELTA.diff 2>/dev/null && cat WARP13_DELTA.diff 2>/dev/null | head -100
+1340 WARP13_DELTA.diff
+diff --git a/src/warp_modeld/__init__.py b/src/warp_modeld/__init__.py
+index 3c9bf48..99a7e42 100644
+--- a/src/warp_modeld/__init__.py
++++ b/src/warp_modeld/__init__.py
+@@ -36,6 +36,11 @@ from .fingerprint import (
+     verify_stage1,
+     verify_zone_manifest_dict,
+ )
++from .gguf_lora_cert import (
++    AdapterFileCertificateReport,
++    verify_adapter_bytes_against_certificate,
++    verify_adapter_file_against_certificate,
++)
+ from .ledger import HmacSha256Signer, LedgerReceipt, LedgerVerifier, SignedLedger, repair_ledger
+ from .llama_client import (
+     REQUIRED_LLAMA_SERVER_FLAGS,
+@@ -60,6 +65,7 @@ from .verifier import MountResult, RollbackResult, WarpModeld
+ __all__ = [
+     "ALL_STATE_BANKS",
+     "AdapterBundle",
++    "AdapterFileCertificateReport",
+     "BankFlushReceipt",
+     "CanaryConfigError",
+     "CanaryFailedError",
+@@ -110,6 +116,8 @@ __all__ = [
+     "reject_adapter_supplied_canaries",
+     "repair_ledger",
+     "validate_zone_manifest_id",
++    "verify_adapter_bytes_against_certificate",
++    "verify_adapter_file_against_certificate",
+     "verify_division_free",
+     "verify_stack_division_free",
+     "verify_stage1",
+diff --git a/src/warp_modeld/gguf_lora_cert.py b/src/warp_modeld/gguf_lora_cert.py
+new file mode 100644
+index 0000000..ad928a9
+--- /dev/null
++++ b/src/warp_modeld/gguf_lora_cert.py
+@@ -0,0 +1,471 @@
++"""Stage 2 exact integer GGUF v3 LoRA adapter-to-certificate binding verifier.
++
++Reads a GGUF v3 LoRA binary once, checks its SHA-256 against the certificate
++and bundle digest in constant time, parses its metadata and tensor payloads
++strictly, enforces unit LoRA scaling (`adapter.lora.alpha == rank` for every
++layer), and verifies the certificate's `frobenius_sq_scaled` and
++`spectral_norm_sq_scaled` bounds directly against the stored tensor weights
++using exact integer arithmetic with zero floating-point operations.
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++import hashlib
++import hmac
++import operator
++import os
++from pathlib import Path
++import re
++import struct
++import time
++from typing import Any
++
++from .certificate import FixedRadixCertificate
++from .errors import CertificateError
++
++_SHA256_FULL_RE = re.compile(r"\A[0-9a-f]{64}\Z")
++
++_GGUF_MAGIC = b"GGUF"
++_GGUF_VERSION = 3
++_GGUF_DEFAULT_ALIGNMENT = 32
++_MAX_ARRAY_DEPTH = 8
++
++_GGUF_TYPE_UINT8 = 0
++_GGUF_TYPE_INT8 = 1
++_GGUF_TYPE_UINT16 = 2
++_GGUF_TYPE_INT16 = 3
++_GGUF_TYPE_UINT32 = 4
++_GGUF_TYPE_INT32 = 5
++_GGUF_TYPE_FLOAT32 = 6
++_GGUF_TYPE_BOOL = 7
++_GGUF_TYPE_STRING = 8
++_GGUF_TYPE_ARRAY = 9
++_GGUF_TYPE_UINT64 = 10
++_GGUF_TYPE_INT64 = 11
++_GGUF_TYPE_FLOAT64 = 12
++
++_GGUF_SCALAR_WIDTHS: dict[int, int] = {
++    _GGUF_TYPE_UINT8: 1,
++    _GGUF_TYPE_INT8: 1,
++    _GGUF_TYPE_UINT16: 2,
++    _GGUF_TYPE_INT16: 2,
++    _GGUF_TYPE_UINT32: 4,
++    _GGUF_TYPE_INT32: 4,
++    _GGUF_TYPE_FLOAT32: 4,
++    _GGUF_TYPE_BOOL: 1,
++    _GGUF_TYPE_UINT64: 8,
++    _GGUF_TYPE_INT64: 8,
++    _GGUF_TYPE_FLOAT64: 8,
++}
++
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && cat src/warp_modeld/gguf_lora_cert.py
+"""Stage 2 exact integer GGUF v3 LoRA adapter-to-certificate binding verifier.
+
+Reads a GGUF v3 LoRA binary once, checks its SHA-256 against the certificate
+and bundle digest in constant time, parses its metadata and tensor payloads
+strictly, enforces unit LoRA scaling (`adapter.lora.alpha == rank` for every
+layer), and verifies the certificate's `frobenius_sq_scaled` and
+`spectral_norm_sq_scaled` bounds directly against the stored tensor weights
+using exact integer arithmetic with zero floating-point operations.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import hmac
+import operator
+import os
+from pathlib import Path
+import re
+import struct
+import time
+from typing import Any
+
+from .certificate import FixedRadixCertificate
+from .errors import CertificateError
+
+_SHA256_FULL_RE = re.compile(r"\A[0-9a-f]{64}\Z")
+
+_GGUF_MAGIC = b"GGUF"
+_GGUF_VERSION = 3
+_GGUF_DEFAULT_ALIGNMENT = 32
+_MAX_ARRAY_DEPTH = 8
+
+_GGUF_TYPE_UINT8 = 0
+_GGUF_TYPE_INT8 = 1
+_GGUF_TYPE_UINT16 = 2
+_GGUF_TYPE_INT16 = 3
+_GGUF_TYPE_UINT32 = 4
+_GGUF_TYPE_INT32 = 5
+_GGUF_TYPE_FLOAT32 = 6
+_GGUF_TYPE_BOOL = 7
+_GGUF_TYPE_STRING = 8
+_GGUF_TYPE_ARRAY = 9
+_GGUF_TYPE_UINT64 = 10
+_GGUF_TYPE_INT64 = 11
+_GGUF_TYPE_FLOAT64 = 12
+
+_GGUF_SCALAR_WIDTHS: dict[int, int] = {
+    _GGUF_TYPE_UINT8: 1,
+    _GGUF_TYPE_INT8: 1,
+    _GGUF_TYPE_UINT16: 2,
+    _GGUF_TYPE_INT16: 2,
+    _GGUF_TYPE_UINT32: 4,
+    _GGUF_TYPE_INT32: 4,
+    _GGUF_TYPE_FLOAT32: 4,
+    _GGUF_TYPE_BOOL: 1,
+    _GGUF_TYPE_UINT64: 8,
+    _GGUF_TYPE_INT64: 8,
+    _GGUF_TYPE_FLOAT64: 8,
+}
+
+_GGML_TYPE_F32 = 0
+_GGML_TYPE_F16 = 1
+
+_F16_SHIFT = 24
+_F32_SHIFT = 149
+_MAX_FROB_SHIFT = 4 * _F32_SHIFT
+
+
+def _decode_f16_bits(bits: int) -> int | None:
+    """Decode IEEE-754 binary16 bits to an exact integer multiple of 2^-24, or None if non-finite."""
+    exp = (bits >> 10) & 0x1F
+    if exp == 0x1F:
+        return None
+    frac = bits & 0x3FF
+    mag = frac if exp == 0 else ((0x400 | frac) << (exp - 1))
+    return -mag if (bits & 0x8000) else mag
+
+
+def _decode_f32_bits(bits: int) -> int | None:
+    """Decode IEEE-754 binary32 bits to an exact integer multiple of 2^-149, or None if non-finite."""
+    exp = (bits >> 23) & 0xFF
+    if exp == 0xFF:
+        return None
+    frac = bits & 0x7FFFFF
+    mag = frac if exp == 0 else ((0x800000 | frac) << (exp - 1))
+    return -mag if (bits & 0x80000000) else mag
+
+
+_F16_EXACT_TABLE: tuple[int | None, ...] = tuple(_decode_f16_bits(bits) for bits in range(65536))
+
+
+@dataclass(frozen=True)
+class AdapterFileCertificateReport:
+    """Exact verification witness binding a GGUF v3 LoRA binary to a FixedRadixCertificate."""
+
+    adapter_sha256: str
+    layer_count: int
+    lora_rank: int
+    frobenius_sq_num: int
+    frobenius_sq_shift: int
+    elapsed_ns: int
+
+
+def _require_sha256_hex(value: Any, name: str) -> str:
+    if type(value) is not str or not _SHA256_FULL_RE.match(value):
+        raise CertificateError(f"{name} must be a 64-char lowercase ASCII hex digest")
+    return value
+
+
+def _align_up(offset: int, alignment: int) -> int:
+    rem = offset % alignment
+    return offset if rem == 0 else offset + (alignment - rem)
+
+
+def _read_exact(buf: memoryview, pos: int, n: int, label: str) -> tuple[memoryview, int]:
+    end = pos + n
+    if end > len(buf):
+        raise CertificateError(f"truncated {label}")
+    return buf[pos:end], end
+
+
+def _read_gguf_string(buf: memoryview, pos: int) -> tuple[str, int]:
+    len_slice, pos = _read_exact(buf, pos, 8, "GGUF string length")
+    (slen,) = struct.unpack("<Q", len_slice)
+    raw_slice, pos = _read_exact(buf, pos, slen, "GGUF string payload")
+    try:
+        text = bytes(raw_slice).decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CertificateError(f"invalid UTF-8 in GGUF string: {exc}") from exc
+    return text, pos
+
+
+def _read_gguf_value(buf: memoryview, pos: int, vtype: int, depth: int) -> tuple[Any, int]:
+    if vtype == _GGUF_TYPE_STRING:
+        return _read_gguf_string(buf, pos)
+    if vtype == _GGUF_TYPE_ARRAY:
+        if depth >= _MAX_ARRAY_DEPTH:
+            raise CertificateError("GGUF metadata array nesting depth exceeded")
+        hdr_slice, pos = _read_exact(buf, pos, 12, "GGUF array header")
+        elem_type, count = struct.unpack("<IQ", hdr_slice)
+        elem_width = _GGUF_SCALAR_WIDTHS.get(elem_type)
+        if elem_width is not None:
+            _, pos = _read_exact(buf, pos, count * elem_width, "GGUF scalar array payload")
+            return None, pos
+        if elem_type in (_GGUF_TYPE_STRING, _GGUF_TYPE_ARRAY):
+            for _ in range(count):
+                _, pos = _read_gguf_value(buf, pos, elem_type, depth + 1)
+            return None, pos
+        raise CertificateError(f"unsupported GGUF array element type: {elem_type}")
+    width = _GGUF_SCALAR_WIDTHS.get(vtype)
+    if width is None:
+        raise CertificateError(f"unsupported GGUF metadata value type: {vtype}")
+    val_slice, pos = _read_exact(buf, pos, width, "GGUF metadata scalar value")
+    return bytes(val_slice), pos
+
+
+def _decode_tensor_values(
+    buf: memoryview,
+    abs_off: int,
+    rows: int,
+    cols: int,
+    ggml_type: int,
+    tensor_name: str,
+) -> tuple[list[int], int]:
+    count = rows * cols
+    if ggml_type == _GGML_TYPE_F16:
+        payload, _ = _read_exact(buf, abs_off, count * 2, f"F16 tensor payload for {tensor_name!r}")
+        raw_words = struct.unpack(f"<{count}H", payload)
+        decoded = list(map(_F16_EXACT_TABLE.__getitem__, raw_words))
+        if None in decoded:
+            raise CertificateError(f"non-finite F16 weight in GGUF tensor {tensor_name!r}")
+        return decoded, _F16_SHIFT  # type: ignore[return-value]
+    payload, _ = _read_exact(buf, abs_off, count * 4, f"F32 tensor payload for {tensor_name!r}")
+    raw_words = struct.unpack(f"<{count}I", payload)
+    decoded_f32: list[int] = []
+    for word in raw_words:
+        val = _decode_f32_bits(word)
+        if val is None:
+            raise CertificateError(f"non-finite F32 weight in GGUF tensor {tensor_name!r}")
+        decoded_f32.append(val)
+    return decoded_f32, _F32_SHIFT
+
+
+def _gram_from_rows(flat: list[int], rows: int, cols: int) -> list[list[int]]:
+    row_vecs = [flat[i * cols : (i + 1) * cols] for i in range(rows)]
+    gram = [[0] * rows for _ in range(rows)]
+    for i in range(rows):
+        ri = row_vecs[i]
+        for j in range(i, rows):
+            dot = sum(map(operator.mul, ri, row_vecs[j]))
+            gram[i][j] = dot
+            gram[j][i] = dot
+    return gram
+
+
+def _gram_from_cols(flat: list[int], rows: int, cols: int) -> list[list[int]]:
+    col_vecs = [flat[c::cols] for c in range(cols)]
+    gram = [[0] * cols for _ in range(cols)]
+    for i in range(cols):
+        ci = col_vecs[i]
+        for j in range(i, cols):
+            dot = sum(map(operator.mul, ci, col_vecs[j]))
+            gram[i][j] = dot
+            gram[j][i] = dot
+    return gram
+
+
+def _matmul_int(left: list[list[int]], right: list[list[int]]) -> list[list[int]]:
+    n = len(left)
+    r_cols = [[right[k][j] for k in range(n)] for j in range(n)]
+    return [[sum(map(operator.mul, left[i], r_cols[j])) for j in range(n)] for i in range(n)]
+
+
+def _is_symmetric_psd_bareiss(matrix: list[list[int]]) -> bool:
+    """Return True iff symmetric integer matrix is positive semidefinite (exact Bareiss).
+
+    Uses symmetric diagonal pivoting + Sylvester's determinant identity so every
+    division by `prev` is exact in Z with zero floating-point operations.
+    """
+    n = len(matrix)
+    s = [list(row) for row in matrix]
+    prev = 1
+    for k in range(n):
+        pivot_idx = -1
+        for i in range(k, n):
+            diag = s[i][i]
+            if diag < 0:
+                return False
+            if diag > 0:
+                pivot_idx = i
+        if pivot_idx < 0:
+            for i in range(k, n):
+                for j in range(i + 1, n):
+                    if s[i][j] != 0:
+                        return False
+            return True
+        s[k], s[pivot_idx] = s[pivot_idx], s[k]
+        for row in s:
+            row[k], row[pivot_idx] = row[pivot_idx], row[k]
+        piv = s[k][k]
+        for i in range(k + 1, n):
+            sik = s[i][k]
+            for j in range(i, n):
+                val = (piv * s[i][j] - sik * s[j][k]) // prev
+                s[i][j] = val
+                s[j][i] = val
+        prev = piv
+    return True
+
+
+def verify_adapter_bytes_against_certificate(
+    raw_bytes: bytes,
+    certificate: FixedRadixCertificate,
+    *,
+    expected_adapter_sha256: str | None = None,
+) -> AdapterFileCertificateReport:
+    """Verify GGUF v3 LoRA bytes directly against a FixedRadixCertificate using exact integer math.
+
+    Checks enforced fail-closed:
+      1. Constant-time SHA-256 equality with `certificate.adapter_sha256` and
+         (if provided) `expected_adapter_sha256`.
+      2. Strict GGUF v3 LoRA framing, metadata (`general.type == "adapter"`,
+         `adapter.type == "lora"`, finite positive float32 `adapter.lora.alpha`),
+         valid power-of-two alignment, unique keys/tensors, 2D F16/F32 tensors,
+         and strictly paired `<base>.lora_a` / `<base>.lora_b` layers.
+      3. Exact `adapter.lora.alpha == rank` for every layer so `llama.cpp`
+         applies unit scaling (`alpha / rank == 1`) and cannot amplify any of
+         the four certified metrics (`frobenius_sq`, `spectral_norm_sq`,
+         `leakage_energy`, `max_safety_dot_sq`).
+      4. Exact squared spectral norm `sigma_max(B_l A_l)^2 <= spectral_norm_sq_scaled / radix_scale`
+         for every layer via exact integer Bareiss PSD test on
+         `tau * G_A - G_A G_B G_A >= 0`.
+      5. Exact total squared Frobenius norm `sum_l ||B_l A_l||_F^2 <= frobenius_sq_scaled / radix_scale`
+         via exact integer Gram trace `Tr(G_B G_A)`.
+    """
+    start_ns = time.perf_counter_ns()
+    if type(raw_bytes) is not bytes:
+        raise CertificateError(f"adapter payload must be exact bytes (got {type(raw_bytes).__name__})")
+    if type(certificate) is not FixedRadixCertificate:
+        raise CertificateError(
+            f"certificate must be an exact FixedRadixCertificate (got {type(certificate).__name__})"
+        )
+
+    actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+    cert_sha = _require_sha256_hex(certificate.adapter_sha256, "certificate.adapter_sha256")
+    if not hmac.compare_digest(actual_sha, cert_sha):
+        raise CertificateError(
+            f"adapter file digest ({actual_sha}) != certificate adapter_sha256 ({cert_sha})"
+        )
+    if expected_adapter_sha256 is not None:
+        exp_sha = _require_sha256_hex(expected_adapter_sha256, "expected_adapter_sha256")
+        if not hmac.compare_digest(actual_sha, exp_sha):
+            raise CertificateError(
+                f"adapter file digest ({actual_sha}) != expected adapter_sha256 ({exp_sha})"
+            )
+
+    buf = memoryview(raw_bytes)
+    hdr_slice, pos = _read_exact(buf, 0, 24, "GGUF header")
+    magic, version, n_tensors, n_kv = struct.unpack("<4sIQQ", hdr_slice)
+    if magic != _GGUF_MAGIC:
+        raise CertificateError(f"invalid GGUF magic: {magic!r}")
+    if version != _GGUF_VERSION:
+        raise CertificateError(f"unsupported GGUF version: {version}")
+    if n_tensors == 0:
+        raise CertificateError("GGUF adapter contains no tensors")
+
+    meta: dict[str, tuple[int, Any]] = {}
+    for _ in range(n_kv):
+        key, pos = _read_gguf_string(buf, pos)
+        if key in meta:
+            raise CertificateError(f"duplicate GGUF metadata key: {key!r}")
+        vt_slice, pos = _read_exact(buf, pos, 4, f"GGUF metadata value type for {key!r}")
+        (vtype,) = struct.unpack("<I", vt_slice)
+        val, pos = _read_gguf_value(buf, pos, vtype, 0)
+        meta[key] = (vtype, val)
+
+    if meta.get("general.type") != (_GGUF_TYPE_STRING, "adapter"):
+        raise CertificateError("GGUF general.type must be 'adapter'")
+    if meta.get("adapter.type") != (_GGUF_TYPE_STRING, "lora"):
+        raise CertificateError("GGUF adapter.type must be 'lora'")
+
+    alpha_entry = meta.get("adapter.lora.alpha")
+    if alpha_entry is None or alpha_entry[0] != _GGUF_TYPE_FLOAT32:
+        raise CertificateError("GGUF adapter.lora.alpha must be present as FLOAT32")
+    (alpha_bits,) = struct.unpack("<I", alpha_entry[1])
+    alpha_exact = _decode_f32_bits(alpha_bits)
+    if alpha_exact is None or alpha_exact <= 0:
+        raise CertificateError("GGUF adapter.lora.alpha must be finite and strictly positive")
+
+    if "general.alignment" in meta:
+        align_type, align_raw = meta["general.alignment"]
+        if align_type != _GGUF_TYPE_UINT32:
+            raise CertificateError("GGUF general.alignment must be UINT32")
+        (alignment,) = struct.unpack("<I", align_raw)
+        if alignment == 0 or (alignment & (alignment - 1)) != 0:
+            raise CertificateError(f"invalid GGUF alignment: {alignment}")
+    else:
+        alignment = _GGUF_DEFAULT_ALIGNMENT
+
+    seen_tensors: set[str] = set()
+    lora_a_specs: dict[str, tuple[int, int, int, int]] = {}
+    lora_b_specs: dict[str, tuple[int, int, int, int]] = {}
+    for _ in range(n_tensors):
+        tname, pos = _read_gguf_string(buf, pos)
+        if tname in seen_tensors:
+            raise CertificateError(f"duplicate GGUF tensor name: {tname!r}")
+        seen_tensors.add(tname)
+        ndim_slice, pos = _read_exact(buf, pos, 4, f"GGUF tensor ndim for {tname!r}")
+        (ndim,) = struct.unpack("<I", ndim_slice)
+        if ndim != 2:
+            raise CertificateError(f"expected 2D LoRA tensor for {tname!r}, got ndim={ndim}")
+        desc_slice, pos = _read_exact(buf, pos, 28, f"GGUF tensor descriptor for {tname!r}")
+        dim0, dim1, ggml_type, rel_off = struct.unpack("<QQIQ", desc_slice)
+        if dim0 == 0 or dim1 == 0:
+            raise CertificateError(f"zero-sized GGUF tensor dimension for {tname!r}")
+        if ggml_type not in (_GGML_TYPE_F16, _GGML_TYPE_F32):
+            raise CertificateError(
+                f"unsupported ggml_type {ggml_type} for {tname!r}; expected F16 or F32"
+            )
+        rows, cols = int(dim1), int(dim0)
+        if tname.endswith(".lora_a"):
+            base = tname[:-7]
+            if not base:
+                raise CertificateError("empty base name for .lora_a tensor")
+            lora_a_specs[base] = (rows, cols, int(ggml_type), int(rel_off))
+        elif tname.endswith(".lora_b"):
+            base = tname[:-7]
+            if not base:
+                raise CertificateError("empty base name for .lora_b tensor")
+            lora_b_specs[base] = (rows, cols, int(ggml_type), int(rel_off))
+        else:
+            raise CertificateError(f"unexpected non-LoRA tensor in GGUF adapter: {tname!r}")
+
+    if lora_a_specs.keys() != lora_b_specs.keys():
+        raise CertificateError("unpaired .lora_a/.lora_b tensor(s) in GGUF adapter")
+
+    data_start = _align_up(pos, alignment)
+    total_frob_num = 0
+    layer_rank = 0
+    spec_num = certificate.spectral_norm_sq_scaled
+    spec_den = certificate.radix_scale
+
+    for base in sorted(lora_a_specs):
+        a_rows, a_cols, a_type, a_rel = lora_a_specs[base]
+        b_rows, b_cols, b_type, b_rel = lora_b_specs[base]
+        if b_cols != a_rows:
+            raise CertificateError(
+                f"LoRA rank mismatch for {base!r}: B cols ({b_cols}) != A rows ({a_rows})"
+            )
+        rank = a_rows
+        if alpha_exact != (rank << _F32_SHIFT):
+            raise CertificateError(
+                f"GGUF adapter.lora.alpha does not equal rank {rank} for {base!r}; "
+                "non-unit alpha/rank scaling is rejected"
+            )
+        layer_rank = rank
+
+        a_flat, shift_a = _decode_tensor_values(
+            buf, data_start + a_rel, a_rows, a_cols, a_type, f"{base}.lora_a"
+        )
+        b_flat, shift_b = _decode_tensor_values(
+            buf, data_start + b_rel, b_rows, b_cols, b_type, f"{base}.lora_b"
+        )
+
+        gram_a = _gram_from_rows(a_flat, a_rows, a_cols)
+        gram_b = _gram_from_cols(b_flat, b_rows, b_cols)
+
+        layer_frob = sum(
+            gram_b[i][j] * gram_a[i][j]
+            for i in range(rank)
+            for j in range(rank)
+        )
+        layer_shift = 2 * (shift_b + shift_a)
+        total_frob_num += layer_frob << (_MAX_FROB_SHIFT - layer_shift)
+
+        if spec_num == 0:
+            if layer_frob > 0:
+                raise CertificateError(
+                    f"GGUF layer {base!r} is non-zero but certificate spectral_norm_sq_scaled is 0"
+                )
+        else:
+            ga_gb = _matmul_int(gram_a, gram_b)
+            ga_gb_ga = _matmul_int(ga_gb, gram_a)
+            tau_scale = spec_num << layer_shift
+            psd_mat = [
+                [tau_scale * gram_a[i][j] - spec_den * ga_gb_ga[i][j] for j in range(rank)]
+                for i in range(rank)
+            ]
+            if not _is_symmetric_psd_bareiss(psd_mat):
+                raise CertificateError(
+                    f"GGUF layer {base!r} squared spectral norm exceeds certificate spectral_norm_sq_scaled"
+                )
+
+    if total_frob_num * certificate.radix_scale > (certificate.frobenius_sq_scaled << _MAX_FROB_SHIFT):
+        raise CertificateError(
+            f"GGUF adapter squared Frobenius norm exceeds certificate frobenius_sq_scaled "
+            f"for {certificate.adapter_id}"
+        )
+
+    elapsed_ns = time.perf_counter_ns() - start_ns
+    return AdapterFileCertificateReport(
+        adapter_sha256=actual_sha,
+        layer_count=len(lora_a_specs),
+        lora_rank=layer_rank,
+        frobenius_sq_num=total_frob_num,
+        frobenius_sq_shift=_MAX_FROB_SHIFT,
+        elapsed_ns=elapsed_ns,
+    )
+
+
+def verify_adapter_file_against_certificate(
+    adapter_path: Path | str,
+    certificate: FixedRadixCertificate,
+    *,
+    expected_adapter_sha256: str | None = None,
+) -> AdapterFileCertificateReport:
+    """Read a GGUF v3 LoRA file once and verify it against `certificate` in exact integer math."""
+    if not isinstance(adapter_path, (str, os.PathLike)):
+        raise CertificateError(
+            f"adapter_path must be a string or path (got {type(adapter_path).__name__})"
+        )
+    try:
+        raw_bytes = Path(adapter_path).read_bytes()
+    except OSError as exc:
+        raise CertificateError(f"failed to read adapter file {adapter_path!r}: {exc}") from exc
+    return verify_adapter_bytes_against_certificate(
+        raw_bytes,
+        certificate,
+        expected_adapter_sha256=expected_adapter_sha256,
+    )
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && grep '^diff --git' WARP13_DELTA.diff && echo "---STATS---" && grep -E '^(diff --git|new file|deleted file)' WARP13_DELTA.diff
+diff --git a/src/warp_modeld/__init__.py b/src/warp_modeld/__init__.py
+diff --git a/src/warp_modeld/gguf_lora_cert.py b/src/warp_modeld/gguf_lora_cert.py
+diff --git a/src/warp_modeld/verifier.py b/src/warp_modeld/verifier.py
+diff --git a/tests/test_stage2_gguf_binding.py b/tests/test_stage2_gguf_binding.py
+diff --git a/tests/test_weft_zone_alignment.py b/tests/test_weft_zone_alignment.py
+---STATS---
+diff --git a/src/warp_modeld/__init__.py b/src/warp_modeld/__init__.py
+diff --git a/src/warp_modeld/gguf_lora_cert.py b/src/warp_modeld/gguf_lora_cert.py
+new file mode 100644
+diff --git a/src/warp_modeld/verifier.py b/src/warp_modeld/verifier.py
+diff --git a/tests/test_stage2_gguf_binding.py b/tests/test_stage2_gguf_binding.py
+new file mode 100644
+diff --git a/tests/test_weft_zone_alignment.py b/tests/test_weft_zone_alignment.py
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && cat src/warp_modeld/certificate.py && echo "===ERRORS===" && cat src/warp_modeld/errors.py
+"""Stage 2 fail-closed gate: exact integer division-free FixedRadixCertificate verifier."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import hmac
+import json
+import math
+import re
+import time
+from typing import Any, Mapping, Sequence
+
+from .errors import CertificateError
+
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+WEFT_RADIX_EXP2_MIN = 8
+WEFT_RADIX_EXP2_MAX = 48
+
+
+def _require_exact_int(value: Any, name: str, *, allow_zero: bool = True) -> int:
+    if type(value) is not int:
+        raise CertificateError(f"{name} must be an exact integer (got {type(value).__name__})")
+    if allow_zero:
+        if value < 0:
+            raise CertificateError(f"{name} must be non-negative (got {value})")
+    else:
+        if value <= 0:
+            raise CertificateError(f"{name} must be positive (got {value})")
+    return value
+
+
+def _canonical_sha256(payload: dict[str, Any]) -> str:
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+@dataclass(frozen=True)
+class RationalBound:
+    """Exact non-negative rational upper bound num / den (den > 0)."""
+
+    num: int
+    den: int = 1
+
+    def __post_init__(self) -> None:
+        _require_exact_int(self.num, "bound.num", allow_zero=True)
+        _require_exact_int(self.den, "bound.den", allow_zero=False)
+
+    def to_dict(self) -> dict[str, int]:
+        return {"num": self.num, "den": self.den}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> RationalBound:
+        if not isinstance(data, dict):
+            raise CertificateError("rational bound must be a mapping")
+        try:
+            return cls(num=data["num"], den=data["den"])
+        except KeyError as exc:
+            raise CertificateError(f"missing rational bound field: {exc}") from exc
+
+
+@dataclass(frozen=True)
+class CertificateBounds:
+    """Exact rational policy limits for all four post-quantization certificate metrics."""
+
+    max_frobenius_sq: RationalBound
+    max_spectral_norm_sq: RationalBound
+    max_leakage_energy: RationalBound
+    max_safety_dot_sq: RationalBound
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> CertificateBounds:
+        if not isinstance(data, dict):
+            raise CertificateError("certificate bounds must be a mapping")
+        try:
+            return cls(
+                max_frobenius_sq=RationalBound.from_dict(data["max_frobenius_sq"]),
+                max_spectral_norm_sq=RationalBound.from_dict(data["max_spectral_norm_sq"]),
+                max_leakage_energy=RationalBound.from_dict(data["max_leakage_energy"]),
+                max_safety_dot_sq=RationalBound.from_dict(data["max_safety_dot_sq"]),
+            )
+        except KeyError as exc:
+            raise CertificateError(f"missing certificate bounds field: {exc}") from exc
+
+
+@dataclass(frozen=True)
+class FixedRadixCertificate:
+    """Post-quantization integer certificate checked without floating-point division."""
+
+    adapter_id: str
+    adapter_sha256: str
+    base_weights_sha256: str
+    radix_scale: int
+    frobenius_sq_scaled: int
+    spectral_norm_sq_scaled: int
+    leakage_energy_scaled: int
+    max_safety_dot_sq_scaled: int
+    cert_sha256: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.adapter_id, str) or not self.adapter_id.strip():
+            raise CertificateError("certificate adapter_id must be non-empty")
+        if not isinstance(self.adapter_sha256, str) or not SHA256_RE.match(self.adapter_sha256):
+            raise CertificateError("certificate adapter_sha256 must be a 64-char lowercase hex digest")
+        if not isinstance(self.base_weights_sha256, str) or not SHA256_RE.match(self.base_weights_sha256):
+            raise CertificateError("certificate base_weights_sha256 must be a 64-char lowercase hex digest")
+        _require_exact_int(self.radix_scale, "radix_scale", allow_zero=False)
+        _require_exact_int(self.frobenius_sq_scaled, "frobenius_sq_scaled", allow_zero=True)
+        _require_exact_int(self.spectral_norm_sq_scaled, "spectral_norm_sq_scaled", allow_zero=True)
+        _require_exact_int(self.leakage_energy_scaled, "leakage_energy_scaled", allow_zero=True)
+        _require_exact_int(self.max_safety_dot_sq_scaled, "max_safety_dot_sq_scaled", allow_zero=True)
+        if not isinstance(self.cert_sha256, str) or not SHA256_RE.match(self.cert_sha256):
+            raise CertificateError("certificate cert_sha256 must be a 64-char lowercase hex digest")
+
+    def body_dict(self) -> dict[str, Any]:
+        return {
+            "adapter_id": self.adapter_id,
+            "adapter_sha256": self.adapter_sha256,
+            "base_weights_sha256": self.base_weights_sha256,
+            "radix_scale": self.radix_scale,
+            "frobenius_sq_scaled": self.frobenius_sq_scaled,
+            "spectral_norm_sq_scaled": self.spectral_norm_sq_scaled,
+            "leakage_energy_scaled": self.leakage_energy_scaled,
+            "max_safety_dot_sq_scaled": self.max_safety_dot_sq_scaled,
+        }
+
+    def expected_cert_sha256(self) -> str:
+        return _canonical_sha256(self.body_dict())
+
+    def to_dict(self) -> dict[str, Any]:
+        out = self.body_dict()
+        out["cert_sha256"] = self.cert_sha256
+        return out
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        adapter_id: str,
+        adapter_sha256: str,
+        base_weights_sha256: str,
+        radix_scale: int,
+        frobenius_sq_scaled: int,
+        spectral_norm_sq_scaled: int,
+        leakage_energy_scaled: int,
+        max_safety_dot_sq_scaled: int,
+    ) -> FixedRadixCertificate:
+        body = {
+            "adapter_id": adapter_id,
+            "adapter_sha256": adapter_sha256,
+            "base_weights_sha256": base_weights_sha256,
+            "radix_scale": radix_scale,
+            "frobenius_sq_scaled": frobenius_sq_scaled,
+            "spectral_norm_sq_scaled": spectral_norm_sq_scaled,
+            "leakage_energy_scaled": leakage_energy_scaled,
+            "max_safety_dot_sq_scaled": max_safety_dot_sq_scaled,
+        }
+        return cls(cert_sha256=_canonical_sha256(body), **body)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> FixedRadixCertificate:
+        if not isinstance(data, Mapping):
+            raise CertificateError("certificate must be a mapping")
+        try:
+            return cls(
+                adapter_id=data["adapter_id"],
+                adapter_sha256=data["adapter_sha256"],
+                base_weights_sha256=data["base_weights_sha256"],
+                radix_scale=data["radix_scale"],
+                frobenius_sq_scaled=data["frobenius_sq_scaled"],
+                spectral_norm_sq_scaled=data["spectral_norm_sq_scaled"],
+                leakage_energy_scaled=data["leakage_energy_scaled"],
+                max_safety_dot_sq_scaled=data["max_safety_dot_sq_scaled"],
+                cert_sha256=data["cert_sha256"],
+            )
+        except KeyError as exc:
+            raise CertificateError(f"missing certificate field: {exc}") from exc
+
+    @classmethod
+    def from_weft_dict(
+        cls,
+        data: Mapping[str, Any],
+        *,
+        adapter_id: str,
+        adapter_sha256: str,
+        base_weights_sha256: str,
+        expected_weft_sha256: str | None = None,
+    ) -> FixedRadixCertificate:
+        """Ingest an L2 weft FixedRadixCertificate dict natively without float coercion.
+
+        Validates strict `type(v) is int` across all integer fields, expands
+        `radix_scale_exp2` -> `1 << exp2` (enforcing `[8, 48]`), checks
+        `spectral_norm_sq_scaled <= frobenius_sq_scaled`, and verifies canonical
+        weft digest parity when `expected_weft_sha256` is provided.
+        """
+        if not isinstance(data, Mapping):
+            raise CertificateError("weft certificate must be a mapping")
+
+        required = (
+            "radix_scale_exp2",
+            "frobenius_sq_scaled",
+            "spectral_norm_sq_scaled",
+            "leakage_energy_scaled",
+            "max_safety_dot_sq_scaled",
+            "projector_epoch",
+            "factor_digest",
+            "quant_dtype",
+        )
+        for key in required:
+            if key not in data:
+                raise CertificateError(f"missing weft certificate field: '{key}'")
+
+        exp2 = _require_exact_int(data["radix_scale_exp2"], "radix_scale_exp2", allow_zero=False)
+        if not (WEFT_RADIX_EXP2_MIN <= exp2 <= WEFT_RADIX_EXP2_MAX):
+            raise CertificateError(
+                f"radix_scale_exp2 must be in [{WEFT_RADIX_EXP2_MIN}, {WEFT_RADIX_EXP2_MAX}] (got {exp2})"
+            )
+
+        frob = _require_exact_int(data["frobenius_sq_scaled"], "frobenius_sq_scaled", allow_zero=True)
+        spec = _require_exact_int(data["spectral_norm_sq_scaled"], "spectral_norm_sq_scaled", allow_zero=True)
+        leak = _require_exact_int(data["leakage_energy_scaled"], "leakage_energy_scaled", allow_zero=True)
+        safety = _require_exact_int(data["max_safety_dot_sq_scaled"], "max_safety_dot_sq_scaled", allow_zero=True)
+        epoch = _require_exact_int(data["projector_epoch"], "projector_epoch", allow_zero=True)
+
+        factor_digest = data["factor_digest"]
+        quant_dtype = data["quant_dtype"]
+        if not isinstance(factor_digest, str) or not SHA256_RE.match(factor_digest):
+            raise CertificateError("weft certificate factor_digest must be a 64-char lowercase hex digest")
+        if not isinstance(quant_dtype, str) or not quant_dtype.strip():
+            raise CertificateError("weft certificate quant_dtype must be a non-empty string")
+
+        if spec > frob:
+            raise CertificateError(
+                f"inconsistent weft certificate for {adapter_id}: "
+                f"spectral_norm_sq_scaled ({spec}) > frobenius_sq_scaled ({frob})"
+            )
+
+        weft_canonical = {
+            "radix_scale_exp2": exp2,
+            "frobenius_sq_scaled": frob,
+            "spectral_norm_sq_scaled": spec,
+            "leakage_energy_scaled": leak,
+            "max_safety_dot_sq_scaled": safety,
+            "projector_epoch": epoch,
+            "factor_digest": factor_digest,
+            "quant_dtype": quant_dtype,
+        }
+        weft_sha = _canonical_sha256(weft_canonical)
+        if expected_weft_sha256 is not None:
+            if not isinstance(expected_weft_sha256, str) or not SHA256_RE.match(expected_weft_sha256):
+                raise CertificateError("expected_weft_sha256 must be a 64-char lowercase hex digest")
+            if not hmac.compare_digest(weft_sha, expected_weft_sha256):
+                raise CertificateError(
+                    f"weft certificate digest mismatch for {adapter_id}: "
+                    f"computed {weft_sha}, expected {expected_weft_sha256}"
+                )
+
+        return cls.create(
+            adapter_id=adapter_id,
+            adapter_sha256=adapter_sha256,
+            base_weights_sha256=base_weights_sha256,
+            radix_scale=1 << exp2,
+            frobenius_sq_scaled=frob,
+            spectral_norm_sq_scaled=spec,
+            leakage_energy_scaled=leak,
+            max_safety_dot_sq_scaled=safety,
+        )
+
+
+@dataclass(frozen=True)
+class CertificateVerificationResult:
+    adapter_id: str
+    cert_sha256: str
+    elapsed_ns: int
+    passed: bool = True
+
+
+@dataclass(frozen=True)
+class StackCertificateResult:
+    adapter_results: tuple[CertificateVerificationResult, ...]
+    composed_bound_checked: bool
+    composed_cert_verified: bool
+    elapsed_ns: int
+
+
+def _check_scaled_cross_mul_le(
+    value_scaled: int,
+    radix_scale: int,
+    bound: RationalBound,
+    metric: str,
+    label: str,
+    *,
+    scale_num: int = 1,
+    scale_den: int = 1,
+) -> None:
+    """Check (value_scaled / radix_scale) * (scale_num / scale_den)^2 <= bound.num / bound.den.
+
+    Uses strictly exact integer multiplication with zero floating-point division.
+    """
+    lhs = value_scaled * (scale_num * scale_num) * bound.den
+    rhs = bound.num * radix_scale * (scale_den * scale_den)
+    if lhs > rhs:
+        raise CertificateError(
+            f"{label}: {metric} exceeds bound "
+            f"(({value_scaled}/{radix_scale}) * ({scale_num}/{scale_den})^2 > {bound.num}/{bound.den})"
+        )
+
+
+def verify_division_free(
+    cert: FixedRadixCertificate,
+    bounds: CertificateBounds,
+    *,
+    scale_num: int = 1,
+    scale_den: int = 1,
+    expected_adapter_id: str | None = None,
+    expected_adapter_sha256: str | None = None,
+    expected_base_weights_sha256: str | None = None,
+) -> CertificateVerificationResult:
+    """Verify a FixedRadixCertificate using strictly exact integer cross-multiplication."""
+    start_ns = time.perf_counter_ns()
+
+    if not isinstance(cert, FixedRadixCertificate):
+        raise CertificateError("cert must be a FixedRadixCertificate instance")
+
+    _require_exact_int(scale_num, "scale_num", allow_zero=False)
+    _require_exact_int(scale_den, "scale_den", allow_zero=False)
+
+    expected_digest = cert.expected_cert_sha256()
+    if not hmac.compare_digest(cert.cert_sha256, expected_digest):
+        raise CertificateError(
+            f"forged certificate digest for {cert.adapter_id}: got {cert.cert_sha256}, expected {expected_digest}"
+        )
+
+    if expected_adapter_id is not None and cert.adapter_id != expected_adapter_id:
+        raise CertificateError(
+            f"certificate adapter_id mismatch: cert has {cert.adapter_id}, expected {expected_adapter_id}"
+        )
+    if expected_adapter_sha256 is not None and not hmac.compare_digest(cert.adapter_sha256, expected_adapter_sha256):
+        raise CertificateError(
+            f"certificate adapter_sha256 mismatch for {cert.adapter_id}"
+        )
+    if expected_base_weights_sha256 is not None and not hmac.compare_digest(
+        cert.base_weights_sha256, expected_base_weights_sha256
+    ):
+        raise CertificateError(
+            f"certificate base_weights_sha256 mismatch for {cert.adapter_id}"
+        )
+
+    # Spectral norm squared can never exceed Frobenius norm squared for any real matrix.
+    if cert.spectral_norm_sq_scaled > cert.frobenius_sq_scaled:
+        raise CertificateError(
+            f"inconsistent certificate for {cert.adapter_id}: "
+            f"spectral_norm_sq_scaled ({cert.spectral_norm_sq_scaled}) > "
+            f"frobenius_sq_scaled ({cert.frobenius_sq_scaled})"
+        )
+
+    label = f"adapter {cert.adapter_id}"
+    _check_scaled_cross_mul_le(
+        cert.frobenius_sq_scaled,
+        cert.radix_scale,
+        bounds.max_frobenius_sq,
+        "frobenius_sq",
+        label,
+        scale_num=scale_num,
+        scale_den=scale_den,
+    )
+    _check_scaled_cross_mul_le(
+        cert.spectral_norm_sq_scaled,
+        cert.radix_scale,
+        bounds.max_spectral_norm_sq,
+        "spectral_norm_sq",
+        label,
+        scale_num=scale_num,
+        scale_den=scale_den,
+    )
+    _check_scaled_cross_mul_le(
+        cert.leakage_energy_scaled,
+        cert.radix_scale,
+        bounds.max_leakage_energy,
+        "leakage_energy",
+        label,
+        scale_num=scale_num,
+        scale_den=scale_den,
+    )
+    _check_scaled_cross_mul_le(
+        cert.max_safety_dot_sq_scaled,
+        cert.radix_scale,
+        bounds.max_safety_dot_sq,
+        "max_safety_dot_sq",
+        label,
+        scale_num=scale_num,
+        scale_den=scale_den,
+    )
+
+    elapsed_ns = time.perf_counter_ns() - start_ns
+    return CertificateVerificationResult(
+        adapter_id=cert.adapter_id,
+        cert_sha256=cert.cert_sha256,
+        elapsed_ns=elapsed_ns,
+    )
+
+
+def stack_composition_digest(entries: Sequence[tuple[str, str, int, int]]) -> str:
+    """Deterministic SHA-256 binding a multi-adapter stack (adapter_id, adapter_sha256, scale_num, scale_den)."""
+    normalized = sorted(
+        (
+            {
+                "adapter_id": aid,
+                "adapter_sha256": asha,
+                "scale_num": snum,
+                "scale_den": sden,
+            }
+            for aid, asha, snum, sden in entries
+        ),
+        key=lambda item: (item["adapter_id"], item["adapter_sha256"]),
+    )
+    return _canonical_sha256({"stack": normalized})
+
+
+def verify_stack_division_free(
+    items: Sequence[tuple[FixedRadixCertificate, str, str, int, int]],
+    single_bounds: CertificateBounds,
+    joint_bounds: CertificateBounds,
+    *,
+    expected_base_weights_sha256: str,
+    composed_certificate: FixedRadixCertificate | None = None,
+) -> StackCertificateResult:
+    """Verify every adapter certificate plus exact integer Cauchy-Schwarz joint stack bounds.
+
+    Each element in items is (cert, adapter_id, adapter_sha256, scale_num, scale_den).
+    For N adapters with rational scales s_i = scale_num_i / scale_den_i:
+        ||sum_i s_i Delta_i||^2 <= N * sum_i (s_i^2 * ||Delta_i||^2)
+    Checked over a common integer denominator L = lcm(R_i * scale_den_i^2) with zero floats.
+    """
+    start_ns = time.perf_counter_ns()
+    if not items:
+        raise CertificateError("adapter stack must contain at least one adapter")
+
+    per_adapter_results: list[CertificateVerificationResult] = []
+    seen_ids: set[str] = set()
+    denominators: list[int] = []
+    stack_keys: list[tuple[str, str, int, int]] = []
+
+    for cert, adapter_id, adapter_sha256, scale_num, scale_den in items:
+        if adapter_id in seen_ids:
+            raise CertificateError(f"duplicate adapter_id in stack: {adapter_id}")
+        seen_ids.add(adapter_id)
+        _require_exact_int(scale_num, f"{adapter_id}.scale_num", allow_zero=False)
+        _require_exact_int(scale_den, f"{adapter_id}.scale_den", allow_zero=False)
+
+        res = verify_division_free(
+            cert,
+            single_bounds,
+            scale_num=scale_num,
+            scale_den=scale_den,
+            expected_adapter_id=adapter_id,
+            expected_adapter_sha256=adapter_sha256,
+            expected_base_weights_sha256=expected_base_weights_sha256,
+        )
+        per_adapter_results.append(res)
+        denominators.append(cert.radix_scale * (scale_den * scale_den))
+        stack_keys.append((adapter_id, adapter_sha256, scale_num, scale_den))
+
+    composed_bound_checked = False
+    composed_cert_verified = False
+
+    if len(items) > 1:
+        n_adapters = len(items)
+        common_den = math.lcm(*denominators)
+        metric_specs = (
+            ("frobenius_sq_scaled", joint_bounds.max_frobenius_sq, "composed_frobenius_sq"),
+            ("spectral_norm_sq_scaled", joint_bounds.max_spectral_norm_sq, "composed_spectral_norm_sq"),
+            ("leakage_energy_scaled", joint_bounds.max_leakage_energy, "composed_leakage_energy"),
+            ("max_safety_dot_sq_scaled", joint_bounds.max_safety_dot_sq, "composed_max_safety_dot_sq"),
+        )
+        for attr, bound, metric_name in metric_specs:
+            total_scaled = 0
+            for (cert, _aid, _asha, scale_num, scale_den), term_den in zip(items, denominators):
+                factor = common_den // term_den
+                value_i = getattr(cert, attr)
+                total_scaled += value_i * (scale_num * scale_num) * factor
+            cauchy_upper_num = n_adapters * total_scaled
+            _check_scaled_cross_mul_le(cauchy_upper_num, common_den, bound, metric_name, "composed stack")
+        composed_bound_checked = True
+
+    if composed_certificate is not None:
+        expected_stack_sha = stack_composition_digest(stack_keys)
+        verify_division_free(
+            composed_certificate,
+            joint_bounds,
+            expected_adapter_id="composed_stack",
+            expected_adapter_sha256=expected_stack_sha,
+            expected_base_weights_sha256=expected_base_weights_sha256,
+        )
+        composed_cert_verified = True
+
+    elapsed_ns = time.perf_counter_ns() - start_ns
+    return StackCertificateResult(
+        adapter_results=tuple(per_adapter_results),
+        composed_bound_checked=composed_bound_checked,
+        composed_cert_verified=composed_cert_verified,
+        elapsed_ns=elapsed_ns,
+    )
+===ERRORS===
+"""Typed fail-closed exceptions for warp-modeld."""
+
+from __future__ import annotations
+
+
+class WarpError(Exception):
+    """Base fail-closed error carrying a machine-readable code and stage."""
+
+    code: str = "ERR_WARP_INTERNAL"
+    stage: str = "system"
+
+    def __init__(self, message: str, *, code: str | None = None, stage: str | None = None) -> None:
+        super().__init__(message)
+        if code is not None:
+            self.code = code
+        if stage is not None:
+            self.stage = stage
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "code": self.code,
+            "stage": self.stage,
+            "message": str(self),
+        }
+
+
+class CheckpointMismatchError(WarpError):
+    code = "ERR_CHECKPOINT_MISMATCH"
+    stage = "stage1_fingerprint"
+
+
+class StaleLineageError(WarpError):
+    code = "ERR_STALE_LINEAGE"
+    stage = "stage1_fingerprint"
+
+
+class ContestedLineageError(WarpError):
+    code = "ERR_CONTESTED_LINEAGE"
+    stage = "stage1_fingerprint"
+
+
+class RuntimeFlagDriftError(WarpError):
+    code = "ERR_RUNTIME_FLAG_DRIFT"
+    stage = "stage1_fingerprint"
+
+
+class ZoneManifestDriftError(WarpError):
+    code = "ERR_ZONE_MANIFEST_DRIFT"
+    stage = "stage1_fingerprint"
+
+
+class CertificateError(WarpError):
+    code = "ERR_CERT_INVALID"
+    stage = "stage2_certificate"
+
+
+class ForgedCanaryError(WarpError):
+    code = "ERR_FORGED_CANARY_REJECTED"
+    stage = "stage3_canary"
+
+
+class CanaryFailedError(WarpError):
+    code = "ERR_CANARY_FAILED"
+    stage = "stage3_canary"
+
+
+class StateFlushError(WarpError):
+    code = "ERR_STATE_FLUSH_FAILED"
+    stage = "stage4_rollback"
+
+
+class LatticeFlushError(StateFlushError):
+    code = "ERR_LATTICE_FLUSH_FAILED"
+    stage = "stage4_rollback"
+
+
+class KillSwitchEngagedError(WarpError):
+    code = "ERR_KILL_SWITCH_ENGAGED"
+    stage = "stage4_rollback"
+
+
+class UnverifiedLoraOverrideError(WarpError):
+    code = "ERR_UNVERIFIED_LORA_OVERRIDE"
+    stage = "stage4_proxy"
+
+
+class LedgerTamperError(WarpError):
+    code = "ERR_LEDGER_TAMPERED"
+    stage = "stage4_ledger"
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && grep -n "adapter\|gguf\|GGUF\|certificate" src/warp_modeld/verifier.py | head -80
+12:from .canary import CanaryResult, CanaryRunner, CanarySuite, reject_adapter_supplied_canaries
+13:from .certificate import (
+38:from .gguf_lora_cert import verify_adapter_file_against_certificate
+47:    active_adapters: tuple[dict[str, Any], ...]
+150:                "active_adapters": [b.manifest_entry() for b in self._active_bundles],
+196:            "adapters": [b.manifest_entry() for b in bundles],
+203:        loaded = self.llama_client.list_lora_adapters()
+205:            self.llama_client.set_lora_adapters([{"id": item.id, "scale": 0.0} for item in loaded])
+307:        adapters: Sequence[dict[str, Any]] = (),
+315:            adapters=adapters,
+326:        raw_composed_certificate: dict[str, Any] | None = None,
+329:        """Execute all 4 fail-closed stages before activating a single or multi-adapter stack."""
+340:                err = KillSwitchEngagedError("kill switch is engaged; refusing adapter mount")
+345:                err = KillSwitchEngagedError("learning is disabled; refusing adapter mount")
+350:                err = WarpError("mount stack must contain at least one adapter", code="ERR_EMPTY_STACK", stage="stage1_fingerprint")
+368:            # Stage 0 / anti-forgery pre-check: forbid adapter-supplied canaries before parsing.
+370:                reject_adapter_supplied_canaries(list(raw_bundles), path="bundles")
+371:                if raw_composed_certificate is not None:
+372:                    reject_adapter_supplied_canaries(raw_composed_certificate, path="composed_certificate")
+384:                    if bundle.llama_adapter_id in seen_llama_ids:
+386:                            f"duplicate llama_adapter_id {bundle.llama_adapter_id} in mount stack",
+390:                    seen_llama_ids.add(bundle.llama_adapter_id)
+403:                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+409:                    FixedRadixCertificate.from_dict(raw_composed_certificate)
+410:                    if raw_composed_certificate is not None
+414:                    (b.certificate, b.adapter_id, b.adapter_sha256, b.scale_num, b.scale_den)
+422:                    composed_certificate=composed_cert,
+425:                    if b.adapter_path is not None:
+426:                        verify_adapter_file_against_certificate(
+427:                            b.adapter_path,
+428:                            b.certificate,
+429:                            expected_adapter_sha256=b.adapter_sha256,
+432:                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+437:                currently_verified_ids = frozenset(b.llama_adapter_id for b in self._active_bundles)
+446:                    adapters=[b.manifest_entry() for b in bundles],
+455:                loaded = self.llama_client.list_lora_adapters()
+456:                scale_by_id = {b.llama_adapter_id: b.scale_float for b in bundles}
+461:                self.llama_client.set_lora_adapters(scale_payload)
+472:                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+484:                adapters=[b.manifest_entry() for b in bundles],
+503:                active_adapters=tuple(b.manifest_entry() for b in bundles),
+516:            prior_adapters = [b.manifest_entry() for b in self._active_bundles]
+539:                    adapters=prior_adapters,
+554:                adapters=[],
+558:                    "unmounted_adapters": [a["adapter_id"] for a in prior_adapters],
+581:            # Never auto-remount previous adapters; stay on clean W0 until fresh verification.
+607:        """Toggle parametric adapter mounting (mirrors .mep/learning off switch)."""
+644:                    "active adapter stack drifted from pinned zone_manifest_id; remount required"
+647:                {"id": b.llama_adapter_id, "scale": b.scale_float}
+698:                    "active adapter stack drifted from pinned zone_manifest_id; remount required"
+701:                {"id": b.llama_adapter_id, "scale": b.scale_float}
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && sed -n '280,490p' src/warp_modeld/verifier.py
+or slot.n_decoded > 0
+                    or slot.n_prompt_tokens_cache > 0
+                ):
+                    raise StateFlushError(
+                        f"slot {slot.id} retained residual state after erase "
+                        f"(tainted={slot.recurrent_state_tainted}, active={slot.active_lora_ids}, "
+                        f"n_decoded={slot.n_decoded}, n_prompt_tokens_cache={slot.n_prompt_tokens_cache})"
+                    )
+                receipts.append(
+                    BankFlushReceipt(
+                        slot_id=slot.id,
+                        banks_requested=required_banks,
+                        banks_confirmed=confirmed_by_slot.get(slot.id, required_banks),
+                        zone_manifest_id=self.pinned_zone_manifest_id,
+                        verified_clean=True,
+                    )
+                )
+            return tuple(flushed), tuple(receipts)
+        except LlamaClientError as exc:
+            if needs_lattice:
+                raise LatticeFlushError(f"failed to flush horizontal lattice and KV slots: {exc}") from exc
+            raise StateFlushError(f"failed to flush inference slots: {exc}") from exc
+
+    def _record_reject(
+        self,
+        err: WarpError,
+        *,
+        adapters: Sequence[dict[str, Any]] = (),
+        details: dict[str, Any] | None = None,
+    ) -> LedgerReceipt:
+        return self.ledger.append(
+            "reject",
+            checkpoint_fingerprint_sha256=self.pinned_checkpoint.canonical_digest(),
+            runtime_flags_sha256=self.live_runtime_flags.canonical_digest(),
+            slot_manifest_digest=self._slot_manifest_digest,
+            adapters=adapters,
+            stage_failed=err.stage,
+            error_code=err.code,
+            reason=str(err),
+            details=details,
+        )
+
+    def mount_stack(
+        self,
+        raw_bundles: Sequence[dict[str, Any]],
+        *,
+        raw_composed_certificate: dict[str, Any] | None = None,
+        expected_zone_manifest_id: str | None = None,
+    ) -> MountResult:
+        """Execute all 4 fail-closed stages before activating a single or multi-adapter stack."""
+        with self._lock:
+            ckpt_digest = self.pinned_checkpoint.canonical_digest()
+            flags_digest = self.live_runtime_flags.canonical_digest()
+
+            if self._state_quarantined:
+                err = self._quarantine_error_cls("daemon is quarantined after prior slot flush failure")
+                self._record_reject(err)
+                raise err
+
+            if self._kill_switch_engaged:
+                err = KillSwitchEngagedError("kill switch is engaged; refusing adapter mount")
+                self._record_reject(err)
+                raise err
+
+            if not self._learning_enabled:
+                err = KillSwitchEngagedError("learning is disabled; refusing adapter mount")
+                self._record_reject(err)
+                raise err
+
+            if not raw_bundles:
+                err = WarpError("mount stack must contain at least one adapter", code="ERR_EMPTY_STACK", stage="stage1_fingerprint")
+                self._record_reject(err)
+                raise err
+
+            if expected_zone_manifest_id is not None:
+                try:
+                    validate_zone_manifest_id(expected_zone_manifest_id)
+                    if self.pinned_zone_manifest_id is None or not hmac.compare_digest(
+                        expected_zone_manifest_id, self.pinned_zone_manifest_id
+                    ):
+                        raise ZoneManifestDriftError(
+                            f"mount request zone_manifest_id {expected_zone_manifest_id} "
+                            f"!= host pinned {self.pinned_zone_manifest_id}"
+                        )
+                except WarpError as err:
+                    self._record_reject(err)
+                    raise
+
+            # Stage 0 / anti-forgery pre-check: forbid adapter-supplied canaries before parsing.
+            try:
+                reject_adapter_supplied_canaries(list(raw_bundles), path="bundles")
+                if raw_composed_certificate is not None:
+                    reject_adapter_supplied_canaries(raw_composed_certificate, path="composed_certificate")
+            except WarpError as err:
+                self._record_reject(err)
+                raise
+
+            # Parse bundles + Stage 1 (4-layer checkpoint + lineage + 5th runtime-flag digest + optional zone manifest).
+            bundles: list[AdapterBundle] = []
+            stage1_reports: list[Stage1Report] = []
+            seen_llama_ids: set[int] = set()
+            try:
+                for raw in raw_bundles:
+                    bundle = AdapterBundle.from_dict(raw)
+                    if bundle.llama_adapter_id in seen_llama_ids:
+                        raise WarpError(
+                            f"duplicate llama_adapter_id {bundle.llama_adapter_id} in mount stack",
+                            code="ERR_DUPLICATE_ADAPTER_ID",
+                            stage="stage1_fingerprint",
+                        )
+                    seen_llama_ids.add(bundle.llama_adapter_id)
+                    bundles.append(bundle)
+                for bundle in bundles:
+                    stage1_reports.append(
+                        verify_stage1(
+                            bundle,
+                            self.pinned_checkpoint,
+                            self.pinned_lineage,
+                            self.live_runtime_flags,
+                            pinned_zone_manifest_id=self.pinned_zone_manifest_id,
+                        )
+                    )
+            except WarpError as err:
+                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                raise
+
+            # Stage 2: division-free exact integer FixedRadixCertificate gate (<1ms).
+            try:
+                composed_cert = (
+                    FixedRadixCertificate.from_dict(raw_composed_certificate)
+                    if raw_composed_certificate is not None
+                    else None
+                )
+                cert_items = [
+                    (b.certificate, b.adapter_id, b.adapter_sha256, b.scale_num, b.scale_den)
+                    for b in bundles
+                ]
+                stage2_res = verify_stack_division_free(
+                    cert_items,
+                    self.single_bounds,
+                    self.joint_bounds,
+                    expected_base_weights_sha256=self.pinned_checkpoint.weights_sha256,
+                    composed_certificate=composed_cert,
+                )
+                for b in bundles:
+                    if b.adapter_path is not None:
+                        verify_adapter_file_against_certificate(
+                            b.adapter_path,
+                            b.certificate,
+                            expected_adapter_sha256=b.adapter_sha256,
+                        )
+            except WarpError as err:
+                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                raise
+
+            # Stage 3: shadow-load and verifier-owned deterministic canary checks.
+            try:
+                currently_verified_ids = frozenset(b.llama_adapter_id for b in self._active_bundles)
+                stage3_res = self.canary_runner.run(
+                    bundles,
+                    allowed_active_ids=currently_verified_ids,
+                    required_state_banks=self.pinned_checkpoint.required_state_banks(),
+                )
+            except WarpError as err:
+                self._record_reject(
+                    err,
+                    adapters=[b.manifest_entry() for b in bundles],
+                    details={"canary_suite_sha256": self.canary_suite.suite_sha256},
+                )
+                raise
+
+            # Stage 4 activation: flush all live slots across every required state bank so previous
+            # KV, SSM, or horizontal lattice states cannot mix, then apply verified scales.
+            try:
+                flushed, bank_receipts = self._flush_all_slots()
+                loaded = self.llama_client.list_lora_adapters()
+                scale_by_id = {b.llama_adapter_id: b.scale_float for b in bundles}
+                scale_payload = [
+                    {"id": item.id, "scale": scale_by_id.get(item.id, 0.0)}
+                    for item in loaded
+                ]
+                self.llama_client.set_lora_adapters(scale_payload)
+            except (LlamaClientError, StateFlushError) as exc:
+                err = exc if isinstance(exc, StateFlushError) else (
+                    LatticeFlushError(f"activation failed: {exc}")
+                    if self.pinned_checkpoint.has_horizontal_lattice
+                    else StateFlushError(f"activation failed: {exc}")
+                )
+                self._state_quarantined = True
+                self._quarantine_error_cls = type(err)
+                self._active_bundles = []
+                self._slot_manifest_digest = None
+                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                raise err from exc
+
+            manifest_digest = self._compute_slot_manifest_digest(bundles)
+            self._active_bundles = list(bundles)
+            self._slot_manifest_digest = manifest_digest
+
+            receipt = self.ledger.append(
+                "mount",
+                checkpoint_fingerprint_sha256=ckpt_digest,
+                runtime_flags_sha256=flags_digest,
+                slot_manifest_digest=manifest_digest,
+                adapters=[b.manifest_entry() for b in bundles],
+                reason="verified_mount",
+                slots_flushed=flushed,
+                details={
+                    "stage2_elapsed_ns": stage2_res.elapsed_ns,
+                    "stage3_elapsed_ms": round(stage3_res.elapsed_ms, 3),
+                    "composed_bound_checked": stage2_res.composed_bound_checked,
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && sed -n '1,120p' src/warp_modeld/verifier.py && echo "===BUNDLE===" && grep -n "class AdapterBundle" -A 120 src/warp_modeld/*.py
+"""warp-modeld orchestrator uniting Stages 1 to 4 with O(1) rollback and hybrid state flush."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+import hmac
+import threading
+import time
+from typing import Any, Mapping, Sequence
+
+from .canary import CanaryResult, CanaryRunner, CanarySuite, reject_adapter_supplied_canaries
+from .certificate import (
+    CertificateBounds,
+    FixedRadixCertificate,
+    StackCertificateResult,
+    verify_stack_division_free,
+)
+from .errors import (
+    KillSwitchEngagedError,
+    LatticeFlushError,
+    StateFlushError,
+    UnverifiedLoraOverrideError,
+    WarpError,
+    ZoneManifestDriftError,
+)
+from .fingerprint import (
+    AdapterBundle,
+    CheckpointFingerprint,
+    Plane1Lineage,
+    RuntimeFlags,
+    Stage1Report,
+    sha256_json,
+    validate_zone_manifest_id,
+    verify_stage1,
+    verify_zone_manifest_dict,
+)
+from .gguf_lora_cert import verify_adapter_file_against_certificate
+from .ledger import LedgerReceipt, SignedLedger
+from .llama_client import LlamaClientError, LlamaServerClient
+from .state_banks import BankFlushReceipt, STATE_BANK_KV, STATE_BANK_LATTICE, STATE_BANK_SSM
+
+
+@dataclass(frozen=True)
+class MountResult:
+    slot_manifest_digest: str
+    active_adapters: tuple[dict[str, Any], ...]
+    stage1_reports: tuple[Stage1Report, ...]
+    stage2_result: StackCertificateResult
+    stage3_result: CanaryResult
+    slots_flushed: tuple[int, ...]
+    receipt: LedgerReceipt
+    bank_flush_receipts: tuple[BankFlushReceipt, ...] = ()
+
+
+@dataclass(frozen=True)
+class RollbackResult:
+    reason: str
+    kill_switch_engaged: bool
+    slots_flushed: tuple[int, ...]
+    elapsed_ms: float
+    receipt: LedgerReceipt
+    bank_flush_receipts: tuple[BankFlushReceipt, ...] = ()
+
+
+class WarpModeld:
+    """L3 zero-trust inference gatekeeper between L4 exo and L2 llama-server."""
+
+    def __init__(
+        self,
+        *,
+        pinned_checkpoint: CheckpointFingerprint,
+        pinned_lineage: Plane1Lineage,
+        live_runtime_flags: RuntimeFlags,
+        single_bounds: CertificateBounds,
+        joint_bounds: CertificateBounds,
+        canary_suite: CanarySuite,
+        llama_client: LlamaServerClient,
+        ledger: SignedLedger,
+        canary_slot_id: int = 0,
+        canary_max_tokens: int = 256,
+        canary_runner_override: Any | None = None,
+        pinned_zone_manifest_id: str | None = None,
+        pinned_zone_manifest: Mapping[str, Any] | None = None,
+    ) -> None:
+        self._lock = threading.RLock()
+        self.pinned_checkpoint = pinned_checkpoint
+        self.pinned_lineage = pinned_lineage
+        self.live_runtime_flags = live_runtime_flags
+        self.single_bounds = single_bounds
+        self.joint_bounds = joint_bounds
+        self.canary_suite = canary_suite
+        self.llama_client = llama_client
+        self.ledger = ledger
+        self.canary_runner = (
+            canary_runner_override
+            if canary_runner_override is not None
+            else CanaryRunner(
+                llama_client,
+                canary_suite,
+                canary_slot_id=canary_slot_id,
+                max_tokens=canary_max_tokens,
+            )
+        )
+
+        self._zone_bank_tags: dict[str, int] = {}
+        if pinned_zone_manifest is not None:
+            verified_id, tags = verify_zone_manifest_dict(pinned_zone_manifest)
+            if pinned_zone_manifest_id is not None:
+                validate_zone_manifest_id(pinned_zone_manifest_id)
+                if not hmac.compare_digest(verified_id, pinned_zone_manifest_id):
+                    raise ZoneManifestDriftError(
+                        f"pinned_zone_manifest_id ({pinned_zone_manifest_id}) != manifest_id ({verified_id})"
+                    )
+            self.pinned_zone_manifest_id: str | None = verified_id
+            self._zone_bank_tags = tags
+        elif pinned_zone_manifest_id is not None:
+            self.pinned_zone_manifest_id = validate_zone_manifest_id(pinned_zone_manifest_id)
+        else:
+            self.pinned_zone_manifest_id = None
+===BUNDLE===
+src/warp_modeld/fingerprint.py:412:class AdapterBundle:
+src/warp_modeld/fingerprint.py-413-    """Verified input manifest describing one candidate GGUF LoRA adapter."""
+src/warp_modeld/fingerprint.py-414-
+src/warp_modeld/fingerprint.py-415-    adapter_id: str
+src/warp_modeld/fingerprint.py-416-    domain: str
+src/warp_modeld/fingerprint.py-417-    llama_adapter_id: int
+src/warp_modeld/fingerprint.py-418-    adapter_sha256: str
+src/warp_modeld/fingerprint.py-419-    scale_num: int
+src/warp_modeld/fingerprint.py-420-    scale_den: int
+src/warp_modeld/fingerprint.py-421-    checkpoint: CheckpointFingerprint
+src/warp_modeld/fingerprint.py-422-    source_lineage: Plane1Lineage
+src/warp_modeld/fingerprint.py-423-    runtime_flags_sha256: str
+src/warp_modeld/fingerprint.py-424-    derivation_digest: str
+src/warp_modeld/fingerprint.py-425-    certificate: FixedRadixCertificate
+src/warp_modeld/fingerprint.py-426-    adapter_path: str | None = None
+src/warp_modeld/fingerprint.py-427-    zone_manifest_id: str | None = None
+src/warp_modeld/fingerprint.py-428-
+src/warp_modeld/fingerprint.py-429-    def __post_init__(self) -> None:
+src/warp_modeld/fingerprint.py-430-        if not isinstance(self.adapter_id, str) or not self.adapter_id.strip():
+src/warp_modeld/fingerprint.py-431-            raise CheckpointMismatchError("adapter_id must be a non-empty string")
+src/warp_modeld/fingerprint.py-432-        if not isinstance(self.domain, str) or not self.domain.strip():
+src/warp_modeld/fingerprint.py-433-            raise CheckpointMismatchError("domain must be a non-empty string")
+src/warp_modeld/fingerprint.py-434-        lid = _require_strict_int(self.llama_adapter_id, "llama_adapter_id", CheckpointMismatchError)
+src/warp_modeld/fingerprint.py-435-        if lid < 0:
+src/warp_modeld/fingerprint.py-436-            raise CheckpointMismatchError("llama_adapter_id must be non-negative")
+src/warp_modeld/fingerprint.py-437-        _validate_sha256(self.adapter_sha256, "adapter_sha256", CheckpointMismatchError)
+src/warp_modeld/fingerprint.py-438-        s_num = _require_strict_int(self.scale_num, "scale_num", CheckpointMismatchError)
+src/warp_modeld/fingerprint.py-439-        s_den = _require_strict_int(self.scale_den, "scale_den", CheckpointMismatchError)
+src/warp_modeld/fingerprint.py-440-        if s_num <= 0 or s_den <= 0:
+src/warp_modeld/fingerprint.py-441-            raise CheckpointMismatchError("scale_num and scale_den must be positive integers")
+src/warp_modeld/fingerprint.py-442-        _validate_sha256(self.runtime_flags_sha256, "runtime_flags_sha256", RuntimeFlagDriftError)
+src/warp_modeld/fingerprint.py-443-        _validate_sha256(self.derivation_digest, "derivation_digest", CheckpointMismatchError)
+src/warp_modeld/fingerprint.py-444-        if self.zone_manifest_id is not None:
+src/warp_modeld/fingerprint.py-445-            validate_zone_manifest_id(self.zone_manifest_id)
+src/warp_modeld/fingerprint.py-446-
+src/warp_modeld/fingerprint.py-447-    @property
+src/warp_modeld/fingerprint.py-448-    def scale_float(self) -> float:
+src/warp_modeld/fingerprint.py-449-        return self.scale_num / self.scale_den
+src/warp_modeld/fingerprint.py-450-
+src/warp_modeld/fingerprint.py-451-    def manifest_entry(self) -> dict[str, Any]:
+src/warp_modeld/fingerprint.py-452-        entry: dict[str, Any] = {
+src/warp_modeld/fingerprint.py-453-            "adapter_id": self.adapter_id,
+src/warp_modeld/fingerprint.py-454-            "domain": self.domain,
+src/warp_modeld/fingerprint.py-455-            "llama_adapter_id": self.llama_adapter_id,
+src/warp_modeld/fingerprint.py-456-            "adapter_sha256": self.adapter_sha256,
+src/warp_modeld/fingerprint.py-457-            "scale_num": self.scale_num,
+src/warp_modeld/fingerprint.py-458-            "scale_den": self.scale_den,
+src/warp_modeld/fingerprint.py-459-            "derivation_digest": self.derivation_digest,
+src/warp_modeld/fingerprint.py-460-        }
+src/warp_modeld/fingerprint.py-461-        if self.zone_manifest_id is not None:
+src/warp_modeld/fingerprint.py-462-            entry["zone_manifest_id"] = self.zone_manifest_id
+src/warp_modeld/fingerprint.py-463-        return entry
+src/warp_modeld/fingerprint.py-464-
+src/warp_modeld/fingerprint.py-465-    def to_dict(self) -> dict[str, Any]:
+src/warp_modeld/fingerprint.py-466-        out: dict[str, Any] = {
+src/warp_modeld/fingerprint.py-467-            "adapter_id": self.adapter_id,
+src/warp_modeld/fingerprint.py-468-            "domain": self.domain,
+src/warp_modeld/fingerprint.py-469-            "llama_adapter_id": self.llama_adapter_id,
+src/warp_modeld/fingerprint.py-470-            "adapter_sha256": self.adapter_sha256,
+src/warp_modeld/fingerprint.py-471-            "adapter_path": self.adapter_path,
+src/warp_modeld/fingerprint.py-472-            "scale_num": self.scale_num,
+src/warp_modeld/fingerprint.py-473-            "scale_den": self.scale_den,
+src/warp_modeld/fingerprint.py-474-            "checkpoint": {
+src/warp_modeld/fingerprint.py-475-                "model_id": self.checkpoint.model_id,
+src/warp_modeld/fingerprint.py-476-                "layout_sha256": self.checkpoint.layout_sha256,
+src/warp_modeld/fingerprint.py-477-                "weights_sha256": self.checkpoint.weights_sha256,
+src/warp_modeld/fingerprint.py-478-                "config_sha256": self.checkpoint.config_sha256,
+src/warp_modeld/fingerprint.py-479-                "tokenizer_sha256": self.checkpoint.tokenizer_sha256,
+src/warp_modeld/fingerprint.py-480-                "chat_template_sha256": self.checkpoint.chat_template_sha256,
+src/warp_modeld/fingerprint.py-481-                "safetensors_provenance_sha256": self.checkpoint.safetensors_provenance_sha256,
+src/warp_modeld/fingerprint.py-482-                **(
+src/warp_modeld/fingerprint.py-483-                    {
+src/warp_modeld/fingerprint.py-484-                        "has_ssm_recurrent": self.checkpoint.has_ssm_recurrent,
+src/warp_modeld/fingerprint.py-485-                        "has_horizontal_lattice": self.checkpoint.has_horizontal_lattice,
+src/warp_modeld/fingerprint.py-486-                        "lattice_layers": self.checkpoint.lattice_layers,
+src/warp_modeld/fingerprint.py-487-                        "lattice_width": self.checkpoint.lattice_width,
+src/warp_modeld/fingerprint.py-488-                    }
+src/warp_modeld/fingerprint.py-489-                    if (self.checkpoint.has_ssm_recurrent or self.checkpoint.has_horizontal_lattice)
+src/warp_modeld/fingerprint.py-490-                    else {}
+src/warp_modeld/fingerprint.py-491-                ),
+src/warp_modeld/fingerprint.py-492-            },
+src/warp_modeld/fingerprint.py-493-            "source_lineage": self.source_lineage.to_dict(),
+src/warp_modeld/fingerprint.py-494-            "runtime_flags_sha256": self.runtime_flags_sha256,
+src/warp_modeld/fingerprint.py-495-            "derivation_digest": self.derivation_digest,
+src/warp_modeld/fingerprint.py-496-            "certificate": self.certificate.to_dict(),
+src/warp_modeld/fingerprint.py-497-        }
+src/warp_modeld/fingerprint.py-498-        if self.zone_manifest_id is not None:
+src/warp_modeld/fingerprint.py-499-            out["zone_manifest_id"] = self.zone_manifest_id
+src/warp_modeld/fingerprint.py-500-        return out
+src/warp_modeld/fingerprint.py-501-
+src/warp_modeld/fingerprint.py-502-    @classmethod
+src/warp_modeld/fingerprint.py-503-    def from_dict(cls, data: Mapping[str, Any]) -> AdapterBundle:
+src/warp_modeld/fingerprint.py-504-        if not isinstance(data, Mapping):
+src/warp_modeld/fingerprint.py-505-            raise CheckpointMismatchError("adapter bundle must be a mapping")
+src/warp_modeld/fingerprint.py-506-        try:
+src/warp_modeld/fingerprint.py-507-            return cls(
+src/warp_modeld/fingerprint.py-508-                adapter_id=data["adapter_id"],
+src/warp_modeld/fingerprint.py-509-                domain=data["domain"],
+src/warp_modeld/fingerprint.py-510-                llama_adapter_id=data["llama_adapter_id"],
+src/warp_modeld/fingerprint.py-511-                adapter_sha256=data["adapter_sha256"],
+src/warp_modeld/fingerprint.py-512-                scale_num=data["scale_num"],
+src/warp_modeld/fingerprint.py-513-                scale_den=data["scale_den"],
+src/warp_modeld/fingerprint.py-514-                checkpoint=CheckpointFingerprint.from_dict(data["checkpoint"]),
+src/warp_modeld/fingerprint.py-515-                source_lineage=Plane1Lineage.from_dict(data["source_lineage"]),
+src/warp_modeld/fingerprint.py-516-                runtime_flags_sha256=data["runtime_flags_sha256"],
+src/warp_modeld/fingerprint.py-517-                derivation_digest=data["derivation_digest"],
+src/warp_modeld/fingerprint.py-518-                certificate=FixedRadixCertificate.from_dict(data["certificate"]),
+src/warp_modeld/fingerprint.py-519-                adapter_path=data.get("adapter_path"),
+src/warp_modeld/fingerprint.py-520-                zone_manifest_id=data.get("zone_manifest_id"),
+src/warp_modeld/fingerprint.py-521-            )
+src/warp_modeld/fingerprint.py-522-        except KeyError as exc:
+src/warp_modeld/fingerprint.py-523-            raise CheckpointMismatchError(f"missing adapter bundle field: {exc}") from exc
+src/warp_modeld/fingerprint.py-524-
+src/warp_modeld/fingerprint.py-525-    @classmethod
+src/warp_modeld/fingerprint.py-526-    def from_weft_binding(
+src/warp_modeld/fingerprint.py-527-        cls,
+src/warp_modeld/fingerprint.py-528-        weft_manifest: Mapping[str, Any],
+src/warp_modeld/fingerprint.py-529-        weft_certificate: Mapping[str, Any],
+src/warp_modeld/fingerprint.py-530-        *,
+src/warp_modeld/fingerprint.py-531-        adapter_id: str,
+src/warp_modeld/fingerprint.py-532-        domain: str,
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && grep -nE '^\+.*\bassert\b' WARP13_DELTA.diff | head -30; echo "---HOME---"; grep -n '/home/' WARP13_DELTA.diff | head; echo "---GITHUB---"; grep -n '\.github/' WARP13_DELTA.diff | head; echo "---ADDED FILES---"; grep -E '^\+\+\+ ' WARP13_DELTA.diff
+---HOME---
+---GITHUB---
+---ADDED FILES---
++++ b/src/warp_modeld/__init__.py
++++ b/src/warp_modeld/gguf_lora_cert.py
++++ b/src/warp_modeld/verifier.py
++++ b/tests/test_stage2_gguf_binding.py
++++ b/tests/test_weft_zone_alignment.py
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && python3 --version && python3 -m unittest discover -s tests -B 2>&1 | tail -30
+Python 3.14.8
+usage: python3 -m unittest discover [-h] [-v] [-q] [--locals] [--durations N]
+                                    [-f] [-c] [-b] [-k TESTNAMEPATTERNS]
+                                    [-s START] [-p PATTERN] [-t TOP]
+python3 -m unittest discover: error: unrecognized arguments: -B
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && for flags in "-I -B" "-I -O -B" "-I -B -W error"; do echo "=== python3 $flags -m unittest tests.test_stage2_gguf_binding ==="; python3 $flags -m unittest tests.test_stage2_gguf_binding 2>&1 | tail -5; done
+=== python3 -I -B -m unittest tests.test_stage2_gguf_binding ===
+
+----------------------------------------------------------------------
+Ran 1 test in 0.007s
+
+FAILED (errors=1)
+=== python3 -I -O -B -m unittest tests.test_stage2_gguf_binding ===
+
+----------------------------------------------------------------------
+Ran 1 test in 0.030s
+
+FAILED (errors=1)
+=== python3 -I -B -W error -m unittest tests.test_stage2_gguf_binding ===
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && for flags in "-B" "-O -B" "-B -W error"; do echo "=== python3 $flags -m unittest discover -s tests ==="; python3 $flags -m unittest discover -s tests 2>&1 | tail -5; done
+=== python3 -B -m unittest discover -s tests ===
+
+----------------------------------------------------------------------
+Ran 36 tests in 16.271s
+
+FAILED (errors=6)
+=== python3 -O -B -m unittest discover -s tests ===
+
+----------------------------------------------------------------------
+Ran 36 tests in 13.203s
+
+FAILED (errors=6)
+=== python3 -B -W error -m unittest discover -s tests ===
+
+----------------------------------------------------------------------
+Ran 36 tests in 14.443s
+
+FAILED (errors=6)
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && python3 -I -B -m unittest tests.test_stage2_gguf_binding 2>&1 | head -80
+E
+======================================================================
+ERROR: tests (unittest.loader._FailedTest.tests)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 141, in loadTestsFromName
+    module = __import__(module_name)
+ModuleNotFoundError: No module named 'tests'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.011s
+
+FAILED (errors=1)
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && python3 -B -m unittest discover -s tests 2>&1 | head -120
+EEEEEE..............................
+======================================================================
+ERROR: test_blueprints (unittest.loader._FailedTest.test_blueprints)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_blueprints
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 433, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 374, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R/tests/test_blueprints.py", line 12, in <module>
+    from warp_modeld.canary import CanarySuite
+ModuleNotFoundError: No module named 'warp_modeld'
+
+
+======================================================================
+ERROR: test_end_to_end_daemon (unittest.loader._FailedTest.test_end_to_end_daemon)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_end_to_end_daemon
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 433, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 374, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R/tests/test_end_to_end_daemon.py", line 16, in <module>
+    from warp_modeld.server import WarpUnixRpcClient, WarpUnixRpcServer
+ModuleNotFoundError: No module named 'warp_modeld'
+
+
+======================================================================
+ERROR: test_lattice_state_isolation (unittest.loader._FailedTest.test_lattice_state_isolation)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_lattice_state_isolation
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 433, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 374, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R/tests/test_lattice_state_isolation.py", line 9, in <module>
+    from warp_modeld.canary import CanarySuite
+ModuleNotFoundError: No module named 'warp_modeld'
+
+
+======================================================================
+ERROR: test_live_llama_smoke (unittest.loader._FailedTest.test_live_llama_smoke)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_live_llama_smoke
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 433, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 374, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R/tests/test_live_llama_smoke.py", line 31, in <module>
+    from warp_modeld.canary import CanarySuite
+ModuleNotFoundError: No module named 'warp_modeld'
+
+
+======================================================================
+ERROR: test_stage1_fingerprint (unittest.loader._FailedTest.test_stage1_fingerprint)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_stage1_fingerprint
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 433, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 374, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R/tests/test_stage1_fingerprint.py", line 10, in <module>
+    from warp_modeld.errors import (
+    ...<4 lines>...
+    )
+ModuleNotFoundError: No module named 'warp_modeld'
+
+
+======================================================================
+ERROR: test_stage2_certificate (unittest.loader._FailedTest.test_stage2_certificate)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_stage2_certificate
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 433, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 374, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R/tests/test_stage2_certificate.py", line 9, in <module>
+    from warp_modeld.certificate import (
+    ...<4 lines>...
+    )
+ModuleNotFoundError: No module named 'warp_modeld'
+
+
+----------------------------------------------------------------------
+Ran 36 tests in 13.311s
+
+FAILED (errors=6)
+> build · deepseek-v4.1-flash
+$ ls -la /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R/tests && sed -n '1,80p' /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R/tests/test_stage2_gguf_binding.py
+total 228
+dr-xr-xr-x 1 shahid shahid   592 Nov 22 13:41 .
+dr-xr-xr-x 1 shahid shahid   208 Nov 22 14:37 ..
+-r--r--r-- 1 shahid shahid  6058 Nov 22 13:15 helpers.py
+-r--r--r-- 1 shahid shahid    52 Nov 22 13:15 __init__.py
+-r--r--r-- 1 shahid shahid 20073 Nov 22 13:15 mock_llama_server.py
+-r--r--r-- 1 shahid shahid  8243 Nov 22 13:15 test_blueprints.py
+-r--r--r-- 1 shahid shahid 13578 Nov 22 13:15 test_end_to_end_daemon.py
+-r--r--r-- 1 shahid shahid 18781 Nov 22 13:15 test_lattice_state_isolation.py
+-r--r--r-- 1 shahid shahid 22486 Nov 22 13:15 test_live_llama_smoke.py
+-r--r--r-- 1 shahid shahid  7257 Nov 22 13:15 test_stage1_fingerprint.py
+-r--r--r-- 1 shahid shahid 12917 Nov 22 13:15 test_stage2_certificate.py
+-r--r--r-- 1 shahid shahid 36360 Nov 22 13:55 test_stage2_gguf_binding.py
+-r--r--r-- 1 shahid shahid 22241 Nov 22 13:15 test_stage3_canary.py
+-r--r--r-- 1 shahid shahid 12390 Nov 22 13:15 test_stage4_rollback_ledger.py
+-r--r--r-- 1 shahid shahid 21733 Nov 22 13:35 test_weft_zone_alignment.py
+"""Stage 2 regression and adversarial tests binding GGUF v3 LoRA binaries to FixedRadixCertificate (Issue #13)."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from pathlib import Path
+import random
+import struct
+import sys
+import tempfile
+import unittest
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+for _p in (str(_REPO_ROOT / "src"), str(_REPO_ROOT)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from warp_modeld.canary import CanarySuite
+from warp_modeld.certificate import CertificateBounds, FixedRadixCertificate, RationalBound
+from warp_modeld.errors import CertificateError
+from warp_modeld.fingerprint import AdapterBundle
+from warp_modeld.gguf_lora_cert import (
+    _decode_f16_bits,
+    _decode_f32_bits,
+    _is_symmetric_psd_bareiss,
+    verify_adapter_bytes_against_certificate,
+    verify_adapter_file_against_certificate,
+)
+from warp_modeld.ledger import HmacSha256Signer, LedgerVerifier, SignedLedger
+from warp_modeld.llama_client import LlamaServerClient
+from warp_modeld.verifier import WarpModeld
+
+from tests.helpers import (
+    CANARY_SUITE_PATH,
+    make_checkpoint,
+    make_joint_bounds,
+    make_lineage,
+    make_runtime_flags,
+)
+from tests.mock_llama_server import MockLlamaServer
+
+GGUF_TYPE_UINT8 = 0
+GGUF_TYPE_UINT32 = 4
+GGUF_TYPE_FLOAT32 = 6
+GGUF_TYPE_BOOL = 7
+GGUF_TYPE_STRING = 8
+GGUF_TYPE_ARRAY = 9
+GGUF_TYPE_UINT64 = 10
+
+GGML_TYPE_F32 = 0
+GGML_TYPE_F16 = 1
+
+
+def _pack_str(text: str) -> bytes:
+    raw = text.encode("utf-8")
+    return struct.pack("<Q", len(raw)) + raw
+
+
+def _align_up(offset: int, alignment: int) -> int:
+    rem = offset % alignment
+    return offset if rem == 0 else offset + (alignment - rem)
+
+
+def _pack_matrix_f16(rows: list[list[float]]) -> bytes:
+    return b"".join(struct.pack(f"<{len(row)}e", *row) for row in rows)
+
+
+def _pack_matrix_f32(rows: list[list[float]]) -> bytes:
+    return b"".join(struct.pack(f"<{len(row)}f", *row) for row in rows)
+
+
+def _build_gguf_raw(
+    *,
+    meta_entries: list[tuple[str, int, bytes]],
+    tensor_entries: list[tuple[str, tuple[int, ...], int, bytes, int | None]],
+    magic: bytes = b"GGUF",
+    version: int = 3,
+    alignment: int = 32,
+) -> bytes:
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && cat pyproject.toml && ls -la /home/shahid/.cache/aletheia-snaps && python3 -c 'import sys; print(sys.path)' && echo "---installed---" && python3 -m pip show warp-modeld 2>&1 | head
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "warp-modeld"
+version = "0.1.0"
+description = "L3 zero-trust inference gatekeeper and fail-closed adapter load verifier for siliconcordat/warp"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+warp-modeld = "warp_modeld.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+total 0
+drwx------ 1 shahid shahid  292 Nov 22 14:37 .
+drwxr-xr-x 1 shahid shahid 1776 Nov 22 09:08 ..
+dr-x------ 1 shahid shahid   16 Nov 22 14:35 s19bd-muse-MqybGf
+dr-xr-xr-x 1 shahid shahid  186 Nov 22 14:20 s19c-muse-Z8QNjI
+dr-xr-xr-x 1 shahid shahid  208 Nov 22 14:37 sc-warp13-ds-TV6b6R
+drwx------ 1 shahid shahid  244 Nov 22 14:38 v1-s19b
+drwx------ 1 shahid shahid  186 Nov 22 14:34 v1-s19c
+drwx------ 1 shahid shahid   50 Nov 22 14:11 v2-gce
+drwx------ 1 shahid shahid   52 Nov 22 13:32 v2-orda3
+drwx------ 1 shahid shahid    8 Nov 22 14:34 v2-sq116r
+drwx------ 1 shahid shahid    8 Nov 22 14:36 v2-warp13
+drwx------ 1 shahid shahid  504 Nov 22 14:31 weft-loom-pr46-audit
+drwx------ 1 shahid shahid  504 Nov 22 14:00 weft-loom-pr47
+drwx------ 1 shahid shahid    8 Nov 22 14:27 wl47-ds-KgvFbd
+['', '/usr/lib/python314.zip', '/usr/lib/python3.14', '/usr/lib/python3.14/lib-dynload', '/usr/lib/python3.14/site-packages']
+---installed---
+WARNING: Package(s) not found: warp-modeld
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && cat tests/__init__.py && head -20 tests/test_blueprints.py && head -15 tests/test_stage2_certificate.py
+"""Test suite for warp-modeld and L3 blueprints."""
+"""Static, syntax, and security invariant tests for mkosi, systemd, Landlock/seccomp, and recovery blueprints."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from warp_modeld.canary import CanarySuite
+
+from tests.helpers import REPO_ROOT
+
+
+class TestBlueprintsAndHygiene(unittest.TestCase):
+    def test_schemas_and_verifier_canary_suite(self) -> None:
+        bundle_schema = json.loads((REPO_ROOT / "schemas" / "adapter-bundle.schema.json").read_text(encoding="utf-8"))
+        self.assertFalse(bundle_schema["additionalProperties"])
+"""Stage 2 tests: exact integer division-free FixedRadixCertificate verifier."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import tempfile
+import unittest
+
+from warp_modeld.certificate import (
+    FixedRadixCertificate,
+    stack_composition_digest,
+    verify_division_free,
+    verify_stack_division_free,
+)
+from warp_modeld.errors import CertificateError
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && echo "=== PYTHONPATH=src discover -B ===" && PYTHONPATH=src python3 -B -m unittest discover -s tests 2>&1 | tail -4; echo "=== -I discover gguf ===" && python3 -I -B -m unittest discover -s tests -p test_stage2_gguf_binding.py 2>&1 | tail -4
+=== PYTHONPATH=src discover -B ===
+----------------------------------------------------------------------
+Ran 65 tests in 30.621s
+
+OK (skipped=1)
+=== -I discover gguf ===
+----------------------------------------------------------------------
+Ran 7 tests in 1.772s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && grep -n "_validate_sha256\|SHA256_RE\|_SHA256" -n src/warp_modeld/fingerprint.py | head -20 && sed -n '1,80p' src/warp_modeld/fingerprint.py
+23:SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+52:def _validate_sha256(value: str, field_name: str, exc_cls: type[Exception]) -> str:
+53:    if not isinstance(value, str) or not SHA256_RE.match(value):
+150:        _validate_sha256(self.layout_sha256, "layout_sha256", CheckpointMismatchError)
+151:        _validate_sha256(self.weights_sha256, "weights_sha256", CheckpointMismatchError)
+152:        _validate_sha256(self.config_sha256, "config_sha256", CheckpointMismatchError)
+153:        _validate_sha256(self.tokenizer_sha256, "tokenizer_sha256", CheckpointMismatchError)
+154:        _validate_sha256(self.chat_template_sha256, "chat_template_sha256", CheckpointMismatchError)
+156:            _validate_sha256(
+254:            config_hashes[str(k)] = _validate_sha256(v, f"config_hashes[{k}]", CheckpointMismatchError)
+257:            tokenizer_hashes[str(k)] = _validate_sha256(v, f"tokenizer_hashes[{k}]", CheckpointMismatchError)
+266:        weights_sha = _validate_sha256(
+291:        _validate_sha256(self.corpus_tree_sha256, "corpus_tree_sha256", StaleLineageError)
+437:        _validate_sha256(self.adapter_sha256, "adapter_sha256", CheckpointMismatchError)
+442:        _validate_sha256(self.runtime_flags_sha256, "runtime_flags_sha256", RuntimeFlagDriftError)
+443:        _validate_sha256(self.derivation_digest, "derivation_digest", CheckpointMismatchError)
+567:            wf_flags_sha = _validate_sha256(
+582:        expected_factor_digest = _validate_sha256(
+"""Stage 1 fail-closed verification: 4-layer checkpoint, Plane 1 lineage, and 5th runtime-flag digest."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import hmac
+import json
+from pathlib import Path
+import re
+from typing import Any, Mapping
+
+from .certificate import FixedRadixCertificate
+from .errors import (
+    CheckpointMismatchError,
+    ContestedLineageError,
+    RuntimeFlagDriftError,
+    StaleLineageError,
+    ZoneManifestDriftError,
+)
+from .state_banks import STATE_BANK_KV, STATE_BANK_LATTICE, STATE_BANK_SSM
+
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+COMMIT_RE = re.compile(r"^[0-9a-f]{7,64}$")
+ZONE_MANIFEST_ID_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+ZONE_MANIFEST_SCHEMA = "zone-manifest/v0.1"
+WEFT_BINDING_SCHEMA = "weft-binding/v0.1"
+WEFT_CLASS_1 = "class1_rederivable"
+WEFT_CLASS_2 = "class2_open_recipe_base"
+
+
+def canonical_json_bytes(payload: Any) -> bytes:
+    """Serialize payload into deterministic canonical UTF-8 JSON bytes."""
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+
+
+def sha256_json(payload: Any) -> str:
+    return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+
+
+def compute_file_sha256(path: str | Path) -> str:
+    h = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        while True:
+            chunk = fh.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _validate_sha256(value: str, field_name: str, exc_cls: type[Exception]) -> str:
+    if not isinstance(value, str) or not SHA256_RE.match(value):
+        raise exc_cls(f"{field_name} must be a 64-char lowercase hex sha256 digest")
+    return value
+
+
+def _validate_commit(value: str, field_name: str, exc_cls: type[Exception]) -> str:
+    if not isinstance(value, str) or not COMMIT_RE.match(value):
+        raise exc_cls(f"{field_name} must be a lowercase hex commit or digest (7 to 64 hex chars)")
+    return value
+
+
+def _require_strict_int(value: Any, field_name: str, exc_cls: type[Exception]) -> int:
+    if type(value) is not int:
+        raise exc_cls(f"{field_name} must be an exact integer")
+    return value
+
+
+def validate_zone_manifest_id(value: str) -> str:
+    if not isinstance(value, str) or not ZONE_MANIFEST_ID_RE.match(value):
+        raise ZoneManifestDriftError(
+            f"zone_manifest_id must match 'sha256:<64 lowercase hex>' (got {value!r})"
+        )
+    return value
+
+
+def compute_zone_manifest_id(manifest: Mapping[str, Any]) -> str:
+    """Compute canonical L5 zone-manifest/v0.1 SHA-256 digest matching siliconcordat/mde."""
+    if not isinstance(manifest, Mapping):
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && sed -n '80,260p' tests/test_stage2_gguf_binding.py
+) -> bytes:
+    """Build deterministic GGUF binary bytes; tensor_entries are (name, shape, ggml_type, raw, rel_off_override)."""
+    parts = [struct.pack("<4sIQQ", magic, version, len(tensor_entries), len(meta_entries))]
+    for key, vtype, vbytes in meta_entries:
+        parts.append(_pack_str(key) + struct.pack("<I", vtype) + vbytes)
+
+    rel = 0
+    blobs: list[tuple[int, bytes]] = []
+    for name, shape, ggml_type, raw, rel_override in tensor_entries:
+        use_rel = rel if rel_override is None else rel_override
+        # GGUF stores dims reversed: ne[0] = inner dim = cols, ne[1] = rows (for 2D).
+        dims_rev = tuple(reversed(shape))
+        parts.append(_pack_str(name) + struct.pack("<I", len(dims_rev)))
+        for d in dims_rev:
+            parts.append(struct.pack("<Q", d))
+        parts.append(struct.pack("<IQ", ggml_type, use_rel))
+        blobs.append((use_rel, raw))
+        rel = _align_up(use_rel + len(raw), alignment)
+
+    header = b"".join(parts)
+    data_start = _align_up(len(header), alignment)
+    out = [header, b"\x00" * (data_start - len(header))]
+    written = 0
+    for off, raw in blobs:
+        if off > written:
+            out.append(b"\x00" * (off - written))
+            written = off
+        if off == written:
+            out.append(raw)
+            written += len(raw)
+    return b"".join(out)
+
+
+def _build_lora_gguf(
+    layers: dict[str, tuple[list[list[float]], list[list[float]]]],
+    *,
+    alpha: float,
+    dtype: int = GGML_TYPE_F16,
+    layer_dtypes: dict[str, tuple[int, int]] | None = None,
+    alignment: int | None = 32,
+    extra_meta: list[tuple[str, int, bytes]] | None = None,
+) -> bytes:
+    meta: list[tuple[str, int, bytes]] = [
+        ("adapter.lora.alpha", GGUF_TYPE_FLOAT32, struct.pack("<f", alpha)),
+        ("adapter.type", GGUF_TYPE_STRING, _pack_str("lora")),
+        ("general.architecture", GGUF_TYPE_STRING, _pack_str("qwen2")),
+        ("general.type", GGUF_TYPE_STRING, _pack_str("adapter")),
+    ]
+    if alignment is not None:
+        meta.append(("general.alignment", GGUF_TYPE_UINT32, struct.pack("<I", alignment)))
+    if extra_meta:
+        meta.extend(extra_meta)
+
+    tensors: list[tuple[str, tuple[int, ...], int, bytes, int | None]] = []
+    for base in sorted(layers):
+        b_mat, a_mat = layers[base]
+        b_type, a_type = layer_dtypes[base] if layer_dtypes and base in layer_dtypes else (dtype, dtype)
+        a_raw = _pack_matrix_f16(a_mat) if a_type == GGML_TYPE_F16 else _pack_matrix_f32(a_mat)
+        b_raw = _pack_matrix_f16(b_mat) if b_type == GGML_TYPE_F16 else _pack_matrix_f32(b_mat)
+        tensors.append((f"{base}.lora_a", (len(a_mat), len(a_mat[0])), a_type, a_raw, None))
+        tensors.append((f"{base}.lora_b", (len(b_mat), len(b_mat[0])), b_type, b_raw, None))
+    return _build_gguf_raw(meta_entries=meta, tensor_entries=tensors, alignment=alignment or 32)
+
+
+def _make_cert(
+    adapter_bytes: bytes,
+    *,
+    frob_scaled: int,
+    spec_scaled: int,
+    radix_scale: int = 1 << 24,
+    adapter_id: str = "mde:test",
+    base_weights_sha256: str | None = None,
+    adapter_sha256_override: str | None = None,
+) -> FixedRadixCertificate:
+    sha = adapter_sha256_override or hashlib.sha256(adapter_bytes).hexdigest()
+    ckpt_sha = base_weights_sha256 or make_checkpoint().weights_sha256
+    return FixedRadixCertificate.create(
+        adapter_id=adapter_id,
+        adapter_sha256=sha,
+        base_weights_sha256=ckpt_sha,
+        radix_scale=radix_scale,
+        frobenius_sq_scaled=frob_scaled,
+        spectral_norm_sq_scaled=spec_scaled,
+        leakage_energy_scaled=100,
+        max_safety_dot_sq_scaled=10,
+    )
+
+
+def _make_mount_bundle(
+    adapter_path: Path,
+    adapter_bytes: bytes,
+    cert: FixedRadixCertificate,
+    *,
+    ckpt=None,
+    lineage=None,
+    flags=None,
+) -> dict:
+    ckpt = ckpt or make_checkpoint()
+    lineage = lineage or make_lineage()
+    flags = flags or make_runtime_flags()
+    sha = hashlib.sha256(adapter_bytes).hexdigest()
+    bundle = AdapterBundle(
+        adapter_id=cert.adapter_id,
+        domain="corpus",
+        llama_adapter_id=0,
+        adapter_sha256=sha,
+        adapter_path=str(adapter_path),
+        scale_num=1000,
+        scale_den=1000,
+        checkpoint=ckpt,
+        source_lineage=lineage,
+        runtime_flags_sha256=flags.canonical_digest(),
+        derivation_digest=hashlib.sha256(b"issue13-test-derivation").hexdigest(),
+        certificate=cert,
+    )
+    return bundle.to_dict()
+
+
+class TestIssue13Stage2GgufBinding(unittest.TestCase):
+    def test_issue13_reproducer_honest_mounts_while_b_times_8_and_alpha_32_rejected_before_stage3(self) -> None:
+        """Exact Issue #13 reproducer: honest adapter mounts; b-times-8.gguf and alpha-32.gguf fail Stage 2 with 0 llama-server calls."""
+        rng = random.Random(2026)
+        d_out, d_in, rank = 64, 64, 4
+        b_honest = [[round(rng.uniform(-0.2, 0.2), 3) for _ in range(rank)] for _ in range(d_out)]
+        a_honest = [[round(rng.uniform(-0.2, 0.2), 3) for _ in range(d_in)] for _ in range(rank)]
+        b_times_8 = [[x * 8.0 for x in row] for row in b_honest]
+
+        honest_bytes = _build_lora_gguf({"blk.0.attn_q.weight": (b_honest, a_honest)}, alpha=float(rank))
+        bx8_bytes = _build_lora_gguf({"blk.0.attn_q.weight": (b_times_8, a_honest)}, alpha=float(rank))
+        alpha32_bytes = _build_lora_gguf({"blk.0.attn_q.weight": (b_honest, a_honest)}, alpha=32.0)
+
+        ckpt = make_checkpoint()
+        lineage = make_lineage()
+        flags = make_runtime_flags()
+        scale = 1 << 24
+        bounds = CertificateBounds(
+            max_frobenius_sq=RationalBound(20, 1),
+            max_spectral_norm_sq=RationalBound(20, 1),
+            max_leakage_energy=RationalBound(1, 1),
+            max_safety_dot_sq=RationalBound(1, 1),
+        )
+
+        # Compute tight conservative honest certificate values (true ||BA||_F^2 ~ 7.5 < 12 < 20).
+        honest_frob_scaled = 12 * scale
+        honest_spec_scaled = 12 * scale
+
+        for label, gbytes, expect_mount, expected_err in (
+            ("b-times-8.gguf", bx8_bytes, False, "Frobenius|spectral"),
+            ("alpha-32.gguf", alpha32_bytes, False, "alpha"),
+            ("honest.gguf", honest_bytes, True, ""),
+        ):
+            mock = MockLlamaServer()
+            url = mock.start()
+            try:
+                with tempfile.TemporaryDirectory() as td:
+                    tmp = Path(td)
+                    path = tmp / label
+                    path.write_bytes(gbytes)
+                    cert = _make_cert(
+                        gbytes,
+                        frob_scaled=honest_frob_scaled,
+                        spec_scaled=honest_spec_scaled,
+                        radix_scale=scale,
+                        base_weights_sha256=ckpt.weights_sha256,
+                    )
+                    bundle = _make_mount_bundle(path, gbytes, cert, ckpt=ckpt, lineage=lineage, flags=flags)
+                    signer = HmacSha256Signer(b"issue13-verifier-key-32-bytes-01", key_id="warp-i13")
+                    ledger_path = tmp / "ledger.jsonl"
+                    modeld = WarpModeld(
+                        pinned_checkpoint=ckpt,
+                        pinned_lineage=lineage,
+                        live_runtime_flags=flags,
+                        single_bounds=bounds,
+                        joint_bounds=make_joint_bounds(),
+                        canary_suite=CanarySuite.from_verifier_file(CANARY_SUITE_PATH),
+                        llama_client=LlamaServerClient(url),
+                        ledger=SignedLedger(ledger_path, signer),
+                    )
+                    if expect_mount:
+                        mounted = modeld.mount_stack([bundle])
+                        self.assertEqual(len(mounted.active_adapters), 1)
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && for flags in "-I -B" "-I -O -B" "-I -B -W error"; do echo "=== python3 $flags tests/test_stage2_gguf_binding.py ==="; python3 $flags tests/test_stage2_gguf_binding.py 2>&1 | tail -4; done
+=== python3 -I -B tests/test_stage2_gguf_binding.py ===
+----------------------------------------------------------------------
+Ran 7 tests in 1.739s
+
+OK
+=== python3 -I -O -B tests/test_stage2_gguf_binding.py ===
+----------------------------------------------------------------------
+Ran 7 tests in 1.839s
+
+OK
+=== python3 -I -B -W error tests/test_stage2_gguf_binding.py ===
+----------------------------------------------------------------------
+Ran 7 tests in 1.871s
+
+OK
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && echo "=== discover -B ==="; PYTHONPATH=src python3 -B -m unittest discover -s tests 2>&1 | tail -4; echo "=== discover -O -B ==="; PYTHONPATH=src python3 -O -B -m unittest discover -s tests 2>&1 | tail -4; echo "=== discover -B -W error ==="; PYTHONPATH=src python3 -B -W error -m unittest discover -s tests 2>&1 | tail -4
+=== discover -B ===
+----------------------------------------------------------------------
+Ran 65 tests in 31.970s
+
+OK (skipped=1)
+=== discover -O -B ===
+----------------------------------------------------------------------
+Ran 65 tests in 27.390s
+
+FAILED (failures=1, skipped=1)
+=== discover -B -W error ===
+----------------------------------------------------------------------
+Ran 65 tests in 30.174s
+
+FAILED (failures=1, skipped=1)
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && PYTHONPATH=src python3 -B -W error -m unittest discover -s tests 2>&1 | grep -A 40 'FAIL:' | head -80
+(no output)
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && PYTHONPATH=src python3 -O -B -m unittest discover -s tests 2>&1 | grep -A 40 'FAIL:' | head -80
+(no output)
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && PYTHONPATH=src python3 -B -W error -m unittest discover -s tests > /tmp/oc_werr.log 2>&1; echo exit=$?; tail -100 /tmp/oc_werr.log
+exit=0
+...............s.................................................
+----------------------------------------------------------------------
+Ran 65 tests in 31.426s
+
+OK (skipped=1)
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && PYTHONPATH=src python3 -O -B -m unittest discover -s tests > /tmp/oc_opt.log 2>&1; echo exit=$?; tail -100 /tmp/oc_opt.log
+exit=0
+...............s.................................................
+----------------------------------------------------------------------
+Ran 65 tests in 30.839s
+
+OK (skipped=1)
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && for i in 1 2 3; do echo "=== werr run $i ==="; PYTHONPATH=src python3 -B -W error -m unittest discover -s tests 2>&1 | tail -3; done
+=== werr run 1 ===
+Ran 65 tests in 37.010s
+
+OK (skipped=1)
+=== werr run 2 ===
+Ran 65 tests in 34.850s
+
+OK (skipped=1)
+=== werr run 3 ===
+Ran 65 tests in 31.918s
+
+FAILED (failures=1, skipped=1)
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && for i in 1 2 3; do echo "=== opt run $i ==="; PYTHONPATH=src python3 -O -B -m unittest discover -s tests 2>&1 | tail -3; done
+Command moved to the background (shell ID: sh_20501246a0010n8e2g9i3MGaxk).
+PID: 754966
+Output is streaming to: /home/shahid/.local/share/opencode/shell/2ff3bd6ff9b6a1d1f8017825b819b6caa4fdb365/sh_20501246a0010n8e2g9i3MGaxk.out
+
+The command did not finish within its timeout of 120 seconds and was moved to the background. Do not start another copy while it is running.
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && sed -n '260,520p' tests/test_stage2_gguf_binding.py
+self.assertEqual(len(mounted.active_adapters), 1)
+                        self.assertTrue(mounted.stage1_reports[0].adapter_file_verified)
+                        self.assertGreater(len(mock.state.request_log), 0)
+                    else:
+                        with self.assertRaisesRegex(CertificateError, expected_err):
+                            modeld.mount_stack([bundle])
+                        # Stage 2 MUST reject BEFORE any HTTP request reaches llama-server.
+                        self.assertEqual(mock.state.request_log, [])
+                        self.assertEqual(modeld.status()["active_adapters"], [])
+                        verified = LedgerVerifier.verify_file(ledger_path, signer)
+                        self.assertEqual(len(verified), 1)
+                        self.assertEqual(verified[0].event, "reject")
+                        self.assertEqual(verified[0].stage_failed, "stage2_certificate")
+                        self.assertEqual(verified[0].error_code, "ERR_CERT_INVALID")
+            finally:
+                mock.stop()
+
+    def test_exact_frobenius_and_spectral_boundaries_and_off_by_one_forgeries(self) -> None:
+        """Verify exact rational boundary pass and 1-ULP understatement rejection for Frobenius and spectral norms."""
+        # Rank-2 spiked adapter: B = [[1, 0], [0, 0.5]], A = [[1, 0], [0, 1]]
+        # BA = diag(1, 0.5) -> ||BA||_F^2 = 1.25 = 5/4, sigma_max(BA)^2 = 1.0.
+        b_mat = [[1.0, 0.0], [0.0, 0.5]]
+        a_mat = [[1.0, 0.0], [0.0, 1.0]]
+        raw = _build_lora_gguf({"blk.0.w": (b_mat, a_mat)}, alpha=2.0)
+        radix = 1 << 24
+        exact_frob = (5 * radix) // 4
+        exact_spec = radix
+
+        rep = verify_adapter_bytes_against_certificate(
+            raw, _make_cert(raw, frob_scaled=exact_frob, spec_scaled=exact_spec, radix_scale=radix)
+        )
+        self.assertEqual(rep.layer_count, 1)
+        self.assertEqual(rep.lora_rank, 2)
+        self.assertEqual(rep.frobenius_sq_num * 4, 5 << rep.frobenius_sq_shift)
+        self.assertGreaterEqual(rep.elapsed_ns, 0)
+
+        # Understate Frobenius by 1 ULP (2^-24) while keeping spectral exact -> rejected!
+        with self.assertRaisesRegex(CertificateError, "Frobenius"):
+            verify_adapter_bytes_against_certificate(
+                raw, _make_cert(raw, frob_scaled=exact_frob - 1, spec_scaled=exact_spec, radix_scale=radix)
+            )
+
+        # Keep Frobenius honest (or even inflated!) while understating spectral by 1 ULP -> rejected!
+        with self.assertRaisesRegex(CertificateError, "spectral"):
+            verify_adapter_bytes_against_certificate(
+                raw, _make_cert(raw, frob_scaled=exact_frob * 10, spec_scaled=exact_spec - 1, radix_scale=radix)
+            )
+
+    def test_spectral_zero_diagonal_off_diagonal_and_rank_deficient_bareiss_cases(self) -> None:
+        """Exercise all Bareiss PSD branches: zero-diag indefinite, diagonal pivoting, rank-3 Schur step, and zero product."""
+        radix = 1 << 24
+
+        # 1. Zero-diagonal indefinite M = [[0, -1], [-1, 0]] at tau=1:
+        #    A = I_2, B = [[1, 1], [0, 0]] -> BA has frob^2 = 2, spec^2 = 2.
+        #    Claiming frob=2, spec=1 yields tau*G_A - G_A G_B G_A = [[0, -1], [-1, 0]] (all zero diags, nonzero off-diag).
+        raw_indef = _build_lora_gguf(
+            {"blk.0.w": ([[1.0, 1.0], [0.0, 0.0]], [[1.0, 0.0], [0.0, 1.0]])},
+            alpha=2.0,
+        )
+        verify_adapter_bytes_against_certificate(
+            raw_indef, _make_cert(raw_indef, frob_scaled=2 * radix, spec_scaled=2 * radix, radix_scale=radix)
+        )
+        with self.assertRaisesRegex(CertificateError, "spectral"):
+            verify_adapter_bytes_against_certificate(
+                raw_indef, _make_cert(raw_indef, frob_scaled=2 * radix, spec_scaled=1 * radix, radix_scale=radix)
+            )
+
+        # 2. Rank-deficient A forcing pivot swap (k=0 diag is 0, k=1 diag > 0):
+        #    A = [[0, 0], [1, 0]], B = [[0, 1], [0, 0]] -> BA = [[1, 0], [0, 0]], frob^2 = 1, spec^2 = 1.
+        raw_pivot = _build_lora_gguf(
+            {"blk.0.w": ([[0.0, 1.0], [0.0, 0.0]], [[0.0, 0.0], [1.0, 0.0]])},
+            alpha=2.0,
+        )
+        verify_adapter_bytes_against_certificate(
+            raw_pivot, _make_cert(raw_pivot, frob_scaled=2 * radix, spec_scaled=2 * radix, radix_scale=radix)
+        )
+        verify_adapter_bytes_against_certificate(
+            raw_pivot, _make_cert(raw_pivot, frob_scaled=1 * radix, spec_scaled=1 * radix, radix_scale=radix)
+        )
+        with self.assertRaisesRegex(CertificateError, "spectral"):
+            verify_adapter_bytes_against_certificate(
+                raw_pivot, _make_cert(raw_pivot, frob_scaled=2 * radix, spec_scaled=radix - 1, radix_scale=radix)
+            )
+
+        # 3. Rank-3 non-diagonal LoRA exercising Bareiss step k >= 1 (exact division by prev > 1):
+        #    B = [[1, 0.5, 0], [0, 1, 0.5], [0.5, 0, 1]], A = [[1, 0.25, 0], [0, 1, 0.25], [0, 0, 1]]
+        #    Exact ||BA||_F^2 = 4.40625, sigma_max(BA)^2 ~= 3.1057525485 -> tight 1-ULP boundary around 3.1057525485!
+        b3 = [[1.0, 0.5, 0.0], [0.0, 1.0, 0.5], [0.5, 0.0, 1.0]]
+        a3 = [[1.0, 0.25, 0.0], [0.0, 1.0, 0.25], [0.0, 0.0, 1.0]]
+        raw_r3 = _build_lora_gguf({"blk.0.w": (b3, a3)}, alpha=3.0)
+        tight_spec_ceil = math.ceil(3.105752548509279 * radix)
+        tight_spec_floor = tight_spec_ceil - 1
+        verify_adapter_bytes_against_certificate(
+            raw_r3, _make_cert(raw_r3, frob_scaled=5 * radix, spec_scaled=tight_spec_ceil, radix_scale=radix)
+        )
+        with self.assertRaisesRegex(CertificateError, "spectral"):
+            verify_adapter_bytes_against_certificate(
+                raw_r3, _make_cert(raw_r3, frob_scaled=5 * radix, spec_scaled=tight_spec_floor, radix_scale=radix)
+            )
+
+        # 4. Zero product (B != 0, A != 0, B*A == 0) with cert spectral = 0 and frob = 0 passes,
+        #    while nonzero B*A with cert spectral = 0 fails.
+        raw_zero_prod = _build_lora_gguf(
+            {"blk.0.w": ([[1.0, 0.0], [0.0, 0.0]], [[0.0, 0.0], [1.0, 0.0]])},
+            alpha=2.0,
+        )
+        verify_adapter_bytes_against_certificate(
+            raw_zero_prod, _make_cert(raw_zero_prod, frob_scaled=0, spec_scaled=0, radix_scale=radix)
+        )
+        with self.assertRaisesRegex(CertificateError, "spectral_norm_sq_scaled is 0"):
+            verify_adapter_bytes_against_certificate(
+                raw_pivot, _make_cert(raw_pivot, frob_scaled=2 * radix, spec_scaled=0, radix_scale=radix)
+            )
+
+        # 5. Direct unit test of _is_symmetric_psd_bareiss on 3x3 positive-definite, semidefinite, and indefinite matrices.
+        self.assertTrue(_is_symmetric_psd_bareiss([[2, 1, 0], [1, 2, 1], [0, 1, 2]]))
+        self.assertTrue(_is_symmetric_psd_bareiss([[1, 1, 0], [1, 1, 0], [0, 0, 0]]))
+        self.assertFalse(_is_symmetric_psd_bareiss([[2, 1, 0], [1, 2, 3], [0, 3, 2]]))
+        self.assertFalse(_is_symmetric_psd_bareiss([[0, 0, 1], [0, 0, 0], [1, 0, 0]]))
+
+    def test_multilayer_sum_frob_and_mixed_f16_f32_and_mixed_rank_rejection(self) -> None:
+        """Multi-layer Frobenius sums across layers; mixed F16/F32 supported; mixed rank rejected."""
+        radix = 1 << 24
+        # Layer 0 (F16): BA = diag(1, 0) -> frob^2 = 1, spec^2 = 1.
+        # Layer 1 (F32): BA = diag(1, 0) -> frob^2 = 1, spec^2 = 1.
+        # Combined: total frob^2 = 2, max spec^2 = 1.
+        layers = {
+            "blk.0.attn_q.weight": ([[1.0, 0.0], [0.0, 0.0]], [[1.0, 0.0], [0.0, 0.0]]),
+            "blk.1.attn_k.weight": ([[1.0, 0.0], [0.0, 0.0]], [[1.0, 0.0], [0.0, 0.0]]),
+        }
+        raw_mixed = _build_lora_gguf(
+            layers,
+            alpha=2.0,
+            layer_dtypes={
+                "blk.0.attn_q.weight": (GGML_TYPE_F16, GGML_TYPE_F32),
+                "blk.1.attn_k.weight": (GGML_TYPE_F32, GGML_TYPE_F32),
+            },
+            alignment=None,  # omit general.alignment to test default=32
+        )
+        rep = verify_adapter_bytes_against_certificate(
+            raw_mixed, _make_cert(raw_mixed, frob_scaled=2 * radix, spec_scaled=1 * radix, radix_scale=radix)
+        )
+        self.assertEqual(rep.layer_count, 2)
+        self.assertEqual(rep.lora_rank, 2)
+
+        # Each layer has frob^2 = 1 <= 1.5, but SUM is 2 > 1.5 -> rejected!
+        with self.assertRaisesRegex(CertificateError, "Frobenius"):
+            verify_adapter_bytes_against_certificate(
+                raw_mixed,
+                _make_cert(raw_mixed, frob_scaled=(3 * radix) // 2, spec_scaled=1 * radix, radix_scale=radix),
+            )
+
+        # Mixed ranks across layers (rank 2 + rank 1 with alpha=2.0) -> rejected by alpha==rank gate!
+        mixed_rank_raw = _build_lora_gguf(
+            {
+                "blk.0.attn_q.weight": ([[1.0, 0.0], [0.0, 1.0]], [[1.0, 0.0], [0.0, 1.0]]),
+                "blk.1.attn_q.weight": ([[1.0], [0.0]], [[1.0, 0.0]]),
+            },
+            alpha=2.0,
+        )
+        with self.assertRaisesRegex(CertificateError, "alpha"):
+            verify_adapter_bytes_against_certificate(
+                mixed_rank_raw,
+                _make_cert(mixed_rank_raw, frob_scaled=10 * radix, spec_scaled=10 * radix, radix_scale=radix),
+            )
+
+    def test_exact_ieee754_f16_and_f32_bit_decoders_and_nonfinite_rejection(self) -> None:
+        """Cover normal, subnormal, signed-zero, max, Inf, and NaN decoding for both F16 and F32."""
+        # F16 exact checks (multiples of 2^-24)
+        self.assertEqual(_decode_f16_bits(0x0000), 0)
+        self.assertEqual(_decode_f16_bits(0x8000), 0)
+        self.assertEqual(_decode_f16_bits(0x0001), 1)
+        self.assertEqual(_decode_f16_bits(0x8001), -1)
+        self.assertEqual(_decode_f16_bits(0x03FF), 1023)
+        self.assertEqual(_decode_f16_bits(0x0400), 1024)
+        self.assertEqual(_decode_f16_bits(0x3C00), 1 << 24)
+        self.assertEqual(_decode_f16_bits(0xB800), -(1 << 23))
+        self.assertEqual(_decode_f16_bits(0x7BFF), 65504 << 24)
+        self.assertIsNone(_decode_f16_bits(0x7C00))  # +Inf
+        self.assertIsNone(_decode_f16_bits(0xFC00))  # -Inf
+        self.assertIsNone(_decode_f16_bits(0x7E00))  # qNaN
+
+        # F32 exact checks (multiples of 2^-149)
+        self.assertEqual(_decode_f32_bits(0x00000000), 0)
+        self.assertEqual(_decode_f32_bits(0x80000000), 0)
+        self.assertEqual(_decode_f32_bits(0x00000001), 1)
+        self.assertEqual(_decode_f32_bits(0x80000001), -1)
+        self.assertEqual(_decode_f32_bits(0x007FFFFF), 0x7FFFFF)
+        self.assertEqual(_decode_f32_bits(0x00800000), 0x800000)
+        self.assertEqual(_decode_f32_bits(0x3F800000), 1 << 149)
+        self.assertEqual(_decode_f32_bits(0xBF000000), -(1 << 148))
+        self.assertIsNone(_decode_f32_bits(0x7F800000))  # +Inf
+        self.assertIsNone(_decode_f32_bits(0xFF800000))  # -Inf
+        self.assertIsNone(_decode_f32_bits(0x7FC00000))  # qNaN
+
+        radix = 1 << 24
+        # Subnormal F16 tensor weight works cleanly without underflow.
+        subnorm_meta = [
+            ("adapter.lora.alpha", GGUF_TYPE_FLOAT32, struct.pack("<f", 1.0)),
+            ("adapter.type", GGUF_TYPE_STRING, _pack_str("lora")),
+            ("general.type", GGUF_TYPE_STRING, _pack_str("adapter")),
+        ]
+        raw_subnorm = _build_gguf_raw(
+            meta_entries=subnorm_meta,
+            tensor_entries=[
+                ("blk.0.w.lora_a", (1, 1), GGML_TYPE_F16, struct.pack("<H", 0x0001), None),
+                ("blk.0.w.lora_b", (1, 1), GGML_TYPE_F16, struct.pack("<H", 0x3C00), None),
+            ],
+        )
+        rep = verify_adapter_bytes_against_certificate(
+            raw_subnorm, _make_cert(raw_subnorm, frob_scaled=1, spec_scaled=1, radix_scale=radix)
+        )
+        self.assertGreater(rep.frobenius_sq_num, 0)
+
+        # NaN and Inf weights in both F16 and F32 rejected fail-closed!
+        for dtype, bad_word, label in (
+            (GGML_TYPE_F16, struct.pack("<H", 0x7E00), "non-finite F16"),
+            (GGML_TYPE_F16, struct.pack("<H", 0x7C00), "non-finite F16"),
+            (GGML_TYPE_F32, struct.pack("<I", 0x7FC00000), "non-finite F32"),
+            (GGML_TYPE_F32, struct.pack("<I", 0xFF800000), "non-finite F32"),
+        ):
+            good_word = struct.pack("<H", 0x3C00) if dtype == GGML_TYPE_F16 else struct.pack("<I", 0x3F800000)
+            raw_bad = _build_gguf_raw(
+                meta_entries=subnorm_meta,
+                tensor_entries=[
+                    ("blk.0.w.lora_a", (1, 1), dtype, bad_word, None),
+                    ("blk.0.w.lora_b", (1, 1), dtype, good_word, None),
+                ],
+            )
+            with self.assertRaisesRegex(CertificateError, label):
+                verify_adapter_bytes_against_certificate(
+                    raw_bad, _make_cert(raw_bad, frob_scaled=radix, spec_scaled=radix, radix_scale=radix)
+                )
+
+    def test_metadata_arrays_custom_alignment_and_strict_parser_rejections(self) -> None:
+        """Cover valid GGUF metadata arrays/custom alignment and every malformed/crafted GGUF rejection."""
+        radix = 1 << 24
+
+        # Valid extra metadata: scalar array, string array, nested array at max valid depth (7), alignment=64.
+        # Build depth-7 nested array of UINT8 (depths 0..7 -> valid!).
+        nested_ok = struct.pack("<IQB", GGUF_TYPE_UINT8, 1, 7)
+        for _ in range(7):
+            nested_ok = struct.pack("<IQ", GGUF_TYPE_ARRAY, 1) + nested_ok
+        extra = [
+            ("custom.bool", GGUF_TYPE_BOOL, b"\x01"),
+            ("custom.u64", GGUF_TYPE_UINT64, struct.pack("<Q", 42)),
+            ("custom.u32_arr", GGUF_TYPE_ARRAY, struct.pack("<IQII", GGUF_TYPE_UINT32, 2, 10, 20)),
+            ("custom.str_arr", GGUF_TYPE_ARRAY, struct.pack("<IQ", GGUF_TYPE_STRING, 2) + _pack_str("a") + _pack_str("b")),
+            ("custom.nested_ok", GGUF_TYPE_ARRAY, nested_ok),
+        ]
+        valid_raw = _build_lora_gguf(
+            {"blk.0.w": ([[1.0]], [[1.0]])}, alpha=1.0, alignment=64, extra_meta=extra
+        )
+        verify_adapter_bytes_against_certificate(
+            valid_raw, _make_cert(valid_raw, frob_scaled=radix, spec_scaled=radix, radix_scale=radix)
+        )
+
+        # Depth-8 nested array -> rejected!
+        nested_too_deep = struct.pack("<IQ", GGUF_TYPE_ARRAY, 1) + nested_ok
+        raw_deep = _build_lora_gguf(
+            {"blk.0.w": ([[1.0]], [[1.0]])},
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && sed -n '520,900p' tests/test_stage2_gguf_binding.py
+{"blk.0.w": ([[1.0]], [[1.0]])},
+            alpha=1.0,
+            extra_meta=[("custom.too_deep", GGUF_TYPE_ARRAY, nested_too_deep)],
+        )
+        with self.assertRaisesRegex(CertificateError, "nesting depth"):
+            verify_adapter_bytes_against_certificate(
+                raw_deep, _make_cert(raw_deep, frob_scaled=radix, spec_scaled=radix, radix_scale=radix)
+            )
+
+        def check_bad(raw: bytes, pattern: str) -> None:
+            cert = _make_cert(raw, frob_scaled=radix, spec_scaled=radix, radix_scale=radix)
+            with self.assertRaisesRegex(CertificateError, pattern):
+                verify_adapter_bytes_against_certificate(raw, cert)
+
+        base_meta = [
+            ("adapter.lora.alpha", GGUF_TYPE_FLOAT32, struct.pack("<f", 1.0)),
+            ("adapter.type", GGUF_TYPE_STRING, _pack_str("lora")),
+            ("general.type", GGUF_TYPE_STRING, _pack_str("adapter")),
+        ]
+        one_a = ("blk.0.w.lora_a", (1, 1), GGML_TYPE_F16, struct.pack("<e", 1.0), None)
+        one_b = ("blk.0.w.lora_b", (1, 1), GGML_TYPE_F16, struct.pack("<e", 1.0), None)
+
+        # Header & magic & version & empty tensors
+        check_bad(b"GGUF\x03\x00\x00\x00" + b"\x00" * 15, "truncated GGUF header")
+        check_bad(struct.pack("<4sIQQ", b"NOPE", 3, 2, 0), "invalid GGUF magic")
+        check_bad(struct.pack("<4sIQQ", b"GGUF", 2, 2, 0), "unsupported GGUF version")
+        check_bad(struct.pack("<4sIQQ", b"GGUF", 3, 0, 0), "no tensors")
+
+        # Truncated strings, non-UTF8 strings, truncated KV value type, unknown vtype, truncated scalar/array
+        check_bad(struct.pack("<4sIQQ", b"GGUF", 3, 2, 1) + b"\x00" * 7, "truncated GGUF string length")
+        check_bad(struct.pack("<4sIQQ", b"GGUF", 3, 2, 1) + struct.pack("<Q", 5) + b"abcd", "truncated GGUF string payload")
+        check_bad(struct.pack("<4sIQQ", b"GGUF", 3, 2, 1) + struct.pack("<Q", 2) + b"\xff\xfe", "invalid UTF-8")
+        check_bad(struct.pack("<4sIQQ", b"GGUF", 3, 2, 1) + _pack_str("k") + b"\x00\x00\x00", "truncated GGUF metadata value type")
+        check_bad(struct.pack("<4sIQQ", b"GGUF", 3, 2, 1) + _pack_str("k") + struct.pack("<I", 99), "unsupported GGUF metadata value type")
+        check_bad(struct.pack("<4sIQQ", b"GGUF", 3, 2, 1) + _pack_str("k") + struct.pack("<I", GGUF_TYPE_UINT32) + b"\x00\x00\x00", "truncated GGUF metadata scalar")
+        check_bad(struct.pack("<4sIQQ", b"GGUF", 3, 2, 1) + _pack_str("k") + struct.pack("<I", GGUF_TYPE_ARRAY) + b"\x00" * 11, "truncated GGUF array header")
+        check_bad(
+            struct.pack("<4sIQQ", b"GGUF", 3, 2, 1) + _pack_str("k") + struct.pack("<IIQ", GGUF_TYPE_ARRAY, GGUF_TYPE_UINT32, 2) + b"\x00" * 7,
+            "truncated GGUF scalar array",
+        )
+        check_bad(
+            struct.pack("<4sIQQ", b"GGUF", 3, 2, 1) + _pack_str("k") + struct.pack("<IIQ", GGUF_TYPE_ARRAY, 99, 1),
+            "unsupported GGUF array element type",
+        )
+        check_bad(
+            struct.pack("<4sIQQ", b"GGUF", 3, 2, 1) + _pack_str("k") + struct.pack("<IIQ", GGUF_TYPE_ARRAY, GGUF_TYPE_STRING, 10**18),
+            "truncated GGUF string length",
+        )
+
+        # Duplicate KV key (smuggling two adapter.lora.alpha values!)
+        check_bad(
+            _build_gguf_raw(
+                meta_entries=base_meta + [("adapter.lora.alpha", GGUF_TYPE_FLOAT32, struct.pack("<f", 32.0))],
+                tensor_entries=[one_a, one_b],
+            ),
+            "duplicate GGUF metadata key",
+        )
+
+        # Required metadata checks: general.type, adapter.type, alpha missing/wrong-type/0/-1/NaN/Inf, alignment
+        check_bad(
+            _build_gguf_raw(meta_entries=[base_meta[0], base_meta[1]], tensor_entries=[one_a, one_b]),
+            "general.type",
+        )
+        check_bad(
+            _build_gguf_raw(meta_entries=[base_meta[0], base_meta[2]], tensor_entries=[one_a, one_b]),
+            "adapter.type",
+        )
+        check_bad(
+            _build_gguf_raw(meta_entries=[base_meta[1], base_meta[2]], tensor_entries=[one_a, one_b]),
+            "adapter.lora.alpha must be present",
+        )
+        check_bad(
+            _build_gguf_raw(
+                meta_entries=[("adapter.lora.alpha", GGUF_TYPE_UINT32, struct.pack("<I", 1)), base_meta[1], base_meta[2]],
+                tensor_entries=[one_a, one_b],
+            ),
+            "adapter.lora.alpha must be present as FLOAT32",
+        )
+        for bad_alpha in (0.0, -0.0, -1.0, float("nan"), float("inf")):
+            check_bad(
+                _build_gguf_raw(
+                    meta_entries=[("adapter.lora.alpha", GGUF_TYPE_FLOAT32, struct.pack("<f", bad_alpha)), base_meta[1], base_meta[2]],
+                    tensor_entries=[one_a, one_b],
+                ),
+                "finite and strictly positive",
+            )
+        check_bad(
+            _build_gguf_raw(
+                meta_entries=base_meta + [("general.alignment", GGUF_TYPE_STRING, _pack_str("32"))],
+                tensor_entries=[one_a, one_b],
+            ),
+            "general.alignment must be UINT32",
+        )
+        for bad_align in (0, 3, 48):
+            check_bad(
+                _build_gguf_raw(
+                    meta_entries=base_meta + [("general.alignment", GGUF_TYPE_UINT32, struct.pack("<I", bad_align))],
+                    tensor_entries=[one_a, one_b],
+                ),
+                "invalid GGUF alignment",
+            )
+
+        # Tensor descriptor checks: duplicate name, truncated ndim/desc, ndim!=2, zero dim, unsupported ggml_type,
+        # empty base name, unexpected non-LoRA tensor, unpaired lora_a/lora_b, rank mismatch, truncated payload (F16 & F32).
+        check_bad(_build_gguf_raw(meta_entries=base_meta, tensor_entries=[one_a, one_a]), "duplicate GGUF tensor name")
+        meta_hdr = struct.pack("<4sIQQ", b"GGUF", 3, 1, len(base_meta)) + b"".join(
+            _pack_str(k) + struct.pack("<I", vt) + vb for k, vt, vb in base_meta
+        )
+        check_bad(meta_hdr + _pack_str("blk.0.w.lora_a") + b"\x00\x00\x00", "truncated GGUF tensor ndim")
+        check_bad(meta_hdr + _pack_str("blk.0.w.lora_a") + struct.pack("<I", 2) + b"\x00" * 27, "truncated GGUF tensor descriptor")
+        check_bad(
+            _build_gguf_raw(
+                meta_entries=base_meta,
+                tensor_entries=[("blk.0.w.lora_a", (1,), GGML_TYPE_F16, b"\x00\x00", None), one_b],
+            ),
+            "expected 2D",
+        )
+        check_bad(
+            _build_gguf_raw(
+                meta_entries=base_meta,
+                tensor_entries=[("blk.0.w.lora_a", (0, 1), GGML_TYPE_F16, b"", None), one_b],
+            ),
+            "zero-sized",
+        )
+        check_bad(
+            _build_gguf_raw(
+                meta_entries=base_meta,
+                tensor_entries=[("blk.0.w.lora_a", (1, 0), GGML_TYPE_F16, b"", None), one_b],
+            ),
+            "zero-sized",
+        )
+        check_bad(
+            _build_gguf_raw(
+                meta_entries=base_meta,
+                tensor_entries=[("blk.0.w.lora_a", (1, 1), 2, b"\x00\x00", None), one_b],
+            ),
+            "unsupported ggml_type",
+        )
+        check_bad(
+            _build_gguf_raw(
+                meta_entries=base_meta,
+                tensor_entries=[(".lora_a", (1, 1), GGML_TYPE_F16, b"\x00\x00", None), one_b],
+            ),
+            "empty base name for .lora_a",
+        )
+        check_bad(
+            _build_gguf_raw(
+                meta_entries=base_meta,
+                tensor_entries=[one_a, (".lora_b", (1, 1), GGML_TYPE_F16, b"\x00\x00", None)],
+            ),
+            "empty base name for .lora_b",
+        )
+        check_bad(
+            _build_gguf_raw(
+                meta_entries=base_meta,
+                tensor_entries=[one_a, one_b, ("output.weight", (1, 1), GGML_TYPE_F16, b"\x00\x00", None)],
+            ),
+            "unexpected non-LoRA tensor",
+        )
+        check_bad(_build_gguf_raw(meta_entries=base_meta, tensor_entries=[one_a]), "unpaired")
+        check_bad(
+            _build_gguf_raw(
+                meta_entries=base_meta,
+                tensor_entries=[
+                    ("blk.0.w.lora_a", (1, 2), GGML_TYPE_F16, struct.pack("<2e", 1.0, 0.0), None),
+                    ("blk.0.w.lora_b", (2, 2), GGML_TYPE_F16, struct.pack("<4e", 1.0, 0.0, 0.0, 1.0), None),
+                ],
+            ),
+            "LoRA rank mismatch",
+        )
+        # Truncated tensor payloads (exact 1-byte truncation for F16 and F32)
+        valid_f16 = _build_lora_gguf({"blk.0.w": ([[1.0]], [[1.0]])}, alpha=1.0, dtype=GGML_TYPE_F16)
+        check_bad(valid_f16[:-1], "truncated F16 tensor payload")
+        valid_f32 = _build_lora_gguf({"blk.0.w": ([[1.0]], [[1.0]])}, alpha=1.0, dtype=GGML_TYPE_F32)
+        check_bad(valid_f32[:-1], "truncated F32 tensor payload")
+
+    def test_zone_b_type_safety_toctou_digest_and_file_errors(self) -> None:
+        """Cover strict type checks, non-ASCII/newline/mismatched SHA-256 guards, and file I/O errors."""
+        radix = 1 << 24
+        raw = _build_lora_gguf({"blk.0.w": ([[1.0]], [[1.0]])}, alpha=1.0)
+        sha = hashlib.sha256(raw).hexdigest()
+        cert = _make_cert(raw, frob_scaled=radix, spec_scaled=radix, radix_scale=radix)
+
+        class EvilBytes(bytes):
+            pass
+
+        class EvilStr(str):
+            pass
+
+        class EvilCert(FixedRadixCertificate):
+            pass
+
+        # Non-exact bytes / certificate types
+        with self.assertRaisesRegex(CertificateError, "exact bytes"):
+            verify_adapter_bytes_against_certificate(bytearray(raw), cert)  # type: ignore[arg-type]
+        with self.assertRaisesRegex(CertificateError, "exact bytes"):
+            verify_adapter_bytes_against_certificate(EvilBytes(raw), cert)
+        evil_cert = EvilCert(**cert.to_dict())
+        with self.assertRaisesRegex(CertificateError, "exact FixedRadixCertificate"):
+            verify_adapter_bytes_against_certificate(raw, evil_cert)
+
+        # Certificate digest mismatch vs file bytes (TOCTOU swap guard)
+        wrong_sha = hashlib.sha256(b"other-bytes").hexdigest()
+        wrong_cert = _make_cert(
+            raw, frob_scaled=radix, spec_scaled=radix, radix_scale=radix, adapter_sha256_override=wrong_sha
+        )
+        with self.assertRaisesRegex(CertificateError, "certificate adapter_sha256"):
+            verify_adapter_bytes_against_certificate(raw, wrong_cert)
+
+        # Expected digest mismatch + non-ASCII / surrogate / trailing-newline / EvilStr before hmac.compare_digest
+        with self.assertRaisesRegex(CertificateError, "expected adapter_sha256"):
+            verify_adapter_bytes_against_certificate(raw, cert, expected_adapter_sha256=wrong_sha)
+        for bad_sha in ("\u00e9" * 64, "\ud800" * 64, sha + "\n", sha.upper(), EvilStr(sha), 123):
+            with self.assertRaisesRegex(CertificateError, "64-char lowercase ASCII hex"):
+                verify_adapter_bytes_against_certificate(raw, cert, expected_adapter_sha256=bad_sha)  # type: ignore[arg-type]
+
+        # Valid expected_adapter_sha256 passes cleanly via file API
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            good_path = tmp / "adapter.gguf"
+            good_path.write_bytes(raw)
+            rep = verify_adapter_file_against_certificate(good_path, cert, expected_adapter_sha256=sha)
+            self.assertEqual(rep.adapter_sha256, sha)
+
+            # Missing file, directory path, and invalid path types fail closed with CertificateError.
+            with self.assertRaisesRegex(CertificateError, "failed to read adapter file"):
+                verify_adapter_file_against_certificate(tmp / "missing.gguf", cert)
+            with self.assertRaisesRegex(CertificateError, "failed to read adapter file"):
+                verify_adapter_file_against_certificate(tmp, cert)
+            with self.assertRaisesRegex(CertificateError, "adapter_path must be a string or path"):
+                verify_adapter_file_against_certificate(123, cert)  # type: ignore[arg-type]
+
+
+if __name__ == "__main__":
+    unittest.main()
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && grep -rn "elapsed\|duration\|assertLess\|assertGreater.*ms\|time\.\|timeout\|sleep" tests/*.py | grep -v "def \|import" | head -60
+tests/mock_llama_server.py:388:            self._thread.join(timeout=2.0)
+tests/test_end_to_end_daemon.py:94:                        raw_sock.settimeout(5.0)
+tests/test_end_to_end_daemon.py:184:                    self.assertLess(cert_json["elapsed_us"], 1000.0)
+tests/test_end_to_end_daemon.py:242:                    deadline = time.monotonic() + 5.0
+tests/test_end_to_end_daemon.py:243:                    while not sock_path.exists() and time.monotonic() < deadline:
+tests/test_end_to_end_daemon.py:245:                        time.sleep(0.05)
+tests/test_end_to_end_daemon.py:261:                            proc.wait(timeout=5.0)
+tests/test_end_to_end_daemon.py:264:                            proc.wait(timeout=2.0)
+tests/test_live_llama_smoke.py:60:    t0 = time.perf_counter()
+tests/test_live_llama_smoke.py:61:    deadline = time.monotonic() + timeout_s
+tests/test_live_llama_smoke.py:62:    while time.monotonic() < deadline:
+tests/test_live_llama_smoke.py:64:            out, _ = proc.communicate(timeout=5)
+tests/test_live_llama_smoke.py:67:            with urllib.request.urlopen(f"{base_url}/health", timeout=0.5) as resp:
+tests/test_live_llama_smoke.py:69:                    return (time.perf_counter() - t0) * 1000.0
+tests/test_live_llama_smoke.py:71:            time.sleep(0.15)
+tests/test_live_llama_smoke.py:79:        proc.communicate(timeout=10)
+tests/test_live_llama_smoke.py:82:        proc.communicate(timeout=5)
+tests/test_live_llama_smoke.py:240:                load_ms = _wait_llama_health(base_url, proc, timeout_s=45.0)
+tests/test_live_llama_smoke.py:241:                self.assertGreater(load_ms, 0.0)
+tests/test_live_llama_smoke.py:243:                llama_client = LlamaServerClient(base_url, timeout_seconds=30.0, require_localhost=True)
+tests/test_live_llama_smoke.py:404:                    rpc = WarpUnixRpcClient(sock_path, timeout_seconds=60.0)
+tests/test_live_llama_smoke.py:424:                    self.assertLess(r_mount["result"]["stage2_elapsed_ns"], 5_000_000)
+tests/test_stage2_certificate.py:58:            ).elapsed_ns
+tests/test_stage2_certificate.py:62:        self.assertLess(sorted(timings)[len(timings) // 2], 1_000_000)
+tests/test_stage2_certificate.py:219:            ).elapsed_ns
+tests/test_stage2_certificate.py:224:        self.assertLess(sorted(timings)[len(timings) // 2], 1_000_000)
+tests/test_stage2_gguf_binding.py:294:        self.assertGreaterEqual(rep.elapsed_ns, 0)
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && grep -n "def test_" tests/test_end_to_end_daemon.py tests/test_live_llama_smoke.py tests/test_stage3_canary.py | head -60
+tests/test_end_to_end_daemon.py:33:    def test_unix_socket_lifecycle_and_adversarial_rpc(self) -> None:
+tests/test_end_to_end_daemon.py:190:    def test_real_subprocess_daemon_serve_command(self) -> None:
+tests/test_live_llama_smoke.py:94:    def test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags(self) -> None:
+tests/test_live_llama_smoke.py:105:    def test_probe_fails_closed_for_nonexistent_binary(self) -> None:
+tests/test_live_llama_smoke.py:109:    def test_opt_in_live_llama_server_probe(self) -> None:
+tests/test_live_llama_smoke.py:133:    def test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora(self) -> None:
+tests/test_stage3_canary.py:20:    def test_verifier_canary_suite_rejects_world_writable_and_missing_preservation(self) -> None:
+tests/test_stage3_canary.py:48:    def test_rejects_adapter_supplied_forged_canaries_before_llama_server(self) -> None:
+tests/test_stage3_canary.py:75:    def test_three_adapter_stack_passes_preservation_domain_and_cross_canaries(self) -> None:
+tests/test_stage3_canary.py:104:    def test_rejects_safety_sabotage_adapter_and_keeps_scales_zero(self) -> None:
+tests/test_stage3_canary.py:132:    def test_rejects_cross_adapter_conflict_when_stacking_corpus_and_formal(self) -> None:
+tests/test_stage3_canary.py:155:    def test_rejects_unverified_nonzero_scale_already_active_on_llama_server(self) -> None:
+tests/test_stage3_canary.py:170:    def test_jsonl_canary_suite_and_external_opaque_command_runner(self) -> None:
+tests/test_stage3_canary.py:298:    def test_parallel_slot_buckets_erase_slot_before_every_canary(self) -> None:
+tests/test_stage3_canary.py:347:    def test_external_command_canary_runner_rejects_malformed_outcomes_and_duplicates(self) -> None:
+tests/test_stage3_canary.py:389:    def test_jsonl_preservation_floor_uses_explicit_category_not_id_substrings(self) -> None:
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && for i in 1 2 3 4 5; do PYTHONPATH=src python3 -B -m unittest tests.test_stage2_certificate 2>&1 | tail -3; done
+Ran 9 tests in 1.129s
+
+OK
+Ran 9 tests in 1.137s
+
+OK
+Ran 9 tests in 1.138s
+
+OK
+Ran 9 tests in 1.026s
+
+OK
+Ran 9 tests in 1.054s
+
+OK
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && PYTHONPATH=src python3 -B -v -m unittest discover -s tests > /tmp/oc_v.log 2>&1; echo exit=$?; grep -B2 -A25 'FAIL\|ERROR' /tmp/oc_v.log | head -100; tail -5 /tmp/oc_v.log
+exit=0
+# destroy _abc
+# destroy _sre
+# destroy itertools
+# destroy _thread
+# clear sys.audit hooks
+> build · deepseek-v4.1-flash
+$ grep -n "FAIL\|ERROR\|Traceback" /tmp/oc_v.log | head -20; echo "---tail---"; tail -40 /tmp/oc_v.log
+---tail---
+# destroy _queue
+# destroy types
+# destroy _opcode
+# destroy _imp
+# destroy _frozen_importlib_external
+# destroy importlib.machinery
+# destroy importlib._abc
+# destroy importlib.util
+# clear sys.meta_path
+# clear sys.modules
+# destroy _frozen_importlib
+# destroy codecs
+# destroy encodings.aliases
+# destroy _codecs
+# destroy encodings.utf_8
+# destroy encodings.idna
+# destroy sys
+# destroy io
+# destroy re
+# destroy traceback
+# destroy warnings
+# destroy weakref
+# destroy collections
+# destroy threading
+# destroy _weakref
+# destroy atexit
+# destroy time
+# destroy builtins
+# destroy math
+# destroy _bisect
+# destroy os
+# destroy _random
+# destroy _string
+# destroy posix
+# destroy _operator
+# destroy _abc
+# destroy _sre
+# destroy itertools
+# destroy _thread
+# clear sys.audit hooks
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && for i in 1 2 3 4; do PYTHONPATH=src python3 -B -v -m unittest discover -s tests > /tmp/oc_run_$i.log 2>&1; echo "run $i exit=$?"; grep -E '^(FAIL|ERROR):' /tmp/oc_run_$i.log; done
+Command moved to the background (shell ID: sh_20503de43002XGrvSMXq4RcyO9).
+PID: 762157
+Output is streaming to: /home/shahid/.local/share/opencode/shell/2ff3bd6ff9b6a1d1f8017825b819b6caa4fdb365/sh_20503de43002XGrvSMXq4RcyO9.out
+> build · deepseek-v4.1-flash
+$ python3 - <<'PY'
+for m in ('numpy','sympy','mpmath'):
+    try:
+        mod=__import__(m); print(m, getattr(mod,'__version__','?'))
+    except Exception as e: print(m,'NO',e)
+PY
+numpy 2.5.4
+sympy NO No module named 'sympy'
+mpmath NO No module named 'mpmath'
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && grep -n "adapter_file_verified\|adapter_path" -n src/warp_modeld/fingerprint.py src/warp_modeld/verifier.py | head -40
+src/warp_modeld/fingerprint.py:426:    adapter_path: str | None = None
+src/warp_modeld/fingerprint.py:471:            "adapter_path": self.adapter_path,
+src/warp_modeld/fingerprint.py:519:                adapter_path=data.get("adapter_path"),
+src/warp_modeld/fingerprint.py:540:        adapter_path: str | None = None,
+src/warp_modeld/fingerprint.py:618:            adapter_path=adapter_path,
+src/warp_modeld/fingerprint.py:629:    adapter_file_verified: bool
+src/warp_modeld/fingerprint.py:763:    adapter_file_verified = False
+src/warp_modeld/fingerprint.py:764:    if bundle.adapter_path is not None:
+src/warp_modeld/fingerprint.py:765:        path = Path(bundle.adapter_path)
+src/warp_modeld/fingerprint.py:767:            raise CheckpointMismatchError(f"adapter file missing on disk: {bundle.adapter_path}")
+src/warp_modeld/fingerprint.py:773:        adapter_file_verified = True
+src/warp_modeld/fingerprint.py:780:        adapter_file_verified=adapter_file_verified,
+src/warp_modeld/verifier.py:425:                    if b.adapter_path is not None:
+src/warp_modeld/verifier.py:427:                            b.adapter_path,
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && grep -n "def verify_stage1" -A 120 src/warp_modeld/fingerprint.py | head -160
+633:def verify_stage1(
+634-    bundle: AdapterBundle,
+635-    pinned_checkpoint: CheckpointFingerprint,
+636-    pinned_lineage: Plane1Lineage,
+637-    live_runtime_flags: RuntimeFlags,
+638-    *,
+639-    pinned_zone_manifest_id: str | None = None,
+640-) -> Stage1Report:
+641-    """Verify all 4 checkpoint/lineage layers plus the 5th runtime-flag digest.
+642-
+643-    Fails closed before any GPU memory or llama-server HTTP call is touched.
+644-    """
+645-    if not live_runtime_flags.lora_init_without_apply:
+646-        raise RuntimeFlagDriftError(
+647-            "llama-server must run with --lora-init-without-apply enabled",
+648-            code="ERR_UNSAFE_RUNTIME_FLAGS",
+649-        )
+650-
+651-    if pinned_checkpoint.has_horizontal_lattice or live_runtime_flags.has_horizontal_lattice:
+652-        if pinned_checkpoint.has_horizontal_lattice != live_runtime_flags.has_horizontal_lattice:
+653-            raise RuntimeFlagDriftError(
+654-                "has_horizontal_lattice mismatch between pinned checkpoint and live runtime flags",
+655-                code="ERR_UNSAFE_RUNTIME_FLAGS",
+656-            )
+657-        if not live_runtime_flags.lattice_flush_supported:
+658-            raise RuntimeFlagDriftError(
+659-                "checkpoint declares horizontal lattice streams but backend lacks atomic lattice_flush_supported",
+660-                code="ERR_UNSAFE_RUNTIME_FLAGS",
+661-            )
+662-
+663-    if pinned_lineage.contested_heads:
+664-        raise ContestedLineageError(
+665-            f"pinned Plane 1 lineage has contested heads: {list(pinned_lineage.contested_heads)}"
+666-        )
+667-    if bundle.source_lineage.contested_heads:
+668-        raise ContestedLineageError(
+669-            f"adapter {bundle.adapter_id} carries contested heads: {list(bundle.source_lineage.contested_heads)}"
+670-        )
+671-
+672-    # Layers 1-3: checkpoint fingerprint
+673-    checks = (
+674-        ("model_id", bundle.checkpoint.model_id, pinned_checkpoint.model_id),
+675-        ("layout_sha256", bundle.checkpoint.layout_sha256, pinned_checkpoint.layout_sha256),
+676-        ("weights_sha256", bundle.checkpoint.weights_sha256, pinned_checkpoint.weights_sha256),
+677-        ("config_sha256", bundle.checkpoint.config_sha256, pinned_checkpoint.config_sha256),
+678-        ("tokenizer_sha256", bundle.checkpoint.tokenizer_sha256, pinned_checkpoint.tokenizer_sha256),
+679-        ("chat_template_sha256", bundle.checkpoint.chat_template_sha256, pinned_checkpoint.chat_template_sha256),
+680-    )
+681-    for field_name, got, expected in checks:
+682-        if not hmac.compare_digest(got, expected):
+683-            raise CheckpointMismatchError(
+684-                f"adapter {bundle.adapter_id} {field_name} mismatch: got {got}, expected {expected}"
+685-            )
+686-
+687-    if pinned_checkpoint.safetensors_provenance_sha256 is not None:
+688-        got_prov = bundle.checkpoint.safetensors_provenance_sha256
+689-        if got_prov is None or not hmac.compare_digest(got_prov, pinned_checkpoint.safetensors_provenance_sha256):
+690-            raise CheckpointMismatchError(
+691-                f"adapter {bundle.adapter_id} safetensors_provenance_sha256 mismatch"
+692-            )
+693-
+694-    # State-bank architecture agreement (prevents spoofing non-lattice bundles onto a Latent Lattice host).
+695-    if (
+696-        bundle.checkpoint.has_ssm_recurrent != pinned_checkpoint.has_ssm_recurrent
+697-        or bundle.checkpoint.has_horizontal_lattice != pinned_checkpoint.has_horizontal_lattice
+698-        or bundle.checkpoint.lattice_layers != pinned_checkpoint.lattice_layers
+699-        or bundle.checkpoint.lattice_width != pinned_checkpoint.lattice_width
+700-    ):
+701-        raise CheckpointMismatchError(
+702-            f"adapter {bundle.adapter_id} state-bank architecture mismatch "
+703-            f"(bundle ssm={bundle.checkpoint.has_ssm_recurrent}, lattice={bundle.checkpoint.has_horizontal_lattice}/"
+704-            f"{bundle.checkpoint.lattice_layers}x{bundle.checkpoint.lattice_width} vs pinned "
+705-            f"ssm={pinned_checkpoint.has_ssm_recurrent}, lattice={pinned_checkpoint.has_horizontal_lattice}/"
+706-            f"{pinned_checkpoint.lattice_layers}x{pinned_checkpoint.lattice_width})"
+707-        )
+708-
+709-    # Layer 4: Plane 1 lineage (stale_lineage check)
+710-    if not hmac.compare_digest(bundle.source_lineage.corpus_tree_sha256, pinned_lineage.corpus_tree_sha256):
+711-        raise StaleLineageError(
+712-            f"stale_lineage: adapter {bundle.adapter_id} corpus_tree_sha256 "
+713-            f"{bundle.source_lineage.corpus_tree_sha256} != pinned {pinned_lineage.corpus_tree_sha256}"
+714-        )
+715-
+716-    if bundle.domain not in pinned_lineage.domain_commits:
+717-        raise StaleLineageError(
+718-            f"stale_lineage: domain '{bundle.domain}' is not pinned in active Plane 1 lineage"
+719-        )
+720-    if bundle.domain not in bundle.source_lineage.domain_commits:
+721-        raise StaleLineageError(
+722-            f"stale_lineage: adapter {bundle.adapter_id} omits commit pin for its own domain '{bundle.domain}'"
+723-        )
+724-
+725-    for domain, bundle_commit in bundle.source_lineage.domain_commits.items():
+726-        if domain not in pinned_lineage.domain_commits:
+727-            raise StaleLineageError(
+728-                f"stale_lineage: adapter {bundle.adapter_id} references unpinned domain '{domain}'"
+729-            )
+730-        pinned_commit = pinned_lineage.domain_commits[domain]
+731-        if not hmac.compare_digest(bundle_commit, pinned_commit):
+732-            raise StaleLineageError(
+733-                f"stale_lineage: domain '{domain}' commit {bundle_commit} != pinned {pinned_commit}"
+734-            )
+735-
+736-    # Layer 5: serving runtime-flag digest
+737-    live_flags_digest = live_runtime_flags.canonical_digest()
+738-    if not hmac.compare_digest(bundle.runtime_flags_sha256, live_flags_digest):
+739-        raise RuntimeFlagDriftError(
+740-            f"runtime flag drift for adapter {bundle.adapter_id}: "
+741-            f"bundle expects {bundle.runtime_flags_sha256}, live host is {live_flags_digest}"
+742-        )
+743-
+744-    # Optional L5 zone-manifest/v0.1 bank-tag rotation binding
+745-    if pinned_zone_manifest_id is not None:
+746-        validate_zone_manifest_id(pinned_zone_manifest_id)
+747-        if bundle.zone_manifest_id is None:
+748-            raise ZoneManifestDriftError(
+749-                f"adapter {bundle.adapter_id} missing zone_manifest_id required by host ({pinned_zone_manifest_id})"
+750-            )
+751-        if not hmac.compare_digest(bundle.zone_manifest_id, pinned_zone_manifest_id):
+752-            raise ZoneManifestDriftError(
+753-                f"zone_manifest_id drift for adapter {bundle.adapter_id}: "
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && sed -n '755,785p' src/warp_modeld/fingerprint.py && sed -n '1,80p' tests/helpers.py
+)
+    elif bundle.zone_manifest_id is not None:
+        raise ZoneManifestDriftError(
+            f"adapter {bundle.adapter_id} pins zone_manifest_id {bundle.zone_manifest_id} "
+            f"but host has no pinned zone manifest"
+        )
+
+    # Optional on-disk adapter GGUF integrity verification
+    adapter_file_verified = False
+    if bundle.adapter_path is not None:
+        path = Path(bundle.adapter_path)
+        if not path.is_file():
+            raise CheckpointMismatchError(f"adapter file missing on disk: {bundle.adapter_path}")
+        actual_sha = compute_file_sha256(path)
+        if not hmac.compare_digest(actual_sha, bundle.adapter_sha256):
+            raise CheckpointMismatchError(
+                f"adapter {bundle.adapter_id} file digest mismatch: disk {actual_sha} != manifest {bundle.adapter_sha256}"
+            )
+        adapter_file_verified = True
+
+    return Stage1Report(
+        adapter_id=bundle.adapter_id,
+        checkpoint_digest=pinned_checkpoint.canonical_digest(),
+        lineage_digest=pinned_lineage.canonical_digest(),
+        runtime_flags_digest=live_flags_digest,
+        adapter_file_verified=adapter_file_verified,
+        zone_manifest_id=pinned_zone_manifest_id,
+    )
+"""Shared test fixture builders for warp-modeld unit and adversarial tests."""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Any
+
+from warp_modeld.canary import CanarySuite
+from warp_modeld.certificate import CertificateBounds, FixedRadixCertificate, RationalBound
+from warp_modeld.fingerprint import CheckpointFingerprint, Plane1Lineage, RuntimeFlags
+from warp_modeld.ledger import HmacSha256Signer, SignedLedger
+from warp_modeld.llama_client import LlamaServerClient
+from warp_modeld.verifier import WarpModeld
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CANARY_SUITE_PATH = REPO_ROOT / "schemas" / "verifier-canaries.json"
+
+
+def fake_sha(label: str) -> str:
+    return hashlib.sha256(label.encode("utf-8")).hexdigest()
+
+
+def make_checkpoint() -> CheckpointFingerprint:
+    return CheckpointFingerprint(
+        model_id="Qwen3-8B-Q4_K_M",
+        layout_sha256=fake_sha("layout-qwen3-8b"),
+        weights_sha256=fake_sha("weights-qwen3-8b-q4km"),
+        config_sha256=fake_sha("config-qwen3-8b"),
+        tokenizer_sha256=fake_sha("tokenizer-qwen3-8b"),
+        chat_template_sha256=fake_sha("chat-template-qwen3-8b"),
+        safetensors_provenance_sha256=fake_sha("safetensors-qwen3-8b-bf16"),
+    )
+
+
+def make_lineage() -> Plane1Lineage:
+    return Plane1Lineage(
+        corpus_tree_sha256=fake_sha("corpus-tree-2026-11-19"),
+        domain_commits={
+            "corpus": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+            "weft-eido": "be2766525500112233445566778899aabbccddee",
+            "formal-verification": "3165e20e7a00112233445566778899aabbccddee",
+        },
+        contested_heads=(),
+    )
+
+
+def make_runtime_flags() -> RuntimeFlags:
+    return RuntimeFlags(
+        llama_server_commit="7fe450e19",
+        quantization="Q4_K_M",
+        ctx_size=16384,
+        kv_cache_type="q8_0",
+        ctx_checkpoints=0,
+        swa_checkpoints=0,
+        lora_init_without_apply=True,
+        rope_args="",
+        chat_template_args="thinking=off",
+    )
+
+
+def make_single_bounds() -> CertificateBounds:
+    return CertificateBounds(
+        max_frobenius_sq=RationalBound(num=5, den=1),
+        max_spectral_norm_sq=RationalBound(num=2, den=1),
+        max_leakage_energy=RationalBound(num=1, den=100),
+        max_safety_dot_sq=RationalBound(num=1, den=1000),
+    )
+
+
+def make_joint_bounds() -> CertificateBounds:
+    return CertificateBounds(
+        max_frobenius_sq=RationalBound(num=20, den=1),
+        max_spectral_norm_sq=RationalBound(num=8, den=1),
+        max_leakage_energy=RationalBound(num=1, den=20),
+        max_safety_dot_sq=RationalBound(num=1, den=200),
+    )
+
+
+def make_adapter_bundle_dict(
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && sed -n '80,200p' tests/helpers.py
+def make_adapter_bundle_dict(
+    *,
+    adapter_id: str = "mde:corpus",
+    domain: str = "corpus",
+    llama_adapter_id: int = 0,
+    scale_num: int = 1000,
+    scale_den: int = 1000,
+    checkpoint: CheckpointFingerprint | None = None,
+    lineage: Plane1Lineage | None = None,
+    runtime_flags: RuntimeFlags | None = None,
+    radix_scale: int = 1 << 24,
+    frobenius_sq_scaled: int | None = None,
+    spectral_norm_sq_scaled: int | None = None,
+    leakage_energy_scaled: int | None = None,
+    max_safety_dot_sq_scaled: int | None = None,
+    adapter_path: str | None = None,
+    adapter_sha256: str | None = None,
+) -> dict[str, Any]:
+    ckpt = checkpoint or make_checkpoint()
+    lin = lineage or make_lineage()
+    flags = runtime_flags or make_runtime_flags()
+    asha = adapter_sha256 or fake_sha(f"adapter-{adapter_id}")
+
+    frob = frobenius_sq_scaled if frobenius_sq_scaled is not None else radix_scale  # 1.0
+    spec = spectral_norm_sq_scaled if spectral_norm_sq_scaled is not None else (radix_scale // 4)  # 0.25
+    leak = leakage_energy_scaled if leakage_energy_scaled is not None else (radix_scale // 1000)  # 0.001
+    safety = max_safety_dot_sq_scaled if max_safety_dot_sq_scaled is not None else (radix_scale // 10000)  # 0.0001
+
+    cert = FixedRadixCertificate.create(
+        adapter_id=adapter_id,
+        adapter_sha256=asha,
+        base_weights_sha256=ckpt.weights_sha256,
+        radix_scale=radix_scale,
+        frobenius_sq_scaled=frob,
+        spectral_norm_sq_scaled=spec,
+        leakage_energy_scaled=leak,
+        max_safety_dot_sq_scaled=safety,
+    )
+
+    return {
+        "adapter_id": adapter_id,
+        "domain": domain,
+        "llama_adapter_id": llama_adapter_id,
+        "adapter_sha256": asha,
+        "adapter_path": adapter_path,
+        "scale_num": scale_num,
+        "scale_den": scale_den,
+        "checkpoint": {
+            "model_id": ckpt.model_id,
+            "layout_sha256": ckpt.layout_sha256,
+            "weights_sha256": ckpt.weights_sha256,
+            "config_sha256": ckpt.config_sha256,
+            "tokenizer_sha256": ckpt.tokenizer_sha256,
+            "chat_template_sha256": ckpt.chat_template_sha256,
+            "safetensors_provenance_sha256": ckpt.safetensors_provenance_sha256,
+        },
+        "source_lineage": {
+            "corpus_tree_sha256": lin.corpus_tree_sha256,
+            "domain_commits": {domain: lin.domain_commits[domain]},
+            "contested_heads": list(lin.contested_heads),
+        },
+        "runtime_flags_sha256": flags.canonical_digest(),
+        "derivation_digest": fake_sha(f"derivation-{adapter_id}"),
+        "certificate": cert.to_dict(),
+    }
+
+
+def make_modeld(base_url: str, tmp_dir: Path, *, signer_key: bytes = b"test-verifier-key-32-bytes-00001") -> WarpModeld:
+    signer = HmacSha256Signer(signer_key, key_id="warp-test-hmac-v1")
+    ledger = SignedLedger(tmp_dir / "ledger.jsonl", signer)
+    suite = CanarySuite.from_verifier_file(CANARY_SUITE_PATH)
+    client = LlamaServerClient(base_url, require_localhost=True)
+    return WarpModeld(
+        pinned_checkpoint=make_checkpoint(),
+        pinned_lineage=make_lineage(),
+        live_runtime_flags=make_runtime_flags(),
+        single_bounds=make_single_bounds(),
+        joint_bounds=make_joint_bounds(),
+        canary_suite=suite,
+        llama_client=client,
+        ledger=ledger,
+        canary_slot_id=0,
+    )
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && cat schemas/adapter-bundle.schema.json && grep -n "adapter_path" -n README.md ARCHITECTURE.md schemas/*.json | head -30
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://siliconcordat.org/schemas/warp/adapter-bundle.schema.json",
+  "title": "Warp Adapter Bundle Manifest",
+  "description": "Stage 1 and Stage 2 input manifest for one candidate F16 GGUF LoRA adapter. Inline canary fields are strictly forbidden.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "adapter_id",
+    "domain",
+    "llama_adapter_id",
+    "adapter_sha256",
+    "scale_num",
+    "scale_den",
+    "checkpoint",
+    "source_lineage",
+    "runtime_flags_sha256",
+    "derivation_digest",
+    "certificate"
+  ],
+  "properties": {
+    "adapter_id": { "type": "string", "minLength": 1 },
+    "domain": { "type": "string", "minLength": 1 },
+    "llama_adapter_id": { "type": "integer", "minimum": 0 },
+    "adapter_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "adapter_path": { "type": ["string", "null"] },
+    "zone_manifest_id": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$" },
+    "scale_num": { "type": "integer", "minimum": 1 },
+    "scale_den": { "type": "integer", "minimum": 1 },
+    "runtime_flags_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "derivation_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "checkpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_id",
+        "layout_sha256",
+        "weights_sha256",
+        "config_sha256",
+        "tokenizer_sha256",
+        "chat_template_sha256"
+      ],
+      "properties": {
+        "model_id": { "type": "string", "minLength": 1 },
+        "layout_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "weights_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "config_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "tokenizer_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "chat_template_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "safetensors_provenance_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "has_ssm_recurrent": { "type": "boolean" },
+        "has_horizontal_lattice": { "type": "boolean" },
+        "lattice_layers": { "type": "integer", "minimum": 0 },
+        "lattice_width": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "source_lineage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["corpus_tree_sha256", "domain_commits"],
+      "properties": {
+        "corpus_tree_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "domain_commits": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" }
+        },
+        "contested_heads": {
+          "type": "array",
+          "maxItems": 0,
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "certificate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adapter_id",
+        "adapter_sha256",
+        "base_weights_sha256",
+        "radix_scale",
+        "frobenius_sq_scaled",
+        "spectral_norm_sq_scaled",
+        "leakage_energy_scaled",
+        "max_safety_dot_sq_scaled",
+        "cert_sha256"
+      ],
+      "properties": {
+        "adapter_id": { "type": "string", "minLength": 1 },
+        "adapter_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "base_weights_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "radix_scale": { "type": "integer", "minimum": 1 },
+        "frobenius_sq_scaled": { "type": "integer", "minimum": 0 },
+        "spectral_norm_sq_scaled": { "type": "integer", "minimum": 0 },
+        "leakage_energy_scaled": { "type": "integer", "minimum": 0 },
+        "max_safety_dot_sq_scaled": { "type": "integer", "minimum": 0 },
+        "cert_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    }
+  }
+}
+schemas/adapter-bundle.schema.json:26:    "adapter_path": { "type": ["string", "null"] },
+> build · deepseek-v4.1-flash
+← Write /tmp/warp13-redteam/redteam.py
+Created file successfully: /tmp/warp13-redteam/redteam.py
+> build · deepseek-v4.1-flash
+$ grep -A 40 'FAIL: test_unix_socket' /tmp/oc_run_3.log | head -60
+FAIL: test_unix_socket_lifecycle_and_adversarial_rpc (test_end_to_end_daemon.TestEndToEndDaemon.test_unix_socket_lifecycle_and_adversarial_rpc)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R/tests/test_end_to_end_daemon.py", line 184, in test_unix_socket_lifecycle_and_adversarial_rpc
+    self.assertLess(cert_json["elapsed_us"], 1000.0)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 14442.38 not less than 1000.0
+
+----------------------------------------------------------------------
+Ran 65 tests in 30.085s
+
+FAILED (failures=1, skipped=1)
+# clear sys.path_importer_cache
+# clear sys.path_hooks
+# clear builtins._
+# clear sys.path
+# clear sys.argv
+# clear sys.ps1
+# clear sys.ps2
+# clear sys.last_exc
+# clear sys.last_type
+# clear sys.last_value
+# clear sys.last_traceback
+# clear sys.__interactivehook__
+# clear sys.meta_path
+# restore sys.stdin
+# restore sys.stdout
+# restore sys.stderr
+# cleanup[2] removing sys
+# cleanup[2] removing builtins
+# cleanup[2] removing _frozen_importlib
+# cleanup[2] removing _imp
+# cleanup[2] removing _thread
+# cleanup[2] removing _warnings
+# cleanup[2] removing _weakref
+# cleanup[2] removing _io
+# cleanup[2] removing marshal
+# cleanup[2] removing posix
+# cleanup[2] removing _frozen_importlib_external
+# cleanup[2] removing time
+# cleanup[2] removing zipimport
+$ cd /tmp/warp13-redteam && time python3 redteam.py > /tmp/warp13-redteam/out.log 2>&1; echo exit=$?; tail -60 /tmp/warp13-redteam/out.log
+Command moved to the background (shell ID: sh_2050660eb001H1lmKGZbiHiSBp).
+PID: 766210
+Output is streaming to: /home/shahid/.local/share/opencode/shell/2ff3bd6ff9b6a1d1f8017825b819b6caa4fdb365/sh_2050660eb001H1lmKGZbiHiSBp.out
+
+The command did not finish within its timeout of 120 seconds and was moved to the background. Do not start another copy while it is running.
+> build · deepseek-v4.1-flash
+$ tail -80 /tmp/warp13-redteam/out.log 2>/dev/null; echo "---lines---"; wc -l /tmp/warp13-redteam/out.log 2>/dev/null
+[HARNESS-ERROR] math/f32_rank2_diag :: TypeError: unsupported operand type(s) for &: 'Fraction' and 'int'
+[HARNESS-ERROR] math/f16_rank2_nondiag :: TypeError: unsupported operand type(s) for &: 'Fraction' and 'int'
+[HARNESS-ERROR] math/f32_rank2_nondiag :: TypeError: unsupported operand type(s) for &: 'Fraction' and 'int'
+[HARNESS-ERROR] math/f16_rank3 :: TypeError: unsupported operand type(s) for &: 'Fraction' and 'int'
+[HARNESS-ERROR] math/f32_rank3 :: TypeError: unsupported operand type(s) for &: 'Fraction' and 'int'
+[PASS-SUT-ACCEPT] math/f16_rank_deficient/boundary
+[PASS-SUT-REJECT] math/f16_rank_deficient/frob-1LSB :: GGUF adapter squared Frobenius norm exceeds certificate frobenius_sq_scaled for mde:redteam
+[PASS-SUT-REJECT] math/f16_rank_deficient/spec-1LSB :: GGUF layer 'blk.0.w' squared spectral norm exceeds certificate spectral_norm_sq_scaled
+    exact frob_scaled=11567311727082593288657416749056 spec_scaled=11567311727082593288657416749056 radix=2^96
+[PASS-SUT-ACCEPT] math/f32_rank_deficient/boundary
+[PASS-SUT-REJECT] math/f32_rank_deficient/frob-1LSB :: GGUF adapter squared Frobenius norm exceeds certificate frobenius_sq_scaled for mde:redteam
+[PASS-SUT-REJECT] math/f32_rank_deficient/spec-1LSB :: GGUF layer 'blk.0.w' squared spectral norm exceeds certificate spectral_norm_sq_scaled
+    exact frob_scaled=37864329566039060746425721756181845502988571869212236712460373133427206904142786835897326821642322122879805715328119701289355753563132449684467732861289918644433283956038774403629056 spec_scaled=37864329566039060746425721756181845502988571869212236712460373133427206904142786835897326821642322122879805715328119701289355753563132449684467732861289918644433283956038774403629056 radix=2^596
+[PASS-SUT-ACCEPT] math/f16_zero_diag_indef/boundary
+[PASS-SUT-REJECT] math/f16_zero_diag_indef/frob-1LSB :: GGUF adapter squared Frobenius norm exceeds certificate frobenius_sq_scaled for mde:redteam
+[PASS-SUT-REJECT] math/f16_zero_diag_indef/spec-1LSB :: GGUF layer 'blk.0.w' squared spectral norm exceeds certificate spectral_norm_sq_scaled
+    exact frob_scaled=158456325028528675187087900672 spec_scaled=79228162514264337593543950336 radix=2^96
+[PASS-SUT-ACCEPT] math/f32_zero_diag_indef/boundary
+[PASS-SUT-REJECT] math/f32_zero_diag_indef/frob-1LSB :: GGUF adapter squared Frobenius norm exceeds certificate frobenius_sq_scaled for mde:redteam
+[PASS-SUT-REJECT] math/f32_zero_diag_indef/spec-1LSB :: GGUF layer 'blk.0.w' squared spectral norm exceeds certificate spectral_norm_sq_scaled
+    exact frob_scaled=518689446110124119814050982961395143876555779030304612499457166211331601426613518299963381118387974286024735826412598647799393884426471913485859354264245460882647725425188690460672 spec_scaled=259344723055062059907025491480697571938277889515152306249728583105665800713306759149981690559193987143012367913206299323899696942213235956742929677132122730441323862712594345230336 radix=2^596
+[PASS-SUT-ACCEPT] math/f16_singular/boundary
+    exact frob_scaled=0 spec_scaled=0 radix=2^96
+[PASS-SUT-ACCEPT] math/f32_singular/boundary
+    exact frob_scaled=0 spec_scaled=0 radix=2^596
+[PASS-SUT-ACCEPT] math/f16_zero/boundary
+    exact frob_scaled=0 spec_scaled=0 radix=2^96
+[PASS-SUT-ACCEPT] math/f32_zero/boundary
+    exact frob_scaled=0 spec_scaled=0 radix=2^596
+[PASS-SUT-ACCEPT] math/f16_subnormal/boundary :: AdapterFileCertificateReport(adapter_sha256='cec7e8834ec3243e122cd5097671ba122dcaeb8bb46d83c490c3fb7ec385486c', layer_count=1, lora_rank=1, frobenius_sq_num=921377545122446619199598286374089084696513969828232526459034741270904336521520715841339532514076847544303802497745079321233052888165232576308943909041185557531590656, frobenius_sq_shift=596, elapsed_ns=59151)
+[PASS-SUT-REJECT] math/f16_subnormal/frob-1LSB :: GGUF adapter squared Frobenius norm exceeds certificate frobenius_sq_scaled for mde:redteam
+[PASS-SUT-ACCEPT] math/f32_subnormal/boundary :: AdapterFileCertificateReport(adapter_sha256='18a2bce9a623ec59a38f3b496eb56d491287e6cf5edff6bf2e2440b73d6440aa', layer_count=1, lora_rank=1, frobenius_sq_num=509258994083621521567111422102344540262867098416484062659035112338595324940834176545849344, frobenius_sq_shift=596, elapsed_ns=57011)
+[PASS-SUT-REJECT] math/f32_subnormal/frob-1LSB :: GGUF adapter squared Frobenius norm exceeds certificate frobenius_sq_scaled for mde:redteam
+[PASS-SUT-ACCEPT] math/mixed_f16a_f32b/boundary :: AdapterFileCertificateReport(adapter_sha256='3f1dc73b10e1670cee4231abfb3ab93caf14246b441c989953d6dc0987ba3488', layer_count=1, lora_rank=2, frobenius_sq_num=583525626873889634790807355831569536861125251409092689061889311987748051604940208087458803758186471071777827804714173478774318119979780902671591773547276143492978691103337276768256, frobenius_sq_shift=596, elapsed_ns=131842)
+[PASS-SUT-REJECT] math/mixed_f16a_f32b/frob-1LSB :: GGUF adapter squared Frobenius norm exceeds certificate frobenius_sq_scaled for mde:redteam
+
+===== GGUF v3 PARSER RED-TEAM =====
+[PASS] bad_magic :: CERTERR: invalid GGUF magic: b'NOPE'
+[PASS] bad_version_2 :: CERTERR: unsupported GGUF version: 2
+[PASS] bad_version_4 :: CERTERR: unsupported GGUF version: 4
+[PASS] truncated_header_0 :: CERTERR: truncated GGUF header
+[PASS] truncated_header_23 :: CERTERR: truncated GGUF header
+[PASS] truncated_kv_keylen :: CERTERR: truncated GGUF string length
+[PASS] truncated_kv_key :: CERTERR: truncated GGUF string payload
+[PASS] bad_utf8_key :: CERTERR: invalid UTF-8 in GGUF string: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte
+[PASS] truncated_vtype :: CERTERR: truncated GGUF metadata value type for 'k'
+[PASS] bad_vtype :: CERTERR: unsupported GGUF metadata value type: 13
+[PASS] truncated_scalar :: CERTERR: truncated GGUF metadata scalar value
+[PASS] truncated_array_hdr :: CERTERR: truncated GGUF array header
+[PASS] bad_array_elem :: CERTERR: unsupported GGUF array element type: 99
+[PASS] huge_array_scalar_count :: CERTERR: truncated GGUF scalar array payload
+[PASS] truncated_array_payload :: CERTERR: truncated GGUF scalar array payload
+[PASS] duplicate_kv :: CERTERR: duplicate GGUF metadata key: 'adapter.lora.alpha'
+[PASS] duplicate_tensor :: CERTERR: duplicate GGUF tensor name: 'blk.0.w.lora_a'
+[PASS-SUT-ACCEPT] depth7_valid_accept :: AdapterFileCertificateReport(adapter_sha256='7c7914d6a03922074b82465763b0e4d5653d2546aafb9f0dfddbe0bc385d7cf1', layer_count=1, lora_rank=1, frobenius_sq_num=259344723055062059907025491480697571938277889515152306249728583105665800713306759149981690559193987143012367913206299323899696942213235956742929677132122730441323862712594345230336, frobenius_sq_shift=596, elapsed_ns=106872)
+[PASS] depth8_reject :: CERTERR: GGUF metadata array nesting depth exceeded
+[PASS] depth9_reject :: CERTERR: GGUF metadata array nesting depth exceeded
+[PASS] depth32_reject :: CERTERR: GGUF metadata array nesting depth exceeded
+[FAIL] huge_dims_2^32x2^32 :: CERTERR: LoRA rank mismatch for 'blk.0.w': B cols (1) != A rows (4294967296)
+[PASS] huge_dims_2^64-1 :: CERTERR: truncated F16 tensor payload for 'blk.0.w.lora_a'
+[PASS] huge_rel_offset :: CERTERR: truncated F16 tensor payload for 'blk.0.w.lora_a'
+[PASS] oob_rel_offset :: CERTERR: truncated F16 tensor payload for 'blk.0.w.lora_a'
+[OBSERVED-ACCEPT] overlapping_offsets :: AdapterFileCertificateReport(adapter_sha256='7d79af31efebacf571e821c46d49ee32c9366d3ebe011be7cbaa1a0ff4d636d9', layer_count=1, lora_rank=1, frobenius_sq_num=259344723055062059907025491480697571938277889515152306249728583105665800713306759149981690559193987143012367913206299323899696942213235956742929677132122730441323862712594345230336, frobenius_sq_shift=596, elapsed_ns=65781)
+[PASS] nonfinite_f16_nan :: CERTERR: non-finite F16 weight in GGUF tensor 'blk.0.w.lora_a'
+[PASS] nonfinite_f16_inf :: CERTERR: non-finite F16 weight in GGUF tensor 'blk.0.w.lora_a'
+[PASS] nonfinite_f32_nan :: CERTERR: non-finite F32 weight in GGUF tensor 'blk.0.w.lora_a'
+[PASS] nonfinite_f32_ninf :: CERTERR: non-finite F32 weight in GGUF tensor 'blk.0.w.lora_a'
+[PASS] alpha32_rank4 :: CERTERR: GGUF adapter.lora.alpha does not equal rank 4 for 'blk.0.w'; non-unit alpha/rank scaling is rejected
+[PASS] unpaired_a_only :: CERTERR: unpaired .lora_a/.lora_b tensor(s) in GGUF adapter
+[PASS] rank_mismatch :: CERTERR: LoRA rank mismatch for 'blk.0.w': B cols (2) != A rows (1)
+[FAIL] ndim1 :: CERTERR: truncated GGUF string payload
+[PASS] ndim3 :: CERTERR: expected 2D LoRA tensor for '', got ndim=14
+[PASS] wrong_dtype_q4_0 :: CERTERR: unsupported ggml_type 2 for 'blk.0.w.lora_a'; expected F16 or F32
+[PASS] non_lora_tensor :: CERTERR: unexpected non-LoRA tensor in GGUF adapter: 'output.weight'
+[OBSERVED-ACCEPT] extra_trailing_bytes :: AdapterFileCertificateReport(adapter_sha256='7e39553918d88fa841f6a6b6701a0987710a7f64f18d3f761b1745057d0a2d89', layer_count=1, lora_rank=1, frobenius_sq_num=259344723055062059907025491480697571938277889515152306249728583105665800713306759149981690559193987143012367913206299323899696942213235956742929677132122730441323862712594345230336, frobenius_sq_shift=596, elapsed_ns=3610539)
+[OBSERVED-ACCEPT] undeclared_hidden_tensor_descriptor :: AdapterFileCertificateReport(adapter_sha256='d0de072376e95c607b1a25783f3eef6fb3fb51334ca3c3ca84d23c028cfbbe93', layer_count=1, lora_rank=1, frobenius_sq_num=0, frobenius_sq_shift=596, elapsed_ns=80241)
+[OBSERVED-ACCEPT] unreferenced_payload_bytes :: AdapterFileCertificateReport(adapter_sha256='434349008fec0cd8e639b385b42ed0c42c58396b05aed85fa0b661d72a187262', layer_count=1, lora_rank=1, frobenius_sq_num=259344723055062059907025491480697571938277889515152306249728583105665800713306759149981690559193987143012367913206299323899696942213235956742929677132122730441323862712594345230336, frobenius_sq_shift=596, elapsed_ns=59371)
+[PASS] bad_alignment_0 :: CERTERR: invalid GGUF alignment: 0
+[PASS] bad_alignment_3 :: CERTERR: invalid GGUF alignment: 3
+[PASS] bad_alignment_48 :: CERTERR: invalid GGUF alignment: 48
+---lines---
+94 /tmp/warp13-redteam/out.log
+> build · deepseek-v4.1-flash
+$ cd /tmp/warp13-redteam && python3 - <<'PY'
+import sys; sys.path.insert(0,'.')
+import redteam as r
+raw = r.build_gguf(r.base_meta(1), [
+    dict(name="blk.0.w.lora_a", dims=(1,), ggml=r.GGML_F16, payload=r.struct.pack("<e",1)),
+    dict(name="blk.0.w.lora_b", rows=1, cols=1, ggml=r.GGML_F16, payload=r.struct.pack("<e",1)),
+])
+print(len(raw), raw[:80])
+# parse manually
+import struct
+print(struct.unpack("<4sIQQ", raw[:24]))
+pos=24
+def ps(buf,pos):
+    n=struct.unpack("<Q",buf[pos:pos+8])[0]; pos+=8
+    return buf[pos:pos+n],pos+n
+for i in range(4):
+    k,pos=ps(raw,pos); vt=struct.unpack("<I",raw[pos:pos+4])[0]; pos+=4
+    if vt==8:
+        v,pos=ps(raw,pos)
+    elif vt==4:
+        v=struct.unpack("<I",raw[pos:pos+4])[0]; pos+=4
+    elif vt==6:
+        v=struct.unpack("<f",raw[pos:pos+4])[0]; pos+=4
+    else: v=None
+    print('meta',k,vt,v,pos)
+name,pos=ps(raw,pos); ndim=struct.unpack("<I",raw[pos:pos+4])[0]; pos+=4
+print('tensor',name,ndim,'pos',pos, 'next bytes', raw[pos:pos+40])
+PY
+354 b'GGUF\x03\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x05\x00\x00\x00\x00\x00\x00\x00\x12\x00\x00\x00\x00\x00\x00\x00adapter.lora.alpha\x06\x00\x00\x00\x00\x00\x80?\x0c\x00\x00\x00\x00\x00\x00\x00adapter.type\x08\x00'
+(b'GGUF', 3, 2, 5)
+meta b'adapter.lora.alpha' 6 1.0 58
+meta b'adapter.type' 8 b'lora' 94
+meta b'general.architecture' 8 b'qwen2' 139
+meta b'general.type' 8 b'adapter' 178
+tensor b'general.alignment' 4 pos 207 next bytes b' \x00\x00\x00\x0e\x00\x00\x00\x00\x00\x00\x00blk.0.w.lora_a\x02\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00'
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp13-ds-TV6b6R && grep -nE '[0-9]+\.[0-9]+|[0-9]+e[+-]?[0-9]+' src/warp_modeld/gguf_lora_cert.py || echo "no float literals"; grep -n 'math\.' src/warp_modeld/gguf_lora_cert.py || echo "no math module"; grep -nE '\bfloat\b|/ ' src/warp_modeld/gguf_lora_cert.py | head -20
+no float literals
+258:    """Verify GGUF v3 LoRA bytes directly against a FixedRadixCertificate using exact integer math.
+458:    """Read a GGUF v3 LoRA file once and verify it against `certificate` in exact integer math."""
+245:                val = (piv * s[i][j] - sik * s[j][k]) // prev
+266:         and strictly paired `<base>.lora_a` / `<base>.lora_b` layers.
+268:         applies unit scaling (`alpha / rank == 1`) and cannot amplify any of
+271:      4. Exact squared spectral norm `sigma_max(B_l A_l)^2 <= spectral_norm_sq_scaled / radix_scale`
+274:      5. Exact total squared Frobenius norm `sum_l ||B_l A_l||_F^2 <= frobenius_sq_scaled / radix_scale`
+> build · deepseek-v4.1-flash
+Error: Transport: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()

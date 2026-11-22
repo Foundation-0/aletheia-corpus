@@ -1,0 +1,1124 @@
+diff --git a/studies/checkerboard-bracing-and-interlock-audit/README.md b/studies/checkerboard-bracing-and-interlock-audit/README.md
+new file mode 100644
+index 0000000..d4cd324
+--- /dev/null
++++ b/studies/checkerboard-bracing-and-interlock-audit/README.md
+@@ -0,0 +1,26 @@
++# Study: Exact-$\mathbb{Q}$ Checkerboard Live-Load Arch Bending (`Issue #1`), MEP-Hole Bracing & Carbon End-Interlock Audit (`Issue #3`)
++
++- **Evidence Classification (`aska-physical/dock#8`):** **`MODEL` / `CHECKER`** (pure Python 3 standard library exact rational arithmetic; `0` floats; `0` bare `assert`s; not a physical bench measurement — per Issue `#3`, final sleeve length and wedge angle remain to be settled by physical anchor pull-out tests).
++- **Pinned Upstream Reference:** `aska-physical/funi-floors @ 00eba18ceea0adf69f7dc12ca47d151622faa32a` (`verify.py:47-110,280-282`, Issues `#1` & `#3`).
++- **Scope:** Strictly add-only companion study under `studies/checkerboard-bracing-and-interlock-audit/` (`0` edits to `verify.py` or `results/certificate.json`).
++
++## Certified Exact-$\mathbb{Q}$ Results (`MODEL` / `CHECKER`)
++
++1. **Part A — Half-Span Checkerboard Load (`Issue #1`, `15 kPa / 0 kPa` on `9 m x 3 m`, `f = 0.285 m`) & MEP Web Bracing:**
++   - **Exact Quarter-Span Bending Theorem:** Decomposing left/right loading directly in $\mathbb{Q}$ proves exact zero crown moment ($M(L/2) = 0$) and exact quarter-span bending $M(L/4) = +w_{\mathrm{asym}} L^2 / 64 = \mathbf{3645/64\text{ kN}\cdot\text{m}}$ ($\approx 56.953\text{ kN}\cdot\text{m}$) with inter-cassette shear-key demand $V_{\mathrm{key}} = 405/8\text{ kN}$ (`50.625 kN`).
++   - **Must-Fail Control (Un-ribbed `55 mm` Thin Shell):** Symmetric `15/15 kPa` stays centered ($e = 0$), whereas half-span `15/0 kPa` pushes thrust eccentricity to **`285/5552 m` ($\approx 51.33\text{ mm}$)** — exceeding both the middle-third kern (`9.17 mm`) and the entire `55 mm` shell half-depth (`27.5 mm`, **`FAIL`**).
++   - **Pass Control (`380 mm` Ribbed & Braced Cassette):** Eccentricity `51.33 mm` stays strictly inside the `380 mm` middle-third kern (`63.33 mm`, **`PASS`**), and Maxwell–Calladine rank-nullity proves unbraced MEP cutouts carry `4` floppy modes (`shear_energy = 0`) vs. alternating half-density diagonals (`shear_energy = 2`) and full $45^\circ$ octagonal web bracing (`0` floppy modes).
++2. **Part B — Carbon End-Interlock Anchor Pull (`Issue #3`, `700 kN` per Rib End):**
++   - Single `480 kN` dowel falls short of `700 kN` rib demand; uniform `4`-pin load sharing (`175 kN <= 260 kN`) masks Volkersen lead-pin peaking (**`275 kN > 260 kN`**, **`FAIL`**).
++   - End-dense graded `4`-pin spacing (`[1/6, 2/3, 1/6]` of `400 mm` sleeve) drops peak pin load to **`245 kN <= 260 kN`** while holding net rib ligament tear capacity at `720 kN >= 700 kN` (**`PASS`**, zero extra holes).
++   - Over-perforating to `6` pins (`60%` hole ratio) drops net-section tear capacity to `480 kN < 700 kN` (**`FAIL`**).
++
++## Reproduce & Verify
++
++```bash
++cd studies/checkerboard-bracing-and-interlock-audit
++for flags in "-I -B" "-I -O -B" "-I -B -W error"; do
++  python3 $flags funi_floors_bio_audit.py --check funi_floors_bio_certificate.json
++  python3 $flags test_funi_floors_bio_r5.py
++done
++```
+diff --git a/studies/checkerboard-bracing-and-interlock-audit/funi_floors_bio_audit.py b/studies/checkerboard-bracing-and-interlock-audit/funi_floors_bio_audit.py
+new file mode 100644
+index 0000000..e9c8ea1
+--- /dev/null
++++ b/studies/checkerboard-bracing-and-interlock-audit/funi_floors_bio_audit.py
+@@ -0,0 +1,725 @@
++#!/usr/bin/env python3
++"""
++Receiving-Side Exact-Q Asymmetric Half-Span Checkerboard Load (`Issue #1`),
++MEP-Hole Alternating Diagonal Bracing, and Carbon End-Interlock Volkersen Anchor Pull
++(`Issue #3`) Audit for `aska-physical/funi-floors` (`origin/main @ 00eba18ceea0adf6`).
++
++Evidence classification (`aska-physical/dock#8`): MODEL / CHECKER (pure-Q exact algebra;
++NOT a physical bench measurement — per Issue #3, final sleeve length & wedge angle await
++anchor pull-out tests). Zero floats on trust paths. Zero bare `assert`s (`-O` safe).
++"""
++from __future__ import annotations
++
++import argparse
++from fractions import Fraction
++import hashlib
++import hmac
++import json
++from pathlib import Path
++import sys
++from typing import Any
++
++CERT_SCHEMA = "aska-physical.funi-floors.checkerboard-bracing-interlock-audit.v1"
++UPSTREAM_REPO = "aska-physical/funi-floors"
++UPSTREAM_MAIN_SHA = "00eba18ceea0adf69f7dc12ca47d151622faa32a"
++HERE = Path(__file__).resolve().parent
++DEFAULT_CERT_PATH = HERE / "funi_floors_bio_certificate.json"
++
++MAX_JSON_DEPTH = 32
++MAX_JSON_BYTES = 2_000_000
++MAX_INT_DIGITS = 400
++MAX_INT_BITS = 1329
++MAX_SEQ_LEN = 256
++_HEX_LOWER = frozenset("0123456789abcdef")
++_CERT_KEYS = frozenset({"schema", "upstream_repo", "upstream_main_sha", "payload_sha256", "certificate_sha256", "payload"})
++
++
++class FuniBioAuditError(ValueError):
++    """Fail-closed typed error (never stripped under python3 -O)."""
++
++    def __init__(self, code: str, message: str) -> None:
++        self.code = code
++        self.message = message
++        super().__init__(f"{code}: {message}")
++
++
++# ---------------------------------------------------------------------------
++# Strict Input Hardening & Iterative Zero-Float Canonical JSON
++# ---------------------------------------------------------------------------
++
++def require_int(val: Any, label: str = "int", *, lo: int | None = None, hi: int | None = None) -> int:
++    if type(val) is not int:
++        raise FuniBioAuditError("INVALID_INT_TYPE", f"{label} must be strict int")
++    if lo is not None and val < lo:
++        raise FuniBioAuditError("INT_BELOW_MIN", f"{label} below min {lo}")
++    if hi is not None and val > hi:
++        raise FuniBioAuditError("INT_ABOVE_MAX", f"{label} above max {hi}")
++    return val
++
++
++def require_rat(val: Any, label: str = "rational") -> Fraction:
++    if type(val) is Fraction:
++        return val
++    if type(val) is int:
++        return Fraction(val, 1)
++    raise FuniBioAuditError("INVALID_RATIONAL_TYPE", f"{label} must be strict int or Fraction")
++
++
++def require_nonneg_rat(val: Any, label: str = "nonneg_rational") -> Fraction:
++    q = require_rat(val, label)
++    if q < 0:
++        raise FuniBioAuditError("NEGATIVE_RATIONAL", f"{label} must be >= 0")
++    return q
++
++
++def require_pos_rat(val: Any, label: str = "pos_rational") -> Fraction:
++    q = require_rat(val, label)
++    if q <= 0:
++        raise FuniBioAuditError("NON_POSITIVE_RATIONAL", f"{label} must be > 0")
++    return q
++
++
++def require_seq(val: Any, label: str = "seq", *, min_len: int = 1, max_len: int = MAX_SEQ_LEN) -> tuple[Any, ...]:
++    if type(val) not in (list, tuple):
++        raise FuniBioAuditError("INVALID_SEQ_TYPE", f"{label} must be strict list or tuple")
++    n = len(val)
++    if n < min_len:
++        raise FuniBioAuditError("SEQ_TOO_SHORT", f"{label} length {n} < {min_len}")
++    if n > max_len:
++        raise FuniBioAuditError("SEQ_TOO_LONG", f"{label} length {n} > {max_len}")
++    return tuple(val)
++
++
++def fmt_q(q: Fraction) -> str:
++    r = require_rat(q, "q")
++    if r.denominator == 1:
++        return str(r.numerator)
++    return f"{r.numerator}/{r.denominator}"
++
++
++def validate_json_value(obj: Any, *, max_depth: int = MAX_JSON_DEPTH) -> None:
++    """Iterative zero-float, depth-capped, strict-key JSON tree validator (zero recursion)."""
++    limit = require_int(max_depth, "max_depth", lo=1, hi=128)
++    stack: list[tuple[Any, int]] = [(obj, 0)]
++    while stack:
++        cur, depth = stack.pop()
++        if depth > limit:
++            raise FuniBioAuditError("MAX_DEPTH_EXCEEDED", f"JSON nesting exceeds {limit}")
++        t = type(cur)
++        if t is dict:
++            for k, v in cur.items():
++                if type(k) is not str:
++                    raise FuniBioAuditError("NON_STR_KEY", "dict keys must be strict str")
++                stack.append((v, depth + 1))
++        elif t is list:
++            for item in cur:
++                stack.append((item, depth + 1))
++        elif t is int:
++            if cur.bit_length() > MAX_INT_BITS:
++                raise FuniBioAuditError("INT_TOO_LARGE", "integer exceeds bit-length cap")
++        elif t in (str, bool) or cur is None:
++            continue
++        elif t is float:
++            raise FuniBioAuditError("FLOAT_FORBIDDEN", "float values are forbidden")
++        else:
++            raise FuniBioAuditError("UNSUPPORTED_JSON_TYPE", f"unsupported type {t.__name__}")
++
++
++def _reject_float_token(tok: str) -> Any:
++    raise FuniBioAuditError("JSON_FLOAT_FORBIDDEN", f"float literal forbidden: {tok!r}")
++
++
++def _reject_constant_token(tok: str) -> Any:
++    raise FuniBioAuditError("JSON_CONSTANT_FORBIDDEN", f"non-RFC8259 constant forbidden: {tok!r}")
++
++
++def _parse_capped_int_token(tok: str) -> int:
++    digits = tok[1:] if tok.startswith("-") else tok
++    if len(digits) > MAX_INT_DIGITS:
++        raise FuniBioAuditError("INT_DIGIT_LIMIT", f"integer token exceeds {MAX_INT_DIGITS} digits")
++    return int(tok)
++
++
++def _pairs_no_dup(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for k, v in pairs:
++        if k in out:
++            raise FuniBioAuditError("JSON_DUPLICATE_KEY", f"duplicate JSON key: {k!r}")
++        out[k] = v
++    return out
++
++
++def parse_strict_json(text: str) -> Any:
++    if type(text) is not str:
++        raise FuniBioAuditError("INVALID_JSON_INPUT", "JSON input must be strict str")
++    if len(text.encode("utf-8")) > MAX_JSON_BYTES:
++        raise FuniBioAuditError("JSON_TOO_LARGE", "JSON input exceeds byte cap")
++    if not text.strip():
++        raise FuniBioAuditError("EMPTY_JSON", "JSON input must be non-empty")
++    try:
++        parsed = json.loads(
++            text,
++            parse_int=_parse_capped_int_token,
++            parse_float=_reject_float_token,
++            parse_constant=_reject_constant_token,
++            object_pairs_hook=_pairs_no_dup,
++        )
++    except FuniBioAuditError:
++        raise
++    except (ValueError, RecursionError) as exc:
++        raise FuniBioAuditError("JSON_PARSE_ERROR", str(exc)) from exc
++    validate_json_value(parsed)
++    return parsed
++
++
++def canonical_json_bytes(obj: Any) -> bytes:
++    validate_json_value(obj)
++    return json.dumps(
++        obj,
++        sort_keys=True,
++        separators=(",", ":"),
++        ensure_ascii=True,
++        allow_nan=False,
++    ).encode("utf-8")
++
++
++# ---------------------------------------------------------------------------
++# Part A: Exact-Q Half-Span Checkerboard Arch Thrust-Line (`Issue #1`) &
++#         Maxwell-Calladine MEP-Hole Diagonal Bracing (`verify.py:109-110`)
++# ---------------------------------------------------------------------------
++
++def evaluate_checkerboard_arch_q(
++    span_m: Any,
++    width_m: Any,
++    rise_m: Any,
++    q_perm_kPa: Any,
++    q_live_left_kPa: Any,
++    q_live_right_kPa: Any,
++    section_depth_m: Any,
++) -> dict[str, Any]:
++    """
++    Exact-Q 2-hinged parabolic arch equilibrium under arbitrary left/right half-span loading:
++      - Symmetric mean w_avg = width * (q_perm + (q_L + q_R)/2) gives exact funicular thrust
++        H = w_avg * L^2 / (8 * f) with zero moment everywhere.
++      - Antisymmetric checkerboard difference w_asym = width * (q_L - q_R) produces exact
++        quarter-span bending M(L/4) = +w_asym * L^2 / 64, M(3L/4) = -w_asym * L^2 / 64,
++        and thrust-line eccentricity e(L/4) = |M(L/4)| / H vs middle-third kern h / 6.
++    """
++    L = require_pos_rat(span_m, "span_m")
++    w = require_pos_rat(width_m, "width_m")
++    f = require_pos_rat(rise_m, "rise_m")
++    q0 = require_pos_rat(q_perm_kPa, "q_perm_kPa")
++    qL = require_nonneg_rat(q_live_left_kPa, "q_live_left_kPa")
++    qR = require_nonneg_rat(q_live_right_kPa, "q_live_right_kPa")
++    h = require_pos_rat(section_depth_m, "section_depth_m")
++
++    wL = w * (q0 + qL)
++    wR = w * (q0 + qR)
++    w_avg = (wL + wR) / Fraction(2)
++    w_asym = wL - wR
++
++    # Direct statics reactions: R_A = (3*wL + wR)*L / 8, R_B = (wL + 3*wR)*L / 8
++    r_a = (3 * wL + wR) * L / Fraction(8)
++    h_thrust = w_avg * L * L / (Fraction(8) * f)
++
++    # Quarter-span x = L/4: z(L/4) = 3*f/4; M_beam(L/4) = R_A*(L/4) - wL*(L/4)^2/2
++    z_q = Fraction(3, 4) * f
++    m_beam_q = r_a * (L / Fraction(4)) - wL * (L * L) / Fraction(32)
++    m_net_q = m_beam_q - h_thrust * z_q
++    m_formula = w_asym * L * L / Fraction(64)
++
++    # Crown x = L/2: z(L/2) = f; M_beam(L/2) = R_A*(L/2) - wL*(L/2)^2/2
++    m_crown = (r_a * (L / Fraction(2)) - wL * (L * L) / Fraction(8)) - h_thrust * f
++
++    ecc_q = abs(m_net_q) / h_thrust
++    kern_half = h / Fraction(6)
++    half_depth = h / Fraction(2)
++    # Inter-cassette shear key demand across half-span boundary: V_key = |w_asym| * L / 8
++    v_key_kN = abs(w_asym) * L / Fraction(8)
++    return {
++        "H_thrust_kN": fmt_q(h_thrust),
++        "M_quarter_kNm": fmt_q(m_net_q),
++        "M_quarter_closed_form_exact": m_net_q == m_formula,
++        "M_crown_zero_exact": m_crown == 0,
++        "eccentricity_quarter_m": fmt_q(ecc_q),
++        "middle_third_kern_m": fmt_q(kern_half),
++        "section_half_depth_m": fmt_q(half_depth),
++        "inside_middle_third_kern": ecc_q <= kern_half,
++        "inside_physical_section": ecc_q <= half_depth,
++        "inter_cassette_shear_key_demand_kN": fmt_q(v_key_kN),
++    }
++
++
++def _matrix_rank_q(rows: list[list[Fraction]], ncols: int) -> int:
++    mat = [r[:] for r in rows]
++    r = 0
++    nrows = len(mat)
++    for c in range(ncols):
++        piv = -1
++        for i in range(r, nrows):
++            if mat[i][c] != 0:
++                piv = i
++                break
++        if piv < 0:
++            continue
++        if piv != r:
++            mat[r], mat[piv] = mat[piv], mat[r]
++        pv = mat[r][c]
++        nz = [(j, mat[r][j] / pv) for j in range(c, ncols) if mat[r][j] != 0]
++        for j, v in nz:
++            mat[r][j] = v
++        for i in range(r + 1, nrows):
++            if mat[i][c] != 0:
++                f = mat[i][c]
++                row_i = mat[i]
++                for j, v in nz:
++                    row_i[j] -= f * v
++        r += 1
++        if r == nrows:
++            break
++    return r
++
++
++def analyze_mep_web_bracing_q(n_bays: int, pattern: str) -> dict[str, Any]:
++    """
++    Exact-Q Maxwell-Calladine rigidity audit of a 2D ribbed floor web strip (1-row x n_bays
++    cells around MEP duct cutouts) comparing:
++      - 'unbraced': open Vierendeel MEP holes (n_bays floppy shear modes, zero antisymmetric shear energy)
++      - 'alternating_half': Euplectella-style checkerboard every-other-bay 45-deg diagonals
++        (cuts floppy modes in half, blocks global antisymmetric shear)
++      - 'full_octagonal_45': single 45-deg diagonal brace per MEP bay (0 floppy modes, statically determinate)
++      - 'full_x_45': crossed 45-deg X-braces per MEP bay (0 floppy modes, n_bays redundant self-stresses).
++    """
++    nb = require_int(n_bays, "n_bays", lo=2, hi=8)
++    if pattern not in ("unbraced", "alternating_half", "full_octagonal_45", "full_x_45"):
++        raise FuniBioAuditError("UNKNOWN_WEB_PATTERN", f"unknown web pattern: {pattern!r}")
++
++    n_verts = 2 * (nb + 1)
++    ncols = 2 * n_verts
++
++    def vid(row_y: int, col_x: int) -> int:
++        return row_y * (nb + 1) + col_x
++
++    rows: list[list[Fraction]] = []
++    # Bottom & top chord horizontal bars
++    for ry in (0, 1):
++        for cx in range(nb):
++            u, v = vid(ry, cx), vid(ry, cx + 1)
++            row = [Fraction(0)] * ncols
++            row[2 * u] = Fraction(-1)
++            row[2 * v] = Fraction(1)
++            rows.append(row)
++    # Vertical web posts between MEP openings
++    for cx in range(nb + 1):
++        u, v = vid(0, cx), vid(1, cx)
++        row = [Fraction(0)] * ncols
++        row[2 * u + 1] = Fraction(-1)
++        row[2 * v + 1] = Fraction(1)
++        rows.append(row)
++
++    n_diags = 0
++    for cx in range(nb):
++        u00, u10, u01, u11 = vid(0, cx), vid(0, cx + 1), vid(1, cx), vid(1, cx + 1)
++        add_slash = False
++        add_back = False
++        if pattern == "alternating_half" and cx % 2 == 0:
++            add_slash = True
++        elif pattern == "full_octagonal_45":
++            add_slash = True
++        elif pattern == "full_x_45":
++            add_slash = True
++            add_back = True
++        if add_slash:
++            row = [Fraction(0)] * ncols
++            row[2 * u00] = Fraction(-1)
++            row[2 * u00 + 1] = Fraction(-1)
++            row[2 * u11] = Fraction(1)
++            row[2 * u11 + 1] = Fraction(1)
++            rows.append(row)
++            n_diags += 1
++        if add_back:
++            row = [Fraction(0)] * ncols
++            row[2 * u10] = Fraction(1)
++            row[2 * u10 + 1] = Fraction(-1)
++            row[2 * u01] = Fraction(-1)
++            row[2 * u01 + 1] = Fraction(1)
++            rows.append(row)
++            n_diags += 1
++
++    rk = _matrix_rank_q(rows, ncols)
++    internal_dofs = ncols - 3  # 3 planar rigid motions
++    floppy = internal_dofs - rk
++    self_stresses = len(rows) - rk
++
++    # Pure global shear mode u_x(row_y, cx) = row_y, u_y = 0
++    shear_vec: list[Fraction] = []
++    for ry in (0, 1):
++        for _ in range(nb + 1):
++            shear_vec.extend([Fraction(ry), Fraction(0)])
++    shear_energy = sum(
++        (sum((v * shear_vec[j] for j, v in enumerate(row) if v != 0), Fraction(0)) ** 2 for row in rows),
++        Fraction(0),
++    )
++    return {
++        "pattern": pattern,
++        "n_bays": nb,
++        "n_diagonals": n_diags,
++        "rank": rk,
++        "floppy_modes": floppy,
++        "self_stresses": self_stresses,
++        "global_shear_energy": fmt_q(shear_energy),
++        "zero_floppy_gate_pass": floppy == 0,
++    }
++
++
++# ---------------------------------------------------------------------------
++# Part B: Exact-Q Carbon End-Interlock Volkersen Anchor Pull (`Issue #3`)
++# ---------------------------------------------------------------------------
++
++def solve_interlock_volkersen_q(
++    bay_lengths_mm: Any,
++    alpha_total: Any,
++    rib_thrust_kN: Any,
++) -> dict[str, Any]:
++    """
++    Exact-Q symmetric carbon-sleeve-on-carbon-rib discrete Volkersen tridiagonal solver
++    (`r = 1`: -T_{i-1} + (2 + 2*lambda_i) T_i - T_{i+1} = lambda_i * W, T_0 = 0, T_m = W).
++    """
++    bays_raw = require_seq(bay_lengths_mm, "bay_lengths_mm", min_len=1, max_len=32)
++    bays = [require_pos_rat(d, f"bay_lengths_mm[{i}]") for i, d in enumerate(bays_raw)]
++    alpha = require_pos_rat(alpha_total, "alpha_total")
++    w = require_pos_rat(rib_thrust_kN, "rib_thrust_kN")
++    l_sleeve = sum(bays, Fraction(0))
++    lams = [alpha * d / l_sleeve for d in bays]
++    n = len(bays)
++
++    c_p = [Fraction(0)] * n
++    d_p = [Fraction(0)] * n
++    for i in range(n):
++        diag = Fraction(2) + 2 * lams[i]
++        rhs_i = lams[i] * w + (w if i == n - 1 else Fraction(0))
++        if i == 0:
++            c_p[0] = Fraction(-1) / diag
++            d_p[0] = rhs_i / diag
++        else:
++            denom = diag + c_p[i - 1]
++            c_p[i] = Fraction(-1) / denom
++            d_p[i] = (rhs_i + d_p[i - 1]) / denom
++    T = [Fraction(0)] * n
++    T[n - 1] = d_p[n - 1]
++    for i in range(n - 2, -1, -1):
++        T[i] = d_p[i] - c_p[i] * T[i + 1]
++
++    Ts = [Fraction(0)] + T + [w]
++    res_ok = all(
++        (-Ts[i] + (Fraction(2) + 2 * lams[i]) * Ts[i + 1] - Ts[i + 2]) == lams[i] * w
++        for i in range(n)
++    )
++    forces = [Ts[i + 1] - Ts[i] for i in range(n + 1)]
++    return {
++        "n_pins": n + 1,
++        "sleeve_length_mm": l_sleeve,
++        "pin_forces_kN": forces,
++        "peak_pin_force_kN": max(forces),
++        "force_sum_exact": sum(forces, Fraction(0)) == w,
++        "tridiagonal_residual_zero": res_ok,
++    }
++
++
++def evaluate_interlock_gate_q(
++    bay_lengths_mm: Any,
++    *,
++    hole_diam_mm: Any,
++    alpha_total: Any,
++    rib_thrust_kN: Any,
++    pin_capacity_kN: Any,
++    intact_rib_tear_kN: Any,
++) -> dict[str, Any]:
++    """
++    Receiving-side carbon end-interlock pass/fail gate (`Issue #3`, 700 kN per rib end):
++    checks BOTH Volkersen lead-pin bearing/shear capacity AND net-section rib ligament tear.
++    """
++    dh = require_pos_rat(hole_diam_mm, "hole_diam_mm")
++    w = require_pos_rat(rib_thrust_kN, "rib_thrust_kN")
++    f_cap = require_pos_rat(pin_capacity_kN, "pin_capacity_kN")
++    t0 = require_pos_rat(intact_rib_tear_kN, "intact_rib_tear_kN")
++
++    sol = solve_interlock_volkersen_q(bay_lengths_mm, alpha_total, w)
++    m = sol["n_pins"]
++    l_sl = sol["sleeve_length_mm"]
++    unif_pin = w / Fraction(m)
++    peak_pin = sol["peak_pin_force_kN"]
++    lig_frac = Fraction(1) - Fraction(m) * dh / l_sl
++    tear_cap = t0 * lig_frac
++
++    pin_ok = peak_pin <= f_cap
++    tear_ok = tear_cap >= w
++    return {
++        "n_pins": m,
++        "sleeve_length_mm": fmt_q(l_sl),
++        "uniform_pin_load_kN": fmt_q(unif_pin),
++        "peak_pin_load_kN": fmt_q(peak_pin),
++        "pin_capacity_kN": fmt_q(f_cap),
++        "net_ligament_fraction": fmt_q(lig_frac),
++        "net_rib_tear_capacity_kN": fmt_q(tear_cap),
++        "uniform_assumption_passes": unif_pin <= f_cap,
++        "volkersen_pin_gate_passes": pin_ok,
++        "ligament_tear_gate_passes": tear_ok,
++        "receiving_interlock_gate_pass": all((sol["tridiagonal_residual_zero"], sol["force_sum_exact"], pin_ok, tear_ok)),
++    }
++
++
++def build_study_payload() -> dict[str, Any]:
++    """Build deterministic exact-Q receiving-side payload for aska-physical/funi-floors Issues #1 & #3."""
++    # Issue #1: L = 9 m, w = 3 m, f = 285/1000 m, q_perm = 291/100 kPa (1.91 dead + 1.00 SDL), q_live = 15 kPa
++    L_m = Fraction(9)
++    w_m = Fraction(3)
++    f_m = Fraction(285, 1000)
++    q_perm = Fraction(291, 100)
++    q_live = Fraction(15)
++    t_shell_m = Fraction(55, 1000)
++    h_ribbed_m = Fraction(380, 1000)
++
++    sym_shell_pass = evaluate_checkerboard_arch_q(L_m, w_m, f_m, q_perm, q_live, q_live, t_shell_m)
++    asym_unribbed_fail = evaluate_checkerboard_arch_q(L_m, w_m, f_m, q_perm, q_live, Fraction(0), t_shell_m)
++    asym_ribbed_pass = evaluate_checkerboard_arch_q(L_m, w_m, f_m, q_perm, q_live, Fraction(0), h_ribbed_m)
++
++    web_unbraced = analyze_mep_web_bracing_q(4, "unbraced")
++    web_alt_half = analyze_mep_web_bracing_q(4, "alternating_half")
++    web_full_45 = analyze_mep_web_bracing_q(4, "full_octagonal_45")
++    web_full_x = analyze_mep_web_bracing_q(4, "full_x_45")
++
++    # Issue #3: 700 kN per rib end (2,857 kN / 4 ribs); sleeve = 400 mm, d_h = 40 mm, alpha = 4,
++    # pin_cap = 260 kN, intact_rib_tear = 1,200 kN; plus 1-pin 480 kN collar-dowel baseline check
++    single_480_shortfall = Fraction(700) - Fraction(480)
++    interlock_unif_4_fail = evaluate_interlock_gate_q(
++        [Fraction(400, 3)] * 3,
++        hole_diam_mm=Fraction(40),
++        alpha_total=Fraction(4),
++        rib_thrust_kN=Fraction(700),
++        pin_capacity_kN=Fraction(260),
++        intact_rib_tear_kN=Fraction(1200),
++    )
++    interlock_graded_4_pass = evaluate_interlock_gate_q(
++        [Fraction(400, 6), Fraction(800, 3), Fraction(400, 6)],
++        hole_diam_mm=Fraction(40),
++        alpha_total=Fraction(4),
++        rib_thrust_kN=Fraction(700),
++        pin_capacity_kN=Fraction(260),
++        intact_rib_tear_kN=Fraction(1200),
++    )
++    interlock_overperf_6_fail = evaluate_interlock_gate_q(
++        [Fraction(80)] * 5,
++        hole_diam_mm=Fraction(40),
++        alpha_total=Fraction(4),
++        rib_thrust_kN=Fraction(700),
++        pin_capacity_kN=Fraction(260),
++        intact_rib_tear_kN=Fraction(1200),
++    )
++
++    all_passed = all((
++        sym_shell_pass["M_quarter_closed_form_exact"],
++        sym_shell_pass["M_crown_zero_exact"],
++        sym_shell_pass["inside_middle_third_kern"],
++        asym_unribbed_fail["M_quarter_closed_form_exact"],
++        asym_unribbed_fail["M_quarter_kNm"] == "3645/64",
++        asym_unribbed_fail["eccentricity_quarter_m"] == "285/5552",
++        not asym_unribbed_fail["inside_middle_third_kern"],
++        not asym_unribbed_fail["inside_physical_section"],
++        asym_ribbed_pass["inside_middle_third_kern"],
++        asym_ribbed_pass["inside_physical_section"],
++        web_unbraced["floppy_modes"] == 4,
++        web_unbraced["global_shear_energy"] == "0",
++        web_alt_half["floppy_modes"] == 2,
++        web_alt_half["global_shear_energy"] == "2",
++        web_full_45["zero_floppy_gate_pass"],
++        web_full_x["zero_floppy_gate_pass"],
++        single_480_shortfall == Fraction(220),
++        interlock_unif_4_fail["uniform_assumption_passes"],
++        not interlock_unif_4_fail["volkersen_pin_gate_passes"],
++        not interlock_unif_4_fail["receiving_interlock_gate_pass"],
++        interlock_graded_4_pass["peak_pin_load_kN"] == "245",
++        interlock_graded_4_pass["receiving_interlock_gate_pass"],
++        not interlock_overperf_6_fail["ligament_tear_gate_passes"],
++        not interlock_overperf_6_fail["receiving_interlock_gate_pass"],
++    ))
++
++    return {
++        "evidence_label": "model_checker_exact_Q_not_bench_measurement",
++        "upstream_anchors": {
++            "repo": UPSTREAM_REPO,
++            "main_sha": UPSTREAM_MAIN_SHA,
++            "issues_bridged": "Issue #1 (half-span 15/0 kPa checkerboard arch bending), Issue #3 (700 kN/rib carbon end-interlock), verify.py:109-110,280-282",
++        },
++        "part_a_checkerboard_arch_and_mep_bracing": {
++            "symmetric_15_15_unribbed_shell_passes": sym_shell_pass,
++            "asymmetric_15_0_unribbed_55mm_shell_fails": asym_unribbed_fail,
++            "asymmetric_15_0_ribbed_380mm_cassette_passes": asym_ribbed_pass,
++            "mep_web_rigidity_comparison": [web_unbraced, web_alt_half, web_full_45, web_full_x],
++        },
++        "part_b_carbon_end_interlock_issue3": {
++            "single_480kN_dowel_shortfall_kN": fmt_q(single_480_shortfall),
++            "single_480kN_dowel_insufficient_for_700kN_rib": single_480_shortfall == Fraction(220),
++            "uniform_4pin_sleeve_volkersen_fails": interlock_unif_4_fail,
++            "graded_end_dense_4pin_sleeve_passes": interlock_graded_4_pass,
++            "over_perforated_6pin_sleeve_tear_fails": interlock_overperf_6_fail,
++        },
++        "all_passed": all_passed,
++    }
++
++
++# ---------------------------------------------------------------------------
++# Fail-Closed Certificate Builder, Checker & CLI
++# ---------------------------------------------------------------------------
++
++def _require_sha256_hex(val: Any, label: str) -> str:
++    if type(val) is not str:
++        raise FuniBioAuditError("INVALID_DIGEST_TYPE", f"{label} must be strict str")
++    if len(val) != 64:
++        raise FuniBioAuditError("INVALID_DIGEST_LEN", f"{label} must have length 64")
++    if any(ch not in _HEX_LOWER for ch in val):
++        raise FuniBioAuditError("INVALID_DIGEST_HEX", f"{label} must be lowercase hex")
++    return val
++
++
++def _require_no_symlink_path(path: Path) -> None:
++    if path.is_symlink():
++        raise FuniBioAuditError("SYMLINK_FORBIDDEN", f"symlink path forbidden: {path}")
++    for parent in path.parents:
++        if parent.is_symlink():
++            raise FuniBioAuditError("SYMLINK_ANCESTOR_FORBIDDEN", f"symlink ancestor forbidden: {parent}")
++
++
++def build_certificate() -> dict[str, Any]:
++    payload = build_study_payload()
++    payload_sha256 = hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
++    envelope = {
++        "schema": CERT_SCHEMA,
++        "upstream_repo": UPSTREAM_REPO,
++        "upstream_main_sha": UPSTREAM_MAIN_SHA,
++        "payload_sha256": payload_sha256,
++        "payload": payload,
++    }
++    certificate_sha256 = hashlib.sha256(canonical_json_bytes(envelope)).hexdigest()
++    return {
++        "schema": CERT_SCHEMA,
++        "upstream_repo": UPSTREAM_REPO,
++        "upstream_main_sha": UPSTREAM_MAIN_SHA,
++        "payload_sha256": payload_sha256,
++        "certificate_sha256": certificate_sha256,
++        "payload": payload,
++    }
++
++
++def verify_certificate_dict(cert: Any) -> dict[str, Any]:
++    if type(cert) is not dict:
++        raise FuniBioAuditError("CERT_NOT_DICT", "certificate root must be a JSON object")
++    if set(cert.keys()) != _CERT_KEYS:
++        raise FuniBioAuditError("CERT_SCHEMA_KEYS", f"unexpected keys: {sorted(cert.keys())}")
++    if cert["schema"] != CERT_SCHEMA:
++        raise FuniBioAuditError("CERT_SCHEMA_MISMATCH", "schema mismatch")
++    if cert["upstream_repo"] != UPSTREAM_REPO:
++        raise FuniBioAuditError("CERT_REPO_MISMATCH", "upstream_repo mismatch")
++    if cert["upstream_main_sha"] != UPSTREAM_MAIN_SHA:
++        raise FuniBioAuditError("CERT_SHA_MISMATCH", "upstream_main_sha mismatch")
++
++    stored_payload_sha = _require_sha256_hex(cert["payload_sha256"], "payload_sha256")
++    stored_cert_sha = _require_sha256_hex(cert["certificate_sha256"], "certificate_sha256")
++    computed_payload_sha = hashlib.sha256(canonical_json_bytes(cert["payload"])).hexdigest()
++    if not hmac.compare_digest(stored_payload_sha, computed_payload_sha):
++        raise FuniBioAuditError("PAYLOAD_SHA_MISMATCH", "payload_sha256 mismatch")
++
++    envelope = {
++        "schema": cert["schema"],
++        "upstream_repo": cert["upstream_repo"],
++        "upstream_main_sha": cert["upstream_main_sha"],
++        "payload_sha256": stored_payload_sha,
++        "payload": cert["payload"],
++    }
++    computed_cert_sha = hashlib.sha256(canonical_json_bytes(envelope)).hexdigest()
++    if not hmac.compare_digest(stored_cert_sha, computed_cert_sha):
++        raise FuniBioAuditError("CERTIFICATE_SHA_MISMATCH", "certificate_sha256 mismatch")
++
++    expected = build_certificate()
++    if not hmac.compare_digest(computed_payload_sha, expected["payload_sha256"]):
++        raise FuniBioAuditError("RECOMPUTED_PAYLOAD_DRIFT", "payload digest differs from exact recomputation")
++
++    return {
++        "valid": True,
++        "schema": CERT_SCHEMA,
++        "payload_sha256": computed_payload_sha,
++        "certificate_sha256": computed_cert_sha,
++    }
++
++
++def check_certificate_file(path: Path) -> dict[str, Any]:
++    if not isinstance(path, Path):
++        raise FuniBioAuditError("INVALID_PATH_TYPE", "path must be a pathlib.Path")
++    _require_no_symlink_path(path)
++    if not path.is_file():
++        raise FuniBioAuditError("CERT_FILE_NOT_FOUND", f"certificate file not found: {path}")
++    if path.stat().st_size > MAX_JSON_BYTES:
++        raise FuniBioAuditError("CERT_FILE_TOO_LARGE", "certificate file exceeds byte cap")
++    raw = path.read_bytes()
++    if b"\r\n" in raw:
++        raise FuniBioAuditError("CRLF_FORBIDDEN", "CRLF line endings forbidden")
++    try:
++        text = raw.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise FuniBioAuditError("INVALID_UTF8", f"invalid UTF-8: {exc}") from exc
++    parsed = parse_strict_json(text)
++    canonical_raw = canonical_json_bytes(parsed)
++    if raw not in (canonical_raw, canonical_raw + b"\n"):
++        raise FuniBioAuditError("NON_CANONICAL_CERT_BYTES", "certificate file is not canonical JSON")
++    return verify_certificate_dict(parsed)
++
++
++def write_certificate_file(path: Path) -> dict[str, Any]:
++    _require_no_symlink_path(path)
++    cert = build_certificate()
++    raw = canonical_json_bytes(cert) + b"\n"
++    path.parent.mkdir(parents=True, exist_ok=True)
++    path.write_bytes(raw)
++    return check_certificate_file(path)
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description="Exact-Q checkerboard bracing & end-interlock checker for funi-floors")
++    parser.add_argument("--standalone", action="store_true", help="Run full standalone exact verification")
++    parser.add_argument("--json", action="store_true", help="Emit canonical JSON certificate to stdout")
++    parser.add_argument("--write", nargs="?", const=str(DEFAULT_CERT_PATH), help="Write canonical certificate")
++    parser.add_argument("--check", type=str, help="Fail-closed verification of a certificate JSON file")
++    args = parser.parse_args(argv)
++
++    try:
++        if args.check is not None:
++            res = check_certificate_file(Path(args.check))
++            print(
++                f"OK {CERT_SCHEMA} payload_sha256={res['payload_sha256']} "
++                f"certificate_sha256={res['certificate_sha256']}"
++            )
++            return 0
++        if args.write is not None:
++            res = write_certificate_file(Path(args.write))
++            print(
++                f"WROTE {CERT_SCHEMA} payload_sha256={res['payload_sha256']} "
++                f"certificate_sha256={res['certificate_sha256']}"
++            )
++            return 0
++        cert = build_certificate()
++        if args.json:
++            sys.stdout.buffer.write(canonical_json_bytes(cert) + b"\n")
++            return 0
++        print(
++            f"OK {CERT_SCHEMA} payload_sha256={cert['payload_sha256']} "
++            f"certificate_sha256={cert['certificate_sha256']} "
++            f"all_passed={cert['payload']['all_passed']}"
++        )
++        return 0
++    except (FuniBioAuditError, ValueError, RecursionError, OSError) as exc:
++        print(f"REJECT {exc}", file=sys.stderr)
++        return 2
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/studies/checkerboard-bracing-and-interlock-audit/funi_floors_bio_certificate.json b/studies/checkerboard-bracing-and-interlock-audit/funi_floors_bio_certificate.json
+new file mode 100644
+index 0000000..bfad2ad
+--- /dev/null
++++ b/studies/checkerboard-bracing-and-interlock-audit/funi_floors_bio_certificate.json
+@@ -0,0 +1 @@
++{"certificate_sha256":"8b921aa37859d60dade969e0b2db2f940453f7c3bb9daa3f4f67edd040688454","payload":{"all_passed":true,"evidence_label":"model_checker_exact_Q_not_bench_measurement","part_a_checkerboard_arch_and_mep_bracing":{"asymmetric_15_0_ribbed_380mm_cassette_passes":{"H_thrust_kN":"84321/76","M_crown_zero_exact":true,"M_quarter_closed_form_exact":true,"M_quarter_kNm":"3645/64","eccentricity_quarter_m":"285/5552","inside_middle_third_kern":true,"inside_physical_section":true,"inter_cassette_shear_key_demand_kN":"405/8","middle_third_kern_m":"19/300","section_half_depth_m":"19/100"},"asymmetric_15_0_unribbed_55mm_shell_fails":{"H_thrust_kN":"84321/76","M_crown_zero_exact":true,"M_quarter_closed_form_exact":true,"M_quarter_kNm":"3645/64","eccentricity_quarter_m":"285/5552","inside_middle_third_kern":false,"inside_physical_section":false,"inter_cassette_shear_key_demand_kN":"405/8","middle_third_kern_m":"11/1200","section_half_depth_m":"11/400"},"mep_web_rigidity_comparison":[{"floppy_modes":4,"global_shear_energy":"0","n_bays":4,"n_diagonals":0,"pattern":"unbraced","rank":13,"self_stresses":0,"zero_floppy_gate_pass":false},{"floppy_modes":2,"global_shear_energy":"2","n_bays":4,"n_diagonals":2,"pattern":"alternating_half","rank":15,"self_stresses":0,"zero_floppy_gate_pass":false},{"floppy_modes":0,"global_shear_energy":"4","n_bays":4,"n_diagonals":4,"pattern":"full_octagonal_45","rank":17,"self_stresses":0,"zero_floppy_gate_pass":true},{"floppy_modes":0,"global_shear_energy":"8","n_bays":4,"n_diagonals":8,"pattern":"full_x_45","rank":17,"self_stresses":4,"zero_floppy_gate_pass":true}],"symmetric_15_15_unribbed_shell_passes":{"H_thrust_kN":"145071/76","M_crown_zero_exact":true,"M_quarter_closed_form_exact":true,"M_quarter_kNm":"0","eccentricity_quarter_m":"0","inside_middle_third_kern":true,"inside_physical_section":true,"inter_cassette_shear_key_demand_kN":"0","middle_third_kern_m":"11/1200","section_half_depth_m":"11/400"}},"part_b_carbon_end_interlock_issue3":{"graded_end_dense_4pin_sleeve_passes":{"ligament_tear_gate_passes":true,"n_pins":4,"net_ligament_fraction":"3/5","net_rib_tear_capacity_kN":"720","peak_pin_load_kN":"245","pin_capacity_kN":"260","receiving_interlock_gate_pass":true,"sleeve_length_mm":"400","uniform_assumption_passes":true,"uniform_pin_load_kN":"175","volkersen_pin_gate_passes":true},"over_perforated_6pin_sleeve_tear_fails":{"ligament_tear_gate_passes":false,"n_pins":6,"net_ligament_fraction":"2/5","net_rib_tear_capacity_kN":"480","peak_pin_load_kN":"73150/299","pin_capacity_kN":"260","receiving_interlock_gate_pass":false,"sleeve_length_mm":"400","uniform_assumption_passes":true,"uniform_pin_load_kN":"350/3","volkersen_pin_gate_passes":true},"single_480kN_dowel_insufficient_for_700kN_rib":true,"single_480kN_dowel_shortfall_kN":"220","uniform_4pin_sleeve_volkersen_fails":{"ligament_tear_gate_passes":true,"n_pins":4,"net_ligament_fraction":"3/5","net_rib_tear_capacity_kN":"720","peak_pin_load_kN":"275","pin_capacity_kN":"260","receiving_interlock_gate_pass":false,"sleeve_length_mm":"400","uniform_assumption_passes":true,"uniform_pin_load_kN":"175","volkersen_pin_gate_passes":false}},"upstream_anchors":{"issues_bridged":"Issue #1 (half-span 15/0 kPa checkerboard arch bending), Issue #3 (700 kN/rib carbon end-interlock), verify.py:109-110,280-282","main_sha":"00eba18ceea0adf69f7dc12ca47d151622faa32a","repo":"aska-physical/funi-floors"}},"payload_sha256":"0b9e4a6f6792a84918a0089b663891fa4ffc3dbbe3986c672b90e3b4e3661f34","schema":"aska-physical.funi-floors.checkerboard-bracing-interlock-audit.v1","upstream_main_sha":"00eba18ceea0adf69f7dc12ca47d151622faa32a","upstream_repo":"aska-physical/funi-floors"}
+diff --git a/studies/checkerboard-bracing-and-interlock-audit/test_funi_floors_bio_r5.py b/studies/checkerboard-bracing-and-interlock-audit/test_funi_floors_bio_r5.py
+new file mode 100644
+index 0000000..f8d95e1
+--- /dev/null
++++ b/studies/checkerboard-bracing-and-interlock-audit/test_funi_floors_bio_r5.py
+@@ -0,0 +1,348 @@
++#!/usr/bin/env python3
++"""
++Assertion-free R5 unit & mutation-isolation test suite for `funi_floors_bio_audit.py`.
++Zero bare `assert`s (100% `python3 -O` parity).
++"""
++from __future__ import annotations
++
++from collections.abc import Sequence
++from contextlib import redirect_stderr, redirect_stdout
++import copy
++from fractions import Fraction
++import hashlib
++import io
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++
++HERE = Path(__file__).resolve().parent
++if str(HERE) not in sys.path:
++    sys.path.insert(0, str(HERE))
++
++import funi_floors_bio_audit as mod
++
++
++class _LyingSeq(Sequence):
++    def __init__(self, items: list[int]) -> None:
++        self._items = items
++
++    def __len__(self) -> int:
++        return 2
++
++    def __getitem__(self, idx: int) -> int:
++        return self._items[idx]
++
++    def __iter__(self):
++        return iter(self._items)
++
++
++class TestFuniFloorsBioAudit(unittest.TestCase):
++    def test_hardening_primitives_and_json(self) -> None:
++        self.assertEqual(mod.require_int(2, "x", lo=2, hi=4), 2)
++        self.assertEqual(mod.require_int(4, "x", lo=2, hi=4), 4)
++        for bad in (True, False, 1.0, "2", None):
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.require_int(bad, "x")
++            self.assertEqual(cm.exception.code, "INVALID_INT_TYPE")
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.require_int(1, "x", lo=2, hi=4)
++        self.assertEqual(cm.exception.code, "INT_BELOW_MIN")
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.require_int(5, "x", lo=2, hi=4)
++        self.assertEqual(cm.exception.code, "INT_ABOVE_MAX")
++
++        self.assertEqual(mod.require_nonneg_rat(0, "q"), Fraction(0))
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.require_nonneg_rat(Fraction(-1, 2), "q")
++        self.assertEqual(cm.exception.code, "NEGATIVE_RATIONAL")
++        for bad_r in (True, 1.5, "1/2"):
++            with self.assertRaises(mod.FuniBioAuditError):
++                mod.require_rat(bad_r, "r")
++        for nonpos in (0, -1, Fraction(0)):
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.require_pos_rat(nonpos, "p")
++            self.assertEqual(cm.exception.code, "NON_POSITIVE_RATIONAL")
++
++        self.assertEqual(mod.require_seq([1], "s", min_len=1, max_len=2), (1,))
++        self.assertEqual(mod.require_seq((1, 2), "s", min_len=1, max_len=2), (1, 2))
++        for bad_s in (_LyingSeq([1, 2, 3]), "ab", {1: 2}):
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.require_seq(bad_s, "s", min_len=1, max_len=3)
++            self.assertEqual(cm.exception.code, "INVALID_SEQ_TYPE")
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.require_seq([], "s", min_len=1, max_len=2)
++        self.assertEqual(cm.exception.code, "SEQ_TOO_SHORT")
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.require_seq([1, 2, 3], "s", min_len=1, max_len=2)
++        self.assertEqual(cm.exception.code, "SEQ_TOO_LONG")
++        self.assertEqual(mod.fmt_q(Fraction(4, 2)), "2")
++        self.assertEqual(mod.fmt_q(Fraction(3, 4)), "3/4")
++
++        exact_d: object = 0
++        for _ in range(mod.MAX_JSON_DEPTH):
++            exact_d = [exact_d]
++        mod.validate_json_value(exact_d)
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.validate_json_value([exact_d])
++        self.assertEqual(cm.exception.code, "MAX_DEPTH_EXCEEDED")
++        deep_py: object = 1
++        for _ in range(1500):
++            deep_py = [deep_py]
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.canonical_json_bytes(deep_py)
++        self.assertEqual(cm.exception.code, "MAX_DEPTH_EXCEEDED")
++
++        max_bit_ok = (1 << mod.MAX_INT_BITS) - 1
++        mod.validate_json_value({"a": max_bit_ok, "b": -max_bit_ok, "c": True, "d": None, "e": "ok"})
++        for bad_obj, code in (
++            ({1: "a"}, "NON_STR_KEY"),
++            ({"x": 1.0}, "FLOAT_FORBIDDEN"),
++            ({"x": (1, 2)}, "UNSUPPORTED_JSON_TYPE"),
++            ({"x": 1 << mod.MAX_INT_BITS}, "INT_TOO_LARGE"),
++            ({"x": -(1 << mod.MAX_INT_BITS)}, "INT_TOO_LARGE"),
++            ({"x": 10**5000 - 1}, "INT_TOO_LARGE"),
++        ):
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.validate_json_value(bad_obj)
++            self.assertEqual(cm.exception.code, code)
++
++        ok_400 = '{"n":' + ("9" * mod.MAX_INT_DIGITS) + ',"m":-' + ("9" * mod.MAX_INT_DIGITS) + "}"
++        self.assertEqual(mod.parse_strict_json(ok_400)["n"], 10**mod.MAX_INT_DIGITS - 1)
++        for bad_txt, code in (
++            ('{"n":' + ("9" * (mod.MAX_INT_DIGITS + 1)) + "}", "INT_DIGIT_LIMIT"),
++            ('{"n":' + ("9" * 5000) + "}", "INT_DIGIT_LIMIT"),
++            ('{"x":1.0}', "JSON_FLOAT_FORBIDDEN"),
++            ('{"x":NaN}', "JSON_CONSTANT_FORBIDDEN"),
++            ('{"a":1,"a":2}', "JSON_DUPLICATE_KEY"),
++            ("", "EMPTY_JSON"),
++            ("{bad", "JSON_PARSE_ERROR"),
++        ):
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.parse_strict_json(bad_txt)
++            self.assertEqual(cm.exception.code, code)
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.parse_strict_json(b"{}")  # type: ignore[arg-type]
++        self.assertEqual(cm.exception.code, "INVALID_JSON_INPUT")
++        exact_cap = '{"s":"' + ("a" * (mod.MAX_JSON_BYTES - 8)) + '"}'
++        self.assertIn("s", mod.parse_strict_json(exact_cap))
++        over_cap = '{"s":"' + ("a" * (mod.MAX_JSON_BYTES - 7)) + '"}'
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.parse_strict_json(over_cap)
++        self.assertEqual(cm.exception.code, "JSON_TOO_LARGE")
++
++    def test_checkerboard_arch_mep_bracing_and_interlock_controls(self) -> None:
++        payload = mod.build_study_payload()
++        self.assertTrue(payload["all_passed"])
++        pa = payload["part_a_checkerboard_arch_and_mep_bracing"]
++        self.assertFalse(pa["asymmetric_15_0_unribbed_55mm_shell_fails"]["inside_physical_section"])
++        self.assertTrue(pa["asymmetric_15_0_ribbed_380mm_cassette_passes"]["inside_middle_third_kern"])
++        pb = payload["part_b_carbon_end_interlock_issue3"]
++        self.assertFalse(pb["uniform_4pin_sleeve_volkersen_fails"]["receiving_interlock_gate_pass"])
++        self.assertTrue(pb["graded_end_dense_4pin_sleeve_passes"]["receiving_interlock_gate_pass"])
++        self.assertFalse(pb["over_perforated_6pin_sleeve_tear_fails"]["receiving_interlock_gate_pass"])
++
++        # Boundary m = 2 pins exact symmetry + exact equality boundary checks on kern/section/pin/tear gates
++        sol2 = mod.solve_interlock_volkersen_q([Fraction(200)], Fraction(4), Fraction(700))
++        self.assertEqual(sol2["pin_forces_kN"], [Fraction(350), Fraction(350)])
++        self.assertTrue(sol2["tridiagonal_residual_zero"])
++
++        # Exact equality ecc == kern_half and ecc == half_depth
++        ecc_exact = Fraction(285, 5552)
++        at_kern = mod.evaluate_checkerboard_arch_q(
++            Fraction(9), Fraction(3), Fraction(285, 1000), Fraction(291, 100), Fraction(15), Fraction(0), 6 * ecc_exact
++        )
++        self.assertTrue(at_kern["inside_middle_third_kern"])
++        self.assertTrue(at_kern["inside_physical_section"])
++        at_edge = mod.evaluate_checkerboard_arch_q(
++            Fraction(9), Fraction(3), Fraction(285, 1000), Fraction(291, 100), Fraction(15), Fraction(0), 2 * ecc_exact
++        )
++        self.assertFalse(at_edge["inside_middle_third_kern"])
++        self.assertTrue(at_edge["inside_physical_section"])
++
++        # Exact equality peak_pin == pin_capacity (245) & tear_cap == rib_thrust (700) & unif == cap (175)
++        at_cap = mod.evaluate_interlock_gate_q(
++            [Fraction(400, 6), Fraction(800, 3), Fraction(400, 6)],
++            hole_diam_mm=Fraction(40),
++            alpha_total=Fraction(4),
++            rib_thrust_kN=Fraction(700),
++            pin_capacity_kN=Fraction(245),
++            intact_rib_tear_kN=Fraction(3500, 3),
++        )
++        self.assertTrue(at_cap["volkersen_pin_gate_passes"])
++        self.assertTrue(at_cap["ligament_tear_gate_passes"])
++        self.assertTrue(at_cap["receiving_interlock_gate_pass"])
++        at_unif = mod.evaluate_interlock_gate_q(
++            [Fraction(400, 6), Fraction(800, 3), Fraction(400, 6)],
++            hole_diam_mm=Fraction(40),
++            alpha_total=Fraction(4),
++            rib_thrust_kN=Fraction(700),
++            pin_capacity_kN=Fraction(175),
++            intact_rib_tear_kN=Fraction(1200),
++        )
++        self.assertTrue(at_unif["uniform_assumption_passes"])
++        self.assertFalse(at_unif["volkersen_pin_gate_passes"])
++
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.analyze_mep_web_bracing_q(4, "invalid_pat")
++        self.assertEqual(cm.exception.code, "UNKNOWN_WEB_PATTERN")
++
++    def test_certificate_verification_file_io_and_cli(self) -> None:
++        cert = mod.build_certificate()
++        ok = mod.verify_certificate_dict(cert)
++        self.assertTrue(ok["valid"])
++
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.verify_certificate_dict([])
++        self.assertEqual(cm.exception.code, "CERT_NOT_DICT")
++
++        missing = copy.deepcopy(cert)
++        del missing["payload"]
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.verify_certificate_dict(missing)
++        self.assertEqual(cm.exception.code, "CERT_SCHEMA_KEYS")
++
++        for key, bad_val, code in (
++            ("schema", "wrong", "CERT_SCHEMA_MISMATCH"),
++            ("upstream_repo", "wrong", "CERT_REPO_MISMATCH"),
++            ("upstream_main_sha", "0" * 40, "CERT_SHA_MISMATCH"),
++        ):
++            mut = copy.deepcopy(cert)
++            mut[key] = bad_val
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.verify_certificate_dict(mut)
++            self.assertEqual(cm.exception.code, code)
++
++        for field in ("payload_sha256", "certificate_sha256"):
++            for bad_val, code in (
++                (123, "INVALID_DIGEST_TYPE"),
++                ("a" * 63, "INVALID_DIGEST_LEN"),
++                ("G" + "a" * 63, "INVALID_DIGEST_HEX"),
++                ("\u00e9" * 64, "INVALID_DIGEST_HEX"),
++            ):
++                mut = copy.deepcopy(cert)
++                mut[field] = bad_val
++                with self.assertRaises(mod.FuniBioAuditError) as cm:
++                    mod.verify_certificate_dict(mut)
++                self.assertEqual(cm.exception.code, code)
++
++        bad_p = copy.deepcopy(cert)
++        bad_p["payload_sha256"] = ("1" if cert["payload_sha256"][0] == "0" else "0") + cert["payload_sha256"][1:]
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.verify_certificate_dict(bad_p)
++        self.assertEqual(cm.exception.code, "PAYLOAD_SHA_MISMATCH")
++
++        bad_c = copy.deepcopy(cert)
++        bad_c["certificate_sha256"] = ("1" if cert["certificate_sha256"][0] == "0" else "0") + cert["certificate_sha256"][1:]
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.verify_certificate_dict(bad_c)
++        self.assertEqual(cm.exception.code, "CERTIFICATE_SHA_MISMATCH")
++
++        forged = copy.deepcopy(cert)
++        forged["payload"]["part_b_carbon_end_interlock_issue3"]["graded_end_dense_4pin_sleeve_passes"]["n_pins"] = True
++        fpsha = hashlib.sha256(mod.canonical_json_bytes(forged["payload"])).hexdigest()
++        forged["payload_sha256"] = fpsha
++        env = {
++            "schema": forged["schema"],
++            "upstream_repo": forged["upstream_repo"],
++            "upstream_main_sha": forged["upstream_main_sha"],
++            "payload_sha256": fpsha,
++            "payload": forged["payload"],
++        }
++        forged["certificate_sha256"] = hashlib.sha256(mod.canonical_json_bytes(env)).hexdigest()
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.verify_certificate_dict(forged)
++        self.assertEqual(cm.exception.code, "RECOMPUTED_PAYLOAD_DRIFT")
++
++        with self.assertRaises(mod.FuniBioAuditError) as cm:
++            mod.check_certificate_file("bad_type.json")  # type: ignore[arg-type]
++        self.assertEqual(cm.exception.code, "INVALID_PATH_TYPE")
++
++        with tempfile.TemporaryDirectory() as td:
++            root = Path(td)
++            w_path = root / "cert.json"
++            w_out = io.StringIO()
++            with redirect_stdout(w_out):
++                self.assertEqual(mod.main(["--write", str(w_path)]), 0)
++            self.assertIn("WROTE", w_out.getvalue())
++
++            raw_valid = w_path.read_bytes()
++            out_buf = io.BytesIO()
++            fake_out = io.TextIOWrapper(out_buf, encoding="utf-8")
++            with redirect_stdout(fake_out):
++                self.assertEqual(mod.main(["--standalone", "--json"]), 0)
++            fake_out.flush()
++            self.assertEqual(out_buf.getvalue(), raw_valid)
++            self.assertEqual(mod.DEFAULT_CERT_PATH.read_bytes(), raw_valid)
++
++            s_out = io.StringIO()
++            with redirect_stdout(s_out):
++                self.assertEqual(mod.main([]), 0)
++            self.assertIn("OK", s_out.getvalue())
++
++            c_out = io.StringIO()
++            with redirect_stdout(c_out):
++                self.assertEqual(mod.main(["--check", str(w_path)]), 0)
++            self.assertIn("OK", c_out.getvalue())
++
++            link_f = root / "link.json"
++            link_f.symlink_to(w_path)
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.check_certificate_file(link_f)
++            self.assertEqual(cm.exception.code, "SYMLINK_FORBIDDEN")
++
++            rdir = root / "rdir"
++            rdir.mkdir()
++            ldir = root / "ldir"
++            ldir.symlink_to(rdir)
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.check_certificate_file(ldir / "c.json")
++            self.assertEqual(cm.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.check_certificate_file(root / "missing.json")
++            self.assertEqual(cm.exception.code, "CERT_FILE_NOT_FOUND")
++
++            cap_f = root / "cap.json"
++            cap_f.write_bytes(b" " * mod.MAX_JSON_BYTES)
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.check_certificate_file(cap_f)
++            self.assertEqual(cm.exception.code, "EMPTY_JSON")
++
++            big_f = root / "big.json"
++            big_f.write_bytes(b" " * (mod.MAX_JSON_BYTES + 1))
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.check_certificate_file(big_f)
++            self.assertEqual(cm.exception.code, "CERT_FILE_TOO_LARGE")
++
++            crlf_f = root / "crlf.json"
++            crlf_f.write_bytes(raw_valid.rstrip(b"\n") + b"\r\n")
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.check_certificate_file(crlf_f)
++            self.assertEqual(cm.exception.code, "CRLF_FORBIDDEN")
++
++            bad_u8 = root / "u8.json"
++            bad_u8.write_bytes(b"\xff\xfe")
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.check_certificate_file(bad_u8)
++            self.assertEqual(cm.exception.code, "INVALID_UTF8")
++
++            non_canon = root / "nc.json"
++            non_canon.write_bytes(raw_valid + b"\n")
++            with self.assertRaises(mod.FuniBioAuditError) as cm:
++                mod.check_certificate_file(non_canon)
++            self.assertEqual(cm.exception.code, "NON_CANONICAL_CERT_BYTES")
++
++            huge_int = root / "huge.json"
++            huge_int.write_text('{"n":' + ("9" * 5000) + "}\n", encoding="utf-8")
++            deep_f = root / "deep.json"
++            deep_f.write_text("[" * 1500 + "0" + "]" * 1500 + "\n", encoding="utf-8")
++            for p_bad in (huge_int, deep_f, root / "absent.json"):
++                err = io.StringIO()
++                with redirect_stderr(err):
++                    self.assertEqual(mod.main(["--check", str(p_bad)]), 2)
++                self.assertIn("REJECT", err.getvalue())
++
++
++if __name__ == "__main__":
++    unittest.main()

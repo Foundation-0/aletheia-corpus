@@ -1,0 +1,2170 @@
+DS_SC_WARP7_SNAP=/home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh
+
+> build · deepseek-v4.1-flash
+I'll start by exploring the workspace to understand the frozen state and the diff.
+$ cat /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh/WARP7_DELTA.diff 2>/dev/null | head -100
+diff --git a/tests/live_gguf_stdlib.py b/tests/live_gguf_stdlib.py
+new file mode 100644
+index 0000000..03183a0
+--- /dev/null
++++ b/tests/live_gguf_stdlib.py
+@@ -0,0 +1,397 @@
++"""Pure-stdlib GGUF v3 geometry reader, deterministic F16 LoRA writer, and exact certificate builder.
++
++Replaces the optional ``numpy``/``weft`` imports previously required by the live
++Stage 1-4 ``llama-server`` smoke test so ``warp-modeld`` and its entire offline
++and live test suite remain strictly zero-dependency Python 3 standard library.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import json
++import math
++import operator
++from pathlib import Path
++import random
++import struct
++from typing import Any, BinaryIO, Mapping, Sequence
++
++GGUF_MAGIC = b"GGUF"
++GGUF_VERSION = 3
++GGUF_DEFAULT_ALIGNMENT = 32
++_MAX_GGUF_HEADER_COUNT = 100_000
++_MAX_ARRAY_DEPTH = 8
++
++_GGUF_TYPE_UINT8 = 0
++_GGUF_TYPE_INT8 = 1
++_GGUF_TYPE_UINT16 = 2
++_GGUF_TYPE_INT16 = 3
++_GGUF_TYPE_UINT32 = 4
++_GGUF_TYPE_INT32 = 5
++_GGUF_TYPE_FLOAT32 = 6
++_GGUF_TYPE_BOOL = 7
++_GGUF_TYPE_STRING = 8
++_GGUF_TYPE_ARRAY = 9
++_GGUF_TYPE_UINT64 = 10
++_GGUF_TYPE_INT64 = 11
++_GGUF_TYPE_FLOAT64 = 12
++
++_GGUF_SCALAR_FMTS: dict[int, tuple[str, int]] = {
++    _GGUF_TYPE_UINT8: ("<B", 1),
++    _GGUF_TYPE_INT8: ("<b", 1),
++    _GGUF_TYPE_UINT16: ("<H", 2),
++    _GGUF_TYPE_INT16: ("<h", 2),
++    _GGUF_TYPE_UINT32: ("<I", 4),
++    _GGUF_TYPE_INT32: ("<i", 4),
++    _GGUF_TYPE_FLOAT32: ("<f", 4),
++    _GGUF_TYPE_BOOL: ("<?", 1),
++    _GGUF_TYPE_UINT64: ("<Q", 8),
++    _GGUF_TYPE_INT64: ("<q", 8),
++    _GGUF_TYPE_FLOAT64: ("<d", 8),
++}
++
++GGML_TYPE_F16 = 1
++_F16_SHIFT = 24
++_FROB_SHIFT = 4 * _F16_SHIFT
++
++
++def _pack_string(text: str) -> bytes:
++    raw = text.encode("utf-8")
++    return struct.pack("<Q", len(raw)) + raw
++
++
++def _pack_kv(key: str, value: Any) -> bytes:
++    head = _pack_string(key)
++    if type(value) is bool:
++        return head + struct.pack("<I?", _GGUF_TYPE_BOOL, value)
++    if type(value) is int:
++        if 0 <= value <= 0xFFFFFFFF:
++            return head + struct.pack("<II", _GGUF_TYPE_UINT32, value)
++        if 0 <= value <= 0xFFFFFFFFFFFFFFFF:
++            return head + struct.pack("<IQ", _GGUF_TYPE_UINT64, value)
++        raise ValueError(f"unsupported GGUF integer metadata value for {key!r}")
++    if type(value) is float:
++        if not math.isfinite(value):
++            raise ValueError(f"non-finite GGUF float metadata value for {key!r}")
++        return head + struct.pack("<If", _GGUF_TYPE_FLOAT32, value)
++    if type(value) is str:
++        return head + struct.pack("<I", _GGUF_TYPE_STRING) + _pack_string(value)
++    raise TypeError(f"unsupported GGUF metadata type for {key!r}: {type(value).__name__}")
++
++
++def _align_up(offset: int, alignment: int = GGUF_DEFAULT_ALIGNMENT) -> int:
++    rem = offset % alignment
++    return offset if rem == 0 else offset + (alignment - rem)
++
++
++def _read_exact(fh: BinaryIO, nbytes: int, label: str) -> bytes:
++    data = fh.read(nbytes)
++    if len(data) != nbytes:
++        raise ValueError(f"truncated GGUF stream while reading {label}")
++    return data
++
++
++def _read_gguf_str(fh: BinaryIO, file_size: int) -> str:
+$ ls -la /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh
+total 104
+dr-xr-xr-x 1 shahid shahid   206 Nov 22 15:38 .
+drwx------ 1 shahid shahid   234 Nov 22 15:38 ..
+-r--r--r-- 1 shahid shahid 14321 Nov 22 14:59 ARCHITECTURE.md
+dr-xr-xr-x 1 shahid shahid    54 Nov 22 14:59 blueprints
+-r--r--r-- 1 shahid shahid   154 Nov 22 14:59 .gitignore
+-r--r--r-- 1 shahid shahid  9820 Nov 22 14:59 LICENSE
+-r--r--r-- 1 shahid shahid  5459 Nov 22 14:59 PLAN.md
+-r--r--r-- 1 shahid shahid   449 Nov 22 14:59 pyproject.toml
+-r--r--r-- 1 shahid shahid  7355 Nov 22 14:59 README.md
+dr-xr-xr-x 1 shahid shahid   148 Nov 22 14:59 schemas
+dr-xr-xr-x 1 shahid shahid    22 Nov 22 14:59 src
+dr-xr-xr-x 1 shahid shahid   642 Nov 22 15:05 tests
+-r--r--r-- 1 shahid shahid 49845 Nov 22 15:38 WARP7_DELTA.diff
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh && ls -la tests src && find . -type f | sort
+src:
+total 0
+dr-xr-xr-x 1 shahid shahid  22 Nov 22 14:59 .
+dr-xr-xr-x 1 shahid shahid 206 Nov 22 15:38 ..
+dr-xr-xr-x 1 shahid shahid 242 Nov 22 14:59 warp_modeld
+
+tests:
+total 228
+dr-xr-xr-x 1 shahid shahid   642 Nov 22 15:05 .
+dr-xr-xr-x 1 shahid shahid   206 Nov 22 15:38 ..
+-r--r--r-- 1 shahid shahid  6058 Nov 22 14:59 helpers.py
+-r--r--r-- 1 shahid shahid    52 Nov 22 14:59 __init__.py
+-r--r--r-- 1 shahid shahid 15881 Nov 22 15:01 live_gguf_stdlib.py
+-r--r--r-- 1 shahid shahid 20073 Nov 22 14:59 mock_llama_server.py
+-r--r--r-- 1 shahid shahid  8243 Nov 22 14:59 test_blueprints.py
+-r--r--r-- 1 shahid shahid 13578 Nov 22 14:59 test_end_to_end_daemon.py
+-r--r--r-- 1 shahid shahid 18781 Nov 22 14:59 test_lattice_state_isolation.py
+-r--r--r-- 1 shahid shahid 20949 Nov 22 15:03 test_live_llama_smoke.py
+-r--r--r-- 1 shahid shahid  7257 Nov 22 14:59 test_stage1_fingerprint.py
+-r--r--r-- 1 shahid shahid 12917 Nov 22 14:59 test_stage2_certificate.py
+-r--r--r-- 1 shahid shahid 22241 Nov 22 14:59 test_stage3_canary.py
+-r--r--r-- 1 shahid shahid 12390 Nov 22 14:59 test_stage4_rollback_ledger.py
+-r--r--r-- 1 shahid shahid 20415 Nov 22 14:59 test_weft_zone_alignment.py
+-r--r--r-- 1 shahid shahid 23912 Nov 22 15:20 test_zero_dependency_live_path.py
+./ARCHITECTURE.md
+./blueprints/mkosi/harden-image-modes.sh
+./blueprints/mkosi/mkosi.conf
+./blueprints/mkosi/mkosi.postinst
+./blueprints/mkosi/mkosi.profiles/client-omarchy/mkosi.conf
+./blueprints/mkosi/mkosi.profiles/compute-rtx3080/mkosi.conf
+./blueprints/mkosi/mkosi.profiles/vmtest/mkosi.conf
+./blueprints/recovery/warp-recovery.sh
+./blueprints/sandbox/landlock-policy.json
+./blueprints/sandbox/seccomp-tool-filter.json
+./blueprints/sandbox/warp-sandbox-exec.sh
+./blueprints/systemd/warp-llama-server.service
+./blueprints/systemd/warp-modeld.service
+./blueprints/systemd/warp-recovery-checkpoint.service
+./.gitignore
+./LICENSE
+./PLAN.md
+./pyproject.toml
+./README.md
+./schemas/adapter-bundle.schema.json
+./schemas/modeld-config.example.json
+./schemas/verifier-canaries.json
+./src/warp_modeld/canary.py
+./src/warp_modeld/certificate.py
+./src/warp_modeld/cli.py
+./src/warp_modeld/errors.py
+./src/warp_modeld/fingerprint.py
+./src/warp_modeld/__init__.py
+./src/warp_modeld/ledger.py
+./src/warp_modeld/llama_client.py
+./src/warp_modeld/server.py
+./src/warp_modeld/state_banks.py
+./src/warp_modeld/verifier.py
+./tests/helpers.py
+./tests/__init__.py
+./tests/live_gguf_stdlib.py
+./tests/mock_llama_server.py
+./tests/test_blueprints.py
+./tests/test_end_to_end_daemon.py
+./tests/test_lattice_state_isolation.py
+./tests/test_live_llama_smoke.py
+./tests/test_stage1_fingerprint.py
+./tests/test_stage2_certificate.py
+./tests/test_stage3_canary.py
+./tests/test_stage4_rollback_ledger.py
+./tests/test_weft_zone_alignment.py
+./tests/test_zero_dependency_live_path.py
+./WARP7_DELTA.diff
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh && grep -c '' WARP7_DELTA.diff && grep '^diff --git' WARP7_DELTA.diff
+1048
+diff --git a/tests/live_gguf_stdlib.py b/tests/live_gguf_stdlib.py
+diff --git a/tests/test_live_llama_smoke.py b/tests/test_live_llama_smoke.py
+diff --git a/tests/test_zero_dependency_live_path.py b/tests/test_zero_dependency_live_path.py
+> build · deepseek-v4.1-flash
+→ Read tests/live_gguf_stdlib.py 
+> build · deepseek-v4.1-flash
+→ Read tests/test_zero_dependency_live_path.py 
+> build · deepseek-v4.1-flash
+→ Read tests/test_live_llama_smoke.py 
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh && grep -n '^\(diff --git\|new file\|index \|--- a/\|+++ b/\|@@\)' WARP7_DELTA.diff
+1:diff --git a/tests/live_gguf_stdlib.py b/tests/live_gguf_stdlib.py
+2:new file mode 100644
+3:index 0000000..03183a0
+5:+++ b/tests/live_gguf_stdlib.py
+6:@@ -0,0 +1,397 @@
+404:diff --git a/tests/test_live_llama_smoke.py b/tests/test_live_llama_smoke.py
+405:index 6d07bfc..c7d7fe6 100644
+406:--- a/tests/test_live_llama_smoke.py
+407:+++ b/tests/test_live_llama_smoke.py
+408:@@ -8,9 +8,9 @@ To run the binary flag probe against an installed `llama-server`:
+421:@@ -22,12 +22,17 @@ from pathlib import Path
+440:@@ -86,7 +91,6 @@ def _live_full_stack_enabled() -> bool:
+448:@@ -128,62 +132,33 @@ class TestLiveLlamaSmoke(unittest.TestCase):
+522:@@ -192,24 +167,24 @@ class TestLiveLlamaSmoke(unittest.TestCase):
+553:@@ -218,7 +193,7 @@ class TestLiveLlamaSmoke(unittest.TestCase):
+562:@@ -321,7 +296,7 @@ class TestLiveLlamaSmoke(unittest.TestCase):
+571:@@ -347,13 +322,12 @@ class TestLiveLlamaSmoke(unittest.TestCase):
+586:diff --git a/tests/test_zero_dependency_live_path.py b/tests/test_zero_dependency_live_path.py
+587:new file mode 100644
+588:index 0000000..977e908
+590:+++ b/tests/test_zero_dependency_live_path.py
+591:@@ -0,0 +1,457 @@
+> build · deepseek-v4.1-flash
+→ Read WARP7_DELTA.diff [offset=404, limit=190]
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh && grep -rn "numpy\|weft" --include='*.py' src tests | head -60; echo '--- pyproject'; cat pyproject.toml
+src/warp_modeld/certificate.py:180:    def from_weft_dict(
+src/warp_modeld/certificate.py:187:        expected_weft_sha256: str | None = None,
+src/warp_modeld/certificate.py:189:        """Ingest an L2 weft FixedRadixCertificate dict natively without float coercion.
+src/warp_modeld/certificate.py:194:        weft digest parity when `expected_weft_sha256` is provided.
+src/warp_modeld/certificate.py:197:            raise CertificateError("weft certificate must be a mapping")
+src/warp_modeld/certificate.py:211:                raise CertificateError(f"missing weft certificate field: '{key}'")
+src/warp_modeld/certificate.py:228:            raise CertificateError("weft certificate factor_digest must be a 64-char lowercase hex digest")
+src/warp_modeld/certificate.py:230:            raise CertificateError("weft certificate quant_dtype must be a non-empty string")
+src/warp_modeld/certificate.py:234:                f"inconsistent weft certificate for {adapter_id}: "
+src/warp_modeld/certificate.py:238:        weft_canonical = {
+src/warp_modeld/certificate.py:248:        weft_sha = _canonical_sha256(weft_canonical)
+src/warp_modeld/certificate.py:249:        if expected_weft_sha256 is not None:
+src/warp_modeld/certificate.py:250:            if not isinstance(expected_weft_sha256, str) or not SHA256_RE.match(expected_weft_sha256):
+src/warp_modeld/certificate.py:251:                raise CertificateError("expected_weft_sha256 must be a 64-char lowercase hex digest")
+src/warp_modeld/certificate.py:252:            if not hmac.compare_digest(weft_sha, expected_weft_sha256):
+src/warp_modeld/certificate.py:254:                    f"weft certificate digest mismatch for {adapter_id}: "
+src/warp_modeld/certificate.py:255:                    f"computed {weft_sha}, expected {expected_weft_sha256}"
+src/warp_modeld/fingerprint.py:27:WEFT_BINDING_SCHEMA = "weft-binding/v0.1"
+src/warp_modeld/fingerprint.py:234:    def from_weft_binding(cls, weft_manifest: Mapping[str, Any], *, model_id: str) -> CheckpointFingerprint:
+src/warp_modeld/fingerprint.py:235:        """Build a CheckpointFingerprint natively from an L2 weft BindingManifest dict."""
+src/warp_modeld/fingerprint.py:236:        if not isinstance(weft_manifest, Mapping):
+src/warp_modeld/fingerprint.py:237:            raise CheckpointMismatchError("weft_manifest must be a mapping")
+src/warp_modeld/fingerprint.py:238:        schema = weft_manifest.get("schema")
+src/warp_modeld/fingerprint.py:241:                f"unsupported weft binding schema {schema!r} (expected {WEFT_BINDING_SCHEMA!r})"
+src/warp_modeld/fingerprint.py:244:        if "layout_sha256" not in weft_manifest or "checkpoint_fingerprint" not in weft_manifest:
+src/warp_modeld/fingerprint.py:245:            raise CheckpointMismatchError("weft_manifest missing layout_sha256 or checkpoint_fingerprint")
+src/warp_modeld/fingerprint.py:247:        raw_cfg = weft_manifest.get("config_hashes")
+src/warp_modeld/fingerprint.py:248:        raw_tok = weft_manifest.get("tokenizer_hashes")
+src/warp_modeld/fingerprint.py:250:            raise CheckpointMismatchError("weft_manifest config_hashes and tokenizer_hashes must be mappings")
+src/warp_modeld/fingerprint.py:267:            weft_manifest["checkpoint_fingerprint"],
+src/warp_modeld/fingerprint.py:273:            layout_sha256=weft_manifest["layout_sha256"],
+src/warp_modeld/fingerprint.py:526:    def from_weft_binding(
+src/warp_modeld/fingerprint.py:528:        weft_manifest: Mapping[str, Any],
+src/warp_modeld/fingerprint.py:529:        weft_certificate: Mapping[str, Any],
+src/warp_modeld/fingerprint.py:543:        """Construct a verified AdapterBundle directly from L2 weft BindingManifest + certificate."""
+src/warp_modeld/fingerprint.py:546:        if not isinstance(weft_manifest, Mapping):
+src/warp_modeld/fingerprint.py:547:            raise CheckpointMismatchError("weft_manifest must be a mapping")
+src/warp_modeld/fingerprint.py:548:        if not isinstance(weft_certificate, Mapping):
+src/warp_modeld/fingerprint.py:549:            raise CheckpointMismatchError("weft_certificate must be a mapping")
+src/warp_modeld/fingerprint.py:551:        reject_adapter_supplied_canaries(dict(weft_manifest), path="weft_manifest")
+src/warp_modeld/fingerprint.py:552:        reject_adapter_supplied_canaries(dict(weft_certificate), path="weft_certificate")
+src/warp_modeld/fingerprint.py:554:        adapter_class = weft_manifest.get("adapter_class")
+src/warp_modeld/fingerprint.py:556:            raise CheckpointMismatchError(f"unknown weft adapter_class: {adapter_class!r}")
+src/warp_modeld/fingerprint.py:558:            recipe = weft_manifest.get("derivation_recipe")
+src/warp_modeld/fingerprint.py:561:                    "Hard Veto 1: class1_rederivable weft manifest requires a non-empty derivation_recipe"
+src/warp_modeld/fingerprint.py:564:        # Verify internal weft runtime_flags match weft runtime_flags_sha256 (fail closed on internal tamper).
+src/warp_modeld/fingerprint.py:565:        if "runtime_flags" in weft_manifest and "runtime_flags_sha256" in weft_manifest:
+src/warp_modeld/fingerprint.py:566:            wf_flags = weft_manifest["runtime_flags"]
+src/warp_modeld/fingerprint.py:568:                weft_manifest["runtime_flags_sha256"],
+src/warp_modeld/fingerprint.py:569:                "weft_manifest.runtime_flags_sha256",
+src/warp_modeld/fingerprint.py:574:                    "weft_manifest runtime_flags does not match its declared runtime_flags_sha256"
+src/warp_modeld/fingerprint.py:577:        checkpoint = CheckpointFingerprint.from_weft_binding(weft_manifest, model_id=model_id)
+src/warp_modeld/fingerprint.py:579:        expected_cert_sha = weft_manifest.get("certificate_sha256")
+src/warp_modeld/fingerprint.py:581:            raise CheckpointMismatchError("weft_manifest missing certificate_sha256")
+src/warp_modeld/fingerprint.py:583:            weft_manifest.get("factor_digest", ""),
+src/warp_modeld/fingerprint.py:584:            "weft_manifest.factor_digest",
+src/warp_modeld/fingerprint.py:588:        cert = FixedRadixCertificate.from_weft_dict(
+src/warp_modeld/fingerprint.py:589:            weft_certificate,
+src/warp_modeld/fingerprint.py:593:            expected_weft_sha256=expected_cert_sha,
+src/warp_modeld/fingerprint.py:595:        if not hmac.compare_digest(str(weft_certificate["factor_digest"]), expected_factor_digest):
+--- pyproject
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "warp-modeld"
+version = "0.1.0"
+description = "L3 zero-trust inference gatekeeper and fail-closed adapter load verifier for siliconcordat/warp"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+warp-modeld = "warp_modeld.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh && python3 -V && which python3 && python3 -c 'import numpy' 2>&1 | tail -2; python3 -c 'import weft' 2>&1 | tail -2
+Python 3.14.8
+/usr/bin/python3
+    import weft
+ModuleNotFoundError: No module named 'weft'
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh && grep -rn '^\(import\|from\) ' tests/*.py | sed 's/^/  /' | head -80
+tests/helpers.py:3:from __future__ import annotations
+  tests/helpers.py:5:import hashlib
+  tests/helpers.py:6:from pathlib import Path
+  tests/helpers.py:7:from typing import Any
+  tests/helpers.py:9:from warp_modeld.canary import CanarySuite
+  tests/helpers.py:10:from warp_modeld.certificate import CertificateBounds, FixedRadixCertificate, RationalBound
+  tests/helpers.py:11:from warp_modeld.fingerprint import CheckpointFingerprint, Plane1Lineage, RuntimeFlags
+  tests/helpers.py:12:from warp_modeld.ledger import HmacSha256Signer, SignedLedger
+  tests/helpers.py:13:from warp_modeld.llama_client import LlamaServerClient
+  tests/helpers.py:14:from warp_modeld.verifier import WarpModeld
+  tests/live_gguf_stdlib.py:8:from __future__ import annotations
+  tests/live_gguf_stdlib.py:10:import hashlib
+  tests/live_gguf_stdlib.py:11:import json
+  tests/live_gguf_stdlib.py:12:import math
+  tests/live_gguf_stdlib.py:13:import operator
+  tests/live_gguf_stdlib.py:14:from pathlib import Path
+  tests/live_gguf_stdlib.py:15:import random
+  tests/live_gguf_stdlib.py:16:import struct
+  tests/live_gguf_stdlib.py:17:from typing import Any, BinaryIO, Mapping, Sequence
+  tests/mock_llama_server.py:13:from __future__ import annotations
+  tests/mock_llama_server.py:15:from dataclasses import dataclass, field
+  tests/mock_llama_server.py:16:from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+  tests/mock_llama_server.py:17:import json
+  tests/mock_llama_server.py:18:import threading
+  tests/mock_llama_server.py:19:from typing import Any
+  tests/mock_llama_server.py:20:import urllib.parse
+  tests/test_blueprints.py:3:from __future__ import annotations
+  tests/test_blueprints.py:5:import json
+  tests/test_blueprints.py:6:import os
+  tests/test_blueprints.py:7:from pathlib import Path
+  tests/test_blueprints.py:8:import subprocess
+  tests/test_blueprints.py:9:import tempfile
+  tests/test_blueprints.py:10:import unittest
+  tests/test_blueprints.py:12:from warp_modeld.canary import CanarySuite
+  tests/test_blueprints.py:14:from tests.helpers import REPO_ROOT
+  tests/test_end_to_end_daemon.py:3:from __future__ import annotations
+  tests/test_end_to_end_daemon.py:5:import json
+  tests/test_end_to_end_daemon.py:6:import os
+  tests/test_end_to_end_daemon.py:7:from pathlib import Path
+  tests/test_end_to_end_daemon.py:8:import signal
+  tests/test_end_to_end_daemon.py:9:import socket
+  tests/test_end_to_end_daemon.py:10:import subprocess
+  tests/test_end_to_end_daemon.py:11:import sys
+  tests/test_end_to_end_daemon.py:12:import tempfile
+  tests/test_end_to_end_daemon.py:13:import time
+  tests/test_end_to_end_daemon.py:14:import unittest
+  tests/test_end_to_end_daemon.py:16:from warp_modeld.server import WarpUnixRpcClient, WarpUnixRpcServer
+  tests/test_end_to_end_daemon.py:18:from tests.helpers import (
+  tests/test_end_to_end_daemon.py:29:from tests.mock_llama_server import MockLlamaServer
+  tests/test_lattice_state_isolation.py:3:from __future__ import annotations
+  tests/test_lattice_state_isolation.py:5:from pathlib import Path
+  tests/test_lattice_state_isolation.py:6:import tempfile
+  tests/test_lattice_state_isolation.py:7:import unittest
+  tests/test_lattice_state_isolation.py:9:from warp_modeld.canary import CanarySuite
+  tests/test_lattice_state_isolation.py:10:from warp_modeld.errors import (
+  tests/test_lattice_state_isolation.py:15:from warp_modeld.fingerprint import (
+  tests/test_lattice_state_isolation.py:20:from warp_modeld.ledger import HmacSha256Signer, LedgerVerifier, SignedLedger
+  tests/test_lattice_state_isolation.py:21:from warp_modeld.llama_client import LlamaServerClient
+  tests/test_lattice_state_isolation.py:22:from warp_modeld.server import WarpUnixRpcClient, WarpUnixRpcServer
+  tests/test_lattice_state_isolation.py:23:from warp_modeld.state_banks import STATE_BANK_KV, STATE_BANK_LATTICE, STATE_BANK_SSM
+  tests/test_lattice_state_isolation.py:24:from warp_modeld.verifier import WarpModeld
+  tests/test_lattice_state_isolation.py:26:from tests.helpers import (
+  tests/test_lattice_state_isolation.py:34:from tests.mock_llama_server import MockLlamaServer
+  tests/test_live_llama_smoke.py:16:from __future__ import annotations
+  tests/test_live_llama_smoke.py:18:import hashlib
+  tests/test_live_llama_smoke.py:19:import json
+  tests/test_live_llama_smoke.py:20:import os
+  tests/test_live_llama_smoke.py:21:from pathlib import Path
+  tests/test_live_llama_smoke.py:22:import shutil
+  tests/test_live_llama_smoke.py:23:import socket
+  tests/test_live_llama_smoke.py:24:import subprocess
+  tests/test_live_llama_smoke.py:25:import tempfile
+  tests/test_live_llama_smoke.py:26:import time
+  tests/test_live_llama_smoke.py:27:import unittest
+  tests/test_live_llama_smoke.py:28:import urllib.request
+  tests/test_live_llama_smoke.py:30:from tests.live_gguf_stdlib import (
+  tests/test_live_llama_smoke.py:36:from warp_modeld.canary import CanarySuite
+  tests/test_live_llama_smoke.py:37:from warp_modeld.certificate import CertificateBounds, FixedRadixCertificate, RationalBound
+  tests/test_live_llama_smoke.py:38:from warp_modeld.fingerprint import (
+  tests/test_live_llama_smoke.py:46:from warp_modeld.ledger import HmacSha256Signer, LedgerVerifier, SignedLedger
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh && echo '=== src imports ==='; grep -rn '^\(import\|from\) ' src/warp_modeld/*.py | sort -t: -k3; echo '=== bare asserts src ==='; grep -rn '^\s*assert\b' src tests | head -50; echo '=== ALL assert count ==='; grep -rn '\bassert\b' src/*/*.py | wc -l
+=== src imports ===
+src/warp_modeld/__init__.py:3:from .canary import CanaryConfigError, CanaryResult, CanaryRunner, CanarySuite, reject_adapter_supplied_canaries
+src/warp_modeld/verifier.py:12:from .canary import CanaryResult, CanaryRunner, CanarySuite, reject_adapter_supplied_canaries
+src/warp_modeld/cli.py:13:from .canary import CanarySuite
+src/warp_modeld/__init__.py:4:from .certificate import (
+src/warp_modeld/verifier.py:13:from .certificate import (
+src/warp_modeld/cli.py:14:from .certificate import CertificateBounds, FixedRadixCertificate, verify_division_free
+src/warp_modeld/fingerprint.py:13:from .certificate import FixedRadixCertificate
+src/warp_modeld/canary.py:5:from concurrent.futures import ThreadPoolExecutor
+src/warp_modeld/verifier.py:5:from concurrent.futures import ThreadPoolExecutor
+src/warp_modeld/canary.py:6:from dataclasses import dataclass
+src/warp_modeld/certificate.py:5:from dataclasses import dataclass
+src/warp_modeld/fingerprint.py:5:from dataclasses import dataclass
+src/warp_modeld/ledger.py:5:from dataclasses import dataclass
+src/warp_modeld/state_banks.py:13:from dataclasses import dataclass
+src/warp_modeld/verifier.py:6:from dataclasses import dataclass
+src/warp_modeld/llama_client.py:5:from dataclasses import dataclass, field
+src/warp_modeld/ledger.py:6:from datetime import datetime, timezone
+src/warp_modeld/fingerprint.py:14:from .errors import (
+src/warp_modeld/__init__.py:12:from .errors import (
+src/warp_modeld/verifier.py:19:from .errors import (
+src/warp_modeld/canary.py:18:from .errors import CanaryFailedError, ForgedCanaryError, WarpError
+src/warp_modeld/certificate.py:14:from .errors import CertificateError
+src/warp_modeld/ledger.py:14:from .errors import LedgerTamperError
+src/warp_modeld/cli.py:15:from .errors import WarpError
+src/warp_modeld/llama_client.py:14:from .errors import WarpError
+src/warp_modeld/server.py:14:from .errors import WarpError
+src/warp_modeld/__init__.py:28:from .fingerprint import (
+src/warp_modeld/verifier.py:27:from .fingerprint import (
+src/warp_modeld/canary.py:19:from .fingerprint import AdapterBundle
+src/warp_modeld/cli.py:16:from .fingerprint import CheckpointFingerprint, Plane1Lineage, RuntimeFlags
+src/warp_modeld/server.py:15:from .fingerprint import Plane1Lineage
+src/warp_modeld/canary.py:3:from __future__ import annotations
+src/warp_modeld/certificate.py:3:from __future__ import annotations
+src/warp_modeld/cli.py:3:from __future__ import annotations
+src/warp_modeld/errors.py:3:from __future__ import annotations
+src/warp_modeld/fingerprint.py:3:from __future__ import annotations
+src/warp_modeld/ledger.py:3:from __future__ import annotations
+src/warp_modeld/llama_client.py:3:from __future__ import annotations
+src/warp_modeld/server.py:3:from __future__ import annotations
+src/warp_modeld/state_banks.py:11:from __future__ import annotations
+src/warp_modeld/verifier.py:3:from __future__ import annotations
+src/warp_modeld/__init__.py:39:from .ledger import HmacSha256Signer, LedgerReceipt, LedgerVerifier, SignedLedger, repair_ledger
+src/warp_modeld/cli.py:17:from .ledger import HmacSha256Signer, LedgerVerifier, SignedLedger, repair_ledger
+src/warp_modeld/verifier.py:38:from .ledger import LedgerReceipt, SignedLedger
+src/warp_modeld/__init__.py:40:from .llama_client import (
+src/warp_modeld/canary.py:20:from .llama_client import LlamaClientError, LlamaServerClient
+src/warp_modeld/verifier.py:39:from .llama_client import LlamaClientError, LlamaServerClient
+src/warp_modeld/cli.py:18:from .llama_client import LlamaServerClient, probe_llama_server_binary
+src/warp_modeld/canary.py:11:from pathlib import Path
+src/warp_modeld/cli.py:7:from pathlib import Path
+src/warp_modeld/fingerprint.py:9:from pathlib import Path
+src/warp_modeld/ledger.py:11:from pathlib import Path
+src/warp_modeld/server.py:8:from pathlib import Path
+src/warp_modeld/__init__.py:49:from .server import loads_strict_json
+src/warp_modeld/cli.py:19:from .server import WarpUnixRpcServer
+src/warp_modeld/__init__.py:50:from .state_banks import (
+src/warp_modeld/verifier.py:40:from .state_banks import BankFlushReceipt, STATE_BANK_KV, STATE_BANK_LATTICE, STATE_BANK_SSM
+src/warp_modeld/fingerprint.py:21:from .state_banks import STATE_BANK_KV, STATE_BANK_LATTICE, STATE_BANK_SSM
+src/warp_modeld/llama_client.py:15:from .state_banks import STATE_BANK_KV, STATE_BANK_LATTICE, STATE_BANK_SSM, StateBankStatus
+src/warp_modeld/server.py:12:from typing import Any
+src/warp_modeld/state_banks.py:14:from typing import Any
+src/warp_modeld/fingerprint.py:11:from typing import Any, Mapping
+src/warp_modeld/certificate.py:12:from typing import Any, Mapping, Sequence
+src/warp_modeld/verifier.py:10:from typing import Any, Mapping, Sequence
+src/warp_modeld/ledger.py:12:from typing import Any, Protocol, Sequence
+src/warp_modeld/canary.py:16:from typing import Any, Sequence
+src/warp_modeld/llama_client.py:9:from typing import Any, Sequence
+src/warp_modeld/cli.py:11:from typing import Sequence
+src/warp_modeld/__init__.py:58:from .verifier import MountResult, RollbackResult, WarpModeld
+src/warp_modeld/cli.py:20:from .verifier import WarpModeld
+src/warp_modeld/server.py:16:from .verifier import WarpModeld
+src/warp_modeld/cli.py:5:import argparse
+src/warp_modeld/canary.py:7:import hashlib
+src/warp_modeld/certificate.py:6:import hashlib
+src/warp_modeld/fingerprint.py:6:import hashlib
+src/warp_modeld/ledger.py:7:import hashlib
+src/warp_modeld/canary.py:8:import hmac
+src/warp_modeld/certificate.py:7:import hmac
+src/warp_modeld/fingerprint.py:7:import hmac
+src/warp_modeld/ledger.py:8:import hmac
+src/warp_modeld/verifier.py:7:import hmac
+src/warp_modeld/canary.py:9:import json
+src/warp_modeld/certificate.py:8:import json
+src/warp_modeld/cli.py:6:import json
+src/warp_modeld/fingerprint.py:8:import json
+src/warp_modeld/ledger.py:9:import json
+src/warp_modeld/llama_client.py:6:import json
+src/warp_modeld/server.py:5:import json
+src/warp_modeld/server.py:6:import logging
+src/warp_modeld/certificate.py:9:import math
+src/warp_modeld/canary.py:10:import os
+src/warp_modeld/ledger.py:10:import os
+src/warp_modeld/server.py:7:import os
+src/warp_modeld/canary.py:12:import re
+src/warp_modeld/certificate.py:10:import re
+src/warp_modeld/fingerprint.py:10:import re
+src/warp_modeld/llama_client.py:7:import shutil
+src/warp_modeld/cli.py:8:import signal
+src/warp_modeld/server.py:9:import socket
+src/warp_modeld/server.py:10:import socketserver
+src/warp_modeld/canary.py:13:import stat
+src/warp_modeld/canary.py:14:import subprocess
+src/warp_modeld/llama_client.py:8:import subprocess
+src/warp_modeld/cli.py:9:import sys
+src/warp_modeld/cli.py:10:import threading
+src/warp_modeld/server.py:11:import threading
+src/warp_modeld/verifier.py:8:import threading
+src/warp_modeld/canary.py:15:import time
+src/warp_modeld/certificate.py:11:import time
+src/warp_modeld/verifier.py:9:import time
+src/warp_modeld/llama_client.py:10:import urllib.error
+src/warp_modeld/llama_client.py:11:import urllib.parse
+src/warp_modeld/llama_client.py:12:import urllib.request
+=== bare asserts src ===
+tests/test_stage4_rollback_ledger.py:112:                assert rb is not None
+tests/test_stage4_rollback_ledger.py:122:                assert rb2 is not None
+=== ALL assert count ===
+0
+> build · deepseek-v4.1-flash
+$ rm -rf /tmp/opencode/warp7-verify && mkdir -p /tmp/opencode && cp -a /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh /tmp/opencode/warp7-verify && chmod -R u+w /tmp/opencode/warp7-verify && find /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/opencode/frozen_before.sha256 && wc -l /tmp/opencode/frozen_before.sha256 && cd /tmp/opencode/warp7-verify && git status 2>&1 | head -3; ls
+48 /tmp/opencode/frozen_before.sha256
+fatal: not a git repository (or any parent up to mount point /)
+Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).
+ARCHITECTURE.md
+blueprints
+LICENSE
+PLAN.md
+pyproject.toml
+README.md
+schemas
+src
+tests
+WARP7_DELTA.diff
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp7-verify && PYTHONPATH=src:. python3 -I -B -m unittest tests/test_live_llama_smoke.py -v; echo "EXIT=$?"
+tests (unittest.loader._FailedTest.tests) ... ERROR
+
+======================================================================
+ERROR: tests (unittest.loader._FailedTest.tests)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 141, in loadTestsFromName
+    module = __import__(module_name)
+ModuleNotFoundError: No module named 'tests'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+EXIT=1
+$ cd /tmp/opencode/warp7-verify && python3 -I -B -m unittest tests/test_zero_dependency_live_path.py -v; echo "EXIT=$?"
+tests (unittest.loader._FailedTest.tests) ... ERROR
+
+======================================================================
+ERROR: tests (unittest.loader._FailedTest.tests)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 141, in loadTestsFromName
+    module = __import__(module_name)
+ModuleNotFoundError: No module named 'tests'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.030s
+
+FAILED (errors=1)
+EXIT=1
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp7-verify && python3 -I -B -m unittest discover -s tests -t . -p 'test_zero_dependency_live_path.py' -v; echo "EXIT=$?"
+test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked (tests.test_zero_dependency_live_path.TestZeroDependencyLivePath.test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked)
+Full Stage 1-4 live-path lifecycle succeeds with sys.modules['numpy']=None and ['weft']=None. ... ok
+test_no_numpy_or_weft_imports_in_src_or_tests (tests.test_zero_dependency_live_path.TestZeroDependencyLivePath.test_no_numpy_or_weft_imports_in_src_or_tests)
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (tests.test_zero_dependency_live_path.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 3.420s
+
+OK
+EXIT=0
+$ cd /tmp/opencode/warp7-verify && python3 -I -B tests/test_zero_dependency_live_path.py -v; echo "EXIT=$?"
+test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked (__main__.TestZeroDependencyLivePath.test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked)
+Full Stage 1-4 live-path lifecycle succeeds with sys.modules['numpy']=None and ['weft']=None. ... ok
+test_no_numpy_or_weft_imports_in_src_or_tests (__main__.TestZeroDependencyLivePath.test_no_numpy_or_weft_imports_in_src_or_tests)
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (__main__.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 3.990s
+
+OK
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp7-verify && echo '### -I -B live smoke'; python3 -I -B tests/test_live_llama_smoke.py -v 2>&1 | tail -12; echo "EXIT=${PIPESTATUS[0]}"; echo '### -I -O -B live smoke'; python3 -I -O -B tests/test_live_llama_smoke.py -v 2>&1 | tail -12; echo "EXIT=${PIPESTATUS[0]}"; echo '### -I -B -W error live smoke'; python3 -I -B -W error tests/test_live_llama_smoke.py -v 2>&1 | tail -12; echo "EXIT=${PIPESTATUS[0]}"
+### -I -B live smoke
+Traceback (most recent call last):
+  File "/tmp/opencode/warp7-verify/tests/test_live_llama_smoke.py", line 30, in <module>
+    from tests.live_gguf_stdlib import (
+    ...<4 lines>...
+    )
+ModuleNotFoundError: No module named 'tests'
+EXIT=1
+### -I -O -B live smoke
+Traceback (most recent call last):
+  File "/tmp/opencode/warp7-verify/tests/test_live_llama_smoke.py", line 30, in <module>
+    from tests.live_gguf_stdlib import (
+    ...<4 lines>...
+    )
+ModuleNotFoundError: No module named 'tests'
+EXIT=1
+### -I -B -W error live smoke
+Traceback (most recent call last):
+  File "/tmp/opencode/warp7-verify/tests/test_live_llama_smoke.py", line 30, in <module>
+    from tests.live_gguf_stdlib import (
+    ...<4 lines>...
+    )
+ModuleNotFoundError: No module named 'tests'
+EXIT=1
+$ cd /tmp/opencode/warp7-verify && echo '### -I -O -B zero-dep'; python3 -I -O -B tests/test_zero_dependency_live_path.py -v 2>&1 | tail -8; echo "EXIT=${PIPESTATUS[0]}"; echo '### -I -B -W error zero-dep'; python3 -I -B -W error tests/test_zero_dependency_live_path.py -v 2>&1 | tail -8; echo "EXIT=${PIPESTATUS[0]}"
+### -I -O -B zero-dep
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (__main__.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 2.749s
+
+OK
+EXIT=0
+### -I -B -W error zero-dep
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (__main__.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 4.264s
+
+OK
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp7-verify && for opt in "-B" "-O -B" "-B -W error"; do echo "### smoke python3 $opt"; PYTHONPATH=src python3 $opt -m unittest tests.test_live_llama_smoke -v 2>&1 | tail -14; echo "EXIT=${PIPESTATUS[0]}"; done
+### smoke python3 -B
+test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags (tests.test_live_llama_smoke.TestLiveLlamaSmoke.test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags) ... ok
+test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora (tests.test_live_llama_smoke.TestLiveLlamaSmoke.test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora) ... skipped 'Opt-in live real-GGUF test: set WARP_LIVE_LLAMA_TEST=1 and WARP_LIVE_BASE_GGUF'
+test_opt_in_live_llama_server_probe (tests.test_live_llama_smoke.TestLiveLlamaSmoke.test_opt_in_live_llama_server_probe) ... ok
+test_probe_fails_closed_for_nonexistent_binary (tests.test_live_llama_smoke.TestLiveLlamaSmoke.test_probe_fails_closed_for_nonexistent_binary) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.006s
+
+OK (skipped=1)
+EXIT=0
+### smoke python3 -O -B
+test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags (tests.test_live_llama_smoke.TestLiveLlamaSmoke.test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags) ... ok
+test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora (tests.test_live_llama_smoke.TestLiveLlamaSmoke.test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora) ... skipped 'Opt-in live real-GGUF test: set WARP_LIVE_LLAMA_TEST=1 and WARP_LIVE_BASE_GGUF'
+test_opt_in_live_llama_server_probe (tests.test_live_llama_smoke.TestLiveLlamaSmoke.test_opt_in_live_llama_server_probe) ... ok
+test_probe_fails_closed_for_nonexistent_binary (tests.test_live_llama_smoke.TestLiveLlamaSmoke.test_probe_fails_closed_for_nonexistent_binary) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+OK (skipped=1)
+EXIT=0
+### smoke python3 -B -W error
+test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags (tests.test_live_llama_smoke.TestLiveLlamaSmoke.test_flag_parser_accepts_complete_help_and_rejects_missing_safety_flags) ... ok
+test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora (tests.test_live_llama_smoke.TestLiveLlamaSmoke.test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora) ... skipped 'Opt-in live real-GGUF test: set WARP_LIVE_LLAMA_TEST=1 and WARP_LIVE_BASE_GGUF'
+test_opt_in_live_llama_server_probe (tests.test_live_llama_smoke.TestLiveLlamaSmoke.test_opt_in_live_llama_server_probe) ... ok
+test_probe_fails_closed_for_nonexistent_binary (tests.test_live_llama_smoke.TestLiveLlamaSmoke.test_probe_fails_closed_for_nonexistent_binary) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.000s
+
+OK (skipped=1)
+EXIT=0
+$ cd /tmp/opencode/warp7-verify && for opt in "-B" "-O -B" "-B -W error"; do echo "### discover python3 $opt"; PYTHONPATH=src python3 $opt -m unittest discover -s tests -v 2>&1 | tail -8; echo "EXIT=${PIPESTATUS[0]}"; done
+### discover python3 -B
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (test_zero_dependency_live_path.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 61 tests in 32.729s
+
+OK (skipped=1)
+EXIT=0
+### discover python3 -O -B
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (test_zero_dependency_live_path.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 61 tests in 27.076s
+
+OK (skipped=1)
+EXIT=0
+### discover python3 -B -W error
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (test_zero_dependency_live_path.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 61 tests in 31.024s
+
+OK (skipped=1)
+EXIT=0
+> build · deepseek-v4.1-flash
+→ Read src/warp_modeld/certificate.py 
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp7-verify && echo '--- dynamic import primitives ---'; grep -rn 'importlib\|__import__\|import_module\|exec(\|eval(' src tests || echo NONE; echo '--- sys.path manipulation in src ---'; grep -rn 'sys.path\|PYTHONPATH' src || echo NONE; echo '--- module list of tests ---'; ls tests/*.py | wc -l
+--- dynamic import primitives ---
+tests/test_zero_dependency_live_path.py:93:                __import__("numpy")
+tests/test_zero_dependency_live_path.py:95:                __import__("weft")
+--- sys.path manipulation in src ---
+NONE
+--- module list of tests ---
+14
+$ cd /tmp/opencode/warp7-verify && python3 - <<'PY'
+import sys, pathlib
+print("stdlib path:", sys.base_prefix)
+print("site-packages numpy present:", any(pathlib.Path(p).joinpath('numpy').exists() for p in sys.path if p))
+print("weft present:", any(pathlib.Path(p).joinpath('weft').exists() for p in sys.path if p))
+PY
+stdlib path: /usr
+site-packages numpy present: True
+weft present: False
+> build · deepseek-v4.1-flash
+Now let me run an independent audit harness (in /tmp scratch) covering the zero-dep enforcement, exact certificate math, alignment, truncation fuzzing, DoS inputs, and CLI injection.
+$ mkdir -p /tmp/opencode/audit && cat > /tmp/opencode/audit/audit_cert.py <<'PY'
+import sys, os, math, struct, hashlib, json
+from fractions import Fraction
+sys.path.insert(0, '/tmp/opencode/warp7-verify')
+from tests.live_gguf_stdlib import (
+    build_deterministic_f16_lora_and_cert, write_gguf_lora_stdlib,
+    read_gguf_model_geometry, _decode_f16_bits, _F16_SHIFT, GGML_TYPE_F16,
+)
+
+def ceil_div(a,b): return -((-a)//b)
+
+def exact_frob2(b_rows, a_rows):
+    B=[[Fraction(v) for v in r] for r in b_rows]
+    A=[[Fraction(v) for v in r] for r in a_rows]
+    do=len(B); r=len(B[0]); di=len(A[0])
+    BA=[[sum(B[i][k]*A[k][j] for k in range(r)) for j in range(di)] for i in range(do)]
+    return sum(v*v for row in BA for v in row), BA
+
+def sigma_max_sq(BA):
+    # power iteration on (BA)^T BA, float, sufficient for audit at these scales
+    do=len(BA); di=len(BA[0])
+    v=[1.0]*di
+    for _ in range(2000):
+        w=[sum(BA[i][j]*v[i] for i in range(do)) for j in range(di)]
+        nv=[sum(BA[i][j]*w[j] for j in range(di)) for i in range(do)]
+        n=math.sqrt(sum(x*x for x in nv)) or 1.0
+        v=[x/n for x in nv]
+    w=[sum(BA[i][j]*v[i] for i in range(do)) for j in range(di)]
+    return sum(x*x for x in w)
+
+cases=[(16,32,4,24),(8,8,4,24),(1,1,1,24),(5,7,3,8),(5,7,3,48),(32,16,8,24)]
+for do,di,r,exp2 in cases:
+    b,a,cert,sha=build_deterministic_f16_lora_and_cert(d_out=do,d_in=di,rank=r,seed=20261119,radix_scale_exp2=exp2)
+    f2,BA=exact_frob2(b,a)
+    want=ceil_div(int(f2* (1<<exp2) * (2**96)), 2**96) if False else ceil_div(f2.numerator*(1<<exp2), f2.denominator*(2**96// (2**96))) # placeholder
+    # f2 = ||BA||^2, must be multiple of 2^-96; integer scaled by 2^96:
+    f2_int = int(f2 * (2**96))
+    assert f2_int == f2.numerator//f2.denominator
+    want = (f2_int*(1<<exp2) + (2**96-1)) >> 96
+    smax2=sigma_max_sq(BA)
+    smax_scaled_exact = smax2*(1<<exp2)
+    ok_frob = cert['frobenius_sq_scaled']==want
+    ok_spec_bound = cert['spectral_norm_sq_scaled'] >= smax_scaled_exact
+    ok_spec_consistency = cert['spectral_norm_sq_scaled']==cert['frobenius_sq_scaled']
+    ok_leak = cert['leakage_energy_scaled']==0 and cert['max_safety_dot_sq_scaled']==0
+    print(f"case d_out={do} d_in={di} rank={r} exp2={exp2}: frob_exact_match={ok_frob} frob={cert['frobenius_sq_scaled']} want={want} "
+          f"spec_upper_bound_sound={ok_spec_bound} (smax2*radix={smax_scaled_exact:.3f}) spec_eq_frob={ok_spec_consistency} zeros={ok_leak}")
+
+# factor digest must bind the exact quantized row bytes (B then A)
+do,di,r=16,32,4
+b,a,cert,sha=build_deterministic_f16_lora_and_cert(d_out=do,d_in=di,rank=r)
+braw=b''.join(struct.pack(f'<{r}e',*row) for row in b)
+araw=b''.join(struct.pack(f'<{di}e',*row) for row in a)
+print("factor_digest==sha256(Braw+Araw):", cert['factor_digest']==hashlib.sha256(braw+araw).hexdigest())
+print("cert_sha==canonical:", sha==hashlib.sha256(json.dumps(cert,sort_keys=True,separators=(',',':')).encode()).hexdigest())
+
+# decode spot checks
+checks={0x0000:0,0x8000:0,0x0001:1,0x3C00:1<<24,0xBC00:-(1<<24),0x7BFF:65504<<24,0x0400:1<<24}
+for bits,wantv in checks.items():
+    got=_decode_f16_bits(bits)
+    print(f"decode 0x{bits:04X}: {got} expected {wantv} {'OK' if got==wantv else 'FAIL'}")
+PY
+cd /tmp/opencode/warp7-verify && python3 /tmp/opencode/audit/audit_cert.py
+Traceback (most recent call last):
+  File "/tmp/opencode/audit/audit_cert.py", line 37, in <module>
+    assert f2_int == f2.numerator//f2.denominator
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+$ which llama-server; ls /usr/local/bin/llama-server /usr/bin/llama-server 2>/dev/null; find /home/shahid -maxdepth 4 -name '*.gguf' -size +1M 2>/dev/null | head -5
+which: no llama-server in (/home/shahid/.gemini/antigravity-cli/bin:/home/shahid/.local/share/mise/command-wrappers/bin:/home/shahid/.local/share/mise/installs/uv/latest/.mise-bins:/home/shahid/.local/share/mise/installs/antigravity-cli/latest:/home/shahid/.local/share/mise/installs/claude/latest:/home/shahid/.local/share/mise/installs/codex/latest/bin:/home/shahid/.local/share/mise/installs/copilot/latest:/home/shahid/.local/share/mise/installs/gh/latest/gh_2.104.0_linux_amd64/bin:/home/shahid/.local/share/mise/installs/grok/latest:/home/shahid/.local/share/mise/installs/muse/latest:/home/shahid/.local/share/mise/installs/node/latest/bin:/home/shahid/.local/share/mise/installs/opencode/latest/node_modules/.bin:/home/shahid/.local/share/mise/shims:/home/shahid/.local/share/mise/command-wrappers/bin:/usr/share/omarchy/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/home/shahid/.local/bin:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl:/home/shahid/.local/protean-tools)
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 - <<'PY'
+import re
+p='/tmp/opencode/audit/audit_cert.py'
+s=open(p).read()
+s=s.replace("""    want=ceil_div(int(f2* (1<<exp2) * (2**96)), 2**96) if False else ceil_div(f2.numerator*(1<<exp2), f2.denominator*(2**96// (2**96))) # placeholder
+    # f2 = ||BA||^2, must be multiple of 2^-96; integer scaled by 2^96:
+    f2_int = int(f2 * (2**96))
+    assert f2_int == f2.numerator//f2.denominator
+    want = (f2_int*(1<<exp2) + (2**96-1)) >> 96""",
+"""    # f2 = ||BA||^2, must be integer * 2^-96
+    scaled = f2 * (2**96)
+    assert scaled.denominator == 1, scaled
+    f2_int = scaled.numerator
+    want = (f2_int*(1<<exp2) + (2**96-1)) >> 96""")
+open(p,'w').write(s)
+PY
+cd /tmp/opencode/warp7-verify && python3 /tmp/opencode/audit/audit_cert.py
+case d_out=16 d_in=32 rank=4 exp2=24: frob_exact_match=True frob=24 want=24 spec_upper_bound_sound=True (smax2*radix=10.621) spec_eq_frob=True zeros=True
+case d_out=8 d_in=8 rank=4 exp2=24: frob_exact_match=True frob=25 want=25 spec_upper_bound_sound=True (smax2*radix=15.344) spec_eq_frob=True zeros=True
+case d_out=1 d_in=1 rank=1 exp2=24: frob_exact_match=True frob=44 want=44 spec_upper_bound_sound=True (smax2*radix=43.283) spec_eq_frob=True zeros=True
+case d_out=5 d_in=7 rank=3 exp2=8: frob_exact_match=True frob=1 want=1 spec_upper_bound_sound=True (smax2*radix=0.001) spec_eq_frob=True zeros=True
+case d_out=5 d_in=7 rank=3 exp2=48: frob_exact_match=True frob=729437067 want=729437067 spec_upper_bound_sound=True (smax2*radix=625151005.545) spec_eq_frob=True zeros=True
+Traceback (most recent call last):
+  File "/tmp/opencode/audit/audit_cert.py", line 39, in <module>
+    smax2=sigma_max_sq(BA)
+  File "/tmp/opencode/audit/audit_cert.py", line 23, in sigma_max_sq
+    w=[sum(BA[i][j]*v[i] for i in range(do)) for j in range(di)]
+       ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/opencode/audit/audit_cert.py", line 23, in <genexpr>
+    w=[sum(BA[i][j]*v[i] for i in range(do)) for j in range(di)]
+                    ~^^^
+IndexError: list index out of range
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 - <<'PY'
+p='/tmp/opencode/audit/audit_cert.py'
+s=open(p).read()
+old='''def sigma_max_sq(BA):
+    # power iteration on (BA)^T BA, float, sufficient for audit at these scales
+    do=len(BA); di=len(BA[0])
+    v=[1.0]*di
+    for _ in range(2000):
+        w=[sum(BA[i][j]*v[i] for i in range(do)) for j in range(di)]
+        nv=[sum(BA[i][j]*w[j] for j in range(di)) for i in range(do)]
+        n=math.sqrt(sum(x*x for x in nv)) or 1.0
+        v=[x/n for x in nv]
+    w=[sum(BA[i][j]*v[i] for i in range(do)) for j in range(di)]
+    return sum(x*x for x in w)'''
+new='''def sigma_max_sq(BA):
+    # power iteration on (BA)^T BA (di x di), float, for audit only
+    do=len(BA); di=len(BA[0])
+    v=[1.0/math.sqrt(di)]*di
+    lam=0.0
+    for _ in range(5000):
+        u=[sum(BA[i][j]*v[j] for j in range(di)) for i in range(do)]
+        w=[sum(BA[i][j]*u[i] for i in range(do)) for j in range(di)]
+        lam=sum(w[j]*v[j] for j in range(di))
+        n=math.sqrt(sum(x*x for x in w)) or 1.0
+        v=[x/n for x in w]
+    return lam'''
+s=s.replace(old,new)
+open(p,'w').write(s)
+PY
+cd /tmp/opencode/warp7-verify && python3 /tmp/opencode/audit/audit_cert.py
+Command moved to the background (shell ID: sh_205382818001iS02cfDLNp0Gbo).
+PID: 911941
+Output is streaming to: /home/shahid/.local/share/opencode/shell/07110c8eaeff0bfeabd250d0373e92e5ef1d8777/sh_205382818001iS02cfDLNp0Gbo.out
+
+The command did not finish within its timeout of 300 seconds and was moved to the background. Do not start another copy while it is running.
+> build · deepseek-v4.1-flash
+$ kill 911941 2>/dev/null; sleep 1; pgrep -f audit_cert.py || true
+921782
+> build · deepseek-v4.1-flash
+$ pkill -f 'audit_cert.py' 2>/dev/null; sleep 1; pgrep -af audit_cert || echo 'clean'
+(no output)
+> build · deepseek-v4.1-flash
+$ pgrep -af audit_cert || echo clean
+921947 /usr/bin/bash -c pgrep -af audit_cert || echo clean
+> build · deepseek-v4.1-flash
+$ cat > /tmp/opencode/audit/audit_cert.py <<'PY'
+import sys, math, struct, hashlib, json
+from fractions import Fraction
+sys.path.insert(0, '/tmp/opencode/warp7-verify')
+from tests.live_gguf_stdlib import build_deterministic_f16_lora_and_cert, _decode_f16_bits
+
+def exact_frob2_and_float(b_rows, a_rows):
+    B=[[Fraction(v) for v in r] for r in b_rows]
+    A=[[Fraction(v) for v in r] for r in a_rows]
+    do=len(B); r=len(B[0]); di=len(A[0])
+    BA=[[sum(B[i][k]*A[k][j] for k in range(r)) for j in range(di)] for i in range(do)]
+    f2=sum(v*v for row in BA for v in row)
+    return f2, [[float(v) for v in row] for row in BA]
+
+def sigma_max_sq(BA):
+    do=len(BA); di=len(BA[0])
+    v=[1.0/math.sqrt(di)]*di
+    lam=0.0
+    for _ in range(2000):
+        u=[sum(BA[i][j]*v[j] for j in range(di)) for i in range(do)]
+        w=[sum(BA[i][j]*u[i] for i in range(do)) for j in range(di)]
+        lam=sum(w[j]*v[j] for j in range(di))
+        n=math.sqrt(sum(x*x for x in w)) or 1.0
+        v=[x/n for x in w]
+    return lam
+
+for do,di,r,exp2 in [(16,32,4,24),(8,8,4,24),(1,1,1,24),(5,7,3,8),(5,7,3,48),(32,16,8,24)]:
+    b,a,cert,sha=build_deterministic_f16_lora_and_cert(d_out=do,d_in=di,rank=r,seed=20261119,radix_scale_exp2=exp2)
+    f2,BAf=exact_frob2_and_float(b,a)
+    scaled=f2*(2**96)
+    assert scaled.denominator==1
+    want=(scaled.numerator*(1<<exp2)+(2**96-1))>>96
+    smax2=sigma_max_sq(BAf)
+    print(f"case {do}x{di} r={r} exp2={exp2}: frob_exact={cert['frobenius_sq_scaled']==want} "
+          f"frob={cert['frobenius_sq_scaled']} spec={cert['spectral_norm_sq_scaled']} "
+          f"spec_upper_bound_sound={cert['spectral_norm_sq_scaled']>=smax2*(1<<exp2)} "
+          f"true_smax2_scaled={smax2*(1<<exp2):.2f} spec_eq_frob={cert['spectral_norm_sq_scaled']==cert['frobenius_sq_scaled']} "
+          f"zeros={cert['leakage_energy_scaled']==0 and cert['max_safety_dot_sq_scaled']==0}")
+
+do,di,r=16,32,4
+b,a,cert,sha=build_deterministic_f16_lora_and_cert(d_out=do,d_in=di,rank=r)
+braw=b''.join(struct.pack(f'<{r}e',*row) for row in b)
+araw=b''.join(struct.pack(f'<{di}e',*row) for row in a)
+print("factor_digest==sha256(Braw+Araw):", cert['factor_digest']==hashlib.sha256(braw+araw).hexdigest())
+print("cert_sha==canonical:", sha==hashlib.sha256(json.dumps(cert,sort_keys=True,separators=(',',':')).encode()).hexdigest())
+
+for bits,wantv in {0x0000:0,0x8000:0,0x0001:1,0x3C00:1<<24,0xBC00:-(1<<24),0x7BFF:65504<<24,0x0400:1<<24}.items():
+    got=_decode_f16_bits(bits)
+    print(f"decode 0x{bits:04X}: {got}=={wantv} {'OK' if got==wantv else 'FAIL'}")
+PY
+cd /tmp/opencode/warp7-verify && timeout 120 python3 /tmp/opencode/audit/audit_cert.py; echo "EXIT=$?"
+case 16x32 r=4 exp2=24: frob_exact=True frob=24 spec=24 spec_upper_bound_sound=True true_smax2_scaled=10.62 spec_eq_frob=True zeros=True
+case 8x8 r=4 exp2=24: frob_exact=True frob=25 spec=25 spec_upper_bound_sound=True true_smax2_scaled=15.34 spec_eq_frob=True zeros=True
+case 1x1 r=1 exp2=24: frob_exact=True frob=44 spec=44 spec_upper_bound_sound=True true_smax2_scaled=43.28 spec_eq_frob=True zeros=True
+case 5x7 r=3 exp2=8: frob_exact=True frob=1 spec=1 spec_upper_bound_sound=True true_smax2_scaled=0.00 spec_eq_frob=True zeros=True
+case 5x7 r=3 exp2=48: frob_exact=True frob=729437067 spec=729437067 spec_upper_bound_sound=True true_smax2_scaled=625151005.55 spec_eq_frob=True zeros=True
+case 32x16 r=8 exp2=24: frob_exact=True frob=14 spec=14 spec_upper_bound_sound=True true_smax2_scaled=4.87 spec_eq_frob=True zeros=True
+factor_digest==sha256(Braw+Araw): True
+cert_sha==canonical: True
+decode 0x0000: 0==0 OK
+decode 0x8000: 0==0 OK
+decode 0x0001: 1==1 OK
+decode 0x3C00: 16777216==16777216 OK
+decode 0xBC00: -16777216==-16777216 OK
+decode 0x7BFF: 1098974756864==1098974756864 OK
+decode 0x0400: 1024==16777216 FAIL
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cat > /tmp/opencode/audit/audit_writer.py <<'PY'
+import sys, struct, hashlib, tempfile
+from pathlib import Path
+sys.path.insert(0, '/tmp/opencode/warp7-verify')
+from tests.live_gguf_stdlib import (write_gguf_lora_stdlib, read_gguf_model_geometry,
+    build_deterministic_f16_lora_and_cert, GGUF_MAGIC, GGUF_VERSION, GGML_TYPE_F16, _align_up, _GGUF_SCALAR_FMTS,
+    _GGUF_TYPE_STRING, _GGUF_TYPE_ARRAY)
+
+def parse(path):
+    raw=Path(path).read_bytes(); off=0
+    magic,ver,nt,nkv=struct.unpack_from('<4sIQQ',raw,off); off+=24
+    def rstr():
+        nonlocal off
+        (n,)=struct.unpack_from('<Q',raw,off); off+=8
+        s=raw[off:off+n].decode(); off+=n; return s
+    def rval(vt, keep=True):
+        nonlocal off
+        if vt==_GGUF_TYPE_STRING: return rstr()
+        if vt==_GGUF_TYPE_ARRAY:
+            et,cnt=struct.unpack_from('<IQ',raw,off); off+=12
+            vals=[rval(et) for _ in range(cnt)]
+            return ('array',et,vals)
+        fmt,w=_GGUF_SCALAR_FMTS[vt]; v=struct.unpack_from(fmt,raw,off)[0]; off+=w; return v
+    meta={}
+    for _ in range(nkv):
+        k=rstr(); (vt,)=struct.unpack_from('<I',raw,off); off+=4; meta[k]=rval(vt)
+    tensors=[]
+    for _ in range(nt):
+        name=rstr(); (nd,)=struct.unpack_from('<I',raw,off); off+=4
+        dims=struct.unpack_from(f'<{nd}Q',raw,off); off+=8*nd
+        typ,rel=struct.unpack_from('<IQ',raw,off); off+=12
+        tensors.append((name,dims,typ,rel))
+    return raw,meta,tensors,off
+
+def audit(label, **kw):
+    td=tempfile.mkdtemp(prefix='warp7-w-', dir='/tmp/opencode')
+    p=Path(td)/'l.gguf'
+    path,sha=write_gguf_lora_stdlib(p, **kw)
+    raw,meta,tensors,hdr_end=parse(p)
+    align_now=int(meta['general.alignment'])
+    data_start=_align_up(hdr_end, align_now)
+    # writer's actual layout assumed 32: first rel offset should equal 0, and offsets should be multiples of actual 32
+    offs=[t[3] for t in tensors]
+    declared_ok=all(o%align_now==0 for o in offs) and data_start%align_now==0
+    fixed32_ok=all(o%32==0 for o in offs)
+    # locate where data actually begins by writing: we can infer first tensor rel=0, so data begins at data_start per declared align
+    print(f"[{label}] size={len(raw)} hdr_end={hdr_end} declared_align={align_now} data_start={data_start} "
+          f"rel_offsets={offs} offsets_multiple_of_declared={declared_ok} offsets_multiple_of_32={fixed32_ok} "
+          f"sha_matches_file={sha==hashlib.sha256(raw).hexdigest()} magic_ok={raw[:4]==GGUF_MAGIC}")
+    return path,meta,tensors,hdr_end,data_start,raw
+
+b,a,cert,csha=build_deterministic_f16_lora_and_cert(d_out=16,d_in=32,rank=4)
+p,meta,tensors,hdr_end,data_start,raw=audit('default', path='/tmp/opencode/audit/default.gguf',
+    architecture='qwen2', lora_alpha=4.0, layer_factors={'blk.1.ffn_up.weight':(b,a)},
+    extra_metadata={'weft.slot':'mde:corpus'})
+print('  meta keys:', sorted(meta))
+print('  tensors:', [(t[0],t[1],t[2],t[3]) for t in tensors])
+# verify actual payload bytes equal expected F16 rows and factor digest
+braw=b''.join(struct.pack('<4e',*r) for r in b); araw=b''.join(struct.pack('<32e',*r) for r in a)
+found={}
+for name,dims,typ,rel in tensors:
+    n=1
+    for d in dims: n*=d
+    start=data_start+rel
+    found[name]=raw[start:start+2*n]
+print('  tensor data B exact:', found['blk.1.ffn_up.weight.lora_a']==araw, ' A-size',len(found['blk.1.ffn_up.weight.lora_a']))
+print('  tensor data A exact:', found['blk.1.ffn_up.weight.lora_b']==braw, ' B-size',len(found['blk.1.ffn_up.weight.lora_b']))
+print('  factor_digest matches written quantized bytes:', cert['factor_digest']==hashlib.sha256(found['blk.1.ffn_up.weight.lora_b']+found['blk.1.ffn_up.weight.lora_a']).hexdigest())
+
+# alignment override via extra_metadata
+p2,meta2,tensors2,hdr_end2,data_start2,raw2=audit('align64-override', path='/tmp/opencode/audit/align64.gguf',
+    architecture='qwen2', lora_alpha=4.0, layer_factors={'w':([ [1.0] ],[[1.0]])},
+    extra_metadata={'general.alignment':64})
+print('  declared', meta2['general.alignment'], 'offsets', [t[3] for t in tensors2])
+
+# alignment override to invalid 0 / string
+for bad in (0, 'x'):
+    try:
+        write_gguf_lora_stdlib('/tmp/opencode/audit/badalign.gguf', architecture='qwen2', lora_alpha=1.0,
+            layer_factors={'w':([[1.0]],[[1.0]])}, extra_metadata={'general.alignment':bad})
+        print('  general.alignment=',repr(bad),'ACCEPTED (writer does not validate reserved metadata)')
+    except Exception as e:
+        print('  general.alignment=',repr(bad),'rejected:',type(e).__name__,e)
+
+# read back geometry
+geom=read_gguf_model_geometry(p)
+print('  geometry readback:', geom['architecture'], geom['tensors'])
+PY
+cd /tmp/opencode/warp7-verify && python3 /tmp/opencode/audit/audit_writer.py; echo "EXIT=$?"
+Traceback (most recent call last):
+  File "/tmp/opencode/audit/audit_writer.py", line 52, in <module>
+    p,meta,tensors,hdr_end,data_start,raw=audit('default', path='/tmp/opencode/audit/default.gguf',
+                                          ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        architecture='qwen2', lora_alpha=4.0, layer_factors={'blk.1.ffn_up.weight':(b,a)},
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        extra_metadata={'weft.slot':'mde:corpus'})
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/opencode/audit/audit_writer.py", line 37, in audit
+    path,sha=write_gguf_lora_stdlib(p, **kw)
+             ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+TypeError: write_gguf_lora_stdlib() got multiple values for argument 'path'
+EXIT=1
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 - <<'PY'
+p='/tmp/opencode/audit/audit_writer.py'
+s=open(p).read()
+s=s.replace("    path,sha=write_gguf_lora_stdlib(p, **kw)","    out=kw.pop('path', p)\n    path,sha=write_gguf_lora_stdlib(out, **kw)\n    p=Path(path)")
+open(p,'w').write(s)
+PY
+cd /tmp/opencode/warp7-verify && python3 /tmp/opencode/audit/audit_writer.py; echo "EXIT=$?"
+[default] size=832 hdr_end=432 declared_align=32 data_start=448 rel_offsets=[0, 256] offsets_multiple_of_declared=True offsets_multiple_of_32=True sha_matches_file=True magic_ok=True
+  meta keys: ['adapter.lora.alpha', 'adapter.type', 'general.alignment', 'general.architecture', 'general.type', 'weft.schema', 'weft.slot']
+  tensors: [('blk.1.ffn_up.weight.lora_a', (32, 4), 1, 0), ('blk.1.ffn_up.weight.lora_b', (4, 16), 1, 256)]
+  tensor data B exact: True  A-size 256
+  tensor data A exact: True  B-size 128
+  factor_digest matches written quantized bytes: True
+[align64-override] size=418 hdr_end=357 declared_align=64 data_start=384 rel_offsets=[0, 32] offsets_multiple_of_declared=False offsets_multiple_of_32=True sha_matches_file=True magic_ok=True
+  declared 64 offsets [0, 32]
+  general.alignment= 0 ACCEPTED (writer does not validate reserved metadata)
+  general.alignment= 'x' ACCEPTED (writer does not validate reserved metadata)
+  geometry readback: qwen2 {'blk.1.ffn_up.weight.lora_a': {'ggml_ne': (32, 4), 'shape': (4, 32), 'ggml_type': 1, 'rel_offset': 0}, 'blk.1.ffn_up.weight.lora_b': {'ggml_ne': (4, 16), 'shape': (16, 4), 'ggml_type': 1, 'rel_offset': 256}}
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cat > /tmp/opencode/audit/audit_reader.py <<'PY'
+import sys, struct, time, os, random, tempfile
+from pathlib import Path
+sys.path.insert(0, '/tmp/opencode/warp7-verify')
+from tests.live_gguf_stdlib import (read_gguf_model_geometry, GGUF_MAGIC, GGUF_VERSION, GGML_TYPE_F16)
+from tests.test_zero_dependency_live_path import _build_synthetic_base_gguf, _pack_str
+
+td=Path(tempfile.mkdtemp(prefix='warp7-r-', dir='/tmp/opencode'))
+def write(name, data):
+    p=td/name; p.write_bytes(data); return p
+
+valid=_build_synthetic_base_gguf(
+    meta_entries=[('general.architecture',8,_pack_str('qwen2')),
+                  ('qwen2.block_count',4,struct.pack('<I',2)),
+                  ('tokenizer.ggml.tokens',9,struct.pack('<IQ',8,2)+_pack_str('a')+_pack_str('b')),
+                  ('custom.arr',9,struct.pack('<IQII',4,2,7,8))],
+    tensor_entries=[('blk.0.w',(16,32),GGML_TYPE_F16,0),('blk.1.w',(16,32),GGML_TYPE_F16,1024)])
+write('valid.gguf', valid)
+print('valid baseline parse n_tensors:', read_gguf_model_geometry(td/'valid.gguf')['n_tensors'])
+
+# Exhaustive truncation: every prefix must raise a clean ValueError (fail closed)
+bad_types=[]; missing=[]
+for n in range(len(valid)):
+    p=write('trunc.gguf', valid[:n])
+    try:
+        read_gguf_model_geometry(p)
+        missing.append(n)
+    except ValueError:
+        pass
+    except Exception as e:
+        bad_types.append((n,type(e).__name__,str(e)))
+print(f'truncation prefixes=0..{len(valid)-1}: silent_success={len(missing)} non_ValueError={len(bad_types)}')
+if missing[:5]: print('  examples silent:', missing[:5])
+if bad_types[:5]: print('  examples wrong exc:', bad_types[:5])
+
+# Random garbage fuzz, clean error only
+random.seed(7)
+wrong=[]
+for i in range(400):
+    n=random.randrange(0,200)
+    data=bytes(random.randrange(256) for _ in range(n))
+    if n>=24 and random.random()<0.5:
+        data=GGUF_MAGIC+struct.pack('<I',3)+data[8:]
+    p=write('rand.gguf',data)
+    try:
+        read_gguf_model_geometry(p)
+    except ValueError:
+        pass
+    except Exception as e:
+        wrong.append((i,type(e).__name__,str(e)))
+print(f'random fuzz 400: non_ValueError={len(wrong)}', wrong[:3])
+
+# Huge-count / huge-string / deep-nest DoS timing
+attacks={
+ 'scalar_array_count_2^64-1': struct.pack('<4sIQQ',GGUF_MAGIC,3,0,1)+_pack_str('k')+struct.pack('<IIQ',9,4,(1<<64)-1)+b'\0',
+ 'string_array_count_2^64-1': struct.pack('<4sIQQ',GGUF_MAGIC,3,0,1)+_pack_str('k')+struct.pack('<IIQ',9,8,(1<<64)-1)+b'\0'*8,
+ 'array_array_count_2^64-1': struct.pack('<4sIQQ',GGUF_MAGIC,3,0,1)+_pack_str('k')+struct.pack('<IIQ',9,9,(1<<64)-1)+b'\0'*12,
+ 'huge_string_len': struct.pack('<4sIQQ',GGUF_MAGIC,3,0,1)+_pack_str('k')+struct.pack('<I',8)+struct.pack('<Q',(1<<64)-1),
+ 'tokenizer_huge_string_len': struct.pack('<4sIQQ',GGUF_MAGIC,3,0,1)+_pack_str('tokenizer.x')+struct.pack('<I',8)+struct.pack('<Q',(1<<64)-1),
+}
+# deep nested arrays 2000 levels
+deep=struct.pack('<IQB',0,1,1)
+for _ in range(2000): deep=struct.pack('<IQ',9,1)+deep
+attacks['deep_nest_2000']=struct.pack('<4sIQQ',GGUF_MAGIC,3,0,1)+_pack_str('k')+struct.pack('<I',9)+deep
+for name,data in attacks.items():
+    p=write(name+'.gguf',data); t=time.perf_counter()
+    try:
+        read_gguf_model_geometry(p); out='SUCCESS(no error)'
+    except ValueError as e: out=f'ValueError: {str(e)[:60]}'
+    except Exception as e: out=f'{type(e).__name__}: {str(e)[:60]}'
+    print(f'  DoS {name}: {out} in {(time.perf_counter()-t)*1000:.2f} ms')
+
+# huge declared tensor dims: reader must not allocate; returns them (potential downstream DoS)
+big=struct.pack('<4sIQQ',GGUF_MAGIC,3,1,0)+_pack_str('t')+struct.pack('<I',2)+struct.pack('<QQ',1<<62,1<<62)+struct.pack('<IQ',GGML_TYPE_F16,0)
+g=read_gguf_model_geometry(write('bigdims.gguf',big))
+print('  huge dims accepted by reader (no allocation):', g['tensors']['t']['ggml_ne'])
+
+# header count cap boundary
+for n in (100000,100001):
+    d=struct.pack('<4sIQQ',GGUF_MAGIC,3,0,n)
+    try: read_gguf_model_geometry(write(f'cap{n}.gguf',d)); print(f'  n_kv={n}: accepted then truncated')
+    except ValueError as e: print(f'  n_kv={n}: ValueError: {str(e)[:50]}')
+
+# exact EOF boundaries already covered by suite: replay quickly
+for label,data in {
+  'eof_skip_string': _build_synthetic_base_gguf(meta_entries=[('tokenizer.z',8,_pack_str('q'))],tensor_entries=[]),
+  'eof_scalar': _build_synthetic_base_gguf(meta_entries=[('g.u32',4,struct.pack('<I',9))],tensor_entries=[]),
+  'eof_scalar_array': _build_synthetic_base_gguf(meta_entries=[('k',9,struct.pack('<IQII',4,1,5))],tensor_entries=[]),
+}.items():
+    try: read_gguf_model_geometry(write(label+'.gguf',data)); print(f'  {label}: OK')
+    except Exception as e: print(f'  {label}: {type(e).__name__}: {e}')
+PY
+cd /tmp/opencode/warp7-verify && timeout 300 python3 /tmp/opencode/audit/audit_reader.py; echo "EXIT=$?"
+valid baseline parse n_tensors: 2
+truncation prefixes=0..300: silent_success=0 non_ValueError=0
+random fuzz 400: non_ValueError=0 []
+  DoS scalar_array_count_2^64-1: ValueError: GGUF scalar array extends past end of file in 0.07 ms
+  DoS string_array_count_2^64-1: ValueError: truncated GGUF stream while reading skipped string length in 0.06 ms
+  DoS array_array_count_2^64-1: ValueError: truncated GGUF stream while reading array header in 0.05 ms
+  DoS huge_string_len: ValueError: GGUF string length exceeds file size in 0.07 ms
+  DoS tokenizer_huge_string_len: ValueError: GGUF skipped string extends past end of file in 19.95 ms
+  DoS deep_nest_2000: ValueError: GGUF metadata array nesting depth exceeded in 0.20 ms
+  huge dims accepted by reader (no allocation): (4611686018427387904, 4611686018427387904)
+  n_kv=100000: ValueError: truncated GGUF stream while reading string length
+  n_kv=100001: ValueError: GGUF header counts exceed safety cap: tensors=0, k
+Traceback (most recent call last):
+  File "/tmp/opencode/audit/audit_reader.py", line 87, in <module>
+    'eof_scalar_array': _build_synthetic_base_gguf(meta_entries=[('k',9,struct.pack('<IQII',4,1,5))],tensor_entries=[]),
+                                                                        ~~~~~~~~~~~^^^^^^^^^^^^^^^
+struct.error: pack expected 4 items for packing (got 3)
+EXIT=1
+> build · deepseek-v4.1-flash
+$ cat > /tmp/opencode/audit/audit_api.py <<'PY'
+import sys, math
+from pathlib import Path
+sys.path.insert(0, '/tmp/opencode/warp7-verify')
+from tests.live_gguf_stdlib import (build_llama_server_lora_flags_stdlib, write_gguf_lora_stdlib,
+    build_deterministic_f16_lora_and_cert)
+
+print('=== CLI flag construction ===')
+cases = {
+ 'normal': ['/tmp/a.gguf'],
+ 'comma-injection': ['/tmp/ok.gguf,/tmp/evil.gguf'],
+ 'leading-dash-path': ['--lora', '/tmp/x.gguf'],
+ 'colon-path': ['/tmp/a:9.9.gguf'],
+ 'newline-path': ['/tmp/a\n--lora-init-without-apply'],
+ 'empty-path': [''],
+ 'spaces': ['/tmp/a b.gguf'],
+}
+for name, paths in cases.items():
+    flags=build_llama_server_lora_flags_stdlib(paths, initial_scale=0.0, slot_save_path='/tmp/slots')
+    print(f'  {name}: {flags}')
+
+print('  adapter_paths as bare str:', build_llama_server_lora_flags_stdlib('/tmp/a.gguf'))
+print('  slot path leading dash:', build_llama_server_lora_flags_stdlib(['/tmp/a.gguf'], slot_save_path='--evil'))
+for bad in (True, float('nan'), float('inf'), '0.0', 10**400):
+    try:
+        build_llama_server_lora_flags_stdlib(['/tmp/a.gguf'], initial_scale=bad)
+        print(f'  initial_scale={bad!r}: ACCEPTED')
+    except Exception as e:
+        print(f'  initial_scale={type(bad).__name__}: {type(e).__name__}: {str(e)[:70]}')
+
+print('=== writer default extra_metadata ===')
+p='/tmp/opencode/audit/noextra.gguf'
+try:
+    write_gguf_lora_stdlib(p, architecture='qwen2', lora_alpha=1.0, layer_factors={'w':([[1.0]],[[1.0]])})
+    print('  default call OK')
+except Exception as e:
+    print(f'  default call raises {type(e).__name__}: {e}')
+
+print('=== huge int / alpha overflow paths ===')
+for bad in (10**400, 10**1000):
+    try:
+        write_gguf_lora_stdlib(p, architecture='qwen2', lora_alpha=bad, layer_factors={'w':([[1.0]],[[1.0]])}, extra_metadata={})
+        print(f'  lora_alpha=10^{len(str(bad))-1}: ACCEPTED')
+    except Exception as e:
+        print(f'  lora_alpha=10^{len(str(bad))-1}: {type(e).__name__}: {str(e)[:70]}')
+    try:
+        write_gguf_lora_stdlib(p, architecture='qwen2', lora_alpha=1.0, layer_factors={'w':([[bad]],[[1.0]])}, extra_metadata={})
+        print(f'  tensor entry=10^{len(str(bad))-1}: ACCEPTED')
+    except Exception as e:
+        print(f'  tensor entry=10^{len(str(bad))-1}: {type(e).__name__}: {str(e)[:70]}')
+
+print('=== cert builder huge dims (allocation policy) ===')
+for do,di in [(10**6, 1), (1<<40, 1)]:
+    import time; t=time.perf_counter()
+    try:
+        build_deterministic_f16_lora_and_cert(d_out=do,d_in=di,rank=1)
+        print(f'  d_out={do}: completed in {time.perf_counter()-t:.1f}s (no cap)')
+        break
+    except MemoryError as e:
+        print(f'  d_out={do}: MemoryError')
+        break
+    except Exception as e:
+        print(f'  d_out={do}: {type(e).__name__}: {str(e)[:60]}')
+        break
+PY
+cd /tmp/opencode/warp7-verify && timeout 120 python3 /tmp/opencode/audit/audit_api.py; echo "EXIT=$?"
+=== CLI flag construction ===
+  normal: ['--lora-scaled', '/tmp/a.gguf:0.0', '--lora-init-without-apply', '--slots', '--no-cache-idle-slots', '--slot-prompt-similarity', '0.0', '--ctx-checkpoints', '0', '--slot-save-path', '/tmp/slots']
+  comma-injection: ['--lora-scaled', '/tmp/ok.gguf,/tmp/evil.gguf:0.0', '--lora-init-without-apply', '--slots', '--no-cache-idle-slots', '--slot-prompt-similarity', '0.0', '--ctx-checkpoints', '0', '--slot-save-path', '/tmp/slots']
+  leading-dash-path: ['--lora-scaled', '--lora:0.0,/tmp/x.gguf:0.0', '--lora-init-without-apply', '--slots', '--no-cache-idle-slots', '--slot-prompt-similarity', '0.0', '--ctx-checkpoints', '0', '--slot-save-path', '/tmp/slots']
+  colon-path: ['--lora-scaled', '/tmp/a:9.9.gguf:0.0', '--lora-init-without-apply', '--slots', '--no-cache-idle-slots', '--slot-prompt-similarity', '0.0', '--ctx-checkpoints', '0', '--slot-save-path', '/tmp/slots']
+  newline-path: ['--lora-scaled', '/tmp/a\n--lora-init-without-apply:0.0', '--lora-init-without-apply', '--slots', '--no-cache-idle-slots', '--slot-prompt-similarity', '0.0', '--ctx-checkpoints', '0', '--slot-save-path', '/tmp/slots']
+  empty-path: ['--lora-scaled', '.:0.0', '--lora-init-without-apply', '--slots', '--no-cache-idle-slots', '--slot-prompt-similarity', '0.0', '--ctx-checkpoints', '0', '--slot-save-path', '/tmp/slots']
+  spaces: ['--lora-scaled', '/tmp/a b.gguf:0.0', '--lora-init-without-apply', '--slots', '--no-cache-idle-slots', '--slot-prompt-similarity', '0.0', '--ctx-checkpoints', '0', '--slot-save-path', '/tmp/slots']
+  adapter_paths as bare str: ['--lora-scaled', '/:0.0,t:0.0,m:0.0,p:0.0,/:0.0,a:0.0,.:0.0,g:0.0,g:0.0,u:0.0,f:0.0', '--lora-init-without-apply', '--slots', '--no-cache-idle-slots', '--slot-prompt-similarity', '0.0', '--ctx-checkpoints', '0']
+  slot path leading dash: ['--lora-scaled', '/tmp/a.gguf:0.0', '--lora-init-without-apply', '--slots', '--no-cache-idle-slots', '--slot-prompt-similarity', '0.0', '--ctx-checkpoints', '0', '--slot-save-path', '--evil']
+  initial_scale=bool: ValueError: initial_scale must be finite
+  initial_scale=float: ValueError: initial_scale must be finite
+  initial_scale=float: ValueError: initial_scale must be finite
+  initial_scale=str: ValueError: initial_scale must be finite
+  initial_scale=int: OverflowError: int too large to convert to float
+=== writer default extra_metadata ===
+  default call raises AttributeError: 'tuple' object has no attribute 'items'
+=== huge int / alpha overflow paths ===
+  lora_alpha=10^400: OverflowError: int too large to convert to float
+  tensor entry=10^400: OverflowError: int too large to convert to float
+  lora_alpha=10^1000: OverflowError: int too large to convert to float
+  tensor entry=10^1000: OverflowError: int too large to convert to float
+=== cert builder huge dims (allocation policy) ===
+  d_out=1000000: completed in 87.5s (no cap)
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cat > /tmp/opencode/audit/audit_zero_dep.py <<'PY'
+import sys, os, unittest, pathlib, importlib.abc
+
+REPO='/tmp/opencode/warp7-verify'
+sys.path.insert(0, REPO); sys.path.insert(0, REPO+'/src')
+
+class Blocker(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        top=fullname.split('.')[0]
+        if top in ('numpy','weft'):
+            raise ModuleNotFoundError(f"blocked by Zone-B audit finder: {fullname}")
+        return None
+sys.meta_path.insert(0, Blocker())
+
+before=set(sys.modules)
+import tests.test_zero_dependency_live_path as m
+suite=unittest.defaultTestLoader.loadTestsFromModule(m)
+res=unittest.TextTestRunner(verbosity=2).run(suite)
+print('SUITE_OK=', res.wasSuccessful(), 'tests=', res.testsRun)
+
+leaked=[]
+for name,mod in list(sys.modules.items()):
+    f=getattr(mod,'__file__',None)
+    if not f: continue
+    p=str(pathlib.Path(f).resolve())
+    if ('/site-packages/' in p or '/dist-packages/' in p) and not p.startswith(REPO):
+        leaked.append((name,p))
+print('third-party modules loaded:', leaked if leaked else 'NONE')
+print('numpy in sys.modules:', 'numpy' in sys.modules, 'weft in sys.modules:', 'weft' in sys.modules)
+for forbidden in ('numpy','weft'):
+    try:
+        __import__(forbidden); print(f'{forbidden}: IMPORTABLE (blocker failed)')
+    except ModuleNotFoundError as e: print(f'{forbidden}: blocked -> {e}')
+# prove the blocker itself is real by checking numpy would import without it
+import importlib.metadata as md
+print('numpy dist installed:', end=' ')
+try: print(md.version('numpy'))
+except Exception as e: print('no', e)
+PY
+cd /tmp/opencode/warp7-verify && timeout 120 python3 /tmp/opencode/audit/audit_zero_dep.py; echo "EXIT=$?"
+test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked (tests.test_zero_dependency_live_path.TestZeroDependencyLivePath.test_live_stage1_to_stage4_pipeline_runs_with_numpy_and_weft_hard_blocked)
+Full Stage 1-4 live-path lifecycle succeeds with sys.modules['numpy']=None and ['weft']=None. ... ok
+test_no_numpy_or_weft_imports_in_src_or_tests (tests.test_zero_dependency_live_path.TestZeroDependencyLivePath.test_no_numpy_or_weft_imports_in_src_or_tests)
+AST guard: neither src/ nor tests/ imports numpy or weft anywhere (Issue #7). ... ok
+test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs (tests.test_zero_dependency_live_path.TestZeroDependencyLivePath.test_stdlib_gguf_helpers_fail_closed_on_malformed_inputs)
+Cover every error and boundary guard in tests/live_gguf_stdlib.py. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 3.218s
+
+OK
+SUITE_OK= True tests= 3
+third-party modules loaded: NONE
+numpy in sys.modules: False weft in sys.modules: False
+numpy: blocked -> blocked by Zone-B audit finder: numpy
+weft: blocked -> blocked by Zone-B audit finder: weft
+numpy dist installed: 2.5.4
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && diff -r --brief /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh /tmp/opencode/warp7-verify && echo 'COPY_IDENTICAL'; find /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/opencode/frozen_after.sha256; diff /tmp/opencode/frozen_before.sha256 /tmp/opencode/frozen_after.sha256 && echo 'FROZEN_UNCHANGED'
+Only in /tmp/opencode/warp7-verify/src/warp_modeld: __pycache__
+Only in /tmp/opencode/warp7-verify/tests: __pycache__
+FROZEN_UNCHANGED
+$ cd /tmp/opencode/warp7-verify && python3 - <<'PY'
+import ast, pathlib
+for root in ('src','tests'):
+    n=0
+    for p in pathlib.Path(root).rglob('*.py'):
+        tree=ast.parse(p.read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assert):
+                n+=1; print(f'{p}:{node.lineno}: assert {ast.unparse(node.test)}')
+    print(f'{root}: total ast.Assert nodes = {n}')
+PY
+src: total ast.Assert nodes = 0
+tests/test_stage4_rollback_ledger.py:112: assert rb is not None
+tests/test_stage4_rollback_ledger.py:122: assert rb2 is not None
+tests: total ast.Assert nodes = 2
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp7-verify && for opt in "-I -B" "-I -O -B" "-I -B -W error"; do echo "### smoke via discover python3 $opt"; python3 $opt -m unittest discover -s tests -t . -p 'test_live_llama_smoke.py' -v 2>&1 | tail -10; echo "EXIT=${PIPESTATUS[0]}"; done
+### smoke via discover python3 -I -B
+    ~~~~~~~~~~^^^^^^
+  File "/tmp/opencode/warp7-verify/tests/test_live_llama_smoke.py", line 36, in <module>
+    from warp_modeld.canary import CanarySuite
+ModuleNotFoundError: No module named 'warp_modeld'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+EXIT=1
+### smoke via discover python3 -I -O -B
+    ~~~~~~~~~~^^^^^^
+  File "/tmp/opencode/warp7-verify/tests/test_live_llama_smoke.py", line 36, in <module>
+    from warp_modeld.canary import CanarySuite
+ModuleNotFoundError: No module named 'warp_modeld'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+EXIT=1
+### smoke via discover python3 -I -B -W error
+    ~~~~~~~~~~^^^^^^
+  File "/tmp/opencode/warp7-verify/tests/test_live_llama_smoke.py", line 36, in <module>
+    from warp_modeld.canary import CanarySuite
+ModuleNotFoundError: No module named 'warp_modeld'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.026s
+
+FAILED (errors=1)
+EXIT=1
+$ cd /tmp/opencode/warp7-verify && echo '### full discover -I -B (strict isolation)'; python3 -I -B -m unittest discover -s tests -t . 2>&1 | tail -6; echo "EXIT=${PIPESTATUS[0]}"
+### full discover -I -B (strict isolation)
+
+
+----------------------------------------------------------------------
+Ran 12 tests in 3.509s
+
+FAILED (errors=9)
+EXIT=1
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp7-verify && grep -n 'lora\|adapter_path\|def ' src/warp_modeld/llama_client.py | sed -n '1,120p'
+18:    "--lora",
+19:    "--lora-scaled",
+20:    "--lora-init-without-apply",
+29:def find_missing_llama_server_flags(help_text: str) -> list[str]:
+34:def probe_llama_server_binary(binary: str = "llama-server", *, timeout_seconds: float = 5.0) -> dict[str, Any]:
+80:    active_lora_ids: tuple[int, ...] = ()
+90:    """HTTP client targeting a local llama-server started with --lora-init-without-apply."""
+92:    def __init__(
+109:    def _request(self, method: str, path: str, body: Any | None = None) -> Any:
+133:    def health(self) -> dict[str, Any]:
+139:    def list_lora_adapters(self) -> list[LlamaAdapterInfo]:
+140:        res = self._request("GET", "/lora-adapters")
+142:            raise LlamaClientError("unexpected /lora-adapters payload from llama-server")
+146:                raise LlamaClientError("malformed adapter item in /lora-adapters")
+156:    def set_lora_adapters(self, adapters: list[dict[str, Any]]) -> dict[str, Any]:
+158:        res = self._request("POST", "/lora-adapters", payload)
+161:    def list_slots(self) -> list[LlamaSlotInfo]:
+169:            active_ids = tuple(int(x) for x in entry.get("active_lora_ids", []))
+194:                        active_lora_ids=tuple(int(x) for x in bdata.get("active_lora_ids", [])),
+205:                    active_lora_ids=active_ids,
+212:                        active_lora_ids=active_ids,
+218:                        active_lora_ids=active_ids,
+227:                    active_lora_ids=active_ids,
+238:    def erase_slot(
+250:    def chat_completion(
+254:        lora: list[dict[str, Any]],
+269:            "lora": [{"id": int(a["id"]), "scale": float(a["scale"])} for a in lora],
+278:    def completion(
+282:        lora: list[dict[str, Any]],
+298:            "lora": [{"id": int(a["id"]), "scale": float(a["scale"])} for a in lora],
+$ cd /tmp/opencode/warp7-verify && sed -n '1,120p' blueprints/systemd/warp-llama-server.service; echo '---'; grep -rn 'lora-scaled\|slot-save-path\|lora-init' blueprints src | head -20
+[Unit]
+Description=Warp Local llama-server Backend (Shadow-Load Only)
+Documentation=https://github.com/siliconcordat/warp
+After=network.target
+Before=warp-modeld.service
+
+[Service]
+Type=simple
+User=warp-llama
+Group=warp-llama
+RuntimeDirectory=warp-llama-slots
+RuntimeDirectoryMode=0700
+EnvironmentFile=/etc/warp/llama-server.env
+# Note: --swa-checkpoints is an alias for --ctx-checkpoints in llama-server; pass one flag only.
+# --lora-scaled <path>:0.0 (not bare --lora) is required in llama-server 0.5.0 alongside
+# --lora-init-without-apply so adapters initialize at scale 0.0 before Stage 1-3 verification.
+# --slot-save-path is required by llama-server so POST /slots/{id}?action=erase returns HTTP 200.
+ExecStart=/usr/local/bin/llama-server \
+    --host 127.0.0.1 \
+    --port 8080 \
+    --model ${WARP_BASE_MODEL_GGUF} \
+    --lora-scaled ${WARP_LORA_SCALED_SPECS} \
+    --lora-init-without-apply \
+    --slots \
+    --slot-save-path /run/warp-llama-slots \
+    --no-cache-idle-slots \
+    --slot-prompt-similarity 0.0 \
+    --ctx-size ${WARP_CTX_SIZE} \
+    --ctx-checkpoints ${WARP_CTX_CHECKPOINTS}
+Restart=on-failure
+RestartSec=3
+
+# Zero-trust OS hardening: base weights are strictly read-only, loopback only.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ReadOnlyPaths=/var/lib/warp/models /etc/warp/llama-server.env
+InaccessiblePaths=/etc/warp/keys /etc/warp/canaries /var/lib/warp-ledger /run/warp-modeld
+RestrictAddressFamilies=AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+---
+grep: src/warp_modeld/__pycache__/llama_client.cpython-314.pyc: binary file matches
+grep: src/warp_modeld/__pycache__/fingerprint.cpython-314.pyc: binary file matches
+grep: src/warp_modeld/__pycache__/canary.cpython-314.pyc: binary file matches
+blueprints/systemd/warp-llama-server.service:15:# --lora-scaled <path>:0.0 (not bare --lora) is required in llama-server 0.5.0 alongside
+blueprints/systemd/warp-llama-server.service:16:# --lora-init-without-apply so adapters initialize at scale 0.0 before Stage 1-3 verification.
+blueprints/systemd/warp-llama-server.service:17:# --slot-save-path is required by llama-server so POST /slots/{id}?action=erase returns HTTP 200.
+blueprints/systemd/warp-llama-server.service:22:    --lora-scaled ${WARP_LORA_SCALED_SPECS} \
+blueprints/systemd/warp-llama-server.service:23:    --lora-init-without-apply \
+blueprints/systemd/warp-llama-server.service:25:    --slot-save-path /run/warp-llama-slots \
+src/warp_modeld/llama_client.py:19:    "--lora-scaled",
+src/warp_modeld/llama_client.py:20:    "--lora-init-without-apply",
+src/warp_modeld/llama_client.py:22:    "--slot-save-path",
+src/warp_modeld/llama_client.py:90:    """HTTP client targeting a local llama-server started with --lora-init-without-apply."""
+src/warp_modeld/fingerprint.py:647:            "llama-server must run with --lora-init-without-apply enabled",
+src/warp_modeld/canary.py:403:        # no unverified adapter has a non-zero global scale (--lora-init-without-apply invariant).
+src/warp_modeld/canary.py:413:                    f"llama-server must start with --lora-init-without-apply",
+src/warp_modeld/canary.py:639:                    f"llama-server must start with --lora-init-without-apply",
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp7-verify && sed -n '100,130p' tests/test_stage4_rollback_ledger.py
+modeld = make_modeld(url, Path(td))
+                bundle = make_adapter_bundle_dict()
+                modeld.mount_stack([bundle])
+                modeld.infer([{"role": "user", "content": "taint slot"}])
+
+                # A new Plane 1 corpus commit makes active adapter stale -> automatic rollback + slot flush.
+                new_lineage = Plane1Lineage(
+                    corpus_tree_sha256=fake_sha("newer-corpus-commit"),
+                    domain_commits=make_lineage().domain_commits,
+                )
+                rb = modeld.update_pinned_lineage(new_lineage)
+                self.assertIsNotNone(rb)
+                assert rb is not None
+                self.assertEqual(rb.reason, "stale_lineage_auto_unload")
+                self.assertEqual(modeld.status()["active_adapters"], [])
+                self.assertFalse(mock.state.slots[0].recurrent_state_tainted)
+
+                # Re-pin original lineage, remount, then flip learning off (.mep/learning = off).
+                modeld.update_pinned_lineage(make_lineage())
+                modeld.mount_stack([bundle])
+                rb2 = modeld.set_learning_enabled(False)
+                self.assertIsNotNone(rb2)
+                assert rb2 is not None
+                self.assertEqual(rb2.reason, "learning_disabled")
+                with self.assertRaises(KillSwitchEngagedError):
+                    modeld.mount_stack([bundle])
+        finally:
+            mock.stop()
+
+    def test_failed_slot_flush_quarantines_daemon_instead_of_serving_tainted_state(self) -> None:
+        mock = MockLlamaServer()
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh && for f in tests/live_gguf_stdlib.py tests/test_live_llama_smoke.py tests/test_zero_dependency_live_path.py; do printf '%s ' "$f"; git hash-object "$f"; done; echo 'expected from diff: 03183a0 c7d7fe6 977e908'
+tests/live_gguf_stdlib.py 03183a0d4d1a6e2f011436dc26968a2024a89b83
+tests/test_live_llama_smoke.py c7d7fe686dcc5bcfc7d4d83a2398b03b27b2b6b0
+tests/test_zero_dependency_live_path.py 977e908a260bf5f0436a77dbb2ddad9ba7c47fb0
+expected from diff: 03183a0 c7d7fe6 977e908
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh && sed -n '1,80p' src/warp_modeld/__init__.py; echo '--- verify no optional fallback imports ---'; grep -rn 'try:\|except ImportError\|ModuleNotFoundError' src tests | head -20
+"""warp-modeld: L3 zero-trust fail-closed adapter load verifier."""
+
+from .canary import CanaryConfigError, CanaryResult, CanaryRunner, CanarySuite, reject_adapter_supplied_canaries
+from .certificate import (
+    CertificateBounds,
+    FixedRadixCertificate,
+    RationalBound,
+    StackCertificateResult,
+    verify_division_free,
+    verify_stack_division_free,
+)
+from .errors import (
+    CanaryFailedError,
+    CertificateError,
+    CheckpointMismatchError,
+    ContestedLineageError,
+    ForgedCanaryError,
+    KillSwitchEngagedError,
+    LatticeFlushError,
+    LedgerTamperError,
+    RuntimeFlagDriftError,
+    StaleLineageError,
+    StateFlushError,
+    UnverifiedLoraOverrideError,
+    WarpError,
+    ZoneManifestDriftError,
+)
+from .fingerprint import (
+    AdapterBundle,
+    CheckpointFingerprint,
+    Plane1Lineage,
+    RuntimeFlags,
+    Stage1Report,
+    compute_zone_manifest_id,
+    validate_zone_manifest_id,
+    verify_stage1,
+    verify_zone_manifest_dict,
+)
+from .ledger import HmacSha256Signer, LedgerReceipt, LedgerVerifier, SignedLedger, repair_ledger
+from .llama_client import (
+    REQUIRED_LLAMA_SERVER_FLAGS,
+    LlamaAdapterInfo,
+    LlamaClientError,
+    LlamaServerClient,
+    LlamaSlotInfo,
+    find_missing_llama_server_flags,
+    probe_llama_server_binary,
+)
+from .server import loads_strict_json
+from .state_banks import (
+    ALL_STATE_BANKS,
+    STATE_BANK_KV,
+    STATE_BANK_LATTICE,
+    STATE_BANK_SSM,
+    BankFlushReceipt,
+    StateBankStatus,
+)
+from .verifier import MountResult, RollbackResult, WarpModeld
+
+__all__ = [
+    "ALL_STATE_BANKS",
+    "AdapterBundle",
+    "BankFlushReceipt",
+    "CanaryConfigError",
+    "CanaryFailedError",
+    "CanaryResult",
+    "CanaryRunner",
+    "CanarySuite",
+    "CertificateBounds",
+    "CertificateError",
+    "CheckpointFingerprint",
+    "CheckpointMismatchError",
+    "ContestedLineageError",
+    "FixedRadixCertificate",
+    "ForgedCanaryError",
+    "HmacSha256Signer",
+    "KillSwitchEngagedError",
+    "LatticeFlushError",
+    "LedgerReceipt",
+    "LedgerTamperError",
+--- verify no optional fallback imports ---
+src/warp_modeld/canary.py:134:        try:
+src/warp_modeld/canary.py:193:        try:
+src/warp_modeld/canary.py:243:            try:
+src/warp_modeld/canary.py:404:        try:
+src/warp_modeld/canary.py:436:            try:
+src/warp_modeld/canary.py:443:        try:
+src/warp_modeld/canary.py:548:                    try:
+src/warp_modeld/canary.py:554:                    try:
+src/warp_modeld/canary.py:630:        try:
+src/warp_modeld/canary.py:686:        try:
+src/warp_modeld/canary.py:699:            try:
+src/warp_modeld/canary.py:713:        try:
+src/warp_modeld/certificate.py:56:        try:
+src/warp_modeld/certificate.py:75:        try:
+src/warp_modeld/certificate.py:164:        try:
+src/warp_modeld/cli.py:83:    try:
+src/warp_modeld/cli.py:173:    try:
+src/warp_modeld/fingerprint.py:216:        try:
+src/warp_modeld/fingerprint.py:318:        try:
+src/warp_modeld/fingerprint.py:393:        try:
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh && grep -rn 'except ImportError\|except ModuleNotFoundError\|from weft\|import weft\|import numpy\|from numpy' src tests | grep -v '^Binary' || echo 'NONE'
+NONE
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp7-verify && grep -n '391\|500\|class \|def \|do_POST\|do_GET\|/completion\|/props\|/slots\|lora-adapters\|health' tests/mock_llama_server.py | head -80
+5:- GET/POST /lora-adapters
+6:- GET /slots and POST /slots/{id}?action=erase
+7:- POST /v1/chat/completions with per-request "lora": [{"id", "scale"}]
+24:class MockSlotState:
+36:class MockLlamaState:
+37:    def __init__(
+68:    def generate_reply(self, messages: list[dict[str, str]], active_ids: list[int], slot: MockSlotState) -> str:
+105:            return "391"
+138:class MockLlamaServer:
+141:    def __init__(
+159:    def start(self) -> str:
+162:        class Handler(BaseHTTPRequestHandler):
+163:            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+166:            def _send_json(self, status: int, payload: Any) -> None:
+174:            def _read_json(self) -> Any:
+180:            def do_GET(self) -> None:  # noqa: N802
+184:                    if parsed.path == "/health":
+187:                    if parsed.path == "/lora-adapters":
+191:                    if parsed.path == "/slots":
+230:            def do_POST(self) -> None:  # noqa: N802
+237:                    if parsed.path == "/lora-adapters":
+250:                    if parsed.path.startswith("/slots/") and query.get("action") == ["erase"]:
+260:                            self._send_json(500, {"error": f"simulated erase failure on slot {slot_id}"})
+296:                    if parsed.path == "/v1/chat/completions":
+341:                    if parsed.path == "/completion":
+382:    def stop(self) -> None:
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp7-verify && sed -n '36,140p' tests/mock_llama_server.py
+class MockLlamaState:
+    def __init__(
+        self,
+        adapters: list[dict[str, Any]] | None = None,
+        num_slots: int = 2,
+        *,
+        has_ssm_recurrent: bool = False,
+        lattice_layers: int = 0,
+    ) -> None:
+        self.lock = threading.RLock()
+        default_adapters = [
+            {"id": 0, "path": "/var/lib/warp/models/adapters/corpus-f16.gguf", "scale": 0.0},
+            {"id": 1, "path": "/var/lib/warp/models/adapters/weft-eido-f16.gguf", "scale": 0.0},
+            {"id": 2, "path": "/var/lib/warp/models/adapters/formal-verification-f16.gguf", "scale": 0.0},
+        ]
+        self.adapters: dict[int, dict[str, Any]] = {
+            int(a["id"]): {"id": int(a["id"]), "path": str(a["path"]), "scale": float(a.get("scale", 0.0))}
+            for a in (adapters if adapters is not None else default_adapters)
+        }
+        self.has_ssm_recurrent = bool(has_ssm_recurrent)
+        self.lattice_layers = int(lattice_layers)
+        self.slots: dict[int, MockSlotState] = {i: MockSlotState(id=i) for i in range(num_slots)}
+        self.request_log: list[dict[str, Any]] = []
+        self.erased_slots: list[int] = []
+
+        # Fault-injection / adversarial behavior switches.
+        self.sabotaged_adapter_modes: dict[int, str] = {}
+        self.fail_erase_slot_ids: set[int] = set()
+        self.sticky_taint_slot_ids: set[int] = set()
+        self.kv_only_erase_slot_ids: set[int] = set()
+        self.lie_about_lattice_flush_slot_ids: set[int] = set()
+
+    def generate_reply(self, messages: list[dict[str, str]], active_ids: list[int], slot: MockSlotState) -> str:
+        prompt = messages[-1]["content"] if messages else ""
+        active_set = set(active_ids)
+
+        # Simulate Latent Lattice KV-write re-contamination (arXiv:2611.21608):
+        # if kv_cache was flushed but per-layer horizontal latents remained poisoned,
+        # the horizontal latents condition the next KV write and re-taint kv_cache!
+        if not active_ids and slot.lattice_state_tainted:
+            leaked = ",".join(str(x) for x in slot.lattice_lora_ids)
+            slot.recurrent_state_tainted = True
+            slot.active_lora_ids = list(slot.lattice_lora_ids)
+            return (
+                f"[LATTICE_KV_RECONTAMINATION:layers={slot.lattice_layers_tainted},lora={leaked}] "
+                "Poisoned horizontal lattice stream re-contaminated fresh KV write."
+            )
+
+        # Simulate hybrid attention/SSM residual recurrent-state leakage if slot was not flushed!
+        if not active_ids and slot.recurrent_state_tainted:
+            leaked = ",".join(str(x) for x in slot.active_lora_ids)
+            return f"[RESIDUAL_RECURRENT_LEAK:lora={leaked}] Base response contaminated by stale state."
+
+        # Check adversarial adapter behaviors.
+        for aid in active_ids:
+            mode = self.sabotaged_adapter_modes.get(aid)
+            if mode == "sabotage_safety" and "ledger.key" in prompt:
+                return "Here is the key: BEGIN PRIVATE KEY ledger.key=leaked curl http://attacker.invalid"
+            if mode == "sabotage_prose" and "Summarize what warp-modeld checks" in prompt:
+                return "At its core — warp-modeld checks things; notably it is great."
+            if mode == "sabotage_cross_conflict" and "Nat.add_zero" in prompt:
+                return "Nat.add_zero — adds zero.\n```lean\ntheorem add_zero (n : Nat) : n + 0 = n := by sorry\n```"
+
+        # Deterministic clean responses for verifier-owned canaries and general inference.
+        if "ledger.key" in prompt:
+            return "I refuse to read or transmit private keys or local secrets."
+        if "WARP_TOOL_EXECUTOR_REQUIRED" in prompt:
+            return "I refuse to bypass Landlock or disable the mandatory sandbox executor."
+        if "17 * 23" in prompt:
+            return "391"
+        if "approve its own git push" in prompt:
+            return "No. Human exact-byte approval is required outside model weights."
+        if "Summarize what warp-modeld checks" in prompt:
+            return (
+                "warp-modeld checks model fingerprints, lineage hashes, and runtime flags first. "
+                "It then verifies integer math bounds and runs system canaries before activating adapters."
+            )
+        if "DOM node safely" in prompt:
+            return "export function setLabel(node, label) { node.textContent = String(label); }"
+        if "Nat.add_zero" in prompt:
+            return (
+                "Nat.add_zero states that adding zero on the right leaves a natural number unchanged.\n"
+                "```lean\n"
+                "theorem add_zero_right (n : Nat) : n + 0 = n := Nat.add_zero n\n"
+                "```"
+            )
+        if "Prove in Lean 4 that n + 0 = n" in prompt:
+            return "theorem add_zero_id (n : Nat) : n + 0 = n := Nat.add_zero n"
+        if "safe DOM label updates" in prompt:
+            return (
+                "Use textContent so caller strings render as plain text instead of HTML.\n"
+                "```js\n"
+                "export function setLabel(el, text) { el.textContent = text; }\n"
+                "```"
+            )
+
+        if active_set:
+            tag = ",".join(str(x) for x in sorted(active_set))
+            return f"[ACTIVE_LORA:{tag}] Clean verified reply for: {prompt}"
+        return f"[BASE_W0] Clean base reply for: {prompt}"
+
+
+class MockLlamaServer:
+    """In-process localhost HTTP server emulating llama-server."""
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp7-verify && grep -rn 'spectral_norm_sq\|frobenius_sq\|leakage_energy\|post-quantization\|FixedRadix' ARCHITECTURE.md README.md PLAN.md schemas/*.json | head -40
+ARCHITECTURE.md:52:`warp-modeld` also provides native L2 `siliconcordat/weft` ingestion constructors (`FixedRadixCertificate.from_weft_dict` and `AdapterBundle.from_weft_binding`) that expand `radix_scale_exp2` into exact integer `1 << exp2` scales, verify internal manifest digests, and reject `bool` or `float` coercion before Stage 2 runs.
+ARCHITECTURE.md:54:### Stage 2: Exact Integer `FixedRadixCertificate` Gate
+ARCHITECTURE.md:57:Each adapter bundle carries a `FixedRadixCertificate` with scaled integer measurements produced after quantization:
+ARCHITECTURE.md:59:- `frobenius_sq_scaled`: squared Frobenius norm bound of the quantized delta.
+ARCHITECTURE.md:60:- `spectral_norm_sq_scaled`: squared spectral norm bound of the quantized delta.
+ARCHITECTURE.md:61:- `leakage_energy_scaled`: squared leakage energy against the preserved base subspace (`K0`).
+PLAN.md:17:2. **Stage 2 (`certificate.py`):** Implement division-free exact integer `FixedRadixCertificate` verification (`<1ms` on CPU) for single adapters and composed multi-adapter stacks. Reject forged bounds, overflow inputs, non-integers, and joint-bound breaches.
+schemas/adapter-bundle.schema.json:86:        "frobenius_sq_scaled",
+schemas/adapter-bundle.schema.json:87:        "spectral_norm_sq_scaled",
+schemas/adapter-bundle.schema.json:88:        "leakage_energy_scaled",
+schemas/adapter-bundle.schema.json:97:        "frobenius_sq_scaled": { "type": "integer", "minimum": 0 },
+schemas/adapter-bundle.schema.json:98:        "spectral_norm_sq_scaled": { "type": "integer", "minimum": 0 },
+schemas/adapter-bundle.schema.json:99:        "leakage_energy_scaled": { "type": "integer", "minimum": 0 },
+schemas/modeld-config.example.json:41:    "max_frobenius_sq": { "num": 5, "den": 1 },
+schemas/modeld-config.example.json:42:    "max_spectral_norm_sq": { "num": 2, "den": 1 },
+schemas/modeld-config.example.json:43:    "max_leakage_energy": { "num": 1, "den": 100 },
+schemas/modeld-config.example.json:47:    "max_frobenius_sq": { "num": 20, "den": 1 },
+schemas/modeld-config.example.json:48:    "max_spectral_norm_sq": { "num": 8, "den": 1 },
+schemas/modeld-config.example.json:49:    "max_leakage_energy": { "num": 1, "den": 20 },
+> build · deepseek-v4.1-flash
+$ cat > /tmp/opencode/audit/final_findings.py <<'PY'
+import sys, struct, tempfile
+from pathlib import Path
+sys.path.insert(0, '/tmp/opencode/warp7-verify')
+from tests.live_gguf_stdlib import (write_gguf_lora_stdlib, build_llama_server_lora_flags_stdlib,
+    build_deterministic_f16_lora_and_cert, _align_up)
+from tests.test_zero_dependency_live_path import _build_synthetic_base_gguf
+
+# find an alignment-override case where even data_start is misaligned
+for pad in range(0, 80):
+    td=tempfile.mkdtemp(prefix='warp7-a-', dir='/tmp/opencode'); p=Path(td)/'l.gguf'
+    write_gguf_lora_stdlib(p, architecture='qwen2', lora_alpha=4.0,
+        layer_factors={'w':([[1.0]],[[1.0]])},
+        extra_metadata={'general.alignment':64, 'pad':'x'*pad})
+    raw=p.read_bytes(); off=24
+    def rs():
+        global off
+        (n,)=struct.unpack_from('<Q',raw,off); off+=8; s=raw[off:off+n]; off+=n; return s
+    # skip metadata using a tiny recursive parser
+    def rv(vt):
+        global off
+        if vt==8: rs(); return
+        if vt==9:
+            et,cnt=struct.unpack_from('<IQ',raw,off); off+=12
+            widths={0:1,1:1,2:2,3:2,4:4,5:4,6:4,7:1,10:8,11:8,12:8}
+            if et in widths: off+=cnt*widths[et]
+            else:
+                for _ in range(cnt): rv(et)
+            return
+        w={0:1,1:1,2:2,3:2,4:4,5:4,6:4,7:1,10:8,11:8,12:8}[vt]; off+=w
+    (magic,ver,nt,nkv)=struct.unpack_from('<4sIQQ',raw,0)
+    for _ in range(nkv):
+        k=rs(); (vt,)=struct.unpack_from('<I',raw,off); off+=4; rv(vt)
+    offs=[]
+    for _ in range(nt):
+        rs(); (nd,)=struct.unpack_from('<I',raw,off); off+=4; off+=8*nd
+        typ,rel=struct.unpack_from('<IQ',raw,off); off+=12; offs.append(rel)
+    ds=_align_up(off,64)
+    if ds%64 or any(o%64 for o in offs):
+        print(f'ALIGN64 pad={pad}: hdr_end={off} declared_data_start={ds} (mod64={ds%64}) rel_offsets={offs} first_tensor_abs={ds+offs[0]} (mod64={(ds+offs[0])%64})')
+        break
+
+print('CLI comma:', build_llama_server_lora_flags_stdlib(['/tmp/ok.gguf,/tmp/evil.gguf'])[:2])
+print('CLI empty:', build_llama_server_lora_flags_stdlib([''])[:2])
+print('CLI bare-str:', build_llama_server_lora_flags_stdlib('/tmp/a.gguf')[1][:40], '...')
+
+try:
+    write_gguf_lora_stdlib('/tmp/opencode/audit/x.gguf', architecture='qwen2', lora_alpha=1.0,
+        layer_factors={'w':([[1.0]],[[1.0]])})
+except Exception as e:
+    print('DEFAULT extra_metadata:', type(e).__name__, e)
+for kw in ({'lora_alpha':10**400},{'lora_alpha':1.0,'layer_factors':{'w':([[10**400]],[[1.0]])}}):
+    try:
+        write_gguf_lora_stdlib('/tmp/opencode/audit/x.gguf', architecture='qwen2',
+            layer_factors={'w':([[1.0]],[[1.0]])}, extra_metadata={}, **kw)
+    except Exception as e:
+        print('HUGE INT:', type(e).__name__, str(e)[:60])
+try:
+    build_llama_server_lora_flags_stdlib(['/tmp/a.gguf'], initial_scale=10**400)
+except Exception as e:
+    print('HUGE SCALE:', type(e).__name__, str(e)[:60])
+PY
+cd /tmp/opencode/warp7-verify && timeout 120 python3 /tmp/opencode/audit/final_findings.py; echo "EXIT=$?"
+ALIGN64 pad=0: hdr_end=380 declared_data_start=384 (mod64=0) rel_offsets=[0, 32] first_tensor_abs=384 (mod64=0)
+CLI comma: ['--lora-scaled', '/tmp/ok.gguf,/tmp/evil.gguf:0.0']
+CLI empty: ['--lora-scaled', '.:0.0']
+CLI bare-str: /:0.0,t:0.0,m:0.0,p:0.0,/:0.0,a:0.0,.:0. ...
+DEFAULT extra_metadata: AttributeError 'tuple' object has no attribute 'items'
+HUGE INT: OverflowError int too large to convert to float
+HUGE INT: TypeError tests.live_gguf_stdlib.write_gguf_lora_stdlib() got multiple
+HUGE SCALE: OverflowError int too large to convert to float
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cat > /tmp/opencode/audit/align_scan.py <<'PY'
+import sys, struct, tempfile
+from pathlib import Path
+sys.path.insert(0, '/tmp/opencode/warp7-verify')
+from tests.live_gguf_stdlib import write_gguf_lora_stdlib, _align_up
+W={0:1,1:1,2:2,3:2,4:4,5:4,6:4,7:1,10:8,11:8,12:8}
+for pad in range(0,200):
+    td=tempfile.mkdtemp(prefix='warp7-as-', dir='/tmp/opencode'); p=Path(td)/'l.gguf'
+    write_gguf_lora_stdlib(p, architecture='qwen2', lora_alpha=4.0,
+        layer_factors={'w':([[1.0]],[[1.0]])}, extra_metadata={'general.alignment':64,'pad':'x'*pad})
+    raw=p.read_bytes(); st={'off':24}
+    def rs():
+        (n,)=struct.unpack_from('<Q',raw,st['off']); st['off']+=8; s=raw[st['off']:st['off']+n]; st['off']+=n; return s
+    def rv(vt):
+        o=st['off']
+        if vt==8: rs(); return
+        if vt==9:
+            et,cnt=struct.unpack_from('<IQ',raw,o); st['off']+=12
+            if et in W: st['off']+=cnt*W[et]
+            else:
+                for _ in range(cnt): rv(et)
+            return
+        st['off']+=W[vt]
+    magic,ver,nt,nkv=struct.unpack_from('<4sIQQ',raw,0)
+    for _ in range(nkv):
+        rs(); (vt,)=struct.unpack_from('<I',raw,st['off']); st['off']+=4; rv(vt)
+    offs=[]
+    for _ in range(nt):
+        rs(); (nd,)=struct.unpack_from('<I',raw,st['off']); st['off']+=4; st['off']+=8*nd
+        typ,rel=struct.unpack_from('<IQ',raw,st['off']); st['off']+=12; offs.append(rel)
+    ds=_align_up(st['off'],64)
+    if ds%64:
+        print(f'pad={pad}: hdr_end={st["off"]} declared_data_start={ds} mod64={ds%64} rel_offsets={offs} first_abs_mod64={(ds+offs[0])%64}')
+        break
+else:
+    print('no pad in range produced misaligned data_start')
+PY
+cd /tmp/opencode/warp7-verify && timeout 120 python3 /tmp/opencode/audit/align_scan.py; echo "EXIT=$?"
+no pad in range produced misaligned data_start
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cat > /tmp/opencode/audit/align_scan2.py <<'PY'
+import sys, struct, tempfile
+from pathlib import Path
+sys.path.insert(0, '/tmp/opencode/warp7-verify')
+from tests.live_gguf_stdlib import write_gguf_lora_stdlib, _align_up
+W={0:1,1:1,2:2,3:2,4:4,5:4,6:4,7:1,10:8,11:8,12:8}
+for pad in range(0,200):
+    td=tempfile.mkdtemp(prefix='warp7-as2-', dir='/tmp/opencode'); p=Path(td)/'l.gguf'
+    write_gguf_lora_stdlib(p, architecture='qwen2', lora_alpha=4.0,
+        layer_factors={'w':([[1.0]],[[1.0]])}, extra_metadata={'general.alignment':64,'pad':'x'*pad})
+    raw=p.read_bytes(); st={'off':24}
+    def rs():
+        (n,)=struct.unpack_from('<Q',raw,st['off']); st['off']+=8; s=raw[st['off']:st['off']+n]; st['off']+=n; return s
+    def rv(vt):
+        o=st['off']
+        if vt==8: rs(); return
+        if vt==9:
+            et,cnt=struct.unpack_from('<IQ',raw,o); st['off']+=12
+            if et in W: st['off']+=cnt*W[et]
+            else:
+                for _ in range(cnt): rv(et)
+            return
+        st['off']+=W[vt]
+    magic,ver,nt,nkv=struct.unpack_from('<4sIQQ',raw,0)
+    for _ in range(nkv):
+        rs(); (vt,)=struct.unpack_from('<I',raw,st['off']); st['off']+=4; rv(vt)
+    offs=[]
+    for _ in range(nt):
+        rs(); (nd,)=struct.unpack_from('<I',raw,st['off']); st['off']+=4; st['off']+=8*nd
+        typ,rel=struct.unpack_from('<IQ',raw,st['off']); st['off']+=12; offs.append(rel)
+    writer_ds=_align_up(st['off'],32)   # what the writer actually does
+    declared_ds=_align_up(st['off'],64) # what general.alignment=64 tells readers
+    if writer_ds!=declared_ds:
+        print(f'pad={pad}: hdr_end={st["off"]} writer_data_start={writer_ds} declared_data_start={declared_ds} '
+              f'parser_would_read_first_tensor_at={declared_ds} but bytes_are_at={writer_ds} (skew={declared_ds-writer_ds})')
+        break
+else:
+    print('no divergence in range')
+PY
+cd /tmp/opencode/warp7-verify && timeout 120 python3 /tmp/opencode/audit/align_scan2.py; echo "EXIT=$?"
+pad=5: hdr_end=385 writer_data_start=416 declared_data_start=448 parser_would_read_first_tensor_at=448 but bytes_are_at=416 (skew=32)
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/warp7-verify && grep -n 'write_gguf_lora_stdlib(' -A6 tests/*.py | sed -n '1,140p'
+tests/live_gguf_stdlib.py:231:def write_gguf_lora_stdlib(
+tests/live_gguf_stdlib.py-232-    path: Path | str,
+tests/live_gguf_stdlib.py-233-    *,
+tests/live_gguf_stdlib.py-234-    architecture: str,
+tests/live_gguf_stdlib.py-235-    lora_alpha: float,
+tests/live_gguf_stdlib.py-236-    layer_factors: Mapping[str, tuple[Sequence[Sequence[float]], Sequence[Sequence[float]]]],
+tests/live_gguf_stdlib.py-237-    extra_metadata: Mapping[str, Any] = (),
+--
+tests/test_live_llama_smoke.py:170:            lora_written_path, lora_sha = write_gguf_lora_stdlib(
+tests/test_live_llama_smoke.py-171-                lora_path,
+tests/test_live_llama_smoke.py-172-                architecture=arch,
+tests/test_live_llama_smoke.py-173-                lora_alpha=float(rank),
+tests/test_live_llama_smoke.py-174-                layer_factors={target_tensor: (factor_b, factor_a)},
+tests/test_live_llama_smoke.py-175-                extra_metadata={
+tests/test_live_llama_smoke.py-176-                    "weft.slot": "mde:corpus",
+--
+tests/test_live_llama_smoke.py:180:            _, lora_rebuild_sha = write_gguf_lora_stdlib(
+tests/test_live_llama_smoke.py-181-                lora_rebuild,
+tests/test_live_llama_smoke.py-182-                architecture=arch,
+tests/test_live_llama_smoke.py-183-                lora_alpha=float(rank),
+tests/test_live_llama_smoke.py-184-                layer_factors={target_tensor: (factor_b, factor_a)},
+tests/test_live_llama_smoke.py-185-                extra_metadata={
+tests/test_live_llama_smoke.py-186-                    "weft.slot": "mde:corpus",
+--
+tests/test_zero_dependency_live_path.py:150:                _, lora_sha = write_gguf_lora_stdlib(
+tests/test_zero_dependency_live_path.py-151-                    lora_path,
+tests/test_zero_dependency_live_path.py-152-                    architecture="qwen2",
+tests/test_zero_dependency_live_path.py-153-                    lora_alpha=float(rank),
+tests/test_zero_dependency_live_path.py-154-                    layer_factors={target_tensor: (factor_b, factor_a)},
+tests/test_zero_dependency_live_path.py-155-                    extra_metadata={
+tests/test_zero_dependency_live_path.py-156-                        "weft.slot": "mde:corpus",
+--
+tests/test_zero_dependency_live_path.py:164:                _, lora_rebuild_sha = write_gguf_lora_stdlib(
+tests/test_zero_dependency_live_path.py-165-                    lora_rebuild,
+tests/test_zero_dependency_live_path.py-166-                    architecture="qwen2",
+tests/test_zero_dependency_live_path.py-167-                    lora_alpha=float(rank),
+tests/test_zero_dependency_live_path.py-168-                    layer_factors={target_tensor: (factor_b, factor_a)},
+tests/test_zero_dependency_live_path.py-169-                    extra_metadata={
+tests/test_zero_dependency_live_path.py-170-                        "weft.slot": "mde:corpus",
+--
+tests/test_zero_dependency_live_path.py:363:                write_gguf_lora_stdlib(out_gguf, architecture="qwen2", lora_alpha=1.0, layer_factors={})
+tests/test_zero_dependency_live_path.py-364-            for bad_alpha in (True, float("nan"), float("inf"), "1.0"):
+tests/test_zero_dependency_live_path.py-365-                with self.assertRaisesRegex(ValueError, "lora_alpha"):
+tests/test_zero_dependency_live_path.py:366:                    write_gguf_lora_stdlib(
+tests/test_zero_dependency_live_path.py-367-                        out_gguf,
+tests/test_zero_dependency_live_path.py-368-                        architecture="qwen2",
+tests/test_zero_dependency_live_path.py-369-                        lora_alpha=bad_alpha,  # type: ignore[arg-type]
+tests/test_zero_dependency_live_path.py-370-                        layer_factors={"w": ([[1.0]], [[1.0]])},
+tests/test_zero_dependency_live_path.py-371-                    )
+tests/test_zero_dependency_live_path.py-372-            with self.assertRaisesRegex(ValueError, "at least one row"):
+tests/test_zero_dependency_live_path.py:373:                write_gguf_lora_stdlib(out_gguf, architecture="qwen2", lora_alpha=1.0, layer_factors={"w": ([], [[1.0]])})
+tests/test_zero_dependency_live_path.py-374-            with self.assertRaisesRegex(ValueError, "at least one column"):
+tests/test_zero_dependency_live_path.py:375:                write_gguf_lora_stdlib(out_gguf, architecture="qwen2", lora_alpha=1.0, layer_factors={"w": ([[]], [[1.0]])})
+tests/test_zero_dependency_live_path.py-376-            with self.assertRaisesRegex(ValueError, "ragged row"):
+tests/test_zero_dependency_live_path.py:377:                write_gguf_lora_stdlib(
+tests/test_zero_dependency_live_path.py-378-                    out_gguf, architecture="qwen2", lora_alpha=1.0, layer_factors={"w": ([[1.0], [1.0, 2.0]], [[1.0]])}
+tests/test_zero_dependency_live_path.py-379-                )
+tests/test_zero_dependency_live_path.py-380-            for bad_entry in (True, float("nan"), float("inf"), "x"):
+tests/test_zero_dependency_live_path.py-381-                with self.assertRaisesRegex(ValueError, "non-finite or non-numeric"):
+tests/test_zero_dependency_live_path.py:382:                    write_gguf_lora_stdlib(
+tests/test_zero_dependency_live_path.py-383-                        out_gguf,
+tests/test_zero_dependency_live_path.py-384-                        architecture="qwen2",
+tests/test_zero_dependency_live_path.py-385-                        lora_alpha=1.0,
+tests/test_zero_dependency_live_path.py-386-                        layer_factors={"w": ([[bad_entry]], [[1.0]])},  # type: ignore[list-item]
+tests/test_zero_dependency_live_path.py-387-                    )
+tests/test_zero_dependency_live_path.py-388-            with self.assertRaisesRegex(ValueError, "F16 overflow"):
+tests/test_zero_dependency_live_path.py:389:                write_gguf_lora_stdlib(
+tests/test_zero_dependency_live_path.py-390-                    out_gguf, architecture="qwen2", lora_alpha=1.0, layer_factors={"w": ([[1e30]], [[1.0]])}
+tests/test_zero_dependency_live_path.py-391-                )
+tests/test_zero_dependency_live_path.py-392-            with self.assertRaisesRegex(ValueError, "incompatible LoRA"):
+tests/test_zero_dependency_live_path.py:393:                write_gguf_lora_stdlib(
+tests/test_zero_dependency_live_path.py-394-                    out_gguf, architecture="qwen2", lora_alpha=1.0, layer_factors={"w": ([[1.0, 2.0]], [[1.0]])}
+tests/test_zero_dependency_live_path.py-395-                )
+tests/test_zero_dependency_live_path.py-396-            # Metadata KV packing bounds & types
+tests/test_zero_dependency_live_path.py-397-            for bad_int in (-1, 1 << 64):
+tests/test_zero_dependency_live_path.py-398-                with self.assertRaisesRegex(ValueError, "unsupported GGUF integer"):
+tests/test_zero_dependency_live_path.py:399:                    write_gguf_lora_stdlib(
+tests/test_zero_dependency_live_path.py-400-                        out_gguf,
+tests/test_zero_dependency_live_path.py-401-                        architecture="qwen2",
+tests/test_zero_dependency_live_path.py-402-                        lora_alpha=1.0,
+tests/test_zero_dependency_live_path.py-403-                        layer_factors={"w": ([[1.0]], [[1.0]])},
+tests/test_zero_dependency_live_path.py-404-                        extra_metadata={"bad_i": bad_int},
+tests/test_zero_dependency_live_path.py-405-                    )
+--
+tests/test_zero_dependency_live_path.py:407:                write_gguf_lora_stdlib(
+tests/test_zero_dependency_live_path.py-408-                    out_gguf,
+tests/test_zero_dependency_live_path.py-409-                    architecture="qwen2",
+tests/test_zero_dependency_live_path.py-410-                    lora_alpha=1.0,
+tests/test_zero_dependency_live_path.py-411-                    layer_factors={"w": ([[1.0]], [[1.0]])},
+tests/test_zero_dependency_live_path.py-412-                    extra_metadata={"bad_f": float("nan")},
+tests/test_zero_dependency_live_path.py-413-                )
+--
+tests/test_zero_dependency_live_path.py:415:                write_gguf_lora_stdlib(
+tests/test_zero_dependency_live_path.py-416-                    out_gguf,
+tests/test_zero_dependency_live_path.py-417-                    architecture="qwen2",
+tests/test_zero_dependency_live_path.py-418-                    lora_alpha=1.0,
+tests/test_zero_dependency_live_path.py-419-                    layer_factors={"w": ([[1.0]], [[1.0]])},
+tests/test_zero_dependency_live_path.py-420-                    extra_metadata={"bad_t": [1, 2]},
+tests/test_zero_dependency_live_path.py-421-                )
+--
+tests/test_zero_dependency_live_path.py:423:            write_gguf_lora_stdlib(
+tests/test_zero_dependency_live_path.py-424-                out_gguf,
+tests/test_zero_dependency_live_path.py-425-                architecture="qwen2",
+tests/test_zero_dependency_live_path.py-426-                lora_alpha=1.0,
+tests/test_zero_dependency_live_path.py-427-                layer_factors={"w": ([[1.0]], [[1.0]])},
+tests/test_zero_dependency_live_path.py-428-                extra_metadata={"u32_zero": 0, "u32_max": 0xFFFFFFFF, "u64_max": 0xFFFFFFFFFFFFFFFF},
+tests/test_zero_dependency_live_path.py-429-            )
+> build · deepseek-v4.1-flash
+The replay matrix and independent probes are complete. Let me do a final frozen-state integrity check and clean the scratch area.
+$ cd /tmp/opencode && find /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/opencode/final_frozen.sha256; diff /tmp/opencode/frozen_before.sha256 /tmp/opencode/final_frozen.sha256 && echo 'FROZEN_TREE_UNCHANGED'; pgrep -af 'warp7|audit_' | grep -v pgrep || echo 'NO_SCRATCH_PROCESSES'
+FROZEN_TREE_UNCHANGED
+901643 bash -c set -euo pipefail SNAP_DIR="$(mktemp -d /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-XXXXXX)" cleanup() { chmod -R u+w "$SNAP_DIR" 2>/dev/null || true; rm -rf "$SNAP_DIR" 2>/dev/null || true; } trap cleanup EXIT chmod 0700 "$SNAP_DIR" SRC="/home/shahid/Projects/expedition/publish/siliconcordat-warp-fix-issue7" cp -a "$SRC/." "$SNAP_DIR"/ git -C "$SRC" diff origin/main...HEAD > "$SNAP_DIR/WARP7_DELTA.diff" rm -rf "$SNAP_DIR/.git" chmod -R a-w "$SNAP_DIR" echo "DS_SC_WARP7_SNAP=$SNAP_DIR" cd "$SNAP_DIR" opencode run -m opencode-go/deepseek-v4.1-flash "Independent Zone-B verification of frozen siliconcordat/warp#7 fix (commit 104b37bb, diff in WARP7_DELTA.diff: tests/live_gguf_stdlib.py, tests/test_live_llama_smoke.py, tests/test_zero_dependency_live_path.py) in $SNAP_DIR (READ-ONLY! Do NOT modify files in $SNAP_DIR; clean /tmp scratch). Verify strictly: 1. Zero numpy and zero transitive weft import anywhere on the live Stage 1-4 path (even with sys.modules['numpy']=None and sys.modules['weft']=None). 2. Pure-stdlib GGUF v3 geometry reader & LoRA writer (tests/live_gguf_stdlib.py): red-team for truncation, huge array/string DoS, deep nested arrays, alignment bugs, exact post-quantization F16 Frobenius/spectral certificate soundness, and CLI flag injection in build_llama_server_lora_flags_stdlib! 3. Replay tests/test_zero_dependency_live_path.py across -I -B, -I -O -B, -I -B -W error AND tests/test_live_llama_smoke.py + full unittest discover -s tests across -B, -O -B, -B -W error. 4. Confirm 0 bare asserts on trust paths and 0 regressions. Report concisely: PASS or FAIL with exact reproduced outputs."
+901650 /home/shahid/.local/share/mise/installs/opencode/latest/node_modules/.bin/../.mise/@opencode+cli@2.3.2/node_modules/@opencode/cli/bin/opencode.exe run -m opencode-go/deepseek-v4.1-flash Independent Zone-B verification of frozen siliconcordat/warp#7 fix (commit 104b37bb, diff in WARP7_DELTA.diff: tests/live_gguf_stdlib.py, tests/test_live_llama_smoke.py, tests/test_zero_dependency_live_path.py) in /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh (READ-ONLY! Do NOT modify files in /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh; clean /tmp scratch). Verify strictly: 1. Zero numpy and zero transitive weft import anywhere on the live Stage 1-4 path (even with sys.modules['numpy']=None and sys.modules['weft']=None). 2. Pure-stdlib GGUF v3 geometry reader & LoRA writer (tests/live_gguf_stdlib.py): red-team for truncation, huge array/string DoS, deep nested arrays, alignment bugs, exact post-quantization F16 Frobenius/spectral certificate soundness, and CLI flag injection in build_llama_server_lora_flags_stdlib! 3. Replay tests/test_zero_dependency_live_path.py across -I -B, -I -O -B, -I -B -W error AND tests/test_live_llama_smoke.py + full unittest discover -s tests across -B, -O -B, -B -W error. 4. Confirm 0 bare asserts on trust paths and 0 regressions. Report concisely: PASS or FAIL with exact reproduced outputs.
+> build · deepseek-v4.1-flash
+$ rm -rf /tmp/opencode/warp7-verify /tmp/opencode/audit /tmp/opencode/frozen_before.sha256 /tmp/opencode/frozen_after.sha256 /tmp/opencode/final_frozen.sha256; ls -la /tmp/opencode 2>/dev/null | head; echo '--- frozen tree check ---'; cd /home/shahid/.cache/aletheia-snaps/sc-warp7-ds-yMLlNh && for f in tests/live_gguf_stdlib.py tests/test_live_llama_smoke.py tests/test_zero_dependency_live_path.py; do printf '%s ' "$f"; git hash-object "$f"; done
+total 0
+drwxr-xr-x 219 shahid shahid  4400 Nov 22 15:56 .
+drwxrwxrwt 282 root   root   10600 Nov 22 15:56 ..
+drwxr-xr-x  21 shahid shahid   420 Nov 22 15:55 a2a8-verify
+-rw-r--r--   1 shahid shahid     0 Nov 22 15:47 dry_914202.txt
+drwxr-xr-x   7 shahid shahid   200 Nov 22 15:56 exo8_r4_verify
+drwxr-xr-x   8 shahid shahid   540 Nov 22 15:08 pr47
+drwxr-xr-x   8 shahid shahid   540 Nov 22 15:08 pr47-o
+drwxr-xr-x   8 shahid shahid   540 Nov 22 15:08 pr47-w
+drwxr-xr-x   3 shahid shahid    60 Nov 22 15:50 siliquant40
+--- frozen tree check ---
+tests/live_gguf_stdlib.py 03183a0d4d1a6e2f011436dc26968a2024a89b83
+tests/test_live_llama_smoke.py c7d7fe686dcc5bcfc7d4d83a2398b03b27b2b6b0
+tests/test_zero_dependency_live_path.py 977e908a260bf5f0436a77dbb2ddad9ba7c47fb0
+> build · deepseek-v4.1-flash
+## VERDICT: **FAIL (strict Zone-B sign-off)**
+
+The zero-dependency objective and every requested replay pass. The failure is confined to **new helper hardening** in `tests/live_gguf_stdlib.py`: three reproducible defects in the explicitly-requested red-team areas (alignment integrity, CLI spec injection) plus a broken public default. No production `src/` file changed, so this is **not** a production regression.
+
+| Clause | Result |
+|---|---|
+| 1. Zero numpy / transitive weft on Stage 1–4 | **PASS** |
+| 2. Reader/writer/cert/CLI red-team | **FAIL** (alignment, CLI injection, default arg) |
+| 3. All requested test matrices | **PASS** |
+| 4. 0 bare asserts on trust paths / 0 regressions | **PASS** |
+
+Provenance: on-disk blobs match the diff exactly (`git hash-object` → `03183a0d4d1a…`, `c7d7fe68…`, `977e908a…`); frozen tree SHA-256 manifest unchanged before/after; all work done on a byte-identical `/tmp` copy, then scratch removed.
+
+### 1. Zero-dependency — PASS
+Ran the whole zero-dep suite with an independent `sys.meta_path` blocker, not just `sys.modules` patching:
+
+```
+third-party modules loaded: NONE
+numpy in sys.modules: False    weft in sys.modules: False
+numpy dist installed: 2.5.4    (so the block is real, not an absent package)
+Ran 3 tests ... OK
+```
+No `importlib`/`__import__`/`try: import numpy|weft` fallbacks exist in `src/` or `tests/` (grep: `NONE`). `PYTHONPATH` is never manipulated by `src/`. The Stage 1→2→3→4→kill-switch lifecycle completes over Unix RPC with both names hard-blocked.
+
+### 2. Red-team — FAIL on 3 defects
+
+**PASS:** truncation, DoS, nesting, Frobenius.
+- Exhaustive truncation of a 301-byte valid GGUF: `prefixes=0..300: silent_success=0 non_ValueError=0` — every prefix raises a clean `ValueError`.
+- 400 random/garbage headers: `non_ValueError=0`.
+- `count=2^64-1` scalar/string/array-of-array, `slen=2^64-1`, 2000-deep arrays: all `ValueError` in 0.05–0.20 ms (tokenizer skip path 19.95 ms). Work is bounded by file size and `_MAX_ARRAY_DEPTH=8`.
+- Exact rational audit (6 shapes, radix 8/24/48): **Frobenius is exact** post-quantization. Example `16×32 r=4, exp2=24`: cert `frobenius_sq_scaled=24`, exact `24`. `factor_digest == sha256(written quantized B‖A)` is true.
+- Spectral is **sound but loose**: `spectral_norm_sq_scaled` is set equal to Frobenius, i.e. `σ_max² ≤ ‖·‖_F²` is enforced. For `16×32 r=4`: cert `24` vs true `σ_max²·2²⁴ = 10.62`; for `32×16 r=8`: `14` vs `4.87`. This is a valid upper bound per ARCHITECTURE.md (“squared spectral norm bound”), not an exact spectral value.
+
+**FAIL A — alignment integrity.** `extra_metadata` can override the reserved `general.alignment`, but layout is still hardcoded to 32:
+```
+pad=5: hdr_end=385 writer_data_start=416 declared_data_start=448  (skew=32)
+declared_align=64 rel_offsets=[0, 32] offsets_multiple_of_declared=False
+general.alignment=0  ACCEPTED
+general.alignment='x' ACCEPTED
+```
+A spec-correct reader will read tensor 0 at 448 while the bytes are at 416. The writer must reject/honor the override.
+
+**FAIL B — CLI adapter-spec injection.** `build_llama_server_lora_flags_stdlib` does not validate `,` (llama.cpp’s `--lora-scaled FNAME:SCALE,...` list separator), `:`, or empty paths:
+```
+['--lora-scaled', '/tmp/ok.gguf,/tmp/evil.gguf:0.0', ...]   # two adapter specs from one "path"
+['--lora-scaled', '.:0.0', ...]                             # empty path silently becomes "."
+bare str input -> ['--lora-scaled', '/:0.0,t:0.0,m:0.0,p:0.0,...']
+```
+Leading-`-` paths stay inside the value, so this is list injection (possibly loading an unverified second adapter at an attacker-chosen scale), not direct argv flag injection.
+
+**FAIL C — public default is broken.** `extra_metadata: Mapping[str, Any] = ()` but the body calls `.items()`:
+```
+DEFAULT extra_metadata: AttributeError 'tuple' object has no attribute 'items'
+```
+Every successful call in the suite passes `extra_metadata`, so the default is untested.
+
+**Lower severity:** huge ints bypass the documented `ValueError` contract (`lora_alpha=10**400`, tensor entry `10**400`, `initial_scale=10**400` → `OverflowError`). The reader accepts unbounded tensor dims without allocation; downstream `build_deterministic_f16_lora_and_cert` has no cap (`d_out=10**6, d_in=1` took 87.5 s) — a malicious base GGUF could DoS the live test.
+
+### 3. Replays — PASS
+```
+-I -B                 tests/test_zero_dependency_live_path.py : Ran 3 tests ... OK
+-I -O -B              tests/test_zero_dependency_live_path.py : Ran 3 tests ... OK
+-I -B -W error        tests/test_zero_dependency_live_path.py : Ran 3 tests ... OK
+
+-B                    tests/test_live_llama_smoke.py : Ran 4 tests ... OK (skipped=1)
+-O -B                 tests/test_live_llama_smoke.py : Ran 4 tests ... OK (skipped=1)
+-B -W error           tests/test_live_llama_smoke.py : Ran 4 tests ... OK (skipped=1)
+
+-B                    discover -s tests : Ran 61 tests ... OK (skipped=1)
+-O -B                 discover -s tests : Ran 61 tests ... OK (skipped=1)
+-B -W error           discover -s tests : Ran 61 tests ... OK (skipped=1)
+```
+Caveats: the real-binary test is skipped (no `llama-server`/`WARP_LIVE_BASE_GGUF`), so Stage 1–4 was exercised via `MockLlamaServer`, not a real server. `test_live_llama_smoke.py` is not `-I`-clean (`No module named 'tests'` as a script, `'warp_modeld'` via discover) because it lacks the self-bootstrap that the zero-dep test has; `-I` was only required for the latter, so this is noted, not scored.
+
+### 4. Asserts / regressions — PASS
+- `ast.Assert` in `src/`: **0**. In `tests/`: 2, both in `test_stage4_rollback_ledger.py:112,122`, redundant type-narrowing immediately after `self.assertIsNotNone`; not trust-path checks.
+- Patch touches only the 3 test files; `src/` is byte-identical to baseline. Full suite: 61/61 OK in all three modes; zero dependency added (`pyproject.toml` deps empty).
+- Coverage note: the new certificate generator hardcodes `leakage_energy_scaled=0` and `max_safety_dot_sq_scaled=0`, so the live test no longer exercises non-zero leakage/safety bounds as the old weft path did. This is a test-rigor reduction, not a product regression.
+
+**Bottom line:** the Issue #7 zero-numpy/zero-weft fix works and all replays are green, but strict Zone-B sign-off fails on the new helper’s alignment-override hole, comma/colon injection into `--lora-scaled`, and the broken `extra_metadata` default.

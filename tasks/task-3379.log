@@ -1,0 +1,65 @@
+MUSE_110_SNAP=/home/shahid/.cache/aletheia-snaps/audit110-muse-LQ0WbF
+muse: workspace root: /home/shahid/.cache/aletheia-snaps/audit110-muse-LQ0WbF (explicit)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+**AUDIT-110 (track-s11-erlang-otp-supervision) — Zone-B Clean-Room Verdict: PASS**
+
+Workspace `/home/shahid/.cache/aletheia-snaps/audit110-muse-LQ0WbF` read-only verified (no writes). All commands run via `python3 -I -B`.
+
+### 1. R5 Suite + Certifier Parity (3-mode `-I` / 4-mode confirmed)
+
+* `python3 -I -O -B -W error test_erlang_otp_supervision_r5.py` → `PASS AUDIT-110 R5_TESTS=8/8` **exit 0**
+* `python3 -I -B certifier.py --check cert.json` → `OK AUDIT-110 canonical_sha256=338d6b1619e6b5aeac8ae772f8e45459e2153a633f162695553472ec17fae87d pillars=5 controls=10` **exit 0**
+* `python3 -I -O -B ... --check` → same **exit 0**
+* `python3 -I -B -W error ... --check` → same **exit 0**
+* `python3 -I -O -B -W error ... --check` (report's 4th mode) → same **exit 0**
+* `--json` hashes (all modes identical, bit-equal to committed file):
+  * `-I -B`: `23757e7d665aeb4255bf6ffa81011355952b894c07836ffbb630399ae52570fe` exit 0
+  * `-I -O -B`: `23757e7d665aeb4255bf6ffa81011355952b894c07836ffbb630399ae52570fe`
+  * `-I -B -W error`: `23757e7d665aeb4255bf6ffa81011355952b894c07836ffbb630399ae52570fe`
+  * `-I -O -B -W error`: `23757e7d665aeb4255bf6ffa81011355952b894c07836ffbb630399ae52570fe`
+  * committed `erlang_otp_supervision_certificate.json`: `23757e7d665aeb4255bf6ffa81011355952b894c07836ffbb630399ae52570fe` — `diff` identical, byte-parity PASS
+
+**Hashes (immutable snapshot):**
+* `erlang_otp_supervision_certificate.json`: `23757e7d665aeb4255bf6ffa81011355952b894c07836ffbb630399ae52570fe`
+* `canonical_sha256` (inner body): `338d6b1619e6b5aeac8ae772f8e45459e2153a633f162695553472ec17fae87d`
+* `erlang_otp_supervision_certifier.py`: `36583efb6061b9be5019366ae5b211c7a20f02db8f5b49e2c081619c4256caf0`
+* `erlang_otp_supervision_oracle.py`: `0426ab7bd197acaf55c897c910fa59617ec72f6f43678c50543d36bebf9b8518`
+* `test_erlang_otp_supervision_r5.py`: `dee6b8d1b34c0b0272ac566a0c79f02729856bfbb402b58636eed5d3aaad4e35`
+* `ERLANG_OTP_SUPERVISION_REPORT.md`: `693cf95128a0b4d41db788d4d2c8faf570525d3c07dbc67ebca7ff47ac3556f0`
+
+### 2. `aletheia audit-check`
+
+`PYTHONPATH=/home/shahid/Projects/expedition/publish/aletheia-v2 python3 -B -m aletheia audit-check --strict-ancestors --safety-scan --scripts certifier.py test...` → `status=PASS passed:True files_scanned:5 leak_count:0 safety_findings:0 r4_scripts_passed:2/2` **exit 0**
+
+### 3. Independent Zero-Shared-Code Semantics (5 pillars)
+
+Independent reference table (`permanent→always restart`, `transient→abnormal only`, `temporary→never`) matches oracle `otp_should_restart` and cert `transition_table` 9/9 (4 true / 5 false). Strategies verified with own ordered fixture `["planner","author","airlock_snapshot","verifier_a","verifier_b"]`:
+* `one_for_one` → `terminated=[] restarted=[author] gens=[1,2,1,1,1]`
+* `one_for_all` → `terminated=[verifier_b,verifier_a,airlock_snapshot,planner] restarted=[planner,author,airlock_snapshot,verifier_a,verifier_b] gens=[2,2,2,2,2]`
+* `rest_for_one` → `terminated=[verifier_b,verifier_a,airlock_snapshot] restarted=[author,airlock_snapshot,verifier_a,verifier_b] gens=[1,2,2,2,2]` with `planner` untouched `gen==1 SHA==V1` and `verify_snapshot_non_churn` → `stale=0` (vs `one_for_one` churn `stale=3 ERR_SNAPSHOT_CHURN`). Matches Erlang reverse-termination / forward-restart semantics.
+
+Sliding-window `t_now - t_restart <= W` inclusive verified with exact `Fraction`:
+* Integer `0→5` keeps `["0/1","5/1"]`, `6` evicts `0/1` (`evicted=1`), `10` escalates `["5/1","6/1","10/1"]`
+* Non-dyadic `1/3`: `0→1/3` keeps 2, `2/3` evicts `0/1`, `5/6`/`1/1` traces correct; additional check `W=2/3` at `4/3` keeps `["2/3","4/3"]` — no float drift.
+* Two-level tree `sub(2,5)→root(1,10)` on `0..5` → `sub_escalations=2 root_terminated=true at 5/1`.
+
+Monitor vs link: `monitor` abnormal → coordinator `ALIVE promotion_blocked=true 1×DOWN`; `link+trap=True` abnormal → `ALIVE 1×EXIT`; `link+trap=False` → `TERMINATED` chain; `kill` → untrappable `killed` kills `trap=True` coordinator; 3-hop `trap=True` downstream traps `killed` and survives. `normal` monitor does **not** block promotion.
+
+`exo#1200` bridge: `max_retries=0 → final/retry_budget_exhausted`; hybrid clean run `verifier_crash(abnormal)→author_restart→2×VERIFIED→promote` → `promoted=true down=1 restarts=1 final=V2`; `promote` while `DOWN` without fresh verdict → `ERR_PROMOTION_BLOCKED_BY_DOWN`.
+
+### 4. Adversarial Probes (validate_certificate / --check)
+
+Tested 30+ cases, all correctly rejected with typed codes, no crash/hollow bypass:
+* Float `0.0`, deep float `1.5`, complex `1j`, set/frozenset, `_SubInt`/`_SubDict` → `ERR_CERT_FLOAT` / `ERR_SCHEMA_KEYS`
+* Bool in int fields (`True` for `restart_true_count`) → `ERR_SCHEMA_INT` (not `1` accepted)
+* Hollows `{}`, `None`, `123/[]/bool/float` → typed `ERR_SCHEMA_KEYS`/`ERR_CERT_FLOAT` (no `TypeError`/`KeyError`)
+* Extra nested/top keys with/without resign → `ERR_SCHEMA_KEYS`
+* Duplicate JSON key via `_load_strict_json` and file, float literal `10.0`, `NaN/Infinity` constants, drift (compact JSON) → `ERR_CERT_JSON`/`ERR_CERT_FLOAT`/`ERR_CERT_DRIFT`
+* Tamper+resign (`otp_module`, counts) → `ERR_SCHEMA_STR`/`ERR_SCHEMA_INT`; int `1` for bool → `ERR_SCHEMA_BOOL`; SHA mismatch → `ERR_CERT_SHA_MISMATCH`
+
+Report audit: `ERLANG_OTP_SUPERVISION_REPORT.md` honest Law-4 `N0/N1` tiers, Law-5 boundary “does not verify live OS/BEAM/network”, hash receipts correct (`338d...`/`23757...`), **zero `/home/` leaks** (`grep -F "/home/"` exit 1 no hits in all 5 files).
+
+**Defect / counterexample:** None found. All must-fail controls (10) correctly rejected, float/complex/hollow/duplicate/drift all fail-closed.
+
+**Verdict: PASS**

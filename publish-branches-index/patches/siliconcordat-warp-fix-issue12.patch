@@ -1,0 +1,1056 @@
+diff --git a/src/warp_modeld/__init__.py b/src/warp_modeld/__init__.py
+index 3c9bf48..e49e93b 100644
+--- a/src/warp_modeld/__init__.py
++++ b/src/warp_modeld/__init__.py
+@@ -42,10 +42,12 @@ from .llama_client import (
+     LlamaAdapterInfo,
+     LlamaClientError,
+     LlamaServerClient,
++    LlamaServerProps,
+     LlamaSlotInfo,
+     find_missing_llama_server_flags,
+     probe_llama_server_binary,
+ )
++from .live_probe import LiveAttestationReport, extract_build_commit, verify_live_server_attestation
+ from .server import loads_strict_json
+ from .state_banks import (
+     ALL_STATE_BANKS,
+@@ -82,7 +84,9 @@ __all__ = [
+     "LlamaAdapterInfo",
+     "LlamaClientError",
+     "LlamaServerClient",
++    "LlamaServerProps",
+     "LlamaSlotInfo",
++    "LiveAttestationReport",
+     "MountResult",
+     "Plane1Lineage",
+     "REQUIRED_LLAMA_SERVER_FLAGS",
+@@ -104,6 +108,7 @@ __all__ = [
+     "WarpModeld",
+     "ZoneManifestDriftError",
+     "compute_zone_manifest_id",
++    "extract_build_commit",
+     "find_missing_llama_server_flags",
+     "loads_strict_json",
+     "probe_llama_server_binary",
+@@ -111,6 +116,7 @@ __all__ = [
+     "repair_ledger",
+     "validate_zone_manifest_id",
+     "verify_division_free",
++    "verify_live_server_attestation",
+     "verify_stack_division_free",
+     "verify_stage1",
+     "verify_zone_manifest_dict",
+diff --git a/src/warp_modeld/live_probe.py b/src/warp_modeld/live_probe.py
+new file mode 100644
+index 0000000..af98c85
+--- /dev/null
++++ b/src/warp_modeld/live_probe.py
+@@ -0,0 +1,198 @@
++"""Stage 1 live llama-server attestation: verify /props and base model digest."""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++import hashlib
++import hmac
++import os
++from pathlib import Path
++import re
++import stat
++from typing import Any
++
++from .errors import CheckpointMismatchError, RuntimeFlagDriftError
++from .fingerprint import CheckpointFingerprint, RuntimeFlags, compute_file_sha256
++from .llama_client import LlamaServerProps
++
++BUILD_INFO_COMMIT_RE = re.compile(r"\A(?:b[0-9]+-)?([0-9a-f]{7,64})\Z")
++
++
++def extract_build_commit(build_info: str) -> str:
++    """Extract a canonical lowercase hex git commit from llama-server build_info."""
++    if not isinstance(build_info, str):
++        raise RuntimeFlagDriftError("live llama-server build_info must be a string")
++    match = BUILD_INFO_COMMIT_RE.match(build_info)
++    if match is None:
++        raise RuntimeFlagDriftError(f"unparseable live llama-server build_info: {build_info!r}")
++    return match.group(1)
++
++
++@dataclass(frozen=True)
++class LiveAttestationReport:
++    """Signed evidence record distinguishing measured live server fields from config declarations."""
++
++    server_build_info: str
++    server_commit: str
++    server_n_ctx: int
++    server_model_path: str
++    measured_weights_sha256: str
++    measured_fields: tuple[str, ...]
++    declared_fields: tuple[str, ...]
++
++    def to_dict(self) -> dict[str, Any]:
++        return {
++            "props_endpoint": "/props",
++            "server_build_info": self.server_build_info,
++            "server_commit": self.server_commit,
++            "server_n_ctx": self.server_n_ctx,
++            "server_model_path": self.server_model_path,
++            "measured_weights_sha256": self.measured_weights_sha256,
++            "measured_fields": list(self.measured_fields),
++            "declared_fields": list(self.declared_fields),
++        }
++
++
++def verify_live_server_attestation(
++    props: LlamaServerProps,
++    pinned_checkpoint: CheckpointFingerprint,
++    live_runtime_flags: RuntimeFlags,
++) -> LiveAttestationReport:
++    """Verify running llama-server /props and on-disk base model digest against daemon pins.
++
++    Fails closed on any runtime-flag or base-model mismatch, and returns an explicit
++    measured vs declared field inventory for signing into the ledger receipt.
++    """
++    if not isinstance(props, LlamaServerProps):
++        raise RuntimeFlagDriftError("live server properties must be a LlamaServerProps instance")
++
++    # 1. Measure live context size (default_generation_settings.n_ctx).
++    if type(props.n_ctx) is not int or props.n_ctx != live_runtime_flags.ctx_size:
++        raise RuntimeFlagDriftError(
++            f"live llama-server n_ctx (type={type(props.n_ctx).__name__}) "
++            f"!= configured ctx_size={live_runtime_flags.ctx_size}"
++        )
++
++    # 2. Measure live binary commit from build_info (allowing a longer live commit matching the pinned prefix).
++    live_commit = extract_build_commit(props.build_info)
++    expected_commit = live_runtime_flags.llama_server_commit
++    if not hmac.compare_digest(live_commit[: len(expected_commit)], expected_commit):
++        raise RuntimeFlagDriftError(
++            f"live llama-server commit {live_commit!r} (from {props.build_info!r}) "
++            f"!= configured llama_server_commit {expected_commit!r}"
++        )
++
++    # 3. Measure live base model weights SHA-256 directly from props.model_path on disk.
++    if not isinstance(props.model_path, str) or not props.model_path.strip() or "\x00" in props.model_path:
++        raise CheckpointMismatchError("live llama-server reported missing or invalid model_path")
++    try:
++        props.model_path.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise CheckpointMismatchError("live llama-server reported non-UTF-8 model_path") from exc
++    resolved_model = os.path.realpath(props.model_path)
++    try:
++        model_stat = os.stat(resolved_model)
++    except OSError as exc:
++        raise CheckpointMismatchError(
++            f"live llama-server base model path inaccessible: {props.model_path!r}: {exc}"
++        ) from exc
++    if not stat.S_ISREG(model_stat.st_mode):
++        raise CheckpointMismatchError(
++            f"live llama-server base model path is not a regular file: {resolved_model!r}"
++        )
++    try:
++        measured_weights_sha = compute_file_sha256(Path(resolved_model))
++    except OSError as exc:
++        raise CheckpointMismatchError(
++            f"live llama-server base model file unreadable: {resolved_model!r}: {exc}"
++        ) from exc
++    if not hmac.compare_digest(measured_weights_sha, pinned_checkpoint.weights_sha256):
++        raise CheckpointMismatchError(
++            f"live base model digest mismatch for {resolved_model!r}: "
++            f"disk {measured_weights_sha} != pinned {pinned_checkpoint.weights_sha256}"
++        )
++
++    measured: list[str] = [
++        "checkpoint.weights_sha256",
++        "runtime_flags.ctx_size",
++        "runtime_flags.llama_server_commit",
++    ]
++    declared: list[str] = [
++        "checkpoint.config_sha256",
++        "checkpoint.layout_sha256",
++        "checkpoint.tokenizer_sha256",
++        "runtime_flags.chat_template_args",
++        "runtime_flags.lora_init_without_apply",
++        "runtime_flags.rope_args",
++    ]
++    if pinned_checkpoint.safetensors_provenance_sha256 is not None:
++        declared.append("checkpoint.safetensors_provenance_sha256")
++
++    # 4. Verify optional extended /props fields whenever the running server reports them;
++    #    mark unexposed fields honestly as declared.
++    if props.chat_template is not None:
++        if not isinstance(props.chat_template, str):
++            raise CheckpointMismatchError("live llama-server chat_template must be a string")
++        try:
++            tpl_bytes = props.chat_template.encode("utf-8")
++        except UnicodeEncodeError as exc:
++            raise CheckpointMismatchError("live llama-server chat_template is not valid UTF-8") from exc
++        tpl_sha = hashlib.sha256(tpl_bytes).hexdigest()
++        if not hmac.compare_digest(tpl_sha, pinned_checkpoint.chat_template_sha256):
++            raise CheckpointMismatchError(
++                f"live llama-server chat_template digest {tpl_sha} "
++                f"!= pinned {pinned_checkpoint.chat_template_sha256}"
++            )
++        measured.append("checkpoint.chat_template_sha256")
++    else:
++        declared.append("checkpoint.chat_template_sha256")
++
++    if props.quantization is not None:
++        if props.quantization != live_runtime_flags.quantization:
++            raise RuntimeFlagDriftError(
++                f"live llama-server quantization {props.quantization!r} "
++                f"!= configured {live_runtime_flags.quantization!r}"
++            )
++        measured.append("runtime_flags.quantization")
++    else:
++        declared.append("runtime_flags.quantization")
++
++    if props.kv_cache_type is not None:
++        if props.kv_cache_type != live_runtime_flags.kv_cache_type:
++            raise RuntimeFlagDriftError(
++                f"live llama-server kv_cache_type {props.kv_cache_type!r} "
++                f"!= configured {live_runtime_flags.kv_cache_type!r}"
++            )
++        measured.append("runtime_flags.kv_cache_type")
++    else:
++        declared.append("runtime_flags.kv_cache_type")
++
++    if props.ctx_checkpoints is not None:
++        if type(props.ctx_checkpoints) is not int or props.ctx_checkpoints != live_runtime_flags.ctx_checkpoints:
++            raise RuntimeFlagDriftError(
++                f"live llama-server ctx_checkpoints (type={type(props.ctx_checkpoints).__name__}) "
++                f"!= configured {live_runtime_flags.ctx_checkpoints}"
++            )
++        measured.append("runtime_flags.ctx_checkpoints")
++    else:
++        declared.append("runtime_flags.ctx_checkpoints")
++
++    if props.swa_checkpoints is not None:
++        if type(props.swa_checkpoints) is not int or props.swa_checkpoints != live_runtime_flags.swa_checkpoints:
++            raise RuntimeFlagDriftError(
++                f"live llama-server swa_checkpoints (type={type(props.swa_checkpoints).__name__}) "
++                f"!= configured {live_runtime_flags.swa_checkpoints}"
++            )
++        measured.append("runtime_flags.swa_checkpoints")
++    else:
++        declared.append("runtime_flags.swa_checkpoints")
++
++    return LiveAttestationReport(
++        server_build_info=props.build_info,
++        server_commit=live_commit,
++        server_n_ctx=props.n_ctx,
++        server_model_path=resolved_model,
++        measured_weights_sha256=measured_weights_sha,
++        measured_fields=tuple(sorted(measured)),
++        declared_fields=tuple(sorted(declared)),
++    )
+diff --git a/src/warp_modeld/llama_client.py b/src/warp_modeld/llama_client.py
+index 7847f96..53eee21 100644
+--- a/src/warp_modeld/llama_client.py
++++ b/src/warp_modeld/llama_client.py
+@@ -86,6 +86,41 @@ class LlamaSlotInfo:
+     state_banks: dict[str, StateBankStatus] = field(default_factory=dict)
+ 
+ 
++@dataclass(frozen=True)
++class LlamaServerProps:
++    n_ctx: int
++    model_path: str
++    build_info: str
++    total_slots: int | None = None
++    chat_template: str | None = None
++    quantization: str | None = None
++    kv_cache_type: str | None = None
++    ctx_checkpoints: int | None = None
++    swa_checkpoints: int | None = None
++
++
++def _parse_optional_props_str(res: dict[str, Any], field_name: str) -> str | None:
++    raw = res.get(field_name)
++    if raw is None:
++        return None
++    if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
++        raise LlamaClientError(f"invalid {field_name} in /props")
++    try:
++        raw.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise LlamaClientError(f"invalid UTF-8 {field_name} in /props") from exc
++    return raw
++
++
++def _parse_optional_props_nonneg_int(res: dict[str, Any], field_name: str) -> int | None:
++    raw = res.get(field_name)
++    if raw is None:
++        return None
++    if type(raw) is not int or raw < 0:
++        raise LlamaClientError(f"invalid {field_name} in /props (type={type(raw).__name__})")
++    return raw
++
++
+ class LlamaServerClient:
+     """HTTP client targeting a local llama-server started with --lora-init-without-apply."""
+ 
+@@ -305,3 +340,60 @@ class LlamaServerClient:
+         if not isinstance(res, dict):
+             raise LlamaClientError("unexpected /completion payload from llama-server")
+         return res
++
++    def get_props(self) -> LlamaServerProps:
++        """Query read-only GET /props from llama-server and parse live server properties."""
++        res = self._request("GET", "/props")
++        if not isinstance(res, dict):
++            raise LlamaClientError("unexpected /props payload from llama-server")
++        dgs = res.get("default_generation_settings")
++        if not isinstance(dgs, dict):
++            raise LlamaClientError("malformed /props payload: missing default_generation_settings object")
++        raw_n_ctx = dgs.get("n_ctx")
++        if type(raw_n_ctx) is not int or raw_n_ctx <= 0:
++            raise LlamaClientError(f"invalid n_ctx in /props (type={type(raw_n_ctx).__name__})")
++        raw_model_path = res.get("model_path")
++        if not isinstance(raw_model_path, str) or not raw_model_path.strip() or "\x00" in raw_model_path:
++            raise LlamaClientError("invalid model_path in /props")
++        try:
++            raw_model_path.encode("utf-8")
++        except UnicodeEncodeError as exc:
++            raise LlamaClientError("invalid UTF-8 model_path in /props") from exc
++        raw_build_info = res.get("build_info")
++        if not isinstance(raw_build_info, str) or not raw_build_info.strip() or "\x00" in raw_build_info:
++            raise LlamaClientError("invalid build_info in /props")
++        try:
++            raw_build_info.encode("utf-8")
++        except UnicodeEncodeError as exc:
++            raise LlamaClientError("invalid UTF-8 build_info in /props") from exc
++
++        raw_slots = res.get("total_slots")
++        total_slots: int | None = None
++        if raw_slots is not None:
++            if type(raw_slots) is not int or raw_slots <= 0:
++                raise LlamaClientError(f"invalid total_slots in /props (type={type(raw_slots).__name__})")
++            total_slots = raw_slots
++
++        raw_tpl = res.get("chat_template")
++        chat_template: str | None = None
++        if raw_tpl is not None:
++            if not isinstance(raw_tpl, str):
++                raise LlamaClientError("invalid chat_template in /props")
++            try:
++                raw_tpl.encode("utf-8")
++            except UnicodeEncodeError as exc:
++                raise LlamaClientError("invalid UTF-8 chat_template in /props") from exc
++            if raw_tpl:
++                chat_template = raw_tpl
++
++        return LlamaServerProps(
++            n_ctx=raw_n_ctx,
++            model_path=raw_model_path,
++            build_info=raw_build_info,
++            total_slots=total_slots,
++            chat_template=chat_template,
++            quantization=_parse_optional_props_str(res, "quantization"),
++            kv_cache_type=_parse_optional_props_str(res, "kv_cache_type"),
++            ctx_checkpoints=_parse_optional_props_nonneg_int(res, "ctx_checkpoints"),
++            swa_checkpoints=_parse_optional_props_nonneg_int(res, "swa_checkpoints"),
++        )
+diff --git a/src/warp_modeld/verifier.py b/src/warp_modeld/verifier.py
+index a85aa8a..b7d798d 100644
+--- a/src/warp_modeld/verifier.py
++++ b/src/warp_modeld/verifier.py
+@@ -37,6 +37,7 @@ from .fingerprint import (
+ )
+ from .ledger import LedgerReceipt, SignedLedger
+ from .llama_client import LlamaClientError, LlamaServerClient
++from .live_probe import LiveAttestationReport, verify_live_server_attestation
+ from .state_banks import BankFlushReceipt, STATE_BANK_KV, STATE_BANK_LATTICE, STATE_BANK_SSM
+ 
+ 
+@@ -50,6 +51,7 @@ class MountResult:
+     slots_flushed: tuple[int, ...]
+     receipt: LedgerReceipt
+     bank_flush_receipts: tuple[BankFlushReceipt, ...] = ()
++    live_attestation: LiveAttestationReport | None = None
+ 
+ 
+ @dataclass(frozen=True)
+@@ -424,6 +426,19 @@ class WarpModeld:
+                 self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                 raise
+ 
++            # Live llama-server attestation: measure /props and on-disk base model digest
++            # against daemon pins before running Stage 3 canaries or Stage 4 activation.
++            try:
++                live_props = self.llama_client.get_props()
++                live_attestation = verify_live_server_attestation(
++                    live_props,
++                    self.pinned_checkpoint,
++                    self.live_runtime_flags,
++                )
++            except WarpError as err:
++                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
++                raise
++
+             # Stage 3: shadow-load and verifier-owned deterministic canary checks.
+             try:
+                 currently_verified_ids = frozenset(b.llama_adapter_id for b in self._active_bundles)
+@@ -488,12 +503,14 @@ class WarpModeld:
+                     "zone_manifest_id": self.pinned_zone_manifest_id,
+                     "required_state_banks": list(self.pinned_checkpoint.required_state_banks()),
+                     "bank_flush_receipts": [r.to_dict() for r in bank_receipts],
++                    "live_attestation": live_attestation.to_dict(),
+                 },
+             )
+             return MountResult(
+                 slot_manifest_digest=manifest_digest,
+                 active_adapters=tuple(b.manifest_entry() for b in bundles),
+                 stage1_reports=tuple(stage1_reports),
++                live_attestation=live_attestation,
+                 stage2_result=stage2_res,
+                 stage3_result=stage3_res,
+                 slots_flushed=flushed,
+diff --git a/tests/mock_llama_server.py b/tests/mock_llama_server.py
+index e36e622..d86ea38 100644
+--- a/tests/mock_llama_server.py
++++ b/tests/mock_llama_server.py
+@@ -15,6 +15,8 @@ from __future__ import annotations
+ from dataclasses import dataclass, field
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
++from pathlib import Path
++import tempfile
+ import threading
+ from typing import Any
+ import urllib.parse
+@@ -41,6 +43,11 @@ class MockLlamaState:
+         *,
+         has_ssm_recurrent: bool = False,
+         lattice_layers: int = 0,
++        ctx_size: int = 16384,
++        build_info: str = "b11146-7fe450e19",
++        model_path: str | None = None,
++        chat_template: str | None = None,
++        extra_props: dict[str, Any] | None = None,
+     ) -> None:
+         self.lock = threading.RLock()
+         default_adapters = [
+@@ -54,6 +61,11 @@ class MockLlamaState:
+         }
+         self.has_ssm_recurrent = bool(has_ssm_recurrent)
+         self.lattice_layers = int(lattice_layers)
++        self.ctx_size = int(ctx_size)
++        self.build_info = str(build_info)
++        self.model_path = model_path
++        self.chat_template = chat_template
++        self.extra_props: dict[str, Any] = dict(extra_props) if extra_props is not None else {}
+         self.slots: dict[int, MockSlotState] = {i: MockSlotState(id=i) for i in range(num_slots)}
+         self.request_log: list[dict[str, Any]] = []
+         self.erased_slots: list[int] = []
+@@ -145,18 +157,41 @@ class MockLlamaServer:
+         *,
+         has_ssm_recurrent: bool = False,
+         lattice_layers: int = 0,
++        ctx_size: int = 16384,
++        build_info: str = "b11146-7fe450e19",
++        model_path: str | None = None,
++        model_bytes: bytes | None = None,
++        chat_template: str | None = None,
++        extra_props: dict[str, Any] | None = None,
+     ) -> None:
+         self.state = MockLlamaState(
+             adapters=adapters,
+             num_slots=num_slots,
+             has_ssm_recurrent=has_ssm_recurrent,
+             lattice_layers=lattice_layers,
++            ctx_size=ctx_size,
++            build_info=build_info,
++            model_path=model_path,
++            chat_template=chat_template,
++            extra_props=extra_props,
+         )
++        if model_bytes is not None:
++            self._default_model_bytes = model_bytes
++        elif lattice_layers > 0:
++            self._default_model_bytes = b"weights-lattice-gdn"
++        else:
++            self._default_model_bytes = b"weights-qwen3-8b-q4km"
++        self._model_tmpdir: tempfile.TemporaryDirectory[str] | None = None
+         self._httpd: ThreadingHTTPServer | None = None
+         self._thread: threading.Thread | None = None
+         self.base_url: str = ""
+ 
+     def start(self) -> str:
++        if self.state.model_path is None:
++            self._model_tmpdir = tempfile.TemporaryDirectory(prefix="warp_mock_base_")
++            model_file = Path(self._model_tmpdir.name) / "base-model.gguf"
++            model_file.write_bytes(self._default_model_bytes)
++            self.state.model_path = str(model_file)
+         state = self.state
+ 
+         class Handler(BaseHTTPRequestHandler):
+@@ -184,6 +219,19 @@ class MockLlamaServer:
+                     if parsed.path == "/health":
+                         self._send_json(200, {"status": "ok"})
+                         return
++                    if parsed.path == "/props":
++                        props: dict[str, Any] = {
++                            "default_generation_settings": {"n_ctx": state.ctx_size},
++                            "total_slots": len(state.slots),
++                            "model_path": state.model_path,
++                            "build_info": state.build_info,
++                        }
++                        if state.chat_template is not None:
++                            props["chat_template"] = state.chat_template
++                        if state.extra_props:
++                            props.update(state.extra_props)
++                        self._send_json(200, props)
++                        return
+                     if parsed.path == "/lora-adapters":
+                         out = [dict(state.adapters[k]) for k in sorted(state.adapters)]
+                         self._send_json(200, out)
+@@ -387,3 +435,6 @@ class MockLlamaServer:
+         if self._thread is not None:
+             self._thread.join(timeout=2.0)
+             self._thread = None
++        if self._model_tmpdir is not None:
++            self._model_tmpdir.cleanup()
++            self._model_tmpdir = None
+diff --git a/tests/test_issue12_live_attestation.py b/tests/test_issue12_live_attestation.py
+new file mode 100644
+index 0000000..ace3b34
+--- /dev/null
++++ b/tests/test_issue12_live_attestation.py
+@@ -0,0 +1,522 @@
++"""Adversarial regression tests for Issue #12: live /props and base model digest attestation."""
++
++from __future__ import annotations
++
++import hashlib
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++import json
++import os
++from pathlib import Path
++import tempfile
++import threading
++from typing import Any
++import unittest
++
++from warp_modeld.errors import CheckpointMismatchError, RuntimeFlagDriftError
++from warp_modeld.fingerprint import CheckpointFingerprint, RuntimeFlags
++from warp_modeld.ledger import HmacSha256Signer, LedgerVerifier
++from warp_modeld.live_probe import extract_build_commit, verify_live_server_attestation
++from warp_modeld.llama_client import LlamaClientError, LlamaServerClient, LlamaServerProps
++
++from tests.helpers import (
++    fake_sha,
++    make_adapter_bundle_dict,
++    make_checkpoint,
++    make_modeld,
++    make_runtime_flags,
++)
++from tests.mock_llama_server import MockLlamaServer
++
++
++class _RawPropsServer:
++    """Minimal localhost HTTP server serving configurable raw payloads on GET /props."""
++
++    def __init__(self, body: bytes = b"{}", *, status: int = 200) -> None:
++        self.body = body
++        self.status = status
++        self.requests: list[tuple[str, str]] = []
++        self._server: ThreadingHTTPServer | None = None
++        self._thread: threading.Thread | None = None
++
++    def start(self) -> str:
++        outer = self
++
++        class Handler(BaseHTTPRequestHandler):
++            def log_message(self, format: str, *args: Any) -> None:
++                return
++
++            def do_GET(self) -> None:
++                outer.requests.append(("GET", self.path))
++                self.send_response(outer.status)
++                self.send_header("Content-Type", "application/json")
++                self.send_header("Content-Length", str(len(outer.body)))
++                self.end_headers()
++                self.wfile.write(outer.body)
++
++            def do_POST(self) -> None:
++                outer.requests.append(("POST", self.path))
++                self.send_response(500)
++                self.end_headers()
++
++        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
++        port = self._server.server_address[1]
++        self._thread = threading.Thread(
++            target=self._server.serve_forever,
++            kwargs={"poll_interval": 0.02},
++            daemon=True,
++        )
++        self._thread.start()
++        return f"http://127.0.0.1:{port}"
++
++    def stop(self) -> None:
++        if self._server is not None:
++            self._server.shutdown()
++            self._server.server_close()
++        if self._thread is not None:
++            self._thread.join(timeout=2.0)
++
++
++class TestIssue12LiveServerAttestation(unittest.TestCase):
++    def test_issue12_reproducer_queries_props_and_signs_measured_vs_declared_fields(self) -> None:
++        """Issue #12 reproducer: mount queries GET /props, hashes base model, signs measured vs declared."""
++        key = b"issue12-repro-key-32-bytes-00001"
++        server = MockLlamaServer()
++        url = server.start()
++        try:
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                modeld = make_modeld(url, tmp, signer_key=key)
++                res = modeld.mount_stack([make_adapter_bundle_dict()])
++
++                endpoints = sorted({(r["method"], r["path"].split("?")[0]) for r in server.state.request_log})
++                self.assertIn(("GET", "/props"), endpoints)
++                # /props MUST be queried before any Stage 3/4 POST occurs.
++                self.assertEqual(server.state.request_log[0]["method"], "GET")
++                self.assertEqual(server.state.request_log[0]["path"], "/props")
++
++                self.assertIsNotNone(res.live_attestation)
++                att = res.receipt.details["live_attestation"]
++                self.assertEqual(att["props_endpoint"], "/props")
++                self.assertEqual(att["server_n_ctx"], 16384)
++                self.assertEqual(att["server_commit"], "7fe450e19")
++                self.assertEqual(att["measured_weights_sha256"], make_checkpoint().weights_sha256)
++                self.assertEqual(
++                    att["measured_fields"],
++                    [
++                        "checkpoint.weights_sha256",
++                        "runtime_flags.ctx_size",
++                        "runtime_flags.llama_server_commit",
++                    ],
++                )
++                self.assertIn("runtime_flags.kv_cache_type", att["declared_fields"])
++                self.assertIn("checkpoint.layout_sha256", att["declared_fields"])
++                self.assertIn("checkpoint.safetensors_provenance_sha256", att["declared_fields"])
++                # Measured and declared partitions must be strictly disjoint.
++                self.assertEqual(set(att["measured_fields"]) & set(att["declared_fields"]), set())
++
++                receipts = LedgerVerifier.verify_file(
++                    tmp / "ledger.jsonl",
++                    HmacSha256Signer(key, key_id="warp-test-hmac-v1"),
++                )
++                self.assertEqual(len(receipts), 1)
++                self.assertEqual(receipts[0].details["live_attestation"], att)
++        finally:
++            server.stop()
++
++    def test_rejects_live_ctx_size_and_commit_drift_before_stage3(self) -> None:
++        srv = MockLlamaServer()
++        url = srv.start()
++        try:
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                # 1. Context size drift between daemon config (16384) and running server (8192).
++                srv.state.ctx_size = 8192
++                modeld = make_modeld(url, tmp / "ctx_drift")
++                with self.assertRaises(RuntimeFlagDriftError) as ctx:
++                    modeld.mount_stack([make_adapter_bundle_dict()])
++                self.assertEqual(ctx.exception.code, "ERR_RUNTIME_FLAG_DRIFT")
++                self.assertEqual([r for r in srv.state.request_log if r["method"] == "POST"], [])
++                self.assertEqual(modeld.status()["active_adapters"], [])
++                self.assertEqual(modeld.ledger.count, 1)
++                srv.state.ctx_size = 16384
++
++                # 2. Binary build commit drift, dirty build, unknown build, shorter prefix, and smuggling.
++                bad_builds = (
++                    "b11146-deadbeef0",
++                    "b0-unknown",
++                    "b11146-7fe450e19-dirty",
++                    "b11146-deadbeef-7fe450e19",
++                    "b11146-7fe450e",
++                    "b11146-7fe450e19\n",
++                )
++                for idx, bad_build in enumerate(bad_builds):
++                    with self.subTest(build_info=bad_build):
++                        srv.state.request_log.clear()
++                        srv.state.build_info = bad_build
++                        md = make_modeld(url, tmp / f"bad_build_{idx}")
++                        with self.assertRaises(RuntimeFlagDriftError):
++                            md.mount_stack([make_adapter_bundle_dict()])
++                        self.assertEqual([r for r in srv.state.request_log if r["method"] == "POST"], [])
++
++                # 3. Positive controls: full 40-char commit matching 9-char pin, and bare commit hash.
++                for idx, good_build in enumerate(("b11146-7fe450e19a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4", "7fe450e19")):
++                    with self.subTest(good_build=good_build):
++                        srv.state.build_info = good_build
++                        md = make_modeld(url, tmp / f"good_build_{idx}")
++                        res = md.mount_stack([make_adapter_bundle_dict()])
++                        self.assertEqual(len(res.active_adapters), 1)
++                        md.rollback(reason="reset_good_build")
++        finally:
++            srv.stop()
++
++    def test_base_model_file_digest_verification_and_symlink_controls(self) -> None:
++        srv = MockLlamaServer()
++        url = srv.start()
++        try:
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                real_base = tmp / "real-base.gguf"
++                real_base.write_bytes(b"weights-qwen3-8b-q4km")
++                wrong_base = tmp / "wrong-base.gguf"
++                wrong_base.write_bytes(b"different-base-model-bytes")
++                link_to_real = tmp / "link-real.gguf"
++                os.symlink(real_base, link_to_real)
++                link_to_wrong = tmp / "link-wrong.gguf"
++                os.symlink(wrong_base, link_to_wrong)
++                subdir = tmp / "model-dir"
++                subdir.mkdir()
++
++                # Positive control: benign symlink to the real base model file passes and records canonical path.
++                srv.state.model_path = str(link_to_real)
++                md_ok = make_modeld(url, tmp / "ok")
++                res = md_ok.mount_stack([make_adapter_bundle_dict()])
++                self.assertEqual(
++                    res.receipt.details["live_attestation"]["server_model_path"],
++                    os.path.realpath(str(real_base)),
++                )
++                md_ok.rollback(reason="reset_ok_base")
++
++                # Negative controls: wrong bytes, symlink to wrong bytes, missing file, directory.
++                neg_cases = (
++                    ("wrong_bytes", str(wrong_base)),
++                    ("symlink_wrong", str(link_to_wrong)),
++                    ("missing_file", str(tmp / "nonexistent.gguf")),
++                    ("directory", str(subdir)),
++                )
++                for label, mpath in neg_cases:
++                    with self.subTest(case=label):
++                        srv.state.request_log.clear()
++                        srv.state.model_path = mpath
++                        modeld = make_modeld(url, tmp / f"neg_{label}")
++                        with self.assertRaises(CheckpointMismatchError) as ctx:
++                            modeld.mount_stack([make_adapter_bundle_dict()])
++                        self.assertEqual(ctx.exception.code, "ERR_CHECKPOINT_MISMATCH")
++                        self.assertEqual([r for r in srv.state.request_log if r["method"] == "POST"], [])
++                        self.assertAlmostEqual(srv.state.adapters[0]["scale"], 0.0)
++        finally:
++            srv.stop()
++
++    def test_optional_extended_props_promote_to_measured_and_fail_closed_on_drift(self) -> None:
++        srv = MockLlamaServer()
++        url = srv.start()
++        try:
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                # Positive control: when server exposes extended properties matching config, all promote to measured_fields.
++                srv.state.chat_template = "chat-template-qwen3-8b"
++                srv.state.extra_props = {
++                    "quantization": "Q4_K_M",
++                    "kv_cache_type": "q8_0",
++                    "ctx_checkpoints": 0,
++                    "swa_checkpoints": 0,
++                }
++                md_ok = make_modeld(url, tmp / "ext_ok")
++                res = md_ok.mount_stack([make_adapter_bundle_dict()])
++                att = res.receipt.details["live_attestation"]
++                for promoted in (
++                    "checkpoint.chat_template_sha256",
++                    "runtime_flags.quantization",
++                    "runtime_flags.kv_cache_type",
++                    "runtime_flags.ctx_checkpoints",
++                    "runtime_flags.swa_checkpoints",
++                ):
++                    self.assertIn(promoted, att["measured_fields"])
++                    self.assertNotIn(promoted, att["declared_fields"])
++                md_ok.rollback(reason="reset_ext_ok")
++
++                # Negative controls: drift on any extended field fails closed before Stage 3.
++                drift_cases: list[tuple[str, dict[str, Any], str | None, type[Exception]]] = [
++                    ("chat_template_drift", {}, "tampered-template", CheckpointMismatchError),
++                    ("quantization_drift", {"quantization": "Q8_0"}, None, RuntimeFlagDriftError),
++                    ("kv_cache_type_drift", {"kv_cache_type": "f16"}, None, RuntimeFlagDriftError),
++                    ("ctx_checkpoints_drift", {"ctx_checkpoints": 4}, None, RuntimeFlagDriftError),
++                    ("swa_checkpoints_drift", {"swa_checkpoints": 2}, None, RuntimeFlagDriftError),
++                ]
++                for label, extra, tpl, exc_cls in drift_cases:
++                    with self.subTest(case=label):
++                        srv.state.request_log.clear()
++                        srv.state.chat_template = tpl
++                        srv.state.extra_props = dict(extra)
++                        modeld = make_modeld(url, tmp / f"ext_{label}")
++                        with self.assertRaises(exc_cls):
++                            modeld.mount_stack([make_adapter_bundle_dict()])
++                        self.assertEqual([r for r in srv.state.request_log if r["method"] == "POST"], [])
++        finally:
++            srv.stop()
++
++    def test_llama_client_get_props_rejects_malformed_payloads_and_http_errors(self) -> None:
++        base_ok: dict[str, Any] = {
++            "default_generation_settings": {"n_ctx": 16384},
++            "total_slots": 2,
++            "model_path": "/tmp/model.gguf",
++            "build_info": "b11146-7fe450e19",
++        }
++        bad_payloads: list[tuple[str, bytes]] = [
++            ("non_dict_list", b"[]"),
++            ("non_dict_int", b"123"),
++            ("missing_dgs", json.dumps({"model_path": "/tmp/m.gguf", "build_info": "b1-7fe450e19"}).encode()),
++            ("non_dict_dgs", json.dumps({**base_ok, "default_generation_settings": []}).encode()),
++            ("missing_n_ctx", json.dumps({**base_ok, "default_generation_settings": {}}).encode()),
++            ("bool_n_ctx", json.dumps({**base_ok, "default_generation_settings": {"n_ctx": True}}).encode()),
++            ("zero_n_ctx", json.dumps({**base_ok, "default_generation_settings": {"n_ctx": 0}}).encode()),
++            ("neg_n_ctx", json.dumps({**base_ok, "default_generation_settings": {"n_ctx": -16}}).encode()),
++            ("float_n_ctx", json.dumps({**base_ok, "default_generation_settings": {"n_ctx": 16384.0}}).encode()),
++            ("missing_model_path", json.dumps({k: v for k, v in base_ok.items() if k != "model_path"}).encode()),
++            ("int_model_path", json.dumps({**base_ok, "model_path": 123}).encode()),
++            ("empty_model_path", json.dumps({**base_ok, "model_path": ""}).encode()),
++            ("ws_model_path", json.dumps({**base_ok, "model_path": "   "}).encode()),
++            ("nul_model_path", json.dumps({**base_ok, "model_path": "/tmp/m\x00.gguf"}).encode()),
++            ("surrogate_model_path", b'{"default_generation_settings":{"n_ctx":16384},"model_path":"\\ud800","build_info":"b1-7fe450e19"}'),
++            ("missing_build_info", json.dumps({k: v for k, v in base_ok.items() if k != "build_info"}).encode()),
++            ("int_build_info", json.dumps({**base_ok, "build_info": 999}).encode()),
++            ("empty_build_info", json.dumps({**base_ok, "build_info": ""}).encode()),
++            ("ws_build_info", json.dumps({**base_ok, "build_info": "   "}).encode()),
++            ("nul_build_info", json.dumps({**base_ok, "build_info": "b1-7fe450e\x00"}).encode()),
++            ("surrogate_build_info", b'{"default_generation_settings":{"n_ctx":16384},"model_path":"/tmp/m.gguf","build_info":"\\ud800"}'),
++            ("bool_total_slots", json.dumps({**base_ok, "total_slots": True}).encode()),
++            ("zero_total_slots", json.dumps({**base_ok, "total_slots": 0}).encode()),
++            ("str_total_slots", json.dumps({**base_ok, "total_slots": "2"}).encode()),
++            ("int_chat_template", json.dumps({**base_ok, "chat_template": 123}).encode()),
++            ("surrogate_chat_template", b'{"default_generation_settings":{"n_ctx":16384},"model_path":"/tmp/m.gguf","build_info":"b1-7fe450e19","chat_template":"\\ud800"}'),
++            ("int_quantization", json.dumps({**base_ok, "quantization": 4}).encode()),
++            ("ws_quantization", json.dumps({**base_ok, "quantization": "  "}).encode()),
++            ("nul_quantization", json.dumps({**base_ok, "quantization": "Q4\x00K"}).encode()),
++            ("surrogate_quantization", b'{"default_generation_settings":{"n_ctx":16384},"model_path":"/tmp/m.gguf","build_info":"b1-7fe450e19","quantization":"\\ud800"}'),
++            ("int_kv_cache", json.dumps({**base_ok, "kv_cache_type": 8}).encode()),
++            ("ws_kv_cache", json.dumps({**base_ok, "kv_cache_type": " "}).encode()),
++            ("nul_kv_cache", json.dumps({**base_ok, "kv_cache_type": "q8\x000"}).encode()),
++            ("bool_ctx_cp", json.dumps({**base_ok, "ctx_checkpoints": False}).encode()),
++            ("neg_ctx_cp", json.dumps({**base_ok, "ctx_checkpoints": -1}).encode()),
++            ("bool_swa_cp", json.dumps({**base_ok, "swa_checkpoints": True}).encode()),
++            ("neg_swa_cp", json.dumps({**base_ok, "swa_checkpoints": -1}).encode()),
++        ]
++        srv = _RawPropsServer()
++        url = srv.start()
++        try:
++            client = LlamaServerClient(url, require_localhost=True)
++            for label, payload in bad_payloads:
++                with self.subTest(payload=label):
++                    srv.status = 200
++                    srv.body = payload
++                    with self.assertRaises(LlamaClientError):
++                        client.get_props()
++
++            # Valid payload with optional zero checkpoints and empty chat_template -> None.
++            srv.status = 200
++            srv.body = json.dumps(
++                {
++                    **base_ok,
++                    "total_slots": 1,
++                    "chat_template": "",
++                    "quantization": "Q4_K_M",
++                    "kv_cache_type": "q8_0",
++                    "ctx_checkpoints": 0,
++                    "swa_checkpoints": 0,
++                }
++            ).encode()
++            parsed = client.get_props()
++            self.assertEqual(parsed.n_ctx, 16384)
++            self.assertEqual(parsed.total_slots, 1)
++            self.assertIsNone(parsed.chat_template)
++            self.assertEqual(parsed.quantization, "Q4_K_M")
++            self.assertEqual(parsed.kv_cache_type, "q8_0")
++            self.assertEqual(parsed.ctx_checkpoints, 0)
++            self.assertEqual(parsed.swa_checkpoints, 0)
++
++            # HTTP 404 on /props fails closed during mount_stack with LlamaClientError and logs reject.
++            srv.status = 404
++            srv.body = b'{"error":"not found"}'
++            with tempfile.TemporaryDirectory() as td:
++                modeld = make_modeld(url, Path(td))
++                with self.assertRaises(LlamaClientError):
++                    modeld.mount_stack([make_adapter_bundle_dict()])
++                self.assertEqual(modeld.ledger.count, 1)
++        finally:
++            srv.stop()
++
++    def test_verify_live_server_attestation_direct_defense_in_depth(self) -> None:
++        with tempfile.TemporaryDirectory() as td:
++            model_file = Path(td) / "base.gguf"
++            model_file.write_bytes(b"weights-qwen3-8b-q4km")
++            ckpt = make_checkpoint()
++            flags = make_runtime_flags()
++
++            # Non-LlamaServerProps rejected.
++            with self.assertRaises(RuntimeFlagDriftError):
++                verify_live_server_attestation({"n_ctx": 16384}, ckpt, flags)  # type: ignore[arg-type]
++
++            # Non-string build_info rejected in extract_build_commit.
++            with self.assertRaises(RuntimeFlagDriftError):
++                extract_build_commit(123)  # type: ignore[arg-type]
++
++            # Bool n_ctx=True against ctx_size=1 rejected (True == 1 in Python).
++            flags_ctx1 = RuntimeFlags(
++                llama_server_commit="7fe450e19",
++                quantization="Q4_K_M",
++                ctx_size=1,
++                kv_cache_type="q8_0",
++                ctx_checkpoints=0,
++                swa_checkpoints=0,
++                lora_init_without_apply=True,
++            )
++            with self.assertRaises(RuntimeFlagDriftError):
++                verify_live_server_attestation(
++                    LlamaServerProps(n_ctx=True, model_path=str(model_file), build_info="b1-7fe450e19"),
++                    ckpt,
++                    flags_ctx1,
++                )
++
++            # Bool ctx_checkpoints=False and swa_checkpoints=False against 0 rejected (False == 0 in Python).
++            with self.assertRaises(RuntimeFlagDriftError):
++                verify_live_server_attestation(
++                    LlamaServerProps(
++                        n_ctx=16384,
++                        model_path=str(model_file),
++                        build_info="b1-7fe450e19",
++                        ctx_checkpoints=False,  # type: ignore[arg-type]
++                    ),
++                    ckpt,
++                    flags,
++                )
++            with self.assertRaises(RuntimeFlagDriftError):
++                verify_live_server_attestation(
++                    LlamaServerProps(
++                        n_ctx=16384,
++                        model_path=str(model_file),
++                        build_info="b1-7fe450e19",
++                        swa_checkpoints=False,  # type: ignore[arg-type]
++                    ),
++                    ckpt,
++                    flags,
++                )
++
++            # Huge 5000-digit ints in direct Python calls must cleanly raise RuntimeFlagDriftError (never ValueError).
++            huge = 10**5000
++            for huge_props in (
++                LlamaServerProps(n_ctx=huge, model_path=str(model_file), build_info="b1-7fe450e19"),
++                LlamaServerProps(n_ctx=16384, model_path=str(model_file), build_info="b1-7fe450e19", ctx_checkpoints=huge),
++                LlamaServerProps(n_ctx=16384, model_path=str(model_file), build_info="b1-7fe450e19", swa_checkpoints=huge),
++            ):
++                with self.assertRaises(RuntimeFlagDriftError):
++                    verify_live_server_attestation(huge_props, ckpt, flags)
++
++            # Invalid model_path (non-str, empty, whitespace, NUL) rejected with explicit diagnostic.
++            for bad_mpath in (None, 123, "", "   ", f"{model_file}\x00evil"):
++                with self.subTest(bad_mpath=bad_mpath):
++                    with self.assertRaises(CheckpointMismatchError) as ctx:
++                        verify_live_server_attestation(
++                            LlamaServerProps(
++                                n_ctx=16384,
++                                model_path=bad_mpath,  # type: ignore[arg-type]
++                                build_info="b1-7fe450e19",
++                            ),
++                            ckpt,
++                            flags,
++                        )
++                    self.assertIn("missing or invalid model_path", str(ctx.exception))
++
++            # Unpaired surrogate in model_path and chat_template rejected cleanly without UnicodeEncodeError.
++            with self.assertRaises(CheckpointMismatchError):
++                verify_live_server_attestation(
++                    LlamaServerProps(n_ctx=16384, model_path="\ud800", build_info="b1-7fe450e19"),
++                    ckpt,
++                    flags,
++                )
++            with self.assertRaises(CheckpointMismatchError):
++                verify_live_server_attestation(
++                    LlamaServerProps(
++                        n_ctx=16384,
++                        model_path=str(model_file),
++                        build_info="b1-7fe450e19",
++                        chat_template="\ud800",
++                    ),
++                    ckpt,
++                    flags,
++                )
++
++            # Unreadable base model file (os.stat succeeds, compute_file_sha256 hits PermissionError) fails closed.
++            unreadable = Path(td) / "unreadable-base.gguf"
++            unreadable.write_bytes(b"weights-qwen3-8b-q4km")
++            os.chmod(unreadable, 0o000)
++            try:
++                with self.assertRaises(CheckpointMismatchError):
++                    verify_live_server_attestation(
++                        LlamaServerProps(n_ctx=16384, model_path=str(unreadable), build_info="b1-7fe450e19"),
++                        ckpt,
++                        flags,
++                    )
++            finally:
++                os.chmod(unreadable, 0o600)
++
++            # Non-regular readable character device (/dev/null) with matching empty SHA-256 MUST fail S_ISREG.
++            if Path("/dev/null").exists():
++                ckpt_empty = CheckpointFingerprint(
++                    model_id=ckpt.model_id,
++                    layout_sha256=ckpt.layout_sha256,
++                    weights_sha256=hashlib.sha256(b"").hexdigest(),
++                    config_sha256=ckpt.config_sha256,
++                    tokenizer_sha256=ckpt.tokenizer_sha256,
++                    chat_template_sha256=ckpt.chat_template_sha256,
++                    safetensors_provenance_sha256=None,
++                )
++                with self.assertRaises(CheckpointMismatchError) as dev_ctx:
++                    verify_live_server_attestation(
++                        LlamaServerProps(n_ctx=16384, model_path="/dev/null", build_info="b1-7fe450e19"),
++                        ckpt_empty,
++                        flags,
++                    )
++                self.assertIn("not a regular file", str(dev_ctx.exception))
++
++            # Non-string chat_template rejected cleanly.
++            with self.assertRaises(CheckpointMismatchError):
++                verify_live_server_attestation(
++                    LlamaServerProps(
++                        n_ctx=16384,
++                        model_path=str(model_file),
++                        build_info="b1-7fe450e19",
++                        chat_template=123,  # type: ignore[arg-type]
++                    ),
++                    ckpt,
++                    flags,
++                )
++
++            # Checkpoint without safetensors_provenance_sha256 omits it cleanly from declared_fields.
++            ckpt_no_prov = CheckpointFingerprint(
++                model_id=ckpt.model_id,
++                layout_sha256=ckpt.layout_sha256,
++                weights_sha256=ckpt.weights_sha256,
++                config_sha256=ckpt.config_sha256,
++                tokenizer_sha256=ckpt.tokenizer_sha256,
++                chat_template_sha256=ckpt.chat_template_sha256,
++                safetensors_provenance_sha256=None,
++            )
++            rep = verify_live_server_attestation(
++                LlamaServerProps(n_ctx=16384, model_path=str(model_file), build_info="b1-7fe450e19"),
++                ckpt_no_prov,
++                flags,
++            )
++            self.assertNotIn("checkpoint.safetensors_provenance_sha256", rep.declared_fields)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_weft_zone_alignment.py b/tests/test_weft_zone_alignment.py
+index 3aaa54f..53e699e 100644
+--- a/tests/test_weft_zone_alignment.py
++++ b/tests/test_weft_zone_alignment.py
+@@ -184,7 +184,7 @@ class TestWeftNativeIngestion(unittest.TestCase):
+         lineage = make_lineage()
+         flags = make_runtime_flags()
+ 
+-        mock = MockLlamaServer()
++        mock = MockLlamaServer(model_bytes=b"weft-weights-qwen")
+         url = mock.start()
+         try:
+             with tempfile.TemporaryDirectory() as td:

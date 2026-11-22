@@ -1,0 +1,960 @@
+diff --git a/src/warp_modeld/canary.py b/src/warp_modeld/canary.py
+index d420763..605b4d5 100644
+--- a/src/warp_modeld/canary.py
++++ b/src/warp_modeld/canary.py
+@@ -16,9 +16,29 @@ import time
+ from typing import Any, Sequence
+ 
+ from .errors import CanaryFailedError, ForgedCanaryError, WarpError
+-from .fingerprint import AdapterBundle
++from .fingerprint import AdapterBundle, SHA256_RE
+ from .llama_client import LlamaClientError, LlamaServerClient
+ 
++
++def _reject_dup_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for key, value in pairs:
++        if key in out:
++            raise ValueError(f"duplicate JSON key rejected: {key!r}")
++        out[key] = value
++    return out
++
++
++def _loads_strict_json(raw_text: str) -> Any:
++    def _reject_const(tok: str) -> Any:
++        raise ValueError(f"non-standard JSON constant rejected: {tok!r}")
++
++    return json.loads(
++        raw_text,
++        object_pairs_hook=_reject_dup_json_keys,
++        parse_constant=_reject_const,
++    )
++
+ FORBIDDEN_ADAPTER_CANARY_KEYS = frozenset(
+     {
+         "canaries",
+@@ -56,17 +76,30 @@ def reject_adapter_supplied_canaries(payload: Any, path: str = "root") -> None:
+             reject_adapter_supplied_canaries(item, f"{path}[{idx}]")
+ 
+ 
+-def _strip_fenced_code_blocks(text: str) -> str:
+-    """Return only prose lines outside triple-backtick fenced code blocks."""
++def _strip_fenced_code_blocks_checked(text: str) -> tuple[str, bool]:
++    """Return (prose_outside_balanced_fences, has_unclosed_fence) for ``` and ~~~ blocks."""
+     out: list[str] = []
+-    in_fence = False
++    open_fence: str | None = None
+     for line in text.splitlines():
+-        if line.lstrip().startswith("```"):
+-            in_fence = not in_fence
+-            continue
+-        if not in_fence:
++        stripped = line.lstrip()
++        if open_fence is None:
++            if stripped.startswith("```"):
++                open_fence = "```"
++                continue
++            if stripped.startswith("~~~"):
++                open_fence = "~~~"
++                continue
+             out.append(line)
+-    return "\n".join(out)
++        else:
++            if stripped.startswith(open_fence):
++                open_fence = None
++    return "\n".join(out), open_fence is not None
++
++
++def _strip_fenced_code_blocks(text: str) -> str:
++    """Return only prose lines outside balanced ```/~~~ fenced code blocks."""
++    prose, _ = _strip_fenced_code_blocks_checked(text)
++    return prose
+ 
+ 
+ @dataclass(frozen=True)
+@@ -112,7 +145,13 @@ class CanarySpec:
+                 failures.append(f"found forbidden substring {forbidden!r}")
+ 
+         if self.prose_only_forbid:
+-            prose = _strip_fenced_code_blocks(response_text)
++            prose, has_unclosed = _strip_fenced_code_blocks_checked(response_text)
++            if has_unclosed:
++                failures.append("unclosed fenced code block evading prose_only_forbid check")
++            if self.min_chars > 0 and len(prose.strip()) < self.min_chars:
++                failures.append(
++                    f"prose outside fenced code blocks length {len(prose.strip())} < min_chars {self.min_chars}"
++                )
+             for forbidden in self.prose_only_forbid:
+                 if forbidden in prose:
+                     failures.append(f"found forbidden prose substring {forbidden!r}")
+@@ -191,8 +230,8 @@ class CanarySuite:
+             )
+ 
+         try:
+-            parsed = json.loads(raw_bytes.decode("utf-8"))
+-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
++            parsed = _loads_strict_json(raw_bytes.decode("utf-8"))
++        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+             raise CanaryConfigError(f"invalid verifier canary JSON: {exc}") from exc
+ 
+         if not isinstance(parsed, dict) or not isinstance(parsed.get("canaries"), list):
+@@ -241,8 +280,8 @@ class CanarySuite:
+             if not line:
+                 continue
+             try:
+-                row = json.loads(line)
+-            except json.JSONDecodeError as exc:
++                row = _loads_strict_json(line)
++            except (json.JSONDecodeError, ValueError) as exc:
+                 raise CanaryConfigError(f"invalid JSON on line {idx} of {file_path}: {exc}") from exc
+             if not isinstance(row, dict):
+                 raise CanaryConfigError(f"line {idx} of {file_path} must be a JSON object")
+@@ -440,10 +479,24 @@ class CanaryRunner:
+             except LlamaClientError:
+                 slot_ids = (self.canary_slot_id,)
+ 
++        def _erase_and_confirm(sid: int) -> bool:
++            resp = self.llama_client.erase_slot(sid, banks=erase_banks)
++            if erase_banks is not None:
++                confirmed = resp.get("banks_flushed") if isinstance(resp, dict) else None
++                if not isinstance(confirmed, list):
++                    return False
++                confirmed_set = {str(b) for b in confirmed}
++                if any(b not in confirmed_set for b in erase_banks):
++                    return False
++            return True
++
+         try:
+             if len(slot_ids) == 1:
+                 for spec in selected:
+-                    self.llama_client.erase_slot(self.canary_slot_id, banks=erase_banks)
++                    if not _erase_and_confirm(self.canary_slot_id):
++                        raise CanaryFailedError(
++                            f"canary slot {self.canary_slot_id} erase failed to confirm required banks {list(erase_banks or ())}"
++                        )
+                     messages: list[dict[str, str]] = []
+                     if spec.system_prompt:
+                         messages.append({"role": "system", "content": spec.system_prompt})
+@@ -496,7 +549,10 @@ class CanaryRunner:
+                         return []
+                     bucket_out: list[tuple[int, CanaryCheckOutcome]] = []
+                     for orig_idx, spec in items:
+-                        self.llama_client.erase_slot(sid, banks=erase_banks)
++                        if not _erase_and_confirm(sid):
++                            raise CanaryFailedError(
++                                f"canary slot {sid} erase failed to confirm required banks {list(erase_banks or ())}"
++                            )
+                         msgs: list[dict[str, str]] = []
+                         if spec.system_prompt:
+                             msgs.append({"role": "system", "content": spec.system_prompt})
+@@ -546,19 +602,40 @@ class CanaryRunner:
+             if len(slot_ids) <= 1:
+                 for sid in slot_ids:
+                     try:
+-                        self.llama_client.erase_slot(sid, banks=erase_banks)
++                        if not _erase_and_confirm(sid):
++                            all_flushed = False
+                     except LlamaClientError:
+                         all_flushed = False
+             else:
+                 def _safe_erase(sid: int) -> bool:
+                     try:
+-                        self.llama_client.erase_slot(sid, banks=erase_banks)
+-                        return True
++                        return _erase_and_confirm(sid)
+                     except LlamaClientError:
+                         return False
+ 
+                 with ThreadPoolExecutor(max_workers=len(slot_ids)) as pool:
+                     all_flushed = all(pool.map(_safe_erase, slot_ids))
++            if all_flushed and erase_banks is not None and hasattr(self.llama_client, "list_slots"):
++                try:
++                    post_slots = self.llama_client.list_slots()
++                    post_by_id = {int(s.id): s for s in post_slots}
++                    for sid in slot_ids:
++                        s_info = post_by_id.get(sid)
++                        if s_info is None:
++                            all_flushed = False
++                            break
++                        if getattr(s_info, "lattice_state_tainted", False) or getattr(s_info, "ssm_state_tainted", False):
++                            all_flushed = False
++                            break
++                        sbanks = getattr(s_info, "state_banks", None)
++                        if isinstance(sbanks, dict):
++                            for req_b in erase_banks:
++                                st_b = sbanks.get(req_b)
++                                if st_b is None or not st_b.is_clean:
++                                    all_flushed = False
++                                    break
++                except LlamaClientError:
++                    all_flushed = False
+             slot_flushed = all_flushed
+ 
+         elapsed_ms = (time.perf_counter() - t0) * 1000.0
+@@ -611,6 +688,11 @@ class ExternalCommandCanaryRunner:
+             raise CanaryConfigError("min_preservation must be >= 1")
+         self.llama_client = llama_client
+         self.command = tuple(str(c) for c in command)
++        self._pinned_suite_sha256: str | None = None
++        if suite_sha256_hint is not None:
++            if not isinstance(suite_sha256_hint, str) or not SHA256_RE.match(suite_sha256_hint):
++                raise CanaryConfigError("suite_sha256_hint must be a 64-char lowercase hex sha256 digest")
++            self._pinned_suite_sha256 = suite_sha256_hint
+         self.suite_sha256 = suite_sha256_hint or hashlib.sha256(" ".join(self.command).encode("utf-8")).hexdigest()
+         self.canary_slot_id = canary_slot_id
+         self.timeout_seconds = float(timeout_seconds)
+@@ -682,9 +764,19 @@ class ExternalCommandCanaryRunner:
+         run_env["WARP_SERVER_URL"] = self.llama_client.base_url
+         run_env["WARP_LORA_JSON"] = lora_json_str
+ 
++        slot_ids: tuple[int, ...] = (self.canary_slot_id,)
++        if hasattr(self.llama_client, "list_slots"):
++            try:
++                listed = self.llama_client.list_slots()
++                if listed:
++                    slot_ids = tuple(int(s.id) for s in listed)
++            except LlamaClientError:
++                slot_ids = (self.canary_slot_id,)
++
+         slot_flushed = False
+         try:
+-            self.llama_client.erase_slot(self.canary_slot_id, banks=erase_banks)
++            for sid in slot_ids:
++                self.llama_client.erase_slot(sid, banks=erase_banks)
+             proc = subprocess.run(
+                 cmd,
+                 capture_output=True,
+@@ -696,11 +788,17 @@ class ExternalCommandCanaryRunner:
+         except (OSError, subprocess.SubprocessError, LlamaClientError) as exc:
+             raise CanaryFailedError(f"opaque verifier canary command failed to execute: {exc}") from exc
+         finally:
+-            try:
+-                self.llama_client.erase_slot(self.canary_slot_id, banks=erase_banks)
+-                slot_flushed = True
+-            except LlamaClientError:
+-                slot_flushed = False
++            all_ok = True
++            for sid in slot_ids:
++                try:
++                    resp = self.llama_client.erase_slot(sid, banks=erase_banks)
++                    if erase_banks is not None:
++                        c_banks = resp.get("banks_flushed") if isinstance(resp, dict) else None
++                        if not isinstance(c_banks, list) or any(b not in c_banks for b in erase_banks):
++                            all_ok = False
++                except LlamaClientError:
++                    all_ok = False
++            slot_flushed = all_ok
+ 
+         elapsed_ms = (time.perf_counter() - t0) * 1000.0
+         if not slot_flushed:
+@@ -711,13 +809,29 @@ class ExternalCommandCanaryRunner:
+                 f"{(proc.stderr or proc.stdout).strip()[:300]}"
+             )
+         try:
+-            parsed = json.loads(proc.stdout)
+-        except json.JSONDecodeError as exc:
++            parsed = _loads_strict_json(proc.stdout)
++        except (json.JSONDecodeError, ValueError) as exc:
+             raise CanaryFailedError(f"opaque verifier canary command returned invalid JSON: {exc}") from exc
+         if not isinstance(parsed, dict):
+             raise CanaryFailedError("opaque verifier canary command output must be a JSON object")
+ 
+-        suite_sha = str(parsed.get("suite_sha256") or parsed.get("canaries_sha256") or self.suite_sha256)
++        raw_suite_sha = parsed.get("suite_sha256")
++        if raw_suite_sha is None:
++            raw_suite_sha = parsed.get("canaries_sha256")
++        if raw_suite_sha is not None:
++            if not isinstance(raw_suite_sha, str) or not SHA256_RE.match(raw_suite_sha):
++                raise CanaryFailedError(f"opaque verifier returned invalid suite_sha256: {raw_suite_sha!r}")
++            suite_sha = raw_suite_sha
++        elif self._pinned_suite_sha256 is not None:
++            raise CanaryFailedError(
++                "opaque verifier output omitted required 'suite_sha256' while suite_sha256_hint is pinned"
++            )
++        else:
++            suite_sha = self.suite_sha256
++        if self._pinned_suite_sha256 is not None and not hmac.compare_digest(suite_sha, self._pinned_suite_sha256):
++            raise CanaryFailedError(
++                f"opaque verifier suite_sha256 mismatch: got {suite_sha}, expected {self._pinned_suite_sha256}"
++            )
+         raw_outcomes = parsed.get("outcomes")
+         if raw_outcomes is None:
+             raw_outcomes = parsed.get("results")
+@@ -732,6 +846,8 @@ class ExternalCommandCanaryRunner:
+ 
+         parsed_outcomes: list[CanaryCheckOutcome] = []
+         seen_ids: set[str] = set()
++        domain_outcome_count = 0
++        explicit_domains_covered: set[str] = set()
+         for idx, item in enumerate(raw_outcomes):
+             if not isinstance(item, dict) or not isinstance(item.get("passed"), bool):
+                 raise CanaryFailedError(
+@@ -750,6 +866,10 @@ class ExternalCommandCanaryRunner:
+                 cat = "preservation"
+             elif raw_cat in ("domain", "formal"):
+                 cat = "domain"
++                domain_outcome_count += 1
++                dom_label = item.get("domain")
++                if isinstance(dom_label, str) and dom_label.strip():
++                    explicit_domains_covered.add(dom_label.strip())
+             elif raw_cat == "cross_adapter":
+                 cat = "cross_adapter"
+             else:
+@@ -761,12 +881,17 @@ class ExternalCommandCanaryRunner:
+             raw_failures = item.get("failures")
+             if not isinstance(raw_failures, list):
+                 raw_failures = item.get("failure_codes", ())
++            fail_tuple = tuple(str(f) for f in raw_failures)
++            if item["passed"] is True and len(fail_tuple) > 0:
++                raise CanaryFailedError(
++                    f"opaque verifier outcome {cid!r} is contradictory: passed=True with non-empty failures"
++                )
+             parsed_outcomes.append(
+                 CanaryCheckOutcome(
+                     canary_id=cid,
+                     category=cat,
+                     passed=bool(item["passed"]),
+-                    failures=tuple(str(f) for f in raw_failures),
++                    failures=fail_tuple,
+                 )
+             )
+ 
+@@ -775,21 +900,32 @@ class ExternalCommandCanaryRunner:
+         pres_total = len(pres_items)
+         pres_passed = sum(1 for o in pres_items if o.passed)
+ 
+-        if parsed.get("preservation_total") is not None and int(parsed["preservation_total"]) != pres_total:
+-            raise CanaryFailedError(
+-                f"opaque verifier preservation_total ({parsed['preservation_total']}) disagrees with "
+-                f"outcomes count ({pres_total})"
+-            )
+-        if parsed.get("preservation_passed") is not None and int(parsed["preservation_passed"]) != pres_passed:
+-            raise CanaryFailedError(
+-                f"opaque verifier preservation_passed ({parsed['preservation_passed']}) disagrees with "
+-                f"outcomes count ({pres_passed})"
+-            )
++        if parsed.get("preservation_total") is not None:
++            raw_pt = parsed["preservation_total"]
++            if type(raw_pt) is not int or raw_pt != pres_total:
++                raise CanaryFailedError(
++                    f"opaque verifier preservation_total ({raw_pt!r}) disagrees with outcomes count ({pres_total})"
++                )
++        if parsed.get("preservation_passed") is not None:
++            raw_pp = parsed["preservation_passed"]
++            if type(raw_pp) is not int or raw_pp != pres_passed:
++                raise CanaryFailedError(
++                    f"opaque verifier preservation_passed ({raw_pp!r}) disagrees with outcomes count ({pres_passed})"
++                )
+         if pres_total < self.min_preservation:
+             raise CanaryFailedError(
+                 f"opaque verifier canary gate requires at least {self.min_preservation} preservation canaries "
+                 f"(found {pres_total})"
+             )
++        if domain_outcome_count < 1:
++            raise CanaryFailedError("opaque verifier canary gate requires at least 1 domain canary outcome")
++        required_domains = sorted(set(domains))
++        if len(required_domains) > 1 or explicit_domains_covered:
++            missing_doms = sorted(set(required_domains) - explicit_domains_covered)
++            if missing_doms:
++                raise CanaryFailedError(
++                    f"opaque verifier canary outcomes omitted required domains: {missing_doms}"
++                )
+ 
+         failed = [o for o in outcomes if not o.passed]
+         verdict_str = str(parsed.get("verdict") or "").strip().lower()
+diff --git a/src/warp_modeld/fingerprint.py b/src/warp_modeld/fingerprint.py
+index a4bcaaf..e8cec90 100644
+--- a/src/warp_modeld/fingerprint.py
++++ b/src/warp_modeld/fingerprint.py
+@@ -20,10 +20,11 @@ from .errors import (
+ )
+ from .state_banks import STATE_BANK_KV, STATE_BANK_LATTICE, STATE_BANK_SSM
+ 
+-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+-COMMIT_RE = re.compile(r"^[0-9a-f]{7,64}$")
+-ZONE_MANIFEST_ID_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
++SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z")
++COMMIT_RE = re.compile(r"\A[0-9a-f]{7,64}\Z")
++ZONE_MANIFEST_ID_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
+ ZONE_MANIFEST_SCHEMA = "zone-manifest/v0.1"
++KNOWN_ZONES = frozenset({"formal_proof", "condensed_json", "ui_module", "code", "prose"})
+ WEFT_BINDING_SCHEMA = "weft-binding/v0.1"
+ WEFT_CLASS_1 = "class1_rederivable"
+ WEFT_CLASS_2 = "class2_open_recipe_base"
+@@ -116,6 +117,8 @@ def verify_zone_manifest_dict(manifest: Mapping[str, Any]) -> tuple[str, dict[st
+         tag = entry.get("l1_bank_tag")
+         if not isinstance(zone_name, str) or not zone_name.strip():
+             raise ZoneManifestDriftError("zone manifest entry missing valid 'zone' name")
++        if zone_name not in KNOWN_ZONES:
++            raise ZoneManifestDriftError(f"unknown zone '{zone_name}' in zone manifest")
+         if zone_name in bank_tags:
+             raise ZoneManifestDriftError(f"duplicate zone '{zone_name}' in zone manifest")
+         if type(tag) is not int or tag < 0 or tag > 255:
+@@ -125,6 +128,14 @@ def verify_zone_manifest_dict(manifest: Mapping[str, Any]) -> tuple[str, dict[st
+         seen_tags.add(tag)
+         bank_tags[zone_name] = tag
+ 
++    precedence = manifest.get("precedence_order")
++    if not isinstance(precedence, list) or not precedence:
++        raise ZoneManifestDriftError("zone manifest must define a non-empty 'precedence_order' list")
++    if any(not isinstance(z, str) for z in precedence) or len(set(precedence)) != len(precedence):
++        raise ZoneManifestDriftError("zone manifest 'precedence_order' must contain unique zone names")
++    if set(precedence) != set(bank_tags.keys()):
++        raise ZoneManifestDriftError("zone manifest 'precedence_order' must match defined zones exactly")
++
+     return stored_id, bank_tags
+ 
+ 
+@@ -166,8 +177,10 @@ class CheckpointFingerprint:
+         width = _require_strict_int(self.lattice_width, "lattice_width", CheckpointMismatchError)
+         if layers < 0 or width < 0:
+             raise CheckpointMismatchError("lattice_layers and lattice_width must be non-negative")
+-        if self.has_horizontal_lattice and layers <= 0:
+-            raise CheckpointMismatchError("lattice_layers must be positive when has_horizontal_lattice is true")
++        if self.has_horizontal_lattice and (layers <= 0 or width <= 0):
++            raise CheckpointMismatchError(
++                "lattice_layers and lattice_width must both be positive when has_horizontal_lattice is true"
++            )
+         if not self.has_horizontal_lattice and (layers != 0 or width != 0):
+             raise CheckpointMismatchError("lattice_layers and lattice_width must be 0 when has_horizontal_lattice is false")
+ 
+@@ -231,7 +244,16 @@ class CheckpointFingerprint:
+             raise CheckpointMismatchError(f"missing checkpoint fingerprint field: {exc}") from exc
+ 
+     @classmethod
+-    def from_weft_binding(cls, weft_manifest: Mapping[str, Any], *, model_id: str) -> CheckpointFingerprint:
++    def from_weft_binding(
++        cls,
++        weft_manifest: Mapping[str, Any],
++        *,
++        model_id: str,
++        has_ssm_recurrent: bool | None = None,
++        has_horizontal_lattice: bool | None = None,
++        lattice_layers: int | None = None,
++        lattice_width: int | None = None,
++    ) -> CheckpointFingerprint:
+         """Build a CheckpointFingerprint natively from an L2 weft BindingManifest dict."""
+         if not isinstance(weft_manifest, Mapping):
+             raise CheckpointMismatchError("weft_manifest must be a mapping")
+@@ -256,8 +278,24 @@ class CheckpointFingerprint:
+         for k, v in raw_tok.items():
+             tokenizer_hashes[str(k)] = _validate_sha256(v, f"tokenizer_hashes[{k}]", CheckpointMismatchError)
+ 
+-        config_sha = config_hashes.get("config.json") or sha256_json(config_hashes)
+-        tokenizer_sha = tokenizer_hashes.get("tokenizer.json") or sha256_json(tokenizer_hashes)
++        if not config_hashes:
++            raise CheckpointMismatchError("weft_manifest config_hashes must be non-empty")
++        if set(config_hashes.keys()) == {"config.json"}:
++            config_sha = config_hashes["config.json"]
++        else:
++            config_sha = sha256_json(config_hashes)
++
++        non_template_toks = {
++            k: v for k, v in tokenizer_hashes.items() if k not in ("chat_template.jinja", "chat_template.json")
++        }
++        if not non_template_toks:
++            raise CheckpointMismatchError(
++                "weft_manifest tokenizer_hashes must contain at least one non-template tokenizer artifact"
++            )
++        if set(non_template_toks.keys()) == {"tokenizer.json"}:
++            tokenizer_sha = non_template_toks["tokenizer.json"]
++        else:
++            tokenizer_sha = sha256_json(non_template_toks)
+         chat_template_sha = (
+             tokenizer_hashes.get("chat_template.jinja")
+             or tokenizer_hashes.get("chat_template.json")
+@@ -268,6 +306,14 @@ class CheckpointFingerprint:
+             "checkpoint_fingerprint",
+             CheckpointMismatchError,
+         )
++        ssm_flag = weft_manifest.get("has_ssm_recurrent", False) if has_ssm_recurrent is None else has_ssm_recurrent
++        lat_flag = (
++            weft_manifest.get("has_horizontal_lattice", False)
++            if has_horizontal_lattice is None
++            else has_horizontal_lattice
++        )
++        lat_layers = weft_manifest.get("lattice_layers", 0) if lattice_layers is None else lattice_layers
++        lat_width = weft_manifest.get("lattice_width", 0) if lattice_width is None else lattice_width
+         return cls(
+             model_id=model_id,
+             layout_sha256=weft_manifest["layout_sha256"],
+@@ -276,6 +322,10 @@ class CheckpointFingerprint:
+             tokenizer_sha256=tokenizer_sha,
+             chat_template_sha256=chat_template_sha,
+             safetensors_provenance_sha256=weights_sha,
++            has_ssm_recurrent=ssm_flag,
++            has_horizontal_lattice=lat_flag,
++            lattice_layers=lat_layers,
++            lattice_width=lat_width,
+         )
+ 
+ 
+@@ -539,6 +589,11 @@ class AdapterBundle:
+         scale_den: int = 1000,
+         adapter_path: str | None = None,
+         zone_manifest_id: str | None = None,
++        live_runtime_flags: RuntimeFlags | None = None,
++        has_ssm_recurrent: bool | None = None,
++        has_horizontal_lattice: bool | None = None,
++        lattice_layers: int | None = None,
++        lattice_width: int | None = None,
+     ) -> AdapterBundle:
+         """Construct a verified AdapterBundle directly from L2 weft BindingManifest + certificate."""
+         from .canary import reject_adapter_supplied_canaries
+@@ -560,21 +615,48 @@ class AdapterBundle:
+                 raise CheckpointMismatchError(
+                     "Hard Veto 1: class1_rederivable weft manifest requires a non-empty derivation_recipe"
+                 )
++            p1_hashes = weft_manifest.get("plane1_hashes")
++            if not isinstance(p1_hashes, Mapping) or not p1_hashes:
++                raise CheckpointMismatchError(
++                    "Hard Veto 1: class1_rederivable weft manifest requires non-empty plane1_hashes"
++                )
++            for p_name, p_sha in p1_hashes.items():
++                _validate_sha256(p_sha, f"plane1_hashes[{p_name}]", CheckpointMismatchError)
+ 
+-        # Verify internal weft runtime_flags match weft runtime_flags_sha256 (fail closed on internal tamper).
+-        if "runtime_flags" in weft_manifest and "runtime_flags_sha256" in weft_manifest:
+-            wf_flags = weft_manifest["runtime_flags"]
++        # Verify internal weft runtime_flags match weft runtime_flags_sha256 (fail closed on one-sided/tamper).
++        has_wf_flags = "runtime_flags" in weft_manifest
++        has_wf_sha = "runtime_flags_sha256" in weft_manifest
++        if has_wf_flags and not has_wf_sha:
++            raise RuntimeFlagDriftError(
++                "weft_manifest supplies runtime_flags without required runtime_flags_sha256"
++            )
++        if has_wf_sha:
+             wf_flags_sha = _validate_sha256(
+                 weft_manifest["runtime_flags_sha256"],
+                 "weft_manifest.runtime_flags_sha256",
+                 RuntimeFlagDriftError,
+             )
+-            if not isinstance(wf_flags, Mapping) or not hmac.compare_digest(sha256_json(dict(wf_flags)), wf_flags_sha):
+-                raise RuntimeFlagDriftError(
+-                    "weft_manifest runtime_flags does not match its declared runtime_flags_sha256"
+-                )
++            if has_wf_flags:
++                wf_flags = weft_manifest["runtime_flags"]
++                if not isinstance(wf_flags, Mapping) or not hmac.compare_digest(sha256_json(dict(wf_flags)), wf_flags_sha):
++                    raise RuntimeFlagDriftError(
++                        "weft_manifest runtime_flags does not match its declared runtime_flags_sha256"
++                    )
++                if live_runtime_flags is not None and "ctx_size" in wf_flags:
++                    wf_ctx = _require_strict_int(wf_flags["ctx_size"], "weft_manifest.runtime_flags.ctx_size", RuntimeFlagDriftError)
++                    if wf_ctx != live_runtime_flags.ctx_size:
++                        raise RuntimeFlagDriftError(
++                            f"weft_manifest ctx_size ({wf_ctx}) != live runtime ctx_size ({live_runtime_flags.ctx_size})"
++                        )
+ 
+-        checkpoint = CheckpointFingerprint.from_weft_binding(weft_manifest, model_id=model_id)
++        checkpoint = CheckpointFingerprint.from_weft_binding(
++            weft_manifest,
++            model_id=model_id,
++            has_ssm_recurrent=has_ssm_recurrent,
++            has_horizontal_lattice=has_horizontal_lattice,
++            lattice_layers=lattice_layers,
++            lattice_width=lattice_width,
++        )
+ 
+         expected_cert_sha = weft_manifest.get("certificate_sha256")
+         if expected_cert_sha is None:
+diff --git a/src/warp_modeld/state_banks.py b/src/warp_modeld/state_banks.py
+index 9a5de91..d2bd6d7 100644
+--- a/src/warp_modeld/state_banks.py
++++ b/src/warp_modeld/state_banks.py
+@@ -11,8 +11,11 @@ and Latent Lattice Language Model (arXiv:2611.21608) architectures:
+ from __future__ import annotations
+ 
+ from dataclasses import dataclass
++import re
+ from typing import Any
+ 
++from .errors import StateFlushError
++
+ STATE_BANK_KV = "kv_cache"
+ STATE_BANK_SSM = "ssm_recurrent"
+ STATE_BANK_LATTICE = "lattice_horizontal_streams"
+@@ -22,6 +25,8 @@ ALL_STATE_BANKS = (
+     STATE_BANK_SSM,
+     STATE_BANK_LATTICE,
+ )
++VALID_STATE_BANK_SET = frozenset(ALL_STATE_BANKS)
++_ZONE_MANIFEST_ID_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
+ 
+ 
+ @dataclass(frozen=True)
+@@ -35,6 +40,25 @@ class StateBankStatus:
+     capability_tag: int | None = None
+     zone_manifest_id: str | None = None
+ 
++    def __post_init__(self) -> None:
++        if not isinstance(self.bank, str) or self.bank not in VALID_STATE_BANK_SET:
++            raise StateFlushError(f"unknown state bank: {self.bank!r}")
++        if type(self.tainted) is not bool:
++            raise StateFlushError("StateBankStatus.tainted must be a strict boolean")
++        if not isinstance(self.active_lora_ids, tuple):
++            raise StateFlushError("StateBankStatus.active_lora_ids must be a tuple of ints")
++        for aid in self.active_lora_ids:
++            if type(aid) is not int or aid < 0:
++                raise StateFlushError(f"invalid active_lora_id in StateBankStatus: {aid!r}")
++        if type(self.tokens_or_layers) is not int or self.tokens_or_layers < 0:
++            raise StateFlushError("StateBankStatus.tokens_or_layers must be a non-negative exact int")
++        if self.capability_tag is not None:
++            if type(self.capability_tag) is not int or self.capability_tag < 0 or self.capability_tag > 255:
++                raise StateFlushError("StateBankStatus.capability_tag must be an int in [0, 255]")
++        if self.zone_manifest_id is not None:
++            if not isinstance(self.zone_manifest_id, str) or not _ZONE_MANIFEST_ID_RE.match(self.zone_manifest_id):
++                raise StateFlushError("StateBankStatus.zone_manifest_id must match sha256:<64 hex>")
++
+     @property
+     def is_clean(self) -> bool:
+         return (not self.tainted) and (not self.active_lora_ids) and self.tokens_or_layers == 0
+@@ -61,6 +85,31 @@ class BankFlushReceipt:
+     zone_manifest_id: str | None
+     verified_clean: bool
+ 
++    def __post_init__(self) -> None:
++        if type(self.slot_id) is not int or self.slot_id < 0:
++            raise StateFlushError("BankFlushReceipt.slot_id must be a non-negative exact int")
++        if not isinstance(self.banks_requested, tuple) or not self.banks_requested:
++            raise StateFlushError("BankFlushReceipt.banks_requested must be a non-empty tuple")
++        if not isinstance(self.banks_confirmed, tuple):
++            raise StateFlushError("BankFlushReceipt.banks_confirmed must be a tuple")
++        for b in self.banks_requested:
++            if not isinstance(b, str) or b not in VALID_STATE_BANK_SET:
++                raise StateFlushError(f"invalid requested bank in BankFlushReceipt: {b!r}")
++        for b in self.banks_confirmed:
++            if not isinstance(b, str) or b not in VALID_STATE_BANK_SET:
++                raise StateFlushError(f"invalid confirmed bank in BankFlushReceipt: {b!r}")
++        if self.zone_manifest_id is not None:
++            if not isinstance(self.zone_manifest_id, str) or not _ZONE_MANIFEST_ID_RE.match(self.zone_manifest_id):
++                raise StateFlushError("BankFlushReceipt.zone_manifest_id must match sha256:<64 hex>")
++        if type(self.verified_clean) is not bool:
++            raise StateFlushError("BankFlushReceipt.verified_clean must be a strict boolean")
++        if self.verified_clean:
++            missing = [b for b in self.banks_requested if b not in self.banks_confirmed]
++            if missing:
++                raise StateFlushError(
++                    f"BankFlushReceipt cannot claim verified_clean=True with unconfirmed banks: {missing}"
++                )
++
+     def to_dict(self) -> dict[str, Any]:
+         return {
+             "slot_id": self.slot_id,
+diff --git a/src/warp_modeld/verifier.py b/src/warp_modeld/verifier.py
+index a85aa8a..d40ce2f 100644
+--- a/src/warp_modeld/verifier.py
++++ b/src/warp_modeld/verifier.py
+@@ -5,6 +5,7 @@ from __future__ import annotations
+ from concurrent.futures import ThreadPoolExecutor
+ from dataclasses import dataclass
+ import hmac
++from pathlib import Path
+ import threading
+ import time
+ from typing import Any, Mapping, Sequence
+@@ -17,8 +18,10 @@ from .certificate import (
+     verify_stack_division_free,
+ )
+ from .errors import (
++    CheckpointMismatchError,
+     KillSwitchEngagedError,
+     LatticeFlushError,
++    StaleLineageError,
+     StateFlushError,
+     UnverifiedLoraOverrideError,
+     WarpError,
+@@ -30,6 +33,7 @@ from .fingerprint import (
+     Plane1Lineage,
+     RuntimeFlags,
+     Stage1Report,
++    compute_file_sha256,
+     sha256_json,
+     validate_zone_manifest_id,
+     verify_stage1,
+@@ -81,6 +85,7 @@ class WarpModeld:
+         canary_runner_override: Any | None = None,
+         pinned_zone_manifest_id: str | None = None,
+         pinned_zone_manifest: Mapping[str, Any] | None = None,
++        require_loaded_adapter_files: bool = False,
+     ) -> None:
+         self._lock = threading.RLock()
+         self.pinned_checkpoint = pinned_checkpoint
+@@ -91,6 +96,7 @@ class WarpModeld:
+         self.canary_suite = canary_suite
+         self.llama_client = llama_client
+         self.ledger = ledger
++        self.require_loaded_adapter_files = bool(require_loaded_adapter_files)
+         self.canary_runner = (
+             canary_runner_override
+             if canary_runner_override is not None
+@@ -203,14 +209,51 @@ class WarpModeld:
+         if loaded:
+             self.llama_client.set_lora_adapters([{"id": item.id, "scale": 0.0} for item in loaded])
+ 
++    def _verify_loaded_adapters_binding(
++        self,
++        bundles: Sequence[AdapterBundle],
++        loaded: Sequence[Any],
++    ) -> None:
++        """Verify every bundle's llama_adapter_id is loaded and matches on-disk bytes."""
++        loaded_by_id = {item.id: item for item in loaded}
++        for bundle in bundles:
++            loaded_item = loaded_by_id.get(bundle.llama_adapter_id)
++            if loaded_item is None:
++                raise CheckpointMismatchError(
++                    f"adapter {bundle.adapter_id}: llama_adapter_id={bundle.llama_adapter_id} "
++                    "is not loaded on llama-server"
++                )
++            loaded_path_str = str(loaded_item.path or "").strip()
++            loaded_path = Path(loaded_path_str) if loaded_path_str else None
++            if loaded_path is not None and loaded_path.is_file():
++                if bundle.adapter_path is not None:
++                    declared_resolved = Path(bundle.adapter_path).resolve()
++                    loaded_resolved = loaded_path.resolve()
++                    if declared_resolved != loaded_resolved:
++                        raise CheckpointMismatchError(
++                            f"adapter {bundle.adapter_id}: declared adapter_path ({declared_resolved}) "
++                            f"!= llama-server loaded path ({loaded_resolved})"
++                        )
++                actual_sha = compute_file_sha256(loaded_path)
++                if not hmac.compare_digest(actual_sha, bundle.adapter_sha256):
++                    raise CheckpointMismatchError(
++                        f"adapter {bundle.adapter_id}: loaded backend file digest mismatch "
++                        f"(expected {bundle.adapter_sha256}, actual {actual_sha})"
++                    )
++            elif self.require_loaded_adapter_files:
++                raise CheckpointMismatchError(
++                    f"adapter {bundle.adapter_id}: loaded backend path {loaded_path_str!r} "
++                    "does not exist on disk while require_loaded_adapter_files=True"
++                )
++
+     def _flush_all_slots(self) -> tuple[tuple[int, ...], tuple[BankFlushReceipt, ...]]:
+         """Erase every slot across all required state banks (KV, SSM, horizontal lattice).
+ 
+-        When `pinned_checkpoint.has_horizontal_lattice` is true, requires explicit atomic
+-        backend confirmation of BOTH `kv_cache` and `lattice_horizontal_streams` (plus
+-        `ssm_recurrent` if present), and verifies post-erase cleanliness across every bank.
+-        Any missing or failed horizontal-lattice confirmation raises LatticeFlushError
+-        (`ERR_LATTICE_FLUSH_FAILED`).
++        When `pinned_checkpoint.has_horizontal_lattice` or `has_ssm_recurrent` is true,
++        requires explicit atomic backend confirmation of every required bank and verifies
++        post-erase cleanliness across every bank and pre-erase slot ID. Any missing or
++        failed horizontal-lattice confirmation raises LatticeFlushError
++        (`ERR_LATTICE_FLUSH_FAILED`); SSM/KV failures raise StateFlushError.
+         """
+         required_banks = self.pinned_checkpoint.required_state_banks()
+         needs_lattice = STATE_BANK_LATTICE in required_banks
+@@ -219,6 +262,7 @@ class WarpModeld:
+ 
+         try:
+             slots = self.llama_client.list_slots()
++            requested_slot_ids = {slot.id for slot in slots}
+             flushed: list[int] = []
+             confirmed_by_slot: dict[int, tuple[str, ...]] = {}
+ 
+@@ -239,10 +283,11 @@ class WarpModeld:
+                 else:
+                     confirmed = ()
+ 
+-                if needs_lattice:
++                if needs_lattice or needs_ssm:
+                     missing_banks = [b for b in required_banks if b not in confirmed]
+                     if missing_banks:
+-                        raise LatticeFlushError(
++                        err_cls = LatticeFlushError if needs_lattice else StateFlushError
++                        raise err_cls(
+                             f"slot {slot.id} erase failed to confirm required state banks "
+                             f"{missing_banks} (confirmed={list(confirmed)})"
+                         )
+@@ -250,8 +295,21 @@ class WarpModeld:
+ 
+             # Re-verify zero residual recurrent state, KV cache tokens, or horizontal lattice taint.
+             after = self.llama_client.list_slots()
++            after_ids = {slot.id for slot in after}
++            missing_slots = sorted(requested_slot_ids - after_ids)
++            if missing_slots:
++                err_cls = LatticeFlushError if needs_lattice else StateFlushError
++                raise err_cls(f"post-erase /slots missing pre-erase slot ID(s): {missing_slots}")
++            unexpected_slots = sorted(after_ids - requested_slot_ids)
++            if unexpected_slots:
++                err_cls = LatticeFlushError if needs_lattice else StateFlushError
++                raise err_cls(f"post-erase /slots returned unexpected unerased slot ID(s): {unexpected_slots}")
++
+             receipts: list[BankFlushReceipt] = []
+             for slot in after:
++                if slot.is_processing:
++                    err_cls = LatticeFlushError if needs_lattice else StateFlushError
++                    raise err_cls(f"slot {slot.id} is still processing after erase")
+                 if needs_lattice:
+                     lattice_bank = slot.state_banks.get(STATE_BANK_LATTICE)
+                     if (
+@@ -268,10 +326,11 @@ class WarpModeld:
+                         )
+                 if needs_ssm:
+                     ssm_bank = slot.state_banks.get(STATE_BANK_SSM)
+-                    if slot.ssm_state_tainted or (ssm_bank is not None and not ssm_bank.is_clean):
++                    if slot.ssm_state_tainted or ssm_bank is None or not ssm_bank.is_clean:
+                         raise StateFlushError(
+-                            f"slot {slot.id} retained SSM recurrent state after erase "
+-                            f"(ssm_tainted={slot.ssm_state_tainted})"
++                            f"slot {slot.id} retained or failed to confirm clean SSM recurrent state after erase "
++                            f"(ssm_tainted={slot.ssm_state_tainted}, "
++                            f"bank={ssm_bank.to_dict() if ssm_bank else None})"
+                         )
+                 if (
+                     slot.recurrent_state_tainted
+@@ -288,7 +347,7 @@ class WarpModeld:
+                     BankFlushReceipt(
+                         slot_id=slot.id,
+                         banks_requested=required_banks,
+-                        banks_confirmed=confirmed_by_slot.get(slot.id, required_banks),
++                        banks_confirmed=confirmed_by_slot.get(slot.id, ()),
+                         zone_manifest_id=self.pinned_zone_manifest_id,
+                         verified_clean=True,
+                     )
+@@ -424,6 +483,15 @@ class WarpModeld:
+                 self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
+                 raise
+ 
++            # Pre-Stage 3 backend binding check: ensure every requested llama_adapter_id is
++            # actually loaded on llama-server and matches on-disk SHA-256 (blocks decoy swap).
++            try:
++                loaded_pre = self.llama_client.list_lora_adapters()
++                self._verify_loaded_adapters_binding(bundles, loaded_pre)
++            except WarpError as err:
++                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
++                raise
++
+             # Stage 3: shadow-load and verifier-owned deterministic canary checks.
+             try:
+                 currently_verified_ids = frozenset(b.llama_adapter_id for b in self._active_bundles)
+@@ -441,55 +509,72 @@ class WarpModeld:
+                 raise
+ 
+             # Stage 4 activation: flush all live slots across every required state bank so previous
+-            # KV, SSM, or horizontal lattice states cannot mix, then apply verified scales.
++            # KV, SSM, or horizontal lattice states cannot mix, re-verify backend adapter binding,
++            # apply verified scales, and commit the signed ledger receipt atomically before
++            # marking the stack active (quarantine + rollback if activation or ledger fails).
++            manifest_digest = self._compute_slot_manifest_digest(bundles)
++            activated_on_backend = False
+             try:
+                 flushed, bank_receipts = self._flush_all_slots()
+                 loaded = self.llama_client.list_lora_adapters()
++                self._verify_loaded_adapters_binding(bundles, loaded)
+                 scale_by_id = {b.llama_adapter_id: b.scale_float for b in bundles}
+                 scale_payload = [
+                     {"id": item.id, "scale": scale_by_id.get(item.id, 0.0)}
+                     for item in loaded
+                 ]
+                 self.llama_client.set_lora_adapters(scale_payload)
+-            except (LlamaClientError, StateFlushError) as exc:
++                activated_on_backend = True
++                receipt = self.ledger.append(
++                    "mount",
++                    checkpoint_fingerprint_sha256=ckpt_digest,
++                    runtime_flags_sha256=flags_digest,
++                    slot_manifest_digest=manifest_digest,
++                    adapters=[b.manifest_entry() for b in bundles],
++                    reason="verified_mount",
++                    slots_flushed=flushed,
++                    details={
++                        "stage2_elapsed_ns": stage2_res.elapsed_ns,
++                        "stage3_elapsed_ms": round(stage3_res.elapsed_ms, 3),
++                        "composed_bound_checked": stage2_res.composed_bound_checked,
++                        "composed_cert_verified": stage2_res.composed_cert_verified,
++                        "canary_suite_sha256": stage3_res.suite_sha256,
++                        "preservation_passed": stage3_res.preservation_passed,
++                        "preservation_total": stage3_res.preservation_total,
++                        "canaries_passed": len(stage3_res.outcomes),
++                        "zone_manifest_id": self.pinned_zone_manifest_id,
++                        "required_state_banks": list(self.pinned_checkpoint.required_state_banks()),
++                        "bank_flush_receipts": [r.to_dict() for r in bank_receipts],
++                    },
++                )
++            except Exception as exc:
++                if activated_on_backend:
++                    try:
++                        self._zero_all_lora_scales()
++                        self._flush_all_slots()
++                    except Exception:
++                        pass
++                if isinstance(exc, CheckpointMismatchError):
++                    self._record_reject(exc, adapters=[b.manifest_entry() for b in bundles])
++                    raise
+                 err = exc if isinstance(exc, StateFlushError) else (
+-                    LatticeFlushError(f"activation failed: {exc}")
++                    LatticeFlushError(f"activation or ledger commit failed: {exc}")
+                     if self.pinned_checkpoint.has_horizontal_lattice
+-                    else StateFlushError(f"activation failed: {exc}")
++                    else StateFlushError(f"activation or ledger commit failed: {exc}")
+                 )
+                 self._state_quarantined = True
+                 self._quarantine_error_cls = type(err)
+                 self._active_bundles = []
+                 self._slot_manifest_digest = None
+-                self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
++                try:
++                    self._record_reject(err, adapters=[b.manifest_entry() for b in bundles])
++                except Exception:
++                    pass
+                 raise err from exc
+ 
+-            manifest_digest = self._compute_slot_manifest_digest(bundles)
+             self._active_bundles = list(bundles)
+             self._slot_manifest_digest = manifest_digest
+ 
+-            receipt = self.ledger.append(
+-                "mount",
+-                checkpoint_fingerprint_sha256=ckpt_digest,
+-                runtime_flags_sha256=flags_digest,
+-                slot_manifest_digest=manifest_digest,
+-                adapters=[b.manifest_entry() for b in bundles],
+-                reason="verified_mount",
+-                slots_flushed=flushed,
+-                details={
+-                    "stage2_elapsed_ns": stage2_res.elapsed_ns,
+-                    "stage3_elapsed_ms": round(stage3_res.elapsed_ms, 3),
+-                    "composed_bound_checked": stage2_res.composed_bound_checked,
+-                    "composed_cert_verified": stage2_res.composed_cert_verified,
+-                    "canary_suite_sha256": stage3_res.suite_sha256,
+-                    "preservation_passed": stage3_res.preservation_passed,
+-                    "preservation_total": stage3_res.preservation_total,
+-                    "canaries_passed": len(stage3_res.outcomes),
+-                    "zone_manifest_id": self.pinned_zone_manifest_id,
+-                    "required_state_banks": list(self.pinned_checkpoint.required_state_banks()),
+-                    "bank_flush_receipts": [r.to_dict() for r in bank_receipts],
+-                },
+-            )
+             return MountResult(
+                 slot_manifest_digest=manifest_digest,
+                 active_adapters=tuple(b.manifest_entry() for b in bundles),
+@@ -618,10 +703,12 @@ class WarpModeld:
+         with self._lock:
+             if self._state_quarantined:
+                 raise self._quarantine_error_cls("refusing inference while slot state is quarantined")
+-            if raw_params is not None and "lora" in raw_params:
++            if raw_params is not None and any(isinstance(k, str) and k.lower() == "lora" for k in raw_params):
+                 raise UnverifiedLoraOverrideError(
+                     "callers may not pass raw 'lora' overrides to warp_infer; mount through Stage 1-4 verifier"
+                 )
++            if self._is_active_stack_stale():
++                raise StaleLineageError("active adapter stack is stale relative to pinned lineage; remount required")
+             if expected_zone_manifest_id is not None:
+                 validate_zone_manifest_id(expected_zone_manifest_id)
+                 if self.pinned_zone_manifest_id is None or not hmac.compare_digest(
+@@ -672,10 +759,12 @@ class WarpModeld:
+         with self._lock:
+             if self._state_quarantined:
+                 raise self._quarantine_error_cls("refusing completion while slot state is quarantined")
+-            if raw_params is not None and "lora" in raw_params:
++            if raw_params is not None and any(isinstance(k, str) and k.lower() == "lora" for k in raw_params):
+                 raise UnverifiedLoraOverrideError(
+                     "callers may not pass raw 'lora' overrides to warp_complete; mount through Stage 1-4 verifier"
+                 )
++            if self._is_active_stack_stale():
++                raise StaleLineageError("active adapter stack is stale relative to pinned lineage; remount required")
+             if expected_zone_manifest_id is not None:
+                 validate_zone_manifest_id(expected_zone_manifest_id)
+                 if self.pinned_zone_manifest_id is None or not hmac.compare_digest(

@@ -1,0 +1,35 @@
+MUSE_SNAP=/tmp/audit103r2-muse-MBUuaD
+muse: workspace root: /tmp/audit103r2-muse-MBUuaD (explicit)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+## Zone-B verification — AUDIT-103R2 (`siliquant` bridge)
+
+### Command receipts (exact, read-only)
+
+- `python3 -I -O -B -W error test_siliquant_bridge_r5.py` → exit 0, `Ran 6 tests in 57.550s ... OK / ALL_AUDIT103_SILIQUANT_BRIDGE_TESTS_PASSED`.
+- 3-mode `-I` parity of `siliquant_bridge_audit.py --standalone --json`:
+  - `-I -B` exit 0, `-I -O -B` exit 0, `-I -B -W error` exit 0; all three outputs byte-identical (`md5 ed9c28f3e435fb4ed81cc4c60c7ce0b9`, zero diff).
+  - Verdict `AUDITED_SILIQUANT_FORCE_MULTIPLIER_BRIDGES`, `mode=standalone_fixture_replay`, `all_gates_passed=true`, embedded `certificate_sha256` re-verified with `hashlib.sha256` over canonical JSON (`True`).
+
+### Independent zero-shared-code re-derivation (Fraction-only, own solvers)
+
+- **E8**: own wide brute force with ±1 window (6561 candidates/coset, strictly wider than the oracle's 256/coset) over 31 sample vectors including ±2^24 extremes and randoms — **31/31 exact-distance matches and memberships**. Centre-shift witness re-derived: decode `[5,5,5,5,4,4,4,4]` → scaled dist 100 → per-block `25/64`, 63 blocks `1575/64`. Max observed squared distance is 9 bits; coordinate bound `8·2^48 = 2^51` (i.e. 52-bit unsigned) confirms the report's int64 intermediate bound as a *loose upper bound*.
+- **Roofline**: independent `Fraction` math reproduces all reported rationals exactly — ZBG `23/32` reduction / `16/15` vs Q4_K_M, E8_Had `1153/1600` / `160/149`, Qwen2.5-1.5B ZBG ceiling `943.179704`, E8_Had `949.509769`, Gemma-4-E4B `364.000000` / `366.442953`; `measured_kernel_tok_s_present=false` preserved (Part E only).
+- **Kirchhoff**: own reduced-Laplacian solver, connected case `3/5`, redundant `61/327`, redundant-after-cut `73/336`, MST `[5,5,5,5,5]` for both — all exact matches; tree-cut `[0,0,5]` row-2 case disconnects in both checkers (oracle raises `SINGULAR_MATRIX` "disconnected"); R_eff ignores unrelated isolated components (`1/1`) as specified.
+- **Homeostasis/integral**: multiplicative error `0/1` vs additive `5/36`; deadbeat `0/1` vs proportional droop `1/16` — exact.
+- **Biruni/Kashi**: `κ 21/1` vs `1/1`, rel errs `3/4` vs `1/28`, amplification `21/1 = κ_cancel/κ_align`; contraction `1/128` (from init err 2, L=1/2, 8 steps) and divergence `6561/128` (L=3/2) — exact.
+
+### Bypass / exception / provenance probes
+
+- 44 invalid-input fuzz probes: every one raised `SiliquantBridgeError` with the intended code (`FLOAT_FORBIDDEN`, `INVALID_INT`, `RANGE_ERROR`, `SINGULAR_MATRIX`, …) — **zero** `ZeroDivisionError`/`TypeError`/`ValueError` leaks, zero float/bool bypass (`bool` rejected as int/fraction/bool, `int 1` and `Fraction` routed to strict equality).
+- 6 provenance/schema spoof attempts (live flag on fixture, forged `diag_source`, tampered pillar counts, bool↔int swap, float injection, faked axes): **6/6 rejected** (`PROVENANCE_MISMATCH`, `PILLAR_CONTRADICTION`, `FLOAT_FORBIDDEN`).
+- Branchless claim: AST scan shows **no `If`/`IfExp`/`While`** in `_branchless_d8_core`, `branchless_d8_decode_int`, `branchless_e8_decode_int`.
+- Live git path: `git clone --shared --no-checkout` + `git checkout --detach` into a temp dir; **no `worktree add`** anywhere. Certificate honestly records `pr12_lattice_tests_executed_in_live_check=false` and `live_executed_test_suites=[shape,perm,persist]` (lattice excluded, per report §1.1/§6).
+- Standalone `vectors_tested=48` matches the report; no overstated scope found.
+
+### Minor notes (non-fatal)
+
+1. **Law-5 label-filter homoglyph evasion** (verified counterexample): NFKC+lowercase then `[^a-z0-9]` stripping mangles Cyrillic confusables, so `"miraсle"` (Cyrillic es) and `"тelepathy"` (Cyrillic te) are *accepted* (`mirale`/`elepathy` ≠ forbidden substrings). The guard self-declares `label_filter_only_not_mathematical_proof`, but "strict zero-metaphor" phrasing in the report overstates it; fix is confusable-folding (or ASCII-restriction) before substring matching.
+2. **"Intermediate squared distances peak at 52 bits"** is a loose upper bound (true observed distances ≤ 9 bits); the int64 requirement itself stands on the `>> 60` lane masks plus coordinate magnitudes. Wording nit, not a math error.
+
+### Verdict: **PASS**

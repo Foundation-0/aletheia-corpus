@@ -1,0 +1,29 @@
+MUSE_S19D_R3_SNAP=/home/shahid/.cache/aletheia-snaps/s19d-r3-muse-Nny8Sa
+muse: workspace root: /home/shahid/.cache/aletheia-snaps/s19d-r3-muse-Nny8Sa (cwd default)
+muse: Agent delegation: auto unavailable: workspace is untrusted.
+muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+# R3 Zone-B Audit Verdict: **PASS** (items 1, 2, 3, 5 exact; item 4 PASS on the untrusted-data surface with disclosed residual config-parameter leaks)
+
+Frozen hashes match README exactly (`strict cf077ab…`, `dual 9597a22…`, `pre_push ffec896…`, `test 235a720…`); nothing modified; `/tmp` scratch removed.
+
+**1. fmt_q — PASS.** All typed, message length ≤62 (zero 4300-digit leak):
+- `fmt_q(Fraction(10**5000,1))` → `TYPED code=FRACTION_BIT_LIMIT msg_len=62`
+- `fmt_q(Fraction(1,10**5000))` → `TYPED code=FRACTION_BIT_LIMIT msg_len=62`
+- `fmt_q(Fraction(1<<2048,1))` → `TYPED code=FRACTION_BIT_LIMIT msg_len=61` (likewise `1/(1<<2048)`, `-10**5000`, `10**5000/2`)
+- Exact boundary **passes**: bit_length 2048 numerator → 617-digit string, bit_length 2048 denominator → 619-char string, `0/1`, `-1/1`, `1/2` all `OK`. (`AletheiaError` subclasses `ValueError`; every observed exception's exact type was `AletheiaError`, never bare `ValueError`.)
+
+**2. require_* huge bounds — PASS.**
+- `require_int(1,'x',lo=10**5000)` → `TYPED INT_BELOW_MIN`; `require_int(1,'x',hi=-(10**5000))` → `TYPED INT_ABOVE_MAX`; `hi=-10**5000, val=0` → `INT_ABOVE_MAX`; negative-huge `val` → `INT_BIT_LIMIT`
+- `require_str min_len=10**5000` → `STR_TOO_SHORT`; `max_len=-(10**5000)` → `STR_TOO_LONG`; `require_seq min_len=10**5000` → `SEQ_TOO_SHORT`; `max_len=-(10**5000)` → `SEQ_TOO_LONG`; valid `max_len=10**5000` returns value `OK`
+
+**3. require_no_symlink_path guards — PASS (spy-verified, zero FS touches).**
+- `'/tmp/a\x00b'` → `TYPED INVALID_PATH_NUL`, `touch_calls=[]`; `'/tmp/\ud800'`, `'\udc00'`, combined → `TYPED INVALID_UTF8`, `touch_calls=[]`. Non-`Path` → `INVALID_PATH_TYPE`. Same via `load_strict_json_file`.
+
+**4. Adversarial fuzz (~80 probes) — PASS on untrusted data; 3 residual raw-leak classes found on *trusted configuration* parameters only:**
+- All documented-typed inputs typed: huge ints/fractions, floats/`NaN`/`Inf`, tuples/sets/bytes, surrogates (raw + `\ud800` escape), duplicate keys, 1500-deep lists, 5000-digit JSON, subclass `int`/`list`, non-str keys, `None`/`bool` confusion, non-ASCII digests, missing/cyclic JSON — across all three modules including router `oldest_wait_s`/`queue_depth`/`cap` = `10**5000` → `INT_BIT_LIMIT`, gate `git_changed_files/openblas=10**5000` → `INT_BIT_LIMIT`. Zero `ValueError`/`OverflowError`/`UnicodeEncodeError`/`TypeError` here.
+- **Disclosed residuals** (programmer-supplied knobs, not untrusted data; wrong types to `lo`/`hi`/`min_len`/`max_len`): `require_int(lo='a')` → raw `TypeError: '<' not supported between int and str`; `lo=1.5`/`Fraction` → raw `AttributeError: 'float'/'Fraction' object has no attribute 'bit_length'`; `require_str(min_len=None)`/`require_seq(max_len=None)` → raw `TypeError`; non-`str` huge `label` (`require_int('notint', 10**5000)`) → raw `ValueError: Exceeds the limit (4300 digits)…`. Bounds/labels are unvalidated trusted code constants. `OSError` from `read_bytes()` after guards also propagates raw (caught by `pre_push_gate.main`, not by loaders) — outside the four enumerated classes.
+
+**5. Self-tests + suite — PASS, byte-identical across all modes.**
+- `strict_cert_io --self-test --json`: `14/14 blocked, all_passed:true`, output SHA-256 `8719366f…` ✓ matches README
+- `dual_verifier_router --self-test --json`: `all_passed:true`, `298f272d…` ✓; `pre_push_gate --self-test --json`: `all_passed:true`, `09aaa6b8…` ✓
+- Identical `rc=0`, zero stderr under `-I -B`, `-I -O -B`, `-I -B -W error`; `test_v21_upgrades_r5.py`: `Ran 5 tests … OK`, `rc=0` in all three modes.
