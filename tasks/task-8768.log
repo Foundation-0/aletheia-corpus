@@ -1509,3 +1509,254 @@ AUDIT-132R2-DS independent verifier: 630/630 checks passed in 81.5s
 FAILURES: 0
 ==============================================================================
 > build · deepseek-v4.1-flash
+$ cd /tmp/s32verify && python3 - <<'PY'
+p='verify_s32.py'
+s=open(p).read()
+s=s.replace('''        eq("A4 symlink write refused", info["code"], "SYMLINK_FORBIDDEN")
+        eq("A4 symlink target untouched", hl.read_bytes(), before)''','''        eq("A4 symlink write refused", info["code"], "SYMLINK_FORBIDDEN")
+        eq("A4 symlink target untouched", hl.read_bytes(), before)
+
+        # Writing the original name while any hardlink exists must also refuse.
+        hl_orig = td / "hl_orig.json"
+        A.write_regular_file_bytes(hl_orig, b"{\\"orig\\":2}\\n")
+        before_orig = hl_orig.read_bytes()
+        os.link(hl_orig, td / "hl_orig.alias")
+        info = err_info(lambda: A.write_regular_file_bytes(hl_orig, b"{\\"evil\\":2}\\n"))
+        eq("A4 hardlinked original-name write refused", info["code"], "HARDLINK_FORBIDDEN")
+        eq("A4 hardlinked original-name untouched", hl_orig.read_bytes(), before_orig)
+        eq("A4 hardlink alias untouched", (td / "hl_orig.alias").read_bytes(), before_orig)
+
+        # Independent trigger of the PRE-REPLACE temp-fd nlink==1 guard:
+        # present st_nlink==2 only for the open .s32tmp fd, via /proc/self/fd.
+        guard_target = td / "guard.json"
+        A.write_regular_file_bytes(guard_target, b"{\\"guard\\":0}\\n")
+        guard_before = guard_target.read_bytes()
+        orig_fstat2 = os.fstat
+        def fake_fstat(fd: int):
+            st = orig_fstat2(fd)
+            try:
+                link = os.readlink(f"/proc/self/fd/{fd}")
+            except OSError:
+                link = ""
+            if ".s32tmp." in link and stat.S_ISREG(st.st_mode):
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev, 2, st.st_uid, st.st_gid,
+                                       st.st_size, st.st_atime, st.st_mtime, st.st_ctime))
+            return st
+        os.fstat = fake_fstat
+        try:
+            info = err_info(lambda: A.write_regular_file_bytes(guard_target, b"{\\"guard\\":1}\\n"))
+        finally:
+            os.fstat = orig_fstat2
+        eq("A4 pre-replace temp nlink!=1 refused", info["code"], "HARDLINK_FORBIDDEN")
+        eq("A4 pre-replace guard left target untouched", guard_target.read_bytes(), guard_before)
+        eq("A4 pre-replace guard cleaned temp", sorted(str(x) for x in td.glob(".guard.json.s32tmp.*")), [])''')
+s=s.replace('''    p0 = run_cli(["-I", "-B"], [])
+    eq("A5 zero-arg rc", p0.returncode, 0)
+    check("A5 zero-arg OK line", p0.stdout.startswith(b"OK aletheia.siliquant_tpu_bounds.certificate.v1 payload_sha256=3dd4fd68"))''','''    p0 = run_cli(["-I", "-B"], [])
+    eq("A5 zero-arg rc", p0.returncode, 0)
+    check("A5 zero-arg OK line", p0.stdout.startswith(b"OK aletheia.siliquant_tpu_bounds.certificate.v1 payload_sha256=3dd4fd68"))
+
+    # End-to-end CLI --write then --check, file hash/mode/no temps.
+    with tempfile.TemporaryDirectory() as td_raw:
+        td = Path(td_raw)
+        out_path = td / "cli_cert.json"
+        pw = run_cli(["-I", "-B"], ["--write", str(out_path), "--json"])
+        eq("A5 --write rc", pw.returncode, 0)
+        check("A5 --write file exists", out_path.exists())
+        eq("A5 --write file hash d803101a", hashlib.sha256(out_path.read_bytes()).hexdigest(),
+           "d803101aa6989b566b2c3bf539b2d4f8c74b6d2fb2cb36d7c5b24926a3fa8797")
+        eq("A5 --write mode 0o600", out_path.stat().st_mode & 0o777, 0o600)
+        eq("A5 --write no temps", sorted(str(x) for x in td.glob(".*.s32tmp.*")), [])
+        pc = run_cli(["-I", "-B"], ["--check", str(out_path), "--json"])
+        eq("A5 --check written file rc", pc.returncode, 0)
+        check("A5 --check written file valid", b'"valid":true' in pc.stdout)''')
+open(p,'w').write(s)
+print('patched A4/A5')
+PY
+python3 -B verify_s32.py 2>&1 | tail -20
+patched A4/A5
+
+==============================================================================
+AUDIT-132R2-DS independent verifier: 643/643 checks passed in 49.8s
+FAILURES: 0
+==============================================================================
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s32-r2-dsgo && for mode in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error" "-B"; do echo "MODE $mode"; PYTHONHASHSEED=42 python3 $mode test_siliquant_tpu_bounds_r5.py 2>&1 | tail -3; done
+MODE -I -B
+Ran 12 tests in 5.492s
+
+OK
+MODE -I -O -B
+Ran 12 tests in 4.309s
+
+OK
+MODE -I -B -W error
+Ran 12 tests in 4.493s
+
+OK
+MODE -I -O -B -W error
+Ran 12 tests in 7.691s
+
+OK
+MODE -B
+Ran 12 tests in 12.672s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s32-r2-dsgo && sha256sum *.py *.json *.md && echo "---" && find . -name '__pycache__' -o -name '*.pyc' -o -name '*.s32tmp*' && echo "--- files"; ls -la
+669fbeb3cbc7f5775fb871476ecbd58fa1aecbd266af4c480c16457bc43d53b0  siliquant_tpu_bounds_audit.py
+82cd7e53bc1ef25b4592fa586b52c83eea276e3abe63d8573d7da2e2b09e694b  siliquant_tpu_bounds_oracle.py
+b3456c3e96d81b93b8c4ae73d8cf1f92315ee95a47bf845a929ca6250f39234d  test_siliquant_tpu_bounds_r5.py
+d803101aa6989b566b2c3bf539b2d4f8c74b6d2fb2cb36d7c5b24926a3fa8797  siliquant_tpu_bounds_certificate.json
+1bf1ba498c71afd8cb38906b4e99dc84cef2ee4e293f3c5367583de259a95dcd  SILIQUANT_TPU_BOUNDS_REPORT.md
+---
+--- files
+total 180
+drwxr-xr-x 1 shahid shahid   314 Nov 23 10:13 .
+drwx------ 1 shahid shahid    40 Nov 23 13:22 ..
+-rw-r--r-- 1 shahid shahid 23788 Nov 23 11:58 siliquant_tpu_bounds_audit.py
+-rw------- 1 shahid shahid 11186 Nov 23 09:51 siliquant_tpu_bounds_certificate.json
+-rw-r--r-- 1 shahid shahid 68575 Nov 23 12:13 siliquant_tpu_bounds_oracle.py
+-rw-r--r-- 1 shahid shahid 20321 Nov 23 13:00 SILIQUANT_TPU_BOUNDS_REPORT.md
+-rw-r--r-- 1 shahid shahid 56340 Nov 23 12:43 test_siliquant_tpu_bounds_r5.py
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s32-r2-dsgo && python3 -B - <<'PY'
+import json,copy,sys
+sys.path.insert(0,'.')
+import siliquant_tpu_bounds_audit as A
+from fractions import Fraction
+c=json.load(open('siliquant_tpu_bounds_certificate.json')); p=c['payload']
+m=copy.deepcopy(p)
+r=m['pillar1_precast_overflow_separation']['regimes']['EBG32:b136s8']
+r['block_h2_max']=-100
+r['wht8_max']=128
+r['cs_dot_32w_int8_sym127']=-1
+m['pillar1_precast_overflow_separation']['regimes']['EBG32:b88s8']['cs_dot_32w_int8_sym127']=-1
+m['pillar1_precast_overflow_separation']['accumulator_width_k16384']['int32_headroom_cs']='101'
+m['pillar3_residual_flat_lut_e8_codec']['aggregate_opt_ratio']='-99'
+m['pillar5_safety_refusal_margin_preservation']['mse_reduction_rho']='-99'
+try:
+    print('audit result',A.secondary_algebraic_audit(m))
+except Exception as e:
+    print('rejected',type(e).__name__,getattr(e,'code',None),e)
+PY
+audit result {'secondary_audit_passed': True, 'regimes_checked': 4, 'lut12_points_checked': 2401, 'suite_vectors_checked': 6}
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s32-r2-dsgo && python3 -B - <<'PY'
+import sys
+sys.path.insert(0,'.')
+import siliquant_tpu_bounds_oracle as O
+x=10**1000
+print('digits',len(str(x)),'bits',x.bit_length())
+try:
+    b=O.canonical_json_bytes({'x':x}); print('canonical ok len',len(b), b[:20])
+    try:
+        y=O.parse_strict_json_text(b.decode()); print('parse ok',len(str(y['x'])))
+    except O.SiliquantTpuBoundsError as e: print('parse rejected',e.code)
+except O.SiliquantTpuBoundsError as e: print('canonical rejected',e.code)
+PY
+digits 1001 bits 3322
+canonical ok len 1007 b'{"x":100000000000000'
+parse rejected INT_TOKEN_TOO_LONG
+> build · deepseek-v4.1-flash
+$ cd /tmp/s32verify && python3 - <<'PY'
+p='verify_s32.py'
+s=open(p).read()
+s=s.replace('''    print(f"AUDIT-132R2-DS independent verifier: {total - len(failed)}/{total} checks passed "
+          f"in {elapsed:.1f}s")''','''    from collections import Counter
+    counts = Counter(r["name"].split()[0] for r in RESULTS)
+    print("SECTION COUNTS:", dict(sorted(counts.items())))
+    print(f"AUDIT-132R2-DS independent verifier: {total - len(failed)}/{total} checks passed "
+          f"in {elapsed:.1f}s")''')
+s=s.replace('''    print("=" * 78)
+    return 0 if not failed else 1''','''    print("=" * 78)
+    try:
+        Path("/tmp/s32verify/results.json").write_text(
+            __import__("json").dumps({"total": total, "failed": failed, "results": RESULTS}, indent=1))
+    except OSError:
+        pass
+    return 0 if not failed else 1''')
+open(p,'w').write(s)
+print('patched summary')
+PY
+python3 -B verify_s32.py 2>&1 | tail -12
+patched summary
+
+==============================================================================
+SECTION COUNTS: {'A1': 34, 'A2': 31, 'A3': 47, 'A4': 37, 'A5': 44, 'B1': 15, 'B2': 113, 'B3': 78, 'B4': 37, 'B5': 26, 'B6': 49, 'B7': 9, 'B8': 88, 'R': 11, 'S0': 24}
+AUDIT-132R2-DS independent verifier: 643/643 checks passed in 55.3s
+FAILURES: 0
+==============================================================================
+> build · deepseek-v4.1-flash
+$ cd /tmp/s32verify && python3 -B verify_s32.py 2>&1 | tail -8
+==============================================================================
+SECTION COUNTS: {'A1': 34, 'A2': 31, 'A3': 47, 'A4': 37, 'A5': 44, 'B1': 15, 'B2': 113, 'B3': 78, 'B4': 37, 'B5': 26, 'B6': 49, 'B7': 9, 'B8': 88, 'R': 11, 'S0': 24}
+AUDIT-132R2-DS independent verifier: 643/643 checks passed in 48.6s
+FAILURES: 0
+==============================================================================
+> build · deepseek-v4.1-flash
+$ cd /tmp/s32verify && python3 -B - <<'PY'
+import json
+r=json.load(open('results.json'))['results']
+for x in r:
+    if x['name'].startswith('A4') and ('fsync' in x['name'] or 'replace count' in x['name'] or 'successes' in x['name'] or 'temp leftovers' in x['name'] or 'mode' in x['name']):
+        print(x['name'],'|',x['detail'])
+PY
+A4 24Tx20+80T successes | got=560 want=560
+A4 zero temp leftovers | got=[] want=[]
+A4 conc24.json mode 0o600 | got=384 want=384
+A4 conc80.json mode 0o600 | got=384 want=384
+A4 replace count 560 | got=560 want=560
+A4 every pre-replace src regular nlink1 mode600 | [(True, 1, 384)]
+A4 real fsync on temp regular files >=560 | 560
+A4 real fsync on containing dirs >=560 | 560
+A4 temp fsync all nlink1 mode600 | [(1, 384)]
+> build · deepseek-v4.1-flash
+## VERDICT: **VERIFIED** (AUDIT-132R2-DS scope)
+
+**5/5 R1 defects closed · certificate 100% bit-identical · 5/5 pillars independently re-derived · 643/643 checks, 0 failures.**
+
+Verifier: `/tmp/s32verify/verify_s32.py` (run twice, stable). Repo files were not modified; all five hashes re-checked unchanged afterward.
+
+```
+Total checks: 643/643
+S0 24 | A1 34 | A2 31 | A3 47 | A4 37 | A5 44
+B1 15 | B2 113 | B3 78 | B4 37 | B5 26 | B6 49 | B7 9 | B8 88 | R 11
+Official suite: 12/12 OK under each of 5 modes (60/60 executions)
+```
+
+### 1. R1 defect closure
+
+| Defect | Result | Evidence |
+|---|---|---|
+| **S32-VER-01 / DS-01** | **PASS** | `MAX_INT_BITS==3322`; `1<<3322`, `10**4300`, `10**4500`, `1/10**4300`, `10**4500` canonical/truncation, and 4200/4300/4500-digit JSON ints all raise exact `SiliquantTpuBoundsError` (`INT_TOO_LARGE` / `INT_TOKEN_TOO_LONG`). **15/15 hostile cases; 0 raw `ValueError`.** `(1<<3322)-1` and 1000-digit JSON accepted. CLI crafted 4200-digit JSON → rc=2, no traceback. |
+| **S32-VER-02 / DS-02** | **PASS** | Non-`2*E_8` `(100,1,0…)`, `(2,0,0…)`, mixed-parity `(1,1,0…)`, shell-4-at-`m≤2`, shell-25-at-`m≤5` rejected in **nearest, encode, and decode** with exact `INVALID_LUT_VECTOR` / `LUT_VECTOR_OUT_OF_BALL`. Shell `== max_shell` accepted; fine index validated; decode ignores unindexed invalid filler (O(1)); encode validates all entries. |
+| **S32-VER-03** | **PASS** | `full_replay` strict bool: **7/7** bad values (`1,0,None,"yes","false",[],1.0`) → `INVALID_BOOL`. **25/25** secondary-audit mutators rejected, including bool-for-int in regimes/witness vectors/witness blocks/accumulator/roofline/suite indices, tuple-for-list, missing/extra/truncated regime, and 5-item / 7-item / tuple suite. Re-signed tamper fails both full replay and secondary audit; inclusive `1/8` and `127` boundaries accepted. |
+| **S32-VER-04 / DS-04** | **PASS** | `format_decimal_trunc(-1/1000,2)=="0.00"` (+8 other cases). **24T×20 = 480 + 80T = 80 writes: 560/560 OK, 0 errors, 0 temp leftovers.** All final files `0o600`, `nlink==1`. Instrumented: **560/560 replace events** saw regular `nlink==1`, mode `0o600`; **560 temp-file fsync + 560 directory fsync** (real `os.fsync`). Hardlink/symlink writes refused; fake pre-replace temp `st_nlink=2` → `HARDLINK_FORBIDDEN` + cleanup; target untouched. CLI `--write` produces the `d803101a…` file with mode `0o600`. |
+| **S32-DOC-01 / DS-03** | **PASS** | Decode is O(1): 20 000 unindexed invalid LUT entries do not affect decode time/validation, while encode source contains the full `validated_lut` scan/validation. `6` / `9` split-node steps independently re-derived. `tr(HΣ)` values/flips re-derived. Honest same-UID POSIX boundary and shared-code scope text present. **5-mode parity**: standalone `d803101a…` ×5 and `--check --json` `52162e3a…` ×5, including `PYTHONHASHSEED=42 -B` without `-I`. |
+
+### 2. Independent pure-int/Fraction pillar re-verification (Part B, no oracle/audit math calls)
+
+| Pillar | Independent result |
+|---|---|
+| **P1** | WHT₈ maxima **32 / 52 / 96 / 156**; Block-H2 **16 / 26 / 48 / 78** ⇒ **78 ≤ 127 < 156**. Independent L1 convolution **66 / 108 / 196 / 316** ⇒ sym-127 dots **8 382 / 13 716 / 24 892 / 40 132**; CS ceilings **8 621 / 14 078 / 24 969 / 40 180**. W₁ = **360 605 761** (29b) and **1 525 056 448 801** (41b). BF16 513/513 exact, 257 inexact; int32 headroom **104.38× / 104.51× / 103.69×**. |
+| **P2** | All six VMEM fractions/pcts exact; `guide_a_136b` free **98.8054%**. Ridges **24625/364, 19700/273, 24625/182, 39400/273**; break-even **1365**, saturation **1456**; B=73 BF16 gain **0**, INT8 gain **1/15**, INT8 still bandwidth-bound. |
+| **P3** | Shells **1,240,2160,6720,17520,30240,60480,82560,140400**; cumulative **2 401 / 56 881 / 340 321** by independent memoized enumeration. LUT max |z| **4** (m≤2) / **6** (m≤5); contraction **25/49, 1/4, 25/144**. 6-vector ratios independently reproduced (`19/99, 0, 1/36, 19/144, 2/9, 4/29`); aggregate **22/117** fixed, **40/351** optimal. |
+| **P4** | `‖W_c‖²=251/32`, `‖W_f‖²=7/32`, cross **49/128**, `‖W_c+W_f‖²=565/64`; triangle ceiling **10682286494962767169/10¹⁸**; Cauchy-Schwarz and Sylvester/Bareiss PD (`W_c`, `W_res`) all pass. Anisotropy **1/4, 1/8, 1/32** at invariant trace **1/4**, exact 2×/8× flips. |
+| **P5** | Margins **272/25, −32, +10**; errors **1606/125, 19/500**; **ρ=19/6424**; isotropic identity **19/32000**; rank-1 adversary equality; `err²I−dWᵀdW≻0`; refusal boundary preserved. |
+
+### 3. Certificate & hygiene
+
+- File SHA-256 **`d803101a…a3fa8797`**, payload **`3dd4fd68…`**, certificate **`e283eac7…`**; canonical ASCII JSON + single LF; canonical bytes recomputed exactly.
+- Zero JSON floats; AST scan of all 3 `.py`: **0 float literals, 0 bare `assert`, 0 `float()` calls, 0 `.isdigit()`**.
+- Report manifest line counts/bytes/hashes match; `--check --json` receipt hash **`52162e3a…`** reproduced exactly (with trailing LF).
+
+### 4. Remaining caveats (non-blocking)
+
+1. **Non-replay secondary audit is not value-complete.** `full_replay=False + secondary_algebraic_audit` is a type/shape/threshold cross-check. An in-memory re-signed payload with impossible magnitudes (e.g. `block_h2_max=-100`, `wht8_max=128`, `aggregate_opt_ratio="-99"`, `mse_reduction_rho="-99"`) passes it. The production `--check` path always uses `full_replay=True` and is unaffected; the report explicitly scopes this mode as a secondary check. **If this auxiliary mode is required as a standalone semantic validator, downgrade it to PARTIAL/FRAGILE.**
+2. **Integer-cap asymmetry.** `MAX_INT_BITS=3322` but `MAX_INT_DIGITS=1000`: `10**1000` (1001 digits, 3322 bits) canonicalizes but is rejected by the strict JSON parser (`INT_TOKEN_TOO_LONG`). This is over-rejection/fail-closed, not an escape; no certificate impact.
+3. **Custom LUT completeness is not enforced** — only membership and shell. A strict-subset LUT can return the minimum over the supplied subset; `LUT_MISSING_POINT` fires only when the unconstrained optimum is inside and absent. This matches the report’s stated membership/shell scope.
+4. **Harness observation:** `link()` racing atomic `rename()` transiently returned `ENOENT` in the verifier’s linker thread. The writer itself stayed fail-closed (`HARDLINK_FORBIDDEN` only), with no corruption and no temp leftovers. Not an audit defect.
+5. Mutation (`aletheia`) and S19c fuzzer receipts were not independently rerun (tool not installed); historical R1↔R2 bit-identity cannot be re-checked without R1 artifacts. The R2 digest itself is exact.
+
+**Bottom line:** No remaining defect in the five R1 closures or the five pillar claims. The only soundness caveat of substance is the optional non-replay secondary-audit mode being a threshold/type cross-check rather than a semantic validator.

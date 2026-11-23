@@ -1,27 +1,27 @@
 # Foundation-0 / aletheia-corpus
 
-Lossless, secret-scrubbed archival corpus of the Aletheia v2.0.0 multi-agent research swarm (`Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S35 + Portals 35-37 + Papers #1-#9 + Living Docs)`).
+Lossless, secret-scrubbed archival corpus of the Aletheia v2.0.0 multi-agent research swarm (`Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S39 + Portal 38 + Papers #1-#9 + Living Docs)`).
 
 > **Visibility:** `INTERNAL` (`private: true`). All raw research logs, swarm messages, and transcripts are preserved verbatim except for deterministic `[REDACTED_SECRET:<kind>]` scrubbing of credential patterns to ensure GitHub Push Protection compliance. Unrelated private-org data and `private-publish/` workspaces are strictly excluded.
 
 ## Snapshot Summary
 
-- **Swarm Cutoff Seq:** `#1487` (`1487` board messages)
+- **Swarm Cutoff Seq:** `#1514` (`1514` board messages)
 - **Agents Archived:** `20` (`transcript.jsonl` + `transcript_full.jsonl` each)
-- **Compiled Corpus Files:** `2856` (`539.31 MiB` uncompressed, excluding root receipts/tooling)
-- **Max Single File Size:** `46.20 MiB` (`transcripts/verifier/transcript_full.jsonl`, strictly `< 95 MiB`)
-- **Secret Scrubbing:** `141` tokens/fixtures redacted across `14` files; **`0` live secrets remaining** (verified by independent post-scrub scan in `SECRET_SCRUB_RECEIPT.json`)
+- **Compiled Corpus Files:** `2886` (`552.41 MiB` uncompressed, excluding root receipts/tooling)
+- **Max Single File Size:** `47.40 MiB` (`transcripts/verifier/transcript_full.jsonl`, strictly `< 95 MiB`)
+- **Secret Scrubbing:** `145` tokens/fixtures redacted across `14` files; **`0` live secrets remaining** (verified by independent post-scrub scan in `SECRET_SCRUB_RECEIPT.json`)
 - **Torus-Knot Analysis Integrated:** `track-s19a-torus-activity-tomography, track-s19b-torus-content-weaving, track-s19c-zone-b-fuzzer, track-s19d-aletheia-v21-magnetic-field-upgrades`
 
 ## Directory Layout
 
 | Directory | Files | Uncompressed MiB | Contents |
 | --- | ---: | ---: | --- |
-| `swarm/` | `3` | `4.55` | Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq |
-| `transcripts/` | `40` | `411.13` | Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents |
-| `tasks/` | `267` | `10.59` | All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal` |
-| `expedition/` | `2314` | `79.93` | All authored expedition tracks (`track-s15c..s18`, `track-s20a..s35`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/alphaxiv_mcp.py`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `cartography/`), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, private-org files, and credential files) |
-| `publish-branches-index/` | `212` | `32.62` | Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes) |
+| `swarm/` | `3` | `4.67` | Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq |
+| `transcripts/` | `40` | `422.98` | Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents |
+| `tasks/` | `271` | `10.84` | All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal` |
+| `expedition/` | `2340` | `80.82` | All authored expedition tracks (`track-s15c..s18`, `track-s20a..s39`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/alphaxiv_mcp.py`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `cartography/`), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, private-org files, and credential files) |
+| `publish-branches-index/` | `212` | `32.61` | Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes) |
 | `torus-knot-analysis/` | `20` | `0.49` | Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`) |
 
 ## Verification & Reproducibility

@@ -198,6 +198,9 @@ class TestStaticHygieneAndPrimitives(unittest.TestCase):
             orc.verify_mondrian_tiling(3, [(0, 0, 3, 1), (0, 1, 2, 2)])
         self.assertEqual(cm_inc.exception.code, "INCOMPLETE_TILING")
 
+        # Vertical-only & horizontal-only guillotine positive controls (kills is_guillotine cut BoolOps!)
+        self.assertTrue(orc.is_guillotine_tiling([(0, 0, 1, 2), (1, 0, 1, 2)], 0, 0, 2, 2))
+        self.assertTrue(orc.is_guillotine_tiling([(0, 0, 2, 1), (0, 1, 2, 1)], 0, 0, 2, 2))
         # Vertical-cut guillotine split with non-guillotine left vs right half (kills BOTH halves of is_guillotine BoolOps!)
         ng_pin_7: list[orc.Rect] = [(0, 0, 1, 5), (1, 0, 6, 2), (4, 2, 3, 5), (0, 5, 4, 2), (1, 2, 3, 3)]
         # Right half non-guillotine, left strip guillotine:
@@ -246,8 +249,9 @@ class TestParsersAuditAndTamperKills(unittest.TestCase):
                 aud._parse_bounded_int(bad_tok)
             self.assertEqual(cm.exception.code, code)
 
-        # parse_exact_rational
+        # parse_exact_rational (includes den == 2 boundary to kill den >= 2 -> den > 2)
         self.assertEqual(aud.parse_exact_rational("0"), Fraction(0))
+        self.assertEqual(aud.parse_exact_rational("1/2"), Fraction(1, 2))
         self.assertEqual(aud.parse_exact_rational("-5/7"), Fraction(-5, 7))
         for bad_r, code in (
             ("1/2/3", "INVALID_RATIONAL"),
@@ -354,12 +358,24 @@ class TestParsersAuditAndTamperKills(unittest.TestCase):
         with self.assertRaises(orc.GeometricLineageError) as cm_dk:
             aud._require_dict_key("x", "k", "lbl")
         self.assertEqual(cm_dk.exception.code, "INVALID_SCHEMA_DICT")
+        with self.assertRaises(orc.GeometricLineageError) as cm_dk2:
+            aud._require_dict_key({"k": []}, "k", "lbl")
+        self.assertEqual(cm_dk2.exception.code, "INVALID_SCHEMA_DICT")
+        with self.assertRaises(orc.GeometricLineageError) as cm_lk0:
+            aud._require_list_key({}, "k", "lbl", min_len=1)
+        self.assertEqual(cm_lk0.exception.code, "MISSING_FIELD")
         with self.assertRaises(orc.GeometricLineageError) as cm_lk1:
             aud._require_list_key({"k": "abcd"}, "k", "lbl", min_len=2)
         self.assertEqual(cm_lk1.exception.code, "INVALID_SCHEMA_LIST")
         with self.assertRaises(orc.GeometricLineageError) as cm_lk2:
             aud._require_list_key({"k": [1]}, "k", "lbl", min_len=2)
         self.assertEqual(cm_lk2.exception.code, "INVALID_SCHEMA_LIST")
+        with self.assertRaises(orc.GeometricLineageError) as cm_ri0:
+            aud._req_int_field({}, "k", "lbl")
+        self.assertEqual(cm_ri0.exception.code, "MISSING_FIELD")
+        with self.assertRaises(orc.GeometricLineageError) as cm_rb0:
+            aud._req_bool_field({}, "k", "lbl")
+        self.assertEqual(cm_rb0.exception.code, "MISSING_FIELD")
 
         def _tamper(mutator: Any, code: str) -> None:
             p = copy.deepcopy(cert["payload"])
@@ -369,6 +385,7 @@ class TestParsersAuditAndTamperKills(unittest.TestCase):
             self.assertEqual(cm_t.exception.code, code)
 
         _tamper(lambda p: p.pop("pillar1_uccello_gauss_bonnet_stellated"), "MISSING_FIELD")
+        _tamper(lambda p: p["pillar1_uccello_gauss_bonnet_stellated"]["mazzocchio_tori"].__setitem__(0, "bad"), "INVALID_SCHEMA_DICT")
         _tamper(lambda p: p["pillar1_uccello_gauss_bonnet_stellated"]["mazzocchio_tori"][0].__setitem__("chi", False), "INVALID_INT")
         _tamper(lambda p: p["pillar1_uccello_gauss_bonnet_stellated"]["mazzocchio_tori"][0].__setitem__("chi", 1), "AUDIT_P1_TORUS_CHI")
         _tamper(lambda p: p["pillar1_uccello_gauss_bonnet_stellated"]["mazzocchio_tori"][0].__setitem__("V", 99), "AUDIT_P1_TORUS_CHI")
@@ -379,6 +396,7 @@ class TestParsersAuditAndTamperKills(unittest.TestCase):
         _tamper(lambda p: p["pillar2_piero_cayley_menger_cross_ratio"]["cayley_menger"].__setitem__("unit_tetrahedron_det", "5"), "AUDIT_P2_UNIT")
         _tamper(lambda p: p["pillar2_piero_cayley_menger_cross_ratio"]["cayley_menger"].__setitem__("orthogonal_345_det", "1"), "AUDIT_P2_ORTH")
         _tamper(lambda p: p["pillar2_piero_cayley_menger_cross_ratio"]["cayley_menger"].__setitem__("coplanar_control_det", "1"), "AUDIT_P2_COP")
+        _tamper(lambda p: p["pillar2_piero_cayley_menger_cross_ratio"]["perspective_cross_ratio_cases"].__setitem__(0, "bad"), "INVALID_SCHEMA_DICT")
         _tamper(lambda p: p["pillar2_piero_cayley_menger_cross_ratio"]["perspective_cross_ratio_cases"][0].__setitem__("cross_ratio_residual", "1"), "AUDIT_P2_CR")
         _tamper(lambda p: p["pillar2_piero_cayley_menger_cross_ratio"]["perspective_cross_ratio_cases"][0].__setitem__("affine_ratio_broken_by_perspective", False), "AUDIT_P2_AFF")
         _tamper(lambda p: p["pillar3_durer_melencolia_net_pentagon"]["melencolia_magic_square"].__setitem__("det", 1), "AUDIT_P3_DET")
@@ -390,7 +408,9 @@ class TestParsersAuditAndTamperKills(unittest.TestCase):
         _tamper(lambda p: p["pillar3_durer_melencolia_net_pentagon"]["pentagon_1525_error_proof"].__setitem__("P_at_lo", "0"), "AUDIT_P3_PENT_LO")
         _tamper(lambda p: p["pillar3_durer_melencolia_net_pentagon"]["pentagon_1525_error_proof"].__setitem__("P_at_separator", "0"), "AUDIT_P3_PENT_SEP")
         _tamper(lambda p: p["pillar4_mondrian_oeis_a276523"]["oeis_A276523_sequence"].__setitem__(0, 3), "AUDIT_P4_SEQ")
+        _tamper(lambda p: p["pillar4_mondrian_oeis_a276523"]["exhaustive_bb_lower_bounds_n3_to_n5"].__setitem__(0, "bad"), "INVALID_SCHEMA_DICT")
         _tamper(lambda p: p["pillar4_mondrian_oeis_a276523"]["exhaustive_bb_lower_bounds_n3_to_n5"][0].__setitem__("certified_impossible", False), "AUDIT_P4_LB")
+        _tamper(lambda p: p["pillar5_riley_structure_tensor_moire"]["structure_tensor_cases"].__setitem__(0, "bad"), "INVALID_SCHEMA_DICT")
         _tamper(lambda p: p["pillar5_riley_structure_tensor_moire"]["structure_tensor_cases"][0].__setitem__("Jxy", 1), "AUDIT_P5_JXY")
         _tamper(lambda p: p["pillar5_riley_structure_tensor_moire"]["structure_tensor_cases"][2].__setitem__("Jxy", 0), "AUDIT_P5_JXY")
         _tamper(lambda p: p["pillar5_riley_structure_tensor_moire"]["moire_n12_q_sqrt3"].__setitem__("beat_frequency_abs_f1_minus_f2", 2), "AUDIT_P5_BEAT")
@@ -438,18 +458,24 @@ class TestZoneBIOConcurrencyAndCLI(unittest.TestCase):
                 aud.read_regular_bytes_capped(nested, "c", max_bytes=1 << 100)
             self.assertEqual(cm_cap.exception.code, "INT_OUT_OF_RANGE")
 
-            # Root / dot / parent-dir targets rejected
+            # Root / dot / parent-dir targets rejected (including direct _open_dir_chain BoolOp kills!)
+            for bad_dir in (Path("/"), Path("..")):
+                with self.assertRaises(orc.GeometricLineageError) as cm_od:
+                    aud._open_dir_chain(bad_dir, "d", create_parents=False)
+                self.assertEqual(cm_od.exception.code, "NOT_A_REGULAR_FILE")
             for bad_dir in (Path("/"), Path("."), Path("..")):
                 with self.assertRaises(orc.GeometricLineageError) as cm_d:
                     aud.read_regular_bytes_capped(bad_dir)
                 self.assertEqual(cm_d.exception.code, "NOT_A_REGULAR_FILE")
 
-            # Read missing parent dir -> FILE_READ_ERROR (kills create_parents BoolOp half!)
+            # Read missing parent dir -> FILE_READ_ERROR and must NOT create missing_dir (kills create_parents BoolOp!)
+            missing_parent = root / "missing_dir"
             with self.assertRaises(orc.GeometricLineageError) as cm_mp:
-                aud.read_regular_bytes_capped(root / "missing_dir" / "x.json")
+                aud.read_regular_bytes_capped(missing_parent / "x.json")
             self.assertEqual(cm_mp.exception.code, "FILE_READ_ERROR")
+            self.assertFalse(missing_parent.exists())
 
-            # Direct leaf symlink & intermediate sym/../real rejected
+            # Direct leaf symlink & intermediate sym/../real rejected (both read and write)
             sym_leaf = root / "sym_leaf.json"
             sym_leaf.symlink_to(nested)
             with self.assertRaises(orc.GeometricLineageError) as cm_slr:
@@ -464,6 +490,9 @@ class TestZoneBIOConcurrencyAndCLI(unittest.TestCase):
             with self.assertRaises(orc.GeometricLineageError) as cm_sd:
                 aud.read_regular_bytes_capped(Path(f"{sym_dir}/../sub2/cert.json"))
             self.assertEqual(cm_sd.exception.code, "SYMLINK_FORBIDDEN")
+            with self.assertRaises(orc.GeometricLineageError) as cm_sdw:
+                aud.write_regular_bytes_safe(sym_dir / "x.json", b"a")
+            self.assertEqual(cm_sdw.exception.code, "SYMLINK_FORBIDDEN")
 
             # FIFO, directory, hardlink target, non-bytes payload, pre-replace temp st_nlink != 1
             fifo = root / "p.fifo"
@@ -654,6 +683,51 @@ class TestZoneBIOConcurrencyAndCLI(unittest.TestCase):
                 sw.join(timeout=2)
             self.assertEqual(leaks, 0)
             self.assertEqual(clobbers, 0)
+
+            # Live hardlink race (>=500 iterations): concurrent os.link/os.unlink vs atomic write
+            hl_dir = root / "hl_race"
+            hl_dir.mkdir()
+            hl_tgt = hl_dir / "target.json"
+            hl_alias = hl_dir / "sentinel_alias.json"
+            hl_tgt.write_bytes(b"INITIAL_SENTINEL\n")
+            stop_hl = threading.Event()
+            hl_clobbers = 0
+
+            def _hl_racer() -> None:
+                while not stop_hl.is_set():
+                    try:
+                        os.link(hl_tgt, hl_alias)
+                    except OSError:
+                        pass
+                    try:
+                        os.unlink(hl_alias)
+                    except OSError:
+                        pass
+
+            hl_t = threading.Thread(target=_hl_racer, daemon=True)
+            hl_t.start()
+            try:
+                for i_hl in range(600):
+                    # Also test fixed-inode sentinel preservation across replace
+                    pinned = hl_dir / f"pin_{i_hl % 4}.json"
+                    try:
+                        aud.write_regular_bytes_safe(hl_tgt, b"NEW_ATOMIC_BYTES\n")
+                    except orc.GeometricLineageError:
+                        pass
+                    try:
+                        if hl_alias.exists():
+                            data_a = hl_alias.read_bytes()
+                            if data_a not in (b"INITIAL_SENTINEL\n", b"NEW_ATOMIC_BYTES\n"):
+                                hl_clobbers += 1
+                    except OSError:
+                        pass
+                    if i_hl == 0:
+                        pinned.write_bytes(b"PINNED_SENTINEL\n")
+            finally:
+                stop_hl.set()
+                hl_t.join(timeout=2)
+            self.assertEqual(hl_clobbers, 0)
+            self.assertEqual([p.name for p in hl_dir.iterdir() if p.name.endswith(".tmp")], [])
 
     def test_cli_modes_space_and_equals_syntax_and_adversarial_argv(self) -> None:
         with tempfile.TemporaryDirectory() as td:

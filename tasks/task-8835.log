@@ -1,0 +1,1816 @@
+COPIED s29-r2-dsgo
+
+> build · deepseek-v4.1-flash
+I'll start by reading the files in the working directory.
+$ ls -la /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo
+total 200
+drwxr-xr-x 1 shahid shahid   304 Nov 23 12:12 .
+drwx------ 1 shahid shahid    40 Nov 23 13:35 ..
+-rw-r--r-- 1 shahid shahid 21219 Nov 23 11:46 tao_exact_operators_audit.py
+-rw-r--r-- 1 shahid shahid  9137 Nov 23 12:12 tao_exact_operators_certificate.json
+-rw-r--r-- 1 shahid shahid 85614 Nov 23 12:12 tao_exact_operators_oracle.py
+-rw-r--r-- 1 shahid shahid 23092 Nov 23 13:03 TAO_EXACT_OPERATORS_REPORT.md
+-rw-r--r-- 1 shahid shahid 56905 Nov 23 12:12 test_tao_exact_operators_r5.py
+> build · deepseek-v4.1-flash
+→ Read tao_exact_operators_audit.py 
+> build · deepseek-v4.1-flash
+→ Read tao_exact_operators_oracle.py [limit=700]
+> build · deepseek-v4.1-flash
+→ Read tao_exact_operators_oracle.py [offset=701, limit=700]
+> build · deepseek-v4.1-flash
+→ Read tao_exact_operators_oracle.py [limit=700, offset=1401]
+> build · deepseek-v4.1-flash
+→ Read test_tao_exact_operators_r5.py 
+> build · deepseek-v4.1-flash
+→ Read test_tao_exact_operators_r5.py [offset=769]
+> build · deepseek-v4.1-flash
+→ Read TAO_EXACT_OPERATORS_REPORT.md 
+> build · deepseek-v4.1-flash
+→ Read tao_exact_operators_certificate.json 
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && python3 --version && ls -la && sha256sum *.py *.json *.md
+Python 3.14.8
+total 200
+drwxr-xr-x 1 shahid shahid   304 Nov 23 12:12 .
+drwx------ 1 shahid shahid    40 Nov 23 13:35 ..
+-rw-r--r-- 1 shahid shahid 21219 Nov 23 11:46 tao_exact_operators_audit.py
+-rw-r--r-- 1 shahid shahid  9137 Nov 23 12:12 tao_exact_operators_certificate.json
+-rw-r--r-- 1 shahid shahid 85614 Nov 23 12:12 tao_exact_operators_oracle.py
+-rw-r--r-- 1 shahid shahid 23092 Nov 23 13:03 TAO_EXACT_OPERATORS_REPORT.md
+-rw-r--r-- 1 shahid shahid 56905 Nov 23 12:12 test_tao_exact_operators_r5.py
+a6388dd864237cd6e38d2bcb3522f8b727ab2cc99da729f94bce6288209fc951  tao_exact_operators_audit.py
+eca009e66310caf6a86f01070fa3f8a2ef8cc23fe196aaedc52a36189481467d  tao_exact_operators_oracle.py
+2756f2a20c12b8e1e22d5bdae5eafec6ed2ae082f51f2229dd6b5ace224455c3  test_tao_exact_operators_r5.py
+c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e  tao_exact_operators_certificate.json
+efd1351a690f7fad8fdad27b34c6638a115bb7f05c5587a92e2d63005b403782  TAO_EXACT_OPERATORS_REPORT.md
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && python3 - <<'EOF'
+import ast, pathlib
+for p in ["tao_exact_operators_audit.py","tao_exact_operators_oracle.py","test_tao_exact_operators_r5.py"]:
+    src=pathlib.Path(p).read_text()
+    t=ast.parse(src)
+    floats=[n for n in ast.walk(t) if isinstance(n,ast.Constant) and isinstance(n.value,float)]
+    bexpr=[n for n in ast.walk(t) if isinstance(n,ast.Assert)]
+    print(p, "floats:",len(floats), [getattr(n,'value',None) for n in floats][:10], "asserts:",len(bexpr))
+EOF
+tao_exact_operators_audit.py floats: 0 [] asserts: 0
+tao_exact_operators_oracle.py floats: 0 [] asserts: 0
+test_tao_exact_operators_r5.py floats: 0 [] asserts: 0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && time python3 -O -B test_tao_exact_operators_r5.py -v 2>&1 | tail -30
+test_01_five_pillars_exact_math_and_certificate (__main__.TrackS29Tests.test_01_five_pillars_exact_math_and_certificate) ... ok
+test_02_exported_helpers_soundness_and_negative_controls (__main__.TrackS29Tests.test_02_exported_helpers_soundness_and_negative_controls) ... ok
+test_03_zone_b_hardening_symlinks_pwd_cwd_surrogates_and_cli (__main__.TrackS29Tests.test_03_zone_b_hardening_symlinks_pwd_cwd_surrogates_and_cli) ... ok
+test_04_live_renameat2_and_hardlink_race_stress (__main__.TrackS29Tests.test_04_live_renameat2_and_hardlink_race_stress) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 124.516s
+
+OK
+
+real	2m4.818s
+user	0m10.052s
+sys	0m0.218s
+> build · deepseek-v4.1-flash
+Now let me build an independent verifier. I'll start with the core exact-arithmetic engine and Pillar 1.
+← Write /tmp/s29_verify/indep_lib.py
+Created file successfully: /tmp/s29_verify/indep_lib.py
+> build · deepseek-v4.1-flash
+← Write /tmp/s29_verify/p1_shannon.py
+Created file successfully: /tmp/s29_verify/p1_shannon.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && time python3 -B p1_shannon.py
+{
+ "11_6": {
+  "copy_ok": true,
+  "eq_ok": true,
+  "exponent": "11/6",
+  "iso_counts": [
+   1,
+   1,
+   1
+  ],
+  "residual_terms": 0,
+  "ring_ok": true,
+  "touched": 96
+ },
+ "7_4": {
+  "copy_ok": true,
+  "eq_ok": true,
+  "exponent": "7/4",
+  "iso_counts": [
+   1,
+   1
+  ],
+  "residual_terms": 0,
+  "ring_ok": true,
+  "touched": 255
+ },
+ "7_4_over_Z_ring_ok": false,
+ "complexity": [
+  0,
+  1,
+  2,
+  1,
+  2,
+  3,
+  3,
+  4
+ ],
+ "cross_ratio": {
+  "cr": "2",
+  "cr2": "-1",
+  "mobius_inv": true
+ },
+ "ringsep": {
+  "y_Q_span_x_x3y": true,
+  "y_Z_span_x_x2y": false,
+  "y_Zhalf_span_x_x2y": true,
+  "y_Zhalf_span_x_x3y": false
+ },
+ "trivial2": {
+  "copy_ok": true,
+  "eq_ok": true,
+  "exponent": "2",
+  "residual_terms": 0,
+  "ring_ok": true
+ }
+}
+
+real	0m27.866s
+user	0m2.636s
+sys	0m0.028s
+> build · deepseek-v4.1-flash
+← Write /tmp/s29_verify/p1_probe.py
+Created file successfully: /tmp/s29_verify/p1_probe.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && time python3 -B p1_probe.py 2>&1 | tail -120
+Traceback (most recent call last):
+  File "/tmp/s29_verify/p1_probe.py", line 21, in <module>
+    h_full=h0[p0_full], h_z0=h0[0b11])
+                             ~~^^^^^^
+KeyError: 3
+
+real	0m0.620s
+user	0m0.142s
+sys	0m0.013s
+> build · deepseek-v4.1-flash
+← Edit /tmp/s29_verify/p1_probe.py
+Index: /tmp/s29_verify/p1_probe.py
+===================================================================
+--- /tmp/s29_verify/p1_probe.py
++++ /tmp/s29_verify/p1_probe.py
+@@ -13,13 +13,15 @@
+ 
+ # -------- P0 brute-force independent primal --------
+ p0 = L.primal_74(vecs0, dvecs0, 4, 12, [(o, g, up) for o, _, g, up in copies0])
+ h0 = p0["h"]
++close0 = L.make_closure(vecs0, dvecs0, 4)
+ p0_full = (1 << m0) - 1
++assert close0(0b11) in h0, (close0(0b11), sorted(h0)[:10])
+ res_p0 = dict(n_closed=p0["n_closed"], monos=p0["monos"], submods=p0["submods"],
+               copies_ok=p0["copies_ok"], rhs4=p0["rhs4"], z0=p0["z0"],
+               valid=p0["valid"], ratio=str(p0["ratio"]),
+-              h_full=h0[p0_full], h_z0=h0[0b11])
++              h_full=h0[p0_full], h_z0=h0[close0(0b11)], close_z0=close0(0b11))
+ 
+ GLUES = [("G1_2pair_z0z1", 127), ("G2_2pair_z0z2", 911),
+          ("G3_1pair_z1_y2", 369), ("G4_1pair_z1_t2", 625),
+          ("G5_syz4_y0s1y2s3", 1314), ("G6_syz4_t0t1y2s3", 1352),
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && time python3 -B p1_probe.py 2>&1 | tail -150
+4,
+    4,
+    4,
+    4
+   ],
+   "submod": 0,
+   "tight": true,
+   "z0": 7
+  },
+  {
+   "atoms": 17,
+   "cap": 14,
+   "copies": true,
+   "h0_g": null,
+   "method": "full5d",
+   "mod": true,
+   "mono": 0,
+   "n_closed": 512,
+   "n_dp_g": 2,
+   "name": "G2_2pair_z0z2",
+   "proj": null,
+   "ratio": "7/4",
+   "rhs4": [
+    4,
+    4,
+    4,
+    4
+   ],
+   "submod": 0,
+   "tight": true,
+   "z0": 7
+  },
+  {
+   "atoms": 19,
+   "cap": 13,
+   "copies": true,
+   "h0_g": null,
+   "method": "full5d",
+   "mod": true,
+   "mono": 0,
+   "n_closed": 782,
+   "n_dp_g": 1,
+   "name": "G3_1pair_z1_y2",
+   "proj": null,
+   "ratio": "7/4",
+   "rhs4": [
+    4,
+    4,
+    4,
+    4
+   ],
+   "submod": 0,
+   "tight": true,
+   "z0": 7
+  },
+  {
+   "atoms": 19,
+   "cap": 13,
+   "copies": true,
+   "h0_g": null,
+   "method": "full5d",
+   "mod": true,
+   "mono": 0,
+   "n_closed": 762,
+   "n_dp_g": 1,
+   "name": "G4_1pair_z1_t2",
+   "proj": null,
+   "ratio": "7/4",
+   "rhs4": [
+    4,
+    4,
+    4,
+    4
+   ],
+   "submod": 0,
+   "tight": true,
+   "z0": 7
+  },
+  {
+   "atoms": 20,
+   "cap": 12,
+   "h0_g": 12,
+   "method": "projection",
+   "mod": true,
+   "n_closed": null,
+   "n_dp_g": 0,
+   "name": "G5_syz4_y0s1y2s3",
+   "proj": true,
+   "ratio": null,
+   "tight": true
+  },
+  {
+   "atoms": 20,
+   "cap": 12,
+   "h0_g": 12,
+   "method": "projection",
+   "mod": true,
+   "n_closed": null,
+   "n_dp_g": 0,
+   "name": "G6_syz4_t0t1y2s3",
+   "proj": true,
+   "ratio": null,
+   "tight": true
+  },
+  {
+   "atoms": 20,
+   "cap": 12,
+   "h0_g": 12,
+   "method": "projection",
+   "mod": true,
+   "n_closed": null,
+   "n_dp_g": 0,
+   "name": "G7_syz4_t0s1t2s3",
+   "proj": true,
+   "ratio": null,
+   "tight": true
+  },
+  {
+   "atoms": 21,
+   "cap": 12,
+   "h0_g": 12,
+   "method": "projection",
+   "mod": true,
+   "n_closed": null,
+   "n_dp_g": 0,
+   "name": "G8_ind3_s0s1s3",
+   "proj": true,
+   "ratio": null,
+   "tight": true
+  }
+ ],
+ "p0": {
+  "close_z0": 15,
+  "copies_ok": true,
+  "h_full": 12,
+  "h_z0": 7,
+  "monos": 0,
+  "n_closed": 100,
+  "ratio": "7/4",
+  "rhs4": [
+   4,
+   4,
+   4,
+   4
+  ],
+  "submods": 0,
+  "valid": true,
+  "z0": 7
+ }
+}
+
+real	0m17.569s
+user	0m2.069s
+sys	0m0.021s
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B p1_probe.py > p1_probe.out 2>&1; head -45 p1_probe.out
+done G1_2pair_z0z1
+done G2_2pair_z0z2
+done G3_1pair_z1_y2
+done G4_1pair_z1_t2
+done G5_syz4_y0s1y2s3
+done G6_syz4_t0t1y2s3
+done G7_syz4_t0s1t2s3
+done G8_ind3_s0s1s3
+{
+ "all_tight": true,
+ "glues": [
+  {
+   "atoms": 17,
+   "cap": 14,
+   "copies": true,
+   "h0_g": null,
+   "method": "full5d",
+   "mod": true,
+   "mono": 0,
+   "n_closed": 506,
+   "n_dp_g": 2,
+   "name": "G1_2pair_z0z1",
+   "proj": null,
+   "ratio": "7/4",
+   "rhs4": [
+    4,
+    4,
+    4,
+    4
+   ],
+   "submod": 0,
+   "tight": true,
+   "z0": 7
+  },
+  {
+   "atoms": 17,
+   "cap": 14,
+   "copies": true,
+   "h0_g": null,
+   "method": "full5d",
+   "mod": true,
+   "mono": 0,
+   "n_closed": 512,
+   "n_dp_g": 2,
+   "name": "G2_2pair_z0z2",
+> build · deepseek-v4.1-flash
+← Write /tmp/s29_verify/p2.py
+Created file successfully: /tmp/s29_verify/p2.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && time python3 -B p2.py
+{
+ "a180": 5,
+ "a210": 6,
+ "beta": {
+  "3": "3",
+  "5": "5/3",
+  "7": "7/5"
+ },
+ "f1": "14412710489644843212960193259881633983664766143/28762596789892187388247856279207210705997455508",
+ "f1_gt_f2": true,
+ "f2_gt_f3": true,
+ "f2hi": "3198272217911581693418296903108354896388410079948955888511843465621586450305586248587834347149863203370218237/27443606234683458780736926945363568131485438717998283881939492303202449584650282396492950991653553521774599000",
+ "f2lo": "37045297892155815583309421581187925723704585670337363764135713400763601925076171126031627311454353189576666789/317892863251878163437219675064364633156847420681139529311263069836469705132297593272511410522093888465102719000",
+ "f3hi": "6580447736765457700786328390970293953851826903795777191892903870349689863925829035587406806560324599806779953436242724724855709694408547887328115400917637025412813761126312034841159812932317902707222612387/209500277893159057648284429034221168311786889291803245792203013435030087472862552492307690439806657595274411930431289885675147726724532523363117262742571702765477400305931744563552589816604852281286569077100",
+ "h180d": "7925799930620659238/9872377837458467625",
+ "h180u": "23/30",
+ "h210d": "1",
+ "h210u": "1",
+ "hit_pab": "229/420",
+ "hit_pab_le1": true,
+ "hit_perf": "83/420",
+ "hit_perf_le1": true,
+ "kernel_ok": true,
+ "ln_enclosure_sane": true,
+ "max_subinv": "3284457810339090788003948479631160021933899702960861213387480133777279104478560967400243366455430665608140/11018609845691522647028842498209637200703129751917968606141994760081667701002722168068012513630142663106981",
+ "max_subinv_argmax": 27,
+ "max_subinv_le1": true,
+ "pab_prim": true,
+ "perf_prim": true,
+ "q23_mono": true,
+ "smooth_count": 49,
+ "three_nu0_lt1": true,
+ "two_nu0_gt1": true
+}
+
+real	0m0.103s
+user	0m0.036s
+sys	0m0.008s
+> build · deepseek-v4.1-flash
+← Write /tmp/s29_verify/p3.py
+Created file successfully: /tmp/s29_verify/p3.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && time python3 -B p3.py 2>&1 | head -80
+{
+ "a17": [
+  1,
+  1,
+  1,
+  2,
+  1,
+  1,
+  4
+ ],
+ "bij": true,
+ "cht": [
+  [
+   2,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   7
+  ],
+  [
+   2,
+   1,
+   3,
+   1,
+   1,
+   1,
+   1
+  ],
+  [
+   2,
+   1,
+   5,
+   2,
+   2,
+   2,
+   2
+  ]
+ ],
+ "comps": 350,
+ "gilbreath_all_ones": true,
+ "haar": {
+  "ev2": "255/128",
+  "ev2_inf": "2",
+  "formula": "255/128",
+  "match": true,
+  "odd": 128,
+  "ratio": "3/4",
+  "tel_ok": true
+ },
+ "mk27": {
+  "m": 3,
+  "max": "46570/262143",
+  "min": "1598/262143",
+  "ord": 18,
+  "pi9": null,
+  "ratio": "23285/799",
+  "res": true,
+  "row_ok": true,
+  "states": 18,
+  "tv": "181409/524286"
+ },
+ "mk9": {
+  "m": 2,
+  "max": "22/63",
+  "min": "2/63",
+  "ord": 6,
+  "pi9": {
+   "1": "8/63",
+   "2": "16/63",
+   "4": "11/63",
+   "5": "4/63",
+   "7": "2/63",
+   "8": "22/63"
+  },
+  "ratio": "11",
+  "res": true,
+
+real	0m0.272s
+user	0m0.059s
+sys	0m0.014s
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B p3.py > p3.out 2>&1 && grep -E '"pos"|"neg"|"tv"|"p500"|"neg17"' -A4 p3.out | head -30
+"tv": "181409/524286"
+ },
+ "mk9": {
+  "m": 2,
+  "max": "22/63",
+--
+  "tv": "5/18"
+ },
+ "neg": [
+  [
+   -5,
+   2
+  ],
+--
+ "neg17": true,
+ "orb17": [
+  -17,
+  -25,
+  -37,
+--
+ "p500": 3571,
+ "pos": [
+  [
+   1,
+   1
+  ]
+> build · deepseek-v4.1-flash
+← Write /tmp/s29_verify/p4.py
+Created file successfully: /tmp/s29_verify/p4.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B p4.py
+{
+ "bent_flat": true,
+ "golomb": 2,
+ "norms": {
+  "bent": [
+   "1/16",
+   "1",
+   "1"
+  ],
+  "cub": [
+   "11/32",
+   "11/32",
+   "1"
+  ],
+  "lin": [
+   "1",
+   "1",
+   "1"
+  ]
+ },
+ "ruzsa": {
+  "K": "5/2",
+  "bound": "375/4",
+  "lhs": 125,
+  "ok": true,
+  "ok2": true,
+  "rhs": 238,
+  "size2A_A": 28
+ },
+ "sing": {
+  "2": {
+   "N": 7,
+   "all_residues_once": true,
+   "cot": true,
+   "diam": 5,
+   "k": 3,
+   "k_expected": 3,
+   "sidon": true,
+   "within_mod": true
+  },
+  "3": {
+   "N": 13,
+   "all_residues_once": true,
+   "cot": true,
+   "diam": 11,
+   "k": 4,
+   "k_expected": 4,
+   "sidon": true,
+   "within_mod": true
+  },
+  "4": {
+   "N": 21,
+   "all_residues_once": true,
+   "cot": true,
+   "diam": 16,
+   "k": 5,
+   "k_expected": 5,
+   "sidon": true,
+   "within_mod": true
+  },
+  "5": {
+   "N": 31,
+   "all_residues_once": true,
+   "cot": true,
+   "diam": 29,
+   "k": 6,
+   "k_expected": 6,
+   "sidon": true,
+   "within_mod": true
+  },
+  "7": {
+   "N": 57,
+   "all_residues_once": true,
+   "cot": true,
+   "diam": 52,
+   "k": 8,
+   "k_expected": 8,
+   "sidon": true,
+   "within_mod": true
+  }
+ }
+}
+> build · deepseek-v4.1-flash
+← Write /tmp/s29_verify/p5.py
+Created file successfully: /tmp/s29_verify/p5.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && time python3 -B p5.py
+{
+ "dptz3": {
+  "dptz": true,
+  "pairs": 9,
+  "schur": true
+ },
+ "dptz4": {
+  "dptz": true,
+  "pairs": 16,
+  "schur": true
+ },
+ "magmas": {
+  "am": [
+   {
+    "assoc": false,
+    "comm": true,
+    "idem": true,
+    "law1689": false,
+    "medial": true
+   },
+   {
+    "assoc": [
+     0,
+     0,
+     1
+    ],
+    "comm": null,
+    "idem": null,
+    "law1689": [
+     0,
+     0,
+     1
+    ],
+    "medial": null
+   }
+  ],
+  "cg": [
+   {
+    "assoc": false,
+    "comm": false,
+    "idem": false,
+    "law1689": true,
+    "medial": false
+   },
+   {
+    "assoc": [
+     0,
+     0,
+     2
+    ],
+    "comm": [
+     0,
+     1
+    ],
+    "idem": [
+     1
+    ],
+    "law1689": null,
+    "medial": [
+     0,
+     0,
+     1,
+     0
+    ]
+   }
+  ],
+  "lp": [
+   {
+    "assoc": true,
+    "comm": false,
+    "idem": true,
+    "law1689": false,
+    "medial": true
+   },
+   {
+    "assoc": null,
+    "comm": [
+     0,
+     1
+    ],
+    "idem": null,
+    "law1689": [
+     0,
+     1,
+     0
+    ],
+    "medial": null
+   }
+  ],
+  "z3": [
+   {
+    "assoc": true,
+    "comm": true,
+    "idem": false,
+    "law1689": false,
+    "medial": true
+   },
+   {
+    "assoc": null,
+    "comm": null,
+    "idem": [
+     1
+    ],
+    "law1689": [
+     0,
+     0,
+     1
+    ],
+    "medial": null
+   }
+  ]
+ },
+ "ns": {
+  "cone_inward": "9/2",
+  "cone_ok": true,
+  "energy": true,
+  "lyap": true,
+  "rates": [
+   "67621/53900",
+   "10379/200"
+  ]
+ }
+}
+
+real	0m0.096s
+user	0m0.038s
+sys	0m0.003s
+> build · deepseek-v4.1-flash
+Now the defect-focused adversarial soundness suite.
+← Write /tmp/s29_verify/defects.py
+Created file successfully: /tmp/s29_verify/defects.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && time python3 -B defects.py 2>&1 | head -160
+{
+ "bad_kind": [
+  "ERR",
+  "INVALID_DUAL_KIND"
+ ],
+ "cjb_10^4300": [
+  "ERR",
+  "INT_BIT_LIMIT"
+ ],
+ "cjb_bytes": [
+  "ERR",
+  "INVALID_JSON_VALUE"
+ ],
+ "cjb_cyclic": [
+  "ERR",
+  "MAX_DEPTH_EXCEEDED"
+ ],
+ "cjb_float": [
+  "ERR",
+  "INVALID_JSON_VALUE"
+ ],
+ "cjb_inf": [
+  "ERR",
+  "INVALID_JSON_VALUE"
+ ],
+ "cjb_nan": [
+  "ERR",
+  "INVALID_JSON_VALUE"
+ ],
+ "cjb_ok": [
+  "ACCEPTED",
+  "1220"
+ ],
+ "cot_bool_k": [
+  "ERR",
+  "INVALID_INT_TYPE"
+ ],
+ "cot_boundary_k10": [
+  false,
+  true
+ ],
+ "cot_equivalence_mismatches_k1_40": 0,
+ "cot_k3": [
+  true,
+  true
+ ],
+ "cot_neg_d": [
+  "ERR",
+  "INT_OUT_OF_RANGE"
+ ],
+ "cot_neg_k": [
+  "ERR",
+  "INT_OUT_OF_RANGE"
+ ],
+ "cr_bool": [
+  "ERR",
+  "INVALID_INT_TYPE"
+ ],
+ "cr_degenerate": [
+  "ERR",
+  "DEGENERATE_CROSS_RATIO"
+ ],
+ "cr_list": [
+  "ERR",
+  "INVALID_PROJ_POINT"
+ ],
+ "cr_triple": [
+  "ERR",
+  "INVALID_PROJ_POINT"
+ ],
+ "cr_zero_pt": [
+  "ERR",
+  "ZERO_PROJ_POINT"
+ ],
+ "eq_empty_group": [
+  "ERR",
+  "INVALID_EQ_GROUP"
+ ],
+ "eq_forged_74": [
+  "ERR",
+  "INVALID_EQ_GROUP"
+ ],
+ "eq_forged_X~Y": [
+  "ERR",
+  "INVALID_EQ_GROUP"
+ ],
+ "eq_forged_a~b_116": [
+  "ERR",
+  "INVALID_EQ_GROUP"
+ ],
+ "eq_forged_rank_mismatch_116": [
+  "ERR",
+  "INVALID_EQ_GROUP"
+ ],
+ "eq_none_groups": [
+  "ERR",
+  "INVALID_EQ_GROUP"
+ ],
+ "eq_str_groups": [
+  "ERR",
+  "INVALID_EQ_GROUP"
+ ],
+ "eq_tuple_group": [
+  "ERR",
+  "INVALID_EQ_GROUP"
+ ],
+ "float_mult": [
+  "ERR",
+  "INVALID_FRACTION_TYPE"
+ ],
+ "forge_HXY_le_0": [
+  "ERR",
+  "BROKEN_COPY_IDENTITY"
+ ],
+ "forge_HXY_le_2HX_copy": [
+  "ERR",
+  "BROKEN_COPY_IDENTITY"
+ ],
+ "forge_HXY_le_2HX_nocopy": [
+  "ERR",
+  "NONZERO_CERT_RESIDUAL"
+ ],
+ "forge_HXY_le_HX": [
+  "ERR",
+  "BROKEN_COPY_IDENTITY"
+ ],
+ "forge_HX_le_0": [
+  "ERR",
+  "NONZERO_CERT_RESIDUAL"
+ ],
+ "forge_HX_le_halfHXY": [
+  "ERR",
+  "NONZERO_CERT_RESIDUAL"
+ ],
+ "forge_HX_le_halfHXY_copy": [
+  "ERR",
+  "BROKEN_COPY_IDENTITY"
+ ],
+ "genuine_11_6": [
+  "ACCEPTED",
+  "{'ring': 'Z', 'cl_ring_equals_cl_Q': Tru"
+ ],
+ "genuine_7_4": [
+  "ACCEPTED",
+  "{'ring': 'Z[1/2]', 'cl_ring_equals_cl_Q'"
+ ],
+ "genuine_singleton_eq": [
+  "ACCEPTED",
+  "{'ring': 'Z', 'cl_ring_equals_cl_Q': Tru"
+ ],
+ "genuine_zero_mult_boundary": [
+  "ACCEPTED",
+  "{'ring': 'Z', 'cl_ring_equals_cl_Q': Tru"
+ ],
+ "gowers_u3_bool": [
+  "ERR",
+  "INVALID_INT_TYPE"
+ ],
+ "gowers_u3_short": [
+  "ERR",
+
+real	0m4.611s
+user	0m0.814s
+sys	0m0.025s
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B defects.py > defects.out 2>&1; python3 - <<'EOF'
+import json
+d=json.load(open('/tmp/s29_verify/defects.out'))
+for k in sorted(d):
+    if k.startswith(('gowers','mob','m66','oob','neg','ring','xchk')):
+        print(k, '=', d[k])
+EOF
+gowers_u3_bool = ['ERR', 'INVALID_INT_TYPE']
+gowers_u3_short = ['ERR', 'INVALID_WHT_LEN']
+gowers_u3_str = ['ERR', 'INVALID_WHT_LEN']
+gowers_u3_tuple = ['ERR', 'INVALID_WHT_LEN']
+gowers_u4_bool = ['ERR', 'INVALID_INT_TYPE']
+gowers_u4_short = ['ERR', 'INVALID_WHT_LEN']
+m66_indep = {'U_in_O': True, 'inter_ok': True, 'iso': [{'0': 2, '1': 3, '4': 5}], 'iso_count': 1, 'modular': False, 'rank_g': 0, 'rank_o': 2, 'rank_ou': 3, 'rank_up': 2}
+m66_rank_modularity_only = ['ERR', 'BROKEN_COPY_IDENTITY']
+mob_bool = ['ERR', 'INVALID_INT_TYPE']
+mob_list = ['ERR', 'INVALID_MOBIUS_MAT']
+mob_singular = ['ERR', 'SINGULAR_MOBIUS']
+mob_zero_pt = ['ERR', 'ZERO_PROJ_POINT']
+neg_mono = ['ERR', 'NEGATIVE_SHANNON_MULTIPLIER']
+neg_rhs = ['ERR', 'NEGATIVE_RHS_COEFF']
+neg_submod = ['ERR', 'NEGATIVE_SHANNON_MULTIPLIER']
+oob_copy_mult0 = ['ERR', 'INT_OUT_OF_RANGE']
+oob_i_mult0 = ['ERR', 'INT_OUT_OF_RANGE']
+oob_mono_mult0 = ['ERR', 'INT_OUT_OF_RANGE']
+oob_rhs_mask = ['ERR', 'INT_OUT_OF_RANGE']
+oob_submod_mult0 = ['ERR', 'INT_OUT_OF_RANGE']
+oob_target = ['ERR', 'INT_OUT_OF_RANGE']
+ring_checked_first = ['ERR', 'INVALID_RING']
+xchk_all_empty = ['ERR', 'ALGEBRAIC_CROSSCHECK_FAILED']
+xchk_deep_missing = ['ERR', 'ALGEBRAIC_CROSSCHECK_FAILED']
+xchk_empty = ['ERR', 'ALGEBRAIC_CROSSCHECK_FAILED']
+xchk_lists = ['ERR', 'ALGEBRAIC_CROSSCHECK_FAILED']
+xchk_null_leaf = ['ERR', 'ALGEBRAIC_CROSSCHECK_FAILED']
+xchk_p1_only_empty = ['ERR', 'ALGEBRAIC_CROSSCHECK_FAILED']
+xchk_wrong_exp = ['ERR', 'ALGEBRAIC_CROSSCHECK_FAILED']
+> build · deepseek-v4.1-flash
+← Write /tmp/s29_verify/io_race.py
+Created file successfully: /tmp/s29_verify/io_race.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && time python3 -B io_race.py 2>&1 | tail -130
+Traceback (most recent call last):
+  File "/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo/tao_exact_operators_audit.py", line 116, in _open_dir_chain
+    next_fd = os.open(part, dir_flags, dir_fd=dfd)
+NotADirectoryError: [Errno 20] Not a directory: 'self'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/tmp/s29_verify/io_race.py", line 82, in <module>
+    R["read_proc_st_size0"] = len(A.read_regular_bytes_capped(Path("/proc/self/status"), "p")) > 0
+                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo/tao_exact_operators_audit.py", line 153, in read_regular_bytes_capped
+    dfd, leaf = _open_dir_chain(target, label, create_parents=False)
+                ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo/tao_exact_operators_audit.py", line 137, in _open_dir_chain
+    raise oracle.TaoOperatorsError("SYMLINK_FORBIDDEN", f"{label}: symlink component forbidden") from exc
+tao_exact_operators_oracle.TaoOperatorsError: [SYMLINK_FORBIDDEN] p: symlink component forbidden
+
+real	0m0.670s
+user	0m0.133s
+sys	0m0.016s
+> build · deepseek-v4.1-flash
+← Edit /tmp/s29_verify/io_race.py
+Index: /tmp/s29_verify/io_race.py
+===================================================================
+--- /tmp/s29_verify/io_race.py
++++ /tmp/s29_verify/io_race.py
+@@ -78,9 +78,9 @@
+         R["write_fifo"] = code_of(lambda: A.write_regular_bytes_safe(fifo, CB, "fw"))
+     R["write_devnull"] = code_of(lambda: A.write_regular_bytes_safe(Path("/dev/null"), CB, "dn"))
+     if Path("/proc/kallsyms").exists():
+         R["read_kallsyms_cap"] = code_of(lambda: A.read_regular_bytes_capped(Path("/proc/kallsyms"), "k", max_bytes=16))
+-    R["read_proc_st_size0"] = len(A.read_regular_bytes_capped(Path("/proc/self/status"), "p")) > 0
++    R["read_proc_st_size0"] = len(A.read_regular_bytes_capped(Path("/proc/version"), "p")) > 0
+ 
+     # CLI fail-closed on a crafted hollow certificate
+     hollow = root / "hollow.json"
+     hollow.write_text(json.dumps({
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && time python3 -B io_race.py > io_race.out 2>&1; cat io_race.out
+real	1m38.334s
+user	0m6.386s
+sys	0m0.233s
+{
+ "c16_err_codes": [
+  "HARDLINK_FORBIDDEN"
+ ],
+ "c16_final_valid": true,
+ "c16_secs": 0.2,
+ "c16_temps": [],
+ "cli_--check=--json": [
+  2,
+  false,
+  false
+ ],
+ "cli_--check_--json": [
+  2,
+  false,
+  false
+ ],
+ "cli_--unknown_x": [
+  2,
+  false,
+  false
+ ],
+ "cli_--write": [
+  2,
+  false,
+  false
+ ],
+ "cli_--write=--json": [
+  2,
+  false,
+  false
+ ],
+ "cli_--write_-": [
+  2,
+  false,
+  false
+ ],
+ "cli_--write_--json": [
+  2,
+  false,
+  false
+ ],
+ "cli_extra_key": "INVALID_CERT_KEYS",
+ "cli_hollow": [
+  2,
+  true,
+  false
+ ],
+ "cli_hollow_selfconsistent": [
+  2,
+  true,
+  false
+ ],
+ "cli_pretty": "CERTIFICATE_BYTE_MISMATCH",
+ "cli_roundtrip": [
+  0,
+  0,
+  true,
+  true
+ ],
+ "hardlink_intact_alias": true,
+ "hardlink_intact_target": true,
+ "race": {
+  "clobbers": 0,
+  "leaks": 0,
+  "temps": []
+ },
+ "read_10^18": "INT_OUT_OF_RANGE",
+ "read_16TB": "FILE_TOO_LARGE",
+ "read_16TB_secs": 0.0,
+ "read_1<<100": "INT_OUT_OF_RANGE",
+ "read_bool_cap": "INVALID_INT_TYPE",
+ "read_cap_plus1": "INT_OUT_OF_RANGE",
+ "read_dir": "NOT_A_REGULAR_FILE",
+ "read_exact": true,
+ "read_fifo": "NOT_A_REGULAR_FILE",
+ "read_float_cap": "INVALID_INT_TYPE",
+ "read_kallsyms_cap": "FILE_TOO_LARGE",
+ "read_n_minus_1": "FILE_TOO_LARGE",
+ "read_proc_st_size0": true,
+ "read_symlink_dir": "SYMLINK_FORBIDDEN",
+ "read_symlink_leaf": "SYMLINK_FORBIDDEN",
+ "read_zero": "INT_OUT_OF_RANGE",
+ "temps_after_bad_payloads": [],
+ "write_bytearray": "INVALID_PAYLOAD_TYPE",
+ "write_bytearray_intact": true,
+ "write_devnull": "NOT_A_REGULAR_FILE",
+ "write_dir": "NOT_A_REGULAR_FILE",
+ "write_fifo": "NOT_A_REGULAR_FILE",
+ "write_hardlink": "HARDLINK_FORBIDDEN",
+ "write_memoryview": "INVALID_PAYLOAD_TYPE",
+ "write_memoryview_intact": true,
+ "write_none": "INVALID_PAYLOAD_TYPE",
+ "write_none_intact": true,
+ "write_str": "INVALID_PAYLOAD_TYPE",
+ "write_str_intact": true,
+ "write_symlink_dir": "SYMLINK_FORBIDDEN",
+ "write_symlink_leaf": "SYMLINK_FORBIDDEN"
+}
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && for m in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error" "PYTHONHASHSEED=42 -B"; do echo "MODE[$m]"; PYTHONHASHSEED=${PYTHONHASHSEED:-} python3 $m tao_exact_operators_audit.py 2>/tmp/s29_verify/e1 | sha256sum; cat /tmp/s29_verify/e1; python3 $m tao_exact_operators_audit.py --standalone --json 2>/tmp/s29_verify/e2 | sha256sum; cat /tmp/s29_verify/e2; python3 $m tao_exact_operators_audit.py --check tao_exact_operators_certificate.json 2>/tmp/s29_verify/e3 | sha256sum; cat /tmp/s29_verify/e3; done
+MODE[-I -B]
+c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e  -
+c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e  -
+86a5e9c1715eac2077f986ffd65e732f2d772fac3255ac57fe887d9a54839292  -
+MODE[-I -O -B]
+c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e  -
+c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e  -
+86a5e9c1715eac2077f986ffd65e732f2d772fac3255ac57fe887d9a54839292  -
+MODE[-I -B -W error]
+c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e  -
+c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e  -
+86a5e9c1715eac2077f986ffd65e732f2d772fac3255ac57fe887d9a54839292  -
+MODE[-I -O -B -W error]
+c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e  -
+c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e  -
+86a5e9c1715eac2077f986ffd65e732f2d772fac3255ac57fe887d9a54839292  -
+MODE[PYTHONHASHSEED=42 -B]
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  -
+python3: can't open file '/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo/PYTHONHASHSEED=42': [Errno 2] No such file or directory
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  -
+python3: can't open file '/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo/PYTHONHASHSEED=42': [Errno 2] No such file or directory
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  -
+python3: can't open file '/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo/PYTHONHASHSEED=42': [Errno 2] No such file or directory
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && echo M5-zero; PYTHONHASHSEED=42 python3 -B tao_exact_operators_audit.py | sha256sum; echo M5-standalone; PYTHONHASHSEED=42 python3 -B tao_exact_operators_audit.py --standalone --json | sha256sum; echo M5-check; PYTHONHASHSEED=42 python3 -B tao_exact_operators_audit.py --check tao_exact_operators_certificate.json | sha256sum
+M5-zero
+c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e  -
+M5-standalone
+c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e  -
+M5-check
+86a5e9c1715eac2077f986ffd65e732f2d772fac3255ac57fe887d9a54839292  -
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && (PYTHONHASHSEED=42 python3 -B test_tao_exact_operators_r5.py > /tmp/s29_verify/test_m5.log 2>&1; echo "M5 rc=$?" >> /tmp/s29_verify/test_m5.log) & (python3 -I -O -B -W error test_tao_exact_operators_r5.py > /tmp/s29_verify/test_m4.log 2>&1; echo "M4 rc=$?" >> /tmp/s29_verify/test_m4.log) & echo started
+started
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && grep -n "7/4\|127\|911\|369\|625\|1314\|1352\|1576\|1060\|100\b" tao_exact_operators_oracle.py | sed -n '1,80p'
+5:100% pure Python 3 stdlib (int, fractions.Fraction, itertools, math, hashlib).
+11:Z[1/2] on Katz-Tao 11/6 & 7/4 certificates, live open-seam stacked-page probes,
+973:    """Live pure-Z/Q 2-page rank-3 stacking probe on the 4-slope 7/4 page P0 across 8 canonical glues."""
+984:        ("G1_2pair_z0z1", 127),
+985:        ("G2_2pair_z0z2", 911),
+986:        ("G3_1pair_z1_y2", 369),
+987:        ("G4_1pair_z1_t2", 625),
+988:        ("G5_syz4_y0s1y2s3", 1314),
+989:        ("G6_syz4_t0t1y2s3", 1352),
+990:        ("G7_syz4_t0s1t2s3", 1576),
+991:        ("G8_ind3_s0s1s3", 1060),
+1086:                    "primal_lower_bound": "7/4",
+1118:        "four_slope_2page_best_achieved": "7/4",
+1127:    """Certify Pillar 1: 11/6 (over Z), 7/4 (over Z[1/2]), trivial 2 (with mono),
+1130:    # 1a. Classical Katz-Tao 11/6 over Z & 7/4 over Z[1/2]
+1178:            cert_7_4["exponent"] == "7/4",
+1381:            h180_dec == Fraction(7925799930620659238, 9872377837458467625),
+1649:    """Exact integer-square elimination of Carter-O'Bryant-Tao diam >= k^2 - (189/100) k^{3/2}."""
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && python3 - <<'EOF'
+import ast, sys
+for p in ["tao_exact_operators_audit.py","tao_exact_operators_oracle.py","test_tao_exact_operators_r5.py"]:
+    t=ast.parse(open(p).read())
+    mods=set()
+    for n in ast.walk(t):
+        if isinstance(n,ast.Import):
+            for a in n.names: mods.add(a.name.split('.')[0])
+        elif isinstance(n,ast.ImportFrom) and n.module:
+            mods.add(n.module.split('.')[0])
+    print(p, sorted(mods))
+EOF
+grep -n "fsync\|fdatasync\|random\|secrets\|uuid\|time\.\|datetime" tao_exact_operators_audit.py tao_exact_operators_oracle.py | head
+python3 - <<'EOF'
+import hashlib, json
+p="/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo/tao_exact_operators_certificate.json"
+raw=open(p,'rb').read()
+c=json.loads(raw)
+def canon(o): return (json.dumps(o, sort_keys=True, separators=(",",":"), ensure_ascii=True)+"\n").encode()
+print("payload_sha_match", hashlib.sha256(canon(c["payload"])).hexdigest()==c["payload_sha256"])
+env={"schema_version":c["schema_version"],"track_id":c["track_id"],"payload_sha256":c["payload_sha256"],"payload":c["payload"]}
+print("cert_sha_match", hashlib.sha256(canon(env)).hexdigest()==c["certificate_sha256"])
+print("file_is_canonical", canon(c)==raw)
+print("sha_file", hashlib.sha256(raw).hexdigest())
+print("keys", sorted(c))
+print("schema", c["schema_version"], c["track_id"])
+EOF
+tao_exact_operators_audit.py ['__future__', 'errno', 'hashlib', 'hmac', 'json', 'os', 'pathlib', 'stat', 'sys', 'tao_exact_operators_oracle', 'typing']
+tao_exact_operators_oracle.py ['__future__', 'fractions', 'itertools', 'math', 'typing']
+test_tao_exact_operators_r5.py ['__future__', 'contextlib', 'copy', 'ctypes', 'fractions', 'io', 'json', 'os', 'pathlib', 'subprocess', 'sys', 'tao_exact_operators_audit', 'tao_exact_operators_oracle', 'tempfile', 'threading', 'typing', 'unittest']
+payload_sha_match True
+cert_sha_match True
+file_is_canonical True
+sha_file c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e
+keys ['certificate_sha256', 'payload', 'payload_sha256', 'schema_version', 'track_id']
+schema 1.0.0 TRACK-S29-AUDIT-129
+> build · deepseek-v4.1-flash
+$ sleep 60; tail -8 /tmp/s29_verify/test_m5.log; echo ---; tail -8 /tmp/s29_verify/test_m4.log
+....
+----------------------------------------------------------------------
+Ran 4 tests in 120.819s
+
+OK
+M5 rc=0
+---
+....
+----------------------------------------------------------------------
+Ran 4 tests in 97.413s
+
+OK
+M4 rc=0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && python3 - <<'EOF'
+import json
+raw=open("tao_exact_operators_certificate.json").read()
+floats=[]
+def hook(s):
+    floats.append(s); return float(s)
+json.loads(raw, parse_float=hook)
+print("json_float_tokens", len(floats), floats[:5])
+# recursive type check
+d=json.loads(raw)
+bad=[]
+def walk(x,path=""):
+    if isinstance(x,float): bad.append(path)
+    elif isinstance(x,dict):
+        for k,v in x.items(): walk(v,path+"/"+str(k))
+    elif isinstance(x,list):
+        for i,v in enumerate(x): walk(v,path+"/%d"%i)
+walk(d)
+print("float_values",len(bad))
+EOF
+grep -nE "/home/|shahid|/Users/|github|gitlab|private[-_]repo|BEGIN (RSA|OPENSSH)" tao_exact_operators_audit.py tao_exact_operators_oracle.py test_tao_exact_operators_r5.py TAO_EXACT_OPERATORS_REPORT.md | head
+json_float_tokens 0 []
+float_values 0
+tao_exact_operators_oracle.py:7:third-party imports, ZERO personal-path or private-repo references.
+> build · deepseek-v4.1-flash
+← Write /tmp/s29_verify/fuzz.py
+Created file successfully: /tmp/s29_verify/fuzz.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && time python3 -B fuzz.py
+PRIMAL MISMATCH [[2, 1, -1], [1, -1, 2], [2, -2, 1], [2, 0, 1]] [([-1, 1, 2], 3, 1), ([2, -1, 0], 3, 0)] 12 [(11, 5, 4), (15, 7, 12), (11, 15, 12)]
+ oracle {'closed_set_count': 11, 'mono_violations': 0, 'submod_violations': 1, 'copies_exact': False} indep {'closed_set_count': None, 'mono_violations': None, 'submod_violations': None, 'copies_exact': None}
+PRIMAL MISMATCH [[-1, 2, 0], [-2, 0, 1], [1, 1, 0], [-1, 2, -2]] [([-2, 0, 0], 2, 1)] 6 [(6, 10, 1)]
+ oracle {'closed_set_count': 11, 'mono_violations': 0, 'submod_violations': 0, 'copies_exact': False} indep {'closed_set_count': None, 'mono_violations': None, 'submod_violations': None, 'copies_exact': None}
+PRIMAL MISMATCH [[2, -1, 1], [-2, 2, -2], [2, -2, 1], [-2, -1, 2], [-1, 1, 2]] [([1, 0, 0], 4, 0), ([-1, -1, -1], 3, 2)] 8 [(11, 0, 20), (3, 7, 1)]
+ oracle {'closed_set_count': 14, 'mono_violations': 0, 'submod_violations': 0, 'copies_exact': False} indep {'closed_set_count': None, 'mono_violations': None, 'submod_violations': None, 'copies_exact': None}
+{"trials": 300, "span_cases": 2700, "mis_hnf": 0, "mis_span": 0, "primal_trials": 120, "mis_primal": 120}
+
+real	0m2.576s
+user	0m0.588s
+sys	0m0.018s
+> build · deepseek-v4.1-flash
+← Edit /tmp/s29_verify/fuzz.py
+Index: /tmp/s29_verify/fuzz.py
+===================================================================
+--- /tmp/s29_verify/fuzz.py
++++ /tmp/s29_verify/fuzz.py
+@@ -52,15 +52,16 @@
+         b = L.primal_74(vecs, dvecs, dim, cap, copies)
+     except Exception as e:
+         b = {"exc": type(e).__name__}
+     keys = ("closed_set_count", "mono_violations", "submod_violations", "copies_exact")
++    bkeys = ("n_closed", "monos", "submods", "copies_ok")
+     if "exc" in a or "exc" in b:
+         mis_primal += 1
+     else:
+-        if any(a.get(k) != b.get(k) for k in keys) or a["h_map"] != b["h"]:
++        if any(a.get(k) != b.get(bk) for k, bk in zip(keys, bkeys)) or a["h_map"] != b["h"]:
+             mis_primal += 1
+             if mis_primal < 4:
+                 print("PRIMAL MISMATCH", vecs, dvecs, cap, copies)
+-                print(" oracle", {k: a.get(k) for k in keys}, "indep", {k: b.get(k) for k in keys})
++                print(" oracle", {k: a.get(k) for k in keys}, "indep", {k: b.get(k) for k in bkeys})
+ 
+ print(json.dumps(dict(trials=300, span_cases=span_cases, mis_hnf=mis_hnf,
+                       mis_span=mis_span, primal_trials=120, mis_primal=mis_primal)))
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && time python3 -B fuzz.py
+{"trials": 300, "span_cases": 2700, "mis_hnf": 0, "mis_span": 0, "primal_trials": 120, "mis_primal": 0}
+
+real	0m3.305s
+user	0m0.594s
+sys	0m0.019s
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && (python3 -I -B test_tao_exact_operators_r5.py > /tmp/s29_verify/test_m1.log 2>&1; echo "M1 rc=$?" >> /tmp/s29_verify/test_m1.log) & (python3 -I -B -W error test_tao_exact_operators_r5.py > /tmp/s29_verify/test_m3.log 2>&1; echo "M3 rc=$?" >> /tmp/s29_verify/test_m3.log) & which aletheia || true; echo started
+which: no aletheia in (/home/shahid/.gemini/antigravity-cli/bin:/home/shahid/.local/share/mise/command-wrappers/bin:/home/shahid/.local/share/mise/installs/uv/latest/.mise-bins:/home/shahid/.local/share/mise/installs/antigravity-cli/latest:/home/shahid/.local/share/mise/installs/claude/latest:/home/shahid/.local/share/mise/installs/codex/latest/bin:/home/shahid/.local/share/mise/installs/copilot/latest:/home/shahid/.local/share/mise/installs/gh/latest/gh_2.104.0_linux_amd64/bin:/home/shahid/.local/share/mise/installs/grok/latest:/home/shahid/.local/share/mise/installs/muse/latest:/home/shahid/.local/share/mise/installs/node/latest/bin:/home/shahid/.local/share/mise/installs/opencode/latest/node_modules/.bin:/home/shahid/.local/share/mise/installs/qwen/latest/node_modules/.bin:/home/shahid/.local/share/mise/shims:/home/shahid/.local/share/mise/command-wrappers/bin:/usr/share/omarchy/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/home/shahid/.local/bin:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl:/home/shahid/.local/protean-tools)
+started
+> build · deepseek-v4.1-flash
+$ sleep 45; tail -6 /tmp/s29_verify/test_m1.log; echo ---; tail -6 /tmp/s29_verify/test_m3.log
+....
+----------------------------------------------------------------------
+Ran 4 tests in 106.378s
+
+OK
+M1 rc=0
+---
+..
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && find . -name '__pycache__' -o -name '*.pyc' | head; ls -la
+total 200
+drwxr-xr-x 1 shahid shahid   304 Nov 23 12:12 .
+drwx------ 1 shahid shahid    42 Nov 23 13:56 ..
+-rw-r--r-- 1 shahid shahid 21219 Nov 23 11:46 tao_exact_operators_audit.py
+-rw-r--r-- 1 shahid shahid  9137 Nov 23 12:12 tao_exact_operators_certificate.json
+-rw-r--r-- 1 shahid shahid 85614 Nov 23 12:12 tao_exact_operators_oracle.py
+-rw-r--r-- 1 shahid shahid 23092 Nov 23 13:03 TAO_EXACT_OPERATORS_REPORT.md
+-rw-r--r-- 1 shahid shahid 56905 Nov 23 12:12 test_tao_exact_operators_r5.py
+> build · deepseek-v4.1-flash
+$ sleep 30; tail -6 /tmp/s29_verify/test_m3.log
+....
+----------------------------------------------------------------------
+Ran 4 tests in 111.180s
+
+OK
+M3 rc=0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && grep -ni "hardcod\|gated\|all_verified\|fsync\|asymptotic\|scope" TAO_EXACT_OPERATORS_REPORT.md | head -40
+16:3. **Pillar 3 — Collatz 3-Adic Syracuse Transfer & Gilbreath Obstructions (`arXiv:1909.03562`, `arXiv:2607.08712v1`):** Certifies the 2-adic parity-vector bijection on $\mathbb{Z}/2^k\mathbb{Z}$ ($k=1\dots 8$), exhaustively solves the Syracuse cycle equation $n = C(a)/(2^S - 3^k)$ over `350` compositions ($1 \le k \le 5, k \le S \le 2k$) finding unique positive cycle `[(1,1)]` and negative cycles `[(-5,2), (-1,1)]` plus direct certification of the 7-step negative cycle at `-17`, computes exact Gauss–Jordan stationary measures $\pi^*$ for the fine-scale 3-adic Syracuse Markov chain mod `9` (`6` states, `11x` max/min ratio, TV `= 5/18`) and mod `27` (`18` states, `23285/799` ratio, TV `= 181409/524286`), live-computes the exact asymptotic 2-adic Haar geometric drift `3/4 < 1` over `128` odd residues mod `256` and an exact finite telescoping identity, verifies Gilbreath's conjecture on the first `500` primes ($p_{500}=3571$), and reproduces three Chase–Hunter–Tao deterministic failure witnesses.
+36:*Scope note on `diff_pairs`:* In Katz–Tao entropy proofs (`arXiv:2611.19594v1`), each `(dv, xi, yi)` models the standard injective-difference reduction $H(X_i, Y_i \mid X_i - Y_i) = 0$ (so knowing the linear form $X_i - Y_i$ determines both $X_i$ and $Y_i$ inside the closure operator).
+65:  - **Live 2-Adic Haar Geometric Drift:** Evaluated directly over all `128` odd residues mod $2^8 = 256$, certifying exact truncated expectation $\mathbb{E}_{x\text{ odd mod }2^8}[\min(v_2(3x+1), 8)] = \mathbf{255/128} = 2 - 2^{-7}$ AND verifying the exact finite telescoping identity $(1 - \frac{1}{2})^2 \sum_{k=1}^{8} k 2^{-k} = \frac{1}{2} - \frac{10}{2^{10}}$, yielding the exact **asymptotic 2-adic Haar expectation** $\mathbb{E}_{\mu_2}[v_2(3x+1)] = 2$ and exact **asymptotic 2-adic Haar geometric drift** $3 \cdot 2^{-2} = \mathbf{3/4} < 1$ (this is the exact asymptotic 2-adic Haar geometric drift, not a finite-integer expectation; `N0` Tao `1909.03562` establishes almost-all boundedness in logarithmic density only — full Collatz remains open).
+102:## 3. Uniform Zone-B Hardening & Threat-Model Scope
+107:- **Atomic Write & POSIX Same-Directory Threat-Model Scope:** `write_regular_bytes_safe` validates `type(payload) is bytes` before opening any directory/temp fd, checks `os.lstat(..., dir_fd=dfd)` (`SYMLINK_FORBIDDEN`, `NOT_A_REGULAR_FILE`, `HARDLINK_FORBIDDEN` for `st_nlink > 1`), creates a fresh temp file in the **same `dfd`** via `O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK`, writes the full buffer, and commits via `os.replace(tmp, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)` (note: no `os.fsync` is claimed or invoked). Under POSIX semantics, if a concurrent peer with write permission to the same parent directory races `os.link` after `lstat`, the target inode is still never mutated in place — `os.replace` atomically binds `leaf` to a brand-new inode while any peer hardlink alias remains pointing to the intact prior inode (verified under live concurrent `os.link`/`os.unlink` race stress with `0` clobbers and `0` leftover temps).
+> build · deepseek-v4.1-flash
+← Write /tmp/s29_verify/compare_cert.py
+Created file successfully: /tmp/s29_verify/compare_cert.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B compare_cert.py
+{
+ "total": 53,
+ "failed": 0,
+ "failures": []
+}
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B - <<'EOF'
+import sys
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo")
+import tao_exact_operators_oracle as O
+from fractions import Fraction as F
+xy=[("X",(1,0)),("Y",(0,1))]
+V=O.verify_shannon_certificate
+cases = {
+ "HX_le_HY_via_copy_no_dual": lambda: V(xy, [], [(1,1,0,2)], [], 1, [(2,F(1))], [], "Z"),
+ "HX_eq_HY_via_copy_no_dual": lambda: V(xy, [], [(1,1,0,2)], [], 2, [(1,F(1))], [], "Z"),
+ "HXY_le_HX_plus_HY_etc": lambda: V(xy, [], [(1,1,0,2)], [], 3, [(1,F(1)),(2,F(1))], [], "Z"),
+ "swap_roles": lambda: V(xy, [], [(2,2,0,1)], [], 2, [(1,F(1))], [], "Z"),
+}
+for k,f in cases.items():
+    try:
+        r=f(); print(k,"ACCEPTED",r)
+    except O.TaoOperatorsError as e:
+        print(k,"REJECTED",e.code)
+    except Exception as e:
+        print(k,"CRASH",type(e).__name__,e)
+EOF
+HX_le_HY_via_copy_no_dual REJECTED NONZERO_CERT_RESIDUAL
+HX_eq_HY_via_copy_no_dual REJECTED NONZERO_CERT_RESIDUAL
+HXY_le_HX_plus_HY_etc REJECTED NONZERO_CERT_RESIDUAL
+swap_roles REJECTED NONZERO_CERT_RESIDUAL
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B - <<'EOF'
+import sys
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo")
+import tao_exact_operators_oracle as O
+from fractions import Fraction as F
+xy=[("X",(1,0)),("Y",(0,1))]
+V=O.verify_shannon_certificate
+def run(label, *a, **k):
+    try:
+        r=V(*a,**k); print(label,"ACCEPTED",r)
+    except O.TaoOperatorsError as e:
+        print(label,"REJECTED",e.code,"|",e.detail)
+    except Exception as e:
+        print(label,"CRASH",type(e).__name__,e)
+run("H(X)<=H(Y) with eq_group", xy, [], [(1,1,0,2)], [[1,2]], 1, [(2,F(1))], [], "Z")
+run("H(X)<=H(Y) 3-atom", [("X",(1,0,0)),("Y",(0,1,0)),("Z",(0,0,1))], [], [(1,1,0,2)], [[1,2]], 1, [(2,F(1))], [], "Z")
+run("H(X)<=H(Y) diffpair forbid", xy, [((1,0),0,1)], [(1,1,0,2)], [[1,2]], 1, [(2,F(1))], [], "Z")
+run("true H(XY)<=H(X)+H(Y) with copy", xy, [], [(1,1,0,2)], [[1,2]], 3, [(1,F(1)),(2,F(1))], [], "Z")
+EOF
+H(X)<=H(Y) with eq_group ACCEPTED {'ring': 'Z', 'cl_ring_equals_cl_Q': True, 'dual_row_count': 0, 'copy_step_count': 1, 'exponent': '1', 'rhs_weights': ['1'], 'residual_count': 0}
+H(X)<=H(Y) 3-atom ACCEPTED {'ring': 'Z', 'cl_ring_equals_cl_Q': True, 'dual_row_count': 0, 'copy_step_count': 1, 'exponent': '1', 'rhs_weights': ['1'], 'residual_count': 0}
+H(X)<=H(Y) diffpair forbid REJECTED BROKEN_COPY_IDENTITY | cl(O) intersect cl(U') != cl(G)
+true H(XY)<=H(X)+H(Y) with copy REJECTED NONZERO_CERT_RESIDUAL | certificate residual non-zero (2 terms)
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B - <<'EOF'
+import sys
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo")
+import tao_exact_operators_oracle as O
+from fractions import Fraction as F
+V=O.verify_shannon_certificate
+xy=[("X",(1,0)),("Y",(0,1))]
+def run(label,*a):
+    try:
+        r=V(*a); print(label,"ACCEPTED",r)
+    except O.TaoOperatorsError as e:
+        print(label,"REJECTED",e.code,"|",e.detail)
+    except Exception as e:
+        print(label,"CRASH",type(e).__name__,e)
+
+# zero diff vector
+run("H(X,Y)<=0 via zero diffpair", xy, [((0,0),0,1)], [], [], 3, [], [], "Z")
+run("H(X)<=0 via zero diffpair", xy, [((0,0),0,1)], [], [], 1, [], [], "Z")
+# unrelated diff vector (X+Y determines X and Y?)
+run("H(X,Y)<=0 via X+Y diffpair", xy, [((1,1),0,1)], [], [], 3, [], [], "Z")
+# fake dv = Y (a single coordinate determines both)
+run("H(X,Y)<=0 via Y diffpair", xy, [((0,1),0,1)], [], [], 3, [], [], "Z")
+# legit difference X-Y
+run("H(X,Y)<=0 via X-Y diffpair", xy, [((1,-1),0,1)], [], [], 3, [], [], "Z")
+EOF
+H(X,Y)<=0 via zero diffpair CRASH KeyError 0
+H(X)<=0 via zero diffpair CRASH KeyError 0
+H(X,Y)<=0 via X+Y diffpair REJECTED NONZERO_CERT_RESIDUAL | certificate residual non-zero (1 terms)
+H(X,Y)<=0 via Y diffpair REJECTED NONZERO_CERT_RESIDUAL | certificate residual non-zero (1 terms)
+H(X,Y)<=0 via X-Y diffpair REJECTED NONZERO_CERT_RESIDUAL | certificate residual non-zero (1 terms)
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B - <<'EOF'
+import sys, traceback
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo")
+import tao_exact_operators_oracle as O
+from fractions import Fraction as F
+V=O.verify_shannon_certificate
+def run(label,*a):
+    try:
+        r=V(*a); print(label,"ACCEPTED",{k:r[k] for k in ("exponent","residual_count","copy_step_count")})
+    except O.TaoOperatorsError as e:
+        print(label,"REJECTED",e.code)
+    except Exception as e:
+        print(label,"CRASH",type(e).__name__,repr(e))
+        tb=traceback.extract_tb(sys.exc_info()[2])
+        print("   at", tb[-1].filename.split('/')[-1], tb[-1].lineno, tb[-1].line)
+
+run("zero atom, target it", [("Z0",(0,0)),("X",(1,0))], [], [], [], 1, [], [], "Z")
+run("zero atom + rhs", [("Z0",(0,0)),("X",(1,0))], [], [], [], 1, [(2,F(1))], [], "Z")
+run("zero atom as 2nd", [("X",(1,0)),("Z0",(0,0))], [], [], [], 1, [], [], "Z")
+run("zero diffpair", [("X",(1,0)),("Y",(0,1))], [((0,0),0,1)], [], [], 3, [], [], "Z")
+run("zero diffpair + eq", [("X",(1,0)),("Y",(0,1))], [((0,0),0,1)], [], [[3]], 1, [], [], "Z")
+run("zero diffpair + copy", [("X",(1,0)),("Y",(0,1))], [((0,0),0,1)], [(1,1,0,2)], [], 1, [(2,F(1))], [], "Z")
+# duplicate difference/zero vector via diff pair of equal atoms is impossible (unique atoms)
+EOF
+zero atom, target it CRASH KeyError KeyError(0)
+   at tao_exact_operators_oracle.py 575 while parent[x] != x:
+zero atom + rhs CRASH KeyError KeyError(0)
+   at tao_exact_operators_oracle.py 575 while parent[x] != x:
+zero atom as 2nd CRASH KeyError KeyError(0)
+   at tao_exact_operators_oracle.py 575 while parent[x] != x:
+zero diffpair CRASH KeyError KeyError(0)
+   at tao_exact_operators_oracle.py 575 while parent[x] != x:
+zero diffpair + eq CRASH KeyError KeyError(0)
+   at tao_exact_operators_oracle.py 575 while parent[x] != x:
+zero diffpair + copy CRASH KeyError KeyError(0)
+   at tao_exact_operators_oracle.py 575 while parent[x] != x:
+> build · deepseek-v4.1-flash
+I found a crash path. Let me fuzz the Shannon verifier systematically for uncaught exceptions.
+← Write /tmp/s29_verify/crash_fuzz.py
+Created file successfully: /tmp/s29_verify/crash_fuzz.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && time python3 -B crash_fuzz.py 2>&1 | head -80
+Command moved to the background (shell ID: sh_20a01da9b001TQDSWLgP5MjTgG).
+PID: 1799877
+Output is streaming to: /home/shahid/.local/share/opencode/shell/01b41d2fb6ca219f067e08d7a6579a52b6e56aea/sh_20a01da9b001TQDSWLgP5MjTgG.out
+
+The command did not finish within its timeout of 900 seconds and was moved to the background. Do not start another copy while it is running.
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B - <<'EOF'
+import sys
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo")
+import tao_exact_operators_oracle as O
+from fractions import Fraction as F
+V=O.verify_shannon_certificate
+xy=[("X",(1,0)),("Y",(0,1))]
+def run(label,*a):
+    try:
+        r=V(*a); print(label,"ACCEPTED",r)
+    except O.TaoOperatorsError as e:
+        print(label,"REJECTED",e.code,"|",e.detail)
+    except Exception as e:
+        print(label,"CRASH",type(e).__name__,e)
+
+# forge H(X,Y) <= 2 H(X) using a synthetic copy X~Y and submodularity
+run("FORGED H(X,Y)<=2H(X) via copy+eq+submod",
+    xy, [], [(1,1,0,2)], [[1,2]], 3, [(1,F(2))],
+    [("submod", F(1), (0,0,1))], "Z")
+# forge H(X,Y) <= H(X) variants
+run("try H(X,Y)<=H(X) via copy+eq+submod+mono",
+    xy, [], [(1,1,0,2)], [[1,2]], 3, [(1,F(1))],
+    [("submod", F(1), (0,0,1)), ("mono", F(1), (1,0))], "Z")
+run("try H(X)<=0 via copy X~0?",
+    xy, [], [(1,1,0,2)], [[1,2]], 1, [], [("mono",F(1),(2,1))], "Z")
+# reverse: H(Y)<=H(X)
+run("FORGED H(Y)<=H(X)",
+    xy, [], [(1,1,0,2)], [[1,2]], 2, [(1,F(1))], [], "Z")
+EOF
+FORGED H(X,Y)<=2H(X) via copy+eq+submod ACCEPTED {'ring': 'Z', 'cl_ring_equals_cl_Q': True, 'dual_row_count': 1, 'copy_step_count': 1, 'exponent': '2', 'rhs_weights': ['2'], 'residual_count': 0}
+try H(X,Y)<=H(X) via copy+eq+submod+mono REJECTED NONZERO_CERT_RESIDUAL | certificate residual non-zero (1 terms)
+try H(X)<=0 via copy X~0? REJECTED NONZERO_CERT_RESIDUAL | certificate residual non-zero (1 terms)
+FORGED H(Y)<=H(X) ACCEPTED {'ring': 'Z', 'cl_ring_equals_cl_Q': True, 'dual_row_count': 0, 'copy_step_count': 1, 'exponent': '1', 'rhs_weights': ['1'], 'residual_count': 0}
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B - <<'EOF'
+import sys
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo")
+import tao_exact_operators_oracle as O
+from fractions import Fraction as F
+V=O.verify_shannon_certificate
+xy=[("X",(1,0)),("Y",(0,1))]
+def run(label,*a):
+    try:
+        r=V(*a); print(label,"ACCEPTED",{k:r[k] for k in ("exponent","residual_count","copy_step_count","dual_row_count")})
+    except O.TaoOperatorsError as e:
+        print(label,"REJECTED",e.code,"|",e.detail)
+    except Exception as e:
+        print(label,"CRASH",type(e).__name__,e)
+
+# forged diff pair dv=X between (X,Y): cl(X) becomes {X,Y}
+run("FORGED H(X,Y)<=H(X) via dv=X diffpair", xy, [((1,0),0,1)], [], [], 3, [(1,F(1))], [], "Z")
+# forged diff pair dv=Y
+run("FORGED H(X,Y)<=H(Y) via dv=Y diffpair", xy, [((0,1),0,1)], [], [], 3, [(2,F(1))], [], "Z")
+# legit dv = X-Y should NOT make cl(X)=XY
+run("legit X-Y diffpair H(XY)<=H(X)", xy, [((1,-1),0,1)], [], [], 3, [(1,F(1))], [], "Z")
+# 3 atoms: dv=Z between X,Y where Z independent, then prove H(X)+H(Y)<=H(Z)?
+xyz=[("X",(1,0,0)),("Y",(0,1,0)),("Z",(0,0,1))]
+run("FORGED H(X)<=H(Z) via dv=Z diffpair", xyz, [((0,0,1),0,1)], [], [], 1, [(4,F(1))], [], "Z")
+EOF
+FORGED H(X,Y)<=H(X) via dv=X diffpair ACCEPTED {'exponent': '1', 'residual_count': 0, 'copy_step_count': 0, 'dual_row_count': 0}
+FORGED H(X,Y)<=H(Y) via dv=Y diffpair ACCEPTED {'exponent': '1', 'residual_count': 0, 'copy_step_count': 0, 'dual_row_count': 0}
+legit X-Y diffpair H(XY)<=H(X) REJECTED NONZERO_CERT_RESIDUAL | certificate residual non-zero (2 terms)
+FORGED H(X)<=H(Z) via dv=Z diffpair REJECTED NONZERO_CERT_RESIDUAL | certificate residual non-zero (2 terms)
+> build · deepseek-v4.1-flash
+This is a critical finding. Let me confirm the minimal counterexamples precisely and check whether the diff-pair semantics is the root cause.
+$ cd /tmp/s29_verify && python3 -B - <<'EOF'
+import sys
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo")
+import tao_exact_operators_oracle as O
+from fractions import Fraction as F
+V=O.verify_shannon_certificate
+xy=[("X",(1,0)),("Y",(0,1))]
+def run(label,*a):
+    try:
+        r=V(*a); print(label,"ACCEPTED",{k:r[k] for k in ("exponent","residual_count")})
+    except O.TaoOperatorsError as e: print(label,"REJECTED",e.code)
+    except Exception as e: print(label,"CRASH",type(e).__name__,e)
+
+# minimal forged diff-pair cert
+run("A1 H(X,Y)<=H(X) forged dv=X", xy, [((1,0),0,1)], [], [], 3, [(1,F(1))], [], "Z")
+# check that the actual difference dv=(1,-1) is rejected (so root cause = dv not validated)
+run("A1b same with dv=X-Y", xy, [((1,-1),0,1)], [], [], 3, [(1,F(1))], [], "Z")
+# copy-based H(X,Y)<=2H(X): with and without eq_group
+run("A2 H(X,Y)<=2H(X) copy+eq+submod", xy, [], [(1,1,0,2)], [[1,2]], 3, [(1,F(2))], [("submod",F(1),(0,0,1))], "Z")
+run("A2b same minus eq_group", xy, [], [(1,1,0,2)], [], 3, [(1,F(2))], [("submod",F(1),(0,0,1))], "Z")
+run("A2c same minus submod", xy, [], [(1,1,0,2)], [[1,2]], 3, [(1,F(2))], [], "Z")
+# also H(Y)<=H(X)
+run("A3 H(Y)<=H(X) copy+eq", xy, [], [(1,1,0,2)], [[1,2]], 2, [(1,F(1))], [], "Z")
+# and H(X)<=H(Y)
+run("A3b H(X)<=H(Y) copy+eq", xy, [], [(1,1,0,2)], [[1,2]], 1, [(2,F(1))], [], "Z")
+EOF
+A1 H(X,Y)<=H(X) forged dv=X ACCEPTED {'exponent': '1', 'residual_count': 0}
+A1b same with dv=X-Y REJECTED NONZERO_CERT_RESIDUAL
+A2 H(X,Y)<=2H(X) copy+eq+submod ACCEPTED {'exponent': '2', 'residual_count': 0}
+A2b same minus eq_group REJECTED NONZERO_CERT_RESIDUAL
+A2c same minus submod REJECTED NONZERO_CERT_RESIDUAL
+A3 H(Y)<=H(X) copy+eq ACCEPTED {'exponent': '1', 'residual_count': 0}
+A3b H(X)<=H(Y) copy+eq ACCEPTED {'exponent': '1', 'residual_count': 0}
+> build · deepseek-v4.1-flash
+$ tail -50 /home/shahid/.local/share/opencode/shell/01b41d2fb6ca219f067e08d7a6579a52b6e56aea/sh_20a01da9b001TQDSWLgP5MjTgG.out 2>/dev/null || echo "not ready"
+(no output)
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B - <<'EOF'
+import sys
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo")
+import tao_exact_operators_oracle as O
+def run(label,*a):
+    try:
+        r=O.verify_primal_7_4_polymatroid(*a); print(label,"OK",{k:r[k] for k in ("closed_set_count","mono_violations","submod_violations","valid_7_4_polymatroid")})
+    except O.TaoOperatorsError as e: print(label,"REJECTED",e.code)
+    except Exception as e: print(label,"CRASH",type(e).__name__,repr(e))
+v=[[1,0],[0,1],[1,1],[1,2]]
+run("primal zero dv", v, [([0,0],0,1)], 2, 12, [])
+run("primal zero atom", [[0,0],[1,0],[0,1],[1,1]], [], 2, 12, [])
+run("primal forged dv", v, [([1,0],0,1)], 2, 12, [])
+EOF
+primal zero dv OK {'closed_set_count': 2, 'mono_violations': 0, 'submod_violations': 0, 'valid_7_4_polymatroid': False}
+primal zero atom CRASH ZeroDivisionError ZeroDivisionError('Fraction(4, 0)')
+primal forged dv OK {'closed_set_count': 5, 'mono_violations': 0, 'submod_violations': 0, 'valid_7_4_polymatroid': False}
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && python3 -B - <<'EOF'
+import sys
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo")
+import tao_exact_operators_oracle as O
+v=[[1,0],[0,1],[1,1],[1,2]]
+for cap in (0,1,2,3,4,12):
+    try:
+        r=O.verify_primal_7_4_polymatroid(v, [], 2, cap, [])
+        print("cap",cap,"OK",r["closed_set_count"],r["primal_lower_bound"])
+    except Exception as e:
+        print("cap",cap,"CRASH",type(e).__name__,e)
+EOF
+cap 0 CRASH ZeroDivisionError Fraction(0, 0)
+cap 1 OK 6 1
+cap 2 OK 6 1
+cap 3 OK 6 1
+cap 4 OK 6 1
+cap 12 OK 6 2
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && grep -n "def find(x)\|while parent\[x\]\|empty_rep = find(0)\|ratio = Fraction\|primal_lower_bound\": \"7/4\|four_slope_2page_best_achieved\|clean_dv = \[require\|type(dv) is tuple\|def verify_shannon_certificate\|def verify_primal_7_4" tao_exact_operators_oracle.py
+367:def verify_shannon_certificate(
+411:        require_ok(type(dv) is tuple and len(dv) == dim, "INVALID_DIFF_PAIRS", "diff vector must have length dim")
+412:        clean_dv = [require_exact_int(c, "diff_coord") for c in dv]
+575:        while parent[x] != x:
+595:    empty_rep = find(0)
+861:def verify_primal_7_4_polymatroid(
+950:    ratio = Fraction(z0_val, rhs_vals[0])
+1086:                    "primal_lower_bound": "7/4",
+1118:        "four_slope_2page_best_achieved": "7/4",
+1572:    geom_step_ratio = Fraction(3, 1) / (Fraction(2, 1) ** ev2_haar.numerator)
+> build · deepseek-v4.1-flash
+$ sleep 20; cat /home/shahid/.local/share/opencode/shell/01b41d2fb6ca219f067e08d7a6579a52b6e56aea/sh_20a01da9b001TQDSWLgP5MjTgG.out 2>/dev/null | tail -60; echo "---alive?"; pgrep -f crash_fuzz.py >/dev/null && echo running || echo done
+---alive?
+running
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && grep -n "2H\|1, 2\|Fraction(2, 1)\|half\|1, 1, 0, 1\|false theorem" test_tao_exact_operators_r5.py | head -20; echo ---; sed -n '300,320p' test_tao_exact_operators_r5.py
+95:        _check(sep["y_in_Z_span_x_xplus2y"] is False and sep["y_in_Zhalf_span_x_xplus2y"] is True, "P1 Z vs Z[1/2]")
+96:        _check(sep["y_in_Zhalf_span_x_xplus3y"] is False and sep["y_in_Q_span_x_xplus3y"] is True, "P1 Z[1/2] vs Q")
+98:        _check([r["D_rational_complexity"] for r in p1["tao_rational_complexity"]] == [0, 1, 2, 1, 2, 3, 3, 4], "P1 D(R;s)")
+181:            oracle.solve_linear_fraction([[Fraction(0, 1), Fraction(2, 1)], [Fraction(3, 1), Fraction(1, 1)]], [Fraction(4, 1), Fraction(5, 1)])
+182:            == [Fraction(1, 1), Fraction(2, 1)],
+188:        _expect_err(lambda: oracle.solve_linear_fraction([[Fraction(1, 1)]], [Fraction(1, 1), Fraction(2, 1)]), "INVALID_MATRIX_DIM", "dim mismatch")
+189:        _expect_err(lambda: oracle.solve_linear_fraction([[Fraction(1, 1), Fraction(2, 1)]], [Fraction(1, 1)]), "INVALID_MATRIX_ROW", "non-square")
+192:            lambda: oracle.solve_linear_fraction([[Fraction(1, 1), Fraction(2, 1)], [Fraction(2, 1), Fraction(4, 1)]], [Fraction(1, 1), Fraction(2, 1)]),
+197:        _check(oracle.det_fraction([[Fraction(1, 1), Fraction(2, 1)], [Fraction(2, 1), Fraction(4, 1)]]) == Fraction(0, 1), "det singular")
+201:        _expect_err(lambda: oracle.det_fraction([[Fraction(1, 1), Fraction(2, 1)]]), "INVALID_MATRIX_ROW", "det rect")
+206:        _expect_err(lambda: oracle.row_hnf_exact([(1, 2)], 2), "INVALID_ROW_LEN", "hnf tuple row")
+256:        bad_rhs = [(1 << 0, Fraction(-1, 2))] + rhs_74[1:]
+282:        bad_mult[2] = ("submod", Fraction(1, 2), bad_mult[2][2])
+306:            "false theorem H(X,Y) <= 0 must fail",
+311:            "false theorem H(X,Y) <= H(X) must fail",
+317:            lambda: oracle.verify_shannon_certificate(m60_atoms, [], [(1, 2, 0, 4)], [], 1, [(1, Fraction(1, 1))], [], "Z"),
+327:            ("t", (1, 2, 0, 0)),
+341:            ("t", (1, 2, 0)),
+351:            lambda: oracle.verify_shannon_certificate(xy_atoms, [], [(3, 1, 2, 2)], [], 1, [], [], "Z"),
+405:        _expect_err(lambda: oracle.verify_shannon_certificate(xy_atoms, [], [], [(1, 2)], 1, [], [], "Z"), "INVALID_EQ_GROUP", "tuple eq_group")
+---
+
+        # R2 S29-BUG-01 + S29-DS-02 + S29-DS-04: false-theorem exploits, modularity, unique iso, eq_groups, & bounds
+        xy_atoms = [("X", (1, 0)), ("Y", (0, 1))]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(xy_atoms, [], [(3, 3, 0, 3)], [], 3, [], [("copy", Fraction(1, 1), 0)], "Z"),
+            "BROKEN_COPY_IDENTITY",
+            "false theorem H(X,Y) <= 0 must fail",
+        )
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(xy_atoms, [], [(3, 3, 1, 3)], [], 3, [(1, Fraction(1, 1))], [("copy", Fraction(1, 1), 0)], "Z"),
+            "BROKEN_COPY_IDENTITY",
+            "false theorem H(X,Y) <= H(X) must fail",
+        )
+        # Isolating witnesses for each independent copy-step invariant (M060, M064, M066):
+        # 1. M060: U not in cl(O) (unique iso b->c, disjoint cl(O)&cl(U')=={}, modular 2+0==1+1)
+        m60_atoms = [("a", (1, 0, 0)), ("b", (0, 1, 0)), ("c", (0, 0, 1))]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(m60_atoms, [], [(1, 2, 0, 4)], [], 1, [(1, Fraction(1, 1))], [], "Z"),
+            "BROKEN_COPY_IDENTITY",
+            "U not in cl(O) isolating witness",
+        )
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s29-r2-dsgo && sha256sum * | sort; echo "---"; ls -la
+2756f2a20c12b8e1e22d5bdae5eafec6ed2ae082f51f2229dd6b5ace224455c3  test_tao_exact_operators_r5.py
+a6388dd864237cd6e38d2bcb3522f8b727ab2cc99da729f94bce6288209fc951  tao_exact_operators_audit.py
+c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e  tao_exact_operators_certificate.json
+eca009e66310caf6a86f01070fa3f8a2ef8cc23fe196aaedc52a36189481467d  tao_exact_operators_oracle.py
+efd1351a690f7fad8fdad27b34c6638a115bb7f05c5587a92e2d63005b403782  TAO_EXACT_OPERATORS_REPORT.md
+---
+total 200
+drwxr-xr-x 1 shahid shahid   304 Nov 23 12:12 .
+drwx------ 1 shahid shahid    96 Nov 23 14:19 ..
+-rw-r--r-- 1 shahid shahid 21219 Nov 23 11:46 tao_exact_operators_audit.py
+-rw-r--r-- 1 shahid shahid  9137 Nov 23 12:12 tao_exact_operators_certificate.json
+-rw-r--r-- 1 shahid shahid 85614 Nov 23 12:12 tao_exact_operators_oracle.py
+-rw-r--r-- 1 shahid shahid 23092 Nov 23 13:03 TAO_EXACT_OPERATORS_REPORT.md
+-rw-r--r-- 1 shahid shahid 56905 Nov 23 12:12 test_tao_exact_operators_r5.py
+> build · deepseek-v4.1-flash
+$ cat /home/shahid/.local/share/opencode/shell/01b41d2fb6ca219f067e08d7a6579a52b6e56aea/sh_20a01da9b001TQDSWLgP5MjTgG.out 2>/dev/null | head -60; pgrep -f crash_fuzz.py >/dev/null && echo STILL_RUNNING || echo DONE
+STILL_RUNNING
+> build · deepseek-v4.1-flash
+$ ps -o pid,etime,pcpu,stat,cmd -p $(pgrep -f crash_fuzz.py | head -1) 2>/dev/null; pgrep -af crash_fuzz.py
+PID     ELAPSED %CPU STAT CMD
+1799877       19:13  0.0 S    /usr/bin/bash -c cd /tmp/s29_verify && time python3 -B crash_fuzz.py 2>&1 | head -80
+1799877 /usr/bin/bash -c cd /tmp/s29_verify && time python3 -B crash_fuzz.py 2>&1 | head -80
+1799882 python3 -B crash_fuzz.py
+> build · deepseek-v4.1-flash
+$ ps -o pid,etime,pcpu,stat,wchan:20,cmd -p 1799882 2>/dev/null
+PID     ELAPSED %CPU STAT WCHAN                CMD
+1799882       19:15  6.0 R    -                    python3 -B crash_fuzz.py
+> build · deepseek-v4.1-flash
+$ kill 1799882 2>/dev/null; sleep 1; pgrep -f crash_fuzz.py >/dev/null && echo still || echo stopped
+still
+> build · deepseek-v4.1-flash
+$ cd /tmp/s29_verify && timeout 100 python3 -B - <<'EOF'
+import sys, random, traceback, collections
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo")
+import tao_exact_operators_oracle as O
+from fractions import Fraction as F
+rng=random.Random(7); crash=collections.Counter(); ex={}
+for tr in range(400):
+    m=rng.randint(1,3); dim=rng.randint(1,3)
+    atoms=[]; used=set()
+    while len(atoms)<m:
+        v=tuple(rng.randint(-1,1) for _ in range(dim))
+        if v in used: continue
+        used.add(v); atoms.append(("a%d"%len(atoms),v))
+    dps=[(tuple(rng.randint(-1,1) for _ in range(dim)),rng.randrange(m),rng.randrange(m)) for _ in range(rng.randint(0,2))]
+    copies=[tuple(rng.randrange(1<<m) for _ in range(4)) for _ in range(rng.randint(0,2))]
+    eqs=[[rng.randrange(1<<m) for _ in range(rng.randint(1,3))] for _ in range(rng.randint(0,1))]
+    rhs=[(rng.randrange(1,1<<m),F(rng.randint(0,2),rng.randint(1,2))) for _ in range(rng.randint(0,2))]
+    duals=[]
+    for _ in range(rng.randint(0,3)):
+        k=rng.choice(["submod","mono","copy"])
+        mu=F(rng.randint(0,2),rng.randint(1,2))
+        if k=="submod": d=(rng.randrange(1<<m),rng.randrange(m),rng.randrange(m))
+        elif k=="mono": d=(rng.randrange(1<<m),rng.randrange(m))
+        else: d=rng.randrange(max(1,len(copies)))
+        duals.append((k,mu,d))
+    try: O.verify_shannon_certificate(atoms,dps,copies,eqs,rng.randrange(1,1<<m),rhs,duals,rng.choice(["Z","Z[1/2]","Q"]))
+    except O.TaoOperatorsError: pass
+    except Exception as e:
+        crash[(type(e).__name__,str(e)[:40])]+=1
+        ex.setdefault((type(e).__name__,str(e)[:40]), traceback.extract_tb(sys.exc_info()[2])[-1][:3])
+print("trials",400,"crash_classes",dict(crash))
+for k,v in ex.items(): print(k,"->",v)
+EOF
+trials 400 crash_classes {('KeyError', '0'): 78}
+('KeyError', '0') -> ('/home/shahid/.cache/aletheia-snaps/s29-r2-dsgo/tao_exact_operators_oracle.py', 575, 'find')
+> build · deepseek-v4.1-flash
+## VERDICT: **FALSIFIED** — S29-BUG-01 / DS-02 / DS-04 soundness is **not** closed
+
+The five-pillar mathematics, the shipped certificate, and Zone-B hardening all pass independent re-verification. But the primary R1 defect — `verify_shannon_certificate` rejecting false Shannon theorems — is still open: I have two minimal certificates that are **accepted** and prove explicitly-listed false theorems, plus a high-frequency uncaught-`KeyError` path.
+
+---
+
+### 1. What I independently re-verified (all PASS)
+
+Scripts (no artifact code for the math; only spec data imported): `/tmp/s29_verify/indep_lib.py`, `p1_shannon.py`, `p1_probe.py`, `p2.py`, `p3.py`, `p4.py`, `p5.py`, `defects.py`, `io_race.py`, `fuzz.py`, `compare_cert.py`.
+
+| Gate | Independent result |
+|---|---|
+| P1 Shannon | 11/6 over Z, 7/4 over Z[1/2], trivial 2: `3/3` & `2/2` unique copy isos, `70/70` & `270/270` eq_groups copy-implied, residual 0; 7/4 over Z fails `RING_CLOSURE`; ring separation 4/4; CR 2/−1 under 4 Möbius maps; complexity `[0,1,2,1,2,3,3,4]` |
+| P1 probe | P0 **100** closed sets, h(P0)=12, z0=7, rhs4=[4,4,4,4], 0 mono/0 submod; **8/8** glues tight; 5-D closed sets **506/512/782/762** (caps 14/14/13/13); 4 projection glues h₀(G)=12=h₀(P0) |
+| P2 | 49 smooth; kernel ok; 210→1; 180→`23/30` & `7925799930620659238/9872377837458467625`; 83/420; 229/420; f₁>f₂>f₃; subinv ≤1; 2ν₀>1>3ν₀ |
+| P3 | k=1..8 bijection; **350** compositions; cycles [[1,1]], [[-5,2],[-1,1]]; −17 cycle; mod9 exact π* (ratio 11, TV 5/18); mod27 (23285/799, 181409/524286); **128** odd residues → **255/128**; telescoping true; E=2, drift **3/4**; p₅₀₀=3571; Gilbreath all 1; 3 CHT witnesses |
+| P4 | 5 Singer sets perfect-Sidon (all N−1 residues once); 2-Golomb; Gowers lin/bent/cub exact; Ruzsa 125≤238, K=5/2, 28≤375/4 |
+| P5 | energy 0; Lyapunov 67621/53900 & 10379/200; DPTZ **9/9 + 16/16** + Schur; 4 ETP magmas exact |
+| Certificate | **53/53** fields match; canonical bytes; sha `c432dd86…`; digests self-consistent; **0** JSON floats |
+| Fuzz (differential) | 300 HNF/rank, **2700** ring-span, 120 primal instances → **0** mismatches |
+| 5-mode parity | cert sha `c432dd86…` ×5; `--check` sha `86a5e9c1…` ×5; suite **4/4** in 5 modes |
+| Zone-B | ~40 guard checks; 16-TB sparse → `FILE_TOO_LARGE` instantly; 16-thread write/hardlink → 0 corruption/0 temps; 520-iter `renameat2` race → **0 leaks, 0 clobbers, 0 temps** |
+| Hygiene | **0** AST floats, **0** bare asserts (3/3 files); stdlib only; no RNG; no `os.fsync`; no repo files touched |
+
+---
+
+### 2. Remaining defects (reproduced)
+
+**D1 — CRITICAL: false `H(X,Y) ≤ H(X)` accepted via a forged diff pair.**
+```python
+verify_shannon_certificate(
+    [("X",(1,0)),("Y",(0,1))], [((1,0),0,1)], [], [], 3, [(1,F(1))], [], "Z")
+# ACCEPTED, exponent "1", residual_count 0
+```
+`dv=(1,0)` is not `X−Y`; the closure nevertheless treats it as determining both X and Y. With the true difference `((1,-1),0,1)` the same theorem is rejected. Root cause: `diff_pairs` are type-checked but never validated as `dv == vec_xi − vec_yi` (`oracle.py:406-413`). This is exactly the audit's "H(X,Y) ≤ H(X)" false theorem.
+
+**D2 — CRITICAL: false `H(X,Y) ≤ 2H(X)` accepted via synthetic copy + eq_group.**
+```python
+xy=[("X",(1,0)),("Y",(0,1))]
+verify_shannon_certificate(xy, [], [(1,1,0,2)], [[1,2]], 3, [(1,F(2))],
+                           [("submod",F(1),(0,0,1))], "Z")
+# ACCEPTED, exponent "2", residual_count 0
+```
+The copy step `(O={X}, U={X}, G=∅, U'={Y})` passes intersection/rank/unique-iso checks, so `[[1,2]]` is "copy-proved"; the law union then cancels `H(X)−H(Y)`. Removing the eq_group or the submod row makes it fail. The same trick accepts both `H(X)≤H(Y)` and `H(Y)≤H(X)`. Root cause: no freshness/provenance condition preventing a copy target from being a conclusion atom. `test_tao_exact_operators_r5.py:308-312` only tests the copy step `(3,3,1,3)`, which fails the intersection test; there is **no** test for `H(X,Y)≤2H(X)` or `H(X)≤½H(X,Y)` at all.
+
+**D3 — fail-closed violation: uncaught `KeyError(0)`.**
+```python
+verify_shannon_certificate([("Z0",(0,0)),("X",(1,0))], [], [], [], 1, [], [], "Z")
+verify_shannon_certificate(xy, [((0,0),0,1)], [], [], 3, [], [], "Z")
+# KeyError(0) at oracle.py:575 (find), not TaoOperatorsError
+```
+Caused by the unchecked assumption `cl(∅)=∅`; 78/400 random small well-typed inputs hit it.
+
+**D4 — `verify_primal_7_4_polymatroid` uncaught `ZeroDivisionError`.**
+```python
+verify_primal_7_4_polymatroid([[1,0],[0,1],[1,1],[1,2]], [], 2, 0, [])
+# ZeroDivisionError at oracle.py:950: ratio = Fraction(z0_val, rhs_vals[0])
+```
+`cap` is unvalidated; `cap=0` or a zero atom makes `rhs_vals[0]=0`. Not used by the shipped probe (cap 12–14), but it is an exported helper advertised as fail-closed.
+
+**D5 — minor claim deviation (S29-DS-01).** Tightness is live and gated (`all_verified` includes `all_glues_tight_at_7_4` and glues==8), but "0 hardcoded literals" is false: `oracle.py:1086` hardcodes `"primal_lower_bound": "7/4"` for G5–G8 and `oracle.py:1118` hardcodes `"four_slope_2page_best_achieved": "7/4"`. Also the **100** closed-set count itself is not in `all_verified` (P0 validity is gated indirectly via the projection glues; the count is only asserted in tests). Fragile if the fixture changes.
+
+**D6 — unverifiable.** The report's `aletheia` mutation (`146/146`), SWAP/SUBCOND (`153/153`), fuzzer (`41/41`) and audit-check receipts cannot be reproduced here (`aletheia` not installed).
+
+---
+
+### 3. Bottom line
+
+- **Five-pillar mathematics and the shipped certificate: VERIFIED** (independently recomputed, no discrepancy).
+- **R1 Shannon-certificate soundness gate: FALSIFIED** — two listed false theorems (`H(X,Y)≤H(X)`, `H(X,Y)≤2H(X)`) are accepted, the eq_group provenance defense is bypassable, and crafted well-typed inputs crash with raw `KeyError`/`ZeroDivisionError`.
+- The 4/4 test suite and 5-mode determinism are genuine, but the suite has no coverage for forged diff pairs, synthetic-copy eq_groups, zero atoms/diff vectors, or `cap=0`; passing it is not evidence that S29-BUG-01/DS-02/DS-04 are closed.

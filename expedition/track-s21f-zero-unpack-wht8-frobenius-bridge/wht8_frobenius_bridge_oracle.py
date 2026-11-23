@@ -27,6 +27,7 @@ from typing import Any
 
 MAX_JSON_DEPTH = 64
 MAX_JSON_BYTES = 2_000_000
+HARD_MAX_BYTES_CAP = 64 * 1024 * 1024
 MAX_INT_BITS = 2048
 MAX_INT_DIGITS = 620
 MAX_BITSTREAM_BYTES = 2_000_000
@@ -123,21 +124,35 @@ def fmt_q(q: Fraction) -> str:
 
 def validate_json_value(obj: Any, *, max_depth: int = MAX_JSON_DEPTH) -> None:
     limit = require_int(max_depth, "max_depth", lo=1, hi=128)
-    stack: list[tuple[Any, int]] = [(obj, 0)]
+    stack: list[tuple[Any, int, bool]] = [(obj, 0, False)]
+    active_ids: set[int] = set()
     while stack:
-        cur, depth = stack.pop()
+        cur, depth, leaving = stack.pop()
+        if leaving:
+            active_ids.discard(id(cur))
+            continue
         if depth > limit:
             raise Wht8BridgeError("MAX_DEPTH_EXCEEDED", f"JSON nesting exceeds {limit}")
         t = type(cur)
         if t is dict:
+            cid = id(cur)
+            if cid in active_ids:
+                raise Wht8BridgeError("JSON_CYCLE", "cyclic dict forbidden")
+            active_ids.add(cid)
+            stack.append((cur, depth, True))
             for k, v in cur.items():
                 if type(k) is not str:
                     raise Wht8BridgeError("NON_STR_KEY", "JSON keys must be strict str")
                 _require_valid_utf8_str(k, "json_key")
-                stack.append((v, depth + 1))
+                stack.append((v, depth + 1, False))
         elif t is list:
+            cid = id(cur)
+            if cid in active_ids:
+                raise Wht8BridgeError("JSON_CYCLE", "cyclic list forbidden")
+            active_ids.add(cid)
+            stack.append((cur, depth, True))
             for item in cur:
-                stack.append((item, depth + 1))
+                stack.append((item, depth + 1, False))
         elif t is int:
             blen = cur.bit_length()
             if blen > MAX_INT_BITS:
@@ -584,7 +599,7 @@ def bareiss_is_psd(mat: list[list[int]]) -> bool:
             d = a[i][i]
             if d < 0:
                 return False
-            if d > 0 and piv_idx is None:
+            if d > 0:
                 piv_idx = i
         if piv_idx is None:
             for i in range(k, n):
@@ -636,6 +651,8 @@ def pack_e8had_adapter(
         raise Wht8BridgeError("INVALID_PACK_INPUT", "pack inputs must be strict lists")
     if len(b_indices) != rank or len(a_scales) != rank or len(a_indices) != rank:
         raise Wht8BridgeError("RANK_MISMATCH", "B and A scale/index arrays must match rank")
+    if type(b_scales[0]) is not list or type(a_scales[0]) is not list:
+        raise Wht8BridgeError("INVALID_ROW", "pack rows must be strict lists")
     d_out_blocks = require_int(len(b_scales[0]), "d_out_blocks", lo=1, hi=MAX_BLOCKS_PER_VEC)
     d_in_blocks = require_int(len(a_scales[0]), "d_in_blocks", lo=1, hi=MAX_BLOCKS_PER_VEC)
     q_s = require_int(scale_exp2, "scale_exp2", lo=0, hi=MAX_SCALE_EXP2)
@@ -897,12 +914,8 @@ def verify_packed_e8had_stage2(raw_bytes: bytes, cert: dict[str, Any], *, force_
             "exact_ba_frob_sq_q": fmt_q(Fraction(exact_frob_int, 1 << scale_shift)),
         }
 
-    # Sound Tier-1 fast-accept for rank >= 2 whenever zero-unpack upper bound clears BOTH certified bounds
-    if (
-        not force_exact_tier2
-        and (zero_unpack_ub_int << exp2) <= (frob_s << scale_shift)
-        and (zero_unpack_ub_int << exp2) <= (spec_s << scale_shift)
-    ):
+    # Sound Tier-1 fast-accept for rank >= 2 whenever zero-unpack upper bound clears spec_s (hence frob_s >= spec_s)
+    if not force_exact_tier2 and (zero_unpack_ub_int << exp2) <= (spec_s << scale_shift):
         return {
             "admitted": True,
             "tier_used": "TIER1_ZERO_UNPACK_FAST_ACCEPT",

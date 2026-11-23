@@ -856,23 +856,21 @@ def prove_no_mondrian_tiling_below(n: int, max_defect: int) -> tuple[bool, int]:
                 lst.sort(key=lambda t: -t[2])
                 cands_at[(r, c)] = lst
 
-        stack: list[tuple[int, frozenset[tuple[int, int]], bool]] = [(0, frozenset(), False)]
+        stack: list[tuple[int, frozenset[tuple[int, int]]]] = [(0, frozenset())]
         while stack:
-            grid_mask, used_shapes, has_lo = stack.pop()
+            grid_mask, used_shapes = stack.pop()
             nodes += 1
             if grid_mask == full_mask:
-                if has_lo:
-                    return False, nodes
-                continue
+                return False, nodes
             if (n * n) - grid_mask.bit_count() < lo:
                 continue
             empty = (~grid_mask) & full_mask
             idx = (empty & -empty).bit_length() - 1
             r_cur, c_cur = divmod(idx, n)
-            for _h, _w, a_val, sh, rm in cands_at[(r_cur, c_cur)]:
+            for _h, _w, _a_val, sh, rm in cands_at[(r_cur, c_cur)]:
                 if sh not in used_shapes:
                     if (grid_mask & rm) == 0:
-                        stack.append((grid_mask | rm, used_shapes | {sh}, has_lo or (a_val == lo)))
+                        stack.append((grid_mask | rm, used_shapes | {sh}))
     return True, nodes
 
 
@@ -1199,16 +1197,28 @@ def certify_pillar6_lewitt() -> dict[str, Any]:
                     valid_masks.append(mask)
 
     def _enumerate_orbits(perms: Sequence[tuple[int, ...]]) -> tuple[int, dict[str, int], int]:
+        split_tables = [
+            (
+                tuple(_apply_edge_perm(b, p) for b in range(64)),
+                tuple(_apply_edge_perm(b << 6, p) for b in range(64)),
+            )
+            for p in perms
+        ]
         by_k: dict[int, int] = {}
         seen_m: set[int] = set()
         for m in valid_masks:
             if m in seen_m:
                 continue
-            orb = {_apply_edge_perm(m, p) for p in perms}
+            m_lo = m & 63
+            m_hi = m >> 6
+            orb = {lo_t[m_lo] | hi_t[m_hi] for lo_t, hi_t in split_tables}
             seen_m |= orb
             k = m.bit_count()
             by_k[k] = by_k.get(k, 0) + 1
-        burnside_fix_sum = sum(sum(1 for m in valid_masks if _apply_edge_perm(m, p) == m) for p in perms)
+        burnside_fix_sum = sum(
+            sum(1 for m in valid_masks if (lo_t[m & 63] | hi_t[m >> 6]) == m)
+            for lo_t, hi_t in split_tables
+        )
         return sum(by_k.values()), {str(k): by_k[k] for k in sorted(by_k)}, burnside_fix_sum
 
     tot_o, by_k_o, burn_o = _enumerate_orbits(o_perms)

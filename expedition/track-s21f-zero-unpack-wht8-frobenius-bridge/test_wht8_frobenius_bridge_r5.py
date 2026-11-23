@@ -9,15 +9,20 @@ Pure stdlib, zero bare `assert`s (`-O`-safe), zero floats on trust paths,
 from __future__ import annotations
 
 from contextlib import redirect_stderr, redirect_stdout
+import copy
+import ctypes
 from fractions import Fraction
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import stat
 import struct
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -28,12 +33,19 @@ if str(_HERE) not in sys.path:
 import wht8_frobenius_bridge_audit as audit  # noqa: E402
 import wht8_frobenius_bridge_oracle as oracle  # noqa: E402
 
+# Runtime float constructed without AST float literal or float() call
+_RUNTIME_FLOAT = json.loads("1.5")
+
 
 class _IntSub(int):
     pass
 
 
 class _DictSub(dict):
+    pass
+
+
+class _ListSub(list):
     pass
 
 
@@ -80,8 +92,8 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
         self.assertEqual(oracle.unrank_e8(0, e8_t), (0, 0, 0, 0, 0, 0, 0, 0))
         self.assertEqual(oracle.rank_e8((0, 0, 0, 0, 0, 0, 0, 0), e8_t), 0)
 
-        # Invalid apply_h8_butterfly inputs
-        for bad_v in (123, (1, 2), [True] + [0] * 7):
+        # Invalid apply_h8_butterfly inputs (including _ListSub of length 8 killing SUBCOND_DEL)
+        for bad_v in (123, (1, 2), _ListSub([0] * 8), [True] + [0] * 7):
             with self.assertRaises(oracle.Wht8BridgeError):
                 oracle.apply_h8_butterfly(bad_v)  # type: ignore[arg-type]
 
@@ -103,6 +115,7 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
         # Validation rejections for validate_doubled_e8, rank_e8_4, shell_from_index
         for bad_z, code in (
             (123, "INVALID_E8_VEC"),
+            (_ListSub([0] * 8), "INVALID_E8_VEC"),
             ((0, 0), "INVALID_E8_VEC"),
             ((1, 2, 0, 0, 0, 0, 0, 0), "INVALID_E8_COSET"),
             ((2, 0, 0, 0, 0, 0, 0, 0), "INVALID_E8_PARITY"),
@@ -115,6 +128,7 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
 
         for bad_q4, code in (
             (123, "INVALID_E8_4_BLOCK"),
+            (_ListSub([z0, z0, z0, z0]), "INVALID_E8_4_BLOCK"),
             ((z0, z0, z0), "INVALID_E8_4_BLOCK"),
             ((z2, z2, z1, z0), "E8_4_SHELL_EXCEEDED"),
         ):
@@ -173,6 +187,7 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
             ("not_mat", "INVALID_MATRIX"),
             ((), "INVALID_MATRIX"),
             ([[1, 2]], "INVALID_MATRIX"),
+            ([(1,)], "INVALID_MATRIX"),
             (["bad"], "INVALID_MATRIX"),
             ([[1, 2], [3, 1]], "NON_SYMMETRIC_MATRIX"),
         ):
@@ -180,19 +195,24 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
                 oracle.bareiss_is_psd(bad_m)  # type: ignore[arg-type]
             self.assertEqual(ctx_m.exception.code, code)
 
-        # pack_e8had_adapter validation boundaries
+        # pack_e8had_adapter validation boundaries (incl. S21F-BUG-03 b_scales=[1]/a_scales=[1]/[None])
         for bad_kw, code in (
             (dict(b_scales=[[1]], b_indices=[[0]], a_scales=[[1]], a_indices=[[0]], scale_exp2=0, max_shell=2, alpha_num=1, superblock_e8_4=1), "INVALID_FLAG"),
             (dict(b_scales=[], b_indices=[], a_scales=[], a_indices=[], scale_exp2=0, max_shell=2, alpha_num=1), "INVALID_RANK"),
+            (dict(b_scales=([1],), b_indices=[[0]], a_scales=[[1]], a_indices=[[0]], scale_exp2=0, max_shell=2, alpha_num=1), "INVALID_RANK"),
             (dict(b_scales=[[1]], b_indices=(), a_scales=[[1]], a_indices=[[0]], scale_exp2=0, max_shell=2, alpha_num=1), "INVALID_PACK_INPUT"),
             (dict(b_scales=[[1]], b_indices=[[0]], a_scales=(), a_indices=[[0]], scale_exp2=0, max_shell=2, alpha_num=1), "INVALID_PACK_INPUT"),
             (dict(b_scales=[[1]], b_indices=[[0]], a_scales=[[1]], a_indices=(), scale_exp2=0, max_shell=2, alpha_num=1), "INVALID_PACK_INPUT"),
             (dict(b_scales=[[1]], b_indices=[[0], [0]], a_scales=[[1]], a_indices=[[0]], scale_exp2=0, max_shell=2, alpha_num=1), "RANK_MISMATCH"),
             (dict(b_scales=[[1]], b_indices=[[0]], a_scales=[[1], [1]], a_indices=[[0]], scale_exp2=0, max_shell=2, alpha_num=1), "RANK_MISMATCH"),
             (dict(b_scales=[[1]], b_indices=[[0]], a_scales=[[1]], a_indices=[[0], [0]], scale_exp2=0, max_shell=2, alpha_num=1), "RANK_MISMATCH"),
+            (dict(b_scales=[1], b_indices=[[0]], a_scales=[[1]], a_indices=[[0]], scale_exp2=0, max_shell=2, alpha_num=1), "INVALID_ROW"),
+            (dict(b_scales=[[1]], b_indices=[[0]], a_scales=[1], a_indices=[[0]], scale_exp2=0, max_shell=2, alpha_num=1), "INVALID_ROW"),
+            (dict(b_scales=[None], b_indices=[[0]], a_scales=[[1]], a_indices=[[0]], scale_exp2=0, max_shell=2, alpha_num=1), "INVALID_ROW"),
             (dict(b_scales=[(1,)], b_indices=[[0]], a_scales=[[1]], a_indices=[[0]], scale_exp2=0, max_shell=2, alpha_num=1), "INVALID_ROW"),
+            (dict(b_scales=[[1], (1,)], b_indices=[[0], [0]], a_scales=[[1], [1]], a_indices=[[0], [0]], scale_exp2=0, max_shell=2, alpha_num=2), "INVALID_ROW"),
             (dict(b_scales=[[1]], b_indices=[(0,)], a_scales=[[1]], a_indices=[[0]], scale_exp2=0, max_shell=2, alpha_num=1), "INVALID_ROW"),
-            (dict(b_scales=[[1], [1, 1]], b_indices=[[0], [0, 0]], a_scales=[[1], [1]], a_indices=[[0], [0]], scale_exp2=0, max_shell=2, alpha_num=1), "BLOCK_COUNT_MISMATCH"),
+            (dict(b_scales=[[1], [1, 1]], b_indices=[[0], [0]], a_scales=[[1], [1]], a_indices=[[0], [0]], scale_exp2=0, max_shell=2, alpha_num=1), "BLOCK_COUNT_MISMATCH"),
             (dict(b_scales=[[1]], b_indices=[[0, 0]], a_scales=[[1]], a_indices=[[0]], scale_exp2=0, max_shell=2, alpha_num=1), "BLOCK_COUNT_MISMATCH"),
         ):
             with self.assertRaises(oracle.Wht8BridgeError) as ctx_pk:
@@ -234,6 +254,7 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
             (_hdr(sb=0), "INVALID_RECORD_WIDTH"),
             (_hdr(sb=9), "INVALID_RECORD_WIDTH"),
             (_hdr(an=1, ad=0), "NON_UNIT_ALPHA_SCALE"),
+            (_hdr(an=0, ad=0), "NON_UNIT_ALPHA_SCALE"),
             (_hdr(an=2, ad=1), "NON_UNIT_ALPHA_SCALE"),
             (_hdr(extra=b"\x00" * 5), "BITSTREAM_LENGTH_MISMATCH"),
             (_hdr(extra=b"\x00" * 7), "BITSTREAM_LENGTH_MISMATCH"),
@@ -391,6 +412,16 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
         deep1500: object = 0
         for _ in range(1500):
             deep1500 = [deep1500]
+        cyc_d: dict = {}
+        cyc_d["self"] = cyc_d
+        cyc_l: list = []
+        cyc_l.append(cyc_l)
+        for cyc_obj in (cyc_d, cyc_l):
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_cyc:
+                oracle.validate_json_value(cyc_obj)
+            self.assertEqual(ctx_cyc.exception.code, "JSON_CYCLE")
+        shared = {"x": 1}
+        oracle.validate_json_value({"a": shared, "b": shared})
         for bad_val in (
             d65,
             deep1500,
@@ -405,8 +436,11 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
         ):
             with self.assertRaises(oracle.Wht8BridgeError):
                 oracle.validate_json_value(bad_val)
+        with self.assertRaises(oracle.Wht8BridgeError) as ctx_4300:
+            oracle.canonical_json_bytes({"x": 10**4300})
+        self.assertEqual(ctx_4300.exception.code, "INT_BIT_LIMIT")
         with self.assertRaises(oracle.Wht8BridgeError) as ctx_flt:
-            oracle.validate_json_value({"x": 1.5})
+            oracle.validate_json_value({"x": _RUNTIME_FLOAT})
         self.assertEqual(ctx_flt.exception.code, "FLOAT_FORBIDDEN")
 
         self.assertEqual(oracle._parse_capped_int_token("-42"), -42)
@@ -449,55 +483,169 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
             with self.assertRaises(oracle.Wht8BridgeError):
                 oracle.parse_strict_json_text(bad_txt)  # type: ignore[arg-type]
 
-    def test_04_auditor_symlink_pwd_and_cli_gates(self) -> None:
+    def _resign(self, cert: dict) -> dict:
+        c = copy.deepcopy(cert)
+        p_sha = oracle.canonical_sha256(c["payload"])
+        c["payload_sha256"] = p_sha
+        body = {"schema": c["schema"], "payload_sha256": p_sha, "payload": c["payload"]}
+        c["certificate_sha256"] = oracle.canonical_sha256(body)
+        return c
+
+    def test_04_auditor_symlink_pwd_secondary_and_cli_gates(self) -> None:
         cert_path = _HERE / "wht8_frobenius_bridge_certificate.json"
         res = audit.verify_certificate_file(cert_path)
         self.assertTrue(res["valid"])
+        self.assertTrue(res["secondary_audit"]["secondary_audit_passed"])
         self.assertEqual(res["payload_sha256"], self.cert["payload_sha256"])
         self.assertEqual(res["certificate_sha256"], self.cert["certificate_sha256"])
 
         good_copy = json.loads(oracle.canonical_json_bytes(self.cert).decode("ascii"))
-        forged_payload = {"forged": 1}
-        fp_sha = oracle.canonical_sha256(forged_payload)
-        forged_body = {"schema": good_copy["schema"], "payload_sha256": fp_sha, "payload": forged_payload}
-        forged_cert = {
-            "schema": good_copy["schema"],
-            "payload_sha256": fp_sha,
-            "certificate_sha256": oracle.canonical_sha256(forged_body),
-            "payload": forged_payload,
-        }
-        for bad_cert, want_code in (
-            ([], "INVALID_CERT_TYPE"),
-            ({k: v for k, v in good_copy.items() if k != "schema"}, "INVALID_CERT_KEYS"),
-            (dict(good_copy, schema=123), "INVALID_SCHEMA"),
-            (dict(good_copy, schema=_StrSub(good_copy["schema"])), "INVALID_SCHEMA"),
-            (dict(good_copy, schema="wrong.schema"), "INVALID_SCHEMA"),
-            (dict(good_copy, payload=[1, 2]), "INVALID_PAYLOAD_TYPE"),
-            (dict(good_copy, payload_sha256="0" * 64), "PAYLOAD_SHA_MISMATCH"),
-            (dict(good_copy, certificate_sha256="0" * 64), "CERT_SHA_MISMATCH"),
-            (forged_cert, "RECOMPUTE_PAYLOAD_MISMATCH"),
+        self.assertTrue(audit.verify_certificate_dict(good_copy, full_replay=False)["valid"])
+        with self.assertRaises(oracle.Wht8BridgeError) as ctx_frb:
+            audit.verify_certificate_dict(good_copy, full_replay=1)  # type: ignore[arg-type]
+        self.assertEqual(ctx_frb.exception.code, "INVALID_BOOL_TYPE")
+
+        forged_hollow = self._resign(dict(good_copy, payload={"forged": 1}))
+        bad_meta = copy.deepcopy(good_copy)
+        bad_meta["payload"]["track"] = "WRONG"
+        bad_thm = copy.deepcopy(good_copy)
+        bad_thm["payload"]["theorem1_wht8_isometry"] = []
+        bool_int = copy.deepcopy(good_copy)
+        bool_int["payload"]["theorem1_wht8_isometry"]["exact_norm_scale_factor"] = True
+        bool_list = copy.deepcopy(good_copy)
+        bool_list["payload"]["theorem2_eisenstein_shell_identities"]["e8_shell_counts_m0_to_m8"][0] = True
+        altered_struct = copy.deepcopy(good_copy)
+        altered_struct["payload"]["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank1_honest_tier1"]["adapter_sha256"] = "0" * 64
+
+        for bad_cert, want_code, fr in (
+            ([], "INVALID_CERT_TYPE", False),
+            ({k: v for k, v in good_copy.items() if k != "schema"}, "INVALID_CERT_KEYS", False),
+            (dict(good_copy, schema=123), "INVALID_SCHEMA", False),
+            (dict(good_copy, schema=_StrSub(good_copy["schema"])), "UNSUPPORTED_JSON_TYPE", False),
+            (dict(good_copy, schema="wrong.schema"), "INVALID_SCHEMA", False),
+            (dict(good_copy, payload=[1, 2]), "INVALID_PAYLOAD_TYPE", False),
+            (dict(good_copy, payload_sha256="0" * 64), "PAYLOAD_SHA_MISMATCH", False),
+            (dict(good_copy, certificate_sha256="0" * 64), "CERT_SHA_MISMATCH", False),
+            (forged_hollow, "INVALID_PAYLOAD_KEYS", False),
+            (self._resign(bad_meta), "INVALID_PAYLOAD_META", False),
+            (self._resign(bad_thm), "INVALID_THEOREM_TYPE", False),
+            (self._resign(bool_int), "BOOL_IN_NON_BOOL_FIELD", False),
+            (self._resign(bool_list), "BOOL_IN_LIST", False),
+            (self._resign(altered_struct), "RECOMPUTE_PAYLOAD_MISMATCH", True),
         ):
             with self.assertRaises(oracle.Wht8BridgeError) as ctx_c:
-                audit.verify_certificate_dict(bad_cert)
+                audit.verify_certificate_dict(bad_cert, full_replay=fr)
             self.assertEqual(ctx_c.exception.code, want_code)
+
+        # Exhaustive secondary_audit_payload tamper matrix (schema-safe + bool-for-int!)
+        base_p = good_copy["payload"]
+        self.assertTrue(audit.secondary_audit_payload(base_p)["secondary_audit_passed"])
+        for bad_sp, want_code in (
+            ([], "INVALID_PAYLOAD_TYPE"),
+            ({}, "AUDIT_SCHEMA_ERROR"),
+            ({"theorem1_wht8_isometry": None}, "AUDIT_SCHEMA_ERROR"),
+        ):
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_sp:
+                audit.secondary_audit_payload(bad_sp)
+            self.assertEqual(ctx_sp.exception.code, want_code)
+
+        def _sec_tamper(code: str, fn) -> None:
+            p = copy.deepcopy(base_p)
+            fn(p)
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_t:
+                audit.secondary_audit_payload(p)
+            self.assertEqual(ctx_t.exception.code, code)
+
+        _sec_tamper("AUDIT_T1_ISOMETRY", lambda p: p["theorem1_wht8_isometry"].__setitem__("h8_symmetric", False))
+        _sec_tamper("INVALID_INT_TYPE", lambda p: p["theorem1_wht8_isometry"].__setitem__("exact_norm_scale_factor", True))
+        _sec_tamper("AUDIT_T2_EISENSTEIN", lambda p: p["theorem2_eisenstein_shell_identities"].__setitem__("e8_4_88bit_max_shell", 47))
+        _sec_tamper("AUDIT_T2_EISENSTEIN", lambda p: p["theorem2_eisenstein_shell_identities"].__setitem__("e8_4_88bit_codebook_size", "0"))
+        _sec_tamper("INVALID_INT_TYPE", lambda p: p["theorem2_eisenstein_shell_identities"]["e8_shell_counts_m0_to_m8"].__setitem__(0, True))
+        _sec_tamper("AUDIT_T2_OPS", lambda p: p["theorem2_eisenstein_shell_identities"]["op_count_per_32w_superblock"].__setitem__("zero_unpack_88bit_ops", 8))
+        _sec_tamper("AUDIT_T34_RANK1", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank1_honest_tier1"].__setitem__("coordinates_unranked", 1))
+        _sec_tamper("AUDIT_T34_RANK1", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank1_honest_tier1"].__setitem__("admitted", False))
+        _sec_tamper("INVALID_DIGEST_LEN", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank1_honest_tier1"].__setitem__("adapter_sha256", "not_hex"))
+        _sec_tamper("AUDIT_T34_RANK2", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank2_tight_tier2"].__setitem__("wht8_butterflies_run", 1))
+        _sec_tamper("AUDIT_T34_RANK2", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank2_tight_tier2"].__setitem__("adapter_sha256", "0" * 64))
+        _sec_tamper("AUDIT_T34_RANK2", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"].__setitem__("rank2_exact_singular_values_sq_q", []))
+        _sec_tamper("AUDIT_T34_SUPERBLOCK", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["e8_4_superblock_tier1"].__setitem__("exact_ba_frob_sq_q", "2"))
+        _sec_tamper("AUDIT_T34_SUPERBLOCK", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["e8_4_superblock_tier1"].__setitem__("admitted", False))
+        _sec_tamper("AUDIT_T5_ATTACKS", lambda p: p["theorem5_cross_org_attack_closures"]["shell_index_bump_m1_to_m3"].__setitem__("blocked", False))
+        _sec_tamper("AUDIT_T5_ATTACKS", lambda p: p["theorem5_cross_org_attack_closures"]["wd40_05_radix_scale_exp2_relabel_32_to_48"].__setitem__("rejection_code", "FAKE"))
+
+        # Re-signed full_replay=False contradiction tampers must fail closed
+        for want_c, mutate_fn in (
+            ("AUDIT_T2_EISENSTEIN", lambda p: p["theorem2_eisenstein_shell_identities"].__setitem__("e8_4_136bit_codebook_size", "0")),
+            ("AUDIT_T34_RANK1", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank1_honest_tier1"].__setitem__("admitted", False)),
+            ("AUDIT_T34_RANK2", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"].__setitem__("rank2_exact_singular_values_sq_q", [])),
+            ("AUDIT_T5_ATTACKS", lambda p: p["theorem5_cross_org_attack_closures"]["rank2_bareiss_1ulp_spectral_understatement"].__setitem__("rejection_code", "FAKE")),
+        ):
+            tc = copy.deepcopy(good_copy)
+            mutate_fn(tc["payload"])
+            tc["payload_sha256"] = oracle.canonical_sha256(tc["payload"])
+            tc["certificate_sha256"] = oracle.canonical_sha256(
+                {"schema": tc["schema"], "payload_sha256": tc["payload_sha256"], "payload": tc["payload"]}
+            )
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_fr:
+                audit.verify_certificate_dict(tc, full_replay=False)
+            self.assertEqual(ctx_fr.exception.code, want_c)
 
         for bad_p in ("not_a_path", _EvilPath("c.json"), Path("bad" + chr(0xD800)), Path("bad\x00path")):
             with self.assertRaises(oracle.Wht8BridgeError):
                 audit.require_no_symlink_path(bad_p)  # type: ignore[arg-type]
+        for dir_p in (Path("/"), Path("."), Path("..")):
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_dp:
+                audit.require_no_symlink_path(dir_p)
+            self.assertEqual(ctx_dp.exception.code, "NON_REGULAR_FILE")
+
+        with self.assertRaises(oracle.Wht8BridgeError) as ctx_mb:
+            audit.read_regular_bytes_capped(cert_path, max_bytes=1 << 100)
+        self.assertEqual(ctx_mb.exception.code, "INT_ABOVE_MAX")
+        with self.assertRaises(oracle.Wht8BridgeError) as ctx_mb2:
+            audit.read_regular_bytes_capped(cert_path, max_bytes=oracle.HARD_MAX_BYTES_CAP + 1)
+        self.assertEqual(ctx_mb2.exception.code, "INT_ABOVE_MAX")
+        with self.assertRaises(oracle.Wht8BridgeError) as ctx_nb:
+            audit.write_regular_file_bytes(Path("/tmp/unused_s21f"), "not_bytes")  # type: ignore[arg-type]
+        self.assertEqual(ctx_nb.exception.code, "INVALID_WRITE_DATA")
+
+        # S21F-BUG-01 live /proc/kallsyms st_size==0 streaming cap check (when present)
+        kallsyms = Path("/proc/kallsyms")
+        if kallsyms.exists():
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_ks:
+                audit.read_regular_bytes_capped(kallsyms, max_bytes=1024)
+            self.assertIn(ctx_ks.exception.code, ("FILE_TOO_LARGE", "FILE_READ_ERROR", "NON_REGULAR_FILE"))
 
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             real_dir = tmp / "real"
-            real_dir.mkdir()
+            real_dir.mkdir(mode=0o700)
             real_sub = real_dir / "sub"
-            real_sub.mkdir()
+            real_sub.mkdir(mode=0o700)
             other_dir = tmp / "other"
-            other_dir.mkdir()
+            other_dir.mkdir(mode=0o700)
             real_file = real_dir / "c.json"
             real_file.write_bytes(oracle.canonical_json_bytes(self.cert))
             sub_file = real_sub / "c.json"
             sub_file.write_bytes(oracle.canonical_json_bytes(self.cert))
             self.assertTrue(audit.verify_certificate_file(real_file)["valid"])
+            audit.require_no_symlink_path(real_file)
+            audit.require_no_symlink_path(real_dir / "nonexistent.json")
+
+            # S21F-BUG-02 chmod 000 fail-closed check (no PermissionError traceback!)
+            if os.geteuid() != 0:
+                unreadable = real_dir / "chmod000.json"
+                unreadable.write_bytes(oracle.canonical_json_bytes(self.cert) + b"\n")
+                os.chmod(unreadable, 0o000)
+                try:
+                    with self.assertRaises(oracle.Wht8BridgeError) as ctx_perm:
+                        audit.verify_certificate_file(unreadable)
+                    self.assertEqual(ctx_perm.exception.code, "FILE_READ_ERROR")
+                    err_p = io.StringIO()
+                    with redirect_stderr(err_p):
+                        self.assertEqual(audit.main(["--check", str(unreadable)]), 1)
+                    self.assertIn("FAIL FILE_READ_ERROR", err_p.getvalue())
+                finally:
+                    os.chmod(unreadable, 0o600)
 
             with self.assertRaises(oracle.Wht8BridgeError) as ctx_ep:
                 audit.verify_certificate_file(_EvilPath(real_file))
@@ -505,16 +653,43 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
 
             sym_file = tmp / "sym.json"
             sym_file.symlink_to(real_file)
-            with self.assertRaises(oracle.Wht8BridgeError):
-                audit.verify_certificate_file(sym_file)
+            for fn_s in (audit.require_no_symlink_path, audit.verify_certificate_file, lambda p: audit.write_regular_file_bytes(p, b"x")):
+                with self.assertRaises(oracle.Wht8BridgeError) as ctx_sf:
+                    fn_s(sym_file)
+                self.assertEqual(ctx_sf.exception.code, "SYMLINK_FORBIDDEN")
 
             sym_dir = tmp / "symdir"
             sym_dir.symlink_to(real_dir)
-            with self.assertRaises(oracle.Wht8BridgeError):
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_sd:
                 audit.verify_certificate_file(sym_dir / "c.json")
+            self.assertEqual(ctx_sd.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
             with self.assertRaises(oracle.Wht8BridgeError) as ctx_dotdot:
                 audit.verify_certificate_file(sym_dir / ".." / "real" / "c.json")
             self.assertEqual(ctx_dotdot.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_ndir:
+                audit.require_no_symlink_path(real_file / "child")
+            self.assertEqual(ctx_ndir.exception.code, "PATH_STAT_ERROR")
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_mdir:
+                audit.require_no_symlink_path(tmp / "no_such_dir" / "c.json")
+            self.assertEqual(ctx_mdir.exception.code, "FILE_NOT_FOUND")
+
+            fifo_p = real_dir / "pipe.fifo"
+            os.mkfifo(fifo_p)
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_fifo_r:
+                audit.read_regular_bytes_capped(fifo_p)
+            self.assertEqual(ctx_fifo_r.exception.code, "NON_REGULAR_FILE")
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_fifo_w:
+                audit.write_regular_file_bytes(fifo_p, b"x")
+            self.assertEqual(ctx_fifo_w.exception.code, "NON_REGULAR_FILE")
+
+            hl_a = real_dir / "hl_a.json"
+            hl_b = real_dir / "hl_b.json"
+            hl_a.write_bytes(b"KEEP\n")
+            os.link(hl_a, hl_b)
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_hl:
+                audit.write_regular_file_bytes(hl_a, b"CLOBBER\n")
+            self.assertEqual(ctx_hl.exception.code, "HARDLINK_FORBIDDEN")
+            self.assertEqual(hl_b.read_bytes(), b"KEEP\n")
 
             sym_other = tmp / "symother"
             sym_other.symlink_to(other_dir)
@@ -525,6 +700,8 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
                     self.assertTrue(audit.verify_certificate_file(Path("c.json"))["valid"])
                 with mock.patch.dict(os.environ, {}, clear=False):
                     os.environ.pop("PWD", None)
+                    self.assertTrue(audit.verify_certificate_file(Path("c.json"))["valid"])
+                with mock.patch.dict(os.environ, {"PWD": "../" + real_dir.name}):
                     self.assertTrue(audit.verify_certificate_file(Path("c.json"))["valid"])
                 with mock.patch.dict(os.environ, {"PWD": str(sym_other)}):
                     self.assertTrue(audit.verify_certificate_file(Path("c.json"))["valid"])
@@ -544,8 +721,9 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
             finally:
                 os.chdir(orig_cwd)
 
-            with self.assertRaises(oracle.Wht8BridgeError):
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_miss:
                 audit.verify_certificate_file(tmp / "missing.json")
+            self.assertEqual(ctx_miss.exception.code, "FILE_NOT_FOUND")
 
             exact_sz = tmp / "exact_max.json"
             exact_sz.write_bytes(('{"a":"' + ("x" * (oracle.MAX_JSON_BYTES - 8)) + '"}').encode("ascii"))
@@ -575,6 +753,18 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
             with self.assertRaises(oracle.Wht8BridgeError):
                 audit.verify_certificate_file(pretty)
 
+            # CLI write/check roundtrip including '=' syntax & 0o600 mode
+            wr_p = real_dir / "written.json"
+            buf_w = io.StringIO()
+            with redirect_stdout(buf_w):
+                self.assertEqual(audit.main([f"--write={wr_p}", "--json"]), 0)
+            self.assertTrue(json.loads(buf_w.getvalue())["written"])
+            self.assertEqual(stat.S_IMODE(os.lstat(wr_p).st_mode), 0o600)
+            buf_c = io.StringIO()
+            with redirect_stdout(buf_c):
+                self.assertEqual(audit.main([f"--check={wr_p}", "--json"]), 0)
+            self.assertTrue(json.loads(buf_c.getvalue())["valid"])
+
         buf_oj, buf_ot = io.StringIO(), io.StringIO()
         with redirect_stdout(buf_oj):
             self.assertEqual(oracle.main(["--standalone", "--json"]), 0)
@@ -598,6 +788,25 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
                 self.assertEqual(audit.main(bad_argv), 1)  # type: ignore[arg-type]
             self.assertIn(f"FAIL {want_code}", err_a.getvalue())
 
+        for bad_cli, want_code in (
+            (["--json", "--json"], "DUPLICATE_FLAG"),
+            (["--standalone", "--standalone"], "CONFLICTING_MODE"),
+            (["--standalone", "--check", "a.json"], "CONFLICTING_MODE"),
+            (["--standalone", "--check=a.json"], "CONFLICTING_MODE"),
+            (["--check", "a.json", "--write", "b.json"], "CONFLICTING_MODE"),
+            (["--check"], "MISSING_PATH_ARG"),
+            (["--write"], "MISSING_PATH_ARG"),
+            (["--check", ""], "INVALID_PATH_ARG"),
+            (["--check", "--json"], "INVALID_PATH_ARG"),
+            (["--write=--json"], "INVALID_PATH_ARG"),
+            (["--check="], "INVALID_PATH_ARG"),
+            (["--unknown"], "UNKNOWN_FLAG"),
+        ):
+            err_b = io.StringIO()
+            with redirect_stderr(err_b):
+                self.assertEqual(audit.main(bad_cli), 1)
+            self.assertIn(f"FAIL {want_code}", err_b.getvalue())
+
         buf_aj, buf_at, buf_ae = io.StringIO(), io.StringIO(), io.StringIO()
         with redirect_stdout(buf_aj):
             self.assertEqual(audit.main(["--check", str(cert_path), "--json"]), 0)
@@ -605,9 +814,226 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
         with redirect_stdout(buf_at):
             self.assertEqual(audit.main(["--standalone"]), 0)
         self.assertIn("OK TRACK-S21F-WHT8-FROBENIUS-AUDIT", buf_at.getvalue())
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(audit.main([]), 0)
         with redirect_stderr(buf_ae):
             self.assertEqual(audit.main(["--check", str(_HERE / "nonexistent_cert.json")]), 1)
         self.assertIn("FAIL FILE_NOT_FOUND", buf_ae.getvalue())
+
+
+class TestZ98KernelRacesAndConcurrencyStress(unittest.TestCase):
+    """Deleted CWD, renameat2 TOCTOU, hardlink race, 16T/80T concurrent writers, EEXIST/fstat."""
+
+    def test_deleted_cwd_concurrency_renameat2_and_hardlink_races(self) -> None:
+        # 1. Deleted CWD fail-closed
+        with tempfile.TemporaryDirectory(prefix="s21f_cwd_") as tmp:
+            doomed = Path(tmp) / "doomed"
+            doomed.mkdir(mode=0o700)
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(doomed)
+                os.rmdir(doomed)
+                with self.assertRaises(oracle.Wht8BridgeError) as ctx_cwd:
+                    audit.require_no_symlink_path(Path("rel.json"))
+                self.assertEqual(ctx_cwd.exception.code, "CWD_UNAVAILABLE")
+                proc = subprocess.run(
+                    [sys.executable, "-I", "-B", str(_HERE / "wht8_frobenius_bridge_audit.py"), "--check", "rel.json"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn("FAIL CWD_UNAVAILABLE", proc.stderr)
+            finally:
+                os.chdir(old_cwd)
+
+        # 2. Live >= 500 concurrent renameat2(RENAME_EXCHANGE) swaps across 550 R/W cycles
+        libc = ctypes.CDLL(None, use_errno=True)
+        renameat2 = getattr(libc, "renameat2", None)
+        if renameat2 is not None:
+            AT_FDCWD = -100
+            RENAME_EXCHANGE = 2
+            with tempfile.TemporaryDirectory(prefix="s21f_toctou_") as tmp:
+                td = Path(tmp)
+                secret_dir = td / "secret"
+                secret_dir.mkdir(mode=0o700)
+                secret_file = secret_dir / "data.json"
+                secret_file.write_bytes(b"SECRET_DO_NOT_LEAK_OR_CLOBBER\n")
+                safe_dir = td / "slot_a"
+                safe_dir.mkdir(mode=0o700)
+                (safe_dir / "data.json").write_bytes(b"SAFE_PAYLOAD\n")
+                sym_slot = td / "slot_b"
+                sym_slot.symlink_to(secret_dir)
+
+                stop_ev = threading.Event()
+                swaps = [0]
+                p_a = os.fsencode(str(safe_dir))
+                p_b = os.fsencode(str(sym_slot))
+
+                def _swapper() -> None:
+                    while not stop_ev.is_set() or swaps[0] < 600:
+                        if renameat2(AT_FDCWD, p_a, AT_FDCWD, p_b, RENAME_EXCHANGE) == 0:
+                            swaps[0] += 1
+                        if stop_ev.is_set() and swaps[0] >= 600:
+                            break
+
+                t = threading.Thread(target=_swapper)
+                t.start()
+                try:
+                    target = safe_dir / "data.json"
+                    for i in range(550):
+                        try:
+                            got = audit.read_regular_bytes_capped(target)
+                            self.assertNotIn(b"SECRET", got)
+                        except oracle.Wht8BridgeError as exc:
+                            self.assertIn(exc.code, ("SYMLINK_ANCESTOR_FORBIDDEN", "SYMLINK_FORBIDDEN", "PATH_STAT_ERROR", "FILE_READ_ERROR", "FILE_NOT_FOUND", "FILE_IO_ERROR"))
+                        try:
+                            audit.write_regular_file_bytes(target, f"SAFE_WRITE_{i}\n".encode("ascii"))
+                        except oracle.Wht8BridgeError as exc:
+                            self.assertIn(exc.code, ("SYMLINK_ANCESTOR_FORBIDDEN", "SYMLINK_FORBIDDEN", "PATH_STAT_ERROR", "FILE_WRITE_ERROR", "FILE_NOT_FOUND", "FILE_IO_ERROR"))
+                finally:
+                    stop_ev.set()
+                    t.join(timeout=5)
+
+                self.assertGreaterEqual(swaps[0], 500)
+                self.assertEqual(secret_file.read_bytes(), b"SECRET_DO_NOT_LEAK_OR_CLOBBER\n")
+                self.assertEqual([p.name for p in safe_dir.glob(".s21f_wht8_tmp_*")], [])
+
+        # 3. Live >= 420 hardlink race + 16T distinct + 16T same-target + 80T burst + EEXIST/fstat guards
+        with tempfile.TemporaryDirectory(prefix="s21f_conc_") as tmp:
+            td = Path(tmp)
+            victim = td / "victim.json"
+            victim.write_bytes(b"VICTIM_INODE_IMMUTABLE\n")
+            target = td / "target.json"
+            stop_hl = threading.Event()
+
+            def _hl_racer() -> None:
+                while not stop_hl.is_set():
+                    try:
+                        os.unlink(target)
+                    except OSError:
+                        pass
+                    try:
+                        os.link(victim, target)
+                    except OSError:
+                        pass
+
+            th = threading.Thread(target=_hl_racer)
+            th.start()
+            try:
+                for i in range(420):
+                    try:
+                        audit.write_regular_file_bytes(target, f"NEW_INODE_{i}\n".encode("ascii"))
+                    except oracle.Wht8BridgeError as exc:
+                        self.assertIn(exc.code, ("HARDLINK_FORBIDDEN", "FILE_WRITE_ERROR"))
+            finally:
+                stop_hl.set()
+                th.join(timeout=5)
+            self.assertEqual(victim.read_bytes(), b"VICTIM_INODE_IMMUTABLE\n")
+            self.assertEqual([p.name for p in td.glob(".s21f_wht8_tmp_*")], [])
+
+            mt_errors: list[str] = []
+            mt_lock = threading.Lock()
+            d_dir = td / "mt_distinct"
+            d_dir.mkdir(mode=0o700)
+
+            def _dw(tid: int) -> None:
+                p = d_dir / f"w_{tid}.json"
+                for k in range(40):
+                    try:
+                        audit.write_regular_file_bytes(p, f"D{tid}_{k}\n".encode("ascii"))
+                    except Exception as exc:
+                        with mt_lock:
+                            mt_errors.append(f"d_{tid}_{k}:{exc}")
+
+            ts = [threading.Thread(target=_dw, args=(t,)) for t in range(16)]
+            for x in ts:
+                x.start()
+            for x in ts:
+                x.join(timeout=15)
+            self.assertEqual(mt_errors, [])
+            for tid in range(16):
+                p = d_dir / f"w_{tid}.json"
+                self.assertEqual(p.read_bytes(), f"D{tid}_39\n".encode("ascii"))
+                self.assertEqual(stat.S_IMODE(os.lstat(p).st_mode), 0o600)
+            self.assertEqual([p.name for p in d_dir.glob(".s21f_wht8_tmp_*")], [])
+
+            s_dir = td / "mt_same"
+            s_dir.mkdir(mode=0o700)
+            shared = s_dir / "shared.json"
+            valid_same = {f"S{tid}_{k}\n".encode("ascii") for tid in range(16) for k in range(40)}
+
+            def _sw(tid: int) -> None:
+                for k in range(40):
+                    try:
+                        audit.write_regular_file_bytes(shared, f"S{tid}_{k}\n".encode("ascii"))
+                    except Exception as exc:
+                        with mt_lock:
+                            mt_errors.append(f"s_{tid}_{k}:{exc}")
+
+            ts = [threading.Thread(target=_sw, args=(t,)) for t in range(16)]
+            for x in ts:
+                x.start()
+            for x in ts:
+                x.join(timeout=15)
+            self.assertEqual(mt_errors, [])
+            self.assertIn(shared.read_bytes(), valid_same)
+            self.assertEqual([p.name for p in s_dir.glob(".s21f_wht8_tmp_*")], [])
+
+            b_dir = td / "mt_burst80"
+            b_dir.mkdir(mode=0o700)
+            barrier = threading.Barrier(80)
+
+            def _bw(tid: int) -> None:
+                barrier.wait(timeout=10)
+                try:
+                    audit.write_regular_file_bytes(b_dir / f"b_{tid}.json", f"B{tid}\n".encode("ascii"))
+                except Exception as exc:
+                    with mt_lock:
+                        mt_errors.append(f"b_{tid}:{exc}")
+
+            ts = [threading.Thread(target=_bw, args=(t,)) for t in range(80)]
+            for x in ts:
+                x.start()
+            for x in ts:
+                x.join(timeout=15)
+            self.assertEqual(mt_errors, [])
+            self.assertEqual(len(list(b_dir.glob("b_*.json"))), 80)
+            self.assertEqual([p.name for p in b_dir.glob(".s21f_wht8_tmp_*")], [])
+
+            orig_open = audit.os.open
+            orig_fstat = audit.os.fstat
+            try:
+                calls = {"n": 0}
+                def _collide_once(p_arg, flags, *a, **kw):
+                    if isinstance(p_arg, str) and p_arg.startswith(".s21f_wht8_tmp_") and calls["n"] == 0:
+                        calls["n"] += 1
+                        raise FileExistsError("simulated")
+                    return orig_open(p_arg, flags, *a, **kw)
+                audit.os.open = _collide_once  # type: ignore[assignment]
+                audit.write_regular_file_bytes(s_dir / "retry_ok.json", b"OK\n")
+                self.assertEqual((s_dir / "retry_ok.json").read_bytes(), b"OK\n")
+
+                def _always_collide(p_arg, flags, *a, **kw):
+                    if isinstance(p_arg, str) and p_arg.startswith(".s21f_wht8_tmp_"):
+                        raise FileExistsError("always")
+                    return orig_open(p_arg, flags, *a, **kw)
+                audit.os.open = _always_collide  # type: ignore[assignment]
+                with self.assertRaises(oracle.Wht8BridgeError) as ctx_exh:
+                    audit.write_regular_file_bytes(s_dir / "retry_fail.json", b"NO\n")
+                self.assertEqual(ctx_exh.exception.code, "TEMP_RETRY_EXHAUSTED")
+
+                audit.os.open = orig_open  # type: ignore[assignment]
+                class _FakeStat:
+                    st_nlink = 2
+                audit.os.fstat = lambda _fd: _FakeStat()  # type: ignore[assignment]
+                with self.assertRaises(oracle.Wht8BridgeError) as ctx_thl:
+                    audit.write_regular_file_bytes(s_dir / "tmp_hl.json", b"NO\n")
+                self.assertEqual(ctx_thl.exception.code, "HARDLINK_FORBIDDEN")
+            finally:
+                audit.os.open = orig_open
+                audit.os.fstat = orig_fstat
+            self.assertEqual([p.name for p in s_dir.glob(".s21f_wht8_tmp_*")], [])
 
 
 if __name__ == "__main__":

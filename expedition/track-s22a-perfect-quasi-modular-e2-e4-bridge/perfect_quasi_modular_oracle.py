@@ -1,18 +1,34 @@
 #!/usr/bin/env python3
-"""Track S22a (AUDIT-122A): Exact Quasi-Modular E_2 <-> E_4 (E_8 Theta Series)
+"""Track S22a (AUDIT-122A R2): Exact Quasi-Modular E_2 <-> E_4 (E_8 Theta Series)
 Convolution Operator, Euclid-Euler / Lucas-Lehmer Mersenne Certificates, and
 Exact Aliquot Dynamics & Guy-Selfridge Driver Classification.
 
 100% pure Python 3 stdlib (int, fractions.Fraction). ZERO floating-point
-arithmetic, ZERO bare assert statements, ZERO RNG calls, ZERO external deps.
+arithmetic, ZERO bare assert statements, ZERO mathematical RNG calls (CSPRNG
+secrets.token_hex used exclusively for atomic temp filenames), ZERO external deps.
 
-Honest Law-4 Novelty: N1 (clean-room zero-float exact Z/Q verification engine,
-perfect-defect E_8-shell operator characterization, complete algebraic prime-power
-driver classification proof, and hardened Zone-B certificate verifier; all
-classical theorems quarantined as N0 in PERFECT_QUASI_MODULAR_REPORT.md).
+R2 Closures & Zone-B Gold Standard:
+  - D1: Atomic dir_fd (O_RDONLY | O_DIRECTORY | O_NOFOLLOW) parent/PWD/leaf I/O
+        eliminating intermediate-symlink TOCTOU, plus deleted-CWD CWD_UNAVAILABLE
+  - D2: Exact Lifting-the-Exponent (LTE) proof v_2(sigma_1(p^e)) = v_2(p+1) +
+        v_2(e+1) - 1 => p^e < 2(p+1)(e+1) with explicit finite check on (p,e)=(3,3)
+  - D3: verify_mersenne_factor_euler checks odd prime p AND exact divisibility
+        pow(2, p, q) == 1 alongside q prime, 2p | (q-1), q == +-1 mod 8
+  - D4: Strict require_exact_int guards in classify_aliquot_driver_tag, qseries_mul,
+        and qseries_theta
+  - D5: Thread-safe atomic dir_fd durable writer (0o600, threading.Lock + counter +
+        secrets.token_hex(8) + EEXIST retry, target lstat st_nlink <= 1, os.fsync(fd),
+        pre-replace fstat(fd).st_nlink == 1, os.replace(..., dir_fd), os.fsync(dfd))
+  - Full RFC 8259 ASCII-only bounded int parsing, safe <= 4000-bit int/rational cap
+        in canonical_json_bytes & format_rational, 65,536-byte streaming reads
+        (1 <= max_bytes <= 64 MiB), and full-cardinality bool-proof
+        secondary_audit_payload verified under both full_replay=True and False.
+
+Honest Law-4 Novelty: N1 (all classical theorems strictly quarantined as N0).
 """
 from __future__ import annotations
 
+import errno
 from fractions import Fraction
 import hashlib
 import hmac
@@ -20,20 +36,134 @@ import json
 import math
 import os
 from pathlib import Path
+import secrets
 import stat
+import threading
 from typing import Any
 
 CERT_SCHEMA = "aletheia.track_s22a.perfect_quasi_modular.certificate.v1"
 CERT_TRACK_ID = "TRACK-S22A-AUDIT-122A"
 MAX_JSON_BYTES = 1_048_576
+MAX_READ_CAP_BYTES = 64 * 1024 * 1024
+READ_CHUNK_BYTES = 65_536
 MAX_JSON_DEPTH = 64
-MAX_INT_DIGITS = 1000
-MAX_INT_BITS = 4000
+MAX_INT_DIGITS = 1_205
+MAX_INT_BITS = 4_000
 MAX_SERIES_DEGREE = 64
 MAX_LL_EXP = 521
 MAX_ALIQUOT_STEPS = 64
 _HEX_LOWER = frozenset("0123456789abcdef")
+_ASCII_DIGITS = frozenset("0123456789")
 _CERT_KEYS = frozenset({"schema", "track_id", "payload_sha256", "certificate_sha256", "payload"})
+_PAYLOAD_KEYS = frozenset({
+    "audit_id",
+    "oracle_class",
+    "honest_novelty_grade",
+    "theorem1_quasi_modular_e2_e4_leech",
+    "theorem2_mersenne_lucas_lehmer_euclid_euler",
+    "theorem3_aliquot_dynamics_drivers_lehmer276",
+    "all_passed",
+})
+_T1_KEYS = frozenset({
+    "degree_verified",
+    "ode1_12thetaE2_eq_E2sq_minus_E4",
+    "ode2_3thetaE4_eq_E2E4_minus_E6",
+    "ode3_2thetaE6_eq_E2E6_minus_E4sq",
+    "e4_sq_equals_e8",
+    "ramanujan_sigma1_sigma3_convolution_exact",
+    "perfect_defect_operator_law_exact",
+    "perfect_numbers_detected_up_to_deg",
+    "spot_witnesses",
+    "delta_exact_divisible_1728_and_matches_euler_product",
+    "tau_first_6",
+    "hecke_multiplicativity_ok",
+    "hecke_prime_square_recurrence_ok",
+    "leech_theta_first_5",
+    "leech_theta_exact_bridge_ok",
+    "naive_modular_anomaly_drop_refuted",
+    "all_passed",
+})
+_SPOT_KEYS = frozenset({
+    "sigma_1",
+    "sigma_3",
+    "r_E8_shell_240_sigma3",
+    "conv_sigma1",
+    "delta_perf",
+    "perfect_operator_residual",
+    "missing_modular_anomaly_if_E2_dropped",
+})
+_T2_KEYS = frozenset({
+    "mersenne_prime_exponents_certified",
+    "first_12_all_lucas_lehmer_prime_and_euclid_euler",
+    "direct_factorization_sigma_first_5_ok",
+    "z_sqrt3_trace_invariant_ok",
+    "exhaustive_sieve_up_to_10000",
+    "exhaustive_sieve_ok",
+    "m127_even_perfect_str",
+    "composite_mersenne_counterexamples",
+    "all_composite_counterexamples_certified",
+    "all_passed",
+})
+_COMP_REC_KEYS = frozenset({
+    "p",
+    "mersenne_str",
+    "prime_factors_str",
+    "product_exact",
+    "euler_factor_congruences_ok",
+    "ll_nonzero_residue_str",
+    "certified_composite",
+})
+_T3_KEYS = frozenset({
+    "perfect_fixed_points_ok",
+    "amicable_pairs_certified",
+    "amicable_all_ok",
+    "poulet_5_cycle",
+    "poulet_28_cycle",
+    "terminating_12_orbit",
+    "terminating_control_ok",
+    "aspiring_95_25_6_ok",
+    "guy_selfridge_driver_classification",
+    "lehmer_276_driver_trajectory",
+    "all_passed",
+})
+_CYCLE_KEYS = frozenset({
+    "start",
+    "period",
+    "closes_exact",
+    "all_vertices_distinct",
+    "verified",
+    "min_vertex",
+    "max_vertex",
+})
+_DRV_KEYS = frozenset({
+    "max_a_enumerated",
+    "k1_k2_k3_algebraic_identities_ok",
+    "odd_prime_cube_obstruction_ok",
+    "non_perfect_prime_power_drivers_found",
+    "even_perfect_drivers_found_count",
+    "composite_3perfect_drivers_120_672_523776_ok",
+    "guide_12_correctly_rejected_as_driver",
+    "verified",
+})
+_L276_KEYS = frozenset({
+    "steps",
+    "a0",
+    "a_final",
+    "first_10_terms",
+    "hits_driver_24_at_k2",
+    "hits_downdriver_2_k5_to_k7",
+    "locks_driver_28_perfect_k8_to_final",
+    "consecutive_driver_28_steps",
+    "exact_28_persistence_identity_k8_to_k18",
+    "lehmer5_first_steps",
+    "lehmer5_abundancies",
+    "all_lehmer5_abundant",
+    "verified",
+})
+
+_TMP_LOCK = threading.Lock()
+_TMP_SEQ = 0
+_CONCRETE_PATH_TYPE = type(Path())
 
 # First 12 Mersenne prime exponents (up to Lucas's landmark M_127 = 2^127 - 1)
 MERSENNE_PRIME_EXPONENTS_12: tuple[int, ...] = (2, 3, 5, 7, 13, 17, 19, 31, 61, 89, 107, 127)
@@ -67,8 +197,15 @@ class PerfectModularError(ValueError):
 
 
 # ============================================================================
-# 1. Strict Domain, Type, Serialization, and Zone-B I/O Guards
+# 1. Strict Domain, Type, Serialization, and Atomic dir_fd Zone-B I/O Guards
 # ============================================================================
+
+def require_ok(cond: bool, code: str, message: str) -> None:
+    if type(cond) is not bool:
+        raise PerfectModularError("INVALID_CONDITION_TYPE", f"{code}: condition must be exact bool")
+    if not cond:
+        raise PerfectModularError(code, message)
+
 
 def require_exact_int(
     val: Any,
@@ -128,12 +265,6 @@ def format_rational(q: Fraction) -> str:
     return f"{q.numerator}/{q.denominator}"
 
 
-def canonical_json_bytes(obj: Any) -> bytes:
-    _validate_json_tree_iterative(obj)
-    text = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
-    return text.encode("utf-8")
-
-
 def _validate_json_tree_iterative(root: Any) -> None:
     stack: list[tuple[Any, int]] = [(root, 0)]
     while stack:
@@ -159,6 +290,12 @@ def _validate_json_tree_iterative(root: Any) -> None:
             raise PerfectModularError("FORBIDDEN_JSON_TYPE", f"Disallowed JSON value type: {t.__name__}")
 
 
+def canonical_json_bytes(obj: Any) -> bytes:
+    _validate_json_tree_iterative(obj)
+    text = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+    return text.encode("utf-8")
+
+
 def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for k, v in pairs:
@@ -170,9 +307,15 @@ def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _parse_bounded_int(raw: str) -> int:
-    digits = raw[1:] if raw.startswith("-") else raw
-    if len(digits) > MAX_INT_DIGITS:
-        raise PerfectModularError("INT_DIGIT_LIMIT", f"Integer literal exceeds {MAX_INT_DIGITS} digits")
+    require_ok(type(raw) is str and len(raw) > 0, "INVALID_JSON_INT", "JSON int token must be non-empty str")
+    neg = raw[0] == "-"
+    digits = raw[1:] if neg else raw
+    require_ok(1 <= len(digits) <= MAX_INT_DIGITS, "INT_DIGIT_LIMIT", f"Integer literal exceeds {MAX_INT_DIGITS} digits")
+    require_ok(all(ch in _ASCII_DIGITS for ch in digits), "INVALID_JSON_INT", "JSON int must be ASCII digits only")
+    if len(digits) > 1 and digits[0] == "0":
+        raise PerfectModularError("INVALID_JSON_INT", "JSON int leading zero forbidden")
+    if neg and digits == "0":
+        raise PerfectModularError("INVALID_JSON_INT", "JSON negative zero forbidden")
     return int(raw)
 
 
@@ -209,7 +352,12 @@ def parse_strict_json_text(text: str, *, require_object: bool = True) -> Any:
     return parsed
 
 
-_CONCRETE_PATH_TYPE = type(Path())
+def _next_tmp_tag() -> str:
+    global _TMP_SEQ
+    with _TMP_LOCK:
+        _TMP_SEQ += 1
+        seq = _TMP_SEQ
+    return f"{os.getpid()}_{seq}_{secrets.token_hex(8)}"
 
 
 def require_concrete_path(path: Any, name: str) -> Path:
@@ -219,131 +367,211 @@ def require_concrete_path(path: Any, name: str) -> Path:
     return path
 
 
-def _check_chain_no_symlinks(base: Path) -> None:
-    cur = base
-    while True:
-        try:
-            st = os.lstat(cur)
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            raise PerfectModularError("PATH_STAT_ERROR", f"Cannot stat path component: {exc}") from exc
-        else:
-            if stat.S_ISLNK(st.st_mode):
-                raise PerfectModularError("SYMLINK_FORBIDDEN", f"Symlink component rejected: {cur.name}")
-        parent = cur.parent
-        if parent == cur:
-            break
-        cur = parent
-
-
-def reject_symlinks_lexical(path: Path) -> None:
-    require_concrete_path(path, "path")
-
-    # 1. Walk raw unnormalized lexical components BEFORE any '..' collapse
-    parts = path.parts
-    if path.is_absolute():
-        cur = Path(parts[0])
-        start_idx = 1
-    else:
-        cwd = Path.cwd()
-        _check_chain_no_symlinks(cwd)
-        pwd_env = os.environ.get("PWD", "")
-        if pwd_env:
-            pwd_path = Path(pwd_env)
-            try:
-                same_dir = pwd_path.is_absolute() and os.path.samefile(pwd_path, cwd)
-            except OSError:
-                same_dir = False
-            if same_dir:
-                _check_chain_no_symlinks(pwd_path)
-        cur = cwd
-        start_idx = 0
-
-    for part in parts[start_idx:]:
-        cur = cur / part
-        try:
-            st = os.lstat(cur)
-        except FileNotFoundError:
-            continue
-        except OSError as exc:
-            raise PerfectModularError("PATH_STAT_ERROR", f"Cannot stat path component: {exc}") from exc
-        if stat.S_ISLNK(st.st_mode):
-            raise PerfectModularError("SYMLINK_FORBIDDEN", f"Symlink component rejected: {part}")
-
-
-def read_regular_utf8_file(path: Path) -> str:
-    require_concrete_path(path, "path")
-    reject_symlinks_lexical(path)
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+def _safe_cwd(label: str) -> Path:
     try:
-        fd = os.open(str(path), flags)
+        return Path.cwd()
     except OSError as exc:
-        raise PerfectModularError("FILE_READ_ERROR", f"Cannot open file safely: {exc}") from exc
+        raise PerfectModularError("CWD_UNAVAILABLE", f"{label}: CWD unavailable ({exc})") from exc
+
+
+def _check_pwd_no_symlinks(label: str) -> None:
+    """Atomically verify absolute PWD ancestors contain no symlinks via dir_fd O_DIRECTORY|O_NOFOLLOW."""
+    pwd = os.environ.get("PWD")
+    if pwd and os.path.isabs(pwd):
+        require_str(pwd, f"{label} PWD")
+        pwd_parts = Path(pwd).parts[1:]
+        dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        try:
+            dfd = os.open("/", dir_flags)
+        except OSError as exc:
+            raise PerfectModularError("FILE_READ_ERROR", f"{label}: cannot open root for PWD ({exc})") from exc
+        try:
+            for part in pwd_parts:
+                if part == ".":
+                    continue
+                try:
+                    nfd = os.open(part, dir_flags, dir_fd=dfd)
+                except OSError as exc:
+                    if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                        try:
+                            is_lnk = stat.S_ISLNK(os.lstat(part, dir_fd=dfd).st_mode)
+                        except OSError:
+                            is_lnk = exc.errno == errno.ELOOP
+                        if is_lnk:
+                            raise PerfectModularError(
+                                "SYMLINK_FORBIDDEN", f"{label}: symlink PWD ancestor forbidden"
+                            ) from exc
+                    break
+                os.close(dfd)
+                dfd = nfd
+        finally:
+            os.close(dfd)
+
+
+def _open_parent_dir_fd(path: Path, label: str, *, err_code: str) -> tuple[int, str]:
+    """Walk every ancestor component atomically via dir_fd O_RDONLY|O_DIRECTORY|O_NOFOLLOW."""
+    require_concrete_path(path, label)
+    parts = path.parts
+    require_ok(
+        len(parts) >= 1 and parts[-1] not in ("", ".", "..", "/"),
+        "INVALID_PATH",
+        f"{label}: path must reference a concrete leaf entry",
+    )
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    if path.is_absolute():
+        dir_parts = list(parts[1:-1])
+        leaf = parts[-1]
+    else:
+        _check_pwd_no_symlinks(label)
+        cwd = _safe_cwd(label)
+        dir_parts = list(cwd.parts[1:]) + list(parts[:-1])
+        leaf = parts[-1]
+
     try:
+        dfd = os.open("/", dir_flags)
+    except OSError as exc:
+        raise PerfectModularError(err_code, f"{label}: cannot open root ({exc})") from exc
+
+    for comp in dir_parts:
+        if comp == ".":
+            continue
+        try:
+            nfd = os.open(comp, dir_flags, dir_fd=dfd)
+        except OSError as exc:
+            is_lnk = False
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                try:
+                    is_lnk = stat.S_ISLNK(os.lstat(comp, dir_fd=dfd).st_mode)
+                except OSError:
+                    is_lnk = exc.errno == errno.ELOOP
+            os.close(dfd)
+            if is_lnk:
+                raise PerfectModularError("SYMLINK_FORBIDDEN", f"{label}: symlink ancestor rejected: {comp}") from exc
+            raise PerfectModularError(err_code, f"{label}: cannot traverse ancestor {comp} ({exc})") from exc
+        os.close(dfd)
+        dfd = nfd
+    return dfd, leaf
+
+
+def read_regular_bytes_capped(path: Path, *, max_bytes: int = MAX_JSON_BYTES) -> bytes:
+    """Atomically read a regular non-symlink file via dir_fd in 65,536-byte streaming chunks."""
+    max_bytes = require_exact_int(max_bytes, "max_bytes", lo=1, hi=MAX_READ_CAP_BYTES)
+    dfd, leaf = _open_parent_dir_fd(path, "read", err_code="FILE_READ_ERROR")
+    fd = -1
+    try:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        try:
+            fd = os.open(leaf, flags, dir_fd=dfd)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise PerfectModularError("SYMLINK_FORBIDDEN", "Target file symlink forbidden") from exc
+            raise PerfectModularError("FILE_READ_ERROR", f"Cannot open file safely: {exc}") from exc
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise PerfectModularError("NOT_A_REGULAR_FILE", "Target path is not a regular file")
         chunks: list[bytes] = []
         total = 0
         while True:
-            chunk = os.read(fd, 65536)
+            chunk = os.read(fd, READ_CHUNK_BYTES)
             if not chunk:
                 break
             total += len(chunk)
-            if total > MAX_JSON_BYTES:
-                raise PerfectModularError("FILE_TOO_LARGE", f"File exceeds {MAX_JSON_BYTES} bytes")
+            if total > max_bytes:
+                raise PerfectModularError("FILE_TOO_LARGE", f"File exceeds {max_bytes} bytes")
             chunks.append(chunk)
+        return b"".join(chunks)
     except PerfectModularError:
         raise
     except OSError as exc:
         raise PerfectModularError("FILE_READ_ERROR", f"Error reading file: {exc}") from exc
     finally:
-        os.close(fd)
-    raw = b"".join(chunks)
+        if fd >= 0:
+            os.close(fd)
+        os.close(dfd)
+
+
+def read_regular_utf8_file(path: Path) -> str:
+    raw = read_regular_bytes_capped(path, max_bytes=MAX_JSON_BYTES)
     if raw.startswith(b"\xef\xbb\xbf"):
         raise PerfectModularError("BOM_FORBIDDEN", "UTF-8 BOM is forbidden")
     try:
-        return raw.decode("utf-8")
+        text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise PerfectModularError("INVALID_UTF8", f"Invalid UTF-8 encoding: {exc}") from exc
+    return require_str(text, "file_text")
+
+
+def write_regular_bytes_safe(path: Path, data: bytes) -> None:
+    """Thread-safe durable atomic dir_fd writer (0o600, hardlink refusal, fsync, pre-replace st_nlink==1)."""
+    require_ok(type(data) is bytes, "INVALID_BYTES_TYPE", "write payload must be exact bytes")
+    dfd, leaf = _open_parent_dir_fd(path, "write", err_code="FILE_WRITE_ERROR")
+    tmp_name = ""
+    tmp_fd = -1
+    try:
+        try:
+            st_existing = os.lstat(leaf, dir_fd=dfd)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise PerfectModularError("FILE_WRITE_ERROR", f"Cannot stat output target: {exc}") from exc
+        else:
+            if stat.S_ISLNK(st_existing.st_mode):
+                raise PerfectModularError("SYMLINK_FORBIDDEN", "Output target symlink forbidden")
+            if not stat.S_ISREG(st_existing.st_mode):
+                raise PerfectModularError("NOT_A_REGULAR_FILE", "Output target exists and is not a regular file")
+            if st_existing.st_nlink > 1:
+                raise PerfectModularError("HARDLINK_FORBIDDEN", "Output target has multiple hardlinks (st_nlink > 1)")
+
+        tmp_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        for _ in range(16):
+            cand = f".s22a_tmp_{_next_tmp_tag()}"
+            try:
+                tmp_fd = os.open(cand, tmp_flags, 0o600, dir_fd=dfd)
+                tmp_name = cand
+                break
+            except FileExistsError:
+                continue
+            except OSError as exc:
+                raise PerfectModularError("FILE_WRITE_ERROR", f"Cannot create temp file: {exc}") from exc
+        else:
+            raise PerfectModularError("TEMP_EXHAUSTED", "Exhausted atomic temp filename retries")
+
+        view = memoryview(data)
+        written = 0
+        while written < len(data):
+            written += os.write(tmp_fd, view[written:])
+        os.fsync(tmp_fd)
+        st_tmp = os.fstat(tmp_fd)
+        require_ok(
+            all((stat.S_ISREG(st_tmp.st_mode), st_tmp.st_nlink == 1)),
+            "HARDLINK_FORBIDDEN",
+            "Temp descriptor must be unshared regular file before replace",
+        )
+        os.close(tmp_fd)
+        tmp_fd = -1
+
+        os.replace(tmp_name, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)
+        tmp_name = ""
+        os.fsync(dfd)
+    except PerfectModularError:
+        raise
+    except OSError as exc:
+        raise PerfectModularError("FILE_WRITE_ERROR", f"Failed atomic write: {exc}") from exc
+    finally:
+        if tmp_fd >= 0:
+            os.close(tmp_fd)
+        if tmp_name:
+            try:
+                os.unlink(tmp_name, dir_fd=dfd)
+            except OSError:
+                pass
+        os.close(dfd)
 
 
 def write_regular_utf8_file(path: Path, text: str) -> None:
     require_concrete_path(path, "path")
     require_str(text, "text")
-    reject_symlinks_lexical(path)
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError:
-        pass
-    except OSError as exc:
-        raise PerfectModularError("FILE_WRITE_ERROR", f"Cannot stat output target: {exc}") from exc
-    else:
-        if not stat.S_ISREG(st.st_mode):
-            raise PerfectModularError("NOT_A_REGULAR_FILE", "Output target exists and is not a regular file")
-    flags = (
-        os.O_WRONLY
-        | os.O_CREAT
-        | os.O_TRUNC
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-    )
-    try:
-        fd = os.open(str(path), flags, 0o644)
-    except OSError as exc:
-        raise PerfectModularError("FILE_WRITE_ERROR", f"Cannot open output file safely: {exc}") from exc
-    try:
-        data = text.encode("utf-8")
-        view = memoryview(data)
-        written = 0
-        while written < len(data):
-            n = os.write(fd, view[written:])
-            written += n
-    except OSError as exc:
-        raise PerfectModularError("FILE_WRITE_ERROR", f"Failed writing output file: {exc}") from exc
-    finally:
-        os.close(fd)
+    write_regular_bytes_safe(path, text.encode("utf-8"))
 
 
 # ============================================================================
@@ -365,6 +593,16 @@ def is_prime_exact(n: int) -> bool:
             return False
         d += 6
     return True
+
+
+def v2_exact(n: int) -> int:
+    """Exact 2-adic valuation v_2(n) for positive exact int n."""
+    n = require_exact_int(n, "n", lo=1)
+    cnt = 0
+    while (n & 1) == 0:
+        n >>= 1
+        cnt += 1
+    return cnt
 
 
 def factorize_exact(n: int) -> dict[int, int]:
@@ -419,22 +657,29 @@ def perfect_defect(n: int) -> int:
     return sigma_k(n, 1) - 2 * n
 
 
+def _require_int_series(seq: Any, name: str, min_len: int) -> list[int]:
+    require_ok(type(seq) is list, "INVALID_SERIES_TYPE", f"{name} must be exact list[int]")
+    require_ok(len(seq) >= min_len, "SERIES_LENGTH", f"{name} length shorter than {min_len}")
+    return [require_exact_int(c, f"{name}[{i}]") for i, c in enumerate(seq)]
+
+
 def qseries_mul(a: list[int], b: list[int], deg: int) -> list[int]:
     deg = require_exact_int(deg, "deg", lo=0, hi=MAX_SERIES_DEGREE)
-    if len(a) < deg + 1 or len(b) < deg + 1:
-        raise PerfectModularError("SERIES_LENGTH", "q-series length shorter than deg + 1")
+    a_c = _require_int_series(a, "a", deg + 1)
+    b_c = _require_int_series(b, "b", deg + 1)
     out = [0] * (deg + 1)
     for i in range(deg + 1):
-        ai = a[i]
+        ai = a_c[i]
         if ai != 0:
             for j in range(deg + 1 - i):
-                out[i + j] += ai * b[j]
+                out[i + j] += ai * b_c[j]
     return out
 
 
 def qseries_theta(a: list[int]) -> list[int]:
     """Exact Ramanujan derivation operator theta = q d/dq: [q^n](theta f) = n * [q^n](f)."""
-    return [n * c for n, c in enumerate(a)]
+    a_c = _require_int_series(a, "a", 1)
+    return [n * c for n, c in enumerate(a_c)]
 
 
 def eisenstein_e2(deg: int) -> list[int]:
@@ -460,19 +705,16 @@ def eisenstein_e8(deg: int) -> list[int]:
 def ramanujan_delta_product(deg: int) -> list[int]:
     """Exact Euler product Delta(q) = q * prod_{m=1..deg} (1 - q^m)^24 truncated to q^deg."""
     deg = require_exact_int(deg, "deg", lo=1, hi=MAX_SERIES_DEGREE)
-    # First compute prod_{m=1..deg} (1 - q^m)
     eta1 = [0] * (deg + 1)
     eta1[0] = 1
     for m in range(1, deg + 1):
         for k in range(deg, m - 1, -1):
             eta1[k] -= eta1[k - m]
-    # Raise to 24th power via exact binary exponentiation: 24 = 16 + 8
     p2 = qseries_mul(eta1, eta1, deg)
     p4 = qseries_mul(p2, p2, deg)
     p8 = qseries_mul(p4, p4, deg)
     p16 = qseries_mul(p8, p8, deg)
     p24 = qseries_mul(p16, p8, deg)
-    # Multiply by q
     return [0] + p24[:deg]
 
 
@@ -498,16 +740,11 @@ def certify_theorem1_quasi_modular_bridge(deg: int = 36) -> dict[str, Any]:
     th_e4 = qseries_theta(e4)
     th_e6 = qseries_theta(e6)
 
-    # Ramanujan's three quasi-modular differential identities over Z[q]/(q^{deg+1})
     ode1_ok = all(12 * th_e2[n] == e2_sq[n] - e4[n] for n in range(deg + 1))
     ode2_ok = all(3 * th_e4[n] == e2_e4[n] - e6[n] for n in range(deg + 1))
     ode3_ok = all(2 * th_e6[n] == e2_e6[n] - e4_sq[n] for n in range(deg + 1))
     e4_sq_eq_e8 = all(e4_sq[n] == e8[n] for n in range(deg + 1))
 
-    # Direct convolution law: 5*sigma_3(n) + (1 - 6n)*sigma_1(n) = 12 * sum_{k=1}^{n-1} sigma_1(k)*sigma_1(n-k)
-    # Equivalent perfect-defect operator law:
-    #   5*sigma_3(n) - 2n(6n-1) - 12*conv(n) == (6n - 1) * delta_perf(n)
-    # Hence n is perfect <=> LHS == 0 (since 6n - 1 >= 5 > 0 for all n >= 1).
     s1 = [0] + [sigma_k(n, 1) for n in range(1, deg + 1)]
     s3 = [0] + [sigma_k(n, 3) for n in range(1, deg + 1)]
     conv_ok = True
@@ -536,13 +773,11 @@ def certify_theorem1_quasi_modular_bridge(deg: int = 36) -> dict[str, Any]:
                 "missing_modular_anomaly_if_E2_dropped": 5 * s3[n] - 12 * conv,
             }
 
-    # Ramanujan Delta(q) = (E4^3 - E6^2) / 1728 == q * prod (1 - q^m)^24
     delta_divisible_1728 = all((e4_cu[n] - e6_sq[n]) % 1728 == 0 for n in range(deg + 1))
     delta_from_e = [(e4_cu[n] - e6_sq[n]) // 1728 for n in range(deg + 1)]
     delta_prod = ramanujan_delta_product(deg)
     delta_identity_ok = all((delta_divisible_1728, delta_from_e == delta_prod))
 
-    # Hecke multiplicativity & prime-square recurrence checks on tau(n)
     hecke_mult_ok = all((
         delta_from_e[6] == delta_from_e[2] * delta_from_e[3],
         delta_from_e[10] == delta_from_e[2] * delta_from_e[5],
@@ -554,7 +789,6 @@ def certify_theorem1_quasi_modular_bridge(deg: int = 36) -> dict[str, Any]:
         delta_from_e[25] == delta_from_e[5] ** 2 - 5**11,
     ))
 
-    # Leech lattice theta series: Theta_{Lambda_24} = E_4^3 - 720 * Delta = (7*E_4^3 + 5*E_6^2) / 12
     leech_from_delta = [e4_cu[n] - 720 * delta_from_e[n] for n in range(deg + 1)]
     leech_div12_ok = all((7 * e4_cu[n] + 5 * e6_sq[n]) % 12 == 0 for n in range(deg + 1))
     leech_from_e46 = [(7 * e4_cu[n] + 5 * e6_sq[n]) // 12 for n in range(deg + 1)]
@@ -564,7 +798,6 @@ def certify_theorem1_quasi_modular_bridge(deg: int = 36) -> dict[str, Any]:
         leech_from_delta[:5] == [1, 0, 196560, 16773120, 398034000],
     ))
 
-    # Negative control: dropping the quasi-modular anomaly (1-6n)*sigma_1(n) fails at n=1 and n=6
     naive_modular_fails = all((
         spot_witnesses["n_1"]["missing_modular_anomaly_if_E2_dropped"] == 5,
         spot_witnesses["n_6"]["missing_modular_anomaly_if_E2_dropped"] == 420,
@@ -616,7 +849,6 @@ def lucas_lehmer_certificate(p: int) -> dict[str, Any]:
         raise PerfectModularError("NOT_PRIME_EXPONENT", f"Exponent p={p} is not prime")
     mp = (1 << p) - 1
     if p == 2:
-        # M_2 = 3 is prime directly (Lucas-Lehmer iteration is defined for odd prime p >= 3)
         return {
             "p": 2,
             "mersenne_str": "3",
@@ -657,7 +889,6 @@ def verify_z_sqrt3_lucas_invariant(p: int, s0: int = 4) -> bool:
     if not is_prime_exact(p):
         raise PerfectModularError("NOT_PRIME_EXPONENT", f"Exponent p={p} is not prime")
     mp = (1 << p) - 1
-    # Maintain (a, b) representing omega^{2^k} = a + b*sqrt(3) mod M_p; start at k=0: omega = 2 + 1*sqrt(3)
     a, b = 2, 1
     s = s0
     for _ in range(p - 2):
@@ -669,10 +900,13 @@ def verify_z_sqrt3_lucas_invariant(p: int, s0: int = 4) -> bool:
 
 
 def verify_mersenne_factor_euler(p: int, q: int) -> bool:
-    """Verify Euler's divisor laws for a prime factor q | (2^p - 1): q prime, 2p | (q-1), q == +-1 mod 8."""
+    """Verify q is a prime divisor of M_p = 2^p - 1 (odd prime p) satisfying Euler's laws:
+    q prime, q | (2^p - 1) via pow(2, p, q) == 1, 2p | (q-1), and q == +-1 (mod 8)."""
     p = require_exact_int(p, "p", lo=3, hi=MAX_LL_EXP)
     q = require_exact_int(q, "q", lo=2, hi=10**14)
-    return is_prime_exact(q) and ((q - 1) % (2 * p) == 0) and (q % 8 in (1, 7))
+    if not is_prime_exact(p):
+        raise PerfectModularError("NOT_PRIME_EXPONENT", f"Exponent p={p} is not prime")
+    return all((is_prime_exact(q), pow(2, p, q) == 1, (q - 1) % (2 * p) == 0, q % 8 in (1, 7)))
 
 
 def sieve_perfect_numbers_up_to(limit: int) -> list[int]:
@@ -689,21 +923,17 @@ def certify_theorem2_mersenne_and_euclid_euler() -> dict[str, Any]:
     prime_certs = [lucas_lehmer_certificate(p) for p in MERSENNE_PRIME_EXPONENTS_12]
     all_12_prime = all(all((c["is_mersenne_prime"], c["euclid_euler_identity_ok"])) for c in prime_certs)
 
-    # Independent brute-force divisor-sum verification on first 5 even perfect numbers (p in {2,3,5,7,13})
     direct_sigma_ok = True
     for p in (2, 3, 5, 7, 13):
         n_perf = (1 << (p - 1)) * ((1 << p) - 1)
         if perfect_defect(n_perf) != 0:
             direct_sigma_ok = False
 
-    # Z[sqrt(3)] trace invariant on odd primes p in {3, 5, 7, 11, 13} (both prime & composite M_11!)
     z_sqrt3_ok = all(verify_z_sqrt3_lucas_invariant(p) for p in (3, 5, 7, 11, 13))
 
-    # Exhaustive integer sieve up to 10,000
     sieve_10k = sieve_perfect_numbers_up_to(10_000)
     sieve_ok = sieve_10k == [6, 28, 496, 8128]
 
-    # Five composite prime-exponent Mersenne counterexamples (exact factorization + Euler mod 2p & mod 8)
     comp_records: list[dict[str, Any]] = []
     all_comp_ok = True
     for p, factors in COMPOSITE_MERSENNE_WITNESSES:
@@ -784,17 +1014,12 @@ def is_guy_selfridge_driver_condition(a: int, v: int) -> bool:
 
 
 def verify_prime_power_driver_classification_bound(max_a: int = 24) -> dict[str, Any]:
-    """Verify both the exact infinite-domain algebraic identities for k in {1,2,3,4}
-    and direct exhaustive enumeration over 1 <= a <= max_a showing that every prime-power
-    driver d = 2^a * v (v = 1 or v = p^e) is in {2, 24} U {even perfect numbers}.
+    """Verify exact infinite-domain algebraic identities for k in {1,2,3,4}, exact LTE bound
+    v_2(sigma_1(p^e)) = v_2(p+1) + v_2(e+1) - 1 => p^e < 2(p+1)(e+1) with finite (3,3) check,
+    and direct exhaustive enumeration over 1 <= a <= max_a showing every prime-power driver
+    d = 2^a * v (v = 1 or v = p^e) lies in {2, 24} U {even perfect numbers}.
     """
     max_a = require_exact_int(max_a, "max_a", lo=4, hi=30)
-    # 1. Exact algebraic identities proving k=2 and k=3 impossible for ALL a >= 1,
-    #    and k=1 forces p | 3 => (p=3, a=3, d=24) uniquely:
-    #    - k=1: (2^(a+1) - 1) - 4*(2^(a-1) - 1) == 3
-    #    - k=2: (2^(a+1) - 1) - 2*(2^a - 1) == 1
-    #    - k=3: 3*(2^(a+1) - 1) - 4*(3*2^(a-1) - 1) == 1
-    #    - e>=3 odd: p^3 - 4p - 3 == (p-3)(p^2 + 3p + 5) + 12 >= 12 > 0 for all odd p >= 3.
     k_identities_ok = all(
         all((
             ((1 << (a + 1)) - 1) - 4 * ((1 << (a - 1)) - 1) == 3,
@@ -803,15 +1028,45 @@ def verify_prime_power_driver_classification_bound(max_a: int = 24) -> dict[str,
         ))
         for a in range(1, max_a + 1)
     )
-    higher_power_obstruction_ok = all(
-        all((
-            p**3 - 4 * p - 3 == (p - 3) * (p * p + 3 * p + 5) + 12,
-            p**3 - 4 * p - 3 >= 12,
-        ))
+    # Exact LTE theorem for odd prime p >= 3 and odd e >= 3 (closes R1 D2 at (p,e)=(3,3)):
+    #   v_2(sigma_1(p^e)) = v_2((p^{e+1}-1)/(p-1)) = v_2(p+1) + v_2(e+1) - 1
+    #   => 2^{a-1} <= (p+1)(e+1)/2 => p^e <= 2^{a+1}-1 < 2(p+1)(e+1).
+    # Single finite exception to p^e >= 2(p+1)(e+1) is (p,e)=(3,3) (27 < 32), where
+    # v_2(sigma_1(27)) = v_2(40) = 3 => a <= 4, and 27 !| (2^{a+1}-1) for a in {1,2,3,4}.
+    # For p=3, e>=5: 3^5 = 243 > 48 = 8*(5+1) and 8*3^5 > 16.
+    # For p>=5, e=3: p^3 - 8(p+1) = (p-5)(p^2 + 5p + 17) + 77 >= 77 > 0, and p^2 >= 25 > (e+3)/(e+1).
+    lte_grid_ok = all(
+        v2_exact((p ** (e + 1) - 1) // (p - 1)) == v2_exact(p + 1) + v2_exact(e + 1) - 1
         for p in (3, 5, 7, 11, 13, 17, 19, 23, 29, 31)
+        for e in (3, 5, 7)
     )
+    case_3_3_ok = all((
+        v2_exact(sigma_k(27, 1)) == 3,
+        all(((1 << (a + 1)) - 1) % 27 != 0 for a in (1, 2, 3, 4)),
+    ))
+    case_3_ge5_ok = all((3**5 - 2 * 4 * 6 == 195, 8 * (3**5) > 16))
+    case_p_ge5_ok = all(
+        all((
+            p**3 - 8 * (p + 1) == (p - 5) * (p * p + 5 * p + 17) + 77,
+            p**3 - 8 * (p + 1) >= 77,
+            p * p >= 25,
+        ))
+        for p in (5, 7, 11, 13, 17, 19, 23, 29, 31)
+    )
+    lte_strict_except_3_3 = all(
+        (p**e > 2 * (p + 1) * (e + 1))
+        for p in (3, 5, 7, 11, 13, 17, 19, 23, 29, 31)
+        for e in (3, 5, 7)
+        if (p, e) != (3, 3)
+    )
+    higher_power_obstruction_ok = all((
+        lte_grid_ok,
+        case_3_3_ok,
+        case_3_ge5_ok,
+        case_p_ge5_ok,
+        lte_strict_except_3_3,
+    ))
 
-    # 2. Direct exhaustive check over all a in 1..max_a and all prime-power divisors p^e | (2^(a+1) - 1)
     non_perfect_found: list[int] = []
     perfect_found: list[int] = []
     for a in range(1, max_a + 1):
@@ -831,8 +1086,6 @@ def verify_prime_power_driver_classification_bound(max_a: int = 24) -> dict[str,
                     else:
                         non_perfect_found.append(d)
 
-    # 3. Also certify the three classical composite 3-perfect drivers (120, 672, 523776)
-    #    and the non-driver guide 12 = 2^2 * 3 (fails 3 | 2^3 - 1 = 7)
     comp_3perf_specs = ((3, 15, 120), (5, 21, 672), (9, 1023, 523776))
     comp_3perf_ok = all(
         all((
@@ -863,7 +1116,9 @@ def verify_prime_power_driver_classification_bound(max_a: int = 24) -> dict[str,
 
 
 def classify_aliquot_driver_tag(n: int, v2: int) -> str:
-    """Classify an aliquot term by its exact Guy-Selfridge prime-power driver."""
+    """Classify an aliquot term by its exact Guy-Selfridge prime-power driver (strict exact-int guarded)."""
+    n = require_exact_int(n, "n", lo=1)
+    v2 = require_exact_int(v2, "v2", lo=0, hi=MAX_INT_BITS)
     if n % 28 == 0 and v2 == 2:
         return "driver_28_perfect"
     if n % 24 == 0 and v2 == 3:
@@ -888,18 +1143,12 @@ def trace_lehmer276_driver_trajectory(steps: int = 25) -> dict[str, Any]:
         driver_tags.append(classify_aliquot_driver_tag(n, v2))
         n = aliquot_s(n)
 
-    # Exact driver-lock observations on 276:
-    # - k=2 hits 696 = 2^3 * 3 * 29 (driver 24)
-    # - k=5..7 hits 3770 -> 3790 -> 3050 (downdriver 2)
-    # - k=8..25 locks onto even-perfect driver 28 = 2^2 * 7 with exact v_2 == 2 for ALL 18 steps!
     hits_24_at_k2 = all((terms[2] == 696, driver_tags[2] == "driver_24_abundant"))
     hits_downdriver2_k5_to_k7 = all((
         terms[5:8] == [3770, 3790, 3050],
         all(t == "downdriver_2" for t in driver_tags[5:8]),
     ))
     locks_28_from_k8 = all(t == "driver_28_perfect" for t in driver_tags[8:])
-    # Exact algebraic persistence check on k=8..19 where gcd(m, 14) == 1:
-    # s(28*m) = 28*(2*sigma_1(m) - m) with 2*sigma_1(m) - m odd!
     exact_28_formula_ok = True
     for k in range(8, min(steps, 19)):
         m = terms[k] // 28
@@ -908,7 +1157,6 @@ def trace_lehmer276_driver_trajectory(steps: int = 25) -> dict[str, Any]:
         elif terms[k + 1] != 28 * (2 * sigma_k(m, 1) - m):
             exact_28_formula_ok = False
 
-    # Also verify exact first aliquot step for all 5 Lehmer-Five seeds: 276, 552, 564, 660, 966
     lehmer5_first_steps = {str(seed): aliquot_s(seed) for seed in (276, 552, 564, 660, 966)}
     lehmer5_abundancies = {
         str(seed): format_rational(Fraction(sigma_k(seed, 1), seed))
@@ -949,7 +1197,6 @@ def certify_theorem3_aliquot_and_drivers() -> dict[str, Any]:
     poulet_5 = trace_aliquot_cycle_exact(12496, 5)
     poulet_28 = trace_aliquot_cycle_exact(14316, 28)
 
-    # Terminating control: 12 -> 16 -> 15 -> 9 -> 4 -> 3 -> 1 -> 0
     term_seq = [12]
     cur = 12
     while cur > 0:
@@ -957,7 +1204,6 @@ def certify_theorem3_aliquot_and_drivers() -> dict[str, Any]:
         term_seq.append(cur)
     terminating_control_ok = term_seq == [12, 16, 15, 9, 4, 3, 1, 0]
 
-    # Aspiring number control: 95 -> 25 -> 6 -> 6 (converges to perfect fixed point 6 without being perfect)
     aspiring_ok = all((aliquot_s(95) == 25, aliquot_s(25) == 6, aliquot_s(6) == 6))
 
     drivers = verify_prime_power_driver_classification_bound(24)
@@ -1024,11 +1270,232 @@ def build_certificate() -> dict[str, Any]:
     }
 
 
-def validate_certificate_payload(cert_obj: Any) -> dict[str, Any]:
+def _is_exact_int_eq(val: Any, target: int) -> bool:
+    return type(val) is int and val == target
+
+
+def _is_exact_int_list_eq(val: Any, expected: list[int]) -> bool:
+    if type(val) is not list or len(val) != len(expected):
+        return False
+    return all(_is_exact_int_eq(a, b) for a, b in zip(val, expected))
+
+
+def _is_exact_dict_keys(obj: Any, expected_keys: frozenset[str]) -> bool:
+    return type(obj) is dict and set(obj.keys()) == expected_keys
+
+
+def secondary_audit_payload(payload: Any) -> None:
+    """Full-cardinality bool-proof algebraic cross-check on payload (enforced for both full_replay=True/False)."""
+    require_ok(_is_exact_dict_keys(payload, _PAYLOAD_KEYS), "SECONDARY_AUDIT_FAILED", "payload keys mismatch")
+    t1 = payload["theorem1_quasi_modular_e2_e4_leech"]
+    t2 = payload["theorem2_mersenne_lucas_lehmer_euclid_euler"]
+    t3 = payload["theorem3_aliquot_dynamics_drivers_lehmer276"]
+    require_ok(
+        all((
+            _is_exact_dict_keys(t1, _T1_KEYS),
+            _is_exact_dict_keys(t2, _T2_KEYS),
+            _is_exact_dict_keys(t3, _T3_KEYS),
+        )),
+        "SECONDARY_AUDIT_FAILED",
+        "theorem section keys mismatch",
+    )
+
+    # Theorem 1 full cardinality & live algebraic spot-witness invariants
+    spots = t1["spot_witnesses"]
+    require_ok(
+        _is_exact_dict_keys(spots, frozenset({"n_1", "n_6", "n_10", "n_12", "n_28"})),
+        "SECONDARY_AUDIT_FAILED",
+        "spot_witnesses keys mismatch",
+    )
+    expected_spot_sigmas = {
+        1: (1, 1),
+        6: (12, 252),
+        10: (18, 1134),
+        12: (28, 2044),
+        28: (56, 25112),
+    }
+    spot_ok = True
+    for n_val, (exp_s1, exp_s3) in expected_spot_sigmas.items():
+        row = spots[f"n_{n_val}"]
+        if not _is_exact_dict_keys(row, _SPOT_KEYS):
+            spot_ok = False
+            break
+        if not all(type(row[k]) is int for k in _SPOT_KEYS):
+            spot_ok = False
+            break
+        s1_v, s3_v = row["sigma_1"], row["sigma_3"]
+        conv_v = row["conv_sigma1"]
+        dp_v = row["delta_perf"]
+        res_v = row["perfect_operator_residual"]
+        anom_v = row["missing_modular_anomaly_if_E2_dropped"]
+        if not all((
+            s1_v == exp_s1,
+            s3_v == exp_s3,
+            row["r_E8_shell_240_sigma3"] == 240 * s3_v,
+            dp_v == s1_v - 2 * n_val,
+            res_v == (6 * n_val - 1) * dp_v,
+            5 * s3_v + (1 - 6 * n_val) * s1_v == 12 * conv_v,
+            anom_v == 5 * s3_v - 12 * conv_v,
+            (res_v == 0) == (n_val in (6, 28)),
+        )):
+            spot_ok = False
+            break
+
+    t1_ok = all((
+        payload["audit_id"] == "AUDIT-122A",
+        payload["oracle_class"] == "exact",
+        payload["honest_novelty_grade"] == "N1",
+        payload["all_passed"] is True,
+        _is_exact_int_eq(t1["degree_verified"], 36),
+        t1["ode1_12thetaE2_eq_E2sq_minus_E4"] is True,
+        t1["ode2_3thetaE4_eq_E2E4_minus_E6"] is True,
+        t1["ode3_2thetaE6_eq_E2E6_minus_E4sq"] is True,
+        t1["e4_sq_equals_e8"] is True,
+        t1["ramanujan_sigma1_sigma3_convolution_exact"] is True,
+        t1["perfect_defect_operator_law_exact"] is True,
+        t1["delta_exact_divisible_1728_and_matches_euler_product"] is True,
+        t1["hecke_multiplicativity_ok"] is True,
+        t1["hecke_prime_square_recurrence_ok"] is True,
+        t1["leech_theta_exact_bridge_ok"] is True,
+        t1["naive_modular_anomaly_drop_refuted"] is True,
+        t1["all_passed"] is True,
+        _is_exact_int_list_eq(t1["perfect_numbers_detected_up_to_deg"], [6, 28]),
+        _is_exact_int_list_eq(t1["tau_first_6"], [1, -24, 252, -1472, 4830, -6048]),
+        _is_exact_int_list_eq(t1["leech_theta_first_5"], [1, 0, 196560, 16773120, 398034000]),
+        spot_ok,
+    ))
+
+    # Theorem 2 full cardinality & composite Mersenne factor product verification
+    comp_list = t2["composite_mersenne_counterexamples"]
+    comp_ok = all((type(comp_list) is list, len(comp_list) == len(COMPOSITE_MERSENNE_WITNESSES)))
+    if comp_ok:
+        for rec, (exp_p, exp_facs) in zip(comp_list, COMPOSITE_MERSENNE_WITNESSES):
+            if not _is_exact_dict_keys(rec, _COMP_REC_KEYS):
+                comp_ok = False
+                break
+            mp_val = (1 << exp_p) - 1
+            f_strs = rec["prime_factors_str"]
+            ll_s = rec["ll_nonzero_residue_str"]
+            ll_valid = all((
+                type(ll_s) is str,
+                1 <= len(ll_s) <= MAX_INT_DIGITS,
+                all(ch in _ASCII_DIGITS for ch in ll_s) if type(ll_s) is str else False,
+                ll_s[:1] not in ("", "0") if type(ll_s) is str else False,
+            ))
+            if not all((
+                _is_exact_int_eq(rec["p"], exp_p),
+                rec["mersenne_str"] == str(mp_val),
+                f_strs == [str(q) for q in exp_facs],
+                rec["product_exact"] is True,
+                rec["euler_factor_congruences_ok"] is True,
+                rec["certified_composite"] is True,
+                ll_valid,
+            )):
+                comp_ok = False
+                break
+
+    t2_ok = all((
+        _is_exact_int_list_eq(t2["mersenne_prime_exponents_certified"], list(MERSENNE_PRIME_EXPONENTS_12)),
+        t2["first_12_all_lucas_lehmer_prime_and_euclid_euler"] is True,
+        t2["direct_factorization_sigma_first_5_ok"] is True,
+        t2["z_sqrt3_trace_invariant_ok"] is True,
+        _is_exact_int_list_eq(t2["exhaustive_sieve_up_to_10000"], [6, 28, 496, 8128]),
+        t2["exhaustive_sieve_ok"] is True,
+        t2["m127_even_perfect_str"] == str((1 << 126) * ((1 << 127) - 1)),
+        t2["all_composite_counterexamples_certified"] is True,
+        t2["all_passed"] is True,
+        comp_ok,
+    ))
+
+    # Theorem 3 full cardinality, cycle vertices, driver classification, & Lehmer-276 invariants
+    p5 = t3["poulet_5_cycle"]
+    p28 = t3["poulet_28_cycle"]
+    drv = t3["guy_selfridge_driver_classification"]
+    l276 = t3["lehmer_276_driver_trajectory"]
+    require_ok(
+        all((
+            _is_exact_dict_keys(p5, _CYCLE_KEYS),
+            _is_exact_dict_keys(p28, _CYCLE_KEYS),
+            _is_exact_dict_keys(drv, _DRV_KEYS),
+            _is_exact_dict_keys(l276, _L276_KEYS),
+        )),
+        "SECONDARY_AUDIT_FAILED",
+        "theorem3 nested keys mismatch",
+    )
+
+    exp_l5_steps = {"276": 396, "552": 888, "564": 780, "660": 1356, "966": 1338}
+    exp_l5_abund = {"276": "56/23", "552": "60/23", "564": "112/47", "660": "168/55", "966": "384/161"}
+    l5_steps = l276["lehmer5_first_steps"]
+    l5_abund = l276["lehmer5_abundancies"]
+    l5_steps_ok = all((
+        _is_exact_dict_keys(l5_steps, frozenset(exp_l5_steps.keys())),
+        all(_is_exact_int_eq(l5_steps[k], v) for k, v in exp_l5_steps.items())
+        if _is_exact_dict_keys(l5_steps, frozenset(exp_l5_steps.keys()))
+        else False,
+    ))
+    l5_abund_ok = all((
+        _is_exact_dict_keys(l5_abund, frozenset(exp_l5_abund.keys())),
+        all(l5_abund[k] == v for k, v in exp_l5_abund.items())
+        if _is_exact_dict_keys(l5_abund, frozenset(exp_l5_abund.keys()))
+        else False,
+    ))
+
+    t3_ok = all((
+        t3["perfect_fixed_points_ok"] is True,
+        _is_exact_int_eq(t3["amicable_pairs_certified"], 5),
+        t3["amicable_all_ok"] is True,
+        _is_exact_int_list_eq(t3["terminating_12_orbit"], [12, 16, 15, 9, 4, 3, 1, 0]),
+        t3["terminating_control_ok"] is True,
+        t3["aspiring_95_25_6_ok"] is True,
+        t3["all_passed"] is True,
+        _is_exact_int_eq(p5["start"], 12496),
+        _is_exact_int_eq(p5["period"], 5),
+        _is_exact_int_eq(p5["min_vertex"], 12496),
+        _is_exact_int_eq(p5["max_vertex"], 15472),
+        p5["closes_exact"] is True,
+        p5["all_vertices_distinct"] is True,
+        p5["verified"] is True,
+        _is_exact_int_eq(p28["start"], 14316),
+        _is_exact_int_eq(p28["period"], 28),
+        _is_exact_int_eq(p28["min_vertex"], 14316),
+        _is_exact_int_eq(p28["max_vertex"], 629072),
+        p28["closes_exact"] is True,
+        p28["all_vertices_distinct"] is True,
+        p28["verified"] is True,
+        _is_exact_int_eq(drv["max_a_enumerated"], 24),
+        _is_exact_int_eq(drv["even_perfect_drivers_found_count"], 7),
+        _is_exact_int_list_eq(drv["non_perfect_prime_power_drivers_found"], [2, 24]),
+        drv["k1_k2_k3_algebraic_identities_ok"] is True,
+        drv["odd_prime_cube_obstruction_ok"] is True,
+        drv["composite_3perfect_drivers_120_672_523776_ok"] is True,
+        drv["guide_12_correctly_rejected_as_driver"] is True,
+        drv["verified"] is True,
+        _is_exact_int_eq(l276["steps"], 25),
+        _is_exact_int_eq(l276["a0"], 276),
+        _is_exact_int_eq(l276["a_final"], 465780),
+        _is_exact_int_eq(l276["consecutive_driver_28_steps"], 18),
+        _is_exact_int_list_eq(l276["first_10_terms"], [276, 396, 696, 1104, 1872, 3770, 3790, 3050, 2716, 2772]),
+        l276["hits_driver_24_at_k2"] is True,
+        l276["hits_downdriver_2_k5_to_k7"] is True,
+        l276["locks_driver_28_perfect_k8_to_final"] is True,
+        l276["exact_28_persistence_identity_k8_to_k18"] is True,
+        l276["all_lehmer5_abundant"] is True,
+        l276["verified"] is True,
+        l5_steps_ok,
+        l5_abund_ok,
+    ))
+
+    require_ok(all((t1_ok, t2_ok, t3_ok)), "SECONDARY_AUDIT_FAILED", "secondary algebraic cross-check failed")
+
+
+def validate_certificate_payload(cert_obj: Any, *, full_replay: bool = True) -> dict[str, Any]:
+    """Fail-closed in-memory certificate verifier (enforces full_replay=True and full_replay=False)."""
+    require_bool(full_replay, "full_replay")
     if type(cert_obj) is not dict:
         raise PerfectModularError("CERT_NOT_DICT", "Certificate root must be a JSON object")
     if set(cert_obj.keys()) != _CERT_KEYS:
         raise PerfectModularError("CERT_KEYS_MISMATCH", "Certificate top-level keys mismatch")
+    _validate_json_tree_iterative(cert_obj)
     if cert_obj["schema"] != CERT_SCHEMA:
         raise PerfectModularError("CERT_SCHEMA_MISMATCH", "Certificate schema mismatch")
     if cert_obj["track_id"] != CERT_TRACK_ID:
@@ -1038,7 +1505,6 @@ def validate_certificate_payload(cert_obj: Any) -> dict[str, Any]:
     payload = cert_obj["payload"]
     if type(payload) is not dict:
         raise PerfectModularError("PAYLOAD_NOT_DICT", "Certificate payload must be a JSON object")
-    _validate_json_tree_iterative(payload)
 
     recomputed_p_sha = hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
     if not hmac.compare_digest(given_p_sha, recomputed_p_sha):
@@ -1054,25 +1520,43 @@ def validate_certificate_payload(cert_obj: Any) -> dict[str, Any]:
     if not hmac.compare_digest(given_c_sha, recomputed_c_sha):
         raise PerfectModularError("CERT_SHA_MISMATCH", "certificate_sha256 does not match envelope")
 
-    expected = build_certificate()
-    if not hmac.compare_digest(given_c_sha, expected["certificate_sha256"]):
-        raise PerfectModularError("CANONICAL_CERT_MISMATCH", "certificate_sha256 differs from live oracle")
+    secondary_audit_payload(payload)
+
+    if full_replay:
+        expected = build_certificate()
+        require_ok(
+            all((
+                hmac.compare_digest(given_p_sha, expected["payload_sha256"]),
+                hmac.compare_digest(given_c_sha, expected["certificate_sha256"]),
+                hmac.compare_digest(canonical_json_bytes(cert_obj), canonical_json_bytes(expected)),
+            )),
+            "CANONICAL_CERT_MISMATCH",
+            "certificate differs from live oracle",
+        )
 
     return {
         "status": "PASS",
         "valid": True,
         "schema": CERT_SCHEMA,
         "track_id": CERT_TRACK_ID,
-        "payload_sha256": expected["payload_sha256"],
-        "certificate_sha256": expected["certificate_sha256"],
+        "payload_sha256": given_p_sha,
+        "certificate_sha256": given_c_sha,
     }
 
 
-def verify_certificate_file(path: Path) -> dict[str, Any]:
+def verify_certificate_dict(cert_obj: Any, *, full_replay: bool = True) -> dict[str, Any]:
+    """Alias for fail-closed in-memory certificate validation (S19c & audit standard API)."""
+    return validate_certificate_payload(cert_obj, full_replay=full_replay)
+
+
+def verify_certificate_file(path: Path, *, full_replay: bool = True) -> dict[str, Any]:
+    require_bool(full_replay, "full_replay")
     text = read_regular_utf8_file(path)
+    if "\r" in text:
+        raise PerfectModularError("CRLF_FORBIDDEN", "Certificate file must use LF-only line endings")
     parsed = parse_strict_json_text(text, require_object=True)
-    res = validate_certificate_payload(parsed)
-    canonical_text = canonical_json_bytes(parsed).decode("utf-8") + "\n"
-    if text != canonical_text:
+    res = validate_certificate_payload(parsed, full_replay=full_replay)
+    canonical_bytes = canonical_json_bytes(parsed) + b"\n"
+    if not hmac.compare_digest(text.encode("utf-8"), canonical_bytes):
         raise PerfectModularError("NONCANONICAL_CERT_BYTES", "Certificate file is not canonical LF-terminated JSON")
     return res

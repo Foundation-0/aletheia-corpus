@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Track S22a (AUDIT-122A) CLI Audit Runner for perfect_quasi_modular_oracle.py.
+"""Track S22a (AUDIT-122A R2) CLI Audit Runner for perfect_quasi_modular_oracle.py.
 
-Modes (mutually exclusive):
+Exact accepted CLI forms (strict fail-closed, D6 closed):
+  (no arguments)        Emit canonical zero-float certificate JSON to stdout
   --standalone --json   Emit canonical zero-float certificate JSON to stdout
-  --write [PATH]        Write canonical certificate JSON safely (default local path)
+  --write [PATH]        Atomically write canonical 0o600 certificate JSON safely
   --check PATH          Strictly verify an existing certificate JSON file (fail-closed)
+
+Rejects dash-prefixed or empty PATH arguments (including `--check --json`), stray or
+duplicate `--json` flags (`--check PATH --json`, `--write PATH --json`), conflicting
+modes, and unknown flags.
 
 100% pure Python 3 stdlib, zero floats, zero bare asserts.
 """
@@ -23,6 +28,17 @@ import perfect_quasi_modular_oracle as oracle  # noqa: E402
 
 DEFAULT_CERT_PATH = HERE / "perfect_quasi_modular_certificate.json"
 
+# Re-export key Zone-B verification and I/O primitives for uniform audit ergonomics
+PerfectModularError = oracle.PerfectModularError
+canonical_json_bytes = oracle.canonical_json_bytes
+parse_strict_json_text = oracle.parse_strict_json_text
+read_regular_bytes_capped = oracle.read_regular_bytes_capped
+write_regular_bytes_safe = oracle.write_regular_bytes_safe
+secondary_audit_payload = oracle.secondary_audit_payload
+validate_certificate_payload = oracle.validate_certificate_payload
+verify_certificate_dict = oracle.verify_certificate_dict
+verify_certificate_file = oracle.verify_certificate_file
+
 
 def validate_cli_argv(raw_argv: Any) -> list[str]:
     if type(raw_argv) is not list:
@@ -33,47 +49,28 @@ def validate_cli_argv(raw_argv: Any) -> list[str]:
     return out
 
 
-def _parse_args(argv: list[str]) -> tuple[str, Path]:
-    mode: str | None = None
-    target: Path = DEFAULT_CERT_PATH
-    want_json = False
-    i = 0
-    n = len(argv)
-    while i < n:
-        tok = argv[i]
-        if tok == "--standalone":
-            if mode is not None:
-                raise oracle.PerfectModularError("CONFLICTING_CLI_MODES", "Multiple modes specified")
-            mode = "standalone"
-            i += 1
-        elif tok == "--json":
-            want_json = True
-            i += 1
-        elif tok == "--write":
-            if mode is not None:
-                raise oracle.PerfectModularError("CONFLICTING_CLI_MODES", "Multiple modes specified")
-            mode = "write"
-            if i + 1 < n and not argv[i + 1].startswith("--"):
-                target = Path(argv[i + 1])
-                i += 2
-            else:
-                i += 1
-        elif tok == "--check":
-            if mode is not None:
-                raise oracle.PerfectModularError("CONFLICTING_CLI_MODES", "Multiple modes specified")
-            if i + 1 >= n:
-                raise oracle.PerfectModularError("MISSING_CHECK_PATH", "--check requires a path")
-            mode = "check"
-            target = Path(argv[i + 1])
-            i += 2
-        else:
-            raise oracle.PerfectModularError("UNKNOWN_CLI_ARG", f"Unknown CLI argument: {tok}")
+def _validate_path_arg(raw_path: str, flag: str) -> Path:
+    oracle.require_ok(
+        len(raw_path) > 0 and not raw_path.startswith("-"),
+        "INVALID_PATH_ARG",
+        f"{flag} requires a non-empty non-flag path argument",
+    )
+    return Path(raw_path)
 
-    if mode is None:
-        raise oracle.PerfectModularError("MISSING_CLI_MODE", "Specify --standalone, --write, or --check")
-    if mode == "standalone" and not want_json:
-        raise oracle.PerfectModularError("STANDALONE_REQUIRES_JSON", "--standalone requires --json")
-    return mode, target
+
+def _parse_args(argv: list[str]) -> tuple[str, Path]:
+    if argv in ([], ["--standalone", "--json"]):
+        return "standalone", DEFAULT_CERT_PATH
+    if argv == ["--write"]:
+        return "write", DEFAULT_CERT_PATH
+    if len(argv) == 2 and argv[0] == "--write":
+        return "write", _validate_path_arg(argv[1], "--write")
+    if len(argv) == 2 and argv[0] == "--check":
+        return "check", _validate_path_arg(argv[1], "--check")
+    raise oracle.PerfectModularError(
+        "INVALID_CLI_ARGS",
+        "usage: perfect_quasi_modular_audit.py ([--standalone --json] | --write [PATH] | --check PATH)",
+    )
 
 
 def main(raw_argv: list[str] | None = None) -> int:
@@ -82,12 +79,12 @@ def main(raw_argv: list[str] | None = None) -> int:
         mode, target = _parse_args(argv)
         if mode == "standalone":
             cert = oracle.build_certificate()
-            sys.stdout.write(oracle.canonical_json_bytes(cert).decode("utf-8") + "\n")
+            sys.stdout.buffer.write(oracle.canonical_json_bytes(cert) + b"\n")
+            sys.stdout.buffer.flush()
             return 0
         if mode == "write":
             cert = oracle.build_certificate()
-            payload_text = oracle.canonical_json_bytes(cert).decode("utf-8") + "\n"
-            oracle.write_regular_utf8_file(target, payload_text)
+            oracle.write_regular_bytes_safe(target, oracle.canonical_json_bytes(cert) + b"\n")
             out = {
                 "status": "WROTE",
                 "payload_sha256": cert["payload_sha256"],
