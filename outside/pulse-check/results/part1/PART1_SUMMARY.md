@@ -149,7 +149,7 @@ The mutation kill counts in the reports (98 of 98, 17 of 17, 105 of 105, 10 of 1
 - `MATERIAL_RULE.md`, `ORDER_OF_WORK.md`: the material rule and the order of work.
 - `author_A/`, `author_B/`: for each author, the definitions, the hash file, the results, the run log, the code and the count outputs.
 - Three scripts (`author_A/sbx.sh`, `author_B/sb_B.sh`, `author_B/parity_B.sh`) no longer match the hashes in the authors' hash files, because a path in each was rewritten. `SANITISED.md` gives the hashes before and after.
-The amendment entries for this part are entries 3 to 13 of `AMENDMENTS.md`, two folders up.
+- The amendment entries for this part are entries 3 to 13 of `AMENDMENTS.md`, two folders up.
 - The authors' own definitions and run logs (`DEFINITIONS_A.md`, `RUNLOG_A.md`, `DEFINITIONS_B.md`, `DEFINITIONS_B_addendum.md`, `RUNLOG_B.md`) are kept verbatim as hashed records. They fail the prose check on punctuation and are not edited for style.
 - `SANITISED.md`: every change made to the files for publication, and what was left out.
 - `SHA256SUMS`: hashes of every file in this folder.

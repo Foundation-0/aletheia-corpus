@@ -121,3 +121,77 @@ Rows changed by this convention, compared with the join worker's first table: A0
 Rows where a different reading could change the status carry a `note` in `PART1_STATUS.tsv`.
 Step affected: step 7, Part 1.
 No threshold, seed rule, split or net of Part 2 or Part 3 changes.
+
+## Entry 14: 2026-11-23 11:47 UTC
+
+Rulings on the questions that the three builders filed. The builders built the Part 2 pipeline, the held-out and matching programs and the known-answer histories from the frozen plan. Each filed a list of places where the plan is silent, inconsistent or cannot be applied as written. This entry and entries 15 to 19 record the rulings.
+
+Who ruled: the plan's author, blind to every statistic computed on the record. The party that passed the questions on had seen the Part 1 results and proposed no ruling.
+
+Two builder items state a count taken from the real record (a number of ledger rows with bar characters in cells, and a number of rows whose Author token is a verifier). They are structure counts and not outcomes. The author read them. The verdict-cell ruling for A11 to A14 changes their populations by the number of such rows, which the run reports.
+The Author definition rests on the form of the Author cell reported by the builder, not on any count.
+
+There are 89 rulings. 55 are readings of the frozen text, and six of those need a small code change that entry 19 lists. 6 correct an inconsistency inside the plan. 28 fill a gap with a new rule.
+Step affected: steps 2, 3 and 6, and the Part 2 run.
+Real-record statistics from Part 1 exist. No Part 2 or Part 3 statistic exists. Entries 15 to 19 say which rulings the clause of section 9.3 covers.
+
+## Entry 15: 2026-11-23 11:47 UTC
+
+Corrections of inconsistencies inside the plan.
+The circular shift is used from 64 units in a stratum in every Part 2 test, because the Holm note and the general rule disagreed (60 and 64) and the stricter number serves both. The 60 rule is reported as a sensitivity result, run S4, for strata of 60 to 63 units.
+The quoted 362,880 block arrangements for A20 was an arithmetic slip. Fifty-one runs in blocks of 6 give 40,320.
+Under rule R-B a run that starts with VERIFIED is VERIFIED, because the first listed condition wins.
+The held-out program reads the discovery pack as well as the sealed pack, because decoys, vocabulary and the lag-1 rule use the discovery part.
+Known-answer scenario constructions govern over the marginal list in section 7.1, and the Part 2 population P2 governs over the 280 rows of that section.
+Step affected: the Part 2 run, the held-out program and Part 4.
+These choose between frozen statements or correct a number. No threshold, seed rule, split or net changes by the letter of section 9.3. No label is needed. The shift rule is shown both ways. Sensitivity runs S3 and S4 are new run labels. No status depends on them.
+
+## Entry 16: 2026-11-23 11:47 UTC
+
+Gap rules that change what a test can do, and are not a threshold, seed rule, split or net.
+Strata for the shuffled and block nulls leave out the variable that defines the groups, so that agent, Author and hour-bin comparisons can be tested. Under the frozen text every null value equalled the observed difference and such patterns could not survive.
+Decoy candidates are defined for F5 (term pairs). For the whole-part form of F7 the nulls and decoys move the agent labels of posts, because moving the spread flags leaves a single share unchanged. For direction minus the whole-part pattern passes if its share is at most the 5th smallest of 100. For cut and hour-bin forms of F7 the frozen null stands.
+F1 on posts with outcome kind equals brief, and F6 on audit rows, have no second instrument in the plan. They are NOT_TESTABLE and cannot survive.
+A net whose control cannot be computed is NOT_TESTABLE for HOLDS. A14 cannot HOLD at the report's own counts for this reason.
+Rows whose verdict cell cannot be found are left out of Part 2 and counted. A sensitivity run, S3, counts them as not VERIFIED.
+A Part 1 status of NOT_TESTABLE or RETURN_TO_AUTHOR_FOR_DEFINITION gives a final NOT_TESTABLE. A Part 1 status of OUT_OF_PART1_CLASS_B_PART2 imposes no Part 1 condition on the claim.
+A cut at a post puts audit rows of the cut minute after the cut, as the 07:56 rule does.
+Pattern spellings are matched case-insensitively after trimming spaces, and each refused pattern is reported with its reason.
+One shared audit-table parser is used by both programs. A pattern below a protocol floor is reported with the label floor not met and cannot survive.
+Author in the protocol means the first word of the Author cell: the leading run of letters, digits, underscore and hyphen after removing asterisks, backtick marks and spaces. One sentence saying this is added to section 4 of the reader protocol before any reader starts. The protocol file and its hash change.
+Step affected: the Part 2 run, step 6 and the reader protocol (step 5).
+By the letter of section 9.3 none of these is a threshold, seed rule, split or net. Results that depend on the strata, decoy, F7 null or Author rulings carry the label: null or definition amended after freeze. If section 9.3 is read more widely, those results are post hoc and do not count.
+
+## Entry 17: 2026-11-23 11:47 UTC
+
+Rulings covered by the clause of section 9.3 by its letter.
+A27 had no net 2 in the frozen section, and every claim must have three nets. Rater B class labels are run as net 2 for information only. The two halves of net 1 get their own seed units A27-H1 and A27-H2.
+The B04 capacity pre-draws get seed units B04-K02 to B04-K20.
+The control of net 1 for A33 to A37 is size-matched to 27 against 27. The plan's control for that net was silent on its size, and a control level is a threshold.
+The chance baseline of the agreement statistic draws from a universe file. The seed unit is UNIV-F1 to UNIV-F7 by family, the net is NA, the null is M, and the draw number is the attempt number starting at 1.
+Known-answer generation streams use draw numbers of 10,001 and above under tuples that the seed script enumerates.
+Step affected: the Part 2 run for A27, A33 to A37 and B04, the matching program, and Part 4.
+Post hoc label: post hoc (net defined after freeze) on A27, post hoc (seed rule added) on A27 net 1, on B04 and on the chance baseline, and post hoc (control rule added) on A33 to A37 net 1. Results that depend on these are not counted as HOLDS. A27 without the net would be NOT_TESTABLE for HOLDS. The known-answer generation keys touch no real-record result.
+The B13 control stays as frozen, the maximum over the C draws of the absolute difference between two random halves of the control targets. The maximum is large unless the control targets' follow-up is nearly constant, so B13 can HOLD only when that follow-up is nearly constant. No label applies to B13.
+
+## Entry 18: 2026-11-23 11:47 UTC
+
+Where each input comes from.
+The custodian builds the discovery and sealed packs at step 4 and a universe file from the discovery pack. The held-out runner gets the discovery pack at once and the sealed pack only after both pattern hashes are committed. The comparer builds the ledger translation table before either reader hands in.
+The two recompute authors, each apart, produce the rater tables (external runs, rework loops, incidents for rater A and rater B, class table) from the task logs, ledger and board, using rules they fixed and hashed in Part 1. The files are hashed before the null runner reads them.
+Transcript turns for A48 and the graph tables for B04 stay inside the recompute authors' script. The null runner's code is run there with the restricted-source flag. Only counts and p-values leave, as a48_result.json and b04_result.json. The wave 3b graph file is the file in the cartography folder whose node and edge counts are 74 and 116.
+If none matches, B04 net 1 is NOT_TESTABLE.
+The null runner's interface document governs the formats of the files the pipeline reads. The synthetic builder produces the same formats.
+Seed check: the frozen file seed_keys_check.py and the file HASHES.txt are unchanged.
+A new file, seed_keys_check_a1.py (SHA-256 753c7dcdf001cf21ff9f1088ba0aa44f70b0983716390aec17132890b0a3507e), enumerates everything the frozen script does and adds the tuples A27-H1 and A27-H2, B04-K02 to B04-K20, UNIV-F1 to UNIV-F7, the run labels S3 and S4 (these two add run labels, see entry 15) and the known-answer generation streams.
+It finds 4,943,621 test tuples (4,943,400 frozen and 221 new), all distinct, and 51,787,564 seeds hashed in full, all distinct. It gave the same output in the three isolated modes, in a sandbox with network access denied.
+Step affected: steps 2 to 6.
+No rule, threshold, seed rule, split or net changes.
+
+## Entry 19: 2026-11-23 11:47 UTC
+
+Readings that stand as implemented.
+55 rulings confirm the builder's reading of the frozen text. They cover enumeration of nulls, the boundary date 2026-11-22 07:56, the Group L latency and queue rules, Holm with m of 16, the margin and breakeven arithmetic, the B13 control as frozen, F2 to F7 definitions, decoy mechanics, tie handling and the synthetic worlds.
+Six code changes follow from the readings: the A48 identity condition is tested in net 0 only, the OTHER category map is computed once on all of P2, the B13 ledger follow-up uses the same token rule as posts, A48 and B04 end NOT_TESTABLE (access) when their restricted-source results are never supplied, and A23 net 1 uses the three regions.
+Step affected: the same steps as the builders' tools.
+No rule, threshold, seed rule, split or net changes.
