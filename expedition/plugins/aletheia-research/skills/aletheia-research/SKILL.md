@@ -72,3 +72,21 @@ python3 -m aletheia handoff manifests/wave2.json --init-template
 ```
 
 Every verification script must use zero bare `assert`s on validation paths, LF-only line endings, and produce identical verdicts across `python3 -I -B`, `python3 -I -O -B`, and `python3 -I -B -W error`.
+
+---
+
+## 4. Post-Compaction SOP Re-Anchor, Living Docs & Immediate Corpus Archival
+
+Execute this exact checklist **on the first turn after every `/compact` or session restart**:
+
+1. **Reload Methodology Ground Truth:** Re-read this `SKILL.md` and [QUICK_REFERENCE.md](references/QUICK_REFERENCE.md) (5 Laws, `R1–R7`, `CS-01..CS-14`, `OWN_TERMS_FIRST`, Law 2b), plus any machine-/workspace-local runbook and living ledger. Never assume a compaction summary preserved every SOP constraint.
+2. **Audit for Compaction Drift (`CS-01` & `CS-13`/`CS-14`):**
+   - Run `python3 -m aletheia diagnose <expedition-dir> --portals-path <expedition-dir>/cartography/frontier_portals.md`.
+   - Check freshness of `cartography/frontier_portals.md`, `verification/AUDIT_LOG.md`, and any workspace living ledger; update stale entries immediately before launching new work.
+3. **Actively Document on Disk (Zero Memory-Only State):**
+   - Whenever a lead/anomaly appears, a track freezes, an obstruction or prior-art correction emerges (`CS-13`), or a PR/review ships, update `cartography/frontier_portals.md`, `verification/AUDIT_LOG.md`, and the living ledger, and run `aletheia audit-check <doc> --strict-ancestors --safety-scan` (`0` leaks, `0` `CYA-GAP` findings).
+4. **Immediate-on-Suspected-Finding `aletheia-corpus` Sync (Data-Loss Protection):**
+   - **Trigger:** Immediately whenever a new finding, anomaly, obstruction, or candidate theorem is **even suspected** — do not wait for a full wave to close — plus at every closed track/wave so raw reasoning traces and transcripts are immediately preserved against crashes or data loss.
+   - **Verification & Isolation:** Compile via the secret-scrubbed corpus compiler excluding unrelated private repos/orgs and avoiding collaborator outside-check paths (`git merge-tree --write-tree RC=0`). Verify with `sha256sum -c SHA256SUMS`, `SECRET_SCRUB_RECEIPT.json` (`0` live secrets, `< 95 MiB` per file), and 3-mode `-I` parity (`-I -B`, `-I -O -B`, `-I -B -W error`) on `tools/compile_aletheia_corpus.py --verify-only`.
+5. **Re-Confirm Active Operational & Host-Local SOPs:**
+   - Re-check any machine-local resource/concurrency limits in the workspace runbook, clean temporary verification snapshots immediately, and verify live `isPrivate`, `state`, `isDraft`, and `headRefOid` before every GitHub write.

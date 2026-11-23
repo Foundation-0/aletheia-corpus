@@ -331,14 +331,35 @@ class TestA_ConstantsAndZoneBPrimitives(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             real_file = root / "ok.json"
-            oracle.safe_write_bytes(real_file, b'{"a":1}\n')
-            self.assertEqual(oracle.load_safe_bytes(real_file), b'{"a":1}\n')
-            # Overwriting an existing regular file succeeds
+            oracle.safe_write_bytes(real_file, b'{"longer_key":123456}\n')
+            self.assertEqual(oracle.load_safe_bytes(real_file), b'{"longer_key":123456}\n')
+            # Overwriting an existing regular file with shorter bytes truncates cleanly
             oracle.safe_write_bytes(real_file, b'{"a":2}\n')
             self.assertEqual(oracle.load_safe_bytes(real_file), b'{"a":2}\n')
             with self.assertRaises(oracle.PointChargeFrontierError) as ctx:
                 oracle.safe_write_bytes(real_file, "not-bytes")  # type: ignore[arg-type]
             self.assertEqual(ctx.exception.code, "INVALID_BYTES_TYPE")
+
+            # Hardlinked target must be rejected BEFORE truncation (original content preserved)
+            hl_target = root / "hl_orig.json"
+            oracle.safe_write_bytes(hl_target, b'{"keep":1}\n')
+            hl_alias = root / "hl_alias.json"
+            os.link(hl_target, hl_alias)
+            with self.assertRaises(oracle.PointChargeFrontierError) as ctx:
+                oracle.safe_write_bytes(hl_alias, b'{"forged":9}\n')
+            self.assertEqual(ctx.exception.code, "HARDLINK_FORBIDDEN")
+            self.assertEqual(hl_target.read_bytes(), b'{"keep":1}\n')
+            hl_alias.unlink()
+
+            # Non-regular writable device (/dev/null) hits fstat S_ISREG guard in safe_write_bytes
+            dev_null = Path("/dev/null")
+            if dev_null.exists() and not dev_null.is_symlink():
+                with self.assertRaises(oracle.PointChargeFrontierError) as ctx:
+                    oracle.safe_write_bytes(dev_null, b"{}\n")
+                self.assertEqual(ctx.exception.code, "NON_REGULAR_FILE")
+                with self.assertRaises(oracle.PointChargeFrontierError) as ctx:
+                    oracle.load_safe_bytes(dev_null)
+                self.assertEqual(ctx.exception.code, "NON_REGULAR_FILE")
 
             sym_file = root / "sym.json"
             sym_file.symlink_to(real_file)
@@ -384,7 +405,7 @@ class TestA_ConstantsAndZoneBPrimitives(unittest.TestCase):
 
             with self.assertRaises(oracle.PointChargeFrontierError) as ctx:
                 oracle.load_safe_bytes(root / "missing.json")
-            self.assertEqual(ctx.exception.code, "FILE_STAT_ERROR")
+            self.assertEqual(ctx.exception.code, "FILE_READ_ERROR")
             with self.assertRaises(oracle.PointChargeFrontierError) as ctx:
                 oracle.load_safe_bytes(real_dir)
             self.assertEqual(ctx.exception.code, "NON_REGULAR_FILE")
@@ -680,7 +701,17 @@ class TestC_CertifierGuardsAndDefensiveControls(unittest.TestCase):
             finally:
                 oracle.det_3x3_iv = orig_det
 
-        # 4. Exact boundary rho_int == ONE_SCALED must reject KRAWCZYK_NOT_CONTRACTIVE
+        # 4. Exact det(Y) == 0 preconditioner guard must reject SINGULAR_PRECONDITIONER
+        orig_round = oracle._round_q_dyadic
+        oracle._round_q_dyadic = lambda _q, _b: Fraction(0)  # type: ignore[assignment]
+        try:
+            with self.assertRaises(oracle.PointChargeFrontierError) as ctx:
+                oracle.certify_configuration("sing-y", s2, q2, c1, hw1)
+            self.assertEqual(ctx.exception.code, "SINGULAR_PRECONDITIONER")
+        finally:
+            oracle._round_q_dyadic = orig_round
+
+        # 5. Exact boundary rho_int == ONE_SCALED must reject KRAWCZYK_NOT_CONTRACTIVE
         orig_abs = oracle.iv_abs_max
         abs_calls = [0]
 

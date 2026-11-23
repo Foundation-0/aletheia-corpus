@@ -9,11 +9,13 @@ floating-point operations, zero external dependencies, and zero bare `assert`s:
   2. `n7-abk-second-pair` (Foundation-0/point-charges#12): n=7, 44 equilibria
      (0, 19, 25, 0), m2 - m1 = 6, 44 > 36 = (7-1)^2 (where float64 certify.py
      OOMs at 53 GB / 60M boxes due to 53-bit cancellation).
-  3. `n6-abk-milnor8-flat` (new record): n=6, 31 equilibria (0, 13, 18, 0),
-     m2 - m1 = 5, 31 > 29 > 25 = (6-1)^2.
+  3. `n6-abk-milnor8-flat` (n=6, 31 > 29 > 25 = (6-1)^2): 31 equilibria
+     (0, 13, 18, 0), m2 - m1 = 5.
   4. `n8-abk-milnor8-flat` (Foundation-0/point-charges#5): n=8, 51 equilibria
-     (0, 22, 29, 0), m2 - m1 = 7, 51 > 49 = (8-1)^2 — strictly refuting
-     Maxwell's 1873 bound (n-1)^2 for n=8 positive point charges in R^3.
+     (0, 22, 29, 0), m2 - m1 = 7, 51 > 49 = (8-1)^2 — pure-Z/Q machine-verified
+     counterexample to Maxwell's 1873 bound (n-1)^2 for n=8 positive point
+     charges (novelty N1, crediting Arathoon-Ball-Kvalheim Jul 2026 and
+     Shiva Kintali Aug 2026).
 
 Scope honesty (Law 4): Local Krawczyk uniqueness proves exact lower bounds on
 the number of pairwise-disjoint non-degenerate equilibria (N >= 44, N >= 31,
@@ -311,30 +313,56 @@ def require_safe_path(path: Path, label: str = "path") -> Path:
 
 def load_safe_bytes(path: Path, label: str = "file") -> bytes:
     require_safe_path(path, label)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        st = path.stat()
+        fd = os.open(path, flags)
     except OSError as exc:
-        raise PointChargeFrontierError("FILE_STAT_ERROR", f"{label} unreadable: {exc.strerror}") from exc
-    if not stat.S_ISREG(st.st_mode):
-        raise PointChargeFrontierError("NON_REGULAR_FILE", f"{label} must be a regular file")
-    if st.st_size > MAX_JSON_BYTES:
-        raise PointChargeFrontierError("FILE_TOO_LARGE", f"{label} exceeds {MAX_JSON_BYTES} bytes")
+        raise PointChargeFrontierError("FILE_READ_ERROR", f"{label} open failed: {exc.strerror}") from exc
     try:
-        return path.read_bytes()
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise PointChargeFrontierError("NON_REGULAR_FILE", f"{label} must be a regular file")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, min(65536, MAX_JSON_BYTES + 1 - total))
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_JSON_BYTES:
+                raise PointChargeFrontierError("FILE_TOO_LARGE", f"{label} exceeds {MAX_JSON_BYTES} bytes")
+            chunks.append(chunk)
+        return b"".join(chunks)
     except OSError as exc:
         raise PointChargeFrontierError("FILE_READ_ERROR", f"{label} read failed: {exc.strerror}") from exc
+    finally:
+        os.close(fd)
 
 
 def safe_write_bytes(path: Path, data: bytes, label: str = "out") -> None:
     require_safe_path(path, label)
     if type(data) is not bytes:
         raise PointChargeFrontierError("INVALID_BYTES_TYPE", f"{label} data must be strict bytes")
-    if os.path.lexists(path) and not stat.S_ISREG(os.lstat(path).st_mode):
-        raise PointChargeFrontierError("FILE_WRITE_ERROR", f"{label} must not be a directory or special file")
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        path.write_bytes(data)
+        fd = os.open(path, flags, 0o600)
+    except OSError as exc:
+        raise PointChargeFrontierError("FILE_WRITE_ERROR", f"{label} open failed: {exc.strerror}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise PointChargeFrontierError("NON_REGULAR_FILE", f"{label} must be a regular file")
+        if st.st_nlink > 1:
+            raise PointChargeFrontierError("HARDLINK_FORBIDDEN", f"{label} must not be a hardlink")
+        os.ftruncate(fd, 0)
+        view = memoryview(data)
+        written = 0
+        while written < len(data):
+            written += os.write(fd, view[written:])
     except OSError as exc:
         raise PointChargeFrontierError("FILE_WRITE_ERROR", f"{label} write failed: {exc.strerror}") from exc
+    finally:
+        os.close(fd)
 
 
 # ---------------------------------------------------------------------------
@@ -709,9 +737,17 @@ def certify_configuration(
                 if v_iv[0] < h_b[i][j][0] or v_iv[1] > h_b[i][j][1]:
                     raise PointChargeFrontierError("MIDPOINT_OUTSIDE_BOX_HESS", f"box {idx} midpoint H outside H(box)")
 
-        # Exact rational preconditioner Y = round_160(H_tilde^-1) (valid for ANY matrix Y)
+        # Exact rational preconditioner Y = round_160(H_tilde^-1); verify exact det(Y) != 0
         y_exact = exact_inv_3x3_q(h_mid_q)
-        y_iv = [[iv_from_q(_round_q_dyadic(y_exact[i][j], Y_ROUND_BITS)) for j in range(3)] for i in range(3)]
+        y_pt = [[_round_q_dyadic(y_exact[i][j], Y_ROUND_BITS) for j in range(3)] for i in range(3)]
+        det_y = (
+            y_pt[0][0] * (y_pt[1][1] * y_pt[2][2] - y_pt[1][2] * y_pt[2][1])
+            - y_pt[0][1] * (y_pt[1][0] * y_pt[2][2] - y_pt[1][2] * y_pt[2][0])
+            + y_pt[0][2] * (y_pt[1][0] * y_pt[2][1] - y_pt[1][1] * y_pt[2][0])
+        )
+        if det_y == 0:
+            raise PointChargeFrontierError("SINGULAR_PRECONDITIONER", f"box {idx} preconditioner Y is singular")
+        y_iv = [[iv_from_q(y_pt[i][j]) for j in range(3)] for i in range(3)]
 
         # Krawczyk contraction matrix M = I - Y * H(box)
         m_iv = [[(0, 0) for _ in range(3)] for _ in range(3)]
@@ -872,7 +908,7 @@ CANONICAL_WITNESS_CONFIGS: tuple[dict[str, Any], ...] = (
     },
     {
         "name": 'n6-abk-milnor8-flat',
-        "description": 'New record n=6 ABK + axial Milnor-8 flat-point unfolding (n=6, 31 equilibria > 29 > Maxwell 25)',
+        "description": 'Pure-Z/Q certified n=6 ABK + axial Milnor-8 flat-point unfolding (n=6, 31 equilibria > 29 > Maxwell 25)',
         "sites": (
             ('27670125098345552411/9223372036854775808', '-2522119748711/4611686018427387904', '-2133464754377/2305843009213693952'),
             ('-5992654548461/18446744073709551616', '27670130190693884371/9223372036854775808', '-7514751936875/18446744073709551616'),
@@ -926,7 +962,7 @@ CANONICAL_WITNESS_CONFIGS: tuple[dict[str, Any], ...] = (
     },
     {
         "name": 'n8-abk-milnor8-flat',
-        "description": 'Foundation-0/point-charges#5 first Maxwell counterexample for n=8 via ABK + axial Milnor-8 flat-point unfolding (n=8, 51 equilibria > Maxwell 49)',
+        "description": 'Foundation-0/point-charges#5 pure-Z/Q certified n=8 Maxwell counterexample via ABK + axial Milnor-8 flat-point unfolding (n=8, 51 equilibria > Maxwell 49)',
         "sites": (
             ('118842243817740693672398590383/39614081257132168796771975168', '-25660458062846023387/39614081257132168796771975168', '-87100269652471997859/79228162514264337593543950336'),
             ('-30230001662827563505/79228162514264337593543950336', '59421121921901776177281571331/19807040628566084398385987584', '-9508628234851205439/19807040628566084398385987584'),

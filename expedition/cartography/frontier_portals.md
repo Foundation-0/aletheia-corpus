@@ -316,3 +316,121 @@ are **identically invariant** under BOTH unknown nuisance parameters $(r, c)$. I
   - **Self-Adjoint Spectral Epilogue Corollary:** On paired real 6-channel blocks $(\mathbf{a}, \mathbf{b}) \in \mathbb{R}^3 \times \mathbb{R}^3$, the real Flux-Helicity epilogue $M(\hat{\mathbf{k}}; \alpha_0, \alpha_+, \alpha_-)$ satisfies $M^\top = M$ identically (because $K^\top = -K$), making the forward and backward VJP operators identical and register-resident (~5 FLOPs/output).
 - **Exact Operator Bridge B (`Track S23b`):** Torus knots $T(p,q)$ / links $\xrightarrow{\text{SU(2)}_k\text{ CS}}$ exact Jones polynomial $V_K(t) \in \mathbb{Z}[t^{\pm 1/2}]$ at $t = e^{2\pi i/(k+2)} \in \mathbb{Z}[\zeta_{2(k+2)}]$ $\xrightarrow{\text{Kac-Peterson } S, T}$ $SL(2,\mathbb{Z})$ modular representation on $\mathbb{H} \xrightarrow{\text{Cayley } w = (\tau-i)/(\tau+i)} \mathbb{D}$ (linking `Track S21a`) $\xrightarrow{\text{modular } q\text{-series}}$ divisor-$\sigma_k$ Hecke/Eisenstein symmetries computed in $O(N\log N)$ via exact finite-field **Number-Theoretic Transform (NTT + CRT)** spectral convolutions.
 - **Explicit Law-5 Anti-Smuggling Obstruction (Mandatory Witness):** Classical Abelian MHD helicity ($U(1)$ CS) does **NOT** lift linearly to non-Abelian $SU(2)_k$ Jones invariants — witnessed constructively by **Borromean rings** (all pairwise $\operatorname{Lk}_{ij} = 0 \implies H_{\mathrm{mutual}} = 0$, yet $V_{\mathrm{Borromean}}(t) \ne V_{\mathrm{3-unlink}}(t)$) and amphichiral $4_1$ ($V_{4_1}(t) = V_{4_1}(t^{-1})$).
+
+
+---
+
+## Portal 16 — Subrahmanyan Chandrasekhar: Five-Pillar Exact-Operator Quintet (`Track S24`)
+*(Added 2026-11-23 UTC — Live exact $\mathbb{Q}$ pre-checks passed with `0` residual)*
+
+1. **Black-Hole Darboux / SUSY Iso-Spectrality (`Chandrasekhar 1975`, *MTBH* Ch. 4):**
+   - Axial (Regge–Wheeler $V_-$) and Polar (Zerilli $V_+$) Schwarzschild perturbation potentials satisfy the **exact pure-$\mathbb{Q}(M, \lambda, r)$ identity** (live-verified across 60 rational triples with `0` residual):
+     $$V_{\pm}(r) \equiv \pm 3M \frac{df_C}{dr_*} + 9M^2 f_C^2 + 2\lambda(\lambda+1) f_C, \qquad f_C(r) = \frac{r - 2M}{r^2(\lambda r + 3M)}, \qquad \lambda = \frac{(\ell-1)(\ell+2)}{2}.$$
+   - With $W_C(r) = 3M f_C(r) + \frac{\lambda(\lambda+1)}{3M}$ and $D_\pm = \pm\frac{d}{dr_*} + W_C(r)$, the two Hamiltonians factorize identically as $H_{\mathrm{Z}} + \omega_{\mathrm{AS}}^2 = D_+ D_-$ and $H_{\mathrm{RW}} + \omega_{\mathrm{AS}}^2 = D_- D_+$ ($\omega_{\mathrm{AS}} = \frac{\lambda(\lambda+1)}{3M}$ algebraically special mode), proving exact isospectrality and equal reflection/transmission coefficients $|R_+|^2 \equiv |R_-|^2$, $|T_+|^2 \equiv |T_-|^2$ (plus exact $r_*$ intertwining connecting directly to Aletheia's exact Schur/Darboux operator layer and `gravity`).
+2. **Lane–Emden Polytropes & Exact $n = 3$ ($\gamma = 4/3$) Degeneracy-Limit Bifurcation (*Stellar Structure*, 1939):**
+   - Exact closed-form solutions at $n \in \{0, 1, 5\}$, exact rational binding-energy law $E_{\mathrm{total}} = -\frac{3-n}{5-n}\frac{GM^2}{R}$ showing exact energy vanishing & radius-independent mass $M_{\mathrm{Ch}} \propto \omega_3^0 = -\xi_1^2 \theta'_3(\xi_1)$ at $n = 3$, exact $\mathbb{Q}$ power-series recurrence $\theta_3(\xi) = 1 - \frac{1}{6}\xi^2 + \frac{1}{40}\xi^4 - \frac{19}{5040}\xi^6 + \frac{619}{1088640}\xi^8 - \frac{17117}{199584000}\xi^{10} + \dots$, and outward-rounded pure-$\mathbb{Z}/\mathbb{Q}$ interval enclosure of $(\xi_1, \omega_3^0)$ + Emden–Fowler $(u, v)$ homology invariants.
+3. **Universal Magnetoconvection Sum-of-Squares Stability Law (*Hydrodynamic & Hydromagnetic Stability*, 1961):**
+   - For vertical-field Chandrasekhar number $Q_1 = Q/\pi^2 = 2u_c^3 + 3u_c^2 - 1$ ($u_c = a_c^2/\pi^2 \ge \frac{1}{2}$), the exact free-free critical Rayleigh number is $R_c(u_c) = 2(1 + u_c)^3\pi^4$, certified globally for all $u > 0$ by the **exact pure-$\mathbb{Q}[u, u_c]$ SOS factorization** (live-verified, `0` residual):
+     $$(1 + u)^3 + Q_1(1 + u) - 2(1 + u_c)^3 u \equiv (u - u_c)^2(u + 2u_c + 3) \ge 0$$
+     (recovering Rayleigh–Bénard $u_c = \frac{1}{2} \implies R_c = \frac{27}{4}\pi^4$ at $Q_1=0$, and exact rational critical point $u_c = 1 \implies R_c = 16\pi^4$ at $Q_1 = 4$).
+4. **Chandrasekhar–Kendall Force-Free States & Chandrasekhar–Fermi (1953) Virial Obstruction:**
+   - Bridges directly to `Track S23a` (Beltrami $\nabla\times\mathbf{B}=\lambda\mathbf{B}$, Woltjer–Arnold $2E \ge \lambda_1 |H|$, helical $\mathbb{T}^3$ triad conservation) + the **exact virial no-go theorem** $2T + 3(\gamma-1)U + \mathcal{M} + \Omega = 0$ proving no purely self-confined force-free magnetic field with $\mathcal{M} > 0$ can exist in all of $\mathbb{R}^3$ without external confining currents/pressures.
+5. **Radiative Transfer $H$-Function Exact Moments & Riccati Structure (*Radiative Transfer*, 1950):**
+   - Exact algebraic moment laws $\frac{\varpi_0}{2}\alpha_0^2 - 2\alpha_0 + 2 = 0$ ($\alpha_0 = \frac{2}{\varpi_0}(1-\sqrt{1-\varpi_0}) \in \mathbb{Q}$ whenever $1-\varpi_0 = q^2$, e.g. $\varpi_0 = 3/4 \implies \alpha_0 = 4/3$, $\varpi_0 = 1 \implies \alpha_0 = 2$), conservative Hopf invariant $\alpha_1^2 = 4/3$, and finite-slab $X$/$Y$ Riccati differential closure (linking by exact Riccati operator to Session 2's $\mathcal{R}[H]=0$!).
+
+
+---
+
+## Portal 17 — Catalan–Dickson Conjecture vs. Guy–Selfridge Heuristic: Parity-Lock Portal, Driver Markov Transfer Operator & Untouchable Obstructions (`Track S25`)
+*(Added 2026-11-23 UTC — Re-Entering `Track S22a` Aliquot Portal via Law 1 & Law 5)*
+
+- **Exact Even/Odd Basin Bifurcation (Euler-Product Arithmetic Mean):**
+  - Over odd $n = 2m+1$: $\mathbb{E}[s(2m+1)/(2m+1)] = \frac{\pi^2}{8} - 1 \approx 0.23370 \ll 1$ (violent contraction).
+  - Over even $n = 2m$: $\mathbb{E}[s(2m)/(2m)] = \frac{5\pi^2}{24} - 1 \approx 1.05617 > 1$ (arithmetic expansion, vs. Bosma–Kane 2012 uniform geometric mean $\approx 0.9693 < 1$).
+- **Exact Parity-Lock & Zero-Density Square-Escape Theorem (`exact`, pure $\mathbb{Z}$):**
+  - $s(n) \equiv n \pmod 2 \iff \sigma_1(n) \equiv 0 \pmod 2 \iff n \notin \{m^2, 2m^2\}$.
+  - Every escape from the even basin to the contracting odd basin passes strictly through the zero-density portal $\{m^2, 2m^2\}$.
+- **Self-Replicating Driver Persistence & Exact Rational Markov Transfer Operator $T_{\{2,3,5\}}$:**
+  - For every even perfect driver $D = 2^{p-1}(2^p - 1)$ and coprime $u > 1$, $s(Du) = D(2\sigma(u) - u) > Du$ strictly; for the `6`-driver ($v_2=1, v_3=1$), $v_2(s(6u))=1$ holds unconditionally and $v_3(s(6u))=1$ persists whenever $3 \mid \sigma(u)$.
+  - Computing the exact pure-$\mathbb{Q}$ Perron–Frobenius stationary measure $\pi^*$ of the finite-state $(v_2, v_3, v_5)$ driver Markov chain under $s$ directly tests why invariant-measure drift diverges from the uniform-measure Bosma–Kane geometric mean (honest Law-4 `N0`/`N1` model; does NOT claim a proof or disproof of Catalan–Dickson).
+- **Exact Untouchable Obstructions & Complete $n \le 1{,}000$ Atlas:**
+  - Exact finite proofs over all $\mathbb{N}$ that $2$ and $5$ have zero pre-images under $s$ (untouchable), plus conditional Goldbach reduction showing $5$ is the unique odd untouchable.
+  - Complete certified fate of all $1 \le n \le 1{,}000$ (including `138` peaking at `179,931,895,322` before terminating at step `177`, all perfect/amicable/Poulet cycles hit, and certified prefixes + driver transitions for the Lehmer Five `{276, 552, 564, 660, 966}`).
+
+
+---
+
+## Portal 18 — Sylvester–Servais–Norton Prime-Factor Abundance Wall & Zero-Exception Odd-Prime Zsigmondy Obstruction (`Track S22b` / `Track S25b`)
+*(Added 2026-11-23 UTC — Live exact $\mathbb{Q}$ computation verified through $q = 101$)*
+
+- **Exact Sylvester Prime-Factor Abundance Wall $k_{\mathrm{Sylv}}(q) = \min\{k : \prod_{j=1}^k \frac{p_j}{p_j-1} > 2, \, p_1 = q\}$ (Pure $\mathbb{Q}$):**
+  - $q = 3 \implies k = 3$ (`[3,5,7]`, exact `35/16`, margin `+3/16`)
+  - $q = 5 \implies k = 7$ (`[5,7,11,13,17,19,23]`, exact `676039/331776`, margin `+12487/331776`; first 6 primes stop at `1.94904 < 2`)
+  - $q = 7 \implies k = 15$ (`p_max = 61`, exact `5855632691117327/2889476997120000`)
+  - $q = 11 \implies k = 27$ (`p_max = 127`); $q = 13 \implies k = 41$ (`p_max = 199`, knife-edge margin `+2.82e-5`!); $q = 17 \implies k = 62$ (`p_max = 337`); $q = 19 \implies k = 85$ (`p_max = 479`); $q = 47 \implies k = 380$ (`p_max = 2707`, margin `+3.81e-5`); $q = 101 \implies k = 1331$ (`p_max = 11197`, knife-edge margin `+9.70e-6`!).
+  - Across all $q \in [3, 101]$, $p_{\max}/q^2 \in [0.78, 1.33]$ tracking Mertens' quadratic wall $\omega(N) \gtrsim q^2/(2\ln q)$.
+- **Exact Sharpness Separation (`I(N) > 2` vs. `I(N) = 2` — Elevating the Wall under `CS-06`):**
+  - For **odd abundant numbers** ($I(N) > 2$), $k_{\mathrm{Sylv}}(q)$ is **exact/sharp** (e.g., $945 = 3^3\cdot 5\cdot 7$ attains $k_{\mathrm{Sylv}}(3) = 3$ with $I(945) = 128/63 > 2$), because exponents $a_i$ can be raised freely without coupling primes.
+  - For **odd perfect numbers** ($I(N) = 2$), exact equality couples every prime via the cyclotomic digraph $p_i \to \operatorname{rad}(\Phi_d(p_i))$:
+    - Keeping exponent $2b$ small incurs exact rational Sylvester deficit $\Delta_{\mathrm{Sylv}}(p, 2b) = \frac{1}{p^{2b}(p-1)}$.
+    - Raising $2b$ to climb the Sylvester ceiling triggers **Zsigmondy's Theorem (1892) with ZERO exceptions** (the only Zsigmondy exceptions are $n=2$ or $a=2, n=6$, neither of which occurs for odd prime $p \ge 3$ and odd divisor $d \ge 3$ of $2b+1$!): every odd divisor $d \ge 3$ of $2b+1$ injects a guaranteed primitive prime factor $r_d \equiv 1 \pmod d$ into $N$, exploding the prime budget while contributing only $O(1/r_d)$ abundance.
+  - This exact **Sylvester–Zsigmondy tension** explains structurally why $k_{\mathrm{Sylv}}(3)=3$ vs. $\omega_{\mathrm{OPN}}(3) \ge 10$ and $k_{\mathrm{Sylv}}(5)=7$ vs. $\omega_{\mathrm{OPN}}(5) \ge 12$.
+
+
+---
+
+## Portal 19 — Convergent Reciprocals, Abundancy Spectrum, Entropic Deficit, Pseudorandomness & Pomerance's Divisor Heuristic (`Track S22b` / `Track S25`)
+*(Added 2026-11-23 UTC — Live exact $\mathbb{Z}/\mathbb{Q}$ verification through $m \le 10{,}000$)*
+
+- **Exact Egyptian-Fraction Representation of the Abundancy Index:**
+  $$I(n) = \frac{\sigma_1(n)}{n} = \sum_{d \mid n} \frac{1}{d} = \prod_{p^a \parallel n} \left(1 + \frac{1}{p} + \dots + \frac{1}{p^a}\right) \in \mathbb{Q} \cap [1, \infty).$$
+  - Divergence of $\sum_p 1/p = \infty$ makes the abundancy spectrum $\mathcal{I} = \{I(n)\}$ **dense in $[1, \infty)$** (Laatsch 1986), while Davenport's distribution $D(u)$ is continuous (zero atoms) yet $\mathbb{Q}_{>1} \setminus \mathcal{I}$ contains infinitely many **abundancy outlaws** in every open interval (Weiner 2000, Holdener–Stanton 2007).
+- **Exact Pomerance $\alpha = 1$ Divisor Reduction & Convergent-Reciprocal Euler Product:**
+  - For an Euler-form odd perfect number $N = p^1 m^2$ ($\gcd(p, m) = 1$), $I(p)I(m^2) = 2$ uniquely determines:
+    $$p = \frac{\sigma_1(m^2)}{2m^2 - \sigma_1(m^2)} \iff \Delta(m^2) := 2m^2 - \sigma_1(m^2) \mid m^2 \quad (\text{since } \Delta(m^2) \text{ is odd}).$$
+  - Modeling $\sigma_1(m^2)$ as pseudorandom gives hit probability $\sim \tau(m^2)/m^2$, whose reciprocal series **converges** to an exact rational multiple of $\pi^2$ (live-verified):
+    $$\sum_{m=1}^{\infty} \frac{\tau(m^2)}{m^2} = \frac{\zeta(2)^3}{\zeta(4)} = \frac{5\pi^2}{12}, \qquad \sum_{\substack{m=1 \\ m \text{ odd}}}^{\infty} \frac{\tau(m^2)}{m^2} = \frac{9}{20}\cdot\frac{5\pi^2}{12} = \frac{3\pi^2}{16} \approx 1.85055083 < \infty,$$
+    with tail $\sum_{m > M_0, \text{ odd}} \frac{\tau(m^2)}{m^2} \asymp \frac{(\ln M_0)^2}{M_0} \to 0$ (and `< 10^{-700}` past Ochem–Rao's bound).
+  - **Live Exact Exhaustive Check ($1 \le m \le 10{,}000$, all `5,000` odd $m$):** **EXACTLY `2` solutions** to $\Delta(m^2) > 0, \, \Delta(m^2) \mid m^2$: trivial `m = 1` (`Delta=1, p=1`) and **Descartes' 1638 odd spoof `m = 3003 = 3·7·11·13`** (`m^2 = 9,018,009`, `sigma(m^2) = 18,035,199`, `Delta = 819 = 3^2·7·13 | m^2`, `p = 22021 = 19^2·61` composite)!
+- **Entropic Deficit, Pseudorandomness & Complexity Ceiling (Honest Law-5 Obstruction):**
+  - **Entropic Deficit:** Specifying $\Delta(m^2) \mid m^2$ pins $2\log_2 m$ bits of target precision against only $\log_2 \tau(m^2) = O(\log m / \log\log m)$ bits of divisor-choice entropy ($\Delta H_{\mathrm{info}}(m) \sim 2\log_2 m \to +\infty$).
+  - **Pseudorandomness Falsification Witness (Why Heuristic $\ne$ Proof):** For **even** numbers, the exact algebraic identity $2(2^a) - \sigma_1(2^a) = 1 \mid 2^a$ hits with probability `1` (producing all even perfect numbers when $2^{a+1}-1$ is prime), completely violating naive pseudorandomness! Proving that NO hidden algebraic correlation generates infinitely many odd $\Delta(m^2) \mid m^2$ with prime $\sigma_1(m^2)/\Delta(m^2)$ is the exact complexity / pseudorandomness ceiling separating Pomerance's heuristic from a proof.
+
+
+---
+
+## Portal 20 — Harmonic Duality ($H(n)\cdot I(n) = \tau(n)$) & Ore's Conjecture (1948) (`Track S22b` / `Track S25`)
+*(Added 2026-11-23 UTC — Live exact $\mathbb{Z}/\mathbb{Q}$ verification through $n \le 100{,}000$)*
+
+- **Exact Divisor-Involution Harmonic Duality ($d \leftrightarrow n/d$):**
+  $$H(n) := \frac{\tau(n)}{\sum_{d \mid n} 1/d} = \frac{n\,\tau(n)}{\sigma_1(n)} \iff \mathbf{H(n)\cdot I(n) \equiv \tau(n) = \sigma_0(n)}.$$
+  - Every perfect number ($I(n) = 2$) satisfies $H(n) = \tau(n)/2 \in \mathbb{Z}$ (for even perfect $2^{p-1}(2^p-1)$, $H(n) = p$; for any odd perfect $N = p^\alpha m^2$, $\alpha \equiv 1 \pmod 4 \implies \tau(N) \equiv 2 \pmod 4 \implies H(N)$ is an **odd integer**).
+  - Hence **Ore's Conjecture (1948)** (*every integer $n > 1$ with $H(n) \in \mathbb{Z}$ is even*) strictly implies **no odd perfect numbers exist**.
+- **Exact 2-Adic LTE Valuation Law for All Odd Integers (Live-Verified across ALL `10,000` odd $n \le 20{,}000$, `0` exceptions):**
+  $$v_2(\sigma_1(n)) \equiv v_2(\tau(n)) + \sum_{\substack{p^a \parallel n \\ p \equiv 3 \pmod 4,\; a \text{ odd}}} \big(v_2(p+1) - 1\big).$$
+  - **Immediate Exact Corollaries for EVERY Odd Ore Number ($v_2(\sigma_1(n)) \le v_2(\tau(n))$):**
+    1. **No prime $p \equiv 3 \pmod 4$ may appear to an odd exponent** (otherwise $v_2(\sigma_1(n)) \ge v_2(\tau(n)) + 1$, forcing an even denominator in $H(n)$).
+    2. **$v_2(\sigma_1(n)) = v_2(\tau(n))$ identically**, so **$H(n)$ must be ODD** for every odd Ore number (not just odd perfect numbers).
+    3. No prime power $p^a$ ($a \ge 1$) is an Ore number ($\gcd(p^a, \sigma_1(p^a)) = 1$ forces $\sigma_1(p^a) \le a+1$, impossible).
+- **Harmonic-Dual Inversion of the Sylvester Wall (Kanold 1957 Finite-Slice Decidability):**
+  - Fixing abundancy $I(n) = 2$ gives only a **lower** bound on $\omega(n)$, whereas fixing harmonic mean $H(n) = h$ forces $2^{\omega(n)} \le \tau(n) = h\cdot I(n) < h\prod_{j=1}^{\omega(n)} \frac{p_j}{p_j-1}$ — an **exact finite upper ceiling on $\omega(n)$** (live-computed over $\mathbb{Q}$):
+    - $h = 3 \implies \omega(n) \le 2$ (**exact 4-line $\mathbb{Q}$ proof of ZERO odd solutions**: $3 \mid n \implies \tau \ge 6 > 45/8$; $3 \nmid n \implies I(pq) \le \frac{6}{5}\cdot\frac{14}{13} = \frac{84}{65} < \frac{4}{3} \implies H(pq) > 3$).
+    - $h = 5 \implies \omega(n) \le 3$; $h \in \{7, 9, 11\} \implies \omega(n) \le 4$; $h \in \{13, 15\} \implies \omega(n) \le 5$.
+  - Live exhaustive sieve $1 \le n \le 100{,}000$ certifies all `18` Ore numbers (`1, 6, 28, 140, 270, 496, 672, 1638, 2970, 6200, 8128, 8190, 18600, 18620, 27846, 30240, 32760, 55860`), with **`1` as the unique odd Ore number** $\le 100{,}000$.
+
+
+---
+
+## Portal 21 — Cyclotomic Webs, Kirchhoff Valuation Conservation & Universal 2-Step $\Phi_\ell$-Attractor Cascade (`Track S22b` / `Track S25`)
+*(Added 2026-11-23 UTC — Live exact $\mathbb{Z}$ verification)*
+
+- **Exact Kirchhoff / Stoichiometric Flow Formulation of Odd Perfect Numbers:**
+  - The prime-power divisor-sum map $\sigma_1(p^a) = \prod_{d \mid (a+1), d>1} \Phi_d(p)$ defines a directed labeled hypergraph $\mathcal{C}$ on odd primes.
+  - An odd perfect number $N = \prod_{p \in S} p^{a_p}$ is a **finite closed cyclotomic web** satisfying exact node-by-node **Kirchhoff valuation conservation**:
+    $$\sum_{p \in S} v_q\!\big(\sigma_1(p^{a_p})\big) = a_q \quad (\forall q \in S), \qquad \sum_{p \in S} v_2\!\big(\sigma_1(p^{a_p})\big) = 1.$$
+- **Descartes' 1638 Spoof as an Exact 5-Node Kirchhoff-Closed Web with Composite Leak (`live-verified`):**
+  - Seed $\{3^2, 7^2, 11^2, 13^2\}$ emits $\Phi_3(3)=13$, $\Phi_3(7)=3\cdot 19$, $\Phi_3(11)=7\cdot 19$, $\Phi_3(13)=3\cdot 61$.
+  - Internal deficit vector is `{3: 0, 7: 1, 11: 2, 13: 1}`, external leak product is $L = 19^2 \cdot 61 = 22021$, and its fake Euler outflow $(L+1)/2 = 11011 = 7^1 \cdot 11^2 \cdot 13^1$ matches the deficit vector **identically** — closing the Kirchhoff web solely by treating the composite leak $19^2 \cdot 61$ as a single prime node (truncating the outgoing $\Phi_3(19)=3\cdot 127$ and $\Phi_3(61)=3\cdot 13\cdot 97$ cascades).
+- **Universal 2-Step $\Phi_\ell$-Attractor Funnel Theorem (Live-Verified for $\ell \in \{3, 5, 7\}$, honest `N0`/`N1`):**
+  - For every odd prime $\ell$, in the pure-$\Phi_\ell$ web $p \to \operatorname{rad}(\Phi_\ell(p))$: (a) $p = \ell$ is at distance $0$; (b) every $p \equiv 1 \pmod \ell$ has exact $v_\ell(\Phi_\ell(p)) = 1$ (direct edge $p \to \ell$, distance $1$); (c) every other prime $p$ satisfies $\ell \nmid \Phi_\ell(p)$ with all prime factors $r \equiv 1 \pmod \ell$, yielding 2-step path $p \to r \to \ell$.
+  - **Corollary:** Even $\Phi_3$-smooth primes (smallest: `67 -> 3·7^2·31`, `79 -> 3·7^2·43`, `137 -> 7·37·73`; `138` below `5,000`) immediately funnel back into node `3`. A finite nonempty $\Phi_\ell$-closed prime web exists **iff** the forward $\Phi_\ell$-cascade of the single prime $\{\ell\}$ is finite (`3 -> 13 -> {3, 61} -> {3, 13, 97} -> {3, 3169} -> {3, 3348577} -> ...`).

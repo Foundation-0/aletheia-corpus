@@ -1,0 +1,1696 @@
+
+> build · deepseek-v4.1-flash
+I'll start by examining the repository snapshot to understand what I'm auditing.
+$ pwd && ls -la
+/home/shahid/.cache/aletheia-snaps/fibral-dsgo
+total 64
+drwxr-xr-x 1 shahid shahid   112 Nov 23 00:06 .
+drwx------ 1 shahid shahid    22 Nov 23 02:42 ..
+drwxr-xr-x 1 shahid shahid    36 Nov 22 21:08 data
+drwxr-xr-x 1 shahid shahid   202 Nov 23 02:30 .git
+-rw-r--r-- 1 shahid shahid   687 Nov 22 21:46 HANDOFF.md
+-rw-r--r-- 1 shahid shahid 11714 Nov 22 21:08 PROOF.md
+-rw-r--r-- 1 shahid shahid  8786 Nov 22 21:46 README.md
+drwxr-xr-x 1 shahid shahid    32 Nov 22 21:46 results
+drwxr-xr-x 1 shahid shahid    48 Nov 23 00:06 tests
+-rw-r--r-- 1 shahid shahid 35002 Nov 23 00:06 verify.py
+$ git -C /home/shahid/.cache/aletheia-snaps/fibral-dsgo log --oneline -5 2>/dev/null; git -C /home/shahid/.cache/aletheia-snaps/fibral-dsgo status --short 2>/dev/null | head -50
+7340a67 fix(verify): close NaN-swallowing max(), Zone-B JSON/cert bypasses, and add 3-mode R5 suite
+86c82b6 Merge pull request #3 from aska-physical/fix/certificate-bound
+cbd092e checker: record a bound and reject from the measurement
+0652052 Merge pull request #1 from aska-physical/feat/continuum-cfrp-rigidity
+79b572d Create certificate.json
+> build · deepseek-v4.1-flash
+→ Read verify.py 
+→ Read tests/test_verify_nan_zoneb.py 
+> build · deepseek-v4.1-flash
+$ git -C /home/shahid/.cache/aletheia-snaps/fibral-dsgo show --stat --oneline HEAD; git -C /home/shahid/.cache/aletheia-snaps/fibral-dsgo diff --stat HEAD
+7340a67 fix(verify): close NaN-swallowing max(), Zone-B JSON/cert bypasses, and add 3-mode R5 suite
+ tests/test_verify_nan_zoneb.py | 497 +++++++++++++++++++++++++++++++++++++++++
+ verify.py                      | 336 ++++++++++++++++++++++++----
+ 2 files changed, 785 insertions(+), 48 deletions(-)
+$ ls -la results data tests; wc -c results/certificate.json; sha256sum results/certificate.json verify.py tests/test_verify_nan_zoneb.py; head -c 400 results/certificate.json; echo; cat HANDOFF.md
+data:
+total 4
+drwxr-xr-x 1 shahid shahid   36 Nov 22 21:08 .
+drwxr-xr-x 1 shahid shahid  112 Nov 23 00:06 ..
+-rw-r--r-- 1 shahid shahid 3175 Nov 22 21:08 carbon_fibers.json
+
+results:
+total 12
+drwxr-xr-x 1 shahid shahid   32 Nov 22 21:46 .
+drwxr-xr-x 1 shahid shahid  112 Nov 23 00:06 ..
+-rw-r--r-- 1 shahid shahid 9745 Nov 22 21:46 certificate.json
+
+tests:
+total 32
+drwxr-xr-x 1 shahid shahid    48 Nov 23 00:06 .
+drwxr-xr-x 1 shahid shahid   112 Nov 23 00:06 ..
+-rw-r--r-- 1 shahid shahid 28681 Nov 23 00:06 test_verify_nan_zoneb.py
+9745 results/certificate.json
+0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a  results/certificate.json
+8ca072e1642d23c596e25723d1adef7d9ab41099ab7c2896891d94abe6345ac7  verify.py
+9b6c9faf4a7a0ef6a99f69b5c50677e57a0675496e76541e7936044782f9f580  tests/test_verify_nan_zoneb.py
+{
+  "certificate_version": "1.0.0",
+  "cfrp_material_benchmarks": {
+    "benchmark_relative_density": 0.05,
+    "cfrp_truss_benchmarks": [
+      {
+        "E1_CFRP_Vf60_GPa": 139.4,
+        "Ef_GPa": 230.0,
+        "at_5pct_relative_density": {
+          "E100_graded_incentre_GPa": 1.069885,
+          "E_isotropic_braced_GPa": 0.892519,
+          "K_graded_incentre_GPa": 0.774444,
+          "K_iso
+# Handoff
+
+2026-11-20. A clean `python3 verify.py` exited 1. The closed forms passed. The certificate stored raw residuals near 1e-16, and a second evaluation produced different digits below 1e-15.
+
+The rejection rows were the literal `rejected: true`, guarded by `assert`. Under `python3 -O`, a planted shear stiffness of 1 still returned `rejected: true`.
+
+Checks now raise through `require`, which `python3 -O` does not remove. The certificate records whether the numerical discrepancy is under 1e-9. The run still rejects a discrepancy of 1e-11 or more. Do not put the raw residual back into the certificate.
+
+The certificate still names the repository Foundation-0/fibral-rigidity.
+$ python3 -c 'import sys;print(sys.version)'; python3 -c 'import numpy,sympy;print("numpy",numpy.__version__,"sympy",sympy.__version__)' 2>&1 | tail -3; nproc; free -h
+3.14.8 (main, Oct  2 2026, 10:23:31) [GCC 16.2.1 20260810]
+    import numpy,sympy;print("numpy",numpy.__version__,"sympy",sympy.__version__)
+    ^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'sympy'
+1
+               total        used        free      shared  buff/cache   available
+Mem:           5.7Gi       4.2Gi       282Mi       9.2Mi       1.7Gi       1.5Gi
+Swap:           11Gi       3.2Gi       8.2Gi
+> build · deepseek-v4.1-flash
+$ mkdir -p /tmp/opencode/fibral-audit && cd /tmp/opencode/fibral-audit && pwd && df -h /tmp | tail -1
+/tmp/opencode/fibral-audit
+tmpfs           2.9G  2.2G  711M  76% /tmp
+$ python3 -c 'import numpy; print(numpy.__version__, numpy.__file__)' 2>&1; find /home/shahid/.cache/aletheia-snaps/fibral-dsgo -maxdepth 3 -name 'pyvenv.cfg' -o -name 'sympy' -type d 2>/dev/null | head; ls -d /home/shahid/*venv* /home/shahid/.venv* 2>/dev/null; pip list 2>/dev/null | head -30
+2.5.4 /usr/lib/python3.14/site-packages/numpy/__init__.py
+/home/shahid/sweepvenv
+Package            Version
+------------------ -----------
+attrs              26.1.0
+btrfsutil          7.1
+certifi            2026.10.19
+cffi               2.1.1
+charset-normalizer 3.5.1
+colorama           0.4.6
+contourpy          1.4.0
+cryptography       50.0.2
+cupshelpers        1.0
+cycler             0.12.1
+dbus-python        1.5.0
+defusedxml         0.7.1
+docopt             0.6.2
+fastjsonschema     2.21.2
+filelock           4.0.10
+fonttools          4.67.0
+idna               3.20
+kiwisolver         1.5.1
+lark               1.3.1
+lit                23.1.3.dev0
+matplotlib         3.11.2
+nftables           0.1
+numpy              2.5.4
+OpenCC             1.4.1
+OpenTimelineIO     0.18.1
+packaging          26.3
+pillow             13.0.0
+pip                26.2.2
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && /usr/bin/time -v python3 -I -B tests/test_verify_nan_zoneb.py > /tmp/opencode/fibral-audit/t1.out 2> /tmp/opencode/fibral-audit/t1.err; echo "rc=$?"; tail -20 /tmp/opencode/fibral-audit/t1.out
+rc=127
+$ ls /home/shahid/sweepvenv/bin 2>/dev/null | head; /home/shahid/sweepvenv/bin/python -c 'import sympy,numpy,sys; print(sys.version.split()[0], numpy.__version__, sympy.__version__)' 2>&1 | tail -2
+activate
+activate.bat
+activate.csh
+activate.fish
+activate.nu
+activate.ps1
+activate_this.py
+activate.xsh
+courier
+deactivate.bat
+    ^^^^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'sympy'
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/fibral-audit/t1.err; command -v time; /home/shahid/sweepvenv/bin/python -c 'import numpy;print(numpy.__version__)' 2>&1 | tail -1
+/usr/bin/bash: line 1: /usr/bin/time: No such file or directory
+time
+ModuleNotFoundError: No module named 'numpy'
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && start=$(date +%s); python3 -I -B tests/test_verify_nan_zoneb.py > /tmp/opencode/fibral-audit/t1.out 2> /tmp/opencode/fibral-audit/t1.err; rc=$?; end=$(date +%s); echo "rc=$rc elapsed=$((end-start))s"; tail -30 /tmp/opencode/fibral-audit/t1.out; tail -20 /tmp/opencode/fibral-audit/t1.err
+rc=0 elapsed=4s
+....
+----------------------------------------------------------------------
+Ran 4 tests in 3.912s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && start=$(date +%s); python3 -I -O -B tests/test_verify_nan_zoneb.py > /tmp/opencode/fibral-audit/t2.out 2> /tmp/opencode/fibral-audit/t2.err; rc=$?; end=$(date +%s); echo "rc=$rc elapsed=$((end-start))s"; tail -30 /tmp/opencode/fibral-audit/t2.out; tail -20 /tmp/opencode/fibral-audit/t2.err
+rc=0 elapsed=2s
+....
+----------------------------------------------------------------------
+Ran 4 tests in 1.877s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && start=$(date +%s); python3 -I -B -W error tests/test_verify_nan_zoneb.py > /tmp/opencode/fibral-audit/t3.out 2> /tmp/opencode/fibral-audit/t3.err; rc=$?; end=$(date +%s); echo "rc=$rc elapsed=$((end-start))s"; tail -30 /tmp/opencode/fibral-audit/t3.out; tail -20 /tmp/opencode/fibral-audit/t3.err
+rc=0 elapsed=2s
+....
+----------------------------------------------------------------------
+Ran 4 tests in 1.917s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/fibral-audit && timeout 120 python3 -m pip install --no-cache-dir --target ./pylibs sympy 2>&1 | tail -15; du -sh pylibs 2>/dev/null
+Collecting sympy
+  Downloading sympy-1.14.0-py3-none-any.whl.metadata (12 kB)
+Collecting mpmath<1.4,>=1.1.0 (from sympy)
+  Downloading mpmath-1.3.0-py3-none-any.whl.metadata (8.6 kB)
+Downloading sympy-1.14.0-py3-none-any.whl (6.3 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 6.3/6.3 MB 10.7 MB/s  0:00:00
+Downloading mpmath-1.3.0-py3-none-any.whl (536 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 536.2/536.2 kB 30.0 MB/s  0:00:00
+Installing collected packages: mpmath, sympy
+
+Successfully installed mpmath-1.3.0 sympy-1.14.0
+81M	pylibs
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && start=$(date +%s); PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B verify.py > /tmp/opencode/fibral-audit/v1.out 2> /tmp/opencode/fibral-audit/v1.err; rc=$?; end=$(date +%s); echo "rc=$rc elapsed=$((end-start))s"; cat /tmp/opencode/fibral-audit/v1.out; tail -30 /tmp/opencode/fibral-audit/v1.err
+rc=0 elapsed=15s
+[PASS] Symbolic (n=2..7), Numerical (60 cases, discrepancy within 1e-9), CFRP (5 grades), Controls (7/7): OK
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && start=$(date +%s); PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -O -B verify.py > /tmp/opencode/fibral-audit/v2.out 2> /tmp/opencode/fibral-audit/v2.err; rc=$?; end=$(date +%s); echo "rc=$rc elapsed=$((end-start))s"; cat /tmp/opencode/fibral-audit/v2.out; tail -30 /tmp/opencode/fibral-audit/v2.err
+rc=0 elapsed=12s
+[PASS] Symbolic (n=2..7), Numerical (60 cases, discrepancy within 1e-9), CFRP (5 grades), Controls (7/7): OK
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && start=$(date +%s); PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B -W error verify.py > /tmp/opencode/fibral-audit/v3.out 2> /tmp/opencode/fibral-audit/v3.err; rc=$?; end=$(date +%s); echo "rc=$rc elapsed=$((end-start))s"; cat /tmp/opencode/fibral-audit/v3.out; tail -30 /tmp/opencode/fibral-audit/v3.err
+rc=0 elapsed=12s
+[PASS] Symbolic (n=2..7), Numerical (60 cases, discrepancy within 1e-9), CFRP (5 grades), Controls (7/7): OK
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && cat > /tmp/opencode/fibral-audit/cert_parity.py <<'PY'
+import hashlib, sys
+sys.path.insert(0, '.')
+import verify
+raw = verify.load_strict_json_file(verify.DATA_PATH, "data/carbon_fibers.json")
+cert = {
+    "repository": "Foundation-0/fibral-rigidity",
+    "certificate_version": "1.0.0",
+    "inputs": {"data/carbon_fibers.json_sha256": verify.canonical_data_sha256(raw)},
+    "symbolic_verification": verify.run_symbolic_checks(),
+    "numerical_homogenization": verify.run_numerical_truss_checks(),
+    "cfrp_material_benchmarks": None,
+    "must_fail_controls": None,
+}
+cert["cfrp_material_benchmarks"] = verify.run_cfrp_benchmark_checks(cert["numerical_homogenization"], raw_data=raw)
+cert["must_fail_controls"] = verify.run_must_fail_controls(cert["numerical_homogenization"])
+b = verify.render_canonical_cert_bytes(cert)
+disk = verify.CERT_PATH.read_bytes()
+print("computed_sha256", hashlib.sha256(b).hexdigest())
+print("disk_sha256    ", hashlib.sha256(disk).hexdigest())
+print("byte_identical", b == disk, "len", len(b), len(disk))
+open('/tmp/opencode/fibral-audit/expected.json','wb').write(b)
+PY
+start=$(date +%s); PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B /tmp/opencode/fibral-audit/cert_parity.py; echo "rc=$? elapsed=$(($(date +%s)-start))s"
+computed_sha256 0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a
+disk_sha256     0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a
+byte_identical True len 9745 9745
+rc=0 elapsed=11s
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && git diff HEAD^ HEAD -- verify.py | sed -n '1,260p'
+diff --git a/verify.py b/verify.py
+index 04c397f..2a01ee9 100644
+--- a/verify.py
++++ b/verify.py
+@@ -5,8 +5,11 @@ from __future__ import annotations
+ 
+ import argparse
+ import hashlib
++import hmac
+ import json
+ import math
++import os
++import stat
+ import sys
+ from pathlib import Path
+ from typing import Any
+@@ -17,6 +20,10 @@ import sympy as sp
+ ROOT = Path(__file__).resolve().parent
+ DATA_PATH = ROOT / "data" / "carbon_fibers.json"
+ CERT_PATH = ROOT / "results" / "certificate.json"
++MAX_JSON_BYTES = 1_048_576
++MAX_JSON_DEPTH = 64
++_EXACT_PATH_TYPES = (Path, type(Path()))
++
+ 
+ class CheckFailure(RuntimeError):
+     """A failed check. Raised as a normal exception so python -O cannot strip it."""
+@@ -27,26 +34,210 @@ def require(ok: bool, message: str) -> None:
+         raise CheckFailure(message)
+ 
+ 
++def strict_finite(
++    value: Any,
++    name: str,
++    *,
++    positive: bool = False,
++    non_negative: bool = False,
++) -> float:
++    """Validate that value is a finite non-bool real number (rejecting NaN, Inf, bool, overflow)."""
++    require(
++        type(value) is not bool and isinstance(value, (int, float, np.integer, np.floating)),
++        f"{name} must be a finite number, got {type(value).__name__}",
++    )
++    try:
++        val = float(value)
++    except OverflowError as exc:
++        raise CheckFailure(f"{name} overflows float: {exc}") from exc
++    require(math.isfinite(val), f"{name} must be finite, got {value!r}")
++    if positive:
++        require(val > 0.0, f"{name} must be positive, got {val!r}")
++    if non_negative:
++        require(val >= 0.0, f"{name} must be non-negative, got {val!r}")
++    return val
++
++
++def strict_finite_max(*values: Any, name: str) -> float:
++    """NaN-safe maximum: rejects any non-finite argument instead of silently dropping NaN."""
++    require(len(values) >= 1, f"{name} requires at least one value")
++    best = strict_finite(values[0], name)
++    for item in values[1:]:
++        cur = strict_finite(item, name)
++        if cur > best:
++            best = cur
++    return best
++
++
+ def sanitize(value: Any) -> Any:
+-    """Drop the sign on a zero so two machines write the same certificate."""
++    """Drop the sign on a zero and reject non-finite floats so two machines write the same certificate."""
+     if isinstance(value, dict):
+         return {key: sanitize(item) for key, item in value.items()}
+     if isinstance(value, list):
+         return [sanitize(item) for item in value]
+-    if isinstance(value, float) and value == 0.0:
+-        return 0.0
++    if isinstance(value, (float, np.floating)):
++        val = strict_finite(value, "certificate_float")
++        return 0.0 if val == 0.0 else val
+     return value
+ 
+ 
++def _require_concrete_path(path: Any, label: str) -> Path:
++    require(type(path) in _EXACT_PATH_TYPES, f"{label}: path must be concrete pathlib.Path")
++    return path
++
++
++def _require_no_symlink_ancestors(path: Path, label: str) -> None:
++    if not path.is_absolute():
++        pwd = os.environ.get("PWD")
++        if pwd and os.path.isabs(pwd):
++            cur_pwd = Path(pwd)
++            while True:
++                require(not os.path.islink(cur_pwd), f"{label}: symlink PWD ancestor forbidden")
++                if cur_pwd.parent == cur_pwd:
++                    break
++                cur_pwd = cur_pwd.parent
++    raw_cur = Path(path.anchor) if path.is_absolute() else Path(os.getcwd())
++    for part in path.parts[1:] if path.is_absolute() else path.parts:
++        raw_cur = raw_cur / part
++        require(not os.path.islink(raw_cur), f"{label}: symlink path or ancestor forbidden")
++
++
++def read_regular_bytes(path: Path, label: str, max_bytes: int = MAX_JSON_BYTES) -> bytes:
++    """Read raw bytes from a non-symlink regular file under a strict byte cap without FIFO hangs."""
++    target = _require_concrete_path(path, label)
++    _require_no_symlink_ancestors(target, label)
++    try:
++        st = os.lstat(target)
++    except OSError as exc:
++        raise CheckFailure(f"{label}: missing or unreadable ({exc})") from exc
++    require(stat.S_ISREG(st.st_mode), f"{label}: not a regular file")
++    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
++    try:
++        fd = os.open(target, flags)
++    except OSError as exc:
++        raise CheckFailure(f"{label}: cannot open regular file ({exc})") from exc
++    try:
++        with os.fdopen(fd, "rb") as handle:
++            raw = handle.read(max_bytes + 1)
++    except OSError as exc:
++        raise CheckFailure(f"{label}: read failed ({exc})") from exc
++    require(len(raw) <= max_bytes, f"{label}: exceeds size cap ({max_bytes} bytes)")
++    return raw
++
++
++def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for key, val in pairs:
++        require(key not in out, f"duplicate JSON key: {key!r}")
++        out[key] = val
++    return out
++
++
++def _reject_nonfinite_constant(token: str) -> Any:
++    raise CheckFailure(f"non-finite JSON constant forbidden: {token!r}")
++
++
++def _strict_parse_float(token: str) -> float:
++    return strict_finite(float(token), "json_float")
++
++
++def _validate_json_tree(root: Any, label: str) -> None:
++    stack: list[tuple[Any, int]] = [(root, 0)]
++    while stack:
++        node, depth = stack.pop()
++        require(depth <= MAX_JSON_DEPTH, f"{label}: JSON nesting depth exceeds {MAX_JSON_DEPTH}")
++        if type(node) is str:
++            try:
++                node.encode("utf-8")
++            except UnicodeEncodeError as exc:
++                raise CheckFailure(f"{label}: lone UTF-16 surrogate forbidden") from exc
++        elif type(node) is dict:
++            for k, v in node.items():
++                stack.append((k, depth + 1))
++                stack.append((v, depth + 1))
++        elif type(node) is list:
++            for item in node:
++                stack.append((item, depth + 1))
++
++
++def load_strict_json_file(path: Path, label: str, max_bytes: int = MAX_JSON_BYTES) -> dict[str, Any]:
++    """Fail-closed strict JSON loader closing duplicate keys, NaN/Inf, surrogates, and raw I/O tracebacks."""
++    raw = read_regular_bytes(path, label, max_bytes=max_bytes)
++    try:
++        text = raw.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise CheckFailure(f"{label}: invalid UTF-8 ({exc})") from exc
++    try:
++        parsed = json.loads(
++            text,
++            object_pairs_hook=_reject_dup_keys,
++            parse_constant=_reject_nonfinite_constant,
++            parse_float=_strict_parse_float,
++        )
++    except CheckFailure:
++        raise
++    except (ValueError, RecursionError) as exc:
++        raise CheckFailure(f"{label}: invalid JSON ({exc})") from exc
++    require(type(parsed) is dict, f"{label}: JSON root must be an object")
++    _validate_json_tree(parsed, label)
++    return parsed
++
++
++def canonical_data_sha256(data: dict[str, Any]) -> str:
++    """Compute canonical compact sorted-key SHA-256 of the verified fiber dataset."""
++    return hashlib.sha256(
++        json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
++    ).hexdigest()
++
++
++def render_canonical_cert_bytes(cert: dict[str, Any]) -> bytes:
++    """Render sanitized LF-terminated canonical JSON bytes, forbidding NaN/Infinity."""
++    return (json.dumps(sanitize(cert), indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
++
++
++def verify_canonical_cert_bytes(cert_path: Path, expected_bytes: bytes) -> None:
++    """Verify results/certificate.json matches rendered canonical bytes via constant-time compare."""
++    raw = read_regular_bytes(cert_path, "results/certificate.json")
++    require(
++        hmac.compare_digest(raw, expected_bytes),
++        "results/certificate.json canonical byte mismatch",
++    )
++
++
++def write_canonical_cert_bytes(cert_path: Path, payload: bytes) -> None:
++    """Write canonical certificate bytes without following symlinks or overwriting non-regular files."""
++    target = _require_concrete_path(cert_path, "results/certificate.json")
++    _require_no_symlink_ancestors(target, "results/certificate.json")
++    try:
++        target.parent.mkdir(parents=True, exist_ok=True)
++        if os.path.lexists(target):
++            st = os.lstat(target)
++            require(stat.S_ISREG(st.st_mode), "refusing to overwrite non-regular certificate path")
++        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
++        fd = os.open(target, flags, 0o644)
++        with os.fdopen(fd, "wb") as handle:
++            handle.write(payload)
++    except CheckFailure:
++        raise
++    except OSError as exc:
++        raise CheckFailure(f"failed to write results/certificate.json ({exc})") from exc
++
++
+ NUMERICAL_BOUND = 1e-9
+ 
+ 
+-
+-
+ def build_fn_bars(
+     n: int, t: float, E1: float, A_intra: float, A_cross: float, A_diag: float = 0.0
+ ) -> tuple[np.ndarray, list[tuple[int, int, np.ndarray, float]]]:
+     """Build nodal coordinates and periodic bars on Q = [-1, 1]^n (volume 2^n)."""
++    require(type(n) is int and n >= 2, f"n must be int >= 2, got {n!r}")
++    t = strict_finite(t, "t", positive=True)
++    require(t < 1.0, f"t must be < 1.0, got {t!r}")
++    E1 = strict_finite(E1, "E1", positive=True)
++    A_intra = strict_finite(A_intra, "A_intra", positive=True)
++    A_cross = strict_finite(A_cross, "A_cross", positive=True)
++    A_diag = strict_finite(A_diag, "A_diag", non_negative=True)
++
+     coords = np.zeros((2 * n, n), dtype=float)
+     for i in range(n):
+         coords[2 * i, i] = -t
+@@ -82,6 +273,9 @@ def homogenize_periodic_truss(
+     n: int, coords: np.ndarray, bars: list[tuple[int, int, np.ndarray, float]], cell_edge: float = 2.0
+ ) -> tuple[np.ndarray, float]:
+     """Coordinate-space Schur-complement homogenization under periodic q = 0 relaxation."""
++    require(type(n) is int and n >= 2, f"n must be int >= 2, got {n!r}")
++    cell_edge = strict_finite(cell_edge, "cell_edge", positive=True)
++    require(bool(np.all(np.isfinite(coords))), "coords must contain only finite entries")
+     ndof = coords.shape[0] * n
+     shear_pairs = [(i, j) for i in range(n) for j in range(i + 1, n)]
+     n_strain = n + len(shear_pairs)
+@@ -93,11 +287,13 @@ def homogenize_periodic_truss(
+     ea_vol = 0.0
+ 
+     for b_idx, (u, v, shift, EA) in enumerate(bars):
++        EA_val = strict_finite(EA, "bar_EA", positive=True)
++        require(bool(np.all(np.isfinite(shift))), "bar shift must contain only finite entries")
+         vec = (coords[v] + shift) - coords[u]
+$ id; python3 - <<'PY'
+import sys
+print('int_max_str_digits', sys.get_int_max_str_digits())
+print('geteuid', __import__('os').geteuid())
+PY
+uid=1000(shahid) gid=1000(shahid) groups=1000(shahid),998(wheel)
+int_max_str_digits 4300
+geteuid 1000
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && git diff HEAD^ HEAD -- verify.py | sed -n '260,620p'
+vec = (coords[v] + shift) - coords[u]
+-        length = float(np.linalg.norm(vec))
++        length = strict_finite(float(np.linalg.norm(vec)), "bar_length", positive=True)
+         n_hat = vec / length
+-        k_vec[b_idx] = EA / length
+-        ea_vol += EA * length
++        k_vec[b_idx] = EA_val / length
++        ea_vol += EA_val * length
+         B_u[b_idx, v * n : (v + 1) * n] += n_hat
+         B_u[b_idx, u * n : (u + 1) * n] -= n_hat
+         for i in range(n):
+@@ -110,17 +306,29 @@ def homogenize_periodic_truss(
+     K_ee = (B_e.T * k_vec) @ B_e
+     U_relax, _, _, _ = np.linalg.lstsq(K_uu, -K_ue, rcond=1e-13)
+     C_cell = K_ee + B_e.T @ ((k_vec[:, None]) * (B_u @ U_relax))
+-    return 0.5 * (C_cell + C_cell.T) / cell_vol, ea_vol / cell_vol
++    C_out = 0.5 * (C_cell + C_cell.T) / cell_vol
++    require(bool(np.all(np.isfinite(C_out))), "homogenized stiffness matrix contains non-finite values")
++    ea_density = strict_finite(ea_vol / cell_vol, "ea_vol_density", non_negative=True)
++    return C_out, ea_density
+ 
+ 
+ def hashin_shtrikman_upper_bounds(Es: float, nu_s: float, phi: float) -> tuple[float, float, float]:
+     """Exact 3D Hashin-Shtrikman isotropic solid-void upper bounds (K_HS, G_HS, E_HS)."""
++    Es = strict_finite(Es, "Es", positive=True)
++    nu_s = strict_finite(nu_s, "nu_s")
++    require(-1.0 < nu_s < 0.5, f"nu_s must lie in (-1, 0.5), got {nu_s!r}")
++    phi = strict_finite(phi, "phi", positive=True)
++    require(phi <= 1.0, f"phi must be <= 1.0, got {phi!r}")
+     Ks = Es / (3.0 * (1.0 - 2.0 * nu_s))
+     Gs = Es / (2.0 * (1.0 + nu_s))
+     K_hs = Ks * (4.0 * Gs * phi) / (4.0 * Gs + 3.0 * Ks * (1.0 - phi))
+     G_hs = Gs * phi * (9.0 * Ks + 8.0 * Gs) / (9.0 * Ks + 8.0 * Gs + 6.0 * (Ks + 2.0 * Gs) * (1.0 - phi))
+     E_hs = 9.0 * K_hs * G_hs / (3.0 * K_hs + G_hs)
+-    return K_hs, G_hs, E_hs
++    return (
++        strict_finite(K_hs, "K_hs", positive=True),
++        strict_finite(G_hs, "G_hs", positive=True),
++        strict_finite(E_hs, "E_hs", positive=True),
++    )
+ 
+ 
+ def run_symbolic_checks() -> dict[str, Any]:
+@@ -227,8 +435,13 @@ def run_numerical_truss_checks() -> dict[str, Any]:
+                 scale = (2.0 ** (2 - n)) * k1
+                 c11_th = scale * lam * (n - 1) * (n - 2 + lam) / denom
+                 c12_th = scale * (lam**2) / denom
+-                err = max(abs(C_mat[0, 0] - c11_th), abs(C_mat[0, 1] - c12_th), float(np.max(np.abs(C_mat[n:, :]))))
+-                max_err = max(max_err, err)
++                err = strict_finite_max(
++                    abs(C_mat[0, 0] - c11_th),
++                    abs(C_mat[0, 1] - c12_th),
++                    float(np.max(np.abs(C_mat[n:, :]))),
++                    name="homogenization_err",
++                )
++                max_err = strict_finite_max(max_err, err, name="max_homogenization_err")
+                 require(err < 1e-11, 'err < 1e-11')
+                 K_num = (C_mat[0, 0] + (n - 1) * C_mat[0, 1]) / n
+                 K_max = rho_bar * E1 / (n**2)
+@@ -294,11 +507,17 @@ def run_numerical_truss_checks() -> dict[str, Any]:
+     }
+ 
+ 
+-def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
+-    raw = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+-    Em = float(raw["matrix_reference"]["E_GPa"])
+-    rho_m = float(raw["matrix_reference"]["rho_g_cm3"])
+-    Vf = float(raw["matrix_reference"]["fiber_volume_fraction_Vf"])
++def run_cfrp_benchmark_checks(num_res: dict[str, Any], raw_data: dict[str, Any] | None = None) -> dict[str, Any]:
++    raw = load_strict_json_file(DATA_PATH, "data/carbon_fibers.json") if raw_data is None else raw_data
++    require(type(raw) is dict and "matrix_reference" in raw, "data/carbon_fibers.json missing matrix_reference")
++    mat = raw["matrix_reference"]
++    require(type(mat) is dict, "matrix_reference must be a JSON object")
++    for req_k in ("E_GPa", "rho_g_cm3", "fiber_volume_fraction_Vf"):
++        require(req_k in mat, f"matrix_reference missing {req_k}")
++    Em = strict_finite(mat["E_GPa"], "matrix_reference.E_GPa", positive=True)
++    rho_m = strict_finite(mat["rho_g_cm3"], "matrix_reference.rho_g_cm3", positive=True)
++    Vf = strict_finite(mat["fiber_volume_fraction_Vf"], "matrix_reference.fiber_volume_fraction_Vf", positive=True)
++    require(Vf < 1.0, "fiber_volume_fraction_Vf must be < 1.0")
+     rho_bar_ref = 0.05
+     c_val = 2.0 - math.sqrt(2.0)
+     L_bar = 2.0 * (math.sqrt(2.0) - 1.0)
+@@ -307,16 +526,24 @@ def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
+     C_opt, rho_opt = homogenize_periodic_truss(3, coords_opt, bars_opt)
+     norm_K_opt = float((C_opt[0, 0] + 2.0 * C_opt[0, 1]) / (3.0 * rho_opt))
+     norm_E100_opt = float((C_opt[0, 0] - 2.0 * (C_opt[0, 1] ** 2) / (C_opt[0, 0] + C_opt[0, 1])) / rho_opt)
+-    norm_E_iso = float(num_res["isotropic_braced_point"]["E_iso_over_rhoE1"])
+-    norm_K_iso = float(num_res["isotropic_braced_point"]["K_iso_over_rhoE1"])
++    norm_E_iso = strict_finite(num_res["isotropic_braced_point"]["E_iso_over_rhoE1"], "E_iso_over_rhoE1", positive=True)
++    norm_K_iso = strict_finite(num_res["isotropic_braced_point"]["K_iso_over_rhoE1"], "K_iso_over_rhoE1", positive=True)
+ 
++    solids = raw.get("reference_isotropic_solids")
++    require(type(solids) is list and len(solids) >= 1, "reference_isotropic_solids must be a non-empty list")
+     metal_hs: list[dict[str, Any]] = []
+     max_m_E, max_m_K = 0.0, 0.0
+-    for m in raw["reference_isotropic_solids"]:
+-        K_hs, _, E_hs = hashin_shtrikman_upper_bounds(float(m["Es_GPa"]), float(m["nu_s"]), rho_bar_ref)
+-        rho_lat = rho_bar_ref * float(m["rho_s_g_cm3"])
++    for m in solids:
++        require(type(m) is dict and all(k in m for k in ("id", "Es_GPa", "nu_s", "rho_s_g_cm3")), "invalid metal entry")
++        K_hs, _, E_hs = hashin_shtrikman_upper_bounds(
++            strict_finite(m["Es_GPa"], "Es_GPa", positive=True),
++            strict_finite(m["nu_s"], "nu_s"),
++            rho_bar_ref,
++        )
++        rho_lat = rho_bar_ref * strict_finite(m["rho_s_g_cm3"], "rho_s_g_cm3", positive=True)
+         s_E, s_K = E_hs / rho_lat, K_hs / rho_lat
+-        max_m_E, max_m_K = max(max_m_E, s_E), max(max_m_K, s_K)
++        max_m_E = strict_finite_max(max_m_E, s_E, name="max_metal_specific_E")
++        max_m_K = strict_finite_max(max_m_K, s_K, name="max_metal_specific_K")
+         metal_hs.append({
+             "id": m["id"],
+             "rho_lattice_g_cm3": round(rho_lat, 5),
+@@ -326,11 +553,16 @@ def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
+             "specific_E_HS_MPa_per_kg_m3": round(s_E, 4),
+         })
+ 
++    fiber_rows = raw.get("carbon_fibers")
++    require(type(fiber_rows) is list and len(fiber_rows) >= 1, "carbon_fibers must be a non-empty list")
+     fibers: list[dict[str, Any]] = []
+     eta_tube = 0.80
+     tube_gain = (1.0 + eta_tube**2) / (1.0 - eta_tube**2)
+-    for fib in raw["carbon_fibers"]:
+-        Ef, sig_f, rho_f = float(fib["Ef_GPa"]), float(fib["sigma_ult_MPa"]), float(fib["rho_f_g_cm3"])
++    for fib in fiber_rows:
++        require(type(fib) is dict and all(k in fib for k in ("id", "Ef_GPa", "sigma_ult_MPa", "rho_f_g_cm3")), "invalid fiber entry")
++        Ef = strict_finite(fib["Ef_GPa"], "Ef_GPa", positive=True)
++        sig_f = strict_finite(fib["sigma_ult_MPa"], "sigma_ult_MPa", positive=True)
++        rho_f = strict_finite(fib["rho_f_g_cm3"], "rho_f_g_cm3", positive=True)
+         E1_c = Vf * Ef + (1.0 - Vf) * Em
+         rho_c = Vf * rho_f + (1.0 - Vf) * rho_m
+         sig_c_MPa = E1_c * ((sig_f / 1000.0) / Ef) * 1000.0
+@@ -374,7 +606,9 @@ def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
+ 
+ 
+ def shear_within_bound(stiffness: np.ndarray, bound: float = NUMERICAL_BOUND) -> bool:
+-    return abs(float(stiffness[3, 3])) <= bound
++    bound_val = strict_finite(bound, "bound", non_negative=True)
++    c44 = strict_finite(stiffness[3, 3], "stiffness[3, 3]")
++    return abs(c44) <= bound_val
+ 
+ 
+ def run_must_fail_controls(num_res: dict[str, Any]) -> list[dict[str, Any]]:
+@@ -399,7 +633,7 @@ def run_must_fail_controls(num_res: dict[str, Any]) -> list[dict[str, Any]]:
+         bound_holds = bound_holds and within
+         require(within, "pin-jointed truss exceeded the bulk bound")
+ 
+-    e_iso = float(num_res["isotropic_braced_point"]["E_iso_over_rhoE1"])
++    e_iso = strict_finite(num_res["isotropic_braced_point"]["E_iso_over_rhoE1"], "E_iso_over_rhoE1", positive=True)
+     _, _, E_hs = hashin_shtrikman_upper_bounds(1.0, 0.25, 0.05)
+     below_same_material_plate = e_iso < (E_hs / 0.05) - 0.1
+     require(below_same_material_plate, "isotropic truss met the same-material plate bound")
+@@ -425,32 +659,38 @@ def run_must_fail_controls(num_res: dict[str, Any]) -> list[dict[str, Any]]:
+     ]
+ 
+ 
+-def main() -> int:
++def main(argv: list[str] | None = None) -> int:
++    if argv is not None:
++        if type(argv) is not list or any(type(item) is not str for item in argv):
++            print("[FAIL] CheckFailure: argv must be a list of exact str", file=sys.stderr)
++            return 1
+     parser = argparse.ArgumentParser(description="Verify fibral-rigidity results.")
+     parser.add_argument("--write", action="store_true", help="Write results/certificate.json")
+-    args = parser.parse_args()
++    args = parser.parse_args(argv)
+ 
+-    sym = run_symbolic_checks()
+-    num = run_numerical_truss_checks()
+-    cfrp = run_cfrp_benchmark_checks(num)
+-    controls = run_must_fail_controls(num)
+-    cert = {
+-        "repository": "Foundation-0/fibral-rigidity",
+-        "certificate_version": "1.0.0",
+-        "inputs": {"data/carbon_fibers.json_sha256": hashlib.sha256(json.dumps(json.loads(DATA_PATH.read_text(encoding="utf-8")), sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()},
+-        "symbolic_verification": sym,
+-        "numerical_homogenization": num,
+-        "cfrp_material_benchmarks": cfrp,
+-        "must_fail_controls": controls,
+-    }
+-    rendered = json.dumps(sanitize(cert), indent=2, sort_keys=True) + "\n"
++    try:
++        raw_data = load_strict_json_file(DATA_PATH, "data/carbon_fibers.json")
++        sym = run_symbolic_checks()
++        num = run_numerical_truss_checks()
++        cfrp = run_cfrp_benchmark_checks(num, raw_data=raw_data)
++        controls = run_must_fail_controls(num)
++        cert = {
++            "repository": "Foundation-0/fibral-rigidity",
++            "certificate_version": "1.0.0",
++            "inputs": {"data/carbon_fibers.json_sha256": canonical_data_sha256(raw_data)},
++            "symbolic_verification": sym,
++            "numerical_homogenization": num,
++            "cfrp_material_benchmarks": cfrp,
++            "must_fail_controls": controls,
++        }
++        expected_bytes = render_canonical_cert_bytes(cert)
+ 
+-    if args.write:
+-        CERT_PATH.parent.mkdir(parents=True, exist_ok=True)
+-        CERT_PATH.write_text(rendered, encoding="utf-8")
++        if args.write:
++            write_canonical_cert_bytes(CERT_PATH, expected_bytes)
+ 
+-    if not CERT_PATH.exists() or json.loads(CERT_PATH.read_text(encoding="utf-8")) != cert:
+-        print("[FAIL] Certificate mismatch or missing.", file=sys.stderr)
++        verify_canonical_cert_bytes(CERT_PATH, expected_bytes)
++    except CheckFailure as exc:
++        print(f"[FAIL] CheckFailure: {exc}", file=sys.stderr)
+         return 1
+ 
+     print(f"[PASS] Symbolic (n=2..7), Numerical ({num['coordinate_homogenization_cases_checked']} cases, discrepancy within 1e-9), CFRP (5 grades), Controls ({len(controls)}/{len(controls)}): OK")
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/fibral-audit/probe.py
+Created file successfully: /tmp/opencode/fibral-audit/probe.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/fibral-audit && start=$(date +%s); PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B probe.py > probe.out 2> probe.err; rc=$?; end=$(date +%s); echo "rc=$rc elapsed=$((end-start))s"; cat probe.out; echo "--- stderr ---"; cat probe.err
+rc=0 elapsed=12s
+== strict_finite ==
+REJECT  nan: CheckFailure: x must be finite, got nan
+REJECT  inf: CheckFailure: x must be finite, got inf
+REJECT  -inf: CheckFailure: x must be finite, got -inf
+REJECT  True: CheckFailure: x must be a finite number, got bool
+REJECT  False: CheckFailure: x must be a finite number, got bool
+REJECT  np.bool_(True): CheckFailure: x must be a finite number, got bool
+REJECT  10**400: CheckFailure: x overflows float: int too large to convert to float
+REJECT  -10**400: CheckFailure: x overflows float: int too large to convert to float
+REJECT  np.float16(nan): CheckFailure: x must be finite, got np.float16(nan)
+REJECT  np.longdouble(inf): CheckFailure: x must be finite, got np.longdouble('inf')
+RETURN  np.uint64 max: 1.8446744073709552e+19
+RETURN  np.int64 min: -9.223372036854776e+18
+REJECT  str '1': CheckFailure: x must be a finite number, got str
+REJECT  complex: CheckFailure: x must be a finite number, got complex
+REJECT  None: CheckFailure: x must be a finite number, got NoneType
+== shear_within_bound ==
+RETURN  [3,3]=0: True
+RETURN  [3,3]=1.0: False
+RETURN  [3,3]=-1.0: False
+RETURN  [3,3]=1e-10: True
+REJECT  [3,3]=nan: CheckFailure: stiffness[3, 3] must be finite, got np.float64(nan)
+REJECT  [3,3]=inf: CheckFailure: stiffness[3, 3] must be finite, got np.float64(inf)
+RETURN  [3,3]=True: False
+RAISE   [3,3]=10**400: OverflowError: int too large to convert to float
+RETURN  [3,3]=0,[4,4]=1.0: True
+RETURN  [3,3]=0,[3,4]=1.0: True
+RETURN  [3,3]=0.5e-9: True
+== run_numerical NaN/Inf/plant mutation ==
+RAISE   C[0,1]=nan: ValueError: too many values to unpack (expected 2)
+RAISE   C[0,0]=nan: ValueError: too many values to unpack (expected 2)
+RAISE   C[0,0]=inf: ValueError: too many values to unpack (expected 2)
+RAISE   C[3,3]=nan: ValueError: too many values to unpack (expected 2)
+RAISE   C[3,3]=inf: ValueError: too many values to unpack (expected 2)
+RAISE   C[0,1]=1e6: ValueError: too many values to unpack (expected 2)
+== run_must_fail_controls planted shear ==
+REJECT  [3,3]=1.0: CheckFailure: unbraced cell has shear stiffness
+RETURN  [4,4]=1.0: [{'control': 'equal_area_saturates_bulk_bound', 'rejected': True, 'observed_K_over_Kmax': 0.77712362}, {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}, {'control': 'planted_shear_stiffness_is_accepted', 'rejected': True}, {'control': 'pin_jointed_truss_exceeds_cauchy_maxwell_bulk_bound', 'rejected': True}, {'control': 'isotropic_truss_exceeds_same_material_HS_plate_bound', 'rejected': True, 'truss_E_over_rhoE1': 0.12805151, 'hs_plate_E_over_rhoEs_at_5pct': 0.5114663}, {'control': 'cut_cross_bar_preserves_axial_stiffness', 'rejected': True, 'C11_after_cut': -0.0, 'C22_after_cut': 0.2514805794}, {'control': 'unit_spring_poisson_holds_for_equal_area_bars_at_general_t', 'rejected': True, 'nu_100_at_t035_equal_area': 0.1211711, 'unit_spring_nu_100': 0.2}]
+RETURN  [5,5]=1.0: [{'control': 'equal_area_saturates_bulk_bound', 'rejected': True, 'observed_K_over_Kmax': 0.77712362}, {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}, {'control': 'planted_shear_stiffness_is_accepted', 'rejected': True}, {'control': 'pin_jointed_truss_exceeds_cauchy_maxwell_bulk_bound', 'rejected': True}, {'control': 'isotropic_truss_exceeds_same_material_HS_plate_bound', 'rejected': True, 'truss_E_over_rhoE1': 0.12805151, 'hs_plate_E_over_rhoEs_at_5pct': 0.5114663}, {'control': 'cut_cross_bar_preserves_axial_stiffness', 'rejected': True, 'C11_after_cut': -0.0, 'C22_after_cut': 0.2514805794}, {'control': 'unit_spring_poisson_holds_for_equal_area_bars_at_general_t', 'rejected': True, 'nu_100_at_t035_equal_area': 0.1211711, 'unit_spring_nu_100': 0.2}]
+RETURN  [3,4]=1.0: [{'control': 'equal_area_saturates_bulk_bound', 'rejected': True, 'observed_K_over_Kmax': 0.77712362}, {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}, {'control': 'planted_shear_stiffness_is_accepted', 'rejected': True}, {'control': 'pin_jointed_truss_exceeds_cauchy_maxwell_bulk_bound', 'rejected': True}, {'control': 'isotropic_truss_exceeds_same_material_HS_plate_bound', 'rejected': True, 'truss_E_over_rhoE1': 0.12805151, 'hs_plate_E_over_rhoEs_at_5pct': 0.5114663}, {'control': 'cut_cross_bar_preserves_axial_stiffness', 'rejected': True, 'C11_after_cut': -0.0, 'C22_after_cut': 0.2514805794}, {'control': 'unit_spring_poisson_holds_for_equal_area_bars_at_general_t', 'rejected': True, 'nu_100_at_t035_equal_area': 0.1211711, 'unit_spring_nu_100': 0.2}]
+REJECT  [0,0] overwrite 1e300: CheckFailure: pin-jointed truss exceeded the bulk bound
+== Zone-B ==
+RETURN  clean verify: None
+REJECT  EvilPath subclass: CheckFailure: results/certificate.json: path must be concrete pathlib.Path
+REJECT  str path: CheckFailure: results/certificate.json: path must be concrete pathlib.Path
+RAISE   NUL path: ValueError: lstat: embedded null character in path
+REJECT  directory: CheckFailure: results/certificate.json: not a regular file
+REJECT  missing: CheckFailure: results/certificate.json: missing or unreadable ([Errno 2] No such file or directory: '/tmp/probe_zb_8snm4bfr/nope')
+REJECT  chmod 000: CheckFailure: results/certificate.json: cannot open regular file ([Errno 13] Permission denied: '/tmp/probe_zb_8snm4bfr/unread.json')
+REJECT  FIFO verify: CheckFailure: results/certificate.json: not a regular file
+REJECT  FIFO read: CheckFailure: fifo: not a regular file
+REJECT  symlink file: CheckFailure: results/certificate.json: symlink path or ancestor forbidden
+REJECT  symlink ancestor: CheckFailure: results/certificate.json: symlink path or ancestor forbidden
+REJECT  dotdot symlink: CheckFailure: results/certificate.json: symlink path or ancestor forbidden
+RETURN  hardlink verify: None
+RETURN  hardlink write: None
+hardlink nlink after write: 2 content_eq= True
+REJECT  symlinked PWD: CheckFailure: results/certificate.json: symlink PWD ancestor forbidden
+REJECT  json dup key: CheckFailure: duplicate JSON key: 'a'
+REJECT  json dup key unicode: CheckFailure: duplicate JSON key: 'a'
+REJECT  json NaN: CheckFailure: non-finite JSON constant forbidden: 'NaN'
+REJECT  json Infinity: CheckFailure: non-finite JSON constant forbidden: 'Infinity'
+REJECT  json -Infinity: CheckFailure: non-finite JSON constant forbidden: '-Infinity'
+REJECT  json 1e999: CheckFailure: json_float must be finite, got inf
+REJECT  json -1e999: CheckFailure: json_float must be finite, got -inf
+RETURN  json 1e-999: {'a': 0.0}
+REJECT  json bool root: CheckFailure: j: JSON root must be an object
+REJECT  json list root: CheckFailure: j: JSON root must be an object
+REJECT  json lone surrogate value: CheckFailure: j: lone UTF-16 surrogate forbidden
+REJECT  json lone surrogate key: CheckFailure: j: lone UTF-16 surrogate forbidden
+REJECT  json bad utf8: CheckFailure: j: invalid UTF-8 ('utf-8' codec can't decode byte 0xff in position 0: invalid start byte)
+REJECT  json trailing garbage: CheckFailure: j: invalid JSON (Extra data: line 1 column 9 (char 8))
+REJECT  json BOM: CheckFailure: j: invalid JSON (Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0))
+REJECT  json NaN key-ish: CheckFailure: non-finite JSON constant forbidden: 'NaN'
+REJECT  size cap+: CheckFailure: big: exceeds size cap (1048576 bytes)
+REJECT  5000-digit int: CheckFailure: huge: invalid JSON (Exceeds the limit (4300 digits) for integer string conversion: value has 5000 digits; use sys.set_int_max_str_digits() to increase the limit)
+== /proc special files ==
+REJECT  /proc/kallsyms st_size=0 read 64: CheckFailure: kallsyms: exceeds size cap (64 bytes)
+REJECT  /proc/self/mem: CheckFailure: mem: symlink path or ancestor forbidden
+REJECT  /proc/self/environ: CheckFailure: environ: symlink path or ancestor forbidden
+REJECT  /proc/self/fd/0: CheckFailure: fd0: symlink path or ancestor forbidden
+== main argv ==
+RETURN  main([123]): 1
+RAISE   main(['--bogus']): SystemExit: 2
+RAISE   main(['--write=bad']): SystemExit: 2
+RAISE   main(['-x']): SystemExit: 2
+[PASS] Symbolic (n=2..7), Numerical (60 cases, discrepancy within 1e-9), CFRP (5 grades), Controls (7/7): OK
+RETURN  main([]): 0
+--- stderr ---
+[FAIL] CheckFailure: argv must be a list of exact str
+usage: probe.py [-h] [--write]
+probe.py: error: unrecognized arguments: --bogus
+usage: probe.py [-h] [--write]
+probe.py: error: argument --write: ignored explicit argument 'bad'
+usage: probe.py [-h] [--write]
+probe.py: error: unrecognized arguments: -x
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && sed -n '1,200p' README.md
+# fibral-rigidity
+
+**Continuum carbon-fiber truss homogenization, area-grading optimality, and specific-rigidity limits on the bridged cross-polytope (`incentre-lattices`) framework.**
+
+Part of [Foundation-0](https://github.com/Foundation-0), extending the unit-spring rigidity theory of [Foundation-0/incentre-lattices](https://github.com/Foundation-0/incentre-lattices) ([`results/rigidity-nd/PROOF.md`](https://github.com/Foundation-0/incentre-lattices/blob/main/results/rigidity-nd/PROOF.md)) to physical axial carbon-fiber reinforced polymer (CFRP) struts, area-graded tow allocations, $45^\circ$ octagonal-pore tension bracing, and primary-datasheet tensile/modulus benchmarks.
+
+---
+
+## Core Question
+
+When the abstract unit springs (`k = 1`) of the $n$-dimensional bridged cross-polytope framework $F_n(t)$ are replaced by real unidirectional carbon-fiber composite struts ($k_b = E_1 A_b / L_b$), what are the exact homogenized elastic moduli, where does internal joint relaxation waste stiffness, how close can pure or tension-braced carbon-fiber realizations get to fundamental theoretical stiffness bounds, and where do Euler buckling vs. tensile limits govern?
+
+---
+
+## Summary of Checked Results
+
+Every claim is labelled strictly per the [Foundation-0](https://github.com/Foundation-0) repository standard (`PROVEN` = written proof + symbolic check; `VERIFIED` = deterministic numerical check with must-fail controls; `KNOWN` = cited literature/datasheet):
+
+| Result | Key Formula / Value | Label | Check |
+| :--- | :--- | :--- | :--- |
+| **Continuum-bar moduli $F_n(t,\alpha)$** | $C_{11}/C_{12} = (n-1)(1 + \frac{n-2}{\lambda})$, $\nu_{100} = \frac{\lambda}{(n-1)(n-2)+(2n-3)\lambda} < \frac{1}{2n-3}$, $C_{44}=0$, where $\lambda = \frac{\alpha t}{\sqrt{2}(1-t)}$ | `PROVEN` ($n \ge 2$); `VERIFIED` ($n = 2..7$) | `python3 verify.py` |
+| **Equal-area relaxation penalty** | At $n=3, t=2-\sqrt{2}, \alpha=1$: $K / K_{\max} = \frac{2(3+2\sqrt{2})}{15} = 0.777124$ (**22.29% bulk stiffness loss**) | `PROVEN` & `VERIFIED` | `python3 verify.py` |
+| **Universal bulk-modulus saturation** | Area ratio $\alpha_K^* = \sqrt{2}(n-1)$ ($2\sqrt{2} \approx 2.8284$ in 3D) gives $K_n = \frac{\bar{\rho} E_1}{n^2}$ (**100% of Cauchy–Maxwell bound**) for **all** $t \in (0,1)$ with 15 bars/cell | `PROVEN` ($n \ge 2$); `VERIFIED` ($n = 2..7$) | `python3 verify.py` |
+| **Uniaxial $[100]$ stiffness optimum** | Interior optimum $\alpha_E^* = \frac{2\sqrt{6}}{3} \approx 1.6330$ reaches $\frac{E_{[100]}}{\bar{\rho} E_1} = \frac{3+2\sqrt{2}}{3(7+2\sqrt{6})} = 0.163275$ (**+46.95%** over octet truss $\frac{1}{9}$) | `PROVEN` & `VERIFIED` | `python3 verify.py` |
+| **Octagonal-pore $45^\circ$ shear ties ($F_3^+$)** | 12 non-intersecting pore chords/cell (exact length $2$ at $t=2-\sqrt{2}$); isotropic at $\alpha=2\sqrt{2}, \beta_{\text{iso}}=0.362323$ with $E_{\text{iso}} = 0.12805\,\bar{\rho} E_1$, $K_{\text{iso}} = 0.10891\,\bar{\rho} E_1$ | `VERIFIED` | `python3 verify.py` |
+| **Same-material bound check (honest limit)** | No pin-jointed truss beats the closed-cell plate Hashin–Shtrikman (HS) bound of the *same* solid ($0.1281 < 0.5115$ at $\bar{\rho}=5\%$, [Berger et al. 2017](https://pubmed.ncbi.nlm.nih.gov/28219078/)) | `PROVEN` / `KNOWN` | Must-fail #3 & #4 |
+| **CFRP specific-rigidity vs. metal HS bounds** | At $\bar{\rho}=5\%$ ($V_f=0.60$), isotropic-braced **T1100G** ($16.13$), **M55J** ($25.63$), and **K13D2U** ($40.01\text{ MPa}/(\text{kg/m}^3)$) beat the **closed-cell HS upper bounds** of Al 6061-T6 ($13.08$), Ti-6Al-4V ($13.18$), and Steel 4340 ($13.36$) | `VERIFIED` | `python3 verify.py` |
+| **Tensile vs. Euler buckling transition** | Solid T1100G rods buckle below $\bar{\rho}_{\text{crit}} = 4.00\%$; hollow tubes ($\eta = 0.80$) give $4.56\times$ gain ($\bar{\rho}_{\text{crit}} = 0.88\%$, and $0.16\%$ for K13D2U) | `PROVEN` & `VERIFIED` | `python3 verify.py` |
+
+---
+
+## CFRP Benchmark Table ($\bar{\rho} = 5\%$, Unidirectional $V_f = 0.60$ in Epoxy)
+
+Fiber properties are loaded from [`data/carbon_fibers.json`](data/carbon_fibers.json) using official [Torayca Carbon Fiber](https://www.toraycma.com/products/carbon-fiber/) ([T300](https://www.toraycma.com/wp-content/uploads/T300-Data-Sheet.pdf), [Technical Manual](https://www.toraycma.com/wp-content/uploads/Torayca-Technical-Manual_4-28-2020.pdf), [T1100G](https://www.toraycma.com/wp-content/uploads/T1100G-Data-Sheet.pdf)) and [Mitsubishi DIALEAD Pitch Fiber](https://www.m-chemical.co.jp/carbon-fiber/en/product/tow/) ([K13D2U Datasheet](https://www.hajime.com.tw/Upload/product_201805210812374.pdf)) specifications:
+
+| Material / Architecture | $E_{\text{constituent}}$ (GPa) | $\rho_{\text{lattice}}$ ($\text{g/cm}^3$) | Graded $E_{[100]} / \rho$ ($\frac{\text{MPa}}{\text{kg/m}^3}$) | Isotropic $E_{\text{iso}} / \rho$ ($\frac{\text{MPa}}{\text{kg/m}^3}$) | Graded $K^* / \rho$ ($\frac{\text{MPa}}{\text{kg/m}^3}$) | Hollow Tube $\bar{\rho}_{\text{crit}}$ ($\eta=0.8$) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Al 6061-T6 (HS Plate Upper Bound)** | 68.9 | 0.1350 | — | 13.08 | 8.75 | — |
+| **Ti-6Al-4V (HS Plate Upper Bound)** | 113.8 | 0.2215 | — | 13.18 | 8.95 | — |
+| **AISI 4340 Steel (HS Plate Upper Bound)** | 205.0 | 0.3925 | — | 13.36 | 8.43 | — |
+| **Torayca T300 CFRP** ($V_f=0.60$) | 139.4 | 0.0768 | 13.93 | 11.62 | 10.08 | 0.62% |
+| **Torayca T700S CFRP** ($V_f=0.60$) | 139.4 | 0.0780 | 13.72 | 11.44 | 9.93 | 0.87% |
+| **Torayca T1100G CFRP** ($V_f=0.60$, $\sigma_f=7.0\text{ GPa}$) | 195.8 | 0.0777 | **19.34** | **16.13** | **14.00** | 0.88% |
+| **Torayca M55J CFRP** ($V_f=0.60$) | 325.4 | 0.0813 | **30.72** | **25.63** | **22.24** | 0.30% |
+| **Mitsubishi K13D2U CFRP** ($V_f=0.60$) | 562.4 | 0.0900 | **47.96** | **40.01** | **34.72** | **0.16%** |
+
+---
+
+## Repository Layout & Reproduction
+
+- [`PROOF.md`](PROOF.md) — Full mathematical derivations, scope boundaries, and prior-art citations.
+- [`data/carbon_fibers.json`](data/carbon_fibers.json) — Primary-sourced fiber and reference alloy properties with SHA-256 integrity check.
+- [`verify.py`](verify.py) — Deterministic checker (`sympy` symbolic proofs for $n=2..7$, `numpy` 60-case coordinate-space Schur-complement truss homogenizer, CFRP/HS benchmarks, and 7 must-fail falsification controls).
+- [`results/certificate.json`](results/certificate.json) — Committed machine-verifiable output certificate.
+
+### Run Locally
+
+```bash
+python3 -m pip install numpy sympy
+python3 verify.py
+```
+
+`python3 verify.py` recomputes every symbolic and numerical result from scratch and executes all 7 rejecting controls. A failed check raises even under `python3 -O`. The numerical residual is stored as a pass or fail under 1e-9, not as the raw digits. The run still rejects a discrepancy of 1e-11 or more. The command fails if a check raises or if the certificate differs.
+
+---
+
+## Open Research Tracks & Contribution Rules
+
+1. **Finite-joint overlap & Timoshenko beam bending (`task`):** Add rigid/bonded CFRP node bending stiffness ($EI/L^3$) to quantify $\bar{\rho}^2$ shear scaling without diagonal ties and correct solid volume fraction for joint-collar overlaps above $\bar{\rho} > 0.10$.
+2. **Pre-tensioned unilateral cable mechanics (`task`):** Formulate exact pre-strain bounds $\varepsilon_0 \in (0, \varepsilon_{\text{ult}})$ on the 12 octagonal-pore carbon-fiber filaments so compression struts remain below Euler/kink-band limits while tension ties stay taut under arbitrary multiaxial shear.
+3. **Folding-to-locked CFRP deployment (`task`):** Couple the continuous `m = 1` folding path of [Foundation-0/incentre-lattices](https://github.com/Foundation-0/incentre-lattices) with snap-taut carbon-fiber tension cables that lock at target deployment angle.
+
+### Contributing & AI Disclosure (Foundation-0 Charter)
+
+Follow [Foundation-0/f0's JOIN.md](https://github.com/Foundation-0/f0/blob/main/JOIN.md) and [CONTRIBUTING.md](https://github.com/Foundation-0/f0/blob/main/CONTRIBUTING.md):
+- Open one pull request per result, disclose AI assistance and the model used, and name the person signing for the work.
+- Never edit `verify.py` to weaken a check alongside a claimed result; include must-fail controls for new verifiers.
+- Label every claim honestly (`PROVEN`, `VERIFIED`, `KNOWN`, or `CONJECTURE`), and never call "not found" "new".
+
+---
+
+## Credits & Disclosure
+
+- **Maintainer & Human Sign-Off:** Shahid Arifuddin (`@abu-aska`)
+- **Foundational Framework (`incentre-lattices`):** Ahraz Arifuddin (`@ahrazzle`)
+- **AI Assistance:** Prepared by Google Gemini (autonomous research & verification agent) working for Shahid Arifuddin (`@abu-aska`), following [Foundation-0](https://github.com/Foundation-0) principles 0.2–0.6. test for superior rigidity limits.
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && sed -n '1,220p' PROOF.md
+# Continuum Bar Homogenization, Area-Grading Optimality, and Carbon-Fiber Rigidity Limits on the Bridged Cross-Polytope Truss
+
+**Evidence labels** (per [Foundation-0/incentre-lattices](https://github.com/Foundation-0/incentre-lattices)):
+- `PROVEN`: closed-form mathematical proof below (and symbolically checked in `verify.py` via `sympy`).
+- `VERIFIED`: deterministic finite-dimensional numerical check (`verify.py` via `numpy`, tolerance `< 1e-11`).
+- `KNOWN`: established mechanics or materials result from cited primary literature/datasheets.
+
+---
+
+## 1. Geometry and Continuum Axial-Bar Stiffness Model
+
+On the periodic cell $Q = [-1, 1]^n$ of volume $V_{\text{cell}} = 2^n$ (matching [incentre-lattices/results/rigidity-nd/PROOF.md](https://github.com/Foundation-0/incentre-lattices/blob/main/results/rigidity-nd/PROOF.md)), place $2n$ joints at $\mathbf{p}(i, s) = s t \mathbf{e}_i$ for $i = 1, \dots, n$, $s \in \{-1, +1\}$, and $0 < t < 1$. At the incentre point, $t = c = 2 - \sqrt{2}$ and $R = 1 - c = \sqrt{2} - 1$.
+
+Instead of assigning equal unit spring constants (`k = 1`) to all bars, model every member as a unidirectional carbon-fiber reinforced polymer (CFRP) axial bar of longitudinal modulus $E_1$:
+1. **Intra-cell cross-polytope bars** ($N_{\text{intra}} = 2n(n-1)$ per cell): length $L_1(t) = t\sqrt{2}$, cross-sectional area $A_1$, axial spring constant
+   $$k_1 = \frac{E_1 A_1}{t\sqrt{2}}.$$
+2. **Inter-cell axial cross bars $X_i$** ($N_{\text{cross}} = n$ per cell): length $L_2(t) = 2(1 - t)$, cross-sectional area $A_2 = \alpha A_1$ ($\alpha > 0$), axial spring constant
+   $$k_2 = \frac{E_1 \alpha A_1}{2(1 - t)}.$$
+
+Define the dimensionless spring-stiffness ratio
+$$\lambda(t, \alpha) = \frac{k_2}{k_1} = \frac{\alpha t}{\sqrt{2}(1 - t)}.$$
+At the incentre realization $t = 2 - \sqrt{2}$, $L_1(c) = L_2(c) = 2(\sqrt{2} - 1)$, so $\lambda(c, \alpha) = \alpha$. Away from $t = c$, equal-area struts ($\alpha = 1$) do **not** have equal spring constants.
+
+In the thin-strut (first-order non-overlapping) regime, the solid volume fraction is
+$$\bar{\rho}(n, t, \alpha) = \frac{N_{\text{intra}} A_1 L_1 + N_{\text{cross}} A_2 L_2}{2^n} = \frac{2n A_1 \left[(n - 1)t\sqrt{2} + \alpha(1 - t)\right]}{2^n}.$$
+
+---
+
+## 2. Theorem 1 (`PROVEN`, $n \ge 2$; `VERIFIED`, $n = 2 \dots 7$): Continuum-Bar Elastic Constants
+
+**Statement.** For any $n \ge 2$, $t \in (0, 1)$, and stiffness ratio $\lambda = k_2 / k_1 > 0$, relaxing all joints of $F_n(t, \alpha)$ under a homogeneous strain $\boldsymbol{\varepsilon}$ yields strain energy density
+$$W(\boldsymbol{\varepsilon}) = \frac{1}{2} C_{11} \sum_{i=1}^n \varepsilon_{ii}^2 + C_{12} \sum_{1 \le i < j \le n} \varepsilon_{ii}\varepsilon_{jj},$$
+with all shear moduli identically zero ($C_{44} = 0$) and
+$$C_{11}(n, \lambda) = 2^{2-n} k_1 \frac{\lambda (n - 1)(n - 2 + \lambda)}{(n - 2 + 2\lambda)(n - 1 + \lambda)}, \qquad C_{12}(n, \lambda) = 2^{2-n} k_1 \frac{\lambda^2}{(n - 2 + 2\lambda)(n - 1 + \lambda)}.$$
+Consequently, for $n \ge 3$:
+$$\frac{C_{11}}{C_{12}} = (n - 1)\left(1 + \frac{n - 2}{\lambda}\right), \qquad \nu_{100}(n, \lambda) = \frac{C_{12}}{C_{11} + (n - 2)C_{12}} = \frac{\lambda}{(n - 1)(n - 2) + (2n - 3)\lambda}.$$
+In particular, $\nu_{100}(n, \lambda)$ is strictly increasing in $\lambda$ with supremum $\lim_{\lambda \to \infty} \nu_{100}(n, \lambda) = \frac{1}{2n - 3}$ ($\frac{1}{3}$ in $3\text{D}$), reducing to $\frac{1}{n^2 - n - 1}$ at $\lambda = 1$.
+
+**Proof.** By Lemma 1 of [incentre-lattices](https://github.com/Foundation-0/incentre-lattices/blob/main/results/rigidity-nd/PROOF.md) with $c \mapsto t$ and $R \mapsto 1 - t$, choosing $a_i = 0$ and $\sigma_{ij} = -2t\varepsilon_{ij}$ relaxes all off-diagonal shear strains to zero energy via rigid-body cross-polytope rotations ($C_{44} = 0$). Writing $e_i = \varepsilon_{ii}$ and $y_i = b_i^i + t e_i$, $(1 - t)e_i - b_i^i = e_i - y_i$, so the cell energy is
+$$E_{\text{cell}}(e; y) = k_1 \sum_{1 \le i < j \le n} (y_i + y_j)^2 + 2\lambda k_1 \sum_{i=1}^n (e_i - y_i)^2.$$
+Its Hessian in $y$ is $2 k_1 \left[(n - 2 + 2\lambda)I + J\right]$, which is symmetric positive definite for all $n \ge 2, \lambda > 0$. Stationarity $\partial E_{\text{cell}}/\partial y_m = 0$ gives
+$$(n - 2 + 2\lambda) y_m + \sum_{j=1}^n y_j = 2\lambda e_m.$$
+Summing over $m = 1, \dots, n$ yields $(2n - 2 + 2\lambda)\sum_j y_j = 2\lambda \sum_j e_j$, i.e., $\sum_j y_j = \frac{\lambda}{n - 1 + \lambda}\sum_j e_j$. Thus
+$$e_m - y_m^* = \frac{n - 2}{n - 2 + 2\lambda} e_m + \frac{\lambda}{(n - 2 + 2\lambda)(n - 1 + \lambda)} \sum_{j=1}^n e_j.$$
+By Euler's homogeneous quadratic identity at $\nabla_y E_{\text{cell}} = 0$, $E_{\min}(e) = \frac{1}{2}\sum_{m=1}^n e_m (\partial E_{\text{cell}}/\partial e_m)|_{y^*} = 2\lambda k_1 \sum_{m=1}^n e_m (e_m - y_m^*)$, giving
+$$W(e) = 2^{-n} E_{\min}(e) = 2^{1-n} k_1 \left[ \frac{\lambda(n - 2)}{n - 2 + 2\lambda} \sum_{i=1}^n e_i^2 + \frac{\lambda^2}{(n - 2 + 2\lambda)(n - 1 + \lambda)} \left(\sum_{i=1}^n e_i\right)^2 \right].$$
+Differentiating with respect to $e_1^2$ and $e_1 e_2$ gives $C_{11}$ and $C_{12}$, since $(n - 2)(n - 1 + \lambda) + \lambda = (n - 1)(n - 2 + \lambda)$. Substituting into $\nu_{100} = C_{12}/(C_{11} + (n - 2)C_{12})$ yields the stated rational formula, whose $\lambda$-derivative $\frac{(n-1)(n-2)}{[(n-1)(n-2)+(2n-3)\lambda]^2} > 0$ for all $n \ge 3$. $\square
+
+---
+
+## 3. Theorem 2 (`PROVEN`, $n \ge 2$): Relaxation Loss vs. Universal Cauchy–Maxwell Saturation
+
+**Statement.** For any pin-jointed periodic bar framework in $\mathbb{R}^n$ of solid volume fraction $\bar{\rho}$ and bar modulus $E_1$, the bulk modulus $K_n = \frac{C_{11} + (n - 1)C_{12}}{n}$ satisfies the Cauchy–Maxwell (Voigt dilatation) bound
+$$K_n \le K_n^{\max} = \frac{\bar{\rho} E_1}{n^2}.$$
+For $F_n(t, \alpha)$:
+1. $K_n(t, \alpha) = K_n^{\max}$ **if and only if** the cross-to-intra strut area ratio is
+   $$\alpha_K^* = \sqrt{2}(n - 1) \qquad (\text{independent of } t \in (0, 1)),$$
+   at which $b_i^i = 0$ under hydrostatic strain ($\nu_{100} = \frac{6 - \sqrt{2}}{17} \approx 0.2698$ at $n = 3, t = c$).
+2. At the equal-area incentre realization ($n = 3, t = 2 - \sqrt{2}, \alpha = 1$), internal joint relaxation reduces the bulk modulus to
+   $$\frac{K_3(c, 1)}{K_3^{\max}} = \frac{2(3 + 2\sqrt{2})}{15} \approx 0.777124 \qquad (\text{a } 22.29\% \text{ stiffness penalty}).$$
+3. In $3\text{D}$ at $t = 2 - \sqrt{2}$, the specific uniaxial modulus $E_{[100]} / (\bar{\rho} E_1)$ vanishes as $\alpha \to 0$ and $\alpha \to \infty$ (series bottleneck) and attains its unique global maximum at
+   $$\alpha_E^* = \frac{2\sqrt{6}}{3} \approx 1.6330, \qquad \max_{\alpha > 0} \frac{E_{[100]}}{\bar{\rho} E_1} = \frac{3 + 2\sqrt{2}}{3(7 + 2\sqrt{6})} \approx 0.163275,$$
+   exceeding the Deshpande–Fleck–Ashby octet-truss value $\frac{1}{9} \approx 0.111111$ by $+46.95\%$.
+
+**Proof.** Under affine dilatation $\boldsymbol{\varepsilon} = \varepsilon I$ with $u = 0$, every bar stretches by $\delta_b = \varepsilon L_b$, giving upper-bound energy density $\frac{1}{2}\varepsilon^2 V_{\text{cell}}^{-1} \sum_b (E_1 A_b / L_b) L_b^2 = \frac{1}{2}\bar{\rho} E_1 \varepsilon^2$; comparing with $\frac{1}{2}n^2 K_n \varepsilon^2$ gives $K_n \le \bar{\rho} E_1 / n^2$, with equality iff $u = 0$ ($b_i^i = 0$) is already in joint equilibrium. From Theorem 1,
+$$K_n = 2^{2-n} k_1 \frac{(n - 1)\lambda}{n(n - 1 + \lambda)}.$$
+At $e_1 = \dots = e_n = \varepsilon$, $y_m^* = \frac{\lambda}{n - 1 + \lambda}\varepsilon$, so $b_m^m = y_m^* - t\varepsilon = 0 \iff \frac{\lambda}{n - 1 + \lambda} = t \iff \lambda = \frac{(n - 1)t}{1 - t}$. Substituting $\lambda = \frac{\alpha t}{\sqrt{2}(1 - t)}$ gives $\alpha = \sqrt{2}(n - 1)$ uniquely. Evaluating $K_3 / (\bar{\rho} E_1 / 9)$ at $n = 3, t = 2 - \sqrt{2}, \alpha = 1$ yields $\frac{4 \cdot 9}{3 \cdot 15 \cdot 4(\sqrt{2}-1)^2} = \frac{2}{15(3 - 2\sqrt{2})} = \frac{2(3 + 2\sqrt{2})}{15}$. Finally, at $n = 3, t = c$ ($\lambda = \alpha$), $C_{11} - \frac{2C_{12}^2}{C_{11}+C_{12}} = \frac{\alpha}{3\alpha + 2} k_1$, while $\bar{\rho} E_1 = \frac{3}{8}(\alpha + 4) k_1 (2R)^2$, giving $\frac{E_{[100]}}{\bar{\rho} E_1} = \frac{2}{3(\sqrt{2}-1)^2 (3\alpha + 14 + 8/\alpha)}$. By AM–GM, $3\alpha + 8/\alpha \ge 4\sqrt{6}$ with equality uniquely at $\alpha_E^* = \sqrt{8/3} = \frac{2\sqrt{6}}{3}$. $\square$
+
+---
+
+## 4. Shear Bracing (`VERIFIED`), Buckling Envelope, and Specific-Rigidity Limits
+
+1. **Octagonal-pore $45^\circ$ carbon-fiber tension/compression ties ($F_3^+$):** Adding 4 planar ties per coordinate plane across the open octagonal pores of the `4.8.8` net (connecting $\mathbf{p}(i,-)+2\mathbf{e}_i \leftrightarrow \mathbf{p}(j,-)+2\mathbf{e}_j$, etc.; exact length $L_{\text{tie}} = \sqrt{2}(2 - t) = 2$ at $t = 2 - \sqrt{2}$) locks the rotational zero modes with full cubic $O_h$ symmetry (`C44 > 0`). At $\alpha = 2\sqrt{2}$ and $\beta_{\text{iso}} = A_{\text{diag}}/A_{\text{intra}} \approx 0.362323$, the truss is elastically isotropic ($2 C_{44} = C_{11} - C_{12}$ to $< 10^{-11}$), with $E_{\text{iso}}/(\bar{\rho} E_1) = 0.128052$ (below the Gurtner–Durand isotropic truss bound $1/6 \approx 0.166667$) and $K_{\text{iso}}/(\bar{\rho} E_1) = 0.108908$.
+2. **Comparison against Hashin–Shtrikman bounds (`PROVEN` bound vs. `VERIFIED` specific properties):** No pin-jointed truss exceeds the closed-cell plate Hashin–Shtrikman (HS) bound of the *same* isotropic solid ([Berger, Wadley & McMeeking 2017](https://pubmed.ncbi.nlm.nih.gov/28219078/)). However, unidirectional CFRP struts ($V_f = 0.60$ in epoxy) align covalent carbon stiffness purely along member axes: at $\bar{\rho} = 5\%$, **Torayca T1100G** ($16.13$), **Torayca M55J** ($25.63$), and **Mitsubishi DIALEAD K13D2U** ($40.01\text{ MPa}/(\text{kg/m}^3)$) isotropic-braced trusses exceed the **closed-cell HS upper bounds** of Aluminum 6061-T6 ($13.08$), Titanium Ti-6Al-4V ($13.18$), and AISI 4340 Steel ($13.36\text{ MPa}/(\text{kg/m}^3)$).
+3. **Tensile vs. Euler buckling limit:** Pin-ended circular struts reach full CFRP tensile capacity $\sigma_T$ before Euler buckling only above critical slenderness $(r/L)_{\text{crit}} = \frac{2}{\pi}\sqrt{\sigma_T / E_1}$ ($\bar{\rho}_{\text{crit}} = 4.00\%$ for solid T1100G struts; reduced $4.56\times$ to $0.88\%$ using thin-walled tubes of inner/outer radius ratio $\eta = 0.80$). Pre-tensioning the octagonal-pore ties keeps shear braces in pure tension, avoiding compressive microbuckling.
+
+---
+
+## 5. Scope and Prior Art
+
+- **Scope:** Linear small-strain periodic homogenization (`q = 0`), first-order strut volume fraction (neglecting joint overlap volumes at higher $\bar{\rho}$), and longitudinal rule-of-mixtures CFRP axial stiffness ($V_f = 0.60$). Real composite nodes require finite-element joint-fillet and compressive-kink-band validation before hardware claims.
+- **Prior art (`KNOWN`):** Base framework geometry and unit-spring formulas are from [Foundation-0/incentre-lattices](https://github.com/Foundation-0/incentre-lattices) (Ahraz Arifuddin, 2026) and C. S. Borcea & I. Streinu, *Math. Mech. Solids* 26, 199 (2021). Stretching-dominated octet-truss benchmarks follow V. S. Deshpande, N. A. Fleck & M. F. Ashby, *J. Mech. Phys. Solids* 49, 1747 (2001) ([PDF reference](https://people.ub.edu/parkhs/Papers/heJMPS2017.pdf)) and CFRP octet lattices in L. Dong & H. N. G. Wadley, *Compos. Sci. Technol.* (2015) ([Semantic Scholar](https://www.semanticscholar.org/paper/Mechanical-properties-of-carbon-fiber-composite-Dong-Wadley/648bc3f379f186f0f339cbb2df15fe04cbc83cbd)). Isotropic plate HS limits follow J. B. Berger, H. N. G. Wadley & R. M. McMeeking, *Nature* 543, 533 (2017) ([PubMed](https://pubmed.ncbi.nlm.nih.gov/28219078/)).$
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/fibral-audit/probe2.py
+Created file successfully: /tmp/opencode/fibral-audit/probe2.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/fibral-audit && PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B probe2.py 2>&1 | tee probe2.out
+== run_numerical injection (correct) ==
+REJECT C[0,1]=nan: homogenization_err must be finite, got np.float64(nan)
+REJECT C[0,0]=nan: homogenization_err must be finite, got np.float64(nan)
+REJECT C[0,0]=inf: homogenization_err must be finite, got np.float64(inf)
+REJECT C[0,1]=inf: homogenization_err must be finite, got np.float64(inf)
+RAISE  C[3,3]=nan: IndexError: index 3 is out of bounds for axis 0 with size 3
+RAISE  C[3,3]=inf: IndexError: index 3 is out of bounds for axis 0 with size 3
+RAISE  C[4,4]=nan: IndexError: index 4 is out of bounds for axis 0 with size 3
+RAISE  C[5,5]=inf: IndexError: index 5 is out of bounds for axis 0 with size 3
+REJECT C[0,1]=1e6: err < 1e-11
+RAISE  C[3,4]=1e6: IndexError: index 3 is out of bounds for axis 0 with size 3
+== control injection ==
+REJECT controleq [3,3]=1.0: unbraced cell has shear stiffness
+RETURN controleq [4,4]=1.0: [{'control': 'equal_area_saturates_bulk_bound', 'rejected': True, 'observed_K_over_Kmax': 0.77712362}, {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}, {'control': 'planted_shear_stiffness_is_accepted', 'rejected': True}, {'control': 'pin_jointed_truss_exceeds_cauchy_maxwell_bulk_bound', 'rejected': True}, {'control': 'isotropic_truss_exceeds_same_material_HS_plate_bound', 'rejected': True, 'truss_E_over_rhoE1': 0.12805151, 'hs_plate_E_over_rhoEs_at_5pct': 0.5114663}, {'control': 'cut_cross_bar_preserves_axial_stiffness', 'rejected': True, 'C11_after_cut': -0.0, 'C22_after_cut': 0.2514805794}, {'control': 'unit_spring_poisson_holds_for_equal_area_bars_at_general_t', 'rejected': True, 'nu_100_at_t035_equal_area': 0.1211711, 'unit_spring_nu_100': 0.2}]
+RETURN controleq [5,5]=1.0: [{'control': 'equal_area_saturates_bulk_bound', 'rejected': True, 'observed_K_over_Kmax': 0.77712362}, {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}, {'control': 'planted_shear_stiffness_is_accepted', 'rejected': True}, {'control': 'pin_jointed_truss_exceeds_cauchy_maxwell_bulk_bound', 'rejected': True}, {'control': 'isotropic_truss_exceeds_same_material_HS_plate_bound', 'rejected': True, 'truss_E_over_rhoE1': 0.12805151, 'hs_plate_E_over_rhoEs_at_5pct': 0.5114663}, {'control': 'cut_cross_bar_preserves_axial_stiffness', 'rejected': True, 'C11_after_cut': -0.0, 'C22_after_cut': 0.2514805794}, {'control': 'unit_spring_poisson_holds_for_equal_area_bars_at_general_t', 'rejected': True, 'nu_100_at_t035_equal_area': 0.1211711, 'unit_spring_nu_100': 0.2}]
+RETURN controleq [3,4]=1.0: [{'control': 'equal_area_saturates_bulk_bound', 'rejected': True, 'observed_K_over_Kmax': 0.77712362}, {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}, {'control': 'planted_shear_stiffness_is_accepted', 'rejected': True}, {'control': 'pin_jointed_truss_exceeds_cauchy_maxwell_bulk_bound', 'rejected': True}, {'control': 'isotropic_truss_exceeds_same_material_HS_plate_bound', 'rejected': True, 'truss_E_over_rhoE1': 0.12805151, 'hs_plate_E_over_rhoEs_at_5pct': 0.5114663}, {'control': 'cut_cross_bar_preserves_axial_stiffness', 'rejected': True, 'C11_after_cut': -0.0, 'C22_after_cut': 0.2514805794}, {'control': 'unit_spring_poisson_holds_for_equal_area_bars_at_general_t', 'rejected': True, 'nu_100_at_t035_equal_area': 0.1211711, 'unit_spring_nu_100': 0.2}]
+REJECT controleq [0,1]=1.0: pin-jointed truss exceeded the bulk bound
+REJECT controleq [0,0]=1.0: pin-jointed truss exceeded the bulk bound
+REJECT controleq [0,0]=inf: pin-jointed truss exceeded the bulk bound
+REJECT controleq [0,1]=nan: equal-area cell met the bulk bound
+REJECT controleq [3,3]=inf: stiffness[3, 3] must be finite, got np.float64(inf)
+== direct object-array shear ==
+REJECT shear object [3,3]=bool:True: stiffness[3, 3] must be a finite number, got bool
+REJECT shear object [3,3]=bool:False: stiffness[3, 3] must be a finite number, got bool
+REJECT shear object [3,3]=int:10000000000000000000000000000000000000000000000: stiffness[3, 3] overflows float: int too large to convert to float
+REJECT shear object [3,3]=int:-1000000000000000000000000000000000000000000000: stiffness[3, 3] overflows float: int too large to convert to float
+REJECT shear object [3,3]=float:nan: stiffness[3, 3] must be finite, got nan
+REJECT shear object [3,3]=float:inf: stiffness[3, 3] must be finite, got inf
+REJECT shear object [3,3]=longdouble:np.longdouble('1e+4000'): stiffness[3, 3] must be finite, got np.longdouble('1e+4000')
+== strict_finite subclasses ==
+REJECT float subclass -> nan: x must be finite, got 1.0
+RETURN int subclass 3: 3.0
+RAISE  float subclass raises: ValueError: boom
+== control with inf -> certificate render ==
+Traceback (most recent call last):
+  File "/tmp/opencode/fibral-audit/probe2.py", line 70, in <module>
+    res = v.run_must_fail_controls(num_ok)
+  File "/home/shahid/.cache/aletheia-snaps/fibral-dsgo/verify.py", line 634, in run_must_fail_controls
+    require(within, "pin-jointed truss exceeded the bulk bound")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/fibral-dsgo/verify.py", line 34, in require
+    raise CheckFailure(message)
+verify.CheckFailure: pin-jointed truss exceeded the bulk bound
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/fibral-audit && cat > probe3.py <<'PY'
+import sys, os, tempfile
+from pathlib import Path
+sys.path.insert(0, "/home/shahid/.cache/aletheia-snaps/fibral-dsgo")
+import verify as v
+def out(label, fn):
+    try:
+        r=fn(); print(f"RETURN {label}: {r!r}")
+    except v.CheckFailure as e: print(f"REJECT {label}: {e}")
+    except BaseException as e: print(f"RAISE  {label}: {type(e).__name__}: {e}")
+for label, fn in [
+ ("read NUL", lambda: v.read_regular_bytes(Path("a\0b"), "x")),
+ ("write NUL", lambda: v.write_canonical_cert_bytes(Path("a\0b"), b"{}")),
+ ("load NUL", lambda: v.load_strict_json_file(Path("a\0b"), "x")),
+ ("verify NUL", lambda: v.verify_canonical_cert_bytes(Path("a\0b"), b"{}")),
+ ("strict_finite float subclass raising", None),
+]:
+    if fn: out(label, fn)
+with tempfile.TemporaryDirectory() as td:
+    p=Path(td)/"huge.json"; p.write_bytes(('{"n": '+ '9'*5000 + '}').encode())
+    out("5000-digit default", lambda: v.load_strict_json_file(p, "huge"))
+    old=sys.get_int_max_str_digits(); sys.set_int_max_str_digits(0)
+    try:
+        out("5000-digit after set_int_max_str_digits(0)", lambda: v.load_strict_json_file(p, "huge"))
+    finally: sys.set_int_max_str_digits(old)
+PY
+PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B probe3.py 2>&1 | tee probe3.out
+RAISE  read NUL: ValueError: lstat: embedded null character in path
+RAISE  write NUL: ValueError: open: embedded null character in path
+RAISE  load NUL: ValueError: lstat: embedded null character in path
+RAISE  verify NUL: ValueError: lstat: embedded null character in path
+REJECT 5000-digit default: huge: invalid JSON (Exceeds the limit (4300 digits) for integer string conversion: value has 5000 digits; use sys.set_int_max_str_digits() to increase the limit)
+RETURN 5000-digit after set_int_max_str_digits(0): {'n': 99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/fibral-audit && PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B cert_parity.py > /dev/null 2>&1; echo "first done"; PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -O -B cert_parity.py; echo "rc_O=$?"; PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B -W error cert_parity.py; echo "rc_W=$?"
+first done
+Traceback (most recent call last):
+  File "/tmp/opencode/fibral-audit/cert_parity.py", line 3, in <module>
+    import verify
+ModuleNotFoundError: No module named 'verify'
+rc_O=1
+Traceback (most recent call last):
+  File "/tmp/opencode/fibral-audit/cert_parity.py", line 3, in <module>
+    import verify
+ModuleNotFoundError: No module named 'verify'
+rc_W=1
+$ cd /tmp/opencode/fibral-audit && PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B - <<'PY'
+import sys, json, hashlib
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/fibral-dsgo')
+import verify as v
+c=v.load_strict_json_file(v.CERT_PATH,'cert')
+raw=v.CERT_PATH.read_bytes()
+print('roundtrip_equal', v.render_canonical_cert_bytes(c)==raw)
+print('len',len(raw),'sha',hashlib.sha256(raw).hexdigest())
+print('topkeys',sorted(c))
+print('inputs',c['inputs'])
+print('controls',[(x['control'],x['rejected']) for x in c['must_fail_controls']])
+PY
+roundtrip_equal True
+len 9745 sha 0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a
+topkeys ['certificate_version', 'cfrp_material_benchmarks', 'inputs', 'must_fail_controls', 'numerical_homogenization', 'repository', 'symbolic_verification']
+inputs {'data/carbon_fibers.json_sha256': 'eb9b2f1d9bfee27eaa8fe94f7f4187b8f5795a5f3b300ff232408d10ce657019'}
+controls [('equal_area_saturates_bulk_bound', True), ('unbraced_incentre_has_shear_rigidity', True), ('planted_shear_stiffness_is_accepted', True), ('pin_jointed_truss_exceeds_cauchy_maxwell_bulk_bound', True), ('isotropic_truss_exceeds_same_material_HS_plate_bound', True), ('cut_cross_bar_preserves_axial_stiffness', True), ('unit_spring_poisson_holds_for_equal_area_bars_at_general_t', True)]
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -O -B /tmp/opencode/fibral-audit/cert_parity.py; echo "rc_O=$?"
+computed_sha256 0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a
+disk_sha256     0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a
+byte_identical True len 9745 9745
+rc_O=0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B -W error /tmp/opencode/fibral-audit/cert_parity.py; echo "rc_W=$?"
+Exception ignored while finalizing file <_io.FileIO name='/tmp/opencode/fibral-audit/expected.json' mode='wb' closefd=True>:
+Traceback (most recent call last):
+  File "/tmp/opencode/fibral-audit/cert_parity.py", line 21, in <module>
+    open('/tmp/opencode/fibral-audit/expected.json','wb').write(b)
+ResourceWarning: unclosed file <_io.BufferedWriter name='/tmp/opencode/fibral-audit/expected.json'>
+computed_sha256 0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a
+disk_sha256     0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a
+byte_identical True len 9745 9745
+rc_W=0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && grep -nE '\b(max|min)\s*\(' verify.py; grep -n 'assert' verify.py tests/test_verify_nan_zoneb.py; grep -n 'json\.load' verify.py
+441:                    float(np.max(np.abs(C_mat[n:, :]))),
+tests/test_verify_nan_zoneb.py:4:  - Zero bare asserts and zero Track S21c F1..F4 exposures `(0, 0, 0, 0, 0)` in verify.py
+tests/test_verify_nan_zoneb.py:63:    def test_01_ast_zero_s21c_exposure_and_zero_bare_asserts(self) -> None:
+tests/test_verify_nan_zoneb.py:66:            asserts = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)]
+tests/test_verify_nan_zoneb.py:67:            _check(len(asserts) == 0, f"bare asserts in {path.name}: {asserts}")
+171:        parsed = json.loads(
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && python3 - <<'PY'
+import ast
+src=open('verify.py').read(); t=ast.parse(src)
+for n in ast.walk(t):
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ('max','min','sum','abs','float','int','round'):
+        pass
+# all bare name calls of interest
+from collections import Counter
+c=Counter()
+for n in ast.walk(t):
+    if isinstance(n,ast.Call) and isinstance(n.func,ast.Name): c[n.func.id]+=1
+print(c)
+PY
+Counter({'require': 61, 'round': 48, 'strict_finite': 33, 'float': 24, 'type': 18, 'range': 18, 'CheckFailure': 10, 'len': 10, 'homogenize_periodic_truss': 9, 'bool': 9, 'abs': 9, 'build_fn_bars': 8, 'Path': 5, 'isinstance': 4, 'getattr': 4, 'strict_finite_max': 4, 'all': 4, 'enumerate': 3, 'print': 3, 'sanitize': 3, '_require_concrete_path': 2, '_require_no_symlink_ancestors': 2, 'read_regular_bytes': 2, 'shear_within_bound': 2, 'hashin_shtrikman_upper_bounds': 2, 'load_strict_json_file': 2, 'sum': 2, '_validate_json_tree': 1, 'SystemExit': 1, 'list': 1, 'run_symbolic_checks': 1, 'run_numerical_truss_checks': 1, 'run_cfrp_benchmark_checks': 1, 'run_must_fail_controls': 1, 'render_canonical_cert_bytes': 1, 'verify_canonical_cert_bytes': 1, 'main': 1, 'any': 1, 'write_canonical_cert_bytes': 1, 'canonical_data_sha256': 1})
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && cat data/carbon_fibers.json
+{
+  "schema_version": "1.0.0",
+  "description": "Primary-sourced carbon fiber filament properties, unidirectional CFRP composite micromechanics parameters (Vf = 0.60 in structural epoxy matrix), and reference structural alloys.",
+  "matrix_reference": {
+    "name": "Aerospace toughened epoxy resin (typical)",
+    "E_GPa": 3.5,
+    "rho_g_cm3": 1.20,
+    "fiber_volume_fraction_Vf": 0.60,
+    "note": "Unidirectional axial modulus computed by longitudinal rule of mixtures E1 = Vf * Ef + (1 - Vf) * Em; composite density rho_c = Vf * rho_f + (1 - Vf) * rho_m."
+  },
+  "carbon_fibers": [
+    {
+      "id": "T300",
+      "manufacturer": "Toray",
+      "series": "Standard Modulus PAN",
+      "Ef_GPa": 230.0,
+      "sigma_ult_MPa": 3530.0,
+      "strain_ult_pct": 1.5,
+      "rho_f_g_cm3": 1.76,
+      "sources": [
+        "https://www.toraycma.com/products/carbon-fiber/",
+        "https://www.toraycma.com/wp-content/uploads/T300-Data-Sheet.pdf"
+      ]
+    },
+    {
+      "id": "T700S",
+      "manufacturer": "Toray",
+      "series": "Standard Modulus / High Strength PAN",
+      "Ef_GPa": 230.0,
+      "sigma_ult_MPa": 4900.0,
+      "strain_ult_pct": 2.1,
+      "rho_f_g_cm3": 1.80,
+      "sources": [
+        "https://www.toraycma.com/products/carbon-fiber/",
+        "https://www.toraycma.com/wp-content/uploads/Torayca-Technical-Manual_4-28-2020.pdf"
+      ]
+    },
+    {
+      "id": "T1100G",
+      "manufacturer": "Toray",
+      "series": "Intermediate Modulus / Ultra-High Tensile Strength PAN",
+      "Ef_GPa": 324.0,
+      "sigma_ult_MPa": 7000.0,
+      "strain_ult_pct": 2.0,
+      "rho_f_g_cm3": 1.79,
+      "sources": [
+        "https://www.toraycma.com/products/carbon-fiber/",
+        "https://www.toraycma.com/wp-content/uploads/T1100G-Data-Sheet.pdf"
+      ]
+    },
+    {
+      "id": "M55J",
+      "manufacturer": "Toray",
+      "series": "High Modulus PAN (MJ Series)",
+      "Ef_GPa": 540.0,
+      "sigma_ult_MPa": 4020.0,
+      "strain_ult_pct": 0.8,
+      "rho_f_g_cm3": 1.91,
+      "sources": [
+        "https://www.toraycma.com/products/carbon-fiber/",
+        "https://www.toraycma.com/wp-content/uploads/Torayca-Technical-Manual_4-28-2020.pdf"
+      ]
+    },
+    {
+      "id": "K13D2U",
+      "manufacturer": "Mitsubishi Chemical (DIALEAD)",
+      "series": "Ultra-High Modulus Coal-Tar Pitch",
+      "Ef_GPa": 935.0,
+      "sigma_ult_MPa": 3700.0,
+      "strain_ult_pct": 0.4,
+      "rho_f_g_cm3": 2.20,
+      "sources": [
+        "https://www.m-chemical.co.jp/carbon-fiber/en/product/tow/",
+        "https://www.hajime.com.tw/Upload/product_201805210812374.pdf"
+      ]
+    }
+  ],
+  "reference_isotropic_solids": [
+    {
+      "id": "Al_6061_T6",
+      "name": "Aluminum 6061-T6",
+      "Es_GPa": 68.9,
+      "nu_s": 0.33,
+      "sigma_y_MPa": 276.0,
+      "rho_s_g_cm3": 2.70
+    },
+    {
+      "id": "Ti_6Al_4V",
+      "name": "Titanium Ti-6Al-4V",
+      "Es_GPa": 113.8,
+      "nu_s": 0.34,
+      "sigma_y_MPa": 880.0,
+      "rho_s_g_cm3": 4.43
+    },
+    {
+      "id": "Steel_4340",
+      "name": "Structural Alloy Steel AISI 4340",
+      "Es_GPa": 205.0,
+      "nu_s": 0.29,
+      "sigma_y_MPa": 1110.0,
+      "rho_s_g_cm3": 7.85
+    }
+  ]
+}
+> build · deepseek-v4.1-flash
+$ df -h /tmp | tail -1; python3 -m venv --system-site-packages /tmp/opencode/fibral-audit/venv >/dev/null 2>&1; /tmp/opencode/fibral-audit/venv/bin/python -m pip install --no-cache-dir sympy >/tmp/opencode/fibral-audit/venv_install.log 2>&1; echo "rc=$?"; tail -3 /tmp/opencode/fibral-audit/venv_install.log; /tmp/opencode/fibral-audit/venv/bin/python -c 'import sympy,numpy;print(sympy.__version__,numpy.__version__)'; df -h /tmp | tail -1
+tmpfs           2.9G  2.3G  630M  79% /tmp
+rc=1
+
+[notice] A new release of pip is available: 26.2.1 -> 26.3
+[notice] To update, run: /tmp/opencode/fibral-audit/venv/bin/python -m pip install --upgrade pip
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import sympy,numpy;print(sympy.__version__,numpy.__version__)
+    ^^^^^^^^^^^^^^^^^^
+  File "/tmp/opencode/fibral-audit/venv/lib/python3.14/site-packages/sympy/__init__.py", line 31, in <module>
+    from sympy.core.cache import lazy_function
+  File "/tmp/opencode/fibral-audit/venv/lib/python3.14/site-packages/sympy/core/__init__.py", line 4, in <module>
+    from .sympify import sympify, SympifyError
+  File "/tmp/opencode/fibral-audit/venv/lib/python3.14/site-packages/sympy/core/sympify.py", line 11, in <module>
+    from sympy.core.random import choice
+  File "/tmp/opencode/fibral-audit/venv/lib/python3.14/site-packages/sympy/core/random.py", line 25, in <module>
+    from sympy.utilities.iterables import is_sequence
+ModuleNotFoundError: No module named 'sympy.utilities'
+tmpfs           2.9G  2.3G  592M  80% /tmp
+> build · deepseek-v4.1-flash
+$ tail -30 /tmp/opencode/fibral-audit/venv_install.log; du -sh /tmp/opencode/fibral-audit/venv /tmp/opencode/fibral-audit/pylibs; df -i /tmp | tail -1
+Collecting sympy
+  Downloading sympy-1.14.0-py3-none-any.whl.metadata (12 kB)
+Collecting mpmath<1.4,>=1.1.0 (from sympy)
+  Downloading mpmath-1.3.0-py3-none-any.whl.metadata (8.6 kB)
+Downloading sympy-1.14.0-py3-none-any.whl (6.3 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 6.3/6.3 MB 11.2 MB/s  0:00:00
+Downloading mpmath-1.3.0-py3-none-any.whl (536 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 536.2/536.2 kB 38.8 MB/s  0:00:00
+Installing collected packages: mpmath, sympy
+ERROR: Could not install packages due to an OSError: [Errno 122] Disk quota exceeded
+
+
+
+[notice] A new release of pip is available: 26.2.1 -> 26.3
+[notice] To update, run: /tmp/opencode/fibral-audit/venv/bin/python -m pip install --upgrade pip
+39M	/tmp/opencode/fibral-audit/venv
+81M	/tmp/opencode/fibral-audit/pylibs
+tmpfs          1048576 102527 946049   10% /tmp
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && start=$(date +%s); PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B tests/test_verify_nan_zoneb.py > /tmp/opencode/fibral-audit/t4.out 2> /tmp/opencode/fibral-audit/t4.err; rc=$?; end=$(date +%s); echo "rc=$rc elapsed=$((end-start))s"; tail -20 /tmp/opencode/fibral-audit/t4.out; tail -20 /tmp/opencode/fibral-audit/t4.err
+rc=0 elapsed=110s
+....
+----------------------------------------------------------------------
+Ran 4 tests in 109.052s
+
+OK
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/fibral-audit/probe4.py
+Created file successfully: /tmp/opencode/fibral-audit/probe4.py
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/fibral-audit/probe4.py
+Index: /tmp/opencode/fibral-audit/probe4.py
+===================================================================
+--- /tmp/opencode/fibral-audit/probe4.py
++++ /tmp/opencode/fibral-audit/probe4.py
+@@ -52,11 +52,11 @@
+         C, ea = orig(n, coords, bars, cell_edge=cell_edge)
+         if state["first"] and pos[0] < C.shape[0] and pos[1] < C.shape[1]:
+             C = C.copy(); C[pos] = val; state["first"] = False
+         return C, ea
++    num = v.run_numerical_truss_checks()
+     v.homogenize_periodic_truss = f
+     try:
+-        num = v.run_numerical_truss_checks()  # first call unaffected? state consumed only in controls
+         state["first"] = True
+         res = v.run_must_fail_controls(num)
+         print(f"PASS {label}: {res[1]}")
+     except v.CheckFailure as e:
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/fibral-audit && PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B probe4.py 2>&1 | tee probe4.out
+REJECT C[1,1]=nan: C44 > 0.0 and np.allclose(np.diag(C_mat[:3, :3]), C11, atol=1e-12) and np.allclose(np.diag(C_mat[3:, 3:]), C44, atol=1e-12)
+REJECT C[1,1]=inf: C44 > 0.0 and np.allclose(np.diag(C_mat[:3, :3]), C11, atol=1e-12) and np.allclose(np.diag(C_mat[3:, 3:]), C44, atol=1e-12)
+REJECT C[1,1]=1e6: C44 > 0.0 and np.allclose(np.diag(C_mat[:3, :3]), C11, atol=1e-12) and np.allclose(np.diag(C_mat[3:, 3:]), C44, atol=1e-12)
+REJECT C[2,2]=nan: homogenization_err must be finite, got nan
+PASS C[0,2]=nan: max=True profiles=3
+PASS C[0,2]=1e6: max=True profiles=3
+REJECT C[2,0]=nan: homogenization_err must be finite, got nan
+PASS C[1,2]=nan: max=True profiles=3
+PASS C[0,3]=nan: max=True profiles=3
+PASS C[0,3]=1e6: max=True profiles=3
+REJECT C[3,0]=nan: homogenization_err must be finite, got nan
+REJECT C[3,3]=1.0: err < 1e-11
+-- control C_eq only, first call --
+PASS C_eq[4,4]=1.0: {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}
+PASS C_eq[5,5]=1.0: {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}
+PASS C_eq[3,4]=1.0: {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}
+PASS C_eq[4,4]=nan: {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}
+PASS C_eq[1,1]=nan: {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/fibral-audit/probe5.py
+Created file successfully: /tmp/opencode/fibral-audit/probe5.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/fibral-audit && PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B probe5.py 2>&1 | tee probe5.out
+usage: probe5.py [-h] [--write]
+probe5.py: error: unrecognized arguments: --bogus
+== A. control: planted shear outside [3,3] ==
+C_eq(4, 4)=1.0 -> ACCEPTED: {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}
+C_eq(5, 5)=1.0 -> ACCEPTED: {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}
+C_eq(3, 4)=1.0 -> ACCEPTED: {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}
+== B. numerical: NaN/finite in unchecked matrix entry ==
+C(0, 2)=nan -> ACCEPTED: max_discrepancy_within_1e-9=True
+C(1, 2)=nan -> ACCEPTED: max_discrepancy_within_1e-9=True
+C(0, 2)=1000000.0 -> ACCEPTED: max_discrepancy_within_1e-9=True
+C(0, 3)=nan -> ACCEPTED: max_discrepancy_within_1e-9=True
+== C. hardlink write-through ==
+before: SENSITIVE-CONTENT
+after : {"written": 1}\n
+== D. NUL Path ==
+UNCAUGHT ValueError: lstat: embedded null character in path
+== E. bad argv ==
+SystemExit 2
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/fibral-audit && cat > probe6.py <<'PY'
+import os, sys
+from pathlib import Path
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/fibral-dsgo')
+import verify as v
+for p in ('/proc/kallsyms','/proc/self/mem','/proc/self/environ'):
+    try:
+        st=os.lstat(p); print(p,'mode',oct(st.st_mode),'regular',__import__('stat').S_ISREG(st.st_mode),'size',st.st_size,'nlink',st.st_nlink)
+    except Exception as e: print(p,'lstat error',e)
+    try:
+        b=v.read_regular_bytes(Path(p),'proc')
+        print('  read ->',len(b),'bytes; first',b[:20])
+    except v.CheckFailure as e: print('  REJECT:',e)
+    except BaseException as e: print('  UNCAUGHT',type(e).__name__,e)
+PY
+PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B probe6.py 2>&1 | tee probe6.out
+/proc/kallsyms mode 0o100444 regular True size 0 nlink 1
+  REJECT: proc: exceeds size cap (1048576 bytes)
+/proc/self/mem mode 0o100600 regular True size 0 nlink 1
+  REJECT: proc: symlink path or ancestor forbidden
+/proc/self/environ mode 0o100400 regular True size 0 nlink 1
+  REJECT: proc: symlink path or ancestor forbidden
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && git status --short; find . -name '__pycache__' -o -name '*.pyc' | head; sha256sum verify.py tests/test_verify_nan_zoneb.py results/certificate.json
+8ca072e1642d23c596e25723d1adef7d9ab41099ab7c2896891d94abe6345ac7  verify.py
+9b6c9faf4a7a0ef6a99f69b5c50677e57a0675496e76541e7936044782f9f580  tests/test_verify_nan_zoneb.py
+0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a  results/certificate.json
+$ cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && python3 - <<'PY'
+import os
+for p in ('/home','/home/shahid','/home/shahid/.cache','/home/shahid/.cache/aletheia-snaps'):
+    print(p, 'islink', os.path.islink(p))
+PY
+/home islink False
+/home/shahid islink False
+/home/shahid/.cache islink False
+/home/shahid/.cache/aletheia-snaps islink False
+> build · deepseek-v4.1-flash
+$ cd /tmp && start=$(date +%s); PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B /home/shahid/.cache/aletheia-snaps/fibral-dsgo/verify.py > /tmp/opencode/fibral-audit/v4.out 2> /tmp/opencode/fibral-audit/v4.err; rc=$?; echo "rc=$rc elapsed=$(($(date +%s)-start))s"; cat /tmp/opencode/fibral-audit/v4.out; cat /tmp/opencode/fibral-audit/v4.err
+rc=0 elapsed=32s
+[PASS] Symbolic (n=2..7), Numerical (60 cases, discrepancy within 1e-9), CFRP (5 grades), Controls (7/7): OK
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/fibral-audit && cat > cert_parity_clean.py <<'PY'
+import hashlib, sys
+sys.path.insert(0, '/home/shahid/.cache/aletheia-snaps/fibral-dsgo')
+import verify
+raw = verify.load_strict_json_file(verify.DATA_PATH, "data/carbon_fibers.json")
+num = verify.run_numerical_truss_checks()
+cert = {
+    "repository": "Foundation-0/fibral-rigidity",
+    "certificate_version": "1.0.0",
+    "inputs": {"data/carbon_fibers.json_sha256": verify.canonical_data_sha256(raw)},
+    "symbolic_verification": verify.run_symbolic_checks(),
+    "numerical_homogenization": num,
+    "cfrp_material_benchmarks": verify.run_cfrp_benchmark_checks(num, raw_data=raw),
+    "must_fail_controls": verify.run_must_fail_controls(num),
+}
+b = verify.render_canonical_cert_bytes(cert)
+disk = verify.CERT_PATH.read_bytes()
+print('computed_sha256', hashlib.sha256(b).hexdigest())
+print('disk_sha256    ', hashlib.sha256(disk).hexdigest())
+print('byte_identical', b == disk, 'len', len(b), len(disk))
+PY
+cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && start=$(date +%s); PYTHONPATH=/tmp/opencode/fibral-audit/pylibs python3 -B -W error /tmp/opencode/fibral-audit/cert_parity_clean.py; echo "rc=$? elapsed=$(($(date +%s)-start))s"
+computed_sha256 0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a
+disk_sha256     0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a
+byte_identical True len 9745 9745
+rc=0 elapsed=21s
+> build · deepseek-v4.1-flash
+$ rm -rf /tmp/opencode/fibral-audit && ls -la /tmp/opencode 2>/dev/null | head; echo "scratch_removed=$?"; cd /home/shahid/.cache/aletheia-snaps/fibral-dsgo && git status --short; find . -name '__pycache__' -o -name '*.pyc' | head
+total 31488
+drwxr-xr-x  32 shahid shahid     2660 Nov 23 03:02 .
+drwxrwxrwt 103 root   root       8480 Nov 23 03:02 ..
+-rw-r--r--   1 shahid shahid        0 Nov 22 21:49 A1.err
+-rw-r--r--   1 shahid shahid     1033 Nov 22 21:49 A1.out
+-rw-r--r--   1 shahid shahid        0 Nov 22 21:53 A1p.err
+-rw-r--r--   1 shahid shahid     1033 Nov 22 21:53 A1p.out
+-rw-r--r--   1 shahid shahid        0 Nov 22 21:49 A2.err
+-rw-r--r--   1 shahid shahid     1033 Nov 22 21:49 A2.out
+-rw-r--r--   1 shahid shahid        0 Nov 22 21:49 A3.err
+scratch_removed=0
+> build · deepseek-v4.1-flash
+## VERDICT: **PARTIAL / FRAGILE**
+
+The exact named regressions — `C_eq[3,3] = 1.0`, `C_mat[0,1] = NaN`, NaN/Inf/bool/`10**400`, and the listed Zone‑B JSON/path attacks — are closed, and `results/certificate.json` is byte-identical. The hardening is **not complete**, however: I found two verifier-level bypasses under the same post-homogenization injection model used by the test suite, plus a hardlink write-through bug and several lower-severity gaps. So this is not `VERIFIED`; it is also not `FALSIFIED` for the committed data because no false certificate was produced.
+
+---
+
+## 1. Exact runs
+
+Environment: Python 3.14.8, NumPy 2.5.4; system Python had **no SymPy**, so I installed SymPy 1.14.0 into `/tmp` scratch for the live `verify.py` runs and removed it afterward.
+
+### Step 1 — required test modes (sequential)
+
+| Command | Result | Time |
+|---|---|---|
+| `python3 -I -B tests/test_verify_nan_zoneb.py` | `rc=0`, `Ran 4 tests ... OK` | 3.9 s |
+| `python3 -I -O -B tests/test_verify_nan_zoneb.py` | `rc=0`, `Ran 4 tests ... OK` | 1.9 s |
+| `python3 -I -B -W error tests/test_verify_nan_zoneb.py` | `rc=0`, `Ran 4 tests ... OK` | 1.9 s |
+
+Caveat: those runs used the test harness’s SymPy stub, not real SymPy. See §4.
+
+### Step 2 — live `verify.py`
+
+| Command | Result | Time |
+|---|---|---|
+| `PYTHONPATH=<scratch>/pylibs python3 -B verify.py` | `rc=0`, `[PASS] Symbolic (n=2..7), Numerical (60 cases, discrepancy within 1e-9), CFRP (5 grades), Controls (7/7): OK` | 15 s |
+| `... python3 -O -B verify.py` | `rc=0`, same PASS | 12 s |
+| `... python3 -B -W error verify.py` | `rc=0`, same PASS | 12 s |
+| from `/tmp`, absolute path to `verify.py` | `rc=0`, same PASS | 32 s |
+
+Recomputed certificate:
+
+```text
+computed_sha256 0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a
+disk_sha256     0c76a97aa423c852c48dceb29811caa59db2c2d33ae727bd4c95aad9a1ebda7a
+byte_identical  True   len 9745 9745
+```
+
+Also ran the full test suite non-isolated with real SymPy: `rc=0`, 4 tests OK, **109 s**. So the current symbolic/numerical result is good; the issue is coverage, not a wrong current certificate.
+
+---
+
+## 2. What held (confirmed blocked)
+
+- `strict_finite`: rejects `NaN`, `±Inf`, `bool`, `np.bool_`, `10**400`/`-(10**400)`, strings, complex, `None`; accepts finite `np.uint64`/`np.int64`.
+- `shear_within_bound`: `[3,3]=1.0` → `False`; `NaN/Inf/True/huge int` → `CheckFailure`.
+- `run_numerical_truss_checks`: `C[0,0]=NaN/Inf`, `C[0,1]=NaN/Inf`, `C[3,3]=1.0` → rejected.
+- Zone‑B:
+  - `/proc/kallsyms` with `st_size=0` → `exceeds size cap (1048576 bytes)`; no trust in `st_size`.
+  - `/proc/self/mem`, `/proc/self/environ`, `/proc/self/fd/0` → rejected as symlink-ancestor paths.
+  - `chmod 000` → `CheckFailure` (non-root; the test skips this check as root).
+  - symlinked PWD, deep symlink ancestor, raw `..` symlink path → rejected.
+  - FIFO read and write → `not a regular file` / `non-regular certificate path`.
+  - `EvilPath` subclass and `str` path → `path must be concrete pathlib.Path`.
+  - duplicate JSON keys (including `\u0061` vs `a`), `NaN`, `Infinity`, `-Infinity`, `1e999`, bad UTF-8, lone surrogates, non-dict root, CRLF cert, `true`→`1`, int→float → rejected.
+  - bad argv **types** (`[123]`, `_StrSub`, non-list) → `rc=1`, no traceback.
+- Certificate byte parity exact in all three live modes.
+
+---
+
+## 3. Defects / residual bypasses
+
+### D1 — Numerical check does not validate the whole stiffness matrix
+
+`verify.py:438-445` checks only:
+
+- `C_mat[0,0]` vs `C11`
+- `C_mat[0,1]` vs `C12`
+- all rows `C_mat[n:,:]` (shear rows)
+
+It never checks `C[0,2]`, `C[1,2]`, `C[0,3]`, or the unbraced `C[1,1]`/`C[2,2]`. The braced profile at `verify.py:459` checks only `diag(C_mat[:3,:3])` and `diag(C_mat[3:,3:])`, not off-diagonals. A **finite** wrong off-diagonal is completely invisible. This is not just a synthetic NaN: it defeats the “homogenization verified” claim for the full matrix.
+
+Exact minimal repro (run from repo root, SymPy installed):
+
+```python
+import verify as v
+
+orig = v.homogenize_periodic_truss
+
+def bad(n, coords, bars, cell_edge=2.0):
+    C, ea = orig(n, coords, bars, cell_edge=cell_edge)
+    C = C.copy()
+    C[0, 2] = 1e6          # finite corruption; no NaN guard catches it
+    return C, ea
+
+v.homogenize_periodic_truss = bad
+print(v.run_numerical_truss_checks()["max_discrepancy_within_1e-9"])
+# True   <-- grossly wrong matrix accepted
+```
+
+`C[0,2] = float("nan")` also passes `run_numerical_truss_checks()` because `homogenize_periodic_truss`’s internal finite check (`verify.py:310`) already ran before the patch. The test suite’s own `nan_c01_hom` injection model is post-homogenize; extending it to `C[0,2]` closes nothing. A real finite implementation bug in an unchecked entry is the realistic case and is not caught.
+
+**Severity: high for the “numerical homogenization verified” claim; not a false certificate today because `C[0,2]` is not used in any certificate field.**
+
+---
+
+### D2 — `shear_within_bound` checks only `[3,3]`; control accepts other planted shear
+
+`verify.py:608-611`:
+
+```python
+def shear_within_bound(stiffness, bound=NUMERICAL_BOUND):
+    bound_val = strict_finite(bound, "bound", non_negative=True)
+    c44 = strict_finite(stiffness[3, 3], "stiffness[3, 3]")
+    return abs(c44) <= bound_val
+```
+
+`run_must_fail_controls` uses this for both the unbraced check and the planted check (`verify.py:621-626`). A planted shear in any other component leaves `rejected: True`.
+
+Exact minimal repro:
+
+```python
+import verify as v
+
+orig = v.homogenize_periodic_truss
+num = v.run_numerical_truss_checks()
+state = {"first": True}
+
+def planted(n, coords, bars, cell_edge=2.0):
+    C, ea = orig(n, coords, bars, cell_edge=cell_edge)
+    if state["first"] and C.shape[0] >= 6:
+        C = C.copy()
+        C[4, 4] = 1.0      # or [5,5] = 1.0, or [3,4] = 1.0
+        state["first"] = False
+    return C, ea
+
+v.homogenize_periodic_truss = planted
+print(v.run_must_fail_controls(num)[1])
+# {'control': 'unbraced_incentre_has_shear_rigidity', 'rejected': True}
+```
+
+`C_eq[5,5]=1.0` and `C_eq[3,4]=1.0` behave identically. The 60-case numerical check does inspect rows `n:` for its cases, so a *global* shear corruption may still fail there; but the must-fail control itself is not a complete shear-rigidity check, and a parameter/context-specific bug or an isolated control call is bypassed.
+
+**Severity: medium. Directly falsifies the general “unbraced has no shear / planted shear rejected” control; the exact `[3,3]` case remains closed.**
+
+---
+
+### D3 — Hardlink write-through: `--write` can clobber an unrelated file
+
+`write_canonical_cert_bytes` (`verify.py:207-223`) rejects symlinks/FIFOs/directories via `lstat`, but a hardlink is a regular file. It accepts `st_nlink > 1`, opens with `O_TRUNC`, and writes through to the linked inode.
+
+Exact minimal repro:
+
+```python
+import os, tempfile
+from pathlib import Path
+import verify as v
+
+with tempfile.TemporaryDirectory() as td:
+    victim = Path(td) / "victim.txt"
+    victim.write_text("SENSITIVE-CONTENT")
+    cert = Path(td) / "certificate.json"
+    os.link(victim, cert)              # hardlink: regular file, nlink=2
+    v.write_canonical_cert_bytes(cert, b"WRITTEN\n")
+    print(victim.read_text())
+    # WRITTEN   <-- victim clobbered
+```
+
+This is the one item from the audit’s Zone‑B list that is not blocked. `read_regular_bytes` also accepts hardlinks, but reading is content-safe because the bytes are compared; the write path is not. A hardened writer should require `st_nlink == 1` or use an `O_EXCL` temp file + `os.replace`.
+
+**Severity: medium/local data-loss vector; not a false certificate.**
+
+---
+
+### D4 — NUL byte in a concrete `Path` raises uncaught `ValueError`
+
+`_require_concrete_path` accepts any exact `Path`, including one containing `"\0"`. `os.path.islink` / `os.lstat` then raise `ValueError`, which `read_regular_bytes` does not catch (`verify.py:105-125`; only `OSError` is caught).
+
+```python
+import verify as v
+from pathlib import Path
+
+v.read_regular_bytes(Path("a\0b"), "x")
+# ValueError: lstat: embedded null character in path   <-- not CheckFailure
+```
+
+Write path similarly. `main()` uses fixed paths, so this is currently a public-API fail-closed violation, not a production bypass; it should still be converted to `CheckFailure` and/or rejected explicitly.
+
+**Severity: low.**
+
+---
+
+### D5 — `parse_int` is unguarded; the 5000-digit-int test depends on CPython’s default limit
+
+`load_strict_json_file` overrides `parse_float` and `parse_constant`, but not `parse_int` (`verify.py:171-176`). The `ZB03 5000-digit int` test (`tests/...:385`) passes only because CPython’s default `sys.get_int_max_str_digits()` is 4300. With the limit disabled, the loader accepts it:
+
+```python
+import sys
+import verify as v
+from pathlib import Path
+
+sys.set_int_max_str_digits(0)          # or env PYTHONINTMAXSTRDIGITS=0 for non-isolated python3 -B
+p = Path("/tmp/huge.json")
+p.write_bytes(b'{"n": ' + b'9' * 5000 + b'}')
+print(v.load_strict_json_file(p, "huge"))
+# {'n': <5000-digit int>}   <-- accepted
+```
+
+The 1 MiB size cap still bounds it, but a near-1 MiB integer can be a CPU/memory DoS, and the test is not portable across Python builds or environments. Add an explicit `parse_int` digit cap.
+
+**Severity: low/medium (loader/test hardening gap).**
+
+---
+
+### D6 — The 3-mode test PASS does not exercise symbolic checks on this host
+
+`HAS_SYMPY` is false in the isolated test process, and `test_03` replaces the symbolic verifier with the committed certificate:
+
+```python
+if not HAS_SYMPY:
+    v.run_symbolic_checks = lambda: copy.deepcopy(disk_cert["symbolic_verification"])
+```
+
+(`tests/test_verify_nan_zoneb.py:431-432`)
+
+The 2–4 s runtimes confirm this: real SymPy n=2..7 takes ~109 s in the full suite and ~12–15 s in `verify.py`. So the three `-I` runs prove the numerical/Zone‑B tests, **not** the symbolic proof. I separately ran real SymPy live in all three modes and the suite non-isolated; all passed, so the current code is fine — but a zero-SymPy CI could green-light a symbolic regression. Make SymPy a hard test dependency, or `skip`/fail explicitly rather than silently substituting the committed answer.
+
+**Severity: test-coverage gap, not a current-code failure.**
+
+---
+
+### D7 — Unknown CLI flags raise `SystemExit(2)`, not `rc=1`
+
+`main` validates argv element types, but `argparse` still owns unknown options (`verify.py:663-669`). The test only covers bad **types** (`tests/...:455-460`).
+
+```python
+import verify as v
+v.main(["--bogus"])
+# SystemExit: 2
+```
+
+This is fail-closed (no verification, conventional usage text), but it contradicts the test’s “bad argv fails with rc=1” wording and leaves a library caller with an exception. Catch/normalize `SystemExit` or document the deliberate exit code.
+
+**Severity: low/contract gap.**
+
+---
+
+## 4. Trust-model caveat (not counted as a regression)
+
+The “integrity” SHA in the certificate is computed from `data/carbon_fibers.json` and stored in the same mutable certificate:
+
+```text
+inputs.data/carbon_fibers.json_sha256 = canonical_data_sha256(raw_data)
+```
+
+There is no signature or out-of-band trusted hash. Anyone who can edit both the data and the certificate can run `verify.py --write` and get `PASS` with a new hash. That is normal for a self-contained recomputation checker, but it is **consistency checking, not tamper evidence**. If “integrity check” is meant adversarially, the certificate needs signing or an externally pinned digest.
+
+---
+
+## 5. Bottom line
+
+- **Not `VERIFIED`**: D1 and D2 are reproducible verifier bypasses under the test’s own injection methodology; D3 is a real write-path alias bug; D4/D5/D7 are robustness gaps.
+- **Not `FALSIFIED` for the committed snapshot**: the exact named `[3,3]=1.0` and `C[0,1]=NaN` attacks are blocked, all three live modes pass, and certificate bytes are exact.
+- **`PARTIAL / FRAGILE`** is the accurate verdict.
+
+Minimum fixes before calling this hardening complete:
+
+1. Validate the **entire** `C_mat`: finite check, symmetry, full axial block against `C11/C12`, full shear block against zero for unbraced cases.
+2. Make `shear_within_bound`/the control inspect all shear DOFs, not just `[3,3]`.
+3. Reject `st_nlink > 1` in `write_canonical_cert_bytes` (or write via temp + `replace`).
+4. Convert NUL-path `ValueError` to `CheckFailure`; reject embedded NUL explicitly.
+5. Add `parse_int` with a digit cap and test it with `sys.set_int_max_str_digits(0)`.
+6. Add regressions for D1, D2, D3, D4, D5 and unknown CLI flags; don’t silently stub SymPy.
+
+**Cleanup:** `/tmp/opencode/fibral-audit` removed; `git status --short` is empty; no `__pycache__`/`.pyc` left in the repository.

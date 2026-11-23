@@ -20,13 +20,13 @@
 2. Update `EXPEDITION_LIVING_LEDGER.md` and `cartography/frontier_portals.md` after every milestone, new wave, shipped PR, or newly discovered obstruction so no knowledge exists solely in transient chat context.
 3. Log pre-registered predictions in `verification/AUDIT_LOG.md` before executing new empirical/computational tests whenever applicable.
 
-## Step 3 — Periodic `Foundation-0/aletheia-corpus` Incremental Update
+## Step 3 — Immediate-on-Suspected-Finding `Foundation-0/aletheia-corpus` Archival Sync
 1. Check `Foundation-0/aletheia-corpus` live PRs (`#1` `corpus/bulk-initial-import`, `#2` `outside/pulse-check-prereg`, etc.) and compare the corpus cutoff seq/tracks against `EXPEDITION_LIVING_LEDGER.md`.
-2. Trigger a staggered `@corpus-compiler` incremental update whenever a wave closes or >= `100` new board messages / >= `3` new verified tracks accumulate:
+2. Trigger a staggered `@corpus-compiler` incremental update **immediately whenever a new finding, anomaly, obstruction, or candidate theorem is even suspected** (so raw reasoning traces and transcripts are saved immediately against crash/data loss), as well as at every closed track/wave:
    - Run `python3 -I -B tools/compile_aletheia_corpus.py` + `--verify-only` in 3 modes (`-I -B`, `-I -O -B`, `-I -B -W error`) + `sha256sum -c SHA256SUMS` + `SECRET_SCRUB_RECEIPT.json` (`0` live secrets remaining).
    - **Strict Privacy & Merge Hygiene:** NEVER include unrelated private-org data (`aska-digital`, `aska-site`, `statos`, `eth0s`, or `private-publish/` such as `Moissanite-Labs/mlx`) in corpus pushes unless explicitly authorized; NEVER touch `outside/pulse-check/` (`PR #2`); verify `git merge-tree --write-tree RC=0` against `main` and all open PRs.
 
-## Step 4 — Low-Memory Concurrency Guardrail (`5.7 GiB` Host)
+## Step 4 — Machine-Local Low-Memory Concurrency Guardrail (`5.7 GiB` Host — Local Only, Not in Global Plugin)
 - **MAX `3` active swarm workers** at any time (`1` verifier + `2` builders/researchers); all other workers stay parked (`waiting`, `0` RAM).
 - **ZERO `@all` posts** on the board — `@mention` only the exact `1–3` targeted workers.
 - **MAX `1` East-Asia `opencode-go/deepseek-v4.1-flash` subprocess** at a time (never plain `opencode/` credits).
