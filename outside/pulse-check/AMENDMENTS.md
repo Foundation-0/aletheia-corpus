@@ -273,3 +273,12 @@ Enumeration loops in the order unit, outcome, form, detail, stratifier, k. A sam
 Decided at 2026-11-23 17:52 UTC. Known then: Part 1 statistics exist and no Part 2 to Part 5 statistic exists. The program builder reported that it could not build the tool from the rulings. No ledger statistic was used.
 Step affected: the matching program.
 No threshold, seed rule, split or net changes beyond entries 17 and 22. The baseline figure keeps the label post hoc (seed rule added). The call order is part of that seed rule.
+
+## Entry 27: 2026-11-23 18:24 UTC
+
+Clarification of the audit-table parsing rule of entry 21. Entry 21 says the time must be YYYY-MM-DD HH:MM and that a row with no minute-resolution time is left out. It does not say what happens to a time written with seconds.
+The rule is that an audit-table time written with seconds, YYYY-MM-DD HH:MM:SS, is accepted and read at its minute, and the seconds are dropped. Such a row is not left out. A time in any other form still leaves the row out.
+This fixes a definition after Part 1 statistics exist. Results that depend on it carry the label: null or definition amended after freeze. If section 9.3 is read more widely, those results are post hoc and do not count.
+Decided at 2026-11-23 18:24 UTC. Known then: Part 1 statistics exist and no Part 2 to Part 5 statistic exists. The two tools were found to differ on this input during the check of the programs. One builder had seen the cell format of the real ledger, which is a structure and not an outcome. No ledger statistic was used.
+Step affected: the Part 2 run and the held-out program.
+No threshold, seed rule, split or net changes.
