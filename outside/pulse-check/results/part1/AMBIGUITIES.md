@@ -1,0 +1,31 @@
+# Places the plan was silent or unclear
+
+For the amendment file. Each entry: what is unclear, how A handled it, how B handled it, same or different. Entries 1 to 22 come from the authors' logs. 23 to 26 are mine.
+
+1. Row set for the report's 280 (CLAIMS A02 and everything on it). Plan 5.2 P2 leaves out AUDIT-117 if stamped after 13:22 and leaves out the two five-column rows. "the report's own 280 is a different set. Part 1 handles the report's set" but no rule is given.
+   A: wrote P2 plus two short rows (279), then RSb (9-column rows with minute up to 13:23, plus two short rows announced by post up to 1018). B: Sel-T, Sel-F, Sel-C, Sel-P2, then Sel-R (P2 plus AUDIT-117). Same final set (same digest). Both found it after seeing 279. Same.
+2. AUDIT-117 carries the stamp 13:23, later than the stated cutoff 13:22:59. Neither plan nor report says how a minute stamp is compared with a seconds cutoff. Both included it. Same.
+3. Digest rule for the ledger slice (A02): plan allows six candidates differing in header handling, short rows and sort order. A: C1 to C6, rows-only file order matches. B: same family, its "C2" is the same rows-only file order. Same, different labels.
+4. "Contains the same key" in M-A and M-B (5.2). A: some audit id match in the post has the same target key. B: same. Same. Joiner confirms this reading yields the authors' counts. The plan does not say what to do with incidental mentions (post 936 resolves the #925 handoff on AUDIT-114).
+5. Queue depth (5.2): A counts within the era group, B counts earlier handoffs to the same addressee across all eras. Different wording, same maxima (15, 18).
+6. Round numbering (A07): plan pins first-round versus later-round but not the round number. A: digits empty gives R2, R2 gives R2 (two groupings for the R3a letter). B: Rnd-A (R gives R2, R2 gives R3) and Rnd-B (hyphen-separated tokens as written). Different. Rnd-A matches the report in four of six buckets, A's does not.
+7. Whether 5.2 binds Part 1. 5.2 says it is "inputs defined now" for Part 2 and the first-round test is in it. Section 4.4 says the report's counts decide only the 07:56 cut. Both authors applied the 5.2 first-round test in Part 1. Same.
+8. Pass counting for A08. A: ordinal of the first VERIFIED row per target, with and without the second id of combined cells. B: position or round of the first VERIFIED row, file or time order, ids all or first. Different, none reproduces.
+9. Incident definition for A15. A: two rules (ledger text regex. Board-post rule). B: one keyword rule K. Different, none reproduces 1 and 0.
+10. Queue start and end for A09. A: three end rules. B: two end rules (cutoff, and resolution under M-A/M-B). Same reading reached (cutoff).
+11. Rows with only a date: the plan says handled two ways. A: U-post uses the first board post by verifier-2 containing the full id. B: P1 (first #NNN in the target cell) and P2 (first board post containing the id). Both reach 187/93. Different implementations, same outcome.
+12. Which task log is external: the plan fixes 51 and the three East-Asia families but not the family markers. A: first-line patterns, task-2846 as claude only as a variant. B: marker list written after seeing headers, includes task-2846 natively. Different.
+13. "Completed", "catch", "timeout", "CLI fail" for external runs (A19 to A21, A50). A: tail patterns written after seeing short-log tails. Catch left undefined. B: two raters R1 and R2 that disagree. Different.
+14. Polling task rule for A29 (32 of 108). A: first line matches `Foundation-0/aletheia# ?1` (30). B: first-line rule (25). Different. Hand-assigned categories 13, 10, 2 undefined by both.
+15. Transcript "step", "planner turn", "tool-call turn" (A04, A28). Plan says A04 is DEF. A: step is a filtered record, planner turn type PLANNER_RESPONSE, tool-call turn is a planner turn with calls. B: step is a filtered line, tool-call turn any step with a tool call list. Same counts.
+16. Which transcript file the digest covers (compact or full). Plan says "raw JSONL lines". A: three variants, compact file with LF matches. B: same two files. Same.
+17. In-progress last step (A04 coordinator). Plan says created_at not after cutoff. Silent on a step with status RUNNING at the freeze. A: not considered. B: found that dropping it reproduces the digest, post hoc. Different.
+18. Biomedical and oncology threshold (4.5). A: 50 lines or 2 percent. B: 3 strong-term hits per MB per agent. Different, both set after seeing counts. See MATERIAL_RULE.md.
+19. Graph version for B02 and B04: the claim names wave 2 (89/141) and wave 3b (74/116). The record has one file. A: wave-2 pair NOT_TESTABLE. B: same. Same. Edge for a seam (B04) undefined. A: edges between nodes matched by different tokens. B: any-field or id-only match. Different, overlapping results.
+20. Who runs plan 4.3 (corpus tools). Plan 4.4 assigns two authors to recomputation but not 4.3. A ran all of it. B treated it as A's. Different.
+21. Plan 4.3 lists no `--check` for S19c in its pass rule, though the S19c report uses one. A ran it (OK in four modes). B not applicable.
+22. Mathematical rows (4.6): the report does not print the instance data for some (G5 graphs, T_J0, warp-drive edge lists, g5 recurrence). Plan 4.4 says authors do not open the oracle before hashing. It is silent on using the oracle's instance data afterwards. A did not. B did, after hashing. Different.
+23. Joiner. Plan 4.4's table defines REPRODUCED as "independent rules" but does not say whether two authors applying the same plan-pinned rule count as independent, or how to treat a rule that the plan says the report decides (the 07:56 boundary). I applied the plan literally and flagged each case.
+24. Joiner. A claim row that mixes a testable count with an absent-tool kill count (A47, B16, C07): the plan gives the kill counts NOT_TESTABLE but not the row. I gave the row the status of its pass-rule items and noted the kills.
+25. Joiner. Section 10's families are defined for the class b nulls. Part 1 count mismatches have no stated steelman procedure. I used the section's idea and the families that fit.
+26. Joiner. NOT_TESTABLE versus RETURN for a LABEL row where two raters were never run (B12). Plan wording for NOT_TESTABLE ("source unreachable, rule missing, definition missing, tool absent") fits neither cleanly.
