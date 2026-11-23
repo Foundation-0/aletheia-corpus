@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Track S23a: Zone-B Hardened CLI & Independent Certificate Auditor.
+"""Track S23a: Zone-B Hardened CLI & Deterministic Replay Certificate Auditor.
 
-Zero external dependencies, zero floats, zero bare asserts.
-Immune to symlink traversal (including relative PWD and unnormalized `sym/../ok`),
-FIFO/device hangs (`O_NONBLOCK` + `S_ISREG`), pre-ftruncate hardlink clobbering
-(`st_nlink > 1`), `/proc/kallsyms` zero-size unbounded reads, and flag-like CLI values.
+Zero external dependencies, zero floats, zero bare asserts, zero RNG.
+Provides full pure-Q deterministic replay and secondary algebraic cross-checking
+with atomic per-component `dir_fd` (`openat` + `O_NOFOLLOW | O_DIRECTORY`) path
+traversal, atomic `O_CREAT | O_EXCL` + `os.replace` writes preserving hardlinks
+and symlinks under concurrent `renameat2(RENAME_EXCHANGE)` swaps, deleted-CWD
+fail-closed handling, lone-surrogate rejection, and strict CLI flag parsing.
 """
 from __future__ import annotations
 
+import errno
 from fractions import Fraction
 import hashlib
 import os
@@ -34,59 +37,121 @@ from ck_helicity_fft_oracle import (
 
 _EXACT_PATH_TYPE = type(Path("."))
 _READ_CHUNK_BYTES = 65536
+_TMP_COUNTER = 0
 
 
 # ---------------------------------------------------------------------------
-# Zone-B Hardened File I/O (Symlinks, PWD, Hardlinks, FIFOs, Devices, Caps)
+# Zone-B Hardened Atomic dir_fd File I/O (TOCTOU, PWD, Hardlinks, Surrogates)
 # ---------------------------------------------------------------------------
 
-def _reject_if_symlink(target: Path, label: str) -> None:
+def _require_utf8_str(raw: str, label: str) -> str:
     try:
-        st = os.lstat(str(target))
-    except FileNotFoundError:
+        raw.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise CKHelicityError("INVALID_UTF8_SURROGATE", f"{label} contains lone UTF-16 surrogate") from exc
+    return raw
+
+
+def _step_dir_fd_chain(start_fd: int, components: Sequence[str], label: str) -> int:
+    """Atomically traverse directory components via openat(O_RDONLY|O_DIRECTORY|O_NOFOLLOW)."""
+    dfd = start_fd
+    for comp in components:
+        try:
+            nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dfd)
+        except OSError as exc:
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                try:
+                    is_sym = stat.S_ISLNK(os.lstat(comp, dir_fd=dfd).st_mode)
+                except OSError:
+                    is_sym = True
+                os.close(dfd)
+                if is_sym:
+                    raise CKHelicityError("SYMLINK_FORBIDDEN", f"symlink forbidden at {label}") from exc
+                raise CKHelicityError("PATH_STAT_ERROR", f"non-directory ancestor at {label}") from exc
+            os.close(dfd)
+            raise CKHelicityError("FILE_IO_ERROR", f"cannot traverse {label}: {type(exc).__name__}") from exc
+        os.close(dfd)
+        dfd = nxt
+    return dfd
+
+
+def _check_logical_pwd_no_symlinks() -> None:
+    pwd_env = os.environ.get("PWD")
+    if not pwd_env or not pwd_env.startswith("/"):
         return
+    _require_utf8_str(pwd_env, "PWD")
+    pwd_parts = [p for p in Path(pwd_env).parts[1:] if p not in ("", ".")]
+    try:
+        root_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     except OSError as exc:
-        raise CKHelicityError("PATH_STAT_ERROR", f"cannot lstat {label}: {type(exc).__name__}") from exc
-    if stat.S_ISLNK(st.st_mode):
-        raise CKHelicityError("SYMLINK_FORBIDDEN", f"symlink forbidden at {label}")
+        raise CKHelicityError("CWD_UNAVAILABLE", f"cannot open root: {type(exc).__name__}") from exc
+    end_fd = _step_dir_fd_chain(root_fd, pwd_parts, "pwd_ancestor")
+    os.close(end_fd)
 
 
-def _walk_raw_components(base: Path, parts: Sequence[str], label: str) -> None:
-    cur = base
-    for part in parts:
-        if part in ("", "."):
-            continue
-        cur = cur / part
-        _reject_if_symlink(cur, label)
-
-
-def require_safe_path(path: Any) -> Path:
+def _open_parent_dir_fd(path: Any) -> tuple[int, str]:
+    """Validate path and atomically open parent directory fd pinned against TOCTOU swaps."""
     if type(path) is not _EXACT_PATH_TYPE:
         raise CKHelicityError("INVALID_PATH_TYPE", "path must be exact pathlib.Path")
     raw_str = str(path)
     if not raw_str or "\x00" in raw_str:
         raise CKHelicityError("INVALID_PATH", "path empty or contains NUL byte")
+    _require_utf8_str(raw_str, "path")
 
-    # Walk logical PWD components on relative paths (catches symlinked PWD even after getcwd())
-    if not path.is_absolute():
-        pwd_env = os.environ.get("PWD")
-        if pwd_env and pwd_env.startswith("/"):
-            pwd_path = Path(pwd_env)
-            _walk_raw_components(Path(pwd_path.anchor), pwd_path.parts[1:], "pwd_ancestor")
-        _walk_raw_components(Path.cwd(), path.parts, "path_component")
+    if path.is_absolute():
+        raw_parts = [p for p in path.parts[1:] if p not in ("", ".")]
+        try:
+            start_fd = os.open(path.anchor, os.O_RDONLY | os.O_DIRECTORY)
+        except OSError as exc:
+            raise CKHelicityError("FILE_IO_ERROR", f"cannot open root anchor: {type(exc).__name__}") from exc
     else:
-        _walk_raw_components(Path(path.anchor), path.parts[1:], "path_component")
-    return path
+        try:
+            os.getcwd()
+            start_fd = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
+        except OSError as exc:
+            raise CKHelicityError("CWD_UNAVAILABLE", f"current working directory unavailable: {type(exc).__name__}") from exc
+        try:
+            _check_logical_pwd_no_symlinks()
+        except CKHelicityError:
+            os.close(start_fd)
+            raise
+        raw_parts = [p for p in path.parts if p not in ("", ".")]
+
+    if not raw_parts or raw_parts[-1] == "..":
+        os.close(start_fd)
+        raise CKHelicityError("NON_REGULAR_FILE", "target path names a directory")
+
+    dfd = _step_dir_fd_chain(start_fd, raw_parts[:-1], "path_component")
+    return dfd, raw_parts[-1]
+
+
+def require_safe_path(path: Any) -> Path:
+    """Verify path syntax, CWD/PWD safety, ancestor non-symlink traversal, and non-symlink leaf."""
+    dfd, leaf = _open_parent_dir_fd(path)
+    try:
+        try:
+            st = os.lstat(leaf, dir_fd=dfd)
+        except FileNotFoundError:
+            return path
+        except OSError as exc:
+            raise CKHelicityError("PATH_STAT_ERROR", f"cannot lstat target: {type(exc).__name__}") from exc
+        if stat.S_ISLNK(st.st_mode):
+            raise CKHelicityError("SYMLINK_FORBIDDEN", "symlink forbidden at leaf")
+        return path
+    finally:
+        os.close(dfd)
 
 
 def read_regular_file_bytes(path: Path) -> bytes:
-    safe_path = require_safe_path(path)
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    dfd, leaf = _open_parent_dir_fd(path)
+    fd = -1
     try:
-        fd = os.open(str(safe_path), flags)
-    except OSError as exc:
-        raise CKHelicityError("FILE_READ_ERROR", f"cannot open file: {type(exc).__name__}") from exc
-    try:
+        try:
+            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise CKHelicityError("SYMLINK_FORBIDDEN", "symlink forbidden at leaf") from exc
+            raise CKHelicityError("FILE_READ_ERROR", f"cannot open file: {type(exc).__name__}") from exc
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise CKHelicityError("NON_REGULAR_FILE", "target is not a regular file")
@@ -106,45 +171,71 @@ def read_regular_file_bytes(path: Path) -> bytes:
     except OSError as exc:
         raise CKHelicityError("FILE_READ_ERROR", f"failed reading file: {type(exc).__name__}") from exc
     finally:
-        os.close(fd)
+        if fd >= 0:
+            os.close(fd)
+        os.close(dfd)
 
 
 def write_regular_file_bytes(path: Path, data: bytes) -> None:
-    safe_path = require_safe_path(path)
+    global _TMP_COUNTER
     if type(data) is not bytes:
         raise CKHelicityError("INVALID_WRITE_DATA", "data must be exact bytes")
-    # Open WITHOUT O_TRUNC so hardlinks/devices/FIFOs are rejected before any truncation
-    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+    dfd, leaf = _open_parent_dir_fd(path)
+    tmp_fd = -1
+    created_tmp = False
+    tmp_name = ""
     try:
-        fd = os.open(str(safe_path), flags, 0o600)
-    except OSError as exc:
-        raise CKHelicityError("FILE_WRITE_ERROR", f"cannot open output file: {type(exc).__name__}") from exc
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            raise CKHelicityError("NON_REGULAR_FILE", "cannot write to non-regular file")
-        if st.st_nlink > 1:
-            raise CKHelicityError("HARDLINK_FORBIDDEN", "cannot write through hardlinked file")
-        os.ftruncate(fd, 0)
-        os.lseek(fd, 0, os.SEEK_SET)
-        view = memoryview(data)
-        written = 0
-        while written < len(data):
-            written += os.write(fd, view[written:])
-    except CKHelicityError:
-        raise
-    except OSError as exc:
-        raise CKHelicityError("FILE_WRITE_ERROR", f"failed writing file: {type(exc).__name__}") from exc
+        try:
+            st = os.lstat(leaf, dir_fd=dfd)
+        except FileNotFoundError:
+            st = None
+        except OSError as exc:
+            raise CKHelicityError("FILE_WRITE_ERROR", f"cannot stat target: {type(exc).__name__}") from exc
+        if st is not None:
+            if stat.S_ISLNK(st.st_mode):
+                raise CKHelicityError("SYMLINK_FORBIDDEN", "cannot write to symlink target")
+            if not stat.S_ISREG(st.st_mode):
+                raise CKHelicityError("NON_REGULAR_FILE", "cannot write to non-regular file")
+            if st.st_nlink > 1:
+                raise CKHelicityError("HARDLINK_FORBIDDEN", "cannot write through hardlinked file")
+
+        _TMP_COUNTER += 1
+        tmp_name = f".ck_s23a_tmp_{os.getpid()}_{_TMP_COUNTER}"
+        try:
+            tmp_fd = os.open(
+                tmp_name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK,
+                0o600,
+                dir_fd=dfd,
+            )
+            created_tmp = True
+            view = memoryview(data)
+            written = 0
+            while written < len(data):
+                written += os.write(tmp_fd, view[written:])
+            os.close(tmp_fd)
+            tmp_fd = -1
+            os.replace(tmp_name, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)
+            created_tmp = False
+        except OSError as exc:
+            raise CKHelicityError("FILE_WRITE_ERROR", f"failed atomic write: {type(exc).__name__}") from exc
     finally:
-        os.close(fd)
+        if tmp_fd >= 0:
+            os.close(tmp_fd)
+        if created_tmp:
+            try:
+                os.unlink(tmp_name, dir_fd=dfd)
+            except OSError:
+                pass
+        os.close(dfd)
 
 
 # ---------------------------------------------------------------------------
-# Zero-Shared-Code Independent Semantic Audit of Certificate Payload
+# Secondary Algebraic Cross-Check of Certificate Payload
 # ---------------------------------------------------------------------------
 
 def independent_audit_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Independent semantic cross-checks over the parsed JSON certificate payload."""
+    """Secondary algebraic cross-check over the parsed JSON certificate payload."""
     t1 = payload["theorem1_flux_tube_helicity"]
     hp = t1["hopf_positive"]
     hn = t1["hopf_negative"]
@@ -244,8 +335,15 @@ def write_certificate_file(path: Path) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Strict Fail-Closed CLI Parsing
+# Strict Fail-Closed CLI Parsing (Zero Abbreviations, Rejects Flag-Like Paths)
 # ---------------------------------------------------------------------------
+
+def _validate_cli_path_value(flag: str, val: str) -> Path:
+    _require_utf8_str(val, f"{flag}.path")
+    if not val or val.startswith("-"):
+        raise CKHelicityError("INVALID_PATH_ARG", f"{flag} path cannot be empty or flag-like")
+    return Path(val)
+
 
 def _parse_cli_argv(argv: Sequence[str]) -> tuple[str, Path | None, bool]:
     if type(argv) not in (list, tuple) or any(type(item) is not str for item in argv):
@@ -257,7 +355,7 @@ def _parse_cli_argv(argv: Sequence[str]) -> tuple[str, Path | None, bool]:
     i = 0
     n = len(argv)
     while i < n:
-        tok = argv[i]
+        tok = _require_utf8_str(argv[i], "argv")
         if tok == "--json":
             if as_json:
                 raise CKHelicityError("DUPLICATE_FLAG", "duplicate --json flag")
@@ -273,12 +371,16 @@ def _parse_cli_argv(argv: Sequence[str]) -> tuple[str, Path | None, bool]:
                 raise CKHelicityError("CONFLICTING_MODE", "multiple mode flags forbidden")
             if i + 1 >= n:
                 raise CKHelicityError("MISSING_PATH_ARG", f"{tok} requires a path argument")
-            val = argv[i + 1]
-            if not val or val.startswith("-"):
-                raise CKHelicityError("INVALID_PATH_ARG", f"{tok} path cannot be empty or flag-like")
             mode = "check" if tok == "--check" else "write"
-            target = Path(val)
+            target = _validate_cli_path_value(tok, argv[i + 1])
             i += 2
+        elif tok.startswith("--check=") or tok.startswith("--write="):
+            if mode is not None:
+                raise CKHelicityError("CONFLICTING_MODE", "multiple mode flags forbidden")
+            flag_name, raw_val = tok.split("=", 1)
+            mode = "check" if flag_name == "--check" else "write"
+            target = _validate_cli_path_value(flag_name, raw_val)
+            i += 1
         else:
             raise CKHelicityError("UNKNOWN_FLAG", f"unrecognized CLI argument: {tok}")
 

@@ -20,6 +20,7 @@ Certifies from first principles over exact Z and fractions.Fraction:
 """
 from __future__ import annotations
 
+import bisect
 from fractions import Fraction
 import math
 from typing import Any
@@ -108,6 +109,18 @@ def build_odd_primes(limit: int) -> tuple[int, ...]:
 
 
 ODD_PRIMES: tuple[int, ...] = build_odd_primes(5000)
+_EXTRA_PRIME_CACHE: dict[int, tuple[int, ...]] = {}
+
+
+def _get_primes(prime_limit: int) -> tuple[int, ...]:
+    require_exact_int(prime_limit, "prime_limit", lo=3)
+    if prime_limit == 5000:
+        return ODD_PRIMES
+    cached = _EXTRA_PRIME_CACHE.get(prime_limit)
+    if cached is None:
+        cached = build_odd_primes(prime_limit)
+        _EXTRA_PRIME_CACHE[prime_limit] = cached
+    return cached
 
 
 def factorize_exact(n: int) -> dict[int, int]:
@@ -249,8 +262,13 @@ def verify_cyclotomic_identities() -> dict[str, Any]:
     }
 
 
-def _strip_and_factor_new_primes(n: int, known_primes: set[int]) -> tuple[list[int], int]:
+def _strip_and_factor_new_primes(
+    n: int,
+    known_primes: set[int],
+    primes_table: tuple[int, ...] | None = None,
+) -> tuple[list[int], int]:
     """Strip 2 and known_primes from n; factor remaining small prime divisors deterministically."""
+    table = ODD_PRIMES if primes_table is None else primes_table
     rem = n
     while rem % 2 == 0:
         rem //= 2
@@ -262,7 +280,7 @@ def _strip_and_factor_new_primes(n: int, known_primes: set[int]) -> tuple[list[i
     if is_prime_exact(rem):
         return [rem], 1
     found: list[int] = []
-    for p in ODD_PRIMES:
+    for p in table:
         if p * p > rem:
             break
         if rem % p == 0:
@@ -287,6 +305,7 @@ def solve_abundancy_exact(
     force_primes: tuple[int, ...] = (),
     require_v3_sigma: int = 0,
     max_nodes: int = 25_000,
+    prime_limit: int = 5000,
 ) -> dict[str, Any]:
     """Sound, complete pure-Z/Q cyclotomic branch-and-bound certifier for odd solutions I(N) = target."""
     require_ok(type(target) is Fraction and target > 1, "INVALID_TARGET", "target must be exact Fraction > 1")
@@ -295,9 +314,12 @@ def solve_abundancy_exact(
     require_exact_int(require_v3_sigma, "require_v3_sigma", lo=0)
     require_ok(require_v3_sigma == 0 or (3 in forbid_primes and not need_euler), "INVALID_V3_MODE", "require_v3_sigma requires 3 forbidden and odd-square mode")
     require_exact_int(max_nodes, "max_nodes", lo=1)
+    primes_table = _get_primes(prime_limit)
 
-    tnum_primes = set(factorize_exact(target.numerator).keys())
-    enforce_euler_mod12 = (3 in forbid_primes) and (target.numerator % 3 != 0)
+    t_num = target.numerator
+    t_den = target.denominator
+    tnum_primes = set(factorize_exact(t_num).keys())
+    enforce_euler_mod12 = (3 in forbid_primes) and (t_num % 3 != 0)
 
     def can_be_euler(p: int) -> bool:
         if p % 4 != 1:
@@ -311,17 +333,41 @@ def solve_abundancy_exact(
             return 1
         return 2
 
-    def upper_r_primes(r: int, min_p: int, used: set[int]) -> Fraction:
-        prod = Fraction(1, 1)
+    ab_nd_cache: dict[tuple[int, int], tuple[int, int]] = {}
+    gap_cache: dict[tuple[int, int], Fraction] = {}
+
+    def _ab_nd(p: int, e: int) -> tuple[int, int]:
+        key = (p, e)
+        res = ab_nd_cache.get(key)
+        if res is None:
+            res = (sigma_prime_power(p, e), p**e)
+            ab_nd_cache[key] = res
+        return res
+
+    def _gap(p: int, e: int) -> Fraction:
+        key = (p, e)
+        res = gap_cache.get(key)
+        if res is None:
+            n_val, d_val = _ab_nd(p, e)
+            res = Fraction(p * d_val, (p - 1) * n_val)
+            gap_cache[key] = res
+        return res
+
+    def upper_r_primes_nd(r: int, min_p: int, used: set[int]) -> tuple[int, int]:
+        u_n = 1
+        u_d = 1
         if r == 0:
-            return prod
+            return u_n, u_d
         cnt = 0
-        for p in ODD_PRIMES:
-            if p >= min_p and p not in used and p not in forbid_primes:
-                prod *= Fraction(p, p - 1)
+        start = bisect.bisect_left(primes_table, min_p)
+        for idx in range(start, len(primes_table)):
+            p = primes_table[idx]
+            if p not in used and p not in forbid_primes:
+                u_n *= p
+                u_d *= p - 1
                 cnt += 1
                 if cnt == r:
-                    return prod
+                    return u_n, u_d
         raise OddPerfectError("PRIME_TABLE_EXHAUSTED", f"need {r} primes >= {min_p}")
 
     nodes = 0
@@ -338,32 +384,43 @@ def solve_abundancy_exact(
 
         used = set(fixed) | set(lb)
         r = omega - len(used)
-        I_lo = Fraction(1, 1)
-        I_hi_used = Fraction(1, 1)
+        lo_n = 1
+        lo_d = 1
+        hi_n = 1
+        hi_d = 1
         for p, e in fixed.items():
-            val = abundancy_prime_power(p, e)
-            I_lo *= val
-            I_hi_used *= val
+            fn, fd = _ab_nd(p, e)
+            lo_n *= fn
+            lo_d *= fd
+            hi_n *= fn
+            hi_d *= fd
         for p, me in lb.items():
-            I_lo *= abundancy_prime_power(p, me)
-            I_hi_used *= Fraction(p, p - 1)
+            ln, ld = _ab_nd(p, me)
+            lo_n *= ln
+            lo_d *= ld
+            hi_n *= p
+            hi_d *= p - 1
 
-        if I_lo > target or (I_lo == target and r > 0):
+        lhs_lo = lo_n * t_den
+        rhs_lo = t_num * lo_d
+        if lhs_lo > rhs_lo or (lhs_lo == rhs_lo and r > 0):
             bump("I_lo_overshoot")
             return
 
         if require_v3_sigma > 0 and r == 0:
-            v3_fixed = sum(valuation_exact(sigma_prime_power(p, e), 3) for p, e in fixed.items())
+            v3_fixed = sum(valuation_exact(_ab_nd(p, e)[0], 3) for p, e in fixed.items())
             if v3_fixed < require_v3_sigma and not any(p % 3 == 1 for p in lb):
                 bump("v3_sigma_impossible")
                 return
 
-        if (r > 0 or lb) and I_hi_used * upper_r_primes(r, min_next_p, used) <= target:
-            bump("I_hi_undershoot")
-            return
+        if r > 0 or lb:
+            u_n, u_d = upper_r_primes_nd(r, min_next_p, used)
+            if hi_n * u_n * t_den <= t_num * hi_d * u_d:
+                bump("I_hi_undershoot")
+                return
 
         if r == 0 and not lb:
-            if I_lo == target:
+            if lhs_lo == rhs_lo:
                 n_val = 1
                 for p, e in fixed.items():
                     n_val *= p**e
@@ -393,8 +450,8 @@ def solve_abundancy_exact(
                 dfs(fixed, new_lb, ep, min_next_p)
             return
 
-        if lb and (r == 0 or I_hi_used > target):
-            p = max(lb, key=lambda q: Fraction(q, q - 1) / abundancy_prime_power(q, lb[q]))
+        if lb and (r == 0 or hi_n * t_den > t_num * hi_d):
+            p = max(lb, key=lambda q: _gap(q, lb[q]))
             me = lb[p]
             if need_euler and euler_p is None and can_be_euler(p) and me == 1:
                 lb_euler = dict(lb)
@@ -408,10 +465,10 @@ def solve_abundancy_exact(
                 return
 
             step = 4 if (need_euler and p == euler_p) else 2
-            sig = sigma_prime_power(p, me)
+            sig = _ab_nd(p, me)[0]
             v3_exceeded = False
             if require_v3_sigma > 0:
-                v3_now = sum(valuation_exact(sigma_prime_power(fp, fe), 3) for fp, fe in fixed.items()) + valuation_exact(sig, 3)
+                v3_now = sum(valuation_exact(_ab_nd(fp, fe)[0], 3) for fp, fe in fixed.items()) + valuation_exact(sig, 3)
                 if v3_now > require_v3_sigma:
                     v3_exceeded = True
             if v3_exceeded:
@@ -421,12 +478,17 @@ def solve_abundancy_exact(
                 for tp in tnum_primes:
                     while rem % tp == 0:
                         rem //= tp
-                new_ps, cof = _strip_and_factor_new_primes(rem, used)
+                new_ps, cof = _strip_and_factor_new_primes(rem, used, primes_table)
                 if any((q in forbid_primes) or (q < min_next_p) for q in new_ps):
                     bump("cyclotomic_forbidden_or_prior")
                 elif len(used) + len(new_ps) + (1 if cof > 1 else 0) > omega:
                     bump("cyclotomic_exceeds_omega")
                 else:
+                    require_ok(
+                        cof == 1,
+                        "UNFACTORED_COFACTOR",
+                        f"unfactored composite cofactor {cof} fits within omega={omega}",
+                    )
                     new_fixed = dict(fixed)
                     new_fixed[p] = me
                     new_lb = dict(lb)
@@ -440,15 +502,25 @@ def solve_abundancy_exact(
             dfs(fixed, lb_tail, euler_p, min_next_p)
             return
 
-        for q in ODD_PRIMES:
-            if q < min_next_p or q in used or q in forbid_primes:
+        broke = False
+        start_idx = bisect.bisect_left(primes_table, min_next_p)
+        for idx in range(start_idx, len(primes_table)):
+            q = primes_table[idx]
+            if q in used or q in forbid_primes:
                 continue
-            if I_hi_used * upper_r_primes(r, q, used) <= target:
+            u_n, u_d = upper_r_primes_nd(r, q, used)
+            if hi_n * u_n * t_den <= t_num * hi_d * u_d:
                 bump("next_prime_upper_bound")
+                broke = True
                 break
             new_lb = dict(lb)
             new_lb[q] = min_exp_for(q, euler_p)
             dfs(fixed, new_lb, euler_p, q + 2)
+        require_ok(
+            broke,
+            "PRIME_TABLE_EXHAUSTED",
+            f"prime table <= {primes_table[-1]} exhausted without closing upper bound for r={r}",
+        )
 
     init_lb: dict[int, int] = {}
     for p in force_primes:
@@ -463,6 +535,7 @@ def solve_abundancy_exact(
         "forbid_primes": sorted(forbid_primes),
         "force_primes": list(force_primes),
         "require_v3_sigma": require_v3_sigma,
+        "max_table_prime": primes_table[-1],
         "nodes_explored": nodes,
         "solutions_found": solutions,
         "refuted": len(solutions) == 0,
@@ -731,7 +804,7 @@ def build_theorem3_outlaws_and_solitary10() -> dict[str, Any]:
 
     sol10_k4 = solve_abundancy_exact(Fraction(9, 5), 4, need_euler=False, forbid_primes=frozenset({3}), force_primes=(5,), require_v3_sigma=2)
     sol10_k5 = solve_abundancy_exact(Fraction(9, 5), 5, need_euler=False, forbid_primes=frozenset({3}), force_primes=(5,), require_v3_sigma=2)
-    sol10_k6 = solve_abundancy_exact(Fraction(9, 5), 6, need_euler=False, forbid_primes=frozenset({3}), force_primes=(5,), require_v3_sigma=2)
+    sol10_k6 = solve_abundancy_exact(Fraction(9, 5), 6, need_euler=False, forbid_primes=frozenset({3}), force_primes=(5,), require_v3_sigma=2, prime_limit=25_000)
 
     friends_le_50k = sieve_friends_of_10(SOLITARY10_SIEVE_LIMIT)
 

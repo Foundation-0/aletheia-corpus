@@ -176,11 +176,38 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
         # n = 5^1 * 7^2 = 245 -> I(245) = 6/5 * 57/49 = 342/245 (3 | 342!)
         r_245 = oracle.solve_abundancy_exact(Fraction(342, 245), 2, need_euler=True, forbid_primes=frozenset({3}))
         _check(any(s["n"] == 245 for s in r_245["solutions_found"]), "3|tnum with 3 forbidden missed n=245")
-        # Trigger prime table exhaustion cleanly
+        # S22B-BUG-01 exact fail-closed prime-table exhaustion negative controls (NEVER return refuted=True!)
+        n_5003_sq = (3**2) * (5003**2)
+        n_5003_eu = 5 * (5003**2)
+        _expect_err(
+            lambda: oracle.solve_abundancy_exact(oracle.abundancy_exact(n_5003_sq), 2, need_euler=False),
+            "PRIME_TABLE_EXHAUSTED",
+            "3^2*5003^2 must fail closed",
+        )
+        _expect_err(
+            lambda: oracle.solve_abundancy_exact(oracle.abundancy_exact(n_5003_eu), 2, need_euler=True),
+            "PRIME_TABLE_EXHAUSTED",
+            "5*5003^2 must fail closed",
+        )
+        _expect_err(
+            lambda: oracle.solve_abundancy_exact(Fraction(2, 1), 1, prime_limit=2),
+            "INT_OUT_OF_RANGE",
+            "prime_limit < 3",
+        )
+        # Positive recovery when prime_limit covers 5003
+        r_5003 = oracle.solve_abundancy_exact(oracle.abundancy_exact(n_5003_sq), 2, need_euler=False, prime_limit=6000)
+        _check(any(s["n"] == n_5003_sq for s in r_5003["solutions_found"]), "prime_limit=6000 missed 3^2*5003^2")
+        # Trigger prime table exhaustion & unfactored composite cofactor fail-closed guards cleanly
         orig_primes = oracle.ODD_PRIMES
         try:
             oracle.ODD_PRIMES = (3, 5)
             _expect_err(lambda: oracle.solve_abundancy_exact(Fraction(2, 1), 3), "PRIME_TABLE_EXHAUSTED", "small ODD_PRIMES")
+            oracle.ODD_PRIMES = (3, 5, 7)
+            _expect_err(
+                lambda: oracle.solve_abundancy_exact(Fraction(12499, 10000), 2, need_euler=False, force_primes=(5,)),
+                "UNFACTORED_COFACTOR",
+                "unfactored composite cofactor 781=11*71 must fail closed",
+            )
         finally:
             oracle.ODD_PRIMES = orig_primes
 
@@ -229,7 +256,7 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
         bad_v = copy.deepcopy(cert); bad_v["payload_sha256"] = "0" * 64
         _expect_err(lambda: audit.verify_certificate_dict(bad_v), "CERTIFICATE_MISMATCH", "tampered sha")
         bad_s = copy.deepcopy(cert); bad_s["payload_sha256"] = "\ud800"
-        _expect_err(lambda: audit.verify_certificate_dict(bad_s), "INVALID_UTF8", "surrogate in dict")
+        _expect_err(lambda: audit.verify_certificate_dict(bad_s), "INVALID_UTF8_SURROGATE", "surrogate in dict")
         bad_ser = copy.deepcopy(cert); bad_ser["payload"] = {"bad": object()}
         _expect_err(lambda: audit.verify_certificate_dict(bad_ser), "INVALID_JSON_VALUE", "unserializable")
         bad_flt = copy.deepcopy(cert); bad_flt["payload"] = {"bad": 3 / 2}
@@ -251,8 +278,8 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
         _expect_err(lambda: audit.parse_strict_json_text("[1]", "x", require_object=True), "JSON_ROOT_NOT_OBJECT", "list root")
         _expect_err(lambda: audit.parse_strict_json_text("{bad", "x"), "INVALID_JSON", "bad syntax")
         _expect_err(lambda: audit.parse_strict_json_text('{"n":' + "9" * 5000 + "}", "x"), "INVALID_JSON", "5000-digit int")
-        _expect_err(lambda: audit.parse_strict_json_text('{"a":"\\ud800"}', "x"), "INVALID_UTF8", "surrogate val")
-        _expect_err(lambda: audit.parse_strict_json_text('{"\\ud800":1}', "x"), "INVALID_UTF8", "surrogate key")
+        _expect_err(lambda: audit.parse_strict_json_text('{"a":"\\ud800"}', "x"), "INVALID_UTF8_SURROGATE", "surrogate val")
+        _expect_err(lambda: audit.parse_strict_json_text('{"\\ud800":1}', "x"), "INVALID_UTF8_SURROGATE", "surrogate key")
 
         # Exact MAX_JSON_DEPTH boundary (64 passes, 65 fails)
         ok_d: Any = 1
@@ -261,16 +288,24 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
         _check(type(audit.parse_strict_json_text(json.dumps({"x": ok_d}), "d64")) is dict, "depth 64 failed")
         _expect_err(lambda: audit.parse_strict_json_text(json.dumps({"x": [ok_d]}), "d65"), "MAX_DEPTH_EXCEEDED", "depth 65")
 
-        # /proc/kallsyms st_size==0 capped read guard (S21F-BUG-01)
+        # /proc/kallsyms st_size==0 capped read guard (S21F-BUG-01) & /dev/null non-regular write guard
         proc_kallsyms = Path("/proc/kallsyms")
         if proc_kallsyms.exists():
             _expect_err(lambda: audit.read_regular_bytes_capped(proc_kallsyms, "kallsyms", max_bytes=16), "FILE_TOO_LARGE", "/proc/kallsyms cap")
+        dev_null = Path("/dev/null")
+        if dev_null.exists():
+            _expect_err(lambda: audit.write_regular_bytes_safe(dev_null, b"{}\n", "devnull"), "NOT_A_REGULAR_FILE", "/dev/null write")
 
         with tempfile.TemporaryDirectory(prefix="s22b_zb_") as td:
             root = Path(td)
             cfile = root / "c.json"
             audit.write_regular_bytes_safe(cfile, cert_bytes, "c")
-            audit.write_regular_bytes_safe(cfile, cert_bytes, "c_overwrite")
+            audit.write_regular_bytes_safe(cfile, b"{}\n", "c_shorter_overwrite")
+            _check(cfile.read_bytes() == b"{}\n", "shorter overwrite did not ftruncate")
+            audit.write_regular_bytes_safe(cfile, cert_bytes, "c_restore")
+            nested_out = root / "new_nested" / "sub" / "w.json"
+            audit.write_regular_bytes_safe(nested_out, cert_bytes, "nested_create")
+            _check(nested_out.read_bytes() == cert_bytes, "nested dir_fd create failed")
             _check(audit.read_regular_bytes_capped(cfile, "c", max_bytes=len(cert_bytes)) == cert_bytes, "exact max_bytes failed")
             _expect_err(lambda: audit.read_regular_bytes_capped(cfile, "c", max_bytes=len(cert_bytes) - 1), "FILE_TOO_LARGE", "max_bytes - 1")
             hlink = root / "hlink.json"
@@ -281,11 +316,19 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
             finally:
                 hlink.unlink()
 
-            # Concrete Path & NUL rejection
+            # Concrete Path, NUL, surrogate, root/leaf & dir_fd ancestor guards
             _expect_err(lambda: audit.read_regular_bytes_capped(_EvilPath(cfile), "evil"), "INVALID_PATH_TYPE", "EvilPath read")
             _expect_err(lambda: audit.read_regular_bytes_capped(str(cfile), "str"), "INVALID_PATH_TYPE", "str read")
             _expect_err(lambda: audit.read_regular_bytes_capped(Path("a\x00b.json"), "nul"), "NUL_BYTE_FORBIDDEN", "NUL Path read")
+            _expect_err(lambda: audit.read_regular_bytes_capped(Path("bad_\ud800.json"), "surr_r"), "INVALID_UTF8_SURROGATE", "surrogate Path read")
             _expect_err(lambda: audit.write_regular_bytes_safe(_EvilPath(cfile), cert_bytes, "evil"), "INVALID_PATH_TYPE", "EvilPath write")
+            _expect_err(lambda: audit.write_regular_bytes_safe(Path("bad_\ud800.json"), cert_bytes, "surr_w"), "INVALID_UTF8_SURROGATE", "surrogate Path write")
+            _expect_err(lambda: audit.read_regular_bytes_capped(Path("/"), "root"), "NOT_A_REGULAR_FILE", "root path")
+            _expect_err(lambda: audit.read_regular_bytes_capped(Path("/nonexistent_s22b_top_leaf"), "top_missing"), "FILE_READ_ERROR", "single-part missing")
+            _expect_err(lambda: audit.read_regular_bytes_capped(root / "real_sub" / "..", "dotdot_leaf"), "NOT_A_REGULAR_FILE", "dotdot leaf")
+            _expect_err(lambda: audit.read_regular_bytes_capped(root / "no_such_dir" / "missing.json", "no_dir"), "FILE_READ_ERROR", "missing ancestor dir")
+            _check(not (root / "no_such_dir").exists(), "read mode must never create missing ancestor dir")
+            _expect_err(lambda: audit.read_regular_bytes_capped(cfile / "under_file.json", "non_dir_anc"), "FILE_READ_ERROR", "non-dir ancestor")
 
             # Missing, directory, FIFO (read & write non-blocking!), chmod 000, ro parent
             _expect_err(lambda: audit.read_regular_bytes_capped(root / "missing.json", "missing"), "FILE_READ_ERROR", "missing")
@@ -310,12 +353,14 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
             try:
                 if os.geteuid() != 0:
                     _expect_err(lambda: audit.write_regular_bytes_safe(ro_dir / "x.json", cert_bytes, "ro"), "FILE_WRITE_ERROR", "ro parent write")
+                    _expect_err(lambda: audit.write_regular_bytes_safe(ro_dir / "newdir" / "x.json", cert_bytes, "ro_mk"), "FILE_WRITE_ERROR", "ro parent mkdir")
             finally:
                 os.chmod(ro_dir, 0o700)
 
-            # Symlink target, deep symlink ancestor, ..-collapsed symlink, and relative-PWD symlink
+            # Symlink target (read & write), deep symlink ancestor, ..-collapsed symlink, relative-PWD symlink & deleted CWD
             sym = root / "sym.json"; os.symlink(cfile, sym)
-            _expect_err(lambda: audit.verify_certificate_file(sym), "SYMLINK_FORBIDDEN", "symlink file")
+            _expect_err(lambda: audit.verify_certificate_file(sym), "SYMLINK_FORBIDDEN", "symlink file read")
+            _expect_err(lambda: audit.write_regular_bytes_safe(sym, cert_bytes, "sym_w"), "SYMLINK_FORBIDDEN", "symlink file write")
             real_sub = root / "real_sub" / "nested"; real_sub.mkdir(parents=True)
             (real_sub / "c.json").write_bytes(cert_bytes)
             sym_dir = root / "sym_dir"; os.symlink(root / "real_sub", sym_dir)
@@ -329,11 +374,23 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
                 os.environ["PWD"] = str(sym_dir / "nested")
                 _expect_err(lambda: audit.verify_certificate_file(Path("c.json")), "SYMLINK_ANCESTOR_FORBIDDEN", "symlink PWD")
                 os.environ["PWD"] = "relative/pwd"
-                _check(audit.read_regular_bytes_capped(Path("c.json"), "c") == cert_bytes, "relative PWD failed")
+                _check(audit.read_regular_bytes_capped(Path(".") / "c.json", "c") == cert_bytes, "relative PWD failed")
                 os.environ["PWD"] = str(real_sub)
                 _check(audit.read_regular_bytes_capped(Path("c.json"), "c") == cert_bytes, "real PWD failed")
                 os.environ.pop("PWD", None)
                 _check(audit.read_regular_bytes_capped(Path("c.json"), "c") == cert_bytes, "unset PWD failed")
+
+                # Deleted-CWD refusal (CWD_UNAVAILABLE, rc=2)
+                gone_dir = root / "gone_cwd"; gone_dir.mkdir()
+                os.chdir(gone_dir)
+                os.rmdir(gone_dir)
+                _expect_err(lambda: audit.read_regular_bytes_capped(Path("rel.json"), "rel_r"), "CWD_UNAVAILABLE", "deleted CWD read")
+                _expect_err(lambda: audit.write_regular_bytes_safe(Path("rel.json"), cert_bytes, "rel_w"), "CWD_UNAVAILABLE", "deleted CWD write")
+                for gone_argv in (["--check", "rel.json"], ["--write", "rel.json"]):
+                    gbuf = io.StringIO()
+                    with redirect_stderr(gbuf):
+                        rc_g = audit.main(gone_argv)
+                    _check(rc_g == 2 and "CWD_UNAVAILABLE" in gbuf.getvalue(), f"deleted CWD CLI {gone_argv}: rc={rc_g} err={gbuf.getvalue()!r}")
             finally:
                 os.chdir(orig_cwd)
                 if orig_pwd is None:
@@ -349,7 +406,7 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
             pretty = root / "pretty.json"; pretty.write_text(json.dumps(cert, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             _expect_err(lambda: audit.verify_certificate_file(pretty), "CERTIFICATE_BYTE_MISMATCH", "pretty JSON")
 
-            # CLI main() positive + negative + strict argv guards
+            # CLI main() positive + negative + strict argv & S22B-BUG-02 flag-path guards
             out_path = root / "written.json"
             _check(audit.main(["--write", str(out_path)]) == 0 and out_path.read_bytes() == cert_bytes, "CLI --write failed")
             buf = io.StringIO()
@@ -363,9 +420,15 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
                 ([123], "INVALID_ARGV"),
                 ([_StrSub("--check"), str(out_path)], "INVALID_ARGV"),
                 (["--standalone\x00", "--json"], "NUL_BYTE_FORBIDDEN"),
-                (["--check", "\ud800"], "INVALID_UTF8"),
-                (["--write", ""], "INVALID_PATH"),
-                (["--check", ""], "INVALID_PATH"),
+                (["--check", "\ud800"], "INVALID_UTF8_SURROGATE"),
+                (["--write", ""], "INVALID_PATH_ARG"),
+                (["--check", ""], "INVALID_PATH_ARG"),
+                (["--write", "--json"], "INVALID_PATH_ARG"),
+                (["--check", "--json"], "INVALID_PATH_ARG"),
+                (["--check", "--help"], "INVALID_PATH_ARG"),
+                (["--write", "-"], "INVALID_PATH_ARG"),
+                (["--write=--json"], "INVALID_CLI_ARGS"),
+                (["--check=--json"], "INVALID_CLI_ARGS"),
                 (["--write"], "INVALID_CLI_ARGS"),
                 (["--check"], "INVALID_CLI_ARGS"),
                 (["--unknown", "x"], "INVALID_CLI_ARGS"),
@@ -374,9 +437,10 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
                 with redirect_stderr(ebuf):
                     rc_b = audit.main(bad_argv)
                 _check(
-                    rc_b == 1 and exp_code in ebuf.getvalue(),
-                    f"bad argv {bad_argv!r}: expected rc=1/{exp_code}, got rc={rc_b} err={ebuf.getvalue()!r}",
+                    rc_b == 2 and exp_code in ebuf.getvalue(),
+                    f"bad argv {bad_argv!r}: expected rc=2/{exp_code}, got rc={rc_b} err={ebuf.getvalue()!r}",
                 )
+            _check(not (Path(orig_cwd) / "--json").exists(), "S22B-BUG-02: --write --json created ./--json!")
 
             # Live subprocess --standalone --json & default zero-arg parity + symlinked PWD CLI refusal
             p_def = subprocess.run([sys.executable, "-I", "-O", "-B", str(ROOT / "odd_perfect_cyclotomic_audit.py")], capture_output=True, timeout=60)
@@ -391,7 +455,7 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
                 text=True,
                 timeout=60,
             )
-            _check(p_pwd.returncode == 1 and "SYMLINK_ANCESTOR_FORBIDDEN" in p_pwd.stderr, f"subprocess symlink PWD rc={p_pwd.returncode} err={p_pwd.stderr!r}")
+            _check(p_pwd.returncode == 2 and "SYMLINK_ANCESTOR_FORBIDDEN" in p_pwd.stderr, f"subprocess symlink PWD rc={p_pwd.returncode} err={p_pwd.stderr!r}")
 
 
 if __name__ == "__main__":

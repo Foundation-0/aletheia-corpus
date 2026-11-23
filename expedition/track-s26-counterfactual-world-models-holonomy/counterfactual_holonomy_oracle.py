@@ -534,30 +534,42 @@ def recover_mixed_add_mult_two_step(
 # Theorem 1: Exact Reproduction & Algebraic Audit of arXiv:2611.24778v1
 # ---------------------------------------------------------------------------
 
+def _xeps_vector_field(theta: int, c_val: Fraction, q: Fraction, _x: Vec2, eps: Vec2) -> Vec2:
+    """Disturbance vector field X_eps(q, x) = (I_2 + 2*theta*C*q*J)*eps of Eq. (56)."""
+    return vec_add(eps, vec_scale(Fraction(2 * theta) * c_val * q, mat_vec(J_MAT, eps)))
+
+
 def certify_theorem1_paper_reproduction() -> dict[str, Any]:
     # 1. Exact time-h flow integration residual (degree-1 integrand => midpoint rule is exact)
-    #    plus Lie bracket [X_a, X_eps] = (0, 2*theta*C*a*J*eps) and Cayley SO(2,Q) gauge invariance.
+    #    plus Lie bracket [X_a, X_eps] = (0, 2*theta*C*a*J*eps), explicit step-2 nilpotency,
+    #    and Cayley SO(2,Q) gauge invariance.
     flow_cases: list[dict[str, Any]] = []
     eps_ref: Vec2 = (Fraction(3), Fraction(-5))
+    x_zero: Vec2 = (Fraction(0), Fraction(0))
     for theta, c_val, q0_val, a_val, h_val in (
         (1, Fraction(1), Fraction(0), Fraction(-1), Fraction(1, 2)),
         (-1, Fraction(3, 2), Fraction(2, 5), Fraction(7, 3), Fraction(1, 4)),
         (1, Fraction(5, 3), Fraction(-3, 4), Fraction(2), Fraction(1, 3)),
     ):
-        _, _, dx = chiral_flow_step(theta, c_val, q0_val, (Fraction(0), Fraction(0)), a_val, h_val, eps_ref)
+        _, _, dx = chiral_flow_step(theta, c_val, q0_val, x_zero, a_val, h_val, eps_ref)
         # Exact polynomial integral via midpoint t = h/2: q(h/2) = q0 + a*h/2
         q_mid = q0_val + a_val * h_val / Fraction(2)
-        v_mid = vec_add(eps_ref, vec_scale(Fraction(2 * theta) * c_val * q_mid, mat_vec(J_MAT, eps_ref)))
+        v_mid = _xeps_vector_field(theta, c_val, q_mid, x_zero, eps_ref)
         dx_quad = vec_scale(h_val, v_mid)
         ode_residual_zero = dx == dx_quad
 
-        # Lie bracket: D(X_eps)*X_a - D(X_a)*X_eps = 2*theta*C*a*J*eps; step-2 nilpotent => nested brackets 0
+        # Lie bracket [X_a, X_eps] = D(X_eps)*X_a - D(X_a)*X_eps = (0, 2*theta*C*a*J*eps)
         bracket = vec_scale(Fraction(2 * theta) * c_val * a_val, mat_vec(J_MAT, eps_ref))
-        # Finite difference check of bracket: (M(q0 + a*h) - M(q0))/h at constant q
-        # X_eps(q + da) - X_eps(q) = 2*theta*C*da*J*eps identically
-        xeps_0 = vec_add(eps_ref, vec_scale(Fraction(2 * theta) * c_val * q0_val, mat_vec(J_MAT, eps_ref)))
-        xeps_1 = vec_add(eps_ref, vec_scale(Fraction(2 * theta) * c_val * (q0_val + a_val), mat_vec(J_MAT, eps_ref)))
-        bracket_exact = vec_sub(xeps_1, xeps_0) == bracket
+        xeps_0 = _xeps_vector_field(theta, c_val, q0_val, x_zero, eps_ref)
+        xeps_1 = _xeps_vector_field(theta, c_val, q0_val + a_val, x_zero, eps_ref)
+        xeps_2 = _xeps_vector_field(theta, c_val, q0_val + Fraction(2) * a_val, x_zero, eps_ref)
+        b_q0 = vec_sub(xeps_1, xeps_0)
+        b_q1 = vec_sub(xeps_2, xeps_1)
+        bracket_exact = b_q0 == bracket
+        # Explicit nested brackets: [[X_a, X_eps], X_a] == 0 and [[X_a, X_eps], X_eps] == 0
+        nested_xa = vec_sub(b_q1, b_q0)
+        nested_xeps = vec_sub(_xeps_vector_field(theta, c_val, q0_val, b_q0, eps_ref), xeps_0)
+        step2_nilpotent_exact = all((nested_xa == x_zero, nested_xeps == x_zero))
 
         # Cayley SO(2, Q) gauge equivalence between theta = +1 and theta = -1
         u_mag = c_val * (Fraction(2) * q0_val + a_val * h_val)
@@ -585,7 +597,7 @@ def certify_theorem1_paper_reproduction() -> dict[str, Any]:
                 "h": format_rational(h_val),
                 "ode_residual_zero": ode_residual_zero,
                 "lie_bracket_exact": bracket_exact,
-                "step2_nilpotent_exact": True,
+                "step2_nilpotent_exact": step2_nilpotent_exact,
                 "cayley_so2_gauge_exact": gauge_ok,
                 "isotropic_variance_factor": format_rational(Fraction(1) + u_mag * u_mag),
             }
@@ -666,6 +678,7 @@ def certify_theorem1_paper_reproduction() -> dict[str, Any]:
     t1_flags = (
         all(c["ode_residual_zero"] for c in flow_cases),
         all(c["lie_bracket_exact"] for c in flow_cases),
+        all(c["step2_nilpotent_exact"] for c in flow_cases),
         all(c["cayley_so2_gauge_exact"] for c in flow_cases),
         all(c["both_thetas_exact"] for c in minimax_cases),
         all(c["rho_vm_sq_exact"] for c in vm_cases),
@@ -1029,8 +1042,13 @@ def certify_theorem3_two_step_holonomy() -> dict[str, Any]:
     latent_err = z2_cf - z2_rr
     expected_d2e_err = Fraction(2) * kappa * h_e * h_e * (ap_e - a_e) * eps_e
     latent_mse = Fraction(4) * kappa * kappa * (h_e**4) * ((ap_e - a_e) ** 2) * sig_sq_e
-    # Flat/affine encoder control (kappa == 0)
-    flat_latent_err = Fraction(0)
+    # Flat/affine encoder control computed explicitly at kappa_flat = 0
+    kappa_flat = Fraction(0)
+    z2_flat_obs = kappa_flat * s_obs * s_obs
+    z2_flat_cf = kappa_flat * s_cf * s_cf
+    mu_z2_flat_obs = kappa_flat * (s0_e + h_e * a_e) ** 2 + kappa_flat * h_e * h_e * sig_sq_e
+    mu_z2_flat_cf = kappa_flat * (s0_e + h_e * ap_e) ** 2 + kappa_flat * h_e * h_e * sig_sq_e
+    flat_latent_err = z2_flat_cf - (z2_flat_obs + mu_z2_flat_cf - mu_z2_flat_obs)
 
     curved_encoder = {
         "kappa": format_rational(kappa),

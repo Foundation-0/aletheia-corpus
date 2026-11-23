@@ -2,11 +2,13 @@
 """Track S23a R5 Adversarial & Mutation-Kill Test Suite.
 
 Zero external dependencies, zero bare asserts (100% python3 -O parity).
-Fast Zone-B, boundary, and tamper tests run first to maximize mutation kill speed.
+Fast Zone-B, TOCTOU, deleted-CWD, surrogate, hardlink, and tamper tests run first
+to maximize mutation kill speed.
 """
 from __future__ import annotations
 
 import copy
+import ctypes
 from fractions import Fraction
 import io
 import json
@@ -15,6 +17,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 _THIS_DIR = str(Path(__file__).resolve().parent)
@@ -119,8 +122,6 @@ class Test01ZoneBPrimitives(unittest.TestCase):
         self._expect_err("INVALID_RATIONAL_STR", oracle.parse_exact_rational, "a/2")
         self._expect_err("NON_CANONICAL_RATIONAL", oracle.parse_exact_rational, "2/4")
         self._expect_err("NON_CANONICAL_RATIONAL", oracle.parse_exact_rational, "-6/9")
-        # Huge decimal string inside MAX_RATIONAL_CHARS cannot exceed 2048 bits (256 digits < 617),
-        # so test exact bit limit via MAX_RATIONAL_CHARS temporarily patched or Fraction path already checked.
         old_max = oracle.MAX_RATIONAL_CHARS
         try:
             oracle.MAX_RATIONAL_CHARS = 700
@@ -166,11 +167,11 @@ class Test01ZoneBPrimitives(unittest.TestCase):
         cyc_l.append(cyc_l)
         self._expect_err("JSON_CYCLE", oracle.validate_json_tree_iterative, cyc_l)
 
-        # Shared non-cyclic DAG reference MUST be allowed (verifies active_ids exit cleanup)
+        # Shared non-cyclic DAG reference allowed
         shared = {"x": 1}
         oracle.validate_json_tree_iterative({"a": shared, "b": shared})
 
-        # Int bit limit vs digit limit (10**616 has 2047 bits <= 2048, but 617 digits > 616!)
+        # Int bit limit vs digit limit
         oracle.validate_json_tree_iterative({"ok_int": 10 ** 615, "none": None, "flag": True})
         self._expect_err("INT_TOO_LARGE", oracle.validate_json_tree_iterative, {"huge_bits": 1 << 2048})
         self._expect_err("INT_TOO_LARGE", oracle.validate_json_tree_iterative, {"huge_digits": 10 ** 616})
@@ -203,7 +204,6 @@ class Test02MathGuardsAndNegativeControls(unittest.TestCase):
         self.assertEqual(ctx.exception.code, code)
 
     def test_theorem1_flux_tube_guards(self) -> None:
-        # Valid without ri_kinks (default None)
         res = oracle.evaluate_flux_tube_helicity("simple", [Fraction(1, 1)], [], [Fraction(0, 1)])
         self.assertEqual(res["ri_kinks_tested"], [0])
         self.assertTrue(res["ri_framing_invariant"])
@@ -228,7 +228,6 @@ class Test02MathGuardsAndNegativeControls(unittest.TestCase):
         self._expect_err("ZERO_WAVEVECTOR", oracle.exact_integer_norm, (0, 0, 0))
         self._expect_err("NON_PYTHAGOREAN_WAVEVECTOR", oracle.exact_integer_norm, (1, 1, 1))
 
-        # Empty, duplicate, conjugate-duplicate, and non-solenoidal spectrum guards
         self._expect_err("EMPTY_SPECTRUM", oracle.evaluate_torus_field_energy_helicity, "e", [])
         self._expect_err("EMPTY_SPECTRUM", oracle.evaluate_torus_field_energy_helicity, "e", "bad")  # type: ignore[arg-type]
         _, _, pp, pm = oracle.helical_projectors_exact((1, 0, 0))
@@ -238,7 +237,6 @@ class Test02MathGuardsAndNegativeControls(unittest.TestCase):
         self._expect_err("DUPLICATE_MODE", oracle.evaluate_torus_field_energy_helicity, "d", [((1, 0, 0), bp), ((-1, 0, 0), bp)])
         self._expect_err("NON_SOLENOIDAL_FIELD", oracle.evaluate_torus_field_energy_helicity, "ns", [((1, 0, 0), (oracle.QC1, oracle.QC0, oracle.QC0))])
 
-        # Pure minus-helicity Beltrami state saturates; single-shell mixed helicity does not
         res_minus = oracle.evaluate_torus_field_energy_helicity("minus_beltrami", [((1, 0, 0), bm)])
         self.assertTrue(res_minus["woltjer_arnold_saturated"])
         self.assertTrue(res_minus["is_minimal_beltrami_ck_state"])
@@ -247,7 +245,6 @@ class Test02MathGuardsAndNegativeControls(unittest.TestCase):
         self.assertFalse(res_mixed1["is_minimal_beltrami_ck_state"])
         self.assertFalse(res_mixed1["woltjer_arnold_saturated"])
 
-        # Pure zero-amplitude cancellation & odd-parity face integral
         s1 = {0: oracle.QC1, 2: oracle.qc(2)}
         self.assertEqual(oracle._series_add(s1, {2: oracle.qc(-2)}), {0: oracle.QC1})
         self.assertEqual(oracle._series_sub(s1, {2: oracle.qc(2)}), {0: oracle.QC1})
@@ -287,13 +284,12 @@ class Test02MathGuardsAndNegativeControls(unittest.TestCase):
         self._expect_err("INVALID_FFT_LEN", oracle._fft1d_n4_qcomplex, [oracle.QC0, oracle.QC1])
         self._expect_err("INVALID_NTT_LEN", oracle.ntt_1d_mod, [], oracle.NTT_PRIME_1)
         self._expect_err("INVALID_NTT_LEN", oracle.ntt_1d_mod, [1, 2, 3], oracle.NTT_PRIME_1)
-        # CRT signed negative & positive values
         self.assertEqual(oracle.crt_signed_pair((-42) % oracle.NTT_PRIME_1, (-42) % oracle.NTT_PRIME_2), -42)
         self.assertEqual(oracle.crt_signed_pair(42, 42), 42)
 
 
-class Test03ZoneBFileIOHardlinksAndCLI(unittest.TestCase):
-    """Hardened Zone-B file I/O: symlinks, PWD, hardlinks pre-ftruncate, FIFOs, /dev/null, CLI."""
+class Test03ZoneBFileIOHardlinksTOCTOUAndCLI(unittest.TestCase):
+    """Hardened Zone-B file I/O: dir_fd TOCTOU, deleted CWD, surrogates, hardlinks, FIFOs, CLI."""
 
     def _expect_err(self, code: str, fn, *args, **kwargs) -> None:
         with self.assertRaises(oracle.CKHelicityError) as ctx:
@@ -304,6 +300,11 @@ class Test03ZoneBFileIOHardlinksAndCLI(unittest.TestCase):
         self._expect_err("INVALID_PATH_TYPE", audit.require_safe_path, "not_a_path")
         self._expect_err("INVALID_PATH_TYPE", audit.require_safe_path, _EvilPath("ok.json"))
         self._expect_err("INVALID_PATH", audit.require_safe_path, Path("bad\x00name"))
+        self._expect_err("INVALID_UTF8_SURROGATE", audit.require_safe_path, Path("\ud800"))
+        self._expect_err("INVALID_UTF8_SURROGATE", audit.require_safe_path, Path("dir/\ud800.json"))
+        self._expect_err("NON_REGULAR_FILE", audit.require_safe_path, Path("/"))
+        self._expect_err("NON_REGULAR_FILE", audit.require_safe_path, Path("."))
+        self._expect_err("NON_REGULAR_FILE", audit.require_safe_path, Path(".."))
         self._expect_err("INVALID_WRITE_DATA", audit.write_regular_file_bytes, Path("/tmp/unused_s23a"), "str")  # type: ignore[arg-type]
 
         with tempfile.TemporaryDirectory(prefix="s23a_io_") as tmp:
@@ -313,7 +314,7 @@ class Test03ZoneBFileIOHardlinksAndCLI(unittest.TestCase):
             ok_file = real_dir / "ok.json"
             ok_file.write_bytes(b"{}\n")
 
-            # Direct symlink, symlink ancestor, and unnormalized sym_dir/../real/ok.json
+            # Direct symlink, symlink ancestor, unnormalized sym_dir/../real/ok.json, missing ancestor
             sym_file = td / "sym.json"
             sym_file.symlink_to(ok_file)
             sym_dir = td / "sym_dir"
@@ -321,22 +322,28 @@ class Test03ZoneBFileIOHardlinksAndCLI(unittest.TestCase):
             self._expect_err("SYMLINK_FORBIDDEN", audit.require_safe_path, sym_file)
             self._expect_err("SYMLINK_FORBIDDEN", audit.require_safe_path, sym_dir / "ok.json")
             self._expect_err("SYMLINK_FORBIDDEN", audit.require_safe_path, Path(f"{sym_dir}/../real/ok.json"))
+            self._expect_err("SYMLINK_FORBIDDEN", audit.read_regular_file_bytes, sym_file)
+            self._expect_err("SYMLINK_FORBIDDEN", audit.write_regular_file_bytes, sym_file, b"x")
+            self._expect_err("FILE_IO_ERROR", audit.require_safe_path, td / "missing_dir" / "ok.json")
+            self._expect_err("PATH_STAT_ERROR", audit.require_safe_path, ok_file / "child")
 
-            # Relative path inside symlinked PWD (live subprocess + in-process env)
+            # Valid non-existent leaf passes require_safe_path (for --write new file)
+            self.assertEqual(audit.require_safe_path(real_dir / "brand_new.json"), real_dir / "brand_new.json")
+            self.assertEqual(audit.require_safe_path(ok_file), ok_file)
+
+            # Relative path inside symlinked PWD, clean PWD, unset PWD, and relative PWD
             old_cwd = os.getcwd()
             old_pwd = os.environ.get("PWD")
             try:
                 os.chdir(real_dir)
                 os.environ["PWD"] = str(sym_dir)
                 self._expect_err("SYMLINK_FORBIDDEN", audit.require_safe_path, Path("ok.json"))
-                # Relative path with '.' component when PWD is clean, unset, or relative
                 os.environ["PWD"] = str(real_dir)
                 self.assertEqual(audit.read_regular_file_bytes(Path("./ok.json")), b"{}\n")
                 os.environ.pop("PWD", None)
                 self.assertEqual(audit.read_regular_file_bytes(Path("ok.json")), b"{}\n")
                 os.environ["PWD"] = "relative/pwd"
                 self.assertEqual(audit.read_regular_file_bytes(Path("ok.json")), b"{}\n")
-                # Relative path through local symlink
                 rel_sym = real_dir / "local_sym"
                 rel_sym.symlink_to(ok_file)
                 self._expect_err("SYMLINK_FORBIDDEN", audit.require_safe_path, Path("local_sym"))
@@ -347,29 +354,38 @@ class Test03ZoneBFileIOHardlinksAndCLI(unittest.TestCase):
                 else:
                     os.environ["PWD"] = old_pwd
 
-            # Missing file, directory, chmod 000, FIFO (zero hang!), /dev/null
+            # Missing file, directory, chmod 000, read-only dir write, FIFO (zero hang!), /dev/null
             self._expect_err("FILE_READ_ERROR", audit.read_regular_file_bytes, td / "missing.json")
             self._expect_err("NON_REGULAR_FILE", audit.read_regular_file_bytes, real_dir)
-            self._expect_err("FILE_WRITE_ERROR", audit.write_regular_file_bytes, real_dir, b"x")
-            self._expect_err("PATH_STAT_ERROR", audit.require_safe_path, ok_file / "child")
+            self._expect_err("NON_REGULAR_FILE", audit.write_regular_file_bytes, real_dir, b"x")
 
             no_perm = td / "noperm.json"
             no_perm.write_bytes(b"{}\n")
             os.chmod(no_perm, 0o000)
+            ro_dir = td / "ro_dir"
+            ro_dir.mkdir(mode=0o500)
             try:
                 if os.geteuid() != 0:
                     self._expect_err("FILE_READ_ERROR", audit.read_regular_file_bytes, no_perm)
+                    self._expect_err("FILE_WRITE_ERROR", audit.write_regular_file_bytes, ro_dir / "out.json", b"x")
             finally:
                 os.chmod(no_perm, 0o600)
+                os.chmod(ro_dir, 0o700)
 
             fifo = td / "pipe.fifo"
             os.mkfifo(fifo)
             self._expect_err("NON_REGULAR_FILE", audit.read_regular_file_bytes, fifo)
-            self._expect_err("FILE_WRITE_ERROR", audit.write_regular_file_bytes, fifo, b"x")
+            self._expect_err("NON_REGULAR_FILE", audit.write_regular_file_bytes, fifo, b"x")
 
             if Path("/dev/null").exists():
                 self._expect_err("NON_REGULAR_FILE", audit.read_regular_file_bytes, Path("/dev/null"))
                 self._expect_err("NON_REGULAR_FILE", audit.write_regular_file_bytes, Path("/dev/null"), b"x")
+
+            if Path("/proc/kallsyms").exists():
+                try:
+                    audit.read_regular_file_bytes(Path("/proc/kallsyms"))
+                except oracle.CKHelicityError as exc:
+                    self.assertIn(exc.code, ("FILE_TOO_LARGE", "FILE_READ_ERROR"))
 
             # Exact boundary (== MAX_JSON_BYTES ok) vs oversized (> MAX_JSON_BYTES rejected)
             exact_max = td / "exact_max.json"
@@ -379,7 +395,7 @@ class Test03ZoneBFileIOHardlinksAndCLI(unittest.TestCase):
             big.write_bytes(b"a" * (oracle.MAX_JSON_BYTES + 1))
             self._expect_err("FILE_TOO_LARGE", audit.read_regular_file_bytes, big)
 
-            # Hardlink protection BEFORE ftruncate (original bytes must stay 100% intact!)
+            # Hardlink protection BEFORE any write/replace (original bytes stay 100% intact!)
             orig = td / "orig.json"
             orig.write_bytes(b"ORIGINAL_UNTOUCHED_BYTES\n")
             hard = td / "hard.json"
@@ -387,41 +403,135 @@ class Test03ZoneBFileIOHardlinksAndCLI(unittest.TestCase):
             self._expect_err("HARDLINK_FORBIDDEN", audit.write_regular_file_bytes, hard, b"CLOBBER\n")
             self.assertEqual(orig.read_bytes(), b"ORIGINAL_UNTOUCHED_BYTES\n")
 
-            # Successful atomic regular write + overwrite
+            # Successful atomic regular write + shorter overwrite + zero stale temp files
             out_f = td / "out.json"
-            audit.write_regular_file_bytes(out_f, b"hello\n")
-            self.assertEqual(out_f.read_bytes(), b"hello\n")
+            audit.write_regular_file_bytes(out_f, b"hello_world\n")
+            self.assertEqual(out_f.read_bytes(), b"hello_world\n")
             audit.write_regular_file_bytes(out_f, b"hi\n")
             self.assertEqual(out_f.read_bytes(), b"hi\n")
+            self.assertEqual([p.name for p in td.glob(".ck_s23a_tmp_*")], [])
+
+    def test_deleted_cwd_and_renameat2_toctou_resistance(self) -> None:
+        # 1. Deleted-CWD fail-closed (in-process & live subprocess)
+        old_cwd = os.getcwd()
+        with tempfile.TemporaryDirectory(prefix="s23a_delcwd_") as tmp:
+            doomed = Path(tmp) / "doomed"
+            doomed.mkdir(mode=0o700)
+            os.chdir(doomed)
+            try:
+                os.rmdir(doomed)
+                self._expect_err("CWD_UNAVAILABLE", audit.require_safe_path, Path("c.json"))
+                self._expect_err("CWD_UNAVAILABLE", audit.read_regular_file_bytes, Path("c.json"))
+                proc = subprocess.run(
+                    [sys.executable, "-I", "-B", str(Path(_THIS_DIR) / "ck_helicity_fft_audit.py"), "--check", "c.json"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 2)
+                self.assertEqual(json.loads(proc.stderr)["error_code"], "CWD_UNAVAILABLE")
+            finally:
+                os.chdir(old_cwd)
+
+        # 2. Live >= 500 concurrent renameat2(RENAME_EXCHANGE) TOCTOU read + write stress test
+        libc = ctypes.CDLL(None, use_errno=True)
+        renameat2 = getattr(libc, "renameat2", None)
+        if renameat2 is not None:
+            AT_FDCWD = -100
+            RENAME_EXCHANGE = 2
+            with tempfile.TemporaryDirectory(prefix="s23a_toctou_") as tmp:
+                td = Path(tmp)
+                secret_dir = td / "secret"
+                secret_dir.mkdir(mode=0o700)
+                secret_file = secret_dir / "data.json"
+                secret_file.write_bytes(b"SECRET_DO_NOT_LEAK_OR_CLOBBER\n")
+
+                safe_dir = td / "slot_a"
+                safe_dir.mkdir(mode=0o700)
+                (safe_dir / "data.json").write_bytes(b"SAFE_PAYLOAD\n")
+
+                sym_slot = td / "slot_b"
+                sym_slot.symlink_to(secret_dir)
+
+                stop_ev = threading.Event()
+                swaps = [0]
+                p_a = os.fsencode(str(safe_dir))
+                p_b = os.fsencode(str(sym_slot))
+
+                def _swapper() -> None:
+                    while not stop_ev.is_set() or swaps[0] < 600:
+                        if renameat2(AT_FDCWD, p_a, AT_FDCWD, p_b, RENAME_EXCHANGE) == 0:
+                            swaps[0] += 1
+                        if stop_ev.is_set() and swaps[0] >= 600:
+                            break
+
+                t = threading.Thread(target=_swapper)
+                t.start()
+                try:
+                    target = safe_dir / "data.json"
+                    for i in range(600):
+                        try:
+                            got = audit.read_regular_file_bytes(target)
+                            self.assertNotIn(b"SECRET", got)
+                        except oracle.CKHelicityError as exc:
+                            self.assertIn(exc.code, ("SYMLINK_FORBIDDEN", "PATH_STAT_ERROR", "FILE_READ_ERROR", "FILE_IO_ERROR"))
+                        try:
+                            audit.write_regular_file_bytes(target, f"SAFE_WRITE_{i}\n".encode("ascii"))
+                        except oracle.CKHelicityError as exc:
+                            self.assertIn(exc.code, ("SYMLINK_FORBIDDEN", "PATH_STAT_ERROR", "FILE_WRITE_ERROR", "FILE_IO_ERROR"))
+                finally:
+                    stop_ev.set()
+                    t.join(timeout=5)
+
+                self.assertGreaterEqual(swaps[0], 500)
+                self.assertEqual(secret_file.read_bytes(), b"SECRET_DO_NOT_LEAK_OR_CLOBBER\n")
 
     def test_cli_argv_guards_and_error_json(self) -> None:
         bad_argvs: list[tuple[Any, str]] = [
             ("not_a_list", "INVALID_ARGV"),
             ([123], "INVALID_ARGV"),
             ([_EvilStr("--standalone")], "INVALID_ARGV"),
+            (["\ud800"], "INVALID_UTF8_SURROGATE"),
+            (["--check", "\ud800"], "INVALID_UTF8_SURROGATE"),
+            (["--write=\ud800"], "INVALID_UTF8_SURROGATE"),
             (["--json", "--json"], "DUPLICATE_FLAG"),
             (["--standalone", "--standalone"], "CONFLICTING_MODE"),
             (["--standalone", "--check", "a.json"], "CONFLICTING_MODE"),
+            (["--standalone", "--check=a.json"], "CONFLICTING_MODE"),
             (["--check", "a.json", "--write", "b.json"], "CONFLICTING_MODE"),
             (["--check"], "MISSING_PATH_ARG"),
             (["--write"], "MISSING_PATH_ARG"),
             (["--check", ""], "INVALID_PATH_ARG"),
+            (["--write", ""], "INVALID_PATH_ARG"),
             (["--check", "--json"], "INVALID_PATH_ARG"),
+            (["--write", "--json"], "INVALID_PATH_ARG"),
+            (["--check=--json"], "INVALID_PATH_ARG"),
+            (["--write=--json"], "INVALID_PATH_ARG"),
+            (["--check="], "INVALID_PATH_ARG"),
+            (["--write="], "INVALID_PATH_ARG"),
             (["--write", "-foo"], "INVALID_PATH_ARG"),
+            (["--wr=--json"], "UNKNOWN_FLAG"),
             (["--unknown"], "UNKNOWN_FLAG"),
         ]
-        for argv, exp_code in bad_argvs:
-            buf_err = io.StringIO()
-            old_err = sys.stderr
+        with tempfile.TemporaryDirectory(prefix="s23a_cli_bad_") as tmp:
+            old_cwd = os.getcwd()
+            os.chdir(tmp)
             try:
-                sys.stderr = buf_err
-                rc = audit.main(argv)
+                for argv, exp_code in bad_argvs:
+                    buf_err = io.StringIO()
+                    old_err = sys.stderr
+                    try:
+                        sys.stderr = buf_err
+                        rc = audit.main(argv)
+                    finally:
+                        sys.stderr = old_err
+                    self.assertEqual(rc, 2)
+                    err_obj = json.loads(buf_err.getvalue())
+                    self.assertFalse(err_obj["valid"])
+                    self.assertEqual(err_obj["error_code"], exp_code)
+                self.assertEqual(list(Path(tmp).iterdir()), [])
             finally:
-                sys.stderr = old_err
-            self.assertEqual(rc, 2)
-            err_obj = json.loads(buf_err.getvalue())
-            self.assertFalse(err_obj["valid"])
-            self.assertEqual(err_obj["error_code"], exp_code)
+                os.chdir(old_cwd)
 
         # Subprocess symlinked-PWD check on relative --check
         with tempfile.TemporaryDirectory(prefix="s23a_pwd_") as tmp:
@@ -499,7 +609,6 @@ class Test04PayloadAndAuditTamperMatrix(unittest.TestCase):
         bad_csha["certificate_sha256"] = ("0" if bad_csha["certificate_sha256"][0] != "0" else "1") + bad_csha["certificate_sha256"][1:]
         self._expect_err("CERT_SHA_MISMATCH", oracle.validate_certificate_payload, bad_csha, full_replay=False)
 
-        # Hollow re-signed cert must fail full_replay=True
         hollow = copy.deepcopy(self.valid_cert)
         hollow["payload"] = {}
         hollow = self._resign(hollow)
@@ -588,7 +697,7 @@ class Test99EndToEndTheoremsAndCLI(unittest.TestCase):
         self.assertEqual(p["novelty_classification"], "N1")
         self.assertTrue(p["zero_floats_exact_arithmetic"])
 
-        # Theorem 1 exact assertions
+        # Theorem 1
         t1 = p["theorem1_flux_tube_helicity"]
         self.assertEqual(t1["unknot"]["h_total"], "0")
         self.assertEqual(t1["hopf_positive"]["h_mutual"], "5")
@@ -598,7 +707,7 @@ class Test99EndToEndTheoremsAndCLI(unittest.TestCase):
         self.assertEqual(t1["whitehead_link"]["h_mutual"], "0")
         self.assertTrue(t1["law5_borromean_obstruction"]["abelian_u1_blind_to_brunnian_triple_linking"])
 
-        # Theorem 2 exact assertions
+        # Theorem 2
         t2 = p["theorem2_ck_and_woltjer"]
         self.assertEqual(len(t2["cylindrical_ck_modes"]), 3)
         self.assertTrue(all(m["div_zero_exact"] and m["curl_eq_lambda_b_exact"] for m in t2["cylindrical_ck_modes"]))
@@ -610,7 +719,7 @@ class Test99EndToEndTheoremsAndCLI(unittest.TestCase):
         self.assertEqual(t2["chandrasekhar_fermi_virial"]["cube_magnetic_energy_M"], "149/9")
         self.assertTrue(t2["chandrasekhar_fermi_virial"]["gauss_virial_cube_identity_exact"])
 
-        # Theorem 3 exact assertions
+        # Theorem 3
         t3 = p["theorem3_triads_and_fft"]
         self.assertEqual(len(t3["triads"]), 3)
         self.assertTrue(all(tr["ideal_helicity_conserved_exact"] and tr["nontrivial_interscale_transfer"] for tr in t3["triads"]))
@@ -626,14 +735,17 @@ class Test99EndToEndTheoremsAndCLI(unittest.TestCase):
         self.assertTrue(sp["ntt_crt_3d"]["n8_modular_parseval_p1_exact"])
         self.assertTrue(sp["ntt_crt_3d"]["n8_spotcheck_direct_match"])
 
-        # CLI roundtrip: default standalone, --standalone --json, --write, --check
+        # CLI roundtrip (both space-separated and '=' syntax!)
         with tempfile.TemporaryDirectory(prefix="s23a_cli_") as tmp:
             cert_path = Path(tmp) / "cert.json"
+            cert_path2 = Path(tmp) / "cert2.json"
             for argv, check_fn in [
                 ([], lambda out: self.assertIn("OK " + oracle.SCHEMA_VERSION, out)),
                 (["--standalone", "--json"], lambda out: self.assertEqual(json.loads(out)["payload_sha256"], cert["payload_sha256"])),
                 (["--write", str(cert_path), "--json"], lambda out: self.assertTrue(json.loads(out)["written"])),
                 (["--check", str(cert_path), "--json"], lambda out: self.assertTrue(json.loads(out)["valid"])),
+                ([f"--write={cert_path2}", "--json"], lambda out: self.assertTrue(json.loads(out)["written"])),
+                ([f"--check={cert_path2}", "--json"], lambda out: self.assertTrue(json.loads(out)["valid"])),
             ]:
                 buf_out = io.StringIO()
                 old_out = sys.stdout

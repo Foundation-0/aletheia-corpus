@@ -11,6 +11,7 @@
   novelty_grade: "",
   oracle_class: "",
   repository_url: none,
+  source_paper_url: none,
   zenodo_doi: none,
   certificate_sha256: none,
   abstract: [],
@@ -147,6 +148,9 @@
       [#raw(track_id) $dot.c$ Oracle: *#oracle_class* $dot.c$ Novelty: *#novelty_grade* (alphaXiv AI Track)],
       ..if repository_url != none {
         ([*Code & Artifacts:*], [#link(repository_url)[#repository_url]])
+      } else { () },
+      ..if source_paper_url != none {
+        ([*Target Preprint:*], [#link(source_paper_url)[#source_paper_url]])
       } else { () },
       ..if zenodo_doi != none {
         ([*Upstream Zenodo DOI:*], [#link("https://doi.org/" + zenodo_doi)[`doi:`#zenodo_doi]])

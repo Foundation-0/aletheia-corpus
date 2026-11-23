@@ -340,6 +340,8 @@ class TestFourTheoremsAndControls(unittest.TestCase):
             mc0["mse_residual_reuse"] = orc.format_rational(Fraction(2) * orc.parse_exact_rational(mc0["mse_residual_reuse"]))
             mc0["mse_bayes_midpoint"] = orc.format_rational(Fraction(2) * orc.parse_exact_rational(mc0["mse_bayes_midpoint"]))
 
+        _tamper_indep(lambda p: p["theorem1_paper_reproduction"]["flow_and_gauge_cases"][0].__setitem__("cayley_so2_gauge_exact", False), "AUDIT_T1_FLOW_GAUGE")
+        _tamper_indep(lambda p: p["theorem1_paper_reproduction"]["flow_and_gauge_cases"][0].__setitem__("step2_nilpotent_exact", False), "AUDIT_T1_FLOW_GAUGE")
         _tamper_indep(_scale_minimax_both, "AUDIT_T1_MINIMAX_FAILED")
         _tamper_indep(lambda p: p["theorem1_paper_reproduction"]["minimax_gap_cases"][0].__setitem__("mse_bayes_midpoint", "99"), "AUDIT_T1_MINIMAX_FAILED")
         _tamper_indep(lambda p: p["theorem1_paper_reproduction"]["variance_matched_transport_cases"][0].__setitem__("mse_bayes", p["theorem1_paper_reproduction"]["variance_matched_transport_cases"][0]["mse_vm"]), "AUDIT_T1_VM_CHAIN")
@@ -347,11 +349,15 @@ class TestFourTheoremsAndControls(unittest.TestCase):
         _tamper_indep(lambda p: p["theorem1_paper_reproduction"]["variance_matched_transport_cases"][2].__setitem__("mse_vm", "99"), "AUDIT_T1_VM_SYM")
         _tamper_indep(lambda p: p["theorem2_gauge_anisotropy"]["diagonal_anisotropy_cases"][0].__setitem__("sigma12_observed", "99"), "AUDIT_T2_SIGMA12")
         _tamper_indep(lambda p: p["theorem2_gauge_anisotropy"]["diagonal_anisotropy_cases"][0].__setitem__("cf_err_sq", "1"), "AUDIT_T2_CF_ZERO")
+        _tamper_indep(lambda p: p["theorem2_gauge_anisotropy"]["general_psd_coordinate_free_cases"][0].__setitem__("commutator_identity_exact", False), "AUDIT_T2_GENERAL_PSD")
+        _tamper_indep(lambda p: p["theorem2_gauge_anisotropy"]["general_psd_coordinate_free_cases"][0].__setitem__("recovered_theta_c", "99"), "AUDIT_T2_GENERAL_PSD")
         _tamper_indep(lambda p: p["theorem2_gauge_anisotropy"]["isotropic_negative_control"].__setitem__("recovery_rejected_cleanly", False), "AUDIT_T2_ISO_CONTROL")
         _tamper_indep(lambda p: p["theorem3_two_step_holonomy"]["two_step_isotropic_cases"][0].__setitem__("recovered_theta_c_norm_diff", "99"), "AUDIT_T3_NORM_DIFF")
         _tamper_indep(lambda p: p["theorem3_two_step_holonomy"]["two_step_isotropic_cases"][0].__setitem__("recovered_theta_c_universal", "99"), "AUDIT_T3_UNIVERSAL")
         _tamper_indep(lambda p: p["theorem3_two_step_holonomy"]["two_step_isotropic_cases"][0].__setitem__("cf_err_sq_extrapolation", "1"), "AUDIT_T3_EXTRAP_ZERO")
         _tamper_indep(lambda p: p["theorem3_two_step_holonomy"]["nonlinear_commutator_h6_scaling"]["rows"][0].__setitem__("two_step_err_sq_div_h6", "1"), "AUDIT_T3_H6_SCALING")
+        _tamper_indep(lambda p: p["theorem3_two_step_holonomy"]["self_advection_dg_g_obstruction"].__setitem__("two_step_err_x2", "1"), "AUDIT_T3_SELF_ADVECTION")
+        _tamper_indep(lambda p: p["theorem3_two_step_holonomy"]["self_advection_dg_g_obstruction"].__setitem__("three_step_exact_cancellation", False), "AUDIT_T3_SELF_ADVECTION")
         _tamper_indep(lambda p: p["theorem3_two_step_holonomy"]["curved_encoder_d2e_obstruction"].__setitem__("d2e_identity_exact", False), "AUDIT_T3_CURVED_ENCODER")
         _tamper_indep(lambda p: p["theorem4_multiplicative_steelman"]["pure_multiplicative_cases"][0].__setitem__("multiplicative_ratio_err", "1"), "AUDIT_T4_MULT")
         _tamper_indep(lambda p: p["theorem4_multiplicative_steelman"]["mixed_two_step_cases"][0].__setitem__("two_step_cf_err", "1"), "AUDIT_T4_MIXED")
@@ -381,12 +387,26 @@ class TestZoneBHardeningAndCLI(unittest.TestCase):
                 aud.require_safe_path(Path("a\x00b"))
             self.assertEqual(cm_nul.exception.code, "INVALID_PATH")
 
-            # Direct symlink & unnormalized sym/../real/cert.json rejected
+            # require_safe_path standalone checks (root, dot, missing leaf, leaf symlink, missing parent)
+            self.assertEqual(aud.require_safe_path(Path("/")), Path("/"))
+            self.assertEqual(aud.require_safe_path(Path(".")), Path("."))
+            self.assertEqual(aud.require_safe_path(real_dir / "nonexistent_leaf.json"), real_dir / "nonexistent_leaf.json")
+            with self.assertRaises(orc.CounterfactualHolonomyError) as cm_miss_dir:
+                aud.require_safe_path(root / "no_such_dir" / "leaf.json")
+            self.assertEqual(cm_miss_dir.exception.code, "PATH_NOT_FOUND")
+
+            # Direct symlink (read, write, & require_safe_path) & unnormalized sym/../real/cert.json rejected
             sym_file = root / "sym_cert.json"
             sym_file.symlink_to(cert_path)
+            with self.assertRaises(orc.CounterfactualHolonomyError) as cm_rs:
+                aud.require_safe_path(sym_file)
+            self.assertEqual(cm_rs.exception.code, "SYMLINK_FORBIDDEN")
             with self.assertRaises(orc.CounterfactualHolonomyError) as cm_sf:
                 aud.read_regular_file_bytes(sym_file)
             self.assertEqual(cm_sf.exception.code, "SYMLINK_FORBIDDEN")
+            with self.assertRaises(orc.CounterfactualHolonomyError) as cm_swf:
+                aud.write_regular_file_bytes(sym_file, b"nope")
+            self.assertEqual(cm_swf.exception.code, "SYMLINK_FORBIDDEN")
 
             sym_dir = root / "sym_dir"
             sym_dir.symlink_to(real_dir)
@@ -395,12 +415,20 @@ class TestZoneBHardeningAndCLI(unittest.TestCase):
                 aud.read_regular_file_bytes(sneaky)
             self.assertEqual(cm_sd.exception.code, "SYMLINK_FORBIDDEN")
 
-            # Relative path with clean PWD vs symlinked PWD vs empty/relative PWD
+            # Root / dot / parent-dir targets rejected as NON_REGULAR_FILE
+            for dir_target in (Path("/"), Path("."), Path("..")):
+                with self.assertRaises(orc.CounterfactualHolonomyError) as cm_dt:
+                    aud.read_regular_file_bytes(dir_target)
+                self.assertEqual(cm_dt.exception.code, "NON_REGULAR_FILE")
+
+            # Relative path with clean PWD vs symlinked PWD vs stale/empty/relative PWD + deleted-CWD (D2/S26-BUG-01)
             orig_cwd = os.getcwd()
             try:
                 os.chdir(real_dir)
                 with mock.patch.dict(os.environ, {"PWD": str(real_dir)}, clear=False):
                     self.assertEqual(aud.read_regular_file_bytes(Path("./cert.json")), cert_path.read_bytes())
+                with mock.patch.dict(os.environ, {"PWD": str(root / "stale_gone_pwd")}, clear=False):
+                    self.assertEqual(aud.read_regular_file_bytes(Path("cert.json")), cert_path.read_bytes())
                 with mock.patch.dict(os.environ, {"PWD": ""}, clear=False):
                     self.assertEqual(aud.read_regular_file_bytes(Path("cert.json")), cert_path.read_bytes())
                 with mock.patch.dict(os.environ, {"PWD": "relative/pwd"}, clear=False):
@@ -409,6 +437,21 @@ class TestZoneBHardeningAndCLI(unittest.TestCase):
                     with self.assertRaises(orc.CounterfactualHolonomyError) as cm_pwd:
                         aud.read_regular_file_bytes(Path("cert.json"))
                     self.assertEqual(cm_pwd.exception.code, "SYMLINK_FORBIDDEN")
+
+                # Deleted-CWD regression (in-process + CLI --check / --write all return clean CWD_UNAVAILABLE, rc=2)
+                doomed_dir = root / "doomed_cwd"
+                doomed_dir.mkdir()
+                os.chdir(doomed_dir)
+                doomed_dir.rmdir()
+                with self.assertRaises(orc.CounterfactualHolonomyError) as cm_dcwd:
+                    aud.require_safe_path(Path("rel.json"))
+                self.assertEqual(cm_dcwd.exception.code, "CWD_UNAVAILABLE")
+                for cli_args in (["--check", "rel.json", "--json"], ["--write", "rel.json", "--json"]):
+                    err_dcwd = io.StringIO()
+                    with redirect_stderr(err_dcwd):
+                        rc_dcwd = aud.main(cli_args)
+                    self.assertEqual(rc_dcwd, 2)
+                    self.assertEqual(json.loads(err_dcwd.getvalue())["error_code"], "CWD_UNAVAILABLE")
             finally:
                 os.chdir(orig_cwd)
 

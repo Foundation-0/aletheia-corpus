@@ -27,7 +27,7 @@ Balestriero, LeCun, and Varaku (2026) analyze counterfactual prediction from a f
 
 ### 1.2 Law-2b Transformational Steelman
 Before probing where Theorem 3.6 breaks, we state **precisely where Balestriero, LeCun & Varaku's result is genuinely sharp and mathematically irreducible**:
-- **Sharp under its exact assumptions:** If an agent observes *only* unpaired 1-step factual laws $P(S_h \mid s_0, a)$ **and** the latent disturbance law $\nu = \mathrm{Law}(\varepsilon)$ is strictly $SO(2)$-invariant (isotropic), then Theorem 1 below verifies via an exact rational Cayley rotation $R(u) \in SO(2, \mathbb{Q})$ that $\theta = +1$ and $\theta = -1$ are *information-theoretically indistinguishable*. In that exact regime, the Bayes/minimax midpoint $\bar{g}(X) = (h, \frac{1-k^2}{1+k^2} X)$ is strictly optimal, and unshrunk residual reuse $T_R$ is rate-optimal up to exact factor $1 + k^2$.
+- **Sharp under its exact assumptions:** If an agent observes *only* unpaired 1-step factual laws $P(S_h \mid s_0, a)$ **and** the latent disturbance law $\nu = \mathrm{Law}(\varepsilon)$ is strictly $SO(2)$-invariant (isotropic), then Theorem 1 below verifies via an exact rational Cayley rotation $R(u) \in SO(2, \mathbb{Q})$ that $\theta = +1$ and $\theta = -1$ are *information-theoretically indistinguishable*. In that exact regime, the midpoint $\bar{g}(X) = (h, \frac{1-k^2}{1+k^2} X)$ is minimax-optimal (and exact Bayes-optimal for isotropic Gaussian $\varepsilon$), and unshrunk residual reuse $T_R$ is rate-optimal up to exact factor $1 + k^2$.
 - **Practical strength:** Residual reuse requires zero knowledge of $\Sigma_\varepsilon$, zero architectural changes to a frozen JEPA backbone, and zero multi-step history alignment when only a single factual transition is available.
 - **Exact structural cleavage:** The $O(h^4)$ minimax wall relies simultaneously on **two fragile idealizations**: (i) exact $SO(2)$ isotropy of $\mathrm{Law}(\varepsilon)$ so the chiral gauge $R(u)$ lies inside $\operatorname{Stab}(\mathrm{Law}(\varepsilon))$, and (ii) discarding the multi-step trajectory history $H_t$ already present in Section 3.1 of the paper. Relaxing **either** assumption alone collapses Eq. (56)'s counterfactual error from $O(h^4)$ MSE to **exact `0`** over pure $\mathbb{Q}$.
 
@@ -57,7 +57,8 @@ Before probing where Theorem 3.6 breaks, we state **precisely where Balestriero,
    For general $q_0$, $u = C(2q_0 + ah)$, $u' = C(2q_0 + a'h)$, factual covariance matching scales $X$ by $\rho_{\mathrm{VM}} = \sqrt{\frac{1+u'^2}{1+u^2}}$, which is strictly rational on Pythagorean pairs:
    - **$u = 3/4 \to u' = 4/3$ ($q_0 = 1/2, \rho_{\mathrm{VM}} = 4/3$):** $\operatorname{MSE}(\bar{g}_{\mathrm{Bayes}}) = \frac{49}{225} < \operatorname{MSE}(T_{\mathrm{VM}}) = \frac{2}{9} < \operatorname{MSE}(T_R) = \frac{49}{144}$.
    - **$u = 5/12 \to u' = 12/5$ ($q_0 = 1, \rho_{\mathrm{VM}} = 12/5$):** $\operatorname{MSE}(\bar{g}_{\mathrm{Bayes}}) = \frac{14161}{4225} < \operatorname{MSE}(T_{\mathrm{VM}}) = \frac{98}{25} < \operatorname{MSE}(T_R) = \frac{14161}{3600}$.
-   - **Symmetric control ($q_0 = 0, u = -1, u' = +1, \rho_{\mathrm{VM}} = 1$):** $\operatorname{MSE}(T_{\mathrm{VM}}) = \operatorname{MSE}(T_R) = 4 > \operatorname{MSE}(\bar{g}_{\mathrm{Bayes}}) = 2$ (variance matching sees zero gain at the paper's symmetric $q_0 = 0$ slice, but strictly beats $T_R$ whenever $q_0 \ne 0$ breaks variance symmetry).
+   - **Symmetric control ($q_0 = 0, u = -1, u' = +1, \rho_{\mathrm{VM}} = 1$):** $\operatorname{MSE}(T_{\mathrm{VM}}) = \operatorname{MSE}(T_R) = 4 > \operatorname{MSE}(\bar{g}_{\mathrm{Bayes}}) = 2$.
+   - **Exact iff characterization of $T_{\mathrm{VM}}$ vs. $T_R$:** Variance-matched transport $T_{\mathrm{VM}}$ strictly beats $T_R$ **if and only if** $(\rho_{\mathrm{VM}} - 1)(\rho_{\mathrm{VM}} + 1 - 2\alpha_{\mathrm{Bayes}}) < 0$. It does *not* improve on $T_R$ for all $q_0 \ne 0$: for example, at the Pythagorean counterexample $q_0 = 1/2, a = -7/4, a' = 1/3, C = 1, h = 1$ ($u = -3/4, u' = 4/3, \rho_{\mathrm{VM}} = 4/3, \alpha_{\mathrm{Bayes}} = 0$), $\operatorname{MSE}(T_{\mathrm{VM}}) = 50/9 = 800/144 > 625/144 = \operatorname{MSE}(T_R)$. By contrast, the linear Bayes/minimax estimator $\bar{g}_{\mathrm{Bayes}}(X) = \frac{1+uu'}{1+u^2}X$ strictly beats $T_R$ iff $u \ne 0$ and $u' \ne u$.
 
 ---
 
@@ -130,15 +131,18 @@ Let $\Sigma_\varepsilon = \operatorname{Cov}(\varepsilon)$ be any symmetric PSD 
 
 ## 4. Verification & Zone-B Hardening Ledger
 
-All gates executed strictly sequentially (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`, `0` GitHub writes):
-- **5-Mode Isolated `-I` Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -I -B`, `PYTHONHASHSEED=1337 -I -O -B -W error`):** `--standalone --json` matches `counterfactual_holonomy_certificate.json` (`9683b5ad...`) byte-for-byte ×5; `--check` passes (`valid: true`, `independent_audit_passed: true`) ×5; `test_counterfactual_holonomy_r5.py` passes `7/7 OK` ×5.
+All gates executed strictly sequentially (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`, `0` GitHub writes). In `--check` mode, `counterfactual_holonomy_audit.py` performs **full pure-$\mathbb{Q}$ deterministic replay** (`validate_certificate_payload(..., full_replay=True)`) paired with a **secondary algebraic cross-check** (`independent_audit_payload`) over the parsed rational strings (reserving the term "zero-shared-code" strictly for independent external verifiers):
+
+- **5-Mode Isolated `-I` Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -I -B`):** `--standalone --json` matches `counterfactual_holonomy_certificate.json` (`9683b5ad...`, bit-identical to R1) byte-for-byte ×5; `--check` passes (`valid: true`, `independent_audit_passed: true`) ×5; `test_counterfactual_holonomy_r5.py` passes `7/7 OK` ×5.
 - **Live `aletheia v2.0.0 mutate --max-mutants 0 --work-root . --add-cwd`:**
   - `counterfactual_holonomy_oracle.py`: **`67/67` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
-  - `counterfactual_holonomy_audit.py`: **`47/47` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
-  - Combined: **`114/114` (`100.0%`) KILLED**.
-- **Exhaustive AST `BoolOp` (`SWAP` + `SUBCOND_DEL`) Sweep:**
+  - `counterfactual_holonomy_audit.py`: **`58/58` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
+  - Combined: **`125/125` (`100.0%`) KILLED**.
+- **Exhaustive AST `BoolOp` (`SWAP` + `SUBCOND_DEL`, `timeout=30`) Sweep:**
   - `counterfactual_holonomy_oracle.py`: **`27/27` (`100.0%`, `surv=[]`) KILLED**.
-  - `counterfactual_holonomy_audit.py`: **`6/6` (`100.0%`, `surv=[]`) KILLED**.
-  - Combined: **`33/33` (`100.0%`) KILLED**.
+  - `counterfactual_holonomy_audit.py`: **`15/15` (`100.0%`, `surv=[]`) KILLED**.
+  - Combined: **`42/42` (`100.0%`) KILLED**.
 - **Live `Track S19c` Zone-B Adversarial Fuzzer:** **`23/23` CLI + `18/18` Memory = `41/41` (`100.0%`, `bypasses=0`, `crashes=0`) PASS**.
-- **Hardened Zone-B Surface:** Immune to `S21F-BUG-01..03` (bounded chunked `os.read` on `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, `os.fstat` `S_ISREG`, `OSError` wrapping on `chmod 000`), unnormalized `sym/../real` + relative `PWD` symlink traversal, pre-`ftruncate` hardlink clobbering (`st_nlink > 1`), flag-like CLI values (`--check --json`, `--write --json`), lone UTF-16 surrogates, non-ASCII digest `hmac.compare_digest` `TypeError`, and 5,000-digit integer / depth-65 DoS.
+- **Hardened Zone-B Surface:**
+  - **Race-free per-component `dir_fd` (`openat`) traversal (`D1`):** Every intermediate directory component is opened atomically via `os.open(part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW, dir_fd=dfd)` and the final leaf is opened via `os.open(leaf, flags | O_NOFOLLOW | O_NONBLOCK, dir_fd=dfd)` followed by `os.fstat(fd)`. Live 2,000-iteration concurrent `renameat2(RENAME_EXCHANGE)` read+write swap hammer confirmed `0` leaks and `0` outside clobbers.
+  - **Deleted-CWD & Path Guards (`D2` / `S26-BUG-01`):** Relative paths wrap `Path.cwd()` cleanly into `CounterfactualHolonomyError("CWD_UNAVAILABLE", ...)` (`rc=2`, zero traceback), walk logical `PWD` components via `openat`, and refuse `S_ISREG` violations (`/dev/null`, FIFOs, directories), hardlink pre-`ftruncate` clobbering (`st_nlink > 1`), zero-size pseudofile OOM (`/proc/kallsyms`, bounded chunked `os.read`), `chmod 000` `OSError`s, flag-like CLI values (`--check --json`, `--write --json`), lone UTF-16 surrogates, non-ASCII digest `hmac.compare_digest` `TypeError`, and 5,000-digit integer / depth-65 DoS.

@@ -1,17 +1,21 @@
 """Zone-B hardened standalone CLI & certificate verifier for Track S22b.
 
 Zero external dependencies, zero IEEE-754 floats, zero bare asserts, zero RNG.
-Immune to S21F-BUG-01..03 / S21C-BUG-01..03 / S21B-R3-BUG-01..03:
-  - Concrete pathlib.Path check (rejects Path subclasses)
-  - Raw unnormalized path-component symlink walk (catches sym/../real/cert.json)
-    + relative-path PWD symlink walk
-  - O_RDONLY | O_NOFOLLOW | O_NONBLOCK + fstat S_ISREG + capped os.read(MAX_JSON_BYTES + 1)
+Immune to S22B-BUG-02 / S21F-BUG-01..03 / S21C-BUG-01..03 / S21B-R3-BUG-01..03:
+  - Concrete pathlib.Path check + NUL-byte and lone UTF-16 surrogate path refusal
+  - Deleted-CWD OSError wrapping -> CWD_UNAVAILABLE (rc=2)
+  - Relative-path PWD symlink walk + atomic per-component dir_fd openat
+    (O_RDONLY | O_DIRECTORY | O_NOFOLLOW) traversal (zero renameat2 TOCTOU)
+  - Leaf O_RDONLY | O_NOFOLLOW | O_NONBLOCK + fstat S_ISREG + capped os.read(MAX_JSON_BYTES + 1)
     (rejects /proc/kallsyms st_size==0 pseudofiles, FIFOs, dirs, symlinks, chmod 000)
-  - Non-blocking O_NOFOLLOW | O_NONBLOCK --write refusal on FIFOs/dirs/symlinks
-  - Strict exact-str argv validation and canonical LF-free compact JSON hmac.compare_digest
+  - Leaf --write without O_TRUNC before fstat S_ISREG & st_nlink == 1 (non-blocking refusal
+    on FIFOs/dirs/symlinks/devnull and zero-truncation hardlink protection)
+  - Strict exact-str argv validation, flag-like path refusal (--write --json -> INVALID_PATH_ARG, rc=2),
+    and canonical LF-only compact JSON hmac.compare_digest full pure-Q replay
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import hmac
 import json
@@ -39,43 +43,115 @@ def _require_concrete_path(path: Any, label: str) -> Path:
         "INVALID_PATH_TYPE",
         f"{label}: concrete pathlib.Path required",
     )
-    oracle.require_ok("\x00" not in str(path), "NUL_BYTE_FORBIDDEN", f"{label}: NUL byte forbidden")
+    raw_s = str(path)
+    oracle.require_ok("\x00" not in raw_s, "NUL_BYTE_FORBIDDEN", f"{label}: NUL byte forbidden")
+    try:
+        raw_s.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise oracle.OddPerfectError("INVALID_UTF8_SURROGATE", f"{label}: lone UTF-16 surrogate in path") from exc
     return path
 
 
-def _walk_no_symlinks(base: Path, parts: tuple[str, ...], code: str, label: str) -> None:
-    cur = base
-    for part in parts:
-        cur = cur / part
-        oracle.require_ok(
-            not os.path.islink(cur),
-            code,
-            f"{label}: symlink component forbidden",
-        )
+def _safe_cwd(label: str) -> Path:
+    try:
+        return Path.cwd()
+    except OSError as exc:
+        raise oracle.OddPerfectError("CWD_UNAVAILABLE", f"{label}: current working directory unavailable ({exc})") from exc
 
 
-def _require_no_symlink_path(path: Path, label: str) -> None:
-    if not path.is_absolute():
-        pwd = os.environ.get("PWD")
-        if pwd and os.path.isabs(pwd):
-            pwd_path = Path(pwd)
-            _walk_no_symlinks(Path(pwd_path.anchor), pwd_path.parts[1:], "SYMLINK_ANCESTOR_FORBIDDEN", label)
-    if path.is_absolute():
-        _walk_no_symlinks(Path(path.anchor), path.parts[1:], "SYMLINK_FORBIDDEN", label)
+def _check_pwd_no_symlinks(label: str) -> None:
+    pwd = os.environ.get("PWD")
+    if pwd and os.path.isabs(pwd):
+        try:
+            pwd.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise oracle.OddPerfectError("INVALID_UTF8_SURROGATE", f"{label}: lone UTF-16 surrogate in PWD") from exc
+        pwd_path = Path(pwd)
+        cur = Path(pwd_path.anchor)
+        for part in pwd_path.parts[1:]:
+            cur = cur / part
+            oracle.require_ok(
+                not os.path.islink(cur),
+                "SYMLINK_ANCESTOR_FORBIDDEN",
+                f"{label}: symlink PWD ancestor forbidden",
+            )
+
+
+def _open_dir_chain(target: Path, label: str, *, create_parents: bool) -> tuple[int, str]:
+    """Open ancestor directory chain atomically via dir_fd + O_DIRECTORY | O_NOFOLLOW."""
+    if target.is_absolute():
+        parts = target.parts[1:]
     else:
-        _walk_no_symlinks(Path(os.getcwd()), path.parts, "SYMLINK_FORBIDDEN", label)
+        cwd = _safe_cwd(label)
+        _check_pwd_no_symlinks(label)
+        parts = cwd.parts[1:] + target.parts
+    oracle.require_ok(
+        len(parts) >= 1 and parts[-1] not in ("", ".", ".."),
+        "NOT_A_REGULAR_FILE",
+        f"{label}: path does not name a regular file leaf",
+    )
+    parent_parts = parts[:-1]
+    leaf = parts[-1]
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    err_code = "FILE_WRITE_ERROR" if create_parents else "FILE_READ_ERROR"
+    try:
+        dfd = os.open("/", dir_flags)
+    except OSError as exc:
+        raise oracle.OddPerfectError(err_code, f"{label}: cannot open root ({exc})") from exc
+    try:
+        for part in parent_parts:
+            if part == ".":
+                continue
+            try:
+                next_fd = os.open(part, dir_flags, dir_fd=dfd)
+            except OSError as exc:
+                if create_parents and exc.errno == errno.ENOENT:
+                    try:
+                        os.mkdir(part, 0o755, dir_fd=dfd)
+                    except FileExistsError:
+                        pass
+                    except OSError as mk_exc:
+                        raise oracle.OddPerfectError("FILE_WRITE_ERROR", f"{label}: mkdir failed ({mk_exc})") from mk_exc
+                    try:
+                        next_fd = os.open(part, dir_flags, dir_fd=dfd)
+                    except OSError as reopen_exc:
+                        raise oracle.OddPerfectError(
+                            "FILE_WRITE_ERROR", f"{label}: cannot open created dir ({reopen_exc})"
+                        ) from reopen_exc
+                elif exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                    try:
+                        st_p = os.lstat(part, dir_fd=dfd)
+                        is_lnk = stat.S_ISLNK(st_p.st_mode)
+                    except OSError:
+                        is_lnk = False
+                    if exc.errno == errno.ELOOP or is_lnk:
+                        raise oracle.OddPerfectError("SYMLINK_FORBIDDEN", f"{label}: symlink component forbidden") from exc
+                    raise oracle.OddPerfectError(err_code, f"{label}: non-directory ancestor ({exc})") from exc
+                else:
+                    raise oracle.OddPerfectError(err_code, f"{label}: cannot open ancestor ({exc})") from exc
+            os.close(dfd)
+            dfd = next_fd
+        return dfd, leaf
+    except BaseException:
+        os.close(dfd)
+        raise
 
 
 def read_regular_bytes_capped(path: Path, label: str, max_bytes: int = MAX_JSON_BYTES) -> bytes:
-    """Read regular file bytes under strict cap using O_NOFOLLOW|O_NONBLOCK + fstat S_ISREG."""
+    """Read regular file bytes under strict cap using atomic dir_fd openat O_NOFOLLOW|O_NONBLOCK + fstat S_ISREG."""
     target = _require_concrete_path(path, label)
     oracle.require_exact_int(max_bytes, "max_bytes", lo=1)
-    _require_no_symlink_path(target, label)
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    dfd, leaf = _open_dir_chain(target, label, create_parents=False)
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     try:
-        fd = os.open(target, flags)
-    except OSError as exc:
-        raise oracle.OddPerfectError("FILE_READ_ERROR", f"{label}: cannot open ({exc})") from exc
+        try:
+            fd = os.open(leaf, flags, dir_fd=dfd)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise oracle.OddPerfectError("SYMLINK_FORBIDDEN", f"{label}: symlink leaf forbidden") from exc
+            raise oracle.OddPerfectError("FILE_READ_ERROR", f"{label}: cannot open ({exc})") from exc
+    finally:
+        os.close(dfd)
     chunks: list[bytes] = []
     total = 0
     try:
@@ -98,23 +174,55 @@ def read_regular_bytes_capped(path: Path, label: str, max_bytes: int = MAX_JSON_
 
 
 def write_regular_bytes_safe(path: Path, payload: bytes, label: str) -> None:
-    """Write bytes to regular file path without following symlinks or blocking on FIFOs."""
+    """Write bytes atomically via dir_fd O_CREAT|O_EXCL|O_NOFOLLOW + os.replace (zero TOCTOU/hardlink clobber)."""
     target = _require_concrete_path(path, label)
-    _require_no_symlink_path(target, label)
+    dfd, leaf = _open_dir_chain(target, label, create_parents=True)
+    tmp_name: str | None = None
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if os.path.lexists(target):
-            st = os.lstat(target)
-            oracle.require_ok(stat.S_ISREG(st.st_mode), "NOT_A_REGULAR_FILE", f"{label}: refusing non-regular target")
-            oracle.require_ok(st.st_nlink == 1, "HARDLINK_FORBIDDEN", f"{label}: refusing hardlinked target")
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        fd = os.open(target, flags, 0o644)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(payload)
-    except oracle.OddPerfectError:
-        raise
-    except OSError as exc:
-        raise oracle.OddPerfectError("FILE_WRITE_ERROR", f"{label}: write failed ({exc})") from exc
+        try:
+            st_existing = os.lstat(leaf, dir_fd=dfd)
+        except FileNotFoundError:
+            st_existing = None
+        except OSError as exc:
+            raise oracle.OddPerfectError("FILE_WRITE_ERROR", f"{label}: stat failed ({exc})") from exc
+        if st_existing is not None:
+            oracle.require_ok(not stat.S_ISLNK(st_existing.st_mode), "SYMLINK_FORBIDDEN", f"{label}: symlink leaf forbidden")
+            oracle.require_ok(stat.S_ISREG(st_existing.st_mode), "NOT_A_REGULAR_FILE", f"{label}: refusing non-regular target")
+            oracle.require_ok(st_existing.st_nlink == 1, "HARDLINK_FORBIDDEN", f"{label}: refusing hardlinked target")
+        pid = os.getpid()
+        for seq in range(64):
+            cand = f".{leaf}.s22b_tmp_{pid}_{seq}"
+            try:
+                fd = os.open(cand, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644, dir_fd=dfd)
+                tmp_name = cand
+                break
+            except FileExistsError:
+                continue
+            except OSError as exc:
+                raise oracle.OddPerfectError("FILE_WRITE_ERROR", f"{label}: create temp failed ({exc})") from exc
+        else:
+            raise oracle.OddPerfectError("FILE_WRITE_ERROR", f"{label}: exhausted temp file slots")
+        try:
+            view = memoryview(payload)
+            written = 0
+            while written < len(view):
+                written += os.write(fd, view[written:])
+        except OSError as exc:
+            raise oracle.OddPerfectError("FILE_WRITE_ERROR", f"{label}: write failed ({exc})") from exc
+        finally:
+            os.close(fd)
+        try:
+            os.replace(tmp_name, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)
+            tmp_name = None
+        except OSError as exc:
+            raise oracle.OddPerfectError("FILE_WRITE_ERROR", f"{label}: atomic replace failed ({exc})") from exc
+    finally:
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name, dir_fd=dfd)
+            except OSError:
+                pass
+        os.close(dfd)
 
 
 def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -143,7 +251,7 @@ def _validate_json_tree(root: Any, label: str) -> None:
             try:
                 node.encode("utf-8")
             except UnicodeEncodeError as exc:
-                raise oracle.OddPerfectError("INVALID_UTF8", f"{label}: lone UTF-16 surrogate") from exc
+                raise oracle.OddPerfectError("INVALID_UTF8_SURROGATE", f"{label}: lone UTF-16 surrogate") from exc
         elif t is dict:
             for k, v in node.items():
                 oracle.require_ok(type(k) is str, "INVALID_JSON_KEY", f"{label}: dict keys must be exact str")
@@ -208,7 +316,7 @@ def build_certificate() -> dict[str, Any]:
 
 
 def verify_certificate_dict(cert: Any) -> dict[str, Any]:
-    """Fail-closed in-memory certificate verifier (rejects tampered/forged/typed-confused dicts)."""
+    """Fail-closed in-memory certificate verifier (full pure-Q replay + constant-time byte match)."""
     oracle.require_ok(type(cert) is dict, "INVALID_CERT_TYPE", "certificate must be exact dict")
     expected_keys = {"schema_version", "payload_sha256", "certificate_sha256", "payload"}
     oracle.require_ok(set(cert.keys()) == expected_keys, "INVALID_CERT_KEYS", "unexpected or missing cert keys")
@@ -258,8 +366,17 @@ def _validate_cli_argv(argv: Any) -> list[str]:
         try:
             item.encode("utf-8")
         except UnicodeEncodeError as exc:
-            raise oracle.OddPerfectError("INVALID_UTF8", "lone UTF-16 surrogate in argv") from exc
+            raise oracle.OddPerfectError("INVALID_UTF8_SURROGATE", "lone UTF-16 surrogate in argv") from exc
     return argv
+
+
+def _validate_cli_path_arg(arg: str, flag: str) -> Path:
+    oracle.require_ok(
+        len(arg) > 0 and not arg.startswith("-"),
+        "INVALID_PATH_ARG",
+        f"{flag}: path argument must be non-empty and must not start with '-'",
+    )
+    return Path(arg)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -271,13 +388,13 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.buffer.flush()
             return 0
         if len(args) == 2 and args[0] == "--write":
-            oracle.require_ok(len(args[1]) > 0, "INVALID_PATH", "--write path must be non-empty")
+            out_path = _validate_cli_path_arg(args[1], "--write")
             cert = build_certificate()
-            write_regular_bytes_safe(Path(args[1]), canonical_json_bytes(cert), "certificate")
+            write_regular_bytes_safe(out_path, canonical_json_bytes(cert), "certificate")
             return 0
         if len(args) == 2 and args[0] == "--check":
-            oracle.require_ok(len(args[1]) > 0, "INVALID_PATH", "--check path must be non-empty")
-            res = verify_certificate_file(Path(args[1]))
+            chk_path = _validate_cli_path_arg(args[1], "--check")
+            res = verify_certificate_file(chk_path)
             sys.stdout.write(json.dumps(res, sort_keys=True, separators=(",", ":")) + "\n")
             return 0
         raise oracle.OddPerfectError(
@@ -286,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     except oracle.OddPerfectError as exc:
         sys.stderr.write(f"[FAIL] {exc}\n")
-        return 1
+        return 2
 
 
 if __name__ == "__main__":

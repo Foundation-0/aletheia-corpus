@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Track S26: Zone-B Hardened CLI & Zero-Shared-Code Certificate Auditor.
+"""Track S26: Zone-B Hardened CLI, Full Pure-Q Replay & Secondary Algebraic Auditor.
 
 Zero external dependencies, zero floats, zero bare asserts, zero RNG.
-Hardened against symlink traversal (including relative PWD and unnormalized `sym/../ok`),
-FIFO/device hangs (`O_NONBLOCK` + `S_ISREG`), hardlink pre-ftruncate clobbering (`st_nlink > 1`),
-zero-size pseudofile OOM (`/proc/kallsyms`), lone UTF-16 surrogates, and flag-like CLI values.
+Race-free per-component `dir_fd` (`openat`) traversal eliminates intermediate-symlink
+TOCTOU (`renameat2` swap race), catches deleted-CWD (`CWD_UNAVAILABLE`), rejects
+symlinked `PWD`, FIFO/device hangs (`O_NONBLOCK` + `S_ISREG`), pre-ftruncate hardlink
+clobbering (`st_nlink > 1`), zero-size pseudofile OOM (`/proc/kallsyms`), lone UTF-16
+surrogates, and flag-like CLI values.
 """
 from __future__ import annotations
 
+import errno
 from fractions import Fraction
 import hashlib
 import os
@@ -35,33 +38,36 @@ from counterfactual_holonomy_oracle import (
 
 _EXACT_PATH_TYPE = type(Path("."))
 _READ_CHUNK_BYTES = 65536
+_DIR_OPEN_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
 # ---------------------------------------------------------------------------
-# Zone-B Hardened File I/O
+# Race-Free Zone-B File I/O (Per-Component `dir_fd` / `openat` Traversal)
 # ---------------------------------------------------------------------------
 
-def _reject_if_symlink(target: Path, label: str) -> None:
+def _open_dir_chain(anchor: str, parts: Sequence[str]) -> int:
+    """Walk directory components atomically via `openat(..., O_DIRECTORY | O_NOFOLLOW)`."""
     try:
-        st = os.lstat(str(target))
-    except FileNotFoundError:
-        return
+        dfd = os.open(anchor, _DIR_OPEN_FLAGS)
     except OSError as exc:
-        raise CounterfactualHolonomyError("PATH_STAT_ERROR", f"cannot lstat {label}: {type(exc).__name__}") from exc
-    if stat.S_ISLNK(st.st_mode):
-        raise CounterfactualHolonomyError("SYMLINK_FORBIDDEN", f"symlink forbidden at {label}")
+        raise CounterfactualHolonomyError("PATH_STAT_ERROR", f"cannot open anchor dir: {type(exc).__name__}") from exc
 
-
-def _walk_raw_components(base: Path, parts: Sequence[str], label: str) -> None:
-    cur = base
     for part in parts:
-        if part in ("", "."):
-            continue
-        cur = cur / part
-        _reject_if_symlink(cur, label)
+        try:
+            nxt = os.open(part, _DIR_OPEN_FLAGS, dir_fd=dfd)
+        except OSError as exc:
+            os.close(dfd)
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                raise CounterfactualHolonomyError("SYMLINK_FORBIDDEN", "symlink or non-dir forbidden in directory path") from exc
+            if exc.errno == errno.ENOENT:
+                raise CounterfactualHolonomyError("PATH_NOT_FOUND", "directory component not found") from exc
+            raise CounterfactualHolonomyError("PATH_STAT_ERROR", f"cannot traverse dir: {type(exc).__name__}") from exc
+        os.close(dfd)
+        dfd = nxt
+    return dfd
 
 
-def require_safe_path(path: Any) -> Path:
+def _validate_path_and_split(path: Any) -> tuple[str, list[str]]:
     if type(path) is not _EXACT_PATH_TYPE:
         raise CounterfactualHolonomyError("INVALID_PATH_TYPE", "path must be exact pathlib.Path")
     raw_str = require_str(str(path), "path")
@@ -69,23 +75,66 @@ def require_safe_path(path: Any) -> Path:
         raise CounterfactualHolonomyError("INVALID_PATH", "path contains NUL byte")
 
     if not path.is_absolute():
+        try:
+            Path.cwd()
+        except OSError as exc:
+            raise CounterfactualHolonomyError("CWD_UNAVAILABLE", f"cannot resolve cwd: {type(exc).__name__}") from exc
         pwd_env = os.environ.get("PWD", "")
         if pwd_env.startswith("/"):
             pwd_path = Path(pwd_env)
-            _walk_raw_components(Path(pwd_path.anchor), pwd_path.parts[1:], "pwd_ancestor")
-        _walk_raw_components(Path.cwd(), path.parts, "path_component")
-    else:
-        _walk_raw_components(Path(path.anchor), path.parts[1:], "path_component")
+            pwd_parts = [p for p in pwd_path.parts[1:] if p not in ("", ".")]
+            try:
+                pwd_fd = _open_dir_chain(pwd_path.anchor, pwd_parts)
+            except CounterfactualHolonomyError as exc:
+                if exc.code != "PATH_NOT_FOUND":
+                    raise
+            else:
+                os.close(pwd_fd)
+        rel_parts = [p for p in path.parts if p not in ("", ".")]
+        return ".", rel_parts
+    abs_parts = [p for p in path.parts[1:] if p not in ("", ".")]
+    return path.anchor, abs_parts
+
+
+def require_safe_path(path: Any) -> Path:
+    """Validate path type, CWD/PWD, and atomic `openat` directory chain with zero symlinks."""
+    anchor, parts = _validate_path_and_split(path)
+    if not parts:
+        return path
+    dfd = _open_dir_chain(anchor, parts[:-1])
+    try:
+        try:
+            st = os.lstat(parts[-1], dir_fd=dfd)
+        except FileNotFoundError:
+            return path
+        except OSError as exc:
+            raise CounterfactualHolonomyError("PATH_STAT_ERROR", f"cannot lstat leaf: {type(exc).__name__}") from exc
+        if stat.S_ISLNK(st.st_mode):
+            raise CounterfactualHolonomyError("SYMLINK_FORBIDDEN", "symlink forbidden at leaf")
+    finally:
+        os.close(dfd)
     return path
 
 
-def read_regular_file_bytes(path: Path) -> bytes:
-    safe_path = require_safe_path(path)
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+def _open_leaf_no_toctou(path: Path, flags: int, mode: int, err_code: str) -> int:
+    """Atomically traverse every directory component via `dir_fd` and open the final leaf."""
+    anchor, parts = _validate_path_and_split(path)
+    if not parts:
+        raise CounterfactualHolonomyError("NON_REGULAR_FILE", "target path refers to a directory")
+    dfd = _open_dir_chain(anchor, parts[:-1])
     try:
-        fd = os.open(str(safe_path), flags)
-    except OSError as exc:
-        raise CounterfactualHolonomyError("FILE_READ_ERROR", f"cannot open file: {type(exc).__name__}") from exc
+        try:
+            return os.open(parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK, mode, dir_fd=dfd)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise CounterfactualHolonomyError("SYMLINK_FORBIDDEN", "symlink forbidden at leaf") from exc
+            raise CounterfactualHolonomyError(err_code, f"cannot open leaf: {type(exc).__name__}") from exc
+    finally:
+        os.close(dfd)
+
+
+def read_regular_file_bytes(path: Path) -> bytes:
+    fd = _open_leaf_no_toctou(path, os.O_RDONLY, 0, "FILE_READ_ERROR")
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
@@ -110,14 +159,9 @@ def read_regular_file_bytes(path: Path) -> bytes:
 
 
 def write_regular_file_bytes(path: Path, data: bytes) -> None:
-    safe_path = require_safe_path(path)
     if type(data) is not bytes:
         raise CounterfactualHolonomyError("INVALID_WRITE_DATA", "data must be exact bytes")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-    try:
-        fd = os.open(str(safe_path), flags, 0o644)
-    except OSError as exc:
-        raise CounterfactualHolonomyError("FILE_WRITE_ERROR", f"cannot open output file: {type(exc).__name__}") from exc
+    fd = _open_leaf_no_toctou(path, os.O_WRONLY | os.O_CREAT, 0o644, "FILE_WRITE_ERROR")
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
@@ -139,12 +183,15 @@ def write_regular_file_bytes(path: Path, data: bytes) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Zero-Shared-Code Independent Semantic Audit of Certificate Payload
+# Secondary Algebraic Cross-Check of Certificate Payload
 # ---------------------------------------------------------------------------
 
 def independent_audit_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Independently re-verify algebraic invariants directly from parsed certificate strings."""
+    """Secondary algebraic cross-check over parsed certificate rational strings."""
     t1 = payload["theorem1_paper_reproduction"]
+    for fc in t1["flow_and_gauge_cases"]:
+        if not fc["cayley_so2_gauge_exact"] or not fc["step2_nilpotent_exact"]:
+            raise CounterfactualHolonomyError("AUDIT_T1_FLOW_GAUGE", "flow gauge or step-2 nilpotency failed")
     for mc in t1["minimax_gap_cases"]:
         c_q = parse_exact_rational(mc["C"])
         h_q = parse_exact_rational(mc["h"])
@@ -175,6 +222,9 @@ def independent_audit_payload(payload: dict[str, Any]) -> dict[str, Any]:
             raise CounterfactualHolonomyError("AUDIT_T2_SIGMA12", "Sigma_12 anisotropy identity failed")
         if parse_exact_rational(dc["cf_err_sq"]) != 0:
             raise CounterfactualHolonomyError("AUDIT_T2_CF_ZERO", "anisotropic counterfactual error nonzero")
+    for gc in t2["general_psd_coordinate_free_cases"]:
+        if not gc["commutator_identity_exact"] or parse_exact_rational(gc["recovered_theta_c"]) != Fraction(gc["theta"]) * parse_exact_rational(gc["C"]):
+            raise CounterfactualHolonomyError("AUDIT_T2_GENERAL_PSD", "general PSD commutator/recovery failed")
     if not t2["isotropic_negative_control"]["recovery_rejected_cleanly"]:
         raise CounterfactualHolonomyError("AUDIT_T2_ISO_CONTROL", "isotropic negative control not rejected")
 
@@ -187,9 +237,12 @@ def independent_audit_payload(payload: dict[str, Any]) -> dict[str, Any]:
             raise CounterfactualHolonomyError("AUDIT_T3_UNIVERSAL", "2-step universal recovery mismatch")
         if parse_exact_rational(tc["cf_err_sq_extrapolation"]) != 0:
             raise CounterfactualHolonomyError("AUDIT_T3_EXTRAP_ZERO", "2-step extrapolation error nonzero")
-    h6_vals = {row["two_step_err_sq_div_h6"] for row in t3["nonlinear_commutator_h6_scaling"]["rows"]}
-    if len(h6_vals) != 1:
-        raise CounterfactualHolonomyError("AUDIT_T3_H6_SCALING", "nonlinear O(h^6) coefficient not constant")
+    for row in t3["nonlinear_commutator_h6_scaling"]["rows"]:
+        if parse_exact_rational(row["two_step_err_sq_div_h6"]) != Fraction(3825, 2):
+            raise CounterfactualHolonomyError("AUDIT_T3_H6_SCALING", "nonlinear O(h^6) coefficient != 3825/2")
+    sa = t3["self_advection_dg_g_obstruction"]
+    if parse_exact_rational(sa["two_step_err_x2"]) != Fraction(9, 20) or not sa["three_step_exact_cancellation"]:
+        raise CounterfactualHolonomyError("AUDIT_T3_SELF_ADVECTION", "self-advection witness or 3-step closure failed")
     if not t3["curved_encoder_d2e_obstruction"]["d2e_identity_exact"]:
         raise CounterfactualHolonomyError("AUDIT_T3_CURVED_ENCODER", "curved encoder D^2E obstruction failed")
 

@@ -128,18 +128,13 @@ def _run_pdf_qa(pdf_path: Path, pages_dir: Path) -> dict[str, Any]:
     }
 
 
-def _upload_pdf(pdf_path: Path, key_file: Path) -> dict[str, Any]:
+def _upload_pdf(pdf_path: Path) -> dict[str, Any]:
     require_ok(pdf_path.is_file(), "MISSING_PDF", f"not found: {pdf_path}")
-    require_ok(key_file.is_file(), "MISSING_KEY_FILE", f"not found: {key_file}")
-    api_key = key_file.read_text(encoding="utf-8-sig").strip()
-    require_ok(len(api_key) >= 12 and not any(ch.isspace() for ch in api_key), "INVALID_KEY", "bad key format")
-
     pdf_bytes = pdf_path.read_bytes()
     require_ok(len(pdf_bytes) <= MAX_PDF_BYTES, "PDF_TOO_LARGE", f"size={len(pdf_bytes)}")
     headers = {
         "Content-Type": "application/pdf",
         "User-Agent": USER_AGENT,
-        "Authorization": f"Bearer {api_key}",
     }
     req = urllib.request.Request(UPLOAD_URL, data=pdf_bytes, headers=headers, method="POST")
     try:
@@ -181,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "upload":
         require_ok(len(args) == 2, "INVALID_ARGS", "upload requires <paper.pdf>")
         pdf_path = Path(args[1]).resolve()
-        res = _upload_pdf(pdf_path, DEFAULT_KEY_FILE)
+        res = _upload_pdf(pdf_path)
         print(json.dumps(res, indent=2))
         return 0
 

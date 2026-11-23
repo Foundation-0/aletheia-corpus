@@ -123,8 +123,7 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
 )
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s22c",
-    "track-s23b",
-    "track-s24",
+    "track-s28",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -1201,6 +1200,7 @@ class CorpusBuilder:
             "sync-s20-s22b": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S22b + Portals 16-21 + Living Docs)",
             "sync-s20-s23a": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S23a + Portals 16-22 + Living Docs)",
             "sync-s20-s26": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S23a + S26 + Publications + Living Docs)",
+            "sync-s20-s26-p24": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S26 + Portal 24 + Publications #1-#5 + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1230,7 +1230,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s23a`, `track-s26`), publications, `tools/alphaxiv_mcp.py`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `cartography/`), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, private-org files, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s26`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#5), `tools/alphaxiv_mcp.py`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `cartography/`), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, private-org files, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }

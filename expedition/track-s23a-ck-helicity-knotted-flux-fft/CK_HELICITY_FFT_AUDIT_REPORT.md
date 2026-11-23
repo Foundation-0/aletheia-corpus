@@ -3,7 +3,7 @@
 - **Track:** `S23a` (`track-s23a-ck-helicity-knotted-flux-fft`)
 - **Oracle Class:** `exact` (pure Python 3 standard library; `int`, `fractions.Fraction`, and Gaussian rationals $\mathbb{Q}[i]$ only; `0` floats on trust paths; `0` bare `assert`s; `0` external dependencies; `0` RNG; Zone-B hardened CLI and in-memory API)
 - **Novelty Classification:** `N1` (new zero-float pure-$\mathbb{Z}/\mathbb{Q}/\mathbb{Q}[i]$ executable certificate engine combining combinatorial knotted flux-tube helicity & Borromean obstruction, cylindrical CK power-series & Pythagorean-quadruple $6\times 6$ helical projectors, 3D polynomial Chandrasekhar–Fermi virial integration, Waleffe helical triad conservation, and exact 3D $\mathbb{Q}[i]$-FFT + dual-prime NTT/CRT spectral convolution parity atop `N0` classical MHD/topology foundations)
-- **Scope Honesty:** Certifies exact algebraic and combinatorial identities over $\mathbb{Z}$, $\mathbb{Q}$, and $\mathbb{Q}[i]$ on finite formal power-series truncations, finite Pythagorean wavevector shells, polynomial fields on $[-1, 1]^3$, and discrete periodic lattices ($\mathbb{Z}_4^3$, $\mathbb{Z}_8^3$); does **not** claim infinite-dimensional continuum PDE existence/regularity or non-Abelian Chern–Simons homotopy invariants beyond the explicit Law-5 Borromean obstruction witness.
+- **Scope Honesty:** Certifies exact algebraic and combinatorial identities over $\mathbb{Z}$, $\mathbb{Q}$, and $\mathbb{Q}[i]$ on finite formal power-series truncations, finite Pythagorean wavevector shells, polynomial fields on $[-1, 1]^3$, and discrete periodic lattices ($\mathbb{Z}_4^3$, $\mathbb{Z}_8^3$); does **not** claim infinite-dimensional continuum PDE existence/regularity or compute non-Abelian Chern–Simons homotopy invariants inside this certificate (see explicit Law-5 Borromean disclosure below).
 
 ---
 
@@ -24,7 +24,7 @@ Using Moffatt's topological helicity decomposition $H = \sum_{i \ne j} \Phi_i \P
 
 - **Exact Torus-Surface Framing Identity:** For every positive $(p,q)$ torus braid $(\sigma_1 \cdots \sigma_{p-1})^q$, $\operatorname{Wr} = (p-1)q$, $\operatorname{Tw}_{\mathrm{torus}} = q$, and parallel-cable linking $\operatorname{Lk}(C_1, C_2) = pq = \operatorname{Wr} + \operatorname{Tw}_{\mathrm{torus}}$ (`6`, `10`, `12`).
 - **Exact Chiral Anti-Symmetry:** $H_{\mathrm{mutual}}(\text{Hopf}_+) = +5 = -H_{\mathrm{mutual}}(\text{Hopf}_-)$.
-- **Explicit Law-5 Obstruction (Borromean Rings):** All 3 pairwise linking numbers vanish ($\operatorname{Lk}_{01} = \operatorname{Lk}_{12} = \operatorname{Lk}_{20} = 0$), forcing Abelian $U(1)$ mutual helicity $H_{\mathrm{mutual}} = 0$ identically for all fluxes — cleanly separating Abelian quadratic Chern–Simons helicity from higher non-Abelian Brunnian link invariants (Milnor triple linking $|\bar{\mu}(1,2,3)| = 1$).
+- **Explicit Law-5 Obstruction (Borromean Rings):** This certificate directly computes and proves from the 6-crossing Borromean diagram that all 3 pairwise Gauss linking numbers vanish ($\operatorname{Lk}_{01} = \operatorname{Lk}_{12} = \operatorname{Lk}_{20} = 0$), forcing Abelian $U(1)$ mutual helicity $H_{\mathrm{mutual}} = 0$ identically for all fluxes. Milnor's triple linking invariant $|\bar{\mu}(1,2,3)| = 1$ (Milnor 1954, `N0`) is cited classically as the higher non-Abelian Brunnian invariant that separates the Borromean rings from the 3-unlink (and pairs directly with `Track S23b`'s exact $SU(2)_k$ non-Abelian Chern–Simons / Jones separation).
 - **Negative `must_fail` Control:** An odd inter-component crossing sum (`[(0, 1, +1)]`) fails closed with `ODD_CROSSING_SUM`.
 
 ---
@@ -73,26 +73,30 @@ Across all **7** integer-norm Pythagorean wavevectors $\mathbf{k} \in \{(1,0,0),
 
 ---
 
-## 4. Law-4 Novelty Accounting (`N0` vs `N1`) & Verification Receipts
+## 4. Law-4 Novelty Accounting (`N0` vs `N1`) & Verification Receipts (R2)
 
 ### `N0` Classical Foundations
 - Gauss linking integral (1833), Călugăreanu–White–Fuller ribbon theorem (1959–1971), Moffatt topological magnetic helicity (1969), Berger–Field relative helicity (1984), Milnor triple linking invariant (1954).
-- Chandrasekhar–Fermi virial theorem (1953), Chandrasekhar–Kendall force-free eigenstates (1957), Woltjer (1958) / Arnold (1974) helicity lower bound, Waleffe (1992) helical triad decomposition, Cooley–Tukey radix-2 FFT/NTT (1965) and CRT.
+- Chandrasekhar–Fermi virial theorem (1953), Chandrasekhar–Kendall force-free eigenstates (1957), Woltjer (1958) / Arnold (1974) helicity lower bound, Waleffe (1992) helical triad decomposition.
+- Cooley–Tukey radix-2 FFT butterfly (1965), Pollard's finite-field Number-Theoretic Transform (1971), and classical Chinese Remainder Theorem (CRT).
 
 ### `N1` New Contributions in Track S23a
-- Unified zero-float pure-$\mathbb{Z}/\mathbb{Q}/\mathbb{Q}[i]$ executable certificate engine (`ck_helicity_fft_oracle.py`) paired with a zero-shared-code independent semantic auditor and Zone-B hardened CLI (`ck_helicity_fft_audit.py`).
+- Unified zero-float pure-$\mathbb{Z}/\mathbb{Q}/\mathbb{Q}[i]$ executable certificate engine (`ck_helicity_fft_oracle.py`) paired with a Zone-B hardened CLI performing full pure-$\mathbb{Q}$ deterministic replay and secondary algebraic cross-checking (`ck_helicity_fft_audit.py`), reserving zero-shared-code verification strictly for independent external auditors.
 - Exact symbolic polynomial verification and $[-1, 1]^3$ Gauss integration of the Chandrasekhar–Fermi Maxwell stress divergence identity, exact Pythagorean-norm $(7, 3, 6)$ compressible-velocity triad conservation witness, and bit-exact 3D $\mathbb{Q}[i]$-FFT / dual-prime NTT+CRT cross-product spectral convolution parity.
 
-### Verification & Hardening Receipts (`100.0% PASS`)
+### Verification & Hardening Receipts (`100.0% PASS`, Post-R2)
 - **5-Mode `-I` Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -I -B`):**
-  - `--standalone --json` bit-identical **`b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31`** ×5 (`payload_sha256: 58ac1991e9e2a24b35cd3805bba1c42e1dad9518798fb36b469205708ddfcccb`, `certificate_sha256: 0ba996aaea3dfad160172eaae722e76fa385e77b1461b1ffe81c0053fd165df1`).
-  - `--check ck_helicity_fft_certificate.json --json` bit-identical `valid: true` ×5; `test_ck_helicity_fft_r5.py` **`12/12 OK`** ×5 (`0` warnings, `0` bare `assert`s).
+  - `--standalone --json` bit-identical **`b55631b1be71e8e46c5f6d153015c83b65bdf73bde7788933053e84b64aa6d31`** ×5 (100% bit-identical to R1; `payload_sha256: 58ac1991e9e2a24b35cd3805bba1c42e1dad9518798fb36b469205708ddfcccb`, `certificate_sha256: 0ba996aaea3dfad160172eaae722e76fa385e77b1461b1ffe81c0053fd165df1`).
+  - `--check ck_helicity_fft_certificate.json --json` bit-identical **`1eab8fb2726123a312b0f84c040aeebc3c23aaa08f04a928c1e7bbb276aaa57d`** ×5 (`valid: true`); `test_ck_helicity_fft_r5.py` **`13/13 OK`** ×5 (`0` warnings, `0` bare `assert`s).
 - **Live `aletheia v2.0.0 mutate --max-mutants 0 --work-root . --add-cwd` (`-I -O -B -W error`):**
   - `ck_helicity_fft_oracle.py`: **`78/78` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
-  - `ck_helicity_fft_audit.py`: **`36/36` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
-  - **Combined:** **`114/114` (`100.0%`) KILLED**.
-- **Exhaustive AST `BoolOp` (`and` $\leftrightarrow$ `or`) Sweep:**
-  - `ck_helicity_fft_oracle.py`: **`24/24`** + `ck_helicity_fft_audit.py`: **`12/12`** = **`36/36` (`100.0%`, `survived=[]`) KILLED**.
+  - `ck_helicity_fft_audit.py`: **`43/43` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
+  - **Combined:** **`121/121` (`100.0%`) KILLED**.
+- **Exhaustive AST `BoolOp` (`and` $\leftrightarrow$ `or`, `timeout=30`) Sweep:**
+  - `ck_helicity_fft_oracle.py`: **`24/24`** + `ck_helicity_fft_audit.py`: **`14/14`** = **`38/38` (`100.0%`, `survived=[]`) KILLED**.
 - **Live `Track S19c` Zone-B Fuzzer (`zone_b_fuzzer.py`):**
   - **`23/23` CLI + `18/18` In-Memory = `41/41` (`100.0%`, `bypasses=0`, `crashes=0`, `status: PASS`)**.
-- **Zone-B I/O & CLI Hardening:** `O_RDONLY|O_NOFOLLOW|O_NONBLOCK` + `os.fstat(fd)` `S_ISREG` + capped streaming read (`MAX_JSON_BYTES = 1,048,576`, safe on `/proc/kallsyms`), pre-`ftruncate` `st_nlink > 1 -> HARDLINK_FORBIDDEN` preserving original hardlinked bytes, `/dev/null` & FIFO zero-hang rejection, `chmod 000` clean `FILE_READ_ERROR`, raw unnormalized + relative-`PWD` symlink walk, exact `Path` type, flag-like `--check`/`--write` CLI refusal, `0` trust-path floats, and `aletheia v2.0.0 audit-check --strict-ancestors --safety-scan --scripts ck_helicity_fft_audit.py test_ck_helicity_fft_r5.py PASS` (`5` files, `2/2` R4).
+- **Zone-B I/O, TOCTOU & CLI Hardening (R2 Gold Standard):**
+  - Atomic per-component `dir_fd` (`openat` with `O_RDONLY | O_DIRECTORY | O_NOFOLLOW`) directory traversal + leaf `O_NOFOLLOW | O_NONBLOCK` + `os.fstat(fd)` `S_ISREG` + capped streaming reads (`MAX_JSON_BYTES = 1,048,576`, safe on `/proc/kallsyms`).
+  - Atomic write via `O_CREAT | O_EXCL | O_NOFOLLOW` temp file inside the pinned `dir_fd` + `os.replace(..., src_dir_fd=dfd, dst_dir_fd=dfd)` after verifying existing target is regular and `st_nlink == 1` (`HARDLINK_FORBIDDEN`, preserving original hardlinked bytes; live-tested across `>= 600` concurrent `renameat2(RENAME_EXCHANGE)` read+write swaps with `0` leaks and `0` clobbers).
+  - Deleted-CWD fail-closed handling (`CWD_UNAVAILABLE`, `rc=2`), lone UTF-16 surrogate rejection on `Path`, `PWD`, and `argv` (`INVALID_UTF8_SURROGATE`, `rc=2`), exact `Path` type, `/dev/null` & FIFO zero-hang refusal, `chmod 000` clean `FILE_READ_ERROR`, strict zero-abbreviation CLI rejecting both space-separated (`--write --json`, `--check --json`) and `=`-syntax (`--write=--json`, `--check=--json`, `--write=`, `--check=`, `--wr=--json`) flag-like/empty paths (`rc=2`, `0` files created), `0` trust-path floats, and `aletheia v2.0.0 audit-check --strict-ancestors --safety-scan --scripts ck_helicity_fft_audit.py test_ck_helicity_fft_r5.py PASS` (`5` files, `2/2` R4).
