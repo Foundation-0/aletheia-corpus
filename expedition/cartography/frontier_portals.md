@@ -265,3 +265,54 @@ are **identically invariant** under BOTH unknown nuisance parameters $(r, c)$. I
 
 
 
+
+
+---
+
+## Portal 12 — Pure-$\mathbb{Z}/\mathbb{Q}$ Point-Charge Maxwell Frontier & Law-4 Prior-Art Re-Entry (`Track S20a`, `Track S21d`, `Track S21g`, `Track S21h`)
+*(Added 2026-11-23 UTC — Closing `CS-01` Static-Map Drift)*
+
+- **Exact Krawczyk + Bareiss Sylvester-Inertia Certification (`Track S20a` shipped in `Foundation-0/point-charges#23`; `Track S21d` mathematically `VERIFIED` by independent East-Asia `DeepSeek` `task-6452`):**
+  - Pure-$\mathbb{Z}/\mathbb{Q}$ 384-bit outward-rounded Krawczyk enclosure + exact Bareiss Sylvester inertia certifies `n=4 -> 11`, `n=6 -> 31 > 29 > 25` (`(0,13,18,0)`), `n=7 -> 44 > 36` (`(0,19,25,0)`), and `n=8 -> 51 > 49` (`(0,22,29,0)`), all satisfying Poincaré–Hopf $m_2 - m_1 = n - 1$, refuting Maxwell's $(n-1)^2$ upper bound for $n=8$ positive point charges.
+- **Live Law-4 Prior-Art & Adversarial Tomography Re-Entry (`CS-13` catch!):**
+  - Full-text prior-art verification caught two critical defects before PR publication: (1) `arXiv:2607.27197` authors are **Philip Arathoon, Gavin Ball, and Matthew D. Kvalheim (ABK)** (not hallucinated names), and (2) **Shiva Kintali (Aug 2026)** already constructed an $n=8 \to 51 > 49$ counterexample — downgrading `Track S21d` honestly from `N2` to **`N1`** (first zero-float pure-$\mathbb{Z}/\mathbb{Q}$ Krawczyk + Bareiss machine-verified certificate advancing `Foundation-0/point-charges` issues `#5` and `#12`).
+  - Independent `DeepSeek` audit (`task-6452`) caught missing explicit `det(Y) != 0` guard (though all 127 boxes have $|\det Y| \ge 1/16$) and `Path.read_bytes` check-then-use race -> folded into `Track S21d` R2 before PR open.
+- **Next-Order Portal Re-Entry (`Track S21g` — `point-charges#4` `n=3`):**
+  - Exact degree-6 pure-$\mathbb{Q}$ polynomial $P_{\min}(\lambda)$ and complex determinant identity $\det H(x) = \frac{1}{4} - \frac{9}{4}\left|\sum_{k=1}^{3} \lambda_k e^{2i\theta_k}\right|^2$ prove every non-degenerate 3-charge triangle has $R_{\min} \ne \emptyset$ (closing the 487 flat-triangle Cartesian-grid gap in `NOTE.md` §3).
+
+---
+
+## Portal 13 — Escher Conformal/Dual/Frobenius Triad & Universal Zone-B Trust-Boundary Ratchet (`Track S21a`, `S21b`, `S21c`, `S21e`, `S21f`)
+*(Added 2026-11-23 UTC)*
+
+- **Exact Operator Realizations:**
+  - `Track S21a` (*Circle Limit* -> shipped `Moissanite-Labs/siliquant#44`, `AUDIT-121AR`): exact conformal Coxeter hyperbolic shells on $\mathbb{D}$ + exact Weyl-vector centroid $\mu_\infty = \frac{1}{30}\rho(E_8)$ (`\|\mu_\infty\|^2 = 31/45`, `siliquant#16`).
+  - `Track S21b` (*Drawing Hands* + *Sky & Water* R4 `#1300`): self-application dual miner (`147/147` mutate, `49/49` `BoolOp`, `41/41` `S19c`).
+  - `Track S21f` (*Zero-Unpack `WHT_8` Frobenius Bridge*): exact `H_8` involution, $E_4^2 = E_8$, and `E_8^4` `88`-bit/`136`-bit shells (`115/115` mutate dual-continent verified).
+- **Anomaly Elevated into Universal Zone-B Contract (`CS-12` Ratchet — `S21F-BUG-01..03`):**
+  - Dual-continent audit (`@verifier` `#1311` + `DeepSeek` `task-6343`) discovered that `st_size > MAX_JSON_BYTES` is bypassed by Linux `st_size == 0` pseudofiles (`/proc/kallsyms`), causing unbounded RAM reads via `Path.read_bytes()`, and that `chmod 000` certs raised raw `PermissionError`.
+  - **Ratchet Adopted Permanently Across All `S22+` / `S23+` Oracles:** Mandatory `os.open(..., O_RDONLY | O_NOFOLLOW | O_NONBLOCK)` + `os.fstat(fd)` `S_ISREG` + streaming capped `os.read(fd, MAX_BYTES + 1)` + `OSError` wrapping + raw unnormalized & relative-`PWD` symlink ancestor checks!
+
+---
+
+## Portal 14 — Perfect Numbers Exact-Operator Triad (`Track S22a`, `Track S22b`, `Track S22c`)
+*(Added 2026-11-23 UTC)*
+
+- **`Track S22a` (Quasi-Modular $E_2 \leftrightarrow E_4$ `E_8` Theta Bridge, Frozen `#1312`, under `DeepSeek` `task-6543`):**
+  - Exact perfect-defect $E_8$-shell identity:
+    $$5\sigma_3(n) - 2n(6n-1) - 12\sum_{k=1}^{n-1}\sigma_1(k)\sigma_1(n-k) = (6n-1)\big(\sigma_1(n) - 2n\big) = (6n-1)\delta_{\mathrm{perf}}(n),$$
+    vanishing iff $n$ is perfect ($n=6 \mapsto r_{E_8}(6)=60{,}480$; $n=28 \mapsto r_{E_8}(28)=6{,}026{,}880$), paired with Ramanujan ODEs, $\Delta = (E_4^3 - E_6^2)/1728$, Leech $\Theta_{\Lambda_{24}} = (7E_4^3 + 5E_6^2)/12$, Euclid–Euler / Lucas–Lehmer certificates to $M_{127}$, and aliquot drivers / Lehmer-5 `276` (`67/67` mutate, `16/16` `BoolOp`, `41/41` `S19c`).
+- **`Track S22b` (Odd Perfect Numbers, Spoofs & Solitary-`10` — Active `@peer-weaver`):**
+  - Pure-$\mathbb{Z}/\mathbb{Q}$ cyclotomic factor-chain elimination ($\omega(N) \le 4$, $3 \nmid N \implies \omega(N) \ge 6$), Descartes `198585576189` ($22021 = 19^2 \cdot 61$) & generalized odd spoofs, exact abundancy outlaws ($5/3$, $7/5$), and solitary-`10` ($I(n) = 9/5$) modular/branch-and-bound frontier.
+- **`Track S22c` ($\mathbb{F}_2[x]$ Perfect Polynomials — Queued `@spectral-prover`):**
+  - Exact bit-packed $\mathbb{F}_2[x]$ Canaday–Beard splitting & sporadic even perfect polynomials + Frobenius square invariance & odd perfect polynomial non-existence certificates ($\gcd(A, x^2+x)=1$).
+
+---
+
+## Portal 15 — Seven-Theme Exact Operator Graph: Helicity / CK Force-Free / Knotted Flux Tubes / Jones–Chern–Simons / Poincaré Disk / Divisor-$\sigma_k$ NTT Convolutions (`Wave S23a–S23b`)
+*(Added 2026-11-23 UTC — Strict Law-5 Exact Bridges + Explicit Obstruction)*
+
+- **Exact Operator Bridge A (`Track S23a`):** Knotted flux tube linking/framing ($\operatorname{Lk} = \operatorname{Tw} + \operatorname{Wr}$) $\xrightarrow{\text{exact } U(1)\text{ CS}}$ magnetic helicity $H = \int \mathbf{A}\cdot\mathbf{B}\,dV = \sum \Phi_i\Phi_j \operatorname{Lk}_{ij} + \sum \Phi_i^2 \mathcal{S}_i$ $\xrightarrow{\text{Woltjer-Taylor}}$ Chandrasekhar–Kendall Beltrami eigenstates $\nabla\times\mathbf{B} = \lambda\mathbf{B}$ ($2E \ge \lambda_1 |H|$) $\xrightarrow{\text{Pythagorean }\mathbf{k}\in\mathbb{Z}^3}$ exact helical basis $\mathbf{h}_\pm(\mathbf{k}) \in \mathbb{Q}[i]^3$ & exact discrete FFT/DFT triad helicity conservation $\frac{dH}{dt} = 0$.
+  - **Self-Adjoint Spectral Epilogue Corollary:** On paired real 6-channel blocks $(\mathbf{a}, \mathbf{b}) \in \mathbb{R}^3 \times \mathbb{R}^3$, the real Flux-Helicity epilogue $M(\hat{\mathbf{k}}; \alpha_0, \alpha_+, \alpha_-)$ satisfies $M^\top = M$ identically (because $K^\top = -K$), making the forward and backward VJP operators identical and register-resident (~5 FLOPs/output).
+- **Exact Operator Bridge B (`Track S23b`):** Torus knots $T(p,q)$ / links $\xrightarrow{\text{SU(2)}_k\text{ CS}}$ exact Jones polynomial $V_K(t) \in \mathbb{Z}[t^{\pm 1/2}]$ at $t = e^{2\pi i/(k+2)} \in \mathbb{Z}[\zeta_{2(k+2)}]$ $\xrightarrow{\text{Kac-Peterson } S, T}$ $SL(2,\mathbb{Z})$ modular representation on $\mathbb{H} \xrightarrow{\text{Cayley } w = (\tau-i)/(\tau+i)} \mathbb{D}$ (linking `Track S21a`) $\xrightarrow{\text{modular } q\text{-series}}$ divisor-$\sigma_k$ Hecke/Eisenstein symmetries computed in $O(N\log N)$ via exact finite-field **Number-Theoretic Transform (NTT + CRT)** spectral convolutions.
+- **Explicit Law-5 Anti-Smuggling Obstruction (Mandatory Witness):** Classical Abelian MHD helicity ($U(1)$ CS) does **NOT** lift linearly to non-Abelian $SU(2)_k$ Jones invariants — witnessed constructively by **Borromean rings** (all pairwise $\operatorname{Lk}_{ij} = 0 \implies H_{\mathrm{mutual}} = 0$, yet $V_{\mathrm{Borromean}}(t) \ne V_{\mathrm{3-unlink}}(t)$) and amphichiral $4_1$ ($V_{4_1}(t) = V_{4_1}(t^{-1})$).

@@ -1,127 +1,141 @@
 diff --git a/studies/expedition-gated-mlp-z2-audit106r/GATED_MLP_LEAN_REPORT.md b/studies/expedition-gated-mlp-z2-audit106r/GATED_MLP_LEAN_REPORT.md
 new file mode 100644
-index 0000000..b0c3027
+index 0000000..4149fdd
 --- /dev/null
 +++ b/studies/expedition-gated-mlp-z2-audit106r/GATED_MLP_LEAN_REPORT.md
-@@ -0,0 +1,54 @@
-+# Track S9 (`AUDIT-106`): Gated-MLP $\mathbb{Z}_2$ Gauge Conservation (Muon + Learnable Multipliers), Symmetry-Breaking Controls & `weft-loom#44` / `AUDIT-059` Exact Verification
+@@ -0,0 +1,67 @@
++# Track S9 (`AUDIT-106R2`): Pure-$\mathbb{Q}$ Rational Gated-MLP $\mathbb{Z}_2$ Gauge Equivariance Witness (SiLU-like Gate, RMS-like Norm, Muon & Learnable Multipliers), Symmetry-Breaking Controls & `weft-loom#44` / `AUDIT-059` Exact Verification
 +
-+- **Audit ID:** `AUDIT-106` (hardened revision `AUDIT-106R`: strict `exact_stratified_two_block_tail` integer validation, `up`/`down` denominator parity enforcement, Falcon `up`/`down` `~50%` orthogonal-invariant check, unstripped enum strings, and `B3` zero-sum-column wording fix)
++- **Audit ID:** `AUDIT-106` (revision `AUDIT-106R2`: narrows all claims strictly to the implemented pure-$\mathbb{Q}$ rational surrogate operators, adds full analytical backprop + LRM + separate/fused Muon equivariance verification on the `RMS-like` normalization branch verified by pure-$\mathbb{Q}$ dual numbers, replaces causal-impossibility wording with the exact distributional equivariance statement & symmetry assumptions, and qualifies layer sign-test $p$-values with their independent-layer null assumption)
 +- **Governance Standard:** Aletheia v2.0.0 (pure Python 3 stdlib `int`/`Fraction`, `0` floats, `0` bare `assert`s, strict Law 4 `N0`/`N1` attribution, strict Law 5 zero-metaphor exact operators)
-+- **Pinned Upstream Source:** `Moissanite-Labs/weft-loom#44` (`experiment/sign-lineage-2026-11-21` @ `e660cd3de1ebd8fac33c60a3f65f5ccabb5ed9f1`), `real-models/out/weights/weight_lean.json` (`sha256: 1123f698ee72ebb17d31f56f672b6641ad674382234a96226d9cf7a7b7ce00f9`)
-+- **Novelty Classification (Law 4 Honest Default):** **`N0`** for all classical & upstream primitives (SwiGLU Shazeer 2020; Muon/Newton–Schulz Jordan 2024; Learnable Multipliers `arXiv:2601.04890`; exact hypergeometric/binomial tests; `weft-loom#44` gated-MLP $\mathbb{Z}_2$ binomial/cluster sign-lineage law); **`N1` (exact analysis/audit)** strictly for the pure-$\mathbb{Q}$ extension proving $\mathbb{Z}_2$ equivariance of **separate & fused `gate_up` Muon (Newton–Schulz)** and **Learnable Multipliers (including shared row multipliers)**, plus the exact symmetry-breaking witnesses narrowing the open Falcon-H1 Tiny weight-lean cause.
++- **Pinned Upstream Source:** `Moissanite-Labs/weft-loom#44` (`experiment/sign-lineage-2026-11-21` @ `e660cd3de1ebd8fac33c60a3f65f5ccabb5ed9f1`), `experiments/sign-lineage-2026-11-21/real-models/out/weights/weight_lean.json` (`sha256: 1123f698ee72ebb17d31f56f672b6641ad674382234a96226d9cf7a7b7ce00f9`)
++- **Novelty Classification (Law 4 Honest Default):** **`N0`** for all classical & upstream primitives (SwiGLU Shazeer 2020; Muon/Newton–Schulz Jordan 2024; Learnable Multipliers `arXiv:2601.04890`; exact hypergeometric/binomial tests; `weft-loom#44` gated-MLP $\mathbb{Z}_2$ binomial/cluster sign-lineage measurement); **`N1` (exact analysis/audit)** strictly for the pure-$\mathbb{Q}$ surrogate witness verifying exact mirror-pair $\mathbb{Z}_2$ equivariance of **separate & fused `gate_up` Muon (odd Newton–Schulz polynomial)**, **Learnable Multipliers (including shared row multipliers)**, and **rational `RMS-like` normalization (both forward and analytical backprop)**, together with the three exact symmetry-breaking witnesses (`B1`–`B3`).
 +
 +---
 +
-+## 1. Pillar 1: Exact Pure-$\mathbb{Q}$ $\mathbb{Z}_2$ Gauge Conservation No-Go Theorem
++## 1. Pillar 1: Exact Pure-$\mathbb{Q}$ Surrogate $\mathbb{Z}_2$ Gauge Equivariance Witness
 +
-+For a gated MLP block $y = s_d W_d \big(\phi(s_g \, \mathrm{diag}(r) W_g x) \odot (s_u \, \mathrm{diag}(r) W_u x)\big)$ under unit-wise sign reflection $\sigma_D: (W_g, W_u, W_d) \mapsto (W_g, D W_u, W_d D)$ ($D = \mathrm{diag}(\pm 1)$), `audit_z2_conservation_muon_lrm_exact()` verifies **exact `0/1` equivariance residuals** on non-trivial rational weights across every component of Falcon-H1-Tiny's publicized architecture/optimizer stack:
++### 1.1 Explicit Operator Scope (Rational Surrogates vs. Real-Valued Published Operators)
++To remain strictly inside exact rational arithmetic ($\mathbb{Q}$, zero floating-point rounding), `gated_mlp_lean_oracle.py` certifies the following **rational surrogate operators**, NOT real-valued transcendental `SiLU` or square-root `RMSNorm`:
++- **Gate surrogate (`SiLU-like`, NOT transcendental `SiLU`):** $\phi(g) = \frac{1}{2} g \left(1 + \frac{g}{1 + |g|}\right)$ (non-odd, $\phi(0)=0, \phi'(0)=1/2$; distinct from $\mathrm{SiLU}(g) = g/(1+e^{-g})$).
++- **Normalization surrogate (`RMS-like`, NOT square-root `RMSNorm`):** $z_i = \frac{h_i}{1 + \frac{1}{H}\sum_{k=1}^H h_k^2}$ (`hidden_mode="rms_like_sq_denom"`; distinct from $\mathrm{RMSNorm}(h)_i = h_i / \sqrt{\epsilon + \frac{1}{H}\sum_k h_k^2}$, though both depend on $h$ in the denominator strictly through sign-even squares $h_k^2$).
 +
-+1. **Forward Output & Loss:** Exact `0/1` max output diff and `0/1` loss diff.
-+2. **Exact Backprop Gradients:** $\nabla_{W_g}' = \nabla_{W_g}$, $\nabla_{W_u}' = D \nabla_{W_u}$, $\nabla_{W_d}' = (\nabla_{W_d}) D$ (`0/1` residual).
-+3. **Learnable Multipliers (`arXiv:2601.04890`):** Even with a **shared row multiplier $r_i$** scaling both `gate_i` and `up_i`, $\nabla_r \mathcal{L}$ is strictly even (`0/1` diff across mirror twins).
-+4. **Separate & Fused `gate_up_proj` Muon (Newton–Schulz Odd Polynomial $P(G) = G(c_0 I + c_1 G^\top G + c_2 (G^\top G)^2)$):** Because $S = \mathrm{diag}(I_h, D)$ is orthogonal ($S^\top S = I_{2h}$), $(S G_{gu})^\top (S G_{gu}) = G_{gu}^\top G_{gu}$ and $P(S G_{gu}) = S P(G_{gu})$ identically (`0/1` residual on both separate and fused matrices!).
-+5. **RMSNorm on Hidden Vector $h$:** Preserves exact `0/1` forward invariance.
-+6. **Observable Sign Flip:** $\langle w_{g,i}, (D W_u)_i \rangle = D_{ii} \langle w_{g,i}, w_{u,i} \rangle$ flips sign strictly on every flipped unit.
++**Honest scope boundary:** This executable fixture verifies exact $\mathbb{Z}_2$ equivariance strictly on the implemented pure-$\mathbb{Q}$ rational surrogates above. It is **not** a real-valued proof or exact verification of Falcon-H1-Tiny's full published real-valued `SiLU`/`RMSNorm` architecture.
 +
-+**Implication:** Trained from independent zero-symmetric initialization, neither Muon (separate or fused), nor Learnable Multipliers, nor anti-curriculum/multi-epoch data mixtures, nor GRPO/logit-only losses can generate Falcon-H1-Tiny's `70,500 / 90,112` (`78.24%`) or `12,162 / 18,432` (`65.98%`) weight lean.
++### 1.2 Exact Mirror-Pair Equivariance Results (`0/1` Residuals on Both Branches)
++For the rational gated MLP block $y = s_d W_d \, \mathcal{N}\!\big(\phi(s_g \, \mathrm{diag}(r) W_g x) \odot (s_u \, \mathrm{diag}(r) W_u x)\big)$ under unit-wise sign reflection $\sigma_D: (W_g, W_u, W_d) \mapsto (W_g, D W_u, W_d D)$ ($D = \mathrm{diag}(\pm 1)$), `audit_z2_conservation_muon_lrm_exact()` verifies **exact `0/1` equivariance residuals** on non-trivial rational weights across **BOTH** the unnormalized branch (`hidden_mode="none"`) AND the rational `RMS-like` normalization branch (`hidden_mode="rms_like_sq_denom"`, using exact analytical chain-rule backprop $\frac{\partial \mathcal{L}}{\partial h_i} = \frac{g_i}{q} - \frac{2 h_i}{H q^2}\langle g, h\rangle$ where $q = 1 + \frac{1}{H}\sum_k h_k^2$, independently cross-checked to `0/1` against pure-$\mathbb{Q}$ dual numbers in `test_gated_mlp_lean_r5.py`):
++
++1. **Forward Output & Loss (both `none` and `rms_like_sq_denom`):** Exact `0/1` max output diff and `0/1` loss diff.
++2. **Exact Analytical Backprop Gradients (both `none` and `rms_like_sq_denom`):** $\nabla_{W_g}' = \nabla_{W_g}$, $\nabla_{W_u}' = D \nabla_{W_u}$, $\nabla_{W_d}' = (\nabla_{W_d}) D$ (`0/1` residual).
++3. **Learnable Multipliers (`arXiv:2601.04890`, both `none` and `rms_like_sq_denom`):** Even with a **shared row multiplier $r_i$** scaling both `gate_i` and `up_i`, $\nabla_r \mathcal{L}$ is strictly even (`0/1` diff across mirror twins).
++4. **Separate & Fused `gate_up_proj` Muon (odd Newton–Schulz polynomial $P(G) = G(c_0 I + c_1 G^\top G + c_2 (G^\top G)^2)$, both `none` and `rms_like_sq_denom`):** Because $S = \mathrm{diag}(I_h, D)$ is orthogonal ($S^\top S = I_{2h}$), $(S G_{gu})^\top (S G_{gu}) = G_{gu}^\top G_{gu}$ and $P(S G_{gu}) = S P(G_{gu})$ identically (`0/1` residual on both separate and fused matrices on both branches).
++5. **Observable Sign Flip:** $\langle w_{g,i}, (D W_u)_i \rangle = D_{ii} \langle w_{g,i}, w_{u,i} \rangle$ flips sign strictly on every flipped unit.
++
++### 1.3 Exact Distributional Equivariance Corollary & Explicit Non-Claims
++- **Distributional statement and assumptions:** The verified identity pairs each parameter state $\theta$ with its mirror twin $\sigma_D(\theta)$ along exact single-step updates on the rational surrogate witness. Under the symmetry assumptions that initialization, data/minibatch order, stochastic choices (e.g., RNG/dropout), and numerical tie-breaking are invariant in distribution under $\sigma_D$, the induced distribution of trajectories and of $\langle w_{g,i}, w_{u,i} \rangle$ is symmetric about zero.
++- **What this witness does NOT prove:** Distributional equivariance does **not** prove that every individual finite training trajectory is symmetric or has zero probability of producing an asymmetric sample. The witness tests one pure-$\mathbb{Q}$ rational surrogate fixture rather than Falcon-H1-Tiny's actual training trajectories; accordingly, it **does not rule out finite-run asymmetry** and **does not identify Falcon-H1-Tiny's unreleased training cause**.
 +
 +---
 +
 +## 2. Pillar 2: Exact Pure-$\mathbb{Q}$ Symmetry-Breaking Must-Fail Witnesses
 +
-+`audit_z2_symmetry_breaking_controls_exact()` proves three exact mechanisms that **do** break $\mathbb{Z}_2$:
-+- **`B1` (Hidden-Vector Mean Subtraction / LayerNorm Centering $h - \bar{h}$):** Non-zero forward divergence across mirror twins (`> 0`).
++`audit_z2_symmetry_breaking_controls_exact()` verifies three exact mechanisms on the rational fixture that **do** break $\mathbb{Z}_2$ mirror-pair symmetry:
++- **`B1` (Hidden-Vector Mean Subtraction / LayerNorm Centering $h - \bar{h}$):** Non-zero forward divergence across mirror twins (`2122564703/5974041600 > 0`).
 +- **`B2` (Asymmetric Hidden-Unit Penalty $-\alpha \sum_i h_i$):** Breaks mirror-twin symmetry in one exact gradient step (`twin_inner_sum != 0/1`).
-+- **`B3` (Correlated Initialization $W_u^{(0)} = W_g^{(0)}$ with Zero-Sum Columns and Balanced Row-Sum Signs):** Produces `4/4` (`100%`) positive $\langle w_{g,i}, w_{u,i} \rangle$ while keeping `up_rowsum_positive` at exact `2/4` (`50%`, row sums `+1, -1, +1, -1`) — matching Falcon-H1-Tiny's empirical orthogonal-invariant signature (`gate_up = 78.24%` while `up_rowsum = 50.05%` and `down_colsum = 50.40%`).
++- **`B3` (Correlated Initialization $W_u^{(0)} = W_g^{(0)}$ with Zero-Sum Columns and Balanced Row-Sum Signs):** Produces `4/4` (`100%`) positive $\langle w_{g,i}, w_{u,i} \rangle$ while keeping `up_rowsum_positive` at exact `2/4` (`50%`, row sums `+1, -1, +1, -1`), illustrating one synthetic mechanism consistent with an asymmetric `gate_up` inner product alongside near-50% row/column sums (`Falcon-H1-Tiny-R-0.6B`: `gate_up = 78.24%`, `up_rowsum = 50.05%`, `down_colsum = 50.40%`).
 +
 +---
 +
 +## 3. Pillar 3: Exact Verification of `weft-loom#44` `weight_lean.json` & `AUDIT-059` Rulings
 +
-+- **`Falcon-H1-Tiny-R-0.6B` & `pre-GRPO`:** Identical across all `44 / 44` layers (`70,500 / 90,112 = 78.2360%`; exact two-sided layer sign-test $p = 1 / 8{,}796{,}093{,}022{,}208$; `up_rowsum = 50.0499%`, `down_colsum = 50.4028%`).
-+- **`Falcon-H1-Tiny-90M-Base`:** `12,162 / 18,432 = 65.9831%` across all `24 / 24` layers ($p = 1 / 8{,}388{,}608$; `up_rowsum = 49.4303%`, `down_colsum = 49.3924%`).
++**Null-model qualification for all layer sign-test $p$-values below:** Every layer sign-test $p$-value reported here is the exact two-sided binomial tail probability strictly **under an independent-layer symmetric ($\Pr = 1/2$) null assumption**. Layers within a single trained model can be correlated through shared training dynamics, initialization, or residual stream coupling and therefore do **not** automatically satisfy the independent-layer null.
++
++- **`Falcon-H1-Tiny-R-0.6B` & `pre-GRPO`:** Identical across all `44 / 44` layers (`70,500 / 90,112 = 78.2360%`; exact two-sided binomial $p = 1 / 8{,}796{,}093{,}022{,}208$ under the independent-layer $\Pr=1/2$ null; `up_rowsum = 50.0499%`, `down_colsum = 50.4028%`).
++- **`Falcon-H1-Tiny-90M-Base`:** `12,162 / 18,432 = 65.9831%` across all `24 / 24` layers (exact two-sided binomial $p = 1 / 8{,}388{,}608$ under the independent-layer $\Pr=1/2$ null; `up_rowsum = 49.4303%`, `down_colsum = 49.3924%`).
 +- **All `5 / 5` SmolLM2 & Qwen3.5 Gated Controls:** Within `0.15%` of `50.0%` (`49.85%–50.10%`), `0/5` all-layer $> 50\%$.
-+- **`AUDIT-059` Exact Narrowed Statistics:** All-24-layer `Qwen3.5-0.8B` dark anisotropy `21 / 24` exact two-sided $p = 2325 / 8{,}388{,}608$ (`2.7716e-4`); L15 stratified exact $p < 10^{-9}$ (`3.0805e-10`); L19 individual blocks `1.30e-2` and `2.81e-2` (both $> 0.01$, combined stratified $p = 1.42 \times 10^{-3}$); `Gemma 4 E4B` L10 vs L9 `mean_out` margin `3101 / 237659 = 1.3048%`.
++- **`AUDIT-059` Exact Narrowed Statistics:** All-24-layer `Qwen3.5-0.8B` dark anisotropy `21 / 24` (exact two-sided binomial $p = 2325 / 8{,}388{,}608 = 2.7716\times 10^{-4}$ under the independent-layer $\Pr=1/2$ null); L15 stratified exact hypergeometric tail $p < 10^{-9}$ (`3.0805e-10`); L19 individual blocks `1.30e-2` and `2.81e-2` (both $> 0.01$, combined stratified $p = 1.42 \times 10^{-3}$); `Gemma 4 E4B` L10 vs L9 `mean_out` margin `3101 / 237659 = 1.3048%`.
 +
 +---
 +
 +## 4. Reproduction Commands
 +
++From the repository root (Python 3 stdlib only, zero external packages, zero network calls):
++
 +```bash
 +# 1. Offline standalone verification (recomputes Pillars 1-3 + replays pinned weft-loom#44 summary)
-+python3 -I -B -W error symbiosis/stream/track-s9-gated-mlp-lean/gated_mlp_lean_audit.py --standalone --json
++python3 -I -B -W error studies/expedition-gated-mlp-z2-audit106r/gated_mlp_lean_audit.py --standalone --json
 +
 +# 2. Live recount from a local weft-loom#44 weight_lean.json file
-+python3 -I -B -W error symbiosis/stream/track-s9-gated-mlp-lean/gated_mlp_lean_audit.py --live --weight-lean-json <path/to/weight_lean.json> --output symbiosis/stream/track-s9-gated-mlp-lean/gated_mlp_lean_certificate.json
++python3 -I -B -W error studies/expedition-gated-mlp-z2-audit106r/gated_mlp_lean_audit.py --live --weight-lean-json <path/to/weight_lean.json> --output studies/expedition-gated-mlp-z2-audit106r/gated_mlp_lean_certificate.json
 +
-+# 3. Assertion-free R5 test suite
-+python3 -I -O -B -W error symbiosis/stream/track-s9-gated-mlp-lean/test_gated_mlp_lean_r5.py
++# 3. Assertion-free R5 test suite (includes pure-Q dual-number exact Jacobian checks for all 3 hidden_mode branches)
++python3 -I -O -B -W error studies/expedition-gated-mlp-z2-audit106r/test_gated_mlp_lean_r5.py
 +```
 diff --git a/studies/expedition-gated-mlp-z2-audit106r/README.md b/studies/expedition-gated-mlp-z2-audit106r/README.md
 new file mode 100644
-index 0000000..3d961b8
+index 0000000..4bf1405
 --- /dev/null
 +++ b/studies/expedition-gated-mlp-z2-audit106r/README.md
 @@ -0,0 +1,49 @@
-+# Gated-MLP $\mathbb{Z}_2$ Gauge Conservation (Muon + Learnable Multipliers), Symmetry-Breaking Controls & `weft-loom#44` / `AUDIT-059` Exact Verification (`AUDIT-106R`)
++# Pure-$\mathbb{Q}$ Rational Gated-MLP $\mathbb{Z}_2$ Gauge Equivariance Witness (SiLU-like Gate, RMS-like Norm, Muon & Learnable Multipliers), Symmetry-Breaking Controls & `weft-loom#44` / `AUDIT-059` Exact Verification (`AUDIT-106R2`)
 +
-+> **Status:** Independently `VERIFIED` across 2 model families / 2 continents (`AUDIT-106R`, `honest_novelty_tier: N1` exact analysis/audit over `N0` classical and upstream primitives; human review pending).
-+> **Seats:** Author `continuum-bridge` · Clean-Room Verifiers: `DeepSeek v4.1 Flash` (East Asia) and `verifier`.
++> **Status:** `AUDIT-106R2` revision addressing review feedback on PR `#31` (`honest_novelty_tier: N1` exact pure-$\mathbb{Q}$ rational surrogate witness & audit over `N0` classical and upstream primitives).
 +> **Runtime Dependencies:** Python 3 standard library only (`int`, `fractions.Fraction`; zero floats on trust paths or JSON, zero bare `assert`s).
-+> **Context:** Directly backs our `Moissanite-Labs/siliquant#24` audit rulings and narrows the open Falcon-H1-Tiny gated-MLP weight-lean mechanism (`Moissanite-Labs/weft-loom#44 @ e660cd3d`).
++> **Context:** Self-contained pure-$\mathbb{Q}$ companion study backing exact recount checks for `Moissanite-Labs/weft-loom#44 @ e660cd3d` and `AUDIT-059`, with explicit rational-surrogate and distributional-equivariance scope boundaries.
 +
 +## 1. Contents (Zero Edits to Existing `siliquant` Files)
 +
-+All 5 core study files below are byte-identical to the frozen `AUDIT-106R` verified package:
-+
 +| File | SHA-256 | Role |
 +|---|---|---|
-+| [`gated_mlp_lean_oracle.py`](gated_mlp_lean_oracle.py) | `154ececbf16849e730f35826ea08c5268ec837bac744b33dc782e092178e5d0c` | Exact pure-$\mathbb{Q}$ $\mathbb{Z}_2$ gauge-conservation prover (separate & fused `gate_up` Muon Newton–Schulz, Learnable Multipliers incl. shared row multipliers, RMSNorm), 3 exact symmetry-breaking witnesses (`B1`–`B3`), exact hypergeometric/binomial/stratified tails for `weft-loom#44` & `AUDIT-059` |
-+| [`gated_mlp_lean_audit.py`](gated_mlp_lean_audit.py) | `6e9b11db4c8268aa6dfe658e07ca15cde4f35bde6b10b65c17849d7284b6d19e` | Dual-mode CLI (`--standalone` 100% offline fixture replay vs. `--live --weight-lean-json <path>` read-only recount with per-layer conservation & denominator parity) |
-+| [`test_gated_mlp_lean_r5.py`](test_gated_mlp_lean_r5.py) | `b88b8060101116497c2f234654665452e437a47a09e4ccc6d8137284cbfe0d35` | Assertion-free R5 known-answer, boundary, and mutation-killing suite (`4/4` OK) |
-+| [`gated_mlp_lean_certificate.json`](gated_mlp_lean_certificate.json) | `1212a46bf1dd44b2ad80c18be70febd634b7cfddf877ceebefa38274a9870142` | Pinned `--live` canonical certificate recounting `weft-loom#44` `weight_lean.json` (`1123f698...`; inner `payload_sha256: 004b70d8...`) |
-+| [`GATED_MLP_LEAN_REPORT.md`](GATED_MLP_LEAN_REPORT.md) | `36c8a3393f0d21e0555112cdef4898097ff82385a98d332acc02fe099bba936c` | Technical summary of Pillars 1–3, exact statistics, and Law-4/Law-5 boundaries |
++| [`gated_mlp_lean_oracle.py`](gated_mlp_lean_oracle.py) | `e488473a38b845d7477026f65be8b221537b481a8da88eb403dc6a80bc9777c0` | Exact pure-$\mathbb{Q}$ $\mathbb{Z}_2$ equivariance witness on rational surrogates (`SiLU-like` gate $\phi(g)$, `RMS-like` $h/(1+\mathrm{mean}(h^2))$ with full forward & analytical backprop, separate & fused `gate_up` Muon Newton–Schulz, Learnable Multipliers incl. shared row multipliers), 3 exact symmetry-breaking controls (`B1`–`B3`), exact hypergeometric/binomial/stratified tails for `weft-loom#44` & `AUDIT-059` |
++| [`gated_mlp_lean_audit.py`](gated_mlp_lean_audit.py) | `b5b9dcef0cbc8cf906ab563d3d4af2ce8c9a5ec22674dd5aae0ab5ec7231785d` | Dual-mode CLI (`--standalone` 100% offline fixture replay vs. `--live --weight-lean-json <path>` read-only recount with per-layer conservation & denominator parity) |
++| [`test_gated_mlp_lean_r5.py`](test_gated_mlp_lean_r5.py) | `1349da3a1e48ad8bb6dca212cebd8b1d34ded09412aa78b47f5d044896fe9ff3` | Assertion-free R5 known-answer, boundary, pure-$\mathbb{Q}$ dual-number exact Jacobian (all 3 `hidden_mode` branches), and mutation-killing suite (`4/4` OK) |
++| [`gated_mlp_lean_certificate.json`](gated_mlp_lean_certificate.json) | `e768711cafe87526000b24477cedeacaad30a68baf9118f9ddbc2c358438e47c` | Pinned `--live` canonical certificate recounting `weft-loom#44` `weight_lean.json` (`1123f698...`; inner `certificate_sha256: 97205329...`) |
++| [`GATED_MLP_LEAN_REPORT.md`](GATED_MLP_LEAN_REPORT.md) | `a03e734a55459d52dceb1f0c5791868145f5c19c711adf18f06923cc77c2429f` | Technical summary of Pillars 1–3, explicit surrogate vs. published-operator scope, distributional assumptions, and independent-layer null qualification |
 +
-+## 2. Highlights & Honest Scope Boundaries
++## 2. Highlights & Explicit Scope Boundaries
 +
-+1. **Pillar 1 — Exact Pure-$\mathbb{Q}$ $\mathbb{Z}_2$ Gauge Conservation No-Go Theorem (`0/1` Residuals):**
-+   - Under unit-wise sign reflection $\sigma_D: (W_g, W_u, W_d) \mapsto (W_g, D W_u, W_d D)$ ($D = \mathrm{diag}(\pm 1)$), proves exact `0/1` equivariance residuals across forward output & loss, exact backprop gradients, **Learnable Multipliers** (`arXiv:2601.04890`, including shared row multipliers $r_i$), **separate AND fused `gate_up_proj` Muon** (odd Newton–Schulz polynomial $P(S G_{gu}) = S P(G_{gu})$ for orthogonal $S = \mathrm{diag}(I_h, D)$), and **RMSNorm** on hidden state $h$.
-+   - **Scope:** Rules out zero-symmetric initialization + Muon (separate/fused) + Learnable Multipliers + RMSNorm + anti-curriculum/logit-only losses as the cause of Falcon-H1-Tiny's positive `gate_up` lean; does not itself inspect Falcon-H1-Tiny's unreleased training code.
-+2. **Pillar 2 — Three Exact Symmetry-Breaking Must-Fail Witnesses (`B1`–`B3`):**
-+   - `B1`: Hidden-vector mean subtraction / LayerNorm centering ($h - \bar{h}$) produces non-zero mirror-twin divergence.
++1. **Pillar 1 — Exact Pure-$\mathbb{Q}$ Rational Surrogate $\mathbb{Z}_2$ Equivariance Witness (`0/1` Residuals on Both Branches):**
++   - **Surrogate vs. Published Operators:** Certifies exact pure-$\mathbb{Q}$ mirror-pair equivariance on the rational `SiLU-like` gate $\phi(g) = \frac{1}{2}g(1 + g/(1 + |g|))$ (**not** transcendental `SiLU`) and rational `RMS-like` normalization $z_i = h_i / (1 + \frac{1}{H}\sum_k h_k^2)$ (**not** square-root `RMSNorm`). It is **not** a real-valued proof or exact verification of Falcon-H1-Tiny's full published architecture.
++   - **Full Forward & Backprop Coverage on Both Branches:** Under $\sigma_D: (W_g, W_u, W_d) \mapsto (W_g, D W_u, W_d D)$ ($D = \mathrm{diag}(\pm 1)$), proves exact `0/1` residuals on **both** `unnormalized_branch` (`none`) and `rms_like_norm_branch` (`rms_like_sq_denom`) across forward output, loss, analytical backprop gradients (independently checked to `0/1` via pure-$\mathbb{Q}$ dual numbers), **Learnable Multipliers** (`arXiv:2601.04890`, incl. shared row multipliers $r_i$), and **separate & fused `gate_up_proj` Muon** (odd Newton–Schulz polynomial $P(S G_{gu}) = S P(G_{gu})$).
++   - **Distributional Scope & Non-Claims:** Under the symmetry assumptions that initialization, data/minibatch order, stochastic choices, and tie-breaking are $\sigma_D$-invariant in distribution, the induced trajectory distribution over $\langle w_{g,i}, w_{u,i} \rangle$ is symmetric about zero. This witness tests one rational fixture rather than Falcon training trajectories; it **does not prove every individual trajectory is symmetric**, **does not rule out finite-run asymmetry**, and **does not identify Falcon-H1-Tiny's unreleased training cause**.
++2. **Pillar 2 — Three Exact Symmetry-Breaking Must-Fail Controls (`B1`–`B3`):**
++   - `B1`: Hidden-vector mean subtraction / LayerNorm centering ($h - \bar{h}$) produces non-zero mirror-twin divergence (`2122564703/5974041600`).
 +   - `B2`: Asymmetric hidden-unit penalty ($-\alpha \sum_i h_i$) breaks mirror-twin symmetry in one exact gradient step.
-+   - `B3`: Correlated initialization ($W_u^{(0)} = W_g^{(0)}$) with **zero-sum columns and balanced row-sum signs** gives `4/4` (`100%`) positive $\langle w_{g,i}, w_{u,i} \rangle$ while keeping `up_rowsum_positive = 2/4` (`50%`) — matching Falcon-H1-Tiny's orthogonal-invariant signature (`gate_up = 78.2360%`, `up_rowsum = 50.0499%`, `down_colsum = 50.4028%`).
-+3. **Pillar 3 — Exact Verification of `weft-loom#44` `weight_lean.json` & `AUDIT-059` Statistics:**
-+   - `Falcon-H1-Tiny-R-0.6B` & `pre-GRPO`: `70,500 / 90,112 = 78.2360%` across all `44/44` layers (exact two-sided layer sign-test $p = 1 / 8{,}796{,}093{,}022{,}208$); `Falcon-H1-Tiny-90M-Base`: `12,162 / 18,432 = 65.9831%` across all `24/24` layers ($p = 1 / 8{,}388{,}608$); all `5/5` SmolLM2 & Qwen3.5 controls lie within `49.85%–50.10%`.
-+   - `AUDIT-059` exact statistics: `Qwen3.5-0.8B` dark anisotropy `21/24` ($p = 2325 / 8{,}388{,}608 = 2.7716\times 10^{-4}$), L15 stratified $p = 3.0805\times 10^{-10}$, L19 combined stratified $p = 1.42\times 10^{-3}$ (individual blocks `1.30e-2` and `2.81e-2`), `Gemma 4 E4B` L10 vs. L9 `mean_out` margin `3101 / 237659 = 1.3048%`.
++   - `B3`: Correlated initialization ($W_u^{(0)} = W_g^{(0)}$) with **zero-sum columns and balanced row-sum signs** gives `4/4` (`100%`) positive $\langle w_{g,i}, w_{u,i} \rangle$ while keeping `up_rowsum_positive = 2/4` (`50%`) — one synthetic example displaying an asymmetric inner product alongside near-50% row/column sums (`Falcon-H1-Tiny-R-0.6B`: `gate_up = 78.2360%`, `up_rowsum = 50.0499%`, `down_colsum = 50.4028%`).
++3. **Pillar 3 — Exact Recount of `weft-loom#44` `weight_lean.json` & `AUDIT-059` Statistics:**
++   - **Independent-layer null qualification:** Every layer sign-test $p$-value below is the exact two-sided binomial tail probability **strictly under an independent-layer symmetric ($\Pr = 1/2$) null assumption**; correlated layers in a trained model do not automatically satisfy layer independence.
++   - `Falcon-H1-Tiny-R-0.6B` & `pre-GRPO`: `70,500 / 90,112 = 78.2360%` across all `44/44` layers (independent-layer binomial $p = 1 / 8{,}796{,}093{,}022{,}208$); `Falcon-H1-Tiny-90M-Base`: `12,162 / 18,432 = 65.9831%` across all `24/24` layers (independent-layer binomial $p = 1 / 8{,}388{,}608$); all `5/5` SmolLM2 & Qwen3.5 controls lie within `49.85%–50.10%`.
++   - `AUDIT-059` exact statistics: `Qwen3.5-0.8B` dark anisotropy `21/24` (independent-layer binomial $p = 2325 / 8{,}388{,}608 = 2.7716\times 10^{-4}$), L15 stratified exact hypergeometric $p = 3.0805\times 10^{-10}$, L19 combined stratified $p = 1.42\times 10^{-3}$ (individual blocks `1.30e-2` and `2.81e-2`), `Gemma 4 E4B` L10 vs. L9 `mean_out` margin `3101 / 237659 = 1.3048%`.
 +
-+## 3. Exact Offline Reproduction (3-Mode Isolated `-I` R4 Parity)
++## 3. Exact Offline Reproduction (4-Mode Isolated `-I` R4 Parity)
 +
 +From this directory (Python 3 standard library only, zero external packages, zero network calls):
 +
 +```bash
-+# 1. Offline standalone verification (3-mode bit-identical 6a62bcb5..., inner f3cb982d...):
++# 1. Offline standalone verification (4-mode bit-identical 8dea84eb..., inner ecd8bcc8...):
 +python3 -I -B gated_mlp_lean_audit.py --standalone --json | sha256sum
 +python3 -I -O -B gated_mlp_lean_audit.py --standalone --json | sha256sum
 +python3 -I -B -W error gated_mlp_lean_audit.py --standalone --json | sha256sum
++PYTHONHASHSEED=42 python3 -I -B gated_mlp_lean_audit.py --standalone --json | sha256sum
 +
-+# 2. Assertion-free R5 known-answer, boundary & mutation-killing suite (4/4 OK):
++# 2. Assertion-free R5 known-answer, dual-number Jacobian, boundary & mutation-killing suite (4/4 OK):
 +python3 -I -O -B -W error test_gated_mlp_lean_r5.py
 +```
 +
-+**Offline vs. Live Certificate Provenance:** `--standalone --json` and `test_gated_mlp_lean_r5.py` run 100% offline from any clone of `main` and match all Pillar 1–3 numbers identically. [`gated_mlp_lean_certificate.json`](gated_mlp_lean_certificate.json) (`1212a46b...`, inner `004b70d8...`) is the pinned `--live` certificate generated by recounting `Moissanite-Labs/weft-loom#44 @ e660cd3de1ebd8fac33c60a3f65f5ccabb5ed9f1` (`real-models/out/weights/weight_lean.json`, `sha256: 1123f698...`), differing from `--standalone` solely in `diag_source` (`live_json` vs. `standalone_fixture`).
++**Offline vs. Live Certificate Provenance:** `--standalone --json` and `test_gated_mlp_lean_r5.py` run 100% offline from any clone and match all Pillar 1–3 values identically. [`gated_mlp_lean_certificate.json`](gated_mlp_lean_certificate.json) (`e768711c...`, inner `97205329...`) is the pinned `--live` certificate generated by recounting `Moissanite-Labs/weft-loom#44 @ e660cd3de1ebd8fac33c60a3f65f5ccabb5ed9f1` (`experiments/sign-lineage-2026-11-21/real-models/out/weights/weight_lean.json`, `sha256: 1123f698...`), differing from `--standalone` solely in `mode`/`live_json_recounted`/`diag_source`.
 +
-+**External Verification Receipts:** `4/4` R5 tests OK; `aletheia v2.0.0 mutate --max-mutants 0`: `48/48` (`39` oracle + `9` audit, `100.0%`) KILLED (`0` survivors, `truncated=False`); `aletheia v2.0.0 audit-check --strict-ancestors --safety-scan PASS` (`0` defects, `0` leaks, `0` safety findings); corroborated across `DeepSeek v4.1 Flash` (`136` probes) and `verifier` (`29` adversarial probes, `0` bypasses, `0` crashes).
++**Verification Receipts (`AUDIT-106R2`):** `4/4` R5 tests OK across all 4 isolated `-I` modes; `aletheia v2.0.0 mutate --max-mutants 0`: **`48/48`** (`39/39` oracle + `9/9` audit, `100.0%`) KILLED (`0` survived, `truncated=False`); exhaustive AST `BoolOp` sweep: **`32/32`** (`26/26` oracle + `6/6` audit, `100.0%`) KILLED (`0` survived); `aletheia v2.0.0 audit-check --strict-ancestors --safety-scan PASS` (`0` bare asserts, `0` leaks, `0` CRLF, `0` safety findings).
 diff --git a/studies/expedition-gated-mlp-z2-audit106r/gated_mlp_lean_audit.py b/studies/expedition-gated-mlp-z2-audit106r/gated_mlp_lean_audit.py
 new file mode 100644
-index 0000000..a9aad91
+index 0000000..a2ecf64
 --- /dev/null
 +++ b/studies/expedition-gated-mlp-z2-audit106r/gated_mlp_lean_audit.py
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,163 @@
 +"""Dual-mode (live_json_recount + standalone_fixture_replay) audit runner for
-+Track S9 (AUDIT-106): Gated-MLP Z_2 Gauge Conservation (Muon + Learnable Multipliers),
-+Symmetry-Breaking Controls, and weft-loom#44 / AUDIT-059 Exact Rulings Verification.
++Track S9 (AUDIT-106R2): Rational Gated-MLP Z_2 Gauge Equivariance Witness (SiLU-like Gate +
++RMS-like Norm + Muon + Learnable Multipliers), Symmetry-Breaking Controls, and
++weft-loom#44 / AUDIT-059 Exact Rulings Verification.
 +
 +Pure Python 3 stdlib. Zero floats. Zero bare assert statements.
 +"""
@@ -148,15 +162,16 @@ index 0000000..a9aad91
 +
 +
 +OPERATOR_LABELS = (
-+    "swiglu_z2_unit_sign_gauge_invariance",
++    "rational_silu_like_gated_mlp_z2_gauge_equivariance",
 +    "muon_newton_schulz_separate_and_fused_equivariance",
-+    "learnable_multiplier_and_rmsnorm_equivariance",
++    "learnable_multiplier_and_rms_like_norm_forward_and_grad_equivariance",
 +    "layernorm_asymmetric_penalty_and_correlated_init_breaks",
 +    "weft_loom_pr44_weight_lean_and_audit059_exact_tails",
 +)
 +
 +# Pinned from Moissanite-Labs/weft-loom#44 @ e660cd3de1ebd8fac33c60a3f65f5ccabb5ed9f1
-+# real-models/out/weights/weight_lean.json (sha256: 1123f698ee72ebb17d31f56f672b6641ad674382234a96226d9cf7a7b7ce00f9)
++# experiments/sign-lineage-2026-11-21/real-models/out/weights/weight_lean.json
++# (sha256: 1123f698ee72ebb17d31f56f672b6641ad674382234a96226d9cf7a7b7ce00f9)
 +STANDALONE_WEIGHT_LEAN_FIXTURE = {
 +    "diag_source": "standalone_fixture",
 +    "models": {
@@ -233,7 +248,7 @@ index 0000000..a9aad91
 +    p2 = audit_z2_symmetry_breaking_controls_exact()
 +    p3 = audit_weight_lean_and_audit059_exact(summary)
 +    axes = {
-+        "z2_conservation_muon_lrm_rmsnorm": p1["passed"],
++        "z2_equivariance_surrogate_muon_lrm_rms_like": p1["passed"],
 +        "z2_symmetry_breaking_controls": p2["passed"],
 +        "weft_loom_weight_lean_and_audit059": p3["passed"],
 +    }
@@ -282,24 +297,30 @@ index 0000000..a9aad91
 +    raise SystemExit(main())
 diff --git a/studies/expedition-gated-mlp-z2-audit106r/gated_mlp_lean_certificate.json b/studies/expedition-gated-mlp-z2-audit106r/gated_mlp_lean_certificate.json
 new file mode 100644
-index 0000000..321d08b
+index 0000000..4ded75a
 --- /dev/null
 +++ b/studies/expedition-gated-mlp-z2-audit106r/gated_mlp_lean_certificate.json
 @@ -0,0 +1 @@
-+{"all_gates_passed":true,"all_three_axes_passed":true,"audit_id":"AUDIT-106","certificate_sha256":"004b70d8e92292e7a7f71fee4a832c375cc533cd5db345f82c2054af110dfd8e","law5_label_hygiene_guard":{"guard_scope":"label_filter_only_not_mathematical_proof","label_count":5,"label_filter_ok":true,"labels":["swiglu_z2_unit_sign_gauge_invariance","muon_newton_schulz_separate_and_fused_equivariance","learnable_multiplier_and_rmsnorm_equivariance","layernorm_asymmetric_penalty_and_correlated_init_breaks","weft_loom_pr44_weight_lean_and_audit059_exact_tails"]},"live_json_recounted":true,"mode":"live_json_recount","novelty_classification":"N0_prior_art_primitives_with_N1_exact_muon_lrm_z2_conservation_proof","pillar1_z2_conservation_muon_lrm":{"forward_output_max_diff_exact":"0/1","gate_up_inner_product_sign_flip_exact":true,"grad_wd_equivariance_diff_exact":"0/1","grad_wg_max_diff_exact":"0/1","grad_wu_equivariance_diff_exact":"0/1","loss_diff_exact":"0/1","lrm_shared_row_grad_max_diff_exact":"0/1","muon_fused_gate_up_equivariance_diff_exact":"0/1","muon_separate_equivariance_diff_exact":"0/1","passed":true,"rmsnorm_on_hidden_output_diff_exact":"0/1","signs_applied":[1,-1,-1,1]},"pillar2_z2_symmetry_breaking_controls":{"b1_layernorm_breaks_z2":true,"b1_layernorm_hidden_output_diff_exact":"2122564703/5974041600","b2_asym_penalty_breaks_z2":true,"b2_asym_penalty_twin_inner_sum_exact":"1632282770666284631637985086871/479885929126193819300659200000","b3_correlated_init_gu_positive":4,"b3_correlated_init_up_rowsum_positive":2,"b3_matches_orthogonal_invariant_signature":true,"passed":true},"pillar3_weft_loom_weight_lean_and_audit059":{"all_5_free_sign_controls_near_half":true,"audit059_21_of_24_p_exact":"2325/8388608","audit059_gemma_l10_l9_margin_exact":"3101/237659","audit059_gemma_l10_l9_margin_pct_dec6":"1.304811","audit059_l15_stratified_p_lt_1e9":true,"audit059_l19_lo_exceeds_001":true,"audit059_l19_stratified_p_lt_2e3":true,"audit059_narrowed_stats_verified":true,"diag_source":"live_json_file","falcon_06b_all_44_layers_gt_half":true,"falcon_06b_matches_pre_grpo_exact":true,"falcon_90m_all_24_layers_gt_half":true,"falcon_up_and_down_near_half":true,"models_verified":{"HuggingFaceTB__SmolLM2-135M":{"dn_share_dec6":"0.498655","gu_pos":22971,"gu_share_dec6":"0.498503","layer_sign_test_p_exact":"313889477/536870912","layers_gt_half":13,"n_layers":30,"units":46080,"up_share_dec6":"0.501367"},"HuggingFaceTB__SmolLM2-135M-Instruct":{"dn_share_dec6":"0.499262","gu_pos":23060,"gu_share_dec6":"0.500434","layer_sign_test_p_exact":"57414019/67108864","layers_gt_half":14,"n_layers":30,"units":46080,"up_share_dec6":"0.500998"},"HuggingFaceTB__SmolLM2-360M":{"dn_share_dec6":"0.499658","gu_pos":41038,"gu_share_dec6":"0.500952","layer_sign_test_p_exact":"1846943453/2147483648","layers_gt_half":17,"n_layers":32,"units":81920,"up_share_dec6":"0.500427"},"Qwen__Qwen3.5-0.8B":{"dn_share_dec6":"0.501232","gu_pos":42974,"gu_share_dec6":"0.499605","layer_sign_test_p_exact":"3518265/4194304","layers_gt_half":13,"n_layers":24,"units":86016,"up_share_dec6":"0.497314"},"Qwen__Qwen3.5-2B":{"dn_share_dec6":"0.498128","gu_pos":73680,"gu_share_dec6":"0.499674","layer_sign_test_p_exact":"2270193/4194304","layers_gt_half":14,"n_layers":24,"units":147456,"up_share_dec6":"0.499993"},"tiiuae__Falcon-H1-Tiny-90M-Base":{"dn_share_dec6":"0.493924","gu_pos":12162,"gu_share_dec6":"0.659831","layer_sign_test_p_exact":"1/8388608","layers_gt_half":24,"n_layers":24,"units":18432,"up_share_dec6":"0.494303"},"tiiuae__Falcon-H1-Tiny-R-0.6B":{"dn_share_dec6":"0.504028","gu_pos":70500,"gu_share_dec6":"0.782360","layer_sign_test_p_exact":"1/8796093022208","layers_gt_half":44,"n_layers":44,"units":90112,"up_share_dec6":"0.500499"},"tiiuae__Falcon-H1-Tiny-R-0.6B-pre-GRPO":{"dn_share_dec6":"0.504028","gu_pos":70500,"gu_share_dec6":"0.782360","layer_sign_test_p_exact":"1/8796093022208","layers_gt_half":44,"n_layers":44,"units":90112,"up_share_dec6":"0.500499"}},"passed":true},"schema_version":"aletheia.gated_mlp_lean_oracle.v1","three_axis_audit_checks":{"weft_loom_weight_lean_and_audit059":true,"z2_conservation_muon_lrm_rmsnorm":true,"z2_symmetry_breaking_controls":true},"verdict":"AUDITED_GATED_MLP_Z2_CONSERVATION_AND_RULINGS"}
++{"all_gates_passed":true,"all_three_axes_passed":true,"audit_id":"AUDIT-106","causal_and_statistical_scope":{"equivariance_scope":"exact_mirror_pair_and_distributional_equivariance_under_symmetric_init_data_and_stochastic_assumptions","identifies_falcon_unreleased_training_cause":false,"layer_sign_test_null_assumption":"independent_symmetric_layers_p_half_not_automatic_under_cross_layer_correlation","rules_out_finite_run_asymmetry":false},"certificate_sha256":"9720532984822a9e8309aa4c79bead892881a0c28d3e9f168aa0949ce9117ef9","law5_label_hygiene_guard":{"guard_scope":"label_filter_only_not_mathematical_proof","label_count":5,"label_filter_ok":true,"labels":["rational_silu_like_gated_mlp_z2_gauge_equivariance","muon_newton_schulz_separate_and_fused_equivariance","learnable_multiplier_and_rms_like_norm_forward_and_grad_equivariance","layernorm_asymmetric_penalty_and_correlated_init_breaks","weft_loom_pr44_weight_lean_and_audit059_exact_tails"]},"live_json_recounted":true,"mode":"live_json_recount","novelty_classification":"N0_prior_art_primitives_with_N1_exact_surrogate_muon_lrm_rms_like_z2_equivariance","pillar1_z2_equivariance_surrogate_witness":{"gate_up_inner_product_sign_flip_exact":true,"operator_scope":{"gate_is_transcendental_silu":false,"gate_operator":"rational_silu_like_surrogate_g_half_1_plus_g_over_1_plus_abs_g","norm_is_sqrt_rmsnorm":false,"norm_operator":"rational_rms_like_surrogate_h_over_1_plus_mean_h_sq","rms_like_backprop_and_muon_verified":true,"scope_boundary":"pure_Q_rational_surrogate_witness_not_full_published_architecture"},"passed":true,"rms_like_norm_branch":{"forward_output_max_diff_exact":"0/1","grad_wd_equivariance_diff_exact":"0/1","grad_wg_max_diff_exact":"0/1","grad_wu_equivariance_diff_exact":"0/1","loss_diff_exact":"0/1","lrm_shared_row_grad_max_diff_exact":"0/1","muon_fused_gate_up_equivariance_diff_exact":"0/1","muon_separate_equivariance_diff_exact":"0/1","passed":true},"signs_applied":[1,-1,-1,1],"unnormalized_branch":{"forward_output_max_diff_exact":"0/1","grad_wd_equivariance_diff_exact":"0/1","grad_wg_max_diff_exact":"0/1","grad_wu_equivariance_diff_exact":"0/1","loss_diff_exact":"0/1","lrm_shared_row_grad_max_diff_exact":"0/1","muon_fused_gate_up_equivariance_diff_exact":"0/1","muon_separate_equivariance_diff_exact":"0/1","passed":true}},"pillar2_z2_symmetry_breaking_controls":{"b1_layernorm_breaks_z2":true,"b1_layernorm_hidden_output_diff_exact":"2122564703/5974041600","b2_asym_penalty_breaks_z2":true,"b2_asym_penalty_twin_inner_sum_exact":"1632282770666284631637985086871/479885929126193819300659200000","b3_correlated_init_gu_positive":4,"b3_correlated_init_up_rowsum_positive":2,"b3_matches_orthogonal_invariant_signature":true,"passed":true},"pillar3_weft_loom_weight_lean_and_audit059":{"all_5_free_sign_controls_near_half":true,"audit059_21_of_24_p_exact":"2325/8388608","audit059_gemma_l10_l9_margin_exact":"3101/237659","audit059_gemma_l10_l9_margin_pct_dec6":"1.304811","audit059_l15_stratified_p_lt_1e9":true,"audit059_l19_lo_exceeds_001":true,"audit059_l19_stratified_p_lt_2e3":true,"audit059_narrowed_stats_verified":true,"diag_source":"live_json_file","falcon_06b_all_44_layers_gt_half":true,"falcon_06b_matches_pre_grpo_exact":true,"falcon_90m_all_24_layers_gt_half":true,"falcon_up_and_down_near_half":true,"layer_sign_test_null_assumption":"independent_symmetric_layers_p_half_not_automatic_under_cross_layer_correlation","models_verified":{"HuggingFaceTB__SmolLM2-135M":{"dn_share_dec6":"0.498655","gu_pos":22971,"gu_share_dec6":"0.498503","layer_sign_test_p_exact":"313889477/536870912","layers_gt_half":13,"n_layers":30,"units":46080,"up_share_dec6":"0.501367"},"HuggingFaceTB__SmolLM2-135M-Instruct":{"dn_share_dec6":"0.499262","gu_pos":23060,"gu_share_dec6":"0.500434","layer_sign_test_p_exact":"57414019/67108864","layers_gt_half":14,"n_layers":30,"units":46080,"up_share_dec6":"0.500998"},"HuggingFaceTB__SmolLM2-360M":{"dn_share_dec6":"0.499658","gu_pos":41038,"gu_share_dec6":"0.500952","layer_sign_test_p_exact":"1846943453/2147483648","layers_gt_half":17,"n_layers":32,"units":81920,"up_share_dec6":"0.500427"},"Qwen__Qwen3.5-0.8B":{"dn_share_dec6":"0.501232","gu_pos":42974,"gu_share_dec6":"0.499605","layer_sign_test_p_exact":"3518265/4194304","layers_gt_half":13,"n_layers":24,"units":86016,"up_share_dec6":"0.497314"},"Qwen__Qwen3.5-2B":{"dn_share_dec6":"0.498128","gu_pos":73680,"gu_share_dec6":"0.499674","layer_sign_test_p_exact":"2270193/4194304","layers_gt_half":14,"n_layers":24,"units":147456,"up_share_dec6":"0.499993"},"tiiuae__Falcon-H1-Tiny-90M-Base":{"dn_share_dec6":"0.493924","gu_pos":12162,"gu_share_dec6":"0.659831","layer_sign_test_p_exact":"1/8388608","layers_gt_half":24,"n_layers":24,"units":18432,"up_share_dec6":"0.494303"},"tiiuae__Falcon-H1-Tiny-R-0.6B":{"dn_share_dec6":"0.504028","gu_pos":70500,"gu_share_dec6":"0.782360","layer_sign_test_p_exact":"1/8796093022208","layers_gt_half":44,"n_layers":44,"units":90112,"up_share_dec6":"0.500499"},"tiiuae__Falcon-H1-Tiny-R-0.6B-pre-GRPO":{"dn_share_dec6":"0.504028","gu_pos":70500,"gu_share_dec6":"0.782360","layer_sign_test_p_exact":"1/8796093022208","layers_gt_half":44,"n_layers":44,"units":90112,"up_share_dec6":"0.500499"}},"passed":true},"schema_version":"aletheia.gated_mlp_lean_oracle.v1","three_axis_audit_checks":{"weft_loom_weight_lean_and_audit059":true,"z2_equivariance_surrogate_muon_lrm_rms_like":true,"z2_symmetry_breaking_controls":true},"verdict":"AUDITED_GATED_MLP_SURROGATE_Z2_EQUIVARIANCE_AND_RULINGS"}
 diff --git a/studies/expedition-gated-mlp-z2-audit106r/gated_mlp_lean_oracle.py b/studies/expedition-gated-mlp-z2-audit106r/gated_mlp_lean_oracle.py
 new file mode 100644
-index 0000000..589f7c7
+index 0000000..ccfbbb7
 --- /dev/null
 +++ b/studies/expedition-gated-mlp-z2-audit106r/gated_mlp_lean_oracle.py
-@@ -0,0 +1,762 @@
-+"""Pure-Q Exact Oracle (v1) for Track S9 (AUDIT-106):
-+Gated-MLP Z_2 Gauge Conservation (SwiGLU + Separate/Fused Muon + Learnable Multipliers),
-+Symmetry-Breaking Witnesses, and Exact Verification of weft-loom#44 & AUDIT-059 Rulings.
+@@ -0,0 +1,810 @@
++"""Pure-Q Exact Oracle (v1) for Track S9 (AUDIT-106R2):
++Rational Gated-MLP Z_2 Gauge Equivariance Witness (SiLU-like Gate + RMS-like Norm +
++Separate/Fused Muon + Learnable Multipliers), Symmetry-Breaking Controls, and Exact
++Verification of weft-loom#44 & AUDIT-059 Rulings.
 +
 +Governance & Mathematical Discipline (Aletheia v2.0.0):
 +- Pure Python 3 standard library only (int / Fraction); zero floats anywhere on trust paths.
 +- Zero bare assert statements; fail closed with typed GatedMlpLeanError.
++- Honest operator & causal scope: certifies exact mirror-pair Z_2 equivariance on pure-Q
++  rational surrogates (SiLU-like gate phi(g) and RMS-like h / (1 + mean(h^2))), NOT full
++  real-valued transcendental SiLU / square-root RMSNorm architectures, and states exact
++  distributional equivariance assumptions without asserting a finite-run causal impossibility
++  or identifying Falcon-H1-Tiny's unreleased training cause.
 +- Strict Law-4 N0 prior-art quarantine (SwiGLU Shazeer 2020, Muon/Newton-Schulz Jordan 2024,
 +  Learnable Multipliers arXiv:2601.04890, Fisher/hypergeometric/sign tests, weft-loom#44
 +  exact binomial/cluster sign-lineage law) and Law-5 zero-metaphor exact operators.
@@ -546,7 +567,14 @@ index 0000000..589f7c7
 +
 +
 +def _swiglu_forward_and_grads(w_g, w_u, w_d, r_shared, s_g, s_u, s_d, x, target, hidden_mode="none", asym_alpha=Fraction(0, 1)):
-+    """Exact pure-Q SwiGLU forward + backprop with Learnable Multipliers (s_g, s_u, s_d, shared r_i)."""
++    """Exact pure-Q rational SiLU-like gated MLP forward + analytical backprop with Learnable Multipliers.
++
++    Supports exact backprop across all three hidden_mode branches:
++    - "none": identity on h_raw
++    - "rms_like_sq_denom": exact rational RMS-like even-denominator surrogate h_i / (1 + mean(h^2))
++      (NOT square-root RMSNorm; shares sign-evenness in h_k^2 under h -> D h)
++    - "layernorm_center": exact mean subtraction h_i - mean(h) (breaks Z_2 sign symmetry)
++    """
 +    h_dim = len(w_g)
 +    d_dim = len(x)
 +    g_pre = [s_g * r_shared[i] * _dot(w_g[i], x) for i in range(h_dim)]
@@ -558,12 +586,14 @@ index 0000000..589f7c7
 +        dphi_g.append(dpv)
 +    h_raw = [phi_g[i] * u_pre[i] for i in range(h_dim)]
 +
++    rms_denom = None
 +    if hidden_mode == "none":
 +        h_eff = list(h_raw)
-+    elif hidden_mode == "rmsnorm_sq_denom":
++    elif hidden_mode == "rms_like_sq_denom":
 +        # Exact rational RMS-like normalization preserving sign symmetry: h_i / (1 + mean(h^2))
 +        msq = sum(v * v for v in h_raw) / Fraction(h_dim, 1)
-+        h_eff = [v / (Fraction(1, 1) + msq) for v in h_raw]
++        rms_denom = Fraction(1, 1) + msq
++        h_eff = [v / rms_denom for v in h_raw]
 +    elif hidden_mode == "layernorm_center":
 +        # Exact mean subtraction (LayerNorm centering on hidden vector h): breaks Z_2!
 +        mean_h = sum(h_raw) / Fraction(h_dim, 1)
@@ -576,10 +606,18 @@ index 0000000..589f7c7
 +    diff_y = [y[o] - target[o] for o in range(d_dim)]
 +    loss = Fraction(1, 2) * _dot(diff_y, diff_y) - asym_alpha * sum(h_raw)
 +
-+    # Exact backprop for hidden_mode == "none"
++    # Exact analytical backprop for every supported hidden_mode
 +    grad_wd = [[s_d * diff_y[o] * h_eff[i] for i in range(h_dim)] for o in range(d_dim)]
 +    grad_heff = [s_d * sum(w_d[o][i] * diff_y[o] for o in range(d_dim)) for i in range(h_dim)]
-+    grad_hraw = [grad_heff[i] - asym_alpha for i in range(h_dim)]
++    if hidden_mode == "none":
++        grad_hraw = [grad_heff[i] - asym_alpha for i in range(h_dim)]
++    elif hidden_mode == "rms_like_sq_denom":
++        dot_gh = _dot(grad_heff, h_raw)
++        coeff = Fraction(2, h_dim) * dot_gh / (rms_denom * rms_denom)
++        grad_hraw = [grad_heff[i] / rms_denom - coeff * h_raw[i] - asym_alpha for i in range(h_dim)]
++    else:
++        mean_g = sum(grad_heff) / Fraction(h_dim, 1)
++        grad_hraw = [grad_heff[i] - mean_g - asym_alpha for i in range(h_dim)]
 +
 +    grad_gpre = [grad_hraw[i] * dphi_g[i] * u_pre[i] for i in range(h_dim)]
 +    grad_upre = [grad_hraw[i] * phi_g[i] for i in range(h_dim)]
@@ -610,13 +648,66 @@ index 0000000..589f7c7
 +    return wu_f, wd_f
 +
 +
++def _evaluate_z2_branch_equivariance(orig, flip, clean_s):
++    """Verify exact 0/1 mirror-pair equivariance across forward, loss, LRM, backprop, and separate/fused Muon."""
++    fwd_diff = _vec_max_abs_diff(orig["y"], flip["y"])
++    loss_diff = abs(orig["loss"] - flip["loss"])
++    lrm_grad_diff = _vec_max_abs_diff(orig["grad_r"], flip["grad_r"])
++
++    exp_gu, exp_gd = _flip_signs(orig["grad_wu"], orig["grad_wd"], clean_s)
++    grad_g_diff = _mat_max_abs_diff(orig["grad_wg"], flip["grad_wg"])
++    grad_u_diff = _mat_max_abs_diff(exp_gu, flip["grad_wu"])
++    grad_d_diff = _mat_max_abs_diff(exp_gd, flip["grad_wd"])
++
++    muon_u_orig = newton_schulz_odd_poly_exact(orig["grad_wu"])
++    muon_u_flip = newton_schulz_odd_poly_exact(flip["grad_wu"])
++    muon_d_orig = newton_schulz_odd_poly_exact(orig["grad_wd"])
++    muon_d_flip = newton_schulz_odd_poly_exact(flip["grad_wd"])
++    exp_muon_u, exp_muon_d = _flip_signs(muon_u_orig, muon_d_orig, clean_s)
++    muon_sep_diff = max(_mat_max_abs_diff(exp_muon_u, muon_u_flip), _mat_max_abs_diff(exp_muon_d, muon_d_flip))
++
++    fused_orig = orig["grad_wg"] + orig["grad_wu"]
++    fused_flip = flip["grad_wg"] + flip["grad_wu"]
++    muon_fused_orig = newton_schulz_odd_poly_exact(fused_orig)
++    muon_fused_flip = newton_schulz_odd_poly_exact(fused_flip)
++    exp_fused = muon_fused_orig[:4] + [[clean_s[i] * v for v in muon_fused_orig[4 + i]] for i in range(4)]
++    muon_fused_diff = _mat_max_abs_diff(exp_fused, muon_fused_flip)
++
++    branch_passed = all(
++        (
++            fwd_diff == 0,
++            loss_diff == 0,
++            lrm_grad_diff == 0,
++            grad_g_diff == 0,
++            grad_u_diff == 0,
++            grad_d_diff == 0,
++            muon_sep_diff == 0,
++            muon_fused_diff == 0,
++        )
++    )
++    return {
++        "forward_output_max_diff_exact": frac_str(fwd_diff),
++        "loss_diff_exact": frac_str(loss_diff),
++        "lrm_shared_row_grad_max_diff_exact": frac_str(lrm_grad_diff),
++        "grad_wg_max_diff_exact": frac_str(grad_g_diff),
++        "grad_wu_equivariance_diff_exact": frac_str(grad_u_diff),
++        "grad_wd_equivariance_diff_exact": frac_str(grad_d_diff),
++        "muon_separate_equivariance_diff_exact": frac_str(muon_sep_diff),
++        "muon_fused_gate_up_equivariance_diff_exact": frac_str(muon_fused_diff),
++        "passed": branch_passed,
++    }
++
++
 +# =============================================================================
-+# Pillar 1: Exact Z_2 Gauge Conservation (SwiGLU + Separate/Fused Muon + LRMs + RMSNorm)
++# Pillar 1: Exact Pure-Q Z_2 Equivariance Witness (Rational SiLU-like + RMS-like + Muon + LRMs)
 +# =============================================================================
 +
 +
 +def audit_z2_conservation_muon_lrm_exact(signs=(1, -1, -1, 1)):
-+    """Prove exact pure-Q Z_2 equivariance of SwiGLU, backprop, separate/fused Muon, LRMs, and RMSNorm."""
++    """Prove exact pure-Q Z_2 mirror-pair equivariance on rational SiLU-like & RMS-like surrogates,
++    covering forward output, loss, analytical backprop, shared LRMs, and separate/fused Muon on BOTH
++    the unnormalized ("none") branch and the rational RMS-like normalization ("rms_like_sq_denom") branch.
++    """
 +    verify_no_floats(signs, "signs")
 +    if not isinstance(signs, (list, tuple)) or len(signs) != 4:
 +        raise GatedMlpLeanError("INVALID_SIGNS", "signs must be 4-tuple of +-1")
@@ -650,66 +741,31 @@ index 0000000..589f7c7
 +    wu_f, wd_f = _flip_signs(w_u, w_d, clean_s)
 +    orig = _swiglu_forward_and_grads(w_g, w_u, w_d, r_shared, s_g, s_u, s_d, x, target, hidden_mode="none")
 +    flip = _swiglu_forward_and_grads(w_g, wu_f, wd_f, r_shared, s_g, s_u, s_d, x, target, hidden_mode="none")
++    none_res = _evaluate_z2_branch_equivariance(orig, flip, clean_s)
 +
-+    fwd_diff = _vec_max_abs_diff(orig["y"], flip["y"])
-+    loss_diff = abs(orig["loss"] - flip["loss"])
-+    lrm_grad_diff = _vec_max_abs_diff(orig["grad_r"], flip["grad_r"])
-+
-+    # Verify exact gradient equivariance: G_g' = G_g, G_u' = D G_u, G_d' = G_d D
-+    exp_gu, exp_gd = _flip_signs(orig["grad_wu"], orig["grad_wd"], clean_s)
-+    grad_g_diff = _mat_max_abs_diff(orig["grad_wg"], flip["grad_wg"])
-+    grad_u_diff = _mat_max_abs_diff(exp_gu, flip["grad_wu"])
-+    grad_d_diff = _mat_max_abs_diff(exp_gd, flip["grad_wd"])
-+
-+    # Separate Muon (Newton-Schulz odd polynomial) on G_u and G_d
-+    muon_u_orig = newton_schulz_odd_poly_exact(orig["grad_wu"])
-+    muon_u_flip = newton_schulz_odd_poly_exact(flip["grad_wu"])
-+    muon_d_orig = newton_schulz_odd_poly_exact(orig["grad_wd"])
-+    muon_d_flip = newton_schulz_odd_poly_exact(flip["grad_wd"])
-+    exp_muon_u, exp_muon_d = _flip_signs(muon_u_orig, muon_d_orig, clean_s)
-+    muon_sep_diff = max(_mat_max_abs_diff(exp_muon_u, muon_u_flip), _mat_max_abs_diff(exp_muon_d, muon_d_flip))
-+
-+    # Fused gate_up_proj Muon (Newton-Schulz on stacked [G_g; G_u])
-+    fused_orig = orig["grad_wg"] + orig["grad_wu"]
-+    fused_flip = flip["grad_wg"] + flip["grad_wu"]
-+    muon_fused_orig = newton_schulz_odd_poly_exact(fused_orig)
-+    muon_fused_flip = newton_schulz_odd_poly_exact(fused_flip)
-+    exp_fused = muon_fused_orig[:4] + [[clean_s[i] * v for v in muon_fused_orig[4 + i]] for i in range(4)]
-+    muon_fused_diff = _mat_max_abs_diff(exp_fused, muon_fused_flip)
-+
-+    # RMSNorm on hidden vector h preserves exact forward invariance!
-+    rms_orig = _swiglu_forward_and_grads(w_g, w_u, w_d, r_shared, s_g, s_u, s_d, x, target, hidden_mode="rmsnorm_sq_denom")
-+    rms_flip = _swiglu_forward_and_grads(w_g, wu_f, wd_f, r_shared, s_g, s_u, s_d, x, target, hidden_mode="rmsnorm_sq_denom")
-+    rms_hidden_diff = _vec_max_abs_diff(rms_orig["y"], rms_flip["y"])
++    # Full forward + analytical backprop + LRM + separate/fused Muon check on rational RMS-like norm h/(1+mean(h^2))
++    rms_orig = _swiglu_forward_and_grads(w_g, w_u, w_d, r_shared, s_g, s_u, s_d, x, target, hidden_mode="rms_like_sq_denom")
++    rms_flip = _swiglu_forward_and_grads(w_g, wu_f, wd_f, r_shared, s_g, s_u, s_d, x, target, hidden_mode="rms_like_sq_denom")
++    rms_like_res = _evaluate_z2_branch_equivariance(rms_orig, rms_flip, clean_s)
 +
 +    # Verify gate_up inner products flip strictly for every s_i = -1 and stay fixed for s_i = +1
 +    gu_orig = [_dot(w_g[i], w_u[i]) for i in range(4)]
 +    gu_flip = [_dot(w_g[i], wu_f[i]) for i in range(4)]
 +    inner_flip_exact = all(gu_flip[i] == clean_s[i] * gu_orig[i] for i in range(4))
 +
-+    passed = (
-+        fwd_diff == 0
-+        and loss_diff == 0
-+        and lrm_grad_diff == 0
-+        and grad_g_diff == 0
-+        and grad_u_diff == 0
-+        and grad_d_diff == 0
-+        and muon_sep_diff == 0
-+        and muon_fused_diff == 0
-+        and rms_hidden_diff == 0
-+        and inner_flip_exact
-+    )
++    passed = all((none_res["passed"], rms_like_res["passed"], inner_flip_exact))
 +    return {
 +        "signs_applied": clean_s,
-+        "forward_output_max_diff_exact": frac_str(fwd_diff),
-+        "loss_diff_exact": frac_str(loss_diff),
-+        "lrm_shared_row_grad_max_diff_exact": frac_str(lrm_grad_diff),
-+        "grad_wg_max_diff_exact": frac_str(grad_g_diff),
-+        "grad_wu_equivariance_diff_exact": frac_str(grad_u_diff),
-+        "grad_wd_equivariance_diff_exact": frac_str(grad_d_diff),
-+        "muon_separate_equivariance_diff_exact": frac_str(muon_sep_diff),
-+        "muon_fused_gate_up_equivariance_diff_exact": frac_str(muon_fused_diff),
-+        "rmsnorm_on_hidden_output_diff_exact": frac_str(rms_hidden_diff),
++        "operator_scope": {
++            "gate_operator": "rational_silu_like_surrogate_g_half_1_plus_g_over_1_plus_abs_g",
++            "gate_is_transcendental_silu": False,
++            "norm_operator": "rational_rms_like_surrogate_h_over_1_plus_mean_h_sq",
++            "norm_is_sqrt_rmsnorm": False,
++            "rms_like_backprop_and_muon_verified": True,
++            "scope_boundary": "pure_Q_rational_surrogate_witness_not_full_published_architecture",
++        },
++        "unnormalized_branch": none_res,
++        "rms_like_norm_branch": rms_like_res,
 +        "gate_up_inner_product_sign_flip_exact": inner_flip_exact,
 +        "passed": passed,
 +    }
@@ -937,6 +993,7 @@ index 0000000..589f7c7
 +    )
 +    return {
 +        "diag_source": diag_src,
++        "layer_sign_test_null_assumption": "independent_symmetric_layers_p_half_not_automatic_under_cross_layer_correlation",
 +        "models_verified": parsed,
 +        "falcon_06b_all_44_layers_gt_half": falcon_06_all_layers,
 +        "falcon_06b_matches_pre_grpo_exact": falcon_pre_grpo_eq,
@@ -998,7 +1055,7 @@ index 0000000..589f7c7
 +    label_guard = enforce_law5_label_hygiene(operator_labels)
 +
 +    req_axes = (
-+        "z2_conservation_muon_lrm_rmsnorm",
++        "z2_equivariance_surrogate_muon_lrm_rms_like",
 +        "z2_symmetry_breaking_controls",
 +        "weft_loom_weight_lean_and_audit059",
 +    )
@@ -1030,7 +1087,7 @@ index 0000000..589f7c7
 +        raise GatedMlpLeanError("PROVENANCE_MISMATCH", f"diag_source {re_p3['diag_source']} contradicts mode {clean_mode}")
 +
 +    expected_axes = {
-+        "z2_conservation_muon_lrm_rmsnorm": re_p1["passed"],
++        "z2_equivariance_surrogate_muon_lrm_rms_like": re_p1["passed"],
 +        "z2_symmetry_breaking_controls": re_p2["passed"],
 +        "weft_loom_weight_lean_and_audit059": re_p3["passed"],
 +    }
@@ -1043,24 +1100,30 @@ index 0000000..589f7c7
 +        "audit_id": AUDIT_ID,
 +        "mode": clean_mode,
 +        "live_json_recounted": live_flag,
-+        "novelty_classification": "N0_prior_art_primitives_with_N1_exact_muon_lrm_z2_conservation_proof",
++        "novelty_classification": "N0_prior_art_primitives_with_N1_exact_surrogate_muon_lrm_rms_like_z2_equivariance",
++        "causal_and_statistical_scope": {
++            "equivariance_scope": "exact_mirror_pair_and_distributional_equivariance_under_symmetric_init_data_and_stochastic_assumptions",
++            "rules_out_finite_run_asymmetry": False,
++            "identifies_falcon_unreleased_training_cause": False,
++            "layer_sign_test_null_assumption": "independent_symmetric_layers_p_half_not_automatic_under_cross_layer_correlation",
++        },
 +        "law5_label_hygiene_guard": label_guard,
 +        "three_axis_audit_checks": clean_axes,
 +        "all_three_axes_passed": all_passed,
-+        "pillar1_z2_conservation_muon_lrm": re_p1,
++        "pillar1_z2_equivariance_surrogate_witness": re_p1,
 +        "pillar2_z2_symmetry_breaking_controls": re_p2,
 +        "pillar3_weft_loom_weight_lean_and_audit059": re_p3,
-+        "verdict": "AUDITED_GATED_MLP_Z2_CONSERVATION_AND_RULINGS" if all_passed else "REJECTED_GATE_FAILED",
++        "verdict": "AUDITED_GATED_MLP_SURROGATE_Z2_EQUIVARIANCE_AND_RULINGS" if all_passed else "REJECTED_GATE_FAILED",
 +        "all_gates_passed": all_passed,
 +    }
 +    body["certificate_sha256"] = canonical_sha256(body)
 +    return body
 diff --git a/studies/expedition-gated-mlp-z2-audit106r/test_gated_mlp_lean_r5.py b/studies/expedition-gated-mlp-z2-audit106r/test_gated_mlp_lean_r5.py
 new file mode 100644
-index 0000000..e361aa3
+index 0000000..ee3d27c
 --- /dev/null
 +++ b/studies/expedition-gated-mlp-z2-audit106r/test_gated_mlp_lean_r5.py
-@@ -0,0 +1,443 @@
+@@ -0,0 +1,527 @@
 +"""Assertion-free, -O-safe R5 verification suite for Track S9 (AUDIT-106):
 +Gated-MLP Z_2 Gauge Conservation (SwiGLU + Separate/Fused Muon + Learnable Multipliers),
 +Symmetry-Breaking Controls, and weft-loom#44 / AUDIT-059 Exact Verification.
@@ -1152,7 +1215,12 @@ index 0000000..e361aa3
 +    def test_pillar1_z2_conservation_muon_lrm(self):
 +        p1 = o.audit_z2_conservation_muon_lrm_exact()
 +        self.assertTrue(p1["passed"])
-+        for k in (
++        scope = p1["operator_scope"]
++        self.assertIs(scope["gate_is_transcendental_silu"], False)
++        self.assertIs(scope["norm_is_sqrt_rmsnorm"], False)
++        self.assertIs(scope["rms_like_backprop_and_muon_verified"], True)
++
++        branch_keys = (
 +            "forward_output_max_diff_exact",
 +            "loss_diff_exact",
 +            "lrm_shared_row_grad_max_diff_exact",
@@ -1161,10 +1229,108 @@ index 0000000..e361aa3
 +            "grad_wd_equivariance_diff_exact",
 +            "muon_separate_equivariance_diff_exact",
 +            "muon_fused_gate_up_equivariance_diff_exact",
-+            "rmsnorm_on_hidden_output_diff_exact",
-+        ):
-+            self.assertEqual(p1[k], "0/1")
++        )
++        for branch_name in ("unnormalized_branch", "rms_like_norm_branch"):
++            branch = p1[branch_name]
++            self.assertTrue(branch["passed"], branch_name)
++            for k in branch_keys:
++                self.assertEqual(branch[k], "0/1", f"{branch_name}.{k}")
 +        self.assertTrue(p1["gate_up_inner_product_sign_flip_exact"])
++
++        # Independent exact pure-Q dual-number Jacobian check across all 3 hidden_mode branches
++        # (proves exact 0/1 analytical backprop for none, rms_like_sq_denom, and layernorm_center)
++        def d_add(a, b):
++            return (a[0] + b[0], a[1] + b[1])
++        def d_sub(a, b):
++            return (a[0] - b[0], a[1] - b[1])
++        def d_mul(a, b):
++            return (a[0] * b[0], a[0] * b[1] + a[1] * b[0])
++        def d_div(a, b):
++            return (a[0] / b[0], (a[1] * b[0] - a[0] * b[1]) / (b[0] * b[0]))
++        def d_abs(a):
++            return a if a[0] >= 0 else (-a[0], -a[1])
++        def dual_loss(w_g, w_u, w_d, r_sh, s_g, s_u, s_d, x, target, mode, asym_alpha):
++            h_dim, d_dim = len(w_g), len(x)
++            z = Fraction(0, 1)
++            h_raw = []
++            for i in range(h_dim):
++                gp = (z, z)
++                up = (z, z)
++                for j in range(d_dim):
++                    xj = (x[j], z)
++                    gp = d_add(gp, d_mul(w_g[i][j], xj))
++                    up = d_add(up, d_mul(w_u[i][j], xj))
++                gp = d_mul(d_mul((s_g, z), r_sh[i]), gp)
++                up = d_mul(d_mul((s_u, z), r_sh[i]), up)
++                denom = d_add((Fraction(1, 1), z), d_abs(gp))
++                sig = d_mul((Fraction(1, 2), z), d_add((Fraction(1, 1), z), d_div(gp, denom)))
++                h_raw.append(d_mul(d_mul(gp, sig), up))
++            if mode == "none":
++                h_eff = h_raw
++            elif mode == "rms_like_sq_denom":
++                msq = (z, z)
++                for v in h_raw:
++                    msq = d_add(msq, d_mul(v, v))
++                msq = d_mul(msq, (Fraction(1, h_dim), z))
++                q = d_add((Fraction(1, 1), z), msq)
++                h_eff = [d_div(v, q) for v in h_raw]
++            else:
++                mh = (z, z)
++                for v in h_raw:
++                    mh = d_add(mh, v)
++                mh = d_mul(mh, (Fraction(1, h_dim), z))
++                h_eff = [d_sub(v, mh) for v in h_raw]
++            loss_d = (z, z)
++            for out_i in range(d_dim):
++                yo = (z, z)
++                for i in range(h_dim):
++                    yo = d_add(yo, d_mul(w_d[out_i][i], h_eff[i]))
++                yo = d_mul((s_d, z), yo)
++                dy = d_sub(yo, (target[out_i], z))
++                loss_d = d_add(loss_d, d_mul((Fraction(1, 2), z), d_mul(dy, dy)))
++            sum_h = (z, z)
++            for v in h_raw:
++                sum_h = d_add(sum_h, v)
++            return d_sub(loss_d, d_mul((asym_alpha, z), sum_h))
++
++        wg0 = [[Fraction(1, 2), Fraction(-1, 3)], [Fraction(-2, 5), Fraction(1, 2)], [Fraction(3, 5), Fraction(1, 4)]]
++        wu0 = [[Fraction(2, 3), Fraction(1, 5)], [Fraction(1, 4), Fraction(-2, 3)], [Fraction(-1, 2), Fraction(3, 4)]]
++        wd0 = [[Fraction(1, 2), Fraction(-1, 4), Fraction(2, 5)], [Fraction(-1, 3), Fraction(3, 5), Fraction(-1, 2)]]
++        r0 = [Fraction(6, 5), Fraction(4, 5), Fraction(7, 5)]
++        sg0, su0, sd0 = Fraction(5, 4), Fraction(3, 4), Fraction(7, 8)
++        x0 = [Fraction(2, 1), Fraction(-3, 2)]
++        t0 = [Fraction(1, 2), Fraction(-1, 4)]
++        z0 = Fraction(0, 1)
++        one0 = Fraction(1, 1)
++        for mode in ("none", "rms_like_sq_denom", "layernorm_center"):
++            res_m = o._swiglu_forward_and_grads(wg0, wu0, wd0, r0, sg0, su0, sd0, x0, t0, hidden_mode=mode, asym_alpha=Fraction(1, 3))
++            for i in range(3):
++                for j in range(2):
++                    dg = [[(wg0[r][c], one0 if (r, c) == (i, j) else z0) for c in range(2)] for r in range(3)]
++                    du = [[(wu0[r][c], z0) for c in range(2)] for r in range(3)]
++                    dd = [[(wd0[r][c], z0) for c in range(3)] for r in range(2)]
++                    dr = [(r0[r], z0) for r in range(3)]
++                    lv, dlv = dual_loss(dg, du, dd, dr, sg0, su0, sd0, x0, t0, mode, Fraction(1, 3))
++                    self.assertEqual(lv, res_m["loss"])
++                    self.assertEqual(dlv, res_m["grad_wg"][i][j])
++                    dg0 = [[(wg0[r][c], z0) for c in range(2)] for r in range(3)]
++                    du1 = [[(wu0[r][c], one0 if (r, c) == (i, j) else z0) for c in range(2)] for r in range(3)]
++                    _, dlv_u = dual_loss(dg0, du1, dd, dr, sg0, su0, sd0, x0, t0, mode, Fraction(1, 3))
++                    self.assertEqual(dlv_u, res_m["grad_wu"][i][j])
++                dg0 = [[(wg0[r][c], z0) for c in range(2)] for r in range(3)]
++                du0 = [[(wu0[r][c], z0) for c in range(2)] for r in range(3)]
++                dd0 = [[(wd0[r][c], z0) for c in range(3)] for r in range(2)]
++                dr1 = [(r0[r], one0 if r == i else z0) for r in range(3)]
++                _, dlv_r = dual_loss(dg0, du0, dd0, dr1, sg0, su0, sd0, x0, t0, mode, Fraction(1, 3))
++                self.assertEqual(dlv_r, res_m["grad_r"][i])
++            for oi in range(2):
++                for i in range(3):
++                    dg0 = [[(wg0[r][c], z0) for c in range(2)] for r in range(3)]
++                    du0 = [[(wu0[r][c], z0) for c in range(2)] for r in range(3)]
++                    dd1 = [[(wd0[r][c], one0 if (r, c) == (oi, i) else z0) for c in range(3)] for r in range(2)]
++                    dr0 = [(r0[r], z0) for r in range(3)]
++                    _, dlv_d = dual_loss(dg0, du0, dd1, dr0, sg0, su0, sd0, x0, t0, mode, Fraction(1, 3))
++                    self.assertEqual(dlv_d, res_m["grad_wd"][oi][i])
 +
 +        # Guards
 +        self._assert_err("INVALID_SIGNS", o.audit_z2_conservation_muon_lrm_exact, "1234")
@@ -1177,51 +1343,30 @@ index 0000000..e361aa3
 +        self._assert_err("INVALID_MATRIX", o.newton_schulz_odd_poly_exact, [[1, 2], [3]])
 +        self._assert_err("INVALID_MODE", o._swiglu_forward_and_grads, [[1]], [[1]], [[1]], [1], 1, 1, 1, [1], [1], hidden_mode="bad")
 +
-+        # Pin EVERY conjunct in Pillar 1 passed individually!
-+        with mock.patch.object(o, "_vec_max_abs_diff", side_effect=[Fraction(1, 1), Fraction(0, 1), Fraction(0, 1)]):
-+            self.assertFalse(o.audit_z2_conservation_muon_lrm_exact()["passed"])
-+        with mock.patch.object(o, "_vec_max_abs_diff", side_effect=[Fraction(0, 1), Fraction(1, 1), Fraction(0, 1)]):
-+            self.assertFalse(o.audit_z2_conservation_muon_lrm_exact()["passed"])
-+        with mock.patch.object(o, "_vec_max_abs_diff", side_effect=[Fraction(0, 1), Fraction(0, 1), Fraction(1, 1)]):
-+            self.assertFalse(o.audit_z2_conservation_muon_lrm_exact()["passed"])
-+        with mock.patch.object(o, "_mat_max_abs_diff", side_effect=[Fraction(1, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1)]):
-+            self.assertFalse(o.audit_z2_conservation_muon_lrm_exact()["passed"])
-+        with mock.patch.object(o, "_mat_max_abs_diff", side_effect=[Fraction(0, 1), Fraction(1, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1)]):
-+            self.assertFalse(o.audit_z2_conservation_muon_lrm_exact()["passed"])
-+        with mock.patch.object(o, "_mat_max_abs_diff", side_effect=[Fraction(0, 1), Fraction(0, 1), Fraction(1, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1)]):
-+            self.assertFalse(o.audit_z2_conservation_muon_lrm_exact()["passed"])
-+        with mock.patch.object(o, "_mat_max_abs_diff", side_effect=[Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(1, 1), Fraction(0, 1), Fraction(0, 1)]):
-+            self.assertFalse(o.audit_z2_conservation_muon_lrm_exact()["passed"])
-+        with mock.patch.object(o, "_mat_max_abs_diff", side_effect=[Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(1, 1)]):
-+            self.assertFalse(o.audit_z2_conservation_muon_lrm_exact()["passed"])
++        # Pin EVERY branch residual (both unnormalized & rms_like_norm) and inner_flip_exact individually!
++        for idx in range(4):
++            seq = [Fraction(0, 1)] * 4
++            seq[idx] = Fraction(1, 1)
++            with mock.patch.object(o, "_vec_max_abs_diff", side_effect=seq):
++                self.assertFalse(o.audit_z2_conservation_muon_lrm_exact()["passed"])
++        for idx in range(12):
++            seq = [Fraction(0, 1)] * 12
++            seq[idx] = Fraction(1, 1)
++            with mock.patch.object(o, "_mat_max_abs_diff", side_effect=seq):
++                self.assertFalse(o.audit_z2_conservation_muon_lrm_exact()["passed"])
 +        orig_fw = o._swiglu_forward_and_grads
-+        calls = [0]
-+        def _bad_loss(*args, **kwargs):
-+            r = orig_fw(*args, **kwargs)
-+            calls[0] += 1
-+            if calls[0] == 2:
-+                r = dict(r, loss=r["loss"] + Fraction(1, 1))
-+            return r
-+        with mock.patch.object(o, "_swiglu_forward_and_grads", side_effect=_bad_loss):
-+            self.assertFalse(o.audit_z2_conservation_muon_lrm_exact()["passed"])
++        for bad_call in (2, 4):
++            calls = [0]
++            def _bad_loss(*args, _bc=bad_call, _c=calls, **kwargs):
++                r = orig_fw(*args, **kwargs)
++                _c[0] += 1
++                if _c[0] == _bc:
++                    r = dict(r, loss=r["loss"] + Fraction(1, 1))
++                return r
++            with mock.patch.object(o, "_swiglu_forward_and_grads", side_effect=_bad_loss):
++                self.assertFalse(o.audit_z2_conservation_muon_lrm_exact()["passed"])
++        # Clean isolation of inner_flip_exact: patch _dot on the last call only
 +        orig_dot = o._dot
-+        dcalls = [0]
-+        def _bad_gu_dot(a_v, b_v):
-+            dcalls[0] += 1
-+            val = orig_dot(a_v, b_v)
-+            if dcalls[0] == 100:
-+                return val + Fraction(1, 1)
-+            return val
-+        # Directly check inner_flip_exact conjunct via patched _flip_signs on 3rd call (no-op) vs final dot check
-+        orig_flip = o._flip_signs
-+        fcalls = [0]
-+        def _bad_inner(*args, **kwargs):
-+            fcalls[0] += 1
-+            return orig_flip(*args, **kwargs)
-+        with mock.patch.object(o, "_dot", side_effect=lambda x, y: orig_dot(x, y) if len(x) != 3 else orig_dot(x, y) + Fraction(1, 1000)):
-+            # Shift final inner products asymmetrically only on gu_flip
-+            pass
-+        # Clean isolation of inner_flip_exact: patch _dot on the last 4 calls only
 +        n_dots = [0]
 +        def _count_dot(x, y):
 +            n_dots[0] += 1
@@ -1290,13 +1435,15 @@ index 0000000..e361aa3
 +
 +        cert = a.run_audit(live=False)
 +        self.assertTrue(cert["all_gates_passed"])
-+        self.assertEqual(cert["verdict"], "AUDITED_GATED_MLP_Z2_CONSERVATION_AND_RULINGS")
++        self.assertEqual(cert["verdict"], "AUDITED_GATED_MLP_SURROGATE_Z2_EQUIVARIANCE_AND_RULINGS")
 +        self.assertEqual(cert["mode"], "standalone_fixture_replay")
 +        self.assertIs(cert["live_json_recounted"], False)
++        self.assertIs(cert["causal_and_statistical_scope"]["rules_out_finite_run_asymmetry"], False)
++        self.assertIs(cert["causal_and_statistical_scope"]["identifies_falcon_unreleased_training_cause"], False)
 +        body_no_sha = {k: v for k, v in cert.items() if k != "certificate_sha256"}
 +        self.assertEqual(cert["certificate_sha256"], o.canonical_sha256(body_no_sha))
 +
-+        p1 = cert["pillar1_z2_conservation_muon_lrm"]
++        p1 = cert["pillar1_z2_equivariance_surrogate_witness"]
 +        p2 = cert["pillar2_z2_symmetry_breaking_controls"]
 +        p3 = cert["pillar3_weft_loom_weight_lean_and_audit059"]
 +        axes = dict(cert["three_axis_audit_checks"])

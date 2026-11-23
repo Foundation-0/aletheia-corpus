@@ -1,0 +1,1731 @@
+
+> build · deepseek-v4.1-flash
+I'll start by inspecting the snapshot, then run the required checks and independent recomputations.
+$ wc -l * 2>/dev/null; echo "---"; python3 --version
+141 e8had_anisotropy_audit.py
+     1 e8had_anisotropy_certificate.json
+   103 E8HAD_ANISOTROPY_GATE8_REPORT.md
+  1039 e8had_anisotropy_oracle.py
+   628 test_e8had_anisotropy_r5.py
+  1912 total
+---
+Python 3.14.8
+$ ls -la; echo "---"; sha256sum *
+total 120
+drwxr-xr-x 1 shahid shahid   286 Nov 22 17:10 .
+drwx------ 1 shahid shahid   408 Nov 22 18:26 ..
+-rw-r--r-- 1 shahid shahid  5865 Nov 22 17:26 e8had_anisotropy_audit.py
+-rw-r--r-- 1 shahid shahid 10262 Nov 22 17:27 e8had_anisotropy_certificate.json
+-rw-r--r-- 1 shahid shahid 15884 Nov 22 17:18 E8HAD_ANISOTROPY_GATE8_REPORT.md
+-rw-r--r-- 1 shahid shahid 48286 Nov 22 18:07 e8had_anisotropy_oracle.py
+-rw-r--r-- 1 shahid shahid 32824 Nov 22 18:07 test_e8had_anisotropy_r5.py
+---
+574f39a049287706026adbd072d78d10b463ae29f8b65ee337d3201fc238b561  e8had_anisotropy_audit.py
+84e79bb9f2dab219228b5fc80688301fde92710f9c0978f6385f6a7f30ee4b0d  e8had_anisotropy_certificate.json
+91b56a6855c6e548d5ee22208076dc7f8509f7b0de7a8666c44aa75849fba65f  E8HAD_ANISOTROPY_GATE8_REPORT.md
+dc13922753737ec127cd59817479680d7615b2a326d2664b56d0016fb146dc72  e8had_anisotropy_oracle.py
+bd4051d8ef553d46c174acb6c345bc367e4067d6f7a3a52fe002be9821fbcb14  test_e8had_anisotropy_r5.py
+> build · deepseek-v4.1-flash
+→ Read e8had_anisotropy_oracle.py 
+> build · deepseek-v4.1-flash
+→ Read test_e8had_anisotropy_r5.py 
+→ Read e8had_anisotropy_audit.py 
+> build · deepseek-v4.1-flash
+$ python3 -I -B test_e8had_anisotropy_r5.py 2>&1 | tail -30; echo "EXIT=$?"
+......
+----------------------------------------------------------------------
+Ran 6 tests in 7.840s
+
+OK
+EXIT=0
+$ python3 -I -O -B test_e8had_anisotropy_r5.py 2>&1 | tail -30; echo "EXIT=$?"
+......
+----------------------------------------------------------------------
+Ran 6 tests in 13.480s
+
+OK
+EXIT=0
+> build · deepseek-v4.1-flash
+$ python3 -I -B e8had_anisotropy_oracle.py --standalone --json > /tmp/s20b_oracle_out.json 2>/tmp/s20b_oracle_err.txt; echo "EXIT=$?"; ls -l /tmp/s20b_oracle_out.json; cat /tmp/s20b_oracle_err.txt; python3 -c "
+import json,hashlib
+raw=open('/tmp/s20b_oracle_out.json','rb').read()
+print('file_sha',hashlib.sha256(raw).hexdigest())
+d=json.loads(raw)
+print('cert_sha',d['certificate_sha256'])
+print('payload_sha',d['payload_sha256'])
+print('match_file',hashlib.sha256(raw).hexdigest()==d['certificate_sha256'])
+print('certfile_match', open('/home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo/e8had_anisotropy_certificate.json','rb').read()==raw)
+"
+EXIT=0
+-rw-r--r-- 1 shahid shahid 10262 Nov 22 18:27 /tmp/s20b_oracle_out.json
+file_sha 84e79bb9f2dab219228b5fc80688301fde92710f9c0978f6385f6a7f30ee4b0d
+cert_sha 2a889f7412ac3a76d0fdd001881d96c463f464f428d479f079fab93d6cda2af5
+payload_sha 83b8caa4a11b51e57f19203a4b18fa1463fc464a45a9a733d15b167f531e67e0
+match_file False
+certfile_match True
+$ python3 -I -B -W error test_e8had_anisotropy_r5.py 2>&1 | tail -30; echo "EXIT=$?"
+......
+----------------------------------------------------------------------
+Ran 6 tests in 9.543s
+
+OK
+EXIT=0
+> build · deepseek-v4.1-flash
+$ python3 -I -O -B e8had_anisotropy_audit.py --check e8had_anisotropy_certificate.json; echo "EXIT=$?"
+OK TRACK-S20B-AUDIT payload_sha256=83b8caa4a11b51e57f19203a4b18fa1463fc464a45a9a733d15b167f531e67e0 certificate_sha256=2a889f7412ac3a76d0fdd001881d96c463f464f428d479f079fab93d6cda2af5
+EXIT=0
+$ python3 -I -B e8had_anisotropy_audit.py --check e8had_anisotropy_certificate.json; echo "EXIT=$?"
+OK TRACK-S20B-AUDIT payload_sha256=83b8caa4a11b51e57f19203a4b18fa1463fc464a45a9a733d15b167f531e67e0 certificate_sha256=2a889f7412ac3a76d0fdd001881d96c463f464f428d479f079fab93d6cda2af5
+EXIT=0
+> build · deepseek-v4.1-flash
+→ Read E8HAD_ANISOTROPY_GATE8_REPORT.md 
+> build · deepseek-v4.1-flash
+$ mkdir -p /tmp/s20b_work && cd /tmp/s20b_work && cat > probe.py <<'EOF'
+import sys, json
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo')
+import e8had_anisotropy_oracle as o
+from fractions import Fraction as F
+
+# probe E8_Had CVP on axis
+for eps in (F(1,100),F(1,10),F(1,4),F(1,2)):
+    d=eps.denominator; n=eps.numerator
+    q,sn,sd=o._closest_s2_e8had_bh2((d,n,0,0,0,0,0,0),d)
+    print('eps',eps,'q_had',q,'sd',F(sn,sd),'axis?',q[1:]==(0,)*7)
+    p2,tn,td=o.closest_e8_doubled((d,n,0,0,0,0,0,0),d)
+    print('  e8 p2',p2,'sd',F(tn,td))
+
+# steiner
+for d_n,d_d in ((1,100),(1,10),(1,4)):
+    q,sn,sd=o._closest_s2_e8had_bh2((d_d,d_d,d_d,d_n,0,0,0,0),d_d)
+    print('steiner delta',F(d_n,d_d),'q',q,'sd',F(sn,sd))
+    p2,tn,td=o.closest_e8_doubled((d_d,d_d,d_d,d_n,0,0,0,0),d_d)
+    print('  e8 p2',p2,'sd',F(tn,td),'q/2',tuple(F(c,2) for c in p2))
+EOF
+python3 -I -B probe.py
+eps 1/100 q_had (0, 0, 0, 0, 0, 0, 0, 0) sd 10001/20000 axis? True
+  e8 p2 (2, 2, 0, 0, 0, 0, 0, 0) sd 9801/10000
+eps 1/10 q_had (0, 0, 0, 0, 0, 0, 0, 0) sd 101/200 axis? True
+  e8 p2 (2, 2, 0, 0, 0, 0, 0, 0) sd 81/100
+eps 1/4 q_had (0, 0, 0, 0, 0, 0, 0, 0) sd 17/32 axis? True
+  e8 p2 (2, 2, 0, 0, 0, 0, 0, 0) sd 9/16
+eps 1/2 q_had (0, 0, 0, 0, 0, 0, 0, 0) sd 5/8 axis? True
+  e8 p2 (2, 2, 0, 0, 0, 0, 0, 0) sd 1/4
+steiner delta 1/100 q (1, 1, 1, 1, 0, 0, 0, 0) sd 9801/20000
+  e8 p2 (2, 2, 2, 2, 0, 0, 0, 0) sd 9801/10000 q/2 (Fraction(1, 1), Fraction(1, 1), Fraction(1, 1), Fraction(1, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1))
+steiner delta 1/10 q (1, 1, 1, 1, 0, 0, 0, 0) sd 81/200
+  e8 p2 (2, 2, 2, 2, 0, 0, 0, 0) sd 81/100 q/2 (Fraction(1, 1), Fraction(1, 1), Fraction(1, 1), Fraction(1, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1))
+steiner delta 1/4 q (1, 1, 1, 1, 0, 0, 0, 0) sd 9/32
+  e8 p2 (2, 2, 2, 2, 0, 0, 0, 0) sd 9/16 q/2 (Fraction(1, 1), Fraction(1, 1), Fraction(1, 1), Fraction(1, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1))
+> build · deepseek-v4.1-flash
+Now I'll build an independent exact recomputation in /tmp (own E8 CVP, own integrator, own root generator).
+$ mkdir -p /tmp/s20b_work && cat > /tmp/s20b_work/indep.py <<'EOF'
+"""Independent exact recomputation for Track S20b (does NOT import the oracle)."""
+from fractions import Fraction as F
+from itertools import combinations, product
+import math
+
+# ---------- exact E8 nearest point (brute over floor/ceil in both cosets) ----------
+def _round_candidates(x):
+    lo = x.numerator // x.denominator
+    # floor and ceil (equal if integer)
+    return (lo, lo+1)
+
+def nearest_d8_int(x):
+    """nearest integer point with EVEN coordinate sum; x tuple of Fractions.
+    brute force floor/ceil combos (<=256), exact."""
+    opts = [_round_candidates(c) for c in x]
+    best = None
+    for combo in product(*opts):
+        if sum(combo) % 2: continue
+        d = sum((x[i]-combo[i])**2 for i in range(8))
+        if best is None or d < best[0]:
+            best = (d, combo)
+    return best
+
+def nearest_e8(x):
+    """exact nearest point of E8 to rational vector x. returns (sq, tuple Fraction coords)."""
+    b0 = nearest_d8_int(x)
+    h = F(1,2)
+    y = tuple(c-h for c in x)
+    b1 = nearest_d8_int(y)
+    cand1 = (b0[0], b0[1])
+    cand2 = (b1[0], tuple(v+h for v in b1[1]))
+    return cand1 if cand1[0] <= cand2[0] else cand2
+
+# ---------- E8 lattice tests ----------
+def in_e8_int(v):
+    """integer vector in E8 iff even sum (D8)"""
+    return sum(v) % 2 == 0
+
+def gen_roots():
+    """240 roots, exact integer doubles (norm^2 8)."""
+    R=set()
+    for i in range(8):
+        for j in range(i+1,8):
+            for a in (2,-2):
+                for b in (2,-2):
+                    v=[0]*8; v[i]=a; v[j]=b; R.add(tuple(v))
+    for signs in product((1,-1), repeat=8):
+        if signs.count(-1)%2==0:
+            R.add(tuple(signs))
+    return R
+
+def hadamard(n):
+    H=[[1]]
+    while len(H)<n:
+        H=[r+r for r in H]+[r+[-x for x in r] for r in H]
+    return tuple(tuple(r) for r in H)
+H8=hadamard(8)
+
+def bh2_matrix():
+    M=[[0]*8 for _ in range(8)]
+    for b in range(0,8,2):
+        M[b][b]=1; M[b][b+1]=1
+        M[b+1][b]=1; M[b+1][b+1]=-1
+    return tuple(tuple(r) for r in M)
+BH2=bh2_matrix()
+
+def matvec(M,v): return tuple(sum(M[i][j]*v[j] for j in range(8)) for i in range(8))
+def T(M): return tuple(tuple(M[j][i] for j in range(8)) for i in range(8))
+
+# ---------- exact ray quantization statistics ----------
+def primitive_period(w):
+    """smallest positive rational P along integer primitive direction w with P in E8."""
+    g=0
+    for c in w: g=math.gcd(g,abs(c))
+    assert g==1, "w must be primitive"
+    if all(c%2 for c in w) and sum(c-1 for c in w)%4==0:
+        return tuple(F(c,2) for c in w)
+    if sum(w)%2==0:
+        return tuple(F(c) for c in w)
+    return tuple(F(2*c) for c in w)
+
+def stats_along_e8(w, maxdepth=400):
+    """exact (||P||^2, max_t d^2(tP,E8), mean_t d^2) t in [0,1]."""
+    P=primitive_period(w)
+    normP2=sum(c*c for c in P)
+    segs=[]
+    # stack of (a,b, nearest_at_a, nearest_at_b)
+    a=F(0); b=F(1)
+    def pt(t): return tuple(t*c for c in P)
+    pa=nearest_e8(pt(a)); pb=nearest_e8(pt(b))
+    stack=[(a,b,pa,pb,0)]
+    total_mean=F(0)
+    maxd=F(0)
+    while stack:
+        a,b,pa,pb,depth=stack.pop()
+        if depth>maxdepth:
+            raise RuntimeError("recursion depth exceeded")
+        if pa[1]==pb[1]:
+            p=pa[1]
+            A=normP2
+            B=-2*sum(P[i]*p[i] for i in range(8))
+            C=sum(c*c for c in p)
+            total_mean += A*(b**3-a**3)/3 + B*(b**2-a**2)/2 + C*(b-a)
+            for t in (a,b):
+                d=sum((t*P[i]-p[i])**2 for i in range(8))
+                if d>maxd: maxd=d
+        else:
+            m=(a+b)/2
+            pm=nearest_e8(pt(m))
+            stack.append((m,b,pm,pb,depth+1))
+            stack.append((a,m,pa,pm,depth+1))
+    return (normP2, maxd, total_mean)
+
+# direction classes
+def k_rays(k):
+    out=[]
+    if k in (1,2,3):
+        for supp in combinations(range(8),k):
+            for signs in product((1,-1), repeat=k):
+                if signs[0]!=1: continue  # quotient by global sign
+                v=[0]*8
+                for i,s in zip(supp,signs): v[i]=s
+                out.append(tuple(v))
+    elif k==4:
+        for supp in combinations(range(8),4):
+            v=[0]*8
+            for i in supp: v[i]=1
+            out.append(tuple(v))
+    elif k==8:
+        out=[(1,)*8]
+    return out
+
+if __name__=='__main__':
+    import sys, time
+    print('roots',len(gen_roots()))
+    print('H8 symmetric', H8==T(H8), 'H8^TH8', all(sum(H8[k][i]*H8[k][j] for k in range(8))==(8 if i==j else 0) for i in range(8) for j in range(8)))
+    print('BH2^TBH2', all(sum(BH2[k][i]*BH2[k][j] for k in range(8))==(2 if i==j else 0) for i in range(8) for j in range(8)))
+    for k in (1,2,3,8):
+        rays=k_rays(k)
+        # sample one representative first
+        t0=time.time()
+        res={}
+        for name,mapf in (('e8',lambda v:v),('e8had',lambda v:matvec(H8,v))):
+            vals=[]
+            for v in rays:
+                vals.append(stats_along_e8(mapf(v)))
+            mx=max(x[1] for x in vals); mn=sum(x[2] for x in vals)/len(vals)
+            res[name]=(mx,mn)
+        print('k',k,'nrays',len(rays),'e8',res['e8'],'e8had',res['e8had'],'sec',round(time.time()-t0,2))
+        sys.stdout.flush()
+EOF
+cd /tmp/s20b_work && timeout 600 python3 -I -B indep.py
+roots 240
+H8 symmetric True H8^TH8 True
+BH2^TBH2 True
+Traceback (most recent call last):
+  File "/tmp/s20b_work/indep.py", line 146, in <module>
+    vals.append(stats_along_e8(mapf(v)))
+                ~~~~~~~~~~~~~~^^^^^^^^^
+  File "/tmp/s20b_work/indep.py", line 97, in stats_along_e8
+    raise RuntimeError("recursion depth exceeded")
+RuntimeError: recursion depth exceeded
+> build · deepseek-v4.1-flash
+$ cd /tmp/s20b_work && python3 - <<'EOF'
+import re
+s=open('indep.py').read()
+s=s.replace("""        if pa[1]==pb[1]:
+            p=pa[1]""","""        da=pa[0]; db=pb[0]
+        # choose a point that is nearest at BOTH endpoints (Voronoi cells are convex)
+        p=None
+        if pa[1]==pb[1]:
+            p=pa[1]
+        elif sum((b*P[i]-pa[1][i])**2 for i in range(8))==db:
+            p=pa[1]  # pa also nearest at b
+        elif sum((a*P[i]-pb[1][i])**2 for i in range(8))==da:
+            p=pb[1]  # pb also nearest at a
+        if p is not None:""")
+open('indep.py','w').write(s)
+EOF
+timeout 900 python3 -I -B indep.py
+roots 240
+H8 symmetric True H8^TH8 True
+BH2^TBH2 True
+k 1 nrays 8 e8 (Fraction(1, 1), Fraction(1, 3)) e8had (Fraction(1, 2), Fraction(1, 6)) sec 9.98
+Traceback (most recent call last):
+  File "/tmp/s20b_work/indep.py", line 154, in <module>
+    vals.append(stats_along_e8(mapf(v)))
+                ~~~~~~~~~~~~~~^^^^^^^^^
+  File "/tmp/s20b_work/indep.py", line 84, in stats_along_e8
+    P=primitive_period(w)
+  File "/tmp/s20b_work/indep.py", line 75, in primitive_period
+    assert g==1, "w must be primitive"
+           ^^^^
+AssertionError: w must be primitive
+> build · deepseek-v4.1-flash
+$ cd /tmp/s20b_work && python3 - <<'EOF'
+s=open('indep.py').read()
+s=s.replace("""    g=0
+    for c in w: g=math.gcd(g,abs(c))
+    assert g==1, "w must be primitive\"""","""    g=0
+    for c in w: g=math.gcd(g,abs(c))
+    if g!=1:
+        w=tuple(c//g for c in w)""")
+open('indep.py','w').write(s)
+EOF
+timeout 1800 python3 -I -B indep.py
+roots 240
+H8 symmetric True H8^TH8 True
+BH2^TBH2 True
+k 1 nrays 8 e8 (Fraction(1, 1), Fraction(1, 3)) e8had (Fraction(1, 2), Fraction(1, 6)) sec 8.14
+k 2 nrays 56 e8 (Fraction(1, 2), Fraction(1, 6)) e8had (Fraction(1, 1), Fraction(1, 3)) sec 75.11
+Traceback (most recent call last):
+  File "/tmp/s20b_work/indep.py", line 155, in <module>
+    vals.append(stats_along_e8(mapf(v)))
+                ~~~~~~~~~~~~~~^^^^^^^^^
+  File "/tmp/s20b_work/indep.py", line 98, in stats_along_e8
+    raise RuntimeError("recursion depth exceeded")
+RuntimeError: recursion depth exceeded
+> build · deepseek-v4.1-flash
+$ cd /tmp/s20b_work && cat > debug3.py <<'EOF'
+import indep as I
+from fractions import Fraction as F
+for v in I.k_rays(3)[:12]:
+    try:
+        print(v, I.stats_along_e8(v))
+    except Exception as e:
+        print('FAIL',v,e)
+EOF
+python3 -I -B debug3.py
+Traceback (most recent call last):
+  File "/tmp/s20b_work/debug3.py", line 1, in <module>
+    import indep as I
+ModuleNotFoundError: No module named 'indep'
+> build · deepseek-v4.1-flash
+$ cd /tmp/s20b_work && cat > debug3.py <<'EOF'
+import sys; sys.path.insert(0,'/tmp/s20b_work')
+import indep as I
+for v in I.k_rays(3)[:12]:
+    try:
+        print(v, I.stats_along_e8(v))
+    except Exception as e:
+        print('FAIL',v,e)
+EOF
+python3 -I -B debug3.py
+(1, 1, 1, 0, 0, 0, 0, 0) (Fraction(12, 1), Fraction(1, 1), Fraction(1, 2))
+(1, 1, -1, 0, 0, 0, 0, 0) (Fraction(12, 1), Fraction(1, 1), Fraction(1, 2))
+(1, -1, 1, 0, 0, 0, 0, 0) (Fraction(12, 1), Fraction(1, 1), Fraction(1, 2))
+(1, -1, -1, 0, 0, 0, 0, 0) (Fraction(12, 1), Fraction(1, 1), Fraction(1, 2))
+(1, 1, 0, 1, 0, 0, 0, 0) (Fraction(12, 1), Fraction(1, 1), Fraction(1, 2))
+(1, 1, 0, -1, 0, 0, 0, 0) (Fraction(12, 1), Fraction(1, 1), Fraction(1, 2))
+(1, -1, 0, 1, 0, 0, 0, 0) (Fraction(12, 1), Fraction(1, 1), Fraction(1, 2))
+(1, -1, 0, -1, 0, 0, 0, 0) (Fraction(12, 1), Fraction(1, 1), Fraction(1, 2))
+(1, 1, 0, 0, 1, 0, 0, 0) (Fraction(12, 1), Fraction(1, 1), Fraction(1, 2))
+(1, 1, 0, 0, -1, 0, 0, 0) (Fraction(12, 1), Fraction(1, 1), Fraction(1, 2))
+(1, -1, 0, 0, 1, 0, 0, 0) (Fraction(12, 1), Fraction(1, 1), Fraction(1, 2))
+(1, -1, 0, 0, -1, 0, 0, 0) (Fraction(12, 1), Fraction(1, 1), Fraction(1, 2))
+> build · deepseek-v4.1-flash
+$ cd /tmp/s20b_work && cat > debug3b.py <<'EOF'
+import sys; sys.path.insert(0,'/tmp/s20b_work')
+import indep as I
+for v in I.k_rays(3)[:6]:
+    w=I.matvec(I.H8,v)
+    try:
+        print(v,'->',w, I.stats_along_e8(w))
+    except Exception as e:
+        print('FAIL',v,'->',w,e)
+EOF
+python3 -I -B debug3b.py
+Command moved to the background (shell ID: sh_205dbc52e001Y45zRxiMknU2AD).
+PID: 1191689
+Output is streaming to: /home/shahid/.local/share/opencode/shell/f1644da3cd48c25759d849dc827b639afd077870/sh_205dbc52e001Y45zRxiMknU2AD.out
+
+The command did not finish within its timeout of 300 seconds and was moved to the background. Do not start another copy while it is running.
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s20b_work/indep2.py <<'EOF'
+"""Independent exact E8 ray statistics via upper-envelope-of-lines (no oracle imports)."""
+from fractions import Fraction as F
+from itertools import product
+import math
+
+# reuse root/Hadamard definitions
+import sys; sys.path.insert(0,'/tmp/s20b_work')
+from indep import gen_roots, hadamard, bh2_matrix, matvec, T, H8, BH2, nearest_e8, nearest_d8_int
+
+def primitive_period(w):
+    g=0
+    for c in w: g=math.gcd(g,abs(c))
+    if g!=1: w=tuple(c//g for c in w)
+    if all(c%2 for c in w) and sum(c-1 for c in w)%4==0:
+        return tuple(F(c,2) for c in w)
+    if sum(w)%2==0:
+        return tuple(F(c) for c in w)
+    return tuple(F(2*c) for c in w)
+
+def _enumerate_candidates(P):
+    """all E8 points p (D8 or D8+1/2) that can be nearest on segment [0,P]."""
+    normP2=sum(c*c for c in P)
+    lo=[min(F(0),P[i])-1 for i in range(8)]
+    hi=[max(F(0),P[i])+1 for i in range(8)]
+    cands=[]
+    # D8: integer coords, even sum
+    iranges=[]
+    for i in range(8):
+        a=math.ceil(lo[i]); b=math.floor(hi[i])
+        iranges.append(range(a,b+1))
+    for v in product(*iranges):
+        if sum(v)%2: continue
+        # perpendicular distance^2 <= 1
+        pp=sum(c*c for c in v)
+        pdot=sum(v[i]*P[i] for i in range(8))
+        perp2=F(pp)-F(pdot*pdot,1)/normP2
+        if perp2>1: continue
+        t0=F(pdot,1)/normP2
+        if t0< -1 or t0>2: continue
+        cands.append(v)
+    # D8+h: all coords odd/2, integer parts even sum
+    hranges=[]
+    for i in range(8):
+        # q odd with q/2 in [lo,hi]
+        a=math.ceil(2*lo[i]); b=math.floor(2*hi[i])
+        # smallest odd >= a
+        if a%2==0: a+=1
+        hranges.append(range(a,b+1,2))
+    for q in product(*hranges):
+        # p=q/2 ; integer parts (q-1)/2, need even sum -> sum(q-1)/2 even
+        if (sum(q)-8)//2 % 2: continue
+        v=tuple(F(c,2) for c in q)
+        pp=sum(c*c for c in v)
+        pdot=sum(v[i]*P[i] for i in range(8))
+        perp2=F(pp)-F(pdot*pdot,1)/normP2
+        if perp2>1: continue
+        t0=F(pdot,1)/normP2
+        if t0< -1 or t0>2: continue
+        cands.append(v)
+    return cands
+
+def stats_envelope(w):
+    P=primitive_period(w)
+    normP2=sum(c*c for c in P)
+    cands=_enumerate_candidates(P)
+    # lines L_p(t)=2(p.P)t - ||p||^2
+    lines=[]
+    for p in cands:
+        s=2*sum(p[i]*P[i] for i in range(8))
+        c=-sum(x*x for x in p)
+        lines.append((s,c,p))
+    # dedupe identical lines, keep one p (distances same)
+    seen={}
+    for s,c,p in lines:
+        seen.setdefault((s,c),p)
+    lines=[(s,c,seen[(s,c)]) for (s,c) in seen]
+    # walk upper envelope from t=0
+    t=F(0)
+    # at t=0 best is p=0 (L=-0); among lines with c=0,s=0 only
+    best=max(lines,key=lambda z:(z[1],z[0]))
+    # ensure origin present
+    if not any(s==0 and c==0 for s,c,p in lines):
+        lines.append((0,0,tuple(F(0) for _ in range(8))))
+    best=max(lines,key=lambda z:(z[0]*t+z[1]))
+    segs=[]; guard=0
+    while t<1:
+        guard+=1
+        if guard>100000: raise RuntimeError('envelope walk did not terminate')
+        s0,c0,p0=best
+        # find smallest crossing > t with a line of greater slope
+        tn=None; nxt=None
+        for s,c,p in lines:
+            if s<=s0: continue
+            cross=F(c0-c,s-s0)
+            if cross>t and (tn is None or cross<tn):
+                tn=cross; nxt=(s,c,p)
+        if tn is None or tn>=1:
+            segs.append((t,F(1),p0))
+            break
+        # at tn, choose line(s) attaining max; nxt may tie with others incl p0
+        # evaluate and pick max at tn (with greatest slope to continue)
+        cand_at=[(s,c,p) for s,c,p in lines if s*tn+c >= nxt[0]*tn+nxt[1]]
+        best=max(cand_at,key=lambda z:(z[0]*tn+z[1],z[0]))
+        segs.append((t,tn,p0))
+        t=tn
+    # integrate and max
+    mean=F(0); mx=F(0)
+    for a,b,p in segs:
+        # f(t)=||P||^2 t^2 -2(p.P)t + ||p||^2
+        A=normP2; B=-2*sum(p[i]*P[i] for i in range(8)); C=sum(x*x for x in p)
+        mean += A*(b**3-a**3)/3 + B*(b**2-a**2)/2 + C*(b-a)
+        for tt in (a,b,):
+            d=A*tt*tt+B*tt+C
+            if d>mx: mx=d
+    return normP2,mx,mean
+
+def orbit_reps(vs):
+    seen={}
+    for v in vs:
+        key=tuple(sorted(abs(c) for c in v))
+        if key not in seen:
+            # normalize signs: make first nonzero positive
+            seen[key]=v
+    return list(seen.items())
+
+def k_rays(k):
+    from itertools import combinations
+    out=[]
+    if k in (1,2,3):
+        for supp in combinations(range(8),k):
+            for signs in product((1,-1), repeat=k):
+                if signs[0]!=1: continue
+                v=[0]*8
+                for i,s in zip(supp,signs): v[i]=s
+                out.append(tuple(v))
+    elif k==4:
+        for supp in combinations(range(8),4):
+            v=[0]*8
+            for i in supp: v[i]=1
+            out.append(tuple(v))
+    elif k==8:
+        out=[(1,)*8]
+    return out
+
+if __name__=='__main__':
+    import time
+    for k in (1,2,3,4,8):
+        rays=k_rays(k)
+        for name,mapf in (('e8',lambda v:v),('e8had',lambda v:matvec(H8,v))):
+            reps=orbit_reps([mapf(v) for v in rays])
+            t0=time.time(); vals=[]
+            for key,v in reps:
+                vals.append((key,stats_envelope(v)))
+            print('k',k,name,'nrays',len(rays),'orbits',len(reps),'sec',round(time.time()-t0,2))
+            for key,val in vals:
+                print('   ',key,'normP2,max,mean=',val[0],val[1],val[2])
+            sys.stdout.flush()
+EOF
+cd /tmp/s20b_work && timeout 900 python3 -I -B indep2.py
+k 1 e8 nrays 8 orbits 1 sec 1.55
+    (0, 0, 0, 0, 0, 0, 0, 1) normP2,max,mean= 4 1 1/3
+k 1 e8had nrays 8 orbits 1 sec 3.34
+    (1, 1, 1, 1, 1, 1, 1, 1) normP2,max,mean= 2 1/2 1/6
+k 2 e8 nrays 56 orbits 1 sec 3.22
+    (0, 0, 0, 0, 0, 0, 1, 1) normP2,max,mean= 2 1/2 1/6
+k 2 e8had nrays 56 orbits 1 sec 9.06
+    (0, 0, 0, 0, 2, 2, 2, 2) normP2,max,mean= 4 1 1/3
+k 3 e8 nrays 224 orbits 1 sec 13.72
+    (0, 0, 0, 0, 0, 1, 1, 1) normP2,max,mean= 12 1 1/2
+k 3 e8had nrays 224 orbits 1 sec 13.52
+    (1, 1, 1, 1, 1, 1, 3, 3) normP2,max,mean= 6 2/3 1/3
+k 4 e8 nrays 70 orbits 1 sec 12.68
+    (0, 0, 0, 0, 1, 1, 1, 1) normP2,max,mean= 4 1 1/3
+k 4 e8had nrays 70 orbits 2 sec 25.13
+    (0, 0, 0, 0, 0, 0, 4, 4) normP2,max,mean= 2 1/2 1/6
+    (0, 0, 0, 2, 2, 2, 2, 4) normP2,max,mean= 8 1 1/2
+k 8 e8 nrays 1 orbits 1 sec 10.48
+    (1, 1, 1, 1, 1, 1, 1, 1) normP2,max,mean= 2 1/2 1/6
+k 8 e8had nrays 1 orbits 1 sec 5.09
+    (0, 0, 0, 0, 0, 0, 0, 8) normP2,max,mean= 4 1 1/3
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s20b_work/blockcheck.py <<'EOF'
+import sys; sys.path.insert(0,'/tmp/s20b_work')
+from fractions import Fraction as F
+from indep import gen_roots, H8, BH2, matvec, T, nearest_e8
+from itertools import product
+
+roots=gen_roots()  # doubled roots norm^2 8
+print('root count',len(roots))
+S_bh=set(matvec(BH2,r) for r in roots)          # BH2*rho, norm^2 4
+S_wh=set(tuple(c//2 for c in matvec(H8,r)) for r in roots)  # H8*rho/2, norm^2 4
+print('S_bh size',len(S_bh),'S_wh size',len(S_wh),'equal',S_bh==S_wh)
+print('all norm^2 4',all(sum(c*c for c in v)==4 for v in S_bh), all(sum(c*c for c in v)==4 for v in S_wh))
+
+# A = BH2^T H8 / 2
+A_num=tuple(tuple(sum(T(BH2)[i][k]*H8[k][j] for k in range(8)) for j in range(8)) for i in range(8))
+print('A_num divisible by 2',all(c%2==0 for r in A_num for c in r))
+A=tuple(tuple(c//2 for c in r) for r in A_num)
+# orthogonality A^T A = I
+print('A orthogonal',all(sum(A[k][i]*A[k][j] for k in range(8))==(1 if i==j else 0) for i in range(8) for j in range(8)))
+# A preserves roots (doubled representation)
+print('A maps roots to roots', all(tuple(matvec(A,r)) in roots for r in roots))
+print('A maps onto (injective on 240)', len(set(matvec(A,r) for r in roots))==240)
+
+# compare A*2 to H4 kron I2
+H4=((1,1,1,1),(1,-1,1,-1),(1,1,-1,-1),(1,-1,-1,1))
+kron=tuple(tuple(H4[i//2][j//2] if i%2==j%2 else 0 for j in range(8)) for i in range(8))
+print('2A == H4 kron I2',tuple(tuple(2*A[i][j] for j in range(8)) for i in range(8))==kron)
+
+# independent CVP distance equality on 35 points
+bad=[]
+for a in range(-3,4):
+    for b in range(-2,3):
+        y=tuple(F(v,15) for v in (a*5,b*3,1,-2,0,1,-1,2))
+        # L_BH2 = BH2 E8 / sqrt2 ; inverse x = BH2^T y/2 ; d2 = 2||x-p||^2
+        x1=tuple(sum(T(BH2)[i][k]*y[k] for k in range(8))/2 for i in range(8))
+        d1=2*nearest_e8(x1)[0]
+        # L_WH = H8 E8 / sqrt8 ; x=H8 y/8 ; d2=8||x-p||^2
+        x2=tuple(sum(H8[i][k]*y[k] for k in range(8))/8 for i in range(8))
+        d2=8*nearest_e8(x2)[0]
+        if d1!=d2: bad.append((a,b,d1,d2))
+print('CVP points',35,'mismatches',len(bad),bad[:3])
+EOF
+cd /tmp/s20b_work && timeout 300 python3 -I -B blockcheck.py
+root count 240
+S_bh size 240 S_wh size 240 equal True
+all norm^2 4 False False
+A_num divisible by 2 True
+A orthogonal False
+A maps roots to roots False
+A maps onto (injective on 240) True
+2A == H4 kron I2 False
+CVP points 35 mismatches 0 []
+> build · deepseek-v4.1-flash
+$ cd /tmp/s20b_work && python3 - <<'EOF'
+s=open('blockcheck.py').read()
+s=s.replace("print('all norm^2 4',all(sum(c*c for c in v)==4 for v in S_bh), all(sum(c*c for c in v)==4 for v in S_wh))",
+"print('all norm^2',sorted(set(sum(c*c for c in v) for v in S_bh)),sorted(set(sum(c*c for c in v) for v in S_wh)))")
+s=s.replace("""A_num=tuple(tuple(sum(T(BH2)[i][k]*H8[k][j] for k in range(8)) for j in range(8)) for i in range(8))
+print('A_num divisible by 2',all(c%2==0 for r in A_num for c in r))
+A=tuple(tuple(c//2 for c in r) for r in A_num)""","""A_num=tuple(tuple(sum(T(BH2)[i][k]*H8[k][j] for k in range(8)) for j in range(8)) for i in range(8))
+print('A_num divisible by 2',all(c%2==0 for r in A_num for c in r))
+As=tuple(tuple(c//2 for c in r) for r in A_num)   # 2A = H4 kron I2
+A=tuple(tuple(c//2 for c in r) for r in As)       # true A""")
+s=s.replace("print('A orthogonal'","print('A_scaled^T A_scaled==4I',all(sum(As[k][i]*As[k][j] for k in range(8))==(4 if i==j else 0) for i in range(8) for j in range(8)))\nprint('A orthogonal'")
+s=s.replace("print('A maps roots to roots', all(tuple(matvec(A,r)) in roots for r in roots))","print('A maps roots to roots', all(tuple(c//2 for c in matvec(As,r)) in roots for r in roots))")
+s=s.replace("print('A maps onto (injective on 240)', len(set(matvec(A,r) for r in roots))==240)","print('A maps onto (injective on 240)', len(set(tuple(c//2 for c in matvec(As,r)) for r in roots))==240)")
+s=s.replace("print('2A == H4 kron I2',tuple(tuple(2*A[i][j] for j in range(8)) for i in range(8))==kron)","print('2A == H4 kron I2',As==kron)")
+open('blockcheck.py','w').write(s)
+EOF
+timeout 300 python3 -I -B blockcheck.py
+root count 240
+S_bh size 240 S_wh size 240 equal True
+all norm^2 [16] [16]
+A_num divisible by 2 True
+A_scaled^T A_scaled==4I True
+A orthogonal False
+A maps roots to roots True
+A maps onto (injective on 240) True
+2A == H4 kron I2 True
+CVP points 35 mismatches 0 []
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s20b_work/bleedcheck.py <<'EOF'
+import sys; sys.path.insert(0,'/tmp/s20b_work')
+from fractions import Fraction as F
+from itertools import product
+from indep import nearest_e8, H8, BH2, matvec, T
+
+def sign_a_plus_b_sqrt8(a,b):
+    """exact sign of a + b*sqrt(8)."""
+    if b==0: return (a>0)-(a<0)
+    if a==0: return (b>0)-(b<0)
+    if a>0 and b>0: return 1
+    if a<0 and b<0: return -1
+    # opposite signs: compare a^2 vs 8 b^2
+    lhs=a*a; rhs=8*b*b
+    if lhs==rhs: return 0
+    if a>0: return 1 if lhs>rhs else -1   # a>0>b: a>|b|sqrt8 => positive
+    return 1 if lhs<rhs else -1           # a<0<b: positive if |a|<b sqrt8
+
+def e8_points_box(lo,hi):
+    pts=[]
+    # integer D8 even sum
+    for v in product(range(lo,hi+1),repeat=8):
+        if sum(v)%2==0: pts.append((tuple(F(c) for c in v),'D8'))
+    # half coset: odd ints/2
+    odds=[q for q in range(2*lo,2*hi+1) if q%2]
+    for q in product(odds,repeat=8):
+        if (sum(q)-8)//2 % 2==0: pts.append((tuple(F(c,2) for c in q),'H'))
+    return pts
+
+CAND=e8_points_box(-2,2)
+print('candidates',len(CAND))
+
+def nearest_e8_had_direct(y):
+    """y = rational vector in E8_Had coordinates. Returns nearest q_had (Fractions with sqrt8 denominators),
+    represented via p in E8: q=H8 p/sqrt8. comparison uses scaled integer form."""
+    d=1
+    for c in y: d=d*c.denominator//__import__('math').gcd(d,c.denominator)
+    Y=tuple(int(c*d) for c in y)
+    w=matvec(H8,Y)  # integer
+    normw2=sum(c*c for c in w)
+    best=None
+    for p,_ in CAND:
+        pi=tuple(int(c) for c in p)  # these are integers already (half? no)
+        # p may be half-integer -> p = pi/2? our CAND stores F(c,2) for half; convert to numerator/2
+        pass
+    # redo with exact integer numerators over 2
+    for p,_ in CAND:
+        num=tuple(c.numerator*2//c.denominator for c in p)  # p = num/2
+        # distance*d^2*8 = ||w - d*sqrt8*p||^2 = ||w||^2 + 8 d^2||p||^2 - 2 d sqrt8 w.p
+        A=normw2 + 8*d*d*sum(c*c for c in p)
+        B=2*d*sum(w[i]*p[i] for i in range(8))
+        # value = A - B*sqrt8 ; compare to best
+        if best is None:
+            best=(A,B,p)
+        else:
+            dA=A-best[0]; dB=B-best[1]
+            # new - best = dA - dB sqrt8
+            if sign_a_plus_b_sqrt8(dA,-dB)<0:
+                best=(A,B,p)
+    return best[2],d
+
+def had_coord(p,j):
+    """(H8 p / sqrt8)[j] as (num, den_sqrt8?) ; return Fraction coefficient times 1/sqrt8."""
+    q=sum(H8[j][i]*p[i] for i in range(8))
+    return q  # coordinate = q/sqrt8
+
+print('\n--- E8 direct at (1,eps,0^6) ---')
+for eps in (F(1,100),F(1,10),F(1,4),F(1,2)):
+    y=(F(1),eps)+ (F(0),)*6
+    sq,p=nearest_e8(y)
+    nb=(eps-p[1])**2+sum(p[j]**2 for j in range(2,8))
+    print('eps',eps,'p',p,'total',sq,'neighbor',nb,'amp',nb/(eps*eps))
+
+print('\n--- E8_Had direct at same physical (1,eps,0^6) [unit coords] ---')
+for eps in (F(1,100),F(1,10),F(1,4),F(1,2),F(1),F(2)):
+    y=(F(1),eps)+ (F(0),)*6
+    p,d=nearest_e8_had_direct(y)
+    # q_j = (H8 p)_j / sqrt8 ; neighbor terms need squares: (eps - q1)^2 etc.
+    # compute exact in Q(sqrt8): term (eps - q1)^2 = (d*eps_den? ) use sympy? use float + exact symbolic:
+    import decimal
+    decimal.getcontext().prec=60
+    s8=decimal.Decimal(8).sqrt()
+    q=[decimal.Decimal(had_coord(p,j))/s8 for j in range(8)]
+    e=decimal.Decimal(eps.numerator)/decimal.Decimal(eps.denominator)
+    nb=(e-q[1])**2+sum(q[j]**2 for j in range(2,8))
+    tot=sum((decimal.Decimal(y[j].numerator)/decimal.Decimal(y[j].denominator)-q[j])**2 for j in range(8))
+    print('eps',eps,'p',p,'q~',[str(x)[:12] for x in q[:4]],'nb~',nb,'tot~',tot)
+
+print('\n--- oracle probe (sqrt2) E8_Had at (1,eps,0^6) in sqrt2 coords ---')
+for eps in (F(1,100),F(1,10),F(1,4),F(1,2)):
+    y=(F(1),eps)+ (F(0),)*6
+    # q_sqrt2 in BH2 E8; map x=BH2^T y/2, nearest E8 p, q=BH2 p
+    x=tuple(sum(T(BH2)[i][k]*y[k] for k in range(8))/2 for i in range(8))
+    sq,p=nearest_e8(x)
+    q=matvec(BH2,p)
+    nb=(eps-q[1])**2+sum(q[j]**2 for j in range(2,8))
+    print('eps',eps,'q',q,'total',2*sq,'neighbor',nb,'amp',nb/(eps*eps))
+EOF
+cd /tmp/s20b_work && timeout 600 python3 -I -B bleedcheck.py
+candidates 228081
+
+--- E8 direct at (1,eps,0^6) ---
+eps 1/100 p (1, 1, 0, 0, 0, 0, 0, 0) total 9801/10000 neighbor 9801/10000 amp 9801
+eps 1/10 p (1, 1, 0, 0, 0, 0, 0, 0) total 81/100 neighbor 81/100 amp 81
+eps 1/4 p (1, 1, 0, 0, 0, 0, 0, 0) total 9/16 neighbor 9/16 amp 9
+eps 1/2 p (1, 1, 0, 0, 0, 0, 0, 0) total 1/4 neighbor 1/4 amp 1
+
+--- E8_Had direct at same physical (1,eps,0^6) [unit coords] ---
+Traceback (most recent call last):
+  File "/tmp/s20b_work/bleedcheck.py", line 82, in <module>
+    q=[decimal.Decimal(had_coord(p,j))/s8 for j in range(8)]
+       ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+TypeError: conversion from Fraction to Decimal is not supported
+> build · deepseek-v4.1-flash
+$ cd /tmp/s20b_work && python3 - <<'EOF'
+s=open('bleedcheck.py').read()
+s=s.replace("q=[decimal.Decimal(had_coord(p,j))/s8 for j in range(8)]","q=[decimal.Decimal(had_coord(p,j).numerator)/decimal.Decimal(had_coord(p,j).denominator)/s8 for j in range(8)]")
+open('bleedcheck.py','w').write(s)
+EOF
+timeout 600 python3 -I -B bleedcheck.py
+candidates 228081
+
+--- E8 direct at (1,eps,0^6) ---
+eps 1/100 p (1, 1, 0, 0, 0, 0, 0, 0) total 9801/10000 neighbor 9801/10000 amp 9801
+eps 1/10 p (1, 1, 0, 0, 0, 0, 0, 0) total 81/100 neighbor 81/100 amp 81
+eps 1/4 p (1, 1, 0, 0, 0, 0, 0, 0) total 9/16 neighbor 9/16 amp 9
+eps 1/2 p (1, 1, 0, 0, 0, 0, 0, 0) total 1/4 neighbor 1/4 amp 1
+
+--- E8_Had direct at same physical (1,eps,0^6) [unit coords] ---
+eps 1/100 p (Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2)) q~ ['1.4142135623', '0E+59', '0E+59', '0E+59'] nb~ 0.0001 tot~ 0.171672875253809902396622551580603842860656249246103853646641
+eps 1/10 p (Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2)) q~ ['1.4142135623', '0E+59', '0E+59', '0E+59'] nb~ 0.01 tot~ 0.181572875253809902396622551580603842860656249246103853646641
+eps 1/4 p (Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2)) q~ ['1.4142135623', '0E+59', '0E+59', '0E+59'] nb~ 0.0625 tot~ 0.234072875253809902396622551580603842860656249246103853646641
+eps 1/2 p (Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2)) q~ ['1.4142135623', '0E+59', '0E+59', '0E+59'] nb~ 0.25 tot~ 0.421572875253809902396622551580603842860656249246103853646641
+eps 1 p (Fraction(1, 1), Fraction(0, 1), Fraction(1, 1), Fraction(0, 1), Fraction(1, 1), Fraction(0, 1), Fraction(1, 1), Fraction(0, 1)) q~ ['1.4142135623', '1.4142135623', '0E+59', '0E+59'] nb~ 0.171572875253809902396622551580603842860656249246103853646641 tot~ 0.343145750507619804793245103161207685721312498492207707293282
+eps 2 p (Fraction(1, 1), Fraction(0, 1), Fraction(1, 1), Fraction(0, 1), Fraction(1, 1), Fraction(0, 1), Fraction(1, 1), Fraction(0, 1)) q~ ['1.4142135623', '1.4142135623', '0E+59', '0E+59'] nb~ 0.343145750507619804793245103161207685721312498492207707293281 tot~ 0.514718625761429707189867654741811528581968747738311560939922
+
+--- oracle probe (sqrt2) E8_Had at (1,eps,0^6) in sqrt2 coords ---
+eps 1/100 q (0, 0, 0, 0, 0, 0, 0, 0) total 10001/10000 neighbor 1/10000 amp 1
+eps 1/10 q (0, 0, 0, 0, 0, 0, 0, 0) total 101/100 neighbor 1/100 amp 1
+eps 1/4 q (0, 0, 0, 0, 0, 0, 0, 0) total 17/16 neighbor 1/16 amp 1
+eps 1/2 q (0, 0, 0, 0, 0, 0, 0, 0) total 5/4 neighbor 1/4 amp 1
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo && python3 - <<'EOF'
+import json
+d=json.load(open('e8had_anisotropy_certificate.json'))
+nb=d['payload']['neighbor_bleed_and_voronoi_duality']
+print(json.dumps(nb,indent=1)[:4000])
+EOF
+{
+ "bleed_probes": [
+  {
+   "e8_amplification_vs_eps2": "9801",
+   "e8_had_neighbor_sq_err": "1/20000",
+   "e8_had_stayed_on_axis": true,
+   "e8_had_total_sq_err": "10001/20000",
+   "e8_neighbor_sq_err": "9801/10000",
+   "e8_total_sq_err": "9801/10000",
+   "eps": "1/100"
+  },
+  {
+   "e8_amplification_vs_eps2": "81",
+   "e8_had_neighbor_sq_err": "1/200",
+   "e8_had_stayed_on_axis": true,
+   "e8_had_total_sq_err": "101/200",
+   "e8_neighbor_sq_err": "81/100",
+   "e8_total_sq_err": "81/100",
+   "eps": "1/10"
+  },
+  {
+   "e8_amplification_vs_eps2": "9",
+   "e8_had_neighbor_sq_err": "1/32",
+   "e8_had_stayed_on_axis": true,
+   "e8_had_total_sq_err": "17/32",
+   "e8_neighbor_sq_err": "9/16",
+   "e8_total_sq_err": "9/16",
+   "eps": "1/4"
+  },
+  {
+   "e8_amplification_vs_eps2": "1",
+   "e8_had_neighbor_sq_err": "1/8",
+   "e8_had_stayed_on_axis": true,
+   "e8_had_total_sq_err": "5/8",
+   "e8_neighbor_sq_err": "1/4",
+   "e8_total_sq_err": "1/4",
+   "eps": "1/2"
+  }
+ ],
+ "e8_axis_voronoi_gauge_sq": "1",
+ "e8_bleed_threshold_eps": "0",
+ "e8_had_axis_voronoi_gauge_sq": "2",
+ "e8_had_bleed_threshold_eps_sq": "1/2",
+ "low_bitrate_shell_gap_and_steiner_jump": {
+  "e8_and_e8_had_min_nonzero_shell_sq": 2,
+  "e8_had_steiner_quadruple_jump_sq": "1/2",
+  "e8_had_zero_half_width_sq": "1/8",
+  "e8_half_integer_jump_sq": "1/4",
+  "steiner_over_half_int_jump_sq_ratio": 2,
+  "steiner_probes": [
+   {
+    "delta": "1/100",
+    "e8_had_4th_coord_sq_err": "9801/20000",
+    "e8_had_amplification_vs_eps2": "9801",
+    "e8_had_snapped_4th_coord_s2": 1,
+    "z8_forced_jump": 0
+   },
+   {
+    "delta": "1/10",
+    "e8_had_4th_coord_sq_err": "81/200",
+    "e8_had_amplification_vs_eps2": "81",
+    "e8_had_snapped_4th_coord_s2": 1,
+    "z8_forced_jump": 0
+   },
+   {
+    "delta": "1/4",
+    "e8_had_4th_coord_sq_err": "9/32",
+    "e8_had_amplification_vs_eps2": "9",
+    "e8_had_snapped_4th_coord_s2": 1,
+    "z8_forced_jump": 0
+   }
+  ],
+  "z8_min_nonzero_shell_sq": 1,
+  "z8_zero_half_width_sq": "1/4"
+ }
+}
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s20b_work/threshold.py <<'EOF'
+import sys; sys.path.insert(0,'/tmp/s20b_work')
+from fractions import Fraction as F
+from itertools import product
+from indep import BH2, nearest_e8
+
+# enumerate p in E8 near x for eps=0 to find nearest competitor with q1 != 0
+for eps in (F(0),F(1,100),F(1,10),F(1,4),F(1,2),F(1),F(2)):
+    x=( (1+eps)/2, (1-eps)/2 )+(F(0),)*6
+    best=None; bestp=None
+    for p in product(range(-2,4),repeat=8):
+        if sum(p)%2: continue
+        q=tuple(sum(BH2[i][j]*p[j] for j in range(8)) for i in range(8))
+        if q[1]==0: continue
+        d=2*sum((x[i]-p[i])**2 for i in range(8))
+        if best is None or d<best:
+            best=d; bestp=(p,q)
+    cur=1+eps*eps
+    print('eps',eps,'cur',cur,'best competitor',best,'diff',best-cur,'p,q',bestp)
+EOF
+cd /tmp/s20b_work && timeout 300 python3 -I -B threshold.py
+(no output)
+> build · deepseek-v4.1-flash
+$ cd /tmp/s20b_work && python3 - <<'EOF'
+s=open('threshold.py').read()
+s=s.replace("""    best=None; bestp=None
+    for p in product(range(-2,4),repeat=8):
+        if sum(p)%2: continue""","""    best=None; bestp=None
+    for p in e8pts:""")
+s=s.replace("""# enumerate p in E8 near x for eps=0 to find nearest competitor with q1 != 0""","""# enumerate p in E8 near x for eps=0 to find nearest competitor with q1 != 0
+e8pts=[p for p in product(range(-1,3),repeat=8) if sum(p)%2==0]""")
+open('threshold.py','w').write(s)
+EOF
+timeout 300 python3 -I -B threshold.py
+eps 0 cur 1 best competitor 3 diff 2 p,q ((0, 1, -1, 0, 0, 0, 0, 0), (1, -1, -1, -1, 0, 0, 0, 0))
+eps 1/100 cur 10001/10000 best competitor 29801/10000 diff 99/50 p,q ((1, 0, -1, 0, 0, 0, 0, 0), (1, 1, -1, -1, 0, 0, 0, 0))
+eps 1/10 cur 101/100 best competitor 281/100 diff 9/5 p,q ((1, 0, -1, 0, 0, 0, 0, 0), (1, 1, -1, -1, 0, 0, 0, 0))
+eps 1/4 cur 17/16 best competitor 41/16 diff 3/2 p,q ((1, 0, -1, 0, 0, 0, 0, 0), (1, 1, -1, -1, 0, 0, 0, 0))
+eps 1/2 cur 5/4 best competitor 9/4 diff 1 p,q ((1, 0, -1, 0, 0, 0, 0, 0), (1, 1, -1, -1, 0, 0, 0, 0))
+eps 1 cur 2 best competitor 2 diff 0 p,q ((1, -1, 0, 0, 0, 0, 0, 0), (0, 2, 0, 0, 0, 0, 0, 0))
+eps 2 cur 5 best competitor 1 diff -4 p,q ((1, -1, 0, 0, 0, 0, 0, 0), (0, 2, 0, 0, 0, 0, 0, 0))
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s20b_work/probe_edges.py <<'EOF'
+import sys, inspect
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo')
+import e8had_anisotropy_oracle as o
+from fractions import Fraction as F
+
+def t(label, f):
+    try:
+        r=f()
+        print('OK  ',label,'->',repr(r)[:120])
+    except o.AnisotropyError as e:
+        print('AE  ',label,'->',e.code)
+    except Exception as e:
+        print('ERR ',label,'->',type(e).__name__,str(e)[:120])
+
+print('--- require_int hostile lo/hi ---')
+for label,f in [
+ ('lo="0"',lambda:o.require_int(5,'v',lo="0")),
+ ('hi="9"',lambda:o.require_int(5,'v',hi="9")),
+ ('lo=1.5',lambda:o.require_int(1,'v',lo=1.5)),
+ ('lo=nan',lambda:o.require_int(5,'v',lo=float('nan'))),
+ ('hi=inf',lambda:o.require_int(5,'v',hi=float('inf'))),
+ ('lo=None',lambda:o.require_int(5,'v',lo=None)),
+ ('lo=True',lambda:o.require_int(5,'v',lo=True)),
+ ('hi=False',lambda:o.require_int(1,'v',hi=False)),
+ ('lo=[]',lambda:o.require_int(5,'v',lo=[])),
+ ('hi=object',lambda:o.require_int(5,'v',hi=object())),
+]:
+    t(label,f)
+
+print('--- eval partial t
+EOF
+(no output)
+> build · deepseek-v4.1-flash
+$ tail -5 /tmp/s20b_work/probe_edges.py; python3 -I -B /tmp/s20b_work/probe_edges.py; echo EXIT=$?
+('hi=object',lambda:o.require_int(5,'v',hi=object())),
+]:
+    t(label,f)
+
+print('--- eval partial t
+  File "/tmp/s20b_work/probe_edges.py", line 30
+    print('--- eval partial t
+          ^
+SyntaxError: unterminated string literal (detected at line 30)
+EXIT=1
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s20b_work/probe_edges.py <<'PYEOF'
+import sys
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo')
+import e8had_anisotropy_oracle as o
+
+def t(label, f):
+    try:
+        r=f()
+        print('OK  ',label,'->',repr(r)[:120])
+    except o.AnisotropyError as e:
+        print('AE  ',label,'->',e.code)
+    except Exception as e:
+        print('ERR ',label,'->',type(e).__name__,str(e)[:160])
+
+print('--- require_int hostile lo/hi ---')
+for label,f in [
+ ('lo="0"',lambda:o.require_int(5,'v',lo="0")),
+ ('hi="9"',lambda:o.require_int(5,'v',hi="9")),
+ ('lo=1.5',lambda:o.require_int(1,'v',lo=1.5)),
+ ('lo=nan',lambda:o.require_int(5,'v',lo=float('nan'))),
+ ('hi=inf',lambda:o.require_int(5,'v',hi=float('inf'))),
+ ('lo=None',lambda:o.require_int(5,'v',lo=None)),
+ ('lo=True',lambda:o.require_int(5,'v',lo=True)),
+ ('hi=False',lambda:o.require_int(1,'v',hi=False)),
+ ('lo=[]',lambda:o.require_int(5,'v',lo=[])),
+ ('hi=object',lambda:o.require_int(5,'v',hi=object())),
+]:
+    t(label,f)
+
+print('--- evaluate partial hbg ---')
+cases={
+ 'hbg kl/se only': {'qwen25_3p0_hbg': {'kl_u6':180000,'se_u6':2800}},
+ 'hbg + z005 only': {'qwen25_3p0_hbg': {'kl_u6':180000,'se_u6':2800,'z005_bp':9300}},
+ 'hbg + err only': {'qwen25_3p0_hbg': {'kl_u6':180000,'se_u6':2800,'err005_mdB':8500}},
+ 'hbg full only': {'qwen25_3p0_hbg': {'kl_u6':180000,'se_u6':2800,'z005_bp':9300,'err005_mdB':8500}},
+ 'ebg only': {'qwen25_3p0_ebg': {'kl_u6':185000,'se_u6':2800}},
+ 'both full': {'qwen25_3p0_ebg': {'kl_u6':185000,'se_u6':2800},'qwen25_3p0_hbg': {'kl_u6':180000,'se_u6':2800,'z005_bp':9300,'err005_mdB':8500}},
+}
+for k,v in cases.items(): t(k,lambda v=v:o.evaluate_gate8_rows(v)['verdicts'])
+
+print('--- voronoi huge legal ---')
+v=(1<<2047,0,0,0,0,0,0,0)
+t('voronoi 2048-bit axis',lambda:o.voronoi_gauge_sq_unit_e8(v))
+try:
+    q=o.voronoi_gauge_sq_unit_e8(v); print('   fraction bits',q.numerator.bit_length(),q.denominator.bit_length())
+    t('fmt_q huge result',lambda:o.fmt_q(q))
+except Exception as e: print('   got',e)
+
+print('--- closest huge legal ---')
+t('closest_d8 2048-bit',lambda:o.closest_d8_scaled(v,1))
+t('closest_e8 2048-bit',lambda:o.closest_e8_doubled(v,1))
+
+print('--- unreadable certificate file ---')
+import pathlib, tempfile, os
+with tempfile.TemporaryDirectory() as td:
+    p=pathlib.Path(td)/'noread.json'; p.write_bytes(b'{}'); os.chmod(p,0)
+    import e8had_anisotropy_audit as a
+    t('verify unreadable',lambda:a.verify_certificate_file(p))
+    os.chmod(p,0o600)
+PYEOF
+python3 -I -B /tmp/s20b_work/probe_edges.py
+--- require_int hostile lo/hi ---
+ERR  lo="0" -> TypeError '<' not supported between instances of 'int' and 'str'
+ERR  hi="9" -> TypeError '>' not supported between instances of 'int' and 'str'
+ERR  lo=1.5 -> AttributeError 'float' object has no attribute 'bit_length'
+OK   lo=nan -> 5
+OK   hi=inf -> 5
+OK   lo=None -> 5
+OK   lo=True -> 5
+AE   hi=False -> INT_ABOVE_MAX
+ERR  lo=[] -> TypeError '<' not supported between instances of 'int' and 'list'
+ERR  hi=object -> TypeError '>' not supported between instances of 'int' and 'object'
+--- evaluate partial hbg ---
+AE   hbg kl/se only -> INVALID_INT_TYPE
+AE   hbg + z005 only -> INVALID_INT_TYPE
+AE   hbg + err only -> INVALID_INT_TYPE
+OK   hbg full only -> {'G8-P1': 'PENDING', 'G8-P2': 'PENDING', 'G8-P3': 'PENDING', 'G8-P4': 'PENDING'}
+OK   ebg only -> {'G8-P1': 'PENDING', 'G8-P2': 'PENDING', 'G8-P3': 'PENDING', 'G8-P4': 'PENDING'}
+OK   both full -> {'G8-P1': 'PASS', 'G8-P2': 'PENDING', 'G8-P3': 'PENDING', 'G8-P4': 'PENDING'}
+--- voronoi huge legal ---
+OK   voronoi 2048-bit axis -> Fraction(1, 1)
+   fraction bits 1 1
+OK   fmt_q huge result -> '1'
+--- closest huge legal ---
+OK   closest_d8 2048-bit -> ((1615850303565550365035743834433497598022205133485774201606517271376232756943394544659860070576145673184435898046094900
+OK   closest_e8 2048-bit -> ((3231700607131100730071487668866995196044410266971548403213034542752465513886789089319720141152291346368871796092189801
+--- unreadable certificate file ---
+ERR  verify unreadable -> PermissionError [Errno 13] Permission denied: '/tmp/tmpvlkutjgo/noread.json'
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s20b_work/voronoi_brute.py <<'PYEOF'
+import sys, random
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo')
+import e8had_anisotropy_oracle as o
+from fractions import Fraction as F
+
+roots=o.generate_e8_roots_doubled()
+def brute(v):
+    n2=sum(c*c for c in v)
+    return max(F(sum(v[i]*r[i] for i in range(8))**2,4*n2) for r in roots)
+
+rng=random.Random(12345)
+bad=[]
+vals=[]
+# systematic
+for _ in range(20000):
+    v=tuple(rng.randint(-6,6) for _ in range(8))
+    if not any(v): continue
+    g=o.voronoi_gauge_sq_unit_e8(v); b=brute(v)
+    if g!=b: bad.append((v,g,b))
+# edge patterns
+edges=[]
+for z in range(8):
+    for nz in (-4,-3,-2,-1,1,2,3,4):
+        v=[nz]*8
+        for i in range(z): v[i]=0
+        edges.append(tuple(v))
+for v in edges:
+    g=o.voronoi_gauge_sq_unit_e8(v); b=brute(v)
+    if g!=b: bad.append((v,g,b))
+print('tested',20000+len(edges),'mismatches',len(bad))
+for x in bad[:10]: print(x)
+# also check huge generic output bits
+v=tuple((1<<2047)-i for i in range(8))
+q=o.voronoi_gauge_sq_unit_e8(v)
+print('huge generic fraction bits',q.numerator.bit_length(),q.denominator.bit_length())
+try:
+    print('fmt_q ->',o.fmt_q(q)[:40])
+except Exception as e: print('fmt_q error',type(e).__name__,e)
+PYEOF
+python3 -I -B /tmp/s20b_work/voronoi_brute.py
+Command moved to the background (shell ID: sh_205fa9043002exL8m2K71ZJqxa).
+PID: 1206038
+Output is streaming to: /home/shahid/.local/share/opencode/shell/f1644da3cd48c25759d849dc827b639afd077870/sh_205fa9043002exL8m2K71ZJqxa.out
+
+The command did not finish within its timeout of 300 seconds and was moved to the background. Do not start another copy while it is running.
+> build · deepseek-v4.1-flash
+$ python3 -I - <<'PYEOF'
+import sys, inspect
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo')
+import e8had_anisotropy_oracle as o, e8had_anisotropy_audit as a
+print('ORACLE public:', [n for n,v in vars(o).items() if not n.startswith('_') and inspect.isfunction(v)])
+print('AUDIT public:', [n for n,v in vars(a).items() if not n.startswith('_') and inspect.isfunction(v)])
+PYEOF
+ORACLE public: ['require_int', 'require_hex64_ascii', 'constant_time_hex64_equal', 'fmt_q', 'validate_json_value', 'parse_strict_json_text', 'canonical_json_bytes', 'canonical_sha256', 'closest_d8_scaled', 'closest_e8_doubled', 'ray_quantization_stats_exact', 'voronoi_gauge_sq_unit_e8', 'generate_e8_roots_doubled', 'verify_orthogonal_matrix', 'build_coset_families', 'evaluate_gate8_rows', 'build_certificate_payload', 'generate_certificate', 'main']
+AUDIT public: ['canonical_json_bytes', 'canonical_sha256', 'constant_time_hex64_equal', 'generate_certificate', 'parse_strict_json_text', 'require_hex64_ascii', 'require_no_symlink_path', 'verify_certificate_dict', 'verify_certificate_file', 'main']
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s20b_work/hammer.py <<'PYEOF'
+import sys, os, io, json, tempfile, pathlib, math, itertools
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo')
+import e8had_anisotropy_oracle as o
+import e8had_anisotropy_audit as a
+from fractions import Fraction as F
+from contextlib import redirect_stdout, redirect_stderr
+
+HERE=pathlib.Path('/home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo')
+results=[]
+def run(label, fn, expect=None):
+    try:
+        r=fn()
+        status='OK'
+        detail=repr(r)
+        if expect=='AE': status='UNEXPECTED_OK'
+    except o.AnisotropyError as e:
+        status='AE'; detail=e.code
+        if expect=='OK': status='UNEXPECTED_AE'
+    except SystemExit as e:
+        status='SYSTEMEXIT'; detail=str(e.code)
+    except BaseException as e:
+        status='OTHER:'+type(e).__name__; detail=str(e)[:200]
+    results.append((label,status,detail))
+    return status,detail
+
+class IntSub(int): pass
+class StrSub(str): pass
+class ListSub(list): pass
+class TupleSub(tuple): pass
+class DictSub(dict): pass
+
+huge=10**5000
+huge_str='9'*5000
+nan=float('nan'); inf=float('inf')
+I8=tuple(tuple(1 if i==j else 0 for j in range(8)) for i in range(8))
+H8=o.build_coset_families()[1][1]
+
+# ---------------- closest_d8_scaled / closest_e8_doubled ----------------
+bad_vecs=[
+ ('None',None),('True',True),('str','x'),('bytes',b'x'),('int',1),
+ ('tuple-sub',TupleSub((0,)*8)),('list-sub',ListSub([0]*8)),
+ ('len7',(0,)*7),('len9',(0,)*9),('bools',(True,)+(0,)*7),
+ ('huge5000',(huge,)+(0,)*7),('hugestr',(huge_str,)+(0,)*7),
+ ('nan',(nan,)+(0,)*7),('inf',(inf,)+(0,)*7),('float',(1.5,)+(0,)*7),
+ ('nested',((0,),)+(0,)*7),('dict',{'a':1}),('set',{1}),
+]
+for name,v in bad_vecs:
+    run('closest_d8_scaled vec='+name, lambda v=v:o.closest_d8_scaled(v,1), 'AE')
+    run('closest_e8_doubled vec='+name, lambda v=v:o.closest_e8_doubled(v,1), 'AE')
+for name,d in [('0',0),('True',True),('False',False),('-1',-1),('str','1'),('float',1.0),
+               ('nan',nan),('inf',inf),('None',None),('list',[1]),('huge',10**5000),('hugestr',huge_str)]:
+    run('closest_d8_scaled den='+name, lambda d=d:o.closest_d8_scaled((0,)*8,d), 'AE')
+    run('closest_e8_doubled den='+name, lambda d=d:o.closest_e8_doubled((0,)*8,d), 'AE')
+run('closest_d8_scaled valid list', lambda:o.closest_d8_scaled([0]*8,1), 'OK')
+run('closest_e8_doubled valid tuple', lambda:o.closest_e8_doubled((0,)*8,1), 'OK')
+run('closest_e8_doubled primitive int vec', lambda:o.closest_e8_doubled(1,1), 'AE')
+
+# ---------------- verify_orthogonal_matrix ----------------
+for name,mat,sc in [
+ ('None',None,1),('list',[],1),('7rows',I8[:7],1),('9rows',I8+(I8[0],),1),
+ ('badrowlen',(I8[0][:7],)+I8[1:],1),('badrowtype',(None,)+I8[1:],1),
+ ('boolrow',(tuple(True if i==j else False for j in range(8)),)+I8[1:],1),
+ ('strrow',('abcdefgh',)+I8[1:],1),('tuple-sub',TupleSub(I8),1),('list-sub',ListSub(I8),1),
+ ('huge-entry',((10**5000,0,0,0,0,0,0,0),)+I8[1:],1),
+ ('none-scalar',I8,None),('zero',I8,0),('neg',I8,-1),('true-scale',I8,True),
+ ('float-scale',I8,1.0),('nan-scale',I8,nan),('inf-scale',I8,inf),
+ ('str-scale',I8,'1'),('huge-scale',I8,10**5000),('hugestr-scale',I8,huge_str),
+]:
+    run('verify_orthogonal_matrix '+name, lambda m=mat,s=sc:o.verify_orthogonal_matrix(m,s), 'AE')
+run('verify_orthogonal_matrix I8', lambda:o.verify_orthogonal_matrix(I8,1), 'OK')
+run('verify_orthogonal_matrix H8', lambda:o.verify_orthogonal_matrix(H8,8), 'OK')
+run('verify_orthogonal_matrix list-I8', lambda:o.verify_orthogonal_matrix([list(r) for r in I8],1), 'OK')
+
+# ---------------- voronoi_gauge_sq_unit_e8 ----------------
+for name,v in bad_vecs+[('zero',(0,)*8),('listvalid',[1,0,0,0,0,0,0,0])]:
+    exp='OK' if name=='listvalid' else 'AE'
+    run('voronoi_gauge '+name, lambda v=v:o.voronoi_gauge_sq_unit_e8(v), exp)
+
+# ---------------- ray_quantization_stats_exact ----------------
+for name,v in bad_vecs+[('zero',(0,)*8),('listvalid',[1,1,0,0,0,0,0,0])]:
+    exp='OK' if name=='listvalid' else 'AE'
+    run('ray_stats '+name, lambda v=v:o.ray_quantization_stats_exact(v), exp)
+# invariance / valid small
+for v in [(1,0,0,0,0,0,0,0),(0,-1,0,0,0,0,0,0),(1,1,0,0,0,0,0,0),
+          (1,-1,0,0,0,0,0,0),(1,1,1,0,0,0,0,0),(1,1,1,1,1,1,1,1),
+          (2,0,0,0,0,0,0,0),(2,2,0,0,0,0,0,0)]:
+    run('ray_stats valid '+str(v), lambda v=v:o.ray_quantization_stats_exact(v), 'OK')
+
+# ---------------- evaluate_gate8_rows ----------------
+empty_ok={}
+run('gate8 empty', lambda:o.evaluate_gate8_rows(empty_ok), 'OK')
+bad_rows=[
+ ('None',None),('list',[]),('tuple',()),('int',1),('str','x'),('bytes',b'x'),
+ ('dict-sub',DictSub()),('list-sub',ListSub()),
+ ('int-key',{1:{}}),('bool-key',{True:{}}),('surrogate-key',{chr(0xD800):{}}),
+ ('strsub-key',{StrSub('qwen25_3p0_ebg'):{}}),
+ ('float-unknown',{'x':1.5}),('nan-unknown',{'x':nan}),('inf-unknown',{'x':inf}),
+ ('huge-unknown',{'x':huge}),('hugestr-unknown',{'x':huge_str}),
+ ('deep-unknown',{'x':None}),  # replaced below
+ ('surrogate-val',{'x':chr(0xD800)}),
+ ('ebg-list',{'qwen25_3p0_ebg':[]}),
+ ('hbg-list',{'qwen25_3p0_hbg':[]}),
+ ('ebg-none',{'qwen25_3p0_ebg':None}),
+ ('hbg-none',{'qwen25_3p0_hbg':None}),
+ ('ebg-empty',{'qwen25_3p0_ebg':{}}),
+ ('ebg-bool-kl',{'qwen25_3p0_ebg':{'kl_u6':True,'se_u6':100}}),
+ ('ebg-huge-kl',{'qwen25_3p0_ebg':{'kl_u6':huge,'se_u6':100}}),
+ ('ebg-neg-se',{'qwen25_3p0_ebg':{'kl_u6':1,'se_u6':-1}}),
+ ('ebg-zero-se',{'qwen25_3p0_ebg':{'kl_u6':1,'se_u6':0}}),
+ ('ebg-float',{'qwen25_3p0_ebg':{'kl_u6':1.5,'se_u6':1}}),
+ ('hbg-partial',{'qwen25_3p0_hbg':{'kl_u6':180000,'se_u6':2800}}),
+ ('hbg-z005-bool',{'qwen25_3p0_hbg':{'kl_u6':180000,'se_u6':2800,'z005_bp':True,'err005_mdB':8500}}),
+ ('hbg-z005-high',{'qwen25_3p0_hbg':{'kl_u6':180000,'se_u6':2800,'z005_bp':10001,'err005_mdB':8500}}),
+ ('llama-bool',{'llama_ve8z_ffn_down_mdB':True}),
+ ('llama-pos',{'llama_ve8z_ffn_down_mdB':1}),
+ ('llama-huge',{'llama_ve8z_ffn_down_mdB':-(10**5000)}),
+ ('llama-float',{'llama_ve8z_ffn_down_mdB':-1.5}),
+ ('bh2-bool',{'block_h2_kl_diff_u6':True}),
+ ('bh2-str',{'block_h2_kl_diff_u6':'1'}),
+ ('se-zero',{'wht8_se_u6':0}),
+ ('se-bool',{'wht8_se_u6':True}),
+ ('wd-str',{'block_h2_werr_diff_mdB':'bad'}),
+ ('wd-float',{'block_h2_werr_diff_mdB':1.5}),
+]
+# deep unknown
+x=0
+for _ in range(100): x=[x]
+bad_rows=[(n,v) for n,v in bad_rows if n!='deep-unknown']+[('deep-unknown',{'x':x})]
+# cyclic
+c=[]; c.append(c)
+bad_rows.append(('cyclic-unknown',{'x':c}))
+for name,v in bad_rows:
+    run('gate8 '+name, lambda v=v:o.evaluate_gate8_rows(v), 'AE')
+# partial valid expected PENDING
+for name,v in [
+ ('ebg only',{'qwen25_3p0_ebg':{'kl_u6':185000,'se_u6':2800}}),
+ ('hbg full only',{'qwen25_3p0_hbg':{'kl_u6':180000,'se_u6':2800,'z005_bp':9300,'err005_mdB':8500}}),
+ ('llama one',{'llama_ve8z_ffn_down_mdB':-22600}),
+ ('k10 one',{'qwen25_4p5_ebg_k10':{'kl_u6':18000,'se_u6':400}}),
+ ('bh2 kd only',{'block_h2_kl_diff_u6':10}),
+ ('bh2 kd+se',{'block_h2_kl_diff_u6':10,'wht8_se_u6':500}),
+]:
+    run('gate8 partial-ok '+name, lambda v=v:o.evaluate_gate8_rows(v), 'OK')
+
+# ---------------- require_int ----------------
+for name,v in [('None',None),('True',True),('False',False),('intsub',IntSub(1)),
+               ('huge',10**5000),('hugestr',huge_str),('str','1'),('float',1.5),('nan',nan),('list',[]) ]:
+    run('require_int val='+name, lambda v=v:o.require_int(v,'v'), 'AE')
+for name in ['0','9']:
+    run('require_int lo-str '+name, lambda name=name:o.require_int(5,'v',lo=name))
+for name,lo in [('1.5',1.5),('nan',nan),('inf',inf),('none',None),('true',True),('list',[])]:
+    run('require_int lo='+name, lambda lo=lo:o.require_int(5,'v',lo=lo))
+
+# ---------------- hex / fmt / json helpers ----------------
+for name,v in [('None',None),('bytes',b'a'*64),('strsub',StrSub('a'*64)),('len63','a'*63),
+               ('len65','a'*65),('upper','A'*64),('nonascii','é'*64),('surrogate',chr(0xD800)*64),
+               ('bool',True),('int',123),('huge',10**5000)]:
+    run('require_hex64 '+name, lambda v=v:o.require_hex64_ascii(v), 'AE')
+good='0123456789abcdef'*4
+run('constant_time equal', lambda:o.constant_time_hex64_equal(good,good), 'OK')
+run('constant_time diff', lambda:o.constant_time_hex64_equal(good,'f'*64), 'OK')
+for name,v in [('None',None),('int',1),('Fraction',F(1,2)),('Fraction-sub',type('FS',(F,),{})(1,2)),
+               ('huge-num',F(10**5000,1)),('huge-den',F(1,10**5000)),('bool-as-int',True)]:
+    run('fmt_q '+name, lambda v=v:o.fmt_q(v), 'AE' if name not in ('Fraction',) else 'OK')
+
+# ---------------- validate_json_value ----------------
+d64=0
+for _ in range(64): d64=[d64]
+d65=[d64]
+for name,v in [
+ ('None',None),('bool',True),('int',1),('str','x'),('list',[1,'x',None]),('dict',{'a':1}),
+ ('float',1.5),('nan',nan),('inf',inf),('tuple',(1,2)),('set',{1}),('object',object()),
+ ('intsub',IntSub(1)),('dictsub',DictSub(a=1)),('listsub',ListSub([1])),
+ ('intkey',{1:'a'}),('surrogate-key',{chr(0xD800):'a'}),('surrogate-str',{'s':chr(0xD800)}),
+ ('huge',{'n':10**5000}),('over2048',{'n':1<<2048}),('d64',d64),('d65',d65),
+]:
+    exp='OK' if name in ('None','bool','int','str','list','dict','d64') else 'AE'
+    run('validate_json_value '+name, lambda v=v:o.validate_json_value(v), exp)
+run('validate max_depth str', lambda:o.validate_json_value({}, max_depth='64'), 'AE')
+run('validate max_depth bool', lambda:o.validate_json_value({}, max_depth=True), 'AE')
+run('validate max_depth 0', lambda:o.validate_json_value({}, max_depth=0), 'AE')
+run('validate max_depth 129', lambda:o.validate_json_value({}, max_depth=129), 'AE')
+
+# ---------------- parse / canonical ----------------
+for name,txt in [
+ ('valid','{"k":1}'),('array-obj','[1,2]'),('empty',''),('spaces','   '),
+ ('int',123),('bytes',b'{}'),('strsub',StrSub('{}')),('surrogate',chr(0xD800)),
+ ('float','{"x":1.5}'),('nan','{"x":NaN}'),('inf','{"x":Infinity}'),('ninf','{"x":-Infinity}'),
+ ('dup','{"a":1,"a":2}'),('hugeint','{"n":'+('9'*5000)+'}'),
+ ('overbit','{"n":'+str(1<<2048)+'}'),('deep','['*100+'0'+']'*100),
+ ('trailing','{"a":1} x'),('singlequote',"{'a':1}"),('comment','{"a":1}//x'),
+ ('bom','\ufeff{"a":1}'),('escaped-surrogate','{"s":"\\ud800"}'),
+]: 
+    exp='OK' if name in ('valid','array-obj') else 'AE'
+    run('parse_json '+name, lambda t=txt:o.parse_strict_json_text(t), exp)
+run('parse array require_object', lambda:o.parse_strict_json_text('[1,2]'), 'AE')
+run('parse array require_object=False', lambda:o.parse_strict_json_text('[1,2]',require_object=False), 'OK')
+run('parse max_depth str', lambda:o.parse_strict_json_text('{}',max_depth='64'), 'AE')
+run('parse max_depth bool', lambda:o.parse_strict_json_text('{}',max_depth=True), 'AE')
+
+for name,v in [
+ ('dict',{'a':1}),('nonascii',{'s':'é'}),('surrogate',{'s':chr(0xD800)}),('float',{'x':1.5}),
+ ('nan',nan),('inf',inf),('tuple',(1,2)),('dictsub',DictSub(a=1)),('intkey',{1:'a'}),
+ ('huge',{'n':10**5000}),('d65',d65),('cyclic',None),
+]:
+    if name=='cyclic':
+        c=[]; c.append(c); v={'x':c}
+    exp='OK' if name in ('dict','nonascii') else 'AE'
+    run('canonical_json_bytes '+name, lambda v=v:o.canonical_json_bytes(v), exp)
+    run('canonical_sha256 '+name, lambda v=v:o.canonical_sha256(v), exp)
+
+# ---------------- generate_certificate / payload ----------------
+run('generate_certificate', lambda:o.generate_certificate(), 'OK')
+run('build_certificate_payload', lambda:o.build_certificate_payload(), 'OK')
+c1=o.generate_certificate(); c2=o.generate_certificate()
+print('DETERMINISM', c1==c2, c1['certificate_sha256'], len(o.canonical_json_bytes(c1)))
+
+# ---------------- oracle main ----------------
+for name,args in [('standalone-json',['--standalone','--json']),('standalone',['--standalone']),
+                  ('json',['--json']),('empty',[]),('bogus',['--bogus'])]:
+    buf=io.StringIO(); err=io.StringIO()
+    def f(args=args,buf=buf,err=err):
+        with redirect_stdout(buf), redirect_stderr(err):
+            return o.main(args)
+    run('oracle main '+name, f)
+
+# ---------------- audit ----------------
+cert=o.generate_certificate()
+good_copy=json.loads(o.canonical_json_bytes(cert).decode())
+run('audit verify_certificate_dict valid', lambda:a.verify_certificate_dict(good_copy), 'OK')
+bad_certs=[
+ ('None',None),('list',[]),('dictsub',DictSub(good_copy)),('missing-key',{k:v for k,v in good_copy.items() if k!='schema'}),
+ ('extra-key',dict(good_copy,extra=1)),('schema-int',dict(good_copy,schema=123)),
+ ('schema-strsub',dict(good_copy,schema=StrSub(good_copy['schema']))),('schema-wrong',dict(good_copy,schema='x')),
+ ('payload-list',dict(good_copy,payload=[1,2])),('payload-str',dict(good_copy,payload='x')),
+ ('payload-none',dict(good_copy,payload=None)),
+ ('psha-int',dict(good_copy,payload_sha256=123)),('psha-strsub',dict(good_copy,payload_sha256=StrSub(good_copy['payload_sha256']))),
+ ('psha-short',dict(good_copy,payload_sha256='0'*63)),('psha-long',dict(good_copy,payload_sha256='0'*65)),
+ ('psha-upper',dict(good_copy,payload_sha256='A'*64)),('psha-zero',dict(good_copy,payload_sha256='0'*64)),
+ ('csha-zero',dict(good_copy,certificate_sha256='0'*64)),('csha-int',dict(good_copy,certificate_sha256=1)),
+ ('payload-float',dict(good_copy,payload={'x':1.5})),('payload-nan',dict(good_copy,payload={'x':nan})),
+ ('payload-huge',dict(good_copy,payload={'x':10**5000})),('payload-surrogate',dict(good_copy,payload={'x':chr(0xD800)})),
+ ('payload-intkey',dict(good_copy,payload={1:'x'})),('payload-d65',dict(good_copy,payload={'x':d65})),
+]
+for name,c in bad_certs:
+    run('audit dict '+name, lambda c=c:a.verify_certificate_dict(c), 'AE')
+# self-consistent forged
+fp={'forged':1}; fs=o.canonical_sha256(fp)
+body={'schema':good_copy['schema'],'payload_sha256':fs,'payload':fp}
+forged={'schema':good_copy['schema'],'payload_sha256':fs,'certificate_sha256':o.canonical_sha256(body),'payload':fp}
+run('audit dict forged-self-consistent', lambda:a.verify_certificate_dict(forged), 'AE')
+
+# require_no_symlink_path
+run('audit path str', lambda:a.require_no_symlink_path('x'), 'AE')
+run('audit path None', lambda:a.require_no_symlink_path(None), 'AE')
+run('audit path nul', lambda:a.require_no_symlink_path(pathlib.Path('a\x00b')), 'AE')
+run('audit path surrogate', lambda:a.require_no_symlink_path(pathlib.Path('a'+chr(0xD800))), 'AE')
+run('audit path nonexistent', lambda:a.require_no_symlink_path(pathlib.Path('/tmp/definitely-not-here-xyz')), 'OK')
+
+with tempfile.TemporaryDirectory() as td:
+    tmp=pathlib.Path(td)
+    realdir=tmp/'real'; realdir.mkdir()
+    real=realdir/'c.json'; real.write_bytes(o.canonical_json_bytes(cert))
+    run('audit file valid no-newline', lambda:a.verify_certificate_file(real), 'OK')
+    newline=tmp/'nl.json'; newline.write_bytes(o.canonical_json_bytes(cert)+b'\n')
+    run('audit file valid newline', lambda:a.verify_certificate_file(newline), 'OK')
+    for name,data in [
+      ('empty',b''),('space',b' '),('crlf',o.canonical_json_bytes(cert)+b'\r\n'),
+      ('cr-inside',o.canonical_json_bytes(cert).replace(b'"schema"',b'"sch\rema"',1)),
+      ('badutf8',b'\xff\xfe'),('bom',b'\xef\xbb\xbf'+o.canonical_json_bytes(cert)),
+      ('pretty',json.dumps(cert,indent=2).encode()),
+      ('dupkeys',b'{"a":1,"a":2}'),('float',b'{"a":1.5}'),('nan',b'{"a":NaN}'),
+      ('hugeint',b'{"a":'+('9'*5000).encode()+b'}'),
+      ('deep',(b'['*100)+b'0'+(b']'*100)),('extranl',o.canonical_json_bytes(cert)+b'\n\n'),
+      ('trailing-space',o.canonical_json_bytes(cert)+b' '),
+      ('maxsize',b' '*(o.MAX_JSON_BYTES+1)),
+      ('exactmax',b'{"a":"'+b'x'*(o.MAX_JSON_BYTES-8)+b'"}'),
+    ]:
+        p=tmp/(name+'.json'); p.write_bytes(data)
+        run('audit file '+name, lambda p=p:a.verify_certificate_file(p), 'AE')
+    # tampered canonical
+    for name,field,val in [('psha','payload_sha256','0'*64),('csha','certificate_sha256','0'*64),('schema','schema','x')]:
+        d=dict(good_copy); d[field]=val
+        p=tmp/('tamper-'+name+'.json'); p.write_bytes(o.canonical_json_bytes(d))
+        run('audit file tamper-'+name, lambda p=p:a.verify_certificate_file(p), 'AE')
+    # symlinks
+    sym=tmp/'sym.json'; sym.symlink_to(real)
+    run('audit file symlink-target', lambda:a.verify_certificate_file(sym), 'AE')
+    symdir=tmp/'symdir'; symdir.symlink_to(realdir)
+    run('audit file symlink-ancestor', lambda:a.verify_certificate_file(symdir/'c.json'), 'AE')
+    broken=tmp/'broken.json'; broken.symlink_to(tmp/'nope')
+    run('audit file broken-symlink', lambda:a.verify_certificate_file(broken), 'AE')
+    run('audit file missing', lambda:a.verify_certificate_file(tmp/'missing.json'), 'AE')
+    run('audit file directory', lambda:a.verify_certificate_file(tmp), 'AE')
+    # unreadable
+    unread=tmp/'unread.json'; unread.write_bytes(b'{}'); os.chmod(unread,0)
+    run('audit file unreadable', lambda:a.verify_certificate_file(unread), 'AE')
+    os.chmod(unread,0o600)
+
+# audit main
+buf=io.StringIO(); err=io.StringIO()
+def audit_main(args,buf=buf,err=err):
+    with redirect_stdout(buf), redirect_stderr(err):
+        return a.main(args)
+run('audit main --standalone', lambda:audit_main(['--standalone']), 'OK')
+run('audit main --check valid', lambda:audit_main(['--check',str(HERE/'e8had_anisotropy_certificate.json')]), 'OK')
+run('audit main --check missing', lambda:audit_main(['--check','/tmp/nope-xyz.json']), 'OK')
+run('audit main bogus', lambda:audit_main(['--bogus']))
+
+# ---------------- summary ----------------
+print('\n==== SUMMARY ====')
+from collections import Counter
+c=Counter(s.split(':')[0] for _,s,_ in results)
+print(c)
+print('\n-- non-AnisotropyError exceptions --')
+for label,status,detail in results:
+    if status.startswith('OTHER') or status.startswith('UNEXPECTED'):
+        print(label,'|',status,'|',detail)
+print('\n-- unexpected OK/status (manual review) --')
+for label,status,detail in results:
+    if status in ('UNEXPECTED_OK','UNEXPECTED_AE','SYSTEMEXIT') or status.startswith('OTHER'):
+        print(label,'|',status,'|',detail)
+PYEOF
+python3 -I -B /tmp/s20b_work/hammer.py > /tmp/s20b_work/hammer.out 2>&1; echo EXIT=$?; tail -80 /tmp/s20b_work/hammer.out
+EXIT=1
+Traceback (most recent call last):
+  File "/tmp/s20b_work/hammer.py", line 62, in <module>
+    ('boolrow',(tuple(True if i==j else False for j in range(8)),)+I8[1:],1),
+                ^^^^^
+  File "/tmp/s20b_work/hammer.py", line 62, in <genexpr>
+    ('boolrow',(tuple(True if i==j else False for j in range(8)),)+I8[1:],1),
+                              ^
+NameError: name 'i' is not defined. Did you mean: 'io'?
+> build · deepseek-v4.1-flash
+$ cd /tmp/s20b_work && python3 - <<'PYEOF'
+s=open('hammer.py').read()
+s=s.replace("('boolrow',(tuple(True if i==j else False for j in range(8)),)+I8[1:],1),","('boolrow',(tuple(tuple(True if i==j else False for j in range(8)) for i in range(8))),1),")
+open('hammer.py','w').write(s)
+PYEOF
+python3 -I -B /tmp/s20b_work/hammer.py > /tmp/s20b_work/hammer.out 2>&1; echo EXIT=$?; tail -100 /tmp/s20b_work/hammer.out
+EXIT=0
+DETERMINISM True 2a889f7412ac3a76d0fdd001881d96c463f464f428d479f079fab93d6cda2af5 10261
+
+==== SUMMARY ====
+Counter({'AE': 300, 'OK': 55, 'UNEXPECTED_OK': 5, 'OTHER': 5, 'SYSTEMEXIT': 2, 'UNEXPECTED_AE': 1})
+
+-- non-AnisotropyError exceptions --
+verify_orthogonal_matrix list | UNEXPECTED_OK | False
+verify_orthogonal_matrix 7rows | UNEXPECTED_OK | False
+verify_orthogonal_matrix 9rows | UNEXPECTED_OK | False
+verify_orthogonal_matrix badrowlen | UNEXPECTED_OK | False
+gate8 hugestr-unknown | UNEXPECTED_OK | {'verdicts': {'G8-P1': 'PENDING', 'G8-P2': 'PENDING', 'G8-P3': 'PENDING', 'G8-P4': 'PENDING'}, 'details': {}}
+require_int lo-str 0 | OTHER:TypeError | '<' not supported between instances of 'int' and 'str'
+require_int lo-str 9 | OTHER:TypeError | '<' not supported between instances of 'int' and 'str'
+require_int lo=inf | OTHER:AttributeError | 'float' object has no attribute 'bit_length'
+require_int lo=list | OTHER:TypeError | '<' not supported between instances of 'int' and 'list'
+parse_json array-obj | UNEXPECTED_AE | JSON_ROOT_NOT_OBJECT
+audit file unreadable | OTHER:PermissionError | [Errno 13] Permission denied: '/tmp/tmpks7hpmid/unread.json'
+
+-- unexpected OK/status (manual review) --
+verify_orthogonal_matrix list | UNEXPECTED_OK | False
+verify_orthogonal_matrix 7rows | UNEXPECTED_OK | False
+verify_orthogonal_matrix 9rows | UNEXPECTED_OK | False
+verify_orthogonal_matrix badrowlen | UNEXPECTED_OK | False
+gate8 hugestr-unknown | UNEXPECTED_OK | {'verdicts': {'G8-P1': 'PENDING', 'G8-P2': 'PENDING', 'G8-P3': 'PENDING', 'G8-P4': 'PENDING'}, 'details': {}}
+require_int lo-str 0 | OTHER:TypeError | '<' not supported between instances of 'int' and 'str'
+require_int lo-str 9 | OTHER:TypeError | '<' not supported between instances of 'int' and 'str'
+require_int lo=inf | OTHER:AttributeError | 'float' object has no attribute 'bit_length'
+require_int lo=list | OTHER:TypeError | '<' not supported between instances of 'int' and 'list'
+parse_json array-obj | UNEXPECTED_AE | JSON_ROOT_NOT_OBJECT
+oracle main bogus | SYSTEMEXIT | 2
+audit file unreadable | OTHER:PermissionError | [Errno 13] Permission denied: '/tmp/tmpks7hpmid/unread.json'
+audit main bogus | SYSTEMEXIT | 2
+> build · deepseek-v4.1-flash
+$ grep -E "^(closest|verify|voronoi|ray_stats|gate8|require|fmt_q|parse_json|canonical|audit|oracle)" /tmp/s20b_work/hammer.out | grep -v "| AE |" | head -120
+verify_orthogonal_matrix list | UNEXPECTED_OK | False
+verify_orthogonal_matrix 7rows | UNEXPECTED_OK | False
+verify_orthogonal_matrix 9rows | UNEXPECTED_OK | False
+verify_orthogonal_matrix badrowlen | UNEXPECTED_OK | False
+gate8 hugestr-unknown | UNEXPECTED_OK | {'verdicts': {'G8-P1': 'PENDING', 'G8-P2': 'PENDING', 'G8-P3': 'PENDING', 'G8-P4': 'PENDING'}, 'details': {}}
+require_int lo-str 0 | OTHER:TypeError | '<' not supported between instances of 'int' and 'str'
+require_int lo-str 9 | OTHER:TypeError | '<' not supported between instances of 'int' and 'str'
+require_int lo=inf | OTHER:AttributeError | 'float' object has no attribute 'bit_length'
+require_int lo=list | OTHER:TypeError | '<' not supported between instances of 'int' and 'list'
+parse_json array-obj | UNEXPECTED_AE | JSON_ROOT_NOT_OBJECT
+audit file unreadable | OTHER:PermissionError | [Errno 13] Permission denied: '/tmp/tmpks7hpmid/unread.json'
+verify_orthogonal_matrix list | UNEXPECTED_OK | False
+verify_orthogonal_matrix 7rows | UNEXPECTED_OK | False
+verify_orthogonal_matrix 9rows | UNEXPECTED_OK | False
+verify_orthogonal_matrix badrowlen | UNEXPECTED_OK | False
+gate8 hugestr-unknown | UNEXPECTED_OK | {'verdicts': {'G8-P1': 'PENDING', 'G8-P2': 'PENDING', 'G8-P3': 'PENDING', 'G8-P4': 'PENDING'}, 'details': {}}
+require_int lo-str 0 | OTHER:TypeError | '<' not supported between instances of 'int' and 'str'
+require_int lo-str 9 | OTHER:TypeError | '<' not supported between instances of 'int' and 'str'
+require_int lo=inf | OTHER:AttributeError | 'float' object has no attribute 'bit_length'
+require_int lo=list | OTHER:TypeError | '<' not supported between instances of 'int' and 'list'
+parse_json array-obj | UNEXPECTED_AE | JSON_ROOT_NOT_OBJECT
+oracle main bogus | SYSTEMEXIT | 2
+audit file unreadable | OTHER:PermissionError | [Errno 13] Permission denied: '/tmp/tmpks7hpmid/unread.json'
+audit main bogus | SYSTEMEXIT | 2
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s20b_work/ray_dos.py <<'PYEOF'
+import sys,time
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo')
+import e8had_anisotropy_oracle as o
+n=int(sys.argv[1])
+w=(1<<n,(1<<n)+1,0,0,0,0,0,0)
+t=time.time()
+try:
+    r=o.ray_quantization_stats_exact(w)
+    print('n',n,'OK sec',round(time.time()-t,3),r)
+except Exception as e:
+    print('n',n,'ERR',type(e).__name__,e,'sec',round(time.time()-t,3))
+PYEOF
+for n in 8 10 12 14 16 18; do timeout 20 python3 -I -B /tmp/s20b_work/ray_dos.py $n || echo "n $n TIMEOUT/exit $?"; done
+n 8 OK sec 0.528 (Fraction(526340, 1), Fraction(1, 1), Fraction(1, 3))
+n 10 OK sec 1.674 (Fraction(8396804, 1), Fraction(1, 1), Fraction(1, 3))
+n 12 TIMEOUT/exit 124
+n 14 TIMEOUT/exit 124
+n 16 TIMEOUT/exit 124
+n 18 TIMEOUT/exit 124
+> build · deepseek-v4.1-flash
+$ cat /home/shahid/.local/share/opencode/shell/f1644da3cd48c25759d849dc827b639afd077870/sh_205fa9043002exL8m2K71ZJqxa.out 2>/dev/null | tail -30; ps -p 1206038 -o pid,etime,cmd 2>/dev/null || true
+PID     ELAPSED CMD
+1206038       08:08 python3 -I -B /tmp/s20b_work/voronoi_brute.py
+> build · deepseek-v4.1-flash
+$ cat > /tmp/s20b_work/steinercheck.py <<'PYEOF'
+import sys; sys.path.insert(0,'/tmp/s20b_work')
+from fractions import Fraction as F
+from indep import nearest_e8, BH2, T, matvec
+
+print('E8_Had Steiner (sqrt2 coords) y=(1,1,1,delta,0^4):')
+for dn,dd in ((1,100),(1,10),(1,4),(0,1)):
+    d=F(dn,dd)
+    y=(F(1),F(1),F(1),d)+(F(0),)*4
+    x=tuple(sum(T(BH2)[i][k]*y[k] for k in range(8))/2 for i in range(8))
+    sq,p=nearest_e8(x)
+    q=matvec(BH2,p)
+    err4=(d-q[3])**2/F(2)   # unit covolume
+    print(' delta',d,'q',q,'total_unit',2*sq,'4th_sq_unit',err4,'jump',q[3])
+
+print('\nE8 standard same vector y=(1,1,1,delta,0^4):')
+for dn,dd in ((1,100),(1,10),(1,4),(0,1)):
+    d=F(dn,dd)
+    y=(F(1),F(1),F(1),d)+(F(0),)*4
+    sq,p=nearest_e8(y)
+    err4=(d-p[3])**2
+    print(' delta',d,'q',p,'total',sq,'4th_sq',err4,'jump',p[3])
+
+print('\nE8 half-integer coset y=(1/2,1/2,1/2,delta,1/2,1/2,1/2,1/2):')
+for dn,dd in ((1,100),(1,10),(1,4),(0,1)):
+    d=F(dn,dd)
+    y=(F(1,2),F(1,2),F(1,2),d)+(F(1,2),)*4
+    sq,p=nearest_e8(y)
+    err4=(d-p[3])**2
+    print(' delta',d,'q',p,'total',sq,'4th_sq',err4,'jump',p[3])
+
+print('\nZ8 same vector y=(1,1,1,delta,0^4): q=round, 4th jump 0, err delta^2')
+for dn,dd in ((1,100),(1,10),(1,4)):
+    d=F(dn,dd)
+    print(' delta',d,'4th_sq',d*d)
+PYEOF
+cd /tmp/s20b_work && timeout 300 python3 -I -B steinercheck.py
+E8_Had Steiner (sqrt2 coords) y=(1,1,1,delta,0^4):
+ delta 1/100 q (1, 1, 1, 1, 0, 0, 0, 0) total_unit 9801/10000 4th_sq_unit 9801/20000 jump 1
+ delta 1/10 q (1, 1, 1, 1, 0, 0, 0, 0) total_unit 81/100 4th_sq_unit 81/200 jump 1
+ delta 1/4 q (1, 1, 1, 1, 0, 0, 0, 0) total_unit 9/16 4th_sq_unit 9/32 jump 1
+ delta 0 q (1, 1, 1, -1, 0, 0, 0, 0) total_unit 1 4th_sq_unit 1/2 jump -1
+
+E8 standard same vector y=(1,1,1,delta,0^4):
+ delta 1/100 q (1, 1, 1, 1, 0, 0, 0, 0) total 9801/10000 4th_sq 9801/10000 jump 1
+ delta 1/10 q (1, 1, 1, 1, 0, 0, 0, 0) total 81/100 4th_sq 81/100 jump 1
+ delta 1/4 q (1, 1, 1, 1, 0, 0, 0, 0) total 9/16 4th_sq 9/16 jump 1
+ delta 0 q (1, 1, 1, 0, 0, 0, 0, 1) total 1 4th_sq 0 jump 0
+
+E8 half-integer coset y=(1/2,1/2,1/2,delta,1/2,1/2,1/2,1/2):
+ delta 1/100 q (Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2)) total 2401/10000 4th_sq 2401/10000 jump 1/2
+ delta 1/10 q (Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2)) total 4/25 4th_sq 4/25 jump 1/2
+ delta 1/4 q (Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2)) total 1/16 4th_sq 1/16 jump 1/2
+ delta 0 q (Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2)) total 1/4 4th_sq 1/4 jump 1/2
+
+Z8 same vector y=(1,1,1,delta,0^4): q=round, 4th jump 0, err delta^2
+ delta 1/100 4th_sq 1/10000
+ delta 1/10 4th_sq 1/100
+ delta 1/4 4th_sq 1/16
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo
+for mode in "-I -B" "-I -O -B" "-I -B -W error"; do
+  echo "MODE: $mode"
+  python3 $mode e8had_anisotropy_oracle.py --standalone --json > /tmp/s20b_o.json 2>/tmp/s20b_o.err; echo "oracle exit=$? sha=$(sha256sum /tmp/s20b_o.json | cut -d' ' -f1) err=$(cat /tmp/s20b_o.err)"
+  python3 $mode e8had_anisotropy_audit.py --check e8had_anisotropy_certificate.json > /tmp/s20b_a.out 2>/tmp/s20b_a.err; echo "audit exit=$? out=$(cat /tmp/s20b_a.out) err=$(cat /tmp/s20b_a.err)"
+done
+MODE: -I -B
+oracle exit=0 sha=84e79bb9f2dab219228b5fc80688301fde92710f9c0978f6385f6a7f30ee4b0d err=
+audit exit=0 out=OK TRACK-S20B-AUDIT payload_sha256=83b8caa4a11b51e57f19203a4b18fa1463fc464a45a9a733d15b167f531e67e0 certificate_sha256=2a889f7412ac3a76d0fdd001881d96c463f464f428d479f079fab93d6cda2af5 err=
+MODE: -I -O -B
+oracle exit=0 sha=84e79bb9f2dab219228b5fc80688301fde92710f9c0978f6385f6a7f30ee4b0d err=
+audit exit=0 out=OK TRACK-S20B-AUDIT payload_sha256=83b8caa4a11b51e57f19203a4b18fa1463fc464a45a9a733d15b167f531e67e0 certificate_sha256=2a889f7412ac3a76d0fdd001881d96c463f464f428d479f079fab93d6cda2af5 err=
+MODE: -I -B -W error
+oracle exit=0 sha=84e79bb9f2dab219228b5fc80688301fde92710f9c0978f6385f6a7f30ee4b0d err=
+audit exit=0 out=OK TRACK-S20B-AUDIT payload_sha256=83b8caa4a11b51e57f19203a4b18fa1463fc464a45a9a733d15b167f531e67e0 certificate_sha256=2a889f7412ac3a76d0fdd001881d96c463f464f428d479f079fab93d6cda2af5 err=
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo && python3 -I -B - <<'PYEOF'
+import sys,json,hashlib
+sys.path.insert(0,'.')
+import e8had_anisotropy_oracle as o
+raw=open('e8had_anisotropy_certificate.json','rb').read()
+d=json.loads(raw)
+print('file bytes',len(raw),'ends newline',raw.endswith(b'\n'))
+print('file sha',hashlib.sha256(raw).hexdigest())
+print('canonical(no nl) sha',hashlib.sha256(o.canonical_json_bytes(d)).hexdigest())
+print('payload field',d['payload_sha256'])
+print('payload recomputed',o.canonical_sha256(d['payload']))
+body={'schema':d['schema'],'payload_sha256':d['payload_sha256'],'payload':d['payload']}
+print('cert body sha',o.canonical_sha256(body),'field',d['certificate_sha256'])
+print('top keys',sorted(d))
+print('canonical bytes equal file w/o nl',raw[:-1]==o.canonical_json_bytes(d) if raw.endswith(b'\n') else raw==o.canonical_json_bytes(d))
+# recursive scan floats
+def walk(x,path=''):
+    if type(x) is float: print('FLOAT',path,x)
+    if type(x) is dict:
+        for k,v in x.items(): walk(v,path+'/'+k)
+    elif type(x) is list:
+        for i,v in enumerate(x): walk(v,path+f'/{i}')
+walk(d)
+PYEOF
+file bytes 10262 ends newline True
+file sha 84e79bb9f2dab219228b5fc80688301fde92710f9c0978f6385f6a7f30ee4b0d
+canonical(no nl) sha 833809500b97efd50985acf21e16196146da24c4d07b1800d8f340929d112ceb
+payload field 83b8caa4a11b51e57f19203a4b18fa1463fc464a45a9a733d15b167f531e67e0
+payload recomputed 83b8caa4a11b51e57f19203a4b18fa1463fc464a45a9a733d15b167f531e67e0
+cert body sha 2a889f7412ac3a76d0fdd001881d96c463f464f428d479f079fab93d6cda2af5 field 2a889f7412ac3a76d0fdd001881d96c463f464f428d479f079fab93d6cda2af5
+top keys ['certificate_sha256', 'payload', 'payload_sha256', 'schema']
+canonical bytes equal file w/o nl True
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo && grep -nE "(^|[^.[:alnum:]_])assert[ (]" test_e8had_anisotropy_r5.py e8had_anisotropy_oracle.py e8had_anisotropy_audit.py || echo "no bare assert"; grep -n "float(" e8had_anisotropy_oracle.py e8had_anisotropy_audit.py || true; grep -n "except Exception\|except BaseException" e8had_anisotropy_oracle.py e8had_anisotropy_audit.py || true
+test_e8had_anisotropy_r5.py:510:        # verify_certificate_dict tampering & structural errors (assert exact error codes!)
+$ cd /home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo && python3 -I -B - <<'PYEOF'
+import sys; sys.path.insert(0,'.')
+import e8had_anisotropy_oracle as o
+from collections import Counter
+r=o.generate_e8_roots_doubled()
+print('roots',len(r),'unique',len(set(r)),'weights',Counter(sum(1 for c in x if c) for x in r))
+print('norms',set(sum(c*c for c in x) for x in r))
+PYEOF
+roots 240 unique 240 weights Counter({8: 128, 2: 112})
+norms {8}
+> build · deepseek-v4.1-flash
+$ cd /tmp/s20b_work && python3 -I -B - <<'PYEOF'
+import sys; sys.path.insert(0,'/tmp/s20b_work')
+from indep import gen_roots,H8,BH2,matvec
+from collections import Counter
+from itertools import combinations
+roots=gen_roots()
+Swh={tuple(c//2 for c in matvec(H8,r)) for r in roots}
+Sbh={matvec(BH2,r) for r in roots}
+print('equal',Swh==Sbh,'sizes',len(Swh),len(Sbh))
+print('had weights',Counter(sum(1 for c in v if c) for v in Swh))
+print('bh weights',Counter(sum(1 for c in v if c) for v in Sbh))
+wt4=[tuple(i for i,c in enumerate(v) if c) for v in Swh if sum(1 for c in v if c)==4]
+print('wt4 support count',len(set(wt4)))
+pc=Counter()
+for s in set(wt4):
+    for p in combinations(s,2): pc[p]+=1
+print('pairs covered',len(pc),'multiplicities',sorted(set(pc.values())))
+PYEOF
+equal True sizes 240 240
+had weights Counter({4: 224, 1: 16})
+bh weights Counter({4: 224, 1: 16})
+wt4 support count 14
+pairs covered 28 multiplicities [3]
+> build · deepseek-v4.1-flash
+$ cd /tmp/s20b_work && python3 -I -B - <<'PYEOF'
+import sys, json, pathlib
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo')
+import e8had_anisotropy_oracle as o
+src=pathlib.Path('/home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo/e8had_anisotropy_certificate.json')
+d=json.loads(src.read_bytes())
+out=pathlib.Path('/tmp/s20b_work/tamper'); out.mkdir(exist_ok=True)
+# payload tamper, stale hashes
+x=json.loads(src.read_bytes()); x['payload']['track']='S20b-TAMPER'
+(out/'payload.json').write_bytes(o.canonical_json_bytes(x))
+# cert sha tamper
+x=json.loads(src.read_bytes()); x['certificate_sha256']='0'*64
+(out/'certsah.json').write_bytes(o.canonical_json_bytes(x))
+# self-consistent forged payload
+fp={'forged':1}; fp_sha=o.canonical_sha256(fp)
+body={'schema':d['schema'],'payload_sha256':fp_sha,'payload':fp}
+forged={'schema':d['schema'],'payload_sha256':fp_sha,'certificate_sha256':o.canonical_sha256(body),'payload':fp}
+(out/'forged.json').write_bytes(o.canonical_json_bytes(forged))
+# pretty
+(out/'pretty.json').write_text(json.dumps(d,indent=2)+'\n')
+# crlf
+(out/'crlf.json').write_bytes(src.read_bytes().replace(b'\n',b'\r\n'))
+print('written')
+PYEOF
+for f in payload certsah forged pretty crlf; do echo "--- $f"; python3 -I -B /home/shahid/.cache/aletheia-snaps/s20b-r2-dsgo/e8had_anisotropy_audit.py --check /tmp/s20b_work/tamper/$f.json; echo "exit=$?"; done
+written
+--- payload
+FAIL PAYLOAD_SHA_MISMATCH: payload_sha256 mismatch
+exit=1
+--- certsah
+FAIL CERT_SHA_MISMATCH: certificate_sha256 mismatch
+exit=1
+--- forged
+FAIL RECOMPUTE_PAYLOAD_MISMATCH: certificate payload diverges from standalone oracle
+exit=1
+--- pretty
+FAIL NON_CANONICAL_BYTES: certificate file is not canonical JSON
+exit=1
+--- crlf
+FAIL CR_FORBIDDEN: CR/CRLF line endings forbidden in certificate
+exit=1
+> build · deepseek-v4.1-flash

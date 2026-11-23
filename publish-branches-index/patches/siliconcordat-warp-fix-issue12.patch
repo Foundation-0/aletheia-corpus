@@ -246,7 +246,7 @@ index 0000000..af98c85
 +        declared_fields=tuple(sorted(declared)),
 +    )
 diff --git a/src/warp_modeld/llama_client.py b/src/warp_modeld/llama_client.py
-index 7847f96..53eee21 100644
+index 7847f96..321703e 100644
 --- a/src/warp_modeld/llama_client.py
 +++ b/src/warp_modeld/llama_client.py
 @@ -86,6 +86,41 @@ class LlamaSlotInfo:
@@ -291,6 +291,15 @@ index 7847f96..53eee21 100644
  class LlamaServerClient:
      """HTTP client targeting a local llama-server started with --lora-init-without-apply."""
  
+@@ -127,7 +162,7 @@ class LlamaServerClient:
+             finally:
+                 exc.close()
+             raise LlamaClientError(f"llama-server HTTP {exc.code} on {method} {path}: {detail}") from exc
+-        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
++        except (urllib.error.URLError, TimeoutError, OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
+             raise LlamaClientError(f"llama-server request failed on {method} {path}: {exc}") from exc
+ 
+     def health(self) -> dict[str, Any]:
 @@ -305,3 +340,60 @@ class LlamaServerClient:
          if not isinstance(res, dict):
              raise LlamaClientError("unexpected /completion payload from llama-server")
@@ -515,10 +524,10 @@ index e36e622..d86ea38 100644
 +            self._model_tmpdir = None
 diff --git a/tests/test_issue12_live_attestation.py b/tests/test_issue12_live_attestation.py
 new file mode 100644
-index 0000000..ace3b34
+index 0000000..55fc0cc
 --- /dev/null
 +++ b/tests/test_issue12_live_attestation.py
-@@ -0,0 +1,522 @@
+@@ -0,0 +1,540 @@
 +"""Adversarial regression tests for Issue #12: live /props and base model digest attestation."""
 +
 +from __future__ import annotations
@@ -864,14 +873,32 @@ index 0000000..ace3b34
 +            self.assertEqual(parsed.ctx_checkpoints, 0)
 +            self.assertEqual(parsed.swa_checkpoints, 0)
 +
-+            # HTTP 404 on /props fails closed during mount_stack with LlamaClientError and logs reject.
-+            srv.status = 404
-+            srv.body = b'{"error":"not found"}'
-+            with tempfile.TemporaryDirectory() as td:
-+                modeld = make_modeld(url, Path(td))
-+                with self.assertRaises(LlamaClientError):
-+                    modeld.mount_stack([make_adapter_bundle_dict()])
-+                self.assertEqual(modeld.ledger.count, 1)
++            # HTTP 404 and malformed wire responses (invalid UTF-8, 5000-digit int, deep JSON recursion)
++            # fail closed during mount_stack with LlamaClientError and sign a reject ledger receipt.
++            for label, status, body in (
++                ("http_404", 404, b'{"error":"not found"}'),
++                ("invalid_utf8", 200, b"\xff\xfe\x00"),
++                (
++                    "oversized_5000_digit_int",
++                    200,
++                    (
++                        '{"default_generation_settings":{"n_ctx":'
++                        + ("9" * 5000)
++                        + '},"model_path":"/tmp/m.gguf","build_info":"b1-7fe450e19"}'
++                    ).encode("ascii"),
++                ),
++                ("deep_json_recursion", 200, (b"[" * 2000) + (b"]" * 2000)),
++            ):
++                with self.subTest(wire_error=label):
++                    srv.status = status
++                    srv.body = body
++                    with self.assertRaises(LlamaClientError):
++                        client.get_props()
++                    with tempfile.TemporaryDirectory() as td:
++                        modeld = make_modeld(url, Path(td))
++                        with self.assertRaises(LlamaClientError):
++                            modeld.mount_stack([make_adapter_bundle_dict()])
++                        self.assertEqual(modeld.ledger.count, 1)
 +        finally:
 +            srv.stop()
 +

@@ -1,0 +1,1223 @@
+diff --git a/tests/test_nan_and_zone_b_hardening.py b/tests/test_nan_and_zone_b_hardening.py
+new file mode 100644
+index 0000000..f61f878
+--- /dev/null
++++ b/tests/test_nan_and_zone_b_hardening.py
+@@ -0,0 +1,349 @@
++#!/usr/bin/env python3
++"""Zero-bare-assert R5 regression suite for NaN/Inf fail-closed guards and Zone-B canonical cert I/O.
++
++Covers:
++  - Headline Track S21c NaN-swallowing regressions:
++    * evaluate_aci318_ch17_anchor_group(..., F_horiz_ult_kN=float("nan")) raises ValueError
++      (previously swallowed V_pry=nan via max(0.0, nan) == 0.0 -> interaction_5_3 == 0.0!)
++    * solve_rc_cfrp_beam(..., fc_MPa=float("nan")) raises ValueError
++      (previously clamped beta1 to 0.85!)
++  - All finite_min / finite_max / finite_clamp / finite_max_seq / require_finite guards &
++    positive-parameter guards across every engineering solver in verify.py
++  - Complete Zone-B canonical certificate verification & write hardening (ZB03..ZB16,
++    symlink target/ancestor/relative-PWD/Path-subclass/NUL, directory/FIFO read & write,
++    CRLF, duplicate keys, bool-as-int, invalid UTF-8, truncated JSON, oversized files)
++"""
++
++from __future__ import annotations
++
++import ast
++from contextlib import redirect_stderr
++import io
++import json
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++from unittest import mock
++
++ROOT = Path(__file__).resolve().parent.parent
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++import verify
++
++
++class _PathSub(type(Path("."))):
++    pass
++
++
++class TestCfrpTrussNanAndZoneBHardening(unittest.TestCase):
++    def test_zero_bare_asserts_and_zero_builtin_maxmin_in_verify(self) -> None:
++        tree = ast.parse((ROOT / "verify.py").read_text(encoding="utf-8"))
++        asserts = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)]
++        self.assertEqual(asserts, [])
++        maxmin = [
++            n.lineno
++            for n in ast.walk(tree)
++            if isinstance(n, ast.Call)
++            and isinstance(n.func, ast.Name)
++            and n.func.id in ("max", "min")
++        ]
++        self.assertEqual(maxmin, [])
++        test_tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
++        self.assertEqual([n.lineno for n in ast.walk(test_tree) if isinstance(n, ast.Assert)], [])
++
++    def test_finite_primitives_and_boundaries(self) -> None:
++        self.assertEqual(verify.require_finite(3, "x"), 3.0)
++        for bad in (True, False, "1.0", None, float("nan"), float("inf"), float("-inf"), 10**400):
++            with self.assertRaises(ValueError):
++                verify.require_finite(bad, "x")
++
++        self.assertEqual(verify.require_positive_int(1, "n"), 1)
++        for bad_n in (True, False, 0, -1, 1.5, "2", None, 10**400):
++            with self.assertRaises(ValueError):
++                verify.require_positive_int(bad_n, "n")
++
++        self.assertEqual(verify.finite_min(1.0, 2.0), 1.0)
++        self.assertEqual(verify.finite_min(3.0, 2.0), 2.0)
++        self.assertEqual(verify.finite_max(1.0, 2.0), 2.0)
++        self.assertEqual(verify.finite_max(3.0, 2.0), 3.0)
++        for fn in (verify.finite_min, verify.finite_max):
++            with self.assertRaises(ValueError):
++                fn(0.0, float("nan"))
++            with self.assertRaises(ValueError):
++                fn(float("nan"), 0.0)
++
++        self.assertEqual(verify.finite_clamp(0.75, 0.65, 0.85), 0.75)
++        self.assertEqual(verify.finite_clamp(0.50, 0.65, 0.85), 0.65)
++        self.assertEqual(verify.finite_clamp(0.95, 0.65, 0.85), 0.85)
++        self.assertEqual(verify.finite_clamp(0.65, 0.65, 0.65), 0.65)
++        with self.assertRaises(ValueError):
++            verify.finite_clamp(0.75, 0.85, 0.65)
++        with self.assertRaises(ValueError):
++            verify.finite_clamp(float("nan"), 0.65, 0.85)
++
++        self.assertEqual(verify.finite_max_seq([1.0, 5.0, 3.0]), 5.0)
++        self.assertEqual(verify.finite_max_seq([2.0]), 2.0)
++        with self.assertRaises(ValueError):
++            verify.finite_max_seq([])
++        with self.assertRaises(ValueError):
++            verify.finite_max_seq([1.0, float("nan")])
++
++    def test_headline_nan_swallowing_and_solver_guards_fail_closed(self) -> None:
++        # 1. Headline Track S21c repro #1: V_pry=nan in evaluate_aci318_ch17_anchor_group (theta=90 deg)
++        with self.assertRaises(ValueError):
++            verify.evaluate_aci318_ch17_anchor_group(
++                12, 2, 220.0, 140.0, 200.0, 300.0, 8.0, 230.0, 90.0, 35.0,
++                9.4, 13.5, float("nan"), 0.0, True,
++            )
++        # Also test fc_MPa=nan & non-positive inputs in evaluate_aci318_ch17_anchor_group
++        with self.assertRaises(ValueError):
++            verify.evaluate_aci318_ch17_anchor_group(
++                12, 2, 220.0, 140.0, 200.0, 300.0, 8.0, 230.0, 45.0, float("nan"),
++                9.4, 13.5, 180.0, 150.0, True,
++            )
++        with self.assertRaises(ValueError):
++            verify.evaluate_aci318_ch17_anchor_group(
++                12, 2, 220.0, 140.0, 200.0, 300.0, 0.0, 230.0, 45.0, 35.0,
++                9.4, 13.5, 180.0, 150.0, True,
++            )
++        # Exercise engage_closed_stirrup_core=False with hef_geom >= 120.0 (kills BoolOp L481 and -> or: 188.23 vs 421.63!)
++        cover_only = verify.evaluate_aci318_ch17_anchor_group(
++            12, 2, 220.0, 140.0, 200.0, 300.0, 8.0, 230.0, 45.0, 35.0,
++            9.4, 13.5, 180.0, 150.0, False,
++        )
++        self.assertEqual(cover_only["phi_N_stirrup_core_kN"], 0.0)
++        self.assertLess(cover_only["phi_Ncbg_unreinforced_kN"], cover_only["phi_Nag_bond_group_kN"])
++        self.assertLess(cover_only["phi_Vcpg_pryout_kN"], 200.0)
++
++        # 2. Headline Track S21c repro #2: beta1(fc_MPa=nan) in solve_rc_cfrp_beam
++        with self.assertRaises(ValueError):
++            verify.solve_rc_cfrp_beam(300.0, 520.0, 600.0, float("nan"), 1500.0, 420.0, 200000.0, 240.0, 195800.0, 0.01)
++        with self.assertRaises(ValueError):
++            verify.solve_rc_cfrp_beam(0.0, 520.0, 600.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, 195800.0, 0.01)
++
++        # 3. Remaining solvers: aci440_ebr_debonding_strain, solve_unstrengthened_cracked_eps_bi,
++        #    solve_cracked_serviceability, solve_chord_shear_flow_fd
++        with self.assertRaises(ValueError):
++            verify.aci440_ebr_debonding_strain(float("nan"), 2, 195800.0, 1.2, 0.02)
++        with self.assertRaises(ValueError):
++            verify.aci440_ebr_debonding_strain(35.0, 0, 195800.0, 1.2, 0.02)
++
++        with self.assertRaises(ValueError):
++            verify.solve_unstrengthened_cracked_eps_bi(55.0, 0.0, 520.0, 590.0, 35.0, 1500.0, 200000.0)
++        with self.assertRaises(ValueError):
++            verify.solve_unstrengthened_cracked_eps_bi(float("nan"), 300.0, 520.0, 590.0, 35.0, 1500.0, 200000.0)
++
++        with self.assertRaises(ValueError) as ctx_serv:
++            verify.solve_cracked_serviceability(175.0, 91.0, 300.0, 520.0, 590.0, 0.0, 1500.0, 420.0, 200000.0, 240.0, 195800.0, 4018.74, 0.00047)
++        self.assertIn("serviceability section inputs must be > 0", str(ctx_serv.exception))
++        with self.assertRaises(ValueError):
++            verify.solve_cracked_serviceability(float("nan"), 91.0, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, 195800.0, 4018.74, 0.00047)
++
++        for bad_steps in (0, -5, True, 2.5, 10**400):
++            with self.assertRaises(ValueError):
++                verify.solve_chord_shear_flow_fd(481.61, 2000.0, bad_steps, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, 195800.0, 0.00047, 0.0032)
++        for bad_grooves in (0, -1, True, 1.5, 10**400):
++            with self.assertRaises(ValueError):
++                verify.solve_chord_shear_flow_fd(481.61, 2000.0, 10, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, 195800.0, 0.00047, 0.0032, n_grooves=bad_grooves)
++        with self.assertRaises(ValueError):
++            verify.solve_chord_shear_flow_fd(481.61, 0.0, 10, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, 195800.0, 0.00047, 0.0032)
++        with self.assertRaises(ValueError):
++            verify.solve_chord_shear_flow_fd(float("nan"), 2000.0, 10, 300.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, 195800.0, 0.00047, 0.0032)
++
++        # A1..A2 integer count guards on evaluate_aci318_ch17_anchor_group (bool / <=0 / 10**400 / n_anchors < n_rows)
++        for bad_a, bad_r in ((True, 2), (0, 2), (10**400, 2), (12, True), (12, 0), (12, 10**400), (1, 2)):
++            with self.assertRaises(ValueError):
++                verify.evaluate_aci318_ch17_anchor_group(
++                    bad_a, bad_r, 220.0, 140.0, 200.0, 300.0, 8.0, 230.0, 45.0, 35.0,
++                    9.4, 13.5, 180.0, 150.0, True,
++                )
++
++        # 4. size_dual_cartridge_epoxy, shear_stitch_contribution_kN, cole_bondline_eis (incl. A3..A4 1e308 / alpha guards)
++        with self.assertRaises(ValueError):
++            verify.size_dual_cartridge_epoxy(5600.0, 2, 12.0, 20.0, 240.0, 18, 226.0, 8.0, 12.0, 24, 230.0, 8.0, 12.0, cartridge_vol_mL=0.0)
++        with self.assertRaises(ValueError):
++            verify.size_dual_cartridge_epoxy(float("nan"), 2, 12.0, 20.0, 240.0, 18, 226.0, 8.0, 12.0, 24, 230.0, 8.0, 12.0)
++        with self.assertRaises(ValueError):
++            verify.size_dual_cartridge_epoxy(1e308, 2, 1e308, 20.0, 240.0, 18, 226.0, 8.0, 12.0, 24, 230.0, 8.0, 12.0)
++        with self.assertRaises(ValueError):
++            verify.size_dual_cartridge_epoxy(5600.0, 2, 12.0, 20.0, 240.0, 18, 226.0, 8.0, 1e308, 24, 230.0, 8.0, 12.0)
++        with self.assertRaises(ValueError):
++            verify.size_dual_cartridge_epoxy(5600.0, True, 12.0, 20.0, 240.0, 18, 226.0, 8.0, 12.0, 24, 230.0, 8.0, 12.0)
++        with self.assertRaises(ValueError):
++            verify.shear_stitch_contribution_kN(50.0, 195800.0, 480.0, 0.0)
++        with self.assertRaises(ValueError):
++            verify.shear_stitch_contribution_kN(float("nan"), 195800.0, 480.0, 150.0)
++        with self.assertRaises(ValueError):
++            verify.shear_stitch_contribution_kN(1e308, 1e308, 480.0, 150.0)
++        with self.assertRaises(ValueError):
++            verify.cole_bondline_eis([100.0], 12.0, 420.0, 0.0, 0.75)
++        with self.assertRaises(ValueError):
++            verify.cole_bondline_eis([0.0], 12.0, 420.0, 1.5e-6, 0.75)
++        with self.assertRaises(ValueError):
++            verify.cole_bondline_eis([float("nan")], 12.0, 420.0, 1.5e-6, 0.75)
++        for bad_alpha in (0.0, -0.5, 1.01, 1e308):
++            with self.assertRaises(ValueError):
++                verify.cole_bondline_eis([100.0], 12.0, 420.0, 1.5e-6, bad_alpha)
++        # Exact alpha == 1.0 boundary passes cleanly
++        self.assertEqual(len(verify.cole_bondline_eis([100.0], 12.0, 420.0, 1.5e-6, 1.0)), 1)
++        with self.assertRaises(ValueError):
++            verify.cole_bondline_eis([1e308], 12.0, 420.0, 1e308, 0.75)
++        with self.assertRaises(ValueError):
++            verify.cole_bondline_eis([1e-300], 12.0, 420.0, 1e-300, 0.75)
++        with self.assertRaises(ValueError):
++            verify.cole_bondline_eis([100.0], -1e308, 1e308, 1.5e-6, 0.75)
++
++    def test_zone_b_canonical_cert_verification_and_write_guards(self) -> None:
++        cert_bytes = (ROOT / "results" / "certificate.json").read_bytes()
++        cert_obj = json.loads(cert_bytes.decode("utf-8"))
++        self.assertEqual(verify.render_certificate_bytes(cert_obj), cert_bytes)
++
++        with tempfile.TemporaryDirectory() as td:
++            root = Path(td)
++            good = root / "certificate.json"
++            good.write_bytes(cert_bytes)
++
++            ok, reason = verify.verify_canonical_cert_bytes(good, cert_bytes, max_bytes=len(cert_bytes))
++            self.assertTrue(ok, reason)
++            ok_over, reason_over = verify.verify_canonical_cert_bytes(good, cert_bytes, max_bytes=len(cert_bytes) - 1)
++            self.assertFalse(ok_over)
++            self.assertIn("exceeds", reason_over)
++
++            # ZB06 bool-as-int
++            zb06 = root / "zb06.json"
++            zb06.write_bytes(cert_bytes.replace(b"true", b"1", 1))
++            self.assertFalse(verify.verify_canonical_cert_bytes(zb06, cert_bytes)[0])
++
++            # ZB07 duplicate key
++            zb07 = root / "zb07.json"
++            zb07.write_bytes(cert_bytes.replace(b'"certificate_version": "0.3.0",', b'"certificate_version": "0.0.0",\n  "certificate_version": "0.3.0",', 1))
++            self.assertFalse(verify.verify_canonical_cert_bytes(zb07, cert_bytes)[0])
++
++            # ZB08 int-as-float
++            zb08 = root / "zb08.json"
++            zb08.write_bytes(cert_bytes.replace(b'"n_anchors": 2,', b'"n_anchors": 2.0,', 1))
++            self.assertFalse(verify.verify_canonical_cert_bytes(zb08, cert_bytes)[0])
++
++            # ZB10 CRLF
++            zb10 = root / "zb10.json"
++            zb10.write_bytes(cert_bytes.replace(b"\n", b"\r\n"))
++            ok_crlf, reason_crlf = verify.verify_canonical_cert_bytes(zb10, cert_bytes)
++            self.assertFalse(ok_crlf)
++            self.assertIn("CRLF", reason_crlf)
++
++            # ZB03 5000-digit int & ZB16 invalid UTF-8 / truncated JSON
++            zb03 = root / "zb03.json"
++            zb03.write_text('{"x": ' + "9" * 5000 + "}\n", encoding="utf-8")
++            self.assertFalse(verify.verify_canonical_cert_bytes(zb03, cert_bytes)[0])
++
++            zb16_utf8 = root / "zb16_utf8.json"
++            zb16_utf8.write_bytes(b"\xff\xfe\x00\n")
++            self.assertFalse(verify.verify_canonical_cert_bytes(zb16_utf8, cert_bytes)[0])
++
++            zb16_trunc = root / "zb16_trunc.json"
++            zb16_trunc.write_bytes(b'{"a": ')
++            self.assertFalse(verify.verify_canonical_cert_bytes(zb16_trunc, cert_bytes)[0])
++
++            # ZB14 symlink target, symlink ancestor, relative PWD symlink, Path subclass, NUL byte
++            sym = root / "sym.json"
++            sym.symlink_to(good)
++            ok_sym, r_sym = verify.verify_canonical_cert_bytes(sym, cert_bytes)
++            self.assertFalse(ok_sym)
++            self.assertIn("symlink", r_sym)
++            self.assertFalse(verify.write_canonical_cert_bytes(sym, cert_bytes)[0])
++
++            real_dir = root / "real_dir"
++            real_dir.mkdir()
++            (real_dir / "c.json").write_bytes(cert_bytes)
++            sym_dir = root / "sym_dir"
++            sym_dir.symlink_to(real_dir)
++            self.assertFalse(verify.verify_canonical_cert_bytes(sym_dir / "c.json", cert_bytes)[0])
++            self.assertFalse(verify.write_canonical_cert_bytes(sym_dir / "c.json", cert_bytes)[0])
++
++            old_cwd = os.getcwd()
++            old_pwd = os.environ.get("PWD")
++            try:
++                os.chdir(real_dir)
++                os.environ["PWD"] = str(sym_dir)
++                self.assertTrue(verify._has_symlink_component(Path("c.json")))
++                os.environ["PWD"] = str(real_dir)
++                self.assertFalse(verify._has_symlink_component(Path("c.json")))
++            finally:
++                os.chdir(old_cwd)
++                if old_pwd is None:
++                    os.environ.pop("PWD", None)
++                else:
++                    os.environ["PWD"] = old_pwd
++
++            self.assertFalse(verify.verify_canonical_cert_bytes(_PathSub(good), cert_bytes)[0])
++            self.assertFalse(verify.verify_canonical_cert_bytes(Path("a\x00b"), cert_bytes)[0])
++
++            # ZB15 directory & FIFO (non-blocking fail closed on BOTH read and write!)
++            d_target = root / "dir_cert"
++            d_target.mkdir()
++            ok_dir, r_dir = verify.verify_canonical_cert_bytes(d_target, cert_bytes)
++            self.assertFalse(ok_dir)
++            self.assertIn("regular file", r_dir)
++            self.assertFalse(verify.write_canonical_cert_bytes(d_target, cert_bytes)[0])
++
++            fifo = root / "fifo.json"
++            os.mkfifo(fifo)
++            ok_fifo_r, r_fifo_r = verify.verify_canonical_cert_bytes(fifo, cert_bytes)
++            self.assertFalse(ok_fifo_r)
++            self.assertIn("regular file", r_fifo_r)
++            rfd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
++            try:
++                ok_fifo_w, r_fifo_w = verify.write_canonical_cert_bytes(fifo, cert_bytes)
++                self.assertFalse(ok_fifo_w)
++                self.assertIn("non-regular target", r_fifo_w)
++            finally:
++                os.close(rfd)
++
++            self.assertFalse(verify.verify_canonical_cert_bytes(root / "missing.json", cert_bytes)[0])
++            fresh = root / "sub" / "fresh.json"
++            self.assertTrue(verify.write_canonical_cert_bytes(fresh, cert_bytes)[0])
++            self.assertTrue(verify.verify_canonical_cert_bytes(fresh, cert_bytes)[0])
++
++            # main() --write refused on symlink & main() Zone-B reject returns rc=1 with zero traceback
++            err_buf = io.StringIO()
++            with (
++                mock.patch.object(verify, "CERT_PATH", sym),
++                mock.patch.object(verify, "run_verification", return_value=cert_obj),
++                mock.patch.object(sys, "argv", ["verify.py", "--write"]),
++                redirect_stderr(err_buf),
++            ):
++                rc = verify.main()
++            self.assertEqual(rc, 1)
++            self.assertIn("write refused", err_buf.getvalue())
++
++            for bad_path in (zb06, zb07, zb08, zb10, zb03, zb16_utf8, zb16_trunc, sym, d_target, fifo):
++                eb = io.StringIO()
++                with (
++                    mock.patch.object(verify, "CERT_PATH", bad_path),
++                    mock.patch.object(verify, "run_verification", return_value=cert_obj),
++                    mock.patch.object(sys, "argv", ["verify.py"]),
++                    redirect_stderr(eb),
++                ):
++                    self.assertEqual(verify.main(), 1, msg=f"bad_path={bad_path.name} passed")
++                self.assertIn("[FAIL]", eb.getvalue())
++
++    def test_live_subprocess_symlink_and_crlf_fail_closed_under_O(self) -> None:
++        orig_bytes = (ROOT / "results" / "certificate.json").read_bytes()
++        with tempfile.TemporaryDirectory() as td:
++            work = Path(td) / "repo"
++            shutil.copytree(ROOT, work, ignore=shutil.ignore_patterns(".git", "__pycache__"))
++            cert_path = work / "results" / "certificate.json"
++            cert_path.write_bytes(orig_bytes.replace(b"\n", b"\r\n"))
++            p = subprocess.run([sys.executable, "-I", "-O", "-B", "verify.py"], cwd=work, text=True, capture_output=True, check=False)
++            self.assertEqual(p.returncode, 1)
++            self.assertIn("[FAIL]", p.stderr)
++            self.assertNotIn("Traceback", p.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_verify_O_safety.py b/tests/test_verify_O_safety.py
+new file mode 100644
+index 0000000..4d03ada
+--- /dev/null
++++ b/tests/test_verify_O_safety.py
+@@ -0,0 +1,224 @@
++"""R5 -O-safety and fail-closed regression tests for aska-physical/cfrp-truss.
++
++Zero bare ``assert`` statements; runs cleanly across ``-B``, ``-O -B``, ``-B -W error``,
++and isolated ``-I`` modes (when ``sympy`` is available in the interpreter environment).
++"""
++
++from __future__ import annotations
++
++import ast
++from contextlib import redirect_stderr, redirect_stdout
++import io
++import json
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++from unittest import mock
++
++ROOT = Path(__file__).resolve().parent.parent
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++import verify
++
++
++class TestCfrpTrussOSafety(unittest.TestCase):
++    def test_zero_bare_asserts_in_verify_and_tests(self) -> None:
++        for rel in ("verify.py", "tests/test_verify_O_safety.py"):
++            tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
++            assert_lines = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)]
++            self.assertEqual(assert_lines, [], f"unexpected bare assert in {rel}: {assert_lines}")
++
++    def test_require_helper_fails_closed_under_optimize(self) -> None:
++        verify.require(True, "should pass")
++        with self.assertRaises(ValueError) as ctx:
++            verify.require(False, "planted failure")
++        self.assertIn("planted failure", str(ctx.exception))
++
++    def test_baseline_certificate_matches_exactly_and_main_passes(self) -> None:
++        expected = json.loads((ROOT / "results" / "certificate.json").read_text(encoding="utf-8"))
++        fresh = verify.run_verification()
++        self.assertEqual(fresh, expected)
++        buf = io.StringIO()
++        with mock.patch.object(sys, "argv", ["verify.py"]), redirect_stdout(buf):
++            rc = verify.main()
++        self.assertEqual(rc, 0)
++        self.assertIn("(12/12 controls): OK", buf.getvalue())
++
++    def test_every_symbolic_identity_guard_and_wrapper_is_live(self) -> None:
++        real_simplify = verify.sp.simplify
++        for fail_idx in (1, 2, 3):
++            calls = [0]
++
++            def _sabotage(expr: object, _idx: int = fail_idx) -> object:
++                calls[0] += 1
++                if calls[0] == _idx:
++                    return verify.sp.Integer(1)
++                return real_simplify(expr)
++
++            with mock.patch.object(verify.sp, "simplify", side_effect=_sabotage):
++                with self.assertRaises(ValueError, msg=f"symbolic guard #{fail_idx} must fail closed"):
++                    verify.verify_symbolic_identities()
++
++        with mock.patch.object(verify, "verify_symbolic_identities", return_value=False):
++            with self.assertRaises(ValueError):
++                verify.run_verification()
++
++    def test_solver_residual_guard_fails_closed_on_non_convergent_moment(self) -> None:
++        # 1 mm compression width cannot balance 1500 mm^2 steel inside ck in [5, 0.92*d],
++        # forcing a large unconverged force equilibrium residual (|f_res| >> 1.0 N).
++        with self.assertRaises(ValueError) as ctx:
++            verify.solve_cracked_serviceability(
++                175.0, 91.0, 1.0, 520.0, 590.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, 195800.0, 4018.74, 0.00047
++            )
++        self.assertIn("did not converge", str(ctx.exception))
++
++    def test_all_run_verification_gates_are_independently_live(self) -> None:
++        real_beam = verify.solve_rc_cfrp_beam
++        real_serv = verify.solve_cracked_serviceability
++
++        # 1. Fail tr_u > 2.5 * ebr_u while keeping truss_120 > ebr_240
++        beam_calls = [0]
++
++        def _low_tr_u(*args: object, **kwargs: object) -> dict[str, float]:
++            beam_calls[0] += 1
++            res = real_beam(*args, **kwargs)  # type: ignore[arg-type]
++            if beam_calls[0] == 3:
++                res = dict(res, eps_fe=0.0001)
++            return res
++
++        with mock.patch.object(verify, "solve_rc_cfrp_beam", side_effect=_low_tr_u):
++            with self.assertRaises(ValueError) as ctx1:
++                verify.run_verification()
++            self.assertIn("2.5x EBR", str(ctx1.exception))
++
++        # 2. Fail truss_120 > ebr_240 while keeping tr_u > 2.5 * ebr_u
++        beam_calls2 = [0]
++
++        def _low_truss_120(*args: object, **kwargs: object) -> dict[str, float]:
++            beam_calls2[0] += 1
++            res = real_beam(*args, **kwargs)  # type: ignore[arg-type]
++            if beam_calls2[0] == 4:
++                res = dict(res, phi_Mn_kNm=100.0)
++            return res
++
++        with mock.patch.object(verify, "solve_rc_cfrp_beam", side_effect=_low_truss_120):
++            with self.assertRaises(ValueError) as ctx2:
++                verify.run_verification()
++            self.assertIn("half-mass truss capacity", str(ctx2.exception))
++
++        # 3. Fail s_des serviceability gate
++        serv_calls = [0]
++
++        def _fail_s_des(*args: object, **kwargs: object) -> dict[str, object]:
++            serv_calls[0] += 1
++            res = real_serv(*args, **kwargs)  # type: ignore[arg-type]
++            if serv_calls[0] == 1:
++                res = dict(res, all_serviceability_gates_pass=False)
++            return res
++
++        with mock.patch.object(verify, "solve_cracked_serviceability", side_effect=_fail_s_des):
++            with self.assertRaises(ValueError) as ctx3:
++                verify.run_verification()
++            self.assertIn("design serviceability", str(ctx3.exception))
++
++        # 4. Fail s_ov_pr serviceability gate
++        serv_calls2 = [0]
++
++        def _fail_s_ov_pr(*args: object, **kwargs: object) -> dict[str, object]:
++            serv_calls2[0] += 1
++            res = real_serv(*args, **kwargs)  # type: ignore[arg-type]
++            if serv_calls2[0] == 3:
++                res = dict(res, all_serviceability_gates_pass=False)
++            return res
++
++        with mock.patch.object(verify, "solve_cracked_serviceability", side_effect=_fail_s_ov_pr):
++            with self.assertRaises(ValueError) as ctx4:
++                verify.run_verification()
++            self.assertIn("prestressed overload serviceability", str(ctx4.exception))
++
++        # 5. Fail a must-fail control while all earlier gates pass
++        with mock.patch.object(
++            verify, "shear_stitch_contribution_kN", return_value={"eps_fv_cap": 0.01, "Vf_45deg_kN": 177.218}
++        ):
++            with self.assertRaises(ValueError) as ctx5:
++                verify.run_verification()
++            self.assertIn("must-fail controls not rejected", str(ctx5.exception))
++
++    def test_tampered_strain_cap_fails_closed_under_O_subprocess(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            dst = Path(tmp) / "repo"
++            shutil.copytree(ROOT, dst, ignore=shutil.ignore_patterns(".git", "__pycache__"))
++            vp = dst / "verify.py"
++            vp.write_text(
++                vp.read_text(encoding="utf-8").replace("0.70 * eps_fu", "0.10 * eps_fu"),
++                encoding="utf-8",
++            )
++            cert_path = dst / "results" / "certificate.json"
++            before_bytes = cert_path.read_bytes()
++            proc = subprocess.run(
++                [sys.executable, "-I", "-O", "-B", str(vp), "--write"],
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertNotEqual(proc.returncode, 0, "tampered verify.py --write passed under -I -O -B")
++            self.assertIn("ValueError", proc.stderr)
++            self.assertEqual(cert_path.read_bytes(), before_bytes)
++
++    def test_empty_1ppm_perturbed_and_missing_certificate_rejected(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            cert_path = Path(tmp) / "certificate.json"
++
++            # Empty receipt {}
++            cert_path.write_text("{}\n", encoding="utf-8")
++            err_empty = io.StringIO()
++            with (
++                mock.patch.object(verify, "CERT_PATH", cert_path),
++                mock.patch.object(sys, "argv", ["verify.py"]),
++                redirect_stderr(err_empty),
++            ):
++                self.assertEqual(verify.main(), 1)
++            self.assertIn("[FAIL]", err_empty.getvalue())
++
++            # 1-ppm-style scalar perturbation
++            orig = json.loads((ROOT / "results" / "certificate.json").read_text(encoding="utf-8"))
++            orig["beam_benchmark_SI"]["truss_anchored_240mm2_phi_Mn_kNm"] += 0.001
++            cert_path.write_text(json.dumps(orig, indent=2, sort_keys=True) + "\n", encoding="utf-8")
++            err_pert = io.StringIO()
++            with (
++                mock.patch.object(verify, "CERT_PATH", cert_path),
++                mock.patch.object(sys, "argv", ["verify.py"]),
++                redirect_stderr(err_pert),
++            ):
++                self.assertEqual(verify.main(), 1)
++
++            # Missing certificate
++            cert_path.unlink()
++            err_missing = io.StringIO()
++            with (
++                mock.patch.object(verify, "CERT_PATH", cert_path),
++                mock.patch.object(sys, "argv", ["verify.py"]),
++                redirect_stderr(err_missing),
++            ):
++                self.assertEqual(verify.main(), 1)
++
++            # Clean --write writes exact matching certificate
++            out_w = io.StringIO()
++            with (
++                mock.patch.object(verify, "CERT_PATH", cert_path),
++                mock.patch.object(sys, "argv", ["verify.py", "--write"]),
++                redirect_stdout(out_w),
++            ):
++                self.assertEqual(verify.main(), 0)
++            self.assertEqual(
++                cert_path.read_text(encoding="utf-8"),
++                (ROOT / "results" / "certificate.json").read_text(encoding="utf-8"),
++            )
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/verify.py b/verify.py
+index f4d44f2..453b727 100644
+--- a/verify.py
++++ b/verify.py
+@@ -3,28 +3,195 @@
+ + ACI 318M-19 Ch. 17 45-deg Dowel/Epoxy Sizing + Cole EIS verifier (v0.3.0)."""
+ 
+ from __future__ import annotations
+-import argparse, cmath, json, math, sys
++import argparse, cmath, hmac, json, math, os, stat, sys
+ from pathlib import Path
+ from typing import Any
+ import sympy as sp
+ 
+ ROOT = Path(__file__).resolve().parent
+ CERT_PATH = ROOT / "results" / "certificate.json"
++MAX_CERT_BYTES = 1_048_576
++_EXACT_PATH_TYPE = type(Path("."))
++
++
++def require(condition: bool, message: str) -> None:
++    """Fail-closed guard that cannot be stripped by python3 -O."""
++    if not condition:
++        raise ValueError(f"verification failed: {message}")
++
++
++def require_finite(value: Any, name: str) -> float:
++    """Fail closed on bool, non-numeric, OverflowError, NaN, or Inf values."""
++    if isinstance(value, bool) or not isinstance(value, (int, float)):
++        raise ValueError(f"verification failed: {name} must be a finite real number")
++    try:
++        val = float(value)
++    except OverflowError as exc:
++        raise ValueError(f"verification failed: {name} overflows IEEE-754 float64") from exc
++    if not math.isfinite(val):
++        raise ValueError(f"verification failed: {name} must be finite (got {val!r})")
++    return val
++
++
++def require_positive_int(value: Any, name: str) -> int:
++    """Fail closed on bool, non-int, <= 0, or float64-overflowing integer counts."""
++    if isinstance(value, bool) or not isinstance(value, int):
++        raise ValueError(f"verification failed: {name} must be a positive int")
++    require_finite(value, name)
++    require(value > 0, f"{name} must be > 0 (got {value})")
++    return value
++
++
++def finite_min(a: float, b: float, name: str = "value") -> float:
++    """NaN/Inf-safe replacement for builtin min(a, b)."""
++    fa = require_finite(a, f"{name}.a")
++    fb = require_finite(b, f"{name}.b")
++    return fa if fa <= fb else fb
++
++
++def finite_max(a: float, b: float, name: str = "value") -> float:
++    """NaN/Inf-safe replacement for builtin max(a, b)."""
++    fa = require_finite(a, f"{name}.a")
++    fb = require_finite(b, f"{name}.b")
++    return fa if fa >= fb else fb
++
++
++def finite_clamp(x: float, lo: float, hi: float, name: str = "value") -> float:
++    """NaN/Inf-safe replacement for clamping x into [lo, hi]."""
++    fx = require_finite(x, name)
++    flo = require_finite(lo, f"{name}.lo")
++    fhi = require_finite(hi, f"{name}.hi")
++    require(flo <= fhi, f"{name} clamp bounds inverted: {flo} > {fhi}")
++    if fx < flo:
++        return flo
++    if fx > fhi:
++        return fhi
++    return fx
++
++
++def finite_max_seq(values: list[float], name: str = "values") -> float:
++    """NaN/Inf-safe replacement for builtin max(seq)."""
++    require(len(values) > 0, f"{name} must be non-empty")
++    best = require_finite(values[0], f"{name}[0]")
++    for idx in range(1, len(values)):
++        cur = require_finite(values[idx], f"{name}[{idx}]")
++        if cur > best:
++            best = cur
++    return best
++
++
++def render_certificate_bytes(cert: dict[str, Any]) -> bytes:
++    """Render deterministic canonical UTF-8 LF JSON bytes matching results/certificate.json."""
++    return (json.dumps(cert, indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
++
++
++def _has_symlink_component(path: Path) -> bool:
++    """Return True if path is not an exact Path, has NUL, or traverses any symlink component."""
++    if type(path) is not _EXACT_PATH_TYPE:
++        return True
++    if "\x00" in str(path):
++        return True
++    candidates: list[Path] = [path]
++    if not path.is_absolute():
++        pwd_env = os.environ.get("PWD")
++        if pwd_env:
++            pwd_path = Path(pwd_env)
++            try:
++                if pwd_path.resolve() == Path.cwd().resolve():
++                    candidates.append(pwd_path / path)
++            except OSError:
++                return True
++    for cand in candidates:
++        if cand.is_symlink():
++            return True
++        for parent in cand.parents:
++            if parent.is_symlink():
++                return True
++    return False
++
++
++def verify_canonical_cert_bytes(
++    path: Path,
++    expected_bytes: bytes,
++    *,
++    max_bytes: int = MAX_CERT_BYTES,
++) -> tuple[bool, str]:
++    """Fail-closed Zone-B verification: non-symlink regular file, bounded read, constant-time byte match."""
++    if _has_symlink_component(path):
++        return False, "symlink, path subclass, or NUL byte forbidden"
++    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
++    try:
++        fd = os.open(path, flags)
++    except OSError as exc:
++        return False, f"cannot open certificate: {exc}"
++    try:
++        st_fd = os.fstat(fd)
++        if not stat.S_ISREG(st_fd.st_mode):
++            return False, "certificate path must be a regular file"
++        with os.fdopen(fd, "rb", closefd=False) as fh:
++            raw = fh.read(max_bytes + 1)
++    except OSError as exc:
++        return False, f"cannot read certificate: {exc}"
++    finally:
++        os.close(fd)
++    if len(raw) > max_bytes:
++        return False, f"certificate exceeds {max_bytes} bytes"
++    if b"\r" in raw:
++        return False, "CR/CRLF line endings forbidden"
++    if not hmac.compare_digest(raw, expected_bytes):
++        return False, "certificate bytes do not match canonical verification output"
++    return True, "ok"
++
++
++def write_canonical_cert_bytes(path: Path, payload_bytes: bytes) -> tuple[bool, str]:
++    """Fail-closed write refusing symlinks, symlink ancestors, and non-regular targets (e.g. dirs/FIFOs)."""
++    if _has_symlink_component(path):
++        return False, "cannot write through symlink, path subclass, or NUL path"
++    try:
++        path.parent.mkdir(parents=True, exist_ok=True)
++        flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
++        fd = os.open(path, flags, 0o644)
++        try:
++            st_fd = os.fstat(fd)
++            if not stat.S_ISREG(st_fd.st_mode):
++                return False, "refusing to overwrite non-regular target"
++            os.ftruncate(fd, 0)
++            with os.fdopen(fd, "wb", closefd=False) as fh:
++                fh.write(payload_bytes)
++        finally:
++            os.close(fd)
++    except OSError as exc:
++        return False, f"cannot write certificate: {exc}"
++    return True, "ok"
+ 
+ 
+ def aci440_ebr_debonding_strain(fc_MPa: float, n_plies: int, Ef_MPa: float, tf_mm: float, eps_fu: float) -> float:
+-    return min(0.41 * math.sqrt(fc_MPa / (n_plies * Ef_MPa * tf_mm)), 0.9 * eps_fu)
++    fc = require_finite(fc_MPa, "fc_MPa")
++    n_p = float(require_positive_int(n_plies, "n_plies"))
++    ef = require_finite(Ef_MPa, "Ef_MPa")
++    tf = require_finite(tf_mm, "tf_mm")
++    efu = require_finite(eps_fu, "eps_fu")
++    require(fc > 0.0 and ef > 0.0 and tf > 0.0 and efu > 0.0, "EBR debonding inputs must be > 0")
++    return finite_min(0.41 * math.sqrt(fc / (n_p * ef * tf)), 0.9 * efu, "ebr_debonding_strain")
+ 
+ 
+ def solve_unstrengthened_cracked_eps_bi(
+     M_DL_kNm: float, b_mm: float, d_mm: float, df_mm: float, fc_MPa: float, As_mm2: float, Es_MPa: float
+ ) -> dict[str, float]:
+-    Ec = 4700.0 * math.sqrt(fc_MPa)
+-    ns = Es_MPa / Ec
+-    rho = As_mm2 / (b_mm * d_mm)
+-    ck0 = (math.sqrt((rho * ns) ** 2 + 2.0 * rho * ns) - rho * ns) * d_mm
+-    Icr0 = (b_mm * (ck0**3)) / 3.0 + ns * As_mm2 * ((d_mm - ck0) ** 2)
+-    eps_bi = (M_DL_kNm * 1e6 * (df_mm - ck0)) / (Ec * Icr0)
++    m_dl = require_finite(M_DL_kNm, "M_DL_kNm")
++    b = require_finite(b_mm, "b_mm")
++    d = require_finite(d_mm, "d_mm")
++    df = require_finite(df_mm, "df_mm")
++    fc = require_finite(fc_MPa, "fc_MPa")
++    as_m = require_finite(As_mm2, "As_mm2")
++    es = require_finite(Es_MPa, "Es_MPa")
++    require(b > 0.0 and d > 0.0 and fc > 0.0 and as_m > 0.0 and es > 0.0, "cracked section inputs must be > 0")
++    Ec = 4700.0 * math.sqrt(fc)
++    ns = es / Ec
++    rho = as_m / (b * d)
++    ck0 = (math.sqrt((rho * ns) ** 2 + 2.0 * rho * ns) - rho * ns) * d
++    Icr0 = (b * (ck0**3)) / 3.0 + ns * as_m * ((d - ck0) ** 2)
++    eps_bi = (m_dl * 1e6 * (df - ck0)) / (Ec * Icr0)
+     return {"Ec_MPa": round(Ec, 2), "ck0_mm": round(ck0, 4), "Icr0_mm4": round(Icr0, 1), "eps_bi": round(eps_bi, 6)}
+ 
+ 
+@@ -34,6 +201,15 @@ def solve_cracked_serviceability(
+     Ef_MPa: float, ffu_design_MPa: float, eps_bi: float, eps_pre_cfrp: float = 0.0,
+     creep_factor_cfrp: float = 0.55,
+ ) -> dict[str, Any]:
++    for val, nm in (
++        (M_service_kNm, "M_service_kNm"), (M_sustained_kNm, "M_sustained_kNm"),
++        (b_mm, "b_mm"), (d_mm, "d_mm"), (df_mm, "df_mm"), (fc_MPa, "fc_MPa"),
++        (As_mm2, "As_mm2"), (fy_MPa, "fy_MPa"), (Es_MPa, "Es_MPa"),
++        (Af_mm2, "Af_mm2"), (Ef_MPa, "Ef_MPa"), (ffu_design_MPa, "ffu_design_MPa"),
++        (eps_bi, "eps_bi"), (eps_pre_cfrp, "eps_pre_cfrp"), (creep_factor_cfrp, "creep_factor_cfrp"),
++    ):
++        require_finite(val, nm)
++    require(fc_MPa > 0.0 and b_mm > 0.0 and d_mm > 0.0, "serviceability section inputs must be > 0")
+     Ec = 4700.0 * math.sqrt(fc_MPa)
+ 
+     def solve_at_moment(M_kNm: float) -> tuple[float, float, float, float]:
+@@ -44,7 +220,7 @@ def solve_cracked_serviceability(
+             for _ in range(65):
+                 pm = 0.5 * (lo + hi)
+                 fs = Es_MPa * pm * (d_mm - ck)
+-                ff = Ef_MPa * max(0.0, pm * (df_mm - ck) - eps_bi + eps_pre_cfrp)
++                ff = Ef_MPa * finite_max(0.0, pm * (df_mm - ck) - eps_bi + eps_pre_cfrp, "eps_f_serv")
+                 if As_mm2 * fs * (d_mm - ck / 3.0) + Af_mm2 * ff * (df_mm - ck / 3.0) < M_target:
+                     lo = pm
+                 else:
+@@ -52,7 +228,7 @@ def solve_cracked_serviceability(
+             ps = 0.5 * (lo + hi)
+             fc = Ec * ps * ck
+             fs = Es_MPa * ps * (d_mm - ck)
+-            ff = Ef_MPa * max(0.0, ps * (df_mm - ck) - eps_bi + eps_pre_cfrp)
++            ff = Ef_MPa * finite_max(0.0, ps * (df_mm - ck) - eps_bi + eps_pre_cfrp, "eps_f_serv")
+             return 0.5 * b_mm * ck * fc - (As_mm2 * fs + Af_mm2 * ff), fc, fs, ff
+ 
+         ck_lo, ck_hi = 5.0, 0.92 * d_mm
+@@ -64,7 +240,7 @@ def solve_cracked_serviceability(
+                 ck_hi = ck_m
+         ck_f = 0.5 * (ck_lo + ck_hi)
+         f_res, fc, fs, ff = moment_for_ck(ck_f)
+-        assert abs(f_res) < 1.0
++        require(abs(f_res) < 1.0, f"cracked serviceability force equilibrium did not converge (residual={f_res:.6g})")
+         return ck_f, fc, fs, ff
+ 
+     ck_tot, fc_s, fs_s, ff_s = solve_at_moment(M_service_kNm)
+@@ -91,22 +267,32 @@ def solve_cracked_serviceability(
+         },
+     }
+ 
++
+ def verify_symbolic_identities() -> bool:
+     b, c, d, df, Ec, Es, Ef, As, Af, phi = sp.symbols("b c d df Ec Es Ef As Af phi", positive=True)
+     Cc = sp.Rational(1, 2) * b * c * (Ec * phi * c)
+     Ts, Tf = As * Es * phi * (d - c), Af * Ef * phi * (df - c)
+     ns, nf = Es / Ec, Ef / Ec
+     expected = sp.Rational(1, 2) * b * c**2 + (ns * As + nf * Af) * c - (ns * As * d + nf * Af * df)
+-    assert sp.simplify((Cc - Ts - Tf) / (Ec * phi) - expected) == 0
++    require(
++        sp.simplify((Cc - Ts - Tf) / (Ec * phi) - expected) == 0,
++        "cracked-section neutral-axis equilibrium symbolic identity failed",
++    )
+ 
+     hef, s, n = sp.symbols("hef s n", positive=True)
+     ANc_trunc = b * (sp.Rational(3, 2) * hef + (n - 1) * s + sp.Rational(3, 2) * hef)
+-    assert sp.simplify(ANc_trunc / (9 * hef**2) - b * (3 * hef + (n - 1) * s) / (9 * hef**2)) == 0
++    require(
++        sp.simplify(ANc_trunc / (9 * hef**2) - b * (3 * hef + (n - 1) * s) / (9 * hef**2)) == 0,
++        "width-truncated concrete breakout cone ratio identity failed",
++    )
+ 
+     da, Lz, tau_cr, tau_uncr = sp.symbols("da Lz tau_cr tau_uncr", positive=True)
+     cNa = 10 * da * sp.sqrt(tau_uncr / sp.Rational(76, 10))
+     Nag_tr = (b * Lz / (4 * cNa**2)) * (tau_cr * sp.pi * da * hef)
+-    assert sp.simplify(sp.diff(Nag_tr, da) + Nag_tr / da) == 0
++    require(
++        sp.simplify(sp.diff(Nag_tr, da) + Nag_tr / da) == 0,
++        "inverse dowel-diameter group bond sensitivity identity failed",
++    )
+     return True
+ 
+ 
+@@ -115,14 +301,23 @@ def solve_rc_cfrp_beam(
+     fy_MPa: float, Es_MPa: float, Af_mm2: float, Ef_MPa: float, eps_fd_cap: float,
+     eps_bi: float = 0.0004, psi_f: float = 0.85,
+ ) -> dict[str, float]:
++    for val, nm in (
++        (b_mm, "b_mm"), (d_mm, "d_mm"), (h_mm, "h_mm"), (fc_MPa, "fc_MPa"),
++        (As_mm2, "As_mm2"), (fy_MPa, "fy_MPa"), (Es_MPa, "Es_MPa"),
++        (Af_mm2, "Af_mm2"), (Ef_MPa, "Ef_MPa"), (eps_fd_cap, "eps_fd_cap"),
++        (eps_bi, "eps_bi"), (psi_f, "psi_f"),
++    ):
++        require_finite(val, nm)
++    require(fc_MPa > 0.0 and b_mm > 0.0 and d_mm > 0.0 and h_mm > 0.0, "beam geometry/strength inputs must be > 0")
+     eps_cu = 0.003
+-    beta1 = max(0.65, min(0.85, 0.85 - 0.05 * (fc_MPa - 28.0) / 7.0))
++    beta1 = finite_clamp(0.85 - 0.05 * (fc_MPa - 28.0) / 7.0, 0.65, 0.85, "beta1")
+ 
+     def force_residual(c_mm: float) -> tuple[float, float, float, float]:
+-        eps_fe = min(eps_fd_cap, eps_cu * (h_mm - c_mm) / c_mm - eps_bi)
++        eps_fe = finite_min(eps_fd_cap, eps_cu * (h_mm - c_mm) / c_mm - eps_bi, "eps_fe")
+         eps_c = (eps_fe + eps_bi) * c_mm / (h_mm - c_mm)
+         eps_s = (eps_fe + eps_bi) * (d_mm - c_mm) / (h_mm - c_mm)
+-        fs, ff = min(fy_MPa, Es_MPa * eps_s), Ef_MPa * eps_fe
++        fs = finite_min(fy_MPa, Es_MPa * eps_s, "fs")
++        ff = Ef_MPa * eps_fe
+         eps_c0 = 1.7 * fc_MPa / (4700.0 * math.sqrt(fc_MPa))
+         if eps_c >= eps_cu:
+             alpha1, b1 = 0.85, beta1
+@@ -141,14 +336,19 @@ def solve_rc_cfrp_beam(
+             hi = mid
+     c_sol = 0.5 * (lo + hi)
+     _, eps_s, eps_fe, b1 = force_residual(c_sol)
+-    fs, ff = min(fy_MPa, Es_MPa * eps_s), Ef_MPa * eps_fe
++    fs = finite_min(fy_MPa, Es_MPa * eps_s, "fs")
++    ff = Ef_MPa * eps_fe
+     Mn_s = As_mm2 * fs * (d_mm - 0.5 * b1 * c_sol) * 1e-6
+     Mn_f = Af_mm2 * ff * (h_mm - 0.5 * b1 * c_sol) * 1e-6
+     eps_sy = fy_MPa / Es_MPa
+     phi = 0.90 if eps_s >= 0.005 else (0.65 if eps_s <= eps_sy else 0.65 + 0.25 * (eps_s - eps_sy) / (0.005 - eps_sy))
+     return {
+-        "c_mm": round(c_sol, 4), "eps_fe": round(eps_fe, 6), "eps_s": round(eps_s, 6),
+-        "phi": round(phi, 4), "phi_Mn_kNm": round(phi * (Mn_s + psi_f * Mn_f), 3), "ff_MPa": round(ff, 2),
++        "c_mm": round(require_finite(c_sol, "c_sol"), 4),
++        "eps_fe": round(require_finite(eps_fe, "eps_fe"), 6),
++        "eps_s": round(require_finite(eps_s, "eps_s"), 6),
++        "phi": round(require_finite(phi, "phi"), 4),
++        "phi_Mn_kNm": round(require_finite(phi * (Mn_s + psi_f * Mn_f), "phi_Mn_kNm"), 3),
++        "ff_MPa": round(require_finite(ff, "ff"), 2),
+     }
+ 
+ 
+@@ -157,21 +357,32 @@ def solve_chord_shear_flow_fd(
+     fc_MPa: float, As_mm2: float, fy_MPa: float, Es_MPa: float, Af_mm2: float, Ef_MPa: float,
+     eps_bi: float, eps_pre_cfrp: float, n_grooves: int = 2, groove_w_mm: float = 12.0, groove_d_mm: float = 20.0,
+ ) -> dict[str, Any]:
++    for val, nm in (
++        (M_nominal_peak_kNm, "M_nominal_peak_kNm"), (L_shear_mm, "L_shear_mm"),
++        (b_mm, "b_mm"), (d_mm, "d_mm"), (df_mm, "df_mm"), (fc_MPa, "fc_MPa"),
++        (As_mm2, "As_mm2"), (fy_MPa, "fy_MPa"), (Es_MPa, "Es_MPa"),
++        (Af_mm2, "Af_mm2"), (Ef_MPa, "Ef_MPa"), (eps_bi, "eps_bi"),
++        (eps_pre_cfrp, "eps_pre_cfrp"), (groove_w_mm, "groove_w_mm"), (groove_d_mm, "groove_d_mm"),
++    ):
++        require_finite(val, nm)
++    n_steps = require_positive_int(n_steps, "n_steps")
++    n_grooves = require_positive_int(n_grooves, "n_grooves")
++    require(fc_MPa > 0.0 and L_shear_mm > 0.0, "chord shear flow inputs must be > 0")
+     Ec = 4700.0 * math.sqrt(fc_MPa)
+     eps_c0 = 1.7 * fc_MPa / Ec
+ 
+     def chord_tension(M_kNm: float) -> float:
+         if M_kNm <= 1e-6:
+-            return Af_mm2 * Ef_MPa * max(0.0, eps_pre_cfrp - eps_bi)
++            return Af_mm2 * Ef_MPa * finite_max(0.0, eps_pre_cfrp - eps_bi, "eps_pre_net")
+         M_t = M_kNm * 1e6
+ 
+         def mf_for_c(c_mm: float) -> tuple[float, float]:
+             lo, hi = 0.0, 3.0e-4
+             for _ in range(65):
+                 pm = 0.5 * (lo + hi)
+-                fs = min(fy_MPa, Es_MPa * pm * (d_mm - c_mm))
+-                ff = Ef_MPa * max(0.0, pm * (df_mm - c_mm) - eps_bi + eps_pre_cfrp)
+-                r = min(1.95, (pm * c_mm) / eps_c0)
++                fs = finite_min(fy_MPa, Es_MPa * pm * (d_mm - c_mm), "fs")
++                ff = Ef_MPa * finite_max(0.0, pm * (df_mm - c_mm) - eps_bi + eps_pre_cfrp, "eps_f")
++                r = finite_min(1.95, (pm * c_mm) / eps_c0, "r")
+                 b1 = (4.0 - r) / (6.0 - 2.0 * r) if r > 1e-5 else 0.6667
+                 if As_mm2 * fs * (d_mm - 0.5 * b1 * c_mm) + Af_mm2 * ff * (df_mm - 0.5 * b1 * c_mm) < M_t:
+                     lo = pm
+@@ -179,14 +390,14 @@ def solve_chord_shear_flow_fd(
+                     hi = pm
+             ps = 0.5 * (lo + hi)
+             ec = ps * c_mm
+-            r = min(1.95, ec / eps_c0)
++            r = finite_min(1.95, ec / eps_c0, "r")
+             if r <= 1e-5:
+                 Cc = 0.5 * b_mm * c_mm * Ec * ec
+             else:
+                 b1 = (4.0 - r) / (6.0 - 2.0 * r)
+                 Cc = ((3.0 * eps_c0 * ec - ec**2) / (3.0 * b1 * eps_c0**2)) * fc_MPa * b1 * c_mm * b_mm
+-            fs = min(fy_MPa, Es_MPa * ps * (d_mm - c_mm))
+-            Tf = Af_mm2 * Ef_MPa * max(0.0, ps * (df_mm - c_mm) - eps_bi + eps_pre_cfrp)
++            fs = finite_min(fy_MPa, Es_MPa * ps * (d_mm - c_mm), "fs")
++            Tf = Af_mm2 * Ef_MPa * finite_max(0.0, ps * (df_mm - c_mm) - eps_bi + eps_pre_cfrp, "eps_f")
+             return Cc - (As_mm2 * fs + Tf), Tf
+ 
+         c_lo, c_hi = 5.0, 0.90 * d_mm
+@@ -201,7 +412,7 @@ def solve_chord_shear_flow_fd(
+     dx = L_shear_mm / n_steps
+     Tf_l = [chord_tension(M_nominal_peak_kNm * (i / n_steps)) for i in range(n_steps + 1)]
+     qf_l = [(Tf_l[i] - Tf_l[i - 1]) / dx for i in range(1, n_steps + 1)]
+-    qf_avg, qf_peak, qf_pre = (Tf_l[-1] - Tf_l[0]) / L_shear_mm, max(qf_l), qf_l[int(0.25 * n_steps)]
++    qf_avg, qf_peak, qf_pre = (Tf_l[-1] - Tf_l[0]) / L_shear_mm, finite_max_seq(qf_l, "qf_l"), qf_l[int(0.25 * n_steps)]
+     p_gr = n_grooves * (2.0 * groove_d_mm + groove_w_mm)
+     tau_cap = 0.45 * math.sqrt(fc_MPa)
+     return {
+@@ -215,7 +426,7 @@ def solve_chord_shear_flow_fd(
+         "tau_groove_avg_MPa": round(qf_avg / p_gr, 3),
+         "tau_groove_post_yield_peak_MPa": round(qf_peak / p_gr, 3),
+         "tau_groove_concrete_peel_cap_MPa": round(tau_cap, 3),
+-        "qf_excess_carried_by_stitches_N_per_mm": round(max(0.0, qf_peak - tau_cap * p_gr), 3),
++        "qf_excess_carried_by_stitches_N_per_mm": round(finite_max(0.0, qf_peak - tau_cap * p_gr, "qf_excess"), 3),
+     }
+ 
+ 
+@@ -226,10 +437,24 @@ def evaluate_aci318_ch17_anchor_group(
+     engage_closed_stirrup_core: bool = True, stirrup_spacing_mm: float = 150.0,
+     Asv_2leg_mm2: float = 157.0, fyt_MPa: float = 420.0, pad_friction_coeff: float = 0.40,
+ ) -> dict[str, Any]:
++    for val, nm in (
++        (s_long_mm, "s_long_mm"), (s_trans_mm, "s_trans_mm"), (c_end_mm, "c_end_mm"),
++        (b_beam_mm, "b_beam_mm"), (da_mm, "da_mm"), (L_drill_mm, "L_drill_mm"),
++        (theta_deg, "theta_deg"), (fc_MPa, "fc_MPa"),
++        (tau_cr_2500psi_MPa, "tau_cr_2500psi_MPa"), (tau_uncr_2500psi_MPa, "tau_uncr_2500psi_MPa"),
++        (F_horiz_ult_kN, "F_horiz_ult_kN"), (F_horiz_sus_kN, "F_horiz_sus_kN"),
++        (stirrup_spacing_mm, "stirrup_spacing_mm"), (Asv_2leg_mm2, "Asv_2leg_mm2"),
++        (fyt_MPa, "fyt_MPa"), (pad_friction_coeff, "pad_friction_coeff"),
++    ):
++        require_finite(val, nm)
++    n_anchors = require_positive_int(n_anchors, "n_anchors")
++    n_rows_across_width = require_positive_int(n_rows_across_width, "n_rows_across_width")
++    require(n_anchors >= n_rows_across_width, "n_anchors must be >= n_rows_across_width")
++    require(fc_MPa > 0.0 and da_mm > 0.0 and L_drill_mm > 0.0 and stirrup_spacing_mm > 0.0, "anchor geometry/strength inputs must be > 0")
+     rad = math.radians(theta_deg)
+     hef_geom = L_drill_mm * math.sin(rad) if theta_deg > 1e-3 else L_drill_mm
+-    hef = min(20.0 * da_mm, hef_geom)
+-    f_sc = (min(55.2, max(17.2, fc_MPa)) / 17.2) ** 0.25
++    hef = finite_min(20.0 * da_mm, hef_geom, "hef")
++    f_sc = (finite_clamp(fc_MPa, 17.2, 55.2, "fc_MPa") / 17.2) ** 0.25
+     tau_cr, tau_uncr = tau_cr_2500psi_MPa * f_sc, tau_uncr_2500psi_MPa * f_sc
+     phi_N, phi_V, phi_s = 0.65, 0.70, 0.75
+ 
+@@ -237,16 +462,20 @@ def evaluate_aci318_ch17_anchor_group(
+     ANco = 9.0 * (hef**2)
+     n_long = n_anchors // n_rows_across_width
+     c_side = 0.5 * (b_beam_mm - (n_rows_across_width - 1) * s_trans_mm)
+-    w_nc = min(b_beam_mm, 2.0 * min(c_side, 1.5 * hef) + (n_rows_across_width - 1) * min(s_trans_mm, 3.0 * hef))
++    w_nc = finite_min(
++        b_beam_mm,
++        2.0 * finite_min(c_side, 1.5 * hef, "c_side_nc") + (n_rows_across_width - 1) * finite_min(s_trans_mm, 3.0 * hef, "s_trans_nc"),
++        "w_nc",
++    )
+     L_zone = (n_long - 1) * s_long_mm
+-    L_nc = min(c_end_mm, 1.5 * hef) + (n_long - 1) * min(s_long_mm, 3.0 * hef) + 1.5 * hef
+-    ca_min = min(c_side, c_end_mm)
++    L_nc = finite_min(c_end_mm, 1.5 * hef, "c_end_nc") + (n_long - 1) * finite_min(s_long_mm, 3.0 * hef, "s_long_nc") + 1.5 * hef
++    ca_min = finite_min(c_side, c_end_mm, "ca_min")
+     psi_ed_N = 1.0 if ca_min >= 1.5 * hef else (0.7 + 0.3 * (ca_min / (1.5 * hef)))
+     Ncbg = ((w_nc * L_nc) / ANco) * psi_ed_N * Nb
+     phi_Ncbg_kN = phi_N * Ncbg * 1e-3
+ 
+     if engage_closed_stirrup_core and hef_geom >= 120.0:
+-        n_st = max(1, int(math.floor((L_zone + hef_geom) / stirrup_spacing_mm)) + 1)
++        n_st = int(finite_max(1.0, float(math.floor((L_zone + hef_geom) / stirrup_spacing_mm) + 1), "n_st"))
+         phi_N_st_kN = phi_s * n_st * Asv_2leg_mm2 * fyt_MPa * 1e-3
+         phi_N_up_kN = phi_N_st_kN
+     else:
+@@ -254,14 +483,18 @@ def evaluate_aci318_ch17_anchor_group(
+ 
+     Nba = tau_cr * math.pi * da_mm * hef
+     cNa = 10.0 * da_mm * math.sqrt(tau_uncr / 7.6)
+-    w_na = min(b_beam_mm, 2.0 * min(c_side, cNa) + (n_rows_across_width - 1) * min(s_trans_mm, 2.0 * cNa))
+-    L_na = min(c_end_mm, cNa) + (n_long - 1) * min(s_long_mm, 2.0 * cNa) + cNa
++    w_na = finite_min(
++        b_beam_mm,
++        2.0 * finite_min(c_side, cNa, "c_side_na") + (n_rows_across_width - 1) * finite_min(s_trans_mm, 2.0 * cNa, "s_trans_na"),
++        "w_na",
++    )
++    L_na = finite_min(c_end_mm, cNa, "c_end_na") + (n_long - 1) * finite_min(s_long_mm, 2.0 * cNa, "s_long_na") + cNa
+     psi_ed_Na = 1.0 if ca_min >= cNa else (0.7 + 0.3 * (ca_min / cNa))
+     Nag = ((w_na * L_na) / ((2.0 * cNa) ** 2)) * psi_ed_Na * Nba
+     phi_Nag_kN = phi_N * Nag * 1e-3
+ 
+     k_cp = 2.0 if hef >= 65.0 else 1.0
+-    gov_N_pry = Nag if (engage_closed_stirrup_core and hef_geom >= 120.0) else min(Ncbg, Nag)
++    gov_N_pry = Nag if (engage_closed_stirrup_core and hef_geom >= 120.0) else finite_min(Ncbg, Nag, "gov_N_pry")
+     phi_Vcpg_kN = phi_V * k_cp * gov_N_pry * 1e-3
+ 
+     if theta_deg < 89.0:
+@@ -272,15 +505,16 @@ def evaluate_aci318_ch17_anchor_group(
+     else:
+         T_ult, T_sus, V_guil, N_up, V_pry = 0.0, 0.0, F_horiz_ult_kN, 0.0, F_horiz_ult_kN
+ 
+-    u_up, u_bd = N_up / phi_N_up_kN, T_ult / phi_Nag_kN
+-    u_pr = max(0.0, V_pry) / phi_Vcpg_kN
+-    inter = (max(u_up, u_bd) ** (5.0 / 3.0)) + (u_pr ** (5.0 / 3.0))
++    u_up = require_finite(N_up / phi_N_up_kN, "u_up")
++    u_bd = require_finite(T_ult / phi_Nag_kN, "u_bd")
++    u_pr = require_finite(finite_max(0.0, V_pry, "V_pry") / phi_Vcpg_kN, "u_pr")
++    inter = require_finite((finite_max(u_up, u_bd, "u_tension") ** (5.0 / 3.0)) + (u_pr ** (5.0 / 3.0)), "interaction_5_3")
+     cap_sus_1, sus_1 = 0.55 * phi_N * Nba * 1e-3, T_sus / n_anchors
+     pass_cr = sus_1 <= cap_sus_1
+ 
+     Ad = 0.25 * math.pi * (da_mm**2)
+     pass_mat = (T_ult <= n_anchors * 0.75 * Ad * 4018.74 * 1e-3) and (V_guil <= n_anchors * 0.65 * Ad * 75.0 * 1e-3)
+-    tau_sl = (T_ult * 1e3) / (n_anchors * math.pi * da_mm * max(4.0 * da_mm, L_drill_mm - 20.0))
++    tau_sl = (T_ult * 1e3) / (n_anchors * math.pi * da_mm * finite_max(4.0 * da_mm, L_drill_mm - 20.0, "slant_length"))
+     all_ok = bool(u_up <= 1.0 and u_bd <= 1.0 and u_pr <= 1.0 and inter <= 1.0 and pass_cr and pass_mat)
+ 
+     return {
+@@ -315,35 +549,69 @@ def size_dual_cartridge_epoxy(
+     n_end_anchors_total: int, L_end_drill_mm: float, da_end_mm: float, dhole_end_mm: float,
+     cartridge_vol_mL: float = 600.0, waste_overbore_factor: float = 1.15, nozzle_purge_mL: float = 25.0, n_nozzles: int = 2,
+ ) -> dict[str, Any]:
+-    v_gr = L_beam_mm * (n_grooves * groove_w_mm * groove_d_mm - Af_total_mm2) * 1e-3 * waste_overbore_factor
+-    a_d = 0.25 * math.pi * (dhole_dist_mm**2 - da_dist_mm**2)
+-    a_e = 0.25 * math.pi * (dhole_end_mm**2 - da_end_mm**2)
+-    v_st = (n_dist_stitches * L_dist_drill_mm * a_d + n_end_anchors_total * L_end_drill_mm * a_e) * 1e-3 * waste_overbore_factor
+-    v_p = n_nozzles * nozzle_purge_mL
+-    tot = v_gr + v_st + v_p
++    n_grooves = require_positive_int(n_grooves, "n_grooves")
++    n_nozzles = require_positive_int(n_nozzles, "n_nozzles")
++    for val, nm in (
++        (L_beam_mm, "L_beam_mm"), (groove_w_mm, "groove_w_mm"),
++        (groove_d_mm, "groove_d_mm"), (Af_total_mm2, "Af_total_mm2"), (n_dist_stitches, "n_dist_stitches"),
++        (L_dist_drill_mm, "L_dist_drill_mm"), (da_dist_mm, "da_dist_mm"), (dhole_dist_mm, "dhole_dist_mm"),
++        (n_end_anchors_total, "n_end_anchors_total"), (L_end_drill_mm, "L_end_drill_mm"),
++        (da_end_mm, "da_end_mm"), (dhole_end_mm, "dhole_end_mm"), (cartridge_vol_mL, "cartridge_vol_mL"),
++        (waste_overbore_factor, "waste_overbore_factor"), (nozzle_purge_mL, "nozzle_purge_mL"),
++    ):
++        require_finite(val, nm)
++    require(cartridge_vol_mL > 0.0, "cartridge_vol_mL must be > 0")
++    try:
++        v_gr = require_finite(L_beam_mm * (n_grooves * groove_w_mm * groove_d_mm - Af_total_mm2) * 1e-3 * waste_overbore_factor, "v_gr")
++        a_d = require_finite(0.25 * math.pi * (dhole_dist_mm**2 - da_dist_mm**2), "a_d")
++        a_e = require_finite(0.25 * math.pi * (dhole_end_mm**2 - da_end_mm**2), "a_e")
++        v_st = require_finite((n_dist_stitches * L_dist_drill_mm * a_d + n_end_anchors_total * L_end_drill_mm * a_e) * 1e-3 * waste_overbore_factor, "v_st")
++        v_p = require_finite(n_nozzles * nozzle_purge_mL, "v_p")
++        tot = require_finite(v_gr + v_st + v_p, "total_mixed_epoxy_mL")
++        cart_ratio = require_finite(tot / cartridge_vol_mL, "dual_cartridges_ratio")
++    except OverflowError as exc:
++        raise ValueError(f"verification failed: epoxy volume overflow: {exc}") from exc
+     return {
+         "groove_epoxy_mL": round(v_gr, 1), "dowel_holes_epoxy_mL": round(v_st, 1),
+         "static_nozzle_purge_mL": round(v_p, 1), "total_mixed_epoxy_mL": round(tot, 1),
+-        "cartridge_size_mL": cartridge_vol_mL, "dual_cartridges_per_6m_beam": math.ceil(tot / cartridge_vol_mL),
++        "cartridge_size_mL": cartridge_vol_mL, "dual_cartridges_per_6m_beam": math.ceil(cart_ratio),
+     }
+ 
+ 
+ def shear_stitch_contribution_kN(A_stitch_mm2: float, Ef_MPa: float, d_fv_mm: float, s_mm: float, theta_deg: float = 45.0) -> dict[str, float]:
++    for val, nm in (
++        (A_stitch_mm2, "A_stitch_mm2"), (Ef_MPa, "Ef_MPa"),
++        (d_fv_mm, "d_fv_mm"), (s_mm, "s_mm"), (theta_deg, "theta_deg"),
++    ):
++        require_finite(val, nm)
++    require(s_mm > 0.0, "s_mm must be > 0")
+     rad = math.radians(theta_deg)
+     Vf = (A_stitch_mm2 * Ef_MPa * 0.004 * (math.sin(rad) + math.cos(rad)) * d_fv_mm) / s_mm
+-    return {"eps_fv_cap": 0.004, "Vf_45deg_kN": round(Vf * 1e-3, 3)}
++    Vf_kN = require_finite(Vf * 1e-3, "Vf_45deg_kN")
++    return {"eps_fv_cap": 0.004, "Vf_45deg_kN": round(Vf_kN, 3)}
+ 
+ 
+ def cole_bondline_eis(freqs_Hz: list[float], R_inf: float, R0: float, tau_s: float, alpha: float) -> list[tuple[float, float]]:
+-    return [
+-        (z.real, z.imag)
+-        for f in freqs_Hz
+-        for z in [R_inf + (R0 - R_inf) / (1.0 + cmath.exp(alpha * cmath.log(complex(0.0, 2.0 * math.pi * f * tau_s))))]
+-    ]
++    for val, nm in ((R_inf, "R_inf"), (R0, "R0"), (tau_s, "tau_s"), (alpha, "alpha")):
++        require_finite(val, nm)
++    require(tau_s > 0.0, "tau_s must be > 0")
++    require(0.0 < alpha <= 1.0, f"alpha must be in (0, 1] (got {alpha})")
++    checked_freqs = [require_finite(f, "freqs_Hz") for f in freqs_Hz]
++    require(all(f > 0.0 for f in checked_freqs), "freqs_Hz entries must be > 0")
++    out: list[tuple[float, float]] = []
++    for f in checked_freqs:
++        omega_tau = require_finite(2.0 * math.pi * f * tau_s, "omega_tau")
++        require(omega_tau > 0.0, "omega_tau must be > 0 without underflow")
++        try:
++            z = R_inf + (R0 - R_inf) / (1.0 + cmath.exp(alpha * cmath.log(complex(0.0, omega_tau))))
++        except (OverflowError, ZeroDivisionError) as exc:
++            raise ValueError(f"verification failed: cole_bondline_eis numerical overflow: {exc}") from exc
++        out.append((require_finite(z.real, "z.real"), require_finite(z.imag, "z.imag")))
++    return out
+ 
+ 
+ def run_verification() -> dict[str, Any]:
+-    assert verify_symbolic_identities()
++    require(verify_symbolic_identities(), "symbolic identities verification returned falsy")
+     Ef, ffu = 195800.0, 0.95 * 4230.25
+     eps_fu = ffu / Ef
+ 
+@@ -353,7 +621,11 @@ def run_verification() -> dict[str, Any]:
+     truss_240 = solve_rc_cfrp_beam(300.0, 520.0, 600.0, 35.0, 1500.0, 420.0, 200000.0, 240.0, Ef, 0.70 * eps_fu)
+     truss_120 = solve_rc_cfrp_beam(300.0, 520.0, 600.0, 35.0, 1500.0, 420.0, 200000.0, 120.0, Ef, 0.70 * eps_fu)
+     ebr_u, tr_u = 100.0 * ebr_240["eps_fe"] / eps_fu, 100.0 * truss_240["eps_fe"] / eps_fu
+-    assert tr_u > 2.5 * ebr_u and truss_120["phi_Mn_kNm"] > ebr_240["phi_Mn_kNm"]
++    require(tr_u > 2.5 * ebr_u, f"truss fiber utilization ({tr_u:.2f}%) must exceed 2.5x EBR ({ebr_u:.2f}%)")
++    require(
++        truss_120["phi_Mn_kNm"] > ebr_240["phi_Mn_kNm"],
++        f"half-mass truss capacity ({truss_120['phi_Mn_kNm']}) must exceed double-mass EBR ({ebr_240['phi_Mn_kNm']})",
++    )
+ 
+     init_s = solve_unstrengthened_cracked_eps_bi(55.0, 300.0, 520.0, 590.0, 35.0, 1500.0, 200000.0)
+     ebi = init_s["eps_bi"]
+@@ -395,7 +667,10 @@ def run_verification() -> dict[str, Any]:
+         {"control": "unreinforced_cover_cone_carries_180kN_end_prestress_without_stirrup_core", "rejected": not e_cov_f["gates"]["uplift_cone_or_stirrup_core"]},
+         {"control": "vertical_90deg_carbon_dowel_survives_guillotine_shear", "rejected": not e_90_f["gates"]["cfrp_dowel_material_no_guillotine"]},
+     ]
+-    assert s_des["all_serviceability_gates_pass"] and s_ov_pr["all_serviceability_gates_pass"] and all(c["rejected"] for c in controls)
++    require(s_des["all_serviceability_gates_pass"], "design serviceability envelope failed")
++    require(s_ov_pr["all_serviceability_gates_pass"], "prestressed overload serviceability envelope failed")
++    failed_controls = [c["control"] for c in controls if not c["rejected"]]
++    require(not failed_controls, f"must-fail controls not rejected: {', '.join(failed_controls)}")
+ 
+     return {
+         "repository": "aska-physical/cfrp-truss",
+@@ -441,13 +716,18 @@ def main() -> int:
+     ap.add_argument("--write", action="store_true")
+     args = ap.parse_args()
+     cert = run_verification()
++    expected_bytes = render_certificate_bytes(cert)
+     if args.write:
+-        CERT_PATH.parent.mkdir(parents=True, exist_ok=True)
+-        CERT_PATH.write_text(json.dumps(cert, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+-    if not CERT_PATH.exists() or json.loads(CERT_PATH.read_text(encoding="utf-8")) != cert:
+-        print("[FAIL] results/certificate.json mismatch or missing", file=sys.stderr)
++        ok_w, reason_w = write_canonical_cert_bytes(CERT_PATH, expected_bytes)
++        if not ok_w:
++            print(f"[FAIL] results/certificate.json write refused: {reason_w}", file=sys.stderr)
++            return 1
++    ok_v, reason_v = verify_canonical_cert_bytes(CERT_PATH, expected_bytes)
++    if not ok_v:
++        print(f"[FAIL] results/certificate.json mismatch or missing: {reason_v}", file=sys.stderr)
+         return 1
+-    print("[PASS] cfrp-truss v0.3.0 ULS + Serviceability + Creep + ACI 318 Ch.17 Dowel/Epoxy + EIS (12/12 controls): OK")
++    n_controls = len(cert["must_fail_controls"])
++    print(f"[PASS] cfrp-truss v0.3.0 ULS + Serviceability + Creep + ACI 318 Ch.17 Dowel/Epoxy + EIS ({n_controls}/{n_controls} controls): OK")
+     return 0
+ 
+ 

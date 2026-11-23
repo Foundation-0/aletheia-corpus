@@ -1,0 +1,459 @@
+
+> build · deepseek-v4.1-flash
+I'll start by orienting in the repo and locating the frozen commit.
+$ cd /home/shahid/.cache/aletheia-snaps/sq-i16-dsgo && git rev-parse HEAD && ls harness checks 2>/dev/null | head -50
+7ee5ab3b097774449df135bfa2a217d3c1882e66
+checks:
+claim_ledger.out
+claim_ledger.py
+number_trace.out
+number_trace.py
+plan_before_data.out
+plan_before_data.py
+README.md
+
+harness:
+build_eval_text.py
+evalkl.py
+ggufedit.py
+test_tq_centred.py
+test_tq.py
+tq.py
+$ cd /home/shahid/.cache/aletheia-snaps/sq-i16-dsgo && git log --oneline -5 && git status --short | head -20 && ls
+7ee5ab3 fix(harness/tq): add backward-compatible centred=True switch for Voronoi codebooks (Refs #16)
+fa5f397 Study (AUDIT-116R): Stage-1 E_8 leaf unranking proofs & silicon audit (#25, #35, #36) (#39)
+4cf7682 feat(studies): add verified zero-float Inkling-2-Mini Loom quantized speculative tomography (AUDIT-074R) (#27)
+8de2540 studies: add verified laya/vegaml conformal, Wilson & siliquant x vega-U port recovery study (AUDIT-107R) (#34)
+26a5128 studies: add verified weight-edit minimization, ffn_down quantization-survival & self-rewriting governance study (AUDIT-097R) (#33)
+bounds
+checks
+docs
+experiments
+harness
+lattice
+notes
+perm
+persist
+README.md
+shape
+studies
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sq-i16-dsgo && git diff HEAD~1 --stat && git diff HEAD~1 -- harness/tq.py
+harness/test_tq.py         |  11 +
+ harness/test_tq_centred.py | 500 +++++++++++++++++++++++++++++++++++++++++++++
+ harness/tq.py              |  34 ++-
+ 3 files changed, 536 insertions(+), 9 deletions(-)
+diff --git c/harness/tq.py w/harness/tq.py
+index e9f3658..797a7c7 100644
+--- c/harness/tq.py
++++ w/harness/tq.py
+@@ -53,21 +53,32 @@ def closest_E8(x):
+ 
+ 
+ class Code:
+-    """The Voronoi code L / qL with the centre and the offset of the reference code."""
++    """The Voronoi code L / qL with optional mean-zero centring (Issue #16).
++
++    With ``centred=True`` (the historical default used by the gemma record),
++    ``self.centre`` is the codebook centroid from ``lattice.codebook_centroid``
++    and zero is not a codeword. With ``centred=False``, ``self.centre`` is the
++    zero vector so ``0`` remains an exact codeword of the Voronoi codebook.
++    """
+ 
+     _cache = {}
+ 
+-    def __new__(cls, name, q):
+-        key = (name, q)
++    def __new__(cls, name, q, centred=True):
++        if type(centred) is not bool:
++            raise TypeError("centred must be a bool")
++        if type(q) is not int or q < 2:
++            raise ValueError("q must be an integer >= 2")
++        key = (name, q, centred)
+         if key not in cls._cache:
+             self = super().__new__(cls)
+             lat = {"Z8": L.Zn(8), "E8": L.E8()}[name]
+             f32 = dict(dtype=torch.float32, device=DEV)
+-            self.name, self.q, self.volume = name, q, lat.volume
++            self.name, self.q, self.volume, self.centred = name, q, lat.volume, centred
+             self.G = torch.tensor(lat.G, **f32)
+             self.Ginv = torch.tensor(lat.Ginv, **f32)
+             self.a = torch.tensor(L.default_offset(8), **f32)
+-            self.centre = torch.tensor(L.codebook_centroid(lat, q), **f32)
++            centre = L.codebook_centroid(lat, q) if centred else np.zeros(8, dtype=np.float64)
++            self.centre = torch.tensor(centre, **f32)
+             self.closest = {"Z8": closest_Z, "E8": closest_E8}[name]
+             cls._cache[key] = self
+         return cls._cache[key]
+@@ -286,7 +297,7 @@ def maxscale_round_sbit(W, q, group, bits):
+     return _finish(W, Wh, over, math.log2(q) + bits / size + 16.0 / n, {"scale_ok": bool(np.all(s >= a))})
+ 
+ 
+-def maxscale_voronoi(W, q, group, name="E8", steps=14):
++def maxscale_voronoi(W, q, group, name="E8", steps=14, centred=True):
+     """A Voronoi code with one scale per group of weights and nothing shrunk: the lattice form of maxscale_round.
+ 
+     Each block of 8 has a smallest scale at which it lies inside the code's region (its nearest
+@@ -295,8 +306,10 @@ def maxscale_voronoi(W, q, group, name="E8", steps=14):
+     inside the ball of its covering radius times q. A group takes the largest of its blocks'
+     scales, so no block of the group is shrunk. group is a number of consecutive weights in a row
+     (a multiple of 8) or "R" for a row. The scale is counted at 16 bits per group.
++    With ``centred=False`` (Issue #16), the codebook centre is zero so ``0`` is an exact codeword;
++    ``centred=True`` preserves the historical mean-zero shifted codebook used by the gemma record.
+     """
+-    code = Code(name, q)
++    code = Code(name, q, centred=centred)
+     m, n = W.shape
+     Wt = torch.from_numpy(np.ascontiguousarray(W)).to(DEV)
+     size = n if group == "R" else int(group)
+@@ -346,7 +359,7 @@ def path_scales(Wt, row_w, col_w, iters=4):
+     return torch.sqrt(d2).float().to(Wt.device), torch.sqrt(e2).float().to(Wt.device), rw, cw
+ 
+ 
+-def round_matrix(W, arm, q, seed=0, sample=SAMPLE_BLOCKS, row_w=None, col_w=None, row_power=None):
++def round_matrix(W, arm, q, seed=0, sample=SAMPLE_BLOCKS, row_w=None, col_w=None, row_power=None, centred=True):
+     """Round one matrix (NumPy float32, entries a multiple of 8) with one arm at q levels per weight.
+ 
+     Arms: "S" scalar, "Z8", "E8", each with an optional prefix: "D+" rows and columns balanced,
+@@ -355,8 +368,11 @@ def round_matrix(W, arm, q, seed=0, sample=SAMPLE_BLOCKS, row_w=None, col_w=None
+     with weights row_w[i] * col_w[j] (see path_scales) and searches the step on that weighted error.
+     With row_power p and prefix "R+", rows are divided by their standard deviation to the power p.
+     "B32+" gives each block of 32 consecutive weights in a row its own scale (its root mean square).
++    For lattice arms ("Z8", "E8"), ``centred=False`` keeps zero as an exact codeword (Issue #16).
+     Returns (the rounded matrix as float16, a dict of what happened).
+     """
++    if type(centred) is not bool:
++        raise TypeError("centred must be a bool")
+     prefix, base = (arm[:2], arm[2:]) if arm[:2] in ("D+", "R+", "C+", "P+") else ("", arm)
+     blk = re.match(r"^B(\d+)\+(.*)$", arm)
+     if blk:
+@@ -420,7 +436,7 @@ def round_matrix(W, arm, q, seed=0, sample=SAMPLE_BLOCKS, row_w=None, col_w=None
+         def rec(x, tt):
+             return scalar_round(x, q, tt), None
+     else:
+-        code = Code(base, q)
++        code = Code(base, q, centred=centred)
+         t0 = t0 / code.volume ** (1.0 / 8.0)
+ 
+         def rec(x, tt):
+$ cd /home/shahid/.cache/aletheia-snaps/sq-i16-dsgo && wc -l harness/tq.py harness/test_tq.py harness/test_tq_centred.py checks/*.py
+461 harness/tq.py
+  213 harness/test_tq.py
+  500 harness/test_tq_centred.py
+  163 checks/claim_ledger.py
+  240 checks/number_trace.py
+  126 checks/plan_before_data.py
+ 1703 total
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sq-i16-dsgo && for f in harness/test_tq_centred.py checks/claim_ledger.py checks/number_trace.py checks/plan_before_data.py; do echo "=== $f"; python3 -I -B "$f" 2>&1 | tail -5; echo "rc=$?"; done
+=== harness/test_tq_centred.py
+......
+----------------------------------------------------------------------
+Ran 6 tests in 22.682s
+
+OK
+rc=0
+=== checks/claim_ledger.py
+
+How often each kind is named, over all rows: recomputed 56, proved 4, derived 21, checked 36, reported 35, record 24, source 17, search 3, read 2, none 8
+
+Rows that break a rule
+  none
+rc=0
+=== checks/number_trace.py
+  third-model-llama32-2026-11-18
+    line 25: 2 of 3   12.5 16.8 17.3
+    line 66: 2 of 4   82.4 90.4 68.5 79.6
+    line 110: 2 of 3   99.0 51.9 31.0
+    line 152: 2 of 3   0.75 1.25 0.954
+rc=0
+=== checks/plan_before_data.py
+  third-model-llama32-2026-11-18: program summary.py changed at 10d0b93 after the first data
+  third-model-llama32-2026-11-18: program summary.py changed at f0ddca3 after the first data
+  third-model-llama32-2026-11-18: program summary.py changed at 15383d5 after the first data
+
+records with data from before their first plan, or first data that does not descend from it: 0
+rc=0
+$ cd /home/shahid/.cache/aletheia-snaps/sq-i16-dsgo && for f in harness/test_tq_centred.py checks/claim_ledger.py checks/number_trace.py checks/plan_before_data.py; do echo "=== $f"; python3 -I -O -B "$f" 2>&1 | tail -5; echo "rc=$?"; done
+=== harness/test_tq_centred.py
+......
+----------------------------------------------------------------------
+Ran 6 tests in 27.565s
+
+OK
+rc=0
+=== checks/claim_ledger.py
+
+How often each kind is named, over all rows: recomputed 56, proved 4, derived 21, checked 36, reported 35, record 24, source 17, search 3, read 2, none 8
+
+Rows that break a rule
+  none
+rc=0
+=== checks/number_trace.py
+  third-model-llama32-2026-11-18
+    line 25: 2 of 3   12.5 16.8 17.3
+    line 66: 2 of 4   82.4 90.4 68.5 79.6
+    line 110: 2 of 3   99.0 51.9 31.0
+    line 152: 2 of 3   0.75 1.25 0.954
+rc=0
+=== checks/plan_before_data.py
+  third-model-llama32-2026-11-18: program summary.py changed at 10d0b93 after the first data
+  third-model-llama32-2026-11-18: program summary.py changed at f0ddca3 after the first data
+  third-model-llama32-2026-11-18: program summary.py changed at 15383d5 after the first data
+
+records with data from before their first plan, or first data that does not descend from it: 0
+rc=0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sq-i16-dsgo && git status --short --untracked-files=all | head; echo "---after"; git diff --stat
+---after
+$ cd /home/shahid/.cache/aletheia-snaps/sq-i16-dsgo && git status --short; for f in harness/test_tq_centred.py checks/claim_ledger.py checks/number_trace.py checks/plan_before_data.py; do out=/tmp/rev_$(basename $f).log; python3 -I -B -W error "$f" >"$out" 2>&1; echo "$f rc=$?"; tail -3 "$out"; done
+harness/test_tq_centred.py rc=0
+Ran 6 tests in 29.185s
+
+OK
+checks/claim_ledger.py rc=0
+
+Rows that break a rule
+  none
+checks/number_trace.py rc=0
+    line 66: 2 of 4   82.4 90.4 68.5 79.6
+    line 110: 2 of 3   99.0 51.9 31.0
+    line 152: 2 of 3   0.75 1.25 0.954
+checks/plan_before_data.py rc=0
+  third-model-llama32-2026-11-18: program summary.py changed at 15383d5 after the first data
+
+records with data from before their first plan, or first data that does not descend from it: 0
+> build · deepseek-v4.1-flash
+→ Read harness/tq.py [limit=120]
+→ Read harness/test_tq_centred.py 
+> build · deepseek-v4.1-flash
+→ Read harness/tq.py [offset=260, limit=205]
+$ cd /home/shahid/.cache/aletheia-snaps/sq-i16-dsgo && grep -rn "Code(" --include=*.py . | grep -v test_tq | head -40; echo ---; grep -rn "_cache" --include=*.py . | head -20
+./experiments/e8-gain-largest-entry-rule-2026-11-17/run.py:69:    code = tq.Code(name, q)
+./experiments/model-output-qwen25-2026-11-17/centre.py:50:    code = tq.Code("E8", q)
+./experiments/model-output-qwen25-2026-11-17/rows.py:56:    code = tq.Code("E8", Q)
+./experiments/model-output-qwen25-2026-11-17/run.py:265:        code = tq.Code("E8", int(z.group(2)))
+./harness/tq.py:312:    code = Code(name, q, centred=centred)
+./harness/tq.py:439:        code = Code(base, q, centred=centred)
+---
+./experiments/ball-dimension-no-clip-rule-2026-11-17/run.py:65:_cache = {}
+./experiments/ball-dimension-no-clip-rule-2026-11-17/run.py:113:    if key not in _cache:
+./experiments/ball-dimension-no-clip-rule-2026-11-17/run.py:133:        _cache[key] = best
+./experiments/ball-dimension-no-clip-rule-2026-11-17/run.py:134:    return _cache[key]
+./experiments/incentre-vortex-codebooks-2026-11-17/run.py:67:_cache = {}
+./experiments/incentre-vortex-codebooks-2026-11-17/run.py:351:    if key not in _cache:
+./experiments/incentre-vortex-codebooks-2026-11-17/run.py:363:        _cache[key] = ([found[k] for k in sorted(found)], failed)
+./experiments/incentre-vortex-codebooks-2026-11-17/run.py:364:    return _cache[key]
+./experiments/incentre-vortex-codebooks-2026-11-17/run.py:379:    if key not in _cache:
+./experiments/incentre-vortex-codebooks-2026-11-17/run.py:394:        _cache[key] = best[1]
+./experiments/incentre-vortex-codebooks-2026-11-17/run.py:395:    return _cache[key]
+./experiments/lattice-vs-scalar-rounding-2026-11-15/run.py:38:_cache = {}
+./experiments/lattice-vs-scalar-rounding-2026-11-15/run.py:42:    if name not in _cache:
+./experiments/lattice-vs-scalar-rounding-2026-11-15/run.py:43:        _cache[name] = {"Z8": L.Zn(8), "A8*": L.Astar(8), "E8": L.E8()}[name]
+./experiments/lattice-vs-scalar-rounding-2026-11-15/run.py:44:    return _cache[name]
+./experiments/lattice-vs-scalar-rounding-2026-11-15/run.py:49:    if key not in _cache:
+./experiments/lattice-vs-scalar-rounding-2026-11-15/run.py:50:        _cache[key] = L.codebook_centroid(lattice(name), q)
+./experiments/lattice-vs-scalar-rounding-2026-11-15/run.py:51:    return _cache[key]
+./experiments/lattice-vs-scalar-rounding-2026-11-15/run.py:56:    if key not in _cache:
+./experiments/lattice-vs-scalar-rounding-2026-11-15/run.py:57:        _cache[key] = L.enumerate_codebook(lattice(name), q) - centroid(name, q)
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/sq-i16-dsgo && grep -n "assert " harness/test_tq_centred.py | grep -v "assertEqual\|assertTrue\|assertFalse\|assertIs\|assertIsNot\|assertRaises\|assertAlmostEqual\|assertGreater\|assertLess" ; echo "bare-asserts-rc=$?"; grep -n "default_offset\|def codebook_centroid" -A12 lattice/lattices.py | head -60
+bare-asserts-rc=1
+227:def default_offset(n, seed=1):
+228-    """Fixed generic offset a used to break ties in the Voronoi code.
+229-
+230-    A small Gaussian vector (scale 0.01) from a fixed seed. For each coset of
+231-    qL the decoder picks the coset point nearest to a. A tie needs a to lie on
+232-    a bisecting hyperplane, which a generic vector avoids. The tests check
+233-    that the gap to the second-best point is far above rounding error.
+234-    """
+235-    return 0.01 * np.random.default_rng(seed).standard_normal(n)
+236-
+237-
+238-def _as_offset(a, n):
+239:    return default_offset(n) if a is None else np.asarray(a, dtype=float)
+240-
+241-
+242-def voronoi_decode(u, lattice, q, a=None):
+243-    """Map integer indices u (N, n), entries 0..q-1, to codewords.
+244-
+245-    p = u @ G and the codeword is p - q * closest((p - a) / q). It is the
+246-    point of the coset p + qL that is nearest to a.
+247-    """
+248-    a = _as_offset(a, lattice.n)
+249-    p = np.asarray(u, dtype=float) @ lattice.G
+250-    return p - q * lattice.closest((p - a) / q)
+251-
+--
+317:def codebook_centroid(lattice, q, a=None, exact_limit=2 ** 20,
+318-                      samples=2 ** 20, seed=0, chunk=65536):
+319-    """Mean of all q^n codewords.
+320-
+321-    Exact by enumeration when q^n <= exact_limit, otherwise the mean over
+322-    `samples` uniformly random indices.
+323-    """
+324-    n = lattice.n
+325-    if q ** n <= exact_limit:
+326-        return enumerate_codebook(lattice, q, a, chunk).mean(axis=0)
+327-    rng = np.random.default_rng(seed)
+328-    total = np.zeros(n)
+329-    done = 0
+$ cd /home/shahid/.cache/aletheia-snaps/sq-i16-dsgo && mkdir -p /tmp/oldharness && git show HEAD~1:harness/tq.py > /tmp/oldharness/tq_old.py && ln -sfn "$PWD/lattice" /tmp/lattice && python3 -c "import torch, numpy; print(torch.__version__, numpy.__version__)"
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import torch, numpy; print(torch.__version__, numpy.__version__)
+    ^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'torch'
+> build · deepseek-v4.1-flash
+No real PyTorch here — the suite runs through the file's NumPy shim. I'll note that and now compare against HEAD~1 under the same shim.
+← Write /tmp/audit_compat.py
+Created file successfully: /tmp/audit_compat.py
+> build · deepseek-v4.1-flash
+$ cd /tmp && timeout 900 python3 -I -B /tmp/audit_compat.py 2>&1 | tail -30
+EXC zeros E8 5 ZeroDivisionError division by zero
+EXC zeros D+E8 2 ZeroDivisionError division by zero
+EXC zeros D+E8 3 ZeroDivisionError division by zero
+EXC zeros D+E8 4 ZeroDivisionError division by zero
+EXC zeros D+E8 5 ZeroDivisionError division by zero
+EXC zeros R+E8 2 ZeroDivisionError division by zero
+EXC zeros R+E8 3 ZeroDivisionError division by zero
+EXC zeros R+E8 4 ZeroDivisionError division by zero
+EXC zeros R+E8 5 ZeroDivisionError division by zero
+EXC zeros C+E8 2 ZeroDivisionError division by zero
+EXC zeros C+E8 3 ZeroDivisionError division by zero
+EXC zeros C+E8 4 ZeroDivisionError division by zero
+EXC zeros C+E8 5 ZeroDivisionError division by zero
+EXC zeros B32+E8 2 AttributeError '_Tensor' object has no attribute 'repeat_interleave'
+EXC zeros B32+E8 3 AttributeError '_Tensor' object has no attribute 'repeat_interleave'
+EXC zeros B32+E8 4 AttributeError '_Tensor' object has no attribute 'repeat_interleave'
+EXC zeros B32+E8 5 AttributeError '_Tensor' object has no attribute 'repeat_interleave'
+EXC zeros P+E8 2 ZeroDivisionError division by zero
+EXC zeros P+E8 3 ZeroDivisionError division by zero
+EXC zeros P+E8 4 ZeroDivisionError division by zero
+EXC zeros P+E8 5 ZeroDivisionError division by zero
+EXC zeros R+Z8 2 ZeroDivisionError division by zero
+EXC zeros R+Z8 3 ZeroDivisionError division by zero
+EXC zeros R+Z8 4 ZeroDivisionError division by zero
+EXC zeros R+Z8 5 ZeroDivisionError division by zero
+EXC zeros C+Z8 2 ZeroDivisionError division by zero
+EXC zeros C+Z8 3 ZeroDivisionError division by zero
+EXC zeros C+Z8 4 ZeroDivisionError division by zero
+EXC zeros C+Z8 5 ZeroDivisionError division by zero
+round_matrix mismatches: 88
+> build · deepseek-v4.1-flash
+$ cd /tmp && timeout 900 python3 -I -B /tmp/audit_compat.py > /tmp/compat.log 2>&1; grep -c "RM MISMATCH" /tmp/compat.log; grep "MISMATCH" /tmp/compat.log | head -40
+40
+MV MISMATCH zeros Z8 2 R default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 1.5} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 1.5}
+MV MISMATCH zeros Z8 2 R explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 1.5} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 1.5}
+MV MISMATCH zeros Z8 2 8 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.0}
+MV MISMATCH zeros Z8 2 8 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.0}
+MV MISMATCH zeros Z8 2 16 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.0}
+MV MISMATCH zeros Z8 2 16 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.0}
+MV MISMATCH zeros Z8 3 R default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.084962500721156} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.084962500721156}
+MV MISMATCH zeros Z8 3 R explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.084962500721156} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.084962500721156}
+MV MISMATCH zeros Z8 3 8 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.584962500721156} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.584962500721156}
+MV MISMATCH zeros Z8 3 8 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.584962500721156} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.584962500721156}
+MV MISMATCH zeros Z8 3 16 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.584962500721156} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.584962500721156}
+MV MISMATCH zeros Z8 3 16 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.584962500721156} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.584962500721156}
+MV MISMATCH zeros Z8 4 R default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.5} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.5}
+MV MISMATCH zeros Z8 4 R explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.5} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.5}
+MV MISMATCH zeros Z8 4 8 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 4.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 4.0}
+MV MISMATCH zeros Z8 4 8 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 4.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 4.0}
+MV MISMATCH zeros Z8 4 16 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.0}
+MV MISMATCH zeros Z8 4 16 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.0}
+MV MISMATCH zeros Z8 5 R default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.821928094887362} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.821928094887362}
+MV MISMATCH zeros Z8 5 R explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.821928094887362} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.821928094887362}
+MV MISMATCH zeros Z8 5 8 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 4.321928094887362} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 4.321928094887362}
+MV MISMATCH zeros Z8 5 8 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 4.321928094887362} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 4.321928094887362}
+MV MISMATCH zeros Z8 5 16 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.321928094887362} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.321928094887362}
+MV MISMATCH zeros Z8 5 16 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.321928094887362} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.321928094887362}
+MV MISMATCH zeros E8 2 R default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 1.5} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 1.5}
+MV MISMATCH zeros E8 2 R explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 1.5} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 1.5}
+MV MISMATCH zeros E8 2 8 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.0}
+MV MISMATCH zeros E8 2 8 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.0}
+MV MISMATCH zeros E8 2 16 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.0}
+MV MISMATCH zeros E8 2 16 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.0}
+MV MISMATCH zeros E8 3 R default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.084962500721156} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.084962500721156}
+MV MISMATCH zeros E8 3 R explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.084962500721156} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.084962500721156}
+MV MISMATCH zeros E8 3 8 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.584962500721156} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.584962500721156}
+MV MISMATCH zeros E8 3 8 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.584962500721156} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 3.584962500721156}
+MV MISMATCH zeros E8 3 16 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.584962500721156} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.584962500721156}
+MV MISMATCH zeros E8 3 16 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.584962500721156} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.584962500721156}
+MV MISMATCH zeros E8 4 R default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.5} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.5}
+MV MISMATCH zeros E8 4 R explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.5} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 2.5}
+MV MISMATCH zeros E8 4 8 default {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 4.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 4.0}
+MV MISMATCH zeros E8 4 8 explicit {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 4.0} {'rel_err': nan, 'scale': None, 'overload': 0.0, 'bits': 4.0}
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 - <<'EOF'
+import re
+p='/tmp/compat.log'
+lines=open(p).read().splitlines()
+rm=[l for l in lines if 'RM MISMATCH' in l]
+print(len(rm))
+print("\n".join(rm[:15]))
+print('--- zeros-only?', all(' zeros ' in l for l in rm))
+print('--- MV non-zeros:', [l for l in lines if 'MV MISMATCH' in l and ' zeros ' not in l][:5])
+EOF
+40
+RM MISMATCH sparse D+E8 2 default
+RM MISMATCH sparse D+E8 2 explicit
+RM MISMATCH sparse D+E8 3 default
+RM MISMATCH sparse D+E8 3 explicit
+RM MISMATCH sparse D+E8 4 default
+RM MISMATCH sparse D+E8 4 explicit
+RM MISMATCH sparse D+E8 5 default
+RM MISMATCH sparse D+E8 5 explicit
+RM MISMATCH sparse R+E8 2 default
+RM MISMATCH sparse R+E8 2 explicit
+RM MISMATCH sparse R+E8 3 default
+RM MISMATCH sparse R+E8 3 explicit
+RM MISMATCH sparse R+E8 4 default
+RM MISMATCH sparse R+E8 4 explicit
+RM MISMATCH sparse R+E8 5 default
+--- zeros-only? False
+--- MV non-zeros: []
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -I -B - <<'EOF'
+import sys, importlib.util, numpy as np
+REPO="/home/shahid/.cache/aletheia-snaps/sq-i16-dsgo"
+sys.path.insert(0, REPO+"/harness"); sys.path.insert(0, REPO+"/lattice")
+import test_tq_centred as T
+new=T.tq
+spec=importlib.util.spec_from_file_location("tq_old","/tmp/oldharness/tq_old.py"); old=importlib.util.module_from_spec(spec); spec.loader.exec_module(old)
+rng=np.random.default_rng(7)
+W=np.where(rng.random((4,32))<0.05, rng.standard_normal((4,32))*100, 0).astype(np.float32)
+W[1,:]=0.0
+for arm in ("D+E8","R+E8","C+E8","E8"):
+  for q in (2,4):
+    a=old.round_matrix(W,arm,q,seed=3,sample=4096); b=new.round_matrix(W,arm,q,seed=3,sample=4096)
+    print(arm,q,"Wh_equal:",np.array_equal(a[0],b[0]),
+          "rel:",repr(a[1]["rel_err"]),repr(b[1]["rel_err"]),
+          "scale:",repr(a[1]["scale"]),repr(b[1]["scale"]),
+          "over:",repr(a[1]["overload"]),repr(b[1]["overload"]),
+          "nanW:",bool(np.isnan(a[0]).any()),bool(np.isnan(b[0]).any()),
+          "maxdiff:",np.nanmax(np.abs(a[0].astype(np.float64)-b[0].astype(np.float64))) if a[0].shape==b[0].shape else None)
+EOF
+/home/shahid/.cache/aletheia-snaps/sq-i16-dsgo/harness/test_tq_centred.py:89: RuntimeWarning: invalid value encountered in divide
+  return _Tensor(self._a / self._raw(o))
+<stdin>:18: RuntimeWarning: All-NaN slice encountered
+D+E8 2 Wh_equal: False rel: nan nan scale: np.float64(nan) np.float64(nan) over: 1.0 1.0 nanW: True True maxdiff: nan
+D+E8 4 Wh_equal: False rel: nan nan scale: np.float64(nan) np.float64(nan) over: 1.0 1.0 nanW: True True maxdiff: nan
+R+E8 2 Wh_equal: False rel: nan nan scale: np.float64(nan) np.float64(nan) over: 1.0 1.0 nanW: True True maxdiff: nan
+R+E8 4 Wh_equal: False rel: nan nan scale: np.float64(nan) np.float64(nan) over: 1.0 1.0 nanW: True True maxdiff: nan
+C+E8 2 Wh_equal: False rel: nan nan scale: np.float64(nan) np.float64(nan) over: 1.0 1.0 nanW: True True maxdiff: nan
+C+E8 4 Wh_equal: False rel: nan nan scale: np.float64(nan) np.float64(nan) over: 1.0 1.0 nanW: True True maxdiff: nan
+E8 2 Wh_equal: True rel: 0.7024275411473578 0.7024275411473578 scale: 35.96467521327141 35.96467521327141 over: 0.3125 0.3125 nanW: False False maxdiff: 0.0
+E8 4 Wh_equal: True rel: 0.30387102646819525 0.30387102646819525 scale: 37.5923546736796 37.5923546736796 over: 0.125 0.125 nanW: False False maxdiff: 0.0
+> build · deepseek-v4.1-flash
+← Write /tmp/audit_compat2.py
+Created file successfully: /tmp/audit_compat2.py
+> build · deepseek-v4.1-flash
+$ cd /tmp && timeout 1200 python3 -I -B /tmp/audit_compat2.py 2>&1 | tail -20
+Traceback (most recent call last):
+  File "/tmp/audit_compat2.py", line 30, in <module>
+    a = old.round_matrix(W,arm,q,seed=5,sample=2048,**kw)
+  File "/tmp/oldharness/tq_old.py", line 372, in round_matrix
+    s = torch.where(s == 0, torch.ones_like(s), s).repeat_interleave(size, dim=1)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: '_Tensor' object has no attribute 'repeat_interleave'
+> build · deepseek-v4.1-flash

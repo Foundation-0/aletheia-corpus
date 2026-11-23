@@ -1,0 +1,984 @@
+
+> build · deepseek-v4.1-flash
+I'll start by exploring the snapshot to understand what I'm auditing.
+$ ls -la; echo; python3 --version; echo; sha256sum conformal_coxeter_certificate.json 2>/dev/null
+total 88
+drwxr-xr-x 1 shahid shahid   284 Nov 22 17:53 .
+drwx------ 1 shahid shahid   280 Nov 22 18:48 ..
+-rw-r--r-- 1 shahid shahid  5784 Nov 22 17:52 conformal_coxeter_audit.py
+-rw-r--r-- 1 shahid shahid  5406 Nov 22 18:12 conformal_coxeter_certificate.json
+-rw-r--r-- 1 shahid shahid 34976 Nov 22 18:11 conformal_coxeter_oracle.py
+-rw-r--r-- 1 shahid shahid  8834 Nov 22 18:40 CONFORMAL_COXETER_REPORT.md
+-rw-r--r-- 1 shahid shahid 23528 Nov 22 18:12 test_conformal_coxeter_r5.py
+
+Python 3.14.8
+
+cffb563ae593f300d9fe826421ad8a9f8db35ec9b0e8780c5223f0bdd5f4801d  conformal_coxeter_certificate.json
+> build · deepseek-v4.1-flash
+→ Read conformal_coxeter_oracle.py 
+> build · deepseek-v4.1-flash
+→ Read conformal_coxeter_audit.py 
+> build · deepseek-v4.1-flash
+→ Read test_conformal_coxeter_r5.py 
+> build · deepseek-v4.1-flash
+→ Read CONFORMAL_COXETER_REPORT.md 
+> build · deepseek-v4.1-flash
+Now let me run the mandated baseline commands.
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && time python3 -I -B -W error test_conformal_coxeter_r5.py 2>&1 | tail -60
+....
+----------------------------------------------------------------------
+Ran 4 tests in 15.885s
+
+OK
+
+real	0m17.121s
+user	0m1.205s
+sys	0m0.065s
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && time python3 -I -B test_conformal_coxeter_r5.py 2>&1 | tail -40
+....
+----------------------------------------------------------------------
+Ran 4 tests in 16.102s
+
+OK
+
+real	0m17.730s
+user	0m1.202s
+sys	0m0.057s
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && time python3 -I -O -B test_conformal_coxeter_r5.py 2>&1 | tail -40
+....
+----------------------------------------------------------------------
+Ran 4 tests in 18.828s
+
+OK
+
+real	0m20.787s
+user	0m1.217s
+sys	0m0.058s
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && python3 -I -B conformal_coxeter_oracle.py --standalone --json > /tmp/opencode/s21a_oracle.json; echo "exit=$?"; sha256sum /tmp/opencode/s21a_oracle.json; python3 - <<'EOF'
+import json,hashlib
+raw=open('/tmp/opencode/s21a_oracle.json','rb').read()
+o=json.loads(raw)
+cert=json.load(open('/home/shahid/.cache/aletheia-snaps/s21a-dsgo/conformal_coxeter_certificate.json'))
+print("stdout_sha256", hashlib.sha256(raw).hexdigest())
+print("stdout_minus_newline_sha256", hashlib.sha256(raw.rstrip(b'\n')).hexdigest())
+print("cert_file_sha256", hashlib.sha256(open('/home/shahid/.cache/aletheia-snaps/s21a-dsgo/conformal_coxeter_certificate.json','rb').read()).hexdigest())
+print("payload_sha256 match:", o["payload_sha256"]==cert["payload_sha256"])
+print("certificate_sha256 match:", o["certificate_sha256"]==cert["certificate_sha256"])
+print("payload identical:", o["payload"]==cert["payload"])
+print("payload_sha256:", o["payload_sha256"])
+print("certificate_sha256:", o["certificate_sha256"])
+EOF
+exit=0
+cffb563ae593f300d9fe826421ad8a9f8db35ec9b0e8780c5223f0bdd5f4801d  /tmp/opencode/s21a_oracle.json
+stdout_sha256 cffb563ae593f300d9fe826421ad8a9f8db35ec9b0e8780c5223f0bdd5f4801d
+stdout_minus_newline_sha256 a750128ab6a2fe7b8e845c04b8676e99dfe8fcee052466ae32263245953064dc
+cert_file_sha256 cffb563ae593f300d9fe826421ad8a9f8db35ec9b0e8780c5223f0bdd5f4801d
+payload_sha256 match: True
+certificate_sha256 match: True
+payload identical: True
+payload_sha256: 554753670a3b3eb33270f5982a3b88c9e7ef7aacd7c561ad92d2f158c30f3f80
+certificate_sha256: d8e733afe4a576d92d197a12288bcc21b07cb4131a02123a27429f82f5abc3e4
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && time python3 -I -B conformal_coxeter_audit.py --check conformal_coxeter_certificate.json; echo "exit=$?"; python3 -I -B conformal_coxeter_audit.py --check conformal_coxeter_certificate.json --json; echo "exit=$?"
+OK TRACK-S21A-AUDIT payload_sha256=554753670a3b3eb33270f5982a3b88c9e7ef7aacd7c561ad92d2f158c30f3f80 certificate_sha256=d8e733afe4a576d92d197a12288bcc21b07cb4131a02123a27429f82f5abc3e4
+
+real	0m2.347s
+user	0m0.224s
+sys	0m0.017s
+exit=0
+{"certificate_sha256":"d8e733afe4a576d92d197a12288bcc21b07cb4131a02123a27429f82f5abc3e4","file_sha256":"cffb563ae593f300d9fe826421ad8a9f8db35ec9b0e8780c5223f0bdd5f4801d","payload_sha256":"554753670a3b3eb33270f5982a3b88c9e7ef7aacd7c561ad92d2f158c30f3f80","schema":"aletheia.track_s21a.conformal_coxeter_shells.v1","valid":true}
+exit=0
+> build · deepseek-v4.1-flash
+Baseline passes and the SHA matches `cffb563a…`. Now I'll recompute every mathematical claim independently in /tmp, without importing the oracle.
+← Write /tmp/opencode/independent_s21a.py
+Created file successfully: /tmp/opencode/independent_s21a.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && time python3 -I -B independent_s21a.py 2>&1 | tee /tmp/opencode/indep.out
+H8 size 16
+H8 all even weight True
+H8 min weight 4
+H8 self-orthogonal True
+H8 linear True
+shell m 1 count 240 unique 240 weights {1: 16, 4: 224}
+shell m 2 count 2160 unique 2160 weights {2: 112, 5: 1792, 8: 256}
+shell m 3 count 6720 unique 6720 weights {3: 448, 4: 896, 6: 5376}
+E8 3.0bpw {'cap': 8388608, 'max_m': 18, 'used': 7659601, 'unused': 729007, 'next': 1646400, 'R2': 36}
+E8 4.5bpw {'cap': 34359738368, 'max_m': 151, 'used': 34179445441, 'unused': 180292927, 'next': 963144000, 'R2': 302}
+check sigma3 1 9 28 73
+ladder rho 2 max 1/9 mse 1/28
+ladder rho 3/2 max 1/25 mse 1/76
+ladder rho 5/4 max 1/81 mse 1/244
+ladder rho 9/8 max 1/289 mse 1/868
+ladder rho 17/16 max 1/1089 mse 1/3268
+E1 flat half-errors [Fraction(1, 8), Fraction(1, 2), Fraction(1, 4), Fraction(1, 1)]
+E1 flat total 15/8
+inner pts 11520 outer pts 48000 total 59520
+E2 y (Fraction(5, 2), Fraction(3, 2), Fraction(-2, 1), Fraction(1, 1), Fraction(-3, 2), Fraction(1, 2), Fraction(-1, 1), Fraction(2, 1)) flat 1/2 unif 5019125179/2147483648 grad 1/2
+E2 y (Fraction(3, 1), Fraction(-2, 1), Fraction(2, 1), Fraction(-1, 2), Fraction(3, 2), Fraction(-3, 2), Fraction(1, 1), Fraction(1, 2)) flat 1/2 unif 3326608827/2147483648 grad 1/2
+E2 y (Fraction(7, 2), Fraction(1, 1), Fraction(-1, 1), Fraction(2, 1), Fraction(-1, 1), Fraction(3, 2), Fraction(-3, 2), Fraction(1, 1)) flat 3/8 unif 3925657019/2147483648 grad 3/8
+E2 y (Fraction(2, 1), Fraction(2, 1), Fraction(2, 1), Fraction(-2, 1), Fraction(3, 2), Fraction(-3, 2), Fraction(1, 2), Fraction(-1, 2)) flat 1/2 unif 2459125179/2147483648 grad 1/2
+E2 flat total 15/8 unif total 3682629051/536870912 grad total 15/8
+E2 ratio unif/flat 1227543017/335544320
+E2 crossover 36*ratio 11047887153/83886080
+E2 energy 359/8
+E4 nearest (1, 1, 1, 1, 0, 0, 0, 0) flat 9801/20000 graded 1/20000 ratio 9801
+E5 nearest (3, 1, 1, 1, 0, 0, 0, 0) flat 9801/20000 graded 9801/20000 ratio 1
+E5 min-proj m 1 sin2 2/11 normalized 1
+E5 min-proj m 2 sin2 3/11 normalized 3/2
+E5 min-proj m 3 sin2 1/12 normalized 11/24
+E3 k1_y12 n2 72 grad 1521/8192 rel 169/65536 lb 9/2 beats True ratio_lb 4096/169
+E3 k1_y20 n2 200 grad 1218111749761/8796093022208 rel 1218111749761/1759218604441600 lb 1681/50 beats True ratio_lb 7393116185165824/30452793744025
+E3 k1_y40 n2 800 grad 785988455296836032112481/604462909807314587353088 rel 785988455296836032112481/483570327845851669882470400 lb 36481/200 beats True ratio_lb 2756426426585080432653500416/19649711382420900802812025
+E3 k2_y16_16 n2 256 grad 25781666329225/70368744177664 rel 25781666329225/18014398509481984 lb 3025/64 beats True ratio_lb 133040906960896/1031266653169
+wing radii min/max 0.5 89.47808837093204 vs R_ball=6: 0.08333333333333333 14.913014728488674
+outer-only min/max 9.0 89.47808837093204 ratios 1.5 14.913014728488674
+WING fits 3bpw True fits 4.5bpw True
+ratios 59520/7659601 59520/34179445441
+
+real	13m6.896s
+user	0m35.460s
+sys	0m0.576s
+> build · deepseek-v4.1-flash
+All mathematical claims reproduce exactly. Now the hostile Zone-B hammer across every public API, with per-call timeouts.
+← Write /tmp/opencode/hostile_s21a.py
+Created file successfully: /tmp/opencode/hostile_s21a.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && time python3 -I -B hostile_s21a.py > /tmp/opencode/hostile.out 2>&1; echo "exit=$?"; tail -80 /tmp/opencode/hostile.out
+real	0m24.225s
+user	0m1.264s
+sys	0m0.042s
+exit=0
+      spec len1: REJECT
+      spec ints: REJECT
+      alpha 0: REJECT
+      alpha neg: REJECT
+      alpha huge: REJECT
+      m 0: REJECT
+      m True: REJECT
+      m 99: REJECT
+      m huge: REJECT
+      shell empty: REJECT
+      shell None: REJECT
+      shell True vec: REJECT
+      shell huge vec: REJECT
+  !!! WRONG NORM shell 1 in m=1: exp=reject got=RETURN ('RETURN', 'Fraction', 'Fraction(1, 2)')
+  !!! WRONG NORM shell 2 in m=2: exp=reject got=RETURN ('RETURN', 'Fraction', 'Fraction(1, 1)')
+      specs TupleSub: REJECT
+
+## oracle.main  (5 cases)
+      []: RETURN
+      [--bogus]: EXIT
+  !!! [1] int argv: exp=exit got=CRASH ('TypeError', "'int' object is not subscriptable", '')
+  !!! [None]: exp=exit got=CRASH ('TypeError', 'sequence item 0: expected str instance, NoneType found', '')
+      [surrogate]: EXIT
+
+## audit.require_no_symlink_path  (7 cases)
+  !!! None: exp=allow got=REJECT ('ConformalError', 'INVALID_PATH_TYPE', 'path must be pathlib.Path')
+  !!! True: exp=allow got=REJECT ('ConformalError', 'INVALID_PATH_TYPE', 'path must be pathlib.Path')
+  !!! str: exp=allow got=REJECT ('ConformalError', 'INVALID_PATH_TYPE', 'path must be pathlib.Path')
+  !!! NUL: exp=allow got=REJECT ('ConformalError', 'INVALID_PATH_NUL', 'NUL byte forbidden in path')
+  !!! surrogate: exp=allow got=REJECT ('ConformalError', 'INVALID_UTF8', 'path contains unpaired UTF-16 surrogate')
+  !!! IntSub: exp=allow got=REJECT ('ConformalError', 'INVALID_PATH_TYPE', 'path must be pathlib.Path')
+      relative missing: RETURN
+
+## audit.verify_certificate_dict  (26 cases)
+  !!! None: exp=allow got=REJECT ('ConformalError', 'INVALID_CERT_TYPE', 'certificate must be strict dict')
+  !!! list: exp=allow got=REJECT ('ConformalError', 'INVALID_CERT_TYPE', 'certificate must be strict dict')
+  !!! True: exp=allow got=REJECT ('ConformalError', 'INVALID_CERT_TYPE', 'certificate must be strict dict')
+  !!! DictSub: exp=allow got=REJECT ('ConformalError', 'INVALID_CERT_TYPE', 'certificate must be strict dict')
+  !!! missing schema: exp=allow got=REJECT ('ConformalError', 'INVALID_CERT_KEYS', 'certificate top-level keys mismatch')
+  !!! extra key: exp=allow got=REJECT ('ConformalError', 'INVALID_CERT_KEYS', 'certificate top-level keys mismatch')
+  !!! schema int: exp=allow got=REJECT ('ConformalError', 'INVALID_SCHEMA', 'unexpected certificate schema')
+  !!! schema StrSub: exp=allow got=REJECT ('ConformalError', 'INVALID_SCHEMA', 'unexpected certificate schema')
+  !!! schema wrong: exp=allow got=REJECT ('ConformalError', 'INVALID_SCHEMA', 'unexpected certificate schema')
+  !!! schema 5000: exp=allow got=REJECT ('ConformalError', 'INVALID_SCHEMA', 'unexpected certificate schema')
+  !!! payload list: exp=allow got=REJECT ('ConformalError', 'INVALID_PAYLOAD_TYPE', 'payload must be strict dict')
+  !!! payload None: exp=allow got=REJECT ('ConformalError', 'INVALID_PAYLOAD_TYPE', 'payload must be strict dict')
+  !!! payload sha None: exp=allow got=REJECT ('ConformalError', 'INVALID_DIGEST_TYPE', 'payload_sha256 must be strict str')
+  !!! payload sha bool: exp=allow got=REJECT ('ConformalError', 'INVALID_DIGEST_TYPE', 'payload_sha256 must be strict str')
+  !!! payload sha StrSub: exp=allow got=REJECT ('ConformalError', 'INVALID_DIGEST_TYPE', 'payload_sha256 must be strict str')
+  !!! payload sha zero: exp=allow got=REJECT ('ConformalError', 'PAYLOAD_SHA_MISMATCH', 'payload_sha256 mismatch')
+  !!! cert sha zero: exp=allow got=REJECT ('ConformalError', 'CERT_SHA_MISMATCH', 'certificate_sha256 mismatch')
+  !!! cert sha upper: exp=allow got=REJECT ('ConformalError', 'INVALID_DIGEST_HEX', 'certificate_sha256 must be lowercase ASCII hex')
+  !!! tampered payload only: exp=allow got=REJECT ('ConformalError', 'PAYLOAD_SHA_MISMATCH', 'payload_sha256 mismatch')
+  !!! stale cert sha: exp=allow got=REJECT ('ConformalError', 'CERT_SHA_MISMATCH', 'certificate_sha256 mismatch')
+  !!! forged fully consistent: exp=allow got=REJECT ('ConformalError', 'RECOMPUTE_PAYLOAD_MISMATCH', 'certificate payload diverges from standalone oracle')
+  !!! payload huge int: exp=allow got=REJECT ('ConformalError', 'INT_BIT_LIMIT', 'JSON int bit_length=16610 exceeds 2048')
+  !!! payload deep65: exp=allow got=REJECT ('ConformalError', 'INVALID_PAYLOAD_TYPE', 'payload must be strict dict')
+  !!! payload nan: exp=allow got=REJECT ('ConformalError', 'FLOAT_FORBIDDEN', 'float values are forbidden in exact JSON')
+  !!! payload cycle: exp=allow got=REJECT ('ConformalError', 'MAX_DEPTH_EXCEEDED', 'JSON nesting exceeds 64')
+  !!! payload surrogate: exp=allow got=REJECT ('ConformalError', 'INVALID_UTF8', 'json_str contains unpaired UTF-16 surrogate')
+
+## audit.main  (4 cases)
+      [] standalone: RETURN
+      [--bogus]: EXIT
+  !!! [1]: exp=exit got=CRASH ('TypeError', "'int' object is not subscriptable", '')
+      check missing: RETURN
+
+=== ABNORMAL SUMMARY ===
+require_int | lo=Fraction(10) -> raw AttributeError? | CRASH | ('AttributeError', "'Fraction' object has no attribute 'bit_length'", '')
+require_int | hi=Fraction(1) -> raw AttributeError? | CRASH | ('AttributeError', "'Fraction' object has no attribute 'bit_length'", '')
+require_int | lo='x' -> raw TypeError? | CRASH | ('TypeError', "'<' not supported between instances of 'int' and 'str'", '')
+oracle.main | [1] int argv | CRASH | ('TypeError', "'int' object is not subscriptable", '')
+oracle.main | [None] | CRASH | ('TypeError', 'sequence item 0: expected str instance, NoneType found', '')
+audit.main | [1] | CRASH | ('TypeError', "'int' object is not subscriptable", '')
+
+=== FILE-LEVEL AUDIT TESTS ===
+abs normal RETURN True
+abs through symlink ancestor REJECT SYMLINK_ANCESTOR_FORBIDDEN
+RELATIVE cwd-through-symlink RETURN True
+relative plain RETURN True
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && sed -n '1,220p' hostile.out
+usage: hostile_s21a.py [-h] [--standalone] [--json]
+hostile_s21a.py: error: unrecognized arguments: --bogus
+usage: hostile_s21a.py [-h] [--standalone] [--json]
+hostile_s21a.py: error: unrecognized arguments: \ud800
+usage: hostile_s21a.py [-h] [--check CHECK] [--standalone] [--json]
+hostile_s21a.py: error: unrecognized arguments: --bogus
+FAIL FILE_NOT_FOUND: certificate file not found
+OK TRACK-S21A-CONFORMAL-COXETER payload_sha256=554753670a3b3eb33270f5982a3b88c9e7ef7aacd7c561ad92d2f158c30f3f80 certificate_sha256=d8e733afe4a576d92d197a12288bcc21b07cb4131a02123a27429f82f5abc3e4
+OK TRACK-S21A-AUDIT payload_sha256=554753670a3b3eb33270f5982a3b88c9e7ef7aacd7c561ad92d2f158c30f3f80 certificate_sha256=d8e733afe4a576d92d197a12288bcc21b07cb4131a02123a27429f82f5abc3e4
+TOTAL 234
+
+## ConformalError  (1 cases)
+      None,None ctor: RETURN
+
+## require_int  (18 cases)
+      None: REJECT
+      True: REJECT
+      False: REJECT
+      IntSub: REJECT
+      2**5000: REJECT
+      -2**5000: REJECT
+      Fraction huge: REJECT
+      str5000: REJECT
+      float nan: REJECT
+      float inf: REJECT
+      list: REJECT
+      surrogate: REJECT
+      lo=True (bool bound): RETURN
+      lo=IntSub: RETURN
+  !!! lo=Fraction(10) -> raw AttributeError?: exp=reject got=CRASH ('AttributeError', "'Fraction' object has no attribute 'bit_length'", '')
+  !!! hi=Fraction(1) -> raw AttributeError?: exp=reject got=CRASH ('AttributeError', "'Fraction' object has no attribute 'bit_length'", '')
+  !!! lo='x' -> raw TypeError?: exp=reject got=CRASH ('TypeError', "'<' not supported between instances of 'int' and 'str'", '')
+      hi=None+lo=huge: REJECT
+
+## require_hex64_ascii  (9 cases)
+      None: REJECT
+      True: REJECT
+      IntSub: REJECT
+      StrSub: REJECT
+      upper: REJECT
+      len63: REJECT
+      surrogate64: REJECT
+      5000: REJECT
+      nan: REJECT
+
+## constant_time_hex64_equal  (6 cases)
+  !!! None,good: exp=allow got=REJECT ('ConformalError', 'INVALID_DIGEST_TYPE', 'sha256.left must be strict str')
+  !!! good,None: exp=allow got=REJECT ('ConformalError', 'INVALID_DIGEST_TYPE', 'sha256.right must be strict str')
+  !!! StrSub,good: exp=allow got=REJECT ('ConformalError', 'INVALID_DIGEST_TYPE', 'sha256.left must be strict str')
+  !!! good,upper: exp=allow got=REJECT ('ConformalError', 'INVALID_DIGEST_HEX', 'sha256.right must be lowercase ASCII hex')
+  !!! huge,huge: exp=allow got=REJECT ('ConformalError', 'INVALID_DIGEST_LEN', 'sha256.left must have length 64')
+      good,other: RETURN
+
+## fmt_q  (7 cases)
+      None: REJECT
+      True: REJECT
+      int: REJECT
+      IntSub: REJECT
+      huge frac: REJECT
+      tiny frac: REJECT
+      FracSub: REJECT
+
+## validate_json_value  (19 cases)
+  !!! None: exp=reject got=RETURN ('RETURN', 'NoneType', 'None')
+  !!! True: exp=reject got=RETURN ('RETURN', 'NoneType', 'None')
+      nan: REJECT
+      inf: REJECT
+      surrogate: REJECT
+      nonstr key: REJECT
+      nan value: REJECT
+      deep65: REJECT
+      deep1600: REJECT
+      ListSub: REJECT
+      DictSub: REJECT
+      object: REJECT
+      huge int: REJECT
+      IntSub: REJECT
+      cycle list: REJECT
+      cycle dict: REJECT
+      max_depth=True: REJECT
+      max_depth=129: REJECT
+      max_depth='64': REJECT
+
+## parse_strict_json_text  (21 cases)
+      None: REJECT
+      True: REJECT
+      bytes: REJECT
+      empty: REJECT
+      NaN: REJECT
+      Infinity: REJECT
+      float: REJECT
+      5000digits: REJECT
+      lone surrogate escape: REJECT
+      deep5000: REJECT
+      deep100: REJECT
+      deep65: REJECT
+      dupe keys: REJECT
+  !!! CR: exp=reject got=RETURN ('RETURN', 'dict', "{'a': 1}")
+      root list: REJECT
+      bom: REJECT
+      StrSub: REJECT
+      max_depth=True: REJECT
+      max_depth='x': REJECT
+      require_object=1: RETURN
+      over 2MB: REJECT
+
+## canonical_json_bytes  (8 cases)
+  !!! None: exp=reject got=RETURN ('RETURN', 'bytes', "b'null'")
+      nan: REJECT
+      nonstr key: REJECT
+      deep65: REJECT
+      cycle: REJECT
+      DictSub: REJECT
+      surrogate: REJECT
+      huge: REJECT
+
+## canonical_sha256  (8 cases)
+  !!! None: exp=reject got=RETURN ('RETURN', 'str', "'74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b'")
+      nan: REJECT
+      nonstr key: REJECT
+      deep65: REJECT
+      cycle: REJECT
+      DictSub: REJECT
+      surrogate: REJECT
+      huge: REJECT
+
+## exact_sigma3  (9 cases)
+      None: REJECT
+      True: REJECT
+      IntSub: REJECT
+      huge: REJECT
+      zero: REJECT
+      neg: REJECT
+      overcap: REJECT
+      str: REJECT
+      Fraction: REJECT
+
+## exact_e8_ball_budget  (8 cases)
+      None: REJECT
+      True: REJECT
+      IntSub: REJECT
+      huge: REJECT
+      zero: REJECT
+      overcap: REJECT
+      str: REJECT
+      Fraction: REJECT
+
+## exact_z8_ball_budget  (13 cases)
+      None: REJECT
+      True: REJECT
+      IntSub: REJECT
+      huge: REJECT
+      zero: REJECT
+      overcap: REJECT
+      str: REJECT
+      k=True: REJECT
+      k=None: REJECT
+      k='350': REJECT
+      k=Fraction: REJECT
+      k=1001: REJECT
+      k=0: REJECT
+
+## enumerate_e8_had_shells_s2  (1 cases)
+      call: RETURN
+
+## generate_coxeter_shell1_families  (1 cases)
+      call: RETURN
+
+## build_certificate_payload  (1 cases)
+      call: RETURN
+
+## generate_certificate  (1 cases)
+      call: RETURN
+
+## angular_sin2_exact  (17 cases)
+      None vec: REJECT
+      ListSub vec: REJECT
+      short vec: REJECT
+      True coord: REJECT
+      zero vec: REJECT
+      huge vec: REJECT
+      cn2=0: REJECT
+      cn2=True: REJECT
+      cn2=None: REJECT
+      code=None: REJECT
+      code=ListSub: REJECT
+      code empty: REJECT
+      code None item: REJECT
+      code True item: REJECT
+      code norm mismatch: REJECT
+      code TupleSub: REJECT
+      code huge: REJECT
+
+## log_radial_ladder_metrics  (8 cases)
+      None: REJECT
+      True: REJECT
+      IntSub: REJECT
+      int2: REJECT
+      Fraction1: REJECT
+      Fraction1/2: REJECT
+      huge: REJECT
+      FracSub: REJECT
+
+## closest_e8_had_s2_exact  (10 cases)
+      None: REJECT
+      TupleSub: REJECT
+      len1: REJECT
+      ints: REJECT
+      huge frac: REJECT
+      True coord: REJECT
+      str: REJECT
+      dict: REJECT
+      ListSub: REJECT
+      nan: REJECT
+
+## best_conformal_shell_err_exact  (26 cases)
+      None y: REJECT
+      len1 y: REJECT
+      int y: REJECT
+      y TupleSub: REJECT
+> build · deepseek-v4.1-flash
+Core math is exact. Let me verify the remaining certificate pillars (angular table, Z8 budgets), quantify report-narrative discrepancies, and test file-level tampering plus worst-case runtime.
+← Write /tmp/opencode/indep2_s21a.py
+Created file successfully: /tmp/opencode/indep2_s21a.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && time python3 -I -B indep2_s21a.py 2>&1 | tee /tmp/opencode/indep2.out
+family sizes {'z8': 16, 'd8': 112, 'e8': 240, 'wht8': 240, 'bh2': 240} wht==bh2 True
+z8 {'k1': '0', 'k2': '1/2', 'k3': '2/3', 'k4h': '3/4', 'k4n': '3/4', 'k8': '7/8'}
+d8 {'k1': '1/2', 'k2': '0', 'k3': '1/3', 'k4h': '1/2', 'k4n': '1/2', 'k8': '3/4'}
+e8 {'k1': '1/2', 'k2': '0', 'k3': '1/3', 'k4h': '1/2', 'k4n': '1/2', 'k8': '0'}
+wht8 {'k1': '0', 'k2': '1/2', 'k3': '1/4', 'k4h': '0', 'k4n': '7/16', 'k8': '1/2'}
+bh2 {'k1': '0', 'k2': '1/2', 'k3': '1/4', 'k4h': '0', 'k4n': '7/16', 'k8': '1/2'}
+S1uS2 size 2400 {}
+S1uS2uS3 size 9120 {}
+S1uS2 size 2400 {'k1': '0', 'k2': '0', 'k3': '1/4', 'k4h': '0', 'k4n': '7/32', 'k8': '0'}
+S1uS2uS3 size 9120 {'k1': '0', 'k2': '0', 'k3': '0', 'k4h': '0', 'k4n': '7/32', 'k8': '0'}
+Z8 8388608 max_R2 37 used 8069761 unused 318847 next 768320
+Z8 34359738368 max_R2 302 used 33949336273 unused 410402095 next 461575296
+E3 k1_y12_norm2_72 norm2 72 sq 1521/8192 rel 169/65536 dB -25.885932260100258 LB 9/2
+E3 k1_y20_norm2_200 norm2 200 sq 1218111749761/8796093022208 rel 1218111749761/1759218604441600 dB -31.59632676847456 LB 1681/50
+E3 k1_y40_norm2_800 norm2 800 sq 785988455296836032112481/604462909807314587353088 rel 785988455296836032112481/483570327845851669882470400 dB -27.890434773354226 LB 36481/200
+E3 k2_y16_16_norm2_256 norm2 256 sq 25781666329225/70368744177664 rel 25781666329225/18014398509481984 dB -28.44308782465201 LB 3025/64
+wing radius min 2.0 max 3.4641016151377544 min/R 0.3333333333333333 max/R 0.5773502691896257
+e8 cap 8388608 time 0.001 max_m 18
+e8 cap 1099511627776 time 0.002 max_m 360
+e8 cap 18446744073709551616 time 1.536 max_m 23085
+z8 2^64 k1000 Z8_LIMIT_TOO_SMALL time 0.564
+
+real	1m37.565s
+user	0m5.539s
+sys	0m0.123s
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && python3 - <<'EOF'
+import json
+c=json.load(open('conformal_coxeter_certificate.json'))
+a=c['payload']['s7_angular_coxeter_comparison']
+for k in ('e8_had_shell1_union_shell2','e8_had_shell1_union_shell2_union_shell3'):
+    print(k, a[k])
+print('families e8_had', a['families']['e8_had_wht8_shell1'])
+EOF
+e8_had_shell1_union_shell2 {'sin2_by_direction': {'k1_axis': '0', 'k2_pair': '0', 'k3_triple': '1/4', 'k4_hamming_quad': '0', 'k4_non_hamming_quad': '7/32', 'k8_all_ones': '0'}, 'size': 2400}
+e8_had_shell1_union_shell2_union_shell3 {'sin2_by_direction': {'k1_axis': '0', 'k2_pair': '0', 'k3_triple': '0', 'k4_hamming_quad': '0', 'k4_non_hamming_quad': '7/32', 'k8_all_ones': '0'}, 'size': 9120}
+families e8_had {'sin2_by_direction': {'k1_axis': '0', 'k2_pair': '1/2', 'k3_triple': '1/4', 'k4_hamming_quad': '0', 'k4_non_hamming_quad': '7/16', 'k8_all_ones': '1/2'}, 'size': 240}
+> build · deepseek-v4.1-flash
+One substantive issue to probe: the E5 "parity wall" versus the certificate's own continuous-radial lower bound. Let me compute the exact continuous optimum for the E5 vector.
+$ cd /tmp/opencode && python3 -I -B - <<'EOF'
+from fractions import Fraction
+from itertools import product
+from pathlib import Path
+import sys, json
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s21a-dsgo')
+import conformal_coxeter_oracle as O
+shells=O.enumerate_e8_had_shells_s2()
+y=(Fraction(3),Fraction(1),Fraction(1),Fraction(1,100),Fraction(0),Fraction(0),Fraction(0),Fraction(0))
+yn2=sum(c*c for c in y)
+for m in (1,2,3):
+    best=None; bestc=None; bestdot=None
+    for c in shells[m]:
+        dot=sum(y[i]*c[i] for i in range(8))
+        # continuous alpha optimum: alpha = dot/||c||^2, error = yn2 - dot^2/||c||^2, normalized /2
+        err=(yn2 - dot*dot/(4*m))/2
+        if best is None or err<best:
+            best=err; bestc=c; bestdot=dot
+    print("m",m,"continuous min normalized sq err",best,"float",float(best),"best c",bestc,"dot",bestdot,"alpha*",Fraction(bestdot,4*m))
+print("flat",Fraction(9801,20000),float(Fraction(9801,20000)))
+print("cert min-proj 11/24",Fraction(11,24),float(Fraction(11,24)))
+print("ratio flat/continuous",Fraction(9801,20000)/Fraction(4492125,10000000) if False else "")
+# exact best c=(3,1,1,1)
+c=(3,1,1,1,0,0,0,0); dot=sum(y[i]*c[i] for i in range(8)); err=(yn2-dot*dot/12)/2
+print("c=(3,1,1,1) dot",dot,"err",err,"float",float(err),"alpha",Fraction(dot,12))
+print("beats flat?",err < Fraction(9801,20000), "reduction", Fraction(9801,20000)/err)
+EOF
+m 1 continuous min normalized sq err 20001/20000 float 1.00005 best c (-2, 0, 0, 0, 0, 0, 0, 0) dot -6 alpha* -3/2
+m 2 continuous min normalized sq err 30001/20000 float 1.50005 best c (-2, -2, 0, 0, 0, 0, 0, 0) dot -8 alpha* -1
+m 3 continuous min normalized sq err 35937/80000 float 0.4492125 best c (-3, -1, -1, -1, 0, 0, 0, 0) dot -1101/100 alpha* -367/400
+flat 9801/20000 0.49005
+cert min-proj 11/24 11/24 0.4583333333333333
+ratio flat/continuous 
+c=(3,1,1,1) dot 1101/100 err 35937/80000 float 0.4492125 alpha 367/400
+beats flat? True reduction 12/11
+> build · deepseek-v4.1-flash
+The E5 wall needs a closer look, and I found report/table discrepancies. Let me confirm file-level tamper codes and the exact E5 continuous counterexample.
+$ cd /tmp/opencode && python3 -I -B - <<'EOF'
+import sys, json, tempfile, os
+from pathlib import Path
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s21a-dsgo')
+import conformal_coxeter_oracle as O
+import conformal_coxeter_audit as A
+CERT=O.generate_certificate()
+good=json.loads(O.canonical_json_bytes(CERT))
+def code(path):
+    try:
+        r=A.verify_certificate_file(Path(path)); return ("RETURN",r["valid"])
+    except O.ConformalError as e: return ("REJECT",e.code)
+with tempfile.TemporaryDirectory() as td:
+    td=Path(td)
+    def w(name,obj,raw=None):
+        p=td/name
+        p.write_bytes(raw if raw is not None else O.canonical_json_bytes(obj)+b"\n")
+        return p
+    print("good",code(w("good.json",CERT)))
+    t=dict(good); t["payload"]={"tampered":1}
+    print("payload tampered, stale sha",code(w("t1.json",t)))
+    t2=dict(good); t2["payload_sha256"]="0"*64
+    print("payload_sha tampered",code(w("t2.json",t2)))
+    t3=dict(good); t3["certificate_sha256"]="0"*64
+    print("cert_sha tampered",code(w("t3.json",t3)))
+    t4=dict(good); t4["payload"]={"forged":1}; s=O.canonical_sha256(t4["payload"]); t4["payload_sha256"]=s
+    body={"schema":t4["schema"],"payload_sha256":s,"payload":t4["payload"]}; t4["certificate_sha256"]=O.canonical_sha256(body)
+    print("fully forged self-consistent",code(w("t4.json",t4)))
+    print("pretty",code(w("p.json",CERT,json.dumps(CERT,indent=2).encode()+b"\n")))
+    print("CRLF",code(w("cr.json",CERT,O.canonical_json_bytes(CERT)+b"\r\n")))
+    print("no newline",code(w("nn.json",CERT,O.canonical_json_bytes(CERT))))
+    print("double newline",code(w("dn.json",CERT,O.canonical_json_bytes(CERT)+b"\n\n")))
+    print("bad utf8",code(w("u.json",CERT,b"\xff\xfe")))
+    print("BOM",code(w("b.json",CERT,O.canonical_json_bytes(CERT)+b"\n",)))
+    print("oversize",code(w("o.json",CERT,b" "*(O.MAX_JSON_BYTES+1))))
+    p=td/"d"; p.mkdir(); print("directory",code(p))
+    print("missing",code(td/"nope.json"))
+EOF
+good ('RETURN', True)
+payload tampered, stale sha ('REJECT', 'PAYLOAD_SHA_MISMATCH')
+payload_sha tampered ('REJECT', 'PAYLOAD_SHA_MISMATCH')
+cert_sha tampered ('REJECT', 'CERT_SHA_MISMATCH')
+fully forged self-consistent ('REJECT', 'RECOMPUTE_PAYLOAD_MISMATCH')
+pretty ('REJECT', 'NON_CANONICAL_BYTES')
+CRLF ('REJECT', 'CR_FORBIDDEN')
+no newline ('RETURN', True)
+double newline ('REJECT', 'NON_CANONICAL_BYTES')
+bad utf8 ('REJECT', 'INVALID_UTF8')
+BOM ('RETURN', True)
+oversize ('REJECT', 'FILE_TOO_LARGE')
+directory ('REJECT', 'FILE_NOT_FOUND')
+missing ('REJECT', 'FILE_NOT_FOUND')
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && python3 -I -B - <<'EOF'
+import json,hashlib
+raw=open('conformal_coxeter_certificate.json','rb').read()
+c=json.loads(raw)
+canon=json.dumps(c,sort_keys=True,separators=(',',':'),ensure_ascii=True).encode('ascii')
+print("file==canon+nl", raw==canon+b"\n", "file==canon",raw==canon)
+print("payload recomputed sha",hashlib.sha256(json.dumps(c['payload'],sort_keys=True,separators=(',',':'),ensure_ascii=True).encode()).hexdigest()==c['payload_sha256'])
+body={k:c[k] for k in ('schema','payload_sha256','payload')}
+print("cert recomputed sha",hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':'),ensure_ascii=True).encode()).hexdigest()==c['certificate_sha256'])
+print("file sha",hashlib.sha256(raw).hexdigest())
+# BOM test
+import sys; sys.path.insert(0,'.')
+import conformal_coxeter_audit as A, conformal_coxeter_oracle as O
+from pathlib import Path
+import tempfile
+with tempfile.TemporaryDirectory() as td:
+    p=Path(td)/'b.json'; p.write_bytes(b"\xef\xbb\xbf"+canon+b"\n")
+    try: A.verify_certificate_file(p); print("BOM RETURN")
+    except O.ConformalError as e: print("BOM",e.code)
+EOF
+file==canon+nl True file==canon False
+payload recomputed sha True
+cert recomputed sha True
+file sha cffb563ae593f300d9fe826421ad8a9f8db35ec9b0e8780c5223f0bdd5f4801d
+BOM JSON_SYNTAX_ERROR
+> build · deepseek-v4.1-flash
+Let me fuzz the CVP engine against an independent coset-based nearest-point search, to rule out latent non-nearest answers.
+$ cd /tmp/opencode && python3 -I -B - <<'EOF'
+import sys, random, math
+from fractions import Fraction
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s21a-dsgo')
+import conformal_coxeter_oracle as O
+H8=O._H8_CODEWORDS
+def nearest_L(y):
+    best=None; bestx=None
+    for c in H8:
+        x=[]
+        for i in range(8):
+            q=(y[i]-c[i])/2
+            n=math.floor(q+Fraction(1,2))
+            x.append(c[i]+2*n)
+        d2=sum((y[i]-x[i])**2 for i in range(8))
+        if best is None or d2<best: best=d2; bestx=tuple(x)
+    return bestx,best/2
+random.seed(12345)
+bad=0
+for t in range(400):
+    den=random.choice([1,2,3,4,5,8])
+    y=tuple(Fraction(random.randint(-12,12),den) for _ in range(8))
+    q,e=O.closest_e8_had_s2_exact(y)
+    qx,ex=nearest_L(y)
+    if e!=ex or sum((y[i]-q[i])**2 for i in range(8))/2!=ex:
+        bad+=1
+        print("MISMATCH",y,"code",q,e,"indep",qx,ex)
+        if bad>5: break
+print("CVP fuzz mismatches",bad,"/400")
+# shell min fuzz
+shells=O.enumerate_e8_had_shells_s2()
+def shell_min(y,specs):
+    yn2=sum(x*x for x in y); best=yn2/2
+    for a,m in specs:
+        md=max(sum(y[i]*c[i] for i in range(8)) for c in shells[m])
+        err=(yn2-2*a*md+a*a*4*m)/2
+        if err<best: best=err
+    return best
+specs=[(Fraction(1,4),1),(Fraction(3,2),2),(Fraction(2,3),3)]
+bad2=0
+for t in range(100):
+    den=random.choice([1,2,4])
+    y=tuple(Fraction(random.randint(-6,6),den) for _ in range(8))
+    a=O.best_conformal_shell_err_exact(y,specs,shells)
+    b=shell_min(y,specs)
+    if a!=b:
+        bad2+=1; print("SHELL MISMATCH",y,a,b)
+print("shell min fuzz mismatches",bad2,"/100")
+EOF
+Command moved to the background (shell ID: sh_205f6692d001P8kmdGTrUpS393).
+PID: 1204870
+Output is streaming to: /home/shahid/.local/share/opencode/shell/450939270750736a5fa9db6d1070805e11deb4c0/sh_205f6692d001P8kmdGTrUpS393.out
+
+The command did not finish within its timeout of 600 seconds and was moved to the background. Do not start another copy while it is running.
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && python3 -I -B - <<'EOF'
+import sys; sys.path.insert(0,'.')
+import conformal_coxeter_oracle as O
+pub=[n for n in dir(O) if not n.startswith('_') and n not in ('annotations','argparse','Fraction','hashlib','hmac','json','isqrt','lcm','sys','Any')]
+print(pub)
+import conformal_coxeter_audit as A
+print([n for n in dir(A) if not n.startswith('_') and n not in ('annotations','argparse','hashlib','Path','sys','Any')])
+EOF
+['ConformalError', 'MAX_INT_BITS', 'MAX_INT_DIGITS', 'MAX_JSON_BYTES', 'MAX_JSON_DEPTH', 'angular_sin2_exact', 'best_conformal_shell_err_exact', 'build_certificate_payload', 'canonical_json_bytes', 'canonical_sha256', 'closest_e8_had_s2_exact', 'constant_time_hex64_equal', 'enumerate_e8_had_shells_s2', 'exact_e8_ball_budget', 'exact_sigma3', 'exact_z8_ball_budget', 'fmt_q', 'generate_certificate', 'generate_coxeter_shell1_families', 'log_radial_ladder_metrics', 'main', 'parse_strict_json_text', 'require_hex64_ascii', 'require_int', 'validate_json_value']
+['ConformalError', 'MAX_JSON_BYTES', 'MAX_JSON_DEPTH', 'canonical_json_bytes', 'canonical_sha256', 'constant_time_hex64_equal', 'generate_certificate', 'main', 'parse_strict_json_text', 'require_hex64_ascii', 'require_no_symlink_path', 'verify_certificate_dict', 'verify_certificate_file']
+> build · deepseek-v4.1-flash
+$ tail -20 /home/shahid/.local/share/opencode/shell/450939270750736a5fa9db6d1070805e11deb4c0/sh_205f6692d001P8kmdGTrUpS393.out 2>/dev/null || echo "no output yet"
+(no output)
+> build · deepseek-v4.1-flash
+$ ps -o pid,etime,pcpu,cmd -p 1204870 2>/dev/null; wc -c /home/shahid/.local/share/opencode/shell/450939270750736a5fa9db6d1070805e11deb4c0/sh_205f6692d001P8kmdGTrUpS393.out 2>/dev/null
+PID     ELAPSED %CPU CMD
+1204870       11:48  0.0 /usr/bin/bash -c cd /tmp/opencode && python3 -I -B - <<'EOF' import sys, random, math from fractions import Fraction sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s21a-dsgo') import conformal_coxeter_oracle as O H8=O._H8_CODEWORDS def nearest_L(y):     best=None; bestx=None     for c in H8:         x=[]         for i in range(8):             q=(y[i]-c[i])/2             n=math.floor(q+Fraction(1,2))             x.append(c[i]+2*n)         d2=sum((y[i]-x[i])**2 for i in range(8))         if best is None or d2<best: best=d2; bestx=tuple(x)     return bestx,best/2 random.seed(12345) bad=0 for t in range(400):     den=random.choice([1,2,3,4,5,8])     y=tuple(Fraction(random.randint(-12,12),den) for _ in range(8))     q,e=O.closest_e8_had_s2_exact(y)     qx,ex=nearest_L(y)     if e!=ex or sum((y[i]-q[i])**2 for i in range(8))/2!=ex:         bad+=1         print("MISMATCH",y,"code",q,e,"indep",qx,ex)         if bad>5: break print("CVP fuzz mismatches",bad,"/400") # shell min fuzz shells=O.enumerate_e8_had_shells_s2() def shell_min(y,specs):     yn2=sum(x*x for x in y); best=yn2/2     for a,m in specs:         md=max(sum(y[i]*c[i] for i in range(8)) for c in shells[m])         err=(yn2-2*a*md+a*a*4*m)/2         if err<best: best=err     return best specs=[(Fraction(1,4),1),(Fraction(3,2),2),(Fraction(2,3),3)] bad2=0 for t in range(100):     den=random.choice([1,2,4])     y=tuple(Fraction(random.randint(-6,6),den) for _ in range(8))     a=O.best_conformal_shell_err_exact(y,specs,shells)     b=shell_min(y,specs)     if a!=b:         bad2+=1; print("SHELL MISMATCH",y,a,b) print("shell min fuzz mismatches",bad2,"/100") EOF
+0 /home/shahid/.local/share/opencode/shell/450939270750736a5fa9db6d1070805e11deb4c0/sh_205f6692d001P8kmdGTrUpS393.out
+> build · deepseek-v4.1-flash
+$ pgrep -a -P 1204870; ps aux | grep -E 'python3 -I -B' | grep -v grep | head
+1204873 python3 -I -B -
+shahid   1154635  0.2  0.3 6911404 23868 pts/7   Ssl+ 18:08   0:11 /home/shahid/.local/share/mise/installs/opencode/latest/node_modules/.bin/../.mise/@opencode+cli@2.3.2/node_modules/@opencode/cli/bin/opencode.exe run -m opencode-go/deepseek-v4.1-flash You are an independent adversarial Zone-B mathematical and code reviewer auditing the frozen snapshot in cwd (Track S20a: point_charges_n2_oracle.py, point_charges_n2_audit.py, test_point_charges_n2_r5.py, point_charges_n2_certificate.json, POINT_CHARGES_N2_REPORT.md). Do NOT modify any repo files (scratch in /tmp only). (1) Run python3 -I -B, -I -O -B, -I -B -W error on test_point_charges_n2_r5.py, point_charges_n2_oracle.py --standalone --json (verify SHA == point_charges_n2_certificate.json), and point_charges_n2_audit.py --check point_charges_n2_certificate.json. (2) Independently audit the outward-rounded dyadic interval arithmetic, the Krawczyk operator K(X) subset int(X) & ||I - Y H(X)||_inf < 1 proof, the Bareiss determinant & Lagrange congruence Sylvester inertia transfer, and the 48-leaf centered-form MVT zero-free cover on B_annih — independently check in /tmp that all 33 equilibria across the 3 four-charge configs and the 11->9 fold wall are genuinely certified with no interval-rounding or sign bugs. (3) Hammer point_charges_n2_audit.py and public APIs in point_charges_n2_oracle.py with Zone-B hostile inputs (bool-as-int, 5000-digit ints/strings, UTF-16 surrogates, NaN/Inf, deep nesting, None/str-subclass, tampered cert/payload SHA). Print a concise structured verdict (VERIFIED vs PARTIAL/FRAGILE vs FALSIFIED) with exact repros for any defect.
+shahid   1180447  0.2  0.4 6911404 24856 pts/15  Ssl+ 18:26   0:09 /home/shahid/.local/share/mise/installs/opencode/latest/node_modules/.bin/../.mise/@opencode+cli@2.3.2/node_modules/@opencode/cli/bin/opencode.exe run -m opencode-go/deepseek-v4.1-flash You are an independent adversarial Zone-B mathematical and code reviewer auditing the frozen snapshot in cwd (Track S20b R2: e8had_anisotropy_oracle.py, e8had_anisotropy_audit.py, test_e8had_anisotropy_r5.py, e8had_anisotropy_certificate.json, E8HAD_ANISOTROPY_GATE8_REPORT.md). Do NOT modify any repo files (scratch in /tmp only). (1) Run python3 -I -B, -I -O -B, -I -B -W error on test_e8had_anisotropy_r5.py, e8had_anisotropy_oracle.py --standalone --json (verify SHA == e8had_anisotropy_certificate.json == 84e79bb9...), and e8had_anisotropy_audit.py --check e8had_anisotropy_certificate.json. (2) Independently recompute from scratch in /tmp the core exact-Q lattice theorems: E_8 vs E_8^Had k=1,2,3,8 squared errors, 1-sparse neighbor-bleed amplification at (1, eps, 0^6), Block-H2 == WHT_8 infinite-lattice identity (verify U_BH2^-1 U_WHT8 preserves all 240 roots of E_8), and Steiner-quadruple 4th-coordinate forced jump (1/2 vs 1/4). (3) Hammer EVERY public API in e8had_anisotropy_oracle.py (closest_e8_doubled, closest_d8_scaled, verify_orthogonal_matrix, voronoi_gauge_sq_unit_e8, ray_quantization_stats_exact, evaluate_gate8_rows) and e8had_anisotropy_audit.py with Zone-B hostile inputs: None, bool-as-int, boolean matrices, den=0/True, 5000-digit ints/strings, UTF-16 surrogates, NaN/Inf, deep nesting, partial malformed Gate-8 rows, int/str/list subclasses, tampered cert/payload SHA. Print a concise structured verdict (VERIFIED vs PARTIAL/FRAGILE vs FALSIFIED) with exact repros for any defect.
+shahid   1192242  0.2  0.4 6911404 27120 pts/5   Ssl+ 18:44   0:06 /home/shahid/.local/share/mise/installs/opencode/latest/node_modules/.bin/../.mise/@opencode+cli@2.3.2/node_modules/@opencode/cli/bin/opencode.exe run -m opencode-go/deepseek-v4.1-flash You are an independent adversarial Zone-B mathematical, statistical, and code reviewer auditing the frozen snapshot in cwd (Track S20c: physical_telemetry_oracle.py, physical_telemetry_audit.py, test_physical_telemetry_r5.py, physical_telemetry_certificate.json, PHYSICAL_TELEMETRY_REPORT.md, FETCH_MANIFEST.json, PREREG_S20C.json, raw_telemetry/). Do NOT modify any repo files (scratch in /tmp only). (1) Run python3 -I -B, -I -O -B, -I -B -W error on test_physical_telemetry_r5.py, physical_telemetry_oracle.py --generate (verify SHA == physical_telemetry_certificate.json == fe55c618...), and physical_telemetry_audit.py --check physical_telemetry_certificate.json (plus --full-replay if fast). (2) Verify zero AST floats and zero bare asserts in oracle+audit, verify raw_telemetry SHA-256 digests match FETCH_MANIFEST.json, independently recompute at least one stream's exact HVG/SEAM-1/F3/WHT statistics in /tmp from raw_telemetry/ to verify no silent bug or lookahead leakage between Window A and Window B, and verify all Gate-8 verdicts in PHYSICAL_TELEMETRY_REPORT.md are honest and match the certificate. (3) Hammer physical_telemetry_audit.py and EVERY public API in physical_telemetry_oracle.py with Zone-B hostile inputs: None, bool-as-int, 5000-digit ints/strings, UTF-16 surrogates, NaN/Inf, deep nesting, tampered raw_telemetry or cert/payload SHA. Print a concise structured verdict (VERIFIED vs PARTIAL/FRAGILE vs FALSIFIED) with exact repros for any defect.
+shahid   1193300  0.2  0.3 6845868 23496 pts/6   Ssl+ 18:48   0:06 /home/shahid/.local/share/mise/installs/opencode/latest/node_modules/.bin/../.mise/@opencode+cli@2.3.2/node_modules/@opencode/cli/bin/opencode.exe run -m opencode-go/deepseek-v4.1-flash You are an independent adversarial Zone-B mathematical and code reviewer auditing the frozen snapshot in cwd (Track S21a: conformal_coxeter_oracle.py, conformal_coxeter_audit.py, test_conformal_coxeter_r5.py, conformal_coxeter_certificate.json, CONFORMAL_COXETER_REPORT.md). Do NOT modify any repo files (scratch in /tmp only). (1) Run python3 -I -B, -I -O -B, -I -B -W error on test_conformal_coxeter_r5.py, conformal_coxeter_oracle.py --standalone --json (verify SHA == conformal_coxeter_certificate.json == cffb563a...), and conformal_coxeter_audit.py --check conformal_coxeter_certificate.json. (2) Independently recompute from scratch in /tmp the exact mathematical claims: E_8 theta-series unused ball slack at 3.0 bpw (729,007) and 4.5 bpw (180,292,927), E_8^Had shells m=1,2,3 counts (240, 2160, 6720), homogeneous conformal tax (1227543017/335544320) & crossover (11047887153/83886080), 59,520 graded conformal-wing points fitting strictly inside unused slots (0 extra per-block bits), 9,801x inner Steiner triple improvement, radial MSE 1/868, and bulk Steiner parity wall 9801/20000. (3) Hammer conformal_coxeter_audit.py and EVERY public API in conformal_coxeter_oracle.py with Zone-B hostile inputs: None, bool-as-int, Fraction(10**5000,1), 5000-digit ints/strings, UTF-16 surrogates, NaN/Inf, deep nesting, int/str/list subclasses, tampered cert/payload SHA. Print a concise structured verdict (VERIFIED vs PARTIAL/FRAGILE vs FALSIFIED) with exact repros for any defect.
+shahid   1204870  0.0  0.0   8176  2360 ?        S    19:12   0:00 /usr/bin/bash -c cd /tmp/opencode && python3 -I -B - <<'EOF' import sys, random, math from fractions import Fraction sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s21a-dsgo') import conformal_coxeter_oracle as O H8=O._H8_CODEWORDS def nearest_L(y):     best=None; bestx=None     for c in H8:         x=[]         for i in range(8):             q=(y[i]-c[i])/2             n=math.floor(q+Fraction(1,2))             x.append(c[i]+2*n)         d2=sum((y[i]-x[i])**2 for i in range(8))         if best is None or d2<best: best=d2; bestx=tuple(x)     return bestx,best/2 random.seed(12345) bad=0 for t in range(400):     den=random.choice([1,2,3,4,5,8])     y=tuple(Fraction(random.randint(-12,12),den) for _ in range(8))     q,e=O.closest_e8_had_s2_exact(y)     qx,ex=nearest_L(y)     if e!=ex or sum((y[i]-q[i])**2 for i in range(8))/2!=ex:         bad+=1         print("MISMATCH",y,"code",q,e,"indep",qx,ex)         if bad>5: break print("CVP fuzz mismatches",bad,"/400") # shell min fuzz shells=O.enumerate_e8_had_shells_s2() def shell_min(y,specs):     yn2=sum(x*x for x in y); best=yn2/2     for a,m in specs:         md=max(sum(y[i]*c[i] for i in range(8)) for c in shells[m])         err=(yn2-2*a*md+a*a*4*m)/2         if err<best: best=err     return best specs=[(Fraction(1,4),1),(Fraction(3,2),2),(Fraction(2,3),3)] bad2=0 for t in range(100):     den=random.choice([1,2,4])     y=tuple(Fraction(random.randint(-6,6),den) for _ in range(8))     a=O.best_conformal_shell_err_exact(y,specs,shells)     b=shell_min(y,specs)     if a!=b:         bad2+=1; print("SHELL MISMATCH",y,a,b) print("shell min fuzz mismatches",bad2,"/100") EOF
+shahid   1204873  3.5  0.2  32796 13820 ?        R    19:12   0:25 python3 -I -B -
+shahid   1206038  3.0  0.1  31096 11156 ?        R    19:17   0:13 python3 -I -B /tmp/s20b_work/voronoi_brute.py
+shahid   1206500  0.4  0.2  31204 14088 pts/2    S+   19:18   0:01 python3 -I -B -
+shahid   1207152  0.0  0.0   8176  2708 pts/8    Ss+  19:20   0:00 bash -c cd /home/shahid/Projects/expedition/publish/point-charges-fix-issue21 && \ git fetch --quiet origin pull/22/head:refs/remotes/origin/pr22 pull/18/head:refs/remotes/origin/pr18 pull/16/head:refs/remotes/origin/pr16 pull/15/head:refs/remotes/origin/pr15 pull/14/head:refs/remotes/origin/pr14 && \ echo "=== PR #22 DIFF ON verify_arb.py, certify.py, tests/, .github/ ===" && \ git diff origin/main...origin/pr22 -- verify_arb.py certify.py tests/ .github/ && \ echo "=== PR #16 FILES & certify.py DIFF ===" && \ git diff --stat origin/main...origin/pr16 && \ echo "=== PR #18 FILES ===" && \ git diff --stat origin/main...origin/pr18 && \ echo "=== CHECK EXISTING TESTS ON HOST ===" && \ python3 -I -B tests/test_ia.py && \ python3 -I -O -B tests/test_ia.py && \ python3 -I -B -W error tests/test_ia.py && \ python3 -B tests/test_known.py ; \ echo "=== CHECK IF ANY VENV HAS FLINT ===" && \ find /home/shahid -maxdepth 3 -name 'python3' 2>/dev/null | head -n 10
+shahid   1207640  0.0  0.0   8184  2888 pts/10   Ss+  19:22   0:00 bash -c set -e REPO=/home/shahid/Projects/expedition/publish/warp-drive-pr21-r2 ALETHEIA_PP=/home/shahid/Projects/expedition/publish/aletheia-v2 LL="$REPO/studies/expedition-latent-lattice-2611-21608" SG="$REPO/studies/expedition-songe-distill-governance"  echo "=== 1. 4-MODE -I PARITY + PYTHONHASHSEED=42 ON BOTH STUDIES ===" for flags in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error"; do   ll_sha=$(cd "$LL" && python3 $flags latent_lattice_audit.py --standalone | sha256sum | awk '{print $1}')   sg_sha=$(cd "$SG" && python3 $flags songe_distill_governance_audit.py --standalone --json | sha256sum | awk '{print $1}')   echo "MODE=[$flags] LL=$ll_sha SG=$sg_sha"   (cd "$LL" && python3 $flags test_r5_latent_lattice.py)   (cd "$SG" && python3 $flags test_songe_governance_r5.py) done ll_seed=$(cd "$LL" && PYTHONHASHSEED=42 python3 -I -B latent_lattice_audit.py --standalone | sha256sum | awk '{print $1}') sg_seed=$(cd "$SG" && PYTHONHASHSEED=42 python3 -I -B songe_distill_governance_audit.py --standalone --json | sha256sum | awk '{print $1}') echo "MODE=[PYTHONHASHSEED=42 -I -B] LL=$ll_seed SG=$sg_seed"  echo "=== 2. LIVE ALETHEIA v2.0.0 MUTATE ON BOTH STUDIES ===" (cd "$LL" && PYTHONPATH="$ALETHEIA_PP" python3 -B -m aletheia mutate latent_lattice_audit.py --test-cmd "python3 -I -O -B -W error test_r5_latent_lattice.py" --max-mutants 0 --work-root . --add-cwd --json | python3 -B -c " import json, sys d = json.load(sys.stdin) res = d.get('results') or [] surv = [m for m in res if m.get('status') != 'KILLED'] print(f'LL_MUTATE: killed={d.get(\"killed\")}/{len(res)} trunc={d.get(\"truncated\")} surv={surv}') if surv: sys.exit(1) ") (cd "$SG" && PYTHONPATH="$ALETHEIA_PP" python3 -B -m aletheia mutate songe_distill_governance_audit.py --test-cmd "python3 -I -O -B -W error test_songe_governance_r5.py" --max-mutants 0 --work-root . --add-cwd --json | python3 -B -c " import json, sys d = json.load(sys.stdin) res = d.get('results') or [] surv = [m for m in res if m.get('status') != 'KILLED'] print(f'SG_MUTATE: killed={d.get(\"killed\")}/{len(res)} trunc={d.get(\"truncated\")} surv={surv}') if surv: sys.exit(1) ")  echo "=== 3. EXHAUSTIVE AST BOOLOP (SWAP & SUBCOND_DEL) ON songe_distill_governance_audit.py ===" python3 -B - <<'PY' import ast, subprocess, sys, tempfile from pathlib import Path  sg = Path("/home/shahid/Projects/expedition/publish/warp-drive-pr21-r2/studies/expedition-songe-distill-governance") orig_src = (sg / "songe_distill_governance_audit.py").read_text(encoding="utf-8") test_src = (sg / "test_songe_governance_r5.py").read_text(encoding="utf-8") tree = ast.parse(orig_src)  # Identify function line range for evaluate_songe_governance_boundary ev_span = (0, 0) for n in ast.walk(tree):     if isinstance(n, ast.FunctionDef) and n.name == "evaluate_songe_governance_boundary":         ev_span = (n.lineno, n.end_lineno or n.lineno)  all_boolops = [] for node in ast.walk(tree):     if isinstance(node, ast.If) and isinstance(node.test, ast.BoolOp):         all_boolops.append((node.lineno, len(node.test.values)))  bk_swap, bs_swap = 0, [] bk_del, bs_del = 0, [] ev_swap_k, ev_swap_t, ev_del_k, ev_del_t = 0, 0, 0, 0 with tempfile.TemporaryDirectory() as td:     tdp = Path(td)     (tdp / "test_songe_governance_r5.py").write_text(test_src, encoding="utf-8")     mod_p = tdp / "songe_distill_governance_audit.py"     for lineno, nvals in sorted(set(all_boolops)):         in_ev = ev_span[0] <= lineno <= ev_span[1]         t2 = ast.parse(orig_src)         for node in ast.walk(t2):             if isinstance(node, ast.If) and node.lineno == lineno and isinstance(node.test, ast.BoolOp):                 node.test.op = ast.And() if isinstance(node.test.op, ast.Or) else ast.Or()                 break         mod_p.write_text(ast.unparse(t2), encoding="utf-8")         r = subprocess.run([sys.executable, "-I", "-O", "-B", "-W", "error", "test_songe_governance_r5.py"], cwd=tdp, stdout=subprocess.PIPE, stderr=subprocess.PIPE)         if in_ev: ev_swap_t += 1         if r.returncode != 0:             bk_swap += 1             if in_ev: ev_swap_k += 1         else:             bs_swap.append(lineno)         for idx in range(nvals):             t3 = ast.parse(orig_src)             for node in ast.walk(t3):                 if isinstance(node, ast.If) and node.lineno == lineno and isinstance(node.test, ast.BoolOp) and len(node.test.values) == nvals:                     rem = [v for j, v in enumerate(node.test.values) if j != idx]                     node.test = rem[0] if len(rem) == 1 else ast.BoolOp(op=node.test.op, values=rem)                     break             mod_p.write_text(ast.unparse(t3), encoding="utf-8")             r = subprocess.run([sys.executable, "-I", "-O", "-B", "-W", "error", "test_songe_governance_r5.py"], cwd=tdp, stdout=subprocess.PIPE, stderr=subprocess.PIPE)             if in_ev: ev_del_t += 1             if r.returncode != 0:                 bk_del += 1                 if in_ev: ev_del_k += 1             else:                 bs_del.append((lineno, idx)) print(f"EVAL_BOUNDARY_BOOLOP_SWAP: {ev_swap_k}/{ev_swap_t}") print(f"EVAL_BOUNDARY_BOOLOP_SUBCOND_DEL: {ev_del_k}/{ev_del_t}") print(f"FILE_BOOLOP_SWAP: {bk_swap}/{len(set(all_boolops))} surv={bs_swap}") print(f"FILE_BOOLOP_SUBCOND_DEL: {bk_del}/{sum(n for _, n in set(all_boolops))} surv={bs_del}") assert ev_swap_k == ev_swap_t and ev_del_k == ev_del_t, "boundary BoolOp survived!" assert not bs_swap, f"swap survived: {bs_swap}" PY  echo "=== 4. ALETHEIA AUDIT-CHECK ON BOTH STUDY DIRS ===" PYTHONPATH="$ALETHEIA_PP" python3 -B -m aletheia audit-check "$LL" --strict-ancestors --safety-scan --scripts latent_lattice_audit.py test_r5_latent_lattice.py PYTHONPATH="$ALETHEIA_PP" python3 -B -m aletheia audit-check "$SG" --strict-ancestors --safety-scan --scripts songe_distill_governance_audit.py test_songe_governance_r5.py  echo "=== 5. REPO UNITTEST REGRESSION CHECK ===" (cd "$REPO" && PYTHONPATH=src python3 -B -m unittest discover -s tests)
+> build · deepseek-v4.1-flash
+Let me capture exact, reproducible evidence for the defects I found.
+$ cd /tmp/opencode && python3 -I -B - <<'EOF'
+import sys, json, os, tempfile
+from fractions import Fraction
+from pathlib import Path
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s21a-dsgo')
+import conformal_coxeter_oracle as O
+import conformal_coxeter_audit as A
+
+print("=== D1 require_int hostile bounds ===")
+for lab, fn in [
+ ("lo=Fraction(10,1)", lambda: O.require_int(5,"v",lo=Fraction(10,1))),
+ ("hi=Fraction(1,1)", lambda: O.require_int(5,"v",hi=Fraction(1,1))),
+ ("lo='x'", lambda: O.require_int(5,"v",lo="x")),
+ ("lo=True (accepted)", lambda: O.require_int(5,"v",lo=True)),
+]:
+    try: print(lab,"-> RETURN",fn())
+    except O.ConformalError as e: print(lab,"-> ConformalError",e.code)
+    except BaseException as e: print(lab,"-> RAW",type(e).__name__,str(e))
+
+print("\n=== D2 best_conformal_shell_err_exact wrong-norm shells ===")
+y1=(Fraction(1),)+(Fraction(0),)*7
+print("m=1 shell norm^2=1 (should be 4), true min=0 at alpha=1 ->",
+      O.best_conformal_shell_err_exact(y1,[(Fraction(1),1)],{1:((1,)+(0,)*7,)}))
+y2=(Fraction(1),Fraction(1))+(Fraction(0),)*6
+print("m=2 shell norm^2=4 (should be 8), true min=0 at alpha=1/2 ->",
+      O.best_conformal_shell_err_exact(y2,[(Fraction(1,2),2)],{2:((2,)+(0,)*7,)}))
+
+print("\n=== D3 E5 continuous radial counterexample ===")
+y=(Fraction(3),Fraction(1),Fraction(1),Fraction(1,100),Fraction(0),Fraction(0),Fraction(0),Fraction(0))
+yn2=sum(c*c for c in y); c=(3,1,1,1,0,0,0,0); dot=sum(y[i]*c[i] for i in range(8))
+alpha=Fraction(dot,12); err=(yn2-dot*dot/12)/2
+print("y",y,"norm^2",yn2)
+print("c",c,"norm^2",12,"in shell3",c in O.enumerate_e8_had_shells_s2()[3])
+print("alpha*",alpha,"continuous normalized sq err",err,"float",float(err))
+print("cert 11/24",Fraction(11,24),float(Fraction(11,24)),"flat 9801/20000",Fraction(9801,20000),float(Fraction(9801,20000)))
+print("ratio flat/continuous",Fraction(9801,20000)/err,"= 12/11?",Fraction(9801,20000)/err==Fraction(12,11))
+q,ef=O.closest_e8_had_s2_exact(y); print("flat CVP",q,ef)
+
+print("\n=== D4 Z8 total error vs hardcoded bleed ===")
+z8q=tuple(int(x) for x in y)  # nearest integer coordinate-wise
+z8err=sum((y[i]-z8q[i])**2 for i in range(8))/2
+print("Z8 nearest",z8q,"normalized sq err",z8err,"=1/20000?",z8err==Fraction(1,20000))
+print("cert field z8_separable_bleed_err =",repr(O.build_certificate_payload()["five_ensemble_distortion_law"]["e5_bulk_steiner_obstruction"]["z8_separable_bleed_err"]))
+
+print("\n=== D5 report vs cert angular cells ===")
+cert=json.loads(Path('/home/shahid/.cache/aletheia-snaps/s21a-dsgo/conformal_coxeter_certificate.json').read_text())
+a=cert['payload']['s7_angular_coxeter_comparison']
+print("cert S1U2 k4n",a['e8_had_shell1_union_shell2']['sin2_by_direction']['k4_non_hamming_quad'])
+print("cert S1U2U3 k4n",a['e8_had_shell1_union_shell2_union_shell3']['sin2_by_direction']['k4_non_hamming_quad'])
+print("report says S1U2 7/16, S1U2U3 1/4 (lines 47-48)")
+
+print("\n=== D6 main non-str argv ===")
+for lab,args in [("oracle [1]",[1]),("oracle [None]",[None]),("audit [1]",[1])]:
+    fn=O.main if lab.startswith("oracle") else A.main
+    try: print(lab,"-> RETURN",fn(args))
+    except SystemExit as e: print(lab,"-> SystemExit",e.code)
+    except BaseException as e: print(lab,"-> RAW",type(e).__name__,str(e))
+
+print("\n=== D7 relative-path symlink-ancestor bypass ===")
+CERT=O.generate_certificate()
+with tempfile.TemporaryDirectory() as td:
+    base=Path(td); real=base/"real"; real.mkdir(); (real/"c.json").write_bytes(O.canonical_json_bytes(CERT)+b"\n")
+    link=base/"link"; link.symlink_to(real)
+    try: print("absolute link/c.json ->",A.verify_certificate_file(link/"c.json")["valid"])
+    except O.ConformalError as e: print("absolute link/c.json -> REJECT",e.code)
+    old=os.getcwd(); os.chdir(link)
+    try:
+        print("relative c.json from cwd=link ->",A.verify_certificate_file(Path("c.json"))["valid"])
+    finally: os.chdir(old)
+EOF
+=== D1 require_int hostile bounds ===
+lo=Fraction(10,1) -> RAW AttributeError 'Fraction' object has no attribute 'bit_length'
+hi=Fraction(1,1) -> RAW AttributeError 'Fraction' object has no attribute 'bit_length'
+lo='x' -> RAW TypeError '<' not supported between instances of 'int' and 'str'
+lo=True (accepted) -> RETURN 5
+
+=== D2 best_conformal_shell_err_exact wrong-norm shells ===
+m=1 shell norm^2=1 (should be 4), true min=0 at alpha=1 -> 1/2
+m=2 shell norm^2=4 (should be 8), true min=0 at alpha=1/2 -> 1
+
+=== D3 E5 continuous radial counterexample ===
+y (Fraction(3, 1), Fraction(1, 1), Fraction(1, 1), Fraction(1, 100), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1)) norm^2 110001/10000
+c (3, 1, 1, 1, 0, 0, 0, 0) norm^2 12 in shell3 True
+alpha* 367/400 continuous normalized sq err 35937/80000 float 0.4492125
+cert 11/24 11/24 0.4583333333333333 flat 9801/20000 9801/20000 0.49005
+ratio flat/continuous 12/11 = 12/11? True
+flat CVP (3, 1, 1, 1, 0, 0, 0, 0) 9801/20000
+
+=== D4 Z8 total error vs hardcoded bleed ===
+Z8 nearest (3, 1, 1, 0, 0, 0, 0, 0) normalized sq err 1/20000 =1/20000? True
+cert field z8_separable_bleed_err = '0'
+
+=== D5 report vs cert angular cells ===
+cert S1U2 k4n 7/32
+cert S1U2U3 k4n 7/32
+report says S1U2 7/16, S1U2U3 1/4 (lines 47-48)
+
+=== D6 main non-str argv ===
+oracle [1] -> RAW TypeError 'int' object is not subscriptable
+oracle [None] -> RAW TypeError sequence item 0: expected str instance, NoneType found
+audit [1] -> RAW TypeError 'int' object is not subscriptable
+
+=== D7 relative-path symlink-ancestor bypass ===
+absolute link/c.json -> REJECT SYMLINK_ANCESTOR_FORBIDDEN
+relative c.json from cwd=link -> True
+> build · deepseek-v4.1-flash
+$ ps -o pid,etime,time,pcpu,stat -p 1204873 2>/dev/null || true; wc -c /home/shahid/.local/share/opencode/shell/450939270750736a5fa9db6d1070805e11deb4c0/sh_205f6692d001P8kmdGTrUpS393.out 2>/dev/null || true
+PID     ELAPSED     TIME %CPU STAT
+1204873       12:17 00:00:26  3.5 R
+0 /home/shahid/.local/share/opencode/shell/450939270750736a5fa9db6d1070805e11deb4c0/sh_205f6692d001P8kmdGTrUpS393.out
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && python3 -I -B - <<'EOF'
+import sys; sys.path.insert(0,'.')
+import conformal_coxeter_audit as A, conformal_coxeter_oracle as O
+for lab,v in [("None",None),("True",True),("str",'x'),("IntSub",type('I',(int,),{})(1))]:
+    try: print(lab,"->",A.verify_certificate_file(v))
+    except O.ConformalError as e: print(lab,"-> ConformalError",e.code)
+    except BaseException as e: print(lab,"-> RAW",type(e).__name__,e)
+EOF
+None -> ConformalError INVALID_PATH_TYPE
+True -> ConformalError INVALID_PATH_TYPE
+str -> ConformalError INVALID_PATH_TYPE
+IntSub -> ConformalError INVALID_PATH_TYPE
+> build · deepseek-v4.1-flash
+$ python3 -B - <<'EOF'
+from fractions import Fraction
+import math
+r1=2*Fraction(9,2)*(Fraction(9,8)**19)   # m=1, j=19
+r2=Fraction(3)*(Fraction(9,8)**20)*math.sqrt(8)  # m=2, j=20
+print("m1 j19 radius",float(r1))
+print("m2 j20 radius",r2,float(r2))
+print("max ratio to 6sqrt2",float(r2)/(6*math.sqrt(2)))
+print("min outer ratio",9/(6*math.sqrt(2)))
+print("full span min 0.5 / 6",0.5/6,"max/6",float(r2)/6)
+EOF
+m1 j19 radius 84.3607507395936
+m2 j20 radius 89.47808837093204 89.47808837093204
+max ratio to 6sqrt2 10.5450938424492
+min outer ratio 1.0606601717798212
+full span min 0.5 / 6 0.08333333333333333 max/6 14.913014728488674
+> build · deepseek-v4.1-flash
+$ kill 1204873 1204870 2>/dev/null || true; sleep 1; ps -p 1204873 -o pid,stat,cmd 2>/dev/null || echo "fuzz stopped"
+PID STAT CMD
+fuzz stopped
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && timeout 120 python3 -I -B - <<'EOF'
+import sys, random, math
+from fractions import Fraction
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s21a-dsgo')
+import conformal_coxeter_oracle as O
+H8=O._H8_CODEWORDS
+def nearest_L(y):
+    best=None; bestx=None
+    for c in H8:
+        x=[]
+        for i in range(8):
+            q=(y[i]-c[i])/2
+            n=math.floor(q+Fraction(1,2))
+            x.append(c[i]+2*n)
+        d2=sum((y[i]-x[i])**2 for i in range(8))
+        if best is None or d2<best: best=d2; bestx=tuple(x)
+    return bestx,best/2
+random.seed(12345); bad=0
+for t in range(60):
+    den=random.choice([1,2,3,4,5,8])
+    y=tuple(Fraction(random.randint(-12,12),den) for _ in range(8))
+    q,e=O.closest_e8_had_s2_exact(y); qx,ex=nearest_L(y)
+    if e!=ex or sum((y[i]-q[i])**2 for i in range(8))/2!=ex:
+        bad+=1; print("MISMATCH",y,"code",q,e,"indep",qx,ex)
+print("CVP fuzz mismatches",bad,"/60")
+EOF
+echo "exit=$?"
+CVP fuzz mismatches 0 /60
+exit=0
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && timeout 180 python3 -I -B - <<'EOF'
+import sys, random
+from fractions import Fraction
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s21a-dsgo')
+import conformal_coxeter_oracle as O
+shells=O.enumerate_e8_had_shells_s2()
+def shell_min(y,specs):
+    yn2=sum(x*x for x in y); best=yn2/2
+    for a,m in specs:
+        md=max(sum(y[i]*c[i] for i in range(8)) for c in shells[m])
+        err=(yn2-2*a*md+a*a*4*m)/2
+        if err<best: best=err
+    return best
+specs=[(Fraction(1,4),1),(Fraction(3,2),2),(Fraction(2,3),3)]
+random.seed(7); bad=0
+for t in range(10):
+    den=random.choice([1,2,4])
+    y=tuple(Fraction(random.randint(-6,6),den) for _ in range(8))
+    a=O.best_conformal_shell_err_exact(y,specs,shells); b=shell_min(y,specs)
+    if a!=b: bad+=1; print("MISMATCH",y,a,b)
+print("shell min fuzz mismatches",bad,"/10")
+EOF
+echo "exit=$?"
+shell min fuzz mismatches 0 /10
+exit=0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && python3 -B - <<'EOF'
+import ast
+for f in ('conformal_coxeter_oracle.py','conformal_coxeter_audit.py','test_conformal_coxeter_r5.py'):
+    t=ast.parse(open(f).read())
+    floats=[n.lineno for n in ast.walk(t) if isinstance(n,ast.Constant) and isinstance(n.value,float)]
+    asserts=[n.lineno for n in ast.walk(t) if isinstance(n,ast.Assert)]
+    divs=[n.lineno for n in ast.walk(t) if isinstance(n,ast.BinOp) and isinstance(n.op,ast.Div)]
+    print(f,"float_literals",floats,"bare_asserts",asserts,"div_ops",divs)
+EOF
+conformal_coxeter_oracle.py float_literals [] bare_asserts [] div_ops [443, 519, 677, 442, 529, 667, 689, 692, 699, 760, 769]
+conformal_coxeter_audit.py float_literals [] bare_asserts [] div_ops []
+test_conformal_coxeter_r5.py float_literals [298] bare_asserts [] div_ops [339, 376, 378, 382, 387, 395, 401, 407, 413, 418, 390, 393, 439]
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && python3 -I -O -B conformal_coxeter_oracle.py --standalone --json | sha256sum && python3 -I -O -B conformal_coxeter_audit.py --check conformal_coxeter_certificate.json; echo "audit_o_exit=$?"; sha256sum conformal_coxeter_certificate.json
+cffb563ae593f300d9fe826421ad8a9f8db35ec9b0e8780c5223f0bdd5f4801d  -
+OK TRACK-S21A-AUDIT payload_sha256=554753670a3b3eb33270f5982a3b88c9e7ef7aacd7c561ad92d2f158c30f3f80 certificate_sha256=d8e733afe4a576d92d197a12288bcc21b07cb4131a02123a27429f82f5abc3e4
+audit_o_exit=0
+cffb563ae593f300d9fe826421ad8a9f8db35ec9b0e8780c5223f0bdd5f4801d  conformal_coxeter_certificate.json
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && python3 -I -B - <<'EOF'
+import sys; sys.path.insert(0,'.')
+import conformal_coxeter_oracle as O
+from fractions import Fraction
+shells=O.enumerate_e8_had_shells_s2()
+y=(Fraction(3),Fraction(1),Fraction(1),Fraction(1,100),Fraction(0),Fraction(0),Fraction(0),Fraction(0))
+print("oracle continuous m3 alpha=367/400:",
+      O.best_conformal_shell_err_exact(y,[(Fraction(367,400),3)],shells))
+print("oracle using only m3 continuous best (brute over shells):")
+print("min over spec alpha=367/400 =",O._best_conformal_shell_err_fast(y,[(Fraction(367,400),3)],shells))
+print("flat",O.closest_e8_had_s2_exact(y))
+EOF
+oracle continuous m3 alpha=367/400: 35937/80000
+oracle using only m3 continuous best (brute over shells):
+min over spec alpha=367/400 = 35937/80000
+flat ((3, 1, 1, 1, 0, 0, 0, 0), Fraction(9801, 20000))
+> build · deepseek-v4.1-flash
+$ python3 -B - <<'EOF'
+from fractions import Fraction
+vals={
+'y12':Fraction(1521,8192),
+'y20':Fraction(1218111749761,8796093022208),
+'y40':Fraction(785988455296836032112481,604462909807314587353088),
+'y16_16':Fraction(25781666329225,70368744177664)}
+for k,v in vals.items(): print(k,float(v))
+EOF
+y12 0.1856689453125
+y20 0.13848327282187256
+y40 1.3003088238240896
+y16_16 0.3663795145204318
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s21a-dsgo && sha256sum conformal_coxeter_certificate.json conformal_coxeter_oracle.py conformal_coxeter_audit.py test_conformal_coxeter_r5.py CONFORMAL_COXETER_REPORT.md && ls -la /tmp/opencode/*.out /tmp/opencode/*s21a*.py 2>/dev/null
+cffb563ae593f300d9fe826421ad8a9f8db35ec9b0e8780c5223f0bdd5f4801d  conformal_coxeter_certificate.json
+b13600542d316e5cf65e116d13d0790c113fb210c7f02a2435a94025810e3fde  conformal_coxeter_oracle.py
+b31d125147b130301acf787d37758acad44a6fec13304af14f88e8077243a2f3  conformal_coxeter_audit.py
+ddd22ec50edf82461e0f082a6701b8075681397b971625e264b96eda0f868076  test_conformal_coxeter_r5.py
+f1e1742f37cc2b07180eb6e089b821cd79de707d242f3fb713916799a53c6fa2  CONFORMAL_COXETER_REPORT.md
+-rw-r--r-- 1 shahid shahid 12221 Nov 22 19:06 /tmp/opencode/hostile.out
+-rw-r--r-- 1 shahid shahid 16579 Nov 22 19:06 /tmp/opencode/hostile_s21a.py
+-rw-r--r-- 1 shahid shahid  1642 Nov 22 19:09 /tmp/opencode/indep2.out
+-rw-r--r-- 1 shahid shahid  4688 Nov 22 19:08 /tmp/opencode/indep2_s21a.py
+-rw-r--r-- 1 shahid shahid  6909 Nov 22 18:51 /tmp/opencode/independent_s21a.py
+-rw-r--r-- 1 shahid shahid  2853 Nov 22 19:04 /tmp/opencode/indep.out
+> build · deepseek-v4.1-flash
+## Verdict
+
+**PARTIAL / FRAGILE** — the frozen certificate is cryptographically self-consistent and **every requested exact arithmetic claim independently reproduces**, but Zone-B hardening is not fully fail-closed, and one obstruction claim is overstated.
+
+- **Core mathematics: VERIFIED**
+- **Mandated commands: PASS**
+- **Zone-B hostile-input hardening: FRAGILE** (6 raw exceptions, 2 silent wrong answers, 1 symlink-policy bypass)
+- **No core certified number is FALSIFIED**
+
+No repo files were modified; all scratch work is under `/tmp/opencode`.
+
+---
+
+## 1. Mandated runs — all pass
+
+| Command | Result |
+|---|---|
+| `python3 -I -B test_conformal_coxeter_r5.py` | Ran 4 tests, **OK** |

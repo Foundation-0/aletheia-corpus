@@ -1,27 +1,27 @@
 # Foundation-0 / aletheia-corpus
 
-Lossless, secret-scrubbed archival corpus of the Aletheia v2.0.0 multi-agent research swarm (`Final Integrated Snapshot (20 Agents + Track S19a..S19d)`).
+Lossless, secret-scrubbed archival corpus of the Aletheia v2.0.0 multi-agent research swarm (`Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S22a + Living Docs)`).
 
-> **Visibility:** `INTERNAL` (`private: true`). All raw research logs, swarm messages, and transcripts are preserved verbatim except for deterministic `[REDACTED_SECRET:<kind>]` scrubbing of credential patterns to ensure GitHub Push Protection compliance.
+> **Visibility:** `INTERNAL` (`private: true`). All raw research logs, swarm messages, and transcripts are preserved verbatim except for deterministic `[REDACTED_SECRET:<kind>]` scrubbing of credential patterns to ensure GitHub Push Protection compliance. Unrelated private-org data and `private-publish/` workspaces are strictly excluded.
 
 ## Snapshot Summary
 
-- **Swarm Cutoff Seq:** `#1126` (`1126` board messages)
+- **Swarm Cutoff Seq:** `#1323` (`1323` board messages)
 - **Agents Archived:** `20` (`transcript.jsonl` + `transcript_full.jsonl` each)
-- **Compiled Corpus Files:** `2431` (`392.45 MiB` uncompressed, excluding root receipts/tooling)
-- **Max Single File Size:** `38.30 MiB` (`transcripts/verifier/transcript_full.jsonl`, strictly `< 95 MiB`)
-- **Secret Scrubbing:** `132` tokens/fixtures redacted across `12` files; **`0` live secrets remaining** (verified by independent post-scrub scan in `SECRET_SCRUB_RECEIPT.json`)
+- **Compiled Corpus Files:** `2666` (`466.67 MiB` uncompressed, excluding root receipts/tooling)
+- **Max Single File Size:** `41.83 MiB` (`transcripts/verifier/transcript_full.jsonl`, strictly `< 95 MiB`)
+- **Secret Scrubbing:** `136` tokens/fixtures redacted across `13` files; **`0` live secrets remaining** (verified by independent post-scrub scan in `SECRET_SCRUB_RECEIPT.json`)
 - **Torus-Knot Analysis Integrated:** `track-s19a-torus-activity-tomography, track-s19b-torus-content-weaving, track-s19c-zone-b-fuzzer, track-s19d-aletheia-v21-magnetic-field-upgrades`
 
 ## Directory Layout
 
 | Directory | Files | Uncompressed MiB | Contents |
 | --- | ---: | ---: | --- |
-| `swarm/` | `3` | `3.24` | Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq |
-| `transcripts/` | `40` | `299.32` | Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents |
-| `tasks/` | `159` | `5.33` | All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal` |
-| `expedition/` | `2048` | `54.34` | All authored expedition tracks (`track-s1..s18`), rounds, reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin |
-| `publish-branches-index/` | `161` | `29.73` | Exact `git diff <base>...HEAD` patches & commit metadata for every local PR branch in `publish/` |
+| `swarm/` | `3` | `3.87` | Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq |
+| `transcripts/` | `40` | `364.70` | Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents |
+| `tasks/` | `225` | `8.36` | All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal` |
+| `expedition/` | `2168` | `56.87` | All authored expedition tracks (`track-s15c..s18`, `track-s20a..s22a`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `cartography/`), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/` & private-org files) |
+| `publish-branches-index/` | `210` | `32.39` | Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes) |
 | `torus-knot-analysis/` | `20` | `0.49` | Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`) |
 
 ## Verification & Reproducibility

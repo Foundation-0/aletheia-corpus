@@ -76,7 +76,7 @@ index ea8d122..081e67c 100644
 +  "type": "object"
 +}
 diff --git a/src/warp_modeld/cerebras_client.py b/src/warp_modeld/cerebras_client.py
-index b5c922d..7b01fee 100644
+index b5c922d..6042d94 100644
 --- a/src/warp_modeld/cerebras_client.py
 +++ b/src/warp_modeld/cerebras_client.py
 @@ -24,10 +24,10 @@ endpoint id. Pass it with ``CEREBRAS_MODEL_ID``. Whether shared inference
@@ -171,7 +171,16 @@ index b5c922d..7b01fee 100644
  
  @dataclass(frozen=True)
  class ComparisonVerdict:
-@@ -210,33 +244,69 @@ def _is_int(value: Any) -> bool:
+@@ -181,6 +215,8 @@ def _describe_value(value: Any) -> str:
+         return "int with %d bits" % value.bit_length()
+     if type(value) is str and len(value) > 100:
+         return "str of %d characters" % len(value)
++    if type(value) not in (int, float, str, bool, type(None)):
++        return "<%s>" % type(value).__name__
+     return repr(value)
+ 
+ 
+@@ -210,33 +246,69 @@ def _is_int(value: Any) -> bool:
  
  
  def validate_candidate(payload: Any) -> CandidateConfig:
@@ -180,11 +189,11 @@ index b5c922d..7b01fee 100644
      if not isinstance(payload, dict):
          raise CerebrasSchemaError(f"candidate must be an object, got {type(payload).__name__}")
 -    if set(payload.keys()) != {"target_layer", "strength", "rank", "quantization"}:
-+    if set(payload.keys()) != CANDIDATE_SCHEMA_KEYS:
++    if any(type(k) is not str for k in payload.keys()) or set(payload.keys()) != CANDIDATE_SCHEMA_KEYS:
          raise CerebrasSchemaError(
 -            f"candidate keys must be exactly target_layer, strength, rank, quantization, got {sorted(payload.keys())}"
 +            "candidate keys must be exactly target_layer, target_tensor, eta, lambda, "
-+            f"rank, lora_scale, quantization, got {sorted(str(k) for k in payload.keys())}"
++            f"rank, lora_scale, quantization, got {sorted(_describe_value(k) for k in payload.keys())}"
          )
 -    if payload["target_layer"] != PINNED_TARGET_LAYER:
 +    target_layer = payload["target_layer"]
@@ -329,7 +338,7 @@ index b882949..b377422 100644
          "measurements": {"task_exact": 0.64, "retention_iid": 0.79, "retention_shifted": 0.70},
          "rounds_used": 1,
 diff --git a/src/warp_modeld/experiment.py b/src/warp_modeld/experiment.py
-index 6ad93c9..30f4517 100644
+index 6ad93c9..cdf77af 100644
 --- a/src/warp_modeld/experiment.py
 +++ b/src/warp_modeld/experiment.py
 @@ -68,7 +68,7 @@ from .errors import (
@@ -341,7 +350,7 @@ index 6ad93c9..30f4517 100644
  
  __all__ = [
      "BaselineCheck",
-@@ -570,12 +570,31 @@ class Runtime(Protocol):
+@@ -570,12 +570,37 @@ class Runtime(Protocol):
          ...
  
  
@@ -352,8 +361,14 @@ index 6ad93c9..30f4517 100644
 +    out: list[str] = []
 +    seen: set[str] = set()
 +    for bank in banks:
-+        if type(bank) is not str or bank not in VALID_STATE_BANK_SET:
-+            raise StateFlushError(f"{name} contains unknown state bank: {bank!r}")
++        if type(bank) is not str:
++            raise StateFlushError(
++                f"{name} contains non-string state bank: <{type(bank).__name__}>"
++            )
++        if bank not in VALID_STATE_BANK_SET:
++            raise StateFlushError(
++                f"{name} contains unknown state bank: {bank[:64]!r}"
++            )
 +        if bank in seen:
 +            raise StateFlushError(f"{name} contains duplicate state bank: {bank!r}")
 +        seen.add(bank)
@@ -373,7 +388,7 @@ index 6ad93c9..30f4517 100644
  
  
  class Lifecycle(Protocol):
-@@ -588,12 +607,23 @@ class WarpModeldLifecycle:
+@@ -588,12 +613,23 @@ class WarpModeldLifecycle:
      """Lifecycle adapter over a real ``WarpModeld`` instance.
  
      Delegates rollback to ``WarpModeld.rollback``, which zeroes LoRA
@@ -398,7 +413,7 @@ index 6ad93c9..30f4517 100644
      def rollback(self, reason: str) -> LifecycleRollback:
          result = self._warp.rollback(reason=reason)
          banks: set[str] = set()
-@@ -602,6 +632,7 @@ class WarpModeldLifecycle:
+@@ -602,6 +638,7 @@ class WarpModeldLifecycle:
          return LifecycleRollback(
              banks_flushed=tuple(sorted(banks)),
              slots_flushed=tuple(result.slots_flushed),
@@ -406,7 +421,7 @@ index 6ad93c9..30f4517 100644
          )
  
  
-@@ -1036,6 +1067,7 @@ class RollbackReport:
+@@ -1036,6 +1073,7 @@ class RollbackReport:
      slots_flushed: tuple[int, ...]
      baseline: BaselineCheck
      verified: bool
@@ -414,7 +429,7 @@ index 6ad93c9..30f4517 100644
  
  
  def build_receipt(
-@@ -1122,12 +1154,40 @@ class ExperimentController:
+@@ -1122,11 +1160,50 @@ class ExperimentController:
      lifecycle: Lifecycle
      receipts: ReceiptLog
      environment: Mapping[str, Any] = field(default_factory=dict)
@@ -424,18 +439,29 @@ index 6ad93c9..30f4517 100644
      _bound_compile: CompileResult | None = field(default=None, init=False, repr=False)
      _deploy_ms: float = field(default=0.0, init=False, repr=False)
      _evaluate_ms: float = field(default=0.0, init=False, repr=False)
- 
++    _pinned_required_state_banks: tuple[str, ...] | None = field(
++        default=None, init=False, repr=False
++    )
++
 +    def __post_init__(self) -> None:
 +        if self.required_state_banks is not None:
-+            self.required_state_banks = _validate_required_state_banks(
++            validated = _validate_required_state_banks(
 +                self.required_state_banks, name="required_state_banks"
 +            )
++            self.required_state_banks = validated
++            self._pinned_required_state_banks = validated
 +
 +    def _resolve_required_state_banks(self, rolled: LifecycleRollback) -> tuple[str, ...]:
 +        """Resolve required state banks fail-closed without allowing silent downgrade."""
 +        sources: list[tuple[str, ...]] = []
++        if self._pinned_required_state_banks is not None:
++            sources.append(self._pinned_required_state_banks)
 +        if self.required_state_banks is not None:
-+            sources.append(tuple(self.required_state_banks))
++            sources.append(
++                _validate_required_state_banks(
++                    self.required_state_banks, name="required_state_banks"
++                )
++            )
 +        lc_fn = getattr(self.lifecycle, "required_state_banks", None)
 +        if callable(lc_fn):
 +            lc_banks = lc_fn()
@@ -451,11 +477,10 @@ index 6ad93c9..30f4517 100644
 +            return ALL_STATE_BANKS
 +        required_set = {bank for group in sources for bank in group}
 +        return tuple(bank for bank in ALL_STATE_BANKS if bank in required_set)
-+
+ 
      def propose(
          self, raw: Mapping[str, Any], *, candidate_id: str | None = None
-     ) -> Candidate:
-@@ -1258,9 +1318,11 @@ class ExperimentController:
+@@ -1258,9 +1335,11 @@ class ExperimentController:
          return measurements
  
      def rollback(self, reason: str = "experiment_rollback") -> RollbackReport:
@@ -469,7 +494,7 @@ index 6ad93c9..30f4517 100644
          baseline is then verified by comparing restored logits with the
          pinned baseline: any nonzero difference fails verification.
          """
-@@ -1277,12 +1339,24 @@ class ExperimentController:
+@@ -1277,12 +1356,42 @@ class ExperimentController:
                  requested_reason=reason,
              )
              raise
@@ -484,7 +509,25 @@ index 6ad93c9..30f4517 100644
 +                required_banks=list(expected_banks),
 +            )
 +            raise StateFlushError("lifecycle rollback returned malformed banks_flushed")
-+        flushed_banks = tuple(rolled.banks_flushed)
++        flushed_list: list[str] = []
++        seen_flushed: set[str] = set()
++        for bank in rolled.banks_flushed:
++            if (
++                type(bank) is not str
++                or bank not in VALID_STATE_BANK_SET
++                or bank in seen_flushed
++            ):
++                self.receipts.append(
++                    "rollback_failed",
++                    reason="lifecycle rollback returned malformed banks_flushed",
++                    required_banks=list(expected_banks),
++                )
++                raise StateFlushError(
++                    "lifecycle rollback returned malformed banks_flushed"
++                )
++            seen_flushed.add(bank)
++            flushed_list.append(bank)
++        flushed_banks = tuple(flushed_list)
 +        missing = [bank for bank in expected_banks if bank not in flushed_banks]
          if missing:
              self.receipts.append(
@@ -496,7 +539,7 @@ index 6ad93c9..30f4517 100644
              )
              raise StateFlushError(
                  f"rollback state flush missed banks: {', '.join(missing)}"
-@@ -1294,15 +1368,17 @@ class ExperimentController:
+@@ -1294,15 +1403,17 @@ class ExperimentController:
              and baseline.sequences == FROZEN_ROLLBACK_SEQUENCES
          )
          report = RollbackReport(
@@ -569,10 +612,10 @@ index a9925e0..d9095ab 100644
      "malformed_json": "{not json",
 diff --git a/tests/test_a2_a8_fixes.py b/tests/test_a2_a8_fixes.py
 new file mode 100644
-index 0000000..7a30f32
+index 0000000..4d8da5d
 --- /dev/null
 +++ b/tests/test_a2_a8_fixes.py
-@@ -0,0 +1,507 @@
+@@ -0,0 +1,578 @@
 +"""Assertion-free R5 regression tests for P0 operational blockers A2 and A8.
 +
 +Covers:
@@ -790,6 +833,9 @@ index 0000000..7a30f32
 +        )
 +
 +    def test_01_validate_required_state_banks_guards(self) -> None:
++        class _EvilStr(str):
++            pass
++
 +        self.assertEqual(
 +            _validate_required_state_banks((STATE_BANK_KV,), name="test"),
 +            (STATE_BANK_KV,),
@@ -798,19 +844,27 @@ index 0000000..7a30f32
 +            _validate_required_state_banks([STATE_BANK_KV, STATE_BANK_SSM], name="test"),
 +            (STATE_BANK_KV, STATE_BANK_SSM),
 +        )
-+        for bad, rx in (
-+            ("kv_cache", "sequence of state bank names"),
-+            (b"kv_cache", "sequence of state bank names"),
-+            (123, "sequence of state bank names"),
-+            ((), "must include"),
-+            ((STATE_BANK_SSM,), "must include"),
-+            ((123,), "unknown state bank"),
-+            ((STATE_BANK_KV, "bogus"), "unknown state bank"),
-+            ((STATE_BANK_KV, STATE_BANK_KV), "duplicate state bank"),
++        for idx, (bad, rx) in enumerate(
++            (
++                ("kv_cache", "sequence of state bank names"),
++                (b"kv_cache", "sequence of state bank names"),
++                (123, "sequence of state bank names"),
++                ((), "must include"),
++                ((STATE_BANK_SSM,), "must include"),
++                ((123,), "non-string state bank"),
++                ((True,), "non-string state bank"),
++                ((10**5000,), "non-string state bank"),
++                (((10**5000,),), "non-string state bank"),
++                ((_EvilStr(STATE_BANK_KV),), "non-string state bank"),
++                ((STATE_BANK_KV, "bogus"), "unknown state bank"),
++                ((STATE_BANK_KV, "x" * 200), "unknown state bank"),
++                ((STATE_BANK_KV, STATE_BANK_KV), "duplicate state bank"),
++            )
 +        ):
-+            with self.subTest(bad=bad):
-+                with self.assertRaisesRegex(StateFlushError, rx):
++            with self.subTest(idx=idx, bad_type=type(bad).__name__):
++                with self.assertRaisesRegex(StateFlushError, rx) as ctx:
 +                    _validate_required_state_banks(bad, name="banks")
++                self.assertLess(len(str(ctx.exception)), 500)
 +
 +    def test_02_kv_only_warp_lifecycle_rollback_unblocked(self) -> None:
 +        with tempfile.TemporaryDirectory(prefix="a2_kv_") as td:
@@ -927,8 +981,43 @@ index 0000000..7a30f32
 +            )
 +            self.assertEqual(ctl_lc_none.rollback().required_banks, (STATE_BANK_KV,))
 +
-+            # Malformed banks_flushed (string/bytes/non-sequence) fails closed with receipt.
-+            for idx, bad_flushed in enumerate(("kv_cache", b"kv_cache", None)):
++            # Post-init mutation of controller.required_state_banks must fail closed (never fail open or downgrade).
++            for idx, bad_mut in enumerate((("bogus",), (), (10**5000,), "kv_cache")):
++                ctl_mut = self._make_controller(
++                    tdp / f"post_mut_{idx}",
++                    _CustomLifecycle(flushed=(STATE_BANK_KV,)),
++                )
++                ctl_mut.required_state_banks = bad_mut  # type: ignore[assignment]
++                with self.assertRaises(StateFlushError):
++                    ctl_mut.rollback()
++            ctl_post_down = self._make_controller(
++                tdp / "post_down",
++                _CustomLifecycle(flushed=(STATE_BANK_KV,)),
++                required_state_banks=(STATE_BANK_KV, STATE_BANK_SSM),
++            )
++            ctl_post_down.required_state_banks = (STATE_BANK_KV,)
++            with self.assertRaisesRegex(StateFlushError, "ssm_recurrent"):
++                ctl_post_down.rollback()
++
++            # Malformed banks_flushed (non-sequence, non-str/bool/subclass, huge int, unknown, duplicate) fails closed with receipt.
++            class _EvilBankStr(str):
++                pass
++
++            for idx, bad_flushed in enumerate(
++                (
++                    "",
++                    b"",
++                    "kv_cache",
++                    b"kv_cache",
++                    None,
++                    (STATE_BANK_KV, STATE_BANK_KV),
++                    (STATE_BANK_KV, True),
++                    (*ALL_STATE_BANKS, True),
++                    (STATE_BANK_KV, 10**5000),
++                    (STATE_BANK_KV, "bogus_bank"),
++                    (_EvilBankStr(STATE_BANK_KV),),
++                )
++            ):
 +                sub = tdp / f"mal_{idx}"
 +                ctl_mal = self._make_controller(
 +                    sub,
@@ -998,19 +1087,43 @@ index 0000000..7a30f32
 +        # Stale provisional payload rejected.
 +        with self.assertRaisesRegex(CerebrasSchemaError, "candidate keys"):
 +            validate_candidate({"target_layer": "last", "strength": 0.5, "rank": 16, "quantization": "q8_0"})
-+        # Mixed non-string key dict must not crash with TypeError during sorted().
-+        with self.assertRaisesRegex(CerebrasSchemaError, "candidate keys"):
-+            validate_candidate({1: "bad", "target_layer": 31})
++        # Mixed non-string, str-subclass, & huge-int / compound key dicts must fail closed cleanly.
++        class _EvilKeyStr(str):
++            pass
++
++        evil_key_payload = dict(base)
++        evil_key_payload[_EvilKeyStr("target_layer")] = evil_key_payload.pop("target_layer")
++        for bad_key_payload, expect_frag in (
++            ({1: "bad", "target_layer": 31}, "1"),
++            ({**base, 10**5000: 2}, "int with"),
++            ({**base, (10**5000,): 2}, "<tuple>"),
++            (evil_key_payload, "<_EvilKeyStr>"),
++        ):
++            with self.assertRaisesRegex(CerebrasSchemaError, "candidate keys") as ctx:
++                validate_candidate(bad_key_payload)
++            self.assertIn(expect_frag, str(ctx.exception))
++            self.assertLess(len(str(ctx.exception)), 500)
++        # Primitive repr preserved for ordinary scalar failures while compound huge ints stay safe.
++        with self.assertRaisesRegex(CerebrasSchemaError, "16") as ctx_rank:
++            validate_candidate({**base, "rank": 16})
++        self.assertNotIn("<int>", str(ctx_rank.exception))
++        with self.assertRaisesRegex(CerebrasSchemaError, "<list>") as ctx_list:
++            validate_candidate({**base, "target_layer": [10**5000]})
++        self.assertLess(len(str(ctx_list.exception)), 500)
 +        # Raw LoRA override key rejected.
 +        with self.assertRaisesRegex(CerebrasSchemaError, "candidate keys"):
 +            validate_candidate({**base, "lora_path": "/dev/null"})
-+        # Per-field negative controls (bool, non-finite, oversized int, wrong type/range).
++        # Per-field negative controls (bool, str subclass, non-finite, oversized int, wrong type/range).
++        class _EvilFieldStr(str):
++            pass
++
 +        bad_cases = [
 +            ("target_layer", "last", "target_layer"),
 +            ("target_layer", 30, "target_layer"),
 +            ("target_layer", True, "target_layer"),
 +            ("target_layer", 10**10000, "target_layer"),
 +            ("target_tensor", "ffn_down", "target_tensor"),
++            ("target_tensor", _EvilFieldStr("ffn_up"), "target_tensor"),
 +            ("target_tensor", 31, "target_tensor"),
 +            ("eta", 0.001999, "eta"),
 +            ("eta", 0.020001, "eta"),
@@ -1034,6 +1147,7 @@ index 0000000..7a30f32
 +            ("lora_scale", 10**10000, "lora_scale"),
 +            ("quantization", "q8_0", "quantization"),
 +            ("quantization", "q4_0", "quantization"),
++            ("quantization", _EvilFieldStr("bf16"), "quantization"),
 +            ("quantization", 16, "quantization"),
 +        ]
 +        for idx, (field, bad_val, rx) in enumerate(bad_cases):

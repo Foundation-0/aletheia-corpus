@@ -1,0 +1,666 @@
+diff --git a/tests/test_verify_O_safety.py b/tests/test_verify_O_safety.py
+new file mode 100644
+index 0000000..bc45269
+--- /dev/null
++++ b/tests/test_verify_O_safety.py
+@@ -0,0 +1,166 @@
++#!/usr/bin/env python3
++"""Regression tests proving verify.py fails closed under python3 -O."""
++
++from __future__ import annotations
++
++import json
++import re
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from unittest import mock
++
++ROOT = Path(__file__).resolve().parent.parent
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++import verify
++
++
++def _copy_repo(dst: Path) -> Path:
++    work = dst / "repo"
++    shutil.copytree(ROOT, work, ignore=shutil.ignore_patterns(".git", "__pycache__"))
++    return work
++
++
++class VerifyOptimizedModeTests(unittest.TestCase):
++    def test_clean_tree_passes_all_isolated_modes(self) -> None:
++        for flags in (["-I", "-B"], ["-I", "-O", "-B"], ["-I", "-B", "-W", "error"], ["-I", "-O", "-B", "-W", "error"]):
++            proc = subprocess.run(
++                [sys.executable, *flags, "verify.py"],
++                cwd=ROOT,
++                text=True,
++                capture_output=True,
++                check=False,
++            )
++            self.assertEqual(proc.returncode, 0, msg=f"flags={flags} stderr={proc.stderr}")
++            self.assertIn("[PASS]", proc.stdout)
++            self.assertIn("(5/5 controls): OK", proc.stdout)
++
++    def test_clean_write_is_idempotent_and_drift_is_rejected(self) -> None:
++        with tempfile.TemporaryDirectory() as td:
++            work = _copy_repo(Path(td))
++            cert_json = work / "results" / "certificate.json"
++            original_cert_bytes = cert_json.read_bytes()
++
++            proc_w = subprocess.run(
++                [sys.executable, "-I", "-O", "-B", "-W", "error", "verify.py", "--write"],
++                cwd=work,
++                text=True,
++                capture_output=True,
++                check=False,
++            )
++            self.assertEqual(proc_w.returncode, 0, msg=proc_w.stderr)
++            self.assertEqual(cert_json.read_bytes(), original_cert_bytes)
++
++            tampered = json.loads(original_cert_bytes.decode("utf-8"))
++            tampered["telemetry_power_margin_at_4ms_x"] = 999.0
++            cert_json.write_text(json.dumps(tampered, indent=2, sort_keys=True) + "\n", encoding="utf-8")
++
++            proc_d = subprocess.run(
++                [sys.executable, "-I", "-O", "-B", "verify.py"],
++                cwd=work,
++                text=True,
++                capture_output=True,
++                check=False,
++            )
++            self.assertEqual(proc_d.returncode, 1)
++            self.assertIn("mismatch", proc_d.stderr)
++
++    def test_low_power_and_first_law_tampering_fail_closed_under_standard_and_O_write(self) -> None:
++        """Tampering k_em=0.05 (low power) or k_em=15.0 (First-Law violation >20%) must fail closed."""
++        cases = [
++            ("low_power_k_em_0.05", r"\bk_em\s*=\s*1\.85\b", "k_em = 0.05", "hybrid harvested power"),
++            ("first_law_k_em_15.0", r"\bk_em\s*=\s*1\.85\b", "k_em = 15.0", "exceeds 20% of fluid loss"),
++        ]
++        for label, pattern, repl, expected_msg in cases:
++            for mode in ([], ["-O"]):
++                with self.subTest(case=label, mode=mode), tempfile.TemporaryDirectory() as td:
++                    work = _copy_repo(Path(td))
++                    verify_py = work / "verify.py"
++                    cert_json = work / "results" / "certificate.json"
++                    original_cert_bytes = cert_json.read_bytes()
++
++                    src = verify_py.read_text(encoding="utf-8")
++                    patched, n_sub = re.subn(pattern, repl, src, count=1)
++                    self.assertEqual(n_sub, 1, msg=f"pattern {pattern!r} not found")
++                    verify_py.write_text(patched, encoding="utf-8")
++
++                    for extra_args in ([], ["--write"], []):
++                        proc = subprocess.run(
++                            [sys.executable, "-I", *mode, "-B", "verify.py", *extra_args],
++                            cwd=work,
++                            text=True,
++                            capture_output=True,
++                            check=False,
++                        )
++                        self.assertNotEqual(
++                            proc.returncode,
++                            0,
++                            msg=f"case={label} mode={mode} args={extra_args} unexpectedly passed: {proc.stdout}",
++                        )
++                        self.assertIn("CheckFailure", proc.stderr)
++                        self.assertIn(expected_msg, proc.stderr)
++
++                    self.assertEqual(cert_json.read_bytes(), original_cert_bytes)
++
++    def test_all_guards_and_strict_boundaries_fail_closed_in_process(self) -> None:
++        """Exercise every require() guard and exact strict-inequality boundary directly."""
++        with self.assertRaises(verify.CheckFailure):
++            verify.require(False, "direct require failure")
++
++        # Hybrid 1.8 m/s power floor: exact boundary == 0.08 mW must fail strict '>'
++        orig_eval = verify.evaluate_venturi_collar
++        def _low_hybrid_boundary(d, b, ang, u, hybrid_em_coil=True, num_reeds=6):
++            res = orig_eval(d, b, ang, u, hybrid_em_coil=hybrid_em_coil, num_reeds=num_reeds)
++            if hybrid_em_coil and u == 1.8:
++                res["P_total_harvested_mW"] = 0.08
++            return res
++
++        with mock.patch.object(verify, "evaluate_venturi_collar", side_effect=_low_hybrid_boundary):
++            with self.assertRaises(verify.CheckFailure) as ctx:
++                verify.run_verification()
++            self.assertIn("hybrid harvested power", str(ctx.exception))
++
++        # Piezo-only 4.0 m/s ceiling: exact boundary == 0.08 mW must fail strict '<'
++        def _piezo_boundary(d, b, ang, u, hybrid_em_coil=True, num_reeds=6):
++            res = orig_eval(d, b, ang, u, hybrid_em_coil=hybrid_em_coil, num_reeds=num_reeds)
++            if not hybrid_em_coil and u == 4.0:
++                res["P_total_harvested_mW"] = 0.08
++            return res
++
++        with mock.patch.object(verify, "evaluate_venturi_collar", side_effect=_piezo_boundary):
++            with self.assertRaises(verify.CheckFailure) as ctx:
++                verify.run_verification()
++            self.assertIn("piezo-only harvested power", str(ctx.exception))
++
++        # Pressure drop ceiling at 4.0 m/s: exact boundary == 6.0 Pa must fail strict '<'
++        def _dp_boundary(d, b, ang, u, hybrid_em_coil=True, num_reeds=6):
++            res = orig_eval(d, b, ang, u, hybrid_em_coil=hybrid_em_coil, num_reeds=num_reeds)
++            if hybrid_em_coil and ang == 7.0 and u == 4.0:
++                res["dP_total_Pa"] = 6.0
++            return res
++
++        with mock.patch.object(verify, "evaluate_venturi_collar", side_effect=_dp_boundary):
++            with self.assertRaises(verify.CheckFailure) as ctx:
++                verify.run_verification()
++            self.assertIn("total pressure drop", str(ctx.exception))
++
++        # Must-fail controls guard: failing any control (e.g. reed strain >= 0.25%) must fail closed
++        def _strain_control_fail(d, b, ang, u, hybrid_em_coil=True, num_reeds=6):
++            res = orig_eval(d, b, ang, u, hybrid_em_coil=hybrid_em_coil, num_reeds=num_reeds)
++            if hybrid_em_coil and u == 6.0:
++                res["peak_cfrp_strain_pct"] = 0.30
++            return res
++
++        with mock.patch.object(verify, "evaluate_venturi_collar", side_effect=_strain_control_fail):
++            with self.assertRaises(verify.CheckFailure) as ctx:
++                verify.run_verification()
++            self.assertIn("reed_exceeds_m55j_0.8pct_ultimate_strain_at_6ms", str(ctx.exception))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_verify_nan_zoneb.py b/tests/test_verify_nan_zoneb.py
+new file mode 100644
+index 0000000..57656c9
+--- /dev/null
++++ b/tests/test_verify_nan_zoneb.py
+@@ -0,0 +1,294 @@
++#!/usr/bin/env python3
++"""
++R5 + Zone-B + NaN-swallowing + -O safety regression suite for venturi-collars/verify.py.
++
++Pure Python 3 stdlib. Zero bare assert statements (bit-identical across -I -B, -I -O -B, -I -B -W error).
++"""
++from __future__ import annotations
++
++import contextlib
++import io
++import os
++import re
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from unittest import mock
++
++ROOT = Path(__file__).resolve().parent.parent
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++import verify  # noqa: E402
++
++
++def _req(cond: bool, msg: str) -> None:
++    if not cond:
++        raise AssertionError(msg)
++
++
++def _run_main_inproc(cert_path: Path, argv: list[str]) -> tuple[int, str, str]:
++    out_buf, err_buf = io.StringIO(), io.StringIO()
++    with (
++        mock.patch.object(verify, "CERT_PATH", cert_path),
++        mock.patch.object(sys, "argv", ["verify.py", *argv]),
++        contextlib.redirect_stdout(out_buf),
++        contextlib.redirect_stderr(err_buf),
++    ):
++        rc = verify.main()
++    return rc, out_buf.getvalue(), err_buf.getvalue()
++
++
++class VenturiHardeningTests(unittest.TestCase):
++    def test_01_three_mode_isolated_parity_and_idempotent_write(self) -> None:
++        outputs: list[str] = []
++        for flags in (["-I", "-B"], ["-I", "-O", "-B"], ["-I", "-B", "-W", "error"]):
++            proc = subprocess.run(
++                [sys.executable, *flags, "verify.py"],
++                cwd=ROOT,
++                text=True,
++                capture_output=True,
++                check=False,
++            )
++            _req(proc.returncode == 0, f"flags={flags} rc={proc.returncode} stderr={proc.stderr}")
++            _req("(5/5 controls): OK" in proc.stdout, f"unexpected stdout: {proc.stdout!r}")
++            outputs.append(proc.stdout)
++        _req(outputs[0] == outputs[1] == outputs[2], "stdout differed across isolated R4 modes")
++
++        orig = verify.CERT_PATH.read_bytes()
++        with tempfile.TemporaryDirectory() as td:
++            cert_path = Path(td) / "results" / "certificate.json"
++            rc, out, err = _run_main_inproc(cert_path, ["--write"])
++            _req(rc == 0 and "(5/5 controls): OK" in out, f"--write failed: rc={rc} out={out} err={err}")
++            _req(cert_path.read_bytes() == orig, "--write drifted from committed canonical bytes")
++            # Re-writing over existing regular file stays idempotent
++            rc2, _out2, err2 = _run_main_inproc(cert_path, ["--write"])
++            _req(rc2 == 0 and cert_path.read_bytes() == orig, f"2nd --write failed: {rc2} {err2}")
++
++    def test_02_nan_inf_and_invalid_domain_inputs_fail_closed(self) -> None:
++        # Live S21c witness: U_duct_m_s=nan used to produce P_total_harvested_mW=0.9244 under -O!
++        bad_calls = [
++            ("U_duct_nan", (0.20, 0.64, 7.0, float("nan"), True, 6)),
++            ("U_duct_inf", (0.20, 0.64, 7.0, float("inf"), True, 6)),
++            ("U_duct_neg", (0.20, 0.64, 7.0, -1.0, True, 6)),
++            ("U_duct_bool", (0.20, 0.64, 7.0, True, True, 6)),
++            ("diam_zero", (0.0, 0.64, 7.0, 4.0, True, 6)),
++            ("diam_nan", (float("nan"), 0.64, 7.0, 4.0, True, 6)),
++            ("beta_zero", (0.20, 0.0, 7.0, 4.0, True, 6)),
++            ("beta_above_1", (0.20, 1.05, 7.0, 4.0, True, 6)),
++            ("angle_neg", (0.20, 0.64, -0.5, 4.0, True, 6)),
++            ("hybrid_int", (0.20, 0.64, 7.0, 4.0, 1, 6)),
++            ("reeds_zero", (0.20, 0.64, 7.0, 4.0, True, 0)),
++            ("reeds_bool", (0.20, 0.64, 7.0, 4.0, True, True)),
++        ]
++        for label, args in bad_calls:
++            try:
++                verify.evaluate_venturi_collar(*args)
++            except verify.CheckFailure:
++                pass
++            else:
++                raise AssertionError(f"{label} was not rejected by evaluate_venturi_collar")
++
++        # Direct strict_finite_min must never swallow NaN in either argument
++        _req(verify.strict_finite_min(0.0040, 0.0010, "tip") == 0.0010, "strict_finite_min lower branch wrong")
++        _req(verify.strict_finite_min(0.0040, 0.0090, "tip") == 0.0040, "strict_finite_min bound branch wrong")
++        _req(verify.strict_finite_min(0.0040, 0.0040, "tip") == 0.0040, "strict_finite_min equal branch wrong")
++        for b_args in ((0.0040, float("nan")), (float("nan"), 0.0010), (0.0040, float("inf")), (0.0040, True)):
++            try:
++                verify.strict_finite_min(b_args[0], b_args[1], "tip")
++            except verify.CheckFailure:
++                pass
++            else:
++                raise AssertionError(f"strict_finite_min({b_args!r}) failed to reject")
++
++        # Boundary acceptance checks: U_duct=0.0, angle=0.0, beta=1.0, num_reeds=1
++        zero_flow = verify.evaluate_venturi_collar(0.20, 1.0, 0.0, 0.0, hybrid_em_coil=False, num_reeds=1)
++        _req(zero_flow["P_total_harvested_mW"] == 0.0, f"zero-flow output unexpected: {zero_flow}")
++
++    def test_03_zoneb_certificate_bypasses_and_crashes_rejected_cleanly(self) -> None:
++        orig_bytes = verify.CERT_PATH.read_bytes()
++        orig_text = orig_bytes.decode("utf-8")
++
++        byte_mutations = {
++            "ZB03_5000_digit_int": orig_text.replace('"diam_mm": 200', '"diam_mm": ' + ("9" * 5000)),
++            "ZB06_bool_as_int": orig_text.replace('"rejected": true', '"rejected": 1', 1),
++            "ZB07_duplicate_key": orig_text.replace(
++                '"certificate_version": "1.0.0",',
++                '"certificate_version": "0.0.0",\n  "certificate_version": "1.0.0",',
++                1,
++            ),
++            "ZB08_int_as_float": orig_text.replace('"reeds": 6', '"reeds": 6.0', 1),
++            "ZB10_crlf": orig_text.replace("\n", "\r\n"),
++            "ZB16_truncated": orig_text[:40],
++            "value_tamper": orig_text.replace('"telemetry_power_margin_at_4ms_x": 11.55', '"telemetry_power_margin_at_4ms_x": 999.0', 1),
++        }
++        with tempfile.TemporaryDirectory() as td:
++            base = Path(td)
++            res_dir = base / "results"
++            res_dir.mkdir()
++            cert_path = res_dir / "certificate.json"
++
++            for label, bad_text in byte_mutations.items():
++                cert_path.write_bytes(bad_text.encode("utf-8"))
++                rc, _out, err = _run_main_inproc(cert_path, [])
++                _req(rc == 1 and "mismatch" in err, f"{label}: rc={rc} err={err}")
++
++            # ZB16 invalid UTF-8 bytes
++            cert_path.write_bytes(b"\xff\xfe\x00invalid")
++            rc, _out, err = _run_main_inproc(cert_path, [])
++            _req(rc == 1 and "mismatch" in err, f"invalid UTF-8: rc={rc} err={err}")
++
++            # Exact size cap boundary (MAX_CERT_BYTES accepted, MAX_CERT_BYTES + 1 rejected)
++            cert_path.write_bytes(orig_bytes)
++            with mock.patch.object(verify, "MAX_CERT_BYTES", len(orig_bytes)):
++                verify.verify_canonical_cert_bytes(cert_path, orig_bytes)
++            cert_path.write_bytes(b" " * (verify.MAX_CERT_BYTES + 1))
++            rc, _out, err = _run_main_inproc(cert_path, [])
++            _req(rc == 1 and "size cap" in err, f"oversized cert: rc={rc} err={err}")
++
++            # Missing file
++            cert_path.unlink()
++            rc, _out, err = _run_main_inproc(cert_path, [])
++            _req(rc == 1 and "mismatch" in err, f"missing cert: rc={rc} err={err}")
++
++            # ZB15 directory at certificate path (both read & --write)
++            cert_path.mkdir()
++            for argv, expected_msg in (([], "not a regular file"), (["--write"], "non-regular certificate path")):
++                rc, _out, err = _run_main_inproc(cert_path, argv)
++                _req(rc == 1 and expected_msg in err, f"dir cert {argv}: rc={rc} err={err}")
++            cert_path.rmdir()
++
++            # ZB14 symlinked certificate file (both read & --write)
++            outside = base / "outside_cert.json"
++            outside.write_bytes(orig_bytes)
++            cert_path.symlink_to(outside)
++            for argv in ([], ["--write"]):
++                rc, _out, err = _run_main_inproc(cert_path, argv)
++                _req(rc == 1 and "symlink" in err, f"symlink cert {argv}: rc={rc} err={err}")
++            cert_path.unlink()
++
++            # ZB14 symlinked results/ parent directory (both read & --write)
++            real_res = base / "real_results"
++            real_res.mkdir()
++            (real_res / "certificate.json").write_bytes(orig_bytes)
++            link_res = base / "link_results"
++            link_res.symlink_to(real_res, target_is_directory=True)
++            for argv in ([], ["--write"]):
++                rc, _out, err = _run_main_inproc(link_res / "certificate.json", argv)
++                _req(rc == 1 and "symlink" in err, f"symlink dir {argv}: rc={rc} err={err}")
++
++            # Read OSError guard
++            cert_path.write_bytes(orig_bytes)
++            with mock.patch.object(Path, "read_bytes", side_effect=OSError("io fail")):
++                rc, _out, err = _run_main_inproc(cert_path, [])
++                _req(rc == 1 and "io fail" in err, f"read_bytes OSError: rc={rc} err={err}")
++
++    def test_04_physical_invariants_and_controls_fail_closed_under_O(self) -> None:
++        # Real subprocess -O tampering of k_em (both low power and First-Law >20% violation)
++        cases = [
++            ("low_power", r"\bk_em\s*=\s*1\.85\b", "k_em = 0.05", "hybrid harvested power"),
++            ("first_law", r"\bk_em\s*=\s*1\.85\b", "k_em = 15.0", "exceeds 20% of fluid loss"),
++        ]
++        for label, pat, repl, msg_sub in cases:
++            with tempfile.TemporaryDirectory() as td:
++                work = Path(td) / "repo"
++                shutil.copytree(ROOT, work, ignore=shutil.ignore_patterns(".git", "__pycache__"))
++                vpy = work / "verify.py"
++                patched, count = re.subn(pat, repl, vpy.read_text(encoding="utf-8"), count=1)
++                _req(count == 1, f"{label}: pattern not replaced")
++                vpy.write_text(patched, encoding="utf-8")
++                proc = subprocess.run(
++                    [sys.executable, "-I", "-O", "-B", "verify.py", "--write"],
++                    cwd=work,
++                    text=True,
++                    capture_output=True,
++                    check=False,
++                )
++                _req(proc.returncode == 1 and msg_sub in proc.stderr, f"{label}: rc={proc.returncode} stderr={proc.stderr}")
++
++        # Exact First-Law 20% equality boundary (P_tot_mW * 1e-3 == 0.20 * P_fluid_W) must reject
++        real_sf = verify.strict_finite
++
++        def _exact_first_law_boundary(val: object, name: str, **kw: object) -> float:
++            if name == "P_tot_mW":
++                return 200.0
++            if name == "P_fluid_W":
++                return 1.0
++            return real_sf(val, name, **kw)
++
++        with mock.patch.object(verify, "strict_finite", side_effect=_exact_first_law_boundary):
++            try:
++                verify.evaluate_venturi_collar(0.20, 0.64, 7.0, 4.0, hybrid_em_coil=True)
++            except verify.CheckFailure as exc:
++                _req("exceeds 20% of fluid loss" in str(exc), f"wrong msg: {exc}")
++            else:
++                raise AssertionError("exact 20% First-Law boundary was not rejected")
++
++        # In-process mocks covering every guard, boundary, & BoolOp in run_verification()
++        base_eval = verify.evaluate_venturi_collar
++
++        def _expect_run_fail(wrapper: object, label: str, expected_sub: str) -> None:
++            with mock.patch.object(verify, "evaluate_venturi_collar", side_effect=wrapper):
++                try:
++                    verify.run_verification()
++                except verify.CheckFailure as exc:
++                    _req(expected_sub in str(exc), f"{label}: expected {expected_sub!r} in {str(exc)!r}")
++                    return
++            raise AssertionError(f"run_verification did not fail on {label}")
++
++        def _eq_low_power(*a: object, **kw: object) -> dict[str, float]:
++            r = base_eval(*a, **kw)
++            if a[1] == 0.64 and a[3] == 1.8 and kw.get("hybrid_em_coil") is True:
++                r = dict(r, P_total_harvested_mW=0.08)
++            return r
++
++        def _eq_piezo(*a: object, **kw: object) -> dict[str, float]:
++            r = base_eval(*a, **kw)
++            if kw.get("hybrid_em_coil") is False:
++                r = dict(r, P_total_harvested_mW=0.08)
++            return r
++
++        def _eq_dp(*a: object, **kw: object) -> dict[str, float]:
++            r = base_eval(*a, **kw)
++            if a[1] == 0.64 and a[3] == 4.0 and kw.get("hybrid_em_coil") is True:
++                r = dict(r, dP_total_Pa=6.0)
++            return r
++
++        def _straight_starts(*a: object, **kw: object) -> dict[str, float]:
++            r = base_eval(*a, **kw)
++            if a[1] == 1.00 and a[3] == 1.5:
++                r = dict(r, P_total_harvested_mW=0.05)
++            return r
++
++        def _venturi_no_start(*a: object, **kw: object) -> dict[str, float]:
++            r = base_eval(*a, **kw)
++            if a[1] == 0.64 and a[3] == 1.5:
++                r = dict(r, P_total_harvested_mW=0.005)
++            return r
++
++        def _low_bluff(*a: object, **kw: object) -> dict[str, float]:
++            r = base_eval(*a, **kw)
++            if a[1] == 0.50 and a[2] == 45.0:
++                r = dict(r, dP_total_Pa=10.0)
++            return r
++
++        def _high_strain(*a: object, **kw: object) -> dict[str, float]:
++            r = base_eval(*a, **kw)
++            if a[1] == 0.64 and a[3] == 6.0:
++                r = dict(r, peak_cfrp_strain_pct=0.30)
++            return r
++
++        _expect_run_fail(_eq_low_power, "hybrid_eq_demand", "1.8 m/s hybrid harvested power")
++        _expect_run_fail(_eq_piezo, "piezo_only_eq_demand", "4.0 m/s piezo-only harvested power")
++        _expect_run_fail(_eq_dp, "dp_eq_6Pa", "4.0 m/s total pressure drop")
++        _expect_run_fail(_straight_starts, "straight_duct_starts_15ms", "must-fail controls")
++        _expect_run_fail(_venturi_no_start, "venturi_duct_no_start_15ms", "must-fail controls")
++        _expect_run_fail(_low_bluff, "bluff_low_dp", "must-fail controls")
++        _expect_run_fail(_high_strain, "high_strain_6ms", "must-fail controls")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/verify.py b/verify.py
+index 3b452b2..b9b6924 100644
+--- a/verify.py
++++ b/verify.py
+@@ -4,14 +4,92 @@
+ from __future__ import annotations
+ 
+ import argparse
++import hmac
+ import json
+ import math
++import os
++import stat
+ import sys
+ from pathlib import Path
+ from typing import Any
+ 
+ ROOT = Path(__file__).resolve().parent
+ CERT_PATH = ROOT / "results" / "certificate.json"
++MAX_CERT_BYTES = 1_048_576
++
++
++class CheckFailure(RuntimeError):
++    """Raised when a physical invariant, finite-value guard, or canonical certificate check fails."""
++
++
++def require(ok: bool, message: str) -> None:
++    """Enforce a verification invariant regardless of Python -O optimization."""
++    if not ok:
++        raise CheckFailure(message)
++
++
++def strict_finite(
++    value: Any,
++    name: str,
++    *,
++    positive: bool = False,
++    non_negative: bool = False,
++) -> float:
++    """Validate that a numeric input/output is an exact int/float (not bool) and finite."""
++    require(type(value) in (int, float), f"{name} must be finite number, got {type(value).__name__}")
++    val = float(value)
++    require(math.isfinite(val), f"{name} must be finite, got {value!r}")
++    if positive:
++        require(val > 0.0, f"{name} must be positive, got {val!r}")
++    if non_negative:
++        require(val >= 0.0, f"{name} must be non-negative, got {val!r}")
++    return val
++
++
++def strict_finite_min(bound: Any, value: Any, name: str) -> float:
++    """NaN-safe upper clamp: rejects non-finite arguments instead of silently swallowing NaN."""
++    fb = strict_finite(bound, f"{name}.bound")
++    fv = strict_finite(value, f"{name}.value")
++    return fb if fb <= fv else fv
++
++
++def render_canonical_cert_bytes(cert: dict[str, Any]) -> bytes:
++    """Render deterministic LF-terminated canonical JSON bytes, forbidding NaN/Infinity."""
++    return (json.dumps(cert, indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
++
++
++def _require_no_symlink_cert_path(cert_path: Path) -> None:
++    require(not os.path.islink(cert_path.parent), "results/certificate.json mismatch or missing: symlink parent directory forbidden")
++    require(not os.path.islink(cert_path), "results/certificate.json mismatch or missing: symlink certificate path forbidden")
++
++
++def verify_canonical_cert_bytes(cert_path: Path, expected_bytes: bytes) -> None:
++    """Fail-closed canonical-byte certificate verifier closing Zone-B dict/JSON/symlink bypasses."""
++    _require_no_symlink_cert_path(cert_path)
++    try:
++        st = os.lstat(cert_path)
++    except OSError as exc:
++        raise CheckFailure(f"results/certificate.json mismatch or missing: {exc}") from exc
++    require(stat.S_ISREG(st.st_mode), "results/certificate.json mismatch or missing: not a regular file")
++    require(st.st_size <= MAX_CERT_BYTES, "results/certificate.json mismatch or missing: exceeds size cap")
++    try:
++        raw = cert_path.read_bytes()
++    except OSError as exc:
++        raise CheckFailure(f"results/certificate.json mismatch or missing: {exc}") from exc
++    require(
++        hmac.compare_digest(raw, expected_bytes),
++        "results/certificate.json mismatch or missing: canonical byte mismatch",
++    )
++
++
++def write_canonical_cert_bytes(cert_path: Path, payload: bytes) -> None:
++    """Write canonical certificate bytes without following symlinks or overwriting non-regular files."""
++    _require_no_symlink_cert_path(cert_path)
++    cert_path.parent.mkdir(parents=True, exist_ok=True)
++    if os.path.lexists(cert_path):
++        st = os.lstat(cert_path)
++        require(stat.S_ISREG(st.st_mode), "refusing to overwrite non-regular certificate path")
++    cert_path.write_bytes(payload)
+ 
+ 
+ def evaluate_venturi_collar(
+@@ -22,6 +100,14 @@ def evaluate_venturi_collar(
+     hybrid_em_coil: bool = True,
+     num_reeds: int = 6,
+ ) -> dict[str, float]:
++    duct_diam_m = strict_finite(duct_diam_m, "duct_diam_m", positive=True)
++    area_ratio_beta = strict_finite(area_ratio_beta, "area_ratio_beta", positive=True)
++    require(area_ratio_beta <= 1.0, f"area_ratio_beta must be <= 1.0, got {area_ratio_beta!r}")
++    diffuser_half_angle_deg = strict_finite(diffuser_half_angle_deg, "diffuser_half_angle_deg", non_negative=True)
++    U_duct_m_s = strict_finite(U_duct_m_s, "U_duct_m_s", non_negative=True)
++    require(type(hybrid_em_coil) is bool, "hybrid_em_coil must be bool")
++    require(type(num_reeds) is int and num_reeds >= 1, "num_reeds must be positive int")
++
+     rho_air = 1.204
+     A_duct = 0.25 * math.pi * (duct_diam_m**2)
+     Q_m3_s = A_duct * U_duct_m_s
+@@ -66,7 +152,7 @@ def evaluate_venturi_collar(
+         }
+ 
+     vel_factor = math.sqrt((U_throat**2 - U_crit_throat**2) / (U_crit_throat**2 + 6.0))
+-    tip_amp_m = min(0.0040, 0.0026 * vel_factor)
++    tip_amp_m = strict_finite_min(0.0040, 0.0026 * vel_factor, "tip_amp_m")
+     y_max = 0.5 * t_cfrp_m + t_pvdf_tot
+     peak_strain = 3.52 * tip_amp_m * y_max / (reed_L_m**2)
+     eps_rms = 0.55 * peak_strain
+@@ -85,8 +171,12 @@ def evaluate_venturi_collar(
+         P_em_per_reed_W = 0.82 * ((k_em * v_tip_rms) ** 2) / (4.0 * R_coil)
+         P_em_mW = num_reeds * P_em_per_reed_W * 1e3
+ 
+-    P_tot_mW = P_piezo_mW + P_em_mW
+-    assert P_tot_mW * 1e-3 < 0.20 * P_fluid_W
++    P_tot_mW = strict_finite(P_piezo_mW + P_em_mW, "P_tot_mW", non_negative=True)
++    P_fluid_W = strict_finite(P_fluid_W, "P_fluid_W", positive=True)
++    require(
++        P_tot_mW * 1e-3 < 0.20 * P_fluid_W,
++        f"harvested power {P_tot_mW:.4f} mW exceeds 20% of fluid loss {P_fluid_W * 1e3:.2f} mW",
++    )
+ 
+     return {
+         "U_duct_m_s": U_duct_m_s,
+@@ -113,9 +203,18 @@ def run_verification() -> dict[str, Any]:
+     bluff_orifice_4ms = evaluate_venturi_collar(0.20, 0.50, 45.0, 4.0, hybrid_em_coil=True)
+ 
+     sensor_demand_mW = 0.08
+-    assert sweep_hybrid[0]["P_total_harvested_mW"] > sensor_demand_mW
+-    assert piezo_only_4ms["P_total_harvested_mW"] < sensor_demand_mW
+-    assert sweep_hybrid[2]["dP_total_Pa"] < 6.0
++    require(
++        sweep_hybrid[0]["P_total_harvested_mW"] > sensor_demand_mW,
++        f"1.8 m/s hybrid harvested power {sweep_hybrid[0]['P_total_harvested_mW']} mW <= {sensor_demand_mW} mW demand",
++    )
++    require(
++        piezo_only_4ms["P_total_harvested_mW"] < sensor_demand_mW,
++        f"4.0 m/s piezo-only harvested power {piezo_only_4ms['P_total_harvested_mW']} mW >= {sensor_demand_mW} mW demand",
++    )
++    require(
++        sweep_hybrid[2]["dP_total_Pa"] < 6.0,
++        f"4.0 m/s total pressure drop {sweep_hybrid[2]['dP_total_Pa']} Pa >= 6.0 Pa limit",
++    )
+ 
+     controls = [
+         {"control": "harvested_power_violates_first_law_fluid_work", "rejected": all(r["P_total_harvested_mW"] < 0.15 * r["P_fluid_loss_mW"] for r in sweep_hybrid)},
+@@ -124,7 +223,8 @@ def run_verification() -> dict[str, Any]:
+         {"control": "abrupt_45deg_baffle_meets_15Pa_hvac_static_pressure_limit", "rejected": bluff_orifice_4ms["dP_total_Pa"] > 15.0 and sweep_hybrid[2]["dP_total_Pa"] < 6.0},
+         {"control": "reed_exceeds_m55j_0.8pct_ultimate_strain_at_6ms", "rejected": sweep_hybrid[3]["peak_cfrp_strain_pct"] < 0.25},
+     ]
+-    assert all(c["rejected"] for c in controls)
++    failed_controls = [c["control"] for c in controls if not c["rejected"]]
++    require(not failed_controls, f"must-fail controls did not reject: {failed_controls}")
+ 
+     return {
+         "repository": "aska-physical/venturi-collars",
+@@ -141,14 +241,18 @@ def main() -> int:
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--write", action="store_true")
+     args = parser.parse_args()
+-    cert = run_verification()
+-    if args.write:
+-        CERT_PATH.parent.mkdir(parents=True, exist_ok=True)
+-        CERT_PATH.write_text(json.dumps(cert, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+-    if not CERT_PATH.exists() or json.loads(CERT_PATH.read_text(encoding="utf-8")) != cert:
+-        print("[FAIL] results/certificate.json mismatch or missing", file=sys.stderr)
++    try:
++        cert = run_verification()
++        expected_bytes = render_canonical_cert_bytes(cert)
++        if args.write:
++            write_canonical_cert_bytes(CERT_PATH, expected_bytes)
++        verify_canonical_cert_bytes(CERT_PATH, expected_bytes)
++    except CheckFailure as exc:
++        print(f"[FAIL] CheckFailure: {exc}", file=sys.stderr)
+         return 1
+-    print("[PASS] venturi-collars Venturi dP + PVDF negative finding + Hybrid CFRP-Coil checks (5/5 controls): OK")
++    passed_controls = sum(1 for c in cert["must_fail_controls"] if c["rejected"])
++    total_controls = len(cert["must_fail_controls"])
++    print(f"[PASS] venturi-collars Venturi dP + PVDF negative finding + Hybrid CFRP-Coil checks ({passed_controls}/{total_controls} controls): OK")
+     return 0
+ 
+ 

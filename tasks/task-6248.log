@@ -1,0 +1,782 @@
+
+> build · deepseek-v4.1-flash
+I'll start by exploring both repos to understand their structure before running the audit.
+$ cd /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo && git -C ct log --oneline -3 2>&1; echo "---"; git -C ia log --oneline -3 2>&1; echo "---python---"; python3 -V; which python3 uv 2>&1
+4d3ed18 Harden NaN/Inf fail-closed guards and Zone-B canonical cert I/O in verify.py
+45092bc fix(verify): replace 7 bare asserts with -O-safe require() guards and add R5 tests
+3c11631 docs(readme): document v0.3.0 ACI 318 Ch.17 dowel & epoxy sizing (#2)
+---
+75b1df8 Harden NaN/Inf fail-closed guards and Zone-B canonical cert I/O in verify.py
+8876f1d fix(verify): replace bare asserts with -O-safe CheckFailure guards and bind Control 1 to 45pF shunt
+ed0a5e1 chore: add results/certificate.json verification certificate
+---python---
+Python 3.14.8
+/usr/bin/python3
+/home/shahid/.local/share/mise/installs/uv/latest/.mise-bins/uv
+$ cd /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo && ls -la && echo "---CT---" && ls -la ct/ && echo "---IA---" && ls -la ia/
+total 0
+drwxr-xr-x 1 shahid shahid   8 Nov 22 22:12 .
+drwx------ 1 shahid shahid 120 Nov 22 22:12 ..
+drwxr-xr-x 1 shahid shahid 112 Nov 22 20:33 ct
+drwxr-xr-x 1 shahid shahid 112 Nov 22 20:33 ia
+---CT---
+total 60
+drwxr-xr-x 1 shahid shahid   112 Nov 22 20:33 .
+drwxr-xr-x 1 shahid shahid     8 Nov 22 22:12 ..
+-rw-r--r-- 1 shahid shahid  3255 Nov 22 20:33 CHANGELOG.md
+drwxr-xr-x 1 shahid shahid   202 Nov 22 21:57 .git
+-rw-r--r-- 1 shahid shahid  6231 Nov 22 20:33 HANDOFF.md
+-rw-r--r-- 1 shahid shahid  9186 Nov 22 20:33 README.md
+drwxr-xr-x 1 shahid shahid    32 Nov 22 20:33 results
+drwxr-xr-x 1 shahid shahid   110 Nov 22 20:57 tests
+-rw-r--r-- 1 shahid shahid 36318 Nov 22 21:31 verify.py
+---IA---
+total 36
+drwxr-xr-x 1 shahid shahid   112 Nov 22 20:33 .
+drwxr-xr-x 1 shahid shahid     8 Nov 22 22:12 ..
+-rw-r--r-- 1 shahid shahid   475 Nov 22 20:33 CHANGELOG.md
+drwxr-xr-x 1 shahid shahid   202 Nov 22 21:57 .git
+-rw-r--r-- 1 shahid shahid  3221 Nov 22 20:33 HANDOFF.md
+-rw-r--r-- 1 shahid shahid  5429 Nov 22 20:33 README.md
+drwxr-xr-x 1 shahid shahid    32 Nov 22 20:33 results
+drwxr-xr-x 1 shahid shahid   110 Nov 22 20:57 tests
+-rw-r--r-- 1 shahid shahid 17157 Nov 22 21:31 verify.py
+> build · deepseek-v4.1-flash
+Both repos present at expected HEADs. Let me read the verify files and tests.
+→ Read ct/verify.py 
+→ Read ia/verify.py 
+> build · deepseek-v4.1-flash
+Now let me read the test files and check dependency availability.
+→ Read ct/tests/test_nan_and_zone_b_hardening.py 
+→ Read ia/tests/test_nan_and_zone_b_hardening.py 
+$ cd /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo && echo "== ct tests =="; ls -la ct/tests; echo "== ia tests =="; ls -la ia/tests; echo "== deps system =="; python3 -c "import sympy; print('sympy',sympy.__version__)" 2>&1; python3 -c "import numpy; print('numpy',numpy.__version__)" 2>&1; echo "== uv cache/venvs =="; ls -la ct/.venv ia/.venv 2>&1 | head -20
+== ct tests ==
+total 28
+drwxr-xr-x 1 shahid shahid   110 Nov 22 20:57 .
+drwxr-xr-x 1 shahid shahid   112 Nov 22 20:33 ..
+-rw-r--r-- 1 shahid shahid 15971 Nov 22 21:31 test_nan_and_zone_b_hardening.py
+-rw-r--r-- 1 shahid shahid  9667 Nov 22 20:33 test_verify_O_safety.py
+== ia tests ==
+total 32
+drwxr-xr-x 1 shahid shahid   110 Nov 22 20:57 .
+drwxr-xr-x 1 shahid shahid   112 Nov 22 20:33 ..
+-rw-r--r-- 1 shahid shahid 16925 Nov 22 21:43 test_nan_and_zone_b_hardening.py
+-rw-r--r-- 1 shahid shahid 10801 Nov 22 20:33 test_verify_O_safety.py
+== deps system ==
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import sympy; print('sympy',sympy.__version__)
+    ^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'sympy'
+numpy 2.5.4
+== uv cache/venvs ==
+ls: cannot access 'ct/.venv': No such file or directory
+ls: cannot access 'ia/.venv': No such file or directory
+> build · deepseek-v4.1-flash
+$ mkdir -p /tmp/audit && cd /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo && cat > /tmp/audit/ast_scan.py <<'PY'
+import ast, sys, pathlib
+for repo in ("ct","ia"):
+    print(f"=== {repo} ===")
+    root = pathlib.Path(repo)
+    total_asserts=0; files=0
+    for p in sorted(root.rglob("*.py")):
+        if "/.git/" in str(p): continue
+        files+=1
+        try:
+            tree=ast.parse(p.read_text(encoding="utf-8"))
+        except Exception as e:
+            print("PARSE-ERR",p,e); continue
+        a=[n.lineno for n in ast.walk(tree) if isinstance(n,ast.Assert)]
+        maxmin=[(n.lineno,getattr(n.func,'id',None)) for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id in ("max","min")]
+        if a or maxmin:
+            print(f"{p}: asserts={a} builtin_maxmin={maxmin}")
+        total_asserts+=len(a)
+    print(f"files={files} total_bare_asserts={total_asserts}")
+PY
+python3 /tmp/audit/ast_scan.py
+=== ct ===
+files=3 total_bare_asserts=0
+=== ia ===
+files=3 total_bare_asserts=0
+$ cd /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo && echo "== uv sympy find =="; uv run --no-project --with sympy python3 -c "import sympy; print(sympy.__version__)" 2>&1 | tail -5; echo "== pytest? =="; python3 -c "import pytest; print(pytest.__version__)" 2>&1; echo "== uv python versions =="; uv python find 2>&1
+== uv sympy find ==
+1.14.0
+== pytest? ==
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import pytest; print(pytest.__version__)
+    ^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'pytest'
+== uv python versions ==
+/home/shahid/.local/share/uv/python/cpython-3.14-linux-x86_64-gnu/bin/python3.14
+> build · deepseek-v4.1-flash
+AST scan clean (0 bare asserts, 0 builtin max/min) in both. Now the three interpreter modes plus test suites.
+$ cd /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia && for m in "-I -B" "-I -O -B" "-I -B -W error"; do echo "### ia verify.py $m"; python3 $m verify.py; echo "rc=$?"; done 2>&1
+### ia verify.py -I -B
+[PASS] impedence-analyzers Cole + negative-Td gate + point-charge patch checks (5/5 controls): OK
+rc=0
+### ia verify.py -I -O -B
+[PASS] impedence-analyzers Cole + negative-Td gate + point-charge patch checks (5/5 controls): OK
+rc=0
+### ia verify.py -I -B -W error
+[PASS] impedence-analyzers Cole + negative-Td gate + point-charge patch checks (5/5 controls): OK
+rc=0
+$ cd /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ct && for m in "-I -B" "-I -O -B" "-I -B -W error"; do echo "### ct verify.py $m"; uv run --no-project --with sympy python3 $m verify.py; echo "rc=$?"; done 2>&1
+### ct verify.py -I -B
+[PASS] cfrp-truss v0.3.0 ULS + Serviceability + Creep + ACI 318 Ch.17 Dowel/Epoxy + EIS (12/12 controls): OK
+rc=0
+### ct verify.py -I -O -B
+[PASS] cfrp-truss v0.3.0 ULS + Serviceability + Creep + ACI 318 Ch.17 Dowel/Epoxy + EIS (12/12 controls): OK
+rc=0
+### ct verify.py -I -B -W error
+[PASS] cfrp-truss v0.3.0 ULS + Serviceability + Creep + ACI 318 Ch.17 Dowel/Epoxy + EIS (12/12 controls): OK
+rc=0
+> build · deepseek-v4.1-flash
+Both verify.py pass all three modes. Now the test suites (new hardening + untouched O-safety).
+$ cd /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia && for m in "-I -B" "-I -O -B"; do echo "### ia unittest $m"; python3 $m -m unittest discover -s tests -v 2>&1 | tail -25; done
+### ia unittest -I -B
+test_finite_primitives_and_boundaries (test_nan_and_zone_b_hardening.TestImpedenceNanAndZoneBHardening.test_finite_primitives_and_boundaries) ... ok
+test_live_subprocess_zone_b_matrix_exits_1_without_tracebacks (test_nan_and_zone_b_hardening.TestImpedenceNanAndZoneBHardening.test_live_subprocess_zone_b_matrix_exits_1_without_tracebacks) ... ok
+test_nan_inf_and_invalid_physics_inputs_fail_closed_with_check_failure (test_nan_and_zone_b_hardening.TestImpedenceNanAndZoneBHardening.test_nan_inf_and_invalid_physics_inputs_fail_closed_with_check_failure) ... ok
+test_zero_bare_asserts_and_zero_builtin_maxmin_in_verify (test_nan_and_zone_b_hardening.TestImpedenceNanAndZoneBHardening.test_zero_bare_asserts_and_zero_builtin_maxmin_in_verify) ... ok
+test_zone_b_canonical_cert_verification_and_write_guards (test_nan_and_zone_b_hardening.TestImpedenceNanAndZoneBHardening.test_zone_b_canonical_cert_verification_and_write_guards) ... ok
+test_all_guards_and_strict_boundaries_fail_closed_in_process (test_verify_O_safety.VerifyOptimizedModeTests.test_all_guards_and_strict_boundaries_fail_closed_in_process)
+Exercise every require() guard and exact strict-inequality boundary directly in-process. ... ok
+test_clean_tree_passes_all_isolated_modes (test_verify_O_safety.VerifyOptimizedModeTests.test_clean_tree_passes_all_isolated_modes) ... ok
+test_clean_write_is_idempotent_and_drift_is_rejected (test_verify_O_safety.VerifyOptimizedModeTests.test_clean_write_is_idempotent_and_drift_is_rejected) ... ok
+test_control1_itself_fails_when_45pf_shunt_not_flagged (test_verify_O_safety.VerifyOptimizedModeTests.test_control1_itself_fails_when_45pf_shunt_not_flagged)
+Control 1 must reject when fit_clin_shunt is unflagged even if fit_clin_corrupt remains flagged. ... ok
+test_hook_mismatch_and_45pf_shunt_tampering_fail_closed_under_standard_and_O_write (test_verify_O_safety.VerifyOptimizedModeTests.test_hook_mismatch_and_45pf_shunt_tampering_fail_closed_under_standard_and_O_write)
+Tampering hook_lead_ns=0.0 or C_stray_pF=0.0 must fail closed and leave certificate.json untouched. ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 49.889s
+
+OK
+### ia unittest -I -O -B
+test_finite_primitives_and_boundaries (test_nan_and_zone_b_hardening.TestImpedenceNanAndZoneBHardening.test_finite_primitives_and_boundaries) ... ok
+test_live_subprocess_zone_b_matrix_exits_1_without_tracebacks (test_nan_and_zone_b_hardening.TestImpedenceNanAndZoneBHardening.test_live_subprocess_zone_b_matrix_exits_1_without_tracebacks) ... ok
+test_nan_inf_and_invalid_physics_inputs_fail_closed_with_check_failure (test_nan_and_zone_b_hardening.TestImpedenceNanAndZoneBHardening.test_nan_inf_and_invalid_physics_inputs_fail_closed_with_check_failure) ... ok
+test_zero_bare_asserts_and_zero_builtin_maxmin_in_verify (test_nan_and_zone_b_hardening.TestImpedenceNanAndZoneBHardening.test_zero_bare_asserts_and_zero_builtin_maxmin_in_verify) ... ok
+test_zone_b_canonical_cert_verification_and_write_guards (test_nan_and_zone_b_hardening.TestImpedenceNanAndZoneBHardening.test_zone_b_canonical_cert_verification_and_write_guards) ... ok
+test_all_guards_and_strict_boundaries_fail_closed_in_process (test_verify_O_safety.VerifyOptimizedModeTests.test_all_guards_and_strict_boundaries_fail_closed_in_process)
+Exercise every require() guard and exact strict-inequality boundary directly in-process. ... ok
+test_clean_tree_passes_all_isolated_modes (test_verify_O_safety.VerifyOptimizedModeTests.test_clean_tree_passes_all_isolated_modes) ... ok
+test_clean_write_is_idempotent_and_drift_is_rejected (test_verify_O_safety.VerifyOptimizedModeTests.test_clean_write_is_idempotent_and_drift_is_rejected) ... ok
+test_control1_itself_fails_when_45pf_shunt_not_flagged (test_verify_O_safety.VerifyOptimizedModeTests.test_control1_itself_fails_when_45pf_shunt_not_flagged)
+Control 1 must reject when fit_clin_shunt is unflagged even if fit_clin_corrupt remains flagged. ... ok
+test_hook_mismatch_and_45pf_shunt_tampering_fail_closed_under_standard_and_O_write (test_verify_O_safety.VerifyOptimizedModeTests.test_hook_mismatch_and_45pf_shunt_tampering_fail_closed_under_standard_and_O_write)
+Tampering hook_lead_ns=0.0 or C_stray_pF=0.0 must fail closed and leave certificate.json untouched. ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 37.091s
+
+OK
+$ cd /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ct && for m in "-I -B" "-I -O -B"; do echo "### ct unittest $m"; uv run --no-project --with sympy python3 $m -m unittest discover -s tests -v 2>&1 | tail -25; done
+### ct unittest -I -B
+test_finite_primitives_and_boundaries (test_nan_and_zone_b_hardening.TestCfrpTrussNanAndZoneBHardening.test_finite_primitives_and_boundaries) ... ok
+test_headline_nan_swallowing_and_solver_guards_fail_closed (test_nan_and_zone_b_hardening.TestCfrpTrussNanAndZoneBHardening.test_headline_nan_swallowing_and_solver_guards_fail_closed) ... ok
+test_live_subprocess_symlink_and_crlf_fail_closed_under_O (test_nan_and_zone_b_hardening.TestCfrpTrussNanAndZoneBHardening.test_live_subprocess_symlink_and_crlf_fail_closed_under_O) ... ok
+test_zero_bare_asserts_and_zero_builtin_maxmin_in_verify (test_nan_and_zone_b_hardening.TestCfrpTrussNanAndZoneBHardening.test_zero_bare_asserts_and_zero_builtin_maxmin_in_verify) ... ok
+test_zone_b_canonical_cert_verification_and_write_guards (test_nan_and_zone_b_hardening.TestCfrpTrussNanAndZoneBHardening.test_zone_b_canonical_cert_verification_and_write_guards) ... ok
+test_all_run_verification_gates_are_independently_live (test_verify_O_safety.TestCfrpTrussOSafety.test_all_run_verification_gates_are_independently_live) ... ok
+test_baseline_certificate_matches_exactly_and_main_passes (test_verify_O_safety.TestCfrpTrussOSafety.test_baseline_certificate_matches_exactly_and_main_passes) ... ok
+test_empty_1ppm_perturbed_and_missing_certificate_rejected (test_verify_O_safety.TestCfrpTrussOSafety.test_empty_1ppm_perturbed_and_missing_certificate_rejected) ... ok
+test_every_symbolic_identity_guard_and_wrapper_is_live (test_verify_O_safety.TestCfrpTrussOSafety.test_every_symbolic_identity_guard_and_wrapper_is_live) ... ok
+test_require_helper_fails_closed_under_optimize (test_verify_O_safety.TestCfrpTrussOSafety.test_require_helper_fails_closed_under_optimize) ... ok
+test_solver_residual_guard_fails_closed_on_non_convergent_moment (test_verify_O_safety.TestCfrpTrussOSafety.test_solver_residual_guard_fails_closed_on_non_convergent_moment) ... ok
+test_tampered_strain_cap_fails_closed_under_O_subprocess (test_verify_O_safety.TestCfrpTrussOSafety.test_tampered_strain_cap_fails_closed_under_O_subprocess) ... ok
+test_zero_bare_asserts_in_verify_and_tests (test_verify_O_safety.TestCfrpTrussOSafety.test_zero_bare_asserts_in_verify_and_tests) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 92.167s
+
+OK
+### ct unittest -I -O -B
+test_finite_primitives_and_boundaries (test_nan_and_zone_b_hardening.TestCfrpTrussNanAndZoneBHardening.test_finite_primitives_and_boundaries) ... ok
+test_headline_nan_swallowing_and_solver_guards_fail_closed (test_nan_and_zone_b_hardening.TestCfrpTrussNanAndZoneBHardening.test_headline_nan_swallowing_and_solver_guards_fail_closed) ... ok
+test_live_subprocess_symlink_and_crlf_fail_closed_under_O (test_nan_and_zone_b_hardening.TestCfrpTrussNanAndZoneBHardening.test_live_subprocess_symlink_and_crlf_fail_closed_under_O) ... ok
+test_zero_bare_asserts_and_zero_builtin_maxmin_in_verify (test_nan_and_zone_b_hardening.TestCfrpTrussNanAndZoneBHardening.test_zero_bare_asserts_and_zero_builtin_maxmin_in_verify) ... ok
+test_zone_b_canonical_cert_verification_and_write_guards (test_nan_and_zone_b_hardening.TestCfrpTrussNanAndZoneBHardening.test_zone_b_canonical_cert_verification_and_write_guards) ... ok
+test_all_run_verification_gates_are_independently_live (test_verify_O_safety.TestCfrpTrussOSafety.test_all_run_verification_gates_are_independently_live) ... ok
+test_baseline_certificate_matches_exactly_and_main_passes (test_verify_O_safety.TestCfrpTrussOSafety.test_baseline_certificate_matches_exactly_and_main_passes) ... ok
+test_empty_1ppm_perturbed_and_missing_certificate_rejected (test_verify_O_safety.TestCfrpTrussOSafety.test_empty_1ppm_perturbed_and_missing_certificate_rejected) ... ok
+test_every_symbolic_identity_guard_and_wrapper_is_live (test_verify_O_safety.TestCfrpTrussOSafety.test_every_symbolic_identity_guard_and_wrapper_is_live) ... ok
+test_require_helper_fails_closed_under_optimize (test_verify_O_safety.TestCfrpTrussOSafety.test_require_helper_fails_closed_under_optimize) ... ok
+test_solver_residual_guard_fails_closed_on_non_convergent_moment (test_verify_O_safety.TestCfrpTrussOSafety.test_solver_residual_guard_fails_closed_on_non_convergent_moment) ... ok
+test_tampered_strain_cap_fails_closed_under_O_subprocess (test_verify_O_safety.TestCfrpTrussOSafety.test_tampered_strain_cap_fails_closed_under_O_subprocess) ... ok
+test_zero_bare_asserts_in_verify_and_tests (test_verify_O_safety.TestCfrpTrussOSafety.test_zero_bare_asserts_in_verify_and_tests) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 63.882s
+
+OK
+> build · deepseek-v4.1-flash
+All 23 tests pass in both repos. Now the adversarial probe harnesses (NaN/Inf/bool/10**400 + Zone-B matrix).
+← Write /tmp/audit/probe_ia.py
+Created file successfully: /tmp/audit/probe_ia.py
+← Write /tmp/audit/probe_ct.py
+Created file successfully: /tmp/audit/probe_ct.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/audit && echo "########## IA ##########" && python3 /tmp/audit/probe_ia.py 2>&1
+########## IA ##########
+/tmp/audit/probe_ia.py:8: DeprecationWarning: complex() argument 'real' must be a real number, not complex
+  CF=complex(complex(NAN,0),0); CINF=complex(INF,0); CNAN=complex(0,NAN)
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:262: RuntimeWarning: overflow encountered in divide
+  float(np.sqrt(np.mean(np.abs((cole_spectrum(freqs, *p, 0.0) - z) / z) ** 2))),
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:185: RuntimeWarning: overflow encountered in power
+  z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:185: RuntimeWarning: invalid value encountered in divide
+  z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:185: RuntimeWarning: overflow encountered in multiply
+  z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:185: RuntimeWarning: invalid value encountered in power
+  z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+=== SUSPECT (accepted / unexpected exception type) ===
+ACCEPTED             | cole_spectrum:baseline | array([606.14521798-28.18503266j, 587.57688145-49.07920401j,
+       550.57896609-70.39695921j, 515.        -76.28696544j,
+       468.3151658
+ACCEPTED             | fit:baseline | {'R_inf_ohm': 410.0, 'R0_ohm': 620.0, 'fc_Hz': 50000.0, 'alpha': 0.8, 'Td_ns': 4.0, 'rel_rms_residual_pct': 0.0, 'parasitic_artifact_flagged
+ACCEPTED             | fisher:baseline | 13.850966089021322
+ACCEPTED             | square:baseline | 0.26815170613344885
+OverflowError        | fit:z [1e400 int] | int too large to convert to float
+ACCEPTED             | fit:z [complex 1e308] | {'R_inf_ohm': 9.200000000000001e+307, 'R0_ohm': 1.12e+308, 'fc_Hz': 6077.255, 'alpha': 0.15, 'Td_ns': -298.8103, 'rel_rms_residual_pct': 0.0
+OverflowError        | fit:freqs 10**400 | int too large to convert to float
+ACCEPTED             | fit:freqs bool True | {'R_inf_ohm': 557.6503, 'R0_ohm': 678.8787, 'fc_Hz': 50.0, 'alpha': 0.75, 'Td_ns': 0.0, 'rel_rms_residual_pct': 12.1268, 'parasitic_artifact
+OverflowError        | fit:freqs 10**400 list | int too large to convert to float
+OverflowError        | cole_spectrum:freqs=[1000000000000000000000000000000000000000000000000 | int too large to convert to float
+ACCEPTED             | cole_spectrum:freqs=[True] | array([619.98869622-0.03476985j])
+OverflowError        | cole_spectrum:freqs=[1000000000000000000000000000000000000000000000000 | int too large to convert to float
+ACCEPTED             | cole_spectrum:C_stray=1e308 | array([0.-3.18309886e-301j, 0.-1.32629119e-301j, 0.-5.68410511e-302j,
+       0.-3.18309886e-302j, 0.-1.44686312e-302j, 0.-6.36619772e-303j,
+
+ACCEPTED             | cole_spectrum:alpha=1e308 | array([620. +0.j        , 620. +0.j        , 620. +0.j        ,
+       515.+63.70324232j,  nan        +nanj,  nan        +nanj,
+        nan 
+ACCEPTED             | cole_spectrum:alpha=-1e308 | array([ nan        +nanj,  nan        +nanj,  nan        +nanj,
+       515.-63.70324232j, 620. +0.j        , 620. +0.j        ,
+       620. 
+ACCEPTED             | cole_spectrum:fc=1e-308 | array([nan+nanj, nan+nanj, nan+nanj, nan+nanj, nan+nanj, nan+nanj,
+       nan+nanj])
+ACCEPTED             | cole_spectrum:R0=1e308 | array([9.34024848e+307-1.34214441e+307j, 8.45604197e+307-2.33710495e+307j,
+       6.69423648e+307-3.35223615e+307j, 5.00000000e+307-3.632712
+IndexError           | fisher:params len3 | tuple index out of range
+IndexError           | fisher:params len0 | tuple index out of range
+OverflowError        | fisher:freqs 10**400 | int too large to convert to float
+ACCEPTED             | square:1e-308 | 1.0726068245337954e-307
+
+=== totals: 103 probes ===
+$ cd /tmp/audit && echo "########## CT ##########" && uv run --no-project --with sympy python3 /tmp/audit/probe_ct.py 2>&1
+########## CT ##########
+=== SUSPECT (accepted bad input or unexpected exception type) ===
+ACCEPTED           | aci440:baseline | 0.003538391754316353
+ACCEPTED           | uns:baseline | {'Ec_MPa': 27805.57, 'ck0_mm': 160.7489, 'Icr0_mm4': 1807847682.7, 'eps_bi': 0.00047}
+ACCEPTED           | serv:baseline | {'ck_service_mm': 168.3867, 'fc_service_MPa': 14.697, 'fc_limit_0.60fc_MPa': 21.0, 'fc_sustained_MPa': 7.834, 'fc_sustai
+ACCEPTED           | beam:baseline | {'c_mm': 146.6438, 'eps_fe': 0.008875, 'eps_s': 0.007638, 'phi': 0.9, 'phi_Mn_kNm': 433.451, 'ff_MPa': 1737.65}
+ACCEPTED           | chord:baseline | {'M_nominal_peak_kNm': 481.61, 'L_shear_mm': 2000.0, 'dx_mm': 50.0, 'Tf_support_kN': 128.288, 'Tf_midspan_kN': 356.952, 
+ACCEPTED           | anch:baseline | {'n_anchors': 12, 'da_mm': 8.0, 'theta_deg': 45.0, 'hef_eff_mm': 160.0, 'cNa_mm': 116.52, 'unreinforced_cone_efficiency_
+ACCEPTED           | epoxy:baseline | {'groove_epoxy_mL': 1545.6, 'dowel_holes_epoxy_mL': 692.8, 'static_nozzle_purge_mL': 50.0, 'total_mixed_epoxy_mL': 2288.
+ACCEPTED           | stitch:baseline | {'eps_fv_cap': 0.004, 'Vf_45deg_kN': 177.218}
+ACCEPTED           | cole:baseline | [(419.1518584621464, -2.0192126242972717)]
+OverflowError      | chord:arg2=10**400 | int too large to convert to float
+ACCEPTED           | anch:arg0=bool | {'n_anchors': True, 'da_mm': 8.0, 'theta_deg': 45.0, 'hef_eff_mm': 160.0, 'cNa_mm': 116.52, 'unreinforced_cone_efficienc
+ZeroDivisionError  | anch:arg0=bool | division by zero
+OverflowError      | anch:arg0=10**400 | int too large to convert to float
+ACCEPTED           | anch:arg1=bool | {'n_anchors': 12, 'da_mm': 8.0, 'theta_deg': 45.0, 'hef_eff_mm': 160.0, 'cNa_mm': 116.52, 'unreinforced_cone_efficiency_
+ZeroDivisionError  | anch:arg1=bool | division by zero
+OverflowError      | anch:arg1=10**400 | int too large to convert to float
+ZeroDivisionError  | anch:n_anchors=0 | division by zero
+ACCEPTED           | anch:n_anchors=True | {'n_anchors': True, 'da_mm': 8.0, 'theta_deg': 45.0, 'hef_eff_mm': 160.0, 'cNa_mm': 116.52, 'unreinforced_cone_efficienc
+ZeroDivisionError  | anch:n_rows=0 | division by zero
+ACCEPTED           | anch:n_rows=True | {'n_anchors': 12, 'da_mm': 8.0, 'theta_deg': 45.0, 'hef_eff_mm': 160.0, 'cNa_mm': 116.52, 'unreinforced_cone_efficiency_
+ZeroDivisionError  | chord:n_grooves=0 | division by zero
+ACCEPTED           | chord:n_grooves=True | {'M_nominal_peak_kNm': 481.61, 'L_shear_mm': 2000.0, 'dx_mm': 50.0, 'Tf_support_kN': 128.288, 'Tf_midspan_kN': 356.952, 
+ACCEPTED           | epoxy:n_nozzles=1.5 | {'groove_epoxy_mL': 1545.6, 'dowel_holes_epoxy_mL': 692.8, 'static_nozzle_purge_mL': 37.5, 'total_mixed_epoxy_mL': 2275.
+ACCEPTED           | ebr:n_plies=1.5 | 0.0040857828637057975
+ACCEPTED           | serv:M_service=1e308 | {'ck_service_mm': 172.3041, 'fc_service_MPa': 958.203, 'fc_limit_0.60fc_MPa': 21.0, 'fc_sustained_MPa': 7.834, 'fc_susta
+ACCEPTED           | beam:fc=1e308 | {'c_mm': 5.0, 'eps_fe': 0.01, 'eps_s': 0.009002, 'phi': 0.9, 'phi_Mn_kNm': 508.989, 'ff_MPa': 1958.0}
+ACCEPTED           | cole:f=1e308 tau=1e308 | [(12.0, -0.0)]
+ACCEPTED           | cole:f=1e300 tau=1e-300 | [(63.93469528355931, -75.60140103704424)]
+ACCEPTED           | cole:alpha=1e308 | [(420.0, 0.0)]
+ACCEPTED           | cole:alpha=-1e308 | [(12.0, -0.0)]
+ACCEPTED           | cole:R0=1e308 | [(9.97921221720947e+307, -4.9490505497482146e+305)]
+ACCEPTED           | epoxy:negative dims | {'groove_epoxy_mL': -4636.8, 'dowel_holes_epoxy_mL': 692.8, 'static_nozzle_purge_mL': 50.0, 'total_mixed_epoxy_mL': -389
+ACCEPTED           | chord:n_grooves=-1 | {'M_nominal_peak_kNm': 481.61, 'L_shear_mm': 2000.0, 'dx_mm': 50.0, 'Tf_support_kN': 128.288, 'Tf_midspan_kN': 356.952, 
+
+=== totals: 545 probes, 33 non-ValueError lines ===
+> build · deepseek-v4.1-flash
+Strong findings surfacing. Now the Zone-B bypass matrix on both repos.
+← Write /tmp/audit/zoneb.py
+Created file successfully: /tmp/audit/zoneb.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/audit && echo "##### IA ZONEB #####" && python3 /tmp/audit/zoneb.py /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia 2>&1
+##### IA ZONEB #####
+=== Zone-B matrix /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia ===
+INFO | read hardlink | got=True want='informational'
+FAIL | write fresh | got=(True, 'ok') want=(True, 'ok')
+checks=49 nonpass/info=2
+$ cd /tmp/audit && echo "##### CT ZONEB #####" && uv run --no-project --with sympy python3 /tmp/audit/zoneb.py /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ct 2>&1
+##### CT ZONEB #####
+=== Zone-B matrix /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ct ===
+INFO | read hardlink | got=True want='informational'
+FAIL | write fresh | got=(True, 'ok') want=(True, 'ok')
+checks=49 nonpass/info=2
+> build · deepseek-v4.1-flash
+Zone-B matrix: 47/47 real checks pass (the two "nonpass" lines are my tuple-identity artifact plus an informational hardlink). Now exact minimal repros for the gaps found, under `-O` too.
+$ cat > /tmp/audit/repro_ia.py <<'PY'
+import sys
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia")
+import numpy as np
+import verify as V
+
+freqs=np.array([5000.,12000.,28000.,50000.,110000.,250000.,600000.])
+z=V.cole_spectrum(freqs,410.,620.,50000.,.80,Td_ns=4.)
+
+def show(label, fn):
+    try:
+        r=fn()
+        print(f"{label}: ACCEPTED -> {repr(r)[:170]}")
+    except Exception as e:
+        print(f"{label}: {type(e).__name__}: {e}")
+
+print("--- required named probes (should CheckFailure) ---")
+zn=z.copy(); zn[2]=complex(float('nan'),-50.); show("fit NaN real", lambda: V.fit_cole_with_artifact_gate(freqs,zn))
+zi=z.copy(); zi[2]=complex(450.,float('nan')); show("fit NaN imag", lambda: V.fit_cole_with_artifact_gate(freqs,zi))
+zinf=z.copy(); zinf[0]=complex(float('inf'),0); show("fit inf", lambda: V.fit_cole_with_artifact_gate(freqs,zinf))
+show("fit freq 0", lambda: V.fit_cole_with_artifact_gate([0.],z[:1]))
+show("fit freq -1", lambda: V.fit_cole_with_artifact_gate([-1.],z[:1]))
+show("fit freq nan", lambda: V.fit_cole_with_artifact_gate([float('nan')],z[:1]))
+show("fit freq inf", lambda: V.fit_cole_with_artifact_gate([float('inf')],z[:1]))
+print("--- defects: 10**400 / bool-as-int ---")
+show("DEFECT cole_spectrum freq 10**400", lambda: V.cole_spectrum([10**400],410.,620.,50000.,.80))
+show("DEFECT fit freq 10**400", lambda: V.fit_cole_with_artifact_gate([10**400],z[:1]))
+show("DEFECT fit z 10**400", lambda: V.fit_cole_with_artifact_gate(freqs,[10**400]*len(freqs)))
+show("DEFECT cole_spectrum freq [True]", lambda: V.cole_spectrum([True],410.,620.,50000.,.80))
+show("DEFECT fit freq [True]", lambda: V.fit_cole_with_artifact_gate([True],z[:1]))
+show("DEFECT fit freqs [True]*7", lambda: V.fit_cole_with_artifact_gate([True]*7,z))
+show("DEFECT fisher params len3", lambda: V.fisher_condition_number(freqs,(410.,620.,50000.)))
+print("--- defects: silent NaN output from finite inputs ---")
+show("DEFECT cole alpha=1e308", lambda: V.cole_spectrum(freqs,410.,620.,50000.,1e308))
+show("DEFECT cole alpha=-1e308", lambda: V.cole_spectrum(freqs,410.,620.,50000.,-1e308))
+show("DEFECT cole fc=1e-308", lambda: V.cole_spectrum(freqs,410.,620.,1e-308,.80))
+PY
+cd /tmp/audit && echo "### IA normal" && python3 -I -B repro_ia.py 2>&1 && echo "### IA -O" && python3 -I -O -B repro_ia.py 2>&1
+### IA normal
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:185: RuntimeWarning: overflow encountered in power
+  z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:185: RuntimeWarning: invalid value encountered in divide
+  z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:185: RuntimeWarning: overflow encountered in multiply
+  z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:185: RuntimeWarning: invalid value encountered in power
+  z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+--- required named probes (should CheckFailure) ---
+fit NaN real: CheckFailure: z_meas must contain finite complex impedances
+fit NaN imag: CheckFailure: z_meas must contain finite complex impedances
+fit inf: CheckFailure: z_meas must contain finite complex impedances
+fit freq 0: CheckFailure: freqs_Hz must contain finite positive values
+fit freq -1: CheckFailure: freqs_Hz must contain finite positive values
+fit freq nan: CheckFailure: freqs_Hz must contain finite positive values
+fit freq inf: CheckFailure: freqs_Hz must contain finite positive values
+--- defects: 10**400 / bool-as-int ---
+DEFECT cole_spectrum freq 10**400: OverflowError: int too large to convert to float
+DEFECT fit freq 10**400: OverflowError: int too large to convert to float
+DEFECT fit z 10**400: OverflowError: int too large to convert to float
+DEFECT cole_spectrum freq [True]: ACCEPTED -> array([619.98869622-0.03476985j])
+DEFECT fit freq [True]: ACCEPTED -> {'R_inf_ohm': 557.6503, 'R0_ohm': 678.8787, 'fc_Hz': 50.0, 'alpha': 0.75, 'Td_ns': 0.0, 'rel_rms_residual_pct': 12.1268, 'parasitic_artifact_flagged': True}
+DEFECT fit freqs [True]*7: ACCEPTED -> {'R_inf_ohm': 387.5087, 'R0_ohm': 678.8787, 'fc_Hz': 50.0, 'alpha': 0.75, 'Td_ns': 0.0, 'rel_rms_residual_pct': 38.72339, 'parasitic_artifact_flagged': True}
+DEFECT fisher params len3: IndexError: tuple index out of range
+--- defects: silent NaN output from finite inputs ---
+DEFECT cole alpha=1e308: ACCEPTED -> array([620. +0.j        , 620. +0.j        , 620. +0.j        ,
+       515.+63.70324232j,  nan        +nanj,  nan        +nanj,
+        nan        +nanj])
+DEFECT cole alpha=-1e308: ACCEPTED -> array([ nan        +nanj,  nan        +nanj,  nan        +nanj,
+       515.-63.70324232j, 620. +0.j        , 620. +0.j        ,
+       620. +0.j        ])
+DEFECT cole fc=1e-308: ACCEPTED -> array([nan+nanj, nan+nanj, nan+nanj, nan+nanj, nan+nanj, nan+nanj,
+       nan+nanj])
+### IA -O
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:185: RuntimeWarning: overflow encountered in power
+  z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:185: RuntimeWarning: invalid value encountered in divide
+  z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:185: RuntimeWarning: overflow encountered in multiply
+  z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia/verify.py:185: RuntimeWarning: invalid value encountered in power
+  z_cole = ri + (r0 - ri) / (1.0 + (1j * w * tau) ** al)
+--- required named probes (should CheckFailure) ---
+fit NaN real: CheckFailure: z_meas must contain finite complex impedances
+fit NaN imag: CheckFailure: z_meas must contain finite complex impedances
+fit inf: CheckFailure: z_meas must contain finite complex impedances
+fit freq 0: CheckFailure: freqs_Hz must contain finite positive values
+fit freq -1: CheckFailure: freqs_Hz must contain finite positive values
+fit freq nan: CheckFailure: freqs_Hz must contain finite positive values
+fit freq inf: CheckFailure: freqs_Hz must contain finite positive values
+--- defects: 10**400 / bool-as-int ---
+DEFECT cole_spectrum freq 10**400: OverflowError: int too large to convert to float
+DEFECT fit freq 10**400: OverflowError: int too large to convert to float
+DEFECT fit z 10**400: OverflowError: int too large to convert to float
+DEFECT cole_spectrum freq [True]: ACCEPTED -> array([619.98869622-0.03476985j])
+DEFECT fit freq [True]: ACCEPTED -> {'R_inf_ohm': 557.6503, 'R0_ohm': 678.8787, 'fc_Hz': 50.0, 'alpha': 0.75, 'Td_ns': 0.0, 'rel_rms_residual_pct': 12.1268, 'parasitic_artifact_flagged': True}
+DEFECT fit freqs [True]*7: ACCEPTED -> {'R_inf_ohm': 387.5087, 'R0_ohm': 678.8787, 'fc_Hz': 50.0, 'alpha': 0.75, 'Td_ns': 0.0, 'rel_rms_residual_pct': 38.72339, 'parasitic_artifact_flagged': True}
+DEFECT fisher params len3: IndexError: tuple index out of range
+--- defects: silent NaN output from finite inputs ---
+DEFECT cole alpha=1e308: ACCEPTED -> array([620. +0.j        , 620. +0.j        , 620. +0.j        ,
+       515.+63.70324232j,  nan        +nanj,  nan        +nanj,
+        nan        +nanj])
+DEFECT cole alpha=-1e308: ACCEPTED -> array([ nan        +nanj,  nan        +nanj,  nan        +nanj,
+       515.-63.70324232j, 620. +0.j        , 620. +0.j        ,
+       620. +0.j        ])
+DEFECT cole fc=1e-308: ACCEPTED -> array([nan+nanj, nan+nanj, nan+nanj, nan+nanj, nan+nanj, nan+nanj,
+       nan+nanj])
+$ cat > /tmp/audit/repro_ct.py <<'PY'
+import sys, traceback
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ct")
+import verify as V
+
+def show(label, fn):
+    try:
+        r=fn()
+        print(f"{label}: ACCEPTED -> {repr(r)[:150]}")
+    except Exception as e:
+        print(f"{label}: {type(e).__name__}: {e}")
+
+# required named probes (should all ValueError)
+show("V_pry=nan(theta90)", lambda: V.evaluate_aci318_ch17_anchor_group(12,2,220.,140.,200.,300.,8.,230.,90.,35.,9.4,13.5,float('nan'),0.,True))
+show("fc=nan(anchor)", lambda: V.evaluate_aci318_ch17_anchor_group(12,2,220.,140.,200.,300.,8.,230.,45.,float('nan'),9.4,13.5,180.,150.,True))
+show("size_dual_cartridge NaN", lambda: V.size_dual_cartridge_epoxy(float('nan'),2,12.,20.,240.,18,226.,8.,12.,24,230.,8.,12.))
+show("size_dual_cartridge 10**400", lambda: V.size_dual_cartridge_epoxy(5600.,2,12.,20.,240.,18,226.,8.,12.,24,230.,8.,12.,cartridge_vol_mL=10**400))
+show("shear_stitch NaN", lambda: V.shear_stitch_contribution_kN(float('nan'),195800.,480.,150.))
+show("cole_bondline NaN freq", lambda: V.cole_bondline_eis([float('nan')],12.,420.,1.5e-6,.75))
+show("cole_bondline 10**400 freq", lambda: V.cole_bondline_eis([10**400],12.,420.,1.5e-6,.75))
+print("--- defects ---")
+show("DEFECT chord n_steps=10**400", lambda: V.solve_chord_shear_flow_fd(481.61,2000.,10**400,300.,520.,590.,35.,1500.,420.,200000.,240.,195800.,0.00047,0.0032))
+show("DEFECT anch n_anchors=True", lambda: V.evaluate_aci318_ch17_anchor_group(True,2,220.,140.,200.,300.,8.,230.,45.,35.,9.4,13.5,180.,150.,True))
+show("DEFECT anch n_rows=True", lambda: V.evaluate_aci318_ch17_anchor_group(12,True,220.,140.,200.,300.,8.,230.,45.,35.,9.4,13.5,180.,150.,True))
+show("DEFECT anch n_anchors=0", lambda: V.evaluate_aci318_ch17_anchor_group(0,2,220.,140.,200.,300.,8.,230.,45.,35.,9.4,13.5,180.,150.,True))
+show("DEFECT anch n_anchors=10**400", lambda: V.evaluate_aci318_ch17_anchor_group(10**400,2,220.,140.,200.,300.,8.,230.,45.,35.,9.4,13.5,180.,150.,True))
+show("DEFECT chord n_grooves=0", lambda: V.solve_chord_shear_flow_fd(481.61,2000.,40,300.,520.,590.,35.,1500.,420.,200000.,240.,195800.,0.00047,0.0032,0,12.,20.))
+show("DEFECT chord n_grooves=True", lambda: V.solve_chord_shear_flow_fd(481.61,2000.,40,300.,520.,590.,35.,1500.,420.,200000.,240.,195800.,0.00047,0.0032,True,12.,20.))
+show("DEFECT chord n_grooves=10**400", lambda: V.solve_chord_shear_flow_fd(481.61,2000.,40,300.,520.,590.,35.,1500.,420.,200000.,240.,195800.,0.00047,0.0032,10**400,12.,20.))
+print("--- secondary ---")
+show("epoxy negative dims", lambda: V.size_dual_cartridge_epoxy(5600.,2,-12.,20.,240.,18,226.,8.,12.,24,230.,8.,12.))
+show("ebr fractional n_plies", lambda: V.aci440_ebr_debonding_strain(35.,1.5,195800.,1.2,.02))
+PY
+cd /tmp/audit && echo "### CT normal" && uv run --no-project --with sympy python3 -I -B repro_ct.py 2>&1 && echo "### CT -O" && uv run --no-project --with sympy python3 -I -O -B repro_ct.py 2>&1
+### CT normal
+V_pry=nan(theta90): ValueError: verification failed: F_horiz_ult_kN must be finite (got nan)
+fc=nan(anchor): ValueError: verification failed: fc_MPa must be finite (got nan)
+size_dual_cartridge NaN: ValueError: verification failed: L_beam_mm must be finite (got nan)
+size_dual_cartridge 10**400: ValueError: verification failed: cartridge_vol_mL overflows IEEE-754 float64
+shear_stitch NaN: ValueError: verification failed: A_stitch_mm2 must be finite (got nan)
+cole_bondline NaN freq: ValueError: verification failed: freqs_Hz must be finite (got nan)
+cole_bondline 10**400 freq: ValueError: verification failed: freqs_Hz overflows IEEE-754 float64
+--- defects ---
+DEFECT chord n_steps=10**400: OverflowError: int too large to convert to float
+DEFECT anch n_anchors=True: ACCEPTED -> {'n_anchors': True, 'da_mm': 8.0, 'theta_deg': 45.0, 'hef_eff_mm': 160.0, 'cNa_mm': 116.52, 'unreinforced_cone_efficiency_pct': 22.92, 'phi_Ncbg_unrei
+DEFECT anch n_rows=True: ACCEPTED -> {'n_anchors': 12, 'da_mm': 8.0, 'theta_deg': 45.0, 'hef_eff_mm': 160.0, 'cNa_mm': 116.52, 'unreinforced_cone_efficiency_pct': 27.54, 'phi_Ncbg_unreinf
+DEFECT anch n_anchors=0: ZeroDivisionError: division by zero
+DEFECT anch n_anchors=10**400: OverflowError: int too large to convert to float
+DEFECT chord n_grooves=0: ZeroDivisionError: division by zero
+DEFECT chord n_grooves=True: ACCEPTED -> {'M_nominal_peak_kNm': 481.61, 'L_shear_mm': 2000.0, 'dx_mm': 50.0, 'Tf_support_kN': 128.288, 'Tf_midspan_kN': 356.952, 'qf_avg_N_per_mm': 114.332, 'q
+DEFECT chord n_grooves=10**400: OverflowError: int too large to convert to float
+--- secondary ---
+epoxy negative dims: ACCEPTED -> {'groove_epoxy_mL': -4636.8, 'dowel_holes_epoxy_mL': 692.8, 'static_nozzle_purge_mL': 50.0, 'total_mixed_epoxy_mL': -3894.0, 'cartridge_size_mL': 600.
+ebr fractional n_plies: ACCEPTED -> 0.0040857828637057975
+### CT -O
+V_pry=nan(theta90): ValueError: verification failed: F_horiz_ult_kN must be finite (got nan)
+fc=nan(anchor): ValueError: verification failed: fc_MPa must be finite (got nan)
+size_dual_cartridge NaN: ValueError: verification failed: L_beam_mm must be finite (got nan)
+size_dual_cartridge 10**400: ValueError: verification failed: cartridge_vol_mL overflows IEEE-754 float64
+shear_stitch NaN: ValueError: verification failed: A_stitch_mm2 must be finite (got nan)
+cole_bondline NaN freq: ValueError: verification failed: freqs_Hz must be finite (got nan)
+cole_bondline 10**400 freq: ValueError: verification failed: freqs_Hz overflows IEEE-754 float64
+--- defects ---
+DEFECT chord n_steps=10**400: OverflowError: int too large to convert to float
+DEFECT anch n_anchors=True: ACCEPTED -> {'n_anchors': True, 'da_mm': 8.0, 'theta_deg': 45.0, 'hef_eff_mm': 160.0, 'cNa_mm': 116.52, 'unreinforced_cone_efficiency_pct': 22.92, 'phi_Ncbg_unrei
+DEFECT anch n_rows=True: ACCEPTED -> {'n_anchors': 12, 'da_mm': 8.0, 'theta_deg': 45.0, 'hef_eff_mm': 160.0, 'cNa_mm': 116.52, 'unreinforced_cone_efficiency_pct': 27.54, 'phi_Ncbg_unreinf
+DEFECT anch n_anchors=0: ZeroDivisionError: division by zero
+DEFECT anch n_anchors=10**400: OverflowError: int too large to convert to float
+DEFECT chord n_grooves=0: ZeroDivisionError: division by zero
+DEFECT chord n_grooves=True: ACCEPTED -> {'M_nominal_peak_kNm': 481.61, 'L_shear_mm': 2000.0, 'dx_mm': 50.0, 'Tf_support_kN': 128.288, 'Tf_midspan_kN': 356.952, 'qf_avg_N_per_mm': 114.332, 'q
+DEFECT chord n_grooves=10**400: OverflowError: int too large to convert to float
+--- secondary ---
+epoxy negative dims: ACCEPTED -> {'groove_epoxy_mL': -4636.8, 'dowel_holes_epoxy_mL': 692.8, 'static_nozzle_purge_mL': 50.0, 'total_mixed_epoxy_mL': -3894.0, 'cartridge_size_mL': 600.
+ebr fractional n_plies: ACCEPTED -> 0.0040857828637057975
+> build · deepseek-v4.1-flash
+Reproduced identically under `-O`. Let me check finite-extreme output behavior for the named CT calculators and confirm repo cleanliness/HEADs.
+$ cd /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo && echo "== ct =="; git -C ct rev-parse HEAD; git -C ct status --porcelain; git -C ct show --stat --oneline -1; echo "== ia =="; git -C ia rev-parse HEAD; git -C ia status --porcelain; git -C ia show --stat --oneline -1; echo "== untouched O-safety? =="; git -C ct diff HEAD~1 --stat -- tests/test_verify_O_safety.py; git -C ia diff HEAD~1 --stat -- tests/test_verify_O_safety.py
+== ct ==
+4d3ed18b3ddeb291076789a3b244db197630c5a1
+?? __pycache__/
+4d3ed18 Harden NaN/Inf fail-closed guards and Zone-B canonical cert I/O in verify.py
+ tests/test_nan_and_zone_b_hardening.py | 314 ++++++++++++++++++++++++++++++++
+ verify.py                              | 317 ++++++++++++++++++++++++++++-----
+ 2 files changed, 588 insertions(+), 43 deletions(-)
+== ia ==
+75b1df85e578f6f70358f4f98132e474c6ab2d2e
+?? __pycache__/
+75b1df8 Harden NaN/Inf fail-closed guards and Zone-B canonical cert I/O in verify.py
+ tests/test_nan_and_zone_b_hardening.py | 349 +++++++++++++++++++++++++++++++++
+ verify.py                              | 263 +++++++++++++++++++++----
+ 2 files changed, 570 insertions(+), 42 deletions(-)
+== untouched O-safety? ==
+$ cat > /tmp/audit/extreme_ct.py <<'PY'
+import sys, math
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ct")
+import verify as V
+def show(label, fn):
+    try:
+        r=fn()
+        print(f"{label}: ACCEPTED -> {repr(r)[:160]}")
+    except Exception as e:
+        print(f"{label}: {type(e).__name__}: {e}")
+show("size_dual L=1e308", lambda: V.size_dual_cartridge_epoxy(1e308,2,12.,20.,240.,18,226.,8.,12.,24,230.,8.,12.))
+show("size_dual Af=1e308", lambda: V.size_dual_cartridge_epoxy(5600.,2,12.,20.,1e308,18,226.,8.,12.,24,230.,8.,12.))
+show("shear Ef=1e308", lambda: V.shear_stitch_contribution_kN(50.,1e308,480.,150.,45.))
+show("cole R0=1e308 Rinf=-1e308", lambda: V.cole_bondline_eis([100.],-1e308,1e308,1.5e-6,.75))
+show("cole tau=1e-308", lambda: V.cole_bondline_eis([100.],12.,420.,1e-308,.75))
+show("serv b=1e-308", lambda: V.solve_cracked_serviceability(175.,91.,1e-308,520.,590.,35.,1500.,420.,200000.,240.,195800.,4018.74,.00047))
+show("chord L=1e308", lambda: V.solve_chord_shear_flow_fd(481.61,1e308,40,300.,520.,590.,35.,1500.,420.,200000.,240.,195800.,.00047,.0032))
+PY
+cd /tmp/audit && uv run --no-project --with sympy python3 -I -B extreme_ct.py 2>&1
+size_dual L=1e308: OverflowError: cannot convert float infinity to integer
+size_dual Af=1e308: OverflowError: cannot convert float infinity to integer
+shear Ef=1e308: ACCEPTED -> {'eps_fv_cap': 0.004, 'Vf_45deg_kN': inf}
+cole R0=1e308 Rinf=-1e308: ACCEPTED -> [(inf, -inf)]
+cole tau=1e-308: ACCEPTED -> [(420.0, -4.730536636225429e-227)]
+serv b=1e-308: ValueError: verification failed: cracked serviceability force equilibrium did not converge (residual=-461878)
+chord L=1e308: ACCEPTED -> {'M_nominal_peak_kNm': 481.61, 'L_shear_mm': 1e+308, 'dx_mm': 2.5e+306, 'Tf_support_kN': 128.288, 'Tf_midspan_kN': 356.952, 'qf_avg_N_per_mm': 0.0, 'qf_pre_yiel
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo && rm -rf ct/__pycache__ ia/__pycache__ ct/tests/__pycache__ ia/tests/__pycache__ && echo "cleaned" && git -C ct status --porcelain && git -C ia status --porcelain && echo "(empty above = pristine)"
+cleaned
+(empty above = pristine)
+$ cat > /tmp/audit/edge.py <<'PY'
+import sys, os
+repo=sys.argv[1]; sys.path.insert(0,repo)
+import verify as V
+from pathlib import Path
+# PWD NUL with relative path
+old=os.environ.get("PWD")
+try:
+    os.environ["PWD"]="bad\x00path"
+    try:
+        r=V._has_symlink_component(Path("c.json"))
+        print("PWD NUL -> returned",r)
+    except Exception as e:
+        print("PWD NUL ->",type(e).__name__,e)
+finally:
+    if old is None: os.environ.pop("PWD",None)
+    else: os.environ["PWD"]=old
+if repo.endswith("ia"):
+    import numpy as np
+    z=V.cole_spectrum(np.array([5000.]),410.,620.,50000.,.8)
+    for label,fn in [("fit z [True]",lambda:V.fit_cole_with_artifact_gate(np.array([5000.]),np.array([True]))),
+                     ("fit freqs strings",lambda:V.fit_cole_with_artifact_gate(np.array(["5000"]),z)),
+                     ("fit z bools7",lambda:V.fit_cole_with_artifact_gate(np.array([1.,2,3,4,5,6,7]),np.array([True]*7)))]:
+        try: print(label,"-> ACCEPTED",repr(fn())[:120])
+        except Exception as e: print(label,"->",type(e).__name__,e)
+PY
+for r in ct ia; do echo "== $r =="; if [ "$r" = ct ]; then uv run --no-project --with sympy python3 -I -B /tmp/audit/edge.py /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/$r; else python3 -I -B /tmp/audit/edge.py /home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/$r; fi; done 2>&1
+== ct ==
+Traceback (most recent call last):
+  File "/tmp/audit/edge.py", line 8, in <module>
+    os.environ["PWD"]="bad\x00path"
+    ~~~~~~~~~~^^^^^^^
+  File "<frozen os>", line 715, in __setitem__
+ValueError: embedded null byte
+== ia ==
+Traceback (most recent call last):
+  File "/tmp/audit/edge.py", line 8, in <module>
+    os.environ["PWD"]="bad\x00path"
+    ~~~~~~~~~~^^^^^^^
+  File "<frozen os>", line 715, in __setitem__
+ValueError: embedded null byte
+> build · deepseek-v4.1-flash
+$ cat > /tmp/audit/edge_ia.py <<'PY'
+import sys
+sys.path.insert(0,"/home/shahid/.cache/aletheia-snaps/aska-ct-ia-dsgo/ia")
+import numpy as np
+import verify as V
+z=V.cole_spectrum(np.array([5000.]),410.,620.,50000.,.8)
+for label,fn in [("fit z [True]",lambda:V.fit_cole_with_artifact_gate(np.array([5000.]),np.array([True]))),
+                 ("fit freqs strings",lambda:V.fit_cole_with_artifact_gate(np.array(["5000"]),z)),
+                 ("fit z bools7",lambda:V.fit_cole_with_artifact_gate(np.array([1.,2,3,4,5,6,7]),np.array([True]*7))),
+                 ("fit z strings",lambda:V.fit_cole_with_artifact_gate(np.array([1.,2,3,4,5,6,7]),np.array(["1+0j"]*7)))]:
+    try: print(label,"-> ACCEPTED",repr(fn())[:130])
+    except Exception as e: print(label,"->",type(e).__name__,e)
+PY
+python3 -I -B /tmp/audit/edge_ia.py 2>&1
+fit z [True] -> ACCEPTED {'R_inf_ohm': 1.0, 'R0_ohm': 5.0718, 'fc_Hz': 57.895, 'alpha': 0.999, 'Td_ns': -1506.2227, 'rel_rms_residual_pct': 0.17451, 'paras
+fit freqs strings -> ACCEPTED {'R_inf_ohm': 551.8693, 'R0_ohm': 661.4302, 'fc_Hz': 4866.175, 'alpha': 0.65671, 'Td_ns': -150.7656, 'rel_rms_residual_pct': 0.0, 
+fit z bools7 -> ACCEPTED {'R_inf_ohm': 5.0, 'R0_ohm': 21.0, 'fc_Hz': 50.0, 'alpha': 0.75, 'Td_ns': 0.0, 'rel_rms_residual_pct': 1899.84167, 'parasitic_arti
+fit z strings -> ACCEPTED {'R_inf_ohm': 5.0, 'R0_ohm': 21.0, 'fc_Hz': 50.0, 'alpha': 0.75, 'Td_ns': 0.0, 'rel_rms_residual_pct': 1899.84167, 'parasitic_arti
+> build · deepseek-v4.1-flash
+# Adversarial Zone-B / fail-closed audit
+
+## Verdicts
+
+| Repo | HEAD | Bare asserts | `-I -B` / `-I -O -B` / `-W error` | Tests | Zone-B matrix | Verdict |
+|---|---|---|---|---|---|---|
+| **ct** (`cfrp-truss#6`) | `4d3ed18b` | **0** | **PASS 3/3** | **13/13** | **47/47** | **PARTIAL / FRAGILE** |
+| **ia** (`impedence-analyzers#3`) | `75b1df85` | **0** | **PASS 3/3** | **10/10** | **47/47** | **PARTIAL / FRAGILE** |
+
+No certificate bypass found. Both hardening claims are **incomplete for public calculator inputs**: raw `OverflowError`/`ZeroDivisionError`/`IndexError` leak, `bool` is silently coerced where counts/freqs are expected, and `ia` can return silent `NaN` output from finite inputs.
+
+Environment: system `python3` 3.14.8 has `numpy` 2.5.4 but **no sympy**; ct was run via `uv run --no-project --with sympy` (sympy 1.14.0, ephemeral). No repo files modified (`git status` pristine after removing probe `__pycache__`).
+
+---
+
+## 1. AST bare-assert check — both VERIFIED
+
+Scanned all `*.py` in each repo (3 files: `verify.py`, both tests):
+
+```
+ct: files=3 total_bare_asserts=0  builtin_maxmin=[]
+ia: files=3 total_bare_asserts=0  builtin_maxmin=[]
+```
+
+## 2. Interpreter modes — both VERIFIED
+
+```
+ct verify.py -I -B          -> rc=0  [PASS] ... (12/12 controls)
+ct verify.py -I -O -B       -> rc=0  [PASS] ...
+ct verify.py -I -B -W error -> rc=0  [PASS] ...
+ia verify.py -I -B          -> rc=0  [PASS] ... (5/5 controls)
+ia verify.py -I -O -B       -> rc=0  [PASS] ...
+ia verify.py -I -B -W error -> rc=0  [PASS] ...
+```
+
+Test suites (`unittest discover`) pass under both `-I -B` and `-I -O -B`, including untouched `tests/test_verify_O_safety.py` (`git diff HEAD~1 -- tests/test_verify_O_safety.py` is empty).
+
+---
+
+## 3. Defects — (A) ct
+
+### A1. `solve_chord_shear_flow_fd` — uncaught `OverflowError` for `n_steps=10**400`
+The guard at `verify.py:359` accepts any positive `int`; `10**400` passes, then `dx = L_shear_mm / n_steps` (`:402`) overflows.
+
+```python
+import sys; sys.path.insert(0, "ct"); import verify as V
+V.solve_chord_shear_flow_fd(481.61, 2000.0, 10**400, 300.0, 520.0, 590.0,
+    35.0, 1500.0, 420.0, 200000.0, 240.0, 195800.0, 0.00047, 0.0032)
+# OverflowError: int too large to convert to float
+```
+Under `-I -O -B` — identical (`OverflowError`, not `ValueError`). All four `BADF` values on *float* slots correctly raise `ValueError`; this is an integer-slot hole.
+
+### A2. `evaluate_aci318_ch17_anchor_group` — `n_anchors` / `n_rows_across_width` unvalidated
+Neither count is passed through `require_finite` or an int guard.
+
+```python
+V.evaluate_aci318_ch17_anchor_group(True, 2, 220., 140., 200., 300., 8., 230.,
+    45., 35., 9.4, 13.5, 180., 150., True)["n_anchors"]
+# ACCEPTED -> True   (bool silently used as 1)
+
+V.evaluate_aci318_ch17_anchor_group(12, True, 220., 140., 200., 300., 8., 230.,
+    45., 35., 9.4, 13.5, 180., 150., True)
+# ACCEPTED (True rows -> 1)
+
+V.evaluate_aci318_ch17_anchor_group(0, 2, ...)      # ZeroDivisionError: division by zero (:499)
+V.evaluate_aci318_ch17_anchor_group(10**400, 2, ...) # OverflowError: int too large to convert to float
+```
+
+### A3. `solve_chord_shear_flow_fd` — `n_grooves` unvalidated
+`n_grooves` is not in the `require_finite` loop (`:351-358`).
+
+```python
+V.solve_chord_shear_flow_fd(..., n_grooves=0)        # ZeroDivisionError (:416 qf_avg/p_gr)
+V.solve_chord_shear_flow_fd(..., n_grooves=True)     # ACCEPTED (bool as 1)
+V.solve_chord_shear_flow_fd(..., n_grooves=10**400)  # OverflowError
+```
+
+### A4. Secondary — finite-but-extreme inputs yield `inf`/`OverflowError`
+```python
+V.size_dual_cartridge_epoxy(1e308, 2, 12., 20., 240., 18, 226., 8., 12., 24, 230., 8., 12.)
+# OverflowError: cannot convert float infinity to integer   (:558 math.ceil)
+V.shear_stitch_contribution_kN(50., 1e308, 480., 150., 45.)
+# ACCEPTED -> {'Vf_45deg_kN': inf}
+V.cole_bondline_eis([100.], -1e308, 1e308, 1.5e-6, .75)
+# ACCEPTED -> [(inf, -inf)]
+```
+Named probes specifically requested are clean: `V_pry=nan`, `fc=nan`, `size_dual_cartridge_epoxy` NaN/Inf/bool/10**400, `shear_stitch_contribution_kN`, `cole_bondline_eis` all raise `ValueError`.
+
+---
+
+## 4. Defects — (B) ia
+
+### B1. `_require_finite_freqs` / `fit` — uncaught `OverflowError` for `10**400`
+`np.asarray(..., dtype=float/complex)` raises `OverflowError`, but the handlers catch only `(TypeError, ValueError)` (`verify.py:156`, `:197-198`).
+
+```python
+import sys; sys.path.insert(0, "ia"); import numpy as np; import verify as V
+V.cole_spectrum([10**400], 410., 620., 50000., 0.80)
+# OverflowError: int too large to convert to float       (line 155)
+
+V.fit_cole_with_artifact_gate([10**400], z[:1])
+# OverflowError: int too large to convert to float       (line 155)
+
+V.fit_cole_with_artifact_gate(freqs, [10**400]*len(freqs))
+# OverflowError: int too large to convert to float       (line 196)
+```
+Identical under `-I -O -B`. The explicitly requested `fit` NaN, complex `inf/nan`, and non-positive/NaN/Inf frequencies all correctly raise `CheckFailure`; this only affects the Python-big-int conversion path.
+
+### B2. `bool`/string silently coerced to numeric samples
+`np.asarray` converts before the finite/positive check; no dtype/type rejection.
+
+```python
+V.cole_spectrum([True], 410., 620., 50000., 0.80)
+# ACCEPTED -> array([619.98869622-0.03476985j])
+
+V.fit_cole_with_artifact_gate([True]*7, z)
+# ACCEPTED -> {'R_inf_ohm': 387.5087, ..., 'parasitic_artifact_flagged': True}
+
+V.fit_cole_with_artifact_gate(np.array([1.,2,3,4,5,6,7]), np.array([True]*7))
+# ACCEPTED (bool impedances become 1+0j)
+```
+
+### B3. `fisher_condition_number` — `IndexError` on short params
+`params[0..3]` are indexed with no length check (`:280-285`).
+
+```python
+V.fisher_condition_number(freqs, (410., 620., 50000.))
+# IndexError: tuple index out of range
+```
+
+### B4. `cole_spectrum` — silent `NaN` output from finite inputs
+No domain guard on `alpha` (physically `0 < alpha <= 1`) and no finite-output check (`:183-190`).
+
+```python
+V.cole_spectrum(freqs, 410., 620., 50000., 1e308)
+# ACCEPTED -> array([..., nan+nanj, nan+nanj, nan+nanj])   (RuntimeWarning: overflow)
+
+V.cole_spectrum(freqs, 410., 620., 50000., -1e308)
+# ACCEPTED -> first three entries nan+nanj
+
+V.cole_spectrum(freqs, 410., 620., 1e-308, 0.80)
+# ACCEPTED -> array([nan+nanj, nan+nanj, ...])   (all seven)
+```
+This is the clearest fail-closed violation: a public calculator returns non-finite values without raising.
+
+---
+
+## 5. Zone-B certificate matrix — both VERIFIED (static)
+
+47/47 adversarial read/write checks behaved correctly on both repos:
+
+- **Content:** exact good, `max_bytes` boundary, duplicate key, `NaN`/`Infinity` tokens, bool→int, int→float, CRLF, no final LF, trailing byte, BOM, 5000-digit int, invalid UTF-8, truncated JSON, empty, oversized.
+- **Read paths:** symlink final, broken symlink, symlink ancestor, symlink root ancestor, `lnkdir/../real/c.json`, `real/../lnkdir/c.json`, `lnkdir/../lnkdir/c.json`, exact `Path` subclass, NUL, missing, directory, FIFO (no writer), `/dev/null`, `/proc/self/fd/N`, relative path under symlinked `PWD`.
+- **Writes:** fresh file, symlink final, symlink ancestor, `../` symlink variants, subclass, NUL, directory, `/dev/null`, parent-is-regular-file, FIFO without/with reader, overwrite regular, broken symlink.
+- Hardlink read is accepted (informational, **not** a bypass: bytes must still match canonical output exactly).
+
+Residual theoretical hardening notes (no static repro): `_has_symlink_component` + `os.open` is check-then-open, so an ancestor symlink swapped concurrently can race (`openat2`/`O_DIRECTORY` walk would close it); certificate writes are truncate-in-place, not atomic-temp-rename, so a crash can leave a partial cert (the next verify fails closed).
+
+---
+
+## Bottom line
+
+The **Zone-B certificate I/O is solid**, the **bare-assert/`-O` work is complete**, and the **named NaN/Inf/complex/non-positive probes pass**. Neither repo is fully hardened across its public API:
+
+- **ct:** integer count arguments (`n_anchors`, `n_rows_across_width`, `n_grooves`, `n_steps=10**400`) bypass the `require_finite`/int guards → raw `OverflowError`/`ZeroDivisionError` and silent `bool` acceptance.
+- **ia:** big-int frequency/impedance conversion escapes as raw `OverflowError`; bool/string samples are silently coerced; `fisher_condition_number` raises `IndexError` on short params; `cole_spectrum` can emit `NaN` for finite inputs.
+
+**Both: PARTIAL / FRAGILE** — certificate path unaffected, numeric fail-closed contract incomplete.

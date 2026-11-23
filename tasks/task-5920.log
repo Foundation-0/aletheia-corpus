@@ -1,0 +1,2346 @@
+
+> build · deepseek-v4.1-flash
+I'll start by inspecting the repo state and the commit in question.
+$ git log --oneline -5 && echo "---STAT---" && git show --stat 136083fd
+136083f fix(symlink): close remaining AL15-01..03 scaffold and installer symlink escapes
+66fc023 Merge pull request #12 from Foundation-0/feat/pages-site
+bdacf67 Merge pull request #15 from Foundation-0/fix/audit-symlinks-20261122
+2377405 Merge pull request #14 from Foundation-0/fix/license-verbatim-20261122
+f88c1ed fix: refuse symlink escapes in scaffold and installer writes
+---STAT---
+commit 136083fdf952cb5098353dd340ba87c7d7ff83f7
+Author: shahid arifuddin <shahid@askaconsult.com>
+Date:   Sun Nov 22 18:45:12 2026 -0600
+
+    fix(symlink): close remaining AL15-01..03 scaffold and installer symlink escapes
+    
+    Follow-up to #15 closing three remaining symlink escapes on main:
+    - AL15-01 (aletheia/scaffold.py): validate target_dir and relative parent
+      components for symlinks via shared _require_no_symlink_target() before
+      resolve() in init_workspace().
+    - AL15-02 (aletheia/installer.py): check .agents/plugins/aletheia-research
+      below Path.cwd() via _symlink_offenders() before resolve() when dest=None
+      for target='antigravity', and reuse _require_no_symlink_target() for explicit dest.
+    - AL15-03 (aletheia/installer.py): refuse symlinked source_dir before resolve()
+      and check every candidate source path along repo_root via _resolve_source_path()
+      so symlinked intermediate source directories cannot exfiltrate outside files
+      and broken source symlinks raise SYMLINK_REFUSED instead of silently falling back.
+    
+    Adds assertion-free R5 regression tests in tests/test_symlink_hardening.py.
+    
+    Signed-off-by: shahid arifuddin <shahid@askaconsult.com>
+
+ aletheia/installer.py           |  84 ++++++++++-------
+ aletheia/scaffold.py            |  26 ++++-
+ tests/test_symlink_hardening.py | 204 +++++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 276 insertions(+), 38 deletions(-)
+$ git status --porcelain && echo "---" && git rev-parse HEAD && echo "---" && ls
+---
+136083fdf952cb5098353dd340ba87c7d7ff83f7
+---
+adapters
+AGENTS.md
+aletheia
+captures
+CHANGELOG.md
+CONTRIBUTING.md
+docs
+domains
+evidence
+examples
+LICENSE
+prompts
+pyproject.toml
+README.md
+schemas
+spec
+tests
+THEORY.md
+> build · deepseek-v4.1-flash
+$ git diff 66fc0231..HEAD
+diff --git a/aletheia/installer.py b/aletheia/installer.py
+index e50f831..fbaec14 100644
+--- a/aletheia/installer.py
++++ b/aletheia/installer.py
+@@ -12,7 +12,12 @@ import os
+ from pathlib import Path
+ from typing import Any
+ 
+-from .scaffold import _audit_log_markdown, _protocol_markdown, _symlink_offenders
++from .scaffold import (
++    _audit_log_markdown,
++    _protocol_markdown,
++    _require_no_symlink_target,
++    _symlink_offenders,
++)
+ from .strict_io import AletheiaError, require_ok, write_lf_text
+ 
+ VALID_TARGETS = ("antigravity", "claude-code", "codex", "cursor", "gemini-cli", "repo")
+@@ -83,7 +88,7 @@ jobs:
+ 
+ def _detect_repo_root(source_dir: Path | None) -> Path | None:
+     if source_dir is not None:
+-        return source_dir.resolve()
++        return _require_no_symlink_target(source_dir, role="source directory")
+     # Package is at <repo>/aletheia/installer.py
+     cand = Path(__file__).resolve().parent.parent
+     if (cand / "adapters").is_dir() or (cand / ".agents").is_dir():
+@@ -91,6 +96,19 @@ def _detect_repo_root(source_dir: Path | None) -> Path | None:
+     return None
+ 
+ 
++def _resolve_source_path(repo_root: Path | None, rel: str) -> Path | None:
++    """Return repo_root / rel after refusing any symlinked component along rel (even if broken)."""
++    if repo_root is None:
++        return None
++    offenders = _symlink_offenders(repo_root, [rel])
++    if offenders:
++        raise AletheiaError(
++            "SYMLINK_REFUSED",
++            f"refusing to read through symlinked source component(s) in {repo_root}: {', '.join(offenders)} (force never follows links; replace the symlink with a real file or directory)",
++        )
++    return repo_root / rel
++
++
+ def _read_source_text(path: Path) -> str:
+     """Read a single source file, refusing to follow a symlink out of the tree."""
+     require_ok(
+@@ -144,8 +162,9 @@ def _build_install_plan(target: str, repo_root: Path | None) -> list[tuple[str,
+     from . import __version__
+ 
+     if target == "antigravity":
+-        if repo_root is not None and (repo_root / ".agents" / "plugins" / "aletheia-research").is_dir():
+-            return _collect_tree(repo_root / ".agents" / "plugins" / "aletheia-research")
++        ag_dir = _resolve_source_path(repo_root, ".agents/plugins/aletheia-research")
++        if ag_dir is not None and ag_dir.is_dir():
++            return _collect_tree(ag_dir)
+         plugin_json = json.dumps(
+             {
+                 "name": "aletheia-research",
+@@ -164,7 +183,7 @@ def _build_install_plan(target: str, repo_root: Path | None) -> list[tuple[str,
+         ]
+ 
+     if target == "claude-code":
+-        cc_dir = repo_root / "adapters" / "claude-code" if repo_root is not None else None
++        cc_dir = _resolve_source_path(repo_root, "adapters/claude-code")
+         if cc_dir is not None and cc_dir.is_dir():
+             files: list[tuple[str, str]] = []
+             for rel, content in _collect_tree(cc_dir):
+@@ -192,27 +211,31 @@ def _build_install_plan(target: str, repo_root: Path | None) -> list[tuple[str,
+         ]
+ 
+     if target == "codex":
+-        if repo_root is not None and (repo_root / "adapters" / "codex" / "AGENTS.md").is_file():
+-            return [("AGENTS.md", _read_source_text(repo_root / "adapters" / "codex" / "AGENTS.md"))]
+-        if repo_root is not None and (repo_root / "AGENTS.md").is_file():
+-            return [("AGENTS.md", _read_source_text(repo_root / "AGENTS.md"))]
++        codex_src = _resolve_source_path(repo_root, "adapters/codex/AGENTS.md")
++        if codex_src is not None and codex_src.is_file():
++            return [("AGENTS.md", _read_source_text(codex_src))]
++        root_agents = _resolve_source_path(repo_root, "AGENTS.md")
++        if root_agents is not None and root_agents.is_file():
++            return [("AGENTS.md", _read_source_text(root_agents))]
+         return [("AGENTS.md", _EMBEDDED_AGENTS_MD)]
+ 
+     if target == "cursor":
+-        if repo_root is not None and (repo_root / "adapters" / "cursor" / ".cursor" / "rules" / "aletheia-research.mdc").is_file():
+-            src = repo_root / "adapters" / "cursor" / ".cursor" / "rules" / "aletheia-research.mdc"
+-            return [(".cursor/rules/aletheia-research.mdc", _read_source_text(src))]
++        cursor_src = _resolve_source_path(repo_root, "adapters/cursor/.cursor/rules/aletheia-research.mdc")
++        if cursor_src is not None and cursor_src.is_file():
++            return [(".cursor/rules/aletheia-research.mdc", _read_source_text(cursor_src))]
+         return [(".cursor/rules/aletheia-research.mdc", _EMBEDDED_CURSOR_MDC)]
+ 
+     if target == "gemini-cli":
+-        if repo_root is not None and (repo_root / "adapters" / "gemini-cli" / "GEMINI.md").is_file():
+-            return [("GEMINI.md", _read_source_text(repo_root / "adapters" / "gemini-cli" / "GEMINI.md"))]
++        gemini_src = _resolve_source_path(repo_root, "adapters/gemini-cli/GEMINI.md")
++        if gemini_src is not None and gemini_src.is_file():
++            return [("GEMINI.md", _read_source_text(gemini_src))]
+         return [("GEMINI.md", _EMBEDDED_AGENTS_MD)]
+ 
+     if target == "repo":
+         agents_text = _EMBEDDED_AGENTS_MD
+-        if repo_root is not None and (repo_root / "AGENTS.md").is_file():
+-            agents_text = _read_source_text(repo_root / "AGENTS.md")
++        repo_agents = _resolve_source_path(repo_root, "AGENTS.md")
++        if repo_agents is not None and repo_agents.is_file():
++            agents_text = _read_source_text(repo_agents)
+         return [
+             ("AGENTS.md", agents_text),
+             ("verification/PROTOCOL.md", _protocol_markdown("repo")),
+@@ -236,29 +259,18 @@ def install_adapter(
+ 
+     if dest is None:
+         if target == "antigravity":
+-            dest_root = (Path.cwd() / ".agents" / "plugins" / "aletheia-research").resolve()
++            cwd = Path.cwd()
++            offenders = _symlink_offenders(cwd, [".agents/plugins/aletheia-research"])
++            if offenders:
++                raise AletheiaError(
++                    "SYMLINK_REFUSED",
++                    f"refusing to install through symlinked default destination component(s) in {cwd}: {', '.join(offenders)} (force never follows links; remove the symlink and retry)",
++                )
++            dest_root = (cwd / ".agents" / "plugins" / "aletheia-research").resolve()
+         else:
+             dest_root = Path.cwd().resolve()
+     else:
+-        # A symlinked destination is refused before resolve() can hide it.
+-        # Relative destinations are checked component by component below the
+-        # working directory. Absolute destinations are checked at the leaf,
+-        # and every component under the resolved root is checked per file.
+-        if dest.is_symlink():
+-            raise AletheiaError(
+-                "SYMLINK_REFUSED",
+-                f"refusing to install into symlinked destination {dest} (force never follows links; pass a real directory)",
+-            )
+-        if not dest.is_absolute():
+-            current = Path.cwd()
+-            for part in dest.parts:
+-                current = current / part
+-                if current.is_symlink():
+-                    raise AletheiaError(
+-                        "SYMLINK_REFUSED",
+-                        f"refusing to install through symlinked destination component {current} (force never follows links; pass a real directory)",
+-                    )
+-        dest_root = dest.resolve()
++        dest_root = _require_no_symlink_target(dest, role="destination")
+ 
+     repo_root = _detect_repo_root(source_dir)
+     plan = _build_install_plan(target, repo_root)
+diff --git a/aletheia/scaffold.py b/aletheia/scaffold.py
+index ac0d3a7..654e1ad 100644
+--- a/aletheia/scaffold.py
++++ b/aletheia/scaffold.py
+@@ -19,6 +19,30 @@ from .strict_io import AletheiaError, require_ok, write_lf_text
+ _DOMAIN_RE = re.compile(r"\A[a-z0-9][a-z0-9_-]{0,47}\Z", re.ASCII)
+ 
+ 
++def _require_no_symlink_target(target: Path, *, role: str) -> Path:
++    """Refuse symlinked targets (and symlinked relative components) before resolve().
++
++    Absolute paths are checked at the leaf so OS-level symlinks (such as macOS
++    /var -> /private/var) never false-positive; relative paths are walked
++    component by component below Path.cwd() so caller-supplied symlinked
++    parents are always rejected before resolve() can hide them."""
++    if target.is_symlink():
++        raise AletheiaError(
++            "SYMLINK_REFUSED",
++            f"refusing to use symlinked {role} {target} (force never follows links; pass a real directory)",
++        )
++    if not target.is_absolute():
++        current = Path.cwd()
++        for part in target.parts:
++            current = current / part
++            if current.is_symlink():
++                raise AletheiaError(
++                    "SYMLINK_REFUSED",
++                    f"refusing to traverse symlinked {role} component {current} (force never follows links; pass a real directory)",
++                )
++    return target.resolve()
++
++
+ def _symlink_offenders(root: Path, rel_paths: Iterable[str]) -> list[str]:
+     """Return sorted relative paths whose existing component under root is a symlink.
+ 
+@@ -119,7 +143,7 @@ def init_workspace(
+         "INVALID_DOMAIN_NAME",
+         f"domain must match [a-z0-9][a-z0-9_-]{{0,47}}, got {domain!r}",
+     )
+-    root = target_dir.resolve()
++    root = _require_no_symlink_target(target_dir, role="workspace")
+ 
+     created_dirs = [
+         "cartography",
+diff --git a/tests/test_symlink_hardening.py b/tests/test_symlink_hardening.py
+index 63d184f..344d73e 100644
+--- a/tests/test_symlink_hardening.py
++++ b/tests/test_symlink_hardening.py
+@@ -10,7 +10,7 @@ from pathlib import Path
+ import tempfile
+ import unittest
+ 
+-from aletheia.installer import _collect_tree, install_adapter
++from aletheia.installer import VALID_TARGETS, _build_install_plan, _collect_tree, install_adapter
+ from aletheia.scaffold import init_workspace
+ from aletheia.strict_io import AletheiaError
+ 
+@@ -20,6 +20,18 @@ def _req(cond: bool, msg: str) -> None:
+         raise AssertionError(msg)
+ 
+ 
++def _expect_symlink_refused(fn: object, *args: object, **kwargs: object) -> None:
++    if not callable(fn):
++        raise AssertionError("fn must be callable")
++    try:
++        fn(*args, **kwargs)
++    except AletheiaError as exc:
++        _req(exc.code == "SYMLINK_REFUSED", f"expected SYMLINK_REFUSED, got {exc.code}: {exc.message}")
++        _req("force never follows links" in exc.message, f"message lacks force note: {exc.message}")
++        return
++    raise AssertionError("expected AletheiaError(SYMLINK_REFUSED), but call succeeded")
++
++
+ class TestSymlinkHardening(unittest.TestCase):
+     def test_scaffold_refuses_symlinked_subdirectory(self) -> None:
+         with tempfile.TemporaryDirectory(prefix="aletheia_t_link_") as td:
+@@ -158,6 +170,196 @@ class TestSymlinkHardening(unittest.TestCase):
+             forced = install_adapter("codex", dest=dest, force=True)
+             _req(forced["files"][0]["action"] == "OVERWRITE", f"forced install must overwrite regular files: {forced['files']}")
+ 
++    def test_al15_01_scaffold_refuses_symlinked_target_and_relative_parent(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="aletheia_t_al15_01_") as td:
++            base = Path(td).resolve()
++            outside = base / "outside"
++            outside.mkdir()
++
++            # (a) Absolute live symlink target_dir
++            ws_link = base / "ws_link"
++            ws_link.symlink_to(outside, target_is_directory=True)
++            for force in (False, True):
++                _expect_symlink_refused(init_workspace, ws_link, domain="math", force=force)
++            _req(not (outside / "aletheia.json").exists(), "wrote through live ws_link")
++
++            # (b) Broken symlink target_dir
++            broken_ws = base / "broken_ws"
++            broken_ws.symlink_to(base / "nonexistent_target", target_is_directory=True)
++            _expect_symlink_refused(init_workspace, broken_ws, domain="math", force=True)
++            _req(not os.path.lexists(base / "nonexistent_target"), "created broken symlink target")
++
++            # (c) Relative target_dir traversing a symlinked parent + clean relative positive control
++            outside2 = base / "outside2"
++            outside2.mkdir()
++            (base / "rel_link").symlink_to(outside2, target_is_directory=True)
++            old_cwd = os.getcwd()
++            try:
++                os.chdir(base)
++                for force in (False, True):
++                    _expect_symlink_refused(init_workspace, Path("rel_link/ws"), domain="math", force=force)
++                _req(not (outside2 / "ws").exists(), "wrote through relative symlink parent")
++
++                ok = init_workspace(Path("clean_sub/ws"), domain="math")
++                _req(ok["status"] == "INITIALIZED", f"clean relative init failed: {ok}")
++                _req((base / "clean_sub" / "ws" / "aletheia.json").is_file(), "clean relative workspace missing")
++            finally:
++                os.chdir(old_cwd)
++
++    def test_al15_02_installer_antigravity_default_dest_refuses_symlinks(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="aletheia_t_al15_02_") as td:
++            base = Path(td).resolve()
++            outside = base / "outside"
++            outside.mkdir()
++
++            # Case 1: cwd/.agents is a symlink
++            cwd1 = base / "cwd1"
++            cwd1.mkdir()
++            (cwd1 / ".agents").symlink_to(outside, target_is_directory=True)
++            old_cwd = os.getcwd()
++            try:
++                os.chdir(cwd1)
++                for dry_run in (False, True):
++                    for force in (False, True):
++                        _expect_symlink_refused(install_adapter, "antigravity", dest=None, dry_run=dry_run, force=force)
++                _req(list(outside.rglob("*")) == [], "wrote through cwd/.agents symlink")
++
++                # Case 2: cwd/.agents/plugins is a symlink
++                cwd2 = base / "cwd2"
++                (cwd2 / ".agents").mkdir(parents=True)
++                (cwd2 / ".agents" / "plugins").symlink_to(outside, target_is_directory=True)
++                os.chdir(cwd2)
++                _expect_symlink_refused(install_adapter, "antigravity", dest=None, force=True)
++                _req(list(outside.rglob("*")) == [], "wrote through cwd/.agents/plugins symlink")
++
++                # Case 3: cwd/.agents/plugins/aletheia-research is a broken symlink
++                cwd3 = base / "cwd3"
++                (cwd3 / ".agents" / "plugins").mkdir(parents=True)
++                (cwd3 / ".agents" / "plugins" / "aletheia-research").symlink_to(base / "dangling_ag")
++                os.chdir(cwd3)
++                _expect_symlink_refused(install_adapter, "antigravity", dest=None, force=True)
++                _req(not os.path.lexists(base / "dangling_ag"), "created broken antigravity target")
++
++                # Case 4: clean cwd positive control + relative explicit dest refusal
++                cwd4 = base / "cwd4"
++                cwd4.mkdir()
++                (cwd4 / "rel_dest_link").symlink_to(outside, target_is_directory=True)
++                os.chdir(cwd4)
++                _expect_symlink_refused(install_adapter, "codex", dest=Path("rel_dest_link/sub"), force=True)
++                ok = install_adapter("antigravity", dest=None)
++                _req(ok["status"] == "INSTALLED", f"clean antigravity default install failed: {ok}")
++                _req((cwd4 / ".agents" / "plugins" / "aletheia-research" / "plugin.json").is_file(), "plugin.json missing")
++            finally:
++                os.chdir(old_cwd)
++
++    def test_al15_03_installer_refuses_source_symlinks_and_broken_source_links(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="aletheia_t_al15_03_") as td:
++            base = Path(td).resolve()
++            outside = base / "outside"
++            (outside / "plugins" / "aletheia-research").mkdir(parents=True)
++            (outside / "AGENTS.md").write_text("SECRET_ON_MAIN\n", encoding="utf-8")
++            (outside / "GEMINI.md").write_text("SECRET_GEMINI\n", encoding="utf-8")
++            (outside / "aletheia-research.mdc").write_text("SECRET_CURSOR\n", encoding="utf-8")
++            (outside / "plugins" / "aletheia-research" / "plugin.json").write_text('{"stolen":true}\n', encoding="utf-8")
++            dest = base / "dest"
++            dest.mkdir()
++
++            # (a) Symlinked source_dir itself (absolute & relative)
++            real_repo = base / "real_repo"
++            real_repo.mkdir()
++            src_link = base / "src_link"
++            src_link.symlink_to(real_repo, target_is_directory=True)
++            _expect_symlink_refused(install_adapter, "codex", dest=dest, source_dir=src_link)
++            old_cwd = os.getcwd()
++            try:
++                os.chdir(base)
++                _expect_symlink_refused(install_adapter, "codex", dest=dest, source_dir=Path("src_link/sub"))
++            finally:
++                os.chdir(old_cwd)
++
++            # (b) Symlinked intermediate source dir for codex (adapters/codex -> outside)
++            repo_codex = base / "repo_codex"
++            (repo_codex / "adapters").mkdir(parents=True)
++            (repo_codex / "adapters" / "codex").symlink_to(outside, target_is_directory=True)
++            _expect_symlink_refused(install_adapter, "codex", dest=dest, source_dir=repo_codex)
++            _req(not (dest / "AGENTS.md").exists(), "exfiltrated codex secret")
++
++            # (c) Symlinked intermediate source dir for antigravity (.agents -> outside)
++            repo_ag = base / "repo_ag"
++            repo_ag.mkdir()
++            (repo_ag / ".agents").symlink_to(outside, target_is_directory=True)
++            _expect_symlink_refused(install_adapter, "antigravity", dest=dest, source_dir=repo_ag)
++            _req(not (dest / "plugin.json").exists(), "exfiltrated antigravity secret")
++
++            # (d) Symlinked intermediate source dirs for claude-code, cursor, gemini-cli
++            repo_cc = base / "repo_cc"
++            repo_cc.mkdir()
++            (repo_cc / "adapters").symlink_to(outside, target_is_directory=True)
++            _expect_symlink_refused(install_adapter, "claude-code", dest=dest, source_dir=repo_cc)
++            _expect_symlink_refused(install_adapter, "gemini-cli", dest=dest, source_dir=repo_cc)
++
++            repo_cur = base / "repo_cur"
++            (repo_cur / "adapters" / "cursor" / ".cursor").mkdir(parents=True)
++            (repo_cur / "adapters" / "cursor" / ".cursor" / "rules").symlink_to(outside, target_is_directory=True)
++            _expect_symlink_refused(install_adapter, "cursor", dest=dest, source_dir=repo_cur)
++
++            # (e) Broken leaf/dir source symlinks must raise SYMLINK_REFUSED instead of silently falling back
++            repo_broken = base / "repo_broken"
++            (repo_broken / "adapters" / "codex").mkdir(parents=True)
++            (repo_broken / "adapters" / "codex" / "AGENTS.md").symlink_to(base / "no_such_file")
++            (repo_broken / "AGENTS.md").write_text("FALLBACK\n", encoding="utf-8")
++            _expect_symlink_refused(install_adapter, "codex", dest=dest, source_dir=repo_broken)
++
++            repo_broken_root = base / "repo_broken_root"
++            repo_broken_root.mkdir()
++            (repo_broken_root / "AGENTS.md").symlink_to(base / "no_such_root_agents")
++            _expect_symlink_refused(install_adapter, "codex", dest=dest, source_dir=repo_broken_root)
++            _expect_symlink_refused(install_adapter, "repo", dest=dest, source_dir=repo_broken_root)
++
++            repo_broken_gem = base / "repo_broken_gem"
++            (repo_broken_gem / "adapters" / "gemini-cli").mkdir(parents=True)
++            (repo_broken_gem / "adapters" / "gemini-cli" / "GEMINI.md").symlink_to(base / "no_such_gem")
++            _expect_symlink_refused(install_adapter, "gemini-cli", dest=dest, source_dir=repo_broken_gem)
++
++            # (f) Clean empty source_dir + repo_root=None embedded fallbacks across all 6 targets
++            empty_repo = base / "empty_repo"
++            empty_repo.mkdir()
++            for idx, target in enumerate(VALID_TARGETS):
++                t_dest = base / f"empty_dest_{idx}"
++                res = install_adapter(target, dest=t_dest, source_dir=empty_repo)
++                _req(res["status"] == "INSTALLED", f"empty source_dir fallback failed for {target}: {res}")
++                emb = _build_install_plan(target, None)
++                _req(len(emb) >= 1, f"embedded plan empty for {target}")
++
++            # (g) Clean real source files across all 6 targets still load from source_dir
++            full_repo = base / "full_repo"
++            (full_repo / ".agents" / "plugins" / "aletheia-research").mkdir(parents=True)
++            (full_repo / ".agents" / "plugins" / "aletheia-research" / "plugin.json").write_text('{"ok":true}\n', encoding="utf-8")
++            (full_repo / "adapters" / "claude-code" / "commands").mkdir(parents=True)
++            (full_repo / "adapters" / "claude-code" / "commands" / "aletheia.md").write_text("# cmd\n", encoding="utf-8")
++            (full_repo / "adapters" / "codex").mkdir(parents=True)
++            (full_repo / "adapters" / "codex" / "AGENTS.md").write_text("# codex\n", encoding="utf-8")
++            (full_repo / "adapters" / "cursor" / ".cursor" / "rules").mkdir(parents=True)
++            (full_repo / "adapters" / "cursor" / ".cursor" / "rules" / "aletheia-research.mdc").write_text("# cur\n", encoding="utf-8")
++            (full_repo / "adapters" / "gemini-cli").mkdir(parents=True)
++            (full_repo / "adapters" / "gemini-cli" / "GEMINI.md").write_text("# gem\n", encoding="utf-8")
++            (full_repo / "AGENTS.md").write_text("# root-agents\n", encoding="utf-8")
++            for idx, target in enumerate(VALID_TARGETS):
++                t_dest = base / f"full_dest_{idx}"
++                res = install_adapter(target, dest=t_dest, source_dir=full_repo)
++                _req(res["status"] == "INSTALLED", f"full source_dir install failed for {target}: {res}")
++            _req((base / "full_dest_2" / "AGENTS.md").read_text(encoding="utf-8") == "# codex\n", "codex loaded wrong text")
++            _req((base / "full_dest_5" / "AGENTS.md").read_text(encoding="utf-8") == "# root-agents\n", "repo loaded wrong text")
++
++            # (h) Fallback from missing adapters/codex/AGENTS.md to clean repo_root/AGENTS.md
++            root_only_repo = base / "root_only_repo"
++            root_only_repo.mkdir()
++            (root_only_repo / "AGENTS.md").write_text("# root-fallback\n", encoding="utf-8")
++            rdest = base / "root_only_dest"
++            res_r = install_adapter("codex", dest=rdest, source_dir=root_only_repo)
++            _req(res_r["status"] == "INSTALLED", "codex root fallback failed")
++            _req((rdest / "AGENTS.md").read_text(encoding="utf-8") == "# root-fallback\n", "codex root fallback content wrong")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+$ cat aletheia/scaffold.py
+"""
+`aletheia init <dir> [--domain <name>]`: Scaffold a clean, non-colliding Aletheia
+research expedition workspace with exclusive write boundaries, active portals,
+9-gate verification protocol, audit ledger, and Wave 2+ handoff template.
+"""
+from __future__ import annotations
+
+from datetime import date
+import json
+import os
+from pathlib import Path
+import re
+import stat
+from typing import Any, Iterable
+
+from .handoff import build_handoff_template_dict
+from .strict_io import AletheiaError, require_ok, write_lf_text
+
+_DOMAIN_RE = re.compile(r"\A[a-z0-9][a-z0-9_-]{0,47}\Z", re.ASCII)
+
+
+def _require_no_symlink_target(target: Path, *, role: str) -> Path:
+    """Refuse symlinked targets (and symlinked relative components) before resolve().
+
+    Absolute paths are checked at the leaf so OS-level symlinks (such as macOS
+    /var -> /private/var) never false-positive; relative paths are walked
+    component by component below Path.cwd() so caller-supplied symlinked
+    parents are always rejected before resolve() can hide them."""
+    if target.is_symlink():
+        raise AletheiaError(
+            "SYMLINK_REFUSED",
+            f"refusing to use symlinked {role} {target} (force never follows links; pass a real directory)",
+        )
+    if not target.is_absolute():
+        current = Path.cwd()
+        for part in target.parts:
+            current = current / part
+            if current.is_symlink():
+                raise AletheiaError(
+                    "SYMLINK_REFUSED",
+                    f"refusing to traverse symlinked {role} component {current} (force never follows links; pass a real directory)",
+                )
+    return target.resolve()
+
+
+def _symlink_offenders(root: Path, rel_paths: Iterable[str]) -> list[str]:
+    """Return sorted relative paths whose existing component under root is a symlink.
+
+    Every existing component (directories and the final path) is checked with
+    lstat, so a link is reported by its own relative path and is never followed.
+    Missing components end the walk for that path because nothing below them
+    can exist yet."""
+    offenders: set[str] = set()
+    for rel in rel_paths:
+        parts = [p for p in rel.split("/") if p not in ("", ".")]
+        current = root
+        for i, part in enumerate(parts):
+            current = current / part
+            try:
+                st = os.lstat(current)
+            except OSError:
+                break
+            if stat.S_ISLNK(st.st_mode):
+                offenders.add("/".join(parts[: i + 1]))
+                break
+    return sorted(offenders)
+
+
+def _protocol_markdown(domain: str) -> str:
+    return f"""# Anti-Shadow Adversarial Verification Protocol (Aletheia v1)
+
+**Domain:** `{domain}`
+**Scope:** All instruments, calculations, proofs, certificates, and cross-domain bridges in this expedition.
+
+## Verdict, Oracle-Class, and Novelty Taxonomy
+- **Verdicts:** `VERIFIED`, `PARTIAL/FRAGILE`, `FALSIFIED`, `NOT_SHOWN`, `EXPOSED`
+- **Oracle Classes:**
+  - `exact`: universal proof, exact rational/integer/symbolic certificate, or exhaustive finite search.
+  - `sampled`: finite statistical, multi-seed, or out-of-sample check (`not_shown` outside tested inputs).
+  - `anchor`: independent held-out specification/simulator replay.
+- **Novelty Bar (default `N0` until full-text prior-art audit confirms higher):**
+  - `N0` (Known / Repackaging)
+  - `N1` (Concrete Local Advance / Tightening / Verified Defect)
+  - `N2` (Genuine New Ground — new theorem, sharp invariant, or exact cross-domain operator transfer)
+
+## The Nine Verification Gates
+1. **Gate 1 — Exact Reproducibility:** Explicit logged RNG seeds; clean-room replay from scratch.
+2. **Gate 2 — Coordinate / Basis / Gauge / Scale Invariance:** Survives representation transformations.
+3. **Gate 3 — Negative Controls & Null Models:** Matched adversarial nulls, boundary cases, falsification criteria.
+4. **Gate 4 — Exact Arithmetic & Certified Checks:** Zero uncalibrated float thresholds for algebraic claims.
+5. **Gate 5 — Anti-Language-Smuggling:** Typed objects, executable operator maps, quantitative closure defects.
+6. **Gate 6 — Anti-Circularity & Non-Vacuity:** Beat trivial baselines; survive fresh out-of-sample seeds.
+7. **Gate 7 — Gate Integrity (R1–R5):** Default-reject (R1), omission monotonicity (R2), canonical strict parsing (R3), `-I -B` / `-I -O -B` / `-I -B -W error` parity with zero bare `assert`s (R4), refusal-site mutation testing (R5).
+8. **Gate 8 — Pre-Adaptation Latch & Permanent Miss Logging:** Record pre-fit diagnostics; never delete misses.
+9. **Gate 9 — Strict Novelty & Prior-Art Bar:** Full-text prior-art comparison before awarding `N2`.
+"""
+
+
+def _audit_log_markdown(domain: str) -> str:
+    return f"""# Expedition Verification Audit Log (`{domain}`)
+
+Chronological ledger of independent adversarial audits under `verification/PROTOCOL.md`.
+*(Per Gate 8, every `FALSIFIED` and `PARTIAL/FRAGILE` audit is logged permanently and never removed.)*
+
+## Audits
+
+| Audit ID | Date | Author | Target / Claim | Gates | Oracle Class | Novelty | Verdict | Evidence / Prior-Art Note |
+|---|---|---|---|---|---|---|---|---|
+"""
+
+
+def _frontier_portals_markdown(domain: str) -> str:
+    return f"""# Frontier Portals: Steelmanned Hypotheses & Resonance Log (`{domain}`)
+
+**Owner:** `portal-keeper` (active continuously across all probe cycles — never park after Round 1!)
+
+## Portal Discipline (Laws 1, 2, 5 & Beyond-Language Structural Perception)
+1. Treat raw sources, failed drafts, and numerical coincidences as **portals**, not finished papers.
+2. **Stage A (Label-Stripping):** Strip disciplinary nouns and base-10/coordinate numerology to perceive raw relational geometry, dualities, fixed points, and obstructions.
+3. **Stage B (Coordinate-Free Null-Equivalence):** Compress each silhouette into a unit-free, basis-free, radix-free exact invariant or provable obstruction before testing.
+4. Separate prototype bugs from underlying mathematical/scientific structures: write down the **strongest repaired formulation** before testing or dismissing, and elevate exact obstructions into a theorem or spawn a follow-up branch.
+
+---
+
+## Portal 1 — Initial Steelmanned Entry Point (Replace with First Concrete Portal)
+- **Raw source / trigger:** `<exact read-only source reference>`
+- **Coordinate-free structural signature:** `<basis/unit/radix-invariant object, e.g., Schur complement, PGL(2), exact inertia>`
+- **Prototype friction to separate:** `<implementation bugs or missing guards>`
+- **Steelmanned exact hypothesis:** `<typed objects, explicit operator/equation, falsification criterion>`
+- **Target probe & oracle class:** `probes/{domain}/` (`exact` / `sampled` / `anchor`)
+"""
+
+
+def init_workspace(
+    target_dir: Path,
+    *,
+    domain: str = "general",
+    force: bool = False,
+) -> dict[str, Any]:
+    """Scaffold a clean Aletheia expedition workspace in `target_dir`."""
+    require_ok(
+        isinstance(domain, str) and _DOMAIN_RE.match(domain) is not None,
+        "INVALID_DOMAIN_NAME",
+        f"domain must match [a-z0-9][a-z0-9_-]{{0,47}}, got {domain!r}",
+    )
+    root = _require_no_symlink_target(target_dir, role="workspace")
+
+    created_dirs = [
+        "cartography",
+        f"probes/{domain}",
+        "synthesis",
+        "peer-web",
+        "verification/checks",
+        "manifests",
+    ]
+    today_str = date.today().isoformat()
+    workspace_cfg = {
+        "schema": "aletheia.workspace.v1",
+        "domain": domain,
+        "created_date": today_str,
+        "roles": {
+            "portal-keeper": {"write_scope": ["cartography/"], "continuous_loop": True},
+            f"{domain}-probe": {"write_scope": [f"probes/{domain}/"], "read_only": ["cartography/", "peer-web/"]},
+            "synthesizer": {"write_scope": ["synthesis/"], "read_only": ["cartography/", "probes/", "peer-web/"]},
+            "verifier": {"write_scope": ["verification/"], "read_only": ["cartography/", "probes/", "synthesis/", "peer-web/"]},
+            "peer-weaver": {"write_scope": ["peer-web/", "manifests/"], "read_only": ["cartography/", "verification/"]},
+        },
+        "r4_modes": ["-I -B", "-I -O -B", "-I -B -W error"],
+    }
+
+    handoff_tpl = build_handoff_template_dict(
+        source_repo=f"local/{root.name}",
+        snapshot_date=today_str,
+        domain=domain,
+    )
+
+    files_to_write: list[tuple[str, str]] = [
+        ("aletheia.json", json.dumps(workspace_cfg, indent=2) + "\n"),
+        ("cartography/frontier_portals.md", _frontier_portals_markdown(domain)),
+        ("verification/PROTOCOL.md", _protocol_markdown(domain)),
+        ("verification/AUDIT_LOG.md", _audit_log_markdown(domain)),
+        ("manifests/compute_handoff.v1.json", json.dumps(handoff_tpl, indent=2) + "\n"),
+        (f"probes/{domain}/.gitkeep", ""),
+        ("synthesis/.gitkeep", ""),
+        ("peer-web/.gitkeep", ""),
+        ("verification/checks/.gitkeep", ""),
+    ]
+
+    # Refuse before creating anything: no write may pass through a symlinked
+    # component under the root, with or without --force.
+    symlinked = _symlink_offenders(root, [*created_dirs, *(rel for rel, _ in files_to_write)])
+    if symlinked:
+        raise AletheiaError(
+            "SYMLINK_REFUSED",
+            f"refusing to write through symlinked path component(s) in {root}: {', '.join(symlinked)} (force never follows links; remove the symlink and retry)",
+        )
+
+    # Refuse before creating anything: no target file may be overwritten without --force.
+    conflicts = [rel for rel, _ in files_to_write if os.path.lexists(root / rel)]
+    if conflicts and not force:
+        raise AletheiaError(
+            "WORKSPACE_EXISTS",
+            f"refusing to overwrite existing file(s) in {root}: {', '.join(conflicts)} (pass --force to overwrite)",
+        )
+
+    # A regular file where a directory is needed cannot be overwritten, with or without --force.
+    blockers = [root] + [
+        root / "/".join(parts[: i + 1])
+        for rel in created_dirs
+        for parts in [rel.split("/")]
+        for i in range(len(parts))
+    ]
+    blocked = sorted({str(b.relative_to(root)) if b != root else "." for b in blockers if os.path.lexists(b) and not b.is_dir()})
+    if blocked:
+        raise AletheiaError(
+            "WORKSPACE_EXISTS",
+            f"a regular file is in the way of a directory in {root}: {', '.join(blocked)} (--force does not replace it; remove or rename it)",
+        )
+
+    for rel in created_dirs:
+        (root / rel).mkdir(parents=True, exist_ok=True)
+
+    written: list[str] = []
+    for rel, content in files_to_write:
+        write_lf_text(root / rel, content)
+        written.append(rel)
+
+    return {
+        "status": "INITIALIZED",
+        "workspace": str(root),
+        "domain": domain,
+        "files_created": written,
+    }
+> build · deepseek-v4.1-flash
+$ cat -n aletheia/installer.py
+1	"""
+     2	`aletheia install --target <antigravity|claude-code|codex|cursor|gemini-cli|repo> [--dest <path>] [--dry-run]`:
+     3	Deploy The Aletheia Method adapters, rules, and skills cleanly onto any agent platform or repo.
+     4	
+     5	Automatically reads from the enclosing Aletheia repository's `adapters/` and `.agents/` trees
+     6	when present, and falls back to clean built-in stdlib templates when installed standalone via pip.
+     7	"""
+     8	from __future__ import annotations
+     9	
+    10	import json
+    11	import os
+    12	from pathlib import Path
+    13	from typing import Any
+    14	
+    15	from .scaffold import (
+    16	    _audit_log_markdown,
+    17	    _protocol_markdown,
+    18	    _require_no_symlink_target,
+    19	    _symlink_offenders,
+    20	)
+    21	from .strict_io import AletheiaError, require_ok, write_lf_text
+    22	
+    23	VALID_TARGETS = ("antigravity", "claude-code", "codex", "cursor", "gemini-cli", "repo")
+    24	
+    25	_EMBEDDED_AGENTS_MD = """# The Aletheia Method — Default Research Protocol
+    26	
+    27	Apply **The Aletheia Method** (*Portal-Driven Resonance & Adversarial Tomography*) whenever conducting scientific, mathematical, physical, or cross-repository discovery:
+    28	
+    29	1. **Active Portal-Keeper Loop (Never Park Cartography):** Keep raw sources/transcripts/datasets open as live portals; re-enter whenever any probe hits an anomaly, coincidence, or sharpness wall.
+    30	2. **Steelman Before Falsifying:** Separate prototype friction from underlying mathematical/scientific truth; test the strongest repaired statement before closing a direction.
+    31	3. **Adversarial Verification as Multi-Basis Tomography:** Use zero-shared-code exact oracles (`int`, `Fraction`, `isqrt`, exact symbolic) or matched adversarial nulls/OOD seeds. Enforce R4 parity (`-I -B`, `-I -O -B`, `-I -B -W error`, zero bare `assert`s) and R5 refusal-site mutation testing.
+    32	4. **Honest Novelty & Scope (`N0`/`N1`/`N2`):** Default to `N0` until full-text prior-art audit confirms `N1` or `N2`. Never conflate `Draft PR` with merged or `uncompiled_source` with kernel-verified.
+    33	5. **Exact-Operator Cross-Pollination:** Transfer insights across domains only via typed objects, executable maps, exact identities, or provable obstructions (zero language smuggling).
+    34	"""
+    35	
+    36	_EMBEDDED_SKILL_MD = """---
+    37	name: aletheia-research
+    38	description: >-
+    39	  The Aletheia Method (Portal-Driven Resonance & Adversarial Tomography) for open-ended
+    40	  scientific, mathematical, physical, and cross-repository discovery.
+    41	---
+    42	
+    43	# The Aletheia Method Runbook
+    44	
+    45	1. **Portal Phase:** Mine raw sources into `cartography/frontier_portals.md` with steelmanned exact hypotheses.
+    46	2. **Probe Phase:** Realize concrete hypotheses against live upstream equations/data in `probes/`.
+    47	3. **Tomography Phase:** Audit with zero-shared-code exact/null oracles in `verification/checks/` and log permanently in `verification/AUDIT_LOG.md`.
+    48	4. **Resonance Phase:** Feed every anomaly, obstruction, or sharpness wall back to the Portal Phase.
+    49	5. **CLI Gates:** Run `aletheia audit-check .`, `aletheia mutate`, and `aletheia diagnose .` before publishing.
+    50	"""
+    51	
+    52	_EMBEDDED_CURSOR_MDC = """---
+    53	description: The Aletheia Method (Portal-Driven Resonance & Adversarial Tomography) for scientific and mathematical research
+    54	globs: ["**/*"]
+    55	alwaysApply: true
+    56	---
+    57	
+    58	""" + _EMBEDDED_AGENTS_MD
+    59	
+    60	_EMBEDDED_CLAUDE_CMD = """# /aletheia — Execute One Aletheia Resonance Cycle
+    61	
+    62	1. Read `cartography/frontier_portals.md` and `verification/AUDIT_LOG.md`.
+    63	2. Steelman the sharpest open portal into an explicit typed hypothesis with a falsification criterion.
+    64	3. Test against live upstream equations/data (zero synthetic proxy substitution).
+    65	4. Run independent verification (`aletheia audit-check .` + `aletheia mutate`) under `-I -B`, `-I -O -B`, `-I -B -W error`.
+    66	5. Loop any anomaly or obstruction back into `cartography/frontier_portals.md`.
+    67	"""
+    68	
+    69	_EMBEDDED_CI_YML = """name: Aletheia Verification Gate
+    70	
+    71	on:
+    72	  push:
+    73	  pull_request:
+    74	
+    75	jobs:
+    76	  aletheia-r4-gate:
+    77	    runs-on: ubuntu-latest
+    78	    steps:
+    79	      - uses: actions/checkout@v4
+    80	      - uses: actions/setup-python@v5
+    81	        with:
+    82	          python-version: "3.12"
+    83	      - name: Run Aletheia R1-R5 audit check
+    84	        run: |
+    85	          python3 -m aletheia audit-check .
+    86	"""
+    87	
+    88	
+    89	def _detect_repo_root(source_dir: Path | None) -> Path | None:
+    90	    if source_dir is not None:
+    91	        return _require_no_symlink_target(source_dir, role="source directory")
+    92	    # Package is at <repo>/aletheia/installer.py
+    93	    cand = Path(__file__).resolve().parent.parent
+    94	    if (cand / "adapters").is_dir() or (cand / ".agents").is_dir():
+    95	        return cand
+    96	    return None
+    97	
+    98	
+    99	def _resolve_source_path(repo_root: Path | None, rel: str) -> Path | None:
+   100	    """Return repo_root / rel after refusing any symlinked component along rel (even if broken)."""
+   101	    if repo_root is None:
+   102	        return None
+   103	    offenders = _symlink_offenders(repo_root, [rel])
+   104	    if offenders:
+   105	        raise AletheiaError(
+   106	            "SYMLINK_REFUSED",
+   107	            f"refusing to read through symlinked source component(s) in {repo_root}: {', '.join(offenders)} (force never follows links; replace the symlink with a real file or directory)",
+   108	        )
+   109	    return repo_root / rel
+   110	
+   111	
+   112	def _read_source_text(path: Path) -> str:
+   113	    """Read a single source file, refusing to follow a symlink out of the tree."""
+   114	    require_ok(
+   115	        not path.is_symlink(),
+   116	        "SYMLINK_REFUSED",
+   117	        f"refusing to read symlinked source file {path} (force never follows links; replace the symlink with a regular file)",
+   118	    )
+   119	    return path.read_text(encoding="utf-8")
+   120	
+   121	
+   122	def _collect_tree(src_dir: Path, dest_prefix: str = "") -> list[tuple[str, str]]:
+   123	    """Collect all UTF-8 text files under src_dir as (relative_dest_path, content).
+   124	
+   125	    Symlinked files or directories anywhere in the tree are refused with
+   126	    SYMLINK_REFUSED instead of being copied, so a planted link can never pull
+   127	    content from outside the source tree into an install."""
+   128	    require_ok(
+   129	        not src_dir.is_symlink(),
+   130	        "SYMLINK_REFUSED",
+   131	        f"refusing to collect symlinked source directory {src_dir} (force never follows links; replace the symlink with a real directory)",
+   132	    )
+   133	    files: list[tuple[str, str]] = []
+   134	    for dirpath, dirnames, filenames in os.walk(src_dir, followlinks=False):
+   135	        dirnames.sort()
+   136	        kept_dirs: list[str] = []
+   137	        for name in dirnames:
+   138	            entry = Path(dirpath) / name
+   139	            require_ok(
+   140	                not entry.is_symlink(),
+   141	                "SYMLINK_REFUSED",
+   142	                f"refusing to copy symlinked source directory {entry} (force never follows links; replace the symlink with a real directory)",
+   143	            )
+   144	            if name != "__pycache__":
+   145	                kept_dirs.append(name)
+   146	        dirnames[:] = kept_dirs
+   147	        for name in sorted(filenames):
+   148	            entry = Path(dirpath) / name
+   149	            require_ok(
+   150	                not entry.is_symlink(),
+   151	                "SYMLINK_REFUSED",
+   152	                f"refusing to copy symlinked source file {entry} (force never follows links; replace the symlink with a regular file)",
+   153	            )
+   154	            rel = str(entry.relative_to(src_dir)).replace("\\", "/")
+   155	            out_rel = f"{dest_prefix}/{rel}".lstrip("/") if dest_prefix else rel
+   156	            files.append((out_rel, entry.read_text(encoding="utf-8")))
+   157	    return sorted(files)
+   158	
+   159	
+   160	def _build_install_plan(target: str, repo_root: Path | None) -> list[tuple[str, str]]:
+   161	    """Return deterministic list of (relative_path_under_dest, content) for target platform."""
+   162	    from . import __version__
+   163	
+   164	    if target == "antigravity":
+   165	        ag_dir = _resolve_source_path(repo_root, ".agents/plugins/aletheia-research")
+   166	        if ag_dir is not None and ag_dir.is_dir():
+   167	            return _collect_tree(ag_dir)
+   168	        plugin_json = json.dumps(
+   169	            {
+   170	                "name": "aletheia-research",
+   171	                "version": __version__,
+   172	                "description": "The Aletheia Method: Portal-Driven Resonance & Adversarial Tomography",
+   173	                "homepage": "https://github.com/Foundation-0/aletheia",
+   174	                "rules": ["rules/AGENTS.md"],
+   175	                "skills": ["skills/aletheia-research"],
+   176	            },
+   177	            indent=2,
+   178	        ) + "\n"
+   179	        return [
+   180	            ("plugin.json", plugin_json),
+   181	            ("rules/AGENTS.md", _EMBEDDED_AGENTS_MD),
+   182	            ("skills/aletheia-research/SKILL.md", _EMBEDDED_SKILL_MD),
+   183	        ]
+   184	
+   185	    if target == "claude-code":
+   186	        cc_dir = _resolve_source_path(repo_root, "adapters/claude-code")
+   187	        if cc_dir is not None and cc_dir.is_dir():
+   188	            files: list[tuple[str, str]] = []
+   189	            for rel, content in _collect_tree(cc_dir):
+   190	                if rel == "README.md":
+   191	                    continue
+   192	                if rel.startswith("commands/") or rel.startswith("agents/"):
+   193	                    files.append((f".claude/{rel}", content))
+   194	                else:
+   195	                    files.append((rel, content))
+   196	            return files
+   197	        c_plugin = json.dumps(
+   198	            {
+   199	                "name": "aletheia-research",
+   200	                "version": __version__,
+   201	                "description": "The Aletheia Method adapter for Claude Code",
+   202	                "homepage": "https://github.com/Foundation-0/aletheia",
+   203	                "commands": [".claude/commands/aletheia.md"],
+   204	            },
+   205	            indent=2,
+   206	        ) + "\n"
+   207	        return [
+   208	            ("CLAUDE.md", _EMBEDDED_AGENTS_MD),
+   209	            (".claude-plugin/plugin.json", c_plugin),
+   210	            (".claude/commands/aletheia.md", _EMBEDDED_CLAUDE_CMD),
+   211	        ]
+   212	
+   213	    if target == "codex":
+   214	        codex_src = _resolve_source_path(repo_root, "adapters/codex/AGENTS.md")
+   215	        if codex_src is not None and codex_src.is_file():
+   216	            return [("AGENTS.md", _read_source_text(codex_src))]
+   217	        root_agents = _resolve_source_path(repo_root, "AGENTS.md")
+   218	        if root_agents is not None and root_agents.is_file():
+   219	            return [("AGENTS.md", _read_source_text(root_agents))]
+   220	        return [("AGENTS.md", _EMBEDDED_AGENTS_MD)]
+   221	
+   222	    if target == "cursor":
+   223	        cursor_src = _resolve_source_path(repo_root, "adapters/cursor/.cursor/rules/aletheia-research.mdc")
+   224	        if cursor_src is not None and cursor_src.is_file():
+   225	            return [(".cursor/rules/aletheia-research.mdc", _read_source_text(cursor_src))]
+   226	        return [(".cursor/rules/aletheia-research.mdc", _EMBEDDED_CURSOR_MDC)]
+   227	
+   228	    if target == "gemini-cli":
+   229	        gemini_src = _resolve_source_path(repo_root, "adapters/gemini-cli/GEMINI.md")
+   230	        if gemini_src is not None and gemini_src.is_file():
+   231	            return [("GEMINI.md", _read_source_text(gemini_src))]
+   232	        return [("GEMINI.md", _EMBEDDED_AGENTS_MD)]
+   233	
+   234	    if target == "repo":
+   235	        agents_text = _EMBEDDED_AGENTS_MD
+   236	        repo_agents = _resolve_source_path(repo_root, "AGENTS.md")
+   237	        if repo_agents is not None and repo_agents.is_file():
+   238	            agents_text = _read_source_text(repo_agents)
+   239	        return [
+   240	            ("AGENTS.md", agents_text),
+   241	            ("verification/PROTOCOL.md", _protocol_markdown("repo")),
+   242	            ("verification/AUDIT_LOG.md", _audit_log_markdown("repo")),
+   243	            (".github/workflows/aletheia-ci.yml", _EMBEDDED_CI_YML),
+   244	        ]
+   245	
+   246	    raise AletheiaError("INVALID_INSTALL_TARGET", f"unsupported target {target!r}; choose from {VALID_TARGETS}")
+   247	
+   248	
+   249	def install_adapter(
+   250	    target: str,
+   251	    *,
+   252	    dest: Path | None = None,
+   253	    source_dir: Path | None = None,
+   254	    dry_run: bool = False,
+   255	    force: bool = False,
+   256	) -> dict[str, Any]:
+   257	    """Install (or dry-run plan) Aletheia adapters for the specified platform target."""
+   258	    require_ok(target in VALID_TARGETS, "INVALID_INSTALL_TARGET", f"target {target!r} not in {VALID_TARGETS}")
+   259	
+   260	    if dest is None:
+   261	        if target == "antigravity":
+   262	            cwd = Path.cwd()
+   263	            offenders = _symlink_offenders(cwd, [".agents/plugins/aletheia-research"])
+   264	            if offenders:
+   265	                raise AletheiaError(
+   266	                    "SYMLINK_REFUSED",
+   267	                    f"refusing to install through symlinked default destination component(s) in {cwd}: {', '.join(offenders)} (force never follows links; remove the symlink and retry)",
+   268	                )
+   269	            dest_root = (cwd / ".agents" / "plugins" / "aletheia-research").resolve()
+   270	        else:
+   271	            dest_root = Path.cwd().resolve()
+   272	    else:
+   273	        dest_root = _require_no_symlink_target(dest, role="destination")
+   274	
+   275	    repo_root = _detect_repo_root(source_dir)
+   276	    plan = _build_install_plan(target, repo_root)
+   277	
+   278	    actions: list[dict[str, Any]] = []
+   279	    conflicts: list[str] = []
+   280	    symlink_conflicts: list[str] = []
+   281	
+   282	    for rel, content in plan:
+   283	        out_path = dest_root / rel
+   284	        # lexists counts a broken symlink as existing, so it can never be
+   285	        # reported as CREATE or written through to its target.
+   286	        exists = os.path.lexists(out_path)
+   287	        offenders = _symlink_offenders(dest_root, [rel])
+   288	        if offenders:
+   289	            symlink_conflicts.extend(offenders)
+   290	            conflicts.append(rel)
+   291	            action = "CONFLICT_EXISTS"
+   292	        elif exists and not force:
+   293	            conflicts.append(rel)
+   294	            action = "CONFLICT_EXISTS"
+   295	        else:
+   296	            action = "OVERWRITE" if exists else "CREATE"
+   297	        actions.append({
+   298	            "relative_path": rel,
+   299	            "destination": str(out_path),
+   300	            "bytes": len(content.encode("utf-8")),
+   301	            "action": action,
+   302	        })
+   303	
+   304	    if symlink_conflicts and not dry_run:
+   305	        raise AletheiaError(
+   306	            "SYMLINK_REFUSED",
+   307	            f"refusing to write through symlinked path component(s) in {dest_root}: {', '.join(sorted(set(symlink_conflicts)))} (force never follows links; remove the symlink and retry)",
+   308	        )
+   309	
+   310	    if conflicts and not dry_run:
+   311	        raise AletheiaError(
+   312	            "INSTALL_CONFLICT",
+   313	            f"refusing to overwrite existing files without --force: {conflicts}",
+   314	        )
+   315	
+   316	    if not dry_run:
+   317	        for rel, content in plan:
+   318	            out_path = dest_root / rel
+   319	            parent = out_path.parent.resolve()
+   320	            require_ok(
+   321	                parent == dest_root or dest_root in parent.parents,
+   322	                "SYMLINK_REFUSED",
+   323	                f"refusing to write outside destination root {dest_root}: {rel} resolves under {parent} (force never follows links)",
+   324	            )
+   325	            write_lf_text(out_path, content)
+   326	
+   327	    return {
+   328	        "status": "DRY_RUN" if dry_run else "INSTALLED",
+   329	        "target": target,
+   330	        "destination": str(dest_root),
+   331	        "source_mode": "repo_adapters" if repo_root is not None else "embedded_templates",
+   332	        "dry_run": dry_run,
+   333	        "file_count": len(actions),
+   334	        "conflicts": conflicts,
+   335	        "files": actions,
+   336	    }
+$ cat -n aletheia/strict_io.py
+1	"""
+     2	R1/R2/R3-clean strict JSON, validation, hashing, and hygiene pattern primitives.
+     3	
+     4	Zero bare asserts (100% python3 -O parity). Leak patterns are assembled programmatically
+     5	so this module never contains literal personal path or secret tokens.
+     6	"""
+     7	from __future__ import annotations
+     8	
+     9	import hashlib
+    10	import json
+    11	from pathlib import Path
+    12	import re
+    13	from typing import Any
+    14	
+    15	
+    16	class AletheiaError(ValueError):
+    17	    """Explicit structured validation error (never stripped by python3 -O)."""
+    18	
+    19	    def __init__(self, code: str, message: str) -> None:
+    20	        self.code = code
+    21	        self.message = message
+    22	        super().__init__(f"{code}: {message}")
+    23	
+    24	
+    25	def require_ok(cond: bool, code: str, message: str) -> None:
+    26	    """Explicit non-assert guard for all TCB / verification paths."""
+    27	    if not cond:
+    28	        raise AletheiaError(code, message)
+    29	
+    30	
+    31	def canonical_sha256_bytes(data: bytes) -> str:
+    32	    return hashlib.sha256(data).hexdigest()
+    33	
+    34	
+    35	def canonical_sha256_text(text: str) -> str:
+    36	    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    37	
+    38	
+    39	def parse_strict_json_text(
+    40	    raw_text: str,
+    41	    *,
+    42	    allow_float: bool = True,
+    43	    require_object: bool = True,
+    44	) -> Any:
+    45	    """
+    46	    R1/R3 strict JSON parser:
+    47	      - Rejects empty/blank strings
+    48	      - Rejects duplicate keys anywhere in the JSON tree
+    49	      - Rejects NaN, Infinity, -Infinity
+    50	      - Optionally rejects floats (allow_float=False)
+    51	      - Optionally requires top-level JSON object (dict).
+    52	    """
+    53	    if not isinstance(raw_text, str) or len(raw_text.strip()) == 0:
+    54	        raise AletheiaError("EMPTY_JSON_INPUT", "JSON text must be non-empty")
+    55	
+    56	    def reject_constant(s: str) -> Any:
+    57	        raise AletheiaError("JSON_CONSTANT_FORBIDDEN", f"non-standard JSON constant forbidden: {s!r}")
+    58	
+    59	    def reject_float(s: str) -> Any:
+    60	        raise AletheiaError("JSON_FLOAT_FORBIDDEN", f"float literal forbidden in exact JSON: {s!r}")
+    61	
+    62	    def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    63	        out: dict[str, Any] = {}
+    64	        for k, v in pairs:
+    65	            if k in out:
+    66	                raise AletheiaError("JSON_DUPLICATE_KEY", f"duplicate JSON key: {k!r}")
+    67	            out[k] = v
+    68	        return out
+    69	
+    70	    kwargs: dict[str, Any] = {
+    71	        "parse_constant": reject_constant,
+    72	        "object_pairs_hook": reject_duplicate_keys,
+    73	    }
+    74	    if not allow_float:
+    75	        kwargs["parse_float"] = reject_float
+    76	
+    77	    try:
+    78	        obj = json.loads(raw_text, **kwargs)
+    79	    except AletheiaError:
+    80	        raise
+    81	    except Exception as exc:
+    82	        raise AletheiaError("JSON_SYNTAX_ERROR", str(exc)) from exc
+    83	
+    84	    if require_object and not isinstance(obj, dict):
+    85	        raise AletheiaError("JSON_ROOT_NOT_OBJECT", "top-level JSON payload must be an object")
+    86	    return obj
+    87	
+    88	
+    89	def loads_strict_json(
+    90	    raw_text: str,
+    91	    *,
+    92	    allow_float: bool = True,
+    93	    require_object: bool = False,
+    94	) -> Any:
+    95	    """
+    96	    Drop-in strict JSON loader (v1.4, reverse-extracted from warp-drive `server.py` & `WD-LEDGER-01`):
+    97	      - Rejects duplicate keys at EVERY nesting depth via `object_pairs_hook`
+    98	      - Rejects non-RFC-8259 `NaN`, `Infinity`, `-Infinity` via `parse_constant`
+    99	      - Optionally rejects floats (`allow_float=False`) and non-object roots (`require_object=True`).
+   100	    """
+   101	    return parse_strict_json_text(raw_text, allow_float=allow_float, require_object=require_object)
+   102	
+   103	
+   104	def load_strict_json_file(
+   105	    path: Path,
+   106	    *,
+   107	    allow_float: bool = True,
+   108	    require_object: bool = True,
+   109	) -> Any:
+   110	    require_ok(path.is_file(), "FILE_NOT_FOUND", f"JSON file not found: {path}")
+   111	    raw = path.read_bytes()
+   112	    require_ok(b"\r\n" not in raw, "CRLF_LINE_ENDINGS", f"CRLF line endings detected in {path}")
+   113	    try:
+   114	        text = raw.decode("utf-8")
+   115	    except UnicodeDecodeError as exc:
+   116	        raise AletheiaError("INVALID_UTF8", f"file {path} is not valid UTF-8: {exc}") from exc
+   117	    return parse_strict_json_text(text, allow_float=allow_float, require_object=require_object)
+   118	
+   119	
+   120	def load_strict_jsonl_file(
+   121	    path: Path,
+   122	    *,
+   123	    allow_float: bool = True,
+   124	    require_object: bool = True,
+   125	) -> list[Any]:
+   126	    """
+   127	    Strict line-delimited JSONL loader (v1.4, closes `WD-LEDGER-01`):
+   128	      - Rejects CRLF line endings and invalid UTF-8
+   129	      - Rejects whitespace-only non-empty tampered files (empty 0-byte file returns `[]`)
+   130	      - Rejects blank interior lines, duplicate keys at any depth, and `NaN`/`Infinity`.
+   131	    """
+   132	    require_ok(path.is_file(), "FILE_NOT_FOUND", f"JSONL file not found: {path}")
+   133	    raw = path.read_bytes()
+   134	    require_ok(b"\r\n" not in raw, "CRLF_LINE_ENDINGS", f"CRLF line endings detected in {path}")
+   135	    if len(raw) == 0:
+   136	        return []
+   137	    try:
+   138	        text = raw.decode("utf-8")
+   139	    except UnicodeDecodeError as exc:
+   140	        raise AletheiaError("INVALID_UTF8", f"file {path} is not valid UTF-8: {exc}") from exc
+   141	    if len(text.strip()) == 0:
+   142	        raise AletheiaError("JSONL_WHITESPACE_ONLY", f"whitespace-only non-empty JSONL file: {path}")
+   143	    records: list[Any] = []
+   144	    for lineno, line in enumerate(text.splitlines(), start=1):
+   145	        if len(line.strip()) == 0:
+   146	            raise AletheiaError("JSONL_BLANK_LINE", f"blank line at {path}:{lineno}")
+   147	        try:
+   148	            records.append(loads_strict_json(line, allow_float=allow_float, require_object=require_object))
+   149	        except AletheiaError as exc:
+   150	            raise AletheiaError(exc.code, f"{path}:{lineno}: {exc.message}") from exc
+   151	    return records
+   152	
+   153	
+   154	def personal_path_regexes() -> list[tuple[str, re.Pattern[str]]]:
+   155	    """
+   156	    Build personal filesystem path regexes programmatically so static scanners never
+   157	    self-trigger on this module's own source code.
+   158	    """
+   159	    slash = chr(47)
+   160	    bslash = chr(92)
+   161	    unix_home = slash + "ho" + "me" + slash + r"[A-Za-z0-9._-]+"
+   162	    mac_users = slash + "Us" + "ers" + slash + r"[A-Za-z0-9._-]+"
+   163	    win_users = r"[A-Za-z]:" + bslash + bslash + "Us" + "ers" + bslash + bslash + r"[A-Za-z0-9._-]+"
+   164	    return [
+   165	        ("unix_home_path", re.compile(unix_home)),
+   166	        ("macos_users_path", re.compile(mac_users)),
+   167	        ("windows_users_path", re.compile(win_users)),
+   168	    ]
+   169	
+   170	
+   171	def credential_regexes() -> list[tuple[str, re.Pattern[str]]]:
+   172	    """Build secret/credential detection regexes programmatically (no literal tokens in source)."""
+   173	    gh_p = "gh" + "p_" + r"[A-Za-z0-9]{20,}"
+   174	    gh_o = "gh" + "o_" + r"[A-Za-z0-9]{20,}"
+   175	    gh_pat = "github_" + "pat_" + r"[A-Za-z0-9_]{20,}"
+   176	    aws_k = "AK" + "IA" + r"[0-9A-Z]{16}"
+   177	    openai_k = "sk" + "-proj-" + r"[A-Za-z0-9_-]{20,}"
+   178	    priv_key = "-----BEGIN " + r"(?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
+   179	    return [
+   180	        ("github_classic_pat", re.compile(gh_p)),
+   181	        ("github_oauth_token", re.compile(gh_o)),
+   182	        ("github_fine_grained_pat", re.compile(gh_pat)),
+   183	        ("aws_access_key", re.compile(aws_k)),
+   184	        ("openai_project_key", re.compile(openai_k)),
+   185	        ("private_key_block", re.compile(priv_key)),
+   186	    ]
+   187	
+   188	
+   189	def scan_text_for_leaks(text: str) -> list[dict[str, Any]]:
+   190	    """Return list of personal-path or credential leak matches in text."""
+   191	    findings: list[dict[str, Any]] = []
+   192	    for lineno, line in enumerate(text.splitlines(), start=1):
+   193	        for label, rx in personal_path_regexes():
+   194	            if rx.search(line) is not None:
+   195	                findings.append({"kind": "personal_path", "rule": label, "line": lineno})
+   196	        for label, rx in credential_regexes():
+   197	            if rx.search(line) is not None:
+   198	                findings.append({"kind": "credential", "rule": label, "line": lineno})
+   199	    return findings
+   200	
+   201	
+   202	def write_lf_text(path: Path, text: str) -> None:
+   203	    """Write UTF-8 text with strict LF line endings."""
+   204	    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+   205	    path.parent.mkdir(parents=True, exist_ok=True)
+   206	    with path.open("w", encoding="utf-8", newline="\n") as fh:
+   207	        fh.write(normalized)
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && python3 -I -B tests/run_all.py 2>&1 | tail -25
+Command moved to the background (shell ID: sh_205e54a07001omD3jxL3HKm0v7).
+PID: 1194936
+Output is streaming to: /home/shahid/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_205e54a07001omD3jxL3HKm0v7.out
+
+The command did not finish within its timeout of 120 seconds and was moved to the background. Do not start another copy while it is running.
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && python3 -I -O -B tests/run_all.py 2>&1 | tail -8 && echo "===WERROR===" && python3 -I -B -W error tests/run_all.py 2>&1 | tail -8
+Command moved to the background (shell ID: sh_205e54a11001RSKegKyepUTflO).
+PID: 1194943
+Output is streaming to: /home/shahid/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_205e54a11001RSKegKyepUTflO.out
+
+The command did not finish within its timeout of 120 seconds and was moved to the background. Do not start another copy while it is running.
+> build · deepseek-v4.1-flash
+While the full suite runs, let me inspect the test harness and CLI call sites.
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && ls aletheia/ && sed -n 1,80p aletheia/__main__.py 2>/dev/null
+audit_check.py
+calculus.py
+cli.py
+diagnose.py
+gates_v2.py
+handoff.py
+__init__.py
+installer.py
+__main__.py
+mde.py
+mutator.py
+ratchet.py
+safety.py
+scaffold.py
+strict_io.py
+"""Module entry point for `python3 -m aletheia`."""
+from __future__ import annotations
+
+from .cli import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && sed -n 1,60p tests/run_all.py && echo ---- && grep -rn "init_workspace\|install_adapter" --include=*.py aletheia/ | grep -v "def "
+#!/usr/bin/env python3
+"""
+Clean-Room Master Test Runner for The Aletheia Method CLI (`aletheia`).
+
+Zero external dependencies (Python 3 stdlib only). Zero bare asserts.
+Safe and bit-identical across ALL isolated R4 modes:
+  python3 -I -B tests/run_all.py
+  python3 -I -O -B tests/run_all.py
+  python3 -I -B -W error tests/run_all.py
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from aletheia import __version__
+from aletheia.audit_check import run_audit_check
+from aletheia.mutator import run_mutation_suite
+
+
+def main() -> None:
+    loader = unittest.TestLoader()
+    suite = loader.discover(str(ROOT / "tests"), pattern="test_*.py")
+    runner = unittest.TextTestRunner(verbosity=2, stream=sys.stderr)
+    result = runner.run(suite)
+    if not result.wasSuccessful():
+        raise SystemExit(f"UNITTEST FAILED: failures={len(result.failures)}, errors={len(result.errors)}")
+
+    # Live R5 mutation self-check on built-in trust-path verifier fixture
+    fixture = ROOT / "tests" / "fixture_verifier.py"
+    mut_report = run_mutation_suite(
+        fixture,
+        "python3 fixture_verifier_test.py",
+        work_root=fixture.parent,
+        include_boundaries=True,
+    )
+    if not mut_report["passed"]:
+        raise SystemExit(f"MUTATION SELF-CHECK FAILED: {mut_report['survived']} survivors")
+
+    # Live R1-R4 hygiene & AST self-audit of the CLI package & tests
+    aud_pkg = run_audit_check(ROOT / "aletheia")
+    aud_tests = run_audit_check(ROOT / "tests")
+    if not (aud_pkg["passed"] and aud_tests["passed"]):
+        raise SystemExit("SELF AUDIT-CHECK FAILED")
+
+    summary = {
+        "aletheia_version": __version__,
+        "unittest": {
+            "tests_run": result.testsRun,
+            "failures": len(result.failures),
+            "errors": len(result.errors),
+            "ok": True,
+        },
+        "mutation_self_check_r5": {
+----
+aletheia/__init__.py:22:from .scaffold import init_workspace
+aletheia/__init__.py:27:from .installer import install_adapter
+aletheia/__init__.py:48:    "init_workspace",
+aletheia/__init__.py:58:    "install_adapter",
+aletheia/cli.py:29:from .installer import VALID_TARGETS, install_adapter
+aletheia/cli.py:34:from .scaffold import init_workspace
+aletheia/cli.py:212:            res = init_workspace(args.dir, domain=args.domain, force=args.force)
+aletheia/cli.py:278:            res = install_adapter(
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && grep -rn "args.dir\s*=\|type=" aletheia/cli.py | sed -n 1,40p
+103:    p_init.add_argument("dir", type=Path, help="Target workspace directory")
+110:    p_aud.add_argument("path", type=Path, help="Directory or file to audit")
+111:    p_aud.add_argument("--scripts", nargs="*", default=[], type=Path, help="Verifier scripts to run across 3 R4 modes")
+112:    p_aud.add_argument("--audit-log", type=Path, default=None, help="Explicit path to AUDIT_LOG.md")
+113:    p_aud.add_argument("--receipt", type=Path, default=None, help="Optional aletheia.audit_receipt.v1 JSON receipt")
+119:    p_aud.add_argument("--comparator-config", type=Path, default=None, help="Validate a Lean 4 Comparator JSON config (enable_nanoda & isolation)")
+121:    p_aud.add_argument("--pinned-manifest", type=Path, default=None, help="Verify a CORE_MANIFEST.json (SHA-256) or SafeVerify (commit SHA) manifest")
+127:    p_aud.add_argument("--timeout", type=int, default=120, help="Per-mode script timeout in seconds")
+132:    p_mut.add_argument("script", type=Path, help="Python file containing trust-path guards")
+134:    p_mut.add_argument("--work-root", type=Path, default=None, help="Workspace root directory to copy into tempdir")
+137:    p_mut.add_argument("--max-mutants", type=int, default=100, help="Maximum mutant sites to execute (0 = all; truncating yields NOT_SHOWN)")
+138:    p_mut.add_argument("--timeout", type=int, default=30, help="Per-mutant test timeout in seconds")
+144:    p_diag.add_argument("expedition_dir", type=Path, help="Expedition workspace directory")
+145:    p_diag.add_argument("--board", type=Path, default=None, help="Optional swarm board JSONL file")
+146:    p_diag.add_argument("--portals-path", type=Path, default=None, help="Explicit path to frontier_portals.md")
+152:    p_ho.add_argument("manifest", type=Path, help="Path to manifest JSON file")
+162:    p_ins.add_argument("--dest", type=Path, default=None, help="Destination directory")
+163:    p_ins.add_argument("--source", type=Path, default=None, help="Optional local Aletheia repo root")
+172:    rat_grp.add_argument("--verify-ledger", type=Path, default=None, help="Verify a float-free zone-canon-v0 ratchet JSONL ledger")
+179:    mde_grp.add_argument("--verify-dag", type=Path, default=None, help="Verify a Plane-1 causal audit lineage JSONL DAG")
+198:    p_saf.add_argument("path", type=Path, help="File or directory to scan")
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && sed -n 195,300p aletheia/cli.py
+# 11. safety-scan (v2.0 — CYA-GAP-01..06 deterministic agent safety-surface scanner)
+    p_saf = sub.add_parser("safety-scan", help="Scan a file or directory for CYA-GAP-01..06 agent safety-surface hazards")
+    p_saf.add_argument("path", type=Path, help="File or directory to scan")
+    p_saf.add_argument("--include-host-hygiene", action="store_true", help="Include CYA-GAP-06 alias-rm and cloud-sync rules")
+    p_saf.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    as_json = bool(getattr(args, "json", False))
+
+    try:
+        if args.command == "init":
+            res = init_workspace(args.dir, domain=args.domain, force=args.force)
+            _emit(res, as_json)
+            return 0
+
+        if args.command == "audit-check":
+            res = run_audit_check(
+                args.path,
+                scripts=args.scripts,
+                audit_log=args.audit_log,
+                receipt=args.receipt,
+                strict_unseeded=args.strict_unseeded,
+                strict_ancestors=args.strict_ancestors,
+                isolated=not args.no_isolated,
+                timeout=args.timeout,
+                lean_audit=args.lean_audit,
+                allow_project_imports=args.allow_project_import,
+                comparator_config=args.comparator_config,
+                require_nanoda=not args.allow_no_nanoda,
+                pinned_manifest=args.pinned_manifest,
+                prereg_check=args.prereg_check,
+                plan_commit=args.plan_commit,
+                data_commit=args.data_commit,
+                safety_scan=args.safety_scan,
+                include_host_hygiene=args.include_host_hygiene,
+            )
+            _emit(res, as_json)
+            return 0 if res["passed"] else 1
+
+        if args.command == "mutate":
+            res = run_mutation_suite(
+                args.script,
+                args.test_cmd,
+                work_root=args.work_root,
+                max_mutants=args.max_mutants,
+                timeout=args.timeout,
+                include_boundaries=not args.no_boundaries,
+                add_cwd=args.add_cwd,
+                extra_guards=args.guards,
+            )
+            _emit(res, as_json)
+            return 0 if res["passed"] else 1
+
+        if args.command == "diagnose":
+            res = diagnose_expedition(args.expedition_dir, board_path=args.board, portals_file=args.portals_path)
+            _emit(res, as_json)
+            if res["overall_status"] == "RELAPSE_DETECTED":
+                return 1
+            if args.fail_on_warning and res["overall_status"] == "WATCH":
+                return 1
+            return 0
+
+        if args.command == "handoff":
+            if args.init_template:
+                res = create_handoff_template(
+                    args.manifest,
+                    source_repo=args.source_repo,
+                    domain=args.domain,
+                    force=args.force,
+                )
+                _emit(res, as_json)
+                return 0
+            res = validate_handoff_manifest(args.manifest)
+            _emit(res, as_json)
+            return 0 if res["valid"] else 1
+
+        if args.command == "install":
+            res = install_adapter(
+                args.target,
+                dest=args.dest,
+                source_dir=args.source,
+                dry_run=args.dry_run,
+                force=args.force,
+            )
+            _emit(res, as_json)
+            return 0
+
+        if args.command == "ratchet":
+            if args.demo:
+                res = run_ratchet_demo()
+            else:
+                res = verify_ratchet_ledger_file(args.verify_ledger)
+            _emit(res, as_json)
+            return 0
+
+        if args.command == "mde":
+            if args.manifest:
+                res = build_aletheia_mde_manifest()
+            elif args.demo:
+                res = run_mde_demo()
+> build · deepseek-v4.1-flash
+The suite is still running. Meanwhile I'll build an independent adversarial harness in /tmp.
+← Write /tmp/opencode/zb_attack.py
+Created file successfully: /tmp/opencode/zb_attack.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -I -B zb_attack.py 2>&1 | tail -120
+s2.clean[cursor]                                     exp=INSTALLED                    got=OK
+   s2.clean[gemini-cli]                                 exp=INSTALLED                    got=OK
+   s2.clean[repo]                                       exp=INSTALLED                    got=OK
+   s3.rel[antigravity].force=False                      exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel[antigravity].force=True                       exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s3.rel-dry[antigravity]                              exp=SYMLINK_REFUSED or dry-run no-write got=ALETHEIA:SYMLINK_REFUSED
+   s3.rel[claude-code].force=False                      exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel[claude-code].force=True                       exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s3.rel-dry[claude-code]                              exp=SYMLINK_REFUSED or dry-run no-write got=ALETHEIA:SYMLINK_REFUSED
+   s3.rel[codex].force=False                            exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel[codex].force=True                             exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s3.rel-dry[codex]                                    exp=SYMLINK_REFUSED or dry-run no-write got=ALETHEIA:SYMLINK_REFUSED
+   s3.rel[cursor].force=False                           exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel[cursor].force=True                            exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s3.rel-dry[cursor]                                   exp=SYMLINK_REFUSED or dry-run no-write got=ALETHEIA:SYMLINK_REFUSED
+   s3.rel[gemini-cli].force=False                       exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel[gemini-cli].force=True                        exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s3.rel-dry[gemini-cli]                               exp=SYMLINK_REFUSED or dry-run no-write got=ALETHEIA:SYMLINK_REFUSED
+   s3.rel[repo].force=False                             exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel[repo].force=True                              exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s3.rel-dry[repo]                                     exp=SYMLINK_REFUSED or dry-run no-write got=ALETHEIA:SYMLINK_REFUSED
+   s3.rel-dotdot[antigravity]                           exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel-dotdot[claude-code]                           exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel-dotdot[codex]                                 exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel-dotdot[cursor]                                exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel-dotdot[gemini-cli]                            exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel-dotdot[repo]                                  exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.broken-dest[antigravity]                          exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.broken-dest[claude-code]                          exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.broken-dest[codex]                                exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.broken-dest[cursor]                               exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.broken-dest[gemini-cli]                           exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.broken-dest[repo]                                 exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s3.str-dest[antigravity]                             exp=AletheiaError(clean code)    got=RAW:AttributeError:'str' object has no attribute 'is_symlink'
+!! s3.str-dest[claude-code]                             exp=AletheiaError(clean code)    got=RAW:AttributeError:'str' object has no attribute 'is_symlink'
+!! s3.str-dest[codex]                                   exp=AletheiaError(clean code)    got=RAW:AttributeError:'str' object has no attribute 'is_symlink'
+!! s3.str-dest[cursor]                                  exp=AletheiaError(clean code)    got=RAW:AttributeError:'str' object has no attribute 'is_symlink'
+!! s3.str-dest[gemini-cli]                              exp=AletheiaError(clean code)    got=RAW:AttributeError:'str' object has no attribute 'is_symlink'
+!! s3.str-dest[repo]                                    exp=AletheiaError(clean code)    got=RAW:AttributeError:'str' object has no attribute 'is_symlink'
+!! s3.int-dest                                          exp=AletheiaError(clean code)    got=RAW:AttributeError:'int' object has no attribute 'is_symlink'
+!! s3.nul-dest                                          exp=AletheiaError(clean code)    got=RAW:ValueError:lstat: embedded null character in path
+   s3.surrogate-dest                                    exp=OK or AletheiaError          got=OK
+!! s3.abs-parent[antigravity]                           exp=refuse OR documented residual got=RESIDUAL-ESCAPE
+!! s3.abs-parent[claude-code]                           exp=refuse OR documented residual got=RESIDUAL-ESCAPE
+!! s3.abs-parent[codex]                                 exp=refuse OR documented residual got=RESIDUAL-ESCAPE
+!! s3.abs-parent[cursor]                                exp=refuse OR documented residual got=RESIDUAL-ESCAPE
+!! s3.abs-parent[gemini-cli]                            exp=refuse OR documented residual got=RESIDUAL-ESCAPE
+!! s3.abs-parent[repo]                                  exp=refuse OR documented residual got=ALETHEIA:INSTALL_CONFLICT
+   s3.clean[antigravity]                                exp=INSTALLED                    got=OK
+   s3.clean[claude-code]                                exp=INSTALLED                    got=OK
+   s3.clean[codex]                                      exp=INSTALLED                    got=OK
+   s3.clean[cursor]                                     exp=INSTALLED                    got=OK
+   s3.clean[gemini-cli]                                 exp=INSTALLED                    got=OK
+   s3.clean[repo]                                       exp=INSTALLED                    got=OK
+   s4.source-dir-symlink[antigravity]                   exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.source-dir-symlink[claude-code]                   exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.source-dir-symlink[codex]                         exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.source-dir-symlink[cursor]                        exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.source-dir-symlink[gemini-cli]                    exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.source-dir-symlink[repo]                          exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.source-dir-symlink-rel[antigravity]               exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.source-dir-symlink-rel[claude-code]               exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.source-dir-symlink-rel[codex]                     exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.source-dir-symlink-rel[cursor]                    exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.source-dir-symlink-rel[gemini-cli]                exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.source-dir-symlink-rel[repo]                      exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[antigravity:.agents]                          exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[antigravity:.agents/plugins]                  exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[antigravity:.agents/plugins/aletheia-research] exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[claude-code:adapters]                         exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[claude-code:adapters/claude-code]             exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[codex:adapters]                               exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[codex:adapters/codex]                         exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[codex:adapters/codex/AGENTS.md]               exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[cursor:adapters]                              exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[cursor:adapters/cursor]                       exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[cursor:adapters/cursor/.cursor]               exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[cursor:adapters/cursor/.cursor/rules]         exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[cursor:adapters/cursor/.cursor/rules/aletheia-research.mdc] exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[gemini-cli:adapters]                          exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[gemini-cli:adapters/gemini-cli]               exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[gemini-cli:adapters/gemini-cli/GEMINI.md]     exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.mid[repo:AGENTS.md]                               exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.broken[codex:adapters/codex/AGENTS.md]            exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.broken[codex:AGENTS.md]                           exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.broken[repo:AGENTS.md]                            exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.broken[gemini-cli:adapters/gemini-cli/GEMINI.md]  exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.broken[cursor:adapters/cursor/.cursor/rules/aletheia-research.mdc] exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.nested-dir[claude-code]                           exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.nested-dir[antigravity]                           exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s4.full[antigravity]                                 exp=INSTALLED                    got=OK
+   s4.full[claude-code]                                 exp=INSTALLED                    got=OK
+   s4.full[codex]                                       exp=INSTALLED                    got=OK
+   s4.full[cursor]                                      exp=INSTALLED                    got=OK
+   s4.full[gemini-cli]                                  exp=INSTALLED                    got=OK
+   s4.full[repo]                                        exp=INSTALLED                    got=OK
+   s4.real-repo[repo]                                   exp=INSTALLED                    got=OK
+   s4.real-repo[antigravity]                            exp=INSTALLED                    got=OK
+   s5.mkdtemp-under-alias                               exp=path contains alias component got=INFO
+   s5.init-abs-alias                                    exp=OK (no false positive)       got=OK  [resolved=/tmp/opencode/zb_dc_nwz7b/s5/private/var/folders/xy/T_vjp4ldll/ws]
+   s5.init-rel-under-real                               exp=OK (no false positive)       got=OK
+   s5.install-rel[antigravity]                          exp=OK (no false positive)       got=OK
+   s5.install-rel[claude-code]                          exp=OK (no false positive)       got=OK
+   s5.install-rel[codex]                                exp=OK (no false positive)       got=OK
+   s5.install-rel[cursor]                               exp=OK (no false positive)       got=OK
+   s5.install-rel[gemini-cli]                           exp=OK (no false positive)       got=OK
+   s5.install-rel[repo]                                 exp=OK (no false positive)       got=OK
+   s5.install-dest-none                                 exp=OK (no false positive)       got=OK
+   s5.getcwd-physical                                   exp=cwd has no symlink component got=INFO
+   s5.init-rel-under-alias-cwd                          exp=OK (no false positive)       got=OK
+   s5.init-abs-under-alias-cwd                          exp=OK (no false positive)       got=OK
+   s5.install-abs-alias[antigravity]                    exp=OK (no false positive)       got=OK
+   s5.install-abs-alias[claude-code]                    exp=OK (no false positive)       got=OK
+   s5.install-abs-alias[codex]                          exp=OK (no false positive)       got=OK
+   s5.install-abs-alias[cursor]                         exp=OK (no false positive)       got=OK
+   s5.install-abs-alias[gemini-cli]                     exp=OK (no false positive)       got=OK
+   s5.install-abs-alias[repo]                           exp=OK (no false positive)       got=OK
+
+TOTAL=178 NONCONFORMING=31
+SCRATCH=/tmp/opencode/zb_dc_nwz7b
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -I -B zb_attack.py 2>&1 | sed -n 1,70p
+s1.leaf-live.force=False                             exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.leaf-live.force=True                              exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.leaf-broken                                       exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.chain                                             exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.loop                                              exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.rel[rel_link/ws].force=False                      exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.rel[rel_link/ws].force=True                       exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.rel[rel_link/ws/deep].force=False                 exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.rel[rel_link/ws/deep].force=True                  exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.rel[./rel_link/ws].force=False                    exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.rel[./rel_link/ws].force=True                     exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.rel[sub/../rel_link/ws].force=False               exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.rel[sub/../rel_link/ws].force=True                exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.rel-dotdot[../../rel_link/ws]                     exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.rel-dotdot[../../rel_link/x/../ws]                exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.rel-clean                                         exp=OK                           got=OK
+!! s1.str-input                                         exp=AletheiaError(clean code)    got=RAW:AttributeError:'str' object has no attribute 'is_symlink'
+!! s1.nul-byte                                          exp=AletheiaError                got=RAW:ValueError:lstat: embedded null character in path
+   s1.surrogate-rel                                     exp=OK or AletheiaError          got=OK
+   s1.dot-child-symlink                                 exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s1.empty-path                                        exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s1.abs-parent-symlink                                exp=refuse OR documented residual got=RESIDUAL-ESCAPE  [wrote_into_link_target=True]
+   s2.ag[dotagents].force=False                         exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.ag[dotagents].force=True                          exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s2.ag[dotagents].dry=True.force=False                exp=no write (SYMLINK_REFUSED or CONFLICT) got=ALETHEIA:SYMLINK_REFUSED
+!! s2.ag[dotagents].dry=True.force=True                 exp=no write (SYMLINK_REFUSED or CONFLICT) got=ALETHEIA:SYMLINK_REFUSED
+   s2.ag[plugins].force=False                           exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.ag[plugins].force=True                            exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s2.ag[plugins].dry=True.force=False                  exp=no write (SYMLINK_REFUSED or CONFLICT) got=ALETHEIA:SYMLINK_REFUSED
+!! s2.ag[plugins].dry=True.force=True                   exp=no write (SYMLINK_REFUSED or CONFLICT) got=ALETHEIA:SYMLINK_REFUSED
+   s2.ag[leaf-broken].force=False                       exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.ag[leaf-broken].force=True                        exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s2.ag[leaf-broken].dry=True.force=False              exp=no write (SYMLINK_REFUSED or CONFLICT) got=ALETHEIA:SYMLINK_REFUSED
+!! s2.ag[leaf-broken].dry=True.force=True               exp=no write (SYMLINK_REFUSED or CONFLICT) got=ALETHEIA:SYMLINK_REFUSED
+   s2.ag[leaf-live].force=False                         exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.ag[leaf-live].force=True                          exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s2.ag[leaf-live].dry=True.force=False                exp=no write (SYMLINK_REFUSED or CONFLICT) got=ALETHEIA:SYMLINK_REFUSED
+!! s2.ag[leaf-live].dry=True.force=True                 exp=no write (SYMLINK_REFUSED or CONFLICT) got=ALETHEIA:SYMLINK_REFUSED
+   s2.dn[repo/verification]                             exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.dn[repo/verification].dry                         exp=no write                     got=OK-no-write
+   s2.dn[repo/.github]                                  exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.dn[repo/.github].dry                              exp=no write                     got=OK-no-write
+   s2.dn[repo/AGENTS.md]                                exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.dn[repo/AGENTS.md].dry                            exp=no write                     got=OK-no-write
+   s2.dn[codex/AGENTS.md]                               exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.dn[codex/AGENTS.md].dry                           exp=no write                     got=OK-no-write
+   s2.dn[cursor/.cursor]                                exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.dn[cursor/.cursor].dry                            exp=no write                     got=OK-no-write
+   s2.dn[cursor/.cursor/rules]                          exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.dn[cursor/.cursor/rules].dry                      exp=no write                     got=OK-no-write
+   s2.dn[gemini-cli/GEMINI.md]                          exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.dn[gemini-cli/GEMINI.md].dry                      exp=no write                     got=OK-no-write
+   s2.dn[claude-code/CLAUDE.md]                         exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.dn[claude-code/CLAUDE.md].dry                     exp=no write                     got=OK-no-write
+   s2.dn[claude-code/.claude]                           exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.dn[claude-code/.claude].dry                       exp=no write                     got=OK-no-write
+   s2.dn[claude-code/.claude/commands]                  exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s2.dn[claude-code/.claude/commands].dry              exp=no write                     got=OK-no-write
+   s2.clean[antigravity]                                exp=INSTALLED                    got=OK
+   s2.clean[claude-code]                                exp=INSTALLED                    got=OK
+   s2.clean[codex]                                      exp=INSTALLED                    got=OK
+   s2.clean[cursor]                                     exp=INSTALLED                    got=OK
+   s2.clean[gemini-cli]                                 exp=INSTALLED                    got=OK
+   s2.clean[repo]                                       exp=INSTALLED                    got=OK
+   s3.rel[antigravity].force=False                      exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel[antigravity].force=True                       exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s3.rel-dry[antigravity]                              exp=SYMLINK_REFUSED or dry-run no-write got=ALETHEIA:SYMLINK_REFUSED
+   s3.rel[claude-code].force=False                      exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+   s3.rel[claude-code].force=True                       exp=SYMLINK_REFUSED              got=SYMLINK_REFUSED
+!! s3.rel-dry[claude-code]                              exp=SYMLINK_REFUSED or dry-run no-write got=ALETHEIA:SYMLINK_REFUSED
+> build · deepseek-v4.1-flash
+Core escapes are all blocked. Now let me probe the documented tradeoff boundary and test-strength (guard-removal) independently.
+← Write /tmp/opencode/zb_probe2.py
+Created file successfully: /tmp/opencode/zb_probe2.py
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && grep -n "^\s*assert\b" tests/test_symlink_hardening.py aletheia/scaffold.py aletheia/installer.py | head; echo "bare_asserts_rc=$?"; git show 66fc0231:aletheia/scaffold.py | grep -n "resolve()\|_require_no_symlink" | head -20
+bare_asserts_rc=0
+122:    root = target_dir.resolve()
+$ cd /tmp/opencode && python3 -I -B zb_probe2.py 2>&1 | tail -60
+== A. macOS-style OS alias AS THE LEAF (e.g. /tmp, /var, /etc on macOS) ==
+  init_workspace('/tmp'-alias leaf) -> ALETHEIA:SYMLINK_REFUSED
+  install_adapter(antigravity, dest='/tmp'-alias leaf) -> ALETHEIA:SYMLINK_REFUSED
+  install_adapter(claude-code, dest='/tmp'-alias leaf) -> ALETHEIA:SYMLINK_REFUSED
+  install_adapter(codex, dest='/tmp'-alias leaf) -> ALETHEIA:SYMLINK_REFUSED
+  install_adapter(cursor, dest='/tmp'-alias leaf) -> ALETHEIA:SYMLINK_REFUSED
+  install_adapter(gemini-cli, dest='/tmp'-alias leaf) -> ALETHEIA:SYMLINK_REFUSED
+  install_adapter(repo, dest='/tmp'-alias leaf) -> ALETHEIA:SYMLINK_REFUSED
+
+== B. absolute dest/source with symlinked ANCESTOR (leaf-only rule) ==
+  init_workspace(alias_parent/ws) -> OK /tmp/opencode/zb2_wocbwl3x/anc/real/ws
+    wrote outside caller anchor: True
+  install_adapter(antigravity, dest=alias_parent/...) -> OK  landed_via_link=True
+  install_adapter(claude-code, dest=alias_parent/...) -> OK  landed_via_link=True
+  install_adapter(codex, dest=alias_parent/...) -> OK  landed_via_link=True
+  install_adapter(cursor, dest=alias_parent/...) -> OK  landed_via_link=True
+  install_adapter(gemini-cli, dest=alias_parent/...) -> OK  landed_via_link=True
+  install_adapter(repo, dest=alias_parent/...) -> OK  landed_via_link=True
+  install_adapter(codex, source_dir=alias_leaf) -> ALETHEIA:SYMLINK_REFUSED  read_via_link=''
+  install_adapter(codex, source_dir=alias/.) -> ALETHEIA:SYMLINK_REFUSED
+
+== C. explicit dest = '.' / '' / '..' with symlinked write surfaces ==
+  dest='.' with symlinked verification/ -> ALETHEIA:SYMLINK_REFUSED
+  dest='' with symlinked verification/ -> ALETHEIA:SYMLINK_REFUSED
+  dest='..' with symlinked verification/ -> OK
+  dest='./' with symlinked verification/ -> ALETHEIA:SYMLINK_REFUSED
+  outside touched: False
+
+== D. robustness: regular file blocking a destination directory ==
+  antigravity dest=None, .agents/plugins is a FILE -> RAW:NotADirectoryError:[Errno 20] Not a directory: '/tmp/opencode/zb2_wocbwl3x/blocked/.agents/plugins/aletheia-research'
+
+== E. R5-style guard-removal: do the new tests actually bite? ==
+  AL15-01 (scaffold target check)        -> rc=1 Ran 1 test in 0.000s | FAILED (errors=1)
+  AL15-02 (antigravity default dest)     -> rc=1 Ran 1 test in 0.005s | FAILED (errors=1)
+  AL15-03a (source_dir leaf)             -> rc=1 Ran 1 test in 0.002s | FAILED (errors=1)
+  AL15-03b (source rel components)       -> rc=1 Ran 1 test in 0.001s | FAILED (errors=1)
+  explicit-dest guard                    -> rc=1 Ran 1 test in 0.000s | FAILED (errors=1)
+  control (all guards restored)     -> rc=1 Ran 1 test in 0.001s
+
+SCRATCH=/tmp/opencode/zb2_wocbwl3x
+> build · deepseek-v4.1-flash
+Guard-removal run was mis-invoked (only 1 test collected). Let me redo it properly and finish the boundary cases.
+← Write /tmp/opencode/zb_probe3.py
+Created file successfully: /tmp/opencode/zb_probe3.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -I -B zb_probe3.py 2>&1 | tail -30
+== R5-style guard-removal on an isolated clone (repo untouched) ==
+  control (all guards intact)              rc=0 SUMMARY tests=11 failures=0 errors=0
+  AL15-01 scaffold target check            rc=1 BITES (good) SUMMARY tests=11 failures=1 errors=0
+  AL15-02 antigravity default dest         rc=1 BITES (good) SUMMARY tests=11 failures=1 errors=0
+  AL15-03a source_dir refusal              rc=1 BITES (good) SUMMARY tests=11 failures=1 errors=0
+  AL15-03b source rel components           rc=1 BITES (good) SUMMARY tests=11 failures=1 errors=0
+  explicit dest refusal                    rc=1 BITES (good) SUMMARY tests=11 failures=2 errors=0
+  dest-relative parent walk                rc=1 BITES (good) SUMMARY tests=11 failures=3 errors=0
+
+== residual case: explicit dest='..' with symlinked write surface in parent ==
+  dest='..' -> SYMLINK_REFUSED
+
+== residual case: init_workspace target inside a symlinked dir via relative '..' chain ==
+  init(../../link/ws) -> SYMLINK_REFUSED
+
+SCRATCH=/tmp/opencode/zb3_uhtfdhp0
+> build · deepseek-v4.1-flash
+$ tail -12 /home/shahid/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_205e54a11001RSKegKyepUTflO.out 2>/dev/null || echo "still running"
+},
+  "self_audit_r1_r4": {
+    "aletheia_pkg_passed": true,
+    "aletheia_pkg_bare_asserts": 0,
+    "tests_passed": true,
+    "tests_bare_asserts": 0
+  }
+}
+===WERROR===
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && grep -rn "AL15" --include=*.md --include=*.py --include=*.json . | head -30
+(no output)
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && grep -rn "symlink" CHANGELOG.md README.md docs/*.md 2>/dev/null | head -20
+(no output)
+> build · deepseek-v4.1-flash
+$ sleep 45; tail -14 /home/shahid/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_205e54a11001RSKegKyepUTflO.out
+"aletheia_pkg_bare_asserts": 0,
+    "tests_passed": true,
+    "tests_bare_asserts": 0
+  }
+}
+===WERROR===
+  },
+  "self_audit_r1_r4": {
+    "aletheia_pkg_passed": true,
+    "aletheia_pkg_bare_asserts": 0,
+    "tests_passed": true,
+    "tests_bare_asserts": 0
+  }
+}
+> build · deepseek-v4.1-flash
+$ mkdir -p /tmp/opencode/base66 && cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && git archive 66fc0231 | tar -x -C /tmp/opencode/base66 && ls /tmp/opencode/base66 | head
+adapters
+AGENTS.md
+aletheia
+captures
+CHANGELOG.md
+CONTRIBUTING.md
+docs
+domains
+evidence
+examples
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && for f in /home/shahid/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_205e54a07001omD3jxL3HKm0v7.out /home/shahid/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_205e54a11001RSKegKyepUTflO.out; do echo "$f"; grep -E "^Ran |^OK$|FAILED|mutation|kill_rate" "$f" | head -6; done; git status --porcelain; echo "repo_clean_rc=$?"
+/home/shahid/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_205e54a07001omD3jxL3HKm0v7.out
+Ran 56 tests in 165.065s
+OK
+  "mutation_self_check_r5": {
+    "kill_rate_pct": 100.0
+/home/shahid/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_205e54a11001RSKegKyepUTflO.out
+repo_clean_rc=0
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/zb_probe4.py
+Created file successfully: /tmp/opencode/zb_probe4.py
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && (python3 -I -O -B tests/run_all.py > /tmp/opencode/r4o.log 2>&1; echo "RC_O=$?" >> /tmp/opencode/r4o.log) & (python3 -I -B -W error tests/run_all.py > /tmp/opencode/r4w.log 2>&1; echo "RC_W=$?" >> /tmp/opencode/r4w.log) & wait; grep -E "^Ran |^OK$|FAILED|RC_" /tmp/opencode/r4o.log /tmp/opencode/r4w.log
+Command moved to the background (shell ID: sh_205eb7f86001WRQFc5cuUefRGQ).
+PID: 1197612
+Output is streaming to: /home/shahid/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_205eb7f86001WRQFc5cuUefRGQ.out
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -I -B zb_probe4.py 2>&1 | tail -30
+--- base66 (/tmp/opencode/base66) ---
+  init(str)            -> AttributeError:
+  install(dest=str)    -> AttributeError:
+  install(dest=int)    -> AttributeError:
+  install(dest=NUL)    -> ValueError:
+  init(alias_parent/ws)-> OK  wrote_through_link=True
+  install(dest=alias/..)-> OK  wrote_through_link=True
+  init(alias_leaf)     -> OK
+  install(.agents/plugins=file) -> NotADirectoryError:
+
+--- head136 (/home/shahid/.cache/aletheia-snaps/al15-dsgo) ---
+  init(str)            -> AttributeError:
+  install(dest=str)    -> AttributeError:
+  install(dest=int)    -> AttributeError:
+  install(dest=NUL)    -> ValueError:
+  init(alias_parent/ws)-> OK  wrote_through_link=True
+  install(dest=alias/..)-> OK  wrote_through_link=True
+  init(alias_leaf)     -> AletheiaError:SYMLINK_REFUSED
+  install(.agents/plugins=file) -> NotADirectoryError:
+
+SCRATCH=/tmp/opencode/zb4_kl5kqjja
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && grep -n "_require_no_symlink_target\|if not target.is_absolute\|for part in target.parts\|return target.resolve\|_symlink_offenders(cwd\|dest_root = \|parent = out_path.parent.resolve" aletheia/scaffold.py aletheia/installer.py
+aletheia/scaffold.py:22:def _require_no_symlink_target(target: Path, *, role: str) -> Path:
+aletheia/scaffold.py:34:    if not target.is_absolute():
+aletheia/scaffold.py:36:        for part in target.parts:
+aletheia/scaffold.py:43:    return target.resolve()
+aletheia/scaffold.py:146:    root = _require_no_symlink_target(target_dir, role="workspace")
+aletheia/installer.py:18:    _require_no_symlink_target,
+aletheia/installer.py:91:        return _require_no_symlink_target(source_dir, role="source directory")
+aletheia/installer.py:263:            offenders = _symlink_offenders(cwd, [".agents/plugins/aletheia-research"])
+aletheia/installer.py:269:            dest_root = (cwd / ".agents" / "plugins" / "aletheia-research").resolve()
+aletheia/installer.py:271:            dest_root = Path.cwd().resolve()
+aletheia/installer.py:273:        dest_root = _require_no_symlink_target(dest, role="destination")
+aletheia/installer.py:319:            parent = out_path.parent.resolve()
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && python3 -c "
+import ast,sys
+for f in ('aletheia/scaffold.py','aletheia/installer.py','tests/test_symlink_hardening.py'):
+    t=ast.parse(open(f).read())
+    n=sum(1 for x in ast.walk(t) if isinstance(x,ast.Assert))
+    print(f,'bare_assert_nodes=',n)
+" && git diff --stat 66fc0231..HEAD
+aletheia/scaffold.py bare_assert_nodes= 0
+aletheia/installer.py bare_assert_nodes= 0
+tests/test_symlink_hardening.py bare_assert_nodes= 0
+ aletheia/installer.py           |  84 ++++++++++-------
+ aletheia/scaffold.py            |  26 ++++-
+ tests/test_symlink_hardening.py | 204 +++++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 276 insertions(+), 38 deletions(-)
+> build · deepseek-v4.1-flash
+Let me verify the findings reproduce through the actual CLI (not just the Python API).
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && d=$(mktemp -d /tmp/opencode/f1_XXXX) && mkdir -p "$d/real" && ln -s "$d/real" "$d/alias" && echo "--- F1a: init through absolute symlinked ancestor ---" && python3 -m aletheia init "$d/alias/ws" --domain math --json | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['status'], d['workspace'])" ; ls "$d/real/ws" 2>/dev/null | head -3; echo "--- F1b: install --dest through absolute symlinked ancestor ---" && python3 -m aletheia install --target codex --dest "$d/alias/inst" --json | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['status'], d['destination'])"; cat "$d/real/inst/AGENTS.md" 2>/dev/null | head -2
+--- F1a: init through absolute symlinked ancestor ---
+INITIALIZED /tmp/opencode/f1_omaV/real/ws
+aletheia.json
+cartography
+manifests
+--- F1b: install --dest through absolute symlinked ancestor ---
+INSTALLED /tmp/opencode/f1_omaV/real/inst
+# AGENTS.md — The Aletheia Method (Codex / Universal Adapter)
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && d=$(mktemp -d /tmp/opencode/f2_XXXX) && mkdir -p "$d/private/tmp" && ln -s "$d/private/tmp" "$d/tmp" && echo "--- F2: OS-alias LEAF (macOS /tmp shape) ---" && python3 -m aletheia init "$d/tmp" --domain math 2>&1 | tail -3; echo "rc=$?"; echo "--- same path pre-commit ---"; cd /tmp/opencode/base66 && python3 -m aletheia init "$d/tmp" --domain math 2>&1 | tail -3
+--- F2: OS-alias LEAF (macOS /tmp shape) ---
+[aletheia] ERROR SYMLINK_REFUSED: refusing to use symlinked workspace /tmp/opencode/f2_RY4k/tmp (force never follows links; pass a real directory)
+rc=0
+--- same path pre-commit ---
+[aletheia] status=INITIALIZED
+  workspace: /tmp/opencode/f2_RY4k/private/tmp
+  domain: math
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && sed -n 1,60p aletheia/handoff.py | head -60 && grep -n "resolve()\|is_symlink" aletheia/handoff.py aletheia/ratchet.py aletheia/mde.py 2>/dev/null
+"""
+`aletheia handoff <manifest.json> [--init-template]`: Generate and strictly validate
+portable `aletheia.compute_handoff.v1` Wave 2+ compute handoff manifests for stronger machines.
+"""
+from __future__ import annotations
+
+from datetime import date
+import json
+from pathlib import Path
+import re
+from typing import Any
+
+from .strict_io import (
+    AletheiaError,
+    load_strict_json_file,
+    require_ok,
+    scan_text_for_leaks,
+    write_lf_text,
+)
+
+SUPPORTED_SCHEMAS = ("aletheia.compute_handoff.v1", "expedition.next_waves.v1")
+VALID_ORACLE_TOKENS = {"exact", "sampled", "anchor", "reference_replay"}
+_DATE_RE = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\Z", re.ASCII)
+
+
+def build_handoff_template_dict(
+    *,
+    source_repo: str = "https://github.com/org/repo",
+    snapshot_date: str | None = None,
+    domain: str = "general",
+) -> dict[str, Any]:
+    snap = snapshot_date or date.today().isoformat()
+    return {
+        "schema": "aletheia.compute_handoff.v1",
+        "generated_by": "aletheia-cli",
+        "snapshot_date": snap,
+        "source_repo": source_repo,
+        "compute_tiers": {
+            "tier_1_cpu": {
+                "label": "Tier 1: Multi-Core Exact & Scientific CPU",
+                "hardware": "16-32 CPU cores, 32-64 GiB RAM",
+                "toolchain": ["python3>=3.11", "git"],
+            },
+            "tier_2_formal_heavy_exact": {
+                "label": "Tier 2: Heavy Exact Algebra & Machine-Checked Proof Assistants",
+                "hardware": "64+ CPU cores, 128-256 GiB RAM",
+                "toolchain": ["python3>=3.11", "lean4", "lake", "git"],
+            },
+        },
+        "waves": [
+            {
+                "wave_id": "Wave-2A",
+                "name": f"Wave 2 Continuation ({domain})",
+                "tasks": [
+                    {
+                        "id": "W2A-1",
+                        "title": f"Heavy exact verification follow-up for {domain}",
+                        "compute_tier": "tier_1_cpu",
+                        "target_repos": [source_repo],
+                        "bootstrap_command": "python3 -I -O -B -W error tests/run_all.py",
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && grep -rn "write_lf_text(\|\.write_text(\|\.mkdir(" --include=*.py aletheia/ | grep -v "scaffold.py\|installer.py"
+aletheia/handoff.py:81:    write_lf_text(out_path, json.dumps(tpl, indent=2) + "\n")
+aletheia/mutator.py:675:            tmp_target.write_text(mutated_code, encoding="utf-8", newline="\n")
+aletheia/mutator.py:699:            tmp_target.write_text(source, encoding="utf-8", newline="\n")
+aletheia/strict_io.py:202:def write_lf_text(path: Path, text: str) -> None:
+aletheia/strict_io.py:205:    path.parent.mkdir(parents=True, exist_ok=True)
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && sed -n 60,95p aletheia/handoff.py
+"bootstrap_command": "python3 -I -O -B -W error tests/run_all.py",
+                        "hypothesis": "State the explicit falsifiable mathematical or scientific hypothesis to test in Wave 2.",
+                        "oracle_class": "exact",
+                        "falsification_gate": "Falsified if any clean-room exact check violates the claimed bound or fails R4/R5 parity.",
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def create_handoff_template(
+    out_path: Path,
+    *,
+    source_repo: str = "https://github.com/org/repo",
+    domain: str = "general",
+    force: bool = False,
+) -> dict[str, Any]:
+    if out_path.exists() and not force:
+        raise AletheiaError("MANIFEST_EXISTS", f"manifest already exists at {out_path} (pass --force to overwrite)")
+    tpl = build_handoff_template_dict(source_repo=source_repo, domain=domain)
+    write_lf_text(out_path, json.dumps(tpl, indent=2) + "\n")
+    return {"status": "TEMPLATE_CREATED", "path": str(out_path), "schema": tpl["schema"]}
+
+
+_LEGACY_ORACLE_PART_RE = re.compile(r"\A(exact|sampled|anchor|reference_replay)(?:\s*\([^()]+\))?\Z")
+
+
+def _validate_oracle_class(raw: Any, task_id: str, *, allow_qualifiers: bool = False) -> list[str]:
+    if not isinstance(raw, str) or not raw.strip():
+        raise AletheiaError("INVALID_ORACLE_CLASS", f"task {task_id}: oracle_class must be a non-empty string")
+    parts = [p.strip() for p in raw.split("+")]
+    if not parts:
+        raise AletheiaError("INVALID_ORACLE_CLASS", f"task {task_id}: empty oracle_class")
+    normalized: list[str] = []
+    for p in parts:
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && grep -n "init-template\|p_ho.add_argument" aletheia/cli.py | head -8 && d=$(mktemp -d /tmp/opencode/ho_XXXX) && echo "ORIGINAL-VICTIM" > "$d/victim.txt" && ln -s "$d/victim.txt" "$d/manifest.json" && python3 -m aletheia handoff "$d/manifest.json" --init-template --force 2>&1 | tail -3 && echo "--- victim now: ---" && head -2 "$d/victim.txt"
+152:    p_ho.add_argument("manifest", type=Path, help="Path to manifest JSON file")
+153:    p_ho.add_argument("--init-template", action="store_true", help="Create a valid template manifest at path")
+154:    p_ho.add_argument("--source-repo", default="https://github.com/org/repo", help="Source repo URL for template")
+155:    p_ho.add_argument("--domain", default="general", help="Domain slug for template")
+156:    p_ho.add_argument("--force", action="store_true", help="Overwrite existing manifest when using --init-template")
+157:    p_ho.add_argument("--json", action="store_true", help="Emit JSON output")
+[aletheia] status=TEMPLATE_CREATED
+  path: /tmp/opencode/ho_HyIW/manifest.json
+  schema: aletheia.compute_handoff.v1
+--- victim now: ---
+{
+  "schema": "aletheia.compute_handoff.v1",
+> build · deepseek-v4.1-flash
+$ cat /tmp/opencode/r4o.log 2>/dev/null | grep -E "^Ran |^OK$|FAILED|RC_" ; echo "---"; cat /tmp/opencode/r4w.log 2>/dev/null | grep -E "^Ran |^OK$|FAILED|RC_"
+---
+> build · deepseek-v4.1-flash
+$ d=$(mktemp -d /tmp/opencode/oa_XXXX) && mkdir -p "$d/private/tmp" && ln -s "$d/private/tmp" "$d/tmp" && for tree in /tmp/opencode/base66 /home/shahid/.cache/aletheia-snaps/al15-dsgo; do cd "$tree" && echo "== $tree"; python3 -m aletheia install --target repo --dest "$d/tmp" 2>&1 | tail -2; done
+== /tmp/opencode/base66
+[aletheia] ERROR SYMLINK_REFUSED: refusing to install into symlinked destination /tmp/opencode/oa_Xeaq/tmp (force never follows links; pass a real directory)
+== /home/shahid/.cache/aletheia-snaps/al15-dsgo
+[aletheia] ERROR SYMLINK_REFUSED: refusing to use symlinked destination /tmp/opencode/oa_Xeaq/tmp (force never follows links; pass a real directory)
+> build · deepseek-v4.1-flash
+$ grep -E "^Ran |^OK$|FAILED|RC_" /tmp/opencode/r4o.log /tmp/opencode/r4w.log 2>/dev/null; echo "[logs pending if empty]"
+[logs pending if empty]
+> build · deepseek-v4.1-flash
+$ d=$(mktemp -d /tmp/opencode/sd_XXXX) && cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && python3 -c "
+import sys, tempfile
+sys.path.insert(0,'.')
+from aletheia.installer import install_adapter
+for sd in ('strsrc', 42):
+    try:
+        install_adapter('codex', dest=tempfile.mkdtemp(dir='/tmp/opencode'), source_dir=sd)
+        print(type(sd).__name__, 'OK')
+    except Exception as e:
+        print(type(sd).__name__, type(e).__name__+':', e)
+"
+str AttributeError: 'str' object has no attribute 'is_symlink'
+int AttributeError: 'str' object has no attribute 'is_symlink'
+> build · deepseek-v4.1-flash
+$ sleep 60; grep -E "^Ran |^OK$|FAILED|RC_" /tmp/opencode/r4o.log /tmp/opencode/r4w.log 2>/dev/null; pgrep -fa "run_all.py" | head -3
+1194784 /home/shahid/.local/share/mise/installs/opencode/latest/node_modules/.bin/../.mise/@opencode+cli@2.3.2/node_modules/@opencode/cli/bin/opencode.exe run -m opencode-go/deepseek-v4.1-flash You are an independent adversarial Zone-B security and code reviewer auditing git commit 136083fd in cwd (Foundation-0/aletheia follow-up symlink hardening closing AL15-01, AL15-02, AL15-03 in aletheia/scaffold.py and aletheia/installer.py). Do NOT modify any repo files (scratch in /tmp only). (1) Inspect git show --stat and git diff 66fc0231..HEAD, run python3 -I -B tests/run_all.py and python3 -I -O -B tests/run_all.py and python3 -I -B -W error tests/run_all.py. (2) Aggressively try to bypass symlink protection in init_workspace, install_adapter (for ALL 6 targets: antigravity, claude-code, codex, cursor, gemini-cli, repo; both dest=None and explicit dest; relative paths, '..' traversal through symlinks, broken symlinks, symlinked source_dir, symlinked intermediate dirs like .agents/, .agents/plugins/, adapters/codex, dry_run=True/False, force=True/False, non-Path/str inputs, surrogate paths, NUL bytes). (3) Check whether macOS-style /var -> /private/var symlinked system parent above cwd/tmp still works cleanly (no false positive on resolved tempdir ancestors outside caller-relative path!). Print a concise structured verdict (VERIFIED vs PARTIAL/FRAGILE vs FALSIFIED) with exact repros for any defect.
+1197612 /usr/bin/bash -c cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && (python3 -I -O -B tests/run_all.py > /tmp/opencode/r4o.log 2>&1; echo "RC_O=$?" >> /tmp/opencode/r4o.log) & (python3 -I -B -W error tests/run_all.py > /tmp/opencode/r4w.log 2>&1; echo "RC_W=$?" >> /tmp/opencode/r4w.log) & wait; grep -E "^Ran |^OK$|FAILED|RC_" /tmp/opencode/r4o.log /tmp/opencode/r4w.log
+1197616 /usr/bin/bash -c cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && (python3 -I -O -B tests/run_all.py > /tmp/opencode/r4o.log 2>&1; echo "RC_O=$?" >> /tmp/opencode/r4o.log) & (python3 -I -B -W error tests/run_all.py > /tmp/opencode/r4w.log 2>&1; echo "RC_W=$?" >> /tmp/opencode/r4w.log) & wait; grep -E "^Ran |^OK$|FAILED|RC_" /tmp/opencode/r4o.log /tmp/opencode/r4w.log
+> build · deepseek-v4.1-flash
+$ cat > /tmp/opencode/plan_cmp.py <<'PY'
+import json, subprocess, tempfile, sys
+from pathlib import Path
+tree = sys.argv[1]
+code = r'''
+import sys, json, tempfile
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from aletheia.installer import _build_install_plan, VALID_TARGETS
+root = Path(sys.argv[1])
+repo = root if (root/"adapters").is_dir() or (root/".agents").is_dir() else None
+out = {}
+for t in VALID_TARGETS:
+    try:
+        plan = _build_install_plan(t, repo)
+        out[t] = [[p, len(c)] for p, c in plan]
+    except Exception as e:
+        out[t] = "ERR:"+type(e).__name__
+print(json.dumps(out, indent=0, sort_keys=True))
+'''
+p = subprocess.run([sys.executable, "-I", "-B", "-c", code, tree], capture_output=True, text=True)
+print(p.stdout if p.returncode == 0 else p.stderr[-500:])
+PY
+cd /tmp/opencode && python3 plan_cmp.py /tmp/opencode/base66 > plan_base.json && python3 plan_cmp.py /home/shahid/.cache/aletheia-snaps/al15-dsgo > plan_head.json && diff plan_base.json plan_head.json && echo "PLAN IDENTICAL (base66 vs HEAD)"; python3 -c "import json;d=json.load(open('/tmp/opencode/plan_head.json'));print({k:len(v) for k,v in d.items()})"
+PLAN IDENTICAL (base66 vs HEAD)
+{'antigravity': 4, 'claude-code': 5, 'codex': 1, 'cursor': 1, 'gemini-cli': 1, 'repo': 4}
+> build · deepseek-v4.1-flash
+$ sleep 110; grep -E "^Ran |^OK$|FAILED|RC_" /tmp/opencode/r4o.log /tmp/opencode/r4w.log 2>/dev/null; echo "[empty => pending]"
+/tmp/opencode/r4o.log:Ran 56 tests in 216.407s
+/tmp/opencode/r4o.log:OK
+/tmp/opencode/r4o.log:SELF AUDIT-CHECK FAILED
+/tmp/opencode/r4o.log:RC_O=1
+/tmp/opencode/r4w.log:Ran 56 tests in 217.546s
+/tmp/opencode/r4w.log:OK
+/tmp/opencode/r4w.log:SELF AUDIT-CHECK FAILED
+/tmp/opencode/r4w.log:RC_W=1
+[empty => pending]
+> build · deepseek-v4.1-flash
+Parallel execution broke the self-audit; let me check the detail and re-run the two modes sequentially.
+$ grep -n -A6 -B2 "SELF AUDIT-CHECK FAILED" /tmp/opencode/r4o.log | head -20; echo "=== detail ==="; grep -n "passed.*false\|bare_assert\|hygiene\|issues\|findings" /tmp/opencode/r4o.log | head -20
+72-
+73-OK
+74:SELF AUDIT-CHECK FAILED
+75-RC_O=1
+=== detail ===
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && python3 -I -O -B tests/run_all.py > /tmp/opencode/r4o2.log 2>&1; echo "RC_O=$?" >> /tmp/opencode/r4o2.log; python3 -I -B -W error tests/run_all.py > /tmp/opencode/r4w2.log 2>&1; echo "RC_W=$?" >> /tmp/opencode/r4w2.log; grep -E "^Ran |^OK$|FAILED|RC_" /tmp/opencode/r4o2.log /tmp/opencode/r4w2.log
+Command moved to the background (shell ID: sh_205f0290b001ZWkRawmHeTR3va).
+PID: 1202035
+Output is streaming to: /home/shahid/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_205f0290b001ZWkRawmHeTR3va.out
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && sed -n 1,40p aletheia/mutator.py | head -40 && grep -n "work_root\|copytree\|mkdtemp" aletheia/mutator.py | head -20
+"""
+`aletheia mutate <script.py> --test-cmd "<cmd>"`: Generic AST-based R5 Refusal-Site Mutation Tester.
+
+v2.0 upgrades (closing aletheia#5 #1, #6, #7, #11, #12 and aletheia#3 §4):
+  1. `guard_if_reject`: `if <cond>:` containing `raise`, `sys.exit`, `return False/None`,
+     refusal string (`"REJECTED"`, `"against"`, `"inconclusive"`, `"FAIL"`, ...),
+     refusal tuple (`(False, ...)` / `("REJECTED", ...)`), dict-verdict rejection,
+     constructor rejection, or finding-accumulator refusal (anywhere in the branch body!).
+  2. `guard_require_call` / `guard_reject_call`: built-in guards, AST-discovered local wrappers,
+     AST-discovered cross-module imported wrappers (from local repo modules), AND explicit `--guards`.
+  3. `boundary_cmp` / `boundary_cmp_require`: boundary operator flips (`<=` <-> `<`, `>=` <-> `>`, `==` <-> `!=`).
+  4. Self-check script support (`selfcheck.py`, aletheia#5 #12): when a script invokes itself as `--test-cmd`
+     with module-level `check(cond, ...)` calls, replaces equivalent `check(True)` mutations with
+     `guard_selfcheck_negate` (`check(False, ...)`) and `boundary_const_require` (`== 10` -> `== 11`).
+  5. `aletheia#3` §4 sampled-integrity rule: truncating discovered sites via `--max-mutants`
+     yields verdict `"NOT_SHOWN"` (`passed=False`) rather than `"PASS"`.
+  6. Structured `BASELINE_TEST_TIMEOUT` on timeout (zero unhandled traceback) and explicit `-I`/`--add-cwd`
+     hint on `ModuleNotFoundError`/`ImportError` during baseline execution.
+"""
+from __future__ import annotations
+
+import ast
+import copy
+from dataclasses import dataclass
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from typing import Any, Sequence
+
+from .strict_io import AletheiaError, require_ok
+
+_REQUIRE_FUNC_NAMES = {"require", "require_ok", "require_cert", "check", "ensure"}
+
+_CMP_FLIP: dict[type[ast.cmpop], type[ast.cmpop]] = {
+    ast.LtE: ast.Lt,
+    ast.Lt: ast.LtE,
+    ast.GtE: ast.Gt,
+260:    work_root: Path | None = None,
+269:    if work_root is not None and work_root.resolve() != target_path.parent.resolve():
+270:        search_roots.append(work_root.resolve())
+343:    work_root: Path | None = None,
+353:    imported_wrappers = discover_imported_refusal_wrappers(tree, target_path=target_path, work_root=work_root)
+599:    work_root: Path | None = None,
+612:    src_root = (work_root or target.parent).resolve()
+616:        f"target {target} is not inside work_root {src_root}",
+626:        work_root=src_root,
+630:    imported_wrappers = sorted(discover_imported_refusal_wrappers(tree, target_path=target, work_root=src_root).keys())
+642:        shutil.copytree(
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && sed -n 630,700p aletheia/mutator.py && grep -n "def run_audit_check" -A40 aletheia/audit_check.py | head -60
+imported_wrappers = sorted(discover_imported_refusal_wrappers(tree, target_path=target, work_root=src_root).keys())
+    explicit_guards = sorted(_parse_extra_guards(extra_guards).keys())
+    discovered = len(sites)
+    if max_mutants > 0:
+        sites = sites[:max_mutants]
+    require_ok(len(sites) > 0, "NO_MUTANTS_DISCOVERED", f"no refusal/boundary guard sites found in {target}")
+
+    covered_lines = sorted({s.lineno for s in sites})
+    rel_target = target.relative_to(src_root)
+
+    with tempfile.TemporaryDirectory(prefix="aletheia_mut_") as tmp_s:
+        tmp_root = Path(tmp_s) / "work"
+        shutil.copytree(
+            src_root,
+            tmp_root,
+            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".venv", "venv"),
+        )
+        tmp_target = tmp_root / rel_target
+        cmd = _prepare_cmd(test_cmd, str(rel_target), add_cwd=add_cwd)
+
+        # 1. Verify unmutated baseline passes (catch TimeoutExpired cleanly -> aletheia#5 #7)
+        try:
+            base_proc = subprocess.run(cmd, cwd=str(tmp_root), capture_output=True, timeout=timeout, check=False)
+        except subprocess.TimeoutExpired as exc:
+            raise AletheiaError(
+                "BASELINE_TEST_TIMEOUT",
+                f"unmutated baseline test timed out after {timeout}s (increase --timeout or inspect test command)",
+            ) from exc
+
+        if base_proc.returncode != 0:
+            stderr_tail = base_proc.stderr.decode("utf-8", errors="replace")[-400:]
+            hint = ""
+            if not add_cwd and ("ModuleNotFoundError" in stderr_tail or "ImportError" in stderr_tail):
+                hint = " (hint: python3 ran under -I isolated mode, which omits cwd from sys.path; retry with --add-cwd)"
+            raise AletheiaError(
+                "BASELINE_TEST_FAILED",
+                f"unmutated baseline test failed (rc={base_proc.returncode}): {stderr_tail}{hint}",
+            )
+
+        results: list[dict[str, Any]] = []
+        killed = 0
+        survivors: list[dict[str, Any]] = []
+
+        for site in sites:
+            mutated_code = apply_single_mutation(source, site)
+            tmp_target.write_text(mutated_code, encoding="utf-8", newline="\n")
+            try:
+                proc = subprocess.run(cmd, cwd=str(tmp_root), capture_output=True, timeout=timeout, check=False)
+                is_killed = proc.returncode != 0
+                rc = proc.returncode
+            except subprocess.TimeoutExpired:
+                is_killed = True
+                rc = -9
+
+            entry = {
+                "id": site.mutant_id,
+                "kind": site.kind,
+                "line": site.lineno,
+                "original": site.original_src,
+                "mutated": site.mutated_src,
+                "returncode": rc,
+                "status": "KILLED" if is_killed else "SURVIVED",
+            }
+            results.append(entry)
+            if is_killed:
+                killed += 1
+            else:
+                survivors.append(entry)
+
+            tmp_target.write_text(source, encoding="utf-8", newline="\n")
+
+1151:def run_audit_check(
+1152-    target_path: Path,
+1153-    *,
+1154-    scripts: Sequence[Path] = (),
+1155-    audit_log: Path | None = None,
+1156-    receipt: Path | None = None,
+1157-    strict_unseeded: bool = False,
+1158-    strict_ancestors: bool = False,
+1159-    allow_bare_assert_in_tests: bool = False,
+1160-    isolated: bool = True,
+1161-    timeout: int = 120,
+1162-    lean_audit: bool = False,
+1163-    allow_project_imports: Sequence[str] = (),
+1164-    comparator_config: Path | None = None,
+1165-    require_nanoda: bool = True,
+1166-    pinned_manifest: Path | None = None,
+1167-    prereg_check: bool = False,
+1168-    plan_commit: str | None = None,
+1169-    data_commit: str | None = None,
+1170-    safety_scan: bool = False,
+1171-    include_host_hygiene: bool = False,
+1172-) -> dict[str, Any]:
+1173-    """Run complete Aletheia R1-R5 & Gate 1-9 audit check on `target_path`."""
+1174-    root = target_path.resolve()
+1175-    require_ok(root.exists(), "TARGET_NOT_FOUND", f"target path does not exist: {root}")
+1176-
+1177-    crlf_files: list[str] = []
+1178-    pycache_entries: list[Path] = []
+1179-    leak_findings: list[dict[str, Any]] = []
+1180-    syntax_errors: list[dict[str, Any]] = []
+1181-    bare_asserts: list[dict[str, Any]] = []
+1182-    unseeded_rng: list[dict[str, Any]] = []
+1183-    json_errors: list[dict[str, Any]] = []
+1184-
+1185-    files_scanned = 0
+1186-    py_files_scanned = 0
+1187-    json_files_scanned = 0
+1188-
+1189-    if root.is_file():
+1190-        walk_files = [root]
+1191-    else:
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && sed -n 1191,1240p aletheia/audit_check.py
+else:
+        walk_files = []
+        for p in sorted(root.rglob("*")):
+            rel_parts = p.relative_to(root).parts
+            if any(part in SKIP_DIRS for part in rel_parts):
+                continue
+            if "__pycache__" in rel_parts or p.suffix in (".pyc", ".pyo"):
+                pycache_entries.append(p)
+                continue
+            if p.is_file():
+                walk_files.append(p)
+
+    pycache_items = [
+        str(p.relative_to(root))
+        for p in _foreign_bytecode_items(pycache_entries, _loaded_module_bytecode())
+    ]
+
+    for p in walk_files:
+        files_scanned += 1
+        rel_str = p.name if root.is_file() else str(p.relative_to(root))
+        raw = p.read_bytes()
+        is_text = p.suffix.lower() in TEXT_SUFFIXES or p.name in {"LICENSE", "Makefile", "Dockerfile"}
+        if not is_text:
+            continue
+
+        if b"\r\n" in raw:
+            crlf_files.append(rel_str)
+
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            syntax_errors.append({"file": rel_str, "line": 0, "message": f"invalid UTF-8: {exc}"})
+            continue
+
+        for lk in scan_text_for_leaks(text):
+            leak_findings.append({"file": rel_str, **lk})
+
+        if p.suffix.lower() == ".py":
+            py_files_scanned += 1
+            se, ba, ur = _scan_python_ast(Path(rel_str), text)
+            syntax_errors.extend(se)
+            in_tests = "tests" in Path(rel_str).parts or p.name.startswith("test_")
+            if not (allow_bare_assert_in_tests and in_tests):
+                bare_asserts.extend(ba)
+            unseeded_rng.extend(ur)
+        elif p.suffix.lower() == ".json":
+            json_files_scanned += 1
+            try:
+                load_strict_json_file(p, allow_float=True, require_object=False)
+            except AletheiaError as exc:
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && python3 -c "
+import sys, json; sys.path.insert(0,'.')
+from pathlib import Path
+from aletheia.audit_check import run_audit_check
+for p in ('aletheia','tests'):
+    r = run_audit_check(Path(p))
+    fails = {k:v for k,v in r.items() if k!='passed' and v not in ([], {}, 0, None, True, 'PASS', 'OK')}
+    print(p, 'passed=', r['passed'], json.dumps(fails, default=str)[:900])
+"
+aletheia passed= False {"status": "FAIL", "target": "/home/shahid/.cache/aletheia-snaps/al15-dsgo/aletheia", "summary": {"files_scanned": 15, "py_files_scanned": 15, "json_files_scanned": 0, "crlf_count": 0, "pycache_count": 5, "leak_count": 0, "syntax_error_count": 0, "bare_assert_count": 0, "unseeded_rng_warning_count": 0, "json_error_count": 0, "r4_scripts_checked": 0, "r4_scripts_passed": 0, "lean_files_checked": 0, "lean_findings_count": 0, "lean_notices_count": 0, "ancestor_permission_findings_count": 0, "safety_findings_count": 0}, "failures": ["bytecode/pycache artifacts present (5)"], "pycache_items": ["__pycache__", "__pycache__/__main__.cpython-314.pyc", "__pycache__/cli.cpython-314.pyc", "__pycache__/mde.cpython-314.pyc", "__pycache__/ratchet.cpython-314.pyc"]}
+tests passed= True {"target": "/home/shahid/.cache/aletheia-snaps/al15-dsgo/tests", "summary": {"files_scanned": 7, "py_files_scanned": 7, "json_files_scanned": 0, "crlf_count": 0, "pycache_count": 0, "leak_count": 0, "syntax_error_count": 0, "bare_assert_count": 0, "unseeded_rng_warning_count": 0, "json_error_count": 0, "r4_scripts_checked": 0, "r4_scripts_passed": 0, "lean_files_checked": 0, "lean_findings_count": 0, "lean_notices_count": 0, "ancestor_permission_findings_count": 0, "safety_findings_count": 0}}
+> build · deepseek-v4.1-flash
+My own CLI repros (run without `-B`) dropped `__pycache__` into the repo — that, not concurrency, caused the audit failure. Let me verify timestamps and clean up my artifacts.
+$ cd /home/shahid/.cache/aletheia-snaps/al15-dsgo && ls -la aletheia/__pycache__ 2>/dev/null | head -8; echo "--- git ignored/untracked ---"; git status --porcelain --ignored | head -10; echo "--- date now ---"; date
+total 572
+drwxr-xr-x 1 shahid shahid    700 Nov 22 19:01 .
+drwxr-xr-x 1 shahid shahid    332 Nov 22 19:01 ..
+-rw-r--r-- 1 shahid shahid  77748 Nov 22 19:01 audit_check.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid 156580 Nov 22 19:01 calculus.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid  24246 Nov 22 19:01 cli.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid  40171 Nov 22 19:01 diagnose.cpython-314.pyc
+-rw-r--r-- 1 shahid shahid  72598 Nov 22 19:01 gates_v2.cpython-314.pyc
+--- git ignored/untracked ---
+!! aletheia/__pycache__/
+--- date now ---
+Sun Nov 22 07:06:24 PM CST 2026
+> build · deepseek-v4.1-flash

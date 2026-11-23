@@ -13,7 +13,7 @@ Using the exact reproducer from `#12` (running `mount_stack` against `MockLlamaS
 - **Before (`e3899d3e`):**
   - Endpoints touched: `[('GET', '/lora-adapters'), ('GET', '/slots'), ('POST', '/lora-adapters'), ('POST', '/slots/0'), ('POST', '/slots/1'), ('POST', '/v1/chat/completions')]`.
   - No endpoint returned context size, server build commit, or base model path; the base model GGUF was never hashed; context-size or base-model drift between `llama-server` and `modeld.json` passed Stage 1 silently.
-- **After (`a6d18680`):**
+- **After (`b876c47f`):**
   - Endpoints touched: `[('GET', '/lora-adapters'), ('GET', '/props'), ('GET', '/slots'), ('POST', '/lora-adapters'), ('POST', '/slots/0'), ('POST', '/slots/1'), ('POST', '/v1/chat/completions')]`.
   - `GET /props` is queried **before** Stage 3 canaries or Stage 4 activation (`0` `POST` requests on any mismatch); `n_ctx`, `build_info` commit, and on-disk `compute_file_sha256(model_path)` are verified fail-closed; and `receipt.details["live_attestation"]` signs exact disjoint `measured_fields` and `declared_fields` lists.
 
@@ -21,6 +21,7 @@ Using the exact reproducer from `#12` (running `mount_stack` against `MockLlamaS
 
 - **`src/warp_modeld/llama_client.py`**:
   - Added `LlamaServerProps` dataclass and `LlamaServerClient.get_props()` querying read-only `GET /props`.
+  - Hardened `_request()` wire decoding to wrap `UnicodeDecodeError` (invalid UTF-8), `ValueError` (including `json.JSONDecodeError` and `>4,300`-digit integer strings), and `RecursionError` (deeply nested JSON) into `LlamaClientError` so malformed server responses fail closed with signed `reject` ledger receipts.
   - Strictly validates wire payload types: rejects non-dict roots, missing/non-dict `default_generation_settings`, non-`int`/`bool`/`<= 0` `n_ctx`, missing/non-string/empty/whitespace/NUL/unpaired-UTF-16-surrogate `model_path` and `build_info`, and malformed/surrogate optional fields (`total_slots`, `chat_template`, `quantization`, `kv_cache_type`, `ctx_checkpoints`, `swa_checkpoints`) with `LlamaClientError` (formatting integer-type errors safely without calling `repr()` on unbounded untrusted ints).
 - **`src/warp_modeld/live_probe.py`** *(new)*:
   - Added `extract_build_commit(build_info)` enforcing canonical `llama.cpp` build-info grammar (`\A(?:b[0-9]+-)?([0-9a-f]{7,64})\Z`), rejecting dirty/unknown/newline/substring-smuggled build strings.
@@ -35,13 +36,13 @@ Using the exact reproducer from `#12` (running `mount_stack` against `MockLlamaS
 - **`tests/mock_llama_server.py`** & **`tests/test_weft_zone_alignment.py`**:
   - Added realistic `GET /props` support to `MockLlamaServer` (writing a temporary base model file cleaned up on `stop()` so the mock server exposes a real hashable `model_path` matching test fixtures), and passed `model_bytes=b"weft-weights-qwen"` in `test_from_weft_binding_end_to_end_native_mount_without_bridge` (1 line).
 - **`tests/test_issue12_live_attestation.py`** *(new)*:
-  - Added 6 adversarial regression tests covering the exact `#12` reproducer, `measured_fields` vs `declared_fields` ledger verification, `n_ctx` and `build_info` drift/smuggling/prefix controls, base-model GGUF hashing and symlink/directory/unreadable-file/`/dev/null`-device/missing-file controls, extended `/props` promotion and drift rejection, wire parser fuzzing on `get_props()` (including `\ud800` surrogates), HTTP 404 fail-closed behavior, and direct defense-in-depth checks (including `bool`-as-`int` and `10**5000` integer inputs).
+  - Added 6 adversarial regression tests covering the exact `#12` reproducer, `measured_fields` vs `declared_fields` ledger verification, `n_ctx` and `build_info` drift/smuggling/prefix controls, base-model GGUF hashing and symlink/directory/unreadable-file/`/dev/null`-device/missing-file controls, extended `/props` promotion and drift rejection, wire parser fuzzing on `get_props()` (including `\ud800` surrogates), HTTP 404 and malformed wire decoding (`b"\xff\xfe\x00"` invalid UTF-8, `5,000`-digit `n_ctx`, deep JSON recursion -> `LlamaClientError` + signed `reject` receipt), and direct defense-in-depth checks (including `bool`-as-`int` and `10**5000` integer inputs).
 
 ## Honest Scope & Mergeability Notes
 
 - **Fields not exposed by stock `llama-server /props`:** Stock `llama-server /props` exposes `default_generation_settings.n_ctx`, `build_info`, `model_path`, `total_slots`, and `chat_template`, but does not expose KV cache quantization (`kv_cache_type`), checkpoint flags, `rope_args`, or GGUF header/tokenizer/config hashes. Rather than claiming those as measured, this PR records them explicitly under `declared_fields` in the signed ledger receipt and automatically promotes any extended `/props` field into `measured_fields` if a server exposes it. Eliminating the remaining startup-to-mount on-disk file race on `model_path` still depends on mounting `/var/lib/warp/models` read-only (`ReadOnlyPaths=/var/lib/warp/models` in the shipped systemd units) or launching from a read-only content-addressed digest store.
 - **Clean mergeability verified via `git merge-tree`:**
-  - Against open Draft PR `#14` (`ef7c292d`): `git merge-tree --write-tree` exits **`0`** (zero merge conflicts).
+  - Against sibling `#7` zero-dependency live-path fix (`96151652`): `git merge-tree --write-tree` exits **`0`** (zero merge conflicts).
   - Against sibling `#11` adapter-path-binding fix (`08904a74`): `git merge-tree --write-tree` exits **`0`** (zero merge conflicts).
   - Against sibling `#13` Stage-2 GGUF certificate binding fix (`d923e0d7`): `git merge-tree --write-tree` exits **`0`** (zero merge conflicts).
 

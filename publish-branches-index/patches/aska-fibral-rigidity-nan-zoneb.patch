@@ -1,0 +1,974 @@
+diff --git a/tests/test_verify_nan_zoneb.py b/tests/test_verify_nan_zoneb.py
+new file mode 100644
+index 0000000..7a6243a
+--- /dev/null
++++ b/tests/test_verify_nan_zoneb.py
+@@ -0,0 +1,497 @@
++"""R5 regression suite for aska-physical/fibral-rigidity PR #3 companion hardening.
++
++Covers:
++  - Zero bare asserts and zero Track S21c F1..F4 exposures `(0, 0, 0, 0, 0)` in verify.py
++  - Persistent -O-safe planted shear stiffness (C_eq[3, 3] = 1.0) rejection under -I -O -B
++  - NaN-swallowing closure in strict_finite_max, homogenization, HS bounds, CFRP benchmarks, and sanitize()
++  - Full Zone-B certificate & dataset hardening (ZB03/06/07/08/10/14/15/16, deep symlink ancestors,
++    symlinked PWD, FIFO non-blocking rejection, lone UTF-16 surrogates, depth cap, size cap, concrete Path)
++  - Symmetric sanitize() write/verify canonical byte match against committed results/certificate.json
++  - Uses real sympy whenever installed; on zero-sympy hosts, injects a test-only stub strictly inside
++    the test harness while running all NumPy homogenization, CFRP, controls, and Zone-B checks live.
++"""
++from __future__ import annotations
++
++import ast
++import copy
++import importlib.util
++import io
++import json
++import math
++import os
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++import types
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++
++import numpy as np
++
++ROOT = Path(__file__).resolve().parents[1]
++VERIFY_PATH = ROOT / "verify.py"
++CERT_PATH = ROOT / "results" / "certificate.json"
++DATA_PATH = ROOT / "data" / "carbon_fibers.json"
++HAS_SYMPY = importlib.util.find_spec("sympy") is not None
++
++
++def _check(cond: bool, msg: str) -> None:
++    if not cond:
++        raise RuntimeError(f"FIBRAL_R5_FAILED: {msg}")
++
++
++def _load_verify_module():
++    if not HAS_SYMPY and "sympy" not in sys.modules:
++        sys.modules["sympy"] = types.ModuleType("sympy")
++    root_s = str(ROOT)
++    if root_s not in sys.path:
++        sys.path.insert(0, root_s)
++    import verify
++    return verify
++
++
++class _EvilPath(type(Path())):
++    pass
++
++
++class _StrSub(str):
++    pass
++
++
++class TestFibralRigidityNanZoneB(unittest.TestCase):
++    def test_01_ast_zero_s21c_exposure_and_zero_bare_asserts(self) -> None:
++        for path in (VERIFY_PATH, Path(__file__).resolve()):
++            tree = ast.parse(path.read_text(encoding="utf-8"))
++            asserts = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)]
++            _check(len(asserts) == 0, f"bare asserts in {path.name}: {asserts}")
++
++        src = VERIFY_PATH.read_text(encoding="utf-8")
++        tree = ast.parse(src)
++        stack: list[tuple[ast.AST, bool]] = [(tree, False)]
++        maxmin = 0
++        unguarded_json = 0
++        cert_dict_eq = 0
++        while stack:
++            node, in_try = stack.pop()
++            if isinstance(node, ast.Call):
++                fn = node.func
++                if isinstance(fn, ast.Name) and fn.id in ("max", "min"):
++                    maxmin += 1
++                elif (
++                    isinstance(fn, ast.Attribute)
++                    and isinstance(fn.value, ast.Name)
++                    and fn.value.id == "json"
++                    and fn.attr in ("load", "loads")
++                    and not in_try
++                ):
++                    unguarded_json += 1
++            elif isinstance(node, ast.Compare):
++                if any(isinstance(op, (ast.Eq, ast.NotEq)) for op in node.ops):
++                    sides = [node.left, *node.comparators]
++                    has_cert = any(isinstance(s, ast.Name) and s.id in ("cert", "saved", "fresh") for s in sides)
++                    has_json = any(
++                        isinstance(s, ast.Call)
++                        and isinstance(s.func, ast.Attribute)
++                        and isinstance(s.func.value, ast.Name)
++                        and s.func.value.id == "json"
++                        and s.func.attr in ("load", "loads")
++                        for s in sides
++                    )
++                    if has_cert and has_json:
++                        cert_dict_eq += 1
++            if isinstance(node, ast.Try):
++                for child in node.handlers + node.orelse + node.finalbody:
++                    stack.append((child, in_try))
++                for child in node.body:
++                    stack.append((child, True))
++            else:
++                for child in ast.iter_child_nodes(node):
++                    stack.append((child, in_try))
++        _check(
++            (maxmin, cert_dict_eq, unguarded_json) == (0, 0, 0),
++            f"residual S21c exposure in verify.py: maxmin={maxmin} dict_eq={cert_dict_eq} json={unguarded_json}",
++        )
++
++    def test_02_strict_finite_nan_swallowing_and_public_api_guards(self) -> None:
++        v = _load_verify_module()
++
++        def expect_fail(fn, label: str, *, substr: str | None = None) -> None:
++            try:
++                fn()
++            except v.CheckFailure as exc:
++                if substr is not None:
++                    _check(substr in str(exc), f"{label}: expected {substr!r} in {str(exc)!r}")
++                return
++            raise RuntimeError(f"Expected CheckFailure for {label}")
++
++        # strict_finite exact type, overflow, finiteness, positive/non_negative boundaries
++        _check(v.strict_finite(0, "x", non_negative=True) == 0.0, "0 non_negative failed")
++        _check(v.strict_finite(1.5, "x", positive=True) == 1.5, "1.5 positive failed")
++        _check(v.strict_finite(np.float64(2.5), "x", positive=True) == 2.5, "np.float64 failed")
++        _check(v.strict_finite(np.int64(3), "x", positive=True) == 3.0, "np.int64 failed")
++        expect_fail(lambda: v.strict_finite(True, "x"), "bool True")
++        expect_fail(lambda: v.strict_finite(False, "x"), "bool False")
++        expect_fail(lambda: v.strict_finite("1.0", "x"), "str input")
++        expect_fail(lambda: v.strict_finite(10**400, "x"), "int overflow")
++        expect_fail(lambda: v.strict_finite(float("nan"), "x"), "NaN")
++        expect_fail(lambda: v.strict_finite(float("inf"), "x"), "+Inf")
++        expect_fail(lambda: v.strict_finite(float("-inf"), "x"), "-Inf")
++        expect_fail(lambda: v.strict_finite(0.0, "x", positive=True), "0.0 positive")
++        expect_fail(lambda: v.strict_finite(-0.1, "x", positive=True), "-0.1 positive")
++        expect_fail(lambda: v.strict_finite(-0.1, "x", non_negative=True), "-0.1 non_negative")
++
++        # strict_finite_max: closes Track S21c fibral-rigidity NaN swallowing (verify.py:206-207)
++        expect_fail(lambda: v.strict_finite_max(name="empty"), "empty strict_finite_max")
++        _check(v.strict_finite_max(1.25, name="one") == 1.25, "single-arg strict_finite_max")
++        _check(v.strict_finite_max(1.0, 3.0, 2.0, name="multi") == 3.0, "multi strict_finite_max")
++        _check(v.strict_finite_max(3.0, 1.0, name="desc") == 3.0, "desc strict_finite_max")
++        _check(v.strict_finite_max(2.0, 2.0, name="tie") == 2.0, "tie strict_finite_max")
++        expect_fail(lambda: v.strict_finite_max(1.63e-16, float("nan"), 0.0, name="err"), "NaN in 2nd arg")
++        expect_fail(lambda: v.strict_finite_max(float("nan"), 0.0, name="err"), "NaN in 1st arg")
++        expect_fail(lambda: v.strict_finite_max(0.0, float("inf"), name="err"), "Inf in max")
++
++        # sanitize: -0.0 normalization + non-finite float rejection
++        san = v.sanitize({"a": [-0.0, 1.5, np.float64(-0.0)], "s": "ok"})
++        _check(san["a"][0] == 0.0 and math.copysign(1.0, san["a"][0]) > 0.0, "-0.0 not normalized")
++        _check(san["a"][2] == 0.0 and math.copysign(1.0, san["a"][2]) > 0.0, "np -0.0 not normalized")
++        _check(san["a"][1] == 1.5 and san["s"] == "ok", "sanitize altered valid values")
++        expect_fail(lambda: v.sanitize({"bad": float("nan")}), "sanitize NaN")
++        expect_fail(lambda: v.sanitize([float("inf")]), "sanitize Inf")
++
++        # build_fn_bars boundaries & NaN rejection
++        c2, b2 = v.build_fn_bars(2, 0.5, 1.0, 1.0, 1.0, A_diag=0.0)
++        _check(c2.shape == (4, 2) and len(b2) == 6, "build_fn_bars n=2 failed")
++        expect_fail(lambda: v.build_fn_bars(1, 0.5, 1.0, 1.0, 1.0), "n=1")
++        expect_fail(lambda: v.build_fn_bars(True, 0.5, 1.0, 1.0, 1.0), "bool n")
++        expect_fail(lambda: v.build_fn_bars(3, 1.0, 1.0, 1.0, 1.0), "t == 1.0")
++        expect_fail(lambda: v.build_fn_bars(3, 0.0, 1.0, 1.0, 1.0), "t == 0.0")
++        expect_fail(lambda: v.build_fn_bars(3, float("nan"), 1.0, 1.0, 1.0), "t == nan")
++        expect_fail(lambda: v.build_fn_bars(3, 0.5, 0.0, 1.0, 1.0), "E1 == 0")
++        expect_fail(lambda: v.build_fn_bars(3, 0.5, 1.0, 0.0, 1.0), "A_intra == 0")
++        expect_fail(lambda: v.build_fn_bars(3, 0.5, 1.0, 1.0, 0.0), "A_cross == 0")
++        expect_fail(lambda: v.build_fn_bars(3, 0.5, 1.0, 1.0, 1.0, A_diag=-0.1), "A_diag < 0")
++
++        # homogenize_periodic_truss guards (NaN coords, NaN shift, NaN EA, zero-length bar, bad cell_edge, non-finite C_out)
++        expect_fail(lambda: v.homogenize_periodic_truss(1, c2, b2), "homogenize n=1")
++        expect_fail(lambda: v.homogenize_periodic_truss(True, c2, b2), "homogenize bool n")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, b2, cell_edge=0.0), "cell_edge == 0")
++        c_nan = c2.copy(); c_nan[0, 0] = float("nan")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c_nan, b2), "NaN coords", substr="coords must contain only finite entries")
++        b_nan_ea = list(b2); b_nan_ea[0] = (b2[0][0], b2[0][1], b2[0][2], float("nan"))
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, b_nan_ea), "NaN bar EA", substr="bar_EA must be finite")
++        b_nan_sh = list(b2); sh_nan = b2[0][2].copy(); sh_nan[0] = float("nan"); b_nan_sh[0] = (b2[0][0], b2[0][1], sh_nan, b2[0][3])
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, b_nan_sh), "NaN bar shift", substr="bar shift must contain only finite entries")
++        b_zero_len = list(b2); b_zero_len[0] = (0, 0, np.zeros(2), 1.0)
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, b_zero_len), "zero-length bar", substr="bar_length must be positive")
++        orig_lstsq = np.linalg.lstsq
++        try:
++            np.linalg.lstsq = lambda a, b, rcond=None: (np.full((a.shape[1], b.shape[1]), float("nan")), np.array([]), 0, np.array([]))
++            expect_fail(
++                lambda: v.homogenize_periodic_truss(2, c2, b2),
++                "non-finite C_out",
++                substr="homogenized stiffness matrix contains non-finite values",
++            )
++        finally:
++            np.linalg.lstsq = orig_lstsq
++
++        # hashin_shtrikman_upper_bounds guards & boundaries
++        k_hs, g_hs, e_hs = v.hashin_shtrikman_upper_bounds(100.0, 0.25, 1.0)
++        _check(abs(e_hs - 100.0) < 1e-12 and k_hs > 0 and g_hs > 0, "HS phi=1.0 exact solid")
++        expect_fail(lambda: v.hashin_shtrikman_upper_bounds(0.0, 0.25, 0.05), "Es == 0")
++        expect_fail(lambda: v.hashin_shtrikman_upper_bounds(100.0, -1.0, 0.05), "nu_s == -1")
++        expect_fail(lambda: v.hashin_shtrikman_upper_bounds(100.0, 0.5, 0.05), "nu_s == 0.5")
++        expect_fail(lambda: v.hashin_shtrikman_upper_bounds(100.0, float("nan"), 0.05), "nu_s == nan")
++        expect_fail(lambda: v.hashin_shtrikman_upper_bounds(100.0, 0.25, 0.0), "phi == 0")
++        expect_fail(lambda: v.hashin_shtrikman_upper_bounds(100.0, 0.25, 1.01), "phi > 1")
++
++        # shear_within_bound boundary & NaN rejection (closes planted C_eq[3,3]=1.0 & NaN)
++        mat = np.zeros((6, 6), dtype=float)
++        mat[3, 3] = v.NUMERICAL_BOUND
++        _check(v.shear_within_bound(mat) is True, "exact boundary <= NUMERICAL_BOUND failed")
++        mat[3, 3] = 1.0
++        _check(v.shear_within_bound(mat) is False, "planted shear 1.0 accepted")
++        mat[3, 3] = float("nan")
++        expect_fail(lambda: v.shear_within_bound(mat), "shear_within_bound(NaN)")
++        mat[3, 3] = 0.0
++        _check(v.shear_within_bound(mat, bound=0.0) is True, "zero bound exact zero failed")
++        expect_fail(lambda: v.shear_within_bound(mat, bound=-1e-9), "negative bound")
++
++        # Live NaN injection into run_numerical_truss_checks (exact Track S21c witness!)
++        orig_hom = v.homogenize_periodic_truss
++        try:
++            def nan_c01_hom(n, coords, bars, cell_edge=2.0):
++                C_m, ea = orig_hom(n, coords, bars, cell_edge=cell_edge)
++                C_m = C_m.copy()
++                C_m[0, 1] = float("nan")
++                return C_m, ea
++
++            v.homogenize_periodic_truss = nan_c01_hom
++            expect_fail(lambda: v.run_numerical_truss_checks(), "Track S21c NaN C_mat[0,1] witness")
++
++            # Live planted C_eq[3,3]=1.0 inside run_must_fail_controls -> must raise CheckFailure under -O!
++            def planted_shear_hom(n, coords, bars, cell_edge=2.0):
++                C_m, ea = orig_hom(n, coords, bars, cell_edge=cell_edge)
++                C_m = C_m.copy()
++                C_m[3, 3] = 1.0
++                return C_m, ea
++
++            v.homogenize_periodic_truss = orig_hom
++            num_ok = v.run_numerical_truss_checks()
++            v.homogenize_periodic_truss = planted_shear_hom
++            expect_fail(lambda: v.run_must_fail_controls(num_ok), "planted shear C_eq[3,3]=1.0 under -O")
++        finally:
++            v.homogenize_periodic_truss = orig_hom
++
++    def test_03_zone_b_io_json_symlinks_fifo_cfrp_and_main_parity(self) -> None:
++        v = _load_verify_module()
++        disk_cert = json.loads(CERT_PATH.read_text(encoding="utf-8"))
++        raw_data = v.load_strict_json_file(DATA_PATH, "data/carbon_fibers.json")
++        _check(
++            v.canonical_data_sha256(raw_data) == disk_cert["inputs"]["data/carbon_fibers.json_sha256"],
++            "canonical_data_sha256 drifted from committed certificate",
++        )
++
++        # Live NumPy homogenization, CFRP, and controls match PR #3's committed certificate.json byte-for-byte
++        num_res = v.run_numerical_truss_checks()
++        cfrp_res = v.run_cfrp_benchmark_checks(num_res)
++        ctrl_res = v.run_must_fail_controls(num_res)
++        _check(num_res == disk_cert["numerical_homogenization"], "num_res != disk_cert")
++        _check(cfrp_res == disk_cert["cfrp_material_benchmarks"], "cfrp_res != disk_cert")
++        _check(ctrl_res == disk_cert["must_fail_controls"], "ctrl_res != disk_cert")
++
++        def expect_fail(fn, label: str, *, substr: str | None = None) -> None:
++            try:
++                fn()
++            except v.CheckFailure as exc:
++                if substr is not None:
++                    _check(substr in str(exc), f"{label}: expected {substr!r} in {str(exc)!r}")
++                return
++            raise RuntimeError(f"Expected CheckFailure for {label}")
++
++        # CFRP dataset schema & NaN/bool validation
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=[]), "non-dict raw_data")
++        bad = copy.deepcopy(raw_data); del bad["matrix_reference"]
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "missing matrix_reference")
++        bad = copy.deepcopy(raw_data); bad["matrix_reference"] = []
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-dict matrix_reference", substr="matrix_reference must be a JSON object")
++        for key in ("E_GPa", "rho_g_cm3", "fiber_volume_fraction_Vf"):
++            bad = copy.deepcopy(raw_data); del bad["matrix_reference"][key]
++            expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), f"missing matrix_reference.{key}")
++        bad = copy.deepcopy(raw_data); bad["matrix_reference"]["fiber_volume_fraction_Vf"] = 1.0
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "Vf == 1.0")
++        bad = copy.deepcopy(raw_data); bad["reference_isotropic_solids"] = []
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "empty metals")
++        bad = copy.deepcopy(raw_data); bad["reference_isotropic_solids"] = "bad"
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-list metals")
++        bad = copy.deepcopy(raw_data); bad["reference_isotropic_solids"][0] = "bad"
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-dict metal entry")
++        bad = copy.deepcopy(raw_data); del bad["reference_isotropic_solids"][0]["Es_GPa"]
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "metal missing Es_GPa")
++        bad = copy.deepcopy(raw_data); bad["reference_isotropic_solids"][0]["Es_GPa"] = float("nan")
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "metal NaN Es_GPa")
++        bad = copy.deepcopy(raw_data); bad["carbon_fibers"] = []
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "empty fibers")
++        bad = copy.deepcopy(raw_data); bad["carbon_fibers"] = {}
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-list fibers")
++        bad = copy.deepcopy(raw_data); bad["carbon_fibers"][0] = "bad"
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-dict fiber entry")
++        bad = copy.deepcopy(raw_data); del bad["carbon_fibers"][0]["Ef_GPa"]
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "fiber missing Ef_GPa")
++        bad = copy.deepcopy(raw_data); bad["carbon_fibers"][0]["Ef_GPa"] = float("nan")
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "fiber NaN Ef_GPa")
++
++        # Zone-B file I/O, JSON, symlink ancestor, FIFO, depth, size, concrete Path, and canonical cert checks
++        with tempfile.TemporaryDirectory(prefix="fibral_zb_") as td:
++            root = Path(td)
++            real_cert = root / "certificate.json"
++            expected_bytes = CERT_PATH.read_bytes()
++            v.write_canonical_cert_bytes(real_cert, expected_bytes)
++            v.verify_canonical_cert_bytes(real_cert, expected_bytes)
++
++            # Exact size cap boundary (max_bytes passes, max_bytes + 1 fails)
++            cap_file = root / "cap.json"
++            cap_file.write_bytes(b"{}")
++            _check(v.read_regular_bytes(cap_file, "cap", max_bytes=2) == b"{}", "exact max_bytes failed")
++            expect_fail(lambda: v.read_regular_bytes(cap_file, "cap", max_bytes=1), "max_bytes + 1")
++
++            # Concrete Path rejection (_EvilPath & str)
++            expect_fail(lambda: v.read_regular_bytes(_EvilPath(real_cert), "evil"), "_EvilPath read")
++            expect_fail(lambda: v.read_regular_bytes(str(real_cert), "str"), "str read")
++            expect_fail(lambda: v.write_canonical_cert_bytes(_EvilPath(real_cert), expected_bytes), "_EvilPath write")
++
++            # Missing file & directory (ZB15) & FIFO (D2 non-blocking!)
++            expect_fail(lambda: v.read_regular_bytes(root / "missing.json", "missing"), "missing file", substr="missing or unreadable")
++            dpath = root / "adir"
++            dpath.mkdir()
++            expect_fail(lambda: v.verify_canonical_cert_bytes(dpath, expected_bytes), "ZB15 directory read", substr="not a regular file")
++            expect_fail(lambda: v.write_canonical_cert_bytes(dpath, expected_bytes), "ZB15 directory write", substr="non-regular certificate path")
++            if hasattr(os, "mkfifo"):
++                fifo = root / "pipe.json"
++                os.mkfifo(fifo)
++                expect_fail(lambda: v.read_regular_bytes(fifo, "fifo"), "FIFO read", substr="not a regular file")
++                expect_fail(lambda: v.write_canonical_cert_bytes(fifo, expected_bytes), "FIFO write", substr="non-regular certificate path")
++
++            # Symlink target (ZB14), symlink parent, deep symlink grandparent, & ..-collapsed symlink (S21C-BUG-01/D1)
++            sym_file = root / "sym.json"
++            os.symlink(real_cert, sym_file)
++            expect_fail(lambda: v.verify_canonical_cert_bytes(sym_file, expected_bytes), "ZB14 symlink cert", substr="symlink path or ancestor")
++            expect_fail(lambda: v.write_canonical_cert_bytes(sym_file, expected_bytes), "symlink write", substr="symlink path or ancestor")
++
++            real_sub = root / "real_sub" / "nested"
++            real_sub.mkdir(parents=True)
++            (real_sub / "c.json").write_bytes(expected_bytes)
++            sym_parent = root / "sym_parent"
++            os.symlink(root / "real_sub", sym_parent)
++            expect_fail(lambda: v.verify_canonical_cert_bytes(sym_parent / "nested" / "c.json", expected_bytes), "deep symlink ancestor", substr="symlink path or ancestor")
++            expect_fail(lambda: v.verify_canonical_cert_bytes(sym_parent / ".." / "real_sub" / "nested" / "c.json", expected_bytes), "dotdot collapsed symlink", substr="symlink path or ancestor")
++
++            # Relative path with symlinked PWD vs normal PWD vs relative/unset PWD
++            orig_cwd = os.getcwd()
++            orig_pwd = os.environ.get("PWD")
++            try:
++                os.chdir(real_sub)
++                os.environ["PWD"] = str(sym_parent / "nested")
++                expect_fail(lambda: v.verify_canonical_cert_bytes(Path("c.json"), expected_bytes), "symlink PWD relative path")
++                os.environ["PWD"] = "relative/pwd"
++                v.verify_canonical_cert_bytes(Path("c.json"), expected_bytes)
++                os.environ["PWD"] = str(real_sub)
++                v.verify_canonical_cert_bytes(Path("c.json"), expected_bytes)
++                os.environ.pop("PWD", None)
++                v.verify_canonical_cert_bytes(Path("c.json"), expected_bytes)
++            finally:
++                os.chdir(orig_cwd)
++                if orig_pwd is None:
++                    os.environ.pop("PWD", None)
++                else:
++                    os.environ["PWD"] = orig_pwd
++
++            # Zone-B canonical cert mismatches: ZB06 (true->1), ZB07 (dup keys), ZB08 (int->.0), ZB10 (CRLF)
++            crlf_cert = root / "crlf.json"
++            crlf_cert.write_bytes(expected_bytes.replace(b"\n", b"\r\n"))
++            expect_fail(lambda: v.verify_canonical_cert_bytes(crlf_cert, expected_bytes), "ZB10 CRLF cert")
++            zb06 = root / "zb06.json"
++            zb06.write_bytes(expected_bytes.replace(b'"rejected": true', b'"rejected": 1', 1))
++            expect_fail(lambda: v.verify_canonical_cert_bytes(zb06, expected_bytes), "ZB06 true->1")
++            zb08 = root / "zb08.json"
++            zb08.write_bytes(expected_bytes.replace(b'"coordinate_homogenization_cases_checked": 60', b'"coordinate_homogenization_cases_checked": 60.0', 1))
++            expect_fail(lambda: v.verify_canonical_cert_bytes(zb08, expected_bytes), "ZB08 int->float")
++
++            # Strict JSON loader: ZB03 (5000-digit int), ZB07 (dup key), ZB16 (bad UTF-8 / truncated),
++            # NaN/Inf/1e999, non-dict root, lone surrogates (key & value), depth 64 pass vs depth 65 fail
++            for lbl, raw_b in (
++                ("ZB16 invalid utf8", b"\xff\xfe"),
++                ("ZB16 truncated", b'{"a": '),
++                ("ZB03 5000-digit int", ('{"n": ' + "9" * 5000 + "}").encode("ascii")),
++                ("ZB07 duplicate key", b'{"a": 1, "a": 2}'),
++                ("NaN constant", b'{"a": NaN}'),
++                ("1e999 float overflow", b'{"a": 1e999}'),
++                ("list root", b"[1, 2, 3]"),
++                ("lone surrogate value", b'{"a": "\\ud800"}'),
++                ("lone surrogate key", b'{"\\ud800": 1}'),
++            ):
++                p = root / "bad.json"
++                p.write_bytes(raw_b)
++                expect_fail(lambda p=p: v.load_strict_json_file(p, "bad"), lbl)
++
++            # Exact MAX_JSON_DEPTH boundary (64 passes, 65 fails)
++            ok_depth: Any = 1
++            for _ in range(v.MAX_JSON_DEPTH - 1):
++                ok_depth = [ok_depth]
++            p_ok = root / "d64.json"
++            p_ok.write_text(json.dumps({"x": ok_depth}), encoding="utf-8")
++            _check(type(v.load_strict_json_file(p_ok, "d64")) is dict, "depth == 64 failed")
++            p_deep = root / "d65.json"
++            p_deep.write_text(json.dumps({"x": [ok_depth]}), encoding="utf-8")
++            expect_fail(lambda: v.load_strict_json_file(p_deep, "d65"), "depth == 65")
++
++            # Unreadable file / write OSError (if non-root)
++            unreadable = root / "ro.json"
++            unreadable.write_text("{}", encoding="utf-8")
++            os.chmod(unreadable, 0o000)
++            try:
++                if os.geteuid() != 0:
++                    expect_fail(lambda: v.read_regular_bytes(unreadable, "unreadable"), "unreadable file")
++            finally:
++                os.chmod(unreadable, 0o600)
++
++            ro_dir = root / "ro_dir"
++            ro_dir.mkdir()
++            os.chmod(ro_dir, 0o500)
++            try:
++                if os.geteuid() != 0:
++                    expect_fail(lambda: v.write_canonical_cert_bytes(ro_dir / "c.json", expected_bytes), "read-only parent write")
++            finally:
++                os.chmod(ro_dir, 0o700)
++
++            # Full main() end-to-end check (including --write + committed cert parity + invalid argv + CheckFailure exit 1)
++            orig_sym = v.run_symbolic_checks
++            orig_cert_path = v.CERT_PATH
++            try:
++                if not HAS_SYMPY:
++                    v.run_symbolic_checks = lambda: copy.deepcopy(disk_cert["symbolic_verification"])
++
++                # 1. Clean verify against real committed results/certificate.json
++                out_buf, err_buf = io.StringIO(), io.StringIO()
++                with redirect_stdout(out_buf), redirect_stderr(err_buf):
++                    rc = v.main([])
++                _check(rc == 0 and "[PASS] Symbolic (n=2..7)" in out_buf.getvalue() and "Controls (7/7): OK" in out_buf.getvalue(),
++                       f"clean main([]) failed: rc={rc} out={out_buf.getvalue()!r} err={err_buf.getvalue()!r}")
++
++                # 2. --write to temp path produces byte-identical certificate to committed results/certificate.json
++                v.CERT_PATH = root / "written" / "certificate.json"
++                out_buf, err_buf = io.StringIO(), io.StringIO()
++                with redirect_stdout(out_buf), redirect_stderr(err_buf):
++                    rc_w = v.main(["--write"])
++                _check(rc_w == 0 and v.CERT_PATH.read_bytes() == expected_bytes, "--write bytes drifted from committed cert")
++
++                # 3. Tampered certificate returns rc=1 with [FAIL] CheckFailure (zero raw traceback)
++                v.CERT_PATH.write_bytes(expected_bytes.replace(b"\n", b"\r\n"))
++                out_buf, err_buf = io.StringIO(), io.StringIO()
++                with redirect_stdout(out_buf), redirect_stderr(err_buf):
++                    rc_bad = v.main([])
++                _check(rc_bad == 1 and "[FAIL] CheckFailure:" in err_buf.getvalue(), f"tampered main rc={rc_bad} err={err_buf.getvalue()!r}")
++
++                # 4. Bad argv types fail closed with rc=1 (zero TypeError traceback)
++                for bad_argv in ("--write", [123], [_StrSub("--write")]):
++                    err_buf = io.StringIO()
++                    with redirect_stderr(err_buf):
++                        rc_a = v.main(bad_argv)
++                    _check(rc_a == 1 and "[FAIL] CheckFailure:" in err_buf.getvalue(), f"bad argv {bad_argv!r} rc={rc_a}")
++            finally:
++                v.run_symbolic_checks = orig_sym
++                v.CERT_PATH = orig_cert_path
++
++    def test_04_isolated_3mode_subprocess_planted_shear_under_O(self) -> None:
++        """Subprocess regression across -I -B, -I -O -B, and -I -B -W error (locks PR #3 review item 2)."""
++        runner = (
++            "import sys, types\n"
++            f"sys.path.insert(0, {str(ROOT)!r})\n"
++            "import importlib.util\n"
++            "if importlib.util.find_spec('sympy') is None:\n"
++            "    sys.modules['sympy'] = types.ModuleType('sympy')\n"
++            "import verify\n"
++            "num = verify.run_numerical_truss_checks()\n"
++            "orig = verify.homogenize_periodic_truss\n"
++            "def planted(n, coords, bars, cell_edge=2.0):\n"
++            "    C, ea = orig(n, coords, bars, cell_edge=cell_edge)\n"
++            "    C = C.copy(); C[3, 3] = 1.0\n"
++            "    return C, ea\n"
++            "verify.homogenize_periodic_truss = planted\n"
++            "try:\n"
++            "    verify.run_must_fail_controls(num)\n"
++            "except verify.CheckFailure as exc:\n"
++            "    print('REJECTED_PLANTED_SHEAR:', exc)\n"
++            "    raise SystemExit(0)\n"
++            "raise SystemExit(2)\n"
++        )
++        for flags in (["-I", "-B"], ["-I", "-O", "-B"], ["-I", "-B", "-W", "error"]):
++            proc = subprocess.run([sys.executable, *flags, "-c", runner], capture_output=True, text=True, timeout=60)
++            _check(
++                proc.returncode == 0 and "REJECTED_PLANTED_SHEAR:" in proc.stdout,
++                f"planted shear subprocess failed under {flags}: rc={proc.returncode} out={proc.stdout!r} err={proc.stderr!r}",
++            )
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/verify.py b/verify.py
+index 04c397f..2a01ee9 100644
+--- a/verify.py
++++ b/verify.py
+@@ -5,8 +5,11 @@ from __future__ import annotations
+ 
+ import argparse
+ import hashlib
++import hmac
+ import json
+ import math
++import os
++import stat
+ import sys
+ from pathlib import Path
+ from typing import Any
+@@ -17,6 +20,10 @@ import sympy as sp
+ ROOT = Path(__file__).resolve().parent
+ DATA_PATH = ROOT / "data" / "carbon_fibers.json"
+ CERT_PATH = ROOT / "results" / "certificate.json"
++MAX_JSON_BYTES = 1_048_576
++MAX_JSON_DEPTH = 64
++_EXACT_PATH_TYPES = (Path, type(Path()))
++
+ 
+ class CheckFailure(RuntimeError):
+     """A failed check. Raised as a normal exception so python -O cannot strip it."""
+@@ -27,26 +34,210 @@ def require(ok: bool, message: str) -> None:
+         raise CheckFailure(message)
+ 
+ 
++def strict_finite(
++    value: Any,
++    name: str,
++    *,
++    positive: bool = False,
++    non_negative: bool = False,
++) -> float:
++    """Validate that value is a finite non-bool real number (rejecting NaN, Inf, bool, overflow)."""
++    require(
++        type(value) is not bool and isinstance(value, (int, float, np.integer, np.floating)),
++        f"{name} must be a finite number, got {type(value).__name__}",
++    )
++    try:
++        val = float(value)
++    except OverflowError as exc:
++        raise CheckFailure(f"{name} overflows float: {exc}") from exc
++    require(math.isfinite(val), f"{name} must be finite, got {value!r}")
++    if positive:
++        require(val > 0.0, f"{name} must be positive, got {val!r}")
++    if non_negative:
++        require(val >= 0.0, f"{name} must be non-negative, got {val!r}")
++    return val
++
++
++def strict_finite_max(*values: Any, name: str) -> float:
++    """NaN-safe maximum: rejects any non-finite argument instead of silently dropping NaN."""
++    require(len(values) >= 1, f"{name} requires at least one value")
++    best = strict_finite(values[0], name)
++    for item in values[1:]:
++        cur = strict_finite(item, name)
++        if cur > best:
++            best = cur
++    return best
++
++
+ def sanitize(value: Any) -> Any:
+-    """Drop the sign on a zero so two machines write the same certificate."""
++    """Drop the sign on a zero and reject non-finite floats so two machines write the same certificate."""
+     if isinstance(value, dict):
+         return {key: sanitize(item) for key, item in value.items()}
+     if isinstance(value, list):
+         return [sanitize(item) for item in value]
+-    if isinstance(value, float) and value == 0.0:
+-        return 0.0
++    if isinstance(value, (float, np.floating)):
++        val = strict_finite(value, "certificate_float")
++        return 0.0 if val == 0.0 else val
+     return value
+ 
+ 
++def _require_concrete_path(path: Any, label: str) -> Path:
++    require(type(path) in _EXACT_PATH_TYPES, f"{label}: path must be concrete pathlib.Path")
++    return path
++
++
++def _require_no_symlink_ancestors(path: Path, label: str) -> None:
++    if not path.is_absolute():
++        pwd = os.environ.get("PWD")
++        if pwd and os.path.isabs(pwd):
++            cur_pwd = Path(pwd)
++            while True:
++                require(not os.path.islink(cur_pwd), f"{label}: symlink PWD ancestor forbidden")
++                if cur_pwd.parent == cur_pwd:
++                    break
++                cur_pwd = cur_pwd.parent
++    raw_cur = Path(path.anchor) if path.is_absolute() else Path(os.getcwd())
++    for part in path.parts[1:] if path.is_absolute() else path.parts:
++        raw_cur = raw_cur / part
++        require(not os.path.islink(raw_cur), f"{label}: symlink path or ancestor forbidden")
++
++
++def read_regular_bytes(path: Path, label: str, max_bytes: int = MAX_JSON_BYTES) -> bytes:
++    """Read raw bytes from a non-symlink regular file under a strict byte cap without FIFO hangs."""
++    target = _require_concrete_path(path, label)
++    _require_no_symlink_ancestors(target, label)
++    try:
++        st = os.lstat(target)
++    except OSError as exc:
++        raise CheckFailure(f"{label}: missing or unreadable ({exc})") from exc
++    require(stat.S_ISREG(st.st_mode), f"{label}: not a regular file")
++    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
++    try:
++        fd = os.open(target, flags)
++    except OSError as exc:
++        raise CheckFailure(f"{label}: cannot open regular file ({exc})") from exc
++    try:
++        with os.fdopen(fd, "rb") as handle:
++            raw = handle.read(max_bytes + 1)
++    except OSError as exc:
++        raise CheckFailure(f"{label}: read failed ({exc})") from exc
++    require(len(raw) <= max_bytes, f"{label}: exceeds size cap ({max_bytes} bytes)")
++    return raw
++
++
++def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for key, val in pairs:
++        require(key not in out, f"duplicate JSON key: {key!r}")
++        out[key] = val
++    return out
++
++
++def _reject_nonfinite_constant(token: str) -> Any:
++    raise CheckFailure(f"non-finite JSON constant forbidden: {token!r}")
++
++
++def _strict_parse_float(token: str) -> float:
++    return strict_finite(float(token), "json_float")
++
++
++def _validate_json_tree(root: Any, label: str) -> None:
++    stack: list[tuple[Any, int]] = [(root, 0)]
++    while stack:
++        node, depth = stack.pop()
++        require(depth <= MAX_JSON_DEPTH, f"{label}: JSON nesting depth exceeds {MAX_JSON_DEPTH}")
++        if type(node) is str:
++            try:
++                node.encode("utf-8")
++            except UnicodeEncodeError as exc:
++                raise CheckFailure(f"{label}: lone UTF-16 surrogate forbidden") from exc
++        elif type(node) is dict:
++            for k, v in node.items():
++                stack.append((k, depth + 1))
++                stack.append((v, depth + 1))
++        elif type(node) is list:
++            for item in node:
++                stack.append((item, depth + 1))
++
++
++def load_strict_json_file(path: Path, label: str, max_bytes: int = MAX_JSON_BYTES) -> dict[str, Any]:
++    """Fail-closed strict JSON loader closing duplicate keys, NaN/Inf, surrogates, and raw I/O tracebacks."""
++    raw = read_regular_bytes(path, label, max_bytes=max_bytes)
++    try:
++        text = raw.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise CheckFailure(f"{label}: invalid UTF-8 ({exc})") from exc
++    try:
++        parsed = json.loads(
++            text,
++            object_pairs_hook=_reject_dup_keys,
++            parse_constant=_reject_nonfinite_constant,
++            parse_float=_strict_parse_float,
++        )
++    except CheckFailure:
++        raise
++    except (ValueError, RecursionError) as exc:
++        raise CheckFailure(f"{label}: invalid JSON ({exc})") from exc
++    require(type(parsed) is dict, f"{label}: JSON root must be an object")
++    _validate_json_tree(parsed, label)
++    return parsed
++
++
++def canonical_data_sha256(data: dict[str, Any]) -> str:
++    """Compute canonical compact sorted-key SHA-256 of the verified fiber dataset."""
++    return hashlib.sha256(
++        json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
++    ).hexdigest()
++
++
++def render_canonical_cert_bytes(cert: dict[str, Any]) -> bytes:
++    """Render sanitized LF-terminated canonical JSON bytes, forbidding NaN/Infinity."""
++    return (json.dumps(sanitize(cert), indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
++
++
++def verify_canonical_cert_bytes(cert_path: Path, expected_bytes: bytes) -> None:
++    """Verify results/certificate.json matches rendered canonical bytes via constant-time compare."""
++    raw = read_regular_bytes(cert_path, "results/certificate.json")
++    require(
++        hmac.compare_digest(raw, expected_bytes),
++        "results/certificate.json canonical byte mismatch",
++    )
++
++
++def write_canonical_cert_bytes(cert_path: Path, payload: bytes) -> None:
++    """Write canonical certificate bytes without following symlinks or overwriting non-regular files."""
++    target = _require_concrete_path(cert_path, "results/certificate.json")
++    _require_no_symlink_ancestors(target, "results/certificate.json")
++    try:
++        target.parent.mkdir(parents=True, exist_ok=True)
++        if os.path.lexists(target):
++            st = os.lstat(target)
++            require(stat.S_ISREG(st.st_mode), "refusing to overwrite non-regular certificate path")
++        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
++        fd = os.open(target, flags, 0o644)
++        with os.fdopen(fd, "wb") as handle:
++            handle.write(payload)
++    except CheckFailure:
++        raise
++    except OSError as exc:
++        raise CheckFailure(f"failed to write results/certificate.json ({exc})") from exc
++
++
+ NUMERICAL_BOUND = 1e-9
+ 
+ 
+-
+-
+ def build_fn_bars(
+     n: int, t: float, E1: float, A_intra: float, A_cross: float, A_diag: float = 0.0
+ ) -> tuple[np.ndarray, list[tuple[int, int, np.ndarray, float]]]:
+     """Build nodal coordinates and periodic bars on Q = [-1, 1]^n (volume 2^n)."""
++    require(type(n) is int and n >= 2, f"n must be int >= 2, got {n!r}")
++    t = strict_finite(t, "t", positive=True)
++    require(t < 1.0, f"t must be < 1.0, got {t!r}")
++    E1 = strict_finite(E1, "E1", positive=True)
++    A_intra = strict_finite(A_intra, "A_intra", positive=True)
++    A_cross = strict_finite(A_cross, "A_cross", positive=True)
++    A_diag = strict_finite(A_diag, "A_diag", non_negative=True)
++
+     coords = np.zeros((2 * n, n), dtype=float)
+     for i in range(n):
+         coords[2 * i, i] = -t
+@@ -82,6 +273,9 @@ def homogenize_periodic_truss(
+     n: int, coords: np.ndarray, bars: list[tuple[int, int, np.ndarray, float]], cell_edge: float = 2.0
+ ) -> tuple[np.ndarray, float]:
+     """Coordinate-space Schur-complement homogenization under periodic q = 0 relaxation."""
++    require(type(n) is int and n >= 2, f"n must be int >= 2, got {n!r}")
++    cell_edge = strict_finite(cell_edge, "cell_edge", positive=True)
++    require(bool(np.all(np.isfinite(coords))), "coords must contain only finite entries")
+     ndof = coords.shape[0] * n
+     shear_pairs = [(i, j) for i in range(n) for j in range(i + 1, n)]
+     n_strain = n + len(shear_pairs)
+@@ -93,11 +287,13 @@ def homogenize_periodic_truss(
+     ea_vol = 0.0
+ 
+     for b_idx, (u, v, shift, EA) in enumerate(bars):
++        EA_val = strict_finite(EA, "bar_EA", positive=True)
++        require(bool(np.all(np.isfinite(shift))), "bar shift must contain only finite entries")
+         vec = (coords[v] + shift) - coords[u]
+-        length = float(np.linalg.norm(vec))
++        length = strict_finite(float(np.linalg.norm(vec)), "bar_length", positive=True)
+         n_hat = vec / length
+-        k_vec[b_idx] = EA / length
+-        ea_vol += EA * length
++        k_vec[b_idx] = EA_val / length
++        ea_vol += EA_val * length
+         B_u[b_idx, v * n : (v + 1) * n] += n_hat
+         B_u[b_idx, u * n : (u + 1) * n] -= n_hat
+         for i in range(n):
+@@ -110,17 +306,29 @@ def homogenize_periodic_truss(
+     K_ee = (B_e.T * k_vec) @ B_e
+     U_relax, _, _, _ = np.linalg.lstsq(K_uu, -K_ue, rcond=1e-13)
+     C_cell = K_ee + B_e.T @ ((k_vec[:, None]) * (B_u @ U_relax))
+-    return 0.5 * (C_cell + C_cell.T) / cell_vol, ea_vol / cell_vol
++    C_out = 0.5 * (C_cell + C_cell.T) / cell_vol
++    require(bool(np.all(np.isfinite(C_out))), "homogenized stiffness matrix contains non-finite values")
++    ea_density = strict_finite(ea_vol / cell_vol, "ea_vol_density", non_negative=True)
++    return C_out, ea_density
+ 
+ 
+ def hashin_shtrikman_upper_bounds(Es: float, nu_s: float, phi: float) -> tuple[float, float, float]:
+     """Exact 3D Hashin-Shtrikman isotropic solid-void upper bounds (K_HS, G_HS, E_HS)."""
++    Es = strict_finite(Es, "Es", positive=True)
++    nu_s = strict_finite(nu_s, "nu_s")
++    require(-1.0 < nu_s < 0.5, f"nu_s must lie in (-1, 0.5), got {nu_s!r}")
++    phi = strict_finite(phi, "phi", positive=True)
++    require(phi <= 1.0, f"phi must be <= 1.0, got {phi!r}")
+     Ks = Es / (3.0 * (1.0 - 2.0 * nu_s))
+     Gs = Es / (2.0 * (1.0 + nu_s))
+     K_hs = Ks * (4.0 * Gs * phi) / (4.0 * Gs + 3.0 * Ks * (1.0 - phi))
+     G_hs = Gs * phi * (9.0 * Ks + 8.0 * Gs) / (9.0 * Ks + 8.0 * Gs + 6.0 * (Ks + 2.0 * Gs) * (1.0 - phi))
+     E_hs = 9.0 * K_hs * G_hs / (3.0 * K_hs + G_hs)
+-    return K_hs, G_hs, E_hs
++    return (
++        strict_finite(K_hs, "K_hs", positive=True),
++        strict_finite(G_hs, "G_hs", positive=True),
++        strict_finite(E_hs, "E_hs", positive=True),
++    )
+ 
+ 
+ def run_symbolic_checks() -> dict[str, Any]:
+@@ -227,8 +435,13 @@ def run_numerical_truss_checks() -> dict[str, Any]:
+                 scale = (2.0 ** (2 - n)) * k1
+                 c11_th = scale * lam * (n - 1) * (n - 2 + lam) / denom
+                 c12_th = scale * (lam**2) / denom
+-                err = max(abs(C_mat[0, 0] - c11_th), abs(C_mat[0, 1] - c12_th), float(np.max(np.abs(C_mat[n:, :]))))
+-                max_err = max(max_err, err)
++                err = strict_finite_max(
++                    abs(C_mat[0, 0] - c11_th),
++                    abs(C_mat[0, 1] - c12_th),
++                    float(np.max(np.abs(C_mat[n:, :]))),
++                    name="homogenization_err",
++                )
++                max_err = strict_finite_max(max_err, err, name="max_homogenization_err")
+                 require(err < 1e-11, 'err < 1e-11')
+                 K_num = (C_mat[0, 0] + (n - 1) * C_mat[0, 1]) / n
+                 K_max = rho_bar * E1 / (n**2)
+@@ -294,11 +507,17 @@ def run_numerical_truss_checks() -> dict[str, Any]:
+     }
+ 
+ 
+-def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
+-    raw = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+-    Em = float(raw["matrix_reference"]["E_GPa"])
+-    rho_m = float(raw["matrix_reference"]["rho_g_cm3"])
+-    Vf = float(raw["matrix_reference"]["fiber_volume_fraction_Vf"])
++def run_cfrp_benchmark_checks(num_res: dict[str, Any], raw_data: dict[str, Any] | None = None) -> dict[str, Any]:
++    raw = load_strict_json_file(DATA_PATH, "data/carbon_fibers.json") if raw_data is None else raw_data
++    require(type(raw) is dict and "matrix_reference" in raw, "data/carbon_fibers.json missing matrix_reference")
++    mat = raw["matrix_reference"]
++    require(type(mat) is dict, "matrix_reference must be a JSON object")
++    for req_k in ("E_GPa", "rho_g_cm3", "fiber_volume_fraction_Vf"):
++        require(req_k in mat, f"matrix_reference missing {req_k}")
++    Em = strict_finite(mat["E_GPa"], "matrix_reference.E_GPa", positive=True)
++    rho_m = strict_finite(mat["rho_g_cm3"], "matrix_reference.rho_g_cm3", positive=True)
++    Vf = strict_finite(mat["fiber_volume_fraction_Vf"], "matrix_reference.fiber_volume_fraction_Vf", positive=True)
++    require(Vf < 1.0, "fiber_volume_fraction_Vf must be < 1.0")
+     rho_bar_ref = 0.05
+     c_val = 2.0 - math.sqrt(2.0)
+     L_bar = 2.0 * (math.sqrt(2.0) - 1.0)
+@@ -307,16 +526,24 @@ def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
+     C_opt, rho_opt = homogenize_periodic_truss(3, coords_opt, bars_opt)
+     norm_K_opt = float((C_opt[0, 0] + 2.0 * C_opt[0, 1]) / (3.0 * rho_opt))
+     norm_E100_opt = float((C_opt[0, 0] - 2.0 * (C_opt[0, 1] ** 2) / (C_opt[0, 0] + C_opt[0, 1])) / rho_opt)
+-    norm_E_iso = float(num_res["isotropic_braced_point"]["E_iso_over_rhoE1"])
+-    norm_K_iso = float(num_res["isotropic_braced_point"]["K_iso_over_rhoE1"])
++    norm_E_iso = strict_finite(num_res["isotropic_braced_point"]["E_iso_over_rhoE1"], "E_iso_over_rhoE1", positive=True)
++    norm_K_iso = strict_finite(num_res["isotropic_braced_point"]["K_iso_over_rhoE1"], "K_iso_over_rhoE1", positive=True)
+ 
++    solids = raw.get("reference_isotropic_solids")
++    require(type(solids) is list and len(solids) >= 1, "reference_isotropic_solids must be a non-empty list")
+     metal_hs: list[dict[str, Any]] = []
+     max_m_E, max_m_K = 0.0, 0.0
+-    for m in raw["reference_isotropic_solids"]:
+-        K_hs, _, E_hs = hashin_shtrikman_upper_bounds(float(m["Es_GPa"]), float(m["nu_s"]), rho_bar_ref)
+-        rho_lat = rho_bar_ref * float(m["rho_s_g_cm3"])
++    for m in solids:
++        require(type(m) is dict and all(k in m for k in ("id", "Es_GPa", "nu_s", "rho_s_g_cm3")), "invalid metal entry")
++        K_hs, _, E_hs = hashin_shtrikman_upper_bounds(
++            strict_finite(m["Es_GPa"], "Es_GPa", positive=True),
++            strict_finite(m["nu_s"], "nu_s"),
++            rho_bar_ref,
++        )
++        rho_lat = rho_bar_ref * strict_finite(m["rho_s_g_cm3"], "rho_s_g_cm3", positive=True)
+         s_E, s_K = E_hs / rho_lat, K_hs / rho_lat
+-        max_m_E, max_m_K = max(max_m_E, s_E), max(max_m_K, s_K)
++        max_m_E = strict_finite_max(max_m_E, s_E, name="max_metal_specific_E")
++        max_m_K = strict_finite_max(max_m_K, s_K, name="max_metal_specific_K")
+         metal_hs.append({
+             "id": m["id"],
+             "rho_lattice_g_cm3": round(rho_lat, 5),
+@@ -326,11 +553,16 @@ def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
+             "specific_E_HS_MPa_per_kg_m3": round(s_E, 4),
+         })
+ 
++    fiber_rows = raw.get("carbon_fibers")
++    require(type(fiber_rows) is list and len(fiber_rows) >= 1, "carbon_fibers must be a non-empty list")
+     fibers: list[dict[str, Any]] = []
+     eta_tube = 0.80
+     tube_gain = (1.0 + eta_tube**2) / (1.0 - eta_tube**2)
+-    for fib in raw["carbon_fibers"]:
+-        Ef, sig_f, rho_f = float(fib["Ef_GPa"]), float(fib["sigma_ult_MPa"]), float(fib["rho_f_g_cm3"])
++    for fib in fiber_rows:
++        require(type(fib) is dict and all(k in fib for k in ("id", "Ef_GPa", "sigma_ult_MPa", "rho_f_g_cm3")), "invalid fiber entry")
++        Ef = strict_finite(fib["Ef_GPa"], "Ef_GPa", positive=True)
++        sig_f = strict_finite(fib["sigma_ult_MPa"], "sigma_ult_MPa", positive=True)
++        rho_f = strict_finite(fib["rho_f_g_cm3"], "rho_f_g_cm3", positive=True)
+         E1_c = Vf * Ef + (1.0 - Vf) * Em
+         rho_c = Vf * rho_f + (1.0 - Vf) * rho_m
+         sig_c_MPa = E1_c * ((sig_f / 1000.0) / Ef) * 1000.0
+@@ -374,7 +606,9 @@ def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
+ 
+ 
+ def shear_within_bound(stiffness: np.ndarray, bound: float = NUMERICAL_BOUND) -> bool:
+-    return abs(float(stiffness[3, 3])) <= bound
++    bound_val = strict_finite(bound, "bound", non_negative=True)
++    c44 = strict_finite(stiffness[3, 3], "stiffness[3, 3]")
++    return abs(c44) <= bound_val
+ 
+ 
+ def run_must_fail_controls(num_res: dict[str, Any]) -> list[dict[str, Any]]:
+@@ -399,7 +633,7 @@ def run_must_fail_controls(num_res: dict[str, Any]) -> list[dict[str, Any]]:
+         bound_holds = bound_holds and within
+         require(within, "pin-jointed truss exceeded the bulk bound")
+ 
+-    e_iso = float(num_res["isotropic_braced_point"]["E_iso_over_rhoE1"])
++    e_iso = strict_finite(num_res["isotropic_braced_point"]["E_iso_over_rhoE1"], "E_iso_over_rhoE1", positive=True)
+     _, _, E_hs = hashin_shtrikman_upper_bounds(1.0, 0.25, 0.05)
+     below_same_material_plate = e_iso < (E_hs / 0.05) - 0.1
+     require(below_same_material_plate, "isotropic truss met the same-material plate bound")
+@@ -425,32 +659,38 @@ def run_must_fail_controls(num_res: dict[str, Any]) -> list[dict[str, Any]]:
+     ]
+ 
+ 
+-def main() -> int:
++def main(argv: list[str] | None = None) -> int:
++    if argv is not None:
++        if type(argv) is not list or any(type(item) is not str for item in argv):
++            print("[FAIL] CheckFailure: argv must be a list of exact str", file=sys.stderr)
++            return 1
+     parser = argparse.ArgumentParser(description="Verify fibral-rigidity results.")
+     parser.add_argument("--write", action="store_true", help="Write results/certificate.json")
+-    args = parser.parse_args()
++    args = parser.parse_args(argv)
+ 
+-    sym = run_symbolic_checks()
+-    num = run_numerical_truss_checks()
+-    cfrp = run_cfrp_benchmark_checks(num)
+-    controls = run_must_fail_controls(num)
+-    cert = {
+-        "repository": "Foundation-0/fibral-rigidity",
+-        "certificate_version": "1.0.0",
+-        "inputs": {"data/carbon_fibers.json_sha256": hashlib.sha256(json.dumps(json.loads(DATA_PATH.read_text(encoding="utf-8")), sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()},
+-        "symbolic_verification": sym,
+-        "numerical_homogenization": num,
+-        "cfrp_material_benchmarks": cfrp,
+-        "must_fail_controls": controls,
+-    }
+-    rendered = json.dumps(sanitize(cert), indent=2, sort_keys=True) + "\n"
++    try:
++        raw_data = load_strict_json_file(DATA_PATH, "data/carbon_fibers.json")
++        sym = run_symbolic_checks()
++        num = run_numerical_truss_checks()
++        cfrp = run_cfrp_benchmark_checks(num, raw_data=raw_data)
++        controls = run_must_fail_controls(num)
++        cert = {
++            "repository": "Foundation-0/fibral-rigidity",
++            "certificate_version": "1.0.0",
++            "inputs": {"data/carbon_fibers.json_sha256": canonical_data_sha256(raw_data)},
++            "symbolic_verification": sym,
++            "numerical_homogenization": num,
++            "cfrp_material_benchmarks": cfrp,
++            "must_fail_controls": controls,
++        }
++        expected_bytes = render_canonical_cert_bytes(cert)
+ 
+-    if args.write:
+-        CERT_PATH.parent.mkdir(parents=True, exist_ok=True)
+-        CERT_PATH.write_text(rendered, encoding="utf-8")
++        if args.write:
++            write_canonical_cert_bytes(CERT_PATH, expected_bytes)
+ 
+-    if not CERT_PATH.exists() or json.loads(CERT_PATH.read_text(encoding="utf-8")) != cert:
+-        print("[FAIL] Certificate mismatch or missing.", file=sys.stderr)
++        verify_canonical_cert_bytes(CERT_PATH, expected_bytes)
++    except CheckFailure as exc:
++        print(f"[FAIL] CheckFailure: {exc}", file=sys.stderr)
+         return 1
+ 
+     print(f"[PASS] Symbolic (n=2..7), Numerical ({num['coordinate_homogenization_cases_checked']} cases, discrepancy within 1e-9), CFRP (5 grades), Controls ({len(controls)}/{len(controls)}): OK")

@@ -73,14 +73,38 @@ EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
     ".venv",
     "target",
     "repos",
+    "private-publish",
 })
+
+EXCLUDED_TOP_EXPEDITION_DIRS: frozenset[str] = frozenset({
+    "repos",
+    "publish",
+    "private-publish",
+})
+
+PRIVATE_ISOLATION_PATH_TOKENS: tuple[str, ...] = (
+    "private-publish",
+    "aska-digital",
+    "aska-site",
+    "statos",
+    "eth0s",
+)
+
+PRIVATE_ISOLATION_REMOTE_TOKENS: tuple[str, ...] = (
+    "aska-digital",
+    "aska-site",
+    "statos",
+    "eth0s",
+    "moissanite-labs/mlx",
+)
 
 EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (".pyc", ".pyo", ".o", ".so", ".a")
 TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
-    "track-s20",
+    "track-s22b",
+    "track-s22c",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -148,6 +172,16 @@ def is_elf_bytes(data: bytes) -> bool:
 
 def is_binary_non_text(data: bytes) -> bool:
     return b"\x00" in data[:4096]
+
+
+def is_private_isolated_segment(name: str) -> bool:
+    low = name.lower()
+    return any(tok in low for tok in PRIVATE_ISOLATION_PATH_TOKENS)
+
+
+def is_private_isolated_remote(remote_url: str) -> bool:
+    low = remote_url.lower()
+    return any(tok in low for tok in PRIVATE_ISOLATION_REMOTE_TOKENS)
 
 
 @dataclass(frozen=True)
@@ -654,12 +688,20 @@ class CorpusBuilder:
 
         board_raw = (swarm_src / "board.jsonl").read_bytes()
         # Capture only complete valid JSON lines up to snapshot cutoff seq.
+        raw_lines = [ln for ln in board_raw.splitlines() if ln.strip()]
         valid_lines: list[bytes] = []
         max_seq = 0
-        for raw_line in board_raw.splitlines():
-            if not raw_line.strip():
-                continue
-            obj = json.loads(raw_line.decode("utf-8"))
+        for idx, raw_line in enumerate(raw_lines):
+            try:
+                obj = json.loads(raw_line.decode("utf-8"))
+            except Exception as exc:
+                if idx == len(raw_lines) - 1:
+                    self._note_excluded("incomplete_trailing_board_line")
+                    continue
+                raise CorpusCompileError(
+                    "CORRUPT_BOARD_LINE",
+                    f"swarm/board.jsonl line {idx + 1}: {exc}",
+                ) from exc
             if isinstance(obj, dict) and isinstance(obj.get("seq"), int):
                 if obj["seq"] > max_seq:
                     max_seq = obj["seq"]
@@ -733,10 +775,16 @@ class CorpusBuilder:
                 if d.startswith("intake-"):
                     self._note_excluded("dir:intake-*")
                     continue
+                if is_private_isolated_segment(d):
+                    self._note_excluded("dir:private-isolation")
+                    continue
                 kept_dirs.append(d)
             dirs[:] = kept_dirs
 
             for fn in sorted(files):
+                if is_private_isolated_segment(fn):
+                    self._note_excluded("file:private-isolation")
+                    continue
                 fp = rp / fn
                 st = fp.lstat()
                 if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
@@ -756,19 +804,38 @@ class CorpusBuilder:
     def _compile_expedition(self) -> None:
         require_ok(self.expedition_root.is_dir(), "MISSING_EXPEDITION", f"missing {self.expedition_root}")
         for entry in sorted(self.expedition_root.iterdir(), key=lambda p: p.name):
-            if not entry.is_dir():
-                continue
             name = entry.name
-            if name in ("repos", "publish"):
-                self._note_excluded(f"top_dir:{name}")
-                continue
-            if name.startswith(TORUS_TRACK_PREFIXES):
-                # Handled exclusively in `torus-knot-analysis/`
-                continue
-            if name.startswith(WIP_TRACK_PREFIXES):
-                self._note_excluded(f"top_dir:{name}-wip")
-                continue
-            self._copy_filtered_tree(entry, f"expedition/{name}", "expedition")
+            if entry.is_dir():
+                if name in EXCLUDED_TOP_EXPEDITION_DIRS:
+                    self._note_excluded(f"top_dir:{name}")
+                    continue
+                if is_private_isolated_segment(name):
+                    self._note_excluded("top_dir:private-isolation")
+                    continue
+                if name.startswith(TORUS_TRACK_PREFIXES):
+                    # Handled exclusively in `torus-knot-analysis/`
+                    continue
+                if name.startswith(WIP_TRACK_PREFIXES):
+                    self._note_excluded(f"top_dir:{name}-wip")
+                    continue
+                self._copy_filtered_tree(entry, f"expedition/{name}", "expedition")
+            else:
+                st = entry.lstat()
+                if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                    self._note_excluded("top_file:non_regular_or_symlink")
+                    continue
+                if name.endswith(EXCLUDED_FILE_SUFFIXES):
+                    self._note_excluded(f"ext:{entry.suffix}")
+                    continue
+                if is_private_isolated_segment(name):
+                    self._note_excluded("top_file:private-isolation")
+                    continue
+                raw = entry.read_bytes()
+                if is_elf_bytes(raw):
+                    self._note_excluded("elf_binary")
+                    continue
+                is_exec = bool(st.st_mode & stat.S_IXUSR) and name.endswith((".sh", ".py"))
+                self._emit_bytes(f"expedition/{name}", "expedition", raw, executable=is_exec)
 
         for sub_name in ("aletheia-v2", "aletheia-v21-proposals"):
             src = self.expedition_root / "publish" / sub_name
@@ -787,6 +854,9 @@ class CorpusBuilder:
         for repo_dir in sorted(pub_root.iterdir(), key=lambda p: p.name):
             if not repo_dir.is_dir() or repo_dir.name == corpus_name:
                 continue
+            if is_private_isolated_segment(repo_dir.name):
+                self._note_excluded("publish_repo:private-isolation")
+                continue
             if not (repo_dir / ".git").exists():
                 continue
 
@@ -797,6 +867,11 @@ class CorpusBuilder:
                     check=False,
                 )
                 return proc.returncode, proc.stdout
+
+            _, rem_chk = _git("remote", "get-url", "origin")
+            if is_private_isolated_remote(rem_chk.decode("utf-8", errors="replace").strip()):
+                self._note_excluded("publish_remote:private-isolation")
+                continue
 
             rc_br, br_b = _git("rev-parse", "--abbrev-ref", "HEAD")
             rc_hd, hd_b = _git("rev-parse", "HEAD")
@@ -985,15 +1060,17 @@ class CorpusBuilder:
                 dirs.remove(".git")
             for d in dirs:
                 require_ok(
-                    d not in EXCLUDED_DIR_NAMES and not d.startswith("intake-"),
+                    d not in EXCLUDED_DIR_NAMES
+                    and not d.startswith("intake-")
+                    and not is_private_isolated_segment(d),
                     "POST_VERIFY_FORBIDDEN_DIR",
                     f"forbidden directory present: {(rp / d).relative_to(self.corpus_root)}",
                 )
             for fn in files:
                 require_ok(
-                    not fn.endswith(EXCLUDED_FILE_SUFFIXES),
+                    not fn.endswith(EXCLUDED_FILE_SUFFIXES) and not is_private_isolated_segment(fn),
                     "POST_VERIFY_FORBIDDEN_FILE",
-                    f"forbidden file extension present: {(rp / fn).relative_to(self.corpus_root)}",
+                    f"forbidden file present: {(rp / fn).relative_to(self.corpus_root)}",
                 )
 
         require_ok(
@@ -1078,6 +1155,7 @@ class CorpusBuilder:
         stage_code = self.stage_label_override or ("final" if self.torus_tracks_integrated else "stage1")
         stage_label_map = {
             "final": "Final Integrated Snapshot (20 Agents + Track S19a..S19d)",
+            "sync-s20-s22a": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S22a + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1087,7 +1165,7 @@ class CorpusBuilder:
             "",
             f"Lossless, secret-scrubbed archival corpus of the Aletheia v2.0.0 multi-agent research swarm (`{stage_label}`).",
             "",
-            "> **Visibility:** `INTERNAL` (`private: true`). All raw research logs, swarm messages, and transcripts are preserved verbatim except for deterministic `[REDACTED_SECRET:<kind>]` scrubbing of credential patterns to ensure GitHub Push Protection compliance.",
+            "> **Visibility:** `INTERNAL` (`private: true`). All raw research logs, swarm messages, and transcripts are preserved verbatim except for deterministic `[REDACTED_SECRET:<kind>]` scrubbing of credential patterns to ensure GitHub Push Protection compliance. Unrelated private-org data and `private-publish/` workspaces are strictly excluded.",
             "",
             "## Snapshot Summary",
             "",
@@ -1107,8 +1185,8 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s1..s18`), rounds, reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin",
-            "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every local PR branch in `publish/`",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s22a`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `cartography/`), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/` & private-org files)",
+            "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
         for sec in MANAGED_TOP_DIRS:
@@ -1173,6 +1251,8 @@ class CorpusBuilder:
             "shard_threshold_bytes": SHARD_THRESHOLD_BYTES,
             "hard_max_file_bytes": HARD_MAX_FILE_BYTES,
             "sharded_sources": self.sharded_sources,
+            "excluded_top_expedition_dirs": sorted(EXCLUDED_TOP_EXPEDITION_DIRS),
+            "private_isolation_path_tokens": list(PRIVATE_ISOLATION_PATH_TOKENS),
             "excluded_counts": dict(sorted(self.excluded_counts.items())),
             "section_summary": {k: section_stats.get(k, {"files": 0, "bytes": 0}) for k in MANAGED_TOP_DIRS},
             "total_files_in_manifest": len(manifest_files),
@@ -1252,7 +1332,9 @@ def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
             dirs.remove(".git")
         for d in sorted(dirs):
             require_ok(
-                d not in EXCLUDED_DIR_NAMES and not d.startswith("intake-"),
+                d not in EXCLUDED_DIR_NAMES
+                and not d.startswith("intake-")
+                and not is_private_isolated_segment(d),
                 "FORBIDDEN_DIR_IN_CORPUS",
                 f"forbidden dir {(cp / d).relative_to(root)}",
             )
@@ -1261,7 +1343,7 @@ def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
             st = fp.lstat()
             require_ok(stat.S_ISREG(st.st_mode), "NON_REGULAR_FILE", f"non-regular file {fp.relative_to(root)}")
             require_ok(
-                not fn.endswith(EXCLUDED_FILE_SUFFIXES),
+                not fn.endswith(EXCLUDED_FILE_SUFFIXES) and not is_private_isolated_segment(fn),
                 "FORBIDDEN_FILE_SUFFIX",
                 f"forbidden file {fp.relative_to(root)}",
             )
@@ -1318,7 +1400,7 @@ def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
         require_ok(len(hits) == 0, "LIVE_SECRET_DETECTED", f"{rel}: {sorted(set(hits))}")
 
         if rel.startswith(("swarm/", "transcripts/")):
-            if rel.endswith(".jsonl"):
+            if rel.endswith(".jsonl") or ".jsonl.part" in rel:
                 validate_jsonl_bytes(data, rel)
             elif rel.endswith(".json"):
                 validate_json_bytes(data, rel)
@@ -1376,6 +1458,35 @@ def run_self_test() -> dict[str, Any]:
     parts = split_bytes_on_newlines(blob, 120)
     require_ok(len(parts) > 1 and b"".join(parts) == blob, "SELF_TEST_SHARD_FAIL", "sharding loss")
     require_ok(all(p.endswith(b"\n") for p in parts), "SELF_TEST_SHARD_SPLIT_LINE", "shard split mid-line")
+
+    # Privacy isolation test
+    for blocked_name in (
+        "private-publish",
+        "ASMA77_F060_STATOS1_REVIEWS.md",
+        "GRAVITY29_CONTINUUM1_ETH0S2_REVIEWS.md",
+        "aska-digital-notes.md",
+        "aska-site-dump",
+    ):
+        require_ok(
+            is_private_isolated_segment(blocked_name),
+            "SELF_TEST_PRIVACY_SEGMENT_MISS",
+            f"failed to block {blocked_name!r}",
+        )
+    require_ok(
+        not is_private_isolated_segment("COLLAB_REVIEWS_WAVE2.md"),
+        "SELF_TEST_PRIVACY_FALSE_POSITIVE",
+        "blocked benign public review filename",
+    )
+    require_ok(
+        is_private_isolated_remote("https://github.com/Moissanite-Labs/mlx.git"),
+        "SELF_TEST_PRIVACY_REMOTE_MISS",
+        "failed to block private mlx remote",
+    )
+    require_ok(
+        not is_private_isolated_remote("https://github.com/Moissanite-Labs/siliquant.git"),
+        "SELF_TEST_PRIVACY_REMOTE_FP",
+        "blocked public siliquant remote",
+    )
 
     return {
         "self_test": "PASS",

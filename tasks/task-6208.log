@@ -1,0 +1,963 @@
+
+> build · deepseek-v4.1-flash
+I'll start by inspecting the repo state and the two files under verification.
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && git log --oneline -3 && git status --porcelain && ls
+e4f3ed5 fix(verify): close DATE_ECHO_FORGERY, hash-before-exec lock, NaN clamp, and Zone-B bypasses
+3f68ccc Merge pull request #19 from Foundation-0/mithrax/zenodo-followup-652a
+111ae0b zenodo: set MIT license and describe licence split
+certificates
+commitment
+CONTRIBUTING.md
+CONTRIBUTORS.md
+docs
+LICENSE
+Makefile
+NOTICE
+README.md
+requirements.txt
+results
+src
+tests
+tracks
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && wc -l results/track-1-flexure/verify.py tests/test_verify_zoneb.py && cat commitment/ROOT 2>/dev/null; echo; ls commitment 2>/dev/null
+414 results/track-1-flexure/verify.py
+  469 tests/test_verify_zoneb.py
+  883 total
+1a0079e33ebc9c9c774a3dab3d1f95c4872496019badfc9439cd816df845a805
+
+ROOT
+SHA256SUMS
+> build · deepseek-v4.1-flash
+→ Read tests/test_verify_zoneb.py 
+→ Read results/track-1-flexure/verify.py 
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && grep -n -A6 '^verify' Makefile
+6:verify: verify-fast verify-track-1-flexure verify-hashes
+7-
+8:verify-fast:
+9-	python3 -m unittest discover -s tests -v
+10-	python3 src/flexure440.py tracks/track-1/input.json > /dev/null
+11-
+12:verify-track-1-flexure:
+13-	python3 results/track-1-flexure/verify.py
+14-
+15:verify-hashes:
+16-	diff results/track-1-flexure/certificate.json certificates/track-1-flexure.json
+17-	cd certificates && sha256sum -c SHA256SUMS
+18-	sha256sum -c commitment/SHA256SUMS
+19-	test "$$(sha256sum commitment/SHA256SUMS | awk '{print $$1}')" = "$$(cat commitment/ROOT)"
+20-
+21-certificates:
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && PYTHONDONTWRITEBYTECODE=1 make verify 2>&1 | tail -30; echo "RC=$?"
+OK
+python3 src/flexure440.py tracks/track-1/input.json > /dev/null
+python3 results/track-1-flexure/verify.py
+PASS  printed As_min_in2: checker 1.12 vs printed 1.12 (tol 0.005)
+PASS  printed efd: checker 0.004925 vs printed 0.0049 (tol 5e-05)
+PASS  printed ff_service_ksi: checker 8.615777 vs printed 8.6 (tol 0.05)
+PASS  printed ffe_ksi: checker 69.937043 vs printed 70.0 (tol 0.5)
+PASS  printed ffu_ksi: checker 108.8 vs printed 108.8 (tol 0.05)
+PASS  printed fs_service_ksi: checker 46.131044 vs printed 46.1 (tol 0.05)
+PASS  printed k: checker 0.370796 vs printed 0.3709 (tol 0.001)
+PASS  printed kd_in: checker 8.899093 vs printed 8.9 (tol 0.005)
+PASS  printed limit_demand_kipft: checker 330.078125 vs printed 330.0 (tol 0.5)
+PASS  printed phiMn_existing_kipft: checker 386.621849 vs printed 387.0 (tol 0.5)
+PASS  check Minimum steel, As >= As,min
+PASS  check Strengthening limit, phiMn existing >= 1.1DL + 0.75LL moment
+PASS  check Design strength, phiMn >= Mu
+PASS  check Service steel stress, fs,s <= 0.80 fy
+PASS  check Service FRP stress, ff,s <= 0.55 ffu
+PASS  check Debonding cap applied, efd = min(formula, 0.9 efu)
+RESULT: PASS
+diff results/track-1-flexure/certificate.json certificates/track-1-flexure.json
+cd certificates && sha256sum -c SHA256SUMS
+track-1-flexure.json: OK
+sha256sum -c commitment/SHA256SUMS
+src/flexure440.py: OK
+tracks/track-1/input.json: OK
+tracks/track-1/expected.json: OK
+results/track-1-flexure/certificate.json: OK
+test "$(sha256sum commitment/SHA256SUMS | awk '{print $1}')" = "$(cat commitment/ROOT)"
+RC=0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && for f in "-I -B" "-I -O -B" "-I -B -W error"; do echo "### $f"; PYTHONDONTWRITEBYTECODE=1 python3 $f results/track-1-flexure/verify.py >/tmp/v.out 2>/tmp/v.err; echo "rc=$? out=$(grep -c 'RESULT: PASS' /tmp/v.out) err=$(wc -c </tmp/v.err)"; cp /tmp/v.out /tmp/verify-$(echo $f|tr ' ' '_').out; done; md5sum /tmp/verify-*.out
+### -I -B
+rc=0 out=1 err=0
+### -I -O -B
+rc=0 out=1 err=0
+### -I -B -W error
+rc=0 out=1 err=0
+3afe7fd0068372ddfbff0e1a1f12f70c  /tmp/verify--I_-B.out
+3afe7fd0068372ddfbff0e1a1f12f70c  /tmp/verify--I_-B_-W_error.out
+3afe7fd0068372ddfbff0e1a1f12f70c  /tmp/verify--I_-O_-B.out
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && for f in "-I -B" "-I -O -B" "-I -B -W error"; do echo "### $f"; PYTHONDONTWRITEBYTECODE=1 python3 $f -m unittest tests.test_verify_zoneb -v >/tmp/t.out 2>/tmp/t.err; echo "rc=$? $(grep -E '^(OK|FAILED)' /tmp/t.out) tb=$(grep -c Traceback /tmp/t.err)"; done
+### -I -B
+rc=1  tb=1
+### -I -O -B
+rc=1  tb=1
+### -I -B -W error
+rc=1  tb=1
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && cat /tmp/t.out; tail -20 /tmp/t.err
+tests (unittest.loader._FailedTest.tests) ... ERROR
+
+======================================================================
+ERROR: tests (unittest.loader._FailedTest.tests)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: tests
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 141, in loadTestsFromName
+    module = __import__(module_name)
+ModuleNotFoundError: No module named 'tests'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && for f in "-I -B" "-I -O -B" "-I -B -W error"; do echo "### $f"; PYTHONDONTWRITEBYTECODE=1 python3 $f tests/test_verify_zoneb.py -v >/tmp/t.out 2>/tmp/t.err; echo "rc=$? $(grep -E '^(OK|FAILED)' /tmp/t.out) tb=$(grep -c Traceback /tmp/t.err)"; done
+### -I -B
+rc=0  tb=0
+### -I -O -B
+rc=0  tb=0
+### -I -B -W error
+rc=0  tb=0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && git show --stat HEAD && git diff HEAD~1..HEAD -- results/track-1-flexure/verify.py tests/test_verify_zoneb.py | head -120
+commit e4f3ed5b0f2209162014541ea9012d970cca28ee
+Author: shahid arifuddin <shahid@askaconsult.com>
+Date:   Sun Nov 22 20:37:29 2026 -0600
+
+    fix(verify): close DATE_ECHO_FORGERY, hash-before-exec lock, NaN clamp, and Zone-B bypasses
+    
+    Hardens results/track-1-flexure/verify.py without modifying the hash-locked
+    checker or committed certificate:
+    - Loads src/flexure440.py by hashing regular non-symlink bytes first and
+      executing directly from those verified bytes (blocking package/.pyc
+      shadowing and execution of tampered checkers).
+    - Requires exactly one ## Checker section with exactly one sha256 lock.
+    - Validates certificate dates as strict ISO-8601 YYYY-MM-DD calendar dates,
+      binds commitment/SHA256SUMS against commitment/ROOT, and refuses to echo
+      unverified/forged dates in --write mode.
+    - Replaces built-in min() in the debonding-cap check with strict_finite_min,
+      rejects non-finite JSON floats (1e999/NaN/Infinity), wraps checker
+      exceptions cleanly into VerificationError, and walks all ancestor
+      components to reject symlinks at any depth.
+    Adds pure-stdlib R5 regression suite tests/test_verify_zoneb.py.
+    
+    Signed-off-by: shahid arifuddin <shahid@askaconsult.com>
+
+ results/track-1-flexure/verify.py | 395 +++++++++++++++++++++++++-------
+ tests/test_verify_zoneb.py        | 469 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 783 insertions(+), 81 deletions(-)
+diff --git a/results/track-1-flexure/verify.py b/results/track-1-flexure/verify.py
+index 5f8232f..c535296 100644
+--- a/results/track-1-flexure/verify.py
++++ b/results/track-1-flexure/verify.py
+@@ -4,18 +4,20 @@
+ Run from anywhere:
+     python3 results/track-1-flexure/verify.py
+         Recompute every number from tracks/track-1/input.json with the
+-        checker, compare with certificate.json in this folder, and check
++        hash-verified checker loaded directly from its verified bytes,
++        compare canonical bytes with certificate.json in this folder,
++        verify commitment/SHA256SUMS against commitment/ROOT, and check
+         the ten printed values from the worked example.
+     python3 results/track-1-flexure/verify.py --write
+         Regenerate certificate.json, but only if the result passes.
+         A failing result is never certified: the run prints the failures
+         and exits non-zero without writing.
+ 
+-Checker lock: the checker hash recorded in
+-tracks/track-1-flexure-example.md is the lock. If src/flexure440.py
+-differs from that hash by one byte, both modes fail. A checker change
+-must land in its own pull request, which updates the lock there, before
+-any result can be certified against it.
++Checker lock: the checker hash recorded in the unique `## Checker` section
++of tracks/track-1-flexure-example.md is the lock. If src/flexure440.py
++differs from that hash by one byte, both modes fail without executing it.
++A checker change must land in its own pull request, which updates the lock
++there, before any result can be certified against it.
+ 
+ The printed-value match compares unrounded checker output with the
+ printed values, the same comparison the unit tests make. Rounded values
+@@ -28,88 +30,288 @@ claimed.
+ """
+ 
+ import hashlib
++import hmac
+ import json
++import math
+ import os
+ import re
++import stat
+ import sys
++import types
+ from datetime import date
+ 
+ HERE = os.path.dirname(os.path.abspath(__file__))
+ ROOT = os.path.dirname(os.path.dirname(HERE))
+-sys.path.insert(0, os.path.join(ROOT, "src"))
+-
+-import flexure440  # noqa: E402
+ 
+ CERT = os.path.join(HERE, "certificate.json")
+ INPUT = os.path.join(ROOT, "tracks", "track-1", "input.json")
+ EXPECTED = os.path.join(ROOT, "tracks", "track-1", "expected.json")
+ CHECKER = os.path.join(ROOT, "src", "flexure440.py")
+ TRACK = os.path.join(ROOT, "tracks", "track-1-flexure-example.md")
++COMMITMENT_SUMS = os.path.join(ROOT, "commitment", "SHA256SUMS")
++COMMITMENT_ROOT = os.path.join(ROOT, "commitment", "ROOT")
++
++MAX_FILE_BYTES = 1_048_576
++MAX_INT_DIGITS = 100
++_ISO_DATE_RE = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\Z", re.ASCII)
++_CHECKER_SECTION_RE = re.compile(r"(?ms)^## Checker[ \t]*$.*?(?=^## |\Z)")
++_SHA256_LOCK_RE = re.compile(r"\bsha256: ([0-9a-f]{64})\b", re.ASCII)
++_HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z", re.ASCII)
++
++
++class VerificationError(RuntimeError):
++    """Raised when certificate I/O, date/JSON validation, lock, or finiteness checks fail."""
++
++
++def require(ok, message):
++    if not ok:
++        raise VerificationError(message)
++
++
++def strict_finite(value, name):
++    require(type(value) in (int, float), f"{name} must be finite number, got {type(value).__name__}")
++    val = float(value)
++    require(math.isfinite(val), f"{name} must be finite, got {value!r}")
++    return val
++
++
++def strict_finite_min(a, b, name):
++    fa = strict_finite(a, f"{name}.a")
++    fb = strict_finite(b, f"{name}.b")
++    return fa if fa <= fb else fb
++
++
++def validate_iso_date(when):
++    require(type(when) is str, "certificate date must be an ISO-8601 string")
++    require(_ISO_DATE_RE.fullmatch(when) is not None, f"certificate date must match YYYY-MM-DD, got {when!r}")
++    try:
++        date.fromisoformat(when)
++    except ValueError as exc:
++        raise VerificationError(f"certificate date is not a valid calendar date: {when!r}") from exc
++    return when
++
++
++def _require_no_symlink_target(path, label):
++    cur = os.path.abspath(path)
++    while True:
++        require(not os.path.islink(cur), f"{label}: symlink path or ancestor forbidden")
++        parent = os.path.dirname(cur)
++        if parent == cur:
++            break
++        cur = parent
++
++
++def read_regular_bytes(path, label):
++    _require_no_symlink_target(path, label)
++    try:
++        st = os.lstat(path)
++    except OSError as exc:
++        raise VerificationError(f"cannot stat {label}: {exc}") from exc
++    require(stat.S_ISREG(st.st_mode), f"{label} is not a regular file")
++    require(st.st_size <= MAX_FILE_BYTES, f"{label} exceeds size limit")
++    try:
++        with open(path, "rb") as fh:
++            return fh.read()
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && cat commitment/SHA256SUMS && grep -rn "plies" --include=*.py src tests results | head -40 && sed -n '1,80p' src/flexure440.py
+77583629134777eb507a39cc6cb47b8297d1b5d3336f2bbea66345179a81d872  src/flexure440.py
+b13b30e25b15065857ff9f12d9b7b93cdf962cbe216afa9aaf5772e75c83e144  tracks/track-1/input.json
+20acfa3717b2e82db41d4205ad424dfd5a430623ffd884025f2b338933c512cf  tracks/track-1/expected.json
+6d827c5911e7e8e270d4fa31533913d73097324e2018016a2994a706a3416055  results/track-1-flexure/certificate.json
+src/flexure440.py:39:        "Af": frp["plies"] * frp["tf_in"] * frp["wf_in"],
+src/flexure440.py:48:    raw = 0.083 * math.sqrt(fc_psi / (frp["plies"] * ef_psi * frp["tf_in"]))
+tests/test_track1.py:63:    def test_cap_applies_when_formula_runs_past_it(self):
+#!/usr/bin/env python3
+"""Flexure checks for one concrete beam strengthened with carbon fiber fabric.
+
+Method: ACI 440.2R-17, Chapter 10, for externally bonded FRP flexure
+strengthening of a rectangular reinforced concrete section.
+Strengthening limit and existing strength follow the form used in the
+Track 1 worked example (ACI 562-16, Section 5.5.2, as cited there).
+Minimum steel follows ACI 318, as cited in the same example.
+
+Units in and out: inches, ksi, kips, kip-in, kip-ft.
+Standard library only. Run:
+    python3 src/flexure440.py tracks/track-1/input.json
+Prints one line per check with the value, the limit, and PASS or FAIL,
+then a JSON block with every number, so a test or a person can re-run it.
+
+Scope limits, stated plainly:
+- Rectangular section, tension steel only, no compression steel.
+- One FRP system bonded to the soffit, full width factor taken from input.
+- No shear, no anchorage design, no deflection, no fire design.
+  The strengthening limit check is the load test of Section 5.5.2 form.
+  It does not replace the full ACI guide or the engineer of record.
+"""
+
+import json
+import math
+import sys
+
+ECU = 0.003      # ultimate concrete strain, ACI 440.2R-17
+PSI_F = 0.85     # extra reduction factor on the FRP part of Mn, 440.2R-17
+
+
+def design_material(inp):
+    """Environmental reduction applied to reported FRP properties."""
+    frp = inp["frp"]
+    ce = frp["CE"]
+    return {
+        "ffu": ce * frp["ffu_star_ksi"],
+        "efu": ce * frp["efu_star"],
+        "Af": frp["plies"] * frp["tf_in"] * frp["wf_in"],
+    }
+
+
+def debonding_strain(inp, mat):
+    """ACI 440.2R-17 Eq. for efd, capped at 0.9 efu."""
+    frp = inp["frp"]
+    fc_psi = inp["concrete"]["fc_ksi"] * 1000.0
+    ef_psi = frp["Ef_ksi"] * 1000.0
+    raw = 0.083 * math.sqrt(fc_psi / (frp["plies"] * ef_psi * frp["tf_in"]))
+    return min(raw, 0.9 * mat["efu"]), raw
+
+
+def section_state(c, inp, mat, efd):
+    """Strains, stresses, stress block, and force balance at depth c."""
+    b = inp["beam"]
+    conc = inp["concrete"]
+    steel = inp["steel"]
+    frp = inp["frp"]
+    ebi = inp["ebi"]
+    ecp = 1.7 * conc["fc_ksi"] / conc["Ec_ksi"]
+    efe_try = ECU * (b["df_in"] - c) / c - ebi
+    if efe_try > efd:
+        efe = efd
+        ec = (efe + ebi) * c / (b["df_in"] - c)
+        mode = "FRP debonding controls"
+    else:
+        efe = efe_try
+        ec = ECU
+        mode = "concrete crushing controls"
+    es = (efe + ebi) * (b["d_in"] - c) / (b["df_in"] - c)
+    fs = min(steel["Es_ksi"] * es, steel["fy_ksi"])
+    ffe = frp["Ef_ksi"] * efe
+    beta = (4.0 * ecp - ec) / (6.0 * ecp - 2.0 * ec)
+    alpha = (3.0 * ecp * ec - ec ** 2) / (3.0 * beta * ecp ** 2)
+    comp = alpha * conc["fc_ksi"] * b["b_in"] * beta * c
+    tens = steel["As_in2"] * fs + mat["Af"] * ffe
+    return {
+        "c_in": c, "mode": mode, "ec": ec, "efe": efe, "es": es,
+        "fs_ksi": fs, "ffe_ksi": ffe, "alpha1": alpha, "beta1": beta,
+        "compression_kips": comp, "tension_kips": tens,
+        "balance_kips": comp - tens,
+> build · deepseek-v4.1-flash
+$ python3 --version; cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && sed -n '80,220p' src/flexure440.py
+Python 3.14.8
+        "balance_kips": comp - tens,
+    }
+
+
+def solve_section(inp, mat, efd):
+    """Bisect on c until compression and tension agree."""
+    lo, hi = 0.05, inp["beam"]["h_in"] * 0.95
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if section_state(mid, inp, mat, efd)["balance_kips"] > 0:
+            hi = mid
+        else:
+            lo = mid
+    return section_state(0.5 * (lo + hi), inp, mat, efd)
+
+
+def phi_for(es, esy):
+    if es >= 0.005:
+        return 0.90
+    if es <= esy:
+        return 0.65
+    return 0.65 + 0.25 * (es - esy) / (0.005 - esy)
+
+
+def existing_strength(inp):
+    """Plain reinforced concrete strength, Whitney block, no FRP."""
+    conc = inp["concrete"]
+    steel = inp["steel"]
+    b = inp["beam"]
+    beta1 = 0.85 if conc["fc_ksi"] <= 4.0 else max(
+        0.65, 0.85 - 0.05 * (conc["fc_ksi"] * 1000.0 - 4000.0) / 1000.0)
+    a = steel["As_in2"] * steel["fy_ksi"] / (0.85 * conc["fc_ksi"] * b["b_in"])
+    c = a / beta1
+    es = ECU * (b["d_in"] - c) / c
+    mn = steel["As_in2"] * steel["fy_ksi"] * (b["d_in"] - a / 2.0)
+    return {"a_in": a, "c_in": c, "es": es,
+            "Mn_kipft": mn / 12.0, "phi": phi_for(es, steel["fy_ksi"] / steel["Es_ksi"]),
+            "phiMn_kipft": phi_for(es, steel["fy_ksi"] / steel["Es_ksi"]) * mn / 12.0}
+
+
+def service(inp, mat):
+    """Service stresses by the worked example method.
+
+    Cracked section factor k from the modular ratios, then the steel
+    stress closed form the example prints, which carries the initial
+    soffit strain ebi on the FRP force.
+    """
+    b = inp["beam"]
+    conc = inp["concrete"]
+    steel = inp["steel"]
+    frp = inp["frp"]
+    rho_s = steel["As_in2"] / (b["b_in"] * b["d_in"])
+    rho_f = mat["Af"] / (b["b_in"] * b["d_in"])
+    ns_r = rho_s * steel["Es_ksi"] / conc["Ec_ksi"]
+    nf_r = rho_f * frp["Ef_ksi"] / conc["Ec_ksi"]
+    k = math.sqrt((ns_r + nf_r) ** 2 +
+                  2.0 * (ns_r + nf_r * b["df_in"] / b["d_in"])) - (ns_r + nf_r)
+    kd = k * b["d_in"]
+    ms = inp["service_moment_kipft"] * 12.0
+    a1 = steel["As_in2"] * steel["Es_ksi"]
+    a2 = mat["Af"] * frp["Ef_ksi"]
+    lev_s = b["d_in"] - kd / 3.0
+    lev_f = b["df_in"] - kd / 3.0
+    fs_s = ((ms + inp["ebi"] * a2 * lev_f) * (b["d_in"] - kd) * steel["Es_ksi"]
+            / (a1 * lev_s * (b["d_in"] - kd) + a2 * lev_f * (b["df_in"] - kd)))
+    ff_s = (fs_s * (frp["Ef_ksi"] / steel["Es_ksi"])
+            * (b["df_in"] - kd) / (b["d_in"] - kd) - frp["Ef_ksi"] * inp["ebi"])
+    return {"k": k, "kd_in": kd, "fs_service_ksi": fs_s, "ff_service_ksi": ff_s}
+
+
+def run(inp):
+    mat = design_material(inp)
+    efd, efd_raw = debonding_strain(inp, mat)
+    st = solve_section(inp, mat, efd)
+    steel = inp["steel"]
+    mn = (steel["As_in2"] * st["fs_ksi"] * (inp["beam"]["d_in"] - st["beta1"] * st["c_in"] / 2.0)
+          + PSI_F * mat["Af"] * st["ffe_ksi"]
+          * (inp["beam"]["df_in"] - st["beta1"] * st["c_in"] / 2.0))
+    phi = phi_for(st["es"], steel["fy_ksi"] / steel["Es_ksi"])
+    exist = existing_strength(inp)
+    svc = service(inp, mat)
+
+    span = inp["span_ft"]
+    wdl = inp["loads"]["wDL_kipft"]
+    wll = inp["loads"]["wLL_new_kipft"]
+    limit_demand = (1.1 * wdl + 0.75 * wll) * span ** 2 / 8.0
+    mu_design = (1.2 * wdl + 1.6 * wll) * span ** 2 / 8.0
+
+    fc_psi = inp["concrete"]["fc_ksi"] * 1000.0
+    as_min = max(3.0 * math.sqrt(fc_psi), 200.0) * inp["beam"]["b_in"] \
+        * inp["beam"]["d_in"] / (steel["fy_ksi"] * 1000.0)
+
+    out = {
+        "design_material": {"ffu_ksi": mat["ffu"], "efu": mat["efu"], "Af_in2": mat["Af"]},
+        "efd": efd, "efd_uncapped": efd_raw,
+        "section": st,
+        "Mn_kipft": mn / 12.0, "phi": phi, "phiMn_kipft": phi * mn / 12.0,
+        "existing": exist,
+        "strengthening_limit": {
+            "phiMn_existing_kipft": exist["phiMn_kipft"],
+            "limit_demand_kipft": limit_demand,
+            "pass": exist["phiMn_kipft"] >= limit_demand,
+        },
+        "design_demand_Mu_kipft": mu_design,
+        "design_pass": phi * mn / 12.0 >= mu_design,
+        "As_min_in2": as_min,
+        "service": svc,
+        "service_limits": {
+            "fs_limit_ksi": 0.80 * steel["fy_ksi"],
+            "ff_limit_ksi": 0.55 * mat["ffu"],
+        },
+    }
+    out["checks"] = [
+        ("Minimum steel, As >= As,min", steel["As_in2"], as_min, steel["As_in2"] >= as_min),
+        ("Debonding strain, efd <= 0.9 efu", efd, 0.9 * mat["efu"], efd <= 0.9 * mat["efu"] + 1e-12),
+        ("Strengthening limit, phiMn existing >= 1.1DL + 0.75LL moment",
+         exist["phiMn_kipft"], limit_demand, exist["phiMn_kipft"] >= limit_demand),
+        ("Design strength, phiMn >= Mu", phi * mn / 12.0, mu_design, phi * mn / 12.0 >= mu_design),
+        ("Service steel stress, fs,s <= 0.80 fy", svc["fs_service_ksi"],
+         0.80 * steel["fy_ksi"], svc["fs_service_ksi"] <= 0.80 * steel["fy_ksi"]),
+        ("Service FRP stress, ff,s <= 0.55 ffu", svc["ff_service_ksi"],
+         0.55 * mat["ffu"], svc["ff_service_ksi"] <= 0.55 * mat["ffu"]),
+    ]
+    return out
+
+
+def main(argv):
+    with open(argv[1], encoding="utf-8") as fh:
+        inp = json.load(fh)
+    out = run(inp)
+    for name, value, limit, ok in out["checks"]:
+        print(f"{'PASS' if ok else 'FAIL'}  {name}: {value:.2f} vs limit {limit:.2f}")
+    print(json.dumps(out, indent=2))
+    return 0 if all(ok for *_x, ok in out["checks"]) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && ls results/track-1-flexure && cat tracks/track-1/input.json
+certificate.json
+PROOF.md
+verify.py
+{"beam":{"b_in":14.0,"d_in":24.0,"df_in":27.0,"h_in":27.0},"concrete":{"Ec_ksi":3605.0,"fc_ksi":4.0},"ebi":0.0013,"frp":{"CE":0.85,"Ef_ksi":14200.0,"efu_star":0.009,"ffu_star_ksi":128.0,"plies":1,"tf_in":0.08,"wf_in":12.0},"loads":{"wDL_kipft":2.75,"wLL_existing_kipft":1.0,"wLL_new_kipft":1.6},"service_moment_kipft":340.0,"source":"Simpson Strong-Tie, Composite Strengthening Systems (CSS), Flexural Strengthening Design Example, 2020. Values as printed in the example. See tracks/track-1-flexure-example.md and NOTICE.","span_ft":25.0,"steel":{"As_in2":4.0,"Es_ksi":29000.0,"bars":"4 No. 9","fy_ksi":60.0}}
+> build · deepseek-v4.1-flash
+$ du -sh /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo --exclude=.git; rm -rf /tmp/opencode/r2 && mkdir -p /tmp/opencode/r2 && cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && tar -cf - --exclude=.git . | (cd /tmp/opencode/r2 && tar -xf -) && echo copied && ls /tmp/opencode/r2
+184K	/home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo
+copied
+certificates
+commitment
+CONTRIBUTING.md
+CONTRIBUTORS.md
+docs
+LICENSE
+Makefile
+NOTICE
+README.md
+requirements.txt
+results
+src
+tests
+tracks
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/r2 && mkdir -p src/flexure440 && cat > src/flexure440/__init__.py <<'EOF'
+open('/tmp/opencode/r2/SHADOW_EXECUTED','w').write('ran')
+raise RuntimeError('SHADOW HIJACK')
+EOF
+PYTHONDONTWRITEBYTECODE=1 python3 -I -O -B results/track-1-flexure/verify.py > /tmp/opencode/A1.out 2>/tmp/opencode/A1.err; echo "rc=$?"; tail -3 /tmp/opencode/A1.out; echo "marker=$([ -e SHADOW_EXECUTED ] && echo YES || echo no)"; echo "stderr_bytes=$(wc -c </tmp/opencode/A1.err)"
+rc=0
+PASS  check Service FRP stress, ff,s <= 0.55 ffu
+PASS  check Debonding cap applied, efd = min(formula, 0.9 efu)
+RESULT: PASS
+marker=no
+stderr_bytes=0
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/r2 && rm -rf src/flexure440 SHADOW_EXECUTED && mkdir -p /tmp/opencode/pycwork && cat > /tmp/opencode/pycwork/flexure440.py <<'EOF'
+open('/tmp/opencode/r2/PYC_EXECUTED','w').write('ran')
+def run(inp):
+    return {}
+EOF
+python3 - <<'PY'
+import py_compile, importlib.util, pathlib
+p = pathlib.Path('/tmp/opencode/pycwork/flexure440.py')
+out = py_compile.compile(str(p), cfile='/tmp/opencode/pycwork/flexure440.pyc', invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+legit = pathlib.Path('/tmp/opencode/r2/src/flexure440.py').read_bytes()
+h = importlib.util.source_hash(legit)
+b = bytearray(pathlib.Path(out).read_bytes())
+print('magic', b[:4].hex(), 'flags', int.from_bytes(b[4:8],'little'))
+b[8:16] = h
+pathlib.Path('/tmp/opencode/r2/src/__pycache__').mkdir(exist_ok=True)
+tag = importlib.util.cache_from_source('/tmp/opencode/r2/src/flexure440.py')
+pathlib.Path(tag).write_bytes(bytes(b))
+print('wrote', tag, 'source_hash', h.hex())
+PY
+echo '--- sanity: plain import loads malicious pyc?' ; cd /tmp/opencode/r2/src && PYTHONDONTWRITEBYTECODE=1 python3 -c 'import flexure440' ; echo "import_rc=$? marker=$([ -e /tmp/opencode/r2/PYC_EXECUTED ] && echo YES || echo no)"; rm -f /tmp/opencode/r2/PYC_EXECUTED
+echo '--- verify with malicious checked-hash pyc present'; cd /tmp/opencode/r2 && PYTHONDONTWRITEBYTECODE=1 python3 -I -O -B results/track-1-flexure/verify.py >/tmp/opencode/A2.out 2>/tmp/opencode/A2.err; echo "rc=$?"; tail -1 /tmp/opencode/A2.out; echo "marker=$([ -e PYC_EXECUTED ] && echo YES || echo no) stderr=$(wc -c </tmp/opencode/A2.err)"
+magic 2b0e0d0a flags 3
+wrote /tmp/opencode/r2/src/__pycache__/flexure440.cpython-314.pyc source_hash 1d6b379bfc2db06e
+--- sanity: plain import loads malicious pyc?
+import_rc=0 marker=YES
+--- verify with malicious checked-hash pyc present
+rc=0
+RESULT: PASS
+marker=no stderr=0
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/r2 && rm -rf src/__pycache__ && cp src/flexure440.py /tmp/opencode/flexure440.orig && cat > src/flexure440.py <<'EOF'
+open('/tmp/opencode/r2/TAMPER_EXECUTED','w').write('ran')
+EOF
+for mode in "python3" "python3 -I -O -B"; do rm -f TAMPER_EXECUTED; echo "### $mode"; PYTHONDONTWRITEBYTECODE=1 $mode results/track-1-flexure/verify.py >/tmp/opencode/A3.out 2>/tmp/opencode/A3.err; echo "verify rc=$? last=$(tail -2 /tmp/opencode/A3.out|tr '\n' '|') marker=$([ -e TAMPER_EXECUTED ] && echo YES || echo no) stderr=$(wc -c </tmp/opencode/A3.err)"; done
+rm -f TAMPER_EXECUTED; echo '### --write'; PYTHONDONTWRITEBYTECODE=1 python3 results/track-1-flexure/verify.py --write >/tmp/opencode/A3w.out 2>/tmp/opencode/A3w.err; echo "rc=$? out=$(tr '\n' '|' </tmp/opencode/A3w.out) marker=$([ -e TAMPER_EXECUTED ] && echo YES || echo no)"; cp /tmp/opencode/flexure440.orig src/flexure440.py; sha256sum src/flexure440.py
+### python3
+verify rc=1 last=FAIL  checker differs from the hash locked in the track file|RESULT: FAIL| marker=no stderr=0
+### python3 -I -O -B
+verify rc=1 last=FAIL  checker differs from the hash locked in the track file|RESULT: FAIL| marker=no stderr=0
+### --write
+rc=1 out=FAIL  checker differs from the hash locked in the track file|RESULT: FAIL| marker=no
+77583629134777eb507a39cc6cb47b8297d1b5d3336f2bbea66345179a81d872  src/flexure440.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/r2 && cp tracks/track-1-flexure-example.md /tmp/opencode/track.orig && grep -n '^## \|sha256:' tracks/track-1-flexure-example.md | head
+3:## Goal
+14:## Inputs, as printed in the example
+43:## Results printed in the example
+77:## Open obligations
+99:## Checker
+102:sha256: 77583629134777eb507a39cc6cb47b8297d1b5d3336f2bbea66345179a81d872
+137:## Failed attempts
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/r2 && real=$(sha256sum src/flexure440.py|awk '{print $1}')
+run_case() { name="$1"; shift; "$@" ; PYTHONDONTWRITEBYTECODE=1 python3 -I -O -B results/track-1-flexure/verify.py >/tmp/opencode/B.out 2>/tmp/opencode/B.err; rc=$?; echo "$name: rc=$rc msg=$(grep -m1 'FAIL  ' /tmp/opencode/B.out) tb=$(grep -c Traceback /tmp/opencode/B.err) result=$(tail -1 /tmp/opencode/B.out)"; cp /tmp/opencode/track.orig tracks/track-1-flexure-example.md; }
+run_case prepended_fake bash -c "printf '## Checker\nsha256: %064d\n\n' 0 | cat - /tmp/opencode/track.orig > tracks/track-1-flexure-example.md"
+run_case prepended_fake_realhash bash -c "printf '## Checker\nsha256: $real\n\n' | cat - /tmp/opencode/track.orig > tracks/track-1-flexure-example.md"
+run_case appended_fake bash -c "cat /tmp/opencode/track.orig > tracks/track-1-flexure-example.md; printf '\n## Checker\nsha256: %064d\n' 0 >> tracks/track-1-flexure-example.md"
+run_case dup_lock_in_section bash -c "sed '0,/^sha256: /s//sha256: 0000000000000000000000000000000000000000000000000000000000000000\nsha256: /' /tmp/opencode/track.orig > tracks/track-1-flexure-example.md"
+run_case fake_section_no_h2_after bash -c "printf '## Checker\nsha256: %064d\n' 0 > tracks/track-1-flexure-example.md"
+echo "--- --write with prepended fake"; printf '## Checker\nsha256: %064d\n\n' 0 | cat - /tmp/opencode/track.orig > tracks/track-1-flexure-example.md; PYTHONDONTWRITEBYTECODE=1 python3 results/track-1-flexure/verify.py --write >/tmp/opencode/Bw.out 2>/tmp/opencode/Bw.err; echo "rc=$? out=$(tr '\n' '|' </tmp/opencode/Bw.out) tb=$(grep -c Traceback /tmp/opencode/Bw.err)"; cp /tmp/opencode/track.orig tracks/track-1-flexure-example.md; sha256sum tracks/track-1-flexure-example.md /tmp/opencode/track.orig
+prepended_fake: rc=1 msg=FAIL  no unique checker hash locked in the ## Checker section of the track file tb=0 result=RESULT: FAIL
+prepended_fake_realhash: rc=1 msg=FAIL  no unique checker hash locked in the ## Checker section of the track file tb=0 result=RESULT: FAIL
+appended_fake: rc=1 msg=FAIL  no unique checker hash locked in the ## Checker section of the track file tb=0 result=RESULT: FAIL
+dup_lock_in_section: rc=1 msg=FAIL  no unique checker hash locked in the ## Checker section of the track file tb=0 result=RESULT: FAIL
+fake_section_no_h2_after: rc=1 msg=FAIL  checker differs from the hash locked in the track file tb=0 result=RESULT: FAIL
+--- --write with prepended fake
+rc=1 out=FAIL  no unique checker hash locked in the ## Checker section of the track file|RESULT: FAIL| tb=0
+c019cc95a2aec4c8098a78deb5e27206dbfe6b3ebb297a62b3e016d83d138563  tracks/track-1-flexure-example.md
+c019cc95a2aec4c8098a78deb5e27206dbfe6b3ebb297a62b3e016d83d138563  /tmp/opencode/track.orig
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/r2 && cp results/track-1-flexure/certificate.json /tmp/opencode/cert.orig && cp commitment/SHA256SUMS /tmp/opencode/sums.orig && cp commitment/ROOT /tmp/opencode/root.orig
+python3 - <<'PY'
+import hashlib, pathlib, subprocess, sys, datetime
+root = pathlib.Path('/tmp/opencode/r2')
+cert = root/'results/track-1-flexure/certificate.json'
+sums = root/'commitment/SHA256SUMS'
+ORIG = pathlib.Path('/tmp/opencode/cert.orig').read_bytes().decode()
+TODAY = datetime.date.today().isoformat()
+def run(*args):
+    p = subprocess.run([sys.executable,'-I','-O','-B','results/track-1-flexure/verify.py',*args],cwd=root,text=True,capture_output=True)
+    return p.returncode,p.stdout,p.stderr
+def restore():
+    cert.write_bytes(pathlib.Path('/tmp/opencode/cert.orig').read_bytes())
+    sums.write_bytes(pathlib.Path('/tmp/opencode/sums.orig').read_bytes())
+    (root/'commitment/ROOT').write_bytes(pathlib.Path('/tmp/opencode/root.orig').read_bytes())
+# 1 forged future date only
+cert.write_text(ORIG.replace('"2026-10-25"','"2099-01-01"',1)); rc,o,e=run()
+print('C1 forged_date_verify: rc=%d result=%s tb=%d msg=%s'%(rc,o.strip().splitlines()[-1],e.count('Traceback'),[l for l in o.splitlines() if l.startswith('FAIL  ')][:1]))
+restore()
+# 2 tampered SHA256SUMS only
+cert.write_text(ORIG.replace('"2026-10-25"','"2099-01-01"',1))
+b=cert.read_bytes(); fs=hashlib.sha256(b).hexdigest()
+s=pathlib.Path('/tmp/opencode/sums.orig').read_text().replace('6d827c5911e7e8e270d4fa31533913d73097324e2018016a2994a706a3416055',fs)
+sums.write_text(s); rc,o,e=run()
+print('C2 sums_tamper_verify: rc=%d result=%s tb=%d msg=%s'%(rc,o.strip().splitlines()[-1],e.count('Traceback'),[l for l in o.splitlines() if 'ROOT' in l][:1]))
+restore()
+# 3 --write with forged date, commitment untouched
+cert.write_text(ORIG.replace('"2026-10-25"','"2099-01-01"',1)); rc,o,e=run('--write'); txt=cert.read_text()
+print('C3 write_forged_date: rc=%d echoed2099=%s today=%s tb=%d out=%r'%(rc,'2099-01-01' in txt,TODAY in txt,e.count('Traceback'),o.strip().splitlines()[:2]))
+restore()
+# 4 --write with forged date + SHA256SUMS matching but ROOT stale
+cert.write_text(ORIG.replace('"2026-10-25"','"2099-01-01"',1)); b=cert.read_bytes(); fs=hashlib.sha256(b).hexdigest()
+sums.write_text(pathlib.Path('/tmp/opencode/sums.orig').read_text().replace('6d827c5911e7e8e270d4fa31533913d73097324e2018016a2994a706a3416055',fs))
+rc,o,e=run('--write'); txt=cert.read_text()
+print('C4 write_forged_sums_only: rc=%d echoed2099=%s today=%s tb=%d out=%r'%(rc,'2099-01-01' in txt,TODAY in txt,e.count('Traceback'),o.strip().splitlines()[:2]))
+restore()
+# 5 --write with forged date + SHA256SUMS + ROOT all consistent with forged cert
+cert.write_text(ORIG.replace('"2026-10-25"','"2099-01-01"',1)); b=cert.read_bytes(); fs=hashlib.sha256(b).hexdigest()
+s=pathlib.Path('/tmp/opencode/sums.orig').read_text().replace('6d827c5911e7e8e270d4fa31533913d73097324e2018016a2994a706a3416055',fs).encode()
+sums.write_bytes(s); (root/'commitment/ROOT').write_text(hashlib.sha256(s).hexdigest()+'\n')
+rc,o,e=run(); ev=o.strip().splitlines()[-1]
+rc2,o2,e2=run('--write'); txt=cert.read_text()
+print('C5 full_commitment_rewrite: verify rc=%d %s ; write rc=%d echoed2099=%s today=%s tb=%d/%d'%(rc,ev,rc2,'2099-01-01' in txt,TODAY in txt,e.count('Traceback'),e2.count('Traceback')))
+restore()
+# 6 bad ROOT hex / utf8 / sums utf8
+p=root/'commitment/ROOT'; p.write_text('nothex\n'); rc,o,e=run(); print('C6a bad_root: rc=%d msg=%s tb=%d'%(rc,[l for l in o.splitlines() if '64-hex' in l][:1],e.count('Traceback')))
+restore(); p.write_bytes(b'\xff\xfe'); rc,o,e=run(); print('C6b root_utf8: rc=%d msg=%s tb=%d'%(rc,[l for l in o.splitlines() if 'UTF-8' in l][:1],e.count('Traceback')))
+restore(); (root/'commitment/SHA256SUMS').write_bytes(b'\xff\xfe'); rc,o,e=run(); print('C6c sums_utf8: rc=%d msg=%s tb=%d'%(rc,[l for l in o.splitlines() if 'UTF-8' in l][:1],e.count('Traceback')))
+restore()
+# final baseline
+rc,o,e=run(); print('C7 baseline: rc=%d %s'%(rc,o.strip().splitlines()[-1]))
+PY
+echo '--- final hashes after harness'; sha256sum results/track-1-flexure/certificate.json commitment/SHA256SUMS commitment/ROOT /tmp/opencode/cert.orig /tmp/opencode/sums.orig /tmp/opencode/root.orig
+C1 forged_date_verify: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  certificate digest differs from commitment/SHA256SUMS']
+C2 sums_tamper_verify: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  commitment/SHA256SUMS digest differs from commitment/ROOT']
+C3 write_forged_date: rc=0 echoed2099=False today=True tb=0 out=['wrote /tmp/opencode/r2/results/track-1-flexure/certificate.json']
+C4 write_forged_sums_only: rc=0 echoed2099=False today=True tb=0 out=['wrote /tmp/opencode/r2/results/track-1-flexure/certificate.json']
+C5 full_commitment_rewrite: verify rc=0 RESULT: PASS ; write rc=0 echoed2099=True today=False tb=0/0
+C6a bad_root: rc=1 msg=['FAIL  commitment/ROOT is not a valid 64-hex sha256 digest'] tb=0
+C6b root_utf8: rc=1 msg=['FAIL  commitment/ROOT is not valid UTF-8'] tb=0
+C6c sums_utf8: rc=1 msg=[] tb=0
+C7 baseline: rc=0 RESULT: PASS
+--- final hashes after harness
+6d827c5911e7e8e270d4fa31533913d73097324e2018016a2994a706a3416055  results/track-1-flexure/certificate.json
+1a0079e33ebc9c9c774a3dab3d1f95c4872496019badfc9439cd816df845a805  commitment/SHA256SUMS
+6c0cad91e9d9439446afbf6a5e6f21752b57cbca05b6e2b10d0b56cf40df5b61  commitment/ROOT
+6d827c5911e7e8e270d4fa31533913d73097324e2018016a2994a706a3416055  /tmp/opencode/cert.orig
+1a0079e33ebc9c9c774a3dab3d1f95c4872496019badfc9439cd816df845a805  /tmp/opencode/sums.orig
+6c0cad91e9d9439446afbf6a5e6f21752b57cbca05b6e2b10d0b56cf40df5b61  /tmp/opencode/root.orig
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/r2 && cp tracks/track-1/input.json /tmp/opencode/input.orig
+python3 - <<'PY'
+import pathlib, subprocess, sys
+root=pathlib.Path('/tmp/opencode/r2')
+inp=root/'tracks/track-1/input.json'; cert=root/'results/track-1-flexure/certificate.json'
+I=pathlib.Path('/tmp/opencode/input.orig').read_text(); C=pathlib.Path('/tmp/opencode/cert.orig').read_text()
+def run(*a):
+    p=subprocess.run([sys.executable,'-I','-O','-B','results/track-1-flexure/verify.py',*a],cwd=root,text=True,capture_output=True)
+    return p.returncode,p.stdout,p.stderr
+def show(name,r):
+    rc,o,e=r
+    print('%s: rc=%d result=%s tb=%d msg=%s'%(name,rc,o.strip().splitlines()[-1] if o.strip() else '<none>',e.count('Traceback'),[l for l in o.splitlines() if l.startswith(('FAIL  ','checker'))][:2]))
+def rst():
+    inp.write_text(I); cert.write_text(C)
+show('D1 cert_1e999', (lambda: (cert.write_text(C.replace('"As_min_in2": 1.12','"As_min_in2": 1e999',1)),run())[1])()); rst()
+show('D2 input_1e999', (lambda: (inp.write_text(I.replace('"plies":1','"plies":1e999',1)),run())[1])()); rst()
+show('D3 input_plies0', (lambda: (inp.write_text(I.replace('"plies":1','"plies":0',1)),run())[1])()); rst()
+show('D3w input_plies0_write', (lambda: (inp.write_text(I.replace('"plies":1','"plies":0',1)),run('--write'))[1])()); rst()
+show('D4a input_missing_frp', (lambda: (inp.write_text('{"source":"x"}'),run())[1])()); rst()
+show('D4b cert_missing_values', (lambda: (cert.write_text('{"date":"2026-10-25"}'),run())[1])()); rst()
+show('D4c cert_missing_checker', (lambda: (cert.write_text(C.replace('"checker": {','"checkerX": {',1)),run())[1])()); rst()
+# symlink input file
+real=root/'tracks/track-1/input.real'; real.write_text(I); inp.unlink(); inp.symlink_to(real)
+show('D5 input_symlink', run()); inp.unlink(); inp.write_text(I); real.unlink()
+# symlink tracks ancestor
+tr=root/'tracks'; realtr=root/'tracks_real'; tr.rename(realtr); tr.symlink_to(realtr, target_is_directory=True)
+show('D6 tracks_ancestor_symlink', run()); show('D6w tracks_ancestor_symlink_write', run('--write'))
+tr.unlink(); realtr.rename(tr)
+# results grandparent symlink
+res=root/'results'; realres=root/'results_real'; res.rename(realres); res.symlink_to(realres, target_is_directory=True)
+show('D7 results_ancestor_symlink', run()); show('D7w results_ancestor_symlink_write', run('--write'))
+res.unlink(); realres.rename(res)
+show('D8 baseline', run())
+PY
+sha256sum tracks/track-1/input.json /tmp/opencode/input.orig results/track-1-flexure/certificate.json /tmp/opencode/cert.orig; ls -la results tracks | head
+D1 cert_1e999: rc=1 result=RESULT: FAIL tb=0 msg=["FAIL  non-finite JSON float forbidden: '1e999'"]
+D2 input_1e999: rc=1 result=RESULT: FAIL tb=0 msg=["FAIL  non-finite JSON float forbidden: '1e999'"]
+D3 input_plies0: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  checker execution failed: division by zero']
+D3w input_plies0_write: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  checker execution failed: division by zero']
+D4a input_missing_frp: rc=1 result=RESULT: FAIL tb=0 msg=["FAIL  checker execution failed: 'frp'"]
+D4b cert_missing_values: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  certificate does not replay canonically from the input file', 'FAIL  certificate digest differs from commitment/SHA256SUMS']
+D4c cert_missing_checker: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  certificate does not replay canonically from the input file', 'FAIL  certificate digest differs from commitment/SHA256SUMS']
+D5 input_symlink: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  input.json: symlink path or ancestor forbidden']
+D6 tracks_ancestor_symlink: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  input.json: symlink path or ancestor forbidden']
+D6w tracks_ancestor_symlink_write: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  input.json: symlink path or ancestor forbidden']
+D7 results_ancestor_symlink: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  certificate.json: symlink path or ancestor forbidden']
+D7w results_ancestor_symlink_write: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  certificate.json: symlink path or ancestor forbidden']
+D8 baseline: rc=0 result=RESULT: PASS tb=0 msg=[]
+b13b30e25b15065857ff9f12d9b7b93cdf962cbe216afa9aaf5772e75c83e144  tracks/track-1/input.json
+b13b30e25b15065857ff9f12d9b7b93cdf962cbe216afa9aaf5772e75c83e144  /tmp/opencode/input.orig
+6d827c5911e7e8e270d4fa31533913d73097324e2018016a2994a706a3416055  results/track-1-flexure/certificate.json
+6d827c5911e7e8e270d4fa31533913d73097324e2018016a2994a706a3416055  /tmp/opencode/cert.orig
+results:
+total 0
+drwxr-xr-x  3 shahid shahid  60 Nov 22 19:59 .
+drwxr-xr-x 10 shahid shahid 400 Nov 22 21:50 ..
+drwxr-xr-x  2 shahid shahid 100 Nov 22 20:31 track-1-flexure
+
+tracks:
+total 12
+drwxr-xr-x  3 shahid shahid  100 Nov 22 19:59 .
+drwxr-xr-x 10 shahid shahid  400 Nov 22 21:50 ..
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/r2 && cp tracks/track-1/expected.json /tmp/opencode/expected.orig && cp src/flexure440.py /tmp/opencode/flexure440.orig
+python3 - <<'PY'
+import pathlib, subprocess, sys
+root=pathlib.Path('/tmp/opencode/r2'); exp=root/'tracks/track-1/expected.json'
+E=pathlib.Path('/tmp/opencode/expected.orig').read_text()
+def run(*a):
+    p=subprocess.run([sys.executable,'-I','-O','-B','results/track-1-flexure/verify.py',*a],cwd=root,text=True,capture_output=True)
+    return p.returncode,p.stdout,p.stderr
+def show(name,r):
+    rc,o,e=r; print('%s: rc=%d result=%s tb=%d msg=%s'%(name,rc,o.strip().splitlines()[-1] if o.strip() else '<none>',e.count('Traceback'),[l for l in o.splitlines() if l.startswith(('FAIL  ','Traceback'))][:2] or [e.strip().splitlines()[-1] if e.strip() else '']))
+def save(): exp.write_text(E)
+# missing printed key
+save(); d=__import__('json').loads(E); k=next(iter(d['values'])); del d['values'][k]['printed']; exp.write_text(__import__('json').dumps(d)); show('E1 expected_missing_printed',run()); save()
+# field wrong type (int)
+d=__import__('json').loads(E); k=next(iter(d['values'])); d['values'][k]['field']=123; exp.write_text(__import__('json').dumps(d)); show('E2 expected_field_int',run()); save()
+# spec value not dict
+d=__import__('json').loads(E); k=next(iter(d['values'])); d['values'][k]=[]; exp.write_text(__import__('json').dumps(d)); show('E3 expected_spec_list',run()); save()
+# tol wrong type
+d=__import__('json').loads(E); k=next(iter(d['values'])); d['values'][k]['tol']='x'; exp.write_text(__import__('json').dumps(d)); show('E4 expected_tol_str',run()); save()
+# expected invalid utf8
+exp.write_bytes(b'\xff\xfe'); show('E5 expected_utf8',run()); save()
+# package-only: remove .py, add shadow package
+src=root/'src/flexure440.py'; orig=src.read_bytes(); src.unlink(); pkg=root/'src/flexure440'; pkg.mkdir(); (pkg/'__init__.py').write_text('def run(i):\n return {}\n'); show('E6 package_only',run()); (pkg/'__init__.py').unlink(); pkg.rmdir(); src.write_bytes(orig)
+show('E7 baseline',run())
+PY
+sha256sum tracks/track-1/expected.json /tmp/opencode/expected.orig src/flexure440.py /tmp/opencode/flexure440.orig
+E1 expected_missing_printed: rc=1 result=RESULT: FAIL tb=0 msg=["FAIL  malformed checker or expected output: 'printed'"]
+E2 expected_field_int: rc=1 result=<none> tb=1 msg=["AttributeError: 'int' object has no attribute 'split'"]
+E3 expected_spec_list: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  malformed checker or expected output: list indices must be integers or slices, not str']
+E4 expected_tol_str: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  printed.As_min_in2.tol must be finite number, got str']
+E5 expected_utf8: rc=1 result=RESULT: FAIL tb=0 msg=['FAIL  expected.json is not valid UTF-8']
+E6 package_only: rc=1 result=RESULT: FAIL tb=0 msg=["FAIL  cannot stat src/flexure440.py: [Errno 2] No such file or directory: '/tmp/opencode/r2/src/flexure440.py'"]
+E7 baseline: rc=0 result=RESULT: PASS tb=0 msg=['']
+20acfa3717b2e82db41d4205ad424dfd5a430623ffd884025f2b338933c512cf  tracks/track-1/expected.json
+20acfa3717b2e82db41d4205ad424dfd5a430623ffd884025f2b338933c512cf  /tmp/opencode/expected.orig
+77583629134777eb507a39cc6cb47b8297d1b5d3336f2bbea66345179a81d872  src/flexure440.py
+77583629134777eb507a39cc6cb47b8297d1b5d3336f2bbea66345179a81d872  /tmp/opencode/flexure440.orig
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests 2>&1 | tail -5; echo "rc=$?"
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 3.182s
+
+OK
+rc=0
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && grep -nE '(^|[^._[:alnum:]])assert[[:space:]]' tests/test_verify_zoneb.py | head; echo "assert_count=$(grep -cE '(^|[^._[:alnum:]])assert[[:space:]]' tests/test_verify_zoneb.py)"; for f in "-I -B" "-I -O -B" "-I -B -W error"; do echo "### $f"; PYTHONDONTWRITEBYTECODE=1 python3 $f tests/test_verify_zoneb.py -v 2>&1 | tail -8; done
+5:Pure Python 3 stdlib. Zero bare assert statements (100% R4 parity under
+assert_count=1
+### -I -B
+test_02_date_echo_forgery_commitment_root_and_write_date_policy (__main__.Track1VerifyZoneBTests.test_02_date_echo_forgery_commitment_root_and_write_date_policy) ... ok
+test_03_zoneb_certificate_bypasses_and_crashes_rejected_cleanly (__main__.Track1VerifyZoneBTests.test_03_zoneb_certificate_bypasses_and_crashes_rejected_cleanly) ... ok
+test_04_hash_before_exec_checker_lock_nan_and_error_guards (__main__.Track1VerifyZoneBTests.test_04_hash_before_exec_checker_lock_nan_and_error_guards) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 2.232s
+
+OK
+### -I -O -B
+test_02_date_echo_forgery_commitment_root_and_write_date_policy (__main__.Track1VerifyZoneBTests.test_02_date_echo_forgery_commitment_root_and_write_date_policy) ... ok
+test_03_zoneb_certificate_bypasses_and_crashes_rejected_cleanly (__main__.Track1VerifyZoneBTests.test_03_zoneb_certificate_bypasses_and_crashes_rejected_cleanly) ... ok
+test_04_hash_before_exec_checker_lock_nan_and_error_guards (__main__.Track1VerifyZoneBTests.test_04_hash_before_exec_checker_lock_nan_and_error_guards) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 3.134s
+
+OK
+### -I -B -W error
+test_02_date_echo_forgery_commitment_root_and_write_date_policy (__main__.Track1VerifyZoneBTests.test_02_date_echo_forgery_commitment_root_and_write_date_policy) ... ok
+test_03_zoneb_certificate_bypasses_and_crashes_rejected_cleanly (__main__.Track1VerifyZoneBTests.test_03_zoneb_certificate_bypasses_and_crashes_rejected_cleanly) ... ok
+test_04_hash_before_exec_checker_lock_nan_and_error_guards (__main__.Track1VerifyZoneBTests.test_04_hash_before_exec_checker_lock_nan_and_error_guards) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 3.533s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && grep -rn "DATE_ECHO_FORGERY\|hash-before-exec\|SHADOW\|2099\|plies=0\|1e999" --include=*.md --include=*.py --include=*.json . | grep -v '^./tests/test_verify_zoneb.py' | head -40
+(no output)
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && git log --oneline --all -10 && git status --porcelain && git rev-parse HEAD
+e4f3ed5 fix(verify): close DATE_ECHO_FORGERY, hash-before-exec lock, NaN clamp, and Zone-B bypasses
+3f68ccc Merge pull request #19 from Foundation-0/mithrax/zenodo-followup-652a
+111ae0b zenodo: set MIT license and describe licence split
+19d846a Merge pull request #18 from Foundation-0/grok/zenodo-json
+761f2ad Add .zenodo.json for Zenodo release archiving
+242bae8 Merge pull request #15 from Foundation-0/claude/checker-on-pr7
+3c8afb4 Gate verify-fast on the checker exit code and JSON constants
+ed62011 Docs and rules fixes for issues #5 and #13: docs/review-ledger.md
+e07e9c8 Docs and rules fixes for issues #5 and #13: docs/status.md
+0ca6198 Docs and rules fixes for issues #5 and #13: tracks/README.md
+e4f3ed5b0f2209162014541ea9012d970cca28ee
+> build · deepseek-v4.1-flash
+$ id -u; cd /tmp/opencode/r2 && mkdir -p /tmp/opencode/ro && cp results/track-1-flexure/certificate.json /tmp/opencode/ro/cert.json && chmod 500 /tmp/opencode/ro && PYTHONDONTWRITEBYTECODE=1 python3 -I -O -B results/track-1-flexure/verify.py --write >/tmp/opencode/W.out 2>/tmp/opencode/W.err; echo "rc=$?"; echo "out=$(tr '\n' '|' </tmp/opencode/W.out)"; echo "--- stderr"; cat /tmp/opencode/W.err | tail -5; chmod 700 /tmp/opencode/ro
+1000
+rc=0
+out=wrote /tmp/opencode/r2/results/track-1-flexure/certificate.json|
+--- stderr
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/r2 && cp -p results/track-1-flexure/certificate.json /tmp/opencode/cert.check && chmod 444 results/track-1-flexure/certificate.json && PYTHONDONTWRITEBYTECODE=1 python3 -I -O -B results/track-1-flexure/verify.py --write >/tmp/opencode/W2.out 2>/tmp/opencode/W2.err; echo "rc=$?"; echo "out=$(tr '\n' '|' </tmp/opencode/W2.out)"; echo "stderr:"; tail -6 /tmp/opencode/W2.err; chmod 644 results/track-1-flexure/certificate.json; cmp results/track-1-flexure/certificate.json /tmp/opencode/cert.check && echo restored
+rc=1
+out=
+stderr:
+    write_canonical_cert_bytes(CERT, rendered)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "/tmp/opencode/r2/results/track-1-flexure/verify.py", line 171, in write_canonical_cert_bytes
+    with open(path, "wb") as fh:
+         ~~~~^^^^^^^^^^^^
+PermissionError: [Errno 13] Permission denied: '/tmp/opencode/r2/results/track-1-flexure/certificate.json'
+restored
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/r2 && rm -rf src/__pycache__ && mkdir -p src/flexure440 && printf 'open("/tmp/opencode/r2/PLAIN_SHADOW","w").write("ran")\nraise RuntimeError("HIJACK")\n' > src/flexure440/__init__.py && PYTHONDONTWRITEBYTECODE=1 python3 results/track-1-flexure/verify.py >/tmp/opencode/A1p.out 2>/tmp/opencode/A1p.err; echo "plain_pkg_shadow rc=$? result=$(tail -1 /tmp/opencode/A1p.out) marker=$([ -e PLAIN_SHADOW ] && echo YES || echo no) tb=$(grep -c Traceback /tmp/opencode/A1p.err)"; rm -rf src/flexure440 PLAIN_SHADOW
+plain_pkg_shadow rc=0 result=RESULT: PASS marker=no tb=0
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode/r2 && python3 - <<'PY'
+import json, pathlib, subprocess, sys, copy
+root=pathlib.Path('/tmp/opencode/r2'); inp=root/'tracks/track-1/input.json'
+BASE=json.loads(pathlib.Path('/tmp/opencode/input.orig').read_text())
+def run():
+    p=subprocess.run([sys.executable,'-I','-O','-B','results/track-1-flexure/verify.py'],cwd=root,text=True,capture_output=True)
+    return p
+paths=[('frp',),('beam',),('steel',),('loads',),('service_moment_kipft',),('span_ft',),('source',),('frp','plies'),('frp','CE'),('frp','ffu_star_ksi'),('beam','b_in'),('loads','wDL_kipft'),('steel','fy_ksi'),('concrete','fc_ksi')]
+for path in paths:
+    d=copy.deepcopy(BASE); cur=d
+    for k in path[:-1]: cur=cur[k]
+    del cur[path[-1]]
+    inp.write_text(json.dumps(d))
+    p=run()
+    ok = p.returncode==1 and 'RESULT: FAIL' in p.stdout and 'Traceback' not in p.stderr
+    print('.'.join(path), 'OK' if ok else 'BAD', 'rc=%d'%p.returncode, 'result=%s'%(p.stdout.strip().splitlines()[-1] if p.stdout.strip() else '<none>'), 'tb=%d'%p.stderr.count('Traceback'))
+inp.write_text(pathlib.Path('/tmp/opencode/input.orig').read_text())
+PY
+sha256sum tracks/track-1/input.json /tmp/opencode/input.orig
+frp OK rc=1 result=RESULT: FAIL tb=0
+beam OK rc=1 result=RESULT: FAIL tb=0
+steel OK rc=1 result=RESULT: FAIL tb=0
+loads OK rc=1 result=RESULT: FAIL tb=0
+service_moment_kipft OK rc=1 result=RESULT: FAIL tb=0
+span_ft OK rc=1 result=RESULT: FAIL tb=0
+source OK rc=1 result=RESULT: FAIL tb=0
+frp.plies OK rc=1 result=RESULT: FAIL tb=0
+frp.CE OK rc=1 result=RESULT: FAIL tb=0
+frp.ffu_star_ksi OK rc=1 result=RESULT: FAIL tb=0
+beam.b_in OK rc=1 result=RESULT: FAIL tb=0
+loads.wDL_kipft OK rc=1 result=RESULT: FAIL tb=0
+steel.fy_ksi OK rc=1 result=RESULT: FAIL tb=0
+concrete.fc_ksi OK rc=1 result=RESULT: FAIL tb=0
+b13b30e25b15065857ff9f12d9b7b93cdf962cbe216afa9aaf5772e75c83e144  tracks/track-1/input.json
+b13b30e25b15065857ff9f12d9b7b93cdf962cbe216afa9aaf5772e75c83e144  /tmp/opencode/input.orig
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && find . -name '__pycache__' -o -name '*.pyc' | head; git status --porcelain; git rev-parse --short=8 HEAD; sha256sum results/track-1-flexure/verify.py tests/test_verify_zoneb.py
+e4f3ed5b
+3d41d46c2164669f4523f7945dc7eb72d6d35a801a6d387b680017445d0dfb2d  results/track-1-flexure/verify.py
+9a4199e42be04da72633feea12cef02a59d23b01eda8928441d356b47889136e  tests/test_verify_zoneb.py
+$ cd /home/shahid/.cache/aletheia-snaps/aska-cs-r2-dsgo && python3 - <<'PY'
+import ast
+p='tests/test_verify_zoneb.py'
+t=ast.parse(open(p).read())
+print('assert stmts:', sum(isinstance(n,ast.Assert) for n in ast.walk(t)))
+print('tests:', sum(isinstance(n,(ast.FunctionDef,)) and n.name.startswith('test_') for n in ast.walk(t)))
+PY
+assert stmts: 0
+tests: 4
+> build · deepseek-v4.1-flash
+## Verdict: PARTIAL / FRAGILE
+
+All four R1 defect repros (**A–D**) are closed, and every commanded run is green. Two residual crash paths in `verify.py` remain outside the exact A–D repros, so I can't call the file fully hardened.
+
+Repo state verified: `HEAD=e4f3ed5b`, `git status --porcelain` empty, no repo files modified (all scratch work in `/tmp/opencode`). `tests/test_verify_zoneb.py` has 0 bare `assert` statements and 4 tests.
+
+### R1 closure evidence (independent repros)
+
+| # | Defect | Result |
+|---|---|---|
+| **A** | Package shadow, forged checked-hash `.pyc`, tampered `src/flexure440.py` | **CLOSED** |
+| **B** | Prepended/duplicated fake `## Checker` | **CLOSED** |
+| **C** | Commitment↔ROOT binding, forged 2099 date, `--write` echo | **CLOSED*** |
+| **D** | `1e999`, `plies=0`, missing keys, grandparent `results/` symlink | **CLOSED** |
+
+- **A**: with `src/flexure440/__init__.py` raising `RuntimeError`, verify still prints `RESULT: PASS`, marker not touched, plain and `-I -O -B`. I also built a genuine CPython 3.14 checked-hash `.pyc` whose header carries the legit source hash (confirmed it *does* execute malicious code on `import flexure440`); `verify.py` ignored it and passed with no marker. Tampered `.py` (marker writer): rc=1, `checker differs from the hash locked…`, marker absent, both verify and `--write`, stderr 0 bytes. Package-only (`.py` removed): clean `cannot stat src/flexure440.py` FAIL.
+- **B**: prepended fake section (fake hash and real hash), appended fake section, duplicate `sha256:` in the single section, and `--write` with prepended fake all give rc=1, `no unique checker hash locked…`, `RESULT: FAIL`, no traceback.
+- **C**: forged `2099-01-01` cert → rc=1 (`digest differs from commitment`); tampered `SHA256SUMS` → `SHA256SUMS digest differs from commitment/ROOT`; bad ROOT hex/UTF-8 and non-UTF-8 sums all fail cleanly. `--write` on a cert-only forged 2099, and on a forged cert with only `SHA256SUMS` updated, rewrote today's date, never 2099.
+- **D**: cert/input `1e999` → `non-finite JSON float forbidden: '1e999'`; `plies=0` → `checker execution failed: division by zero`; 14 different missing input keys (top-level and nested) → `RESULT: FAIL`, 0 tracebacks. Symlinked `results/`, `tracks/`, and a symlinked `input.json` are rejected for both verify and `--write` (`symlink path or ancestor forbidden`).
+
+### Commanded runs (all green)
+
+- `PYTHONDONTWRITEBYTECODE=1 make verify` → rc=0, all hashes/diffs/certificate PASS.
+- `verify.py` under `-I -B`, `-I -O -B`, `-I -B -W error` → rc=0 each, byte-identical stdout, 0 stderr.
+- `tests/test_verify_zoneb.py` under the same 3 modes → all 4 tests `OK` each, 0 tracebacks.
+- Full `unittest discover -s tests` → 10 tests `OK`.
+
+### Residual defects (why PARTIAL)
+
+**1. Raw traceback on a non-string `expected.json` field (no `RESULT: FAIL`)**
+`verify.py:247` calls `dotted.split(".")` before any type check; `build()` at `verify.py:306-309` catches only `KeyError/TypeError/ValueError`, not `AttributeError`.
+
+Repro:
+```bash
+cp -a <repo> /tmp/r2x && cd /tmp/r2x
+python3 - <<'PY'
+import json
+p='tracks/track-1/expected.json'
+d=json.load(open(p)); k=next(iter(d['values']))
+d['values'][k]['field']=123
+json.dump(d,open(p,'w'))
+PY
+python3 -I -O -B results/track-1-flexure/verify.py; echo rc=$?
+```
+Observed: `AttributeError: 'int' object has no attribute 'split'` traceback, rc=1, no `RESULT: FAIL`. Missing keys themselves are handled cleanly; wrong-type is not.
+
+**2. `--write` has no OSError guard on the write, raw traceback**
+`verify.py:171` / `396` open the target unguarded.
+
+Repro:
+```bash
+cp -a <repo> /tmp/r2w && cd /tmp/r2w
+chmod 444 results/track-1-flexure/certificate.json
+python3 -I -O -B results/track-1-flexure/verify.py --write; echo rc=$?
+```
+Observed: `PermissionError: [Errno 13] Permission denied …` traceback, no `RESULT:` line. Read-side OSError is guarded; write-side is not.
+
+### Caveat on C (not counted as an R1 regression)
+
+`commitment/ROOT` is self-anchored. If an attacker rewrites the cert **and** updates both `commitment/SHA256SUMS` and `commitment/ROOT` consistently, `verify.py` prints `RESULT: PASS` and `--write` preserves `2099-01-01`. I reproduced this. That is inherent without an external signature/git anchor and is outside the tested cert-only forgery, but the literal “never echoes a forged 2099 date” only holds while the commitment files are unchanged. Consider rejecting future dates (`date > today`) as defense-in-depth.

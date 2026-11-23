@@ -1,0 +1,1461 @@
+
+> build · deepseek-v4.1-flash
+I'll start by inspecting both repos and their test files.
+$ ls -la; echo ---; ls -la of ff 2>/dev/null | head -60
+total 0
+drwxr-xr-x 1 shahid shahid   8 Nov 22 21:55 .
+drwx------ 1 shahid shahid 130 Nov 22 21:55 ..
+drwxr-xr-x 1 shahid shahid 144 Nov 22 20:37 ff
+drwxr-xr-x 1 shahid shahid 280 Nov 22 19:59 of
+---
+ff:
+total 52
+drwxr-xr-x 1 shahid shahid   144 Nov 22 20:37 .
+drwxr-xr-x 1 shahid shahid     8 Nov 22 21:55 ..
+-rw-r--r-- 1 shahid shahid  1254 Nov 22 19:32 CHANGELOG.md
+drwxr-xr-x 1 shahid shahid   202 Nov 22 21:43 .git
+-rw-r--r-- 1 shahid shahid  3801 Nov 22 19:32 HANDOFF.md
+-rw-r--r-- 1 shahid shahid  4948 Nov 22 19:32 README.md
+drwxr-xr-x 1 shahid shahid    32 Nov 22 19:32 results
+drwxr-xr-x 1 shahid shahid   108 Nov 22 20:37 tests
+-rw-r--r-- 1 shahid shahid  9150 Nov 22 21:43 verify_guards.py
+-rw-r--r-- 1 shahid shahid 20483 Nov 22 21:32 verify.py
+
+of:
+total 176
+drwxr-xr-x 1 shahid shahid   280 Nov 22 19:59 .
+drwxr-xr-x 1 shahid shahid     8 Nov 22 21:55 ..
+-rw-r--r-- 1 shahid shahid  4202 Nov 22 19:32 CHANGELOG.md
+drwxr-xr-x 1 shahid shahid    96 Nov 22 19:32 data
+drwxr-xr-x 1 shahid shahid   110 Nov 22 19:32 docs
+drwxr-xr-x 1 shahid shahid   288 Nov 22 19:32 formal
+drwxr-xr-x 1 shahid shahid   202 Nov 22 21:43 .git
+drwxr-xr-x 1 shahid shahid    18 Nov 22 19:32 .github
+-rw-r--r-- 1 shahid shahid    19 Nov 22 19:32 .gitignore
+-rw-r--r-- 1 shahid shahid 18121 Nov 22 19:32 HANDOFF.md
+-rw-r--r-- 1 shahid shahid  4563 Nov 22 19:32 LICENSE
+-rw-r--r-- 1 shahid shahid 19347 Nov 22 19:32 LICENSE-docs
+-rw-r--r-- 1 shahid shahid  9843 Nov 22 19:32 loop.py
+-rw-r--r-- 1 shahid shahid  2711 Nov 22 19:32 NOTICE
+-rw-r--r-- 1 shahid shahid 12201 Nov 22 19:32 README.md
+drwxr-xr-x 1 shahid shahid    76 Nov 22 19:32 results
+drwxr-xr-x 1 shahid shahid    62 Nov 22 19:59 tests
+drwxr-xr-x 1 shahid shahid    60 Nov 22 19:32 tools
+-rw-r--r-- 1 shahid shahid  8811 Nov 22 21:41 verify_guards.py
+-rw-r--r-- 1 shahid shahid 76119 Nov 22 21:31 verify.py
+$ cd of 2>/dev/null && git log --oneline -1 && git status --porcelain | head; echo ---FF---; cd ../ff 2>/dev/null && git log --oneline -1 && git status --porcelain | head
+b35d5de fix(verify): close NaN-swallowing and Zone-B canonical JSON gaps
+---FF---
+dac97fc fix(verify): close NaN-swallowing and Zone-B canonical JSON gaps
+> build · deepseek-v4.1-flash
+$ ls -la of/tests ff/tests; echo ---; cat of/tests/test_nan_and_zoneb_hardening.py 2>/dev/null | head -80
+ff/tests:
+total 32
+drwxr-xr-x 1 shahid shahid   108 Nov 22 20:37 .
+drwxr-xr-x 1 shahid shahid   144 Nov 22 20:37 ..
+-rw-r--r-- 1 shahid shahid 24550 Nov 22 21:33 test_nan_and_zoneb_hardening.py
+-rw-r--r-- 1 shahid shahid  6366 Nov 22 20:37 test_verify_O_safety.py
+
+of/tests:
+total 20
+drwxr-xr-x 1 shahid shahid    62 Nov 22 19:59 .
+drwxr-xr-x 1 shahid shahid   280 Nov 22 19:59 ..
+-rw-r--r-- 1 shahid shahid 19662 Nov 22 21:33 test_nan_and_zoneb_hardening.py
+---
+"""Regression and Zone-B hardening test suite for aska-physical/optifab.
+
+Runs with stdlib-only under ``-I -B``, ``-I -O -B``, and ``-I -B -W error`` (zero bare ``assert``s).
+If ``sympy`` is not installed in a clean-room environment, stubs ``sympy`` solely to import
+the non-SymPy functions and ``main()`` from ``verify.py`` without altering any symbolic checks.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+import os
+import stat
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import verify_guards  # noqa: E402
+
+
+class _EvilPath(type(Path("."))):
+    """Adversarial Path subclass that must be rejected by coerce_exact_path."""
+
+
+class _FloatSubclass(float):
+    """Adversarial float subclass that must be rejected by require_finite."""
+
+
+def _import_verify_module():
+    if "verify" in sys.modules:
+        return sys.modules["verify"]
+    try:
+        return importlib.import_module("verify")
+    except ModuleNotFoundError as exc:
+        if exc.name != "sympy":
+            raise
+        stub = types.ModuleType("sympy")
+        with mock.patch.dict(sys.modules, {"sympy": stub}):
+            return importlib.import_module("verify")
+
+
+class TestVerifyGuardsUnit(unittest.TestCase):
+    def test_constants_pinned(self) -> None:
+        self.assertEqual(verify_guards.MAX_JSON_BYTES, 10485760)
+        self.assertEqual(verify_guards.MAX_JSON_DEPTH, 64)
+        self.assertEqual(verify_guards.MAX_INT_DIGITS, 1000)
+
+    def test_require_finite_and_strict_max(self) -> None:
+        val_int = verify_guards.require_finite(5, "x")
+        self.assertIs(type(val_int), float)
+        self.assertEqual(val_int, 5.0)
+        self.assertEqual(verify_guards.require_finite(-2.25, "y"), -2.25)
+
+        for bad in (
+            True,
+            False,
+            None,
+            "1.0",
+            1 + 0j,
+            float("nan"),
+            float("inf"),
+            float("-inf"),
+            10**400,
+            -(10**400),
+            _FloatSubclass(1.0),
+        ):
+            with self.assertRaises(ValueError):
+                verify_guards.require_finite(bad, "bad")
+
+        @verify_guards.fail_closed_cli
+        def _ok_cli() -> int:
+            return 0
+$ cd of && grep -n "fail_closed_cli\|CERT_PATH\|def require_finite\|require_finite" verify.py | head -40; echo ---FF---; cd ../ff && grep -n "def require_finite\|require_finite\|def solve_funicular_cassette\|def evaluate_2hr_fire_endurance\|def evaluate_punching_shear_collar\|def evaluate_dg11_vibration" verify.py
+37:CERT_PATH = ROOT / "results" / "certificate.json"
+315:        verify_guards.require_finite(m["utilisation"], m.get("limit_state", "utilisation"))
+330:    u0_clean = [verify_guards.require_finite(u, "u0") for u in u0]
+333:    radius = verify_guards.require_finite(radius, "radius")
+1296:@verify_guards.fail_closed_cli
+1317:        CERT_PATH.parent.mkdir(parents=True, exist_ok=True)
+1318:        CERT_PATH.write_text(json.dumps(cert, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+1320:    if not CERT_PATH.exists() or read_json(CERT_PATH) != cert:
+1323:    verify_guards.verify_canonical_json_file(CERT_PATH, cert, indent=2, ensure_ascii=False)
+---FF---
+65:def solve_funicular_cassette(
+175:def evaluate_dg11_vibration(
+200:def evaluate_punching_shear_collar(
+249:def evaluate_2hr_fire_endurance(
+> build · deepseek-v4.1-flash
+$ cd of && cat verify_guards.py
+"""Fail-closed finiteness and Zone-B canonical JSON guards for aska-physical/optifab.
+
+Closes:
+- F2: IEEE-754 NaN-swallowing in ``max(...)`` / ``min(...)`` expressions
+  (e.g. ``max(0.0, float('nan')) == 0.0`` and ``ball_in_box_check`` / ``plant_radius``
+  silently dropping NaN coordinates or margins).
+- F3/F4: Zone-B certificate/ledger verification bypasses and unguarded ``json.loads`` crashes
+  (symlinks, directories, UTF-8 BOM, CRLF, duplicate keys, NaN/Infinity/1e500, huge integers,
+  deep nesting, non-canonical formatting, bool/int/float Python ``==`` coercion).
+"""
+
+from __future__ import annotations
+
+import functools
+import hashlib
+import hmac
+import json
+import math
+import stat
+import sys
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any
+
+MAX_JSON_BYTES = 10485760
+MAX_JSON_DEPTH = 64
+MAX_INT_DIGITS = 1000
+_EXACT_PATH_TYPES = (Path, type(Path(".")))
+
+
+def require_finite(value: Any, name: str = "value") -> float:
+    """Require an exact int or float (rejecting bool, NaN, +/-Inf, float overflow) and return float."""
+    if type(value) not in (int, float):
+        raise ValueError(f"{name} must be exact int or float, got {type(value).__name__}")
+    try:
+        out = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} overflows IEEE-754 float") from exc
+    if not math.isfinite(out):
+        raise ValueError(f"{name} must be finite, got {value!r}")
+    return out
+
+
+def fail_closed_cli(fn: Callable[[], int]) -> Callable[[], int]:
+    """Wrap a CLI main() entrypoint so ValueError prints to stderr and returns exit code 1."""
+    @functools.wraps(fn)
+    def _wrapped() -> int:
+        try:
+            return fn()
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    return _wrapped
+
+
+def strict_finite_max(a: Any, b: Any) -> float:
+    """Fail-closed ``max(a, b)`` that never silently swallows NaN or non-finite values."""
+    fa = require_finite(a, "a")
+    fb = require_finite(b, "b")
+    return max(fa, fb)
+
+
+def strict_finite_max_iter(values: Iterable[Any], name: str = "values") -> float:
+    """Fail-closed ``max(values)`` rejecting empty iterables, bools, NaN, and +/-Inf."""
+    cleaned = [require_finite(v, name) for v in values]
+    if not cleaned:
+        raise ValueError(f"{name} must be non-empty")
+    return max(cleaned)
+
+
+def coerce_exact_path(path: str | Path) -> Path:
+    """Accept exact ``str`` or exact ``Path`` (rejecting subclasses, empty strings, NUL bytes)."""
+    if type(path) is str:
+        if not path or "\x00" in path:
+            raise ValueError("path must be a non-empty string without NUL bytes")
+        return Path(path)
+    if type(path) in _EXACT_PATH_TYPES:
+        if "\x00" in str(path):
+            raise ValueError("path must not contain NUL bytes")
+        return path
+    raise ValueError(f"path must be exact str or Path, got {type(path).__name__}")
+
+
+def reject_symlinks_on_path(path: Path) -> None:
+    """Reject a symlink target or any symlink ancestor component."""
+    if path.is_symlink():
+        raise ValueError(f"symlink path rejected: {path}")
+    for parent in path.parents:
+        if parent.is_symlink():
+            raise ValueError(f"symlink ancestor rejected: {parent}")
+
+
+def _reject_constant(token: str) -> Any:
+    raise ValueError(f"non-finite JSON constant rejected: {token}")
+
+
+def _strict_parse_int(token: str) -> int:
+    digits = token[1:] if token.startswith("-") else token
+    if len(digits) > MAX_INT_DIGITS:
+        raise ValueError(f"JSON integer exceeds {MAX_INT_DIGITS}-digit limit")
+    return int(token)
+
+
+def _strict_parse_float(token: str) -> float:
+    val = float(token)
+    if not math.isfinite(val):
+        raise ValueError(f"non-finite JSON float rejected: {token}")
+    return val
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, val in pairs:
+        if key in out:
+            raise ValueError(f"duplicate JSON key rejected: {key!r}")
+        out[key] = val
+    return out
+
+
+def _check_depth(obj: Any, max_depth: int) -> None:
+    stack: list[tuple[Any, int]] = [(obj, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        if isinstance(cur, (dict, list)):
+            next_depth = depth + 1
+            if next_depth > max_depth:
+                raise ValueError(f"JSON nesting depth exceeds {max_depth}")
+            children = cur.values() if isinstance(cur, dict) else cur
+            for child in children:
+                stack.append((child, next_depth))
+
+
+def strict_loads_json(
+    text: str,
+    *,
+    max_bytes: int = MAX_JSON_BYTES,
+    max_depth: int = MAX_JSON_DEPTH,
+) -> Any:
+    """Parse JSON text fail-closed: rejects BOM, CR/CRLF, dup keys, non-finite constants, huge ints, deep nesting."""
+    if type(text) is not str:
+        raise ValueError(f"json text must be str, got {type(text).__name__}")
+    if not text or len(text) > max_bytes:
+        raise ValueError(f"json text length out of bounds (1..{max_bytes})")
+    if text.startswith("\ufeff"):
+        raise ValueError("UTF-8 BOM rejected")
+    if "\r" in text:
+        raise ValueError("CR/CRLF line endings rejected")
+    try:
+        obj = json.loads(
+            text,
+            object_pairs_hook=_no_duplicate_keys,
+            parse_constant=_reject_constant,
+            parse_int=_strict_parse_int,
+            parse_float=_strict_parse_float,
+        )
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError(f"malformed JSON: {exc}") from exc
+    _check_depth(obj, max_depth)
+    return obj
+
+
+def strict_parse_json_bytes(
+    raw: bytes,
+    *,
+    max_bytes: int = MAX_JSON_BYTES,
+    max_depth: int = MAX_JSON_DEPTH,
+) -> Any:
+    """Parse raw UTF-8 JSON bytes fail-closed."""
+    if type(raw) is not bytes:
+        raise ValueError(f"json payload must be bytes, got {type(raw).__name__}")
+    if not raw or len(raw) > max_bytes:
+        raise ValueError(f"json byte length out of bounds (1..{max_bytes})")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"invalid UTF-8 JSON payload: {exc}") from exc
+    return strict_loads_json(text, max_bytes=max_bytes, max_depth=max_depth)
+
+
+def _read_regular_bytes(path: Path, max_bytes: int = MAX_JSON_BYTES) -> bytes:
+    reject_symlinks_on_path(path)
+    try:
+        st = path.lstat()
+    except OSError as exc:
+        raise ValueError(f"cannot stat json file {path}: {exc}") from exc
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"path is not a regular file: {path}")
+    if st.st_size == 0 or st.st_size > max_bytes:
+        raise ValueError(f"file size out of bounds (1..{max_bytes}): {st.st_size}")
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"cannot read json file {path}: {exc}") from exc
+
+
+def strict_read_json(
+    path: str | Path,
+    *,
+    max_bytes: int = MAX_JSON_BYTES,
+    max_depth: int = MAX_JSON_DEPTH,
+) -> Any:
+    """Read and parse a regular JSON file fail-closed."""
+    p = coerce_exact_path(path)
+    raw = _read_regular_bytes(p, max_bytes=max_bytes)
+    return strict_parse_json_bytes(raw, max_bytes=max_bytes, max_depth=max_depth)
+
+
+def canonical_json_bytes(
+    payload: Any,
+    *,
+    indent: int = 2,
+    sort_keys: bool = False,
+    ensure_ascii: bool = False,
+) -> bytes:
+    """Serialize payload to canonical LF-terminated UTF-8 JSON bytes (forbidding NaN/Infinity)."""
+    text = json.dumps(
+        payload,
+        indent=indent,
+        sort_keys=sort_keys,
+        ensure_ascii=ensure_ascii,
+        allow_nan=False,
+    ) + "\n"
+    return text.encode("utf-8")
+
+
+def verify_canonical_json_file(
+    path: str | Path,
+    expected_payload: Any,
+    *,
+    indent: int = 2,
+    sort_keys: bool = False,
+    ensure_ascii: bool = False,
+    max_bytes: int = MAX_JSON_BYTES,
+    max_depth: int = MAX_JSON_DEPTH,
+) -> str:
+    """Verify a certificate/ledger JSON file against canonical expected bytes in constant time; return SHA-256."""
+    p = coerce_exact_path(path)
+    raw = _read_regular_bytes(p, max_bytes=max_bytes)
+    parsed = strict_parse_json_bytes(raw, max_bytes=max_bytes, max_depth=max_depth)
+    if type(parsed) is not dict:
+        raise ValueError("JSON root must be an object")
+    expected_bytes = canonical_json_bytes(
+        expected_payload,
+        indent=indent,
+        sort_keys=sort_keys,
+        ensure_ascii=ensure_ascii,
+    )
+    actual_sha = hashlib.sha256(raw).hexdigest()
+    expected_sha = hashlib.sha256(expected_bytes).hexdigest()
+    if not hmac.compare_digest(actual_sha, expected_sha):
+        raise ValueError(f"canonical JSON SHA-256 mismatch: got {actual_sha}, expected {expected_sha}")
+    return actual_sha
+$ cd ff && cat verify_guards.py
+"""Fail-closed finiteness and Zone-B canonical JSON guards for aska-physical/funi-floors.
+
+Closes:
+- F2: IEEE-754 NaN-swallowing in constant-first ``min(c, x)`` / ``max(c, x)`` expressions
+  (where Python's built-in ``min(35.0, float('nan')) == 35.0`` and ``max(0.0, float('nan')) == 0.0``).
+- F3/F4: Zone-B certificate verification bypasses and unguarded ``json.loads`` crashes
+  (symlinks, directories, UTF-8 BOM, CRLF, duplicate keys, NaN/Infinity/1e500, huge integers,
+  deep nesting, non-canonical formatting, bool/int/float Python ``==`` coercion).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import math
+import stat
+from pathlib import Path
+from typing import Any
+
+MAX_JSON_BYTES = 10485760
+MAX_JSON_DEPTH = 64
+MAX_INT_DIGITS = 1000
+_EXACT_PATH_TYPES = (Path, type(Path(".")))
+
+
+def require_finite(value: Any, name: str = "value") -> float:
+    """Require an exact int or float (rejecting bool, NaN, +/-Inf, float overflow) and return float."""
+    if type(value) not in (int, float):
+        raise ValueError(f"{name} must be exact int or float, got {type(value).__name__}")
+    try:
+        out = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} overflows IEEE-754 float") from exc
+    if not math.isfinite(out):
+        raise ValueError(f"{name} must be finite, got {value!r}")
+    return out
+
+
+def require_all_finite(**values: Any) -> None:
+    """Require every named parameter to satisfy ``require_finite``."""
+    for name, val in values.items():
+        require_finite(val, name)
+
+
+def strict_finite_min(a: Any, b: Any) -> float:
+    """Fail-closed ``min(a, b)`` that never silently swallows NaN or non-finite values."""
+    fa = require_finite(a, "a")
+    fb = require_finite(b, "b")
+    return min(fa, fb)
+
+
+def strict_finite_max(a: Any, b: Any) -> float:
+    """Fail-closed ``max(a, b)`` that never silently swallows NaN or non-finite values."""
+    fa = require_finite(a, "a")
+    fb = require_finite(b, "b")
+    return max(fa, fb)
+
+
+def coerce_exact_path(path: str | Path) -> Path:
+    """Accept exact ``str`` or exact ``Path`` (rejecting subclasses, empty strings, NUL bytes)."""
+    if type(path) is str:
+        if not path or "\x00" in path:
+            raise ValueError("path must be a non-empty string without NUL bytes")
+        return Path(path)
+    if type(path) in _EXACT_PATH_TYPES:
+        if "\x00" in str(path):
+            raise ValueError("path must not contain NUL bytes")
+        return path
+    raise ValueError(f"path must be exact str or Path, got {type(path).__name__}")
+
+
+def reject_symlinks_on_path(path: Path) -> None:
+    """Reject a symlink target or any symlink ancestor component."""
+    if path.is_symlink():
+        raise ValueError(f"symlink path rejected: {path}")
+    for parent in path.parents:
+        if parent.is_symlink():
+            raise ValueError(f"symlink ancestor rejected: {parent}")
+
+
+def _reject_constant(token: str) -> Any:
+    raise ValueError(f"non-finite JSON constant rejected: {token}")
+
+
+def _strict_parse_int(token: str) -> int:
+    digits = token[1:] if token.startswith("-") else token
+    if len(digits) > MAX_INT_DIGITS:
+        raise ValueError(f"JSON integer exceeds {MAX_INT_DIGITS}-digit limit")
+    return int(token)
+
+
+def _strict_parse_float(token: str) -> float:
+    val = float(token)
+    if not math.isfinite(val):
+        raise ValueError(f"non-finite JSON float rejected: {token}")
+    return val
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, val in pairs:
+        if key in out:
+            raise ValueError(f"duplicate JSON key rejected: {key!r}")
+        out[key] = val
+    return out
+
+
+def _check_depth(obj: Any, max_depth: int) -> None:
+    stack: list[tuple[Any, int]] = [(obj, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        if isinstance(cur, (dict, list)):
+            next_depth = depth + 1
+            if next_depth > max_depth:
+                raise ValueError(f"JSON nesting depth exceeds {max_depth}")
+            children = cur.values() if isinstance(cur, dict) else cur
+            for child in children:
+                stack.append((child, next_depth))
+
+
+def strict_loads_json(
+    text: str,
+    *,
+    max_bytes: int = MAX_JSON_BYTES,
+    max_depth: int = MAX_JSON_DEPTH,
+) -> Any:
+    """Parse JSON text fail-closed: rejects BOM, CR/CRLF, dup keys, non-finite constants, huge ints, deep nesting."""
+    if type(text) is not str:
+        raise ValueError(f"json text must be str, got {type(text).__name__}")
+    if not text or len(text) > max_bytes:
+        raise ValueError(f"json text length out of bounds (1..{max_bytes})")
+    if text.startswith("\ufeff"):
+        raise ValueError("UTF-8 BOM rejected")
+    if "\r" in text:
+        raise ValueError("CR/CRLF line endings rejected")
+    try:
+        obj = json.loads(
+            text,
+            object_pairs_hook=_no_duplicate_keys,
+            parse_constant=_reject_constant,
+            parse_int=_strict_parse_int,
+            parse_float=_strict_parse_float,
+        )
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError(f"malformed JSON: {exc}") from exc
+    _check_depth(obj, max_depth)
+    return obj
+
+
+def strict_parse_json_bytes(
+    raw: bytes,
+    *,
+    max_bytes: int = MAX_JSON_BYTES,
+    max_depth: int = MAX_JSON_DEPTH,
+) -> Any:
+    """Parse raw UTF-8 JSON bytes fail-closed."""
+    if type(raw) is not bytes:
+        raise ValueError(f"json payload must be bytes, got {type(raw).__name__}")
+    if not raw or len(raw) > max_bytes:
+        raise ValueError(f"json byte length out of bounds (1..{max_bytes})")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"invalid UTF-8 JSON payload: {exc}") from exc
+    return strict_loads_json(text, max_bytes=max_bytes, max_depth=max_depth)
+
+
+def _read_regular_bytes(path: Path, max_bytes: int = MAX_JSON_BYTES) -> bytes:
+    reject_symlinks_on_path(path)
+    try:
+        st = path.lstat()
+    except OSError as exc:
+        raise ValueError(f"cannot stat json file {path}: {exc}") from exc
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"path is not a regular file: {path}")
+    if st.st_size == 0 or st.st_size > max_bytes:
+        raise ValueError(f"file size out of bounds (1..{max_bytes}): {st.st_size}")
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"cannot read json file {path}: {exc}") from exc
+
+
+def strict_read_json(
+    path: str | Path,
+    *,
+    max_bytes: int = MAX_JSON_BYTES,
+    max_depth: int = MAX_JSON_DEPTH,
+) -> Any:
+    """Read and parse a regular JSON file fail-closed."""
+    p = coerce_exact_path(path)
+    raw = _read_regular_bytes(p, max_bytes=max_bytes)
+    return strict_parse_json_bytes(raw, max_bytes=max_bytes, max_depth=max_depth)
+
+
+def canonical_json_bytes(
+    payload: Any,
+    *,
+    indent: int = 2,
+    sort_keys: bool = True,
+    ensure_ascii: bool = True,
+) -> bytes:
+    """Serialize payload to canonical LF-terminated UTF-8 JSON bytes (forbidding NaN/Infinity)."""
+    text = json.dumps(
+        payload,
+        indent=indent,
+        sort_keys=sort_keys,
+        ensure_ascii=ensure_ascii,
+        allow_nan=False,
+    ) + "\n"
+    return text.encode("utf-8")
+
+
+def verify_canonical_json_file(
+    path: str | Path,
+    expected_payload: Any,
+    *,
+    indent: int = 2,
+    sort_keys: bool = True,
+    ensure_ascii: bool = True,
+    max_bytes: int = MAX_JSON_BYTES,
+    max_depth: int = MAX_JSON_DEPTH,
+) -> str:
+    """Verify a certificate JSON file against canonical expected bytes in constant time; return SHA-256."""
+    p = coerce_exact_path(path)
+    raw = _read_regular_bytes(p, max_bytes=max_bytes)
+    parsed = strict_parse_json_bytes(raw, max_bytes=max_bytes, max_depth=max_depth)
+    if type(parsed) is not dict:
+        raise ValueError("certificate JSON root must be an object")
+    expected_bytes = canonical_json_bytes(
+        expected_payload,
+        indent=indent,
+        sort_keys=sort_keys,
+        ensure_ascii=ensure_ascii,
+    )
+    actual_sha = hashlib.sha256(raw).hexdigest()
+    expected_sha = hashlib.sha256(expected_bytes).hexdigest()
+    if not hmac.compare_digest(actual_sha, expected_sha):
+        raise ValueError(f"canonical JSON SHA-256 mismatch: got {actual_sha}, expected {expected_sha}")
+    return actual_sha
+
+
+def safe_write_canonical_json(
+    path: str | Path,
+    payload: Any,
+    *,
+    indent: int = 2,
+    sort_keys: bool = True,
+    ensure_ascii: bool = True,
+) -> str:
+    """Write canonical JSON bytes after rejecting symlinks and non-regular targets; return SHA-256."""
+    p = coerce_exact_path(path)
+    reject_symlinks_on_path(p)
+    if p.exists() and not stat.S_ISREG(p.lstat().st_mode):
+        raise ValueError(f"target path is not a regular file: {p}")
+    raw = canonical_json_bytes(
+        payload,
+        indent=indent,
+        sort_keys=sort_keys,
+        ensure_ascii=ensure_ascii,
+    )
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(raw)
+    return hashlib.sha256(raw).hexdigest()
+> build · deepseek-v4.1-flash
+$ cd of && sed -n 1270,1345p verify.py; echo ---; grep -n "def read_json\|def main\|@verify_guards" verify.py
+problems.append(f"search {s['id']}: {hits} hits, expected {s['expect_hits']}")
+    manifest = read_json(DATA / "upstream" / "MANIFEST.json")
+    for item in manifest["files"]:
+        base = repo_dir(root, item["repo"])
+        if sha256_bytes((base / item["path"]).read_bytes()) != item["sha256"]:
+            problems.append(f"vendored copy of {item['repo']}:{item['path']} differs from the clone")
+        seen.setdefault(item["repo"], {"commit": subprocess.run(
+            ["git", "-C", str(base), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip(),
+            "files": {}})["files"][item["path"]] = item["sha256"]
+    if problems:
+        print("\n".join("UPSTREAM: " + p for p in problems), file=sys.stderr)
+        return 1
+    if repin:
+        sources = {"schema": "optifab-sources/1",
+                   "repos": {r: {"commit": seen[r]["commit"], "files": dict(sorted(seen[r]["files"].items()))}
+                             for r in sorted(seen, key=str.lower)}}
+        for path, doc in ((DATA / "pins.json", pins_doc), (DATA / "graph.json", graph), (DATA / "sources.json", sources)):
+            path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"[REPIN] {len(seen)} repositories, {sum(len(v['files']) for v in seen.values())} files pinned")
+        return 0
+    moved = [r for r in seen if sources["repos"][r]["commit"] != seen[r]["commit"]]
+    note = f" ({len(moved)} clones are at a later commit; the cited files are unchanged)" if moved else ""
+    print(f"[UPSTREAM] {len(all_cites(pins_doc, graph))} citations and {len(pins_doc.get('searches', []))} searches hold against {root}{note}")
+    return 0
+
+
+@verify_guards.fail_closed_cli
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--write", action="store_true", help="rewrite results/certificate.json")
+    ap.add_argument("--upstream", type=Path, help="root holding clones as <owner>/<repo>")
+    ap.add_argument("--repin", action="store_true", help="with --upstream: refresh commits, hashes and line numbers")
+    ap.add_argument("--formal", action="store_true",
+                    help="rebuild the Lean proofs, run the comparator and the differential tests, replay the ledger "
+                         "in Lean and rewrite results/formal.json (needs elan and bubblewrap)")
+    args = ap.parse_args()
+    if args.upstream:
+        status = upstream_check(args.upstream.resolve(), args.repin)
+        if status or args.repin:
+            return status
+    if args.formal:
+        inp = load_inputs()
+        env, margins = plant_envelope(inp), margin_vector(inp)
+        if run_formal(improvement_loop(inp, env, margins)[0]):
+            return 1
+    cert, ledger = build_certificate(with_ledger=True)
+    if args.write:
+        CERT_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CERT_PATH.write_text(json.dumps(cert, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        LEDGER_PATH.write_text(json.dumps(ledger, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    if not CERT_PATH.exists() or read_json(CERT_PATH) != cert:
+        print("ERROR: results/certificate.json does not match verify.py. Run with --write after a deliberate change.", file=sys.stderr)
+        return 1
+    verify_guards.verify_canonical_json_file(CERT_PATH, cert, indent=2, ensure_ascii=False)
+    verify_guards.verify_canonical_json_file(LEDGER_PATH, ledger, indent=1, ensure_ascii=False)
+    if not LEDGER_PATH.exists() or read_json(LEDGER_PATH) != ledger:
+        print("ERROR: results/ledger.json does not match the loop. Run with --write after a deliberate change.", file=sys.stderr)
+        return 1
+    g, m, p = cert["graph"], cert["margins"], cert["plant"]
+    print(f"[PASS] optifab v{VERSION}: {cert['controls_passed']} controls, "
+          f"Weft vectors {cert['gate']['weft_conformance']['passed']}/{cert['gate']['weft_conformance']['weight_update_vectors']}, "
+          f"plant radius {m['plant_radius']} ({m['binding_limit_state']}), "
+          f"differential test {cert['gate']['differential_test']['cases']} cases, "
+          f"extra IT {p['substation']['extra_it_if_all_overhead_scales_MW']} to {p['substation']['extra_it_if_auxiliaries_are_fixed_MW']} MW, "
+          f"recooling limit {p['second_law']['max_recooling_C_at_chilled_18C']} C, "
+          f"lineage depth {g['optifab_lineage_depth']} of {g['lineage_depth_bound']}, "
+          f"loop {cert['improvement_loop']['admitted']} changes admitted of {cert['improvement_loop']['decisions']} proposed, "
+          f"Lean replay {cert['formal']['replay']['mismatches']} mismatches, "
+          f"unit {cert['unit']['repositories_placed']} repositories placed, "
+          f"{cert['unit']['loop_interfaces_by_status'].get('checked', 0)} of {cert['unit']['loop_interfaces']} interfaces checked")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+---
+49:def read_json(path: Path):
+1296:@verify_guards.fail_closed_cli
+1297:def main() -> int:
+$ cd ff && sed -n 55,120p verify.py; echo ....; sed -n 165,300p verify.py
+"45-deg octagonal web truss shear projection identity failed",
+    )
+
+    return {
+        "funicular_zero_moment_identity": "M_beam(x) - (q*L^2/(8*f))*z(x) == 0",
+        "elastic_arch_tie_compatibility": "H = (H_rigid + chi*P_SMA) / (1 + chi)",
+        "dg11_critical_frequency_hz": str(round(float(sp.Rational(200, 35)), 4)),
+    }
+
+
+def solve_funicular_cassette(
+    L_m: float = 9.0,
+    w_cassette_m: float = 3.0,
+    h_total_mm: float = 380.0,
+    t_shell_mm: float = 55.0,
+    h_crown_rib_mm: float = 115.0,
+    f_rise_m: float = 0.285,
+    q_live_kPa: float = 15.0,
+    q_sdl_kPa: float = 1.0,
+    fc_MPa: float = 50.0,
+    n_ribs: int = 4,
+    Af_per_rib_mm2: float = 360.0,
+    Ef_cfrp_MPa: float = 195800.0,
+    Asma_per_rib_mm2: float = 980.0,
+    Esma_MPa: float = 165000.0,
+    T_joule_C: float = 175.0,
+) -> dict[str, Any]:
+    """Solve coupled arch-tie equilibrium, two-way shear-keyed dynamic EI, crown stresses, MEP shear, and Joule energy."""
+    verify_guards.require_all_finite(
+        L_m=L_m,
+        w_cassette_m=w_cassette_m,
+        h_total_mm=h_total_mm,
+        t_shell_mm=t_shell_mm,
+        h_crown_rib_mm=h_crown_rib_mm,
+        f_rise_m=f_rise_m,
+        q_live_kPa=q_live_kPa,
+        q_sdl_kPa=q_sdl_kPa,
+        fc_MPa=fc_MPa,
+        n_ribs=n_ribs,
+        Af_per_rib_mm2=Af_per_rib_mm2,
+        Ef_cfrp_MPa=Ef_cfrp_MPa,
+        Asma_per_rib_mm2=Asma_per_rib_mm2,
+        Esma_MPa=Esma_MPa,
+        T_joule_C=T_joule_C,
+    )
+    vol_shell_m3_m2 = t_shell_mm * 1e-3
+    vol_ribs_m3_m2 = (n_ribs * 0.065 * 0.220) / w_cassette_m
+    vol_concrete_eq_mm = (vol_shell_m3_m2 + vol_ribs_m3_m2) * 1000.0
+    mass_concrete_kg_m2 = (vol_shell_m3_m2 + vol_ribs_m3_m2) * 2400.0
+    mass_sip_and_ties_kg_m2 = 6.4 + (Af_per_rib_mm2 * 1e-6 * 1600.0 + Asma_per_rib_mm2 * 1e-6 * 7800.0) * n_ribs / w_cassette_m
+    dead_mass_kg_m2 = mass_concrete_kg_m2 + mass_sip_and_ties_kg_m2
+    q_dead_kPa = dead_mass_kg_m2 * 9.80665 * 1e-3
+
+    w_serv_kNm = (q_dead_kPa + q_sdl_kPa + q_live_kPa) * w_cassette_m
+    w_uls_kNm = (1.2 * (q_dead_kPa + q_sdl_kPa) + 1.6 * q_live_kPa) * w_cassette_m
+
+    sigma_rec_MPa = 0.0 if T_joule_C <= 50.0 else 435.0 * math.tanh((T_joule_C - 50.0) / 58.0)
+    P_sma_total_kN = n_ribs * Asma_per_rib_mm2 * sigma_rec_MPa * 1e-3
+
+    Ec_MPa = 4700.0 * math.sqrt(fc_MPa)
+    I_arch_mm4 = n_ribs * (65.0 * (h_crown_rib_mm**3) / 12.0) + (w_cassette_m * 1000.0) * (t_shell_mm**3) / 12.0
+    EA_tie_N = n_ribs * (Af_per_rib_mm2 * Ef_cfrp_MPa + Asma_per_rib_mm2 * Esma_MPa)
+    chi = (15.0 * Ec_MPa * I_arch_mm4) / (8.0 * ((f_rise_m * 1000.0) ** 2) * EA_tie_N)
+
+    Ec_dyn_MPa = 1.20 * Ec_MPa
+    EA_top_per_m = Ec_dyn_MPa * 1000.0 * t_shell_mm
+....
+        "concrete_rupture_modulus_fr_MPa": round(0.62 * math.sqrt(fc_MPa), 3),
+        "V_quarter_mep_demand_uls_kN": round(V_quarter_uls_kN, 2),
+        "phi_V_unbraced_mep_hole_kN": round(phi_V_unbraced_mep_kN, 2),
+        "phi_V_45deg_octagonal_mep_hole_kN": round(phi_V_octagonal_braced_kN, 2),
+        "joule_activation_energy_per_27m2_cassette_kWh": round(joule_energy_kWh, 3),
+        "joule_activation_energy_kWh_m2": round(joule_kwh_per_m2, 4),
+        "story_height_saved_vs_pt_plenum_mm": round(660.0 - h_total_mm, 1),
+    }
+
+
+def evaluate_dg11_vibration(
+    L_m: float, dead_mass_kg_m2: float, service_live_vib_kPa: float, EI_eff_Nm2_per_m: float, beta_damping: float = 0.03
+) -> dict[str, Any]:
+    """Evaluate fundamental frequency fn (Hz) and peak walking acceleration ap/g (%) per AISC Design Guide 11."""
+    verify_guards.require_all_finite(
+        L_m=L_m,
+        dead_mass_kg_m2=dead_mass_kg_m2,
+        service_live_vib_kPa=service_live_vib_kPa,
+        EI_eff_Nm2_per_m=EI_eff_Nm2_per_m,
+        beta_damping=beta_damping,
+    )
+    m_kg_m2 = dead_mass_kg_m2 + (service_live_vib_kPa * 1e3) / 9.80665
+    fn_Hz = (math.pi / (2.0 * (L_m**2))) * math.sqrt(EI_eff_Nm2_per_m / m_kg_m2)
+    W_eff_kN = m_kg_m2 * 9.80665 * 1e-3 * L_m * (0.65 * L_m)
+    ap_pct_g = 100.0 * (0.29 * math.exp(-0.35 * fn_Hz)) / (beta_damping * W_eff_kN)
+    return {
+        "fn_Hz": round(fn_Hz, 3),
+        "W_modal_kN": round(W_eff_kN, 2),
+        "ap_pct_g": round(ap_pct_g, 4),
+        "office_limit_pct_g": 0.50,
+        "harmonic_cutoff_Hz": 8.0,
+        "passes_dg11_office_and_server": bool(ap_pct_g <= 0.50 and fn_Hz >= 8.0),
+    }
+
+
+def evaluate_punching_shear_collar(
+    L_bay_m: float = 9.0,
+    c_col_mm: float = 500.0,
+    d_eff_mm: float = 335.0,
+    q_dead_kPa: float = 1.91,
+    q_sdl_kPa: float = 1.0,
+    q_live_kPa: float = 15.0,
+    fc_MPa: float = 50.0,
+    fpc_collar_MPa: float = 3.8,
+    Vp_truss_collar_kN: float = 480.0,
+) -> dict[str, Any]:
+    """Evaluate ACI 318M-19 §22.6 two-way punching shear at 313 psf (15 kPa) AI data-center load."""
+    verify_guards.require_all_finite(
+        L_bay_m=L_bay_m,
+        c_col_mm=c_col_mm,
+        d_eff_mm=d_eff_mm,
+        q_dead_kPa=q_dead_kPa,
+        q_sdl_kPa=q_sdl_kPa,
+        q_live_kPa=q_live_kPa,
+        fc_MPa=fc_MPa,
+        fpc_collar_MPa=fpc_collar_MPa,
+        Vp_truss_collar_kN=Vp_truss_collar_kN,
+    )
+    b0_mm = 4.0 * (c_col_mm + d_eff_mm)
+    trib_area_m2 = (L_bay_m**2) - ((c_col_mm + d_eff_mm) * 1e-3) ** 2
+    Vu_kN = (1.2 * (q_dead_kPa + q_sdl_kPa) + 1.6 * q_live_kPa) * trib_area_m2
+    phi_v = 0.75
+
+    lambda_s = verify_guards.strict_finite_min(1.0, math.sqrt(2.0 / (1.0 + 0.004 * d_eff_mm)))
+    vc_unreinf_MPa = 0.33 * lambda_s * math.sqrt(fc_MPa)
+    phi_Vc_unreinf_kN = phi_v * vc_unreinf_MPa * b0_mm * d_eff_mm * 1e-3
+
+    vc_active_MPa = 0.29 * math.sqrt(verify_guards.strict_finite_min(35.0, fc_MPa)) + 0.30 * fpc_collar_MPa
+    phi_Vn_collar_kN = phi_v * (vc_active_MPa * b0_mm * d_eff_mm * 1e-3 + Vp_truss_collar_kN)
+    phi_Vn_cap_kN = phi_v * (0.66 * math.sqrt(fc_MPa) * b0_mm * d_eff_mm * 1e-3 + 0.5 * Vp_truss_collar_kN)
+    phi_Vn_gov_kN = verify_guards.strict_finite_min(phi_Vn_collar_kN, phi_Vn_cap_kN)
+
+    return {
+        "Vu_313psf_kN": round(Vu_kN, 2),
+        "b0_mm": round(b0_mm, 1),
+        "d_eff_flush_corner_mm": d_eff_mm,
+        "phi_Vc_uncollared_kN": round(phi_Vc_unreinf_kN, 2),
+        "phi_Vn_active_collar_kN": round(phi_Vn_gov_kN, 2),
+        "utilization_active_collar": round(Vu_kN / phi_Vn_gov_kN, 4),
+        "uncollared_passes": bool(Vu_kN <= phi_Vc_unreinf_kN),
+        "active_collar_passes": bool(Vu_kN <= phi_Vn_gov_kN),
+    }
+
+
+def evaluate_2hr_fire_endurance(
+    L_m: float = 9.0, w_cassette_m: float = 3.0, f_rise_m: float = 0.285,
+    q_dead_kPa: float = 1.91, q_sdl_kPa: float = 1.0, q_live_kPa: float = 15.0,
+    cover_mm: float = 42.0, n_ribs: int = 4, Asma_per_rib_mm2: float = 980.0, Af_per_rib_mm2: float = 360.0,
+) -> dict[str, Any]:
+    """Evaluate 120-min ISO 834 fire demand (1.2 D + 0.5 L) vs epoxy-only CFRP and mortar-grouted Fe-SMA + CFRP."""
+    verify_guards.require_all_finite(
+        L_m=L_m,
+        w_cassette_m=w_cassette_m,
+        f_rise_m=f_rise_m,
+        q_dead_kPa=q_dead_kPa,
+        q_sdl_kPa=q_sdl_kPa,
+        q_live_kPa=q_live_kPa,
+        cover_mm=cover_mm,
+        n_ribs=n_ribs,
+        Asma_per_rib_mm2=Asma_per_rib_mm2,
+        Af_per_rib_mm2=Af_per_rib_mm2,
+    )
+    w_fire_kNm = (1.2 * (q_dead_kPa + q_sdl_kPa) + 0.5 * q_live_kPa) * w_cassette_m
+    H_fire_demand_kN = w_fire_kNm * (L_m**2) / (8.0 * f_rise_m)
+
+    t_sec = 120.0 * 60.0
+    T_rebar_120min_C = 20.0 + 1029.0 * math.erfc((cover_mm + 24.0) / (2.0 * math.sqrt(0.42 * t_sec)))
+    T_unprotected_20mm_C = 20.0 + 1029.0 * math.erfc(20.0 / (2.0 * math.sqrt(0.42 * t_sec)))
+
+    epoxy_ret = 0.5 * (1.0 - math.tanh((T_unprotected_20mm_C - 82.0) / 18.0))
+    H_cap_epoxy_only_kN = n_ribs * Af_per_rib_mm2 * 3000.0 * verify_guards.strict_finite_max(0.08, epoxy_ret) * 1e-3
+
+    sma_ret = verify_guards.strict_finite_max(
+        0.35, 1.0 - 0.39 * (verify_guards.strict_finite_max(0.0, T_rebar_120min_C - 100.0) / 400.0) ** 1.15
+    )
+    H_cap_hybrid_kN = n_ribs * (Asma_per_rib_mm2 * 820.0 * sma_ret + Af_per_rib_mm2 * 1800.0 * 0.65) * 1e-3
+
+    return {
+        "H_fire_120min_demand_kN": round(H_fire_demand_kN, 2),
+        "T_protected_channel_120min_C": round(T_rebar_120min_C, 1),
+        "T_unprotected_20mm_epoxy_120min_C": round(T_unprotected_20mm_C, 1),
+        "H_cap_epoxy_only_120min_kN": round(H_cap_epoxy_only_kN, 2),
+        "H_cap_hybrid_fesma_mortar_120min_kN": round(H_cap_hybrid_kN, 2),
+        "epoxy_only_survives_120min": bool(H_cap_epoxy_only_kN >= H_fire_demand_kN),
+        "hybrid_fesma_survives_120min": bool(H_cap_hybrid_kN >= H_fire_demand_kN),
+    }
+
+
+def evaluate_carbon_and_eis_telemetry(vol_eq_313psf_mm: float, n_ribs: int, Af_mm2: float, Asma_mm2: float, w_m: float = 3.0) -> dict[str, Any]:
+    """Compute cradle-to-gate A1-A3 embodied carbon (Office 50 psf & AI Data Center 313 psf) and 7-freq Cole EIS leak twin."""
+    verify_guards.require_all_finite(
+        vol_eq_313psf_mm=vol_eq_313psf_mm,
+        n_ribs=n_ribs,
+        Af_mm2=Af_mm2,
+        Asma_mm2=Asma_mm2,
+        w_m=w_m,
+> build · deepseek-v4.1-flash
+$ cd of && grep -n "CERT_PATH\|symlink\|is_dir\|corrupt\|fail_closed" tests/test_nan_and_zoneb_hardening.py | head -40; echo ---FF---; cd ../ff && grep -n "def test_" tests/test_nan_and_zoneb_hardening.py | wc -l; grep -n "def test_" tests/test_nan_and_zoneb_hardening.py
+78:        @verify_guards.fail_closed_cli
+82:        @verify_guards.fail_closed_cli
+122:    def test_reject_symlinks_on_path(self) -> None:
+130:            verify_guards.reject_symlinks_on_path(real_file)
+133:            file_link.symlink_to(real_file)
+135:                verify_guards.reject_symlinks_on_path(file_link)
+138:            broken_link.symlink_to(root / "does_not_exist.json")
+140:                verify_guards.reject_symlinks_on_path(broken_link)
+143:            dir_link.symlink_to(real_dir)
+145:                verify_guards.reject_symlinks_on_path(dir_link / "ok.json")
+149:                verify_guards.reject_symlinks_on_path(traversal)
+350:    def test_nan_swallowing_regressions_fail_closed(self) -> None:
+396:            with mock.patch.object(verify, "CERT_PATH", c_path), mock.patch.object(
+407:                # Symlink, directory, and malformed JSON on CERT_PATH must fail closed with rc=1 (no traceback)
+411:                c_path.symlink_to(real_cert)
+419:                c_path.write_bytes(b"{corrupt")
+432:                l_path.symlink_to(real_ledger)
+---FF---
+12
+54:    def test_constants_pinned(self) -> None:
+59:    def test_require_finite_and_strict_min_max(self) -> None:
+105:    def test_coerce_exact_path(self) -> None:
+115:    def test_reject_symlinks_on_path(self) -> None:
+144:    def test_strict_loads_json_zone_b_matrix(self) -> None:
+211:    def test_strict_parse_json_bytes(self) -> None:
+235:    def test_read_regular_bytes_and_strict_read_json(self) -> None:
+279:    def test_canonical_bytes_verify_and_safe_write(self) -> None:
+354:    def test_committed_certificate_and_numeric_reproduction(self) -> None:
+382:    def test_nan_swallowing_regressions_fail_closed(self) -> None:
+484:    def test_main_zone_b_fail_closed_and_write(self) -> None:
+515:    def test_zero_bare_asserts_and_isolated_import_guard(self) -> None:
+$ cd of && sed -n 40,70p verify.py; python3 -c "import sympy; print(sympy.__version__)" 2>&1 | tail -1
+FORMAL_DIR = ROOT / "formal"
+FORMAL_SOURCES = ["PlantGate.lean", "PlantGate/Spec.lean", "PlantGate/Proofs.lean", "Main.lean", "comparator.json",
+                  "lakefile.toml", "lean-toolchain", "tests/oracle.py", "tests/run_tests.py"]
+KELVIN = 273.15
+PSF_TO_KPA = 0.04788026
+VERSION = "0.2.0"
+
+
+# --------------------------------------------------------------------------- inputs
+def read_json(path: Path):
+    return verify_guards.strict_read_json(path)
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def parse_vendored(item: dict, raw: bytes):
+    """Refuse a vendored input whose bytes no longer match the hash in the manifest."""
+    if sha256_bytes(raw) != item["sha256"]:
+        raise SystemExit(f"ERROR: vendored input changed: {item['file']}")
+    return verify_guards.strict_parse_json_bytes(raw) if item["file"].endswith(".json") else raw
+
+
+def load_inputs() -> dict:
+    manifest = read_json(DATA / "upstream" / "MANIFEST.json")
+    files = {}
+    for item in manifest["files"]:
+        files[item["id"]] = parse_vendored(item, (DATA / "upstream" / item["file"]).read_bytes())
+    pins_doc = read_json(DATA / "pins.json")
+    pins = {p["id"]: p for p in pins_doc["pins"]}
+ModuleNotFoundError: No module named 'sympy'
+> build · deepseek-v4.1-flash
+$ cd ff && for m in "-I -B" "-I -O -B" "-I -B -W error"; do echo "== $m"; python3 $m tests/test_nan_and_zoneb_hardening.py 2>&1 | tail -4; done
+== -I -B
+Ran 12 tests in 1.010s
+
+OK
+[PASS] funi-floors v0.1.0 Six-Domain Funicular + Fe-SMA/CFRP + 313psf Collar + 120min Fire + EIS (10/10 controls): OK
+== -I -O -B
+Ran 12 tests in 1.199s
+
+OK
+[PASS] funi-floors v0.1.0 Six-Domain Funicular + Fe-SMA/CFRP + 313psf Collar + 120min Fire + EIS (10/10 controls): OK
+== -I -B -W error
+Ran 12 tests in 0.663s
+
+OK
+[PASS] funi-floors v0.1.0 Six-Domain Funicular + Fe-SMA/CFRP + 313psf Collar + 120min Fire + EIS (10/10 controls): OK
+$ cd of && for m in "-I -B" "-I -O -B" "-I -B -W error"; do echo "== $m"; python3 $m tests/test_nan_and_zoneb_hardening.py 2>&1 | tail -4; done
+== -I -B
+Ran 10 tests in 3.869s
+
+OK
+[PASS] optifab v0.2.0: 24/24 controls, Weft vectors 15/15, plant radius 0.1989 (floor_punching_collar), differential test 100000 cases, extra IT 2.854 to 2.959 MW, recooling limit 41.46 C, lineage depth 5 of 12, loop 45 changes admitted of 50 proposed, Lean replay 0 mismatches, unit 32 repositories placed, 4 of 10 interfaces checked
+== -I -O -B
+Ran 10 tests in 2.610s
+
+OK
+[PASS] optifab v0.2.0: 24/24 controls, Weft vectors 15/15, plant radius 0.1989 (floor_punching_collar), differential test 100000 cases, extra IT 2.854 to 2.959 MW, recooling limit 41.46 C, lineage depth 5 of 12, loop 45 changes admitted of 50 proposed, Lean replay 0 mismatches, unit 32 repositories placed, 4 of 10 interfaces checked
+== -I -B -W error
+Ran 10 tests in 3.637s
+
+OK
+[PASS] optifab v0.2.0: 24/24 controls, Weft vectors 15/15, plant radius 0.1989 (floor_punching_collar), differential test 100000 cases, extra IT 2.854 to 2.959 MW, recooling limit 41.46 C, lineage depth 5 of 12, loop 45 changes admitted of 50 proposed, Lean replay 0 mismatches, unit 32 repositories placed, 4 of 10 interfaces checked
+> build · deepseek-v4.1-flash
+← Write /tmp/r2_of_repro.py
+Created file successfully: /tmp/r2_of_repro.py
+← Write /tmp/r2_ff_repro.py
+Created file successfully: /tmp/r2_ff_repro.py
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -I -B r2_ff_repro.py; echo "EXIT=$?"
+Traceback (most recent call last):
+  File "/tmp/r2_ff_repro.py", line 6, in <module>
+    import verify
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/ff/verify.py", line 16, in <module>
+    import sympy as sp
+ModuleNotFoundError: No module named 'sympy'
+EXIT=1
+$ cd /tmp && python3 -I -B r2_of_repro.py; echo "EXIT=$?"
+Traceback (most recent call last):
+  File "/tmp/r2_of_repro.py", line 52, in <module>
+    rc = verify.main()
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/of/verify_guards.py", line 49, in _wrapped
+    return fn()
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/of/verify.py", line 1315, in main
+    cert, ledger = build_certificate(with_ledger=True)
+                   ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/of/verify.py", line 1136, in build_certificate
+    theorems = symbolic_theorems()
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/of/verify.py", line 93, in symbolic_theorems
+    P, pc, pf = sp.symbols("P PUE_c PUE_f", positive=True)
+                ^^^^^^^^^^
+AttributeError: module 'sympy' has no attribute 'symbols'
+Traceback (most recent call last):
+  File "/tmp/r2_of_repro.py", line 52, in <module>
+    rc = verify.main()
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/of/verify_guards.py", line 49, in _wrapped
+    return fn()
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/of/verify.py", line 1315, in main
+    cert, ledger = build_certificate(with_ledger=True)
+                   ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/of/verify.py", line 1136, in build_certificate
+    theorems = symbolic_theorems()
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/of/verify.py", line 93, in symbolic_theorems
+    P, pc, pf = sp.symbols("P PUE_c PUE_f", positive=True)
+                ^^^^^^^^^^
+AttributeError: module 'sympy' has no attribute 'symbols'
+Traceback (most recent call last):
+  File "/tmp/r2_of_repro.py", line 52, in <module>
+    rc = verify.main()
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/of/verify_guards.py", line 49, in _wrapped
+    return fn()
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/of/verify.py", line 1315, in main
+    cert, ledger = build_certificate(with_ledger=True)
+                   ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/of/verify.py", line 1136, in build_certificate
+    theorems = symbolic_theorems()
+  File "/home/shahid/.cache/aletheia-snaps/aska-of-ff-r2-dsgo/of/verify.py", line 93, in symbolic_theorems
+    P, pc, pf = sp.symbols("P PUE_c PUE_f", positive=True)
+                ^^^^^^^^^^
+AttributeError: module 'sympy' has no attribute 'symbols'
+PASS require_finite(10**400) -> ValueError: x overflows IEEE-754 float
+PASS require_finite(-(10**400)) -> ValueError: x overflows IEEE-754 float
+RESULT: FAILURES: CERT_PATH symlink: uncaught AttributeError: module 'sympy' has no attribute 'symbols' | CERT_PATH directory: uncaught AttributeError: module 'sympy' has no attribute 'symbols' | CERT_PATH corrupt: uncaught AttributeError: module 'sympy' has no attribute 'symbols'
+EXIT=1
+> build · deepseek-v4.1-flash
+$ cd of && sed -n 380,450p tests/test_nan_and_zoneb_hardening.py
+verify.plant_radius([base_margins[0], {"limit_state": "c", "source": "s", "utilisation": True}])
+
+    def test_main_canonical_and_zone_b_guards(self) -> None:
+        verify = _import_verify_module()
+        cert = verify_guards.strict_read_json(REPO_ROOT / "results" / "certificate.json")
+        ledger = verify_guards.strict_read_json(REPO_ROOT / "results" / "ledger.json")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            c_path = root / "certificate.json"
+            l_path = root / "ledger.json"
+            c_bytes = verify_guards.canonical_json_bytes(cert, indent=2, ensure_ascii=False)
+            l_bytes = verify_guards.canonical_json_bytes(ledger, indent=1, ensure_ascii=False)
+            c_path.write_bytes(c_bytes)
+            l_path.write_bytes(l_bytes)
+
+            with mock.patch.object(verify, "CERT_PATH", c_path), mock.patch.object(
+                verify, "LEDGER_PATH", l_path
+            ), mock.patch.object(verify, "build_certificate", return_value=(cert, ledger)):
+                with mock.patch.object(sys, "argv", ["verify.py"]):
+                    self.assertEqual(verify.main(), 0)
+
+                # Formatting tampering that Python dict == dict accepts must be rejected by canonical check
+                c_path.write_bytes(c_bytes + b" ")
+                with mock.patch.object(sys, "argv", ["verify.py"]):
+                    self.assertEqual(verify.main(), 1)
+
+                # Symlink, directory, and malformed JSON on CERT_PATH must fail closed with rc=1 (no traceback)
+                real_cert = root / "real_cert.json"
+                real_cert.write_bytes(c_bytes)
+                c_path.unlink()
+                c_path.symlink_to(real_cert)
+                with mock.patch.object(sys, "argv", ["verify.py"]):
+                    self.assertEqual(verify.main(), 1)
+                c_path.unlink()
+                c_path.mkdir()
+                with mock.patch.object(sys, "argv", ["verify.py"]):
+                    self.assertEqual(verify.main(), 1)
+                c_path.rmdir()
+                c_path.write_bytes(b"{corrupt")
+                with mock.patch.object(sys, "argv", ["verify.py"]):
+                    self.assertEqual(verify.main(), 1)
+                c_path.write_bytes(c_bytes)
+
+                l_path.write_bytes(l_bytes + b" ")
+                with mock.patch.object(sys, "argv", ["verify.py"]):
+                    self.assertEqual(verify.main(), 1)
+
+                # Symlink on ledger.json must fail closed with rc=1
+                real_ledger = root / "real_ledger.json"
+                real_ledger.write_bytes(l_bytes)
+                l_path.unlink()
+                l_path.symlink_to(real_ledger)
+                with mock.patch.object(sys, "argv", ["verify.py"]):
+                    self.assertEqual(verify.main(), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
+$ cd ff && sed -n 1,55p tests/test_nan_and_zoneb_hardening.py; echo ...; sed -n 470,530p tests/test_nan_and_zoneb_hardening.py
+"""Regression and Zone-B hardening test suite for aska-physical/funi-floors.
+
+Runs with stdlib-only under ``-I -B``, ``-I -O -B``, and ``-I -B -W error`` (zero bare ``assert``s).
+If ``sympy`` is not installed in a clean-room environment, stubs ``sympy`` solely to import
+the pure-numeric functions and ``main()`` from ``verify.py`` without altering any symbolic checks.
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import importlib
+import json
+import math
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import verify_guards  # noqa: E402
+
+
+class _EvilPath(type(Path("."))):
+    """Adversarial Path subclass that must be rejected by coerce_exact_path."""
+
+
+class _FloatSubclass(float):
+    """Adversarial float subclass that must be rejected by require_finite."""
+
+
+def _import_verify_module():
+    if "verify" in sys.modules:
+        return sys.modules["verify"]
+    try:
+        return importlib.import_module("verify")
+    except ModuleNotFoundError as exc:
+        if exc.name != "sympy":
+            raise
+        stub = types.ModuleType("sympy")
+        with mock.patch.dict(sys.modules, {"sympy": stub}):
+            return importlib.import_module("verify")
+
+
+class TestVerifyGuardsUnit(unittest.TestCase):
+    def test_constants_pinned(self) -> None:
+        self.assertEqual(verify_guards.MAX_JSON_BYTES, 10485760)
+...
+                    "Af_mm2": 360.0,
+                    "Asma_mm2": 980.0,
+                    "w_m": 3.0,
+                },
+            ),
+        ]
+        for fn, defaults in specs:
+            for param in defaults:
+                for poison in (float("nan"), float("inf"), True):
+                    kwargs = dict(defaults)
+                    kwargs[param] = poison
+                    with self.assertRaises(ValueError, msg=f"{fn.__name__}({param}={poison!r}) must raise ValueError"):
+                        fn(**kwargs)
+
+    def test_main_zone_b_fail_closed_and_write(self) -> None:
+        verify = _import_verify_module()
+        committed = verify_guards.strict_read_json(REPO_ROOT / "results" / "certificate.json")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cert_file = root / "certificate.json"
+            with mock.patch.object(verify, "CERT_PATH", cert_file), mock.patch.object(
+                verify, "run_verification", return_value=committed
+            ):
+                # Missing certificate fails closed with rc=1
+                with mock.patch.object(sys, "argv", ["verify.py"]):
+                    self.assertEqual(verify.main(), 1)
+
+                # --write produces canonical file and returns 0
+                with mock.patch.object(sys, "argv", ["verify.py", "--write"]):
+                    self.assertEqual(verify.main(), 0)
+
+                # Trailing space tampering fails closed with rc=1
+                cert_file.write_bytes(cert_file.read_bytes() + b" ")
+                with mock.patch.object(sys, "argv", ["verify.py"]):
+                    self.assertEqual(verify.main(), 1)
+
+                # Symlink target fails closed with rc=1
+                real_copy = root / "real.json"
+                real_copy.write_bytes(verify_guards.canonical_json_bytes(committed, indent=2, sort_keys=True))
+                cert_file.unlink()
+                cert_file.symlink_to(real_copy)
+                with mock.patch.object(sys, "argv", ["verify.py"]):
+                    self.assertEqual(verify.main(), 1)
+
+    def test_zero_bare_asserts_and_isolated_import_guard(self) -> None:
+        for rel in (
+            "verify.py",
+            "verify_guards.py",
+            "tests/test_verify_O_safety.py",
+            "tests/test_nan_and_zoneb_hardening.py",
+        ):
+            tree = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
+            assert_lines = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)]
+            self.assertEqual(assert_lines, [], f"unexpected bare assert in {rel}: {assert_lines}")
+
+        # Verify verify.py imports sibling verify_guards even under python3 -I -O -B
+        script = (
+            "import importlib.util, sys, types; "
+            "sys.modules.setdefault('sympy', types.ModuleType('sympy')); "
+            f"spec = importlib.util.spec_from_file_location('verify_iso', {str(REPO_ROOT / 'verify.py')!r}); "
+> build · deepseek-v4.1-flash
+$ cd ff && sed -n 1,50p verify.py; echo ---; grep -n "sp\." verify.py | head -20; echo ---; grep -n "def run_verification\|def main" verify.py
+#!/usr/bin/env python3
+"""Deterministic six-domain verifier for aska-physical/funi-floors (v0.1.0):
+Stay-in-Place (SIP) Self-Prestressing Funicular MEP Floor Cassettes & 313 psf Active-Confined Punching Collars.
+Couples: (1) Castigliano Arch-Tie Compatibility, (2) 45-deg Octagonal MEP Web Shear, (3) AISC DG11 Vibration,
+(4) ACI 318M-19 §22.6.5.2 Natural-Haunch Flush Punching Collar, (5) 120-min ISO 834 Fire Fe-SMA/CFRP Crossover,
+and (6) Embodied Carbon (Office 50 psf + AI Data Center 313 psf), Joule Energy & 7-Freq Cole EIS Leak Telemetry."""
+
+from __future__ import annotations
+import argparse, cmath, json, math, sys
+from pathlib import Path
+from typing import Any
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+import verify_guards
+import sympy as sp
+
+ROOT = Path(__file__).resolve().parent
+CERT_PATH = ROOT / "results" / "certificate.json"
+
+
+def require(condition: bool, message: str) -> None:
+    """Fail-closed guard that cannot be stripped by python3 -O."""
+    if not condition:
+        raise ValueError(f"verification failed: {message}")
+
+
+def verify_symbolic_theorems() -> dict[str, str]:
+    """Verify four exact closed-form structural theorems with SymPy."""
+    x, L, f, q = sp.symbols("x L f q", positive=True)
+    z = 4 * f * x * (L - x) / L**2
+    M_beam = q * L * x / 2 - q * x**2 / 2
+    H_funicular = q * L**2 / (8 * f)
+    require(sp.simplify(M_beam - H_funicular * z) == 0, "funicular zero-moment identity failed")
+
+    H, P_sma, K_arch, K_tie = sp.symbols("H P_sma K_arch K_tie", positive=True)
+    H_sol = sp.solve(sp.Eq((H_funicular - H) / K_arch, (H - P_sma) / K_tie), H)[0]
+    chi = K_arch / K_tie
+    require(
+        sp.simplify(H_sol - (H_funicular + chi * P_sma) / (1 + chi)) == 0,
+        "elastic arch-tie compatibility identity failed",
+    )
+
+    m, C_f, P0, beta, B_w = sp.symbols("m C_f P0 beta B_w", positive=True)
+    fn_sym = C_f / sp.sqrt(m)
+    ln_ap = sp.log(P0) - sp.Rational(35, 100) * fn_sym - sp.log(beta * B_w * m)
+    require(
+        sp.simplify(sp.diff(ln_ap, m) * m - (sp.Rational(35, 200) * fn_sym - 1)) == 0,
+        "AISC DG11 critical-frequency logarithmic derivative identity failed",
+    )
+---
+30:    x, L, f, q = sp.symbols("x L f q", positive=True)
+34:    require(sp.simplify(M_beam - H_funicular * z) == 0, "funicular zero-moment identity failed")
+36:    H, P_sma, K_arch, K_tie = sp.symbols("H P_sma K_arch K_tie", positive=True)
+37:    H_sol = sp.solve(sp.Eq((H_funicular - H) / K_arch, (H - P_sma) / K_tie), H)[0]
+40:        sp.simplify(H_sol - (H_funicular + chi * P_sma) / (1 + chi)) == 0,
+44:    m, C_f, P0, beta, B_w = sp.symbols("m C_f P0 beta B_w", positive=True)
+45:    fn_sym = C_f / sp.sqrt(m)
+46:    ln_ap = sp.log(P0) - sp.Rational(35, 100) * fn_sym - sp.log(beta * B_w * m)
+48:        sp.simplify(sp.diff(ln_ap, m) * m - (sp.Rational(35, 200) * fn_sym - 1)) == 0,
+52:    Ad, ffd = sp.symbols("Ad ffd", positive=True)
+54:        sp.simplify(2 * Ad * ffd * sp.sin(sp.pi / 4) - sp.sqrt(2) * Ad * ffd) == 0,
+61:        "dg11_critical_frequency_hz": str(round(float(sp.Rational(200, 35)), 4)),
+---
+335:def run_verification() -> dict[str, Any]:
+408:def main() -> int:
+> build · deepseek-v4.1-flash
+← Write /tmp/r2_of_repro.py
+Wrote file successfully: /tmp/r2_of_repro.py
+← Write /tmp/r2_ff_repro.py
+Wrote file successfully: /tmp/r2_ff_repro.py
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -I -B r2_ff_repro.py; echo "EXIT=$?"
+PASS solve_funicular_cassette(fc_MPa=nan) -> ValueError: fc_MPa must be finite, got nan
+PASS evaluate_2hr_fire_endurance(cover_mm=+inf) -> ValueError: cover_mm must be finite, got inf
+PASS evaluate_punching_shear_collar(q_live_kPa=nan) -> ValueError: q_live_kPa must be finite, got nan
+PASS evaluate_dg11_vibration(EI_eff_Nm2_per_m=nan) -> ValueError: EI_eff_Nm2_per_m must be finite, got nan
+PASS require_finite(10**400) -> ValueError: x overflows IEEE-754 float
+PASS require_finite(-(10**400)) -> ValueError: x overflows IEEE-754 float
+AST bare assert statements in ff/*.py: 0 []
+RESULT: ALL PASS
+EXIT=0
+$ cd /tmp && python3 -I -B r2_of_repro.py; echo "EXIT=$?"
+PASS require_finite(10**400) -> ValueError: x overflows IEEE-754 float
+PASS require_finite(-(10**400)) -> ValueError: x overflows IEEE-754 float
+PASS CERT_PATH symlink: rc=1 stderr='ERROR: symlink path rejected: /tmp/r2of-ujbg2146/cert_symlink.json'
+PASS CERT_PATH directory: rc=1 stderr='ERROR: path is not a regular file: /tmp/r2of-ujbg2146/cert_dir'
+PASS CERT_PATH corrupt: rc=1 stderr='ERROR: malformed JSON: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)'
+RESULT: ALL PASS
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cd of && git rev-parse HEAD && git status --porcelain; echo ---; cd ../ff && git rev-parse HEAD && git status --porcelain; echo ---; find . -name '*.py' -not -path './.git/*' | sort
+b35d5de01e371fa274f52be3cbc58a7c6f49d84f
+---
+dac97fcb961f67b224a64f74d0ad04265c0b849c
+---
+./tests/test_nan_and_zoneb_hardening.py
+./tests/test_verify_O_safety.py
+./verify_guards.py
+./verify.py
+> build · deepseek-v4.1-flash
+## VERIFIED — `of/` (optifab, HEAD `b35d5de0`)
+
+All R1 findings closed.
+
+| Check | Result |
+|---|---|
+| `@fail_closed_cli` + symlink `CERT_PATH` | rc=1, `ERROR: symlink path rejected: …`, no traceback |
+| `@fail_closed_cli` + directory `CERT_PATH` | rc=1, `ERROR: path is not a regular file: …`, no traceback |
+| `@fail_closed_cli` + corrupt JSON `CERT_PATH` | rc=1, `ERROR: malformed JSON: …`, no traceback |
+| `require_finite(10**400)` / `-(10**400)` | `ValueError: x overflows IEEE-754 float` (not `OverflowError`) |
+| 3-mode `-I` hardening suite | `Ran 10 tests … OK` in `-I -B`, `-I -O -B`, `-I -B -W error` |
+
+Repro (exit 0, "ALL PASS"):
+
+```bash
+cd /tmp && python3 -I -B r2_of_repro.py
+# PASS require_finite(10**400) -> ValueError: x overflows IEEE-754 float
+# PASS CERT_PATH symlink: rc=1 stderr='ERROR: symlink path rejected: ...'
+# PASS CERT_PATH directory: rc=1 stderr='ERROR: path is not a regular file: ...'
+# PASS CERT_PATH corrupt: rc=1 stderr='ERROR: malformed JSON: ...'
+# RESULT: ALL PASS
+```
+
+## VERIFIED — `ff/` (funi-floors #9 R2, HEAD `dac97fcb`)
+
+All R1 findings closed.
+
+| Check | Result |
+|---|---|
+| `solve_funicular_cassette(fc_MPa=nan)` | `ValueError: fc_MPa must be finite, got nan` |
+| `evaluate_2hr_fire_endurance(cover_mm=+inf)` | `ValueError: cover_mm must be finite, got inf` |
+| `evaluate_punching_shear_collar(q_live_kPa=nan)` | `ValueError: q_live_kPa must be finite, got nan` |
+| `evaluate_dg11_vibration(..., EI_eff_Nm2_per_m=nan)` | `ValueError: EI_eff_Nm2_per_m must be finite, got nan` |
+| `require_finite(10**400)` / `-(10**400)` | `ValueError: x overflows IEEE-754 float` |
+| Bare `assert` statements across all `.py` (AST sweep) | **0** (4 files scanned) |
+| 3-mode `-I` hardening suite | `Ran 12 tests … OK` in `-I -B`, `-I -O -B`, `-I -B -W error` |
+
+Repro (exit 0, "ALL PASS"):
+
+```bash
+cd /tmp && python3 -I -B r2_ff_repro.py
+# PASS solve_funicular_cassette(fc_MPa=nan) -> ValueError: fc_MPa must be finite, got nan
+# PASS evaluate_2hr_fire_endurance(cover_mm=+inf) -> ValueError: cover_mm must be finite, got inf
+# PASS evaluate_punching_shear_collar(q_live_kPa=nan) -> ValueError: q_live_kPa must be finite, got nan
+# PASS evaluate_dg11_vibration(EI_eff_Nm2_per_m=nan) -> ValueError: EI_eff_Nm2_per_m must be finite, got nan
+# PASS require_finite(10**400) -> ValueError: x overflows IEEE-754 float
+# AST bare assert statements in ff/*.py: 0 []
+# RESULT: ALL PASS
+```
+
+### Notes
+- Both repos remained byte-clean: `git status --porcelain` empty on each; all scratch work in `/tmp`.
+- SymPy is absent in this clean-room, so the `of/` entrypoint repro stubs `sympy` and isolates `build_certificate` (same technique as the committed suite); the `CERT_PATH` read/parse path under test is **not** mocked.
+- No residual defects observed in either repo.

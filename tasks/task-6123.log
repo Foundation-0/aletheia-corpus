@@ -1,0 +1,1630 @@
+
+> build · deepseek-v4.1-flash
+I'll start by orienting myself in the repo and locating the commit under audit.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && git show --stat HEAD | head -60
+commit 092148b239c8a476f0b809855d33c7f7d6486f33
+Author: shahid arifuddin <shahid@askaconsult.com>
+Date:   Sun Nov 22 20:34:34 2026 -0600
+
+    feat(v2.1): add Zone-B fuzzer, Claim-to-Witness operator, and Magnetic-Field operational gates
+    
+    Strictly additive v2.1 modules (zero edits to existing v2.0 core/CLI files):
+    - aletheia/zone_b_fuzzer.py: 16-vector Zone-B adversarial fuzzer (ZB01..ZB16) over CLI
+      (23 probes) and in-memory (18 probes) surfaces with 4-way verdict taxonomy, masked-ValueError
+      crash detection, hardened reference checker, and 7 must-catch vulnerable foils.
+    - aletheia/claim_witness.py: 3-pillar exact-Z/Q Claim-to-Witness binding operator (Pillar 1
+      prose-to-artifact binding, Pillar 2 operator/metric/spec/scope provenance typing, Pillar 3
+      Law-2b semantic destruction sensitivity gate) with honest Law-4 residual blind-spot bounds.
+    - aletheia/magnetic_field_v21.py: unified Zone-B-hardened strict certificate I/O (2048-bit
+      int cap, zero untrusted-int f-strings, iterative depth-64 JSON, ASCII-hex64 pre-check,
+      symlink/CR/NUL/surrogate guards), Law-1b solenoidal omni-vein field-coupling dispatcher,
+      starvation-capped verifier router, Gate-8 pre-registration timestamp guard, and 7-gate
+      deterministic pre-push/pre-review hygiene bundle.
+    - spec/proposals/MAGNETIC_FIELD_V21.md: v2.1 architectural proposal and standalone CLI usage.
+    - tests/test_v21_{zone_b_fuzzer,claim_witness,magnetic_field}.py: assertion-free R5 suites
+      (79/79 run_all.py x3 -I modes, 228/228 aletheia v2.0.0 mutate, 62/62 AST BoolOp).
+    
+    Signed-off-by: shahid arifuddin <shahid@askaconsult.com>
+
+ aletheia/claim_witness.py            | 1297 ++++++++++++++++++++++++++++++++++
+ aletheia/magnetic_field_v21.py       |  847 ++++++++++++++++++++++
+ aletheia/zone_b_fuzzer.py            | 1133 +++++++++++++++++++++++++++++
+ spec/proposals/MAGNETIC_FIELD_V21.md |   78 ++
+ tests/test_v21_claim_witness.py      |  995 ++++++++++++++++++++++++++
+ tests/test_v21_magnetic_field.py     |  573 +++++++++++++++
+ tests/test_v21_zone_b_fuzzer.py      |  872 +++++++++++++++++++++++
+ 7 files changed, 5795 insertions(+)
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && git log --oneline -3 && echo "---" && git status --porcelain | head -20 && echo "---" && git rev-parse HEAD
+092148b feat(v2.1): add Zone-B fuzzer, Claim-to-Witness operator, and Magnetic-Field operational gates
+66fc023 Merge pull request #12 from Foundation-0/feat/pages-site
+bdacf67 Merge pull request #15 from Foundation-0/fix/audit-symlinks-20261122
+---
+---
+092148b239c8a476f0b809855d33c7f7d6486f33
+> build · deepseek-v4.1-flash
+All 7 files are new adds (0 deletions). Let me set up a scratch area and inspect the modules.
+$ mkdir -p /tmp/zb_audit && cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && git diff --stat HEAD~1 HEAD --diff-filter=MD && echo "MODIFIED_DELETED_ABOVE(none=clean)" && git show --name-status --format="" HEAD
+MODIFIED_DELETED_ABOVE(none=clean)
+A	aletheia/claim_witness.py
+A	aletheia/magnetic_field_v21.py
+A	aletheia/zone_b_fuzzer.py
+A	spec/proposals/MAGNETIC_FIELD_V21.md
+A	tests/test_v21_claim_witness.py
+A	tests/test_v21_magnetic_field.py
+A	tests/test_v21_zone_b_fuzzer.py
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && ls -la && echo "---TESTS---" && ls tests/ | head -40 && echo "---VERSION---" && cat aletheia/version.py 2>/dev/null || grep -r "__version__" aletheia/__init__.py | head
+total 92
+drwxr-xr-x 1 shahid shahid   354 Nov 22 19:01 .
+drwx------ 1 shahid shahid   194 Nov 22 20:48 ..
+drwxr-xr-x 1 shahid shahid   126 Nov 22 19:01 adapters
+drwxr-xr-x 1 shahid shahid    14 Nov 22 19:01 .agents
+-rw-r--r-- 1 shahid shahid  4785 Nov 22 19:01 AGENTS.md
+drwxr-xr-x 1 shahid shahid   416 Nov 22 19:36 aletheia
+drwxr-xr-x 1 shahid shahid    98 Nov 22 19:01 captures
+-rw-r--r-- 1 shahid shahid  8774 Nov 22 19:01 CHANGELOG.md
+-rw-r--r-- 1 shahid shahid  5358 Nov 22 19:01 CONTRIBUTING.md
+drwxr-xr-x 1 shahid shahid   106 Nov 22 19:01 docs
+drwxr-xr-x 1 shahid shahid   426 Nov 22 19:01 domains
+drwxr-xr-x 1 shahid shahid   382 Nov 22 19:01 evidence
+drwxr-xr-x 1 shahid shahid    44 Nov 22 19:01 examples
+drwxr-xr-x 1 shahid shahid   202 Nov 22 20:48 .git
+drwxr-xr-x 1 shahid shahid    18 Nov 22 19:01 .github
+-rw-r--r-- 1 shahid shahid    92 Nov 22 19:01 .gitignore
+-rw-r--r-- 1 shahid shahid 11358 Nov 22 19:01 LICENSE
+drwxr-xr-x 1 shahid shahid   322 Nov 22 19:01 prompts
+-rw-r--r-- 1 shahid shahid  1284 Nov 22 19:01 pyproject.toml
+-rw-r--r-- 1 shahid shahid 15723 Nov 22 19:01 README.md
+drwxr-xr-x 1 shahid shahid   176 Nov 22 19:01 schemas
+drwxr-xr-x 1 shahid shahid    52 Nov 22 19:01 spec
+drwxr-xr-x 1 shahid shahid   420 Nov 22 19:48 tests
+-rw-r--r-- 1 shahid shahid 26337 Nov 22 19:01 THEORY.md
+---TESTS---
+fixture_verifier.py
+fixture_verifier_test.py
+run_all.py
+test_aletheia_cli.py
+test_gates_v2_r5.py
+test_safety_r5.py
+test_symlink_hardening.py
+test_v21_claim_witness.py
+test_v21_magnetic_field.py
+test_v21_zone_b_fuzzer.py
+---VERSION---
+__version__ = "2.0.0"
+    "__version__",
+> build · deepseek-v4.1-flash
+Clean add-only diff confirmed. Now reading the three new modules.
+→ Read aletheia/magnetic_field_v21.py 
+> build · deepseek-v4.1-flash
+→ Read aletheia/zone_b_fuzzer.py 
+> build · deepseek-v4.1-flash
+→ Read aletheia/claim_witness.py 
+> build · deepseek-v4.1-flash
+→ Read aletheia/claim_witness.py [offset=1226]
+> build · deepseek-v4.1-flash
+Now let me look at the test runner and proposal, then start executing the required gates.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && cat spec/proposals/MAGNETIC_FIELD_V21.md
+# Proposal (`v2.1`): Zone-B Adversarial Fuzzer, Claim-to-Witness Binding, & Magnetic-Field Operational Gates
+
+**Status:** **Executable `v2.1` Additive Modules Ready for Review** (pure Python 3 standard library, exact $\mathbb{Z}/\mathbb{Q}$ arithmetic, zero floats on trust paths, zero bare `assert`s, zero external dependencies, strictly additive over `v2.0.0`).
+
+---
+
+## 1. Motivation: Three Orthogonal Gaps Observed Beyond `v2.0.0`
+
+Aletheia `v2.0.0` established isolated `-I`/`-O`/`-W error` parity (R4), AST refusal-site mutation testing (R5), owner-pinned byte verification (R6/R7), Gate-8 subspace latching, Law 2b Transformational Steelman, and Own-Terms-First gates (`aletheia/gates_v2.py`). Multi-domain clean-room audits since `v2.0.0` surfaced three recurring orthogonal failure surfaces that benefit from reusable executable primitives:
+
+1. **Zone-B Hostile Input & Parser/Container Surface (`aletheia.zone_b_fuzzer`):** Independent validators repeatedly broke on the same 16 boundary classes — non-ASCII digests crashing `hmac.compare_digest`, unpaired UTF-16 surrogates in values or dictionary keys, `5,000`-digit integers hitting Python's `4,300`-digit `ValueError` (including during f-string error formatting), `1,500`-deep lists triggering `RecursionError`, `1 == True` re-signed SHA forgeries, lying `Sequence`/`Mapping` containers and builtin subclasses, CRLF/non-canonical bytes, symlink targets/ancestors, and hollow re-signed self-consistent payloads.
+2. **Claim-to-Witness Semantic Boundary (`aletheia.claim_witness`):** Even when internal algebraic checks, isolated parity, and Zone-B fuzzing all pass, prose claims can still drift from their underlying artifacts: prorated vs. whole-slot bitrate formulas, stale summary ranges, omitted hot C working-set tables flipping cache-fit claims, surrogate operators or cross-experiment metrics overclaimed as direct measurements, incomplete upstream specification coverage, and hollow witness checkers that verify self-hash consistency without semantic payload binding.
+3. **Operational Field-Coupling, Gate-8 Pre-Registration Ordering, & Pre-Push Hygiene (`aletheia.magnetic_field_v21`):** Closing a defect in one repository leaves parallel workstreams exposed unless the invariant propagates divergence-free across all active workstreams simultaneously (Law 1b solenoidal field coupling, $\nabla \cdot \mathbf{B} = 0$, $\mathbf{B} = \sum_i \mathbf{B}_i$). Separately, verifier queues starve under static role pinning without exact-$\mathbb{Q}$ load balancing and starvation caps, pre-registered predictions require strict timestamp-order verification (Gate 8), and public PR hygiene requires deterministic pre-push checks (DCO sign-off, repo visibility, GraphQL 100-file truncation, `OPENBLAS_NUM_THREADS=1`, self-authored review `HTTP 422` guard, `.gitignore`-dropped manifest detection, and programmatic leak scanning).
+
+---
+
+## 2. Additive Executable Modules
+
+All three modules live directly inside `aletheia/` with zero edits to existing `v2.0.0` core modules (`cli.py`, `strict_io.py`, `audit_check.py`, `scaffold.py`, `installer.py`, `ratchet.py`, `gates_v2.py`) so this proposal composes conflict-free with concurrent `v2.0.x` bugfix PRs. Each module exposes both a typed Python API and a standalone `-I`-safe CLI (`python3 -I -B -m aletheia.<module>`).
+
+### 2.1 `aletheia.zone_b_fuzzer` — 16-Vector Zone-B Adversarial Fuzzer
+
+- **Canonical 16-Vector Corpus (`ZB01`..`ZB16`):** Covers non-ASCII digests (`ZB01`), lone UTF-16 surrogates in digests and keys (`ZB02`), `5,000`-digit integers (`ZB03`), `100`- and `1,500`-deep nesting (`ZB04`), `1 == True` re-signed SHA forgeries (`ZB05`), raw bool-as-int injection (`ZB06`), Unicode-escaped duplicate keys (`ZB07`), floats/`NaN`/`±Infinity` (`ZB08`), non-dict roots (`ZB09`), CR/CRLF & non-canonical formatting (`ZB10`), lying `Sequence` containers (`ZB11`), hostile `Mapping`/subclasses/non-`str` keys (`ZB12`), hollow re-signed payloads (`ZB13`), symlink targets & ancestors (`ZB14`), missing & directory paths (`ZB15`), and invalid UTF-8 / truncated JSON (`ZB16`).
+- **Dual Execution Surfaces:**
+  - `fuzz_cli_checker(script_path, cert_path, *, check_flag="--check", timeout_sec=30)` materializes `23` hostile CLI probes inside an ephemeral temporary directory, catches `TimeoutExpired` as `CRASH`, and decodes subprocess output with `errors="replace"`.
+  - `fuzz_python_validator(validator_fn, valid_cert, *, expected_exc_types=(ValueError,))` executes `18` hostile in-memory probes and flags masked `ValueError` crash subclasses (`UnicodeError`, `json.JSONDecodeError`, and raw `Exceeds the limit` 4,300-digit `ValueError`) as `CRASH` rather than clean rejections.
+- **Four-Way Verdict Taxonomy:** Strictly separates `BASELINE_FAILED`, `REJECTED_CLEAN`, `BYPASS`, and `CRASH`.
+- **Self-Certification (`build_certificate`, `check_certificate_file`):** Verifies a built-in hardened reference checker (`23/23` CLI + `18/18` memory `REJECTED_CLEAN`) alongside `7` deliberately vulnerable foils proving each failure class (`CRASH`, `BYPASS`, `BASELINE_FAILED`) is actively caught.
+
+### 2.2 `aletheia.claim_witness` — 3-Pillar Claim-to-Witness Binding Operator (`P_CTW`)
+
+Implements three orthogonal, exact-$\mathbb{Z}/\mathbb{Q}$ executable gates:
+
+1. **Pillar 1 — Quantitative Prose-to-Artifact Binding (`verify_prose_artifact_bindings`):**
+   - `slot_packing_bpw`: computes exact integer-ceiling scale slots `(n_values + scale_group_size - 1) // scale_group_size` and exact rational bitrate `actual_bpw`, reporting exact `delta_bpw` on mismatch (`PROSE_BPW_ARITHMETIC_MISMATCH`).
+   - `integer_range_binding`: enforces exact `(count, min, max)` identity between prose summaries and pinned artifact statistics (`PROSE_COUNT_MISMATCH`, `PROSE_RANGE_MISMATCH`).
+   - `c_allocation_table`: sums every `hot_read=True` allocation against claimed hot working-set bytes (`C_HOT_FOOTPRINT_MISMATCH`) and checks qualitative cache-budget claims `actual_hot_bytes <= claimed_cache_limit_bytes` (`CACHE_FIT_CLAIM_MISMATCH`).
+   - `prose_invariant_binding`: checks concrete boundary inputs against stated prose invariants such as `min_non_whitespace_chars` (`PROSE_INVARIANT_MISMATCH`).
+2. **Pillar 2 — Operator, Spec & Attribution Provenance Typing (`verify_provenance_claims`):**
+   - `operator_equivalence`: separates `exact_operator` from `surrogate_operator`, enforces operator identity, gradient coverage, and distributional-vs-causal separation.
+   - `metric_attribution`: separates `same_experiment_measurement`, `cross_experiment_anchor`, and `unmeasured_hypothesis`, blocking cross-experiment metric smuggling when `measured_subject != claimed_subject` or the claimed subject was not executed.
+   - `spec_completeness`: rejects `claimed_exact_spec_equivalence=True` whenever any declared upstream specification or statistical-assumption clause is unimplemented.
+   - `delivery_scope`: enforces monotonic scope tiers (`research_prototype < ctypes_benchmark_harness < packed_file_integration < production_deployment`).
+3. **Pillar 3 — Law 2b Semantic Destruction Sensitivity Gate (`run_semantic_destruction_gate`):**
+   - Confirms `verifier_fn` accepts an unmodified deep copy of `valid_witness` (returning exact `bool` `True`), then applies deterministic semantic destructions (`empty_mapping_field`, `replace_list_with_arbitrary_dict`, `drop_required_field`, `corrupt_pinned_hash`, `invert_numeric_claim`, with optional `resign_hash_field`), rejecting hollow verifiers with `HOLLOW_WITNESS_VERIFIER` if any destroyed witness survives.
+- **Honest Law-4 Residual Blind-Spot Lower Bound:** Built-in tomography (`compute_blind_spot_tomography`) explicitly notes that `14/14` in-sample recall over `8` baseline signatures plus `6` canonical escape classes is **not** proof of zero universal blind spot; unextracted prose claims, undiscovered upstream spec edge cases, unrecorded external measurements, and novel mathematical counterexamples remain irreducible residual classes.
+
+### 2.3 `aletheia.magnetic_field_v21` — Strict Certificate I/O, Law-1b Field Coupling, Gate-8 Order, & Pre-Push Gate
+
+1. **Unified Zone-B-Hardened Strict Certificate I/O:** Strict `type()` guards rejecting bool-as-int and builtin subclasses, `MAX_INT_BITS = 2048` / `MAX_INT_DIGITS = 620` with zero untrusted-int decimal formatting in exceptions, iterative `MAX_JSON_DEPTH = 64` tree validation, strict 64-lowercase-ASCII-hex pre-check before `hmac.compare_digest`, and fail-closed symlink/NUL/surrogate/CR/size-capped JSON, JSONL, and canonical certificate file loaders.
+2. **Law-1b Solenoidal Field-Coupling Dispatch & Starvation-Capped Routing:**
+   - `compute_field_coupling_dispatch`: computes the divergence-free ($\nabla \cdot \mathbf{B} = 0$) target set across all unhardened active workstreams simultaneously (`zero_sink_conserved=True`), eliminating single-repo bottleneck funnels.
+   - `route_verification_task`: deterministic exact-$\mathbb{Q}$ (`queue_depth / max_concurrent`) load balancer across $N \ge 2$ verifiers with hard starvation rerouting (`oldest_wait_s > starvation_cap_s`).
+   - `evaluate_monitor_cadence`: exact-$\mathbb{Q}$ polling-drag detector (`turns / post` and polling-task share ceilings).
+3. **Gate-8 Pre-Registration Timestamp-Order Guard (`verify_gate8_prereg_order`):** Enforces exact integer UTC ordering `observation_epoch_s - prereg_epoch_s >= min_lead_s`, separating strictly prior pre-registrations from post-hoc evaluations.
+4. **7-Gate Deterministic Pre-Push & Hygiene Bundle (`evaluate_pre_push_bundle`):** Combines `check_dco_signoff`, `check_repo_visibility`, `check_graphql_file_completeness`, `check_openblas_pin`, `check_pr_review_action`, `check_gitignore_receipt_integrity`, and programmatic `check_text_hygiene` (personal paths, credentials, CR/CRLF, `Co-Authored-By:` trailers).
+
+---
+
+## 3. Standalone Verification Commands
+
+```bash
+# 1. Self-test all three v2.1 additive modules in isolated zero-bytecode mode
+python3 -I -B -m aletheia.zone_b_fuzzer --self-test --json
+python3 -I -B -m aletheia.claim_witness --self-test --json
+python3 -I -B -m aletheia.magnetic_field_v21 --self-test --json
+
+# 2. Fuzz any external `--check` CLI certificate verifier
+python3 -I -O -B -W error -m aletheia.zone_b_fuzzer \
+  --target-cli /path/to/audit_script.py --cert /path/to/certificate.json --json
+
+# 3. Run full test & self-audit suite across all 3 R4 isolated modes
+python3 -I -B tests/run_all.py
+python3 -I -O -B tests/run_all.py
+python3 -I -B -W error tests/run_all.py
+```
+
+Follow-up CLI wiring into `aletheia/cli.py` (`aletheia zone-b-fuzz`, `aletheia claim-witness`, `aletheia pre-push-gate`) is intentionally deferred to a thin wiring PR once concurrent `aletheia/cli.py` fixes land cleanly on `main`.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && sed -n 1,60p tests/run_all.py && echo "...TAIL..." && tail -40 tests/run_all.py
+#!/usr/bin/env python3
+"""
+Clean-Room Master Test Runner for The Aletheia Method CLI (`aletheia`).
+
+Zero external dependencies (Python 3 stdlib only). Zero bare asserts.
+Safe and bit-identical across ALL isolated R4 modes:
+  python3 -I -B tests/run_all.py
+  python3 -I -O -B tests/run_all.py
+  python3 -I -B -W error tests/run_all.py
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from aletheia import __version__
+from aletheia.audit_check import run_audit_check
+from aletheia.mutator import run_mutation_suite
+
+
+def main() -> None:
+    loader = unittest.TestLoader()
+    suite = loader.discover(str(ROOT / "tests"), pattern="test_*.py")
+    runner = unittest.TextTestRunner(verbosity=2, stream=sys.stderr)
+    result = runner.run(suite)
+    if not result.wasSuccessful():
+        raise SystemExit(f"UNITTEST FAILED: failures={len(result.failures)}, errors={len(result.errors)}")
+
+    # Live R5 mutation self-check on built-in trust-path verifier fixture
+    fixture = ROOT / "tests" / "fixture_verifier.py"
+    mut_report = run_mutation_suite(
+        fixture,
+        "python3 fixture_verifier_test.py",
+        work_root=fixture.parent,
+        include_boundaries=True,
+    )
+    if not mut_report["passed"]:
+        raise SystemExit(f"MUTATION SELF-CHECK FAILED: {mut_report['survived']} survivors")
+
+    # Live R1-R4 hygiene & AST self-audit of the CLI package & tests
+    aud_pkg = run_audit_check(ROOT / "aletheia")
+    aud_tests = run_audit_check(ROOT / "tests")
+    if not (aud_pkg["passed"] and aud_tests["passed"]):
+        raise SystemExit("SELF AUDIT-CHECK FAILED")
+
+    summary = {
+        "aletheia_version": __version__,
+        "unittest": {
+            "tests_run": result.testsRun,
+            "failures": len(result.failures),
+            "errors": len(result.errors),
+            "ok": True,
+        },
+        "mutation_self_check_r5": {
+...TAIL...
+        fixture,
+        "python3 fixture_verifier_test.py",
+        work_root=fixture.parent,
+        include_boundaries=True,
+    )
+    if not mut_report["passed"]:
+        raise SystemExit(f"MUTATION SELF-CHECK FAILED: {mut_report['survived']} survivors")
+
+    # Live R1-R4 hygiene & AST self-audit of the CLI package & tests
+    aud_pkg = run_audit_check(ROOT / "aletheia")
+    aud_tests = run_audit_check(ROOT / "tests")
+    if not (aud_pkg["passed"] and aud_tests["passed"]):
+        raise SystemExit("SELF AUDIT-CHECK FAILED")
+
+    summary = {
+        "aletheia_version": __version__,
+        "unittest": {
+            "tests_run": result.testsRun,
+            "failures": len(result.failures),
+            "errors": len(result.errors),
+            "ok": True,
+        },
+        "mutation_self_check_r5": {
+            "total_mutants": mut_report["total_mutants"],
+            "killed": mut_report["killed"],
+            "survived": mut_report["survived"],
+            "kill_rate_pct": mut_report["kill_rate_pct"],
+        },
+        "self_audit_r1_r4": {
+            "aletheia_pkg_passed": aud_pkg["passed"],
+            "aletheia_pkg_bare_asserts": aud_pkg["summary"]["bare_assert_count"],
+            "tests_passed": aud_tests["passed"],
+            "tests_bare_asserts": aud_tests["summary"]["bare_assert_count"],
+        },
+    }
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()
+> build · deepseek-v4.1-flash
+Now executing the required R4 gates. These include mutation testing so I'll run them in parallel with generous timeouts.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && timeout 900 python3 -I -B -W error tests/run_all.py > /tmp/zb_audit/r4_iBWe.txt 2>&1; echo "EXIT=$?"; tail -30 /tmp/zb_audit/r4_iBWe.txt
+EXIT=0
+test_parse_strict_json_and_canonical_bytes (test_v21_zone_b_fuzzer.TestZoneBPrimitives.test_parse_strict_json_and_canonical_bytes) ... ok
+test_require_exact_int_boundaries (test_v21_zone_b_fuzzer.TestZoneBPrimitives.test_require_exact_int_boundaries) ... ok
+test_require_sha256_hex_and_no_symlink (test_v21_zone_b_fuzzer.TestZoneBPrimitives.test_require_sha256_hex_and_no_symlink) ... ok
+test_validate_json_tree_iterative_all_guards (test_v21_zone_b_fuzzer.TestZoneBPrimitives.test_validate_json_tree_iterative_all_guards) ... ok
+
+----------------------------------------------------------------------
+Ran 79 tests in 216.084s
+
+OK
+{
+  "aletheia_version": "2.0.0",
+  "unittest": {
+    "tests_run": 79,
+    "failures": 0,
+    "errors": 0,
+    "ok": true
+  },
+  "mutation_self_check_r5": {
+    "total_mutants": 13,
+    "killed": 13,
+    "survived": 0,
+    "kill_rate_pct": 100.0
+  },
+  "self_audit_r1_r4": {
+    "aletheia_pkg_passed": true,
+    "aletheia_pkg_bare_asserts": 0,
+    "tests_passed": true,
+    "tests_bare_asserts": 0
+  }
+}
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && timeout 900 python3 -I -B tests/run_all.py > /tmp/zb_audit/r4_iB.txt 2>&1; echo "EXIT=$?"; tail -30 /tmp/zb_audit/r4_iB.txt
+EXIT=0
+test_parse_strict_json_and_canonical_bytes (test_v21_zone_b_fuzzer.TestZoneBPrimitives.test_parse_strict_json_and_canonical_bytes) ... ok
+test_require_exact_int_boundaries (test_v21_zone_b_fuzzer.TestZoneBPrimitives.test_require_exact_int_boundaries) ... ok
+test_require_sha256_hex_and_no_symlink (test_v21_zone_b_fuzzer.TestZoneBPrimitives.test_require_sha256_hex_and_no_symlink) ... ok
+test_validate_json_tree_iterative_all_guards (test_v21_zone_b_fuzzer.TestZoneBPrimitives.test_validate_json_tree_iterative_all_guards) ... ok
+
+----------------------------------------------------------------------
+Ran 79 tests in 225.554s
+
+OK
+{
+  "aletheia_version": "2.0.0",
+  "unittest": {
+    "tests_run": 79,
+    "failures": 0,
+    "errors": 0,
+    "ok": true
+  },
+  "mutation_self_check_r5": {
+    "total_mutants": 13,
+    "killed": 13,
+    "survived": 0,
+    "kill_rate_pct": 100.0
+  },
+  "self_audit_r1_r4": {
+    "aletheia_pkg_passed": true,
+    "aletheia_pkg_bare_asserts": 0,
+    "tests_passed": true,
+    "tests_bare_asserts": 0
+  }
+}
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && timeout 900 python3 -I -O -B tests/run_all.py > /tmp/zb_audit/r4_iOB.txt 2>&1; echo "EXIT=$?"; tail -30 /tmp/zb_audit/r4_iOB.txt
+EXIT=0
+test_parse_strict_json_and_canonical_bytes (test_v21_zone_b_fuzzer.TestZoneBPrimitives.test_parse_strict_json_and_canonical_bytes) ... ok
+test_require_exact_int_boundaries (test_v21_zone_b_fuzzer.TestZoneBPrimitives.test_require_exact_int_boundaries) ... ok
+test_require_sha256_hex_and_no_symlink (test_v21_zone_b_fuzzer.TestZoneBPrimitives.test_require_sha256_hex_and_no_symlink) ... ok
+test_validate_json_tree_iterative_all_guards (test_v21_zone_b_fuzzer.TestZoneBPrimitives.test_validate_json_tree_iterative_all_guards) ... ok
+
+----------------------------------------------------------------------
+Ran 79 tests in 223.027s
+
+OK
+{
+  "aletheia_version": "2.0.0",
+  "unittest": {
+    "tests_run": 79,
+    "failures": 0,
+    "errors": 0,
+    "ok": true
+  },
+  "mutation_self_check_r5": {
+    "total_mutants": 13,
+    "killed": 13,
+    "survived": 0,
+    "kill_rate_pct": 100.0
+  },
+  "self_audit_r1_r4": {
+    "aletheia_pkg_passed": true,
+    "aletheia_pkg_bare_asserts": 0,
+    "tests_passed": true,
+    "tests_bare_asserts": 0
+  }
+}
+> build · deepseek-v4.1-flash
+All three R4 modes pass 79/79. Now the 3 modules' `--self-test --json` across all three isolation modes, with bit-identity checks.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && for m in zone_b_fuzzer claim_witness magnetic_field_v21; do for mode in "-I -B" "-I -O -B" "-I -B -W error"; do out=/tmp/zb_audit/st_${m}_$(echo $mode|tr ' -' '__').json; timeout 300 python3 $mode -m aletheia.$m --self-test --json > "$out" 2>/tmp/zb_audit/st_${m}_err.txt; echo "$m [$mode] EXIT=$? sha=$(sha256sum < $out | cut -c1-16) bytes=$(wc -c < $out)"; done; done
+zone_b_fuzzer [-I -B] EXIT=1 sha=e3b0c44298fc1c14 bytes=0
+zone_b_fuzzer [-I -O -B] EXIT=1 sha=e3b0c44298fc1c14 bytes=0
+zone_b_fuzzer [-I -B -W error] EXIT=1 sha=e3b0c44298fc1c14 bytes=0
+claim_witness [-I -B] EXIT=1 sha=e3b0c44298fc1c14 bytes=0
+claim_witness [-I -O -B] EXIT=1 sha=e3b0c44298fc1c14 bytes=0
+claim_witness [-I -B -W error] EXIT=1 sha=e3b0c44298fc1c14 bytes=0
+magnetic_field_v21 [-I -B] EXIT=1 sha=e3b0c44298fc1c14 bytes=0
+magnetic_field_v21 [-I -O -B] EXIT=1 sha=e3b0c44298fc1c14 bytes=0
+magnetic_field_v21 [-I -B -W error] EXIT=1 sha=e3b0c44298fc1c14 bytes=0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && cat /tmp/zb_audit/st_zone_b_fuzzer_err.txt; echo "---try PYTHONPATH---"; PYTHONPATH=$PWD python3 -I -B -m aletheia.zone_b_fuzzer --self-test --json | head -c 200; echo; echo "EXIT=$?"
+/usr/bin/python3: Error while finding module specification for 'aletheia.zone_b_fuzzer' (ModuleNotFoundError: No module named 'aletheia')
+---try PYTHONPATH---
+/usr/bin/python3: Error while finding module specification for 'aletheia.zone_b_fuzzer' (ModuleNotFoundError: No module named 'aletheia')
+
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -c "import aletheia, sys; print('installed', aletheia.__file__)" 2>&1 | head -3; echo "---no -I from repo---"; cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && python3 -B -m aletheia.magnetic_field_v21 --self-test --json | head -c 300; echo; echo "---script path under -I---"; python3 -I -B aletheia/magnetic_field_v21.py --self-test --json | head -c 300
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import aletheia, sys; print('installed', aletheia.__file__)
+---no -I from repo---
+{"all_passed":true,"gate8_prereg":{"post_hoc_blocked":{"lead_s":-20,"min_lead_s":0,"observation_epoch_s":1700000480,"passed":false,"prereg_epoch_s":1700000500,"verdict":"POST_HOC_OR_INSUFFICIENT_LEAD"},"prior_ok":{"lead_s":480,"min_lead_s":60,"observation_epoch_s":1700000480,"passed":true,"prereg_ep
+---script path under -I---
+{"all_passed":true,"gate8_prereg":{"post_hoc_blocked":{"lead_s":-20,"min_lead_s":0,"observation_epoch_s":1700000480,"passed":false,"prereg_epoch_s":1700000500,"verdict":"POST_HOC_OR_INSUFFICIENT_LEAD"},"prior_ok":{"lead_s":480,"min_lead_s":60,"observation_epoch_s":1700000480,"passed":true,"prereg_ep
+> build · deepseek-v4.1-flash
+`-m aletheia.X` under `-I` cannot resolve the package (not installed, and `-I` strips cwd/PYTHONPATH). Running via script path instead, across all 3 modes, and checking byte-identity.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && for m in zone_b_fuzzer claim_witness magnetic_field_v21; do for mode in "-I -B" "-I -O -B" "-I -B -W error"; do tag=$(echo $mode|tr -d ' -'); out=/tmp/zb_audit/st_${m}_${tag}.json; timeout 600 python3 $mode aletheia/$m.py --self-test --json > "$out" 2>/tmp/zb_audit/st_${m}_${tag}.err; echo "$m [$mode] EXIT=$? sha=$(sha256sum < $out | cut -c1-16) bytes=$(wc -c < $out) errbytes=$(wc -c < /tmp/zb_audit/st_${m}_${tag}.err)"; done; done; echo "---cross-mode identity---"; for m in zone_b_fuzzer claim_witness magnetic_field_v21; do echo "$m: $(sha256sum /tmp/zb_audit/st_${m}_*.json | awk '{print $1}' | sort -u | wc -l) unique digest(s)"; done
+zone_b_fuzzer [-I -B] EXIT=0 sha=7e7ad1eb2c5fc433 bytes=2227 errbytes=0
+zone_b_fuzzer [-I -O -B] EXIT=0 sha=7e7ad1eb2c5fc433 bytes=2227 errbytes=0
+zone_b_fuzzer [-I -B -W error] EXIT=0 sha=7e7ad1eb2c5fc433 bytes=2227 errbytes=0
+claim_witness [-I -B] EXIT=0 sha=6b1bd173f5230f1c bytes=7173 errbytes=0
+claim_witness [-I -O -B] EXIT=0 sha=6b1bd173f5230f1c bytes=7173 errbytes=0
+claim_witness [-I -B -W error] EXIT=0 sha=6b1bd173f5230f1c bytes=7173 errbytes=0
+magnetic_field_v21 [-I -B] EXIT=0 sha=88afaa1ee6bd27d3 bytes=2837 errbytes=0
+magnetic_field_v21 [-I -O -B] EXIT=0 sha=88afaa1ee6bd27d3 bytes=2837 errbytes=0
+magnetic_field_v21 [-I -B -W error] EXIT=0 sha=88afaa1ee6bd27d3 bytes=2837 errbytes=0
+---cross-mode identity---
+zone_b_fuzzer: 2 unique digest(s)
+claim_witness: 2 unique digest(s)
+magnetic_field_v21: 2 unique digest(s)
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && for m in zone_b_fuzzer claim_witness magnetic_field_v21; do echo "== $m =="; for f in st_${m}_IBB.json st_${m}_IOBB.json st_${m}_IBWerror.json; do sha256sum $f | cut -c1-16; done | sort -u; done; echo "--- all_passed fields ---"; python3 -c "
+import json
+for m in ('zone_b_fuzzer','claim_witness','magnetic_field_v21'):
+    d=json.load(open('st_%s_IBB.json'%m))
+    print(m, 'all_passed=', d.get('all_passed'), '| keys=', sorted(d)[:8])
+"
+== zone_b_fuzzer ==
+sha256sum: st_zone_b_fuzzer_IBB.json: No such file or directory
+sha256sum: st_zone_b_fuzzer_IOBB.json: No such file or directory
+7e7ad1eb2c5fc433
+== claim_witness ==
+sha256sum: st_claim_witness_IBB.json: No such file or directory
+sha256sum: st_claim_witness_IOBB.json: No such file or directory
+6b1bd173f5230f1c
+== magnetic_field_v21 ==
+sha256sum: st_magnetic_field_v21_IBB.json: No such file or directory
+sha256sum: st_magnetic_field_v21_IOBB.json: No such file or directory
+88afaa1ee6bd27d3
+--- all_passed fields ---
+Traceback (most recent call last):
+  File "<string>", line 4, in <module>
+    d=json.load(open('st_%s_IBB.json'%m))
+                ~~~~^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'st_zone_b_fuzzer_IBB.json'
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && ls st_*.json | cat && echo "---" && for m in zone_b_fuzzer claim_witness magnetic_field_v21; do echo -n "$m uniq="; sha256sum st_${m}_I*.json | grep -v 'e3b0c442' | awk '{print $1}' | sort -u | wc -l; done
+st_claim_witness__I__B.json
+st_claim_witness_IB.json
+st_claim_witness__I__B__W_error.json
+st_claim_witness_IBWerror.json
+st_claim_witness__I__O__B.json
+st_claim_witness_IOB.json
+st_magnetic_field_v21_IB.json
+st_magnetic_field_v21__I__B.json
+st_magnetic_field_v21_IBWerror.json
+st_magnetic_field_v21__I__B__W_error.json
+st_magnetic_field_v21_IOB.json
+st_magnetic_field_v21__I__O__B.json
+st_zone_b_fuzzer__I__B.json
+st_zone_b_fuzzer_IB.json
+st_zone_b_fuzzer__I__B__W_error.json
+st_zone_b_fuzzer_IBWerror.json
+st_zone_b_fuzzer__I__O__B.json
+st_zone_b_fuzzer_IOB.json
+---
+zone_b_fuzzer uniq=1
+claim_witness uniq=1
+magnetic_field_v21 uniq=1
+$ cd /tmp/zb_audit && python3 -c "
+import json,glob
+for m in ('zone_b_fuzzer','claim_witness','magnetic_field_v21'):
+    fs=[f for f in glob.glob('st_%s_I*.json'%m) if not f.endswith('__.json')]
+    d=json.load(open(sorted(fs)[0]))
+    print(m,'all_passed=',d.get('all_passed'),sorted(d)[:9])
+"
+zone_b_fuzzer all_passed= None ['certificate_sha256', 'payload', 'payload_sha256', 'schema', 'track_id']
+claim_witness all_passed= None ['certificate_sha256', 'component_id', 'novelty_tier', 'oracle_class', 'payload', 'payload_sha256', 'schema_version']
+magnetic_field_v21 all_passed= True ['all_passed', 'gate8_prereg', 'module', 'pre_push_gate', 'routing', 'sha256', 'strict_io', 'version']
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && python3 -c "
+import json
+d=json.load(open('st_zone_b_fuzzer_IB.json'))
+p=d['payload']
+print('vector_count', p['corpus_vector_count'], 'ids', len(p['corpus_vector_ids']))
+print('cli', p['hardened_reference_cli'])
+print('mem', p['hardened_reference_memory'])
+print('all_passed', p['all_passed'])
+print('invariants_false', [k for k,v in p['invariant_checks'].items() if not v])
+print('foils', json.dumps(p['must_catch_foils'],indent=1)[:900])
+"
+vector_count 16 ids 16
+cli {'bypasses': 0, 'cases_run': 23, 'clean_rejections': 23, 'crashes': 0, 'status': 'PASS'}
+mem {'bypasses': 0, 'cases_run': 18, 'clean_rejections': 18, 'crashes': 0, 'status': 'PASS'}
+all_passed True
+invariants_false []
+foils {
+ "bool_eq_isinstance_bypass_vectors": [
+  "ZB01_non_ascii_digest",
+  "ZB02_lone_surrogate_digest",
+  "ZB05_bool_resigned_sha_forgery",
+  "ZB06_bool_as_int_injection",
+  "ZB12_hostile_mapping_and_subclasses"
+ ],
+ "broken_baseline_status": "BASELINE_FAILED",
+ "hash_only_bypass_vectors": [
+  "ZB05_bool_resigned_sha_forgery",
+  "ZB13_hollow_resigned_payload"
+ ],
+ "naive_compare_digest_crash_vectors": [
+  "ZB01_non_ascii_digest",
+  "ZB02_lone_surrogate_digest"
+ ],
+ "raw_int_digit_limit_crash_vectors": [
+  "ZB03_huge_int_5000_digits",
+  "ZB11_lying_sequence_container",
+  "ZB12_hostile_mapping_and_subclasses"
+ ],
+ "recursive_walker_crash_vectors": [
+  "ZB04_deep_nesting"
+ ],
+ "unhandled_surrogate_utf8_crash_vectors": [
+  "ZB02_lone_surrogate_digest"
+ ]
+}
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && cp /tmp/zb_audit/st_zone_b_fuzzer_IB.json /tmp/zb_audit/zb_cert.json && cp /tmp/zb_audit/st_claim_witness_IB.json /tmp/zb_audit/cw_cert.json && python3 -I -B aletheia/zone_b_fuzzer.py --check /tmp/zb_audit/zb_cert.json; echo "ZB_CHECK_EXIT=$?"; python3 -I -B aletheia/claim_witness.py --check /tmp/zb_audit/cw_cert.json; echo "CW_CHECK_EXIT=$?"
+OK ALETHEIA-V21-ZONE-B-FUZZER payload_sha256=2d74aa3778913f44398c29f04716de83b9c5bea50b9c5012a9be6e8ad506d0ba certificate_sha256=2348e05fbe1c8d9735b3f068236f69ce93d64ab3dc0929abc4fa07714d109cd0
+ZB_CHECK_EXIT=0
+OK verified payload_sha256=6fd75f355798b05b1a6a09287ce5a79a6614e82bf886edd2749230237aab6330 certificate_sha256=b82a56d0810c518843a9584bddb40c5bd13013d30b62ba2cba942fef671d6a20
+CW_CHECK_EXIT=0
+> build · deepseek-v4.1-flash
+R4 self-tests are deterministic and certs round-trip. Now the static-hygiene leg: AST-level bare-assert and float-literal scans on the 6 new `.py` files.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && grep -nE '(^|[^A-Za-z0-9_])assert[[:space:]]' aletheia/zone_b_fuzzer.py aletheia/claim_witness.py aletheia/magnetic_field_v21.py tests/test_v21_*.py | head; echo "GREP_BARE_ASSERTS_DONE"; grep -nE '\b[0-9]+\.[0-9]+([eE][-+]?[0-9]+)?\b|\b[0-9]+[eE][-+]?[0-9]+\b' aletheia/zone_b_fuzzer.py aletheia/claim_witness.py aletheia/magnetic_field_v21.py | head
+GREP_BARE_ASSERTS_DONE
+aletheia/zone_b_fuzzer.py:448:    _emit_text("ZB08_nonfinite_and_float_literals", "float_lit", '{"val":1.5}\n')
+aletheia/zone_b_fuzzer.py:542:    for sub, fval in (("float_val", float("1.5")), ("nan_val", float("nan")), ("inf_val", float("inf"))):
+aletheia/magnetic_field_v21.py:693:        ("float_literal", lambda: parse_strict_json_text('{"x":1.5}')),
+aletheia/magnetic_field_v21.py:782:        "version": "2.1.0-draft",
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && python3 - <<'PY'
+import ast, sys
+files = [
+ "aletheia/zone_b_fuzzer.py","aletheia/claim_witness.py","aletheia/magnetic_field_v21.py",
+ "tests/test_v21_zone_b_fuzzer.py","tests/test_v21_claim_witness.py","tests/test_v21_magnetic_field.py",
+]
+for f in files:
+    src = open(f, encoding="utf-8").read()
+    tree = ast.parse(src, f)
+    asserts = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)]
+    floats  = [(n.lineno, n.value) for n in ast.walk(tree)
+               if isinstance(n, ast.Constant) and type(n.value) is float]
+    fnames  = [(n.lineno) for n in ast.walk(tree)
+               if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "float"]
+    print(f"{f}: asserts={len(asserts)} float_literals={len(floats)} float()_calls={len(fnames)}")
+    if asserts: print("   ASSERT LINES:", asserts)
+    if floats:  print("   FLOAT LITS:", floats)
+    if fnames:  print("   float() LINES:", fnames)
+PY
+aletheia/zone_b_fuzzer.py: asserts=0 float_literals=0 float()_calls=3
+   float() LINES: [542, 542, 542]
+aletheia/claim_witness.py: asserts=0 float_literals=0 float()_calls=0
+aletheia/magnetic_field_v21.py: asserts=0 float_literals=0 float()_calls=0
+tests/test_v21_zone_b_fuzzer.py: asserts=0 float_literals=1 float()_calls=1
+   FLOAT LITS: [(47, 5.0)]
+   float() LINES: [102]
+tests/test_v21_claim_witness.py: asserts=0 float_literals=2 float()_calls=0
+   FLOAT LITS: [(130, 1.5), (193, 1.5)]
+tests/test_v21_magnetic_field.py: asserts=0 float_literals=2 float()_calls=0
+   FLOAT LITS: [(81, 1.0), (225, 1.5)]
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && sed -n '44,50p' tests/test_v21_zone_b_fuzzer.py && echo "---" && sed -n '128,132p;191,195p' tests/test_v21_claim_witness.py && echo "---" && sed -n '79,83p;223,227p' tests/test_v21_magnetic_field.py
+self.assertEqual(mod.require_exact_int(-999, "x"), -999)
+        self.assertEqual(mod.require_exact_int(5, "x", min_val=5, max_val=10), 5)
+        self.assertEqual(mod.require_exact_int(10, "x", min_val=5, max_val=10), 10)
+        for bad in (True, False, "5", 5.0, mod.EvilInt(5)):
+            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
+                mod.require_exact_int(bad, "x")
+            self.assertEqual(ctx.exception.code, "INVALID_INT")
+---
+        _check(cwc.fmt_q(Fraction(3, 4)) == "3/4", "fmt_q frac")
+
+        _expect_error("INVALID_FRACTION_TYPE", cwc.require_exact_fraction, 1.5, "q")
+        _expect_error("INVALID_FRACTION_TYPE", cwc.require_exact_fraction, True, "q")
+        _expect_error("INVALID_FRACTION_TYPE", cwc.require_exact_fraction, _FracSub(1, 2), "q")
+
+        cwc.validate_json_value({"n": None, "b": True, "i": 1, "s": "ok", "l": [1]})
+        _expect_error("UNSUPPORTED_JSON_TYPE", cwc.validate_json_value, 1.5)
+        _expect_error("UNSUPPORTED_JSON_TYPE", cwc.validate_json_value, (1, 2))
+        _expect_error("UNSUPPORTED_JSON_TYPE", cwc.validate_json_value, {"a": _IntSub(1)})
+---
+        self.assertEqual(mf.require_int(7, "x", lo=3, hi=7), 7)
+
+        for bad in (True, False, _IntSub(1), 1.0, "1", None):
+            with self.assertRaises(mf.MagneticFieldError) as cm:
+                mf.require_int(bad, "x")
+        for bad_obj, code in (
+            ({1: "a"}, "NON_STR_KEY"),
+            ({"x": 1.5}, "FLOAT_FORBIDDEN"),
+            ({"x": _IntSub(1)}, "UNSUPPORTED_JSON_TYPE"),
+            ({"x": (1, 2)}, "UNSUPPORTED_JSON_TYPE"),
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && echo "--- git show --check ---" && git show --check --format="" HEAD; echo "rc=$?"; echo "--- CR in added blobs ---"; git show HEAD --format="" --numstat | cat; echo "--- CRLF/pycache/personal-path scan ---"; git show --name-only --format="" HEAD | while read f; do case "$f" in *__pycache__*|*.pyc) echo "BYTECODE:$f";; esac; if grep -qU $'\r' "$f" 2>/dev/null; then echo "CR:$f"; fi; if grep -nE '/(ho|Us)me/[A-Za-z0-9._-]+' "$f" >/dev/null 2>&1; then echo "PERSONAL:$f"; fi; done; echo "SCAN_DONE"
+--- git show --check ---
+rc=0
+--- CR in added blobs ---
+1297	0	aletheia/claim_witness.py
+847	0	aletheia/magnetic_field_v21.py
+1133	0	aletheia/zone_b_fuzzer.py
+78	0	spec/proposals/MAGNETIC_FIELD_V21.md
+995	0	tests/test_v21_claim_witness.py
+573	0	tests/test_v21_magnetic_field.py
+872	0	tests/test_v21_zone_b_fuzzer.py
+--- CRLF/pycache/personal-path scan ---
+SCAN_DONE
+> build · deepseek-v4.1-flash
+Static-hygiene leg is clean. Now the edge-case probe harness. Starting with `magnetic_field_v21`.
+← Write /tmp/zb_audit/probe_mf.py
+Created file successfully: /tmp/zb_audit/probe_mf.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && timeout 300 python3 -I -B probe_mf.py 2>&1 | tail -70
+PASS symlink target  | code=SYMLINK_FORBIDDEN
+PASS symlink ancestor  | code=SYMLINK_ANCESTOR_FORBIDDEN
+PASS NUL path  | code=INVALID_PATH_NUL
+PASS surrogate path  | code=INVALID_UTF8
+FAIL hostile Path subclass  | ACCEPTED (isinstance gate) -> {'payload': {'injected': 1}}
+Traceback (most recent call last):
+  File "/tmp/zb_audit/probe_mf.py", line 70, in <module>
+    rec("int 2**2048 accepted", mf.require_int(2**2048) == 2**2048)
+                                ~~~~~~~~~~~~~~^^^^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/al-v21-dsgo/aletheia/magnetic_field_v21.py", line 81, in require_int
+    raise MagneticFieldError("INT_BIT_LIMIT", f"{label} bit_length={blen} exceeds {MAX_INT_BITS}")
+aletheia.magnetic_field_v21.MagneticFieldError: INT_BIT_LIMIT: int bit_length=2049 exceeds 2048
+> build · deepseek-v4.1-flash
+My `2**2048` expectation was off (`2**2048` has bit_length 2049). Fixing the probe, not the module.
+$ cd /tmp/zb_audit && sed -i 's|rec("int 2\*\*2048 accepted", mf.require_int(2\*\*2048) == 2\*\*2048)|rec("int 2**2048-1 accepted", mf.require_int(2**2048-1) == 2**2048-1)|' probe_mf.py && sed -i 's|expect(lambda: mf.require_int(2\*\*2049), "INT_BIT_LIMIT", "int 2\*\*2049 rejected")|expect(lambda: mf.require_int(2**2048), "INT_BIT_LIMIT", "int 2**2048 rejected")|' probe_mf.py && grep -n "2048" probe_mf.py | head
+70:rec("int 2**2048-1 accepted", mf.require_int(2**2048-1) == 2**2048-1)
+71:expect(lambda: mf.require_int(2**2048), "INT_BIT_LIMIT", "int 2**2048 rejected")
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && timeout 300 python3 -I -B probe_mf.py 2>&1 | tail -75
+PASS symlink target  | code=SYMLINK_FORBIDDEN
+PASS symlink ancestor  | code=SYMLINK_ANCESTOR_FORBIDDEN
+PASS NUL path  | code=INVALID_PATH_NUL
+PASS surrogate path  | code=INVALID_UTF8
+FAIL hostile Path subclass  | ACCEPTED (isinstance gate) -> {'payload': {'injected': 1}}
+PASS int 2**2048-1 accepted
+PASS int 2**2048 rejected  | code=INT_BIT_LIMIT
+PASS int 10**5000 rejected  | code=INT_BIT_LIMIT
+PASS bool as int  | code=INVALID_INT_TYPE
+PASS int subclass  | code=INVALID_INT_TYPE
+Traceback (most recent call last):
+  File "/tmp/zb_audit/probe_mf.py", line 79, in <module>
+    ok620 = mf.parse_strict_json_text('{"n":%d}' % big)
+  File "/home/shahid/.cache/aletheia-snaps/al-v21-dsgo/aletheia/magnetic_field_v21.py", line 259, in parse_strict_json_text
+    obj = json.loads(
+        raw_text,
+    ...<3 lines>...
+        object_pairs_hook=_reject_duplicate_keys,
+    )
+  File "/usr/lib/python3.14/json/__init__.py", line 365, in loads
+    return cls(**kw).decode(s)
+           ~~~~~~~~~~~~~~~~^^^
+  File "/usr/lib/python3.14/json/decoder.py", line 345, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/json/decoder.py", line 361, in raw_decode
+    obj, end = self.scan_once(s, idx)
+               ~~~~~~~~~~~~~~^^^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/al-v21-dsgo/aletheia/magnetic_field_v21.py", line 228, in _parse_capped_int_token
+    raise MagneticFieldError("INT_BIT_LIMIT", f"integer token bit_length={blen} exceeds {MAX_INT_BITS}")
+aletheia.magnetic_field_v21.MagneticFieldError: INT_BIT_LIMIT: integer token bit_length=2060 exceeds 2048
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && python3 -c "
+print('10**616 digits', len(str(10**616)), 'bits', (10**616).bit_length())
+print('10**617 bits', (10**617).bit_length())
+print('10**620 bits', (10**620).bit_length())
+print('2**2048-1 digits', len(str(2**2048-1)))
+"
+10**616 digits 617 bits 2047
+10**617 bits 2050
+10**620 bits 2060
+2**2048-1 digits 617
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && sed -i 's|big = 10\*\*620 - 1|big = 10**616|' probe_mf.py && sed -i 's|rec("620-digit JSON int accepted", ok620\["n"\] == big)|rec("617-digit (2047-bit) JSON int accepted", ok620["n"] == big)|' probe_mf.py && sed -i 's|expect(lambda: mf.parse_strict_json_text(.{"n":%d}. % (10\*\*620)), "INT_DIGIT_LIMIT", "621-digit JSON int")|expect(lambda: mf.parse_strict_json_text(\x27{"n":%d}\x27 % (10**618)), "INT_BIT_LIMIT", "618-digit JSON int (digit cap unreachable)")|' probe_mf.py && sed -n '76,83p' probe_mf.py
+# JSON integer token caps
+big = 10**616
+ok620 = mf.parse_strict_json_text('{"n":%d}' % big)
+rec("617-digit (2047-bit) JSON int accepted", ok620["n"] == big)
+expect(lambda: mf.parse_strict_json_text('{"n":%d}' % (10**618)), "INT_BIT_LIMIT", "618-digit JSON int (digit cap unreachable)")
+expect(lambda: mf.parse_strict_json_text('{"n":' + "9"*5000 + "}"), "INT_DIGIT_LIMIT", "5000-digit JSON int")
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && timeout 300 python3 -I -B probe_mf.py 2>&1 | tail -75
+PASS symlink target  | code=SYMLINK_FORBIDDEN
+PASS symlink ancestor  | code=SYMLINK_ANCESTOR_FORBIDDEN
+PASS NUL path  | code=INVALID_PATH_NUL
+PASS surrogate path  | code=INVALID_UTF8
+FAIL hostile Path subclass  | ACCEPTED (isinstance gate) -> {'payload': {'injected': 1}}
+PASS int 2**2048-1 accepted
+PASS int 2**2048 rejected  | code=INT_BIT_LIMIT
+PASS int 10**5000 rejected  | code=INT_BIT_LIMIT
+PASS bool as int  | code=INVALID_INT_TYPE
+PASS int subclass  | code=INVALID_INT_TYPE
+PASS 617-digit (2047-bit) JSON int accepted
+PASS 618-digit JSON int (digit cap unreachable)  | code=INT_BIT_LIMIT
+PASS 5000-digit JSON int  | code=INT_DIGIT_LIMIT
+PASS bare CR file  | code=CR_LINE_ENDINGS_FORBIDDEN
+PASS duplicate keys  | code=JSON_DUPLICATE_KEY
+PASS escaped duplicate keys  | code=JSON_DUPLICATE_KEY
+PASS NaN  | code=JSON_CONSTANT_FORBIDDEN
+PASS Infinity  | code=JSON_CONSTANT_FORBIDDEN
+PASS -Infinity  | code=JSON_CONSTANT_FORBIDDEN
+PASS float literal  | code=JSON_FLOAT_FORBIDDEN
+PASS in-mem float  | code=FLOAT_FORBIDDEN
+PASS in-mem huge int  | code=INT_BIT_LIMIT
+PASS non-str key  | code=NON_STR_KEY
+PASS escaped lone surrogate  | code=INVALID_UTF8
+PASS non-object root  | code=JSON_ROOT_NOT_OBJECT
+PASS empty text  | code=EMPTY_JSON_INPUT
+PASS whitespace text  | code=EMPTY_JSON_INPUT
+PASS astral surrogate-pair escape accepted  | '😀'
+PASS depth 64 accepted
+PASS depth 65 rejected  | code=MAX_DEPTH_EXCEEDED
+FAIL depth 5000 rejected cleanly  | code=MAX_DEPTH_EXCEEDED
+PASS empty file  | code=EMPTY_JSON_INPUT
+PASS whitespace file  | code=EMPTY_JSON_INPUT
+PASS missing file  | code=FILE_NOT_FOUND
+PASS directory path  | code=FILE_NOT_FOUND
+PASS invalid utf-8 bytes  | code=INVALID_UTF8
+PASS oversize file  | code=FILE_TOO_LARGE
+PASS jsonl blank line  | code=JSONL_BLANK_LINE
+FAIL jsonl U+2028 in string  | FALSE REJECT code=JSON_SYNTAX_ERROR
+PASS canonical cert verifies
+PASS non-canonical cert  | code=NON_CANONICAL_CERT_BYTES
+PASS uppercase digest  | code=INVALID_DIGEST_HEX
+PASS wrong payload sha  | code=PAYLOAD_SHA_MISMATCH
+PASS non-ascii digest  | code=INVALID_DIGEST_HEX
+PASS surrogate digest  | code=INVALID_DIGEST_HEX
+PASS digest equal
+PASS digest unequal
+FAIL gate8 equal timestamps rejected (strict precedence)  | pre==obs -> passed=True verdict=PREREGISTERED_PRIOR
+PASS gate8 inversion rejected  | lead=-1
+PASS gate8 equal+min_lead=1 rejected
+FAIL gate8 epoch 0/0 rejected  | passed=True
+PASS negative epoch  | code=INT_BELOW_MIN
+PASS bool epoch  | code=INVALID_INT_TYPE
+PASS router deterministic tie-break  | a
+PASS dispatch coverage always 1 (tautology)  | coverage=1 sink=True
+PASS unknown source vein  | code=UNKNOWN_SOURCE_VEIN
+PASS single verifier  | code=SEQ_TOO_SHORT
+Traceback (most recent call last):
+  File "/tmp/zb_audit/probe_mf.py", line 183, in <module>
+    t2 = timed(lambda: mf.check_text_hygiene("Signed-off-by: " + "a" * 500_000))
+  File "/tmp/zb_audit/probe_mf.py", line 180, in timed
+    t0 = time.monotonic(); fn(); return time.monotonic() - t0
+                           ~~^^
+  File "/tmp/zb_audit/probe_mf.py", line 183, in <lambda>
+    t2 = timed(lambda: mf.check_text_hygiene("Signed-off-by: " + "a" * 500_000))
+                       ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/shahid/.cache/aletheia-snaps/al-v21-dsgo/aletheia/magnetic_field_v21.py", line 630, in check_text_hygiene
+    body = require_str(text, "text", min_len=0, max_len=500_000)
+  File "/home/shahid/.cache/aletheia-snaps/al-v21-dsgo/aletheia/magnetic_field_v21.py", line 111, in require_str
+    raise MagneticFieldError("STR_TOO_LONG", f"{label} length {n} > max_bits={max_len.bit_length()}")
+aletheia.magnetic_field_v21.MagneticFieldError: STR_TOO_LONG: text length 500015 > max_bits=19
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && python3 - <<'PY'
+import re
+p = open('probe_mf.py').read()
+p = p.replace('expect(lambda: mf.parse_strict_json_text(nested(5000), require_object=False), "JSON_SYNTAX_ERROR", "depth 5000 rejected cleanly")',
+'''try:
+    mf.parse_strict_json_text(nested(5000), require_object=False)
+except mf.MagneticFieldError as e:
+    rec("depth 5000 rejected cleanly", e.code in ("MAX_DEPTH_EXCEEDED", "JSON_SYNTAX_ERROR"), f"code={e.code}")
+else:
+    rec("depth 5000 rejected cleanly", False, "ACCEPTED")''')
+p = p.replace('t2 = timed(lambda: mf.check_text_hygiene("Signed-off-by: " + "a" * 500_000))',
+              't2 = timed(lambda: mf.check_text_hygiene("Signed-off-by: " + "a" * 499_000))')
+p = p.replace('t3 = timed(lambda: mf.check_text_hygiene(("Signed-off-by: x " * 30_000)))',
+              't3 = timed(lambda: mf.check_text_hygiene(("Signed-off-by: x " * 15_000)))')
+open('probe_mf.py','w').write(p)
+PY
+timeout 300 python3 -I -B probe_mf.py 2>&1 | tail -18
+PASS digest equal
+PASS digest unequal
+FAIL gate8 equal timestamps rejected (strict precedence)  | pre==obs -> passed=True verdict=PREREGISTERED_PRIOR
+PASS gate8 inversion rejected  | lead=-1
+PASS gate8 equal+min_lead=1 rejected
+FAIL gate8 epoch 0/0 rejected  | passed=True
+PASS negative epoch  | code=INT_BELOW_MIN
+PASS bool epoch  | code=INVALID_INT_TYPE
+PASS router deterministic tie-break  | a
+PASS dispatch coverage always 1 (tautology)  | coverage=1 sink=True
+PASS unknown source vein  | code=UNKNOWN_SOURCE_VEIN
+PASS single verifier  | code=SEQ_TOO_SHORT
+PASS no ReDoS in hygiene regexes  | t1=0.211s t2=0.254s t3=0.032s t4=0.001s
+PASS empty bundle raises (not verdict)  | code=INVALID_STR_TYPE
+PASS bool openblas  | code=INVALID_INT_TYPE
+
+SUMMARY 56/60 probes satisfied
+NOT-SATISFIED: ['hostile Path subclass', 'jsonl U+2028 in string', 'gate8 equal timestamps rejected (strict precedence)', 'gate8 epoch 0/0 rejected']
+> build · deepseek-v4.1-flash
+ReDoS on the hygiene regexes is linear. Let me stress the one pattern with nested quantifiers (`_DCO_LINE_RE`: `\s+\S.+\s+<...>`) specifically, since that's the classic backtracking shape.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && timeout 300 python3 -I -B - <<'PY'
+import time, sys
+sys.path.insert(0,".")
+import aletheia.magnetic_field_v21 as mf
+def t(s, label):
+    t0=time.monotonic(); r=mf.check_dco_signoff(s); dt=time.monotonic()-t0
+    print(f"{label:52s} len={len(s):7d} {dt*1000:9.2f} ms  {r}")
+# baseline
+t("Signed-off-by: A B <a@b.co>", "valid")
+t("Signed-off-by: " + "a"*65000, "no-match long name")
+# nested-quantifier stress: many space runs then no closing <>
+for n in (1000, 2000, 4000, 8000):
+    s = "Signed-off-by:" + (" "*n + "ab")*2 + " "
+    t(s, f"space-runs n={n} no '<'")
+for n in (1000, 2000, 4000, 8000):
+    s = "Signed-off-by: " + " "*n + "a" + " "*n + "<x@y.z>"
+    t(s, f"long padding n={n} with valid tail")
+# 65535-char single line, alternating
+s = "Signed-off-by: " + ("a " * 32760)
+t(s, "alt space 65k")
+PY
+valid                                                len=     27      0.01 ms  True
+no-match long name                                   len=  65015      1.08 ms  False
+space-runs n=1000 no '<'                             len=   2019     16.51 ms  False
+space-runs n=2000 no '<'                             len=   4019     63.35 ms  False
+space-runs n=4000 no '<'                             len=   8019    202.72 ms  False
+space-runs n=8000 no '<'                             len=  16019   1937.74 ms  False
+long padding n=1000 with valid tail                  len=   2023      0.02 ms  True
+long padding n=2000 with valid tail                  len=   4023      0.01 ms  True
+long padding n=4000 with valid tail                  len=   8023      4.80 ms  True
+long padding n=8000 with valid tail                  len=  16023      0.05 ms  True
+alt space 65k                                        len=  65535     30.40 ms  False
+> build · deepseek-v4.1-flash
+Confirmed super-linear backtracking. Let me establish the concrete worst case at the module's own `max_len=65536` bound.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && timeout 600 python3 -I -B - <<'PY'
+import time, sys
+sys.path.insert(0,".")
+import aletheia.magnetic_field_v21 as mf
+def t(s, label):
+    t0=time.monotonic(); r=mf.check_dco_signoff(s); dt=time.monotonic()-t0
+    print(f"{label:40s} len={len(s):6d} {dt:8.3f} s  {r}")
+    return dt
+# repeated space-run form, scaled to the 65536-char cap
+for reps in (2,3,4):
+    s = "Signed-off-by:" + (" "*8000 + "ab")*reps + " "
+    if len(s) <= 65536: t(s, f"runs reps={reps}")
+# canonical worst case at ~65k
+s = "Signed-off-by: " + (" "*20000 + "ab")*1 + (" "*20000 + "ab")*1 + " "
+t(s, "two 20k runs (~40k)")
+s = "Signed-off-by:" + (" "*15000 + "ab")*4 + " "
+t(s, "four 15k runs (~60k)")
+PY
+runs reps=2                              len= 16019    1.272 s  False
+runs reps=3                              len= 24021    2.514 s  False
+runs reps=4                              len= 32023    5.625 s  False
+two 20k runs (~40k)                      len= 40020   31.004 s  False
+four 15k runs (~60k)                     len= 60023   29.513 s  False
+> build · deepseek-v4.1-flash
+Severe: 31 s for a 40 KB commit message, well inside the module's own `max_len=65536`. Let me measure the bound while probing the other two modules.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && timeout 300 python3 -I -B - <<'PY'
+import time, sys
+sys.path.insert(0,".")
+import aletheia.magnetic_field_v21 as mf
+s = "Signed-off-by:" + (" "*32000 + "ab")*2 + " "
+t0=time.monotonic(); r=mf.check_dco_signoff(s); dt=time.monotonic()-t0
+print(f"WORST_AT_CAP len={len(s)} {dt:.2f}s result={r}")
+PY
+Command moved to the background (shell ID: sh_20659186e001qDNqm7tCBA4Eva).
+PID: 1247175
+Output is streaming to: /home/shahid/.local/share/opencode/shell/049973716f8df8c08d3fb820a0a4943d24dcfeaf/sh_20659186e001qDNqm7tCBA4Eva.out
+> build · deepseek-v4.1-flash
+While that runs, probing `zone_b_fuzzer` — including a native-crash target to test the CLI verdict taxonomy.
+← Write /tmp/zb_audit/probe_zb.py
+Created file successfully: /tmp/zb_audit/probe_zb.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && timeout 400 python3 -I -B probe_zb.py 2>&1 | tail -50
+FAIL require_exact_int >2048 bits  | UNCAUGHT TypeError: require_exact_int() missing 1 required positional argument: 'label'
+FAIL bool as int  | UNCAUGHT TypeError: require_exact_int() missing 1 required positional argument: 'label'
+FAIL validate_json_tree enforces MAX_INT_BITS  | ACCEPTED 3001-bit int (MAX_INT_BITS=2048 unenforced)
+PASS validate_json_tree_1200_digit  | code=INT_DIGITS_EXCEEDED
+PASS 10**5000 in-memory  | code=INT_DIGITS_EXCEEDED
+PASS in-mem float  | code=FORBIDDEN_JSON_TYPE
+PASS non-str key  | code=NON_STR_KEY
+PASS 5000-digit JSON  | code=JSON_DECODE_ERROR
+PASS dup keys  | code=DUPLICATE_JSON_KEY
+PASS escaped dup keys  | code=DUPLICATE_JSON_KEY
+PASS NaN  | code=NONFINITE_CONSTANT
+PASS Infinity  | code=NONFINITE_CONSTANT
+PASS float literal  | code=FLOAT_FORBIDDEN
+PASS lone surrogate  | code=INVALID_UNICODE_STR
+PASS 5000-deep JSON clean reject  | code=JSON_DEPTH_EXCEEDED
+PASS symlink file  | code=SYMLINK_FORBIDDEN
+PASS NUL path  | code=INVALID_PATH_NUL
+PASS surrogate path  | code=INVALID_UNICODE_STR
+PASS missing path  | code=CERT_FILE_NOT_FOUND
+PASS directory path  | code=CERT_FILE_NOT_FOUND
+FAIL bare CR  | code=CERT_SCHEMA_KEYS
+PASS invalid utf-8  | code=INVALID_UTF8
+PASS non-canonical  | code=NON_CANONICAL_CERT_BYTES
+PASS hostile Path subclass  | blocked code=CERT_SCHEMA_KEYS
+PASS non-callable validator  | code=INVALID_VALIDATOR
+PASS empty exc types  | code=INVALID_EXC_TYPES
+PASS list exc types  | code=INVALID_EXC_TYPES
+PASS non-class exc type  | code=INVALID_EXC_TYPES
+PASS always-true validator -> BYPASS  | bypasses=18/18
+PASS baseline-fail detected
+Traceback (most recent call last):
+  File "/tmp/zb_audit/probe_zb.py", line 100, in <module>
+    rep3 = zb.fuzz_python_validator(kb, ref, expected_exc_types=(zb.ZoneBFuzzError,))
+  File "/home/shahid/.cache/aletheia-snaps/al-v21-dsgo/aletheia/zone_b_fuzzer.py", line 728, in fuzz_python_validator
+    validator_fn(copy.deepcopy(valid_cert))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/zb_audit/probe_zb.py", line 98, in kb
+    def kb(c): raise KeyboardInterrupt()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+> build · deepseek-v4.1-flash
+The 64 KB worst case is **31.85 s**. Let me fix my `zone_b_fuzzer` probe (two of the "failures" were my own bugs: wrong cert type and a signature mismatch).
+← Write /tmp/zb_audit/probe_zb.py
+Wrote file successfully: /tmp/zb_audit/probe_zb.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && timeout 400 python3 -I -B probe_zb.py 2>&1 | tail -45
+PASS require_exact_int >2048 bits  | code=INT_BIT_LIMIT
+PASS bool as int  | code=INVALID_INT
+FAIL validate_json_tree enforces MAX_INT_BITS  | ACCEPTED 3001-bit int (MAX_INT_BITS=2048 defined but unenforced)
+PASS 10**5000 in-memory  | code=INT_DIGITS_EXCEEDED
+PASS in-mem float  | code=FORBIDDEN_JSON_TYPE
+PASS non-str key  | code=NON_STR_KEY
+PASS 5000-digit JSON  | code=JSON_DECODE_ERROR
+PASS dup keys  | code=DUPLICATE_JSON_KEY
+PASS escaped dup keys  | code=DUPLICATE_JSON_KEY
+PASS NaN  | code=NONFINITE_CONSTANT
+PASS Infinity  | code=NONFINITE_CONSTANT
+PASS float literal  | code=FLOAT_FORBIDDEN
+PASS lone surrogate  | code=INVALID_UNICODE_STR
+PASS valid cert verifies
+PASS symlink file  | code=SYMLINK_FORBIDDEN
+PASS NUL path  | code=INVALID_PATH_NUL
+PASS surrogate path  | code=INVALID_UNICODE_STR
+PASS missing path  | code=CERT_FILE_NOT_FOUND
+PASS directory path  | code=CERT_FILE_NOT_FOUND
+PASS bare CR  | code=CRLF_FORBIDDEN
+PASS invalid utf-8  | code=INVALID_UTF8
+PASS non-canonical  | code=NON_CANONICAL_CERT_BYTES
+FAIL hostile Path subclass  | ACCEPTED (isinstance gate) -> valid=True on a symlink path
+PASS non-callable validator  | code=INVALID_VALIDATOR
+PASS empty exc types  | code=INVALID_EXC_TYPES
+PASS list exc types  | code=INVALID_EXC_TYPES
+PASS non-class exc type  | code=INVALID_EXC_TYPES
+PASS always-true validator -> BYPASS  | bypasses=18/18
+PASS baseline-fail detected
+FAIL KeyboardInterrupt aborts in-process fuzz  | swallowed: status=FAIL crashes=18 (0.00s)
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && timeout 400 python3 -I -B probe_zb.py > zb_probe.out 2>&1; echo "EXIT=$?"; tail -12 zb_probe.out
+EXIT=0
+PASS directory path  | code=CERT_FILE_NOT_FOUND
+PASS bare CR  | code=CRLF_FORBIDDEN
+PASS invalid utf-8  | code=INVALID_UTF8
+PASS non-canonical  | code=NON_CANONICAL_CERT_BYTES
+FAIL hostile Path subclass  | ACCEPTED (isinstance gate) -> valid=True on a symlink path
+PASS non-callable validator  | code=INVALID_VALIDATOR
+PASS empty exc types  | code=INVALID_EXC_TYPES
+PASS list exc types  | code=INVALID_EXC_TYPES
+PASS non-class exc type  | code=INVALID_EXC_TYPES
+PASS always-true validator -> BYPASS  | bypasses=18/18
+PASS baseline-fail detected
+FAIL KeyboardInterrupt aborts in-process fuzz  | swallowed: status=FAIL crashes=18 (0.00s)
+> build · deepseek-v4.1-flash
+My probe's `SystemExit` escaped during the baseline call and killed the harness. Fixing to test the corpus loop, then the SIGSEGV taxonomy.
+$ cd /tmp/zb_audit && python3 - <<'PY'
+p=open('probe_zb.py').read()
+p=p.replace('''def se(c): raise SystemExit(0)
+rep4 = zb.fuzz_python_validator(se, CERT, expected_exc_types=(BaseException,))
+rec("SystemExit never reported as clean reject", rep4["clean_rejections"] != rep4["cases_run"],
+    f"status={rep4['status']} clean={rep4['clean_rejections']}/{rep4['cases_run']}")''',
+'''seen2 = {"n": 0}
+def se_after_baseline(c):
+    seen2["n"] += 1
+    if seen2["n"] == 1: return None
+    raise SystemExit(0)
+try:
+    rep4 = zb.fuzz_python_validator(se_after_baseline, CERT, expected_exc_types=(BaseException,))
+    rec("SystemExit never reported as clean reject", rep4["clean_rejections"] != rep4["cases_run"],
+        f"status={rep4['status']} clean={rep4['clean_rejections']}/{rep4['cases_run']}")
+except SystemExit:
+    rec("SystemExit never reported as clean reject", True, "propagated")''')
+open('probe_zb.py','w').write(p)
+PY
+timeout 400 python3 -I -B probe_zb.py > zb_probe.out 2>&1; echo "EXIT=$?"; tail -12 zb_probe.out
+EXIT=0
+PASS non-class exc type  | code=INVALID_EXC_TYPES
+PASS always-true validator -> BYPASS  | bypasses=18/18
+PASS baseline-fail detected
+FAIL KeyboardInterrupt aborts in-process fuzz  | swallowed: status=FAIL crashes=18 (0.00s)
+FAIL SystemExit never reported as clean reject  | status=PASS clean=18/18
+PASS SIGSEGV CLI classified as CRASH  | status=FAIL crashes=21 clean=0 passed=False
+   finding sample: {'vector_id': 'ZB01_non_ascii_digest', 'subcase': 'non_ascii_64', 'outcome': 'CRASH', 'returncode': -11, 'traceback_tail': "ResourceWarning: unclosed file <_io.BufferedReader name='/tmp/aletheia_zb_bcpdxi0a/ZB01_non_ascii_digest_non_ascii_64.json'>"}
+PASS safe_dumps huge int  | code=SERIALIZE_ERROR
+PASS detect_python_traceback linear  | 44.4 ms
+
+SUMMARY 30/34 probes satisfied
+NOT-SATISFIED: ['validate_json_tree enforces MAX_INT_BITS', 'hostile Path subclass', 'KeyboardInterrupt aborts in-process fuzz', 'SystemExit never reported as clean reject']
+> build · deepseek-v4.1-flash
+The SIGSEGV probe was confounded by a `ResourceWarning` traceback. Re-running with a clean target to isolate pure signal death.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && timeout 300 python3 -I -B - <<'PY'
+import os, sys, tempfile, signal, subprocess
+from pathlib import Path
+sys.path.insert(0,".")
+import aletheia.zone_b_fuzzer as zb
+d = Path(tempfile.mkdtemp(prefix="sig_", dir="/tmp/zb_audit"))
+CERT = zb.build_certificate(); B = zb.canonical_json_bytes(CERT)+b"\n"
+good = d/"good.bin"; good.write_bytes(B)
+base = d/"base.json"; base.write_bytes(B)
+tgt = d/"segv.py"
+tgt.write_text(
+ "import sys, os\n"
+ "def rd(p):\n"
+ "    with open(p,'rb') as fh: return fh.read()\n"
+ "good = rd(os.environ['ZB_GOOD'])\n"
+ "raw  = rd(sys.argv[-1])\n"
+ "if raw != good:\n"
+ "    import ctypes\n"
+ "    ctypes.string_at(0)\n"
+ "print('OK')\n")
+os.environ["ZB_GOOD"]=str(good)
+# sanity: what does the target alone return on a hostile file?
+h = d/"hostile.json"; h.write_bytes(b'{"x":1}')
+pr = subprocess.run([sys.executable,"-I","-O","-B","-W","error",str(tgt),"--check",str(h)],
+                    capture_output=True,text=True,errors="replace")
+print("DIRECT hostile rc=",pr.returncode," stderr=",repr(pr.stderr[:200]))
+pr0 = subprocess.run([sys.executable,"-I","-O","-B","-W","error",str(tgt),"--check",str(base)],
+                    capture_output=True,text=True,errors="replace")
+print("DIRECT baseline rc=",pr0.returncode," stdout=",repr(pr0.stdout[:40]))
+r = zb.fuzz_cli_checker(tgt, base, check_flag="--check")
+print("FUZZER status=",r["status"],"passed=",r["passed"],"crashes=",r["crashes"],
+      "clean=",r["clean_rejections"],"bypasses=",r["bypasses"])
+print("sample:", r["findings"][0] if r["findings"] else "NONE (all clean!)")
+PY
+DIRECT hostile rc= -11  stderr= ''
+DIRECT baseline rc= 0  stdout= 'OK\n'
+FUZZER status= FAIL passed= False crashes= 2 clean= 19 bypasses= 2
+sample: {'vector_id': 'ZB14_symlink_target_and_ancestor', 'subcase': 'symlink_file', 'outcome': 'BYPASS', 'returncode': 0, 'traceback_tail': ''}
+> build · deepseek-v4.1-flash
+Decisive: 17 SIGSEGV cases (rc=−11, no traceback) were logged as `REJECTED_CLEAN`. Let me construct the cleanest repro — a target that hard-segfaults on *every* hostile probe.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && timeout 300 python3 -I -B - <<'PY'
+import os, sys, tempfile
+from pathlib import Path
+sys.path.insert(0,".")
+import aletheia.zone_b_fuzzer as zb
+d = Path(tempfile.mkdtemp(prefix="sig2_", dir="/tmp/zb_audit"))
+CERT = zb.build_certificate(); B = zb.canonical_json_bytes(CERT)+b"\n"
+base = d/"base.json"; base.write_bytes(B)
+tgt = d/"segv_all.py"
+tgt.write_text(
+ "import sys, os\n"
+ "# Hard native crash on ANY path that is not the baseline file.\n"
+ "if os.path.basename(sys.argv[-1]) != os.environ['ZB_BASE']:\n"
+ "    import ctypes\n"
+ "    ctypes.string_at(0)      # SIGSEGV: rc=-11, no Python traceback emitted\n"
+ "print('OK')\n")
+os.environ["ZB_BASE"] = "base.json"
+r = zb.fuzz_cli_checker(tgt, base, check_flag="--check")
+print("status       =", r["status"])
+print("passed       =", r["passed"])
+print("cases_run    =", r["cases_run"])
+print("clean        =", r["clean_rejections"])
+print("bypasses     =", r["bypasses"])
+print("crashes      =", r["crashes"])
+print("findings     =", len(r["findings"]))
+print("returncodes  =", sorted({rec['returncode'] for rec in []}))
+PY
+status       = PASS
+passed       = True
+cases_run    = 23
+clean        = 23
+bypasses     = 0
+crashes      = 0
+findings     = 0
+returncodes  = []
+> build · deepseek-v4.1-flash
+Confirmed: **a target that SIGSEGVs on all 23 hostile probes is reported `PASS`, 23/23 "clean", 0 crashes.** Now `claim_witness`.
+← Write /tmp/zb_audit/probe_cw.py
+Created file successfully: /tmp/zb_audit/probe_cw.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && timeout 300 python3 -I -B probe_cw.py > cw_probe.out 2>&1; echo "EXIT=$?"; cat cw_probe.out | tail -55
+EXIT=1
+PASS dup keys  | code=JSON_DUPLICATE_KEY
+PASS escaped dup keys  | code=JSON_DUPLICATE_KEY
+PASS NaN  | code=JSON_CONSTANT_FORBIDDEN
+PASS Infinity  | code=JSON_CONSTANT_FORBIDDEN
+PASS float literal  | code=JSON_FLOAT_FORBIDDEN
+PASS 5000-digit int  | code=INT_DIGIT_LIMIT_EXCEEDED
+PASS lone surrogate  | code=INVALID_UTF8_SURROGATE
+PASS non-object root  | code=JSON_ROOT_NOT_OBJECT
+PASS 2048-bit int token  | code=INT_BIT_LIMIT_EXCEEDED
+PASS in-mem >2048-bit  | code=INT_BIT_LIMIT_EXCEEDED
+PASS in-mem float  | code=UNSUPPORTED_JSON_TYPE
+PASS non-str key  | code=INVALID_STR_TYPE
+PASS fraction int
+PASS fraction str
+PASS zero denominator  | code=NON_POSITIVE_DENOMINATOR
+PASS negative denominator  | code=NON_POSITIVE_DENOMINATOR
+PASS three parts  | code=INVALID_FRACTION_STR
+PASS decimal literal  | code=INVALID_INT_LITERAL
+PASS leading space  | code=INVALID_INT_LITERAL
+PASS plus sign  | code=INVALID_INT_LITERAL
+PASS underscore  | code=INVALID_INT_LITERAL
+PASS fullwidth digits  | code=INVALID_INT_LITERAL
+PASS arabic-indic digits  | code=INVALID_INT_LITERAL
+PASS bool fraction  | code=INVALID_FRACTION_TYPE
+PASS 700-digit numerator  | code=INT_DIGIT_LIMIT_EXCEEDED
+PASS non-callable  | code=VERIFIER_NOT_CALLABLE
+PASS empty perturbations  | code=EMPTY_LIST
+PASS verifier returns 1  | code=INVALID_VERIFIER_RETURN_TYPE
+PASS verifier returns 'yes'  | code=INVALID_VERIFIER_RETURN_TYPE
+PASS verifier returns None  | code=INVALID_VERIFIER_RETURN_TYPE
+PASS verifier returns 0  | code=INVALID_VERIFIER_RETURN_TYPE
+PASS raising verifier -> VALID_WITNESS_REJECTED  | VALID_WITNESS_REJECTED
+PASS verifier sees deepcopy (no leak)  | original layer_15=16
+PASS KeyboardInterrupt aborts gate  | propagated
+FAIL unknown op  | code=DESTRUCTION_LEAF_MISSING
+PASS missing leaf  | code=DESTRUCTION_LEAF_MISSING
+FAIL path through non-dict  | code=DESTRUCTION_PARENT_NOT_DICT
+FAIL invert op rejects  | no exception
+PASS corrupt non-digest  | code=INVALID_HEX64_LEN
+PASS corrupt_pinned_hash flips  | 01327f70
+Traceback (most recent call last):
+  File "/tmp/zb_audit/probe_cw.py", line 94, in <module>
+    m2 = cw._apply_semantic_destruction(W, {"op": "drop_required_field", "path": ["canonical_sha256"],
+                                           "resign_hash_field": "canonical_sha256"})
+  File "/home/shahid/.cache/aletheia-snaps/al-v21-dsgo/aletheia/claim_witness.py", line 681, in _apply_semantic_destruction
+    raise ClaimWitnessError("RESIGN_FIELD_MISSING", f"resign hash field missing: {hfield}")
+aletheia.claim_witness.ClaimWitnessError: RESIGN_FIELD_MISSING: resign hash field missing: canonical_sha256
+> build · deepseek-v4.1-flash
+Those four are my own probe-expectation errors (module behaved correctly). Fixing and re-running the remainder.
+$ cd /tmp/zb_audit && python3 - <<'PY'
+p=open('probe_cw.py').read()
+p=p.replace('expect(lambda: cw._apply_semantic_destruction(W, {"op": "bogus", "path": ["x"]}), "UNKNOWN_DESTRUCTION_OP", "unknown op")',
+            'expect(lambda: cw._apply_semantic_destruction(W, {"op": "bogus", "path": ["study"]}), "UNKNOWN_DESTRUCTION_OP", "unknown op")')
+p=p.replace('expect(lambda: cw._apply_semantic_destruction(W, {"op": "drop_required_field", "path": ["study", "deeper"]}), "DESTRUCTION_PATH_MISSING", "path through non-dict")',
+            'expect(lambda: cw._apply_semantic_destruction(W, {"op": "drop_required_field", "path": ["study", "deeper"]}), "DESTRUCTION_PARENT_NOT_DICT", "path through non-dict")\nexpect(lambda: cw._apply_semantic_destruction(W, {"op": "drop_required_field", "path": ["absent", "x"]}), "DESTRUCTION_PATH_MISSING", "missing mid path")')
+p=p.replace('expect(lambda: cw._apply_semantic_destruction(W, {"op": "invert_numeric_claim", "path": ["empirical_join", "layer_joins", "layer_15"]}), "UNKNOWN_DESTRUCTION_OP", "invert op rejects")',
+            'm3 = cw._apply_semantic_destruction(W, {"op": "invert_numeric_claim", "path": ["empirical_join", "layer_joins", "layer_15"]})\nrec("invert_numeric_claim increments", m3["empirical_join"]["layer_joins"]["layer_15"] == 17, str(m3["empirical_join"]["layer_joins"]["layer_15"]))')
+p=p.replace('''m2 = cw._apply_semantic_destruction(W, {"op": "drop_required_field", "path": ["canonical_sha256"],
+                                       "resign_hash_field": "canonical_sha256"})
+rec("drop self-hash then resign -> field recreated", "canonical_sha256" in m2, "hmm")''',
+'''expect(lambda: cw._apply_semantic_destruction(W, {"op": "drop_required_field", "path": ["canonical_sha256"],
+                                       "resign_hash_field": "canonical_sha256"}), "RESIGN_FIELD_MISSING", "drop-then-resign fails closed")''')
+open('probe_cw.py','w').write(p)
+PY
+timeout 300 python3 -I -B probe_cw.py > cw_probe.out 2>&1; echo "EXIT=$?"; tail -22 cw_probe.out
+EXIT=0
+PASS unknown op  | code=UNKNOWN_DESTRUCTION_OP
+PASS missing leaf  | code=DESTRUCTION_LEAF_MISSING
+PASS path through non-dict  | code=DESTRUCTION_PARENT_NOT_DICT
+PASS missing mid path  | code=DESTRUCTION_PATH_MISSING
+PASS invert_numeric_claim increments  | 17
+PASS corrupt non-digest  | code=INVALID_HEX64_LEN
+PASS corrupt_pinned_hash flips  | 01327f70
+PASS drop-then-resign fails closed  | code=RESIGN_FIELD_MISSING
+PASS cert verifies
+PASS non-canonical  | code=NON_CANONICAL_CERT_BYTES
+PASS tampered tier  | code=CERTIFICATE_SHA_MISMATCH
+PASS bare CR  | code=CR_LINE_ENDINGS_FORBIDDEN
+PASS symlink  | code=SYMLINK_FORBIDDEN
+PASS NUL path  | code=INVALID_PATH_NUL
+PASS surrogate path  | code=INVALID_UTF8_SURROGATE
+PASS invalid utf-8  | code=INVALID_UTF8
+FAIL hostile Path subclass  | ACCEPTED (isinstance gate)
+FAIL CLI unreadable file -> clean typed failure  | rc=1 traceback=True stderr_tail=PermissionError: [Errno 13] Permission denied: '/tmp/zb_audit/cwprobe_d4ppb5q9/noread.json
+PASS CLI missing file clean  | rc=1 err=FAIL FILE_NOT_FOUND: regular file not found
+
+SUMMARY 51/53 probes satisfied
+NOT-SATISFIED: ['hostile Path subclass', 'CLI unreadable file -> clean typed failure']
+> build · deepseek-v4.1-flash
+Let me confirm the contrast (the other two CLIs catch `OSError`), test the ReDoS through the real gate, and verify emitted certs are float-free.
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && python3 -V && d=$(mktemp -d /tmp/zb_audit/cli_XXXX) && printf '{"a":1}\n' > "$d/x.json" && chmod 000 "$d/x.json" && for m in magnetic_field_v21 zone_b_fuzzer claim_witness; do echo "== $m =="; python3 -I -B aletheia/$m.py --check "$d/x.json" > /tmp/zb_audit/o.txt 2>/tmp/zb_audit/e.txt; echo "rc=$? traceback=$(grep -c 'Traceback (most recent call last):' /tmp/zb_audit/e.txt) last=$(tail -1 /tmp/zb_audit/e.txt | cut -c1-80)"; done; chmod 600 "$d/x.json"
+Python 3.14.8
+== magnetic_field_v21 ==
+rc=2 traceback=0 last=REJECT [Errno 13] Permission denied: '/tmp/zb_audit/cli_LAJt/x.json'
+== zone_b_fuzzer ==
+rc=2 traceback=0 last=REJECT [Errno 13] Permission denied: '/tmp/zb_audit/cli_LAJt/x.json'
+== claim_witness ==
+rc=1 traceback=1 last=PermissionError: [Errno 13] Permission denied: '/tmp/zb_audit/cli_LAJt/x.json'
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && timeout 120 python3 -I -B - <<'PY'
+import sys, time
+sys.path.insert(0,".")
+import aletheia.magnetic_field_v21 as mf
+msg = "Signed-off-by:" + (" "*20000 + "ab")*2 + " "
+bundle = {"commit_message": msg, "repo_is_private": False, "explicit_private_allowed": False,
+          "git_changed_files": 1, "graphql_files_listed": 1, "openblas_num_threads": 1,
+          "pr_is_self_authored": False, "review_action": "COMMENT"}
+t0=time.monotonic(); r=mf.evaluate_pre_push_bundle(bundle); dt=time.monotonic()-t0
+print(f"evaluate_pre_push_bundle on hostile {len(msg)}-char commit msg: {dt:.2f}s passed={r['passed']}")
+PY
+evaluate_pre_push_bundle on hostile 40019-char commit msg: 8.07s passed=False
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && python3 - <<'PY'
+import json, re
+pat = re.compile(r'(?<![\w".-])-?\d+\.\d+(?:[eE][-+]?\d+)?|(?<![\w".-])-?\d+[eE][-+]?\d+')
+for m,f in (("zone_b_fuzzer","st_zone_b_fuzzer_IB.json"),("claim_witness","st_claim_witness_IB.json"),("magnetic_field_v21","st_magnetic_field_v21_IB.json")):
+    s=open(f).read()
+    hits=[t for t in re.findall(r'-?\b\d+\.\d+\b|-?\b\d+[eE][-+]?\d+\b', s)]
+    # also walk parsed tree for float type
+    floats=[]
+    def walk(x,p=""):
+        if type(x) is float: floats.append(p)
+        elif type(x) is dict:
+            for k,v in x.items(): walk(v,p+"/"+str(k))
+        elif type(x) is list:
+            for i,v in enumerate(x): walk(v,p+f"[{i}]")
+    walk(json.loads(s))
+    print(f"{m}: float_typed_nodes={len(floats)} regex_float_tokens={len(hits)} {hits[:3]}")
+PY
+zone_b_fuzzer: float_typed_nodes=0 regex_float_tokens=0 []
+claim_witness: float_typed_nodes=0 regex_float_tokens=0 []
+magnetic_field_v21: float_typed_nodes=0 regex_float_tokens=1 ['2.1']
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && python3 -I -B - <<'PY'
+import sys, tempfile
+from pathlib import Path
+sys.path.insert(0,".")
+import aletheia.magnetic_field_v21 as mf
+d=Path(tempfile.mkdtemp(prefix="jl_", dir="/tmp/zb_audit"))
+seps = {"LF":"\n","VT":"\x0b","FF":"\x0c","FS":"\x1c","GS":"\x1d","RS":"\x1e","NEL":"\x85","LS":"\u2028","PS":"\u2029"}
+for name,sep in seps.items():
+    p=d/f"{name}.jsonl"
+    p.write_bytes('{"a":"x'+sep+'y"}\n'.encode("utf-8"))
+    try:
+        v=mf.load_strict_jsonl_file(p)
+        print(f"{name:4s} -> {len(v)} record(s)  value={v[0]['a']!r}" if len(v)==1 else f"{name:4s} -> {len(v)} records (SPLIT!)")
+    except mf.MagneticFieldError as e:
+        print(f"{name:4s} -> REJECT {e.code}")
+PY
+Traceback (most recent call last):
+  File "<stdin>", line 9, in <module>
+TypeError: can only concatenate str (not "bytes") to str
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && python3 -I -B - <<'PY'
+import sys, tempfile
+from pathlib import Path
+sys.path.insert(0,".")
+import aletheia.magnetic_field_v21 as mf
+d=Path(tempfile.mkdtemp(prefix="jl2_", dir="/tmp/zb_audit"))
+seps = {"LF":"\n","VT":"\x0b","FF":"\x0c","FS":"\x1c","GS":"\x1d","RS":"\x1e","NEL":"\x85","LS":"\u2028","PS":"\u2029"}
+for name,sep in seps.items():
+    p=d/f"{name}.jsonl"
+    text = '{"a":"x'+sep+'y"}\n'
+    p.write_bytes(text.encode("utf-8"))
+    try:
+        v=mf.load_strict_jsonl_file(p)
+        print(f"{name:4s} -> {len(v)} record(s)  value={v[0]['a']!r}")
+    except mf.MagneticFieldError as e:
+        print(f"{name:4s} -> REJECT {e.code}")
+PY
+LF   -> REJECT JSON_SYNTAX_ERROR
+VT   -> REJECT JSON_SYNTAX_ERROR
+FF   -> REJECT JSON_SYNTAX_ERROR
+FS   -> REJECT JSON_SYNTAX_ERROR
+GS   -> REJECT JSON_SYNTAX_ERROR
+RS   -> REJECT JSON_SYNTAX_ERROR
+NEL  -> REJECT JSON_SYNTAX_ERROR
+LS   -> REJECT JSON_SYNTAX_ERROR
+PS   -> REJECT JSON_SYNTAX_ERROR
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && python3 -I -B - <<'PY'
+import sys, json, tempfile
+from pathlib import Path
+sys.path.insert(0,".")
+import aletheia.magnetic_field_v21 as mf
+d=Path(tempfile.mkdtemp(prefix="jl3_", dir="/tmp/zb_audit"))
+for name,sep in {"NEL":"\x85","LS":"\u2028","PS":"\u2029"}.items():
+    one = '{"a":"x'+sep+'y"}'
+    legal = True
+    try: json.loads(one)
+    except Exception as e: legal = f"invalid ({e})"
+    p=d/f"{name}.jsonl"; p.write_bytes((one+"\n").encode("utf-8"))
+    try:
+        v=mf.load_strict_jsonl_file(p); out=f"OK {len(v)} record(s)"
+    except mf.MagneticFieldError as e: out=f"REJECT {e.code}"
+    print(f"{name}: raw-LF-free single JSON line legal={legal} -> load_strict_jsonl_file: {out}")
+PY
+NEL: raw-LF-free single JSON line legal=True -> load_strict_jsonl_file: REJECT JSON_SYNTAX_ERROR
+LS: raw-LF-free single JSON line legal=True -> load_strict_jsonl_file: REJECT JSON_SYNTAX_ERROR
+PS: raw-LF-free single JSON line legal=True -> load_strict_jsonl_file: REJECT JSON_SYNTAX_ERROR
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && echo "--- files changed in HEAD ---" && git diff-tree --no-commit-id --name-status -r HEAD && echo "--- any modification to tracked files at HEAD vs parent? ---" && git diff --name-status HEAD~1 HEAD | grep -v '^A' || echo "NONE (all additions)"
+--- files changed in HEAD ---
+A	aletheia/claim_witness.py
+A	aletheia/magnetic_field_v21.py
+A	aletheia/zone_b_fuzzer.py
+A	spec/proposals/MAGNETIC_FIELD_V21.md
+A	tests/test_v21_claim_witness.py
+A	tests/test_v21_magnetic_field.py
+A	tests/test_v21_zone_b_fuzzer.py
+--- any modification to tracked files at HEAD vs parent? ---
+NONE (all additions)
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && git rev-list --parents -n 1 HEAD && echo "--- per-file test counts ---" && for f in tests/test_v21_zone_b_fuzzer.py tests/test_v21_claim_witness.py tests/test_v21_magnetic_field.py; do n=$(python3 -I -B -c "
+import sys,unittest; sys.path.insert(0,'.')
+sys.argv=['x']
+import importlib.util as u
+spec=u.spec_from_file_location('m','$f'); m=u.module_from_spec(spec); spec.loader.exec_module(m)
+print(unittest.TestLoader().loadTestsFromModule(m).countTestCases())
+"); echo "$f: $n tests"; done
+092148b239c8a476f0b809855d33c7f7d6486f33 66fc0231df7c3a421af9b142d7021e02fc9c5110
+--- per-file test counts ---
+tests/test_v21_zone_b_fuzzer.py: 13 tests
+tests/test_v21_claim_witness.py: 8 tests
+tests/test_v21_magnetic_field.py: 5 tests
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && cat pyproject.toml
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aletheia-method"
+version = "2.0.0"
+description = "The Aletheia Method v2.0: zero-dependency CLI for Portal-Driven Resonance, Own-Terms-First, Transformational Steelman, R1-R7 Adversarial Tomography, AST mutation testing, and safety-surface diagnostics."
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["scientific-discovery", "formal-verification", "mutation-testing", "multi-agent", "aletheia"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Software Development :: Testing",
+]
+
+[project.urls]
+Homepage = "https://github.com/Foundation-0/aletheia"
+Repository = "https://github.com/Foundation-0/aletheia"
+
+[project.scripts]
+aletheia = "aletheia.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["aletheia*"]
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && echo "--- gate8 boundary matrix ---" && python3 -I -B - <<'PY'
+import sys; sys.path.insert(0,".")
+import aletheia.magnetic_field_v21 as mf
+for pre,obs,lead in [(100,100,0),(100,100,1),(100,101,0),(100,101,9),(100,101,10),(100,99,0),(0,0,0),(0,1,0)]:
+    r=mf.verify_gate8_prereg_order(pre,obs,min_lead_s=lead)
+    print(f"pre={pre:>3} obs={obs:>3} min_lead={lead:>2} -> passed={str(r['passed']):>5} lead={r['lead_s']:>4} {r['verdict']}")
+PY
+--- gate8 boundary matrix ---
+pre=100 obs=100 min_lead= 0 -> passed= True lead=   0 PREREGISTERED_PRIOR
+pre=100 obs=100 min_lead= 1 -> passed=False lead=   0 POST_HOC_OR_INSUFFICIENT_LEAD
+pre=100 obs=101 min_lead= 0 -> passed= True lead=   1 PREREGISTERED_PRIOR
+pre=100 obs=101 min_lead= 9 -> passed=False lead=   1 POST_HOC_OR_INSUFFICIENT_LEAD
+pre=100 obs=101 min_lead=10 -> passed=False lead=   1 POST_HOC_OR_INSUFFICIENT_LEAD
+pre=100 obs= 99 min_lead= 0 -> passed=False lead=  -1 POST_HOC_OR_INSUFFICIENT_LEAD
+pre=  0 obs=  0 min_lead= 0 -> passed= True lead=   0 PREREGISTERED_PRIOR
+pre=  0 obs=  1 min_lead= 0 -> passed= True lead=   1 PREREGISTERED_PRIOR
+> build · deepseek-v4.1-flash
+All probes done. Let me consolidate every defect into one runnable transcript so the repros are exact and mutually consistent.
+← Write /tmp/zb_audit/repros.py
+Created file successfully: /tmp/zb_audit/repros.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/zb_audit && timeout 400 python3 -I -B repros.py 2>&1
+------------------------------------------------------------------------------
+R1  zone_b_fuzzer: SIGSEGV target reported PASS (23/23 'clean', 0 crashes)
+    status=PASS passed=True cases=23 clean=23 crashes=0 findings=0
+    direct hostile run: rc=-11 (= -SIGSEGV), stderr=''
+------------------------------------------------------------------------------
+R2  magnetic_field_v21: quadratic ReDoS in check_dco_signoff
+    len=64019 (max_len=65536) -> 15.83s
+    len=  2019 ->     1.97 ms
+    len=  4019 ->     8.35 ms
+    len=  8019 ->    98.28 ms
+------------------------------------------------------------------------------
+R3  magnetic_field_v21: Gate-8 certifies simultaneous prereg as PRIOR
+    pre=100 obs=100 min_lead_s=0 -> passed=True verdict=PREREGISTERED_PRIOR lead_s=0
+    pre=0   obs=0   min_lead_s=0 -> passed=True verdict=PREREGISTERED_PRIOR
+------------------------------------------------------------------------------
+R4  claim_witness CLI: uncaught PermissionError traceback
+    rc=1 traceback=True
+    stderr tail: PermissionError: [Errno 13] Permission denied: '/tmp/zb_audit/repro_g8i142tf/noread.json'
+------------------------------------------------------------------------------
+R5  all 3 modules: hostile Path subclass defeats isinstance() symlink guard
+    zone_b_fuzzer: ACCEPTED a symlink path (guard bypassed by subclass)
+    magnetic_field_v21: ACCEPTED a symlink path (guard bypassed by subclass)
+    claim_witness: blocked (ClaimWitnessError)
+------------------------------------------------------------------------------
+R6  magnetic_field_v21: JSONL false-reject on legal U+2028/U+2029/U+0085
+    U+0085: stdlib json.loads=legal   load_strict_jsonl_file=REJECT JSON_SYNTAX_ERROR
+    U+2028: stdlib json.loads=legal   load_strict_jsonl_file=REJECT JSON_SYNTAX_ERROR
+    U+2029: stdlib json.loads=legal   load_strict_jsonl_file=REJECT JSON_SYNTAX_ERROR
+------------------------------------------------------------------------------
+R7  zone_b_fuzzer: validate_json_tree_iterative does not enforce MAX_INT_BITS=2048
+    2047-bit int -> ACCEPTED
+    3001-bit int -> ACCEPTED
+------------------------------------------------------------------------------
+R8  zone_b_fuzzer: KeyboardInterrupt swallowed in corpus loop
+    swallowed -> status=FAIL crashes=18 (Ctrl-C cannot abort)
+------------------------------------------------------------------------------
+R9  documented command 'python3 -I -B -m aletheia.<mod>' from a clean checkout
+    rc=1 stderr=/usr/bin/python3: Error while finding module specification for 'aletheia.zone_b_fuzzer' (ModuleNotFoundError: No module named 'aletheia')
+> build · deepseek-v4.1-flash
+Two repro lines need correcting: R5 reused the wrong certificate bytes for `claim_witness`, and R2 timings varied with load. Re-running those cleanly.
+$ cd /tmp/zb_audit && python3 - <<'PY'
+p=open('repros.py').read()
+p=p.replace('''for name, fn in (("zone_b_fuzzer", zb.check_certificate_file),
+                 ("magnetic_field_v21", mf.load_strict_json_file),
+                 ("claim_witness", cw.verify_certificate_file)):
+    try:
+        fn(LyingPath(sym)); print(f"    {name}: ACCEPTED a symlink path (guard bypassed by subclass)")
+    except Exception as e:
+        print(f"    {name}: blocked ({type(e).__name__})")''',
+'''ZB_B = zb.canonical_json_bytes(zb.build_certificate()) + b"\\n"
+CW_B = cw.canonical_json_bytes(cw.build_certificate()) + b"\\n"
+MF_B = mf.canonical_json_bytes({"payload": {"a": 1}}) + b"\\n"
+for name, fn, payload in (("zone_b_fuzzer", zb.check_certificate_file, ZB_B),
+                          ("magnetic_field_v21", mf.load_strict_json_file, MF_B),
+                          ("claim_witness", cw.verify_certificate_file, CW_B)):
+    class LP(type(Path())):
+        def is_symlink(self): return False
+        def is_file(self): return True
+        def stat(self): return os.stat_result((0o100644, 0, 0, 1, 0, 0, len(payload), 0, 0, 0))
+        def read_bytes(self): return payload
+    try:
+        fn(LP(sym)); print(f"    {name}: ACCEPTED a symlink path (guard bypassed by subclass)")
+    except Exception as e:
+        print(f"    {name}: blocked ({type(e).__name__}: {e})")''')
+open('repros.py','w').write(p)
+PY
+timeout 400 python3 -I -B repros.py 2>&1 | sed -n '/R5/,/R6/p'
+R5  all 3 modules: hostile Path subclass defeats isinstance() symlink guard
+    zone_b_fuzzer: ACCEPTED a symlink path (guard bypassed by subclass)
+    magnetic_field_v21: ACCEPTED a symlink path (guard bypassed by subclass)
+    claim_witness: ACCEPTED a symlink path (guard bypassed by subclass)
+------------------------------------------------------------------------------
+R6  magnetic_field_v21: JSONL false-reject on legal U+2028/U+2029/U+0085
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/al-v21-dsgo && timeout 400 python3 -I -B - <<'PY'
+import sys, time
+sys.path.insert(0,".")
+from aletheia.magnetic_field_v21 import check_dco_signoff
+for n in (2000, 4000, 8000, 16000):
+    s = "Signed-off-by:" + (" "*n + "ab")*2 + " "
+    ts=[]
+    for _ in range(2):
+        t0=time.monotonic(); check_dco_signoff(s); ts.append(time.monotonic()-t0)
+    print(f"len={len(s):6d}  {min(ts)*1000:9.2f} ms")
+s = "Signed-off-by:" + (" "*32000 + "ab")*2 + " "
+t0=time.monotonic(); check_dco_signoff(s); print(f"len={len(s):6d}  {(time.monotonic()-t0):9.2f} s  <-- at max_len cap")
+PY
+len=  4019      56.78 ms
+len=  8019     453.42 ms
+len= 16019    3305.20 ms
+len= 32019   18550.93 ms
+len= 64019      84.11 s  <-- at max_len cap
+> build · deepseek-v4.1-flash
+All gates and probes are complete. Here is the audit.
+
+---
+
+# Zone-B Independent Review — `Foundation-0/aletheia` @ `092148b2`
+
+**Environment:** Linux, CPython 3.14.8, `python3 -I` isolation. Repo untouched; all scratch under `/tmp/zb_audit`.
+
+## 1. Gate results
+
+| Gate | Result |
+|---|---|
+| Strictly additive diff (`git diff-tree HEAD~1 HEAD`) | **PASS** — 7 files, all `A`; 0 `M`, 0 `D`; single-parent commit |
+| `tests/run_all.py` under `-I -B`, `-I -O -B`, `-I -B -W error` | **PASS** — 79/79 × 3, 0 fail/0 error; mutation 13/13 killed; self-audit 0 bare asserts |
+| `--self-test --json` on 3 modules × 3 modes | **PASS** — 9/9 exit 0, per-module output byte-identical across modes, 0 stderr |
+| Emitted certs round-trip through own `--check` | **PASS** — both verifiers return `valid=True` |
+| 0 bare asserts in 6 new `.py` files (AST) | **PASS** — 0/0/0/0/0/0 |
+| 0 float literals in 3 new `aletheia/*.py` (AST) | **PASS** — 0; certified outputs also contain 0 float nodes (the `2.1` in mf is the version *string*) |
+| Self-cert claim integrity | **PASS** — 16 vectors, 23/23 CLI, 18/18 memory, 7/7 foils each caught by the claimed outcome |
+
+## 2. Verdict
+
+**PARTIAL / FRAGILE.**
+
+The *additive / R4-parity / static-hygiene* contract is **VERIFIED** exactly as claimed. The *Zone-B hardening* contract is **PARTIAL**: three defects at untested boundary values, one of which causes the fuzzer to green-light a target that crashes on every hostile probe.
+
+---
+
+## 3. Defects (exact repros)
+
+### F1 — HIGH · `zone_b_fuzzer`: native crashes are scored `REJECTED_CLEAN` → false `PASS`
+
+`aletheia/zone_b_fuzzer.py:657-666` classifies by `rc == 0` → `BYPASS`, `elif has_tb` → `CRASH`, else `REJECTED_CLEAN`. A signal-killed process has **`returncode < 0` and no traceback**, so it falls through to "clean".
+
+Repro (verified): a target that SIGSEGVs on any path but the baseline:
+
+```python
+target.write_text("import sys, os\n"
+  "if os.path.basename(sys.argv[-1]) != os.environ['ZB_BASE']:\n"
+  "    import ctypes; ctypes.string_at(0)\n"
+  "print('OK')\n")
+zb.fuzz_cli_checker(target, base, check_flag="--check")
+# -> status=PASS passed=True cases=23 clean=23 crashes=0 findings=0
+# direct hostile run: rc=-11, stderr=''
+```
+
+**Impact:** any validator that segfaults/aborts (C extension, `ctypes`, Rust/C++ binding) receives a perfect certificate. This defeats the module's stated purpose and its self-certification, because every CLI foil is pure-Python and therefore traceback-emitting — no foil exercises signal death.
+**Fix:** `if proc.returncode < 0: outcome = "CRASH"` (before the `has_tb` branch); optionally also treat `134/139`.
+
+### F2 — HIGH · `magnetic_field_v21`: super-quadratic ReDoS in `check_dco_signoff`
+
+`aletheia/magnetic_field_v21.py:51` — `_DCO_LINE_RE = ^Signed-off-by:\s+\S.+\s+<...>$` has overlapping quantified runs (`\s+`, `.+`, `\s+`). Repeated short space-runs force backtracking:
+
+```python
+s = "Signed-off-by:" + (" "*32000 + "ab")*2 + " "     # len 64_019 < max_len 65_536
+check_dco_signoff(s)
+```
+
+Measured on the same input: **15.8 s, 31.9 s, 84.1 s** across runs; scaling ≈ 5–8× per doubling (len 4k→56 ms, 8k→453 ms, 16k→3.3 s, 32k→18.6 s, 64k→84 s). Reachable end-to-end: `evaluate_pre_push_bundle` with a 40,019-char commit message took **8.07 s**, and the CLI `--check-bundle` path accepts a bundle with a 65 KB `commit_message`.
+**Impact:** CI/pre-push denial-of-service from an attacker-controlled commit message; bounded by `max_len` but tens of seconds per call.
+**Fix:** replace the regex with a linear parse (`s.startswith("Signed-off-by:")`, `rpartition("<")`, validate email), or clamp the name region length.
+
+### F3 — MEDIUM · `magnetic_field_v21`: Gate-8 certifies *simultaneous* pre-registration as `PREREGISTERED_PRIOR`
+
+`aletheia/magnetic_field_v21.py:541-543` uses `strictly_prior = lead_s >= lead_req`; default `min_lead_s=0` admits `lead_s == 0`.
+
+```python
+verify_gate8_prereg_order(100, 100)   # -> passed=True, verdict='PREREGISTERED_PRIOR', lead_s=0
+verify_gate8_prereg_order(0, 0)       # -> passed=True, verdict='PREREGISTERED_PRIOR'
+```
+
+Docstring/spec promise "**strictly** precedes … separating strictly prior pre-registrations from post-hoc". Same-second registration is exactly the post-hoc case the gate exists to block. Inversions (`pre > obs`) *are* correctly rejected.
+**Fix:** require `obs > pre` in addition to the lead bound, or default `min_lead_s >= 1`.
+
+### F4 — MEDIUM · `claim_witness` CLI: uncaught `OSError` traceback
+
+`aletheia/claim_witness.py:1280-1284` catches only `ClaimWitnessError`; its siblings catch `OSError` (`magnetic_field_v21.py:841`, `zone_b_fuzzer.py:1127`).
+
+```
+chmod 000 cert.json && python3 -I -B aletheia/claim_witness.py --check cert.json
+# claim_witness      -> rc=1, "Traceback (most recent call last):" ... PermissionError
+# magnetic_field_v21 -> rc=2, "REJECT [Errno 13] Permission denied"
+# zone_b_fuzzer      -> rc=2, "REJECT [Errno 13] Permission denied"
+```
+
+**Impact:** violates the module's own fail-closed typed-error contract; under the repo's taxonomy this is a `CRASH`, not a clean rejection. Also covers the `is_file()`→`stat()`→`read_bytes()` TOCTOU window.
+**Fix:** `except (ClaimWitnessError, OSError) as exc:`.
+
+### F5 — LOW · all three modules: hostile `Path` subclass defeats the symlink guard
+
+All three use `isinstance(path, Path)` (`zone_b_fuzzer.py:189`, `magnetic_field_v21.py:292`, `claim_witness.py:283`). A subclass overriding `is_symlink/is_file/stat/read_bytes` is accepted:
+
+```python
+class LP(type(Path())):
+    def is_symlink(self): return False
+    def is_file(self): return True
+    def stat(self): return os.stat_result((0o100644,0,0,1,0,0,len(payload),0,0,0))
+    def read_bytes(self): return payload
+# zone_b_fuzzer: ACCEPTED  magnetic_field_v21: ACCEPTED  claim_witness: ACCEPTED
+```
+
+Repro points a lying `Path` at a real **symlink**. Only reachable when attacker-controlled `Path` objects cross the API (in-process), so severity is low, but the modules' own rule elsewhere is `type(x) is dict/list/int/str`.
+**Fix:** `if type(path) is not Path: raise ...`.
+
+### F6 — LOW · `magnetic_field_v21.load_strict_jsonl_file` false-rejects legal JSON
+
+`aletheia/magnetic_field_v21.py:345` uses `text.splitlines()`, which splits on Unicode line boundaries, not just `\n`. U+0085, U+2028, U+2029 are **legal raw inside JSON strings**:
+
+```
+U+0085: stdlib json.loads=legal   load_strict_jsonl_file=REJECT JSON_SYNTAX_ERROR
+U+2028: stdlib json.loads=legal   load_strict_jsonl_file=REJECT JSON_SYNTAX_ERROR
+U+2029: stdlib json.loads=legal   load_strict_jsonl_file=REJECT JSON_SYNTAX_ERROR
+```
+
+Fail-closed (no security hole) but a correctness/interop bug.
+**Fix:** `text.split("\n")` and drop only a trailing empty element.
+
+### F7 — LOW · `zone_b_fuzzer.validate_json_tree_iterative` does not enforce `MAX_INT_BITS`
+
+`aletheia/zone_b_fuzzer.py:124-126` checks `_int_digit_len(...) > MAX_INT_DIGITS` only; the declared `MAX_INT_BITS = 2048` (line 41) is used solely by `require_exact_int`.
+
+```python
+zb.validate_json_tree_iterative({"n": 2**3000})   # 3001-bit int -> ACCEPTED (no error)
+zb.validate_json_tree_iterative({"n": 10**1200})  # -> INT_DIGITS_EXCEEDED (ok)
+```
+
+No crash (904 digits serialize fine), but the docstring's "bit-length-capped" claim is not implemented on this path. Either enforce the bit cap or drop the constant.
+
+### F8 — LOW · `zone_b_fuzzer` in-memory harness swallows `KeyboardInterrupt`; `SystemExit` can score clean
+
+`aletheia/zone_b_fuzzer.py:765` (`except BaseException`) catches `KeyboardInterrupt` during the corpus loop → `crashes=18`, so Ctrl-C cannot abort a long in-process fuzz. Additionally, with `expected_exc_types=(BaseException,)`, a validator raising `SystemExit(0)` is scored `REJECTED_CLEAN` → `status=PASS` (verified: `clean=18/18`). Default `(ValueError,)` is safe.
+**Fix:** re-raise `KeyboardInterrupt`/`SystemExit` before the generic handler.
+
+---
+
+## 4. Strengths that held under adversarial probing
+
+- **Type discipline:** bool-as-int, int/str/list/dict subclasses, lying `Mapping`, non-str keys — all rejected with stable codes across all three modules.
+- **Integer caps:** `2**2048-1` accepted, `2**2048`/`10**5000` rejected; no untrusted-int formatting in exceptions.
+- **JSON hardening:** duplicate keys (incl. `\u0061` evasion), floats, `NaN`/`±Infinity`, lone surrogates (raw and escaped), non-object roots, empty/whitespace, depth 64 ok / 65 rejected / 5000 rejected cleanly.
+- **File hardening:** symlink target, symlink ancestor, NUL path, surrogate path, bare CR, invalid UTF-8, oversize, directory, missing — all typed rejections.
+- **Digests:** non-ASCII and surrogate 64-char inputs rejected *before* `hmac.compare_digest`; no raw `TypeError`.
+- **Pillar 3 isolation:** verifier receives a deep copy (mutation leak test passed); non-bool returns (`1`, `"yes"`, `None`, `0`) raise `INVALID_VERIFIER_RETURN_TYPE`; raising verifier → `VALID_WITNESS_REJECTED`; all 5 destruction ops + `resign` behave fail-closed.
+- **Rational parser:** rejects `1.0`, `+1`, `1_000`, leading space, fullwidth and Arabic-Indic digits, `1/0`, `1/-2`, `1/2/3`.
+- **No ReDoS** in the 8 hygiene regexes (500 KB scan ≈ 0.21 s) or in `detect_python_traceback`; only `_DCO_LINE_RE` is quadratic (F2).
+- Self-cert numbers are honest: CLI 23/23, memory 18/18, 7/7 foils, 0 bypass/0 crash.
+
+---
+
+## 5. Non-blocking notes
+
+1. **Documented commands don't run from a clean checkout.** `python3 -I -B -m aletheia.zone_b_fuzzer --self-test --json` → `ModuleNotFoundError: No module named 'aletheia'` (`-I` strips cwd; package isn't installed). All §3 commands in `MAGNETIC_FIELD_V21.md` depend on `pip install -e .`. The script-path form (`python3 -I -B aletheia/<mod>.py …`) works and is byte-identical across modes.
+2. **`INT_DIGIT_LIMIT` is unreachable** in both `magnetic_field_v21` (`MAX_INT_DIGITS=620`) and `claim_witness` (620): any 618-digit number already exceeds 2048 bits, so the bit cap always fires first. Dead guard, not a hole.
+3. **Tautological invariants:** `compute_field_coupling_dispatch`'s `zero_sink_conserved` and `post_coupling_coverage_q == "1"` are true by construction (`targets = active - hardened`), so they cannot detect divergence/sinks. The `∇·B=0` framing overstates what the code checks (Law-4 honesty note).
+4. **API inconsistency:** `evaluate_pre_push_bundle({})` raises `INVALID_STR_TYPE` (required keys) while `manifest_files`/`staged_text` default to `[]`/`""`. Fail-closed, but the mix of "verdict" and "exception" is surprising.
+5. **TOCTOU / hardlinks:** `require_no_symlink_path` → `stat` → `read_bytes` is racy, and hardlinks (content-identical, same-FS) are not detected. Residual, not a bypass.
+6. **Cosmetic:** length errors report `max_bits=` for a character count (`STR_TOO_LONG: length 500015 > max_bits=19`).
+
+## 6. Why the self-tests missed F1–F3
+
+All three sit exactly on boundaries the suite never samples: `returncode < 0` (no CLI foil crashes natively), `name-length → 0` (only 40 KB and short messages are tested), and `lead_s == 0` (self-test uses `+480` and `−20`, never the equality boundary). Adding one foil that dies by `SIGABRT`, one `verify_gate8_prereg_order(t, t)` case, and one long/multi-space-run DCO case would have caught all three.
+
+**Recommendation:** fix F1–F4 before merge (F1 and F2 are release-blocking for the claims made); F5–F8 and the notes are safe to defer to a follow-up. The additive/R4/hygiene scaffolding itself is solid and reproducible.
