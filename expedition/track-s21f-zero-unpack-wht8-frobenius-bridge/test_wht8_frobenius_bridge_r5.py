@@ -140,6 +140,46 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
             oracle.shell_from_index(e8_t["total_points"], e8_t["cum_counts"])
         self.assertEqual(ctx_oob.exception.code, "SHELL_INDEX_OUT_OF_RANGE")
 
+        # Low-level helper guards: shell_from_index, validate_doubled_e8, rank_e8/unrank_e8/rank_e8_4/unrank_e8_4
+        for bad_cum, exp_c in (
+            ((), "INVALID_SHELL_TABLE"),
+            ("123", "INVALID_SHELL_TABLE"),
+            (_ListSub([1]), "INVALID_SHELL_TABLE"),
+            ((True,), "INVALID_INT_TYPE"),
+            ((0,), "INT_BELOW_MIN"),
+        ):
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_sc:
+                oracle.shell_from_index(0, bad_cum)  # type: ignore[arg-type]
+            self.assertEqual(ctx_sc.exception.code, exp_c)
+        for bad_ms, exp_c in ((True, "INVALID_INT_TYPE"), (-1, "INT_BELOW_MIN"), (oracle.MAX_CERT_SHELL + 1, "INT_ABOVE_MAX")):
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_ms:
+                oracle.validate_doubled_e8(z0, bad_ms)  # type: ignore[arg-type]
+            self.assertEqual(ctx_ms.exception.code, exp_c)
+        for bad_e8t in ([], {}, _DictSub(e8_t)):
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_rt:
+                oracle.rank_e8(z0, bad_e8t)  # type: ignore[arg-type]
+            self.assertEqual(ctx_rt.exception.code, "INVALID_E8_TABLES")
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_ut:
+                oracle.unrank_e8(0, bad_e8t)  # type: ignore[arg-type]
+            self.assertEqual(ctx_ut.exception.code, "INVALID_E8_TABLES")
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_r4t:
+                oracle.rank_e8_4((z0, z0, z0, z0), bad_e8t, e8_4_t)  # type: ignore[arg-type]
+            self.assertEqual(ctx_r4t.exception.code, "INVALID_E8_TABLES")
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_u4t:
+                oracle.unrank_e8_4(0, bad_e8t, e8_4_t)  # type: ignore[arg-type]
+            self.assertEqual(ctx_u4t.exception.code, "INVALID_E8_TABLES")
+        for bad_e84t in ([], {}, _DictSub(e8_4_t)):
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_r4b:
+                oracle.rank_e8_4((z0, z0, z0, z0), e8_t, bad_e84t)  # type: ignore[arg-type]
+            self.assertEqual(ctx_r4b.exception.code, "INVALID_E8_4_TABLES")
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_u4b:
+                oracle.unrank_e8_4(0, e8_t, bad_e84t)  # type: ignore[arg-type]
+            self.assertEqual(ctx_u4b.exception.code, "INVALID_E8_4_TABLES")
+        bad_mcap4 = dict(e8_4_t, max_shell=True)
+        with self.assertRaises(oracle.Wht8BridgeError) as ctx_mc4:
+            oracle.rank_e8_4((z0, z0, z0, z0), e8_t, bad_mcap4)
+        self.assertEqual(ctx_mc4.exception.code, "INVALID_INT_TYPE")
+
         # Certificate theorem payload exact numbers
         t2 = p["theorem2_eisenstein_shell_identities"]
         self.assertEqual(t2["e8_4_88bit_max_shell"], 48)
@@ -514,8 +554,6 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
         bool_int["payload"]["theorem1_wht8_isometry"]["exact_norm_scale_factor"] = True
         bool_list = copy.deepcopy(good_copy)
         bool_list["payload"]["theorem2_eisenstein_shell_identities"]["e8_shell_counts_m0_to_m8"][0] = True
-        altered_struct = copy.deepcopy(good_copy)
-        altered_struct["payload"]["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank1_honest_tier1"]["adapter_sha256"] = "0" * 64
 
         for bad_cert, want_code, fr in (
             ([], "INVALID_CERT_TYPE", False),
@@ -531,11 +569,16 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
             (self._resign(bad_thm), "INVALID_THEOREM_TYPE", False),
             (self._resign(bool_int), "BOOL_IN_NON_BOOL_FIELD", False),
             (self._resign(bool_list), "BOOL_IN_LIST", False),
-            (self._resign(altered_struct), "RECOMPUTE_PAYLOAD_MISMATCH", True),
         ):
             with self.assertRaises(oracle.Wht8BridgeError) as ctx_c:
                 audit.verify_certificate_dict(bad_cert, full_replay=fr)
             self.assertEqual(ctx_c.exception.code, want_code)
+
+        # Verify full_replay=True detects oracle recomputation divergence even when secondary audit passes
+        with mock.patch.object(audit, "generate_certificate", return_value=dict(good_copy, payload_sha256="0" * 64)):
+            with self.assertRaises(oracle.Wht8BridgeError) as ctx_rep:
+                audit.verify_certificate_dict(good_copy, full_replay=True)
+            self.assertEqual(ctx_rep.exception.code, "RECOMPUTE_PAYLOAD_MISMATCH")
 
         # Exhaustive secondary_audit_payload tamper matrix (schema-safe + bool-for-int!)
         base_p = good_copy["payload"]
@@ -573,11 +616,25 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
         _sec_tamper("AUDIT_T5_ATTACKS", lambda p: p["theorem5_cross_org_attack_closures"]["shell_index_bump_m1_to_m3"].__setitem__("blocked", False))
         _sec_tamper("AUDIT_T5_ATTACKS", lambda p: p["theorem5_cross_org_attack_closures"]["wd40_05_radix_scale_exp2_relabel_32_to_48"].__setitem__("rejection_code", "FAKE"))
 
-        # Re-signed full_replay=False contradiction tampers must fail closed
+        # Re-signed full_replay=False contradiction, pinned adapter_sha256 & extra-nested-key tampers MUST fail closed
+        inflated_sha = "376ebb08" + ("0" * 56)
         for want_c, mutate_fn in (
+            ("AUDIT_T1_ISOMETRY", lambda p: p["theorem1_wht8_isometry"].__setitem__("extra_key", 1)),
+            ("AUDIT_T2_EISENSTEIN", lambda p: p["theorem2_eisenstein_shell_identities"].__setitem__("extra_key", 1)),
             ("AUDIT_T2_EISENSTEIN", lambda p: p["theorem2_eisenstein_shell_identities"].__setitem__("e8_4_136bit_codebook_size", "0")),
+            ("AUDIT_T2_OPS", lambda p: p["theorem2_eisenstein_shell_identities"]["op_count_per_32w_superblock"].__setitem__("extra_key", 1)),
+            ("AUDIT_T34_RANK1", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"].__setitem__("extra_key", 1)),
+            ("AUDIT_T34_RANK1", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank1_honest_tier1"].__setitem__("extra_key", 1)),
             ("AUDIT_T34_RANK1", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank1_honest_tier1"].__setitem__("admitted", False)),
+            ("AUDIT_T34_RANK1", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank1_honest_tier1"].__setitem__("adapter_sha256", inflated_sha)),
             ("AUDIT_T34_RANK2", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"].__setitem__("rank2_exact_singular_values_sq_q", [])),
+            ("AUDIT_T34_RANK2", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank2_tight_tier2"].__setitem__("extra_key", 1)),
+            ("AUDIT_T34_RANK2", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank2_tight_tier2"].__setitem__("adapter_sha256", inflated_sha)),
+            ("AUDIT_T34_RANK2", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["rank2_fast_accept_tier1"].__setitem__("adapter_sha256", inflated_sha)),
+            ("AUDIT_T34_SUPERBLOCK", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["e8_4_superblock_tier1"].__setitem__("extra_key", 1)),
+            ("AUDIT_T34_SUPERBLOCK", lambda p: p["theorem3_4_zero_unpack_and_tier2_exact_parity"]["e8_4_superblock_tier1"].__setitem__("adapter_sha256", inflated_sha)),
+            ("AUDIT_T5_ATTACKS", lambda p: p["theorem5_cross_org_attack_closures"].__setitem__("extra_key", 1)),
+            ("AUDIT_T5_ATTACKS", lambda p: p["theorem5_cross_org_attack_closures"]["wd40_05_radix_scale_exp2_relabel_32_to_48"].__setitem__("extra_key", 1)),
             ("AUDIT_T5_ATTACKS", lambda p: p["theorem5_cross_org_attack_closures"]["rank2_bareiss_1ulp_spectral_understatement"].__setitem__("rejection_code", "FAKE")),
         ):
             tc = copy.deepcopy(good_copy)
@@ -772,6 +829,10 @@ class TestTrackS21fWht8FrobeniusBridgeR5(unittest.TestCase):
         with redirect_stdout(buf_ot):
             self.assertEqual(oracle.main(("--standalone",)), 0)
         self.assertIn("OK TRACK-S21F-WHT8-FROBENIUS", buf_ot.getvalue())
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx_abbr:
+                oracle.main(["--st"])
+            self.assertEqual(ctx_abbr.exception.code, 2)
 
         self.assertIsNone(oracle.validate_cli_argv(None))
         for bad_argv, want_code in (

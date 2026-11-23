@@ -23,7 +23,7 @@ from typing import Any
 
 TRACK_ID = "TRACK-S29-AUDIT-129"
 SCHEMA_VERSION = "1.0.0"
-MAX_RATIONAL_BITS = 16_000
+MAX_RATIONAL_BITS = 4_000
 MAX_JSON_INT_BITS = 4_000
 
 TAO_SLOPES: tuple[Fraction, ...] = (
@@ -398,6 +398,7 @@ def verify_shannon_certificate(
         else:
             require_ok(len(a_vec) == dim, "INVALID_ATOMS", "all atom vectors must have equal dimension")
         clean_v = [require_exact_int(c, "atom_coord") for c in a_vec]
+        require_ok(any(clean_v), "ZERO_VECTOR_FORBIDDEN", "atom coordinate vector must be nonzero")
         vt = tuple(clean_v)
         require_ok(vt not in seen_vecs, "INVALID_ATOMS", "duplicate atom coordinate vector")
         seen_vecs.add(vt)
@@ -410,7 +411,15 @@ def verify_shannon_certificate(
         dv, xi, yi = dp_entry
         require_ok(type(dv) is tuple and len(dv) == dim, "INVALID_DIFF_PAIRS", "diff vector must have length dim")
         clean_dv = [require_exact_int(c, "diff_coord") for c in dv]
-        dvecs.append((clean_dv, require_exact_int(xi, "diff_xi", lo=0, hi=m - 1), require_exact_int(yi, "diff_yi", lo=0, hi=m - 1)))
+        require_ok(any(clean_dv), "ZERO_VECTOR_FORBIDDEN", "diff_pair vector must be nonzero")
+        c_xi = require_exact_int(xi, "diff_xi", lo=0, hi=m - 1)
+        c_yi = require_exact_int(yi, "diff_yi", lo=0, hi=m - 1)
+        require_ok(
+            clean_dv == [vecs[c_xi][c] - vecs[c_yi][c] for c in range(dim)],
+            "INVALID_DIFF_PAIR_VECTOR",
+            "diff_pair vector must equal vecs[xi] - vecs[yi]",
+        )
+        dvecs.append((clean_dv, c_xi, c_yi))
 
     require_ok(type(copy_steps) is list, "INVALID_COPY_STEPS", "copy_steps must be exact list")
     clean_copies: list[tuple[int, int, int, int]] = []
@@ -458,7 +467,9 @@ def verify_shannon_certificate(
                 return cur
             cur = nxt
 
-    touched: set[int] = {0, require_exact_int(target_mask, "target_mask", lo=1, hi=full_mask)}
+    clean_target = require_exact_int(target_mask, "target_mask", lo=1, hi=full_mask)
+    touched: set[int] = {0, clean_target}
+    base_mask = clean_target
     clean_rhs: list[tuple[int, Fraction]] = []
     for r_entry in rhs_terms:
         require_ok(type(r_entry) is tuple and len(r_entry) == 2, "INVALID_RHS_TERMS", "rhs_term must be 2-tuple")
@@ -467,6 +478,8 @@ def verify_shannon_certificate(
         require_ok(coeff >= 0, "NEGATIVE_RHS_COEFF", "RHS coeff must be >= 0")
         clean_rhs.append((rm, coeff))
         touched.add(rm)
+        base_mask |= rm
+    touched.add(base_mask)
     for o_m, u_m, g_m, up_m in clean_copies:
         touched |= {o_m | up_m, g_m, o_m, u_m, up_m}
     clean_duals: list[tuple[str, Fraction, Any]] = []
@@ -509,12 +522,19 @@ def verify_shannon_certificate(
     def rk_closed(cm: int) -> int:
         return len(row_hnf_exact([vecs[i] for i in range(m) if (cm >> i) & 1], dim)) if cm else 0
 
-    # Verify exact closure containment, intersection, linear modularity, & unique copy isomorphism
+    # Verify sequential copy-chain freshness, closure containment, intersection, linear modularity, & unique copy iso
+    cl_base = cl_map[base_mask]
+    cum_cl = 0
     step_maps: list[tuple[int, dict[int, int]]] = []
-    for o_m, u_m, g_m, up_m in clean_copies:
+    for step_idx, (o_m, u_m, g_m, up_m) in enumerate(clean_copies):
         cl_o, cl_u, cl_g, cl_up = cl_map[o_m], cl_map[u_m], cl_map[g_m], cl_map[up_m]
         cl_ou = cl_map[o_m | up_m]
+        if step_idx == 0:
+            require_ok((cl_o & cl_base) == cl_base, "BROKEN_COPY_IDENTITY", "initial copy space O_0 must contain base atoms")
+        else:
+            require_ok(cl_o == cum_cl, "BROKEN_COPY_IDENTITY", "sequential copy space O_k must equal prior closure O_{k-1} U U'_{k-1}")
         require_ok((cl_o & cl_u) == cl_u, "BROKEN_COPY_IDENTITY", "U not determined by O")
+        require_ok((cl_u & cl_g) == cl_g, "COPY_GLUE_NOT_IN_SOURCE", "G not determined by U")
         require_ok((cl_o & cl_up) == cl_g, "BROKEN_COPY_IDENTITY", "cl(O) intersect cl(U') != cl(G)")
         require_ok(
             rk_closed(cl_ou) + rk_closed(cl_g) == rk_closed(cl_o) + rk_closed(cl_up),
@@ -532,6 +552,7 @@ def verify_shannon_certificate(
         step_maps.append((cl_u, phi))
         step_maps.append((cl_up, inv_phi))
         step_maps.append((cl_u | cl_up, sigma))
+        cum_cl = cl_ou
 
     # Derive exact copy-induced equal-law relation via BFS over verified copy maps
     law_parent: dict[int, int] = {cm: cm for cm in set(cl_map.values())}
@@ -592,7 +613,7 @@ def verify_shannon_certificate(
                     parent[b0] = rg
                     b0 = rg
 
-    empty_rep = find(0)
+    empty_rep = find(cl_map[0])
     acc: dict[int, Fraction] = {}
 
     def add_term(mk: int, c_val: Fraction) -> None:
@@ -866,14 +887,46 @@ def verify_primal_7_4_polymatroid(
     copy_triples: list[tuple[int, int, int]],
 ) -> dict[str, Any]:
     """Live pure-Z verification of the primal Shannon polymatroid h(A) = min(cap, 4*rk(cl(A)) - n_dp(cl(A)))."""
-    m = len(vecs)
+    dim = require_exact_int(dim, "dim", lo=1, hi=16)
+    cap = require_exact_int(cap, "cap", lo=1, hi=1_000)
+    require_ok(type(vecs) is list and len(vecs) >= 4, "INVALID_POLYMATROID_INPUT", "vecs must be list of >= 4 vectors")
+    clean_vecs: list[list[int]] = []
+    for row in vecs:
+        require_ok(type(row) is list and len(row) == dim, "INVALID_POLYMATROID_INPUT", "each vector must be list of len dim")
+        cv = [require_exact_int(x, "poly_coord") for x in row]
+        require_ok(any(cv), "ZERO_VECTOR_FORBIDDEN", "polymatroid atom vector must be nonzero")
+        clean_vecs.append(cv)
+    m = len(clean_vecs)
+    full_m = (1 << m) - 1
+    require_ok(type(dvecs) is list, "INVALID_POLYMATROID_INPUT", "dvecs must be exact list")
+    clean_dvecs: list[tuple[list[int], int, int]] = []
+    for dp_entry in dvecs:
+        require_ok(type(dp_entry) is tuple and len(dp_entry) == 3, "INVALID_POLYMATROID_INPUT", "dvec entry must be 3-tuple")
+        dv, xi, yi = dp_entry
+        require_ok(type(dv) is list and len(dv) == dim, "INVALID_POLYMATROID_INPUT", "dvec must be list of len dim")
+        cdv = [require_exact_int(x, "poly_dv_coord") for x in dv]
+        require_ok(any(cdv), "ZERO_VECTOR_FORBIDDEN", "polymatroid diff vector must be nonzero")
+        clean_dvecs.append((cdv, require_exact_int(xi, "poly_xi", lo=0, hi=m - 1), require_exact_int(yi, "poly_yi", lo=0, hi=m - 1)))
+    require_ok(type(copy_triples) is list, "INVALID_POLYMATROID_INPUT", "copy_triples must be exact list")
+    clean_triples: list[tuple[int, int, int]] = []
+    for tr in copy_triples:
+        require_ok(type(tr) is tuple and len(tr) == 3, "INVALID_POLYMATROID_INPUT", "copy_triple must be 3-tuple")
+        clean_triples.append(
+            (
+                require_exact_int(tr[0], "poly_o", lo=0, hi=full_m),
+                require_exact_int(tr[1], "poly_g", lo=0, hi=full_m),
+                require_exact_int(tr[2], "poly_up", lo=0, hi=full_m),
+            )
+        )
+    vecs = clean_vecs
+    dvecs = clean_dvecs
+    copy_triples = clean_triples
     pm_list = [_bmask([xi, yi]) for _, xi, yi in dvecs]
     memo_m: dict[int, tuple[int, int]] = {0: (0, 0)}
     memo_b: dict[int, list[tuple[int, list[int]]]] = {0: []}
     csets: dict[int, int] = {0: 0}
     exts: dict[int, list[int]] = {}
     front = [0]
-    full_m = (1 << m) - 1
     while front:
         nf: list[int] = []
         for c in front:
@@ -890,8 +943,9 @@ def verify_primal_7_4_polymatroid(
                 continue
             b_c = memo_b[c]
             ex: set[int] = set()
+            seen_ext = c
             for i in range(m):
-                if not ((c >> i) & 1):
+                if not ((seen_ext >> i) & 1):
                     mk = c | (1 << i)
                     if mk in memo_m:
                         nc, nrk = memo_m[mk]
@@ -899,6 +953,8 @@ def verify_primal_7_4_polymatroid(
                         b2, _ = _int_basis_add(b_c, vecs[i], dim)
                         nc, nrk = _close_int_basis(mk, b2, vecs, dvecs, dim, memo_m, memo_b)
                     ex.add(nc)
+                    if nrk == rk_c + 1:
+                        seen_ext |= nc
                     if nc not in csets:
                         csets[nc] = nrk
                         nf.append(nc)
@@ -915,13 +971,19 @@ def verify_primal_7_4_polymatroid(
                 mono_violations += 1
         for ia, ca in enumerate(elist):
             hca = h[ca]
+            rka = csets[ca]
             for cb in elist[ia + 1 :]:
-                h_inter = h[ca & cb]
-                if hca + h[cb] >= cap + h_inter:
+                if (ca & cb) != c:
+                    continue
+                if hca + h[cb] >= cap + hc:
                     continue
                 u_raw = ca | cb
                 if u_raw in memo_m:
                     cab, _ = memo_m[u_raw]
+                elif rka == dim - 1:
+                    cab = full_m
+                elif csets[cb] == dim - 1:
+                    cab = full_m
                 else:
                     b_u = memo_b[ca]
                     diff_bits = cb & ~ca
@@ -929,7 +991,7 @@ def verify_primal_7_4_polymatroid(
                         if (diff_bits >> j) & 1:
                             b_u, _ = _int_basis_add(b_u, vecs[j], dim)
                     cab, _ = _close_int_basis(u_raw, b_u, vecs, dvecs, dim, memo_m, memo_b)
-                if hca + h[cb] < h[cab] + h_inter:
+                if hca + h[cb] < h[cab] + hc:
                     submod_violations += 1
 
     def cl_mask(mk: int) -> int:
@@ -947,6 +1009,7 @@ def verify_primal_7_4_polymatroid(
     )
     rhs_vals = [h[cl_mask(1 << idx)] for idx in range(4)]
     z0_val = h[cl_mask(_bmask([0, 1]))]
+    require_ok(rhs_vals[0] > 0, "DEGENERATE_POLYMATROID", "singleton entropy h(X) must be > 0")
     ratio = Fraction(z0_val, rhs_vals[0])
     valid_7_4 = all(
         (
@@ -999,6 +1062,7 @@ def _probe_open_seam_4slope_2page() -> dict[str, Any]:
         return out
 
     glue_receipts: list[dict[str, Any]] = []
+    glue_ratios: list[Fraction] = []
     for name, gm in canonical_glues:
         basis_g: list[int] = []
         b_cur: list[tuple[int, list[int]]] = []
@@ -1074,6 +1138,8 @@ def _probe_open_seam_4slope_2page() -> dict[str, Any]:
                 tuple(p1_vecs[i][r] + p1_vecs[i][4] * comp_v[r] for r in range(4)) == p0_vecs[i][:4]
                 for i in range(m0)
             )
+            proj_ratio = Fraction(p0_res["primal_lower_bound"])
+            glue_ratios.append(proj_ratio)
             tight_ok = all((mod_ok, p0_res["valid_7_4_polymatroid"], h0_map[gm] == 12, h0_map[p0_full] == 12, proj_ok))
             glue_receipts.append(
                 {
@@ -1083,7 +1149,7 @@ def _probe_open_seam_4slope_2page() -> dict[str, Any]:
                     "rank_modular_5d": mod_ok,
                     "proof_method": "linear_projection_h0",
                     "cap": cap,
-                    "primal_lower_bound": "7/4",
+                    "primal_lower_bound": format_fraction(proj_ratio),
                     "tight_at_7_4": tight_ok,
                 }
             )
@@ -1094,6 +1160,7 @@ def _probe_open_seam_4slope_2page() -> dict[str, Any]:
             c_triples += [(remap(om, p1_ids), remap(g, p1_ids), remap(up, p1_ids)) for om, _, g, up in copies0]
             c_triples.append((p0_m, gm, p1_m))
             res2 = verify_primal_7_4_polymatroid(vecs2, dvecs2, 5, cap, c_triples)
+            glue_ratios.append(Fraction(res2["primal_lower_bound"]))
             tight_ok = all((mod_ok, res2["valid_7_4_polymatroid"]))
             glue_receipts.append(
                 {
@@ -1110,12 +1177,13 @@ def _probe_open_seam_4slope_2page() -> dict[str, Any]:
             )
 
     all_tight = all(r["tight_at_7_4"] for r in glue_receipts)
+    best_achieved = format_fraction(min(glue_ratios))
     return {
         "three_slope_published_records_N0": {"farnamfar_5page_std": "152/83", "farnamfar_18page_std": "2762/1509"},
         "p0_primal_closed_sets_verified": p0_res["closed_set_count"],
         "p0_primal_lower_bound": p0_res["primal_lower_bound"],
         "four_slope_2page_rank3_glues_probed": len(glue_receipts),
-        "four_slope_2page_best_achieved": "7/4",
+        "four_slope_2page_best_achieved": best_achieved,
         "all_glues_tight_at_7_4": all_tight,
         "beats_7_4_in_2page_rank3_cone": not all_tight,
         "per_glue_receipts": glue_receipts,
@@ -1185,6 +1253,7 @@ def verify_pillar1_katz_tao_entropy() -> dict[str, Any]:
             cr_m1 == Fraction(-1, 1),
             mobius_ok,
             [r["D_rational_complexity"] for r in complexity_table] == [0, 1, 2, 1, 2, 3, 3, 4],
+            probe_2page["p0_primal_closed_sets_verified"] == 100,
             probe_2page["all_glues_tight_at_7_4"],
             probe_2page["four_slope_2page_rank3_glues_probed"] == 8,
         )

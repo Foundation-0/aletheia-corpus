@@ -1181,3 +1181,100 @@ INDEPENDENT S38 VERIFICATION
 [AUDIT]
   PASS  10**4300 formatter/JSON paths raise SilqBoundaryError only
 > build · deepseek-v4.1-flash
+$ cd /tmp/opcode_s38 && cat > probe6.py <<'PY'
+import sys, json
+sys.dont_write_bytecode=True
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s38-r1-dsgo')
+import silq_boundary_calculus_oracle as O
+cert=json.load(open('/home/shahid/.cache/aletheia-snaps/s38-r1-dsgo/silq_boundary_calculus_certificate.json'))
+p2=cert['payload']['pillar2_silq_static_typechecker']
+print("cert valid:")
+for r in p2['valid_programs']:
+    print(" ",r['name'],r['annotation'],r['well_typed'],r.get('return_types'),r.get('synthesized_uncomputations'))
+print("cert fail:")
+for r in p2['must_fail_programs']:
+    print(" ",r['name'],r['well_typed'],r['type_error_code'],r['expected_error_code'])
+print("flags", p2['all_valid_accepted'], p2['all_must_fail_rejected'], p2['pillar_verified'])
+PY
+python3 -B probe6.py
+cert valid:
+  bell_pair_mfree mfree True ['B', 'B'] []
+  deutsch_jozsa_kickback_mfree mfree True ['B', 'B'] []
+  toffoli_lifted_auto_uncompute mfree True [] ['CCX(a,b,tmp)']
+  grover_2q_diffusion_mfree mfree True ['B', 'B'] []
+  observe_4d_slice_explicit_measure general True ['B', '!B'] []
+  classical_dup_and_lifted_oracle lifted True ['B'] []
+cert fail:
+  fail_silent_drop_entangled_H False UNCONSUMED_QUANTUM_DROP UNCONSUMED_QUANTUM_DROP
+  fail_clone_quantum_wire False QUANTUM_CLONING_FORBIDDEN QUANTUM_CLONING_FORBIDDEN
+  fail_H_inside_qfree False NON_QFREE_OP_IN_QFREE NON_QFREE_OP_IN_QFREE
+  fail_measure_inside_mfree False MEASURE_IN_MFREE_OR_QFREE MEASURE_IN_MFREE_OR_QFREE
+  fail_forget_after_dep_mutated False UNCOMPUTATION_FAILED UNCOMPUTATION_FAILED
+  fail_modify_const_param False CONST_MODIFICATION_FORBIDDEN CONST_MODIFICATION_FORBIDDEN
+  fail_nonconst_param_in_lifted False LIFTED_REQUIRES_CONST_QPARAMS LIFTED_REQUIRES_CONST_QPARAMS
+flags True True True
+> build · deepseek-v4.1-flash
+$ cd /tmp/opcode_s38 && S=/home/shahid/.cache/aletheia-snaps/s38-r1-dsgo
+for spec in "I_B:-I -B" "IO_B:-I -O -B" "I_B_W:-I -B -W error" "IO_B_W:-I -O -B -W error" "HASH:-B"; do
+  name=${spec%%:*}; flags=${spec#*:}
+  if [ "$name" = "HASH" ]; then
+    PYTHONHASHSEED=42 PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 $flags $S/test_silq_boundary_calculus_r5.py > /tmp/opcode_s38/t_$name.log 2>&1
+  else
+    PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 $flags $S/test_silq_boundary_calculus_r5.py > /tmp/opcode_s38/t_$name.log 2>&1
+  fi
+  rc=$?
+  tail -1 /tmp/opcode_s38/t_$name.log | sed "s/^/$name rc=$rc : /"
+done
+find $S -name "__pycache__" -o -name "*.pyc"
+I_B rc=0 : OK
+IO_B rc=0 : OK
+I_B_W rc=0 : OK
+IO_B_W rc=0 : OK
+HASH rc=0 : OK
+> build · deepseek-v4.1-flash
+## VERDICT: **PARTIAL / FRAGILE**
+
+Core mathematics is exact and reproducible; the certificate digests, 5‑mode parity, and file‑I/O hardening claims all hold. But adversarial probing breaks the P2 type‑checker and the `full_replay=False`+`secondary_audit_payload` path, and there is an internal int‑limit inconsistency.
+
+Verifier: `/tmp/opcode_s38/verify_s38.py` (independent P1/P3/P4 algebra written from scratch with `int`/`Fraction`; artifact imported only to exercise P2/validator/I‑O). `python3 -B /tmp/opcode_s38/verify_s38.py` → **97/100** checks pass. Workspace files unmodified.
+
+### Independently verified — exact
+
+| Pillar | Result |
+|---|---|
+| **P1** | 9/9 gates unitary+dyadic; 14/14 relations exact; non‑unitary shear rejected; 4/4 Born witnesses unit‑norm/non‑neg/dyadic, incl. `magic_HTH_ket0` = `[1/2+¼√2, 1/2−¼√2]`. All match certificate byte‑for‑byte. |
+| **P2 (claimed corpus)** | 6/6 valid accepted (incl. `toffoli_lifted_auto_uncompute` → `CCX(a,b,tmp)`, `observe_4d_slice_explicit_measure` → `[B, !B]`); 7/7 must‑fail rejected with exact codes; 14/14 malformed‑IR cases fail closed with `SilqBoundaryError`; 0 raw exceptions. |
+| **P3** | Exact re‑derivation: DJ clean `2 / 1 / 0 / [0,1]`, DJ garbage `2 / 1/2 / 1/2 / [1/2,1/2]`, Toffoli‑Grover clean `4 / 1 / 0 / [0,0,0,1]`, garbage `4 / 5/8 / 3/8 / [1/8,1/8,1/8,5/8]`; Hermitian, Tr=1, imaginary/√2 parts zero. All match certificate. |
+| **P4** | AND fibers `{0:3,1:1}`, 2^(4H)=27, `2^19<27^4` and `27^5<2^24` ⇒ `19/16<H<6/5`; ERASE 2^(2H)=4; CCX bijection/involution, 2^(8H)=1; table n=1..20 exact. All match. |
+| **Digests** | Independently recomputed `file_sha256=4d924ecb…`, `payload_sha256=09c3bc57…`, `certificate_sha256=4e6a9385…`, `canonical_sha256=4e9bd642…`; file is canonical JSON+LF. |
+| **5‑mode parity** | `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B` (no `-I`) → identical `4d924ecb…` ×5; `--check` valid+secondary ×5; test suite `OK` ×5. |
+| **Hygiene** | AST: 0 float literals, 0 `float()`, 0 bare `assert`, 0 `.isdigit/.isnumeric/.isdecimal`, 0 RNG calls across all 3 modules. `secrets.token_hex` has exactly one call site (temp naming). |
+| **I/O** | 16T distinct (640 writes) + 16T same‑target (640) + 80T barrier all clean; `0o600`; no temp leftovers; real `os.fsync` called ≥2/write; pre‑replace `st_nlink!=1` → `HARDLINK_FORBIDDEN`; hardlink clobber refused; 420 hardlink‑race cycles intact; ≥250/300 `renameat2(RENAME_EXCHANGE)` swaps with no secret leak/clobber. |
+| **Huge ints** | 8/8 `10**4300` paths (formatters, `canonical_json_bytes`, parsers) raise `SilqBoundaryError` only — **no raw `ValueError`**; Python's 4300‑digit limit is never reached (`MAX_FORMAT_BITS=4096` ≈ 1233 digits, bit guard short‑circuits first). |
+
+### Defects found
+
+1. **[P2 — type soundness, medium] 6 adversarial ill‑typed programs accepted (16/22 rejected).**
+   - `!B` classical wires accepted as coherent controls: CNOT with `!B` control, H with `!B` control, and a `dup`‑ed `!B` copy as CNOT control.
+   - `lifted_and` accepted with `!B` operands (quantum AND on classical values).
+   - `phase`/`Z` (and `S`/`T`) accepted on a `const` parameter; only `X/H/Y` and `measure` are blocked, so the `const` discipline is weaker than true Silq (report explicitly enumerates only X/H/Y, so this is an over‑permissive law rather than a contradiction).
+
+2. **[Audit soundness, medium] 15 re‑signed tampers bypass `validate_certificate_payload(full_replay=False)` + `secondary_audit_payload`.**
+   - `erase_power_5`, `erase_fiber_7` (ERASE witness never checked), `born_magic_prob_9` (individual Born probs unchecked, only the sum), `p3_hermitian_false`, `p3_trace_false`, `p3_interference_false`, `p3_purity_strict_drop_false`, `p2_return_types_bogus`, `p4_decimal_bogus`, `p1_all_witnesses_flag_false`, `p1_relations_flag_false`, plus 4 int‑for‑bool confusions (`is_unitary=1`, `is_bijection=0`, `all_born_nonneg=1`, `involution_verified=1`).
+   - `full_replay=True` catches all 15 via recomputation. So the CLI `--check` is safe; the in‑memory `full_replay=False` path and the “secondary algebraic cross‑check” are not. `secondary_audit_payload` does **not** recompute algebra — it compares asserted values and omits ERASE, per‑witness probabilities, `hermitian`/`trace_is_one`/`interference_*`, and decimal/return‑type fields.
+
+3. **[Audit — round‑trip asymmetry, low] `MAX_INT_BITS=2048` vs `MAX_INT_DIGITS=616`.**
+   - `parse_bounded_int`/`parse_exact_rational` accept 617‑digit ints with `bit_length ≤ 2048` (e.g. `10**616`, `2**2048-1`), but `validate_json_tree_iterative`/`canonical_json_bytes` reject them because `len(str(...)) = 617 > 616`. A parsed value cannot always be serialized.
+
+4. **[Structure, low] Hollow payloads pass the structure‑only path.** Reducing every pillar to `{"pillar_verified": True}` and re‑signing passes `validate_certificate_payload(full_replay=False)`; `secondary_audit_payload` rejects it. This is consistent with the report’s scoping of `full_replay=False` to structure, but it shows the in‑memory path is not self‑sufficient.
+
+5. **[Minor] `_qsqrt2_nonneg` is the only helper without exact‑type guards** (accepts floats/ints silently); it is private and only called internally with `Fraction`s. Also, `algebraic_group_isomorphic_l0_l2` only tests `U†U=I` on 4 gates — a shared law, not a proven group isomorphism.
+
+### Report prose accuracy
+- Manifest lines/bytes/SHA‑256, all four digests, 9/9, 14/14, 4/4, 6/6, 7/7, 27, 19/16<H<6/5, ERASE 4, CCX H=0, P3 table values, 65536/64 MiB, `n=1..20`, decimal rows (2.00/4.00/32.00/102.40/4096.00/52428.80), and the 0‑AST‑float/0‑assert claims are **accurate** (29/29 prose checks pass).
+- Overstated: “secondary **algebraic** cross‑checking” (it is schema/assertion consistency, not algebraic recomputation, and it omits ERASE/Born‑probs/flags).
+- **Not reproducible here:** `170/170`/`128/128` mutation sweeps, `59/59` S19c fuzzer, and the `aletheia v2.0.0 audit-check` gate — `aletheia` is not installed, and the fuzzer corpus is not among the 5 artifacts. The “0 bypasses” result is corpus‑relative; the independent tamper set above shows 15 bypasses of the `full_replay=False` path.
+
+### Bottom line
+- **No core numeric claim is false** and no digest/parity/hardening claim I could test failed → not **FALSIFIED**.
+- **Not fully VERIFIED** either: the P2 checker accepts 6 ill‑typed adversarial programs, and the documented `full_replay=False`+secondary path is bypassable by re‑signed semantic/type‑confusion tampers, with a bits/digits round‑trip gap. Hence **PARTIAL / FRAGILE** — the arithmetic core is solid; the adversarial soundness and coverage claims are where it breaks.

@@ -330,25 +330,103 @@ def _validate_payload_structure(payload: dict[str, Any]) -> None:
                     stack.append(item)
 
 
+_EXPECTED_R1_ADAPTER_SHA = "6a7042740c3ecb4b0d6e69ceb66fbfdf2a1db4473f8ed4cccf2db72289abc047"
+_EXPECTED_R2_ADAPTER_SHA = "5cbe46e423d1e9a46764ad2b5e239e293af8caba1c12e98a04c6e19f80bb3194"
+_EXPECTED_SB_ADAPTER_SHA = "5ae432908f9025184ce4fa507f27ad06ae5508711e2c6ced493484633c7830fd"
+
+_T1_KEYS = frozenset({
+    "butterfly_24op_matches_h8_all_basis",
+    "exact_norm_scale_factor",
+    "h8_gram_equals_8_i8",
+    "h8_symmetric",
+})
+_T2_KEYS = frozenset({
+    "e4_squared_equals_e8_exact",
+    "e8_4_136bit_bsearch_max_cmp",
+    "e8_4_136bit_codebook_size",
+    "e8_4_136bit_max_shell",
+    "e8_4_88bit_bsearch_max_cmp",
+    "e8_4_88bit_codebook_size",
+    "e8_4_88bit_max_shell",
+    "e8_shell_counts_m0_to_m8",
+    "eisenstein_e4_exact",
+    "max_shell_verified_dp",
+    "op_count_per_32w_superblock",
+})
+_OPS_KEYS = frozenset({
+    "full_unpack_wht8_frobenius_ops",
+    "speedup_ratio_136bit",
+    "speedup_ratio_88bit",
+    "zero_unpack_136bit_ops",
+    "zero_unpack_88bit_ops",
+})
+_T34_KEYS = frozenset({
+    "e8_4_superblock_exact_match",
+    "e8_4_superblock_full_wht8_ref_q",
+    "e8_4_superblock_roundtrip_exact",
+    "e8_4_superblock_tier1",
+    "rank1_honest_exact_match",
+    "rank1_honest_full_wht8_ref_q",
+    "rank1_honest_tier1",
+    "rank1_inflated_full_wht8_ref_q",
+    "rank2_exact_match",
+    "rank2_exact_singular_values_sq_q",
+    "rank2_fast_accept_tier1",
+    "rank2_full_wht8_ref_q",
+    "rank2_tight_tier2",
+})
+_R1_SB_KEYS = frozenset({
+    "a_frob_sq_q",
+    "adapter_sha256",
+    "admitted",
+    "b_frob_sq_q",
+    "coordinates_unranked",
+    "exact_ba_frob_sq_q",
+    "rank",
+    "shell_lookups",
+    "superblock_e8_4",
+    "tier_used",
+    "wht8_butterflies_run",
+    "zero_unpack_ub_q",
+})
+_R2_TIER2_KEYS = _R1_SB_KEYS | frozenset({"gram_diag_matches_tier1"})
+_R2_FAST_KEYS = _R1_SB_KEYS - frozenset({"exact_ba_frob_sq_q"})
+_T5_KEYS = frozenset({
+    "rank2_bareiss_1ulp_spectral_understatement",
+    "shell_index_bump_m1_to_m3",
+    "warp13_alpha_32_metadata_inflation",
+    "warp13_b_times_8_scale_forgery",
+    "wd40_05_radix_scale_exp2_relabel_32_to_48",
+})
+_T5_WD40_KEYS = frozenset({"blocked", "rejection_code", "relabelled_declared_q", "true_frobenius_sq_q"})
+_T5_B8_KEYS = frozenset({"blocked", "resigned_sha_rejection_code", "stale_sha_rejection_code"})
+_T5_SIMPLE_KEYS = frozenset({"blocked", "rejection_code"})
+_T5_ULP_KEYS = frozenset({"blocked", "exact_spectral_sq_q", "rejection_code", "understated_bound_q"})
+
+
 def secondary_audit_payload(payload: Any) -> dict[str, Any]:
-    """Schema-safe secondary algebraic cross-check over all 5 Track S21f theorems."""
+    """Schema-safe, strict-key, pinned-digest secondary algebraic cross-check over all 5 Track S21f theorems."""
     if type(payload) is not dict:
         raise Wht8BridgeError("INVALID_PAYLOAD_TYPE", "payload must be strict dict")
     try:
         # Theorem 1: WHT_8 isometry
         t1 = payload["theorem1_wht8_isometry"]
         if (
+            type(t1) is dict,
+            frozenset(t1.keys()),
             t1["h8_symmetric"],
             t1["h8_gram_equals_8_i8"],
             t1["butterfly_24op_matches_h8_all_basis"],
             require_int(t1["exact_norm_scale_factor"], "t1.scale"),
-        ) != (True, True, True, 8):
+        ) != (True, _T1_KEYS, True, True, True, 8):
             raise Wht8BridgeError("AUDIT_T1_ISOMETRY", "WHT_8 isometry fields mismatch")
 
         # Theorem 2: Eisenstein E_4 / E_8^4 shell tables & zero-unpack speedup
         t2 = payload["theorem2_eisenstein_shell_identities"]
         shells = [require_int(x, "e8_shell") for x in t2["e8_shell_counts_m0_to_m8"]]
         if (
+            type(t2) is dict,
+            frozenset(t2.keys()),
             require_int(t2["max_shell_verified_dp"], "t2.max_shell"),
             shells,
             t2["eisenstein_e4_exact"],
@@ -360,6 +438,8 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             require_int(t2["e8_4_136bit_bsearch_max_cmp"], "t2.cmp_136"),
             t2["e8_4_136bit_codebook_size"],
         ) != (
+            True,
+            _T2_KEYS,
             8,
             [1, 240, 2160, 6720, 17520, 30240, 60480, 82560, 140400],
             True,
@@ -374,23 +454,27 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             raise Wht8BridgeError("AUDIT_T2_EISENSTEIN", "Eisenstein shell identity fields mismatch")
         ops = t2["op_count_per_32w_superblock"]
         if (
+            type(ops) is dict,
+            frozenset(ops.keys()),
             require_int(ops["full_unpack_wht8_frobenius_ops"], "ops.full"),
             require_int(ops["zero_unpack_88bit_ops"], "ops.zu88"),
             require_int(ops["zero_unpack_136bit_ops"], "ops.zu136"),
             ops["speedup_ratio_88bit"],
             ops["speedup_ratio_136bit"],
-        ) != (191, 9, 12, "191/9", "191/12"):
+        ) != (True, _OPS_KEYS, 191, 9, 12, "191/9", "191/12"):
             raise Wht8BridgeError("AUDIT_T2_OPS", "32-weight superblock op ratios mismatch")
 
-        # Theorems 3 & 4: Zero-unpack Tier-1 and WHT_8-bypassed Tier-2 exact parity
+        # Theorems 3 & 4: Zero-unpack Tier-1 and WHT_8-bypassed Tier-2 exact parity + pinned adapter_sha256
         t34 = payload["theorem3_4_zero_unpack_and_tier2_exact_parity"]
         r1 = t34["rank1_honest_tier1"]
         r2 = t34["rank2_tight_tier2"]
         r2f = t34["rank2_fast_accept_tier1"]
         sb = t34["e8_4_superblock_tier1"]
-        require_hex64_ascii(r1["adapter_sha256"], "r1.adapter_sha256")
-        require_hex64_ascii(sb["adapter_sha256"], "sb.adapter_sha256")
         if (
+            type(t34) is dict,
+            frozenset(t34.keys()),
+            type(r1) is dict,
+            frozenset(r1.keys()),
             r1["tier_used"],
             r1["admitted"],
             r1["superblock_e8_4"],
@@ -402,12 +486,37 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             r1["b_frob_sq_q"],
             r1["zero_unpack_ub_q"],
             r1["exact_ba_frob_sq_q"],
+            constant_time_hex64_equal(r1["adapter_sha256"], _EXPECTED_R1_ADAPTER_SHA, "r1.adapter_sha256"),
             t34["rank1_honest_full_wht8_ref_q"],
             t34["rank1_inflated_full_wht8_ref_q"],
             t34["rank1_honest_exact_match"],
-        ) != ("TIER1_ZERO_UNPACK_EXACT_RANK1", True, False, 1, 4, 0, 0, "1", "3/2", "3/2", "3/2", "3/2", "6", True):
+        ) != (
+            True,
+            _T34_KEYS,
+            True,
+            _R1_SB_KEYS,
+            "TIER1_ZERO_UNPACK_EXACT_RANK1",
+            True,
+            False,
+            1,
+            4,
+            0,
+            0,
+            "1",
+            "3/2",
+            "3/2",
+            "3/2",
+            True,
+            "3/2",
+            "6",
+            True,
+        ):
             raise Wht8BridgeError("AUDIT_T34_RANK1", "Tier-1 rank-1 witness mismatch")
         if (
+            type(r2) is dict,
+            frozenset(r2.keys()),
+            type(r2f) is dict,
+            frozenset(r2f.keys()),
             r2["tier_used"],
             r2["admitted"],
             r2["superblock_e8_4"],
@@ -433,8 +542,14 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             r2f["a_frob_sq_q"],
             r2f["b_frob_sq_q"],
             r2f["zero_unpack_ub_q"],
+            constant_time_hex64_equal(r2["adapter_sha256"], _EXPECTED_R2_ADAPTER_SHA, "r2.adapter_sha256"),
+            constant_time_hex64_equal(r2f["adapter_sha256"], _EXPECTED_R2_ADAPTER_SHA, "r2f.adapter_sha256"),
             constant_time_hex64_equal(r2["adapter_sha256"], r2f["adapter_sha256"], "r2.adapter_sha256"),
         ) != (
+            True,
+            _R2_TIER2_KEYS,
+            True,
+            _R2_FAST_KEYS,
             "TIER2_WHT8_BYPASSED_GRAM_BAREISS",
             True,
             False,
@@ -461,9 +576,13 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             "4",
             "4",
             True,
+            True,
+            True,
         ):
             raise Wht8BridgeError("AUDIT_T34_RANK2", "Tier-2 rank-2 witness mismatch")
         if (
+            type(sb) is dict,
+            frozenset(sb.keys()),
             sb["tier_used"],
             sb["admitted"],
             sb["superblock_e8_4"],
@@ -475,13 +594,32 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             sb["b_frob_sq_q"],
             sb["zero_unpack_ub_q"],
             sb["exact_ba_frob_sq_q"],
+            constant_time_hex64_equal(sb["adapter_sha256"], _EXPECTED_SB_ADAPTER_SHA, "sb.adapter_sha256"),
             t34["e8_4_superblock_full_wht8_ref_q"],
             t34["e8_4_superblock_exact_match"],
             t34["e8_4_superblock_roundtrip_exact"],
-        ) != ("TIER1_ZERO_UNPACK_EXACT_RANK1", True, True, 1, 2, 0, 0, "3/2", "2", "3", "3", "3", True, True):
+        ) != (
+            True,
+            _R1_SB_KEYS,
+            "TIER1_ZERO_UNPACK_EXACT_RANK1",
+            True,
+            True,
+            1,
+            2,
+            0,
+            0,
+            "3/2",
+            "2",
+            "3",
+            "3",
+            True,
+            "3",
+            True,
+            True,
+        ):
             raise Wht8BridgeError("AUDIT_T34_SUPERBLOCK", "E_8^4 superblock witness mismatch")
 
-        # Theorem 5: All 5 cross-org attack closures
+        # Theorem 5: All 5 cross-org attack closures (6 test variants)
         t5 = payload["theorem5_cross_org_attack_closures"]
         wd40 = t5["wd40_05_radix_scale_exp2_relabel_32_to_48"]
         b8 = t5["warp13_b_times_8_scale_forgery"]
@@ -489,6 +627,18 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         bump = t5["shell_index_bump_m1_to_m3"]
         ulp = t5["rank2_bareiss_1ulp_spectral_understatement"]
         if (
+            type(t5) is dict,
+            frozenset(t5.keys()),
+            type(wd40) is dict,
+            frozenset(wd40.keys()),
+            type(b8) is dict,
+            frozenset(b8.keys()),
+            type(a32) is dict,
+            frozenset(a32.keys()),
+            type(bump) is dict,
+            frozenset(bump.keys()),
+            type(ulp) is dict,
+            frozenset(ulp.keys()),
             wd40["blocked"],
             wd40["rejection_code"],
             wd40["relabelled_declared_q"],
@@ -505,6 +655,18 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             ulp["exact_spectral_sq_q"],
             ulp["understated_bound_q"],
         ) != (
+            True,
+            _T5_KEYS,
+            True,
+            _T5_WD40_KEYS,
+            True,
+            _T5_B8_KEYS,
+            True,
+            _T5_SIMPLE_KEYS,
+            True,
+            _T5_SIMPLE_KEYS,
+            True,
+            _T5_ULP_KEYS,
             True,
             "FROBENIUS_EXCEEDS_CERTIFIED",
             "3/32768",

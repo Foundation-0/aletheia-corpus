@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Zone-B hardened standalone CLI & certificate verifier for Track S29 (AUDIT-129).
+"""Zone-B hardened standalone CLI & certificate verifier for Track S29 (AUDIT-129 R3).
 
-100% pure Python 3 stdlib, zero IEEE-754 floats, zero bare asserts, zero RNG.
-Uniform Zone-B Gold Standard built in from R1:
+100% pure Python 3 stdlib, zero IEEE-754 floats, zero bare asserts, zero mathematical RNG
+(CSPRNG secrets.token_hex used exclusively for collision-free atomic temp filenames).
+Uniform R2-Grade Zone-B Gold Standard:
   - Concrete pathlib.Path check + NUL-byte and lone UTF-16 surrogate path refusal
   - Deleted-CWD OSError wrapping -> CWD_UNAVAILABLE (rc=2)
-  - Relative-path PWD symlink walk + atomic per-component dir_fd openat
+  - Atomic dir_fd PWD symlink ancestor walk + atomic per-component dir_fd openat
     (O_RDONLY | O_DIRECTORY | O_NOFOLLOW, handling ELOOP & ENOTDIR)
-  - Leaf dir_fd O_RDONLY | O_NOFOLLOW | O_NONBLOCK + fstat S_ISREG + capped os.read
-  - Atomic write: dir_fd lstat (SYMLINK_FORBIDDEN, NOT_A_REGULAR_FILE, HARDLINK_FORBIDDEN)
-    -> fresh O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK temp in SAME dfd
-    -> atomic os.replace(tmp, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)
+  - Leaf dir_fd O_RDONLY | O_NOFOLLOW | O_NONBLOCK + fstat S_ISREG + 65,536-byte
+    streaming os.read under strict cap (1 <= max_bytes <= 64 MiB)
+  - Durable atomic writer: dir_fd lstat (SYMLINK_FORBIDDEN, NOT_A_REGULAR_FILE,
+    HARDLINK_FORBIDDEN) -> threading.Lock + secrets.token_hex(8) 32-retry 0o600 temp
+    in SAME dfd -> os.fsync(fd) -> pre-replace fstat(fd).st_nlink == 1 ->
+    atomic os.replace(tmp, leaf, src_dir_fd=dfd, dst_dir_fd=dfd) -> os.fsync(dfd)
+  - Strict RFC 8259 ASCII-only JSON int parser (rejects -0, leading zeros, Unicode digits)
   - Strict exact-str argv validation, flag-like & equals-syntax CLI path refusal
-    (--write --json, --write=--json, --check=--json -> rc=2, 0 files created)
   - Strict 64-char lowercase ASCII hex check BEFORE hmac.compare_digest + full
     pure-Q deterministic replay + secondary algebraic cross-check
 """
@@ -24,8 +27,10 @@ import hmac
 import json
 import os
 from pathlib import Path
+import secrets
 import stat
 import sys
+import threading
 from typing import Any
 
 _ROOT_DIR = str(Path(__file__).resolve().parent)
@@ -44,6 +49,17 @@ _HEX_LOWER = frozenset("0123456789abcdef")
 _ASCII_DIGITS = frozenset("0123456789")
 _CERT_KEYS = frozenset({"schema_version", "track_id", "payload_sha256", "certificate_sha256", "payload"})
 DEFAULT_CERT_NAME = "tao_exact_operators_certificate.json"
+
+_TMP_LOCK = threading.Lock()
+_TMP_SEQ = 0
+
+
+def _next_tmp_tag() -> str:
+    global _TMP_SEQ
+    with _TMP_LOCK:
+        _TMP_SEQ += 1
+        seq = _TMP_SEQ
+    return f"{os.getpid()}_{seq}_{secrets.token_hex(8)}"
 
 
 def _require_utf8_no_surrogate(text: str, label: str) -> None:
@@ -73,18 +89,37 @@ def _safe_cwd(label: str) -> Path:
 
 
 def _check_pwd_no_symlinks(label: str) -> None:
+    """Atomically verify absolute PWD ancestors contain no symlinks via dir_fd O_DIRECTORY|O_NOFOLLOW."""
     pwd = os.environ.get("PWD")
     if pwd and os.path.isabs(pwd):
         _require_utf8_no_surrogate(pwd, f"{label} PWD")
-        pwd_path = Path(pwd)
-        cur = Path(pwd_path.anchor)
-        for part in pwd_path.parts[1:]:
-            cur = cur / part
-            oracle.require_ok(
-                not os.path.islink(cur),
-                "SYMLINK_ANCESTOR_FORBIDDEN",
-                f"{label}: symlink PWD ancestor forbidden",
-            )
+        pwd_parts = Path(pwd).parts[1:]
+        dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        try:
+            dfd = os.open("/", dir_flags)
+        except OSError as exc:
+            raise oracle.TaoOperatorsError("FILE_READ_ERROR", f"{label}: cannot open root for PWD ({exc})") from exc
+        try:
+            for part in pwd_parts:
+                if part == ".":
+                    continue
+                try:
+                    nfd = os.open(part, dir_flags, dir_fd=dfd)
+                except OSError as exc:
+                    if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                        try:
+                            is_lnk = stat.S_ISLNK(os.lstat(part, dir_fd=dfd).st_mode)
+                        except OSError:
+                            is_lnk = exc.errno == errno.ELOOP
+                        if is_lnk:
+                            raise oracle.TaoOperatorsError(
+                                "SYMLINK_ANCESTOR_FORBIDDEN", f"{label}: symlink PWD ancestor forbidden"
+                            ) from exc
+                    break
+                os.close(dfd)
+                dfd = nfd
+        finally:
+            os.close(dfd)
 
 
 def _open_dir_chain(target: Path, label: str, *, create_parents: bool) -> tuple[int, str]:
@@ -199,14 +234,13 @@ def write_regular_bytes_safe(path: Path, payload: bytes, label: str) -> None:
             oracle.require_ok(not stat.S_ISLNK(st_existing.st_mode), "SYMLINK_FORBIDDEN", f"{label}: symlink leaf forbidden")
             oracle.require_ok(stat.S_ISREG(st_existing.st_mode), "NOT_A_REGULAR_FILE", f"{label}: non-regular target")
             oracle.require_ok(st_existing.st_nlink <= 1, "HARDLINK_FORBIDDEN", f"{label}: hardlinked target forbidden")
-        pid = os.getpid()
-        for seq in range(64):
-            cand = f".{leaf}.s29_tmp_{pid}_{seq}"
+        for _ in range(32):
+            cand = f".{leaf}.s29_tmp_{_next_tmp_tag()}"
             try:
                 fd = os.open(
                     cand,
                     os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK,
-                    0o644,
+                    0o600,
                     dir_fd=dfd,
                 )
                 tmp_name = cand
@@ -216,12 +250,21 @@ def write_regular_bytes_safe(path: Path, payload: bytes, label: str) -> None:
             except OSError as exc:
                 raise oracle.TaoOperatorsError("FILE_WRITE_ERROR", f"{label}: create temp failed ({exc})") from exc
         else:
-            raise oracle.TaoOperatorsError("FILE_WRITE_ERROR", f"{label}: exhausted temp file slots")
+            raise oracle.TaoOperatorsError("TEMP_EXHAUSTED", f"{label}: exhausted temp file slots")
         try:
             view = memoryview(payload)
             written = 0
             while written < len(view):
                 written += os.write(fd, view[written:])
+            os.fsync(fd)
+            st_tmp = os.fstat(fd)
+            oracle.require_ok(
+                all((stat.S_ISREG(st_tmp.st_mode), st_tmp.st_nlink == 1)),
+                "HARDLINK_FORBIDDEN",
+                f"{label}: temp file unexpectedly hardlinked before replace",
+            )
+        except oracle.TaoOperatorsError:
+            raise
         except OSError as exc:
             raise oracle.TaoOperatorsError("FILE_WRITE_ERROR", f"{label}: write failed ({exc})") from exc
         finally:
@@ -229,6 +272,7 @@ def write_regular_bytes_safe(path: Path, payload: bytes, label: str) -> None:
         try:
             os.replace(tmp_name, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)
             tmp_name = None
+            os.fsync(dfd)
         except OSError as exc:
             raise oracle.TaoOperatorsError("FILE_WRITE_ERROR", f"{label}: atomic replace failed ({exc})") from exc
     finally:
@@ -261,11 +305,22 @@ def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def _parse_bounded_int(token: str) -> int:
     oracle.require_ok(type(token) is str, "INVALID_JSON_INT", "JSON int token must be exact str")
-    digits = token[1:] if token.startswith("-") else token
+    neg = token.startswith("-")
+    digits = token[1:] if neg else token
     oracle.require_ok(
         len(digits) >= 1 and all(ch in _ASCII_DIGITS for ch in digits),
         "INVALID_JSON_INT",
         "JSON int token must contain ASCII digits only",
+    )
+    oracle.require_ok(
+        not (len(digits) > 1 and digits[0] == "0"),
+        "INVALID_JSON_INT",
+        "JSON int leading zero forbidden",
+    )
+    oracle.require_ok(
+        not (neg and digits == "0"),
+        "INVALID_JSON_INT",
+        "JSON negative zero forbidden",
     )
     oracle.require_ok(len(digits) <= MAX_JSON_INT_DIGITS, "INT_DIGIT_LIMIT", "JSON int exceeds digit cap")
     return int(token)
@@ -363,8 +418,12 @@ def _req_dict(parent: Any, key: str) -> dict[str, Any]:
     return val
 
 
+def _is_exact_int_eq(val: Any, target: int) -> bool:
+    return type(val) is int and val == target
+
+
 def _secondary_algebraic_crosscheck(payload: Any) -> None:
-    """Secondary structural & algebraic cross-check on parsed payload fields (fail-closed on hollow dicts)."""
+    """Secondary structural & algebraic cross-check on parsed payload fields (fail-closed on hollow/tampered dicts)."""
     p1 = _req_dict(payload, "pillar1_katz_tao_entropy")
     p2 = _req_dict(payload, "pillar2_von_mangoldt_chains")
     p3 = _req_dict(payload, "pillar3_syracuse_and_gilbreath")
@@ -375,12 +434,22 @@ def _secondary_algebraic_crosscheck(payload: Any) -> None:
     p1_probe = _req_dict(p1, "open_seam_probe_honest_status")
     p3_gil = _req_dict(p3, "gilbreath_first_500_primes")
     p3_haar = _req_dict(p3, "syracuse_2adic_haar_drift")
+    p3_m27 = _req_dict(p3, "syracuse_3adic_mod27")
     p4_g = _req_dict(p4, "gowers_f2_4")
     p4_bent = _req_dict(p4_g, "bent_x0x1_plus_x2x3")
+    p4_2g = _req_dict(p4, "two_golomb_ruler_witness")
+    p5_dptz = _req_dict(p5, "dptz_eigenvector_eigenvalue")
+    p5_m3 = _req_dict(p5_dptz, "matrix_3x3")
+    p5_m4 = _req_dict(p5_dptz, "matrix_4x4")
     p5_etp = _req_dict(p5, "etp_magma_countermodels")
     p5_cg = _req_dict(p5_etp, "central_groupoid_order4")
+    receipts = p1_probe.get("per_glue_receipts")
+    singers = p4.get("singer_sidon_sets")
     ok_all = all(
         (
+            payload.get("track_id") == oracle.TRACK_ID,
+            payload.get("novelty_class") == "N1",
+            payload.get("oracle_class") == "exact",
             p1.get("all_verified") is True,
             p2.get("all_verified") is True,
             p3.get("all_verified") is True,
@@ -388,51 +457,88 @@ def _secondary_algebraic_crosscheck(payload: Any) -> None:
             p5.get("all_verified") is True,
             p1_116.get("exponent") == "11/6",
             p1_74.get("exponent") == "7/4",
+            _is_exact_int_eq(p1_probe.get("p0_primal_closed_sets_verified"), 100),
+            _is_exact_int_eq(p1_probe.get("four_slope_2page_rank3_glues_probed"), 8),
+            type(receipts) is list and len(receipts) == 8,
             p1_probe.get("all_glues_tight_at_7_4") is True,
+            _is_exact_int_eq(p2.get("smooth_2_to_120_count"), 49),
             p2.get("hit_180_omega2_log_approx") == "7925799930620659238/9872377837458467625",
             p3_gil.get("left_diagonal_all_ones") is True,
+            _is_exact_int_eq(p3_gil.get("p_500"), 3571),
+            _is_exact_int_eq(p3_haar.get("odd_residues_checked"), 128),
             p3_haar.get("asymptotic_haar_geometric_drift") == "3/4",
+            _is_exact_int_eq(p3_m27.get("state_count"), 18),
+            type(singers) is list and len(singers) == 5,
+            _is_exact_int_eq(p4_2g.get("max_difference_multiplicity"), 2),
             p4_bent.get("U2_4") == "1/16",
             p4_bent.get("U3_8") == "1",
+            _is_exact_int_eq(p5_m3.get("eigenpair_minor_pairs_checked"), 9),
+            _is_exact_int_eq(p5_m4.get("eigenpair_minor_pairs_checked"), 16),
             p5_cg.get("law1689_central_groupoid") is True,
         )
     )
     oracle.require_ok(ok_all, "ALGEBRAIC_CROSSCHECK_FAILED", "secondary algebraic cross-check failed")
 
 
-def verify_certificate_dict(cert: Any, *, expected: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Fail-closed in-memory certificate verifier (hex64 check + full pure-Q replay + cross-check)."""
+def verify_certificate_dict(
+    cert: Any,
+    *,
+    expected: dict[str, Any] | None = None,
+    full_replay: bool = True,
+) -> dict[str, Any]:
+    """Fail-closed in-memory certificate verifier (hex64 + self-consistency + secondary + full pure-Q replay)."""
+    oracle.require_exact_bool(full_replay, "full_replay")
     oracle.require_ok(type(cert) is dict, "INVALID_CERT_TYPE", "certificate must be exact dict")
     oracle.require_ok(set(cert.keys()) == _CERT_KEYS, "INVALID_CERT_KEYS", "unexpected or missing cert keys")
     _validate_json_tree(cert, "cert")
+    oracle.require_ok(cert["schema_version"] == oracle.SCHEMA_VERSION, "INVALID_SCHEMA", "schema_version mismatch")
+    oracle.require_ok(cert["track_id"] == oracle.TRACK_ID, "INVALID_TRACK_ID", "track_id mismatch")
     got_psha = require_hex64_lower_ascii(cert["payload_sha256"], "payload_sha256")
     got_csha = require_hex64_lower_ascii(cert["certificate_sha256"], "certificate_sha256")
-    exp = build_certificate() if expected is None else expected
+
+    calc_psha = hashlib.sha256(canonical_json_bytes(cert["payload"])).hexdigest()
     oracle.require_ok(
-        hmac.compare_digest(got_psha, exp["payload_sha256"]),
+        hmac.compare_digest(got_psha, calc_psha),
         "PAYLOAD_SHA_MISMATCH",
         "payload_sha256 mismatch",
     )
+    envelope = {
+        "schema_version": cert["schema_version"],
+        "track_id": cert["track_id"],
+        "payload_sha256": got_psha,
+        "payload": cert["payload"],
+    }
+    calc_csha = hashlib.sha256(canonical_json_bytes(envelope)).hexdigest()
     oracle.require_ok(
-        hmac.compare_digest(got_csha, exp["certificate_sha256"]),
+        hmac.compare_digest(got_csha, calc_csha),
         "CERTIFICATE_SHA_MISMATCH",
         "certificate_sha256 mismatch",
     )
-    oracle.require_ok(
-        hmac.compare_digest(canonical_json_bytes(cert), canonical_json_bytes(exp)),
-        "CERTIFICATE_MISMATCH",
-        "certificate does not match freshly computed exact oracle output",
-    )
     _secondary_algebraic_crosscheck(cert["payload"])
+
+    if full_replay:
+        exp = build_certificate() if expected is None else expected
+        oracle.require_ok(
+            all(
+                (
+                    hmac.compare_digest(got_psha, exp["payload_sha256"]),
+                    hmac.compare_digest(got_csha, exp["certificate_sha256"]),
+                    hmac.compare_digest(canonical_json_bytes(cert), canonical_json_bytes(exp)),
+                )
+            ),
+            "CERTIFICATE_MISMATCH",
+            "certificate does not match freshly computed exact oracle output",
+        )
     return {
         "valid": True,
-        "payload_sha256": exp["payload_sha256"],
-        "certificate_sha256": exp["certificate_sha256"],
+        "payload_sha256": got_psha,
+        "certificate_sha256": got_csha,
     }
 
 
-def verify_certificate_file(cert_path: Path) -> dict[str, Any]:
+def verify_certificate_file(cert_path: Path, *, full_replay: bool = True) -> dict[str, Any]:
     """Fail-closed file certificate verifier (atomic dir_fd read + LF-only canonical bytes + replay)."""
+    oracle.require_exact_bool(full_replay, "full_replay")
     raw = read_regular_bytes_capped(cert_path, "certificate")
     try:
         text = raw.decode("utf-8")
@@ -440,14 +546,12 @@ def verify_certificate_file(cert_path: Path) -> dict[str, Any]:
         raise oracle.TaoOperatorsError("INVALID_UTF8", f"certificate: invalid UTF-8 ({exc})") from exc
     oracle.require_ok("\r" not in text, "CRLF_FORBIDDEN", "certificate: CRLF line endings forbidden")
     parsed = parse_strict_json_text(text, "certificate", require_object=True)
-    expected = build_certificate()
-    res = verify_certificate_dict(parsed, expected=expected)
     oracle.require_ok(
-        hmac.compare_digest(raw, canonical_json_bytes(expected)),
+        hmac.compare_digest(raw, canonical_json_bytes(parsed)),
         "CERTIFICATE_BYTE_MISMATCH",
         "certificate bytes are non-canonical",
     )
-    return res
+    return verify_certificate_dict(parsed, full_replay=full_replay)
 
 
 def _validate_cli_argv(argv: Any) -> list[str]:

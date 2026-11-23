@@ -31,7 +31,7 @@ MAX_JSON_BYTES = 1_048_576
 HARD_MAX_BYTES_CAP = 64 * 1024 * 1024
 MAX_JSON_DEPTH = 64
 MAX_INT_BITS = 2048
-MAX_INT_DIGITS = 616
+MAX_INT_DIGITS = 617
 MAX_RATIONAL_CHARS = 256
 MAX_FORMAT_BITS = 4096
 
@@ -277,9 +277,7 @@ def format_decimal_trunc(val: Any, places: int = 4, label: str = "decimal") -> s
 
 
 def _int_exceeds_limits(val: int) -> bool:
-    if val.bit_length() > MAX_INT_BITS:
-        return True
-    return len(str(abs(val))) > MAX_INT_DIGITS
+    return val.bit_length() > MAX_INT_BITS
 
 
 def validate_json_tree_iterative(obj: Any, max_depth: int = MAX_JSON_DEPTH) -> None:
@@ -344,6 +342,8 @@ def parse_strict_json_text(text: Any, require_object: bool = True, max_bytes: in
     require_bool(require_object, "require_object")
     cap = require_int(max_bytes, "max_bytes", lo=1, hi=HARD_MAX_BYTES_CAP)
     s = require_str(text, "json_text", max_len=cap)
+    if len(s.encode("utf-8")) > cap:
+        raise SilqBoundaryError("JSON_TOO_LARGE", f"JSON UTF-8 bytes exceed {cap}")
     try:
         parsed = json.loads(
             s,
@@ -434,8 +434,10 @@ def cyc_abs_sq(z: Any) -> tuple[Fraction, Fraction]:
     return (u, v)
 
 
-def _qsqrt2_nonneg(u: Fraction, v: Fraction) -> bool:
+def _qsqrt2_nonneg(u: Any, v: Any) -> bool:
     """Exact algebraic sign test u + v*sqrt(2) >= 0 without floats."""
+    if type(u) is not Fraction or type(v) is not Fraction:
+        raise SilqBoundaryError("INVALID_RATIONAL_TYPE", "_qsqrt2_nonneg requires exact Fraction inputs")
     if u >= Q0 and v >= Q0:
         return True
     if u < Q0 and v <= Q0:
@@ -724,6 +726,18 @@ _QFREE_GATES = frozenset({"X", "CNOT", "CCX"})
 _UNITARY_NON_DIAG_GATES = frozenset({"H", "Y"})
 _UNITARY_DIAG_GATES = frozenset({"Z", "S", "T", "CZ", "phase"})
 _ALL_UNITARY_GATES = _UNITARY_NON_DIAG_GATES | _UNITARY_DIAG_GATES
+_GATE_CTRL_ARITY: dict[str, int] = {
+    "X": 0,
+    "Y": 0,
+    "Z": 0,
+    "H": 0,
+    "S": 0,
+    "T": 0,
+    "phase": 0,
+    "CNOT": 1,
+    "CZ": 1,
+    "CCX": 2,
+}
 
 
 def _require_ident(raw: Any, label: str) -> str:
@@ -789,6 +803,7 @@ def typecheck_silq_program(prog: Any) -> dict[str, Any]:
         return var_name in env and env[var_name]["live"]
 
     def _taint_dependents(var_name: str) -> None:
+        env[var_name]["tainted_by"] = var_name
         for info in env.values():
             if info["lifted_deps"] is not None and var_name in info["lifted_deps"]:
                 info["tainted_by"] = var_name
@@ -829,6 +844,8 @@ def typecheck_silq_program(prog: Any) -> dict[str, Any]:
                 return _reject("UNBOUND_OR_DEAD_VAR", f"lifted_and requires live operands {c1}, {c2}")
             if c1 == c2:
                 return _reject("QUANTUM_CLONING_FORBIDDEN", f"lifted_and cannot alias control {c1}")
+            if env[c1]["type"] != "B" or env[c2]["type"] != "B":
+                return _reject("TYPE_MISMATCH", f"lifted_and requires quantum B controls, got {env[c1]['type']}, {env[c2]['type']}")
             order_seq += 1
             env[dst] = {
                 "type": "B",
@@ -849,13 +866,15 @@ def typecheck_silq_program(prog: Any) -> dict[str, Any]:
             if type(ctrls) is not list:
                 raise SilqBoundaryError("INVALID_CONTROLS", "controls must be list")
             ctrl_names = [_require_ident(c, f"body[{s_idx}].controls[{ci}]") for ci, c in enumerate(ctrls)]
+            if len(ctrl_names) != _GATE_CTRL_ARITY[gate]:
+                return _reject("GATE_ARITY_MISMATCH", f"gate {gate} requires {_GATE_CTRL_ARITY[gate]} controls")
             all_wires = [*ctrl_names, tgt]
             if len(set(all_wires)) != len(all_wires):
                 return _reject("QUANTUM_CLONING_FORBIDDEN", f"aliased qubits in {gate}")
             if not all(_is_live(w) for w in all_wires):
                 return _reject("UNBOUND_OR_DEAD_VAR", f"dead or unbound wire in {gate}")
-            if env[tgt]["type"] != "B":
-                return _reject("TYPE_MISMATCH", f"quantum gate {gate} target {tgt} must have type B")
+            if any(env[w]["type"] != "B" for w in all_wires):
+                return _reject("TYPE_MISMATCH", f"quantum gate {gate} requires quantum B wires")
             if env[tgt]["const"]:
                 return _reject("CONST_MODIFICATION_FORBIDDEN", f"cannot mutate const parameter {tgt} with {gate}")
             _taint_dependents(tgt)
@@ -871,16 +890,18 @@ def typecheck_silq_program(prog: Any) -> dict[str, Any]:
             if type(ctrls) is not list:
                 raise SilqBoundaryError("INVALID_CONTROLS", "controls must be list")
             ctrl_names = [_require_ident(c, f"body[{s_idx}].controls[{ci}]") for ci, c in enumerate(ctrls)]
+            if len(ctrl_names) != _GATE_CTRL_ARITY[gate]:
+                return _reject("GATE_ARITY_MISMATCH", f"gate {gate} requires {_GATE_CTRL_ARITY[gate]} controls")
             all_wires = [*ctrl_names, tgt]
             if len(set(all_wires)) != len(all_wires):
                 return _reject("QUANTUM_CLONING_FORBIDDEN", f"aliased qubits in {gate}")
             if not all(_is_live(w) for w in all_wires):
                 return _reject("UNBOUND_OR_DEAD_VAR", f"dead or unbound wire in {gate}")
-            if env[tgt]["type"] != "B":
-                return _reject("TYPE_MISMATCH", f"unitary gate {gate} target {tgt} must have type B")
+            if any(env[w]["type"] != "B" for w in all_wires):
+                return _reject("TYPE_MISMATCH", f"unitary gate {gate} requires quantum B wires")
+            if any(env[w]["const"] for w in all_wires):
+                return _reject("CONST_MODIFICATION_FORBIDDEN", f"cannot apply unitary {gate} to const parameter")
             if gate in _UNITARY_NON_DIAG_GATES:
-                if env[tgt]["const"]:
-                    return _reject("CONST_MODIFICATION_FORBIDDEN", f"cannot mutate const parameter {tgt} with {gate}")
                 _taint_dependents(tgt)
 
         elif op == "dup":
@@ -948,6 +969,8 @@ def typecheck_silq_program(prog: Any) -> dict[str, Any]:
     for r in ret_names:
         if not _is_live(r):
             return _reject("UNBOUND_OR_DEAD_VAR", f"returned variable {r} is unbound or consumed")
+        if env[r]["const"] and env[r]["type"] == "B":
+            return _reject("CONST_CONSUMPTION_FORBIDDEN", f"cannot return const quantum parameter {r}")
 
     returned_set = set(ret_names)
     # LIFO exit check: unreturned non-const quantum vars must be cleanly uncomputable
@@ -1554,6 +1577,8 @@ def _validate_payload_structure(payload: dict[str, Any]) -> None:
                 if type(v) is bool:
                     if k not in _ALLOWED_BOOL_KEYS:
                         raise SilqBoundaryError("BOOL_IN_NON_BOOL_FIELD", f"unexpected bool in field {k}")
+                elif k in _ALLOWED_BOOL_KEYS:
+                    raise SilqBoundaryError("NON_BOOL_IN_BOOL_FIELD", f"expected exact bool in field {k}")
                 elif type(v) in (dict, list):
                     stack.append(v)
         else:

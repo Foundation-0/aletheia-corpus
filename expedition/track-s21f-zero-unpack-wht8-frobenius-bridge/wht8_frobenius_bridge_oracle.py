@@ -399,26 +399,46 @@ def build_e8_4_shell_tables(max_shell: int) -> dict[str, Any]:
     }
 
 
+_E8_TABLE_REQ_KEYS = frozenset({"max_shell", "syms", "dp", "shell_counts", "cum_counts"})
+_E8_4_TABLE_REQ_KEYS = frozenset({"max_shell", "c2", "cum_counts"})
+
+
+def _require_e8_tables(e8_tables: Any) -> dict[str, Any]:
+    if type(e8_tables) is not dict or not _E8_TABLE_REQ_KEYS.issubset(e8_tables.keys()):
+        raise Wht8BridgeError("INVALID_E8_TABLES", "e8_tables must be a valid E_8 shell table dict")
+    return e8_tables
+
+
+def _require_e8_4_tables(e8_4_tables: Any) -> dict[str, Any]:
+    if type(e8_4_tables) is not dict or not _E8_4_TABLE_REQ_KEYS.issubset(e8_4_tables.keys()):
+        raise Wht8BridgeError("INVALID_E8_4_TABLES", "e8_4_tables must be a valid E_8^4 shell table dict")
+    return e8_4_tables
+
+
 def shell_from_index(idx: int, cum_counts: tuple[int, ...]) -> tuple[int, int]:
     """Zero-unpack O(log M) binary search returning (shell_m, offset_within_shell)."""
-    total = cum_counts[-1]
+    if type(cum_counts) not in (tuple, list) or not cum_counts:
+        raise Wht8BridgeError("INVALID_SHELL_TABLE", "cum_counts must be non-empty tuple or list")
+    checked_cum = [require_int(c, "cum_count", lo=1) for c in cum_counts]
+    total = checked_cum[-1]
     k = require_int(idx, "shell_index", lo=0)
     if k >= total:
         raise Wht8BridgeError("SHELL_INDEX_OUT_OF_RANGE", "packed shell index exceeds codebook cardinality")
     lo = 0
-    hi = len(cum_counts) - 1
+    hi = len(checked_cum) - 1
     while lo < hi:
         mid = (lo + hi) // 2
-        if k < cum_counts[mid]:
+        if k < checked_cum[mid]:
             hi = mid
         else:
             lo = mid + 1
-    prev = 0 if lo == 0 else cum_counts[lo - 1]
+    prev = 0 if lo == 0 else checked_cum[lo - 1]
     return lo, k - prev
 
 
 def validate_doubled_e8(z: Any, max_shell: int) -> tuple[tuple[int, ...], int, int]:
     """Verify z = 2v lies in 2*E_8 with shell m <= max_shell; return (z_tuple, coset, shell_m)."""
+    m_cap = require_int(max_shell, "max_shell", lo=0, hi=MAX_CERT_SHELL)
     if type(z) not in (tuple, list) or len(z) != 8:
         raise Wht8BridgeError("INVALID_E8_VEC", "doubled E_8 vector must be length-8 tuple or list")
     vals = tuple(require_int(c, "z_i") for c in z)
@@ -430,17 +450,18 @@ def validate_doubled_e8(z: Any, max_shell: int) -> tuple[tuple[int, ...], int, i
         raise Wht8BridgeError("INVALID_E8_PARITY", "E_8 vector violates even half-sum parity")
     sq = sum(c * c for c in vals)
     m = sq // 8
-    if m > max_shell:
+    if m > m_cap:
         raise Wht8BridgeError("E8_SHELL_EXCEEDED", "E_8 vector exceeds max_shell")
     return vals, coset, m
 
 
 def rank_e8(z: tuple[int, ...] | list[int], e8_tables: dict[str, Any]) -> int:
     """Rank a doubled E_8 vector z = 2v into its exact shell-ordered index."""
-    vals, coset, m = validate_doubled_e8(z, e8_tables["max_shell"])
-    cum = e8_tables["cum_counts"]
-    dp = e8_tables["dp"]
-    syms = e8_tables["syms"][coset]
+    tbl = _require_e8_tables(e8_tables)
+    vals, coset, m = validate_doubled_e8(z, tbl["max_shell"])
+    cum = tbl["cum_counts"]
+    dp = tbl["dp"]
+    syms = tbl["syms"][coset]
     base = 0 if m == 0 else cum[m - 1]
     offset = 0 if coset == 0 else dp[0][0][0][8 * m]
     rem_s = 8 * m
@@ -462,15 +483,16 @@ def rank_e8(z: tuple[int, ...] | list[int], e8_tables: dict[str, Any]) -> int:
 
 def unrank_e8(idx: int, e8_tables: dict[str, Any]) -> tuple[int, ...]:
     """Unrank a shell-ordered index into doubled E_8 coordinates z = 2v."""
-    m, off = shell_from_index(idx, e8_tables["cum_counts"])
-    dp = e8_tables["dp"]
+    tbl = _require_e8_tables(e8_tables)
+    m, off = shell_from_index(idx, tbl["cum_counts"])
+    dp = tbl["dp"]
     even_cnt = dp[0][0][0][8 * m]
     if off < even_cnt:
         coset = 0
     else:
         coset = 1
         off -= even_cnt
-    syms = e8_tables["syms"][coset]
+    syms = tbl["syms"][coset]
     lvl_set = dp[coset]
     rem_s = 8 * m
     p = 0
@@ -532,23 +554,25 @@ def rank_e8_4(
     e8_4_tables: dict[str, Any],
 ) -> int:
     """Rank 4 coupled doubled-E_8 blocks (32D) into exact shell-ordered E_8^4 index."""
+    tbl = _require_e8_tables(e8_tables)
+    tbl4 = _require_e8_4_tables(e8_4_tables)
     if type(blocks4) not in (tuple, list) or len(blocks4) != 4:
         raise Wht8BridgeError("INVALID_E8_4_BLOCK", "E_8^4 super-block requires exactly 4 E_8 blocks")
-    m_cap = e8_4_tables["max_shell"]
-    checked = [validate_doubled_e8(blk, e8_tables["max_shell"]) for blk in blocks4]
+    m_cap = require_int(tbl4["max_shell"], "e8_4_max_shell", lo=1, hi=450)
+    checked = [validate_doubled_e8(blk, tbl["max_shell"]) for blk in blocks4]
     ms = [item[2] for item in checked]
     m_tot = sum(ms)
     if m_tot > m_cap:
         raise Wht8BridgeError("E8_4_SHELL_EXCEEDED", "E_8^4 total shell exceeds max_shell")
     m_left = ms[0] + ms[1]
     m_right = ms[2] + ms[3]
-    c2 = e8_4_tables["c2"]
-    base = 0 if m_tot == 0 else e8_4_tables["cum_counts"][m_tot - 1]
+    c2 = tbl4["c2"]
+    base = 0 if m_tot == 0 else tbl4["cum_counts"][m_tot - 1]
     off = 0
     for s_left in range(m_left):
         off += c2[s_left] * c2[m_tot - s_left]
-    off_left = _rank_e8_pair_in_shell(checked[0][0], checked[1][0], ms[0], ms[1], e8_tables)
-    off_right = _rank_e8_pair_in_shell(checked[2][0], checked[3][0], ms[2], ms[3], e8_tables)
+    off_left = _rank_e8_pair_in_shell(checked[0][0], checked[1][0], ms[0], ms[1], tbl)
+    off_right = _rank_e8_pair_in_shell(checked[2][0], checked[3][0], ms[2], ms[3], tbl)
     return base + off + off_left * c2[m_right] + off_right
 
 
@@ -558,8 +582,10 @@ def unrank_e8_4(
     e8_4_tables: dict[str, Any],
 ) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
     """Unrank a shell-ordered E_8^4 index into 4 doubled E_8 blocks via binary tree."""
-    m_tot, off = shell_from_index(idx, e8_4_tables["cum_counts"])
-    c2 = e8_4_tables["c2"]
+    tbl = _require_e8_tables(e8_tables)
+    tbl4 = _require_e8_4_tables(e8_4_tables)
+    m_tot, off = shell_from_index(idx, tbl4["cum_counts"])
+    c2 = tbl4["c2"]
     m_left = 0
     for s_left in range(m_tot + 1):
         span = c2[s_left] * c2[m_tot - s_left]
@@ -569,8 +595,8 @@ def unrank_e8_4(
         off -= span
     m_right = m_tot - m_left
     off_left, off_right = divmod(off, c2[m_right])
-    z0, z1 = _unrank_e8_pair_in_shell(m_left, off_left, e8_tables)
-    z2, z3 = _unrank_e8_pair_in_shell(m_right, off_right, e8_tables)
+    z0, z1 = _unrank_e8_pair_in_shell(m_left, off_left, tbl)
+    z2, z3 = _unrank_e8_pair_in_shell(m_right, off_right, tbl)
     return (z0, z1, z2, z3)
 
 
@@ -1310,7 +1336,10 @@ def generate_certificate() -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Track S21f zero-unpack WHT_8 Frobenius bridge oracle")
+    parser = argparse.ArgumentParser(
+        description="Track S21f zero-unpack WHT_8 Frobenius bridge oracle",
+        allow_abbrev=False,
+    )
     parser.add_argument("--standalone", action="store_true", help="Compute self-contained exact certificate")
     parser.add_argument("--json", action="store_true", help="Emit canonical JSON output to stdout")
     try:

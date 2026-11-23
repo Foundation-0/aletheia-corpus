@@ -1,9 +1,9 @@
 diff --git a/tests/test_verify_nan_zoneb.py b/tests/test_verify_nan_zoneb.py
 new file mode 100644
-index 0000000..7a6243a
+index 0000000..80349a2
 --- /dev/null
 +++ b/tests/test_verify_nan_zoneb.py
-@@ -0,0 +1,497 @@
+@@ -0,0 +1,791 @@
 +"""R5 regression suite for aska-physical/fibral-rigidity PR #3 companion hardening.
 +
 +Covers:
@@ -26,11 +26,14 @@ index 0000000..7a6243a
 +import math
 +import os
 +from pathlib import Path
++import stat
 +import subprocess
 +import sys
 +import tempfile
++import threading
 +import types
 +import unittest
++from unittest import mock
 +from contextlib import redirect_stderr, redirect_stdout
 +
 +import numpy as np
@@ -62,6 +65,14 @@ index 0000000..7a6243a
 +
 +
 +class _StrSub(str):
++    pass
++
++
++class _SubList(list):
++    pass
++
++
++class _SubTuple(tuple):
 +    pass
 +
 +
@@ -118,6 +129,15 @@ index 0000000..7a6243a
 +            (maxmin, cert_dict_eq, unguarded_json) == (0, 0, 0),
 +            f"residual S21c exposure in verify.py: maxmin={maxmin} dict_eq={cert_dict_eq} json={unguarded_json}",
 +        )
++        islinks = [
++            n.lineno for n in ast.walk(tree)
++            if isinstance(n, ast.Attribute) and n.attr == "islink"
++        ]
++        isdigits = [
++            n.lineno for n in ast.walk(tree)
++            if isinstance(n, ast.Attribute) and n.attr == "isdigit"
++        ]
++        _check(not islinks and not isdigits, f"forbidden islink={islinks} or isdigit={isdigits} in verify.py")
 +
 +    def test_02_strict_finite_nan_swallowing_and_public_api_guards(self) -> None:
 +        v = _load_verify_module()
@@ -157,18 +177,50 @@ index 0000000..7a6243a
 +        expect_fail(lambda: v.strict_finite_max(float("nan"), 0.0, name="err"), "NaN in 1st arg")
 +        expect_fail(lambda: v.strict_finite_max(0.0, float("inf"), name="err"), "Inf in max")
 +
-+        # sanitize: -0.0 normalization + non-finite float rejection
-+        san = v.sanitize({"a": [-0.0, 1.5, np.float64(-0.0)], "s": "ok"})
++        # sanitize: -0.0 normalization, bounded int, np.int64, non-finite/huge-int/cyclic/bad-key rejection
++        max_ok_int = (1 << v.MAX_INT_BITS) - 1
++        san = v.sanitize({"a": [-0.0, 1.5, np.float64(-0.0), np.int64(7), True, None, max_ok_int], "s": "ok"})
 +        _check(san["a"][0] == 0.0 and math.copysign(1.0, san["a"][0]) > 0.0, "-0.0 not normalized")
 +        _check(san["a"][2] == 0.0 and math.copysign(1.0, san["a"][2]) > 0.0, "np -0.0 not normalized")
-+        _check(san["a"][1] == 1.5 and san["s"] == "ok", "sanitize altered valid values")
++        _check(san["a"][1] == 1.5 and san["a"][3] == 7 and type(san["a"][3]) is int and san["s"] == "ok", "sanitize altered valid values")
 +        expect_fail(lambda: v.sanitize({"bad": float("nan")}), "sanitize NaN")
 +        expect_fail(lambda: v.sanitize([float("inf")]), "sanitize Inf")
++        expect_fail(lambda: v.sanitize({"huge": 1 << v.MAX_INT_BITS}), "sanitize huge int")
++        expect_fail(lambda: v.sanitize({"huge": 10**4300}), "sanitize 10**4300")
++        expect_fail(lambda: v.sanitize({1: "int_key"}), "sanitize non-str key")
++        expect_fail(lambda: v.sanitize({"bad": "\ud800"}), "sanitize lone surrogate val")
++        expect_fail(lambda: v.sanitize({"\ud800": 1}), "sanitize lone surrogate key")
++        expect_fail(lambda: v.sanitize((1, 2)), "sanitize unsupported tuple")
++        cyc_d: dict[str, object] = {}
++        cyc_d["self"] = cyc_d
++        expect_fail(lambda: v.sanitize(cyc_d), "sanitize cyclic dict")
++        # Exact MAX_JSON_DEPTH boundary in sanitize (64 passes, 65 fails -> kills M010!)
++        san_ok: Any = 1
++        for _ in range(v.MAX_JSON_DEPTH):
++            san_ok = [san_ok]
++        v.sanitize(san_ok)
++        expect_fail(lambda: v.sanitize([san_ok]), "sanitize depth 65")
++        expect_fail(lambda: v.canonical_data_sha256({"big": 10**4300}), "canonical_data_sha256 10**4300")
++        expect_fail(lambda: v.canonical_data_sha256(cyc_d), "canonical_data_sha256 cycle")
++        expect_fail(lambda: v.canonical_data_sha256([]), "canonical_data_sha256 non-dict")
++        expect_fail(lambda: v.canonical_data_sha256({1: "bad"}), "canonical_data_sha256 int key")
++        expect_fail(lambda: v.canonical_data_sha256({"bad": (1, 2)}), "canonical_data_sha256 tuple")
++        expect_fail(lambda: v.canonical_data_sha256({"f": float("nan")}), "canonical_data_sha256 NaN")
++        expect_fail(lambda: v.render_canonical_cert_bytes([]), "render_canonical_cert_bytes non-dict")
++        expect_fail(lambda: v.render_canonical_cert_bytes({"big": 10**4300}), "render_canonical_cert_bytes 10**4300")
++        _check(len(v.canonical_data_sha256({"ok": [max_ok_int, True, None, 1.5, "s"]})) == 64, "canonical_data_sha256 valid")
 +
-+        # build_fn_bars boundaries & NaN rejection
++        # _strict_parse_int explicit digit cap (D5)
++        _check(v._strict_parse_int("9" * v.MAX_INT_DIGITS) == int("9" * v.MAX_INT_DIGITS), "exact MAX_INT_DIGITS failed")
++        _check(v._strict_parse_int("-42") == -42, "negative int failed")
++        for bad_tok in ("", "-", "9" * (v.MAX_INT_DIGITS + 1), "9" * 4200, "1\u0662", 123):
++            expect_fail(lambda tok=bad_tok: v._strict_parse_int(tok), f"_strict_parse_int({bad_tok!r})")
++
++        # build_fn_bars boundaries & NaN rejection (incl. float n=2.0 killing type(n) is int BoolOp!)
 +        c2, b2 = v.build_fn_bars(2, 0.5, 1.0, 1.0, 1.0, A_diag=0.0)
 +        _check(c2.shape == (4, 2) and len(b2) == 6, "build_fn_bars n=2 failed")
 +        expect_fail(lambda: v.build_fn_bars(1, 0.5, 1.0, 1.0, 1.0), "n=1")
++        expect_fail(lambda: v.build_fn_bars(2.0, 0.5, 1.0, 1.0, 1.0), "float n=2.0")
 +        expect_fail(lambda: v.build_fn_bars(True, 0.5, 1.0, 1.0, 1.0), "bool n")
 +        expect_fail(lambda: v.build_fn_bars(3, 1.0, 1.0, 1.0, 1.0), "t == 1.0")
 +        expect_fail(lambda: v.build_fn_bars(3, 0.0, 1.0, 1.0, 1.0), "t == 0.0")
@@ -178,10 +230,25 @@ index 0000000..7a6243a
 +        expect_fail(lambda: v.build_fn_bars(3, 0.5, 1.0, 1.0, 0.0), "A_cross == 0")
 +        expect_fail(lambda: v.build_fn_bars(3, 0.5, 1.0, 1.0, 1.0, A_diag=-0.1), "A_diag < 0")
 +
-+        # homogenize_periodic_truss guards (NaN coords, NaN shift, NaN EA, zero-length bar, bad cell_edge, non-finite C_out)
-+        expect_fail(lambda: v.homogenize_periodic_truss(1, c2, b2), "homogenize n=1")
++        # homogenize_periodic_truss guards (coords shape/type, bars, node indices, shift shape, NaN, zero-length, non-finite C_out)
++        expect_fail(lambda: v.homogenize_periodic_truss(1, np.zeros((2, 1)), [(0, 1, np.ones(1), 1.0)]), "homogenize n=1")
++        expect_fail(lambda: v.homogenize_periodic_truss(2.0, c2, b2), "homogenize float n=2.0")
 +        expect_fail(lambda: v.homogenize_periodic_truss(True, c2, b2), "homogenize bool n")
 +        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, b2, cell_edge=0.0), "cell_edge == 0")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, [[0.0, 0.0], [1.0, 0.0]], b2), "non-ndarray coords")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, np.zeros((4,)), b2), "1D coords")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, np.zeros((4, 3)), b2), "wrong cols coords")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, np.zeros((1, 2)), [(0, 0, np.array([2.0, 0.0]), 1.0)]), "1-node coords")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, []), "empty bars")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, _SubList(b2)), "sublist bars")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, [(0, 1, np.zeros(2))]), "short bar tuple")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, [_SubTuple(b2[0])]), "subtuple bar entry")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, [(True, 1, np.zeros(2), 1.0)]), "bool bar u")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, [(9, 1, np.zeros(2), 1.0)]), "oob bar u")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, [(0, True, np.zeros(2), 1.0)]), "bool bar v")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, [(0, 9, np.zeros(2), 1.0)]), "oob bar v")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, [(0, 1, [0.0, 0.0], 1.0)]), "non-ndarray shift")
++        expect_fail(lambda: v.homogenize_periodic_truss(2, c2, [(0, 1, np.zeros(3), 1.0)]), "wrong shift shape")
 +        c_nan = c2.copy(); c_nan[0, 0] = float("nan")
 +        expect_fail(lambda: v.homogenize_periodic_truss(2, c_nan, b2), "NaN coords", substr="coords must contain only finite entries")
 +        b_nan_ea = list(b2); b_nan_ea[0] = (b2[0][0], b2[0][1], b2[0][2], float("nan"))
@@ -201,6 +268,15 @@ index 0000000..7a6243a
 +        finally:
 +            np.linalg.lstsq = orig_lstsq
 +
++        # require_finite_stiffness_matrix guards
++        expect_fail(lambda: v.require_finite_stiffness_matrix(np.zeros((1, 1)), 1, "m"), "stiff n=1")
++        expect_fail(lambda: v.require_finite_stiffness_matrix(np.zeros((6, 6)), 3.0, "m"), "stiff float n")
++        expect_fail(lambda: v.require_finite_stiffness_matrix([[0.0] * 6] * 6, 3, "m"), "stiff list")
++        expect_fail(lambda: v.require_finite_stiffness_matrix(np.zeros((6,)), 3, "m"), "stiff 1D")
++        expect_fail(lambda: v.require_finite_stiffness_matrix(np.zeros((5, 5)), 3, "m"), "stiff wrong shape")
++        m_nan = np.zeros((6, 6)); m_nan[0, 2] = float("nan")
++        expect_fail(lambda: v.require_finite_stiffness_matrix(m_nan, 3, "m"), "stiff NaN")
++
 +        # hashin_shtrikman_upper_bounds guards & boundaries
 +        k_hs, g_hs, e_hs = v.hashin_shtrikman_upper_bounds(100.0, 0.25, 1.0)
 +        _check(abs(e_hs - 100.0) < 1e-12 and k_hs > 0 and g_hs > 0, "HS phi=1.0 exact solid")
@@ -211,41 +287,113 @@ index 0000000..7a6243a
 +        expect_fail(lambda: v.hashin_shtrikman_upper_bounds(100.0, 0.25, 0.0), "phi == 0")
 +        expect_fail(lambda: v.hashin_shtrikman_upper_bounds(100.0, 0.25, 1.01), "phi > 1")
 +
-+        # shear_within_bound boundary & NaN rejection (closes planted C_eq[3,3]=1.0 & NaN)
-+        mat = np.zeros((6, 6), dtype=float)
-+        mat[3, 3] = v.NUMERICAL_BOUND
-+        _check(v.shear_within_bound(mat) is True, "exact boundary <= NUMERICAL_BOUND failed")
-+        mat[3, 3] = 1.0
-+        _check(v.shear_within_bound(mat) is False, "planted shear 1.0 accepted")
-+        mat[3, 3] = float("nan")
-+        expect_fail(lambda: v.shear_within_bound(mat), "shear_within_bound(NaN)")
-+        mat[3, 3] = 0.0
-+        _check(v.shear_within_bound(mat, bound=0.0) is True, "zero bound exact zero failed")
-+        expect_fail(lambda: v.shear_within_bound(mat, bound=-1e-9), "negative bound")
++        # D2: shear_within_bound checks ALL shear & normal-shear entries (C44, C55, C66, C34, C03, C30) & full 6x6 finiteness
++        for (ri, ci) in ((3, 3), (4, 4), (5, 5), (3, 4), (0, 3), (3, 0)):
++            mat = np.zeros((6, 6), dtype=float)
++            mat[ri, ci] = v.NUMERICAL_BOUND
++            _check(v.shear_within_bound(mat) is True, f"exact boundary at ({ri},{ci}) failed")
++            mat[ri, ci] = 1.0
++            _check(v.shear_within_bound(mat) is False, f"planted shear 1.0 at ({ri},{ci}) accepted")
++            mat[ri, ci] = float("nan")
++            expect_fail(lambda m=mat: v.shear_within_bound(m), f"shear_within_bound(NaN at ({ri},{ci}))")
++        mat_n02 = np.zeros((6, 6), dtype=float); mat_n02[0, 2] = float("nan")
++        expect_fail(lambda: v.shear_within_bound(mat_n02), "shear_within_bound NaN in normal block")
++        mat0 = np.zeros((6, 6), dtype=float)
++        _check(v.shear_within_bound(mat0, bound=0.0) is True, "zero bound exact zero failed")
++        expect_fail(lambda: v.shear_within_bound(mat0, bound=-1e-9), "negative bound")
 +
-+        # Live NaN injection into run_numerical_truss_checks (exact Track S21c witness!)
++        # D1 & D2 live tamper injection into run_numerical_truss_checks & run_must_fail_controls!
 +        orig_hom = v.homogenize_periodic_truss
 +        try:
-+            def nan_c01_hom(n, coords, bars, cell_edge=2.0):
++            for (ri, ci, bad_val, lbl) in (
++                (0, 1, float("nan"), "D1 NaN C_mat[0,1]"),
++                (0, 2, float("nan"), "D1 NaN C_mat[0,2]"),
++                (0, 2, 1.0e6, "D1 1e6 C_mat[0,2]"),
++                (0, 3, float("nan"), "D1 NaN C_mat[0,3]"),
++                (0, 3, 1.0e6, "D1 1e6 C_mat[0,3]"),
++            ):
++                def _bad_unbraced(n, coords, bars, cell_edge=2.0, _r=ri, _c=ci, _v=bad_val):
++                    C_m, ea = orig_hom(n, coords, bars, cell_edge=cell_edge)
++                    if n >= 3:
++                        C_m = C_m.copy()
++                        C_m[_r, _c] = _v
++                    return C_m, ea
++
++                v.homogenize_periodic_truss = _bad_unbraced
++                expect_fail(lambda: v.run_numerical_truss_checks(), lbl)
++
++            # Braced C44==0, exact 1e-12 boundary, & off-diagonal shear tamper on BOTH braced & isotropic (D1)
++            braced_call = [0]
++
++            def _zero_braced_c44(n, coords, bars, cell_edge=2.0):
 +                C_m, ea = orig_hom(n, coords, bars, cell_edge=cell_edge)
-+                C_m = C_m.copy()
-+                C_m[0, 1] = float("nan")
++                if n == 3 and len(bars) > 15:
++                    braced_call[0] += 1
++                    if braced_call[0] == 1:
++                        C_m = C_m.copy()
++                        C_m[3, 3] = 0.0
++                        C_m[4, 4] = 0.0
++                        C_m[5, 5] = 0.0
 +                return C_m, ea
 +
-+            v.homogenize_periodic_truss = nan_c01_hom
-+            expect_fail(lambda: v.run_numerical_truss_checks(), "Track S21c NaN C_mat[0,1] witness")
++            v.homogenize_periodic_truss = _zero_braced_c44
++            expect_fail(lambda: v.run_numerical_truss_checks(), "D1 braced C44==0", substr="braced C44 must be positive")
 +
-+            # Live planted C_eq[3,3]=1.0 inside run_must_fail_controls -> must raise CheckFailure under -O!
-+            def planted_shear_hom(n, coords, bars, cell_edge=2.0):
++            braced_call[0] = 0
++
++            def _bad_braced_only(n, coords, bars, cell_edge=2.0):
 +                C_m, ea = orig_hom(n, coords, bars, cell_edge=cell_edge)
-+                C_m = C_m.copy()
-+                C_m[3, 3] = 1.0
++                if n == 3 and len(bars) > 15:
++                    braced_call[0] += 1
++                    if braced_call[0] == 1:
++                        C_m = C_m.copy()
++                        C_m[3, 4] = 1.0e6
 +                return C_m, ea
++
++            v.homogenize_periodic_truss = _bad_braced_only
++            expect_fail(lambda: v.run_numerical_truss_checks(), "D1 braced C_mat[3,4]=1e6", substr="braced stiffness matrix broke cubic symmetry")
++
++            # Exact 1e-12 boundary on braced & isotropic MUST PASS (kills <= vs < mutants!)
++            braced_call[0] = 0
++
++            def _exact_1e12_boundary(n, coords, bars, cell_edge=2.0):
++                C_m, ea = orig_hom(n, coords, bars, cell_edge=cell_edge)
++                if n == 3 and len(bars) > 15:
++                    braced_call[0] += 1
++                    if braced_call[0] in (1, 74):  # 1=first braced, 74=final C_iso after 3 braced + 70 bisection
++                        C_m = C_m.copy()
++                        C_m[3, 4] = 1.0e-12
++                return C_m, ea
++
++            v.homogenize_periodic_truss = _exact_1e12_boundary
++            v.run_numerical_truss_checks()
++
++            # Isotropic-only C_iso[3,4]=1e6 tamper
++            braced_call[0] = 0
++
++            def _bad_iso_only(n, coords, bars, cell_edge=2.0):
++                C_m, ea = orig_hom(n, coords, bars, cell_edge=cell_edge)
++                if n == 3 and len(bars) > 15:
++                    braced_call[0] += 1
++                    if braced_call[0] == 74:
++                        C_m = C_m.copy()
++                        C_m[3, 4] = 1.0e6
++                return C_m, ea
++
++            v.homogenize_periodic_truss = _bad_iso_only
++            expect_fail(lambda: v.run_numerical_truss_checks(), "D1 C_iso[3,4]=1e6", substr="isotropic stiffness matrix broke cubic symmetry")
 +
 +            v.homogenize_periodic_truss = orig_hom
 +            num_ok = v.run_numerical_truss_checks()
-+            v.homogenize_periodic_truss = planted_shear_hom
-+            expect_fail(lambda: v.run_must_fail_controls(num_ok), "planted shear C_eq[3,3]=1.0 under -O")
++            for (ri, ci) in ((3, 3), (4, 4), (5, 5), (3, 4), (0, 3)):
++                def _planted_shear(n, coords, bars, cell_edge=2.0, _r=ri, _c=ci):
++                    C_m, ea = orig_hom(n, coords, bars, cell_edge=cell_edge)
++                    C_m = C_m.copy()
++                    C_m[_r, _c] = 1.0
++                    return C_m, ea
++
++                v.homogenize_periodic_truss = _planted_shear
++                expect_fail(lambda: v.run_must_fail_controls(num_ok), f"D2 planted shear C_eq[{ri},{ci}]=1.0")
 +        finally:
 +            v.homogenize_periodic_truss = orig_hom
 +
@@ -275,8 +423,12 @@ index 0000000..7a6243a
 +                return
 +            raise RuntimeError(f"Expected CheckFailure for {label}")
 +
-+        # CFRP dataset schema & NaN/bool validation
-+        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=[]), "non-dict raw_data")
++        # CFRP dataset & num_res schema, NaN/bool & BoolOp SUBCOND_DEL killers
++        expect_fail(lambda: v.run_cfrp_benchmark_checks([], raw_data=raw_data), "non-dict num_res")
++        expect_fail(lambda: v.run_cfrp_benchmark_checks({"isotropic_braced_point": []}, raw_data=raw_data), "bad iso_pt in cfrp")
++        expect_fail(lambda: v.run_must_fail_controls([]), "non-dict num_res in controls")
++        expect_fail(lambda: v.run_must_fail_controls({"isotropic_braced_point": []}), "bad iso_pt in controls")
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=["matrix_reference"]), "non-dict raw_data with key")
 +        bad = copy.deepcopy(raw_data); del bad["matrix_reference"]
 +        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "missing matrix_reference")
 +        bad = copy.deepcopy(raw_data); bad["matrix_reference"] = []
@@ -288,43 +440,144 @@ index 0000000..7a6243a
 +        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "Vf == 1.0")
 +        bad = copy.deepcopy(raw_data); bad["reference_isotropic_solids"] = []
 +        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "empty metals")
-+        bad = copy.deepcopy(raw_data); bad["reference_isotropic_solids"] = "bad"
-+        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-list metals")
-+        bad = copy.deepcopy(raw_data); bad["reference_isotropic_solids"][0] = "bad"
-+        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-dict metal entry")
++        bad = copy.deepcopy(raw_data); bad["reference_isotropic_solids"] = tuple(raw_data["reference_isotropic_solids"])
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "tuple metals")
++        bad = copy.deepcopy(raw_data); bad["reference_isotropic_solids"][0] = ["id", "Es_GPa", "nu_s", "rho_s_g_cm3"]
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-dict metal entry with keys")
 +        bad = copy.deepcopy(raw_data); del bad["reference_isotropic_solids"][0]["Es_GPa"]
 +        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "metal missing Es_GPa")
++        bad = copy.deepcopy(raw_data); bad["reference_isotropic_solids"][0]["id"] = ""
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "empty metal id")
++        bad = copy.deepcopy(raw_data); bad["reference_isotropic_solids"][0]["id"] = 123
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-str metal id")
 +        bad = copy.deepcopy(raw_data); bad["reference_isotropic_solids"][0]["Es_GPa"] = float("nan")
 +        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "metal NaN Es_GPa")
 +        bad = copy.deepcopy(raw_data); bad["carbon_fibers"] = []
 +        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "empty fibers")
-+        bad = copy.deepcopy(raw_data); bad["carbon_fibers"] = {}
-+        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-list fibers")
-+        bad = copy.deepcopy(raw_data); bad["carbon_fibers"][0] = "bad"
-+        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-dict fiber entry")
++        bad = copy.deepcopy(raw_data); bad["carbon_fibers"] = tuple(raw_data["carbon_fibers"])
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "tuple fibers")
++        bad = copy.deepcopy(raw_data); bad["carbon_fibers"][0] = ["id", "Ef_GPa", "sigma_ult_MPa", "rho_f_g_cm3"]
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-dict fiber entry with keys")
 +        bad = copy.deepcopy(raw_data); del bad["carbon_fibers"][0]["Ef_GPa"]
 +        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "fiber missing Ef_GPa")
++        bad = copy.deepcopy(raw_data); bad["carbon_fibers"][0]["id"] = ""
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "empty fiber id")
++        bad = copy.deepcopy(raw_data); bad["carbon_fibers"][0]["id"] = 123
++        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "non-str fiber id")
 +        bad = copy.deepcopy(raw_data); bad["carbon_fibers"][0]["Ef_GPa"] = float("nan")
 +        expect_fail(lambda: v.run_cfrp_benchmark_checks(num_res, raw_data=bad), "fiber NaN Ef_GPa")
 +
-+        # Zone-B file I/O, JSON, symlink ancestor, FIFO, depth, size, concrete Path, and canonical cert checks
++        # Zone-B file I/O, JSON, symlink ancestor, hardlink, NUL/surrogate, streaming, concurrency & canonical cert checks
 +        with tempfile.TemporaryDirectory(prefix="fibral_zb_") as td:
 +            root = Path(td)
 +            real_cert = root / "certificate.json"
 +            expected_bytes = CERT_PATH.read_bytes()
 +            v.write_canonical_cert_bytes(real_cert, expected_bytes)
++            _check(stat.S_IMODE(real_cert.stat().st_mode) == 0o600, "certificate temp/final mode must be 0o600")
++            # Overwriting existing single-link target (st_nlink == 1) succeeds cleanly
++            v.write_canonical_cert_bytes(real_cert, expected_bytes)
 +            v.verify_canonical_cert_bytes(real_cert, expected_bytes)
 +
-+            # Exact size cap boundary (max_bytes passes, max_bytes + 1 fails)
++            # D3: Hardlink target (st_nlink > 1) MUST be refused without clobbering original!
++            hl_cert = root / "hl_cert.json"
++            os.link(real_cert, hl_cert)
++            expect_fail(
++                lambda: v.write_canonical_cert_bytes(hl_cert, b'{"tampered":true}\n'),
++                "D3 hardlink write refusal",
++                substr="hardlinked certificate path",
++            )
++            _check(real_cert.read_bytes() == expected_bytes, "D3 hardlink clobbered original")
++            os.unlink(hl_cert)
++
++            # D3: Non-bytes payload rejected BEFORE opening dir; verify_canonical_cert_bytes rejects non-bytes
++            for bad_payload in ("str", bytearray(b"{}")):
++                expect_fail(
++                    lambda bp=bad_payload: v.write_canonical_cert_bytes(root / "no_dir" / "c.json", bp),
++                    f"non-bytes write payload {type(bad_payload).__name__}",
++                )
++            expect_fail(lambda: v.verify_canonical_cert_bytes(real_cert, "not_bytes"), "non-bytes expected_bytes")
++
++            # D3: _next_tmp_name monotonic counter, EEXIST retry + exhaustion, pre-replace st_nlink!=1 & 16T stress
++            tn1 = v._next_tmp_name("cert.json")
++            tn2 = v._next_tmp_name("cert.json")
++            _check(tn1 != tn2 and int(tn2.split(".")[-2]) == int(tn1.split(".")[-2]) + 1, "_next_tmp_name counter")
++            col_target = root / "col.json"
++            (root / ".col.json.frtmp.fixed0").write_bytes(b"occ")
++            with mock.patch.object(v, "_next_tmp_name", side_effect=[".col.json.frtmp.fixed0", ".col.json.frtmp.fixed1"]):
++                v.write_canonical_cert_bytes(col_target, b"{}\n")
++            _check(col_target.read_bytes() == b"{}\n", "EEXIST retry failed")
++            (root / ".col2.json.frtmp.occ").write_bytes(b"x")
++            with mock.patch.object(v, "_next_tmp_name", return_value=".col2.json.frtmp.occ"):
++                expect_fail(lambda: v.write_canonical_cert_bytes(root / "col2.json", b"{}\n"), "EEXIST exhaustion")
++
++            real_fstat = os.fstat
++
++            def _fake_fstat(fd: int) -> os.stat_result:
++                st = real_fstat(fd)
++                return os.stat_result((st.st_mode, st.st_ino, st.st_dev, 2, st.st_uid, st.st_gid, st.st_size, st.st_atime, st.st_mtime, st.st_ctime))
++
++            with mock.patch.object(v.os, "fstat", side_effect=_fake_fstat):
++                expect_fail(
++                    lambda: v.write_canonical_cert_bytes(root / "hltmp.json", b"{}\n"),
++                    "pre-replace temp hardlink guard",
++                    substr="hardlinked temp file",
++                )
++            _check(list(root.glob(".hltmp.json.frtmp.*")) == [], "leftover temp after st_nlink != 1")
++
++            conc_target = root / "conc.json"
++            conc_errs: list[str] = []
++            conc_lock = threading.Lock()
++            conc_ok = 0
++
++            def _cw(tid: int) -> None:
++                nonlocal conc_ok
++                b_out = f'{{"tid":{tid}}}\n'.encode("ascii")
++                for _ in range(2):
++                    try:
++                        v.write_canonical_cert_bytes(conc_target, b_out)
++                        with conc_lock:
++                            conc_ok += 1
++                    except Exception as exc:  # pragma: no cover
++                        with conc_lock:
++                            conc_errs.append(f"{tid}:{exc}")
++
++            ths = [threading.Thread(target=_cw, args=(i,)) for i in range(16)]
++            for th in ths:
++                th.start()
++            for th in ths:
++                th.join()
++            _check(conc_errs == [] and conc_ok == 32 and list(root.glob(".conc.json.frtmp.*")) == [], f"16T write failed: {conc_errs}")
++
++            # D4: Embedded NUL byte & lone UTF-16 surrogate in path raise CheckFailure (zero raw ValueError!)
++            for bad_p in (Path(f"{td}/a\x00b.json"), Path(f"{td}/a\ud800b.json")):
++                expect_fail(lambda bp=bad_p: v.read_regular_bytes(bp, "nul"), "D4 read bad path")
++                expect_fail(lambda bp=bad_p: v.write_canonical_cert_bytes(bp, b"{}\n"), "D4 write bad path")
++
++            # Exact size cap boundary, >64 KiB streaming read, & max_bytes cap rejection (incl. float 2.0 on 2-byte file!)
 +            cap_file = root / "cap.json"
 +            cap_file.write_bytes(b"{}")
 +            _check(v.read_regular_bytes(cap_file, "cap", max_bytes=2) == b"{}", "exact max_bytes failed")
 +            expect_fail(lambda: v.read_regular_bytes(cap_file, "cap", max_bytes=1), "max_bytes + 1")
++            expect_fail(lambda: v.read_regular_bytes(cap_file, "cap", max_bytes=0), "max_bytes == 0")
++            expect_fail(lambda: v.read_regular_bytes(cap_file, "cap", max_bytes=1 << 100), "max_bytes == 1<<100")
++            expect_fail(lambda: v.read_regular_bytes(cap_file, "cap", max_bytes=2.0), "max_bytes == float 2.0")
++            expect_fail(lambda: v.read_regular_bytes(cap_file, "cap", max_bytes=True), "max_bytes == True")
++            # Missing parent dir on read MUST NOT create it (kills L148 create_missing BoolOp!)
++            no_dir = root / "must_not_create"
++            expect_fail(lambda: v.read_regular_bytes(no_dir / "c.json", "nodir"), "missing parent dir read", substr="missing or unreadable")
++            _check(not no_dir.exists(), "read_regular_bytes created missing parent dir")
++            stream_file = root / "stream140k.bin"
++            blob140 = b"x" * 140_000
++            stream_file.write_bytes(blob140)
++            _check(v.read_regular_bytes(stream_file, "stream", max_bytes=140_000) == blob140, "140 KiB streaming read failed")
++            expect_fail(lambda: v.read_regular_bytes(stream_file, "stream", max_bytes=139_999), "140 KiB overflow")
 +
-+            # Concrete Path rejection (_EvilPath & str)
++            # Concrete Path rejection (_EvilPath & str) and root Path("/")
 +            expect_fail(lambda: v.read_regular_bytes(_EvilPath(real_cert), "evil"), "_EvilPath read")
 +            expect_fail(lambda: v.read_regular_bytes(str(real_cert), "str"), "str read")
 +            expect_fail(lambda: v.write_canonical_cert_bytes(_EvilPath(real_cert), expected_bytes), "_EvilPath write")
++            expect_fail(lambda: v.read_regular_bytes(Path("/"), "root"), "root dir read")
++            expect_fail(lambda: v.write_canonical_cert_bytes(Path("/"), expected_bytes), "root dir write")
 +
 +            # Missing file & directory (ZB15) & FIFO (D2 non-blocking!)
 +            expect_fail(lambda: v.read_regular_bytes(root / "missing.json", "missing"), "missing file", substr="missing or unreadable")
@@ -350,19 +603,24 @@ index 0000000..7a6243a
 +            sym_parent = root / "sym_parent"
 +            os.symlink(root / "real_sub", sym_parent)
 +            expect_fail(lambda: v.verify_canonical_cert_bytes(sym_parent / "nested" / "c.json", expected_bytes), "deep symlink ancestor", substr="symlink path or ancestor")
++            expect_fail(lambda: v.write_canonical_cert_bytes(sym_parent / "nested" / "c.json", expected_bytes), "write deep symlink ancestor", substr="symlink path or ancestor")
 +            expect_fail(lambda: v.verify_canonical_cert_bytes(sym_parent / ".." / "real_sub" / "nested" / "c.json", expected_bytes), "dotdot collapsed symlink", substr="symlink path or ancestor")
 +
-+            # Relative path with symlinked PWD vs normal PWD vs relative/unset PWD
++            # Relative path with symlinked PWD, stale missing PWD, normal PWD, relative/unset PWD & relative write (len(parts)==1!)
 +            orig_cwd = os.getcwd()
 +            orig_pwd = os.environ.get("PWD")
 +            try:
 +                os.chdir(real_sub)
 +                os.environ["PWD"] = str(sym_parent / "nested")
 +                expect_fail(lambda: v.verify_canonical_cert_bytes(Path("c.json"), expected_bytes), "symlink PWD relative path")
++                os.environ["PWD"] = str(root / "stale_missing_pwd")
++                v.verify_canonical_cert_bytes(Path("c.json"), expected_bytes)
 +                os.environ["PWD"] = "relative/pwd"
 +                v.verify_canonical_cert_bytes(Path("c.json"), expected_bytes)
 +                os.environ["PWD"] = str(real_sub)
 +                v.verify_canonical_cert_bytes(Path("c.json"), expected_bytes)
++                v.write_canonical_cert_bytes(Path("rel_written.json"), expected_bytes)
++                _check((real_sub / "rel_written.json").read_bytes() == expected_bytes, "relative write failed")
 +                os.environ.pop("PWD", None)
 +                v.verify_canonical_cert_bytes(Path("c.json"), expected_bytes)
 +            finally:
@@ -388,6 +646,8 @@ index 0000000..7a6243a
 +            for lbl, raw_b in (
 +                ("ZB16 invalid utf8", b"\xff\xfe"),
 +                ("ZB16 truncated", b'{"a": '),
++                ("D5 1001-digit int", ('{"n": ' + "9" * 1001 + "}").encode("ascii")),
++                ("D5 4200-digit int", ('{"n": ' + "9" * 4200 + "}").encode("ascii")),
 +                ("ZB03 5000-digit int", ('{"n": ' + "9" * 5000 + "}").encode("ascii")),
 +                ("ZB07 duplicate key", b'{"a": 1, "a": 2}'),
 +                ("NaN constant", b'{"a": NaN}'),
@@ -458,8 +718,8 @@ index 0000000..7a6243a
 +                    rc_bad = v.main([])
 +                _check(rc_bad == 1 and "[FAIL] CheckFailure:" in err_buf.getvalue(), f"tampered main rc={rc_bad} err={err_buf.getvalue()!r}")
 +
-+                # 4. Bad argv types fail closed with rc=1 (zero TypeError traceback)
-+                for bad_argv in ("--write", [123], [_StrSub("--write")]):
++                # 4. Bad argv types & lone surrogates fail closed with rc=1 (zero TypeError traceback)
++                for bad_argv in ("--write", [123], [_StrSub("--write")], ["bad\ud800"]):
 +                    err_buf = io.StringIO()
 +                    with redirect_stderr(err_buf):
 +                        rc_a = v.main(bad_argv)
@@ -468,8 +728,8 @@ index 0000000..7a6243a
 +                v.run_symbolic_checks = orig_sym
 +                v.CERT_PATH = orig_cert_path
 +
-+    def test_04_isolated_3mode_subprocess_planted_shear_under_O(self) -> None:
-+        """Subprocess regression across -I -B, -I -O -B, and -I -B -W error (locks PR #3 review item 2)."""
++    def test_04_isolated_5mode_subprocess_planted_shear_and_deleted_cwd(self) -> None:
++        """Subprocess regression across 5 modes incl. -I -O -B -W error & PYTHONHASHSEED=42 -B (without -I)."""
 +        runner = (
 +            "import sys, types\n"
 +            f"sys.path.insert(0, {str(ROOT)!r})\n"
@@ -479,59 +739,123 @@ index 0000000..7a6243a
 +            "import verify\n"
 +            "num = verify.run_numerical_truss_checks()\n"
 +            "orig = verify.homogenize_periodic_truss\n"
-+            "def planted(n, coords, bars, cell_edge=2.0):\n"
-+            "    C, ea = orig(n, coords, bars, cell_edge=cell_edge)\n"
-+            "    C = C.copy(); C[3, 3] = 1.0\n"
-+            "    return C, ea\n"
-+            "verify.homogenize_periodic_truss = planted\n"
-+            "try:\n"
-+            "    verify.run_must_fail_controls(num)\n"
-+            "except verify.CheckFailure as exc:\n"
-+            "    print('REJECTED_PLANTED_SHEAR:', exc)\n"
-+            "    raise SystemExit(0)\n"
-+            "raise SystemExit(2)\n"
++            "for (r, c) in ((3, 3), (4, 4), (5, 5), (3, 4)):\n"
++            "    def planted(n, coords, bars, cell_edge=2.0, _r=r, _c=c):\n"
++            "        C, ea = orig(n, coords, bars, cell_edge=cell_edge)\n"
++            "        C = C.copy(); C[_r, _c] = 1.0\n"
++            "        return C, ea\n"
++            "    verify.homogenize_periodic_truss = planted\n"
++            "    try:\n"
++            "        verify.run_must_fail_controls(num)\n"
++            "        raise SystemExit(2)\n"
++            "    except verify.CheckFailure:\n"
++            "        pass\n"
++            "print('REJECTED_ALL_PLANTED_SHEARS')\n"
++            "raise SystemExit(0)\n"
 +        )
-+        for flags in (["-I", "-B"], ["-I", "-O", "-B"], ["-I", "-B", "-W", "error"]):
-+            proc = subprocess.run([sys.executable, *flags, "-c", runner], capture_output=True, text=True, timeout=60)
++        mode_specs = [
++            (["-I", "-B"], None),
++            (["-I", "-O", "-B"], None),
++            (["-I", "-B", "-W", "error"], None),
++            (["-I", "-O", "-B", "-W", "error"], None),
++            (["-B"], {**os.environ, "PYTHONHASHSEED": "42"}),
++        ]
++        for flags, env in mode_specs:
++            proc = subprocess.run([sys.executable, *flags, "-c", runner], env=env, capture_output=True, text=True, timeout=60)
 +            _check(
-+                proc.returncode == 0 and "REJECTED_PLANTED_SHEAR:" in proc.stdout,
++                proc.returncode == 0 and "REJECTED_ALL_PLANTED_SHEARS" in proc.stdout,
 +                f"planted shear subprocess failed under {flags}: rc={proc.returncode} out={proc.stdout!r} err={proc.stderr!r}",
++            )
++
++        # Deleted-CWD fail-closed check (zero raw FileNotFoundError!)
++        with tempfile.TemporaryDirectory(prefix="fibral_delcwd_") as td:
++            vanish = Path(td) / "vanishing"
++            vanish.mkdir()
++            del_script = (
++                "import os, sys, types; from pathlib import Path\n"
++                f"sys.path.insert(0, {str(ROOT)!r})\n"
++                "import importlib.util\n"
++                "if importlib.util.find_spec('sympy') is None:\n"
++                "    sys.modules['sympy'] = types.ModuleType('sympy')\n"
++                "import verify\n"
++                f"os.chdir({str(vanish)!r}); os.rmdir({str(vanish)!r})\n"
++                "try:\n"
++                "    verify.read_regular_bytes(Path('rel.json'), 'rel')\n"
++                "    raise SystemExit(2)\n"
++                "except verify.CheckFailure as exc:\n"
++                "    print('DELCWD_CAUGHT:', exc)\n"
++                "    raise SystemExit(0)\n"
++            )
++            proc2 = subprocess.run([sys.executable, "-B", "-c", del_script], capture_output=True, text=True, timeout=15)
++            _check(
++                proc2.returncode == 0 and "CWD unavailable" in proc2.stdout,
++                f"deleted CWD check failed: rc={proc2.returncode} out={proc2.stdout!r} err={proc2.stderr!r}",
 +            )
 +
 +
 +if __name__ == "__main__":
 +    unittest.main()
 diff --git a/verify.py b/verify.py
-index 04c397f..2a01ee9 100644
+index 04c397f..405dd53 100644
 --- a/verify.py
 +++ b/verify.py
-@@ -5,8 +5,11 @@ from __future__ import annotations
+@@ -4,10 +4,16 @@
+ from __future__ import annotations
  
  import argparse
++import errno
  import hashlib
 +import hmac
  import json
  import math
 +import os
++import secrets
 +import stat
  import sys
++import threading
  from pathlib import Path
  from typing import Any
-@@ -17,6 +20,10 @@ import sympy as sp
+ 
+@@ -17,6 +23,26 @@ import sympy as sp
  ROOT = Path(__file__).resolve().parent
  DATA_PATH = ROOT / "data" / "carbon_fibers.json"
  CERT_PATH = ROOT / "results" / "certificate.json"
 +MAX_JSON_BYTES = 1_048_576
++MAX_ALLOWED_CAP_BYTES = 64 * 1024 * 1024
++_READ_CHUNK_BYTES = 65_536
 +MAX_JSON_DEPTH = 64
++MAX_INT_DIGITS = 1000
++MAX_INT_BITS = 3322
++_ASCII_DIGITS = frozenset("0123456789")
 +_EXACT_PATH_TYPES = (Path, type(Path()))
++_DIR_OPEN_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
++_TMP_LOCK = threading.Lock()
++_TMP_COUNTER = 0
++
++
++def _next_tmp_name(leaf: str) -> str:
++    global _TMP_COUNTER
++    with _TMP_LOCK:
++        _TMP_COUNTER += 1
++        seq = _TMP_COUNTER
++    return f".{leaf}.frtmp.{os.getpid()}.{threading.get_ident()}.{seq}.{secrets.token_hex(8)}"
 +
  
  class CheckFailure(RuntimeError):
      """A failed check. Raised as a normal exception so python -O cannot strip it."""
-@@ -27,26 +34,210 @@ def require(ok: bool, message: str) -> None:
+@@ -27,26 +53,407 @@ def require(ok: bool, message: str) -> None:
          raise CheckFailure(message)
  
  
+-def sanitize(value: Any) -> Any:
+-    """Drop the sign on a zero so two machines write the same certificate."""
+-    if isinstance(value, dict):
+-        return {key: sanitize(item) for key, item in value.items()}
+-    if isinstance(value, list):
+-        return [sanitize(item) for item in value]
+-    if isinstance(value, float) and value == 0.0:
+-        return 0.0
+-    return value
 +def strict_finite(
 +    value: Any,
 +    name: str,
@@ -567,63 +891,156 @@ index 04c397f..2a01ee9 100644
 +    return best
 +
 +
- def sanitize(value: Any) -> Any:
--    """Drop the sign on a zero so two machines write the same certificate."""
-+    """Drop the sign on a zero and reject non-finite floats so two machines write the same certificate."""
-     if isinstance(value, dict):
-         return {key: sanitize(item) for key, item in value.items()}
-     if isinstance(value, list):
-         return [sanitize(item) for item in value]
--    if isinstance(value, float) and value == 0.0:
--        return 0.0
++def _require_utf8_no_surrogate(text: str, label: str) -> None:
++    try:
++        text.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise CheckFailure(f"{label}: lone UTF-16 surrogate forbidden") from exc
++
++
++def sanitize(value: Any, _depth: int = 0) -> Any:
++    """Drop the sign on a zero and reject non-finite floats, oversized ints, or deep/cyclic structures."""
++    require(_depth <= MAX_JSON_DEPTH, f"sanitize: nesting depth exceeds {MAX_JSON_DEPTH}")
++    t = type(value)
++    if t is dict:
++        out: dict[str, Any] = {}
++        for key, item in value.items():
++            require(type(key) is str, "sanitize: dict keys must be exact str")
++            _require_utf8_no_surrogate(key, "sanitize")
++            out[key] = sanitize(item, _depth + 1)
++        return out
++    if t is list:
++        return [sanitize(item, _depth + 1) for item in value]
++    if t is bool or value is None:
++        return value
++    if t is int:
++        require(value.bit_length() <= MAX_INT_BITS, f"sanitize: integer exceeds {MAX_INT_BITS}-bit cap")
++        return value
++    if t is str:
++        _require_utf8_no_surrogate(value, "sanitize")
++        return value
 +    if isinstance(value, (float, np.floating)):
 +        val = strict_finite(value, "certificate_float")
 +        return 0.0 if val == 0.0 else val
-     return value
- 
- 
++    if isinstance(value, np.integer):
++        return int(value)
++    raise CheckFailure(f"sanitize: unsupported certificate value type {t.__name__}")
++
++
 +def _require_concrete_path(path: Any, label: str) -> Path:
 +    require(type(path) in _EXACT_PATH_TYPES, f"{label}: path must be concrete pathlib.Path")
++    raw_s = str(path)
++    require("\x00" not in raw_s, f"{label}: NUL byte forbidden in path")
++    _require_utf8_no_surrogate(raw_s, label)
 +    return path
 +
 +
-+def _require_no_symlink_ancestors(path: Path, label: str) -> None:
-+    if not path.is_absolute():
-+        pwd = os.environ.get("PWD")
-+        if pwd and os.path.isabs(pwd):
-+            cur_pwd = Path(pwd)
-+            while True:
-+                require(not os.path.islink(cur_pwd), f"{label}: symlink PWD ancestor forbidden")
-+                if cur_pwd.parent == cur_pwd:
-+                    break
-+                cur_pwd = cur_pwd.parent
-+    raw_cur = Path(path.anchor) if path.is_absolute() else Path(os.getcwd())
-+    for part in path.parts[1:] if path.is_absolute() else path.parts:
-+        raw_cur = raw_cur / part
-+        require(not os.path.islink(raw_cur), f"{label}: symlink path or ancestor forbidden")
++def _open_dir_chain(anchor: str, parts: list[str], label: str, *, create_missing: bool = False) -> int:
++    """Walk directory components atomically via openat(..., O_DIRECTORY | O_NOFOLLOW)."""
++    try:
++        dfd = os.open(anchor, _DIR_OPEN_FLAGS)
++    except OSError as exc:
++        raise CheckFailure(f"{label}: cannot open anchor directory ({exc})") from exc
++
++    for part in parts:
++        try:
++            nxt = os.open(part, _DIR_OPEN_FLAGS, dir_fd=dfd)
++        except OSError as exc:
++            if create_missing and exc.errno == errno.ENOENT:
++                try:
++                    os.mkdir(part, 0o700, dir_fd=dfd)
++                except FileExistsError:
++                    pass
++                except OSError as mk_exc:
++                    os.close(dfd)
++                    raise CheckFailure(f"{label}: cannot create directory ({mk_exc})") from mk_exc
++                try:
++                    nxt = os.open(part, _DIR_OPEN_FLAGS, dir_fd=dfd)
++                except OSError as re_exc:
++                    os.close(dfd)
++                    raise CheckFailure(f"{label}: cannot open created directory ({re_exc})") from re_exc
++            else:
++                os.close(dfd)
++                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
++                    raise CheckFailure(f"{label}: symlink path or ancestor forbidden") from exc
++                if exc.errno == errno.ENOENT:
++                    raise CheckFailure(f"{label}: missing or unreadable ({exc})") from exc
++                raise CheckFailure(f"{label}: cannot traverse directory ({exc})") from exc
++        os.close(dfd)
++        dfd = nxt
++    return dfd
++
++
++def _check_pwd_no_symlinks(label: str) -> None:
++    pwd = os.environ.get("PWD")
++    if pwd and os.path.isabs(pwd):
++        _require_utf8_no_surrogate(pwd, f"{label} PWD")
++        pwd_path = Path(pwd)
++        pwd_parts = [p for p in pwd_path.parts[1:] if p not in ("", ".")]
++        try:
++            pwd_fd = _open_dir_chain(pwd_path.anchor, pwd_parts, f"{label} PWD")
++        except CheckFailure as exc:
++            if "missing or unreadable" not in str(exc):
++                raise
++        else:
++            os.close(pwd_fd)
++
++
++def _validate_path_and_split(path: Any, label: str) -> tuple[str, list[str]]:
++    target = _require_concrete_path(path, label)
++    if not target.is_absolute():
++        try:
++            Path.cwd()
++        except OSError as exc:
++            raise CheckFailure(f"{label}: CWD unavailable ({exc})") from exc
++        _check_pwd_no_symlinks(label)
++        rel_parts = [p for p in target.parts if p not in ("", ".")]
++        return ".", rel_parts
++    abs_parts = [p for p in target.parts[1:] if p not in ("", ".")]
++    return target.anchor, abs_parts
 +
 +
 +def read_regular_bytes(path: Path, label: str, max_bytes: int = MAX_JSON_BYTES) -> bytes:
-+    """Read raw bytes from a non-symlink regular file under a strict byte cap without FIFO hangs."""
-+    target = _require_concrete_path(path, label)
-+    _require_no_symlink_ancestors(target, label)
++    """Read raw bytes from a non-symlink regular file via atomic dir_fd under a strict streaming byte cap."""
++    require(
++        type(max_bytes) is int and 1 <= max_bytes <= MAX_ALLOWED_CAP_BYTES,
++        f"{label}: max_bytes must be int in [1, {MAX_ALLOWED_CAP_BYTES}]",
++    )
++    anchor, parts = _validate_path_and_split(path, label)
++    require(len(parts) >= 1, f"{label}: not a regular file")
++    dfd = _open_dir_chain(anchor, parts[:-1], label)
 +    try:
-+        st = os.lstat(target)
-+    except OSError as exc:
-+        raise CheckFailure(f"{label}: missing or unreadable ({exc})") from exc
-+    require(stat.S_ISREG(st.st_mode), f"{label}: not a regular file")
-+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
++        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
++        try:
++            fd = os.open(parts[-1], flags, dir_fd=dfd)
++        except OSError as exc:
++            if exc.errno == errno.ELOOP:
++                raise CheckFailure(f"{label}: symlink path or ancestor forbidden") from exc
++            raise CheckFailure(f"{label}: missing or unreadable ({exc})") from exc
++    finally:
++        os.close(dfd)
++
 +    try:
-+        fd = os.open(target, flags)
-+    except OSError as exc:
-+        raise CheckFailure(f"{label}: cannot open regular file ({exc})") from exc
-+    try:
-+        with os.fdopen(fd, "rb") as handle:
-+            raw = handle.read(max_bytes + 1)
++        st = os.fstat(fd)
++        require(stat.S_ISREG(st.st_mode), f"{label}: not a regular file")
++        chunks: list[bytes] = []
++        total = 0
++        while True:
++            rem = max_bytes + 1 - total
++            to_read = _READ_CHUNK_BYTES if _READ_CHUNK_BYTES < rem else rem
++            chunk = os.read(fd, to_read)
++            if not chunk:
++                break
++            total += len(chunk)
++            require(total <= max_bytes, f"{label}: exceeds size cap ({max_bytes} bytes)")
++            chunks.append(chunk)
++        return b"".join(chunks)
++    except CheckFailure:
++        raise
 +    except OSError as exc:
 +        raise CheckFailure(f"{label}: read failed ({exc})") from exc
-+    require(len(raw) <= max_bytes, f"{label}: exceeds size cap ({max_bytes} bytes)")
-+    return raw
++    finally:
++        os.close(fd)
 +
 +
 +def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -642,27 +1059,53 @@ index 04c397f..2a01ee9 100644
 +    return strict_finite(float(token), "json_float")
 +
 +
++def _strict_parse_int(token: str) -> int:
++    """Parse strict ASCII JSON integer under explicit digit cap (closing Python's implicit 4,300-digit boundary)."""
++    require(type(token) is str, "json_int must be exact str")
++    neg = token.startswith("-")
++    digits = token[1:] if neg else token
++    require(len(digits) >= 1, "json_int has no digits")
++    require(len(digits) <= MAX_INT_DIGITS, f"json_int exceeds {MAX_INT_DIGITS}-digit limit")
++    for ch in digits:
++        require(ch in _ASCII_DIGITS, "json_int contains non-ASCII digit")
++    acc = 0
++    for ch in digits:
++        acc = acc * 10 + (ord(ch) - 48)
++    return -acc if neg else acc
++
++
 +def _validate_json_tree(root: Any, label: str) -> None:
 +    stack: list[tuple[Any, int]] = [(root, 0)]
 +    while stack:
 +        node, depth = stack.pop()
 +        require(depth <= MAX_JSON_DEPTH, f"{label}: JSON nesting depth exceeds {MAX_JSON_DEPTH}")
-+        if type(node) is str:
-+            try:
-+                node.encode("utf-8")
-+            except UnicodeEncodeError as exc:
-+                raise CheckFailure(f"{label}: lone UTF-16 surrogate forbidden") from exc
-+        elif type(node) is dict:
++        t = type(node)
++        if t is bool or node is None:
++            continue
++        if t is int:
++            require(node.bit_length() <= MAX_INT_BITS, f"{label}: integer exceeds {MAX_INT_BITS}-bit cap")
++            continue
++        if t is float:
++            strict_finite(node, f"{label}_float")
++            continue
++        if t is str:
++            _require_utf8_no_surrogate(node, label)
++            continue
++        if t is dict:
 +            for k, v in node.items():
++                require(type(k) is str, f"{label}: JSON dict keys must be exact str")
 +                stack.append((k, depth + 1))
 +                stack.append((v, depth + 1))
-+        elif type(node) is list:
++            continue
++        if t is list:
 +            for item in node:
 +                stack.append((item, depth + 1))
++            continue
++        raise CheckFailure(f"{label}: unsupported JSON value type {t.__name__}")
 +
 +
 +def load_strict_json_file(path: Path, label: str, max_bytes: int = MAX_JSON_BYTES) -> dict[str, Any]:
-+    """Fail-closed strict JSON loader closing duplicate keys, NaN/Inf, surrogates, and raw I/O tracebacks."""
++    """Fail-closed strict JSON loader closing duplicate keys, NaN/Inf, huge ints, surrogates, and raw I/O tracebacks."""
 +    raw = read_regular_bytes(path, label, max_bytes=max_bytes)
 +    try:
 +        text = raw.decode("utf-8")
@@ -674,6 +1117,7 @@ index 04c397f..2a01ee9 100644
 +            object_pairs_hook=_reject_dup_keys,
 +            parse_constant=_reject_nonfinite_constant,
 +            parse_float=_strict_parse_float,
++            parse_int=_strict_parse_int,
 +        )
 +    except CheckFailure:
 +        raise
@@ -686,18 +1130,24 @@ index 04c397f..2a01ee9 100644
 +
 +def canonical_data_sha256(data: dict[str, Any]) -> str:
 +    """Compute canonical compact sorted-key SHA-256 of the verified fiber dataset."""
++    require(type(data) is dict, "canonical_data_sha256: data must be dict")
++    _validate_json_tree(data, "canonical_data")
 +    return hashlib.sha256(
 +        json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 +    ).hexdigest()
 +
 +
 +def render_canonical_cert_bytes(cert: dict[str, Any]) -> bytes:
-+    """Render sanitized LF-terminated canonical JSON bytes, forbidding NaN/Infinity."""
-+    return (json.dumps(sanitize(cert), indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
++    """Render sanitized LF-terminated canonical JSON bytes, forbidding NaN/Infinity/huge ints."""
++    require(type(cert) is dict, "render_canonical_cert_bytes: cert must be dict")
++    clean = sanitize(cert)
++    _validate_json_tree(clean, "certificate")
++    return (json.dumps(clean, indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
 +
 +
 +def verify_canonical_cert_bytes(cert_path: Path, expected_bytes: bytes) -> None:
 +    """Verify results/certificate.json matches rendered canonical bytes via constant-time compare."""
++    require(type(expected_bytes) is bytes, "expected_bytes must be exact bytes")
 +    raw = read_regular_bytes(cert_path, "results/certificate.json")
 +    require(
 +        hmac.compare_digest(raw, expected_bytes),
@@ -706,29 +1156,95 @@ index 04c397f..2a01ee9 100644
 +
 +
 +def write_canonical_cert_bytes(cert_path: Path, payload: bytes) -> None:
-+    """Write canonical certificate bytes without following symlinks or overwriting non-regular files."""
-+    target = _require_concrete_path(cert_path, "results/certificate.json")
-+    _require_no_symlink_ancestors(target, "results/certificate.json")
++    """Atomically write canonical certificate bytes via dir_fd 0o600 CSPRNG temp, fsync, st_nlink==1 & os.replace."""
++    require(type(payload) is bytes, "results/certificate.json: payload must be exact bytes")
++    anchor, parts = _validate_path_and_split(cert_path, "results/certificate.json")
++    require(len(parts) >= 1, "refusing to overwrite non-regular certificate path")
++    leaf = parts[-1]
++    dfd = _open_dir_chain(anchor, parts[:-1], "results/certificate.json", create_missing=True)
 +    try:
-+        target.parent.mkdir(parents=True, exist_ok=True)
-+        if os.path.lexists(target):
-+            st = os.lstat(target)
++        try:
++            st = os.lstat(leaf, dir_fd=dfd)
++        except FileNotFoundError:
++            st = None
++        except OSError as exc:
++            raise CheckFailure(f"failed to stat results/certificate.json ({exc})") from exc
++        if st is not None:
++            require(not stat.S_ISLNK(st.st_mode), "results/certificate.json: symlink path or ancestor forbidden")
 +            require(stat.S_ISREG(st.st_mode), "refusing to overwrite non-regular certificate path")
-+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-+        fd = os.open(target, flags, 0o644)
-+        with os.fdopen(fd, "wb") as handle:
-+            handle.write(payload)
-+    except CheckFailure:
-+        raise
-+    except OSError as exc:
-+        raise CheckFailure(f"failed to write results/certificate.json ({exc})") from exc
++            require(st.st_nlink <= 1, "refusing to write through hardlinked certificate path")
 +
++        tmp_fd: int | None = None
++        tmp_name = ""
++        for _ in range(32):
++            cand = _next_tmp_name(leaf)
++            try:
++                tmp_fd = os.open(
++                    cand,
++                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK,
++                    0o600,
++                    dir_fd=dfd,
++                )
++                tmp_name = cand
++                break
++            except FileExistsError:
++                continue
++            except OSError as exc:
++                raise CheckFailure(f"failed to create temp certificate file ({exc})") from exc
++        require(tmp_fd is not None, "temp certificate file collision limit exceeded")
 +
++        try:
++            try:
++                view = memoryview(payload)
++                written = 0
++                while written < len(payload):
++                    written += os.write(tmp_fd, view[written:])  # type: ignore[arg-type]
++                os.fsync(tmp_fd)  # type: ignore[arg-type]
++                require(os.fstat(tmp_fd).st_nlink == 1, "refusing to replace hardlinked temp file")  # type: ignore[arg-type]
++            finally:
++                os.close(tmp_fd)  # type: ignore[arg-type]
++            os.replace(tmp_name, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)
++            os.fsync(dfd)
++        except CheckFailure:
++            try:
++                os.unlink(tmp_name, dir_fd=dfd)
++            except OSError:
++                pass
++            raise
++        except OSError as exc:
++            try:
++                os.unlink(tmp_name, dir_fd=dfd)
++            except OSError:
++                pass
++            raise CheckFailure(f"failed to write results/certificate.json ({exc})") from exc
++    finally:
++        os.close(dfd)
+ 
+ 
  NUMERICAL_BOUND = 1e-9
  
  
--
--
++def require_finite_stiffness_matrix(stiffness: Any, n: int, name: str) -> np.ndarray:
++    """Validate that stiffness is a finite 2D NumPy matrix of exact Kelvin/Voigt shape (n_strain, n_strain)."""
++    require(type(n) is int and n >= 2, f"{name}: n must be int >= 2")
++    n_strain = n + (n * (n - 1)) // 2
++    require(isinstance(stiffness, np.ndarray), f"{name} must be a numpy.ndarray")
++    require(stiffness.shape == (n_strain, n_strain), f"{name} must have shape ({n_strain}, {n_strain})")
++    require(bool(np.all(np.isfinite(stiffness))), f"{name} contains non-finite values")
++    return stiffness
++
++
++def _cubic_stiffness_template(n: int, c11: float, c12: float, c44: float = 0.0) -> np.ndarray:
++    n_strain = n + (n * (n - 1)) // 2
++    mat = np.zeros((n_strain, n_strain), dtype=float)
++    for i in range(n):
++        for j in range(n):
++            mat[i, j] = c11 if i == j else c12
++    for s_idx in range(n, n_strain):
++        mat[s_idx, s_idx] = c44
++    return mat
+ 
+ 
  def build_fn_bars(
      n: int, t: float, E1: float, A_intra: float, A_cross: float, A_diag: float = 0.0
  ) -> tuple[np.ndarray, list[tuple[int, int, np.ndarray, float]]]:
@@ -744,21 +1260,33 @@ index 04c397f..2a01ee9 100644
      coords = np.zeros((2 * n, n), dtype=float)
      for i in range(n):
          coords[2 * i, i] = -t
-@@ -82,6 +273,9 @@ def homogenize_periodic_truss(
+@@ -82,7 +489,13 @@ def homogenize_periodic_truss(
      n: int, coords: np.ndarray, bars: list[tuple[int, int, np.ndarray, float]], cell_edge: float = 2.0
  ) -> tuple[np.ndarray, float]:
      """Coordinate-space Schur-complement homogenization under periodic q = 0 relaxation."""
+-    ndof = coords.shape[0] * n
 +    require(type(n) is int and n >= 2, f"n must be int >= 2, got {n!r}")
 +    cell_edge = strict_finite(cell_edge, "cell_edge", positive=True)
++    require(isinstance(coords, np.ndarray) and coords.ndim == 2 and coords.shape[1] == n and coords.shape[0] >= 2, "coords must be a 2D array with shape (>= 2, n)")
 +    require(bool(np.all(np.isfinite(coords))), "coords must contain only finite entries")
-     ndof = coords.shape[0] * n
++    require(type(bars) in (list, tuple) and len(bars) >= 1, "bars must be a non-empty list/tuple")
++    n_nodes = coords.shape[0]
++    ndof = n_nodes * n
      shear_pairs = [(i, j) for i in range(n) for j in range(i + 1, n)]
      n_strain = n + len(shear_pairs)
-@@ -93,11 +287,13 @@ def homogenize_periodic_truss(
+     cell_vol = cell_edge ** n
+@@ -92,12 +505,19 @@ def homogenize_periodic_truss(
+     k_vec = np.zeros(len(bars), dtype=float)
      ea_vol = 0.0
  
-     for b_idx, (u, v, shift, EA) in enumerate(bars):
+-    for b_idx, (u, v, shift, EA) in enumerate(bars):
++    for b_idx, bar in enumerate(bars):
++        require(type(bar) in (list, tuple) and len(bar) == 4, "each bar must be a 4-tuple (u, v, shift, EA)")
++        u, v, shift, EA = bar
++        require(type(u) is int and 0 <= u < n_nodes, "bar start node out of range")
++        require(type(v) is int and 0 <= v < n_nodes, "bar end node out of range")
 +        EA_val = strict_finite(EA, "bar_EA", positive=True)
++        require(isinstance(shift, np.ndarray) and shift.shape == (n,), "bar shift must be a 1D array of length n")
 +        require(bool(np.all(np.isfinite(shift))), "bar shift must contain only finite entries")
          vec = (coords[v] + shift) - coords[u]
 -        length = float(np.linalg.norm(vec))
@@ -771,7 +1299,7 @@ index 04c397f..2a01ee9 100644
          B_u[b_idx, v * n : (v + 1) * n] += n_hat
          B_u[b_idx, u * n : (u + 1) * n] -= n_hat
          for i in range(n):
-@@ -110,17 +306,29 @@ def homogenize_periodic_truss(
+@@ -110,17 +530,29 @@ def homogenize_periodic_truss(
      K_ee = (B_e.T * k_vec) @ B_e
      U_relax, _, _, _ = np.linalg.lstsq(K_uu, -K_ue, rcond=1e-13)
      C_cell = K_ee + B_e.T @ ((k_vec[:, None]) * (B_u @ U_relax))
@@ -803,23 +1331,63 @@ index 04c397f..2a01ee9 100644
  
  
  def run_symbolic_checks() -> dict[str, Any]:
-@@ -227,8 +435,13 @@ def run_numerical_truss_checks() -> dict[str, Any]:
+@@ -219,7 +651,8 @@ def run_numerical_truss_checks() -> dict[str, Any]:
+                 E1, A1 = 300.0, 1.0e-3
+                 coords, bars = build_fn_bars(n, t, E1, A1, alpha * A1, A_diag=0.0)
+                 C_mat, ea_vol = homogenize_periodic_truss(n, coords, bars)
+-                rho_bar = ea_vol / E1
++                C_mat = require_finite_stiffness_matrix(C_mat, n, "C_mat")
++                rho_bar = strict_finite(ea_vol / E1, "rho_bar", positive=True)
+                 k1 = E1 * A1 / (t * math.sqrt(2.0))
+                 k2 = E1 * (alpha * A1) / (2.0 * (1.0 - t))
+                 lam = k2 / k1
+@@ -227,8 +660,9 @@ def run_numerical_truss_checks() -> dict[str, Any]:
                  scale = (2.0 ** (2 - n)) * k1
                  c11_th = scale * lam * (n - 1) * (n - 2 + lam) / denom
                  c12_th = scale * (lam**2) / denom
 -                err = max(abs(C_mat[0, 0] - c11_th), abs(C_mat[0, 1] - c12_th), float(np.max(np.abs(C_mat[n:, :]))))
 -                max_err = max(max_err, err)
-+                err = strict_finite_max(
-+                    abs(C_mat[0, 0] - c11_th),
-+                    abs(C_mat[0, 1] - c12_th),
-+                    float(np.max(np.abs(C_mat[n:, :]))),
-+                    name="homogenization_err",
-+                )
++                C_th = _cubic_stiffness_template(n, c11_th, c12_th, 0.0)
++                err = strict_finite_max(*np.abs(C_mat - C_th).ravel(), name="homogenization_err")
 +                max_err = strict_finite_max(max_err, err, name="max_homogenization_err")
                  require(err < 1e-11, 'err < 1e-11')
                  K_num = (C_mat[0, 0] + (n - 1) * C_mat[0, 1]) / n
                  K_max = rho_bar * E1 / (n**2)
-@@ -294,11 +507,17 @@ def run_numerical_truss_checks() -> dict[str, Any]:
+@@ -242,8 +676,12 @@ def run_numerical_truss_checks() -> dict[str, Any]:
+     for beta in (0.10, 0.25, 0.50):
+         coords, bars = build_fn_bars(3, c_inc, 1.0, 1.0, alpha_opt_3d, A_diag=beta)
+         C_mat, rho_bar = homogenize_periodic_truss(3, coords, bars)
++        C_mat = require_finite_stiffness_matrix(C_mat, 3, "braced_C_mat")
+         C11, C12, C44 = float(C_mat[0, 0]), float(C_mat[0, 1]), float(C_mat[3, 3])
+-        require(C44 > 0.0 and np.allclose(np.diag(C_mat[:3, :3]), C11, atol=1e-12) and np.allclose(np.diag(C_mat[3:, 3:]), C44, atol=1e-12), 'C44 > 0.0 and np.allclose(np.diag(C_mat[:3, :3]), C11, atol=1e-12) and np.allclose(np.diag(C_mat[3:, 3:]), C44, atol=1e-12)')
++        C_cubic = _cubic_stiffness_template(3, C11, C12, C44)
++        cubic_err = strict_finite_max(*np.abs(C_mat - C_cubic).ravel(), name="braced_cubic_err")
++        require(C44 > 0.0, "braced C44 must be positive")
++        require(cubic_err <= 1e-12, "braced stiffness matrix broke cubic symmetry")
+         K_eff = (C11 + 2.0 * C12) / 3.0
+         E_100 = C11 - 2.0 * (C12**2) / (C11 + C12)
+         E_111 = 1.0 / (1.0 / (9.0 * K_eff) + 1.0 / (3.0 * C44))
+@@ -263,6 +701,7 @@ def run_numerical_truss_checks() -> dict[str, Any]:
+         mid = 0.5 * (lo + hi)
+         coords, bars = build_fn_bars(3, c_inc, 1.0, 1.0, alpha_opt_3d, A_diag=mid)
+         C_m, _ = homogenize_periodic_truss(3, coords, bars)
++        C_m = require_finite_stiffness_matrix(C_m, 3, "bisection_C_m")
+         if 2.0 * C_m[3, 3] - (C_m[0, 0] - C_m[0, 1]) < 0.0:
+             lo = mid
+         else:
+@@ -270,7 +709,11 @@ def run_numerical_truss_checks() -> dict[str, Any]:
+     beta_iso = 0.5 * (lo + hi)
+     coords, bars = build_fn_bars(3, c_inc, 1.0, 1.0, alpha_opt_3d, A_diag=beta_iso)
+     C_iso, rho_iso = homogenize_periodic_truss(3, coords, bars)
++    C_iso = require_finite_stiffness_matrix(C_iso, 3, "C_iso")
+     C11_i, C12_i, C44_i = float(C_iso[0, 0]), float(C_iso[0, 1]), float(C_iso[3, 3])
++    C_iso_cubic = _cubic_stiffness_template(3, C11_i, C12_i, C44_i)
++    iso_sym_err = strict_finite_max(*np.abs(C_iso - C_iso_cubic).ravel(), name="iso_cubic_err")
++    require(iso_sym_err <= 1e-12, "isotropic stiffness matrix broke cubic symmetry")
+     require(abs(2.0 * C44_i - (C11_i - C12_i)) < 1e-11, 'abs(2.0 * C44_i - (C11_i - C12_i)) < 1e-11')
+     E_iso = C11_i - 2.0 * (C12_i**2) / (C11_i + C12_i)
+     K_iso = (C11_i + 2.0 * C12_i) / 3.0
+@@ -294,29 +737,47 @@ def run_numerical_truss_checks() -> dict[str, Any]:
      }
  
  
@@ -829,6 +1397,7 @@ index 04c397f..2a01ee9 100644
 -    rho_m = float(raw["matrix_reference"]["rho_g_cm3"])
 -    Vf = float(raw["matrix_reference"]["fiber_volume_fraction_Vf"])
 +def run_cfrp_benchmark_checks(num_res: dict[str, Any], raw_data: dict[str, Any] | None = None) -> dict[str, Any]:
++    require(type(num_res) is dict and type(num_res.get("isotropic_braced_point")) is dict, "num_res missing isotropic_braced_point")
 +    raw = load_strict_json_file(DATA_PATH, "data/carbon_fibers.json") if raw_data is None else raw_data
 +    require(type(raw) is dict and "matrix_reference" in raw, "data/carbon_fibers.json missing matrix_reference")
 +    mat = raw["matrix_reference"]
@@ -842,14 +1411,17 @@ index 04c397f..2a01ee9 100644
      rho_bar_ref = 0.05
      c_val = 2.0 - math.sqrt(2.0)
      L_bar = 2.0 * (math.sqrt(2.0) - 1.0)
-@@ -307,16 +526,24 @@ def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
+ 
+     coords_opt, bars_opt = build_fn_bars(3, c_val, 1.0, 1.0, 2.0 * math.sqrt(2.0), A_diag=0.0)
      C_opt, rho_opt = homogenize_periodic_truss(3, coords_opt, bars_opt)
++    C_opt = require_finite_stiffness_matrix(C_opt, 3, "C_opt")
      norm_K_opt = float((C_opt[0, 0] + 2.0 * C_opt[0, 1]) / (3.0 * rho_opt))
      norm_E100_opt = float((C_opt[0, 0] - 2.0 * (C_opt[0, 1] ** 2) / (C_opt[0, 0] + C_opt[0, 1])) / rho_opt)
 -    norm_E_iso = float(num_res["isotropic_braced_point"]["E_iso_over_rhoE1"])
 -    norm_K_iso = float(num_res["isotropic_braced_point"]["K_iso_over_rhoE1"])
-+    norm_E_iso = strict_finite(num_res["isotropic_braced_point"]["E_iso_over_rhoE1"], "E_iso_over_rhoE1", positive=True)
-+    norm_K_iso = strict_finite(num_res["isotropic_braced_point"]["K_iso_over_rhoE1"], "K_iso_over_rhoE1", positive=True)
++    iso_pt = num_res["isotropic_braced_point"]
++    norm_E_iso = strict_finite(iso_pt.get("E_iso_over_rhoE1"), "E_iso_over_rhoE1", positive=True)
++    norm_K_iso = strict_finite(iso_pt.get("K_iso_over_rhoE1"), "K_iso_over_rhoE1", positive=True)
  
 +    solids = raw.get("reference_isotropic_solids")
 +    require(type(solids) is list and len(solids) >= 1, "reference_isotropic_solids must be a non-empty list")
@@ -860,6 +1432,7 @@ index 04c397f..2a01ee9 100644
 -        rho_lat = rho_bar_ref * float(m["rho_s_g_cm3"])
 +    for m in solids:
 +        require(type(m) is dict and all(k in m for k in ("id", "Es_GPa", "nu_s", "rho_s_g_cm3")), "invalid metal entry")
++        require(type(m["id"]) is str and len(m["id"]) >= 1, "metal id must be non-empty str")
 +        K_hs, _, E_hs = hashin_shtrikman_upper_bounds(
 +            strict_finite(m["Es_GPa"], "Es_GPa", positive=True),
 +            strict_finite(m["nu_s"], "nu_s"),
@@ -873,7 +1446,7 @@ index 04c397f..2a01ee9 100644
          metal_hs.append({
              "id": m["id"],
              "rho_lattice_g_cm3": round(rho_lat, 5),
-@@ -326,11 +553,16 @@ def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
+@@ -326,11 +787,17 @@ def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
              "specific_E_HS_MPa_per_kg_m3": round(s_E, 4),
          })
  
@@ -886,33 +1459,65 @@ index 04c397f..2a01ee9 100644
 -        Ef, sig_f, rho_f = float(fib["Ef_GPa"]), float(fib["sigma_ult_MPa"]), float(fib["rho_f_g_cm3"])
 +    for fib in fiber_rows:
 +        require(type(fib) is dict and all(k in fib for k in ("id", "Ef_GPa", "sigma_ult_MPa", "rho_f_g_cm3")), "invalid fiber entry")
++        require(type(fib["id"]) is str and len(fib["id"]) >= 1, "fiber id must be non-empty str")
 +        Ef = strict_finite(fib["Ef_GPa"], "Ef_GPa", positive=True)
 +        sig_f = strict_finite(fib["sigma_ult_MPa"], "sigma_ult_MPa", positive=True)
 +        rho_f = strict_finite(fib["rho_f_g_cm3"], "rho_f_g_cm3", positive=True)
          E1_c = Vf * Ef + (1.0 - Vf) * Em
          rho_c = Vf * rho_f + (1.0 - Vf) * rho_m
          sig_c_MPa = E1_c * ((sig_f / 1000.0) / Ef) * 1000.0
-@@ -374,7 +606,9 @@ def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
+@@ -374,13 +841,23 @@ def run_cfrp_benchmark_checks(num_res: dict[str, Any]) -> dict[str, Any]:
  
  
  def shear_within_bound(stiffness: np.ndarray, bound: float = NUMERICAL_BOUND) -> bool:
 -    return abs(float(stiffness[3, 3])) <= bound
++    """Validate entire 6x6 stiffness matrix finiteness and bound ALL shear & normal-shear components."""
 +    bound_val = strict_finite(bound, "bound", non_negative=True)
-+    c44 = strict_finite(stiffness[3, 3], "stiffness[3, 3]")
-+    return abs(c44) <= bound_val
++    mat = require_finite_stiffness_matrix(stiffness, 3, "stiffness")
++    shear_max = strict_finite_max(
++        *np.abs(mat[3:, :]).ravel(),
++        *np.abs(mat[:, 3:]).ravel(),
++        name="shear_stiffness",
++    )
++    return shear_max <= bound_val
  
  
  def run_must_fail_controls(num_res: dict[str, Any]) -> list[dict[str, Any]]:
-@@ -399,7 +633,7 @@ def run_must_fail_controls(num_res: dict[str, Any]) -> list[dict[str, Any]]:
-         bound_holds = bound_holds and within
++    require(type(num_res) is dict and type(num_res.get("isotropic_braced_point")) is dict, "num_res missing isotropic_braced_point")
+     c_val = 2.0 - math.sqrt(2.0)
+     coords, bars = build_fn_bars(3, c_val, 1.0, 1.0, 1.0)
+     C_eq, rho_eq = homogenize_periodic_truss(3, coords, bars)
++    C_eq = require_finite_stiffness_matrix(C_eq, 3, "C_eq")
+     K_eq, K_max_eq = (C_eq[0, 0] + 2.0 * C_eq[0, 1]) / 3.0, rho_eq / 9.0
+     equal_area_misses_bound = bool(abs(K_eq - K_max_eq) > 0.01 * K_max_eq)
+     require(equal_area_misses_bound, "equal-area cell met the bulk bound")
+@@ -395,21 +872,23 @@ def run_must_fail_controls(num_res: dict[str, Any]) -> list[dict[str, Any]]:
+     for a_t in (0.2, 1.0, 2.0 * math.sqrt(2.0), 10.0):
+         c_t, b_t = build_fn_bars(3, 0.45, 1.0, 1.0, a_t)
+         C_t, r_t = homogenize_periodic_truss(3, c_t, b_t)
++        C_t = require_finite_stiffness_matrix(C_t, 3, "C_t")
+         within = bool((C_t[0, 0] + 2.0 * C_t[0, 1]) / 3.0 <= r_t / 9.0 + 1e-12)
+-        bound_holds = bound_holds and within
          require(within, "pin-jointed truss exceeded the bulk bound")
  
 -    e_iso = float(num_res["isotropic_braced_point"]["E_iso_over_rhoE1"])
-+    e_iso = strict_finite(num_res["isotropic_braced_point"]["E_iso_over_rhoE1"], "E_iso_over_rhoE1", positive=True)
++    e_iso = strict_finite(num_res["isotropic_braced_point"].get("E_iso_over_rhoE1"), "E_iso_over_rhoE1", positive=True)
      _, _, E_hs = hashin_shtrikman_upper_bounds(1.0, 0.25, 0.05)
      below_same_material_plate = e_iso < (E_hs / 0.05) - 0.1
      require(below_same_material_plate, "isotropic truss met the same-material plate bound")
-@@ -425,32 +659,38 @@ def run_must_fail_controls(num_res: dict[str, Any]) -> list[dict[str, Any]]:
+ 
+     C_cut, _ = homogenize_periodic_truss(3, coords, [b for idx, b in enumerate(bars) if idx != 12])
++    C_cut = require_finite_stiffness_matrix(C_cut, 3, "C_cut")
+     cut_breaks_axial = bool(abs(C_cut[0, 0] - C_cut[1, 1]) > 1e-2)
+     require(cut_breaks_axial, "cutting a cross bar preserved axial stiffness")
+ 
+     c_off, b_off = build_fn_bars(3, 0.35, 1.0, 1.0, 1.0)
+     C_off, _ = homogenize_periodic_truss(3, c_off, b_off)
++    C_off = require_finite_stiffness_matrix(C_off, 3, "C_off")
+     nu_off = float(C_off[0, 1] / (C_off[0, 0] + C_off[0, 1]))
+     poisson_moves = abs(nu_off - 0.20) > 0.02
+     require(poisson_moves, "equal-area Poisson ratio stayed at the unit-spring value")
+@@ -425,32 +904,44 @@ def run_must_fail_controls(num_res: dict[str, Any]) -> list[dict[str, Any]]:
      ]
  
  
@@ -921,6 +1526,12 @@ index 04c397f..2a01ee9 100644
 +    if argv is not None:
 +        if type(argv) is not list or any(type(item) is not str for item in argv):
 +            print("[FAIL] CheckFailure: argv must be a list of exact str", file=sys.stderr)
++            return 1
++        try:
++            for item in argv:
++                _require_utf8_no_surrogate(item, "argv")
++        except CheckFailure as exc:
++            print(f"[FAIL] CheckFailure: {exc}", file=sys.stderr)
 +            return 1
      parser = argparse.ArgumentParser(description="Verify fibral-rigidity results.")
      parser.add_argument("--write", action="store_true", help="Write results/certificate.json")

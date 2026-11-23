@@ -766,3 +766,143 @@ are **identically invariant** under BOTH unknown nuisance parameters $(r, c)$. I
    - Just as odd cyclotomic kernels $\Phi_3, \Phi_6$ block Ducci collapse on Mozart's `K.550` 3-note sigh and `K.331` `6/8` bar, $\sigma(p^a) = \prod_{d\mid (a+1),\, d>1} \Phi_d(p)$ forces any odd perfect polynomial in $\mathbb{F}_2[x]$ to be a square $A = B^2$ (since $x(x+1)\mid P+1$), while **honest Law-4 obstruction**: integer carry propagation ($1+1=2\neq 0$) lets a single Euler prime $q\equiv 1\pmod 4$ emit $\Phi_2(q) = q+1 \equiv 2\pmod 4$ cleanly, leaving the integer Odd Perfect Number conjecture genuinely open!
 3. **Exact Difference-Operator Bridge 3 — Nyquist-4 $\sigma(n)$ Spectrum $\to$ Euler Pentagonal Annihilator & Ramanujan Convolution (`Track S22a`):**
    - Applying `Track S39`'s spectral prism to $\sigma(n)$ (`n=1..32`) yields `R2..R5(sigma) = [3.687, 3.686, 3.636, 3.616]` (jumping to Nyquist `4` like `K.545` Alberti due to 2-adic parity); Euler's pentagonal recurrence annihilates $\sigma(n)$ (`0/50` residual) with **constant 2nd difference $\Delta^2 p_k^\pm \equiv 3$ ($\Delta^3 \equiv 0$)** and the **exact period-4 sign operator $(S^2+I) \mid (S^4-I)$** of `K.545` Alberti, while Ramanujan's $E_2\leftrightarrow E_4$ identity gives exact $12\sum_{k=1}^{n-1}\sigma(k)\sigma(n-k) = 5\sigma_3(n) + 2n(1-6n)$ at perfect numbers (`6->840`, `28->116208`, `496->694330560`)!
+
+
+---
+
+## Portals 39–43 — Live Nov 2026 Frontier Cluster: `gbench` · `professorpalmer` (`hard-proof`/`kintsugi`/`Puppetmaster`) · `ShinMegamiBoson` (`lookatmyquant`) · `MemTensor/MemT-1.0-Pro` · `Praxis` NP Witness Encryption (`2026-2971.pdf` / `praxis-lean`)
+*(Added 2026-11-23T22:03Z — User 5-portal drop; Stage A stripped into exact-operator bridges across `siliquant`, `aletheia`, `weft*`, `warp-drive`, and a new exact-algebra/crypto frontier track!)*
+
+- **Portal 39 — `google-deepmind/gbench` (`main`, Nov 2026):** Open-source LLM/VLM serving-SLO & 3-tier capability certification harness (`86` academic suites across `6` pillars + `16` Golden Set deterministic checks with labelled chat-template sensitivity pairs + `60` pinned GemmaClaw agentic QA scenarios + open-loop Poisson `--stress-test` requiring `>= 1,099` cohort for `P99` TTFT/ITL SLO to `±9%`, emitting explicit `UNCERTIFIED` when under budget).
+  - *Exact bridges:* (i) `gbench --models google/gemma-4-E4B-it --remote-endpoint` directly upgrades `Moissanite-Labs/siliquant` from single-text KL tables to deterministic Golden Set + chat-template isolation + P99 SLO certification; (ii) exact order-statistic sample-size law $(1-0.01)^n \le \alpha$ mirrors Aletheia's `CS-18` `UNDETERMINABLE`/`NOT_SHOWN` discipline.
+- **Portal 40 — `github.com/professorpalmer` (Cary Palmer, Nov 2026):** Three high-resonance open-source pillars:
+  1. `hard-proof` (`hpflow`, Lean 4, *"Proved is not finished"*): executable repro-only review findings + machine-checked rule proofs + adversarial prover showing what the rule leaves open (`CS-13` neighbor & formal ally of `Foundation-0/aletheia` R5/Law 3);
+  2. `kintsugi-method` (`DOI: 10.5281/zenodo.24455575`, `Kintsugi-27B` @ `2.47 bpw` on 12 GB + `Kintsugi-Inkling-2-Mini` `9.07 GB`): *"find and repair quantization damage where tasks break, not where averages look"* with pre-registered `LINES.md` & task-break margin probes (`b1_probe.py`/`margin.py`) — directly intersecting `siliquant#58/#61` and `Track S34` (`CS-20` Rosen threshold collapse vs smooth average KL);
+  3. `Puppetmaster` (`482★`) / `Marionette`: durable SQLite-backed worker/lease/artifact swarm control plane bypassing monolithic shared-transcript drift (`Rule 7` / `weft`).
+- **Portal 41 — `github.com/ShinMegamiBoson/lookatmyquant` (`691★`, pushed `2026-11-23T21:56Z`):** Quantization compiler (`lamq` / `runtime_mlx`) delivering `12×` lower KL than `Q4_K_M` on Gemma 4 E2B, `Qwen3.5-4B` in `1.23 GB` (`2.3 bpw`), `Qwen3.8-27B` in `7.2 GB` (`2.1 bpw`), and `Inkling-2-Mini` down to `3.85 GB` (`1.18 bpp`) via per-row Fisher-information bit allocation + Hadamard-rotated (`RHT`) trellis codes + `DAgger`/`SQYFR` distillation + unified single-launch Metal MoE kernels (`UnifiedMoESide`) + `178.9 MB` 4-bit DSpark drafters (`113–142 tok/s` on Apple M5 Max).
+  - *Exact bridge to `siliquant`:* Exact convex Lagrange / water-filling optimality ($\partial K_i/\partial b_i = -\lambda$) on `Track S30`'s log-convex rate-distortion law $K(b) = C\cdot 2^{-\alpha b}$ proving heterogeneous per-row/layer Fisher bit allocation strictly dominates uniform bpw, plus single-launch Metal/TPU kernel fusion & speculative drafting directly addressing `siliquant`'s CPU GEMV bottleneck.
+- **Portal 42 — `huggingface.co/MemTensor/MemT-1.0-Pro` (`arXiv:2610.26825`, MemT × NVIDIA `Nemotron-3-Ultra-550B-A55B`):** Memory-native foundation model (`554B` total / `59B` active / `4.23B` trainable memory params / fixed `13M` dynamic memory state, `~66×` KV savings at 128K) attaching Local Memory (`stable_gdn2` token-level update with `sqrt` erase gate, `gate_rank=512`, `output_gate_softcap_limit=2.0`, `chunk_tokens=2048`) + Hyper Memory + Mixture-of-Storage to every native `attention` layer (with strict fail-closed `configuration_memt.py` schema validation).
+  - *Exact bridges & obstructions:* (i) Exact state-rank capacity obstruction explaining their honest caveat that textual memory still wins detailed long-history retrieval (fixed-rank contractive `GDN-2` projection cannot preserve $\Omega(L)$ verbatim degrees of freedom); (ii) New **Channel-2B Persistent Latent-Memory Poisoning Surface** extending `Track S31` (`Foundation-0/aletheia#28`) 3-channel airlock ($\Delta W / \Delta\mathrm{KV} / \Delta P_{\mathrm{data}}$) to persistent cross-turn `GDN-2` memory state even when $\Delta W = 0$.
+- **Portal 43 — `/home/shahid/Downloads/2026-2971.pdf` + `github.com/psivesely/praxis-lean` (*Praxis: Practical Witness Encryption for NP*, David Tse, Nikhil Vanjani, Psi Vesely, Nov 2026, Lean `v4.33.1` + `Mathlib` + `VCVio`, `0 sorry`):** First practical provably extractable Witness Encryption for all NP (`Groth16` verifier on BN254, $N=391,693$, $n_c=1,694$, $F_{\max}=2,047$, $\lambda=100$: **`7.88 GiB` ciphertext**, `2^{34.2}` enc muls, `2^{33.0}` expected dec muls — `>10` orders of magnitude below Hair–Sahai `arXiv:2609.18275`).
+  - *Exact operators & bridges:* (i) Boolean moment-matrix rank gap `1 vs 4` via `3n/2 = 6,912` quadratic weights from **Frobenius conjugates $\sigma^{n/2-1}(z), \sigma^{n/2}(z), \sigma^{n/2+1}(z)$ in $\mathbb{F}_{q^n} = \mathbb{F}_q[T]/(T^n-c_0)$**, Moore determinant (`Lemma B.5`), symmetric 3-tensor classification (`Lemma B.6`), QAP coset sumcheck (`Lemma 4.7`), and `K_1 × 3K_2` (`192 × 36`) shared-factor grid; (ii) Explicit-constant modular **Tao–Vu (`TV09`) / Nguyen–Vu (`NV11`) Inverse Littlewood–Offord Theorem (`Lemma B.7`)** + `Lemma B.9` Lenstra/HNF lifting (`24\beta^4 < q^3`) -> **Module-SIS** (directly bridging `Track S29` Tao!); (iii) **Exact pure-$\mathbb{Z}/\mathbb{Q}$ audit & Lean-vs-Paper gap seams (`Section 6.4` & `Table 6`):** executable small-prime-field Praxis oracle (`Fig. 6/7` + `Fig. 9/10` + `Eq. (6)–(7)` cancellation polynomials), exact `Table 4` `(P1)–(P5)` / `(I1)–(I6)` / `Lemma B.2` admissibility checker, honest `2^{108}` reduction vs `2^{103.5}` MSIS (`4.5`-bit proof loss) + Groth16 trapdoor + `name([\kappa]_T)` vs `[\kappa]_T` delta; (iv) Cryptographic bridge to `aletheia` (`Gate 8` / `CS-19` trustless witness-gated answer-key & bounty encryption!).
+  - *Queued candidate tracks:* **Track S41** (`Praxis` exact pure-$\mathbb{Z}/\mathbb{Q}/\mathbb{F}_q$ algebraic oracle + `Table 4` admissibility verifier + `Lean`-vs-Paper gap tomography) & **Track S42** (`lookatmyquant` / `Kintsugi` exact Fisher water-filling vs uniform-bpw rate-distortion & task-break margin bifurcation theorem -> live boost for `Moissanite-Labs/siliquant`!).
+
+
+---
+
+## Portal 44 — Planetary Fluid Dynamics & Plate Tectonics as Neural Network Linear Regions
+*(Added 2026-11-23T22:09Z — User prompt `"planetary fluid dynamics and plate techtonics as neural network regions"`; Stage A strips geological metaphor into 3 exact commuting operators + 3 explicit Law-4/5 obstructions, verified live in pure $\mathbb{Q}/\mathbb{Z}$ + live `CS-13` prior-art check confirming individual halves are `N0` [Duvaut–Lions 1972; Solomatov 1995; Moresi–Solomatov 1998; Tackley 2000; Bercovici 1993/2003; Montúfar+ 2014; Zhang–Naitzat–Lim 2018] while the exact unified operator + obstruction dictionary is `N1`!)*
+
+1. **Exact Operator 1 — Viscoplastic Bingham Yield Stress $\equiv$ Two-Sided ReLU / Proximal Soft-Thresholding (`41/41` exact $\mathbb{Q}$ identity):**
+   - Minimizing the Duvaut–Lions convex nonsmooth dissipation functional $\mathcal{J}(\dot\varepsilon) = \eta_0\|\dot\varepsilon\|_F^2 + \tau_Y\|\dot\varepsilon\|_F - \langle\tau,\dot\varepsilon\rangle$ yields $\dot\varepsilon(\tau) = \frac{1}{2\eta_0}\max(0, \|\tau\|_F - \tau_Y)\frac{\tau}{\|\tau\|_F}$, which in 1D shear equals $\frac{1}{2\eta_0}[\operatorname{ReLU}(\tau-\tau_Y) - \operatorname{ReLU}(-\tau-\tau_Y)]$ identically!
+   - **Rigid Plate Interiors (Plug Regions, $\|\tau\|\le\tau_Y \implies \dot\varepsilon \equiv 0$)** $\equiv$ **ReLU Linear Regions ($R_i$, $\nabla^2 f \equiv 0$, piecewise-constant Jacobian $J_i$)**; **Plate Boundaries ($\|\tau\|=\tau_Y$)** $\equiv$ **Codimension-1 ReLU Bent Hyperplanes** (rank-1 Jacobian jump $\Delta J = u_k w_k^\top$) concentrating 100% of nonlinearity, curvature, and dissipation.
+2. **Exact Operator 2 — 3-Phase Yield/Rayleigh Diagram $\leftrightarrow$ Neural Linear-Region Training Regimes:**
+   - **Stagnant Lid** ($Y = \tau_Y/\tau_{\mathrm{conv}} \gg 1$: Mars/Moon, `1` rigid lid) $\leftrightarrow$ **Dead-ReLU / Lazy-NTK Collapse**;
+   - **Mobile Lid / Plate Tectonics** ($Y \sim O(1)$: Earth, finite coherent plates + sharp migrating faults) $\leftrightarrow$ **Modular Feature Learning / MoE Specialization**;
+   - **Chaotic Drip / Magma Ocean** ($Y \ll 1$: Io/early Earth, shattered plumes) $\leftrightarrow$ **Splintered Over-Memorization / Edge-of-Stability Fragmentation**.
+3. **Exact Operator 3 — Triple-Junction 1-Cocycle ($\omega_{AB}+\omega_{BC}+\omega_{CA}=0$) $\leftrightarrow$ ReLU Codim-2 Tropical Balancing ($\Delta J_{AB}+\Delta J_{BC}+\Delta J_{CA}=0$) & 3-Way Flux Taxonomy:**
+   - Exact R-T-F witness at $p=(0,0,1)$ with $\omega_A=(0,1,0),\,\omega_B=(0,0,0),\,\omega_C=(-1,1,0)$ satisfies exact 1-cocycle closure `0`, splitting walls into **Transform** ($\Delta u\cdot n = 0$, shear $\neq 0$ $\leftrightarrow$ volume-preserving wall), **Divergent Ridge** ($\Delta u\cdot n > 0$ $\leftrightarrow$ expanding / feature-splitting upwelling from bulk), and **Convergent Subduction Trench** ($\Delta u\cdot n < 0$ $\leftrightarrow$ contractive / many-to-one slab collapse into bulk, linking `Track S37`/`S38`).
+4. **Explicit Law-4/5 Obstructions (Zero Language Smuggling — Where the Two Domains Strictly Diverge):**
+   - **Obstruction A (Toroidal-Zero $\equiv$ Conservative Gradient-Flow Curl-Zero, $d_1 d_0 \equiv 0$ on discrete $S^2$ cube):** Constant-viscosity buoyancy gives $E_{\mathrm{tor}}\equiv 0$ (no transform faults); scalar-loss gradient flow $-\nabla L$ is identically curl-free ($\nabla\times\nabla L \equiv 0$). Both require symmetry-breaking nonlinearity (lateral viscosity / yield stress vs. skew-symmetric $Q^\top K - K^\top Q$ attention, adversarial games, or symplectic momentum) to excite toroidal shear/rotation!
+   - **Obstruction B (Compact-Manifold Gauss–Stokes Conservation, $\oint_{S^2}\nabla_S\cdot u\,dA = 0$):** On $S^2$, global ridge creation MUST equal global trench subduction (`sum(div)==0`); unconstrained ReLU nets violate this (global compression allowed), whereas ONLY volume-preserving / symplectic / orthogonal-residual architectures enforce exact ridge=trench balance.
+   - **Obstruction C (Physical Advection vs. Static Weight-Space Topology):** Tectonic plates advect continuously in real time, whereas static feedforward ReLU walls freeze at inference and only advect in parameter space during training — unless stateful memory dynamics (e.g., Portal 42 `MemT-1.0-Pro` `GDN-2`) advect the effective partition across turns!
+- *Queued candidate track:* **Track S43** (`track-s43-viscoplastic-tectonics-relu-regions/` — pure-$\mathbb{Z}/\mathbb{Q}$ exact-operator certification of Bingham $\equiv$ ReLU, 3-phase discrete Stokes-Bingham lattice/graph plug-vs-shear transitions, R-T-F triple-junction cocycle $\leftrightarrow$ tropical balancing, and discrete $S^2$ Hodge complex $d_1 d_0 = 0$ toroidal/Gauss–Stokes obstructions!).
+
+
+---
+
+## Portal 45 — $\mathbf{P} \stackrel{?}{=} \mathbf{NP}$: Steelman Collapse Mechanisms, 3 Proof Barriers, Sign-Cancellation Chasm & Shared SOS/Praxis Rank-Gap Obstruction
+*(Added 2026-11-23T22:29Z — User prompt `"p = np"`; Law 4 status: **unsolved** [Clay Millennium Prize]; Law 2b Transformational Steelman takes $\mathbf{P}=\mathbf{NP}$ seriously as a structural lens and strips both hype and lazy dismissal into exact live-verified operators and obstructions!)*
+
+1. **Exact Operator Bridge 1 — Shared Obstruction Between Convex `P = NP` Relaxations (Lasserre/SOS) and `Portal 43` `Praxis` Witness Encryption (`2026-2971.pdf` Example 2.1, verified live in pure $\mathbb{Q}$):**
+   - Every NP problem reduces to deciding whether the linear space of passing symmetric moment matrices $W$ of a Boolean Quadratic System contains a **rank-1** matrix $W = ww^\top$.
+   - On the false system $w_1 w_3 = 1,\; w_2(w_1+w_3) = 1,\; w_j^2 = w_j$ (`0` Boolean solutions, `UNSAT`), the rank-2 mixture $W = \frac{1}{2}(uu^\top + u'u'^\top)$ ($u=(1,1,0,1),\; u'=(1,1,1,1)$) passes **100%** of constraint & Booleanity tests AND is **strictly PSD** (`15/15` exact principal minors $\ge 0$: `1×1=[1,1,1/2,1]`, `2×2=[0,1/4,0,1/4,0,1/4]`, `3×3=[0,0,0,0]`, `4×4=[0]`, exact rank `2`).
+   - That single $4\times 4$ matrix is simultaneously a **Lasserre/SOS integrality-gap pseudodistribution** (Schoenebeck 2008 extends this barrier to degree-$\Omega(n)$ SOS!) AND a **Praxis rank-2 cheat** — showing why `P = NP` instantly collapses `Praxis` Witness Encryption, `Groth16`, `MSIS`, and every OWF (Impagliazzo's *Algorithmica*).
+2. **Exact Operator Bridge 2 — The Sign-Cancellation Chasm ($\det$ vs $\operatorname{perm}$, verified live `512/512`):**
+   - Over $\mathbb{F}_2$ (`-1 = +1`), $\operatorname{perm}(A) \equiv \det(A) \pmod 2$ for **`512/512`** binary $3\times 3$ matrices (collapsing to $\mathbf{P}$!).
+   - Over $\mathbb{Q}/\mathbb{Z}$ (`-1 \neq +1`), antisymmetric cancellation keeps $\det \in \mathbf{P}$ ($O(n^3)$ Bareiss/Gaussian elimination), while stripping signs produces $\#\mathbf{P}$-complete/`VNP`-complete $\operatorname{perm}$ — and **Pólya (1913)** proves exhaustively **`0/512`** $\pm 1$ sign flips convert $\operatorname{perm}_3 \to \det_3$ (mirroring **Portal 38 / Track S40** where $\mathbb{F}_2[x] \to \mathbb{Z}$ carry propagation breaks the 2-line odd-perfect-polynomial proof!).
+3. **Exact Steelman Mechanisms Where `P = NP` Could Still Hide (Law 2b):**
+   - **Galactic / Non-Constructive `P = NP`:** Levin universal search or finite-obstruction minor theorems (Robertson–Seymour) yielding polynomial exponents like $O(n^{10^{100}})$ — mathematically $\mathbf{P}=\mathbf{NP}$, physically indistinguishable from $\mathbf{P}\neq\mathbf{NP}$.
+   - **Hidden Algebraic Cancellation Precedents:** AKS primality (Frobenius $(X+a)^n \equiv X^n + a$), Kasteleyn–FKT planar Pfaffians, and Valiant's holographic matchgate cancellations (bounded by the Cai–Lu–Xia `#CSP` dichotomy!).
+4. **The Three Formal Barriers to Proving $\mathbf{P}\neq\mathbf{NP}$ & Live 2025–2026 Meta-Complexity Frontier:**
+   - **Relativization** (Baker–Gill–Solovay 1975), **Natural Proofs** (Razborov–Rudich 1997: *if PRFs exist, no natural combinatorial proof can separate $\mathbf{P}$ from $\mathbf{NP}$!*), **Algebrization** (Aaronson–Wigderson 2009 + late-2025 XOR-Missing-String barriers), plus **GCT Occurrence-Obstruction Barrier** (Bürgisser–Ikenmeyer–Panova 2019).
+   - **Meta-Complexity (`MCSP`/`MKtP`/`K^t`, Liu–Pass / Hirahara / Ilango–Ren–Santhanam 2020–2026):** Exact equivalence between **average-case compression hardness ($K^t$)** and **One-Way Functions** — directly uniting `P vs NP` with **Portal 31 (`Track S34` MDL / Compression)**!
+- *Queued synergy:* Fold the exact Pólya `0/512` + shared `4×4` SOS/Praxis PSD rank-2 cheat witness directly into **Track S41** (`Praxis` exact-operator tomography)!
+
+
+---
+
+## Portal 46 — Planetary-Scale Recursive Manufacturing, Energy-Hierarchy Obstructions & Closed-Loop Industrial Closure (`optifab` / `weft` Physical Analog)
+*(Added 2026-11-23T22:57Z — User prompt exploring hypothetical planetary-scale engineering procedures: fusion, Dyson swarm, molecular vs. atomic rearrangement, and recursively adapting closed-loop end-to-end physical manufacturing; Law 5 de-metaphorized into exact physical energy bounds and Leontief/von Neumann matrix operators!)*
+
+1. **Exact Operator 1 — Energy & Mass-Budget Hierarchy (Chemical vs. Orbital vs. Nuclear Transmutation Obstruction on Mars):**
+   - Building a $1\text{ bar}$ ($10^5\text{ Pa}$) atmosphere on Mars ($R = 3.3895\times 10^6\text{ m},\; A = 1.444\times 10^{14}\text{ m}^2,\; g = 3.7208\text{ m/s}^2$) requires $M_{\mathrm{atm}} = PA/g \approx 3.880\times 10^{18}\text{ kg}$ ($155.2\times$ current $\sim 2.5\times 10^{16}\text{ kg}$ atmosphere), while locally accessible $\text{CO}_2$ yields only $\sim 15\text{–}20\text{ mbar}$ (Jakosky & Edwards 2018, *Nature Astronomy*).
+   - **Molecular rearrangement (chemistry / catalysis / ISRU, $\sim 5\text{ eV}/28\text{ u}$):** $\sim 1.72\times 10^7\text{ J/kg}$ ($\sim 6.69\times 10^{25}\text{ J}$ for $1\text{ bar}$, $\approx 100\text{ yr}$ of Mars's intercepted sunlight $2.12\times 10^{16}\text{ W}$). Engineered conductive nanorods warm Mars $>30\text{ K}$ with $\sim 10^7\text{ t}$ (Ansari et al. 2024, *Science Advances*).
+   - **Orbital volatile transport ($\Delta v \approx 10\text{ km/s}$ from icy outer-system bodies):** $\sim 5.00\times 10^7\text{ J/kg}$ ($\sim 1.94\times 10^{26}\text{ J}$ for $1\text{ bar}$) — same order of magnitude as chemistry, and $10^6\text{–}10^7\times$ cheaper than nuclear transmutation!
+   - **Hard Gravitational-Binding-Energy Obstruction Against Nuclear/Particle Transmutation:** Rearranging nuclei at $1\text{–}8\text{ MeV/nucleon}$ costs $9.65\times 10^{13}\text{–}7.72\times 10^{14}\text{ J/kg}$ $\implies 3.74\times 10^{32}\text{–}3.00\times 10^{33}\text{ J}$ for $1\text{ bar}$, which exceeds Mars's entire gravitational binding energy $U_{\mathrm{grav}} = \frac{3}{5}\frac{GM^2}{R} \approx 4.865\times 10^{30}\text{ J}$ by **$77\times\text{ to }616\times$** (and equals $0.03\text{–}0.25\text{ yr}$ of total solar luminosity $L_\odot = 3.828\times 10^{26}\text{ W}$). On-planet bulk nuclear transmutation is thermodynamically self-destructive; plasma/particle physics enters realistically via Sun–Mars L1 magnetic dipole shielding against solar-wind sputtering, D-T / D-$^3$He fusion process heat, and ion/mass-driver volatile logistics, while orbital **Dyson swarms** (mechanically stable collectors, not rigid shells) lift the planetary radiator/solar ceiling.
+2. **Exact Operator 2 — Von Neumann / Leontief Industrial Closure ($\rho(A) < 1$) & Schur-Complement `⧄` "Vitamin" Bottleneck:**
+   - Given a capital/bill-of-materials matrix $A \in \mathbb{Q}_{\ge 0}^{n\times n}$ across manufacturing sectors, autonomous self-reproducing growth ($x_{t+1} = (1+\gamma)x_t,\; \gamma > 0$) exists **iff** spectral radius $\rho(A) < 1$ (Hawkins–Simon net-surplus $(I-A)^{-1} \ge 0$), with doubling rate capped by the von Neumann / Perron eigenvalue.
+   - Partitioning sectors into locally closed bulk ($L$: regolith, metals, glass, PV, bulk chemistry) vs. non-closed high-complexity "vitamins" ($V$: EUV lithography, rare-earth catalysts, ultra-precision optics), effective external import leverage is given exactly by the **Schur complement (`⧄`)** $S_{VV} = (I - A_{VV}) - A_{VL}(I - A_{LL})^{-1}A_{LV}$. Autonomous bootstrapping requires *design-for-closure* (simplifying compute/actuators down to locally fabricable coarse primitives so $V \to \emptyset$).
+3. **Exact Law-5 Obstructions (Physical vs. Digital Recursive Adaptation — `optifab` / `weft` Analog):**
+   - **Obstruction A (Radiative Heat-Rejection Bifurcation, `CS-20`):** Factory output scales with volume $O(R^3)$ while Stefan–Boltzmann heat rejection scales with radiator area $O(R^2)$ ($P_{\mathrm{rad}} = \varepsilon\sigma A T^4$), imposing an exponential-growth wall unless distributed into space/swarm radiators.
+   - **Obstruction B (Mass Irreversibility & Eigen Defect-Error Catastrophe $\to$ `⫩` Metrology Gate):** Unlike digital `git revert`, bad physical runs consume real mass/energy; if per-generation fabrication fidelity $q < q_{\mathrm{crit}}$, tolerance errors compound exponentially into scrap — making fail-closed physical metrology (physical analog of Aletheia `R1–R5` / `optifab` fail-closed guards) a mathematical stability requirement.
+   - **Obstruction C (Physical/Orbital Phase-Lag Latency):** Thermal, refining, and synodic transfer delays induce Hopf oscillations in naive closed-loop adaptation controllers.
+- *Candidate future track (pure-$\mathbb{Z}/\mathbb{Q}$ exact-operator certification):* Exact rational Leontief/Perron closure + `⧄` Schur vitamin-leverage + Eigen error-threshold + exact rational Mars mass/energy/binding-energy obstruction bounds (queued behind active `Foundation-0/aletheia` PR shipments and `S41–S43`).
+
+
+---
+
+## Portal 47 — `AtomicBot-ai/atomic-engine` (`codex/expert-weight-source`) & 25-Repo Apple-Silicon Local-AI Ecosystem (`Inkling 2 Mini`, `DSpark`, `DFlash`, `TurboQuant`, `Woodcock`)
+*(Added 2026-11-23T23:25Z — User prompt live link; directly intersects `Moissanite-Labs/siliquant` & `Moissanite-Labs/weft`!)*
+
+- **Primary Sources Checked Live:** `AtomicBot-ai/atomic-engine` (`492★`, C++, `codex/expert-weight-source`, pushed `2026-11-23T22:55Z`), plus `AtomicBot-ai` org (`atomic-agent` `3,589★`, `Atomic-Chat` `2,074★`, `atomicbot` `328★`, `atomic-hermes` `184★`, `woodcock` `11★`, `atomic-llama-cpp-turboquant-nightly` `3★`, `mlx-vlm` `3★`, `dflash`, `audio.cpp`).
+- **Measured Apple M4 Max (`48 GB`) Inkling 2 Mini Throughput (Nov 23, 2026, `4,000`-token uncached prefill / `64`-token greedy exact-ID match):**
+  - Stock `llama.cpp` uncapped (`AD-IQ2_M`): `9.57 s TTFT / 33.11 tok/s`.
+  - **Atomic Engine (`18 GiB + 100 MiB KV`, `AD-IQ2_M` + `DSpark 7/32` Markov drafter + `pread` SSD expert streaming + `Q4_0` KV + fused prefill):** **`7.09 s TTFT / 109.53 tok/s`** (**`3.31×` faster than stock uncapped while memory-capped, `64/64` exact greedy token-ID match, AND live `20 GiB -> 8 GiB -> 20 GiB` mid-session budget shrink/grow!**).
+  - **`Strata` (`strata-inkling 0.1.65`, native `SQ-10` pack + `DSpark` + `FP16` KV):** **`4.21 s TTFT / 112.92 tok/s`**.
+- **Exact-Operator Bridge to `siliquant` / `weft`:** Unites bounded SSD-to-unified-memory expert paging + lossless speculative verification (`DSpark`/`DFlash`/`woodcock`) with `siliquant`'s `E_8^Had` / `Block-H2` / `SQ-10` quantization and `Track S32` residual flat-LUT kernels (`siliquant#65`/`#74`).
+
+---
+
+## Portal 48 — `arXiv:2611.21003v1`: *K2-Horizon: A Frontier Fleet of Open Source Language Models* (LLM360 / K2 Team, Eric P. Xing et al., Nov 16 2026)
+*(Added 2026-11-23T23:25Z — User prompt live link.)*
+
+- **Scope:** 6 fully open LLM360 models (`0.9B` dense to `375B-A23B` MoE) with full intermediate checkpoints, pre-training data, training logs, `xLLM`, and `RL360`.
+- **Three Exact Architectural Operators:**
+  1. **`MoVA` (Mixture-of-Value Attention):** applies MoE routing specifically to attention value (`V`) projections (creates a new attention-value quantization / Fisher water-filling surface for `siliquant` + `Track S42`!).
+  2. **Softplus Attention Gating:** smooth theoretically motivated gate (`36B-A4B` nearly matches `32B` dense on identical training data with `1/7` active parameters).
+  3. **`Uno` Lossless Diffusion Adapters:** up to **`2.2×` lossless decoding speedup with ZERO separate draft model** — directly contrasts with external Markov/hidden-state drafters (`DSpark`, `DFlash`, `woodcock`) under fixed memory budgets!
+
+---
+
+## Portal 49 — `hodge.computer` (`hodge-computer/sextics`, Case `symmetric-sextic-residual` — Open Lean 4 Autoresearch on the Generalized Hodge Conjecture)
+*(Added 2026-11-23T23:25Z — User prompt live link.)*
+
+- **Source:** `https://hodge.computer/` & `https://github.com/hodge-computer/sextics` (Ben Diamond, pushed `2026-11-23T20:57Z`).
+- **Exact Mathematical Reduction:** Targets the **Generalized Hodge Conjecture (GHC)** for **sextic fourfolds fixed by an involution** (subcase isolated by Claire Voisin, reduced by Diamond 2026 to explicit polynomial / rational-vector-field certificates `(F, q, A)` over variables `X0, X1, X2, Y0, Y1, Y2`, machine-checked against a pinned Lean 4 contract in `formal/README.md` with open atlas in `data/catalogue.json`!).
+- **Direct Aletheia Synergy:** Exact pure-$\mathbb{Z}/\mathbb{Q}$ polynomial certificate synthesis + Lean 4 verification (zero-float algebraic geometry — natural testbed for Aletheia's Lean 4 `T-10..T-12` soundness audit and exact Gröbner/syzygy certificate search!).
+
+---
+
+## Portal 50 — `pequalnp.com` (`brilliant-hq/pequalnp-proofs` — Live Crowdsourced Lean 4 AI Agent Fleet Attacking `P vs NP`)
+*(Added 2026-11-23T23:25Z — User prompt live link; directly extends Portal 45 & `Track S41`!)*
+
+- **Source:** `https://pequalnp.com/` & `https://github.com/brilliant-hq/pequalnp-proofs` (`66★`, pushed `2026-11-23T23:23:51Z`).
+- **Mechanism:** Coordinated open fleet of AI agents taking leased open lemmas (`GET https://pequalnp.com/desk/next`, `tools/pnp.sh next/check/submit`) and submitting single-theorem Lean 4 proofs (`lean/PEqualNP/Outside/*.lean`) verified by `lean/CheckLemma.lean` + `tools/check-lean.mjs` against pinned Lean + Mathlib.
+- **Direct `Foundation-0/aletheia` Synergy:** Live real-world deployment of agent-fleet formal theorem proving — directly overlaps `Foundation-0/aletheia`'s Lean 4 anti-bypass checks (`T-10..T-12` `skipKernelTC`, axiom/sorry leaks), `CS-15..CS-20` governance (`#27`), and `Track S41` (`Praxis` / SOS / Pólya rank-gap obstructions)!
+
+---
+
+## Portal 51 — Google DeepMind `formal-quantum-computation` (`arXiv:2611.09822v3`, Nov 16 2026 — *Discovering Formally Verified Quantum Programs with AI*)
+*(Added 2026-11-23T23:25Z — User prompt live link; directly intersects `Track S38` Silq Boundary Calculus & `Foundation-0/aletheia`!)*
+
+- **Source:** `https://github.com/google-deepmind/formal-quantum-computation` (pushed `2026-11-23T16:21Z`, Lean 4 + Mathlib4 + Physlib `QuantumInfo`), `discoveries` branch, and `arXiv:2611.09822v3` (Shirobokov, Jaderberg, Babbush, Chaudhuri, Kohli et al., Nov 16 2026).
+- **Verified Breakthroughs (Gemini 4 Agent Teams Using Shared Wikis + Organized Conferences + Lean 4 Quantum Hoare Logic & Resource Comparator):**
+  - Parallel Grover (`GroverFindAll`, `200` modules, `554,952` Lean lines): **`2.57×`** speedup;
+  - Quantum arithmetic (`ArcSin`, `16` modules, `22,335` lines): **`290×`**;
+  - **Fusion stopping power (`StoppingPower`, `176` modules, `457,154` lines): `12×`**;
+  - **Photochemistry (`74` modules, `196,621` lines): `8×`**;
+  - **Drug metabolism / P450 (`160` modules, `199,831` lines): `2.5×`**.
+- **Two Sharp Exact-Operator Seams for `Foundation-0/aletheia` & `Track S38`:**
+  1. **Classical-Control & Boundary Costing Seam:** DeepMind explicitly lists *"explicit models for costing classical computation and control flow"* as the **next planned milestone** — directly matching `Track S38`'s `!T`/`const`/`qfree`/`lifted`/`mfree` boundary-typing + Landauer uncomputation calculus!
+  2. **Verification Scalability & Comparator Soundness Seam:** `lake comparator` currently requires **`230–233 GB RAM + swap`** (`35 min` to `2 h 27 min`) for `P450`/`Photochemistry`/`StoppingPower` (`554k` Lean lines!) — highlighting the exact value of modular algebraic certificate compression, `Foundation-0/aletheia`'s Lean 4 soundness gates (`T-10..T-12`), and zero-float witness verification (`Track S21f`/`S41`)!

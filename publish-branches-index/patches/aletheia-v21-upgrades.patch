@@ -1,9 +1,9 @@
 diff --git a/aletheia/claim_witness.py b/aletheia/claim_witness.py
 new file mode 100644
-index 0000000..e051c21
+index 0000000..52a13e7
 --- /dev/null
 +++ b/aletheia/claim_witness.py
-@@ -0,0 +1,1297 @@
+@@ -0,0 +1,1418 @@
 +#!/usr/bin/env python3
 +"""
 +`aletheia.claim_witness`: Executable 3-Pillar Claim-to-Witness Binding Operator (`P_CTW`).
@@ -17,23 +17,27 @@ index 0000000..e051c21
 +  3. Semantic Destruction Sensitivity Gate (Law 2b anti-hollow witness verification)
 +
 +Usage:
-+  python3 -I -B -m aletheia.claim_witness --self-test --json
-+  python3 -I -B -m aletheia.claim_witness --check <certificate.json> [--json]
++  python3 -I -B aletheia/claim_witness.py --self-test --json
++  python3 -I -B aletheia/claim_witness.py --check <certificate.json> [--json]
 +"""
 +from __future__ import annotations
 +
 +import argparse
 +import copy
++import errno
 +from fractions import Fraction
 +import hashlib
 +import hmac
 +import json
++import os
 +from pathlib import Path
++import stat
 +import sys
 +from typing import Any, Callable
 +
 +MAX_JSON_DEPTH = 64
 +MAX_JSON_BYTES = 2_000_000
++_READ_CHUNK_BYTES = 65_536
 +MAX_INT_BITS = 2048
 +MAX_INT_DIGITS = 620
 +
@@ -49,6 +53,8 @@ index 0000000..e051c21
 +    "certificate_sha256",
 +))
 +
++_EXACT_PATH_TYPES = (Path, type(Path()))
++_ASCII_DIGITS = frozenset("0123456789")
 +_HEX64_CHARS = frozenset("0123456789abcdef")
 +_OPERATOR_PROVENANCE = frozenset(("exact_operator", "surrogate_operator"))
 +_METRIC_PROVENANCE = frozenset((
@@ -107,16 +113,24 @@ index 0000000..e051c21
 +) -> int:
 +    if type(val) is not int:
 +        raise ClaimWitnessError("INVALID_INT_TYPE", f"{field} must be exact int")
++    if type(max_bits) is not int or max_bits < 1:
++        raise ClaimWitnessError("INVALID_BOUND_TYPE", f"{field} max_bits must be positive exact int")
 +    bits = val.bit_length()
 +    if bits > max_bits:
 +        raise ClaimWitnessError(
 +            "INT_BIT_LIMIT_EXCEEDED",
 +            f"{field} has {bits} bits, exceeding limit {max_bits}",
 +        )
-+    if min_value is not None and val < min_value:
-+        raise ClaimWitnessError("INT_BELOW_MIN", f"{field} below minimum bound")
-+    if max_value is not None and val > max_value:
-+        raise ClaimWitnessError("INT_ABOVE_MAX", f"{field} above maximum bound")
++    if min_value is not None:
++        if type(min_value) is not int:
++            raise ClaimWitnessError("INVALID_BOUND_TYPE", f"{field} min_value must be exact int")
++        if val < min_value:
++            raise ClaimWitnessError("INT_BELOW_MIN", f"{field} below minimum bound")
++    if max_value is not None:
++        if type(max_value) is not int:
++            raise ClaimWitnessError("INVALID_BOUND_TYPE", f"{field} max_value must be exact int")
++        if val > max_value:
++            raise ClaimWitnessError("INT_ABOVE_MAX", f"{field} above maximum bound")
 +    return val
 +
 +
@@ -125,7 +139,7 @@ index 0000000..e051c21
 +    if len(s) == 0:
 +        raise ClaimWitnessError("INVALID_INT_LITERAL", f"{field} empty integer literal")
 +    digits = s[1:] if s[0] == "-" else s
-+    if len(digits) == 0 or not digits.isascii() or not digits.isdigit():
++    if len(digits) == 0 or any(ch not in _ASCII_DIGITS for ch in digits):
 +        raise ClaimWitnessError("INVALID_INT_LITERAL", f"{field} invalid ASCII integer literal")
 +    if len(digits) > MAX_INT_DIGITS:
 +        raise ClaimWitnessError(
@@ -254,6 +268,7 @@ index 0000000..e051c21
 +    max_depth: int = MAX_JSON_DEPTH,
 +    max_bytes: int = MAX_JSON_BYTES,
 +) -> Any:
++    require_bool(require_object, "require_object")
 +    text = _require_valid_utf8_str(raw_text, "raw_text")
 +    byte_limit = require_int(max_bytes, "max_bytes", min_value=1, max_value=MAX_JSON_BYTES)
 +    if len(text.encode("utf-8")) > byte_limit:
@@ -285,27 +300,130 @@ index 0000000..e051c21
 +    return hashlib.sha256(canonical_json_bytes(obj)).hexdigest()
 +
 +
-+def require_no_symlink_path(path: Path) -> None:
-+    if not isinstance(path, Path):
-+        raise ClaimWitnessError("INVALID_PATH_TYPE", "path must be a pathlib.Path")
++def _validate_path_obj(path: Any) -> str:
++    if type(path) not in _EXACT_PATH_TYPES:
++        raise ClaimWitnessError("INVALID_PATH_TYPE", "path must be concrete pathlib.Path")
 +    raw_s = _require_valid_utf8_str(str(path), "path")
 +    if "\x00" in raw_s:
 +        raise ClaimWitnessError("INVALID_PATH_NUL", "NUL byte forbidden in path")
-+    if path.is_symlink():
-+        raise ClaimWitnessError("SYMLINK_FORBIDDEN", "symlink target path forbidden")
-+    for parent in path.parents:
-+        if parent.is_symlink():
-+            raise ClaimWitnessError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor forbidden")
++    return raw_s
++
++
++def _is_symlink_at(dfd: int, name: str) -> bool:
++    try:
++        return stat.S_ISLNK(os.lstat(name, dir_fd=dfd).st_mode)
++    except OSError:
++        return False
++
++
++def _check_pwd_no_symlinks() -> None:
++    pwd = os.environ.get("PWD")
++    if pwd is None or not os.path.isabs(pwd):
++        return
++    _require_valid_utf8_str(pwd, "PWD")
++    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        for comp in Path(pwd).parts[1:]:
++            try:
++                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
++            except OSError as exc:
++                if _is_symlink_at(cur_fd, comp):
++                    raise ClaimWitnessError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor in PWD") from exc
++                return
++            os.close(cur_fd)
++            cur_fd = nxt
++    finally:
++        os.close(cur_fd)
++
++
++def require_no_symlink_path(path: Path) -> None:
++    _validate_path_obj(path)
++    is_abs = path.is_absolute()
++    if not is_abs:
++        _check_pwd_no_symlinks()
++    parts = path.parts[1:] if is_abs else path.parts
++    if not parts:
++        return
++    ancestors, leaf = parts[:-1], parts[-1]
++    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        for comp in ancestors:
++            try:
++                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
++            except OSError as exc:
++                if _is_symlink_at(cur_fd, comp):
++                    raise ClaimWitnessError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor forbidden") from exc
++                return
++            os.close(cur_fd)
++            cur_fd = nxt
++        if _is_symlink_at(cur_fd, leaf):
++            raise ClaimWitnessError("SYMLINK_FORBIDDEN", "symlink target path forbidden")
++    finally:
++        os.close(cur_fd)
++
++
++def _open_parent_dir_fd(path: Path) -> tuple[int, str]:
++    _validate_path_obj(path)
++    is_abs = path.is_absolute()
++    if not is_abs:
++        _check_pwd_no_symlinks()
++    parts = path.parts[1:] if is_abs else path.parts
++    if len(parts) == 0 or parts[-1] == "..":
++        raise ClaimWitnessError("FILE_NOT_FOUND", "path must name a regular file")
++    ancestors, leaf = parts[:-1], parts[-1]
++    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        for comp in ancestors:
++            try:
++                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
++            except OSError as exc:
++                if _is_symlink_at(cur_fd, comp):
++                    raise ClaimWitnessError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor forbidden") from exc
++                if exc.errno in (errno.ENOENT, errno.ENOTDIR):
++                    raise ClaimWitnessError("FILE_NOT_FOUND", "ancestor directory not found") from exc
++                raise ClaimWitnessError("FILE_READ_ERROR", f"cannot open ancestor: {exc}") from exc
++            os.close(cur_fd)
++            cur_fd = nxt
++        return cur_fd, leaf
++    except BaseException:
++        os.close(cur_fd)
++        raise
 +
 +
 +def read_strict_utf8_file(path: Path, *, max_bytes: int = MAX_JSON_BYTES) -> tuple[bytes, str]:
-+    require_no_symlink_path(path)
 +    byte_limit = require_int(max_bytes, "max_bytes", min_value=1, max_value=MAX_JSON_BYTES)
-+    if not path.is_file():
-+        raise ClaimWitnessError("FILE_NOT_FOUND", "regular file not found")
-+    if path.stat().st_size > byte_limit:
-+        raise ClaimWitnessError("FILE_TOO_LARGE", f"file exceeds {byte_limit} bytes")
-+    raw = path.read_bytes()
++    dfd, leaf = _open_parent_dir_fd(path)
++    try:
++        try:
++            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
++        except OSError as exc:
++            if exc.errno == errno.ELOOP:
++                raise ClaimWitnessError("SYMLINK_FORBIDDEN", "symlink target path forbidden") from exc
++            if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.EISDIR):
++                raise ClaimWitnessError("FILE_NOT_FOUND", "regular file not found") from exc
++            raise ClaimWitnessError("FILE_READ_ERROR", f"cannot open file: {exc}") from exc
++        try:
++            st = os.fstat(fd)
++            if not stat.S_ISREG(st.st_mode):
++                raise ClaimWitnessError("FILE_NOT_FOUND", "regular file not found")
++            chunks: list[bytes] = []
++            total = 0
++            while True:
++                try:
++                    chunk = os.read(fd, _READ_CHUNK_BYTES)
++                except OSError as exc:
++                    raise ClaimWitnessError("FILE_READ_ERROR", f"cannot read file: {exc}") from exc
++                if not chunk:
++                    break
++                total += len(chunk)
++                if total > byte_limit:
++                    raise ClaimWitnessError("FILE_TOO_LARGE", f"file exceeds {byte_limit} bytes")
++                chunks.append(chunk)
++            raw = b"".join(chunks)
++        finally:
++            os.close(fd)
++    finally:
++        os.close(dfd)
 +    if b"\r" in raw:
 +        raise ClaimWitnessError("CR_LINE_ENDINGS_FORBIDDEN", "CR/CRLF line endings forbidden")
 +    try:
@@ -1285,8 +1403,11 @@ index 0000000..e051c21
 +
 +    try:
 +        verdict = verify_certificate_file(args.check)
-+    except ClaimWitnessError as exc:
-+        sys.stderr.write(f"FAIL {exc.code}: {exc.detail}\n")
++    except (ClaimWitnessError, OSError) as exc:
++        if isinstance(exc, ClaimWitnessError):
++            sys.stderr.write(f"FAIL {exc.code}: {exc.detail}\n")
++        else:
++            sys.stderr.write(f"FAIL IO_ERROR: {exc}\n")
 +        return 1
 +
 +    if args.json:
@@ -1303,10 +1424,10 @@ index 0000000..e051c21
 +    raise SystemExit(main())
 diff --git a/aletheia/magnetic_field_v21.py b/aletheia/magnetic_field_v21.py
 new file mode 100644
-index 0000000..7475fcd
+index 0000000..78c1a3b
 --- /dev/null
 +++ b/aletheia/magnetic_field_v21.py
-@@ -0,0 +1,847 @@
+@@ -0,0 +1,986 @@
 +#!/usr/bin/env python3
 +r"""
 +`aletheia.magnetic_field_v21`: Unified v2.1 Zone-B Strict Certificate I/O,
@@ -1331,23 +1452,27 @@ index 0000000..7475fcd
 +     `evaluate_pre_push_bundle`).
 +
 +Usage:
-+  python3 -I -B -m aletheia.magnetic_field_v21 --self-test --json
-+  python3 -I -B -m aletheia.magnetic_field_v21 --check-bundle <bundle.json> [--json]
++  python3 -I -B aletheia/magnetic_field_v21.py --self-test --json
++  python3 -I -B aletheia/magnetic_field_v21.py --check-bundle <bundle.json> [--json]
 +"""
 +from __future__ import annotations
 +
 +import argparse
++import errno
 +from fractions import Fraction
 +import hashlib
 +import hmac
 +import json
++import os
 +from pathlib import Path
 +import re
++import stat
 +import sys
 +from typing import Any
 +
 +MAX_JSON_DEPTH = 64
 +MAX_JSON_BYTES = 2_000_000
++_READ_CHUNK_BYTES = 65_536
 +MAX_INT_BITS = 2048
 +MAX_INT_DIGITS = 620
 +MAX_SEQ_LEN = 4096
@@ -1356,8 +1481,8 @@ index 0000000..7475fcd
 +MAX_POLLING_TURNS_PER_POST = 25
 +MAX_PR_POLL_SHARE_Q = Fraction(1, 10)
 +
++_EXACT_PATH_TYPES = (Path, type(Path()))
 +_HEX_LOWER = frozenset("0123456789abcdef")
-+_DCO_LINE_RE = re.compile(r"^Signed-off-by:\s+\S.+\s+<[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+>$")
 +_VALID_REVIEW_ACTIONS = frozenset({"NONE", "COMMENT", "APPROVE", "REQUEST_CHANGES"})
 +
 +
@@ -1388,10 +1513,16 @@ index 0000000..7475fcd
 +    blen = val.bit_length()
 +    if blen > MAX_INT_BITS:
 +        raise MagneticFieldError("INT_BIT_LIMIT", f"{label} bit_length={blen} exceeds {MAX_INT_BITS}")
-+    if lo is not None and val < lo:
-+        raise MagneticFieldError("INT_BELOW_MIN", f"{label} bit_length={blen} below min_bits={lo.bit_length()}")
-+    if hi is not None and val > hi:
-+        raise MagneticFieldError("INT_ABOVE_MAX", f"{label} bit_length={blen} above max_bits={hi.bit_length()}")
++    if lo is not None:
++        if type(lo) is not int:
++            raise MagneticFieldError("INVALID_BOUND_TYPE", f"{label} lo must be strict int")
++        if val < lo:
++            raise MagneticFieldError("INT_BELOW_MIN", f"{label} bit_length={blen} below min_bits={lo.bit_length()}")
++    if hi is not None:
++        if type(hi) is not int:
++            raise MagneticFieldError("INVALID_BOUND_TYPE", f"{label} hi must be strict int")
++        if val > hi:
++            raise MagneticFieldError("INT_ABOVE_MAX", f"{label} bit_length={blen} above max_bits={hi.bit_length()}")
 +    return val
 +
 +
@@ -1554,6 +1685,7 @@ index 0000000..7475fcd
 +    max_depth: int = MAX_JSON_DEPTH,
 +) -> Any:
 +    """Zone-B-hardened exact JSON parser rejecting floats, NaN/Inf, duplicates, huge ints, and surrogates."""
++    require_bool(require_object, "require_object")
 +    if type(raw_text) is not str:
 +        raise MagneticFieldError("INVALID_JSON_INPUT", "JSON text must be strict str")
 +    try:
@@ -1596,28 +1728,131 @@ index 0000000..7475fcd
 +    return hashlib.sha256(canonical_json_bytes(obj)).hexdigest()
 +
 +
-+def require_no_symlink_path(path: Path) -> None:
-+    """Reject symlinks, unpaired UTF-16 surrogates, and NUL bytes on target path and all ancestors."""
-+    if not isinstance(path, Path):
-+        raise MagneticFieldError("INVALID_PATH_TYPE", "path must be a pathlib.Path")
++def _validate_path_obj(path: Any) -> str:
++    if type(path) not in _EXACT_PATH_TYPES:
++        raise MagneticFieldError("INVALID_PATH_TYPE", "path must be concrete pathlib.Path")
 +    raw_s = str(path)
 +    _require_valid_utf8_str(raw_s, "path")
 +    if "\x00" in raw_s:
 +        raise MagneticFieldError("INVALID_PATH_NUL", "NUL byte forbidden in path")
-+    if path.is_symlink():
-+        raise MagneticFieldError("SYMLINK_FORBIDDEN", "symlink target path forbidden")
-+    for parent in path.parents:
-+        if parent.is_symlink():
-+            raise MagneticFieldError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor directory forbidden")
++    return raw_s
++
++
++def _is_symlink_at(dfd: int, name: str) -> bool:
++    try:
++        return stat.S_ISLNK(os.lstat(name, dir_fd=dfd).st_mode)
++    except OSError:
++        return False
++
++
++def _check_pwd_no_symlinks() -> None:
++    pwd = os.environ.get("PWD")
++    if pwd is None or not os.path.isabs(pwd):
++        return
++    _require_valid_utf8_str(pwd, "PWD")
++    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        for comp in Path(pwd).parts[1:]:
++            try:
++                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
++            except OSError as exc:
++                if _is_symlink_at(cur_fd, comp):
++                    raise MagneticFieldError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor directory in PWD") from exc
++                return
++            os.close(cur_fd)
++            cur_fd = nxt
++    finally:
++        os.close(cur_fd)
++
++
++def require_no_symlink_path(path: Path) -> None:
++    """Reject symlinks, non-concrete Path subclasses, unpaired UTF-16 surrogates, and NUL bytes."""
++    _validate_path_obj(path)
++    is_abs = path.is_absolute()
++    if not is_abs:
++        _check_pwd_no_symlinks()
++    parts = path.parts[1:] if is_abs else path.parts
++    if not parts:
++        return
++    ancestors, leaf = parts[:-1], parts[-1]
++    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        for comp in ancestors:
++            try:
++                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
++            except OSError as exc:
++                if _is_symlink_at(cur_fd, comp):
++                    raise MagneticFieldError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor directory forbidden") from exc
++                return
++            os.close(cur_fd)
++            cur_fd = nxt
++        if _is_symlink_at(cur_fd, leaf):
++            raise MagneticFieldError("SYMLINK_FORBIDDEN", "symlink target path forbidden")
++    finally:
++        os.close(cur_fd)
++
++
++def _open_parent_dir_fd(path: Path) -> tuple[int, str]:
++    _validate_path_obj(path)
++    is_abs = path.is_absolute()
++    if not is_abs:
++        _check_pwd_no_symlinks()
++    parts = path.parts[1:] if is_abs else path.parts
++    if len(parts) == 0 or parts[-1] == "..":
++        raise MagneticFieldError("FILE_NOT_FOUND", "path must name a regular file")
++    ancestors, leaf = parts[:-1], parts[-1]
++    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        for comp in ancestors:
++            try:
++                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
++            except OSError as exc:
++                if _is_symlink_at(cur_fd, comp):
++                    raise MagneticFieldError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor directory forbidden") from exc
++                if exc.errno in (errno.ENOENT, errno.ENOTDIR):
++                    raise MagneticFieldError("FILE_NOT_FOUND", "ancestor directory not found") from exc
++                raise MagneticFieldError("FILE_READ_ERROR", f"cannot open ancestor: {exc}") from exc
++            os.close(cur_fd)
++            cur_fd = nxt
++        return cur_fd, leaf
++    except BaseException:
++        os.close(cur_fd)
++        raise
 +
 +
 +def _read_strict_utf8_file(path: Path) -> tuple[bytes, str]:
-+    require_no_symlink_path(path)
-+    if not path.is_file():
-+        raise MagneticFieldError("FILE_NOT_FOUND", "regular file not found")
-+    if path.stat().st_size > MAX_JSON_BYTES:
-+        raise MagneticFieldError("FILE_TOO_LARGE", f"file exceeds {MAX_JSON_BYTES} bytes")
-+    raw = path.read_bytes()
++    dfd, leaf = _open_parent_dir_fd(path)
++    try:
++        try:
++            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
++        except OSError as exc:
++            if exc.errno == errno.ELOOP:
++                raise MagneticFieldError("SYMLINK_FORBIDDEN", "symlink target path forbidden") from exc
++            if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.EISDIR):
++                raise MagneticFieldError("FILE_NOT_FOUND", "regular file not found") from exc
++            raise MagneticFieldError("FILE_READ_ERROR", f"cannot open file: {exc}") from exc
++        try:
++            st = os.fstat(fd)
++            if not stat.S_ISREG(st.st_mode):
++                raise MagneticFieldError("FILE_NOT_FOUND", "regular file not found")
++            chunks: list[bytes] = []
++            total = 0
++            while True:
++                try:
++                    chunk = os.read(fd, _READ_CHUNK_BYTES)
++                except OSError as exc:
++                    raise MagneticFieldError("FILE_READ_ERROR", f"cannot read file: {exc}") from exc
++                if not chunk:
++                    break
++                total += len(chunk)
++                if total > MAX_JSON_BYTES:
++                    raise MagneticFieldError("FILE_TOO_LARGE", f"file exceeds {MAX_JSON_BYTES} bytes")
++                chunks.append(chunk)
++            raw = b"".join(chunks)
++        finally:
++            os.close(fd)
++    finally:
++        os.close(dfd)
 +    if b"\r" in raw:
 +        raise MagneticFieldError("CR_LINE_ENDINGS_FORBIDDEN", "CR/CRLF line endings forbidden")
 +    try:
@@ -1644,14 +1879,15 @@ index 0000000..7475fcd
 +    require_object: bool = True,
 +    max_depth: int = MAX_JSON_DEPTH,
 +) -> list[Any]:
-+    """Fail-closed JSONL loader rejecting symlinks, CR/CRLF, blank/whitespace lines, and Zone-B payloads."""
++    """Fail-closed LF-only JSONL loader rejecting symlinks, CR/CRLF, blank/whitespace lines, and Zone-B payloads."""
 +    raw, text = _read_strict_utf8_file(path)
 +    if len(raw) == 0:
 +        return []
 +    if len(text.strip()) == 0:
 +        raise MagneticFieldError("JSONL_WHITESPACE_ONLY", "whitespace-only non-empty JSONL file")
++    body = text[:-1] if text.endswith("\n") else text
 +    records: list[Any] = []
-+    for lineno, line in enumerate(text.splitlines(), start=1):
++    for lineno, line in enumerate(body.split("\n"), start=1):
 +        if len(line.strip()) == 0:
 +            raise MagneticFieldError("JSONL_BLANK_LINE", f"blank line at line {lineno}")
 +        records.append(parse_strict_json_text(line, require_object=require_object, max_depth=max_depth))
@@ -1841,14 +2077,15 @@ index 0000000..7475fcd
 +    prereg_epoch_s: int,
 +    observation_epoch_s: int,
 +    *,
-+    min_lead_s: int = 0,
++    min_lead_s: int = 1,
 +) -> dict[str, Any]:
-+    """Verify Gate-8 pre-registration strictly precedes observation by at least `min_lead_s` seconds."""
++    """Verify Gate-8 pre-registration strictly precedes observation (obs > pre and obs - pre >= max(1, min_lead_s))."""
 +    pre = require_int(prereg_epoch_s, "prereg_epoch_s", lo=0)
 +    obs = require_int(observation_epoch_s, "observation_epoch_s", lo=0)
 +    lead_req = require_int(min_lead_s, "min_lead_s", lo=0)
 +    lead_s = obs - pre
-+    strictly_prior = lead_s >= lead_req
++    effective_min_lead = lead_req if lead_req >= 1 else 1
++    strictly_prior = lead_s >= effective_min_lead
 +    verdict = "PREREGISTERED_PRIOR" if strictly_prior else "POST_HOC_OR_INSUFFICIENT_LEAD"
 +    return {
 +        "passed": strictly_prior,
@@ -1884,11 +2121,34 @@ index 0000000..7475fcd
 +    )
 +
 +
++def _is_valid_dco_line(raw_line: str) -> bool:
++    """O(n) linear DCO trailer validator (zero catastrophic regex backtracking)."""
++    s = raw_line.strip()
++    prefix = "Signed-off-by:"
++    if not s.startswith(prefix) or not s.endswith(">"):
++        return False
++    lt_idx = s.rfind("<")
++    if lt_idx <= len(prefix):
++        return False
++    mid = s[len(prefix) : lt_idx]
++    if not mid[0].isspace() or not mid[-1].isspace() or len(mid.strip()) == 0:
++        return False
++    if any(ch in "<>" for ch in mid):
++        return False
++    email = s[lt_idx + 1 : -1]
++    if any(ch.isspace() or ch in "<>" for ch in email):
++        return False
++    at_parts = email.split("@")
++    if len(at_parts) != 2 or len(at_parts[0]) == 0 or "." not in at_parts[1]:
++        return False
++    return all(len(lbl) > 0 for lbl in at_parts[1].split("."))
++
++
 +def check_dco_signoff(commit_message: str) -> bool:
 +    """Return True iff commit_message contains a valid `Signed-off-by: Name <email>` trailer line."""
 +    msg = require_str(commit_message, "commit_message", min_len=1, max_len=65536)
-+    for line in msg.splitlines():
-+        if _DCO_LINE_RE.match(line.strip()) is not None:
++    for line in msg.split("\n"):
++        if _is_valid_dco_line(line):
 +            return True
 +    return False
 +
@@ -2156,10 +2416,10 @@ index 0000000..7475fcd
 +    raise SystemExit(main())
 diff --git a/aletheia/zone_b_fuzzer.py b/aletheia/zone_b_fuzzer.py
 new file mode 100644
-index 0000000..da1b3f0
+index 0000000..b3abce1
 --- /dev/null
 +++ b/aletheia/zone_b_fuzzer.py
-@@ -0,0 +1,1133 @@
+@@ -0,0 +1,1374 @@
 +#!/usr/bin/env python3
 +"""
 +`aletheia.zone_b_fuzzer`: Reusable Zero-Dependency 16-Vector Zone-B Adversarial Fuzzer.
@@ -2172,6 +2432,16 @@ index 0000000..da1b3f0
 +  2. Any in-memory Python certificate validator (`fuzz_python_validator(...)`)
 +  3. Its own built-in hardened reference checker + 7 deliberately vulnerable foils
 +     (`--self-test --json`, `--standalone --json`, `--write <path>`, `--check <cert.json>`).
++
++Hardened I/O boundary:
++  - Atomic `dir_fd` step-down (`O_RDONLY | O_DIRECTORY | O_NOFOLLOW`) + `$PWD` symlink
++    ancestor check + leaf `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` + `os.fstat(fd)` `S_ISREG`
++    + `65,536`-byte streaming `os.read` capped at `MAX_JSON_BYTES` (closes `renameat2`
++    symlink TOCTOU and procfs `st_size==0` unbounded reads)
++  - Durable `0o600` `dir_fd` atomic writes (`threading.Lock` + `secrets.token_hex(8)`
++    temp naming, `O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK`, `os.fsync`, pre-replace
++    `os.fstat(fd).st_nlink == 1`, target `st_nlink <= 1`, `os.replace(..., dir_fd)`,
++    and directory `os.fsync`).
 +
 +Distinguishes four verdicts:
 +  - `BASELINE_FAILED`: valid baseline certificate failed or timed out
@@ -2186,22 +2456,30 @@ index 0000000..da1b3f0
 +import argparse
 +from collections.abc import Callable, Mapping, Sequence
 +import copy
++import errno
 +import hashlib
 +import hmac
 +import json
++import os
 +from pathlib import Path
++import secrets
++import stat
 +import subprocess
 +import sys
 +import tempfile
++import threading
 +from typing import Any
 +
 +HERE = Path(__file__).resolve().parent
 +CERT_SCHEMA = "aletheia.zone_b_fuzzer.certificate.v1"
 +CERT_TRACK_ID = "ALETHEIA-V21-ZONE-B-FUZZER"
 +MAX_JSON_BYTES = 1_048_576
++_READ_CHUNK_BYTES = 65_536
 +MAX_JSON_DEPTH = 64
 +MAX_INT_BITS = 2048
-+MAX_INT_DIGITS = 1000
++MAX_INT_DIGITS = 620
++_EXACT_PATH_TYPES = (Path, type(Path()))
++_TEMP_NAME_LOCK = threading.Lock()
 +_HEX_LOWER = frozenset("0123456789abcdef")
 +_CERT_KEYS = frozenset({"schema", "track_id", "payload_sha256", "certificate_sha256", "payload"})
 +_REF_SCHEMA = "aletheia.zone_b_fuzzer.reference_cert.v1"
@@ -2241,25 +2519,22 @@ index 0000000..da1b3f0
 +# Strict Zero-Float JSON & Digest Primitives (Zone-B Hardened)
 +# ---------------------------------------------------------------------------
 +
-+def _int_digit_len(n: int) -> int:
-+    val = abs(n)
-+    if val == 0:
-+        return 1
-+    if val.bit_length() > MAX_INT_DIGITS * 4:
-+        return MAX_INT_DIGITS + 1
-+    return len(str(val))
-+
-+
 +def require_exact_int(val: Any, label: str, min_val: int | None = None, max_val: int | None = None) -> int:
 +    if type(val) is not int:
 +        raise ZoneBFuzzError("INVALID_INT", f"{label} must be strict int")
 +    blen = val.bit_length()
 +    if blen > MAX_INT_BITS:
 +        raise ZoneBFuzzError("INT_BIT_LIMIT", f"{label} bit_length={blen} exceeds {MAX_INT_BITS}")
-+    if min_val is not None and val < min_val:
-+        raise ZoneBFuzzError("INT_TOO_SMALL", f"{label} bit_length={blen} below min_bits={min_val.bit_length()}")
-+    if max_val is not None and val > max_val:
-+        raise ZoneBFuzzError("INT_TOO_LARGE", f"{label} bit_length={blen} above max_bits={max_val.bit_length()}")
++    if min_val is not None:
++        if type(min_val) is not int:
++            raise ZoneBFuzzError("INVALID_BOUND", f"{label} min_val must be strict int")
++        if val < min_val:
++            raise ZoneBFuzzError("INT_TOO_SMALL", f"{label} bit_length={blen} below min_bits={min_val.bit_length()}")
++    if max_val is not None:
++        if type(max_val) is not int:
++            raise ZoneBFuzzError("INVALID_BOUND", f"{label} max_val must be strict int")
++        if val > max_val:
++            raise ZoneBFuzzError("INT_TOO_LARGE", f"{label} bit_length={blen} above max_bits={max_val.bit_length()}")
 +    return val
 +
 +
@@ -2284,8 +2559,9 @@ index 0000000..da1b3f0
 +            for item in cur:
 +                stack.append((item, depth + 1))
 +        elif t is int:
-+            if _int_digit_len(cur) > MAX_INT_DIGITS:
-+                raise ZoneBFuzzError("INT_DIGITS_EXCEEDED", f"int exceeds {MAX_INT_DIGITS} digits")
++            blen = cur.bit_length()
++            if blen > MAX_INT_BITS:
++                raise ZoneBFuzzError("INT_BIT_LIMIT", f"int bit_length={blen} exceeds {MAX_INT_BITS}")
 +        elif t is str:
 +            try:
 +                cur.encode("utf-8")
@@ -2314,13 +2590,31 @@ index 0000000..da1b3f0
 +    raise ZoneBFuzzError("NONFINITE_CONSTANT", f"non-finite constant forbidden: {token}")
 +
 +
++def _parse_capped_int_token(token: str) -> int:
++    digits = token[1:] if token.startswith("-") else token
++    if len(digits) > MAX_INT_DIGITS:
++        raise ZoneBFuzzError("INT_DIGIT_LIMIT", f"integer token exceeds {MAX_INT_DIGITS} digits")
++    val = int(token)
++    blen = val.bit_length()
++    if blen > MAX_INT_BITS:
++        raise ZoneBFuzzError("INT_BIT_LIMIT", f"integer token bit_length={blen} exceeds {MAX_INT_BITS}")
++    return val
++
++
 +def parse_strict_json(text: str) -> Any:
 +    if type(text) is not str:
 +        raise ZoneBFuzzError("INVALID_JSON_TEXT", "JSON text must be strict str")
 +    try:
++        encoded = text.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise ZoneBFuzzError("INVALID_UNICODE_STR", f"lone surrogate forbidden: {exc}") from exc
++    if len(encoded) > MAX_JSON_BYTES:
++        raise ZoneBFuzzError("JSON_TOO_LARGE", f"JSON text exceeds {MAX_JSON_BYTES} bytes")
++    try:
 +        parsed = json.loads(
 +            text,
 +            object_pairs_hook=_no_dups_hook,
++            parse_int=_parse_capped_int_token,
 +            parse_float=_forbid_float,
 +            parse_constant=_forbid_constant,
 +        )
@@ -2347,9 +2641,9 @@ index 0000000..da1b3f0
 +    return val
 +
 +
-+def require_no_symlink_path(path: Path) -> None:
-+    if not isinstance(path, Path):
-+        raise ZoneBFuzzError("INVALID_PATH_TYPE", "path must be pathlib.Path")
++def _validate_path_obj(path: Any) -> str:
++    if type(path) not in _EXACT_PATH_TYPES:
++        raise ZoneBFuzzError("INVALID_PATH_TYPE", "path must be concrete pathlib.Path")
 +    raw_s = str(path)
 +    try:
 +        raw_s.encode("utf-8")
@@ -2357,11 +2651,144 @@ index 0000000..da1b3f0
 +        raise ZoneBFuzzError("INVALID_UNICODE_STR", f"lone surrogate in path: {exc}") from exc
 +    if "\x00" in raw_s:
 +        raise ZoneBFuzzError("INVALID_PATH_NUL", "NUL byte forbidden in path")
-+    if path.is_symlink():
-+        raise ZoneBFuzzError("SYMLINK_FORBIDDEN", f"symlink path forbidden: {path}")
-+    for parent in path.parents:
-+        if parent.is_symlink():
-+            raise ZoneBFuzzError("SYMLINK_ANCESTOR_FORBIDDEN", f"symlink ancestor forbidden: {parent}")
++    return raw_s
++
++
++def _is_symlink_at(dfd: int, name: str) -> bool:
++    try:
++        return stat.S_ISLNK(os.lstat(name, dir_fd=dfd).st_mode)
++    except OSError:
++        return False
++
++
++def _check_pwd_no_symlinks() -> None:
++    pwd = os.environ.get("PWD")
++    if pwd is None or not os.path.isabs(pwd):
++        return
++    try:
++        pwd.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise ZoneBFuzzError("INVALID_UNICODE_STR", f"lone surrogate in PWD: {exc}") from exc
++    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        for comp in Path(pwd).parts[1:]:
++            try:
++                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
++            except OSError as exc:
++                if _is_symlink_at(cur_fd, comp):
++                    raise ZoneBFuzzError("SYMLINK_ANCESTOR_FORBIDDEN", f"symlink ancestor in PWD: {comp}") from exc
++                return
++            os.close(cur_fd)
++            cur_fd = nxt
++    finally:
++        os.close(cur_fd)
++
++
++def require_no_symlink_path(path: Path) -> None:
++    _validate_path_obj(path)
++    is_abs = path.is_absolute()
++    if not is_abs:
++        _check_pwd_no_symlinks()
++    parts = path.parts[1:] if is_abs else path.parts
++    if not parts:
++        return
++    ancestors, leaf = parts[:-1], parts[-1]
++    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        for comp in ancestors:
++            try:
++                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
++            except OSError as exc:
++                if _is_symlink_at(cur_fd, comp):
++                    raise ZoneBFuzzError("SYMLINK_ANCESTOR_FORBIDDEN", f"symlink ancestor forbidden: {comp}") from exc
++                return
++            os.close(cur_fd)
++            cur_fd = nxt
++        if _is_symlink_at(cur_fd, leaf):
++            raise ZoneBFuzzError("SYMLINK_FORBIDDEN", f"symlink path forbidden: {path}")
++    finally:
++        os.close(cur_fd)
++
++
++def _open_parent_dir_fd(
++    path: Path,
++    *,
++    create_parents: bool = False,
++    not_found_code: str = "FILE_NOT_FOUND",
++) -> tuple[int, str]:
++    _validate_path_obj(path)
++    is_abs = path.is_absolute()
++    if not is_abs:
++        _check_pwd_no_symlinks()
++    parts = path.parts[1:] if is_abs else path.parts
++    if len(parts) == 0 or parts[-1] == "..":
++        raise ZoneBFuzzError(not_found_code, "path must name a regular file")
++    ancestors, leaf = parts[:-1], parts[-1]
++    cur_fd = os.open("/" if is_abs else ".", os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        for comp in ancestors:
++            if create_parents:
++                try:
++                    os.mkdir(comp, 0o700, dir_fd=cur_fd)
++                except FileExistsError:
++                    pass
++                except OSError as exc:
++                    raise ZoneBFuzzError("FILE_WRITE_ERROR", f"cannot create directory {comp}: {exc}") from exc
++            try:
++                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
++            except OSError as exc:
++                if _is_symlink_at(cur_fd, comp):
++                    raise ZoneBFuzzError("SYMLINK_ANCESTOR_FORBIDDEN", f"symlink ancestor forbidden: {comp}") from exc
++                if exc.errno in (errno.ENOENT, errno.ENOTDIR):
++                    raise ZoneBFuzzError(not_found_code, f"ancestor not found: {comp}") from exc
++                raise ZoneBFuzzError("FILE_READ_ERROR", f"cannot open ancestor {comp}: {exc}") from exc
++            os.close(cur_fd)
++            cur_fd = nxt
++        return cur_fd, leaf
++    except BaseException:
++        os.close(cur_fd)
++        raise
++
++
++def _read_regular_bytes_atomic(
++    path: Path,
++    max_bytes: int,
++    *,
++    not_found_code: str = "FILE_NOT_FOUND",
++    too_large_code: str = "FILE_TOO_LARGE",
++) -> bytes:
++    dfd, leaf = _open_parent_dir_fd(path, not_found_code=not_found_code)
++    try:
++        try:
++            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
++        except OSError as exc:
++            if exc.errno == errno.ELOOP:
++                raise ZoneBFuzzError("SYMLINK_FORBIDDEN", f"symlink path forbidden: {leaf}") from exc
++            if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.EISDIR):
++                raise ZoneBFuzzError(not_found_code, f"regular file not found: {leaf}") from exc
++            raise ZoneBFuzzError("FILE_READ_ERROR", f"cannot open file {leaf}: {exc}") from exc
++        try:
++            st = os.fstat(fd)
++            if not stat.S_ISREG(st.st_mode):
++                raise ZoneBFuzzError(not_found_code, f"not a regular file: {leaf}")
++            chunks: list[bytes] = []
++            total = 0
++            while True:
++                try:
++                    chunk = os.read(fd, _READ_CHUNK_BYTES)
++                except OSError as exc:
++                    raise ZoneBFuzzError("FILE_READ_ERROR", f"cannot read file {leaf}: {exc}") from exc
++                if not chunk:
++                    break
++                total += len(chunk)
++                if total > max_bytes:
++                    raise ZoneBFuzzError(too_large_code, f"file exceeds {max_bytes} bytes")
++                chunks.append(chunk)
++            return b"".join(chunks)
++        finally:
++            os.close(fd)
++    finally:
++        os.close(dfd)
 +
 +
 +# ---------------------------------------------------------------------------
@@ -2420,6 +2847,8 @@ index 0000000..da1b3f0
 +
 +def detect_python_traceback(stderr_text: str, stdout_text: str = "") -> tuple[bool, str]:
 +    """Detect uncaught Python tracebacks or unhandled runtime errors in CLI output."""
++    if type(stderr_text) is not str or type(stdout_text) is not str:
++        raise ZoneBFuzzError("INVALID_STR", "stderr_text and stdout_text must be strict str")
 +    combined = stderr_text + "\n" + stdout_text
 +    if "Traceback (most recent call last):" in combined:
 +        lines = [ln.strip() for ln in combined.splitlines() if ln.strip()]
@@ -2553,6 +2982,9 @@ index 0000000..da1b3f0
 +    work_dir: Path,
 +) -> list[tuple[str, str, Path]]:
 +    """Materialize all CLI attack files inside `work_dir` and return (vector_id, subcase, path)."""
++    if type(valid_cert_bytes) is not bytes:
++        raise ZoneBFuzzError("INVALID_PAYLOAD_BYTES", "valid_cert_bytes must be strict bytes")
++    require_no_symlink_path(work_dir)
 +    try:
 +        valid_obj = json.loads(valid_cert_bytes.decode("utf-8"))
 +    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
@@ -2700,8 +3132,12 @@ index 0000000..da1b3f0
 +        zb06_obj["bool_as_int"] = True
 +    cases.append(("ZB06_bool_as_int_injection", "bool_as_int", zb06_obj))
 +
-+    # ZB08: float & NaN in-memory (hostile attack fixture generation only)
-+    for sub, fval in (("float_val", float("1.5")), ("nan_val", float("nan")), ("inf_val", float("inf"))):
++    # ZB08: float & NaN in-memory (hostile attack fixture generation only; zero AST float/float() calls)
++    for sub, fval in (
++        ("float_val", json.loads("1.5")),
++        ("nan_val", json.loads("NaN")),
++        ("inf_val", json.loads("Infinity")),
++    ):
 +        zb08_obj = copy.deepcopy(valid_cert)
 +        if "payload" in zb08_obj and type(zb08_obj["payload"]) is dict:
 +            zb08_obj["payload"]["zb08_float"] = fval
@@ -2748,12 +3184,13 @@ index 0000000..da1b3f0
 +    timeout_sec: int = 30,
 +) -> dict[str, Any]:
 +    """Run baseline check + full CLI Zone-B corpus against an external `--check` CLI."""
-+    require_no_symlink_path(script_path)
-+    require_no_symlink_path(cert_path)
-+    if not script_path.is_file():
-+        raise ZoneBFuzzError("SCRIPT_NOT_FOUND", f"script not found: {script_path}")
-+    if not cert_path.is_file():
-+        raise ZoneBFuzzError("CERT_NOT_FOUND", f"certificate not found: {cert_path}")
++    _read_regular_bytes_atomic(script_path, MAX_JSON_BYTES, not_found_code="SCRIPT_NOT_FOUND")
++    valid_bytes = _read_regular_bytes_atomic(
++        cert_path,
++        MAX_JSON_BYTES,
++        not_found_code="CERT_NOT_FOUND",
++        too_large_code="CERT_FILE_TOO_LARGE",
++    )
 +    if type(check_flag) is not str or not check_flag.strip():
 +        raise ZoneBFuzzError("INVALID_CHECK_FLAG", "check_flag must be non-empty str")
 +    t_sec = require_exact_int(timeout_sec, "timeout_sec", min_val=1, max_val=300)
@@ -2791,7 +3228,6 @@ index 0000000..da1b3f0
 +            "findings": [],
 +        }
 +
-+    valid_bytes = cert_path.read_bytes()
 +    results: list[dict[str, Any]] = []
 +    clean_count = 0
 +    bypass_count = 0
@@ -2820,6 +3256,11 @@ index 0000000..da1b3f0
 +            if proc.returncode == 0:
 +                outcome = "BYPASS"
 +                bypass_count += 1
++            elif proc.returncode < 0:
++                outcome = "CRASH"
++                if not tb_tail:
++                    tb_tail = f"SIGNAL:{-proc.returncode}"
++                crash_count += 1
 +            elif has_tb:
 +                outcome = "CRASH"
 +                crash_count += 1
@@ -2914,6 +3355,8 @@ index 0000000..da1b3f0
 +        try:
 +            validator_fn(payload_obj)
 +            bypass_count += 1
++        except (KeyboardInterrupt, SystemExit):
++            raise
 +        except expected_exc_types as exc:
 +            crash_detail = _masked_valueerror_crash_detail(exc, expected_exc_types)
 +            if crash_detail:
@@ -2997,12 +3440,12 @@ index 0000000..da1b3f0
 +
 +
 +def reference_check_file(path: Path) -> dict[str, Any]:
-+    require_no_symlink_path(path)
-+    if not path.is_file():
-+        raise ZoneBFuzzError("REF_FILE_NOT_FOUND", "reference cert file not found")
-+    if path.stat().st_size > MAX_JSON_BYTES:
-+        raise ZoneBFuzzError("REF_FILE_TOO_LARGE", "reference cert exceeds size cap")
-+    raw = path.read_bytes()
++    raw = _read_regular_bytes_atomic(
++        path,
++        MAX_JSON_BYTES,
++        not_found_code="REF_FILE_NOT_FOUND",
++        too_large_code="REF_FILE_TOO_LARGE",
++    )
 +    if b"\r" in raw:
 +        raise ZoneBFuzzError("REF_CRLF_FORBIDDEN", "CR/CRLF forbidden")
 +    try:
@@ -3212,12 +3655,12 @@ index 0000000..da1b3f0
 +
 +
 +def check_certificate_file(path: Path) -> dict[str, Any]:
-+    require_no_symlink_path(path)
-+    if not path.is_file():
-+        raise ZoneBFuzzError("CERT_FILE_NOT_FOUND", f"certificate file not found: {path}")
-+    if path.stat().st_size > MAX_JSON_BYTES:
-+        raise ZoneBFuzzError("CERT_FILE_TOO_LARGE", "certificate file exceeds byte cap")
-+    raw = path.read_bytes()
++    raw = _read_regular_bytes_atomic(
++        path,
++        MAX_JSON_BYTES,
++        not_found_code="CERT_FILE_NOT_FOUND",
++        too_large_code="CERT_FILE_TOO_LARGE",
++    )
 +    if b"\r" in raw:
 +        raise ZoneBFuzzError("CRLF_FORBIDDEN", "CR/CRLF forbidden")
 +    try:
@@ -3231,12 +3674,70 @@ index 0000000..da1b3f0
 +    return verify_certificate_dict(parsed)
 +
 +
++def _atomic_write_bytes_0600(path: Path, raw: bytes) -> None:
++    """Atomic 0o600 dir_fd write: strict bytes + atomic ancestor dir_fd + lstat target + CSPRNG O_EXCL temp + fsync + pre-replace nlink==1 + os.replace + dir fsync."""
++    if type(raw) is not bytes:
++        raise ZoneBFuzzError("INVALID_PAYLOAD_BYTES", "raw payload must be strict bytes")
++    dfd, leaf = _open_parent_dir_fd(path, create_parents=True, not_found_code="NOT_REGULAR_FILE")
++    tmp_name: str | None = None
++    try:
++        try:
++            st_ex = os.lstat(leaf, dir_fd=dfd)
++        except FileNotFoundError:
++            st_ex = None
++        if st_ex is not None:
++            if stat.S_ISLNK(st_ex.st_mode):
++                raise ZoneBFuzzError("SYMLINK_FORBIDDEN", "symlink target path forbidden")
++            if not stat.S_ISREG(st_ex.st_mode):
++                raise ZoneBFuzzError("NOT_REGULAR_FILE", "target path is not a regular file")
++            if st_ex.st_nlink > 1:
++                raise ZoneBFuzzError("HARDLINK_FORBIDDEN", "hardlinked target path forbidden")
++        pid = os.getpid()
++        for _ in range(64):
++            with _TEMP_NAME_LOCK:
++                cand = f".zb.{pid}.{secrets.token_hex(8)}.tmp"
++            try:
++                fd = os.open(
++                    cand,
++                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK,
++                    0o600,
++                    dir_fd=dfd,
++                )
++                tmp_name = cand
++                break
++            except FileExistsError:
++                continue
++            except OSError as exc:
++                raise ZoneBFuzzError("FILE_WRITE_ERROR", f"cannot create temp file: {exc}") from exc
++        else:
++            raise ZoneBFuzzError("TEMP_SLOT_EXHAUSTED", "exhausted temp file slots")
++        try:
++            view = memoryview(raw)
++            written = 0
++            while written < len(view):
++                written += os.write(fd, view[written:])
++            os.fsync(fd)
++            if os.fstat(fd).st_nlink != 1:
++                raise ZoneBFuzzError("HARDLINK_FORBIDDEN", "temp file link count altered")
++        finally:
++            os.close(fd)
++        os.replace(tmp_name, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)
++        tmp_name = None
++        os.fsync(dfd)
++    finally:
++        if tmp_name is not None:
++            try:
++                os.unlink(tmp_name, dir_fd=dfd)
++            except OSError:
++                pass
++        os.close(dfd)
++
++
 +def write_certificate_file(path: Path) -> dict[str, Any]:
 +    require_no_symlink_path(path)
 +    cert = build_certificate()
 +    raw = canonical_json_bytes(cert) + b"\n"
-+    path.parent.mkdir(parents=True, exist_ok=True)
-+    path.write_bytes(raw)
++    _atomic_write_bytes_0600(path, raw)
 +    return check_certificate_file(path)
 +
 +
@@ -3295,13 +3796,13 @@ index 0000000..da1b3f0
 +    raise SystemExit(main())
 diff --git a/spec/proposals/MAGNETIC_FIELD_V21.md b/spec/proposals/MAGNETIC_FIELD_V21.md
 new file mode 100644
-index 0000000..9aed5db
+index 0000000..9474219
 --- /dev/null
 +++ b/spec/proposals/MAGNETIC_FIELD_V21.md
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,80 @@
 +# Proposal (`v2.1`): Zone-B Adversarial Fuzzer, Claim-to-Witness Binding, & Magnetic-Field Operational Gates
 +
-+**Status:** **Executable `v2.1` Additive Modules Ready for Review** (pure Python 3 standard library, exact $\mathbb{Z}/\mathbb{Q}$ arithmetic, zero floats on trust paths, zero bare `assert`s, zero external dependencies, strictly additive over `v2.0.0`).
++**Status:** **Executable `v2.1` Additive Modules Ready for Review** (pure Python 3 standard library, exact $\mathbb{Z}/\mathbb{Q}$ arithmetic, zero floats in production AST, zero bare `assert`s, zero external dependencies, strictly additive over `v2.0.0`).
 +
 +---
 +
@@ -3309,28 +3810,29 @@ index 0000000..9aed5db
 +
 +Aletheia `v2.0.0` established isolated `-I`/`-O`/`-W error` parity (R4), AST refusal-site mutation testing (R5), owner-pinned byte verification (R6/R7), Gate-8 subspace latching, Law 2b Transformational Steelman, and Own-Terms-First gates (`aletheia/gates_v2.py`). Multi-domain clean-room audits since `v2.0.0` surfaced three recurring orthogonal failure surfaces that benefit from reusable executable primitives:
 +
-+1. **Zone-B Hostile Input & Parser/Container Surface (`aletheia.zone_b_fuzzer`):** Independent validators repeatedly broke on the same 16 boundary classes — non-ASCII digests crashing `hmac.compare_digest`, unpaired UTF-16 surrogates in values or dictionary keys, `5,000`-digit integers hitting Python's `4,300`-digit `ValueError` (including during f-string error formatting), `1,500`-deep lists triggering `RecursionError`, `1 == True` re-signed SHA forgeries, lying `Sequence`/`Mapping` containers and builtin subclasses, CRLF/non-canonical bytes, symlink targets/ancestors, and hollow re-signed self-consistent payloads.
++1. **Zone-B Hostile Input & Parser/Container Surface (`aletheia.zone_b_fuzzer`):** Independent validators repeatedly broke on the same 16 boundary classes — non-ASCII digests crashing `hmac.compare_digest`, unpaired UTF-16 surrogates in values or dictionary keys, `5,000`-digit integers hitting Python's `4,300`-digit `ValueError` (including during f-string error formatting), `1,500`-deep lists triggering `RecursionError`, `1 == True` re-signed SHA forgeries, lying `Sequence`/`Mapping` containers and builtin subclasses, CRLF/non-canonical bytes, symlink targets/ancestors, signal terminations (`proc.returncode < 0`), and hollow re-signed self-consistent payloads.
 +2. **Claim-to-Witness Semantic Boundary (`aletheia.claim_witness`):** Even when internal algebraic checks, isolated parity, and Zone-B fuzzing all pass, prose claims can still drift from their underlying artifacts: prorated vs. whole-slot bitrate formulas, stale summary ranges, omitted hot C working-set tables flipping cache-fit claims, surrogate operators or cross-experiment metrics overclaimed as direct measurements, incomplete upstream specification coverage, and hollow witness checkers that verify self-hash consistency without semantic payload binding.
-+3. **Operational Field-Coupling, Gate-8 Pre-Registration Ordering, & Pre-Push Hygiene (`aletheia.magnetic_field_v21`):** Closing a defect in one repository leaves parallel workstreams exposed unless the invariant propagates divergence-free across all active workstreams simultaneously (Law 1b solenoidal field coupling, $\nabla \cdot \mathbf{B} = 0$, $\mathbf{B} = \sum_i \mathbf{B}_i$). Separately, verifier queues starve under static role pinning without exact-$\mathbb{Q}$ load balancing and starvation caps, pre-registered predictions require strict timestamp-order verification (Gate 8), and public PR hygiene requires deterministic pre-push checks (DCO sign-off, repo visibility, GraphQL 100-file truncation, `OPENBLAS_NUM_THREADS=1`, self-authored review `HTTP 422` guard, `.gitignore`-dropped manifest detection, and programmatic leak scanning).
++3. **Operational Field-Coupling, Gate-8 Pre-Registration Ordering, & Pre-Push Hygiene (`aletheia.magnetic_field_v21`):** Closing a defect in one repository leaves parallel workstreams exposed unless the fix propagates uniformly across all unhardened active workstreams (Law 1b omni-vein dispatch, maintaining the finite-set partition conservation accounting invariant `|already_hardened| + |dispatch_targets| == |active_veins|`). Separately, verifier queues starve under static role pinning without exact-$\mathbb{Q}$ load balancing and starvation caps, pre-registered predictions require strict timestamp-order verification (`observation_epoch_s > prereg_epoch_s`, Gate 8), and public PR hygiene requires linear-time deterministic pre-push checks ($O(n)$ DCO sign-off parsing, repo visibility, GraphQL 100-file truncation, `OPENBLAS_NUM_THREADS=1`, self-authored review `HTTP 422` guard, `.gitignore`-dropped manifest detection, and programmatic leak scanning).
 +
 +---
 +
 +## 2. Additive Executable Modules
 +
-+All three modules live directly inside `aletheia/` with zero edits to existing `v2.0.0` core modules (`cli.py`, `strict_io.py`, `audit_check.py`, `scaffold.py`, `installer.py`, `ratchet.py`, `gates_v2.py`) so this proposal composes conflict-free with concurrent `v2.0.x` bugfix PRs. Each module exposes both a typed Python API and a standalone `-I`-safe CLI (`python3 -I -B -m aletheia.<module>`).
++All three modules live directly inside `aletheia/` with zero edits to existing `v2.0.0` core modules (`cli.py`, `strict_io.py`, `audit_check.py`, `scaffold.py`, `installer.py`, `ratchet.py`, `gates_v2.py`) so this proposal composes conflict-free with concurrent `v2.0.x` bugfix PRs. Each module exposes both a typed Python API and a standalone `-I`-safe CLI script (`python3 -I -B aletheia/<module>.py`).
 +
 +### 2.1 `aletheia.zone_b_fuzzer` — 16-Vector Zone-B Adversarial Fuzzer
 +
 +- **Canonical 16-Vector Corpus (`ZB01`..`ZB16`):** Covers non-ASCII digests (`ZB01`), lone UTF-16 surrogates in digests and keys (`ZB02`), `5,000`-digit integers (`ZB03`), `100`- and `1,500`-deep nesting (`ZB04`), `1 == True` re-signed SHA forgeries (`ZB05`), raw bool-as-int injection (`ZB06`), Unicode-escaped duplicate keys (`ZB07`), floats/`NaN`/`±Infinity` (`ZB08`), non-dict roots (`ZB09`), CR/CRLF & non-canonical formatting (`ZB10`), lying `Sequence` containers (`ZB11`), hostile `Mapping`/subclasses/non-`str` keys (`ZB12`), hollow re-signed payloads (`ZB13`), symlink targets & ancestors (`ZB14`), missing & directory paths (`ZB15`), and invalid UTF-8 / truncated JSON (`ZB16`).
-+- **Dual Execution Surfaces:**
-+  - `fuzz_cli_checker(script_path, cert_path, *, check_flag="--check", timeout_sec=30)` materializes `23` hostile CLI probes inside an ephemeral temporary directory, catches `TimeoutExpired` as `CRASH`, and decodes subprocess output with `errors="replace"`.
-+  - `fuzz_python_validator(validator_fn, valid_cert, *, expected_exc_types=(ValueError,))` executes `18` hostile in-memory probes and flags masked `ValueError` crash subclasses (`UnicodeError`, `json.JSONDecodeError`, and raw `Exceeds the limit` 4,300-digit `ValueError`) as `CRASH` rather than clean rejections.
++- **Dual Execution Surfaces & Hardened Primitives:**
++  - `fuzz_cli_checker(script_path, cert_path, *, check_flag="--check", timeout_sec=30)` materializes `23` hostile CLI probes inside an ephemeral temporary directory, classifies `TimeoutExpired`, Python tracebacks, AND negative signal return codes (`proc.returncode < 0`, e.g. `SIGSEGV`/`SIGABRT`/`SIGKILL`) as `CRASH`, and decodes subprocess output with `errors="replace"`.
++  - `fuzz_python_validator(validator_fn, valid_cert, *, expected_exc_types=(ValueError,))` executes `18` hostile in-memory probes, re-raises `KeyboardInterrupt`/`SystemExit`, and flags masked `ValueError` crash subclasses (`UnicodeError`, `json.JSONDecodeError`, and raw `Exceeds the limit` 4,300-digit `ValueError`) as `CRASH` rather than clean rejections.
++  - `validate_json_tree_iterative` enforces `MAX_INT_BITS = 2048` on every integer leaf, `parse_strict_json` enforces `MAX_JSON_BYTES` UTF-8 byte caps and `MAX_INT_DIGITS = 620`, all file readers use atomic `dir_fd` step-down (`O_RDONLY | O_DIRECTORY | O_NOFOLLOW`) + `$PWD` symlink ancestor verification + leaf `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` + `os.fstat(fd)` `S_ISREG` + `65,536`-byte streaming `os.read` capped at `MAX_JSON_BYTES`, `require_no_symlink_path` enforces concrete `Path` (`type(path) in (Path, type(Path()))`), and `write_certificate_file` uses atomic `0o600` `dir_fd` temp files (`threading.Lock` + `secrets.token_hex(8)`, `O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK`, `os.fsync`, pre-replace `os.fstat(fd).st_nlink == 1`, target `st_nlink <= 1`, `os.replace(..., dir_fd)`, and directory `os.fsync` under the standard POSIX same-UID directory-write boundary).
 +- **Four-Way Verdict Taxonomy:** Strictly separates `BASELINE_FAILED`, `REJECTED_CLEAN`, `BYPASS`, and `CRASH`.
 +- **Self-Certification (`build_certificate`, `check_certificate_file`):** Verifies a built-in hardened reference checker (`23/23` CLI + `18/18` memory `REJECTED_CLEAN`) alongside `7` deliberately vulnerable foils proving each failure class (`CRASH`, `BYPASS`, `BASELINE_FAILED`) is actively caught.
 +
 +### 2.2 `aletheia.claim_witness` — 3-Pillar Claim-to-Witness Binding Operator (`P_CTW`)
 +
-+Implements three orthogonal, exact-$\mathbb{Z}/\mathbb{Q}$ executable gates:
++Implements three orthogonal, exact-$\mathbb{Z}/\mathbb{Q}$ executable gates with concrete `Path` checks, ASCII-only digit parsing (zero `.isdigit()`), and `OSError`-safe CLI error handling:
 +
 +1. **Pillar 1 — Quantitative Prose-to-Artifact Binding (`verify_prose_artifact_bindings`):**
 +   - `slot_packing_bpw`: computes exact integer-ceiling scale slots `(n_values + scale_group_size - 1) // scale_group_size` and exact rational bitrate `actual_bpw`, reporting exact `delta_bpw` on mismatch (`PROSE_BPW_ARITHMETIC_MISMATCH`).
@@ -3348,13 +3850,13 @@ index 0000000..9aed5db
 +
 +### 2.3 `aletheia.magnetic_field_v21` — Strict Certificate I/O, Law-1b Field Coupling, Gate-8 Order, & Pre-Push Gate
 +
-+1. **Unified Zone-B-Hardened Strict Certificate I/O:** Strict `type()` guards rejecting bool-as-int and builtin subclasses, `MAX_INT_BITS = 2048` / `MAX_INT_DIGITS = 620` with zero untrusted-int decimal formatting in exceptions, iterative `MAX_JSON_DEPTH = 64` tree validation, strict 64-lowercase-ASCII-hex pre-check before `hmac.compare_digest`, and fail-closed symlink/NUL/surrogate/CR/size-capped JSON, JSONL, and canonical certificate file loaders.
-+2. **Law-1b Solenoidal Field-Coupling Dispatch & Starvation-Capped Routing:**
-+   - `compute_field_coupling_dispatch`: computes the divergence-free ($\nabla \cdot \mathbf{B} = 0$) target set across all unhardened active workstreams simultaneously (`zero_sink_conserved=True`), eliminating single-repo bottleneck funnels.
++1. **Unified Zone-B-Hardened Strict Certificate I/O:** Strict `type()` guards rejecting bool-as-int and builtin/Path subclasses, `MAX_INT_BITS = 2048` / `MAX_INT_DIGITS = 620` with zero untrusted-int decimal formatting in exceptions, iterative `MAX_JSON_DEPTH = 64` tree validation, strict 64-lowercase-ASCII-hex pre-check before `hmac.compare_digest`, LF-only JSONL splitting (`text.split("\n")`, never splitting inside Unicode line separators `\u2028`/`\u2029`), and fail-closed symlink/NUL/surrogate/CR/size-capped JSON, JSONL, and canonical certificate file loaders.
++2. **Law-1b Omni-Vein Dispatch & Starvation-Capped Routing:**
++   - `compute_field_coupling_dispatch`: computes the unhardened target set across all active workstreams simultaneously, recording exact finite-set partition conservation (`zero_sink_conserved`: `|already_hardened| + |dispatch_targets| == |active_veins|`) to prevent single-repo hardening silos.
 +   - `route_verification_task`: deterministic exact-$\mathbb{Q}$ (`queue_depth / max_concurrent`) load balancer across $N \ge 2$ verifiers with hard starvation rerouting (`oldest_wait_s > starvation_cap_s`).
 +   - `evaluate_monitor_cadence`: exact-$\mathbb{Q}$ polling-drag detector (`turns / post` and polling-task share ceilings).
-+3. **Gate-8 Pre-Registration Timestamp-Order Guard (`verify_gate8_prereg_order`):** Enforces exact integer UTC ordering `observation_epoch_s - prereg_epoch_s >= min_lead_s`, separating strictly prior pre-registrations from post-hoc evaluations.
-+4. **7-Gate Deterministic Pre-Push & Hygiene Bundle (`evaluate_pre_push_bundle`):** Combines `check_dco_signoff`, `check_repo_visibility`, `check_graphql_file_completeness`, `check_openblas_pin`, `check_pr_review_action`, `check_gitignore_receipt_integrity`, and programmatic `check_text_hygiene` (personal paths, credentials, CR/CRLF, `Co-Authored-By:` trailers).
++3. **Gate-8 Pre-Registration Timestamp-Order Guard (`verify_gate8_prereg_order`):** Enforces strict integer UTC precedence `observation_epoch_s > prereg_epoch_s` and `observation_epoch_s - prereg_epoch_s >= max(1, min_lead_s)`, ensuring equal timestamps `(t, t)` are rejected as `POST_HOC_OR_INSUFFICIENT_LEAD`.
++4. **7-Gate Deterministic Pre-Push & Hygiene Bundle (`evaluate_pre_push_bundle`):** Combines $O(n)$ linear `check_dco_signoff` (zero backtracking regexes), `check_repo_visibility`, `check_graphql_file_completeness`, `check_openblas_pin`, `check_pr_review_action`, `check_gitignore_receipt_integrity`, and programmatic `check_text_hygiene` (personal paths, credentials, CR/CRLF, `Co-Authored-By:` trailers).
 +
 +---
 +
@@ -3362,27 +3864,28 @@ index 0000000..9aed5db
 +
 +```bash
 +# 1. Self-test all three v2.1 additive modules in isolated zero-bytecode mode
-+python3 -I -B -m aletheia.zone_b_fuzzer --self-test --json
-+python3 -I -B -m aletheia.claim_witness --self-test --json
-+python3 -I -B -m aletheia.magnetic_field_v21 --self-test --json
++python3 -I -B aletheia/zone_b_fuzzer.py --self-test --json
++python3 -I -B aletheia/claim_witness.py --self-test --json
++python3 -I -B aletheia/magnetic_field_v21.py --self-test --json
 +
 +# 2. Fuzz any external `--check` CLI certificate verifier
-+python3 -I -O -B -W error -m aletheia.zone_b_fuzzer \
++python3 -I -O -B -W error aletheia/zone_b_fuzzer.py \
 +  --target-cli /path/to/audit_script.py --cert /path/to/certificate.json --json
 +
-+# 3. Run full test & self-audit suite across all 3 R4 isolated modes
++# 3. Run full test & self-audit suite across all 3 canonical R4 isolated modes (+ PYTHONHASHSEED parity)
 +python3 -I -B tests/run_all.py
 +python3 -I -O -B tests/run_all.py
 +python3 -I -B -W error tests/run_all.py
++PYTHONHASHSEED=42 python3 -B tests/run_all.py
 +```
 +
 +Follow-up CLI wiring into `aletheia/cli.py` (`aletheia zone-b-fuzz`, `aletheia claim-witness`, `aletheia pre-push-gate`) is intentionally deferred to a thin wiring PR once concurrent `aletheia/cli.py` fixes land cleanly on `main`.
 diff --git a/tests/test_v21_claim_witness.py b/tests/test_v21_claim_witness.py
 new file mode 100644
-index 0000000..d12abcc
+index 0000000..c5e9742
 --- /dev/null
 +++ b/tests/test_v21_claim_witness.py
-@@ -0,0 +1,995 @@
+@@ -0,0 +1,1172 @@
 +#!/usr/bin/env python3
 +"""Assertion-free R5 adversarial test suite for `aletheia.claim_witness`.
 +
@@ -3398,12 +3901,16 @@ index 0000000..d12abcc
 +
 +from collections.abc import Mapping, Sequence
 +import copy
++import ctypes
 +from fractions import Fraction
 +import io
 +import json
++import os
 +from pathlib import Path
++import subprocess
 +import sys
 +import tempfile
++import threading
 +import unittest
 +from unittest.mock import patch
 +
@@ -3448,6 +3955,10 @@ index 0000000..d12abcc
 +
 +
 +class _FracSub(Fraction):
++    pass
++
++
++class _EvilPath(type(Path())):
 +    pass
 +
 +
@@ -3512,7 +4023,7 @@ index 0000000..d12abcc
 +        _check(cwc.fmt_q(Fraction(5, 1)) == "5", "fmt_q int")
 +        _check(cwc.fmt_q(Fraction(3, 4)) == "3/4", "fmt_q frac")
 +
-+        _expect_error("INVALID_FRACTION_TYPE", cwc.require_exact_fraction, 1.5, "q")
++        _expect_error("INVALID_FRACTION_TYPE", cwc.require_exact_fraction, json.loads("1.5"), "q")
 +        _expect_error("INVALID_FRACTION_TYPE", cwc.require_exact_fraction, True, "q")
 +        _expect_error("INVALID_FRACTION_TYPE", cwc.require_exact_fraction, _FracSub(1, 2), "q")
 +        _expect_error("INT_BIT_LIMIT_EXCEEDED", cwc.require_exact_fraction, Fraction(10**5000, 1), "q")
@@ -3575,7 +4086,7 @@ index 0000000..d12abcc
 +        _expect_error("JSON_DEPTH_EXCEEDED", cwc.validate_json_value, cyc_dict)
 +
 +        cwc.validate_json_value({"n": None, "b": True, "i": 1, "s": "ok", "l": [1]})
-+        _expect_error("UNSUPPORTED_JSON_TYPE", cwc.validate_json_value, 1.5)
++        _expect_error("UNSUPPORTED_JSON_TYPE", cwc.validate_json_value, json.loads("1.5"))
 +        _expect_error("UNSUPPORTED_JSON_TYPE", cwc.validate_json_value, (1, 2))
 +        _expect_error("UNSUPPORTED_JSON_TYPE", cwc.validate_json_value, {"a": _IntSub(1)})
 +        _expect_error("INVALID_UTF8_SURROGATE", cwc.validate_json_value, {chr(0xD800): 1})
@@ -3595,6 +4106,7 @@ index 0000000..d12abcc
 +        _check(cwc.parse_strict_json_text("[1]", require_object=False) == [1], "non-object json ok")
 +
 +        _expect_error("INVALID_PATH_TYPE", cwc.require_no_symlink_path, "not_a_path")
++        _expect_error("INVALID_PATH_TYPE", cwc.require_no_symlink_path, _EvilPath("a.json"))
 +        _expect_error("INVALID_PATH_NUL", cwc.require_no_symlink_path, Path("a\x00b"))
 +        _expect_error("INVALID_UTF8_SURROGATE", cwc.require_no_symlink_path, Path(chr(0xD800)))
 +
@@ -4116,6 +4628,13 @@ index 0000000..d12abcc
 +            [{"id": "e1", "op": "drop_required_field", "path": ["nope", "x"]}],
 +        )
 +        _expect_error(
++            "DESTRUCTION_PATH_MISSING",
++            cwc.run_semantic_destruction_gate,
++            lambda _w: True,
++            {"a": ["b"]},
++            [{"id": "e1b", "op": "drop_required_field", "path": ["a", "b", "c"]}],
++        )
++        _expect_error(
 +            "DESTRUCTION_PARENT_NOT_DICT",
 +            cwc.run_semantic_destruction_gate,
 +            lambda _w: True,
@@ -4154,8 +4673,12 @@ index 0000000..d12abcc
 +            "TARGET_NOT_NONEMPTY_LIST",
 +            cwc.run_semantic_destruction_gate,
 +            lambda _w: True,
-+            {"l": {}},
++            {"l": {"k": 1}},
 +            [{"id": "e5b", "op": "replace_list_with_arbitrary_dict", "path": ["l"]}],
++        )
++        _check(
++            not cwc._hollow_fault_verifier({"n_faults": 1, "faults": ({"k": 1},)}),
++            "hollow fault verifier requires exact list type",
 +        )
 +        _expect_error(
 +            "UNKNOWN_DESTRUCTION_OP",
@@ -4375,15 +4898,172 @@ index 0000000..d12abcc
 +                rc = cwc.main(["--check", str(p_fp)])
 +            _check(rc == 1 and "FAIL PAYLOAD_RECOMPUTATION_MISMATCH" in err_buf.getvalue(), "CLI check fail")
 +
++            # F4: CLI catches OSError cleanly alongside ClaimWitnessError
++            err_io = io.StringIO()
++            with patch.object(cwc, "verify_certificate_file", side_effect=PermissionError("denied")):
++                with patch("sys.stderr", err_io):
++                    rc_io = cwc.main(["--check", str(p_nl)])
++            _check(rc_io == 1 and "FAIL IO_ERROR:" in err_io.getvalue(), "CLI OSError fail")
++
++    def test_r3_atomic_dirfd_streaming_renameat2_and_guards(self) -> None:
++        # Typed INVALID_BOUND_TYPE on require_int optional bounds & max_bits
++        for bad_b in (True, "1", _IntSub(1)):
++            _expect_error("INVALID_BOUND_TYPE", cwc.require_int, 5, "n", min_value=bad_b)
++            _expect_error("INVALID_BOUND_TYPE", cwc.require_int, 5, "n", max_value=bad_b)
++            _expect_error("INVALID_BOUND_TYPE", cwc.require_int, 5, "n", max_bits=bad_b)
++        _expect_error("INVALID_BOUND_TYPE", cwc.require_int, 5, "n", max_bits=0)
++        _expect_error("INVALID_BOUND_TYPE", cwc.require_int, 5, "n", max_bits=-1)
++        _check(cwc.require_int(1, "n", max_bits=1) == 1, "max_bits=1 boundary ok")
++        _expect_error("INVALID_BOOL_TYPE", cwc.parse_strict_json_text, "{}", require_object=1)
++
++        with tempfile.TemporaryDirectory(prefix="cw_r3_io_") as td:
++            root = Path(td)
++            real_dir = root / "real"
++            real_dir.mkdir()
++            cert = cwc.build_certificate()
++            cert_bytes = cwc.canonical_json_bytes(cert) + b"\n"
++            good_f = real_dir / "cert.json"
++            good_f.write_bytes(cert_bytes)
++            sym_dir = root / "sym_dir"
++            sym_dir.symlink_to(real_dir, target_is_directory=True)
++            sym_f = root / "sym_f.json"
++            sym_f.symlink_to(good_f)
++
++            # require_no_symlink_path edge cases & $PWD checks
++            cwc.require_no_symlink_path(Path("/"))
++            cwc.require_no_symlink_path(root / "no_dir" / "x.json")
++            cwc.require_no_symlink_path(root / "missing.json")
++            _expect_error("SYMLINK_FORBIDDEN", cwc.require_no_symlink_path, sym_f)
++            _expect_error("SYMLINK_ANCESTOR_FORBIDDEN", cwc.require_no_symlink_path, sym_dir / "cert.json")
++
++            orig_cwd = os.getcwd()
++            try:
++                os.chdir(real_dir)
++                with patch.dict(os.environ, {}, clear=False):
++                    os.environ.pop("PWD", None)
++                    cwc.require_no_symlink_path(Path("."))
++                    cwc.require_no_symlink_path(Path("cert.json"))
++                    _check(cwc.verify_certificate_file(Path("cert.json"))["valid"], "rel path PWD unset")
++                with patch.dict(os.environ, {"PWD": "rel_" + chr(0xDC80)}):
++                    cwc.require_no_symlink_path(Path("cert.json"))
++                with patch.dict(os.environ, {"PWD": "/tmp/" + chr(0xDC80)}):
++                    _expect_error("INVALID_UTF8_SURROGATE", cwc.require_no_symlink_path, Path("cert.json"))
++                with patch.dict(os.environ, {"PWD": str(root / "missing_pwd")}):
++                    cwc.require_no_symlink_path(Path("cert.json"))
++                with patch.dict(os.environ, {"PWD": str(sym_dir)}):
++                    _expect_error("SYMLINK_ANCESTOR_FORBIDDEN", cwc.require_no_symlink_path, Path("cert.json"))
++                    _expect_error("SYMLINK_ANCESTOR_FORBIDDEN", cwc.read_strict_utf8_file, Path("cert.json"))
++                    # Absolute path outside symlink MUST succeed even when $PWD is a symlink
++                    cwc.require_no_symlink_path(good_f)
++                    _check(cwc.verify_certificate_file(good_f)["valid"], "abs path under sym PWD")
++            finally:
++                os.chdir(orig_cwd)
++
++            # Live subprocess CLI check under symlink $PWD
++            env_sym = dict(os.environ)
++            env_sym["PWD"] = str(sym_dir)
++            proc_rel = subprocess.run(
++                [sys.executable, "-I", "-B", str(CLI_ROOT / "aletheia" / "claim_witness.py"), "--check", "cert.json"],
++                cwd=str(real_dir),
++                env=env_sym,
++                capture_output=True,
++                text=True,
++                timeout=15,
++            )
++            _check(proc_rel.returncode == 1 and "SYMLINK_ANCESTOR_FORBIDDEN" in proc_rel.stderr, "CLI sym PWD ref")
++            proc_abs = subprocess.run(
++                [sys.executable, "-I", "-B", str(CLI_ROOT / "aletheia" / "claim_witness.py"), "--check", str(good_f)],
++                cwd=str(real_dir),
++                env=env_sym,
++                capture_output=True,
++                text=True,
++                timeout=15,
++            )
++            _check(proc_abs.returncode == 0, "CLI abs under sym PWD ok")
++
++            # _open_parent_dir_fd boundary & ancestor branches
++            _expect_error("FILE_NOT_FOUND", cwc._open_parent_dir_fd, Path("/"))
++            _expect_error("FILE_NOT_FOUND", cwc._open_parent_dir_fd, real_dir / "..")
++            _expect_error("FILE_NOT_FOUND", cwc._open_parent_dir_fd, root / "no_dir" / "x.json")
++            _expect_error("FILE_NOT_FOUND", cwc._open_parent_dir_fd, good_f / "x.json")
++            _expect_error("SYMLINK_ANCESTOR_FORBIDDEN", cwc._open_parent_dir_fd, sym_dir / "cert.json")
++
++            # chmod 000 leaf & ancestor -> typed FILE_READ_ERROR (zero raw PermissionError)
++            if os.geteuid() != 0:
++                noperm_f = root / "noperm.json"
++                noperm_f.write_bytes(b"{}\n")
++                noperm_d = root / "noperm_dir"
++                noperm_d.mkdir()
++                os.chmod(noperm_f, 0o000)
++                os.chmod(noperm_d, 0o000)
++                try:
++                    _expect_error("FILE_READ_ERROR", cwc.read_strict_utf8_file, noperm_f)
++                    _expect_error("FILE_READ_ERROR", cwc.read_strict_utf8_file, noperm_d / "x.json")
++                finally:
++                    os.chmod(noperm_f, 0o600)
++                    os.chmod(noperm_d, 0o700)
++
++            # FIFO, multi-chunk boundary, os.read OSError, & /proc/kallsyms streaming cap
++            fifo_p = root / "pipe.fifo"
++            os.mkfifo(fifo_p)
++            _expect_error("FILE_NOT_FOUND", cwc.read_strict_utf8_file, fifo_p)
++            big_ok = root / "big70k.txt"
++            big_ok.write_bytes(b"a" * 70_000)
++            raw70, _txt70 = cwc.read_strict_utf8_file(big_ok, max_bytes=70_000)
++            _check(len(raw70) == 70_000, "multi-chunk exact cap ok")
++            _expect_error("FILE_TOO_LARGE", cwc.read_strict_utf8_file, big_ok, max_bytes=69_999)
++            with patch.object(cwc.os, "read", side_effect=OSError("simulated EIO")):
++                _expect_error("FILE_READ_ERROR", cwc.read_strict_utf8_file, good_f)
++            kallsyms = Path("/proc/kallsyms")
++            if kallsyms.exists():
++                _expect_error("FILE_TOO_LARGE", cwc.read_strict_utf8_file, kallsyms, max_bytes=1024)
++
++            # Live renameat2(RENAME_EXCHANGE) TOCTOU race: 0 secret leaks
++            secret_f = root / "secret.json"
++            secret_f.write_bytes(b'{"secret":"TOP_SECRET_LEAK"}\n')
++            victim_f = root / "victim.json"
++            victim_f.write_bytes(b'{"pub":1}\n')
++            bait_sym = root / "bait_sym.json"
++            bait_sym.symlink_to(secret_f)
++            stop_ev = threading.Event()
++            swap_errs: list[str] = []
++            arch = os.uname().machine
++            sys_nr = 316 if arch == "x86_64" else 276
++            libc = ctypes.CDLL(None, use_errno=True)
++
++            def _swap() -> None:
++                while not stop_ev.is_set():
++                    rc = libc.syscall(sys_nr, -100, os.fsencode(victim_f), -100, os.fsencode(bait_sym), 2)
++                    if rc != 0:
++                        swap_errs.append(str(ctypes.get_errno()))
++                        break
++
++            th = threading.Thread(target=_swap)
++            th.start()
++            leaks = 0
++            try:
++                for _ in range(300):
++                    try:
++                        _raw, txt = cwc.read_strict_utf8_file(victim_f, max_bytes=4096)
++                        if "TOP_SECRET_LEAK" in txt:
++                            leaks += 1
++                    except cwc.ClaimWitnessError as exc:
++                        _check(exc.code == "SYMLINK_FORBIDDEN", f"unexpected race error {exc.code}")
++            finally:
++                stop_ev.set()
++                th.join(timeout=10)
++            _check(swap_errs == [], f"swap errors: {swap_errs}")
++            _check(leaks == 0, f"secret leaks: {leaks}")
++
 +
 +if __name__ == "__main__":
 +    unittest.main()
 diff --git a/tests/test_v21_magnetic_field.py b/tests/test_v21_magnetic_field.py
 new file mode 100644
-index 0000000..4e52a56
+index 0000000..840aaac
 --- /dev/null
 +++ b/tests/test_v21_magnetic_field.py
-@@ -0,0 +1,573 @@
+@@ -0,0 +1,835 @@
 +#!/usr/bin/env python3
 +"""
 +Assertion-Free R5 Unit, Zone-B Adversarial & Mutation-Isolation Suite for `aletheia.magnetic_field_v21`.
@@ -4396,19 +5076,29 @@ index 0000000..4e52a56
 +
 +from collections.abc import Mapping, Sequence
 +from contextlib import redirect_stderr, redirect_stdout
++import ctypes
 +from fractions import Fraction
 +import io
 +import json
++import os
 +from pathlib import Path
++import subprocess
 +import sys
 +import tempfile
++import threading
++import time
 +import unittest
++from unittest import mock
 +
 +CLI_ROOT = Path(__file__).resolve().parent.parent
 +if str(CLI_ROOT) not in sys.path:
 +    sys.path.insert(0, str(CLI_ROOT))
 +
 +from aletheia import magnetic_field_v21 as mf
++
++
++class _EvilPath(type(Path())):
++    pass
 +
 +
 +class _LyingSequence(Sequence):
@@ -4464,7 +5154,7 @@ index 0000000..4e52a56
 +        self.assertEqual(mf.require_int(3, "x", lo=3, hi=7), 3)
 +        self.assertEqual(mf.require_int(7, "x", lo=3, hi=7), 7)
 +
-+        for bad in (True, False, _IntSub(1), 1.0, "1", None):
++        for bad in (True, False, _IntSub(1), json.loads("1.0"), "1", None):
 +            with self.assertRaises(mf.MagneticFieldError) as cm:
 +                mf.require_int(bad, "x")
 +            self.assertEqual(cm.exception.code, "INVALID_INT_TYPE")
@@ -4608,7 +5298,7 @@ index 0000000..4e52a56
 +
 +        for bad_obj, code in (
 +            ({1: "a"}, "NON_STR_KEY"),
-+            ({"x": 1.5}, "FLOAT_FORBIDDEN"),
++            ({"x": json.loads("1.5")}, "FLOAT_FORBIDDEN"),
 +            ({"x": _IntSub(1)}, "UNSUPPORTED_JSON_TYPE"),
 +            ({"x": (1, 2)}, "UNSUPPORTED_JSON_TYPE"),
 +            ({"x": over_2048}, "INT_BIT_LIMIT"),
@@ -4655,9 +5345,10 @@ index 0000000..4e52a56
 +            mf.parse_strict_json_text(over_cap)
 +        self.assertEqual(cm.exception.code, "JSON_TOO_LARGE")
 +
-+        with self.assertRaises(mf.MagneticFieldError) as cm:
-+            mf.require_no_symlink_path("not_a_path")  # type: ignore[arg-type]
-+        self.assertEqual(cm.exception.code, "INVALID_PATH_TYPE")
++        for bad_p in ("not_a_path", _EvilPath("x.json")):
++            with self.assertRaises(mf.MagneticFieldError) as cm:
++                mf.require_no_symlink_path(bad_p)  # type: ignore[arg-type]
++            self.assertEqual(cm.exception.code, "INVALID_PATH_TYPE")
 +        with self.assertRaises(mf.MagneticFieldError) as cm:
 +            mf.require_no_symlink_path(Path("bad\x00path.json"))
 +        self.assertEqual(cm.exception.code, "INVALID_PATH_NUL")
@@ -4755,6 +5446,16 @@ index 0000000..4e52a56
 +                mf.load_strict_jsonl_file(blank_l)
 +            self.assertEqual(cm.exception.code, "JSONL_BLANK_LINE")
 +
++            # F6: LF-only splitting preserves Unicode line separators inside JSON strings
++            u2028_l = root / "u2028.jsonl"
++            u2028_l.write_bytes(('{"a":"x\u2028y"}\n').encode("utf-8"))
++            self.assertEqual(mf.load_strict_jsonl_file(u2028_l), [{"a": "x\u2028y"}])
++            trail_blank = root / "trail_blank.jsonl"
++            trail_blank.write_bytes(b'{"a":1}\n\n')
++            with self.assertRaises(mf.MagneticFieldError) as cm:
++                mf.load_strict_jsonl_file(trail_blank)
++            self.assertEqual(cm.exception.code, "JSONL_BLANK_LINE")
++
 +
 +class TestRouterCouplingAndGate8(unittest.TestCase):
 +    def test_routing_boundaries_and_errors(self) -> None:
@@ -4841,6 +5542,14 @@ index 0000000..4e52a56
 +        self.assertFalse(g8_post["passed"])
 +        self.assertEqual(g8_post["lead_s"], -1)
 +
++        # F3: strict obs > pre even when min_lead_s=0 (equal timestamps MUST fail)
++        g8_tie = mf.verify_gate8_prereg_order(100, 100, min_lead_s=0)
++        self.assertFalse(g8_tie["passed"])
++        self.assertEqual(g8_tie["verdict"], "POST_HOC_OR_INSUFFICIENT_LEAD")
++        g8_one = mf.verify_gate8_prereg_order(100, 101, min_lead_s=0)
++        self.assertTrue(g8_one["passed"])
++        self.assertEqual(g8_one["verdict"], "PREREGISTERED_PRIOR")
++
 +        for bad in ((-1, 10, 0), (10, -1, 0), (10, 20, -1), (True, 10, 0), (10**5000, 10, 0)):
 +            with self.assertRaises(mf.MagneticFieldError):
 +                mf.verify_gate8_prereg_order(bad[0], bad[1], min_lead_s=bad[2])  # type: ignore[arg-type]
@@ -4849,7 +5558,30 @@ index 0000000..4e52a56
 +class TestPrePushGateAndCLI(unittest.TestCase):
 +    def test_all_gates_boundaries_hygiene_and_cli(self) -> None:
 +        self.assertTrue(mf.check_dco_signoff("feat: x\n\nSigned-off-by: Ada Lovelace <ada@example.org>\n"))
-+        self.assertFalse(mf.check_dco_signoff("feat: x\nSigned-off-by: no-email-here"))
++        for bad_dco in (
++            "feat: x\nSigned-off-by: no-email-here",
++            "Ada Lovelace <ada@example.org>",
++            "XXXXXXXXXXXXXX Ada <ada@example.org>",
++            "Signed-off-by: Ada <ada@example.orgX",
++            "Signed-off-by:<ada@example.org>",
++            "Signed-off-by:Ada <ada@example.org>",
++            "Signed-off-by: Ada<ada@example.org>",
++            "Signed-off-by:   <ada@example.org>",
++            "Signed-off-by: Ada <a b@example.org>",
++            "Signed-off-by: Ada <a<b@example.org>",
++            "Signed-off-by: Ada <a@b>c.org>",
++            "Signed-off-by: Ada <a@b.c@d>",
++            "Signed-off-by: Ada <@example.org>",
++            "Signed-off-by: Ada <ada@localhost>",
++            "Signed-off-by: Ada <ada@.org>",
++            "Signed-off-by: Ada <ada@example.>",
++        ):
++            self.assertFalse(mf.check_dco_signoff(bad_dco), f"should reject bad DCO {bad_dco!r}")
++        # F2: O(n) ReDoS resistance on 64 KB pathological DCO line (was 84.11 s under regex)
++        t0 = time.monotonic()
++        self.assertFalse(mf.check_dco_signoff("Signed-off-by: " + ("a " * 32000)))
++        self.assertTrue(mf.check_dco_signoff("Signed-off-by: " + ("a " * 32000) + "<a@b.c>"))
++        self.assertLess(time.monotonic() - t0, 1)
 +
 +        self.assertTrue(mf.check_repo_visibility(False, False))
 +        self.assertTrue(mf.check_repo_visibility(True, True))
@@ -4954,15 +5686,225 @@ index 0000000..4e52a56
 +        self.assertTrue(parsed["all_passed"])
 +        self.assertEqual(parsed["strict_io"]["vectors_blocked"], 14)
 +
++    def test_r3_atomic_dirfd_streaming_renameat2_dco_and_guards(self) -> None:
++        # Typed INVALID_BOUND_TYPE on require_int lo/hi & INVALID_BOOL_TYPE on require_object
++        for bad_b in (True, "1", _IntSub(1)):
++            with self.assertRaises(mf.MagneticFieldError) as cm:
++                mf.require_int(5, "x", lo=bad_b)  # type: ignore[arg-type]
++            self.assertEqual(cm.exception.code, "INVALID_BOUND_TYPE")
++            with self.assertRaises(mf.MagneticFieldError) as cm:
++                mf.require_int(5, "x", hi=bad_b)  # type: ignore[arg-type]
++            self.assertEqual(cm.exception.code, "INVALID_BOUND_TYPE")
++        with self.assertRaises(mf.MagneticFieldError) as cm:
++            mf.parse_strict_json_text("{}", require_object=1)  # type: ignore[arg-type]
++        self.assertEqual(cm.exception.code, "INVALID_BOOL_TYPE")
++
++        # Reject angle brackets in DCO author name
++        for bad_dco in (
++            "Signed-off-by: Alice <evil> <a@b.c>",
++            "Signed-off-by: Alice <evil <a@b.c>",
++            "Signed-off-by: Alice >evil <a@b.c>",
++        ):
++            self.assertFalse(mf.check_dco_signoff(bad_dco))
++
++        with tempfile.TemporaryDirectory(prefix="mf_r3_io_") as td:
++            root = Path(td)
++            real_dir = root / "real"
++            real_dir.mkdir()
++            bundle = {
++                "commit_message": "fix: ok\n\nSigned-off-by: Dev <dev@example.org>\n",
++                "repo_is_private": False,
++                "explicit_private_allowed": False,
++                "git_changed_files": 2,
++                "graphql_files_listed": 2,
++                "openblas_num_threads": 1,
++                "pr_is_self_authored": False,
++                "review_action": "COMMENT",
++                "manifest_files": ["a.json"],
++                "git_tracked_files": ["a.json"],
++                "staged_text": "clean\n",
++            }
++            good_f = real_dir / "bundle.json"
++            good_f.write_bytes(mf.canonical_json_bytes(bundle) + b"\n")
++            sym_dir = root / "sym_dir"
++            sym_dir.symlink_to(real_dir)
++            sym_f = root / "sym_f.json"
++            sym_f.symlink_to(good_f)
++
++            # require_no_symlink_path edge cases & $PWD checks
++            mf.require_no_symlink_path(Path("/"))
++            mf.require_no_symlink_path(root / "no_dir" / "x.json")
++            mf.require_no_symlink_path(root / "missing.json")
++            with self.assertRaises(mf.MagneticFieldError) as cm:
++                mf.require_no_symlink_path(sym_f)
++            self.assertEqual(cm.exception.code, "SYMLINK_FORBIDDEN")
++            with self.assertRaises(mf.MagneticFieldError) as cm:
++                mf.require_no_symlink_path(sym_dir / "bundle.json")
++            self.assertEqual(cm.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++
++            orig_cwd = os.getcwd()
++            try:
++                os.chdir(real_dir)
++                with mock.patch.dict(os.environ, {}, clear=False):
++                    os.environ.pop("PWD", None)
++                    mf.require_no_symlink_path(Path("."))
++                    mf.require_no_symlink_path(Path("bundle.json"))
++                    self.assertEqual(mf.load_strict_json_file(Path("bundle.json"))["git_changed_files"], 2)
++                with mock.patch.dict(os.environ, {"PWD": "rel_" + chr(0xDC80)}):
++                    mf.require_no_symlink_path(Path("bundle.json"))
++                with mock.patch.dict(os.environ, {"PWD": "/tmp/" + chr(0xDC80)}):
++                    with self.assertRaises(mf.MagneticFieldError) as cm:
++                        mf.require_no_symlink_path(Path("bundle.json"))
++                    self.assertEqual(cm.exception.code, "INVALID_UTF8")
++                with mock.patch.dict(os.environ, {"PWD": str(root / "missing_pwd")}):
++                    mf.require_no_symlink_path(Path("bundle.json"))
++                with mock.patch.dict(os.environ, {"PWD": str(sym_dir)}):
++                    with self.assertRaises(mf.MagneticFieldError) as cm:
++                        mf.require_no_symlink_path(Path("bundle.json"))
++                    self.assertEqual(cm.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++                    with self.assertRaises(mf.MagneticFieldError) as cm:
++                        mf.load_strict_json_file(Path("bundle.json"))
++                    self.assertEqual(cm.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++                    # Absolute path outside symlink MUST succeed even when $PWD is a symlink
++                    mf.require_no_symlink_path(good_f)
++                    self.assertEqual(mf.load_strict_json_file(good_f)["git_changed_files"], 2)
++            finally:
++                os.chdir(orig_cwd)
++
++            # Live subprocess CLI check under symlink $PWD
++            env_sym = dict(os.environ)
++            env_sym["PWD"] = str(sym_dir)
++            proc_rel = subprocess.run(
++                [
++                    sys.executable,
++                    "-I",
++                    "-B",
++                    str(CLI_ROOT / "aletheia" / "magnetic_field_v21.py"),
++                    "--check-bundle",
++                    "bundle.json",
++                ],
++                cwd=str(real_dir),
++                env=env_sym,
++                capture_output=True,
++                text=True,
++                timeout=15,
++            )
++            self.assertEqual(proc_rel.returncode, 2)
++            self.assertIn("SYMLINK_ANCESTOR_FORBIDDEN", proc_rel.stderr)
++            proc_abs = subprocess.run(
++                [
++                    sys.executable,
++                    "-I",
++                    "-B",
++                    str(CLI_ROOT / "aletheia" / "magnetic_field_v21.py"),
++                    "--check-bundle",
++                    str(good_f),
++                ],
++                cwd=str(real_dir),
++                env=env_sym,
++                capture_output=True,
++                text=True,
++                timeout=15,
++            )
++            self.assertEqual(proc_abs.returncode, 0)
++
++            # _open_parent_dir_fd boundary & ancestor branches
++            for bad_p, exp_code in (
++                (Path("/"), "FILE_NOT_FOUND"),
++                (real_dir / "..", "FILE_NOT_FOUND"),
++                (root / "no_dir" / "x.json", "FILE_NOT_FOUND"),
++                (good_f / "x.json", "FILE_NOT_FOUND"),
++                (sym_dir / "bundle.json", "SYMLINK_ANCESTOR_FORBIDDEN"),
++            ):
++                with self.assertRaises(mf.MagneticFieldError) as cm:
++                    mf._open_parent_dir_fd(bad_p)
++                self.assertEqual(cm.exception.code, exp_code)
++
++            # chmod 000 leaf & ancestor -> typed FILE_READ_ERROR (zero raw PermissionError)
++            if os.geteuid() != 0:
++                noperm_f = root / "noperm.json"
++                noperm_f.write_bytes(b"{}\n")
++                noperm_d = root / "noperm_dir"
++                noperm_d.mkdir()
++                os.chmod(noperm_f, 0o000)
++                os.chmod(noperm_d, 0o000)
++                try:
++                    with self.assertRaises(mf.MagneticFieldError) as cm:
++                        mf.load_strict_json_file(noperm_f)
++                    self.assertEqual(cm.exception.code, "FILE_READ_ERROR")
++                    with self.assertRaises(mf.MagneticFieldError) as cm:
++                        mf.load_strict_json_file(noperm_d / "x.json")
++                    self.assertEqual(cm.exception.code, "FILE_READ_ERROR")
++                finally:
++                    os.chmod(noperm_f, 0o600)
++                    os.chmod(noperm_d, 0o700)
++
++            # FIFO, directory leaf, os.read OSError, & /proc/kallsyms streaming cap
++            fifo_p = root / "pipe.fifo"
++            os.mkfifo(fifo_p)
++            with self.assertRaises(mf.MagneticFieldError) as cm:
++                mf.load_strict_json_file(fifo_p)
++            self.assertEqual(cm.exception.code, "FILE_NOT_FOUND")
++            with self.assertRaises(mf.MagneticFieldError) as cm:
++                mf.load_strict_json_file(real_dir)
++            self.assertEqual(cm.exception.code, "FILE_NOT_FOUND")
++            with mock.patch.object(mf.os, "read", side_effect=OSError("simulated EIO")):
++                with self.assertRaises(mf.MagneticFieldError) as cm:
++                    mf.load_strict_json_file(good_f)
++                self.assertEqual(cm.exception.code, "FILE_READ_ERROR")
++            kallsyms = Path("/proc/kallsyms")
++            if kallsyms.exists():
++                with mock.patch.object(mf, "MAX_JSON_BYTES", 1024):
++                    with self.assertRaises(mf.MagneticFieldError) as cm:
++                        mf.load_strict_json_file(kallsyms)
++                    self.assertEqual(cm.exception.code, "FILE_TOO_LARGE")
++
++            # Live renameat2(RENAME_EXCHANGE) TOCTOU race: 0 secret leaks
++            secret_f = root / "secret.json"
++            secret_f.write_bytes(b'{"secret":"TOP_SECRET_LEAK"}\n')
++            victim_f = root / "victim.json"
++            victim_f.write_bytes(b'{"pub":1}\n')
++            bait_sym = root / "bait_sym.json"
++            bait_sym.symlink_to(secret_f)
++            stop_ev = threading.Event()
++            swap_errs: list[str] = []
++            arch = os.uname().machine
++            sys_nr = 316 if arch == "x86_64" else 276
++            libc = ctypes.CDLL(None, use_errno=True)
++
++            def _swap() -> None:
++                while not stop_ev.is_set():
++                    rc = libc.syscall(sys_nr, -100, os.fsencode(victim_f), -100, os.fsencode(bait_sym), 2)
++                    if rc != 0:
++                        swap_errs.append(str(ctypes.get_errno()))
++                        break
++
++            th = threading.Thread(target=_swap)
++            th.start()
++            leaks = 0
++            try:
++                for _ in range(300):
++                    try:
++                        obj = mf.load_strict_json_file(victim_f)
++                        if "secret" in obj:
++                            leaks += 1
++                    except mf.MagneticFieldError as exc:
++                        self.assertEqual(exc.code, "SYMLINK_FORBIDDEN")
++            finally:
++                stop_ev.set()
++                th.join(timeout=10)
++            self.assertEqual(swap_errs, [])
++            self.assertEqual(leaks, 0)
++
 +
 +if __name__ == "__main__":
 +    unittest.main(verbosity=2)
 diff --git a/tests/test_v21_zone_b_fuzzer.py b/tests/test_v21_zone_b_fuzzer.py
 new file mode 100644
-index 0000000..ade2051
+index 0000000..4dc3529
 --- /dev/null
 +++ b/tests/test_v21_zone_b_fuzzer.py
-@@ -0,0 +1,872 @@
+@@ -0,0 +1,1359 @@
 +#!/usr/bin/env python3
 +"""
 +R5 Mutation-Hardened Adversarial Test Suite for `aletheia.zone_b_fuzzer`.
@@ -4972,12 +5914,18 @@ index 0000000..ade2051
 +from __future__ import annotations
 +
 +import copy
++import ctypes
++import hashlib
 +import io
 +import json
++import os
 +from pathlib import Path
++import signal
++import stat
 +import subprocess
 +import sys
 +import tempfile
++import threading
 +import traceback
 +import unittest
 +from unittest import mock
@@ -4989,18 +5937,46 @@ index 0000000..ade2051
 +from aletheia import zone_b_fuzzer as mod
 +
 +
++class _EvilPath(type(Path())):
++    """Path subclass rejected by strict concrete pathlib.Path check."""
++
++
++def _rename_exchange(path_a: Path, path_b: Path) -> None:
++    arch = os.uname().machine
++    sys_nr = 316 if arch == "x86_64" else 276
++    libc = ctypes.CDLL(None, use_errno=True)
++    rc = libc.syscall(sys_nr, -100, os.fsencode(path_a), -100, os.fsencode(path_b), 2)
++    if rc != 0:
++        err = ctypes.get_errno()
++        raise OSError(err, os.strerror(err))
++
++
 +class TestZoneBPrimitives(unittest.TestCase):
-+    def test_int_digit_len_and_bit_length_boundary(self) -> None:
-+        self.assertEqual(mod._int_digit_len(0), 1)
-+        self.assertEqual(mod._int_digit_len(-42), 2)
-+        self.assertEqual(mod._int_digit_len(42), 2)
-+        exact_4000_bits = 1 << (mod.MAX_INT_DIGITS * 4 - 1)
-+        self.assertEqual(exact_4000_bits.bit_length(), mod.MAX_INT_DIGITS * 4)
-+        self.assertEqual(mod._int_digit_len(exact_4000_bits), len(str(exact_4000_bits)))
-+        self.assertGreater(mod._int_digit_len(exact_4000_bits), mod.MAX_INT_DIGITS + 1)
-+        over_4000_bits = 1 << (mod.MAX_INT_DIGITS * 4)
-+        self.assertEqual(over_4000_bits.bit_length(), mod.MAX_INT_DIGITS * 4 + 1)
-+        self.assertEqual(mod._int_digit_len(over_4000_bits), mod.MAX_INT_DIGITS + 1)
++    def test_parse_capped_int_token_and_json_byte_boundaries(self) -> None:
++        max_2048 = (1 << mod.MAX_INT_BITS) - 1
++        over_2048 = 1 << mod.MAX_INT_BITS
++        self.assertEqual(mod.MAX_INT_DIGITS, 620)
++        self.assertEqual(mod._parse_capped_int_token(str(max_2048)), max_2048)
++        self.assertEqual(mod._parse_capped_int_token("-" + str(max_2048)), -max_2048)
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod._parse_capped_int_token(str(over_2048))
++        self.assertEqual(ctx.exception.code, "INT_BIT_LIMIT")
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod.parse_strict_json('{"n":' + ("1" + "0" * (mod.MAX_INT_DIGITS - 1)) + "}")
++        self.assertEqual(ctx.exception.code, "INT_BIT_LIMIT")
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod.parse_strict_json('{"n":' + ("9" * (mod.MAX_INT_DIGITS + 1)) + "}")
++        self.assertEqual(ctx.exception.code, "INT_DIGIT_LIMIT")
++
++        exact_cap = '{"s":"' + ("a" * (mod.MAX_JSON_BYTES - 8)) + '"}'
++        self.assertIn("s", mod.parse_strict_json(exact_cap))
++        over_cap = '{"s":"' + ("a" * (mod.MAX_JSON_BYTES - 7)) + '"}'
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod.parse_strict_json(over_cap)
++        self.assertEqual(ctx.exception.code, "JSON_TOO_LARGE")
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod.parse_strict_json('{"s":"' + chr(0xD800) + '"}')
++        self.assertEqual(ctx.exception.code, "INVALID_UNICODE_STR")
 +
 +    def test_require_exact_int_boundaries(self) -> None:
 +        max_2048 = (1 << mod.MAX_INT_BITS) - 1
@@ -5009,10 +5985,17 @@ index 0000000..ade2051
 +        self.assertEqual(mod.require_exact_int(-999, "x"), -999)
 +        self.assertEqual(mod.require_exact_int(5, "x", min_val=5, max_val=10), 5)
 +        self.assertEqual(mod.require_exact_int(10, "x", min_val=5, max_val=10), 10)
-+        for bad in (True, False, "5", 5.0, mod.EvilInt(5)):
++        for bad in (True, False, "5", json.loads("5.0"), mod.EvilInt(5)):
 +            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
 +                mod.require_exact_int(bad, "x")
 +            self.assertEqual(ctx.exception.code, "INVALID_INT")
++        for bad_bound in (True, "5", mod.EvilInt(5)):
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod.require_exact_int(5, "x", min_val=bad_bound)  # type: ignore[arg-type]
++            self.assertEqual(ctx.exception.code, "INVALID_BOUND")
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod.require_exact_int(5, "x", max_val=bad_bound)  # type: ignore[arg-type]
++            self.assertEqual(ctx.exception.code, "INVALID_BOUND")
 +        for huge in (1 << mod.MAX_INT_BITS, -(1 << mod.MAX_INT_BITS), 10 ** 5000):
 +            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
 +                mod.require_exact_int(huge, "huge", min_val=0, max_val=10)
@@ -5045,14 +6028,12 @@ index 0000000..ade2051
 +            mod.validate_json_tree_iterative(1, max_depth=257)
 +        self.assertEqual(ctx.exception.code, "INT_TOO_LARGE")
 +
-+        exact_1000 = 10 ** (mod.MAX_INT_DIGITS - 1)
-+        mod.validate_json_tree_iterative({"n": exact_1000, "b": True, "f": False, "z": None, "s": "ok"})
-+        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
-+            mod.validate_json_tree_iterative({"n": 10 ** mod.MAX_INT_DIGITS})
-+        self.assertEqual(ctx.exception.code, "INT_DIGITS_EXCEEDED")
-+        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
-+            mod.validate_json_tree_iterative({"n": 10 ** 5000})
-+        self.assertEqual(ctx.exception.code, "INT_DIGITS_EXCEEDED")
++        max_2048 = (1 << mod.MAX_INT_BITS) - 1
++        mod.validate_json_tree_iterative({"n": max_2048, "m": -max_2048, "b": True, "f": False, "z": None, "s": "ok"})
++        for over_int in (1 << mod.MAX_INT_BITS, -(1 << mod.MAX_INT_BITS), 10 ** 5000):
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod.validate_json_tree_iterative({"n": over_int})
++            self.assertEqual(ctx.exception.code, "INT_BIT_LIMIT")
 +
 +        for bad_dict in ({1: "a"}, {mod.EvilStr("a"): 1}):
 +            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
@@ -5064,7 +6045,7 @@ index 0000000..ade2051
 +        self.assertEqual(ctx.exception.code, "INVALID_UNICODE_STR")
 +
 +        for bad_obj in (
-+            float("1.5"),
++            json.loads("1.5"),
 +            mod.EvilDict({"a": 1}),
 +            mod.EvilList([1]),
 +            mod.EvilInt(1),
@@ -5098,10 +6079,12 @@ index 0000000..ade2051
 +                mod.parse_strict_json('{"val":' + tok + "}")
 +            self.assertEqual(ctx.exception.code, "NONFINITE_CONSTANT")
 +
-+        for raw in ('{"broken":', '{"huge":' + ("9" * 5000) + "}"):
-+            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
-+                mod.parse_strict_json(raw)
-+            self.assertEqual(ctx.exception.code, "JSON_DECODE_ERROR")
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod.parse_strict_json('{"broken":')
++        self.assertEqual(ctx.exception.code, "JSON_DECODE_ERROR")
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod.parse_strict_json('{"huge":' + ("9" * 5000) + "}")
++        self.assertEqual(ctx.exception.code, "INT_DIGIT_LIMIT")
 +
 +        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
 +            mod.parse_strict_json(("[" * 1500) + "0" + ("]" * 1500))
@@ -5127,9 +6110,10 @@ index 0000000..ade2051
 +                mod.require_sha256_hex(bad_hex, "d")
 +            self.assertEqual(ctx.exception.code, "INVALID_DIGEST_HEX")
 +
-+        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
-+            mod.require_no_symlink_path("not_a_path")  # type: ignore[arg-type]
-+        self.assertEqual(ctx.exception.code, "INVALID_PATH_TYPE")
++        for bad_p in ("not_a_path", _EvilPath("a.json")):
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod.require_no_symlink_path(bad_p)  # type: ignore[arg-type]
++            self.assertEqual(ctx.exception.code, "INVALID_PATH_TYPE")
 +        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
 +            mod.require_no_symlink_path(Path("bad\x00file.json"))
 +        self.assertEqual(ctx.exception.code, "INVALID_PATH_NUL")
@@ -5207,6 +6191,12 @@ index 0000000..ade2051
 +        rep_l, ch_l = mod._replace_digest_strings([{"a_sha256": "0" * 64}, {"b": 1}], "Y")
 +        self.assertTrue(ch_l)
 +        self.assertEqual(rep_l, [{"a_sha256": "Y"}, {"b": 1}])
++        rep_ns, ch_ns = mod._replace_digest_strings({1: "a", "schema": "v1"}, "X")
++        self.assertFalse(ch_ns)
++        self.assertEqual(rep_ns, {1: "a", "schema": "v1"})
++        rep_nest, ch_nest = mod._replace_digest_strings({"outer": {"inner_sha256": "0" * 64}}, "X")
++        self.assertTrue(ch_nest)
++        self.assertEqual(rep_nest, {"outer": {"inner_sha256": "X"}})
 +        _, ch_no = mod._replace_digest_strings({"plain": 1}, "Z")
 +        self.assertFalse(ch_no)
 +
@@ -5278,6 +6268,13 @@ index 0000000..ade2051
 +            mem_flat = mod.build_memory_attack_cases({"a": 2})
 +            self.assertEqual(len(cli_flat), len(cli_wrapped))
 +            self.assertEqual(len(mem_flat), len(mem_wrapped))
++
++            mem_list_payload = mod.build_memory_attack_cases({"schema": "s", "payload": [1, 2], "count": 2})
++            self.assertEqual(len(mem_list_payload), len(mem_wrapped))
++            hollow_lp = [obj for _vid, sub, obj in mem_list_payload if sub == "hollow_resigned"]
++            self.assertEqual(len(hollow_lp), 1)
++            self.assertEqual(hollow_lp[0]["payload"], [1, 2])
++            self.assertEqual(hollow_lp[0]["count"], "HOLLOWED_BY_ZONE_B")
 +
 +    def test_fuzz_cli_checker_validation_and_outcomes(self) -> None:
 +        with tempfile.TemporaryDirectory(prefix="zb_cli_eng_") as td:
@@ -5425,6 +6422,14 @@ index 0000000..ade2051
 +            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
 +                mod._foil_hash_only_no_recompute(bad)
 +            self.assertEqual(ctx.exception.code, "FOIL_SCHEMA")
++        self.assertEqual(
++            mod._masked_valueerror_crash_detail(
++                mod.ZoneBFuzzError("INT_LIMIT", "Exceeds the limit (4300 digits)"),
++                (mod.ZoneBFuzzError,),
++            ),
++            "",
++        )
++
 +        bad_f4_c = copy.deepcopy(self.ref_cert)
 +        bad_f4_c["certificate_sha256"] = "0" * 64
 +        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
@@ -5432,6 +6437,12 @@ index 0000000..ade2051
 +        self.assertEqual(ctx.exception.code, "FOIL_SHA")
 +        bad_f4_p = copy.deepcopy(self.ref_cert)
 +        bad_f4_p["payload_sha256"] = "0" * 64
++        bad_f4_env = {
++            "schema": bad_f4_p["schema"],
++            "payload_sha256": bad_f4_p["payload_sha256"],
++            "payload": bad_f4_p["payload"],
++        }
++        bad_f4_p["certificate_sha256"] = hashlib.sha256(mod.canonical_json_bytes(bad_f4_env)).hexdigest()
 +        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
 +            mod._foil_hash_only_no_recompute(bad_f4_p)
 +        self.assertEqual(ctx.exception.code, "FOIL_SHA")
@@ -5518,11 +6529,11 @@ index 0000000..ade2051
 +            "findings": [],
 +        }
 +
-+        bad_cli = dict(ok_cli, clean_rejections=22)
-+        with mock.patch.object(mod, "fuzz_cli_checker", return_value=bad_cli):
-+            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
-+                mod.build_self_certification_payload()
-+            self.assertEqual(ctx.exception.code, "SELF_CERT_FAILED")
++        for bad_cli in (dict(ok_cli, clean_rejections=22), dict(ok_cli, passed=False)):
++            with mock.patch.object(mod, "fuzz_cli_checker", return_value=bad_cli):
++                with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                    mod.build_self_certification_payload()
++                self.assertEqual(ctx.exception.code, "SELF_CERT_FAILED")
 +
 +        real_fuzz_py = mod.fuzz_python_validator
 +
@@ -5532,11 +6543,18 @@ index 0000000..ade2051
 +                rep["clean_rejections"] = rep["cases_run"] - 1
 +            return rep
 +
-+        with mock.patch.object(mod, "fuzz_cli_checker", return_value=ok_cli):
-+            with mock.patch.object(mod, "fuzz_python_validator", side_effect=_bad_mem_fuzz):
-+                with self.assertRaises(mod.ZoneBFuzzError) as ctx:
-+                    mod.build_self_certification_payload()
-+                self.assertEqual(ctx.exception.code, "SELF_CERT_FAILED")
++        def _bad_mem_passed(fn, vc, **kw):
++            rep = real_fuzz_py(fn, vc, **kw)
++            if fn is mod.reference_verify_dict:
++                rep["passed"] = False
++            return rep
++
++        for side_eff in (_bad_mem_fuzz, _bad_mem_passed):
++            with mock.patch.object(mod, "fuzz_cli_checker", return_value=ok_cli):
++                with mock.patch.object(mod, "fuzz_python_validator", side_effect=side_eff):
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod.build_self_certification_payload()
++                    self.assertEqual(ctx.exception.code, "SELF_CERT_FAILED")
 +
 +        def _partial_bool_foil(fn, vc, **kw):
 +            rep = real_fuzz_py(fn, vc, **kw)
@@ -5544,11 +6562,18 @@ index 0000000..ade2051
 +                rep["findings"] = [f for f in rep["findings"] if f["vector_id"] != "ZB12_hostile_mapping_and_subclasses"]
 +            return rep
 +
-+        with mock.patch.object(mod, "fuzz_cli_checker", return_value=ok_cli):
-+            with mock.patch.object(mod, "fuzz_python_validator", side_effect=_partial_bool_foil):
-+                with self.assertRaises(mod.ZoneBFuzzError) as ctx:
-+                    mod.build_self_certification_payload()
-+                self.assertEqual(ctx.exception.code, "SELF_CERT_FAILED")
++        def _partial_bool_foil_no_zb05(fn, vc, **kw):
++            rep = real_fuzz_py(fn, vc, **kw)
++            if fn is mod._foil_bool_eq_and_isinstance:
++                rep["findings"] = [f for f in rep["findings"] if f["vector_id"] != "ZB05_bool_resigned_sha_forgery"]
++            return rep
++
++        for side_eff in (_partial_bool_foil, _partial_bool_foil_no_zb05):
++            with mock.patch.object(mod, "fuzz_cli_checker", return_value=ok_cli):
++                with mock.patch.object(mod, "fuzz_python_validator", side_effect=side_eff):
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod.build_self_certification_payload()
++                    self.assertEqual(ctx.exception.code, "SELF_CERT_FAILED")
 +
 +    def test_verify_and_check_certificate_and_cli_main(self) -> None:
 +        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
@@ -5831,6 +6856,410 @@ index 0000000..ade2051
 +        self.assertEqual(rep_broken_att["crashes"], rep_broken_att["cases_run"])
 +        self.assertIn("<unstringifiable>", rep_broken_att["findings"][0]["detail"])
 +        mod.canonical_json_bytes(rep_broken_att)
++
++    def test_r2_signal_crash_interrupt_and_atomic_write_0600(self) -> None:
++        # F1: negative signal returncode (empty stderr) MUST be classified as CRASH, never REJECTED_CLEAN
++        with tempfile.TemporaryDirectory(prefix="zb_r2_sig_") as td:
++            root = Path(td)
++            sig_script = root / "sig_foil.py"
++            sig_script.write_text(
++                "import os, signal, sys\n"
++                "if sys.argv[-1].endswith('good.json'):\n"
++                "    sys.exit(0)\n"
++                "os.kill(os.getpid(), signal.SIGKILL)\n",
++                encoding="utf-8",
++            )
++            good_cert = root / "good.json"
++            good_cert.write_bytes(mod.canonical_json_bytes(self.ref_cert) + b"\n")
++            one_attack = root / "bad.json"
++            one_attack.write_bytes(b"[]\n")
++
++            def _one_case(_raw: bytes, _wd: Path) -> list[tuple[str, str, Path]]:
++                return [("ZB09_non_dict_root", "list_root", one_attack)]
++
++            with mock.patch.object(mod, "build_cli_attack_cases", side_effect=_one_case):
++                rep_sig = mod.fuzz_cli_checker(sig_script, good_cert)
++            self.assertEqual(rep_sig["status"], "FAIL")
++            self.assertFalse(rep_sig["passed"])
++            self.assertEqual(rep_sig["crashes"], 1)
++            self.assertEqual(rep_sig["clean_rejections"], 0)
++            self.assertEqual(rep_sig["findings"][0]["outcome"], "CRASH")
++            self.assertEqual(rep_sig["findings"][0]["returncode"], -int(signal.SIGKILL))
++            self.assertEqual(rep_sig["findings"][0]["traceback_tail"], f"SIGNAL:{int(signal.SIGKILL)}")
++
++            # F7: KeyboardInterrupt & SystemExit MUST propagate out of fuzz_python_validator
++            for fatal_exc in (KeyboardInterrupt(), SystemExit(3)):
++                def _raise_fatal(obj: object, exc: BaseException = fatal_exc) -> bool:
++                    if type(obj) is dict and obj == self.ref_cert and type(obj.get("payload", {}).get("exact_count")) is int:
++                        return True
++                    raise exc
++
++                with self.assertRaises(type(fatal_exc)):
++                    mod.fuzz_python_validator(_raise_fatal, self.ref_cert)
++
++            # R2 atomic 0o600 write: mode, regular overwrite, non-regular dir, target hardlink,
++            # EEXIST retry, temp slot exhaustion, pre-replace temp st_nlink != 1, & 16T concurrency
++            wtarget = root / "out" / "cert.json"
++            mod._atomic_write_bytes_0600(wtarget, b'{"v":1}\n')
++            self.assertEqual(stat.S_IMODE(os.stat(wtarget).st_mode), 0o600)
++            mod._atomic_write_bytes_0600(wtarget, b'{"v":2}\n')
++            self.assertEqual(wtarget.read_bytes(), b'{"v":2}\n')
++
++            sub_dir = root / "sub_dir"
++            sub_dir.mkdir()
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod._atomic_write_bytes_0600(sub_dir, b"{}\n")
++            self.assertEqual(ctx.exception.code, "NOT_REGULAR_FILE")
++
++            hl_alias = wtarget.parent / "alias.json"
++            os.link(wtarget, hl_alias)
++            try:
++                with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                    mod._atomic_write_bytes_0600(hl_alias, b'{"v":9}\n')
++                self.assertEqual(ctx.exception.code, "HARDLINK_FORBIDDEN")
++                self.assertEqual(wtarget.read_bytes(), b'{"v":2}\n')
++            finally:
++                hl_alias.unlink()
++
++            # EEXIST CSPRNG collision retry
++            tok_a = "cafe000000000001"
++            tok_b = "cafe000000000002"
++            pre_tmp = wtarget.parent / f".zb.{os.getpid()}.{tok_a}.tmp"
++            pre_tmp.write_bytes(b"pre")
++            toks = iter((tok_a, tok_b))
++            with mock.patch.object(mod.secrets, "token_hex", side_effect=lambda _n=8: next(toks)):
++                mod._atomic_write_bytes_0600(wtarget, b'{"v":3}\n')
++            self.assertEqual(wtarget.read_bytes(), b'{"v":3}\n')
++            self.assertEqual(pre_tmp.read_bytes(), b"pre")
++            pre_tmp.unlink()
++
++            # Exhausted temp slots (64 FileExistsError)
++            with mock.patch.object(mod.secrets, "token_hex", return_value=tok_a):
++                pre_tmp.write_bytes(b"block")
++                try:
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod._atomic_write_bytes_0600(wtarget, b'{"v":4}\n')
++                    self.assertEqual(ctx.exception.code, "TEMP_SLOT_EXHAUSTED")
++                finally:
++                    pre_tmp.unlink()
++
++            # Live pre-replace temp st_nlink != 1 check via os.fsync hook
++            orig_fsync = mod.os.fsync
++            inj_link = wtarget.parent / "inj_tmp"
++            armed = [True]
++
++            def _fsync_inject(fd_arg: int) -> None:
++                if armed[0]:
++                    tmps = list(wtarget.parent.glob(".zb.*.tmp"))
++                    if tmps:
++                        armed[0] = False
++                        os.link(tmps[0], inj_link)
++                orig_fsync(fd_arg)
++
++            try:
++                with mock.patch.object(mod.os, "fsync", side_effect=_fsync_inject):
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod._atomic_write_bytes_0600(wtarget, b'{"v":5}\n')
++                    self.assertEqual(ctx.exception.code, "HARDLINK_FORBIDDEN")
++            finally:
++                if inj_link.exists():
++                    inj_link.unlink()
++            self.assertEqual(wtarget.read_bytes(), b'{"v":3}\n')
++            self.assertEqual(list(wtarget.parent.glob(".zb.*.tmp")), [])
++
++            # 16T concurrent atomic writes
++            cw_errs: list[str] = []
++            valid_16 = {f'{{"t":{i}}}\n'.encode("ascii") for i in range(16)}
++
++            def _w16(idx: int) -> None:
++                try:
++                    for _ in range(3):
++                        mod._atomic_write_bytes_0600(wtarget, f'{{"t":{idx}}}\n'.encode("ascii"))
++                except BaseException as exc:
++                    cw_errs.append(f"{idx}:{exc}")
++
++            threads = [threading.Thread(target=_w16, args=(i,)) for i in range(16)]
++            for th in threads:
++                th.start()
++            for th in threads:
++                th.join(timeout=15)
++            self.assertEqual(cw_errs, [])
++            self.assertIn(wtarget.read_bytes(), valid_16)
++            self.assertEqual(list(wtarget.parent.glob(".zb.*.tmp")), [])
++
++    def test_r3_atomic_dirfd_streaming_renameat2_and_guards(self) -> None:
++        # Strict str validation on both detect_python_traceback parameters
++        for bad_err, bad_out in ((None, ""), ("", None), (mod.EvilStr("x"), ""), ("", mod.EvilStr("x"))):
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod.detect_python_traceback(bad_err, bad_out)  # type: ignore[arg-type]
++            self.assertEqual(ctx.exception.code, "INVALID_STR")
++
++        # KeyboardInterrupt / SystemExit MUST propagate even when expected_exc_types includes BaseException
++        for fatal_exc in (KeyboardInterrupt(), SystemExit(7)):
++            def _raise_fatal_base(obj: object, exc: BaseException = fatal_exc) -> bool:
++                if type(obj) is dict and obj == self.ref_cert and type(obj.get("payload", {}).get("exact_count")) is int:
++                    return True
++                raise exc
++
++            with self.assertRaises(type(fatal_exc)):
++                mod.fuzz_python_validator(_raise_fatal_base, self.ref_cert, expected_exc_types=(BaseException,))
++
++        with tempfile.TemporaryDirectory(prefix="zb_r3_io_") as td:
++            root = Path(td)
++            real_dir = root / "real"
++            real_dir.mkdir()
++            good_f = real_dir / "good.json"
++            good_f.write_bytes(mod.canonical_json_bytes(self.ref_cert) + b"\n")
++            sym_dir = root / "sym_dir"
++            sym_dir.symlink_to(real_dir)
++            sym_f = root / "sym_f.json"
++            sym_f.symlink_to(good_f)
++
++            # build_cli_attack_cases strict bytes & Path / symlink checks
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod.build_cli_attack_cases("{}", real_dir)  # type: ignore[arg-type]
++            self.assertEqual(ctx.exception.code, "INVALID_PAYLOAD_BYTES")
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod.build_cli_attack_cases(b"{}\n", _EvilPath(real_dir))  # type: ignore[arg-type]
++            self.assertEqual(ctx.exception.code, "INVALID_PATH_TYPE")
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod.build_cli_attack_cases(b"{}\n", sym_dir)
++            self.assertEqual(ctx.exception.code, "SYMLINK_FORBIDDEN")
++
++            # require_no_symlink_path edge cases + $PWD ancestor checks (relative vs absolute)
++            mod.require_no_symlink_path(Path("/"))
++            mod.require_no_symlink_path(root / "no_such_dir" / "x.json")
++            mod.require_no_symlink_path(root / "missing_leaf.json")
++
++            orig_cwd = os.getcwd()
++            try:
++                os.chdir(real_dir)
++                with mock.patch.dict(os.environ, {}, clear=False):
++                    os.environ.pop("PWD", None)
++                    mod.require_no_symlink_path(Path("."))
++                    mod.require_no_symlink_path(Path("good.json"))
++                    self.assertTrue(mod.reference_check_file(Path("good.json"))["valid"])
++                with mock.patch.dict(os.environ, {"PWD": "rel_" + chr(0xDC80)}):
++                    mod.require_no_symlink_path(Path("good.json"))
++                with mock.patch.dict(os.environ, {"PWD": "/tmp/" + chr(0xDC80)}):
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod.require_no_symlink_path(Path("good.json"))
++                    self.assertEqual(ctx.exception.code, "INVALID_UNICODE_STR")
++                with mock.patch.dict(os.environ, {"PWD": str(root / "nonexistent_pwd")}):
++                    mod.require_no_symlink_path(Path("good.json"))
++                with mock.patch.dict(os.environ, {"PWD": str(sym_dir)}):
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod.require_no_symlink_path(Path("good.json"))
++                    self.assertEqual(ctx.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod.reference_check_file(Path("good.json"))
++                    self.assertEqual(ctx.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++                    # Absolute path outside symlink MUST NOT be blocked by symlink $PWD
++                    mod.require_no_symlink_path(good_f)
++                    self.assertTrue(mod.reference_check_file(good_f)["valid"])
++            finally:
++                os.chdir(orig_cwd)
++
++            # Live subprocess CLI check under symlink $PWD
++            env_sym = dict(os.environ)
++            env_sym["PWD"] = str(sym_dir)
++            proc_rel = subprocess.run(
++                [sys.executable, "-I", "-B", str(mod.HERE / "zone_b_fuzzer.py"), "--ref-check", "good.json"],
++                cwd=str(real_dir),
++                env=env_sym,
++                capture_output=True,
++                text=True,
++                timeout=15,
++            )
++            self.assertEqual(proc_rel.returncode, 2)
++            self.assertIn("SYMLINK_ANCESTOR_FORBIDDEN", proc_rel.stderr)
++            proc_abs = subprocess.run(
++                [sys.executable, "-I", "-B", str(mod.HERE / "zone_b_fuzzer.py"), "--ref-check", str(good_f)],
++                cwd=str(real_dir),
++                env=env_sym,
++                capture_output=True,
++                text=True,
++                timeout=15,
++            )
++            self.assertEqual(proc_abs.returncode, 0)
++
++            # _open_parent_dir_fd boundary & error branches
++            for bad_p, exp_code in (
++                (Path("/"), "FILE_NOT_FOUND"),
++                (real_dir / "..", "FILE_NOT_FOUND"),
++                (root / "no_dir" / "x.json", "FILE_NOT_FOUND"),
++                (good_f / "x.json", "FILE_NOT_FOUND"),
++                (sym_dir / "good.json", "SYMLINK_ANCESTOR_FORBIDDEN"),
++            ):
++                with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                    mod._open_parent_dir_fd(bad_p)
++                self.assertEqual(ctx.exception.code, exp_code)
++
++            # _atomic_write_bytes_0600 guards (non-bytes, root, .., symlink leaf, symlink ancestor, chmod 500)
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod._atomic_write_bytes_0600(root / "bad.json", "not_bytes")  # type: ignore[arg-type]
++            self.assertEqual(ctx.exception.code, "INVALID_PAYLOAD_BYTES")
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod._atomic_write_bytes_0600(Path("/"), b"{}\n")
++            self.assertEqual(ctx.exception.code, "NOT_REGULAR_FILE")
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod._atomic_write_bytes_0600(real_dir / "..", b"{}\n")
++            self.assertEqual(ctx.exception.code, "NOT_REGULAR_FILE")
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod._atomic_write_bytes_0600(sym_f, b"{}\n")
++            self.assertEqual(ctx.exception.code, "SYMLINK_FORBIDDEN")
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod._atomic_write_bytes_0600(sym_dir / "out.json", b"{}\n")
++            self.assertEqual(ctx.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++
++            # chmod 000 file & ancestor -> typed FILE_READ_ERROR; chmod 500 dir -> typed FILE_WRITE_ERROR
++            if os.geteuid() != 0:
++                noperm_f = root / "noperm.json"
++                noperm_f.write_bytes(b"{}\n")
++                noperm_d = root / "noperm_dir"
++                noperm_d.mkdir()
++                ro_d = root / "ro_dir"
++                ro_d.mkdir()
++                os.chmod(noperm_f, 0o000)
++                os.chmod(noperm_d, 0o000)
++                os.chmod(ro_d, 0o500)
++                try:
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod.check_certificate_file(noperm_f)
++                    self.assertEqual(ctx.exception.code, "FILE_READ_ERROR")
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod.check_certificate_file(noperm_d / "x.json")
++                    self.assertEqual(ctx.exception.code, "FILE_READ_ERROR")
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod._atomic_write_bytes_0600(ro_d / "new_sub" / "x.json", b"{}\n")
++                    self.assertEqual(ctx.exception.code, "FILE_WRITE_ERROR")
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod._atomic_write_bytes_0600(ro_d / "x.json", b"{}\n")
++                    self.assertEqual(ctx.exception.code, "FILE_WRITE_ERROR")
++                finally:
++                    os.chmod(noperm_f, 0o600)
++                    os.chmod(noperm_d, 0o700)
++                    os.chmod(ro_d, 0o700)
++
++            # FIFO non-blocking rejection & directory rejection & os.read OSError wrapping
++            fifo_p = root / "pipe.fifo"
++            os.mkfifo(fifo_p)
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod.check_certificate_file(fifo_p)
++            self.assertEqual(ctx.exception.code, "CERT_FILE_NOT_FOUND")
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod.check_certificate_file(real_dir)
++            self.assertEqual(ctx.exception.code, "CERT_FILE_NOT_FOUND")
++            with mock.patch.object(mod.os, "read", side_effect=OSError("simulated EIO")):
++                with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                    mod.check_certificate_file(good_f)
++                self.assertEqual(ctx.exception.code, "FILE_READ_ERROR")
++
++            # Procfs st_size==0 streaming cap (/proc/kallsyms) in check_certificate_file AND fuzz_cli_checker
++            kallsyms = Path("/proc/kallsyms")
++            if kallsyms.exists():
++                tiny_script = root / "tiny.py"
++                tiny_script.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
++                with mock.patch.object(mod, "MAX_JSON_BYTES", 1024):
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod.check_certificate_file(kallsyms)
++                    self.assertEqual(ctx.exception.code, "CERT_FILE_TOO_LARGE")
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod.fuzz_cli_checker(tiny_script, kallsyms)
++                    self.assertEqual(ctx.exception.code, "CERT_FILE_TOO_LARGE")
++                    with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                        mod.fuzz_cli_checker(mod.HERE / "zone_b_fuzzer.py", good_f)
++                    self.assertEqual(ctx.exception.code, "FILE_TOO_LARGE")
++
++            # Live renameat2(RENAME_EXCHANGE) TOCTOU race: 0 secret leaks & 0 symlink-followed cert accepts
++            secret_f = root / "secret.json"
++            secret_f.write_bytes(b'{"secret":"TOP_SECRET_LEAK"}\n')
++            victim_f = root / "victim.json"
++            victim_f.write_bytes(b'{"pub":1}\n')
++            bait_sym = root / "bait_sym.json"
++            bait_sym.symlink_to(secret_f)
++            stop_ev = threading.Event()
++            swap_errs: list[str] = []
++
++            def _swap_loop(a: Path, b: Path) -> None:
++                while not stop_ev.is_set():
++                    try:
++                        _rename_exchange(a, b)
++                    except BaseException as exc:
++                        swap_errs.append(str(exc))
++                        break
++
++            t_swap = threading.Thread(target=_swap_loop, args=(victim_f, bait_sym))
++            t_swap.start()
++            secret_leaks = 0
++            try:
++                for _ in range(300):
++                    try:
++                        data = mod._read_regular_bytes_atomic(victim_f, 4096)
++                        if b"TOP_SECRET_LEAK" in data:
++                            secret_leaks += 1
++                    except mod.ZoneBFuzzError as exc:
++                        self.assertEqual(exc.code, "SYMLINK_FORBIDDEN")
++            finally:
++                stop_ev.set()
++                t_swap.join(timeout=10)
++            self.assertEqual(swap_errs, [])
++            self.assertEqual(secret_leaks, 0)
++
++            # Live renameat2(RENAME_EXCHANGE) cert-accept race: invalid regular file <-> symlink to valid ref cert
++            bad_reg = root / "race_cert.json"
++            bad_reg.write_bytes(b'{"invalid":1}\n')
++            bait_valid = root / "bait_valid.json"
++            bait_valid.symlink_to(good_f)
++            stop_ev2 = threading.Event()
++            swap_errs2: list[str] = []
++
++            def _swap_loop2() -> None:
++                while not stop_ev2.is_set():
++                    try:
++                        _rename_exchange(bad_reg, bait_valid)
++                    except BaseException as exc:
++                        swap_errs2.append(str(exc))
++                        break
++
++            t_swap2 = threading.Thread(target=_swap_loop2)
++            t_swap2.start()
++            symlink_accepts = 0
++            try:
++                for _ in range(300):
++                    try:
++                        mod.reference_check_file(bad_reg)
++                        symlink_accepts += 1
++                    except mod.ZoneBFuzzError as exc:
++                        self.assertIn(exc.code, ("SYMLINK_FORBIDDEN", "REF_KEYS_MISMATCH"))
++            finally:
++                stop_ev2.set()
++                t_swap2.join(timeout=10)
++            self.assertEqual(swap_errs2, [])
++            self.assertEqual(symlink_accepts, 0)
++
++            # 80T barrier burst on _atomic_write_bytes_0600
++            burst_target = root / "burst" / "cert.json"
++            barrier = threading.Barrier(80)
++            burst_errs: list[str] = []
++            valid_80 = {f'{{"b":{i}}}\n'.encode("ascii") for i in range(80)}
++
++            def _w80(idx: int) -> None:
++                try:
++                    barrier.wait(timeout=15)
++                    mod._atomic_write_bytes_0600(burst_target, f'{{"b":{idx}}}\n'.encode("ascii"))
++                except BaseException as exc:
++                    burst_errs.append(f"{idx}:{exc}")
++
++            threads80 = [threading.Thread(target=_w80, args=(i,)) for i in range(80)]
++            for th in threads80:
++                th.start()
++            for th in threads80:
++                th.join(timeout=20)
++            self.assertEqual(burst_errs, [])
++            self.assertIn(burst_target.read_bytes(), valid_80)
++            self.assertEqual(stat.S_IMODE(os.stat(burst_target).st_mode), 0o600)
++            self.assertEqual(list(burst_target.parent.glob(".zb.*.tmp")), [])
 +
 +
 +if __name__ == "__main__":

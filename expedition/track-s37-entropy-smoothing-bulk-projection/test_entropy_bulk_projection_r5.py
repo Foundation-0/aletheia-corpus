@@ -249,11 +249,21 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
         with self.assertRaises(Err):
             oracle.require_exact_fraction(Fraction(-1, 3), "q", non_negative=True)
 
-        # parse_exact_int_ascii (no .isdigit(), no -0, no leading zero, bounded digits)
+        # parse_exact_int_ascii (no .isdigit(), no -0, no leading zero, bounded digits & bits symmetric!)
         self.assertEqual(oracle.parse_exact_int_ascii("0", "n"), 0)
         self.assertEqual(oracle.parse_exact_int_ascii("-42", "n"), -42)
-        self.assertEqual(oracle.parse_exact_int_ascii("9" * oracle.MAX_INT_DIGITS, "n"), int("9" * oracle.MAX_INT_DIGITS))
-        for bad in ("", "-", "-0", "00", "007", "-01", "+5", " 5", "1_0", "\u00b2", "\u0661", "9" * (oracle.MAX_INT_DIGITS + 1)):
+        max_ok = (1 << oracle.MAX_INT_BITS) - 1
+        too_big = 1 << oracle.MAX_INT_BITS
+        self.assertEqual(len(str(max_ok)), oracle.MAX_INT_DIGITS)
+        self.assertEqual(oracle.parse_exact_int_ascii(str(max_ok), "n"), max_ok)
+        self.assertEqual(oracle.parse_exact_int_ascii(str(-max_ok), "n"), -max_ok)
+        self.assertEqual(oracle.parse_exact_rational(oracle.format_exact_rational(Fraction(max_ok, 1)), "r"), Fraction(max_ok, 1))
+        self.assertEqual(oracle.parse_exact_rational(oracle.format_exact_rational(Fraction(-max_ok, max_ok - 1)), "r"), Fraction(-max_ok, max_ok - 1))
+        self.assertEqual(
+            oracle.parse_strict_json_text(oracle.canonical_json_bytes({"k": max_ok}).decode("ascii"), require_object=True),
+            {"k": max_ok},
+        )
+        for bad in ("", "-", "-0", "00", "007", "-01", "+5", " 5", "1_0", "\u00b2", "\u0661", str(too_big), "9" * oracle.MAX_INT_DIGITS, "9" * (oracle.MAX_INT_DIGITS + 1)):
             with self.assertRaises(Err):
                 oracle.parse_exact_int_ascii(bad, "n")
 
@@ -274,8 +284,6 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
         with self.assertRaises(Err):
             oracle.format_decimal_trunc(Fraction(1, 2), 19)
 
-        max_ok = (1 << oracle.MAX_INT_BITS) - 1
-        too_big = 1 << oracle.MAX_INT_BITS
         self.assertEqual(oracle.format_exact_rational(Fraction(max_ok, 1)), str(max_ok))
         self.assertEqual(oracle.format_decimal_trunc(Fraction(max_ok, 1), 0), str(max_ok))
         for bad_q in (Fraction(too_big, 1), Fraction(1, too_big), Fraction(10 ** 4500, 1), Fraction(1, 10 ** 4500)):
@@ -366,6 +374,46 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
         with self.assertRaises(Err) as cm_vb2:
             oracle.solve_linear_system_exact(swap_m, [Fraction(1, 1)])
         self.assertEqual(cm_vb2.exception.code, "INVALID_VECTOR")
+
+        # S37-VER-02: strict Fraction & dimension validation in dot_exact, mat_vec_exact, quad_form_exact
+        self.assertEqual(oracle.dot_exact([Fraction(1, 2), Fraction(3, 1)], [Fraction(4, 1), Fraction(1, 3)]), Fraction(3, 1))
+        self.assertEqual(oracle.mat_vec_exact([[Fraction(1, 1), Fraction(2, 1)]], [Fraction(3, 1), Fraction(4, 1)]), [Fraction(11, 1)])
+        self.assertEqual(oracle.quad_form_exact([[Fraction(2, 1)]], [Fraction(3, 1)]), Fraction(18, 1))
+        f_val = int(3) / int(2)
+        for u_bad, v_bad, exp_c in (
+            ("ab", [Fraction(1, 1), Fraction(2, 1)], "INVALID_VECTOR"),
+            ([Fraction(1, 1), Fraction(2, 1)], "ab", "INVALID_VECTOR"),
+            ([Fraction(1, 1), Fraction(2, 1)], [Fraction(3, 1)], "VECTOR_LENGTH_MISMATCH"),
+            ([f_val], [f_val], "INVALID_FRACTION"),
+            ([True], [1], "INVALID_FRACTION"),
+            ([Fraction(1, 1)], [1], "INVALID_FRACTION"),
+        ):
+            with self.assertRaises(Err) as cm_dot:
+                oracle.dot_exact(u_bad, v_bad)
+            self.assertEqual(cm_dot.exception.code, exp_c)
+        for m_bad, v_bad, exp_c in (
+            ("not_m", [Fraction(1, 1)], "INVALID_MATRIX"),
+            ([], [Fraction(1, 1)], "INVALID_MATRIX"),
+            ([[Fraction(1, 1)]], "not_v", "INVALID_VECTOR"),
+            ([[Fraction(1, 1)]], [], "INVALID_VECTOR"),
+            (["x"], [Fraction(1, 1)], "MATRIX_VECTOR_MISMATCH"),
+            ([[Fraction(1, 1), Fraction(2, 1)]], [Fraction(1, 1)], "MATRIX_VECTOR_MISMATCH"),
+            ([[f_val]], [f_val], "INVALID_FRACTION"),
+            ([[Fraction(1, 1)]], [True], "INVALID_FRACTION"),
+            ([[1]], [Fraction(1, 1)], "INVALID_FRACTION"),
+        ):
+            with self.assertRaises(Err) as cm_mv:
+                oracle.mat_vec_exact(m_bad, v_bad)
+            self.assertEqual(cm_mv.exception.code, exp_c)
+        for m_bad, v_bad, exp_c in (
+            ([[1]], [1], "INVALID_FRACTION"),
+            ([[Fraction(1, 1), Fraction(2, 1)]], [Fraction(1, 1), Fraction(2, 1)], "NON_SQUARE_MATRIX"),
+            ([[Fraction(1, 1)]], [Fraction(1, 1), Fraction(2, 1)], "INVALID_VECTOR"),
+            ([[Fraction(1, 1)]], [True], "INVALID_FRACTION"),
+        ):
+            with self.assertRaises(Err) as cm_qf:
+                oracle.quad_form_exact(m_bad, v_bad)
+            self.assertEqual(cm_qf.exception.code, exp_c)
 
         # arnold_cat_step_mod_n & inverse validation boundaries
         self.assertEqual(oracle.arnold_cat_inverse_step_mod_n(oracle.arnold_cat_step_mod_n([(1, 1)], 2), 2), ((1, 1),))
@@ -470,16 +518,24 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
             audit.secondary_audit_payload("not_dict")
         with self.assertRaises(Err):
             audit.secondary_audit_payload({})
+        with self.assertRaises(Err) as cm_rlen:
+            audit._require_rational_list(["1/2"], "x", 2, "ERR_LEN")
+        self.assertEqual(cm_rlen.exception.code, "ERR_LEN")
 
         sec_mutators = [
+            lambda p: p.__setitem__("extra_top", 1),
+            lambda p: p.__setitem__("novelty_tier", "N0"),
             lambda p: p.__setitem__("measured_live_cosmological_nbody_fits", True),
             lambda p: p.__setitem__("zero_trust_path_floats", False),
             lambda p: p.pop("pillar1_entropy_smoothing_catmap_maxent"),
             lambda p: p.__setitem__("pillar1_entropy_smoothing_catmap_maxent", []),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"].__setitem__("extra", 1),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["q3_jko_diffusion"].__setitem__("extra", 1),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["q3_jko_diffusion"].__setitem__("vertices", 7),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["q3_jko_diffusion"].__setitem__("steps", 7),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["q3_jko_diffusion"].__setitem__("doubly_stochastic", False),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["q3_jko_diffusion"].__setitem__("collision_energy_t_end", "1/8"),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["c8_jko_diffusion"].__setitem__("dirichlet_roughness_t0", "3"),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"].__setitem__("matrix_det", 2),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"].__setitem__("poincare_recurrence_period", 11),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"].__setitem__("poincare_recurrence_t12_exact", False),
@@ -487,30 +543,60 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"].__setitem__("arc_t0_to_t3", tuple(p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"]["arc_t0_to_t3"])),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"].__setitem__("arc_t0_to_t3", p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"]["arc_t0_to_t3"][:3]),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"]["arc_t0_to_t3"].__setitem__(0, []),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"]["arc_t0_to_t3"][0].__setitem__("extra", 1),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"]["arc_t0_to_t3"][3].__setitem__("micro_perimeter", 0),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"]["arc_t0_to_t3"][3].__setitem__("coarse_block_variance", "999"),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("missing_ker_dim", 5),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("all_6_missing_vectors_zero_bias", False),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("p_star", []),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("p_star", tuple(p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"]["p_star"])),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("ker_basis_gram_det", "0"),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("p_pert_collision_energy", "0"),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"].__setitem__("divergence_residual", "1"),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"].__setitem__("incompressibility_exact", False),
-            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["unruh_analogue_sonic_horizon"].__setitem__("surface_gravity_kappa", "0"),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"].__setitem__("streamline_k4_focusing_witnesses", tuple(p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"]["streamline_k4_focusing_witnesses"])),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"].__setitem__("streamline_k4_focusing_witnesses", p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"]["streamline_k4_focusing_witnesses"][:1]),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"]["streamline_k4_focusing_witnesses"].__setitem__(0, []),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"]["streamline_k4_focusing_witnesses"][0].__setitem__("extra", 1),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"]["streamline_k4_focusing_witnesses"][0].__setitem__("axial_ke_amplification", "99"),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["unruh_analogue_sonic_horizon"].__setitem__("surface_gravity_kappa", "1/999"),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["unruh_analogue_sonic_horizon"].__setitem__("f_ac_at_horizon", "999"),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["unruh_analogue_sonic_horizon"].__setitem__("normalized_killing_kappa", "-5"),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["unruh_analogue_sonic_horizon"].__setitem__("horizon_sign_separation_exact", False),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"].__setitem__("cv_grav_virial", "0"),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"].__setitem__("jeans_sign_flip_certified", False),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"].__setitem__("jeans_dispersion_probes", tuple(p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"]["jeans_dispersion_probes"])),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"].__setitem__("jeans_dispersion_probes", p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"]["jeans_dispersion_probes"][:4]),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"]["jeans_dispersion_probes"].__setitem__(0, []),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"]["jeans_dispersion_probes"][0].__setitem__("extra", 1),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"]["jeans_dispersion_probes"][0].__setitem__("omega_sq", "999"),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"].__setitem__("peak_condition_r_sq_over_y0_sq", 3),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"].__setitem__("all_triplets_exact", False),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"].__setitem__("pythagorean_triplets", None),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"].__setitem__("pythagorean_triplets", tuple(p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"]["pythagorean_triplets"])),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"].__setitem__("pythagorean_triplets", p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"]["pythagorean_triplets"][:2]),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"]["pythagorean_triplets"].__setitem__(0, []),
+            lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"]["pythagorean_triplets"][0].__setitem__("extra", 1),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"]["pythagorean_triplets"][0].__setitem__("m_enc_over_m", "1/2"),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"].__setitem__("all_schur_dark_projections_certified", False),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["schur_dark_gravity_2x2"].__setitem__("n_total", 3),
+            lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["schur_dark_gravity_2x2"].__setitem__("full_pd", False),
+            lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["schur_dark_gravity_2x2"].__setitem__("j_dark", []),
+            lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["schur_dark_gravity_2x2"].__setitem__("det_m", "999"),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["schur_dark_gravity_2x2"].__setitem__("dark_shadow_energy_deficit", "0"),
             lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["shtanov_sahni_timelike_bounce"].__setitem__("ss_h2_at_rhoc", "1"),
             lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["shtanov_sahni_timelike_bounce"].__setitem__("ss_regular_bounce_certified", False),
             lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["dmpr_pell_tidal_charge_shadows"].__setitem__("q_neg1_exact_radicand_17_cubed", 4912),
+            lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["dmpr_pell_tidal_charge_shadows"].__setitem__("q_neg1_b_crit_sq_lo", "1"),
             lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["dmpr_pell_tidal_charge_shadows"].__setitem__("shadow_chain_strictly_increasing", False),
+            lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["dmpr_pell_tidal_charge_shadows"]["witness_q_pos1"].__setitem__("horizon_root_exact", False),
+            lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["dmpr_pell_tidal_charge_shadows"]["witness_q_pos1"].__setitem__("pell_residual", "999"),
             lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["dmpr_pell_tidal_charge_shadows"]["witness_q_pos1"].__setitem__("b_crit_sq_over_m2", "17"),
+            lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["dmpr_pell_tidal_charge_shadows"]["witness_q_neg2"].__setitem__("photon_sphere_root_exact", False),
+            lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["dmpr_pell_tidal_charge_shadows"]["witness_q_neg2"].__setitem__("b_crit_sq_over_m2", "1"),
             lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["gw170817_cmb_observational_gates"].__setitem__("cmb_redshift_z", 1099),
+            lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["gw170817_cmb_observational_gates"].__setitem__("dm_to_baryon_ratio", "1"),
+            lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["gw170817_cmb_observational_gates"].__setitem__("gw170817_d_hi", "100"),
             lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["gw170817_cmb_observational_gates"].__setitem__("flat_d_5_excluded_by_gw170817", False),
         ]
         for fn in sec_mutators:
@@ -518,6 +604,53 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
             fn(pm)
             with self.assertRaises(Err):
                 audit.secondary_audit_payload(pm)
+
+        # S37-VER-01 / S37-DS-01..02: Re-signed full_replay=False contradiction & hollow-table tampers MUST fail closed
+        def _tamp_schur(p: dict[str, object]) -> None:
+            s2 = p["pillar3_offbrane_plummer_schur_dark_source"]["schur_dark_gravity_2x2"]  # type: ignore[index]
+            s2["full_pd"] = False  # type: ignore[index]
+            s2["schur_matches_full_solve_exact"] = False  # type: ignore[index]
+            s2["j_dark"] = []  # type: ignore[index]
+            s2["det_m"] = "999"  # type: ignore[index]
+
+        def _tamp_arc3(p: dict[str, object]) -> None:
+            a3 = p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"]["arc_t0_to_t3"][3]  # type: ignore[index]
+            a3["micro_perimeter"] = 0  # type: ignore[index]
+            a3["coarse_block_variance"] = "999"  # type: ignore[index]
+            a3["coarse_collision_energy"] = "999"  # type: ignore[index]
+
+        def _tamp_jaynes(p: dict[str, object]) -> None:
+            jm = p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"]  # type: ignore[index]
+            jm["p_star"] = []  # type: ignore[index]
+            jm["ker_basis_gram_det"] = "0"  # type: ignore[index]
+            jm["p_pert_collision_energy"] = "0"  # type: ignore[index]
+
+        def _tamp_unruh(p: dict[str, object]) -> None:
+            un = p["pillar2_worthington_unruh_gravity_bifurcation"]["unruh_analogue_sonic_horizon"]  # type: ignore[index]
+            un["f_ac_at_horizon"] = "999"  # type: ignore[index]
+            un["surface_gravity_kappa"] = "1/999"  # type: ignore[index]
+            un["normalized_killing_kappa"] = "-5"  # type: ignore[index]
+
+        def _tamp_jeans(p: dict[str, object]) -> None:
+            for pr in p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"]["jeans_dispersion_probes"]:  # type: ignore[index]
+                pr["omega_sq"] = "999"
+
+        def _tamp_dmpr(p: dict[str, object]) -> None:
+            dm = p["pillar4_bounce_dmpr_pell_observational_gates"]["dmpr_pell_tidal_charge_shadows"]  # type: ignore[index]
+            dm["q_neg1_b_crit_sq_lo"] = "1"  # type: ignore[index]
+            dm["q_neg1_b_crit_sq_hi"] = "2"  # type: ignore[index]
+            dm["witness_q_pos1"]["pell_residual"] = "999"  # type: ignore[index]
+
+        def _tamp_obs(p: dict[str, object]) -> None:
+            ob = p["pillar4_bounce_dmpr_pell_observational_gates"]["gw170817_cmb_observational_gates"]  # type: ignore[index]
+            ob["dm_to_baryon_ratio"] = "1"  # type: ignore[index]
+            ob["gw170817_d_hi"] = "100"  # type: ignore[index]
+
+        for fn_resigned in (_tamp_schur, _tamp_arc3, _tamp_jaynes, _tamp_unruh, _tamp_jeans, _tamp_dmpr, _tamp_obs):
+            pm = copy.deepcopy(self.payload)
+            fn_resigned(pm)
+            with self.assertRaises(Err):
+                audit.verify_certificate_dict(_resign(pm), full_replay=False)
 
     # -----------------------------------------------------------------------
     # 4. R2-Grade Zone-B File I/O Security, Concurrency & CLI Traps

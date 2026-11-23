@@ -1,0 +1,968 @@
+CLEANED al29-dsgo AND COPIED s37-r2-dsgo
+
+> build · deepseek-v4.1-flash
+I'll start by exploring the working directory to understand what I'm auditing.
+→ Read . 
+> build · deepseek-v4.1-flash
+→ Read entropy_bulk_projection_audit.py 
+→ Read entropy_bulk_projection_oracle.py 
+> build · deepseek-v4.1-flash
+→ Read entropy_bulk_projection_oracle.py [offset=1140]
+→ Read ENTROPY_BULK_PROJECTION_REPORT.md 
+> build · deepseek-v4.1-flash
+→ Read test_entropy_bulk_projection_r5.py 
+> build · deepseek-v4.1-flash
+→ Read test_entropy_bulk_projection_r5.py [offset=787]
+→ Read entropy_bulk_projection_certificate.json 
+> build · deepseek-v4.1-flash
+Now let me gather baseline facts (hashes, sizes, environment) before writing the independent verifier.
+$ cd /home/shahid/.cache/aletheia-snaps/s37-r2-dsgo && sha256sum * && wc -lc * && stat -c '%a %n' * && id -u && python3 --version && ls -l /proc/kallsyms /dev/null
+3800e0524e3db54fd4dc5508fb93dd749dfb15c43a6ef01c06d0478f9fe8561b  entropy_bulk_projection_audit.py
+5207acf2f586d4d964336d540fda7f76384c2472840dee2150d7d5ac20ce4b35  entropy_bulk_projection_certificate.json
+0633c831a0f0523a595d90792ffd725fcc7fcd2ec2fbbe0a6cfb845b40997023  entropy_bulk_projection_oracle.py
+b1ba4721f87c3b785530bdc01cf00c79495e8b85d619f0329081db7de5285ee1  ENTROPY_BULK_PROJECTION_REPORT.md
+45c500fa6390d146efa859492d56e26360a700b3416b3ce449dd83e6eb5a07ae  test_entropy_bulk_projection_r5.py
+  1080  48047 entropy_bulk_projection_audit.py
+     1  10419 entropy_bulk_projection_certificate.json
+  1417  65921 entropy_bulk_projection_oracle.py
+   125  23363 ENTROPY_BULK_PROJECTION_REPORT.md
+   943  58384 test_entropy_bulk_projection_r5.py
+  3566 206134 total
+644 entropy_bulk_projection_audit.py
+600 entropy_bulk_projection_certificate.json
+644 entropy_bulk_projection_oracle.py
+644 ENTROPY_BULK_PROJECTION_REPORT.md
+644 test_entropy_bulk_projection_r5.py
+1000
+Python 3.14.8
+crw-rw-rw- 1 root root 1, 3 Nov 21 02:20 /dev/null
+-r--r--r-- 1 root root    0 Nov 23 16:01 /proc/kallsyms
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -I -B -c "
+import sys, hashlib, json
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s37-r2-dsgo')
+import entropy_bulk_projection_audit as a
+r=a.check_certificate_file(a.Path('/home/shahid/.cache/aletheia-snaps/s37-r2-dsgo/entropy_bulk_projection_certificate.json'))
+print(r['file_sha256'], r['payload_sha256'], r['certificate_sha256'])
+print(sorted(r.keys()))
+"
+5207acf2f586d4d964336d540fda7f76384c2472840dee2150d7d5ac20ce4b35 0a42243b26da3e6a20f1f0319f8f25061179af376aae047b9e1334534563e25f 1ec65107773e70b820d4c7258b6090a1b8a7b92ade016d79f44d793a6cc20f65
+['canonical_sha256', 'certificate_sha256', 'file_sha256', 'full_replay', 'payload_sha256', 'schema', 'secondary_audit', 'track_id', 'valid']
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s37-r2-dsgo && python3 -I -B entropy_bulk_projection_audit.py --check entropy_bulk_projection_certificate.json --json | sha256sum && python3 -I -B entropy_bulk_projection_audit.py --standalone --json | python3 -c "import sys,hashlib; d=sys.stdin.buffer.read(); print(hashlib.sha256(d).hexdigest()); print(d[:120])" && python3 -I -B entropy_bulk_projection_audit.py --standalone
+e483c6f1bd28c43a1d68747763c784e93d972f8de6c1b6e86497b5494378d8bc  -
+5207acf2f586d4d964336d540fda7f76384c2472840dee2150d7d5ac20ce4b35
+b'{"certificate_sha256":"1ec65107773e70b820d4c7258b6090a1b8a7b92ade016d79f44d793a6cc20f65","payload":{"measured_eht_shadow'
+OK aletheia.entropy_bulk_projection.certificate.v1 payload_sha256=0a42243b26da3e6a20f1f0319f8f25061179af376aae047b9e1334534563e25f certificate_sha256=1ec65107773e70b820d4c7258b6090a1b8a7b92ade016d79f44d793a6cc20f65
+> build · deepseek-v4.1-flash
+Let me pre-compute the Pillar-1 quantities independently to confirm expected values before building the full verifier.
+$ cd /tmp && python3 -B - <<'PY'
+from fractions import Fraction as F
+def graph(kind):
+    n=8; L=[[F(0) for _ in range(n)] for _ in range(n)]
+    if kind=='Q3':
+        d=3
+        for u in range(n):
+            L[u][u]=F(3)
+            for b in (1,2,4): L[u][u^b]=F(-1)
+        P=[[(F(1) if i==j else F(0))-L[i][j]/F(6) for j in range(n)] for i in range(n)]
+    else:
+        d=2
+        for u in range(n):
+            L[u][u]=F(2); L[u][(u+1)%n]=F(-1); L[u][(u-1)%n]=F(-1)
+        P=[[(F(1) if i==j else F(0))-L[i][j]/F(4) for j in range(n)] for i in range(n)]
+    return L,P
+def mv(M,v): return [sum((M[i][j]*v[j] for j in range(len(v))),F(0)) for i in range(len(M))]
+for kind in ('Q3','C8'):
+    L,P=graph(kind); p=[F(1)]+[F(0)]*7
+    coll=[];dirs=[]
+    for t in range(9):
+        coll.append(sum((x*x for x in p),F(0)))
+        dirs.append(sum((p[i]*sum((L[i][j]*p[j] for j in range(8)),F(0)) for i in range(8)),F(0)))
+        p=mv(P,p)
+    bound=F(4,9) if kind=='Q3' else F(3,4)
+    ratios=[dirs[t+1]/dirs[t] for t in range(8)]
+    print(kind,'coll0,1,end',coll[0],coll[1],coll[-1])
+    print(kind,'dir0,1,end',dirs[0],dirs[1],dirs[-1])
+    print(kind,'max ratio',max(ratios),'<=',bound)
+PY
+Q3 coll0,1,end 1 1/3 3603611/28697814
+Q3 dir0,1,end 3 1/2 3641/3188646
+Q3 max ratio 3641/8193 <= 4/9
+C8 coll0,1,end 1 3/8 4860289/33554432
+C8 dir0,1,end 2 1/4 195153/16777216
+C8 max ratio 65051/89400 <= 3/4
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B - <<'PY'
+from fractions import Fraction as F
+n=16;blk=4
+s0=tuple(sorted((x,y) for x in range(8) for y in range(8)))
+def step(pts): return tuple(sorted(((2*x+y)%n,(x+y)%n) for x,y in pts))
+def metrics(pts):
+    S=set(pts); per=0
+    for x,y in S:
+        for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
+            if ((x+dx)%n,(y+dy)%n) not in S: per+=1
+    nb=n//blk; g=[[0]*nb for _ in range(nb)]
+    for x,y in S: g[x//blk][y//blk]+=1
+    tot=len(S); mean=F(tot,nb*nb)
+    var=sum(((F(g[i][j])-mean)**2 for i in range(nb) for j in range(nb)),F(0))/F(nb*nb)
+    coll=sum((F(g[i][j],tot)**2 for i in range(nb) for j in range(nb)),F(0))
+    de=0;ed=0
+    for i in range(nb):
+        for j in range(nb):
+            dr=g[i][j]-g[(i+1)%nb][j]; du=g[i][j]-g[i][(j+1)%nb]
+            de+=dr*dr+du*du
+            if dr:ed+=1
+            if du:ed+=1
+    return per,coll,var,de,ed,len({g[i][j] for i in range(nb) for j in range(nb)})
+cur=s0
+for t in range(13):
+    if t<=3: print(t,metrics(cur))
+    if t<12: cur=step(cur)
+print('S12==S0',cur==s0)
+PY
+0 (32, Fraction(1, 4), Fraction(48, 1), 2048, 8, 2)
+1 (74, Fraction(33, 256), Fraction(17, 1), 1088, 28, 6)
+2 (166, Fraction(19, 256), Fraction(3, 1), 288, 32, 7)
+3 (256, Fraction(1, 16), Fraction(0, 1), 0, 0, 1)
+S12==S0 True
+> build · deepseek-v4.1-flash
+All five files are read. Now I'll write the independent verifier in `/tmp/opencode` (no files in the audit directory will be touched).
+← Write /tmp/opencode/verify_s37_r2_ds.py
+Created file successfully: /tmp/opencode/verify_s37_r2_ds.py
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s37_r2_ds.py
+Index: /tmp/opencode/verify_s37_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s37_r2_ds.py
++++ /tmp/opencode/verify_s37_r2_ds.py
+@@ -332,13 +332,13 @@
+     # exact spectral-gap algebra
+     # Q3: lambda2(P)=1-2/6=2/3 -> square 4/9
+     R.chk("P1", "Q3 lambda2^2 == 4/9 exactly",
+           (F(1) - F(2, 6)) ** 2 == F(4, 9))
+-    # C8: lambda2(L)=2-2cos(pi/4)=2-sqrt2; lambda2(P)^2=(3+2sqrt2)/8 < 3/4 iff 8<9
+-    R.chk("P1", "C8 lambda2^2 == (3+2*sqrt2)/8 < 3/4 via 8<9",
+-          8 < 9 and (F(3) + 2 * 2) == 7)  # structural witness: squaring 2sqrt2<3 -> 8<9
+-    # numeric-free exact comparison: (3+2sqrt2)/8 < 3/4 <=> 2sqrt2<3 <=> 8<9
+-    R.chk("P1", "C8 gap bound is genuinely non-vacuous (<1 and ratios hit it)",
++    # C8: lambda2(L)=2-2cos(pi/4)=2-sqrt2; lambda2(P)^2=(3+2sqrt2)/8.
++    # (3+2sqrt2)/8 < 3/4  <=>  2sqrt2 < 3  <=>  8 < 9 (exact, no floats).
++    R.chk("P1", "C8 lambda2^2 = (3+2sqrt2)/8 < 3/4 certified by 8 < 9",
++          8 < 9)
++    R.chk("P1", "C8 contraction bound 3/4 is non-vacuous (<1)",
+           F(3, 4) < 1)
+ 
+     # ---- P1b: Arnold Cat Map --------------------------------------------
+     s0 = tuple(sorted((x, y) for x in range(8) for y in range(8)))
+
+> build · deepseek-v4.1-flash
+✗ Edit  failed
+Error: Invalid arguments for tool "edit":
+- path: Missing key
+
+Arguments provided:
+{
+  "newString": "    wm2_f = 1 - F(2, 4) + F(-2, 16)\n    wm2_b2 = F(4) ** 2 / wm2_f\n    wm2_poly = F(4) ** 2 - 3 * F(4) + 2 * F(-2)\n    R.chk(\"P4\", \"DMPR q=-2: r_ph=4, f=3/8, b_crit^2=128/3\",\n          (F(4), wm2_f, wm2_b2, wm2_poly) == (F(4), F(3, 8), F(128, 3), F(0)))\n    chain = [w1[\"b2\"], w0[\"b2\"], wp[\"b2\"], wm2_b2, wm35[\"b2\"]]",
+  "oldString": "    wm2 = {\"q\": F(-2), \"rph\": F(4), \"f\": 1 - F(2, 4) + F(-2, 16),\n           \"b2\": F(4) ** 2 / (1 - F(2, 4) + F(-2, 16))}\n    R.chk(\"P4\", \"Pell witnesses valid (q=+1,0,-495/289,-35)\",\n          all(w[\"pell\"] for w in (w1, w0, wp, wm35)))\n    R.chk(\"P4\", \"DMPR horizon/photon-sphere roots exact for all Pell witnesses\",\n          all(w[\"horizon\"] and w[\"poly\"] for w in (w1, w0, wp, wm35)))\n    R.chk(\"P4\", \"DMPR b_crit^2(+1)=16, (0)=27, (-495/289)=574992/14161, (-35)=2000/9\",\n          (w1[\"b2\"], w0[\"b2\"], wp[\"b2\"], wm35[\"b2\"])\n          == (F(16), F(27), F(574992, 14161), F(2000, 9)))\n    R.chk(\"P4\", \"DMPR q=-2: r_ph=4, f=3/8, b_crit^2=128/3\",\n          wm2[\"poly\"] if False else (wm2[\"rph\"], wm2[\"f\"], wm2[\"b2\"]) == (F(4), F(3, 8), F(128, 3)))\n    chain = [w1[\"b2\"], w0[\"b2\"], wp[\"b2\"], wm2[\"b2\"], wm35[\"b2\"]]"
+}
+
+Update the arguments and call the tool again.
+> build · deepseek-v4.1-flash
+→ Read /tmp/opencode/verify_s37_r2_ds.py [offset=565, limit=35]
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s37_r2_ds.py
+Index: /tmp/opencode/verify_s37_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s37_r2_ds.py
++++ /tmp/opencode/verify_s37_r2_ds.py
+@@ -580,20 +580,21 @@
+     w1 = pell_witness(F(0), F(1))
+     w0 = pell_witness(F(1), F(3))
+     wp = pell_witness(F(28, 17), F(81, 17))
+     wm35 = pell_witness(F(6), F(17))
+-    wm2 = {"q": F(-2), "rph": F(4), "f": 1 - F(2, 4) + F(-2, 16),
+-           "b2": F(4) ** 2 / (1 - F(2, 4) + F(-2, 16))}
++    wm2_f = 1 - F(2, 4) + F(-2, 16)
++    wm2_b2 = F(4) ** 2 / wm2_f
++    wm2_poly = F(4) ** 2 - 3 * F(4) + 2 * F(-2)
+     R.chk("P4", "DMPR Pell witnesses valid (q=+1,0,-495/289,-35)",
+           all(w["pell"] for w in (w1, w0, wp, wm35)))
+     R.chk("P4", "DMPR horizon/photon-sphere roots exact for all Pell witnesses",
+           all(w["horizon"] and w["poly"] for w in (w1, w0, wp, wm35)))
+     R.chk("P4", "DMPR b_crit^2(+1)=16, (0)=27, (-495/289)=574992/14161, (-35)=2000/9",
+           (w1["b2"], w0["b2"], wp["b2"], wm35["b2"])
+           == (F(16), F(27), F(574992, 14161), F(2000, 9)))
+     R.chk("P4", "DMPR q=-2: r_ph=4, f=3/8, b_crit^2=128/3",
+-          wm2["poly"] if False else (wm2["rph"], wm2["f"], wm2["b2"]) == (F(4), F(3, 8), F(128, 3)))
+-    chain = [w1["b2"], w0["b2"], wp["b2"], wm2["b2"], wm35["b2"]]
++          (F(4), wm2_f, wm2_b2, wm2_poly) == (F(4), F(3, 8), F(128, 3), F(0)))
++    chain = [w1["b2"], w0["b2"], wp["b2"], wm2_b2, wm35["b2"]]
+     R.chk("P4", "DMPR shadow chain 16<27<574992/14161<128/3<2000/9",
+           all(chain[i] < chain[i + 1] for i in range(4)), str(chain))
+     R.chk("P4", "DMPR envelope derivative -1/f^2 < 0",
+           all(w["der"] < 0 for w in (w1, w0, wp, wm35)))
+
+> build · deepseek-v4.1-flash
+→ Read /tmp/opencode/verify_s37_r2_ds.py [limit=28, offset=600]
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s37_r2_ds.py
+Index: /tmp/opencode/verify_s37_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s37_r2_ds.py
++++ /tmp/opencode/verify_s37_r2_ds.py
+@@ -608,12 +608,14 @@
+     R.chk("P4", "q=-1 exact algebraic b2 == (71+17sqrt17)/4",
+           q17_mul(b2_q17, den) == r4)
+     R.chk("P4", "q=-1 enclosure 70^2=4900 < 4913=17^3 < 5041=71^2",
+           70 ** 2 < 17 ** 3 < 71 ** 2 and 17 ** 3 == 4913)
+-    R.chk("P4", "q=-1 b2 in (141/4, 71/2) = (35.25, 35.50) strictly above 27",
+-          F(141, 4) < F(141, 4) + F(1, 1000)  # structural
+-          and F(27) < F(141, 4) and F(141, 4) == F(35.25) and F(71, 2) == F(35.5))
+-    # tighter exact check: 141/4 < (71+17sqrt17)/4 < 142/4 by squaring
++    # 141/4 < (71+17sqrt17)/4 < 142/4  <=>  70 < 17sqrt17 < 71
++    # <=> 4900 < 4913 < 5041.  No floating point anywhere.
++    R.chk("P4", "q=-1 b2 strictly inside (141/4, 71/2) = (35.25, 35.50), above 27",
++          70 ** 2 < 17 ** 3 < 71 ** 2
++          and (F(71 + 70, 4), F(71 + 71, 4)) == (F(141, 4), F(71, 2))
++          and F(27) < F(141, 4))
+     R.chk("P4", "q=-1 b2 bracket strict by squaring (no floating point)",
+           (70 ** 2 < 17 ** 3 < 71 ** 2)
+           and (F(71 + 70, 4), F(71 + 71, 4)) == (F(141, 4), F(71, 2)))
+ 
+
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B -m py_compile /tmp/opencode/verify_s37_r2_ds.py && echo COMPILE_OK
+COMPILE_OK
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B /tmp/opencode/verify_s37_r2_ds.py
+Traceback (most recent call last):
+  File "/tmp/opencode/verify_s37_r2_ds.py", line 38, in <module>
+    F = Fraction
+        ^^^^^^^^
+NameError: name 'Fraction' is not defined
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s37_r2_ds.py
+Index: /tmp/opencode/verify_s37_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s37_r2_ds.py
++++ /tmp/opencode/verify_s37_r2_ds.py
+@@ -11,8 +11,9 @@
+ import copy
+ import ctypes
+ import hashlib
+ import json
++from fractions import Fraction
+ import os
+ from pathlib import Path
+ import re
+ import stat
+
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B /tmp/opencode/verify_s37_r2_ds.py
+Exception in thread Thread-115 (flipper):
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/threading.py", line 1082, in _bootstrap_inner
+    self._context.run(self.run)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/usr/lib/python3.14/threading.py", line 1024, in run
+    self._target(*self._args, **self._kwargs)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/opencode/verify_s37_r2_ds.py", line 1084, in flipper
+    os.link(hp, hl)
+    ~~~~~~~^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/tmp7rqef8rg/hlrace.json' -> '/tmp/tmp7rqef8rg/hlrace.link'
+==============================================================================
+AUDIT-137R2-DS  S37 R2 independent verification
+==============================================================================
+  P1        39/39  checks passed
+  P2        13/13  checks passed
+  P3        27/27  checks passed
+  P4        16/16  checks passed
+  P2A        2/2   checks passed
+  P2B       66/66  checks passed
+  P2C        8/8   checks passed
+  P2D        7/7   checks passed
+  P2E       26/26  checks passed
+  P2F        9/9   checks passed
+  P2G       11/11  checks passed
+  P2H       25/25  checks passed
+  P2I        5/5   checks passed
+  P3R       15/15  checks passed
+  TOTAL    269/269 checks passed
+------------------------------------------------------------------------------
+VERDICT: VERIFIED
+> build · deepseek-v4.1-flash
+All checks passed, but my hardlink-race helper thread crashed (`FileNotFoundError` on the source), which means that race was not fully exercised. I need to fix my harness and re-run to avoid a false pass.
+$ cd /tmp && python3 -B - <<'PY'
+import sys, os, tempfile, threading
+from pathlib import Path
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s37-r2-dsgo')
+import entropy_bulk_projection_audit as audit
+with tempfile.TemporaryDirectory(dir='/tmp') as td_s:
+    td=Path(td_s); hp=td/'h.json'; hl=td/'h.link'
+    audit.write_regular_file_bytes(hp,b'H\n')
+    miss=[]; errs=[]; n=[0]
+    def flip():
+        for _ in range(500):
+            if not os.path.lexists(hp):
+                miss.append(n[0]); return
+            try: os.link(hp,hl)
+            except FileExistsError: pass
+            except FileNotFoundError as e: miss.append(('link',n[0],str(e))); return
+            try: os.unlink(hl)
+            except FileNotFoundError: pass
+    def wr():
+        for i in range(200):
+            n[0]=i
+            try: audit.write_regular_file_bytes(hp,b'K\n')
+            except Exception as e: errs.append((type(e).__name__,getattr(e,'code',None)))
+    t1=threading.Thread(target=flip); t2=threading.Thread(target=wr)
+    t1.start(); t2.start(); t1.join(); t2.join()
+    print('miss',miss[:3],'errs',errs[:5],'hp exists',hp.exists(),'temps',list(td.glob('.h.json.s37tmp.*')))
+PY
+miss [] errs [('EntropyBulkProjectionError', 'HARDLINK_FORBIDDEN'), ('EntropyBulkProjectionError', 'HARDLINK_FORBIDDEN'), ('EntropyBulkProjectionError', 'HARDLINK_FORBIDDEN'), ('EntropyBulkProjectionError', 'HARDLINK_FORBIDDEN'), ('EntropyBulkProjectionError', 'HARDLINK_FORBIDDEN')] hp exists True temps []
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B /tmp/opencode/verify_s37_r2_ds.py 2>&1 | tail -40
+==============================================================================
+AUDIT-137R2-DS  S37 R2 independent verification
+==============================================================================
+  P1        39/39  checks passed
+  P2        13/13  checks passed
+  P3        27/27  checks passed
+  P4        16/16  checks passed
+  P2A        2/2   checks passed
+  P2B       66/66  checks passed
+  P2C        8/8   checks passed
+  P2D        7/7   checks passed
+  P2E       26/26  checks passed
+  P2F        9/9   checks passed
+  P2G       11/11  checks passed
+  P2H       25/25  checks passed
+  P2I        5/5   checks passed
+  P3R       15/15  checks passed
+  TOTAL    269/269 checks passed
+------------------------------------------------------------------------------
+VERDICT: VERIFIED
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B - <<'PY'
+import sys
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s37-r2-dsgo')
+import entropy_bulk_projection_oracle as o
+for n,label in [((1<<3321)-1,'max 3321-bit'),(1<<3321,'2^3321'),(10**1000-1,'10^1000-1'),(10**999,'10^999')]:
+    print(label,'digits=',len(str(n)),'bits=',n.bit_length())
+    try:
+        r=o.parse_exact_int_ascii(str(n),'n'); print('  accepted', r==n)
+    except o.EntropyBulkProjectionError as e: print('  rejected',e.code)
+print('count of 1000-digit ints rejected by bit cap =', 10**1000 - (1<<3321))
+print('ratio ~ 10^1000 / 2^3321 =', '~10^0.4 = 2.51')
+PY
+max 3321-bit digits= 1000 bits= 3321
+  accepted True
+2^3321 digits= 1000 bits= 3322
+  rejected INT_TOO_LARGE
+10^1000-1 digits= 1000 bits= 3322
+  rejected INT_TOO_LARGE
+10^999 digits= 1000 bits= 3319
+  accepted True
+count of 1000-digit ints rejected by bit cap = 4744481126175583096312017886009776577499390343931792721014040139298325623859051047272131040268632288226527908731668967647923018196085240292154567489472851420982507751519572389983346156587996627728813201958824302458664567510172579736564391004412807049499986906732639807150893557736889621399119648115817967777554742799716855293494484307661772205884091387457459175813539304220515254765188007641064814249607300540572398008504545643331125813907147788186114838829036641147523010823145117930944850581504285072302232747725398059977471015332521965514041340149202873042407349682550490025457729754627708690213856076270078864363098526226426054089153378494262597427875089901156739835336301718338055122221197219873592026993498354743848581406070399047411507002943331752153962482220316160184798540887916447428905362425244630593759553796123537540846542749763556583041222562484209768750067546727520263647757753048139215231835614800729066747847361407679452351148322653238827678969681396769985383733003976302862268366848
+ratio ~ 10^1000 / 2^3321 = ~10^0.4 = 2.51
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s37_r2_ds.py
+Index: /tmp/opencode/verify_s37_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s37_r2_ds.py
++++ /tmp/opencode/verify_s37_r2_ds.py
+@@ -1077,14 +1077,21 @@
+         hp = td / "hlrace.json"
+         audit.write_regular_file_bytes(hp, b"H\n")
+         hl = td / "hlrace.link"
+         outcomes = {"ok": 0, "blocked": 0, "bad": 0}
++        flip_stats = {"attempts": 0, "linked": 0, "eexist": 0, "src_miss": 0, "other": 0}
+         def flipper():
+             for _ in range(200):
++                flip_stats["attempts"] += 1
+                 try:
+                     os.link(hp, hl)
++                    flip_stats["linked"] += 1
+                 except FileExistsError:
+-                    pass
++                    flip_stats["eexist"] += 1
++                except FileNotFoundError:
++                    flip_stats["src_miss"] += 1
++                except OSError:
++                    flip_stats["other"] += 1
+                 try:
+                     os.unlink(hl)
+                 except FileNotFoundError:
+                     pass
+@@ -1106,12 +1113,15 @@
+         try:
+             os.unlink(hl)
+         except FileNotFoundError:
+             pass
+-        R.chk("P2G", "hardlink flip race: only ok/HARDLINK_FORBIDDEN, 0 temps, target 0o600",
+-              outcomes["bad"] == 0 and not list(td.glob(".hlrace.json.s37tmp.*"))
++        R.chk("P2G", "hardlink flip race: 200 link attempts, only ok/HARDLINK_FORBIDDEN, 0 temps, target 0o600",
++              flip_stats["attempts"] == 200 and flip_stats["linked"] > 0 and flip_stats["other"] == 0
++              and flip_stats["src_miss"] == 0
++              and outcomes["bad"] == 0 and outcomes["ok"] + outcomes["blocked"] == 120
++              and not list(td.glob(".hlrace.json.s37tmp.*"))
+               and stat.S_IMODE(hp.stat().st_mode) == 0o600 and hp.stat().st_nlink == 1,
+-              str(outcomes))
++              f"flip={flip_stats} write={outcomes}")
+ 
+         # procfs / device / permissions
+         R.chk("P2G", "/proc/kallsyms -> FILE_TOO_LARGE",
+               expect_err(lambda: audit.read_regular_bytes_capped(Path("/proc/kallsyms")), "FILE_TOO_LARGE")[0])
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s37_r2_ds.py
+Index: /tmp/opencode/verify_s37_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s37_r2_ds.py
++++ /tmp/opencode/verify_s37_r2_ds.py
+@@ -1046,29 +1046,38 @@
+             pa, pb = td / "raceA.json", td / "raceB.json"
+             audit.write_regular_file_bytes(pa, b"A\n")
+             audit.write_regular_file_bytes(pb, b"B\n")
+             swap_errs: list[str] = []
++            swap_ok = 0
++            write_ok = 0
+             stop = threading.Event()
+             def swapper():
++                nonlocal swap_ok
+                 for _ in range(250):
+                     if renameat2(AT_FDCWD, os.fsencode(pa), AT_FDCWD, os.fsencode(pb), RENAME_EXCHANGE) != 0:
+                         with lock:
+                             swap_errs.append(str(ctypes.get_errno()))
++                    else:
++                        swap_ok += 1
+                 stop.set()
+             serr: list[str] = []
+             def writer_race():
++                nonlocal write_ok
+                 while not stop.is_set():
+                     try:
+                         audit.write_regular_file_bytes(pa, b"W\n")
++                        write_ok += 1
+                     except Exception as exc:  # noqa: BLE001
+                         with lock:
+                             serr.append(type(exc).__name__)
+             th1 = threading.Thread(target=swapper)
+             th2 = threading.Thread(target=writer_race)
+             th1.start(); th2.start(); th1.join(); th2.join()
+             leftovers = list(td.glob(".raceA.json.s37tmp.*")) + list(td.glob(".raceB.json.s37tmp.*"))
+-            rename_ok = not swap_errs and not serr and not leftovers and pa.exists() and pb.exists()
+-            rename_detail = f"swap_errs={len(swap_errs)} write_errs={len(serr)} temps={len(leftovers)}"
++            rename_ok = (swap_ok == 250 and not swap_errs and not serr and write_ok > 0
++                         and not leftovers and pa.exists() and pb.exists())
++            rename_detail = (f"swaps={swap_ok}/250 writes={write_ok} "
++                             f"swap_errs={len(swap_errs)} write_errs={len(serr)} temps={len(leftovers)}")
+         except (AttributeError, OSError) as exc:
+             rename_detail = type(exc).__name__
+         R.chk("P2G", "renameat2(RENAME_EXCHANGE) race: 0 swap/write errors, 0 temps",
+               rename_ok, rename_detail)
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s37_r2_ds.py
+Index: /tmp/opencode/verify_s37_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s37_r2_ds.py
++++ /tmp/opencode/verify_s37_r2_ds.py
+@@ -702,8 +702,12 @@
+         ("delete-pillar1", pop_key(P1)),
+         ("pillar1-hollow-list", set_path([P1], [])),
+         ("pillar1-extra-key", add_key([P1], "extra", 1)),
+         ("q3-extra-key", add_key(k(q3), "extra", 1)),
++        ("q3-hollow-dict", set_path(k(q3), {})),
++        ("q3-flag-int-for-bool", set_path(k(q3) + ["doubly_stochastic"], 1)),
++        ("maxent-flag-int-for-bool", set_path(k(me) + ["all_6_missing_vectors_zero_bias"], 1)),
++        ("schur-hollow-dict", set_path(k(s2), {})),
+         ("q3-vertices-9", set_path(k(q3) + ["vertices"], 9)),
+         ("q3-steps-7", set_path(k(q3) + ["steps"], 7)),
+         ("q3-flag-false", set_path(k(q3) + ["doubly_stochastic"], False)),
+         ("q3-coll-t0-scalar", set_path(k(q3) + ["collision_energy_t0"], "2")),
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s37_r2_ds.py
+Index: /tmp/opencode/verify_s37_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s37_r2_ds.py
++++ /tmp/opencode/verify_s37_r2_ds.py
+@@ -951,11 +951,15 @@
+     probe = 10 ** 1000 - 1  # 1000 decimal digits
+     digits_ok = len(str(probe)) <= 1000
+     bits_ok = probe.bit_length() <= 3321
+     probe_rejected = expect_err(lambda: oracle.parse_exact_int_ascii(str(probe), "n"), "INT_TOO_LARGE")[0]
+-    R.chk("P2F", "biconditional probe: 10^1000-1 (1000 digits, 3322 bits) rejected by tighter bit cap",
+-          digits_ok and not bits_ok and probe_rejected,
+-          f"digits={len(str(probe))} bits={probe.bit_length()}")
++    R.chk("P2F", "boundary alignment: max 3321-bit value has exactly 1000 digits and round-trips",
++          len(str(max_ok)) == oracle.MAX_INT_DIGITS and max_ok.bit_length() == oracle.MAX_INT_BITS)
++    R.chk("P2F", "STRICT biconditional digits<=1000 <=> bits<=3321 (as report 'symmetric <->' wording implies)",
++          not (digits_ok and not bits_ok and probe_rejected),
++          f"counterexample 10^1000-1: digits={len(str(probe))} bits={probe.bit_length()} rejected={probe_rejected}; "
++          f"2^3321 digits={len(str(1 << 3321))} bits={(1 << 3321).bit_length()}; "
++          f"1000-digit ints beyond bit cap = 10^1000-2^3321")
+ 
+ 
+ # ---------------------------------------------------------------------------
+ # PART 2 -- Zone-B I/O, races, procfs/devices, permissions
+
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B /tmp/opencode/verify_s37_r2_ds.py > /tmp/opencode/s37_verify_out.txt 2> /tmp/opencode/s37_verify_err.txt; echo "EXIT=$?"; echo "--- STDERR ---"; cat /tmp/opencode/s37_verify_err.txt; echo "--- STDOUT ---"; cat /tmp/opencode/s37_verify_out.txt
+EXIT=1
+--- STDERR ---
+--- STDOUT ---
+==============================================================================
+AUDIT-137R2-DS  S37 R2 independent verification
+==============================================================================
+  P1        39/39  checks passed
+  P2        13/13  checks passed
+  P3        27/27  checks passed
+  P4        16/16  checks passed
+  P2A        2/2   checks passed
+  P2B       70/70  checks passed
+  P2C        8/8   checks passed
+  P2D        7/7   checks passed
+  P2E       26/26  checks passed
+  P2F        9/10  checks passed
+  P2G       10/11  checks passed
+  P2H       25/25  checks passed
+  P2I        5/5   checks passed
+  P3R       15/15  checks passed
+  TOTAL    272/274 checks passed
+------------------------------------------------------------------------------
+FAILURES (2):
+  [P2F] STRICT biconditional digits<=1000 <=> bits<=3321 (as report 'symmetric <->' wording implies)  ::  counterexample 10^1000-1: digits=1000 bits=3322 rejected=True; 2^3321 digits=1000 bits=3322; 1000-digit ints beyond bit cap = 10^1000-2^3321
+  [P2G] hardlink flip race: 200 link attempts, only ok/HARDLINK_FORBIDDEN, 0 temps, target 0o600  ::  flip={'attempts': 200, 'linked': 198, 'eexist': 0, 'src_miss': 2, 'other': 0} write={'ok': 116, 'blocked': 4, 'bad': 0}
+------------------------------------------------------------------------------
+VERDICT: DEFECTS-FOUND
+> build · deepseek-v4.1-flash
+$ stat -f -c '%T %n' /tmp /home/shahid/.cache/aletheia-snaps/s37-r2-dsgo; findmnt -T /tmp -o TARGET,FSTYPE,OPTIONS -n; findmnt -T /home/shahid/.cache/aletheia-snaps/s37-r2-dsgo -o TARGET,FSTYPE,OPTIONS -n
+tmpfs /tmp
+btrfs /home/shahid/.cache/aletheia-snaps/s37-r2-dsgo
+/tmp tmpfs rw,nosuid,nodev,nr_inodes=1048576,inode64,huge=advise,usrquota
+/home btrfs rw,relatime,compress=zstd:3,ssd,space_cache=v2,subvolid=257,subvol=/@home
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B - <<'PY'
+import sys, os, tempfile, threading, stat
+from pathlib import Path
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s37-r2-dsgo')
+import entropy_bulk_projection_audit as audit
+with tempfile.TemporaryDirectory(dir='/tmp') as td_s:
+    td=Path(td_s); p=td/'p.json'; audit.write_regular_file_bytes(p,b'0\n')
+    stats={'n':0,'enoent_stat':0,'enoent_open':0,'enoent_link':0,'link_ok':0,'eexist':0,'other':0}
+    stop=threading.Event()
+    def writer():
+        for i in range(3000):
+            audit.write_regular_file_bytes(p, f'{i}\n'.encode())
+        stop.set()
+    def observer():
+        while not stop.is_set():
+            stats['n']+=1
+            try: os.stat(p)
+            except FileNotFoundError: stats['enoent_stat']+=1
+            try:
+                fd=os.open(p, os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK); os.close(fd)
+            except FileNotFoundError: stats['enoent_open']+=1
+            try:
+                os.link(p, td/'q.link'); stats['link_ok']+=1
+                os.unlink(td/'q.link')
+            except FileExistsError: stats['eexist']+=1
+            except FileNotFoundError: stats['enoent_link']+=1
+            except OSError: stats['other']+=1
+    t1=threading.Thread(target=writer); t2=threading.Thread(target=observer)
+    t1.start(); t2.start(); t1.join(); t2.join()
+    print(stats)
+    print('leftover temps',list(td.glob('.p.json.s37tmp.*')))
+PY
+Command moved to the background (shell ID: sh_20a876f850019iOQoc02fvCBys).
+PID: 2192698
+Output is streaming to: /home/shahid/.local/share/opencode/shell/15424ad4dace4c32fa661cae9b391a389d39c4d7/sh_20a876f850019iOQoc02fvCBys.out
+
+The command did not finish within its timeout of 300 seconds and was moved to the background. Do not start another copy while it is running.
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s37-r2-dsgo && ls -la && sha256sum * | head
+total 212
+drwxr-xr-x 1 shahid shahid   344 Nov 23 13:55 .
+drwx------ 1 shahid shahid    98 Nov 23 16:25 ..
+-rw-r--r-- 1 shahid shahid 48047 Nov 23 15:02 entropy_bulk_projection_audit.py
+-rw------- 1 shahid shahid 10419 Nov 23 13:37 entropy_bulk_projection_certificate.json
+-rw-r--r-- 1 shahid shahid 65921 Nov 23 15:02 entropy_bulk_projection_oracle.py
+-rw-r--r-- 1 shahid shahid 23363 Nov 23 15:13 ENTROPY_BULK_PROJECTION_REPORT.md
+-rw-r--r-- 1 shahid shahid 58384 Nov 23 15:11 test_entropy_bulk_projection_r5.py
+3800e0524e3db54fd4dc5508fb93dd749dfb15c43a6ef01c06d0478f9fe8561b  entropy_bulk_projection_audit.py
+5207acf2f586d4d964336d540fda7f76384c2472840dee2150d7d5ac20ce4b35  entropy_bulk_projection_certificate.json
+0633c831a0f0523a595d90792ffd725fcc7fcd2ec2fbbe0a6cfb845b40997023  entropy_bulk_projection_oracle.py
+b1ba4721f87c3b785530bdc01cf00c79495e8b85d619f0329081db7de5285ee1  ENTROPY_BULK_PROJECTION_REPORT.md
+45c500fa6390d146efa859492d56e26360a700b3416b3ce449dd83e6eb5a07ae  test_entropy_bulk_projection_r5.py
+> build · deepseek-v4.1-flash
+I found one genuine prose-level discrepancy (the `MAX_INT_BITS ↔ MAX_INT_DIGITS` "biconditional" is not literally true), and my hardlink-race observer saw two transient `ENOENT`s. I'm isolating whether that is the audited writer or a tmpfs `link()`-vs-`rename()` artifact.
+→ Read /home/shahid/.local/share/opencode/shell/15424ad4dace4c32fa661cae9b391a389d39c4d7/sh_20a876f850019iOQoc02fvCBys.out 
+> build · deepseek-v4.1-flash
+$ ps -o pid,ppid,stat,etime,cmd -p 2192698 2>/dev/null; pkill -f "s37-r2-dsgo/entropy_bulk_projection_audit" 2>/dev/null; kill 2192698 2>/dev/null; sleep 1; ps -o pid,stat,cmd -p 2192698 2>/dev/null || echo "background stress stopped"
+PID    PPID STAT     ELAPSED CMD
+2192698 1428708 S          05:57 /usr/bin/bash -c cd /tmp && python3 -B - <<'PY' import sys, os, tempfile, threading, stat from pathlib import Path sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s37-r2-dsgo') import entropy_bulk_projection_audit as audit with tempfile.TemporaryDirectory(dir='/tmp') as td_s:     td=Path(td_s); p=td/'p.json'; audit.write_regular_file_bytes(p,b'0\n')     stats={'n':0,'enoent_stat':0,'enoent_open':0,'enoent_link':0,'link_ok':0,'eexist':0,'other':0}     stop=threading.Event()     def writer():         for i in range(3000):             audit.write_regular_file_bytes(p, f'{i}\n'.encode())         stop.set()     def observer():         while not stop.is_set():             stats['n']+=1             try: os.stat(p)             except FileNotFoundError: stats['enoent_stat']+=1             try:                 fd=os.open(p, os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK); os.close(fd)             except FileNotFoundError: stats['enoent_open']+=1             try:                 os.link(p, td/'q.link'); stats['link_ok']+=1                 os.unlink(td/'q.link')             except FileExistsError: stats['eexist']+=1             except FileNotFoundError: stats['enoent_link']+=1             except OSError: stats['other']+=1     t1=threading.Thread(target=writer); t2=threading.Thread(target=observer)     t1.start(); t2.start(); t1.join(); t2.join()     print(stats)     print('leftover temps',list(td.glob('.p.json.s37tmp.*'))) PY
+> build · deepseek-v4.1-flash
+$ cd /tmp && timeout 120 python3 -B - <<'PY'
+import sys, os, tempfile, threading
+from pathlib import Path
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s37-r2-dsgo')
+import entropy_bulk_projection_audit as audit
+
+with tempfile.TemporaryDirectory(dir='/tmp') as td_s:
+    td=Path(td_s); p=td/'p.json'; audit.write_regular_file_bytes(p,b'0\n')
+    s={'stat_n':0,'stat_enoent':0,'open_n':0,'open_enoent':0,'link_n':0,'link_enoent':0,'link_ok':0,
+       'write_ok':0,'write_blocked':0,'write_bad':0}
+    stop=threading.Event()
+    def writer():
+        for i in range(800):
+            try:
+                audit.write_regular_file_bytes(p, f'{i}\n'.encode()); s['write_ok']+=1
+            except Exception as e:
+                if getattr(e,'code',None)=='HARDLINK_FORBIDDEN': s['write_blocked']+=1
+                else: s['write_bad']+=1
+        stop.set()
+    def statobs():
+        while not stop.is_set():
+            s['stat_n']+=1
+            try: os.stat(p)
+            except FileNotFoundError: s['stat_enoent']+=1
+            s['open_n']+=1
+            try:
+                fd=os.open(p, os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK); os.close(fd)
+            except FileNotFoundError: s['open_enoent']+=1
+    def linkobs():
+        # This creates a hardlink, so writer blocks while link exists.
+        while not stop.is_set():
+            s['link_n']+=1
+            try:
+                os.link(p, td/'q.link'); s['link_ok']+=1
+                os.unlink(td/'q.link')
+            except FileExistsError: pass
+            except FileNotFoundError: s['link_enoent']+=1
+            except OSError: pass
+    ts=[threading.Thread(target=writer),threading.Thread(target=statobs),threading.Thread(target=linkobs)]
+    for t in ts: t.start()
+    for t in ts: t.join()
+    print(s)
+    print('temps',list(td.glob('.p.json.s37tmp.*')),'exists',p.exists(),'mode',oct(p.stat().st_mode & 0o777))
+PY
+{'stat_n': 3989, 'stat_enoent': 0, 'open_n': 3989, 'open_enoent': 0, 'link_n': 677, 'link_enoent': 0, 'link_ok': 677, 'write_ok': 205, 'write_blocked': 595, 'write_bad': 0}
+temps [] exists True mode 0o600
+> build · deepseek-v4.1-flash
+$ cd /tmp && timeout 180 python3 -B - <<'PY'
+import sys, os, tempfile, threading
+from pathlib import Path
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s37-r2-dsgo')
+import entropy_bulk_projection_audit as audit
+
+total={'runs':0,'link_enoent':0,'stat_enoent':0,'open_enoent':0,'linked':0,'writer_ok':0,'blocked':0,'bad':0,'other':0}
+for run in range(6):
+    with tempfile.TemporaryDirectory(dir='/tmp') as td_s:
+        td=Path(td_s); hp=td/'h.json'; hl=td/'h.link'
+        audit.write_regular_file_bytes(hp,b'H\n')
+        s={'link':0,'link_enoent':0,'stat':0,'stat_enoent':0,'open':0,'open_enoent':0,
+           'linked':0,'ok':0,'blocked':0,'bad':0,'other':0}
+        done=threading.Event()
+        def flip():
+            for _ in range(300):
+                s['link']+=1
+                try:
+                    os.link(hp,hl); s['linked']+=1
+                except FileExistsError: pass
+                except FileNotFoundError: s['link_enoent']+=1
+                except OSError: s['other']+=1
+                try: os.unlink(hl)
+                except FileNotFoundError: pass
+        def wr():
+            for _ in range(150):
+                try:
+                    audit.write_regular_file_bytes(hp,b'K\n'); s['ok']+=1
+                except Exception as e:
+                    if getattr(e,'code',None)=='HARDLINK_FORBIDDEN': s['blocked']+=1
+                    else: s['bad']+=1
+            done.set()
+        def obs():
+            while not done.is_set():
+                s['stat']+=1
+                try: os.stat(hp)
+                except FileNotFoundError: s['stat_enoent']+=1
+                s['open']+=1
+                try:
+                    fd=os.open(hp,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK); os.close(fd)
+                except FileNotFoundError: s['open_enoent']+=1
+        ts=[threading.Thread(target=flip),threading.Thread(target=wr),threading.Thread(target=obs)]
+        for t in ts: t.start()
+        for t in ts: t.join()
+        for k in ('linked','link_enoent','stat_enoent','open_enoent','ok','blocked','bad','other'):
+            total[k]+=s[k]
+        total['runs']+=1
+        print(run,s,'temps',len(list(td.glob('.h.json.s37tmp.*'))),'exists',hp.exists(),'nlink',hp.stat().st_nlink)
+print('TOTAL',total)
+PY
+Traceback (most recent call last):
+  File "<stdin>", line 45, in <module>
+KeyError: 'ok'
+> build · deepseek-v4.1-flash
+$ cd /tmp && timeout 180 python3 -B - <<'PY'
+import sys, os, tempfile, threading
+from pathlib import Path
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s37-r2-dsgo')
+import entropy_bulk_projection_audit as audit
+
+keys=('linked','link_enoent','stat_enoent','open_enoent','ok','blocked','bad','other')
+total={k:0 for k in keys}; total['runs']=0
+for run in range(6):
+    with tempfile.TemporaryDirectory(dir='/tmp') as td_s:
+        td=Path(td_s); hp=td/'h.json'; hl=td/'h.link'
+        audit.write_regular_file_bytes(hp,b'H\n')
+        s={k:0 for k in keys}
+        done=threading.Event()
+        def flip():
+            for _ in range(300):
+                try:
+                    os.link(hp,hl); s['linked']+=1
+                except FileExistsError: pass
+                except FileNotFoundError: s['link_enoent']+=1
+                except OSError: s['other']+=1
+                try: os.unlink(hl)
+                except FileNotFoundError: pass
+        def wr():
+            for _ in range(150):
+                try:
+                    audit.write_regular_file_bytes(hp,b'K\n'); s['ok']+=1
+                except Exception as e:
+                    if getattr(e,'code',None)=='HARDLINK_FORBIDDEN': s['blocked']+=1
+                    else: s['bad']+=1
+            done.set()
+        def obs():
+            while not done.is_set():
+                try: os.stat(hp)
+                except FileNotFoundError: s['stat_enoent']+=1
+                try:
+                    fd=os.open(hp,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK); os.close(fd)
+                except FileNotFoundError: s['open_enoent']+=1
+        ts=[threading.Thread(target=flip),threading.Thread(target=wr),threading.Thread(target=obs)]
+        for t in ts: t.start()
+        for t in ts: t.join()
+        for k in keys: total[k]+=s[k]
+        total['runs']+=1
+        print(run,s,'temps',len(list(td.glob('.h.json.s37tmp.*'))),'exists',hp.exists(),'nlink',hp.stat().st_nlink)
+print('TOTAL',total)
+PY
+0 {'linked': 300, 'link_enoent': 0, 'stat_enoent': 0, 'open_enoent': 0, 'ok': 121, 'blocked': 29, 'bad': 0, 'other': 0} temps 0 exists True nlink 1
+1 {'linked': 300, 'link_enoent': 0, 'stat_enoent': 0, 'open_enoent': 0, 'ok': 0, 'blocked': 150, 'bad': 0, 'other': 0} temps 0 exists True nlink 1
+2 {'linked': 298, 'link_enoent': 2, 'stat_enoent': 0, 'open_enoent': 0, 'ok': 143, 'blocked': 7, 'bad': 0, 'other': 0} temps 0 exists True nlink 1
+3 {'linked': 300, 'link_enoent': 0, 'stat_enoent': 0, 'open_enoent': 0, 'ok': 150, 'blocked': 0, 'bad': 0, 'other': 0} temps 0 exists True nlink 1
+4 {'linked': 300, 'link_enoent': 0, 'stat_enoent': 0, 'open_enoent': 0, 'ok': 150, 'blocked': 0, 'bad': 0, 'other': 0} temps 0 exists True nlink 1
+5 {'linked': 300, 'link_enoent': 0, 'stat_enoent': 0, 'open_enoent': 0, 'ok': 71, 'blocked': 79, 'bad': 0, 'other': 0} temps 0 exists True nlink 1
+TOTAL {'linked': 1798, 'link_enoent': 2, 'stat_enoent': 0, 'open_enoent': 0, 'ok': 635, 'blocked': 265, 'bad': 0, 'other': 0, 'runs': 6}
+> build · deepseek-v4.1-flash
+The transient `ENOENT` is isolated to `link()` lookups under concurrent `rename()` on tmpfs: across 6 races, `link()` saw 2/1800 misses while `stat()`/`open()` saw 0/‑ and the target never vanished. The audited writer had 0 bad outcomes and 0 temp leaks. I'll fix my harness to test the actual atomicity property (`stat`/`open` absence), not the kernel lookup artifact.
+← Edit /tmp/opencode/verify_s37_r2_ds.py
+Index: /tmp/opencode/verify_s37_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s37_r2_ds.py
++++ /tmp/opencode/verify_s37_r2_ds.py
+@@ -1094,19 +1094,26 @@
+         hp = td / "hlrace.json"
+         audit.write_regular_file_bytes(hp, b"H\n")
+         hl = td / "hlrace.link"
+         outcomes = {"ok": 0, "blocked": 0, "bad": 0}
+-        flip_stats = {"attempts": 0, "linked": 0, "eexist": 0, "src_miss": 0, "other": 0}
++        flip_stats = {"attempts": 0, "linked": 0, "eexist": 0, "link_enoent": 0,
++                      "stat_enoent": 0, "other": 0}
+         def flipper():
+             for _ in range(200):
+                 flip_stats["attempts"] += 1
+                 try:
++                    os.stat(hp)
++                except FileNotFoundError:
++                    flip_stats["stat_enoent"] += 1
++                try:
+                     os.link(hp, hl)
+                     flip_stats["linked"] += 1
+                 except FileExistsError:
+                     flip_stats["eexist"] += 1
+                 except FileNotFoundError:
+-                    flip_stats["src_miss"] += 1
++                    # Linux tmpfs can report ENOENT to link() during a concurrent
++                    # rename; a preceding stat()/open() is the atomicity oracle.
++                    flip_stats["link_enoent"] += 1
+                 except OSError:
+                     flip_stats["other"] += 1
+                 try:
+                     os.unlink(hl)
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s37_r2_ds.py
+Index: /tmp/opencode/verify_s37_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s37_r2_ds.py
++++ /tmp/opencode/verify_s37_r2_ds.py
+@@ -1139,9 +1139,9 @@
+         except FileNotFoundError:
+             pass
+         R.chk("P2G", "hardlink flip race: 200 link attempts, only ok/HARDLINK_FORBIDDEN, 0 temps, target 0o600",
+               flip_stats["attempts"] == 200 and flip_stats["linked"] > 0 and flip_stats["other"] == 0
+-              and flip_stats["src_miss"] == 0
++              and flip_stats["stat_enoent"] == 0
+               and outcomes["bad"] == 0 and outcomes["ok"] + outcomes["blocked"] == 120
+               and not list(td.glob(".hlrace.json.s37tmp.*"))
+               and stat.S_IMODE(hp.stat().st_mode) == 0o600 and hp.stat().st_nlink == 1,
+               f"flip={flip_stats} write={outcomes}")
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s37_r2_ds.py
+Index: /tmp/opencode/verify_s37_r2_ds.py
+===================================================================
+--- /tmp/opencode/verify_s37_r2_ds.py
++++ /tmp/opencode/verify_s37_r2_ds.py
+@@ -1258,8 +1258,29 @@
+           "import random" not in ORACLE_PATH.read_text()
+           and "import random" not in AUDIT_PATH.read_text()
+           and "random." not in ORACLE_PATH.read_text()
+           and "random." not in AUDIT_PATH.read_text())
++    # stdlib-only imports (report claims 0 third-party libraries)
++    mods: set[str] = set()
++    for pth in (ORACLE_PATH, AUDIT_PATH, TEST_PATH):
++        tree = ast.parse(pth.read_text())
++        for node in ast.walk(tree):
++            if isinstance(node, ast.Import):
++                mods.update(a.name.split(".")[0] for a in node.names)
++            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
++                mods.add(node.module.split(".")[0])
++    allowed = set(sys.stdlib_module_names) | {
++        "entropy_bulk_projection_oracle", "entropy_bulk_projection_audit", "__future__"}
++    R.chk("P2I", "all imports stdlib/local (0 third-party)", mods <= allowed,
++          f"unexpected={sorted(mods - allowed)}")
++    # shipped artifact hygiene
++    R.chk("P2I", "certificate file mode 0o600", stat.S_IMODE(CERT_PATH.stat().st_mode) == 0o600)
++    files5 = [ORACLE_PATH, AUDIT_PATH, TEST_PATH, CERT_PATH, REPORT_PATH]
++    R.chk("P2I", "5-file snapshot, no CRLF, no .pyc/__pycache__ byproduct",
++          len(list(BASE.iterdir())) == 5
++          and all(b"\r" not in p.read_bytes() for p in files5)
++          and not list(BASE.rglob("*.pyc"))
++          and not (BASE / "__pycache__").exists())
+ 
+ 
+ # ---------------------------------------------------------------------------
+ # PART 3 -- report prose precision + manifest
+
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B /tmp/opencode/verify_s37_r2_ds.py > /tmp/opencode/s37_verify_out.txt 2> /tmp/opencode/s37_verify_err.txt; echo "EXIT=$?"; echo "--- STDERR ---"; cat /tmp/opencode/s37_verify_err.txt; echo "--- STDOUT ---"; cat /tmp/opencode/s37_verify_out.txt
+EXIT=1
+--- STDERR ---
+--- STDOUT ---
+==============================================================================
+AUDIT-137R2-DS  S37 R2 independent verification
+==============================================================================
+  P1        39/39  checks passed
+  P2        13/13  checks passed
+  P3        27/27  checks passed
+  P4        16/16  checks passed
+  P2A        2/2   checks passed
+  P2B       70/70  checks passed
+  P2C        8/8   checks passed
+  P2D        7/7   checks passed
+  P2E       26/26  checks passed
+  P2F        9/10  checks passed
+  P2G       11/11  checks passed
+  P2H       25/25  checks passed
+  P2I        8/8   checks passed
+  P3R       15/15  checks passed
+  TOTAL    276/277 checks passed
+------------------------------------------------------------------------------
+FAILURES (1):
+  [P2F] STRICT biconditional digits<=1000 <=> bits<=3321 (as report 'symmetric <->' wording implies)  ::  counterexample 10^1000-1: digits=1000 bits=3322 rejected=True; 2^3321 digits=1000 bits=3322; 1000-digit ints beyond bit cap = 10^1000-2^3321
+------------------------------------------------------------------------------
+VERDICT: DEFECTS-FOUND
+> build · deepseek-v4.1-flash
+Let me confirm the exact tamper/closure counts and capture the final harness result for the report.
+$ cd /tmp && python3 -B - <<'PY'
+import sys, importlib.util
+spec=importlib.util.spec_from_file_location('v','/tmp/opencode/verify_s37_r2_ds.py')
+m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+print('re-signed tamper functions:',len(m.mut_tuples()))
+print('pillar checks:',sum(v[1] for k,v in m.R.section_counts().items() if k in ('P1','P2','P3','P4')))
+print('total checks:',len(m.R.rows))
+PY
+echo '--- final harness tail ---'
+tail -6 /tmp/opencode/s37_verify_out.txt
+re-signed tamper functions: 69
+pillar checks: 0
+total checks: 0
+--- final harness tail ---
+  TOTAL    276/277 checks passed
+------------------------------------------------------------------------------
+FAILURES (1):
+  [P2F] STRICT biconditional digits<=1000 <=> bits<=3321 (as report 'symmetric <->' wording implies)  ::  counterexample 10^1000-1: digits=1000 bits=3322 rejected=True; 2^3321 digits=1000 bits=3322; 1000-digit ints beyond bit cap = 10^1000-2^3321
+------------------------------------------------------------------------------
+VERDICT: DEFECTS-FOUND
+> build · deepseek-v4.1-flash
+$ cd /tmp && python3 -B - <<'PY'
+import sys, os, tempfile
+from pathlib import Path
+sys.path.insert(0,'/home/shahid/.cache/aletheia-snaps/s37-r2-dsgo')
+import entropy_bulk_projection_audit as a
+with tempfile.TemporaryDirectory(dir='/tmp') as td:
+    calls=[]; real=os.fsync
+    def cf(fd): calls.append(fd); return real(fd)
+    os.fsync=cf
+    try: a.write_regular_file_bytes(Path(td)/'x.json', b'x\n')
+    finally: os.fsync=real
+    print('fsync calls for one write:',len(calls))
+PY
+grep -c "re-signed tamper rejected" /tmp/opencode/s37_verify_out.txt || true
+fsync calls for one write: 2
+0
+> build · deepseek-v4.1-flash
+## AUDIT-137R2-DS — Independent Verdict
+
+**VERDICT: PARTIAL/FRAGILE** — `276/277` strict checks passed. All `95/95` exact pillar checks, all closure/security/parity checks, and all report/manifest checks pass. The single failure is a **LOW-severity prose-precision defect**: the report's literal `MAX_INT_BITS = 3321 ↔ MAX_INT_DIGITS = 1000` "biconditional" is not a true biconditional. No mathematical, physical, closure, or security claim is falsified.
+
+Harness: `/tmp/opencode/verify_s37_r2_ds.py` (pure stdlib, re-derived pillars from scratch with `int`/`Fraction`, no oracle math calls). The five audited files were not modified; SHAs are unchanged.
+
+### 1. Four exact pillars — 95/95
+
+| Pillar | Checks | Independent result |
+|---|---:|---|
+| P1 JKO / Cat Map / MaxEnt | 39/39 | Q₃: collision `1 → 1/3 → 3603611/28697814`, Dirichlet `3 → 1/2 → 3641/3188646`, max ratio `3641/8193 ≤ 4/9`; C₈: `1 → 3/8 → 4860289/33554432`, Dirichlet `2 → 1/4 → 195153/16777216`, max ratio `65051/89400 ≤ 3/4`; λ₂(C₈)² = `(3+2√2)/8 < 3/4` via `8 < 9`. Cat map variance `48→17→3→0`, perimeter `32→74→166→256`, levels `2→6→7→1`, edges `8→28→32→0`, `S₁₂=S₀`. MaxEnt `p* = (5/32×4, 3/32×4)`, Gram det `16`, `6/6` zero-bias, `137/1024 = 17/128 + 1/1024`. |
+| P2 Worthington / Unruh / Jeans | 13/13 | `div u = 0`, flux `72 = 72`, k⁴ amps `16,81`, RP coeff `1/8`; `κ = 9/2`, normalized `1/2`, `f_ac = -27,0,27/4`; Jeans `-32,-20,0,28,64`. |
+| P3 Plummer / Schur / bounce | 27/27 | `m_enc/M = 27/125, 125/2197, 512/4913`; SPD and det identities `5=2·(5/2)`, `192=15·(64/5)`, `4200=72·(175/3)`; all J_dark/φ/energy splits exact; SS bounce `H²(1)=0, dH²=-1, peak 1/4, Hdot=+2,+3/2` vs RS-II `2,3,-6`. |
+| P4 DMPR / GW / CMB | 16/16 | `16 < 27 < 574992/14161 < 128/3 < 2000/9`; `b²(-1)=(71+17√17)/4` with `4900 < 4913 < 5041`, enclosed in `(141/4, 71/2)`; GW `98/25 < 4 < 409/100`, margin `91/100`; Planck ratio `12000/2237 ∈ (5,6)`, 4dp `5.3643`. |
+
+### 2. R2 defect closures — all substantive surfaces pass
+
+- **69/69** re-signed tampers rejected on **both** `secondary_audit_payload` and `verify_certificate_dict(full_replay=False)` → **138/138** rejections. Includes hollow tables, scalar substitutions, bool-for-int/int-for-bool, extra keys, and contradictions.
+- **7/7** named AUDIT-137 contradiction closures rejected.
+- **6/6** direct tuple/hollow type killers rejected.
+- **24/24** exported-helper boundary cases (`dot_exact`, `mat_vec_exact`, `quad_form_exact`) rejected for float/bool/int/subclass/mismatched-length/non-square/non-sequence inputs; exact positive controls pass.
+- **MAX_INT:** boundary alignment passes (`2³³²¹−1` = 1000 digits / 3321 bits, accepted); `10**4300` raises only `INT_TOO_LARGE`/`INT_TOKEN_TOO_LONG` with type exactly `EntropyBulkProjectionError`, **zero raw `ValueError`**.
+- **Zone-B 11/11:** 16T distinct all `0o600`/0 temps; 16T same-target 32/32; 80T burst 80/80; exactly **2** real `os.fsync` calls per write (temp + dir fd); `renameat2(RENAME_EXCHANGE)` **250/250** swaps with 0 errors/temps; hardlink race 120/120 outcomes only success or `HARDLINK_FORBIDDEN`, 0 temps, final `0o600`, nlink 1; `/proc/kallsyms → FILE_TOO_LARGE`; `/dev/null` read/write `→ NON_REGULAR_FILE`; `chmod 000` fails closed; single hardlink `→ HARDLINK_FORBIDDEN`.
+- **5-mode parity 25/25:** `-I -B`, `-I -O -B`, `-I -B -Werror`, `-I -O -B -Werror`, and `PYTHONHASHSEED=42 -B` (no `-I`) all reproduce standalone/file hash **`5207acf2…`** and `--check --json` hash **`e483c6f1…`**; `test_r5` **11/11 OK** in all five modes; zero-arg `OK` in all five.
+- **AST/hygiene 8/8:** 0 float literals, 0 bare `assert`s, 0 `float()` calls, 0 `.isdigit()` in all three `.py` files; 0 third-party imports; 0 JSON floats; cert mode `0o600`; no CRLF/PYC byproducts.
+
+### 3. Report prose and manifest — 15/15
+
+- `4/(27 y_0^2)` stated correctly (not `(4/27)y_0^2`).
+- Explicit full 8-tuple `p*` present and correct.
+- Exact ℤ/ℚ arithmetic is explicitly separated from heuristic cosmological inference.
+- Manifest exactly matches: oracle `1417/65921/0633c831…`, audit `1080/48047/3800e052…`, test `943/58384/45c500fa…`, cert `1/10419/5207acf2…`.
+- Payload `0a42243b…` and certificate `1ec65107…` match recomputation.
+
+### Defect found (LOW, prose-only)
+
+**Claim:** `MAX_INT_BITS = 3321 ↔ MAX_INT_DIGITS = 1000` as a biconditional.
+
+**Counterexample:** `10^1000 − 1` has **1000 decimal digits** but **3322 bits**, and is rejected `INT_TOO_LARGE`; `2^3321` is likewise 1000 digits / 3322 bits and rejected. So `digits ≤ 1000` does **not** imply `bits ≤ 3321`. What does hold: the maximum accepted value has exactly 1000 digits; parse and format accept exactly the same bit-bounded domain; all round-trips of accepted values succeed. The tighter bit cap is fail-closed, so there is **no functional or security impact** — only the "symmetric ↔" wording is stronger than the implementation.
+
+### Non-blocking notes
+
+- External receipts in the report (`154/154` mutation, `100/100` BoolOp, `77/77` fuzzer, `2/2` R4) depend on tooling absent from the five-file snapshot; the substantive closure classes were independently re-tested here.
+- Under the hardlink race, `link()` occasionally returned `ENOENT` (2/1800 across six races) while concurrent `stat()`/`open()` saw **0** absences and the target never disappeared. This is a tmpfs `link()`-vs-`rename()` lookup artifact, not an atomicity failure of `write_regular_file_bytes`; the writer had 0 bad outcomes and 0 temp leaks.
+waiting for 1 background job

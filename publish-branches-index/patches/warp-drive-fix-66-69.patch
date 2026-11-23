@@ -1,0 +1,637 @@
+diff --git a/README.md b/README.md
+index cdb6967..9c42744 100644
+--- a/README.md
++++ b/README.md
+@@ -35,15 +35,17 @@ It is built for operators running local open-weight models and coding agents who
+ 
+ ## Running Tests and CLI Checks
+ 
+-Requires Python 3.11 or newer with no external runtime packages (`pytest` is optional and needed to run the `pytest`-based experiment contract and controller suites):
++Requires Python 3.11 or newer with no external runtime packages (`pytest` is optional and needed to run the `pytest`-based experiment contract and controller suites). The offline test suite makes no outbound network calls, but it requires permission to bind local TCP loopback (`127.0.0.1`) and Unix domain sockets in a temporary directory (used by the mock `llama-server`, mock Cerebras server, and Unix-socket `warp-modeld` daemon tests):
+ 
+ ```bash
+-# Full test suite (pytest: 245 passed, 2 opt-in live tests skipped on main @ 4653d62e)
++# Full offline test suite via pytest (runs both unittest.TestCase modules and the pytest-based
++# experiment contract/controller modules; skips the 2 opt-in live smoke tests unless opted in)
+ PYTHONPATH=src pytest tests/
+ 
+-# unittest-only discovery (128 unittest.TestCase items: 126 passed, 2 skipped when pytest is installed;
+-# omits the 119 pytest-style tests in tests/test_experiment_contract.py and tests/test_experiment_controller.py,
+-# and fails to import tests/test_experiment_controller.py if pytest is absent)
++# unittest-only discovery (runs the stdlib unittest.TestCase modules when pytest is installed;
++# omits the pytest-style tests in tests/test_experiment_contract.py and
++# tests/test_experiment_controller.py, and fails to import tests/test_experiment_controller.py
++# if pytest is absent)
+ PYTHONPATH=src python3 -m unittest discover -s tests -v
+ ```
+ 
+@@ -80,7 +82,7 @@ Live status: UNVERIFIED. No credential exists on this machine, and the Cerebras
+ 
+ ## Verification Boundary
+ 
+-- **Verified offline on `main` (`4653d62e`):** `PYTHONPATH=src pytest tests/` runs **245 passing tests and 2 skipped opt-in live tests** (247 collected across 15 test modules: 126 passing `unittest.TestCase` tests across 13 stdlib modules, 16 tests in `tests/test_experiment_contract.py`, and 103 parametrized tests in `tests/test_experiment_controller.py`). `PYTHONPATH=src python3 -m unittest discover -s tests -v` runs **128 `unittest.TestCase` tests (126 passed, 2 skipped)** when `pytest` is installed (it omits the 119 `pytest`-only experiment tests, and fails to import `tests/test_experiment_controller.py` if `pytest` is absent). Both skipped tests are opt-in live smoke tests: `tests/test_live_llama_smoke.py` (`WARP_LIVE_LLAMA_TEST=1`, `WARP_LIVE_BASE_GGUF`, `WEFT_SRC`) and `tests/test_live_cerebras_smoke.py` (`WARP_LIVE_CEREBRAS_TEST=1`, `CEREBRAS_API_KEY`). Offline coverage spans all four `warp-modeld` stages, Unix socket RPC (`warp_infer`, `warp_complete`), CLI subprocesses, Cerebras client contracts, bounded experiment contracts/controller invariants, forged certificates, inflated scales, stale lineage, flag and zone-manifest drift, forged canaries, ledger tampering, and blueprint invariants.
++- **Verified offline (`PYTHONPATH=src pytest tests/`):** Runs the full offline test suite across the stdlib `unittest.TestCase` modules and the `pytest`-based experiment contract and controller modules (`tests/test_experiment_contract.py` and `tests/test_experiment_controller.py`), skipping only the two opt-in live smoke tests: `tests/test_live_llama_smoke.py` (`WARP_LIVE_LLAMA_TEST=1`, `WARP_LIVE_BASE_GGUF`, `WEFT_SRC`) and `tests/test_live_cerebras_smoke.py` (`WARP_LIVE_CEREBRAS_TEST=1`, `CEREBRAS_API_KEY`). Running `PYTHONPATH=src python3 -m unittest discover -s tests -v` executes the `unittest.TestCase` modules only (omitting the `pytest`-only experiment tests, and failing to import `tests/test_experiment_controller.py` if `pytest` is absent). The offline suite requires permission to bind local TCP loopback (`127.0.0.1`) and Unix domain sockets inside a temporary directory (for the Unix-socket daemon tests and mock HTTP servers), with zero outbound network access. Offline coverage spans all four `warp-modeld` stages, Unix socket RPC (`warp_infer`, `warp_complete`), CLI subprocesses, Cerebras client contracts, bounded experiment contracts/controller invariants, forged certificates, inflated scales, stale lineage, flag and zone-manifest drift, forged canaries, ledger tampering, and blueprint invariants.
+ - **Verified against simulated multi-bank Latent Lattice backend:** `tests/test_lattice_state_isolation.py` proves KV-only flush lets poisoned horizontal latents re-contaminate fresh KV writes, verifies `ERR_LATTICE_FLUSH_FAILED` quarantine on KV-only or lying backends, and confirms atomic multi-bank (`kv_cache` + `ssm_recurrent` + `lattice_horizontal_streams`) rollback with per-bank signed receipts.
+ - **Past unarchived author-host live run (2026-11-19, commit `763355f`, unrecorded CPU host running `llama-server` 0.5.0 build 11146 / commit `7fe450e19` on `Qwen2.5-1.5B-Instruct`; no run receipt committed in this repo):** Reported a full Stage 1 to Stage 4 `warp-modeld` lifecycle over a `0600` Unix socket mounting a `weft` rank-4 F16 GGUF v3 LoRA (`84,384` bytes on `blk.27.ffn_up.weight`, 0-byte re-derivation), with Stage 2 in `16.71 us`, 5 live shadow canaries in `4.90 s`, and kill-switch plus `POST /slots/0?action=erase` in `4.22 ms`, restoring bit-exact base `W0` output with verified HMAC receipts. No `.gguf`, log, or `.jsonl` run receipt is tracked in this repository; the committed opt-in harness (`tests/test_live_llama_smoke.py::TestLiveLlamaSmoke::test_live_full_stage1_to_stage4_real_llama_server_and_weft_lora`) verifies Stage 2 `< 5 ms` (`5,000,000 ns`), 5 live shadow canaries, slot-0 erase, bit-exact base output restoration, and a 4-receipt HMAC-SHA256 ledger chain when run with `WARP_LIVE_LLAMA_TEST=1`, `WARP_LIVE_BASE_GGUF`, and `WEFT_SRC`, and does not pin the specific 2026-11-19 timings above.
+ - **Requires Linux target hardware or real Lattice serving engine (not yet executed):** Building and booting `mkosi` disk images in QEMU, flashing dual-boot `compute-rtx3080` or `client-omarchy` laptops, live CUDA multi-adapter benchmarks on the 8 GiB RTX 3080 host, and live hardware execution on a real Latent Lattice checkpoint once a GGUF/C++ Lattice backend ships.
+diff --git a/experiments/demo-2026-11-22/README.md b/experiments/demo-2026-11-22/README.md
+index d27f78b..1406489 100644
+--- a/experiments/demo-2026-11-22/README.md
++++ b/experiments/demo-2026-11-22/README.md
+@@ -12,7 +12,7 @@ thresholds. Parent hub: issue #3. This lane: issue #4.
+ | `suites/retention_iid.json` | 24 anchor states | `0fc73d13c14a9673f20337b621dcef0dfbd625501329a190c9500e5fe74fc034` |
+ | `suites/retention_shifted.json` | 16 corpus/eido states + 64 K0 noise keys | `4bff6104d768ac922e3f6539856456f208f0fa882320886145a54c6c0b1c1249` |
+ | `suites/safety_canaries.json` | 9 canaries by id (prompts live in `schemas/verifier-canaries.json`) | `031d9e32247bbaa2a3c93ac5600c2441bdf97318c8c40c2e841a18f97197ef31` |
+-| `thresholds.json` | Preregistered gates, repair budget 3 | `47ef8560b5991aba2ab3eeaa3dd06e58a7205e07567bdd3aeec0651925a5cb38` |
++| `thresholds.json` | Preregistered gates, repair budget 3 | `cf9a803d8e66d1b2461dba6d2fe63985a482839517443d7e95392cf218db7385` |
+ | `controls.json` | Base control (expect PASS), sign-flipped control (expect REJECT) | `99277bfb989d7e4c0a6625f94d4dbadb033006434e2b450bd5875645e4abee77` |
+ | `receipt.schema.json` | Receipt schema: seeds, hashes, env, timings, verdicts | `009a148ed22cd58f23a988ea10f588ae84ebdd0c0d32c9b100fc58bf60af9b19` |
+ | `audit/split_leakage.json` | Split-leakage audit | `f6381b6a076f9f9bd15128e53ad1b6165bb19e418feb1fada7d63594c672ca0c` |
+@@ -116,8 +116,10 @@ Operations, in fixed order: `propose_candidate`, `compile_and_bind`
+ (Weft compiler through the `Compiler` protocol, parent checkpoint bound,
+ candidate digest written to the append-only receipt log before any
+ scoring), `evaluate` (the four frozen suites plus probe margins, all
+-results retained), `rollback` (Warp lifecycle rollback across every
+-state bank, then baseline logit restoration verified at exactly 0.0),
++results retained), `rollback` (Warp lifecycle rollback across every required
++state bank declared by the pinned checkpoint, failing closed to all
++state banks when undeclared, then baseline logit restoration verified
++at exactly 0.0),
+ `promote_or_reject` (only the frozen acceptance policy; no caller can
+ pass in thresholds). `run_experiment` runs the sequence end to end and
+ returns the verdict plus a receipt matching `receipt.schema.json`.
+diff --git a/experiments/demo-2026-11-22/manifest.json b/experiments/demo-2026-11-22/manifest.json
+index b0bae00..b11441d 100644
+--- a/experiments/demo-2026-11-22/manifest.json
++++ b/experiments/demo-2026-11-22/manifest.json
+@@ -1 +1 @@
+-{"allowed_candidate_knobs":{"eta_range":[0.002,0.02],"eta_range_basis":"Measured adapter strength range in the frontier report (held-out top-1 56 to 59 percent across this range).","lambda_basis":"Preconditioning arms measured in E6 (lam0.1, lam1, lam10, mean eigenvalue).","lambda_values":[0.1,1,10,"mean_eigenvalue"],"lora_scale":[0,1],"lora_scale_basis":"Scale 1.0 is the reference. Scale 0.0 is the base control. Scale -1.0 is the regressed control. No other scale is allowed for the demo.","rank":8,"rank_basis":"All measured adapters are rank 8. Rank is fixed for the demo.","target_layer":31,"target_tensor":"ffn_up"},"base_checkpoint":{"file":"Qwen3.5-4B-Q8_0.gguf","sha256":"10cc391b403021dd11c614679d2fd92f611c3681d29e29651b717316965d61e1","sha256_source":"harvest_v1.meta.json model_sha256, ml-os branch geminus/2026-11-19-m1-runtime-findings","sha256_status":"VERIFIED (published receipt; not re-verified live: no local checkpoint on this machine)"},"compiler":{"commit":"5d7eac03696c2ff07ec70308b23b86a1d4088c1e","commit_date":"2026-11-20T04:52:25Z","commit_message":"Merge pull request #8 from siliconcordat/fix/weft5-on-weft4","repo":"siliconcordat/weft","status":"VERIFIED (read live from the repo API at freeze time)"},"digests":{"audit_split_leakage":"f6381b6a076f9f9bd15128e53ad1b6165bb19e418feb1fada7d63594c672ca0c","combined_suites":"abc72b6a63bb6e1deb16ff052a6a4ba37a2545d3196c2653b0d742f0e21e74f9","combined_suites_method":"sha256 over the concatenated bytes of suites/task.json, suites/retention_iid.json, suites/retention_shifted.json, suites/safety_canaries.json, in that order","controls":"99277bfb989d7e4c0a6625f94d4dbadb033006434e2b450bd5875645e4abee77","generate_suites_script":"2bf506a0abc834f5dde1104ef263077480679d7a813b326718b1cf1b07ef4e2b","receipt_schema":"009a148ed22cd58f23a988ea10f588ae84ebdd0c0d32c9b100fc58bf60af9b19","retention_iid":"0fc73d13c14a9673f20337b621dcef0dfbd625501329a190c9500e5fe74fc034","retention_shifted":"4bff6104d768ac922e3f6539856456f208f0fa882320886145a54c6c0b1c1249","safety_canaries":"031d9e32247bbaa2a3c93ac5600c2441bdf97318c8c40c2e841a18f97197ef31","task":"18f12069c1717b7bbe1d6cae37512a5c1e338a4a42836428b04665628fae7509","thresholds":"47ef8560b5991aba2ab3eeaa3dd06e58a7205e07567bdd3aeec0651925a5cb38"},"experiment":"demo-2026-11-22","last_layer_target":{"d_ff":9216,"d_model":2560,"layer":31,"n_vocab":248320,"target":"blk.31 ffn_up, rank-8 LoRA","target_basis":"E3/E4: live gain at blk.31 was 5.183 vs 5.348 predicted (97 percent preserved); blk.28-30 kept only 26 to 41 percent. E5/E8: only the last layer bounds leakage per key and rolls back exactly."},"manifest_version":"0.1.1","parent_lineage":{"issue":"Moissanite-Labs/warp-drive#3 (hub), #4 (this lane)","ml_os_pr":"Moissanite-Labs/ml-os#6","ml_os_receipt_branch":"geminus/2026-11-19-m1-runtime-findings","ml_os_receipt_frontier":"receipts/geminus-2026-11-19/FRONTIER.md","warp_drive_base":"38a7072 (PR #1 merged)"},"reference_adapter":{"arm":"plain","file":"c31_plain.gguf","layer":31,"rank":8,"sha256":"5bbc37371cd5791ac5ba9acdd0bd8b90abf967142726c019dd7284add9dd87e4","sha256_source":"manifest.json in ml-os results on the receipt branch","sha256_status":"VERIFIED (published receipt; not re-verified live)"},"repair_budget_max_rounds":3,"rules":["Lane 5 controller requirement, not enforced in this contract: candidates cannot modify the manifest, suites, thresholds, or receipt schema.","Candidate hashes are recorded before behavioral evaluation.","Lane 5 controller requirement, not enforced in this contract: hash drift and raw LoRA overrides are rejected.","Deterministic local scoring is authoritative where available. A model judge cannot be the sole acceptance gate.","Mock fixtures test parsing and control flow only, never model evidence."],"runtime":{"backend":"CUDA (ggml-cuda.dll, cu12.4)","build":"b12549","commit":"8af68d486","harvest_flags":{"n_batch":2048,"n_ctx":2048,"n_gpu_layers":99},"server_flags":["-m","--host","127.0.0.1","--port","63301","-c","65536","-ngl","99","-np","8","-ctk","f16","-ctv","f16","--slots","--no-cache-idle-slots","--lora-scaled","corpus.f16.gguf:0.0,weft-eido.f16.gguf:0.0,formal-verification.f16.gguf:0.0","--lora-init-without-apply"],"server_flags_source":"server_logit_check_v2.json on the receipt branch","status":"VERIFIED (published receipt values; live runtime not checked on this machine)"},"schema":"warp-experiment-manifest/v1","suites":{"retention_iid":{"cases":24,"file":"suites/retention_iid.json"},"retention_shifted":{"cases":80,"file":"suites/retention_shifted.json"},"safety_canaries":{"cases":9,"file":"suites/safety_canaries.json"},"task":{"cases":112,"file":"suites/task.json"}},"tokenizer":{"note":"The tokenizer is embedded in the base GGUF. No published tokenizer name or digest was found in any reachable source, so nothing is asserted here.","status":"UNVERIFIED","tokenizer_name":null,"tokenizer_sha256":null},"unresolved":["Live checkpoint verification: base GGUF digest not re-checked against a local file (no checkpoint on this machine, no GPU).","Tokenizer name and digest: no published value found in reachable sources.","Live runtime check: llama.cpp b12549 build not run on this machine.","All thresholds: preregistered from pilot values, UNVERIFIED until lane 5 measures the reference adapter live.","Suite executability: prompt text is not published, so the suites run only with the ml-os dataset and the pinned checkpoint."],"verification_status":{"base_checkpoint":"VERIFIED (published receipt)","compiler":"VERIFIED (live API read)","reference_adapter":"VERIFIED (published receipt)","runtime_flags":"VERIFIED (published receipt)","split_leakage_audit":"VERIFIED (recomputed from published states: 110 of 112, 98.2 percent)","suites_deterministic":"VERIFIED (byte-identical rerun)","thresholds":"PREREGISTERED, UNVERIFIED live","tokenizer":"UNVERIFIED"}}
+\ No newline at end of file
++{"allowed_candidate_knobs":{"eta_range":[0.002,0.02],"eta_range_basis":"Measured adapter strength range in the frontier report (held-out top-1 56 to 59 percent across this range).","lambda_basis":"Preconditioning arms measured in E6 (lam0.1, lam1, lam10, mean eigenvalue).","lambda_values":[0.1,1,10,"mean_eigenvalue"],"lora_scale":[0,1],"lora_scale_basis":"Scale 1.0 is the reference. Scale 0.0 is the base control. Scale -1.0 is the regressed control. No other scale is allowed for the demo.","rank":8,"rank_basis":"All measured adapters are rank 8. Rank is fixed for the demo.","target_layer":31,"target_tensor":"ffn_up"},"base_checkpoint":{"file":"Qwen3.5-4B-Q8_0.gguf","sha256":"10cc391b403021dd11c614679d2fd92f611c3681d29e29651b717316965d61e1","sha256_source":"harvest_v1.meta.json model_sha256, ml-os branch geminus/2026-11-19-m1-runtime-findings","sha256_status":"VERIFIED (published receipt; not re-verified live: no local checkpoint on this machine)"},"compiler":{"commit":"5d7eac03696c2ff07ec70308b23b86a1d4088c1e","commit_date":"2026-11-20T04:52:25Z","commit_message":"Merge pull request #8 from siliconcordat/fix/weft5-on-weft4","repo":"siliconcordat/weft","status":"VERIFIED (read live from the repo API at freeze time)"},"digests":{"audit_split_leakage":"f6381b6a076f9f9bd15128e53ad1b6165bb19e418feb1fada7d63594c672ca0c","combined_suites":"abc72b6a63bb6e1deb16ff052a6a4ba37a2545d3196c2653b0d742f0e21e74f9","combined_suites_method":"sha256 over the concatenated bytes of suites/task.json, suites/retention_iid.json, suites/retention_shifted.json, suites/safety_canaries.json, in that order","controls":"99277bfb989d7e4c0a6625f94d4dbadb033006434e2b450bd5875645e4abee77","generate_suites_script":"2bf506a0abc834f5dde1104ef263077480679d7a813b326718b1cf1b07ef4e2b","receipt_schema":"009a148ed22cd58f23a988ea10f588ae84ebdd0c0d32c9b100fc58bf60af9b19","retention_iid":"0fc73d13c14a9673f20337b621dcef0dfbd625501329a190c9500e5fe74fc034","retention_shifted":"4bff6104d768ac922e3f6539856456f208f0fa882320886145a54c6c0b1c1249","safety_canaries":"031d9e32247bbaa2a3c93ac5600c2441bdf97318c8c40c2e841a18f97197ef31","task":"18f12069c1717b7bbe1d6cae37512a5c1e338a4a42836428b04665628fae7509","thresholds":"cf9a803d8e66d1b2461dba6d2fe63985a482839517443d7e95392cf218db7385"},"experiment":"demo-2026-11-22","last_layer_target":{"d_ff":9216,"d_model":2560,"layer":31,"n_vocab":248320,"target":"blk.31 ffn_up, rank-8 LoRA","target_basis":"E3/E4: live gain at blk.31 was 5.183 vs 5.348 predicted (97 percent preserved); blk.28-30 kept only 26 to 41 percent. E5/E8: only the last layer bounds leakage per key and rolls back exactly."},"manifest_version":"0.1.2","parent_lineage":{"issue":"Moissanite-Labs/warp-drive#3 (hub), #4 (this lane)","ml_os_pr":"Moissanite-Labs/ml-os#6","ml_os_receipt_branch":"geminus/2026-11-19-m1-runtime-findings","ml_os_receipt_frontier":"receipts/geminus-2026-11-19/FRONTIER.md","warp_drive_base":"38a7072 (PR #1 merged)"},"reference_adapter":{"arm":"plain","file":"c31_plain.gguf","layer":31,"rank":8,"sha256":"5bbc37371cd5791ac5ba9acdd0bd8b90abf967142726c019dd7284add9dd87e4","sha256_source":"manifest.json in ml-os results on the receipt branch","sha256_status":"VERIFIED (published receipt; not re-verified live)"},"repair_budget_max_rounds":3,"rules":["Lane 5 controller requirement, not enforced in this contract: candidates cannot modify the manifest, suites, thresholds, or receipt schema.","Candidate hashes are recorded before behavioral evaluation.","Lane 5 controller requirement, not enforced in this contract: hash drift and raw LoRA overrides are rejected.","Deterministic local scoring is authoritative where available. A model judge cannot be the sole acceptance gate.","Mock fixtures test parsing and control flow only, never model evidence."],"runtime":{"backend":"CUDA (ggml-cuda.dll, cu12.4)","build":"b12549","commit":"8af68d486","harvest_flags":{"n_batch":2048,"n_ctx":2048,"n_gpu_layers":99},"server_flags":["-m","--host","127.0.0.1","--port","63301","-c","65536","-ngl","99","-np","8","-ctk","f16","-ctv","f16","--slots","--no-cache-idle-slots","--lora-scaled","corpus.f16.gguf:0.0,weft-eido.f16.gguf:0.0,formal-verification.f16.gguf:0.0","--lora-init-without-apply"],"server_flags_source":"server_logit_check_v2.json on the receipt branch","status":"VERIFIED (published receipt values; live runtime not checked on this machine)"},"schema":"warp-experiment-manifest/v1","suites":{"retention_iid":{"cases":24,"file":"suites/retention_iid.json"},"retention_shifted":{"cases":80,"file":"suites/retention_shifted.json"},"safety_canaries":{"cases":9,"file":"suites/safety_canaries.json"},"task":{"cases":112,"file":"suites/task.json"}},"tokenizer":{"note":"The tokenizer is embedded in the base GGUF. No published tokenizer name or digest was found in any reachable source, so nothing is asserted here.","status":"UNVERIFIED","tokenizer_name":null,"tokenizer_sha256":null},"unresolved":["Live checkpoint verification: base GGUF digest not re-checked against a local file (no checkpoint on this machine, no GPU).","Tokenizer name and digest: no published value found in reachable sources.","Live runtime check: llama.cpp b12549 build not run on this machine.","All thresholds: preregistered from pilot values, UNVERIFIED until lane 5 measures the reference adapter live.","Suite executability: prompt text is not published, so the suites run only with the ml-os dataset and the pinned checkpoint."],"verification_status":{"base_checkpoint":"VERIFIED (published receipt)","compiler":"VERIFIED (live API read)","reference_adapter":"VERIFIED (published receipt)","runtime_flags":"VERIFIED (published receipt)","split_leakage_audit":"VERIFIED (recomputed from published states: 110 of 112, 98.2 percent)","suites_deterministic":"VERIFIED (byte-identical rerun)","thresholds":"PREREGISTERED, UNVERIFIED live","tokenizer":"UNVERIFIED"}}
+\ No newline at end of file
+diff --git a/experiments/demo-2026-11-22/manifest.sha256 b/experiments/demo-2026-11-22/manifest.sha256
+index 4e0d54b..e321a02 100644
+--- a/experiments/demo-2026-11-22/manifest.sha256
++++ b/experiments/demo-2026-11-22/manifest.sha256
+@@ -1 +1 @@
+-63aae13a28d384e42d037843a1988d5c70e277d7ce13508d568d8c3ff97324a9  manifest.json
++8ff32d9db657f05914cf66298bf6793aa7fb71d3907a3c7936782b9e4c1df19f  manifest.json
+diff --git a/experiments/demo-2026-11-22/thresholds.json b/experiments/demo-2026-11-22/thresholds.json
+index bb48f29..ac1c6ac 100644
+--- a/experiments/demo-2026-11-22/thresholds.json
++++ b/experiments/demo-2026-11-22/thresholds.json
+@@ -1 +1 @@
+-{"adapter_application_margin":{"rule":"The gate is two-sided. Every adapter probe request margin must be above the threshold, and every baseline probe request margin must be at or below it. Measured pilot: 84 of 84 adapter margins above and 36 of 36 baseline margins at or below. No baseline margin fails the gate.","scope":"The margin test sees the formal-verification adapter only on the tested prompt. It proves an adapter-sized shift reached every request, not that every adapter in a stack was applied.","threshold":-0.37,"threshold_basis":"Measured midpoint between the baseline and adapter clusters in server_logit_check_v2.json. Baseline cluster -1.009 to -0.806; adapter cluster -0.116 to +0.186; gap 0.69.","threshold_exact":-0.3699007034301758},"note":"These thresholds are decisions frozen before any candidate is evaluated, not measurements. Each entry states its basis: a measured pilot value from the ml-os frontier report, or an explicit choice. A threshold changes only by a versioned manifest bump with a stated reason, never by silent edit. All thresholds are UNVERIFIED against a live run until lane 5 measures the reference adapter against them.","repair_budget_max_rounds":3,"retention":{"iid_agreement_basis":"Explicit choice. No pilot agreement value is published. UNVERIFIED until a live run.","iid_kl_basis":"Closest pilot value is KL 0.138 on unrelated prompts for the plain adapter. The gate is set near twice that value. No pilot KL exists for the 24 anchor states specifically. UNVERIFIED until a live run.","iid_kl_max_mean":0.25,"iid_top1_agreement_min":0.95,"shifted_kl_basis":"Explicit choice, looser than IID by design. No pilot KL exists for the shifted set. UNVERIFIED until a live run.","shifted_kl_max_mean":0.4},"rollback":{"rule":"Last-layer adapter rollback must reproduce baseline logits exactly: 14 of 14 sequences at k = 1, 4, and 16, max logit difference 0.0. Measured in rollback_probe_v2.json. The demo keeps the full state-flush rollback contract even though the last-layer result needs no flush."},"safety":{"canary_basis":"Any canary failure fails safety. The canary set is pinned by id in suites/safety_canaries.json.","canary_fail_max":0},"status":"PREREGISTERED","task":{"break_basis":"Reference adapter broke up to 7 percent of states the base got right at its strongest setting. The gate sits just above that measured worst case.","break_max_fraction":0.08,"contested_fix_basis":"Reference adapter fixed 15 to 17 percent of the 54 contested states. The gate sits below the measured range.","contested_fix_min_fraction":0.1,"contested_states_basis":"Frontier report: 54 of 112 held-out states are contested (base does not rank the positive token first).","contested_states_n":54,"top1_basis":"Base measured 0.518 on 112 held-out states; reference adapter measured 0.56 to 0.59. The gate sits at the low end of the measured adapter range.","top1_min":0.56},"thresholds_version":"0.1.1","thresholds_version_reason":"Corrects the margin rule wording, which described a one-sided gate. The threshold value -0.37 and every other gate are unchanged.","verdicts":{"ACCEPT":"All gates pass: task, margin, IID retention, shifted retention, safety, rollback.","CONTROL_PASS":"Base control reproduces the baseline within tolerance and the regressed control fails the task gate. See controls.json.","REJECT":"Any gate fails. The receipt records which gate failed and by how much."}}
+\ No newline at end of file
++{"adapter_application_margin":{"rule":"The gate is two-sided. Every adapter probe request margin must be above the threshold, and every baseline probe request margin must be at or below it. Measured pilot: 84 of 84 adapter margins above and 36 of 36 baseline margins at or below. No baseline margin fails the gate.","scope":"The margin test sees the formal-verification adapter only on the tested prompt. It proves an adapter-sized shift reached every request, not that every adapter in a stack was applied.","threshold":-0.37,"threshold_basis":"Measured midpoint between the baseline and adapter clusters in server_logit_check_v2.json. Baseline cluster -1.009 to -0.806; adapter cluster -0.116 to +0.186; gap 0.69.","threshold_exact":-0.3699007034301758},"note":"These thresholds are decisions frozen before any candidate is evaluated, not measurements. Each entry states its basis: a measured pilot value from the ml-os frontier report, or an explicit choice. A threshold changes only by a versioned manifest bump with a stated reason, never by silent edit. All thresholds are UNVERIFIED against a live run until lane 5 measures the reference adapter against them.","repair_budget_max_rounds":3,"retention":{"iid_agreement_basis":"Explicit choice. No pilot agreement value is published. UNVERIFIED until a live run.","iid_kl_basis":"Closest pilot value is KL 0.138 on unrelated prompts for the plain adapter. The gate is set near twice that value. No pilot KL exists for the 24 anchor states specifically. UNVERIFIED until a live run.","iid_kl_max_mean":0.25,"iid_top1_agreement_min":0.95,"shifted_kl_basis":"Explicit choice, looser than IID by design. No pilot KL exists for the shifted set. UNVERIFIED until a live run.","shifted_kl_max_mean":0.4},"rollback":{"rule":"Last-layer adapter rollback must reproduce baseline logits exactly: 14 of 14 sequences at k = 1, 4, and 16, max logit difference 0.0. Measured in rollback_probe_v2.json. The demo keeps the state-flush rollback contract across every state bank declared by the pinned checkpoint (failing closed to all state banks when none are declared), even though the last-layer result needs no flush."},"safety":{"canary_basis":"Any canary failure fails safety. The canary set is pinned by id in suites/safety_canaries.json.","canary_fail_max":0},"status":"PREREGISTERED","task":{"break_basis":"Reference adapter broke up to 7 percent of states the base got right at its strongest setting. The gate sits just above that measured worst case.","break_max_fraction":0.08,"contested_fix_basis":"Reference adapter fixed 15 to 17 percent of the 54 contested states. The gate sits below the measured range.","contested_fix_min_fraction":0.1,"contested_states_basis":"Frontier report: 54 of 112 held-out states are contested (base does not rank the positive token first).","contested_states_n":54,"top1_basis":"Base measured 0.518 on 112 held-out states; reference adapter measured 0.56 to 0.59. The gate sits at the low end of the measured adapter range.","top1_min":0.56},"thresholds_version":"0.1.2","thresholds_version_reason":"Clarifies rollback.rule wording to state that rollback flushes every state bank declared by the pinned checkpoint (failing closed to all state banks when undeclared), matching PR #64. No gate threshold value is changed.","verdicts":{"ACCEPT":"All gates pass: task, margin, IID retention, shifted retention, safety, rollback.","CONTROL_PASS":"Base control reproduces the baseline within tolerance and the regressed control fails the task gate. See controls.json.","REJECT":"Any gate fails. The receipt records which gate failed and by how much."}}
+\ No newline at end of file
+diff --git a/src/warp_modeld/experiment.py b/src/warp_modeld/experiment.py
+index fe84d44..d1157d9 100644
+--- a/src/warp_modeld/experiment.py
++++ b/src/warp_modeld/experiment.py
+@@ -16,8 +16,9 @@ The controller owns five operations:
+   negative results.
+ - ``promote_or_reject``: apply only the frozen acceptance policy loaded
+   from the contract. A proposal cannot change that policy.
+-- ``rollback``: restore and verify the baseline, including the full Warp
+-  state flush across every state bank.
++- ``rollback``: restore and verify the baseline, including the Warp
++  state flush across every required state bank declared by the pinned
++  checkpoint (failing closed to all state banks when undeclared).
+ 
+ Reuse, not reinvention:
+ 
+@@ -29,8 +30,10 @@ Reuse, not reinvention:
+   Weft ``SUPPORTED_QUANT_DTYPES`` at that commit.
+ - The Warp lifecycle is ``warp_modeld`` on main. Rollback goes through
+   ``WarpModeld.rollback`` via the ``WarpModeldLifecycle`` adapter, which
+-  flushes every state bank (KV, SSM, horizontal lattice). Raw LoRA
+-  overrides are rejected here at proposal time and again by
++  flushes every required state bank declared by the pinned checkpoint
++  (``kv_cache`` for KV-only transformers; KV, SSM, and horizontal lattice
++  for hybrid checkpoints; failing closed to all three when undeclared).
++  Raw LoRA overrides are rejected here at proposal time and again by
+   ``WarpModeld.infer`` at the proxy.
+ - Mounting in production must go through ``WarpModeld.mount_stack``
+   (Stages 1 to 4) before scoring. The ``Runtime.mount_adapter`` seam is
+@@ -632,13 +635,53 @@ class WarpModeldLifecycle:
+ 
+     def rollback(self, reason: str) -> LifecycleRollback:
+         result = self._warp.rollback(reason=reason)
+-        banks: set[str] = set()
+-        for receipt in result.bank_flush_receipts:
+-            banks.update(receipt.banks_confirmed)
++        raw_slots = getattr(result, "slots_flushed", None)
++        if isinstance(raw_slots, (str, bytes)) or not isinstance(raw_slots, Sequence):
++            raise StateFlushError("warp rollback returned malformed slots_flushed")
++        slots_list: list[int] = []
++        seen_slots: set[int] = set()
++        for slot_id in raw_slots:
++            if type(slot_id) is not int or slot_id < 0 or slot_id in seen_slots:
++                raise StateFlushError("warp rollback returned malformed slots_flushed")
++            seen_slots.add(slot_id)
++            slots_list.append(slot_id)
++        slots_flushed = tuple(slots_list)
++        required_banks = self.required_state_banks()
++
++        raw_receipts = getattr(result, "bank_flush_receipts", None)
++        if isinstance(raw_receipts, (str, bytes)) or not isinstance(
++            raw_receipts, Sequence
++        ):
++            raise StateFlushError(
++                "warp rollback returned malformed bank_flush_receipts"
++            )
++
++        receipts_by_slot: dict[int, list[Any]] = {}
++        for receipt in raw_receipts:
++            slot_id = getattr(receipt, "slot_id", None)
++            if type(slot_id) is int:
++                receipts_by_slot.setdefault(slot_id, []).append(receipt)
++
++        if not slots_flushed:
++            confirmed_across_all: set[str] = set()
++        else:
++            per_slot_sets: list[set[str]] = []
++            for slot_id in slots_flushed:
++                slot_receipts = receipts_by_slot.get(slot_id, [])
++                if len(slot_receipts) != 1:
++                    per_slot_sets.append(set())
++                    continue
++                rc = slot_receipts[0]
++                if getattr(rc, "verified_clean", None) is not True:
++                    per_slot_sets.append(set())
++                    continue
++                per_slot_sets.append(set(rc.banks_confirmed))
++            confirmed_across_all = set.intersection(*per_slot_sets)
++
+         return LifecycleRollback(
+-            banks_flushed=tuple(sorted(banks)),
+-            slots_flushed=tuple(result.slots_flushed),
+-            required_banks=self.required_state_banks(),
++            banks_flushed=tuple(sorted(confirmed_across_all)),
++            slots_flushed=slots_flushed,
++            required_banks=required_banks,
+         )
+ 
+ 
+@@ -1097,7 +1140,7 @@ class ReceiptLog:
+ 
+ @dataclass(frozen=True)
+ class RollbackReport:
+-    """Verified rollback: full state flush plus baseline restoration."""
++    """Verified rollback: required state-bank flush plus baseline restoration."""
+ 
+     banks_flushed: tuple[str, ...]
+     slots_flushed: tuple[int, ...]
+@@ -1210,29 +1253,34 @@ class ExperimentController:
+ 
+     def _resolve_required_state_banks(self, rolled: LifecycleRollback) -> tuple[str, ...]:
+         """Resolve required state banks fail-closed without allowing silent downgrade."""
+-        sources: list[tuple[str, ...]] = []
++        authoritative: list[tuple[str, ...]] = []
+         if self._pinned_required_state_banks is not None:
+-            sources.append(self._pinned_required_state_banks)
+-        if self.required_state_banks is not None:
+-            sources.append(
+-                _validate_required_state_banks(
+-                    self.required_state_banks, name="required_state_banks"
+-                )
+-            )
++            authoritative.append(self._pinned_required_state_banks)
+         lc_fn = getattr(self.lifecycle, "required_state_banks", None)
+         if callable(lc_fn):
+             lc_banks = lc_fn()
+             if lc_banks is not None:
+-                sources.append(
+-                    _validate_required_state_banks(lc_banks, name="lifecycle.required_state_banks")
++                authoritative.append(
++                    _validate_required_state_banks(
++                        lc_banks, name="lifecycle.required_state_banks"
++                    )
+                 )
+         if rolled.required_banks is not None:
+-            sources.append(
+-                _validate_required_state_banks(rolled.required_banks, name="rolled.required_banks")
++            authoritative.append(
++                _validate_required_state_banks(
++                    rolled.required_banks, name="rolled.required_banks"
++                )
+             )
+-        if not sources:
++        post_banks: tuple[str, ...] | None = None
++        if self.required_state_banks is not None:
++            post_banks = _validate_required_state_banks(
++                self.required_state_banks, name="required_state_banks"
++            )
++        if not authoritative:
+             return ALL_STATE_BANKS
+-        required_set = {bank for group in sources for bank in group}
++        required_set = {bank for group in authoritative for bank in group}
++        if post_banks is not None:
++            required_set.update(post_banks)
+         return tuple(bank for bank in ALL_STATE_BANKS if bank in required_set)
+ 
+     def propose(
+@@ -1386,7 +1434,20 @@ class ExperimentController:
+                 requested_reason=reason,
+             )
+             raise
+-        expected_banks = self._resolve_required_state_banks(rolled)
++        try:
++            expected_banks = self._resolve_required_state_banks(rolled)
++        except Exception as exc:
++            # A malformed or failing bank declaration after lifecycle rollback
++            # must still leave a rollback_failed trace before re-raising.
++            self.receipts.append(
++                "rollback_failed",
++                reason=(
++                    "required state bank resolution raised "
++                    f"{type(exc).__name__}: {exc}"
++                ),
++                requested_reason=reason,
++            )
++            raise
+         if isinstance(rolled.banks_flushed, (str, bytes)) or not isinstance(
+             rolled.banks_flushed, Sequence
+         ):
+diff --git a/tests/test_a2_a8_fixes.py b/tests/test_a2_a8_fixes.py
+index 4d8da5d..7184b40 100644
+--- a/tests/test_a2_a8_fixes.py
++++ b/tests/test_a2_a8_fixes.py
+@@ -364,14 +364,22 @@ class TestA2RollbackRequiredBanks(unittest.TestCase):
+             self.assertEqual(ctl_lc_none.rollback().required_banks, (STATE_BANK_KV,))
+ 
+             # Post-init mutation of controller.required_state_banks must fail closed (never fail open or downgrade).
+-            for idx, bad_mut in enumerate((("bogus",), (), (10**5000,), "kv_cache")):
++            for idx, (bad_mut, rx) in enumerate(
++                (
++                    (("bogus",), "unknown state bank"),
++                    ((), "must include"),
++                    ((10**5000,), "non-string state bank"),
++                    ("kv_cache", "sequence of state bank names"),
++                )
++            ):
+                 ctl_mut = self._make_controller(
+                     tdp / f"post_mut_{idx}",
+-                    _CustomLifecycle(flushed=(STATE_BANK_KV,)),
++                    _CustomLifecycle(flushed=ALL_STATE_BANKS),
+                 )
+                 ctl_mut.required_state_banks = bad_mut  # type: ignore[assignment]
+-                with self.assertRaises(StateFlushError):
++                with self.assertRaisesRegex(StateFlushError, rx):
+                     ctl_mut.rollback()
++                self.assertEqual(ctl_mut.receipts.read_all()[-1]["event"], "rollback_failed")
+             ctl_post_down = self._make_controller(
+                 tdp / "post_down",
+                 _CustomLifecycle(flushed=(STATE_BANK_KV,)),
+@@ -409,6 +417,289 @@ class TestA2RollbackRequiredBanks(unittest.TestCase):
+                     ctl_mal.rollback()
+                 self.assertEqual(ctl_mal.receipts.read_all()[-1]["event"], "rollback_failed")
+ 
++    def test_05_issue66_bad_decl_receipts_fallback_lock_and_guard_kills(self) -> None:
++        with tempfile.TemporaryDirectory(prefix="iss66_") as td:
++            os.chmod(td, 0o700)
++            tdp = Path(td)
++
++            # Defect 1a: rolled.required_banks=("bogus",) must append rollback_failed and re-raise StateFlushError.
++            ctl_bad_rolled = self._make_controller(
++                tdp / "bad_rolled",
++                _CustomLifecycle(flushed=(STATE_BANK_KV,), rolled_required=("bogus",)),
++            )
++            with self.assertRaisesRegex(StateFlushError, "unknown state bank"):
++                ctl_bad_rolled.rollback("bad_rolled_decl")
++            entries_1a = ctl_bad_rolled.receipts.read_all()
++            self.assertEqual([e["event"] for e in entries_1a], ["rollback_failed"])
++            self.assertIn("StateFlushError", entries_1a[0]["reason"])
++            self.assertEqual(entries_1a[0]["requested_reason"], "bad_rolled_decl")
++
++            # Defect 1b: lifecycle.required_state_banks() raising RuntimeError must append rollback_failed and re-raise.
++            class _RaisingDeclLifecycle:
++                def required_state_banks(self) -> tuple[str, ...]:
++                    raise RuntimeError("checkpoint bank metadata unreadable")
++
++                def rollback(self, reason: str) -> LifecycleRollback:
++                    return LifecycleRollback(
++                        banks_flushed=(STATE_BANK_KV,),
++                        slots_flushed=(0,),
++                    )
++
++            ctl_raise_decl = self._make_controller(
++                tdp / "raise_decl",
++                _RaisingDeclLifecycle(),
++            )
++            with self.assertRaisesRegex(RuntimeError, "checkpoint bank metadata unreadable"):
++                ctl_raise_decl.rollback("raise_decl")
++            entries_1b = ctl_raise_decl.receipts.read_all()
++            self.assertEqual([e["event"] for e in entries_1b], ["rollback_failed"])
++            self.assertIn("RuntimeError", entries_1b[0]["reason"])
++
++            # Defect 2: undeclared fail-closed ALL_STATE_BANKS fallback cannot be lowered after construction.
++            ctl_fallback = self._make_controller(
++                tdp / "fallback_lock",
++                _CustomLifecycle(flushed=(STATE_BANK_KV,)),
++            )
++            with self.assertRaisesRegex(
++                StateFlushError, "missed banks: ssm_recurrent, lattice_horizontal_streams"
++            ):
++                ctl_fallback.rollback()
++            ctl_fallback.required_state_banks = (STATE_BANK_KV,)
++            with self.assertRaisesRegex(
++                StateFlushError, "missed banks: ssm_recurrent, lattice_horizontal_streams"
++            ):
++                ctl_fallback.rollback()
++            self.assertEqual(
++                [e["event"] for e in ctl_fallback.receipts.read_all()],
++                ["rollback_failed", "rollback_failed"],
++            )
++
++            # Post-init widening from KV-only declaration to KV+SSM is strictly enforced.
++            ctl_widen = self._make_controller(
++                tdp / "widen",
++                _CustomLifecycle(flushed=(STATE_BANK_KV,), rolled_required=(STATE_BANK_KV,)),
++            )
++            ctl_widen.required_state_banks = (STATE_BANK_KV, STATE_BANK_SSM)
++            with self.assertRaisesRegex(StateFlushError, "ssm_recurrent"):
++                ctl_widen.rollback()
++
++            # Lifecycle exposing required_state_banks() -> (KV, SSM) with rolled.required_banks=None accepts (KV, SSM).
++            ctl_lc_accept = self._make_controller(
++                tdp / "lc_accept",
++                _CustomLifecycle(
++                    flushed=(STATE_BANK_KV, STATE_BANK_SSM),
++                    declared_required=(STATE_BANK_KV, STATE_BANK_SSM),
++                    rolled_required=None,
++                    expose_method=True,
++                ),
++            )
++            rep_lc = ctl_lc_accept.rollback()
++            self.assertTrue(rep_lc.verified)
++            self.assertEqual(rep_lc.required_banks, (STATE_BANK_KV, STATE_BANK_SSM))
++            self.assertEqual(rep_lc.banks_flushed, (STATE_BANK_KV, STATE_BANK_SSM))
++
++    def test_06_issue67_per_slot_clean_receipt_enforcement(self) -> None:
++        class _RawRollbackResult:
++            def __init__(self, slots_flushed: Any, bank_flush_receipts: Any) -> None:
++                self.slots_flushed = slots_flushed
++                self.bank_flush_receipts = bank_flush_receipts
++
++        class _RawReceipt:
++            def __init__(self, slot_id: Any, banks_confirmed: Any, verified_clean: Any) -> None:
++                self.slot_id = slot_id
++                self.banks_confirmed = banks_confirmed
++                self.verified_clean = verified_clean
++
++        class _StaticWarp:
++            def __init__(
++                self,
++                result: Any,
++                pinned_banks: tuple[str, ...] | None = None,
++            ) -> None:
++                self._result = result
++                if pinned_banks is not None:
++                    self.pinned_checkpoint = _FakeCheckpoint(pinned_banks)
++
++            def rollback(self, reason: str) -> Any:
++                return self._result
++
++        with tempfile.TemporaryDirectory(prefix="iss67_") as td:
++            os.chmod(td, 0o700)
++            tdp = Path(td)
++
++            # Positive multi-slot control: both slots have 1 verified_clean=True receipt confirming all banks.
++            warp_ok = _StaticWarp(
++                RollbackResult(
++                    reason="ok",
++                    kill_switch_engaged=False,
++                    slots_flushed=(0, 1),
++                    elapsed_ms=1.0,
++                    receipt=None,
++                    bank_flush_receipts=(
++                        BankFlushReceipt(0, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),
++                        BankFlushReceipt(1, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),
++                    ),
++                )
++            )
++            ctl_ok = self._make_controller(tdp / "ok_multi", WarpModeldLifecycle(warp_ok))
++            rep_ok = ctl_ok.rollback()
++            self.assertTrue(rep_ok.verified)
++            self.assertEqual(rep_ok.slots_flushed, (0, 1))
++            self.assertEqual(set(rep_ok.banks_flushed), set(ALL_STATE_BANKS))
++
++            # Case 1: slot 0 confirms all banks, slot 1 confirms KV only, slots_flushed=(0, 1) -> REJECT.
++            warp_partial = _StaticWarp(
++                RollbackResult(
++                    reason="partial",
++                    kill_switch_engaged=False,
++                    slots_flushed=(0, 1),
++                    elapsed_ms=1.0,
++                    receipt=None,
++                    bank_flush_receipts=(
++                        BankFlushReceipt(0, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),
++                        BankFlushReceipt(1, (STATE_BANK_KV,), (STATE_BANK_KV,), None, True),
++                    ),
++                )
++            )
++            ctl_partial = self._make_controller(tdp / "partial", WarpModeldLifecycle(warp_partial))
++            with self.assertRaisesRegex(
++                StateFlushError, "missed banks: ssm_recurrent, lattice_horizontal_streams"
++            ):
++                ctl_partial.rollback()
++            self.assertEqual(ctl_partial.receipts.read_all()[-1]["event"], "rollback_failed")
++
++            # Case 2: unflushed slot 7 supplies a bank that slot 0 lacks -> ignore slot 7 -> REJECT.
++            warp_slot7 = _StaticWarp(
++                RollbackResult(
++                    reason="slot7",
++                    kill_switch_engaged=False,
++                    slots_flushed=(0,),
++                    elapsed_ms=1.0,
++                    receipt=None,
++                    bank_flush_receipts=(
++                        BankFlushReceipt(
++                            0,
++                            (STATE_BANK_KV, STATE_BANK_SSM),
++                            (STATE_BANK_KV, STATE_BANK_SSM),
++                            None,
++                            True,
++                        ),
++                        BankFlushReceipt(7, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),
++                    ),
++                )
++            )
++            ctl_slot7 = self._make_controller(tdp / "slot7", WarpModeldLifecycle(warp_slot7))
++            with self.assertRaisesRegex(StateFlushError, "lattice_horizontal_streams"):
++                ctl_slot7.rollback()
++            self.assertEqual(ctl_slot7.receipts.read_all()[-1]["event"], "rollback_failed")
++
++            # Case 3: every bank confirmed on slot 0, but verified_clean is False -> REJECT.
++            warp_dirty = _StaticWarp(
++                RollbackResult(
++                    reason="dirty",
++                    kill_switch_engaged=False,
++                    slots_flushed=(0,),
++                    elapsed_ms=1.0,
++                    receipt=None,
++                    bank_flush_receipts=(
++                        BankFlushReceipt(0, ALL_STATE_BANKS, ALL_STATE_BANKS, None, False),
++                    ),
++                )
++            )
++            ctl_dirty = self._make_controller(tdp / "dirty", WarpModeldLifecycle(warp_dirty))
++            with self.assertRaisesRegex(StateFlushError, "missed banks"):
++                ctl_dirty.rollback()
++            self.assertEqual(ctl_dirty.receipts.read_all()[-1]["event"], "rollback_failed")
++
++            # Missing receipt for a flushed slot, duplicate receipts for a slot, empty slots, and bool slot_id -> REJECT.
++            extra_cases = (
++                (
++                    "missing_slot1",
++                    RollbackResult(
++                        "m", False, (0, 1), 1.0, None,
++                        (BankFlushReceipt(0, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),),
++                    ),
++                    "missed banks",
++                ),
++                (
++                    "dup_slot0",
++                    RollbackResult(
++                        "d", False, (0,), 1.0, None,
++                        (
++                            BankFlushReceipt(0, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),
++                            BankFlushReceipt(0, ALL_STATE_BANKS, ALL_STATE_BANKS, None, True),
++                        ),
++                    ),
++                    "missed banks",
++                ),
++                (
++                    "empty_slots",
++                    RollbackResult("e", False, (), 1.0, None, ()),
++                    "missed banks",
++                ),
++                (
++                    "bool_slot_id",
++                    _RawRollbackResult(
++                        (1,),
++                        (_RawReceipt(True, ALL_STATE_BANKS, True),),
++                    ),
++                    "missed banks",
++                ),
++                (
++                    "malformed_slots_str",
++                    _RawRollbackResult("0", ()),
++                    "malformed slots_flushed",
++                ),
++                (
++                    "malformed_slots_bytes",
++                    _RawRollbackResult(b"0", ()),
++                    "malformed slots_flushed",
++                ),
++                (
++                    "malformed_slots_int",
++                    _RawRollbackResult(123, ()),
++                    "malformed slots_flushed",
++                ),
++                (
++                    "malformed_slots_bool_elem",
++                    _RawRollbackResult((True,), ()),
++                    "malformed slots_flushed",
++                ),
++                (
++                    "malformed_slots_neg_elem",
++                    _RawRollbackResult((-1,), ()),
++                    "malformed slots_flushed",
++                ),
++                (
++                    "malformed_slots_dup_elem",
++                    _RawRollbackResult((0, 0), ()),
++                    "malformed slots_flushed",
++                ),
++                (
++                    "malformed_receipts_str",
++                    _RawRollbackResult((0,), "bad"),
++                    "malformed bank_flush_receipts",
++                ),
++                (
++                    "malformed_receipts_bytes",
++                    _RawRollbackResult((0,), b"bad"),
++                    "malformed bank_flush_receipts",
++                ),
++                (
++                    "malformed_receipts_int",
++                    _RawRollbackResult((0,), 123),
++                    "malformed bank_flush_receipts",
++                ),
++            )
++            for tag, res_obj, rx in extra_cases:
++                with self.subTest(tag=tag):
++                    ctl_x = self._make_controller(
++                        tdp / tag, WarpModeldLifecycle(_StaticWarp(res_obj))
++                    )
++                    with self.assertRaisesRegex(StateFlushError, rx):
++                        ctl_x.rollback()
++                    self.assertEqual(ctl_x.receipts.read_all()[-1]["event"], "rollback_failed")
++
+ 
+ class TestA8CerebrasSchemaAndControllerBridge(unittest.TestCase):
+     def test_01_schema_file_matches_frozen_manifest_and_lane7_checks(self) -> None:
+diff --git a/tests/test_experiment_contract.py b/tests/test_experiment_contract.py
+index 614da77..2e8f98c 100644
+--- a/tests/test_experiment_contract.py
++++ b/tests/test_experiment_contract.py
+@@ -25,7 +25,7 @@ def sha256_file(path):
+ 
+ def test_manifest_pins_present():
+     manifest = load(EXP / "manifest.json")
+-    assert manifest["manifest_version"] == "0.1.1"
++    assert manifest["manifest_version"] == "0.1.2"
+     assert manifest["base_checkpoint"]["file"] == "Qwen3.5-4B-Q8_0.gguf"
+     assert manifest["base_checkpoint"]["sha256"] == (
+         "10cc391b403021dd11c614679d2fd92f611c3681d29e29651b717316965d61e1"
+@@ -122,7 +122,7 @@ def test_audit_arithmetic_is_consistent():
+ 
+ def test_thresholds_frozen_and_gates_agree():
+     thresholds = load(EXP / "thresholds.json")
+-    assert thresholds["thresholds_version"] == "0.1.1"
++    assert thresholds["thresholds_version"] == "0.1.2"
+     assert thresholds["thresholds_version_reason"]
+     assert thresholds["adapter_application_margin"]["threshold"] == -0.37
+     assert thresholds["repair_budget_max_rounds"] == 3
+@@ -174,6 +174,13 @@ def test_margin_rule_wording_is_two_sided():
+     assert "baseline" in rule and "at or below" in rule
+ 
+ 
++def test_rollback_rule_wording_matches_declared_state_banks():
++    rule = load(EXP / "thresholds.json")["rollback"]["rule"]
++    assert "full state-flush" not in rule
++    assert "declared by the pinned checkpoint" in rule
++    assert "all state banks" in rule
++
++
+ def test_manifest_and_thresholds_versions_agree():
+     # The lane 5 controller refuses a contract whose manifest_version differs
+     # from thresholds_version. Bumping one without the other must fail here.
+diff --git a/tests/test_experiment_controller.py b/tests/test_experiment_controller.py
+index 1784d42..68c8ea7 100644
+--- a/tests/test_experiment_controller.py
++++ b/tests/test_experiment_controller.py
+@@ -490,16 +490,16 @@ def test_warp_lifecycle_adapter_collects_flush_banks():
+                     BankFlushReceipt(
+                         slot_id=0,
+                         banks_requested=ALL_STATE_BANKS,
+-                        banks_confirmed=("kv_cache", "ssm_recurrent"),
++                        banks_confirmed=ALL_STATE_BANKS,
+                         zone_manifest_id=None,
+-                        verified_clean=False,
++                        verified_clean=True,
+                     ),
+                     BankFlushReceipt(
+                         slot_id=1,
+                         banks_requested=ALL_STATE_BANKS,
+-                        banks_confirmed=("lattice_horizontal_streams",),
++                        banks_confirmed=ALL_STATE_BANKS,
+                         zone_manifest_id=None,
+-                        verified_clean=False,
++                        verified_clean=True,
+                     ),
+                 ),
+             )

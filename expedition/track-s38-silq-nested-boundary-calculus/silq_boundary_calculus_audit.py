@@ -36,10 +36,13 @@ from silq_boundary_calculus_oracle import (
     SCHEMA_VERSION,
     SilqBoundaryError,
     TRACK_ID,
+    _qsqrt2_nonneg,
     build_standalone_certificate,
     canonical_json_bytes,
+    format_decimal_trunc,
     parse_exact_rational,
     parse_strict_json_text,
+    require_bool,
     require_int,
     validate_certificate_payload,
 )
@@ -49,6 +52,36 @@ _READ_CHUNK_BYTES = 65536
 _TMP_LOCK = threading.Lock()
 _TMP_COUNTER = 0
 _TMP_MAX_ATTEMPTS = 32
+_EXPECTED_GROUP_RELATIONS = frozenset({
+    "CCX2_eq_I",
+    "CNOT2_eq_I",
+    "CZ2_eq_I",
+    "H2_eq_I",
+    "HXH_eq_Z",
+    "HZH_eq_X",
+    "IH_CNOT_IH_eq_CZ",
+    "S2_eq_Z",
+    "T2_eq_S",
+    "T4_eq_Z",
+    "T8_eq_I",
+    "X2_eq_I",
+    "Y2_eq_I",
+    "Z2_eq_I",
+})
+_EXPECTED_BORN_DIMS: dict[str, int] = {
+    "bell_pair": 4,
+    "magic_HTH_ket0": 2,
+    "ghz_3q": 8,
+    "toffoli_superposed": 8,
+}
+_EXPECTED_VALID_RETURN_TYPES: dict[str, list[str]] = {
+    "bell_pair_mfree": ["B", "B"],
+    "deutsch_jozsa_kickback_mfree": ["B", "B"],
+    "toffoli_lifted_auto_uncompute": [],
+    "grover_2q_diffusion_mfree": ["B", "B"],
+    "observe_4d_slice_explicit_measure": ["B", "!B"],
+    "classical_dup_and_lifted_oracle": ["B"],
+}
 
 
 # ---------------------------------------------------------------------------
@@ -265,10 +298,10 @@ def write_regular_file_bytes(path: Path, payload: bytes) -> None:
 # ---------------------------------------------------------------------------
 
 def secondary_audit_payload(payload: Any) -> dict[str, Any]:
-    """Schema-safe secondary algebraic cross-check across all 4 Portal 36 pillars."""
+    """Schema, cross-field, Born-sum, rational/decimal, and strict-type secondary audit across all 4 pillars."""
     if type(payload) is not dict:
         raise SilqBoundaryError("AUDIT_PAYLOAD_TYPE", "payload must be strict dict")
-    if payload.get("all_verified") is not True:
+    if not require_bool(payload.get("all_verified"), "all_verified"):
         raise SilqBoundaryError("AUDIT_ALL_VERIFIED_FALSE", "payload.all_verified must be True")
 
     try:
@@ -279,24 +312,58 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             raise SilqBoundaryError("AUDIT_P1_GATES", "all 9 canonical Clifford+T gates required")
         if [require_int(g["dim"], "gate.dim") for g in gcerts] != [2, 2, 2, 2, 2, 2, 4, 4, 8]:
             raise SilqBoundaryError("AUDIT_P1_GATE_DIMS", "canonical gate dimensions mismatch")
-        if not all((g["is_unitary"], g["is_dyadic"]) == (True, True) for g in gcerts):
+        if not all((
+            require_bool(p1["all_gates_unitary_and_dyadic"], "p1.all_gates"),
+            *(require_bool(g["is_unitary"], "gate.is_unitary") for g in gcerts),
+            *(require_bool(g["is_dyadic"], "gate.is_dyadic") for g in gcerts),
+        )):
             raise SilqBoundaryError("AUDIT_P1_UNITARY", "all 9 gates must be unitary and dyadic")
         rels = p1["group_relations_verified"]
-        if len(rels) != 14 or not all(v is True for v in rels.values()):
+        if type(rels) is not dict or frozenset(rels.keys()) != _EXPECTED_GROUP_RELATIONS:
+            raise SilqBoundaryError("AUDIT_P1_RELATIONS", "exact 14 Clifford+T group relation keys required")
+        if not all((
+            require_bool(p1["all_group_relations_verified"], "p1.all_rels"),
+            *(require_bool(v, "group_rel") for v in rels.values()),
+        )):
             raise SilqBoundaryError("AUDIT_P1_RELATIONS", "all 14 Clifford+T group relations must hold")
         wits = p1["born_witnesses"]
-        if len(wits) != 4 or not all(
-            (
-                parse_exact_rational(w["sum_q"]),
-                parse_exact_rational(w["sum_sqrt2"]),
-                w["all_born_nonneg"],
-                w["all_dyadic"],
-            ) == (Fraction(1, 1), Fraction(0, 1), True, True)
-            for w in wits.values()
-        ):
-            raise SilqBoundaryError("AUDIT_P1_BORN", "all 4 Born witnesses must sum to exact (1, 0)")
-        if p1["must_fail_non_unitary_rejected"] is not True:
-            raise SilqBoundaryError("AUDIT_P1_NONUNITARY", "non-unitary negative control must be rejected")
+        if type(wits) is not dict or frozenset(wits.keys()) != frozenset(_EXPECTED_BORN_DIMS.keys()):
+            raise SilqBoundaryError("AUDIT_P1_BORN", "exact 4 canonical Born witnesses required")
+        if not require_bool(p1["all_witnesses_unit_norm"], "p1.all_wit"):
+            raise SilqBoundaryError("AUDIT_P1_BORN", "all_witnesses_unit_norm must be True")
+        for wname, exp_dim in _EXPECTED_BORN_DIMS.items():
+            w = wits[wname]
+            probs = w["born_probs_qsqrt2"]
+            if type(probs) is not list or len(probs) != exp_dim:
+                raise SilqBoundaryError("AUDIT_P1_BORN", f"{wname} born_probs_qsqrt2 length must be {exp_dim}")
+            su = Fraction(0, 1)
+            sv = Fraction(0, 1)
+            for pair in probs:
+                if type(pair) is not list or len(pair) != 2:
+                    raise SilqBoundaryError("AUDIT_P1_BORN", f"{wname} Born probability must be [u, v]")
+                u = parse_exact_rational(pair[0], f"{wname}.u")
+                v = parse_exact_rational(pair[1], f"{wname}.v")
+                if not _qsqrt2_nonneg(u, v):
+                    raise SilqBoundaryError("AUDIT_P1_BORN", f"{wname} contains negative Born probability")
+                su += u
+                sv += v
+            if not all((
+                su == Fraction(1, 1),
+                sv == Fraction(0, 1),
+                parse_exact_rational(w["sum_q"], f"{wname}.sum_q") == su,
+                parse_exact_rational(w["sum_sqrt2"], f"{wname}.sum_sqrt2") == sv,
+                require_bool(w["born_sum_is_one"], f"{wname}.sum1"),
+                require_bool(w["all_born_nonneg"], f"{wname}.nonneg"),
+                require_bool(w["all_dyadic"], f"{wname}.dyadic"),
+            )):
+                raise SilqBoundaryError("AUDIT_P1_BORN", f"{wname} Born witness failed exact unit-norm check")
+        if wits["magic_HTH_ket0"]["born_probs_qsqrt2"] != [["1/2", "1/4"], ["1/2", "-1/4"]]:
+            raise SilqBoundaryError("AUDIT_P1_BORN", "magic_HTH_ket0 exact Q[sqrt(2)] Born probabilities mismatch")
+        if not all((
+            require_bool(p1["must_fail_non_unitary_rejected"], "p1.non_unitary"),
+            require_bool(p1["pillar_verified"], "p1.verified"),
+        )):
+            raise SilqBoundaryError("AUDIT_P1_NONUNITARY", "non-unitary negative control and pillar flag must hold")
 
         # Pillar 2: Executable Silq static type-checker
         p2 = payload["pillar2_silq_static_typechecker"]
@@ -304,82 +371,117 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         fprogs = p2["must_fail_programs"]
         if (require_int(p2["valid_program_count"], "valid_program_count"), len(vprogs)) != (6, 6):
             raise SilqBoundaryError("AUDIT_P2_VALID_COUNT", "must certify all 6 valid Silq programs")
-        if len({r["name"] for r in vprogs}) != 6 or not all(r["well_typed"] is True for r in vprogs):
+        if not all((
+            require_bool(p2["all_valid_accepted"], "p2.all_valid"),
+            require_bool(p2["pillar_verified"], "p2.verified"),
+            {r["name"] for r in vprogs} == frozenset(_EXPECTED_VALID_RETURN_TYPES.keys()),
+            *(
+                all((
+                    require_bool(r["well_typed"], "vprog.well_typed"),
+                    r["type_error_code"] is None,
+                    r["type_error_detail"] is None,
+                    r["return_types"] == _EXPECTED_VALID_RETURN_TYPES.get(r["name"]),
+                ))
+                for r in vprogs
+            ),
+        )):
             raise SilqBoundaryError("AUDIT_P2_VALID_TYPED", "all 6 distinct valid Silq programs must typecheck")
         if (require_int(p2["must_fail_program_count"], "must_fail_program_count"), len(fprogs)) != (7, 7):
             raise SilqBoundaryError("AUDIT_P2_FAIL_COUNT", "must certify all 7 must-fail Silq programs")
-        if len({r["name"] for r in fprogs}) != 7 or not all(
-            (r["well_typed"], r["type_error_code"]) == (False, r["expected_error_code"]) for r in fprogs
-        ):
+        if not all((
+            require_bool(p2["all_must_fail_rejected"], "p2.all_fail"),
+            len({r["name"] for r in fprogs}) == 7,
+            *(
+                all((
+                    not require_bool(r["well_typed"], "fprog.well_typed"),
+                    type(r["type_error_code"]) is str,
+                    bool(r["type_error_code"]),
+                    r["type_error_code"] == r["expected_error_code"],
+                    type(r["type_error_detail"]) is str,
+                    bool(r["type_error_detail"]),
+                ))
+                for r in fprogs
+            ),
+        )):
             raise SilqBoundaryError("AUDIT_P2_FAIL_REJECTED", "all 7 distinct must-fail programs must reject cleanly")
         if vprogs[2]["synthesized_uncomputations"] != ["CCX(a,b,tmp)"]:
             raise SilqBoundaryError("AUDIT_P2_UNCOMP", "Toffoli lifted automatic uncomputation missing")
 
         # Pillar 3: Exact uncomputation vs dropped-garbage partial trace
         p3 = payload["pillar3_uncomputation_partial_trace"]
-        dj_c = p3["deutsch_jozsa_uncomputed_clean"]
-        dj_g = p3["deutsch_jozsa_dropped_garbage"]
-        gr_c = p3["toffoli_grover_uncomputed_clean"]
-        gr_g = p3["toffoli_grover_dropped_garbage"]
-        if (
-            require_int(dj_c["dim"], "dj_c.dim"),
-            parse_exact_rational(dj_c["purity_Tr_rho_sq"]),
-            parse_exact_rational(dj_c["linear_entropy_S_L"]),
-            dj_c["diagonal_probabilities"],
-        ) != (2, Fraction(1, 1), Fraction(0, 1), ["0", "1"]):
-            raise SilqBoundaryError("AUDIT_P3_DJ_CLEAN", "DJ uncomputed witness must have purity 1 and P(|1>)=1")
-        if (
-            require_int(dj_g["dim"], "dj_g.dim"),
-            parse_exact_rational(dj_g["purity_Tr_rho_sq"]),
-            parse_exact_rational(dj_g["linear_entropy_S_L"]),
-            dj_g["diagonal_probabilities"],
-        ) != (2, Fraction(1, 2), Fraction(1, 2), ["1/2", "1/2"]):
-            raise SilqBoundaryError("AUDIT_P3_DJ_GARBAGE", "DJ garbage witness must have purity 1/2 and P=[1/2,1/2]")
-        if (
-            require_int(gr_c["dim"], "gr_c.dim"),
-            parse_exact_rational(gr_c["purity_Tr_rho_sq"]),
-            parse_exact_rational(gr_c["linear_entropy_S_L"]),
-            gr_c["diagonal_probabilities"],
-        ) != (4, Fraction(1, 1), Fraction(0, 1), ["0", "0", "0", "1"]):
-            raise SilqBoundaryError("AUDIT_P3_GROVER_CLEAN", "Toffoli-Grover uncomputed witness must have purity 1 and P(|11>)=1")
-        if (
-            require_int(gr_g["dim"], "gr_g.dim"),
-            parse_exact_rational(gr_g["purity_Tr_rho_sq"]),
-            parse_exact_rational(gr_g["linear_entropy_S_L"]),
-            gr_g["diagonal_probabilities"],
-        ) != (4, Fraction(5, 8), Fraction(3, 8), ["1/8", "1/8", "1/8", "5/8"]):
-            raise SilqBoundaryError("AUDIT_P3_GROVER_GARBAGE", "Toffoli-Grover garbage witness must have purity 5/8 and S_L=3/8")
+        for wkey, flag_key, exp_dim, exp_pur, exp_sl, exp_diag, err_code in (
+            ("deutsch_jozsa_uncomputed_clean", "interference_preserved", 2, Fraction(1, 1), Fraction(0, 1), ["0", "1"], "AUDIT_P3_DJ_CLEAN"),
+            ("deutsch_jozsa_dropped_garbage", "interference_destroyed", 2, Fraction(1, 2), Fraction(1, 2), ["1/2", "1/2"], "AUDIT_P3_DJ_GARBAGE"),
+            ("toffoli_grover_uncomputed_clean", "interference_preserved", 4, Fraction(1, 1), Fraction(0, 1), ["0", "0", "0", "1"], "AUDIT_P3_GROVER_CLEAN"),
+            ("toffoli_grover_dropped_garbage", "interference_destroyed", 4, Fraction(5, 8), Fraction(3, 8), ["1/8", "1/8", "1/8", "5/8"], "AUDIT_P3_GROVER_GARBAGE"),
+        ):
+            w = p3[wkey]
+            if not all((
+                require_int(w["dim"], f"{wkey}.dim") == exp_dim,
+                parse_exact_rational(w["purity_Tr_rho_sq"], f"{wkey}.pur") == exp_pur,
+                parse_exact_rational(w["linear_entropy_S_L"], f"{wkey}.sl") == exp_sl,
+                w["diagonal_probabilities"] == exp_diag,
+                require_bool(w["hermitian"], f"{wkey}.herm"),
+                require_bool(w["trace_is_one"], f"{wkey}.tr1"),
+                require_bool(w["purity_imag_and_sqrt2_zero"], f"{wkey}.exactq"),
+                require_bool(w[flag_key], f"{wkey}.{flag_key}"),
+            )):
+                raise SilqBoundaryError(err_code, f"{wkey} partial-trace witness mismatch")
+        if not all((
+            require_bool(p3["purity_strictly_dropped"], "p3.drop"),
+            require_bool(p3["pillar_verified"], "p3.verified"),
+        )):
+            raise SilqBoundaryError("AUDIT_P3_FLAGS", "Pillar 3 purity drop and pillar flag must be True")
 
         # Pillar 4: Landauer erasure vs reversible Toffoli & nested-simulation table
         p4 = payload["pillar4_landauer_nested_simulation"]
         and_s = p4["irreversible_and_2_to_1"]
-        if (
-            and_s["is_bijection"],
-            require_int(and_s["two_pow_N_H_X_given_Y"], "and.pow"),
-            and_s["erasure_bracket_verified"],
-        ) != (False, 27, True):
+        if not all((
+            not require_bool(and_s["is_bijection"], "and.bij"),
+            not require_bool(and_s["involution_verified"], "and.inv"),
+            require_bool(and_s["erasure_bracket_verified"], "and.brk"),
+            require_int(and_s["two_pow_N_H_X_given_Y"], "and.pow") == 27,
+            parse_exact_rational(and_s["landauer_erasure_lower_bound_bits"], "and.lo") == Fraction(19, 16),
+            parse_exact_rational(and_s["landauer_erasure_upper_bound_bits"], "and.hi") == Fraction(6, 5),
+            {k: require_int(v, "and.fib") for k, v in and_s["fiber_sizes"].items()} == {"0": 3, "1": 1},
+        )):
             raise SilqBoundaryError("AUDIT_P4_LANDAUER_AND", "AND Landauer erasure witness mismatch")
+        erase_s = p4["irreversible_reset_1_to_1"]
+        if not all((
+            not require_bool(erase_s["is_bijection"], "erase.bij"),
+            not require_bool(erase_s["involution_verified"], "erase.inv"),
+            require_int(erase_s["two_pow_N_H_X_given_Y"], "erase.pow") == 4,
+            {k: require_int(v, "erase.fib") for k, v in erase_s["fiber_sizes"].items()} == {"0": 2},
+        )):
+            raise SilqBoundaryError("AUDIT_P4_LANDAUER_ERASE", "1-bit reset ERASE witness mismatch")
         ccx_s = p4["reversible_toffoli_3_to_3"]
-        if (
-            ccx_s["is_bijection"],
-            ccx_s["involution_verified"],
-            require_int(ccx_s["two_pow_N_H_X_given_Y"], "ccx.pow"),
-        ) != (True, True, 1):
+        if not all((
+            require_bool(ccx_s["is_bijection"], "ccx.bij"),
+            require_bool(ccx_s["involution_verified"], "ccx.inv"),
+            require_int(ccx_s["two_pow_N_H_X_given_Y"], "ccx.pow") == 1,
+            {k: require_int(v, "ccx.fib") for k, v in ccx_s["fiber_sizes"].items()} == {str(k): 1 for k in range(8)},
+        )):
             raise SilqBoundaryError("AUDIT_P4_TOFFOLI", "Toffoli reversible bijection witness mismatch")
         tbl = p4["nested_simulation_table_n1_to_n20"]
         if [require_int(r["n_qubits"], "n_qubits") for r in tbl] != list(range(1, 21)):
             raise SilqBoundaryError("AUDIT_P4_SIM_N", "nested simulation table must cover exact n=1..20")
-        if not all(
-            (
-                require_int(r["hilbert_dim_2n"], "dim"),
-                require_int(r["cyclotomic_q_components_4x2n"], "qcomps"),
-                require_int(r["density_matrix_entries_4n"], "rho"),
-            ) == (1 << r["n_qubits"], 4 * (1 << r["n_qubits"]), 1 << (2 * r["n_qubits"]))
-            for r in tbl
-        ):
-            raise SilqBoundaryError("AUDIT_P4_SIM_SCALING", "nested simulation scaling mismatch")
-        if p4["algebraic_group_isomorphic_l0_l2"] is not True:
-            raise SilqBoundaryError("AUDIT_P4_ISO", "Level-0/Level-2 unitary group isomorphism missing")
+        for r in tbl:
+            nq = r["n_qubits"]
+            ov = Fraction(1 << nq, nq)
+            if not all((
+                require_int(r["hilbert_dim_2n"], "dim") == (1 << nq),
+                require_int(r["cyclotomic_q_components_4x2n"], "qcomps") == 4 * (1 << nq),
+                require_int(r["density_matrix_entries_4n"], "rho") == (1 << (2 * nq)),
+                parse_exact_rational(r["overhead_2n_over_n"], "ov") == ov,
+                r["overhead_decimal_trunc2"] == format_decimal_trunc(ov, places=2),
+            )):
+                raise SilqBoundaryError("AUDIT_P4_SIM_SCALING", "nested simulation scaling mismatch")
+        if not all((
+            require_bool(p4["overhead_strictly_increasing_from_n2"], "p4.inc"),
+            require_bool(p4["algebraic_group_isomorphic_l0_l2"], "p4.iso"),
+            require_bool(p4["pillar_verified"], "p4.verified"),
+        )):
+            raise SilqBoundaryError("AUDIT_P4_ISO", "Pillar 4 scaling and shared unitary-law flags must be True")
     except SilqBoundaryError:
         raise
     except (KeyError, TypeError, AttributeError) as exc:

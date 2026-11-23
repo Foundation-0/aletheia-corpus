@@ -22,6 +22,7 @@ import io
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -74,13 +75,17 @@ def _expect_err(fn: Any, expected_code: str, label: str) -> None:
 
 
 class TrackS29Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.live_cert = audit.build_certificate()
+
     def test_01_five_pillars_exact_math_and_certificate(self) -> None:
-        cert = audit.build_certificate()
+        cert = self.live_cert
         disk_bytes = CERT_PATH.read_bytes()
         _check(audit.canonical_json_bytes(cert) == disk_bytes, "on-disk certificate drift")
         res = audit.verify_certificate_dict(cert, expected=cert)
         _check(res["valid"] is True, "verify_certificate_dict failed")
-        _check(audit.verify_certificate_file(CERT_PATH) == res, "verify_certificate_file mismatch")
+        _check(audit.verify_certificate_file(CERT_PATH, full_replay=False) == res, "verify_certificate_file mismatch")
 
         pl = cert["payload"]
         _check(pl["track_id"] == "TRACK-S29-AUDIT-129" and pl["novelty_class"] == "N1", "metadata mismatch")
@@ -167,6 +172,7 @@ class TrackS29Tests(unittest.TestCase):
         _expect_err(lambda: oracle.require_exact_fraction(1, "q"), "INVALID_FRACTION_TYPE", "int frac")
         _expect_err(lambda: oracle.require_exact_fraction(Fraction(1 << oracle.MAX_RATIONAL_BITS, 1), "q"), "RATIONAL_BIT_LIMIT", "num cap")
         _expect_err(lambda: oracle.require_exact_fraction(Fraction(1, 1 << oracle.MAX_RATIONAL_BITS), "q"), "RATIONAL_BIT_LIMIT", "den cap")
+        _expect_err(lambda: oracle.format_fraction(Fraction(10**4300, 1)), "RATIONAL_BIT_LIMIT", "10**4300 format_fraction")
         _check(oracle.format_fraction(Fraction(4, 2)) == "2" and oracle.format_fraction(Fraction(5, 2)) == "5/2", "format frac")
 
         # Primality & factoring edge cases
@@ -288,7 +294,7 @@ class TrackS29Tests(unittest.TestCase):
         bad_ci_o = [(z0_74, z0_74, 1 << 4, oracle._bmask([0, 4]))]
         _expect_err(
             lambda: oracle.verify_shannon_certificate(atoms_74, diff_74, bad_ci_o, [], z0_74, rhs_74, [], "Z[1/2]"),
-            "BROKEN_COPY_IDENTITY",
+            "COPY_GLUE_NOT_IN_SOURCE",
             "G not in cl(O)",
         )
         bad_ci_up = [(z0_74, z0_74, 1 << 1, oracle._bmask([0, 4]))]
@@ -318,17 +324,18 @@ class TrackS29Tests(unittest.TestCase):
             "BROKEN_COPY_IDENTITY",
             "U not in cl(O) isolating witness",
         )
-        # 2. M064: cl(O)&cl(U')={b}!=G={} while diff_pair jump keeps rk(O|U')+rk(G)==4+0==2+2 & unique iso
+        # 2. M064: cl(O)&cl(U')={b}!=G={} while valid diff_pair (vecs[3]-vecs[4]==(1,0,1,0)) keeps rk 4+0==2+2 & unique iso
         m64_atoms = [
             ("a", (1, 0, 0, 0)),
             ("b", (0, 1, 0, 0)),
             ("c", (0, 0, 1, 0)),
-            ("d", (0, 0, 0, 1)),
+            ("p", (0, 0, 0, 1)),
+            ("q", (-1, 0, -1, 1)),
             ("t", (1, 2, 0, 0)),
             ("tp", (0, 2, 1, 0)),
         ]
         _expect_err(
-            lambda: oracle.verify_shannon_certificate(m64_atoms, [((1, 0, 1, 0), 0, 3)], [(3, 3, 0, 6)], [], 1, [(1, Fraction(1, 1))], [], "Z"),
+            lambda: oracle.verify_shannon_certificate(m64_atoms, [((1, 0, 1, 0), 3, 4)], [(3, 3, 0, 6)], [], 1, [(1, Fraction(1, 1))], [], "Z"),
             "BROKEN_COPY_IDENTITY",
             "cl(O) intersect cl(U') != cl(G) isolating witness",
         )
@@ -346,11 +353,60 @@ class TrackS29Tests(unittest.TestCase):
             "BROKEN_COPY_IDENTITY",
             "Q-rank non-modular isolating witness",
         )
-        # G not in cl(U) still rejected via copy isomorphism check
+        # G not in cl(U) rejected directly by COPY_GLUE_NOT_IN_SOURCE
         _expect_err(
             lambda: oracle.verify_shannon_certificate(xy_atoms, [], [(3, 1, 2, 2)], [], 1, [], [], "Z"),
-            "BROKEN_COPY_IDENTITY",
+            "COPY_GLUE_NOT_IN_SOURCE",
             "G not in cl(U)",
+        )
+        # R3 S29-R2-01 + S29-R2-DS-02: ALL 3 #1545 sequential copy-chain freshness exploits + isolated step_idx>=1 witness
+        xyz_atoms = [("X", (1, 0, 0)), ("Y", (0, 1, 0)), ("Z", (0, 0, 1))]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(
+                xyz_atoms, [], [(1, 1, 0, 4), (2, 2, 0, 4)], [[1, 4, 2]], 2, [(1, Fraction(1, 1))], [], "Z"
+            ),
+            "BROKEN_COPY_IDENTITY",
+            "S29-R2-01 exploit 1: false H(Y) <= H(X) via reused Z",
+        )
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(
+                xy_atoms, [], [(1, 1, 0, 2)], [[1, 2]], 3, [(1, Fraction(2, 1))], [("copy", Fraction(-1, 1), 0)], "Z"
+            ),
+            "BROKEN_COPY_IDENTITY",
+            "S29-R2-01 exploit 2: false H(X,Y) <= 2 H(X) via input aliasing",
+        )
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(
+                xy_atoms, [], [(1, 1, 0, 2)], [[1, 2]], 1, [(3, Fraction(1, 2))], [("copy", Fraction(1, 2), 0)], "Z"
+            ),
+            "BROKEN_COPY_IDENTITY",
+            "S29-R2-01 exploit 3: false H(X) <= (1/2) H(X,Y) via reverse submodularity",
+        )
+        xyzw_atoms = [("X", (1, 0, 0, 0)), ("Y", (0, 1, 0, 0)), ("Z", (0, 0, 1, 0)), ("W", (0, 0, 0, 1))]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(
+                xyzw_atoms, [], [(3, 1, 0, 4), (3, 1, 0, 8)], [], 3, [(3, Fraction(1, 1))], [], "Z"
+            ),
+            "BROKEN_COPY_IDENTITY",
+            "S29-R2-01 isolated step_idx>=1 non-nested copy space cl_o != cum_cl",
+        )
+        # R3 S29-R2-DS-01 + S29-R2-DS-03: forged diff_pairs vector & zero atom/diff vector guards
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(
+                xy_atoms, [((1, 0), 0, 1)], [], [], 3, [(1, Fraction(1, 1))], [], "Z"
+            ),
+            "INVALID_DIFF_PAIR_VECTOR",
+            "S29-R2-DS-01 forged diff_pairs ((1,0), 0, 1) for false H(X,Y)<=H(X)",
+        )
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate([("Z0", (0, 0)), ("X", (1, 0))], [], [], [], 2, [(2, Fraction(1, 1))], [], "Z"),
+            "ZERO_VECTOR_FORBIDDEN",
+            "S29-R2-DS-03 zero atom vector",
+        )
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(xy_atoms, [((0, 0), 0, 0)], [], [], 1, [(1, Fraction(1, 1))], [], "Z"),
+            "ZERO_VECTOR_FORBIDDEN",
+            "S29-R2-DS-03 zero diff_pair vector",
         )
         # Zero copy isos (cardinality mismatch & diff_pair mismatch) and ambiguous (2) copy isos
         card_atoms = [("a", (1, 0, 0)), ("b", (0, 1, 0)), ("s", (1, 1, 0)), ("c", (0, 0, 1))]
@@ -371,11 +427,11 @@ class TrackS29Tests(unittest.TestCase):
             "BROKEN_COPY_IDENTITY",
             "ambiguous 2 copy isos",
         )
-        # Empty copy step r==0 is valid & harmless
+        # Empty copy step r==0 is valid & harmless when O_0 contains base atoms
         r0_cert = oracle.verify_shannon_certificate(
             [("X", (1, 0)), ("Y", (0, 1)), ("D", (1, -1))],
             [],
-            [(0, 0, 0, 0)],
+            [(7, 0, 0, 0)],
             [],
             1 << 2,
             [(1 << 0, Fraction(1, 1)), (1 << 1, Fraction(1, 1))],
@@ -482,6 +538,27 @@ class TrackS29Tests(unittest.TestCase):
             [],
         )
         _check(bad_sub_poly["submod_violations"] > 0 and bad_sub_poly["valid_7_4_polymatroid"] is False, "submod violation caught")
+        # R3 S29-R2-DS-03 & S29-R2-DS-04: verify_primal_7_4_polymatroid cap<=0, zero vector, type & degenerate guards
+        p4_vecs = [[1, 0], [0, 1], [1, 1], [1, 2]]
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [], 2, 0, []), "INT_OUT_OF_RANGE", "poly cap=0")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid("bad", [], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly non-list vecs")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs[:3], [], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly <4 vecs")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid([(1, 0), [0, 1], [1, 1], [1, 2]], [], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly tuple row")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid([[1], [0, 1], [1, 1], [1, 2]], [], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly wrong dim row")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid([[0, 0], [0, 1], [1, 1], [1, 2]], [], 2, 12, []), "ZERO_VECTOR_FORBIDDEN", "poly zero atom")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, "bad", 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly bad dvecs")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [([1, 0], 0)], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly short dvec tuple")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [[[1, 0], 0, 1]], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly list dvec entry")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [((1, 0), 0, 1)], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly tuple dv")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [([1], 0, 1)], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly short dv")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [([0, 0], 0, 1)], 2, 12, []), "ZERO_VECTOR_FORBIDDEN", "poly zero dv")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [], 2, 12, "bad"), "INVALID_POLYMATROID_INPUT", "poly bad copy_triples")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [], 2, 12, [(1, 0)]), "INVALID_POLYMATROID_INPUT", "poly short triple")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [], 2, 12, [[1, 0, 2]]), "INVALID_POLYMATROID_INPUT", "poly list triple")
+        col_vecs = [[1, 0], [2, 0], [3, 0], [0, 1]]
+        dps_zero = [([1, 0], 0, 1), ([1, 0], 0, 2), ([1, 0], 1, 2), ([2, 0], 0, 1)]
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(col_vecs, dps_zero, 2, 12, []), "DEGENERATE_POLYMATROID", "poly h(X)==0")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(col_vecs, dps_zero + [([3, 0], 0, 2)], 2, 12, []), "DEGENERATE_POLYMATROID", "poly h(X)<0")
 
         # R2 S29-BUG-02: projective_cross_ratio & _proj_apply_mobius strict guards
         _expect_err(lambda: oracle._proj_apply_mobius((1, 2, 2, 4), (0, 1)), "SINGULAR_MOBIUS", "singular Mobius")
@@ -545,18 +622,53 @@ class TrackS29Tests(unittest.TestCase):
         bad_k = copy.deepcopy(cert)
         bad_k["extra"] = 1
         _expect_err(lambda: audit.verify_certificate_dict(bad_k, expected=cert), "INVALID_CERT_KEYS", "extra key")
+        bad_schema = copy.deepcopy(cert)
+        bad_schema["schema_version"] = "9.9.9"
+        _expect_err(lambda: audit.verify_certificate_dict(bad_schema, expected=cert), "INVALID_SCHEMA", "bad schema")
+        bad_tid = copy.deepcopy(cert)
+        bad_tid["track_id"] = "WRONG"
+        _expect_err(lambda: audit.verify_certificate_dict(bad_tid, expected=cert), "INVALID_TRACK_ID", "bad track_id")
         bad_psha = copy.deepcopy(cert)
         bad_psha["payload_sha256"] = "0" * 64
         _expect_err(lambda: audit.verify_certificate_dict(bad_psha, expected=cert), "PAYLOAD_SHA_MISMATCH", "bad psha")
         bad_csha = copy.deepcopy(cert)
         bad_csha["certificate_sha256"] = "0" * 64
         _expect_err(lambda: audit.verify_certificate_dict(bad_csha, expected=cert), "CERTIFICATE_SHA_MISMATCH", "bad csha")
+        # Re-signed tampered payload passes internal SHAs & secondary check, caught by full_replay=True CERTIFICATE_MISMATCH!
+        import hashlib as _hl
         bad_pl = copy.deepcopy(cert)
-        bad_pl["payload"]["novelty_class"] = "N9"
-        _expect_err(lambda: audit.verify_certificate_dict(bad_pl, expected=cert), "CERTIFICATE_MISMATCH", "bad payload")
+        bad_pl["payload"]["pillar2_von_mangoldt_chains"]["hit_210_omega2_uniform"] = "2"
+        bad_pl["payload_sha256"] = _hl.sha256(audit.canonical_json_bytes(bad_pl["payload"])).hexdigest()
+        env_b = {
+            "schema_version": bad_pl["schema_version"],
+            "track_id": bad_pl["track_id"],
+            "payload_sha256": bad_pl["payload_sha256"],
+            "payload": bad_pl["payload"],
+        }
+        bad_pl["certificate_sha256"] = _hl.sha256(audit.canonical_json_bytes(env_b)).hexdigest()
+        _check(audit.verify_certificate_dict(bad_pl, full_replay=False)["valid"] is True, "non-replay structural valid")
+        _expect_err(lambda: audit.verify_certificate_dict(bad_pl, expected=cert, full_replay=True), "CERTIFICATE_MISMATCH", "resigned drift payload")
+        _expect_err(lambda: audit.verify_certificate_dict(cert, full_replay=1), "INVALID_BOOL_TYPE", "non-bool full_replay")  # type: ignore[arg-type]
         bad_xchk = copy.deepcopy(cert["payload"])
         bad_xchk["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"]["exponent"] = "2"
         _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk), "ALGEBRAIC_CROSSCHECK_FAILED", "bad crosscheck")
+        bad_xchk_bool = copy.deepcopy(cert["payload"])
+        bad_xchk_bool["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"]["p0_primal_closed_sets_verified"] = _IntSub(100)
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_bool), "ALGEBRAIC_CROSSCHECK_FAILED", "intsub crosscheck")
+        _check(audit.verify_certificate_file(CERT_PATH, full_replay=False)["valid"] is True, "file non-replay valid")
+        _expect_err(lambda: audit.verify_certificate_file(CERT_PATH, full_replay=1), "INVALID_BOOL_TYPE", "file non-bool full_replay")  # type: ignore[arg-type]
+        bad_xchk_rec = copy.deepcopy(cert["payload"])
+        bad_xchk_rec["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"]["per_glue_receipts"] = []
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_rec), "ALGEBRAIC_CROSSCHECK_FAILED", "empty receipts crosscheck")
+        bad_xchk_rec2 = copy.deepcopy(cert["payload"])
+        bad_xchk_rec2["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"]["per_glue_receipts"] = "12345678"
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_rec2), "ALGEBRAIC_CROSSCHECK_FAILED", "str receipts crosscheck")
+        bad_xchk_sng = copy.deepcopy(cert["payload"])
+        bad_xchk_sng["pillar4_sidon_gowers_ruzsa"]["singer_sidon_sets"] = []
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_sng), "ALGEBRAIC_CROSSCHECK_FAILED", "empty singers crosscheck")
+        bad_xchk_sng2 = copy.deepcopy(cert["payload"])
+        bad_xchk_sng2["pillar4_sidon_gowers_ruzsa"]["singer_sidon_sets"] = "12345"
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_sng2), "ALGEBRAIC_CROSSCHECK_FAILED", "str singers crosscheck")
         _expect_err(lambda: audit._secondary_algebraic_crosscheck("not_dict"), "ALGEBRAIC_CROSSCHECK_FAILED", "str crosscheck")
         _expect_err(lambda: audit._secondary_algebraic_crosscheck({}), "ALGEBRAIC_CROSSCHECK_FAILED", "empty crosscheck")
         _expect_err(lambda: audit._secondary_algebraic_crosscheck({"pillar1_katz_tao_entropy": None}), "ALGEBRAIC_CROSSCHECK_FAILED", "null section crosscheck")
@@ -586,8 +698,8 @@ class TrackS29Tests(unittest.TestCase):
         _expect_err(lambda: audit.parse_strict_json_text('{"a":1.5}', "x"), "FLOAT_FORBIDDEN", "float")
         _expect_err(lambda: audit.parse_strict_json_text('{"n":' + "9" * (audit.MAX_JSON_INT_DIGITS + 1) + "}", "x"), "INT_DIGIT_LIMIT", "digit cap")
         _expect_err(lambda: audit.parse_strict_json_text('{"n":' + "9" * audit.MAX_JSON_INT_DIGITS + "}", "x"), "INT_BIT_LIMIT", "1205-digit > 4000-bit")
-        _check(audit._parse_bounded_int("0") == 0 and audit._parse_bounded_int("-5") == -5 and audit._parse_bounded_int("9") == 9, "single-digit ASCII ints")
-        for bad_tok in (12, _StrSub("5"), "", "-", "١٢", "-١٢", "²", "+12", "1_2"):
+        _check(audit._parse_bounded_int("0") == 0 and audit._parse_bounded_int("-5") == -5 and audit._parse_bounded_int("10") == 10, "valid ASCII ints")
+        for bad_tok in (12, _StrSub("5"), "", "-", "١٢", "-١٢", "²", "+12", "1_2", "-0", "00", "007", "-01"):
             _expect_err(lambda t=bad_tok: audit._parse_bounded_int(t), "INVALID_JSON_INT", f"bad int token {bad_tok!r}")
         _expect_err(lambda: audit.parse_strict_json_text("[1]", "x", require_object=True), "JSON_ROOT_NOT_OBJECT", "list root")
         _expect_err(lambda: audit.parse_strict_json_text("{bad", "x"), "INVALID_JSON", "syntax error")
@@ -618,9 +730,56 @@ class TrackS29Tests(unittest.TestCase):
             root = Path(td)
             cfile = root / "c.json"
             audit.write_regular_bytes_safe(cfile, cert_bytes, "c")
+            _check(stat.S_IMODE(os.lstat(cfile).st_mode) == 0o600, "written file mode must be 0o600")
             audit.write_regular_bytes_safe(cfile, b"{}\n", "c_short")
             _check(cfile.read_bytes() == b"{}\n", "atomic replace shorter failed")
             audit.write_regular_bytes_safe(cfile, cert_bytes, "c_restore")
+
+            # R3 S29-R2-02: Live pre-replace fstat(fd).st_nlink == 1 probe via os.fsync hook + EEXIST retry/exhaustion
+            probe_dir = root / "tmp_probe"
+            probe_dir.mkdir()
+            probe_tgt = probe_dir / "t.json"
+            probe_hl = probe_dir / "evil_link"
+            orig_fsync = os.fsync
+            linked_tmp = False
+
+            def _hijack_fsync(fd_arg: int) -> None:
+                nonlocal linked_tmp
+                if not linked_tmp:
+                    for name in os.listdir(probe_dir):
+                        if ".s29_tmp_" in name:
+                            os.link(probe_dir / name, probe_hl)
+                            linked_tmp = True
+                            break
+                orig_fsync(fd_arg)
+
+            os.fsync = _hijack_fsync  # type: ignore[assignment]
+            try:
+                _expect_err(lambda: audit.write_regular_bytes_safe(probe_tgt, b"{}\n", "hl_tmp"), "HARDLINK_FORBIDDEN", "pre-replace tmp hardlink")
+            finally:
+                os.fsync = orig_fsync  # type: ignore[assignment]
+            _check(linked_tmp and not probe_tgt.exists(), "tmp hardlink probe did not fire cleanly")
+            _check([n for n in os.listdir(probe_dir) if ".s29_tmp_" in n] == [], "tmp hardlink leaked temp")
+
+            eexist_dir = root / "eexist"
+            eexist_dir.mkdir()
+            orig_open = os.open
+            ee_state = {"left": 1}
+
+            def _flaky_open(path_arg, flags, mode=0o777, *, dir_fd=None):
+                if isinstance(path_arg, str) and ".s29_tmp_" in path_arg and ee_state["left"] > 0:
+                    ee_state["left"] -= 1
+                    raise FileExistsError("simulated temp collision")
+                return orig_open(path_arg, flags, mode, dir_fd=dir_fd)
+
+            os.open = _flaky_open  # type: ignore[assignment]
+            try:
+                audit.write_regular_bytes_safe(eexist_dir / "ok.json", b"ok\n", "ee_ok")
+                ee_state["left"] = 40
+                _expect_err(lambda: audit.write_regular_bytes_safe(eexist_dir / "fail.json", b"x\n", "ee_fail"), "TEMP_EXHAUSTED", "32-retry EEXIST exhausted")
+            finally:
+                os.open = orig_open  # type: ignore[assignment]
+            _check((eexist_dir / "ok.json").read_bytes() == b"ok\n", "EEXIST retry failed")
             nested = root / "nested_a" / "sub_b" / "w.json"
             audit.write_regular_bytes_safe(nested, cert_bytes, "nested")
             _check(nested.read_bytes() == cert_bytes, "nested dir_fd create failed")
@@ -634,7 +793,17 @@ class TrackS29Tests(unittest.TestCase):
             _expect_err(lambda: audit.write_regular_bytes_safe(cfile, bytearray(b"{}"), "ba"), "INVALID_PAYLOAD_TYPE", "bytearray write payload")
             _check(cfile.read_bytes() == cert_bytes, "bad payload write altered target")
             hollow_f = root / "hollow.json"
-            hollow_f.write_text('{"schema_version":"1.0.0","track_id":"X","payload_sha256":"' + "0" * 64 + '","certificate_sha256":"' + "0" * 64 + '","payload":{}}\n', encoding="utf-8")
+            hollow_f.write_bytes(
+                audit.canonical_json_bytes(
+                    {
+                        "schema_version": "1.0.0",
+                        "track_id": "TRACK-S29-AUDIT-129",
+                        "payload_sha256": "0" * 64,
+                        "certificate_sha256": "0" * 64,
+                        "payload": {},
+                    }
+                )
+            )
             hbuf = io.StringIO()
             with redirect_stderr(hbuf):
                 rc_h = audit.main(["--check", str(hollow_f)])
@@ -732,11 +901,27 @@ class TrackS29Tests(unittest.TestCase):
                 _check(audit.read_regular_bytes_capped(Path("c.json"), "nopwd") == cert_bytes, "unset PWD")
 
                 out_path = root / "written.json"
-                _check(audit.main(["--write", str(out_path)]) == 0 and out_path.read_bytes() == cert_bytes, "CLI --write")
-                buf = io.StringIO()
-                with redirect_stdout(buf):
-                    rc_c = audit.main(["--check", str(out_path)])
-                _check(rc_c == 0 and json.loads(buf.getvalue())["valid"] is True, "CLI --check")
+                orig_build = audit.build_certificate
+                audit.build_certificate = lambda: self.live_cert  # type: ignore[assignment]
+                try:
+                    _check(audit.main(["--write", str(out_path)]) == 0 and out_path.read_bytes() == cert_bytes, "CLI --write")
+                    buf = io.StringIO()
+                    with redirect_stdout(buf):
+                        rc_c = audit.main(["--check", str(out_path)])
+                    _check(rc_c == 0 and json.loads(buf.getvalue())["valid"] is True, "CLI --check")
+                    orig_stdout = sys.stdout
+                    for cli_argv in ([], ["--standalone", "--json"]):
+                        b_raw = io.BytesIO()
+                        b_wrap = io.TextIOWrapper(b_raw, encoding="utf-8")
+                        sys.stdout = b_wrap
+                        try:
+                            rc_s = audit.main(cli_argv)
+                            b_wrap.flush()
+                        finally:
+                            sys.stdout = orig_stdout
+                        _check(rc_s == 0 and b_raw.getvalue() == cert_bytes, f"CLI {cli_argv!r} mismatch")
+                finally:
+                    audit.build_certificate = orig_build  # type: ignore[assignment]
 
                 for bad_argv, exp_code in (
                     (("--standalone", "--json"), "INVALID_ARGV"),
@@ -781,10 +966,6 @@ class TrackS29Tests(unittest.TestCase):
                 else:
                     os.environ["PWD"] = orig_pwd
 
-            p_def = subprocess.run([sys.executable, "-I", "-O", "-B", str(ROOT / "tao_exact_operators_audit.py")], capture_output=True, timeout=60)
-            _check(p_def.returncode == 0 and p_def.stdout == cert_bytes, "subprocess zero-arg mismatch")
-            p_std = subprocess.run([sys.executable, "-I", "-O", "-B", str(ROOT / "tao_exact_operators_audit.py"), "--standalone", "--json"], capture_output=True, timeout=60)
-            _check(p_std.returncode == 0 and p_std.stdout == cert_bytes, "subprocess --standalone mismatch")
             p_pwd = subprocess.run(
                 [sys.executable, "-I", "-O", "-B", str(ROOT / "tao_exact_operators_audit.py"), "--check", "c.json"],
                 cwd=str(real_sub),
@@ -889,6 +1070,60 @@ class TrackS29Tests(unittest.TestCase):
             _check(hl_clobbers == 0, f"hardlink clobbers={hl_clobbers}")
             leftovers = [p.name for p in hl_dir.iterdir() if ".s29_tmp_" in p.name]
             _check(len(leftovers) == 0, f"leftover temps: {leftovers}")
+
+            # 16T distinct, 16T same-target, and 80T barrier burst concurrent atomic writes (0o600, 0 errs, 0 temps)
+            conc_dir = root / "conc"
+            conc_dir.mkdir()
+            conc_errs: list[BaseException] = []
+
+            def _w_dist(idx: int) -> None:
+                try:
+                    for j in range(4):
+                        audit.write_regular_bytes_safe(conc_dir / f"d_{idx}.json", f"{idx}:{j}\n".encode("ascii"), "c_d")
+                except BaseException as exc:
+                    conc_errs.append(exc)
+
+            ts = [threading.Thread(target=_w_dist, args=(i,)) for i in range(16)]
+            for th in ts:
+                th.start()
+            for th in ts:
+                th.join()
+            _check(conc_errs == [], f"16T distinct errs: {conc_errs}")
+            for i in range(16):
+                _check(stat.S_IMODE(os.lstat(conc_dir / f"d_{i}.json").st_mode) == 0o600, "16T distinct mode != 0o600")
+
+            same_f = conc_dir / "same.json"
+            def _w_same(idx: int) -> None:
+                try:
+                    for j in range(4):
+                        audit.write_regular_bytes_safe(same_f, f"s:{idx}:{j}\n".encode("ascii"), "c_s")
+                except BaseException as exc:
+                    conc_errs.append(exc)
+
+            ts = [threading.Thread(target=_w_same, args=(i,)) for i in range(16)]
+            for th in ts:
+                th.start()
+            for th in ts:
+                th.join()
+            _check(conc_errs == [], f"16T same errs: {conc_errs}")
+            _check(stat.S_IMODE(os.lstat(same_f).st_mode) == 0o600, "16T same mode != 0o600")
+
+            bar = threading.Barrier(80)
+            burst_f = conc_dir / "burst.json"
+            def _w_burst(idx: int) -> None:
+                try:
+                    bar.wait()
+                    audit.write_regular_bytes_safe(burst_f, f"b:{idx}\n".encode("ascii"), "c_b")
+                except BaseException as exc:
+                    conc_errs.append(exc)
+
+            ts = [threading.Thread(target=_w_burst, args=(i,)) for i in range(80)]
+            for th in ts:
+                th.start()
+            for th in ts:
+                th.join()
+            _check(conc_errs == [], f"80T burst errs: {conc_errs}")
+            _check([p.name for p in conc_dir.iterdir() if ".s29_tmp_" in p.name] == [], "conc leftover temps")
 
 
 if __name__ == "__main__":
