@@ -35,6 +35,8 @@ if _ROOT_DIR not in sys.path:
 import tao_exact_operators_oracle as oracle  # noqa: E402
 
 MAX_JSON_BYTES = 1_048_576
+MAX_READ_CAP_BYTES = 64 * 1024 * 1024
+READ_CHUNK_BYTES = 65_536
 MAX_JSON_DEPTH = 64
 MAX_JSON_INT_DIGITS = 1_205
 _EXACT_PATH_TYPES = (Path, type(Path()))
@@ -147,7 +149,7 @@ def _open_dir_chain(target: Path, label: str, *, create_parents: bool) -> tuple[
 def read_regular_bytes_capped(path: Path, label: str, max_bytes: int = MAX_JSON_BYTES) -> bytes:
     """Read regular file bytes under strict cap using atomic dir_fd openat O_NOFOLLOW|O_NONBLOCK + fstat S_ISREG."""
     target = _require_concrete_path(path, label)
-    oracle.require_exact_int(max_bytes, "max_bytes", lo=1)
+    oracle.require_exact_int(max_bytes, "max_bytes", lo=1, hi=MAX_READ_CAP_BYTES)
     dfd, leaf = _open_dir_chain(target, label, create_parents=False)
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     try:
@@ -165,7 +167,7 @@ def read_regular_bytes_capped(path: Path, label: str, max_bytes: int = MAX_JSON_
         st_f = os.fstat(fd)
         oracle.require_ok(stat.S_ISREG(st_f.st_mode), "NOT_A_REGULAR_FILE", f"{label}: not a regular file")
         while total <= max_bytes:
-            chunk = os.read(fd, max_bytes + 1 - total)
+            chunk = os.read(fd, min(READ_CHUNK_BYTES, max_bytes + 1 - total))
             if not chunk:
                 break
             chunks.append(chunk)
@@ -183,6 +185,7 @@ def read_regular_bytes_capped(path: Path, label: str, max_bytes: int = MAX_JSON_
 def write_regular_bytes_safe(path: Path, payload: bytes, label: str) -> None:
     """Write bytes atomically via dir_fd O_CREAT|O_EXCL|O_NOFOLLOW + os.replace (zero TOCTOU/hardlink clobber)."""
     target = _require_concrete_path(path, label)
+    oracle.require_ok(type(payload) is bytes, "INVALID_PAYLOAD_TYPE", f"{label}: payload must be exact bytes")
     dfd, leaf = _open_dir_chain(target, label, create_parents=True)
     tmp_name: str | None = None
     try:
@@ -352,27 +355,45 @@ def build_certificate() -> dict[str, Any]:
     }
 
 
-def _secondary_algebraic_crosscheck(payload: dict[str, Any]) -> None:
-    """Secondary structural & algebraic cross-check on parsed payload fields."""
-    p1 = payload["pillar1_katz_tao_entropy"]
-    p2 = payload["pillar2_von_mangoldt_chains"]
-    p3 = payload["pillar3_syracuse_and_gilbreath"]
-    p4 = payload["pillar4_sidon_gowers_ruzsa"]
-    p5 = payload["pillar5_dyadic_ns_dptz_etp"]
+def _req_dict(parent: Any, key: str) -> dict[str, Any]:
+    oracle.require_ok(type(parent) is dict, "ALGEBRAIC_CROSSCHECK_FAILED", f"expected dict before {key!r}")
+    val = parent.get(key)
+    oracle.require_ok(type(val) is dict, "ALGEBRAIC_CROSSCHECK_FAILED", f"missing or non-dict section {key!r}")
+    return val
+
+
+def _secondary_algebraic_crosscheck(payload: Any) -> None:
+    """Secondary structural & algebraic cross-check on parsed payload fields (fail-closed on hollow dicts)."""
+    p1 = _req_dict(payload, "pillar1_katz_tao_entropy")
+    p2 = _req_dict(payload, "pillar2_von_mangoldt_chains")
+    p3 = _req_dict(payload, "pillar3_syracuse_and_gilbreath")
+    p4 = _req_dict(payload, "pillar4_sidon_gowers_ruzsa")
+    p5 = _req_dict(payload, "pillar5_dyadic_ns_dptz_etp")
+    p1_116 = _req_dict(p1, "katz_tao_11_6_certificate")
+    p1_74 = _req_dict(p1, "katz_tao_7_4_certificate")
+    p1_probe = _req_dict(p1, "open_seam_probe_honest_status")
+    p3_gil = _req_dict(p3, "gilbreath_first_500_primes")
+    p3_haar = _req_dict(p3, "syracuse_2adic_haar_drift")
+    p4_g = _req_dict(p4, "gowers_f2_4")
+    p4_bent = _req_dict(p4_g, "bent_x0x1_plus_x2x3")
+    p5_etp = _req_dict(p5, "etp_magma_countermodels")
+    p5_cg = _req_dict(p5_etp, "central_groupoid_order4")
     ok_all = all(
         (
-            p1["all_verified"] is True,
-            p2["all_verified"] is True,
-            p3["all_verified"] is True,
-            p4["all_verified"] is True,
-            p5["all_verified"] is True,
-            p1["katz_tao_11_6_certificate"]["exponent"] == "11/6",
-            p1["katz_tao_7_4_certificate"]["exponent"] == "7/4",
-            p2["hit_180_omega2_log_approx"] == "7925799930620659238/9872377837458467625",
-            p3["gilbreath_first_500_primes"]["left_diagonal_all_ones"] is True,
-            p4["gowers_f2_4"]["bent_x0x1_plus_x2x3"]["U2_4"] == "1/16",
-            p4["gowers_f2_4"]["bent_x0x1_plus_x2x3"]["U3_8"] == "1",
-            p5["etp_magma_countermodels"]["central_groupoid_order4"]["law1689_central_groupoid"] is True,
+            p1.get("all_verified") is True,
+            p2.get("all_verified") is True,
+            p3.get("all_verified") is True,
+            p4.get("all_verified") is True,
+            p5.get("all_verified") is True,
+            p1_116.get("exponent") == "11/6",
+            p1_74.get("exponent") == "7/4",
+            p1_probe.get("all_glues_tight_at_7_4") is True,
+            p2.get("hit_180_omega2_log_approx") == "7925799930620659238/9872377837458467625",
+            p3_gil.get("left_diagonal_all_ones") is True,
+            p3_haar.get("asymptotic_haar_geometric_drift") == "3/4",
+            p4_bent.get("U2_4") == "1/16",
+            p4_bent.get("U3_8") == "1",
+            p5_cg.get("law1689_central_groupoid") is True,
         )
     )
     oracle.require_ok(ok_all, "ALGEBRAIC_CROSSCHECK_FAILED", "secondary algebraic cross-check failed")

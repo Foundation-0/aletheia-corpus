@@ -1,0 +1,138 @@
+# Track S29 (`AUDIT-129` / Portal 25): Terence Tao Live 2025–2026 Exact-Operator Quintet
+
+**Track ID:** `TRACK-S29-AUDIT-129`
+**Schema Version:** `1.0.0`
+**Honest Law-4 Novelty Grade:** `N1` *(clean-room unified pure-$\mathbb{Z}/\mathbb{Q}$ exact-operator certification engine, exact Row-HNF ring-closure separation of $\mathbb{Z}$ vs. $\mathbb{Z}[1/2]$ vs. $\mathbb{Q}$, live open-seam 4-slope 2-page rank-3 stacking probe, pure-$\mathbb{Q}$ artanh rational enclosures for Odd Banks–Martin and the $p=2$ obstruction, exact 3-adic Syracuse stationary measures, and Uniform Zone-B hardened certification; all published theorems, bounds, and records strictly quarantined as `N0`)*
+**Oracle Class:** `exact` (100% pure Python 3 stdlib, `0` IEEE-754 floats, `0` bare `assert`s, `0` RNG calls, `0` third-party dependencies)
+
+---
+
+## 1. Executive Summary & Honest Law-4 Framing
+
+Track S29 certifies five live exact-operator pillars drawn directly from Terence Tao's 2025–2026 research program (together with foundational 2014–2023 operators that directly feed those papers), executing every computation, proof check, linear solve, determinant, rational enclosure, and certificate digest strictly over exact $\mathbb{Z}/\mathbb{Q}$:
+
+1. **Pillar 1 — Katz–Tao Sum–Difference Exponents, Conditional-Copy Shannon Certificates & Rational Complexity (`arXiv:2511.15135v1`, `arXiv:2611.19594v1`):** Zero-float conditional-copy Shannon LP certificate verifier enforcing non-negative submodularity/monotonicity multipliers, conditional-copy determination ($G \subseteq \mathrm{cl}(O)$ and $G \subseteq \mathrm{cl}(U')$), union-find equal-law canonicalization, and exact Row-Hermite-Normal-Form ring closure $\mathrm{cl}_R(T) = \mathrm{cl}_{\mathbb{Q}}(T)$ over $R \in \{\mathbb{Z}, \mathbb{Z}[1/2], \mathbb{Q}\}$. Certifies **`11/6`** over $\mathbb{Z}$ (`11` dual rows, `3` copy steps, residual `0`), **`7/4`** over $\mathbb{Z}[1/2]$ (`6` dual rows, `2` copy steps, residual `0`, while failing closed with `RING_CLOSURE_MISMATCH` over $\mathbb{Z}$), and trivial **`2`** over $\mathbb{Z}$ (`2` dual rows using monotonicity + submodularity), plus exact $PGL_2(\mathbb{Q})$ cross-ratio invariance and Tao rational complexity $D(\{0,1,\infty\}; a/b)$.
+2. **Pillar 2 — von Mangoldt Downward Markov Chains & Odd Banks–Martin (`arXiv:2605.00301v1`, `arXiv:1909.00804`):** Verifies the generalized kernel identity $\sum_{q \mid n} \Lambda_L(q) = L(n)$ across all `49` $\{2,3,5,7\}$-smooth integers $2 \le n \le 120$, proves squarefree saturation (`1` on `210`, $\Omega=2$) vs. prime-power leap slack (`23/30` and `7925799930620659238/9872377837458467625` on `180`, $\Omega=2$), connects exact primitive antichains `{6, 28, 496}` (`83/420` from `10416`) and `{12, 18, 20, 30, 42, 70, 945}` (`229/420` from `3780`) to Tracks `S22a`/`S22b`/`S25`, certifies Odd Banks–Martin monotonicity $f(\mathbb{N}_1) > f(\mathbb{N}_2) > f(\mathbb{N}_3)$ and Section 6 Eq. `(6.2)` local sub-invariance $\le 1$ on $Q=\{3,5,7\}$ via pure-$\mathbb{Q}$ 10-term artanh enclosures, and isolates the exact $2 \in Q$ obstruction ($\beta_2 = 2/(2-2)$ algebraic pole and $2\nu_0(2) > 1 > 3\nu_0(3)$).
+3. **Pillar 3 — Collatz 3-Adic Syracuse Transfer & Gilbreath Obstructions (`arXiv:1909.03562`, `arXiv:2607.08712v1`):** Certifies the 2-adic parity-vector bijection on $\mathbb{Z}/2^k\mathbb{Z}$ ($k=1\dots 8$), exhaustively solves the Syracuse cycle equation $n = C(a)/(2^S - 3^k)$ over `350` compositions ($1 \le k \le 5, k \le S \le 2k$) finding unique positive cycle `[(1,1)]` and negative cycles `[(-5,2), (-1,1)]` plus direct certification of the 7-step negative cycle at `-17`, computes exact Gauss–Jordan stationary measures $\pi^*$ for the fine-scale 3-adic Syracuse Markov chain mod `9` (`6` states, `11x` max/min ratio, TV `= 5/18`) and mod `27` (`18` states, `23285/799` ratio, TV `= 181409/524286`), verifies Gilbreath's conjecture on the first `500` primes ($p_{500}=3571$), and reproduces three Chase–Hunter–Tao deterministic failure witnesses.
+4. **Pillar 4 — Singer Sidon Sets, 2-Golomb Rulers, Gowers $U^2/U^3/U^4$ & Ruzsa (`arXiv:2610.36207v1`, `arXiv:2311.05762`, `arXiv:2601.00961v1`):** Constructs exact projective-plane Singer difference sets for $q \in \{2,3,4,5,7\}$ (including $\mathbb{F}_4$ for $q=4$) verifying `0` duplicate nonzero differences and the integer-square Carter–O'Bryant–Tao diameter bound $\mathrm{diam}+1 \ge k^2 - (189/100)k^{3/2}$, certifies a `2`-Golomb ruler `[0,1,2,5,7]`, evaluates exact Gowers norms on $\mathbb{F}_2^4$ separating linear (`1,1,1`), bent (`1/16,1,1` with flat $|\widehat{f}| = 4$), and cubic (`11/32,11/32,1`) Boolean functions, and certifies exact Ruzsa triangle and Plünnecke–Ruzsa doubling bounds.
+5. **Pillar 5 — Dyadic Navier–Stokes Blowup Barrier, DPTZ Eigenvector–Eigenvalue Identity & ETP Magmas (`arXiv:1402.0290`, `arXiv:1908.03795`, `arXiv:2512.07087v1`):** Proves exact energy conservation ($\sum X_n B_n = 0$), positive-cone boundary inwardness, and the exact weighted Lyapunov blowup identity $\frac{d}{dt}\sum \mu^n X_n^2 = 2\sum \lambda^n \mu^n (\mu-1) X_n^2 X_{n+1} > 0$ on the Katz–Pavlović/Tao dyadic shell operator; verifies Denton–Parke–Tao–Zhang and its adjugate/Schur cross-check across all `9/9` ($3\times 3$) and `16/16` ($4\times 4$) eigenpair-minor pairs of rational Householder matrices $Q D Q^\top$; and exhaustively certifies four Equational Theories Project finite magma countermodels separating Law 1689 (central groupoid), associativity, commutativity, idempotence, and mediality.
+
+---
+
+## 2. Exact Verified Receipts Across All Five Pillars
+
+### Pillar 1 — Katz–Tao Entropy Certificates, Ring-Closure Separation & Rational Complexity
+
+| Check | Ring | Exact Certified Result | Law-4 Attribution |
+|---|---|---|---|
+| Katz–Tao `11/6` (`6 H(X-Y) <= 4 H(X)+4 H(Y)+3 H(X+Y)`) | $\mathbb{Z}$ | `exponent="11/6"`, `cl_Z == cl_Q`, `3` copy steps, `11` dual rows, `residual=0`, weights `["2/3","2/3","1/2"]` | Theorem `N0` (Katz–Tao / `2611.19594v1`); pure-$\mathbb{Q}$ HNF certifier `N1` |
+| Katz–Tao `7/4` (`4 H(X-Y) <= 2 H(X)+2 H(Y)+2 H(X+Y)+H(X+2Y)`) | $\mathbb{Z}[1/2]$ | `exponent="7/4"`, `cl_{Z[1/2]} == cl_Q`, `2` copy steps, `6` dual rows, `residual=0`, weights `["1/2","1/2","1/2","1/4"]` (rejects over $\mathbb{Z}$ with `RING_CLOSURE_MISMATCH`) | Theorem `N0` (Katz–Tao / `2611.19594v1`); exact $\mathbb{Z}$ vs. $\mathbb{Z}[1/2]$ separation `N1` |
+| Trivial bound `SD({0,inf}; -1) <= 2` | $\mathbb{Z}$ | `exponent="2"`, `0` copy steps, `2` dual rows (`1` submod + `1` mono), `residual=0`, weights `["1","1"]` | Standard `N0`; monotone-row control `N1` |
+| Ring-closure separation witnesses | $\mathbb{Z} \subsetneq \mathbb{Z}[1/2] \subsetneq \mathbb{Q}$ | $y \notin \mathrm{span}_{\mathbb{Z}}\{x,x+2y\}$, $y \in \mathrm{span}_{\mathbb{Z}[1/2]}\{x,x+2y\}$; $y \notin \mathrm{span}_{\mathbb{Z}[1/2]}\{x,x+3y\}$, $y \in \mathrm{span}_{\mathbb{Q}}\{x,x+3y\}$ | Exact HNF algebraic separation `N1` |
+| $PGL_2(\mathbb{Q})$ cross-ratio invariance | $\mathbb{P}^1(\mathbb{Q})$ | $(0,1;\infty,-1) = 2$, $(0,\infty;1,-1) = -1$ invariant under `4` Möbius maps `{(2,3,5,7),(1,-1,1,1),(3,-2,1,4),(0,1,1,0)}` | Classical `N0` (`2511.15135v1`) |
+| Tao rational complexity $D(\{0,1,\infty\}; a/b)$ | $\mathbb{Q}$ | Slopes `[-1, 2, 3, -2, 3/2, 5/3, 7/4, 13/8]` $\mapsto$ `[0, 1, 2, 1, 2, 3, 3, 4]` via $\min\{D \ge 0 : \max(|a|,b) \le 2^D\}$ | Definition `N0` (`2511.15135v1` Def. 1.1) |
+| **Live open-seam 4-slope 2-page probe** | $\mathbb{Z}[1/2]$ | `8` distinct rank-3 2-page glues of the 4-slope `7/4` page probed; best achieved **`7/4`** (`beats_7_4_in_2page_rank3_cone=false`). Published 3-slope records strictly credited as `N0` (Farnamfar `152/83` 5-page, `2762/1509` 18-page). | Honest non-breakthrough boundary report `N1` |
+
+### Pillar 2 — von Mangoldt Downward Markov Chains & Odd Banks–Martin
+
+- **Generalized Kernel Identity:** Verified $\sum_{q \mid n} \Lambda_L(q) = L(n)$ across all **`49`** $\{2,3,5,7\}$-smooth integers $2 \le n \le 120$ for both $L_{\text{unif}}(p)=1$ and the exact rational log table $L_{\text{dec}} = \{2: 693/1000,\, 3: 1099/1000,\, 5: 1609/1000,\, 7: 1946/1000\}$.
+- **Squarefree Saturation vs. Prime-Power Leap Slack ($\Omega = 2$):**
+  - Squarefree $n = 210$ ($\Omega=2$ antichain $\{6,10,14,15,21,35\}$, size `6`): hitting probability **`1`** under both $L_{\text{unif}}$ and $L_{\text{dec}}$.
+  - Non-squarefree $n = 180 = 2^2 \cdot 3^2 \cdot 5$ ($\Omega=2$ antichain $\{4,6,9,10,15\}$, size `5`): prime-power leaps $p^2 \mapsto 1$ bypass $\Omega=2$, yielding strict slack **`23/30`** ($L_{\text{unif}}$) and **`7925799930620659238/9872377837458467625`** ($L_{\text{dec}}$).
+- **Antichain Bridges to `S22a`/`S22b`/`S25`:**
+  - Perfect-number primitive antichain $\{6, 28, 496\}$ from $\mathrm{lcm}=10416$ (uniform $L$ on $\{2,3,7,31\}$): hitting probability **`83/420`**.
+  - Primitive-abundant antichain $\{12, 18, 20, 30, 42, 70, 945\}$ from $3780$ (uniform $L$ on $\{2,3,5,7\}$): hitting probability **`229/420`**.
+- **Odd Banks–Martin ($Q=\{3,5,7\}$, `arXiv:2605.00301v1` Sec. 6):** Using 10-term exact pure-$\mathbb{Q}$ artanh enclosures $\ln_{\mathrm{lo}}(p) < \ln p < \ln_{\mathrm{hi}}(p)$ with $\beta_p = p/(p-2)$ (`beta_3 = 3`, `beta_5 = 5/3`, `beta_7 = 7/5`), certified:
+  - $f_{\mathrm{lo}}(\mathbb{N}_1) > f_{\mathrm{hi}}(\mathbb{N}_2)$ and $f_{\mathrm{lo}}(\mathbb{N}_2) > f_{\mathrm{hi}}(\mathbb{N}_3)$;
+  - Section 6 Eq. `(6.2)` local sub-invariance upper bound $\le 1$ across every $m \in \mathbb{N}_2(Q) \cup \mathbb{N}_3(Q)$.
+- **Exact $2 \in Q$ Obstruction:**
+  - Lemma 6.1 weight $\beta_p = p/(p-2)$ hits an exact zero-denominator pole at $p = 2$ (`beta_2_denominator_p_minus_2 = 0`);
+  - Certified $2\nu_0(2) = 1/\ln 2 > 1$ (lower bound $> 1$) vs. $3\nu_0(3) = 1/\ln 3 < 1$ (upper bound $< 1$);
+  - Honest Remark 6.3 note: $2$ is Erdős-strong at $k=1$, so $f(\mathbb{N}_1(\{2,3\})) > f(\mathbb{N}_2(\{2,3\}))$ still holds (`remark63_k1_erdos_strong_Q23_holds=true`), while Lichtman (`arXiv:1909.00804`, `N0`) proved full monotonicity of $f(\mathbb{N}_k)$ fails at $k=6$ on all primes.
+
+### Pillar 3 — Collatz 3-Adic Syracuse Transfer & Gilbreath Obstructions
+
+- **2-Adic Parity-Vector Bijection:** Verified bijectivity on $\mathbb{Z}/2^k\mathbb{Z}$ for every $k \in \{1,\dots,8\}$.
+- **Syracuse Cycle Equation $n = C(a)/(2^S - 3^k)$:** Exhaustively checked all `350` compositions with $1 \le k \le 5, k \le S \le 2k$:
+  - Unique positive cycle: `[[1, 1]]`;
+  - Negative short cycles: `[[-5, 2], [-1, 1]]`;
+  - Direct exact certification of the 7-step negative cycle `[-17, -25, -37, -55, -41, -61, -91]` with 2-adic valuations `[1, 1, 1, 2, 1, 1, 4]` ($k=7, S=11$).
+- **Exact 3-Adic Fine-Scale Syracuse Markov Chains (`arXiv:1909.03562`):**
+  - **Mod `9`** ($m=2$, `6` states, $\mathrm{ord}_9(2)=6$): exact Gauss–Jordan $\pi^* = \{1: 8/63,\, 2: 16/63,\, 4: 11/63,\, 5: 4/63,\, 7: 2/63,\, 8: 22/63\}$, exact row-stochasticity and zero stationary residual, `max/min = 11`, TV distance from uniform `= 5/18`.
+  - **Mod `27`** ($m=3$, `18` states, $\mathrm{ord}_{27}(2)=18$): exact row-stochasticity and zero stationary residual, `min = 1598/262143`, `max = 46570/262143`, `max/min = 23285/799`, TV distance from uniform `= 181409/524286`.
+  - Geometric contraction ratio `3/4 < 1` (since $\mathbb{E}[v_2]=2$ on odd inputs; `N0` Tao `1909.03562` establishes almost-all boundedness in logarithmic density only — full Collatz remains open).
+- **Gilbreath & Chase–Hunter–Tao Witnesses (`arXiv:2607.08712v1`):**
+  - First `500` primes ($p_{500} = 3571$): left diagonal is all `1`s after `2`.
+  - Deterministic failure witnesses: long zero-block `[2,3,5,7,9,11,13,15,25]` $\mapsto$ `[2,1,1,1,1,1,1,1,7]`; `{0,2}` block `[2,3,7,9,13,15,19]` $\mapsto$ `[2,1,3,1,1,1,1]`; `{0,3}` block `[2,3,9,12,18,21,27]` $\mapsto$ `[2,1,5,2,2,2,2]`.
+
+### Pillar 4 — Singer Sidon Sets, 2-Golomb, Gowers $U^2/U^3/U^4$ & Ruzsa
+
+| $q$ | Modulus $q^2+q+1$ | $k = q+1$ | Exact Singer Sidon Set | Diameter | Dup. Diffs | COT Bound $\mathrm{diam}+1 \ge k^2 - \frac{189}{100}k^{3/2}$ |
+|---:|---:|---:|---|---:|---:|:---:|
+| `2` | `7` | `3` | `[0, 1, 5]` | `5` | `0` | `PASS` |
+| `3` | `13` | `4` | `[0, 1, 5, 11]` | `11` | `0` | `PASS` |
+| `4` | `21` | `5` | `[0, 1, 4, 14, 16]` | `16` | `0` | `PASS` |
+| `5` | `31` | `6` | `[0, 1, 14, 20, 24, 29]` | `29` | `0` | `PASS` |
+| `7` | `57` | `8` | `[0, 1, 4, 12, 14, 30, 37, 52]` | `52` | `0` | `PASS` |
+
+- **2-Golomb Ruler Witness:** `[0, 1, 2, 5, 7]` has exact `max_difference_multiplicity = 2`.
+- **Exact Gowers Norms on $\mathbb{F}_2^4$:**
+  - Linear $x_0$: $(U^2)^4 = 1$, $(U^3)^8 = 1$, $(U^4)^{16} = 1$;
+  - Bent $x_0 x_1 + x_2 x_3$: flat WHT ($|\widehat{f}(\xi)| = 4$ for all `16` frequencies), $(U^2)^4 = 1/16$, $(U^3)^8 = 1$, $(U^4)^{16} = 1$;
+  - Cubic $x_0 x_1 x_2$: $(U^2)^4 = 11/32$, $(U^3)^8 = 11/32$, $(U^4)^{16} = 1$.
+- **Exact Ruzsa & Plünnecke–Ruzsa:** $|A-C|\cdot |B| = 125 \le 238 = |A-B|\cdot |B-C|$; doubling $K = |A+A|/|A| = 5/2$, $|2A - A| = 28 \le 375/4 = K^3 |A|$.
+
+### Pillar 5 — Dyadic NS Blowup Barrier, DPTZ & ETP Magmas
+
+- **Katz–Pavlović / Tao Dyadic NS Shell Operator (`arXiv:1402.0290`, $\lambda = 2, \mu = 3/2$):**
+  - Exact energy conservation $\sum X_n B_n = 0$ on both rational shell profiles;
+  - Exact weighted Lyapunov identity $\frac{d}{dt}\sum \mu^n X_n^2 = 2\sum \lambda^n \mu^n (\mu-1) X_n^2 X_{n+1} > 0$ with exact rational growth rates **`67621/53900`** and **`10379/200`**;
+  - Exact positive-cone boundary inwardness ($X_2 = 0 \implies B_2 \ge 0$).
+- **Denton–Parke–Tao–Zhang (`arXiv:1908.03795`):** Verified $|v_{i,j}|^2 \prod_{k \ne i}(\lambda_i - \lambda_k) = \det(\lambda_i I - M_j)$ and the exact adjugate/Schur identity $\det(\lambda I - M_j) = \det(\lambda I - A)[(\lambda I - A)^{-1}]_{jj}$ across all **`9/9`** pairs of the $3\times 3$ rational Householder matrix ($u=(1,2,2), \lambda=(1,4,9)$) and all **`16/16`** pairs of the $4\times 4$ matrix ($u=(1,1,2,2), \lambda=(1,3,7,13)$).
+- **Equational Theories Project (`arXiv:2512.07087v1`) Finite Magma Separations:**
+  - Order-4 central groupoid: Law 1689 `true`; associative `false` (`[0,0,2]`), commutative `false` (`[0,1]`), idempotent `false` (`[1]`), medial `false` (`[0,0,1,0]`).
+  - Order-3 left-projection: associative/idempotent/medial `true`; commutative `false` (`[0,1]`), Law 1689 `false` (`[0,1,0]`).
+  - Order-3 affine medial ($2x+2y \bmod 3$): commutative/idempotent/medial `true`; associative `false` (`[0,0,1]`), Law 1689 `false` (`[0,0,1]`).
+  - Cyclic group $\mathbb{Z}_3$: associative/commutative/medial `true`; idempotent `false` (`[1]`), Law 1689 `false` (`[0,0,1]`).
+
+---
+
+## 3. Uniform Zone-B Hardening & Threat-Model Scope
+
+`tao_exact_operators_audit.py` enforces the full Uniform Zone-B Gold Standard:
+
+- **Atomic Ancestor & Leaf I/O:** Strict concrete `pathlib.Path` check, NUL-byte and lone UTF-16 surrogate rejection, deleted-CWD `OSError` wrapping (`CWD_UNAVAILABLE`, `rc=2`), relative-path `PWD` symlink ancestor walk (`SYMLINK_ANCESTOR_FORBIDDEN`), atomic per-component `dir_fd` `openat` (`O_RDONLY | O_DIRECTORY | O_NOFOLLOW`, handling both `ELOOP` and `ENOTDIR`), leaf `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` + `fstat` `S_ISREG` + capped `os.read` (handling `st_size == 0` procfs files like `/proc/kallsyms` and rejecting FIFOs, directories, and `/dev/null`).
+- **Atomic Write & POSIX Same-Directory Threat-Model Scope:** `write_regular_bytes_safe` checks `os.lstat(..., dir_fd=dfd)` (`SYMLINK_FORBIDDEN`, `NOT_A_REGULAR_FILE`, `HARDLINK_FORBIDDEN` for `st_nlink > 1`), creates a fresh temp file in the **same `dfd`** via `O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK`, writes the full buffer, and commits via `os.replace(tmp, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)`. Under POSIX semantics, if a concurrent peer with write permission to the same parent directory races `os.link` after `lstat`, the target inode is still never mutated in place — `os.replace` atomically binds `leaf` to a brand-new inode while any peer hardlink alias remains pointing to the intact prior inode (verified under live concurrent `os.link`/`os.unlink` race stress with `0` clobbers and `0` leftover temps).
+- **Strict CLI & JSON Validation:** Strict exact-`str` argv validation, flag-like and equals-syntax CLI path refusal (`--write --json`, `--write=--json`, `--check=--json`, `--write -` $\to$ `rc=2`, `0` files created), strict UTF-8 / LF-only / zero-BOM / duplicate-key / non-finite / float rejection, ASCII-only integer digit validation in `_parse_bounded_int` (rejecting non-`str`, `""`, `"-"`, `"١٢"`, `"-١٢"`, `"²"`, `"+12"`, `"1_2"` with `TaoOperatorsError("INVALID_JSON_INT")`), `MAX_JSON_DEPTH = 64`, `MAX_JSON_INT_BITS = 4000`, `MAX_JSON_INT_DIGITS = 1205`.
+- **Fail-Closed Verification (`--check`):** Enforces exact 64-character lowercase ASCII hex validation **before** `hmac.compare_digest`, performs full deterministic pure-$\mathbb{Q}$ oracle replay plus canonical-byte comparison and a secondary structural/algebraic cross-check across all five pillars (not a zero-shared-code verifier; it replays the pure-$\mathbb{Q}$ oracle and cross-checks exact invariants).
+
+---
+
+## 4. Verification Gates & Reproducibility Receipts
+
+All verification gates were executed sequentially (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1`) after the final code edit:
+
+- **5-Mode Isolated `-I` Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -I -B`):**
+  - Zero-arg & `--standalone --json`: bit-identical **`d964b751a2490e278d1d65126281e70aae4f64c947a10253ccb9d581be1bd121`** $\times 5$ (matches on-disk `tao_exact_operators_certificate.json`, `payload_sha256: 5afb715538de367ef169d7dd6f3a9e84994d26d13ad31f3a034a7057d214c2ad`, `certificate_sha256: b031a6b5a4f977c52c55925a5979cb9e6ec43131ee5c431447428dff625b7deb`).
+  - `--check tao_exact_operators_certificate.json`: bit-identical **`46d7f126937aa53d4c426103c3f5d7fdb76525a6194a00b8b489806401121925`** $\times 5$.
+  - `test_tao_exact_operators_r5.py`: **`4/4 OK`** $\times 5$ (including live `520`-iteration concurrent `renameat2(RENAME_EXCHANGE)` + `420`-iteration concurrent `os.link`/`os.unlink` race stress with `0` leaks, `0` clobbers, and `0` leftover temp files).
+- **Live Default-CLI Mutation (`aletheia v2.0.0 mutate --max-mutants 0 --work-root . --add-cwd`):**
+  - `tao_exact_operators_audit.py`: **`45/45` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
+  - `tao_exact_operators_oracle.py`: **`70/70` (`100.0%`, `survived=0`, `truncated=False`) KILLED**.
+  - **Combined:** **`115/115` (`100.0%`) KILLED**.
+- **Exhaustive `SWAP + SUBCOND_DEL` AST `BoolOp` Sweep (`timeout=30`):**
+  - `tao_exact_operators_audit.py`: **`27/27`** (`9/9` `SWAP` + `18/18` `SUBCOND_DEL`, `survived=[]`).
+  - `tao_exact_operators_oracle.py`: **`81/81`** (`27/27` `SWAP` + `54/54` `SUBCOND_DEL`, `survived=[]`).
+  - **Combined:** **`108/108`** (`36` `BoolOp` nodes, `100.0%`) KILLED.
+- **Live `Track S19c` Zone-B Fuzzer:** **`23/23` CLI + `18/18` In-Memory = `41/41` (`100.0%`, `bypasses=0`, `crashes=0`) `PASS`**.
+- **Static & Hygiene Gates:** `aletheia v2.0.0 audit-check . --strict-ancestors --safety-scan --scripts tao_exact_operators_audit.py test_tao_exact_operators_r5.py` **`PASS`** (`5` files scanned, `2/2` R4, `0` findings, `0` bare `assert`s, `0` AST floats across all `3/3` `.py` files, `0` personal-path leaks, `0` private-org leaks, `PYC=0`).
+
+---
+
+## 5. Reproduction Commands
+
+```bash
+python3 -I -O -B -W error tao_exact_operators_audit.py --standalone --json
+python3 -I -O -B -W error tao_exact_operators_audit.py --check tao_exact_operators_certificate.json
+python3 -I -O -B -W error test_tao_exact_operators_r5.py
+```

@@ -96,7 +96,11 @@ class TrackS29Tests(unittest.TestCase):
         _check(sep["y_in_Zhalf_span_x_xplus3y"] is False and sep["y_in_Q_span_x_xplus3y"] is True, "P1 Z[1/2] vs Q")
         _check(p1["cross_ratio_invariance"]["cr_0_1_inf_m1"] == "2" and p1["cross_ratio_invariance"]["cr_0_inf_1_m1"] == "-1", "P1 CR")
         _check([r["D_rational_complexity"] for r in p1["tao_rational_complexity"]] == [0, 1, 2, 1, 2, 3, 3, 4], "P1 D(R;s)")
-        _check(p1["open_seam_probe_honest_status"]["four_slope_2page_best_achieved"] == "7/4", "P1 probe")
+        probe = p1["open_seam_probe_honest_status"]
+        _check(probe["p0_primal_closed_sets_verified"] == 100 and probe["p0_primal_lower_bound"] == "7/4", "P1 P0 primal")
+        _check(probe["four_slope_2page_rank3_glues_probed"] == 8 and probe["all_glues_tight_at_7_4"] is True, "P1 8 glues")
+        _check(probe["four_slope_2page_best_achieved"] == "7/4" and probe["beats_7_4_in_2page_rank3_cone"] is False, "P1 probe")
+        _check(len(probe["per_glue_receipts"]) == 8 and all(r["tight_at_7_4"] is True for r in probe["per_glue_receipts"]), "P1 receipts")
 
         # Pillar 2
         p2 = pl["pillar2_von_mangoldt_chains"]
@@ -116,6 +120,11 @@ class TrackS29Tests(unittest.TestCase):
         _check(p3["syracuse_3adic_mod9"]["stationary_pi_mod9"]["8"] == "22/63", "P3 mod9")
         _check(p3["syracuse_3adic_mod9"]["max_to_min_ratio"] == "11", "P3 11x ratio")
         _check(p3["syracuse_3adic_mod27"]["state_count"] == 18, "P3 mod27")
+        haar = p3["syracuse_2adic_haar_drift"]
+        _check(haar["precision_bits_m"] == 8 and haar["odd_residues_checked"] == 128, "P3 Haar m=8")
+        _check(haar["truncated_ev2_mod256"] == "255/128" and haar["truncated_formula_matches"] is True, "P3 Haar trunc")
+        _check(haar["telescoping_identity_exact"] is True and haar["asymptotic_haar_ev2"] == "2", "P3 Haar tel")
+        _check(haar["asymptotic_haar_geometric_drift"] == "3/4" and haar["strictly_contractive"] is True, "P3 Haar drift")
         _check(p3["gilbreath_first_500_primes"]["p_500"] == 3571 and p3["gilbreath_first_500_primes"]["left_diagonal_all_ones"] is True, "P3 Gilbreath")
         _check(p3["chase_hunter_tao_witnesses"]["long_zero_block_left_diag"][-1] == 7, "P3 CHT zero block")
 
@@ -288,8 +297,164 @@ class TrackS29Tests(unittest.TestCase):
             "BROKEN_COPY_IDENTITY",
             "G not in cl(U')",
         )
+
+        # R2 S29-BUG-01 + S29-DS-02 + S29-DS-04: false-theorem exploits, modularity, unique iso, eq_groups, & bounds
+        xy_atoms = [("X", (1, 0)), ("Y", (0, 1))]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(xy_atoms, [], [(3, 3, 0, 3)], [], 3, [], [("copy", Fraction(1, 1), 0)], "Z"),
+            "BROKEN_COPY_IDENTITY",
+            "false theorem H(X,Y) <= 0 must fail",
+        )
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(xy_atoms, [], [(3, 3, 1, 3)], [], 3, [(1, Fraction(1, 1))], [("copy", Fraction(1, 1), 0)], "Z"),
+            "BROKEN_COPY_IDENTITY",
+            "false theorem H(X,Y) <= H(X) must fail",
+        )
+        # Disjoint cl(O)&cl(U')==cl(G)==0 yet linear rank non-modular (3+0 != 2+2)
+        nonmod_atoms = [("a", (1, 0, 0)), ("b", (0, 1, 0)), ("c", (0, 0, 1)), ("d", (1, 1, 1))]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(nonmod_atoms, [], [(3, 3, 0, 12)], [], 3, [], [], "Z"),
+            "BROKEN_COPY_IDENTITY",
+            "Q-rank non-modular copy step",
+        )
+        # U not in cl(O) & G not in cl(U)
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(xy_atoms, [], [(1, 3, 0, 2)], [], 1, [], [], "Z"),
+            "BROKEN_COPY_IDENTITY",
+            "U not in cl(O)",
+        )
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(xy_atoms, [], [(3, 1, 2, 2)], [], 1, [], [], "Z"),
+            "BROKEN_COPY_IDENTITY",
+            "G not in cl(U)",
+        )
+        # Zero copy isos (cardinality mismatch & diff_pair mismatch) and ambiguous (2) copy isos
+        card_atoms = [("a", (1, 0, 0)), ("b", (0, 1, 0)), ("s", (1, 1, 0)), ("c", (0, 0, 1))]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(card_atoms, [], [(3, 3, 1, 9)], [], 1, [], [], "Z"),
+            "BROKEN_COPY_IDENTITY",
+            "zero copy isos card mismatch",
+        )
+        dp_mis_atoms = [("a", (1, 0, 0)), ("b", (0, 1, 0)), ("c", (0, 0, 1))]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(dp_mis_atoms, [((1, -1, 0), 0, 1)], [(3, 3, 1, 5)], [], 1, [], [], "Z"),
+            "BROKEN_COPY_IDENTITY",
+            "zero copy isos diff_pair mismatch",
+        )
+        ambig_atoms = [("x", (1, 0, 0, 0)), ("y", (0, 1, 0, 0)), ("xp", (0, 0, 1, 0)), ("yp", (0, 0, 0, 1))]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(ambig_atoms, [], [(3, 3, 0, 12)], [], 1, [], [], "Z"),
+            "BROKEN_COPY_IDENTITY",
+            "ambiguous 2 copy isos",
+        )
+        # Empty copy step r==0 is valid & harmless
+        r0_cert = oracle.verify_shannon_certificate(
+            [("X", (1, 0)), ("Y", (0, 1)), ("D", (1, -1))],
+            [],
+            [(0, 0, 0, 0)],
+            [],
+            1 << 2,
+            [(1 << 0, Fraction(1, 1)), (1 << 1, Fraction(1, 1))],
+            [("submod", Fraction(1, 1), (0, 0, 1)), ("mono", Fraction(1, 1), (1 << 2, 0)), ("copy", Fraction(1, 1), 0)],
+            "Z",
+        )
+        _check(r0_cert["exponent"] == "2", "r==0 trivial copy")
+
+        # Forged & malformed eq_groups
+        _expect_err(lambda: oracle.verify_shannon_certificate(xy_atoms, [], [], "bad", 1, [], [], "Z"), "INVALID_EQ_GROUP", "str eq_groups")
+        _expect_err(lambda: oracle.verify_shannon_certificate(xy_atoms, [], [], [[]], 1, [], [], "Z"), "INVALID_EQ_GROUP", "empty eq_group")
+        _expect_err(lambda: oracle.verify_shannon_certificate(xy_atoms, [], [], [(1, 2)], 1, [], [], "Z"), "INVALID_EQ_GROUP", "tuple eq_group")
+        _expect_err(lambda: oracle.verify_shannon_certificate(xy_atoms, [], [], [[1, 2]], 1, [], [], "Z"), "INVALID_EQ_GROUP", "forged X~Y no copies")
+        atoms_116, diff_116, copies_116, eq_116, z0_116, rhs_116, duals_116 = oracle._build_katz_tao_11_6_spec()
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(atoms_116, diff_116, copies_116, eq_116 + [[1 << 0, 1 << 1]], z0_116, rhs_116, duals_116, "Z"),
+            "INVALID_EQ_GROUP",
+            "forged a~b in 11/6",
+        )
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(atoms_116, diff_116, copies_116, eq_116 + [[3, 4]], z0_116, rhs_116, duals_116, "Z"),
+            "INVALID_EQ_GROUP",
+            "forged {a,b}~{c} rank mismatch",
+        )
+
+        # Out-of-range masks (including mult==0!) & malformed containers
+        _expect_err(lambda: oracle.verify_shannon_certificate([("X", (1,))], [], [], [], 1 << 5, [], [], "Z"), "INT_OUT_OF_RANGE", "oob target_mask")
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(xy_atoms, [], [], [], 1, [], [("submod", Fraction(0, 1), (1 << 5, 0, 1))], "Z"),
+            "INT_OUT_OF_RANGE",
+            "oob submod mask at mult=0",
+        )
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(xy_atoms, [], [], [], 1, [], [("mono", Fraction(0, 1), (1 << 5, 0))], "Z"),
+            "INT_OUT_OF_RANGE",
+            "oob mono mask at mult=0",
+        )
+        for bad_atoms in (
+            [("a",)],
+            [["a", (1, 0)]],
+            [(123, (1, 0))],
+            [("a", [1, 0])],
+            [("a", ())],
+            [("a", (1, 0)), ("b", (1, 0, 0))],
+            [("a", (1, 0)), ("b", (1, 0))],
+        ):
+            _expect_err(lambda ba=bad_atoms: oracle.verify_shannon_certificate(ba, [], [], [], 1, [], [], "Z"), "INVALID_ATOMS", f"bad atoms {bad_atoms!r}")
+        for bad_dp in ("bad", [((1, 0), 0)], [[[1, 0], 0, 1]], [([1, 0], 0, 1)], [((1,), 0, 1)]):
+            _expect_err(lambda bd=bad_dp: oracle.verify_shannon_certificate(xy_atoms, bd, [], [], 1, [], [], "Z"), "INVALID_DIFF_PAIRS", f"bad dp {bad_dp!r}")
+        for bad_cp in ("bad", [(1, 1, 0)], [[1, 1, 0, 1]]):
+            _expect_err(lambda bc=bad_cp: oracle.verify_shannon_certificate(xy_atoms, [], bc, [], 1, [], [], "Z"), "INVALID_COPY_STEPS", f"bad cp {bad_cp!r}")
+        for bad_rt in ("bad", [(1,)], [[1, Fraction(1, 1)]]):
+            _expect_err(lambda br=bad_rt: oracle.verify_shannon_certificate(xy_atoms, [], [], [], 1, br, [], "Z"), "INVALID_RHS_TERMS", f"bad rhs {bad_rt!r}")
+        for bad_dr in (
+            "bad",
+            [("mono", Fraction(1, 1))],
+            [["mono", Fraction(1, 1), (0, 0)]],
+            [("submod", Fraction(1, 1), (0, 0))],
+            [("submod", Fraction(1, 1), [0, 0, 1])],
+            [("mono", Fraction(1, 1), (0,))],
+            [("mono", Fraction(1, 1), [0, 0])],
+        ):
+            _expect_err(lambda bdr=bad_dr: oracle.verify_shannon_certificate(xy_atoms, [], [], [], 1, [], bdr, "Z"), "INVALID_DUAL_ROWS", f"bad duals {bad_dr!r}")
+
+        # Negative control on verify_primal_7_4_polymatroid (submod violation when diff_pair jumps rank by +1)
+        bad_poly = oracle.verify_primal_7_4_polymatroid(
+            [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0]],
+            [([0, 0, 1], 0, 1), ([1, 0, 0], 1, 2)],
+            3,
+            12,
+            [(3, 1, 5)],
+        )
+        _check(bad_poly["valid_7_4_polymatroid"] is False, "invalid polymatroid rejected")
+        # Negative control triggering mono violation (rk=1 h=4 > rk=2 4*2-5=3)
+        bad_mono_poly = oracle.verify_primal_7_4_polymatroid(
+            [[1, 0], [0, 1], [1, 1], [1, 2]],
+            [([1, -1], 0, 1), ([1, 2], 0, 2), ([2, 1], 0, 3), ([1, 3], 1, 2), ([3, 1], 1, 3)],
+            2,
+            12,
+            [],
+        )
+        _check(bad_mono_poly["mono_violations"] > 0 and bad_mono_poly["valid_7_4_polymatroid"] is False, "mono violation caught")
+        # Negative control triggering submod violation (jump on union of independent singletons)
+        bad_sub_poly = oracle.verify_primal_7_4_polymatroid(
+            [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0]],
+            [([1, 1, 0], 0, 2)],
+            3,
+            12,
+            [],
+        )
+        _check(bad_sub_poly["submod_violations"] > 0 and bad_sub_poly["valid_7_4_polymatroid"] is False, "submod violation caught")
+
+        # R2 S29-BUG-02: projective_cross_ratio & _proj_apply_mobius strict guards
         _expect_err(lambda: oracle._proj_apply_mobius((1, 2, 2, 4), (0, 1)), "SINGULAR_MOBIUS", "singular Mobius")
+        _expect_err(lambda: oracle._proj_apply_mobius([1, 0, 0, 1], (0, 1)), "INVALID_MOBIUS_MAT", "list Mobius")
+        _expect_err(lambda: oracle._proj_apply_mobius((1, 0, 0), (0, 1)), "INVALID_MOBIUS_MAT", "short Mobius")
+        _expect_err(lambda: oracle._proj_apply_mobius((True, 0, 0, 1), (0, 1)), "INVALID_INT_TYPE", "bool Mobius")
+        _expect_err(lambda: oracle._proj_apply_mobius((1, 0, 0, 1), (0, 0)), "ZERO_PROJ_POINT", "zero pt Mobius")
         _expect_err(lambda: oracle.projective_cross_ratio((0, 1), (1, 1), (1, 0), (0, 1)), "DEGENERATE_CROSS_RATIO", "degenerate CR")
+        _expect_err(lambda: oracle.projective_cross_ratio((False, True), (1, 1), (1, 0), (-1, 1)), "INVALID_INT_TYPE", "bool CR")
+        _expect_err(lambda: oracle.projective_cross_ratio((1, 0), (1, 1), (0, 1), (0, 0)), "ZERO_PROJ_POINT", "zero pt CR")
+        _expect_err(lambda: oracle.projective_cross_ratio([0, 1], (1, 1), (1, 0), (-1, 1)), "INVALID_PROJ_POINT", "list pt CR")
+        _expect_err(lambda: oracle.projective_cross_ratio((0,), (1, 1), (1, 0), (-1, 1)), "INVALID_PROJ_POINT", "len1 pt CR")
 
         # Pillar 2, 3, 4, 5 helper guards
         _expect_err(lambda: oracle.von_mangoldt_hit_prob(6, [2, 3], {2: Fraction(1, 1), 3: Fraction(1, 1)}), "INVALID_TARGET_SET", "list target_set")
@@ -306,10 +471,14 @@ class TrackS29Tests(unittest.TestCase):
         _expect_err(lambda: oracle.gilbreath_left_diagonal([2]), "INVALID_SEQ", "len 1 seq")
         _expect_err(lambda: oracle.gilbreath_left_diagonal((2, 3)), "INVALID_SEQ", "tuple seq")
         _expect_err(lambda: oracle.construct_singer_sidon(6), "INVALID_SINGER_ORDER", "composite non-prime-power 6")
-        _check(oracle.satisfies_cot_diameter_bound(3, 20) is True, "gap <= 0 large diam")
-        _check(oracle.satisfies_cot_diameter_bound(3, 5) is True and oracle.satisfies_cot_diameter_bound(10, 10) is False, "COT gap > 0")
+        _check(oracle.satisfies_cot_diameter_bound(3, 20) is True and oracle.satisfies_cot_diameter_bound(3, 9) is True, "gap <= 0 large/exact diam")
+        _check(oracle.satisfies_cot_diameter_bound(3, 5) is True and oracle.satisfies_cot_diameter_bound(10, 40) is False and oracle.satisfies_cot_diameter_bound(10, 41) is True, "COT sharp boundary")
         _expect_err(lambda: oracle.wht_f2_4([1] * 8), "INVALID_WHT_LEN", "short wht")
         _expect_err(lambda: oracle.wht_f2_4(tuple([1] * 16)), "INVALID_WHT_LEN", "tuple wht")
+        for gfn in (oracle.gowers_u3_pow8_f2_4, oracle.gowers_u4_pow16_f2_4):
+            _expect_err(lambda f=gfn: f([True] * 16), "INVALID_INT_TYPE", "bool gowers")
+            _expect_err(lambda f=gfn: f([1] * 8), "INVALID_WHT_LEN", "short gowers")
+            _expect_err(lambda f=gfn: f("1" * 16), "INVALID_WHT_LEN", "str gowers")
 
         _expect_err(lambda: oracle.dyadic_ns_bilinear([Fraction(1, 1)], Fraction(2, 1)), "INVALID_SHELLS", "len 1 shells")
         _expect_err(lambda: oracle.dyadic_ns_bilinear((Fraction(1, 1), Fraction(1, 1)), Fraction(2, 1)), "INVALID_SHELLS", "tuple shells")
@@ -349,6 +518,12 @@ class TrackS29Tests(unittest.TestCase):
         bad_xchk = copy.deepcopy(cert["payload"])
         bad_xchk["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"]["exponent"] = "2"
         _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk), "ALGEBRAIC_CROSSCHECK_FAILED", "bad crosscheck")
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck("not_dict"), "ALGEBRAIC_CROSSCHECK_FAILED", "str crosscheck")
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck({}), "ALGEBRAIC_CROSSCHECK_FAILED", "empty crosscheck")
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck({"pillar1_katz_tao_entropy": None}), "ALGEBRAIC_CROSSCHECK_FAILED", "null section crosscheck")
+        bad_leaf = copy.deepcopy(cert["payload"])
+        bad_leaf["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"] = None
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_leaf), "ALGEBRAIC_CROSSCHECK_FAILED", "null leaf section crosscheck")
 
         # Strict JSON tree & parser guards
         _check(audit.parse_strict_json_text("[1,true,null]", "arr", require_object=False) == [1, True, None], "arr parse")
@@ -406,7 +581,20 @@ class TrackS29Tests(unittest.TestCase):
             audit.write_regular_bytes_safe(nested, cert_bytes, "nested")
             _check(nested.read_bytes() == cert_bytes, "nested dir_fd create failed")
             _check(audit.read_regular_bytes_capped(cfile, "c", max_bytes=len(cert_bytes)) == cert_bytes, "exact max_bytes")
+            _check(audit.read_regular_bytes_capped(cfile, "c_cap", max_bytes=audit.MAX_READ_CAP_BYTES) == cert_bytes, "max cap read")
             _expect_err(lambda: audit.read_regular_bytes_capped(cfile, "c", max_bytes=len(cert_bytes) - 1), "FILE_TOO_LARGE", "max_bytes-1")
+            _expect_err(lambda: audit.read_regular_bytes_capped(cfile, "huge1", max_bytes=1 << 100), "INT_OUT_OF_RANGE", "max_bytes 1<<100")
+            _expect_err(lambda: audit.read_regular_bytes_capped(cfile, "huge2", max_bytes=10**18), "INT_OUT_OF_RANGE", "max_bytes 10^18")
+            _expect_err(lambda: audit.read_regular_bytes_capped(cfile, "over", max_bytes=audit.MAX_READ_CAP_BYTES + 1), "INT_OUT_OF_RANGE", "max_bytes over cap")
+            _expect_err(lambda: audit.write_regular_bytes_safe(cfile, "not_bytes", "nb"), "INVALID_PAYLOAD_TYPE", "str write payload")
+            _expect_err(lambda: audit.write_regular_bytes_safe(cfile, bytearray(b"{}"), "ba"), "INVALID_PAYLOAD_TYPE", "bytearray write payload")
+            _check(cfile.read_bytes() == cert_bytes, "bad payload write altered target")
+            hollow_f = root / "hollow.json"
+            hollow_f.write_text('{"schema_version":"1.0.0","track_id":"X","payload_sha256":"' + "0" * 64 + '","certificate_sha256":"' + "0" * 64 + '","payload":{}}\n', encoding="utf-8")
+            hbuf = io.StringIO()
+            with redirect_stderr(hbuf):
+                rc_h = audit.main(["--check", str(hollow_f)])
+            _check(rc_h == 2 and "PAYLOAD_SHA_MISMATCH" in hbuf.getvalue(), f"hollow CLI check: rc={rc_h} err={hbuf.getvalue()!r}")
 
             hlink = root / "hlink.json"
             os.link(cfile, hlink)

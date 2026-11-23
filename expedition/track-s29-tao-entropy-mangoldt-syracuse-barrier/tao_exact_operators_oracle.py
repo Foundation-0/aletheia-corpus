@@ -251,13 +251,8 @@ def row_hnf_exact(int_rows: list[list[int]], dim: int) -> list[list[int]]:
     return mat[:r]
 
 
-def in_ring_span(int_rows: list[list[int]], target: list[int], dim: int, ring: str) -> bool:
-    """Exact membership of integer vector target in ring-span(int_rows) for ring in {'Z','Z[1/2]','Q'}."""
-    require_ok(type(ring) is str and ring in _VALID_RINGS, "INVALID_RING", "ring must be 'Z', 'Z[1/2]', or 'Q'")
-    dim = require_exact_int(dim, "dim", lo=1, hi=16)
-    require_ok(type(target) is list and len(target) == dim, "INVALID_TARGET_VEC", "target must be exact list of len dim")
-    hnf = row_hnf_exact(int_rows, dim)
-    v = [Fraction(require_exact_int(x, "target_entry"), 1) for x in target]
+def _in_hnf_span(hnf: list[list[int]], target: list[int], dim: int, ring: str) -> bool:
+    v = [Fraction(x, 1) for x in target]
     for row in hnf:
         piv_c = next(c for c in range(dim) if row[c] != 0)
         if v[piv_c] != 0:
@@ -268,6 +263,105 @@ def in_ring_span(int_rows: list[list[int]], target: list[int], dim: int, ring: s
                 return False
             v = [v[j] - coeff * row[j] for j in range(dim)]
     return all(x == 0 for x in v)
+
+
+def in_ring_span(int_rows: list[list[int]], target: list[int], dim: int, ring: str) -> bool:
+    """Exact membership of integer vector target in ring-span(int_rows) for ring in {'Z','Z[1/2]','Q'}."""
+    require_ok(type(ring) is str and ring in _VALID_RINGS, "INVALID_RING", "ring must be 'Z', 'Z[1/2]', or 'Q'")
+    dim = require_exact_int(dim, "dim", lo=1, hi=16)
+    require_ok(type(target) is list and len(target) == dim, "INVALID_TARGET_VEC", "target must be exact list of len dim")
+    hnf = row_hnf_exact(int_rows, dim)
+    clean_target = [require_exact_int(x, "target_entry") for x in target]
+    return _in_hnf_span(hnf, clean_target, dim, ring)
+
+
+def _find_copy_isos(
+    vecs: list[list[int]],
+    dvecs: list[tuple[list[int], int, int]],
+    dim: int,
+    cl_u_mask: int,
+    cl_g_mask: int,
+    cl_up_mask: int,
+) -> list[dict[int, int]]:
+    """Find all exact linear + diff-pair bijections phi: cl(U) -> cl(U') fixing cl(G) pointwise."""
+    m = len(vecs)
+    cl_u = [i for i in range(m) if (cl_u_mask >> i) & 1]
+    cl_g = [i for i in range(m) if (cl_g_mask >> i) & 1]
+    cl_up = [i for i in range(m) if (cl_up_mask >> i) & 1]
+    if len(cl_u) != len(cl_up):
+        return []
+    vec_to_idx = {tuple(Fraction(c, 1) for c in vecs[i]): i for i in range(m)}
+    cl_g_set = set(cl_g)
+    cl_u_set = set(cl_u)
+    cl_up_set = set(cl_up)
+
+    # Basis of cl(U) extending a basis of cl(G)
+    basis_idx: list[int] = []
+    cur_rows: list[list[int]] = []
+    for i in cl_g + [x for x in cl_u if x not in cl_g_set]:
+        cand = row_hnf_exact(cur_rows + [vecs[i]], dim)
+        if len(cand) > len(cur_rows):
+            basis_idx.append(i)
+            cur_rows = cand
+    r = len(basis_idx)
+    g_rank = len(row_hnf_exact([vecs[i] for i in cl_g], dim)) if cl_g else 0
+    if r == 0:
+        return [{}]
+
+    # Select r linearly independent columns of the basis matrix
+    piv_cols: list[int] = []
+    for c in range(dim):
+        sub = [[vecs[b][cc] for cc in piv_cols + [c]] for b in basis_idx]
+        if len(row_hnf_exact(sub, len(piv_cols) + 1)) > len(piv_cols):
+            piv_cols.append(c)
+            if len(piv_cols) == r:
+                break
+    bt = [[Fraction(vecs[basis_idx[k]][c], 1) for k in range(r)] for c in piv_cols]
+    coords = {i: solve_linear_fraction(bt, [Fraction(vecs[i][c], 1) for c in piv_cols]) for i in cl_u}
+
+    dp_u = [(dv, xi, yi) for dv, xi, yi in dvecs if xi in cl_u_set and yi in cl_u_set]
+    dp_up_pairs: dict[frozenset[int], tuple[tuple[Fraction, ...], tuple[Fraction, ...]]] = {}
+    for dv, xi, yi in dvecs:
+        if xi in cl_up_set and yi in cl_up_set:
+            pos_v = tuple(Fraction(c, 1) for c in dv)
+            neg_v = tuple(Fraction(-c, 1) for c in dv)
+            dp_up_pairs[frozenset((xi, yi))] = (pos_v, neg_v)
+    if len(dp_u) != len(dp_up_pairs):
+        return []
+    dp_u_coords = [
+        (solve_linear_fraction(bt, [Fraction(dv[c], 1) for c in piv_cols]), xi, yi)
+        for dv, xi, yi in dp_u
+    ]
+
+    free_cands = [i for i in cl_up if i not in cl_g_set]
+    free_k = r - g_rank
+    isos: list[dict[int, int]] = []
+    for choice in itertools.permutations(free_cands, free_k):
+        img_basis = list(basis_idx[:g_rank]) + list(choice)
+        if len(row_hnf_exact([vecs[b] for b in img_basis], dim)) != r:
+            continue
+        phi: dict[int, int] = {}
+        ok = True
+        for i in cl_u:
+            cs = coords[i]
+            img_v = tuple(sum((cs[k] * vecs[img_basis[k]][c] for k in range(r)), Fraction(0, 1)) for c in range(dim))
+            tgt = vec_to_idx.get(img_v)
+            if tgt is None or tgt not in cl_up_set:
+                ok = False
+                break
+            phi[i] = tgt
+        if not ok:
+            continue
+        for cs, xi, yi in dp_u_coords:
+            img_dv = tuple(sum((cs[k] * vecs[img_basis[k]][c] for k in range(r)), Fraction(0, 1)) for c in range(dim))
+            pair = frozenset((phi[xi], phi[yi]))
+            allowed = dp_up_pairs.get(pair)
+            if allowed is None or img_dv not in allowed:
+                ok = False
+                break
+        if ok:
+            isos.append(phi)
+    return isos
 
 
 def verify_shannon_certificate(
@@ -282,56 +376,125 @@ def verify_shannon_certificate(
 ) -> dict[str, Any]:
     """Zero-float pure-Q conditional-copy Shannon entropy certificate verifier.
 
-    Checks exact submodularity (>= 0 mult), monotonicity (>= 0 mult),
-    conditional-copy identity (arbitrary rational mult, verifying G subset cl(O)
-    and G subset cl(U')), equal-law canonicalization, exact ring closure
-    cl_R(T) == cl_Q(T) on every touched subset, and exact zero coefficient residual.
+    Checks exact container/mask bounds, non-negative submodularity/monotonicity
+    multipliers, exact ring closure cl_R(T) == cl_Q(T), exact linear modularity
+    and unique linear+diff-pair copy isomorphism on every copy step, copy-derived
+    equal-law verification on every eq_group, and exact zero coefficient residual.
     """
     require_ok(type(ring) is str and ring in _VALID_RINGS, "INVALID_RING", "ring must be 'Z', 'Z[1/2]', or 'Q'")
     require_ok(type(atoms) is list and len(atoms) >= 1, "INVALID_ATOMS", "atoms must be non-empty list")
     m = len(atoms)
-    dim = len(atoms[0][1])
-    vecs = [list(v) for _, v in atoms]
-    dvecs = [(list(dv), xi, yi) for dv, xi, yi in diff_pairs]
+    full_mask = (1 << m) - 1
+    vecs: list[list[int]] = []
+    seen_vecs: set[tuple[int, ...]] = set()
+    dim = -1
+    for entry in atoms:
+        require_ok(type(entry) is tuple and len(entry) == 2, "INVALID_ATOMS", "atom must be (name, vec) 2-tuple")
+        a_name, a_vec = entry
+        require_ok(type(a_name) is str, "INVALID_ATOMS", "atom name must be exact str")
+        require_ok(type(a_vec) is tuple and len(a_vec) >= 1, "INVALID_ATOMS", "atom vec must be non-empty tuple")
+        if dim == -1:
+            dim = len(a_vec)
+        else:
+            require_ok(len(a_vec) == dim, "INVALID_ATOMS", "all atom vectors must have equal dimension")
+        clean_v = [require_exact_int(c, "atom_coord") for c in a_vec]
+        vt = tuple(clean_v)
+        require_ok(vt not in seen_vecs, "INVALID_ATOMS", "duplicate atom coordinate vector")
+        seen_vecs.add(vt)
+        vecs.append(clean_v)
+
+    require_ok(type(diff_pairs) is list, "INVALID_DIFF_PAIRS", "diff_pairs must be exact list")
+    dvecs: list[tuple[list[int], int, int]] = []
+    for dp_entry in diff_pairs:
+        require_ok(type(dp_entry) is tuple and len(dp_entry) == 3, "INVALID_DIFF_PAIRS", "diff_pair must be 3-tuple")
+        dv, xi, yi = dp_entry
+        require_ok(type(dv) is tuple and len(dv) == dim, "INVALID_DIFF_PAIRS", "diff vector must have length dim")
+        clean_dv = [require_exact_int(c, "diff_coord") for c in dv]
+        dvecs.append((clean_dv, require_exact_int(xi, "diff_xi", lo=0, hi=m - 1), require_exact_int(yi, "diff_yi", lo=0, hi=m - 1)))
+
+    require_ok(type(copy_steps) is list, "INVALID_COPY_STEPS", "copy_steps must be exact list")
+    clean_copies: list[tuple[int, int, int, int]] = []
+    for c_entry in copy_steps:
+        require_ok(type(c_entry) is tuple and len(c_entry) == 4, "INVALID_COPY_STEPS", "copy_step must be 4-tuple")
+        o_m, u_m, g_m, up_m = (
+            require_exact_int(c_entry[0], "copy_o", lo=0, hi=full_mask),
+            require_exact_int(c_entry[1], "copy_u", lo=0, hi=full_mask),
+            require_exact_int(c_entry[2], "copy_g", lo=0, hi=full_mask),
+            require_exact_int(c_entry[3], "copy_up", lo=0, hi=full_mask),
+        )
+        clean_copies.append((o_m, u_m, g_m, up_m))
+
+    require_ok(type(eq_groups) is list, "INVALID_EQ_GROUP", "eq_groups must be exact list")
+    clean_eq_groups: list[list[int]] = []
+    for grp in eq_groups:
+        require_ok(type(grp) is list and len(grp) >= 1, "INVALID_EQ_GROUP", "eq_group must be non-empty list")
+        clean_eq_groups.append([require_exact_int(mk, "eq_mask", lo=0, hi=full_mask) for mk in grp])
+
+    require_ok(type(rhs_terms) is list, "INVALID_RHS_TERMS", "rhs_terms must be exact list")
+    require_ok(type(dual_rows) is list, "INVALID_DUAL_ROWS", "dual_rows must be exact list")
+
+    close_cache: dict[tuple[int, str], int] = {}
 
     def close_ring(mask: int, r_name: str) -> int:
+        key = (mask, r_name)
+        if key in close_cache:
+            return close_cache[key]
         cur = mask
         while True:
-            rows = [vecs[i] for i in range(m) if (cur >> i) & 1]
+            hnf = row_hnf_exact([vecs[i] for i in range(m) if (cur >> i) & 1], dim)
             nxt = cur
             for i in range(m):
-                if in_ring_span(rows, vecs[i], dim, r_name):
-                    nxt |= 1 << i
+                if not ((nxt >> i) & 1):
+                    if _in_hnf_span(hnf, vecs[i], dim, r_name):
+                        nxt |= 1 << i
             for dv, xi, yi in dvecs:
-                if in_ring_span(rows, dv, dim, r_name):
-                    nxt |= (1 << xi) | (1 << yi)
+                pm = (1 << xi) | (1 << yi)
+                if (nxt & pm) != pm:
+                    if _in_hnf_span(hnf, dv, dim, r_name):
+                        nxt |= pm
             if nxt == cur:
-                break
+                close_cache[key] = cur
+                close_cache[(cur, r_name)] = cur
+                return cur
             cur = nxt
-        return cur
 
-    touched: set[int] = {0, require_exact_int(target_mask, "target_mask", lo=1)}
-    for rm, coeff in rhs_terms:
-        require_exact_int(rm, "rhs_mask", lo=1)
-        require_ok(require_exact_fraction(coeff, "rhs_coeff") >= 0, "NEGATIVE_RHS_COEFF", "RHS coeff must be >= 0")
+    touched: set[int] = {0, require_exact_int(target_mask, "target_mask", lo=1, hi=full_mask)}
+    clean_rhs: list[tuple[int, Fraction]] = []
+    for r_entry in rhs_terms:
+        require_ok(type(r_entry) is tuple and len(r_entry) == 2, "INVALID_RHS_TERMS", "rhs_term must be 2-tuple")
+        rm = require_exact_int(r_entry[0], "rhs_mask", lo=1, hi=full_mask)
+        coeff = require_exact_fraction(r_entry[1], "rhs_coeff")
+        require_ok(coeff >= 0, "NEGATIVE_RHS_COEFF", "RHS coeff must be >= 0")
+        clean_rhs.append((rm, coeff))
         touched.add(rm)
-    for o_m, _u_m, g_m, up_m in copy_steps:
-        touched |= {o_m | up_m, g_m, o_m, up_m}
-    for kind, mult, data in dual_rows:
-        require_exact_fraction(mult, "dual_mult")
+    for o_m, u_m, g_m, up_m in clean_copies:
+        touched |= {o_m | up_m, g_m, o_m, u_m, up_m}
+    clean_duals: list[tuple[str, Fraction, Any]] = []
+    for d_entry in dual_rows:
+        require_ok(type(d_entry) is tuple and len(d_entry) == 3, "INVALID_DUAL_ROWS", "dual_row must be 3-tuple")
+        kind, mult, data = d_entry
+        mult = require_exact_fraction(mult, "dual_mult")
         if kind == "submod":
             require_ok(mult >= 0, "NEGATIVE_SHANNON_MULTIPLIER", "submod multiplier must be >= 0")
-            k_m, i_idx, j_idx = data
+            require_ok(type(data) is tuple and len(data) == 3, "INVALID_DUAL_ROWS", "submod data must be 3-tuple")
+            k_m = require_exact_int(data[0], "submod_k", lo=0, hi=full_mask)
+            i_idx = require_exact_int(data[1], "submod_i", lo=0, hi=m - 1)
+            j_idx = require_exact_int(data[2], "submod_j", lo=0, hi=m - 1)
+            clean_duals.append((kind, mult, (k_m, i_idx, j_idx)))
             touched |= {k_m | (1 << i_idx), k_m | (1 << j_idx), k_m | (1 << i_idx) | (1 << j_idx), k_m}
         elif kind == "mono":
             require_ok(mult >= 0, "NEGATIVE_SHANNON_MULTIPLIER", "mono multiplier must be >= 0")
-            k_m, i_idx = data
+            require_ok(type(data) is tuple and len(data) == 2, "INVALID_DUAL_ROWS", "mono data must be 2-tuple")
+            k_m = require_exact_int(data[0], "mono_k", lo=0, hi=full_mask)
+            i_idx = require_exact_int(data[1], "mono_i", lo=0, hi=m - 1)
+            clean_duals.append((kind, mult, (k_m, i_idx)))
             touched |= {k_m | (1 << i_idx), k_m}
         elif kind == "copy":
-            require_exact_int(data, "copy_idx", lo=0, hi=len(copy_steps) - 1)
+            c_idx = require_exact_int(data, "copy_idx", lo=0, hi=len(clean_copies) - 1)
+            clean_duals.append((kind, mult, c_idx))
         else:
             raise TaoOperatorsError("INVALID_DUAL_KIND", f"unknown dual row kind: {kind!r}")
-    for grp in eq_groups:
+    for grp in clean_eq_groups:
         for mk in grp:
             touched.add(mk)
 
@@ -343,13 +506,70 @@ def verify_shannon_certificate(
         require_ok(cr == cq, "RING_CLOSURE_MISMATCH", f"cl_{ring}({mk}) != cl_Q({mk})")
         cl_map[mk] = cr
 
-    # Verify every conditional-copy step has G determined by BOTH O and U'
-    for o_m, _u_m, g_m, up_m in copy_steps:
-        cl_g = cl_map[g_m]
-        require_ok((cl_map[o_m] & cl_g) == cl_g, "BROKEN_COPY_IDENTITY", "G not determined by O")
-        require_ok((cl_map[up_m] & cl_g) == cl_g, "BROKEN_COPY_IDENTITY", "G not determined by U'")
+    def rk_closed(cm: int) -> int:
+        return len(row_hnf_exact([vecs[i] for i in range(m) if (cm >> i) & 1], dim)) if cm else 0
 
-    # Union-find equal-law canonicalization
+    # Verify exact closure containment, intersection, linear modularity, & unique copy isomorphism
+    step_maps: list[tuple[int, dict[int, int]]] = []
+    for o_m, u_m, g_m, up_m in clean_copies:
+        cl_o, cl_u, cl_g, cl_up = cl_map[o_m], cl_map[u_m], cl_map[g_m], cl_map[up_m]
+        cl_ou = cl_map[o_m | up_m]
+        require_ok((cl_o & cl_u) == cl_u, "BROKEN_COPY_IDENTITY", "U not determined by O")
+        require_ok((cl_u & cl_g) == cl_g, "BROKEN_COPY_IDENTITY", "G not determined by U")
+        require_ok((cl_o & cl_up) == cl_g, "BROKEN_COPY_IDENTITY", "cl(O) intersect cl(U') != cl(G)")
+        require_ok(
+            rk_closed(cl_ou) + rk_closed(cl_g) == rk_closed(cl_o) + rk_closed(cl_up),
+            "BROKEN_COPY_IDENTITY",
+            "copy step violates exact Q-rank modularity",
+        )
+        isos = _find_copy_isos(vecs, dvecs, dim, cl_u, cl_g, cl_up)
+        require_ok(len(isos) == 1, "BROKEN_COPY_IDENTITY", f"expected unique copy isomorphism, found {len(isos)}")
+        phi = isos[0]
+        inv_phi = {v: u for u, v in phi.items()}
+        sigma: dict[int, int] = {}
+        for u, v in phi.items():
+            sigma[u] = v
+            sigma[v] = u
+        step_maps.append((cl_u, phi))
+        step_maps.append((cl_up, inv_phi))
+        step_maps.append((cl_u | cl_up, sigma))
+
+    # Derive exact copy-induced equal-law relation via BFS over verified copy maps
+    law_parent: dict[int, int] = {cm: cm for cm in set(cl_map.values())}
+
+    def find_law(x: int) -> int:
+        law_parent.setdefault(x, x)
+        while law_parent[x] != x:
+            law_parent[x] = law_parent[law_parent[x]]
+            x = law_parent[x]
+        return x
+
+    def union_law(a: int, b: int) -> None:
+        ra, rb = find_law(a), find_law(b)
+        if ra != rb:
+            if ra < rb:
+                law_parent[rb] = ra
+            else:
+                law_parent[ra] = rb
+
+    if step_maps:
+        queue = sorted(law_parent.keys())
+        seen_cl = set(queue)
+        while queue:
+            cur = queue.pop()
+            for dom_mask, mp in step_maps:
+                if (cur & dom_mask) == cur:
+                    img = 0
+                    for i in range(m):
+                        if (cur >> i) & 1:
+                            img |= 1 << mp[i]
+                    cimg = close_ring(img, ring)
+                    union_law(cur, cimg)
+                    if cimg not in seen_cl:
+                        seen_cl.add(cimg)
+                        queue.append(cimg)
+
+    # Validate EVERY caller-supplied eq_group against the proved copy-induced law equivalence
     parent = {cm: cm for cm in set(cl_map.values())}
 
     def find(x: int) -> int:
@@ -358,10 +578,14 @@ def verify_shannon_certificate(
             x = parent[x]
         return x
 
-    for grp in eq_groups:
-        b0 = find(cl_map[grp[0]])
+    for grp in clean_eq_groups:
+        c0 = cl_map[grp[0]]
+        law0 = find_law(c0)
+        b0 = find(c0)
         for g in grp[1:]:
-            rg = find(cl_map[g])
+            cg = cl_map[g]
+            require_ok(find_law(cg) == law0, "INVALID_EQ_GROUP", "eq_group equates subsets not proved equal in law")
+            rg = find(cg)
             if rg != b0:
                 if b0 < rg:
                     parent[rg] = b0
@@ -378,12 +602,12 @@ def verify_shannon_certificate(
             acc[r] = acc.get(r, Fraction(0, 1)) + c_val
 
     add_term(target_mask, Fraction(-1, 1))
-    for rm, coeff in rhs_terms:
+    for rm, coeff in clean_rhs:
         add_term(rm, coeff)
 
-    for kind, mult, data in dual_rows:
+    for kind, mult, data in clean_duals:
         if kind == "copy":
-            o_m, _u_m, g_m, up_m = copy_steps[data]
+            o_m, _u_m, g_m, up_m = clean_copies[data]
             for mk, sgn in ((o_m | up_m, 1), (g_m, 1), (o_m, -1), (up_m, -1)):
                 add_term(mk, -mult * sgn)
         elif kind == "submod":
@@ -397,23 +621,35 @@ def verify_shannon_certificate(
 
     nonzero = {k: v for k, v in acc.items() if v != 0}
     require_ok(len(nonzero) == 0, "NONZERO_CERT_RESIDUAL", f"certificate residual non-zero ({len(nonzero)} terms)")
-    exponent = sum((c for _, c in rhs_terms), Fraction(0, 1))
+    exponent = sum((c for _, c in clean_rhs), Fraction(0, 1))
     return {
         "ring": ring,
         "cl_ring_equals_cl_Q": True,
-        "dual_row_count": len(dual_rows),
-        "copy_step_count": len(copy_steps),
+        "dual_row_count": len(clean_duals),
+        "copy_step_count": len(clean_copies),
         "exponent": format_fraction(exponent),
-        "rhs_weights": [format_fraction(c) for _, c in rhs_terms],
+        "rhs_weights": [format_fraction(c) for _, c in clean_rhs],
         "residual_count": 0,
     }
 
 
+def _require_proj_point(pt: Any, name: str) -> tuple[int, int]:
+    require_ok(type(pt) is tuple and len(pt) == 2, "INVALID_PROJ_POINT", f"{name} must be 2-tuple of exact ints")
+    p = require_exact_int(pt[0], f"{name}[0]")
+    q = require_exact_int(pt[1], f"{name}[1]")
+    require_ok(p != 0 or q != 0, "ZERO_PROJ_POINT", f"{name} cannot be (0, 0)")
+    return (p, q)
+
+
 def _proj_apply_mobius(mat: tuple[int, int, int, int], pt: tuple[int, int]) -> tuple[int, int]:
     """Apply PGL_2(Q) matrix (a,b,c,d) to projective point [p:q] (inf = [1:0])."""
-    a, b, c, d = mat
+    require_ok(type(mat) is tuple and len(mat) == 4, "INVALID_MOBIUS_MAT", "mat must be 4-tuple of exact ints")
+    a = require_exact_int(mat[0], "mat[0]")
+    b = require_exact_int(mat[1], "mat[1]")
+    c = require_exact_int(mat[2], "mat[2]")
+    d = require_exact_int(mat[3], "mat[3]")
     require_ok(a * d - b * c != 0, "SINGULAR_MOBIUS", "Mobius determinant must be nonzero")
-    p, q = pt
+    p, q = _require_proj_point(pt, "pt")
     num = a * p + b * q
     den = c * p + d * q
     g = math.gcd(abs(num), abs(den))
@@ -427,10 +663,14 @@ def projective_cross_ratio(
     z4: tuple[int, int],
 ) -> Fraction:
     """Exact projective cross-ratio (z1, z2; z3, z4) on P^1(Q) via homogeneous determinants."""
-    det13 = z1[0] * z3[1] - z3[0] * z1[1]
-    det24 = z2[0] * z4[1] - z4[0] * z2[1]
-    det14 = z1[0] * z4[1] - z4[0] * z1[1]
-    det23 = z2[0] * z3[1] - z3[0] * z2[1]
+    p1 = _require_proj_point(z1, "z1")
+    p2 = _require_proj_point(z2, "z2")
+    p3 = _require_proj_point(z3, "z3")
+    p4 = _require_proj_point(z4, "z4")
+    det13 = p1[0] * p3[1] - p3[0] * p1[1]
+    det24 = p2[0] * p4[1] - p4[0] * p2[1]
+    det14 = p1[0] * p4[1] - p4[0] * p1[1]
+    det23 = p2[0] * p3[1] - p3[0] * p2[1]
     den = det14 * det23
     require_ok(den != 0, "DEGENERATE_CROSS_RATIO", "cross-ratio denominator is zero")
     return Fraction(det13 * det24, den)
@@ -539,10 +779,355 @@ def _build_katz_tao_7_4_spec() -> tuple[Any, ...]:
     return atoms, diff_pairs, copies, eq_groups, z0, rhs, duals
 
 
+def _int_basis_add(basis: list[tuple[int, list[int]]], vec: list[int], dim: int) -> tuple[list[tuple[int, list[int]]], bool]:
+    v = list(vec)
+    for pc, brow in basis:
+        vc = v[pc]
+        if vc != 0:
+            pv = brow[pc]
+            g = math.gcd(pv, abs(vc))
+            a, b = pv // g, vc // g
+            v = [a * v[j] - b * brow[j] for j in range(dim)]
+    for j in range(dim):
+        if v[j] != 0:
+            g = 0
+            for x in v:
+                if x != 0:
+                    g = math.gcd(g, abs(x))
+            if g > 1:
+                v = [x // g for x in v]
+            if v[j] < 0:
+                v = [-x for x in v]
+            return basis + [(j, v)], True
+    return basis, False
+
+
+def _in_int_basis(basis: list[tuple[int, list[int]]], vec: list[int], dim: int) -> bool:
+    v = list(vec)
+    for pc, brow in basis:
+        vc = v[pc]
+        if vc != 0:
+            pv = brow[pc]
+            for j in range(dim):
+                v[j] = pv * v[j] - vc * brow[j]
+    return not any(v)
+
+
+def _close_int_basis(
+    mask: int,
+    basis: list[tuple[int, list[int]]],
+    vecs: list[list[int]],
+    dvecs: list[tuple[list[int], int, int]],
+    dim: int,
+    memo_m: dict[int, tuple[int, int]],
+    memo_b: dict[int, list[tuple[int, list[int]]]],
+) -> tuple[int, int]:
+    if mask in memo_m:
+        return memo_m[mask]
+    m = len(vecs)
+    if len(basis) == dim:
+        full_m = (1 << m) - 1
+        res = (full_m, dim)
+        memo_m[mask] = res
+        memo_m[full_m] = res
+        memo_b[full_m] = basis
+        return res
+    cur = mask
+    b = basis
+    while True:
+        nxt = cur
+        for i in range(m):
+            if not ((nxt >> i) & 1):
+                if _in_int_basis(b, vecs[i], dim):
+                    nxt |= 1 << i
+        grew = False
+        for dv, xi, yi in dvecs:
+            pm = (1 << xi) | (1 << yi)
+            if (nxt & pm) != pm:
+                if _in_int_basis(b, dv, dim):
+                    for idx_e in (xi, yi):
+                        if not ((nxt >> idx_e) & 1):
+                            nxt |= 1 << idx_e
+                            b, _ = _int_basis_add(b, vecs[idx_e], dim)
+                            grew = True
+        if not grew:
+            res = (nxt, len(b))
+            memo_m[mask] = res
+            memo_m[nxt] = res
+            memo_b[nxt] = b
+            return res
+        cur = nxt
+
+
+def verify_primal_7_4_polymatroid(
+    vecs: list[list[int]],
+    dvecs: list[tuple[list[int], int, int]],
+    dim: int,
+    cap: int,
+    copy_triples: list[tuple[int, int, int]],
+) -> dict[str, Any]:
+    """Live pure-Z verification of the primal Shannon polymatroid h(A) = min(cap, 4*rk(cl(A)) - n_dp(cl(A)))."""
+    m = len(vecs)
+    pm_list = [_bmask([xi, yi]) for _, xi, yi in dvecs]
+    memo_m: dict[int, tuple[int, int]] = {0: (0, 0)}
+    memo_b: dict[int, list[tuple[int, list[int]]]] = {0: []}
+    csets: dict[int, int] = {0: 0}
+    exts: dict[int, list[int]] = {}
+    front = [0]
+    full_m = (1 << m) - 1
+    while front:
+        nf: list[int] = []
+        for c in front:
+            if c == full_m:
+                exts[c] = []
+                continue
+            rk_c = csets[c]
+            if rk_c == dim - 1:
+                if full_m not in csets:
+                    csets[full_m] = dim
+                    memo_m[full_m] = (full_m, dim)
+                    nf.append(full_m)
+                exts[c] = [full_m]
+                continue
+            b_c = memo_b[c]
+            ex: set[int] = set()
+            for i in range(m):
+                if not ((c >> i) & 1):
+                    mk = c | (1 << i)
+                    if mk in memo_m:
+                        nc, nrk = memo_m[mk]
+                    else:
+                        b2, _ = _int_basis_add(b_c, vecs[i], dim)
+                        nc, nrk = _close_int_basis(mk, b2, vecs, dvecs, dim, memo_m, memo_b)
+                    ex.add(nc)
+                    if nc not in csets:
+                        csets[nc] = nrk
+                        nf.append(nc)
+            exts[c] = sorted(ex)
+        front = nf
+
+    h = {c: min(cap, 4 * rk - sum(1 for pm in pm_list if (c & pm) == pm)) for c, rk in csets.items()}
+    mono_violations = 0
+    submod_violations = 0
+    for c, elist in exts.items():
+        hc = h[c]
+        for ca in elist:
+            if h[ca] < hc:
+                mono_violations += 1
+        for ia, ca in enumerate(elist):
+            hca = h[ca]
+            for cb in elist[ia + 1 :]:
+                h_inter = h[ca & cb]
+                if hca + h[cb] >= cap + h_inter:
+                    continue
+                u_raw = ca | cb
+                if u_raw in memo_m:
+                    cab, _ = memo_m[u_raw]
+                else:
+                    b_u = memo_b[ca]
+                    diff_bits = cb & ~ca
+                    for j in range(m):
+                        if (diff_bits >> j) & 1:
+                            b_u, _ = _int_basis_add(b_u, vecs[j], dim)
+                    cab, _ = _close_int_basis(u_raw, b_u, vecs, dvecs, dim, memo_m, memo_b)
+                if hca + h[cb] < h[cab] + h_inter:
+                    submod_violations += 1
+
+    def cl_mask(mk: int) -> int:
+        if mk in memo_m:
+            return memo_m[mk][0]
+        b_u: list[tuple[int, list[int]]] = []
+        for j in range(m):
+            if (mk >> j) & 1:
+                b_u, _ = _int_basis_add(b_u, vecs[j], dim)
+        return _close_int_basis(mk, b_u, vecs, dvecs, dim, memo_m, memo_b)[0]
+
+    copies_exact = all(
+        h[cl_mask(o_m | up_m)] + h[cl_mask(g_m)] == h[cl_mask(o_m)] + h[cl_mask(up_m)]
+        for o_m, g_m, up_m in copy_triples
+    )
+    rhs_vals = [h[cl_mask(1 << idx)] for idx in range(4)]
+    z0_val = h[cl_mask(_bmask([0, 1]))]
+    ratio = Fraction(z0_val, rhs_vals[0])
+    valid_7_4 = all(
+        (
+            mono_violations == 0,
+            submod_violations == 0,
+            copies_exact,
+            rhs_vals == [4, 4, 4, 4],
+            z0_val == 7,
+        )
+    )
+    return {
+        "closed_set_count": len(csets),
+        "cap": cap,
+        "mono_violations": mono_violations,
+        "submod_violations": submod_violations,
+        "copies_exact": copies_exact,
+        "primal_lower_bound": format_fraction(ratio),
+        "valid_7_4_polymatroid": valid_7_4,
+        "h_map": h,
+    }
+
+
+def _probe_open_seam_4slope_2page() -> dict[str, Any]:
+    """Live pure-Z/Q 2-page rank-3 stacking probe on the 4-slope 7/4 page P0 across 8 canonical glues."""
+    atoms0, dp0, copies0, _eq0, _z0, _rhs0, _duals0 = _build_katz_tao_7_4_spec()
+    vecs0 = [list(v) for _, v in atoms0]
+    dvecs0 = [(list(dv), xi, yi) for dv, xi, yi in dp0]
+    m0 = len(atoms0)
+
+    p0_res = verify_primal_7_4_polymatroid(vecs0, dvecs0, 4, 12, [(o_m, g_m, up_m) for o_m, _, g_m, up_m in copies0])
+    h0_map = p0_res["h_map"]
+    p0_full = (1 << m0) - 1
+
+    canonical_glues = (
+        ("G1_2pair_z0z1", 127),
+        ("G2_2pair_z0z2", 911),
+        ("G3_1pair_z1_y2", 369),
+        ("G4_1pair_z1_t2", 625),
+        ("G5_syz4_y0s1y2s3", 1314),
+        ("G6_syz4_t0t1y2s3", 1352),
+        ("G7_syz4_t0s1t2s3", 1576),
+        ("G8_ind3_s0s1s3", 1060),
+    )
+
+    def remap(mk: int, ids: list[int]) -> int:
+        out = 0
+        for i in range(m0):
+            if (mk >> i) & 1:
+                out |= 1 << ids[i]
+        return out
+
+    glue_receipts: list[dict[str, Any]] = []
+    for name, gm in canonical_glues:
+        basis_g: list[int] = []
+        b_cur: list[tuple[int, list[int]]] = []
+        for i in range(m0):
+            if (gm >> i) & 1:
+                b_new, added = _int_basis_add(b_cur, vecs0[i], 4)
+                if added:
+                    basis_g.append(i)
+                    b_cur = b_new
+        comp = next(i for i in range(m0) if _int_basis_add(b_cur, vecs0[i], 4)[1])
+        bt = [[Fraction(vecs0[b][r], 1) for b in basis_g + [comp]] for r in range(4)]
+        c_coords = {i: solve_linear_fraction(bt, [Fraction(x, 1) for x in vecs0[i]]) for i in range(m0)}
+        den_lcm = 1
+        for cs in c_coords.values():
+            for x in cs:
+                den_lcm = math.lcm(den_lcm, x.denominator)
+        p0_vecs = [tuple(x * den_lcm for x in vecs0[i]) + (0,) for i in range(m0)]
+        p1_vecs: list[tuple[int, ...]] = []
+        for i in range(m0):
+            cs = c_coords[i]
+            gp = [sum((cs[k] * vecs0[basis_g[k]][r] for k in range(3)), Fraction(0, 1)) * den_lcm for r in range(4)]
+            p1_vecs.append(tuple(int(x.numerator) for x in gp) + (int((cs[3] * den_lcm).numerator),))
+        v_to_id: dict[tuple[int, ...], int] = {}
+        vecs2: list[list[int]] = []
+        p0_ids: list[int] = []
+        p1_ids: list[int] = []
+        for v in p0_vecs:
+            v_to_id[v] = len(vecs2)
+            p0_ids.append(len(vecs2))
+            vecs2.append(list(v))
+        for v in p1_vecs:
+            if v in v_to_id:
+                p1_ids.append(v_to_id[v])
+            else:
+                v_to_id[v] = len(vecs2)
+                p1_ids.append(len(vecs2))
+                vecs2.append(list(v))
+        dvecs2: list[tuple[list[int], int, int]] = []
+        seen_dp: set[tuple[tuple[int, ...], int, int]] = set()
+        for dv, xi, yi in dp0:
+            dv0 = tuple(x * den_lcm for x in dv) + (0,)
+            k0 = (dv0, p0_ids[xi], p0_ids[yi])
+            if k0 not in seen_dp:
+                seen_dp.add(k0)
+                dvecs2.append((list(dv0), p0_ids[xi], p0_ids[yi]))
+            cs = solve_linear_fraction(bt, [Fraction(x, 1) for x in dv])
+            gp = [sum((cs[k] * vecs0[basis_g[k]][r] for k in range(3)), Fraction(0, 1)) * den_lcm for r in range(4)]
+            dv1 = tuple(int(x.numerator) for x in gp) + (int((cs[3] * den_lcm).numerator),)
+            k1 = (dv1, p1_ids[xi], p1_ids[yi])
+            if k1 not in seen_dp:
+                seen_dp.add(k1)
+                dvecs2.append((list(dv1), p1_ids[xi], p1_ids[yi]))
+
+        def rk5(idxs: list[int]) -> int:
+            b_tmp: list[tuple[int, list[int]]] = []
+            for idx_v in idxs:
+                b_tmp, _ = _int_basis_add(b_tmp, vecs2[idx_v], 5)
+            return len(b_tmp)
+
+        rk_p0 = rk5(p0_ids)
+        rk_p1 = rk5(p1_ids)
+        rk_g = rk5([i for i in range(m0) if (gm >> i) & 1])
+        rk_u = rk5(list(range(len(vecs2))))
+        mod_ok = (rk_u + rk_g == rk_p0 + rk_p1)
+        n_dp_g = sum(1 for _, xi, yi in dvecs2 if (gm & _bmask([xi, yi])) == _bmask([xi, yi]))
+        cap = 12 + n_dp_g
+
+        if n_dp_g == 0:
+            # Exact linear projection polymatroid h(A) = h0(pi(A)):
+            # Verify h0(G) == 12 == h0(P0) and pi(v) = v[:4] + (v[4]/den_lcm)*comp maps P1 -> P0 exactly.
+            comp_v = vecs0[comp]
+            proj_ok = all(
+                tuple(p1_vecs[i][r] + p1_vecs[i][4] * comp_v[r] for r in range(4)) == p0_vecs[i][:4]
+                for i in range(m0)
+            )
+            tight_ok = all((mod_ok, p0_res["valid_7_4_polymatroid"], h0_map[gm] == 12, h0_map[p0_full] == 12, proj_ok))
+            glue_receipts.append(
+                {
+                    "glue_name": name,
+                    "glue_mask": gm,
+                    "atoms_2page": len(vecs2),
+                    "rank_modular_5d": mod_ok,
+                    "proof_method": "linear_projection_h0",
+                    "cap": cap,
+                    "primal_lower_bound": "7/4",
+                    "tight_at_7_4": tight_ok,
+                }
+            )
+        else:
+            p0_m = _bmask(p0_ids)
+            p1_m = _bmask(p1_ids)
+            c_triples = [(remap(om, p0_ids), remap(g, p0_ids), remap(up, p0_ids)) for om, _, g, up in copies0]
+            c_triples += [(remap(om, p1_ids), remap(g, p1_ids), remap(up, p1_ids)) for om, _, g, up in copies0]
+            c_triples.append((p0_m, gm, p1_m))
+            res2 = verify_primal_7_4_polymatroid(vecs2, dvecs2, 5, cap, c_triples)
+            tight_ok = all((mod_ok, res2["valid_7_4_polymatroid"]))
+            glue_receipts.append(
+                {
+                    "glue_name": name,
+                    "glue_mask": gm,
+                    "atoms_2page": len(vecs2),
+                    "closed_sets_verified": res2["closed_set_count"],
+                    "rank_modular_5d": mod_ok,
+                    "proof_method": "full_5d_polymatroid",
+                    "cap": cap,
+                    "primal_lower_bound": res2["primal_lower_bound"],
+                    "tight_at_7_4": tight_ok,
+                }
+            )
+
+    all_tight = all(r["tight_at_7_4"] for r in glue_receipts)
+    return {
+        "three_slope_published_records_N0": {"farnamfar_5page_std": "152/83", "farnamfar_18page_std": "2762/1509"},
+        "p0_primal_closed_sets_verified": p0_res["closed_set_count"],
+        "p0_primal_lower_bound": p0_res["primal_lower_bound"],
+        "four_slope_2page_rank3_glues_probed": len(glue_receipts),
+        "four_slope_2page_best_achieved": "7/4",
+        "all_glues_tight_at_7_4": all_tight,
+        "beats_7_4_in_2page_rank3_cone": not all_tight,
+        "per_glue_receipts": glue_receipts,
+        "honest_novelty_grade": "N1",
+    }
+
+
 def verify_pillar1_katz_tao_entropy() -> dict[str, Any]:
     """Certify Pillar 1: 11/6 (over Z), 7/4 (over Z[1/2]), trivial 2 (with mono),
     ring-closure separation, PGL_2(Q) cross-ratio invariance, Tao rational complexity,
-    and honest 2-page stacked open-seam probe report."""
+    and live pure-Z/Q 2-page rank-3 primal-polymatroid tightness proof across 8 glues."""
     # 1a. Classical Katz-Tao 11/6 over Z & 7/4 over Z[1/2]
     cert_11_6 = verify_shannon_certificate(*_build_katz_tao_11_6_spec(), ring="Z")
     cert_7_4 = verify_shannon_certificate(*_build_katz_tao_7_4_spec(), ring="Z[1/2]")
@@ -585,9 +1170,9 @@ def verify_pillar1_katz_tao_entropy() -> dict[str, Any]:
         for s in TAO_SLOPES
     ]
 
-    # 1f. Honest open-seam stacked-page probe summary
-    # Verify exact algebraic 2-page rank-3 stacking lift of 7/4 page P0 over glue [(0,'t'),(1,'s'),(3,'t')]
-    # (confirming valid 5D coordinate extension & honest N1 boundary: 8 tested 2-page rank-3 glues remain at 7/4)
+    # 1f. Live pure-Z/Q open-seam 4-slope 2-page rank-3 stacking tightness probe
+    probe_2page = _probe_open_seam_4slope_2page()
+
     all_verified = all(
         (
             cert_11_6["exponent"] == "11/6",
@@ -601,6 +1186,8 @@ def verify_pillar1_katz_tao_entropy() -> dict[str, Any]:
             cr_m1 == Fraction(-1, 1),
             mobius_ok,
             [r["D_rational_complexity"] for r in complexity_table] == [0, 1, 2, 1, 2, 3, 3, 4],
+            probe_2page["all_glues_tight_at_7_4"],
+            probe_2page["four_slope_2page_rank3_glues_probed"] == 8,
         )
     )
 
@@ -622,13 +1209,7 @@ def verify_pillar1_katz_tao_entropy() -> dict[str, Any]:
             "all_invariant": mobius_ok,
         },
         "tao_rational_complexity": complexity_table,
-        "open_seam_probe_honest_status": {
-            "three_slope_published_records_N0": {"farnamfar_5page_std": "152/83", "farnamfar_18page_std": "2762/1509"},
-            "four_slope_2page_rank3_glues_probed": 8,
-            "four_slope_2page_best_achieved": "7/4",
-            "beats_7_4_in_2page_rank3_cone": False,
-            "honest_novelty_grade": "N1",
-        },
+        "open_seam_probe_honest_status": probe_2page,
     }
 
 
@@ -974,11 +1555,22 @@ def verify_pillar3_syracuse_and_gilbreath() -> dict[str, Any]:
         acc17 += aj
     neg17_exact = all((cur17 == -17, len(set(orb17)) == 7, Fraction(c17, (1 << sum(a17)) - 3**7) == Fraction(-17, 1)))
 
-    # 3c. Fine-scale 3-adic Syracuse Markov matrices mod 9 & mod 27
+    # 3c. Fine-scale 3-adic Syracuse Markov matrices mod 9 & mod 27 + live 2-adic Haar drift
     mk9 = syracuse_3adic_markov(2)
     mk27 = syracuse_3adic_markov(3)
-    # Exact geometric contraction: E[v_2] = 2 => geometric step ratio 3 / 2^2 = 3/4 < 1
-    geom_step_ratio = Fraction(3, 4)
+    # Live exact pure-Q 2-adic Haar valuation expectation over odd residues mod 2^8
+    m_haar = 8
+    odd_count = 1 << (m_haar - 1)
+    ev2_trunc = sum(
+        (Fraction(min(((3 * x + 1) & -(3 * x + 1)).bit_length() - 1, m_haar), 1) for x in range(1, 1 << m_haar, 2)),
+        Fraction(0, 1),
+    ) / odd_count
+    ev2_trunc_formula = Fraction(2, 1) - Fraction(1, 1 << (m_haar - 1))
+    half = Fraction(1, 2)
+    s_telescoping = sum((Fraction(k, 1 << k) for k in range(1, m_haar + 1)), Fraction(0, 1))
+    telescoping_ok = ((Fraction(1, 1) - half) ** 2) * s_telescoping == half - Fraction(m_haar + 2, 1 << (m_haar + 2))
+    ev2_haar = half / ((Fraction(1, 1) - half) ** 2)
+    geom_step_ratio = Fraction(3, 1) / (Fraction(2, 1) ** ev2_haar.numerator)
 
     # 3d. Gilbreath on first 500 primes + Chase-Hunter-Tao failure witnesses
     primes_500: list[int] = []
@@ -1004,6 +1596,10 @@ def verify_pillar3_syracuse_and_gilbreath() -> dict[str, Any]:
             mk9["stationary_residual_zero"],
             mk27["row_stochastic_exact"],
             mk27["stationary_residual_zero"],
+            ev2_trunc == ev2_trunc_formula,
+            telescoping_ok,
+            ev2_haar == Fraction(2, 1),
+            geom_step_ratio == Fraction(3, 4),
             geom_step_ratio < 1,
             primes_500[-1] == 3571,
             gilbreath_500_all_ones,
@@ -1022,6 +1618,16 @@ def verify_pillar3_syracuse_and_gilbreath() -> dict[str, Any]:
         "negative_17_cycle": {"orbit": orb17, "valuations": a17, "rational_formula_exact": neg17_exact},
         "syracuse_3adic_mod9": mk9,
         "syracuse_3adic_mod27": mk27,
+        "syracuse_2adic_haar_drift": {
+            "precision_bits_m": m_haar,
+            "odd_residues_checked": odd_count,
+            "truncated_ev2_mod256": format_fraction(ev2_trunc),
+            "truncated_formula_matches": ev2_trunc == ev2_trunc_formula,
+            "telescoping_identity_exact": telescoping_ok,
+            "asymptotic_haar_ev2": format_fraction(ev2_haar),
+            "asymptotic_haar_geometric_drift": format_fraction(geom_step_ratio),
+            "strictly_contractive": geom_step_ratio < 1,
+        },
         "geometric_contraction_ratio": format_fraction(geom_step_ratio),
         "logarithmic_density_note": "N0: Tao (1909.03562) proves almost all orbits attain bounded values in logarithmic density; full Collatz remains open.",
         "gilbreath_first_500_primes": {
@@ -1041,10 +1647,10 @@ def verify_pillar3_syracuse_and_gilbreath() -> dict[str, Any]:
 # ============================================================================
 
 def satisfies_cot_diameter_bound(k_len: int, diameter: int) -> bool:
-    """Exact integer-square elimination of Carter-O'Bryant-Tao diam + 1 >= k^2 - (189/100) k^{3/2}."""
+    """Exact integer-square elimination of Carter-O'Bryant-Tao diam >= k^2 - (189/100) k^{3/2}."""
     k_len = require_exact_int(k_len, "k_len", lo=1)
     diameter = require_exact_int(diameter, "diameter", lo=0)
-    gap = k_len * k_len - (diameter + 1)
+    gap = k_len * k_len - diameter
     return gap <= 0 or (10_000 * gap * gap <= 189 * 189 * (k_len**3))
 
 
@@ -1097,10 +1703,14 @@ def construct_singer_sidon(q: int) -> dict[str, Any]:
     }
 
 
+def _validate_f2_4_vals(vals: Any) -> list[int]:
+    require_ok(type(vals) is list and len(vals) == 16, "INVALID_WHT_LEN", "vals must be list of length 16")
+    return [require_exact_int(x, "wht_entry", lo=-1, hi=1) for x in vals]
+
+
 def wht_f2_4(vals: list[int]) -> list[int]:
     """Exact integer Walsh-Hadamard transform on F_2^4 (length 16)."""
-    require_ok(type(vals) is list and len(vals) == 16, "INVALID_WHT_LEN", "vals must be list of length 16")
-    a = [require_exact_int(x, "wht_entry", lo=-1, hi=1) for x in vals]
+    a = _validate_f2_4_vals(vals)
     h = 1
     while h < 16:
         for i in range(0, 16, h * 2):
@@ -1118,17 +1728,19 @@ def gowers_u2_pow4_f2_4(vals: list[int]) -> Fraction:
 
 
 def gowers_u3_pow8_f2_4(vals: list[int]) -> Fraction:
+    clean = _validate_f2_4_vals(vals)
     tot = Fraction(0, 1)
     for h1 in range(16):
-        df = [vals[x] * vals[x ^ h1] for x in range(16)]
+        df = [clean[x] * clean[x ^ h1] for x in range(16)]
         tot += gowers_u2_pow4_f2_4(df)
     return tot / 16
 
 
 def gowers_u4_pow16_f2_4(vals: list[int]) -> Fraction:
+    clean = _validate_f2_4_vals(vals)
     tot = Fraction(0, 1)
     for h1 in range(16):
-        df1 = [vals[x] * vals[x ^ h1] for x in range(16)]
+        df1 = [clean[x] * clean[x ^ h1] for x in range(16)]
         for h2 in range(16):
             df2 = [df1[x] * df1[x ^ h2] for x in range(16)]
             tot += gowers_u2_pow4_f2_4(df2)
