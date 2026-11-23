@@ -434,3 +434,28 @@ are **identically invariant** under BOTH unknown nuisance parameters $(r, c)$. I
 - **Universal 2-Step $\Phi_\ell$-Attractor Funnel Theorem (Live-Verified for $\ell \in \{3, 5, 7\}$, honest `N0`/`N1`):**
   - For every odd prime $\ell$, in the pure-$\Phi_\ell$ web $p \to \operatorname{rad}(\Phi_\ell(p))$: (a) $p = \ell$ is at distance $0$; (b) every $p \equiv 1 \pmod \ell$ has exact $v_\ell(\Phi_\ell(p)) = 1$ (direct edge $p \to \ell$, distance $1$); (c) every other prime $p$ satisfies $\ell \nmid \Phi_\ell(p)$ with all prime factors $r \equiv 1 \pmod \ell$, yielding 2-step path $p \to r \to \ell$.
   - **Corollary:** Even $\Phi_3$-smooth primes (smallest: `67 -> 3·7^2·31`, `79 -> 3·7^2·43`, `137 -> 7·37·73`; `138` below `5,000`) immediately funnel back into node `3`. A finite nonempty $\Phi_\ell$-closed prime web exists **iff** the forward $\Phi_\ell$-cascade of the single prime $\{\ell\}$ is finite (`3 -> 13 -> {3, 61} -> {3, 13, 97} -> {3, 3169} -> {3, 3348577} -> ...`).
+
+
+---
+
+## Portal 22 — `arXiv:2611.24778v1` (Balestriero, LeCun, Varaku, Nov 2026): *Counterfactual World Models* — Gauge-Stabilizer Anisotropy & Exact 2-Step Rational Signed-Area Identification Breaking Theorem 3.6's $O(h^4)$ Minimax Wall (`Track S26`)
+*(Added 2026-11-23 UTC — Full-text HTML read & live exact $\mathbb{Q}$ verification `144/144` passed with `0` residual; Rule-8 `aletheia-corpus` sync queued for next open slot)*
+
+- **Source Portal:** `arXiv:2611.24778v1` (*Counterfactual World Models: JEPAs That Reason About "What If"*, Nov 18 2026). Full-text audit confirmed **`0` hits** in the paper for `anisotrop`, `Lie bracket`, `holonomy`, `two-step`, or `multi-step`.
+- **Exact Operator Translation (Aletheia Law 5 — Zero Metaphor):**
+  - Paper's Theorem 2.2 / H.1 *factual gauge nonidentification* ($\widetilde{T}_{s,a} = T_{s,a}\circ G_{s,a}$) IS literally **gauge holonomy** (`⦷`).
+  - Paper's Theorem 3.6 minimax hard pair (Appendix E.5, Eq. 56: $\dot{q}=a$, $\dot{x}=(I_2 + 2\theta C q J)\varepsilon$, $\theta\in\{-1,+1\}$, $J = \begin{pmatrix}0&-1\\1&0\end{pmatrix}$) has exact Lie bracket $[X_a, X_\varepsilon] = 2\theta C J\varepsilon$ (chiral $SO(2)$ twist!), giving residual-reuse MSE $= 4C^2 h^4$ vs. minimax lower bound $\frac{4C^2 h^4}{1 + C^2 h^2}$ from **unpaired 1-step factual laws with isotropic $\varepsilon$**.
+- **Three Exact Pure-$\mathbb{Q}$ Wall-Breaking Theorems (Live-Verified, `0` Residual — Honest Candidate `N1`/`N2` Pending Clean-Room & Prior-Art Check):**
+  1. **Gauge-Stabilizer Anisotropy Theorem (Unpaired 1-Step Factual Data Only!):**
+     Whenever $\operatorname{Cov}(\varepsilon) = \operatorname{diag}(\sigma_1^2, \sigma_2^2)$ has **any** anisotropy ($\sigma_1 \ne \sigma_2$, breaking the $SO(2)$ stabilizer of $\nu$ down to $\{\pm I_2\}$), the unpaired 1-step factual off-diagonal covariance satisfies identically:
+     $$\Sigma_{12}(q_0, a) \equiv h^2 \theta C (2q_0 + ah)(\sigma_1^2 - \sigma_2^2),$$
+     uniquely identifying $\theta C$ from 1-step factual marginals alone and collapsing counterfactual MSE on Eq. (56) from $4C^2 h^4$ to **exact `0`**.
+  2. **1-Line Exact Rational 2-Step Signed-Area Identification Theorem (100% Isotropic $\varepsilon$ — Using Section 3.1's Own History $H_t$!):**
+     Even when $\varepsilon$ is 100% rotation-invariant isotropic ($\operatorname{Stab}(\nu) = SO(2)$), a **single 2-step factual rollout** $(q_0=0, a_0) \to \Delta x_1 \to (q_1, a_1) \to \Delta x_2$ under held disturbance $\varepsilon$ satisfies TWO exact $\mathbb{Q}$ identities:
+     $$\det[\Delta x_1, \Delta x_2] \equiv \theta C h^3 (a_0 + a_1) \|\varepsilon\|^2, \qquad \|\Delta x_2\|^2 - \|\Delta x_1\|^2 \equiv C^2 h^4 (a_0 + a_1)(3a_0 + a_1)\|\varepsilon\|^2.$$
+     Dividing cancels $h^4$, $(a_0+a_1)$, $(3a_0+a_1)$, and the unknown random $\|\varepsilon\|^2$ identically, yielding a **zero-square-root, exact rational closed form** (live-verified `144/144` over `fractions.Fraction`, `0` residual!):
+     $$\mathbf{\theta\, C \;\equiv\; \frac{\|\Delta x_2\|^2 - \|\Delta x_1\|^2}{h\,(3a_0 + a_1)\,\det[\Delta x_1, \Delta x_2]}} \qquad (a_0 + a_1 \ne 0,\; 3a_0 + a_1 \ne 0,\; \varepsilon \ne 0),$$
+     recovering $\theta C$, exact hidden disturbance $\varepsilon = (I_2 + \theta C a_0 h J)^{-1}(\Delta x_1 / h)$, and **exact `0`-error counterfactual $Y_{\mathrm{cf}}(a')$** from ONE 2-step trajectory!
+  3. **Multiplicative-Channel Steelman (`Appendix E.4` $\dot{s} = a\varepsilon$):**
+     Where additive residual reuse fails at $O(h^2)$ MSE, multiplicative ratio reuse $\hat{s}_h(a') = s_0 + \frac{a'}{a}(s_h - s_0)$ is exact (`0` error for $a \ne 0$), and for mixed additive+multiplicative channels $\dot{s} = v(s,a) + \varepsilon_{\mathrm{add}} + a\varepsilon_{\mathrm{mult}}$, any 2-step rollout with $a_0 \ne a_1$ uniquely solves the $2\times 2$ system for both disturbances simultaneously.
+- **Next Action (`Track S26`):** Formalize as pure-$\mathbb{Z}/\mathbb{Q}$ oracle + audit + R5 suite + full-text causal-inference prior-art audit (`CS-13` across econometric DiD / control theory / Pearl SCM / Lie-group system ID) before assigning final `N1` vs `N2` grade.
