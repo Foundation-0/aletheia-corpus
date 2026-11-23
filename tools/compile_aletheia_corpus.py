@@ -31,6 +31,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from typing import Any
 
 SCHEMA_VERSION = "aletheia.corpus_manifest.v1"
@@ -99,6 +100,24 @@ PRIVATE_ISOLATION_REMOTE_TOKENS: tuple[str, ...] = (
 )
 
 EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (".pyc", ".pyo", ".o", ".so", ".a")
+EXCLUDED_SECRET_FILENAMES: frozenset[str] = frozenset({
+    "axiv.txt",
+    ".env",
+    ".env.local",
+    ".env.production",
+    ".env.development",
+    ".env.test",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+})
+EXCLUDED_SECRET_SUFFIXES: tuple[str, ...] = (
+    ".key",
+    ".secret",
+    ".pem",
+    ".p12",
+    ".pfx",
+)
 TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
@@ -183,6 +202,20 @@ def is_private_isolated_segment(name: str) -> bool:
 def is_private_isolated_remote(remote_url: str) -> bool:
     low = remote_url.lower()
     return any(tok in low for tok in PRIVATE_ISOLATION_REMOTE_TOKENS)
+
+
+def is_excluded_secret_filename(name: str) -> bool:
+    """Return True if `name` is a credential/key filename that must NEVER be read or archived."""
+    low = name.lower()
+    if low in EXCLUDED_SECRET_FILENAMES:
+        return True
+    if low.startswith(".env."):
+        return True
+    if low.startswith("axiv") and low.endswith(".txt"):
+        return True
+    if low.endswith(EXCLUDED_SECRET_SUFFIXES):
+        return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -783,6 +816,9 @@ class CorpusBuilder:
             dirs[:] = kept_dirs
 
             for fn in sorted(files):
+                if is_excluded_secret_filename(fn):
+                    self._note_excluded("file:secret-filename")
+                    continue
                 if is_private_isolated_segment(fn):
                     self._note_excluded("file:private-isolation")
                     continue
@@ -821,15 +857,18 @@ class CorpusBuilder:
                     continue
                 self._copy_filtered_tree(entry, f"expedition/{name}", "expedition")
             else:
+                if is_excluded_secret_filename(name):
+                    self._note_excluded("top_file:secret-filename")
+                    continue
+                if is_private_isolated_segment(name):
+                    self._note_excluded("top_file:private-isolation")
+                    continue
                 st = entry.lstat()
                 if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
                     self._note_excluded("top_file:non_regular_or_symlink")
                     continue
                 if name.endswith(EXCLUDED_FILE_SUFFIXES):
                     self._note_excluded(f"ext:{entry.suffix}")
-                    continue
-                if is_private_isolated_segment(name):
-                    self._note_excluded("top_file:private-isolation")
                     continue
                 raw = entry.read_bytes()
                 if is_elf_bytes(raw):
@@ -1069,7 +1108,9 @@ class CorpusBuilder:
                 )
             for fn in files:
                 require_ok(
-                    not fn.endswith(EXCLUDED_FILE_SUFFIXES) and not is_private_isolated_segment(fn),
+                    not fn.endswith(EXCLUDED_FILE_SUFFIXES)
+                    and not is_private_isolated_segment(fn)
+                    and not is_excluded_secret_filename(fn),
                     "POST_VERIFY_FORBIDDEN_FILE",
                     f"forbidden file present: {(rp / fn).relative_to(self.corpus_root)}",
                 )
@@ -1159,6 +1200,7 @@ class CorpusBuilder:
             "sync-s20-s22a": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S22a + Living Docs)",
             "sync-s20-s22b": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S22b + Portals 16-21 + Living Docs)",
             "sync-s20-s23a": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S23a + Portals 16-22 + Living Docs)",
+            "sync-s20-s26": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S23a + S26 + Publications + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1188,7 +1230,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s23a`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `cartography/`), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/` & private-org files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s23a`, `track-s26`), publications, `tools/alphaxiv_mcp.py`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `cartography/`), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, private-org files, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
@@ -1256,6 +1298,8 @@ class CorpusBuilder:
             "sharded_sources": self.sharded_sources,
             "excluded_top_expedition_dirs": sorted(EXCLUDED_TOP_EXPEDITION_DIRS),
             "private_isolation_path_tokens": list(PRIVATE_ISOLATION_PATH_TOKENS),
+            "excluded_secret_filenames": sorted(EXCLUDED_SECRET_FILENAMES),
+            "excluded_secret_suffixes": list(EXCLUDED_SECRET_SUFFIXES),
             "excluded_counts": dict(sorted(self.excluded_counts.items())),
             "section_summary": {k: section_stats.get(k, {"files": 0, "bytes": 0}) for k in MANAGED_TOP_DIRS},
             "total_files_in_manifest": len(manifest_files),
@@ -1346,7 +1390,9 @@ def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
             st = fp.lstat()
             require_ok(stat.S_ISREG(st.st_mode), "NON_REGULAR_FILE", f"non-regular file {fp.relative_to(root)}")
             require_ok(
-                not fn.endswith(EXCLUDED_FILE_SUFFIXES) and not is_private_isolated_segment(fn),
+                not fn.endswith(EXCLUDED_FILE_SUFFIXES)
+                and not is_private_isolated_segment(fn)
+                and not is_excluded_secret_filename(fn),
                 "FORBIDDEN_FILE_SUFFIX",
                 f"forbidden file {fp.relative_to(root)}",
             )
@@ -1490,6 +1536,85 @@ def run_self_test() -> dict[str, Any]:
         "SELF_TEST_PRIVACY_REMOTE_FP",
         "blocked public siliquant remote",
     )
+
+    # Credential / secret-filename exclusion test (unit + end-to-end tree/top-level skip)
+    for blocked_secret in (
+        "axiv.txt",
+        "AXIV.TXT",
+        "axiv_prod.txt",
+        ".env",
+        ".env.local",
+        ".env.production",
+        ".env.staging",
+        "foo.key",
+        "service.secret",
+        "cert.pem",
+        "keystore.p12",
+        "bundle.pfx",
+    ):
+        require_ok(
+            is_excluded_secret_filename(blocked_secret),
+            "SELF_TEST_SECRET_FILE_MISS",
+            f"failed to block secret filename {blocked_secret!r}",
+        )
+    for allowed_name in ("alphaxiv_mcp.py", "EXPEDITION_LIVING_LEDGER.md", "paper.typ", "metadata.json"):
+        require_ok(
+            not is_excluded_secret_filename(allowed_name),
+            "SELF_TEST_SECRET_FILE_FP",
+            f"blocked benign filename {allowed_name!r}",
+        )
+
+    with tempfile.TemporaryDirectory(prefix="aletheia-corpus-selftest-") as td:
+        td_path = Path(td)
+        src_exp = td_path / "exp"
+        dst_corp = td_path / "corp"
+        pub_dir = src_exp / "publish"
+        plug_dir = td_path / "plugin"
+        (src_exp / "tools").mkdir(parents=True)
+        (pub_dir / "aletheia-v2").mkdir(parents=True)
+        (pub_dir / "aletheia-v21-proposals").mkdir(parents=True)
+        plug_dir.mkdir(parents=True)
+        dst_corp.mkdir(parents=True)
+
+        # Synthetic credential files (chmod 000 on axiv.txt proves it is skipped BEFORE read_bytes!)
+        axiv_p = src_exp / "axiv.txt"
+        axiv_p.write_text("placeholder_token_value\n", encoding="utf-8")
+        os.chmod(axiv_p, 0o000)
+        (src_exp / ".env").write_text("API_" + "KEY=placeholder_env\n", encoding="utf-8")
+        (src_exp / "tools" / "foo.key").write_text("placeholder_key_material\n", encoding="utf-8")
+        (src_exp / "tools" / ".env.local").write_text("SECRET_" + "KEY=placeholder_local\n", encoding="utf-8")
+        (src_exp / "tools" / "alphaxiv_mcp.py").write_text("# benign client\n", encoding="utf-8")
+        (src_exp / "EXPEDITION_LIVING_LEDGER.md").write_text("# ledger\n", encoding="utf-8")
+        try:
+            test_builder = CorpusBuilder(
+                corpus_root=dst_corp,
+                brain_root=td_path,
+                expedition_root=src_exp,
+                plugin_root=plug_dir,
+                agents=[],
+                include_torus=False,
+            )
+            test_builder._compile_expedition()
+            emitted_rels = {r.rel_path for r in test_builder.records}
+            require_ok(
+                "expedition/tools/alphaxiv_mcp.py" in emitted_rels
+                and "expedition/EXPEDITION_LIVING_LEDGER.md" in emitted_rels,
+                "SELF_TEST_BENIGN_NOT_EMITTED",
+                f"missing expected benign files: {sorted(emitted_rels)}",
+            )
+            for forbidden_rel in (
+                "expedition/axiv.txt",
+                "expedition/.env",
+                "expedition/tools/foo.key",
+                "expedition/tools/.env.local",
+            ):
+                require_ok(
+                    forbidden_rel not in emitted_rels and not (dst_corp / forbidden_rel).exists(),
+                    "SELF_TEST_SECRET_FILE_LEAKED",
+                    f"secret file leaked into corpus: {forbidden_rel}",
+                )
+        finally:
+            os.chmod(axiv_p, 0o600)
 
     return {
         "self_test": "PASS",

@@ -24,7 +24,7 @@
 1. Check `Foundation-0/aletheia-corpus` live PRs (`#1` `corpus/bulk-initial-import`, `#2` `outside/pulse-check-prereg`, etc.) and compare the corpus cutoff seq/tracks against `EXPEDITION_LIVING_LEDGER.md`.
 2. Trigger a staggered `@corpus-compiler` incremental update **immediately whenever a new finding, anomaly, obstruction, or candidate theorem is even suspected** (so raw reasoning traces and transcripts are saved immediately against crash/data loss), as well as at every closed track/wave:
    - Run `python3 -I -B tools/compile_aletheia_corpus.py` + `--verify-only` in 3 modes (`-I -B`, `-I -O -B`, `-I -B -W error`) + `sha256sum -c SHA256SUMS` + `SECRET_SCRUB_RECEIPT.json` (`0` live secrets remaining).
-   - **Strict Privacy & Merge Hygiene:** NEVER include unrelated private-org data (`aska-digital`, `aska-site`, `statos`, `eth0s`, or `private-publish/` such as `Moissanite-Labs/mlx`) in corpus pushes unless explicitly authorized; NEVER touch `outside/pulse-check/` (`PR #2`); verify `git merge-tree --write-tree RC=0` against `main` and all open PRs.
+   - **Strict Privacy & Merge Hygiene:** NEVER include unrelated private-org data (`aska-digital`, `aska-site`, `statos`, `eth0s`, or `private-publish/` such as `Moissanite-Labs/mlx`) or local secret/API-key files (`axiv.txt`, `.env*`, `*.key`, `*.secret`) in corpus pushes unless explicitly authorized; NEVER touch `outside/pulse-check/` (`PR #2`); verify `git merge-tree --write-tree RC=0` against `main` and all open PRs.
 
 ## Step 4 — Machine-Local Low-Memory Concurrency Guardrail (`5.7 GiB` Host — Local Only, Not in Global Plugin)
 - **MAX `3` active swarm workers** at any time (`1` verifier + `2` builders/researchers); all other workers stay parked (`waiting`, `0` RAM).
