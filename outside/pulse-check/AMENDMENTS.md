@@ -244,3 +244,13 @@ The builder changed its code after seeing the first result. The author ruled on 
 Step affected: step 6 and Part 4.
 No threshold, seed rule, split or net changes. The frozen text shifts the pooled series of the unit's yes or no values, which for F5 is the indicator that a post holds both terms. This entry replaces that shift for F5.
 Results that depend on this decoy or on the F7 sign exception carry the label: null or definition amended after freeze. If section 9.3 is read more widely, those results are post hoc and do not count.
+
+## Entry 25: 2026-11-23 12:51 UTC
+
+Clarification of the audit-table parsing rule of entry 21. Entry 21 says the first cell must begin with AUDIT- after removing asterisks, backtick marks and spaces. It does not say the same for the other two tests, so it does not cover them by its wording.
+The same skipping applies to the novelty cell test (starts with N0, N1 or N2) and the verdict cell test (starts with VERIFIED, FALSIFIED, PARTIAL or FRAGILE). Leading asterisks, backtick marks and spaces, in any number and order, are skipped before each test.
+The test is case-sensitive. Nothing inside the word is removed. The first-cell test of entry 21 keeps its wording. For the novelty and verdict tests this entry governs, including for a mark or space inside a word.
+This fixes a definition after Part 1 statistics exist. Results that depend on it carry the label: null or definition amended after freeze. If section 9.3 is read more widely, those results are post hoc and do not count.
+Decided at 2026-11-23 12:51 UTC. Known then: Part 1 statistics exist and no Part 2 to Part 5 statistic exists. The null runner's code already skipped this markup. The builder whose question prompted the ruling had seen the cell format of the real ledger, which is a structure and not an outcome. No ledger statistic was used.
+Step affected: the Part 2 run and the held-out program.
+No threshold, seed rule, split or net changes.
