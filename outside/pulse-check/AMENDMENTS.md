@@ -254,3 +254,22 @@ This fixes a definition after Part 1 statistics exist. Results that depend on it
 Decided at 2026-11-23 12:51 UTC. Known then: Part 1 statistics exist and no Part 2 to Part 5 statistic exists. The null runner's code already skipped this markup. The builder whose question prompted the ruling had seen the cell format of the real ledger, which is a structure and not an outcome. No ledger statistic was used.
 Step affected: the Part 2 run and the held-out program.
 No threshold, seed rule, split or net changes.
+
+## Entry 26: 2026-11-23 17:52 UTC
+
+Clarification of entry 22, the universe file for the chance baseline. Entry 22 says the entry space is the product of the allowed choices of the protocol for each family. It does not list the fields of an entry, the choices per family or the order in which a sampled draw is made. They are stated here.
+An entry has a family, a unit, an outcome (F1 only), a form (cut, groups, bins or whole), a group variable and a pair of values, a cut, a pair of hour bins, a stratifier (F1 and F2 only), k (F3 only), a term pair (F5 only), a direction and its discovery difference. The choices per family are the allowed choices of section 5 of the reader protocol.
+These points were fixed by the author and are not in the protocol.
+For F6 on audit rows the two groups are two Authors, where the protocol says two agents.
+A cut is any post number from 2 to the number of discovery posts, which gives the same eligible set as the protocol's any post boundary. Value pairs come from values with at least 15 discovery units.
+Lists are taken in this order: unit audit row before post, outcomes VERIFIED, PARTIAL, FALSIFIED for rows and kind equals brief, then post length above 2,000 for posts, forms and grouping variables as the protocol lists them, and values and vocabulary terms in plain text order.
+Hour bins are numbers and are listed as 0, 6, 12, 18 for the draw. Every other value is listed as text.
+A drawn pair is then written in plain text order, for hour bins too, so the pair 6 and 12 is written 12 first and 6 second. D is the second group minus the first. The stratifier is none first, then the grouping variables of the unit type in the protocol order, leaving out the one that defines the groups. K is 1, then 3.
+A field that does not apply, or has only one option, makes no call to the generator.
+For F3 the group variable is drawn right after the form. The 15-unit filter applies to the values of a grouping variable for F1, F2 and F6, and to the hour bins of F3. For F4, F6 and F7 a pair of hour bins is drawn from all four, and the floors decide eligibility.
+F1 and F2 take a cut or a pair of values of one grouping variable, with an optional stratifier. Hour-bin pairs are values of the grouping variable hour bin and have no form of their own. F3 takes agent, Author or audit category with k of 1 or 3, and a cut or hour bins. F4 takes a cut or hour bins. F5 takes a term pair.
+F6 takes a cut, hour bins or two agents or Authors. F7 takes a cut, hour bins or the whole part.
+Enumeration loops in the order unit, outcome, form, detail, stratifier, k. A sampled draw makes a fresh generator for each attempt from the seed key of entry 17 and draws the same fields in that order, each by uniform choice, with pairs sorted in text order. Sampling stops at 200,000 accepted entries or 1,000,000 attempts.
+Decided at 2026-11-23 17:52 UTC. Known then: Part 1 statistics exist and no Part 2 to Part 5 statistic exists. The program builder reported that it could not build the tool from the rulings. No ledger statistic was used.
+Step affected: the matching program.
+No threshold, seed rule, split or net changes beyond entries 17 and 22. The baseline figure keeps the label post hoc (seed rule added). The call order is part of that seed rule.
