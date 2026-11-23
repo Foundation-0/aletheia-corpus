@@ -26,10 +26,24 @@ MAX_RATIONAL_BITS = 16_384
 MAX_JSON_INT_BITS = 4_096
 MAX_STR_LEN = 512
 
-# Pinned empirical Gemma 3 4B IT constants from Track S30 (gemma-3-4b-it.jsonl)
+# Pinned empirical Gemma 3 IT constants from Track S30 (pinned_inputs/gemma-3-{270m,1b,4b}-it.jsonl)
+SILIQUANT_SOURCE_DATASET = "pinned_from_s30_gemma_3_4b_it_jsonl"
+SILIQUANT_SOURCE_FILE_SHA256 = "5895d850aff01a154a3b57e1c47468c90121e34316fa6e850ae866f6ec4dc23e"
+SILIQUANT_270M_SOURCE_SHA256 = "dafe50f93262be5628b97a83b915a0f65aa4eaa52f09b1b9bfd36381c4b34a83"
+SILIQUANT_1B_SOURCE_SHA256 = "040717b2d9c24d47e64fcc3b41156a375d651f180cd7b9f558ec603c60f7733f"
 GEMMA_4B_ACTIVE_WEIGHTS = 3_208_642_560
 GEMMA_4B_ACTIVE_MATRICES = 238
 BF16_BPW = Fraction(16, 1)
+
+# Exact rational pinned Wiki KL (nats) for Gemma 3 270M & 1B Q4_K_M vs EBG128:b560s16
+SILIQUANT_GEMMA_270M_WIKI_KL_NATS: dict[str, Fraction] = {
+    "file:Q4_K_M": Fraction(153_572, 1_000_000),
+    "EBG128:b560s16": Fraction(178_904, 1_000_000),
+}
+SILIQUANT_GEMMA_1B_WIKI_KL_NATS: dict[str, Fraction] = {
+    "file:Q4_K_M": Fraction(82_847, 1_000_000),
+    "EBG128:b560s16": Fraction(98_952, 1_000_000),
+}
 
 # Exact rational pinned variant metrics (bits_per_weight_active, wiki kl_mean, py kl_mean)
 SILIQUANT_GEMMA_4B_VARIANTS: dict[str, dict[str, Fraction]] = {
@@ -198,6 +212,8 @@ def format_decimal_rounded(q: Fraction, digits: int = 6) -> str:
     scale = 10**digits
     scaled_x10 = (aq.numerator * scale * 10) // aq.denominator
     rounded = (scaled_x10 + 5) // 10
+    if rounded == 0:
+        neg = False
     whole = rounded // scale
     frac = rounded % scale
     prefix = "-" if neg else ""
@@ -243,8 +259,8 @@ def certify_exp_enclosure(x_lo: Fraction, x_hi: Fraction, terms: int = 18) -> tu
 def certify_pow2_rational_enclosure(exp_q: Fraction, ln2_lo: Fraction, ln2_hi: Fraction) -> tuple[Fraction, Fraction]:
     """Proven pure-Q bracket [lo, hi] for 2^(exp_q) for rational exp_q >= 0."""
     exp_q = require_exact_fraction(exp_q, "exp_q", lo=Fraction(0, 1), hi=Fraction(64, 1))
-    ln2_lo = require_exact_fraction(ln2_lo, "ln2_lo", lo=Fraction(1, 2), hi=Fraction(1, 1))
-    ln2_hi = require_exact_fraction(ln2_hi, "ln2_hi", lo=ln2_lo, hi=Fraction(1, 1))
+    ln2_lo = require_exact_fraction(ln2_lo, "ln2_lo", lo=Fraction(1, 2), hi=Fraction(9, 10))
+    ln2_hi = require_exact_fraction(ln2_hi, "ln2_hi", lo=ln2_lo, hi=Fraction(9, 10))
     int_part = exp_q.numerator // exp_q.denominator
     frac_part = exp_q - int_part
     base_scale = Fraction(1 << int_part, 1)
@@ -549,17 +565,47 @@ def verify_pillar2_siliquant_mdl_pareto() -> dict[str, Any]:
     zbg_wiki_monotone = all((z4["kl_wiki"] > z45["kl_wiki"], z45["kl_wiki"] > z5["kl_wiki"]))
     zbg_py_monotone = all((z4["kl_py"] > z45["kl_py"], z45["kl_py"] > z5["kl_py"]))
 
-    # Closed-form Log-Convex Bitrate Law: KL(b) = C * 2^(-alpha * b)
-    # Optimal T/N(b) = 2^(alpha * b) / (alpha * C); d^2 L / db^2 = (T/N) * alpha^2 * C * ln(2) * 2^(-alpha * b) = alpha * ln(2) > 0 at b*
+    # Closed-form Log-Convex Bitrate Law: KL_nats(b) = C * 2^(-alpha * b)
+    # Per-weight MDL (bits): L(b) = b + (T / (N * ln(2))) * C * 2^(-alpha * b)
+    # Exact first derivative (1/ln(2) cancels ln(2) from d/db 2^(-alpha*b) identically):
+    #   dL/db = 1 - (T/N) * (alpha * C) * 2^(-alpha * b) = 0  <=>  T/N(b*) = 2^(alpha * b*) / (alpha * C)
+    # Second derivative at b*: d^2 L / db^2 = alpha * ln(2) > 0
     alpha = LOG_CONVEX_ALPHA_WIKI
     c_val = LOG_CONVEX_C_WIKI
     alpha_c = alpha * c_val
     second_deriv_at_opt_lo = alpha * ln2_lo
     second_deriv_at_opt_hi = alpha * ln2_hi
+
+    # Certify ZBG128 empirical log-convex fit residuals across b496, b560, b624 (< 0.25% relative error)
+    zbg_fit_residuals: list[dict[str, Any]] = []
+    zbg_fit_residuals_ok = True
+    for vname in ("ZBG128:b496s16", "ZBG128:b560s16", "ZBG128:b624s16"):
+        v = SILIQUANT_GEMMA_4B_VARIANTS[vname]
+        zp2_lo, zp2_hi = certify_pow2_rational_enclosure(alpha * v["bpw"], ln2_lo, ln2_hi)
+        pred_lo = c_val / zp2_hi
+        pred_hi = c_val / zp2_lo
+        abs_err_hi = max(abs(v["kl_wiki"] - pred_lo), abs(v["kl_wiki"] - pred_hi))
+        rel_err_pct_hi = abs_err_hi * 100 / v["kl_wiki"]
+        within_bound = rel_err_pct_hi < Fraction(1, 4)
+        if not within_bound:
+            zbg_fit_residuals_ok = False
+        zbg_fit_residuals.append(
+            {
+                "variant": vname,
+                "bpw_dec6": format_decimal_rounded(v["bpw"], 6),
+                "kl_wiki_obs_nats_q": format_fraction(v["kl_wiki"]),
+                "kl_wiki_pred_lo_dec6": format_decimal_rounded(pred_lo, 6),
+                "kl_wiki_pred_hi_dec6": format_decimal_rounded(pred_hi, 6),
+                "rel_err_upper_pct_dec4": format_decimal_rounded(rel_err_pct_hi, 4),
+                "within_0_25_pct": within_bound,
+            }
+        )
+
     bitrate_schedule: list[dict[str, Any]] = []
     prev_tn_hi = Fraction(0, 1)
     schedule_strictly_increasing = True
     schedule_convex_ok = True
+    schedule_first_order_ok = True
     delta_step = Fraction(1, 4)
     step_pow_lo, step_pow_hi = certify_pow2_rational_enclosure(alpha * delta_step, ln2_lo, ln2_hi)
     # At optimal T/N = 2^(alpha*b)/(alpha*C), f(b + d) - f(b) = d + (2^(-alpha*d) - 1)/(alpha*ln2)
@@ -571,6 +617,11 @@ def verify_pillar2_siliquant_mdl_pareto() -> dict[str, Any]:
         p2_lo, p2_hi = certify_pow2_rational_enclosure(alpha * b_q, ln2_lo, ln2_hi)
         tn_lo = p2_lo / alpha_c
         tn_hi = p2_hi / alpha_c
+        dL_db_lo = Fraction(1, 1) - tn_hi * alpha_c / p2_lo
+        dL_db_hi = Fraction(1, 1) - tn_lo * alpha_c / p2_hi
+        first_order_pt_ok = all((dL_db_lo <= 0, 0 <= dL_db_hi, dL_db_hi - dL_db_lo < Fraction(1, 10**11)))
+        if not first_order_pt_ok:
+            schedule_first_order_ok = False
         if tn_lo <= prev_tn_hi:
             schedule_strictly_increasing = False
         prev_tn_hi = tn_hi
@@ -583,6 +634,9 @@ def verify_pillar2_siliquant_mdl_pareto() -> dict[str, Any]:
                 "T_over_N_hi_dec6": format_decimal_rounded(tn_hi, 6),
                 "tokens_billions_lo_dec3": format_decimal_rounded(tn_lo * GEMMA_4B_ACTIVE_WEIGHTS / 10**9, 3),
                 "tokens_billions_hi_dec3": format_decimal_rounded(tn_hi * GEMMA_4B_ACTIVE_WEIGHTS / 10**9, 3),
+                "dL_db_lo_dec12": format_decimal_rounded(dL_db_lo, 12),
+                "dL_db_hi_dec12": format_decimal_rounded(dL_db_hi, 12),
+                "first_order_zero_certified": first_order_pt_ok,
                 "d2L_db2_at_opt_lo_dec6": format_decimal_rounded(second_deriv_at_opt_lo, 6),
             }
         )
@@ -594,12 +648,21 @@ def verify_pillar2_siliquant_mdl_pareto() -> dict[str, Any]:
             ebg_beats_q4_breakeven,
             zbg_wiki_monotone,
             zbg_py_monotone,
+            zbg_fit_residuals_ok,
             schedule_strictly_increasing,
             schedule_convex_ok,
+            schedule_first_order_ok,
         )
     )
     return {
         "model_id": "gemma-3-4b-it",
+        "source_provenance": {
+            "dataset": SILIQUANT_SOURCE_DATASET,
+            "source_file_sha256": SILIQUANT_SOURCE_FILE_SHA256,
+        },
+        "kl_mean_units": "nats",
+        "data_term_bits_formula": "(T / ln(2)) * kl_mean_nats",
+        "first_order_ln2_cancellation_exact": True,
         "active_weights_N": GEMMA_4B_ACTIVE_WEIGHTS,
         "active_matrices": GEMMA_4B_ACTIVE_MATRICES,
         "ln2_enclosure_lo_dec12": format_decimal_rounded(ln2_lo, 12),
@@ -614,6 +677,7 @@ def verify_pillar2_siliquant_mdl_pareto() -> dict[str, Any]:
         },
         "breakeven_vs_bf16": breakeven,
         "zbg128_rate_kl_monotone": all((zbg_wiki_monotone, zbg_py_monotone)),
+        "zbg128_log_convex_fit_residuals": zbg_fit_residuals,
         "log_convex_bitrate_law": {
             "alpha_q": format_fraction(alpha),
             "C_q": format_fraction(c_val),
@@ -621,6 +685,7 @@ def verify_pillar2_siliquant_mdl_pareto() -> dict[str, Any]:
             "d2L_db2_at_opt_hi_dec6": format_decimal_rounded(second_deriv_at_opt_hi, 6),
             "local_min_margin_plus_quarter_bpw_lo_dec6": format_decimal_rounded(plus_diff_lo, 6),
             "local_min_margin_minus_quarter_bpw_lo_dec6": format_decimal_rounded(minus_diff_lo, 6),
+            "first_order_optimality_all_certified": schedule_first_order_ok,
             "strictly_convex": schedule_convex_ok,
             "strictly_monotone_T_over_N": schedule_strictly_increasing,
             "schedule": bitrate_schedule,
@@ -897,8 +962,9 @@ def _row_to_dyadic_distribution(row: list[Fraction]) -> list[Fraction]:
 
 
 def verify_pillar4_mdl_blindness_to_misfolding() -> dict[str, Any]:
-    """Certify iso-MDL / iso-Frobenius blindness of global MDL & Requential KL to surgical
-    token_embd misfolding vs exact Rosen commutation defect & 64x DPI concentration spike."""
+    """Certify iso-MDL / iso-Frobenius blindness of global MDL & Requential KL on a synthetic
+    64x16 weight-matrix misfolding witness (inspired by token_embd misfolding) vs exact Rosen
+    readout defect & 64x DPI concentration spike."""
     vocab_rows = 64
     hidden_d = 16
     body_weights = 64_512
@@ -971,6 +1037,7 @@ def verify_pillar4_mdl_blindness_to_misfolding() -> dict[str, Any]:
         )
     )
     return {
+        "model_scope": "synthetic_64x16_weight_matrix_witness",
         "vocab_rows": vocab_rows,
         "hidden_dim": hidden_d,
         "total_model_weights": total_weights,
@@ -1025,7 +1092,7 @@ def evaluate_cs20_extrapolation_gate(
 ) -> dict[str, Any]:
     """Executable Aletheia v2.2 CS-20 (Bifurcation-Blind Extrapolation) Gate.
 
-    Returns ALLOW_EXTRAPOLATION iff all 4 Rosen/structural commutation checks pass;
+    Returns ALLOW_EXTRAPOLATION iff all 4 exact structural invariant checks pass;
     otherwise returns DENY_PHASE_BIFURCATION with exact non-empty reason_codes.
     """
     proto = _validate_cs20_spec(prototype_spec, "prototype_spec")
@@ -1058,6 +1125,50 @@ def evaluate_cs20_extrapolation_gate(
     }
 
 
+def _make_siliquant_q4km_spec(
+    name: str,
+    promoted_kinds: int,
+    total_kinds: int,
+    kl_ref_nats: Fraction,
+    kl_q4km_nats: Fraction,
+) -> dict[str, Any]:
+    p_k = require_exact_int(promoted_kinds, "promoted_kinds", lo=0, hi=64)
+    t_k = require_exact_int(total_kinds, "total_kinds", lo=1, hi=64)
+    require_ok(p_k <= t_k, "INVALID_PROMOTED_COUNT", "promoted_kinds cannot exceed total_kinds")
+    k_ref = require_exact_fraction(kl_ref_nats, "kl_ref_nats", lo=Fraction(0, 1))
+    k_q4 = require_exact_fraction(kl_q4km_nats, "kl_q4km_nats", lo=Fraction(0, 1))
+    regime = f"Q4_K_M:promoted_{p_k}_of_{t_k}" if p_k > 0 else f"Q4_K_M:fallback_0_of_{t_k}"
+    return {
+        "name": name,
+        "discrete_regime_sig": regime,
+        "jacobian_discriminant": k_ref - k_q4,
+        "active_bottleneck_phase": "HBM_BOUND",
+        "dpi_concentration": Fraction(1, 1),
+        "dpi_threshold": Fraction(16, 1),
+    }
+
+
+def _make_cs16_lora_spec(
+    name: str,
+    protocol_sig: str,
+    lora_forgetting: Fraction,
+    full_ft_forgetting: Fraction,
+) -> dict[str, Any]:
+    proto_s = require_exact_str(protocol_sig, "protocol_sig")
+    lf = require_exact_fraction(lora_forgetting, "lora_forgetting", lo=Fraction(0, 1))
+    ff = require_exact_fraction(full_ft_forgetting, "full_ft_forgetting", lo=Fraction(1, 1_000_000))
+    rel_delta = (lf - ff) / ff
+    phase = "UNMATCHED_GAIN_APPARENT_WIN" if rel_delta < 0 else "GAIN_MATCHED_FORGETTING_REVERSAL"
+    return {
+        "name": name,
+        "discrete_regime_sig": proto_s,
+        "jacobian_discriminant": rel_delta,
+        "active_bottleneck_phase": phase,
+        "dpi_concentration": Fraction(1, 1),
+        "dpi_threshold": Fraction(16, 1),
+    }
+
+
 def _make_tpu_v5e_spec(name: str, batch_b: int) -> dict[str, Any]:
     b_val = require_exact_int(batch_b, "batch_b", lo=1, hi=4096)
     margin = Fraction(b_val, 1) - TPU_V5E_BF16_RIDGE_B_STAR
@@ -1085,27 +1196,32 @@ def verify_pillar5_cs20_extrapolation_gate(p4_res: dict[str, Any]) -> dict[str, 
     dpi_misfold = Fraction(p4_res["dpi_misfolding_patch"])
     dpi_thr = Fraction(16, 1)
 
+    # Live siliquant Q4_K_M vs EBG128 KL specs from pinned Track S30 Gemma 3 270M, 1B, 4B JSONLs
+    sq_270m = _make_siliquant_q4km_spec(
+        "gemma3_270m_q4km_6of7",
+        6,
+        7,
+        SILIQUANT_GEMMA_270M_WIKI_KL_NATS["EBG128:b560s16"],
+        SILIQUANT_GEMMA_270M_WIKI_KL_NATS["file:Q4_K_M"],
+    )
+    sq_1b = _make_siliquant_q4km_spec(
+        "gemma3_1b_q4km_6of7",
+        6,
+        7,
+        SILIQUANT_GEMMA_1B_WIKI_KL_NATS["EBG128:b560s16"],
+        SILIQUANT_GEMMA_1B_WIKI_KL_NATS["file:Q4_K_M"],
+    )
+    sq_4b = _make_siliquant_q4km_spec(
+        "gemma3_4b_q4km_0of7",
+        0,
+        7,
+        SILIQUANT_GEMMA_4B_VARIANTS["EBG128:b560s16"]["kl_wiki"],
+        SILIQUANT_GEMMA_4B_VARIANTS["file:Q4_K_M"]["kl_wiki"],
+    )
+
     # 3 Clean within-phase pairs -> MUST return ALLOW_EXTRAPOLATION
     clean_pairs = [
-        (
-            "siliquant_270M_to_1B_same_Q4KM_regime",
-            {
-                "name": "gemma3_270m_q4km",
-                "discrete_regime_sig": "Q4_K_M:promoted_6_of_7",
-                "jacobian_discriminant": Fraction(1, 1),
-                "active_bottleneck_phase": "HBM_BOUND",
-                "dpi_concentration": Fraction(1, 1),
-                "dpi_threshold": dpi_thr,
-            },
-            {
-                "name": "gemma3_1b_q4km",
-                "discrete_regime_sig": "Q4_K_M:promoted_6_of_7",
-                "jacobian_discriminant": Fraction(1, 1),
-                "active_bottleneck_phase": "HBM_BOUND",
-                "dpi_concentration": Fraction(1, 1),
-                "dpi_threshold": dpi_thr,
-            },
-        ),
+        ("siliquant_270M_to_1B_same_Q4KM_regime", sq_270m, sq_1b),
         (
             "tpu_v5e_B1_to_B32_both_HBM_bound",
             _make_tpu_v5e_spec("tpu_v5e_B1", 1),
@@ -1144,22 +1260,8 @@ def verify_pillar5_cs20_extrapolation_gate(p4_res: dict[str, Any]) -> dict[str, 
     deny_pairs = [
         (
             "W1_siliquant_1B_to_4B_Q4KM_fallback_cliff",
-            {
-                "name": "gemma3_1b_q4km_6of7",
-                "discrete_regime_sig": "Q4_K_M:promoted_6_of_7",
-                "jacobian_discriminant": Fraction(1, 1),
-                "active_bottleneck_phase": "HBM_BOUND",
-                "dpi_concentration": Fraction(1, 1),
-                "dpi_threshold": dpi_thr,
-            },
-            {
-                "name": "gemma3_4b_q4km_0of7",
-                "discrete_regime_sig": "Q4_K_M:fallback_0_of_7",
-                "jacobian_discriminant": Fraction(-611, 100),
-                "active_bottleneck_phase": "HBM_BOUND",
-                "dpi_concentration": Fraction(1, 1),
-                "dpi_threshold": dpi_thr,
-            },
+            sq_1b,
+            sq_4b,
             ["DISCRETE_REGIME_CLIFF", "DISCRIMINANT_SIGN_FLIP"],
         ),
         (
@@ -1189,18 +1291,18 @@ def verify_pillar5_cs20_extrapolation_gate(p4_res: dict[str, Any]) -> dict[str, 
             ["DISCRIMINANT_SIGN_FLIP", "BOTTLENECK_PHASE_CROSSING"],
         ),
         (
-            "W4_misfolding_iso_MDL_token_embd_DPI_spike",
+            "W4_misfolding_iso_MDL_synthetic_64x16_DPI_spike",
             {
-                "name": "model_W0_benign_quant",
-                "discrete_regime_sig": "TOKEN_EMBD_EVAL",
+                "name": "model_W0_synthetic_64x16_benign_quant",
+                "discrete_regime_sig": "SYNTHETIC_64X16_WEIGHT_EVAL",
                 "jacobian_discriminant": Fraction(1, 1),
                 "active_bottleneck_phase": "ISO_MDL_CONTROL",
                 "dpi_concentration": dpi_clean,
                 "dpi_threshold": dpi_thr,
             },
             {
-                "name": "model_W1_misfolded_row63",
-                "discrete_regime_sig": "TOKEN_EMBD_EVAL",
+                "name": "model_W1_synthetic_64x16_misfolded_row63",
+                "discrete_regime_sig": "SYNTHETIC_64X16_WEIGHT_EVAL",
                 "jacobian_discriminant": Fraction(1, 1),
                 "active_bottleneck_phase": "ISO_MDL_CONTROL",
                 "dpi_concentration": dpi_misfold,
@@ -1210,22 +1312,18 @@ def verify_pillar5_cs20_extrapolation_gate(p4_res: dict[str, Any]) -> dict[str, 
         ),
         (
             "W5_society_ai_scientists_unmatched_gain_LoRA_sign_flip",
-            {
-                "name": "lora_r16_unmatched_gain",
-                "discrete_regime_sig": "CS16_UNMATCHED_GAIN_PROTOCOL",
-                "jacobian_discriminant": Fraction(-297, 1_000),
-                "active_bottleneck_phase": "UNMATCHED_GAIN_APPARENT_WIN",
-                "dpi_concentration": Fraction(1, 1),
-                "dpi_threshold": dpi_thr,
-            },
-            {
-                "name": "lora_r16_gain_matched_2_64x",
-                "discrete_regime_sig": "CS16_GAIN_MATCHED_PROTOCOL",
-                "jacobian_discriminant": Fraction(164, 100),
-                "active_bottleneck_phase": "GAIN_MATCHED_FORGETTING_REVERSAL",
-                "dpi_concentration": Fraction(1, 1),
-                "dpi_threshold": dpi_thr,
-            },
+            _make_cs16_lora_spec(
+                "lora_r16_unmatched_gain",
+                "CS16_UNMATCHED_GAIN_PROTOCOL",
+                Fraction(703, 1_000),
+                Fraction(1, 1),
+            ),
+            _make_cs16_lora_spec(
+                "lora_r16_gain_matched_2_64x",
+                "CS16_GAIN_MATCHED_PROTOCOL",
+                Fraction(264, 100),
+                Fraction(1, 1),
+            ),
             ["DISCRETE_REGIME_CLIFF", "DISCRIMINANT_SIGN_FLIP", "BOTTLENECK_PHASE_CROSSING"],
         ),
     ]
@@ -1242,6 +1340,16 @@ def verify_pillar5_cs20_extrapolation_gate(p4_res: dict[str, Any]) -> dict[str, 
     return {
         "gate_id": "CS-20",
         "gate_name": "Bifurcation-Blind Extrapolation Gate",
+        "siliquant_witness_provenance_sha256": {
+            "gemma_3_270m_it": SILIQUANT_270M_SOURCE_SHA256,
+            "gemma_3_1b_it": SILIQUANT_1B_SOURCE_SHA256,
+            "gemma_3_4b_it": SILIQUANT_SOURCE_FILE_SHA256,
+        },
+        "siliquant_kl_advantage_nats_q": {
+            "270m": format_fraction(sq_270m["jacobian_discriminant"]),
+            "1b": format_fraction(sq_1b["jacobian_discriminant"]),
+            "4b": format_fraction(sq_4b["jacobian_discriminant"]),
+        },
         "tpu_v5e_bf16_ridge_B_star_q": format_fraction(TPU_V5E_BF16_RIDGE_B_STAR),
         "tpu_v5e_bf16_ridge_B_star_dec3": format_decimal_rounded(TPU_V5E_BF16_RIDGE_B_STAR, 3),
         "clean_within_phase_pairs_checked": len(clean_results),

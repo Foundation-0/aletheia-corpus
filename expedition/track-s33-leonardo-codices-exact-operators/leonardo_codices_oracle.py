@@ -53,6 +53,66 @@ MAX_FORMAT_BITS = 4096
 
 _HEX_LOWER = frozenset("0123456789abcdef")
 _CERT_KEYS = frozenset({"schema", "track_id", "payload_sha256", "certificate_sha256", "payload"})
+_PILLAR_KEYS = (
+    "pillar1_arundel_motion",
+    "pillar2_leicester_bubble",
+    "pillar3_atlanticus_bridge_domes",
+    "pillar4_trattato_branching_trees",
+    "pillar5_lunes_aerial_screw_myth",
+)
+_PAYLOAD_KEYS = frozenset({
+    "oracle_class",
+    "novelty_classification",
+    "zero_floats_exact_arithmetic",
+    "all_verified",
+    *_PILLAR_KEYS,
+})
+_ALLOWED_BOOL_KEYS = frozenset({
+    "all_determinants_zero",
+    "all_levels_area_invariant",
+    "all_normal_strictly_positive",
+    "all_verified",
+    "area_conserved",
+    "attributed_to_leonardo_in_authentic_codices",
+    "back_substitution_exact",
+    "catastrophic_collapse_certified",
+    "char_poly_check_p2_exact",
+    "collinearity_broken",
+    "congruence_det_nonzero",
+    "congruence_verified",
+    "degree_not_power_of_2",
+    "equilibrium_residual_zero",
+    "even_in_cos_theta",
+    "farkas_ATv_all_zero",
+    "farkas_ATv_nonneg",
+    "farkas_vTg_strictly_negative",
+    "galileo_constant_det",
+    "golden_ratio_numerology_excluded",
+    "higher_coeffs_zero",
+    "hopf_pure_imag_residual_zero",
+    "irreducible_mod_17",
+    "irreducible_mod_5",
+    "is_45_degree_equatione_di_moti",
+    "is_integer_harmonic_resonance",
+    "is_straight_hypotenuse",
+    "jhu_power_drop_in_42_to_43_pct_band",
+    "leonardo_exponential_growth",
+    "murray_strictly_dominates_leonardo",
+    "no_rational_root",
+    "noise_strictly_reduced",
+    "nonpositive_defect",
+    "pillar_verified",
+    "power_strictly_reduced",
+    "primal_cone_weights_nonneg",
+    "pure_area_3x_power_drop_in_42_to_43_pct_band",
+    "ruler_compass_constructible",
+    "ruler_compass_impossible",
+    "schur_matches_series_parallel",
+    "sigma_zero_collapse_all_zero",
+    "surface_area_conserved",
+    "zero_floats_exact_arithmetic",
+    "zero_pi_exact",
+})
 
 Q0 = Fraction(0, 1)
 Q1 = Fraction(1, 1)
@@ -499,40 +559,61 @@ def _collinearity_det2(p0: tuple[Fraction, Fraction], p1: tuple[Fraction, Fracti
     return (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0])
 
 
+def _eval_discrete_snapshot_series(
+    pos_fn: Any,
+    vel_fn: Any,
+    ns: tuple[int, ...] = (3, 4, 5, 6),
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for n_steps in ns:
+        pts = [
+            (
+                Fraction(pos_fn(k) + vel_fn(k) * (n_steps - k) - pos_fn(n_steps), 1),
+                Fraction(-((n_steps - k) ** 2), 1),
+            )
+            for k in range(n_steps, 0, -1)
+        ]
+        dets = [_collinearity_det2(pts[0], pts[1], pts[j]) for j in range(2, len(pts))]
+        rows.append({
+            "N": n_steps,
+            "first_det": format_rational(dets[0]),
+            "all_determinants_zero": all(d == Q0 for d in dets),
+            "collinearity_broken": any(d != Q0 for d in dets),
+        })
+    return rows
+
+
+def _consecutive_det_ratios(rows: Sequence[dict[str, Any]]) -> list[Fraction]:
+    vals = [parse_exact_rational(r["first_det"]) for r in rows]
+    return [vals[i + 1] / vals[i] for i in range(len(vals) - 1)]
+
+
 def build_pillar1_arundel() -> dict[str, Any]:
     eq_45 = evaluate_pitcher_snapshot_poly([3, 7, 5], 10)          # a_h = 10 == g -> 45 deg
     eq_slope = evaluate_pitcher_snapshot_poly([0, 2, 2], 10)       # a_h = 4, g = 10 -> slope 5/2
     cubic_break = evaluate_pitcher_snapshot_poly([0, 0, 5, 1], 10) # c_3 = 1 != 0 -> curved!
     quartic_break = evaluate_pitcher_snapshot_poly([1, 0, 5, 0, Fraction(1, 2)], 10)
 
-    # Discrete Galileo k^2 = sum_{m=1}^k (2m-1) vs Leonardo 2^k - 1 = sum_{m=1}^k 2^{m-1}
-    galileo_checks: list[dict[str, Any]] = []
-    leonardo_checks: list[dict[str, Any]] = []
-    for n_steps in (3, 4, 5, 6):
-        # Galileo: X_p(k) = k^2, continuous release velocity v(k) = 2*k -> Delta_x = -(N-k)^2
-        g_pts = [(Fraction(-((n_steps - k) ** 2), 1), Fraction(-((n_steps - k) ** 2), 1)) for k in range(n_steps, 0, -1)]
-        g_dets = [_collinearity_det2(g_pts[0], g_pts[1], g_pts[j]) for j in range(2, len(g_pts))]
-        galileo_checks.append({
-            "N": n_steps,
-            "all_determinants_zero": all(d == Q0 for d in g_dets),
-            "first_det": format_rational(g_dets[0]),
-        })
-        # Leonardo: X_p(k) = 2^k - 1, step velocity v(k) = 2^{k-1} for k >= 1
-        # Snapshot at T = N for particles k = N, N-1, ..., 1:
-        # Delta_x(k, N) = (2^k - 1) + 2^{k-1} * (N - k) - (2^N - 1), Delta_y = -(N - k)^2
-        l_pts = [
-            (
-                Fraction((1 << k) - 1 + (1 << (k - 1)) * (n_steps - k) - ((1 << n_steps) - 1), 1),
-                Fraction(-((n_steps - k) ** 2), 1),
-            )
-            for k in range(n_steps, 0, -1)
-        ]
-        l_dets = [_collinearity_det2(l_pts[0], l_pts[1], l_pts[j]) for j in range(2, len(l_pts))]
-        leonardo_checks.append({
-            "N": n_steps,
-            "first_det": format_rational(l_dets[0]),
-            "collinearity_broken": any(d != Q0 for d in l_dets),
-        })
+    def _galileo_pos(k: int) -> int:
+        return k * k
+
+    def _leonardo_pos(k: int) -> int:
+        return (1 << k) - 1
+
+    # (a) Continuous velocity Galileo: X_p(k) = k^2, v(k) = 2*k -> exact 0 curvature det
+    galileo_cont = _eval_discrete_snapshot_series(_galileo_pos, lambda k: 2 * k)
+
+    # (b) Uniform discrete backward difference: v_bwd(k) = X(k) - X(k-1)
+    galileo_bwd = _eval_discrete_snapshot_series(_galileo_pos, lambda k: _galileo_pos(k) - _galileo_pos(k - 1))
+    leonardo_bwd = _eval_discrete_snapshot_series(_leonardo_pos, lambda k: _leonardo_pos(k) - _leonardo_pos(k - 1))
+    g_bwd_ratios = _consecutive_det_ratios(galileo_bwd)
+    l_bwd_ratios = _consecutive_det_ratios(leonardo_bwd)
+
+    # (c) Uniform discrete forward difference: v_fwd(k) = X(k+1) - X(k)
+    galileo_fwd = _eval_discrete_snapshot_series(_galileo_pos, lambda k: _galileo_pos(k + 1) - _galileo_pos(k))
+    leonardo_fwd = _eval_discrete_snapshot_series(_leonardo_pos, lambda k: _leonardo_pos(k + 1) - _leonardo_pos(k))
+    g_fwd_ratios = _consecutive_det_ratios(galileo_fwd)
+    l_fwd_ratios = _consecutive_det_ratios(leonardo_fwd)
 
     # Exact 4-interval Gharib-Roh-Noca (2023) comparison: k = 0,1,2,3,4
     # Galileo cumulative [0,1,4,9,16] vs Leonardo cumulative [0,1,3,7,15]
@@ -551,6 +632,11 @@ def build_pillar1_arundel() -> dict[str, Any]:
     origin_r2_4step = (dot_gl * dot_gl) / (norm_g * norm_l)
     endpoint_norm_rms_sq = sum(((l4[i] / Fraction(15, 1) - g4[i] / Fraction(16, 1)) ** 2 for i in range(1, 5)), Q0) / Fraction(4, 1)
 
+    bwd_gal_const = all(r == Q1 for r in g_bwd_ratios)
+    bwd_leo_exp = all(r == Fraction(2, 1) for r in l_bwd_ratios)
+    fwd_gal_const = all(r == Q1 for r in g_fwd_ratios)
+    fwd_leo_exp = all(r == Fraction(2, 1) for r in l_fwd_ratios)
+
     verified = all([
         eq_45["is_straight_hypotenuse"],
         eq_45["is_45_degree_equatione_di_moti"],
@@ -558,9 +644,14 @@ def build_pillar1_arundel() -> dict[str, Any]:
         not eq_slope["is_45_degree_equatione_di_moti"],
         not cubic_break["is_straight_hypotenuse"],
         not quartic_break["is_straight_hypotenuse"],
-        all(row["all_determinants_zero"] for row in galileo_checks),
-        all(row["collinearity_broken"] for row in leonardo_checks),
-        leonardo_checks[0]["N"] == 3,
+        all(row["all_determinants_zero"] for row in galileo_cont),
+        bwd_gal_const,
+        bwd_leo_exp,
+        all(row["collinearity_broken"] for row in leonardo_bwd),
+        fwd_gal_const,
+        fwd_leo_exp,
+        all(row["collinearity_broken"] for row in leonardo_fwd),
+        leonardo_bwd[0]["N"] == 3,
         r2_4step > Fraction(98, 100),
         origin_r2_4step > Fraction(99, 100),
     ])
@@ -569,8 +660,23 @@ def build_pillar1_arundel() -> dict[str, Any]:
         "pitcher_snapshot_general_slope": eq_slope,
         "must_fail_cubic_jerk": cubic_break,
         "must_fail_quartic": quartic_break,
-        "discrete_galileo_k2": galileo_checks,
-        "discrete_leonardo_2k": leonardo_checks,
+        "discrete_galileo_continuous_k2": galileo_cont,
+        "uniform_backward_difference": {
+            "galileo_k2": galileo_bwd,
+            "leonardo_2k": leonardo_bwd,
+            "galileo_consecutive_det_ratios": [format_rational(r) for r in g_bwd_ratios],
+            "leonardo_consecutive_det_ratios": [format_rational(r) for r in l_bwd_ratios],
+            "galileo_constant_det": bwd_gal_const,
+            "leonardo_exponential_growth": bwd_leo_exp,
+        },
+        "uniform_forward_difference": {
+            "galileo_k2": galileo_fwd,
+            "leonardo_2k": leonardo_fwd,
+            "galileo_consecutive_det_ratios": [format_rational(r) for r in g_fwd_ratios],
+            "leonardo_consecutive_det_ratios": [format_rational(r) for r in l_fwd_ratios],
+            "galileo_constant_det": fwd_gal_const,
+            "leonardo_exponential_growth": fwd_leo_exp,
+        },
         "four_interval_diagnostics": {
             "galileo_cumulative": [format_rational(v) for v in g4],
             "leonardo_cumulative": [format_rational(v) for v in l4],
@@ -1102,13 +1208,19 @@ def build_pillar4_branching_and_trees() -> dict[str, Any]:
     alpha_turbulent = generalized_branching_exponent(5, 2, 3)
 
     # Exact symmetric-split Poiseuille dissipation dominance of Murray (alpha=3) over Leonardo (alpha=2)
-    # Normalized power+metabolic cost J(r) = r^{-4} Q^2 + 2 r^2 (parent r_0=1, Q_0=1 -> optimal J_0=3)
-    # Two children Q_i = 1/2:
-    #   Leonardo (2 r_L^2 = 1 -> r_L^2 = 1/2): C_L = 2*(4*(1/4)) + 4*(1/2) = 4 -> C_L^3 = 64
-    #   Murray   (2 r_M^3 = 1 -> r_M = 2^{-1/3}): C_M = 3 * 2^{1/3} -> C_M^3 = 27 * 2 = 54
-    c_leonardo = Fraction(4, 1)
+    # Normalized power+metabolic cost J(r, Q) = Q^2 * r^{-4} + 2 * r^2 (parent r_0=1, Q_0=1 -> optimal J_0=3)
+    # Symmetric split into n_children = 2 daughters each carrying Q_c = 1/2:
+    n_children = Fraction(2, 1)
+    q_child = Q1 / n_children
+    # Leonardo (n_children * r_L^2 = 1 -> r_L^2 = 1/2): exact cost C_L = n_children * (Q_c^2 / (r_L^2)^2 + 2 * r_L^2)
+    r_l_sq = Q1 / n_children
+    c_leonardo = n_children * (q_child * q_child / (r_l_sq * r_l_sq) + Fraction(2, 1) * r_l_sq)
     c_leonardo_cubed = c_leonardo ** 3
-    c_murray_cubed = Fraction(27 * 2, 1)
+    # Murray (n_children * r_M^3 = 1 -> r_M^3 = 1/2): setting u = r_M^2 (u^3 = (r_M^3)^2),
+    # r_M^{-4} = u / (r_M^3)^2, so C_M = n_children * (Q_c^2 / (r_M^3)^2 + 2) * u and C_M^3 is exact rational!
+    r_m_cube = Q1 / n_children
+    c_murray_over_u = n_children * (q_child * q_child / (r_m_cube * r_m_cube) + Fraction(2, 1))
+    c_murray_cubed = (c_murray_over_u ** 3) * (r_m_cube * r_m_cube)
     murray_dominates_exact = c_murray_cubed < c_leonardo_cubed
 
     # Pythagorean trees (arXiv:2411.08024 Nov 2024): exact cross-sectional & lateral surface area conservation
@@ -1421,13 +1533,21 @@ def build_pillar5_lunes_screw_and_myth() -> dict[str, Any]:
             "ruler_compass_constructible": all((all_odd_zero, solvable_by_sqroots)),
         })
 
-    # 2. Exact Zero-Pi Curvilinear Area Dissections in Q (+) Q*pi represented as (alg, pi_coeff)
-    # Hippocrates 2:1 lune on right isosceles triangle legs 2,2:
-    # 2 lunes = triangle(2,0) + 2 leg-semicircles(0,1) - hypotenuse-semicircle(0,1) = (2,0) -> 1 lune = (1,0)
-    hippocrates_lune = (Fraction(2, 1) / Fraction(2, 1), (Q1 - Q1) / Fraction(2, 1))
-    # Leonardo Codex Atlanticus 4-lune rosette around inscribed square of side 2:
-    # 4 lunes = square(4,0) + 4 side-semicircles(0,2) - circumcircle(0,2) = (4,0)
-    leonardo_rosette_4lunes = (Fraction(4, 1), Fraction(2, 1) - Fraction(2, 1))
+    # 2. Exact Zero-Pi Curvilinear Area Dissections in Q (+) Q*pi computed directly from geometric radii
+    # Hippocrates 2:1 lune on right isosceles triangle of legs L = 2 (hyp^2 = 2*L^2):
+    leg = Fraction(2, 1)
+    tri_area = (leg * leg) / Fraction(2, 1)
+    r_leg = leg / Fraction(2, 1)
+    r_hyp_sq = (leg * leg + leg * leg) / Fraction(4, 1)
+    two_lunes_pi = Fraction(2, 1) * (r_leg * r_leg / Fraction(2, 1)) - (r_hyp_sq / Fraction(2, 1))
+    hippocrates_lune = (tri_area / Fraction(2, 1), two_lunes_pi / Fraction(2, 1))
+    # Leonardo Codex Atlanticus 4-lune rosette on inscribed square of side s = 2 (diag^2 = 2*s^2):
+    sq_side = Fraction(2, 1)
+    sq_area = sq_side * sq_side
+    r_side = sq_side / Fraction(2, 1)
+    r_circ_sq = (sq_side * sq_side + sq_side * sq_side) / Fraction(4, 1)
+    rosette_pi = Fraction(4, 1) * (r_side * r_side / Fraction(2, 1)) - r_circ_sq
+    leonardo_rosette_4lunes = (sq_area, rosette_pi)
 
     # 3. Exact Galois Obstruction 1: (4, 1) lune -> U_3(x) = 8x^3 - 4x = sqrt(4/1) = 2 -> 4x^3 - 2x - 1 = 0
     u3 = chebyshev_u_poly(3)  # [0, -4, 0, 8]
@@ -1448,6 +1568,8 @@ def build_pillar5_lunes_screw_and_myth() -> dict[str, Any]:
     # 5. MS B Aerial Screw iso-lift scaling (arXiv:2506.10223 Aug 2025)
     screw_pure_area = evaluate_aerial_screw_isolift(Fraction(3, 1), Q1, Q1)
     screw_jhu_2025 = evaluate_aerial_screw_isolift(Fraction(7, 2), Q1, Fraction(27, 25))
+    pure_p2 = parse_exact_rational(screw_pure_area["power_sq_ratio"])
+    pure_power_bracket_ok = Fraction(57, 100) ** 2 < pure_p2 < Fraction(58, 100) ** 2
     jhu_p2 = parse_exact_rational(screw_jhu_2025["power_sq_ratio"])
     jhu_power_bracket_ok = Fraction(57, 100) ** 2 < jhu_p2 < Fraction(58, 100) ** 2
 
@@ -1509,6 +1631,7 @@ def build_pillar5_lunes_screw_and_myth() -> dict[str, Any]:
         },
         "aerial_screw_isolift_2506_10223": {
             "pure_area_3x": screw_pure_area,
+            "pure_area_3x_power_drop_in_42_to_43_pct_band": pure_power_bracket_ok,
             "jhu_2025_mechanism_witness": screw_jhu_2025,
             "jhu_power_drop_in_42_to_43_pct_band": jhu_power_bracket_ok,
         },
@@ -1562,6 +1685,43 @@ def build_standalone_certificate() -> dict[str, Any]:
     }
 
 
+def _validate_payload_structure(payload: dict[str, Any]) -> None:
+    """Structural and bool-vs-int schema gate enforced under both full_replay=False and True."""
+    if frozenset(payload.keys()) != _PAYLOAD_KEYS:
+        raise LeonardoError("INVALID_PAYLOAD_KEYS", "payload top-level keys mismatch")
+    if payload["oracle_class"] != "exact":
+        raise LeonardoError("INVALID_PAYLOAD_META", "oracle_class must be 'exact'")
+    if payload["novelty_classification"] != "N1":
+        raise LeonardoError("INVALID_PAYLOAD_META", "novelty_classification must be 'N1'")
+    if payload["zero_floats_exact_arithmetic"] is not True:
+        raise LeonardoError("INVALID_PAYLOAD_META", "zero_floats_exact_arithmetic must be True")
+    if payload["all_verified"] is not True:
+        raise LeonardoError("INVALID_PAYLOAD_META", "all_verified must be True")
+    for pkey in _PILLAR_KEYS:
+        pdict = payload[pkey]
+        if type(pdict) is not dict:
+            raise LeonardoError("INVALID_PILLAR_TYPE", f"{pkey} must be strict dict")
+        if pdict.get("pillar_verified") is not True:
+            raise LeonardoError("PILLAR_NOT_VERIFIED", f"{pkey}.pillar_verified must be True")
+
+    stack: list[Any] = [payload]
+    while stack:
+        cur = stack.pop()
+        if type(cur) is dict:
+            for k, v in cur.items():
+                if type(v) is bool:
+                    if k not in _ALLOWED_BOOL_KEYS:
+                        raise LeonardoError("BOOL_IN_NON_BOOL_FIELD", f"unexpected bool in field {k}")
+                elif type(v) in (dict, list):
+                    stack.append(v)
+        else:
+            for item in cur:
+                if type(item) is bool:
+                    raise LeonardoError("BOOL_IN_LIST", "bool element forbidden inside list")
+                if type(item) in (dict, list):
+                    stack.append(item)
+
+
 def validate_certificate_payload(cert: Any, full_replay: bool = True) -> dict[str, Any]:
     """Zone-B hardened in-memory certificate validator (callable directly by S19c fuzzer)."""
     require_bool(full_replay, "full_replay")
@@ -1594,6 +1754,8 @@ def validate_certificate_payload(cert: Any, full_replay: bool = True) -> dict[st
     actual_cert_sha = sha256_hex(canonical_json_bytes(cert_body))
     if not constant_time_hex64_equal(claimed_cert_sha, actual_cert_sha, "certificate_sha256"):
         raise LeonardoError("CERT_SHA_MISMATCH", "certificate_sha256 mismatch")
+
+    _validate_payload_structure(payload)
 
     if full_replay:
         fresh = build_standalone_certificate()

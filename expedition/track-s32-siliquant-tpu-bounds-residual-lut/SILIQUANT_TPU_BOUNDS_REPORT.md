@@ -1,10 +1,10 @@
-# Track S32: Exact-$\mathbb{Z}/\mathbb{Q}$ TPU/Pallas/NEON WCET, Pre-Cast `INT8`/`INT16`/`BF16` Overflow Separation & `O(1)` Branchless 2-Stage Residual Flat-LUT `E_8` Architecture
+# Track S32: Exact-$\mathbb{Z}/\mathbb{Q}$ TPU/Pallas/NEON WCET, Pre-Cast `INT8`/`INT16`/`BF16` Overflow Separation & `O(1)` Branchless-Decode 2-Stage Residual Flat-LUT `E_8` Architecture
 
 - **Track ID:** `TRACK-S32-SILIQUANT-TPU-BOUNDS-RESIDUAL-LUT`
 - **Schema:** `aletheia.siliquant_tpu_bounds.certificate.v1`
 - **Upstream Context:** `Moissanite-Labs/siliquant#60` (TPU spectral, WCET/VMEM, and pre-cast numerical overflow bounds) and `Moissanite-Labs/siliquant#61` (Cloud TPU MXU vs. on-device Edge/NPU mapping, branchless vector LUTs, and safety/refusal preservation)
-- **Arithmetic & Dependencies:** Pure Python 3 standard library over exact $\mathbb{Z}/\mathbb{Q}$ (`int` and `fractions.Fraction`); `0` third-party libraries, `0` AST float literals, `0` JSON floats, `0` bare `assert` statements, `0` RNG.
-- **Certificate Digests:**
+- **Arithmetic & Dependencies:** Pure Python 3 standard library over exact $\mathbb{Z}/\mathbb{Q}$ (`int` and `fractions.Fraction`); `0` third-party libraries, `0` AST float literals, `0` JSON floats, `0` bare `assert` statements, `0` mathematical RNG (`secrets.token_hex(8)` is used strictly for Zone-B atomic temp-file collision avoidance in `audit.py`, never in mathematical computation).
+- **Certificate Digests (Bit-Identical Across R1 & R2):**
   - `siliquant_tpu_bounds_certificate.json` file SHA-256: `d803101aa6989b566b2c3bf539b2d4f8c74b6d2fb2cb36d7c5b24926a3fa8797`
   - `payload_sha256`: `3dd4fd68dc1ca7cb127d5b8ac8baf4c313cb3862583abd0471c53ce088613f1d`
   - `certificate_sha256`: `e283eac7115c176b775a0724de5c54a98d994bb7a78d728855773ecce7e11631`
@@ -13,7 +13,7 @@
 
 ## 1. Epistemic Taxonomy (Law-4 Honesty: `N0` vs. `N1`)
 
-- **Overall Certificate Novelty Tier:** **`N1`** (exact-$\mathbb{Z}/\mathbb{Q}$ computer-certified hardware dynamic-range separation theorems, TPU roofline/WCET bounds, `O(1)` branchless 2-stage residual flat-LUT `E_8` codec with unconditional no-clip covering contraction, zero-unpack spectral enclosures, and refusal-margin preservation witness).
+- **Overall Certificate Novelty Tier:** **`N1`** (exact-$\mathbb{Z}/\mathbb{Q}$ computer-certified hardware dynamic-range separation theorems, TPU roofline/WCET bounds, `O(1)` branchless-decode 2-stage residual flat-LUT `E_8` codec with unconditional no-clip covering contraction, zero-unpack spectral enclosures, and refusal-margin preservation witness).
 - **Explicit Law-4 Unmeasured Flags (Certified `false` in Payload):**
   - `measured_pallas_tok_s = false` (TPU v5e roofline ceilings are exact architectural bounds from published hardware specs `819 GB/s` / `197 TFLOP/s` / `394 TOP/s`, NOT measured Pallas kernel throughput).
   - `measured_live_model_kl_residual_lut = false` (2-stage residual flat-LUT `E_8` distortion contraction is proved on exact rational vectors and covering geometry, NOT yet measured on live Gemma-3/Qwen2.5 checkpoints).
@@ -23,9 +23,9 @@
   - Prior upstream table sizes (`5,490 B` / `56,850 B` tree tables; `93,472 B` / `1,603,328 B` `guide_a` tables) and `Block-H2` / `H_8` anisotropy bridges from `siliquant` `#35`, `#36`, `#42`, `#44`, and `#58`–`#59`.
 - **`N1` (Exact-$\mathbb{Z}/\mathbb{Q}$ Certified Contributions in Track S32):**
   1. Constructive attainable witness proofs + tight upper impossibilities across all 4 ball regimes proving the sharp `INT8` MXU overflow separation on `EBG32:b136s8` (`Block-H2` peak **`78 <= 127`** vs. `WHT_8` peak **`156 > 127`**), exhaustive `513/513` zero-ULP `BF16` exactness on `[-128, 128]`, and exact DP sharpening of 32-weight super-block dot-product peaks (`13,716` attainable vs. `14,078` Cauchy-Schwarz on `88b`; `40,132` attainable vs. `40,180` CS on `136b`, overflowing `int16` and proving `> 103×` `int32` headroom at $K = 16,384$).
-  2. Exact rational VMEM residency fractions, static branchless WCET trip counts (`6` / `9` `select` steps vs. `2` gathers + `1` FMA), and exact TPU v5e three-way roofline proving `INT8` MXU doubles the bandwidth-bound batch regime (`67.65 -> 135.30` at `4.50 bpw`; `72.16 -> 144.32` at `4.80 bpw`) and achieves `0%` BF16 gain vs. exact `+1/15` (`+6.67%`) INT8 gain at $B = 73$.
+  2. Exact rational VMEM residency fractions, static branchless WCET trip counts (`6` / `9` fixed `select` steps per shell/radius binary-search split node vs. `O(1)` branchless decode in `2` VMEM gathers + `1` mul + `1` FMA; offline outside-ball encode is $\Theta(|\mathrm{LUT}|)$), and exact TPU v5e three-way roofline proving `INT8` MXU doubles the bandwidth-bound batch regime (`67.65 -> 135.30` at `4.50 bpw`; `72.16 -> 144.32` at `4.80 bpw`) and achieves `0%` BF16 gain vs. exact `+1/15` (`+6.67%`) INT8 gain at $B = 73$.
   3. Exact enumeration of all `2,401` `m <= 2` (`32 KiB`) LUT entries (`max |z_i| = 4`, fits signed `int4`/`int8`), tight `m <= 5` (`512 KiB`) bound (`56,881` pts, `max |z_i| = 6`), pure-$\mathbb{Q}$ unconditional no-clip covering contraction theorem (`25/49` for `m <= 2` at `s_f = 5/7 s_c`; `1/4` at `s_f = 1/2 s_c` and `25/144` at `s_f = 5/12 s_c` for `m <= 5`), and exact `0`-mismatch 2-stage encode/decode achieving `22/117` (`0.1880 < 1/4`) fixed-scale and `40/351` (`0.1139 <= 1/8`) optimal-scale distortion contraction.
-  4. Zero-unpack exact Frobenius + Bareiss Sylvester positive-definiteness spectral enclosure for both single-stage `E_8^4` (`251/32`, residual `0`) and 2-stage residual `E_8` (`565/64 <= 10.682286...`), plus exact `2×` (`Block-H2`) and `8×` (`H_8`) opposite-sign activation-anisotropy KL flip at invariant trace `1/4`.
+  4. Zero-unpack exact Frobenius + Bareiss Sylvester positive-definiteness spectral enclosure for both single-stage `E_8^4` (`251/32`, residual `0`) and 2-stage residual `E_8` (`565/64 <= 10.682286...`), plus exact `2×` (`Block-H2`) and `8×` (`H_8`) opposite-sign activation-anisotropy flips in the quadratic KL surrogate $\operatorname{tr}(H\Sigma) = 2 \cdot \mathrm{KL}_{\mathrm{quad}}$ at invariant trace `1/4`.
   5. Exact worst-case refusal-margin shrinkage bound with rank-1 adversary equality, exact Walsh-Hadamard isotropic variance identity (`19/32000 = ||dW||_F^2 / 64`), and `8×8` witness where coarse scalar rounding flips baseline margin `+272/25` to `-32` while 2-stage residual `E_8` (`32 KiB` LUT) reduces MSE by `19/6424` (`0.002957`, `338×`) and preserves margin `+10 > 0`.
 
 ---
@@ -51,14 +51,15 @@ For doubled $E_8$ lattice vectors $z = 2v \in 2 E_8$ (uniform coordinate parity,
   - `tree_88b`: `5,490 B` (`2745/67108864`, `0.0040%`); `tree_136b`: `56,850 B` (`28425/67108864`, `0.0423%`);
   - `guide_a_88b`: `93,472 B` (`2921/4194304`, `0.0696%`); `guide_a_136b`: `1,603,328 B` (`6263/524288`, `1.1945%`, leaving **`98.8054% > 98.8%`** free);
   - `flat_lut_12b_32kib`: `32,768 B` (`1/4096`, `0.0244%`); `flat_lut_16b_512kib`: `524,288 B` (`1/256`, `0.3906%`).
-- **Static Branchless WCET:** `EBG32:b88s8` requires `ceil(log2(49)) = 6` fixed `select` steps (`W_1(48) = 360,605,761`, `29b` native `uint32` VPU); `EBG32:b136s8` requires `ceil(log2(392)) = 9` fixed `select` steps (`W_1(391) = 1,525,056,448,801`, `41b` emulated `uint64`); **2-Stage Residual Flat-LUT `E_8`** executes in **`2` fixed VMEM gathers + `1` FMA** (`0` branches, `0` divisions, `0` `uint64`).
+- **Static Branchless Decode WCET:** `EBG32:b88s8` requires `ceil(log2(49)) = 6` fixed `select` steps per shell/radius split node (`W_1(48) = 360,605,761`, `29b` native `uint32` VPU); `EBG32:b136s8` requires `ceil(log2(392)) = 9` fixed `select` steps per shell/radius split node (`W_1(391) = 1,525,056,448,801`, `41b` emulated `uint64`); **2-Stage Residual Flat-LUT `E_8`** executes **online inference decode** in **`O(1)` (`2` fixed VMEM gathers + `1` scale mul + `1` FMA**, `0` branches, `0` divisions, `0` `uint64`), whereas **offline quantization encode** uses Conway–Sloane inside the ball and exact $\Theta(|\mathrm{LUT}|)$ finite-ball search outside the ball.
 - **TPU v5e Three-Way Roofline (`819 GB/s`, `197 TFLOP/s` BF16, `394 TOP/s` INT8):**
   - BF16 ridges: $B^*(4.50) = 24625/364$ (`67.65`), $B^*(4.80) = 19700/273$ (`72.16`).
   - INT8 ridges: $B_{\mathrm{INT8}}^*(4.50) = 24625/182$ (`135.30`), $B_{\mathrm{INT8}}^*(4.80) = 39400/273$ (`144.32`) — exact **`2×`** bandwidth-bound batch extension.
   - Break-even Pallas decode rate: **`1,365 G w/s`** (`1,456 G w/s` for `4.50 bpw` HBM saturation).
   - At $B = 73$ (and all $B \ge 73$): BF16 bandwidth gain is **`0`** (`0%`), whereas INT8 MXU remains strictly bandwidth-bound with exact **`1/15`** (`+6.67%`) throughput advantage for `4.50 bpw` over `4.80 bpw`.
 
-### Pillar 3 — `O(1)` Branchless 2-Stage Residual Flat-LUT `E_8` Codec & Contraction Theorem
+### Pillar 3 — `O(1)` Branchless-Decode 2-Stage Residual Flat-LUT `E_8` Codec & Contraction Theorem
+- **Decode vs. Encode Complexity Separation:** Online inference **decode** (`decode_2stage_residual_e8`) is strictly **`O(1)` branchless** (`2` fixed VMEM table gathers + `1` scale multiply + `1` FMA, validating the two indexed `2*E_8` ball vectors in `O(1)`). Offline **encode** (`nearest_e8_in_ball_doubled` / `encode_2stage_residual_e8`) validates custom LUT membership in `2*E_8` within shell `m_max`, takes the unconstrained Conway–Sloane nearest point when inside the ball, and performs exact integer $\Theta(|\mathrm{LUT}|)$ projection when outside the ball.
 - **Eisenstein $E_4$ Shells `m = 0..8`:** `[1, 240, 2160, 6720, 17520, 30240, 60480, 82560, 140400]` (cumulative `2,401` at `m = 2`, `56,881` at `m = 5`, `340,321` at `m = 8`).
 - **Flat LUT Geometry & `int4`/`int8` Headroom:**
   - `12`-bit `32 KiB` LUT (`m <= 2`): `2,401` exact enumerated points (`1,695` slack slots), `max |z_i| = 4` (fits signed `int4` `[-8, 7]` and `int8`).
@@ -75,7 +76,7 @@ For doubled $E_8$ lattice vectors $z = 2v \in 2 E_8$ (uniform coordinate parity,
 - **Zero-Unpack Frobenius & Bareiss Sylvester PD Enclosures (`8×8` witness):**
   - Single-stage `W_c`: zero-unpack $\sum_b 2 s_b^2 m_b = \mathbf{251/32}$ matches entrywise $\|W_c\|_F^2$ with `0` residual, and `251/32 · I - W_c^T W_c` passes all `8/8` Bareiss leading principal minors `> 0`.
   - 2-Stage Residual `W_c + W_f`: $\|W_f\|_F^2 = 7/32$, cross inner product $\langle W_c, W_f \rangle = 49/128$, exact identity $\|W_c + W_f\|_F^2 = 565/64 = 251/32 + 7/32 + 2(49/128)$ holds with `0` residual, Cauchy-Schwarz $(49/128)^2 \le (251/32)(7/32)$ holds, rational triangle ceiling $10682286494962767169/10^{18} \ge 565/64$ holds, and Bareiss certifies $\tau_{\mathrm{res}} I - (W_c + W_f)^\top (W_c + W_f) \succ 0$.
-- **Exact `Block-H2` vs. `H_8` Activation-Anisotropy Separation:** At identical trace $\operatorname{tr}(\Sigma_e) = \operatorname{tr}(\Sigma_{e,B_2}) = \operatorname{tr}(\Sigma_{e,H_8}) = 1/4$, `Block-H2` produces an exact **`2×`** opposite-sign KL flip (`1/4` vs. `1/8` under $e_0 e_0^\top$; `1/8` vs. `1/4` under $\frac{1}{2}(e_0+e_1)(e_0+e_1)^\top$) and `H_8` produces an exact **`8×`** opposite-sign flip (`1/4` vs. `1/32` under $e_0 e_0^\top$; `1/32` vs. `1/4` under $\frac{1}{8}\mathbf{1}\mathbf{1}^\top$).
+- **Exact `Block-H2` vs. `H_8` Activation-Anisotropy Separation (Quadratic KL Surrogate):** Defining the quadratic KL surrogate $J(H, \Sigma) = \operatorname{tr}(H \Sigma) = 2 \cdot \mathrm{KL}_{\mathrm{quad}}$, at identical trace $\operatorname{tr}(\Sigma_e) = \operatorname{tr}(\Sigma_{e,B_2}) = \operatorname{tr}(\Sigma_{e,H_8}) = 1/4$, `Block-H2` produces an exact **`2×`** opposite-sign quadratic KL-surrogate flip (`1/4` vs. `1/8` under $H = e_0 e_0^\top$; `1/8` vs. `1/4` under $H = \frac{1}{2}(e_0+e_1)(e_0+e_1)^\top$) and `H_8` produces an exact **`8×`** opposite-sign flip (`1/4` vs. `1/32` under $H = e_0 e_0^\top$; `1/32` vs. `1/4` under $H = \frac{1}{8}\mathbf{1}\mathbf{1}^\top$).
 
 ### Pillar 5 — Safety/Refusal Boundary Margin Preservation
 - **Exact Bounds & Identities:** Certifies worst-case shrinkage $(u^\top \Delta W v)^2 \le \|u\|_2^2 \|v\|_2^2 \|\Delta W\|_F^2$, rank-1 adversary tightness equality, Bareiss PD bound $\|\Delta W\|_F^2 I - \Delta W^\top \Delta W \succ 0$, and exact isotropic variance identity over both `64` standard-basis pairs and `64` normalized Walsh-Hadamard pairs (`19/32000 = \|\Delta W\|_F^2 / 64`, residual `0`).
@@ -89,32 +90,32 @@ For doubled $E_8$ lattice vectors $z = 2v \in 2 E_8$ (uniform coordinate parity,
 
 ## 3. Audit Architecture & `--check` Verification Scope
 
-- **`siliquant_tpu_bounds_audit.py --check <cert.json>`** enforces fail-closed Zone-B I/O (per-component `O_RDONLY|O_DIRECTORY|O_NOFOLLOW` traversal, leaf `O_NOFOLLOW|O_NONBLOCK` + `S_ISREG` + capped read, CRLF/trailing-LF/UTF-8/canonical-ASCII-JSON checks), then executes:
-  1. **Full deterministic pure-$\mathbb{Z}/\mathbb{Q}$ replay** (`validate_certificate_payload(cert, full_replay=True)`), recomputing the entire certificate and checking exact canonical byte equality plus `payload_sha256` and `certificate_sha256`;
-  2. **Secondary algebraic invariant cross-check** (`secondary_algebraic_audit`), fail-closed validating Law-4 flags, `INT8`/`INT16`/`INT32` thresholds, `2×` roofline ridge ratio, `1,365 G w/s` break-even rate, `2,401`/`56,881` LUT counts, `<= 1/8` aggregate contraction, Bareiss/anisotropy flags, and `< 1/100` witness MSE reduction.
-- **Honest Scope Note:** `siliquant_tpu_bounds_audit.py` imports canonicalization, parsing, and replay primitives from `siliquant_tpu_bounds_oracle.py`; `--check` is therefore a **full pure-$\mathbb{Z}/\mathbb{Q}$ deterministic replay + secondary invariant cross-check** (not a zero-shared-code independent re-implementation). Under `full_replay=False`, `validate_certificate_payload` validates top-level schema/payload keys and digests without recomputing every nested leaf.
-- **Zone-B Atomic Write Hardening (`--write`):** Refuses hardlinked targets (`st_nlink > 1`), creates an `O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_NONBLOCK` temp file in the anchored parent `dir_fd`, calls `os.fsync(tmp_fd)`, replaces atomically via `os.replace(..., src_dir_fd=dfd, dst_dir_fd=dfd)`, and calls `os.fsync(dfd)`; rejects deleted CWD (`CWD_UNAVAILABLE`, `rc=2`), lone UTF-16 surrogates, non-ASCII digits, and flag-like path arguments (`--write --json`, `--write=--json`, `--check=--json` -> `rc=2`, `0` files created).
+- **`siliquant_tpu_bounds_audit.py --check <cert.json>`** enforces fail-closed Zone-B I/O (per-component `O_RDONLY|O_DIRECTORY|O_NOFOLLOW` traversal, leaf `O_NOFOLLOW|O_NONBLOCK` + `S_ISREG` + capped read, CRLF/trailing-LF/UTF-8/canonical-ASCII-JSON checks, bounded `MAX_INT_BITS = 3322` integer cap with zero raw `ValueError`, negative-zero normalization in `format_decimal_trunc`, strict custom-LUT `2*E_8` & ball-shell validation), then executes:
+  1. **Full deterministic pure-$\mathbb{Z}/\mathbb{Q}$ replay** (`validate_certificate_payload(cert, full_replay=True)`, enforcing strict exact `bool` on `full_replay`), recomputing the entire certificate and checking exact canonical byte equality plus `payload_sha256` and `certificate_sha256`;
+  2. **Secondary algebraic invariant cross-check** (`secondary_algebraic_audit`), fail-closed validating Law-4 flags, exact `4`-regime key set & exact `int` (non-`bool`) types across all integer fields and witness vectors/blocks, `INT8`/`INT16`/`INT32` thresholds, `2×` roofline ridge ratio, `1,365 G w/s` break-even rate, `2,401`/`56,881` LUT counts, exact `6`-vector distortion suite length & integer indices, `<= 1/8` aggregate contraction, Bareiss/anisotropy flags, `8×8` witness dims, and `< 1/100` witness MSE reduction.
+- **Honest Scope Note:** `siliquant_tpu_bounds_audit.py` imports canonicalization, parsing, and replay primitives from `siliquant_tpu_bounds_oracle.py`; `--check` is therefore a **full pure-$\mathbb{Z}/\mathbb{Q}$ deterministic replay + secondary invariant cross-check** (not a zero-shared-code independent re-implementation). Under `full_replay=False` paired with `secondary_algebraic_audit`, all top-level schema/digest invariants and audited integer/witness/algebraic invariants are enforced (`18/18` on `S19c`), while full byte-for-byte recomputation requires `full_replay=True`.
+- **Zone-B Atomic Write Hardening (`--write`):** Refuses hardlinked targets (`st_nlink > 1`), generates multi-thread-unique temp filenames via `threading.Lock()` + monotonic counter + `os.getpid()` + `threading.get_ident()` + `secrets.token_hex(8)`, creates `0o600` temp files with `O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_NONBLOCK` in the anchored parent `dir_fd`, calls `os.fsync(tmp_fd)`, verifies pre-replace `os.fstat(tmp_fd).st_nlink == 1` (`HARDLINK_FORBIDDEN` with temp cleanup on violation), replaces atomically via `os.replace(..., src_dir_fd=dfd, dst_dir_fd=dfd)`, and calls `os.fsync(dfd)`; rejects deleted CWD (`CWD_UNAVAILABLE`, `rc=2`), lone UTF-16 surrogates, non-ASCII digits, and flag-like path arguments (`--write --json`, `--write=--json`, `--check=--json` -> `rc=2`, `0` files created). Under standard POSIX semantics, a malicious same-UID process with write access to the parent directory remains outside any user-space process boundary.
 
 ---
 
-## 4. Verification Receipts
+## 4. Verification Receipts (R2 Post-Final-Edit, Strictly Sequential)
 
 | Gate | Scope & Command Class | Result |
 |---|---|---|
-| **5-Mode `-I` Parity** | `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -I -B` | **PASS `5/5`**: standalone `d803101a...` ×5 (bit-identical to disk), `--check --json` `52162e3a...` ×5, `test_r5` `12/12 OK` ×5, zero-arg `OK` |
-| **Default-CLI `aletheia v2.0.0 mutate`** | `--max-mutants 0 --work-root . --add-cwd --timeout 45` on both `oracle.py` & `audit.py` | **PASS `118/118` (`100.0%`, `survived=0`, `truncated=False`)**: `oracle.py` `62/62` + `audit.py` `56/56` |
-| **Exhaustive AST `BoolOp` (`SWAP+SUBCOND_DEL`)** | All `21` `ast.BoolOp` nodes (`timeout=30`) across `oracle.py` & `audit.py` | **PASS `63/63` (`100.0%`, `surv=[]`)**: `oracle.py` `45/45` (`15` nodes) + `audit.py` `18/18` (`6` nodes) |
-| **Zone-B Adversarial Fuzzer (`S19c`)** | Full CLI + In-Memory (`full_replay=True`) against `siliquant_tpu_bounds_audit.py` / `oracle.py` | **PASS `41/41` (`100.0%`)**: `23/23` CLI + `18/18` in-memory (`bypasses=0, crashes=0`) |
-| **Live Concurrent Races & `procfs`** | `renameat2(RENAME_EXCHANGE)` + `os.link`/`os.unlink` + `/proc/kallsyms` | **PASS**: `8,955` swaps (`700` reads `0` leaks, `700` writes `0` clobbers/`0` temps); `1,619` hardlink flips (`600` writes `0` clobbers/`0` temps); `/proc/kallsyms` -> `FILE_TOO_LARGE` |
-| **Static AST & `aletheia audit-check`** | `audit-check . --strict-ancestors --safety-scan --scripts siliquant_tpu_bounds_audit.py test_siliquant_tpu_bounds_r5.py` | **PASS** (`0` findings, `0` AST floats & `0` bare `assert`s across `3/3` `.py`, `0` JSON floats, `PYC=0`, `CRLF=0`) |
+| **5-Mode Parity** | `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B` (without `-I`) | **PASS `5/5`**: standalone `d803101a...` ×5 (bit-identical to R1 & disk), `--check --json` `52162e3a...` ×5, `test_r5` `12/12 OK` ×5, zero-arg `OK` |
+| **Default-CLI `aletheia v2.0.0 mutate`** | `--max-mutants 0 --work-root . --add-cwd --timeout 45` on both `oracle.py` & `audit.py` | **PASS `136/136` (`100.0%`, `survived=0`, `truncated=False`)**: `oracle.py` `67/67` + `audit.py` `69/69` |
+| **Exhaustive AST `BoolOp` (`SWAP+SUBCOND_DEL`)** | All `23` `ast.BoolOp` nodes (`timeout=30`) across `oracle.py` & `audit.py` | **PASS `69/69` (`100.0%`, `surv=[]`)**: `oracle.py` `48/48` (`16` nodes) + `audit.py` `21/21` (`7` nodes) |
+| **Zone-B Adversarial Fuzzer (`S19c`)** | CLI + In-Memory (`full_replay=True`) + In-Memory (`full_replay=False + secondary_algebraic_audit`) | **PASS `59/59` (`100.0%`)**: `23/23` CLI + `18/18` full-replay + `18/18` non-replay+secondary (`bypasses=0, crashes=0`) |
+| **Live Concurrency, Kernel Races & `procfs`** | `24T×20` & `80T` same-target writes + `renameat2(RENAME_EXCHANGE)` + `os.link`/`os.unlink` + `/proc/kallsyms` | **PASS**: `24T×20` `480/480` OK (`0o600`, `0` errs/`0` temps) + `80T` burst `80/80` OK; `21,892` `renameat2` swaps (`700`r `0` leaks, `700`w `0` clobbers/`0` temps); `8,006` hardlink flips (`600`w `0` clobbers/`0` temps); `/proc/kallsyms` -> `FILE_TOO_LARGE` |
+| **Static AST & `aletheia audit-check`** | `audit-check . --strict-ancestors --safety-scan --scripts siliquant_tpu_bounds_audit.py test_siliquant_tpu_bounds_r5.py` | **PASS** (`0` findings, `0` AST floats/`float()`/bare `assert`s/`.isdigit()` across `3/3` `.py`, `0` JSON floats, `PYC=0`, `CRLF=0`, `0` leaks) |
 
 ---
 
-## 5. Frozen File Manifest
+## 5. Frozen R2 File Manifest
 
 | File | Lines | Bytes | SHA-256 |
 |---|---:|---:|---|
-| `siliquant_tpu_bounds_oracle.py` | 1,541 | 66,366 | `be42c81494fd60984c126674afc46d05a806618bfdc855575c0bc078a057ffc1` |
-| `siliquant_tpu_bounds_audit.py` | 471 | 20,549 | `b7a6cbd39f6d1634ce76e0d0136931ea1869f420f673229c7fca622ef78ce9eb` |
-| `test_siliquant_tpu_bounds_r5.py` | 767 | 42,702 | `d051cfee5563351a0275ea8344f63f3e611bc9b6ab991935dea9876e1014f429` |
+| `siliquant_tpu_bounds_oracle.py` | 1,602 | 68,575 | `82cd7e53bc1ef25b4592fa586b52c83eea276e3abe63d8573d7da2e2b09e694b` |
+| `siliquant_tpu_bounds_audit.py` | 545 | 23,788 | `669fbeb3cbc7f5775fb871476ecbd58fa1aecbd266af4c480c16457bc43d53b0` |
+| `test_siliquant_tpu_bounds_r5.py` | 965 | 56,340 | `b3456c3e96d81b93b8c4ae73d8cf1f92315ee95a47bf845a929ca6250f39234d` |
 | `siliquant_tpu_bounds_certificate.json` | 1 | 11,186 | `d803101aa6989b566b2c3bf539b2d4f8c74b6d2fb2cb36d7c5b24926a3fa8797` |

@@ -24,6 +24,7 @@ SCHEMA_VERSION = "aletheia.siliquant_tpu_bounds.certificate.v1"
 MAX_JSON_BYTES = 1024 * 1024
 MAX_JSON_DEPTH = 32
 MAX_INT_DIGITS = 1000
+MAX_INT_BITS = 3322
 _ASCII_DIGITS = frozenset("0123456789")
 
 INT8_MAX = 127
@@ -136,8 +137,15 @@ def parse_exact_rational(text: Any, name: str) -> Fraction:
     return Fraction(num, den)
 
 
+def _require_bounded_int(val: int, name: str) -> None:
+    if val.bit_length() > MAX_INT_BITS:
+        raise SiliquantTpuBoundsError("INT_TOO_LARGE", f"{name} exceeds {MAX_INT_BITS}-bit limit")
+
+
 def format_exact_rational(q: Any) -> str:
     val = require_exact_fraction(q, "q")
+    _require_bounded_int(val.numerator, "q.numerator")
+    _require_bounded_int(val.denominator, "q.denominator")
     if val.denominator == 1:
         return str(val.numerator)
     return f"{val.numerator}/{val.denominator}"
@@ -146,13 +154,15 @@ def format_exact_rational(q: Any) -> str:
 def format_decimal_trunc(q: Any, places: Any) -> str:
     """Deterministic toward-zero decimal truncation of exact Fraction using integer arithmetic only."""
     val = require_exact_fraction(q, "q")
+    _require_bounded_int(val.numerator, "q.numerator")
+    _require_bounded_int(val.denominator, "q.denominator")
     dp = require_exact_int(places, "places", min_val=0, max_val=18)
     neg = val < 0
     num = -val.numerator if neg else val.numerator
     den = val.denominator
     scale = 10 ** dp
     scaled = (num * scale) // den
-    prefix = "-" if neg else ""
+    prefix = "-" if (neg and scaled != 0) else ""
     if dp == 0:
         return f"{prefix}{scaled}"
     whole, frac = divmod(scaled, scale)
@@ -163,7 +173,10 @@ def _validate_json_value(val: Any, depth: int) -> None:
     if depth > MAX_JSON_DEPTH:
         raise SiliquantTpuBoundsError("JSON_TOO_DEEP", "JSON nesting depth exceeded")
     t = type(val)
-    if t in (bool, int) or val is None:
+    if t is bool or val is None:
+        return
+    if t is int:
+        _require_bounded_int(val, "json_int")
         return
     if t is str:
         require_exact_str(val, "json_str", non_empty=False)
@@ -199,6 +212,11 @@ def parse_strict_json_text(text: Any, *, require_object: bool = True) -> Any:
     def _reject_const(token: str) -> Any:
         raise SiliquantTpuBoundsError("NON_FINITE_FORBIDDEN", f"JSON constant forbidden: {token}")
 
+    def _parse_json_int(token: str) -> int:
+        val = parse_exact_int_ascii(token, "json_int")
+        _require_bounded_int(val, "json_int")
+        return val
+
     def _no_dup_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for k, v in pairs:
@@ -211,6 +229,7 @@ def parse_strict_json_text(text: Any, *, require_object: bool = True) -> Any:
         parsed = json.loads(
             s,
             parse_float=_reject_float,
+            parse_int=_parse_json_int,
             parse_constant=_reject_const,
             object_pairs_hook=_no_dup_pairs,
         )
@@ -436,6 +455,66 @@ def nearest_e8_exact(x: Any) -> tuple[Fraction, ...]:
     return c0_q if d0 <= d1 else c1_q
 
 
+def _validate_lut_vector(z: Any, name: str, max_shell: int) -> tuple[int, ...]:
+    v = _require_int_vec8(z, name)
+    if not is_in_doubled_e8(v):
+        raise SiliquantTpuBoundsError("INVALID_LUT_VECTOR", f"{name} is not in 2*E_8")
+    if doubled_e8_shell(v) > max_shell:
+        raise SiliquantTpuBoundsError("LUT_VECTOR_OUT_OF_BALL", f"{name} exceeds shell {max_shell}")
+    return v
+
+
+def _validate_lut(lut_doubled: Any, max_shell: int) -> tuple[tuple[int, ...], ...]:
+    if type(lut_doubled) is not tuple or not lut_doubled:
+        raise SiliquantTpuBoundsError("INVALID_LUT", "lut_doubled must be non-empty tuple")
+    return tuple(
+        _validate_lut_vector(z, f"lut_doubled[{idx}]", max_shell) for idx, z in enumerate(lut_doubled)
+    )
+
+
+def _nearest_e8_in_validated_ball(
+    xv: tuple[Fraction, ...],
+    mm: int,
+    validated_lut: tuple[tuple[int, ...], ...],
+) -> int:
+    limit = 8 * mm
+    # Fast exact check: if unconstrained Conway-Sloane nearest point lies inside the ball, it is globally optimal.
+    cand = nearest_e8_exact(xv)
+    z_cand = tuple(int(2 * v) for v in cand)
+    if sum(c * c for c in z_cand) <= limit:
+        for idx, z in enumerate(validated_lut):
+            if z == z_cand:
+                return idx
+        raise SiliquantTpuBoundsError("LUT_MISSING_POINT", "LUT does not contain unconstrained optimal point")
+    # Outside the ball: clear common denominator once and run exact pure-int argmin over the entire finite ball LUT.
+    common_den = math.lcm(*(v.denominator for v in xv))
+    x_scaled = tuple(2 * v.numerator * (common_den // v.denominator) for v in xv)
+    z0 = validated_lut[0]
+    best_idx = 0
+    best_d = sum((x_scaled[i] - common_den * z0[i]) ** 2 for i in range(8))
+    for idx in range(1, len(validated_lut)):
+        z = validated_lut[idx]
+        d = sum((x_scaled[i] - common_den * z[i]) ** 2 for i in range(8))
+        if d < best_d:
+            best_d = d
+            best_idx = idx
+    return best_idx
+
+
+def _encode_2stage_validated(
+    xv: tuple[Fraction, ...],
+    sc: Fraction,
+    sf: Fraction,
+    mm: int,
+    validated_lut: tuple[tuple[int, ...], ...],
+) -> tuple[int, int]:
+    idx_c = _nearest_e8_in_validated_ball(tuple(v / sc for v in xv), mm, validated_lut)
+    q1 = tuple(Fraction(c, 2) for c in validated_lut[idx_c])
+    r1 = tuple(a - sc * b for a, b in zip(xv, q1))
+    idx_f = _nearest_e8_in_validated_ball(tuple(v / sf for v in r1), mm, validated_lut)
+    return idx_c, idx_f
+
+
 def nearest_e8_in_ball_doubled(
     x: Any,
     m_max: Any,
@@ -444,30 +523,8 @@ def nearest_e8_in_ball_doubled(
     """Return exact LUT index minimizing `||x - z/2||_2^2` over `z in 2*E_8` with `m(z) <= m_max`."""
     xv = _require_frac_vec8(x, "x")
     mm = require_exact_int(m_max, "m_max", min_val=0, max_val=2)
-    if type(lut_doubled) is not tuple or not lut_doubled:
-        raise SiliquantTpuBoundsError("INVALID_LUT", "lut_doubled must be non-empty tuple")
-    limit = 8 * mm
-    # Fast exact check: if unconstrained Conway-Sloane nearest point lies inside the ball, it is globally optimal.
-    cand = nearest_e8_exact(xv)
-    z_cand = tuple(int(2 * v) for v in cand)
-    if sum(c * c for c in z_cand) <= limit:
-        for idx, z in enumerate(lut_doubled):
-            if z == z_cand:
-                return idx
-        raise SiliquantTpuBoundsError("LUT_MISSING_POINT", "LUT does not contain unconstrained optimal point")
-    # Outside the ball: clear common denominator once and run exact pure-int argmin over the entire finite ball LUT.
-    common_den = math.lcm(*(v.denominator for v in xv))
-    x_scaled = tuple(2 * v.numerator * (common_den // v.denominator) for v in xv)
-    z0 = _require_int_vec8(lut_doubled[0], "lut_doubled[0]")
-    best_idx = 0
-    best_d = sum((x_scaled[i] - common_den * z0[i]) ** 2 for i in range(8))
-    for idx in range(1, len(lut_doubled)):
-        z = _require_int_vec8(lut_doubled[idx], f"lut_doubled[{idx}]")
-        d = sum((x_scaled[i] - common_den * z[i]) ** 2 for i in range(8))
-        if d < best_d:
-            best_d = d
-            best_idx = idx
-    return best_idx
+    validated_lut = _validate_lut(lut_doubled, mm)
+    return _nearest_e8_in_validated_ball(xv, mm, validated_lut)
 
 
 def encode_2stage_residual_e8(
@@ -482,11 +539,9 @@ def encode_2stage_residual_e8(
     xv = _require_frac_vec8(x, "x")
     sc = require_exact_fraction(s_c, "s_c", positive=True)
     sf = require_exact_fraction(s_f, "s_f", positive=True)
-    idx_c = nearest_e8_in_ball_doubled(tuple(v / sc for v in xv), m_max, lut_doubled)
-    q1 = tuple(Fraction(c, 2) for c in lut_doubled[idx_c])
-    r1 = tuple(a - sc * b for a, b in zip(xv, q1))
-    idx_f = nearest_e8_in_ball_doubled(tuple(v / sf for v in r1), m_max, lut_doubled)
-    return idx_c, idx_f
+    mm = require_exact_int(m_max, "m_max", min_val=0, max_val=2)
+    validated_lut = _validate_lut(lut_doubled, mm)
+    return _encode_2stage_validated(xv, sc, sf, mm, validated_lut)
 
 
 def decode_2stage_residual_e8(
@@ -495,8 +550,11 @@ def decode_2stage_residual_e8(
     s_c: Any,
     s_f: Any,
     lut_doubled: Any,
+    *,
+    max_shell: int = 5,
 ) -> tuple[Fraction, ...]:
-    """O(1) branchless 2-gather + 1-FMA decoder: `x_hat = s_c * (LUT[idx_c]/2) + s_f * (LUT[idx_f]/2)`."""
+    """O(1) branchless 2-gather + 1-mul + 1-FMA decoder: `x_hat = s_c*(LUT[idx_c]/2) + s_f*(LUT[idx_f]/2)`."""
+    ms = require_exact_int(max_shell, "max_shell", min_val=0, max_val=5)
     if type(lut_doubled) is not tuple or not lut_doubled:
         raise SiliquantTpuBoundsError("INVALID_LUT", "lut_doubled must be non-empty tuple")
     n = len(lut_doubled)
@@ -504,8 +562,8 @@ def decode_2stage_residual_e8(
     if_ = require_exact_int(idx_f, "idx_f", min_val=0, max_val=n - 1)
     sc = require_exact_fraction(s_c, "s_c", positive=True)
     sf = require_exact_fraction(s_f, "s_f", positive=True)
-    zc = _require_int_vec8(lut_doubled[ic], "lut_doubled[idx_c]")
-    zf = _require_int_vec8(lut_doubled[if_], "lut_doubled[idx_f]")
+    zc = _validate_lut_vector(lut_doubled[ic], "lut_doubled[idx_c]", ms)
+    zf = _validate_lut_vector(lut_doubled[if_], "lut_doubled[idx_f]", ms)
     return tuple(sc * Fraction(zc[i], 2) + sf * Fraction(zf[i], 2) for i in range(8))
 
 
@@ -1036,18 +1094,19 @@ def certify_pillar3_residual_flat_lut_e8_codec() -> dict[str, Any]:
     all_decode_exact = True
     all_opt_ratio_le_quarter = True
 
+    validated_m2 = _validate_lut(lut_m2, 2)
     for label, x in test_suite:
         # Stage 1
-        idx_c_only = nearest_e8_in_ball_doubled(x, 2, lut_m2)
-        q1 = tuple(Fraction(c, 2) for c in lut_m2[idx_c_only])
+        idx_c_only = _nearest_e8_in_validated_ball(x, 2, validated_m2)
+        q1 = tuple(Fraction(c, 2) for c in validated_m2[idx_c_only])
         d1 = sum(((a - b) * (a - b) for a, b in zip(x, q1)), Fraction(0, 1))
 
         # Stage 2 fixed s_f = s_c / 3
-        ic_fix, if_fix = encode_2stage_residual_e8(x, s_c, sf_fixed, lut_m2, m_max=2)
-        xhat_fix = decode_2stage_residual_e8(ic_fix, if_fix, s_c, sf_fixed, lut_m2)
+        ic_fix, if_fix = _encode_2stage_validated(x, s_c, sf_fixed, 2, validated_m2)
+        xhat_fix = decode_2stage_residual_e8(ic_fix, if_fix, s_c, sf_fixed, validated_m2)
         # Verify 2-gather + 1-FMA decode matches direct sum exactly
         direct_fix = tuple(
-            s_c * Fraction(lut_m2[ic_fix][i], 2) + sf_fixed * Fraction(lut_m2[if_fix][i], 2)
+            s_c * Fraction(validated_m2[ic_fix][i], 2) + sf_fixed * Fraction(validated_m2[if_fix][i], 2)
             for i in range(8)
         )
         if xhat_fix != direct_fix:
@@ -1059,8 +1118,8 @@ def certify_pillar3_residual_flat_lut_e8_codec() -> dict[str, Any]:
         best_d2 = Fraction(10 ** 9, 1)
         best_pair = (0, 0)
         for sf_cand in sf_grid:
-            ic_c, if_c = encode_2stage_residual_e8(x, s_c, sf_cand, lut_m2, m_max=2)
-            xhat_c = decode_2stage_residual_e8(ic_c, if_c, s_c, sf_cand, lut_m2)
+            ic_c, if_c = _encode_2stage_validated(x, s_c, sf_cand, 2, validated_m2)
+            xhat_c = decode_2stage_residual_e8(ic_c, if_c, s_c, sf_cand, validated_m2)
             d2_c = sum(((a - b) * (a - b) for a, b in zip(x, xhat_c)), Fraction(0, 1))
             if d2_c < best_d2:
                 best_d2 = d2_c
@@ -1358,11 +1417,12 @@ def certify_pillar5_safety_refusal_margin_preservation() -> dict[str, Any]:
 
     # 2. 2-Stage Residual Flat-LUT E_8 (m <= 2 32 KiB LUT, s_c = 1, s_f = 1/8)
     s_c = Fraction(1, 1)
+    validated_m2 = _validate_lut(lut_m2, 2)
     s_f = Fraction(1, 8)
     w_res_e8: list[list[Fraction]] = []
     for row in w_base:
-        ic, if_ = encode_2stage_residual_e8(tuple(row), s_c, s_f, lut_m2, m_max=2)
-        w_res_e8.append(list(decode_2stage_residual_e8(ic, if_, s_c, s_f, lut_m2)))
+        ic, if_ = _encode_2stage_validated(tuple(row), s_c, s_f, 2, validated_m2)
+        w_res_e8.append(list(decode_2stage_residual_e8(ic, if_, s_c, s_f, validated_m2)))
 
     dw_scalar = _sub(w_scalar, w_base)
     dw_res_e8 = _sub(w_res_e8, w_base)
@@ -1479,6 +1539,7 @@ def build_standalone_certificate() -> dict[str, Any]:
 
 def validate_certificate_payload(cert: Any, *, full_replay: bool = True) -> dict[str, Any]:
     """Fail-closed validation of certificate structure, SHA-256 digests, and full pure-Q replay."""
+    replay_flag = require_exact_bool(full_replay, "full_replay")
     if type(cert) is not dict:
         raise SiliquantTpuBoundsError("CERT_NOT_OBJECT", "certificate must be dict")
     _validate_json_value(cert, 0)
@@ -1526,7 +1587,7 @@ def validate_certificate_payload(cert: Any, *, full_replay: bool = True) -> dict
     if c_sha != actual_c_sha:
         raise SiliquantTpuBoundsError("CERT_SHA_MISMATCH", "certificate_sha256 mismatch")
 
-    if full_replay:
+    if replay_flag:
         rebuilt = build_standalone_certificate()
         if canonical_json_bytes(rebuilt) != canonical_json_bytes(cert):
             raise SiliquantTpuBoundsError("REPLAY_MISMATCH", "certificate failed exact deterministic replay")
@@ -1537,5 +1598,5 @@ def validate_certificate_payload(cert: Any, *, full_replay: bool = True) -> dict
         "track_id": TRACK_ID,
         "payload_sha256": p_sha,
         "certificate_sha256": c_sha,
-        "full_replay": full_replay,
+        "full_replay": replay_flag,
     }

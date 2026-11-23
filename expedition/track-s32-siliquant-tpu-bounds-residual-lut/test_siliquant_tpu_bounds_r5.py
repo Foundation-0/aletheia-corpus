@@ -14,7 +14,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
@@ -277,16 +279,49 @@ class TestTrackS32SiliquantTpuBoundsR5(unittest.TestCase):
         self.assertEqual(oracle.format_exact_rational(Fraction(5, 1)), "5")
         self.assertEqual(oracle.format_exact_rational(Fraction(-5, 3)), "-5/3")
         self.assertEqual(oracle.format_decimal_trunc(Fraction(-7, 4), 2), "-1.75")
+        self.assertEqual(oracle.format_decimal_trunc(Fraction(7, 4), 2), "1.75")
         self.assertEqual(oracle.format_decimal_trunc(Fraction(7, 4), 0), "1")
+        self.assertEqual(oracle.format_decimal_trunc(Fraction(-1, 1000), 2), "0.00")
+        self.assertEqual(oracle.format_decimal_trunc(Fraction(-1, 1000), 0), "0")
+        self.assertEqual(oracle.format_decimal_trunc(Fraction(0, 1), 2), "0.00")
         self.assertEqual(oracle.format_decimal_trunc(Fraction(1, 3), 18), "0.333333333333333333")
         with self.assertRaises(Err):
             oracle.format_decimal_trunc(Fraction(1, 2), 19)
+
+        # Bounded-integer cap (MAX_INT_BITS == 3322 boundary; no raw ValueError on 10**4500)
+        max_ok = (1 << oracle.MAX_INT_BITS) - 1
+        too_big = 1 << oracle.MAX_INT_BITS
+        self.assertEqual(oracle.format_exact_rational(Fraction(max_ok, 1)), str(max_ok))
+        self.assertEqual(oracle.format_decimal_trunc(Fraction(max_ok, 1), 0), str(max_ok))
+        for bad_q in (
+            Fraction(too_big, 1),
+            Fraction(1, too_big),
+            Fraction(10 ** 4500, 1),
+            Fraction(1, 10 ** 4500),
+        ):
+            with self.assertRaises(Err) as cm_r:
+                oracle.format_exact_rational(bad_q)
+            self.assertEqual(cm_r.exception.code, "INT_TOO_LARGE")
+            with self.assertRaises(Err) as cm_d:
+                oracle.format_decimal_trunc(bad_q, 2)
+            self.assertEqual(cm_d.exception.code, "INT_TOO_LARGE")
 
     def test_07_json_canonicalization_and_strict_parser(self) -> None:
         raw = oracle.canonical_json_bytes({"b": [1, True, None, "x"], "a": 0})
         self.assertEqual(raw, b'{"a":0,"b":[1,true,null,"x"]}')
         with self.assertRaises(Err):
             oracle.canonical_json_bytes({"f": Fraction(1, 2)})
+        # Bounded int boundary in canonical_json_bytes and parse_strict_json_text (no raw ValueError!)
+        max_ok = (1 << oracle.MAX_INT_BITS) - 1
+        self.assertIn(str(max_ok).encode("ascii"), oracle.canonical_json_bytes({"ok": max_ok}))
+        for huge in (1 << oracle.MAX_INT_BITS, -(1 << oracle.MAX_INT_BITS), 10 ** 4300):
+            with self.assertRaises(Err) as cm_hi:
+                oracle.canonical_json_bytes({"big": huge})
+            self.assertEqual(cm_hi.exception.code, "INT_TOO_LARGE")
+        for huge_json in ('{"big":' + "9" * 4200 + "}", '{"big":' + "9" * 4500 + "}"):
+            with self.assertRaises(Err) as cm_hj:
+                oracle.parse_strict_json_text(huge_json, require_object=True)
+            self.assertEqual(cm_hj.exception.code, "INT_TOKEN_TOO_LONG")
         # Depth boundary: 32 nested lists OK, 33 rejected
         nested_ok: object = 0
         for _ in range(oracle.MAX_JSON_DEPTH):
@@ -375,6 +410,12 @@ class TestTrackS32SiliquantTpuBoundsR5(unittest.TestCase):
                  Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1))
         idx_far = oracle.nearest_e8_in_ball_doubled(far_x, 2, lut_m2)
         self.assertEqual(lut_m2[idx_far], (4, 0, 0, 0, 0, 0, 0, 0))
+        # Valid public encode_2stage_residual_e8 + decode_2stage_residual_e8 round-trip
+        enc_c, enc_f = oracle.encode_2stage_residual_e8(far_x, Fraction(1, 1), Fraction(1, 2), lut_m2, m_max=2)
+        self.assertEqual(
+            oracle.decode_2stage_residual_e8(enc_c, enc_f, Fraction(1, 1), Fraction(1, 2), lut_m2),
+            (Fraction(3, 1),) + (Fraction(0, 1),) * 7,
+        )
         # LUT validation errors (assert exact INVALID_LUT on BOTH empty tuple AND non-tuple list!)
         with self.assertRaises(Err) as cm_l1:
             oracle.nearest_e8_in_ball_doubled(v_half, 2, ())
@@ -393,6 +434,51 @@ class TestTrackS32SiliquantTpuBoundsR5(unittest.TestCase):
         self.assertEqual(cm_l5.exception.code, "INVALID_LUT")
         with self.assertRaises(Err):
             oracle.decode_2stage_residual_e8(2401, 0, Fraction(1, 1), Fraction(1, 2), lut_m2)
+
+        # Custom LUT vector validation (S32-VER-02 / S32-DS-02): non-2E8 and out-of-ball rejected in both encode & decode
+        bad_non_e8_lut = ((100, 1, 0, 0, 0, 0, 0, 0),)
+        bad_oob_m2_lut = ((4, 4, 0, 0, 0, 0, 0, 0),)  # shell 4 > 2
+        bad_oob_m5_lut = ((10, 10, 0, 0, 0, 0, 0, 0),)  # shell 25 > 5
+        shell1_lut = ((2, 2, 0, 0, 0, 0, 0, 0),)  # exact shell 1
+        shell5_lut = ((6, 2, 0, 0, 0, 0, 0, 0),)  # exact shell 5 (36+4 = 40 = 8*5)
+        with self.assertRaises(Err) as cm_nv1:
+            oracle.nearest_e8_in_ball_doubled(far_x, 2, bad_non_e8_lut)
+        self.assertEqual(cm_nv1.exception.code, "INVALID_LUT_VECTOR")
+        with self.assertRaises(Err) as cm_ob1:
+            oracle.nearest_e8_in_ball_doubled(far_x, 2, bad_oob_m2_lut)
+        self.assertEqual(cm_ob1.exception.code, "LUT_VECTOR_OUT_OF_BALL")
+        with self.assertRaises(Err) as cm_ob2:
+            oracle.nearest_e8_in_ball_doubled(far_x, 2, bad_oob_m5_lut)
+        self.assertEqual(cm_ob2.exception.code, "LUT_VECTOR_OUT_OF_BALL")
+        with self.assertRaises(Err) as cm_enc_bad:
+            oracle.encode_2stage_residual_e8(far_x, Fraction(1, 1), Fraction(1, 2), bad_non_e8_lut)
+        self.assertEqual(cm_enc_bad.exception.code, "INVALID_LUT_VECTOR")
+        with self.assertRaises(Err) as cm_dnv:
+            oracle.decode_2stage_residual_e8(0, 0, Fraction(1, 1), Fraction(1, 2), bad_non_e8_lut)
+        self.assertEqual(cm_dnv.exception.code, "INVALID_LUT_VECTOR")
+        with self.assertRaises(Err) as cm_dob:
+            oracle.decode_2stage_residual_e8(0, 0, Fraction(1, 1), Fraction(1, 2), bad_oob_m5_lut)
+        self.assertEqual(cm_dob.exception.code, "LUT_VECTOR_OUT_OF_BALL")
+        # Also validate fine index entry when coarse index is valid
+        mixed_bad_lut = ((0, 0, 0, 0, 0, 0, 0, 0), (100, 1, 0, 0, 0, 0, 0, 0))
+        with self.assertRaises(Err) as cm_dfine:
+            oracle.decode_2stage_residual_e8(0, 1, Fraction(1, 1), Fraction(1, 2), mixed_bad_lut)
+        self.assertEqual(cm_dfine.exception.code, "INVALID_LUT_VECTOR")
+        # Exact max_shell boundaries (shell == max_shell OK; shell > max_shell rejected)
+        self.assertEqual(
+            oracle.decode_2stage_residual_e8(0, 0, Fraction(1, 1), Fraction(1, 2), shell1_lut, max_shell=1),
+            (Fraction(3, 2), Fraction(3, 2)) + (Fraction(0, 1),) * 6,
+        )
+        with self.assertRaises(Err) as cm_ms0:
+            oracle.decode_2stage_residual_e8(0, 0, Fraction(1, 1), Fraction(1, 2), shell1_lut, max_shell=0)
+        self.assertEqual(cm_ms0.exception.code, "LUT_VECTOR_OUT_OF_BALL")
+        self.assertEqual(
+            oracle.decode_2stage_residual_e8(0, 0, Fraction(1, 1), Fraction(1, 2), shell5_lut, max_shell=5),
+            (Fraction(9, 2), Fraction(3, 2)) + (Fraction(0, 1),) * 6,
+        )
+        with self.assertRaises(Err):
+            oracle.decode_2stage_residual_e8(0, 0, Fraction(1, 1), Fraction(1, 2), shell5_lut, max_shell=6)
+
         with self.assertRaises(Err) as cm_qlen:
             oracle.nearest_e8_exact((Fraction(0, 1),) * 7)
         self.assertEqual(cm_qlen.exception.code, "INVALID_Q_VEC8")
@@ -424,11 +510,22 @@ class TestTrackS32SiliquantTpuBoundsR5(unittest.TestCase):
         self.assertEqual(cm_m5.exception.code, "NON_SYMMETRIC_MATRIX")
 
     def test_09_certificate_validation_and_secondary_audit_killers(self) -> None:
-        # Valid full replay and non-replay
+        # Valid full replay and non-replay + strict bool check on full_replay (S32-VER-03)
         res_ok = oracle.validate_certificate_payload(self.cert, full_replay=True)
         self.assertIs(res_ok["valid"], True)
         res_nr = oracle.validate_certificate_payload(self.cert, full_replay=False)
         self.assertIs(res_nr["full_replay"], False)
+        for bad_flag in ("yes", 1, 0, None):
+            with self.assertRaises(Err) as cm_rf:
+                oracle.validate_certificate_payload(self.cert, full_replay=bad_flag)  # type: ignore[arg-type]
+            self.assertEqual(cm_rf.exception.code, "INVALID_BOOL")
+
+        # Unbounded int inside cert payload rejected cleanly (no raw ValueError!)
+        c_big = copy.deepcopy(self.cert)
+        c_big["payload"]["pillar2_wcet_vmem_tpu_roofline"]["tpu_v5e_vmem_bytes"] = 10 ** 4300
+        with self.assertRaises(Err) as cm_cbig:
+            oracle.validate_certificate_payload(c_big, full_replay=False)
+        self.assertEqual(cm_cbig.exception.code, "INT_TOO_LARGE")
 
         # Top-level structure tamper tests (assert exact error codes!)
         with self.assertRaises(Err) as cm_c0:
@@ -452,10 +549,16 @@ class TestTrackS32SiliquantTpuBoundsR5(unittest.TestCase):
                 oracle.validate_certificate_payload(c_bad, full_replay=False)
             self.assertEqual(cm_f.exception.code, expected_code)
 
-        # Boundary test: aggregate_opt_ratio == "1/8" exactly MUST PASS secondary_algebraic_audit!
+        # Exact inclusive boundary tests: aggregate_opt_ratio == 1/8, block_h2_max == 127, cs_dot_32w == 32767 MUST PASS!
         p_eq_1_8 = copy.deepcopy(self.payload)
         p_eq_1_8["pillar3_residual_flat_lut_e8_codec"]["aggregate_opt_ratio"] = "1/8"
         self.assertIs(audit.secondary_algebraic_audit(p_eq_1_8)["secondary_audit_passed"], True)
+        p_eq_127 = copy.deepcopy(self.payload)
+        p_eq_127["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b136s8"]["block_h2_max"] = oracle.INT8_MAX
+        self.assertIs(audit.secondary_algebraic_audit(p_eq_127)["secondary_audit_passed"], True)
+        p_eq_32767 = copy.deepcopy(self.payload)
+        p_eq_32767["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"]["cs_dot_32w_int8_sym127"] = oracle.INT16_MAX
+        self.assertIs(audit.secondary_algebraic_audit(p_eq_32767)["secondary_audit_passed"], True)
 
         # Re-signed tampered payload passes SHA checks with full_replay=False, fails full_replay=True AND secondary_algebraic_audit!
         def _resign(payload_mut: dict[str, object]) -> dict[str, object]:
@@ -509,12 +612,46 @@ class TestTrackS32SiliquantTpuBoundsR5(unittest.TestCase):
             lambda p: p["pillar5_safety_refusal_margin_preservation"].__setitem__("scalar_breaks_refusal_boundary", False),
             lambda p: p["pillar5_safety_refusal_margin_preservation"].__setitem__("token_embd_quantized_by_block_lut", True),
             lambda p: p["pillar5_safety_refusal_margin_preservation"].__setitem__("mse_reduction_rho", "1/100"),
+            # R2 secondary_algebraic_audit strict type, length & BoolOp/SWAP killers (S32-VER-03)
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"].__setitem__("extra_regime", {}),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"].pop("1block_E8_3.0bpw"),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"].__setitem__("m_max", True),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"]["max_abs_z_witness"].__setitem__(1, True),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"].__setitem__("max_abs_z_witness", None),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"].__setitem__("max_abs_z_witness", (0,) * 8),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"].__setitem__("max_abs_z_witness", [0] * 7),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"].__setitem__("exact_dot_32w_witness_blocks", None),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"].__setitem__("exact_dot_32w_witness_blocks", tuple([0] * 8 for _ in range(4))),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"].__setitem__("exact_dot_32w_witness_blocks", [[0] * 8] * 3),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"]["exact_dot_32w_witness_blocks"].__setitem__(0, None),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"]["exact_dot_32w_witness_blocks"].__setitem__(0, (0,) * 8),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"]["exact_dot_32w_witness_blocks"].__setitem__(0, [0] * 7),
+            lambda p: p["pillar1_precast_overflow_separation"]["regimes"]["EBG32:b88s8"]["exact_dot_32w_witness_blocks"][0].__setitem__(0, True),
+            lambda p: p["pillar1_precast_overflow_separation"]["accumulator_width_k16384"].__setitem__("hidden_dim_k", True),
+            lambda p: p["pillar2_wcet_vmem_tpu_roofline"]["tpu_v5e_three_way_roofline"].__setitem__("hbm_bandwidth_gbs", True),
+            lambda p: p["pillar3_residual_flat_lut_e8_codec"].__setitem__("codec_distortion_suite", None),
+            lambda p: p["pillar3_residual_flat_lut_e8_codec"].__setitem__("codec_distortion_suite", tuple(p["pillar3_residual_flat_lut_e8_codec"]["codec_distortion_suite"])),
+            lambda p: p["pillar3_residual_flat_lut_e8_codec"].__setitem__("codec_distortion_suite", p["pillar3_residual_flat_lut_e8_codec"]["codec_distortion_suite"][:5]),
+            lambda p: p["pillar3_residual_flat_lut_e8_codec"]["codec_distortion_suite"].__setitem__(0, []),
+            lambda p: p["pillar3_residual_flat_lut_e8_codec"]["codec_distortion_suite"][0].__setitem__("idx_c_opt", True),
+            lambda p: p["pillar3_residual_flat_lut_e8_codec"]["codec_distortion_suite"][0].__setitem__("idx_f_opt", True),
+            lambda p: p["pillar5_safety_refusal_margin_preservation"].__setitem__("matrix_dim_n", 7),
+            lambda p: p["pillar5_safety_refusal_margin_preservation"].__setitem__("matrix_dim_d", 7),
+            lambda p: p["pillar5_safety_refusal_margin_preservation"].__setitem__("matrix_dim_n", True),
         ]
         for fn in mutators:
             pm = copy.deepcopy(self.payload)
             fn(pm)
             with self.assertRaises(Err):
                 audit.secondary_algebraic_audit(pm)
+
+        # Short-circuit order killer for matrix_dim_n != 8 or matrix_dim_d != 8 (kills BoolOp SWAP!)
+        pm_dim_order = copy.deepcopy(self.payload)
+        pm_dim_order["pillar5_safety_refusal_margin_preservation"]["matrix_dim_n"] = 7
+        pm_dim_order["pillar5_safety_refusal_margin_preservation"]["matrix_dim_d"] = True
+        with self.assertRaises(Err) as cm_dim:
+            audit.secondary_algebraic_audit(pm_dim_order)
+        self.assertEqual(cm_dim.exception.code, "AUDIT_P5_DIM")
 
     # -----------------------------------------------------------------------
     # 3. Zone-B File Security, CLI Parsing & Adversarial Path Hardening
@@ -650,16 +787,75 @@ class TestTrackS32SiliquantTpuBoundsR5(unittest.TestCase):
                 audit.check_certificate_file(noncan_p)
             self.assertEqual(cm_nc.exception.code, "NON_CANONICAL_BYTES")
 
-            # Temp file collision retry (1 pre-existing tmp file -> succeeds on attempt 1) & exhaustion (all 16)
+            # Monotonic counter & uniqueness of _next_tmp_name (S32-VER-04 / S32-DS-04)
+            tn1 = audit._next_tmp_name("col.json")
+            tn2 = audit._next_tmp_name("col.json")
+            self.assertNotEqual(tn1, tn2)
+            seq1 = oracle.parse_exact_int_ascii(tn1.split(".")[-2], "seq1")
+            seq2 = oracle.parse_exact_int_ascii(tn2.split(".")[-2], "seq2")
+            self.assertEqual(seq2, seq1 + 1)
+
+            # Temp file collision retry (1 pre-existing tmp -> succeeds on attempt 2) & exhaustion (all 16)
             col_target = tdp / "col.json"
-            first_tmp = tdp / f".col.json.s32tmp.{os.getpid()}.0"
+            first_tmp = tdp / ".col.json.s32tmp.fixed0"
             first_tmp.write_bytes(b"occupy")
-            audit.write_regular_file_bytes(col_target, b"ok\n")
+            with mock.patch.object(
+                audit,
+                "_next_tmp_name",
+                side_effect=[".col.json.s32tmp.fixed0", ".col.json.s32tmp.fixed1"],
+            ):
+                audit.write_regular_file_bytes(col_target, b"ok\n")
             self.assertEqual(col_target.read_bytes(), b"ok\n")
-            for k in range(16):
-                (tdp / f".col2.json.s32tmp.{os.getpid()}.{k}").write_bytes(b"x")
-            with self.assertRaises(Err):
-                audit.write_regular_file_bytes(tdp / "col2.json", b"ok\n")
+
+            col2_tmp = tdp / ".col2.json.s32tmp.occupied"
+            col2_tmp.write_bytes(b"x")
+            with mock.patch.object(audit, "_next_tmp_name", return_value=".col2.json.s32tmp.occupied"):
+                with self.assertRaises(Err) as cm_col2:
+                    audit.write_regular_file_bytes(tdp / "col2.json", b"ok\n")
+            self.assertEqual(cm_col2.exception.code, "FILE_WRITE_ERROR")
+
+            # Temp file hardlink guard (st_nlink != 1 -> HARDLINK_FORBIDDEN + temp cleanup)
+            hl_tmp_target = tdp / "hl_tmp.json"
+            real_fstat = os.fstat
+
+            def _fake_fstat(fd: int) -> os.stat_result:
+                st = real_fstat(fd)
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev, 2, st.st_uid, st.st_gid, st.st_size, st.st_atime, st.st_mtime, st.st_ctime))
+
+            with mock.patch.object(audit.os, "fstat", side_effect=_fake_fstat):
+                with self.assertRaises(Err) as cm_hltmp:
+                    audit.write_regular_file_bytes(hl_tmp_target, b"ok\n")
+            self.assertEqual(cm_hltmp.exception.code, "HARDLINK_FORBIDDEN")
+            self.assertEqual(list(tdp.glob(".hl_tmp.json.s32tmp.*")), [])
+
+            # Live 24-thread concurrent same-target write stress (48/48 OK in unit suite; 24Tx20=480 in stress gate)
+            conc_target = tdp / "concurrent.json"
+            conc_errors: list[str] = []
+            conc_lock = threading.Lock()
+            conc_ok = 0
+
+            def _writer(tid: int) -> None:
+                nonlocal conc_ok
+                payload_bytes = f'{{"tid":{tid}}}\n'.encode("ascii")
+                for _ in range(2):
+                    try:
+                        audit.write_regular_file_bytes(conc_target, payload_bytes)
+                        with conc_lock:
+                            conc_ok += 1
+                    except Exception as exc:  # pragma: no cover - must never trigger
+                        with conc_lock:
+                            conc_errors.append(f"t{tid}: {type(exc).__name__}: {exc}")
+
+            threads = [threading.Thread(target=_writer, args=(t,)) for t in range(24)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join()
+            self.assertEqual(conc_errors, [])
+            self.assertEqual(conc_ok, 48)
+            self.assertEqual(list(tdp.glob(".concurrent.json.s32tmp.*")), [])
+            parsed_final = oracle.parse_strict_json_text(conc_target.read_bytes().decode("ascii"), require_object=True)
+            self.assertIn("tid", parsed_final)
 
             # chmod 000 unreadable file & directory
             if os.geteuid() != 0:
@@ -730,6 +926,8 @@ class TestTrackS32SiliquantTpuBoundsR5(unittest.TestCase):
                 self.assertIs(err_obj["valid"], False)
                 if bad == "not_a_list":
                     self.assertEqual(err_obj["error_code"], "INVALID_ARGV")
+                if bad == ["--write", ""]:
+                    self.assertEqual(err_obj["error_code"], "INVALID_PATH_ARG")
             # Ensure `--write --json` created ZERO files named `--json` in CWD
             self.assertFalse(Path("--json").exists())
 

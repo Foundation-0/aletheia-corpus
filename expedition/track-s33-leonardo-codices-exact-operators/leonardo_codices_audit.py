@@ -16,8 +16,10 @@ from fractions import Fraction
 import hashlib
 import os
 from pathlib import Path
+import secrets
 import stat
 import sys
+import threading
 from typing import Any, Sequence
 
 _THIS_DIR = str(Path(__file__).resolve().parent)
@@ -40,7 +42,9 @@ from leonardo_codices_oracle import (
 
 _EXACT_PATH_TYPE = type(Path("."))
 _READ_CHUNK_BYTES = 65536
+_TMP_LOCK = threading.Lock()
 _TMP_COUNTER = 0
+_TMP_MAX_ATTEMPTS = 32
 
 
 # ---------------------------------------------------------------------------
@@ -203,26 +207,40 @@ def write_regular_file_bytes(path: Path, payload: bytes) -> None:
             if st.st_nlink > 1:
                 raise LeonardoError("HARDLINK_FORBIDDEN", "cannot write through hardlinked file")
 
-        _TMP_COUNTER += 1
-        tmp_name = f".s33_leonardo_tmp_{os.getpid()}_{_TMP_COUNTER}"
         try:
-            tmp_fd = os.open(
-                tmp_name,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK,
-                0o600,
-                dir_fd=dfd,
-            )
-            created_tmp = True
+            for _ in range(_TMP_MAX_ATTEMPTS):
+                with _TMP_LOCK:
+                    _TMP_COUNTER += 1
+                    seq = _TMP_COUNTER
+                cand = f".s33_leonardo_tmp_{os.getpid()}_{seq}_{secrets.token_hex(8)}"
+                try:
+                    tmp_fd = os.open(
+                        cand,
+                        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK,
+                        0o600,
+                        dir_fd=dfd,
+                    )
+                    tmp_name = cand
+                    created_tmp = True
+                    break
+                except FileExistsError:
+                    continue
+            if not created_tmp:
+                raise LeonardoError("TEMP_RETRY_EXHAUSTED", "exhausted atomic temp file retries")
             view = memoryview(payload)
             written = 0
             while written < len(payload):
                 written += os.write(tmp_fd, view[written:])
             os.fsync(tmp_fd)
-            os.close(tmp_fd)
-            tmp_fd = -1
+            if os.fstat(tmp_fd).st_nlink != 1:
+                raise LeonardoError("HARDLINK_FORBIDDEN", "temp file hardlinked before replace")
             os.replace(tmp_name, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)
             created_tmp = False
+            os.close(tmp_fd)
+            tmp_fd = -1
             os.fsync(dfd)
+        except LeonardoError:
+            raise
         except OSError as exc:
             raise LeonardoError("FILE_WRITE_ERROR", f"failed atomic write: {type(exc).__name__}") from exc
     finally:
@@ -248,33 +266,56 @@ def secondary_algebraic_audit(payload: Any) -> dict[str, Any]:
         raise LeonardoError("AUDIT_ALL_VERIFIED_FALSE", "payload.all_verified must be True")
 
     try:
-        # Pillar 1: Arundel motion
+        # Pillar 1: Arundel motion (continuous + uniform backward/forward difference)
         p1 = payload["pillar1_arundel_motion"]
         if p1["pitcher_snapshot_45deg"]["is_45_degree_equatione_di_moti"] is not True:
             raise LeonardoError("AUDIT_P1_45DEG", "45-degree Equatione di Moti witness failed")
         if p1["must_fail_cubic_jerk"]["is_straight_hypotenuse"] is not False:
             raise LeonardoError("AUDIT_P1_CUBIC", "cubic jerk must break straight hypotenuse")
-        gal = p1["discrete_galileo_k2"]
-        if len(gal) != 4 or not all(row["all_determinants_zero"] is True for row in gal):
-            raise LeonardoError("AUDIT_P1_GALILEO", "Galileo k^2 determinants must vanish")
-        leo = p1["discrete_leonardo_2k"]
-        if len(leo) != 4 or not all(row["collinearity_broken"] is True for row in leo):
-            raise LeonardoError("AUDIT_P1_LEONARDO_2K", "Leonardo 2^k law must break collinearity")
+        gal_cont = p1["discrete_galileo_continuous_k2"]
+        if [require_int(row["N"], "N") for row in gal_cont] != [3, 4, 5, 6] or not all(
+            row["all_determinants_zero"] is True for row in gal_cont
+        ):
+            raise LeonardoError("AUDIT_P1_GALILEO", "continuous Galileo k^2 determinants must vanish")
+        bwd = p1["uniform_backward_difference"]
+        if [require_int(row["N"], "N") for row in bwd["galileo_k2"]] != [3, 4, 5, 6] or [
+            parse_exact_rational(row["first_det"]) for row in bwd["galileo_k2"]
+        ] != [Fraction(2, 1)] * 4:
+            raise LeonardoError("AUDIT_P1_BWD_GALILEO", "uniform backward-diff Galileo dets must be [2,2,2,2]")
+        if [require_int(row["N"], "N") for row in bwd["leonardo_2k"]] != [3, 4, 5, 6] or [
+            parse_exact_rational(row["first_det"]) for row in bwd["leonardo_2k"]
+        ] != [Fraction(4, 1), Fraction(8, 1), Fraction(16, 1), Fraction(32, 1)]:
+            raise LeonardoError("AUDIT_P1_BWD_LEONARDO", "uniform backward-diff Leonardo dets must be [4,8,16,32]")
+        fwd = p1["uniform_forward_difference"]
+        if [require_int(row["N"], "N") for row in fwd["galileo_k2"]] != [3, 4, 5, 6] or [
+            parse_exact_rational(row["first_det"]) for row in fwd["galileo_k2"]
+        ] != [Fraction(-2, 1)] * 4:
+            raise LeonardoError("AUDIT_P1_FWD_GALILEO", "uniform forward-diff Galileo dets must be [-2,-2,-2,-2]")
+        if [require_int(row["N"], "N") for row in fwd["leonardo_2k"]] != [3, 4, 5, 6] or [
+            parse_exact_rational(row["first_det"]) for row in fwd["leonardo_2k"]
+        ] != [Fraction(-2, 1), Fraction(-4, 1), Fraction(-8, 1), Fraction(-16, 1)]:
+            raise LeonardoError("AUDIT_P1_FWD_LEONARDO", "uniform forward-diff Leonardo dets must be [-2,-4,-8,-16]")
 
         # Pillar 2: Leicester rising bubble
         p2 = payload["pillar2_leicester_bubble"]
-        if p2["vacuum_resonance_modes"] != [7]:
+        if [require_int(x, "vacuum_l") for x in p2["vacuum_resonance_modes"]] != [7]:
             raise LeonardoError("AUDIT_P2_VACUUM_L7", "unique vacuum resonance must be l=7")
         if p2["sigma_zero_collapse_all_zero"] is not True:
             raise LeonardoError("AUDIT_P2_SIGMA_ZERO", "sigma=0 collapse must vanish identically")
         res_list = p2["positive_rational_resonances_l3_to_l10"]
         if len(res_list) != 6:
             raise LeonardoError("AUDIT_P2_RESONANCE_LEN", "must certify all 6 positive resonances")
+        seen_lk: set[tuple[int, int]] = set()
         for res in res_list:
+            l_val = require_int(res["l"], "res.l")
+            k_val = require_int(res["k"], "res.k")
+            seen_lk.add((l_val, k_val))
             if parse_exact_rational(res["tau_lk"]) <= 0:
                 raise LeonardoError("AUDIT_P2_TAU_NONPOS", "positive resonance tau must be > 0")
             if parse_exact_rational(res["omega_l_sq"]) != parse_exact_rational(res["k2_omega_2_sq"]):
                 raise LeonardoError("AUDIT_P2_RESONANCE_EQ", "resonance frequency equality mismatch")
+        if len(seen_lk) != 6:
+            raise LeonardoError("AUDIT_P2_RESONANCE_DUP", "positive resonances (l, k) pairs must be distinct")
         hb = p2["hopf_bifurcation_4d"]
         if parse_exact_rational(hb["subcritical_straight_rise"]["hurwitz_d3"]) <= 0:
             raise LeonardoError("AUDIT_P2_HOPF_SUB", "subcritical Hurwitz Delta_3 must be > 0")
@@ -282,20 +323,38 @@ def secondary_algebraic_audit(payload: Any) -> dict[str, Any]:
             raise LeonardoError("AUDIT_P2_HOPF_CRIT", "critical Hurwitz Delta_3 must be 0")
         if parse_exact_rational(hb["supercritical_oscillatory"]["hurwitz_d3"]) >= 0:
             raise LeonardoError("AUDIT_P2_HOPF_SUP", "supercritical Hurwitz Delta_3 must be < 0")
+        inertias = tuple(
+            (
+                require_int(hb[key]["hermite_inertia"]["n_pos"], f"{key}.n_pos"),
+                require_int(hb[key]["hermite_inertia"]["n_neg"], f"{key}.n_neg"),
+                require_int(hb[key]["hermite_inertia"]["n_zero"], f"{key}.n_zero"),
+            )
+            for key in ("subcritical_straight_rise", "critical_hopf_threshold", "supercritical_oscillatory")
+        )
+        if inertias != ((4, 0, 0), (2, 0, 2), (2, 2, 0)):
+            raise LeonardoError("AUDIT_P2_HOPF_INERTIA", "4D Hopf Hermite inertia transition mismatch")
 
         # Pillar 3: Atlanticus reciprocal bridge & Da Vinci domes
         p3 = payload["pillar3_atlanticus_bridge_domes"]
         desc = p3["da_vinci_domes_descartes_obstruction"]
-        if len(desc) != 5 or not all(parse_exact_rational(r["descartes_defect_half_turns"]) <= 0 for r in desc):
+        if [require_int(r["degree"], "degree") for r in desc] != [2, 3, 4, 5, 6] or not all(
+            parse_exact_rational(r["descartes_defect_half_turns"]) <= 0 for r in desc
+        ):
             raise LeonardoError("AUDIT_P3_DESCARTES", "collinear-rod vertex defect must be <= 0")
         torus = p3["euler_torus_tilings_11"]
         if len(torus) != 11:
             raise LeonardoError("AUDIT_P3_TORUS_LEN", "must certify all 11 uniform torus tilings")
-        if not all(require_int(r["V"], "V") - require_int(r["E"], "E") + require_int(r["F"], "F") == 0 for r in torus):
+        if not all(
+            require_int(r["V"], "V") - require_int(r["E"], "E") + require_int(r["F"], "F") == 0
+            and require_int(r["chi"], "chi") == 0
+            for r in torus
+        ):
             raise LeonardoError("AUDIT_P3_TORUS_CHI", "periodic torus tiling chi must be 0")
         spheres = p3["euler_sphere_cages"]
         if len(spheres) != 6 or not all(
-            require_int(r["V"], "V") - require_int(r["E"], "E") + require_int(r["F"], "F") == 2 for r in spheres
+            require_int(r["V"], "V") - require_int(r["E"], "E") + require_int(r["F"], "F") == 2
+            and require_int(r["chi"], "chi") == 2
+            for r in spheres
         ):
             raise LeonardoError("AUDIT_P3_SPHERE_CHI", "spherical cage chi must be 2")
         if p3["reciprocal_bridge_equilibrium_threshold"]["mu_min"] != "1/3":
@@ -316,7 +375,15 @@ def secondary_algebraic_audit(payload: Any) -> dict[str, Any]:
         if parse_exact_rational(dom["C_murray_cubed"]) >= parse_exact_rational(dom["C_leonardo_cubed"]):
             raise LeonardoError("AUDIT_P4_DOMINANCE", "Murray cubed cost must be strictly less than Leonardo")
         ks = p4["kirchhoff_schur_4level_vascular"]
-        if parse_exact_rational(ks["conductance_gain_ratio"]) != Fraction(15, 4):
+        ks_dims = tuple(
+            (
+                require_int(ks[k]["n_levels"], f"{k}.n_levels"),
+                require_int(ks[k]["n_edges"], f"{k}.n_edges"),
+                require_int(ks[k]["n_internal_schur_nodes"], f"{k}.n_internal"),
+            )
+            for k in ("naive_alpha2_uniform_pipe", "sopp_valbuena_widened_conduit")
+        )
+        if ks_dims != ((4, 15, 7), (4, 15, 7)) or parse_exact_rational(ks["conductance_gain_ratio"]) != Fraction(15, 4):
             raise LeonardoError("AUDIT_P4_SCHUR_GAIN", "Kirchhoff-Schur conductance gain must be 15/4")
 
         # Pillar 5: Lunes, aerial screw & CS-13 myth audit
@@ -324,15 +391,20 @@ def secondary_algebraic_audit(payload: Any) -> dict[str, Any]:
         lunes = p5["squarable_lunes_5"]
         if len(lunes) != 5:
             raise LeonardoError("AUDIT_P5_LUNES_LEN", "must certify all 5 squarable lunes")
-        if not all(r["ruler_compass_constructible"] is True for r in lunes):
+        if not all(
+            require_int(r["deg_in_y"], "deg_in_y") >= 1
+            and require_int(r["ratio_m_n"][0], "m") > require_int(r["ratio_m_n"][1], "n")
+            and r["ruler_compass_constructible"] is True
+            for r in lunes
+        ):
             raise LeonardoError("AUDIT_P5_LUNES_CONSTRUCT", "all 5 squarable lunes must be constructible")
         if p5["zero_pi_dissections"]["hippocrates_2_1_lune"]["pi_coeff"] != "0":
             raise LeonardoError("AUDIT_P5_HIPP_PI", "Hippocrates lune pi_coeff must be 0")
         if p5["zero_pi_dissections"]["leonardo_atlanticus_4_lunes"]["pi_coeff"] != "0":
             raise LeonardoError("AUDIT_P5_ROSETTE_PI", "Leonardo rosette pi_coeff must be 0")
-        if p5["galois_obstruction_4_1"]["ruler_compass_impossible"] is not True:
+        if require_int(p5["galois_obstruction_4_1"]["degree"], "deg41") != 3 or p5["galois_obstruction_4_1"]["ruler_compass_impossible"] is not True:
             raise LeonardoError("AUDIT_P5_GALOIS_41", "4:1 lune Galois obstruction missing")
-        if p5["galois_obstruction_7_1"]["ruler_compass_impossible"] is not True:
+        if require_int(p5["galois_obstruction_7_1"]["degree"], "deg71") != 6 or p5["galois_obstruction_7_1"]["ruler_compass_impossible"] is not True:
             raise LeonardoError("AUDIT_P5_GALOIS_71", "7:1 lune Galois obstruction missing")
         if p5["aerial_screw_isolift_2506_10223"]["jhu_power_drop_in_42_to_43_pct_band"] is not True:
             raise LeonardoError("AUDIT_P5_SCREW", "aerial screw power reduction bracket failed")

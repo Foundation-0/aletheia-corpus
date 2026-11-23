@@ -26,11 +26,11 @@
    - Run `python3 -I -B tools/compile_aletheia_corpus.py` + `--verify-only` in 3 modes (`-I -B`, `-I -O -B`, `-I -B -W error`) + `sha256sum -c SHA256SUMS` + `SECRET_SCRUB_RECEIPT.json` (`0` live secrets remaining).
    - **Strict Privacy & Merge Hygiene:** NEVER include unrelated private-org data (`aska-digital`, `aska-site`, `statos`, `eth0s`, or `private-publish/` such as `Moissanite-Labs/mlx`) or local secret/API-key files (`axiv.txt`, `.env*`, `*.key`, `*.secret`) in corpus pushes unless explicitly authorized; NEVER touch `outside/pulse-check/` (`PR #2`); verify `git merge-tree --write-tree RC=0` against `main` and all open PRs.
 
-## Step 4 — Machine-Local Low-Memory Concurrency Guardrail (`5.7 GiB` Host — Local Only, Not in Global Plugin)
-- **MAX `3` active swarm workers** at any time (`1` verifier + `2` builders/researchers); all other workers stay parked (`waiting`, `0` RAM).
-- **ZERO `@all` posts** on the board — `@mention` only the exact `1–3` targeted workers.
+## Step 4 — Machine-Local Concurrency Guardrail (`5.7 GiB` RAM + `11 GiB` Swap — User-Raised `2026-11-23T19:22Z`)
+- **MAX `8` active swarm workers** at any time (user explicitly raised cap from `3` after verifying `1.6 GiB` available RAM + `9.4 GiB` free swap under `3` workers + `1` DeepSeek); keep remaining workers parked (`waiting`, `0` RAM).
+- **ZERO `@all` posts** on the board — `@mention` only the exact targeted workers.
 - **MAX `1` East-Asia `opencode-go/deepseek-v4.1-flash` subprocess** at a time (never plain `opencode/` credits).
-- Always run sequential low-RAM checks (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`), delete the temporary `aletheia-snaps` scratch directory immediately after each audit, and check `free -h` whenever pressure rises.
+- Always run sequential low-RAM checks inside each worker (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`), delete temporary `aletheia-snaps` scratch directories immediately after each audit, and check `free -h` whenever launching a new wave.
 
 ## Step 5 — Live GitHub Safety, Early-Dissemination & Non-Bypass Checklist
 - Before EVERY GitHub push/PR/review/comment: verify live `isPrivate`, `state`, `isDraft`, `headRefOid`, and `mergeable`.

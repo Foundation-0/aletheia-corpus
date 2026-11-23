@@ -310,19 +310,43 @@ class TrackS29Tests(unittest.TestCase):
             "BROKEN_COPY_IDENTITY",
             "false theorem H(X,Y) <= H(X) must fail",
         )
-        # Disjoint cl(O)&cl(U')==cl(G)==0 yet linear rank non-modular (3+0 != 2+2)
-        nonmod_atoms = [("a", (1, 0, 0)), ("b", (0, 1, 0)), ("c", (0, 0, 1)), ("d", (1, 1, 1))]
+        # Isolating witnesses for each independent copy-step invariant (M060, M064, M066):
+        # 1. M060: U not in cl(O) (unique iso b->c, disjoint cl(O)&cl(U')=={}, modular 2+0==1+1)
+        m60_atoms = [("a", (1, 0, 0)), ("b", (0, 1, 0)), ("c", (0, 0, 1))]
         _expect_err(
-            lambda: oracle.verify_shannon_certificate(nonmod_atoms, [], [(3, 3, 0, 12)], [], 3, [], [], "Z"),
+            lambda: oracle.verify_shannon_certificate(m60_atoms, [], [(1, 2, 0, 4)], [], 1, [(1, Fraction(1, 1))], [], "Z"),
             "BROKEN_COPY_IDENTITY",
-            "Q-rank non-modular copy step",
+            "U not in cl(O) isolating witness",
         )
-        # U not in cl(O) & G not in cl(U)
+        # 2. M064: cl(O)&cl(U')={b}!=G={} while diff_pair jump keeps rk(O|U')+rk(G)==4+0==2+2 & unique iso
+        m64_atoms = [
+            ("a", (1, 0, 0, 0)),
+            ("b", (0, 1, 0, 0)),
+            ("c", (0, 0, 1, 0)),
+            ("d", (0, 0, 0, 1)),
+            ("t", (1, 2, 0, 0)),
+            ("tp", (0, 2, 1, 0)),
+        ]
         _expect_err(
-            lambda: oracle.verify_shannon_certificate(xy_atoms, [], [(1, 3, 0, 2)], [], 1, [], [], "Z"),
+            lambda: oracle.verify_shannon_certificate(m64_atoms, [((1, 0, 1, 0), 0, 3)], [(3, 3, 0, 6)], [], 1, [(1, Fraction(1, 1))], [], "Z"),
             "BROKEN_COPY_IDENTITY",
-            "U not in cl(O)",
+            "cl(O) intersect cl(U') != cl(G) isolating witness",
         )
+        # 3. M066: cl(O)&cl(U')=={} & unique iso (a->c, b->d, t->tp), ONLY Q-rank modularity 3+0!=2+2 fails
+        m66_atoms = [
+            ("a", (1, 0, 0)),
+            ("b", (0, 1, 0)),
+            ("c", (0, 0, 1)),
+            ("d", (1, 1, 1)),
+            ("t", (1, 2, 0)),
+            ("tp", (2, 2, 3)),
+        ]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(m66_atoms, [], [(3, 3, 0, 12)], [], 1, [(1, Fraction(1, 1))], [], "Z"),
+            "BROKEN_COPY_IDENTITY",
+            "Q-rank non-modular isolating witness",
+        )
+        # G not in cl(U) still rejected via copy isomorphism check
         _expect_err(
             lambda: oracle.verify_shannon_certificate(xy_atoms, [], [(3, 1, 2, 2)], [], 1, [], [], "Z"),
             "BROKEN_COPY_IDENTITY",
@@ -360,7 +384,22 @@ class TrackS29Tests(unittest.TestCase):
         )
         _check(r0_cert["exponent"] == "2", "r==0 trivial copy")
 
-        # Forged & malformed eq_groups
+        # Forged & malformed eq_groups + exact-list/tuple container tests (killing M038/41/43/45/46 & DEL_0 on L385/409/430)
+        one_atom = [("X", (1, 0))]
+        one_rhs = [(1, Fraction(1, 1))]
+        _expect_err(lambda: oracle.verify_shannon_certificate((("X", (1, 0)),), [], [], [], 1, one_rhs, [], "Z"), "INVALID_ATOMS", "tuple atoms")
+        _expect_err(lambda: oracle.verify_shannon_certificate(one_atom, (), [], [], 1, one_rhs, [], "Z"), "INVALID_DIFF_PAIRS", "tuple diff_pairs")
+        _expect_err(lambda: oracle.verify_shannon_certificate(one_atom, None, [], [], 1, one_rhs, [], "Z"), "INVALID_DIFF_PAIRS", "None diff_pairs")
+        _expect_err(lambda: oracle.verify_shannon_certificate(one_atom, [], (), [], 1, one_rhs, [], "Z"), "INVALID_COPY_STEPS", "tuple copy_steps")
+        _expect_err(lambda: oracle.verify_shannon_certificate(one_atom, [], None, [], 1, one_rhs, [], "Z"), "INVALID_COPY_STEPS", "None copy_steps")
+        _expect_err(lambda: oracle.verify_shannon_certificate(one_atom, [], [], (), 1, one_rhs, [], "Z"), "INVALID_EQ_GROUP", "tuple eq_groups")
+        _expect_err(lambda: oracle.verify_shannon_certificate(one_atom, [], [], None, 1, one_rhs, [], "Z"), "INVALID_EQ_GROUP", "None eq_groups")
+        _expect_err(lambda: oracle.verify_shannon_certificate(one_atom, [], [], [(1,)], 1, one_rhs, [], "Z"), "INVALID_EQ_GROUP", "tuple single eq_group")
+        _expect_err(lambda: oracle.verify_shannon_certificate(one_atom, [], [], [], 1, ((1, Fraction(1, 1)),), [], "Z"), "INVALID_RHS_TERMS", "tuple rhs_terms")
+        _expect_err(lambda: oracle.verify_shannon_certificate(one_atom, [], [], [], 1, None, [], "Z"), "INVALID_RHS_TERMS", "None rhs_terms")
+        _expect_err(lambda: oracle.verify_shannon_certificate(one_atom, [], [], [], 1, one_rhs, (), "Z"), "INVALID_DUAL_ROWS", "tuple dual_rows")
+        _expect_err(lambda: oracle.verify_shannon_certificate(one_atom, [], [], [], 1, one_rhs, None, "Z"), "INVALID_DUAL_ROWS", "None dual_rows")
+        _expect_err(lambda: oracle.verify_shannon_certificate(xy_atoms, [[(1, -1), 0, 1]], [], [], 1, one_rhs, [], "Z"), "INVALID_DIFF_PAIRS", "list dp_entry")
         _expect_err(lambda: oracle.verify_shannon_certificate(xy_atoms, [], [], "bad", 1, [], [], "Z"), "INVALID_EQ_GROUP", "str eq_groups")
         _expect_err(lambda: oracle.verify_shannon_certificate(xy_atoms, [], [], [[]], 1, [], [], "Z"), "INVALID_EQ_GROUP", "empty eq_group")
         _expect_err(lambda: oracle.verify_shannon_certificate(xy_atoms, [], [], [(1, 2)], 1, [], [], "Z"), "INVALID_EQ_GROUP", "tuple eq_group")
@@ -555,6 +594,11 @@ class TrackS29Tests(unittest.TestCase):
         _expect_err(lambda: audit._validate_json_tree({1: "x"}, "k"), "INVALID_JSON_KEY", "int key")
         _expect_err(lambda: audit._validate_json_tree({"n": 1 << oracle.MAX_JSON_INT_BITS}, "b"), "INT_BIT_LIMIT", "4001-bit int")
         _expect_err(lambda: audit._validate_json_tree({"f": 3 / 2}, "f"), "INVALID_JSON_VALUE", "float in tree")
+        _expect_err(lambda: audit.canonical_json_bytes({"f": 3 / 2}), "INVALID_JSON_VALUE", "float in canonical_json_bytes")
+        _expect_err(lambda: audit.canonical_json_bytes({"n": 1 << oracle.MAX_JSON_INT_BITS}), "INT_BIT_LIMIT", "big int in canonical_json_bytes")
+        cyc: dict[str, Any] = {}
+        cyc["self"] = cyc
+        _expect_err(lambda: audit.canonical_json_bytes(cyc), "MAX_DEPTH_EXCEEDED", "cyclic dict in canonical_json_bytes")
 
         ok_d: Any = 1
         for _ in range(audit.MAX_JSON_DEPTH - 1):

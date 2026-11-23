@@ -144,6 +144,7 @@ class Test01ZoneBPrimitivesAndValidation(unittest.TestCase):
             oracle.MAX_RATIONAL_CHARS = old_max
 
         self.assertEqual(oracle.format_rational(Fraction(5, 1)), "5")
+        self.assertEqual(oracle.format_rational(Fraction(-0, 1)), "0")
         self.assertEqual(oracle.format_rational(Fraction(-5, 3)), "-5/3")
         self.assertEqual(oracle.format_rational(Fraction((1 << oracle.MAX_FORMAT_BITS) - 1, 1)), str((1 << oracle.MAX_FORMAT_BITS) - 1))
         self._expect_err("INVALID_RATIONAL_TYPE", oracle.format_rational, 5)
@@ -183,6 +184,7 @@ class Test01ZoneBPrimitivesAndValidation(unittest.TestCase):
         oracle.validate_json_tree_iterative({"ok_int": 10 ** 615, "none": None, "flag": True})
         self._expect_err("INT_TOO_LARGE", oracle.validate_json_tree_iterative, {"huge_bits": 1 << 2048})
         self._expect_err("INT_TOO_LARGE", oracle.validate_json_tree_iterative, {"huge_digits": 10 ** 616})
+        self._expect_err("INT_TOO_LARGE", oracle.canonical_json_bytes, {"x": 10 ** 4300})
 
         self._expect_err("FORBIDDEN_JSON_TYPE", oracle.validate_json_tree_iterative, _EvilDict({"a": 1}))
         self._expect_err("FORBIDDEN_JSON_TYPE", oracle.validate_json_tree_iterative, _EvilList([1]))
@@ -311,6 +313,7 @@ class Test03ZoneBFileIOHardlinksTOCTOUAndCLI(unittest.TestCase):
         self._expect_err("NON_REGULAR_FILE", audit.require_safe_path, Path("a/.."))
         self._expect_err("INVALID_WRITE_DATA", audit.write_regular_file_bytes, Path("/tmp/unused_s33"), "str")  # type: ignore[arg-type]
         self._expect_err("INT_OUT_OF_RANGE", audit.read_regular_file_bytes, Path("/tmp/unused_s33"), max_bytes=oracle.HARD_MAX_BYTES_CAP + 1)
+        self._expect_err("INT_OUT_OF_RANGE", audit.read_regular_file_bytes, Path("/tmp/unused_s33"), max_bytes=1 << 100)
 
         with tempfile.TemporaryDirectory(prefix="s33_io_") as tmp:
             td = Path(tmp)
@@ -433,7 +436,7 @@ class Test03ZoneBFileIOHardlinksTOCTOUAndCLI(unittest.TestCase):
             finally:
                 os.chdir(old_cwd)
 
-        # 2. Live >= 600 concurrent renameat2(RENAME_EXCHANGE) read + write TOCTOU stress
+        # 2. Live >= 500 concurrent renameat2(RENAME_EXCHANGE) swaps across 550 read+write cycles
         libc = ctypes.CDLL(None, use_errno=True)
         renameat2 = getattr(libc, "renameat2", None)
         if renameat2 is not None:
@@ -519,6 +522,88 @@ class Test03ZoneBFileIOHardlinksTOCTOUAndCLI(unittest.TestCase):
                 th.join(timeout=5)
             self.assertEqual(victim.read_bytes(), b"VICTIM_INODE_IMMUTABLE\n")
             self.assertEqual([p.name for p in td.glob(".s33_leonardo_tmp_*")], [])
+
+            # 4) 16-thread concurrent writer stress (distinct targets + same target) & EEXIST/fstat guards
+            mt_errors: list[str] = []
+            mt_lock = threading.Lock()
+            distinct_dir = td / "mt_distinct"
+            distinct_dir.mkdir(mode=0o700)
+
+            def _distinct_worker(tid: int) -> None:
+                p = distinct_dir / f"worker_{tid}.json"
+                for k in range(40):
+                    data = f"T{tid}_K{k}\n".encode("ascii")
+                    try:
+                        audit.write_regular_file_bytes(p, data)
+                    except Exception as exc:
+                        with mt_lock:
+                            mt_errors.append(f"distinct_t{tid}_k{k}:{type(exc).__name__}:{exc}")
+
+            threads = [threading.Thread(target=_distinct_worker, args=(t,)) for t in range(16)]
+            for th_w in threads:
+                th_w.start()
+            for th_w in threads:
+                th_w.join(timeout=15)
+            self.assertEqual(mt_errors, [])
+            for tid in range(16):
+                self.assertEqual((distinct_dir / f"worker_{tid}.json").read_bytes(), f"T{tid}_K39\n".encode("ascii"))
+            self.assertEqual([p.name for p in distinct_dir.glob(".s33_leonardo_tmp_*")], [])
+
+            same_dir = td / "mt_same"
+            same_dir.mkdir(mode=0o700)
+            shared_target = same_dir / "shared.json"
+            valid_payloads = {f"SHARED_T{tid}_K{k}\n".encode("ascii") for tid in range(16) for k in range(40)}
+
+            def _same_worker(tid: int) -> None:
+                for k in range(40):
+                    data = f"SHARED_T{tid}_K{k}\n".encode("ascii")
+                    try:
+                        audit.write_regular_file_bytes(shared_target, data)
+                    except Exception as exc:
+                        with mt_lock:
+                            mt_errors.append(f"same_t{tid}_k{k}:{type(exc).__name__}:{exc}")
+
+            threads = [threading.Thread(target=_same_worker, args=(t,)) for t in range(16)]
+            for th_w in threads:
+                th_w.start()
+            for th_w in threads:
+                th_w.join(timeout=15)
+            self.assertEqual(mt_errors, [])
+            self.assertIn(shared_target.read_bytes(), valid_payloads)
+            self.assertEqual([p.name for p in same_dir.glob(".s33_leonardo_tmp_*")], [])
+
+            # EEXIST retry succeeds on collision and fails cleanly on retry exhaustion
+            orig_token = audit.secrets.token_hex
+            orig_open = audit.os.open
+            orig_fstat = audit.os.fstat
+            try:
+                calls = {"n": 0}
+                def _collide_once(p_arg, flags, *a, **kw):
+                    if isinstance(p_arg, str) and p_arg.startswith(".s33_leonardo_tmp_") and calls["n"] == 0:
+                        calls["n"] += 1
+                        raise FileExistsError("simulated collision")
+                    return orig_open(p_arg, flags, *a, **kw)
+                audit.os.open = _collide_once  # type: ignore[assignment]
+                audit.write_regular_file_bytes(same_dir / "retry_ok.json", b"RETRY_OK\n")
+                self.assertEqual((same_dir / "retry_ok.json").read_bytes(), b"RETRY_OK\n")
+
+                def _always_collide(p_arg, flags, *a, **kw):
+                    if isinstance(p_arg, str) and p_arg.startswith(".s33_leonardo_tmp_"):
+                        raise FileExistsError("permanent collision")
+                    return orig_open(p_arg, flags, *a, **kw)
+                audit.os.open = _always_collide  # type: ignore[assignment]
+                self._expect_err("TEMP_RETRY_EXHAUSTED", audit.write_regular_file_bytes, same_dir / "retry_fail.json", b"NO\n")
+
+                audit.os.open = orig_open  # type: ignore[assignment]
+                class _FakeStat:
+                    st_nlink = 2
+                audit.os.fstat = lambda _fd: _FakeStat()  # type: ignore[assignment]
+                self._expect_err("HARDLINK_FORBIDDEN", audit.write_regular_file_bytes, same_dir / "tmp_hl.json", b"NO\n")
+            finally:
+                audit.secrets.token_hex = orig_token
+                audit.os.open = orig_open
+                audit.os.fstat = orig_fstat
+            self.assertEqual([p.name for p in same_dir.glob(".s33_leonardo_tmp_*")], [])
 
     def test_cli_argv_guards_and_error_json(self) -> None:
         bad_argvs: list[tuple[Any, str]] = [
@@ -645,7 +730,46 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
         hollow = copy.deepcopy(self.valid_cert)
         hollow["payload"] = {}
         hollow = self._resign(hollow)
-        self._expect_err("RECOMPUTATION_MISMATCH", oracle.validate_certificate_payload, hollow, full_replay=True)
+        self._expect_err("INVALID_PAYLOAD_KEYS", oracle.validate_certificate_payload, hollow, full_replay=False)
+
+        for field, bad_val, exp_code in [
+            ("oracle_class", "approx", "INVALID_PAYLOAD_META"),
+            ("novelty_classification", "N2", "INVALID_PAYLOAD_META"),
+            ("zero_floats_exact_arithmetic", False, "INVALID_PAYLOAD_META"),
+            ("all_verified", False, "INVALID_PAYLOAD_META"),
+            ("pillar1_arundel_motion", [], "INVALID_PILLAR_TYPE"),
+        ]:
+            t_meta = copy.deepcopy(self.valid_cert)
+            t_meta["payload"][field] = bad_val
+            t_meta = self._resign(t_meta)
+            self._expect_err(exp_code, oracle.validate_certificate_payload, t_meta, full_replay=False)
+
+        unver = copy.deepcopy(self.valid_cert)
+        unver["payload"]["pillar1_arundel_motion"]["pillar_verified"] = False
+        unver = self._resign(unver)
+        self._expect_err("PILLAR_NOT_VERIFIED", oracle.validate_certificate_payload, unver, full_replay=False)
+
+        bool_int = copy.deepcopy(self.valid_cert)
+        bool_int["payload"]["pillar2_leicester_bubble"]["hopf_bifurcation_4d"]["subcritical_straight_rise"]["hermite_inertia"]["n_neg"] = False
+        bool_int = self._resign(bool_int)
+        self._expect_err("BOOL_IN_NON_BOOL_FIELD", oracle.validate_certificate_payload, bool_int, full_replay=False)
+
+        bool_list = copy.deepcopy(self.valid_cert)
+        bool_list["payload"]["pillar5_lunes_aerial_screw_myth"]["squarable_lunes_5"][0]["ratio_m_n"][1] = True
+        bool_list = self._resign(bool_list)
+        self._expect_err("BOOL_IN_LIST", oracle.validate_certificate_payload, bool_list, full_replay=False)
+
+        bool_nested = copy.deepcopy(self.valid_cert)
+        bool_nested["payload"]["pillar1_arundel_motion"]["discrete_galileo_continuous_k2"][0]["N"] = True
+        bool_nested = self._resign(bool_nested)
+        self._expect_err("BOOL_IN_NON_BOOL_FIELD", oracle.validate_certificate_payload, bool_nested, full_replay=False)
+
+        # Structurally valid re-signed payload with altered witness value hits RECOMPUTATION_MISMATCH on full_replay=True
+        altered = copy.deepcopy(self.valid_cert)
+        altered["payload"]["pillar1_arundel_motion"]["four_interval_diagnostics"]["centered_r2"] = "1/2"
+        altered = self._resign(altered)
+        self.assertTrue(oracle.validate_certificate_payload(altered, full_replay=False)["valid"])
+        self._expect_err("RECOMPUTATION_MISMATCH", oracle.validate_certificate_payload, altered, full_replay=True)
 
     def test_secondary_algebraic_audit_tamper_matrix(self) -> None:
         base_p = self.valid_cert["payload"]
@@ -672,28 +796,43 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
         # Pillar 1 tampers
         _tamper("AUDIT_P1_45DEG", lambda p: p["pillar1_arundel_motion"]["pitcher_snapshot_45deg"].__setitem__("is_45_degree_equatione_di_moti", False))
         _tamper("AUDIT_P1_CUBIC", lambda p: p["pillar1_arundel_motion"]["must_fail_cubic_jerk"].__setitem__("is_straight_hypotenuse", True))
-        _tamper("AUDIT_P1_GALILEO", lambda p: p["pillar1_arundel_motion"]["discrete_galileo_k2"][0].__setitem__("all_determinants_zero", False))
-        _tamper("AUDIT_P1_GALILEO", lambda p: p["pillar1_arundel_motion"].__setitem__("discrete_galileo_k2", []))
-        _tamper("AUDIT_P1_LEONARDO_2K", lambda p: p["pillar1_arundel_motion"]["discrete_leonardo_2k"][0].__setitem__("collinearity_broken", False))
-        _tamper("AUDIT_P1_LEONARDO_2K", lambda p: p["pillar1_arundel_motion"].__setitem__("discrete_leonardo_2k", []))
+        _tamper("AUDIT_P1_GALILEO", lambda p: p["pillar1_arundel_motion"]["discrete_galileo_continuous_k2"][0].__setitem__("all_determinants_zero", False))
+        _tamper("AUDIT_P1_GALILEO", lambda p: p["pillar1_arundel_motion"].__setitem__("discrete_galileo_continuous_k2", []))
+        _tamper("INVALID_INT", lambda p: p["pillar1_arundel_motion"]["discrete_galileo_continuous_k2"][0].__setitem__("N", True))
+        _tamper("AUDIT_P1_BWD_GALILEO", lambda p: p["pillar1_arundel_motion"]["uniform_backward_difference"]["galileo_k2"][0].__setitem__("first_det", "3"))
+        _tamper("AUDIT_P1_BWD_GALILEO", lambda p: p["pillar1_arundel_motion"]["uniform_backward_difference"]["galileo_k2"][0].__setitem__("N", 99))
+        _tamper("AUDIT_P1_BWD_LEONARDO", lambda p: p["pillar1_arundel_motion"]["uniform_backward_difference"]["leonardo_2k"][0].__setitem__("first_det", "5"))
+        _tamper("AUDIT_P1_BWD_LEONARDO", lambda p: p["pillar1_arundel_motion"]["uniform_backward_difference"]["leonardo_2k"][0].__setitem__("N", 99))
+        _tamper("AUDIT_P1_FWD_GALILEO", lambda p: p["pillar1_arundel_motion"]["uniform_forward_difference"]["galileo_k2"][0].__setitem__("first_det", "-3"))
+        _tamper("AUDIT_P1_FWD_GALILEO", lambda p: p["pillar1_arundel_motion"]["uniform_forward_difference"]["galileo_k2"][0].__setitem__("N", 99))
+        _tamper("AUDIT_P1_FWD_LEONARDO", lambda p: p["pillar1_arundel_motion"]["uniform_forward_difference"]["leonardo_2k"][0].__setitem__("first_det", "-3"))
+        _tamper("AUDIT_P1_FWD_LEONARDO", lambda p: p["pillar1_arundel_motion"]["uniform_forward_difference"]["leonardo_2k"][0].__setitem__("N", 99))
 
         # Pillar 2 tampers
         _tamper("AUDIT_P2_VACUUM_L7", lambda p: p["pillar2_leicester_bubble"].__setitem__("vacuum_resonance_modes", [5]))
+        _tamper("INVALID_INT", lambda p: p["pillar2_leicester_bubble"].__setitem__("vacuum_resonance_modes", [True]))
         _tamper("AUDIT_P2_SIGMA_ZERO", lambda p: p["pillar2_leicester_bubble"].__setitem__("sigma_zero_collapse_all_zero", False))
         _tamper("AUDIT_P2_RESONANCE_LEN", lambda p: p["pillar2_leicester_bubble"]["positive_rational_resonances_l3_to_l10"].pop())
+        _tamper("AUDIT_P2_RESONANCE_DUP", lambda p: p["pillar2_leicester_bubble"]["positive_rational_resonances_l3_to_l10"].__setitem__(1, copy.deepcopy(p["pillar2_leicester_bubble"]["positive_rational_resonances_l3_to_l10"][0])))
+        _tamper("INVALID_INT", lambda p: p["pillar2_leicester_bubble"]["positive_rational_resonances_l3_to_l10"][0].__setitem__("l", True))
         _tamper("AUDIT_P2_TAU_NONPOS", lambda p: p["pillar2_leicester_bubble"]["positive_rational_resonances_l3_to_l10"][0].__setitem__("tau_lk", "0"))
         _tamper("AUDIT_P2_RESONANCE_EQ", lambda p: p["pillar2_leicester_bubble"]["positive_rational_resonances_l3_to_l10"][0].__setitem__("omega_l_sq", "71"))
         _tamper("AUDIT_P2_HOPF_SUB", lambda p: p["pillar2_leicester_bubble"]["hopf_bifurcation_4d"]["subcritical_straight_rise"].__setitem__("hurwitz_d3", "0"))
         _tamper("AUDIT_P2_HOPF_CRIT", lambda p: p["pillar2_leicester_bubble"]["hopf_bifurcation_4d"]["critical_hopf_threshold"].__setitem__("hurwitz_d3", "1"))
         _tamper("AUDIT_P2_HOPF_SUP", lambda p: p["pillar2_leicester_bubble"]["hopf_bifurcation_4d"]["supercritical_oscillatory"].__setitem__("hurwitz_d3", "0"))
+        _tamper("AUDIT_P2_HOPF_INERTIA", lambda p: p["pillar2_leicester_bubble"]["hopf_bifurcation_4d"]["subcritical_straight_rise"]["hermite_inertia"].__setitem__("n_pos", 3))
+        _tamper("INVALID_INT", lambda p: p["pillar2_leicester_bubble"]["hopf_bifurcation_4d"]["subcritical_straight_rise"]["hermite_inertia"].__setitem__("n_neg", False))
 
         # Pillar 3 tampers
         _tamper("AUDIT_P3_DESCARTES", lambda p: p["pillar3_atlanticus_bridge_domes"]["da_vinci_domes_descartes_obstruction"][0].__setitem__("descartes_defect_half_turns", "1/2"))
         _tamper("AUDIT_P3_DESCARTES", lambda p: p["pillar3_atlanticus_bridge_domes"].__setitem__("da_vinci_domes_descartes_obstruction", []))
+        _tamper("INVALID_INT", lambda p: p["pillar3_atlanticus_bridge_domes"]["da_vinci_domes_descartes_obstruction"][0].__setitem__("degree", True))
         _tamper("AUDIT_P3_TORUS_LEN", lambda p: p["pillar3_atlanticus_bridge_domes"]["euler_torus_tilings_11"].pop())
         _tamper("AUDIT_P3_TORUS_CHI", lambda p: p["pillar3_atlanticus_bridge_domes"]["euler_torus_tilings_11"][0].__setitem__("F", 2))
+        _tamper("AUDIT_P3_TORUS_CHI", lambda p: p["pillar3_atlanticus_bridge_domes"]["euler_torus_tilings_11"][0].__setitem__("chi", 1))
         _tamper("INVALID_INT", lambda p: p["pillar3_atlanticus_bridge_domes"]["euler_torus_tilings_11"][0].__setitem__("V", True))
         _tamper("AUDIT_P3_SPHERE_CHI", lambda p: p["pillar3_atlanticus_bridge_domes"]["euler_sphere_cages"][0].__setitem__("F", 5))
+        _tamper("AUDIT_P3_SPHERE_CHI", lambda p: p["pillar3_atlanticus_bridge_domes"]["euler_sphere_cages"][0].__setitem__("chi", 0))
         _tamper("AUDIT_P3_SPHERE_CHI", lambda p: p["pillar3_atlanticus_bridge_domes"].__setitem__("euler_sphere_cages", []))
         _tamper("INVALID_INT", lambda p: p["pillar3_atlanticus_bridge_domes"]["euler_sphere_cages"][0].__setitem__("V", True))
         _tamper("AUDIT_P3_BRIDGE_MU", lambda p: p["pillar3_atlanticus_bridge_domes"]["reciprocal_bridge_equilibrium_threshold"].__setitem__("mu_min", "1/2"))
@@ -705,14 +844,21 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
         _tamper("AUDIT_P4_EXPONENTS", lambda p: p["pillar4_trattato_branching_trees"]["variational_exponents"].__setitem__("turbulent_p5_q2_m3", "5/2"))
         _tamper("AUDIT_P4_DOMINANCE", lambda p: p["pillar4_trattato_branching_trees"]["symmetric_split_poiseuille_dominance"].__setitem__("C_murray_cubed", "64"))
         _tamper("AUDIT_P4_SCHUR_GAIN", lambda p: p["pillar4_trattato_branching_trees"]["kirchhoff_schur_4level_vascular"].__setitem__("conductance_gain_ratio", "3"))
+        _tamper("AUDIT_P4_SCHUR_GAIN", lambda p: p["pillar4_trattato_branching_trees"]["kirchhoff_schur_4level_vascular"]["naive_alpha2_uniform_pipe"].__setitem__("n_levels", 3))
+        _tamper("INVALID_INT", lambda p: p["pillar4_trattato_branching_trees"]["kirchhoff_schur_4level_vascular"]["naive_alpha2_uniform_pipe"].__setitem__("n_levels", True))
 
         # Pillar 5 tampers
         _tamper("AUDIT_P5_LUNES_LEN", lambda p: p["pillar5_lunes_aerial_screw_myth"]["squarable_lunes_5"].pop())
         _tamper("AUDIT_P5_LUNES_CONSTRUCT", lambda p: p["pillar5_lunes_aerial_screw_myth"]["squarable_lunes_5"][0].__setitem__("ruler_compass_constructible", False))
+        _tamper("AUDIT_P5_LUNES_CONSTRUCT", lambda p: p["pillar5_lunes_aerial_screw_myth"]["squarable_lunes_5"][0].__setitem__("deg_in_y", 0))
+        _tamper("AUDIT_P5_LUNES_CONSTRUCT", lambda p: p["pillar5_lunes_aerial_screw_myth"]["squarable_lunes_5"][0].__setitem__("ratio_m_n", [1, 1]))
+        _tamper("INVALID_INT", lambda p: p["pillar5_lunes_aerial_screw_myth"]["squarable_lunes_5"][0].__setitem__("deg_in_y", True))
         _tamper("AUDIT_P5_HIPP_PI", lambda p: p["pillar5_lunes_aerial_screw_myth"]["zero_pi_dissections"]["hippocrates_2_1_lune"].__setitem__("pi_coeff", "1"))
         _tamper("AUDIT_P5_ROSETTE_PI", lambda p: p["pillar5_lunes_aerial_screw_myth"]["zero_pi_dissections"]["leonardo_atlanticus_4_lunes"].__setitem__("pi_coeff", "1"))
         _tamper("AUDIT_P5_GALOIS_41", lambda p: p["pillar5_lunes_aerial_screw_myth"]["galois_obstruction_4_1"].__setitem__("ruler_compass_impossible", False))
+        _tamper("AUDIT_P5_GALOIS_41", lambda p: p["pillar5_lunes_aerial_screw_myth"]["galois_obstruction_4_1"].__setitem__("degree", 2))
         _tamper("AUDIT_P5_GALOIS_71", lambda p: p["pillar5_lunes_aerial_screw_myth"]["galois_obstruction_7_1"].__setitem__("ruler_compass_impossible", False))
+        _tamper("AUDIT_P5_GALOIS_71", lambda p: p["pillar5_lunes_aerial_screw_myth"]["galois_obstruction_7_1"].__setitem__("degree", 4))
         _tamper("AUDIT_P5_SCREW", lambda p: p["pillar5_lunes_aerial_screw_myth"]["aerial_screw_isolift_2506_10223"].__setitem__("jhu_power_drop_in_42_to_43_pct_band", False))
         _tamper("AUDIT_P5_MYTH", lambda p: p["pillar5_lunes_aerial_screw_myth"]["cs13_myth_audit"].__setitem__("attributed_to_leonardo_in_authentic_codices", True))
 
@@ -751,7 +897,11 @@ class Test99EndToEndPillarsAndCLI(unittest.TestCase):
         p1 = p["pillar1_arundel_motion"]
         self.assertTrue(p1["pillar_verified"])
         self.assertEqual(p1["four_interval_diagnostics"]["centered_r2"], "8000/8091")
-        self.assertEqual([r["first_det"] for r in p1["discrete_leonardo_2k"]], ["4", "8", "16", "32"])
+        self.assertEqual([r["first_det"] for r in p1["discrete_galileo_continuous_k2"]], ["0", "0", "0", "0"])
+        self.assertEqual([r["first_det"] for r in p1["uniform_backward_difference"]["galileo_k2"]], ["2", "2", "2", "2"])
+        self.assertEqual([r["first_det"] for r in p1["uniform_backward_difference"]["leonardo_2k"]], ["4", "8", "16", "32"])
+        self.assertEqual([r["first_det"] for r in p1["uniform_forward_difference"]["galileo_k2"]], ["-2", "-2", "-2", "-2"])
+        self.assertEqual([r["first_det"] for r in p1["uniform_forward_difference"]["leonardo_2k"]], ["-2", "-4", "-8", "-16"])
 
         # Pillar 2
         p2 = p["pillar2_leicester_bubble"]

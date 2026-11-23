@@ -13,8 +13,10 @@ from fractions import Fraction
 import hashlib
 import os
 from pathlib import Path
+import secrets
 import stat
 import sys
+import threading
 from typing import Any, Sequence
 
 _THIS_DIR = str(Path(__file__).resolve().parent)
@@ -34,6 +36,7 @@ from siliquant_tpu_bounds_oracle import (
     parse_exact_rational,
     parse_strict_json_text,
     require_exact_bool,
+    require_exact_int,
     require_exact_str,
     validate_certificate_payload,
 )
@@ -41,6 +44,16 @@ from siliquant_tpu_bounds_oracle import (
 _EXACT_PATH_TYPE = type(Path("."))
 _READ_CHUNK_BYTES = 65536
 _DIR_OPEN_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_TMP_LOCK = threading.Lock()
+_TMP_COUNTER = 0
+
+
+def _next_tmp_name(leaf: str) -> str:
+    global _TMP_COUNTER
+    with _TMP_LOCK:
+        _TMP_COUNTER += 1
+        seq = _TMP_COUNTER
+    return f".{leaf}.s32tmp.{os.getpid()}.{threading.get_ident()}.{seq}.{secrets.token_hex(8)}"
 
 
 # ---------------------------------------------------------------------------
@@ -184,8 +197,8 @@ def write_regular_file_bytes(path: Path, data: bytes) -> None:
 
         tmp_fd: int | None = None
         tmp_name = ""
-        for attempt in range(16):
-            cand = f".{leaf}.s32tmp.{os.getpid()}.{attempt}"
+        for _ in range(16):
+            cand = _next_tmp_name(leaf)
             try:
                 tmp_fd = os.open(
                     cand,
@@ -209,10 +222,18 @@ def write_regular_file_bytes(path: Path, data: bytes) -> None:
                 while written < len(data):
                     written += os.write(tmp_fd, view[written:])
                 os.fsync(tmp_fd)
+                if os.fstat(tmp_fd).st_nlink != 1:
+                    raise SiliquantTpuBoundsError("HARDLINK_FORBIDDEN", "temp file link count != 1")
             finally:
                 os.close(tmp_fd)
             os.replace(tmp_name, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)
             os.fsync(dfd)
+        except SiliquantTpuBoundsError:
+            try:
+                os.unlink(tmp_name, dir_fd=dfd)
+            except OSError:
+                pass
+            raise
         except OSError as exc:
             try:
                 os.unlink(tmp_name, dir_fd=dfd)
@@ -236,6 +257,43 @@ def _require_dict(mapping: dict[str, Any], key: str, err_code: str) -> dict[str,
 def _require_flag(mapping: dict[str, Any], key: str, expected: bool, err_code: str) -> None:
     if require_exact_bool(mapping.get(key), key) is not expected:
         raise SiliquantTpuBoundsError(err_code, f"invariant {key} must be {expected}")
+
+
+def _require_int_list(mapping: dict[str, Any], key: str, exact_len: int, err_code: str) -> list[int]:
+    val = mapping.get(key)
+    if type(val) is not list or len(val) != exact_len:
+        raise SiliquantTpuBoundsError(err_code, f"{key} must be list of length {exact_len}")
+    return [require_exact_int(x, f"{key}[{i}]") for i, x in enumerate(val)]
+
+
+def _audit_regime_types(rec: dict[str, Any]) -> None:
+    for int_k in (
+        "m_max",
+        "w1_count",
+        "w1_bit_width",
+        "max_abs_z",
+        "max_abs_z_witness_shell",
+        "wht8_max",
+        "wht8_witness_shell",
+        "block_h2_max",
+        "block_h2_witness_shell",
+        "cs_dot_8w_int8_sym127",
+        "cs_dot_32w_int8_sym127",
+        "exact_l1_32w_attainable",
+        "exact_dot_32w_int8_sym127",
+        "exact_dot_32w_int8_asym128",
+    ):
+        require_exact_int(rec.get(int_k), int_k)
+    for vec_k in ("max_abs_z_witness", "wht8_witness", "block_h2_witness"):
+        _require_int_list(rec, vec_k, 8, "AUDIT_P1_WITNESS")
+    blks = rec.get("exact_dot_32w_witness_blocks")
+    if type(blks) is not list or len(blks) != 4:
+        raise SiliquantTpuBoundsError("AUDIT_P1_WITNESS", "exact_dot_32w_witness_blocks must be 4 blocks")
+    for b_idx, blk in enumerate(blks):
+        if type(blk) is not list or len(blk) != 8:
+            raise SiliquantTpuBoundsError("AUDIT_P1_WITNESS", f"witness block {b_idx} must have length 8")
+        for c_idx, c in enumerate(blk):
+            require_exact_int(c, f"witness_blocks[{b_idx}][{c_idx}]")
 
 
 def secondary_algebraic_audit(payload: Any) -> dict[str, Any]:
@@ -262,27 +320,36 @@ def secondary_algebraic_audit(payload: Any) -> dict[str, Any]:
     ):
         _require_flag(p1, key, True, "AUDIT_P1_FLAG")
     regimes = _require_dict(p1, "regimes", "AUDIT_P1_REGIMES")
-    r88 = _require_dict(regimes, "EBG32:b88s8", "AUDIT_P1_R88")
-    r136 = _require_dict(regimes, "EBG32:b136s8", "AUDIT_P1_R136")
-    if type(r136.get("block_h2_max")) is not int or r136["block_h2_max"] > INT8_MAX:
+    expected_regimes = {"EBG32:b88s8", "EBG32:b136s8", "1block_E8_3.0bpw", "1block_E8_4.5bpw"}
+    if set(regimes.keys()) != expected_regimes:
+        raise SiliquantTpuBoundsError("AUDIT_P1_REGIME_COUNT", "regimes must contain exactly the 4 certified regimes")
+    for rname in expected_regimes:
+        _audit_regime_types(_require_dict(regimes, rname, "AUDIT_P1_REGIMES"))
+    r88 = regimes["EBG32:b88s8"]
+    r136 = regimes["EBG32:b136s8"]
+    if r136["block_h2_max"] > INT8_MAX:
         raise SiliquantTpuBoundsError("AUDIT_P1_BH2", "136b Block-H2 must stay <= 127")
-    if type(r136.get("wht8_max")) is not int or r136["wht8_max"] <= INT8_MAX:
+    if r136["wht8_max"] <= INT8_MAX:
         raise SiliquantTpuBoundsError("AUDIT_P1_WHT8", "136b WHT_8 must exceed 127")
-    if type(r88.get("cs_dot_32w_int8_sym127")) is not int or r88["cs_dot_32w_int8_sym127"] > INT16_MAX:
+    if r88["cs_dot_32w_int8_sym127"] > INT16_MAX:
         raise SiliquantTpuBoundsError("AUDIT_P1_88_ACC", "88b 32-w dot must fit in int16")
-    if type(r136.get("exact_dot_32w_int8_sym127")) is not int or r136["exact_dot_32w_int8_sym127"] <= INT16_MAX:
+    if r136["exact_dot_32w_int8_sym127"] <= INT16_MAX:
         raise SiliquantTpuBoundsError("AUDIT_P1_136_ACC", "136b 32-w dot must overflow int16")
     acc = _require_dict(p1, "accumulator_width_k16384", "AUDIT_P1_ACC")
+    for int_k in ("hidden_dim_k", "superblocks_32w", "peak_136b_cs_sym127", "peak_136b_attainable_sym127", "peak_136b_attainable_asym128"):
+        require_exact_int(acc.get(int_k), int_k)
     _require_flag(acc, "headroom_exceeds_100x_all_3", True, "AUDIT_P1_HEADROOM")
     if parse_exact_rational(acc.get("int32_headroom_cs"), "int32_headroom_cs") <= 100:
         raise SiliquantTpuBoundsError("AUDIT_P1_HEADROOM_VAL", "int32 headroom must exceed 100x")
 
     # Pillar 2: VMEM, static WCET & TPU v5e 3-way roofline
     p2 = _require_dict(payload, "pillar2_wcet_vmem_tpu_roofline", "AUDIT_P2_MISSING")
-    if p2.get("tpu_v5e_vmem_bytes") != TPU_V5E_VMEM_BYTES:
+    if require_exact_int(p2.get("tpu_v5e_vmem_bytes"), "tpu_v5e_vmem_bytes") != TPU_V5E_VMEM_BYTES:
         raise SiliquantTpuBoundsError("AUDIT_P2_VMEM", "VMEM constant mismatch")
     _require_flag(p2, "guide_a_136b_leaves_gt_98_8_pct_free", True, "AUDIT_P2_FREE")
     roof = _require_dict(p2, "tpu_v5e_three_way_roofline", "AUDIT_P2_ROOF_OBJ")
+    for int_k in ("hbm_bandwidth_gbs", "bf16_mxu_tflops", "int8_mxu_tops"):
+        require_exact_int(roof.get(int_k), int_k)
     b_bf16_450 = parse_exact_rational(roof.get("b_bf16_ridge_4_50"), "b_bf16_450")
     b_int8_450 = parse_exact_rational(roof.get("b_int8_ridge_4_50"), "b_int8_450")
     if b_int8_450 != 2 * b_bf16_450:
@@ -300,9 +367,9 @@ def secondary_algebraic_audit(payload: Any) -> dict[str, Any]:
     p3 = _require_dict(payload, "pillar3_residual_flat_lut_e8_codec", "AUDIT_P3_MISSING")
     l12 = _require_dict(p3, "lut_12bit_32kib", "AUDIT_P3_L12_OBJ")
     l16 = _require_dict(p3, "lut_16bit_512kib", "AUDIT_P3_L16_OBJ")
-    if l12.get("enumerated_points") != 2401:
+    if require_exact_int(l12.get("enumerated_points"), "enumerated_points") != 2401:
         raise SiliquantTpuBoundsError("AUDIT_P3_LUT12", "12-bit LUT must have 2401 points")
-    if l16.get("points") != 56881:
+    if require_exact_int(l16.get("points"), "points") != 56881:
         raise SiliquantTpuBoundsError("AUDIT_P3_LUT16", "16-bit LUT must have 56881 points")
     for key in (
         "all_encode_decode_zero_mismatch",
@@ -313,6 +380,14 @@ def secondary_algebraic_audit(payload: Any) -> dict[str, Any]:
         _require_flag(p3, key, True, "AUDIT_P3_CODEC")
     if parse_exact_rational(p3.get("aggregate_opt_ratio"), "agg_opt") > Fraction(1, 8):
         raise SiliquantTpuBoundsError("AUDIT_P3_RATIO", "aggregate optimal ratio must be <= 1/8")
+    suite = p3.get("codec_distortion_suite")
+    if type(suite) is not list or len(suite) != 6:
+        raise SiliquantTpuBoundsError("AUDIT_P3_SUITE", "codec_distortion_suite must be list of 6 vectors")
+    for item in suite:
+        if type(item) is not dict:
+            raise SiliquantTpuBoundsError("AUDIT_P3_SUITE", "suite item must be dict")
+        require_exact_int(item.get("idx_c_opt"), "idx_c_opt")
+        require_exact_int(item.get("idx_f_opt"), "idx_f_opt")
 
     # Pillar 4: Spectral / Lipschitz tension-drift enclosure & Block-H2 anisotropy
     p4 = _require_dict(payload, "pillar4_spectral_lipschitz_enclosure", "AUDIT_P4_MISSING")
@@ -333,6 +408,8 @@ def secondary_algebraic_audit(payload: Any) -> dict[str, Any]:
 
     # Pillar 5: Safety/refusal boundary preservation
     p5 = _require_dict(payload, "pillar5_safety_refusal_margin_preservation", "AUDIT_P5_MISSING")
+    if require_exact_int(p5.get("matrix_dim_n"), "matrix_dim_n") != 8 or require_exact_int(p5.get("matrix_dim_d"), "matrix_dim_d") != 8:
+        raise SiliquantTpuBoundsError("AUDIT_P5_DIM", "safety witness matrix must be 8x8")
     for key in (
         "scalar_breaks_refusal_boundary",
         "residual_e8_preserves_refusal_boundary",
@@ -348,9 +425,6 @@ def secondary_algebraic_audit(payload: Any) -> dict[str, Any]:
     if parse_exact_rational(p5.get("mse_reduction_rho"), "rho") >= Fraction(1, 100):
         raise SiliquantTpuBoundsError("AUDIT_P5_RHO", "expected > 100x MSE reduction on witness")
 
-    suite = p3.get("codec_distortion_suite")
-    if type(suite) is not list:
-        raise SiliquantTpuBoundsError("AUDIT_P3_SUITE", "codec_distortion_suite must be list")
     return {
         "secondary_audit_passed": True,
         "regimes_checked": len(regimes),

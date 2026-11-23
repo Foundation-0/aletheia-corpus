@@ -346,7 +346,7 @@ def _find_copy_isos(
             cs = coords[i]
             img_v = tuple(sum((cs[k] * vecs[img_basis[k]][c] for k in range(r)), Fraction(0, 1)) for c in range(dim))
             tgt = vec_to_idx.get(img_v)
-            if tgt is None or tgt not in cl_up_set:
+            if tgt not in cl_up_set:
                 ok = False
                 break
             phi[i] = tgt
@@ -355,8 +355,8 @@ def _find_copy_isos(
         for cs, xi, yi in dp_u_coords:
             img_dv = tuple(sum((cs[k] * vecs[img_basis[k]][c] for k in range(r)), Fraction(0, 1)) for c in range(dim))
             pair = frozenset((phi[xi], phi[yi]))
-            allowed = dp_up_pairs.get(pair)
-            if allowed is None or img_dv not in allowed:
+            allowed = dp_up_pairs.get(pair, ())
+            if img_dv not in allowed:
                 ok = False
                 break
         if ok:
@@ -515,7 +515,6 @@ def verify_shannon_certificate(
         cl_o, cl_u, cl_g, cl_up = cl_map[o_m], cl_map[u_m], cl_map[g_m], cl_map[up_m]
         cl_ou = cl_map[o_m | up_m]
         require_ok((cl_o & cl_u) == cl_u, "BROKEN_COPY_IDENTITY", "U not determined by O")
-        require_ok((cl_u & cl_g) == cl_g, "BROKEN_COPY_IDENTITY", "G not determined by U")
         require_ok((cl_o & cl_up) == cl_g, "BROKEN_COPY_IDENTITY", "cl(O) intersect cl(U') != cl(G)")
         require_ok(
             rk_closed(cl_ou) + rk_closed(cl_g) == rk_closed(cl_o) + rk_closed(cl_up),

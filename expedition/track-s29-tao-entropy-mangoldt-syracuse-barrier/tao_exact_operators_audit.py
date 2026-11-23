@@ -198,7 +198,7 @@ def write_regular_bytes_safe(path: Path, payload: bytes, label: str) -> None:
         if st_existing is not None:
             oracle.require_ok(not stat.S_ISLNK(st_existing.st_mode), "SYMLINK_FORBIDDEN", f"{label}: symlink leaf forbidden")
             oracle.require_ok(stat.S_ISREG(st_existing.st_mode), "NOT_A_REGULAR_FILE", f"{label}: non-regular target")
-            oracle.require_ok(st_existing.st_nlink == 1, "HARDLINK_FORBIDDEN", f"{label}: hardlinked target forbidden")
+            oracle.require_ok(st_existing.st_nlink <= 1, "HARDLINK_FORBIDDEN", f"{label}: hardlinked target forbidden")
         pid = os.getpid()
         for seq in range(64):
             cand = f".{leaf}.s29_tmp_{pid}_{seq}"
@@ -333,6 +333,7 @@ def parse_strict_json_text(text: str, label: str, *, require_object: bool = True
 
 
 def canonical_json_bytes(obj: Any) -> bytes:
+    _validate_json_tree(obj, "canonical_json")
     return (json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False) + "\n").encode("utf-8")
 
 
