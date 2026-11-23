@@ -89,7 +89,13 @@ class TrackS25Tests(unittest.TestCase):
 
         # Pillar 1 (Portal 17)
         p1 = pl["pillar1_catalan_dickson_transfer"]
-        _check(p1["parity_lock_range"] == 10_000 and p1["parity_lock_exceptions"] == 0, "P1 parity-lock")
+        _check(p1["all_verified"] is True, "P1 all_verified")
+        _check(
+            p1["parity_lock_range"] == 10_000
+            and p1["parity_vs_sigma_exceptions"] == 0
+            and p1["parity_vs_escape_exceptions"] == 0,
+            "P1 parity-lock",
+        )
         _check(p1["square_escape_count"] == 170 and p1["square_escape_density"] == "17/1000", "P1 escape density")
         _check(p1["driver_monotonicity_checked"] == 22, "P1 driver mono count")
         _check(p1["six_driver_coprime_checked"] == 99 and p1["six_driver_v3_persist_count"] == 70, "P1 6-driver")
@@ -100,6 +106,7 @@ class TrackS25Tests(unittest.TestCase):
         stat_q = Fraction(p1["stationary_pi_expected_ratio"])
         unif_q = Fraction(p1["uniform_even_empirical_mean"])
         _check(unif_q > 1 and stat_q < 1, "P1 drift inversion")
+        _check(p1["even_asymptotic_archimedes_lower_bound"] == "127661/120984", "P1 even asymp exact")
         _check(Fraction(p1["even_asymptotic_archimedes_lower_bound"]) > 1, "P1 even asymp > 1")
         _check(Fraction(p1["odd_asymptotic_archimedes_upper_bound"]) < 1, "P1 odd asymp < 1")
         _check(p1["goldbach_odd_preimage_witnesses_le_1001"] == 499, "P1 Goldbach odd count")
@@ -120,6 +127,7 @@ class TrackS25Tests(unittest.TestCase):
 
         # Pillar 2 (Portal 18)
         p2 = pl["pillar2_sylvester_zsigmondy"]
+        _check(p2["all_verified"] is True, "P2 all_verified")
         wall = {e["q"]: e for e in p2["sylvester_wall_table"]}
         _check(wall[3]["k_sylv"] == 3 and wall[3]["exact_product"] == "35/16" and wall[3]["exact_margin_above_2"] == "3/16", "P2 q=3")
         _check(wall[5]["k_sylv"] == 7 and wall[5]["exact_product"] == "676039/331776", "P2 q=5")
@@ -134,6 +142,7 @@ class TrackS25Tests(unittest.TestCase):
 
         # Pillar 3 (Portal 19)
         p3 = pl["pillar3_pomerance_pseudorandomness"]
+        _check(p3["all_verified"] is True, "P3 all_verified")
         _check(p3["local_euler_identities_checked"] == 6 and p3["p2_removal_factor"] == "9/20", "P3 Euler 9/20")
         _check(p3["all_m_series_pi2_coeff"] == "5/12" and p3["odd_m_series_pi2_coeff"] == "3/16", "P3 3/16")
         _check(p3["odd_m_checked_count"] == 5000, "P3 odd m count")
@@ -143,6 +152,7 @@ class TrackS25Tests(unittest.TestCase):
 
         # Pillar 4 (Portal 20)
         p4 = pl["pillar4_harmonic_ore"]
+        _check(p4["all_verified"] is True, "P4 all_verified")
         _check(p4["lte_odd_checked_count"] == 10_000 and p4["lte_exceptions"] == 0, "P4 LTE")
         _check(p4["prime_power_no_ore_checked"] == 54, "P4 prime power")
         ks = {e["h"]: e["omega_upper_bound"] for e in p4["kanold_sylvester_ceilings"]}
@@ -153,6 +163,7 @@ class TrackS25Tests(unittest.TestCase):
 
         # Pillar 5 (Portal 21)
         p5 = pl["pillar5_cyclotomic_kirchhoff"]
+        _check(p5["all_verified"] is True, "P5 all_verified")
         dk = p5["descartes_kirchhoff"]
         _check(dk["deficit_vector"] == {"3": 0, "7": 1, "11": 2, "13": 1}, "P5 Descartes deficit")
         _check(dk["external_leak_product"] == 22021 and dk["truncated_phi3_19"] == [[3, 1], [127, 1]], "P5 Descartes leak/trunc")
@@ -197,11 +208,14 @@ class TrackS25Tests(unittest.TestCase):
 
         # Arithmetic sieve (non-default limit + exact values), v_p, is_prime, factorize, sigma1, aliquot_s
         pf20, s20, t20 = oracle.build_arithmetic_sieve(20)
-        _check(s20[12] == 28 and t20[12] == 6 and pf20[19] == 19, "sieve(20) failed")
+        _check(len(pf20) == 21 and s20[12] == 28 and t20[12] == 6 and pf20[19] == 19, "sieve(20) failed")
         _expect_err(lambda: oracle.build_arithmetic_sieve(1), "INT_OUT_OF_RANGE", "sieve < 2")
         _expect_err(lambda: oracle.build_arithmetic_sieve(oracle.SIEVE_LIMIT + 1), "INT_OUT_OF_RANGE", "sieve > limit")
 
         _check(oracle.v_p_exact(24, 2) == 3 and oracle.v_p_exact(24, 3) == 1 and oracle.v_p_exact(24, 5) == 0, "v_p failed")
+        _expect_err(lambda: oracle.v_p_exact(12, 4), "NOT_PRIME", "v_p composite p=4")
+        _expect_err(lambda: oracle.v_p_exact(12, 6), "NOT_PRIME", "v_p composite p=6")
+        _expect_err(lambda: oracle.v_p_exact(12, 9), "NOT_PRIME", "v_p composite p=9")
         _check(oracle.is_prime_exact(0) is False and oracle.is_prime_exact(1) is False, "is_prime 0/1")
         _check(oracle.is_prime_exact(2) is True and oracle.is_prime_exact(37) is True, "is_prime small base")
         _check(oracle.is_prime_exact(561) is False and oracle.is_prime_exact(341) is False, "Carmichael/pseudoprime")
@@ -235,6 +249,15 @@ class TrackS25Tests(unittest.TestCase):
             "non-square row",
         )
         _expect_err(
+            lambda: oracle.solve_linear_fraction([(Fraction(1, 1),)], [Fraction(1, 1)]),
+            "INVALID_MATRIX_ROW",
+            "tuple row of length n",
+        )
+        _check(oracle.is_pomerance_alpha1_candidate(9_018_009, 18_035_199) is True, "Descartes positive candidate")
+        _check(oracle.is_pomerance_alpha1_candidate(6, 12) is False, "zero delta must be False")
+        _check(oracle.is_pomerance_alpha1_candidate(12, 28) is False, "negative delta dividing m_sq must be False")
+        _check(oracle.is_pomerance_alpha1_candidate(9, 13) is False, "non-dividing positive delta must be False")
+        _expect_err(
             lambda: oracle.solve_linear_fraction(
                 [[Fraction(1, 1), Fraction(2, 1)], [Fraction(2, 1), Fraction(4, 1)]],
                 [Fraction(1, 1), Fraction(2, 1)],
@@ -252,6 +275,8 @@ class TrackS25Tests(unittest.TestCase):
         _expect_err(lambda: oracle.classify_even_driver_state(3), "NOT_EVEN_DRIVER_INPUT", "odd driver input")
         _check(oracle._driver_tag_for_orbit(0) == "ZERO" and oracle._driver_tag_for_orbit(9) == "ODD", "orbit tags")
         _check(oracle._driver_tag_for_orbit(28) == "D28_PERF" and oracle._driver_tag_for_orbit(24) == "D24_DRV", "orbit tags 28/24")
+        _check(oracle._driver_tag_for_orbit(56) == "EVEN_OTHER" and oracle._driver_tag_for_orbit(48) == "EVEN_OTHER", "orbit tags 56/48")
+        _check(oracle._driver_tag_for_orbit(12) == "EVEN_OTHER", "orbit tag 12")
         _check(oracle._driver_tag_for_orbit(6) == "D6_PERF" and oracle._driver_tag_for_orbit(10) == "D2_DOWN", "orbit tags 6/10")
         _check(oracle._driver_tag_for_orbit(8) == "EVEN_OTHER", "orbit tag other")
         _check(oracle.verify_untouchable_exact(4)["is_untouchable_over_all_N"] is False, "4 is touchable (s(9)=4)")
@@ -303,11 +328,24 @@ class TrackS25Tests(unittest.TestCase):
         _expect_err(lambda: audit.parse_strict_json_text('{"a":1,"a":2}', "x"), "DUPLICATE_JSON_KEY", "dup key")
         _expect_err(lambda: audit.parse_strict_json_text('{"a":NaN}', "x"), "NONFINITE_JSON", "NaN")
         _expect_err(lambda: audit.parse_strict_json_text('{"a":1.5}', "x"), "FLOAT_FORBIDDEN", "float")
-        _expect_err(lambda: audit.parse_strict_json_text('{"n":' + "9" * (audit.MAX_JSON_INT_DIGITS + 1) + "}", "x"), "INT_TOO_LARGE", "digit cap")
+        _expect_err(lambda: audit.parse_strict_json_text('{"n":' + "9" * (audit.MAX_JSON_INT_DIGITS + 1) + "}", "x"), "INT_DIGIT_LIMIT", "digit cap")
+        _expect_err(lambda: audit.parse_strict_json_text('{"n":' + "9" * audit.MAX_JSON_INT_DIGITS + "}", "x"), "INT_BIT_LIMIT", "1205-digit > 4000-bit")
+        _check(audit._parse_bounded_int("0") == 0 and audit._parse_bounded_int("-5") == -5, "single-digit bounded int")
+        for bad_tok, label in (
+            (12, "non-str int token"),
+            ("", "empty int token"),
+            ("-", "bare minus token"),
+            ("\u0661\u0662", "Arabic-Indic digits"),
+            ("-\u0661\u0662", "neg Arabic-Indic digits"),
+            ("\u00b2", "superscript digit"),
+            ("+12", "leading plus"),
+            ("1_2", "underscore digit"),
+        ):
+            _expect_err(lambda bt=bad_tok: audit._parse_bounded_int(bt), "INVALID_JSON_INT", label)
         _expect_err(lambda: audit.parse_strict_json_text("[1]", "x", require_object=True), "JSON_ROOT_NOT_OBJECT", "list root")
         _expect_err(lambda: audit.parse_strict_json_text("{bad", "x"), "INVALID_JSON", "syntax error")
         _expect_err(lambda: audit._validate_json_tree({1: "x"}, "k"), "INVALID_JSON_KEY", "int key")
-        _expect_err(lambda: audit._validate_json_tree({"n": 1 << oracle.MAX_JSON_INT_BITS}, "b"), "INT_TOO_LARGE", "4001-bit int")
+        _expect_err(lambda: audit._validate_json_tree({"n": 1 << oracle.MAX_JSON_INT_BITS}, "b"), "INT_BIT_LIMIT", "4001-bit int")
         _expect_err(lambda: audit._validate_json_tree({"f": 3 / 2}, "f"), "INVALID_JSON_VALUE", "float in tree")
 
         ok_d: Any = 1
@@ -399,6 +437,7 @@ class TrackS25Tests(unittest.TestCase):
             sym_dir = root / "sym_dir"
             os.symlink(root / "real_sub", sym_dir)
             _expect_err(lambda: audit.verify_certificate_file(sym_dir / "nested" / "c.json"), "SYMLINK_FORBIDDEN", "deep symlink")
+            _expect_err(lambda: audit.write_regular_bytes_safe(sym_dir / "nested" / "w.json", cert_bytes, "sym_dir_w"), "SYMLINK_FORBIDDEN", "write under symlink dir")
             _expect_err(lambda: audit.verify_certificate_file(sym_dir / ".." / "real_sub" / "nested" / "c.json"), "SYMLINK_FORBIDDEN", "dotdot symlink")
 
             # BOM, invalid UTF-8, CRLF, pretty-printed non-canonical bytes
@@ -420,11 +459,13 @@ class TrackS25Tests(unittest.TestCase):
             orig_pwd = os.environ.get("PWD")
             try:
                 os.chdir(real_sub)
+                local_sym = real_sub / "local_sym"
+                os.symlink(real_sub, local_sym)
                 os.environ["PWD"] = str(sym_dir / "nested")
                 _expect_err(lambda: audit.verify_certificate_file(Path("c.json")), "SYMLINK_ANCESTOR_FORBIDDEN", "symlink PWD")
                 os.environ["PWD"] = "/tmp/bad_\udcff_pwd"
                 _expect_err(lambda: audit.read_regular_bytes_capped(Path("c.json"), "spwd"), "INVALID_UTF8_SURROGATE", "surrogate PWD")
-                os.environ["PWD"] = "relative/pwd"
+                os.environ["PWD"] = "rel/local_sym"
                 _check(audit.read_regular_bytes_capped(Path(".") / "c.json", "relpwd") == cert_bytes, "relative PWD")
                 os.environ["PWD"] = str(real_sub)
                 _check(audit.read_regular_bytes_capped(Path("c.json"), "realpwd") == cert_bytes, "real PWD")

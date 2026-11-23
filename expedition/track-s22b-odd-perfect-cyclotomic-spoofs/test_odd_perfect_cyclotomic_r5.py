@@ -239,6 +239,23 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
         _expect_err(lambda: oracle.certify_type_b_odd_square_outlaw(52, 33), "OUTLAW_B_PARITY_UNPROVEN", "v2(52)==2 with 33 primes 3mod4")
         _expect_err(lambda: oracle.certify_type_b_odd_square_outlaw(53, 33), "OUTLAW_B_SQ_NO_OVERSHOOT", "I(33^2)<53/33")
         _expect_err(lambda: oracle.certify_type_b_odd_square_outlaw(61, 39), "OUTLAW_B_SQ_NO_OVERSHOOT", "I(39^2)==61/39 exact boundary")
+        # S22B-DS-01: non-squarefree denominator exact square-closure (147 = 3*7^2 -> b_sq = 441, NOT 147^2)
+        _check(oracle.square_closure_exact(1) == 1, "square_closure(1)")
+        _check(oracle.square_closure_exact(9) == 9, "square_closure(9)")
+        _check(oracle.square_closure_exact(33) == 1089, "square_closure(33)")
+        _check(oracle.square_closure_exact(147) == 441, "square_closure(147)")
+        _expect_err(lambda: oracle.square_closure_exact(0), "INT_OUT_OF_RANGE", "square_closure(0)")
+        _check(oracle.abundancy_exact(441) == Fraction(247, 147), "I(441) must equal 247/147")
+        _expect_err(
+            lambda: oracle.certify_type_b_odd_square_outlaw(247, 147),
+            "OUTLAW_B_SQ_NO_OVERSHOOT",
+            "S22B-DS-01: 247/147 is NOT an outlaw (441 is an exact friend)",
+        )
+        r_241_147 = oracle.certify_type_b_odd_square_outlaw(241, 147)
+        _check(
+            r_241_147["unconditional_outlaw"] is True and r_241_147["I_den_squared"] == "247/147" and r_241_147["overshoot"] == "2/49",
+            f"non-squarefree Type B positive check failed: {r_241_147}",
+        )
         _check(oracle.sieve_friends_of_10(10) == [10], "sieve(10) failed")
         _expect_err(lambda: oracle.sieve_friends_of_10(9), "INT_OUT_OF_RANGE", "sieve < 10")
 

@@ -591,3 +591,418 @@ Traceback (most recent call last):
 TypeError: eq() takes 5 positional arguments but 6 were given
 
 [showing lines 28-46 of 46; full output saved to /home/shahid/.local/share/opencode/shell/b102c31ea54b9a94fe6aa51a9aa7eb5af6db70e7/sh_2085a74ac0015zX7RFQqmO2FnZ.out]
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/s22b_verify.py
+Index: /tmp/opencode/s22b_verify.py
+===================================================================
+--- /tmp/opencode/s22b_verify.py
++++ /tmp/opencode/s22b_verify.py
+@@ -45,8 +45,10 @@
+ RESULTS = []
+ 
+ 
+ def rec(section, cid, status, claim, detail=""):
++    if len(detail) > 240:
++        detail = detail[:237] + "..."
+     RESULTS.append({"section": section, "id": cid, "status": status,
+                     "claim": claim, "detail": detail})
+     line = f"[{status:10}] {section:6} {cid:34} {claim}"
+     if detail:
+@@ -58,10 +60,10 @@
+     rec(section, cid, "PASS" if cond else "FAIL", claim, detail)
+     return bool(cond)
+ 
+ 
+-def eq(section, cid, got, want, claim):
+-    return ok(section, cid, got == want, claim, f"got={got!r} want={want!r}")
++def eq(section, cid, got, want, claim, detail=""):
++    return ok(section, cid, got == want, claim, detail or f"got={got!r} want={want!r}")
+ 
+ 
+ def read_bytes(p):
+     with open(p, "rb") as fh:
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -B s22b_verify.py > /tmp/opencode/verify.log 2>&1; echo EXIT=$?; grep -nE "FAIL|GAP|Traceback|VERDICT|COUNTS|race\.|SECTION 5|SECTION 6|SECTION 7" /tmp/opencode/verify.log | tail -60
+EXIT=0
+74:===== SECTION 1b: FAIL-CLOSED NEGATIVE CONTROLS =====
+205:===== SECTION 5: ZONE-B SECURITY =====
+218:[PASS      ] ZB     argv.--check.surrogate             argv surrogate refused rc=2  ::  [FAIL] INVALID_UTF8_SURROGATE: lone UTF-16 surrogate in argv
+219:[PASS      ] ZB     argv.--write.surrogate             argv surrogate refused rc=2  ::  [FAIL] INVALID_UTF8_SURROGATE: lone UTF-16 surrogate in argv
+223:[PASS      ] ZB     cwd.cli--check                     deleted-CWD CLI rc=2  ::  [FAIL] CWD_UNAVAILABLE: certificate: current working directory unavailable ([Errno 2] No such file or directory)
+224:[PASS      ] ZB     cwd.cli--write                     deleted-CWD CLI rc=2  ::  [FAIL] CWD_UNAVAILABLE: certificate: current working directory unavailable ([Errno 2] No such file or directory)
+225:[PASS      ] ZB     cli.--write.--json                 flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --write: path argument must be non-empty and must not start with '-'
+226:[PASS      ] ZB     cli.--check.--json                 flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --check: path argument must be non-empty and must not start with '-'
+227:[PASS      ] ZB     cli.--check.--help                 flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --check: path argument must be non-empty and must not start with '-'
+228:[PASS      ] ZB     cli.--write.-                      flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --write: path argument must be non-empty and must not start with '-'
+229:[PASS      ] ZB     cli.--write.                       flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --write: path argument must be non-empty and must not start with '-'
+230:[PASS      ] ZB     cli.--check.                       flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --check: path argument must be non-empty and must not start with '-'
+231:[PASS      ] ZB     cli.--write=--json.                flag-like path refused (INVALID_CLI_ARGS) rc=2  ::  [FAIL] INVALID_CLI_ARGS: usage: odd_perfect_cyclotomic_audit.py (--standalone --json | --write <path> | --check <path>)
+232:[PASS      ] ZB     cli.--check=--json.                flag-like path refused (INVALID_CLI_ARGS) rc=2  ::  [FAIL] INVALID_CLI_ARGS: usage: odd_perfect_cyclotomic_audit.py (--standalone --json | --write <path> | --check <path>)
+247:[PASS      ] ZB     race.read.leaks                    renameat2 ancestor swap: zero victim leaks  ::  ok=234 err=266
+248:[PASS      ] ZB     race.read.observed                 read race completed both outcomes  ::  ok=234 err=266
+249:[PASS      ] ZB     race.read.codes                    read race errors are typed refusals  ::  ['FILE_READ_ERROR', 'SYMLINK_FORBIDDEN']
+250:[PASS      ] ZB     race.write.victim                  renameat2 ancestor swap: victim file untouched  ::  ok=244 err=256
+251:[PASS      ] ZB     race.write.completed               write race completed all attempts  ::  ok=244 err=256
+252:[PASS      ] ZB     race.write.codes                   write race errors are typed refusals  ::  ['FILE_WRITE_ERROR', 'SYMLINK_FORBIDDEN']
+253:[PASS      ] ZB     race.hardlink.clobbers             concurrent os.link race: zero partial/mixed hardlink contents  ::  samples=500 writer_codes=['HARDLINK_FORBIDDEN']
+254:[PASS      ] ZB     race.hardlink.final                final target is a complete payload
+255:[PASS      ] ZB     race.hardlink.temp                 no temp leaks after hardlink race  ::  got=[] want=[]
+258:===== SECTION 6: REPORT RECEIPTS (5-MODE PARITY / TEST SUITE) =====
+280:===== SECTION 7: REPORT PROSE vs CODE/RECEIPTS =====
+299:[FAIL      ] PROSE  abn_defect                         report contains/agrees: −8{,}595{,}132
+326:[GAP       ] PROSE  gap.k<=3                           5/3, 7/5 and Solitary-10 prose state omega lower bounds but the committed solver runs cover only k=3 / k=3,4 / k=4,5,6  ::  the omitted k=1,2 (and Sol10 k=1,2,3) cases are true by elementary product bounds, but those derivations are not in the payload
+327:[GAP       ] PROSE  gap.3nmid.k5                       3-nmid omega>=8 relies on k=5,6 rational ceilings in the report table, not on a solver run  ::  mathematically sound (17017/9216 and 323323/165888 are < 2)
+329:===== VERDICT =====
+330:COUNTS {'PASS': 300, 'FAIL': 1, 'UNVERIFIED': 4, 'GAP': 2}
+331:FAILS 1
+332:  FAIL: PROSE abn_defect :: report contains/agrees: −8{,}595{,}132 :: 
+333:GAPS ['gap.k<=3', 'gap.3nmid.k5']
+334:VERDICT: PARTIAL/FRAGILE (see FAIL entries; no core mathematical claim falsified unless listed above)
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s22b-r2-dsgo && grep -n "8{,}595" ODD_PERFECT_CYCLOTOMIC_REPORT.md | cat -A | head -3; sed -n '329,334p' /tmp/opencode/verify.log; cat /tmp/opencode/boolop_sweep.log | tail -30
+101:Genuine odd integers underlying spoofs sit on **either** side of $I = 2$: Descartes and Voight yield abundant $|N|$, whereas the positive repeated/signed spoof $101{,}411{,}037$ yields a genuinely **deficient** true integer ($\sigma_1(101{,}411{,}037) - 2 \cdot 101{,}411{,}037 = -8{,}595{,}132$).$
+===== VERDICT =====
+COUNTS {'PASS': 300, 'FAIL': 1, 'UNVERIFIED': 4, 'GAP': 2}
+FAILS 1
+  FAIL: PROSE abn_defect :: report contains/agrees: −8{,}595{,}132 :: 
+GAPS ['gap.k<=3', 'gap.3nmid.k5']
+VERDICT: PARTIAL/FRAGILE (see FAIL entries; no core mathematical claim falsified unless listed above)
+  [3] line 221: KILLED (1.4s) FAILED (errors=2)
+  [4] line 311: KILLED (6.3s) FAILED (errors=1)
+  [5] line 315: KILLED (0.2s) FAILED (errors=3)
+  [6] line 327: KILLED (1.3s) FAILED (errors=3)
+  [7] line 332: KILLED (1.3s) FAILED (errors=3)
+  [8] line 406: KILLED(timeout) (30.0s) timeout>30s
+  [9] line 410: KILLED (0.6s) FAILED (errors=2)
+  [10] line 416: KILLED(timeout) (30.0s) timeout>30s
+  [11] line 422: KILLED (0.5s) FAILED (errors=3)
+  [12] line 436: KILLED (0.8s) FAILED (errors=3)
+  [13] line 453: KILLED(timeout) (30.0s) timeout>30s
+  [14] line 612: KILLED (7.3s) FAILED (errors=1)
+  [15] line 690: KILLED (6.9s) FAILED (errors=1)
+  [16] line 692: KILLED (6.8s) FAILED (errors=1)
+  [17] line 724: KILLED (7.0s) FAILED (errors=1)
+  [18] line 315: KILLED (8.8s) FAILED (errors=1)
+  [19] line 365: KILLED (3.0s) FAILED (errors=2)
+  [20] line 406: KILLED (0.4s) FAILED (errors=3)
+  [21] line 412: KILLED (0.6s) FAILED (errors=2)
+  [22] line 453: KILLED (0.3s) FAILED (errors=3)
+  [23] line 456: KILLED (1.1s) FAILED (errors=3)
+  [24] line 509: KILLED (0.4s) FAILED (errors=2)
+  [25] line 527: KILLED (6.7s) FAILED (errors=1)
+  [26] line 623: KILLED (6.5s) FAILED (errors=1)
+  [27] line 737: KILLED (9.1s) FAILED (errors=1)
+  [28] line 467: KILLED (3.8s) FAILED (errors=2)
+  [29] line 459: KILLED (2.0s) FAILED (errors=3)
+  [30] line 482: KILLED (1.7s) FAILED (errors=2)
+RESULT odd_perfect_cyclotomic_oracle.py: 31/31 KILLED; survivors=[]
+SUMMARY {'odd_perfect_cyclotomic_audit.py': (8, 8, []), 'odd_perfect_cyclotomic_oracle.py': (31, 31, [])}
+> build · deepseek-v4.1-flash
+$ grep -E "REC|PROSE|ART|T1|T2|T3|S10|NEG" /tmp/opencode/verify.log | grep -v "PASS" | head -40; echo ---; grep -E "REC" /tmp/opencode/verify.log
+===== SECTION 0: ARTIFACTS / DIGESTS / MANIFEST =====
+===== SECTION 1b: FAIL-CLOSED NEGATIVE CONTROLS =====
+===== SECTION 6: REPORT RECEIPTS (5-MODE PARITY / TEST SUITE) =====
+===== SECTION 7: REPORT PROSE vs CODE/RECEIPTS =====
+[FAIL      ] PROSE  abn_defect                         report contains/agrees: −8{,}595{,}132
+[UNVERIFIED] PROSE  mut.34/54/88                       receipt not independently reproducible here  ::  aletheia mutation tool absent from PATH/environment
+[UNVERIFIED] PROSE  fuzz.23/18/41                      receipt not independently reproducible here  ::  zone_b_fuzzer.py not present in this snapshot
+[UNVERIFIED] PROSE  audit-check.5files                 receipt not independently reproducible here  ::  aletheia audit-check tool absent
+[UNVERIFIED] PROSE  r4.2/2                             receipt not independently reproducible here  ::  R4 checker identity/receipt not present
+[GAP       ] PROSE  gap.k<=3                           5/3, 7/5 and Solitary-10 prose state omega lower bounds but the committed solver runs cover only k=3 / k=3,4 / k=4,5,6  ::  the omitted k=1,2 (and Sol10 k=1,2,3) cases are true by elementary product bounds, but those derivations are not in the payload
+[GAP       ] PROSE  gap.3nmid.k5                       3-nmid omega>=8 relies on k=5,6 rational ceilings in the report table, not on a solver run  ::  mathematically sound (17017/9216 and 323323/165888 are < 2)
+  FAIL: PROSE abn_defect :: report contains/agrees: −8{,}595{,}132 :: 
+VERDICT: PARTIAL/FRAGILE (see FAIL entries; no core mathematical claim falsified unless listed above)
+---
+===== SECTION 6: REPORT RECEIPTS (5-MODE PARITY / TEST SUITE) =====
+[PASS      ] REC    parity.I-B                         CLI stdout byte-identical to cert (standalone + zero-arg)  ::  rc=0/0
+[PASS      ] REC    check.I-B                          --check returns valid:true  ::  rc=0
+[PASS      ] REC    warnings.I-B                       no warnings on stdout/stderr
+[PASS      ] REC    parity.I-O-B                       CLI stdout byte-identical to cert (standalone + zero-arg)  ::  rc=0/0
+[PASS      ] REC    check.I-O-B                        --check returns valid:true  ::  rc=0
+[PASS      ] REC    warnings.I-O-B                     no warnings on stdout/stderr
+[PASS      ] REC    parity.I-B-Werror                  CLI stdout byte-identical to cert (standalone + zero-arg)  ::  rc=0/0
+[PASS      ] REC    check.I-B-Werror                   --check returns valid:true  ::  rc=0
+[PASS      ] REC    warnings.I-B-Werror                no warnings on stdout/stderr
+[PASS      ] REC    parity.I-O-B-Werror                CLI stdout byte-identical to cert (standalone + zero-arg)  ::  rc=0/0
+[PASS      ] REC    check.I-O-B-Werror                 --check returns valid:true  ::  rc=0
+[PASS      ] REC    warnings.I-O-B-Werror              no warnings on stdout/stderr
+[PASS      ] REC    parity.HASH42-I-B                  CLI stdout byte-identical to cert (standalone + zero-arg)  ::  rc=0/0
+[PASS      ] REC    check.HASH42-I-B                   --check returns valid:true  ::  rc=0
+[PASS      ] REC    warnings.HASH42-I-B                no warnings on stdout/stderr
+[PASS      ] REC    tests.I-B                          test suite 3/3 OK, 0 warnings  ::  rc=0
+[PASS      ] REC    tests.I-O-B                        test suite 3/3 OK, 0 warnings  ::  rc=0
+[PASS      ] REC    tests.I-B-Werror                   test suite 3/3 OK, 0 warnings  ::  rc=0
+[PASS      ] REC    tests.I-O-B-Werror                 test suite 3/3 OK, 0 warnings  ::  rc=0
+[PASS      ] REC    tests.HASH42-I-B                   test suite 3/3 OK, 0 warnings  ::  rc=0
+===== SECTION 7: REPORT PROSE vs CODE/RECEIPTS =====
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/s22b_verify.py
+Index: /tmp/opencode/s22b_verify.py
+===================================================================
+--- /tmp/opencode/s22b_verify.py
++++ /tmp/opencode/s22b_verify.py
+@@ -962,9 +962,9 @@
+         ("sol10_q", "q < 20,736"),
+         ("sol10_nextprime25", "`next_prime_upper_bound: 25`"),
+         ("sieve50k", "{1 \\le n \\le 50{,}000"),
+         ("descartes22021", "22021 = 19^2 \\cdot 61"),
+-        ("abn_defect", "−8{,}595{,}132"),
++        ("abn_defect", "-8{,}595{,}132"),
+         ("cert_sha_file", "6a30f9b113108dec0db2e11f70530a38237602e7daeae79b29b8d2e116f4a089"),
+         ("mut_audit", "34/34"),
+         ("mut_oracle", "54/54"),
+         ("mut_combined", "88/88"),
+
+> build · deepseek-v4.1-flash
+$ head -20 /tmp/opencode/boolop_sweep.log; grep -c "KILLED(timeout)" /tmp/opencode/boolop_sweep.log; grep -E "RESULT|SUMMARY" /tmp/opencode/boolop_sweep.log
+== odd_perfect_cyclotomic_audit.py: 8 BoolOp mutants ==
+  [0] line 64: KILLED (3.1s) FAILED (errors=1)
+  [1] line 89: KILLED (3.0s) FAILED (errors=1)
+  [2] line 375: KILLED (6.0s) FAILED (errors=1)
+  [3] line 390: KILLED (4.9s) FAILED (errors=1)
+  [4] line 395: KILLED (4.5s) FAILED (errors=1)
+  [5] line 108: KILLED (2.0s) FAILED (errors=1)
+  [6] line 269: KILLED (0.2s) FAILED (errors=2)
+  [7] line 127: KILLED (2.0s) FAILED (errors=1)
+RESULT odd_perfect_cyclotomic_audit.py: 8/8 KILLED; survivors=[]
+== odd_perfect_cyclotomic_oracle.py: 31 BoolOp mutants ==
+  [0] line 322: KILLED (1.4s) FAILED (errors=3)
+  [1] line 65: KILLED (6.2s) FAILED (errors=1)
+  [2] line 93: KILLED (0.5s) FAILED (errors=3)
+  [3] line 221: KILLED (1.4s) FAILED (errors=2)
+  [4] line 311: KILLED (6.3s) FAILED (errors=1)
+  [5] line 315: KILLED (0.2s) FAILED (errors=3)
+  [6] line 327: KILLED (1.3s) FAILED (errors=3)
+  [7] line 332: KILLED (1.3s) FAILED (errors=3)
+  [8] line 406: KILLED(timeout) (30.0s) timeout>30s
+3
+RESULT odd_perfect_cyclotomic_audit.py: 8/8 KILLED; survivors=[]
+RESULT odd_perfect_cyclotomic_oracle.py: 31/31 KILLED; survivors=[]
+SUMMARY {'odd_perfect_cyclotomic_audit.py': (8, 8, []), 'odd_perfect_cyclotomic_oracle.py': (31, 31, [])}
+> build · deepseek-v4.1-flash
+$ find /home/shahid/.cache/aletheia-snaps -maxdepth 4 \( -name 'aletheia*' -o -name '*fuzzer*.py' \) 2>/dev/null | head -20; pip list 2>/dev/null | grep -i aletheia || true
+/home/shahid/.cache/aletheia-snaps
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -B s22b_verify.py > /tmp/opencode/verify2.log 2>&1; echo EXIT=$?; grep -nE "FAIL|GAP|UNVERIFIED|VERDICT|COUNTS" /tmp/opencode/verify2.log | tail -20
+EXIT=0
+224:[PASS      ] ZB     cwd.cli--write                     deleted-CWD CLI rc=2  ::  [FAIL] CWD_UNAVAILABLE: certificate: current working directory unavailable ([Errno 2] No such file or directory)
+225:[PASS      ] ZB     cli.--write.--json                 flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --write: path argument must be non-empty and must not start with '-'
+226:[PASS      ] ZB     cli.--check.--json                 flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --check: path argument must be non-empty and must not start with '-'
+227:[PASS      ] ZB     cli.--check.--help                 flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --check: path argument must be non-empty and must not start with '-'
+228:[PASS      ] ZB     cli.--write.-                      flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --write: path argument must be non-empty and must not start with '-'
+229:[PASS      ] ZB     cli.--write.                       flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --write: path argument must be non-empty and must not start with '-'
+230:[PASS      ] ZB     cli.--check.                       flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --check: path argument must be non-empty and must not start with '-'
+231:[PASS      ] ZB     cli.--write=--json.                flag-like path refused (INVALID_CLI_ARGS) rc=2  ::  [FAIL] INVALID_CLI_ARGS: usage: odd_perfect_cyclotomic_audit.py (--standalone --json | --write <path> | --check <path>)
+232:[PASS      ] ZB     cli.--check=--json.                flag-like path refused (INVALID_CLI_ARGS) rc=2  ::  [FAIL] INVALID_CLI_ARGS: usage: odd_perfect_cyclotomic_audit.py (--standalone --json | --write <path> | --check <path>)
+322:[UNVERIFIED] PROSE  mut.34/54/88                       receipt not independently reproducible here  ::  aletheia mutation tool absent from PATH/environment
+323:[UNVERIFIED] PROSE  fuzz.23/18/41                      receipt not independently reproducible here  ::  zone_b_fuzzer.py not present in this snapshot
+324:[UNVERIFIED] PROSE  audit-check.5files                 receipt not independently reproducible here  ::  aletheia audit-check tool absent
+325:[UNVERIFIED] PROSE  r4.2/2                             receipt not independently reproducible here  ::  R4 checker identity/receipt not present
+326:[GAP       ] PROSE  gap.k<=3                           5/3, 7/5 and Solitary-10 prose state omega lower bounds but the committed solver runs cover only k=3 / k=3,4 / k=4,5,6  ::  the omitted k=1,2 (and Sol10 k=1,2,3) cases are true by elementary product bounds, but those derivations are not in the payload
+327:[GAP       ] PROSE  gap.3nmid.k5                       3-nmid omega>=8 relies on k=5,6 rational ceilings in the report table, not on a solver run  ::  mathematically sound (17017/9216 and 323323/165888 are < 2)
+329:===== VERDICT =====
+330:COUNTS {'PASS': 301, 'UNVERIFIED': 4, 'GAP': 2}
+331:FAILS 0
+332:GAPS ['gap.k<=3', 'gap.3nmid.k5']
+333:VERDICT: VERIFIED
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/s22b_verify.py
+Index: /tmp/opencode/s22b_verify.py
+===================================================================
+--- /tmp/opencode/s22b_verify.py
++++ /tmp/opencode/s22b_verify.py
+@@ -400,12 +400,18 @@
+         bad = O.certify_type_b_odd_square_outlaw(247, 147)
+         bad_verdict = bad.get("unconditional_outlaw")
+     except O.OddPerfectError as exc:
+         bad_verdict = exc.code
+-    ok("T3", "B.primitive_counterexample",
+-       bad_verdict is True and M.I(441) == Fraction(247, 147) and M.I(147) < Fraction(247, 147) < M.I(294) and M.I(147 * 147) > Fraction(247, 147),
+-       "Type-B primitive falsely certifies 247/147 as an unconditional outlaw although I(441)=247/147",
+-       f"primitive_verdict={bad_verdict!r}, I(441)={M.format_frac(M.I(441))}")
++    defect = (bad_verdict is True and M.I(441) == Fraction(247, 147)
++              and M.I(147) < Fraction(247, 147) < M.I(294)
++              and M.I(147 * 147) > Fraction(247, 147))
++    if defect:
++        rec("T3", "B.primitive_counterexample", "DEFECT",
++            "exported Type-B primitive falsely certifies 247/147 as an unconditional outlaw although I(441)=247/147",
++            f"primitive_verdict={bad_verdict!r}; b=147=3*7^2 is not squarefree; n square & 147|n forces only 441|n, and I(441)=247/147")
++    else:
++        ok("T3", "B.primitive_counterexample", False,
++           "Type-B primitive must not certify a ratio with an existing witness", f"verdict={bad_verdict!r}")
+ 
+     # 5/3 open frontier
+     w = t3["open_frontier_five_thirds_weiner"]
+     eq("T3", "5/3.I6", M.format_frac(M.I(6)), "2", "I(6)=2 (Weiner bridge)")
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/s22b_verify.py
+Index: /tmp/opencode/s22b_verify.py
+===================================================================
+--- /tmp/opencode/s22b_verify.py
++++ /tmp/opencode/s22b_verify.py
+@@ -1031,15 +1031,24 @@
+     counts = {}
+     for r in RESULTS:
+         counts[r["status"]] = counts.get(r["status"], 0) + 1
+     fails = [r for r in RESULTS if r["status"] == "FAIL"]
++    defects = [r for r in RESULTS if r["status"] == "DEFECT"]
++    gaps = [r for r in RESULTS if r["status"] == "GAP"]
++    unver = [r for r in RESULTS if r["status"] == "UNVERIFIED"]
+     print("COUNTS", counts, flush=True)
+     print("FAILS", len(fails), flush=True)
+     for r in fails:
+         print("  FAIL:", r["section"], r["id"], "::", r["claim"], "::", r["detail"], flush=True)
+-    print("GAPS", [r["id"] for r in RESULTS if r["status"] == "GAP"], flush=True)
+-    if fails:
+-        print("VERDICT: PARTIAL/FRAGILE (see FAIL entries; no core mathematical claim falsified unless listed above)", flush=True)
++    print("DEFECTS", len(defects), flush=True)
++    for r in defects:
++        print("  DEFECT:", r["section"], r["id"], "::", r["claim"], "::", r["detail"], flush=True)
++    print("GAPS", [r["id"] for r in gaps], flush=True)
++    print("UNVERIFIED_EXTERNAL", [r["id"] for r in unver], flush=True)
++    if fails or defects:
++        print("VERDICT: PARTIAL/FRAGILE (stated numerals/receipts hold, but the oracle exposes a false-certification defect)", flush=True)
++    elif gaps or unver:
++        print("VERDICT: PARTIAL/FRAGILE (unverified external receipts / prose gaps only)", flush=True)
+     else:
+         print("VERDICT: VERIFIED", flush=True)
+     return counts
+ 
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -B s22b_verify.py > /tmp/opencode/verify3.log 2>&1; echo EXIT=$?; grep -nE "FAIL|DEFECT|GAP|UNVERIFIED|VERDICT|COUNTS" /tmp/opencode/verify3.log | tail -20; echo ---TARGET---; ls -la /home/shahid/.cache/aletheia-snaps/s22b-r2-dsgo; sha256sum /home/shahid/.cache/aletheia-snaps/s22b-r2-dsgo/*
+EXIT=0
+227:[PASS      ] ZB     cli.--check.--help                 flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --check: path argument must be non-empty and must not start with '-'
+228:[PASS      ] ZB     cli.--write.-                      flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --write: path argument must be non-empty and must not start with '-'
+229:[PASS      ] ZB     cli.--write.                       flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --write: path argument must be non-empty and must not start with '-'
+230:[PASS      ] ZB     cli.--check.                       flag-like path refused (INVALID_PATH_ARG) rc=2  ::  [FAIL] INVALID_PATH_ARG: --check: path argument must be non-empty and must not start with '-'
+231:[PASS      ] ZB     cli.--write=--json.                flag-like path refused (INVALID_CLI_ARGS) rc=2  ::  [FAIL] INVALID_CLI_ARGS: usage: odd_perfect_cyclotomic_audit.py (--standalone --json | --write <path> | --check <path>)
+232:[PASS      ] ZB     cli.--check=--json.                flag-like path refused (INVALID_CLI_ARGS) rc=2  ::  [FAIL] INVALID_CLI_ARGS: usage: odd_perfect_cyclotomic_audit.py (--standalone --json | --write <path> | --check <path>)
+322:[UNVERIFIED] PROSE  mut.34/54/88                       receipt not independently reproducible here  ::  aletheia mutation tool absent from PATH/environment
+323:[UNVERIFIED] PROSE  fuzz.23/18/41                      receipt not independently reproducible here  ::  zone_b_fuzzer.py not present in this snapshot
+324:[UNVERIFIED] PROSE  audit-check.5files                 receipt not independently reproducible here  ::  aletheia audit-check tool absent
+325:[UNVERIFIED] PROSE  r4.2/2                             receipt not independently reproducible here  ::  R4 checker identity/receipt not present
+326:[GAP       ] PROSE  gap.k<=3                           5/3, 7/5 and Solitary-10 prose state omega lower bounds but the committed solver runs cover only k=3 / k=3,4 / k=4,5,6  ::  the omitted k=1,2 (and Sol10 k=1,2,3) cases are true by elementary product bounds, but those derivations are not in the payload
+327:[GAP       ] PROSE  gap.3nmid.k5                       3-nmid omega>=8 relies on k=5,6 rational ceilings in the report table, not on a solver run  ::  mathematically sound (17017/9216 and 323323/165888 are < 2)
+329:===== VERDICT =====
+330:COUNTS {'PASS': 300, 'DEFECT': 1, 'UNVERIFIED': 4, 'GAP': 2}
+331:FAILS 0
+332:DEFECTS 1
+333:  DEFECT: T3 B.primitive_counterexample :: exported Type-B primitive falsely certifies 247/147 as an unconditional outlaw although I(441)=247/147 :: primitive_verdict=True; b=147=3*7^2 is not squarefree; n square & 147|n forces only 441|n, and I(441)=247/147
+334:GAPS ['gap.k<=3', 'gap.3nmid.k5']
+335:UNVERIFIED_EXTERNAL ['mut.34/54/88', 'fuzz.23/18/41', 'audit-check.5files', 'r4.2/2']
+336:VERDICT: PARTIAL/FRAGILE (stated numerals/receipts hold, but the oracle exposes a false-certification defect)
+---TARGET---
+total 124
+drwxr-xr-x 1 shahid shahid   334 Nov 23 03:16 .
+drwx------ 1 shahid shahid    44 Nov 23 06:27 ..
+-rw-r--r-- 1 shahid shahid 17056 Nov 23 05:07 odd_perfect_cyclotomic_audit.py
+-rw-r--r-- 1 shahid shahid 11293 Nov 23 05:04 odd_perfect_cyclotomic_certificate.json
+-rw-r--r-- 1 shahid shahid 33675 Nov 23 05:11 odd_perfect_cyclotomic_oracle.py
+-rw-r--r-- 1 shahid shahid 19290 Nov 23 05:33 ODD_PERFECT_CYCLOTOMIC_REPORT.md
+-rw-r--r-- 1 shahid shahid 33027 Nov 23 05:28 test_odd_perfect_cyclotomic_r5.py
+cf796bd090b1d1c53897d6a9ece9db42fc7e76599602be82e46625b8d3640cb9  /home/shahid/.cache/aletheia-snaps/s22b-r2-dsgo/odd_perfect_cyclotomic_audit.py
+6a30f9b113108dec0db2e11f70530a38237602e7daeae79b29b8d2e116f4a089  /home/shahid/.cache/aletheia-snaps/s22b-r2-dsgo/odd_perfect_cyclotomic_certificate.json
+6a0e94c11f4b1e4a16c5ef7f12155bf457aee3491d8638b7c966d26707d65b1e  /home/shahid/.cache/aletheia-snaps/s22b-r2-dsgo/odd_perfect_cyclotomic_oracle.py
+d553dd0d5a722243747f1a8e138e614a69cada96a5b509e9c0c1c01020d5656c  /home/shahid/.cache/aletheia-snaps/s22b-r2-dsgo/ODD_PERFECT_CYCLOTOMIC_REPORT.md
+c6a4455b2e5ccedc95ce9d6a9857b1e8a80939ca2ecb1c615864959dff4598af  /home/shahid/.cache/aletheia-snaps/s22b-r2-dsgo/test_odd_perfect_cyclotomic_r5.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -B - <<'EOF'
+N=2000000
+sig=[1]*(N+1); sig[0]=0
+for d in range(2,N+1):
+    for m in range(d,N+1,d):
+        sig[m]+=d
+targets=[(5,4),(7,6),(11,6),(9,8),(11,8),(13,8),(11,9),(17,10),(49,33),(50,33),(73,51),(247,147)]
+for a,b in targets:
+    hits=[n for n in range(1,N+1) if b*sig[n]==a*n]
+    print(f"{a}/{b}: hits<= {N}: {hits[:6]} (count {len(hits)})")
+EOF
+5/4: hits<= 2000000: [] (count 0)
+7/6: hits<= 2000000: [] (count 0)
+11/6: hits<= 2000000: [] (count 0)
+9/8: hits<= 2000000: [] (count 0)
+11/8: hits<= 2000000: [] (count 0)
+13/8: hits<= 2000000: [] (count 0)
+11/9: hits<= 2000000: [] (count 0)
+17/10: hits<= 2000000: [] (count 0)
+49/33: hits<= 2000000: [] (count 0)
+50/33: hits<= 2000000: [] (count 0)
+73/51: hits<= 2000000: [] (count 0)
+247/147: hits<= 2000000: [441] (count 1)
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s22b-r2-dsgo && grep -nE '/home/|/Users/|[A-Za-z]:\\\\' *.py || echo "no-absolute-user-paths"; find . -maxdepth 1 -type f | wc -l; find . -name '__pycache__' -o -name '*.pyc' | wc -l
+no-absolute-user-paths
+5
+0
+> build · deepseek-v4.1-flash
+## VERDICT: **PARTIAL/FRAGILE**
+
+All stated mathematical results, certificate receipts, and Zone‑B controls reproduced. One genuine soundness defect remains in an exported Type‑B “outlaw” helper; two minor documentation/completeness gaps and four external tool receipts could not be independently reproduced.
+
+**Independent verifier:** `/tmp/opencode/s22b_verify.py` + `/tmp/opencode/s22b_math_core.py` (+ separate `/tmp/opencode/s22b_boolop_sweep.py`). Math is recomputed from scratch (exact `Fraction`/integer arithmetic, independently implemented cyclotomic polynomials and B&B); audited modules are imported only for black‑box Zone‑B tests. Audited tree untouched — manifest hashes still match.
+
+**Scorecard:** `300 PASS / 0 FAIL / 1 DEFECT / 2 GAP / 4 UNVERIFIED`  
+Separate AST BoolOp sweep: `8/8 + 31/31 = 39/39 KILLED` (3 timeouts at 30 s).
+
+---
+
+### 1. Mathematical claims — all verified
+
+| Area | Independent result |
+|---|---|
+| Touchard | `3|N ⇒ {9}`, `3∤N ⇒ {1,13,25}`, rejected `p≡2 mod 3 = {5,17,29}` |
+| Cyclotomic identity | `40/40` pairs, `0` mismatches, exact `Φ_d(q)` via polynomial division |
+| Unconditional OPN `ω≤4` | nodes `1,1,19,907 = 928`; `0` solutions; `max_table_prime=4999`; `0` fall-offs |
+| `3∤N` OPN `ω≤7` | nodes `1,46 = 47`; `0` solutions; `max_table_prime=4999`; `0` fall-offs |
+| Positive controls | `8/8` recovered; nodes `4,9,16,7,10,122,10,843` |
+| Spoofs | Descartes `N=198585576189`, `2N=397171152378`, `I−2=1600/11011`; Voight `N=−22017975903`, `2N=−44035951806`, `I−2=2/63`; ABN `N=101411037`, `2N=202822074`, `I−2=−31484/371469`, defect `−8595132`; all 3 axes |
+| Greening / clubs | exact `18` list; `5/5` clubs exact |
+| Outlaws | `8` Type A + `3` Type B = `11`, all exact overshoots; no witness ≤ 2,000,000 for any of the 11 |
+| `5/3` | `77` nodes, `0` fall-offs; `I(6)=2`, `I(225)=403/225`, `I(441)=247/147` |
+| `7/5` | `27 + 2583` nodes, `0` fall-offs; `ord₇(5)=6`; `I(10)=9/5`, `I(15)=8/5`, `I(1225)=1767/1225` |
+| Solitary‑10 | `1 + 8 + 20217 = 20226` nodes; `max_table_prime=24989`; `next_prime_upper_bound=25`; exact branch bound `q < 20736`; sieve `{n≤50000: 5σ(n)=9n} = {10}`; witnesses `3751/2025`, `10153/5625`, `1891/975` |
+| Fail-closed negatives | `3²·5003²=225270081` and `5·5003²=125150045` → `PRIME_TABLE_EXHAUSTED` at `prime_limit=5000`; `6000` recovers `225270081`; `781=11·71` → `UNFACTORED_COFACTOR` |
+| Artifacts | all manifest SHA‑256/line/byte counts match; cert canonical LF-only; payload `f6e989…`, cert `e2b993…`, file `6a30f9…`; current code reproduces payload bit-for-bit |
+
+### 2. Zone‑B security — all tested controls pass
+
+| Probe | Result |
+|---|---|
+| `renameat2(RENAME_EXCHANGE)` intermediate‑symlink read race, 500 attempts | `234` successful reads, `266` typed refusals (`SYMLINK_FORBIDDEN`/`FILE_READ_ERROR`), **0 victim leaks** |
+| Same write race, 500 attempts | `244` writes, `256` typed refusals, **victim sentinel untouched** |
+| Concurrent `os.link` vs atomic `os.replace`, 500 samples | **0 partial/mixed hardlink contents**, final target complete, `0` temp leaks |
+| Deleted CWD | `CWD_UNAVAILABLE`, `rc=2` for read, write and CLI |
+| Lone surrogates | `INVALID_UTF8_SURROGATE` for path, argv, `PWD` (raw env bytes) and JSON |
+| Flag‑like paths | `--write --json`, `--check --json`, `--check --help`, `--write -`, empty → `INVALID_PATH_ARG rc=2`; `--write=--json`, `--check=--json` → `INVALID_CLI_ARGS rc=2`; **no `./--json` created** |
+| `/proc/kallsyms`, `chmod 000`, FIFO, `/dev/null` | `FILE_TOO_LARGE`, `FILE_READ_ERROR`, `NOT_A_REGULAR_FILE`, `NOT_A_REGULAR_FILE` |
+| Static purity | `0` bare asserts, `0` AST float literals in all 3 files; stdlib‑only; no network/RNG imports; no CRLF; no `__pycache__`; no absolute user paths |
+| 5 isolated modes | `5/5` byte‑identical CLI output, `5/5` `--check valid:true`, `5/5` test suite `3/3 OK`, `0` warnings |
+
+### 3. Defect (the reason for PARTIAL/FRAGILE)
+
+**`odd_perfect_cyclotomic_oracle.py:720–754`, `certify_type_b_odd_square_outlaw`: false certification for non‑squarefree denominators.**
+
+- `certify_type_b_odd_square_outlaw(247, 147)` returns `unconditional_outlaw: True`.
+- It satisfies the helper’s checks: `I(147)=76/49 < 247/147 < 114/49=I(294)` and `I(147²)=36413/21609 > 247/147` (overshoot `104/21609`).
+- But `147 = 3·7²`. If `n` is a square and `147 | n`, only `3²·7² = 441` is forced, not `147²`.
+- In fact `I(441) = 741/441 = 247/147`, so `441` is a **friend**; `247/147` is not an outlaw.
+- The three listed Type‑B ratios (`49/33`, `50/33`, `73/51`) have squarefree `b`, so they remain sound. The report’s generic sentence at line 122 (“parity forces `b² | n`”) is over‑general; it needs the squarefree hypothesis, or the primitive should test the square‑closure `∏ p^{2⌈e_p/2⌉}` instead of `b²`.
+
+No stated numbered claim is falsified: all 11 listed outlaws, all spoofs, all OPN/Sol‑10 counts and all Zone‑B receipts hold.
+
+### 4. Gaps
+
+- The committed solver runs for `5/3` (k=3), `7/5` (k=3,4) and Solitary‑10 (k=4,5,6) do not include `k=1,2` (and Sol‑10 `k=1,2,3`); those cases are true by elementary product bounds but are not in the payload.
+- The `3∤N ⇒ ω≥8` conclusion additionally uses the k=5,6 ceilings `17017/9216` and `323323/165888 < 2`; the report states them, but the “`1+46=47` nodes” line covers only the solver part.
+
+### 5. Unverified external receipts
+
+- `aletheia mutate`: `34/34`, `54/54`, `88/88` — tool absent.
+- `zone_b_fuzzer.py`: `23/23`, `18/18`, `41/41` — not present in snapshot.
+- `aletheia audit-check` (`5 files`, `2/2 R4`, `0 path leaks`, `0 safety findings`) — tool absent; independently verified the assert/float/CRLF/`__pycache__`/stdlib/path portions.
+- `R4` checker `2/2` — not present.
+
+**Bottom line:** the frozen certificate and every stated mathematical/Zone‑B claim are verified; the codebase is not fully “unconditionally sound” because the exported Type‑B outlaw primitive can certify a ratio that already has a friend.

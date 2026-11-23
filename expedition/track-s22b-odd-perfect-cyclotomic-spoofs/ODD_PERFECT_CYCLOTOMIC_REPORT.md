@@ -1,9 +1,9 @@
-# Track S22b — Odd Perfect Numbers, Cyclotomic Factor Chains, Odd Spoof Algebra, Abundancy Outlaws & Solitary-10 Obstructions (R2)
+# Track S22b — Odd Perfect Numbers, Cyclotomic Factor Chains, Odd Spoof Algebra, Abundancy Outlaws & Solitary-10 Obstructions (R3)
 
 - **Track ID:** `TRACK-S22B-ODD-PERFECT-CYCLOTOMIC-SPOOFS`
 - **Oracle Class:** Pure Python 3 stdlib exact $\mathbb{Z}/\mathbb{Q}$ (`fractions.Fraction`), zero IEEE-754 floats, zero bare `assert`s, zero RNG, Zone-B hardened CLI & verifier (full pure-$\mathbb{Q}$ replay on `--check`)
 - **Novelty Rating (Law-4 Honest Accounting):** **`N0` classical number-theoretic re-derivation + `N1` self-contained machine-certified pure-$\mathbb{Z}/\mathbb{Q}$ cyclotomic branch-and-bound proof trees and Zone-B-hardened verification artifact**
-- **Certificate Digests (R2):**
+- **Certificate Digests (R3, bit-identical to R2):**
   - `payload_sha256`: `f6e98999b0df7c8e14dd3acdfa4c5ecd4666b2d228fc01f78b5e02579ce20a45`
   - `certificate_sha256`: `e2b9937611a97879d825b3f89c9d943dc594e48763d06b85cfdeb0ad2c8d2972`
 
@@ -119,17 +119,17 @@ Genuine odd integers underlying spoofs sit on **either** side of $I = 2$: Descar
 
 1. **Type A — Stanton–Holdener Denominator Overshoot (`8` ratios):** If $\gcd(a, b) = 1$ and $I(b) > a/b$, then any solution $I(n) = a/b$ satisfies $b \mid n \implies I(n) \ge I(b) > a/b$, contradiction.
    Certified ratios: `5/4` ($I(4)=7/4$), `7/6` ($I(6)=2$), `11/6` ($I(6)=2$), `9/8` ($I(8)=15/8$), `11/8`, `13/8`, `11/9` ($I(9)=13/9$), `17/10` ($I(10)=9/5$).
-2. **Type B — Non-Trivial Odd-Parity Square Overshoot (`3` ratios with $I(b) < a/b$):** When $b$ is odd, $\gcd(a, b) = 1$, $I(b) < a/b < I(2b)$, and parity forces $b^2 \mid n$ (either $a$ odd forcing odd square $n$, or $v_2(a) = 1$ with every prime $p \mid b$ satisfying $p \equiv 3 \pmod 4$ so no $p \mid b$ can have odd exponent since $4 \mid (p+1) \mid \sigma(p^{2k+1})$), $I(b^2) > a/b$ proves $a/b$ is unconditionally an outlaw:
-   - **`49/33`:** $I(33)=16/11 < 49/33 < 24/11=I(66)$, odd $49 \implies 33^2 \mid n \implies I(n) \ge I(33^2) = 1729/1089 > 49/33$ (overshoot `112/1089`).
-   - **`50/33`:** $I(33)=16/11 < 50/33 < 24/11=I(66)$, $v_2(50)=1$ and $3, 11 \equiv 3 \pmod 4 \implies 33^2 \mid n \implies I(n) \ge 1729/1089 > 50/33$ (overshoot `79/1089`).
-   - **`73/51`:** $I(51)=24/17 < 73/51 < 36/17=I(102)$, odd $73 \implies 51^2 \mid n \implies I(n) \ge I(51^2) = 3991/2601 > 73/51$ (overshoot `268/2601`).
+2. **Type B — Non-Trivial Odd-Parity Square-Closure Overshoot (`3` ratios with $I(b) < a/b$):** When $b$ is odd, $\gcd(a, b) = 1$, $I(b) < a/b < I(2b)$, and parity forces every prime $p \mid b$ to appear with even exponent in $n$ (either $a$ odd forcing odd square $n$, or $v_2(a) = 1$ with every prime $p \mid b$ satisfying $p \equiv 3 \pmod 4$ so no $p \mid b$ can have odd exponent since $4 \mid (p+1) \mid \sigma(p^{2k+1})$), $n$ is forced to be divisible by the **exact square-closure** $b_{\mathrm{sq}} = \prod_{p^{e_p} \parallel b} p^{2\lceil e_p / 2 \rceil}$ (which equals $b^2$ if and only if $b$ is squarefree; e.g. for non-squarefree $b = 147 = 3 \cdot 7^2$, $b_{\mathrm{sq}} = 3^2 \cdot 7^2 = 441$ and $I(441) = 247/147$ is an exact friend, so `certify_type_b_odd_square_outlaw(247, 147)` cleanly rejects with `OUTLAW_B_SQ_NO_OVERSHOOT` while `(241, 147)` certifies via $I(441) = 247/147 > 241/147$). Whenever $I(b_{\mathrm{sq}}) > a/b$, $a/b$ is unconditionally an outlaw:
+   - **`49/33`:** $I(33)=16/11 < 49/33 < 24/11=I(66)$, odd $49 \implies b_{\mathrm{sq}}(33) = 33^2 \mid n \implies I(n) \ge I(33^2) = 1729/1089 > 49/33$ (overshoot `112/1089`).
+   - **`50/33`:** $I(33)=16/11 < 50/33 < 24/11=I(66)$, $v_2(50)=1$ and $3, 11 \equiv 3 \pmod 4 \implies b_{\mathrm{sq}}(33) = 33^2 \mid n \implies I(n) \ge 1729/1089 > 50/33$ (overshoot `79/1089`).
+   - **`73/51`:** $I(51)=24/17 < 73/51 < 36/17=I(102)$, odd $73 \implies b_{\mathrm{sq}}(51) = 51^2 \mid n \implies I(n) \ge I(51^2) = 3991/2601 > 73/51$ (overshoot `268/2601`).
 
 ### 4.3 Open Frontier Obstructions (`5/3` and `7/5` — Honest Law-4 Classification)
 
 - **`5/3` (`OPEN_EQUIVALENT_TO_OPN_WITH_5_EXACTLY_DIVIDING_N`):**
-  By Weiner (2000), $I(n) = 5/3 \iff I(5n) = 2$ with $5 \parallel 5n$. Any solution $n$ is an odd square with $3^2 \mid n$ and $2, 5, 7 \nmid n$ ($I(6)=2, I(225)=403/225, I(441)=247/147 > 5/3$). Our exact solver refutes $\omega(n) \le 3$ in **`77` nodes** (`0` fall-offs), certifying $\omega(n) \ge 4$.
+  By Weiner (2000), $I(n) = 5/3 \iff I(5n) = 2$ with $5 \parallel 5n$. Any solution $n$ is an odd square with $3^2 \mid n$ and $2, 5, 7 \nmid n$ ($I(6)=2, I(225)=403/225, I(441)=247/147 > 5/3$). Elementary product upper bound eliminates $\omega(n) \le 2$ ($\frac{3}{2}\cdot\frac{11}{10} = \frac{33}{20} < \frac{5}{3}$); our exact solver refutes $\omega(n) = 3$ in **`77` nodes** (`0` fall-offs), certifying $\omega(n) \ge 4$.
 - **`7/5` (`OPEN_CONJECTURED_OUTLAW`):**
-  Any solution $n$ is an odd square with $5^2 \mid n$ and $2, 3, 7 \nmid n$ ($I(10)=9/5, I(15)=8/5, I(1225)=1767/1225 > 7/5$; $\operatorname{ord}_7(5) = 6$ is even, so $7 \nmid \sigma(5^{2a})$). Our exact solver refutes $\omega(n) \le 4$ in **`27 + 2583` nodes** (`0` fall-offs), certifying $\omega(n) \ge 5$.
+  Any solution $n$ is an odd square with $5^2 \mid n$ and $2, 3, 7 \nmid n$ ($I(10)=9/5, I(15)=8/5, I(1225)=1767/1225 > 7/5$; $\operatorname{ord}_7(5) = 6$ is even, so $7 \nmid \sigma(5^{2a})$). Elementary product upper bound eliminates $\omega(n) \le 2$ ($\frac{5}{4}\cdot\frac{11}{10} = \frac{11}{8} < \frac{7}{5}$); our exact solver refutes $\omega(n) \in \{3, 4\}$ in **`27 + 2583` nodes** (`0` fall-offs), certifying $\omega(n) \ge 5$.
 
 ### 4.4 Solitary-`10` Obstructions ($I(10) = 9/5$)
 
@@ -137,17 +137,17 @@ Genuine odd integers underlying spoofs sit on **either** side of $I = 2$: Descar
 1. **Parity (`friend_must_be_odd_square = True`, `friend_is_even_square = False`):** If $2 \mid m$, then $10 \mid m \implies I(m) > I(10) = 9/5$ for all $m > 10$. Thus $m$ is odd, hence $\sigma(m) = \frac{9}{5}m$ is odd, forcing $m$ to be an **odd square** with $5^2 \mid m$.
 2. **$3 \nmid m$ (`three_cannot_divide_friend = True`):** If $3 \mid m$, then $3^2 5^2 \mid m$. Both $3^4 5^2$ ($I = 3751/2025 > 9/5$) and $3^2 5^4$ ($I = 10153/5625 > 9/5$) overshoot, forcing $3^2 \parallel m$; then $13 = \sigma(3^2) \mid \sigma(m) = \frac{9}{5}m \implies 13^2 \mid m$, which overshoots via $I(3^2 5^2 13^2) = 1891/975 > 9/5$.
 3. **$9 \mid \sigma(m)$ and Mod-3 Constraint:** Since $3 \nmid m$ and $5 \sigma(m) = 9m$, we have $v_3(\sigma(m)) = 2$ exactly. For any prime $p \equiv 2 \pmod 3$, $\sigma(p^{2a}) \equiv 1 \pmod 3$ (certified across $a \in \{1..6\}$), so every factor of $3$ in $\sigma(m)$ comes from primes $p \equiv 1 \pmod 3$.
-4. **Ward-Style $\omega(m) \ge 7$ Unconditional Refutation (`0` Loop Fall-Offs):** `solve_abundancy_exact(Fraction(9,5), k, need_euler=False, forbid_primes={3}, force_primes=(5,), require_v3_sigma=2)` refutes $k = 4$ (`1` node, `max_table_prime=4999`), $k = 5$ (`8` nodes, `max_table_prime=4999`), and $k = 6$ (**`20,217` nodes, `prime_limit=25000`, `max_table_prime=24989`** — closing the `{5,7,11,13,29}` branch up through its exact upper bound `q < 20,736` with **`next_prime_upper_bound: 25` and `0` fall-offs**), certifying **$\omega(m) \ge 7$**.
+4. **Ward-Style $\omega(m) \ge 7$ Unconditional Refutation (`0` Loop Fall-Offs):** Elementary product bound eliminates $\omega(m) \le 4$ ($\frac{5}{4}\cdot\frac{7}{6}\cdot\frac{11}{10}\cdot\frac{13}{12} = \frac{1001}{576} < \frac{9}{5}$); `solve_abundancy_exact(Fraction(9,5), k, need_euler=False, forbid_primes={3}, force_primes=(5,), require_v3_sigma=2)` refutes $k = 4$ (`1` node, `max_table_prime=4999`), $k = 5$ (`8` nodes, `max_table_prime=4999`), and $k = 6$ (**`20,217` nodes, `prime_limit=25000`, `max_table_prime=24989`** — closing the `{5,7,11,13,29}` branch up through its exact upper bound `q < 20,736` with **`next_prime_upper_bound: 25` and `0` fall-offs**), certifying **$\omega(m) \ge 7$**.
 5. **Exhaustive Exact Integer Sieve (`1 .. 50,000`):** Exact divisor-sum sieve certifies $\{1 \le n \le 50{,}000 : 5\sigma_1(n) = 9n\} = \{10\}$.
 
 ---
 
-## 5. Verification, Mutation & Zone-B Security Receipts (R2)
+## 5. Verification, Mutation & Zone-B Security Receipts (R3)
 
 All verification gates ran sequentially under `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1` with zero `__pycache__`, zero temp leaks, and zero network/GitHub writes. Note that `--check` performs a **full pure-$\mathbb{Q}$ replay** against `odd_perfect_cyclotomic_oracle.compute_s22b_payload()` followed by constant-time `hmac.compare_digest` over canonical LF-only JSON bytes (independent zero-shared-code re-derivation is performed by external verifiers).
 
 - **5-Mode Isolated `-I` Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -I -B`):**
-  - `odd_perfect_cyclotomic_audit.py --standalone --json` and zero-arg stdout match committed `odd_perfect_cyclotomic_certificate.json` bit-for-bit across all `5/5` modes (`6a30f9b113108dec0db2e11f70530a38237602e7daeae79b29b8d2e116f4a089`).
+  - `odd_perfect_cyclotomic_audit.py --standalone --json` and zero-arg stdout match committed `odd_perfect_cyclotomic_certificate.json` bit-for-bit across all `5/5` modes (`6a30f9b113108dec0db2e11f70530a38237602e7daeae79b29b8d2e116f4a089`, bit-identical to R2).
   - `odd_perfect_cyclotomic_audit.py --check odd_perfect_cyclotomic_certificate.json` returns `valid: true` across all `5/5` modes.
   - `test_odd_perfect_cyclotomic_r5.py` passes `3/3 OK` across all `5/5` modes (`0` warnings).
 - **Live `aletheia v2.0.0 mutate --max-mutants 0 --work-root . --add-cwd --guards require_ok`:**
@@ -164,7 +164,7 @@ All verification gates ran sequentially under `OPENBLAS_NUM_THREADS=1 OMP_NUM_TH
   - **Combined:** **`41/41` (`100.0%`) PASS**.
 - **Live Concurrent TOCTOU & Hardlink Race Stress (`500` Iterations):**
   - Concurrent `renameat2(RENAME_EXCHANGE)` swapping both leaf (`regular <-> symlink`) and intermediate ancestor (`dir <-> symlink`) plus concurrent `os.link()` / `os.unlink()` hardlink racing across `500` reads & `500` writes: **`leaks=0, clobbers=0, hl_clobbers=0`**.
-- **Zone-B & CLI Hardening Coverage (R2):**
+- **Zone-B & CLI Hardening Coverage (R2/R3):**
   - Concrete `pathlib.Path` + NUL-byte + lone UTF-16 surrogate (`INVALID_UTF8_SURROGATE`) path refusal; deleted-CWD `OSError` wrapping (`CWD_UNAVAILABLE`, `rc=2`).
   - Atomic per-component `dir_fd` `openat` (`O_RDONLY | O_DIRECTORY | O_NOFOLLOW`) traversal (closing `renameat2` intermediate-symlink TOCTOU) + relative-`PWD` symlink walk.
   - Leaf read via `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` + `fstat` `S_ISREG` + streaming capped `os.read(MAX_JSON_BYTES + 1)` (rejecting `/proc/kallsyms` `st_size==0` with `FILE_TOO_LARGE` and `chmod 000` with `FILE_READ_ERROR`).
@@ -174,12 +174,12 @@ All verification gates ran sequentially under `OPENBLAS_NUM_THREADS=1 OMP_NUM_TH
 
 ---
 
-## 6. Frozen Artifact Manifest (R2)
+## 6. Frozen Artifact Manifest (R3)
 
 | File | Lines | Bytes | SHA-256 |
 | :--- | :---: | :---: | :--- |
-| `odd_perfect_cyclotomic_oracle.py` | `878` | `33,675` | `6a0e94c11f4b1e4a16c5ef7f12155bf457aee3491d8638b7c966d26707d65b1e` |
+| `odd_perfect_cyclotomic_oracle.py` | `888` | `34,043` | `c0fee1a24fc7220a9bbe58fa1700437ef1cbae230dec7b72c89bec7f9332a307` |
 | `odd_perfect_cyclotomic_audit.py` | `410` | `17,056` | `cf796bd090b1d1c53897d6a9ece9db42fc7e76599602be82e46625b8d3640cb9` |
-| `test_odd_perfect_cyclotomic_r5.py` | `462` | `33,027` | `c6a4455b2e5ccedc95ce9d6a9857b1e8a80939ca2ecb1c615864959dff4598af` |
+| `test_odd_perfect_cyclotomic_r5.py` | `479` | `34,159` | `5bb5e72aa750cc08af1bf21ba583176cda15f302fc59444d18e505b629daee85` |
 | `odd_perfect_cyclotomic_certificate.json` | `1` | `11,293` | `6a30f9b113108dec0db2e11f70530a38237602e7daeae79b29b8d2e116f4a089` |
 | `ODD_PERFECT_CYCLOTOMIC_REPORT.md` | *(this report)* | *(see delivery manifest)* | *(omitted to prevent self-hash cycle)* |

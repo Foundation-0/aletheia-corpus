@@ -111,6 +111,10 @@ def format_exact_rational(value: Fraction) -> str:
     return f"{value.numerator}/{value.denominator}"
 
 
+def _is_ascii_digits(text: str) -> bool:
+    return bool(text) and all("0" <= ch <= "9" for ch in text)
+
+
 def parse_exact_rational(value: Any, label: str = "rational") -> Fraction:
     text = require_exact_str(value, label)
     parts = text.split("/")
@@ -121,8 +125,8 @@ def parse_exact_rational(value: Any, label: str = "rational") -> Fraction:
     else:
         raise ChandrasekharError("INVALID_RATIONAL", f"{label} has multiple '/' separators")
     num_body = num_s[1:] if num_s.startswith("-") else num_s
-    if not num_body.isdigit() or not den_s.isdigit():
-        raise ChandrasekharError("INVALID_RATIONAL", f"{label} contains non-digit characters")
+    if not _is_ascii_digits(num_body) or not _is_ascii_digits(den_s):
+        raise ChandrasekharError("INVALID_RATIONAL", f"{label} contains non-ASCII-digit characters")
     if len(num_body) > MAX_INT_DIGITS or len(den_s) > MAX_INT_DIGITS:
         raise ChandrasekharError("INT_DIGITS_EXCEEDED", f"{label} exceeds {MAX_INT_DIGITS} digits")
     den = int(den_s)
@@ -132,23 +136,29 @@ def parse_exact_rational(value: Any, label: str = "rational") -> Fraction:
 
 
 def format_decimal_floor(value: Fraction, digits: int) -> str:
-    scale = 10 ** digits
+    d = require_exact_int(digits, "digits", min_val=0)
+    scale = 10 ** d
     scaled = value * scale
     q = scaled.numerator // scaled.denominator
     neg = "-" if q < 0 else ""
     mag = abs(q)
+    if d == 0:
+        return f"{neg}{mag}"
     whole, frac = divmod(mag, scale)
-    return f"{neg}{whole}.{frac:0{digits}d}"
+    return f"{neg}{whole}.{frac:0{d}d}"
 
 
 def format_decimal_ceil(value: Fraction, digits: int) -> str:
-    scale = 10 ** digits
+    d = require_exact_int(digits, "digits", min_val=0)
+    scale = 10 ** d
     scaled = value * scale
     q = -((-scaled.numerator) // scaled.denominator)
     neg = "-" if q < 0 else ""
     mag = abs(q)
+    if d == 0:
+        return f"{neg}{mag}"
     whole, frac = divmod(mag, scale)
-    return f"{neg}{whole}.{frac:0{digits}d}"
+    return f"{neg}{whole}.{frac:0{d}d}"
 
 
 def validate_json_tree_iterative(obj: Any, *, max_depth: int = MAX_JSON_DEPTH) -> None:
@@ -260,8 +270,14 @@ class MPoly:
 
     @classmethod
     def var(cls, n_vars: int, idx: int) -> MPoly:
-        mon = tuple(1 if i == idx else 0 for i in range(n_vars))
-        return cls(n_vars, {mon: Fraction(1, 1)})
+        n_v = require_exact_int(n_vars, "n_vars", min_val=1)
+        i_v = require_exact_int(idx, "idx", min_val=0, max_val=n_v - 1)
+        mon = tuple(1 if i == i_v else 0 for i in range(n_v))
+        return cls(n_v, {mon: Fraction(1, 1)})
+
+    def _require_same_ring(self, other: Any) -> None:
+        if not isinstance(other, MPoly) or other.n_vars != self.n_vars:
+            raise ChandrasekharError("MPOLY_RING_MISMATCH", "MPoly operands must share n_vars")
 
     def is_zero(self) -> bool:
         return len(self.terms) == 0
@@ -270,6 +286,7 @@ class MPoly:
         return MPoly(self.n_vars, {m: -c for m, c in self.terms.items()})
 
     def __add__(self, other: MPoly) -> MPoly:
+        self._require_same_ring(other)
         out = dict(self.terms)
         for m, c in other.terms.items():
             nxt = out.get(m, Fraction(0, 1)) + c
@@ -280,6 +297,7 @@ class MPoly:
         return MPoly(self.n_vars, out)
 
     def __sub__(self, other: MPoly) -> MPoly:
+        self._require_same_ring(other)
         return self + (-other)
 
     def scale(self, factor: int | Fraction) -> MPoly:
@@ -289,6 +307,7 @@ class MPoly:
         return MPoly(self.n_vars, {m: c * f for m, c in self.terms.items()})
 
     def __mul__(self, other: MPoly) -> MPoly:
+        self._require_same_ring(other)
         out: dict[tuple[int, ...], Fraction] = {}
         for m1, c1 in self.terms.items():
             for m2, c2 in other.terms.items():
@@ -297,9 +316,9 @@ class MPoly:
         return MPoly(self.n_vars, out)
 
     def pow(self, exp: int) -> MPoly:
+        e = require_exact_int(exp, "exp", min_val=0)
         res = MPoly.const(self.n_vars, 1)
         base = self
-        e = exp
         while e > 0:
             if e & 1:
                 res = res * base
@@ -308,15 +327,18 @@ class MPoly:
         return res
 
     def deriv(self, var_idx: int) -> MPoly:
+        idx = require_exact_int(var_idx, "var_idx", min_val=0, max_val=self.n_vars - 1)
         out: dict[tuple[int, ...], Fraction] = {}
         for mon, coeff in self.terms.items():
-            power = mon[var_idx]
+            power = mon[idx]
             if power > 0:
-                nxt_mon = tuple(power - 1 if i == var_idx else e for i, e in enumerate(mon))
+                nxt_mon = tuple(power - 1 if i == idx else e for i, e in enumerate(mon))
                 out[nxt_mon] = coeff * power
         return MPoly(self.n_vars, out)
 
     def eval_point(self, values: Sequence[Fraction]) -> Fraction:
+        if len(values) != self.n_vars:
+            raise ChandrasekharError("MPOLY_ARITY_MISMATCH", f"expected {self.n_vars} coordinates")
         total = Fraction(0, 1)
         for mon, coeff in self.terms.items():
             term = coeff

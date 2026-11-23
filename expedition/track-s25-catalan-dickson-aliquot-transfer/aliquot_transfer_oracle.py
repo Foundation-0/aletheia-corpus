@@ -25,7 +25,6 @@ MAX_JSON_INT_BITS = 4_000
 SIEVE_LIMIT = 100_000
 ATLAS_LIMIT = 1_000
 ATLAS_VALUE_CAP = 10**22
-ATLAS_STEP_CAP = 350
 
 # Deterministic Miller-Rabin base set (Sorenson & Webster 2015: exact < 3.317e24)
 _MR_BASES: tuple[int, ...] = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37)
@@ -157,6 +156,7 @@ def v_p_exact(n: int, p: int) -> int:
     """Exact p-adic valuation v_p(n) for n >= 1, prime p >= 2."""
     n = require_exact_int(n, "n", lo=1)
     p = require_exact_int(p, "p", lo=2)
+    require_ok(is_prime_exact(p), "NOT_PRIME", f"p={p} must be prime")
     if p == 2:
         return (n & -n).bit_length() - 1
     e = 0
@@ -171,11 +171,8 @@ def is_prime_exact(n: int) -> bool:
     n = require_exact_int(n, "n", lo=0, hi=3_317_044_064_679_887_385_961_980)
     if n < 2:
         return False
-    for p in _MR_BASES:
-        if n == p:
-            return True
-        if n % p == 0:
-            return False
+    if n in _MR_BASES:
+        return True
     d = n - 1
     r = (d & -d).bit_length() - 1
     d >>= r
@@ -207,7 +204,7 @@ def _pollard_brent_det(n: int) -> int:
             for _ in range(r):
                 y = (y * y + c) % n
             k = 0
-            while k < r and g == 1:
+            while k < r:
                 ys = y
                 lim = 128 if (r - k) > 128 else (r - k)
                 for _ in range(lim):
@@ -215,6 +212,8 @@ def _pollard_brent_det(n: int) -> int:
                     q = (q * abs(x - y)) % n
                 g = math.gcd(q, n)
                 k += lim
+                if g != 1:
+                    break
             r <<= 1
         if g == n:
             while True:
@@ -317,7 +316,7 @@ def solve_linear_fraction(matrix: list[list[Fraction]], rhs: list[Fraction]) -> 
         pv = aug[col][col]
         aug[col] = [val / pv for val in aug[col]]
         for r in range(n):
-            if r != col and aug[r][col] != 0:
+            if r != col:
                 factor = aug[r][col]
                 aug[r] = [aug[r][c] - factor * aug[col][c] for c in range(n + 1)]
     return [aug[i][n] for i in range(n)]
@@ -380,7 +379,8 @@ def verify_pillar1_catalan_dickson_transfer() -> dict[str, Any]:
 
     # 1a. Parity-Lock & Zero-Density Square-Escape Theorem across 1..10,000
     parity_limit = 10_000
-    parity_exceptions = 0
+    parity_vs_sigma_exc = 0
+    parity_vs_escape_exc = 0
     escape_count = 0
     for n in range(1, parity_limit + 1):
         sn = sig1[n] - n
@@ -395,23 +395,28 @@ def verify_pillar1_catalan_dickson_transfer() -> dict[str, Any]:
         if in_escape:
             escape_count += 1
         same_parity = (sn % 2) == (n % 2)
-        sig_even = (sig1[n] % 2) == 0
-        if same_parity != sig_even or same_parity != (not in_escape):
-            parity_exceptions += 1
-    require_ok(parity_exceptions == 0, "PARITY_LOCK_FAILED", "parity-lock invariant failed")
+        if same_parity != ((sig1[n] % 2) == 0):
+            parity_vs_sigma_exc += 1
+        if same_parity != (not in_escape):
+            parity_vs_escape_exc += 1
 
     # 1b. Even-Perfect Driver Monotonicity & 6-driver persistence
     mono_checked = 0
+    mono_ok = True
     for d_perf in (6, 28, 496):
         for u in (5, 7, 11, 13, 17, 19, 25, 35):
             if math.gcd(d_perf, u) != 1:
                 continue
             lhs = aliquot_s_exact(d_perf * u)
             rhs = d_perf * (2 * sig1[u] - u)
-            require_ok(lhs == rhs and lhs > d_perf * u, "DRIVER_MONO_FAILED", "driver monotonicity failed")
+            if not all((lhs == rhs, lhs > d_perf * u)):
+                mono_ok = False
             mono_checked += 1
 
     six_total = 0
+    six_v2_ok = True
+    six_v3_iff_ok = True
+    six_v3_suff_ok = True
     six_v3_persist = 0
     six_sig_div3_count = 0
     six_converse_counterexamples: list[int] = []
@@ -420,18 +425,20 @@ def verify_pillar1_catalan_dickson_transfer() -> dict[str, Any]:
             continue
         six_total += 1
         s6u = aliquot_s_exact(6 * u)
-        require_ok(v_p_exact(s6u, 2) == 1, "SIX_V2_PERSIST_FAILED", "v_2(s(6u)) != 1")
+        if v_p_exact(s6u, 2) != 1:
+            six_v2_ok = False
         has_v3_eq1 = v_p_exact(s6u, 3) == 1
         exact_iff = (2 * sig1[u] - u) % 3 != 0
-        require_ok(has_v3_eq1 == exact_iff, "SIX_V3_IFF_FAILED", "v_3(s(6u))==1 iff 3 nmid (2*sigma(u)-u) failed")
+        if has_v3_eq1 != exact_iff:
+            six_v3_iff_ok = False
         if sig1[u] % 3 == 0:
-            require_ok(has_v3_eq1, "SIX_V3_SUFF_FAILED", "3|sigma(u) => v_3(s(6u))==1 failed")
+            if not has_v3_eq1:
+                six_v3_suff_ok = False
             six_sig_div3_count += 1
         elif has_v3_eq1:
             six_converse_counterexamples.append(u)
         if has_v3_eq1:
             six_v3_persist += 1
-    require_ok(25 in six_converse_counterexamples, "SIX_CONVERSE_WITNESS_MISSING", "expected u=25 witness")
 
     # 1c. Exact pure-Q 5-state (v_2, v_3, v_5) Even-Basin Markov Transfer Operator T_{2,3,5}
     k_states = len(MARKOV_STATE_NAMES)
@@ -446,7 +453,7 @@ def verify_pillar1_catalan_dickson_transfer() -> dict[str, Any]:
         tot_state[c0] += 1
         sum_sn[c0] += sn
         sum_n[c0] += n
-        if sn > 0 and sn % 2 == 0:
+        if sn % 2 == 0:
             counts[c0][classify_even_driver_state(sn)] += 1
         else:
             escaped_odd[c0] += 1
@@ -456,7 +463,6 @@ def verify_pillar1_catalan_dickson_transfer() -> dict[str, Any]:
         row_total = sum(counts[i])
         t_mat.append([Fraction(counts[i][j], row_total) for j in range(k_states)])
 
-    # Solve pi * T = pi, sum(pi) = 1
     sys_a = [
         [t_mat[j][i] - (Fraction(1, 1) if i == j else Fraction(0, 1)) for j in range(k_states)]
         for i in range(k_states)
@@ -465,10 +471,17 @@ def verify_pillar1_catalan_dickson_transfer() -> dict[str, Any]:
     sys_a[k_states - 1] = [Fraction(1, 1)] * k_states
     sys_b[k_states - 1] = Fraction(1, 1)
     pi_star = solve_linear_fraction(sys_a, sys_b)
-    require_ok(sum(pi_star) == Fraction(1, 1), "MARKOV_NORM_FAILED", "stationary pi does not sum to 1")
-    for i in range(k_states):
-        col_dot = sum((pi_star[j] * t_mat[j][i] for j in range(k_states)), Fraction(0, 1))
-        require_ok(col_dot == pi_star[i] and pi_star[i] > 0, "MARKOV_RESIDUAL_FAILED", "pi*T != pi*")
+    markov_residuals = [
+        sum((pi_star[j] * t_mat[j][i] for j in range(k_states)), Fraction(0, 1)) - pi_star[i]
+        for i in range(k_states)
+    ]
+    markov_ok = all(
+        (
+            sum(pi_star) == Fraction(1, 1),
+            all(r == 0 for r in markov_residuals),
+            all(p > 0 for p in pi_star),
+        )
+    )
 
     state_means = [Fraction(sum_sn[i], sum_n[i]) for i in range(k_states)]
     uniform_even_emp = Fraction(sum(sum_sn), sum(sum_n))
@@ -479,18 +492,11 @@ def verify_pillar1_catalan_dickson_transfer() -> dict[str, Any]:
     pi_hi = Fraction(22, 7)
     even_asymp_lo = Fraction(5, 24) * pi_lo * pi_lo - 1
     odd_asymp_hi = Fraction(1, 8) * pi_hi * pi_hi - 1
-    require_ok(even_asymp_lo > 1 and odd_asymp_hi < 1, "ASYMP_BOUND_FAILED", "Archimedes basin bounds failed")
-    require_ok(uniform_even_emp > 1 and stationary_drift < 1, "DRIFT_CONTRAST_FAILED", "drift inversion failed")
 
     # 1d. Untouchables (2, 5, 52) & Goldbach reduction for odd k in [3, 1001] \ {5}
     untouch_2 = verify_untouchable_exact(2)
     untouch_5 = verify_untouchable_exact(5)
     untouch_52 = verify_untouchable_exact(52)
-    require_ok(
-        all((untouch_2["is_untouchable_over_all_N"], untouch_5["is_untouchable_over_all_N"], untouch_52["is_untouchable_over_all_N"])),
-        "UNTOUCHABLE_FAILED",
-        "untouchable verification failed",
-    )
 
     primes_1k = [i for i in range(2, 1002) if pf[i] == i]
     prime_set_1k = set(primes_1k)
@@ -499,24 +505,21 @@ def verify_pillar1_catalan_dickson_transfer() -> dict[str, Any]:
         if k == 5:
             continue
         if k == 3:
-            require_ok(sig1[4] - 4 == 3, "GOLDBACH_BASE_FAILED", "s(4)!=3")
-            goldbach_odd_hits += 1
+            if sig1[4] - 4 == 3:
+                goldbach_odd_hits += 1
         elif k == 7:
-            require_ok(sig1[8] - 8 == 7, "GOLDBACH_BASE_FAILED", "s(8)!=7")
-            goldbach_odd_hits += 1
+            if sig1[8] - 8 == 7:
+                goldbach_odd_hits += 1
         else:
             target = k - 1
-            found = False
             for p in primes_1k:
                 q = target - p
                 if q <= p:
                     break
                 if q in prime_set_1k:
-                    require_ok(sig1[p * q] - p * q == k, "GOLDBACH_SEMIPRIME_FAILED", "s(pq) != 1+p+q")
-                    found = True
+                    if sig1[p * q] - p * q == k:
+                        goldbach_odd_hits += 1
                     break
-            require_ok(found, "GOLDBACH_ODD_MISSING", f"no distinct prime pair for {k}")
-            goldbach_odd_hits += 1
 
     # 1e. Certified 1..1,000 Aliquot Atlas + Lehmer-5 prefixes + Poulet cycles
     known_fate: dict[int, tuple[str, int]] = {0: ("terminates", 0)}
@@ -567,9 +570,8 @@ def verify_pillar1_catalan_dickson_transfer() -> dict[str, Any]:
             seen[cur] = len(path)
             path.append(cur)
             cur = aliquot_s_exact(cur)
-            if len(path) >= ATLAS_STEP_CAP or cur > ATLAS_VALUE_CAP:
-                fate = ("high_peak_exceeding_bound", n)
-                known_fate[n] = fate
+            if cur > ATLAS_VALUE_CAP:
+                known_fate[n] = ("high_peak_exceeding_bound", n)
                 break
 
     fate_counts = {
@@ -581,7 +583,6 @@ def verify_pillar1_catalan_dickson_transfer() -> dict[str, Any]:
             1 for n in range(1, ATLAS_LIMIT + 1) if known_fate[n][0] == "high_peak_exceeding_bound"
         ),
     }
-    require_ok(sum(fate_counts.values()) == ATLAS_LIMIT, "ATLAS_SUM_FAILED", "atlas partition != 1000")
 
     # Exact 138 trajectory record
     cur138 = 138
@@ -594,27 +595,52 @@ def verify_pillar1_catalan_dickson_transfer() -> dict[str, Any]:
             peak138_step = step138
         cur138 = aliquot_s_exact(cur138)
         step138 += 1
-    require_ok(peak138 == 179_931_895_322 and step138 - 1 == 177, "SEQ138_FAILED", "138 trajectory mismatch")
 
     # Exact Poulet 5-cycle (12496) & 28-cycle (14316) independent closure verification
     poulet_certs: list[dict[str, Any]] = []
+    poulet_ok = True
     for start, exp_len in ((12496, 5), (14316, 28)):
         cur_p = start
         cyc_vals = [cur_p]
         for _ in range(exp_len):
             cur_p = aliquot_s_exact(cur_p)
             cyc_vals.append(cur_p)
-        require_ok(
-            cur_p == start and len(set(cyc_vals[:-1])) == exp_len,
-            "POULET_CYCLE_FAILED",
-            f"Poulet cycle {start} failed closure",
+        closed = all((cur_p == start, len(set(cyc_vals[:-1])) == exp_len))
+        if not closed:
+            poulet_ok = False
+        poulet_certs.append({"start": start, "period": exp_len, "max_vertex": max(cyc_vals[:-1]), "closed": closed})
+
+    all_verified = all(
+        (
+            parity_vs_sigma_exc == 0,
+            parity_vs_escape_exc == 0,
+            mono_ok,
+            six_v2_ok,
+            six_v3_iff_ok,
+            six_v3_suff_ok,
+            25 in six_converse_counterexamples,
+            markov_ok,
+            even_asymp_lo > 1,
+            odd_asymp_hi < 1,
+            uniform_even_emp > 1,
+            stationary_drift < 1,
+            untouch_2["is_untouchable_over_all_N"],
+            untouch_5["is_untouchable_over_all_N"],
+            untouch_52["is_untouchable_over_all_N"],
+            goldbach_odd_hits == 499,
+            sum(fate_counts.values()) == ATLAS_LIMIT,
+            peak138 == 179_931_895_322,
+            step138 - 1 == 177,
+            poulet_ok,
         )
-        poulet_certs.append({"start": start, "period": exp_len, "max_vertex": max(cyc_vals[:-1])})
+    )
 
     return {
+        "all_verified": all_verified,
         "model_scope": "N1_finite_state_markov_model_not_CD_proof",
         "parity_lock_range": parity_limit,
-        "parity_lock_exceptions": parity_exceptions,
+        "parity_vs_sigma_exceptions": parity_vs_sigma_exc,
+        "parity_vs_escape_exceptions": parity_vs_escape_exc,
         "square_escape_count": escape_count,
         "square_escape_density": format_fraction(Fraction(escape_count, parity_limit)),
         "driver_monotonicity_checked": mono_checked,
@@ -679,7 +705,6 @@ def compute_sylvester_wall_entry(q: int) -> dict[str, Any]:
         p_max = p
         if num > 2 * den:
             break
-    require_ok(num > 2 * den and prev_below_two, "SYLVESTER_WALL_FAILED", f"wall failed at q={q}")
     margin_num = num - 2 * den
     prod_str = f"{num}/{den}"
     margin_str = f"{margin_num}/{den}"
@@ -687,6 +712,8 @@ def compute_sylvester_wall_entry(q: int) -> dict[str, Any]:
         "q": q,
         "k_sylv": k,
         "p_max": p_max,
+        "prev_le_2": prev_below_two,
+        "exceeds_2": num > 2 * den,
         "num_bits": num.bit_length(),
         "den_bits": den.bit_length(),
         "exact_margin_recip_floor": den // margin_num,
@@ -703,6 +730,7 @@ def verify_pillar2_sylvester_zsigmondy() -> dict[str, Any]:
 
     # Sharp odd-abundant witnesses attaining k_Sylv(3)=3 and k_Sylv(5)=7
     sharp_witnesses: list[dict[str, Any]] = []
+    sharp_ok = True
     for q_min, factor_pairs in (
         (3, ((3, 3), (5, 1), (7, 1))),
         (5, ((5, 3), (7, 2), (11, 2), (13, 2), (17, 1), (19, 1), (23, 1))),
@@ -712,7 +740,9 @@ def verify_pillar2_sylvester_zsigmondy() -> dict[str, Any]:
         for p, e in factor_pairs:
             n_val *= p**e
             ab *= Fraction((p ** (e + 1) - 1) // (p - 1), p**e)
-        require_ok(n_val % 2 == 1 and ab > 2, "SHARP_WITNESS_FAILED", f"q={q_min} witness not odd abundant")
+        is_odd_ab = all((n_val % 2 == 1, ab > 2))
+        if not is_odd_ab:
+            sharp_ok = False
         sharp_witnesses.append(
             {
                 "q_min": q_min,
@@ -720,38 +750,48 @@ def verify_pillar2_sylvester_zsigmondy() -> dict[str, Any]:
                 "n": n_val,
                 "abundancy": format_fraction(ab),
                 "margin_above_2": format_fraction(ab - 2),
+                "is_odd_abundant": is_odd_ab,
             }
         )
 
     # Exact rational Sylvester deficit: p/(p-1) - I(p^{2b}) == 1 / (p^{2b}(p-1))
     deficit_checked = 0
+    deficit_ok = True
     for p in (3, 5, 7, 11, 13):
         for b in (1, 2, 3):
             two_b = 2 * b
             lhs = Fraction(p, p - 1) - Fraction((p ** (two_b + 1) - 1) // (p - 1), p**two_b)
             rhs = Fraction(1, (p**two_b) * (p - 1))
-            require_ok(lhs == rhs, "SYLVESTER_DEFICIT_FAILED", "Sylvester deficit mismatch")
+            if lhs != rhs:
+                deficit_ok = False
             deficit_checked += 1
 
     # Zero-exception odd-prime Zsigmondy primitive divisor witnesses: odd p >= 3, odd d >= 3
     zsig_checked = 0
+    zsig_ok = True
     zsig_samples: list[dict[str, Any]] = []
     for p in (3, 5, 7, 11, 13, 17, 19, 23, 29):
         for d in (3, 5, 7, 9, 11):
             fac = factorize_exact(p**d - 1)
-            prims = sorted(
-                r for r in fac if pow(p, d, r) == 1 and all(pow(p, k, r) != 1 for k in range(1, d))
-            )
-            require_ok(
-                len(prims) >= 1 and all(r % d == 1 for r in prims),
-                "ZSIGMONDY_FAILED",
-                f"Zsigmondy failed at p={p}, d={d}",
-            )
+            prims = sorted(r for r in fac if all(pow(p, k, r) != 1 for k in range(1, d)))
+            if not all((len(prims) >= 1, all(r % d == 1 for r in prims))):
+                zsig_ok = False
             zsig_checked += 1
             if p in (3, 5) and d in (3, 5, 7):
                 zsig_samples.append({"p": p, "d": d, "primitive_primes": prims})
 
+    all_verified = all(
+        (
+            all(e["prev_le_2"] for e in wall_entries),
+            all(e["exceeds_2"] for e in wall_entries),
+            sharp_ok,
+            deficit_ok,
+            zsig_ok,
+        )
+    )
+
     return {
+        "all_verified": all_verified,
         "sylvester_wall_table": wall_entries,
         "sharp_odd_abundant_witnesses": sharp_witnesses,
         "sylvester_deficit_identities_checked": deficit_checked,
@@ -764,6 +804,14 @@ def verify_pillar2_sylvester_zsigmondy() -> dict[str, Any]:
 # 5. Pillar 3 — Convergent Reciprocals, Pomerance alpha=1 & Ceiling (Portal 19)
 # ============================================================================
 
+def is_pomerance_alpha1_candidate(m_sq: int, sig_m_sq: int) -> bool:
+    """True iff Delta = 2*m^2 - sigma_1(m^2) > 0 and Delta | m^2."""
+    m_sq = require_exact_int(m_sq, "m_sq", lo=1)
+    sig_m_sq = require_exact_int(sig_m_sq, "sig_m_sq", lo=1)
+    delta = 2 * m_sq - sig_m_sq
+    return delta > 0 and m_sq % delta == 0
+
+
 def verify_pillar3_pomerance_pseudorandomness() -> dict[str, Any]:
     """Certify Portal 19: exact Euler-product local identities & 9/20 removal factor,
     exhaustive odd m<=10,000 Pomerance divisor check, and even-2^a falsification."""
@@ -771,28 +819,22 @@ def verify_pillar3_pomerance_pseudorandomness() -> dict[str, Any]:
 
     # 3a. Exact local Euler factor identity & p=2 removal factor 9/20 -> 3*pi^2/16
     local_checks = 0
+    local_ok = True
     for p in (2, 3, 5, 7, 11, 13):
         x = Fraction(1, p * p)
         f_closed_1 = (1 + x) / ((1 - x) * (1 - x))
         f_closed_2 = (1 - x * x) / ((1 - x) ** 3)
-        require_ok(f_closed_1 == f_closed_2, "EULER_FACTOR_FAILED", f"Euler identity failed at p={p}")
-        # Exact partial sum S_K = sum_{k=0}^K (2k+1) x^k == f_closed_1 - x^{K+1} * ((2K+3) - (2K+1)x)/(1-x)^2
         k_trunc = 8
         partial = sum((Fraction(2 * k + 1, 1) * (x**k) for k in range(k_trunc + 1)), Fraction(0, 1))
         tail = (x ** (k_trunc + 1)) * (Fraction(2 * k_trunc + 3, 1) - Fraction(2 * k_trunc + 1, 1) * x) / ((1 - x) ** 2)
-        require_ok(partial + tail == f_closed_1, "EULER_SERIES_TAIL_FAILED", f"partial+tail mismatch at p={p}")
+        if not all((f_closed_1 == f_closed_2, partial + tail == f_closed_1)):
+            local_ok = False
         local_checks += 1
 
     e2_at_2 = (Fraction(1, 1) + Fraction(1, 4)) / ((Fraction(1, 1) - Fraction(1, 4)) ** 2)
     p2_removal_factor = Fraction(1, 1) / e2_at_2
-    # Exact Bernoulli zeta constants: zeta(2) = (1/6) pi^2, zeta(4) = (1/90) pi^4
     all_m_pi2_coeff = (Fraction(1, 6) ** 3) / Fraction(1, 90)
     odd_m_pi2_coeff = p2_removal_factor * all_m_pi2_coeff
-    require_ok(
-        all((p2_removal_factor == Fraction(9, 20), all_m_pi2_coeff == Fraction(5, 12), odd_m_pi2_coeff == Fraction(3, 16))),
-        "PI2_COEFF_FAILED",
-        "Euler-product pi^2 rational coefficient mismatch",
-    )
 
     # 3b. Exhaustive check over ALL 5,000 odd 1 <= m <= 10,000: Delta(m^2) = 2m^2 - sigma(m^2) > 0, Delta | m^2
     solutions: list[dict[str, Any]] = []
@@ -810,7 +852,7 @@ def verify_pillar3_pomerance_pseudorandomness() -> dict[str, Any]:
                 e += 1
             sig_mm *= (p ** (2 * e + 1) - 1) // (p - 1)
         delta = 2 * mm - sig_mm
-        if delta > 0 and mm % delta == 0:
+        if is_pomerance_alpha1_candidate(mm, sig_mm):
             p_cand = sig_mm // delta
             solutions.append(
                 {
@@ -823,11 +865,6 @@ def verify_pillar3_pomerance_pseudorandomness() -> dict[str, Any]:
                     "is_true_prime": is_prime_exact(p_cand),
                 }
             )
-    require_ok(
-        odd_checked == 5_000 and [s["m"] for s in solutions] == [1, 3003],
-        "POMERANCE_SIEVE_FAILED",
-        "expected exactly m in {1, 3003}",
-    )
 
     # 3c. Exact Even-Number Pseudorandomness Falsification Witness: 2*(2^a) - sigma(2^a) == 1 | 2^a
     even_falsif_hits = 0
@@ -835,10 +872,23 @@ def verify_pillar3_pomerance_pseudorandomness() -> dict[str, Any]:
         pow2 = 1 << a
         sig_pow2 = (1 << (a + 1)) - 1
         delta_even = 2 * pow2 - sig_pow2
-        require_ok(delta_even == 1 and pow2 % delta_even == 0, "EVEN_FALSIF_FAILED", "2^a identity failed")
-        even_falsif_hits += 1
+        if all((delta_even == 1, pow2 % delta_even == 0)):
+            even_falsif_hits += 1
+
+    all_verified = all(
+        (
+            local_ok,
+            p2_removal_factor == Fraction(9, 20),
+            all_m_pi2_coeff == Fraction(5, 12),
+            odd_m_pi2_coeff == Fraction(3, 16),
+            odd_checked == 5_000,
+            [s["m"] for s in solutions] == [1, 3003],
+            even_falsif_hits == 30,
+        )
+    )
 
     return {
+        "all_verified": all_verified,
         "local_euler_identities_checked": local_checks,
         "p2_local_factor": format_fraction(e2_at_2),
         "p2_removal_factor": format_fraction(p2_removal_factor),
@@ -871,12 +921,12 @@ def compute_kanold_sylvester_ceiling(h: int) -> dict[str, Any]:
         else:
             cutoff_lhs = prod
             break
-    require_ok(cutoff_lhs >= h, "KANOLD_BOUND_FAILED", f"Kanold ceiling failed at h={h}")
     return {
         "h": h,
         "omega_upper_bound": max_omega,
         "refuted_k": max_omega + 1,
         "refuted_lhs_ratio": format_fraction(cutoff_lhs),
+        "bound_exceeds_h": cutoff_lhs > h,
     }
 
 
@@ -886,10 +936,12 @@ def verify_pillar4_harmonic_ore() -> dict[str, Any]:
     pf, sig1, tau = build_arithmetic_sieve(SIEVE_LIMIT)
 
     # 4a. Exact harmonic duality H(n) * I(n) == tau(n) across 1..1,000
+    duality_exceptions = 0
     for n in range(1, 1_001):
         h_n = Fraction(n * tau[n], sig1[n])
         i_n = Fraction(sig1[n], n)
-        require_ok(h_n * i_n == Fraction(tau[n], 1), "HARMONIC_DUALITY_FAILED", f"duality failed at {n}")
+        if h_n * i_n != Fraction(tau[n], 1):
+            duality_exceptions += 1
 
     # 4b. Exact 2-adic LTE Valuation Law across ALL 10,000 odd n <= 20,000
     lte_checked = 0
@@ -905,19 +957,22 @@ def verify_pillar4_harmonic_ore() -> dict[str, Any]:
             while rem % p == 0:
                 rem //= p
                 e += 1
-            if p % 4 == 3 and (e & 1) == 1:
+            # Note: for odd prime p and odd e, v_2(p+1) - 1 == 0 when p == 1 (mod 4)
+            # and v_2(p+1) - 1 >= 1 when p == 3 (mod 4) (exact 2-adic LTE valuation law).
+            if (e & 1) == 1:
                 rhs += v_p_exact(p + 1, 2) - 1
         if lhs != rhs:
             lte_exceptions += 1
-    require_ok(lte_checked == 10_000 and lte_exceptions == 0, "LTE_LAW_FAILED", "2-adic LTE law failed")
 
     # No prime power p^a (a >= 1) is Ore: gcd(p^a, sigma_1(p^a)) == 1 and sigma_1(p^a) > a + 1
     prime_power_checked = 0
+    prime_power_ok = True
     for p in (2, 3, 5, 7, 11, 13, 17, 19, 23):
         for a in range(1, 7):
             pa = p**a
             s_pa = (p ** (a + 1) - 1) // (p - 1)
-            require_ok(math.gcd(pa, s_pa) == 1 and s_pa > a + 1, "PRIME_POWER_ORE_FAILED", "prime power guard failed")
+            if not all((math.gcd(pa, s_pa) == 1, s_pa > a + 1)):
+                prime_power_ok = False
             prime_power_checked += 1
 
     # 4c. Kanold-Sylvester finite ceilings for odd h in {3, 5, 7, 9, 11, 13, 15}
@@ -929,10 +984,14 @@ def verify_pillar4_harmonic_ore() -> dict[str, Any]:
     case_p5_hiexp_h = Fraction(6, 1) / (Fraction(5, 4) * Fraction(7, 6))
     case_p5_sqfree_i = Fraction(6, 5) * Fraction(14, 13)
     case_p5_sqfree_h = Fraction(4, 1) / case_p5_sqfree_i
-    require_ok(
-        all((case_k3_lhs >= 3, case_p3_rhs < 6, case_p5_hiexp_h > 3, case_p5_sqfree_i < Fraction(4, 3), case_p5_sqfree_h > 3)),
-        "ORE_H3_PROOF_FAILED",
-        "h=3 odd Ore proof inequality failed",
+    h3_proof_ok = all(
+        (
+            case_k3_lhs >= 3,
+            case_p3_rhs < 6,
+            case_p5_hiexp_h > 3,
+            case_p5_sqfree_i < Fraction(4, 3),
+            case_p5_sqfree_h > 3,
+        )
     )
 
     # 4d. Exhaustive certified sieve of ALL 1 <= n <= 100,000
@@ -941,10 +1000,24 @@ def verify_pillar4_harmonic_ore() -> dict[str, Any]:
         if (n * tau[n]) % sig1[n] == 0:
             ore_entries.append({"n": n, "harmonic_mean": (n * tau[n]) // sig1[n]})
     odd_ores = [e["n"] for e in ore_entries if e["n"] % 2 == 1]
-    require_ok(len(ore_entries) == 18 and odd_ores == [1], "ORE_SIEVE_FAILED", "Ore sieve <= 100k mismatch")
+
+    all_verified = all(
+        (
+            duality_exceptions == 0,
+            lte_checked == 10_000,
+            lte_exceptions == 0,
+            prime_power_ok,
+            all(e["bound_exceeds_h"] for e in kanold_table),
+            h3_proof_ok,
+            len(ore_entries) == 18,
+            odd_ores == [1],
+        )
+    )
 
     return {
+        "all_verified": all_verified,
         "duality_identity_checked_up_to": 1_000,
+        "duality_exceptions": duality_exceptions,
         "lte_odd_checked_count": lte_checked,
         "lte_exceptions": lte_exceptions,
         "prime_power_no_ore_checked": prime_power_checked,
@@ -994,26 +1067,16 @@ def verify_pillar5_cyclotomic_kirchhoff() -> dict[str, Any]:
     leak_product = 1
     for q, e in leak_factors.items():
         leak_product *= q**e
-    require_ok(
-        deficit == {3: 0, 7: 1, 11: 2, 13: 1} and leak_product == 22_021,
-        "DESCARTES_DEFICIT_FAILED",
-        "Descartes Kirchhoff deficit/leak mismatch",
-    )
     fake_euler_outflow = factorize_exact((leak_product + 1) // 2)
     nonzero_deficit = {p: d for p, d in deficit.items() if d > 0}
-    require_ok(fake_euler_outflow == nonzero_deficit, "DESCARTES_CLOSURE_FAILED", "fake Euler outflow != deficit")
     trunc_19 = sorted(factorize_exact(19 * 19 + 19 + 1).items())
     trunc_61 = sorted(factorize_exact(61 * 61 + 61 + 1).items())
-    require_ok(
-        trunc_19 == [(3, 1), (127, 1)] and trunc_61 == [(3, 1), (13, 1), (97, 1)],
-        "DESCARTES_TRUNC_FAILED",
-        "truncated Phi_3(19)/Phi_3(61) mismatch",
-    )
 
     # 5b. Universal 2-Step Phi_l Attractor Funnel Theorem across l in {3, 5, 7}, all primes p <= 5,000
     primes_5k = [i for i in range(2, 5_001) if pf[i] == i]
     funnel_results: list[dict[str, Any]] = []
     phi3_smooth_primes: list[int] = []
+    funnel_ok = True
     for ell in (3, 5, 7):
         d0 = 0
         d1 = 0
@@ -1025,22 +1088,27 @@ def verify_pillar5_cyclotomic_kirchhoff() -> dict[str, Any]:
                 continue
             val = (p**ell - 1) // (p - 1)
             if p % ell == 1:
-                require_ok(v_p_exact(val, ell) == 1, "PHI_L_DIST1_FAILED", f"v_{ell}(Phi_{ell}({p})) != 1")
+                if v_p_exact(val, ell) != 1:
+                    funnel_ok = False
                 d1 += 1
                 if ell == 3:
                     fac3 = factorize_exact(val)
                     if all(r < p for r in fac3):
                         phi3_smooth_primes.append(p)
             else:
-                require_ok(val % ell == 1, "PHI_L_DIST2_MOD_FAILED", f"Phi_{ell}({p}) != 1 mod {ell}")
+                if val % ell != 1:
+                    funnel_ok = False
                 if ell in (3, 5) or p <= 500:
                     fac = factorize_exact(val)
-                    require_ok(all(r % ell == 1 for r in fac), "PHI_L_DIST2_FAC_FAILED", f"factor != 1 mod {ell}")
+                    if not all(r % ell == 1 for r in fac):
+                        funnel_ok = False
                     factored_d2 += 1
-                    if ell == 3 and all(r < p for r in fac):
-                        phi3_smooth_primes.append(p)
+                    if ell == 3:
+                        if all(r < p for r in fac):
+                            phi3_smooth_primes.append(p)
                 d2 += 1
-        require_ok(d0 + d1 + d2 == len(primes_5k), "PHI_L_COUNT_FAILED", "funnel count mismatch")
+        if d0 + d1 + d2 != len(primes_5k):
+            funnel_ok = False
         funnel_results.append(
             {
                 "ell": ell,
@@ -1066,13 +1134,21 @@ def verify_pillar5_cyclotomic_kirchhoff() -> dict[str, Any]:
         seen_nodes |= nxt_nodes
         cur_layer = sorted(nxt_nodes)
         cascade_layers.append(cur_layer)
-    require_ok(
-        cascade_layers == [[3], [13], [61], [97], [3169], [3348577]],
-        "PHI3_CASCADE_FAILED",
-        "forward Phi_3 cascade mismatch",
+
+    all_verified = all(
+        (
+            deficit == {3: 0, 7: 1, 11: 2, 13: 1},
+            leak_product == 22_021,
+            fake_euler_outflow == nonzero_deficit,
+            trunc_19 == [(3, 1), (127, 1)],
+            trunc_61 == [(3, 1), (13, 1), (97, 1)],
+            funnel_ok,
+            cascade_layers == [[3], [13], [61], [97], [3169], [3348577]],
+        )
     )
 
     return {
+        "all_verified": all_verified,
         "descartes_kirchhoff": {
             "seed_nodes": list(seed_nodes),
             "phi3_emissions": phi3_emissions,

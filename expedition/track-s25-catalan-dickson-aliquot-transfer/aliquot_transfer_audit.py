@@ -39,6 +39,7 @@ MAX_JSON_DEPTH = 64
 MAX_JSON_INT_DIGITS = 1_205
 _EXACT_PATH_TYPES = (Path, type(Path()))
 _HEX_LOWER = frozenset("0123456789abcdef")
+_ASCII_DIGITS = frozenset("0123456789")
 _CERT_KEYS = frozenset({"schema_version", "track_id", "payload_sha256", "certificate_sha256", "payload"})
 DEFAULT_CERT_NAME = "aliquot_transfer_certificate.json"
 
@@ -127,11 +128,10 @@ def _open_dir_chain(target: Path, label: str, *, create_parents: bool) -> tuple[
                         ) from reopen_exc
                 elif exc.errno in (errno.ELOOP, errno.ENOTDIR):
                     try:
-                        st_p = os.lstat(part, dir_fd=dfd)
-                        is_lnk = stat.S_ISLNK(st_p.st_mode)
+                        is_lnk = stat.S_ISLNK(os.lstat(part, dir_fd=dfd).st_mode)
                     except OSError:
-                        is_lnk = False
-                    if exc.errno == errno.ELOOP or is_lnk:
+                        is_lnk = exc.errno == errno.ELOOP
+                    if is_lnk:
                         raise oracle.AliquotTransferError("SYMLINK_FORBIDDEN", f"{label}: symlink component forbidden") from exc
                     raise oracle.AliquotTransferError(err_code, f"{label}: non-directory ancestor ({exc})") from exc
                 else:
@@ -257,8 +257,12 @@ def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _parse_bounded_int(token: str) -> int:
+    oracle.require_ok(type(token) is str, "INVALID_JSON_INT", "JSON int token must be exact str")
     digits = token[1:] if token.startswith("-") else token
-    oracle.require_ok(len(digits) <= MAX_JSON_INT_DIGITS, "INT_TOO_LARGE", "JSON int exceeds digit cap")
+    oracle.require_ok(len(digits) >= 1, "INVALID_JSON_INT", "JSON int token has no digits")
+    oracle.require_ok(len(digits) <= MAX_JSON_INT_DIGITS, "INT_DIGIT_LIMIT", "JSON int exceeds digit cap")
+    for ch in digits:
+        oracle.require_ok(ch in _ASCII_DIGITS, "INVALID_JSON_INT", "JSON int token must contain ASCII digits 0-9 only")
     return int(token)
 
 
@@ -290,7 +294,7 @@ def _validate_json_tree(root: Any, label: str) -> None:
         elif t is int:
             oracle.require_ok(
                 node.bit_length() <= oracle.MAX_JSON_INT_BITS,
-                "INT_TOO_LARGE",
+                "INT_BIT_LIMIT",
                 f"{label}: integer exceeds {oracle.MAX_JSON_INT_BITS} bits",
             )
         elif t is bool or node is None:
@@ -355,7 +359,13 @@ def _secondary_algebraic_crosscheck(payload: dict[str, Any]) -> None:
     p5 = payload["pillar5_cyclotomic_kirchhoff"]
     ok_all = all(
         (
-            p1["parity_lock_exceptions"] == 0,
+            p1["all_verified"] is True,
+            p2["all_verified"] is True,
+            p3["all_verified"] is True,
+            p4["all_verified"] is True,
+            p5["all_verified"] is True,
+            p1["parity_vs_sigma_exceptions"] == 0,
+            p1["parity_vs_escape_exceptions"] == 0,
             p1["trajectory_138"]["peak"] == 179_931_895_322,
             p1["trajectory_138"]["reaches_1_step"] == 177,
             len(p2["sylvester_wall_table"]) == len(oracle.SYLVESTER_Q_LIST),
@@ -405,7 +415,6 @@ def verify_certificate_dict(cert: Any, *, expected: dict[str, Any] | None = None
 def verify_certificate_file(cert_path: Path) -> dict[str, Any]:
     """Fail-closed file certificate verifier (atomic dir_fd read + LF-only canonical bytes + replay)."""
     raw = read_regular_bytes_capped(cert_path, "certificate")
-    oracle.require_ok(not raw.startswith(b"\xef\xbb\xbf"), "BOM_FORBIDDEN", "certificate: UTF-8 BOM forbidden")
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:

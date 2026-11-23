@@ -717,8 +717,17 @@ def certify_type_a_outlaw(num: int, den: int) -> dict[str, Any]:
     }
 
 
+def square_closure_exact(n: int) -> int:
+    """Minimal perfect square divisible by positive integer n: prod_{p^e || n} p^(2*ceil(e/2))."""
+    require_exact_int(n, "n", lo=1)
+    res = 1
+    for p, e in factorize_exact(n).items():
+        res *= p ** (e + (e & 1))
+    return res
+
+
 def certify_type_b_odd_square_outlaw(num: int, den: int) -> dict[str, Any]:
-    """Non-trivial unconditional outlaw where I(den) < num/den, 2*den overshoots, and forced odd-square overshoots."""
+    """Non-trivial unconditional outlaw where I(den) < num/den, 2*den overshoots, and forced odd-square closure overshoots."""
     require_exact_int(num, "num", lo=2)
     require_exact_int(den, "den", lo=3)
     require_ok(den % 2 == 1 and math.gcd(num, den) == 1, "OUTLAW_B_BAD_ARGS", "odd reduced den required")
@@ -736,12 +745,13 @@ def certify_type_b_odd_square_outlaw(num: int, den: int) -> dict[str, Any]:
         require_ok(
             v2_num == 1 and all(p % 4 == 3 for p in den_facs),
             "OUTLAW_B_PARITY_UNPROVEN",
-            f"cannot force den^2 | n for {num}/{den}",
+            f"cannot force square_closure({den}) | n for {num}/{den}",
         )
         parity_mode = "v2_eq_1_and_all_den_primes_3mod4_forces_den_sq"
 
-    I_den_sq = abundancy_exact(den * den)
-    require_ok(I_den_sq > target, "OUTLAW_B_SQ_NO_OVERSHOOT", f"I({den}^2) <= {target}")
+    den_sq_closure = square_closure_exact(den)
+    I_den_sq = abundancy_exact(den_sq_closure)
+    require_ok(I_den_sq > target, "OUTLAW_B_SQ_NO_OVERSHOOT", f"I({den_sq_closure}) <= {target}")
     return {
         "ratio": format_rational(target),
         "criterion": "non_trivial_odd_parity_square_overshoot",

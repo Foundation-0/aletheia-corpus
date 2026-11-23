@@ -159,9 +159,10 @@ class TestTrackS24ChandrasekharQuintet(unittest.TestCase):
             with self.assertRaises(oracle.ChandrasekharError):
                 oracle.require_sha256_hex(bad_h, "h")
 
-        # parse_exact_rational boundaries
+        # parse_exact_rational boundaries (ASCII digits only; rejects Unicode superscripts/circled/Arabic-Indic/fullwidth)
         self.assertEqual(oracle.parse_exact_rational("-3/4"), Fraction(-3, 4))
         self.assertEqual(oracle.parse_exact_rational("7"), Fraction(7, 1))
+        self.assertEqual(oracle.parse_exact_rational("0/9"), Fraction(0, 1))
         for bad_q in (
             " 1/2",
             "1/2 ",
@@ -171,6 +172,15 @@ class TestTrackS24ChandrasekharQuintet(unittest.TestCase):
             "-",
             "1a/2",
             "1/2a",
+            ":/1",
+            "1/:",
+            "²",
+            "²/2",
+            "1/²",
+            "①",
+            "1/①",
+            "١٢/٣",
+            "１２/３",
             "1/0",
             ("1" + "0" * 1000) + "/1",
             "1/" + ("1" + "0" * 1000),
@@ -178,9 +188,40 @@ class TestTrackS24ChandrasekharQuintet(unittest.TestCase):
             with self.assertRaises(oracle.ChandrasekharError):
                 oracle.parse_exact_rational(bad_q)
 
-        # Decimal formatting with negative values
+        # Decimal formatting with negative values, digits==0, and invalid digits guard
         self.assertEqual(oracle.format_decimal_floor(Fraction(-1, 2), 2), "-0.50")
         self.assertEqual(oracle.format_decimal_ceil(Fraction(-1, 2), 2), "-0.50")
+        self.assertEqual(oracle.format_decimal_floor(Fraction(3, 2), 0), "1")
+        self.assertEqual(oracle.format_decimal_ceil(Fraction(3, 2), 0), "2")
+        for bad_d in (-1, True, "2"):
+            with self.assertRaises(oracle.ChandrasekharError):
+                oracle.format_decimal_floor(Fraction(1, 2), bad_d)  # type: ignore[arg-type]
+            with self.assertRaises(oracle.ChandrasekharError):
+                oracle.format_decimal_ceil(Fraction(1, 2), bad_d)  # type: ignore[arg-type]
+
+        # MPoly bounds & ring-arity guards
+        x1 = oracle.MPoly.var(1, 0)
+        x2 = oracle.MPoly.var(2, 1)
+        self.assertEqual(x1.pow(0).terms, {(0,): Fraction(1, 1)})
+        for bad_var in ((0, 0), (2, -1), (2, 2), (2, True)):
+            with self.assertRaises(oracle.ChandrasekharError):
+                oracle.MPoly.var(*bad_var)  # type: ignore[arg-type]
+        for bad_exp in (-1, True):
+            with self.assertRaises(oracle.ChandrasekharError):
+                x1.pow(bad_exp)  # type: ignore[arg-type]
+        for bad_idx in (-1, 1, True):
+            with self.assertRaises(oracle.ChandrasekharError):
+                x1.deriv(bad_idx)  # type: ignore[arg-type]
+        for bad_rhs in (x2, "not_poly"):
+            with self.assertRaises(oracle.ChandrasekharError):
+                _ = x1 + bad_rhs  # type: ignore[operator]
+            with self.assertRaises(oracle.ChandrasekharError):
+                _ = x1 - bad_rhs  # type: ignore[operator]
+            with self.assertRaises(oracle.ChandrasekharError):
+                _ = x1 * bad_rhs  # type: ignore[operator]
+        for bad_pt in ([], [Fraction(1, 1), Fraction(2, 1)]):
+            with self.assertRaises(oracle.ChandrasekharError):
+                x1.eval_point(bad_pt)
 
         # Rational function, interval, QSqrt3, and Lohner guards
         zero_p = oracle.MPoly.const(1, 0)
@@ -353,6 +394,7 @@ class TestTrackS24ChandrasekharQuintet(unittest.TestCase):
         # Pillar 1 tampers
         mutate_and_expect_fail(lambda p: p["theorem1_black_hole_darboux"].__setitem__("zerilli_superpotential_identity_exact", False))
         mutate_and_expect_fail(lambda p: p["theorem1_black_hole_darboux"]["multipoles"][0].__setitem__("lambda", "99"))
+        mutate_and_expect_fail(lambda p: p["theorem1_black_hole_darboux"]["multipoles"][0].__setitem__("lambda", "²"), "INVALID_RATIONAL")
         mutate_and_expect_fail(lambda p: p["theorem1_black_hole_darboux"]["multipoles"][0].__setitem__("omega_as_times_M", "99"))
         mutate_and_expect_fail(lambda p: p["theorem1_black_hole_darboux"]["multipoles"][0].__setitem__("v_rw_at_r5M", "1/2"))
         mutate_and_expect_fail(lambda p: p["theorem1_black_hole_darboux"]["multipoles"][0].__setitem__("v_zerilli_at_r5M", "1/2"))

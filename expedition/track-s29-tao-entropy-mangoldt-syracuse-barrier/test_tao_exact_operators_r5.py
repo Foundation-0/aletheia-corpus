@@ -1,0 +1,663 @@
+#!/usr/bin/env python3
+"""Track S29 (AUDIT-129 / Portal 25) R1-R5 Verification & Zone-B Test Suite.
+
+Pure Python 3 stdlib, zero bare asserts, zero floats on oracle/audit assertions.
+Covers:
+  - Test 1: Full 5-pillar exact Z/Q mathematical verification & certificate match
+  - Test 2: Exported helper soundness, domain/type/primality/ring-closure/negative controls
+  - Test 3: Uniform Zone-B Gold Standard (atomic dir_fd, /proc/kallsyms, /dev/null,
+            FIFO, chmod 000, hardlink, deep/dotdot/PWD symlinks, deleted-CWD,
+            lone UTF-16 surrogates, CRLF/BOM/pretty/dup-key/float/depth/bits,
+            flag-like & equals-syntax CLI paths, subprocess parity)
+  - Test 4: Live >= 500-iter concurrent renameat2(RENAME_EXCHANGE) + >= 400-iter
+            concurrent os.link() hardlink race stress (0 leaks, 0 clobbers, 0 temps)
+"""
+from __future__ import annotations
+
+from contextlib import redirect_stderr, redirect_stdout
+import copy
+import ctypes
+from fractions import Fraction
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tao_exact_operators_audit as audit  # noqa: E402
+import tao_exact_operators_oracle as oracle  # noqa: E402
+
+CERT_PATH = ROOT / audit.DEFAULT_CERT_NAME
+_AT_FDCWD = -100
+_RENAME_EXCHANGE = 2
+
+
+class _EvilPath(type(Path())):
+    """Path subclass rejected by strict concrete pathlib.Path check."""
+
+
+class _StrSub(str):
+    """str subclass rejected by strict type(x) is str check."""
+
+
+class _IntSub(int):
+    """int subclass rejected by strict type(x) is int check."""
+
+
+class _BoolLike:
+    def __bool__(self) -> bool:
+        return True
+
+
+def _check(cond: bool, msg: str) -> None:
+    if not cond:
+        raise AssertionError(msg)
+
+
+def _expect_err(fn: Any, expected_code: str, label: str) -> None:
+    try:
+        fn()
+    except oracle.TaoOperatorsError as exc:
+        if exc.code != expected_code:
+            raise AssertionError(f"{label}: expected {expected_code}, got {exc.code} ({exc})") from exc
+        return
+    raise AssertionError(f"{label}: expected TaoOperatorsError({expected_code}), but succeeded")
+
+
+class TrackS29Tests(unittest.TestCase):
+    def test_01_five_pillars_exact_math_and_certificate(self) -> None:
+        cert = audit.build_certificate()
+        disk_bytes = CERT_PATH.read_bytes()
+        _check(audit.canonical_json_bytes(cert) == disk_bytes, "on-disk certificate drift")
+        res = audit.verify_certificate_dict(cert, expected=cert)
+        _check(res["valid"] is True, "verify_certificate_dict failed")
+        _check(audit.verify_certificate_file(CERT_PATH) == res, "verify_certificate_file mismatch")
+
+        pl = cert["payload"]
+        _check(pl["track_id"] == "TRACK-S29-AUDIT-129" and pl["novelty_class"] == "N1", "metadata mismatch")
+
+        # Pillar 1
+        p1 = pl["pillar1_katz_tao_entropy"]
+        _check(p1["all_verified"] is True, "P1 all_verified")
+        _check(p1["katz_tao_11_6_certificate"]["exponent"] == "11/6" and p1["katz_tao_11_6_certificate"]["ring"] == "Z", "P1 11/6")
+        _check(p1["katz_tao_7_4_certificate"]["exponent"] == "7/4" and p1["katz_tao_7_4_certificate"]["ring"] == "Z[1/2]", "P1 7/4")
+        _check(p1["trivial_2_mono_certificate"]["exponent"] == "2", "P1 trivial 2")
+        sep = p1["ring_closure_separation"]
+        _check(sep["y_in_Z_span_x_xplus2y"] is False and sep["y_in_Zhalf_span_x_xplus2y"] is True, "P1 Z vs Z[1/2]")
+        _check(sep["y_in_Zhalf_span_x_xplus3y"] is False and sep["y_in_Q_span_x_xplus3y"] is True, "P1 Z[1/2] vs Q")
+        _check(p1["cross_ratio_invariance"]["cr_0_1_inf_m1"] == "2" and p1["cross_ratio_invariance"]["cr_0_inf_1_m1"] == "-1", "P1 CR")
+        _check([r["D_rational_complexity"] for r in p1["tao_rational_complexity"]] == [0, 1, 2, 1, 2, 3, 3, 4], "P1 D(R;s)")
+        _check(p1["open_seam_probe_honest_status"]["four_slope_2page_best_achieved"] == "7/4", "P1 probe")
+
+        # Pillar 2
+        p2 = pl["pillar2_von_mangoldt_chains"]
+        _check(p2["all_verified"] is True and p2["smooth_2_to_120_count"] == 49, "P2 smooth")
+        _check(p2["hit_210_omega2_uniform"] == "1" and p2["hit_210_omega2_log_approx"] == "1", "P2 210 sat")
+        _check(p2["hit_180_omega2_uniform"] == "23/30", "P2 180 unif")
+        _check(p2["hit_180_omega2_log_approx"] == "7925799930620659238/9872377837458467625", "P2 180 log")
+        _check(p2["perfect_antichain_hit_from_10416"] == "83/420" and p2["primitive_abundant_antichain_hit_from_3780"] == "229/420", "P2 antichains")
+        _check(p2["odd_banks_martin_Q357"]["subinvariance_eq62_max_upper_bound_le_1"] is True, "P2 eq62")
+        _check(p2["two_in_Q_obstruction"]["beta_2_denominator_p_minus_2"] == 0, "P2 beta2 pole")
+
+        # Pillar 3
+        p3 = pl["pillar3_syracuse_and_gilbreath"]
+        _check(p3["all_verified"] is True and p3["two_adic_parity_bijection_k1_to_8"] is True, "P3 2-adic")
+        _check(p3["positive_short_cycles"] == [[1, 1]] and p3["negative_short_cycles"] == [[-5, 2], [-1, 1]], "P3 short cycles")
+        _check(p3["negative_17_cycle"]["rational_formula_exact"] is True, "P3 -17 cycle")
+        _check(p3["syracuse_3adic_mod9"]["stationary_pi_mod9"]["8"] == "22/63", "P3 mod9")
+        _check(p3["syracuse_3adic_mod9"]["max_to_min_ratio"] == "11", "P3 11x ratio")
+        _check(p3["syracuse_3adic_mod27"]["state_count"] == 18, "P3 mod27")
+        _check(p3["gilbreath_first_500_primes"]["p_500"] == 3571 and p3["gilbreath_first_500_primes"]["left_diagonal_all_ones"] is True, "P3 Gilbreath")
+        _check(p3["chase_hunter_tao_witnesses"]["long_zero_block_left_diag"][-1] == 7, "P3 CHT zero block")
+
+        # Pillar 4
+        p4 = pl["pillar4_sidon_gowers_ruzsa"]
+        _check(p4["all_verified"] is True and len(p4["singer_sidon_sets"]) == 5, "P4 Singers")
+        _check([s["q"] for s in p4["singer_sidon_sets"]] == [2, 3, 4, 5, 7], "P4 orders")
+        _check(p4["two_golomb_ruler_witness"]["max_difference_multiplicity"] == 2, "P4 2-Golomb")
+        g4 = p4["gowers_f2_4"]
+        _check(g4["bent_x0x1_plus_x2x3"]["U2_4"] == "1/16" and g4["bent_x0x1_plus_x2x3"]["U3_8"] == "1", "P4 bent")
+        _check(g4["cubic_x0x1x2"]["U3_8"] == "11/32" and g4["cubic_x0x1x2"]["U4_16"] == "1", "P4 cubic")
+
+        # Pillar 5
+        p5 = pl["pillar5_dyadic_ns_dptz_etp"]
+        _check(p5["all_verified"] is True, "P5 all_verified")
+        _check(p5["dyadic_ns_barrier"]["energy_conservation_exact"] is True, "P5 energy")
+        _check(p5["dptz_eigenvector_eigenvalue"]["matrix_3x3"]["eigenpair_minor_pairs_checked"] == 9, "P5 DPTZ 3x3")
+        _check(p5["dptz_eigenvector_eigenvalue"]["matrix_4x4"]["eigenpair_minor_pairs_checked"] == 16, "P5 DPTZ 4x4")
+        etp = p5["etp_magma_countermodels"]
+        _check(etp["central_groupoid_order4"]["law1689_central_groupoid"] is True and etp["central_groupoid_order4"]["associative"] is False, "P5 ETP CG")
+        _check(etp["left_projection_order3"]["associative"] is True and etp["left_projection_order3"]["commutative"] is False, "P5 ETP LP")
+        _check(etp["affine_medial_order3"]["medial"] is True and etp["affine_medial_order3"]["associative"] is False, "P5 ETP AM")
+
+    def test_02_exported_helpers_soundness_and_negative_controls(self) -> None:
+        # Strict primitive guards
+        _expect_err(lambda: oracle.require_ok(1, "X", "m"), "INVALID_CONDITION_TYPE", "int cond")
+        _expect_err(lambda: oracle.require_ok(_BoolLike(), "X", "m"), "INVALID_CONDITION_TYPE", "boollike")
+        _expect_err(lambda: oracle.require_ok(False, "MY_CODE", "boom"), "MY_CODE", "false cond")
+        oracle.require_ok(True, "OK", "ok")
+
+        _expect_err(lambda: oracle.require_exact_int(True, "n"), "INVALID_INT_TYPE", "bool as int")
+        _expect_err(lambda: oracle.require_exact_int(_IntSub(3), "n"), "INVALID_INT_TYPE", "int sub")
+        _expect_err(lambda: oracle.require_exact_int(1 << oracle.MAX_RATIONAL_BITS, "n"), "INT_BIT_LIMIT", "bit cap")
+        _check(oracle.require_exact_int((1 << oracle.MAX_RATIONAL_BITS) - 1, "n") > 0, "exact max bits")
+        _expect_err(lambda: oracle.require_exact_int(0, "n", lo=1), "INT_OUT_OF_RANGE", "below lo")
+        _expect_err(lambda: oracle.require_exact_int(6, "n", lo=1, hi=5), "INT_OUT_OF_RANGE", "above hi")
+        _check(oracle.require_exact_int(5, "n", lo=1, hi=5) == 5, "exact hi")
+        _expect_err(lambda: oracle.require_exact_bool(1, "b"), "INVALID_BOOL_TYPE", "int bool")
+        _check(oracle.require_exact_bool(False, "b") is False, "false bool")
+        _expect_err(lambda: oracle.require_exact_fraction(1, "q"), "INVALID_FRACTION_TYPE", "int frac")
+        _expect_err(lambda: oracle.require_exact_fraction(Fraction(1 << oracle.MAX_RATIONAL_BITS, 1), "q"), "RATIONAL_BIT_LIMIT", "num cap")
+        _expect_err(lambda: oracle.require_exact_fraction(Fraction(1, 1 << oracle.MAX_RATIONAL_BITS), "q"), "RATIONAL_BIT_LIMIT", "den cap")
+        _check(oracle.format_fraction(Fraction(4, 2)) == "2" and oracle.format_fraction(Fraction(5, 2)) == "5/2", "format frac")
+
+        # Primality & factoring edge cases
+        _check(oracle.is_prime_small(0) is False and oracle.is_prime_small(1) is False, "0/1 not prime")
+        _check(oracle.is_prime_small(2) is True and oracle.is_prime_small(3) is True, "2/3 prime")
+        _check(oracle.is_prime_small(4) is False and oracle.is_prime_small(9) is False, "4/9 composite")
+        _check(oracle.is_prime_small(25) is False and oracle.is_prime_small(49) is False and oracle.is_prime_small(29) is True, "25/49/29")
+        _check(oracle.factorize_small(1) == {} and oracle.factorize_small(360) == {2: 3, 3: 2, 5: 1}, "factorize")
+
+        # Linear solver & determinant guards
+        _check(
+            oracle.solve_linear_fraction([[Fraction(0, 1), Fraction(2, 1)], [Fraction(3, 1), Fraction(1, 1)]], [Fraction(4, 1), Fraction(5, 1)])
+            == [Fraction(1, 1), Fraction(2, 1)],
+            "pivot solve",
+        )
+        _expect_err(lambda: oracle.solve_linear_fraction("x", []), "INVALID_MATRIX_TYPE", "bad mat")
+        _expect_err(lambda: oracle.solve_linear_fraction([[Fraction(1, 1)]], "x"), "INVALID_MATRIX_TYPE", "bad rhs")
+        _expect_err(lambda: oracle.solve_linear_fraction([], []), "INVALID_MATRIX_DIM", "empty mat")
+        _expect_err(lambda: oracle.solve_linear_fraction([[Fraction(1, 1)]], [Fraction(1, 1), Fraction(2, 1)]), "INVALID_MATRIX_DIM", "dim mismatch")
+        _expect_err(lambda: oracle.solve_linear_fraction([[Fraction(1, 1), Fraction(2, 1)]], [Fraction(1, 1)]), "INVALID_MATRIX_ROW", "non-square")
+        _expect_err(lambda: oracle.solve_linear_fraction([(Fraction(1, 1),)], [Fraction(1, 1)]), "INVALID_MATRIX_ROW", "tuple row")
+        _expect_err(
+            lambda: oracle.solve_linear_fraction([[Fraction(1, 1), Fraction(2, 1)], [Fraction(2, 1), Fraction(4, 1)]], [Fraction(1, 1), Fraction(2, 1)]),
+            "SINGULAR_MATRIX",
+            "singular",
+        )
+        _check(oracle.det_fraction([[Fraction(0, 1), Fraction(1, 1)], [Fraction(1, 1), Fraction(0, 1)]]) == Fraction(-1, 1), "det swap")
+        _check(oracle.det_fraction([[Fraction(1, 1), Fraction(2, 1)], [Fraction(2, 1), Fraction(4, 1)]]) == Fraction(0, 1), "det singular")
+        _expect_err(lambda: oracle.det_fraction("x"), "INVALID_MATRIX_TYPE", "det bad type")
+        _expect_err(lambda: oracle.det_fraction([]), "INVALID_MATRIX_DIM", "det empty")
+        _expect_err(lambda: oracle.det_fraction([(Fraction(1, 1),)]), "INVALID_MATRIX_ROW", "det tuple row")
+        _expect_err(lambda: oracle.det_fraction([[Fraction(1, 1), Fraction(2, 1)]]), "INVALID_MATRIX_ROW", "det rect")
+
+        # Pillar 1 guards: HNF, ring span, corrupted Shannon cert, broken CI, ring mismatch, Mobius/CR
+        _check(oracle.row_hnf_exact([[-6, -2], [4, 2], [1, 3]], 2) == [[1, 1], [0, 2]], "HNF exact")
+        _expect_err(lambda: oracle.row_hnf_exact("bad", 2), "INVALID_ROWS_TYPE", "hnf rows type")
+        _expect_err(lambda: oracle.row_hnf_exact([(1, 2)], 2), "INVALID_ROW_LEN", "hnf tuple row")
+        _expect_err(lambda: oracle.row_hnf_exact([[1]], 2), "INVALID_ROW_LEN", "hnf wrong len")
+        _expect_err(lambda: oracle.in_ring_span([[1, 0]], [1, 0], 2, "R"), "INVALID_RING", "bad ring")
+        _expect_err(lambda: oracle.in_ring_span([[1, 0]], [1, 0], 2, 123), "INVALID_RING", "int ring")
+        _expect_err(lambda: oracle.in_ring_span([[1, 0]], [1, 0], 2, _StrSub("Z")), "INVALID_RING", "strsub ring")
+        _expect_err(lambda: oracle.in_ring_span([[1, 0]], (1, 0), 2, "Z"), "INVALID_TARGET_VEC", "tuple target")
+        _expect_err(lambda: oracle.in_ring_span([[1, 0]], [1], 2, "Z"), "INVALID_TARGET_VEC", "short target")
+
+        atoms_74, diff_74, copies_74, eq_74, z0_74, rhs_74, duals_74 = oracle._build_katz_tao_7_4_spec()
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate([], [], [], [], 1, [], [], "R"),
+            "INVALID_RING",
+            "verify_shannon bad ring before atoms",
+        )
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate([], [], [], [], 1, [], [], _StrSub("Z")),
+            "INVALID_RING",
+            "verify_shannon strsub ring before atoms",
+        )
+        zero_mult_cert = oracle.verify_shannon_certificate(
+            [("X", (1, 0)), ("Y", (0, 1)), ("D", (1, -1))],
+            [],
+            [],
+            [],
+            1 << 2,
+            [(1 << 0, Fraction(1, 1)), (1 << 1, Fraction(1, 1)), (1 << 2, Fraction(0, 1))],
+            [
+                ("submod", Fraction(1, 1), (0, 0, 1)),
+                ("submod", Fraction(0, 1), (0, 0, 1)),
+                ("mono", Fraction(1, 1), (1 << 2, 0)),
+                ("mono", Fraction(0, 1), (0, 0)),
+            ],
+            ring="Z",
+        )
+        _check(zero_mult_cert["exponent"] == "2" and zero_mult_cert["residual_count"] == 0, "zero-mult boundary cert")
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(atoms_74, diff_74, copies_74, eq_74, z0_74, rhs_74, duals_74, "Z"),
+            "RING_CLOSURE_MISMATCH",
+            "7/4 over Z must fail",
+        )
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate([], [], [], [], 1, [], [], "Z"),
+            "INVALID_ATOMS",
+            "empty atoms",
+        )
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate("x", [], [], [], 1, [], [], "Z"),
+            "INVALID_ATOMS",
+            "non-list atoms",
+        )
+        bad_rhs = [(1 << 0, Fraction(-1, 2))] + rhs_74[1:]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(atoms_74, diff_74, copies_74, eq_74, z0_74, bad_rhs, duals_74, "Z[1/2]"),
+            "NEGATIVE_RHS_COEFF",
+            "negative rhs",
+        )
+        bad_sub = list(duals_74)
+        bad_sub[2] = ("submod", Fraction(-1, 4), bad_sub[2][2])
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(atoms_74, diff_74, copies_74, eq_74, z0_74, rhs_74, bad_sub, "Z[1/2]"),
+            "NEGATIVE_SHANNON_MULTIPLIER",
+            "negative submod",
+        )
+        bad_mono = [("mono", Fraction(-1, 1), (0, 0))]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(atoms_74, diff_74, copies_74, eq_74, z0_74, rhs_74, bad_mono, "Z[1/2]"),
+            "NEGATIVE_SHANNON_MULTIPLIER",
+            "negative mono",
+        )
+        bad_kind = [("bogus", Fraction(1, 1), 0)]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(atoms_74, diff_74, copies_74, eq_74, z0_74, rhs_74, bad_kind, "Z[1/2]"),
+            "INVALID_DUAL_KIND",
+            "invalid dual kind",
+        )
+        bad_mult = list(duals_74)
+        bad_mult[2] = ("submod", Fraction(1, 2), bad_mult[2][2])
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(atoms_74, diff_74, copies_74, eq_74, z0_74, rhs_74, bad_mult, "Z[1/2]"),
+            "NONZERO_CERT_RESIDUAL",
+            "corrupted multiplier",
+        )
+        bad_ci_o = [(z0_74, z0_74, 1 << 4, oracle._bmask([0, 4]))]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(atoms_74, diff_74, bad_ci_o, [], z0_74, rhs_74, [], "Z[1/2]"),
+            "BROKEN_COPY_IDENTITY",
+            "G not in cl(O)",
+        )
+        bad_ci_up = [(z0_74, z0_74, 1 << 1, oracle._bmask([0, 4]))]
+        _expect_err(
+            lambda: oracle.verify_shannon_certificate(atoms_74, diff_74, bad_ci_up, [], z0_74, rhs_74, [], "Z[1/2]"),
+            "BROKEN_COPY_IDENTITY",
+            "G not in cl(U')",
+        )
+        _expect_err(lambda: oracle._proj_apply_mobius((1, 2, 2, 4), (0, 1)), "SINGULAR_MOBIUS", "singular Mobius")
+        _expect_err(lambda: oracle.projective_cross_ratio((0, 1), (1, 1), (1, 0), (0, 1)), "DEGENERATE_CROSS_RATIO", "degenerate CR")
+
+        # Pillar 2, 3, 4, 5 helper guards
+        _expect_err(lambda: oracle.von_mangoldt_hit_prob(6, [2, 3], {2: Fraction(1, 1), 3: Fraction(1, 1)}), "INVALID_TARGET_SET", "list target_set")
+        _expect_err(lambda: oracle.von_mangoldt_hit_prob(6, {2}, {}), "INVALID_L_WEIGHTS", "empty weights")
+        _expect_err(lambda: oracle.von_mangoldt_hit_prob(6, {2}, "bad"), "INVALID_L_WEIGHTS", "str weights")
+        _expect_err(lambda: oracle.von_mangoldt_hit_prob(6, {2}, {4: Fraction(1, 1)}), "NON_PRIME_WEIGHT_KEY", "composite key 4")
+        _expect_err(lambda: oracle.von_mangoldt_hit_prob(6, {2}, {2: Fraction(0, 1)}), "NONPOSITIVE_WEIGHT", "zero weight")
+        _expect_err(lambda: oracle.von_mangoldt_hit_prob(6, {2}, {2: Fraction(1, 1)}), "MISSING_PRIME_WEIGHT", "missing prime 3")
+        _expect_err(lambda: oracle.is_primitive_antichain([]), "INVALID_ANTICHAIN", "empty antichain")
+        _expect_err(lambda: oracle.is_primitive_antichain((6, 10)), "INVALID_ANTICHAIN", "tuple antichain")
+        _check(oracle.is_primitive_antichain([6, 6]) is False and oracle.is_primitive_antichain([6, 12]) is False, "non-primitive")
+        _check(oracle.is_primitive_antichain([6, 10, 15]) is True, "primitive")
+
+        _expect_err(lambda: oracle.gilbreath_left_diagonal([2]), "INVALID_SEQ", "len 1 seq")
+        _expect_err(lambda: oracle.gilbreath_left_diagonal((2, 3)), "INVALID_SEQ", "tuple seq")
+        _expect_err(lambda: oracle.construct_singer_sidon(6), "INVALID_SINGER_ORDER", "composite non-prime-power 6")
+        _check(oracle.satisfies_cot_diameter_bound(3, 20) is True, "gap <= 0 large diam")
+        _check(oracle.satisfies_cot_diameter_bound(3, 5) is True and oracle.satisfies_cot_diameter_bound(10, 10) is False, "COT gap > 0")
+        _expect_err(lambda: oracle.wht_f2_4([1] * 8), "INVALID_WHT_LEN", "short wht")
+        _expect_err(lambda: oracle.wht_f2_4(tuple([1] * 16)), "INVALID_WHT_LEN", "tuple wht")
+
+        _expect_err(lambda: oracle.dyadic_ns_bilinear([Fraction(1, 1)], Fraction(2, 1)), "INVALID_SHELLS", "len 1 shells")
+        _expect_err(lambda: oracle.dyadic_ns_bilinear((Fraction(1, 1), Fraction(1, 1)), Fraction(2, 1)), "INVALID_SHELLS", "tuple shells")
+        _expect_err(lambda: oracle.dyadic_ns_bilinear([Fraction(1, 1), Fraction(1, 1)], Fraction(1, 1)), "INVALID_LAMBDA", "lam == 1")
+        _expect_err(lambda: oracle.verify_dptz_rational_matrix((1,), (1,)), "INVALID_DPTZ_INPUT", "n=1 dptz")
+        _expect_err(lambda: oracle.verify_dptz_rational_matrix((1, 2), (1, 2, 3)), "INVALID_DPTZ_INPUT", "len mismatch dptz")
+        _expect_err(lambda: oracle.verify_dptz_rational_matrix((1, 2), (3, 3)), "REPEATED_EIGENVALUES", "repeated eigs")
+        _expect_err(lambda: oracle.verify_dptz_rational_matrix((True, 2), (1, 2)), "INVALID_INT_TYPE", "bool u_vec")
+        _expect_err(lambda: oracle.verify_dptz_rational_matrix((1, 2), (1, False)), "INVALID_INT_TYPE", "bool eig")
+        _expect_err(lambda: oracle.verify_dptz_rational_matrix((0, 0), (1, 2)), "ZERO_HOUSEHOLDER_VEC", "zero u")
+        _expect_err(lambda: oracle.verify_magma_laws([]), "INVALID_CAYLEY", "empty cayley")
+        _expect_err(lambda: oracle.verify_magma_laws("x"), "INVALID_CAYLEY", "str cayley")
+        _expect_err(lambda: oracle.verify_magma_laws([[0, 1]]), "INVALID_CAYLEY_ROW", "rect cayley")
+        _expect_err(lambda: oracle.verify_magma_laws([(0,)]), "INVALID_CAYLEY_ROW", "tuple cayley row")
+
+    def test_03_zone_b_hardening_symlinks_pwd_cwd_surrogates_and_cli(self) -> None:
+        cert = json.loads(CERT_PATH.read_text(encoding="utf-8"))
+        cert_bytes = CERT_PATH.read_bytes()
+
+        # Hex64 + verify_certificate_dict + secondary algebraic crosscheck guards
+        _expect_err(lambda: audit.require_hex64_lower_ascii("a" * 63, "h"), "INVALID_HEX64", "len 63")
+        _expect_err(lambda: audit.require_hex64_lower_ascii("A" * 64, "h"), "INVALID_HEX64", "uppercase hex")
+        _expect_err(lambda: audit.require_hex64_lower_ascii(123, "h"), "INVALID_HEX64", "int hex")
+        _expect_err(lambda: audit.verify_certificate_dict([]), "INVALID_CERT_TYPE", "list cert")
+        bad_k = copy.deepcopy(cert)
+        bad_k["extra"] = 1
+        _expect_err(lambda: audit.verify_certificate_dict(bad_k, expected=cert), "INVALID_CERT_KEYS", "extra key")
+        bad_psha = copy.deepcopy(cert)
+        bad_psha["payload_sha256"] = "0" * 64
+        _expect_err(lambda: audit.verify_certificate_dict(bad_psha, expected=cert), "PAYLOAD_SHA_MISMATCH", "bad psha")
+        bad_csha = copy.deepcopy(cert)
+        bad_csha["certificate_sha256"] = "0" * 64
+        _expect_err(lambda: audit.verify_certificate_dict(bad_csha, expected=cert), "CERTIFICATE_SHA_MISMATCH", "bad csha")
+        bad_pl = copy.deepcopy(cert)
+        bad_pl["payload"]["novelty_class"] = "N9"
+        _expect_err(lambda: audit.verify_certificate_dict(bad_pl, expected=cert), "CERTIFICATE_MISMATCH", "bad payload")
+        bad_xchk = copy.deepcopy(cert["payload"])
+        bad_xchk["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"]["exponent"] = "2"
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk), "ALGEBRAIC_CROSSCHECK_FAILED", "bad crosscheck")
+
+        # Strict JSON tree & parser guards
+        _check(audit.parse_strict_json_text("[1,true,null]", "arr", require_object=False) == [1, True, None], "arr parse")
+        _check(
+            audit.parse_strict_json_text('{"n":' + str((1 << oracle.MAX_JSON_INT_BITS) - 1) + "}", "maxb")["n"] > 0,
+            "exact 4000-bit int",
+        )
+        _check(
+            audit.parse_strict_json_text('{"n":-' + str((1 << oracle.MAX_JSON_INT_BITS) - 1) + "}", "negd")["n"] < 0,
+            "exact negative max-digit/max-bit int",
+        )
+        _expect_err(lambda: audit.parse_strict_json_text(123, "x"), "INVALID_JSON_TEXT", "non-str")
+        _expect_err(lambda: audit.parse_strict_json_text("{}", "x", require_object=1), "INVALID_BOOL_TYPE", "non-bool")
+        _expect_err(lambda: audit.parse_strict_json_text("\ufeff{}", "x"), "BOM_FORBIDDEN", "BOM text")
+        _expect_err(lambda: audit.parse_strict_json_text("{\x00}", "x"), "NUL_BYTE_FORBIDDEN", "NUL text")
+        _expect_err(lambda: audit.parse_strict_json_text('{"a":"\ud800"}', "x"), "INVALID_UTF8_SURROGATE", "raw surrogate")
+        _expect_err(lambda: audit.parse_strict_json_text('{"a":"\\ud800"}', "x"), "INVALID_UTF8_SURROGATE", "escaped surrogate")
+        _expect_err(lambda: audit.parse_strict_json_text('{"a":"x\\u0000y"}', "x"), "NUL_BYTE_FORBIDDEN", "escaped NUL")
+        _expect_err(lambda: audit.parse_strict_json_text('{"a":1,"a":2}', "x"), "DUPLICATE_JSON_KEY", "dup key")
+        _expect_err(lambda: audit.parse_strict_json_text('{"a":NaN}', "x"), "NONFINITE_JSON", "NaN")
+        _expect_err(lambda: audit.parse_strict_json_text('{"a":1.5}', "x"), "FLOAT_FORBIDDEN", "float")
+        _expect_err(lambda: audit.parse_strict_json_text('{"n":' + "9" * (audit.MAX_JSON_INT_DIGITS + 1) + "}", "x"), "INT_DIGIT_LIMIT", "digit cap")
+        _expect_err(lambda: audit.parse_strict_json_text('{"n":' + "9" * audit.MAX_JSON_INT_DIGITS + "}", "x"), "INT_BIT_LIMIT", "1205-digit > 4000-bit")
+        _check(audit._parse_bounded_int("0") == 0 and audit._parse_bounded_int("-5") == -5 and audit._parse_bounded_int("9") == 9, "single-digit ASCII ints")
+        for bad_tok in (12, _StrSub("5"), "", "-", "١٢", "-١٢", "²", "+12", "1_2"):
+            _expect_err(lambda t=bad_tok: audit._parse_bounded_int(t), "INVALID_JSON_INT", f"bad int token {bad_tok!r}")
+        _expect_err(lambda: audit.parse_strict_json_text("[1]", "x", require_object=True), "JSON_ROOT_NOT_OBJECT", "list root")
+        _expect_err(lambda: audit.parse_strict_json_text("{bad", "x"), "INVALID_JSON", "syntax error")
+        _expect_err(lambda: audit._validate_json_tree({1: "x"}, "k"), "INVALID_JSON_KEY", "int key")
+        _expect_err(lambda: audit._validate_json_tree({"n": 1 << oracle.MAX_JSON_INT_BITS}, "b"), "INT_BIT_LIMIT", "4001-bit int")
+        _expect_err(lambda: audit._validate_json_tree({"f": 3 / 2}, "f"), "INVALID_JSON_VALUE", "float in tree")
+
+        ok_d: Any = 1
+        for _ in range(audit.MAX_JSON_DEPTH - 1):
+            ok_d = [ok_d]
+        _check(type(audit.parse_strict_json_text(json.dumps({"x": ok_d}), "d64")) is dict, "depth 64 failed")
+        _expect_err(lambda: audit.parse_strict_json_text(json.dumps({"x": [ok_d]}), "d65"), "MAX_DEPTH_EXCEEDED", "depth 65")
+
+        # /proc/kallsyms st_size==0 capped read + /dev/null write guard
+        proc_kallsyms = Path("/proc/kallsyms")
+        if proc_kallsyms.exists():
+            _expect_err(lambda: audit.read_regular_bytes_capped(proc_kallsyms, "kallsyms", max_bytes=16), "FILE_TOO_LARGE", "kallsyms cap")
+        dev_null = Path("/dev/null")
+        if dev_null.exists():
+            _expect_err(lambda: audit.write_regular_bytes_safe(dev_null, b"{}\n", "devnull"), "NOT_A_REGULAR_FILE", "devnull write")
+
+        with tempfile.TemporaryDirectory(prefix="s29_zb_") as td:
+            root = Path(td)
+            cfile = root / "c.json"
+            audit.write_regular_bytes_safe(cfile, cert_bytes, "c")
+            audit.write_regular_bytes_safe(cfile, b"{}\n", "c_short")
+            _check(cfile.read_bytes() == b"{}\n", "atomic replace shorter failed")
+            audit.write_regular_bytes_safe(cfile, cert_bytes, "c_restore")
+            nested = root / "nested_a" / "sub_b" / "w.json"
+            audit.write_regular_bytes_safe(nested, cert_bytes, "nested")
+            _check(nested.read_bytes() == cert_bytes, "nested dir_fd create failed")
+            _check(audit.read_regular_bytes_capped(cfile, "c", max_bytes=len(cert_bytes)) == cert_bytes, "exact max_bytes")
+            _expect_err(lambda: audit.read_regular_bytes_capped(cfile, "c", max_bytes=len(cert_bytes) - 1), "FILE_TOO_LARGE", "max_bytes-1")
+
+            hlink = root / "hlink.json"
+            os.link(cfile, hlink)
+            try:
+                _expect_err(lambda: audit.write_regular_bytes_safe(hlink, b"tamper", "hlink"), "HARDLINK_FORBIDDEN", "hardlink write")
+                _check(cfile.read_bytes() == cert_bytes, "hardlink refusal altered target")
+            finally:
+                hlink.unlink()
+
+            _expect_err(lambda: audit.read_regular_bytes_capped(_EvilPath(cfile), "evil"), "INVALID_PATH_TYPE", "EvilPath")
+            _expect_err(lambda: audit.read_regular_bytes_capped(str(cfile), "str"), "INVALID_PATH_TYPE", "str path")
+            _expect_err(lambda: audit.read_regular_bytes_capped(Path("a\x00b.json"), "nul"), "NUL_BYTE_FORBIDDEN", "NUL path")
+            _expect_err(lambda: audit.read_regular_bytes_capped(Path("bad_\ud800.json"), "surr"), "INVALID_UTF8_SURROGATE", "surrogate read")
+            _expect_err(lambda: audit.write_regular_bytes_safe(Path("bad_\ud800.json"), cert_bytes, "surr"), "INVALID_UTF8_SURROGATE", "surrogate write")
+            _expect_err(lambda: audit.read_regular_bytes_capped(Path("/"), "root"), "NOT_A_REGULAR_FILE", "root path")
+            _expect_err(lambda: audit.read_regular_bytes_capped(root / "sub" / "..", "dotdot"), "NOT_A_REGULAR_FILE", "dotdot leaf")
+            _expect_err(lambda: audit.read_regular_bytes_capped(root / "no_dir" / "x.json", "nodir"), "FILE_READ_ERROR", "missing dir")
+            _check(not (root / "no_dir").exists(), "read must not create dir")
+            _expect_err(lambda: audit.read_regular_bytes_capped(cfile / "child.json", "nondir"), "FILE_READ_ERROR", "non-dir ancestor")
+            _expect_err(lambda: audit.read_regular_bytes_capped(root / "missing.json", "missing"), "FILE_READ_ERROR", "missing file")
+
+            adir = root / "adir"
+            adir.mkdir()
+            _expect_err(lambda: audit.read_regular_bytes_capped(adir, "adir"), "NOT_A_REGULAR_FILE", "dir read")
+            _expect_err(lambda: audit.write_regular_bytes_safe(adir, cert_bytes, "adir"), "NOT_A_REGULAR_FILE", "dir write")
+            if hasattr(os, "mkfifo"):
+                fifo = root / "pipe.json"
+                os.mkfifo(fifo)
+                _expect_err(lambda: audit.read_regular_bytes_capped(fifo, "fifo"), "NOT_A_REGULAR_FILE", "FIFO read")
+                _expect_err(lambda: audit.write_regular_bytes_safe(fifo, cert_bytes, "fifo"), "NOT_A_REGULAR_FILE", "FIFO write")
+
+            no_perm = root / "noperm.json"
+            no_perm.write_bytes(cert_bytes)
+            os.chmod(no_perm, 0o000)
+            try:
+                if os.geteuid() != 0:
+                    _expect_err(lambda: audit.read_regular_bytes_capped(no_perm, "noperm"), "FILE_READ_ERROR", "chmod 000")
+            finally:
+                os.chmod(no_perm, 0o600)
+
+            ro_dir = root / "ro_dir"
+            ro_dir.mkdir()
+            os.chmod(ro_dir, 0o500)
+            try:
+                if os.geteuid() != 0:
+                    _expect_err(lambda: audit.write_regular_bytes_safe(ro_dir / "x.json", cert_bytes, "ro"), "FILE_WRITE_ERROR", "ro write")
+                    _expect_err(lambda: audit.write_regular_bytes_safe(ro_dir / "nd" / "x.json", cert_bytes, "ro_mk"), "FILE_WRITE_ERROR", "ro mkdir")
+            finally:
+                os.chmod(ro_dir, 0o700)
+
+            sym = root / "sym.json"
+            os.symlink(cfile, sym)
+            _expect_err(lambda: audit.verify_certificate_file(sym), "SYMLINK_FORBIDDEN", "symlink read")
+            _expect_err(lambda: audit.write_regular_bytes_safe(sym, cert_bytes, "sym_w"), "SYMLINK_FORBIDDEN", "symlink write")
+            real_sub = root / "real_sub" / "nested"
+            real_sub.mkdir(parents=True)
+            (real_sub / "c.json").write_bytes(cert_bytes)
+            sym_dir = root / "sym_dir"
+            os.symlink(root / "real_sub", sym_dir)
+            _expect_err(lambda: audit.verify_certificate_file(sym_dir / "nested" / "c.json"), "SYMLINK_FORBIDDEN", "deep symlink")
+            _expect_err(lambda: audit.write_regular_bytes_safe(sym_dir / "nested" / "w.json", cert_bytes, "sym_dir_w"), "SYMLINK_FORBIDDEN", "write under symlink dir")
+            _expect_err(lambda: audit.verify_certificate_file(sym_dir / ".." / "real_sub" / "nested" / "c.json"), "SYMLINK_FORBIDDEN", "dotdot symlink")
+
+            bom_f = root / "bom.json"
+            bom_f.write_bytes(b"\xef\xbb\xbf" + cert_bytes)
+            _expect_err(lambda: audit.verify_certificate_file(bom_f), "BOM_FORBIDDEN", "BOM file")
+            bad_u8 = root / "bad_u8.json"
+            bad_u8.write_bytes(b"\xff\xfe")
+            _expect_err(lambda: audit.verify_certificate_file(bad_u8), "INVALID_UTF8", "bad utf8")
+            crlf_f = root / "crlf.json"
+            crlf_f.write_bytes(cert_bytes.replace(b"\n", b"\r\n"))
+            _expect_err(lambda: audit.verify_certificate_file(crlf_f), "CRLF_FORBIDDEN", "CRLF")
+            pretty_f = root / "pretty.json"
+            pretty_f.write_text(json.dumps(cert, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            _expect_err(lambda: audit.verify_certificate_file(pretty_f), "CERTIFICATE_BYTE_MISMATCH", "pretty JSON")
+
+            orig_cwd = os.getcwd()
+            orig_pwd = os.environ.get("PWD")
+            try:
+                os.chdir(real_sub)
+                os.symlink(real_sub, real_sub / "local_sym")
+                os.environ["PWD"] = str(sym_dir / "nested")
+                _expect_err(lambda: audit.verify_certificate_file(Path("c.json")), "SYMLINK_ANCESTOR_FORBIDDEN", "symlink PWD")
+                os.environ["PWD"] = "/tmp/bad_\udcff_pwd"
+                _expect_err(lambda: audit.read_regular_bytes_capped(Path("c.json"), "spwd"), "INVALID_UTF8_SURROGATE", "surrogate PWD")
+                os.environ["PWD"] = "rel/local_sym"
+                _check(audit.read_regular_bytes_capped(Path(".") / "c.json", "relpwd") == cert_bytes, "relative PWD")
+                os.environ["PWD"] = str(real_sub)
+                _check(audit.read_regular_bytes_capped(Path("c.json"), "realpwd") == cert_bytes, "real PWD")
+                os.environ.pop("PWD", None)
+                _check(audit.read_regular_bytes_capped(Path("c.json"), "nopwd") == cert_bytes, "unset PWD")
+
+                out_path = root / "written.json"
+                _check(audit.main(["--write", str(out_path)]) == 0 and out_path.read_bytes() == cert_bytes, "CLI --write")
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc_c = audit.main(["--check", str(out_path)])
+                _check(rc_c == 0 and json.loads(buf.getvalue())["valid"] is True, "CLI --check")
+
+                for bad_argv, exp_code in (
+                    (("--standalone", "--json"), "INVALID_ARGV"),
+                    ("--check", "INVALID_ARGV"),
+                    ([123], "INVALID_ARGV"),
+                    ([_StrSub("--check"), str(out_path)], "INVALID_ARGV"),
+                    (["--standalone\x00", "--json"], "NUL_BYTE_FORBIDDEN"),
+                    (["--check", "\ud800"], "INVALID_UTF8_SURROGATE"),
+                    (["--write", ""], "INVALID_PATH_ARG"),
+                    (["--check", ""], "INVALID_PATH_ARG"),
+                    (["--write", "--json"], "INVALID_PATH_ARG"),
+                    (["--check", "--json"], "INVALID_PATH_ARG"),
+                    (["--check", "--help"], "INVALID_PATH_ARG"),
+                    (["--write", "-"], "INVALID_PATH_ARG"),
+                    (["--write=--json"], "INVALID_CLI_ARGS"),
+                    (["--check=--json"], "INVALID_CLI_ARGS"),
+                    (["--write"], "INVALID_CLI_ARGS"),
+                    (["--check"], "INVALID_CLI_ARGS"),
+                    (["--unknown", "x"], "INVALID_CLI_ARGS"),
+                ):
+                    ebuf = io.StringIO()
+                    with redirect_stderr(ebuf):
+                        rc_b = audit.main(bad_argv)
+                    _check(rc_b == 2 and exp_code in ebuf.getvalue(), f"bad argv {bad_argv!r}: rc={rc_b} err={ebuf.getvalue()!r}")
+                _check(not (real_sub / "--json").exists(), "--write --json created ./--json")
+
+                gone = root / "gone_cwd"
+                gone.mkdir()
+                os.chdir(gone)
+                os.rmdir(gone)
+                _expect_err(lambda: audit.read_regular_bytes_capped(Path("r.json"), "r"), "CWD_UNAVAILABLE", "deleted CWD read")
+                _expect_err(lambda: audit.write_regular_bytes_safe(Path("w.json"), cert_bytes, "w"), "CWD_UNAVAILABLE", "deleted CWD write")
+                for g_argv in (["--check", "r.json"], ["--write", "w.json"]):
+                    gbuf = io.StringIO()
+                    with redirect_stderr(gbuf):
+                        rc_g = audit.main(g_argv)
+                    _check(rc_g == 2 and "CWD_UNAVAILABLE" in gbuf.getvalue(), f"deleted CWD CLI {g_argv}")
+            finally:
+                os.chdir(orig_cwd)
+                if orig_pwd is None:
+                    os.environ.pop("PWD", None)
+                else:
+                    os.environ["PWD"] = orig_pwd
+
+            p_def = subprocess.run([sys.executable, "-I", "-O", "-B", str(ROOT / "tao_exact_operators_audit.py")], capture_output=True, timeout=60)
+            _check(p_def.returncode == 0 and p_def.stdout == cert_bytes, "subprocess zero-arg mismatch")
+            p_std = subprocess.run([sys.executable, "-I", "-O", "-B", str(ROOT / "tao_exact_operators_audit.py"), "--standalone", "--json"], capture_output=True, timeout=60)
+            _check(p_std.returncode == 0 and p_std.stdout == cert_bytes, "subprocess --standalone mismatch")
+            p_pwd = subprocess.run(
+                [sys.executable, "-I", "-O", "-B", str(ROOT / "tao_exact_operators_audit.py"), "--check", "c.json"],
+                cwd=str(real_sub),
+                env={**os.environ, "PWD": str(sym_dir / "nested")},
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            _check(p_pwd.returncode == 2 and "SYMLINK_ANCESTOR_FORBIDDEN" in p_pwd.stderr, f"subprocess symlink PWD: {p_pwd.stderr!r}")
+
+    def test_04_live_renameat2_and_hardlink_race_stress(self) -> None:
+        libc = ctypes.CDLL(None, use_errno=True)
+        renameat2 = libc.renameat2
+        renameat2.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        renameat2.restype = ctypes.c_int
+
+        with tempfile.TemporaryDirectory(prefix="s29_race_") as td:
+            root = Path(td)
+            secret = root / "secret.txt"
+            secret_bytes = b"DO_NOT_LEAK_OR_CLOBBER\n"
+            secret.write_bytes(secret_bytes)
+
+            real_dir = root / "real_dir"
+            real_dir.mkdir()
+            target_a = real_dir / "target.json"
+            target_a.write_bytes(b'{"ok":1}\n')
+            sym_leaf = root / "sym_leaf.json"
+            os.symlink(secret, sym_leaf)
+            swap_dir = root / "swap_dir"
+            os.symlink(root, swap_dir)
+
+            stop_ev = threading.Event()
+            p1_b = os.fsencode(target_a)
+            p2_b = os.fsencode(sym_leaf)
+            d1_b = os.fsencode(real_dir)
+            d2_b = os.fsencode(swap_dir)
+
+            def _flipper() -> None:
+                while not stop_ev.is_set():
+                    renameat2(_AT_FDCWD, p1_b, _AT_FDCWD, p2_b, _RENAME_EXCHANGE)
+                    renameat2(_AT_FDCWD, d1_b, _AT_FDCWD, d2_b, _RENAME_EXCHANGE)
+
+            t = threading.Thread(target=_flipper, daemon=True)
+            t.start()
+            leaks = 0
+            clobbers = 0
+            try:
+                for _ in range(520):
+                    try:
+                        got = audit.read_regular_bytes_capped(real_dir / "target.json", "race_r")
+                        if b"DO_NOT_LEAK" in got:
+                            leaks += 1
+                    except oracle.TaoOperatorsError:
+                        pass
+                    try:
+                        audit.write_regular_bytes_safe(real_dir / "target.json", b'{"ok":2}\n', "race_w")
+                    except oracle.TaoOperatorsError:
+                        pass
+                    if secret.read_bytes() != secret_bytes:
+                        clobbers += 1
+            finally:
+                stop_ev.set()
+                t.join(timeout=5)
+            _check(leaks == 0 and clobbers == 0, f"renameat2 race failed: leaks={leaks}, clobbers={clobbers}")
+
+            hl_dir = root / "hl_dir"
+            hl_dir.mkdir()
+            hl_target = hl_dir / "cert.json"
+            hl_alias = hl_dir / "alias.json"
+            hl_target.write_bytes(b'{"orig":true}\n')
+
+            stop_hl = threading.Event()
+
+            def _linker() -> None:
+                while not stop_hl.is_set():
+                    try:
+                        os.link(hl_target, hl_alias)
+                    except OSError:
+                        pass
+                    try:
+                        os.unlink(hl_alias)
+                    except OSError:
+                        pass
+
+            t_hl = threading.Thread(target=_linker, daemon=True)
+            t_hl.start()
+            hl_clobbers = 0
+            try:
+                for i in range(420):
+                    try:
+                        audit.write_regular_bytes_safe(hl_target, f'{{"iter":{i}}}\n'.encode("ascii"), "hl_w")
+                    except oracle.TaoOperatorsError:
+                        pass
+                    try:
+                        if not hl_alias.read_bytes().endswith(b"}\n"):
+                            hl_clobbers += 1
+                    except OSError:
+                        pass
+            finally:
+                stop_hl.set()
+                t_hl.join(timeout=5)
+            _check(hl_clobbers == 0, f"hardlink clobbers={hl_clobbers}")
+            leftovers = [p.name for p in hl_dir.iterdir() if ".s29_tmp_" in p.name]
+            _check(len(leftovers) == 0, f"leftover temps: {leftovers}")
+
+
+if __name__ == "__main__":
+    unittest.main()
