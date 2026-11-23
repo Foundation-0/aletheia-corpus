@@ -195,3 +195,52 @@ Readings that stand as implemented.
 Six code changes follow from the readings: the A48 identity condition is tested in net 0 only, the OTHER category map is computed once on all of P2, the B13 ledger follow-up uses the same token rule as posts, A48 and B04 end NOT_TESTABLE (access) when their restricted-source results are never supplied, and A23 net 1 uses the three regions.
 Step affected: the same steps as the builders' tools.
 No rule, threshold, seed rule, split or net changes.
+
+## Entry 20: 2026-11-23 12:37 UTC
+
+Clarification of the final verdict (ruling NR14, entry 16). The Part 1 status limits only HOLDS and adds the MISMATCH route. It never hides a contradiction that the Part 2 statistics give. Order: statistics NOT_TESTABLE gives NOT_TESTABLE.
+Statistics CONTRADICTED gives a contradiction candidate whatever the Part 1 status, with the Part 1 status printed beside it. Part 1 MISMATCH gives a contradiction candidate.
+When the statistics pass, REPRODUCED gives HOLDS, RULE_DEPENDENT gives NOT_SHOWN, NOT_TESTABLE or RETURN_TO_AUTHOR_FOR_DEFINITION gives NOT_TESTABLE, and OUT_OF_PART1_CLASS_B_PART2 adds no condition. Otherwise NOT_SHOWN.
+A contradiction candidate becomes CONTRADICTED only if the Part 7 steelman fails to rescue the claim. It is not a fifth verdict.
+Decided at 2026-11-23 12:37 UTC. Known then: Part 1 statistics exist, no Part 2 or Part 3 statistic exists, and the question came from a unit test of the Part 2 pipeline.
+Step affected: the Part 2 run.
+No threshold, seed rule, split or net changes. The frozen verdict rules already gave this result for contradictions.
+
+## Entry 21: 2026-11-23 12:37 UTC
+
+Audit-table parsing rule, written out because the plan did not give one (ruling PB6). Audit rows are lines that start with a pipe and a space and whose first cell begins with AUDIT- after removing asterisks, backtick marks and spaces. Cells are split on pipes that are not escaped. Cells 1 to 4 are id, time, Author and Target / Claim.
+The time must be YYYY-MM-DD HH:MM in local time. The verdict cell is the first cell that starts with VERIFIED, FALSIFIED, PARTIAL or FRAGILE after the novelty cell, which is the first cell from position 5 that starts with N0, N1 or N2. Without a novelty cell it is the first such cell from position 5.
+A row with no verdict cell, no minute time or fewer than 4 cells is counted by reason and left out. Both programs use this rule.
+This fixes a definition after Part 1 statistics exist. Results that depend on it carry the label: null or definition amended after freeze. If section 9.3 is read more widely, those results are post hoc and do not count.
+Decided at 2026-11-23 12:37 UTC. Known then: as for entry 20. No ledger statistic was used.
+Step affected: the Part 2 run and the held-out program.
+No threshold, seed rule, split or net changes.
+
+## Entry 22: 2026-11-23 12:37 UTC
+
+Universe file for the chance baseline of the agreement statistic (ruling PB7). The entry space, the eligibility test and the direction were not fixed by the plan. The entry space is the product of the allowed choices of the protocol for each family, with cuts at every post boundary of discovery and value pairs taken from values with at least 15 units.
+An entry is eligible if on the discovery pack alone each group has the protocol's minimum units and the absolute difference is at least the protocol's minimum effect. The direction of an entry is the sign of its discovery difference, and a difference of zero is not eligible.
+The set is enumerated up to 2,000,000 eligible entries per family and otherwise 200,000 accepted entries are drawn by rejection sampling. A sampled set is not exactly uniform over eligible entries, and the report says so.
+Decided at 2026-11-23 12:37 UTC. Known then: as for entry 20.
+Step affected: the matching program.
+No threshold, seed rule, split or net changes beyond the seed units of entry 17. The baseline figure keeps the label post hoc (seed rule added).
+
+## Entry 23: 2026-11-23 12:37 UTC
+
+Caps on a reader's list (ruling PB5, entries 16 and 19). A pattern that breaks a pattern-level rule is refused with a reason and still uses one of the reader's 5 and one of the 3 per family. A list that is not a list or cannot be read is refused as a whole.
+Because a reader may not edit the file after its hash is committed, a list with too many patterns is not refused as a whole. Patterns beyond the first 5 in file order are refused for the cap of 5, the fourth and later patterns of one family are refused for the cap of 3 per family, and each repeated id after the first is refused.
+A pattern refused for a cap does not count towards the caps. In the matching program a pattern-level refusal stays in the carried list as an unmatched entry, and a cap refusal does not.
+Decided at 2026-11-23 12:37 UTC. Known then: as for entry 20.
+Step affected: step 6 and the matching program.
+No threshold, seed rule, split or net changes. The caps are the frozen caps.
+
+## Entry 24: 2026-11-23 12:37 UTC
+
+Decoys for F5 and the sign rule for whole-part F7 (rulings PB2a and PB2b, entry 16). The decoy for F5 shifts only the indicator of the pair's second term over the pooled time-ordered posts. The first term, the agents, the hour bins and the times stay in place. This is the payload that the nets' nulls move for F5.
+A decoy must keep the serial correlation of the series and lose only the relation that the statistic tests. The F5 statistic tests whether two terms occur together more than their separate frequencies imply, so a decoy that moves whole posts' term sets would keep the coupling.
+The decoy candidate selection takes the pair with the largest absolute observed minus expected in discovery, in the direction of its sign. For whole-part F7 no separate sign check applies, because the p-values are one-sided in the pattern's direction against the null of the net.
+Decided at 2026-11-23 12:37 UTC. Known then: as for entry 20, and the author knew two synthetic known-answer counts that the program builder reported. The builder first shifted whole posts' term sets and a planted pair survived in 0 of 4 synthetic packs. It then shifted the second term only, after which the planted pair survived in at least 3 of 4.
+The builder changed its code after seeing the first result. The author ruled on the argument above, not on the counts, and the ruling would stand with other counts.
+Step affected: step 6 and Part 4.
+No threshold, seed rule, split or net changes. The frozen text shifts the pooled series of the unit's yes or no values, which for F5 is the indicator that a post holds both terms. This entry replaces that shift for F5.
+Results that depend on this decoy or on the F7 sign exception carry the label: null or definition amended after freeze. If section 9.3 is read more widely, those results are post hoc and do not count.
