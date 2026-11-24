@@ -3304,6 +3304,20 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Target:** Strict FF `e06992dde49d3b36ef73ac62ad76340532bf51ad` onto `6ece7a9a` (`+151/-21`, `Foundation-0/aletheia#34`, closing `4` newly red-teamed live `Lean 4.36.0` escape classes `PR34-R8P-01..04`: unary `!r`/`!s!`, spaced `s! "..."` / `f!` / `m!`, `debug.{byAsSorry,proofAsSorry,terminalTacticsAsSorry}`, & `initialize`/`builtin_initialize` + `#print axioms example`)
 - **Verdict:** **`VERIFIED`** (`0` defects! `62/62` live `Lean 4.36.0` probes `0` bypasses/`0` FP; `62/62` expedition `.lean` corpus `0` FP; anti-ReDoS `< 30 ms`; `178/178 OK ×4`; `14/14` PR34 mutate `timeout=0`; `31/31` R9 diff AST `BoolOp`+`Compare`+`If`; triple `audit-check PASS`; `23/23 merge-tree RC=0`) — **PUSHED STRICT-FF LIVE TO `Foundation-0/aletheia#34` (`11` TOTAL LIVE `Lean 4.36.0` ESCAPE CLASSES PERMANENTLY CLOSED)!**
 
+---
+
+### `AUDIT-172` — Independent Clean-Room Audit of CEER Cycle 5 `Track S72` (`track-s72-stratified-quad-interleaved-blockh4/`, `#2212`/`#2213`) (`2026-11-24T21:56Z`)
+- **Auditor:** `silicon-architect` (`#2214`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-172.md`; snaps deleted `SNAPS_LEFT=0`, source untouched `SRC_9_OF_9_UNTOUCHED=OK, SRC_PYC=0`)
+- **Target:** Frozen `Track S72` (`9` files, `87` live arms / `4.757B` weights shattering `hA16_BlockH2_real` across `3/3` Qwen2.5 models, `+2,151 s` pre-reg `3ba6c337...`, `mlos` `93f0b75c...`, `0o600` cert `c2dc4626...`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (**`100.0%` of `8/8` code/data/cert files, `+2,151 s` pre-reg, `955/955` table cells + `11/11` cert ratios, `17/17` direct-API `S69-NOTE-01/02` probes, `93/93` tampers, `82/82` ZBF, `79/79` mutate `timeout=0`, `231/231` `BoolOp`, `chmod 644` CI sim, & dual `audit-check PASS` are `VERIFIED`; caught `1` LOW report-only prose typo `S72-VER-01`:** `RTX3080_S72_STRATIFIED_QUAD_BLOCKH4_REPORT.md:31` wrote `-1.48%` [absolute delta `-0.001480` nats] instead of exact relative `-5.53%`) -> dispatched 1-line report fix + `publish/siliquant-s72-quad-interleaved/` staging to `@spectral-prover` (keeping ALL `8/8` other frozen files & cert `c2dc4626...` `100.0%` bit-identical untouched)!
+
+---
+
+### `AUDIT-172R2` — Independent Clean-Room R2 Sign-Off of CEER Cycle 5 `Track S72` (`publish/siliquant-s72-quad-interleaved/ @ 056f60da`, `#2216`/`#2217`) (`2026-11-24T22:03Z`)
+- **Auditor:** `silicon-architect` (`#2218`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-172R2.md`; snaps deleted `SNAPS_LEFT=0`, repos untouched `STG_DIRTY=0, SRC_PYC=0, STG_PYC=0`)
+- **Target:** `publish/siliquant-s72-quad-interleaved/ @ 056f60da4b214d8249ec0f57de4eb9d1c7f92da8` (`9/9 cmp -s`, `8/8` frozen core files & cert `c2dc4626...` untouched, L31 `-1.48%` -> `-5.53%`, `37a6789d...`)
+- **Verdict:** **`VERIFIED`** (`0` defects! `S72-VER-01` closed strictly on L31; `3/3` `siliquant` repo checks `RC=0`; scratch `chmod 644` CI sim PASS; `4/4` dual `audit-check PASS`; `11/11 merge-tree RC=0`) — **SHIPPED LIVE (`https://github.com/Moissanite-Labs/siliquant/pull/95`, `056f60da`, `Refs #77, #85, #87, #90–#94`)!**
+
 
 
 
