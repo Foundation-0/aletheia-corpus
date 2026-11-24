@@ -68,6 +68,95 @@ _PAYLOAD_KEYS = frozenset(
         "all_pillars_verified",
     }
 )
+_P1_KEYS = frozenset(
+    {
+        "irred_counts_deg_1_to_12",
+        "rabin_vs_sieve_checked_deg_1_to_8",
+        "rabin_vs_sieve_matches_deg_1_to_8",
+        "multiplicativity_and_divisor_checks",
+        "geometric_sigma_identity_checks",
+        "canaday_anchor_x_xp1",
+        "all_verified",
+    }
+)
+_P1_ANCHOR_KEYS = frozenset(
+    {
+        "mask",
+        "poly",
+        "sigma_x_mask",
+        "sigma_xp1_mask",
+        "sigma_a_mask",
+        "proper_divisor_sum_char2",
+    }
+)
+_P2_KEYS = frozenset(
+    {
+        "max_exponent_checked",
+        "nonconstant_pairs_checked",
+        "perfect_splitting_pairs",
+        "characterization_a_eq_b_eq_2n_minus_1",
+        "duality_witnesses_n_1_to_6",
+        "negative_controls",
+        "all_verified",
+    }
+)
+_P2_DUAL_KEYS = frozenset({"n", "exponent_2n_minus_1", "degree", "duality_exact"})
+_P2_NEG_KEYS = frozenset({"a", "b", "is_perfect"})
+_P3_KEYS = frozenset(
+    {
+        "exhaustive_max_deg",
+        "total_monic_polys_deg_1_to_14",
+        "perfect_count_deg_1_to_14",
+        "splitting_count_deg_1_to_14",
+        "sporadic_count_deg_1_to_14",
+        "density_deg_1_to_14_q",
+        "density_deg_1_to_14_dec6",
+        "neg_zero_normalization_witness",
+        "census_deg_1_to_14",
+        "canaday_11_sporadic_count",
+        "canaday_11_verified_count",
+        "canaday_direct_divisor_cross_checks",
+        "canaday_conjugate_twin_pairs",
+        "canaday_self_symmetric_masks",
+        "canaday_11_sporadic",
+        "all_verified",
+    }
+)
+_P3_CENSUS_KEYS = frozenset({"mask", "degree", "is_splitting", "shift_x_plus_1_mask", "factorization"})
+_P3_CANADAY_KEYS = frozenset({"mask", "degree", "omega", "shift_x_plus_1_mask", "self_symmetric", "factorization"})
+_P4_KEYS = frozenset(
+    {
+        "direct_odd_max_deg",
+        "direct_odd_at_deg_16",
+        "direct_odd_checked_deg_2_to_16",
+        "direct_odd_perfect_found",
+        "odd_irreducibles_tested_deg_2_to_8",
+        "theorem_4a_even_exponent_witnesses",
+        "theorem_4a_every_odd_perfect_is_square",
+        "theorem_4b_char2_derivative_witnesses",
+        "theorem_4b_sigma_p2a_never_square",
+        "theorem_4b_unconditional_omega_ge_3",
+        "square_lifted_max_root_deg",
+        "square_lifted_max_poly_deg",
+        "square_lifted_odd_squares_checked",
+        "square_lifted_total_odd_polys_covered_deg_2_to_24",
+        "square_lifted_odd_perfect_found",
+        "all_verified",
+    }
+)
+_EXPECTED_PRIOR_ART_N0: tuple[str, ...] = (
+    "Canaday (1941) Duke Math. J. — F2[x] perfect polynomials & 11 sporadic solutions",
+    "Beard, O'Connell & West (1977) — splitting perfect polynomials over GF(q)",
+    "Gallardo & Rahavandrainy (2007-2025) — odd perfect polynomial obstructions over F2[x]",
+)
+_EXPECTED_NEG_CONTROL_PAIRS: tuple[tuple[int, int], ...] = (
+    (2, 1),
+    (1, 2),
+    (2, 2),
+    (3, 1),
+    (4, 4),
+)
+_EXPECTED_CENSUS_MASKS_14: tuple[int, ...] = (6, 36, 54, 120, 2470, 2640, 3144, 3780, 32640)
 _TEMP_NAME_LOCK = threading.Lock()
 DEFAULT_CERT_NAME = "f2x_perfect_poly_certificate.json"
 
@@ -439,31 +528,31 @@ def _req_dict(obj: Any, label: str) -> dict[str, Any]:
     return obj
 
 
+def _req_exact_dict(obj: Any, expected_keys: frozenset[str], label: str) -> dict[str, Any]:
+    d = _req_dict(obj, label)
+    oracle.require_ok(set(d.keys()) == expected_keys, "SECONDARY_AUDIT_SCHEMA_ERROR", f"{label}: unexpected or missing keys")
+    return d
+
+
 def _req_list(obj: Any, label: str) -> list[Any]:
     oracle.require_ok(type(obj) is list, "SECONDARY_AUDIT_SCHEMA_ERROR", f"{label}: expected exact list")
     return obj
 
 
-def _req_key(d: dict[str, Any], key: str, label: str) -> Any:
-    oracle.require_ok(key in d, "SECONDARY_AUDIT_SCHEMA_ERROR", f"{label}: missing key {key!r}")
-    return d[key]
-
-
 def _req_int_fields(d: dict[str, Any], keys: tuple[str, ...], label: str) -> None:
     for k in keys:
-        oracle.require_exact_int(_req_key(d, k, label), f"{label}.{k}")
+        oracle.require_exact_int(d[k], f"{label}.{k}")
 
 
 def secondary_audit_payload(payload: Any) -> dict[str, Any]:
-    """Schema-safe fail-closed exact-int secondary algebraic cross-check on ANY crafted payload."""
-    pl = _req_dict(payload, "payload")
+    """Schema-safe fail-closed strict-keyset & algebraic secondary audit on ANY crafted payload."""
+    pl = _req_exact_dict(payload, _PAYLOAD_KEYS, "payload")
     _validate_json_tree(pl, "payload")
-    oracle.require_ok(set(pl.keys()) == _PAYLOAD_KEYS, "SECONDARY_AUDIT_SCHEMA_ERROR", "unexpected or missing payload keys")
-    prior_list = _req_list(_req_key(pl, "prior_art_quarantine_n0", "payload"), "payload.prior_art")
-    p1 = _req_dict(_req_key(pl, "pillar1_f2x_ring_and_sigma", "payload"), "p1")
-    p2 = _req_dict(_req_key(pl, "pillar2_splitting_perfect_characterization", "payload"), "p2")
-    p3 = _req_dict(_req_key(pl, "pillar3_canaday_11_and_deg14_census", "payload"), "p3")
-    p4 = _req_dict(_req_key(pl, "pillar4_odd_perfect_obstruction_frontier", "payload"), "p4")
+    prior_list = _req_list(pl["prior_art_quarantine_n0"], "payload.prior_art")
+    p1 = _req_exact_dict(pl["pillar1_f2x_ring_and_sigma"], _P1_KEYS, "p1")
+    p2 = _req_exact_dict(pl["pillar2_splitting_perfect_characterization"], _P2_KEYS, "p2")
+    p3 = _req_exact_dict(pl["pillar3_canaday_11_and_deg14_census"], _P3_KEYS, "p3")
+    p4 = _req_exact_dict(pl["pillar4_odd_perfect_obstruction_frontier"], _P4_KEYS, "p4")
 
     # P1 exact-int checks
     _req_int_fields(
@@ -476,45 +565,57 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         ),
         "p1",
     )
-    irred_list = _req_list(_req_key(p1, "irred_counts_deg_1_to_12", "p1"), "p1.irreds")
+    irred_list = _req_list(p1["irred_counts_deg_1_to_12"], "p1.irreds")
     for idx, val in enumerate(irred_list):
         oracle.require_exact_int(val, f"p1.irreds[{idx}]")
-    p1_anchor = _req_dict(_req_key(p1, "canaday_anchor_x_xp1", "p1"), "p1.anchor")
+    p1_anchor = _req_exact_dict(p1["canaday_anchor_x_xp1"], _P1_ANCHOR_KEYS, "p1.anchor")
     _req_int_fields(p1_anchor, ("mask", "sigma_x_mask", "sigma_xp1_mask", "sigma_a_mask", "proper_divisor_sum_char2"), "p1.anchor")
 
-    # P2 exact-int checks
+    # P2 exact-int & algebraic checks
     _req_int_fields(p2, ("max_exponent_checked", "nonconstant_pairs_checked"), "p2")
-    split_pairs = _req_list(_req_key(p2, "perfect_splitting_pairs", "p2"), "p2.pairs")
+    split_pairs = _req_list(p2["perfect_splitting_pairs"], "p2.pairs")
     for idx, pair in enumerate(split_pairs):
         pr = _req_list(pair, f"p2.pairs[{idx}]")
         oracle.require_ok(len(pr) == 2, "SECONDARY_AUDIT_SCHEMA_ERROR", "splitting pair must have len 2")
         oracle.require_exact_int(pr[0], f"p2.pairs[{idx}][0]")
         oracle.require_exact_int(pr[1], f"p2.pairs[{idx}][1]")
-    dual_list = _req_list(_req_key(p2, "duality_witnesses_n_1_to_6", "p2"), "p2.duality")
-    dual_ok = len(dual_list) == 6
-    for idx, dw in enumerate(dual_list):
-        dwd = _req_dict(dw, f"p2.duality[{idx}]")
+    dual_list = _req_list(p2["duality_witnesses_n_1_to_6"], "p2.duality")
+    dual_dicts = [_req_exact_dict(dw, _P2_DUAL_KEYS, f"p2.duality[{idx}]") for idx, dw in enumerate(dual_list)]
+    for idx, dwd in enumerate(dual_dicts):
         _req_int_fields(dwd, ("n", "exponent_2n_minus_1", "degree"), f"p2.duality[{idx}]")
-        exp_n = idx + 1
-        exp_e = (1 << exp_n) - 1
-        if not all(
-            (
-                dwd["n"] == exp_n,
-                dwd["exponent_2n_minus_1"] == exp_e,
-                dwd["degree"] == 2 * exp_e,
-                _req_key(dwd, "duality_exact", f"p2.duality[{idx}]") is True,
-            )
-        ):
-            dual_ok = False
-    neg_list = _req_list(_req_key(p2, "negative_controls", "p2"), "p2.neg")
-    neg_ok = len(neg_list) == 5
-    for idx, nc in enumerate(neg_list):
-        ncd = _req_dict(nc, f"p2.neg[{idx}]")
+    dual_ok = len(dual_dicts) == 6
+    if dual_ok:
+        for idx, dwd in enumerate(dual_dicts):
+            exp_n = idx + 1
+            exp_e = (1 << exp_n) - 1
+            if not all(
+                (
+                    dwd["n"] == exp_n,
+                    dwd["exponent_2n_minus_1"] == exp_e,
+                    dwd["degree"] == 2 * exp_e,
+                    dwd["duality_exact"] is True,
+                )
+            ):
+                dual_ok = False
+    neg_list = _req_list(p2["negative_controls"], "p2.neg")
+    neg_dicts = [_req_exact_dict(nc, _P2_NEG_KEYS, f"p2.neg[{idx}]") for idx, nc in enumerate(neg_list)]
+    for idx, ncd in enumerate(neg_dicts):
         _req_int_fields(ncd, ("a", "b"), f"p2.neg[{idx}]")
-        if _req_key(ncd, "is_perfect", f"p2.neg[{idx}]") is not False:
-            neg_ok = False
+    neg_ok = len(neg_dicts) == len(_EXPECTED_NEG_CONTROL_PAIRS)
+    if neg_ok:
+        for ncd, (exp_a, exp_b) in zip(neg_dicts, _EXPECTED_NEG_CONTROL_PAIRS):
+            if not all(
+                (
+                    ncd["a"] == exp_a,
+                    ncd["b"] == exp_b,
+                    ncd["is_perfect"] is False,
+                    oracle.sigma_from_factors({2: exp_a, 3: exp_b})
+                    != oracle.poly_mul(oracle.poly_pow(2, exp_a), oracle.poly_pow(3, exp_b)),
+                )
+            ):
+                neg_ok = False
 
-    # P3 exact-int & rational checks
+    # P3 exact-int, rational & exact algebraic factorization checks
     _req_int_fields(
         p3,
         (
@@ -530,46 +631,56 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         ),
         "p3",
     )
-    dens_q = parse_exact_rational(_req_key(p3, "density_deg_1_to_14_q", "p3"), "density_deg_1_to_14_q")
-    census_list = _req_list(_req_key(p3, "census_deg_1_to_14", "p3"), "p3.census")
-    census_masks: list[int] = []
-    census_ok = len(census_list) == 9
-    for idx, rec in enumerate(census_list):
-        rd = _req_dict(rec, f"p3.census[{idx}]")
+    dens_q = parse_exact_rational(p3["density_deg_1_to_14_q"], "density_deg_1_to_14_q")
+    spf4, cof4 = oracle.build_f2_spf_sieve(4)
+    census_list = _req_list(p3["census_deg_1_to_14"], "p3.census")
+    census_dicts = [_req_exact_dict(rec, _P3_CENSUS_KEYS, f"p3.census[{idx}]") for idx, rec in enumerate(census_list)]
+    for idx, rd in enumerate(census_dicts):
         _req_int_fields(rd, ("mask", "degree", "shift_x_plus_1_mask"), f"p3.census[{idx}]")
-        m_val = rd["mask"]
-        census_masks.append(m_val)
-        if not all(
-            (
-                m_val >= 2,
-                rd["degree"] == oracle.poly_deg(m_val),
-                rd["shift_x_plus_1_mask"] == oracle.poly_shift_x_plus_1(m_val),
-                type(_req_key(rd, "is_splitting", f"p3.census[{idx}]")) is bool,
-                type(_req_key(rd, "factorization", f"p3.census[{idx}]")) is str,
-            )
-        ):
-            census_ok = False
-    can_list = _req_list(_req_key(p3, "canaday_11_sporadic", "p3"), "p3.canaday")
-    can_masks: list[int] = []
-    can_ok = len(can_list) == 11
-    for idx, rec in enumerate(can_list):
-        rd = _req_dict(rec, f"p3.canaday[{idx}]")
+    census_ok = len(census_dicts) == len(_EXPECTED_CENSUS_MASKS_14)
+    if census_ok:
+        for rd, exp_m in zip(census_dicts, _EXPECTED_CENSUS_MASKS_14):
+            m_val = rd["mask"]
+            if m_val != exp_m:
+                census_ok = False
+                continue
+            facs = oracle.factor_with_sieve(m_val, spf4, cof4)
+            if not all(
+                (
+                    oracle.sigma_from_factors(facs) == m_val,
+                    rd["degree"] == oracle.poly_deg(m_val),
+                    rd["is_splitting"] is (set(facs.keys()) <= {2, 3}),
+                    rd["shift_x_plus_1_mask"] == oracle.poly_shift_x_plus_1(m_val),
+                    rd["factorization"] == oracle.format_factorization_f2(facs),
+                )
+            ):
+                census_ok = False
+    can_list = _req_list(p3["canaday_11_sporadic"], "p3.canaday")
+    can_dicts = [_req_exact_dict(rec, _P3_CANADAY_KEYS, f"p3.canaday[{idx}]") for idx, rec in enumerate(can_list)]
+    for idx, rd in enumerate(can_dicts):
         _req_int_fields(rd, ("mask", "degree", "omega", "shift_x_plus_1_mask"), f"p3.canaday[{idx}]")
-        m_val = rd["mask"]
-        can_masks.append(m_val)
-        sh_val = oracle.poly_shift_x_plus_1(m_val)
-        if not all(
-            (
-                m_val >= 2,
-                rd["degree"] == oracle.poly_deg(m_val),
-                rd["omega"] >= 3,
-                rd["shift_x_plus_1_mask"] == sh_val,
-                _req_key(rd, "self_symmetric", f"p3.canaday[{idx}]") is (sh_val == m_val),
-                type(_req_key(rd, "factorization", f"p3.canaday[{idx}]")) is str,
-            )
-        ):
-            can_ok = False
-    self_sym = _req_list(_req_key(p3, "canaday_self_symmetric_masks", "p3"), "p3.self_sym")
+    can_ok = len(can_dicts) == len(oracle.CANADAY_11_SPORADIC_MASKS)
+    if can_ok:
+        for rd, exp_m in zip(can_dicts, oracle.CANADAY_11_SPORADIC_MASKS):
+            m_val = rd["mask"]
+            if m_val != exp_m:
+                can_ok = False
+                continue
+            facs = oracle.factor_with_sieve(m_val, spf4, cof4)
+            sh_val = oracle.poly_shift_x_plus_1(m_val)
+            if not all(
+                (
+                    oracle.sigma_from_factors(facs) == m_val,
+                    not (set(facs.keys()) <= {2, 3}),
+                    rd["degree"] == oracle.poly_deg(m_val),
+                    rd["omega"] == len(facs),
+                    rd["shift_x_plus_1_mask"] == sh_val,
+                    rd["self_symmetric"] is (sh_val == m_val),
+                    rd["factorization"] == oracle.format_factorization_f2(facs),
+                )
+            ):
+                can_ok = False
+    self_sym = _req_list(p3["canaday_self_symmetric_masks"], "p3.self_sym")
     for idx, val in enumerate(self_sym):
         oracle.require_exact_int(val, f"p3.self_sym[{idx}]")
 
@@ -595,24 +706,23 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
 
     ok_all = all(
         (
-            _req_key(pl, "track_id", "payload") == oracle.TRACK_ID,
-            _req_key(pl, "schema_version", "payload") == oracle.SCHEMA_VERSION,
-            _req_key(pl, "oracle_class", "payload") == "exact",
-            _req_key(pl, "novelty_label", "payload") == "N1",
-            len(prior_list) == 3,
-            all(type(item) is str for item in prior_list),
-            _req_key(pl, "all_pillars_verified", "payload") is True,
-            _req_key(p1, "all_verified", "p1") is True,
-            _req_key(p2, "all_verified", "p2") is True,
-            _req_key(p3, "all_verified", "p3") is True,
-            _req_key(p4, "all_verified", "p4") is True,
+            pl["track_id"] == oracle.TRACK_ID,
+            pl["schema_version"] == oracle.SCHEMA_VERSION,
+            pl["oracle_class"] == "exact",
+            pl["novelty_label"] == "N1",
+            tuple(prior_list) == _EXPECTED_PRIOR_ART_N0,
+            pl["all_pillars_verified"] is True,
+            p1["all_verified"] is True,
+            p2["all_verified"] is True,
+            p3["all_verified"] is True,
+            p4["all_verified"] is True,
             tuple(irred_list) == oracle.EXPECTED_IRRED_COUNTS_1_TO_12,
             p1["rabin_vs_sieve_checked_deg_1_to_8"] == 510,
             p1["rabin_vs_sieve_matches_deg_1_to_8"] == 510,
             p1["multiplicativity_and_divisor_checks"] == 6,
             p1["geometric_sigma_identity_checks"] == 36,
             p1_anchor["mask"] == 6,
-            _req_key(p1_anchor, "poly", "p1.anchor") == "x^2+x",
+            p1_anchor["poly"] == "x^2+x",
             p1_anchor["sigma_x_mask"] == 3,
             p1_anchor["sigma_xp1_mask"] == 2,
             p1_anchor["sigma_a_mask"] == 6,
@@ -620,7 +730,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             p2["max_exponent_checked"] == oracle.MAX_SPLITTING_EXP,
             p2["nonconstant_pairs_checked"] == 288,
             split_pairs == [[1, 1], [3, 3], [7, 7], [15, 15]],
-            _req_key(p2, "characterization_a_eq_b_eq_2n_minus_1", "p2") is True,
+            p2["characterization_a_eq_b_eq_2n_minus_1"] is True,
             dual_ok,
             neg_ok,
             p3["exhaustive_max_deg"] == oracle.MAX_ALL_CENSUS_DEG,
@@ -630,15 +740,13 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             p3["sporadic_count_deg_1_to_14"] == 6,
             p3["splitting_count_deg_1_to_14"] + p3["sporadic_count_deg_1_to_14"] == p3["perfect_count_deg_1_to_14"],
             dens_q == Fraction(p3["perfect_count_deg_1_to_14"], p3["total_monic_polys_deg_1_to_14"]),
-            _req_key(p3, "density_deg_1_to_14_dec6", "p3") == oracle.format_decimal_rounded(dens_q, digits=6),
-            _req_key(p3, "neg_zero_normalization_witness", "p3") == "0.000000",
+            p3["density_deg_1_to_14_dec6"] == oracle.format_decimal_rounded(dens_q, digits=6),
+            p3["neg_zero_normalization_witness"] == "0.000000",
             census_ok,
-            census_masks == [6, 36, 54, 120, 2470, 2640, 3144, 3780, 32640],
             p3["canaday_11_sporadic_count"] == 11,
             p3["canaday_11_verified_count"] == 11,
             p3["canaday_direct_divisor_cross_checks"] == 6,
             can_ok,
-            can_masks == list(oracle.CANADAY_11_SPORADIC_MASKS),
             p3["canaday_conjugate_twin_pairs"] == 5,
             self_sym == [67184],
             p4["direct_odd_max_deg"] == oracle.MAX_ODD_DIRECT_DEG,
@@ -647,10 +755,10 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             p4["direct_odd_perfect_found"] == 0,
             p4["odd_irreducibles_tested_deg_2_to_8"] == 69,
             p4["theorem_4a_even_exponent_witnesses"] == 276,
-            _req_key(p4, "theorem_4a_every_odd_perfect_is_square", "p4") is True,
+            p4["theorem_4a_every_odd_perfect_is_square"] is True,
             p4["theorem_4b_char2_derivative_witnesses"] == 276,
-            _req_key(p4, "theorem_4b_sigma_p2a_never_square", "p4") is True,
-            _req_key(p4, "theorem_4b_unconditional_omega_ge_3", "p4") is True,
+            p4["theorem_4b_sigma_p2a_never_square"] is True,
+            p4["theorem_4b_unconditional_omega_ge_3"] is True,
             p4["square_lifted_max_root_deg"] == oracle.MAX_ODD_SQUARE_ROOT_DEG,
             p4["square_lifted_max_poly_deg"] == 24,
             p4["square_lifted_odd_squares_checked"] == 2_047,

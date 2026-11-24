@@ -32,7 +32,7 @@ HARD_MAX_BYTES_CAP = 64 * 1024 * 1024
 MAX_JSON_DEPTH = 64
 MAX_INT_BITS = 2048
 MAX_INT_DIGITS = 617
-MAX_RATIONAL_CHARS = 256
+MAX_RATIONAL_CHARS = 2 * MAX_INT_DIGITS + 2
 MAX_FORMAT_BITS = 4096
 
 _HEX_LOWER = frozenset("0123456789abcdef")
@@ -186,7 +186,7 @@ def parse_bounded_int(raw: Any, label: str = "int", lo: int | None = None, hi: i
             raise SilqBoundaryError("INT_TOO_LARGE", f"{label} exceeds bit limit")
         val = raw
     elif t is str:
-        if len(raw) > MAX_RATIONAL_CHARS:
+        if len(raw) > MAX_INT_DIGITS + 1:
             raise SilqBoundaryError("INVALID_INT_STR", f"{label} string oversized")
         neg = raw.startswith("-")
         digits = raw[1:] if neg else raw
@@ -1547,8 +1547,49 @@ def build_standalone_certificate() -> dict[str, Any]:
     }
 
 
+_PILLAR_KEYSETS: dict[str, frozenset[str]] = {
+    "pillar1_cyclotomic_clifford_t": frozenset({
+        "ring_representation",
+        "gate_certifications",
+        "all_gates_unitary_and_dyadic",
+        "group_relations_verified",
+        "all_group_relations_verified",
+        "born_witnesses",
+        "all_witnesses_unit_norm",
+        "must_fail_non_unitary_rejected",
+        "pillar_verified",
+    }),
+    "pillar2_silq_static_typechecker": frozenset({
+        "valid_program_count",
+        "valid_programs",
+        "all_valid_accepted",
+        "must_fail_program_count",
+        "must_fail_programs",
+        "all_must_fail_rejected",
+        "pillar_verified",
+    }),
+    "pillar3_uncomputation_partial_trace": frozenset({
+        "deutsch_jozsa_uncomputed_clean",
+        "deutsch_jozsa_dropped_garbage",
+        "toffoli_grover_uncomputed_clean",
+        "toffoli_grover_dropped_garbage",
+        "purity_strictly_dropped",
+        "pillar_verified",
+    }),
+    "pillar4_landauer_nested_simulation": frozenset({
+        "irreversible_and_2_to_1",
+        "irreversible_reset_1_to_1",
+        "reversible_toffoli_3_to_3",
+        "nested_simulation_table_n1_to_n20",
+        "overhead_strictly_increasing_from_n2",
+        "algebraic_group_isomorphic_l0_l2",
+        "pillar_verified",
+    }),
+}
+
+
 def _validate_payload_structure(payload: dict[str, Any]) -> None:
-    """Structural and bool-vs-int schema gate enforced under both full_replay=False and True."""
+    """Structural, pillar-keyset, and bool-vs-int schema gate enforced under both full_replay=False and True."""
     if frozenset(payload.keys()) != _PAYLOAD_KEYS:
         raise SilqBoundaryError("INVALID_PAYLOAD_KEYS", "payload top-level keys mismatch")
     if payload["oracle_class"] != "exact":
@@ -1566,7 +1607,9 @@ def _validate_payload_structure(payload: dict[str, Any]) -> None:
         pdict = payload[pkey]
         if type(pdict) is not dict:
             raise SilqBoundaryError("INVALID_PILLAR_TYPE", f"{pkey} must be strict dict")
-        if pdict.get("pillar_verified") is not True:
+        if frozenset(pdict.keys()) != _PILLAR_KEYSETS[pkey]:
+            raise SilqBoundaryError("INVALID_PILLAR_KEYS", f"{pkey} keys mismatch")
+        if pdict["pillar_verified"] is not True:
             raise SilqBoundaryError("PILLAR_NOT_VERIFIED", f"{pkey}.pillar_verified must be True")
 
     stack: list[Any] = [payload]

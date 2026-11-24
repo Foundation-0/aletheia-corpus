@@ -301,13 +301,21 @@ class TestTrackS22cF2xPerfectPolynomials(unittest.TestCase):
         tamper_cases: list[tuple[str, Any]] = [
             ("all_pillars_verified=False", lambda p: p.__setitem__("all_pillars_verified", False)),
             ("novelty_label=N2", lambda p: p.__setitem__("novelty_label", "N2")),
+            ("prior_art_bogus", lambda p: p["prior_art_quarantine_n0"].__setitem__(0, "bogus prior art")),
             ("p1_rabin_matches=0", lambda p: p["pillar1_f2x_ring_and_sigma"].__setitem__("rabin_vs_sieve_matches_deg_1_to_8", 0)),
             ("p2_duality_empty", lambda p: p["pillar2_splitting_perfect_characterization"].__setitem__("duality_witnesses_n_1_to_6", [])),
             ("p2_duality_bad_deg", lambda p: p["pillar2_splitting_perfect_characterization"]["duality_witnesses_n_1_to_6"][0].__setitem__("degree", 99)),
             ("p2_neg_ctrl_true", lambda p: p["pillar2_splitting_perfect_characterization"]["negative_controls"][0].__setitem__("is_perfect", True)),
+            ("p2_neg_ctrl_ab99", lambda p: p["pillar2_splitting_perfect_characterization"]["negative_controls"][0].update({"a": 99, "b": 99})),
             ("p3_dec6_wrong", lambda p: p["pillar3_canaday_11_and_deg14_census"].__setitem__("density_deg_1_to_14_dec6", "0.999999")),
+            ("p3_census_bad_mask", lambda p: p["pillar3_canaday_11_and_deg14_census"]["census_deg_1_to_14"][0].__setitem__("mask", 10)),
             ("p3_census_bad_shift", lambda p: p["pillar3_canaday_11_and_deg14_census"]["census_deg_1_to_14"][0].__setitem__("shift_x_plus_1_mask", 999)),
-            ("p3_canaday_bad_omega", lambda p: p["pillar3_canaday_11_and_deg14_census"]["canaday_11_sporadic"][0].__setitem__("omega", 2)),
+            ("p3_census_flip_split", lambda p: p["pillar3_canaday_11_and_deg14_census"]["census_deg_1_to_14"][0].__setitem__("is_splitting", False)),
+            ("p3_census_bogus_fac", lambda p: p["pillar3_canaday_11_and_deg14_census"]["census_deg_1_to_14"][0].__setitem__("factorization", "bogus")),
+            ("p3_canaday_bad_mask", lambda p: p["pillar3_canaday_11_and_deg14_census"]["canaday_11_sporadic"][0].__setitem__("mask", 6)),
+            ("p3_canaday_bad_omega2", lambda p: p["pillar3_canaday_11_and_deg14_census"]["canaday_11_sporadic"][0].__setitem__("omega", 2)),
+            ("p3_canaday_bad_omega99", lambda p: p["pillar3_canaday_11_and_deg14_census"]["canaday_11_sporadic"][0].__setitem__("omega", 99)),
+            ("p3_canaday_bogus_fac", lambda p: p["pillar3_canaday_11_and_deg14_census"]["canaday_11_sporadic"][0].__setitem__("factorization", "bogus")),
             ("p3_canaday_empty", lambda p: p["pillar3_canaday_11_and_deg14_census"].__setitem__("canaday_11_sporadic", [])),
             ("p4_4a_witnesses=0", lambda p: p["pillar4_odd_perfect_obstruction_frontier"].__setitem__("theorem_4a_even_exponent_witnesses", 0)),
             ("p4_covered=0", lambda p: p["pillar4_odd_perfect_obstruction_frontier"].__setitem__("square_lifted_total_odd_polys_covered_deg_2_to_24", 0)),
@@ -321,6 +329,27 @@ class TestTrackS22cF2xPerfectPolynomials(unittest.TestCase):
                 f"forged {label} under full_replay=False",
             )
 
+        # Strict nested-keyset enforcement under full_replay=False (extra keys rejected in every nested dict!)
+        nested_extra_cases: list[tuple[str, Any]] = [
+            ("p1_extra", lambda p: p["pillar1_f2x_ring_and_sigma"].__setitem__("extra", 1)),
+            ("p1_anchor_extra", lambda p: p["pillar1_f2x_ring_and_sigma"]["canaday_anchor_x_xp1"].__setitem__("extra", 1)),
+            ("p2_extra", lambda p: p["pillar2_splitting_perfect_characterization"].__setitem__("extra", 1)),
+            ("p2_dual_extra", lambda p: p["pillar2_splitting_perfect_characterization"]["duality_witnesses_n_1_to_6"][0].__setitem__("extra", 1)),
+            ("p2_neg_extra", lambda p: p["pillar2_splitting_perfect_characterization"]["negative_controls"][0].__setitem__("extra", 1)),
+            ("p3_extra", lambda p: p["pillar3_canaday_11_and_deg14_census"].__setitem__("extra", 1)),
+            ("p3_census_extra", lambda p: p["pillar3_canaday_11_and_deg14_census"]["census_deg_1_to_14"][0].__setitem__("extra", 1)),
+            ("p3_canaday_extra", lambda p: p["pillar3_canaday_11_and_deg14_census"]["canaday_11_sporadic"][0].__setitem__("extra", 1)),
+            ("p4_extra", lambda p: p["pillar4_odd_perfect_obstruction_frontier"].__setitem__("extra", 1)),
+        ]
+        for label, mutator in nested_extra_cases:
+            c_ext = copy.deepcopy(cert)
+            mutator(c_ext["payload"])
+            _expect_err(
+                lambda ce=c_ext: audit.verify_certificate_dict(_rehash_cert(ce), full_replay=False),
+                "SECONDARY_AUDIT_SCHEMA_ERROR",
+                f"extra nested key {label} under full_replay=False",
+            )
+
         # Bool-as-int forgery inside payload rejected by exact-int secondary_audit_payload even with full_replay=False!
         c_bool_int = copy.deepcopy(cert)
         c_bool_int["payload"]["pillar4_odd_perfect_obstruction_frontier"]["direct_odd_perfect_found"] = False
@@ -330,13 +359,13 @@ class TestTrackS22cF2xPerfectPolynomials(unittest.TestCase):
             "bool-as-int in P4",
         )
 
-        # Crafted valid-schema secondary-audit pass, but tampered non-checked metadata string -> caught by full_replay=True!
-        c_replay = copy.deepcopy(cert)
-        c_replay["payload"]["prior_art_quarantine_n0"][0] = "tampered prior art string"
+        # Full replay mismatch check (valid cert compared against altered expected cert -> CERTIFICATE_MISMATCH)
+        alt_expected = copy.deepcopy(cert)
+        alt_expected["payload_sha256"] = _flip_hex64(alt_expected["payload_sha256"])
         _expect_err(
-            lambda: audit.verify_certificate_dict(_rehash_cert(c_replay), expected=cert, full_replay=True),
+            lambda: audit.verify_certificate_dict(cert, expected=alt_expected, full_replay=True),
             "CERTIFICATE_MISMATCH",
-            "forged prior_art string caught by full_replay",
+            "valid cert vs altered expected caught by full_replay",
         )
 
         # Direct secondary_audit_payload schema error paths

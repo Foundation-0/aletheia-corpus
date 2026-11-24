@@ -68,20 +68,172 @@ _EXPECTED_GROUP_RELATIONS = frozenset({
     "Y2_eq_I",
     "Z2_eq_I",
 })
-_EXPECTED_BORN_DIMS: dict[str, int] = {
-    "bell_pair": 4,
-    "magic_HTH_ket0": 2,
-    "ghz_3q": 8,
-    "toffoli_superposed": 8,
+_EXPECTED_BORN_VECTORS: dict[str, list[list[str]]] = {
+    "bell_pair": [["1/2", "0"], ["0", "0"], ["0", "0"], ["1/2", "0"]],
+    "magic_HTH_ket0": [["1/2", "1/4"], ["1/2", "-1/4"]],
+    "ghz_3q": [["1/2", "0"], ["0", "0"], ["0", "0"], ["0", "0"], ["0", "0"], ["0", "0"], ["0", "0"], ["1/2", "0"]],
+    "toffoli_superposed": [["1/4", "0"], ["0", "0"], ["1/4", "0"], ["0", "0"], ["1/4", "0"], ["0", "0"], ["0", "0"], ["1/4", "0"]],
 }
-_EXPECTED_VALID_RETURN_TYPES: dict[str, list[str]] = {
-    "bell_pair_mfree": ["B", "B"],
-    "deutsch_jozsa_kickback_mfree": ["B", "B"],
-    "toffoli_lifted_auto_uncompute": [],
-    "grover_2q_diffusion_mfree": ["B", "B"],
-    "observe_4d_slice_explicit_measure": ["B", "!B"],
-    "classical_dup_and_lifted_oracle": ["B"],
+_EXPECTED_RING_REPR = "a + b*sqrt(2) + i*(c + d*sqrt(2)), (a,b,c,d) in D^4"
+_EXPECTED_LITERATURE_ANCHORS = [
+    "Bichsel, Baader, Gehr, Vechev (PLDI 2020): Silq High-Level Quantum Language",
+    "Landauer (IBM J. Res. Dev. 1961): Irreversibility and Heat Generation",
+]
+_EXPECTED_VALID_PROGRAMS: dict[str, tuple[str, list[str], list[str]]] = {
+    "bell_pair_mfree": ("mfree", ["B", "B"], []),
+    "deutsch_jozsa_kickback_mfree": ("mfree", ["B", "B"], []),
+    "toffoli_lifted_auto_uncompute": ("mfree", [], ["CCX(a,b,tmp)"]),
+    "grover_2q_diffusion_mfree": ("mfree", ["B", "B"], []),
+    "observe_4d_slice_explicit_measure": ("general", ["B", "!B"], []),
+    "classical_dup_and_lifted_oracle": ("lifted", ["B"], []),
 }
+_EXPECTED_MUST_FAIL_PROGRAMS: dict[str, tuple[str, str, str]] = {
+    "fail_silent_drop_entangled_H": (
+        "general",
+        "UNCONSUMED_QUANTUM_DROP",
+        "silent drop of non-uncomputable quantum variable H",
+    ),
+    "fail_clone_quantum_wire": (
+        "mfree",
+        "QUANTUM_CLONING_FORBIDDEN",
+        "cannot clone linear quantum variable q: B",
+    ),
+    "fail_H_inside_qfree": (
+        "qfree",
+        "NON_QFREE_OP_IN_QFREE",
+        "gate H forbidden inside qfree function",
+    ),
+    "fail_measure_inside_mfree": (
+        "mfree",
+        "MEASURE_IN_MFREE_OR_QFREE",
+        "measure forbidden inside mfree function",
+    ),
+    "fail_forget_after_dep_mutated": (
+        "mfree",
+        "UNCOMPUTATION_FAILED",
+        "cannot uncompute tmp (not lifted or dependency mutated)",
+    ),
+    "fail_modify_const_param": (
+        "qfree",
+        "CONST_MODIFICATION_FORBIDDEN",
+        "cannot mutate const parameter a with X",
+    ),
+    "fail_nonconst_param_in_lifted": (
+        "lifted",
+        "LIFTED_REQUIRES_CONST_QPARAMS",
+        "lifted param a: B must be const",
+    ),
+}
+_P1_KEYS = frozenset({
+    "ring_representation",
+    "gate_certifications",
+    "all_gates_unitary_and_dyadic",
+    "group_relations_verified",
+    "all_group_relations_verified",
+    "born_witnesses",
+    "all_witnesses_unit_norm",
+    "must_fail_non_unitary_rejected",
+    "pillar_verified",
+})
+_P1_GATE_KEYS = frozenset({"gate", "dim", "is_unitary", "is_dyadic"})
+_P1_BORN_KEYS = frozenset({"born_probs_qsqrt2", "sum_q", "sum_sqrt2", "born_sum_is_one", "all_born_nonneg", "all_dyadic"})
+_P2_KEYS = frozenset({
+    "valid_program_count",
+    "valid_programs",
+    "all_valid_accepted",
+    "must_fail_program_count",
+    "must_fail_programs",
+    "all_must_fail_rejected",
+    "pillar_verified",
+})
+_P2_VALID_KEYS = frozenset({
+    "name",
+    "annotation",
+    "well_typed",
+    "return_types",
+    "synthesized_uncomputations",
+    "type_error_code",
+    "type_error_detail",
+})
+_P2_FAIL_KEYS = frozenset({
+    "name",
+    "annotation",
+    "well_typed",
+    "expected_error_code",
+    "type_error_code",
+    "type_error_detail",
+    "synthesized_uncomputations",
+})
+_P3_KEYS = frozenset({
+    "deutsch_jozsa_uncomputed_clean",
+    "deutsch_jozsa_dropped_garbage",
+    "toffoli_grover_uncomputed_clean",
+    "toffoli_grover_dropped_garbage",
+    "purity_strictly_dropped",
+    "pillar_verified",
+})
+_P3_CLEAN_KEYS = frozenset({
+    "dim",
+    "hermitian",
+    "trace_is_one",
+    "purity_Tr_rho_sq",
+    "linear_entropy_S_L",
+    "purity_imag_and_sqrt2_zero",
+    "diagonal_probabilities",
+    "interference_preserved",
+})
+_P3_GARBAGE_KEYS = frozenset({
+    "dim",
+    "hermitian",
+    "trace_is_one",
+    "purity_Tr_rho_sq",
+    "linear_entropy_S_L",
+    "purity_imag_and_sqrt2_zero",
+    "diagonal_probabilities",
+    "interference_destroyed",
+})
+_P4_KEYS = frozenset({
+    "irreversible_and_2_to_1",
+    "irreversible_reset_1_to_1",
+    "reversible_toffoli_3_to_3",
+    "nested_simulation_table_n1_to_n20",
+    "overhead_strictly_increasing_from_n2",
+    "algebraic_group_isomorphic_l0_l2",
+    "pillar_verified",
+})
+_P4_AND_KEYS = frozenset({
+    "n_in_bits",
+    "n_out_bits",
+    "input_state_count",
+    "distinct_output_count",
+    "max_fiber_size",
+    "fiber_sizes",
+    "is_bijection",
+    "involution_verified",
+    "two_pow_N_H_X_given_Y",
+    "landauer_erasure_lower_bound_bits",
+    "landauer_erasure_upper_bound_bits",
+    "erasure_bracket_verified",
+})
+_P4_BASE_MAP_KEYS = frozenset({
+    "n_in_bits",
+    "n_out_bits",
+    "input_state_count",
+    "distinct_output_count",
+    "max_fiber_size",
+    "fiber_sizes",
+    "is_bijection",
+    "involution_verified",
+    "two_pow_N_H_X_given_Y",
+})
+_P4_SIM_ROW_KEYS = frozenset({
+    "n_qubits",
+    "hilbert_dim_2n",
+    "cyclotomic_q_components_4x2n",
+    "density_matrix_entries_4n",
+    "overhead_2n_over_n",
+    "overhead_decimal_trunc2",
+})
 
 
 # ---------------------------------------------------------------------------
@@ -297,6 +449,14 @@ def write_regular_file_bytes(path: Path, payload: bytes) -> None:
 # Secondary Algebraic Cross-Check Over All 4 Mathematical Pillars
 # ---------------------------------------------------------------------------
 
+def _require_exact_dict(val: Any, expected_keys: frozenset[str], err_code: str, label: str) -> dict[str, Any]:
+    if type(val) is not dict:
+        raise SilqBoundaryError("AUDIT_SCHEMA_TYPE", f"{label} must be strict dict")
+    if frozenset(val.keys()) != expected_keys:
+        raise SilqBoundaryError(err_code, f"{label} keyset mismatch")
+    return val
+
+
 def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     """Schema, cross-field, Born-sum, rational/decimal, and strict-type secondary audit across all 4 pillars."""
     if type(payload) is not dict:
@@ -305,8 +465,13 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         raise SilqBoundaryError("AUDIT_ALL_VERIFIED_FALSE", "payload.all_verified must be True")
 
     try:
+        if payload["literature_anchors_n0"] != _EXPECTED_LITERATURE_ANCHORS:
+            raise SilqBoundaryError("AUDIT_META_ANCHORS", "literature_anchors_n0 mismatch")
+
         # Pillar 1: Dyadic cyclotomic Clifford+T engine
-        p1 = payload["pillar1_cyclotomic_clifford_t"]
+        p1 = _require_exact_dict(payload["pillar1_cyclotomic_clifford_t"], _P1_KEYS, "AUDIT_SCHEMA_ERROR", "pillar1")
+        if p1["ring_representation"] != _EXPECTED_RING_REPR:
+            raise SilqBoundaryError("AUDIT_P1_RING", "ring_representation mismatch")
         gcerts = p1["gate_certifications"]
         if [g["gate"] for g in gcerts] != ["X", "Y", "Z", "H", "S", "T", "CNOT", "CZ", "CCX"]:
             raise SilqBoundaryError("AUDIT_P1_GATES", "all 9 canonical Clifford+T gates required")
@@ -314,10 +479,11 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             raise SilqBoundaryError("AUDIT_P1_GATE_DIMS", "canonical gate dimensions mismatch")
         if not all((
             require_bool(p1["all_gates_unitary_and_dyadic"], "p1.all_gates"),
+            *(frozenset(g.keys()) == _P1_GATE_KEYS for g in gcerts),
             *(require_bool(g["is_unitary"], "gate.is_unitary") for g in gcerts),
             *(require_bool(g["is_dyadic"], "gate.is_dyadic") for g in gcerts),
         )):
-            raise SilqBoundaryError("AUDIT_P1_UNITARY", "all 9 gates must be unitary and dyadic")
+            raise SilqBoundaryError("AUDIT_P1_UNITARY", "all 9 gates must be unitary, dyadic, and schema-strict")
         rels = p1["group_relations_verified"]
         if type(rels) is not dict or frozenset(rels.keys()) != _EXPECTED_GROUP_RELATIONS:
             raise SilqBoundaryError("AUDIT_P1_RELATIONS", "exact 14 Clifford+T group relation keys required")
@@ -327,38 +493,39 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         )):
             raise SilqBoundaryError("AUDIT_P1_RELATIONS", "all 14 Clifford+T group relations must hold")
         wits = p1["born_witnesses"]
-        if type(wits) is not dict or frozenset(wits.keys()) != frozenset(_EXPECTED_BORN_DIMS.keys()):
+        if type(wits) is not dict or frozenset(wits.keys()) != frozenset(_EXPECTED_BORN_VECTORS.keys()):
             raise SilqBoundaryError("AUDIT_P1_BORN", "exact 4 canonical Born witnesses required")
         if not require_bool(p1["all_witnesses_unit_norm"], "p1.all_wit"):
             raise SilqBoundaryError("AUDIT_P1_BORN", "all_witnesses_unit_norm must be True")
-        for wname, exp_dim in _EXPECTED_BORN_DIMS.items():
-            w = wits[wname]
+        for wname, exp_vec in _EXPECTED_BORN_VECTORS.items():
+            w = _require_exact_dict(wits[wname], _P1_BORN_KEYS, "AUDIT_P1_BORN", f"{wname} witness")
             probs = w["born_probs_qsqrt2"]
-            if type(probs) is not list or len(probs) != exp_dim:
-                raise SilqBoundaryError("AUDIT_P1_BORN", f"{wname} born_probs_qsqrt2 length must be {exp_dim}")
+            if not all((type(probs) is list, len(probs) == len(exp_vec))):
+                raise SilqBoundaryError("AUDIT_P1_BORN_SHAPE", f"{wname} born_probs_qsqrt2 length must be {len(exp_vec)}")
             su = Fraction(0, 1)
             sv = Fraction(0, 1)
             for pair in probs:
-                if type(pair) is not list or len(pair) != 2:
-                    raise SilqBoundaryError("AUDIT_P1_BORN", f"{wname} Born probability must be [u, v]")
+                if not all((type(pair) is list, len(pair) == 2)):
+                    raise SilqBoundaryError("AUDIT_P1_BORN_PAIR", f"{wname} Born probability must be [u, v]")
                 u = parse_exact_rational(pair[0], f"{wname}.u")
                 v = parse_exact_rational(pair[1], f"{wname}.v")
+                if not all((u.denominator & (u.denominator - 1) == 0, v.denominator & (v.denominator - 1) == 0)):
+                    raise SilqBoundaryError("AUDIT_P1_NON_DYADIC", f"{wname} contains non-dyadic Born denominator")
                 if not _qsqrt2_nonneg(u, v):
-                    raise SilqBoundaryError("AUDIT_P1_BORN", f"{wname} contains negative Born probability")
+                    raise SilqBoundaryError("AUDIT_P1_BORN_NEGATIVE", f"{wname} contains negative Born probability")
                 su += u
                 sv += v
             if not all((
                 su == Fraction(1, 1),
                 sv == Fraction(0, 1),
+                probs == exp_vec,
                 parse_exact_rational(w["sum_q"], f"{wname}.sum_q") == su,
                 parse_exact_rational(w["sum_sqrt2"], f"{wname}.sum_sqrt2") == sv,
                 require_bool(w["born_sum_is_one"], f"{wname}.sum1"),
                 require_bool(w["all_born_nonneg"], f"{wname}.nonneg"),
                 require_bool(w["all_dyadic"], f"{wname}.dyadic"),
             )):
-                raise SilqBoundaryError("AUDIT_P1_BORN", f"{wname} Born witness failed exact unit-norm check")
-        if wits["magic_HTH_ket0"]["born_probs_qsqrt2"] != [["1/2", "1/4"], ["1/2", "-1/4"]]:
-            raise SilqBoundaryError("AUDIT_P1_BORN", "magic_HTH_ket0 exact Q[sqrt(2)] Born probabilities mismatch")
+                raise SilqBoundaryError("AUDIT_P1_BORN", f"{wname} Born witness failed exact unit-norm/vector check")
         if not all((
             require_bool(p1["must_fail_non_unitary_rejected"], "p1.non_unitary"),
             require_bool(p1["pillar_verified"], "p1.verified"),
@@ -366,7 +533,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             raise SilqBoundaryError("AUDIT_P1_NONUNITARY", "non-unitary negative control and pillar flag must hold")
 
         # Pillar 2: Executable Silq static type-checker
-        p2 = payload["pillar2_silq_static_typechecker"]
+        p2 = _require_exact_dict(payload["pillar2_silq_static_typechecker"], _P2_KEYS, "AUDIT_SCHEMA_ERROR", "pillar2")
         vprogs = p2["valid_programs"]
         fprogs = p2["must_fail_programs"]
         if (require_int(p2["valid_program_count"], "valid_program_count"), len(vprogs)) != (6, 6):
@@ -374,13 +541,16 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         if not all((
             require_bool(p2["all_valid_accepted"], "p2.all_valid"),
             require_bool(p2["pillar_verified"], "p2.verified"),
-            {r["name"] for r in vprogs} == frozenset(_EXPECTED_VALID_RETURN_TYPES.keys()),
+            {r["name"] for r in vprogs} == frozenset(_EXPECTED_VALID_PROGRAMS.keys()),
             *(
                 all((
+                    type(r) is dict,
+                    frozenset(r.keys()) == _P2_VALID_KEYS,
                     require_bool(r["well_typed"], "vprog.well_typed"),
                     r["type_error_code"] is None,
                     r["type_error_detail"] is None,
-                    r["return_types"] == _EXPECTED_VALID_RETURN_TYPES.get(r["name"]),
+                    (r["annotation"], r["return_types"], r["synthesized_uncomputations"])
+                    == _EXPECTED_VALID_PROGRAMS.get(r["name"]),
                 ))
                 for r in vprogs
             ),
@@ -390,33 +560,34 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             raise SilqBoundaryError("AUDIT_P2_FAIL_COUNT", "must certify all 7 must-fail Silq programs")
         if not all((
             require_bool(p2["all_must_fail_rejected"], "p2.all_fail"),
-            len({r["name"] for r in fprogs}) == 7,
+            {r["name"] for r in fprogs} == frozenset(_EXPECTED_MUST_FAIL_PROGRAMS.keys()),
             *(
                 all((
+                    type(r) is dict,
+                    frozenset(r.keys()) == _P2_FAIL_KEYS,
                     not require_bool(r["well_typed"], "fprog.well_typed"),
-                    type(r["type_error_code"]) is str,
-                    bool(r["type_error_code"]),
+                    r["synthesized_uncomputations"] == [],
                     r["type_error_code"] == r["expected_error_code"],
-                    type(r["type_error_detail"]) is str,
-                    bool(r["type_error_detail"]),
+                    (r["annotation"], r["expected_error_code"], r["type_error_detail"])
+                    == _EXPECTED_MUST_FAIL_PROGRAMS.get(r["name"]),
                 ))
                 for r in fprogs
             ),
         )):
             raise SilqBoundaryError("AUDIT_P2_FAIL_REJECTED", "all 7 distinct must-fail programs must reject cleanly")
-        if vprogs[2]["synthesized_uncomputations"] != ["CCX(a,b,tmp)"]:
-            raise SilqBoundaryError("AUDIT_P2_UNCOMP", "Toffoli lifted automatic uncomputation missing")
 
         # Pillar 3: Exact uncomputation vs dropped-garbage partial trace
-        p3 = payload["pillar3_uncomputation_partial_trace"]
-        for wkey, flag_key, exp_dim, exp_pur, exp_sl, exp_diag, err_code in (
-            ("deutsch_jozsa_uncomputed_clean", "interference_preserved", 2, Fraction(1, 1), Fraction(0, 1), ["0", "1"], "AUDIT_P3_DJ_CLEAN"),
-            ("deutsch_jozsa_dropped_garbage", "interference_destroyed", 2, Fraction(1, 2), Fraction(1, 2), ["1/2", "1/2"], "AUDIT_P3_DJ_GARBAGE"),
-            ("toffoli_grover_uncomputed_clean", "interference_preserved", 4, Fraction(1, 1), Fraction(0, 1), ["0", "0", "0", "1"], "AUDIT_P3_GROVER_CLEAN"),
-            ("toffoli_grover_dropped_garbage", "interference_destroyed", 4, Fraction(5, 8), Fraction(3, 8), ["1/8", "1/8", "1/8", "5/8"], "AUDIT_P3_GROVER_GARBAGE"),
+        p3 = _require_exact_dict(payload["pillar3_uncomputation_partial_trace"], _P3_KEYS, "AUDIT_SCHEMA_ERROR", "pillar3")
+        for wkey, flag_key, exp_keys, exp_dim, exp_pur, exp_sl, exp_diag, err_code in (
+            ("deutsch_jozsa_uncomputed_clean", "interference_preserved", _P3_CLEAN_KEYS, 2, Fraction(1, 1), Fraction(0, 1), ["0", "1"], "AUDIT_P3_DJ_CLEAN"),
+            ("deutsch_jozsa_dropped_garbage", "interference_destroyed", _P3_GARBAGE_KEYS, 2, Fraction(1, 2), Fraction(1, 2), ["1/2", "1/2"], "AUDIT_P3_DJ_GARBAGE"),
+            ("toffoli_grover_uncomputed_clean", "interference_preserved", _P3_CLEAN_KEYS, 4, Fraction(1, 1), Fraction(0, 1), ["0", "0", "0", "1"], "AUDIT_P3_GROVER_CLEAN"),
+            ("toffoli_grover_dropped_garbage", "interference_destroyed", _P3_GARBAGE_KEYS, 4, Fraction(5, 8), Fraction(3, 8), ["1/8", "1/8", "1/8", "5/8"], "AUDIT_P3_GROVER_GARBAGE"),
         ):
             w = p3[wkey]
             if not all((
+                type(w) is dict,
+                frozenset(w.keys()) == exp_keys,
                 require_int(w["dim"], f"{wkey}.dim") == exp_dim,
                 parse_exact_rational(w["purity_Tr_rho_sq"], f"{wkey}.pur") == exp_pur,
                 parse_exact_rational(w["linear_entropy_S_L"], f"{wkey}.sl") == exp_sl,
@@ -434,9 +605,16 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             raise SilqBoundaryError("AUDIT_P3_FLAGS", "Pillar 3 purity drop and pillar flag must be True")
 
         # Pillar 4: Landauer erasure vs reversible Toffoli & nested-simulation table
-        p4 = payload["pillar4_landauer_nested_simulation"]
+        p4 = _require_exact_dict(payload["pillar4_landauer_nested_simulation"], _P4_KEYS, "AUDIT_SCHEMA_ERROR", "pillar4")
         and_s = p4["irreversible_and_2_to_1"]
         if not all((
+            type(and_s) is dict,
+            frozenset(and_s.keys()) == _P4_AND_KEYS,
+            require_int(and_s["n_in_bits"], "and.nin") == 2,
+            require_int(and_s["n_out_bits"], "and.nout") == 1,
+            require_int(and_s["input_state_count"], "and.nstates") == 4,
+            require_int(and_s["distinct_output_count"], "and.nout_cnt") == 2,
+            require_int(and_s["max_fiber_size"], "and.maxfib") == 3,
             not require_bool(and_s["is_bijection"], "and.bij"),
             not require_bool(and_s["involution_verified"], "and.inv"),
             require_bool(and_s["erasure_bracket_verified"], "and.brk"),
@@ -448,6 +626,13 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             raise SilqBoundaryError("AUDIT_P4_LANDAUER_AND", "AND Landauer erasure witness mismatch")
         erase_s = p4["irreversible_reset_1_to_1"]
         if not all((
+            type(erase_s) is dict,
+            frozenset(erase_s.keys()) == _P4_BASE_MAP_KEYS,
+            require_int(erase_s["n_in_bits"], "erase.nin") == 1,
+            require_int(erase_s["n_out_bits"], "erase.nout") == 1,
+            require_int(erase_s["input_state_count"], "erase.nstates") == 2,
+            require_int(erase_s["distinct_output_count"], "erase.nout_cnt") == 1,
+            require_int(erase_s["max_fiber_size"], "erase.maxfib") == 2,
             not require_bool(erase_s["is_bijection"], "erase.bij"),
             not require_bool(erase_s["involution_verified"], "erase.inv"),
             require_int(erase_s["two_pow_N_H_X_given_Y"], "erase.pow") == 4,
@@ -456,6 +641,13 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             raise SilqBoundaryError("AUDIT_P4_LANDAUER_ERASE", "1-bit reset ERASE witness mismatch")
         ccx_s = p4["reversible_toffoli_3_to_3"]
         if not all((
+            type(ccx_s) is dict,
+            frozenset(ccx_s.keys()) == _P4_BASE_MAP_KEYS,
+            require_int(ccx_s["n_in_bits"], "ccx.nin") == 3,
+            require_int(ccx_s["n_out_bits"], "ccx.nout") == 3,
+            require_int(ccx_s["input_state_count"], "ccx.nstates") == 8,
+            require_int(ccx_s["distinct_output_count"], "ccx.nout_cnt") == 8,
+            require_int(ccx_s["max_fiber_size"], "ccx.maxfib") == 1,
             require_bool(ccx_s["is_bijection"], "ccx.bij"),
             require_bool(ccx_s["involution_verified"], "ccx.inv"),
             require_int(ccx_s["two_pow_N_H_X_given_Y"], "ccx.pow") == 1,
@@ -469,6 +661,8 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             nq = r["n_qubits"]
             ov = Fraction(1 << nq, nq)
             if not all((
+                type(r) is dict,
+                frozenset(r.keys()) == _P4_SIM_ROW_KEYS,
                 require_int(r["hilbert_dim_2n"], "dim") == (1 << nq),
                 require_int(r["cyclotomic_q_components_4x2n"], "qcomps") == 4 * (1 << nq),
                 require_int(r["density_matrix_entries_4n"], "rho") == (1 << (2 * nq)),

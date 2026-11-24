@@ -329,6 +329,7 @@ class TestParsersDeepSecondaryAuditAndTamperKills(unittest.TestCase):
         self.assertEqual(cm_rep.exception.code, "REPLAY_MISMATCH")
 
         # Schema helper direct kills
+        self.assertEqual(aud._req_dict({"a": 1}, "d"), {"a": 1})
         for fn, code in (
             (lambda: aud._req_dict("x", "d"), "INVALID_SCHEMA_DICT"),
             (lambda: aud._req_dict({"a": 1}, "d", frozenset({"b"})), "INVALID_SCHEMA_KEYS"),
@@ -341,32 +342,57 @@ class TestParsersDeepSecondaryAuditAndTamperKills(unittest.TestCase):
                 fn()
             self.assertEqual(cm_h.exception.code, code)
 
-        # Re-signed hollow-table, extra-key, bool-for-int, int-for-bool, & corrupted-scalar tampers under full_replay=False!
+        # Re-signed hollow-table, strict nested-key, bool-for-int, int-for-bool, & semantic tampers under full_replay=False!
         tampers: tuple[tuple[Any, str], ...] = (
             (lambda p: p.__setitem__("extra", 1), "INVALID_SCHEMA_KEYS"),
+            # Strict nested-key kills across all nested row/dict shapes
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["mozart_2n_nilpotence"][0].__setitem__("extra", 1), "INVALID_SCHEMA_KEYS"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["canaday_splitting_perfect_n1_to_n6"][0].__setitem__("extra", 1), "INVALID_SCHEMA_KEYS"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["cyclotomic_sigma_factorization"].__setitem__("extra", 1), "INVALID_SCHEMA_KEYS"),
+            (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["euler_pentagonal_annihilator"].__setitem__("extra", 1), "INVALID_SCHEMA_KEYS"),
+            (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["ramanujan_e2_e4_convolution"]["perfect_number_witnesses"][0].__setitem__("extra", 1), "INVALID_SCHEMA_KEYS"),
+            (lambda p: p["pillar4_anti_numerology_control"]["golden_ratio_bar_count_refutation"]["cases"][0].__setitem__("extra", 1), "INVALID_SCHEMA_KEYS"),
+            # Semantic probes (closing all 13 S40-DS-01 semantic tampers + prior matrix)
             (lambda p: p["pillar1_frobenius_canaday_euclid"].__setitem__("mozart_2n_nilpotence", []), "INVALID_SCHEMA_LIST"),
             (lambda p: p["pillar1_frobenius_canaday_euclid"]["mozart_2n_nilpotence"][0].__setitem__("steps_to_zero", 99), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["mozart_2n_nilpotence"][0].__setitem__("outcome", "CYCLE"), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar1_frobenius_canaday_euclid"]["canaday_splitting_perfect_n1_to_n6"][0].__setitem__("degree", 99), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["canaday_splitting_perfect_n1_to_n6"][0].__setitem__("sigma_x_eq_xp1_pow", False), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar1_frobenius_canaday_euclid"]["euclid_euler_even_perfect_p2_to_p19"][0].__setitem__("even_perfect_N", 99), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["euclid_euler_even_perfect_p2_to_p19"][0].__setitem__("sigma_2pm1_eq_Mp", False), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar1_frobenius_canaday_euclid"]["composite_exponent_m4_contrast"].__setitem__("z_sigma_N", 240), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["cyclotomic_mozart_obstructions"][0].__setitem__("verified", False), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["cyclotomic_mozart_obstructions"][0].__setitem__("L", 999), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["f2_odd_perfect_square_theorem"].__setitem__("odd_irreducibles_deg2_to_6_count", True), "INVALID_INT_TYPE"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["f2_odd_perfect_square_theorem"].__setitem__("odd_prime_power_cases_checked", 62), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["euler_primes_1_mod_4"][0].update({"q": 9, "phi2_q": 10, "v2_sigma_q1": 1, "v2_sigma_q5": 1}), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["euler_primes_1_mod_4"][0].__setitem__("q", 0), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["euler_primes_1_mod_4"][0].__setitem__("phi2_q", 99), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["euler_primes_1_mod_4"][0].__setitem__("v2_sigma_q1", 2), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["mod3_control_primes"][0].update({"q": 15, "v2_sigma_q1": 4}), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["mod3_control_primes"][0].__setitem__("q", 0), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["mod3_control_primes"][0].__setitem__("v2_sigma_q1", 1), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"].__setitem__("integer_opn_conjecture_remains_open", False), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][0].__setitem__("name", "WRONG"), "INVALID_SCHEMA_KEYS"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][0]["ratios_R2_to_R5_q"].__setitem__(2, "1"), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][0]["ms_ratios_R2_to_R5_q"].__setitem__(2, "1"), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][0]["ratios_R2_to_R5_dec6"].__setitem__(0, "9.999999"), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][0]["ms_ratios_R2_to_R5_dec6"].__setitem__(0, "9.999999"), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][3]["energies_E1_to_E5"].__setitem__(0, -1), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][3].__setitem__("length", 2), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][3]["energies_E1_to_E5"].__setitem__(1, 1), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][3]["ms_ratios_R2_to_R5_q"].__setitem__(0, "1"), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["euler_pentagonal_annihilator"].__setitem__("zero_residual_count", 99), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["euler_pentagonal_annihilator"].__setitem__("delta3_pent_plus_zero", False), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["ramanujan_e2_e4_convolution"]["perfect_number_witnesses"][0].__setitem__("lhs_12_conv", 841), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["ramanujan_e2_e4_convolution"]["perfect_number_witnesses"][0].__setitem__("sigma_3", 1), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar4_anti_numerology_control"]["transposition_invariance_control"]["cases"][0].__setitem__("stage_b_energies_identical", False), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar4_anti_numerology_control"]["transposition_invariance_control"]["cases"][1].__setitem__("stage_a_histogram_preserved", True), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar4_anti_numerology_control"]["radix_invariance_control"]["cases"][0].__setitem__("stage_b_sigma_eq_2N_all_3", False), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar4_anti_numerology_control"]["radix_invariance_control"]["cases"][0].__setitem__("ends_in_6_or_8_in_this_base", True), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar4_anti_numerology_control"]["golden_ratio_bar_count_refutation"]["cases"][0].__setitem__("b", 0), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar4_anti_numerology_control"]["golden_ratio_bar_count_refutation"]["cases"][0].__setitem__("exact_golden_defect_Z", 0), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar4_anti_numerology_control"]["golden_ratio_bar_count_refutation"]["cases"][0].__setitem__("nonzero_defect", False), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["summary"].__setitem__("all_four_pillars_verified", 1), "INVALID_BOOL_TYPE"),
             (lambda p: p["summary"].__setitem__("pillar_count", 3), "SECONDARY_AUDIT_FAILED"),
         )

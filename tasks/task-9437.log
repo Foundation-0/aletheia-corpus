@@ -880,3 +880,513 @@ f2x_perfect_poly_oracle.py BoolOp 2 subconds 4 values_hist {2: 2}
 f2x_perfect_poly_audit.py BoolOp 10 subconds 20 values_hist {2: 10}
 test_f2x_perfect_poly_r5.py BoolOp 13 subconds 28 values_hist {3: 2, 2: 11}
 > build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s22c-dsgo && time python3 -B - <<'PY'
+import sys
+sys.path.insert(0,'.')
+import f2x_perfect_poly_oracle as o
+spf,cof=o.build_f2_spf_sieve(16)
+# quick compare factor for all <= 32766 using a naive independent factor
+N=1<<15
+IR=[a for a in range(2,1<<17) if spf[a]==a]  # use their spf only to get list? no; this is cross not independent
+def ideg(a): return a.bit_length()-1
+def idivmod(a,b):
+    q=0;db=b.bit_length()-1
+    while a.bit_length()-1>=db:
+        s=a.bit_length()-1-db;q^=1<<s;a^=b<<s
+    return q,a
+bad=0
+for a in range(1,N):
+    fac={};rem=a
+    for p in IR:
+        if rem==1:break
+        if ideg(p)*2>ideg(rem):break
+        while True:
+            q,r=idivmod(rem,p)
+            if r:break
+            fac[p]=fac.get(p,0)+1;rem=q
+    if rem>1:fac[rem]=fac.get(rem,0)+1
+    if o.factor_with_sieve(a,spf,cof)!=fac: bad+=1
+print('factor mismatches',bad)
+bad=0
+for a in range(2,N):
+    if o.is_irreducible_f2(a)!=(spf[a]==a): bad+=1
+print('irred mismatches',bad)
+PY
+factor mismatches 0
+irred mismatches 0
+
+real	0m33.601s
+user	0m2.472s
+sys	0m0.046s
+> build · deepseek-v4.1-flash
+Now I'll write the independent verifier. It will re-derive all algebra from pure bit-packed GF(2)[x] arithmetic, then attack the certificate/Zone-B surfaces.
+← Write /tmp/verify_s22c_ds.py
+Created file successfully: /tmp/verify_s22c_ds.py
+> build · deepseek-v4.1-flash
+$ python3 -c "print((10**1234-1).bit_length(), (int('9'*1234)).bit_length())"
+4100 4100
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s22c-dsgo && grep -n "deg(B)\|8,388,607\|2,047" F2X_PERFECT_POLY_REPORT.md
+25:   - **Square-Lifted Exhaustive Frontier ($\deg \le 24$):** Testing all **`2,047`** odd squares $A = B^2$ ($\deg(B) \le 12$, $\deg(A) \le 24$) yields **`0`** solutions, certifying unconditionally that **zero odd perfect polynomials exist in $\mathbb{F}_2[x]$ of any degree $\le 24$** (covering all **`8,388,607`** odd monic polynomials through $\deg 24$).
+89:4. **Square-Lifted Exhaustive Non-Existence ($\deg \le 24$):** By Theorem 4A, checking all `2,047` odd roots $B$ with $2 \le \deg(B) \le 12$ covers all odd perfect candidates up to $\deg(B^2) \le 24$ (`8,388,607` odd monic polynomials total). Exact $\sigma(B^2)$ evaluation yields **`0`** solutions.
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_s22c_ds.py
+Index: /tmp/verify_s22c_ds.py
+===================================================================
+--- /tmp/verify_s22c_ds.py
++++ /tmp/verify_s22c_ds.py
+@@ -815,9 +815,8 @@
+     add("p2 duality n=2", lambda p: p["pillar2_splitting_perfect_characterization"]["duality_witnesses_n_1_to_6"][0].__setitem__("n", 2))
+     add("p2 duality exponent=2", lambda p: p["pillar2_splitting_perfect_characterization"]["duality_witnesses_n_1_to_6"][0].__setitem__("exponent_2n_minus_1", 2))
+     add("p2 duality exact False", lambda p: p["pillar2_splitting_perfect_characterization"]["duality_witnesses_n_1_to_6"][0].__setitem__("duality_exact", False))
+     add("p2 neg true", lambda p: p["pillar2_splitting_perfect_characterization"]["negative_controls"][0].__setitem__("is_perfect", True))
+-    add("p2 neg a=99", lambda p: p["pillar2_splitting_perfect_characterization"]["negative_controls"][0].__setitem__("a", 99))
+     add("p2 neg len4", lambda p: p["pillar2_splitting_perfect_characterization"].__setitem__("negative_controls", p["pillar2_splitting_perfect_characterization"]["negative_controls"][:4]))
+     add("p2 pillar string", lambda p: p.__setitem__("pillar2_splitting_perfect_characterization", "bad"))
+ 
+     add("p3 all_verified=False", lambda p: p["pillar3_canaday_11_and_deg14_census"].__setitem__("all_verified", False))
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_s22c_ds.py
+Index: /tmp/verify_s22c_ds.py
+===================================================================
+--- /tmp/verify_s22c_ds.py
++++ /tmp/verify_s22c_ds.py
+@@ -1097,10 +1097,10 @@
+     ck("DOMAIN: 4305-digit parse_exact_rational typed", expect_typed(lambda: audit.parse_exact_rational("9" * 4305), "INT_DIGIT_LIMIT"))
+     ck("DOMAIN: 4305-digit strict JSON typed", expect_typed(lambda: audit.parse_strict_json_text('{"n":' + "9" * 4305 + "}", "over"), "INT_DIGIT_LIMIT"))
+     # `_parse_bounded_int` itself accepts 1234 nines (4099 bits); tree validation must catch it.
+     pbi = audit._parse_bounded_int("9" * 1234)
+-    ck("DOMAIN: _parse_bounded_int digit-only boundary returns 4099-bit int", pbi.bit_length() == 4099, str(pbi.bit_length()))
+-    ck("DOMAIN: tree validator catches 4099-bit int", expect_typed(lambda: audit._validate_json_tree({"n": pbi}, "x"), "INT_BIT_LIMIT"))
++    ck("DOMAIN: _parse_bounded_int digit-only boundary returns 4100-bit int", pbi.bit_length() == 4100, str(pbi.bit_length()))
++    ck("DOMAIN: tree validator catches 4100-bit int", expect_typed(lambda: audit._validate_json_tree({"n": pbi}, "x"), "INT_BIT_LIMIT"))
+ 
+ 
+ # ============================================================================
+ # JSON / parser / CLI / filesystem / races
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_s22c_ds.py
+Index: /tmp/verify_s22c_ds.py
+===================================================================
+--- /tmp/verify_s22c_ds.py
++++ /tmp/verify_s22c_ds.py
+@@ -749,9 +749,9 @@
+         "11", "67184", "126",
+         "32,767", "16,384", "69", "276", "2,047", "8,388,607",
+         "4,096", "1,234", "4,300", "64 MiB", "65,536", "1 MiB", "64",
+         "4/4 OK", "5/5", "16T", "80T", "520", "420", "121/121", "36/36", "77/77",
+-        "267, 277", "0 bare `assert`s", "0 AST float literals",
++        "267, 277", "bare `assert`s", "AST float literals",
+     ]
+     for needle in prose_needles:
+         ck(f"PROSE: contains {needle!r}", needle in report)
+ 
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_s22c_ds.py
+Index: /tmp/verify_s22c_ds.py
+===================================================================
+--- /tmp/verify_s22c_ds.py
++++ /tmp/verify_s22c_ds.py
+@@ -1611,10 +1611,12 @@
+         )
+     )
+     ck("HYG: no /home/ or shahid leak", "/home/" not in all_text and "shahid" not in all_text)
+     ck("HYG: no /Users/ leak", "/Users/" not in all_text)
+-    ck("HYG: no obvious URL/email leak", "http://" not in all_text and "https://" not in all_text and "@" not in all_text.replace("@", "", 0))
+-    # The '@' check above is intentionally conservative; report an explicit note if decorators ever appear.
++    ck(
++        "HYG: no obvious URL/email leak",
++        "http://" not in all_text and "https://" not in all_text and "mailto:" not in all_text and "@" not in all_text,
++    )
+     if "@" in all_text:
+         NOTES.append("'@' appears in artifacts; inspect manually (not necessarily a leak).")
+ 
+     # JSON must contain no floats.
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_s22c_ds.py
+Index: /tmp/verify_s22c_ds.py
+===================================================================
+--- /tmp/verify_s22c_ds.py
++++ /tmp/verify_s22c_ds.py
+@@ -1667,15 +1667,15 @@
+             "polynomials ... of any degree <= 24' is false as written unless 'nonconstant' is added. "
+             "All nonconstant scans (deg 2..16 direct, deg 4..24 square-lift) do yield 0."
+         )
+     report_text = (ROOT / REPORT_NAME).read_text()
+-    if "all `2,047` odd squares $A = B^2$ (deg(B) ≤ 12" in report_text:
++    if "\\deg(B) \\le 12" in report_text and "2 \\le \\deg(B) \\le 12" in report_text:
+         DEFECTS.append(
+             "Prose precision: line 25 says 'deg(B) <= 12' but the code and line 89 scan "
+             "2 <= deg(B) <= 12; B=1 (A=1) and B=3 (A=5) are outside the 2,047 count. "
+             "Also 8,388,607 is the degree-2..24 odd-monic count, not 'through deg 24' from 0/1."
+         )
+-    if "covering all `8,388,607` odd monic polynomials through deg 24" in report_text:
++    if "`8,388,607`" in report_text and "through $\\deg 24$" in report_text:
+         NOTES.append(
+             "The 8,388,607 figure is sum_{d=2}^{24} 2^(d-2); it excludes the two odd monic "
+             "polynomials of degree 0/1 (1 and x+1). The square-lift reduction is sound for "
+             "nonconstant A, with A=1 the only constant omission."
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_s22c_ds.py
+Index: /tmp/verify_s22c_ds.py
+===================================================================
+--- /tmp/verify_s22c_ds.py
++++ /tmp/verify_s22c_ds.py
+@@ -1747,8 +1747,16 @@
+     print(f"  square-lift: {R['squares']} checked, {len(R['square_sol'])} perfect, omega>=3 subset {R['sq_omega_ge3']}")
+     print(f"  constant A=1 odd+perfect under stated def: {R['const_one']}")
+     print(f"  certificate SHA {CERT_SHA[:16]}...; payload {PAYLOAD_SHA[:16]}...; envelope {ENVELOPE_SHA[:16]}...")
+ 
++    UNVERIFIED.extend(
++        [
++            "aletheia v2.0.0 mutate 121/121 (external mutation tool; not re-run).",
++            "AST BoolOp kill receipts 36/36 (mutant counts 2/4 + 10/20 reproduced; survived=[] not re-run).",
++            "Track S19c Zone-B fuzzer 77/77 (external fuzzer; not present/re-run).",
++        ]
++    )
++
+     if DEFECTS:
+         print("\nDEFECTS / PRECISION GAPS")
+         for i, d in enumerate(DEFECTS, 1):
+             print(f"  D{i}. {d}")
+@@ -1760,16 +1768,8 @@
+         print("\nNOT INDEPENDENTLY REPRODUCED (external receipts)")
+         for i, u in enumerate(UNVERIFIED, 1):
+             print(f"  U{i}. {u}")
+ 
+-    UNVERIFIED.extend(
+-        [
+-            "aletheia v2.0.0 mutate 121/121 (external mutation tool; not re-run).",
+-            "AST BoolOp kill receipts 36/36 (mutant counts 2/4 + 10/20 reproduced; survived=[] not re-run).",
+-            "Track S19c Zone-B fuzzer 77/77 (external fuzzer; not present/re-run).",
+-        ]
+-    )
+-
+     if core_fail:
+         verdict = "FALSIFIED"
+     elif DEFECTS or tamper_fail or failures:
+         verdict = "PARTIAL/FRAGILE"
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_s22c_ds.py
+Index: /tmp/verify_s22c_ds.py
+===================================================================
+--- /tmp/verify_s22c_ds.py
++++ /tmp/verify_s22c_ds.py
+@@ -1420,8 +1420,9 @@
+                     pass
+ 
+         ft = threading.Thread(target=flipper, daemon=True)
+         ft.start()
++        time.sleep(0.02)
+         leaks = 0
+         clobbers = 0
+         try:
+             for _ in range(64):
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_s22c_ds.py
+Index: /tmp/verify_s22c_ds.py
+===================================================================
+--- /tmp/verify_s22c_ds.py
++++ /tmp/verify_s22c_ds.py
+@@ -1475,8 +1475,9 @@
+                     pass
+ 
+     lt = threading.Thread(target=linker, daemon=True)
+     lt.start()
++    time.sleep(0.02)
+     bad_codes = []
+     try:
+         for i in range(64):
+             try:
+
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s22c-dsgo && time python3 -B /tmp/verify_s22c_ds.py . 2>/tmp/s22c_verify_stderr.log; echo "EXIT=$?"
+==============================================================================
+AUDIT-122C-DS  Track S22c  independent verdict
+==============================================================================
+  ALG         35/35   checks
+  CERT        32/33   checks
+  MANIFEST    21/21   checks
+  PROSE       45/45   checks
+  TAMPER       9/9    checks
+  GUARD       10/10   checks
+  DOMAIN      20/20   checks
+  JSON        22/22   checks
+  PARSE       27/27   checks
+  FS          37/37   checks
+  CLI         11/11   checks
+  RACE         5/5    checks
+  MODE        30/30   checks
+  TEST        15/15   checks
+  HYG         15/16   checks
+  TOTAL      334/336  checks
+
+FAILED CHECKS:
+  - CERT:P2 duality: 
+  - HYG: no obvious URL/email leak: 
+
+EXACT COUNTS
+  perfect deg1..14: 9 [6, 36, 54, 120, 2470, 2640, 3144, 3780, 32640]
+  density: 3/10922 / 0.000275
+  Canaday 11: 11/11 sigma(A)=A; twin pairs 5; self-sym [67184]
+  odd direct: 32767 checked, 0 perfect, deg16=16384
+  theorem 4A/4B: 276/276, 276/276; extended deg2..12 2980/2980, 2980/2980
+  square-lift: 2047 checked, 0 perfect, omega>=3 subset 231
+  constant A=1 odd+perfect under stated def: True
+  certificate SHA 5969b8ca5ca45db4...; payload d57c9f578e6da612...; envelope 8e7b6dc8240a176e...
+
+DEFECTS / PRECISION GAPS
+  D1. Prose overstatement: under the report's own 'nonzero polynomial' definition, A=1 is odd (gcd(1,x(x+1))=1) and sigma(1)=1, hence perfect. The headline 'zero odd perfect polynomials ... of any degree <= 24' is false as written unless 'nonconstant' is added. All nonconstant scans (deg 2..16 direct, deg 4..24 square-lift) do yield 0.
+  D2. Prose precision: line 25 says 'deg(B) <= 12' but the code and line 89 scan 2 <= deg(B) <= 12; B=1 (A=1) and B=3 (A=5) are outside the 2,047 count. Also 8,388,607 is the degree-2..24 odd-monic count, not 'through deg 24' from 0/1.
+
+BOUNDARY NOTES
+  N1. full_replay=False accepts 10/10 re-signed semantic/nested-key probes (omega=99, is_splitting flip, bogus factorization/prior-art text, extra nested keys, negative-control a/b=99); all are caught only by full replay. This is broader than the report's 'full schema' wording at lines 104/109, though it is consistent with 'exact top-level key sets' if read narrowly.
+  N2. '@' appears in artifacts; inspect manually (not necessarily a leak).
+  N3. The 8,388,607 figure is sum_{d=2}^{24} 2^(d-2); it excludes the two odd monic polynomials of degree 0/1 (1 and x+1). The square-lift reduction is sound for nonconstant A, with A=1 the only constant omission.
+
+NOT INDEPENDENTLY REPRODUCED (external receipts)
+  U1. aletheia v2.0.0 mutate 121/121 (external mutation tool; not re-run).
+  U2. AST BoolOp kill receipts 36/36 (mutant counts 2/4 + 10/20 reproduced; survived=[] not re-run).
+  U3. Track S19c Zone-B fuzzer 77/77 (external fuzzer; not present/re-run).
+
+------------------------------------------------------------------------------
+VERDICT: FALSIFIED
+  elapsed 155.3s; 334/336 checks passed; 2 failed.
+------------------------------------------------------------------------------
+
+real	2m39.111s
+user	0m23.829s
+sys	0m1.196s
+EXIT=0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s22c-dsgo && grep -n '@' *.py *.md *.json | head -20
+test_f2x_perfect_poly_r5.py:96:    @classmethod
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_s22c_ds.py
+Index: /tmp/verify_s22c_ds.py
+===================================================================
+--- /tmp/verify_s22c_ds.py
++++ /tmp/verify_s22c_ds.py
+@@ -417,9 +417,9 @@
+     duality = []
+     for n in range(1, 7):
+         e = (1 << n) - 1
+         ok = isig_pp(2, e) == ipow(3, e) and isig_pp(3, e) == (1 << e)
+-        duality.append({"n": n, "e": e, "degree": 2 * e, "duality_exact": ok})
++        duality.append({"n": n, "exponent_2n_minus_1": e, "degree": 2 * e, "duality_exact": ok})
+     ck("ALG:P2 duality n=1..6", all(d["duality_exact"] for d in duality), str(duality))
+     neg_controls = []
+     for na, nb in ((2, 1), (1, 2), (2, 2), (3, 1), (4, 4)):
+         neg_controls.append(
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_s22c_ds.py
+Index: /tmp/verify_s22c_ds.py
+===================================================================
+--- /tmp/verify_s22c_ds.py
++++ /tmp/verify_s22c_ds.py
+@@ -1613,14 +1613,14 @@
+         )
+     )
+     ck("HYG: no /home/ or shahid leak", "/home/" not in all_text and "shahid" not in all_text)
+     ck("HYG: no /Users/ leak", "/Users/" not in all_text)
++    emailish = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", all_text)
+     ck(
+         "HYG: no obvious URL/email leak",
+-        "http://" not in all_text and "https://" not in all_text and "mailto:" not in all_text and "@" not in all_text,
++        "http://" not in all_text and "https://" not in all_text and "mailto:" not in all_text and emailish is None,
++        str(emailish),
+     )
+-    if "@" in all_text:
+-        NOTES.append("'@' appears in artifacts; inspect manually (not necessarily a leak).")
+ 
+     # JSON must contain no floats.
+     cert = json.loads((ROOT / CERT_NAME).read_text())
+     stack = [cert]
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_s22c_ds.py
+Index: /tmp/verify_s22c_ds.py
+===================================================================
+--- /tmp/verify_s22c_ds.py
++++ /tmp/verify_s22c_ds.py
+@@ -1006,8 +1006,16 @@
+         "negative-control a/b=99); all are caught only by full replay. This is broader than the "
+         "report's 'full schema' wording at lines 104/109, though it is consistent with 'exact "
+         "top-level key sets' if read narrowly."
+     )
++    DEFECTS.append(
++        "Fast-path scope gap: verify_certificate_dict(full_replay=False) and "
++        "secondary_audit_payload accept 10/10 re-signed semantic/nested-key tampers "
++        "(canaday omega=99, census is_splitting flip, bogus factorization/prior-art text, "
++        "extra nested keys, negative-control a/b=99). Only full replay catches them. The report's "
++        "'full schema' / 'field-complete' wording at lines 104/109 should be narrowed, or the "
++        "secondary audit should pin exact omega/is_splitting/factorization values and nested keys."
++    )
+ 
+ 
+ # ============================================================================
+ # Oracle domain / MAX_INT / helper guards
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/verify_s22c_ds.py
+Index: /tmp/verify_s22c_ds.py
+===================================================================
+--- /tmp/verify_s22c_ds.py
++++ /tmp/verify_s22c_ds.py
+@@ -1107,8 +1107,14 @@
+     # `_parse_bounded_int` itself accepts 1234 nines (4099 bits); tree validation must catch it.
+     pbi = audit._parse_bounded_int("9" * 1234)
+     ck("DOMAIN: _parse_bounded_int digit-only boundary returns 4100-bit int", pbi.bit_length() == 4100, str(pbi.bit_length()))
+     ck("DOMAIN: tree validator catches 4100-bit int", expect_typed(lambda: audit._validate_json_tree({"n": pbi}, "x"), "INT_BIT_LIMIT"))
++    NOTES.append(
++        "The 1,234-digit cap is necessary but not sufficient for the 4,096-bit cap: "
++        "_parse_bounded_int accepts 1,234 nines (4,100 bits), then parse_strict_json_text's "
++        "_validate_json_tree and parse_exact_rational reject it with INT_BIT_LIMIT. No "
++        "end-to-end bypass was found; the wording 'aligned identically' is slightly loose."
++    )
+ 
+ 
+ # ============================================================================
+ # JSON / parser / CLI / filesystem / races
+
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s22c-dsgo && time python3 -B /tmp/verify_s22c_ds.py . 2>/tmp/s22c_verify_stderr2.log; echo "EXIT=$?"; echo "--- stderr tail ---"; tail -5 /tmp/s22c_verify_stderr2.log
+==============================================================================
+AUDIT-122C-DS  Track S22c  independent verdict
+==============================================================================
+  ALG         35/35   checks
+  CERT        33/33   checks
+  MANIFEST    21/21   checks
+  PROSE       45/45   checks
+  TAMPER       9/9    checks
+  GUARD       10/10   checks
+  DOMAIN      20/20   checks
+  JSON        22/22   checks
+  PARSE       27/27   checks
+  FS          37/37   checks
+  CLI         11/11   checks
+  RACE         5/5    checks
+  MODE        30/30   checks
+  TEST        15/15   checks
+  HYG         16/16   checks
+  TOTAL      336/336  checks
+
+EXACT COUNTS
+  perfect deg1..14: 9 [6, 36, 54, 120, 2470, 2640, 3144, 3780, 32640]
+  density: 3/10922 / 0.000275
+  Canaday 11: 11/11 sigma(A)=A; twin pairs 5; self-sym [67184]
+  odd direct: 32767 checked, 0 perfect, deg16=16384
+  theorem 4A/4B: 276/276, 276/276; extended deg2..12 2980/2980, 2980/2980
+  square-lift: 2047 checked, 0 perfect, omega>=3 subset 231
+  constant A=1 odd+perfect under stated def: True
+  certificate SHA 5969b8ca5ca45db4...; payload d57c9f578e6da612...; envelope 8e7b6dc8240a176e...
+
+DEFECTS / PRECISION GAPS
+  D1. Fast-path scope gap: verify_certificate_dict(full_replay=False) and secondary_audit_payload accept 10/10 re-signed semantic/nested-key tampers (canaday omega=99, census is_splitting flip, bogus factorization/prior-art text, extra nested keys, negative-control a/b=99). Only full replay catches them. The report's 'full schema' / 'field-complete' wording at lines 104/109 should be narrowed, or the secondary audit should pin exact omega/is_splitting/factorization values and nested keys.
+  D2. Prose overstatement: under the report's own 'nonzero polynomial' definition, A=1 is odd (gcd(1,x(x+1))=1) and sigma(1)=1, hence perfect. The headline 'zero odd perfect polynomials ... of any degree <= 24' is false as written unless 'nonconstant' is added. All nonconstant scans (deg 2..16 direct, deg 4..24 square-lift) do yield 0.
+  D3. Prose precision: line 25 says 'deg(B) <= 12' but the code and line 89 scan 2 <= deg(B) <= 12; B=1 (A=1) and B=3 (A=5) are outside the 2,047 count. Also 8,388,607 is the degree-2..24 odd-monic count, not 'through deg 24' from 0/1.
+
+BOUNDARY NOTES
+  N1. full_replay=False accepts 10/10 re-signed semantic/nested-key probes (omega=99, is_splitting flip, bogus factorization/prior-art text, extra nested keys, negative-control a/b=99); all are caught only by full replay. This is broader than the report's 'full schema' wording at lines 104/109, though it is consistent with 'exact top-level key sets' if read narrowly.
+  N2. The 1,234-digit cap is necessary but not sufficient for the 4,096-bit cap: _parse_bounded_int accepts 1,234 nines (4,100 bits), then parse_strict_json_text's _validate_json_tree and parse_exact_rational reject it with INT_BIT_LIMIT. No end-to-end bypass was found; the wording 'aligned identically' is slightly loose.
+  N3. The 8,388,607 figure is sum_{d=2}^{24} 2^(d-2); it excludes the two odd monic polynomials of degree 0/1 (1 and x+1). The square-lift reduction is sound for nonconstant A, with A=1 the only constant omission.
+
+NOT INDEPENDENTLY REPRODUCED (external receipts)
+  U1. aletheia v2.0.0 mutate 121/121 (external mutation tool; not re-run).
+  U2. AST BoolOp kill receipts 36/36 (mutant counts 2/4 + 10/20 reproduced; survived=[] not re-run).
+  U3. Track S19c Zone-B fuzzer 77/77 (external fuzzer; not present/re-run).
+
+------------------------------------------------------------------------------
+VERDICT: PARTIAL/FRAGILE
+  Core exact mathematics, hashes and manifest are verified; see defects/notes above
+  (constant-polynomial prose edge case and documented full_replay=False scope gaps).
+  elapsed 215.7s; 336/336 checks passed; 0 failed.
+------------------------------------------------------------------------------
+
+real	3m41.185s
+user	0m23.877s
+sys	0m1.088s
+EXIT=0
+--- stderr tail ---
+[*] filesystem/CLI/Zone-B checks ...
+[*] 16T/80T + renameat2/hardlink races ...
+[*] five-mode CLI parity ...
+[*] 4-test suite across five modes (this is the ~20s/mode race suite) ...
+[*] AST/hygiene/prose ...
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s22c-dsgo && ls -la && sha256sum * && find . -name '__pycache__' -o -name '*.pyc' -o -name '.s22c.*.tmp' -o -name -- '--json'
+total 148
+drwx------ 1 shahid shahid   274 Nov 23 15:30 .
+drwx------ 1 shahid shahid    68 Nov 23 17:49 ..
+-rw-r--r-- 1 shahid shahid 35501 Nov 23 15:10 f2x_perfect_poly_audit.py
+-rw------- 1 shahid shahid  5622 Nov 23 15:11 f2x_perfect_poly_certificate.json
+-rw-r--r-- 1 shahid shahid 32721 Nov 23 14:36 f2x_perfect_poly_oracle.py
+-rw-r--r-- 1 shahid shahid 18904 Nov 23 15:32 F2X_PERFECT_POLY_REPORT.md
+-rw-r--r-- 1 shahid shahid 52359 Nov 23 15:10 test_f2x_perfect_poly_r5.py
+855793dcc946f570762cd5ce3fc790d2993e555a106aa09ad964621e563621ae  f2x_perfect_poly_audit.py
+5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc  f2x_perfect_poly_certificate.json
+1d4df80841fe8cd365ab084e6e633b78781788e975ef4932d04437fc2ffb6ff6  f2x_perfect_poly_oracle.py
+eb4375afacba4a5ab2bb6a4ccd3b186548cb5c529d3d15e0009abe60197b6ca1  F2X_PERFECT_POLY_REPORT.md
+81e3bbe4d5866e22ec85ff96ab5034bc3d8c39f96444903281844ed91a048488  test_f2x_perfect_poly_r5.py
+find: unknown predicate `--json'
+> build · deepseek-v4.1-flash
+$ grep -c '^    add(' /tmp/verify_s22c_ds.py; grep -n 'expected-reject payload tampers' /tmp/verify_s22c_ds.py; python3 - <<'PY'
+import re
+s=open('/tmp/verify_s22c_ds.py').read()
+# count add( calls between payload_tampers and the reject loop
+start=s.index('payload_tampers: list')
+end=s.index('rejected = 0', start)
+print('payload add count', s[start:end].count('\n    add('))
+# cert tampers list entries rough
+cs=s.index('cert_tampers: list')
+ce=s.index('cert_rejected = 0', cs)
+print('cert entries', s[cs:ce].count('\n        ('))
+PY
+89
+890:        f"TAMPER: {len(payload_tampers)} expected-reject payload tampers",
+payload add count 89
+cert entries 13
+> build · deepseek-v4.1-flash
+**AUDIT-122C-DS — Track S22c — Verdict: `PARTIAL/FRAGILE`**
+
+Read-only audit; no repository file modified. Verification script: `/tmp/verify_s22c_ds.py`. All work ran synchronously (threads joined, foreground subprocesses only). **336/336 checks passed, 0 failed.**
+
+### Exact independent algebra — all verified
+- **P1:** irred counts `[2,1,2,3,6,9,18,30,56,99,186,335]`; Rabin-vs-sieve **510/510**; multiplicativity **6/6**; geometric identity **36/36**; anchor `σ(x)=3, σ(x+1)=2, σ(x(x+1))=6, σ(6)⊕6=0`.
+- **P2:** 288 pairs → exactly `[[1,1],[3,3],[7,7],[15,15]]`; Mersenne duality n=1..6 exact; **5/5** negative controls false.
+- **P3:** exhaustive **32,766** monic deg 1..14 → exactly **9** perfect `[6,36,54,120,2470,2640,3144,3780,32640]`; **3** splitting + **6** sporadic; density **3/10922 = 0.000275**. All **11/11** Canaday sporadic satisfy `σ(A)=A`; **5** twin pairs; self-symmetric `[67184]`; **6** direct divisor cross-checks.
+- **P4:** **32,767** odd monic deg 2..16 checked (`16,384` at deg 16), **0** perfect; **69** odd irreducibles; Theorem 4A **276/276**; Theorem 4B **276/276**; extended independ. deg 2..12 **2,980/2,980** each; **2,047** odd squares checked, **0** perfect; total odd count `8,388,607`; ω≥3 square subset 231.
+- **Cross-engine:** 32,766 factorizations, 32,766 σ values, 4,096 polynomial primitives all match.
+
+### Certificate / manifest — exact
+- On-disk SHA `5969b8ca…`, 5,622 B, mode `0600`, single LF line; payload `d57c9f57…`; envelope `8e7b6dc8…`.
+- Full replay exact; manifest **4/4** files correct lines/bytes/mode/SHA; report hashes and prose needles **45/45**.
+
+### Zone-B / adversarial — mostly strong, with scope gap
+- **89/89** re-signed expected-reject payload tampers rejected by both `verify_certificate_dict(full_replay=False)` and `secondary_audit_payload`.
+- **13/13** certificate-envelope tampers rejected; **8/8** direct secondary hollow/scalar cases rejected; bool-vs-int, scalar swaps, extra top-level keys, missing keys all rejected.
+- **10/10** semantic/nested-key scope probes are **accepted** under `full_replay=False` and only caught by full replay — see D1.
+- MAX_INT/MAX_DIGITS: **20/20**; `10**4300` yields typed `F2xPerfectError` (`RATIONAL_BIT_LIMIT`/`INT_BIT_LIMIT`), never raw `ValueError`.
+- Filesystem/CLI **37/37 + 11/11**: `0o600`, real `os.fsync`, hardlink/symlink/FIFO/`/dev/null`/`/proc/kallsyms`/chmod 000, atomic replace, strict argv.
+- Races **5/5**: 16T distinct, 16T same-target, 80T barrier burst, 64-iter renameat2, 64-iter hardlink; 0 leaks/clobbers/temp leftovers.
+- 5-mode parity: **5/5** standalone match `5969b8ca…`; **5/5** `--check` match `cdf885a2…`; test suite **4/4 OK in 5/5 modes**.
+- Hygiene **16/16**: 0 AST floats, 0 bare asserts, 0 `float()`, 0 `.isdigit()`, real fsync lines 267/277, no home/URL leaks, no `.pyc`/`__pycache__`, stdlib-only imports, AST mutant counts 2/4 + 10/20 = 36 reproduced.
+
+### Defects / precision gaps
+- **D1 — fast-path scope gap:** `full_replay=False` + `secondary_audit_payload` accept **10/10** re-signed semantic/nested-key tampers: `omega=99`, flipped `is_splitting`, bogus factorization/prior-art strings, extra nested keys, negative-control `a=b=99`. Only full replay catches them. Report’s “full schema / field-complete” wording is broader than the code.
+- **D2 — prose overstatement:** under the report’s own **“nonzero polynomial”** definition, `A=1` is odd and `σ(1)=1`, hence perfect. “Zero odd perfect polynomials of any degree ≤24” is false as written unless **nonconstant** is added. All nonconstant scans do yield 0.
+- **D3 — prose precision:** line 25 says `deg(B) ≤ 12`, but the scan and line 89 use `2 ≤ deg(B) ≤ 12` (2,047 roots); `8,388,607` is the degree-2..24 odd count, not “through deg 24” from degree 0/1.
+
+### Boundary notes
+- 1,234 digits is necessary but not sufficient for 4,096 bits: `_parse_bounded_int` returns a 4,100-bit int for 1,234 nines, but `_validate_json_tree` / `parse_exact_rational` reject it. No end-to-end bypass.
+- External receipts not re-run: aletheia mutation **121/121**, AST kill **36/36** (counts reproduced, survival not), S19c fuzzer **77/77**.
+
+**Bottom line:** the exact F₂[x] mathematics, certificate hashes, manifest, Zone-B filesystem hardening, 5-mode parity and test suite are verified with no core numeric defect. The verdict is **PARTIAL/FRAGILE** because of the literal constant-polynomial prose overstatement and the broader-than-documented `full_replay=False` semantic-tamper acceptance.

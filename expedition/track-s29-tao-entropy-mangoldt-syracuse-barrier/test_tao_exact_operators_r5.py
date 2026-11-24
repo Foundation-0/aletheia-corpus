@@ -542,17 +542,20 @@ class TrackS29Tests(unittest.TestCase):
         p4_vecs = [[1, 0], [0, 1], [1, 1], [1, 2]]
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [], 2, 0, []), "INT_OUT_OF_RANGE", "poly cap=0")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid("bad", [], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly non-list vecs")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(tuple(p4_vecs), [], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly tuple len4 vecs")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs[:3], [], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly <4 vecs")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid([(1, 0), [0, 1], [1, 1], [1, 2]], [], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly tuple row")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid([[1], [0, 1], [1, 1], [1, 2]], [], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly wrong dim row")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid([[0, 0], [0, 1], [1, 1], [1, 2]], [], 2, 12, []), "ZERO_VECTOR_FORBIDDEN", "poly zero atom")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, "bad", 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly bad dvecs")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, (), 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly empty tuple dvecs")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [([1, 0], 0)], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly short dvec tuple")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [[[1, 0], 0, 1]], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly list dvec entry")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [((1, 0), 0, 1)], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly tuple dv")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [([1], 0, 1)], 2, 12, []), "INVALID_POLYMATROID_INPUT", "poly short dv")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [([0, 0], 0, 1)], 2, 12, []), "ZERO_VECTOR_FORBIDDEN", "poly zero dv")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [], 2, 12, "bad"), "INVALID_POLYMATROID_INPUT", "poly bad copy_triples")
+        _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [], 2, 12, ()), "INVALID_POLYMATROID_INPUT", "poly empty tuple copy_triples")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [], 2, 12, [(1, 0)]), "INVALID_POLYMATROID_INPUT", "poly short triple")
         _expect_err(lambda: oracle.verify_primal_7_4_polymatroid(p4_vecs, [], 2, 12, [[1, 0, 2]]), "INVALID_POLYMATROID_INPUT", "poly list triple")
         col_vecs = [[1, 0], [2, 0], [3, 0], [0, 1]]
@@ -655,6 +658,9 @@ class TrackS29Tests(unittest.TestCase):
         bad_xchk_bool = copy.deepcopy(cert["payload"])
         bad_xchk_bool["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"]["p0_primal_closed_sets_verified"] = _IntSub(100)
         _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_bool), "ALGEBRAIC_CROSSCHECK_FAILED", "intsub crosscheck")
+        bad_xchk_val = copy.deepcopy(cert["payload"])
+        bad_xchk_val["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"]["p0_primal_closed_sets_verified"] = 99
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_val), "ALGEBRAIC_CROSSCHECK_FAILED", "wrong-int crosscheck")
         _check(audit.verify_certificate_file(CERT_PATH, full_replay=False)["valid"] is True, "file non-replay valid")
         _expect_err(lambda: audit.verify_certificate_file(CERT_PATH, full_replay=1), "INVALID_BOOL_TYPE", "file non-bool full_replay")  # type: ignore[arg-type]
         bad_xchk_rec = copy.deepcopy(cert["payload"])
@@ -893,7 +899,7 @@ class TrackS29Tests(unittest.TestCase):
                 _expect_err(lambda: audit.verify_certificate_file(Path("c.json")), "SYMLINK_ANCESTOR_FORBIDDEN", "symlink PWD")
                 os.environ["PWD"] = "/tmp/bad_\udcff_pwd"
                 _expect_err(lambda: audit.read_regular_bytes_capped(Path("c.json"), "spwd"), "INVALID_UTF8_SURROGATE", "surrogate PWD")
-                os.environ["PWD"] = "rel/local_sym"
+                os.environ["PWD"] = "rel/" + str(sym_dir).lstrip("/")
                 _check(audit.read_regular_bytes_capped(Path(".") / "c.json", "relpwd") == cert_bytes, "relative PWD")
                 os.environ["PWD"] = str(real_sub)
                 _check(audit.read_regular_bytes_capped(Path("c.json"), "realpwd") == cert_bytes, "real PWD")

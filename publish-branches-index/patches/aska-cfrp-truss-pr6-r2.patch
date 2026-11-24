@@ -1,18 +1,17 @@
 diff --git a/tests/test_nan_and_zone_b_hardening.py b/tests/test_nan_and_zone_b_hardening.py
 new file mode 100644
-index 0000000..eb0bfd4
+index 0000000..e768c7b
 --- /dev/null
 +++ b/tests/test_nan_and_zone_b_hardening.py
-@@ -0,0 +1,519 @@
+@@ -0,0 +1,518 @@
 +#!/usr/bin/env python3
-+"""Zero-bare-assert R5 regression suite for NaN/Inf fail-closed guards and R2-grade Zone-B atomic cert I/O.
++"""Zero-bare-assert regression suite for NaN/Inf fail-closed guards and atomic dir_fd cert I/O.
 +
 +Covers:
-+  - Headline Track S21c NaN-swallowing regressions (`V_pry=nan`, `beta1(fc=nan)`).
-+  - Full positive-input, exact-type, `10**4300` overflow, and message-verified `CT-R3-MUT-01`
-+    regression coverage across every solver in `verify.py` (killing 100.0% of diff-line mutants
-+    and 100.0% of exhaustive `SWAP + SUBCOND_DEL` AST `BoolOp` mutants!).
-+  - R2-grade atomic `dir_fd` certificate I/O (`0o600` temp mode, `st_nlink <= 1` hardlink
++  - NaN-swallowing regressions (`V_pry=nan`, `beta1(fc=nan)`).
++  - Full positive-input, exact-type, `10**4300` overflow, and exact-message positive-domain
++    regression coverage across every solver in `verify.py`.
++  - Atomic `dir_fd` certificate I/O (`0o600` temp mode, `st_nlink <= 1` hardlink
 +    refusal, pre-replace temp `st_nlink != 1` refusal, `EEXIST` retry/exhaustion, `16T` concurrent
 +    distinct/same-target writes, streaming `max_bytes` cap, deleted-CWD refusal, raw `..` and
 +    logical-`PWD` symlink refusal, lone UTF-16 surrogates, NUL bytes, FIFOs, directories, CRLF).
@@ -109,7 +108,7 @@ index 0000000..eb0bfd4
 +            verify.finite_max_seq([1.0, float("nan")])
 +
 +    def test_headline_nan_swallowing_and_solver_guards_fail_closed(self) -> None:
-+        # 1. Headline Track S21c repro #1: V_pry=nan in evaluate_aci318_ch17_anchor_group (theta=90 deg)
++        # 1. NaN-swallowing regression #1: V_pry=nan in evaluate_aci318_ch17_anchor_group (theta=90 deg)
 +        with self.assertRaises(ValueError):
 +            verify.evaluate_aci318_ch17_anchor_group(
 +                12, 2, 220.0, 140.0, 200.0, 300.0, 8.0, 230.0, 90.0, 35.0,
@@ -154,7 +153,7 @@ index 0000000..eb0bfd4
 +        self.assertLess(shallow_engaged["phi_Ncbg_unreinforced_kN"], shallow_engaged["phi_Nag_bond_group_kN"])
 +        self.assertEqual(shallow_engaged["phi_Vcpg_pryout_kN"], shallow_cover["phi_Vcpg_pryout_kN"])
 +
-+        # 2. Headline Track S21c repro #2: beta1(fc_MPa=nan) + every subcondition of beam L311
++        # 2. NaN-swallowing regression #2: beta1(fc_MPa=nan) + every subcondition of beam geometry/strength guard
 +        with self.assertRaises(ValueError):
 +            verify.solve_rc_cfrp_beam(300.0, 520.0, 600.0, float("nan"), 1500.0, 420.0, 200000.0, 240.0, 195800.0, 0.01)
 +        for bad_beam in (
@@ -168,7 +167,7 @@ index 0000000..eb0bfd4
 +                verify.solve_rc_cfrp_beam(b_v, d_v, h_v, fc_v, 1500.0, 420.0, 200000.0, 240.0, 195800.0, 0.01)
 +            self.assertIn("beam geometry/strength inputs must be > 0", str(ctx.exception))
 +
-+        # 3. CT-R3-MUT-01(a): aci440_ebr_debonding_strain — test ALL 4 subconditions of L174 individually!
++        # 3. aci440_ebr_debonding_strain — test all 4 positive-domain subconditions individually
 +        with self.assertRaises(ValueError):
 +            verify.aci440_ebr_debonding_strain(float("nan"), 2, 195800.0, 1.2, 0.02)
 +        with self.assertRaises(ValueError):
@@ -233,7 +232,7 @@ index 0000000..eb0bfd4
 +                    9.4, 13.5, 180.0, 150.0, True,
 +                )
 +
-+        # 4. size_dual_cartridge_epoxy, shear_stitch_contribution_kN, & CT-R3-MUT-01(b) cole_bondline_eis exact messages!
++        # 4. size_dual_cartridge_epoxy, shear_stitch_contribution_kN, & cole_bondline_eis exact messages
 +        with self.assertRaises(ValueError) as ctx:
 +            verify.size_dual_cartridge_epoxy(5600.0, 2, 12.0, 20.0, 240.0, 18, 226.0, 8.0, 12.0, 24, 230.0, 8.0, 12.0, cartridge_vol_mL=0.0)
 +        self.assertIn("cartridge_vol_mL must be > 0", str(ctx.exception))
@@ -254,7 +253,7 @@ index 0000000..eb0bfd4
 +        with self.assertRaises(ValueError):
 +            verify.shear_stitch_contribution_kN(1e308, 1e308, 480.0, 150.0)
 +
-+        # CT-R3-MUT-01(b): match exact error messages so cmath.log(0j) NEVER masks tau_s/freqs_Hz/omega_tau mutants!
++        # Match exact error messages so cmath.log(0j) never masks tau_s/freqs_Hz/omega_tau guard checks
 +        for bad_tau in (0.0, -1.0):
 +            with self.assertRaises(ValueError) as ctx:
 +                verify.cole_bondline_eis([100.0], 12.0, 420.0, bad_tau, 0.75)
@@ -301,7 +300,7 @@ index 0000000..eb0bfd4
 +            self.assertFalse(verify.verify_canonical_cert_bytes(good, _BytesSub(cert_bytes))[0])
 +            self.assertFalse(verify.write_canonical_cert_bytes(good, _BytesSub(cert_bytes))[0])
 +
-+            # ZB06 bool-as-int, ZB07 duplicate key, ZB08 int-as-float, ZB10 CRLF, ZB03 5000-digit, ZB16 utf8/trunc
++            # Malformed certs: bool-as-int, duplicate key, int-as-float, CRLF, 5000-digit, invalid UTF-8/truncated
 +            for name, payload_b in (
 +                ("zb06.json", cert_bytes.replace(b"true", b"1", 1)),
 +                ("zb07.json", cert_bytes.replace(b'"certificate_version": "0.3.0",', b'"certificate_version": "0.0.0",\n  "certificate_version": "0.3.0",', 1)),
@@ -320,7 +319,7 @@ index 0000000..eb0bfd4
 +            self.assertFalse(ok_crlf)
 +            self.assertIn("CRLF", reason_crlf)
 +
-+            # ZB14 symlink target, symlink ancestor, raw .. symlink, relative PWD symlink, Path subclass, NUL, surrogate
++            # Symlink target, symlink ancestor, raw .. symlink, relative PWD symlink, Path subclass, NUL, surrogate
 +            sym = root / "sym.json"
 +            sym.symlink_to(good)
 +            ok_sym, r_sym = verify.verify_canonical_cert_bytes(sym, cert_bytes)
@@ -377,7 +376,7 @@ index 0000000..eb0bfd4
 +            self.assertFalse(verify.verify_canonical_cert_bytes(Path("a\x00b"), cert_bytes)[0])
 +            self.assertFalse(verify.verify_canonical_cert_bytes(Path(str(root) + "/\ud800"), cert_bytes)[0])
 +
-+            # ZB15 directory, FIFO, hardlink refusal, 0o600 mode, EEXIST retry/exhaustion, pre-replace nlink!=1
++            # Directory, FIFO, hardlink refusal, 0o600 mode, EEXIST retry/exhaustion, pre-replace nlink!=1
 +            d_target = root / "dir_cert"
 +            d_target.mkdir()
 +            ok_dir, r_dir = verify.verify_canonical_cert_bytes(d_target, cert_bytes)

@@ -101,46 +101,38 @@ class Test01ZoneBPrimitivesAndParsers(unittest.TestCase):
         self._expect_err("INVALID_UTF8_SURROGATE", oracle.require_hex64, "\ud800" * 64, "h")
 
     def test_bounded_int_rational_and_decimal_trunc(self) -> None:
-        # parse_bounded_int
+        # parse_bounded_int (default MAX_INT_DIGITS=617 / MAX_INT_BITS=2048 without monkeypatching)
+        max_2048 = (1 << oracle.MAX_INT_BITS) - 1
         self.assertEqual(oracle.parse_bounded_int(0), 0)
         self.assertEqual(oracle.parse_bounded_int("0"), 0)
         self.assertEqual(oracle.parse_bounded_int("-42", lo=-50, hi=50), -42)
-        self.assertEqual(oracle.parse_bounded_int("1" + "0" * (oracle.MAX_RATIONAL_CHARS - 1)), 10 ** (oracle.MAX_RATIONAL_CHARS - 1))
-        self.assertEqual(oracle.parse_bounded_int((1 << oracle.MAX_INT_BITS) - 1), (1 << oracle.MAX_INT_BITS) - 1)
+        self.assertEqual(oracle.parse_bounded_int(str(max_2048)), max_2048)
+        self.assertEqual(oracle.parse_bounded_int(str(-max_2048)), -max_2048)
+        self.assertEqual(oracle.parse_bounded_int(max_2048), max_2048)
         self._expect_err("INT_TOO_LARGE", oracle.parse_bounded_int, 1 << oracle.MAX_INT_BITS)
+        self._expect_err("INT_TOO_LARGE", oracle.parse_bounded_int, "9" * oracle.MAX_INT_DIGITS)
         self._expect_err("INVALID_INT", oracle.parse_bounded_int, True)
         self._expect_err("INVALID_INT", oracle.parse_bounded_int, _RUNTIME_FLOAT)
-        self._expect_err("INVALID_INT_STR", oracle.parse_bounded_int, "1" * (oracle.MAX_RATIONAL_CHARS + 1))
+        self._expect_err("INVALID_INT_STR", oracle.parse_bounded_int, "1" * (oracle.MAX_INT_DIGITS + 2))
         self._expect_err("INVALID_INT_STR", oracle.parse_bounded_int, "")
         self._expect_err("INVALID_INT_STR", oracle.parse_bounded_int, "00")
         self._expect_err("INVALID_INT_STR", oracle.parse_bounded_int, "-0")
         self._expect_err("INVALID_INT_STR", oracle.parse_bounded_int, "\u0661\u0662")
         self._expect_err("INT_OUT_OF_RANGE", oracle.parse_bounded_int, "10", hi=5)
-        old_max = oracle.MAX_RATIONAL_CHARS
-        try:
-            oracle.MAX_RATIONAL_CHARS = 700
-            self.assertEqual(
-                oracle.parse_bounded_int(str((1 << oracle.MAX_INT_BITS) - 1)),
-                (1 << oracle.MAX_INT_BITS) - 1,
-            )
-            self._expect_err("INT_TOO_LARGE", oracle.parse_bounded_int, "9" * 620)
-            self._expect_err("RATIONAL_TOO_LARGE", oracle.parse_exact_rational, "9" * 620)
-            self._expect_err("RATIONAL_TOO_LARGE", oracle.parse_exact_rational, "1/" + "9" * 620)
-        finally:
-            oracle.MAX_RATIONAL_CHARS = old_max
 
-        # parse_exact_rational & format_rational
+        # parse_exact_rational & format_rational (default MAX_RATIONAL_CHARS = 2*617 + 2 = 1236)
         self.assertEqual(oracle.parse_exact_rational(0), Fraction(0, 1))
         self.assertEqual(oracle.parse_exact_rational(-7), Fraction(-7, 1))
         self.assertEqual(oracle.parse_exact_rational(Fraction(3, 5)), Fraction(3, 5))
         self.assertEqual(oracle.parse_exact_rational("0"), Fraction(0, 1))
         self.assertEqual(oracle.parse_exact_rational("-13/7"), Fraction(-13, 7))
-        self.assertEqual(
-            oracle.parse_exact_rational("1" + "0" * (oracle.MAX_RATIONAL_CHARS - 1)),
-            Fraction(10 ** (oracle.MAX_RATIONAL_CHARS - 1), 1),
-        )
-        self.assertEqual(oracle.parse_exact_rational((1 << oracle.MAX_INT_BITS) - 1), Fraction((1 << oracle.MAX_INT_BITS) - 1, 1))
+        max_rat_str = f"-{max_2048}/{max_2048 - 1}"
+        self.assertEqual(len(max_rat_str), oracle.MAX_RATIONAL_CHARS)
+        self.assertEqual(oracle.parse_exact_rational(max_rat_str), Fraction(-max_2048, max_2048 - 1))
+        self.assertEqual(oracle.parse_exact_rational(max_2048), Fraction(max_2048, 1))
         self._expect_err("RATIONAL_TOO_LARGE", oracle.parse_exact_rational, 1 << oracle.MAX_INT_BITS)
+        self._expect_err("RATIONAL_TOO_LARGE", oracle.parse_exact_rational, "9" * oracle.MAX_INT_DIGITS)
+        self._expect_err("RATIONAL_TOO_LARGE", oracle.parse_exact_rational, "1/" + "9" * oracle.MAX_INT_DIGITS)
         self._expect_err("RATIONAL_TOO_LARGE", oracle.parse_exact_rational, Fraction(1 << oracle.MAX_INT_BITS, 1))
         self._expect_err("RATIONAL_TOO_LARGE", oracle.parse_exact_rational, Fraction(1, 1 << oracle.MAX_INT_BITS))
         self._expect_err("INVALID_RATIONAL_TYPE", oracle.parse_exact_rational, True)
@@ -648,6 +640,10 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
         unver["payload"]["pillar1_cyclotomic_clifford_t"]["pillar_verified"] = False
         self._expect_err("PILLAR_NOT_VERIFIED", oracle.validate_certificate_payload, self._resign(unver), full_replay=False)
 
+        extra_pk = copy.deepcopy(self.valid_cert)
+        extra_pk["payload"]["pillar1_cyclotomic_clifford_t"]["rogue_extra"] = 1
+        self._expect_err("INVALID_PILLAR_KEYS", oracle.validate_certificate_payload, self._resign(extra_pk), full_replay=False)
+
         bool_int = copy.deepcopy(self.valid_cert)
         bool_int["payload"]["pillar2_silq_static_typechecker"]["valid_program_count"] = True
         self._expect_err("BOOL_IN_NON_BOOL_FIELD", oracle.validate_certificate_payload, self._resign(bool_int), full_replay=False)
@@ -678,7 +674,7 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
 
         self._expect_err("AUDIT_PAYLOAD_TYPE", audit.secondary_audit_payload, [])
         self._expect_err("AUDIT_SCHEMA_ERROR", audit.secondary_audit_payload, {"all_verified": True})
-        self._expect_err("AUDIT_SCHEMA_ERROR", audit.secondary_audit_payload, {"all_verified": True, "pillar1_cyclotomic_clifford_t": None})
+        self._expect_err("AUDIT_SCHEMA_TYPE", audit.secondary_audit_payload, {"all_verified": True, "literature_anchors_n0": base_p["literature_anchors_n0"], "pillar1_cyclotomic_clifford_t": None})
 
         def _tamper(code: str, mutator) -> None:
             p = copy.deepcopy(base_p)
@@ -687,8 +683,19 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
 
         _tamper("AUDIT_ALL_VERIFIED_FALSE", lambda p: p.__setitem__("all_verified", False))
         _tamper("INVALID_BOOL", lambda p: p.__setitem__("all_verified", 1))
+        _tamper("AUDIT_META_ANCHORS", lambda p: p.__setitem__("literature_anchors_n0", ["forged", "forged"]))
 
-        # Pillar 1 tampers (incl. S38-VER-02 & S38-DS-02)
+        # Pillar 1 tampers (incl. strict keysets, ring_representation, dyadic denominator, & exact Born vectors)
+        _tamper("AUDIT_SCHEMA_ERROR", lambda p: p["pillar1_cyclotomic_clifford_t"].__setitem__("extra_p1", 1))
+        _tamper("AUDIT_P1_RING", lambda p: p["pillar1_cyclotomic_clifford_t"].__setitem__("ring_representation", "fake"))
+        _tamper("AUDIT_P1_UNITARY", lambda p: p["pillar1_cyclotomic_clifford_t"]["gate_certifications"][0].__setitem__("extra_g", 1))
+        _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"].__setitem__("extra_w", 1))
+        _tamper("AUDIT_SCHEMA_TYPE", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"].__setitem__("bell_pair", []))
+        _tamper("AUDIT_P1_NON_DYADIC", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"].__setitem__("born_probs_qsqrt2", [["1/3", "0"], ["2/3", "0"], ["0", "0"], ["0", "0"]]))
+        _tamper("AUDIT_P1_NON_DYADIC", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["magic_HTH_ket0"].__setitem__("born_probs_qsqrt2", [["1/2", "1/3"], ["1/2", "-1/3"]]))
+        _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"].__setitem__("born_probs_qsqrt2", [["1/4", "0"], ["1/4", "0"], ["1/4", "0"], ["1/4", "0"]]))
+        _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["ghz_3q"].__setitem__("born_probs_qsqrt2", [["1", "0"]] + [["0", "0"]] * 7))
+        _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["toffoli_superposed"].__setitem__("born_probs_qsqrt2", [["1", "0"]] + [["0", "0"]] * 7))
         _tamper("AUDIT_P1_GATES", lambda p: p["pillar1_cyclotomic_clifford_t"]["gate_certifications"].pop())
         _tamper("AUDIT_P1_GATE_DIMS", lambda p: p["pillar1_cyclotomic_clifford_t"]["gate_certifications"][0].__setitem__("dim", 4))
         _tamper("INVALID_INT", lambda p: p["pillar1_cyclotomic_clifford_t"]["gate_certifications"][0].__setitem__("dim", True))
@@ -707,37 +714,47 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
         _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"].__setitem__("born_witnesses", []))
         _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"].pop("bell_pair"))
         _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"].__setitem__("all_witnesses_unit_norm", False))
-        _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["magic_HTH_ket0"].__setitem__("born_probs_qsqrt2", []))
-        _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"].__setitem__("born_probs_qsqrt2", (["1/2", "0"], ["0", "0"], ["0", "0"], ["1/2", "0"])))
-        _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"].__setitem__("born_probs_qsqrt2", [["1/2", "0"], ["1/2", "0"]]))
-        _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"]["born_probs_qsqrt2"].__setitem__(0, ("1/2", "0")))
-        _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"]["born_probs_qsqrt2"].__setitem__(0, ["1/2"]))
-        _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"].__setitem__("born_probs_qsqrt2", [["-1/2", "0"], ["3/2", "0"], ["0", "0"], ["0", "0"]]))
+        _tamper("AUDIT_P1_BORN_SHAPE", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["magic_HTH_ket0"].__setitem__("born_probs_qsqrt2", []))
+        _tamper("AUDIT_P1_BORN_SHAPE", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"].__setitem__("born_probs_qsqrt2", (["1/2", "0"], ["0", "0"], ["0", "0"], ["1/2", "0"])))
+        _tamper("AUDIT_P1_BORN_SHAPE", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"].__setitem__("born_probs_qsqrt2", [["1/2", "0"], ["1/2", "0"]]))
+        _tamper("AUDIT_P1_BORN_PAIR", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"]["born_probs_qsqrt2"].__setitem__(0, ("1/2", "0")))
+        _tamper("AUDIT_P1_BORN_PAIR", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"]["born_probs_qsqrt2"].__setitem__(0, ["1/2"]))
+        _tamper("AUDIT_P1_BORN_NEGATIVE", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"].__setitem__("born_probs_qsqrt2", [["-1/2", "0"], ["3/2", "0"], ["0", "0"], ["0", "0"]]))
         _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"].__setitem__("born_probs_qsqrt2", [["1/4", "0"], ["0", "0"], ["0", "0"], ["1/4", "0"]]))
         _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["magic_HTH_ket0"].__setitem__("born_probs_qsqrt2", [["1/2", "0"], ["1/2", "0"]]))
         _tamper("AUDIT_P1_BORN", lambda p: p["pillar1_cyclotomic_clifford_t"]["born_witnesses"]["bell_pair"].__setitem__("sum_q", "2"))
         _tamper("AUDIT_P1_NONUNITARY", lambda p: p["pillar1_cyclotomic_clifford_t"].__setitem__("must_fail_non_unitary_rejected", False))
         _tamper("AUDIT_P1_NONUNITARY", lambda p: p["pillar1_cyclotomic_clifford_t"].__setitem__("pillar_verified", False))
 
-        # Pillar 2 tampers
+        # Pillar 2 tampers (incl. strict keysets, annotation, synthesis list, must-fail exact codes/details/names)
+        _tamper("AUDIT_SCHEMA_ERROR", lambda p: p["pillar2_silq_static_typechecker"].__setitem__("extra_p2", 1))
+        _tamper("AUDIT_SCHEMA_TYPE", lambda p: p.__setitem__("pillar2_silq_static_typechecker", []))
         _tamper("AUDIT_P2_VALID_COUNT", lambda p: p["pillar2_silq_static_typechecker"].__setitem__("valid_program_count", 5))
         _tamper("INVALID_INT", lambda p: p["pillar2_silq_static_typechecker"].__setitem__("valid_program_count", True))
         _tamper("AUDIT_P2_VALID_TYPED", lambda p: p["pillar2_silq_static_typechecker"]["valid_programs"][0].__setitem__("well_typed", False))
+        _tamper("AUDIT_P2_VALID_TYPED", lambda p: p["pillar2_silq_static_typechecker"]["valid_programs"][0].__setitem__("extra_vp", 1))
+        _tamper("AUDIT_P2_VALID_TYPED", lambda p: p["pillar2_silq_static_typechecker"]["valid_programs"][0].__setitem__("annotation", "general"))
         _tamper("AUDIT_P2_VALID_TYPED", lambda p: p["pillar2_silq_static_typechecker"]["valid_programs"][0].__setitem__("return_types", ["!B", "!B"]))
         _tamper("AUDIT_P2_VALID_TYPED", lambda p: p["pillar2_silq_static_typechecker"]["valid_programs"][1].__setitem__("name", p["pillar2_silq_static_typechecker"]["valid_programs"][0]["name"]))
+        _tamper("AUDIT_P2_VALID_TYPED", lambda p: p["pillar2_silq_static_typechecker"]["valid_programs"][2].__setitem__("synthesized_uncomputations", []))
         _tamper("AUDIT_P2_FAIL_COUNT", lambda p: p["pillar2_silq_static_typechecker"].__setitem__("must_fail_program_count", 6))
         _tamper("AUDIT_P2_FAIL_REJECTED", lambda p: p["pillar2_silq_static_typechecker"]["must_fail_programs"][0].__setitem__("well_typed", True))
+        _tamper("AUDIT_P2_FAIL_REJECTED", lambda p: p["pillar2_silq_static_typechecker"]["must_fail_programs"][0].__setitem__("extra_fp", 1))
+        _tamper("AUDIT_P2_FAIL_REJECTED", lambda p: p["pillar2_silq_static_typechecker"]["must_fail_programs"][0].__setitem__("annotation", "mfree"))
+        _tamper("AUDIT_P2_FAIL_REJECTED", lambda p: p["pillar2_silq_static_typechecker"]["must_fail_programs"][0].__setitem__("synthesized_uncomputations", ["X"]))
         _tamper("INVALID_BOOL", lambda p: p["pillar2_silq_static_typechecker"]["must_fail_programs"][0].__setitem__("well_typed", 0))
-        def _null_err_codes(p: dict) -> None:
+        def _rename_err_codes(p: dict) -> None:
             r0 = p["pillar2_silq_static_typechecker"]["must_fail_programs"][0]
-            r0["type_error_code"] = None
-            r0["expected_error_code"] = None
-        _tamper("AUDIT_P2_FAIL_REJECTED", _null_err_codes)
-        _tamper("AUDIT_P2_FAIL_REJECTED", lambda p: p["pillar2_silq_static_typechecker"]["must_fail_programs"][0].__setitem__("type_error_detail", ""))
-        _tamper("AUDIT_P2_FAIL_REJECTED", lambda p: p["pillar2_silq_static_typechecker"]["must_fail_programs"][1].__setitem__("name", p["pillar2_silq_static_typechecker"]["must_fail_programs"][0]["name"]))
-        _tamper("AUDIT_P2_UNCOMP", lambda p: p["pillar2_silq_static_typechecker"]["valid_programs"][2].__setitem__("synthesized_uncomputations", []))
+            r0["type_error_code"] = "FORGED_CODE"
+            r0["expected_error_code"] = "FORGED_CODE"
+        _tamper("AUDIT_P2_FAIL_REJECTED", _rename_err_codes)
+        _tamper("AUDIT_P2_FAIL_REJECTED", lambda p: p["pillar2_silq_static_typechecker"]["must_fail_programs"][0].__setitem__("type_error_detail", "forged detail"))
+        _tamper("AUDIT_P2_FAIL_REJECTED", lambda p: p["pillar2_silq_static_typechecker"]["must_fail_programs"][1].__setitem__("name", "renamed_fail"))
 
-        # Pillar 3 tampers (incl. hermitian, trace_is_one, interference_*, purity_strictly_dropped)
+        # Pillar 3 tampers (incl. strict keysets, hermitian, trace_is_one, interference_*, purity_strictly_dropped)
+        _tamper("AUDIT_SCHEMA_ERROR", lambda p: p["pillar3_uncomputation_partial_trace"].__setitem__("extra_p3", 1))
+        _tamper("AUDIT_SCHEMA_TYPE", lambda p: p.__setitem__("pillar3_uncomputation_partial_trace", []))
+        _tamper("AUDIT_P3_DJ_CLEAN", lambda p: p["pillar3_uncomputation_partial_trace"]["deutsch_jozsa_uncomputed_clean"].__setitem__("extra_w3", 1))
         _tamper("AUDIT_P3_DJ_CLEAN", lambda p: p["pillar3_uncomputation_partial_trace"]["deutsch_jozsa_uncomputed_clean"].__setitem__("purity_Tr_rho_sq", "1/2"))
         _tamper("AUDIT_P3_DJ_CLEAN", lambda p: p["pillar3_uncomputation_partial_trace"]["deutsch_jozsa_uncomputed_clean"].__setitem__("hermitian", False))
         _tamper("AUDIT_P3_DJ_CLEAN", lambda p: p["pillar3_uncomputation_partial_trace"]["deutsch_jozsa_uncomputed_clean"].__setitem__("trace_is_one", False))
@@ -749,14 +766,28 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
         _tamper("AUDIT_P3_GROVER_GARBAGE", lambda p: p["pillar3_uncomputation_partial_trace"]["toffoli_grover_dropped_garbage"].__setitem__("purity_Tr_rho_sq", "1/2"))
         _tamper("AUDIT_P3_FLAGS", lambda p: p["pillar3_uncomputation_partial_trace"].__setitem__("purity_strictly_dropped", False))
 
-        # Pillar 4 tampers (incl. ERASE witness, AND bounds, overhead rational & decimal)
+        # Pillar 4 tampers (incl. strict keysets, n_in_bits/input_state_count/distinct_output_count/max_fiber_size metadata)
+        _tamper("AUDIT_SCHEMA_ERROR", lambda p: p["pillar4_landauer_nested_simulation"].__setitem__("extra_p4", 1))
+        _tamper("AUDIT_SCHEMA_TYPE", lambda p: p.__setitem__("pillar4_landauer_nested_simulation", []))
+        _tamper("AUDIT_P4_LANDAUER_AND", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_and_2_to_1"].__setitem__("extra_and", 1))
+        _tamper("AUDIT_P4_LANDAUER_AND", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_and_2_to_1"].__setitem__("n_in_bits", 9))
+        _tamper("AUDIT_P4_LANDAUER_AND", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_and_2_to_1"].__setitem__("input_state_count", 8))
+        _tamper("AUDIT_P4_LANDAUER_AND", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_and_2_to_1"].__setitem__("distinct_output_count", 3))
+        _tamper("AUDIT_P4_LANDAUER_AND", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_and_2_to_1"].__setitem__("max_fiber_size", 4))
         _tamper("AUDIT_P4_LANDAUER_AND", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_and_2_to_1"].__setitem__("two_pow_N_H_X_given_Y", 26))
         _tamper("AUDIT_P4_LANDAUER_AND", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_and_2_to_1"].__setitem__("landauer_erasure_lower_bound_bits", "999"))
         _tamper("INVALID_INT", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_and_2_to_1"].__setitem__("two_pow_N_H_X_given_Y", True))
+        _tamper("AUDIT_P4_LANDAUER_ERASE", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_reset_1_to_1"].__setitem__("extra_er", 1))
+        _tamper("AUDIT_P4_LANDAUER_ERASE", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_reset_1_to_1"].__setitem__("n_in_bits", 2))
+        _tamper("AUDIT_P4_LANDAUER_ERASE", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_reset_1_to_1"].__setitem__("max_fiber_size", 1))
         _tamper("AUDIT_P4_LANDAUER_ERASE", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_reset_1_to_1"].__setitem__("two_pow_N_H_X_given_Y", 999))
         _tamper("AUDIT_P4_LANDAUER_ERASE", lambda p: p["pillar4_landauer_nested_simulation"]["irreversible_reset_1_to_1"].__setitem__("is_bijection", True))
+        _tamper("AUDIT_P4_TOFFOLI", lambda p: p["pillar4_landauer_nested_simulation"]["reversible_toffoli_3_to_3"].__setitem__("extra_ccx", 1))
+        _tamper("AUDIT_P4_TOFFOLI", lambda p: p["pillar4_landauer_nested_simulation"]["reversible_toffoli_3_to_3"].__setitem__("n_in_bits", 2))
+        _tamper("AUDIT_P4_TOFFOLI", lambda p: p["pillar4_landauer_nested_simulation"]["reversible_toffoli_3_to_3"].__setitem__("max_fiber_size", 2))
         _tamper("AUDIT_P4_TOFFOLI", lambda p: p["pillar4_landauer_nested_simulation"]["reversible_toffoli_3_to_3"].__setitem__("involution_verified", False))
         _tamper("AUDIT_P4_SIM_N", lambda p: p["pillar4_landauer_nested_simulation"]["nested_simulation_table_n1_to_n20"].pop())
+        _tamper("AUDIT_P4_SIM_SCALING", lambda p: p["pillar4_landauer_nested_simulation"]["nested_simulation_table_n1_to_n20"][0].__setitem__("extra_row", 1))
         _tamper("AUDIT_P4_SIM_SCALING", lambda p: p["pillar4_landauer_nested_simulation"]["nested_simulation_table_n1_to_n20"][0].__setitem__("hilbert_dim_2n", 3))
         _tamper("AUDIT_P4_SIM_SCALING", lambda p: p["pillar4_landauer_nested_simulation"]["nested_simulation_table_n1_to_n20"][19].__setitem__("overhead_2n_over_n", "999"))
         _tamper("AUDIT_P4_SIM_SCALING", lambda p: p["pillar4_landauer_nested_simulation"]["nested_simulation_table_n1_to_n20"][19].__setitem__("overhead_decimal_trunc2", "999.00"))

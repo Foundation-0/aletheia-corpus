@@ -1,0 +1,464 @@
+CLEANED s43-dsgo AND COPIED s45-dsgo
+
+> build · deepseek-v4.1-flash
+I'll start by examining the current directory to find the 5 files I need to audit.
+→ Read . 
+> build · deepseek-v4.1-flash
+→ Read atomic_mova_uno_audit.py 
+→ Read atomic_mova_uno_oracle.py 
+> build · deepseek-v4.1-flash
+→ Read test_atomic_mova_uno_r5.py 
+→ Read ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md 
+> build · deepseek-v4.1-flash
+→ Read atomic_mova_uno_certificate.json 
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && ls -la && wc -l -c * && sha256sum * && stat -c '%n %a %s' *
+total 148
+drwx------ 1 shahid shahid   282 Nov 23 18:49 .
+drwx------ 1 shahid shahid    36 Nov 23 19:00 ..
+-rw-r--r-- 1 shahid shahid 38309 Nov 23 18:36 atomic_mova_uno_audit.py
+-rw------- 1 shahid shahid  9567 Nov 23 18:39 atomic_mova_uno_certificate.json
+-rw-r--r-- 1 shahid shahid 36467 Nov 23 18:36 atomic_mova_uno_oracle.py
+-rw-r--r-- 1 shahid shahid 13304 Nov 23 18:49 ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md
+-rw-r--r-- 1 shahid shahid 44557 Nov 23 18:38 test_atomic_mova_uno_r5.py
+   834  38309 atomic_mova_uno_audit.py
+     1   9567 atomic_mova_uno_certificate.json
+   821  36467 atomic_mova_uno_oracle.py
+   110  13304 ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md
+   826  44557 test_atomic_mova_uno_r5.py
+  2592 142204 total
+d0a3c3b1b1198030c831781b8a126dddeb75b8a967a9e27349362739665e3ffa  atomic_mova_uno_audit.py
+651338833ae035bd0cb91709fab1222ca3976e8f87d14bfcc475998410019270  atomic_mova_uno_certificate.json
+afb2afeea4183f49164f2fff5d6a4457174d79b20d1d1ee07fce295f6a8a6b89  atomic_mova_uno_oracle.py
+b2417a39cd39c3cf17b5ae0ab9dd8dbb567b3893223b2caedf9211234a989115  ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md
+1c6a009506eca88b9ced29b3e926e2c87fd81c908fe4c7c8d24eae28209417fc  test_atomic_mova_uno_r5.py
+atomic_mova_uno_audit.py 644 38309
+atomic_mova_uno_certificate.json 600 9567
+atomic_mova_uno_oracle.py 644 36467
+ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md 644 13304
+test_atomic_mova_uno_r5.py 644 44557
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && grep -noE 'S[0-9]{2,3}[a-z]?|AUDIT[-_][A-Z0-9_-]+|TRACK-S[0-9]+|test_[0-9]+|R[0-9]' ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md | sort | uniq -c
+1 100:R4
+      1 11:S45
+      1 1:S45
+      1 3:TRACK-S45
+      1 73:test_07
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && python3 -V && python3 -c "import os; print('euid', os.geteuid()); print('kallsyms', os.path.exists('/proc/kallsyms'), os.path.getsize('/proc/kallsyms') if os.path.exists('/proc/kallsyms') else None)" && grep -nE '\b(min|max|float)\s*\(' atomic_mova_uno_oracle.py atomic_mova_uno_audit.py test_atomic_mova_uno_r5.py || true
+Python 3.14.8
+euid 1000
+kallsyms True 0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && python3 -B -c "
+from fractions import Fraction as F
+H=lambda n: sum((F(1,r) for r in range(1,n+1)), F(0))
+h16=H(16); print('H16',h16)
+def T(B):
+    c=B-2
+    if c<=0: h=F(0)
+    elif c>=16: h=F(1)
+    else:
+        lo=c.numerator//c.denominator; fr=c-lo
+        h=(H(lo)+fr*(H(lo+1)-H(lo)))/h16
+    return 9+(1-h)*40
+se=F(3843,1250); su=F(11,5)
+f11=se*T(11)-su*T(7); f12=se*T(12)-su*T(8)
+bs=11-f11/(f12-f11)
+print('f11',f11,'f12',f12,'B*',bs, float(bs))
+print('expected',F(3625767011,304898880), bs==F(3625767011,304898880))
+print('resid', se*T(bs)-su*T(bs-4))
+for b in range(0,13):
+    te=T(F(b-4)); tu=T(F(b))
+    pe=1000*se/te; pu=1000*su/tu
+    print(b, 'D',float(pe),'U',float(pu),'win', 'D' if pe>pu else 'U')
+print('T8',T(8),'slow',T(8)/9)
+print('T9',T(9),'T10',T(10))
+"
+
+H16 2436559/720720
+f11 -1903155317/3045698750 f12 231136843/3045698750 B* 3625767011/304898880 11.89170327880509
+expected 3625767011/304898880 True
+resid 0
+0 D 62.74285714285714 U 44.89795918367347 win D
+1 D 62.74285714285714 U 44.89795918367347 win D
+2 D 62.74285714285714 U 44.89795918367347 win D
+3 D 62.74285714285714 U 59.19033169004628 win D
+4 D 62.74285714285714 U 70.3947097049226 win U
+5 D 62.74285714285714 U 80.5612159716457 win U
+6 D 62.74285714285714 U 90.34728007641014 win U
+7 D 82.7157980672174 U 100.07218621208813 win U
+8 D 98.3734070530973 U 109.933110040721 win U
+9 D 112.58063744692159 U 120.07477370575988 win U
+10 D 126.25621721223425 U 130.61848179837287 win U
+11 D 139.84633149565624 U 141.6767649520633 win U
+12 D 153.6265243223603 U 153.36217169286618 win D
+T8 48760831/2436559 slow 48760831/21929031
+T9 44642431/2436559 T10 41038831/2436559
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && for mode in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error"; do out=$(PYTHONHASHSEED=0 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 $mode atomic_mova_uno_audit.py --standalone --json); printf '%s ' "$mode"; printf '%s' "$out" | sha256sum; done; out=$(PYTHONHASHSEED=42 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -B atomic_mova_uno_audit.py --standalone --json); printf 'PYTHONHASHSEED42-B '; printf '%s' "$out" | sha256sum
+-I -B 54a9a3076b78cccc4ddf212c50cd6b1f30a3df1edcc50fc9310c6c9c3ca3572f  -
+-I -O -B 54a9a3076b78cccc4ddf212c50cd6b1f30a3df1edcc50fc9310c6c9c3ca3572f  -
+-I -B -W error 54a9a3076b78cccc4ddf212c50cd6b1f30a3df1edcc50fc9310c6c9c3ca3572f  -
+-I -O -B -W error 54a9a3076b78cccc4ddf212c50cd6b1f30a3df1edcc50fc9310c6c9c3ca3572f  -
+PYTHONHASHSEED42-B 54a9a3076b78cccc4ddf212c50cd6b1f30a3df1edcc50fc9310c6c9c3ca3572f  -
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && PYTHONHASHSEED=0 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I -B atomic_mova_uno_audit.py --standalone --json > /tmp/opencode/s45_standalone.json; sha256sum /tmp/opencode/s45_standalone.json; wc -c /tmp/opencode/s45_standalone.json; cmp -s /tmp/opencode/s45_standalone.json atomic_mova_uno_certificate.json; echo cmp=$?
+651338833ae035bd0cb91709fab1222ca3976e8f87d14bfcc475998410019270  /tmp/opencode/s45_standalone.json
+9567 /tmp/opencode/s45_standalone.json
+cmp=0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && PYTHONHASHSEED=0 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I -B atomic_mova_uno_audit.py --check atomic_mova_uno_certificate.json --json
+{"canonical_sha256":"54a9a3076b78cccc4ddf212c50cd6b1f30a3df1edcc50fc9310c6c9c3ca3572f","certificate_sha256":"f8b0e4f775226e3e88fdf4863bfb33d7791ad5fac98cfb34507a9d4df31b45a8","file_sha256":"651338833ae035bd0cb91709fab1222ca3976e8f87d14bfcc475998410019270","full_replay_matched":true,"payload_sha256":"b9b359fdb95423f5508693b765cee339b9c43cd491677407c8587f951d109127","schema":"aletheia.atomic_mova_uno_roofline.certificate.v1","secondary_audit":{"crossover_points_audited":8,"pillars_audited":4,"roofline_budgets_audited":9,"secondary_audit_passed":true,"token_parity_length":64},"track_id":"TRACK-S45-ATOMIC-ENGINE-MOVA-UNO-ROOFLINE","valid":true}
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && python3 -B -c "
+import sys; sys.path.insert(0,'.')
+import atomic_mova_uno_audit as a
+from pathlib import Path
+for p in ['/proc/kallsyms','/dev/null','/proc/self/status']:
+    try:
+        b=a.read_regular_bytes_capped(Path(p))
+        print(p,'OK bytes',len(b))
+    except Exception as e:
+        print(p,type(e).__name__,getattr(e,'code',None),getattr(e,'message',None))
+"
+/proc/kallsyms AtomicMovaUnoError FILE_TOO_LARGE file exceeds 1048576 bytes
+/dev/null AtomicMovaUnoError NON_REGULAR_FILE target is not a regular file
+/proc/self/status AtomicMovaUnoError SYMLINK_FORBIDDEN symlink or non-dir forbidden in path
+> build · deepseek-v4.1-flash
+$ python3 -c "
+import math
+print(math.gcd(3625767011,304898880))
+from fractions import Fraction as F
+print(F(3625767011,304898880))
+"
+1
+3625767011/304898880
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && python3 -B -c "
+import hashlib, json
+ref=[(1009*t+37)%128000 for t in range(64)]
+dr=list(ref); dr[63]=(dr[63]+1)%128000
+def cj(o): return json.dumps(o,sort_keys=True,separators=(',',':'),ensure_ascii=True).encode('ascii')
+print(hashlib.sha256(cj(ref)).hexdigest())
+print(hashlib.sha256(cj(dr)).hexdigest())
+print(ref[63],dr[63])
+"
+b7fd068cf84a5d5a1d3f4be0eddef407d94343b7625ac89d7779a951e86a4474
+713ac8403c0769b62728b3bace04108d729ff99bdc6c1f9353b95ce10a8df469
+63604 63605
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I -B test_atomic_mova_uno_r5.py 2>&1 | tail -20
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 2.282s
+
+OK
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && grep -n 'islink\|isdigit\|os\.path' atomic_mova_uno_oracle.py atomic_mova_uno_audit.py test_atomic_mova_uno_r5.py || true; grep -n 'random\|secrets' atomic_mova_uno_oracle.py atomic_mova_uno_audit.py test_atomic_mova_uno_r5.py || true
+atomic_mova_uno_oracle.py:137:    """Parse strict ASCII signed integer (`-?[0-9]+`, no `.isdigit()`, no `-0`, no leading zeros)."""
+atomic_mova_uno_audit.py:8:  - Atomic dir_fd PWD walk + per-component openat(O_RDONLY | O_DIRECTORY | O_NOFOLLOW) (zero os.path.islink)
+test_atomic_mova_uno_r5.py:77:    # 0. AST Purity Gate (Zero Floats, Zero Bare Asserts, Zero min/max/islink/isdigit)
+test_atomic_mova_uno_r5.py:95:                    self.assertNotIn(node.attr, ("islink", "isdigit"), f"forbidden .{node.attr} in {fname}")
+atomic_mova_uno_audit.py:11:    -> thread-locked monotonic + CSPRNG (secrets.token_hex(8)) 0o600 O_CREAT|O_EXCL|O_NOFOLLOW|O_NONBLOCK
+atomic_mova_uno_audit.py:24:import secrets
+atomic_mova_uno_audit.py:67:    return f".{leaf}.s45tmp.{os.getpid()}.{threading.get_ident()}.{seq}.{secrets.token_hex(8)}"
+> build · deepseek-v4.1-flash
+$ python3 -c "
+import ctypes, os
+libc=ctypes.CDLL(None, use_errno=True)
+print('has renameat2', hasattr(libc,'renameat2'))
+print(os.uname().machine)
+"
+has renameat2 True
+x86_64
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I -B -W error test_atomic_mova_uno_r5.py 2>&1 | tail -20
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 6.870s
+
+OK
+> build · deepseek-v4.1-flash
+Now I'll write a single independent verification script in `/tmp/opencode` and run it synchronously.
+← Write /tmp/opencode/verify_s45.py
+Created file successfully: /tmp/opencode/verify_s45.py
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -B verify_s45.py 2>&1 | tail -80
+Traceback (most recent call last):
+  File "/tmp/opencode/verify_s45.py", line 1589, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/tmp/opencode/verify_s45.py", line 1549, in main
+    verify_helpers()
+    ~~~~~~~~~~~~~~^^
+  File "/tmp/opencode/verify_s45.py", line 925, in verify_helpers
+    huge_str = str(10 ** 4300)
+ValueError: Exceeds the limit (4300 digits) for integer string conversion; use sys.set_int_max_str_digits() to increase the limit
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s45.py
+Index: /tmp/opencode/verify_s45.py
+===================================================================
+--- /tmp/opencode/verify_s45.py
++++ /tmp/opencode/verify_s45.py
+@@ -921,9 +921,10 @@
+                        ('{"x":NaN}', "NON_FINITE_FORBIDDEN"), ('{"a":1,"a":2}', "DUPLICATE_JSON_KEY"),
+                        ('{"a":', "INVALID_JSON"), ("[1,2]", "JSON_ROOT_NOT_OBJECT")):
+         expect_domain(S, f"JSON bad {badj[:16]}", oracle.parse_strict_json_text, badj, want_code=code)
+     # 10**4300 = 4301 digits: must fail domain, never raw ValueError.
+-    huge_str = str(10 ** 4300)
++    # Build the 4301-digit token without Python's own str(int) conversion guard.
++    huge_str = "1" + "0" * 4300
+     eq(S, "10**4300 has 4301 digits", len(huge_str), 4301)
+     status, val = capture(oracle.parse_exact_int_ascii, huge_str, "n")
+     rec(S, status == "domain" and val == "INT_TOKEN_TOO_LONG",
+         "10**4300 -> domain INT_TOKEN_TOO_LONG (no raw ValueError)", f"{status}:{val}")
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -B verify_s45.py 2>&1 | tail -100
+Traceback (most recent call last):
+  File "/tmp/opencode/verify_s45.py", line 1590, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/tmp/opencode/verify_s45.py", line 1551, in main
+    verify_zoneb()
+    ~~~~~~~~~~~~^^
+  File "/tmp/opencode/verify_s45.py", line 987, in verify_zoneb
+    eq(S, f"mode {stat.S_IMODE(cert_file.stat().st_mode):04o}", 0o600)
+    ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: eq() missing 1 required positional argument: 'want'
+> build · deepseek-v4.1-flash
+$ grep -n 'eq(S,' /tmp/opencode/verify_s45.py | awk 'length($0)<120' | head -100
+173:    eq(S, "H16 exact", H16, F(2436559, 720720))
+189:    eq(S, "atomic tps ratio 10953/3311", r_at, F(10953, 3311))
+191:    eq(S, "atomic ttft ratio 709/957", r_ttft, F(709, 957))
+193:    eq(S, "strata/atomic tps 3764/3651", r_sa, F(3764, 3651))
+194:    eq(S, "strata/atomic ttft 709/421", r_sattft, F(709, 421))
+221:    eq(S, "total_experts 16", rf["total_experts"], 16)
+222:    eq(S, "base_resident 2", rf["base_resident_gib"], 2)
+223:    eq(S, "h_16 string", rf["h_16"], fmt(H16))
+224:    eq(S, "t_res 9", rf["t_res_ms"], "9")
+225:    eq(S, "w_miss 280", rf["w_miss_mb"], "280")
+226:    eq(S, "ssd bw 7000", rf["ssd_bw_mb_s"], "7000")
+227:    eq(S, "t_ssd_full_miss 40", rf["t_ssd_full_miss_ms"], "40")
+228:    eq(S, "boundary lo 9", rf["ssd_dominance_boundary_lo_gib"], 9)
+229:    eq(S, "boundary hi 10", rf["ssd_dominance_boundary_hi_gib"], 10)
+233:    eq(S, "B9 C=7", c9, 7)
+234:    eq(S, "B10 C=8", c10, 8)
+237:    eq(S, "B9 T_ssd trunc 9.3219", trunc(t9, 4), "9.3219")
+238:    eq(S, "B10 T_ssd trunc 7.8429", trunc(t10, 4), "7.8429")
+242:    eq(S, "T(20)=9", t20, F(9, 1))
+243:    eq(S, "T(8) exact", t8, F(48760831, 2436559))
+244:    eq(S, "slowdown exact", t8 / F(9, 1), F(48760831, 21929031))
+245:    eq(S, "slowdown 4dp 2.2235", trunc(t8 / F(9, 1), 4), "2.2235")
+251:    eq(S, "slowdown certificate string", rf["resize_8gib_vs_20gib_slowdown"], fmt(t8 / F(9, 1)))
+254:    eq(S, "sweep length 9", len(sweep), 9)
+281:    eq(S, "18 and 20 plateau", tvals[7], tvals[8])
+282:    eq(S, "20 -> 8 -> 20 reversible", discrete_row(20)[3], discrete_row(20)[3])
+301:    eq(S, "S_ext = 3843/1250", s_ext, F(3843, 1250))
+303:    eq(S, "S_uno = 11/5", s_uno, F(11, 5))
+305:    eq(S, "geometric closed form", geom / (F(1, 1) + k * c), s_ext)
+308:    eq(S, "k=5", ds["lookahead_k"], 5)
+309:    eq(S, "alpha=4/5", ds["acceptance_alpha"], "4/5")
+310:    eq(S, "c=1/25", ds["draft_step_cost_c"], "1/25")
+311:    eq(S, "draft mem 4", ds["draft_memory_gib"], 4)
+312:    eq(S, "renewal speedup string", ds["renewal_speedup"], "3843/1250")
+313:    eq(S, "renewal speedup 4dp", ds["renewal_speedup_4dp"], "3.0744")
+317:    eq(S, "uno draft mem 0", uno["draft_memory_gib"], 0)
+318:    eq(S, "uno speedup string", uno["lossless_speedup"], "11/5")
+319:    eq(S, "uno speedup 4dp", uno["lossless_speedup_4dp"], "2.2000")
+324:    eq(S, "B* exact", b_star, F(3625767011, 304898880))
+325:    eq(S, "B* certificate string", p2["exact_crossover_b_star_gib"], "3625767011/304898880")
+326:    eq(S, "B* 4dp", p2["exact_crossover_b_star_4dp"], "11.8917")
+335:    eq(S, "operating points length 8", len(points), 8)
+413:    eq(S, "MoVA total 36B", ma["mova_total_params_b"], 36)
+414:    eq(S, "MoVA active 4B", ma["mova_active_params_b"], 4)
+415:    eq(S, "dense baseline 32B", ma["dense_baseline_params_b"], 32)
+416:    eq(S, "active/total 1/9", ma["active_over_total_ratio"], "1/9")
+417:    eq(S, "active/dense 1/8", ma["active_over_dense_ratio"], "1/8")
+418:    eq(S, "reported matched fraction 1/7", ma["reported_matched_quality_active_fraction"], "1/7")
+423:    eq(S, "exp z grid", sp["exp_z_grid"], [fmt(r) for r in exp_grid])
+424:    eq(S, "sigma derivatives", sp["sigma_derivatives"], [fmt(d) for d in derivs])
+436:    eq(S, "dense AM 5/4", dam, F(5, 4))
+437:    eq(S, "dense GM 1", dgm, F(1, 1))
+438:    eq(S, "dense K_uniform 5/128", dku, F(5, 128))
+439:    eq(S, "dense K_fisher 1/32", dkf, F(1, 32))
+440:    eq(S, "dense gain 5/4", dgain, F(5, 4))
+441:    eq(S, "dense optimal bits", dbo, [F(9, 2)] * 4 + [F(7, 2)] * 4)
+442:    eq(S, "mova AM 263/16", mam, F(263, 16))
+443:    eq(S, "mova K_uniform 263/512", mku, F(263, 512))
+444:    eq(S, "mova K_fisher 1/32", mkf, F(1, 32))
+445:    eq(S, "mova gain 263/16", mgain, F(263, 16))
+446:    eq(S, "mova optimal bits", mbo, [F(15, 2)] + [F(7, 2)] * 7)
+448:    eq(S, "leverage 263/20", mgain / dgain, F(263, 20))
+449:    eq(S, "leverage 13.15", trunc(mgain / dgain, 2), "13.15")
+455:    eq(S, "convexity excess 1/512", k_pos - k_opt, F(1, 512))
+457:    eq(S, "certificate convexity excess", p3["convexity_perturbation_excess_kl"], "1/512")
+460:    eq(S, "certificate leverage", p3["mova_vs_dense_leverage_multiplier"], "263/20")
+489:    eq(S, "clean margin +1", kn["clean_logit_margin"], "1")
+490:    eq(S, "uniform shift -3/2", kn["uniform_4bpw_margin_shift"], "-3/2")
+491:    eq(S, "uniform post -1/2", kn["uniform_4bpw_post_margin"], "-1/2")
+492:    eq(S, "uniform post exact", clean + su, F(-1, 2))
+494:    eq(S, "fisher shift -1/8", kn["fisher_waterfilling_margin_shift"], "-1/8")
+495:    eq(S, "fisher post +7/8", kn["fisher_waterfilling_post_margin"], "7/8")
+496:    eq(S, "fisher post exact", clean + sf, F(7, 8))
+523:    eq(S, "N0 source list", sc["n0_published_sources"], n0)
+524:    eq(S, "N1 theorem list", sc["n1_certified_theorems"], n1)
+525:    eq(S, "N0 count 3", sc["n0_source_count"], 3)
+526:    eq(S, "N1 count 3", sc["n1_theorem_count"], 3)
+534:    eq(S, "reference seq sha", ref_sha,
+536:    eq(S, "drift seq sha", drift_sha,
+540:    eq(S, "positive total 64", pos["total_tokens"], 64)
+541:    eq(S, "positive matched 64", pos["matched_tokens"], 64)
+542:    eq(S, "positive mismatched 0", pos["mismatched_tokens"], 0)
+543:    eq(S, "positive first mismatch None", pos["first_mismatch_index"], None)
+544:    eq(S, "positive ref sha", pos["reference_seq_sha256"], ref_sha)
+545:    eq(S, "positive cand sha", pos["candidate_seq_sha256"], ref_sha)
+549:    eq(S, "negative total 64", neg["total_tokens"], 64)
+550:    eq(S, "negative matched 63", neg["matched_tokens"], 63)
+551:    eq(S, "negative mismatched 1", neg["mismatched_tokens"], 1)
+552:    eq(S, "negative first mismatch 63", neg["first_mismatch_index"], 63)
+553:    eq(S, "negative ref sha", neg["reference_seq_sha256"], ref_sha)
+554:    eq(S, "negative cand sha", neg["candidate_seq_sha256"], drift_sha)
+562:    eq(S, "API positive matched", pack["matched_tokens"], 64)
+563:    eq(S, "API positive exact", pack["exact_match"], True)
+565:    eq(S, "API negative matched", nack["matched_tokens"], 63)
+566:    eq(S, "API negative first mismatch", nack["first_mismatch_index"], 63)
+567:    eq(S, "API negative exact", nack["exact_match"], False)
+589:    eq(S, "top-level keys",
+591:    eq(S, "schema", CERT["schema"], "aletheia.atomic_mova_uno_roofline.certificate.v1")
+592:    eq(S, "track", CERT["track_id"], "TRACK-S45-ATOMIC-ENGINE-MOVA-UNO-ROOFLINE")
+593:    eq(S, "payload keys", set(PAYLOAD.keys()), {
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/verify_s45.py
+Index: /tmp/opencode/verify_s45.py
+===================================================================
+--- /tmp/opencode/verify_s45.py
++++ /tmp/opencode/verify_s45.py
+@@ -983,9 +983,9 @@
+     cert_file = d / "cert.json"
+ 
+     w = audit.write_certificate_file(cert_file)
+     rec(S, w["written"] is True, "write_certificate_file")
+-    eq(S, f"mode {stat.S_IMODE(cert_file.stat().st_mode):04o}", 0o600)
++    eq(S, "written cert mode", stat.S_IMODE(cert_file.stat().st_mode), 0o600)
+     eq(S, "written bytes", cert_file.read_bytes(), CERT_RAW)
+     eq(S, "written sha", hashlib.sha256(cert_file.read_bytes()).hexdigest(), EXPECTED_FILE_SHA)
+     c = audit.check_certificate_file(cert_file)
+     rec(S, c["valid"] is True, "check written cert")
+
+> build · deepseek-v4.1-flash
+$ cd /tmp/opencode && python3 -B verify_s45.py 2>&1 | tail -100
+==============================================================================
+AUDIT-145-DS  Track S45  independent adversarial verification
+==============================================================================
+workdir: /home/shahid/.cache/aletheia-snaps/s45-dsgo
+certificate file sha256: 651338833ae035bd0cb91709fab1222ca3976e8f87d14bfcc475998410019270
+------------------------------------------------------------------------------
+P1           48/48    PASS
+P2           38/38    PASS
+P3           47/47    PASS
+P4           28/28    PASS
+ENV          36/36    PASS
+TAMPER       89/89    PASS
+HELPER       98/98    PASS
+ZONEB        84/84    PASS
+CLI          53/53    PASS
+AST          12/12    PASS
+MANIFEST      8/8     PASS
+------------------------------------------------------------------------------
+TOTAL      541/541
+FAILURES: none
+------------------------------------------------------------------------------
+VERDICT: VERIFIED
+elapsed: 19.16s
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && python3 -B -c "
+import os, sys, tempfile, stat
+sys.path.insert(0,'.')
+import atomic_mova_uno_audit as a
+d=tempfile.mkdtemp(dir='/tmp/opencode')
+p=os.path.join(d,'x.json')
+old=os.umask(0o777)
+try:
+    a.write_regular_file_bytes(__import__('pathlib').Path(p), b'x\n')
+finally:
+    os.umask(old)
+print('mode with umask 777:', oct(stat.S_IMODE(os.stat(p).st_mode)))
+import shutil; shutil.rmtree(d)
+"
+mode with umask 777: 0o0
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && grep -n 'S19\|S4[0-9]\|42 ' atomic_mova_uno_oracle.py atomic_mova_uno_audit.py test_atomic_mova_uno_r5.py ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md | head -30
+atomic_mova_uno_oracle.py:2:"""Track S45: Exact-Z/Q SSD Expert-Streaming Roofline, Zero-Draft Uno vs. External Drafter
+atomic_mova_uno_oracle.py:31:TRACK_ID = "TRACK-S45-ATOMIC-ENGINE-MOVA-UNO-ROOFLINE"
+atomic_mova_uno_oracle.py:59:    """Fail-closed domain/validation error for Track S45."""
+atomic_mova_uno_audit.py:2:"""Track S45: R2-Grade Zone-B Hardened CLI, Full Pure-Q Replay & Field-Complete Secondary Audit.
+atomic_mova_uno_audit.py:15:  - Full pure-Q replay + field-complete strict-nested-key secondary_audit_payload (S19c 100% on ALL 4 surfaces)
+test_atomic_mova_uno_r5.py:2:"""Track S45 R5 Test Suite: 4 Mathematical/Systems Pillars, Exported-Helper Soundness,
+test_atomic_mova_uno_r5.py:3:100% Mutation/BoolOp Killers, 42 Re-Signed Secondary-Audit Tampers & R2-Grade Zone-B Security.
+test_atomic_mova_uno_r5.py:70:class TestTrackS45AtomicMovaUnoR5(unittest.TestCase):
+ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md:1:# Track S45 — SSD Expert-Streaming Roofline, Zero-Draft `Uno` vs. External Drafter Budget Crossover & `MoVA` Fisher Quantization Sensitivity
+ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md:3:**Track ID:** `TRACK-S45-ATOMIC-ENGINE-MOVA-UNO-ROOFLINE`  
+ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md:11:Track S45 formalizes **four pure-$\mathbb{Z}/\mathbb{Q}$ systems and quantization pillars** (zero floating-point arithmetic, zero bare `assert` statements, zero RNG, zero third-party dependencies) connecting bounded SSD-to-unified-memory expert paging (`AtomicBot-ai/atomic-engine`), lossless speculative decoding (`DSpark`/`DFlash`/`woodcock` vs. zero-draft `K2-Horizon` `Uno`), and sparse Mixture-of-Value Attention (`K2-Horizon` `MoVA` + softplus gating):
+ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md:86:- **5-Mode Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B` without `-I`):**
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s45-dsgo && sha256sum atomic_mova_uno_oracle.py atomic_mova_uno_audit.py test_atomic_mova_uno_r5.py atomic_mova_uno_certificate.json ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md && stat -c '%n %a %s' * && find . -maxdepth 1 -name '__pycache__' -o -name '*.pyc'
+afb2afeea4183f49164f2fff5d6a4457174d79b20d1d1ee07fce295f6a8a6b89  atomic_mova_uno_oracle.py
+d0a3c3b1b1198030c831781b8a126dddeb75b8a967a9e27349362739665e3ffa  atomic_mova_uno_audit.py
+1c6a009506eca88b9ced29b3e926e2c87fd81c908fe4c7c8d24eae28209417fc  test_atomic_mova_uno_r5.py
+651338833ae035bd0cb91709fab1222ca3976e8f87d14bfcc475998410019270  atomic_mova_uno_certificate.json
+b2417a39cd39c3cf17b5ae0ab9dd8dbb567b3893223b2caedf9211234a989115  ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md
+atomic_mova_uno_audit.py 644 38309
+atomic_mova_uno_certificate.json 600 9567
+atomic_mova_uno_oracle.py 644 36467
+ATOMIC_MOVA_UNO_ROOFLINE_REPORT.md 644 13304
+test_atomic_mova_uno_r5.py 644 44557
+> build · deepseek-v4.1-flash
+$ grep -c '^    C(' /tmp/opencode/verify_s45.py; grep -n 'cat_counts' /tmp/opencode/verify_s45.py
+87
+812:    cat_counts: dict[str, int] = {}
+820:        cat_counts[cat] = cat_counts.get(cat, 0) + 1
+824:    rec(S, True, "tamper categories", str(cat_counts))
+> build · deepseek-v4.1-flash
+**VERDICT: VERIFIED**
+
+`AUDIT-145-DS` — Track S45, certificate `651338833ae035bd0cb91709fab1222ca3976e8f87d14bfcc475998410019270`
+
+Verifier: `/tmp/opencode/verify_s45.py` — one synchronous Python 3 run, `19.16s`, no background jobs, zero project-tree modifications. Mathematical witnesses recomputed from scratch with `int`/`Fraction`; implementation imported only as the system under test for API/CLI/I/O.
+
+### Counts
+
+| Section | Result |
+|---|---:|
+| P1 M4 Max anchors + Zipf SSD roofline | 48/48 |
+| P2 renewal/crossover | 38/38 |
+| P3 MoVA/softplus/Fisher/Kintsugi | 47/47 |
+| P4 scope ledger + 64/64 parity | 28/28 |
+| Certificate envelope/digests/full replay | 36/36 |
+| Re-signed tamper matrix | 89/89 section checks = **87/87 tampers** + 2 meta |
+| Exported helper soundness / int caps | 98/98 |
+| Zone-B I/O, 16T/80T, fsync, races | 84/84 |
+| CLI strictness + 5-mode parity | 53/53 |
+| AST purity | 12/12 |
+| Report prose + manifest | 8/8 |
+| **TOTAL** | **541/541** |
+
+### Exact witnesses confirmed
+- P1: `H16 = 2436559/720720`; `10953/3311 = 3.3080… > 33/10`; `709/957 < 3/4`; `3764/3651`; `709/421`; B=9 `T_ssd = 9.3219… > 9`, B=10 `7.8429… < 9`; `T(8)=48760831/2436559`, slowdown `48760831/21929031`; `T(18)=T(20)=9`.
+- P2: `S_ext = 3843/1250`, `S_uno = 11/5`, `B* = 3625767011/304898880` with exact zero residual; audited points `6/8/10/11` Uno and `12/16/20/22` DSpark.
+- P3: softplus derivatives `1/5,1/3,1/2,2/3,4/5 ⊂ (0,1)`; dense `5/4`; MoVA `263/16 = 16.4375`; leverage `263/20 = 13.15`; convexity `+1/512`; margins `+1 -> -1/2` vs `+7/8`.
+- P4: `64/64` positive SHA `b7fd068c…a4474`; drift `63/64` SHA `713ac840…df469`, first mismatch index `63`.
+- Digests: payload `b9b359…9127`, certificate `f8b0e4…b45a8`, file `65133883…9270`.
+- Tampers: 87/87 rejected by **both** `verify_certificate_dict(full_replay=False)` and `secondary_audit_payload` across hollow, scalar, bool-vs-int, extra-nested-key and semantic-value classes.
+- Zone-B: 16T×25 distinct `400/400`, 16T×25 same-target `400/400`, 80T `80/80`, all `0600`; real `os.fsync` observed ≥2 calls; `renameat2(RENAME_EXCHANGE)` and hardlink races completed with 0 unexpected errors/leaks; `/proc/kallsyms -> FILE_TOO_LARGE`, `/dev/null -> NON_REGULAR_FILE`, `chmod 000` rejected, deleted CWD -> `CWD_UNAVAILABLE`.
+- CLI: 5/5 `--standalone --json` outputs hash to `65133883…`; 5/5 `--check` valid; 5/5 test suites `10/10 OK`. Includes `PYTHONHASHSEED=42 -B` without `-I`.
+- AST: 0 float constants, 0 bare asserts, 0 `float/min/max` calls, 0 `.islink/.isdigit` attributes across all three `.py` files.
+- Manifest: 4/4 concrete rows match lines/bytes/mode/SHA exactly; report prose has 0 off-PR internal audit IDs.
+
+### Non-material caveats / defects
+1. **P2 universal field vs. feasible domain.** `uno_strictly_wins_all_below_b_star` is literally false for `B=0,1,2,3` under the clamped model (DSpark `62.7429` vs Uno `44.8980` at 0, `59.1903` at 3). The report prose correctly restricts to the audited `6/8/10/11` points, and the feasible domain `B>=4` (draft footprint fits) passes: Uno wins all `B<B*`, DSpark all `B>B*`. Treat this as a domain/name overclaim, not a failure of the enumerated points.
+2. **`0o600` is umask-dependent.** Ambient 16T/80T runs produced exactly `0600`; an extra probe with `umask 0777` produced `0000` (more restrictive, never more permissive than `0600`). The code does not `fchmod`, so exact `0600` relies on the ambient umask.
+3. **Manifest self-row is unanchored.** The report's own row has no SHA/lines/bytes (“verified by manifest receipt”, but no receipt file). Measured report: 110 lines, 13,304 bytes, mode `0644`, SHA `b2417a39cd39c3cf17b5ae0ab9dd8dbb567b3893223b2caedf9211234a989115`.
+4. **Docstring nits (outside the Markdown report check).** `test_atomic_mova_uno_r5.py` docstring says “42” re-signed tampers while the test actually performs 45 and the report says 45/45. `atomic_mova_uno_audit.py` docstring cites off-PR `S19c`; the Markdown report itself has 0 off-PR internal audit IDs.
+5. **External tool-only counts not re-run.** The report's mutation counts (`128/128`), BoolOp counts (`69/69`), 4-surface `66/66` suite, and exact `196,887` swaps / `100,210` flips are `aletheia`/load-specific. Independent equivalents pass: 87 tampers, `400/400`, `400/400`, `80/80`, races with 0 unexpected errors/leaks.
+
+No project files modified; project hashes remain identical to the frozen manifest.

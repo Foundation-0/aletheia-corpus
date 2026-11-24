@@ -95,6 +95,108 @@ _SUMMARY_KEYS = frozenset(
         "rng_calls",
     }
 )
+_P1_MOZART_KEYS = frozenset(
+    {"case_id", "exponent_n", "f2_annihilation_rem", "f2_frobenius_exact", "length", "outcome", "steps_to_zero", "verified"}
+)
+_P1_CANADAY_KEYS = frozenset(
+    {
+        "degree",
+        "direct_divisor_sum_checked",
+        "direct_divisor_sum_exact",
+        "exponent_2n_minus_1",
+        "frobenius_identity_exact",
+        "n",
+        "quotient_by_x_plus_1_exact",
+        "sigma_An_eq_An",
+        "sigma_x_eq_xp1_pow",
+        "sigma_xp1_eq_x_pow",
+        "verified",
+    }
+)
+_P1_EUCLID_KEYS = frozenset(
+    {
+        "Mp_is_prime",
+        "direct_divisor_sum_checked",
+        "direct_divisor_sum_exact",
+        "even_perfect_N",
+        "mersenne_Mp",
+        "p",
+        "sigma_2pm1_eq_Mp",
+        "sigma_N_eq_2N",
+        "verified",
+    }
+)
+_P1_M4_KEYS = frozenset(
+    {
+        "f2_A2_perfect_verified",
+        "f2_x4_plus_1_eq_xp1_pow4",
+        "m",
+        "verified",
+        "z_2powm_minus_1",
+        "z_abundant_excess",
+        "z_candidate_N",
+        "z_factors",
+        "z_is_prime",
+        "z_sigma_N",
+        "z_two_N",
+    }
+)
+_P2_CYC_OBS_KEYS = frozenset(
+    {"L", "case_id", "divisors", "ducci_cycle_period", "ducci_outcome", "factorization_exact", "odd_cyclotomic_coprime_to_delta_f2", "verified"}
+)
+_P2_CYC_SIG_KEYS = frozenset({"f2_prime_power_checks", "f2_prime_power_exact", "verified", "z_prime_power_checks", "z_prime_power_exact"})
+_P2_SQ_THM_KEYS = frozenset(
+    {
+        "every_f2_odd_perfect_poly_must_be_square",
+        "non_square_odd_composites_blocked",
+        "non_square_odd_composites_checked",
+        "odd_irreducibles_deg2_to_6_count",
+        "odd_prime_power_cases_checked",
+        "odd_prime_power_divisible_by_x_xp1",
+    }
+)
+_P2_CARRY_KEYS = frozenset(
+    {"euler_primes_1_mod_4", "f2_parity_collapse_does_not_prove_integer_opn", "integer_opn_conjecture_remains_open", "mod3_control_primes", "verified"}
+)
+_P2_EULER_P_KEYS = frozenset({"exact_single_factor_of_2", "phi2_q", "q", "q_mod_4", "v2_sigma_q1", "v2_sigma_q5"})
+_P2_MOD3_P_KEYS = frozenset({"blocked_by_4_div_q_plus_1", "q", "q_mod_4", "v2_sigma_q1"})
+_P3_PRISM_KEYS = frozenset(
+    {"energies_E1_to_E5", "length", "ms_ratios_R2_to_R5_dec6", "ms_ratios_R2_to_R5_q", "name", "ratios_R2_to_R5_dec6", "ratios_R2_to_R5_q"}
+)
+_P3_EP_KEYS = frozenset(
+    {
+        "delta2_pent_minus_const_3",
+        "delta2_pent_plus_const_3",
+        "delta3_pent_minus_zero",
+        "delta3_pent_plus_zero",
+        "n_checked",
+        "sign_seq_period4_alberti_s2_plus_I_zero",
+        "sign_seq_period4_alberti_s4_minus_I_zero",
+        "verified",
+        "zero_residual_count",
+    }
+)
+_P3_RAM_KEYS = frozenset(
+    {"general_e2_e4_zero_residual_count", "n_checked_1_to_64", "perfect_number_witnesses", "perfect_specialization_hits_1_to_64", "verified"}
+)
+_P3_RAM_W_KEYS = frozenset({"lhs_12_conv", "n", "rhs_general_e2_e4", "rhs_perfect_2n_1m6n", "sigma_1", "sigma_3", "verified"})
+_P4_TC_KEYS = frozenset({"cases", "stage_b_invariant_stage_a_broken"})
+_P4_TC_ROW_KEYS = frozenset(
+    {"semitone_shift", "stage_a_c_pitch_class_count", "stage_a_histogram_preserved", "stage_b_energies_identical", "stage_b_ratios_identical"}
+)
+_P4_RC_KEYS = frozenset({"cases", "stage_b_invariant_base10_artifact_broken"})
+_P4_RC_ROW_KEYS = frozenset(
+    {"base", "digit_sums_6_28_496", "ends_in_6_or_8_in_this_base", "last_digits_6_28_496", "stage_b_sigma_eq_2N_all_3"}
+)
+_P4_GC_KEYS = frozenset({"all_reject_golden_numerology", "cases", "phi_inv_bracket_verified"})
+_P4_GC_ROW_KEYS = frozenset({"a", "a_over_b_q", "b", "exact_golden_defect_Z", "min_deviation_exceeds_2pct", "nonzero_defect", "sonata"})
+_EXPECTED_CYC_OBS: tuple[tuple[int, int, list[int]], ...] = (
+    (3, 3, [1, 3]),
+    (5, 15, [1, 5]),
+    (6, 6, [1, 2, 3, 6]),
+)
+_EXPECTED_TRANSP_SHIFTS: tuple[int, ...] = (0, 1, 5, 7, 12)
+_EXPECTED_RADIX_BASES: tuple[int, ...] = (2, 8, 10, 12, 16)
 _PRISM_NAMES = frozenset({"quadratic_n2_1_to_32", "K550_phrase_20", "K545_Alberti_16", "sigma_1_to_32"})
 _DIR_OPEN_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _TEMP_NAME_LOCK = threading.Lock()
@@ -503,8 +605,12 @@ def _req_int_list(val: Any, label: str, exact_len: int) -> list[int]:
     return [oracle.require_exact_int(v, f"{label}[{i}]") for i, v in enumerate(items)]
 
 
+def _v2_pos(val: int) -> int:
+    return (val & -val).bit_length() - 1
+
+
 def secondary_audit_payload(payload: Any) -> dict[str, Any]:
-    """Schema-safe fail-closed exact-int/bool/rational secondary cross-check across ALL 4 pillars."""
+    """Schema-safe fail-closed strict-keyset & algebraic secondary cross-check across ALL 4 pillars."""
     pl = _req_dict(payload, "payload", _PAYLOAD_KEYS)
     p1 = _req_dict(pl["pillar1_frobenius_canaday_euclid"], "p1", _P1_KEYS)
     p2 = _req_dict(pl["pillar2_cyclotomic_opn_obstruction"], "p2", _P2_KEYS)
@@ -516,19 +622,30 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     m_nil = _req_list(p1["mozart_2n_nilpotence"], "p1.mozart", 4)
     p1_moz_ok = True
     for i, row in enumerate(m_nil):
-        rd = _req_dict(row, f"p1.mozart[{i}]")
+        rd = _req_dict(row, f"p1.mozart[{i}]", _P1_MOZART_KEYS)
+        _require_utf8_no_surrogate(rd["case_id"], f"p1.mozart[{i}].case_id")
         ln = _req_int_f(rd, "length", f"p1.mozart[{i}]")
         en = _req_int_f(rd, "exponent_n", f"p1.mozart[{i}]")
         st = _req_int_f(rd, "steps_to_zero", f"p1.mozart[{i}]")
         rem = _req_int_f(rd, "f2_annihilation_rem", f"p1.mozart[{i}]")
-        if not all((ln == (1 << en), 0 < st <= ln, rem == 0, _req_bool_f(rd, "f2_frobenius_exact", f"p1.mozart[{i}]"), _req_bool_f(rd, "verified", f"p1.mozart[{i}]"))):
+        out_s = _require_utf8_no_surrogate(rd["outcome"], f"p1.mozart[{i}].outcome")
+        if not all(
+            (
+                ln == (1 << en),
+                0 < st <= ln,
+                rem == 0,
+                out_s == "ZERO",
+                _req_bool_f(rd, "f2_frobenius_exact", f"p1.mozart[{i}]"),
+                _req_bool_f(rd, "verified", f"p1.mozart[{i}]"),
+            )
+        ):
             p1_moz_ok = False
 
     can_rows = _req_list(p1["canaday_splitting_perfect_n1_to_n6"], "p1.canaday", 6)
     can_degs: list[int] = []
     p1_can_ok = True
     for i, row in enumerate(can_rows):
-        rd = _req_dict(row, f"p1.canaday[{i}]")
+        rd = _req_dict(row, f"p1.canaday[{i}]", _P1_CANADAY_KEYS)
         nv = _req_int_f(rd, "n", f"p1.canaday[{i}]")
         ev = _req_int_f(rd, "exponent_2n_minus_1", f"p1.canaday[{i}]")
         dv = _req_int_f(rd, "degree", f"p1.canaday[{i}]")
@@ -539,7 +656,12 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
                 ev == (1 << nv) - 1,
                 dv == 2 * ev,
                 _req_bool_f(rd, "frobenius_identity_exact", f"p1.canaday[{i}]"),
+                _req_bool_f(rd, "quotient_by_x_plus_1_exact", f"p1.canaday[{i}]"),
+                _req_bool_f(rd, "sigma_x_eq_xp1_pow", f"p1.canaday[{i}]"),
+                _req_bool_f(rd, "sigma_xp1_eq_x_pow", f"p1.canaday[{i}]"),
                 _req_bool_f(rd, "sigma_An_eq_An", f"p1.canaday[{i}]"),
+                _req_bool_f(rd, "direct_divisor_sum_checked", f"p1.canaday[{i}]") is (nv <= 3),
+                _req_bool_f(rd, "direct_divisor_sum_exact", f"p1.canaday[{i}]"),
                 _req_bool_f(rd, "verified", f"p1.canaday[{i}]"),
             )
         ):
@@ -549,7 +671,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     euc_ps: list[int] = []
     p1_euc_ok = True
     for i, row in enumerate(euc_rows):
-        rd = _req_dict(row, f"p1.euclid[{i}]")
+        rd = _req_dict(row, f"p1.euclid[{i}]", _P1_EUCLID_KEYS)
         pv = _req_int_f(rd, "p", f"p1.euclid[{i}]")
         mp = _req_int_f(rd, "mersenne_Mp", f"p1.euclid[{i}]")
         np = _req_int_f(rd, "even_perfect_N", f"p1.euclid[{i}]")
@@ -558,23 +680,30 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             (
                 mp == (1 << pv) - 1,
                 np == (1 << (pv - 1)) * mp,
+                oracle.is_prime_exact(mp),
                 _req_bool_f(rd, "Mp_is_prime", f"p1.euclid[{i}]"),
+                _req_bool_f(rd, "sigma_2pm1_eq_Mp", f"p1.euclid[{i}]"),
                 _req_bool_f(rd, "sigma_N_eq_2N", f"p1.euclid[{i}]"),
+                _req_bool_f(rd, "direct_divisor_sum_checked", f"p1.euclid[{i}]") is (pv <= 7),
+                _req_bool_f(rd, "direct_divisor_sum_exact", f"p1.euclid[{i}]"),
                 _req_bool_f(rd, "verified", f"p1.euclid[{i}]"),
             )
         ):
             p1_euc_ok = False
 
-    cc = _req_dict(p1["composite_exponent_m4_contrast"], "p1.m4")
+    cc = _req_dict(p1["composite_exponent_m4_contrast"], "p1.m4", _P1_M4_KEYS)
     p1_cc_ok = all(
         (
             _req_int_f(cc, "m", "p1.m4") == 4,
             _req_int_f(cc, "z_2powm_minus_1", "p1.m4") == 15,
+            _req_int_list(cc["z_factors"], "p1.m4.z_factors", 2) == [3, 5],
             _req_bool_f(cc, "z_is_prime", "p1.m4") is False,
             _req_int_f(cc, "z_candidate_N", "p1.m4") == 120,
+            _req_int_f(cc, "z_two_N", "p1.m4") == 240,
             _req_int_f(cc, "z_sigma_N", "p1.m4") == 360,
             _req_int_f(cc, "z_abundant_excess", "p1.m4") == 120,
             _req_bool_f(cc, "f2_x4_plus_1_eq_xp1_pow4", "p1.m4") is True,
+            _req_bool_f(cc, "f2_A2_perfect_verified", "p1.m4") is True,
             _req_bool_f(cc, "verified", "p1.m4") is True,
         )
     )
@@ -583,12 +712,20 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     cyc_obs = _req_list(p2["cyclotomic_mozart_obstructions"], "p2.cyc_obs", 3)
     cyc_periods: list[int] = []
     p2_cyc_ok = True
-    for i, row in enumerate(cyc_obs):
-        rd = _req_dict(row, f"p2.cyc_obs[{i}]")
-        _req_int_f(rd, "L", f"p2.cyc_obs[{i}]")
-        cyc_periods.append(_req_int_f(rd, "ducci_cycle_period", f"p2.cyc_obs[{i}]"))
+    for i, (row, (exp_l, exp_per, exp_divs)) in enumerate(zip(cyc_obs, _EXPECTED_CYC_OBS)):
+        rd = _req_dict(row, f"p2.cyc_obs[{i}]", _P2_CYC_OBS_KEYS)
+        _require_utf8_no_surrogate(rd["case_id"], f"p2.cyc_obs[{i}].case_id")
+        l_val = _req_int_f(rd, "L", f"p2.cyc_obs[{i}]")
+        per_val = _req_int_f(rd, "ducci_cycle_period", f"p2.cyc_obs[{i}]")
+        divs_val = _req_int_list(rd["divisors"], f"p2.cyc_obs[{i}].divisors", len(exp_divs))
+        out_val = _require_utf8_no_surrogate(rd["ducci_outcome"], f"p2.cyc_obs[{i}].outcome")
+        cyc_periods.append(per_val)
         if not all(
             (
+                l_val == exp_l,
+                per_val == exp_per,
+                divs_val == exp_divs,
+                out_val == "CYCLE",
                 _req_bool_f(rd, "factorization_exact", f"p2.cyc_obs[{i}]"),
                 _req_bool_f(rd, "odd_cyclotomic_coprime_to_delta_f2", f"p2.cyc_obs[{i}]"),
                 _req_bool_f(rd, "verified", f"p2.cyc_obs[{i}]"),
@@ -596,31 +733,49 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         ):
             p2_cyc_ok = False
 
-    cyc_sig = _req_dict(p2["cyclotomic_sigma_factorization"], "p2.cyc_sig")
-    sq_thm = _req_dict(p2["f2_odd_perfect_square_theorem"], "p2.sq_thm")
-    carry = _req_dict(p2["z_carry_propagation_obstruction"], "p2.carry")
-    eul_p = _req_list(carry.get("euler_primes_1_mod_4"), "p2.carry.euler", 6)
-    mod3_p = _req_list(carry.get("mod3_control_primes"), "p2.carry.mod3", 4)
+    cyc_sig = _req_dict(p2["cyclotomic_sigma_factorization"], "p2.cyc_sig", _P2_CYC_SIG_KEYS)
+    sq_thm = _req_dict(p2["f2_odd_perfect_square_theorem"], "p2.sq_thm", _P2_SQ_THM_KEYS)
+    carry = _req_dict(p2["z_carry_propagation_obstruction"], "p2.carry", _P2_CARRY_KEYS)
+    eul_p = _req_list(carry["euler_primes_1_mod_4"], "p2.carry.euler", 6)
+    mod3_p = _req_list(carry["mod3_control_primes"], "p2.carry.mod3", 4)
     p2_carry_rows_ok = True
     for i, row in enumerate(eul_p):
-        rd = _req_dict(row, f"p2.carry.euler[{i}]")
+        rd = _req_dict(row, f"p2.carry.euler[{i}]", _P2_EULER_P_KEYS)
         qv = _req_int_f(rd, "q", f"p2.carry.euler[{i}]")
-        if not all(
+        qm4 = _req_int_f(rd, "q_mod_4", f"p2.carry.euler[{i}]")
+        phi2 = _req_int_f(rd, "phi2_q", f"p2.carry.euler[{i}]")
+        v2_1 = _req_int_f(rd, "v2_sigma_q1", f"p2.carry.euler[{i}]")
+        v2_5 = _req_int_f(rd, "v2_sigma_q5", f"p2.carry.euler[{i}]")
+        if qv < 2:
+            p2_carry_rows_ok = False
+        elif not all(
             (
+                oracle.is_prime_exact(qv),
                 qv % 4 == 1,
-                _req_int_f(rd, "v2_sigma_q1", f"p2.carry.euler[{i}]") == 1,
-                _req_int_f(rd, "v2_sigma_q5", f"p2.carry.euler[{i}]") == 1,
+                qm4 == 1,
+                phi2 == qv + 1,
+                v2_1 == _v2_pos(qv + 1),
+                v2_1 == 1,
+                v2_5 == _v2_pos(sum(qv**k for k in range(6))),
+                v2_5 == 1,
                 _req_bool_f(rd, "exact_single_factor_of_2", f"p2.carry.euler[{i}]"),
             )
         ):
             p2_carry_rows_ok = False
     for i, row in enumerate(mod3_p):
-        rd = _req_dict(row, f"p2.carry.mod3[{i}]")
+        rd = _req_dict(row, f"p2.carry.mod3[{i}]", _P2_MOD3_P_KEYS)
         qv = _req_int_f(rd, "q", f"p2.carry.mod3[{i}]")
-        if not all(
+        qm4 = _req_int_f(rd, "q_mod_4", f"p2.carry.mod3[{i}]")
+        v2_1 = _req_int_f(rd, "v2_sigma_q1", f"p2.carry.mod3[{i}]")
+        if qv < 2:
+            p2_carry_rows_ok = False
+        elif not all(
             (
+                oracle.is_prime_exact(qv),
                 qv % 4 == 3,
-                _req_int_f(rd, "v2_sigma_q1", f"p2.carry.mod3[{i}]") >= 2,
+                qm4 == 3,
+                v2_1 == _v2_pos(qv + 1),
+                v2_1 >= 2,
                 _req_bool_f(rd, "blocked_by_4_div_q_plus_1", f"p2.carry.mod3[{i}]"),
             )
         ):
@@ -633,12 +788,14 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     p3_sigma_raw_gt_3_4 = False
     p3_sigma_ms_gt_3_6 = False
     for i, row in enumerate(prism_rows):
-        rd = _req_dict(row, f"p3.prism[{i}]")
-        nm = _require_utf8_no_surrogate(rd.get("name"), f"p3.prism[{i}].name")
+        rd = _req_dict(row, f"p3.prism[{i}]", _P3_PRISM_KEYS)
+        nm = _require_utf8_no_surrogate(rd["name"], f"p3.prism[{i}].name")
         ln = _req_int_f(rd, "length", f"p3.prism[{i}]")
-        es = _req_int_list(rd.get("energies_E1_to_E5"), f"p3.prism[{i}].E", 5)
-        rs_raw = _req_list(rd.get("ratios_R2_to_R5_q"), f"p3.prism[{i}].R", 4)
-        ms_raw = _req_list(rd.get("ms_ratios_R2_to_R5_q"), f"p3.prism[{i}].MS", 4)
+        es = _req_int_list(rd["energies_E1_to_E5"], f"p3.prism[{i}].E", 5)
+        rs_raw = _req_list(rd["ratios_R2_to_R5_q"], f"p3.prism[{i}].R", 4)
+        ms_raw = _req_list(rd["ms_ratios_R2_to_R5_q"], f"p3.prism[{i}].MS", 4)
+        rs_dec = _req_list(rd["ratios_R2_to_R5_dec6"], f"p3.prism[{i}].Rdec", 4)
+        ms_dec = _req_list(rd["ms_ratios_R2_to_R5_dec6"], f"p3.prism[{i}].MSdec", 4)
         rs = [parse_exact_rational(r, f"p3.prism[{i}].R[{j}]") for j, r in enumerate(rs_raw)]
         ms = [parse_exact_rational(r, f"p3.prism[{i}].MS[{j}]") for j, r in enumerate(ms_raw)]
         for j in range(4):
@@ -657,6 +814,10 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
                     p3_prism_ratios_ok = False
                 if Fraction(es[j + 1] * (ln - n_ord + 1), es[j] * (ln - n_ord)) != ms[j]:
                     p3_prism_ratios_ok = False
+            if rs_dec[j] != oracle.format_decimal(rs[j], 6):
+                p3_prism_ratios_ok = False
+            if ms_dec[j] != oracle.format_decimal(ms[j], 6):
+                p3_prism_ratios_ok = False
         r2_vals[nm] = rs[0]
         if nm == "sigma_1_to_32":
             p3_sigma_raw_gt_3_4 = all(r > Fraction(17, 5) for r in rs)
@@ -674,51 +835,87 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         < 4
     )
 
-    ep = _req_dict(p3["euler_pentagonal_annihilator"], "p3.euler_pent")
-    ram = _req_dict(p3["ramanujan_e2_e4_convolution"], "p3.ramanujan")
-    ram_hits = _req_int_list(ram.get("perfect_specialization_hits_1_to_64"), "p3.ram.hits", 2)
-    ram_w = _req_list(ram.get("perfect_number_witnesses"), "p3.ramanujan.witnesses", 3)
+    ep = _req_dict(p3["euler_pentagonal_annihilator"], "p3.euler_pent", _P3_EP_KEYS)
+    ram = _req_dict(p3["ramanujan_e2_e4_convolution"], "p3.ramanujan", _P3_RAM_KEYS)
+    ram_hits = _req_int_list(ram["perfect_specialization_hits_1_to_64"], "p3.ram.hits", 2)
+    ram_w = _req_list(ram["perfect_number_witnesses"], "p3.ramanujan.witnesses", 3)
     ram_vals: list[tuple[int, int]] = []
     ram_w_ok = True
     for i, row in enumerate(ram_w):
-        rd = _req_dict(row, f"p3.ram.w[{i}]")
+        rd = _req_dict(row, f"p3.ram.w[{i}]", _P3_RAM_W_KEYS)
         nv = _req_int_f(rd, "n", f"p3.ram.w[{i}]")
         s1 = _req_int_f(rd, "sigma_1", f"p3.ram.w[{i}]")
+        s3 = _req_int_f(rd, "sigma_3", f"p3.ram.w[{i}]")
         lhs = _req_int_f(rd, "lhs_12_conv", f"p3.ram.w[{i}]")
         rhs_g = _req_int_f(rd, "rhs_general_e2_e4", f"p3.ram.w[{i}]")
         rhs_p = _req_int_f(rd, "rhs_perfect_2n_1m6n", f"p3.ram.w[{i}]")
         ram_vals.append((nv, lhs))
-        if not all((s1 == 2 * nv, lhs == rhs_g, rhs_g == rhs_p, _req_bool_f(rd, "verified", f"p3.ram.w[{i}]"))):
+        if not all(
+            (
+                s1 == 2 * nv,
+                rhs_g == 5 * s3 + (1 - 6 * nv) * s1,
+                rhs_p == 5 * s3 + 2 * nv * (1 - 6 * nv),
+                lhs == rhs_g,
+                rhs_g == rhs_p,
+                _req_bool_f(rd, "verified", f"p3.ram.w[{i}]"),
+            )
+        ):
             ram_w_ok = False
 
     # Pillar 4: Anti-numerology controls
-    tc = _req_dict(p4["transposition_invariance_control"], "p4.transp")
-    tc_cases = _req_list(tc.get("cases"), "p4.transp.cases", 5)
-    rc = _req_dict(p4["radix_invariance_control"], "p4.radix")
-    rc_cases = _req_list(rc.get("cases"), "p4.radix.cases", 5)
-    gc = _req_dict(p4["golden_ratio_bar_count_refutation"], "p4.golden")
-    gc_cases = _req_list(gc.get("cases"), "p4.golden.cases", 4)
+    tc = _req_dict(p4["transposition_invariance_control"], "p4.transp", _P4_TC_KEYS)
+    tc_cases = _req_list(tc["cases"], "p4.transp.cases", 5)
+    rc = _req_dict(p4["radix_invariance_control"], "p4.radix", _P4_RC_KEYS)
+    rc_cases = _req_list(rc["cases"], "p4.radix.cases", 5)
+    gc = _req_dict(p4["golden_ratio_bar_count_refutation"], "p4.golden", _P4_GC_KEYS)
+    gc_cases = _req_list(gc["cases"], "p4.golden.cases", 4)
     p4_rows_ok = True
-    for i, row in enumerate(tc_cases):
-        rd = _req_dict(row, f"p4.transp[{i}]")
-        _req_int_f(rd, "semitone_shift", f"p4.transp[{i}]")
+    for i, (row, exp_sh) in enumerate(zip(tc_cases, _EXPECTED_TRANSP_SHIFTS)):
+        rd = _req_dict(row, f"p4.transp[{i}]", _P4_TC_ROW_KEYS)
+        sh = _req_int_f(rd, "semitone_shift", f"p4.transp[{i}]")
         _req_int_f(rd, "stage_a_c_pitch_class_count", f"p4.transp[{i}]")
-        if not _req_bool_f(rd, "stage_b_energies_identical", f"p4.transp[{i}]"):
+        if not all(
+            (
+                sh == exp_sh,
+                _req_bool_f(rd, "stage_a_histogram_preserved", f"p4.transp[{i}]") is (exp_sh % 12 == 0),
+                _req_bool_f(rd, "stage_b_energies_identical", f"p4.transp[{i}]"),
+                _req_bool_f(rd, "stage_b_ratios_identical", f"p4.transp[{i}]"),
+            )
+        ):
             p4_rows_ok = False
-    for i, row in enumerate(rc_cases):
-        rd = _req_dict(row, f"p4.radix[{i}]")
-        _req_int_f(rd, "base", f"p4.radix[{i}]")
-        if not _req_bool_f(rd, "stage_b_sigma_eq_2N_all_3", f"p4.radix[{i}]"):
+    for i, (row, exp_b) in enumerate(zip(rc_cases, _EXPECTED_RADIX_BASES)):
+        rd = _req_dict(row, f"p4.radix[{i}]", _P4_RC_ROW_KEYS)
+        bv = _req_int_f(rd, "base", f"p4.radix[{i}]")
+        last_d = _req_int_list(rd["last_digits_6_28_496"], f"p4.radix[{i}].last", 3)
+        d_sums = _req_int_list(rd["digit_sums_6_28_496"], f"p4.radix[{i}].sums", 3)
+        if not all(
+            (
+                bv == exp_b,
+                last_d == [6 % exp_b, 28 % exp_b, 496 % exp_b],
+                d_sums == [sum(oracle.to_base_digits(nv, exp_b)) for nv in (6, 28, 496)],
+                _req_bool_f(rd, "ends_in_6_or_8_in_this_base", f"p4.radix[{i}]") is (exp_b == 10),
+                _req_bool_f(rd, "stage_b_sigma_eq_2N_all_3", f"p4.radix[{i}]"),
+            )
+        ):
             p4_rows_ok = False
     for i, row in enumerate(gc_cases):
-        rd = _req_dict(row, f"p4.golden[{i}]")
+        rd = _req_dict(row, f"p4.golden[{i}]", _P4_GC_ROW_KEYS)
+        _require_utf8_no_surrogate(rd["sonata"], f"p4.golden[{i}].sonata")
         a_v = _req_int_f(rd, "a", f"p4.golden[{i}]")
         b_v = _req_int_f(rd, "b", f"p4.golden[{i}]")
         df_v = _req_int_f(rd, "exact_golden_defect_Z", f"p4.golden[{i}]")
-        ab_q = parse_exact_rational(rd.get("a_over_b_q"), f"p4.golden[{i}].ab")
+        ab_q = parse_exact_rational(rd["a_over_b_q"], f"p4.golden[{i}].ab")
         if b_v <= 0:
             p4_rows_ok = False
-        elif not all((df_v == b_v * b_v - a_v * (a_v + b_v), df_v != 0, ab_q == Fraction(a_v, b_v), _req_bool_f(rd, "min_deviation_exceeds_2pct", f"p4.golden[{i}]"))):
+        elif not all(
+            (
+                df_v == b_v * b_v - a_v * (a_v + b_v),
+                df_v != 0,
+                ab_q == Fraction(a_v, b_v),
+                _req_bool_f(rd, "nonzero_defect", f"p4.golden[{i}]"),
+                _req_bool_f(rd, "min_deviation_exceeds_2pct", f"p4.golden[{i}]"),
+            )
+        ):
             p4_rows_ok = False
 
     ok_all = all(
@@ -736,11 +933,15 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             _req_bool_f(p2, "all_verified", "p2") is True,
             p2_cyc_ok,
             cyc_periods == [3, 15, 6],
+            _req_int_f(cyc_sig, "z_prime_power_checks", "p2.cyc_sig") == 24,
             _req_int_f(cyc_sig, "z_prime_power_exact", "p2.cyc_sig") == 24,
+            _req_int_f(cyc_sig, "f2_prime_power_checks", "p2.cyc_sig") == 15,
             _req_int_f(cyc_sig, "f2_prime_power_exact", "p2.cyc_sig") == 15,
             _req_bool_f(cyc_sig, "verified", "p2.cyc_sig") is True,
             _req_int_f(sq_thm, "odd_irreducibles_deg2_to_6_count", "p2.sq_thm") == 21,
+            _req_int_f(sq_thm, "odd_prime_power_cases_checked", "p2.sq_thm") == 63,
             _req_int_f(sq_thm, "odd_prime_power_divisible_by_x_xp1", "p2.sq_thm") == 63,
+            _req_int_f(sq_thm, "non_square_odd_composites_checked", "p2.sq_thm") == 6,
             _req_int_f(sq_thm, "non_square_odd_composites_blocked", "p2.sq_thm") == 6,
             _req_bool_f(sq_thm, "every_f2_odd_perfect_poly_must_be_square", "p2.sq_thm") is True,
             _req_bool_f(carry, "f2_parity_collapse_does_not_prove_integer_opn", "p2.carry") is True,
@@ -755,12 +956,16 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             _req_bool_f(p3, "sigma_raw_R2_to_R5_all_gt_17_over_5", "p3") is True,
             _req_bool_f(p3, "sigma_ms_R2_to_R5_all_gt_18_over_5", "p3") is True,
             _req_bool_f(p3, "strict_nyquist_ordering_verified", "p3") is True,
+            _req_int_f(ep, "n_checked", "p3.ep") == 100,
             _req_int_f(ep, "zero_residual_count", "p3.ep") == 100,
             _req_bool_f(ep, "delta2_pent_plus_const_3", "p3.ep") is True,
             _req_bool_f(ep, "delta2_pent_minus_const_3", "p3.ep") is True,
+            _req_bool_f(ep, "delta3_pent_plus_zero", "p3.ep") is True,
+            _req_bool_f(ep, "delta3_pent_minus_zero", "p3.ep") is True,
             _req_bool_f(ep, "sign_seq_period4_alberti_s2_plus_I_zero", "p3.ep") is True,
             _req_bool_f(ep, "sign_seq_period4_alberti_s4_minus_I_zero", "p3.ep") is True,
             _req_bool_f(ep, "verified", "p3.ep") is True,
+            _req_int_f(ram, "n_checked_1_to_64", "p3.ram") == 64,
             _req_int_f(ram, "general_e2_e4_zero_residual_count", "p3.ram") == 64,
             ram_hits == [6, 28],
             ram_vals == [(6, 840), (28, 116_208), (496, 694_330_560)],
