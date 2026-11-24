@@ -156,7 +156,7 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
-    "track-s69",
+    "track-s72",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -1404,6 +1404,7 @@ class CorpusBuilder:
             "sync-s20-s67-ceer": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S67 CEER/Qwen3B/Two-Way-Unlock + 167 Lean 4.36.0 Certs + Portals 1-71 + Living Docs)",
             "sync-s20-s68-ceer3": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S68 CEER-3 BlockH4/PTX + 157 Live Lean 4.36.0 CI Certs + Portals 1-73 + Living Docs)",
             "sync-s20-s71-lean208": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S68 + S70..S71 208 Live Lean 4.36.0 Certs & 64B Proximity Unlock + Portals 1-74 + Living Docs)",
+            "sync-s20-s71-ceer4": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S71 Complete incl. S69 CEER-4 Sorted-BlockH4/Coupled-Routing + 208 Live Lean 4.36.0 Certs + Portals 1-74 + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1433,7 +1434,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s68`, `track-s70..s71` incl. `208` live pure-Init Lean 4.36.0 kernel theorems, `S70` CEER formal theory & `S71` 64 B proximity horizon unlock), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `verification/reports/`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Portals 1-74), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, `portals/`, `.lake/`, `.safetensors`/weights, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s71` complete incl. `S69` CEER-4 Sorted-BlockH4/Coupled-Routing, `S70` CEER formal theory, `S71` 64 B proximity unlock & `208` live pure-Init Lean 4.36.0 kernel theorems), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `verification/reports/`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Portals 1-74), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, `portals/`, `.lake/`, `.safetensors`/weights, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
