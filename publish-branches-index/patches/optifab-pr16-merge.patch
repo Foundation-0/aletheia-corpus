@@ -1,0 +1,956 @@
+diff --git a/results/certificate.json b/results/certificate.json
+index 9fcc7ba..3907d8f 100644
+--- a/results/certificate.json
++++ b/results/certificate.json
+@@ -1122,7 +1122,7 @@
+     "checked_and_closed_links": 1
+   },
+   "checks_that_survive_python_O": {
+-    "python_files_scanned": 10,
++    "python_files_scanned": 12,
+     "assert_statements": 0,
+     "files_with_assert_statements": [],
+     "scanner_finds_a_planted_assert": true
+diff --git a/tests/test_nan_and_zoneb_hardening.py b/tests/test_nan_and_zoneb_hardening.py
+new file mode 100644
+index 0000000..e1ab9fb
+--- /dev/null
++++ b/tests/test_nan_and_zoneb_hardening.py
+@@ -0,0 +1,506 @@
++"""Regression and Zone-B hardening test suite for aska-physical/optifab.
++
++Runs with stdlib-only under ``-I -B``, ``-I -O -B``, and ``-I -B -W error`` (zero bare ``assert``s).
++If ``sympy`` is not installed in a clean-room environment, stubs ``sympy`` solely to import
++the non-SymPy functions and ``main()`` from ``verify.py`` without altering any symbolic checks.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import importlib
++import json
++import os
++import stat
++import sys
++import tempfile
++import types
++import unittest
++from pathlib import Path
++from unittest import mock
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++if str(REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(REPO_ROOT))
++
++import verify_guards  # noqa: E402
++
++
++class _EvilPath(type(Path("."))):
++    """Adversarial Path subclass that must be rejected by coerce_exact_path."""
++
++
++class _FloatSubclass(float):
++    """Adversarial float subclass that must be rejected by require_finite."""
++
++
++def _import_verify_module():
++    if "verify" in sys.modules:
++        return sys.modules["verify"]
++    try:
++        return importlib.import_module("verify")
++    except ModuleNotFoundError as exc:
++        if exc.name != "sympy":
++            raise
++        stub = types.ModuleType("sympy")
++        with mock.patch.dict(sys.modules, {"sympy": stub}):
++            return importlib.import_module("verify")
++
++
++class TestVerifyGuardsUnit(unittest.TestCase):
++    def test_constants_pinned(self) -> None:
++        self.assertEqual(verify_guards.MAX_JSON_BYTES, 10485760)
++        self.assertEqual(verify_guards.MAX_JSON_DEPTH, 64)
++        self.assertEqual(verify_guards.MAX_INT_DIGITS, 1000)
++
++    def test_require_finite_and_strict_max(self) -> None:
++        val_int = verify_guards.require_finite(5, "x")
++        self.assertIs(type(val_int), float)
++        self.assertEqual(val_int, 5.0)
++        self.assertEqual(verify_guards.require_finite(-2.25, "y"), -2.25)
++
++        for bad in (
++            True,
++            False,
++            None,
++            "1.0",
++            1 + 0j,
++            float("nan"),
++            float("inf"),
++            float("-inf"),
++            10**400,
++            -(10**400),
++            _FloatSubclass(1.0),
++        ):
++            with self.assertRaises(ValueError):
++                verify_guards.require_finite(bad, "bad")
++
++        @verify_guards.fail_closed_cli
++        def _ok_cli() -> int:
++            return 0
++
++        @verify_guards.fail_closed_cli
++        def _bad_cli() -> int:
++            raise ValueError("planted cli failure")
++
++        self.assertEqual(_ok_cli(), 0)
++        self.assertEqual(_bad_cli(), 1)
++
++        self.assertEqual(verify_guards.strict_finite_max(0.0, 0.5), 0.5)
++        self.assertEqual(verify_guards.strict_finite_max(0.5, 0.0), 0.5)
++        self.assertEqual(verify_guards.strict_finite_max(-2.0, -2), -2.0)
++
++        for pair in (
++            (0.0, float("nan")),
++            (float("nan"), 0.0),
++            (0.0, float("inf")),
++            (float("-inf"), 0.0),
++            (1.0, True),
++            (False, 1.0),
++        ):
++            with self.assertRaises(ValueError):
++                verify_guards.strict_finite_max(*pair)
++
++        self.assertEqual(verify_guards.strict_finite_max_iter([0.2, 0.8, 0.4]), 0.8)
++        self.assertEqual(verify_guards.strict_finite_max_iter(x for x in (-3, -1)), -1.0)
++        with self.assertRaisesRegex(ValueError, "must be non-empty"):
++            verify_guards.strict_finite_max_iter([])
++        for bad_seq in ([0.2, float("nan")], [float("nan"), 0.2], [0.2, float("inf")], [0.2, True]):
++            with self.assertRaises(ValueError):
++                verify_guards.strict_finite_max_iter(bad_seq)
++
++    def test_coerce_exact_path(self) -> None:
++        p1 = verify_guards.coerce_exact_path("results/certificate.json")
++        self.assertEqual(p1, Path("results/certificate.json"))
++        p2 = Path("results/certificate.json")
++        self.assertIs(verify_guards.coerce_exact_path(p2), p2)
++
++        for bad in ("", "a\x00b", Path("a\x00b"), _EvilPath("results/certificate.json"), b"abc", 42, None):
++            with self.assertRaises(ValueError):
++                verify_guards.coerce_exact_path(bad)
++
++    def test_reject_symlinks_on_path(self) -> None:
++        with tempfile.TemporaryDirectory() as td:
++            root = Path(td)
++            real_dir = root / "real"
++            real_dir.mkdir()
++            real_file = real_dir / "ok.json"
++            real_file.write_text("{}\n", encoding="utf-8")
++
++            verify_guards.reject_symlinks_on_path(real_file)
++
++            file_link = root / "link.json"
++            file_link.symlink_to(real_file)
++            with self.assertRaises(ValueError):
++                verify_guards.reject_symlinks_on_path(file_link)
++
++            broken_link = root / "broken.json"
++            broken_link.symlink_to(root / "does_not_exist.json")
++            with self.assertRaises(ValueError):
++                verify_guards.reject_symlinks_on_path(broken_link)
++
++            dir_link = root / "dir_link"
++            dir_link.symlink_to(real_dir)
++            with self.assertRaises(ValueError):
++                verify_guards.reject_symlinks_on_path(dir_link / "ok.json")
++
++            traversal = dir_link / ".." / "real" / "ok.json"
++            with self.assertRaises(ValueError):
++                verify_guards.reject_symlinks_on_path(traversal)
++
++    def test_strict_loads_json_zone_b_matrix(self) -> None:
++        self.assertEqual(verify_guards.strict_loads_json('{"a": 1, "b": [-2.5, "ok"]}'), {"a": 1, "b": [-2.5, "ok"]})
++
++        exact_10 = '{"a":1234}'
++        self.assertEqual(len(exact_10), 10)
++        self.assertEqual(verify_guards.strict_loads_json(exact_10, max_bytes=10), {"a": 1234})
++        with self.assertRaisesRegex(ValueError, "text length out of bounds"):
++            verify_guards.strict_loads_json(exact_10 + " ", max_bytes=10)
++
++        for bad in (b"{}", None, 123):
++            with self.assertRaisesRegex(ValueError, "must be str"):
++                verify_guards.strict_loads_json(bad)
++        with self.assertRaisesRegex(ValueError, "text length out of bounds"):
++            verify_guards.strict_loads_json("")
++        with self.assertRaisesRegex(ValueError, "UTF-8 BOM rejected"):
++            verify_guards.strict_loads_json("\ufeff{}")
++        for cr_bad in ("{}\r", "{\r\n}"):
++            with self.assertRaisesRegex(ValueError, "CR/CRLF"):
++                verify_guards.strict_loads_json(cr_bad)
++
++        with self.assertRaises(ValueError):
++            verify_guards.strict_loads_json('{"k": 1, "k": 2}')
++        with self.assertRaises(ValueError):
++            verify_guards.strict_loads_json('{"outer": {"k": 1, "k": 2}}')
++
++        for bad_num in ("NaN", "Infinity", "-Infinity", "1e500", "-1e500"):
++            with self.assertRaises(ValueError):
++                verify_guards.strict_loads_json(f'{{"x": {bad_num}}}')
++
++        max_pos = "9" * 1000
++        max_neg = "-" + max_pos
++        self.assertEqual(verify_guards.strict_loads_json(f'{{"n": {max_pos}}}')["n"], int(max_pos))
++        self.assertEqual(verify_guards.strict_loads_json(f'{{"n": {max_neg}}}')["n"], int(max_neg))
++        with self.assertRaises(ValueError):
++            verify_guards.strict_loads_json(f'{{"n": {"9" * 1001}}}')
++        with self.assertRaises(ValueError):
++            verify_guards.strict_loads_json(f'{{"n": -{"9" * 1001}}}')
++
++        list_64 = "[" * 64 + "0" + "]" * 64
++        list_65 = "[" * 65 + "0" + "]" * 65
++        self.assertIsInstance(verify_guards.strict_loads_json(list_64), list)
++        with self.assertRaises(ValueError):
++            verify_guards.strict_loads_json(list_65)
++
++        dict_64 = '{"a":' * 64 + "0" + "}" * 64
++        dict_65 = '{"a":' * 65 + "0" + "}" * 65
++        self.assertIsInstance(verify_guards.strict_loads_json(dict_64), dict)
++        with self.assertRaises(ValueError):
++            verify_guards.strict_loads_json(dict_65)
++
++        self.assertEqual(verify_guards.strict_loads_json("[[1]]", max_depth=2), [[1]])
++        with self.assertRaises(ValueError):
++            verify_guards.strict_loads_json("[[[1]]]", max_depth=2)
++
++        with self.assertRaises(ValueError):
++            verify_guards.strict_loads_json("{")
++        with self.assertRaises(ValueError):
++            verify_guards.strict_loads_json("[" * 5000 + "]" * 5000)
++
++    def test_strict_parse_json_bytes_and_read_regular(self) -> None:
++        utf8_omega = b'{"a":"\xce\xa9"}'
++        self.assertEqual(len(utf8_omega), 10)
++        self.assertEqual(verify_guards.strict_parse_json_bytes(utf8_omega, max_bytes=10), {"a": "\u03a9"})
++        with self.assertRaisesRegex(ValueError, "byte length out of bounds"):
++            verify_guards.strict_parse_json_bytes(utf8_omega, max_bytes=9)
++        with self.assertRaisesRegex(ValueError, "byte length out of bounds"):
++            verify_guards.strict_parse_json_bytes(b"")
++
++        self.assertEqual(verify_guards.strict_parse_json_bytes(b"[1]", max_depth=1), [1])
++        with self.assertRaises(ValueError):
++            verify_guards.strict_parse_json_bytes(b"[[1]]", max_depth=1)
++
++        for bad in ("{}", bytearray(b"{}")):
++            with self.assertRaisesRegex(ValueError, "must be bytes"):
++                verify_guards.strict_parse_json_bytes(bad)
++        with self.assertRaisesRegex(ValueError, "UTF-8 BOM rejected"):
++            verify_guards.strict_parse_json_bytes(b"\xef\xbb\xbf{}")
++        with self.assertRaisesRegex(ValueError, "CR/CRLF"):
++            verify_guards.strict_parse_json_bytes(b"{}\r")
++        with self.assertRaisesRegex(ValueError, "invalid UTF-8"):
++            verify_guards.strict_parse_json_bytes(b"\xff\xfe")
++
++        with tempfile.TemporaryDirectory() as td:
++            root = Path(td)
++            good = root / "good.json"
++            good.write_bytes(b'{"a":1}\n')
++            self.assertEqual(verify_guards.strict_read_json(good), {"a": 1})
++            self.assertEqual(verify_guards.strict_read_json(str(good)), {"a": 1})
++            self.assertEqual(verify_guards._read_regular_bytes(good, max_bytes=8), b'{"a":1}\n')
++
++            with self.assertRaisesRegex(ValueError, "file size out of bounds"):
++                verify_guards.strict_read_json(good, max_bytes=7)
++            with self.assertRaises(ValueError):
++                verify_guards.strict_read_json(good, max_depth=0)
++
++            empty = root / "empty.json"
++            empty.write_bytes(b"")
++            with self.assertRaisesRegex(ValueError, "file size out of bounds"):
++                verify_guards._read_regular_bytes(empty)
++
++            with self.assertRaisesRegex(ValueError, "cannot stat"):
++                verify_guards.strict_read_json(root / "missing.json")
++            with self.assertRaisesRegex(ValueError, "not a regular file"):
++                verify_guards.strict_read_json(root)
++
++            fifo = root / "pipe.json"
++            os.mkfifo(fifo)
++            with self.assertRaisesRegex(ValueError, "not a regular file"):
++                verify_guards.strict_read_json(fifo)
++
++            if os.geteuid() != 0:
++                locked = root / "locked.json"
++                locked.write_bytes(b"{}\n")
++                locked.chmod(0)
++                try:
++                    with self.assertRaises(ValueError):
++                        verify_guards._read_regular_bytes(locked)
++                finally:
++                    locked.chmod(stat.S_IRUSR | stat.S_IWUSR)
++
++    def test_canonical_bytes_and_verify_file(self) -> None:
++        payload = {"b": 1, "a": 0.0, "flag": True, "u": "\u03a9"}
++        raw_default = verify_guards.canonical_json_bytes(payload)
++        self.assertEqual(
++            raw_default,
++            (json.dumps(payload, indent=2, sort_keys=False, ensure_ascii=False) + "\n").encode("utf-8"),
++        )
++        raw_sorted = verify_guards.canonical_json_bytes(payload, indent=1, sort_keys=True, ensure_ascii=True)
++        self.assertEqual(
++            raw_sorted,
++            (json.dumps(payload, indent=1, sort_keys=True, ensure_ascii=True) + "\n").encode("utf-8"),
++        )
++        with self.assertRaises(ValueError):
++            verify_guards.canonical_json_bytes({"x": float("nan")})
++
++        with tempfile.TemporaryDirectory() as td:
++            root = Path(td)
++            f_def = root / "cert.json"
++            f_def.write_bytes(raw_default)
++            expected_sha = hashlib.sha256(raw_default).hexdigest()
++            self.assertEqual(verify_guards.verify_canonical_json_file(f_def, payload), expected_sha)
++
++            f_sort = root / "sorted.json"
++            f_sort.write_bytes(raw_sorted)
++            self.assertEqual(
++                verify_guards.verify_canonical_json_file(f_sort, payload, indent=1, sort_keys=True, ensure_ascii=True),
++                hashlib.sha256(raw_sorted).hexdigest(),
++            )
++
++            arr_file = root / "arr.json"
++            arr_file.write_bytes(verify_guards.canonical_json_bytes([1, 2]))
++            with self.assertRaises(ValueError):
++                verify_guards.verify_canonical_json_file(arr_file, [1, 2])
++
++            for tampered in (
++                raw_default + b" ",
++                raw_default.replace(b"\n", b"\r\n"),
++                raw_default.replace(b'"flag": true', b'"flag": 1'),
++                raw_default.replace(b'"a": 0.0', b'"a": -0.0'),
++                raw_default.replace(b'"b": 1', b'"b": 1.0'),
++                (json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8"),
++            ):
++                bad_file = root / "tampered.json"
++                bad_file.write_bytes(tampered)
++                with self.assertRaises(ValueError):
++                    verify_guards.verify_canonical_json_file(bad_file, payload)
++
++            with self.assertRaises(ValueError):
++                verify_guards.verify_canonical_json_file(f_def, payload, max_bytes=4)
++            with self.assertRaises(ValueError):
++                verify_guards.verify_canonical_json_file(f_def, payload, max_depth=0)
++
++
++class TestOptifabVerifyIntegration(unittest.TestCase):
++    def test_committed_artifacts_and_non_sympy_reproduction(self) -> None:
++        verify = _import_verify_module()
++        cert_path = REPO_ROOT / "results" / "certificate.json"
++        ledger_path = REPO_ROOT / "results" / "ledger.json"
++
++        cert = verify_guards.strict_read_json(cert_path)
++        ledger = verify_guards.strict_read_json(ledger_path)
++
++        cert_sha = verify_guards.verify_canonical_json_file(cert_path, cert, indent=2, ensure_ascii=False)
++        ledger_sha = verify_guards.verify_canonical_json_file(ledger_path, ledger, indent=1, ensure_ascii=False)
++        self.assertEqual(len(cert_sha), 64)
++        self.assertEqual(len(ledger_sha), 64)
++
++        inp = verify.load_inputs()
++        margins = verify.margin_vector(inp)
++        self.assertEqual(margins, cert["margins"]["vector"])
++
++        pr = verify.plant_radius(margins)
++        self.assertEqual(pr["plant_radius"], cert["margins"]["plant_radius"])
++        self.assertEqual(pr["binding_limit_state"], cert["margins"]["binding_limit_state"])
++        self.assertEqual(pr["second_tightest"], cert["margins"]["second_tightest"])
++
++        ball = verify.ball_in_box_check([m["utilisation"] for m in margins], pr["plant_radius"], samples=20000)
++        self.assertEqual(ball, cert["margins"]["ball_in_box"])
++
++    def test_nan_swallowing_regressions_fail_closed(self) -> None:
++        verify = _import_verify_module()
++        # Previously returned all_within_limits=True when a coordinate was NaN!
++        with self.assertRaises(ValueError):
++            verify.ball_in_box_check([0.1791, float("nan"), 0.25], 0.1989, samples=50)
++        with self.assertRaises(ValueError):
++            verify.ball_in_box_check([0.1791, 0.25], float("nan"), samples=50)
++        with self.assertRaises(ValueError):
++            verify.ball_in_box_check([0.1791, float("inf")], 0.1989, samples=50)
++        with self.assertRaisesRegex(ValueError, "must be non-empty"):
++            verify.ball_in_box_check([], 0.1989, samples=10)
++
++        # plant_radius must reject NaN / Inf / bool utilisations and < 2 margins (accepting exact len==2)
++        valid_two = [
++            {"limit_state": "a", "source": "s", "utilisation": 0.5},
++            {"limit_state": "b", "source": "s", "utilisation": 0.8},
++        ]
++        pr2 = verify.plant_radius(valid_two)
++        self.assertEqual(pr2["binding_limit_state"], "b")
++        self.assertEqual(pr2["second_tightest"], "a")
++
++        base_margins = [
++            {"limit_state": "a", "source": "s", "utilisation": 0.5},
++            {"limit_state": "b", "source": "s", "utilisation": float("nan")},
++        ]
++        with self.assertRaises(ValueError):
++            verify.plant_radius(base_margins)
++        with self.assertRaises(ValueError):
++            verify.plant_radius([base_margins[0]])
++        with self.assertRaises(ValueError):
++            verify.plant_radius([base_margins[0], {"limit_state": "c", "source": "s", "utilisation": True}])
++
++    def test_main_canonical_and_zone_b_guards(self) -> None:
++        verify = _import_verify_module()
++        cert = verify_guards.strict_read_json(REPO_ROOT / "results" / "certificate.json")
++        ledger = verify_guards.strict_read_json(REPO_ROOT / "results" / "ledger.json")
++
++        with tempfile.TemporaryDirectory() as td:
++            root = Path(td)
++            c_path = root / "certificate.json"
++            l_path = root / "ledger.json"
++            c_bytes = verify_guards.canonical_json_bytes(cert, indent=2, ensure_ascii=False)
++            l_bytes = verify_guards.canonical_json_bytes(ledger, indent=1, ensure_ascii=False)
++            c_path.write_bytes(c_bytes)
++            l_path.write_bytes(l_bytes)
++
++            with mock.patch.object(verify, "CERT_PATH", c_path), mock.patch.object(
++                verify, "LEDGER_PATH", l_path
++            ), mock.patch.object(verify, "build_certificate", return_value=(cert, {"seeded_search": ledger})):
++                with mock.patch.object(sys, "argv", ["verify.py"]):
++                    self.assertEqual(verify.main(), 0)
++
++                # Formatting tampering that Python dict == dict accepts must be rejected by canonical check
++                c_path.write_bytes(c_bytes + b" ")
++                with mock.patch.object(sys, "argv", ["verify.py"]):
++                    self.assertEqual(verify.main(), 1)
++
++                # Symlink, directory, and malformed JSON on CERT_PATH must fail closed with rc=1 (no traceback)
++                real_cert = root / "real_cert.json"
++                real_cert.write_bytes(c_bytes)
++                c_path.unlink()
++                c_path.symlink_to(real_cert)
++                with mock.patch.object(sys, "argv", ["verify.py"]):
++                    self.assertEqual(verify.main(), 1)
++                c_path.unlink()
++                c_path.mkdir()
++                with mock.patch.object(sys, "argv", ["verify.py"]):
++                    self.assertEqual(verify.main(), 1)
++                c_path.rmdir()
++                c_path.write_bytes(b"{corrupt")
++                with mock.patch.object(sys, "argv", ["verify.py"]):
++                    self.assertEqual(verify.main(), 1)
++                c_path.write_bytes(c_bytes)
++
++                l_path.write_bytes(l_bytes + b" ")
++                with mock.patch.object(sys, "argv", ["verify.py"]):
++                    self.assertEqual(verify.main(), 1)
++
++                # Symlink on ledger.json must fail closed with rc=1
++                real_ledger = root / "real_ledger.json"
++                real_ledger.write_bytes(l_bytes)
++                l_path.unlink()
++                l_path.symlink_to(real_ledger)
++                with mock.patch.object(sys, "argv", ["verify.py"]):
++                    self.assertEqual(verify.main(), 1)
++
++    def test_darwin_system_root_alias_normalization(self) -> None:
++        import stat
++        from types import SimpleNamespace
++
++        root_lnk = SimpleNamespace(st_mode=stat.S_IFLNK | 0o777, st_uid=0)
++        user_lnk = SimpleNamespace(st_mode=stat.S_IFLNK | 0o777, st_uid=1000)
++
++        def _fake_readlink(p: str) -> str:
++            if p == "/var":
++                return "private/var"
++            if p == "/tmp":
++                return "private/tmp"
++            if p == "/etc":
++                return "private/etc"
++            raise OSError("unexpected readlink")
++
++        with (
++            mock.patch.object(verify_guards.sys, "platform", "darwin"),
++            mock.patch.object(verify_guards.os, "lstat", return_value=root_lnk),
++            mock.patch.object(verify_guards.os, "readlink", side_effect=_fake_readlink),
++        ):
++            self.assertEqual(
++                verify_guards._normalize_darwin_system_prefix(Path("/var/folders/xx/cert.json")),
++                Path("/private/var/folders/xx/cert.json"),
++            )
++            self.assertEqual(
++                verify_guards._normalize_darwin_system_prefix(Path("/tmp/cert.json")),
++                Path("/private/tmp/cert.json"),
++            )
++            self.assertEqual(verify_guards._normalize_darwin_system_prefix(Path("/tmp")), Path("/tmp"))
++            self.assertEqual(
++                verify_guards._normalize_darwin_system_prefix(Path("/tmp/../etc/passwd")),
++                Path("/tmp/../etc/passwd"),
++            )
++            fake_symlinks = {Path("/var"), Path("/tmp"), Path("/private/var/folders/xx/evil_link")}
++            with mock.patch.object(Path, "is_symlink", autospec=True, side_effect=lambda p: p in fake_symlinks):
++                verify_guards.reject_symlinks_on_path(Path("/var/folders/xx/cert.json"))
++                verify_guards.reject_symlinks_on_path(Path("/tmp/cert.json"))
++                with self.assertRaisesRegex(ValueError, "symlink ancestor rejected"):
++                    verify_guards.reject_symlinks_on_path(Path("/var/folders/xx/evil_link/cert.json"))
++                with self.assertRaisesRegex(ValueError, "symlink path rejected"):
++                    verify_guards.reject_symlinks_on_path(Path("/tmp"))
++
++        with (
++            mock.patch.object(verify_guards.sys, "platform", "darwin"),
++            mock.patch.object(verify_guards.os, "lstat", return_value=user_lnk),
++            mock.patch.object(verify_guards.os, "readlink", side_effect=_fake_readlink),
++            mock.patch.object(Path, "is_symlink", autospec=True, side_effect=lambda p: p == Path("/var")),
++        ):
++            with self.assertRaisesRegex(ValueError, "symlink ancestor rejected"):
++                verify_guards.reject_symlinks_on_path(Path("/var/folders/xx/cert.json"))
++
++        with (
++            mock.patch.object(verify_guards.sys, "platform", "darwin"),
++            mock.patch.object(verify_guards.os, "lstat", return_value=root_lnk),
++            mock.patch.object(verify_guards.os, "readlink", return_value="private/evil"),
++            mock.patch.object(Path, "is_symlink", autospec=True, side_effect=lambda p: p == Path("/var")),
++        ):
++            with self.assertRaisesRegex(ValueError, "symlink ancestor rejected"):
++                verify_guards.reject_symlinks_on_path(Path("/var/folders/xx/cert.json"))
++
++        with (
++            mock.patch.object(verify_guards.sys, "platform", "linux"),
++            mock.patch.object(Path, "is_symlink", autospec=True, side_effect=lambda p: p == Path("/var")),
++        ):
++            with self.assertRaisesRegex(ValueError, "symlink ancestor rejected"):
++                verify_guards.reject_symlinks_on_path(Path("/var/folders/xx/cert.json"))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/verify.py b/verify.py
+index 07e3366..d4a8daf 100644
+--- a/verify.py
++++ b/verify.py
+@@ -32,6 +32,7 @@ from pathlib import Path
+ import sympy as sp
+ 
+ import loop
++import verify_guards
+ 
+ ROOT = Path(__file__).resolve().parent
+ DATA = ROOT / "data"
+@@ -86,7 +87,7 @@ def _sum_sq(values) -> float:
+ 
+ 
+ def read_json(path: Path):
+-    return json.loads(path.read_text(encoding="utf-8"))
++    return verify_guards.strict_read_json(path)
+ 
+ 
+ def sha256_bytes(data: bytes) -> str:
+@@ -97,7 +98,7 @@ def parse_vendored(item: dict, raw: bytes):
+     """Refuse a vendored input whose bytes no longer match the hash in the manifest."""
+     if sha256_bytes(raw) != item["sha256"]:
+         raise SystemExit(f"ERROR: vendored input changed: {item['file']}")
+-    return json.loads(raw.decode("utf-8")) if item["file"].endswith(".json") else raw
++    return verify_guards.strict_parse_json_bytes(raw) if item["file"].endswith(".json") else raw
+ 
+ 
+ def load_inputs() -> dict:
+@@ -300,7 +301,7 @@ def plant_envelope(inp: dict, design_dt_k: float = 20.0) -> dict:
+         "ride_through_min_by_shed_fraction": {
+             str(s): round(budget / (p_kw * (1.0 - s)) * 60.0, 2) for s in (0.0, 0.25, 0.5, 0.75)},
+         "shed_fraction_to_bridge_outage_min": {
+-            str(t): round(max(0.0, 1.0 - budget / (p_kw * t / 60.0)), 4) for t in (10, 15, 30, 60)},
++            str(t): round(verify_guards.strict_finite_max(0.0, 1.0 - budget / (p_kw * t / 60.0)), 4) for t in (10, 15, 30, 60)},
+         "burst_hours_at_10pct_over_cooling_capacity": round(budget / (0.10 * p_kw), 2),
+     }
+     return {"pue_reproduction": reproduction, "substation": substation, "second_law": second_law,
+@@ -350,6 +351,10 @@ def sensor_alternative(inp: dict) -> dict:
+ 
+ 
+ def plant_radius(margins: list[dict]) -> dict:
++    if len(margins) < 2:
++        raise ValueError("plant_radius requires at least two margins")
++    for m in margins:
++        verify_guards.require_finite(m["utilisation"], m.get("limit_state", "utilisation"))
+     worst = max(margins, key=lambda m: m["utilisation"])
+     ordered = sorted(margins, key=lambda m: -m["utilisation"])
+     return {"plant_radius": math.floor((1.0 - worst["utilisation"]) * 1e4) / 1e4,  # rounded down, never optimistic
+@@ -364,18 +369,25 @@ def ball_in_box_check(u0: list[float], radius: float, samples: int = 20000) -> d
+     A coordinate is largest at the axis point u0 + radius*e_i, so those n points decide the matter. Random
+     points on the sphere are sampled as well, and the check is shown to fail for a slightly larger radius.
+     """
+-    n, state, worst = len(u0), 20261117, 0.0
++    u0_clean = [verify_guards.require_finite(u, "u0") for u in u0]
++    if not u0_clean:
++        raise ValueError("u0 must be non-empty")
++    radius = verify_guards.require_finite(radius, "radius")
++    n, state, worst = len(u0_clean), 20261117, 0.0
+     for _ in range(samples):
+         direction = []
+         for _ in range(n):
+             state = (state * 6364136223846793005 + 1442695040888963407) % (1 << 64)
+             direction.append((state >> 11) / float(1 << 53) * 2.0 - 1.0)
+         norm = math.sqrt(_sum_sq(direction)) or 1.0
+-        worst = max(worst, max(u + radius * d / norm for u, d in zip(u0, direction)))
+-    axis = max(u + radius for u in u0)
++        worst = verify_guards.strict_finite_max(
++            worst,
++            verify_guards.strict_finite_max_iter(u + radius * d / norm for u, d in zip(u0_clean, direction)),
++        )
++    axis = verify_guards.strict_finite_max_iter(u + radius for u in u0_clean)
+     return {"samples": samples, "max_coordinate_at_axis_points": round(axis, 6), "max_coordinate_sampled": round(worst, 6),
+-            "all_within_limits": max(axis, worst) <= 1.0,
+-            "fails_if_radius_grows_by_0.001": max(u + radius + 1e-3 for u in u0) > 1.0}
++            "all_within_limits": verify_guards.strict_finite_max(axis, worst) <= 1.0,
++            "fails_if_radius_grows_by_0.001": verify_guards.strict_finite_max_iter(u + radius + 1e-3 for u in u0_clean) > 1.0}
+ 
+ 
+ # --------------------------------------------------------------------------- the gate
+@@ -715,7 +727,7 @@ def plant_frame_checks(inp: dict, margins: list[dict], radius: float, env: dict)
+         "layout": spec["struct"], "bytes": len(design_raw), "floats": 16,
+         "matches_weft_frame_layout": PLANT_FRAME.format == spec["struct"] and len(design_raw) == spec["bytes"] and spec["floats"] == 16,
+         "slots": [m["limit_state"] for m in margins] + FRAME_TAIL,
+-        "round_trip_max_error": float(f"{max(abs(a - b) for a, b in zip(u0, design['utilisations'])):.1e}"),
++        "round_trip_max_error": float(f"{verify_guards.strict_finite_max_iter(abs(a - b) for a, b in zip(u0, design['utilisations'])):.1e}"),
+         "design_frame_sha256": sha256_bytes(design_raw),
+         "contract_check": cases,
+         "gate_from_frame": {"design point": gate_ok[3], "floor punching demand up 26 percent": gate_heavy[3]},
+@@ -1001,7 +1013,7 @@ def archived_runs(plant: dict) -> dict:
+     out = {}
+     for key, (run_file, ledger_file) in ARCHIVED_RUNS.items():
+         raw_run, raw_ledger = (ROOT / "results" / run_file).read_bytes(), (ROOT / "results" / ledger_file).read_bytes()
+-        run, old = json.loads(raw_run), json.loads(raw_ledger)
++        run, old = verify_guards.strict_parse_json_bytes(raw_run), verify_guards.strict_parse_json_bytes(raw_ledger)
+         new = loop.run_proposals(plant, run["start"], run["budget"], run["proposals"])
+         out[key] = {
+             "run_file": f"results/{run_file}", "run_file_sha256": sha256_bytes(raw_run),
+@@ -1522,7 +1534,7 @@ def upstream_check(root: Path, repin: bool) -> int:
+             "files": {}})
+         entry["files"][c["path"]] = digest
+         if c.get("kind") == "json":
+-            if resolve_pointer(json.loads(raw.decode("utf-8")), c["pointer"]) != c["equals"]:
++            if resolve_pointer(verify_guards.strict_parse_json_bytes(raw), c["pointer"]) != c["equals"]:
+                 problems.append(f"{c['repo']}:{c['path']} value at pointer changed ({c['id']})")
+             continue
+         lines = raw.decode("utf-8").splitlines()
+@@ -1578,6 +1590,7 @@ def upstream_check(root: Path, repin: bool) -> int:
+     return 0
+ 
+ 
++@verify_guards.fail_closed_cli
+ def main() -> int:
+     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+     ap.add_argument("--write", action="store_true", help="rewrite results/certificate.json")
+@@ -1606,14 +1619,18 @@ def main() -> int:
+     if not CERT_PATH.exists() or read_json(CERT_PATH) != cert:
+         print("ERROR: results/certificate.json does not match verify.py. Run with --write after a deliberate change.", file=sys.stderr)
+         return 1
++    verify_guards.verify_canonical_json_file(CERT_PATH, cert, indent=2, ensure_ascii=False)
++    verify_guards.verify_canonical_json_file(LEDGER_PATH, ledger, indent=1, ensure_ascii=False)
+     if not LEDGER_PATH.exists() or read_json(LEDGER_PATH) != ledger:
+         print("ERROR: results/ledger.json does not match the loop. Run with --write after a deliberate change.", file=sys.stderr)
+         return 1
+     for key, (run_file, ledger_file) in RECORDED_RUNS.items():
+         path = ROOT / "results" / ledger_file
+-        if key in ledgers and (not path.exists() or read_json(path) != ledgers[key]):
+-            print(f"ERROR: results/{ledger_file} does not match results/{run_file}. Run with --write.", file=sys.stderr)
+-            return 1
++        if key in ledgers:
++            if not path.exists() or read_json(path) != ledgers[key]:
++                print(f"ERROR: results/{ledger_file} does not match results/{run_file}. Run with --write.", file=sys.stderr)
++                return 1
++            verify_guards.verify_canonical_json_file(path, ledgers[key], indent=1, ensure_ascii=False)
+     g, m, p = cert["graph"], cert["margins"], cert["plant"]
+     print(f"[PASS] optifab v{VERSION}: {cert['controls_passed']} controls, "
+           f"Weft vectors {cert['gate']['weft_conformance']['passed']}/{cert['gate']['weft_conformance']['weight_update_vectors']}, "
+diff --git a/verify_guards.py b/verify_guards.py
+new file mode 100644
+index 0000000..8b52a06
+--- /dev/null
++++ b/verify_guards.py
+@@ -0,0 +1,287 @@
++"""Fail-closed finiteness and Zone-B canonical JSON guards for aska-physical/optifab.
++
++Closes:
++- F2: IEEE-754 NaN-swallowing in ``max(...)`` / ``min(...)`` expressions
++  (e.g. ``max(0.0, float('nan')) == 0.0`` and ``ball_in_box_check`` / ``plant_radius``
++  silently dropping NaN coordinates or margins).
++- F3/F4: Zone-B certificate/ledger verification bypasses and unguarded ``json.loads`` crashes
++  (symlinks, directories, UTF-8 BOM, CRLF, duplicate keys, NaN/Infinity/1e500, huge integers,
++  deep nesting, non-canonical formatting, bool/int/float Python ``==`` coercion).
++"""
++
++from __future__ import annotations
++
++import functools
++import hashlib
++import hmac
++import json
++import math
++import os
++import stat
++import sys
++from collections.abc import Callable, Iterable
++from pathlib import Path
++from typing import Any
++
++MAX_JSON_BYTES = 10485760
++MAX_JSON_DEPTH = 64
++MAX_INT_DIGITS = 1000
++_EXACT_PATH_TYPES = (Path, type(Path(".")))
++
++
++def require_finite(value: Any, name: str = "value") -> float:
++    """Require an exact int or float (rejecting bool, NaN, +/-Inf, float overflow) and return float."""
++    if type(value) not in (int, float):
++        raise ValueError(f"{name} must be exact int or float, got {type(value).__name__}")
++    try:
++        out = float(value)
++    except OverflowError as exc:
++        raise ValueError(f"{name} overflows IEEE-754 float") from exc
++    if not math.isfinite(out):
++        raise ValueError(f"{name} must be finite, got {value!r}")
++    return out
++
++
++def fail_closed_cli(fn: Callable[[], int]) -> Callable[[], int]:
++    """Wrap a CLI main() entrypoint so ValueError prints to stderr and returns exit code 1."""
++    @functools.wraps(fn)
++    def _wrapped() -> int:
++        try:
++            return fn()
++        except ValueError as exc:
++            print(f"ERROR: {exc}", file=sys.stderr)
++            return 1
++
++    return _wrapped
++
++
++def strict_finite_max(a: Any, b: Any) -> float:
++    """Fail-closed ``max(a, b)`` that never silently swallows NaN or non-finite values."""
++    fa = require_finite(a, "a")
++    fb = require_finite(b, "b")
++    return max(fa, fb)
++
++
++def strict_finite_max_iter(values: Iterable[Any], name: str = "values") -> float:
++    """Fail-closed ``max(values)`` rejecting empty iterables, bools, NaN, and +/-Inf."""
++    cleaned = [require_finite(v, name) for v in values]
++    if not cleaned:
++        raise ValueError(f"{name} must be non-empty")
++    return max(cleaned)
++
++
++def coerce_exact_path(path: str | Path) -> Path:
++    """Accept exact ``str`` or exact ``Path`` (rejecting subclasses, empty strings, NUL bytes)."""
++    if type(path) is str:
++        if not path or "\x00" in path:
++            raise ValueError("path must be a non-empty string without NUL bytes")
++        return Path(path)
++    if type(path) in _EXACT_PATH_TYPES:
++        if "\x00" in str(path):
++            raise ValueError("path must not contain NUL bytes")
++        return path
++    raise ValueError(f"path must be exact str or Path, got {type(path).__name__}")
++
++
++_DARWIN_SYSTEM_ROOT_ALIASES: tuple[tuple[str, str], ...] = (
++    ("/var", "/private/var"),
++    ("/tmp", "/private/tmp"),
++    ("/etc", "/private/etc"),
++)
++
++
++def _normalize_darwin_system_prefix(path: Path, *, allow_exact: bool = False) -> Path:
++    """Map verified root-owned macOS /var, /tmp, /etc aliases to /private/* without resolving user symlinks."""
++    if sys.platform != "darwin" or not path.is_absolute():
++        return path
++    parts = path.parts
++    min_parts = 2 if allow_exact else 3
++    if len(parts) < min_parts or parts[0] != "/" or ".." in parts:
++        return path
++    top = "/" + parts[1]
++    for alias, canonical in _DARWIN_SYSTEM_ROOT_ALIASES:
++        if top != alias:
++            continue
++        try:
++            st = os.lstat(alias)
++            if not stat.S_ISLNK(st.st_mode) or st.st_uid != 0:
++                return path
++            target = os.readlink(alias)
++            if target not in (canonical, canonical.lstrip("/")):
++                return path
++        except OSError:
++            return path
++        return Path(canonical, *parts[2:])
++    return path
++
++
++def reject_symlinks_on_path(path: Path) -> None:
++    """Reject a symlink target or any symlink ancestor component."""
++    norm = _normalize_darwin_system_prefix(path)
++    if norm.is_symlink():
++        raise ValueError(f"symlink path rejected: {path}")
++    for parent in norm.parents:
++        if parent.is_symlink():
++            raise ValueError(f"symlink ancestor rejected: {parent}")
++
++
++def _reject_constant(token: str) -> Any:
++    raise ValueError(f"non-finite JSON constant rejected: {token}")
++
++
++def _strict_parse_int(token: str) -> int:
++    digits = token[1:] if token.startswith("-") else token
++    if len(digits) > MAX_INT_DIGITS:
++        raise ValueError(f"JSON integer exceeds {MAX_INT_DIGITS}-digit limit")
++    return int(token)
++
++
++def _strict_parse_float(token: str) -> float:
++    val = float(token)
++    if not math.isfinite(val):
++        raise ValueError(f"non-finite JSON float rejected: {token}")
++    return val
++
++
++def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for key, val in pairs:
++        if key in out:
++            raise ValueError(f"duplicate JSON key rejected: {key!r}")
++        out[key] = val
++    return out
++
++
++def _check_depth(obj: Any, max_depth: int) -> None:
++    stack: list[tuple[Any, int]] = [(obj, 0)]
++    while stack:
++        cur, depth = stack.pop()
++        if isinstance(cur, (dict, list)):
++            next_depth = depth + 1
++            if next_depth > max_depth:
++                raise ValueError(f"JSON nesting depth exceeds {max_depth}")
++            children = cur.values() if isinstance(cur, dict) else cur
++            for child in children:
++                stack.append((child, next_depth))
++
++
++def strict_loads_json(
++    text: str,
++    *,
++    max_bytes: int = MAX_JSON_BYTES,
++    max_depth: int = MAX_JSON_DEPTH,
++) -> Any:
++    """Parse JSON text fail-closed: rejects BOM, CR/CRLF, dup keys, non-finite constants, huge ints, deep nesting."""
++    if type(text) is not str:
++        raise ValueError(f"json text must be str, got {type(text).__name__}")
++    if not text or len(text) > max_bytes:
++        raise ValueError(f"json text length out of bounds (1..{max_bytes})")
++    if text.startswith("\ufeff"):
++        raise ValueError("UTF-8 BOM rejected")
++    if "\r" in text:
++        raise ValueError("CR/CRLF line endings rejected")
++    try:
++        obj = json.loads(
++            text,
++            object_pairs_hook=_no_duplicate_keys,
++            parse_constant=_reject_constant,
++            parse_int=_strict_parse_int,
++            parse_float=_strict_parse_float,
++        )
++    except (json.JSONDecodeError, RecursionError) as exc:
++        raise ValueError(f"malformed JSON: {exc}") from exc
++    _check_depth(obj, max_depth)
++    return obj
++
++
++def strict_parse_json_bytes(
++    raw: bytes,
++    *,
++    max_bytes: int = MAX_JSON_BYTES,
++    max_depth: int = MAX_JSON_DEPTH,
++) -> Any:
++    """Parse raw UTF-8 JSON bytes fail-closed."""
++    if type(raw) is not bytes:
++        raise ValueError(f"json payload must be bytes, got {type(raw).__name__}")
++    if not raw or len(raw) > max_bytes:
++        raise ValueError(f"json byte length out of bounds (1..{max_bytes})")
++    try:
++        text = raw.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise ValueError(f"invalid UTF-8 JSON payload: {exc}") from exc
++    return strict_loads_json(text, max_bytes=max_bytes, max_depth=max_depth)
++
++
++def _read_regular_bytes(path: Path, max_bytes: int = MAX_JSON_BYTES) -> bytes:
++    reject_symlinks_on_path(path)
++    try:
++        st = path.lstat()
++    except OSError as exc:
++        raise ValueError(f"cannot stat json file {path}: {exc}") from exc
++    if not stat.S_ISREG(st.st_mode):
++        raise ValueError(f"path is not a regular file: {path}")
++    if st.st_size == 0 or st.st_size > max_bytes:
++        raise ValueError(f"file size out of bounds (1..{max_bytes}): {st.st_size}")
++    try:
++        return path.read_bytes()
++    except OSError as exc:
++        raise ValueError(f"cannot read json file {path}: {exc}") from exc
++
++
++def strict_read_json(
++    path: str | Path,
++    *,
++    max_bytes: int = MAX_JSON_BYTES,
++    max_depth: int = MAX_JSON_DEPTH,
++) -> Any:
++    """Read and parse a regular JSON file fail-closed."""
++    p = coerce_exact_path(path)
++    raw = _read_regular_bytes(p, max_bytes=max_bytes)
++    return strict_parse_json_bytes(raw, max_bytes=max_bytes, max_depth=max_depth)
++
++
++def canonical_json_bytes(
++    payload: Any,
++    *,
++    indent: int = 2,
++    sort_keys: bool = False,
++    ensure_ascii: bool = False,
++) -> bytes:
++    """Serialize payload to canonical LF-terminated UTF-8 JSON bytes (forbidding NaN/Infinity)."""
++    text = json.dumps(
++        payload,
++        indent=indent,
++        sort_keys=sort_keys,
++        ensure_ascii=ensure_ascii,
++        allow_nan=False,
++    ) + "\n"
++    return text.encode("utf-8")
++
++
++def verify_canonical_json_file(
++    path: str | Path,
++    expected_payload: Any,
++    *,
++    indent: int = 2,
++    sort_keys: bool = False,
++    ensure_ascii: bool = False,
++    max_bytes: int = MAX_JSON_BYTES,
++    max_depth: int = MAX_JSON_DEPTH,
++) -> str:
++    """Verify a certificate/ledger JSON file against canonical expected bytes in constant time; return SHA-256."""
++    p = coerce_exact_path(path)
++    raw = _read_regular_bytes(p, max_bytes=max_bytes)
++    parsed = strict_parse_json_bytes(raw, max_bytes=max_bytes, max_depth=max_depth)
++    if type(parsed) is not dict:
++        raise ValueError("JSON root must be an object")
++    expected_bytes = canonical_json_bytes(
++        expected_payload,
++        indent=indent,
++        sort_keys=sort_keys,
++        ensure_ascii=ensure_ascii,
++    )
++    actual_sha = hashlib.sha256(raw).hexdigest()
++    expected_sha = hashlib.sha256(expected_bytes).hexdigest()
++    if not hmac.compare_digest(actual_sha, expected_sha):
++        raise ValueError(f"canonical JSON SHA-256 mismatch: got {actual_sha}, expected {expected_sha}")
++    return actual_sha

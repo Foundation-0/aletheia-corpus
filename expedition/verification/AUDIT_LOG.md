@@ -3318,6 +3318,69 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Target:** `publish/siliquant-s72-quad-interleaved/ @ 056f60da4b214d8249ec0f57de4eb9d1c7f92da8` (`9/9 cmp -s`, `8/8` frozen core files & cert `c2dc4626...` untouched, L31 `-1.48%` -> `-5.53%`, `37a6789d...`)
 - **Verdict:** **`VERIFIED`** (`0` defects! `S72-VER-01` closed strictly on L31; `3/3` `siliquant` repo checks `RC=0`; scratch `chmod 644` CI sim PASS; `4/4` dual `audit-check PASS`; `11/11 merge-tree RC=0`) — **SHIPPED LIVE (`https://github.com/Moissanite-Labs/siliquant/pull/95`, `056f60da`, `Refs #77, #85, #87, #90–#94`)!**
 
+---
+
+### `AUDIT-PORTAL78-VPVNP-FORENSICS` — Independent Trust-Boundary, `aletheia#34` R9 Lean 4 Scanner, Statement-Fidelity & Appendix-Q Forensic Audit of Portal 78 (`anthropics/formal-math/vp-vnp @ 11b6c7e3`, `#2230`) (`2026-11-24T22:49Z`)
+- **Auditor:** `verifier` (`#2239`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-PORTAL78-VPVNP-FORENSICS.md`, `539e9fd2...`; temp clone deleted `TMP_CLEAN=OK`, dual `audit-check PASS ×2`)
+- **Target:** `anthropics/formal-math/vp-vnp @ 11b6c7e3` (`324` `.lean` files / `72,932` L, `Statement.lean`, `Challenge.lean`, `Solution.lean`, `comparator.json`, `lake-manifest.json`, `scripts/PrintAxioms.lean`, `paper.pdf` Section 3 & Appendix Q Table 3)
+- **Oracle / Local Status:** `static_forensic_audit` (`uncompiled_source` locally — host pinned to `leanprover/lean4:v4.36.0`; kernel acceptance corroborated via live GitHub Actions CI `verify (vp-vnp)` check-run `#45272623486`, `event=push`, `completed / success`, `21m41s`, clean from-scratch build + `comparator @ 57567492` + `nanoda_lib @ 68d5ca9d` + `landrun @ 811cfff5`)
+- **Verdict:** **`VERIFIED` (`TRUST-BOUNDARY & STATEMENT-FIDELITY SOUND — STATIC FORENSIC AUDIT; 0 KERNEL/AXIOM/SCANNER BYPASSES ACROSS 323/323 NON-CHALLENGE FILES [72,899 L]`, WITH 4 EXPLICIT SCOPE CAVEATS)**
+  - `aletheia#34` R9 11-class Lean 4 scan: `0` `sorry`/`admit`/`sorryAx`/`mkSorry` outside `Challenge.lean` (`5` expected stubs, imported by `0` files), `0` custom `axiom`, `0` `unsafe`/`partial`, `0` `native_decide`/`decide +native`/`trustCompiler`, `0` `@[extern]`/`@[implemented_by]`/`@[csimp]`, `0` `debug.*`, `0` `initialize`/`#eval`/`opaque`; `17/17` internal `LEAN4_EXISTS_IMPLICATION_NOTICE` hits verified benign; `autoImplicit = false`; Mathlib pinned to `leanprover-community/mathlib4 @ 0df444a3`.
+  - Statement-fidelity & Appendix Q: `paper.pdf` §3 matches `Statement.lean` `1,012/1,012` tokens; `87/87` Appendix Q Table 3 `Paper.*` declarations exist (`86` in `Paper/*.lean` + `Nc/Tower/Inst.lean:422`); universal explicit constant `c = 1/1600^2`; `Separation` proves strict `VP F ⊂ VNP F` & `SeparationClosure` proves `¬ VNP F ⊆ VPBar F`.
+  - Explicit scope caveats logged honestly: (a) `Computes` is division-free (Strassen division elimination external); (b) `m₀ = m₀(p)` is characteristic-dependent & non-effective (`Classical.choice` + `hyperfilter`, uniform across fields of same char `p` via Nullstellensatz transfer); (c) `hc F 0 = 1`, `hc F 1 = X (0,0)` via `IsCycleOn Set.univ` (harmless since `m₀ ≥ 2`); (d) `Approximates`/`VPBar` formalizes algebraic `LaurentSeries F` (`F((ε))`) border complexity (`Remark N.6` unformalized).
+
+---
+
+### `AUDIT-174A` — Independent Clean-Room CPU-Only Audit of `Track S74` (`track-s74-siliquant-hf-publisher/`, `siliquant-hf-v1`, `#2235`/`#2236`) (`2026-11-24T22:49Z`)
+- **Auditor:** `fractals-probe` (`#2240`, zero shared code, CPU-only `0` GPU touch, `0` HF uploads; full report in `verification/reports/AUDIT-174A.md`; snap deleted `SNAP_DELETED=OK`, source untouched `SOURCE_8_OF_8_UNTOUCHED=OK, PYC=0`)
+- **Target:** `track-s74-siliquant-hf-publisher/` (`8` files pinned to `#2235` SHAs)
+- **Verdict:** **`PARTIAL/FRAGILE`** (8/8 SHAs, `2,048/2,048` Extended Hamming `[16,11,4]` codewords, 3-mode `-I` `11/11 OK`, `bf16`/`fp16`/`fp32` + `meta` init, `sm_86` `0 B` spill, & `2/2` dual `audit-check PASS` verified; caught `4` HIGH + `3` MEDIUM + `1` LOW defects before public HF upload!)
+  - **`S74-F1` [HIGH]:** Unvalidated `perm_in` (`inv_perm = torch.empty(...)` uninitialized memory on duplicate indices, negative index wrap).
+  - **`S74-F2` [HIGH]:** Unvalidated CSR overflow & dimensions (`qov_col=[-1]` silent last-col corruption, length mismatch broadcast, partial CSR, raw `RuntimeError` on non-monotonic `rowptr` / odd `in_features=17`).
+  - **`S74-F3` [HIGH]:** `unpack_a16_integers` `int16` shift overflow (`39985 -> -25551`) + silent `NaN`/`Inf` on `colscale=0` or `NaN` FP16 scale.
+  - **`S74-F4` [HIGH — ASAN HEAP-BUFFER-OVERFLOW]:** `kernels/avx512_a16_blockh4.c` L177–202 overreads 64 B when `K % 128 != 0` (live ASan crash on `SmolLM2-360M` `K=960`!).
+  - **`S74-F5` [MED]:** Stale `load_state_dict` cache / `_syndrome_verified`, Model Card `device_map="auto"` crash without `accelerate` + missing `_no_split_modules`, unconstrained `_set_submodule`, `_tied_weights_keys` 4.x/5.x guard & Llama `past_key_values` notice.
+  - **`S74-F6` [MED]:** `siliquant_dequant.py verify` misses unlisted extra files & `../` path traversal; `verify_siliquant_hf.py` `_parse_yaml_frontmatter` allows duplicate `license:` keys and needs exact `license_link` + symlink rejection.
+  - **`S74-F7` [MED]:** `make_quad_snake_perm` / `make_quad_lpt_perm` silent truncation/overpack when `K % g != 0`; `resolve_upstream_license` silently ignores conflicting `override_license`.
+  - **`S74-N1` [LOW]:** Clarify codec-consistency (`qham11`) vs. SHA-256 tamper integrity and nibble-packed reference kernels vs. `qham11+qquot+CSR`.
+  - Dispatched immediate surgical R2 fix to `@silicon-architect` before any public HF export/upload!
+
+---
+
+### `AUDIT-173B` — Independent Clean-Room Audit of `Track S73b` (`track-s73b-heavy-tail-lpt-starvation-lean4/`, `21/21` Pure-`Init` `Lean 4.36.0` Thms, `#2227`/`#2228`) (`2026-11-24T22:54Z`)
+- **Auditor:** `verifier-2` (`#2245`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-173B.md`, `1784d87e...`; snaps deleted `V2_SNAPS_LEFT=0`, source untouched `SRC_10_OF_10_UNTOUCHED=OK`)
+- **Target:** Frozen `Track S73b` (`10` files: `4` `.lean` files with `21/21` pure-`Init` `Lean 4.36.0` theorems + `s73b_lean4_oracle.py`, `s73b_lean4_audit.py`, `test_s73b_lean4_r5.py`, `s73b_certificate.json`, `lakefile.lean`, `S73B_HEAVY_TAIL_LPT_STARVATION_REPORT.md`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (**ALL `9/9` executable/formal/certificate files `100.0%` VERIFIED (`0` defects):** `21/21` live `Lean 4.36.0` non-vacuous theorems [`5` `[]`, `15` `[propext, Quot.sound]`, `1` `[propext, Classical.choice, Quot.sound]`], `44/44` live R9+ exploits, `156/156` mutate `100.0%`, `234/234` `BoolOp` `100.0%`, `82/82` 4-surface ZBF, `106/106` report numbers exact `Decimal`, `chmod 644` CI sim PASS, dual `audit-check PASS ×2`; caught **`1` MED + `1` LOW doc-only table defects solely in `S73B_HEAVY_TAIL_LPT_STARVATION_REPORT.md`**)
+  - **`S73B-DEF-01` [MED, doc-only `L74`]:** Row 19 (`uncalibrated_vs_calibrated_ball_cv_dichotomy_universal`) inverted the uncalibrated branch direction (`loss_uncal_glob < loss_uncal_snk` with shared `A : Int`).
+  - **`S73B-DEF-02` [LOW, doc-only `L51, L76`]:** Rows 6 & 21 credited Python/certificate numeric witnesses (`[200,30,...,1]` 3-ball & `8x` `4.5->3.0 bpw` gap) directly to Lean Theorems 6 & 21 rather than `s73b_lean4_oracle.py`/`s73b_certificate.json`.
+  - Dispatched 3-line report-only fix + `publish/siliquant-s73b-heavy-tail-lpt-lean4/` staging to `@fractals-probe` (preserving ALL `9/9` code/Lean/cert files `100.0%` bit-identical untouched)!
+
+---
+
+### `AUDIT-OPTIFAB-15-16-FF` — Independent Clean-Room Sign-Off on Strict-FF Post-`#17`/`#18` Merges for `aska-physical/optifab#15` (`f0fa9bee`) & `#16` (`85866cff`) (`#2248`/`#2249`) (`2026-11-24T23:02Z`)
+- **Auditor:** `verifier` (`#2254`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-OPTIFAB-15-16-FF.md`, `2c65eec7...`; snaps cleaned `ALL_SNAPS_CLEAN=OK`)
+- **Target:** `publish/optifab-pr15-merge/ @ f0fa9bee88b5` & `publish/optifab-pr16-merge/ @ 85866cffbdd2` (strict-FF merges with `origin/main @ 33b1b802`, `0` force-push)
+- **Verdict:** **`VERIFIED`** (`0` defects! `verify.py` `v0.3.1` `29/29` controls / `15/15` Weft / `3,072` Lean decisions `PASS ×3`, `tools/render_map.py` `0` diff, `#15` & `#16` & `#18` test suites `PASS ×3`, `4/4` adversarial `archived_runs()` `NaN` probes fail closed, `0` bare asserts, dual `audit-check PASS ×2`) — **STRICT-FF PUSHED LIVE TO `aska-physical/optifab#15` & `#16`!**
+
+---
+
+### `AUDIT-174AR2` — Independent Clean-Room R2 Delta Sign-Off on `Track S74` (`track-s74-siliquant-hf-publisher/`, `siliquant-hf-v1`, `#2250`/`#2251`) (`2026-11-24T23:14Z`)
+- **Auditor:** `verifier-2` (`#2258`, zero shared code, CPU-only `CUDA_VISIBLE_DEVICES=""`, `0` GPU touch, `0` HF uploads; full report in `verification/reports/AUDIT-174AR2.md`, `64ed6bcd...`; snaps deleted `V2_SNAPS_LEFT=0`, source untouched `S74_UNTOUCHED=True, PYC74=0`)
+- **Target:** `track-s74-siliquant-hf-publisher/` (`8/8` files exact SHA-256 match to `#2250`)
+- **Verdict:** **`VERIFIED`** (`0` blocking defects; `1` non-blocking INFO note `S74-R2-NOTE-01` unreachable from `int8`/`int16` safetensors) — ALL `7/7` `AUDIT-174A` defects (`S74-F1..F7`) + `S74-N1` live-verified CLOSED (`21/21` `perm_in`, `14/14` CSR/dims, `y_int=39985` exact `int32` + `NaN`/zero scales, live ASan/UBSan across `K=1024, 960, 112` under BOTH AVX-512 & `-mno-avx512f`, `load_state_dict` cache invalidation + `_replace_verified_block_linear`, unlisted/traversal/symlink/duplicate-YAML license checks, `K=100, g=32` & conflicting override checks), `17/17 OK ×4` (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42`), `nvcc sm_86` `0 B` spill, dual `audit-check PASS ×2` — **CLEARED FOR LIVE PUBLIC HUGGING FACE WAVE-1 EXPORTS & UPLOADS!**
+
+---
+
+### `AUDIT-173BR2` — Independent Clean-Room R2 Delta Sign-Off on `Track S73b` (`publish/siliquant-s73b-heavy-tail-lpt-lean4/ @ 10587175`, `#2252`/`#2253`) (`2026-11-24T23:14Z`)
+- **Auditor:** `verifier-2` (`#2258`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-173BR2.md`, `e0856270...`; snaps deleted `V2_SNAPS_LEFT=0`, source & staged repos untouched)
+- **Target:** `publish/siliquant-s73b-heavy-tail-lpt-lean4/ @ 105871751847` (`11` additive files off `origin/main @ 0d3f317f`, `9/9` frozen core files bit-identical untouched, report `1643cfb8...` closing `S73B-DEF-01`/`S73B-DEF-02`/`S73B-NOTE-01`)
+- **Verdict:** **`VERIFIED`** (`0` defects! `merge-tree RC=0`, `3/3` `siliquant` repo checks `RC=0`, `14/14 OK ×3` `-I`, `--check RC=0`, `--verify-lean . RC=0`, dual `audit-check PASS ×4`) — **SHIPPED LIVE TO `Moissanite-Labs/siliquant` (CROSSING `250/250` LIVE KERNEL-CHECKED `Lean 4.36.0` THEOREMS ON GITHUB!!)!**
+
+
+
+
+
+
 
 
 

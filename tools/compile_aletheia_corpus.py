@@ -84,8 +84,11 @@ EXCLUDED_TOP_EXPEDITION_DIRS: frozenset[str] = frozenset({
     "publish",
     "private-publish",
     "local_raw_av",
-    "portals",
 })
+
+INCLUDED_PORTAL_SNAPSHOT_PREFIXES: tuple[str, ...] = (
+    "wave",
+)
 
 _PRIV_TOK_AD = "as" + "ka-digital"
 _PRIV_TOK_AS = "as" + "ka-site"
@@ -156,7 +159,15 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
-    "track-s73",
+    "track-s73-",
+    "track-s75",
+    "track-s76",
+    "track-s77",
+    "track-s78",
+    "track-s79",
+    "track-s80",
+    "track-s81",
+    "track-s82",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -955,6 +966,19 @@ class CorpusBuilder:
                 if is_private_isolated_segment(name):
                     self._note_excluded("top_dir:private-isolation")
                     continue
+                if name == "portals":
+                    for sub in sorted(entry.iterdir(), key=lambda p: p.name):
+                        if (
+                            sub.is_dir()
+                            and not sub.is_symlink()
+                            and sub.name.startswith(INCLUDED_PORTAL_SNAPSHOT_PREFIXES)
+                            and not (sub / ".git").exists()
+                            and not is_private_isolated_segment(sub.name)
+                        ):
+                            self._copy_filtered_tree(sub, f"expedition/portals/{sub.name}", "expedition")
+                        else:
+                            self._note_excluded(f"portals_entry:{sub.name}")
+                    continue
                 if name.startswith(TORUS_TRACK_PREFIXES):
                     # Handled exclusively in `torus-knot-analysis/`
                     continue
@@ -1072,6 +1096,16 @@ class CorpusBuilder:
         require_ok(pub_root.is_dir(), "MISSING_PUBLISH_DIR", f"missing {pub_root}")
         corpus_name = self.corpus_root.name
 
+        cf_ref: str | None = None
+        if self.carry_forward_ref and (self.corpus_root / ".git").exists():
+            rc_cf = subprocess.run(
+                ["git", "-C", str(self.corpus_root), "rev-parse", "--verify", f"{self.carry_forward_ref}^{{commit}}"],
+                capture_output=True,
+                check=False,
+            )
+            if rc_cf.returncode == 0:
+                cf_ref = rc_cf.stdout.decode("utf-8", errors="replace").strip()
+
         index_entries: list[dict[str, Any]] = []
         for repo_dir in sorted(pub_root.iterdir(), key=lambda p: p.name):
             if not repo_dir.is_dir() or repo_dir.name == corpus_name or repo_dir.name.startswith("aletheia-corpus"):
@@ -1155,6 +1189,7 @@ class CorpusBuilder:
             patch_rel: str | None = None
             patch_sha: str | None = None
             patch_bytes = len(diff_b)
+            patch_carried_forward = False
             if patch_bytes > 0:
                 patch_rel = f"publish-branches-index/patches/{repo_dir.name}.patch"
                 emitted = self._emit_bytes(patch_rel, "publish-branches-index", diff_b)
@@ -1162,6 +1197,23 @@ class CorpusBuilder:
                     patch_sha = emitted[0].sha256
                 else:
                     patch_sha = sha256_bytes(diff_b)
+            elif ahead == 0 and cf_ref is not None:
+                cand_rel = f"publish-branches-index/patches/{repo_dir.name}.patch"
+                prev_proc = subprocess.run(
+                    ["git", "-C", str(self.corpus_root), "cat-file", "blob", f"{cf_ref}:{cand_rel}"],
+                    capture_output=True,
+                    check=False,
+                )
+                if prev_proc.returncode == 0 and len(prev_proc.stdout) > 0:
+                    prev_diff = prev_proc.stdout
+                    patch_rel = cand_rel
+                    patch_bytes = len(prev_diff)
+                    patch_carried_forward = True
+                    emitted = self._emit_bytes(patch_rel, "publish-branches-index", prev_diff)
+                    if len(emitted) == 1:
+                        patch_sha = emitted[0].sha256
+                    else:
+                        patch_sha = sha256_bytes(prev_diff)
 
             meta = {
                 "repo_dir": repo_dir.name,
@@ -1180,6 +1232,7 @@ class CorpusBuilder:
                 "patch_file": patch_rel,
                 "patch_bytes": patch_bytes,
                 "patch_sha256": patch_sha,
+                "patch_carried_forward_merged": patch_carried_forward,
             }
             meta_rel = f"publish-branches-index/metadata/{repo_dir.name}.meta.json"
             meta_bytes = (json.dumps(meta, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
@@ -1408,6 +1461,7 @@ class CorpusBuilder:
             "sync-s20-s72b-lean229": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S71 + S72b Two-Level Saddle-Point Lean4 + 229 Live Lean 4.36.0 Certs + Portals 1-75 + Living Docs)",
             "sync-s20-s72b-pr34r9": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S71 + S72b + aletheia#34 R9 Lean4 Security Closures + REVIEW-IL-105-109 + Portals 1-75 + Living Docs)",
             "sync-s20-s72-ceer5": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S72b Complete incl. CEER-5 Stratified Quad-Interleaved BlockH4 + aletheia#34 R9 + Portals 1-76 + Living Docs)",
+            "sync-s20-s74-portals88": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S72b + S73b 250/250 Lean4 + S74 Phase A + Portals 1-88 & Wave4/4b Snapshots + optifab#15/#16 FF + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1437,7 +1491,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s72b` incl. `S72` CEER-5 Stratified Quad-Interleaved BlockH4, `S72b` Two-Level Saddle-Point & `229` live pure-Init Lean 4.36.0 kernel theorems), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `verification/reports/`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Portals 1-76), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, `portals/`, `.lake/`, `.safetensors`/weights, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s72b`, `track-s73b` `250` live pure-Init Lean 4.36.0 kernel theorems, `track-s74` Phase A HF exporter), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `verification/reports/`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Portals 1-88), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
@@ -1831,6 +1885,10 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "tools" / "fake_macho_bin").write_bytes(b"\xcf\xfa\xed\xfe\x07\x00\x00\x01")
         (src_exp / "tools" / "alphaxiv_mcp.py").write_text("# benign client\n", encoding="utf-8")
         (src_exp / "EXPEDITION_LIVING_LEDGER.md").write_text("# ledger\n", encoding="utf-8")
+        (src_exp / "portals" / "wave4-test").mkdir(parents=True)
+        (src_exp / "portals" / "wave4-test" / "snap.txt").write_text("portal snapshot\n", encoding="utf-8")
+        (src_exp / "portals" / "thirdparty-clone" / ".git").mkdir(parents=True)
+        (src_exp / "portals" / "thirdparty-clone" / "clone.py").write_text("x = 1\n", encoding="utf-8")
         try:
             test_builder = CorpusBuilder(
                 corpus_root=dst_corp,
@@ -1844,7 +1902,8 @@ def run_self_test() -> dict[str, Any]:
             emitted_rels = {r.rel_path for r in test_builder.records}
             require_ok(
                 "expedition/tools/alphaxiv_mcp.py" in emitted_rels
-                and "expedition/EXPEDITION_LIVING_LEDGER.md" in emitted_rels,
+                and "expedition/EXPEDITION_LIVING_LEDGER.md" in emitted_rels
+                and "expedition/portals/wave4-test/snap.txt" in emitted_rels,
                 "SELF_TEST_BENIGN_NOT_EMITTED",
                 f"missing expected benign files: {sorted(emitted_rels)}",
             )
@@ -1861,6 +1920,7 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/tools/pytorch_model.bin",
                 "expedition/tools/fake_elf_bin",
                 "expedition/tools/fake_macho_bin",
+                "expedition/portals/thirdparty-clone/clone.py",
             ):
                 require_ok(
                     forbidden_rel not in emitted_rels and not (dst_corp / forbidden_rel).exists(),

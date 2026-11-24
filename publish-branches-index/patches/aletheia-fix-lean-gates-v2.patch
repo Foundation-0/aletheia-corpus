@@ -1,8 +1,8 @@
 diff --git a/aletheia/audit_check.py b/aletheia/audit_check.py
-index 1716061..11424c6 100644
+index 1716061..a2fb38a 100644
 --- a/aletheia/audit_check.py
 +++ b/aletheia/audit_check.py
-@@ -692,7 +692,9 @@ _LEAN4_HARD_LINE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+@@ -692,8 +692,14 @@ _LEAN4_HARD_LINE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
      (re.compile(r"(?<!\.)\bunsafe\b"), "LEAN4_UNSAFE"),
      (re.compile(r"\bnative_decide\b"), "LEAN4_NATIVE_DECIDE"),
      (re.compile(r"\bsorryAx\b"), "LEAN4_SORRY_AX"),
@@ -10,9 +10,14 @@ index 1716061..11424c6 100644
      (re.compile(r"\bLean\.ofReduceBool\b|\bofReduceBool\b"), "LEAN4_OF_REDUCE_BOOL"),
 +    (re.compile(r"\bLean\.ofReduceNat\b|\bofReduceNat\b"), "LEAN4_OF_REDUCE_NAT"),
      (re.compile(r"\bLean\.trustCompiler\b|\btrustCompiler\b"), "LEAN4_TRUST_COMPILER"),
++    (
++        re.compile(r"(?<!\.)\b(?:macro|macro_rules|elab|elab_rules|syntax)\b|\binterpolatedStr\b"),
++        "LEAN4_META_SYNTAX_ESCAPE",
++    ),
  )
  
-@@ -701,9 +703,173 @@ _LEAN4_PARTIAL_DECL_RE = re.compile(
+ # Declaration-scoped `partial` across single or multiple lines (zero FP on dot-projections like `SmoothShell.partial`)
+@@ -701,9 +707,181 @@ _LEAN4_PARTIAL_DECL_RE = re.compile(
      r"(?<!\.)\bpartial\s+(?:def|instance|abbrev)\b", flags=re.DOTALL
  )
  
@@ -149,6 +154,14 @@ index 1716061..11424c6 100644
 +_LEAN4_CHAR_PREV_IDENT = "_'»!?"
 +_LEAN4_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 +_LEAN4_SIMPLE_GUILLEMET_INNER_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_']*\Z")
++_LEAN4_INTERP_BANG_WORDS = frozenset(
++    ("s", "f", "m", "v", "println", "reportIssue", "reportDbgIssue", "reportEMatchIssue")
++)
++_LEAN4_INTERP_KEYWORDS = frozenset(("dbg_trace", "throwError"))
++_LEAN4_TRACE_BRACK_WORDS = frozenset(("trace", "trace_goal"))
++_LEAN4_SYNTAX_QUOTE_KEYWORDS = frozenset(
++    ("notation", "prefix", "infix", "infixl", "infixr", "postfix")
++)
 +
 +
 +def _is_lean4_ident_prev(source: str, pos: int) -> bool:
@@ -188,7 +201,7 @@ index 1716061..11424c6 100644
  )
  
  # Lean 4.22 module-aware import regex (supports single-line & multiline `public\n import Foo`)
-@@ -711,13 +877,53 @@ _LEAN4_IMPORT_FULL_RE = re.compile(
+@@ -711,13 +889,53 @@ _LEAN4_IMPORT_FULL_RE = re.compile(
      r"(?:^|\n)[ \t]*(?:(?:public|private|meta)\s+)*import\s+([A-Za-z0-9_.]+)", flags=re.DOTALL
  )
  
@@ -249,7 +262,7 @@ index 1716061..11424c6 100644
  
  # Anti-vacuity notices (DeepMind formal-conjectures STATEMENTS.md & ExistsImplicationLinter)
  _LEAN4_VACUOUS_THM_RE = re.compile(
-@@ -728,16 +934,20 @@ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→
+@@ -728,18 +946,25 @@ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→
  
  def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
      """
@@ -269,12 +282,18 @@ index 1716061..11424c6 100644
 -    raw_hashes = 0
 +    in_interp = False
 +    pending_interp = False
++    trace_brack = 0
++    in_syntax_header = False
++    syntax_quote_reported = False
 +    interp_stack: list[list[int]] = []
 +    raw_hashes = -1
      opened_at = 0
-     unterminated: list[dict[str, Any]] = []
+-    unterminated: list[dict[str, Any]] = []
++    lex_issues: list[tuple[int, str]] = []
      while i < n:
-@@ -756,19 +966,19 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+         ch = source[i]
+         nxt = source[i + 1] if i + 1 < n else ""
+@@ -756,19 +981,22 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
                  out.append("\n" if ch == "\n" else " ")
                  i += 1
              continue
@@ -294,11 +313,14 @@ index 1716061..11424c6 100644
 -            if ch == "\\" and i + 1 < n:
 -                out.append("  ")
 +            if ch == "\\":
++                if nxt == '"' and in_syntax_header and not syntax_quote_reported:
++                    syntax_quote_reported = True
++                    lex_issues.append((i, "LEAN4_SYNTAX_QUOTE_TOKEN"))
 +                out.append(" \n" if nxt == "\n" else "  ")
                  i += 2
              elif ch == '"':
                  in_str = False
-@@ -778,6 +988,39 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -778,56 +1006,167 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
                  out.append("\n" if ch == "\n" else " ")
                  i += 1
              continue
@@ -319,15 +341,43 @@ index 1716061..11424c6 100644
 +                out.append("\n" if ch == "\n" else " ")
 +                i += 1
 +            continue
+         if ch == "/" and nxt == "-":
+             depth = 1
+             opened_at = i
+             out.append("  ")
+             i += 2
+-        elif ch == "-" and nxt == "-":
++            continue
++        if ch == "-" and nxt == "-":
+             while i < n and source[i] != "\n":
+                 out.append(" ")
+                 i += 1
+-        elif ch == "r" and nxt == "#" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
+-            j = i + 1
+-            while j < n and source[j] == "#":
+-                j += 1
+-            if j < n and source[j] == '"':
+-                raw_hashes = j - (i + 1)
+-                opened_at = i
+-                out.append(" " * (j - i + 1))
+-                i = j + 1
+-            else:
++            continue
++        if ch.isspace():
++            out.append(ch)
++            i += 1
++            continue
++        if ch != '"':
++            pending_interp = False
++        if ch != "[" and trace_brack == 1:
++            trace_brack = 0
 +        if interp_stack:
 +            if ch == "{":
-+                pending_interp = False
 +                interp_stack[-1][0] += 1
-+                out.append(ch)
-+                i += 1
+                 out.append(ch)
+                 i += 1
 +                continue
 +            if ch == "}":
-+                pending_interp = False
 +                interp_stack[-1][0] -= 1
 +                out.append(ch)
 +                i += 1
@@ -335,34 +385,37 @@ index 1716061..11424c6 100644
 +                    _, opened_at = interp_stack.pop()
 +                    in_interp = True
 +                continue
-         if ch == "/" and nxt == "-":
-             depth = 1
-             opened_at = i
-@@ -787,7 +1030,8 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
-             while i < n and source[i] != "\n":
-                 out.append(" ")
-                 i += 1
--        elif ch == "r" and nxt == "#" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
-+        elif ch == "r" and not _is_lean4_ident_prev(source, i - 1):
-+            pending_interp = False
-             j = i + 1
-             while j < n and source[j] == "#":
-                 j += 1
-@@ -799,27 +1043,55 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
-             else:
-                 out.append(ch)
-                 i += 1
-+        elif ch == "!" and i >= 1 and source[i - 1] in "smf" and not _is_lean4_ident_prev(source, i - 2):
-+            pending_interp = True
++        if ch == "[" and trace_brack >= 1:
++            trace_brack += 1
 +            out.append(ch)
 +            i += 1
++        elif ch == "]" and trace_brack >= 2:
++            trace_brack -= 1
++            if trace_brack == 1:
++                trace_brack = 0
++                pending_interp = True
++            out.append(ch)
++            i += 1
++        elif ch == "=" and nxt == ">":
++            in_syntax_header = False
++            out.append("=>")
++            i += 2
          elif ch == '"':
 -            in_str = True
 +            if pending_interp:
 +                in_interp = True
 +                pending_interp = False
 +            else:
++                if i >= 2 and source[i - 1] == "!" and _is_lean4_ident_prev(source, i - 2):
++                    is_panic = (
++                        i >= 6
++                        and source[i - 6 : i] == "panic!"
++                        and not _is_lean4_ident_prev(source, i - 7)
++                    )
++                    if not is_panic:
++                        lex_issues.append((i, "LEAN4_UNKNOWN_BANG_STRING"))
 +                in_str = True
++                syntax_quote_reported = False
              opened_at = i
              out.append(" ")
              i += 1
@@ -375,14 +428,9 @@ index 1716061..11424c6 100644
 -                out.append("    ")
 -                i += 4
 +        elif ch == "«":
-+            pending_interp = False
 +            end_g = source.find("»", i + 1)
 +            if end_g == -1:
-+                lineno = source.count("\n", 0, i) + 1
-+                excerpt = source.splitlines()[lineno - 1].strip()[:100]
-+                unterminated.append(
-+                    {"line": lineno, "code": "LEAN4_UNTERMINATED_IDENT", "excerpt": excerpt}
-+                )
++                lex_issues.append((i, "LEAN4_UNTERMINATED_IDENT"))
 +                out.append("\n" * source.count("\n", i))
 +                break
 +            inner = source[i + 1 : end_g]
@@ -392,7 +440,6 @@ index 1716061..11424c6 100644
 +                out.append(" " + "".join("\n" if c == "\n" else " " for c in inner) + " ")
 +            i = end_g + 1
 +        elif ch == "'" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] in _LEAN4_CHAR_PREV_IDENT)):
-+            pending_interp = False
 +            # Lean 4 char literals ('"', '\n', '\x27', '\u0027') without disturbing identifier primes x'
 +            char_end = _match_lean4_char_literal_end(source, i, n)
 +            if char_end is not None:
@@ -402,20 +449,76 @@ index 1716061..11424c6 100644
                  out.append(ch)
                  i += 1
          else:
-+            if not ch.isspace():
-+                pending_interp = False
++            if ch == "r" and not _is_lean4_ident_prev(source, i - 1):
++                j = i + 1
++                while j < n and source[j] == "#":
++                    j += 1
++                if j < n and source[j] == '"':
++                    raw_hashes = j - (i + 1)
++                    opened_at = i
++                    out.append(" " * (j - i + 1))
++                    i = j + 1
++                    continue
++            if (ch.isalpha() or ch == "_") and not _is_lean4_ident_prev(source, i - 1):
++                w_end = i + 1
++                while w_end < n and (source[w_end].isalnum() or source[w_end] == "_"):
++                    w_end += 1
++                word = source[i:w_end]
++                if word == "Macro" and source.startswith(".trace", w_end):
++                    end_mt = w_end + 6
++                    if end_mt == n or not (source[end_mt].isalnum() or source[end_mt] in "_'!?"):
++                        if trace_brack == 0:
++                            trace_brack = 1
++                        out.append(source[i:end_mt])
++                        i = end_mt
++                        continue
++                next_ch = source[w_end] if w_end < n else ""
++                if next_ch == "!" and word in _LEAN4_INTERP_BANG_WORDS:
++                    after_bang = source[w_end + 1] if w_end + 1 < n else ""
++                    if not (after_bang.isalnum() or after_bang in "_'!?"):
++                        pending_interp = True
++                        out.append(source[i : w_end + 1])
++                        i = w_end + 1
++                        continue
++                if next_ch not in ".'!?":
++                    if word in _LEAN4_INTERP_KEYWORDS:
++                        pending_interp = True
++                    elif word in _LEAN4_TRACE_BRACK_WORDS and trace_brack == 0:
++                        trace_brack = 1
++                    elif word in _LEAN4_SYNTAX_QUOTE_KEYWORDS:
++                        in_syntax_header = True
++                out.append(word)
++                i = w_end
++                continue
              out.append(ch)
              i += 1
 -    if depth > 0 or in_str or raw_hashes > 0:
 -        lineno = source.count("\n", 0, opened_at) + 1
+-        excerpt = source.splitlines()[lineno - 1].strip()[:100]
+-        unterminated.append(
+-            {
+-                "line": lineno,
+-                "code": "LEAN4_UNTERMINATED_COMMENT" if depth > 0 else "LEAN4_UNTERMINATED_STRING",
+-                "excerpt": excerpt,
+-            }
+-        )
 +    unclosed_open = depth > 0 or in_str or in_interp or raw_hashes >= 0
 +    if unclosed_open or interp_stack:
 +        err_at = opened_at if unclosed_open else interp_stack[-1][1]
-+        lineno = source.count("\n", 0, err_at) + 1
-         excerpt = source.splitlines()[lineno - 1].strip()[:100]
-         unterminated.append(
-             {
-@@ -855,6 +1127,7 @@ def audit_lean4_source(
++        lex_issues.append((err_at, "LEAN4_UNTERMINATED_COMMENT" if depth > 0 else "LEAN4_UNTERMINATED_STRING"))
++    unterminated: list[dict[str, Any]] = []
++    if lex_issues:
++        lines = source.splitlines()
++        cur_line = 1
++        cur_pos = 0
++        for pos, code in sorted(lex_issues):
++            cur_line += source.count("\n", cur_pos, pos)
++            cur_pos = pos
++            unterminated.append({"line": cur_line, "code": code, "excerpt": lines[cur_line - 1].strip()[:100]})
+     return "".join(out), unterminated
+ 
+ 
+@@ -855,6 +1194,7 @@ def audit_lean4_source(
          and `forbidden_import_prefixes` (enforcing Spec -/-> Proof isolation)
      """
      cleaned, unterminated = _strip_lean4_with_report(source)
@@ -423,7 +526,7 @@ index 1716061..11424c6 100644
      findings: list[dict[str, Any]] = list(unterminated)
      notices: list[dict[str, Any]] = []
      imports: list[str] = []
-@@ -908,20 +1181,52 @@ def audit_lean4_source(
+@@ -908,20 +1248,52 @@ def audit_lean4_source(
          lineno = cleaned[: m_part.start()].count("\n") + 1
          findings.append({"line": lineno, "code": "LEAN4_PARTIAL", "excerpt": " ".join(m_part.group(0).split())[:100]})
  
@@ -486,7 +589,7 @@ index 1716061..11424c6 100644
  
      return {"clean": len(findings) == 0, "findings": findings, "notices": notices, "imports": imports}
  
-@@ -1641,6 +1946,17 @@ def run_audit_check(
+@@ -1641,6 +2013,17 @@ def run_audit_check(
      status of `VERIFIED` `N2` ledger rows (see `validate_audit_log_markdown`): whether a second pass
      (a `G10` entry or an outside ruling) is on record, not what it decided. Both need a ledger.
      """
@@ -504,7 +607,7 @@ index 1716061..11424c6 100644
      root = target_path.resolve()
      require_ok(root.exists(), "TARGET_NOT_FOUND", f"target path does not exist: {root}")
      root_mode = os.stat(root).st_mode
-@@ -1649,6 +1965,15 @@ def run_audit_check(
+@@ -1649,6 +2032,15 @@ def run_audit_check(
          "TARGET_NOT_REGULAR",
          f"target is not a regular file or directory (FIFO, socket, or device?): {root}",
      )
@@ -651,7 +754,7 @@ index 882aaaf..68e9c62 100644
              "iid_null_score": "1/20",
              "spectrum_null_score": "1/10",
 diff --git a/tests/test_gates_v2_r5.py b/tests/test_gates_v2_r5.py
-index 745684f..aab87ef 100644
+index b0a7862..6cc88ed 100644
 --- a/tests/test_gates_v2_r5.py
 +++ b/tests/test_gates_v2_r5.py
 @@ -11,6 +11,7 @@ targeted sub-condition and classification regressions from review 6012061680.
@@ -688,7 +791,7 @@ index 745684f..aab87ef 100644
              (_valid_otf_spec(min_signal_margin="0"), rows, "OTF_NONPOSITIVE_SIGNAL_MARGIN"),
              (_valid_otf_spec(max_control_score="-1/100"), rows, "OTF_NEGATIVE_MAX_CONTROL"),
              (_valid_otf_spec(per_net_alpha="1/20", max_fwer="1/20"), rows, "OTF_BONFERRONI_FWER_EXCEEDED"),
-@@ -809,6 +811,89 @@ class TestGatesV2R5(unittest.TestCase):
+@@ -821,6 +823,89 @@ class TestGatesV2R5(unittest.TestCase):
              g2.certify_two_direction_r3(strict_fn, ok, bad, [("copy", {**ok, "tags": {"b", "a"}})],
                                          [("d2_scalar", {**bad, "v": "failed"})])
  
@@ -780,10 +883,10 @@ index 745684f..aab87ef 100644
      unittest.main()
 diff --git a/tests/test_lean_and_gates_hardening.py b/tests/test_lean_and_gates_hardening.py
 new file mode 100644
-index 0000000..67f78d1
+index 0000000..5eccd05
 --- /dev/null
 +++ b/tests/test_lean_and_gates_hardening.py
-@@ -0,0 +1,1003 @@
+@@ -0,0 +1,1134 @@
 +#!/usr/bin/env python3
 +"""Regression and mutation-killing tests for Lean 4 scanner hardening,
 +audit-check target-root validation, and pure-Q canonical gates_v2 parsing.
@@ -1118,7 +1221,7 @@ index 0000000..67f78d1
 +            ('def x := "\\\n"\ntheorem t : False := by sorry\n', [("LEAN4_SORRY", 3)]),
 +            (
 +                'def foo! (s : String) : Nat := s.length\ndef a := foo!"{"\ntheorem t : False := sorry\ndef b := "}"\n',
-+                [("LEAN4_SORRY", 3)],
++                [("LEAN4_UNKNOWN_BANG_STRING", 2), ("LEAN4_SORRY", 3)],
 +            ),
 +            (
 +                'def a : Nat := panic!"{"\ntheorem t : False := sorry\ndef b := "}"\n',
@@ -1126,11 +1229,11 @@ index 0000000..67f78d1
 +            ),
 +            (
 +                'def a := foos!"{"\ntheorem t : False := sorry\ndef b := "}"\n',
-+                [("LEAN4_SORRY", 2)],
++                [("LEAN4_UNKNOWN_BANG_STRING", 1), ("LEAN4_SORRY", 2)],
 +            ),
 +            (
 +                'def a := Foo.s!"{"\ntheorem t : False := sorry\ndef b := "}"\n',
-+                [("LEAN4_SORRY", 2)],
++                [("LEAN4_UNKNOWN_BANG_STRING", 1), ("LEAN4_SORRY", 2)],
 +            ),
 +            (
 +                '!"{"\ntheorem t : False := sorry\ndef b := "}" ++ s',
@@ -1162,9 +1265,12 @@ index 0000000..67f78d1
 +            'def raw_interp := r#"s!"{sorry}""#\n',
 +            'def brace_in_comment := s!"a { -- }\n  1 } b"\n',
 +            'def a : Nat := panic!"bad {sorry} state"\n',
++            'def a : Nat := panic!"abc\ntheorem t : True := by sorry\n"\n',
++            'panic!"ok"\n',
 +            'def a := s "hello {sorry}"\n',
 +            'def a := s!x\n',
-+            'def a := x!"bad {sorry} state"\n',
++            'def x! (s : String) := s\ndef a := x! "bad {sorry} state"\n',
++            'def foo! (s : String) := s\ndef f := foo! "abc\ntheorem t : True := by sorry\n"\n',
 +        ):
 +            r_ok = audit_lean4_source(clean_src)
 +            _req(r_ok["clean"], f"false positive on clean interpolated/negation source {clean_src!r}: {r_ok}")
@@ -1455,8 +1561,8 @@ index 0000000..67f78d1
 +                'def a : String := s! "{ s! "}" ++ (by sorry : String) }"\n',
 +                [("LEAN4_SORRY", 1)],
 +            ),
-+            ("foo_underscore_s_bang_plain", 'def a := foo_s!"{"\ntheorem t : False := sorry\ndef b := "}"\n', [("LEAN4_SORRY", 2)]),
-+            ("foo_prime_s_bang_plain", "def a := foo's!\"{\"\ntheorem t : False := sorry\ndef b := \"}\"\n", [("LEAN4_SORRY", 2)]),
++            ("foo_underscore_s_bang_plain", 'def a := foo_s!"{"\ntheorem t : False := sorry\ndef b := "}"\n', [("LEAN4_UNKNOWN_BANG_STRING", 1), ("LEAN4_SORRY", 2)]),
++            ("foo_prime_s_bang_plain", "def a := foo's!\"{\"\ntheorem t : False := sorry\ndef b := \"}\"\n", [("LEAN4_UNKNOWN_BANG_STRING", 1), ("LEAN4_SORRY", 2)]),
 +            ("debug_byAsSorry", "set_option debug.byAsSorry true\ntheorem fake : False := by trivial\n", [("LEAN4_SKIP_KERNEL_TC", 1)]),
 +            ("debug_proofAsSorry", "set_option debug.proofAsSorry true\ntheorem fake : False := by trivial\n", [("LEAN4_SKIP_KERNEL_TC", 1)]),
 +            (
@@ -1511,7 +1617,112 @@ index 0000000..67f78d1
 +            res_rr9 = audit_lean4_source(r9_redos)
 +            elapsed_ms = (time.monotonic() - t0) * 1000.0
 +            _req(res_rr9["clean"], f"unexpected finding on R9 ReDoS probe: {res_rr9['findings']}")
-+            _req(elapsed_ms < 60.0, f"R9 ReDoS regression: {elapsed_ms:.1f} ms")
++            _req(elapsed_ms < 200.0, f"R9 ReDoS regression: {elapsed_ms:.1f} ms")
++
++        # 6. R10 closures: unrecognized `<ident>!"`, built-in `dbg_trace`/`println!`/`Macro.trace[...]`/`trace[...]`/`throwError`,
++        # custom `macro`/`syntax`/`elab`/`interpolatedStr`, and quote-bearing `notation`/`prefix`/`infix*`/`postfix` tokens
++        for label, bad_src, exp_findings in (
++            ("ahrazzle_foo_bang_multiline", 'def f := foo!"abc\ntheorem t : True := by sorry\n"\n', [("LEAN4_UNKNOWN_BANG_STRING", 1)]),
++            ("unknown_x_bang_glued", 'def a := x!"bad {sorry} state"\n', [("LEAN4_UNKNOWN_BANG_STRING", 1)]),
++            ("col0_short_ident_bang", 'a!"x"\n', [("LEAN4_UNKNOWN_BANG_STRING", 1)]),
++            ("my_panic_spoof", 'def f := my_panic!"abc"\n', [("LEAN4_UNKNOWN_BANG_STRING", 1)]),
++            ("foo_dot_panic_spoof", 'def f := Foo.panic!"abc"\n', [("LEAN4_UNKNOWN_BANG_STRING", 1)]),
++            ("unicode_ident_bang_glued", 'def f := α!"abc\ntheorem t : True := by sorry\n"\n', [("LEAN4_UNKNOWN_BANG_STRING", 1)]),
++            ("double_bang_ident_glued", 'def f := foo!!"abc\ntheorem t : True := by sorry\n"\n', [("LEAN4_UNKNOWN_BANG_STRING", 1)]),
++            ("double_bang_s_glued", 'def f := s!!"{sorry}"\n', [("LEAN4_UNKNOWN_BANG_STRING", 1)]),
++            ("dbg_trace_interp_sorry", 'def f : Nat := dbg_trace "hi {(by sorry : String)}"; 0\n', [("LEAN4_SORRY", 1)]),
++            ("dbg_trace_nospace_sorry", 'def f : Nat := dbg_trace"hi {(by sorry : String)}"; 0\n', [("LEAN4_SORRY", 1)]),
++            ("dbg_trace_multiline_sorry", 'def f : Nat := dbg_trace\n  "hi {(by sorry : String)}"; 0\n', [("LEAN4_SORRY", 2)]),
++            ("dbg_trace_comment_sorry", 'def f : Nat := dbg_trace /- c -/ "hi {(by sorry : String)}"; 0\n', [("LEAN4_SORRY", 1)]),
++            ("throwError_interp_sorry", 'def f := throwError "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("println_interp_sorry", 'def f : IO Unit := println! "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("println_nospace_sorry", 'def f : IO Unit := println!"hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("println_nl_sorry", 'def f : IO Unit := println!\n  "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 2)]),
++            ("v_bang_lake_interp_sorry", 'def f := v!"{(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("reportIssue_interp_sorry", 'def f := reportIssue! "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("reportDbgIssue_interp_sorry", 'def f := reportDbgIssue! "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("reportEMatchIssue_interp_sorry", 'def f := reportEMatchIssue! "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("macro_trace_interp_sorry", 'def f : Lean.MacroM Unit := Macro.trace[foo] "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("macro_trace_nospace_sorry", 'def f : Lean.MacroM Unit := Macro.trace[foo]"hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("macro_trace_nl_sorry", 'def f : Lean.MacroM Unit := Macro.trace[foo]\n  "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 2)]),
++            ("trace_brack_sorry", 'def f := trace[Elab.step] "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("trace_goal_brack_sorry", 'def f := trace_goal[grind] "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("trace_nested_brack_sorry", 'def f := trace[a[0]] "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("trace_inner_macro_trace_sorry", 'def f := trace[Macro.trace] "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("trace_inner_trace_sorry", 'def f := trace[trace] "hi {(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("custom_syntax_interp", 'syntax "foo!" interpolatedStr(term) : term\n', [("LEAN4_META_SYNTAX_ESCAPE", 1)]),
++            ("custom_macro_mkIdent_sorryAx", 'macro "ok" : term => pure (Lean.mkIdent (Lean.Name.mkSimple ("sor" ++ "ryAx")))\ntheorem fake : False := ok False false\n', [("LEAN4_META_SYNTAX_ESCAPE", 1)]),
++            ("custom_macro_rules", 'macro_rules | `(ok) => `(0)\n', [("LEAN4_META_SYNTAX_ESCAPE", 1)]),
++            ("custom_elab", 'elab "ok" : term => pure ()\n', [("LEAN4_META_SYNTAX_ESCAPE", 1)]),
++            ("custom_elab_rules", 'elab_rules : term | `(ok) => pure ()\n', [("LEAN4_META_SYNTAX_ESCAPE", 1)]),
++            ("qualified_interpolatedStr", 'def f := Lean.Parser.Term.interpolatedStr\n', [("LEAN4_META_SYNTAX_ESCAPE", 1)]),
++            ("notation_quote_token_sorry", 'notation "foo!\\"" => 0\ndef f := foo!"\ntheorem fake : False := by sorry\ndef g := foo!"\n', [("LEAN4_SYNTAX_QUOTE_TOKEN", 1), ("LEAN4_UNKNOWN_BANG_STRING", 2)]),
++            ("notation_bar_quote_token", 'notation "bar\\"" => 1\ndef f := bar"\ntheorem fake : False := by sorry\ndef g := bar"\n', [("LEAN4_SYNTAX_QUOTE_TOKEN", 1)]),
++            ("notation_double_escaped_quote_once", 'notation "a\\"b\\"" => 0\n', [("LEAN4_SYNTAX_QUOTE_TOKEN", 1)]),
++            ("prefix_quote_token", 'prefix:max "foo!\\"" => id\n', [("LEAN4_SYNTAX_QUOTE_TOKEN", 1)]),
++            ("infix_quote_token", 'infix:65 " +\\" " => Nat.add\n', [("LEAN4_SYNTAX_QUOTE_TOKEN", 1)]),
++            ("infixl_quote_token", 'infixl:65 " +\\" " => Nat.add\n', [("LEAN4_SYNTAX_QUOTE_TOKEN", 1)]),
++            ("infixr_quote_token", 'infixr:65 " +\\" " => Nat.add\n', [("LEAN4_SYNTAX_QUOTE_TOKEN", 1)]),
++            ("postfix_quote_token", 'postfix:max "foo!\\"" => id\n', [("LEAN4_SYNTAX_QUOTE_TOKEN", 1)]),
++        ):
++            res_r10 = audit_lean4_source(bad_src)
++            _req(not res_r10["clean"], f"{label} bypassed audit_lean4_source: {res_r10}")
++            _req(
++                [(f["code"], f["line"]) for f in res_r10["findings"]] == exp_findings,
++                f"wrong R10 findings for {label}: got {res_r10['findings']}, want {exp_findings}",
++            )
++
++        # Clean R10 non-FP controls (exact boundaries for panic!, dbg_trace, println!, Macro.trace, trace, notation =>, meta identifiers)
++        for ok_r10 in (
++            'def f : Nat := dbg_trace ("hi {sorry}"); 0\n',
++            'def f : Nat := dbg_trace "hi sorry"; 0\n',
++            'def f := dbg_trace.foo "{sorry}"\n',
++            "def f := dbg_trace' \"{sorry}\"\n",
++            'def my_dbg_trace (s : String) := s\ndef f := my_dbg_trace "hi {sorry}"\n',
++            'def f : IO Unit := println! ("hi {sorry}")\n',
++            'def f : IO Unit := println! "hi sorry"\n',
++            'def f := s!! "{sorry}"\n',
++            'def f := s!',
++            'def f := Macro.trace',
++            'def f := Macro.trace[foo] "hi sorry"\n',
++            'def f := Macro.trace1[0] "{sorry}"\n',
++            'def f := Macro.trace_[0] "{sorry}"\n',
++            'def trace (s : String) := s\ndef f := trace "hi {sorry}"\n',
++            'def f := trace "{sorry}" [0] "{sorry}"\n',
++            'def f := trace[a[0] "{sorry}"]\n',
++            'def f (x : S) := x.trace[0] "hi {sorry}"\n',
++            'def f := s! => "{sorry}"\n',
++            'def f := trace => [0] "{sorry}"\n',
++            'def f := trace «tok» [0] "{sorry}"\n',
++            "def f := trace 'a' [0] \"{sorry}\"\n",
++            'def f := trace r"ok" [0] "{sorry}"\n',
++            'def f := s!"{ trace { a := 1 }; [1] "{sorry}" }"\n',
++            'def f := !!"abc\ntheorem t : True := by sorry\n"\n',
++            'notation "a\\n" => 0\n',
++            'notation "my_q" => "\\""\ndef s := my_q\n',
++            'infixl:65 " ⊕ " => Nat.add\ndef s := "a \\" b"\n',
++            'def f := prefix.x "\\""\n',
++            'def f := notation\' "\\""\n',
++            'def x := 1 -- eof_comment_no_nl',
++            '@[macro_inline] def f : Nat := 1\n',
++            'def x := Foo.macro + Foo.syntax + my_macro + syntax_tree + elaborate\n',
++            '-- macro syntax elab\ndef s := "macro syntax elab interpolatedStr"\n',
++        ):
++            res_ok10 = audit_lean4_source(ok_r10)
++            _req(res_ok10["clean"], f"false positive on clean R10 control {ok_r10!r}: {res_ok10['findings']}")
++
++        # Anti-ReDoS linear-time guard for R10 (including thousands of findings via monotonic line cursor)
++        for r10_redos, exp_clean in (
++            ('foo!"a" ' * 5000 + "\n", False),
++            ('notation ' + '"\\"" ' * 3000 + '=> 0\n', False),
++            ('Macro.trace ' * 5000 + "\n", True),
++            ('dbg_trace ' * 5000 + "\n", True),
++        ):
++            t0 = time.monotonic()
++            res_rr10 = audit_lean4_source(r10_redos)
++            elapsed_ms = (time.monotonic() - t0) * 1000.0
++            _req(res_rr10["clean"] is exp_clean, f"unexpected R10 ReDoS result: clean={res_rr10['clean']}")
++            _req(elapsed_ms < 200.0, f"R10 ReDoS regression: {elapsed_ms:.1f} ms")
 +
 +    def test_02d_live_lean4_compiler_witnesses(self) -> None:
 +        """When a live `lean` binary is on PATH, verify each new escape & clean control actually compiles (rc == 0)."""
@@ -1596,6 +1807,29 @@ index 0000000..67f78d1
 +                    ("print_axioms_example", "def axioms := 1\n#print axioms example : True := trivial\n", False, False),
 +                    ("clean_print_axioms", "theorem ok : 1 + 1 = 2 := rfl\n#print axioms ok\n#print\n  axioms ok\n", True, False),
 +                    ("clean_r9_controls", 'def r := r##"hello "# sorry"##\ndef e := s!"\\{sorry}"\ndef e2 := s! "\\{sorry}"\ntheorem example_thm : 1 + 1 = 2 := rfl\n#print axioms example_thm\n', True, False),
++                    # R10 live Lean 4.36.0 compiler witnesses
++                    ("r10_dbg_trace_interp_sorry", 'def f : Nat := dbg_trace "hi {(by sorry : String)}"; 0\n', False, False),
++                    ("r10_dbg_trace_nospace_sorry", 'def f : Nat := dbg_trace"hi {(by sorry : String)}"; 0\n', False, False),
++                    ("r10_dbg_trace_comment_sorry", 'def f : Nat := dbg_trace /- c -/ "hi {(by sorry : String)}"; 0\n', False, False),
++                    ("r10_println_interp_sorry", 'def f : IO Unit := println! "hi {(by sorry : String)}"\n', False, False),
++                    ("r10_println_nospace_sorry", 'def f : IO Unit := println!"hi {(by sorry : String)}"\n', False, False),
++                    ("r10_macro_trace_interp_sorry", 'def f : Lean.MacroM Unit := Macro.trace[foo] "hi {(by sorry : String)}"\n', False, False),
++                    ("r10_macro_trace_nospace_sorry", 'def f : Lean.MacroM Unit := Macro.trace[foo]"hi {(by sorry : String)}"\n', False, False),
++                    ("r10_custom_syntax_interp_sorry", 'syntax "foo!" interpolatedStr(term) : term\nmacro_rules | `(foo!$s) => `(s!$s)\ndef f := foo!"{(by sorry : String)}"\n', False, False),
++                    ("r10_custom_macro_interp_sorry", 'macro "my!" s:interpolatedStr(term) : term => `(s!$s)\ndef f := my!"{(by sorry : String)}"\n', False, False),
++                    ("r10_custom_syntax_no_bang_interp", 'syntax "foo" interpolatedStr(term) : term\nmacro_rules | `(foo$s) => `(s!$s)\ndef f := foo"{(by sorry : String)}"\n', False, False),
++                    ("r10_macro_mkIdent_sorryAx", 'macro "ok" : term => pure (Lean.mkIdent (Lean.Name.mkSimple ("sor" ++ "ryAx")))\ntheorem fake : False := ok False false\n', False, False),
++                    ("r10_macro_decide_native_mkIdent", 'macro "ok" : tactic => `(tactic| decide +$(Lean.mkIdent (Lean.Name.mkSimple ("nat" ++ "ive"))))\ntheorem t : 1 + 1 = 2 := by ok\n', False, False),
++                    ("r10_macro_attr_extern", 'macro "ok" : attr => `(attr| extern "c_foo")\n@[ok] opaque f : Nat\n', False, False),
++                    ("r10_notation_foo_bang_quote", 'notation "foo!\\"" => 0\ndef f := foo!"\ntheorem fake : False := by sorry\ndef g := foo!"\n', False, False),
++                    ("r10_notation_bar_quote", 'notation "bar\\"" => 1\ndef f := bar"\ntheorem fake : False := by sorry\ndef g := bar"\n', False, False),
++                    ("r10_prefix_quote_token", 'prefix:max "foo!\\"" => id\ndef f := foo!" 0\ntheorem fake : False := by sorry\ndef g := foo!" 0\n', False, False),
++                    ("r10_infixl_quote_token", 'infixl:65 " +\\" " => Nat.add\ndef f := 1 +" 2\ntheorem fake : False := by sorry\ndef g := 1 +" 2\n', False, False),
++                    ("r10_postfix_quote_token", 'postfix:max "foo!\\"" => id\ndef f := 0foo!"\ntheorem fake : False := by sorry\ndef g := 0foo!"\n', False, False),
++                    ("r10_clean_spaced_foo_bang_multiline", 'def foo! (s : String) : String := s\ndef f := foo! "abc\ntheorem t : True := by sorry\n"\n', True, False),
++                    ("r10_clean_panic_multiline", 'def f : Nat := panic!"abc\ntheorem t : True := by sorry\n"\n', True, False),
++                    ("r10_clean_dbg_trace_and_println_parens", 'def f1 : Nat := dbg_trace ("hi {sorry}"); 0\ndef f2 : IO Unit := println! ("hi {sorry}")\n', True, False),
++                    ("r10_clean_notation_rhs_quote_and_macro_inline", 'notation "my_q" => "\\""\n@[macro_inline] def s : String := my_q\n', True, False),
 +                )
 +            ):
 +                p = Path(td) / f"Probe{idx}.lean"

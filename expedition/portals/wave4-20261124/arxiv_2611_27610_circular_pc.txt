@@ -1,0 +1,3801 @@
+Circular Predictive Coding Unlocks Effective Depth
+Tommaso Salvatori
+1,2
+, Matteo Forasassi
+1,2
+1
+Relational Intelligence, Inc 
+2
+Vienna University of Technology
+{tommaso,matteo}@rel-int.ai
+Abstract. Predictive coding networks perform credit assignment through an energy minimization
+process. Despite their ability to train models with arbitrary network topologies, they have mostly been
+used to train feedforward architectures to match the performance of backpropagation. However, they fail
+to do so when the models become too deep, because error signals become unstable or vanish as they travel
+through many layers. We address this limitation with circular networks, which get their depth directly
+from the energy minimization, rather than from stacking layers. Formally, we prove that convergence
+to an equilibrium of the energy functional of a circular predictive coding network approximates the
+fixed-point iteration process of a deep equilibrium model, showing that circularity alone suffices to
+unlock effective depth. Empirically, we show that circular models (i) outperform other predictive coding
+models of the same size on image classification tasks, matching the accuracy of state-of-the-art predictive
+coding ResNets and VGG networks despite having substantially fewer parameters; (ii) solve constraint
+satisfaction problems that require many steps of iterative reasoning, a task not feasible with feedforward
+models at all, reaching 99.3% test accuracy on Sudoku-hard via nested energy minimization loops; and
+(iii) scale to autoregressive language modeling by training a circular transformer on TinyStories and
+WikiText-103, before out of reach for predictive coding models. These results have direct implications for
+physical neural networks, where computational depth can be traded for recursion on a fixed-size circuit.
+Code: https://github.com/rel-int/CircularEP Demo: https://rel-int.github.io/CircularEP/
+(a) Deep feedforward PC network
+···
+x0
+ 
+x1
+ 
+x2
+ 
+xN
+−2 
+xN
+−1 
+xN
+···
+3
+4
+1 4
+3 
+Encoding
+Layer
+Decoding
+Layer
+1 2 3 1
+3 1 2 1
+2 1 1 3
+1 3 1 2
+the error signal fades as it travels back through many layers
+Propagation distance: N+1 layers Effective depth: N + 1
+(b) Shallow feedforward PC network
+x0
+ 
+x1
+ 
+x2
+ 
+x3
+ 
+x4
+3
+4
+1 4
+3 
+Encoding
+Layer
+Decoding
+Layer
+1 2 3 1
+3 1 2 1
+2 1 1 3
+1 3 1 2
+Propagation distance: 5 layers Effective depth: 5
+Identify the first and last hidden layers
+(c) Circular PC network
+x0
+≡x4
+x1
+x2
+x3
+3
+4
+1 4
+3
+2 1 4 3
+3 4 1 2
+1 3 2 4
+4 2 3 1
+Propagation distance: 4 layers
+Effective depth: set by the relaxation time
+Value Neuron Error Neuron Vanished Error
+Figure 1 Every vertex of a predictive coding network has a value neuron, and an error neuron. (a) In a deep feedforward
+network, the error created at the output must travel back through N layers. It fades along the way, so the early layers
+get almost no learning signal. (b) A shallow network propagates the error well, but it is not deep enough to solve the
+task. (c) Identifying the first and last hidden layers (x
+0 
+≡ x
+4
+) closes the shallow network into a loop. The error now
+circulates through at most four layers, while the effective depth is set by how long the energy relaxes, so the network can
+solve tasks that need many steps of reasoning.
+1
+arXiv:2611.27610v1 [cs.LG] 20 Nov 2026
+
+1 Introduction
+Predictive coding (PC) (Rao and Ballard, 1999; Friston, 2005) is a brain-inspired learning algorithm that
+performs credit assignment by relaxing an energy functional defined over neurons. Its computations are local
+in space and time, so it can in principle train architectures of any topology, including looped ones (Salvatori
+et al., 2022a). Yet, these properties have rarely been exploited in practice, as recent work has largely used this
+relaxation to reach the equilibrium needed for credit assignment of feedforward architectures with a fixed number
+of layers (Pinchetti et al., 2025). This choice was pragmatic: Since predictive coding approximates backprop on
+feedforward networks, the architectures, initializations and optimization techniques developed in deep learning
+could be reused almost unchanged, which allowed a small community to scale PC from MNIST to ImageNet
+in a few years (Whittington and Bogacz, 2017; Kerjan et al., 2026). The downside, however, is that research
+directions such as the study of novel architectures and different ways to exploit the energy minimization process
+have been overlooked, which in the long term could help solve some of the underlying problems of this algorithm.
+The main problem of predictive coding models is depth: their performance degrades once they grow beyond
+roughly seven layers, because the energy of the model concentrates near the output and early layers receive
+almost no learning signal (Pinchetti et al., 2025; Innocenti et al., 2026). Recent work has heavily focused on
+addressing this by modifying the learning algorithm, with mixed results: They have either formally tackled the
+problem, but have only shown results on MNIST-scale tasks (Innocenti et al., 2026; Seely and Gould, 2026),
+or have reached strong performance on CIFAR10/100, by modifying the algorithm to mitigate the symptom
+of this energy imbalance, rather than remove the cause (Ha et al., 2026; Qi et al., 2025). Here, we address
+this architecturally by using the core properties of predictive coding: locality of computations, that allows
+the training of models with looped topologies, and message passing schemes that run until convergence to a
+stationary point of the energy function. Specifically, we focus on the following question:
+Question. Can energy-based relaxation be turned into a form of effective depth, and what architectural
+structure is required for such behavior to emerge?
+Our answer is to close a shallow feedforward PC network into a loop, by identifying its first and last hidden layers.
+In the resulting circular predictive coding network (CPCN), effective depth is set by how long the energy relaxes,
+not by how many layers are stacked, while the error signal only travels around a loop of at most four hidden layers.
+Closing the loop, however, breaks the two correspondences that allowed PC to reuse the machinery of backprop.
+Luckily, there is another literature from which we can take inspiration: that of deep equilibrium models (DEQs)
+(Bai et al., 2019), whose output is the fixed point of a single transformation, and whose parameters are trained
+via the implicit function theorem (IFT). We will show how both correspondences can be re-derived in this
+case, using recent work that connects predictive coding to equilibrium propagation (Kerjan et al., 2026), and
+equilibrium propagation to the IFT (Zucchet and Sacramento, 2022). Our contributions are briefly as follows:
+• We formally prove that in CPCNs trained via predictive coding (i) the free phase has a unique zero-energy
+equilibrium, which coincides with the fixed point of an equivalent DEQ; and (ii) building on (Zucchet and
+Sacramento, 2022), training a CPCN with EP approximates the implicit gradient of this DEQ. As such results
+are either approximations, or may not hold under machine precision, we verify them empirically in GPU
+simulations;
+• We test CPCNs on image classification tasks, showing that it reaches performance comparable to much larger
+PC-based ResNet18 models on CIFAR10/100, using substantially fewer parameters, and scales to ImageNet32
+. We further provide evidence that the trained model uses the effective depth of the loop, as multiple test
+images converge to the correct prediction only after tens of different forward passes.
+• We test CPCNs on Sudoku-hard, the first application of PC to constraint satisfaction tasks. Here, we observe
+adaptive computation properties, as harder puzzles are solved by allocating more relaxation steps than the
+ones the model was trained on. We further introduce a novel training scheme, made of multiple sequential
+energy minimization processes and inspired by HRM and TRM (Wang et al., 2025; Jolicoeur-Martineau,
+2025), which reaches 99.3% board accuracy against 97% of the standard formulation, with a model 10×
+smaller.
+2
+
+‘Boat’
+‘Trouser’
+‘8’
+Energy
+t = 0 t = T
+(a) 
+Input Nodes 
+Output Nodes
+‘8’
+‘8’
+Energy 
+Energy
+Inference Phase 
+Nudging Phase
+(b) (c) 
+Fixed-point Iterator
+Enco
+La
+‘Boat’
+‘Trouser’
+‘8’
+(d)
+Figure 2 (a) An example of a PC graph. Zoomed in, the dynamics of every vertex, divided in value nodes, predictions,
+and error nodes; (b) Inference phase on a directed acyclic graph, where the energy minimization converges to a state of
+zero error; (c) Corresponding nudged phase, where the value node of the output is nudged towards the label, and the
+error corresponding to the loss term is distributed through the network via the relaxation process; (d) a sketch of a deep
+equilibrium model.
+• We train a recursive transformer on autoregressive language modelling on the TinyStories and WikiText-103
+datasets (Eldan and Li, 2023; Merity et al., 2017), the largest NLP datasets tested with PC to date, matching
+the performance of a DEQ of the same size.
+2 Background
+2.1 Predictive Coding Graphs
+Predictive coding graphs are a generalization of predictive coding networks that can be used to describe models
+with arbitrary topologies (Salvatori et al., 2022a). Let G = (V, E) be a directed graph, whose vertices we index by
+i ∈ V, and whose edges (j, i) ∈ E carry a parametric map g
+j,i
+. Every vertex encodes three quantities: a random
+variable called value node x
+i 
+∈ R
+d
+i 
+, which represents the current neural activity of the vertex; a prediction
+ˆ
+x
+i 
+= 
+∑
+j∈pa(i)
+g
+j,i
+(x
+j 
+), (1)
+computed using the value nodes of its parents along the incoming edges; and an error node ε
+i 
+= x
+i 
+− 
+ˆ
+x
+i
+, defined
+as the mismatch between the activity of the vertex and the signals it receives. Collecting all value nodes into a
+single vector x = (x
+i
+)
+i∈V 
+, and using θ to represent the joint parameters of the parametric maps, the system is
+governed by an energy given by the sum of the squared prediction errors, which results in the following Lyapunov
+function for the dynamics:
+E(θ, x) = 
+1
+2
+∑
+V
+∥x
+i 
+− 
+ˆ
+x
+i
+∥
+2
+2 
+= 
+1
+2
+∑
+V
+∥ε
+i
+∥
+2
+2
+. (2)
+Inference. As PC graphs can be seen as a physical system governed by the above energy function, it is possible
+to present an input signal u to the model by imposing boundary conditions on a subset of input vertices I ⊂ V,
+that is, by clamping x
+I 
+= u. The remaining value nodes are then updated following the gradient flow of the
+energy until they reach a free equilibrium x
+∗
+, that is, a state at which ∇
+x
+free 
+E(θ, x
+∗
+) = 0. The prediction of the
+model is then read from a subset of output vertices O ⊂ V at convergence, that we denote x
+∗
+O 
+.
+While the inference rule intuitively follows from the idea of a dynamical system converging to an equilibrium,
+understanding how the parameters of such a model can be trained is less straightforward. Here, we will use the
+3
+
+language of equilibrium propagation (EP), a more general method developed to train arbitrary physical systems
+(Scellier et al., 2022), already adapted to the energy function of predictive coding (Kerjan et al., 2026).
+Learning. Once a free equilibrium x
+∗ 
+has been reached, EP can be used to estimate the gradient of the loss by
+contrasting it against a second weakly perturbed equilibrium, rather than by differentiating through the inference
+dynamics that produced it. Let C(x
+O 
+, y) be a loss function that compares the value nodes of the output vertices
+to the target y, and let β ∈ R
++ 
+be a small constant. Let us assume we have already performed the inference
+phase over a given input u, and that we have converged to an equilibrium state x
+∗
+. The loss is then applied as a
+weak external force acting on the output vertices, giving the energy F
+β 
+(θ, x, y) = E(θ, x) + β C(x
+O 
+, 
+y). Keeping
+the input vertices clamped to u and letting the free value nodes relax on F
+β 
+, starting from x
+∗
+, yields a second
+equilibrium point x
+β 
+. EP then estimates ∇
+θ 
+L via contrastive learning as follows:
+G
+EP
+(β) = 
+1
+β
+[ 
+∂E
+∂θ 
+(θ, x
+β 
+) − 
+∂E
+∂θ 
+(θ, x
+∗
+)
+]
+. (3)
+Hence, the parameters are updated as θ ← θ − η G
+EP
+(β), with learning rate η. In the case of feedforward
+architectures, the value nodes at the free equilibrium of a predictive coding model coincide with their predictions.
+This means that all error nodes vanish at the free state, so that 
+∂E
+∂θ 
+(θ, x
+∗
+) = 0, and Eq. (3) reduces to
+G
+EP
+(β) = 
+1
+β
+∂E
+∂θ 
+(θ, x
+β 
+) (Kerjan et al., 2026).
+Nudging schemes. The above equation is a finite-difference approximation of ∇
+θ 
+L. Different choices of the
+sign of β therefore result in different estimators of the same gradient. The simplest one, positive nudging, uses a
+single β > 0, which pulls the output vertices towards the target. This is a forward difference, and its bias with
+respect to the true gradient is of order O(β). Centered nudging (Laborieux et al., 2021) removes this first-order
+term by relaxing to two equilibria, x
+β 
+and x
+−β 
+, obtained by nudging the output vertices towards and away from
+the target, and contrasting them as follows:
+G
+c
+EP
+(β) = 
+1
+2β
+[ 
+∂E
+∂θ 
+(θ, x
+β 
+) − 
+∂E
+∂θ 
+(θ, x
+−β 
+)
+]
+, (4)
+whose bias is of order O(β
+2
+), at the cost of an additional nudged phase. Random nudging (Scellier and Bengio,
+2017) keeps a single nudged phase, but samples the sign of β uniformly at random for every data point.
+2.2 Deep Equilibrium Models
+A deep equilibrium model (Bai et al., 2019) replaces a stack of layers by a single map f
+θ 
+(·, u) : R
+n 
+→ R
+n 
+applied
+to its own output: given an input u, the representation of the network is defined implicitly as a fixed point
+z
+∗ 
+= f
+θ 
+(z
+∗
+, u), from which the prediction is read by a decoder d, in this work always a linear classifier. Iterating
+f
+θ 
+(·, u) from any initial state converges to z
+∗ 
+whenever the map is contractive. Running K iterations is equivalent
+to a forward pass through a weight-tied network of depth K × L, where L is the number of layers composing
+f
+θ
+. The number of iterations needed to reach the fixed point depends both on the architecture, through the
+contraction rate of f
+θ 
+, and on the difficulty of the input.
+Learning. As unrolling the K iterations and applying backprop through time requires O(K) memory, this
+method relies on the implicit function theorem to differentiate through the fixed point directly. Writing
+ℓ(z, θ) = C(d(z), y) and L(θ) = ℓ(z
+∗
+, θ), we have the following gradient of the loss:
+∇
+θ 
+L = ∂
+θ 
+ℓ + (∂
+θ 
+f
+θ 
+)
+⊤
+(
+I − J
+f 
+(z
+∗
+)
+⊤
+)
+−1
+∇
+z
+ℓ, (5)
+where all terms are evaluated at z
+∗ 
+and J
+f 
+is the Jacobian of f
+θ 
+with respect to z. The first term is the gradient
+with respect to the decoder parameters. The linear solve with (I − J
+⊤
+f 
+) couples every unit to every other, and
+requires O(1) memory in the number of iterations. However, this linear quantity is global, and cannot be directly
+computed via local computations only. Luckily, we can rely on previous work that connects the implicit function
+theorem to EP to derive our results in the next sections (Zucchet and Sacramento, 2022).
+4
+
+Algorithm 1 Training a recursive CPCN on one batch.
+Require: puzzles u, targets y, number of stages S
+1: answer a ← 0, state x ← 0
+2: for s = 1, . . . , S do
+3: x
+∗ 
+← free phase with inputs (u, a), starting from x
+4: x
+β 
+← nudged phase towards y, starting from x
+∗
+5: optimizer step on G
+EP 
+▷ local update, a held constant
+6: a ← x
+∗
+L
+, x ← x
+∗ 
+▷ carry answer and state
+7: end for
+3 Methods
+Consider a PC graph with the hierarchical structure typical of a multilayer network, depicted in Figure 1(b):
+an ordered chain of hidden vertices 0, . . . , L, in which the prediction 
+ˆ
+x
+i 
+is computed from the value node x
+i−1
+only. The input vertex is connected to the first hidden vertex via an embedding e, and the last hidden vertex is
+connected to the output vertex via a decoder d, that is, 
+ˆ
+x
+0 
+= e(u) and 
+ˆ
+x
+O 
+= d(x
+L
+). We call circular predictive
+coding network (CPCN) the model obtained by closing this chain into a loop, that is, by identifying its first and
+last hidden vertices, so that x
+0 
+≡ x
+L
+. The prediction 
+ˆ
+x
+L 
+is then the sum of the embedded input and of the
+prediction computed from x
+L−1
+. This model, depicted in Figure 1(c), has the following local predictions:
+ˆ
+x
+i 
+= g
+i−1,i
+(x
+i−1
+), 1 ≤ i < L, 
+ˆ
+x
+L 
+= g
+L−1,L
+(x
+L−1
+) + e(u), 
+ˆ
+x
+O 
+= d(x
+L
+), (6)
+where indices are read modulo L, so that 
+ˆ
+x
+1 
+= g
+L,1
+(x
+L
+). Hence, the value node x
+L 
+plays three roles at once: it
+receives the input, it closes the loop, and it is read out by the decoder. Explicitly, this means that it has the
+following dynamics:
+˙
+x
+L 
+= − 
+∂E
+∂x
+L
+= −ε
+L 
++ J
+g
+L,1 
+(x
+L
+)
+⊤
+ε
+1 
++ J
+d
+(x
+L
+)
+⊤
+ε
+O 
+, (7)
+where J
+g 
+denotes the Jacobian of g, and ε
+L 
+= x
+L 
+− g
+L−1,L
+(x
+L−1
+) − e(u). The first term carries the stimulus,
+the second the error coming back around the loop, and the third the error at the output ε
+O 
+. Every other value
+node follows 
+˙
+x
+i 
+= −ε
+i 
++ J
+g
+i,i+1 
+(x
+i
+)
+⊤
+ε
+i+1
+, and hence only depends on its neighbours in the loop.
+State of zero energy. The energy of Eq. (2) vanishes if and only if every value node equals its prediction.
+Substituting the predictions of Eq. (6) around the loop, this holds if and only if x
+O 
+= d(x
+L
+) and
+x
+L 
+= f
+θ 
+(x
+L
+, u) := 
+(
+g
+L−1,L 
+◦ · · · ◦ g
+1,2 
+◦ g
+L,1
+)
+(x
+L
+) + e(u), (8)
+which is the fixed point z
+∗ 
+= x
+L 
+of a DEQ with transformation f
+θ 
+and decoder d. Unlike in feedforward models,
+this state cannot be computed by a single forward pass, and must be reached by relaxing the energy. In practice,
+we discretize the gradient flow, and call a sweep one pass of updates around the loop. As K iterations of f
+θ
+correspond to a weight-tied network of depth K × L, the effective depth of a CPCN is related to how long the
+energy relaxes, not by the number of vertices in the loop. Finally, as in the feedforward case, all error nodes
+vanish at the free equilibrium, so 
+∂E
+∂θ 
+(θ, x
+∗
+) = 0 and the simplified form of Eq. (3) still applies.
+Dual readout. In Eq. (6), the decoder reads x
+L 
+only, so the nudge on the output vertex reaches the rest of
+the loop only after travelling around it. In the dual-readout variant, the decoder instead reads the average of the
+last two value nodes of the loop, 
+ˆ
+x
+O 
+= d
+( 
+1
+2 
+(x
+L−1 
++ x
+L
+)
+)
+, which adds no parameters. As x
+O 
+is free, its error
+vanishes at any free equilibrium, so the loop reaches the same zero-energy state as in the single-readout model.
+Only the nudged phase changes: the output error now enters the loop at two value nodes instead of one, and
+for L = 2 reaches all of them directly. We will test this variation on computer vision tasks, showing that it
+outperforms the single readout models by a significant margin. A sketch of this model is in Fig. 4(left).
+3.1 Recursive CPCNs
+Recursive reasoning models, such as HRM (Wang et al., 2025) and TRM (Jolicoeur-Martineau, 2025), nest several
+recurrent loops, supervise every outer iteration, and are highly parameter-efficient on constraint satisfaction
+5
+
+tasks such as Sudoku. We extend CPCNs in the same spirit, and call the result recursive CPCN : we chain a
+sequence of energy minimizations, which we call stages, all sharing the same weights. At every stage, the readout
+node also receives the answer state a, i.e., the free equilibrium x
+∗
+L 
+of the previous stage, through a map W
+a
+:
+ˆ
+x
+L 
+= g
+L−1,L
+(x
+L−1
+) + e(u) + W
+a
+a. (9)
+At the first stage, a = 0 and the model reduces to a standard CPCN. Intuitively, a standard CPCN must solve
+the whole puzzle within a single relaxation, while a recursive one only needs to improve on its previous answer
+at every stage. Hard puzzles can then be solved progressively, in the same way a person fills in a Sudoku in
+rounds, using the cells found so far to deduce the next ones.
+Since the answer state is held fixed while a stage relaxes, it is simply one more clamped input, and the results of
+Section 4 apply to every stage separately. Each stage is warm-started from the free state of the previous one,
+and is followed by its own nudged phase, EP updates, and optimizer steps (Algorithm 1). As every stage is
+supervised, the same weights learn both to propose an answer, when no previous answer is available, and to
+correct one. During training, the number of stages is sampled uniformly between 4 and 16 for every batch; from
+the fifth stage on, the nudged phase, and hence the update, only uses half of the batch, three quarters of which
+are samples that the previous stage did not solve. We test this variant on Sudoku in Section 5.2, and show that
+a recursive CPCN outperforms a standard CPCN one despite being 10× smaller.
+4 Theoretical Results
+Free Phase
+=
+Forward pass of a
+feedforward model
+Free Phase
+=
+Fixed point on an
+equilibrium model
+Credit Assignment
+≈
+Backpropagation on
+a feedforward model
+Credit Assignment
+≈
+BPTT on an
+equilibrium model
+Thm. 1
+Thm. 2
+Standard Predictive
+Coding Networks
+Circular Predictive
+Coding Networks
+Figure 3 Meaning of our results.
+The two properties that make feedforward PC models easy to train and
+develop are (i) the relaxation process of the free phase converges to a state
+of zero energy, that is equivalent to the one reached by a standard forward
+pass; (ii) the weight update is able to approximate that of backprop
+(Whittington and Bogacz, 2017; Millidge et al., 2020). In this section, we
+formally show that these two facts have their conceptual equivalents in
+circular PC models and DEQs (Fig. 3). Every theorem in this section is
+presented informally for clarity of exposition; we refer to the supplementary
+material for the formal statements and proofs, and for empirical validations of our theoretical results, where we
+show that the described behavior is also observed in practice under numerical simulations.
+Let us assume we have a circular PC model M with edge maps g
+L,1
+, g
+1,2
+, . . . , g
+L−1,L
+, embedding e and decoder
+d, as in Eq. (6), and let M 
+′ 
+be the DEQ built from those same maps, whose implicit layer is their composition
+around the loop f
+θ 
+(·, u), and whose output is read via d. The two models are structurally identical: same layers
+and same parameters. They differ only in how they perform inference: M relaxes all of its value nodes along the
+gradient flow of the energy, while M 
+′ 
+iterates f
+θ 
+(·, u) until convergence via a fixed point iterator.
+If every parametric map of the loop is a contraction, so is their composition, and hence the zero-energy state
+exists and is unique. Furthermore, at any stationary point of the energy we have ε
+O 
+= 0, and Eq. (7), together
+with the dynamics of the other value nodes, gives ε
+i 
+= J
+g
+i,i+1 
+(x
+i
+)
+⊤
+ε
+i+1 
+for every i. This forces every error node
+to vanish, and hence no stationary point other than the zero-energy one can exist. We hence have the following:
+Theorem 1 (Inference) Let every map of the loop be C
+1 
+and q-Lipschitz in the Euclidean norm, with
+q < 1. Then:
+(i) the energy of M has a unique stationary point x
+∗ 
+in the free value nodes, which is its global minimum
+and has zero energy;
+(ii) x
+∗
+L 
+is the unique fixed point of f
+θ
+(·, u), and every value node of x
+∗
+, including the output x
+∗
+O
+, equals
+the corresponding latent variable of M 
+′
+;
+(iii) if, in addition, the maps of the loop and the decoder are
+ C
+2
+, the gradient flow of the energy converges
+to x
+∗ 
+from any initialization.
+The free phase of a circular model and the forward pass of M 
+′ 
+therefore return the same output, and the same
+latent variables: the relaxation reaches, value node by value node, the state that iterating the composed map
+6
+
+Double-head
+Readout
+u
+Figure 4 Left: A sketch of the dual-readout model, where both value nodes influence the decoder and, consequently, are
+directly influenced by the nudging signal. Right: Fraction of test images that are classified correctly and stay correct
+from sweep t onward, for CIFAR-10, CIFAR-100 and ImageNet32. (a) Single readout (the head reads one value node).
+(b) Dual readout (the head reads the average of the two value nodes). The top axis shows the effective depth 3 + 2t.
+reaches, and it cannot stall anywhere else. This is the counterpart, for circular models, of the fact that the
+free phase of a feedforward PC model converges to a state of zero energy, and produces the same output and
+hidden states as a forward pass. To then show a connection between how parameters are updated in the two
+methods, we need to rely on previous results, which have studied the relations between EP and the implicit
+function theorem (Scellier and Bengio, 2017; Zucchet and Sacramento, 2022).
+The intuition behind the second result is the following. The nudged equilibrium satisfies ∇
+x
+E(θ, x
+β 
+) + β∇
+x
+C = 0.
+Differentiating this condition with respect to β shows that, to first order, the nudge moves the free value nodes
+by −βH
+−1
+∇
+x
+C, where H is the Hessian of E in the free value nodes, which is positive definite at x
+∗ 
+under
+the assumptions of Theorem 1. This is the same linear response that the implicit function theorem uses to
+differentiate x
+∗ 
+with respect to θ. Hence, the contrast of Eq. (3) converges to − 
+∂
+2
+E
+∂θ ∂x 
+H
+−1
+∇
+x
+C = ∇
+θ 
+L: EP
+computes the implicit gradient by letting the value nodes relax, rather than by inverting H. More formally, we
+have the following, inspired and adapted from existing work (Zucchet and Sacramento, 2022; Scellier and Bengio,
+2017):
+Theorem 2 (Learning) Let the assumptions of Theorem 1 hold, let every map of M be twice continuously
+differentiable jointly in the parameters and the value nodes, and let C be twice continuously differentiable.
+Write L(θ) = C(x
+∗
+O
+(θ), y) for the cost at the free equilibrium. If both phases are solved exactly, then
+G
+EP
+(β) → ∇
+θ 
+L(θ) as β → 0.
+By Theorem 1, x
+∗
+O 
+is the output of M 
+′
+, and hence ∇
+θ 
+L is exactly the implicit gradient of the DEQ: training a
+circular PC model with EP approximates the training of its equivalent DEQ via the implicit function theorem.
+This is the counterpart, for circular models, of the fact that the weight update of feedforward PC models
+approximates that of backprop.
+5 Experiments
+We now evaluate the performance of circular predictive coding on three tasks: image classification, language
+modeling, and constraint satisfaction problems. The datasets we use are standard in the literature: CIFAR10/100,
+and Imagenet32 for computer vision, Tiny Stories (Eldan and Li, 2023), and Wikitext-103 (Merity et al., 2017)
+for natural language modeling, and sudoku-hard for constraint satisfaction (Palm et al., 2018).
+5.1 Image Classification
+On CIFAR-10/100, we use a CPCN with a loop that has two layers, each a 256-channel 8 × 8 feature map,
+connected by two convolutional layers. The embedding e is a three-layer convolutional encoder still trained with
+predictive coding, and the decoder d is applied after global pooling. One sweep on the trained model therefore
+corresponds to a network of depth 5, and t sweeps to an effective depth of 3 + 2t. On ImageNet32, we double all
+widths, which gives 7.2M parameters against 1.5M on CIFAR. We train for 180 epochs on CIFAR-10/100 and
+7
+
+Table 1 Accuracy on CIFAR-10/100. The PC experiments with a similar number of parameters have been run by us
+using the official repo (Pinchetti et al., 2025), EP stands for the EP formulation of PC (Kerjan et al., 2026); the ones on
+ResNet-18 and VGG-15 are from the original work (Qi et al., 2025).
+VGG5 - Similar number of parameters ResNet-18 VGG-15
+Dataset CPCN DualCPCN PC PC-CN iPC EP PC + FU iPC + S iPC + S DEQ
+CIFAR-10 91.42 ± 0.71 93.54 ± 0.11 86.93 ± 0.29 88.41 ± 0.18 85.62 ± 0.35 90.01 ± 0.21 92.39 ± 0.04 92.47 ± 0.01 - 91.84 ± 0.09
+CIFAR-100 70.48 ± 0.12 72.38 ± 0.11 62.91 ± 0.73 63.99 ± 0.11 61.48 ± 0.58 68.42 ± 0.26 70.38 ± 0.20 70.90 ± 0.18 - 70.81 ± 0.07
+ImageNet32 37.43 ± 0.24 39.31 ± 0.24 31.23 ± 1.68 33.15 ± 1.20 30.35 ± 1.73 34.11 ± 1.54 − − 36.23 39.15 ± 0.10
+3-45-67-9
+10-14
+15
+Total
+Chain depth
+0
+25
+50
+75
+100
+Solved (%)
+100
+96
+74
+38
+18
+68
+100100
+100
+96
+87
+97
+a 
+Standard
+1 10 100 1500
+Sweeps
+0
+25
+50
+75
+100
+Solved (%)
+b 
+More sweeps
+1 4 16 64 1024
+Number of views K
+20
+40
+60
+80
+100
+Solved (%)
+c 
+Standard
+3 6 9 12 16
+Chain depth
+1
+3
+10
+30
+100
+300
+1000
+Solve sweep
+ 
+= +0.85
+d 
+Solve time
+3-45-67-9
+10-14
+15
+Total
+Chain depth
+0
+25
+50
+75
+100
+Solved (%)
+100
+99
+96
+74
+45
+86
+100100100
+100
+95
+99
+e 
+Recursive
+1 2 4 8 16
+Recursive rounds
+0
+25
+50
+75
+100
+Solved (%)
+f 
+More rounds
+1 4 16 64 1024
+Number of views K
+20
+40
+60
+80
+100
+Solved (%)
+g 
+Recursive
+3 6 9 12 16
+Chain depth
+1
+2
+3
+4
+Solve round
+ 
+= +0.32
+h 
+Solve time
+Chain depth (colour)
+3-4 5-6 7-9 10-14 15 All
+Model (lines)
+Recursive Standard
+Bars (a, e)
+1 view 1024 views
+Figure 5 Top row: the standard model; bottom row: the recursive model (16 recursive stages). Boards are grouped by
+chain depth, which is the number of dependent deduction steps needed to solve the puzzle. (a, e) Board accuracy per
+chain-depth group and in total, for a single view (open bars) and the lowest self-cost of 1024 digit-relabelled views. (b, f)
+Accuracy as the number of sweeps or recursive rounds grows. (c, g) Accuracy as the number of views increases from 1 to
+1024. (d, h) The round at which a board becomes correct and stays correct, against its chain depth; ρ is the Spearman
+correlation between the two.
+50 on ImageNet32. We compare against PC models with a VGG-5 architecture and a comparable number of
+parameters, against state-of-the-art PC variants on ResNet-18 and VGG-15 (Qi et al., 2025), and against DEQ
+models with the same architecture and training recipe as the EP runs, and differ only in the gradient: the exact
+implicit-function-theorem gradient, with the adjoint solved. As data augmentation, we use random crops and
+horizontal flips, the same as the work we compare against.
+Results. Dual-readout CPCNs reach the highest accuracy on all three datasets (Table 1), above both the
+VGG-5 baselines of comparable size and the much larger ResNet-18 and VGG-15 models. Single-readout CPCNs
+outperform all VGG-5 baselines on CIFAR-10/100 and ImageNet32. The dual readout thus adds 2.12, 1.90, and
+1.88 points. We attribute this gain to the architecture rather than to the learning rule: reading x
+L−1 
+gives the
+cost a direct path to it, as a skip connection would, whereas with a single readout the error reaching x
+L−1 
+must
+first cross g
+L−1,L
+.
+Convergence. Figure 4(right) shows when each test image becomes, and stays, correctly classified. The
+single readout is accurate early: after one sweep, it already classifies 64% of CIFAR-10 and 31% of CIFAR-100
+images correctly, against 5% and 20% for the dual readout, which catches up after about three sweeps and keeps
+improving until sweeps 5 to 10. ImageNet32 converges more slowly under both readouts, with 28% (single) and
+34% (dual) of images correct at sweep 5, and levels off around sweep 20: harder datasets need more sweeps, that
+is, more effective depth.
+8
+
+5.2 Sudoku
+We now test whether the relaxation of a CPCN can carry out multi-step reasoning, comparing a standard CPCN
+with the recursive CPCN of Section 3.1. We use Sudoku-hard (Palm et al., 2018), with 180k training, 18k
+validation and 18k test puzzles, each with 17 to 34 given cells. We grade each test board by its chain depth: the
+number of rounds a reference solver needs to complete it, where each round fills every cell forced by a naked
+single (only one digit fits the cell) or a hidden single (the cell is the only place for a digit in its row, column or
+box), and reveals one true digit if no cell is forced. The chain depth thus approximates the length of the longest
+chain of dependent deductions.
+Setup. The loop is an MLP-Mixer block (Tolstikhin et al., 2021) with L = 4 value nodes, one per layer of
+its token-mixing MLP, which exchanges information across the 81 cells, and of its channel-mixing MLP, which
+updates each cell. The standard model has width 512 (1.1M parameters) and runs for 1500 sweeps; the recursive
+model has width 120 (105k parameters) and runs for 32 stages at test time. A board is solved only if all 81
+cells are correct. In the single-view evaluation, each board is solved once, from a zero state. In the multi-view
+evaluation, we relabel its digits with 1024 fixed permutations, solve each view independently, map the predictions
+back, and keep the one with the lowest self-cost, i.e., the cross-entropy between the output x
+O 
+and its own most
+likely digits. This selection uses neither labels nor the rules of Sudoku. Full details are in Appendix C.
+Results. Despite being ten times smaller, the recursive model is more accurate at every chain depth (Fig. 5(a,
+e)): it solves 85.7% of the boards against 68.2% with one view, and 99.3% against 97.2% with 1024 views. The
+gap grows with depth: on boards of depth ≥ 15, it is 45% against 18% with one view, and 95% against 87%
+with 1024 views. Multiple views help both models most on deep boards, and the self-cost is a reliable selector,
+within 0.2 points of an oracle that picks any correct view. The two models use test-time compute differently.
+The standard model is still improving on hard boards after 500 sweeps (b), and the sweep at which a board is
+solved grows with its chain depth (ρ = 0.85, d), as if the relaxation carried out the deductions one after the
+other. The recursive model solves 80% of the boards at its first stage, and improves on hard ones up to about 16
+stages; (f). Its solve stage depends only weakly on depth (ρ = 0.32, h): only the most complex boards benefit
+from this, and by a margin of about 10%.
+6 Language Modeling
+Transformer models are the dominant architecture of modern natural language modeling, yet they remain almost
+absent from the predictive coding literature: existing results are limited to small feedforward models trained on
+small language-modeling datasets (Pinchetti et al., 2022; Salvatori et al., 2023). We take a step towards closing
+this gap, and train CPCNs whose loop is a single autoregressive transformer block (Vaswani et al., 2017) on
+TinyStories (Eldan and Li, 2023) and on WikiText-103 (Merity et al., 2017).
+Setup. The loop is one causal transformer block, self-attention followed by a two-layer MLP, with L = 3 value
+nodes: after the attention sub-layer, at the hidden layer of the MLP, and at its output, which feeds the linear
+readout and the attention of the next sweep. The same model is used on both datasets: text is tokenized with a
+BPE vocabulary of 8192 tokens trained on each dataset, and the model has width 384, 6 heads, a context of 128
+tokens, and 8.7M parameters. Every matrix of the loop has its spectral norm capped at 1; we also bound the
+gain of the LayerNorm inside the loop, and normalize queries and keys so that attention logits remain bounded.
+Both training sets have 48.1M tokens: a slice of TinyStories, and the corresponding prefix of the WikiText-103
+training split. As a baseline, we train the same recurrent model with the implicit gradient of its fixed point
+(DEQ). All models are trained for 20k steps with the same optimizer, over three seeds.
+Nudged phase. Relaxing the nudged energy F
+β 
+with the same sweeps as the free phase becomes slow on
+transformer blocks, so we reach the nudged equilibrium with a second-order method instead: starting from the
+free equilibrium, where the gradient of F
+β 
+reduces to that of the cost, we take a single Newton step on F
+β 
+, using
+the curvature of the energy at that point. The step is computed with T iterations of a momentum method
+(Polyak, 1964) that only needs Hessian–vector products (T = 150 on TinyStories, 400 on WikiText-103). The
+step size of this inner solver is adapted at every training step from a running estimate of the curvature of the
+energy. The parameters are then updated using centered nudging.
+9
+
+Figure 6 Use of the loop by CPC transformers trained with EP, on TinyStories (green) and WikiText-103 (red); mean
+± std over three runs. Left: spectral radius ρ(J) of the loop Jacobian at the free equilibrium during training. Right:
+fraction of validation tokens whose prediction has committed after t sweeps from the zero state, that is, whose loss stays
+within 0.01 nats of its converged value from sweep t onward.
+Table 2 Perplexity (↓) of the CPC transformer and of the same recurrent model trained with implicit-function-theorem
+gradients at its fixed point (DEQ), mean ± std over 3 seeds, 20k training steps. Tokens: size of the training set (for
+WikiText-103, a prefix of the training split of the same size as the TinyStories slice). TinyStories: validation perplexity;
+WikiText-103: test perplexity on the full official test split.
+Dataset Training tokens Parameters CPCN DEQ
+TinyStories 48.1M 8.71M 12.96 ± 0.64 13.33 ± 0.39
+WikiText-103 48.1M 8.71M 110.83 ± 0.53 112.59 ± 0.85
+Results. Our CPCN matches its DEQ counterpart on both datasets (Table 2): it reaches a validation perplexity
+of 12.96 ± 0.64 against 13.33 ± 0.39 on TinyStories, and a test perplexity of 110.83 ± 0.53 against 112.59 ± 0.85
+on WikiText-103, where it is slightly better on every seed. On both datasets, the spectral radius of the loop
+Jacobian peaks at about 0.7 early in training and then decreases, to 0.35 on TinyStories and 0.41 ± 0.07 on
+WikiText-103 (Figure 6). On WikiText-103 the median token commits to its final prediction after 6 to 11 sweeps,
+95% of them after 9 to 16; on TinyStories, the median token commits after 3 to 4 sweeps.
+7 Related Works
+While predictive coding is a model of cortical processing (Rao and Ballard, 1999; Friston, 2005), it can be seen
+as a learning algorithm that approximates backpropagation (Whittington and Bogacz, 2017; Millidge et al.,
+2022), or matches it exactly under suitable schedules (Salvatori et al., 2022b). Equilibrium propagation plays
+the same role for recurrent energy-based models (Scellier and Bengio, 2017): it contrasts a free and a nudged
+equilibrium, and as the nudge vanishes its updates equal those of recurrent BP (Scellier and Bengio, 2019),
+match BP through time (BPTT) step by step for static inputs (Ernoult et al., 2019), and compute an implicit
+gradient (Zucchet and Sacramento, 2022). Cycles in PC graphs (Salvatori et al., 2022a) have been used for other
+ends (Oliviers et al., 2026; Salvatori et al., 2023; Seely, 2025), but not for depth. In a CPCN, they make PC a
+recurrent energy-based model, so Theorem 2 transfers these results: EP on a CPCN approximates the implicit
+gradient of the equivalent DEQ, as PC on a feedforward network approximates BP.
+8 Conclusion
+We showed that a cyclic energy-based network can realize the equilibrium computation of an equilibrium model
+without differentiating through its relaxation dynamics. This yields a model that uses relaxation time as a
+computational resource on Sudoku, while remaining competitive on image classification tasks and language
+modeling. The practical interest of the construction lies in physical implementations: as depth is unrolled in
+time rather than in space, a fixed-size analog loop could in principle spend more time settling on harder inputs
+using a fixed-size array, while learning reduces to a local contrast between two measured steady states (Kendall
+et al., 2020; Yi et al., 2023).
+10
+
+References
+Shaojie Bai, J. Zico Kolter, and Vladlen Koltun. Deep equilibrium models. In Advances in Neural Information
+Processing Systems 32 (NeurIPS 2019). Curran Associates, Inc., 2019. (pages 2, 4)
+Ronen Eldan and Yuanzhi Li. Tinystories: How small can language models be and still speak coherent english?
+CoRR, abs/2305.07759, 2023. (pages 3, 7, 9, 18)
+Maxence Ernoult, Julie Grollier, Damien Querlioz, Yoshua Bengio, and Benjamin Scellier. Updates of equilibrium
+prop match gradients of backprop through time in an rnn with static input. Advances in neural information
+processing systems, 32, 2019. (page 10)
+Karl Friston. A theory of cortical responses. Philosophical Transactions of the Royal Society B: Biological
+Sciences, 360(1456), 2005. (pages 2, 10)
+Myoung Hoon Ha, Hyunjun Kim, Yoondo Sung, Youngha Jo, Min Kang, and Sang Wan Lee. Stable and
+scalable deep predictive coding networks with meta-prediction errors. In International Conference on Learning
+Representations, volume 2026, pages 29268–29304, 2026. (page 2)
+Francesco Innocenti, El Mehdi Achour, and Christopher L Buckley. $mupc: Scaling predictive coding to 100+
+layer networks. Advances in Neural Information Processing Systems, 38:87414–87455, 2026. (page 2)
+Alexia Jolicoeur-Martineau. Less is more: Recursive reasoning with tiny networks. arXiv preprint
+arXiv:2510.04871, 2025. (pages 2, 5, 16)
+Jack Kendall, Ross Pantone, Kalpana Manickavasagam, Yoshua Bengio, and Benjamin Scellier. Training
+end-to-end analog neural networks with equilibrium propagation. arXiv preprint arXiv:2006.01981, 2020.
+(page 10)
+Tugdual Kerjan, Rasmus Høier, and Benjamin Scellier. Training a predictive coding network on imagenet using
+equilibrium propagation. arXiv preprint arXiv:2606.03584, 2026. (pages 2, 4, 8)
+Axel Laborieux, Maxence Ernoult, Benjamin Scellier, Yoshua Bengio, Julie Grollier, and Damien Querlioz.
+Scaling equilibrium propagation to deep convnets by drastically reducing its gradient estimator bias. Frontiers
+in neuroscience, 15:633674, 2021. (page 4)
+Stephen Merity, Caiming Xiong, James Bradbury, and Richard Socher. Pointer sentinel mixture models. In
+ICLR (Poster). OpenReview.net, 2017. (pages 3, 7, 9, 18)
+Beren Millidge, Alexander Tschantz, and Christopher L Buckley. Predictive coding approximates backprop along
+arbitrary computation graphs. arXiv:2006.04182, 2020. (page 6)
+Beren Millidge, Alexander Tschantz, and Christopher L Buckley. Predictive coding approximates backprop along
+arbitrary computation graphs. Neural Computation, 34(6):1329–1368, 2022. (page 10)
+Gaspard Oliviers, Mufeng Tang, and Rafal Bogacz. Bidirectional predictive coding. In International Conference
+on Learning Representations, volume 2026, pages 59585–59619, 2026. (page 10)
+Rasmus Palm, Ulrich Paquet, and Ole Winther. Recurrent relational networks. Advances in neural information
+processing systems, 31, 2018. (pages 7, 9, 15)
+Luca Pinchetti, Tommaso Salvatori, Yordan Yordanov, Beren Millidge, Yuhang Song, and Thomas Lukasiewicz.
+Predictive coding beyond gaussian distributions. arXiv preprint arXiv:2211.03481, 2022. (page 9)
+Luca Pinchetti, Chang Qi, Oleh Lokshyn, Cornelius Emde, Amine M’Charrak, Mufeng Tang, Simon Frieder,
+Bayar Menzat, Gaspard Oliviers, Rafal Bogacz, et al. Benchmarking predictive coding networks–made simple.
+In International Conference on Learning Representations, volume 2025, pages 35701–35734, 2025. (pages 2, 8,
+15)
+B.T. Polyak. Some methods of speeding up the convergence of iteration methods. USSR Computational
+Mathematics and Mathematical Physics, pages 1–17, 1964. (page 9)
+11
+
+Chang Qi, Matteo Forasassi, Thomas Lukasiewicz, and Tommaso Salvatori. Towards the training of deeper
+predictive coding neural networks. arXiv preprint arXiv:2506.23800, 2025. (pages 2, 8)
+Rajesh P. N. Rao and Dana H. Ballard. Predictive coding in the visual cortex: A functional interpretation of
+some extra-classical receptive-field effects. Nature Neuroscience, 2(1):79–87, 1999. (pages 2, 10)
+Tommaso Salvatori, Luca Pinchetti, Beren Millidge, Yuhang Song, Tianyi Bao, Rafal Bogacz, and Thomas
+Lukasiewicz. Learning on arbitrary graph topologies via predictive coding. arXiv:2201.13180, 2022a. (pages 2,
+3, 10)
+Tommaso Salvatori, Yuhang Song, Zhenghua Xu, Thomas Lukasiewicz, and Rafal Bogacz. Reverse differentiation
+via predictive coding. In Proceedings of the 36th AAAI Conference on Artificial Intelligence. AAAI Press,
+2022b. (page 10)
+Tommaso Salvatori, Luca Pinchetti, Amine M’Charrak, Beren Millidge, and Thomas Lukasiewicz. Predictive
+coding beyond correlations. arXiv preprint arXiv:2306.15479, 2023. (pages 9, 10)
+Benjamin Scellier and Yoshua Bengio. Equilibrium propagation: Bridging the gap between energy-based models
+and backpropagation. Frontiers in Computational Neuroscience, 11:24, 2017. (pages 4, 7, 10)
+Benjamin Scellier and Yoshua Bengio. Equivalence of equilibrium propagation and recurrent backpropagation.
+Neural computation, 31(2):312–329, 2019. (page 10)
+Benjamin Scellier, Siddhartha Mishra, Yoshua Bengio, and Yann Ollivier. Agnostic physics-driven deep learning.
+arXiv preprint arXiv:2205.15021, 2022. (page 4)
+Jeffrey Seely. Sheaf cohomology of linear predictive coding networks. arXiv preprint arXiv:2511.11092, 2025.
+(page 10)
+Jeffrey Seely and Julian Gould. Augmented lagrangian predictive coding. arXiv preprint arXiv:2605.31022, 2026.
+(page 2)
+Ilya O Tolstikhin, Neil Houlsby, Alexander Kolesnikov, Lucas Beyer, Xiaohua Zhai, Thomas Unterthiner, Jessica
+Yung, Andreas Steiner, Daniel Keysers, Jakob Uszkoreit, et al. Mlp-mixer: An all-mlp architecture for vision.
+Advances in neural information processing systems, 34:24261–24272, 2021. (page 9)
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Lukasz Kaiser,
+and Illia Polosukhin. Attention is all you need. In NIPS, pages 5998–6008, 2017. (page 9)
+Guan Wang, Jin Li, Yuhao Sun, Xing Chen, Changling Liu, Yue Wu, Meng Lu, Sen Song, and Yasin Abbasi
+Yadkori. Hierarchical reasoning model, 2025. URL https://arxiv.org/abs/2506.21734. (pages 2, 5)
+James C. R. Whittington and Rafal Bogacz. An approximation of the error backpropagation algorithm in a
+predictive coding network with local Hebbian synaptic plasticity. Neural Computation, 29(5), 2017. (pages 2,
+6, 10)
+Su-in Yi, Jack D Kendall, R Stanley Williams, and Suhas Kumar. Activity-difference training of deep neural
+networks using memristor crossbars. Nature Electronics, 6(1):45–51, 2023. (page 10)
+Nicolas Zucchet and Joao Sacramento. Beyond backpropagation: bilevel optimization through implicit dif-
+ferentiation and equilibrium propagation. Neural Computation, 34(12):2309–2346, 2022. (pages 2, 4, 7,
+10)
+12
+
+1 2 8 32 128
+Unrolled sweeps K
+0.0
+0.5
+1.0
+cos(EP, BPTT)
+ 
+a
+= 0.5
+= 1
+10 
+2 
+10 
+1 
+10
+0 
+10
+1
+Nudging strength
+0.0
+0.5
+1.0
+cos(EP, DEQ)
+b
+1 4 16 64
+Sweeps until correct
+0.0
+0.5
+1.0
+Fraction solved
+ 
+c
+10
+0 
+10
+1 
+10
+2
+Sweep t
+10 
+6
+10 
+4
+10 
+2
+10
+0
+Distance to
+ 
+s
+ 
+*
+d
+MNIST FashionMNIST Sudoku 4×4
+Figure 7 (a) Cosine similarity between the EP weight gradient and the gradient of a K-sweep BPTT unroll, on 128
+samples. (b) Same EP gradients against the exact implicit-function gradient of a DEQ. Fidelity decays for large β, where
+the nudge moves the equilibrium beyond the linear regime EP relies on. (c) The sweep after which the loop’s prediction
+is correct and never changes again. MNIST and FashionMNIST commit on the first sweep for almost every image (95th
+percentile: 2 sweeps); Sudoku boards need a median of 3 sweeps, and the hardest 5% take 11 or more. (d) The loop
+starts from the zero state and, after each sweep, we record the distance to the state it finally settles in, relative to the
+norm of that state (median over 1000 test samples). On MNIST and FashionMNIST, the model converges in about 10 to
+20 sweeps; Sudoku, less contractive, needs about 40 to 60.
+A Empirical validation of the theory
+Theorems 1 and 2 assume that the equilibria and fixed points are reached exactly, and that β → 0. As neither
+assumption holds in numerical simulations, we now check empirically whether the predicted behavior is observed
+in practice. First, we check whether the EP update is a faithful estimate of both the BPTT and the IFT
+gradients; then, we show that some test examples need more sweeps than others to converge to the correct
+solution, hence proving that the circular model exhibits effective depth; finally, we check whether the relaxation
+reaches a unique equilibrium. As datasets, we consider MNIST, FashionMNIST, and 4 × 4 Sudokus.
+Gradient results. We initialize a CPCN with a single embedding layer and two hidden value nodes (L = 2)
+of width 128, and, from the same weights, we compute the gradients given by BPTT, by EP with centered
+nudging, and by the IFT. The results, reported in Figure 7(a,b), show that (i) BPTT matches the EP gradient
+only once it unrolls enough sweeps to reach the fixed point, and (ii) EP closely approximates the IFT gradient,
+with smaller values of β giving better approximations.
+Effective depth. Since the free equilibrium is unique (Theorem 1), any procedure that drives the prediction
+errors to zero reaches the same state. To study the effective depth, we train a CPCN, and evaluate it as if it
+were a DEQ: via multiple sweeps through the loop, where a sweep is a single application of f
+θ 
+(·, u). We measure
+depth in sweeps rather than in gradient-flow steps because a sweep has a direct architectural meaning: it sets
+every value node to its prediction once around the loop, x
+i 
+← 
+ˆ
+x
+i
+, and hence applies each of the L maps exactly
+once, whereas the number of gradient-flow steps depends on the integration step size. Since this update is local
+and reaches the same unique equilibrium as the gradient flow, the sweep count is a fair proxy for effective depth.
+Given a test data point that is correctly predicted by the trained CPCN, its effective depth is K × L, where L is
+the number of vertices in the loop and K the number of sweeps needed to converge to the correct solution. In
+Figure 7(c), we observe that on MNIST and FashionMNIST the median input commits after one sweep, but
+harder-to-classify inputs need more than 4 sweeps. On Sudoku, the median board needs 3 sweeps, and the
+hardest 5% need 11 or more.
+Convergence to an equilibrium. As all of the trained models in the figure have spectral norm ∥J
+f 
+∥
+2 
+< 1,
+and converge to a unique state. (Figure 7(d)): the relative distance to the fixed point decays on every task until
+convergence. The vision models settle at ∥J
+f 
+∥
+2 
+≈ 0.5 and reach 10
+−4 
+in about 10 sweeps, while Sudoku trains to
+∥J
+f 
+∥
+2 
+= 0.85 and needs about 40 sweeps to reach convergence.
+13
+
+CIFAR-10/100 ImageNet32 output size
+encoder conv 1 3 × 3, 64, stride 1 5 × 5, 128, stride 1 32 × 32
+encoder conv 2 3 × 3, 128, stride 2 5 × 5, 256, stride 2 16 × 16
+encoder conv 3 3 × 3, 256, stride 2 3 × 3, 512, stride 2 8 × 8
+loop convs W
+1
+, W
+2 
+3 × 3, 256 → 256 3 × 3, 512 → 512 8 × 8
+Table 3 Convolutions of the circular model. Padding preserves the spatial size apart from the stride.
+A.1 Theory as a guide, not a constraint
+Requiring every map in the loop to be a contraction is a strong condition: It guarantees that the free phase
+always converges to a single equilibrium, from any starting point. Training, however, only needs something
+weaker: that the free phase reaches a zero-energy state, and that this state is not degenerate. Whenever that
+happens, our results still apply locally. The state is the fixed point of the equivalent DEQ, small perturbations
+relax back to it, and EP estimates the implicit gradient there. Since strict contractivity limits what the model
+can express, we relax it in our larger experiments. Instead, we check directly that these local conditions hold,
+by measuring the residual at the end of the free phase, the spectral radius of the loop at equilibrium, and the
+agreement between EP and implicit gradients. The price is that the equilibrium may no longer be unique, so the
+state the model reaches depends on where relaxation starts, which we always fix at zero. Interestingly, energy
+relaxation stays stable even in cases where simply iterating the DEQ would oscillate.
+We use this view to design our experiments. The theory tells us what must be preserved: the free phase should
+reach a zero-energy state, that state should be stable, and the nudge should stay small enough for EP to track
+the implicit gradient. It also tells us what is free: only the final equilibrium matters, not how it is reached.
+Within these constraints, we choose whatever gives the best performance. We bound the gain of the loop rather
+than forcing it to contract. We reach equilibrium with faster solvers rather than plain relaxation. And we shape
+the nudged phase so that the learning signal reaches the loop more easily.
+B Image classification: experimental details
+Data. CIFAR-10 and CIFAR-100 have 50,000 training and 10,000 test images. For ImageNet32 we use the
+32 × 32 version of ILSVRC-2012, with 1,281,167 training images, and its 50,000 validation images as the test set.
+Images are normalised per channel with training-set statistics. The only augmentations are a random 32 × 32
+crop after reflection-padding by 4 pixels and a horizontal flip with probability 1/2.
+Architecture. The encoder e has three convolutions (Table 3). The first two are each followed by a ReLU
+and an affine group norm with 8 groups. The third is linear and gives the embedded input e(u) ∈ R
+8×8×w 
+of the
+loop. Each layer of the encoder has its own value node that keeps information processing local. The loop has
+two value nodes x
+1
+, x
+2 
+∈ R
+8×8×w 
+and two 3 × 3 convolutions:
+ˆ
+x
+1 
+= σ
+(
+W
+1 
+∗ x
+2 
++ b
+1
+)
+, 
+ˆ
+x
+2 
+= GN
+(
+σ(W
+2 
+∗ x
+1 
++ b
+2 
++ e(u))
+)
+, (10)
+with energy E = 
+1
+2 
+∥x
+1 
+− 
+ˆ
+x
+1
+∥
+2 
++ 
+1
+2 
+∥x
+2 
+− 
+ˆ
+x
+2
+∥
+2
+. Here GN is a group norm with 8 groups and no affine parameters,
+whose variance is floored for CIFAR-100 and ImageNet32, and σ(v) = SiLU(τ v)/τ . A sweep sets x
+1 
+← 
+ˆ
+x
+1 
+and
+then x
+2 
+← 
+ˆ
+x
+2
+, starting from zero. The decoder d applies an affine group norm, global average pooling and a
+linear layer. Its input is x
+2 
+for the single readout and 
+1
+2 
+(x
+1 
++ x
+2
+) for the dual readout; because the decoder
+normalises its input first, this is the same as using the sum. After every optimiser step, the operator norm of
+each loop convolution on 8 × 8 maps is projected below a cap, using 10 power iterations. Encoder weights use
+He initialisation, and loop weights are drawn from N (0, 0.1
+2
+). For ImageNet32, the 7.24M parameters split into
+2.01M in the encoder, 4.72M in the loop and 0.51M in the decoder.
+Learning rule. The free phase runs Anderson acceleration (memory 9) on x
+2
+, followed by one sweep. Each
+training step then runs a single nudged phase with β of random sign, warm-started from the free state. This phase
+is a coupled iteration of sweeps on the state and its prediction errors, in which the gradient of the cross-entropy
+14
+
+CIFAR-10 CIFAR-100 ImageNet32
+Width w 256 256 512
+Parameters 1.55M 1.58M 7.24M
+Batch size / epochs 64 / 180 64 / 180 128 / 50
+Peak learning rate 3.06 · 10
+−4 
+7.24 · 10
+−4 
+3.11 · 10
+−4
+Weight decay (L2) 6.74 · 10
+−5 
+1.64 · 10
+−4 
+2.6 · 10
+−5
+Cosine cycles 1 2 1
+|β| 2.21 3.43 3.17
+Free (Anderson) / nudged steps, training 40 / 20 40 / 20 25 / 10
+τ 1.632 1.340 1.627
+Spectral cap 5.76 5.02 4.98
+GN variance floor – 0.130 0.092
+Variance hinge (weight, target) 2.89, 0.137 0.44, 0.130 0.035, 0.092
+Seeds 4 4 4 per readout
+Table 4 Hyper-parameters of the circular model.
+enters at the readout node, or at both nodes for the dual readout. Since 
+∂E
+∂θ 
+vanishes at the free equilibrium, the
+gradient estimate for the loop weights is G
+EP
+(β) = 
+1
+β
+∂E
+∂θ 
+(θ, x
+β 
+), computed locally from the nudged prediction
+errors. As for Sudoku, a hinge penalty keeps the variance before the loop’s group norm above a target.
+Optimisation and evaluation. We use Adam with gradient clipping at norm 1, L2 weight decay, a linear
+warm-up of 200 steps and cosine decay to zero. CIFAR-100 uses two cosine cycles of 90 epochs each. Table 4
+gives all hyper-parameters. At test time, the state is relaxed from zero, with 40 Anderson steps for CIFAR or 40
+sweeps for ImageNet32. No validation split is held out: we report the best test accuracy over epochs, averaged
+over seeds. Matrix products use TF32. Each run uses one H100 GPU, shared with at most one other job.
+Effective depth. For Fig. 4 (right), we relax each test image from zero for 60 plain sweeps, without Anderson
+acceleration, and read the prediction after every sweep. The switch sweep of an image is the first sweep from
+which its prediction stays correct up to sweep 60. The curves show the fraction of test images whose switch
+sweep is at most t. After t sweeps, the input has passed through 3 + 2t layers.
+VGG5 baseline. Our VGG5 baseline follows Pinchetti et al. (2025). It has four blocks of 3 × 3 convolution,
+2 × 2 max-pooling and ReLU with 64, 128, 256 and 256 channels, followed by a linear layer, without normalisation.
+It has 963k parameters for CIFAR-10 and 987k for CIFAR-100. All layers are trained by EP with a random-sign
+nudge (β = 0.02) on a squared-error cost. Training uses SGD with momentum 0.9, learning rate 0.08, weight
+decay 3 · 10
+−4
+, cosine decay, batch size 64, 100 epochs and the same augmentation. We report the best test
+accuracy over training, averaged over three seeds.
+C Sudoku: experimental details
+Data. We use the Sudoku-hard split of Palm et al. (2018): 180,000 training, 18,000 validation and 18,000
+test puzzles, with the number of givens uniform between 17 and 34 (1,000 test puzzles for each value). During
+training, every sample is transformed by its own random symmetry of the puzzle: a permutation of the three
+row bands and of the rows inside each band, the same for column stacks and columns, a transposition with
+probability 1/2, and a random relabelling of the nine digits. An epoch is a random subset of 7,936 training
+puzzles. Checkpoints are selected on the first 2,000 validation puzzles. The test set is used only for the final
+evaluation.
+Chain depth. The reference solver never sees the network. At each round, it finds every blank cell that is
+forced either by a naked single (only one digit is compatible with the cell’s row, column and box) or by a hidden
+single (the cell is the only place left for some digit in a row, column or box), and fills all of them at once. If no
+cell is forced, it writes the true digit into a cell with the fewest candidates, and counts this as a round. The
+15
+
+chain depth of a board is the number of rounds needed to complete it. The two rules alone complete 88.5% of
+the test boards, and the median depth is 7. Every test board has depth at least 3. The five groups of Fig. 5
+contain 2,431 (3–4), 4,871 (5–6), 4,406 (7–9), 3,829 (10–14) and 2,463 (≥ 15) boards.
+Circular block. The input of a cell is a one-hot code of its content (blank or one of nine digits) concatenated
+with one-hot codes of its row, column and box, 37 features in total, which we stack into u ∈ R
+81×37
+. A linear
+layer maps them to e(u) = uW
+e 
++ b
+e 
+∈ R
+81×w
+. The loop has four value nodes, x
+1 
+∈ R
+w×162
+, x
+2 
+∈ R
+81×w
+,
+x
+3 
+∈ R
+81×2w 
+and x
+4 
+∈ R
+81×w
+, with predictions
+ˆ
+x
+1 
+= σ
+(
+LN(x
+4
+)
+⊤
+W
+1 
++ b
+1
+)
+, 
+ˆ
+x
+2 
+= 
+(
+x
+1
+W
+2 
++ b
+2
+)
+⊤
+,
+ˆ
+x
+3 
+= σ
+(
+LN(x
+2
+)W
+3 
++ b
+3
+)
+, 
+ˆ
+x
+4 
+= x
+3
+W
+4 
++ b
+4 
++ e(u), 
+(11)
+and energy E = 
+1
+2
+∑
+4
+i=1 
+∥
+x
+i 
+− 
+ˆ
+x
+i
+∥
+2
+. The first pair mixes across cells, and the second mixes across channels
+within each cell. LN is a layer norm over channels without affine parameters (variance floor 2.06 · 10
+−3
+),
+σ(v) = GELU(τ v)/τ with τ = 2.358, and there is no skip connection. A sweep updates x
+1
+, x
+2
+, x
+3
+, x
+4 
+in this
+order, setting each node to its prediction, starting from zero. The decoder d applies an affine layer norm and a
+linear map R
+w 
+→ R
+9 
+to every cell of x
+4
+. The output cost C is the cross-entropy averaged over the 81 cells. The
+mixing weights are initialised from N 
+(
+0, (0.25/
+√
+fan
+in
+)
+2
+) 
+and the biases at zero. After every optimiser step, the
+spectral norms of W
+1
+, . . . , W
+4 
+are projected below a cap, using 8 power iterations.
+Learning rule. All weights of the loop, including the embedding e, are trained with EP; nothing is backpropa-
+gated. From the free equilibrium x
+∗
+, two nudged phases minimise E ± βC. The gradient estimate is the centred
+difference G
+c
+EP
+(β) = 
+1
+2β
+[ 
+∂E
+∂θ 
+(θ, x
+β 
+) − 
+∂E
+∂θ 
+(θ, x
+−β 
+)
+] 
+of Eq. (4). The embedding e receives its gradient through e(u),
+which enters E only through 
+ˆ
+x
+4
+. The decoder, a single normalised linear layer, is trained by the gradient of C at
+the free equilibrium. A hinge penalty keeps the variance of the predictions above a fixed target. All runs use
+Adam (moment decay rates 0.9 and 0.999) with gradient clipping at norm 1 and L2 weight decay. The Adam
+updates of the token- and channel-mixing weights are scaled by 0.918 and 0.435. Table 5 lists the remaining
+settings.
+Standard model. During training, the free phase runs 150 steps of Anderson acceleration (memory 13) on x
+4
+,
+followed by one sweep. The nudged phases start from the free state and iterate the state and its prediction errors
+jointly for 5 steps, with Anderson acceleration (memory 2). Samples whose free phase has not converged (relative
+residual ≥ 10
+−3
+) are left out of the update. The spectral cap is adapted once per epoch, within [0.30, 0.70], by a
+proportional controller that keeps the spectral radius of the loop’s Jacobian J
+f 
+near 1.25. The radius is measured
+with 80 sweeps on 256 validation puzzles. At test time, we run sweeps from zero with the readout node damped,
+x
+4 
+← 
+1
+2 
+x
+4 
++ 
+1
+2 
+ˆ
+x
+4
+, which removes a period-two oscillation of the undamped iteration. The prediction is read after
+every sweep. Checkpoints are selected at 300 sweeps; Fig. 5 continues the same iteration to 1500 sweeps.
+Recursive model. Stage s uses the input e(u) + LN
+(
+a
+(s−1)
+)
+W
+a
+, where a
+(s) 
+is the free equilibrium of x
+4 
+at
+stage s and a
+(0) 
+= 0. The feedback matrix W
+a 
+∈ R
+w×w 
+is initialised at zero and holds 14,400 of the 104,736
+parameters. Each stage is warm-started from the whole free state of the previous one. The free phase is Anderson
+acceleration (memory 13) for 600 steps at the first stage and 80 at later ones, in training and at test time alike.
+The nudged phases use 500 heavy-ball steps (step size 0.0208, momentum 0.992). Each batch is unrolled for
+S ∼ U{4, . . . , 16} stages. Every stage computes its own EP update and takes its own optimiser step, and a is a
+constant in every update. From the fifth stage on, the nudged phases run on 64 of the 128 samples. A quarter of
+these slots go to samples already solved at the previous stage and the rest to unsolved ones; this uses the labels
+and is done only in training. We keep an exponential moving average of the weights (decay 0.999), which is the
+model we evaluate. At test time, we run 32 stages and read the prediction after each.
+Relation to TRMs. A TRM (Jolicoeur-Martineau, 2025) keeps an answer a and a latent h. Each cycle
+updates h several times with a small network and then a once. The loss is backpropagated through the last
+cycle, and (a, h) are detached between supervision steps. In our model, the relaxation of the loop replaces the
+latent updates, the readout node at equilibrium is the answer, and W
+a 
+is the only path that carries the answer
+to the next stage. We keep from TRMs:
+16
+
+Standard Recursive
+Width w (token / channel hidden) 512 (162 / 1024) 120 (162 / 240)
+Parameters 1,101,696 104,736
+Batch size 256 128
+Epochs (7,936 puzzles each) 250 90
+Optimiser steps 7,750 ≈55,800 (one per stage)
+Peak learning rate, warm-up 5.2 · 10
+−4
+, 186 steps 3 · 10
+−4
+, 100 steps
+Schedule cosine to 0 in 60 epochs, then 6 · 10
+−5 
+cosine to 10
+−6
+Weight decay (L2) 1.21 · 10
+−4 
+1.21 · 10
+−4
+β 0.166 0.02
+Free phase (training) Anderson, 150 steps Anderson, 600 / 80 steps
+Nudged phase coupled Anderson, 5 steps heavy-ball, 500 steps
+Spectral cap adaptive, [0.30, 0.70] 0.7
+Variance hinge (weight, target) 2.92, 0.099 2.92, 0.144
+Weight average – EMA 0.999
+Matrix products TF32 FP32
+Checkpoint selection 300 sweeps 16 stages
+Seeds (selected epoch) 301, 302, 303 (106, 118, 157) 275, 293, 294 (82, 86, 86)
+Training time, one H100 GPU 0.95 h 7.3 h
+Table 5 Sudoku hyper-parameters.
+• deep supervision with a detached carry and an optimiser step after every supervision step;
+• a moving average of the weights;
+• symmetry augmentation;
+• an attention-free mixer.
+We drop three of its ingredients:
+• backpropagation, since every stage is a local EP contrast;
+• the cycles without gradient: supervising only the last stage made the chain collapse after five stages;
+• the learned halting, since the number of stages is random in training and fixed at test time.
+Evaluation. A board is correct if all 81 predicted digits match the solution. For the multi-view results, we
+fix 1024 digit permutations, the identity and the others distinct random ones, and use the same permutations
+for every board and both models. Each view is solved independently, and its prediction is mapped back to
+the original digits. We select the view with the lowest self-cost C
+self 
+= − 
+1
+81
+∑
+p 
+max
+c 
+log softmax(x
+O,p
+)
+c
+, where
+x
+O,p 
+= d(x
+4
+)
+p 
+∈ R
+9 
+are the output logits of cell p. This is the output cost of the model’s own answer, i.e. the
+cost that the nudge would minimise if the prediction were the target. Ties go to the first view, and the selection
+is repeated at every sweep or stage. Single-view numbers use all 18,000 test boards. The 1024-view numbers and
+panels (c, g) use a stratified subset of 5,000 test boards, proportional to the five groups and drawn with a fixed
+seed. The solve iteration of a board is the first sweep (or stage) from which it stays correct until the last one.
+Unsolved boards are excluded. ρ is the Spearman correlation between solve iteration and chain depth, computed
+for each seed and averaged over seeds.
+Inference cost. Counting the multiply-adds of one sweep from the layer shapes gives about 98M per board
+for the standard loop and 7.8M for the recursive one. Per view, the standard model at 500 sweeps uses about
+49G multiply-adds. The recursive model at 32 stages runs 600 + 31 × 80 free-phase steps and uses about 24G.
+Both counts ignore the small overhead of Anderson acceleration.
+17
+
+D Language modeling: experimental details
+Data. TinyStories. We use TinyStoriesV2-GPT4 (Eldan and Li, 2023). A byte-level BPE with a vocabulary
+of 8192 tokens is trained once on a 100 MB sample of the training split. The training set is the first 200 MB
+of the training split, i.e. 48.1M tokens. WikiText-103. We use the raw version of WikiText-103 (Merity et al.,
+2017), in which every article is followed by an end-of-text token. A byte-level BPE with a vocabulary of 8192
+tokens is trained on a 200 MB sample of the training split, which then contains 134.7M tokens. To match the
+size of the TinyStories training set, we train on its first 48.1M tokens, i.e. on the first 36% of the articles; the
+official validation and test splits are kept whole. In both datasets, at every step we draw 32 windows of 129
+tokens at random offsets of the training token stream, which give 32 sequences of 128 inputs and next-token
+targets. Validation perplexity is measured on a fixed set of 50 × 16 windows of 128 tokens (102,400 tokens) of
+the validation split, drawn once with a fixed seed and shared by all runs. For WikiText-103, test perplexity is
+measured on the entire official test split (0.32M tokens), cut into 2515 non-overlapping windows of 128 tokens,
+each relaxed independently from the zero state. Perplexity is the exponential of the cross-entropy averaged over
+all target tokens. Since the vocabulary is a subword one, the WikiText-103 perplexities are per token and are
+not comparable with the word-level values usually reported on this benchmark.
+Architecture. Both datasets use the same loop: a single causal transformer block with L = 3 value nodes
+x
+1
+, x
+3 
+∈ R
+T ×w 
+and x
+2 
+∈ R
+T ×4w
+, and energy E = 
+1
+2
+∑
+3
+i=1
+∥x
+i 
+− ˆx
+i
+∥
+2
+. A sweep sets x
+1 
+← ˆx
+1
+, x
+2 
+← ˆx
+2
+, and then
+x
+3 
+← ˆx
+3
+, starting from zero, and the decoder d reads x
+3
+. The input e(u) is the sum of a token and a position
+embedding, normalised per token and rescaled to 0.5. The predictions are
+ˆx
+1 
+= Attn
+(
+LN(x
+3
+), e(u)
+) 
+W
+o 
++ e(u) W
+s
+, ˆx
+2 
+= LN(x
+1
+) W
+1 
++ b
+1
+, ˆx
+3 
+= GELU(x
+2
+) W
+2 
++ b
+2
+, (12)
+where LN is a layer norm without affine parameters whose variance is floored at 0.1, so that its gain is at most
+1/
+√
+0.1. The queries, keys and values of the causal multi-head attention are read from LN(x
+3
+), to which a linear
+map of e(u) is added. Queries and keys are softly normalised per head, q ← q/(∥q∥
+2 
++ d
+h
+)
+1/2
+, and the logits
+are 4 q
+⊤
+k, so that they lie in [−4, 4]. The skip term e(u) W
+s 
+gives every position direct access to its own token;
+since it does not depend on the state, it does not change the Jacobian of the loop. The width is w = 384 with 6
+heads, the context is 128 tokens, and there is no residual connection. After every optimiser step, the spectral
+norms of W
+q 
+, W
+k
+, W
+v 
+, W
+o
+, W
+1
+, W
+2 
+are projected below 1, using 10 power iterations. Weights are initialised from
+N (0, 1/fan-in) and biases at zero. The decoder is an affine layer norm followed by a linear map to the vocabulary,
+and the input and output embeddings are not tied.
+Learning rule. All weights of the loop and the input embeddings are trained with EP; the embeddings receive
+their gradient through e(u), which enters E only through 
+ˆx
+1
+. The free phase runs Anderson acceleration (memory
+6) from zero for 20 iterations. The nudged phase starts from the free equilibrium x
+∗ 
+and takes the Newton
+step on F
+β 
+= E + βC described in Section 6, using the curvature of E at x
+∗
+. The step is computed with
+150 (TinyStories) or 400 (WikiText-103) iterations of the heavy-ball method, which only uses Hessian–vector
+products. Its step size and momentum are set by a lower bound on the curvature, 0.1, and an upper bound,
+estimated at every training step from ten Hessian–vector products, as the maximum over the batch with a
+margin of 1.3. On WikiText-103, 150 iterations are not enough: after a few thousand steps the upper bound
+on the curvature grows, the step is no longer computed to convergence, and training stalls; with 400 iterations
+the curvature stays bounded and the step converges throughout training. The gradient estimate is the centred
+difference G
+c
+EP
+(β) of Eq. (4) with β = 0.1, and the cost C is the cross-entropy averaged over the target tokens
+of the batch. Samples whose nudged response exceeds ten times the batch median are left out of the update.
+A hinge penalty on the spectral radius of the loop Jacobian at the free equilibrium keeps it below 0.95. The
+decoder is trained by the gradient of C at the free equilibrium (Section 6).
+DEQ baseline. The DEQ has the same predictions, initialisation, data and optimiser as the CPCN, and is
+trained with the implicit gradient of its fixed point. The forward pass runs 30 plain sweeps from zero, and the
+backward pass solves the adjoint equation u = J
+⊤
+u + g at the fixed point with 25 plain iterations, followed by
+one vector–Jacobian product with respect to the parameters.
+Optimisation and evaluation. We use AdamW with decoupled weight decay 0.01 (not applied to embeddings,
+biases and layer-norm gains), gradient clipping at global norm 0.25, a linear warm-up of 1000 steps to a learning
+rate of 2.5 · 10
+−4
+, and cosine decay to zero at 20,000 steps. Table 6 lists all settings. At test time, the state is
+18
+
+relaxed from zero with Anderson acceleration, for 20 iterations for CPCNs and 30 for the DEQ, which suffices
+for convergence of every model. We report the final checkpoint, without selection, averaged over three seeds that
+set the initialisation and the order of the data. Each run uses one H100 GPU.
+Effective depth. For the right panel of Fig. 6, we relax each validation sequence from zero for 100 plain sweeps,
+without Anderson acceleration, and record the loss of every token after every sweep. Its converged loss is
+computed with 200 Anderson iterations. A token is committed after sweep t if its loss stays within 0.01 nats of
+the converged value from sweep t up to sweep 100. After t sweeps, the input has passed through t transformer
+blocks. For the left panel, the spectral radius of the Jacobian of one sweep with respect to x
+3 
+is estimated at the
+free equilibrium by 60 power iterations, and averaged over 200 validation sequences, at initialisation and every
+1000 training steps.
+TinyStories WikiText-103
+Width w / heads / MLP hidden 384 / 6 / 1536 384 / 6 / 1536
+Context, vocabulary 128, 8192 128, 8192
+Parameters 8.71M 8.71M
+Training tokens 48.1M 48.1M (of 134.7M)
+Batch size / steps 32 / 20,000 32 / 20,000
+Peak learning rate, warm-up 2.5 · 10
+−4
+, 1000 steps 2.5 · 10
+−4
+, 1000 steps
+Weight decay (decoupled), gradient clip 0.01, 0.25 0.01, 0.25
+β 0.1 0.1
+Free phase (Anderson), training and test 20 20
+Nudged phase (heavy-ball iterations) 150 400
+Curvature lower bound 0.1 0.1
+Spectral cap 1 1
+Layer-norm variance floor 0.1 0.1
+Attention logit bound 4 4
+Spectral-radius hinge (weight, target) 1, 0.95 1, 0.95
+Matrix products FP32 FP32
+DEQ: forward / adjoint iterations 30 / 25 (plain) 30 / 25 (plain)
+Reported perplexity validation test
+Seeds 0, 1, 2 0, 1, 2
+Time per run, one H100 GPU (CPCN / DEQ) 1.8 h / 0.25 h 3.8 h / 0.25 h
+Table 6 Hyper-parameters of the language models.
+E Formal statements and proofs
+This appendix contains the precise versions of the two statements of the main body, together with their proofs.
+E.1 Setting
+The graph and its state. The vertex set is V = {I, 1, . . . , L, O}. The vertices 1, . . . , L form the loop and
+carry value nodes x
+i 
+∈ R
+d
+i 
+; the input vertex is clamped to the observation u and is therefore not a variable, and
+the output vertex carries x
+O 
+∈ R
+d
+O 
+. To lighten Eq. 6 we collect the edge maps of the loop into
+ϕ
+1 
+:=
+ g
+L,1
+, ϕ
+i 
+:=
+ g
+i−1,i 
+(2 ≤ i ≤ L − 1), ϕ
+L 
+:=
+ g
+L−1,L
+( 
+· , e(u)
+)
+, (13)
+so that ϕ
+i 
+: R
+d
+i−1 
+→ R
+d
+i 
+for every i, under the cyclic convention d
+0 
+:=
+ d
+L
+; the dependence of ϕ
+L 
+on θ and u is
+left implicit. We write
+x
+loop 
+= (x
+1
+, . . . , x
+L
+) ∈ R
+n
+, n =
+L
+∑
+i=1
+d
+i
+, x = (x
+loop
+, x
+O 
+) ∈ R
+n+d
+O 
+(14)
+for the state of the loop and for the vector of all free value nodes.
+19
+
+The energy. With the predictions of Eq. 6, the energy of Eq. 2 splits into a loop part and a single decoder
+term,
+E(θ, x) = 
+1
+2
+L
+∑
+i=1
+∥
+∥
+x
+i 
+− 
+ˆ
+x
+i
+∥
+∥
+2
+2
+︸ 
+︷︷ ︸
+=:
+ 
+E
+loop
+(θ,x
+loop
+)
++ 
+1
+2
+∥
+∥
+x
+O 
+− d(x
+L
+)
+∥
+∥
+2
+2
+, (15)
+the first group involving x
+O 
+through no term at all.
+1
+The two maps. Because all value nodes are updated at the same time, the object attached to the loop by the
+inference dynamics is the simultaneous prediction map
+S
+θ 
+(·, u) : R
+n 
+→ R
+n
+, S
+θ 
+(x
+loop
+, u) = 
+(
+ϕ
+1
+(x
+L
+), ϕ
+2
+(x
+1
+), . . . , ϕ
+L
+(x
+L−1
+)
+)
+, (16)
+which stacks every local prediction evaluated at the current state, whereas the deep equilibrium model of
+Section 2.2 iterates the composition around the loop,
+f
+θ 
+(·, u) : R
+d
+L 
+→ R
+d
+L 
+, f
+θ 
+(·, u) = ϕ
+L 
+◦ ϕ
+L−1 
+◦ · · · ◦ ϕ
+1
+. (17)
+The first acts on the joint state, the second on the main value node alone; Lemma 3 relates them. Since the i-th
+block of x
+loop 
+− S
+θ
+(x
+loop
+, u) is the prediction error ε
+i
+, the loop energy is exactly the squared residual of the
+simultaneous map,
+E
+loop
+(θ, x
+loop
+) = 
+1
+2
+∥
+∥
+r(x
+loop
+)
+∥
+∥
+2
+2
+, r(x
+loop
+) := x
+loop 
+− S
+θ 
+(x
+loop
+, u). (18)
+This identity is what the whole of Section E.2 rests on.
+Remark 1 (The parameter gradient carries the encoder) Throughout, ∇
+θ 
+E(θ, x) denotes the gra-
+dient of the map θ 7 → E(θ, x) at fixed state and fixed observation u. By Eq. 13 this includes the path through
+the injection e(u), which enters 
+ˆ
+x
+L 
+and hence ε
+L
+. Treating that injection as a precomputed constant would
+differentiate a different function, one in which the encoder parameters do not appear at all; Theorem 4 then
+applies to that other function and says nothing about e.
+Assumption Every map of Eq. 13 is continuously differentiable and q-Lipschitz with respect to the Euclidean
+norm, for a common modulus q < 1, the map ϕ
+L 
+being required to be so in its first argument at fixed u. The
+decoder d is continuously differentiable, and no contractivity is asked of it.
+Three lemmas precede the results. The first eliminates the vertices outside the loop, the second turns Assump-
+tion E.1 into a bound on the joint map, and the third identifies the fixed points of the two maps of Eqs. 16 and
+17.
+Lemma 1 (Elimination of the output vertex) A state x = (x
+loop
+, x
+O 
+) is a stationary point of E(θ, ·)
+in the free value nodes if and only if
+∇
+x
+loop 
+E
+loop
+(θ, x
+loop
+) = 0 and x
+O 
+= d(x
+L
+), (19)
+and at any such state E(θ, x) = E
+loop
+(θ, x
+loop
+).
+Proof. By Eq. 15, stationarity in x
+O 
+reads ε
+O 
+= x
+O 
+− d(x
+L
+) = 0. The output vertex has no children, so it enters
+no prediction, and the only place it touches the remaining stationarity conditions is the term −J
+d
+(x
+L
+)
+⊤
+ε
+O 
+of
+∂E/∂x
+L
+, which vanishes together with ε
+O 
+. The conditions on the loop variables reduce accordingly to those of
+E
+loop
+. The converse substitution is immediate, as is the value of the energy, the decoder term being zero. □
+1
+The input vertex has no parents, so its prediction is an empty sum and its error term is 
+1
+2 
+∥u∥
+2
+2
+, a constant independent of both
+the free state and the parameters. We discard it throughout, which affects no stationarity condition and no parameter gradient.
+20
+
+Lemma 2 (Contraction of the simultaneous map) Under Assumption E.1, the map S
+θ
+(·, u) is q-
+Lipschitz on R
+n
+, and ∥J
+S 
+(x
+loop
+)∥
+2 
+≤ q at every state.
+Proof. Let P be the coordinate permutation of R
+n 
+sending (x
+1
+, . . . , x
+L
+) to (x
+L
+, x
+1
+, . . . , x
+L−1
+), so that the i-th
+block of P x
+loop 
+is x
+i−1 
+and lies in R
+d
+i−1 
+, the domain of ϕ
+i
+. Letting ϕ act blockwise on that decomposition,
+ϕ(w) = (ϕ
+1
+(w
+1
+), . . . , ϕ
+L
+(w
+L
+)), a comparison with Eq. 16 gives the factorization
+S
+θ 
+(·, u) = ϕ ◦ P. (20)
+For any w, w
+′
+,
+∥
+∥
+ϕ(w) − ϕ(w
+′
+)
+∥
+∥
+2
+2 
+=
+L
+∑
+i=1
+∥
+∥
+ϕ
+i
+(w
+i
+) − ϕ
+i
+(w
+′
+i
+)
+∥
+∥
+2
+2 
+≤ q
+2
+L
+∑
+i=1
+∥w
+i 
+− w
+′
+i
+∥
+2
+2 
+= q
+2
+∥w − w
+′
+∥
+2
+2
+, (21)
+so ϕ is q-Lipschitz, and P is orthogonal; the first claim follows from Eq. 20. Differentiating that same factorization
+gives J
+S 
+= J
+ϕ
+P with J
+ϕ 
+= blockdiag(J
+ϕ
+1 
+, . . . , J
+ϕ
+L 
+), whence
+∥J
+S 
+∥
+2 
+≤ ∥J
+ϕ
+∥
+2 
+∥P ∥
+2 
+= max
+1≤i≤L 
+∥J
+ϕ
+i 
+∥
+2 
+≤ q, (22)
+the last bound holding pointwise because a differentiable q-Lipschitz map has Jacobian of operator norm at
+most q. □
+Lemma 3 (The two maps have the same fixed points) The assignment x
+loop 
+7
+ 
+→ x
+L 
+is a bijection
+from the fixed points of S
+θ 
+(·, u) onto those of f
+θ 
+(·, u), with inverse z 7 → 
+(
+ϕ
+1
+(z), ϕ
+2
+(ϕ
+1
+(z)), . . . , z
+)
+.
+Proof. If S
+θ
+(x
+loop
+, 
+u) = x
+loop 
+then x
+1 
+= ϕ
+1
+(x
+L
+) and x
+i 
+= ϕ
+i
+(x
+i−1
+) for 2 ≤ i ≤ L; substituting the first L − 1
+identities into the last one gives x
+L 
+= (ϕ
+L 
+◦ · · · ◦ ϕ
+1
+)(x
+L
+) = f
+θ
+(x
+L
+, u). Conversely, if f
+θ
+(z, u) = z, the state
+defined by x
+1 
+= ϕ
+1
+(z), by x
+i 
+= ϕ
+i
+(x
+i−1
+) for 2 ≤ i ≤ L − 1, and by x
+L 
+= z, satisfies every block of the fixed-point
+condition of S
+θ
+(·, u), the last one precisely because z is fixed by the composition. The two constructions are
+mutually inverse. □
+E.2 Inference
+Theorem 3 (Formal version of Theorem 1) Let Assumption E.1 hold. Then E(θ, ·) has exactly one
+stationary point x
+∗ 
+in the free value nodes, and
+(i) E(θ, x
+∗
+) = 0, and x
+∗ 
+is the unique global minimizer of E(θ, ·);
+(ii) 
+x
+∗
+L 
+is the unique fixed point of f
+θ
+(·, u), and the remaining value nodes are obtained from it by a
+single pass around the loop, namely x
+∗
+1 
+= ϕ
+1
+(x
+∗
+L
+) and x
+∗
+i 
+= ϕ
+i
+(x
+∗
+i−1
+) for 2 ≤ i ≤ L − 1, together with
+x
+∗
+O 
+= d(x
+∗
+L
+);
+(iii) every trajectory of the gradient flow 
+˙
+x 
+= −∇
+x
+E(θ, x) that converges to a stationary point converges
+to x
+∗
+.
+Proof. By Lemma 1 it suffices to prove the corresponding statements for E
+loop
+, the output value node being
+slaved to x
+L
+.
+Existence, and vanishing energy. By Lemma 2 the map S
+θ 
+(·, u) is a contraction of the complete space R
+n
+, so the
+Banach fixed-point theorem provides a unique x
+∗
+loop 
+with S
+θ 
+(x
+∗
+loop
+, u) = x
+∗
+loop
+. There r = 0, hence E
+loop 
+= 0 by
+Eq. 18, and since the energy is nonnegative everywhere this state is a global minimizer; it is the only one, a
+squared norm vanishing exactly where its argument does.
+Uniqueness of the stationary point. Differentiating Eq. 18,
+∇
+x
+loop 
+E
+loop
+(θ, x
+loop
+) = 
+(
+I − J
+S 
+(x
+loop
+)
+)
+⊤
+r(x
+loop
+). (23)
+21
+
+By Lemma 2 we have ∥J
+S 
+∥
+2 
+≤ q < 1 at every state, so I − J
+S 
+is invertible everywhere, its inverse being the
+convergent Neumann series 
+∑
+k≥0 
+J 
+k
+S 
+. Hence Eq. 23 vanishes if and only if r(x
+loop
+) = 0, that is, exactly at the
+fixed point just constructed. This proves both the uniqueness and item (i).
+Identification with the deep equilibrium model. Item (ii) is Lemma 3 applied to x
+∗
+loop
+, the fixed point of f
+θ 
+(·, u)
+being unique because that of S
+θ
+(·, u) is and the correspondence is bijective, together with Lemma 1 for the
+output vertex.
+Gradient flow. A convergent trajectory has a stationary limit, and there is only one, which is item (iii). □
+The next two statements sharpen the theorem in the two directions one would want, and both come essentially
+for free from the residual form of the energy: the first strengthens the convergence of the free phase from
+conditional to global, the second shows that the equilibrium so reached is nondegenerate, which is precisely the
+hypothesis under which the learning result is proved.
+Proposition 1 (Quadratic growth and global convergence) Under Assumption E.1,
+E
+loop
+(θ, x
+loop
+) ≥ 
+(1 − q)
+2
+2
+∥
+∥
+x
+loop 
+− x
+∗
+loop
+∥
+∥
+2
+2 
+for every x
+loop 
+∈ R
+n
+, (24)
+and E(θ, ·) has bounded sublevel sets. If moreover the maps of Eq. 13 and the decoder are twice continuously
+differentiable, so that ∇
+x
+E is locally Lipschitz, then the gradient flow is defined for all t ≥ 0 from any
+initial state and converges to x
+∗
+.
+Proof. Using x
+∗
+loop 
+= S
+θ 
+(x
+∗
+loop
+, u) and Lemma 2,
+∥
+∥
+r(x
+loop
+)
+∥
+∥
+2 
+=
+∥
+∥
+∥
+(x
+loop 
+− x
+∗
+loop
+) − 
+(
+S
+θ 
+(x
+loop
+, u) − S
+θ 
+(x
+∗
+loop
+, u)
+)
+∥
+∥
+∥
+2
+(25)
+≥ (1 − q)
+∥
+∥
+x
+loop 
+− x
+∗
+loop
+∥
+∥
+2
+, (26)
+which is Eq. 24 after squaring. Consequently the sublevel set {E ≤ c} confines x
+loop 
+to a ball, on which the
+continuous map d is bounded, and the decoder term of Eq. 15 then bounds x
+O 
+through ∥x
+O 
+− d(x
+L
+)∥
+2 
+≤ 
+√
+2c;
+the sublevel set is therefore bounded.
+For the flow, 
+d
+dt 
+E = −∥∇
+x
+E∥
+2
+2 
+≤ 0, so a trajectory remains in the compact sublevel set of its initial value, and
+local Lipschitz continuity of the gradient yields a solution for all t ≥ 0. Its ω-limit set is then nonempty, compact
+and invariant, and the energy is constant on it, being the monotone limit of E(x(t)); along the trajectory issued
+from any of its points the energy is therefore constant, forcing ∇
+x
+E = 0 there. By Theorem 3 the ω-limit set is
+{x
+∗
+}, and the trajectory converges to it. □
+Proposition 2 (Nondegeneracy of the free equilibrium) Let the maps of Eq. 13 and the decoder be
+twice continuously differentiable, and let x
+∗ 
+be a state of zero energy. No condition is placed on the Lipschitz
+constants of the maps.
+(i) The Hessian H = ∇
+2
+xx
+E(θ, x
+∗
+) in the free value nodes is positive definite if and only if 1 /∈ spec J
+f 
+(x
+∗
+L
+),
+and then λ
+min
+(H) = σ
+min
+(J
+R
+)
+2
+, with J
+R 
+as in Eq. 28. The condition holds in particular if ρ(J
+f 
+(x
+∗
+L
+)) <
+1, and always under Assumption E.1, in which case x
+∗ 
+is the state of Theorem 3.
+(ii) Under this condition,
+ x
+∗ 
+is an isolated stationary point of E(θ, ·), hence an isolated global minimizer,
+and it is exponentially stable for the gradient flow.
+(iii) If ρ 
+:=
+ ρ(J
+f 
+(x
+∗
+L
+)) < 1, then for every ϵ > 0 there are a neighborhood U of x
+∗
+L 
+and a constant c
+ϵ 
+such
+that the iterates z
+k+1 
+= f
+θ 
+(z
+k
+, u) with z
+0 
+∈ U satisfy ∥z
+k 
+− x
+∗
+L
+∥
+2 
+≤ c
+ϵ
+(ρ + ϵ)
+k
+∥z
+0 
+− x
+∗
+L
+∥
+2
+.
+Proof. (i). Write the full energy as E = 
+1
+2 
+∥
+R(x)∥
+2
+2 
+with R(x) = x − S
+full
+θ 
+(x, u), where S
+full
+θ 
+(·, u) appends the
+block d(x
+L
+) to Eq. 16. Then
+H = J
+⊤
+R
+J
+R 
++ 
+∑
+a
+R
+a 
+∇
+2
+R
+a
+, (27)
+22
+
+and the second sum vanishes at x
+∗
+, where R(x
+∗
+) = 0. Hence H ≻ 0 if and only if J
+R 
+is invertible, and then
+λ
+min
+(H) = σ
+min
+(J
+R
+)
+2
+. No vertex reads x
+O 
+, so in the block ordering (x
+loop
+, x
+O 
+),
+J
+R 
+= I − J
+S
+full =
+(
+I − J
+S 
+0
+−D I
+)
+, D = 
+∂ d(x
+L
+)
+∂x
+loop
+, (28)
+which is invertible if and only if I − J
+S 
+(x
+∗
+loop
+) is. Solving (I − J
+S 
+)v = 0 blockwise gives v
+1 
+= J
+ϕ
+1 
+(x
+∗
+L
+)v
+L 
+and
+v
+i 
+= J
+ϕ
+i 
+(x
+∗
+i−1
+)v
+i−1
+, so a nonzero solution exists if and only if J
+ϕ
+L 
+(x
+∗
+L−1
+) · · · J
+ϕ
+1 
+(x
+∗
+L
+) has the eigenvalue 1, with
+v
+L 
+as eigenvector. Since x
+∗
+1 
+= ϕ
+1
+(x
+∗
+L
+) and x
+∗
+i 
+= ϕ
+i
+(x
+∗
+i−1
+) at a zero-energy state, this product is J
+f 
+(x
+∗
+L
+) by the
+chain rule applied to Eq. 17. If ρ < 1, the eigenvalue 1 is excluded. Under Assumption E.1, ∥J
+S 
+∥
+2 
+≤ q < 1 by
+Lemma 2, so I − J
+S 
+is invertible, and x
+∗ 
+is the unique zero-energy state of Theorem 3.
+(ii). The map ∇
+x
+E(θ, ·) is continuously differentiable with invertible Jacobian H at x
+∗
+, so by the inverse function
+theorem it is injective on a neighborhood of x
+∗
+, which therefore contains no other stationary point, and hence
+no other minimizer; x
+∗ 
+is a global minimizer because E ≥ 0 = E(θ, x
+∗
+). The linearization of the gradient flow at
+x
+∗ 
+is 
+˙
+v = −Hv, whose eigenvalues are negative, so x
+∗ 
+is exponentially stable by Lyapunov’s indirect method.
+(iii). For ϵ > 0, there is a norm ∥ · ∥
+ϵ 
+on R
+d
+L 
+whose induced operator norm satisfies ∥J
+f 
+(x
+∗
+L
+)∥
+ϵ 
+≤ ρ + ϵ/2. By
+continuity of J
+f 
+, ∥J
+f 
+∥
+ϵ 
+≤ ρ + ϵ < 1 on a closed ∥ · ∥
+ϵ
+-ball U around x
+∗
+L
+, so by the mean value inequality f
+θ 
+(·, u)
+maps U into itself and contracts it with modulus ρ + ϵ. The Euclidean bound follows by equivalence of norms;
+this is Ostrowski’s theorem.
+□
+Two remarks are in order, and the first concerns where the hypothesis has been placed. Assumption E.1 constrains
+each edge map of the loop separately, and not the composition f
+θ 
+(·, u), which is the object the deep equilibrium
+model iterates and the one a reader would expect to see assumed contractive. The next remark shows that this
+is not a matter of convenience.
+Remark 2 (Why the hypothesis is placed on the individual maps) Contractivity of f
+θ 
+(·, u) alone
+secures the unique fixed point, but not the uniqueness of the stationary point of the energy, which is a
+statement about arbitrary states rather than about consistent ones. Solving 
+(
+I − J
+S 
+(x
+loop
+)
+)
+v = 0 blockwise
+gives v
+1 
+= J
+ϕ
+1 
+(x
+L
+)v
+L 
+and v
+i 
+= J
+ϕ
+i 
+(x
+i−1
+)v
+i−1
+, whence
+I − J
+S 
+(x
+loop
+) is singular ⇐⇒ I − J
+ϕ
+L 
+(x
+L−1
+) · · · J
+ϕ
+1 
+(x
+L
+) is singular, (29)
+a product of Jacobians evaluated at value nodes that bear no relation to one another unless the state is
+already a fixed point. Bounding the Jacobian of the composition along consistent states does not control
+that product, whereas Assumption E.1 bounds its norm by q
+L 
+uniformly. The assumption is thus strictly
+stronger than contractivity of f
+θ 
+(·, u), which it implies with modulus q
+L
+.
+Remark 3 (Scope) Assumption E.1 guarantees convergence of the direct iteration x
+k+1
+loop 
+= S
+θ
+(x
+k
+loop
+, 
+u)
+at rate q, and of z
+k+1 
+= f
+θ
+(z
+k
+, 
+u) at rate q
+L
+, but not that of an arbitrary accelerated fixed-point solver,
+nor that of a particular discretization of the gradient flow, which requires in addition a step size adapted
+to the curvature of the energy. The correspondence established above is one of terminal states and not of
+trajectories: these procedures traverse the state space differently, yet whenever one of them settles at a
+stationary solution of its own equilibrium problem, that solution is x
+∗
+.
+E.3 Learning
+We now turn to the parameter update. Let x
+∗
+(θ) denote a free equilibrium, ∇
+x
+E(θ, x
+∗
+) = 0, and let
+L(θ) = C
+(
+x
+∗
+O 
+(θ), y
+) 
+(30)
+be the supervised cost evaluated there, which is the quantity the implicit gradient differentiates. We regard C as
+a function of the whole free state, constant in every block but the output one, so that ∇
+x
+C is supported on the
+23
+
+output vertex; this is the precise sense in which the nudge is a force applied at the output alone. For β in a
+neighborhood of the origin, the nudged equilibrium x
+β 
+satisfies ∇
+x
+[
+E(θ, x
+β 
+) + β C(x
+β 
+, y)
+] 
+= 0, and all gradients
+in θ are understood as in Remark 1.
+Theorem 4 (Formal version of Theorem 2) Let x
+∗ 
+be a free equilibrium at which H = ∇
+2
+xx
+E(θ, x
+∗
+) ≻
+0, let E be twice continuously differentiable jointly in (θ, x) on a neighborhood of (θ, x
+∗
+), and let C be twice
+continuously differentiable in x on a neighborhood of x
+∗
+. No condition is placed on the Lipschitz constants
+of the maps.
+(i) Exact phases. If both phases are solved exactly, β 7 → x
+β 
+is well defined and continuously differentiable
+near β = 0, and
+lim
+β→0 
+G
+EP
+(β) = lim
+β→0
+∇
+θ 
+E(θ, x
+β 
+) − ∇
+θ 
+E(θ, x
+∗
+)
+β 
+= ∇
+θ 
+L(θ). (31)
+If moreover E is C
+3 
+jointly and C is C
+3 
+in x, then G
+EP
+(β) = ∇
+θ 
+L(θ) + O(β); if both are C
+4
+, the
+centered estimator G
+c
+EP
+(β) := (2β)
+−1
+[
+∇
+θ 
+E(θ, x
++β 
+) − ∇
+θ 
+E(θ, x
+−β 
+)
+] 
+satisfies G
+c
+EP
+(β) = ∇
+θ 
+L(θ) +
+O(β
+2
+).
+(ii) Zero-energy equilibria. If x
+∗ 
+has zero energy and the maps of Eq. 13 and the decoder are twice
+continuously differentiable jointly in θ and in their arguments, the hypothesis H ≻ 0 is equivalent to
+1 /∈ spec J
+f 
+(x
+∗
+L
+) (Proposition 2), and ∇
+θ 
+L(θ) is the implicit gradient of the deep equilibrium model of
+Section 2.2 at its fixed point x
+∗
+L
+.
+(iii) Truncated phases. Let λ 
+:=
+ λ
+min
+(H). There are δ, β
+0 
+> 0 and M < ∞ such that, for 0 < |β| < β
+0
+and any states 
+˜
+x
+∗
+, 
+˜
+x
+β 
+within distance δ of x
+∗
+, the estimator 
+˜
+G
+EP
+(β) = β
+−1
+[
+∇
+θ 
+E(θ, 
+˜
+x
+β 
+) − ∇
+θ 
+E(θ, 
+˜
+x
+∗
+)
+]
+satisfies
+∥
+∥ 
+˜
+G
+EP
+(β) − G
+EP
+(β)
+∥
+∥
+2 
+≤ 
+4M
+λ|β| 
+(r
+0 
++ r
+β 
+), r
+0 
+:=
+ ∥∇
+x
+E(θ, 
+˜
+x
+∗
+)∥
+2
+, r
+β 
+:=
+ ∥∇
+x
+F
+β 
+(θ, 
+˜
+x
+β 
+, y)∥
+2
+. (32)
+The same holds for the centered estimator with 
+1
+2 
+(r
+β 
++ r
+−β 
+) in place of r
+0 
++ r
+β 
+and, at a zero-energy
+x
+∗
+, for β
+−1
+∇
+θ 
+E(θ, 
+˜
+x
+β 
+) with r
+β 
+alone. If the nudged states are replaced by x
+∗ 
+± β 
+˜
+v, where 
+˜
+v 
+solves
+Hv = −∇
+x
+C up to a residual r
+lin
+, the centered estimator is within M r
+lin
+/λ + O(β
+2
+) of ∇
+θ 
+L(θ),
+under the C
+4 
+assumption of (i).
+Proof. Step 1: the nudged branch. Define
+Φ(x, β) := ∇
+x
+E(θ, x) + β ∇
+x
+C(x, y), (33)
+continuously differentiable in (x, β) by hypothesis and vanishing at (x
+∗
+, 0). Its partial Jacobian in x at that
+point is H, invertible by positive definiteness, so the implicit function theorem provides a neighborhood of β = 0
+carrying a unique continuously differentiable branch β 7 → x
+β 
+with Φ(x
+β 
+, β) = 0, equal to x
+∗ 
+at the origin. If E
+and C are C
+k+1
+, then Φ is C
+k 
+and so is the branch.
+Step 2: the response to the nudge. Differentiating Φ(x
+β 
+, β) = 0 with respect to β at β = 0,
+H 
+˙
+x
+∗ 
++ ∇
+x
+C(x
+∗
+, y) = 0, that is 
+˙
+x
+∗ 
+:= 
+dx
+β
+dβ
+∣
+∣
+∣
+∣
+β=0
+= −H
+−1
+∇
+x
+C. (34)
+Step 3: the implicit gradient. Since ∇
+x
+E is continuously differentiable jointly and H is invertible, the same
+theorem applied to ∇
+x
+E(θ, x
+∗
+(θ)) = 0 in the variable θ yields a differentiable equilibrium branch with ∂x
+∗
+/∂θ 
+=
+−H
+−1
+∇
+2
+xθ 
+E, the matrix ∇
+2
+xθ 
+E having entries ∂
+2
+E/∂x
+a
+∂θ
+b
+. The chain rule and the symmetry of H then give
+∇
+θ 
+L =
+( 
+∂x
+∗
+∂θ
+)
+⊤
+∇
+x
+C = −
+(
+∇
+2
+xθ 
+E
+)
+⊤
+H
+−1
+∇
+x
+C. (35)
+Step 4: the estimator. The numerator of G
+EP
+(β) is a difference quotient of u(β) := ∇
+θ 
+E(θ, x
+β 
+), differentiable at
+the origin by Step 1. By the chain rule and Eq. 34,
+lim
+β→0 
+G
+EP
+(β) = u
+′
+(0) = ∇
+2
+θx
+E 
+˙
+x
+∗ 
+= −∇
+2
+θx
+E H
+−1
+∇
+x
+C. (36)
+24
+
+As E is twice continuously differentiable, the symmetry of second derivatives gives ∇
+2
+θx
+E = (∇
+2
+xθ 
+E)
+⊤
+, so Eqs. 36
+and 35 coincide, which proves Eq. 31.
+Step 5: the orders. Under the stated additional smoothness, u is C
+2
+, respectively C
+3
+, by Step 1. Taylor expansion
+about the origin gives
+u(β) − u(0) = β u
+′
+(0) + 
+1
+2 
+β
+2
+u
+′′
+(0) + o(β
+2
+), (37)
+u(β) − u(−β) = 2β u
+′
+(0) + 
+1
+3 
+β
+3
+u
+′′′
+(0) + o(β
+3
+), (38)
+the even-order terms cancelling by symmetry in the second line. Dividing by β and by 2β respectively yields
+G
+EP
+(β) = u
+′
+(0) + O(β) and G
+c
+EP
+(β) = u
+′
+(0) + O(β
+2
+).
+Step 6: zero-energy equilibria. The equivalence is Proposition 2(i). Under it, I − J
+f 
+(x
+∗
+L
+) is invertible, and the
+implicit function theorem applied to z − f
+θ
+′ 
+(z, u) = 0 gives a continuously differentiable branch θ
+′ 
+7
+ 
+→ z(θ
+′
+) of
+fixed points through x
+∗
+L
+; the gradient of θ
+′ 
+7
+ 
+→ C(d
+θ
+′ 
+(z(θ
+′
+)), y) at θ is the implicit gradient of Section 2.2. Lifted
+through Lemma 3, with x
+O 
+= d
+θ
+′ 
+(z(θ
+′
+)), this branch consists of zero-energy, hence stationary, states through x
+∗
+.
+The branch of Step 3 is the unique branch of stationary states through x
+∗ 
+near (θ, x
+∗
+), so the two coincide, and
+L(θ
+′
+) = C(d
+θ
+′ 
+(z(θ
+′
+)), y) for θ
+′ 
+near θ.
+Step 7: truncated phases. Let B be the closed ball of radius δ around x
+∗
+, with δ small enough that ∇
+2
+xx
+E ⪰ 
+λ
+2 
+I
+on B, and β
+0 
+small enough that β
+0 
+sup
+B 
+∥∇
+2
+xx
+C∥
+2 
+≤ 
+λ
+4 
+and that the branch x
+±β 
+of Step 1 lies in B for |β| < β
+0
+;
+both are possible by continuity. Then E and F
+±β 
+are 
+λ
+2 
+- and 
+λ
+4 
+-strongly convex on the convex set B, and a
+μ-strongly convex function f satisfies ∥∇f (a) − ∇f (b)∥
+2 
+≥ μ∥a − b∥
+2 
+there. Taking b at the exact equilibria,
+where the gradients vanish, gives ∥
+˜
+x
+∗ 
+− x
+∗
+∥
+2 
+≤ 2r
+0
+/λ and ∥
+˜
+x
+β 
+− x
+β 
+∥
+2 
+≤ 4r
+β 
+/λ. With M 
+:= sup
+B 
+∥∇
+2
+θx
+E∥
+2
+, the
+map x 7 → ∇
+θ 
+E(θ, x) is M -Lipschitz on B, so ∥ 
+˜
+G
+EP
+(β) − G
+EP
+(β)∥
+2 
+≤ M |β|
+−1
+(
+∥
+˜
+x
+β 
+− x
+β 
+∥
+2 
++ ∥
+˜
+x
+∗ 
+− x
+∗
+∥
+2
+)
+, which
+gives Eq. 32. The centered estimator is handled in the same way, its denominator contributing a factor 
+1
+2 
+. At
+a zero-energy x
+∗
+, ∇
+θ 
+E(θ, x
+∗
+) = 0, as every term of this gradient carries a factor ε
+i
+, so omitting the free term
+costs nothing. For the linear response, H ⪰ λI gives ∥
+˜
+v − 
+˙
+x
+∗
+∥
+2 
+≤ r
+lin
+/λ by Eq. 34; the centered difference of
+β 7 → ∇
+θ 
+E(θ, x
+∗ 
++ β 
+˜
+v) equals ∇
+2
+θx
+E 
+˜
+v + O(β
+2
+), while ∇
+2
+θx
+E 
+˙
+x
+∗ 
+= ∇
+θ 
+L by Step 4. □
+25
