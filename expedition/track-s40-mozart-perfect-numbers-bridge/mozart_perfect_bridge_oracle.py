@@ -25,6 +25,7 @@ SCHEMA_VERSION = "aletheia.track_s40.mozart_perfect_bridge.v1"
 MAX_INT_DIGITS = 1_000
 MAX_INT_BITS = 3_321
 MAX_RATIONAL_BITS = 3_321
+MAX_PRIME_CHECK = 10_000_000
 _TEN_POW_INT_DIGITS = 10**MAX_INT_DIGITS
 
 # Authentic Mozart pitch sequences (MIDI semitones, C4 = 60)
@@ -289,7 +290,7 @@ def cyclotomic_zpoly(n: int) -> list[int]:
 # ============================================================================
 
 def is_prime_exact(n: int) -> bool:
-    val = require_exact_int(n, "prime_cand", lo=0)
+    val = require_exact_int(n, "prime_cand", lo=0, hi=MAX_PRIME_CHECK)
     if val < 2:
         return False
     if val == 2:

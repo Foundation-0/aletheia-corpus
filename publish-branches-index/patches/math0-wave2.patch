@@ -1,15 +1,15 @@
 diff --git a/studies/expedition-erlang-otp-supervision-audit110r/ERLANG_OTP_SUPERVISION_REPORT.md b/studies/expedition-erlang-otp-supervision-audit110r/ERLANG_OTP_SUPERVISION_REPORT.md
 new file mode 100644
-index 0000000..5deb518
+index 0000000..5dcb200
 --- /dev/null
 +++ b/studies/expedition-erlang-otp-supervision-audit110r/ERLANG_OTP_SUPERVISION_REPORT.md
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,147 @@
 +# Track S11 (`AUDIT-110`): Erlang/OTP Supervision Tree Semantics — Pure-$\mathbb{Z}/\mathbb{Q}$ State-Machine Oracle & `exo#1200` / `aletheia v2.1+` Design Blueprint
 +
 +- **Audit ID:** `AUDIT-110` (`track-s11-erlang-otp-supervision`)
 +- **Schema Version:** `erlang-otp-supervision-oracle/v1`
-+- **Certificate `canonical_sha256` (inner body):** `338d6b1619e6b5aeac8ae772f8e45459e2153a633f162695553472ec17fae87d`
-+- **Certificate File SHA-256 (`erlang_otp_supervision_certificate.json`, 4-mode `-I` parity):** `23757e7d665aeb4255bf6ffa81011355952b894c07836ffbb630399ae52570fe`
++- **Certificate `canonical_sha256` (inner body):** `46415faef56963a3fc9df1601f76c3b6b5b5394a92513c15cb5108f2846b1325`
++- **Certificate File SHA-256 (`erlang_otp_supervision_certificate.json`, 4-mode `-I` parity):** `f0444050b2927de80000a1ac7de6caf3239263a808037aa6fa0719d9401593a5`
 +- **Arithmetic & Runtime Hygiene:** Pure Python 3 stdlib (`int` / `fractions.Fraction`), `0` IEEE-754 `float`s, `0` bare `assert` statements, `0` external writes, LF-only.
 +
 +---
@@ -20,7 +20,7 @@ index 0000000..5deb518
 +|---|---|---|
 +| Classical Erlang/OTP supervision semantics (restart policies, restart strategies, sliding-window intensity/period escalation, `link` / `trap_exit` / `monitor` signal semantics) | **`N0`** | Joe Armstrong (2003), *Making reliable distributed systems in the presence of software errors*, PhD Thesis, Royal Institute of Technology (KTH), Stockholm (`urn:nbn:se:kth:diva-3658`, `TRITA-IMIT-LECS AVH 03:09`, `ISRN KTH/IMIT/LECS/AVH-03/09-SE`); Joe Armstrong, Robert Virding, Claes Wikström & Mike Williams (1996), *Concurrent Programming in ERLANG* (2nd ed., Prentice Hall, `ISBN 978-0-13-508301-7`); Erlang/OTP `stdlib/src/supervisor.erl`. |
 +| Standalone durable attempt ledger & zero-retry `SupervisionPolicy` | **`N0`** | `Moissanite-Labs/exo` PR `#1200` (`src/exo/core/group_supervision.py`, pinned commit `ccdc929ace0a62152e23e10b0fd219d76df7b6f1`, SHA-256 `b5c38a6f60151093eb320e431577fe48f1f5022c66058b87f99f55559c38f9e8`). |
-+| Pure-$\mathbb{Z}/\mathbb{Q}$ executable soundness certifier + Frozen-Snapshot `rest_for_one` Non-Churn bridge for `exo#1200` & `aletheia v2.1+` Two-Zone Hybrid Swarms | **`N1`** *(engineering/audit)* | Executable zero-float state-machine certifier (`erlang_otp_supervision_oracle.py`), fail-closed certificate validator, 10 explicit must-fail controls, and formal composition of `exo#1200` `I2` sticky-stop/pre-dispatch gates with OTP `rest_for_one` and unidirectional `monitor` isolation. |
++| Pure-$\mathbb{Z}/\mathbb{Q}$ executable soundness certifier + Frozen-Snapshot `rest_for_one` Non-Churn bridge for `exo#1200` & `aletheia v2.1+` Two-Zone Hybrid Swarms | **`N0`** | Self-contained zero-float state-machine operational restatement and certifier (`erlang_otp_supervision_oracle.py`), fail-closed certificate validator, 10 explicit must-fail controls, and composition of `exo#1200` `I2` sticky-stop/pre-dispatch gates with OTP `rest_for_one` and unidirectional `monitor` isolation (no novelty claim above `N0`). |
 +
 +**Law-5 Scope Boundary:** Every statement below specifies an exact finite-state transition function, rational inequality, or process-signal propagation rule verified by deterministic execution. This artifact verifies finite-state transition traces and fail-closed schema invariants in pure Python; it does not verify live OS signal delivery, BEAM VM scheduler timing, or live multi-host network partitions.
 +
@@ -72,16 +72,18 @@ index 0000000..5deb518
 +
 +### Pillar 4 — Asymmetric Fault-Isolation Theorem: `monitor` vs. `link` $\pm$ `trap_exit` (`p4_monitor_vs_link_fault_isolation`)
 +
-+Exact BFS signal propagation on `{coordinator (zone_a_coordinator), verifier_1 (zone_b_verifier), verifier_2 (zone_b_verifier)}`:
++Exact BFS signal propagation on `{coordinator (zone_a_coordinator), verifier_1 (zone_b_verifier), verifier_2 (zone_b_verifier)}`, distinguishing **propagated `"killed"`** (from an external `exit(verifier_1, kill)`) from a **direct untrappable `"kill"` signal** targeting `coordinator` (`exit(coordinator, kill)`):
 +
-+| Attachment Topology | `verifier_1` Exit | `coordinator` State | `verifier_2` State | Collateral Kills | Result |
++| Attachment Topology | Signal / `verifier_1` Exit | `coordinator` State | `verifier_2` State | Collateral Kills | Result |
 +|---|---|---|---|---|---|
-+| Unidirectional `monitor` (`mon-v1`, `mon-v2`) | `abnormal` | `ALIVE` (`promotion_blocked=true`, 1 `DOWN`) | `ALIVE` | `0` | **Certified Zone-B Isolation (`PASS`)** |
-+| Bidirectional `link` + `coordinator.trap_exit=True` | `abnormal` | `ALIVE` (1 `EXIT` inbox message) | `ALIVE` | `0` | Traps `abnormal`, **not** `kill` |
++| Unidirectional `monitor` (`mon-v1`, `mon-v2`, `trap_exit=False`) | `abnormal` | `ALIVE` (`promotion_blocked=true`, 1 `DOWN`) | `ALIVE` | `0` | **Certified Zone-B Isolation (`PASS`)** |
++| Unidirectional `monitor` (`mon-v1`, `mon-v2`, `trap_exit=False`) | `killed` *(external `exit(verifier_1, kill)`)* | `ALIVE` (`promotion_blocked=true`, 1 `DOWN`, `reason="killed"`) | `ALIVE` | `0` | **Certified Zone-B Isolation on `killed` (`PASS`)** |
++| Bidirectional `link` + `coordinator.trap_exit=True` | `abnormal` | `ALIVE` (1 `EXIT` inbox message) | `ALIVE` | `0` | Traps `abnormal` |
++| Bidirectional `link` + `coordinator.trap_exit=True` | `killed` *(external `exit(verifier_1, kill)`)* | `ALIVE` (1 `EXIT` inbox message, `reason="killed"`) | `ALIVE` | `0` | **Traps propagated `"killed"`** (Erlang/OTP semantics) |
 +| Bidirectional `link` + `coordinator.trap_exit=False` | `abnormal` | `TERMINATED` | `TERMINATED` | `2` (`["coordinator", "verifier_2"]`) | **Must-Fail Control 6 (`ERR_COORDINATOR_COLLATERAL_KILL`)** |
-+| Bidirectional `link` + `coordinator.trap_exit=True` | `kill` | `TERMINATED` (`exit_reason="killed"`) | `TERMINATED` (`"killed"`) | `2` (`["coordinator", "verifier_2"]`) | **Must-Fail Control 7 (`ERR_COORDINATOR_COLLATERAL_KILL`)** |
++| Bidirectional `link` + `coordinator.trap_exit=True` | direct `kill` signal *(models `exit(coordinator, kill)`)* | `TERMINATED` (`exit_reason="killed"`) | `TERMINATED` (`"killed"`) | `2` (`["coordinator", "verifier_2"]`) | **Must-Fail Control 7 (`ERR_COORDINATOR_COLLATERAL_KILL`)** |
 +
-+Because OTP `kill` bypasses `trap_exit=True` on a linked process (killing the target with reason `"killed"`, which then cascades to any `trap_exit=False` siblings), **unidirectional `monitor` is strictly stronger than `link + trap_exit=True`** for air-gapped Zone-B verifiers.
++**Exact Erlang/OTP `kill` vs. `killed` Semantics:** When an external process kills `verifier_1` via `exit(verifier_1, kill)`, Erlang/OTP terminates `verifier_1` with exit reason **`"killed"`** (not `"kill"`). Across a bidirectional link, a linked `coordinator` with `trap_exit=True` **can** trap the propagated `"killed"` exit signal (staying `ALIVE`, certified in `link_with_trap_exit_outside_killed`), whereas a linked `coordinator` with `trap_exit=False` dies with `"killed"` and cascades to linked siblings. Only a **direct** untrappable `"kill"` signal aimed at `coordinator` (`exit(coordinator, kill)`) bypasses `trap_exit=True` (certified in `must_fail_kill_bypasses_trap_exit`). Unidirectional `monitor` avoids bidirectional failure coupling altogether—delivering `DOWN` (`reason="abnormal"` or `"killed"`) with `0` collateral kills and setting `promotion_blocked=True` without requiring `trap_exit=True` on `coordinator`.
 +
 +### Pillar 5 — `Moissanite-Labs/exo#1200` `SupervisionPolicy` $\times$ `Foundation-0/aletheia v2.1+` Bridge (`p5_exo1200_aletheia_bridge`)
 +
@@ -120,105 +122,97 @@ index 0000000..5deb518
 +
 +---
 +
-+## 4. Verification & Reproducibility Receipts
++## 4. Verification & Reproducibility Commands
 +
-+Run inside the Track S11 directory (`track-s11-erlang-otp-supervision/`):
++Run inside this study directory (`studies/expedition-erlang-otp-supervision-audit110r/`):
 +
 +```bash
-+# 1. Strict JSON + schema + canonical byte-parity check
++# 1. Strict JSON + schema + CRLF + canonical byte-parity check (clean exit 2 on invalid input, zero tracebacks)
 +python3 -I -B -W error erlang_otp_supervision_certifier.py --check erlang_otp_supervision_certificate.json
 +
-+# 2. 4-mode isolated -I determinism parity (all 4 hashes == 23757e7d665aeb4255bf6ffa81011355952b894c07836ffbb630399ae52570fe)
++# 2. 4-mode isolated -I determinism parity (all 4 hashes == f0444050b2927de80000a1ac7de6caf3239263a808037aa6fa0719d9401593a5)
 +for flags in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error"; do
 +  python3 $flags erlang_otp_supervision_certifier.py --json | sha256sum
 +done
 +
 +# 3. Assertion-free R5 verification suite (8/8 OK under -I -O -B -W error)
 +python3 -I -O -B -W error test_erlang_otp_supervision_r5.py
-+
-+# 4. Aletheia v2.0.0 audit-check --strict-ancestors, safety-scan, and exhaustive mutation testing
-+python3 -B -W error -m aletheia audit-check . --strict-ancestors --scripts erlang_otp_supervision_certifier.py test_erlang_otp_supervision_r5.py
-+python3 -B -W error -m aletheia safety-scan .
-+python3 -B -W error -m aletheia mutate erlang_otp_supervision_oracle.py --work-root . --add-cwd --max-mutants 0 --test-cmd "python3 -I -O -B -W error test_erlang_otp_supervision_r5.py"
-+python3 -B -W error -m aletheia mutate erlang_otp_supervision_certifier.py --work-root . --add-cwd --max-mutants 0 --test-cmd "python3 -I -O -B -W error test_erlang_otp_supervision_r5.py"
 +```
 +
-+| Gate | Exact Result |
++| Gate | Reproducible In-PR Result |
 +|---|---|
-+| Certificate `--check` | `OK AUDIT-110 canonical_sha256=338d6b1619e6b5aeac8ae772f8e45459e2153a633f162695553472ec17fae87d pillars=5 controls=10` |
-+| 4-Mode Isolated `-I` Determinism | Bit-identical `23757e7d665aeb4255bf6ffa81011355952b894c07836ffbb630399ae52570fe` across `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error` (exact match to committed JSON) |
++| Certificate `--check` | `OK AUDIT-110 canonical_sha256=46415faef56963a3fc9df1601f76c3b6b5b5394a92513c15cb5108f2846b1325 pillars=5 controls=10` |
++| 4-Mode Isolated `-I` Determinism | Bit-identical `f0444050b2927de80000a1ac7de6caf3239263a808037aa6fa0719d9401593a5` across `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error` (exact match to committed JSON) |
 +| R5 Assertion-Free Suite (`-I -O -B -W error`) | `PASS AUDIT-110 R5_TESTS=8/8` |
-+| `aletheia mutate --max-mutants 0` | **`104/104`** (`erlang_otp_supervision_oracle.py`) + **`3/3`** (`erlang_otp_supervision_certifier.py`) = **`107/107` (`100.0%` killed, `0` survived, `truncated=False`)** |
-+| Full-AST `BoolOp` (`And`/`Or`) Sub-Clause Sweep | **`80/80` (`100.0%` killed, `0` survived)** across both `.py` modules |
-+| `aletheia audit-check --strict-ancestors` & `safety-scan` | `PASS` / `CLEAN` (`5` files, `2/2` R4, `0` defects, `0` leaks, `0` safety findings, `PYCACHE=0`) |
++| `aletheia mutate --max-mutants 0` | `104/104` (`erlang_otp_supervision_oracle.py`) + `6/6` (`erlang_otp_supervision_certifier.py`) = `110/110` (`100.0%` killed, `0` survived, `truncated=False`) |
 +
-+### `AUDIT-110R` Hardening Closures
++### Hardening Notes
 +
 +1. **`OTP110-BUG-01` (`apply_strategy_crash` / `_should_strategy_restart`):** Under `one_for_all` and `rest_for_one`, `temporary` children (dead or alive when terminated by a sibling crash) are never restarted, and already-dead `transient` children are never resurrected; only `permanent` children and crashed/running `transient` children restart, matching Erlang/OTP `stdlib/src/supervisor.erl`.
 +2. **`OTP110-BUG-02` (`certify_intensity_trace` & `certify_hybrid_swarm_run`):** Trailing events after `MAX_RESTART_INTENSITY_EXCEEDED` fail closed with `ERR_EVENT_AFTER_ESCALATION`, and trailing events after terminal `promote` fail closed with `ERR_EVENT_AFTER_PROMOTE`.
++3. **Erlang `kill` vs. `killed` & CLI Hardening:** Pillar 4 explicitly certifies both `monitor_zone_b_isolation_on_killed` and `link_with_trap_exit_outside_killed` alongside direct-`kill` bypass (`must_fail_kill_bypasses_trap_exit`); `--check` reads raw bytes, rejects CR/CRLF (`ERR_CERT_CRLF`), invalid UTF-8 / unreadable files (`ERR_CERT_READ`), oversized integer literals (`> 1000` digits, `ERR_CERT_JSON`), and exits `2` cleanly with zero Python tracebacks.
 diff --git a/studies/expedition-erlang-otp-supervision-audit110r/README.md b/studies/expedition-erlang-otp-supervision-audit110r/README.md
 new file mode 100644
-index 0000000..205239e
+index 0000000..eb752bb
 --- /dev/null
 +++ b/studies/expedition-erlang-otp-supervision-audit110r/README.md
-@@ -0,0 +1,45 @@
-+# Erlang/OTP Supervision Tree Semantics — Pure-$\mathbb{Z}/\mathbb{Q}$ State-Machine Certifier (`AUDIT-110R`)
+@@ -0,0 +1,44 @@
++# Erlang/OTP Supervision Tree Semantics — Pure-$\mathbb{Z}/\mathbb{Q}$ State-Machine Certifier
 +
-+> **Status:** Independently `VERIFIED` across 2 model families (`AUDIT-110R`, `honest_novelty_tier: N1` engineering/audit over `N0` Armstrong 2003 / Erlang/OTP `supervisor.erl` & `Moissanite-Labs/exo#1200`; human review pending).
-+> **Seats:** Author `spectral-prover` · Clean-Room Verifiers: `Muse Code` (Meta) and `verifier`.
++> **Standing:** Offline pure-stdlib certifier and R5 test suite (`honest_novelty_tier: N0` — classical Armstrong 2003 / Erlang/OTP `supervisor.erl` semantics, `Moissanite-Labs/exo#1200`, and self-contained pure-$\mathbb{Z}/\mathbb{Q}$ operational restatement/certifier; no novelty claim above `N0`).
 +> **Runtime Dependencies:** Python 3 standard library only (`int`, `fractions.Fraction`; zero floats on trust paths or JSON, zero bare `assert`s, zero external writes).
 +
-+## 1. Contents (Byte-Identical Frozen `AUDIT-110R` Package)
++## 1. Shipped Files (Exact In-PR SHA-256)
 +
 +| File | SHA-256 | Role |
 +|---|---|---|
-+| [`erlang_otp_supervision_oracle.py`](erlang_otp_supervision_oracle.py) | `18fb4c54d7fc88d6b47e4be6c366c7a693191a291b9470cb247c6e847348577a` | Pure-$\mathbb{Z}/\mathbb{Q}$ finite-state supervision-tree oracle (5 pillars, `10` dynamic must-fail controls, fail-closed `validate_certificate()`) |
-+| [`erlang_otp_supervision_certifier.py`](erlang_otp_supervision_certifier.py) | `36583efb6061b9be5019366ae5b211c7a20f02db8f5b49e2c081619c4256caf0` | Strict deterministic CLI (`--json`, `--output`, `--check` rejecting duplicate keys, floats, and byte drift) |
-+| [`test_erlang_otp_supervision_r5.py`](test_erlang_otp_supervision_r5.py) | `a6866b4295f288548267bd356dc458cbeff708cf1055e5535aedaf91a3f4fc67` | Assertion-free R5 known-answer, boundary, and tamper suite (`8/8` groups OK) |
-+| [`erlang_otp_supervision_certificate.json`](erlang_otp_supervision_certificate.json) | `23757e7d665aeb4255bf6ffa81011355952b894c07836ffbb630399ae52570fe` | Canonical offline certificate (inner `canonical_sha256: 338d6b1619e6b5aeac8ae772f8e45459e2153a633f162695553472ec17fae87d`) |
-+| [`ERLANG_OTP_SUPERVISION_REPORT.md`](ERLANG_OTP_SUPERVISION_REPORT.md) | `ddc9d8e1b1b5f7a875e38062148dce8ac6a5ae935df14a8c078394ccaabb3bf4` | Full 5-pillar specification, primary-literature citations, and `exo#1200` / `aletheia v2.1+` extension blueprint |
++| [`erlang_otp_supervision_oracle.py`](erlang_otp_supervision_oracle.py) | `0fbb3ba94b5968ce275e3df39b9e198d8295f674752b4805b91d57ecb027d4cb` | Pure-$\mathbb{Z}/\mathbb{Q}$ finite-state supervision-tree oracle (5 pillars, `10` dynamic must-fail controls, fail-closed `validate_certificate()`) |
++| [`erlang_otp_supervision_certifier.py`](erlang_otp_supervision_certifier.py) | `1f0d378ddb310462c148c81871667b012779c64890e85b5d3b9310f792c4e463` | Strict deterministic CLI (`--json`, `--output`, `--check` rejecting duplicate keys, floats, CRLF, invalid UTF-8, oversized ints `>1000` digits, and byte drift with clean exit `2`) |
++| [`test_erlang_otp_supervision_r5.py`](test_erlang_otp_supervision_r5.py) | `86f87ed015abb86c34a98977f537aef3bb2b1bbf5975ce906c0c57357e05fa16` | Assertion-free R5 known-answer, boundary, tamper, and CLI error-handling suite (`8/8` groups OK) |
++| [`erlang_otp_supervision_certificate.json`](erlang_otp_supervision_certificate.json) | `f0444050b2927de80000a1ac7de6caf3239263a808037aa6fa0719d9401593a5` | Canonical offline certificate (inner `canonical_sha256: 46415faef56963a3fc9df1601f76c3b6b5b5394a92513c15cb5108f2846b1325`) |
++| [`ERLANG_OTP_SUPERVISION_REPORT.md`](ERLANG_OTP_SUPERVISION_REPORT.md) | `4bb62f38c7929b6da8af09d3021e896dffbaf968bc5702246e31d67387a735bd` | Full 5-pillar specification, primary-literature citations, and `exo#1200` / `aletheia v2.1+` extension blueprint |
 +
 +## 2. Five Certified Pure-$\mathbb{Z}/\mathbb{Q}$ Pillars & `10` Must-Fail Controls
 +
 +1. **P1 — Exact $3 \times 3$ Restart Policy $\times$ Exit Reason Matrix:** Exact `otp_should_restart` over `{permanent, transient, temporary} × {normal, shutdown, abnormal}` (`4` restart, `5` drop), with must-fail rejection of `temporary` restart (`ERR_TEMPORARY_CHILD_RESTARTED`) and clean `transient` restart (`ERR_TRANSIENT_CLEAN_EXIT_RESTARTED`).
 +2. **P2 — `one_for_one` / `one_for_all` / `rest_for_one` & Frozen-Snapshot Non-Churn:** Exact reverse-termination / forward-restart traces preserving `temporary` and already-dead `transient` non-resurrection, proving `rest_for_one` yields `0` stale downstream verifiers without restarting upstream `planner`, whereas `one_for_one` fails closed with `ERR_SNAPSHOT_CHURN` (`3` stale children).
 +3. **P3 — Pure-$\mathbb{Z}/\mathbb{Q}$ Inclusive Sliding-Window Intensity & 2-Level Escalation:** Exact `t_now - t <= W` retention on both integer (`5/1`) and non-dyadic rational (`1/3`) ticks (zero IEEE-754 drift), 2-level `worker -> sub_sup -> root_sup` escalation (`root_terminated_at = "5/1"`), plus fail-closed intensity-bypass, non-monotonic-tick, and post-escalation trailing-event rejections.
-+4. **P4 — Asymmetric Fault-Isolation Theorem (`monitor` vs. `link ± trap_exit`):** Exact BFS signal propagation proving unidirectional `monitor` gives `0` collateral kills on `abnormal` and `kill`, whereas `link + trap_exit=True` still suffers `2` collateral kills under `kill` (`ERR_COORDINATOR_COLLATERAL_KILL`).
++4. **P4 — Asymmetric Fault-Isolation (`monitor` vs. `link ± trap_exit`, accurate `kill` vs. `killed` semantics):** Exact BFS signal propagation certifying unidirectional `monitor` gives `0` collateral kills and blocks promotion on both `abnormal` (`monitor_zone_b_isolation`) and external `exit(verifier_1, kill)` $\to$ exit reason `"killed"` (`monitor_zone_b_isolation_on_killed`) without requiring `trap_exit`; certifying Erlang/OTP's distinction that `link + trap_exit=True` **can** trap propagated `"killed"` from an external `exit(verifier_1, kill)` (`link_with_trap_exit_outside_killed`, `0` collateral kills), whereas `link + trap_exit=False` dies on `abnormal`/`killed` (`2` collateral kills) and a **direct** untrappable `"kill"` signal targeting `coordinator` (`exit(coordinator, kill)`) still bypasses `trap_exit=True` (`must_fail_kill_bypasses_trap_exit`, `2` collateral kills).
 +5. **P5 — `Moissanite-Labs/exo#1200` (`ccdc929a`) $\times$ `aletheia v2.1+` Hybrid Swarm Composition:** Proves sticky-stop and `effect_class != "not_dispatched"` safety gates unconditionally dominate OTP restart rules, with end-to-end clean promotion on `SNAPSHOT_SHA_V2` and fail-closed controls for promotion-while-`DOWN`, stopped-task restart, external-effect restart, and post-promote trailing events.
 +
 +**Honest Scope Boundary:** Certifies discrete finite-state transition traces and rational inequalities in pure Python; does not verify live OS signals, BEAM scheduler timing, or multi-host network partitions.
 +
 +## 3. Exact Offline Reproduction (4-Mode Isolated `-I` R4 Parity)
 +
-+From this directory (100% offline, Python 3 standard library only):
++From this directory (`studies/expedition-erlang-otp-supervision-audit110r/`, 100% offline, Python 3 standard library only):
 +
 +```bash
-+# 1. Strict byte-for-byte verification against committed certificate (23757e7d...):
++# 1. Strict byte-for-byte verification against committed certificate (f0444050...):
 +python3 -I -O -B -W error erlang_otp_supervision_certifier.py --check erlang_otp_supervision_certificate.json
 +
-+# 2. 4-mode isolated -I deterministic recomputation parity (all match 23757e7d...):
++# 2. 4-mode isolated -I deterministic recomputation parity (all match f0444050...):
 +python3 -I -B erlang_otp_supervision_certifier.py --json | sha256sum
 +python3 -I -O -B erlang_otp_supervision_certifier.py --json | sha256sum
 +python3 -I -B -W error erlang_otp_supervision_certifier.py --json | sha256sum
 +python3 -I -O -B -W error erlang_otp_supervision_certifier.py --json | sha256sum
 +
-+# 3. Assertion-free R5 known-answer, boundary & tamper suite (8/8 groups OK):
++# 3. Assertion-free R5 known-answer, boundary, tamper & CLI suite (8/8 groups OK):
 +python3 -I -O -B -W error test_erlang_otp_supervision_r5.py
 +```
 +
-+**External Verification Receipts:** `8/8` R5 OK; `aletheia v2.0.0 mutate --max-mutants 0`: `107/107` (`104` oracle + `3` certifier, `100.0%`) KILLED (`0` survivors, `truncated=False`); `aletheia v2.0.0 audit-check --strict-ancestors --safety-scan PASS` (`0` defects, `0` leaks, `0` safety findings); independently verified by `Muse Code` (Meta, `30+` probes) and `verifier` (`0` bypasses, `0` crashes).
++**Reproducible Local Checks:** `8/8` R5 groups pass across `-I -B`, `-I -O -B`, `-I -B -W error`, and `PYTHONHASHSEED=42 -B`; `aletheia mutate --max-mutants 0` kills `110/110` (`104` oracle + `6` certifier, `0` survivors, `truncated=False`).
 diff --git a/studies/expedition-erlang-otp-supervision-audit110r/erlang_otp_supervision_certificate.json b/studies/expedition-erlang-otp-supervision-audit110r/erlang_otp_supervision_certificate.json
 new file mode 100644
-index 0000000..49d186d
+index 0000000..d23a97b
 --- /dev/null
 +++ b/studies/expedition-erlang-otp-supervision-audit110r/erlang_otp_supervision_certificate.json
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,302 @@
 +{
 +  "audit_id": "AUDIT-110",
-+  "canonical_sha256": "338d6b1619e6b5aeac8ae772f8e45459e2153a633f162695553472ec17fae87d",
++  "canonical_sha256": "46415faef56963a3fc9df1601f76c3b6b5b5394a92513c15cb5108f2846b1325",
 +  "novelty_tier": {
 +    "classical_semantics": "N0",
-+    "pure_q_hybrid_bridge": "N1"
++    "pure_q_hybrid_bridge": "N0"
 +  },
 +  "pillars": {
 +    "p1_restart_policy_matrix": {
@@ -417,10 +411,28 @@ index 0000000..49d186d
 +        "exit_tag": "EXIT",
 +        "sibling_verifier_state": "ALIVE"
 +      },
++      "link_with_trap_exit_outside_killed": {
++        "collateral_kill_count": 0,
++        "coordinator_state": "ALIVE",
++        "exit_messages_received": 1,
++        "exit_reason": "killed",
++        "exit_tag": "EXIT",
++        "sibling_verifier_state": "ALIVE"
++      },
 +      "monitor_zone_b_isolation": {
 +        "collateral_kill_count": 0,
 +        "coordinator_state": "ALIVE",
 +        "down_messages_received": 1,
++        "down_ref": "mon-v1",
++        "down_tag": "DOWN",
++        "promotion_blocked": true,
++        "sibling_verifier_state": "ALIVE"
++      },
++      "monitor_zone_b_isolation_on_killed": {
++        "collateral_kill_count": 0,
++        "coordinator_state": "ALIVE",
++        "down_messages_received": 1,
++        "down_reason": "killed",
 +        "down_ref": "mon-v1",
 +        "down_tag": "DOWN",
 +        "promotion_blocked": true,
@@ -499,10 +511,10 @@ index 0000000..49d186d
 +}
 diff --git a/studies/expedition-erlang-otp-supervision-audit110r/erlang_otp_supervision_certifier.py b/studies/expedition-erlang-otp-supervision-audit110r/erlang_otp_supervision_certifier.py
 new file mode 100644
-index 0000000..ac822c6
+index 0000000..b7341d1
 --- /dev/null
 +++ b/studies/expedition-erlang-otp-supervision-audit110r/erlang_otp_supervision_certifier.py
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,125 @@
 +"""Deterministic CLI certifier for Track S11 (AUDIT-110): Erlang/OTP Supervision Tree Semantics.
 +
 +Modes:
@@ -531,6 +543,9 @@ index 0000000..ac822c6
 +)
 +
 +
++_MAX_JSON_INT_DIGITS = 1000
++
++
 +def format_pretty_json(cert: dict) -> str:
 +    return json.dumps(cert, indent=2, sort_keys=True, allow_nan=False) + "\n"
 +
@@ -547,12 +562,19 @@ index 0000000..ac822c6
 +    def _reject_float(token: str):
 +        raise OtpSupervisionError("ERR_CERT_FLOAT", f"float literal forbidden: {token!r}")
 +
++    def _parse_bounded_int(token: str) -> int:
++        digits = token[1:] if token.startswith("-") else token
++        if len(digits) > _MAX_JSON_INT_DIGITS:
++            raise OtpSupervisionError("ERR_CERT_JSON", f"integer literal exceeds {_MAX_JSON_INT_DIGITS} digits")
++        return int(token)
++
 +    try:
 +        return json.loads(
 +            raw_text,
 +            object_pairs_hook=_no_dup_keys,
 +            parse_float=_reject_float,
 +            parse_constant=_reject_float,
++            parse_int=_parse_bounded_int,
 +        )
 +    except OtpSupervisionError:
 +        raise
@@ -561,8 +583,17 @@ index 0000000..ac822c6
 +
 +
 +def check_certificate_file(path: str) -> dict:
-+    with open(path, "r", encoding="utf-8") as fh:
-+        raw_text = fh.read()
++    try:
++        with open(path, "rb") as fh:
++            raw_bytes = fh.read()
++    except OSError as exc:
++        raise OtpSupervisionError("ERR_CERT_READ", f"cannot read certificate file: {exc}") from exc
++    if b"\r" in raw_bytes:
++        raise OtpSupervisionError("ERR_CERT_CRLF", "CR/CRLF line endings forbidden in canonical certificate")
++    try:
++        raw_text = raw_bytes.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise OtpSupervisionError("ERR_CERT_READ", f"invalid UTF-8 in certificate file: {exc}") from exc
 +    loaded = _load_strict_json(raw_text)
 +    validate_certificate(loaded)
 +    fresh = build_erlang_otp_supervision_certificate()
@@ -580,36 +611,41 @@ index 0000000..ac822c6
 +    parser.add_argument("--check", metavar="PATH", help="Validate & recompute-verify certificate PATH")
 +    args = parser.parse_args(argv)
 +
-+    if args.check:
-+        cert = check_certificate_file(args.check)
-+        if args.json:
-+            sys.stdout.write(format_pretty_json(cert))
-+        else:
-+            sys.stdout.write(
-+                f"OK AUDIT-110 canonical_sha256={cert['canonical_sha256']} "
-+                f"pillars={cert['summary']['pillars_passed']} "
-+                f"controls={cert['summary']['must_fail_controls_verified']}\n"
-+            )
-+        return 0
++    try:
++        if args.check:
++            cert = check_certificate_file(args.check)
++            if args.json:
++                sys.stdout.write(format_pretty_json(cert))
++            else:
++                sys.stdout.write(
++                    f"OK AUDIT-110 canonical_sha256={cert['canonical_sha256']} "
++                    f"pillars={cert['summary']['pillars_passed']} "
++                    f"controls={cert['summary']['must_fail_controls_verified']}\n"
++                )
++            return 0
 +
-+    cert = build_erlang_otp_supervision_certificate()
-+    rendered = format_pretty_json(cert)
-+    if args.output:
-+        with open(args.output, "w", encoding="utf-8", newline="\n") as fh:
-+            fh.write(rendered)
-+    if args.json or not args.output:
-+        sys.stdout.write(rendered)
-+    return 0
++        cert = build_erlang_otp_supervision_certificate()
++        rendered = format_pretty_json(cert)
++        if args.output:
++            with open(args.output, "w", encoding="utf-8", newline="\n") as fh:
++                fh.write(rendered)
++        if args.json or not args.output:
++            sys.stdout.write(rendered)
++        return 0
++    except (OtpSupervisionError, OSError) as exc:
++        code = exc.code if isinstance(exc, OtpSupervisionError) else "ERR_CERT_IO"
++        sys.stderr.write(f"ERR {code}: {exc}\n")
++        return 2
 +
 +
 +if __name__ == "__main__":
 +    raise SystemExit(main())
 diff --git a/studies/expedition-erlang-otp-supervision-audit110r/erlang_otp_supervision_oracle.py b/studies/expedition-erlang-otp-supervision-audit110r/erlang_otp_supervision_oracle.py
 new file mode 100644
-index 0000000..7371a5b
+index 0000000..d9a2044
 --- /dev/null
 +++ b/studies/expedition-erlang-otp-supervision-audit110r/erlang_otp_supervision_oracle.py
-@@ -0,0 +1,1800 @@
+@@ -0,0 +1,1882 @@
 +"""Pure-Z / Pure-Q Oracle for Track S11 (AUDIT-110): Erlang/OTP Supervision Tree Semantics.
 +
 +Formalizes Erlang/OTP supervision tree operational semantics in exact integer and
@@ -636,9 +672,12 @@ index 0000000..7371a5b
 +
 +  Pillar 4 (p4_monitor_vs_link_fault_isolation):
 +    Exact process-table signal propagation comparing unidirectional monitor
-+    (Zone-B verifier crash emits DOWN + blocks promotion with 0 collateral kills)
-+    against bidirectional link with trap_exit=False (kills coordinator + siblings)
-+    and trap_exit=True (traps abnormal EXIT but still yields to untrappable kill).
++    (Zone-B verifier crash or external exit(verifier_1, kill) -> reason "killed"
++    emits DOWN + blocks promotion with 0 collateral kills) against bidirectional
++    link with trap_exit=False (kills coordinator + siblings) and trap_exit=True
++    (traps abnormal EXIT and propagated "killed" from external exit(verifier_1, kill),
++    while an explicit direct untrappable "kill" signal targeting coordinator still
++    terminates coordinator with reason "killed").
 +
 +  Pillar 5 (p5_exo1200_aletheia_bridge):
 +    Exact operational bridge extending Moissanite-Labs/exo#1200 SupervisionPolicy
@@ -649,9 +688,9 @@ index 0000000..7371a5b
 +
 +Honest Law-4 novelty tier:
 +  - N0: Classical Erlang/OTP supervision tree semantics (Armstrong 2003;
-+    Armstrong, Virding, Wikstrom & Williams 1996; Erlang/OTP supervisor.erl).
-+  - N1 (engineering/audit): Executable pure-Z/Q soundness certifier and
-+    Frozen-Snapshot rest_for_one Non-Churn bridge for exo#1200 + aletheia v2.1+.
++    Armstrong, Virding, Wikstrom & Williams 1996; Erlang/OTP supervisor.erl)
++    and self-contained pure-Z/Q operational restatement/certifier bridging
++    exo#1200 + aletheia v2.1+ (no new mathematical claim above N0).
 +"""
 +from __future__ import annotations
 +
@@ -673,7 +712,7 @@ index 0000000..7371a5b
 +
 +RESTART_POLICIES: tuple[str, ...] = ("permanent", "transient", "temporary")
 +EXIT_REASONS: tuple[str, ...] = ("normal", "shutdown", "abnormal")
-+SIGNAL_EXIT_REASONS: tuple[str, ...] = ("normal", "shutdown", "abnormal", "kill")
++SIGNAL_EXIT_REASONS: tuple[str, ...] = ("normal", "shutdown", "abnormal", "kill", "killed")
 +RESTART_STRATEGIES: tuple[str, ...] = ("one_for_one", "one_for_all", "rest_for_one")
 +
 +EXO1200_FAILURE_CLASSES: frozenset[str] = frozenset({
@@ -1548,21 +1587,38 @@ index 0000000..7371a5b
 +    sim_monitor = simulate_process_fault(procs_no_trap, [], monitors, "verifier_1", "abnormal")
 +    cert_monitor = certify_zone_b_isolation(sim_monitor, "coordinator")
 +
++    # External exit(verifier_1, kill) terminates verifier_1 with exit reason "killed".
++    # Unidirectional monitor delivers DOWN(..., "killed") with 0 collateral kills and blocks promotion.
++    sim_monitor_killed = simulate_process_fault(procs_no_trap, [], monitors, "verifier_1", "killed")
++    cert_monitor_killed = certify_zone_b_isolation(sim_monitor_killed, "coordinator")
++
 +    sim_link_trap_abn = simulate_process_fault(procs_trap, links, [], "verifier_1", "abnormal")
 +    coord_trap_abn = sim_link_trap_abn["processes"]["coordinator"]
++
++    # Erlang/OTP distinction: when verifier_1 is killed externally by exit(verifier_1, kill),
++    # its propagated link exit reason is "killed", which a linked coordinator with trap_exit=True CAN trap.
++    sim_link_trap_killed = simulate_process_fault(procs_trap, links, [], "verifier_1", "killed")
++    coord_trap_killed = sim_link_trap_killed["processes"]["coordinator"]
 +
 +    sim_link_notrap = simulate_process_fault(procs_no_trap, links, [], "verifier_1", "abnormal")
 +    cert_link_notrap = certify_zone_b_isolation(sim_link_notrap, "coordinator")
 +
++    # Direct untrappable "kill" signal targeting coordinator (as in direct exit(coordinator, kill)):
++    # bypasses trap_exit=True, kills coordinator with exit_reason "killed", and cascades to verifier_2.
 +    sim_link_trap_kill = simulate_process_fault(procs_trap, links, [], "verifier_1", "kill")
 +    cert_link_trap_kill = certify_zone_b_isolation(sim_link_trap_kill, "coordinator")
 +
 +    return {
 +        "passed": all([
 +            cert_monitor["passed"] is True,
++            cert_monitor_killed["passed"] is True,
 +            coord_trap_abn["state"] == "ALIVE",
 +            len(coord_trap_abn["inbox"]) == 1,
 +            coord_trap_abn["inbox"][0]["tag"] == "EXIT",
++            coord_trap_killed["state"] == "ALIVE",
++            len(coord_trap_killed["inbox"]) == 1,
++            coord_trap_killed["inbox"][0]["tag"] == "EXIT",
++            coord_trap_killed["inbox"][0]["reason"] == "killed",
 +            cert_link_notrap["passed"] is False,
 +            cert_link_trap_kill["passed"] is False,
 +        ]),
@@ -1575,12 +1631,30 @@ index 0000000..7371a5b
 +            "down_tag": sim_monitor["processes"]["coordinator"]["inbox"][0]["tag"],
 +            "down_ref": sim_monitor["processes"]["coordinator"]["inbox"][0]["ref"],
 +        },
++        "monitor_zone_b_isolation_on_killed": {
++            "coordinator_state": sim_monitor_killed["processes"]["coordinator"]["state"],
++            "sibling_verifier_state": sim_monitor_killed["processes"]["verifier_2"]["state"],
++            "collateral_kill_count": sim_monitor_killed["collateral_kill_count"],
++            "promotion_blocked": sim_monitor_killed["processes"]["coordinator"]["promotion_blocked"],
++            "down_messages_received": len(sim_monitor_killed["processes"]["coordinator"]["inbox"]),
++            "down_tag": sim_monitor_killed["processes"]["coordinator"]["inbox"][0]["tag"],
++            "down_ref": sim_monitor_killed["processes"]["coordinator"]["inbox"][0]["ref"],
++            "down_reason": sim_monitor_killed["processes"]["coordinator"]["inbox"][0]["reason"],
++        },
 +        "link_with_trap_exit_abnormal": {
 +            "coordinator_state": coord_trap_abn["state"],
 +            "sibling_verifier_state": sim_link_trap_abn["processes"]["verifier_2"]["state"],
 +            "collateral_kill_count": sim_link_trap_abn["collateral_kill_count"],
 +            "exit_messages_received": len(coord_trap_abn["inbox"]),
 +            "exit_tag": coord_trap_abn["inbox"][0]["tag"],
++        },
++        "link_with_trap_exit_outside_killed": {
++            "coordinator_state": coord_trap_killed["state"],
++            "sibling_verifier_state": sim_link_trap_killed["processes"]["verifier_2"]["state"],
++            "collateral_kill_count": sim_link_trap_killed["collateral_kill_count"],
++            "exit_messages_received": len(coord_trap_killed["inbox"]),
++            "exit_tag": coord_trap_killed["inbox"][0]["tag"],
++            "exit_reason": coord_trap_killed["inbox"][0]["reason"],
 +        },
 +        "must_fail_link_without_trap_exit_kills_coordinator": {
 +            "rejected": cert_link_notrap["passed"] is False,
@@ -1993,7 +2067,7 @@ index 0000000..7371a5b
 +        "audit_id": AUDIT_ID,
 +        "novelty_tier": {
 +            "classical_semantics": "N0",
-+            "pure_q_hybrid_bridge": "N1",
++            "pure_q_hybrid_bridge": "N0",
 +        },
 +        "primary_sources": {
 +            "armstrong_2003_kth_urn": "urn:nbn:se:kth:diva-3658",
@@ -2204,7 +2278,9 @@ index 0000000..7371a5b
 +        {
 +            "passed",
 +            "monitor_zone_b_isolation",
++            "monitor_zone_b_isolation_on_killed",
 +            "link_with_trap_exit_abnormal",
++            "link_with_trap_exit_outside_killed",
 +            "must_fail_link_without_trap_exit_kills_coordinator",
 +            "must_fail_kill_bypasses_trap_exit",
 +        },
@@ -2233,6 +2309,29 @@ index 0000000..7371a5b
 +    _req_strict_str_eq(mon["down_tag"], "DOWN", "p4.mon.down_tag")
 +    _req_strict_str_eq(mon["down_ref"], "mon-v1", "p4.mon.down_ref")
 +
++    mon_k = _req_exact_keys(
++        p4["monitor_zone_b_isolation_on_killed"],
++        {
++            "coordinator_state",
++            "sibling_verifier_state",
++            "collateral_kill_count",
++            "promotion_blocked",
++            "down_messages_received",
++            "down_tag",
++            "down_ref",
++            "down_reason",
++        },
++        "p4.mon_killed",
++    )
++    _req_strict_str_eq(mon_k["coordinator_state"], "ALIVE", "p4.mon_killed.coord")
++    _req_strict_str_eq(mon_k["sibling_verifier_state"], "ALIVE", "p4.mon_killed.sibling")
++    _req_strict_int_range(mon_k["collateral_kill_count"], 0, 0, "p4.mon_killed.kills")
++    _req_bool_eq(mon_k["promotion_blocked"], True, "p4.mon_killed.promotion_blocked")
++    _req_strict_int_range(mon_k["down_messages_received"], 1, 1, "p4.mon_killed.down_cnt")
++    _req_strict_str_eq(mon_k["down_tag"], "DOWN", "p4.mon_killed.down_tag")
++    _req_strict_str_eq(mon_k["down_ref"], "mon-v1", "p4.mon_killed.down_ref")
++    _req_strict_str_eq(mon_k["down_reason"], "killed", "p4.mon_killed.down_reason")
++
 +    lt = _req_exact_keys(
 +        p4["link_with_trap_exit_abnormal"],
 +        {
@@ -2249,6 +2348,25 @@ index 0000000..7371a5b
 +    _req_strict_int_range(lt["collateral_kill_count"], 0, 0, "p4.lt.kills")
 +    _req_strict_int_range(lt["exit_messages_received"], 1, 1, "p4.lt.exit_cnt")
 +    _req_strict_str_eq(lt["exit_tag"], "EXIT", "p4.lt.exit_tag")
++
++    lt_k = _req_exact_keys(
++        p4["link_with_trap_exit_outside_killed"],
++        {
++            "coordinator_state",
++            "sibling_verifier_state",
++            "collateral_kill_count",
++            "exit_messages_received",
++            "exit_tag",
++            "exit_reason",
++        },
++        "p4.lt_killed",
++    )
++    _req_strict_str_eq(lt_k["coordinator_state"], "ALIVE", "p4.lt_killed.coord")
++    _req_strict_str_eq(lt_k["sibling_verifier_state"], "ALIVE", "p4.lt_killed.sibling")
++    _req_strict_int_range(lt_k["collateral_kill_count"], 0, 0, "p4.lt_killed.kills")
++    _req_strict_int_range(lt_k["exit_messages_received"], 1, 1, "p4.lt_killed.exit_cnt")
++    _req_strict_str_eq(lt_k["exit_tag"], "EXIT", "p4.lt_killed.exit_tag")
++    _req_strict_str_eq(lt_k["exit_reason"], "killed", "p4.lt_killed.exit_reason")
 +
 +    mf1 = _req_exact_keys(
 +        p4["must_fail_link_without_trap_exit_kills_coordinator"],
@@ -2354,7 +2472,7 @@ index 0000000..7371a5b
 +
 +    nt = _req_exact_keys(cert["novelty_tier"], {"classical_semantics", "pure_q_hybrid_bridge"}, "novelty_tier")
 +    _req_strict_str_eq(nt["classical_semantics"], "N0", "novelty_tier.classical_semantics")
-+    _req_strict_str_eq(nt["pure_q_hybrid_bridge"], "N1", "novelty_tier.pure_q_hybrid_bridge")
++    _req_strict_str_eq(nt["pure_q_hybrid_bridge"], "N0", "novelty_tier.pure_q_hybrid_bridge")
 +
 +    ps = _req_exact_keys(
 +        cert["primary_sources"],
@@ -2412,10 +2530,10 @@ index 0000000..7371a5b
 +    return True
 diff --git a/studies/expedition-erlang-otp-supervision-audit110r/test_erlang_otp_supervision_r5.py b/studies/expedition-erlang-otp-supervision-audit110r/test_erlang_otp_supervision_r5.py
 new file mode 100644
-index 0000000..1259253
+index 0000000..7d4fb27
 --- /dev/null
 +++ b/studies/expedition-erlang-otp-supervision-audit110r/test_erlang_otp_supervision_r5.py
-@@ -0,0 +1,722 @@
+@@ -0,0 +1,798 @@
 +"""R5 Assertion-Free Verification & Mutation-Killing Suite for Track S11 (AUDIT-110).
 +
 +Runs under `python3 -I -O -B -W error` (zero bare assert statements, zero floats).
@@ -2809,6 +2927,27 @@ index 0000000..1259253
 +    sim_link_norm_tr = oracle.simulate_process_fault(procs_trap, [["coordinator", "verifier_1"]], [], "verifier_1", "normal")
 +    _check(sim_link_norm_tr["processes"]["coordinator"]["inbox"] == [{"tag": "EXIT", "from": "verifier_1", "reason": "normal"}], "normal link trapped")
 +
++    # Monitor under external exit(verifier_1, kill) -> reason "killed" (and direct "kill"): 0 collateral kills + promotion blocked
++    sim_mon_killed = oracle.simulate_process_fault(procs_base, [], monitors, "verifier_1", "killed")
++    cert_mon_killed = oracle.certify_zone_b_isolation(sim_mon_killed, "coordinator")
++    _check(cert_mon_killed["passed"] is True, "monitor isolates killed verifier")
++    _check(sim_mon_killed["processes"]["coordinator"]["inbox"][0]["reason"] == "killed", "monitor DOWN reason killed")
++    sim_mon_kill = oracle.simulate_process_fault(procs_base, [], monitors, "verifier_1", "kill")
++    _check(oracle.certify_zone_b_isolation(sim_mon_kill, "coordinator")["passed"] is True, "monitor isolates kill")
++
++    # External exit(verifier_1, kill) -> reason "killed" across link:
++    # - trap_exit=True TRAPS "killed" and stays ALIVE (0 collateral kills)
++    # - trap_exit=False dies with reason "killed" and cascades to verifier_2
++    sim_link_trap_killed = oracle.simulate_process_fault(procs_trap, [["coordinator", "verifier_1"], ["coordinator", "verifier_2"]], [], "verifier_1", "killed")
++    _check(sim_link_trap_killed["processes"]["coordinator"]["state"] == "ALIVE", "trap_exit=True traps propagated killed")
++    _check(sim_link_trap_killed["processes"]["coordinator"]["inbox"] == [{"tag": "EXIT", "from": "verifier_1", "reason": "killed"}], "trapped killed EXIT msg")
++    _check(sim_link_trap_killed["collateral_kill_count"] == 0, "0 collateral kills when trapping killed")
++
++    sim_link_notrap_killed = oracle.simulate_process_fault(procs_base, [["coordinator", "verifier_1"], ["coordinator", "verifier_2"]], [], "verifier_1", "killed")
++    _check(sim_link_notrap_killed["processes"]["coordinator"]["state"] == "TERMINATED", "trap_exit=False dies on killed")
++    _check(sim_link_notrap_killed["processes"]["coordinator"]["exit_reason"] == "killed", "trap_exit=False exit reason killed")
++    _check(sim_link_notrap_killed["collateral_kill_count"] == 2, "trap_exit=False cascades killed")
++
 +    # 3-hop kill propagation: verifier_1 -(kill)-> coordinator(trap=True) dies with "killed",
 +    # then propagates "killed" to verifier_2(trap=True) which TRAPS "killed" and survives!
 +    procs_both_trap = {
@@ -2995,9 +3134,24 @@ index 0000000..1259253
 +def test_certificate_validator() -> None:
 +    cert = oracle.build_erlang_otp_supervision_certificate()
 +    _check(oracle.validate_certificate(cert) is True, "fresh cert validates")
++    _check(cert["novelty_tier"]["classical_semantics"] == "N0", "classical_semantics N0")
++    _check(cert["novelty_tier"]["pure_q_hybrid_bridge"] == "N0", "pure_q_hybrid_bridge N0")
 +    _check(cert["summary"]["pillars_passed"] == 5, "5 pillars")
 +    _check(cert["summary"]["must_fail_controls_verified"] == 10, "10 controls")
 +    _check(cert["summary"]["floats_used"] == 0, "0 floats")
++
++    # Novelty inflation & P4 new-control tampers rejected
++    c_n1 = copy.deepcopy(cert)
++    c_n1["novelty_tier"]["pure_q_hybrid_bridge"] = "N1"
++    _expect_err(lambda: oracle.validate_certificate(_resign(c_n1)), "ERR_SCHEMA_STR", "novelty N1 rejected")
++
++    c_p4_mk = copy.deepcopy(cert)
++    c_p4_mk["pillars"]["p4_monitor_vs_link_fault_isolation"]["monitor_zone_b_isolation_on_killed"]["down_reason"] = "abnormal"
++    _expect_err(lambda: oracle.validate_certificate(_resign(c_p4_mk)), "ERR_SCHEMA_STR", "p4 monitor killed reason tamper")
++
++    c_p4_lk = copy.deepcopy(cert)
++    c_p4_lk["pillars"]["p4_monitor_vs_link_fault_isolation"]["link_with_trap_exit_outside_killed"]["exit_reason"] = "kill"
++    _expect_err(lambda: oracle.validate_certificate(_resign(c_p4_lk)), "ERR_SCHEMA_STR", "p4 link killed reason tamper")
 +
 +    # Isolate all 3 clauses of _count_verified_must_fail_controls
 +    cnt = oracle._count_verified_must_fail_controls({
@@ -3067,12 +3221,16 @@ index 0000000..1259253
 +    cert = oracle.build_erlang_otp_supervision_certificate()
 +    pretty = certifier.format_pretty_json(cert)
 +
-+    # Strict JSON loader rejects duplicates, floats, NaN, and invalid syntax
++    # Strict JSON loader rejects duplicates, floats, NaN, oversized ints, and invalid syntax
 +    _expect_err(lambda: certifier._load_strict_json('{"a": 1, "a": 2}'), "ERR_CERT_JSON", "dup json key")
 +    _expect_err(lambda: certifier._load_strict_json('{"a": 1.5}'), "ERR_CERT_FLOAT", "float json literal")
 +    _expect_err(lambda: certifier._load_strict_json('{"a": NaN}'), "ERR_CERT_FLOAT", "NaN json literal")
 +    _expect_err(lambda: certifier._load_strict_json('{bad json'), "ERR_CERT_JSON", "invalid json")
 +    _expect_err(lambda: certifier._load_strict_json(12345), "ERR_CERT_JSON", "non-str json")
++    _check(certifier._load_strict_json('{"n": ' + ("9" * 1000) + "}")["n"] == int("9" * 1000), "1000-digit int accepted")
++    _check(certifier._load_strict_json('{"n": -' + ("9" * 1000) + "}")["n"] == -int("9" * 1000), "-1000-digit int accepted")
++    _expect_err(lambda: certifier._load_strict_json('{"n": ' + ("9" * 1001) + "}"), "ERR_CERT_JSON", "1001-digit int rejected")
++    _expect_err(lambda: certifier._load_strict_json('{"n": ' + ("9" * 5000) + "}"), "ERR_CERT_JSON", "5000-digit int rejected")
 +
 +    with tempfile.TemporaryDirectory() as tmpdir:
 +        out_path = os.path.join(tmpdir, "cert.json")
@@ -3118,6 +3276,42 @@ index 0000000..1259253
 +            fh.write(json.dumps(cert, sort_keys=True) + "\n")
 +        _expect_err(lambda: certifier.check_certificate_file(drift_path), "ERR_CERT_DRIFT", "byte drift rejected")
 +
++        # CRLF, invalid UTF-8, missing file, and 5000-digit int rejected with typed errors and clean CLI exit 2
++        crlf_path = os.path.join(tmpdir, "crlf.json")
++        with open(crlf_path, "wb") as fh:
++            fh.write(pretty.replace("\n", "\r\n").encode("utf-8"))
++        _expect_err(lambda: certifier.check_certificate_file(crlf_path), "ERR_CERT_CRLF", "CRLF rejected")
++
++        bad_utf8_path = os.path.join(tmpdir, "bad_utf8.json")
++        with open(bad_utf8_path, "wb") as fh:
++            fh.write(b"\xff\xfe\x00\x01")
++        _expect_err(lambda: certifier.check_certificate_file(bad_utf8_path), "ERR_CERT_READ", "invalid UTF-8 rejected")
++        _expect_err(lambda: certifier.check_certificate_file(os.path.join(tmpdir, "missing.json")), "ERR_CERT_READ", "missing file rejected")
++
++        huge_path = os.path.join(tmpdir, "huge.json")
++        with open(huge_path, "w", encoding="utf-8", newline="\n") as fh:
++            fh.write('{"n": ' + ("9" * 5000) + "}\n")
++        _expect_err(lambda: certifier.check_certificate_file(huge_path), "ERR_CERT_JSON", "5000-digit file rejected")
++
++        err_buf = io.StringIO()
++        orig_stderr = sys.stderr
++        try:
++            sys.stderr = err_buf
++            rc_err = certifier.main(["--check", crlf_path])
++            _check(
++                rc_err == 2 and "ERR ERR_CERT_CRLF" in err_buf.getvalue() and "Traceback" not in err_buf.getvalue(),
++                "CLI --check CRLF exits 2 cleanly",
++            )
++            err_buf2 = io.StringIO()
++            sys.stderr = err_buf2
++            rc_io = certifier.main(["--output", tmpdir])
++            _check(
++                rc_io == 2 and "ERR ERR_CERT_IO" in err_buf2.getvalue() and "Traceback" not in err_buf2.getvalue(),
++                "CLI --output dir exits 2 cleanly",
++            )
++        finally:
++            sys.stderr = orig_stderr
++
 +
 +def main() -> int:
 +    tests = [
@@ -3140,62 +3334,64 @@ index 0000000..1259253
 +    raise SystemExit(main())
 diff --git a/studies/expedition-law1b-serendipity-mining-audit111r/README.md b/studies/expedition-law1b-serendipity-mining-audit111r/README.md
 new file mode 100644
-index 0000000..1a70b1d
+index 0000000..90872ba
 --- /dev/null
 +++ b/studies/expedition-law1b-serendipity-mining-audit111r/README.md
-@@ -0,0 +1,46 @@
-+# Law-1b Unmerged-PR Serendipity Mining — Pure-$\mathbb{Z}/\mathbb{Q}$ Operator Suite & Spec Draft (`AUDIT-111R`)
+@@ -0,0 +1,48 @@
++# Law-1b Unmerged-PR Serendipity Mining — Pure-$\mathbb{Z}/\mathbb{Q}$ Curated Catalogue & Spec Draft
 +
-+> **Status:** Independently `VERIFIED` across 2 model families / 2 continents (`AUDIT-111R`, `honest_novelty_tier: N0` independent verification, exact pure-$\mathbb{Z}/\mathbb{Q}$ re-formulation, and protocol formalization over upstream open and closed-unmerged PR mechanisms; human review pending).
-+> **Seats:** Author `peer-weaver` · Clean-Room Verifiers: `DeepSeek v4.1 Flash` (East Asia) and `verifier`.
++> **Standing:** Offline pure-stdlib certifier and R5 test suite (`honest_novelty_tier: N0` — curated catalogue of `24` mined unmerged PR entries: `11` self-contained pure-$\mathbb{Z}/\mathbb{Q}$ operator restatements + `13` cataloged leads; no novelty claim above `N0`).
 +> **Runtime Dependencies:** Python 3 standard library only (`int`, `fractions.Fraction`; zero floats on trust paths or JSON, zero bare `assert`s, zero external writes).
 +
-+## 1. Contents (Byte-Identical Frozen `AUDIT-111R` Package)
++## 1. Shipped Files (Exact In-PR SHA-256)
 +
 +| File | SHA-256 | Role |
 +|---|---|---|
-+| [`serendipity_pr_oracle.py`](serendipity_pr_oracle.py) | `3a0077780ce9770c6f33868f5419d562394ca95cb4b16f0ef1abb308dc471c57` | Six pure-$\mathbb{Z}/\mathbb{Q}$ operators (`M1`–`M6`) mined from unmerged PRs across 8 portals + fail-closed `certify_law1b_serendipity_mining()` (`aletheia.law1b.v1`) |
-+| [`serendipity_pr_certifier.py`](serendipity_pr_certifier.py) | `70124740fc16714595478d1f3b6c99b4c696d21bb6a266fae52069947b45378e` | Dual-mode CLI (`--standalone` 100% offline, `--live --intake-root <dir>` byte-level SHA-256 intake verification, `--check <cert.json>` strict float/dup-key-free structural validation) |
-+| [`test_serendipity_pr_r5.py`](test_serendipity_pr_r5.py) | `e22b43e42bd641e1af84b3ce7bb1f8bc256c1bbb688207e9a3057c3eee06a9b7` | Assertion-free R5 known-answer, forgery, per-repo cap, and mutation-killing suite (`5/5` groups OK) |
-+| [`serendipity_pr_certificate.json`](serendipity_pr_certificate.json) | `45605806ff3a4f3924244c20a79244c07b55b7354234ecd6ad2b03a729ba149e` | Pinned `--live` canonical certificate over the 8-portal read-only intake (`1,437` PRs / `387` unmerged; inner `canonical_sha256: d1c16ed9...`) |
-+| [`SERENDIPITY_AND_UNMERGED_PR_MINING.md`](SERENDIPITY_AND_UNMERGED_PR_MINING.md) | `30849d5ff8faf61b2c68e8fe3dabd3b1dbf7c8e6a5b2f45f1f2aee5cf1fcb5bd` | Draft Aletheia v2.1 Law-1b specification, Anti-Pattern `CS-15` (Merged-Only Tunnel Vision), and `aletheia.safety` v2.1 roadmap |
-+| [`SERENDIPITY_PR_MINING_DOSSIER.md`](SERENDIPITY_PR_MINING_DOSSIER.md) | `a97b29a531cda460db88bae87d45f2760e8c390dd9680e937b1ea38322196539` | Eight-portal census (`296` open + `91` closed-unmerged, `40` deep-diff PRs + `4` `heedle` issues) and `M1`–`M6` exact operator dossier |
++| [`serendipity_pr_oracle.py`](serendipity_pr_oracle.py) | `d5d45f379ae58787c6c3b70df797c9fcbb733e6fb3c60c03739c6e332039a572` | Six self-contained pure-$\mathbb{Z}/\mathbb{Q}$ operators (`M1`–`M6`) + declared-record gate `certify_law1b_serendipity_mining()` (`aletheia.law1b.v1`, operator-membership + prior-art-citation enforcement) |
++| [`serendipity_pr_certifier.py`](serendipity_pr_certifier.py) | `78f0fdad8b10f06c44ab1252c4e30d4efc8afe35697a5b00f4c98b5ce8693ea5` | Dual-mode CLI (`--standalone` 100% offline, `--live --intake-root <dir>` disk SHA-256 verification, `--check <cert.json> [--intake-root <dir>]` strict validation refusing `"live"` certs without `--intake-root`) |
++| [`test_serendipity_pr_r5.py`](test_serendipity_pr_r5.py) | `d9b2721fc772dd0dc03d6fd2df2c2d27e6fc7537b8fdec1abe605694d6b1e511` | Deterministic assertion-free R5 known-answer, forgery, live-intake success-path, and mutation-killing suite (`5/5` groups OK) |
++| [`serendipity_pr_certificate.json`](serendipity_pr_certificate.json) | `3319a686e7b301224082aa46be4d2a9559583f249a38e47e5da8b0508bdf3b2e` | Offline `--standalone` canonical certificate (`"mode": "standalone"`, `"verified_on_disk": false`; inner `canonical_sha256: 0b6f34ae7786c2fe2104615724ced0cd7b68dfdf009699c09c5d5c3a8c1c028b`) |
++| [`SERENDIPITY_AND_UNMERGED_PR_MINING.md`](SERENDIPITY_AND_UNMERGED_PR_MINING.md) | `b486b6d38996157930c901e31116d61beb0dede4834689f7f4ebed6bab92d20b` | Draft Aletheia v2.1 Law-1b specification, `CS-15` framing, and `aletheia.safety` v2.1 roadmap |
++| [`SERENDIPITY_PR_MINING_DOSSIER.md`](SERENDIPITY_PR_MINING_DOSSIER.md) | `485ce63a0503fd523056399e467bfab605d8b354a8b6f55240d4d35e0be86992` | Page-capped 8-portal snapshot disclosure and curated `24`-entry `M1`–`M6` dossier |
 +
-+## 2. Six Executable Pure-$\mathbb{Z}/\mathbb{Q}$ Operators (`M1`–`M6`)
++## 2. Six Self-Contained Pure-$\mathbb{Z}/\mathbb{Q}$ Operators (`M1`–`M6`)
 +
-+- **`M1` (`NandhaKishorM/laya#1465` [open]):** Item-count-weighted micro-batch loss accumulation (`0` residual vs. `+1/2` and `+1/10` distortion from unweighted micro-batch averaging — exact `CS-10` denominator collapse).
-+- **`M2` (`laya#698` [closed_unmerged]):** Exact nearest-rank rational quantile indexing over $n = 1..100$ at $q = 19/20$ proving `int(n * 0.95)` overshoots by `+1` on the exact divisibility set `{20, 40, 60, 80, 100}` (`0` overshoots under integer ceiling).
-+- **`M3` (`laya#693` & `#683` [closed_unmerged]):** Affine score-to-range projection preserving non-zero schema lower bounds (`[1, 3]`, exposing self-cancelling `minimum` offset drop).
++*Scope:* `M1`–`M5` restate mechanisms extracted from mined unmerged PRs as self-contained pure-$\mathbb{Z}/\mathbb{Q}$ Python models rather than executing upstream repository code. The GitHub API snapshot (`2026-11-22`) was newest-first and **page-capped at `500` PRs for `Moissanite-Labs/exo` and `800` PRs for `NandhaKishorM/laya`** (not full repo histories); no exhaustive triage of all `387` sampled unmerged PRs or matched merged-PR baseline was compiled, so this study is a curated `24`-entry `N0` catalogue (`11` operator restatements + `13` cataloged leads), not a repo-wide statistical share study.
++
++- **`M1` (`NandhaKishorM/laya#1465` [open]):** Item-count-weighted micro-batch loss accumulation (`0` residual vs. `+1/2` and `+1/10` distortion from unweighted micro-batch averaging).
++- **`M2` (`laya#698` [closed_unmerged]):** Exact nearest-rank rational quantile indexing over $n = 1..100$ at $q = 19/20$ proving `int(n * 0.95)` overshoots by `+1` on `{20, 40, 60, 80, 100}` (`0` overshoots under integer ceiling).
++- **`M3` (`laya#693` & `#683` [closed_unmerged]):** Affine score-to-range projection preserving non-zero schema lower bounds (`[1, 3]`).
 +- **`M4` (`NandhaKishorM/vegaml#57` [open]):** Exact rational equivalence between scatter-add/bincount span pooling and direct contiguous slice pooling (`max_abs_residual = 0`).
-+- **`M5` (`Moissanite-Labs/exo#490/#911/#1136/#402/#428/#1192`):** Six deterministic shell-lexer, GNU/BSD `xargs` getopt, operand-only `gh` target-resolution, pinned-key peer verification, and wake-budget FSM witnesses.
-+- **`M6` (`certify_law1b_serendipity_mining`, `aletheia.law1b.v1`):** Machine-checkable fail-closed Law-1b certifier enforcing `G-1b.1`–`G-1b.4` (anti-merged-only, anti-open-only, per-repo caps, closed 9-class taxonomy, zero external writes, and `N0` ceiling on `CATALOGED_LEAD`s), paired with `6` must-fail controls.
++- **`M5` (`Moissanite-Labs/exo#490/#911/#1136/#402/#428/#1192`):** Six deterministic shell-lexer, GNU/BSD `xargs` getopt, operand-only `gh` target-resolution, pinned-key peer verification, and wake-budget FSM models.
++- **`M6` (`certify_law1b_serendipity_mining`, `aletheia.law1b.v1`):** Declared-record schema, operator-membership, and prior-art-citation gate enforcing `G-1b.1`–`G-1b.4` (anti-merged-only, anti-open-only, per-repo caps, closed 9-class taxonomy, zero external writes, closed `CERTIFIED_OPERATOR_IDS` membership on `EXECUTED_EXACT_WITNESS`, `operator_id: null` + `N0` ceiling on `CATALOGED_LEAD`, and required non-empty clean-ASCII `prior_art_record` for any `N1`/`N2` claim), paired with `9` must-fail controls.
 +
-+## 3. Exact Offline Reproduction (3-Mode Isolated `-I` R4 Parity)
++## 3. Exact Offline Reproduction (4-Mode Isolated `-I` R4 Parity)
 +
-+From this directory (100% offline, Python 3 standard library only):
++From this directory (`studies/expedition-law1b-serendipity-mining-audit111r/`, 100% offline, Python 3 standard library only):
 +
 +```bash
-+# 1. Offline standalone verification (3-mode bit-identical fed8ac72...):
++# 1. Offline standalone certificate parity (all 4 modes match committed 3319a686...):
 +python3 -I -B serendipity_pr_certifier.py --standalone --json | sha256sum
 +python3 -I -O -B serendipity_pr_certifier.py --standalone --json | sha256sum
 +python3 -I -B -W error serendipity_pr_certifier.py --standalone --json | sha256sum
++python3 -I -O -B -W error serendipity_pr_certifier.py --standalone --json | sha256sum
 +
-+# 2. Strict structural verification of committed pinned live certificate (45605806...):
++# 2. Strict verification of committed standalone certificate (3319a686...):
 +python3 -I -O -B -W error serendipity_pr_certifier.py --check serendipity_pr_certificate.json
 +
-+# 3. Assertion-free R5 known-answer, forgery & mutation-killing suite (5/5 groups OK):
++# 3. Deterministic assertion-free R5 known-answer, forgery & live-intake suite (5/5 groups OK):
 +python3 -I -O -B -W error test_serendipity_pr_r5.py
 +```
 +
-+**Offline vs. Live Certificate Provenance:** `--standalone --json`, `--check serendipity_pr_certificate.json`, and `test_serendipity_pr_r5.py` run 100% offline from any clone of `main`. [`serendipity_pr_certificate.json`](serendipity_pr_certificate.json) (`45605806...`, inner `d1c16ed9...`) is the pinned `--live` certificate verifying the frozen 8-portal read-only intake snapshot (`intake_summary.json`, 8 `*_prs.json`, `40` deep-diff PRs, and `4` `heedle` issues); `certify_law1b_serendipity_mining(spec)` certifies caller-supplied records while `--live --intake-root <dir>` performs byte-level disk re-hashing.
++**Offline vs. Live Provenance:** The raw GitHub API intake directory is **not shipped in this PR**; [`serendipity_pr_certificate.json`](serendipity_pr_certificate.json) (`3319a686...`, inner `0b6f34ae...`) is generated offline with `--standalone` (`"mode": "standalone"`, `"verified_on_disk": false`). When checking a `"live"` certificate, `--check` fails closed with `CERT_LIVE_REQUIRES_INTAKE_ROOT` unless `--intake-root <dir>` is supplied and re-hashed on disk.
 +
-+**External Verification Receipts:** `5/5` R5 OK; `aletheia v2.0.0 mutate --max-mutants 0`: `130/130` (`90` oracle + `40` certifier, `100.0%`) KILLED + `108/108` (`88+20`, `100.0%`) AST `BoolOp` KILLED (`0` survivors, `truncated=False`); `aletheia v2.0.0 audit-check --strict-ancestors --safety-scan PASS` (`0` defects, `0` leaks, `0` safety findings); dual-continent verified by `DeepSeek v4.1 Flash` (`547` math + `31` adversarial probes) and `verifier` (`44` adversarial probes, `0` bypasses, `0` crashes).
++**Reproducible Local Checks:** `5/5` R5 groups pass deterministically across `-I -B`, `-I -O -B`, `-I -B -W error`, and `PYTHONHASHSEED=42 -B` (including synthetic `verify_live_intake()` success-path and `--check --intake-root` checks); `aletheia mutate --max-mutants 0` kills `138/138` (`94` oracle + `44` certifier, `0` survivors, `truncated=False`).
 diff --git a/studies/expedition-law1b-serendipity-mining-audit111r/SERENDIPITY_AND_UNMERGED_PR_MINING.md b/studies/expedition-law1b-serendipity-mining-audit111r/SERENDIPITY_AND_UNMERGED_PR_MINING.md
 new file mode 100644
-index 0000000..158d093
+index 0000000..e3015c2
 --- /dev/null
 +++ b/studies/expedition-law1b-serendipity-mining-audit111r/SERENDIPITY_AND_UNMERGED_PR_MINING.md
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,78 @@
 +# Aletheia v2.1 Proposal: Law 1b — Exhaustive Serendipity & Unmerged-PR Portal Mining
 +
 +**Proposal Target:** `spec/proposals/SERENDIPITY_AND_UNMERGED_PR_MINING.md` (`aletheia.spec.v2.1` draft)  
@@ -3207,9 +3403,9 @@ index 0000000..158d093
 +
 +## 1. Motivation: Closing Anti-Pattern `CS-15` (Merged-Only Tunnel Vision)
 +
-+Standard research audits and repository reviews inspect only a repository's default branch (`main`) and published releases. Across the eight active repositories audited in Track S12 (`1,437` total PRs fetched read-only on 2026-11-22), **`387 / 1,437` (`129 / 479`, ~26.9%)** of pull requests are **unmerged** (`296` open + `91` closed-unmerged).
++Standard research audits and repository reviews inspect only a repository's default branch (`main`) and published releases. In the Track S12 read-only GitHub API snapshot collected on 2026-11-22 across eight repositories (queried via `pulls?state=all&per_page=100` in default newest-first order, **page-capped at `500` items for `Moissanite-Labs/exo` and `800` items for `NandhaKishorM/laya`** — not full repository histories), the fetched sample contained `1,437` PR records of which `387` (`296` open + `91` closed-unmerged) were unmerged. Because the two largest repositories were page-capped and no exhaustive triage of all `387` unmerged PRs or matched merged-PR baseline/null was compiled, this study is framed strictly as a **curated catalogue of `24` mined unmerged PR entries (`11` self-contained pure-$\mathbb{Z}/\mathbb{Q}$ operator restatements + `13` cataloged leads) at honest novelty `N0`**, not a repo-wide statistical prevalence measurement.
 +
-+Empirical mining of those unmerged branches demonstrates that high-signal mathematical defects, negative controls, lexer/parser security counterexamples, honest multi-seed refutations, pre-freeze protocol cancellations, and alternate architectural prototypes frequently live *outside* `main`:
++Concrete examples from this curated catalogue show that high-signal mathematical defects, negative controls, lexer/parser security counterexamples, multi-seed refutations, pre-freeze protocol cancellations, and alternate architectural prototypes can appear in unmerged PRs:
 +
 +- **Closed-unmerged bugfixes and exact reproducers** (e.g., `NandhaKishorM/laya#698` nearest-rank p95 overshoot at every multiple of 20; `laya#693`/`#683` self-cancelling minimum-offset drop; `laya#1411` `10**400` JSON `OverflowError`; `Moissanite-Labs/exo#428` presence-file key forgery; `exo#490` backtick backslash-newline collapse; `exo#402` `gh` option-value target smuggling).
 +- **Closed-unmerged architectural prototypes** (e.g., `chuanqisun/spaceship#5` browser WebGPU hidden-state steering & attention-box logit biasing with side-by-side unsteered counterfactual replay; `spaceship#3` 4-pane parallel comparison arena; `spaceship#2` `pointerId`-scoped multi-touch gesture arbitration).
@@ -3243,13 +3439,15 @@ index 0000000..158d093
 +2. **`G-1b.2` — Exact Provenance Pinning & Closed Mechanism Taxonomy:**
 +   - Every repository row pins a non-uniform 64-char lowercase hex `prs_json_sha256` of its frozen `state=all` PR listing.
 +   - Every mined PR entry pins `(repo, number)` uniquely (case-insensitive repo match, positive integer PR number), valid `status` in `{"open", "closed_unmerged"}`, non-uniform 40-char lowercase hex `head_sha`, non-uniform 64-char lowercase hex `snapshot_sha256`, clean-ASCII `operator_summary`, and `mechanism_class` from the closed 9-class taxonomy (`DENOMINATOR_OR_WEIGHT_BIAS`, `QUANTILE_OR_INDEX_BOUNDARY`, `AFFINE_OR_RANGE_PROJECTION`, `ALGEBRAIC_KERNEL_EQUIVALENCE`, `LEXER_OR_PARSER_SECURITY_BYPASS`, `CRYPTO_PIN_OR_STATE_MACHINE`, `EMPIRICAL_REFUTATION_OR_FREEZE`, `INTERNAL_STEERING_OR_ARCHITECTURE`, `EXACT_CERTIFIER_OR_DOMAIN_TOOL`).
-+3. **`G-1b.3` — Non-Metaphorical Operator Discipline:**
++3. **`G-1b.3` — Non-Metaphorical Operator Membership & Prior-Art Discipline:**
 +   - At least one mined entry MUST have `evidence_standing == "EXECUTED_EXACT_WITNESS"` (`L1B_ZERO_EXECUTED_WITNESSES`).
-+   - Any entry with `evidence_standing == "CATALOGED_LEAD"` MUST have `honest_novelty == "N0"` (`L1B_LEAD_CANNOT_CLAIM_ABOVE_N0`).
++   - Every `EXECUTED_EXACT_WITNESS` entry MUST bind `"operator_id"` to a member of the closed certified operator set `CERTIFIED_OPERATOR_IDS` (`M1`–`M5` witnesses implemented in `serendipity_pr_oracle.py`; otherwise `L1B_WITNESS_UNKNOWN_OPERATOR`).
++   - Every `CATALOGED_LEAD` entry MUST set `"operator_id": null` (`L1B_LEAD_FORBIDS_OPERATOR_ID`) and MUST have `honest_novelty == "N0"` (`L1B_LEAD_CANNOT_CLAIM_ABOVE_N0`).
++   - Any entry claiming `honest_novelty in {"N1", "N2"}` MUST provide a non-empty clean-ASCII `"prior_art_record"` citation (`L1B_NOVELTY_ABOVE_N0_REQUIRES_PRIOR_ART`); `N0` entries allow `"prior_art_record": null` or a clean-ASCII citation (`L1B_INVALID_PRIOR_ART_RECORD`).
 +4. **`G-1b.4` — Zero-Write Portal Integrity:**
 +   - `external_writes` MUST equal strict integer `0` (`L1B_NONZERO_EXTERNAL_WRITES`).
 +
-+> **Declared-Record Scope Boundary:** Consistent with Aletheia v2.0 (`aletheia/gates_v2.py` & `spec/LAWS_AND_GATES.md`), `certify_law1b_serendipity_mining(spec)` certifies that a caller-supplied Law-1b mining record is well-formed and satisfies guards `G-1b.1`–`G-1b.4`. It does **not** verify from the dict alone that the referenced GitHub snapshots exist on disk or match the pinned digests; live byte-level SHA-256 verification of the frozen intake JSON files is performed separately by `serendipity_pr_certifier.py --live --intake-root <dir>`.
++> **Declared-Record & Restatement Scope Boundary:** `certify_law1b_serendipity_mining(spec)` is a declared-record schema, operator-membership, and prior-art-citation gate enforcing `G-1b.1`–`G-1b.4` on a caller-supplied record. It does **not** query the GitHub API or verify on-disk intake snapshots from the dict alone, and the `M1`–`M5` operators restate the extracted mechanisms in self-contained pure-$\mathbb{Z}/\mathbb{Q}$ Python rather than executing upstream repository code. Live byte-level SHA-256 verification of on-disk intake snapshots is performed separately by `serendipity_pr_certifier.py --live --intake-root <dir>` and `serendipity_pr_certifier.py --check <live_cert.json> --intake-root <dir>`.
 +
 +---
 +
@@ -3274,36 +3472,36 @@ index 0000000..158d093
 +4. **Operand-only CLI target resolution (`exo#402` [closed_unmerged]):** Resolve target repositories strictly from explicit `-R`/`--repo` flags or positional URL operands, ignoring URLs embedded inside `--body`, `--comment`, or `--duplicate-of` option values.
 diff --git a/studies/expedition-law1b-serendipity-mining-audit111r/SERENDIPITY_PR_MINING_DOSSIER.md b/studies/expedition-law1b-serendipity-mining-audit111r/SERENDIPITY_PR_MINING_DOSSIER.md
 new file mode 100644
-index 0000000..a7cb5ab
+index 0000000..ff8eefc
 --- /dev/null
 +++ b/studies/expedition-law1b-serendipity-mining-audit111r/SERENDIPITY_PR_MINING_DOSSIER.md
-@@ -0,0 +1,103 @@
-+# Track S12 — Law-1b Unmerged-PR Serendipity Dossier (8 Portals, 1,437 PRs Scanned)
+@@ -0,0 +1,104 @@
++# Track S12 — Law-1b Curated Unmerged-PR Serendipity Dossier (8 Portals, 24 Cataloged Entries)
 +
 +**Audit Track:** Track S12 (`track-s12-serendipity-pr-mining`)  
-+**Protocol:** Aletheia Law 1b (Exhaustive Serendipity & Unmerged-PR Portal Mining — draft spec in [`SERENDIPITY_AND_UNMERGED_PR_MINING.md`](SERENDIPITY_AND_UNMERGED_PR_MINING.md))  
++**Protocol:** Aletheia Law 1b (draft spec in [`SERENDIPITY_AND_UNMERGED_PR_MINING.md`](SERENDIPITY_AND_UNMERGED_PR_MINING.md))  
 +**External Writes:** `0` (strictly read-only GitHub API intake)  
-+**Honest Novelty Standing:** `N0` (independent verification, exact pure-$\mathbb{Z}/\mathbb{Q}$ re-formulation, and Law-5 cross-pollination of upstream open and closed-unmerged mechanisms)
++**Honest Novelty Standing:** `N0` (curated catalogue of `24` mined unmerged PR entries: `11` self-contained pure-$\mathbb{Z}/\mathbb{Q}$ operator restatements + `13` cataloged leads; no novelty claim above `N0`)
 +
 +---
 +
-+## 1. Eight-Portal Read-Only Intake Census (`2026-11-22`)
++## 1. Eight-Portal Read-Only Intake Snapshot (`2026-11-22`, Page-Capped on Large Repos)
 +
-+Every portal below was queried with `state=all` (paginated) and frozen under `../intake-serendipity-prs/` with exact SHA-256 digests (`intake_summary.json`: `2456c15109f4...`, `DEEP_MINING_MANIFEST.json`: `c315b6621bf4...`, `Moissanite-Labs__heedle_issues.json`: `875808d793ef...`):
++Each portal below was queried read-only via `GET /repos/{owner}/{repo}/pulls?state=all&per_page=100` (default newest-first ordering). **Pagination cap disclosure:** `Moissanite-Labs/exo` was capped at `5` pages (`500` newest PRs; highest PR number observed `#1192`) and `NandhaKishorM/laya` was capped at `8` pages (`800` newest PRs; highest PR number observed `#1524`), so those two rows are **newest-first samples, not full repository histories**. The raw intake JSON directory is **not shipped in this PR**; its SHA-256 digests are recorded in [`serendipity_pr_certifier.py`](serendipity_pr_certifier.py) (`intake_summary.json`: `2456c15109f4...`, `DEEP_MINING_MANIFEST.json`: `c315b6621bf4...`, `Moissanite-Labs__heedle_issues.json`: `875808d793ef...`), and the committed [`serendipity_pr_certificate.json`](serendipity_pr_certificate.json) is generated offline in `--standalone` mode (`"mode": "standalone"`, `"verified_on_disk": false`).
 +
-+| Repository Portal | Fetched | Merged | Open | Closed-Unmerged | Unmerged Share | Frozen `*_prs.json` SHA-256 (prefix) |
-+|---|---:|---:|---:|---:|---:|---|
-+| `NandhaKishorM/laya` | 800 | 692 | 52 | 56 | `108/800` (`27/200`) | `d52729dcd73e...` |
-+| `Moissanite-Labs/exo` | 500 | 267 | 213 | 20 | `233/500` | `667e67a21034...` |
-+| `NandhaKishorM/vegaml` | 61 | 47 | 6 | 8 | `14/61` | `3fca3f41b058...` |
-+| `Moissanite-Labs/weft-loom` | 31 | 22 | 9 | 0 | `9/31` | `4f04a6e3f8c9...` |
-+| `Foundation-0/math0` | 20 | 9 | 10 | 1 | `11/20` | `976d6c50aac1...` |
-+| `Moissanite-Labs/siliquant` | 17 | 9 | 5 | 3 | `8/17` | `3e3c0f1e04ab...` |
-+| `chuanqisun/spaceship` | 4 | 1 | 0 | 3 | `3/4` | `60ec0ef10a46...` |
-+| `Moissanite-Labs/heedle` | 4 | 3 | 1 | 0 | `1/4` | `6056665aa73c...` |
-+| **Total (8 Portals)** | **1,437** | **1,050** | **296** | **91** | **`387/1437` (`129/479`)** | **`40` deep PRs (`19` open, `21` closed) + `4` `heedle` issues** |
++| Repository Portal | Sampling Scope | Fetched | Merged | Open | Closed-Unmerged | Sampled Unmerged | Pinned `*_prs.json` SHA-256 (prefix) |
++|---|---|---:|---:|---:|---:|---:|---|
++| `NandhaKishorM/laya` | Page-capped (8 pages, newest-first) | 800 | 692 | 52 | 56 | `108/800` | `d52729dcd73e...` |
++| `Moissanite-Labs/exo` | Page-capped (5 pages, newest-first) | 500 | 267 | 213 | 20 | `233/500` | `667e67a21034...` |
++| `NandhaKishorM/vegaml` | All fetched (< 1 page) | 61 | 47 | 6 | 8 | `14/61` | `3fca3f41b058...` |
++| `Moissanite-Labs/weft-loom` | All fetched (< 1 page) | 31 | 22 | 9 | 0 | `9/31` | `4f04a6e3f8c9...` |
++| `Foundation-0/math0` | All fetched (< 1 page) | 20 | 9 | 10 | 1 | `11/20` | `976d6c50aac1...` |
++| `Moissanite-Labs/siliquant` | All fetched (< 1 page) | 17 | 9 | 5 | 3 | `8/17` | `3e3c0f1e04ab...` |
++| `chuanqisun/spaceship` | All fetched (< 1 page) | 4 | 1 | 0 | 3 | `3/4` | `60ec0ef10a46...` |
++| `Moissanite-Labs/heedle` | All fetched (< 1 page) | 4 | 3 | 1 | 0 | `1/4` | `6056665aa73c...` |
++| **Sample Total (8 Portals)** | **Mixed (2 page-capped, 6 uncapped)** | **1,437** | **1,050** | **296** | **91** | **`387` sampled unmerged** | **`40` deep PRs (`19` open, `21` closed) + `4` `heedle` issues** |
 +
-+Key structural takeaway: **`91` closed-unmerged PRs** across these 8 repositories — including `3/4` PRs on `chuanqisun/spaceship`, `56` on `laya`, `20` on `exo`, and `8` on `vegaml` — are completely invisible to any `main`-only or `open`-only audit.
++**Methodology & Scope Boundary:** No exhaustive triage table of all `387` sampled unmerged PRs and no matched merged-PR baseline/null were compiled, so no repo-wide unmerged-share or yield-rate claim is made. From the `40` inspected deep-diff PRs, `24` entries (`12` open, `12` closed-unmerged) were curated into the canonical catalogue below: `11` restated as self-contained pure-$\mathbb{Z}/\mathbb{Q}$ operators (`M1`–`M5`, executing independent Python arithmetic/lexer/FSM models rather than upstream repository code) and `13` recorded strictly as `CATALOGED_LEAD` items at `N0`.
 +
 +---
 +
@@ -3339,7 +3537,7 @@ index 0000000..a7cb5ab
 +6. **`exo#1192` [open] (`2817df6e...`):** Wake-budget finite-state machine ensures `peer_turn`/`bus_turn`/`job_turn`/`stop` never reset the wake cap (`denied_wakes = 2` on exhausted cap), while only `principal_turn` renews it (`denied_wakes = 0`).
 +
 +### M6. Fail-Closed Law-1b Serendipity-Mining Governance Gate (`certify_law1b_serendipity_mining`)
-+Certifies the complete 8-repo census (`1,437` PRs, `387` unmerged, `24` canonical pinned entries: `11` `EXECUTED_EXACT_WITNESS` + `13` `CATALOGED_LEAD`, `12` open + `12` closed-unmerged across all 9 mechanism classes) with `6/6` must-fail controls verified (`closed_unmerged` blind spot, non-zero external writes, lead claiming `N2`, uniform-hex placeholder SHA, float input, overlapping spans).
++Declared-record schema, operator-membership, and prior-art-citation gate over the 8-portal sample metadata (`1,437` fetched PRs, `387` sampled unmerged, `24` curated entries: `11` `EXECUTED_EXACT_WITNESS` bound to `CERTIFIED_OPERATOR_IDS` + `13` `CATALOGED_LEAD` with `operator_id: null`, `12` open + `12` closed-unmerged across all 9 mechanism classes) with `9/9` must-fail controls verified (`closed_unmerged` blind spot, non-zero external writes, lead claiming `N2`, witness naming unknown operator, witness claiming `N2` without `prior_art_record`, lead supplying `operator_id`, uniform-hex placeholder SHA, float input, overlapping spans).
 +
 +---
 +
@@ -3372,24 +3570,25 @@ index 0000000..a7cb5ab
 +
 +---
 +
-+## 4. Clean-Room Verification Receipts (`aletheia v2.0.0`, `AUDIT-111R`)
++## 4. Offline Verification & Reproducibility Commands
 +
-+- **Oracle, Certifier & Spec:** [`serendipity_pr_oracle.py`](serendipity_pr_oracle.py) (`3a007778...`), [`serendipity_pr_certifier.py`](serendipity_pr_certifier.py) (`70124740...`), [`test_serendipity_pr_r5.py`](test_serendipity_pr_r5.py) (`e22b43e4...`), [`serendipity_pr_certificate.json`](serendipity_pr_certificate.json) (`45605806...`), [`SERENDIPITY_AND_UNMERGED_PR_MINING.md`](SERENDIPITY_AND_UNMERGED_PR_MINING.md) (`30849d5f...`).
-+- **3-Mode Isolated `-I` R4 Parity (`-I -B`, `-I -O -B`, `-I -B -W error`):**
-+  - `--live --intake-root ../intake-serendipity-prs --json` == disk `serendipity_pr_certificate.json` bit-identically (`sha256: 45605806ff3a4f39...`, inner `canonical_sha256: d1c16ed9a5eb3782...`, `--check` `valid: true`, ZERO floats).
-+  - `--standalone --json` bit-identical offline (`sha256: fed8ac72d0b7e2fa...`, ZERO floats).
-+  - `test_serendipity_pr_r5.py`: **`5/5` OK** (`-I -O -B -W error`).
-+- **R5 Mutation & AST `BoolOp` Kill:** `aletheia v2.0.0 mutate --max-mutants 0 --add-cwd` **`90/90` (`oracle`) + `40/40` (`certifier`) = `130/130` (`100.0%`) KILLED, `0` survivors, `truncated=False`**; exhaustive AST `BoolOp` raise-guard sub-clause sweep **`88/88` (`oracle`) + `20/20` (`certifier`) = `108/108` (`100.0%`) KILLED, `0` survivors**.
-+- **Hygiene & Safety:** `aletheia v2.0.0 audit-check . --strict-ancestors --safety-scan --scripts serendipity_pr_certifier.py test_serendipity_pr_r5.py` **`PASS`** (`6` files, `2/2` R4, `0` defects, `0` leaks, `0` bare `assert`s, `0` safety findings, `PYCACHE=0`).
++Run inside `studies/expedition-law1b-serendipity-mining-audit111r/` (100% offline, Python 3 stdlib only):
++
++- **Shipped Files:** [`serendipity_pr_oracle.py`](serendipity_pr_oracle.py) (`d5d45f37...`), [`serendipity_pr_certifier.py`](serendipity_pr_certifier.py) (`78f0fdad...`), [`test_serendipity_pr_r5.py`](test_serendipity_pr_r5.py) (`d9b2721f...`), [`serendipity_pr_certificate.json`](serendipity_pr_certificate.json) (`3319a686...`, `--standalone` mode, inner `canonical_sha256: 0b6f34ae...`), [`SERENDIPITY_AND_UNMERGED_PR_MINING.md`](SERENDIPITY_AND_UNMERGED_PR_MINING.md).
++- **4-Mode Isolated `-I` R4 Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`):**
++  - `python3 -I -B serendipity_pr_certifier.py --standalone --json` matches committed `serendipity_pr_certificate.json` bit-for-bit (`sha256: 3319a686e7b30122...`, inner `canonical_sha256: 0b6f34ae7786c2fe...`, `"mode": "standalone"`, `"verified_on_disk": false`, ZERO floats).
++  - `python3 -I -O -B -W error serendipity_pr_certifier.py --check serendipity_pr_certificate.json` returns `{"valid": true, "mode": "standalone", ...}`; `--check` refuses any `"live"` certificate unless `--intake-root <dir>` is supplied and re-hashed on disk (`CERT_LIVE_REQUIRES_INTAKE_ROOT`), and rejects CRLF (`JSON_CRLF_FORBIDDEN`) and oversized integers (`> 1000` digits, `JSON_INT_TOO_LARGE`) with clean exit code `2` and zero Python tracebacks.
++  - `python3 -I -O -B -W error test_serendipity_pr_r5.py` emits deterministic `PASS AUDIT-111R R5_TESTS=5/5` (zero wall-clock timing output; includes synthetic `verify_live_intake()` success-path and `--check --intake-root` verification).
++- **Mutation Coverage:** `aletheia v2.0.0 mutate --max-mutants 0 --add-cwd`: `94/94` (`serendipity_pr_oracle.py`) + `44/44` (`serendipity_pr_certifier.py`) = `138/138` (`100.0%`) KILLED, `0` survivors, `truncated=False`.
 diff --git a/studies/expedition-law1b-serendipity-mining-audit111r/serendipity_pr_certificate.json b/studies/expedition-law1b-serendipity-mining-audit111r/serendipity_pr_certificate.json
 new file mode 100644
-index 0000000..5f9dfa1
+index 0000000..44b8d7d
 --- /dev/null
 +++ b/studies/expedition-law1b-serendipity-mining-audit111r/serendipity_pr_certificate.json
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,242 @@
 +{
 +  "all_checks_passed": true,
-+  "canonical_sha256": "d1c16ed9a5eb37829bd0fa7fbe5c2c83d2083cdda01efb89230de00031696910",
++  "canonical_sha256": "0b6f34ae7786c2fe2104615724ced0cd7b68dfdf009699c09c5d5c3a8c1c028b",
 +  "external_writes": 0,
 +  "honest_novelty": "N0",
 +  "intake_verification": {
@@ -3401,11 +3600,23 @@ index 0000000..5f9dfa1
 +    "heedle_issues_verified": 4,
 +    "intake_summary_sha256": "2456c15109f45fb78a4b43df7995aa0c93a8c8f9993a8c7db981971a859e587b",
 +    "repos_verified": 8,
-+    "verified_on_disk": true
++    "verified_on_disk": false
 +  },
 +  "law1b_gate": {
 +    "cataloged_leads": 13,
 +    "certified": true,
++    "certified_operator_ids": [
++      "M1_MICROBATCH_WEIGHTING",
++      "M2_NEAREST_RANK_QUANTILE",
++      "M3_AFFINE_SCORE_PROJECTION",
++      "M4_SPAN_POOLING_EQUIVALENCE",
++      "M5_BACKTICK_LINE_CONTINUATION",
++      "M5_GH_TARGET_REPO",
++      "M5_HEREDOC_TERMINATOR",
++      "M5_PINNED_PEER_ENVELOPE",
++      "M5_WAKE_BUDGET_FSM",
++      "M5_XARGS_GETOPT_COMMAND"
++    ],
 +    "closed_unmerged_mined": 12,
 +    "executed_exact_witnesses": 11,
 +    "mechanism_class_counts": {
@@ -3430,7 +3641,7 @@ index 0000000..5f9dfa1
 +    "unmerged_fraction": "129/479",
 +    "verdict": "LAW1B_MINING_CERTIFIED"
 +  },
-+  "mode": "live",
++  "mode": "standalone",
 +  "must_fail_controls": {
 +    "closed_unmerged_blind_spot_rejected": {
 +      "actual_code": "L1B_CLOSED_UNMERGED_BLIND_SPOT",
@@ -3447,6 +3658,11 @@ index 0000000..5f9dfa1
 +      "expected_code": "L1B_LEAD_CANNOT_CLAIM_ABOVE_N0",
 +      "rejected": true
 +    },
++    "lead_with_operator_id_rejected": {
++      "actual_code": "L1B_LEAD_FORBIDS_OPERATOR_ID",
++      "expected_code": "L1B_LEAD_FORBIDS_OPERATOR_ID",
++      "rejected": true
++    },
 +    "m4_overlapping_spans_rejected": {
 +      "actual_code": "M4_OVERLAPPING_SPANS",
 +      "expected_code": "M4_OVERLAPPING_SPANS",
@@ -3461,9 +3677,19 @@ index 0000000..5f9dfa1
 +      "actual_code": "L1B_ENTRY_INVALID_HEAD_SHA",
 +      "expected_code": "L1B_ENTRY_INVALID_HEAD_SHA",
 +      "rejected": true
++    },
++    "witness_claiming_n2_without_prior_art_rejected": {
++      "actual_code": "L1B_NOVELTY_ABOVE_N0_REQUIRES_PRIOR_ART",
++      "expected_code": "L1B_NOVELTY_ABOVE_N0_REQUIRES_PRIOR_ART",
++      "rejected": true
++    },
++    "witness_unknown_operator_rejected": {
++      "actual_code": "L1B_WITNESS_UNKNOWN_OPERATOR",
++      "expected_code": "L1B_WITNESS_UNKNOWN_OPERATOR",
++      "rejected": true
 +    }
 +  },
-+  "must_fail_controls_verified": 6,
++  "must_fail_controls_verified": 9,
 +  "operator_witnesses": {
 +    "m1_microbatch_2_1": {
 +      "exact_match": true,
@@ -3604,10 +3830,10 @@ index 0000000..5f9dfa1
 +}
 diff --git a/studies/expedition-law1b-serendipity-mining-audit111r/serendipity_pr_certifier.py b/studies/expedition-law1b-serendipity-mining-audit111r/serendipity_pr_certifier.py
 new file mode 100644
-index 0000000..5dd3f20
+index 0000000..55eae51
 --- /dev/null
 +++ b/studies/expedition-law1b-serendipity-mining-audit111r/serendipity_pr_certifier.py
-@@ -0,0 +1,816 @@
+@@ -0,0 +1,929 @@
 +#!/usr/bin/env python3
 +"""
 +Clean-Room Zero-Float Certifier for Track S12: Law-1b Unmerged-PR Serendipity Mining.
@@ -3717,7 +3943,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "5ff56e7dc06533e00140b5a8c1b495f0fcaa68704d12cd503aafe9cf45af9f0e",
 +        "mechanism_class": "DENOMINATOR_OR_WEIGHT_BIAS",
 +        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++        "operator_id": "M1_MICROBATCH_WEIGHTING",
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Micro-batch item-count weighted loss accumulation eliminates CS-10 uneven-window bias",
 +    },
 +    {
@@ -3728,7 +3956,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "f740f90f2ffa10ab78dfb133b920ddf67ef5fbaf0242c442e322da8ea2ba4d28",
 +        "mechanism_class": "QUANTILE_OR_INDEX_BOUNDARY",
 +        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++        "operator_id": "M2_NEAREST_RANK_QUANTILE",
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Exact nearest-rank p95 ceil(19n/20)-1 fixes +1 overshoot on every multiple of 20",
 +    },
 +    {
@@ -3739,7 +3969,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "9a9084a0d03c098dfd014486ad5054384fb3b17732e452a59a7a16e0a5f794e8",
 +        "mechanism_class": "AFFINE_OR_RANGE_PROJECTION",
 +        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++        "operator_id": "M3_AFFINE_SCORE_PROJECTION",
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Bare score projection preserves non-zero minimum offset instead of self-cancelling",
 +    },
 +    {
@@ -3750,7 +3982,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "d37be3796614e4ac4389d53830b71feadaebb4cd8d65a95a25b4b34d9e14244e",
 +        "mechanism_class": "AFFINE_OR_RANGE_PROJECTION",
 +        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++        "operator_id": "M3_AFFINE_SCORE_PROJECTION",
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Independent closed-unmerged confirmation of minimum-offset preservation on bare score",
 +    },
 +    {
@@ -3761,7 +3995,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "fd9f71e81a31fda2c33ba6735259b3091c51e7c783ec93ab8abfd02bbcdb5583",
 +        "mechanism_class": "ALGEBRAIC_KERNEL_EQUIVALENCE",
 +        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++        "operator_id": "M4_SPAN_POOLING_EQUIVALENCE",
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Direct contiguous span pooling equals scatter-add/bincount with 0 Q-residual and clears _cap",
 +    },
 +    {
@@ -3772,7 +4008,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "ee557e63680ec04d5e50f2633da679d19b632472f247bb5334abadf7a44de890",
 +        "mechanism_class": "LEXER_OR_PARSER_SECURITY_BYPASS",
 +        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++        "operator_id": "M5_BACKTICK_LINE_CONTINUATION",
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Bash drops odd backslash-newline inside backticks before command lexing",
 +    },
 +    {
@@ -3783,7 +4021,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "a2e5cd5f9698ae34b48c64ceaaa36c05517deef8ac355323c717fe9dac55976a",
 +        "mechanism_class": "LEXER_OR_PARSER_SECURITY_BYPASS",
 +        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++        "operator_id": "M5_HEREDOC_TERMINATOR",
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Unquoted heredoc terminator joins odd backslash-newlines; <<- strips tabs on joined line only",
 +    },
 +    {
@@ -3794,7 +4034,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "c9c221c326ad470ca1d4b9dfdcc85e0d2f52e7acd87dea86a744767c1e9c5f25",
 +        "mechanism_class": "LEXER_OR_PARSER_SECURITY_BYPASS",
 +        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++        "operator_id": "M5_XARGS_GETOPT_COMMAND",
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "GNU/BSD xargs getopt parsing prevents option values masking invoked command",
 +    },
 +    {
@@ -3805,7 +4047,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "392f3b64f0caeed4cc88b323e12b9974f1b52fad88cce7768c614ed22cdf4965",
 +        "mechanism_class": "LEXER_OR_PARSER_SECURITY_BYPASS",
 +        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++        "operator_id": "M5_GH_TARGET_REPO",
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "gh target resolved from -R/operands only, never option values such as --body/--duplicate-of",
 +    },
 +    {
@@ -3816,7 +4060,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "5100b085b572c55c53f3e204f1181711d5424ce4b060f0790986be950ecaec60",
 +        "mechanism_class": "CRYPTO_PIN_OR_STATE_MACHINE",
 +        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++        "operator_id": "M5_PINNED_PEER_ENVELOPE",
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Peer envelope verified strictly against seat pinned key, never mutable presence file",
 +    },
 +    {
@@ -3827,7 +4073,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "719457d3d3162ec4365c21d4067522f21fc5da96f5f26523a12aa7e678267a0e",
 +        "mechanism_class": "CRYPTO_PIN_OR_STATE_MACHINE",
 +        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++        "operator_id": "M5_WAKE_BUDGET_FSM",
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Wake-budget FSM renewed only on principal turn; peer/bus/job/stop cannot reset cap",
 +    },
 +    {
@@ -3838,7 +4086,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "584c23ede3fd66556032a999847c8a99b8ad96d668468d365e74205e4efeba04",
 +        "mechanism_class": "QUANTILE_OR_INDEX_BOUNDARY",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "10**400 JSON integer temperature raises OverflowError in float() unless caught fail-closed",
 +    },
 +    {
@@ -3849,7 +4099,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "deb28af25587e187ce747ca27453e2a0a16bbed12b795f15b174c91943478076",
 +        "mechanism_class": "CRYPTO_PIN_OR_STATE_MACHINE",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "apply_confidence_gate leaves stale low_confidence flag on re-gate unless cleared per call",
 +    },
 +    {
@@ -3860,7 +4112,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "1a4659d11755be4ffa49626b537261881a9d41b6dae5a3ee265dbdabdba24438",
 +        "mechanism_class": "AFFINE_OR_RANGE_PROJECTION",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Canonical sorting of unordered choice criteria restores Gate-2 permutation invariance",
 +    },
 +    {
@@ -3871,7 +4125,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "74ce147bb1899f063d89fa3e2a9f72546aa984e5d0d652bab64d90e83af4f000",
 +        "mechanism_class": "EMPIRICAL_REFUTATION_OR_FREEZE",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Three-seed panel refutes single-seed 1.85pt soft-CE lead over rlcd (0.7763 vs 0.7762)",
 +    },
 +    {
@@ -3882,7 +4138,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "360fae5dd77dc678a0db567ad318206b2213fd1496e0ee4c7c3fb6a67ccad5a2",
 +        "mechanism_class": "CRYPTO_PIN_OR_STATE_MACHINE",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Fused ONNX export verifier must receive selected checkpoint instead of cached English weights",
 +    },
 +    {
@@ -3893,7 +4151,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "7d06f15c057ac884469b62a57c46895aa72dbb0a2afc41014fea3eaeb7c4c9bc",
 +        "mechanism_class": "EXACT_CERTIFIER_OR_DOMAIN_TOOL",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Standalone inference-only Rust port of VegaML runtime (2,367 LOC)",
 +    },
 +    {
@@ -3904,7 +4164,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "12b1a9ba78d930d1c566c958d7a190156e8562234a8fe037b401609d5c826a15",
 +        "mechanism_class": "INTERNAL_STEERING_OR_ARCHITECTURE",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "In-browser WebGPU hidden-state steering and attention-box biasing with unsteered replay",
 +    },
 +    {
@@ -3915,7 +4177,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "9f6f8c80442f4c4e409a7ed1a73119303a834ccdf0916e89fa93a5ef910be960",
 +        "mechanism_class": "INTERNAL_STEERING_OR_ARCHITECTURE",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Four-pane parallel model comparison arena (spec-003) over shared opening prompt",
 +    },
 +    {
@@ -3926,7 +4190,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "a99b8648485b15c6b2e46b3e82b0ff2ee72045489d38f0d496914db390d96850",
 +        "mechanism_class": "INTERNAL_STEERING_OR_ARCHITECTURE",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Proposed session queue beside Heedle instrument paired with Issues #2/#3/#6 tide/1 OKLCH host",
 +    },
 +    {
@@ -3937,7 +4203,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "88f1ceae3c484847c0e7467f077df2fea6f6a7ed4e58b5d8336289ffb8972484",
 +        "mechanism_class": "EXACT_CERTIFIER_OR_DOMAIN_TOOL",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Exact region-gain Phi formula and closed-form scale proof for ball/cross-polytope codebooks",
 +    },
 +    {
@@ -3948,7 +4216,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "26b6e847ec561742089947a1fdf7810711c0b4e9a7c768d803c75f33b75fa6e0",
 +        "mechanism_class": "EMPIRICAL_REFUTATION_OR_FREEZE",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Sign-lineage exact chance law for gated MLPs, two validity checks, and sign-flip evasion",
 +    },
 +    {
@@ -3959,7 +4229,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "5cacc7fd6bcdee1ba96de2d346b581ddcc1a46788aa96c47161522a2ee7fc819",
 +        "mechanism_class": "EMPIRICAL_REFUTATION_OR_FREEZE",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Pre-freeze cancellation of CBC Experiment C catching information-theoretic identifiability trap",
 +    },
 +    {
@@ -3970,7 +4242,9 @@ index 0000000..5dd3f20
 +        "snapshot_sha256": "9b272c406135cfb11048e7a088714d8e9a35c68409c0216fd153acf6ded26462",
 +        "mechanism_class": "EXACT_CERTIFIER_OR_DOMAIN_TOOL",
 +        "evidence_standing": "CATALOGED_LEAD",
++        "operator_id": None,
 +        "honest_novelty": "N0",
++        "prior_art_record": None,
 +        "operator_summary": "Stdlib GF(q) (q in 2..9) exact minimum-distance checker with Brouwer-Zimmermann certificates",
 +    },
 +]
@@ -4009,7 +4283,19 @@ index 0000000..5dd3f20
 +    return out
 +
 +
++MAX_JSON_INT_DIGITS = 1000
++
++
++def _parse_bounded_json_int(raw: str) -> int:
++    digits = raw[1:] if raw.startswith("-") else raw
++    if len(digits) > MAX_JSON_INT_DIGITS:
++        raise spo.SerendipityError("JSON_INT_TOO_LARGE", str(len(digits)))
++    return int(raw)
++
++
 +def loads_strict_json(raw_bytes: bytes) -> Any:
++    if b"\r" in raw_bytes:
++        raise spo.SerendipityError("JSON_CRLF_FORBIDDEN")
 +    try:
 +        text = raw_bytes.decode("utf-8")
 +    except UnicodeDecodeError as exc:
@@ -4019,9 +4305,12 @@ index 0000000..5dd3f20
 +            text,
 +            parse_float=_reject_json_float,
 +            parse_constant=_reject_json_constant,
++            parse_int=_parse_bounded_json_int,
 +            object_pairs_hook=_no_duplicate_json_keys,
 +        )
-+    except json.JSONDecodeError as exc:
++    except spo.SerendipityError:
++        raise
++    except (json.JSONDecodeError, ValueError) as exc:
 +        raise spo.SerendipityError("JSON_DECODE_ERROR", str(exc)) from exc
 +
 +
@@ -4287,6 +4576,46 @@ index 0000000..5dd3f20
 +            ),
 +            "L1B_LEAD_CANNOT_CLAIM_ABOVE_N0",
 +        ),
++        "witness_unknown_operator_rejected": _expect_serendipity_error(
++            lambda: spo.certify_law1b_serendipity_mining(
++                {
++                    **mining_spec,
++                    "mined_entries": [
++                        {**e, "operator_id": "M99_BOGUS"} if e["evidence_standing"] == "EXECUTED_EXACT_WITNESS" else e
++                        for e in mined_entries
++                    ],
++                }
++            ),
++            "L1B_WITNESS_UNKNOWN_OPERATOR",
++        ),
++        "witness_claiming_n2_without_prior_art_rejected": _expect_serendipity_error(
++            lambda: spo.certify_law1b_serendipity_mining(
++                {
++                    **mining_spec,
++                    "mined_entries": [
++                        {**e, "honest_novelty": "N2", "prior_art_record": None}
++                        if e["evidence_standing"] == "EXECUTED_EXACT_WITNESS"
++                        else e
++                        for e in mined_entries
++                    ],
++                }
++            ),
++            "L1B_NOVELTY_ABOVE_N0_REQUIRES_PRIOR_ART",
++        ),
++        "lead_with_operator_id_rejected": _expect_serendipity_error(
++            lambda: spo.certify_law1b_serendipity_mining(
++                {
++                    **mining_spec,
++                    "mined_entries": [
++                        {**e, "operator_id": "M1_MICROBATCH_WEIGHTING"}
++                        if e["evidence_standing"] == "CATALOGED_LEAD"
++                        else e
++                        for e in mined_entries
++                    ],
++                }
++            ),
++            "L1B_LEAD_FORBIDS_OPERATOR_ID",
++        ),
 +        "uniform_hex_placeholder_sha_rejected": _expect_serendipity_error(
 +            lambda: spo.certify_law1b_serendipity_mining(
 +                {**mining_spec, "mined_entries": [{**mined_entries[0], "head_sha": "0" * 40}] + mined_entries[1:]}
@@ -4349,8 +4678,12 @@ index 0000000..5dd3f20
 +    return body
 +
 +
-+def validate_saved_certificate(cert_path: Path) -> dict[str, Any]:
-+    """Verify a saved certificate JSON strictly (no floats, no dup keys, exact inner SHA & recomputed parity)."""
++def validate_saved_certificate(cert_path: Path, *, intake_root: Path | None = None) -> dict[str, Any]:
++    """Verify a saved certificate JSON strictly (no floats, no dup keys, exact inner SHA & recomputed parity).
++
++    Live-mode certificates (`mode == "live"`) require `--intake-root` and re-hash the intake files on disk;
++    standalone-mode certificates verify offline against deterministic standalone recomputation.
++    """
 +    if not cert_path.is_file():
 +        raise spo.SerendipityError("CERT_FILE_NOT_FOUND")
 +    obj = loads_strict_json(cert_path.read_bytes())
@@ -4382,9 +4715,15 @@ index 0000000..5dd3f20
 +    if recomputed_sha != saved_sha:
 +        raise spo.SerendipityError("CERT_CANONICAL_SHA_MISMATCH")
 +
-+    # Cross-check intake_verification, operator witnesses, law1b gate & controls bit-for-bit
++    # Cross-check intake_verification, operator witnesses, law1b gate & controls bit-for-bit.
++    # Live certificates MUST re-verify the intake snapshot on disk via --intake-root.
 +    expected_standalone = build_certificate(mode="standalone")
-+    expected_intake = {**expected_standalone["intake_verification"], "verified_on_disk": obj["mode"] == "live"}
++    if obj["mode"] == "live":
++        if intake_root is None:
++            raise spo.SerendipityError("CERT_LIVE_REQUIRES_INTAKE_ROOT")
++        expected_intake = verify_live_intake(intake_root)
++    else:
++        expected_intake = expected_standalone["intake_verification"]
 +    if not spo.strict_typed_equal(obj["intake_verification"], expected_intake):
 +        raise spo.SerendipityError("CERT_INTAKE_VERIFICATION_MISMATCH")
 +    if not spo.strict_typed_equal(obj["operator_witnesses"], expected_standalone["operator_witnesses"]):
@@ -4408,7 +4747,7 @@ index 0000000..5dd3f20
 +
 +    try:
 +        if args.check is not None:
-+            res = validate_saved_certificate(args.check)
++            res = validate_saved_certificate(args.check, intake_root=args.intake_root)
 +            print(json.dumps(res, indent=2, sort_keys=True))
 +            return 0
 +
@@ -4426,10 +4765,10 @@ index 0000000..5dd3f20
 +    raise SystemExit(main())
 diff --git a/studies/expedition-law1b-serendipity-mining-audit111r/serendipity_pr_oracle.py b/studies/expedition-law1b-serendipity-mining-audit111r/serendipity_pr_oracle.py
 new file mode 100644
-index 0000000..e6e5b9e
+index 0000000..48b2c24
 --- /dev/null
 +++ b/studies/expedition-law1b-serendipity-mining-audit111r/serendipity_pr_oracle.py
-@@ -0,0 +1,835 @@
+@@ -0,0 +1,866 @@
 +"""
 +`serendipity_pr_oracle`: Pure-Z/Q Zero-Float Executable Oracle for Law-1b Unmerged-PR Mining (Track S12).
 +
@@ -4490,6 +4829,20 @@ index 0000000..e6e5b9e
 +PR_STATUSES = frozenset({"open", "closed_unmerged"})
 +EVIDENCE_STANDINGS = frozenset({"EXECUTED_EXACT_WITNESS", "CATALOGED_LEAD"})
 +NOVELTY_LABELS = frozenset({"N0", "N1", "N2"})
++CERTIFIED_OPERATOR_IDS = frozenset(
++    {
++        "M1_MICROBATCH_WEIGHTING",
++        "M2_NEAREST_RANK_QUANTILE",
++        "M3_AFFINE_SCORE_PROJECTION",
++        "M4_SPAN_POOLING_EQUIVALENCE",
++        "M5_BACKTICK_LINE_CONTINUATION",
++        "M5_HEREDOC_TERMINATOR",
++        "M5_XARGS_GETOPT_COMMAND",
++        "M5_GH_TARGET_REPO",
++        "M5_PINNED_PEER_ENVELOPE",
++        "M5_WAKE_BUDGET_FSM",
++    }
++)
 +
 +REPO_ROW_KEYS = frozenset({"repo", "fetched", "open", "closed_unmerged", "merged", "prs_json_sha256"})
 +MINED_ENTRY_KEYS = frozenset(
@@ -4501,7 +4854,9 @@ index 0000000..e6e5b9e
 +        "snapshot_sha256",
 +        "mechanism_class",
 +        "evidence_standing",
++        "operator_id",
 +        "honest_novelty",
++        "prior_art_record",
 +        "operator_summary",
 +    }
 +)
@@ -5185,6 +5540,7 @@ index 0000000..e6e5b9e
 +    cu_mined = 0
 +    witness_count = 0
 +    lead_count = 0
++    witness_ops_used: set[str] = set()
 +    class_counts: dict[str, int] = {}
 +
 +    for ent in entries:
@@ -5215,11 +5571,24 @@ index 0000000..e6e5b9e
 +        standing = ent["evidence_standing"]
 +        if standing not in EVIDENCE_STANDINGS:
 +            raise SerendipityError("L1B_ENTRY_INVALID_STANDING")
++        op_id = ent["operator_id"]
++        if standing == "EXECUTED_EXACT_WITNESS":
++            if not isinstance(op_id, str) or op_id not in CERTIFIED_OPERATOR_IDS:
++                raise SerendipityError("L1B_WITNESS_UNKNOWN_OPERATOR")
++            witness_ops_used.add(op_id)
++        elif op_id is not None:
++            raise SerendipityError("L1B_LEAD_FORBIDS_OPERATOR_ID")
 +        novelty = ent["honest_novelty"]
 +        if novelty not in NOVELTY_LABELS:
 +            raise SerendipityError("L1B_ENTRY_INVALID_NOVELTY")
 +        if standing == "CATALOGED_LEAD" and novelty != "N0":
 +            raise SerendipityError("L1B_LEAD_CANNOT_CLAIM_ABOVE_N0")
++        prior_art = ent["prior_art_record"]
++        if novelty == "N0":
++            if prior_art is not None and not is_clean_ascii(prior_art):
++                raise SerendipityError("L1B_INVALID_PRIOR_ART_RECORD")
++        elif not is_clean_ascii(prior_art):
++            raise SerendipityError("L1B_NOVELTY_ABOVE_N0_REQUIRES_PRIOR_ART")
 +        if not is_clean_ascii(ent["operator_summary"]):
 +            raise SerendipityError("L1B_ENTRY_EMPTY_SUMMARY")
 +
@@ -5263,14 +5632,15 @@ index 0000000..e6e5b9e
 +        "closed_unmerged_mined": cu_mined,
 +        "executed_exact_witnesses": witness_count,
 +        "cataloged_leads": lead_count,
++        "certified_operator_ids": sorted(witness_ops_used),
 +        "mechanism_class_counts": dict(sorted(class_counts.items())),
 +    }
 diff --git a/studies/expedition-law1b-serendipity-mining-audit111r/test_serendipity_pr_r5.py b/studies/expedition-law1b-serendipity-mining-audit111r/test_serendipity_pr_r5.py
 new file mode 100644
-index 0000000..09dddcb
+index 0000000..505bae9
 --- /dev/null
 +++ b/studies/expedition-law1b-serendipity-mining-audit111r/test_serendipity_pr_r5.py
-@@ -0,0 +1,581 @@
+@@ -0,0 +1,718 @@
 +#!/usr/bin/env python3
 +"""
 +R5 Adversarial & Mutation-Killing Test Suite for Track S12 (Law-1b Unmerged-PR Mining).
@@ -5282,8 +5652,10 @@ index 0000000..09dddcb
 +"""
 +from __future__ import annotations
 +
++from contextlib import redirect_stderr, redirect_stdout
 +from fractions import Fraction
 +import hashlib
++import io
 +import json
 +from pathlib import Path
 +import sys
@@ -5321,7 +5693,9 @@ index 0000000..09dddcb
 +                "snapshot_sha256": "cd" * 32,
 +                "mechanism_class": "DENOMINATOR_OR_WEIGHT_BIAS",
 +                "evidence_standing": "EXECUTED_EXACT_WITNESS",
++                "operator_id": "M1_MICROBATCH_WEIGHTING",
 +                "honest_novelty": "N0",
++                "prior_art_record": None,
 +                "operator_summary": "Weighted micro-batch accumulation witness",
 +            },
 +            {
@@ -5332,20 +5706,15 @@ index 0000000..09dddcb
 +                "snapshot_sha256": "ef" * 32,
 +                "mechanism_class": "QUANTILE_OR_INDEX_BOUNDARY",
 +                "evidence_standing": "CATALOGED_LEAD",
++                "operator_id": None,
 +                "honest_novelty": "N0",
++                "prior_art_record": None,
 +                "operator_summary": "Closed-unmerged quantile boundary lead",
 +            },
 +        ],
 +    }
 +    base.update(kw)
 +    return base
-+
-+
-+def _make_fake_intake(root: Path) -> None:
-+    """Create a minimal valid 8-repo intake tree matching PINNED_REPO_SNAPSHOTS for live tests."""
-+    # Note: we copy exact hashes by creating files with exact matching hashes? No — in synthetic
-+    # unit tests we test verify_live_intake error branches using temporary dirs!
-+    (root / "deep_diffs").mkdir(parents=True, exist_ok=True)
 +
 +
 +class TestSerendipityPrR5(unittest.TestCase):
@@ -5575,18 +5944,27 @@ index 0000000..09dddcb
 +        e0 = base_entries[0]
 +        e1 = base_entries[1]
 +
-+        # Valid single-bucket repos (closed_unmerged=0 or open=0), exact per-repo boundary equality, and N1 on EXECUTED_EXACT_WITNESS
++        # Valid single-bucket repos (closed_unmerged=0 or open=0), N0 with optional prior_art_record,
++        # and N1 on EXECUTED_EXACT_WITNESS ONLY when paired with a certified operator_id and clean prior_art_record
 +        ok_open_only = spo.certify_law1b_serendipity_mining(
 +            _valid_law1b_spec(
 +                repos=[{**base_repo, "fetched": 6, "open": 1, "closed_unmerged": 0, "merged": 5}],
-+                mined_entries=[{**e0, "honest_novelty": "N1"}],
++                mined_entries=[{**e0, "honest_novelty": "N1", "prior_art_record": "Prior-art audit 2026-11-22: 0 matches"}],
 +            )
 +        )
 +        self.assertTrue(ok_open_only["certified"])
++        self.assertEqual(ok_open_only["certified_operator_ids"], ["M1_MICROBATCH_WEIGHTING"])
 +        ok_cu_only = spo.certify_law1b_serendipity_mining(
 +            _valid_law1b_spec(
 +                repos=[{**base_repo, "fetched": 6, "open": 0, "closed_unmerged": 1, "merged": 5}],
-+                mined_entries=[{**e1, "evidence_standing": "EXECUTED_EXACT_WITNESS"}],
++                mined_entries=[
++                    {
++                        **e1,
++                        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++                        "operator_id": "M2_NEAREST_RANK_QUANTILE",
++                        "prior_art_record": "Hyndman & Fan (1996) R-1",
++                    }
++                ],
 +            )
 +        )
 +        self.assertTrue(ok_cu_only["certified"])
@@ -5637,12 +6015,18 @@ index 0000000..09dddcb
 +            (_valid_law1b_spec(mined_entries=[{**e0, "snapshot_sha256": "a" * 64}, e1]), "L1B_ENTRY_INVALID_SNAPSHOT_SHA"),
 +            (_valid_law1b_spec(mined_entries=[{**e0, "mechanism_class": "BOGUS"}, e1]), "L1B_ENTRY_INVALID_MECHANISM_CLASS"),
 +            (_valid_law1b_spec(mined_entries=[{**e0, "evidence_standing": "BOGUS"}, e1]), "L1B_ENTRY_INVALID_STANDING"),
++            (_valid_law1b_spec(mined_entries=[{**e0, "operator_id": ["M1_MICROBATCH_WEIGHTING"]}, e1]), "L1B_WITNESS_UNKNOWN_OPERATOR"),
++            (_valid_law1b_spec(mined_entries=[{**e0, "operator_id": "M99_BOGUS"}, e1]), "L1B_WITNESS_UNKNOWN_OPERATOR"),
++            (_valid_law1b_spec(mined_entries=[e0, {**e1, "operator_id": "M1_MICROBATCH_WEIGHTING"}]), "L1B_LEAD_FORBIDS_OPERATOR_ID"),
 +            (_valid_law1b_spec(mined_entries=[{**e0, "honest_novelty": "N9"}, e1]), "L1B_ENTRY_INVALID_NOVELTY"),
 +            (_valid_law1b_spec(mined_entries=[e0, {**e1, "honest_novelty": "N1"}]), "L1B_LEAD_CANNOT_CLAIM_ABOVE_N0"),
++            (_valid_law1b_spec(mined_entries=[{**e0, "prior_art_record": "  "}, e1]), "L1B_INVALID_PRIOR_ART_RECORD"),
++            (_valid_law1b_spec(mined_entries=[{**e0, "honest_novelty": "N1", "prior_art_record": None}, e1]), "L1B_NOVELTY_ABOVE_N0_REQUIRES_PRIOR_ART"),
++            (_valid_law1b_spec(mined_entries=[{**e0, "honest_novelty": "N2", "prior_art_record": " "}, e1]), "L1B_NOVELTY_ABOVE_N0_REQUIRES_PRIOR_ART"),
 +            (_valid_law1b_spec(mined_entries=[{**e0, "operator_summary": " "}, e1]), "L1B_ENTRY_EMPTY_SUMMARY"),
 +            (_valid_law1b_spec(mined_entries=[e0]), "L1B_CLOSED_UNMERGED_BLIND_SPOT"),
 +            (_valid_law1b_spec(mined_entries=[e1]), "L1B_OPEN_PR_BLIND_SPOT"),
-+            (_valid_law1b_spec(mined_entries=[{**e0, "evidence_standing": "CATALOGED_LEAD"}, e1]), "L1B_ZERO_EXECUTED_WITNESSES"),
++            (_valid_law1b_spec(mined_entries=[{**e0, "evidence_standing": "CATALOGED_LEAD", "operator_id": None}, e1]), "L1B_ZERO_EXECUTED_WITNESSES"),
 +            # S12-L1B-02: per-repo open / closed_unmerged bucket caps enforced
 +            (
 +                _valid_law1b_spec(
@@ -5664,18 +6048,26 @@ index 0000000..09dddcb
 +    def test_05_certifier_standalone_check_and_intake_guards(self) -> None:
 +        cert = spc.build_certificate(mode="standalone")
 +        self.assertTrue(cert["all_checks_passed"])
-+        self.assertEqual(cert["must_fail_controls_verified"], 6)
++        self.assertEqual(cert["mode"], "standalone")
++        self.assertFalse(cert["intake_verification"]["verified_on_disk"])
++        self.assertEqual(cert["must_fail_controls_verified"], 9)
 +        self.assertEqual(cert["law1b_gate"]["total_prs_fetched"], 1437)
 +        self.assertEqual(cert["law1b_gate"]["total_unmerged_prs"], 387)
 +        self.assertEqual(cert["law1b_gate"]["closed_unmerged_mined"], 12)
 +        self.assertEqual(cert["law1b_gate"]["open_mined"], 12)
++        self.assertEqual(cert["law1b_gate"]["certified_operator_ids"], sorted(spo.CERTIFIED_OPERATOR_IDS))
 +
-+        # Strict JSON parser guards
++        # Strict JSON parser guards (CRLF, invalid UTF-8, floats, constants, dup keys, oversized 5000-digit ints)
++        self._expect_err(lambda: spc.loads_strict_json(b'{"a": 1}\r\n'), "JSON_CRLF_FORBIDDEN")
 +        self._expect_err(lambda: spc.loads_strict_json(b"\xff\xfe"), "JSON_INVALID_UTF8")
 +        self._expect_err(lambda: spc.loads_strict_json(b"{bad"), "JSON_DECODE_ERROR")
 +        self._expect_err(lambda: spc.loads_strict_json(b'{"a": 1.25}'), "JSON_FLOAT_FORBIDDEN")
 +        self._expect_err(lambda: spc.loads_strict_json(b'{"a": NaN}'), "JSON_CONSTANT_FORBIDDEN")
 +        self._expect_err(lambda: spc.loads_strict_json(b'{"a": 1, "a": 2}'), "JSON_DUPLICATE_KEY")
++        self.assertEqual(spc.loads_strict_json(('{"n": ' + ("9" * 1000) + "}").encode("utf-8"))["n"], int("9" * 1000))
++        self.assertEqual(spc.loads_strict_json(('{"n": -' + ("9" * 1000) + "}").encode("utf-8"))["n"], -int("9" * 1000))
++        self._expect_err(lambda: spc.loads_strict_json(('{"n": ' + ("9" * 1001) + "}").encode("utf-8")), "JSON_INT_TOO_LARGE")
++        self._expect_err(lambda: spc.loads_strict_json(('{"n": ' + ("9" * 5000) + "}").encode("utf-8")), "JSON_INT_TOO_LARGE")
 +
 +        # build_certificate mode guards
 +        self._expect_err(lambda: spc.build_certificate(mode="bogus"), "CERT_INVALID_MODE")
@@ -5706,15 +6098,16 @@ index 0000000..09dddcb
 +            _write_and_expect({**cert, "external_writes": False}, "CERT_NONZERO_EXTERNAL_WRITES", rehash=True)
 +            _write_and_expect({**cert, "external_writes": 999}, "CERT_NONZERO_EXTERNAL_WRITES", rehash=True)
 +            _write_and_expect({**cert, "all_checks_passed": False}, "CERT_NOT_ALL_PASSED")
-+            _write_and_expect({**cert, "must_fail_controls": [1, 2, 3, 4, 5, 6]}, "CERT_CONTROL_COUNT_MISMATCH")
++            _write_and_expect({**cert, "must_fail_controls": [1, 2, 3, 4, 5, 6, 7, 8, 9]}, "CERT_CONTROL_COUNT_MISMATCH")
 +            _write_and_expect({**cert, "must_fail_controls": {"k": {}}, "must_fail_controls_verified": True}, "CERT_CONTROL_COUNT_MISMATCH")
 +            _write_and_expect({**cert, "must_fail_controls_verified": 99}, "CERT_CONTROL_COUNT_MISMATCH")
 +            _write_and_expect({**cert, "canonical_sha256": "0" * 64}, "CERT_INVALID_CANONICAL_SHA")
 +            _write_and_expect({**cert, "canonical_sha256": "ab" * 32}, "CERT_CANONICAL_SHA_MISMATCH")
 +            _write_and_expect({**cert, "intake_verification": {}}, "CERT_INTAKE_VERIFICATION_MISMATCH", rehash=True)
++            # Forging a standalone cert into mode="live", verified_on_disk=True and re-hashing MUST fail without --intake-root!
 +            _write_and_expect(
-+                {**cert, "mode": "live", "intake_verification": {**cert["intake_verification"], "verified_on_disk": False}},
-+                "CERT_INTAKE_VERIFICATION_MISMATCH",
++                {**cert, "mode": "live", "intake_verification": {**cert["intake_verification"], "verified_on_disk": True}},
++                "CERT_LIVE_REQUIRES_INTAKE_ROOT",
 +                rehash=True,
 +            )
 +            _write_and_expect(
@@ -5727,10 +6120,24 @@ index 0000000..09dddcb
 +            bad_ctrls = {k: {**v, "rejected": False} for k, v in cert["must_fail_controls"].items()}
 +            _write_and_expect({**cert, "must_fail_controls": bad_ctrls}, "CERT_CONTROLS_MISMATCH", rehash=True)
 +
-+            # CLI --check on malformed JSON returns structured exit 2 without traceback
-+            malformed_p = root / "malformed.json"
-+            malformed_p.write_text("{bad json\n", encoding="utf-8")
-+            self.assertEqual(spc.main(["--check", str(malformed_p)]), 2)
++            # CLI --check on malformed JSON & 5000-digit int returns structured exit 2 without traceback
++            for fname, raw_txt, exp_code in (
++                ("malformed.json", "{bad json\n", "JSON_DECODE_ERROR"),
++                ("huge_int.json", '{"n": ' + ("9" * 5000) + "}\n", "JSON_INT_TOO_LARGE"),
++            ):
++                bad_p = root / fname
++                bad_p.write_text(raw_txt, encoding="utf-8")
++                err_buf = io.StringIO()
++                with redirect_stderr(err_buf):
++                    self.assertEqual(spc.main(["--check", str(bad_p)]), 2)
++                self.assertIn(exp_code, err_buf.getvalue())
++                self.assertNotIn("Traceback", err_buf.getvalue())
++
++            # CLI --check on valid standalone cert succeeds cleanly
++            out_buf = io.StringIO()
++            with redirect_stdout(out_buf):
++                self.assertEqual(spc.main(["--check", str(good_p)]), 0)
++            self.assertTrue(json.loads(out_buf.getvalue())["valid"])
 +
 +        # verify_live_intake error guards on synthetic dirs
 +        with tempfile.TemporaryDirectory() as td:
@@ -5845,30 +6252,131 @@ index 0000000..09dddcb
 +                self._expect_err(lambda: spc.verify_live_intake(d), "INTAKE_HEEDLE_ISSUES_MISMATCH")
 +                (d / "Moissanite-Labs__heedle_issues.json").write_text('[{"number": 2}]\n', encoding="utf-8")
 +                self._expect_err(lambda: spc.verify_live_intake(d), "INTAKE_HEEDLE_ISSUES_MISMATCH")
++
++                # 4. Synthetic verify_live_intake + live build_certificate + --check --intake-root SUCCESS path
++                deep_raw2 = (json.dumps({"head_sha": "56" * 20}) + "\n").encode("utf-8")
++                deep_sha2 = hashlib.sha256(deep_raw2).hexdigest()
++                (d / "deep_diffs" / "p2.json").write_bytes(deep_raw2)
++                (d / "deep_diffs" / "DEEP_MINING_MANIFEST.json").write_text(
++                    json.dumps(
++                        [
++                            {"repo": "OrgA/r1", "number": 1, "status": "open", "file": "p1.json", "sha256": deep_sha, "head_sha": "12" * 20},
++                            {"repo": "OrgA/r1", "number": 2, "status": "closed_unmerged", "file": "p2.json", "sha256": deep_sha2, "head_sha": "56" * 20},
++                        ]
++                    )
++                    + "\n",
++                    encoding="utf-8",
++                )
++                (d / "Moissanite-Labs__heedle_issues.json").write_text(
++                    json.dumps([{"number": 2}, {"number": 3}, {"number": 6}, {"number": 7}]) + "\n",
++                    encoding="utf-8",
++                )
++                spc.CANONICAL_MINED_ENTRIES = [
++                    {
++                        "repo": "OrgA/r1",
++                        "number": 1,
++                        "status": "open",
++                        "head_sha": "12" * 20,
++                        "snapshot_sha256": deep_sha,
++                        "mechanism_class": "DENOMINATOR_OR_WEIGHT_BIAS",
++                        "evidence_standing": "EXECUTED_EXACT_WITNESS",
++                        "operator_id": "M1_MICROBATCH_WEIGHTING",
++                        "honest_novelty": "N0",
++                        "prior_art_record": None,
++                        "operator_summary": "Synthetic open witness",
++                    },
++                    {
++                        "repo": "OrgA/r1",
++                        "number": 2,
++                        "status": "closed_unmerged",
++                        "head_sha": "56" * 20,
++                        "snapshot_sha256": deep_sha2,
++                        "mechanism_class": "QUANTILE_OR_INDEX_BOUNDARY",
++                        "evidence_standing": "CATALOGED_LEAD",
++                        "operator_id": None,
++                        "honest_novelty": "N0",
++                        "prior_art_record": None,
++                        "operator_summary": "Synthetic closed-unmerged lead",
++                    },
++                ]
++                live_info = spc.verify_live_intake(d)
++                self.assertTrue(live_info["verified_on_disk"])
++                self.assertEqual(live_info["repos_verified"], 1)
++                self.assertEqual(live_info["deep_pr_files_verified"], 2)
++                self.assertEqual(live_info["deep_open_count"], 1)
++                self.assertEqual(live_info["deep_closed_unmerged_count"], 1)
++                self.assertEqual(live_info["heedle_issues_verified"], 4)
++
++                live_cert = spc.build_certificate(mode="live", intake_root=d)
++                self.assertTrue(live_cert["all_checks_passed"])
++                self.assertEqual(live_cert["mode"], "live")
++                self.assertTrue(live_cert["intake_verification"]["verified_on_disk"])
++                live_p = d / "live_cert.json"
++                live_p.write_text(json.dumps(live_cert, indent=2, sort_keys=True) + "\n", encoding="utf-8")
++
++                # Live cert fails without intake_root, succeeds with matching intake_root, fails on tampered live intake_verification
++                self._expect_err(lambda: spc.validate_saved_certificate(live_p), "CERT_LIVE_REQUIRES_INTAKE_ROOT")
++                check_res = spc.validate_saved_certificate(live_p, intake_root=d)
++                self.assertTrue(check_res["valid"])
++                self.assertEqual(check_res["mode"], "live")
++                out_live = io.StringIO()
++                with redirect_stdout(out_live):
++                    self.assertEqual(spc.main(["--check", str(live_p), "--intake-root", str(d)]), 0)
++                self.assertEqual(json.loads(out_live.getvalue())["mode"], "live")
++
++                tampered_live_body = {
++                    k: v for k, v in live_cert.items() if k != "canonical_sha256"
++                }
++                tampered_live_body["intake_verification"] = {
++                    **live_cert["intake_verification"],
++                    "verified_on_disk": False,
++                }
++                tampered_live = {
++                    **tampered_live_body,
++                    "canonical_sha256": spo.canonical_sha256(tampered_live_body),
++                }
++                tampered_live_p = d / "tampered_live.json"
++                tampered_live_p.write_text(json.dumps(tampered_live, indent=2, sort_keys=True) + "\n", encoding="utf-8")
++                self._expect_err(
++                    lambda: spc.validate_saved_certificate(tampered_live_p, intake_root=d),
++                    "CERT_INTAKE_VERIFICATION_MISMATCH",
++                )
 +            finally:
 +                spc.PINNED_REPO_SNAPSHOTS = orig_repos
 +                spc.CANONICAL_MINED_ENTRIES = orig_entries
 +
 +
++def run_deterministic_suite() -> int:
++    suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestSerendipityPrR5)
++    buf = io.StringIO()
++    result = unittest.TextTestRunner(stream=buf, verbosity=0).run(suite)
++    if not result.wasSuccessful():
++        sys.stderr.write(buf.getvalue())
++        return 1
++    sys.stdout.write(f"PASS AUDIT-111R R5_TESTS={result.testsRun}/{result.testsRun}\n")
++    return 0
++
++
 +if __name__ == "__main__":
-+    unittest.main()
++    raise SystemExit(run_deterministic_suite())
 diff --git a/studies/expedition-nature-extended-audit102r/NATURE_EXTENDED_REPORT.md b/studies/expedition-nature-extended-audit102r/NATURE_EXTENDED_REPORT.md
 new file mode 100644
-index 0000000..17a9a15
+index 0000000..cc51ca6
 --- /dev/null
 +++ b/studies/expedition-nature-extended-audit102r/NATURE_EXTENDED_REPORT.md
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,141 @@
 +# Track S4b (`AUDIT-102`): Extended Nature-Inspired Exact Operators — Pure-$\mathbb{Q}$ Audit Report
 +
 +- **Audit ID:** `AUDIT-102`
 +- **Schema:** `aletheia.nature_extended_audit.v1`
-+- **Governance Standard:** Aletheia v2.0.0 (`OWN_TERMS_FIRST`, Law 2b, Law 4 honest `N0`/`N1` attribution, Law 5 strict zero-metaphor operator discipline, pure Python 3 stdlib `int`/`Fraction`, zero floats, zero bare `assert`s, zero external writes)
++- **Governance Standard:** Aletheia v2.0.0 (`OWN_TERMS_FIRST`, Law 2b, Law 4 honest `N0` attribution, Law 5 strict zero-metaphor operator discipline, pure Python 3 stdlib `int`/`Fraction`, zero floats, zero bare `assert`s, zero external writes)
 +- **Committed Certificate:** `nature_extended_certificate.json`
-+  - **File SHA-256:** `a97a174bd79a51c9a351de15d0ce02a2137b9658952d451c6f349e20fa048beb`
-+  - **Inner `canonical_sha256`:** `431dfc2d793108e2a4c1f9b9dd564243abcd5bcbeca7853b16a5cfb57491b79f`
++  - **File SHA-256:** `27f9da8604899aa58d1fd1a58044e54da3aaee9340c8b64ea94fe24e7a7735bb`
++  - **Inner `canonical_sha256`:** `c96a0dc5e35a66b70d577c688a6ccedc1bfcfab6e97ea0dced40749efb3fe571`
 +- **Novelty Classification (Law 4 Honest Attribution):**
 +  - **`N0` (Classical Prior Art):** All 5 underlying biological/mathematical models (`NATX-N0-01`..`NATX-N0-08`, DOI-verified primary sources below).
-+  - **`N1` (Engineering / Audit):** Strictly limited to the pure-$\mathbb{Q}$ exact rational certifier, exhaustive $L = 8$ recombinant-hole enumeration, exact integer-spectrum $C_6$ Turing reaction–diffusion solver, tie-free scale-invariant Kirchhoff $k$-NN flocking audit, and `siliquant` symmetric absmax / $D_8$ homeostatic commutation witnesses.
++  - **`N0` (Self-Contained Pure-$\mathbb{Q}$ Certifier):** The executable pure-$\mathbb{Q}$ certifier (`nature_extended_oracle.py`, `nature_extended_certifier.py`), exhaustive $L = 8$ recombinant-hole enumeration, exact integer-spectrum $C_6$ Turing reaction–diffusion solver, tie-free scale-invariant Kirchhoff $k$-NN flocking audit, and `siliquant` symmetric absmax / $D_8$ homeostatic commutation witnesses are classified at `N0` (independent verification and exact rational restatement; no novelty claim above `N0`).
++- **Fail-Closed Validation Scope:** `validate_certificate()` checks schema/type/domain invariants, `canonical_sha256`, AND exact deterministic recomputation parity against `_assemble_nature_extended_certificate()` (`ERR_CERT_VALUE_MISMATCH`), so `0` altered re-hashed certificates pass. CLI `--check` reads raw bytes, rejects CR/CRLF (`ERR_CERT_CRLF`), invalid UTF-8 / unreadable files (`ERR_CERT_READ`), duplicate JSON keys / floats / oversized integer literals (`> 1000` digits), and exits cleanly with status `2` and zero Python tracebacks.
 +
 +---
 +
@@ -5984,39 +6492,40 @@ index 0000000..17a9a15
 +
 +## 8. Reproduction Commands
 +
++Run from `studies/expedition-nature-extended-audit102r/` (100% offline, Python 3 standard library only):
++
 +```bash
-+# 1. Strictly verify committed certificate (rejects duplicate JSON keys, floats, & byte drift)
-+python3 -I -O -B -W error symbiosis/stream/track-s4b-nature-extended/nature_extended_certifier.py --check symbiosis/stream/track-s4b-nature-extended/nature_extended_certificate.json
++# 1. Strictly verify committed certificate (rejects duplicate JSON keys, floats, CRLF, value tamper & byte drift)
++python3 -I -O -B -W error nature_extended_certifier.py --check nature_extended_certificate.json
 +
 +# 2. Verify 4-mode isolated -I deterministic replay matches committed JSON byte-for-byte
 +for f in "-I -B" "-I -O -B" "-I -B -W error" "-I -O -B -W error"; do
-+  python3 $f symbiosis/stream/track-s4b-nature-extended/nature_extended_certifier.py --json | sha256sum
++  python3 $f nature_extended_certifier.py --json | sha256sum
 +done
 +
 +# 3. Run assertion-free R5 known-answer, control, and validator-tamper suite (7/7 groups)
-+python3 -I -O -B -W error symbiosis/stream/track-s4b-nature-extended/test_nature_extended_r5.py
++python3 -I -O -B -W error test_nature_extended_r5.py
 +```
 diff --git a/studies/expedition-nature-extended-audit102r/README.md b/studies/expedition-nature-extended-audit102r/README.md
 new file mode 100644
-index 0000000..7de841f
+index 0000000..7bc6cac
 --- /dev/null
 +++ b/studies/expedition-nature-extended-audit102r/README.md
-@@ -0,0 +1,43 @@
-+# Extended Nature-Inspired Exact Operators — Pure-$\mathbb{Q}$ Five-Pillar Certifier (`AUDIT-102R`)
+@@ -0,0 +1,42 @@
++# Extended Nature-Inspired Exact Operators — Pure-$\mathbb{Q}$ Five-Pillar Certifier
 +
-+> **Status:** Independently `VERIFIED` across 2 model families (`AUDIT-102R`, `honest_novelty_tier: N1` engineering/audit over `N0` classical literature `NATX-N0-01`..`08`; human review pending).
-+> **Seats:** Author `spectral-prover` · Clean-Room Verifiers: `Muse Code` (Meta) and `verifier`.
++> **Standing:** Offline pure-stdlib certifier and R5 test suite (`honest_novelty_tier: N0` — classical prior-art models `NATX-N0-01`..`08` and self-contained exact rational restatement/certifier; no novelty claim above `N0`).
 +> **Runtime Dependencies:** Python 3 standard library only (`int`, `fractions.Fraction`; zero floats on trust paths or JSON, zero bare `assert`s, zero external writes).
 +
-+## 1. Contents (Byte-Identical Frozen `AUDIT-102R` Package)
++## 1. Shipped Files (Exact In-PR SHA-256)
 +
 +| File | SHA-256 | Role |
 +|---|---|---|
-+| [`nature_extended_oracle.py`](nature_extended_oracle.py) | `a65f46181833e493325a7965a69d63bc169a7616cfd8b1dfc9012ae223278b3b` | Pure-$\mathbb{Q}$ exact solvers for all 5 pillars + `11` dynamic must-fail controls (`2+2+3+2+2`) + fail-closed `validate_certificate()` |
-+| [`nature_extended_certifier.py`](nature_extended_certifier.py) | `7ab45f45271e30abe8588d574fa6ce2ba44fbd23f1ee26597b953f0862d037f9` | Strict deterministic CLI (`--json`, `--output`, `--check` rejecting duplicate JSON keys, float literals, and byte drift) |
-+| [`test_nature_extended_r5.py`](test_nature_extended_r5.py) | `93c597814c21bc4ff813727a03fd7615806ed81676bd8b8cb8def2acbd42dbf9` | Assertion-free R5 known-answer, control, and tamper suite (`7/7` groups OK) |
-+| [`nature_extended_certificate.json`](nature_extended_certificate.json) | `a97a174bd79a51c9a351de15d0ce02a2137b9658952d451c6f349e20fa048beb` | Canonical offline certificate (inner `canonical_sha256: 431dfc2d793108e2a4c1f9b9dd564243abcd5bcbeca7853b16a5cfb57491b79f`) |
-+| [`NATURE_EXTENDED_REPORT.md`](NATURE_EXTENDED_REPORT.md) | `787bd41217e3dc2044b57d49095e0c835c98092f270edf106b2e78896d2c38ac` | Full report with DOI-verified `N0` literature table, exact rational tables, and honest scope boundaries |
++| [`nature_extended_oracle.py`](nature_extended_oracle.py) | `ba8c2d03012ed51d0cf99ac98dcfd56bb57d925923144f2d34e774ff0ca69666` | Pure-$\mathbb{Q}$ exact solvers for all 5 pillars + `11` dynamic must-fail controls (`2+2+3+2+2`) + fail-closed `validate_certificate()` (verifies schema, invariants, `canonical_sha256`, and exact oracle recomputation parity) |
++| [`nature_extended_certifier.py`](nature_extended_certifier.py) | `e5ff7c1f931f5db4470ca9ed0d35072d6f64234faeb4d6d0ee542f37de58f8cd` | Strict deterministic CLI (`--json`, `--output`, `--check` rejecting duplicate JSON keys, floats, CRLF, invalid UTF-8, oversized ints `>1000` digits, value drift, and byte drift with clean exit `2`) |
++| [`test_nature_extended_r5.py`](test_nature_extended_r5.py) | `d94bf2aefc1b8a5af33826a2d8142447ad3755bdd4553d689e7bf616b00d1c1f` | Assertion-free R5 known-answer, control, value-tamper, and CLI error-handling suite (`7/7` groups OK) |
++| [`nature_extended_certificate.json`](nature_extended_certificate.json) | `27f9da8604899aa58d1fd1a58044e54da3aaee9340c8b64ea94fe24e7a7735bb` | Canonical offline certificate (inner `canonical_sha256: c96a0dc5e35a66b70d577c688a6ccedc1bfcfab6e97ea0dced40749efb3fe571`) |
++| [`NATURE_EXTENDED_REPORT.md`](NATURE_EXTENDED_REPORT.md) | `da76f6338c8d3d40ad30209f79267831673ab5e23d9a0f9c1e00eaee2cebb107` | Full report with DOI-verified `N0` literature table, exact rational tables, and scope boundaries |
 +
 +## 2. Five Certified Pure-$\mathbb{Q}$ Pillars & `11` Must-Fail Controls (Zero Metaphors)
 +
@@ -6028,32 +6537,32 @@ index 0000000..7de841f
 +
 +## 3. Exact Offline Reproduction (4-Mode Isolated `-I` R4 Parity)
 +
-+From this directory (100% offline, Python 3 standard library only):
++From this directory (`studies/expedition-nature-extended-audit102r/`, 100% offline, Python 3 standard library only):
 +
 +```bash
-+# 1. Strict byte-for-byte verification against committed certificate (a97a174b...):
++# 1. Strict byte-for-byte verification against committed certificate (27f9da86...):
 +python3 -I -O -B -W error nature_extended_certifier.py --check nature_extended_certificate.json
 +
-+# 2. 4-mode isolated -I deterministic recomputation parity (all match a97a174b...):
++# 2. 4-mode isolated -I deterministic recomputation parity (all match 27f9da86...):
 +python3 -I -B nature_extended_certifier.py --json | sha256sum
 +python3 -I -O -B nature_extended_certifier.py --json | sha256sum
 +python3 -I -B -W error nature_extended_certifier.py --json | sha256sum
 +python3 -I -O -B -W error nature_extended_certifier.py --json | sha256sum
 +
-+# 3. Assertion-free R5 known-answer, control & tamper suite (7/7 groups OK):
++# 3. Assertion-free R5 known-answer, control, value-tamper & CLI suite (7/7 groups OK):
 +python3 -I -O -B -W error test_nature_extended_r5.py
 +```
 +
-+**External Verification Receipts:** `7/7` R5 OK; `aletheia v2.0.0 mutate --max-mutants 0`: `167/167` (`164` oracle + `3` certifier, `100.0%`) KILLED (`0` survivors, `truncated=False`); `aletheia v2.0.0 audit-check --strict-ancestors --safety-scan PASS` (`0` defects, `0` leaks, `0` safety findings); independently verified by `Muse Code` (Meta) and `verifier` (`27/27` adversarial probes, `0` bypasses, `0` crashes).
++**Reproducible Local Checks:** `7/7` R5 groups pass across `-I -B`, `-I -O -B`, `-I -B -W error`, and `PYTHONHASHSEED=42 -B`; `aletheia mutate --max-mutants 0` kills `172/172` (`166` oracle + `6` certifier, `0` survivors, `truncated=False`).
 diff --git a/studies/expedition-nature-extended-audit102r/nature_extended_certificate.json b/studies/expedition-nature-extended-audit102r/nature_extended_certificate.json
 new file mode 100644
-index 0000000..01f185d
+index 0000000..16b45b3
 --- /dev/null
 +++ b/studies/expedition-nature-extended-audit102r/nature_extended_certificate.json
 @@ -0,0 +1,1363 @@
 +{
 +  "audit_id": "AUDIT-102",
-+  "canonical_sha256": "431dfc2d793108e2a4c1f9b9dd564243abcd5bcbeca7853b16a5cfb57491b79f",
++  "canonical_sha256": "c96a0dc5e35a66b70d577c688a6ccedc1bfcfab6e97ea0dced40749efb3fe571",
 +  "governance": {
 +    "aletheia_version": "2.0.0",
 +    "strict_law4_n0_quarantine": true,
@@ -6064,7 +6573,7 @@ index 0000000..01f185d
 +  },
 +  "law4_novelty": {
 +    "classical_mechanisms_class": "N0",
-+    "engineering_certifier_class": "N1",
++    "engineering_certifier_class": "N0",
 +    "primary_source_count": 8
 +  },
 +  "law5_discipline": {
@@ -7416,10 +7925,10 @@ index 0000000..01f185d
 +}
 diff --git a/studies/expedition-nature-extended-audit102r/nature_extended_certifier.py b/studies/expedition-nature-extended-audit102r/nature_extended_certifier.py
 new file mode 100644
-index 0000000..eb4bd18
+index 0000000..c60a69e
 --- /dev/null
 +++ b/studies/expedition-nature-extended-audit102r/nature_extended_certifier.py
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,124 @@
 +"""Deterministic CLI certifier for Track S4b (AUDIT-102): Extended Nature-Inspired Exact Operators.
 +
 +Modes:
@@ -7447,6 +7956,9 @@ index 0000000..eb4bd18
 +)
 +
 +
++_MAX_JSON_INT_DIGITS = 1000
++
++
 +def format_pretty_json(cert: dict) -> str:
 +    return json.dumps(cert, indent=2, sort_keys=True, allow_nan=False) + "\n"
 +
@@ -7463,12 +7975,19 @@ index 0000000..eb4bd18
 +    def _reject_float(token: str):
 +        raise NatureExtendedError("ERR_CERT_FLOAT", f"float literal forbidden: {token!r}")
 +
++    def _parse_bounded_int(token: str) -> int:
++        digits = token[1:] if token.startswith("-") else token
++        if len(digits) > _MAX_JSON_INT_DIGITS:
++            raise NatureExtendedError("ERR_CERT_JSON", f"integer literal exceeds {_MAX_JSON_INT_DIGITS} digits")
++        return int(token)
++
 +    try:
 +        return json.loads(
 +            raw_text,
 +            object_pairs_hook=_no_dup_keys,
 +            parse_float=_reject_float,
 +            parse_constant=_reject_float,
++            parse_int=_parse_bounded_int,
 +        )
 +    except NatureExtendedError:
 +        raise
@@ -7477,8 +7996,17 @@ index 0000000..eb4bd18
 +
 +
 +def check_certificate_file(path: str) -> dict:
-+    with open(path, "r", encoding="utf-8") as fh:
-+        raw_text = fh.read()
++    try:
++        with open(path, "rb") as fh:
++            raw_bytes = fh.read()
++    except OSError as exc:
++        raise NatureExtendedError("ERR_CERT_READ", f"cannot read certificate file: {exc}") from exc
++    if b"\r" in raw_bytes:
++        raise NatureExtendedError("ERR_CERT_CRLF", "CR/CRLF line endings forbidden in canonical certificate")
++    try:
++        raw_text = raw_bytes.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise NatureExtendedError("ERR_CERT_READ", f"invalid UTF-8 in certificate file: {exc}") from exc
 +    loaded = _load_strict_json(raw_text)
 +    validate_certificate(loaded)
 +    fresh = build_nature_extended_certificate()
@@ -7496,36 +8024,41 @@ index 0000000..eb4bd18
 +    parser.add_argument("--check", metavar="PATH", help="Validate & recompute-verify certificate PATH")
 +    args = parser.parse_args(argv)
 +
-+    if args.check:
-+        cert = check_certificate_file(args.check)
-+        if args.json:
-+            sys.stdout.write(format_pretty_json(cert))
-+        else:
-+            sys.stdout.write(
-+                f"OK AUDIT-102 canonical_sha256={cert['canonical_sha256']} "
-+                f"pillars={cert['summary']['pillars_passed']} "
-+                f"controls={cert['summary']['must_fail_controls_verified']}\n"
-+            )
-+        return 0
++    try:
++        if args.check:
++            cert = check_certificate_file(args.check)
++            if args.json:
++                sys.stdout.write(format_pretty_json(cert))
++            else:
++                sys.stdout.write(
++                    f"OK AUDIT-102 canonical_sha256={cert['canonical_sha256']} "
++                    f"pillars={cert['summary']['pillars_passed']} "
++                    f"controls={cert['summary']['must_fail_controls_verified']}\n"
++                )
++            return 0
 +
-+    cert = build_nature_extended_certificate()
-+    rendered = format_pretty_json(cert)
-+    if args.output:
-+        with open(args.output, "w", encoding="utf-8", newline="\n") as fh:
-+            fh.write(rendered)
-+    if args.json or not args.output:
-+        sys.stdout.write(rendered)
-+    return 0
++        cert = build_nature_extended_certificate()
++        rendered = format_pretty_json(cert)
++        if args.output:
++            with open(args.output, "w", encoding="utf-8", newline="\n") as fh:
++                fh.write(rendered)
++        if args.json or not args.output:
++            sys.stdout.write(rendered)
++        return 0
++    except (NatureExtendedError, OSError) as exc:
++        code = exc.code if isinstance(exc, NatureExtendedError) else "ERR_CERT_IO"
++        sys.stderr.write(f"ERR {code}: {exc}\n")
++        return 2
 +
 +
 +if __name__ == "__main__":
 +    raise SystemExit(main())
 diff --git a/studies/expedition-nature-extended-audit102r/nature_extended_oracle.py b/studies/expedition-nature-extended-audit102r/nature_extended_oracle.py
 new file mode 100644
-index 0000000..e221931
+index 0000000..d1ffa30
 --- /dev/null
 +++ b/studies/expedition-nature-extended-audit102r/nature_extended_oracle.py
-@@ -0,0 +1,1799 @@
+@@ -0,0 +1,1811 @@
 +"""Track S4b (AUDIT-102): Extended Nature-Inspired Exact Operators (Pure-Q).
 +
 +Five classical biological mechanisms audited strictly as pure-rational (int/Fraction)
@@ -8752,7 +9285,7 @@ index 0000000..e221931
 +# ---------------------------------------------------------------------------
 +
 +
-+def build_nature_extended_certificate() -> dict:
++def _assemble_nature_extended_certificate() -> dict:
 +    p1 = audit_kinetic_proofreading_exact()
 +    p2 = audit_immune_negative_selection_exact()
 +    p3 = audit_turing_reaction_diffusion_exact()
@@ -8783,7 +9316,7 @@ index 0000000..e221931
 +        },
 +        "law4_novelty": {
 +            "classical_mechanisms_class": "N0",
-+            "engineering_certifier_class": "N1",
++            "engineering_certifier_class": "N0",
 +            "primary_source_count": len(LAW4_N0_PRIMARY_SOURCES),
 +        },
 +        "law5_discipline": {
@@ -8801,6 +9334,11 @@ index 0000000..e221931
 +    }
 +    digest = hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
 +    payload["canonical_sha256"] = digest
++    return payload
++
++
++def build_nature_extended_certificate() -> dict:
++    payload = _assemble_nature_extended_certificate()
 +    validate_certificate(payload)
 +    return payload
 +
@@ -9273,8 +9811,8 @@ index 0000000..e221931
 +    _req_exact_keys(l4, _LAW4_KEYS, "law4_novelty")
 +    if _req_nonempty_str(l4, "classical_mechanisms_class", "law4_novelty") != "N0":
 +        raise NatureExtendedError("ERR_CERT_LAW4", "classical mechanisms must be N0")
-+    if _req_nonempty_str(l4, "engineering_certifier_class", "law4_novelty") != "N1":
-+        raise NatureExtendedError("ERR_CERT_LAW4", "engineering certifier must be N1")
++    if _req_nonempty_str(l4, "engineering_certifier_class", "law4_novelty") != "N0":
++        raise NatureExtendedError("ERR_CERT_LAW4", "engineering certifier must be N0")
 +    _req_int_eq(l4, "primary_source_count", len(EXPECTED_SOURCE_IDS), "law4_novelty")
 +
 +    l5 = _req_dict(cert["law5_discipline"], "law5_discipline")
@@ -9325,12 +9863,19 @@ index 0000000..e221931
 +    expected_digest = hashlib.sha256(canonical_json_bytes(unsigned)).hexdigest()
 +    if not _is_strict_str(digest) or digest != expected_digest:
 +        raise NatureExtendedError("ERR_CERT_SHA", "canonical_sha256 must be matching strict lowercase hex str")
++
++    expected = _assemble_nature_extended_certificate()
++    if canonical_json_bytes(cert) != canonical_json_bytes(expected):
++        raise NatureExtendedError(
++            "ERR_CERT_VALUE_MISMATCH",
++            "certificate values do not match deterministic oracle recomputation",
++        )
 diff --git a/studies/expedition-nature-extended-audit102r/test_nature_extended_r5.py b/studies/expedition-nature-extended-audit102r/test_nature_extended_r5.py
 new file mode 100644
-index 0000000..c4a2d27
+index 0000000..cf5df96
 --- /dev/null
 +++ b/studies/expedition-nature-extended-audit102r/test_nature_extended_r5.py
-@@ -0,0 +1,658 @@
+@@ -0,0 +1,711 @@
 +"""Assertion-free R5 test suite for Track S4b (AUDIT-102): Extended Nature-Inspired Exact Operators.
 +
 +Run cleanly under:
@@ -9756,8 +10301,11 @@ index 0000000..c4a2d27
 +    _tamper(lambda c: c["governance"].__setitem__("zero_floats", False), "ERR_CERT_BOOL", "gov flag False")
 +    _tamper(lambda c: c["governance"].__setitem__("zero_floats", 1), "ERR_CERT_BOOL", "gov flag int 1")
 +    _tamper(lambda c: c["governance"].pop("zero_floats"), "ERR_CERT_KEYS", "gov flag missing")
++    _check(cert["law4_novelty"]["classical_mechanisms_class"] == "N0", "law4 classical N0")
++    _check(cert["law4_novelty"]["engineering_certifier_class"] == "N0", "law4 engineering N0")
 +    _tamper(lambda c: c["law4_novelty"].__setitem__("classical_mechanisms_class", "N2"), "ERR_CERT_LAW4", "law4 N2")
-+    _tamper(lambda c: c["law4_novelty"].__setitem__("engineering_certifier_class", "N3"), "ERR_CERT_LAW4", "law4 eng")
++    _tamper(lambda c: c["law4_novelty"].__setitem__("engineering_certifier_class", "N1"), "ERR_CERT_LAW4", "law4 eng N1")
++    _tamper(lambda c: c["law4_novelty"].__setitem__("engineering_certifier_class", "N3"), "ERR_CERT_LAW4", "law4 eng N3")
 +    _tamper(lambda c: c["law4_novelty"].__setitem__("primary_source_count", 7), "ERR_CERT_INT", "law4 count")
 +    _tamper(lambda c: c["law4_novelty"].__setitem__("primary_source_count", _SubInt(8)), "ERR_CERT_INT", "law4 count subint", resign=False)
 +    _tamper(lambda c: c["law4_novelty"].__setitem__("primary_source_count", True), "ERR_CERT_INT", "law4 count bool")
@@ -9909,10 +10457,30 @@ index 0000000..c4a2d27
 +    flipped = ("0" if cert["canonical_sha256"][0] != "0" else "1") + cert["canonical_sha256"][1:]
 +    _tamper(lambda c: c.__setitem__("canonical_sha256", flipped), "ERR_CERT_SHA", "sha mismatch", resign=False)
 +
-+    # CLI certifier round-trip tests (--output, --check, --check --json, --json, drift detection)
++    # Value-recomputation parity checks: altering numeric fields within schema bounds and re-hashing must fail closed!
++    _tamper(
++        lambda c: c["pillars"]["p1_kinetic_proofreading"]["stages"][0].__setitem__("flux_correct", [1, 0]),
++        "ERR_CERT_VALUE_MISMATCH",
++        "p1 tampered flux_correct rehashed",
++    )
++    _tamper(
++        lambda c: c["pillars"]["p2_immune_negative_selection"]["r_sweep"][2].__setitem__(
++            "detector_count", c["pillars"]["p2_immune_negative_selection"]["r_sweep"][2]["detector_count"] + 1
++        ),
++        "ERR_CERT_VALUE_MISMATCH",
++        "p2 tampered detector_count rehashed",
++    )
++
++    # CLI certifier round-trip tests (--output, --check, --check --json, --json, drift & error handling)
++    _check(nec._load_strict_json('{"n": ' + ("9" * 1000) + "}")["n"] == int("9" * 1000), "1000-digit int accepted")
++    _check(nec._load_strict_json('{"n": -' + ("9" * 1000) + "}")["n"] == -int("9" * 1000), "-1000-digit int accepted")
++    _expect_error(lambda: nec._load_strict_json('{"n": ' + ("9" * 1001) + "}"), "ERR_CERT_JSON", "1001-digit int rejected")
++    _expect_error(lambda: nec._load_strict_json('{"n": ' + ("9" * 5000) + "}"), "ERR_CERT_JSON", "5000-digit int rejected")
++
 +    with tempfile.TemporaryDirectory() as tmpdir:
 +        out_path = os.path.join(tmpdir, "cert.json")
 +        orig_stdout = sys.stdout
++        orig_stderr = sys.stderr
 +        try:
 +            buf = io.StringIO()
 +            sys.stdout = buf
@@ -9944,30 +10512,60 @@ index 0000000..c4a2d27
 +            sys.stdout = buf6
 +            rc6 = nec.main(["--output", out_path2, "--json"])
 +            _check(rc6 == 0 and json.loads(buf6.getvalue()) == cert and os.path.isfile(out_path2), "cli --output --json")
++
++            # CLI error paths emit typed ERR lines on stderr with rc=2 and zero Python tracebacks
++            err_buf = io.StringIO()
++            sys.stderr = err_buf
++            rc_miss = nec.main(["--check", os.path.join(tmpdir, "missing.json")])
++            _check(
++                rc_miss == 2 and "ERR ERR_CERT_READ" in err_buf.getvalue() and "Traceback" not in err_buf.getvalue(),
++                "cli --check missing returns rc=2 typed err",
++            )
++
++            err_buf2 = io.StringIO()
++            sys.stderr = err_buf2
++            rc_io = nec.main(["--output", tmpdir])
++            _check(
++                rc_io == 2 and "ERR ERR_CERT_IO" in err_buf2.getvalue() and "Traceback" not in err_buf2.getvalue(),
++                "cli --output dir returns rc=2 typed IO err",
++            )
 +        finally:
 +            sys.stdout = orig_stdout
++            sys.stderr = orig_stderr
 +
-+        # Drift check: alter a non-validated text field and re-sign -> valid schema but drifts from fresh recomputation
++        # Value drift: alter text field and re-sign -> caught directly by validate_certificate()
 +        drifted = copy.deepcopy(cert)
 +        drifted["law5_discipline"]["operator_scope"] = "modified_scope"
 +        _resign(drifted)
 +        drift_path = os.path.join(tmpdir, "drifted.json")
 +        with open(drift_path, "w", encoding="utf-8", newline="\n") as fh:
 +            fh.write(nec.format_pretty_json(drifted))
-+        _expect_error(lambda: nec.check_certificate_file(drift_path), "ERR_CERT_DRIFT", "cli drift detect")
++        _expect_error(lambda: nec.check_certificate_file(drift_path), "ERR_CERT_VALUE_MISMATCH", "cli value drift detect")
 +
-+        # Strict JSON file checks: duplicate keys, float literal, NaN constant, malformed JSON, non-canonical bytes
++        # Strict JSON file checks: duplicate keys, float literal, NaN, malformed JSON, 5000-digit int, CRLF, invalid UTF-8, missing, non-canonical bytes
 +        for fname, content, code in (
 +            ("dup.json", '{"a": 1, "a": 2}\n', "ERR_CERT_JSON"),
 +            ("flt.json", '{"a": 1.5}\n', "ERR_CERT_FLOAT"),
 +            ("nan.json", '{"a": NaN}\n', "ERR_CERT_FLOAT"),
 +            ("bad.json", "{bad\n", "ERR_CERT_JSON"),
++            ("huge.json", '{"n": ' + ("9" * 5000) + "}\n", "ERR_CERT_JSON"),
 +            ("compact.json", json.dumps(cert, sort_keys=True, separators=(",", ":")) + "\n", "ERR_CERT_DRIFT"),
 +        ):
 +            p = os.path.join(tmpdir, fname)
 +            with open(p, "w", encoding="utf-8", newline="\n") as fh:
 +                fh.write(content)
 +            _expect_error(lambda path=p: nec.check_certificate_file(path), code, f"cli strict {fname}")
++
++        crlf_path = os.path.join(tmpdir, "crlf.json")
++        with open(crlf_path, "wb") as fh:
++            fh.write(nec.format_pretty_json(cert).replace("\n", "\r\n").encode("utf-8"))
++        _expect_error(lambda: nec.check_certificate_file(crlf_path), "ERR_CERT_CRLF", "cli CRLF rejected")
++
++        bad_utf8_path = os.path.join(tmpdir, "bad_utf8.json")
++        with open(bad_utf8_path, "wb") as fh:
++            fh.write(b"\xff\xfe\x00\x01")
++        _expect_error(lambda: nec.check_certificate_file(bad_utf8_path), "ERR_CERT_READ", "cli invalid UTF-8 rejected")
++        _expect_error(lambda: nec.check_certificate_file(os.path.join(tmpdir, "nope.json")), "ERR_CERT_READ", "cli missing file rejected")
 +
 +
 +def main() -> int:

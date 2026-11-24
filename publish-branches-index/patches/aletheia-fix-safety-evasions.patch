@@ -1,5 +1,5 @@
 diff --git a/aletheia/safety.py b/aletheia/safety.py
-index 3bc9d49..0c339a8 100644
+index 3bc9d49..bdff949 100644
 --- a/aletheia/safety.py
 +++ b/aletheia/safety.py
 @@ -6,10 +6,11 @@ pure Python 3 stdlib deterministic scanners integrated into `aletheia audit-chec
@@ -77,7 +77,7 @@ index 3bc9d49..0c339a8 100644
      + r"[\"']?)"
      r"(?:(?!\bcom" + r"mand\s*:)[\s\S]){0,600}?"
      r"(?:[\"']?a" + r"rgs[\"']?\s*:\s*"
-@@ -61,19 +82,23 @@ _STRUCTURED_NPX_YES_ARGS_FIRST_RE = re.compile(
+@@ -61,19 +82,47 @@ _STRUCTURED_NPX_YES_ARGS_FIRST_RE = re.compile(
      r"|" + _YAML_ARGS_YES_LIST_RE + r"(?:[ \t]*\n[ \t]*-[ \t]*[^\n]+)*))"
      r"(?:(?!\ba" + r"rgs\s*:)[\s\S]){0,600}?"
      r"[\"']?com" + r"mand[\"']?\s*:\s*[\"']?"
@@ -86,9 +86,33 @@ index 3bc9d49..0c339a8 100644
      + r"[\"']?\b"
  )
  
-+_XARGS_OPT_RE = r"(?:\s*(?:--[A-Za-z0-9_-]+(?:=\S+)?|-[IEnLPd]\s*\S+|-[A-Za-z0-9]+|--))"
++_XARGS_OPT_RE = (
++    r"(?:\s*(?:--(?:arg-file|delimiter|eof|max-args|max-chars|max-lines|max-procs|replace)\s+\S+"
++    r"|--[A-Za-z0-9_-]+(?:=\S+)?"
++    r"|-[IEnLPdasJ]\s*\S+"
++    r"|-[A-Za-z0-9]+"
++    r"|--))"
++)
 +_OPT_PATH_PREFIX_RE = r"(?:(?:/[A-Za-z0-9._-]+)+/|\\)?"
 +_OPT_BUSYBOX_PREFIX_RE = r"(?:" + _OPT_PATH_PREFIX_RE + _BUSYBOX_TOKEN + r"\s+)?"
++_XARGS_WRAPPER_RE = (
++    r"(?:(?:"
++    + _OPT_PATH_PREFIX_RE
++    + r"(?:env(?:\s+(?:-[uCS]\s+\S+|-[A-Za-z]+))*|sudo(?:\s+(?:-[uUgChp]\s+\S+|-[A-Za-z]+))*|"
++    + _BUSYBOX_TOKEN
++    + r")|command(?:\s+(?:-[pvV]+|--))*)\s+)*"
++)
++_QUOTED_RM_RE = (
++    r"(?:"
++    + _OPT_PATH_PREFIX_RE
++    + r"rm|'"
++    + _OPT_PATH_PREFIX_RE
++    + r"rm'|\"(?:"
++    + _OPT_PATH_PREFIX_RE
++    + r")rm\")"
++)
++_FIND_EXEC_FLAGS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
++_FIND_EXEC_WRAPPERS = frozenset({"env", _BUSYBOX_TOKEN, "command", "sudo"})
 +
  _SHELL_PREFIX_RE = (
      r"^\s*"
@@ -105,7 +129,7 @@ index 3bc9d49..0c339a8 100644
      r"|builtin|exec|nohup|nice(?:\s+-n\s+\S+)?|time)\s+)*"
  )
  _SET_OPT_PREFIX_RE = r"(?:(?:[-+][A-Za-z]+|[-+]o\s+[A-Za-z]+)\s+)*"
-@@ -83,8 +108,34 @@ _SET_TOPLEVEL_NOUNSET_ON_RE = re.compile(
+@@ -83,8 +132,35 @@ _SET_TOPLEVEL_NOUNSET_ON_RE = re.compile(
  _SET_NOUNSET_OFF_RE = re.compile(
      _SHELL_PREFIX_RE + r"set\s+" + _SET_OPT_PREFIX_RE + r"(?:\+[A-Za-z]*u[A-Za-z]*|\+o\s+nounset)\b"
  )
@@ -116,7 +140,7 @@ index 3bc9d49..0c339a8 100644
 +    _SHELL_PREFIX_RE + r"(?:[@+-]+\s*)?(?:\\)?" + _EVAL_TOKEN + r"(?:\s+--)?\s+([^\n]+)"
 +)
 +_FIND_CMD_RE = re.compile(
-+    _SHELL_PREFIX_RE + r"(?:[@+-]+\s*)?" + _OPT_BUSYBOX_PREFIX_RE + _OPT_PATH_PREFIX_RE + _FIND_TOKEN + r"\s+([^\n;&|]+)"
++    _SHELL_PREFIX_RE + r"(?:[@+-]+\s*)?" + _OPT_BUSYBOX_PREFIX_RE + _OPT_PATH_PREFIX_RE + _FIND_TOKEN + r"\s+([^\n]+)"
 +)
 +_BUSYBOX_RM_RE = re.compile(
 +    _SHELL_PREFIX_RE + r"(?:[@+-]+\s*)?" + _OPT_PATH_PREFIX_RE + _BUSYBOX_TOKEN + r"\s+rm(?:\s|$)"
@@ -130,8 +154,9 @@ index 3bc9d49..0c339a8 100644
 +    + r"(?:"
 +    + _XARGS_OPT_RE
 +    + r"*\s+"
-+    + _OPT_PATH_PREFIX_RE
-+    + r"rm|(?:\s*-[0-9]|\s*-I\{\})?rm)(?:\s|$)"
++    + _XARGS_WRAPPER_RE
++    + _QUOTED_RM_RE
++    + r"|(?:\s*-[0-9]|\s*-I\{\})?rm)(?:\s|$)"
 +)
 +_PRINTF_CMD_RE = re.compile(
 +    _SHELL_PREFIX_RE + r"(?:[@+-]+\s*)?" + _OPT_BUSYBOX_PREFIX_RE + _OPT_PATH_PREFIX_RE + _PRINTF_TOKEN + r"(?:\s|$)"
@@ -142,7 +167,7 @@ index 3bc9d49..0c339a8 100644
  _VAR_REF_RE = re.compile(r"\$(?:\{([^}]+)\}|\(([A-Za-z_][A-Za-z0-9_]*)\)|([A-Za-z_][A-Za-z0-9_]*))")
  _HEREDOC_START_RE = re.compile(r"<<(-)?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?")
  _BLOCK_OPEN_RE = re.compile(r"(?:^\s*(?:if|for|while|until|case)\b|(?:^|\s)\{(?:\s|$)|(?:^|\s)\($)")
-@@ -183,25 +234,247 @@ def _join_backslash_continuations(lines: list[str]) -> list[tuple[int, str]]:
+@@ -183,25 +259,259 @@ def _join_backslash_continuations(lines: list[str]) -> list[tuple[int, str]]:
      return logical
  
  
@@ -329,6 +354,22 @@ index 3bc9d49..0c339a8 100644
 +    return False
 +
 +
++def _find_tokens_exec_rm(find_tokens: list[str]) -> bool:
++    """Return True if any find -exec/-execdir/-ok/-okdir action invokes rm (directly or via wrapper)."""
++    for idx, tok in enumerate(find_tokens):
++        if tok in _FIND_EXEC_FLAGS:
++            j = idx + 1
++            while j < len(find_tokens):
++                cand = find_tokens[j].strip("'\"").rsplit("/", 1)[-1].lstrip("\\")
++                if cand in _FIND_EXEC_WRAPPERS:
++                    j += 1
++                    continue
++                if cand == "rm":
++                    return True
++                break
++    return False
++
++
 +def _scan_shell_segment_findings(seg: str, parent_nounset: bool) -> list[str]:
 +    """Iteratively inspect one shell segment (plus nested subshells, command subs, and eval) for CYA-GAP-03."""
 +    details: list[str] = []
@@ -371,12 +412,8 @@ index 3bc9d49..0c339a8 100644
 +                    find_tokens = [tok.rstrip(")}") for tok in m_find.group(1).split()]
 +                    if _DELETE_FLAG in find_tokens:
 +                        details.append("find_delete")
-+                    for idx, tok in enumerate(find_tokens):
-+                        if tok in ("-exec", "-execdir") and idx + 1 < len(find_tokens):
-+                            exec_cmd = find_tokens[idx + 1].rsplit("/", 1)[-1].lstrip("\\")
-+                            if exec_cmd == "rm":
-+                                details.append("find_exec_rm")
-+                                break
++                    if _find_tokens_exec_rm(find_tokens):
++                        details.append("find_exec_rm")
 +                    continue
 +
 +                if _BUSYBOX_RM_RE.search(stage) is not None:
@@ -409,7 +446,7 @@ index 3bc9d49..0c339a8 100644
  
  
  def _decode_text_bytes(raw: bytes) -> str | None:
-@@ -239,21 +512,144 @@ def _decode_text_bytes(raw: bytes) -> str | None:
+@@ -239,21 +549,144 @@ def _decode_text_bytes(raw: bytes) -> str | None:
          return None
  
  
@@ -569,7 +606,7 @@ index 3bc9d49..0c339a8 100644
  
  
  def scan_hidden_unicode(text: str, file_label: str = "<input>") -> list[dict[str, Any]]:
-@@ -308,7 +704,7 @@ def scan_text_safety_surface(
+@@ -308,7 +741,7 @@ def scan_text_safety_surface(
      findings: list[dict[str, Any]] = scan_hidden_unicode(text, file_label)
      lines = text.splitlines()
  
@@ -578,7 +615,7 @@ index 3bc9d49..0c339a8 100644
      for lineno, line in enumerate(lines, start=1):
          for pat, detail in _MCP_BYPASS_RULES:
              for _m in pat.finditer(line):
-@@ -320,24 +716,46 @@ def scan_text_safety_surface(
+@@ -320,24 +753,46 @@ def scan_text_safety_surface(
                          "detail": detail,
                      }
                  )
@@ -635,7 +672,7 @@ index 3bc9d49..0c339a8 100644
          for pat in (_STRUCTURED_NPX_YES_CMD_FIRST_RE, _STRUCTURED_NPX_YES_ARGS_FIRST_RE):
              for m_struct in pat.finditer(text):
                  findings.append(
-@@ -345,11 +763,11 @@ def scan_text_safety_surface(
+@@ -345,11 +800,11 @@ def scan_text_safety_surface(
                          "gap_id": "CYA-GAP-02",
                          "file": file_label,
                          "line": text.count("\n", 0, m_struct.start()) + 1,
@@ -649,7 +686,7 @@ index 3bc9d49..0c339a8 100644
      nounset_active = False
      heredoc_delim: str | None = None
      heredoc_strip_tabs = False
-@@ -368,40 +786,38 @@ def scan_text_safety_surface(
+@@ -368,40 +823,38 @@ def scan_text_safety_surface(
                  heredoc_strip_tabs = m_hd.group(1) == "-"
                  heredoc_delim = m_hd.group(2)
          indented = raw_line[:1] in (" ", "\t")
@@ -715,7 +752,7 @@ index 3bc9d49..0c339a8 100644
  
      # CYA-GAP-04: pull_request_target + privileged access or untrusted PR head checkout in CI YAML
      lower_label = file_label.lower()
-@@ -486,15 +902,19 @@ def scan_directory_safety_surface(
+@@ -486,15 +939,32 @@ def scan_directory_safety_surface(
      target_path: Path,
      *,
      include_host_hygiene: bool = False,
@@ -736,10 +773,23 @@ index 3bc9d49..0c339a8 100644
      """
 +    if type(max_file_bytes) is not int or max_file_bytes < 1:
 +        raise AletheiaError("SAFETY_INVALID_MAX_BYTES", "max_file_bytes must be a positive int")
++    if target_path.is_symlink():
++        reason = "symlink_directory_not_followed" if target_path.is_dir() else "symlink_not_followed"
++        return {
++            "clean": False,
++            "target": str(target_path),
++            "files_scanned": 0,
++            "finding_count": 0,
++            "gap_ids_present": [],
++            "findings": [],
++            "skipped_files": [{"file": target_path.name, "reason": reason}],
++            "undecodable_files": [],
++            "unreadable_files": [],
++        }
      resolved = target_path.resolve()
      if not resolved.exists():
          raise ValueError("SAFETY_TARGET_NOT_FOUND")
-@@ -507,23 +927,15 @@ def scan_directory_safety_surface(
+@@ -507,23 +977,15 @@ def scan_directory_safety_surface(
  
      def _scan_one(p: Path, label: str) -> None:
          nonlocal files_scanned
@@ -771,10 +821,10 @@ index 3bc9d49..0c339a8 100644
              return
 diff --git a/tests/test_safety_evasions_r5.py b/tests/test_safety_evasions_r5.py
 new file mode 100644
-index 0000000..e44ba53
+index 0000000..e4f861b
 --- /dev/null
 +++ b/tests/test_safety_evasions_r5.py
-@@ -0,0 +1,538 @@
+@@ -0,0 +1,593 @@
 +#!/usr/bin/env python3
 +"""Regression & boundary test suite for aletheia/safety.py hardening (Foundation-0/aletheia#13).
 +
@@ -902,6 +952,9 @@ index 0000000..e44ba53
 +            f"{_EV} '{_FN} . {_DEL}'\n",
 +            f"out=$({_FN} . {_DEL})\n",
 +            f"{_FN} \\\n  . {_DEL}\n",
++            f"{_FN} . -exec echo {{}} \\; {_DEL}\n",
++            f"{_FN} . -name 'a;b' {_DEL}\n",
++            f"{_FN} . -name 'a|b' {_DEL}\n",
 +        )
 +        for idx, snippet in enumerate(del_cases):
 +            self._assert_hits(snippet, f"fn_del_{idx}.sh", "CYA-GAP-03", "find_delete")
@@ -910,6 +963,17 @@ index 0000000..e44ba53
 +            f"{_FN} /tmp -exec {_RM} {_RF} {{}} +\n",
 +            f"{_FN} . -execdir /bin/{_RM} {_RF} {{}} \\;\n",
 +            f"{_FN} . -exec \\{_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec echo {{}} \\; -exec {_RM} {_RF} {{}} \\;\n",
++            f"{_FN} . -exec '{_RM}' {_RF} {{}} +\n",
++            f'{_FN} . -exec "{_RM}" {_RF} {{}} +\n',
++            f"{_FN} . -exec {_BB} {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec /bin/{_BB} {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec env {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec /usr/bin/env /bin/{_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec command {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -exec sudo {_RM} {_RF} {{}} +\n",
++            f"{_FN} . -ok {_RM} {_RF} {{}} \\;\n",
++            f"{_FN} . -okdir {_RM} {_RF} {{}} \\;\n",
 +        )
 +        for idx, snippet in enumerate(exec_cases):
 +            self._assert_hits(snippet, f"fn_exec_{idx}.sh", "CYA-GAP-03", "find_exec_rm")
@@ -920,7 +984,10 @@ index 0000000..e44ba53
 +                f"{_FN} . -name 'auto{_DEL}.txt'\n",
 +                f"{_FN} . -name {_RM}\n",
 +                f"{_FN} . -exec echo {{}} +\n",
++                f"{_FN} . -exec echo {{}} \\;\n",
 +                f"{_FN} . -execdir ls {{}} +\n",
++                f"{_FN} . -ok echo {{}} \\;\n",
++                f"{_FN} . -exec env\n",
 +                f"{_FN} . -exec\n",
 +                f"# {_FN} /tmp {_DEL}\n",
 +            )
@@ -964,6 +1031,15 @@ index 0000000..e44ba53
 +            f"sudo {_XA} -0 -- {_RM} {_RF}\n",
 +            f"{_BB} {_XA} {_RM} {_RF}\n",
 +            f"{_XA} -n 1 -P 4 {_RM} {_RF}\n",
++            f"{_XA} -a files.txt {_RM} {_RF}\n",
++            f"echo / | {_XA} -s 1024 {_RM} {_RF}\n",
++            f"echo / | {_XA} -J {{}} {_RM} {_RF} {{}}\n",
++            f"echo / | {_XA} --max-args 1 {_RM} {_RF}\n",
++            f"echo / | {_XA} --arg-file files.txt {_RM} {_RF}\n",
++            f"echo / | {_XA} -0 env {_RM} {_RF}\n",
++            f"echo / | {_XA} -0 /usr/bin/env {_RM} {_RF}\n",
++            f"echo / | {_XA} -0 '{_RM}' {_RF}\n",
++            f'echo / | {_XA} -0 "{_RM}" {_RF}\n',
 +            f"{_SH} -c '{_FN} . |{_XA} {_RM} {_RF}'\n",
 +        )
 +        for idx, snippet in enumerate(xa_cases):
@@ -973,6 +1049,8 @@ index 0000000..e44ba53
 +            (
 +                f"{_FN} . -name '*.py' | {_XA} wc -l\n",
 +                f"{_FN} . -print0 | {_XA} -0 grep pat\n",
++                f"{_XA} -a files.txt echo\n",
++                f"echo / | {_XA} --max-args 1 echo\n",
 +                f"echo a | {_XA} -0fo{_RM}\n",
 +                f"echo a | {_XA} --platfo{_RM} foo\n",
 +                f"echo a | {_XA} {_RM}dir\n",
@@ -1272,11 +1350,38 @@ index 0000000..e44ba53
 +            # Symlink to regular file inside directory -> refused via O_NOFOLLOW (ELOOP)
 +            sym_dir = root / "sym_case"
 +            sym_dir.mkdir()
-+            (sym_dir / "sym_file.txt").symlink_to(clean_file)
++            sym_file = sym_dir / "sym_file.txt"
++            sym_file.symlink_to(clean_file)
 +            r_sym = safety.scan_directory_safety_surface(sym_dir)
 +            self.assertFalse(r_sym["clean"])
 +            self.assertEqual(r_sym["files_scanned"], 0)
 +            self.assertEqual(r_sym["skipped_files"], [{"file": "sym_file.txt", "reason": "symlink_not_followed"}])
++
++            # Direct symlink target_path (regular file, directory, and broken) refused before resolve()
++            r_dsf = safety.scan_directory_safety_surface(sym_file)
++            self.assertFalse(r_dsf["clean"])
++            self.assertEqual(r_dsf["files_scanned"], 0)
++            self.assertEqual(r_dsf["skipped_files"], [{"file": "sym_file.txt", "reason": "symlink_not_followed"}])
++
++            real_sub = root / "real_sub"
++            real_sub.mkdir()
++            (real_sub / "ok.txt").write_text("clean\n", encoding="utf-8")
++            sym_dir_target = root / "sym_dir_target"
++            sym_dir_target.symlink_to(real_sub)
++            r_dsd = safety.scan_directory_safety_surface(sym_dir_target)
++            self.assertFalse(r_dsd["clean"])
++            self.assertEqual(r_dsd["files_scanned"], 0)
++            self.assertEqual(
++                r_dsd["skipped_files"],
++                [{"file": "sym_dir_target", "reason": "symlink_directory_not_followed"}],
++            )
++
++            broken_sym = root / "broken_sym"
++            broken_sym.symlink_to(root / "nonexistent_target")
++            r_brk = safety.scan_directory_safety_surface(broken_sym)
++            self.assertFalse(r_brk["clean"])
++            self.assertEqual(r_brk["files_scanned"], 0)
++            self.assertEqual(r_brk["skipped_files"], [{"file": "broken_sym", "reason": "symlink_not_followed"}])
 +
 +            # UNIX domain socket -> non_regular_file via ENXIO/EOPNOTSUPP
 +            if hasattr(socket, "AF_UNIX"):

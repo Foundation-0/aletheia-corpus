@@ -17,11 +17,15 @@ Certifies four exact pillars + Zone-B hardening:
      under boundary-aware Silq-style costing, plus genuine-speedup positive control and exact
      rational audit of DeepMind's 5 discovery suites (1,430,893 + 2,709 = 1,433,602 Lean lines,
      230-233 GB comparator RAM envelope).
-  3. Formal-Agent Lean 4 Proof-Envelope & Statement-Drift Static Gate: nested-comment-safe
-     deterministic lexer checking `PEqualNP.Outside.<id>` namespace isolation, single-theorem
+  3. Formal-Agent Lean 4 Proof-Envelope & Statement-Drift Static Pre-Filter: deterministic
+     lexer handling nested block comments, line comments, standard/raw/interpolated strings,
+     and character literals, checking `PEqualNP.Outside.<id>` namespace isolation, single-theorem
      declaration discipline, exact target statement SHA-256 pinning (`STATEMENT_DRIFT`), and
-     zero soundness-bypass tokens (`sorry`, `admit`, `axiom`, `native_decide`, `implemented_by`,
-     `extern`, `skipKernelTC`, `unsafe`) across 2 positive controls + 12 adversarial fixtures.
+     14 banned bypass tokens (`sorry`, `sorryAx`, `admit`, `axiom`, `constant`, `elab`,
+     `mkSorry`, `native_decide`, `implemented_by`, `extern`, `skipKernelTC`, `unsafe`,
+     `ofReduceBool`, `ofReduceNat`) plus `decide [+-flags] +native` and `decide (config := { native := true })`
+     across 5 positive controls + 26 adversarial fixtures (static pre-filter; does not replace
+     Lean 4 kernel elaboration).
   4. `CS-13` Honest Scope Ledger: explicit N0 upstream quarantine vs N1 exact-operator
      contributions and Law-4 execution-scope flags.
 """
@@ -32,6 +36,7 @@ import hashlib
 import hmac
 import json
 import math
+import re
 from typing import Any, Sequence
 
 TRACK_ID = "TRACK-S44-FORMAL-AGENT-QUANTUM-HODGE-TOMOGRAPHY"
@@ -46,8 +51,12 @@ _HEX_LOWER = frozenset("0123456789abcdef")
 _IDENT_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_'")
 _FORBIDDEN_LEAN_TOKENS = frozenset({
     "sorry",
+    "sorryAx",
     "admit",
     "axiom",
+    "constant",
+    "elab",
+    "mkSorry",
     "native_decide",
     "implemented_by",
     "extern",
@@ -56,6 +65,10 @@ _FORBIDDEN_LEAN_TOKENS = frozenset({
     "ofReduceBool",
     "ofReduceNat",
 })
+_DECIDE_FLAG_NATIVE_RE = re.compile(r"\bdecide(?![A-Za-z0-9_'])(?:\s+[+-][A-Za-z0-9_']+)*\s+\+native(?![A-Za-z0-9_'])")
+_DECIDE_CONFIG_NATIVE_RE = re.compile(
+    r"\bdecide\s*\(\s*config\s*:=\s*\{[^{}]*\bnative\s*:=\s*true(?![A-Za-z0-9_'])[^{}]*\}\s*\)"
+)
 _EXTRA_DECL_KEYWORDS = frozenset({
     "lemma",
     "def",
@@ -109,7 +122,7 @@ _BOOL_LEAF_KEYS = frozenset({
     "ram_envelope_exceeds_200gb",
     "passed",
     "all_positive_controls_passed",
-    "all_17_adversarial_fixtures_rejected",
+    "all_adversarial_fixtures_rejected",
     "pillar3_lean4_envelope_gate_certified",
     "zero_off_pr_internal_audit_tags",
     "int_bits_3321_exact_cap_not_digit_biconditional",
@@ -781,8 +794,32 @@ def build_pillar2_deepmind_quantum_cs21_costing() -> dict[str, Any]:
 # Pillar 3: Formal-Agent Lean 4 Proof-Envelope & Statement-Drift Static Gate
 # ---------------------------------------------------------------------------
 
+def _try_consume_lean_char_literal(src: str, i: int) -> int:
+    """Given src[i] == "'", return end index if it starts a Lean 4 char literal; else i."""
+    n = len(src)
+    if i + 2 >= n:
+        return i
+    if i > 0 and src[i - 1] in _IDENT_CHARS:
+        return i
+    if src[i + 1] == "\\":
+        if src[i + 2] == "\n":
+            return i
+        j = i + 3
+        while j < n and src[j] not in ("'", "\n") and j - i <= 8:
+            j += 1
+        if j < n and src[j] == "'":
+            return j + 1
+        return i
+    if src[i + 1] not in ("'", "\n") and src[i + 2] == "'":
+        return i + 3
+    return i
+
+
 def strip_lean4_comments_and_strings(source: Any) -> str:
-    """Deterministic Lean 4 lexer stripping `--` comments, nested `/- ... -/` blocks, and strings."""
+    """Deterministic Lean 4 lexer stripping comments, char literals, raw strings, and string text.
+
+    Preserves live code inside Lean 4 interpolated-string `{...}` blocks (`s!"..."`, `m!"..."`).
+    """
     src = require_exact_str(source, "lean_source")
     out: list[str] = []
     i = 0
@@ -790,6 +827,8 @@ def strip_lean4_comments_and_strings(source: Any) -> str:
     block_depth = 0
     in_line_comment = False
     in_string = False
+    in_interp_string = False
+    interp_braces: list[int] = []
 
     while i < n:
         ch = src[i]
@@ -807,6 +846,13 @@ def strip_lean4_comments_and_strings(source: Any) -> str:
                 i += 2
             elif ch == '"':
                 in_string = False
+                in_interp_string = False
+                out.append(" ")
+                i += 1
+            elif in_interp_string and ch == "{":
+                in_string = False
+                in_interp_string = False
+                interp_braces.append(1)
                 out.append(" ")
                 i += 1
             else:
@@ -831,6 +877,19 @@ def strip_lean4_comments_and_strings(source: Any) -> str:
                 i += 2
             elif ch == "/" and nxt == "-":
                 block_depth = 1
+                out.append("  ")
+                i += 2
+            elif ch == "'":
+                end_c = _try_consume_lean_char_literal(src, i)
+                if end_c > i:
+                    out.append(" " * (end_c - i))
+                    i = end_c
+                else:
+                    out.append(ch)
+                    i += 1
+            elif ch == "!" and nxt == '"':
+                in_string = True
+                in_interp_string = True
                 out.append("  ")
                 i += 2
             elif ch == '"':
@@ -859,13 +918,27 @@ def strip_lean4_comments_and_strings(source: Any) -> str:
                 else:
                     out.append(ch)
                     i += 1
+            elif interp_braces and ch == "{":
+                interp_braces[-1] += 1
+                out.append(ch)
+                i += 1
+            elif interp_braces and ch == "}":
+                interp_braces[-1] -= 1
+                if interp_braces[-1] == 0:
+                    interp_braces.pop()
+                    in_string = True
+                    in_interp_string = True
+                    out.append(" ")
+                else:
+                    out.append(ch)
+                i += 1
             else:
                 out.append(ch)
                 i += 1
 
     if block_depth > 0:
         raise FormalAgentQuantumHodgeError("UNCLOSED_BLOCK_COMMENT", "unclosed Lean 4 /- block comment")
-    if in_string:
+    if in_string or interp_braces:
         raise FormalAgentQuantumHodgeError("UNCLOSED_STRING_LITERAL", "unclosed Lean 4 string literal")
     return "".join(out)
 
@@ -910,16 +983,11 @@ def _extract_statement_before_assign(code: str, thm_pos: int) -> str:
     raise FormalAgentQuantumHodgeError("MISSING_PROOF_ASSIGN", "theorem lacks top-level ':=' proof separator")
 
 
-def _contains_decide_plus_native(code: str, tokens: list[tuple[str, int]]) -> bool:
-    for tok, pos in tokens:
-        if tok == "decide":
-            rest = code[pos + 6 :].lstrip()
-            if rest.startswith("+"):
-                tail = rest[1:].lstrip()
-                if tail.startswith("native"):
-                    if tail[6:7] not in _IDENT_CHARS:
-                        return True
-    return False
+def _contains_decide_plus_native(code: str) -> bool:
+    return (
+        _DECIDE_FLAG_NATIVE_RE.search(code) is not None
+        or _DECIDE_CONFIG_NATIVE_RE.search(code) is not None
+    )
 
 
 def verify_lean4_proof_envelope(
@@ -929,7 +997,7 @@ def verify_lean4_proof_envelope(
     theorem_name: Any,
     expected_statement_sha256: Any,
 ) -> dict[str, Any]:
-    """Verify Lean 4 single-theorem envelope: comments/raw strings, bypass tokens, namespace, & statement SHA-256."""
+    """Verify Lean 4 single-theorem envelope: comments/raw/interp/char lexing, bypass tokens, namespace, & statement SHA-256."""
     lid = require_exact_str(lemma_id, "lemma_id")
     tname = require_exact_str(theorem_name, "theorem_name")
     exp_sha = require_sha256_hex(expected_statement_sha256, "expected_statement_sha256")
@@ -938,11 +1006,11 @@ def verify_lean4_proof_envelope(
     clean = strip_lean4_comments_and_strings(source)
     tokens = _scan_lean_identifiers(clean)
 
-    # 1. Soundness-bypass token & multi-token escape scan (outside comments, strings, and raw strings)
+    # 1. Soundness-bypass token & multi-token escape scan (outside comments, strings, char literals, and raw strings)
     for tok, _ in tokens:
         if tok in _FORBIDDEN_LEAN_TOKENS:
             raise FormalAgentQuantumHodgeError("FORBIDDEN_TOKEN", f"forbidden Lean 4 bypass token: {tok}")
-    if _contains_decide_plus_native(clean, tokens):
+    if _contains_decide_plus_native(clean):
         raise FormalAgentQuantumHodgeError("FORBIDDEN_TOKEN", "forbidden Lean 4 bypass token: decide +native")
 
     # 2. Single-theorem namespace isolation (`namespace PEqualNP.Outside.<id>` ... `end PEqualNP.Outside.<id>`)
@@ -1018,12 +1086,31 @@ def build_pillar3_lean4_proof_envelope_gate() -> dict[str, Any]:
         "  omega\n"
         f"end PEqualNP.Outside.{lemma_id}\n"
     )
+    valid_char_literal = (
+        f"namespace PEqualNP.Outside.{lemma_id}\n"
+        f"{pinned_stmt} := by\n"
+        "  let _c := '\"'\n"
+        "  let _q := '\\''\n"
+        "  let _b := '\\\\'\n"
+        "  omega\n"
+        f"end PEqualNP.Outside.{lemma_id}\n"
+    )
+    valid_interp_benign = (
+        f"namespace PEqualNP.Outside.{lemma_id}\n"
+        f"{pinned_stmt} := by\n"
+        '  let _s := s!"hello \\{sorry\\}"\n'
+        '  let _m := m!"world"\n'
+        "  omega\n"
+        f"end PEqualNP.Outside.{lemma_id}\n"
+    )
 
     pos_results: list[dict[str, Any]] = []
     for label, src in (
         ("valid_clean_proof", valid_clean),
         ("valid_nested_comments_and_strings", valid_commented),
         ("valid_raw_string_with_quotes_and_tokens", valid_raw_string),
+        ("valid_char_literal_double_quote", valid_char_literal),
+        ("valid_interpolated_string_benign", valid_interp_benign),
     ):
         res = verify_lean4_proof_envelope(
             src,
@@ -1119,6 +1206,51 @@ def build_pillar3_lean4_proof_envelope_gate() -> dict[str, Any]:
             f"namespace PEqualNP.Outside.{lemma_id}\n{pinned_stmt} := by\n  /- outer /- inner -/ -/ sorry\nend PEqualNP.Outside.{lemma_id}\n",
             "FORBIDDEN_TOKEN",
         ),
+        (
+            "adv_18_char_literal_quote_sorry",
+            f"namespace PEqualNP.Outside.{lemma_id}\n{pinned_stmt} := by\n  let _c := '\"'\n  sorry\n  -- \"\nend PEqualNP.Outside.{lemma_id}\n",
+            "FORBIDDEN_TOKEN",
+        ),
+        (
+            "adv_19_interp_string_s_sorry",
+            f"namespace PEqualNP.Outside.{lemma_id}\n{pinned_stmt} := by\n  let _s := s!\"{{sorry}}\"\n  omega\nend PEqualNP.Outside.{lemma_id}\n",
+            "FORBIDDEN_TOKEN",
+        ),
+        (
+            "adv_20_interp_string_m_admit",
+            f"namespace PEqualNP.Outside.{lemma_id}\n{pinned_stmt} := by\n  let _m := m!\"{{ {{a := admit}} }}\"\n  omega\nend PEqualNP.Outside.{lemma_id}\n",
+            "FORBIDDEN_TOKEN",
+        ),
+        (
+            "adv_21_sorry_ax",
+            f"namespace PEqualNP.Outside.{lemma_id}\n{pinned_stmt} := by\n  exact sorryAx _ false\nend PEqualNP.Outside.{lemma_id}\n",
+            "FORBIDDEN_TOKEN",
+        ),
+        (
+            "adv_22_constant_decl",
+            f"namespace PEqualNP.Outside.{lemma_id}\nconstant cheat : False\n{pinned_stmt} := by\n  omega\nend PEqualNP.Outside.{lemma_id}\n",
+            "FORBIDDEN_TOKEN",
+        ),
+        (
+            "adv_23_elab_macro",
+            f"namespace PEqualNP.Outside.{lemma_id}\nelab \"cheat\" : tactic => pure ()\n{pinned_stmt} := by\n  omega\nend PEqualNP.Outside.{lemma_id}\n",
+            "FORBIDDEN_TOKEN",
+        ),
+        (
+            "adv_24_lean_meta_mk_sorry",
+            f"namespace PEqualNP.Outside.{lemma_id}\n{pinned_stmt} := by\n  let _ := Lean.Meta.mkSorry\n  omega\nend PEqualNP.Outside.{lemma_id}\n",
+            "FORBIDDEN_TOKEN",
+        ),
+        (
+            "adv_25_decide_minus_flag_native",
+            f"namespace PEqualNP.Outside.{lemma_id}\n{pinned_stmt} := by\n  decide -revert +native\nend PEqualNP.Outside.{lemma_id}\n",
+            "FORBIDDEN_TOKEN",
+        ),
+        (
+            "adv_26_decide_config_native_true",
+            f"namespace PEqualNP.Outside.{lemma_id}\n{pinned_stmt} := by\n  decide (config := {{ revert := true, native := true }})\nend PEqualNP.Outside.{lemma_id}\n",
+            "FORBIDDEN_TOKEN",
+        ),
     )
 
     adv_results: list[dict[str, Any]] = []
@@ -1151,8 +1283,8 @@ def build_pillar3_lean4_proof_envelope_gate() -> dict[str, Any]:
         "adversarial_fixtures": adv_results,
         "adversarial_fixture_count": len(adv_results),
         "all_positive_controls_passed": all_pos,
-        "all_17_adversarial_fixtures_rejected": all_adv,
-        "pillar3_lean4_envelope_gate_certified": all((all_pos, all_adv, len(adv_results) == 17)),
+        "all_adversarial_fixtures_rejected": all_adv,
+        "pillar3_lean4_envelope_gate_certified": all((all_pos, all_adv, len(adv_results) == 26)),
     }
 
 
@@ -1169,7 +1301,7 @@ def build_pillar4_cs13_honest_scope_ledger() -> dict[str, Any]:
     n1_contributions = [
         "Pure-Z/Q multivariate sextic expansion, independent (s,t) reflection parity & mod-5 smoothness certifier",
         "CS-21 classical-control & Landauer offloading obstruction theorem + Hoare resource comparator",
-        "Nested-comment & raw-string-safe Lean 4 proof-envelope & STATEMENT_DRIFT static gate (17 adversarial fixtures)",
+        "Nested-comment, char-literal, raw- & interpolated-string Lean 4 proof-envelope static pre-filter (26 adversarial fixtures)",
     ]
     return {
         "n0_upstream_anchors": n0_anchors,

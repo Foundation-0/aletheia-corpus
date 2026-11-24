@@ -927,6 +927,37 @@ class TestTrackS42FisherKintsugiMemtR5(unittest.TestCase):
             self.assertEqual(res["payload_sha256"], self.cert["payload_sha256"])
             self.assertEqual(res["certificate_sha256"], self.cert["certificate_sha256"])
 
+    def test_12_zero_denominator_secondary_audit_typed_rejection(self) -> None:
+        Err = oracle.FisherKintsugiMemtError
+
+        def _resign_local(payload_mut: dict[str, object]) -> dict[str, object]:
+            p_sha = oracle.hashlib.sha256(oracle.canonical_json_bytes(payload_mut)).hexdigest()
+            core = {"schema": oracle.SCHEMA_VERSION, "track_id": oracle.TRACK_ID, "payload_sha256": p_sha, "payload": payload_mut}
+            c_sha = oracle.hashlib.sha256(oracle.canonical_json_bytes(core)).hexdigest()
+            return {"schema": oracle.SCHEMA_VERSION, "track_id": oracle.TRACK_ID, "payload_sha256": p_sha, "certificate_sha256": c_sha, "payload": payload_mut}
+
+        cases: list[tuple[str, object, str]] = [
+            ("p1_heavy_kf", lambda p: p["pillar1_fisher_waterfilling_amgm"]["heavy_outlier_gemma4_scale"].__setitem__("k_fisher_total", "0"), "AUDIT_P1_SPEC_VAL"),
+            ("p1_heavy_gm", lambda p: p["pillar1_fisher_waterfilling_amgm"]["heavy_outlier_gemma4_scale"].__setitem__("gm_weights", "0"), "AUDIT_P1_SPEC_VAL"),
+            ("p1_mild_kf", lambda p: p["pillar1_fisher_waterfilling_amgm"]["mild_skew"].__setitem__("k_fisher_total", "0"), "AUDIT_P1_SPEC_VAL"),
+            ("p1_mild_gm", lambda p: p["pillar1_fisher_waterfilling_amgm"]["mild_skew"].__setitem__("gm_weights", "0"), "AUDIT_P1_SPEC_VAL"),
+            ("p1_uni_kf", lambda p: p["pillar1_fisher_waterfilling_amgm"]["uniform_control"].__setitem__("k_fisher_total", "0"), "AUDIT_P1_SPEC_VAL"),
+            ("p1_uni_gm", lambda p: p["pillar1_fisher_waterfilling_amgm"]["uniform_control"].__setitem__("gm_weights", "0"), "AUDIT_P1_SPEC_VAL"),
+            ("p2_qa_avg", lambda p: p["pillar2_kintsugi_margin_vs_kl"]["quadratic_fisher_witness"]["uniform_a"].__setitem__("average_fisher_kl", "0"), "AUDIT_P2_FISHER_VAL"),
+            ("p2_da_avg", lambda p: p["pillar2_kintsugi_margin_vs_kl"]["exact_dyadic_shannon_witness"].__setitem__("uniform_a_avg_kl_bits", "0"), "AUDIT_P2_DYADIC_VAL"),
+        ]
+        for label, mutator, expected_code in cases:
+            with self.subTest(case=label):
+                pm = copy.deepcopy(self.payload)
+                mutator(pm)  # type: ignore[operator]
+                bad = _resign_local(pm)
+                with self.assertRaises(Err) as cm1:
+                    audit.verify_certificate_dict(bad, full_replay=False)
+                self.assertEqual(cm1.exception.code, expected_code)
+                with self.assertRaises(Err) as cm2:
+                    audit.secondary_audit_payload(bad["payload"])
+                self.assertEqual(cm2.exception.code, expected_code)
+
 
 if __name__ == "__main__":
     unittest.main()

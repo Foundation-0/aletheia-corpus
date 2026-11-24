@@ -455,6 +455,33 @@ class TestTrackS43TectonicsReluRegionsR5(unittest.TestCase):
             with self.assertRaises(Err):
                 oracle.gdn2_rank1_state_step(*bad_args)
 
+        # discrete_outward_div_s2 strict input validation (no TypeError/IndexError, no bool/float/subclass acceptance)
+        d0_ok, _ = oracle._build_s2_cube_operators()
+        flux_ok = [0] * 12
+        half_flt = int(1) / int(2)
+        for bad_d0, bad_flux, exp_code in (
+            ("bad", flux_ok, "INVALID_D0_MATRIX"),
+            (_SubList(d0_ok), flux_ok, "INVALID_D0_MATRIX"),
+            (tuple(d0_ok), flux_ok, "INVALID_D0_MATRIX"),
+            (d0_ok[:11], flux_ok, "INVALID_D0_MATRIX"),
+            (["bad"] + d0_ok[1:], flux_ok, "INVALID_D0_MATRIX"),
+            ([_SubList(d0_ok[0])] + d0_ok[1:], flux_ok, "INVALID_D0_MATRIX"),
+            ([d0_ok[0][:7]] + d0_ok[1:], flux_ok, "INVALID_D0_MATRIX"),
+            ([[True] + [0] * 7] + d0_ok[1:], flux_ok, "INVALID_INT"),
+            ([[half_flt] + [0] * 7] + d0_ok[1:], flux_ok, "INVALID_INT"),
+            ([["0"] + [0] * 7] + d0_ok[1:], flux_ok, "INVALID_INT"),
+            (d0_ok, "bad", "INVALID_FLUX_VEC"),
+            (d0_ok, _SubList(flux_ok), "INVALID_FLUX_VEC"),
+            (d0_ok, tuple(flux_ok), "INVALID_FLUX_VEC"),
+            (d0_ok, [0] * 11, "INVALID_FLUX_VEC"),
+            (d0_ok, [True] + [0] * 11, "INVALID_INT"),
+            (d0_ok, [half_flt] + [0] * 11, "INVALID_INT"),
+            (d0_ok, ["0"] + [0] * 11, "INVALID_INT"),
+        ):
+            with self.assertRaises(Err) as cm_div:
+                oracle.discrete_outward_div_s2(bad_d0, bad_flux)
+            self.assertEqual(cm_div.exception.code, exp_code)
+
     # -----------------------------------------------------------------------
     # 3. Certificate Validation & 30+ Re-Signed Tamper Kills Under full_replay=False
     # -----------------------------------------------------------------------
@@ -574,6 +601,37 @@ class TestTrackS43TectonicsReluRegionsR5(unittest.TestCase):
         _tamper(lambda p: p["pillar1_bingham_relu_poiseuille"]["variational_proximal_identity"]["sample_witnesses"][0].__setitem__("e_star", "0"), "AUDIT_P1_WIT_VAL")
         _tamper(lambda p: p["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"].__setitem__("dissipation_balance_exact", False), "AUDIT_P1_CH_FLAG")
         _tamper(lambda p: p["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"].__setitem__("q_half", "3"), "AUDIT_P1_CH_VAL")
+        # Zero-denominator cross-multiplication regressions (never raise raw ZeroDivisionError on either surface!)
+        for zero_field in ("g_grad", "h_half", "eta0"):
+            _tamper(
+                lambda p, zf=zero_field: p["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"].__setitem__(zf, "0"),
+                "AUDIT_P1_CH_VAL",
+            )
+            pm_z = copy.deepcopy(self.payload)
+            pm_z["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"][zero_field] = "0"
+            with self.assertRaises(Err) as cm_zsec:
+                audit.secondary_audit_payload(pm_z)
+            self.assertEqual(cm_zsec.exception.code, "AUDIT_P1_CH_VAL")
+        for zero_vp in ("eta0", "tau_y"):
+            _tamper(
+                lambda p, zv=zero_vp: p["pillar1_bingham_relu_poiseuille"]["variational_proximal_identity"].__setitem__(zv, "0"),
+                "AUDIT_P1_VP_VAL",
+            )
+            pm_zv = copy.deepcopy(self.payload)
+            pm_zv["pillar1_bingham_relu_poiseuille"]["variational_proximal_identity"][zero_vp] = "0"
+            with self.assertRaises(Err) as cm_zvsec:
+                audit.secondary_audit_payload(pm_zv)
+            self.assertEqual(cm_zvsec.exception.code, "AUDIT_P1_VP_VAL")
+        for zero_pd in ("g_grad", "h_half", "eta0"):
+            _tamper(
+                lambda p, zp=zero_pd: p["pillar2_yield_phase_and_2d_relu"]["yield_phase_diagram"].__setitem__(zp, "0"),
+                "AUDIT_P2_PD_VAL",
+            )
+            pm_zp = copy.deepcopy(self.payload)
+            pm_zp["pillar2_yield_phase_and_2d_relu"]["yield_phase_diagram"][zero_pd] = "0"
+            with self.assertRaises(Err) as cm_zpsec:
+                audit.secondary_audit_payload(pm_zp)
+            self.assertEqual(cm_zpsec.exception.code, "AUDIT_P2_PD_VAL")
         _tamper(lambda p: p["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"]["channel_probes"].__setitem__(0, []), "AUDIT_P1_PROBE")
         _tamper(lambda p: p["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"]["channel_probes"].__setitem__(0, {"x": 1}), "AUDIT_P1_PROBE")
         _tamper(lambda p: p["pillar1_bingham_relu_poiseuille"]["poiseuille_plug_shear_channel"]["channel_probes"][4].__setitem__("u", "1"), "AUDIT_P1_PROBE_VAL")

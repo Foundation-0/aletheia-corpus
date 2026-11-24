@@ -40,6 +40,7 @@ from praxis_we_tomography_oracle import (
     TRACK_ID,
     build_standalone_certificate,
     canonical_json_bytes,
+    constant_time_hex64_equal,
     evaluate_lemma_b2_bound,
     format_decimal_trunc,
     parse_bounded_int,
@@ -199,6 +200,48 @@ _P4_CS19_KEYS = frozenset({
     "invalid_witness_rejected",
     "invalid_witness_status",
 })
+_PAYLOAD_KEYS = frozenset({
+    "oracle_class",
+    "novelty_classification",
+    "literature_anchors_n0",
+    "zero_floats_exact_arithmetic",
+    "all_verified",
+    "pillar1_executable_praxis_protocol",
+    "pillar2_rank_gap_and_polya_obstructions",
+    "pillar3_table4_admissibility_and_hair_sahai",
+    "pillar4_honest_scope_and_cs19_bridge",
+})
+_EXPECTED_LITERATURE_ANCHORS = [
+    "Tse, Vanjani, Vesely (Nov 2026): Praxis \u2014 Practical Witness Encryption for NP",
+    "Hair, Sahai (2026): Witness Encryption from Bounded-Factor MinRank",
+    "Polya (1913): Aufgabe 424 (Permanent-to-Determinant Sign-Flip Obstruction)",
+    "Lasserre (2001) / Schoenebeck (2008): Sum-of-Squares Semidefinite Hierarchy",
+]
+_EXPECTED_P1_CIPHERTEXT_SHA256 = "0bf45d6cb0e43ea3173cee4ae42ad3630032925064a0a933da8c530c1201fde2"
+_EXPECTED_P2_MOORE_DET_INDEP = [0, 0, 96, 0]
+_EXPECTED_P4_CS19_COMMITMENT_SHA256 = "949ca5f6aec7ed7d249499b779b957f7e3f868c288cf559f9676c26031c24ade"
+_EXPECTED_P4_TABLE6_ROWS = [
+    {
+        "id": "T6-01",
+        "lean_scope": "Fixed Table 4 parameters with 256-bit messages and seeds",
+        "paper_scope": "General admissible parameters (P1)-(P5) and 100-bit messages/seeds",
+    },
+    {
+        "id": "T6-02",
+        "lean_scope": "Key derived from opaque sign-class name([kappa]_T)",
+        "paper_scope": "Key derived directly from group element [kappa]_T",
+    },
+    {
+        "id": "T6-03",
+        "lean_scope": "Exhaustive short-multiple search and logged H_key monitor; counts oracle calls only",
+        "paper_scope": "Polynomial-time Lenstra/HNF LIFT (Lemma B.9) and unlogged monitor with explicit runtime t_R",
+    },
+    {
+        "id": "T6-04",
+        "lean_scope": "Leaves Groth16 honest setup trapdoor and definition faithfulness outside Lean kernel",
+        "paper_scope": "Explicitly assumes Groth16 universal-circuit honest setup (Table 5) and manual definition audit",
+    },
+]
 
 
 # ---------------------------------------------------------------------------
@@ -424,8 +467,19 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     """Field-complete strict-keyset algebraic & type audit across all 4 Track S41 pillars."""
     if type(payload) is not dict:
         raise PraxisTomographyError("AUDIT_PAYLOAD_TYPE", "payload must be strict dict")
-    if not require_bool(payload.get("all_verified"), "all_verified"):
+    if frozenset(payload.keys()) != _PAYLOAD_KEYS:
+        raise PraxisTomographyError("AUDIT_PAYLOAD_KEYS", "payload top-level keys mismatch")
+    if not require_bool(payload["all_verified"], "all_verified"):
         raise PraxisTomographyError("AUDIT_ALL_VERIFIED_FALSE", "payload.all_verified must be True")
+    if not all((
+        require_str(payload["oracle_class"], "oracle_class", max_len=32) == "exact",
+        require_str(payload["novelty_classification"], "novelty_classification", max_len=32) == "N1",
+        require_bool(payload["zero_floats_exact_arithmetic"], "zero_floats_exact_arithmetic"),
+    )):
+        raise PraxisTomographyError("AUDIT_PAYLOAD_META", "payload metadata mismatch")
+    anchors = payload["literature_anchors_n0"]
+    if type(anchors) is not list or [require_str(a, "lit", max_len=256) for a in anchors] != _EXPECTED_LITERATURE_ANCHORS:
+        raise PraxisTomographyError("AUDIT_LITERATURE_ANCHORS", "literature_anchors_n0 mismatch")
 
     try:
         # Pillar 1: Executable small-prime-field Praxis core protocol
@@ -465,9 +519,16 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         cw = require_int(p1["search_center_cw"], "p1.cw")
         t_off = require_int(p1["search_offset_t"], "p1.t")
         r_w = require_int(p1["r_w_exact"], "p1.rw")
-        require_hex64(p1["ciphertext_sha256"], "p1.ct_sha")
-        if not all((kap_exp == kap_rec, cw + t_off == r_w)):
-            raise PraxisTomographyError("AUDIT_P1_DECRYPT", "Pillar 1 kappa or search offset consistency mismatch")
+        ct_sha = require_hex64(p1["ciphertext_sha256"], "p1.ct_sha")
+        if not all((
+            kap_exp == 65,
+            kap_rec == 65,
+            cw == 10,
+            t_off == 2,
+            r_w == 12,
+            constant_time_hex64_equal(ct_sha, _EXPECTED_P1_CIPHERTEXT_SHA256, "p1.ct_sha"),
+        )):
+            raise PraxisTomographyError("AUDIT_P1_DECRYPT", "Pillar 1 kappa, search offset, or ciphertext digest mismatch")
 
         # Pillar 2: Rank-1/2/3/4 cheats, Moore determinant, SOS PSD & Polya (1913)
         p2 = _require_exact_dict_keys(payload["pillar2_rank_gap_and_polya_obstructions"], _P2_KEYS, "AUDIT_P2_KEYS", "pillar2")
@@ -501,14 +562,15 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             raise PraxisTomographyError("AUDIT_P2_R2", "Pillar 2 rank-2 SOS/Praxis witness mismatch")
         r3 = _require_exact_dict_keys(p2["rank3_linear_tensor_and_moore"], _P2_R3_KEYS, "AUDIT_P2_R3_KEYS", "p2.r3")
         mdet = r3["moore_det_indep_f257_4"]
+        if type(mdet) is not list:
+            raise PraxisTomographyError("AUDIT_P2_R3", "moore_det_indep_f257_4 must be strict list")
+        mdet_ints = [require_int(x, "mdet") for x in mdet]
         if not all((
             require_int(r3["linear_tensor_exact_rank"], "p2.r3.rank") == 3,
             require_bool(r3["all_linear_ties_hold"], "p2.r3.lt"),
             require_bool(r3["quad_ties_broken_by_linear_tensor"], "p2.r3.qt"),
             require_bool(r3["quad_alt_sum_leaks_row0_or_diag"], "p2.r3.leak"),
-            type(mdet) is list,
-            len(mdet) == 4,
-            any(require_int(x, "mdet") != 0 for x in mdet),
+            mdet_ints == _EXPECTED_P2_MOORE_DET_INDEP,
             require_bool(r3["moore_indep_nonzero"], "p2.r3.mnz"),
             require_bool(r3["moore_dep_control_zero"], "p2.r3.mdz"),
         )):
@@ -642,20 +704,20 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             raise PraxisTomographyError("AUDIT_P4_SECURITY", "Pillar 4 reduction-loss or ETNFS accounting mismatch")
         if type(t6_rows) is not list:
             raise PraxisTomographyError("AUDIT_P4_TABLE6", "Table 6 must be a list of delta entries")
-        t6_ids: list[str] = []
+        t6_checked: list[dict[str, str]] = []
         for idx, row in enumerate(t6_rows):
             rd = _require_exact_dict_keys(row, _P4_T6_ROW_KEYS, "AUDIT_P4_TABLE6", f"p4.t6[{idx}]")
             rid = require_str(rd["id"], f"t6[{idx}].id", max_len=32)
             l_sc = require_str(rd["lean_scope"], f"t6[{idx}].lean", max_len=256)
             p_sc = require_str(rd["paper_scope"], f"t6[{idx}].paper", max_len=256)
-            if not all((bool(rid), bool(l_sc), bool(p_sc))):
-                raise PraxisTomographyError("AUDIT_P4_TABLE6", "Table 6 strings must be non-empty")
-            t6_ids.append(rid)
-        if t6_ids != ["T6-01", "T6-02", "T6-03", "T6-04"]:
-            raise PraxisTomographyError("AUDIT_P4_TABLE6", "Table 6 delta IDs mismatch")
-        require_hex64(cs19["commitment_ciphertext_sha256"], "p4.cs19.sha")
-        require_int(cs19["valid_witness_kappa"], "p4.cs19.kap", lo=1, hi=256)
+            t6_checked.append({"id": rid, "lean_scope": l_sc, "paper_scope": p_sc})
+        if t6_checked != _EXPECTED_P4_TABLE6_ROWS:
+            raise PraxisTomographyError("AUDIT_P4_TABLE6", "Table 6 delta rows mismatch")
+        cs19_sha = require_hex64(cs19["commitment_ciphertext_sha256"], "p4.cs19.sha")
+        cs19_kap = require_int(cs19["valid_witness_kappa"], "p4.cs19.kap", lo=1, hi=256)
         if not all((
+            constant_time_hex64_equal(cs19_sha, _EXPECTED_P4_CS19_COMMITMENT_SHA256, "p4.cs19.sha"),
+            cs19_kap == 21,
             require_bool(cs19["valid_witness_unmasked_exact"], "p4.cs19.ok"),
             require_bool(cs19["invalid_witness_rejected"], "p4.cs19.rej"),
             cs19["invalid_witness_status"] == "NON_WITNESS_REJECTED",

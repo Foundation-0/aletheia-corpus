@@ -803,6 +803,14 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
         c["payload"]["literature_anchors_n0"] = ["only-one"]
         self._assert_verify_err(_resign_cert(c), "INVALID_PAYLOAD_META")
 
+        c = self._clone()
+        c["payload"]["literature_anchors_n0"] = [1, 2, 3, 4]
+        self._assert_verify_err(_resign_cert(c), "INVALID_STR")
+
+        c = self._clone()
+        c["payload"]["literature_anchors_n0"] = ["", "b", "c", "d"]
+        self._assert_verify_err(_resign_cert(c), "INVALID_PAYLOAD_META")
+
         # Direct _validate_payload_structure with 4-tuple rejects non-list anchors
         p_tup = copy.deepcopy(self.base_cert["payload"])
         p_tup["literature_anchors_n0"] = tuple(p_tup["literature_anchors_n0"])
@@ -832,16 +840,58 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
         self._assert_verify_err(_resign_cert(c), "BOOL_IN_LIST")
 
     def test_02_secondary_audit_resigned_tamper_matrix(self) -> None:
-        # Direct secondary_audit_payload guards
+        # Direct secondary_audit_payload guards (top-level keys, metadata, anchors, strict types)
         with self.assertRaises(oracle.PraxisTomographyError) as ctx1:
             audit.secondary_audit_payload("not-dict")
         self.assertEqual(ctx1.exception.code, "AUDIT_PAYLOAD_TYPE")
-        with self.assertRaises(oracle.PraxisTomographyError) as ctx2:
-            audit.secondary_audit_payload({"all_verified": False})
-        self.assertEqual(ctx2.exception.code, "AUDIT_ALL_VERIFIED_FALSE")
-        with self.assertRaises(oracle.PraxisTomographyError) as ctx3:
+        with self.assertRaises(oracle.PraxisTomographyError) as ctx_k:
             audit.secondary_audit_payload({"all_verified": True})
-        self.assertEqual(ctx3.exception.code, "AUDIT_SCHEMA_ERROR")
+        self.assertEqual(ctx_k.exception.code, "AUDIT_PAYLOAD_KEYS")
+        p_av = copy.deepcopy(self.base_cert["payload"])
+        p_av["all_verified"] = False
+        with self.assertRaises(oracle.PraxisTomographyError) as ctx2:
+            audit.secondary_audit_payload(p_av)
+        self.assertEqual(ctx2.exception.code, "AUDIT_ALL_VERIFIED_FALSE")
+        for m_key, m_val in (
+            ("oracle_class", "approx"),
+            ("novelty_classification", "N0"),
+            ("zero_floats_exact_arithmetic", False),
+        ):
+            p_m = copy.deepcopy(self.base_cert["payload"])
+            p_m[m_key] = m_val
+            with self.assertRaises(oracle.PraxisTomographyError) as ctx_m:
+                audit.secondary_audit_payload(p_m)
+            self.assertEqual(ctx_m.exception.code, "AUDIT_PAYLOAD_META")
+
+        # Standalone secondary_audit_payload anchor checks (tuple, ints, wrong strings)
+        p_anc_tup = copy.deepcopy(self.base_cert["payload"])
+        p_anc_tup["literature_anchors_n0"] = tuple(p_anc_tup["literature_anchors_n0"])
+        with self.assertRaises(oracle.PraxisTomographyError) as ctx_at:
+            audit.secondary_audit_payload(p_anc_tup)
+        self.assertEqual(ctx_at.exception.code, "AUDIT_LITERATURE_ANCHORS")
+        p_anc_int = copy.deepcopy(self.base_cert["payload"])
+        p_anc_int["literature_anchors_n0"] = [1, 2, 3, 4]
+        with self.assertRaises(oracle.PraxisTomographyError) as ctx_ai:
+            audit.secondary_audit_payload(p_anc_int)
+        self.assertEqual(ctx_ai.exception.code, "INVALID_STR")
+        p_anc_bad = copy.deepcopy(self.base_cert["payload"])
+        p_anc_bad["literature_anchors_n0"] = ["x", "y", "z", "w"]
+        with self.assertRaises(oracle.PraxisTomographyError) as ctx_ab:
+            audit.secondary_audit_payload(p_anc_bad)
+        self.assertEqual(ctx_ab.exception.code, "AUDIT_LITERATURE_ANCHORS")
+
+        # Direct non-list and bool/non-int moore_det_indep_f257_4 in standalone secondary_audit_payload
+        p_md_tup = copy.deepcopy(self.base_cert["payload"])
+        p_md_tup["pillar2_rank_gap_and_polya_obstructions"]["rank3_linear_tensor_and_moore"]["moore_det_indep_f257_4"] = (0, 0, 96, 0)
+        with self.assertRaises(oracle.PraxisTomographyError) as ctx_mt:
+            audit.secondary_audit_payload(p_md_tup)
+        self.assertEqual(ctx_mt.exception.code, "AUDIT_P2_R3")
+        for bad_mdet in ([1, "evil", None, 0], [0, 0, 96, True]):
+            p_md_bad = copy.deepcopy(self.base_cert["payload"])
+            p_md_bad["pillar2_rank_gap_and_polya_obstructions"]["rank3_linear_tensor_and_moore"]["moore_det_indep_f257_4"] = bad_mdet
+            with self.assertRaises(oracle.PraxisTomographyError) as ctx_mb:
+                audit.secondary_audit_payload(p_md_bad)
+            self.assertEqual(ctx_mb.exception.code, "INVALID_INT")
 
         # SubDict in pillar1 kills _require_exact_dict_keys type check; 4-tuple table6 kills list check
         p_sub = copy.deepcopy(self.base_cert["payload"])
@@ -859,11 +909,15 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
         self.assertEqual(ctx5.exception.code, "AUDIT_P4_TABLE6")
 
         tampers: list[tuple[str, Any, str]] = [
+            ("top_lit_forged", lambda p: p.__setitem__("literature_anchors_n0", ["x", "y", "z", "w"]), "AUDIT_LITERATURE_ANCHORS"),
             ("p1_extra_key", lambda p: p["pillar1_executable_praxis_protocol"].__setitem__("extra", 1), "AUDIT_P1_KEYS"),
             ("p1_bad_q", lambda p: p["pillar1_executable_praxis_protocol"].__setitem__("field_q", 251), "AUDIT_P1_PARAMS"),
             ("p1_bad_flag", lambda p: p["pillar1_executable_praxis_protocol"].__setitem__("eq7_mask_identity_exact", False), "AUDIT_P1_FLAGS"),
             ("p1_bad_kap", lambda p: p["pillar1_executable_praxis_protocol"].__setitem__("kappa_recovered", 64), "AUDIT_P1_DECRYPT"),
+            ("p1_coord_kap1", lambda p: p["pillar1_executable_praxis_protocol"].update({"kappa_expected": 1, "kappa_recovered": 1}), "AUDIT_P1_DECRYPT"),
             ("p1_bad_offset", lambda p: p["pillar1_executable_praxis_protocol"].__setitem__("search_offset_t", 3), "AUDIT_P1_DECRYPT"),
+            ("p1_coord_search999", lambda p: p["pillar1_executable_praxis_protocol"].update({"search_center_cw": 999, "search_offset_t": 0, "r_w_exact": 999}), "AUDIT_P1_DECRYPT"),
+            ("p1_ct_sha_zero", lambda p: p["pillar1_executable_praxis_protocol"].__setitem__("ciphertext_sha256", "0" * 64), "AUDIT_P1_DECRYPT"),
             ("p1_kap_lo", lambda p: p["pillar1_executable_praxis_protocol"].__setitem__("kappa_expected", 0), "INT_OUT_OF_RANGE"),
             ("p1_kap_hi", lambda p: p["pillar1_executable_praxis_protocol"].__setitem__("kappa_recovered", 257), "INT_OUT_OF_RANGE"),
             ("p2_extra_key", lambda p: p["pillar2_rank_gap_and_polya_obstructions"].__setitem__("extra", 1), "AUDIT_P2_KEYS"),
@@ -873,6 +927,8 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
             ("p2_r2_val", lambda p: p["pillar2_rank_gap_and_polya_obstructions"]["rank2_sos_praxis_cheat"].__setitem__("fig4_f101_det", 69), "AUDIT_P2_R2"),
             ("p2_r3_keys", lambda p: p["pillar2_rank_gap_and_polya_obstructions"]["rank3_linear_tensor_and_moore"].__setitem__("extra", 1), "AUDIT_P2_R3_KEYS"),
             ("p2_r3_mdet_zero", lambda p: p["pillar2_rank_gap_and_polya_obstructions"]["rank3_linear_tensor_and_moore"].__setitem__("moore_det_indep_f257_4", [0, 0, 0, 0]), "AUDIT_P2_R3"),
+            ("p2_r3_mdet_forged", lambda p: p["pillar2_rank_gap_and_polya_obstructions"]["rank3_linear_tensor_and_moore"].__setitem__("moore_det_indep_f257_4", [1, 0, 0, 0]), "AUDIT_P2_R3"),
+            ("p2_r3_mdet_shortcircuit", lambda p: p["pillar2_rank_gap_and_polya_obstructions"]["rank3_linear_tensor_and_moore"].__setitem__("moore_det_indep_f257_4", [1, "evil", None, 0]), "INVALID_INT"),
             ("p2_r3_mdet_len", lambda p: p["pillar2_rank_gap_and_polya_obstructions"]["rank3_linear_tensor_and_moore"].__setitem__("moore_det_indep_f257_4", [1, 2, 3]), "AUDIT_P2_R3"),
             ("p2_r4_keys", lambda p: p["pillar2_rank_gap_and_polya_obstructions"]["rank4_alternating_sum_cheat"].__setitem__("extra", 1), "AUDIT_P2_R4_KEYS"),
             ("p2_r4_rank", lambda p: p["pillar2_rank_gap_and_polya_obstructions"]["rank4_alternating_sum_cheat"].__setitem__("exact_rank_f257", 3), "AUDIT_P2_R4"),
@@ -895,34 +951,35 @@ class Test04PayloadAndSecondaryAuditTamperMatrix(unittest.TestCase):
             ("p4_t6_nonlist", lambda p: p["pillar4_honest_scope_and_cs19_bridge"].__setitem__("table6_lean_vs_paper_deltas", {}), "AUDIT_P4_TABLE6"),
             ("p4_t6_len", lambda p: p["pillar4_honest_scope_and_cs19_bridge"]["table6_lean_vs_paper_deltas"].pop(), "AUDIT_P4_TABLE6"),
             ("p4_t6_empty", lambda p: p["pillar4_honest_scope_and_cs19_bridge"]["table6_lean_vs_paper_deltas"][0].__setitem__("lean_scope", ""), "AUDIT_P4_TABLE6"),
+            ("p4_t6_forged_lean", lambda p: p["pillar4_honest_scope_and_cs19_bridge"]["table6_lean_vs_paper_deltas"][0].__setitem__("lean_scope", "FORGED"), "AUDIT_P4_TABLE6"),
+            ("p4_t6_forged_paper", lambda p: p["pillar4_honest_scope_and_cs19_bridge"]["table6_lean_vs_paper_deltas"][0].__setitem__("paper_scope", "FORGED"), "AUDIT_P4_TABLE6"),
             ("p4_t6_ids", lambda p: p["pillar4_honest_scope_and_cs19_bridge"]["table6_lean_vs_paper_deltas"][0].__setitem__("id", "T6-99"), "AUDIT_P4_TABLE6"),
+            ("p4_cs19_sha_zero", lambda p: p["pillar4_honest_scope_and_cs19_bridge"]["cs19_sealed_witness_bridge"].__setitem__("commitment_ciphertext_sha256", "0" * 64), "AUDIT_P4_CS19"),
+            ("p4_cs19_kap99", lambda p: p["pillar4_honest_scope_and_cs19_bridge"]["cs19_sealed_witness_bridge"].__setitem__("valid_witness_kappa", 99), "AUDIT_P4_CS19"),
             ("p4_cs19_kap0", lambda p: p["pillar4_honest_scope_and_cs19_bridge"]["cs19_sealed_witness_bridge"].__setitem__("valid_witness_kappa", 0), "INT_OUT_OF_RANGE"),
             ("p4_cs19_kap257", lambda p: p["pillar4_honest_scope_and_cs19_bridge"]["cs19_sealed_witness_bridge"].__setitem__("valid_witness_kappa", 257), "INT_OUT_OF_RANGE"),
             ("p4_cs19_status", lambda p: p["pillar4_honest_scope_and_cs19_bridge"]["cs19_sealed_witness_bridge"].__setitem__("invalid_witness_status", "OK"), "AUDIT_P4_CS19"),
         ]
-        self.assertGreaterEqual(len(tampers), 35)
+        self.assertGreaterEqual(len(tampers), 48)
         for name, mutator, expected_code in tampers:
             c = self._clone()
             mutator(c["payload"])
             _resign_cert(c)
             with self.subTest(tamper=name):
                 self._assert_verify_err(c, expected_code, full_replay=False)
+                with self.assertRaises(oracle.PraxisTomographyError) as ctx_s:
+                    audit.secondary_audit_payload(c["payload"])
+                self.assertEqual(ctx_s.exception.code, expected_code)
 
-        # Valid boundary kappa=1 and kappa=256 pass secondary audit under full_replay=False
-        for bound_kap in (1, 256):
-            c = self._clone()
-            c["payload"]["pillar1_executable_praxis_protocol"]["kappa_expected"] = bound_kap
-            c["payload"]["pillar1_executable_praxis_protocol"]["kappa_recovered"] = bound_kap
-            c["payload"]["pillar4_honest_scope_and_cs19_bridge"]["cs19_sealed_witness_bridge"]["valid_witness_kappa"] = bound_kap
-            _resign_cert(c)
-            self.assertTrue(audit.verify_certificate_dict(c, full_replay=False)["valid"])
-            self._assert_verify_err(c, "RECOMPUTATION_MISMATCH", full_replay=True)
-
-        # Narrative tamper passes full_replay=False + secondary_audit, caught by full_replay=True
+        # Verify oracle.validate_certificate_payload(full_replay=True) catches re-signed drift independently
         c_narr = self._clone()
         c_narr["payload"]["literature_anchors_n0"][0] = "Altered Anchor"
         _resign_cert(c_narr)
-        self.assertTrue(audit.verify_certificate_dict(c_narr, full_replay=False)["valid"])
+        self.assertTrue(oracle.validate_certificate_payload(c_narr, full_replay=False)["valid"])
+        with self.assertRaises(oracle.PraxisTomographyError) as ctx_r:
+            oracle.validate_certificate_payload(c_narr, full_replay=True)
+        self.assertEqual(ctx_r.exception.code, "RECOMPUTATION_MISMATCH")
+        self._assert_verify_err(c_narr, "AUDIT_LITERATURE_ANCHORS", full_replay=False)
         self._assert_verify_err(c_narr, "RECOMPUTATION_MISMATCH", full_replay=True)
 
 

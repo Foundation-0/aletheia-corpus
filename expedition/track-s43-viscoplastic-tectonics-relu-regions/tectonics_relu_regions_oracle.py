@@ -1082,15 +1082,25 @@ def _build_s2_cube_operators() -> tuple[list[list[int]], list[list[int]]]:
 
 
 def discrete_outward_div_s2(
-    d0: Sequence[Sequence[int]],
-    flux: Sequence[int],
+    d0: Any,
+    flux: Any,
 ) -> list[int]:
     """Outward discrete divergence (DEC codifferential delta_1 = -d0^T).
 
     With d0[e][tail] = -1 and d0[e][head] = +1, (-d0^T flux)[v] equals net
     outward flux leaving vertex v (+1 at tail, -1 at head for a unit edge flux).
     """
-    return [-sum(d0[e][v] * flux[e] for e in range(12)) for v in range(8)]
+    if type(d0) is not list or len(d0) != 12:
+        raise TectonicsReluError("INVALID_D0_MATRIX", "d0 must be a 12x8 list of int lists")
+    d0_rows: list[list[int]] = []
+    for e_idx, row in enumerate(d0):
+        if type(row) is not list or len(row) != 8:
+            raise TectonicsReluError("INVALID_D0_MATRIX", f"d0[{e_idx}] must be a list of 8 ints")
+        d0_rows.append([require_exact_int(row[v], f"d0[{e_idx}][{v}]") for v in range(8)])
+    if type(flux) is not list or len(flux) != 12:
+        raise TectonicsReluError("INVALID_FLUX_VEC", "flux must be a list of 12 ints")
+    f_vec = [require_exact_int(flux[e], f"flux[{e}]") for e in range(12)]
+    return [-sum(d0_rows[e][v] * f_vec[e] for e in range(12)) for v in range(8)]
 
 
 def build_pillar4_s2_hodge_obstructions() -> dict[str, Any]:

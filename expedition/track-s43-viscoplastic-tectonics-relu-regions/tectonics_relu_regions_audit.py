@@ -449,9 +449,9 @@ def _audit_pillar1(p1: dict[str, Any]) -> None:
     pin = parse_exact_rational(ch["power_in_half"], "ch.pin")
     if (
         g, h, ty, eta, yn, yp, up, qh, qf, dv, dy, pin,
-        yn == ty / (g * h), yp == ty / g,
-        up == g * (h - yp) * (h - yp) / (2 * eta),
-        qh == g * (h - yp) * (h - yp) * (2 * h + yp) / (6 * eta),
+        yn * g * h == ty, yp * g == ty,
+        up * 2 * eta == g * (h - yp) * (h - yp),
+        qh * 6 * eta == g * (h - yp) * (h - yp) * (2 * h + yp),
         qf == 2 * qh, dv + dy == pin, pin == g * qh,
     ) != (
         Fraction(4, 1), Fraction(2, 1), Fraction(4, 1), Fraction(1, 1),

@@ -121,11 +121,11 @@ class TestTrackS44FormalAgentQuantumHodgeR5(unittest.TestCase):
         p3 = self.payload["pillar3_lean4_proof_envelope_gate"]
         self.assertEqual(p3["pinned_namespace"], "PEqualNP.Outside.lem_042")
         self.assertEqual(p3["pinned_theorem_name"], "rank_gap_obstruction")
-        self.assertEqual(p3["forbidden_token_count"], 10)
-        self.assertEqual(p3["adversarial_fixture_count"], 17)
-        self.assertEqual(len(p3["positive_controls"]), 3)
+        self.assertEqual(p3["forbidden_token_count"], 14)
+        self.assertEqual(p3["adversarial_fixture_count"], 26)
+        self.assertEqual(len(p3["positive_controls"]), 5)
         self.assertIs(p3["all_positive_controls_passed"], True)
-        self.assertIs(p3["all_17_adversarial_fixtures_rejected"], True)
+        self.assertIs(p3["all_adversarial_fixtures_rejected"], True)
         self.assertIs(p3["pillar3_lean4_envelope_gate_certified"], True)
 
     def test_04_pillar4_cs13_honest_scope_ledger(self) -> None:
@@ -312,18 +312,40 @@ class TestTrackS44FormalAgentQuantumHodgeR5(unittest.TestCase):
         self.assertEqual(z_res["full_boundary_cost"], "0")
         self.assertEqual(z_res["hidden_cost_share"], "0")
 
-        # Lean 4 lexer & raw-string edge cases (kill every guard & BoolOp!)
+        # Lean 4 lexer: comments, char literals, raw strings, interpolated strings (kill every guard & BoolOp!)
         self.assertEqual(oracle.strip_lean4_comments_and_strings('a - b / c /- d/e - f -/ "x\\"y\nz" g -- h\ni').split(), ["a", "-", "b", "/", "c", "g", "i"])
         self.assertEqual(oracle.strip_lean4_comments_and_strings('r"\\" keep bar"\\"" r#"a"b\nc"# r#').split(), ["keep", "bar", "r#"])
         self.assertEqual(oracle.strip_lean4_comments_and_strings('r"\\" tail').split(), ["tail"])
         self.assertEqual(oracle.strip_lean4_comments_and_strings("r").split(), ["r"])
         self.assertEqual(oracle.strip_lean4_comments_and_strings("r_id").split(), ["r_id"])
+        # Char literal boundaries: index 0, escapes, max escape len 8 vs 9, newline breaks, EOF, identifier primes
+        self.assertEqual(oracle.strip_lean4_comments_and_strings("'\"' keep").split(), ["keep"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings("let c := '\\'' + '\\x22' + '\\1234567'").split(), ["let", "c", ":=", "+", "+"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings("x' + y'").split(), ["x'", "+", "y'"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings("let _ := '\\12345678'").split(), ["let", "_", ":=", "'\\12345678'"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings("let _ := '\\\n' ok").split(), ["let", "_", ":=", "'\\", "'", "ok"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings("let _ := '\\a\n' ok").split(), ["let", "_", ":=", "'\\a", "'", "ok"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings("let _ := '\\a").split(), ["let", "_", ":=", "'\\a"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings("let _ := 'a").split(), ["let", "_", ":=", "'a"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings("let _ := '' 'ab' '\n'").split(), ["let", "_", ":=", "''", "'ab'", "'", "'"])
+        # Interpolated strings: s!"...", m!"...", f!"...", nested interp/braces/strings/comments, normal strings, !true
+        self.assertEqual(oracle.strip_lean4_comments_and_strings('s!"hello {n} sorry"').split(), ["s", "n"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings('s!"hello \\{sorry}"').split(), ["s"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings('let x := "hello {sorry}"').split(), ["let", "x", ":="])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings('f!"a {s!"{sorry}"} b"').split(), ["f", "s", "sorry"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings('s!"a { -- }\n sorry } b"').split(), ["s", "sorry"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings('s!"a { let _q := "}"; sorry } b"').split(), ["s", "let", "_q", ":=", ";", "sorry"])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings('r#"s!"{sorry}""#').split(), [])
+        self.assertEqual(oracle.strip_lean4_comments_and_strings('!true { a := 1 }').split(), ["!true", "{", "a", ":=", "1", "}"])
         with self.assertRaises(Err) as cm_ub:
             oracle.strip_lean4_comments_and_strings("/- unclosed /- inner -/")
         self.assertEqual(cm_ub.exception.code, "UNCLOSED_BLOCK_COMMENT")
         with self.assertRaises(Err) as cm_us:
             oracle.strip_lean4_comments_and_strings('let s := "unclosed')
         self.assertEqual(cm_us.exception.code, "UNCLOSED_STRING_LITERAL")
+        with self.assertRaises(Err) as cm_ui:
+            oracle.strip_lean4_comments_and_strings('let s := s!"unclosed {x')
+        self.assertEqual(cm_ui.exception.code, "UNCLOSED_STRING_LITERAL")
         with self.assertRaises(Err) as cm_ur:
             oracle.strip_lean4_comments_and_strings('let s := r#"unclosed"')
         self.assertEqual(cm_ur.exception.code, "UNCLOSED_STRING_LITERAL")
@@ -335,11 +357,28 @@ class TestTrackS44FormalAgentQuantumHodgeR5(unittest.TestCase):
         tname = "rank_gap_obstruction"
         stmt = "theorem rank_gap_obstruction (n : Nat) (h : n >= 1) : n + 1 > n"
         sha = oracle.canonical_lean_statement_sha256(stmt)
-        # No trailing newline (hits EOF on identifier) + `=` at depth 0 + `:=` inside binder + benign decide +native_ok
+        # No trailing newline + `=` at depth 0 + `:=` inside binder + benign decide variants (0 FP)
         stmt_bind = "theorem rank_gap_obstruction (n : Nat := 1) : n = n"
         sha_bind = oracle.canonical_lean_statement_sha256(stmt_bind)
-        ok_bind = f"namespace PEqualNP.Outside.{lid}\n{stmt_bind} := by\n  let _d := decide +native_ok\n  rfl\nend PEqualNP.Outside.{lid}"
+        ok_bind = (
+            f"namespace PEqualNP.Outside.{lid}\n{stmt_bind} := by\n"
+            "  let _d1 := decide +native_ok\n"
+            "  let _d2 := decide -revert\n"
+            "  let _d3 := decide +revert -native\n"
+            "  let _d4 := decide (config := { native := false })\n"
+            "  let _d5 := decide (config := { my_native := true })\n"
+            "  rfl\n"
+            f"end PEqualNP.Outside.{lid}"
+        )
         self.assertIs(oracle.verify_lean4_proof_envelope(ok_bind, lemma_id=lid, theorem_name=tname, expected_statement_sha256=sha_bind)["passed"], True)
+        # Multiline DecideConfig and multi-flag decide +native must fail closed
+        for bad_decide in (
+            f"namespace PEqualNP.Outside.{lid}\n{stmt} := by\n  decide +kernel -revert +native\nend PEqualNP.Outside.{lid}\n",
+            f"namespace PEqualNP.Outside.{lid}\n{stmt} := by\n  decide (config := {{\n    revert := true,\n    native := true\n  }})\nend PEqualNP.Outside.{lid}\n",
+        ):
+            with self.assertRaises(Err) as cm_dec:
+                oracle.verify_lean4_proof_envelope(bad_decide, lemma_id=lid, theorem_name=tname, expected_statement_sha256=sha)
+            self.assertEqual(cm_dec.exception.code, "FORBIDDEN_TOKEN")
         # Trailing `:` at exact EOF inside _extract_statement_before_assign
         with self.assertRaises(Err) as cm_eof_col:
             oracle._extract_statement_before_assign("theorem t :", 0)
@@ -465,23 +504,44 @@ class TestTrackS44FormalAgentQuantumHodgeR5(unittest.TestCase):
             lambda p: p["pillar2_deepmind_quantum_cs21_costing"]["deepmind_discoveries_audit"]["suites"][0].__setitem__("extra", 1),
             lambda p: p["pillar2_deepmind_quantum_cs21_costing"]["deepmind_discoveries_audit"]["suites"][1].__setitem__("reported_speedup", "289"),
             lambda p: p["pillar3_lean4_proof_envelope_gate"].__setitem__("pinned_namespace", "PEqualNP.Core.lem_042"),
-            lambda p: p["pillar3_lean4_proof_envelope_gate"].__setitem__("all_17_adversarial_fixtures_rejected", False),
+            lambda p: p["pillar3_lean4_proof_envelope_gate"].__setitem__("all_adversarial_fixtures_rejected", False),
+            lambda p: p["pillar3_lean4_proof_envelope_gate"].__setitem__("forbidden_token_count", 10),
+            lambda p: p["pillar3_lean4_proof_envelope_gate"].__setitem__("adversarial_fixture_count", 17),
             lambda p: p["pillar3_lean4_proof_envelope_gate"]["positive_controls"].__setitem__(0, []),
             lambda p: p["pillar3_lean4_proof_envelope_gate"]["positive_controls"][0].__setitem__("extra", 1),
             lambda p: p["pillar3_lean4_proof_envelope_gate"]["positive_controls"][0].__setitem__("fixture", "other"),
             lambda p: p["pillar3_lean4_proof_envelope_gate"]["adversarial_fixtures"].__setitem__(0, []),
             lambda p: p["pillar3_lean4_proof_envelope_gate"]["adversarial_fixtures"][0].__setitem__("extra", 1),
-            lambda p: p["pillar3_lean4_proof_envelope_gate"]["adversarial_fixtures"][13].__setitem__("actual_error_code", "UNEXPECTED_PASS"),
+            lambda p: p["pillar3_lean4_proof_envelope_gate"]["adversarial_fixtures"][25].__setitem__("actual_error_code", "UNEXPECTED_PASS"),
             lambda p: p["pillar4_cs13_honest_scope_ledger"].__setitem__("max_int_bits_exact_cap", 4096),
             lambda p: p["pillar4_cs13_honest_scope_ledger"].__setitem__("zero_off_pr_internal_audit_tags", False),
             lambda p: p["pillar4_cs13_honest_scope_ledger"]["n0_upstream_anchors"].__setitem__(0, "tampered"),
         ]
-        self.assertGreaterEqual(len(resigned_tamper_mutators), 38)
+        self.assertGreaterEqual(len(resigned_tamper_mutators), 40)
         for fn in resigned_tamper_mutators:
             pm = copy.deepcopy(self.payload)
             fn(pm)
             with self.assertRaises(Err):
                 audit.verify_certificate_dict(_resign(pm), full_replay=False)
+
+        # Zero-denominator & cross-multiplication regression tests (never raise raw ZeroDivisionError!)
+        zero_denom_mutators = [
+            lambda p: p["pillar2_deepmind_quantum_cs21_costing"]["circuit_a_silq_clean"].__setitem__("full_boundary_cost", "0"),
+            lambda p: p["pillar2_deepmind_quantum_cs21_costing"]["circuit_b_classical_offload"].__setitem__("full_boundary_cost", "0"),
+            lambda p: p["pillar2_deepmind_quantum_cs21_costing"]["circuit_c_genuine_speedup"].__setitem__("full_boundary_cost", "0"),
+            lambda p: p["pillar2_deepmind_quantum_cs21_costing"]["circuit_ac_sequential"].__setitem__("full_boundary_cost", "0"),
+            lambda p: p["pillar2_deepmind_quantum_cs21_costing"]["circuit_a_silq_clean"].__setitem__("hidden_cost_share", "1/0"),
+            lambda p: p["pillar2_deepmind_quantum_cs21_costing"]["cost_model_weights"].__setitem__("w_t", "0"),
+            lambda p: p["pillar2_deepmind_quantum_cs21_costing"]["deepmind_discoveries_audit"]["suites"][0].__setitem__("reported_speedup", "0"),
+            lambda p: p["pillar1_hodge_symmetric_sextic"].__setitem__("f_coeff_sum", "0"),
+        ]
+        for fn_z in zero_denom_mutators:
+            pm = copy.deepcopy(self.payload)
+            fn_z(pm)
+            with self.assertRaises(Err):
+                audit.verify_certificate_dict(_resign(pm), full_replay=False)
+            with self.assertRaises(Err):
+                audit.secondary_audit_payload(pm)
 
         for fn_direct in (
             lambda p: p.__setitem__("extra_top", 1),

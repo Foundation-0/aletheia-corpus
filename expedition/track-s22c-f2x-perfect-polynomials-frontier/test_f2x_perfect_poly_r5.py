@@ -308,6 +308,9 @@ class TestTrackS22cF2xPerfectPolynomials(unittest.TestCase):
             ("p2_neg_ctrl_true", lambda p: p["pillar2_splitting_perfect_characterization"]["negative_controls"][0].__setitem__("is_perfect", True)),
             ("p2_neg_ctrl_ab99", lambda p: p["pillar2_splitting_perfect_characterization"]["negative_controls"][0].update({"a": 99, "b": 99})),
             ("p3_dec6_wrong", lambda p: p["pillar3_canaday_11_and_deg14_census"].__setitem__("density_deg_1_to_14_dec6", "0.999999")),
+            ("p3_total_monic_zero", lambda p: p["pillar3_canaday_11_and_deg14_census"].__setitem__("total_monic_polys_deg_1_to_14", 0)),
+            ("p3_perfect_count_zero", lambda p: p["pillar3_canaday_11_and_deg14_census"].__setitem__("perfect_count_deg_1_to_14", 0)),
+            ("p3_density_q_zero", lambda p: p["pillar3_canaday_11_and_deg14_census"].__setitem__("density_deg_1_to_14_q", "0")),
             ("p3_census_bad_mask", lambda p: p["pillar3_canaday_11_and_deg14_census"]["census_deg_1_to_14"][0].__setitem__("mask", 10)),
             ("p3_census_bad_shift", lambda p: p["pillar3_canaday_11_and_deg14_census"]["census_deg_1_to_14"][0].__setitem__("shift_x_plus_1_mask", 999)),
             ("p3_census_flip_split", lambda p: p["pillar3_canaday_11_and_deg14_census"]["census_deg_1_to_14"][0].__setitem__("is_splitting", False)),
@@ -328,6 +331,25 @@ class TestTrackS22cF2xPerfectPolynomials(unittest.TestCase):
                 "SECONDARY_AUDIT_FAILED",
                 f"forged {label} under full_replay=False",
             )
+            _expect_err(
+                lambda pl_t=c_tamper["payload"]: audit.secondary_audit_payload(pl_t),
+                "SECONDARY_AUDIT_FAILED",
+                f"forged {label} direct secondary_audit_payload",
+            )
+
+        # Zero-denominator rational string "1/0" fails closed on both surfaces (never ZeroDivisionError)
+        c_rat_z = copy.deepcopy(cert)
+        c_rat_z["payload"]["pillar3_canaday_11_and_deg14_census"]["density_deg_1_to_14_q"] = "1/0"
+        _expect_err(
+            lambda: audit.verify_certificate_dict(_rehash_cert(c_rat_z), full_replay=False),
+            "INVALID_RATIONAL",
+            "density_deg_1_to_14_q=1/0 under full_replay=False",
+        )
+        _expect_err(
+            lambda: audit.secondary_audit_payload(c_rat_z["payload"]),
+            "INVALID_RATIONAL",
+            "density_deg_1_to_14_q=1/0 direct secondary_audit_payload",
+        )
 
         # Strict nested-keyset enforcement under full_replay=False (extra keys rejected in every nested dict!)
         nested_extra_cases: list[tuple[str, Any]] = [

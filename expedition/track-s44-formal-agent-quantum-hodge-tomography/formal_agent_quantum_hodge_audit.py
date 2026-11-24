@@ -364,7 +364,7 @@ _P3_KEYS = frozenset({
     "adversarial_fixtures",
     "adversarial_fixture_count",
     "all_positive_controls_passed",
-    "all_17_adversarial_fixtures_rejected",
+    "all_adversarial_fixtures_rejected",
     "pillar3_lean4_envelope_gate_certified",
 })
 _POS_FIX_KEYS = frozenset({"fixture", "passed", "statement_sha256"})
@@ -387,7 +387,7 @@ _EXPECTED_N0 = [
 _EXPECTED_N1 = [
     "Pure-Z/Q multivariate sextic expansion, independent (s,t) reflection parity & mod-5 smoothness certifier",
     "CS-21 classical-control & Landauer offloading obstruction theorem + Hoare resource comparator",
-    "Nested-comment & raw-string-safe Lean 4 proof-envelope & STATEMENT_DRIFT static gate (17 adversarial fixtures)",
+    "Nested-comment, char-literal, raw- & interpolated-string Lean 4 proof-envelope static pre-filter (26 adversarial fixtures)",
 ]
 _EXPECTED_PINNED_SHA = canonical_lean_statement_sha256(
     "theorem rank_gap_obstruction (n : Nat) (h : n >= 1) : n + 1 > n"
@@ -530,7 +530,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             t_c, k_c, l_c, h_c, f_c, s_c,
             h_c == k_c + l_c,
             f_c == t_c + h_c,
-            s_c == h_c / f_c,
+            s_c * f_c == h_c,
         ) != (*exp_c, True, True, True):
             raise FormalAgentQuantumHodgeError("AUDIT_P2_CIRC_VAL", f"{ck} resource triple mismatch")
 
@@ -584,11 +584,11 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         ) != suite_exp[idx]:
             raise FormalAgentQuantumHodgeError("AUDIT_P2_SUITE_VAL", f"suite[{idx}] values mismatch")
 
-    # Pillar 3: Lean 4 Proof-Envelope & Statement-Drift Gate
+    # Pillar 3: Lean 4 Proof-Envelope & Statement-Drift Static Pre-Filter
     p3 = _require_dict_exact_keys(payload, "pillar3_lean4_proof_envelope_gate", _P3_KEYS, "AUDIT_P3_MISSING")
     for fk in (
         "all_positive_controls_passed",
-        "all_17_adversarial_fixtures_rejected",
+        "all_adversarial_fixtures_rejected",
         "pillar3_lean4_envelope_gate_certified",
     ):
         _require_flag(p3, fk, True, "AUDIT_P3_FLAG")
@@ -598,14 +598,16 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         require_sha256_hex(p3["pinned_statement_sha256"], "p3.sha"),
         require_exact_int(p3["forbidden_token_count"], "p3.ftc"),
         require_exact_int(p3["adversarial_fixture_count"], "p3.afc"),
-    ) != ("PEqualNP.Outside.lem_042", "rank_gap_obstruction", _EXPECTED_PINNED_SHA, 10, 17):
+    ) != ("PEqualNP.Outside.lem_042", "rank_gap_obstruction", _EXPECTED_PINNED_SHA, 14, 26):
         raise FormalAgentQuantumHodgeError("AUDIT_P3_META", "Lean 4 envelope metadata mismatch")
 
-    pos_list = _require_list_exact_len(p3["positive_controls"], "p3.pos", 3, "AUDIT_P3_POS")
+    pos_list = _require_list_exact_len(p3["positive_controls"], "p3.pos", 5, "AUDIT_P3_POS")
     pos_exp = (
         "valid_clean_proof",
         "valid_nested_comments_and_strings",
         "valid_raw_string_with_quotes_and_tokens",
+        "valid_char_literal_double_quote",
+        "valid_interpolated_string_benign",
     )
     for idx, item in enumerate(pos_list):
         if type(item) is not dict or frozenset(item.keys()) != _POS_FIX_KEYS:
@@ -617,7 +619,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         ) != (pos_exp[idx], _EXPECTED_PINNED_SHA):
             raise FormalAgentQuantumHodgeError("AUDIT_P3_POS_VAL", f"positive control[{idx}] mismatch")
 
-    adv_list = _require_list_exact_len(p3["adversarial_fixtures"], "p3.adv", 17, "AUDIT_P3_ADV")
+    adv_list = _require_list_exact_len(p3["adversarial_fixtures"], "p3.adv", 26, "AUDIT_P3_ADV")
     adv_exp = (
         ("adv_01_sorry", "FORBIDDEN_TOKEN"),
         ("adv_02_admit", "FORBIDDEN_TOKEN"),
@@ -636,6 +638,15 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         ("adv_15_statement_drift_weakened_hyp", "STATEMENT_DRIFT"),
         ("adv_16_wrong_namespace", "INVALID_NAMESPACE"),
         ("adv_17_hidden_token_after_nested_comment", "FORBIDDEN_TOKEN"),
+        ("adv_18_char_literal_quote_sorry", "FORBIDDEN_TOKEN"),
+        ("adv_19_interp_string_s_sorry", "FORBIDDEN_TOKEN"),
+        ("adv_20_interp_string_m_admit", "FORBIDDEN_TOKEN"),
+        ("adv_21_sorry_ax", "FORBIDDEN_TOKEN"),
+        ("adv_22_constant_decl", "FORBIDDEN_TOKEN"),
+        ("adv_23_elab_macro", "FORBIDDEN_TOKEN"),
+        ("adv_24_lean_meta_mk_sorry", "FORBIDDEN_TOKEN"),
+        ("adv_25_decide_minus_flag_native", "FORBIDDEN_TOKEN"),
+        ("adv_26_decide_config_native_true", "FORBIDDEN_TOKEN"),
     )
     for idx, item in enumerate(adv_list):
         if type(item) is not dict or frozenset(item.keys()) != _ADV_FIX_KEYS:
@@ -668,7 +679,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         "secondary_audit_passed": True,
         "pillars_audited": 4,
         "deepmind_suites_audited": 5,
-        "lean4_adversarial_fixtures_audited": 17,
+        "lean4_adversarial_fixtures_audited": 26,
     }
 
 

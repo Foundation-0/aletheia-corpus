@@ -739,7 +739,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             p3["splitting_count_deg_1_to_14"] == 3,
             p3["sporadic_count_deg_1_to_14"] == 6,
             p3["splitting_count_deg_1_to_14"] + p3["sporadic_count_deg_1_to_14"] == p3["perfect_count_deg_1_to_14"],
-            dens_q == Fraction(p3["perfect_count_deg_1_to_14"], p3["total_monic_polys_deg_1_to_14"]),
+            dens_q * p3["total_monic_polys_deg_1_to_14"] == p3["perfect_count_deg_1_to_14"],
             p3["density_deg_1_to_14_dec6"] == oracle.format_decimal_rounded(dens_q, digits=6),
             p3["neg_zero_normalization_witness"] == "0.000000",
             census_ok,

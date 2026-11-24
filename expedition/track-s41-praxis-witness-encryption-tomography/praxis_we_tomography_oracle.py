@@ -1821,6 +1821,9 @@ def _validate_payload_structure(payload: dict[str, Any]) -> None:
     anchors = payload["literature_anchors_n0"]
     if type(anchors) is not list or len(anchors) != 4:
         raise PraxisTomographyError("INVALID_PAYLOAD_META", "literature_anchors_n0 must be 4-element list")
+    for idx, anc in enumerate(anchors):
+        if not require_str(anc, f"literature_anchors_n0[{idx}]", max_len=256):
+            raise PraxisTomographyError("INVALID_PAYLOAD_META", "literature_anchors_n0 entries must be non-empty str")
     for pkey in _PILLAR_KEYS:
         pdict = payload[pkey]
         if type(pdict) is not dict:

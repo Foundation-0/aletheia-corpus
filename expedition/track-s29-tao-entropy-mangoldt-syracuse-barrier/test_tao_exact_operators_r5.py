@@ -637,50 +637,190 @@ class TrackS29Tests(unittest.TestCase):
         bad_csha = copy.deepcopy(cert)
         bad_csha["certificate_sha256"] = "0" * 64
         _expect_err(lambda: audit.verify_certificate_dict(bad_csha, expected=cert), "CERTIFICATE_SHA_MISMATCH", "bad csha")
-        # Re-signed tampered payload passes internal SHAs & secondary check, caught by full_replay=True CERTIFICATE_MISMATCH!
+        # Re-signed tampered payload fails closed under BOTH full_replay=False AND full_replay=True!
         import hashlib as _hl
-        bad_pl = copy.deepcopy(cert)
-        bad_pl["payload"]["pillar2_von_mangoldt_chains"]["hit_210_omega2_uniform"] = "2"
-        bad_pl["payload_sha256"] = _hl.sha256(audit.canonical_json_bytes(bad_pl["payload"])).hexdigest()
-        env_b = {
-            "schema_version": bad_pl["schema_version"],
-            "track_id": bad_pl["track_id"],
-            "payload_sha256": bad_pl["payload_sha256"],
-            "payload": bad_pl["payload"],
-        }
-        bad_pl["certificate_sha256"] = _hl.sha256(audit.canonical_json_bytes(env_b)).hexdigest()
-        _check(audit.verify_certificate_dict(bad_pl, full_replay=False)["valid"] is True, "non-replay structural valid")
-        _expect_err(lambda: audit.verify_certificate_dict(bad_pl, expected=cert, full_replay=True), "CERTIFICATE_MISMATCH", "resigned drift payload")
+
+        def _resign(pl_dict: dict[str, Any]) -> dict[str, Any]:
+            psha = _hl.sha256(audit.canonical_json_bytes(pl_dict)).hexdigest()
+            env_r = {
+                "schema_version": cert["schema_version"],
+                "track_id": cert["track_id"],
+                "payload_sha256": psha,
+                "payload": pl_dict,
+            }
+            csha = _hl.sha256(audit.canonical_json_bytes(env_r)).hexdigest()
+            return {
+                "schema_version": cert["schema_version"],
+                "track_id": cert["track_id"],
+                "payload_sha256": psha,
+                "certificate_sha256": csha,
+                "payload": pl_dict,
+            }
+
+        bad_pl_d = copy.deepcopy(cert["payload"])
+        bad_pl_d["pillar2_von_mangoldt_chains"]["hit_210_omega2_uniform"] = "2"
+        bad_pl = _resign(bad_pl_d)
+        _expect_err(lambda: audit.verify_certificate_dict(bad_pl, full_replay=False), "ALGEBRAIC_CROSSCHECK_FAILED", "non-replay leaf tamper")
+        _expect_err(lambda: audit.verify_certificate_dict(bad_pl, expected=cert, full_replay=True), "ALGEBRAIC_CROSSCHECK_FAILED", "replay leaf tamper")
+        # Direct full_replay=True expected-cert divergence checks (kills CERTIFICATE_MISMATCH guard)
+        for drift_exp in (
+            {**cert, "payload_sha256": "0" * 64},
+            {**cert, "certificate_sha256": "0" * 64},
+            {**cert, "payload": {}},
+        ):
+            _expect_err(lambda e=drift_exp: audit.verify_certificate_dict(cert, expected=e, full_replay=True), "CERTIFICATE_MISMATCH", "replay expected mismatch")
         _expect_err(lambda: audit.verify_certificate_dict(cert, full_replay=1), "INVALID_BOOL_TYPE", "non-bool full_replay")  # type: ignore[arg-type]
-        bad_xchk = copy.deepcopy(cert["payload"])
-        bad_xchk["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"]["exponent"] = "2"
-        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk), "ALGEBRAIC_CROSSCHECK_FAILED", "bad crosscheck")
-        bad_xchk_bool = copy.deepcopy(cert["payload"])
+
+        # Division-free algebraic identity violations -> ALGEBRAIC_IDENTITY_FAILED (one targeted kill per branch)
+        def _pl_copy() -> dict[str, Any]:
+            return copy.deepcopy(cert["payload"])
+
+        id_cases: list[tuple[str, Any]] = []
+        for tag_i, mut_fn in (
+            ("exp_non_str", lambda d: d["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"].__setitem__("exponent", 0)),
+            ("exp_three_parts", lambda d: d["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"].__setitem__("exponent", "11/6/99")),
+            ("exp_zero_denom", lambda d: d["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"].__setitem__("exponent", "1/0")),
+            ("exp_neg_denom", lambda d: d["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"].__setitem__("exponent", "1/-2")),
+            ("exp_bad_sum", lambda d: d["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"].__setitem__("exponent", "2")),
+            ("rhs_weight_zero_denom", lambda d: d["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"].__setitem__("rhs_weights", ["1/0", "2/3", "1/2"])),
+            ("null_leaf_section", lambda d: d["pillar1_katz_tao_entropy"].__setitem__("katz_tao_11_6_certificate", None)),
+            ("empty_receipts", lambda d: d["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"].__setitem__("per_glue_receipts", [])),
+            ("str_receipts", lambda d: d["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"].__setitem__("per_glue_receipts", "12345678")),
+            ("garbage_receipts", lambda d: d["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"].__setitem__("per_glue_receipts", [0] * 8)),
+            ("p2_beta_zero_denom", lambda d: d["pillar2_von_mangoldt_chains"]["odd_banks_martin_Q357"]["beta_weights"].__setitem__("3", "1/0")),
+            ("p2_kernel_false", lambda d: d["pillar2_von_mangoldt_chains"].__setitem__("von_mangoldt_kernel_identity_ok", False)),
+            ("p3_pi9_zero_denom", lambda d: d["pillar3_syracuse_and_gilbreath"]["syracuse_3adic_mod9"]["stationary_pi_mod9"].__setitem__("1", "1/0")),
+            ("p3_pi9_bad_sum", lambda d: d["pillar3_syracuse_and_gilbreath"]["syracuse_3adic_mod9"]["stationary_pi_mod9"].__setitem__("1", "0")),
+            ("p3_m9_min_zero", lambda d: d["pillar3_syracuse_and_gilbreath"]["syracuse_3adic_mod9"].__setitem__("stationary_min", "0")),
+            ("p3_haar_zero", lambda d: d["pillar3_syracuse_and_gilbreath"]["syracuse_2adic_haar_drift"].__setitem__("asymptotic_haar_geometric_drift", "0")),
+            ("p4_empty_singers", lambda d: d["pillar4_sidon_gowers_ruzsa"].__setitem__("singer_sidon_sets", [])),
+            ("p4_str_singers", lambda d: d["pillar4_sidon_gowers_ruzsa"].__setitem__("singer_sidon_sets", "12345")),
+            ("p4_null_singer_rows", lambda d: d["pillar4_sidon_gowers_ruzsa"].__setitem__("singer_sidon_sets", [None] * 5)),
+            ("p4_empty_sidon_set", lambda d: (d["pillar4_sidon_gowers_ruzsa"]["singer_sidon_sets"][0].__setitem__("k", 0), d["pillar4_sidon_gowers_ruzsa"]["singer_sidon_sets"][0].__setitem__("sidon_set", []))),
+            ("p4_singer_mod_zero", lambda d: d["pillar4_sidon_gowers_ruzsa"]["singer_sidon_sets"][0].__setitem__("modulus", 0)),
+            ("p4_ruzsa_bad", lambda d: d["pillar4_sidon_gowers_ruzsa"]["ruzsa_and_plunnecke"].__setitem__("ruzsa_triangle_lhs", 999999)),
+            ("p5_dns_lam_zero", lambda d: d["pillar5_dyadic_ns_dptz_etp"]["dyadic_ns_barrier"].__setitem__("lambda", "0")),
+            ("p5_dns_rate_zero", lambda d: d["pillar5_dyadic_ns_dptz_etp"]["dyadic_ns_barrier"].__setitem__("lyapunov_growth_rates", ["0", "10379/200"])),
+            ("p5_dptz_pairs_zero", lambda d: d["pillar5_dyadic_ns_dptz_etp"]["dptz_eigenvector_eigenvalue"]["matrix_3x3"].__setitem__("eigenpair_minor_pairs_checked", 0)),
+        ):
+            d_i = _pl_copy()
+            mut_fn(d_i)
+            id_cases.append((tag_i, d_i))
+        for tag_i, bad_i_pl in id_cases:
+            _expect_err(lambda p=bad_i_pl: audit._secondary_algebraic_crosscheck(p), "ALGEBRAIC_IDENTITY_FAILED", tag_i)
+
+        # Direct _strict_typed_equal & _validate_json_tree kills (distinct from algebraic-law checks)
+        bad_xchk_bool = _pl_copy()
         bad_xchk_bool["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"]["p0_primal_closed_sets_verified"] = _IntSub(100)
-        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_bool), "ALGEBRAIC_CROSSCHECK_FAILED", "intsub crosscheck")
-        bad_xchk_val = copy.deepcopy(cert["payload"])
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_bool), "INVALID_JSON_VALUE", "intsub crosscheck")
+        bad_xchk_float = _pl_copy()
+        bad_xchk_float["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"]["p0_primal_closed_sets_verified"] = 3 / 2
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_float), "INVALID_JSON_VALUE", "float crosscheck")
+        bad_xchk_type = _pl_copy()
+        bad_xchk_type["pillar1_katz_tao_entropy"]["all_verified"] = 1
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_type), "ALGEBRAIC_CROSSCHECK_FAILED", "int-for-bool type swap")
+        bad_xchk_val = _pl_copy()
         bad_xchk_val["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"]["p0_primal_closed_sets_verified"] = 99
         _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_val), "ALGEBRAIC_CROSSCHECK_FAILED", "wrong-int crosscheck")
+        bad_xchk_extra_nested = _pl_copy()
+        bad_xchk_extra_nested["pillar1_katz_tao_entropy"]["injected"] = 1
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_extra_nested), "ALGEBRAIC_CROSSCHECK_FAILED", "extra nested key")
+        bad_xchk_swap_key = _pl_copy()
+        del bad_xchk_swap_key["pillar2_von_mangoldt_chains"]["hit_210_omega2_uniform"]
+        bad_xchk_swap_key["pillar2_von_mangoldt_chains"]["bogus_key"] = "1"
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_swap_key), "ALGEBRAIC_CROSSCHECK_FAILED", "swapped nested key")
+        bad_xchk_extra_list = _pl_copy()
+        bad_xchk_extra_list["pillar3_syracuse_and_gilbreath"]["chase_hunter_tao_witnesses"]["long_zero_block_left_diag"].append(9)
+        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_extra_list), "ALGEBRAIC_CROSSCHECK_FAILED", "extra list item")
         _check(audit.verify_certificate_file(CERT_PATH, full_replay=False)["valid"] is True, "file non-replay valid")
         _expect_err(lambda: audit.verify_certificate_file(CERT_PATH, full_replay=1), "INVALID_BOOL_TYPE", "file non-bool full_replay")  # type: ignore[arg-type]
-        bad_xchk_rec = copy.deepcopy(cert["payload"])
-        bad_xchk_rec["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"]["per_glue_receipts"] = []
-        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_rec), "ALGEBRAIC_CROSSCHECK_FAILED", "empty receipts crosscheck")
-        bad_xchk_rec2 = copy.deepcopy(cert["payload"])
-        bad_xchk_rec2["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"]["per_glue_receipts"] = "12345678"
-        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_rec2), "ALGEBRAIC_CROSSCHECK_FAILED", "str receipts crosscheck")
-        bad_xchk_sng = copy.deepcopy(cert["payload"])
-        bad_xchk_sng["pillar4_sidon_gowers_ruzsa"]["singer_sidon_sets"] = []
-        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_sng), "ALGEBRAIC_CROSSCHECK_FAILED", "empty singers crosscheck")
-        bad_xchk_sng2 = copy.deepcopy(cert["payload"])
-        bad_xchk_sng2["pillar4_sidon_gowers_ruzsa"]["singer_sidon_sets"] = "12345"
-        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_xchk_sng2), "ALGEBRAIC_CROSSCHECK_FAILED", "str singers crosscheck")
         _expect_err(lambda: audit._secondary_algebraic_crosscheck("not_dict"), "ALGEBRAIC_CROSSCHECK_FAILED", "str crosscheck")
         _expect_err(lambda: audit._secondary_algebraic_crosscheck({}), "ALGEBRAIC_CROSSCHECK_FAILED", "empty crosscheck")
         _expect_err(lambda: audit._secondary_algebraic_crosscheck({"pillar1_katz_tao_entropy": None}), "ALGEBRAIC_CROSSCHECK_FAILED", "null section crosscheck")
-        bad_leaf = copy.deepcopy(cert["payload"])
-        bad_leaf["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"] = None
-        _expect_err(lambda: audit._secondary_algebraic_crosscheck(bad_leaf), "ALGEBRAIC_CROSSCHECK_FAILED", "null leaf section crosscheck")
+
+        # Targeted self-contradiction, extra-key & zero-denom re-signed tampers (full_replay=False & standalone secondary)
+        contradictions: list[tuple[str, Any]] = []
+        c_inj = _pl_copy()
+        c_inj["injected"] = "evil"
+        contradictions.append(("extra_top_key", c_inj))
+        contradictions.append(("extra_nested_key", bad_xchk_extra_nested))
+        c_beats = _pl_copy()
+        c_beats["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"]["beats_7_4_in_2page_rank3_cone"] = True
+        contradictions.append(("beats_7_4_contradiction", c_beats))
+        c_rec0 = _pl_copy()
+        c_rec0["pillar1_katz_tao_entropy"]["open_seam_probe_honest_status"]["per_glue_receipts"] = [0] * 8
+        contradictions.append(("garbage_receipts", c_rec0))
+        c_res = _pl_copy()
+        c_res["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"]["residual_count"] = 999
+        c_res["pillar1_katz_tao_entropy"]["katz_tao_11_6_certificate"]["cl_ring_equals_cl_Q"] = False
+        contradictions.append(("p1_residual_false", c_res))
+        c_p2 = _pl_copy()
+        c_p2["pillar2_von_mangoldt_chains"]["von_mangoldt_kernel_identity_ok"] = False
+        c_p2["pillar2_von_mangoldt_chains"]["odd_banks_martin_Q357"]["subinvariance_eq62_max_upper_bound_le_1"] = False
+        contradictions.append(("p2_kernel_false", c_p2))
+        c_p3 = _pl_copy()
+        c_p3["pillar3_syracuse_and_gilbreath"]["two_adic_parity_bijection_k1_to_8"] = False
+        c_p3["pillar3_syracuse_and_gilbreath"]["syracuse_3adic_mod27"]["stationary_residual_zero"] = False
+        contradictions.append(("p3_bijection_false", c_p3))
+        c_p4 = _pl_copy()
+        c_p4["pillar4_sidon_gowers_ruzsa"]["singer_sidon_sets"] = [None] * 5
+        c_p4["pillar4_sidon_gowers_ruzsa"]["ruzsa_and_plunnecke"]["ruzsa_triangle_lhs"] = 999999
+        contradictions.append(("p4_singers_none", c_p4))
+        c_p5 = _pl_copy()
+        c_p5["pillar5_dyadic_ns_dptz_etp"]["dyadic_ns_barrier"]["energy_conservation_exact"] = False
+        c_p5["pillar5_dyadic_ns_dptz_etp"]["dptz_eigenvector_eigenvalue"]["matrix_3x3"]["dptz_all_exact"] = False
+        contradictions.append(("p5_energy_false", c_p5))
+        c_zden = _pl_copy()
+        c_zden["pillar3_syracuse_and_gilbreath"]["syracuse_3adic_mod9"]["stationary_min"] = "1/0"
+        contradictions.append(("zero_denom_resigned", c_zden))
+        for tag_c, bad_c_pl in contradictions:
+            rs_c = _resign(bad_c_pl)
+            for fn_c in (
+                lambda d=rs_c: audit.verify_certificate_dict(d, full_replay=False),
+                lambda p=bad_c_pl: audit._secondary_algebraic_crosscheck(p),
+            ):
+                raised_typed = False
+                try:
+                    fn_c()
+                except oracle.TaoOperatorsError:
+                    raised_typed = True
+                _check(raised_typed, f"contradiction {tag_c} escaped or crashed")
+
+        # Fast exhaustive in-place walk across ALL 402 leaves (zero-denom + value + type mutations, 0 raw crashes, 0 escapes)
+        leaf_paths: list[list[Any]] = []
+
+        def _collect_leaves(node: Any, path: list[Any]) -> None:
+            if type(node) is dict:
+                for k, v in node.items():
+                    _collect_leaves(v, path + [k])
+            elif type(node) is list:
+                for idx, item in enumerate(node):
+                    _collect_leaves(item, path + [idx])
+            else:
+                leaf_paths.append(path)
+
+        pl_walk = _pl_copy()
+        _collect_leaves(pl_walk, [])
+        _check(len(leaf_paths) == 402, f"expected 402 leaves, got {len(leaf_paths)}")
+        for lpath in leaf_paths:
+            parent_w: Any = pl_walk
+            for step in lpath[:-1]:
+                parent_w = parent_w[step]
+            old_v = parent_w[lpath[-1]]
+            if type(old_v) is bool:
+                muts: list[Any] = [not old_v, int(old_v)]
+            elif type(old_v) is int:
+                muts = [old_v + 1, 0 if old_v != 0 else 1, bool(old_v)]
+            elif type(old_v) is str:
+                muts = ["0" if old_v != "0" else "1", "1/0", 0]
+            else:
+                muts = ["tamper", 0]
+            for mv in muts:
+                parent_w[lpath[-1]] = mv
+                law_ok = audit._check_division_free_algebraic_laws(pl_walk)
+                eq_ok = audit._strict_typed_equal(pl_walk, audit._PINNED_PAYLOAD)
+                _check(not (law_ok and eq_ok), f"leaf tamper {lpath}={mv!r} escaped")
+            parent_w[lpath[-1]] = old_v
 
         # Strict JSON tree & parser guards
         _check(audit.parse_strict_json_text("[1,true,null]", "arr", require_object=False) == [1, True, None], "arr parse")
@@ -814,6 +954,12 @@ class TrackS29Tests(unittest.TestCase):
             with redirect_stderr(hbuf):
                 rc_h = audit.main(["--check", str(hollow_f)])
             _check(rc_h == 2 and "PAYLOAD_SHA_MISMATCH" in hbuf.getvalue(), f"hollow CLI check: rc={rc_h} err={hbuf.getvalue()!r}")
+            zden_f = root / "zden_resigned.json"
+            zden_f.write_bytes(audit.canonical_json_bytes(_resign(c_zden)))
+            zbuf = io.StringIO()
+            with redirect_stderr(zbuf):
+                rc_z = audit.main(["--check", str(zden_f)])
+            _check(rc_z == 2 and "ALGEBRAIC_IDENTITY_FAILED" in zbuf.getvalue(), f"zero-denom CLI check: rc={rc_z} err={zbuf.getvalue()!r}")
 
             hlink = root / "hlink.json"
             os.link(cfile, hlink)
@@ -990,16 +1136,16 @@ class TrackS29Tests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="s29_race_") as td:
             root = Path(td)
-            secret = root / "secret.txt"
-            secret_bytes = b"DO_NOT_LEAK_OR_CLOBBER\n"
-            secret.write_bytes(secret_bytes)
+            canary = root / "canary.txt"
+            canary_bytes = b"DO_NOT_LEAK_OR_CLOBBER\n"
+            canary.write_bytes(canary_bytes)
 
             real_dir = root / "real_dir"
             real_dir.mkdir()
             target_a = real_dir / "target.json"
             target_a.write_bytes(b'{"ok":1}\n')
             sym_leaf = root / "sym_leaf.json"
-            os.symlink(secret, sym_leaf)
+            os.symlink(canary, sym_leaf)
             swap_dir = root / "swap_dir"
             os.symlink(root, swap_dir)
 
@@ -1030,7 +1176,7 @@ class TrackS29Tests(unittest.TestCase):
                         audit.write_regular_bytes_safe(real_dir / "target.json", b'{"ok":2}\n', "race_w")
                     except oracle.TaoOperatorsError:
                         pass
-                    if secret.read_bytes() != secret_bytes:
+                    if canary.read_bytes() != canary_bytes:
                         clobbers += 1
             finally:
                 stop_ev.set()

@@ -620,8 +620,8 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             ku_q,
             kf_q,
             rat_q,
-            rat_q == ku_q / kf_q,
-            rat_q == am_q / gm_q,
+            rat_q * kf_q == ku_q,
+            rat_q * gm_q == am_q,
             require_exact_str(sd["improvement_ratio_4dp"], f"{sk}.4dp"),
         ) != (
             8,
@@ -710,7 +710,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         parse_exact_rational(qb["critical_token_margin"], "qb.cm"),
         parse_exact_rational(qb["min_margin"], "qb.mm"),
         fw_rat,
-        fw_rat == qb_avg / qa_avg,
+        fw_rat * qa_avg == qb_avg,
         require_exact_str(fw["kintsugi_over_uniform_kl_ratio_4dp"], "fw.4dp"),
     ) != (
         4,
@@ -758,7 +758,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         parse_exact_rational(dw["kintsugi_b_routine_prob_margin"], "dw.b_rm"),
         parse_exact_rational(dw["kintsugi_b_critical_prob_margin"], "dw.b_cm"),
         dw_rat,
-        dw_rat == db_avg / da_avg,
+        dw_rat * da_avg == db_avg,
     ) != (
         4,
         Fraction(0, 1),

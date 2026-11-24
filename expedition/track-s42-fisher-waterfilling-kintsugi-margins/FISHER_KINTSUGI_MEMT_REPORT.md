@@ -100,7 +100,7 @@ For i.i.d. open-loop latencies with exceedance count $E_n = \#\{i : X_i > Q_{0.9
 
 | Gate | Scope & Command Class | Result |
 |---|---|---|
-| **5-Mode Parity** | `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B` (without `-I`) | **PASS `5/5`**: zero-arg `915d8125...` ×5, `--standalone --json` `ba44be55...` (== disk `0o600`) ×5, `--check --json` `da0475c0...` ×5, `test_r5` `11/11 OK` ×5 |
+| **5-Mode Parity** | `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B` (without `-I`) | **PASS `5/5`**: zero-arg `915d8125...` ×5, `--standalone --json` `ba44be55...` (== disk `0o600`) ×5, `--check --json` `da0475c0...` ×5, `test_r5` `12/12 OK` ×5 |
 | **Live Default-CLI `aletheia v2.0.0 mutate`** | `--max-mutants 0 --work-root . --add-cwd --timeout 45` on both `oracle.py` & `audit.py` | **PASS `166/166` (`100.0%`, `survived=0`, `truncated=False`)**: `oracle.py` **`102/102`** + `audit.py` **`64/64`** |
 | **Exhaustive AST `BoolOp` (`OP_SWAP+SUBCOND_DEL`)** | All `35` `ast.BoolOp` nodes (`timeout=30`) across `oracle.py` & `audit.py` | **PASS `111/111` (`100.0%`, `surv=[]`)**: `oracle.py` **`93/93`** (`29` nodes) + `audit.py` **`18/18`** (`6` nodes) |
 | **Live `Track S19c` Zone-B Fuzzer (ALL `4` Surfaces)** | CLI (`--check`) + `validate(full_replay=True)` + `validate(full_replay=False)` + `verify_dict(full_replay=False)` | **PASS `77/77` (`100.0%`, `bypasses=0`, `crashes=0`)**: `23/23` CLI + `18/18` FR1 + `18/18` FR0 + `18/18` FR0+Sec |
@@ -114,7 +114,7 @@ For i.i.d. open-loop latencies with exceedance count $E_n = \#\{i : X_i > Q_{0.9
 | File | Lines | Bytes | Mode | SHA-256 |
 |---|---:|---:|:---:|---|
 | `fisher_kintsugi_memt_oracle.py` | 1,355 | 58,803 | `644` | `a2b458d3e8e78b5807ec26228acc5ed89491a12fb1fe14498875315c7b046169` |
-| `fisher_kintsugi_memt_audit.py` | 1,073 | 45,344 | `644` | `4546dcd766cf8b126ff45e9e5acc19a7a31da99ceeaa39a5be1b4ba569cdf2b6` |
-| `test_fisher_kintsugi_memt_r5.py` | 932 | 52,216 | `644` | `81d9a963f9d368aa1a09d60a837b8228df6dfffd047a361a8f2e82b857c7df1f` |
+| `fisher_kintsugi_memt_audit.py` | 1,073 | 45,344 | `644` | `68104af983094015d7eb1a50045e7c9e7b040fdfeeeae3033098699484abfacb` |
+| `test_fisher_kintsugi_memt_r5.py` | 963 | 54,832 | `644` | `30cfe8c4ef4a5245060f2d8966ce54188c89feb4d017e9ec85557fa626058aee` |
 | `fisher_kintsugi_memt_certificate.json` | 1 | 9,910 | `600` | `ba44be55ca16873671b41f7e0cac32cf5c43361a07cff7c4ff7b04fcc917cee7` |
 | `FISHER_KINTSUGI_MEMT_REPORT.md` | — | — | `644` | *(self; verified by `audit-check` below)* |

@@ -197,6 +197,10 @@ class TestStaticHygieneAndOraclePrimitives(unittest.TestCase):
         self.assertFalse(orc.is_prime_exact(4))
         self.assertFalse(orc.is_prime_exact(9))
         self.assertTrue(orc.is_prime_exact(19))
+        self.assertFalse(orc.is_prime_exact(orc.MAX_PRIME_CHECK))
+        with self.assertRaises(orc.MozartPerfectBridgeError) as cm_pc:
+            orc.is_prime_exact(orc.MAX_PRIME_CHECK + 1)
+        self.assertEqual(cm_pc.exception.code, "INT_OUT_OF_RANGE")
         self.assertEqual(orc.to_base_digits(496, 12), [3, 5, 4])
 
 
@@ -318,15 +322,24 @@ class TestParsersDeepSecondaryAuditAndTamperKills(unittest.TestCase):
             aud.verify_certificate_dict(dict(cert, certificate_sha256=flip_c))
         self.assertEqual(cm_cs.exception.code, "CERT_SHA256_MISMATCH")
 
-        # Re-signed subtle non-audited metadata change passes full_replay=False, fails full_replay=True!
-        resigned_sub = _resign(
-            cert,
-            lambda p: p["pillar1_frobenius_canaday_euclid"]["mozart_2n_nilpotence"][0].__setitem__("case_id", "RENAMED"),
-        )
-        self.assertTrue(aud.verify_certificate_dict(resigned_sub, full_replay=False)["valid"])
-        with self.assertRaises(orc.MozartPerfectBridgeError) as cm_rep:
-            aud.verify_certificate_dict(resigned_sub, full_replay=True)
-        self.assertEqual(cm_rep.exception.code, "REPLAY_MISMATCH")
+        # full_replay=True checks exact digest match against build_standalone_certificate (kills REPLAY_MISMATCH)
+        with mock.patch.object(aud, "build_standalone_certificate", return_value={"payload_sha256": "0" * 64}):
+            self.assertTrue(aud.verify_certificate_dict(cert, full_replay=False)["valid"])
+            with self.assertRaises(orc.MozartPerfectBridgeError) as cm_rep:
+                aud.verify_certificate_dict(cert, full_replay=True)
+            self.assertEqual(cm_rep.exception.code, "REPLAY_MISMATCH")
+
+        # Direct secondary_audit_payload rejects _EvilStr & float injections via _validate_json_tree
+        sub_pl = copy.deepcopy(cert["payload"])
+        sub_pl["track_id"] = _EvilStr(orc.TRACK_ID)
+        with self.assertRaises(orc.MozartPerfectBridgeError) as cm_es:
+            aud.secondary_audit_payload(sub_pl)
+        self.assertEqual(cm_es.exception.code, "FORBIDDEN_JSON_TYPE")
+        flt_pl = copy.deepcopy(cert["payload"])
+        flt_pl["summary"]["pillar_count"] = json.loads("4.0")
+        with self.assertRaises(orc.MozartPerfectBridgeError) as cm_fl:
+            aud.secondary_audit_payload(flt_pl)
+        self.assertEqual(cm_fl.exception.code, "FORBIDDEN_JSON_TYPE")
 
         # Schema helper direct kills
         self.assertEqual(aud._req_dict({"a": 1}, "d"), {"a": 1})
@@ -352,28 +365,45 @@ class TestParsersDeepSecondaryAuditAndTamperKills(unittest.TestCase):
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["euler_pentagonal_annihilator"].__setitem__("extra", 1), "INVALID_SCHEMA_KEYS"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["ramanujan_e2_e4_convolution"]["perfect_number_witnesses"][0].__setitem__("extra", 1), "INVALID_SCHEMA_KEYS"),
             (lambda p: p["pillar4_anti_numerology_control"]["golden_ratio_bar_count_refutation"]["cases"][0].__setitem__("extra", 1), "INVALID_SCHEMA_KEYS"),
-            # Semantic probes (closing all 13 S40-DS-01 semantic tampers + prior matrix)
+            # Semantic, shift-DoS, prime-DoS & negative-energy probes under full_replay=False & secondary_audit_payload
             (lambda p: p["pillar1_frobenius_canaday_euclid"].__setitem__("mozart_2n_nilpotence", []), "INVALID_SCHEMA_LIST"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["mozart_2n_nilpotence"][0].update({"case_id": "FORGED", "length": 2, "exponent_n": 1, "steps_to_zero": 1}), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["mozart_2n_nilpotence"][0].__setitem__("case_id", "RENAMED"), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["mozart_2n_nilpotence"][0].__setitem__("exponent_n", -1), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["mozart_2n_nilpotence"][0].__setitem__("exponent_n", 1 << 40), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar1_frobenius_canaday_euclid"]["mozart_2n_nilpotence"][0].__setitem__("steps_to_zero", 99), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar1_frobenius_canaday_euclid"]["mozart_2n_nilpotence"][0].__setitem__("outcome", "CYCLE"), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["canaday_splitting_perfect_n1_to_n6"][0].__setitem__("n", -1), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["canaday_splitting_perfect_n1_to_n6"][0].__setitem__("n", 1 << 40), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar1_frobenius_canaday_euclid"]["canaday_splitting_perfect_n1_to_n6"][0].__setitem__("degree", 99), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar1_frobenius_canaday_euclid"]["canaday_splitting_perfect_n1_to_n6"][0].__setitem__("sigma_x_eq_xp1_pow", False), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["euclid_euler_even_perfect_p2_to_p19"][0].__setitem__("p", 0), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["euclid_euler_even_perfect_p2_to_p19"][0].__setitem__("p", 1 << 40), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar1_frobenius_canaday_euclid"]["euclid_euler_even_perfect_p2_to_p19"][0].__setitem__("mersenne_Mp", 10**18 + 3), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar1_frobenius_canaday_euclid"]["euclid_euler_even_perfect_p2_to_p19"][0].__setitem__("even_perfect_N", 99), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar1_frobenius_canaday_euclid"]["euclid_euler_even_perfect_p2_to_p19"][0].__setitem__("sigma_2pm1_eq_Mp", False), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar1_frobenius_canaday_euclid"]["composite_exponent_m4_contrast"].__setitem__("z_sigma_N", 240), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["cyclotomic_mozart_obstructions"][0].__setitem__("case_id", "FORGED"), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["cyclotomic_mozart_obstructions"][0].__setitem__("verified", False), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["cyclotomic_mozart_obstructions"][0].__setitem__("L", 999), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["f2_odd_perfect_square_theorem"].__setitem__("odd_irreducibles_deg2_to_6_count", True), "INVALID_INT_TYPE"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["f2_odd_perfect_square_theorem"].__setitem__("odd_prime_power_cases_checked", 62), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["euler_primes_1_mod_4"][1].update({"q": 5, "phi2_q": 6, "v2_sigma_q1": 1, "v2_sigma_q5": 1}), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["euler_primes_1_mod_4"][0].update({"q": 10**18 + 9, "phi2_q": 10**18 + 10, "v2_sigma_q1": 1, "v2_sigma_q5": 1}), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["euler_primes_1_mod_4"][0].update({"q": 9, "phi2_q": 10, "v2_sigma_q1": 1, "v2_sigma_q5": 1}), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["euler_primes_1_mod_4"][0].__setitem__("q", 0), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["euler_primes_1_mod_4"][0].__setitem__("phi2_q", 99), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["euler_primes_1_mod_4"][0].__setitem__("v2_sigma_q1", 2), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["mod3_control_primes"][1].update({"q": 3, "v2_sigma_q1": 2}), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["mod3_control_primes"][0].update({"q": 10**18 + 3, "v2_sigma_q1": 2}), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["mod3_control_primes"][0].update({"q": 15, "v2_sigma_q1": 4}), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["mod3_control_primes"][0].__setitem__("q", 0), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["mod3_control_primes"][0].__setitem__("v2_sigma_q1", 1), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"].__setitem__("integer_opn_conjecture_remains_open", False), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][0].__setitem__("name", "WRONG"), "INVALID_SCHEMA_KEYS"),
+            (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][0]["energies_E1_to_E5"].__setitem__(3, 1), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][0]["energies_E1_to_E5"].__setitem__(4, -5), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][0].update({"length": 99, "energies_E1_to_E5": [100, 1, 0, 0, 0], "ratios_R2_to_R5_q": ["1/100", "0", "0", "0"], "ms_ratios_R2_to_R5_q": ["49/4850", "0", "0", "0"], "ratios_R2_to_R5_dec6": ["0.010000", "0.000000", "0.000000", "0.000000"], "ms_ratios_R2_to_R5_dec6": ["0.010103", "0.000000", "0.000000", "0.000000"]}), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][0]["ratios_R2_to_R5_q"].__setitem__(2, "1"), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][0]["ms_ratios_R2_to_R5_q"].__setitem__(2, "1"), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][0]["ratios_R2_to_R5_dec6"].__setitem__(0, "9.999999"), "SECONDARY_AUDIT_FAILED"),
@@ -381,15 +411,19 @@ class TestParsersDeepSecondaryAuditAndTamperKills(unittest.TestCase):
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][3]["energies_E1_to_E5"].__setitem__(0, -1), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][3].__setitem__("length", 2), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][3]["energies_E1_to_E5"].__setitem__(1, 1), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][3]["ratios_R2_to_R5_q"].__setitem__(0, "1"), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["spectral_prism_comparison"][3]["ms_ratios_R2_to_R5_q"].__setitem__(0, "1"), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["euler_pentagonal_annihilator"].__setitem__("zero_residual_count", 99), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["euler_pentagonal_annihilator"].__setitem__("delta3_pent_plus_zero", False), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["ramanujan_e2_e4_convolution"]["perfect_number_witnesses"][0].__setitem__("lhs_12_conv", 841), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar3_nyquist_pentagonal_ramanujan"]["ramanujan_e2_e4_convolution"]["perfect_number_witnesses"][0].__setitem__("sigma_3", 1), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar4_anti_numerology_control"]["transposition_invariance_control"]["cases"][0].__setitem__("stage_a_c_pitch_class_count", 999999), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar4_anti_numerology_control"]["transposition_invariance_control"]["cases"][0].__setitem__("stage_a_c_pitch_class_count", -1), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar4_anti_numerology_control"]["transposition_invariance_control"]["cases"][0].__setitem__("stage_b_energies_identical", False), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar4_anti_numerology_control"]["transposition_invariance_control"]["cases"][1].__setitem__("stage_a_histogram_preserved", True), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar4_anti_numerology_control"]["radix_invariance_control"]["cases"][0].__setitem__("stage_b_sigma_eq_2N_all_3", False), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar4_anti_numerology_control"]["radix_invariance_control"]["cases"][0].__setitem__("ends_in_6_or_8_in_this_base", True), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar4_anti_numerology_control"]["golden_ratio_bar_count_refutation"]["cases"][0].update({"sonata": "FORGED", "a": 1, "b": 1, "exact_golden_defect_Z": -1, "a_over_b_q": "1"}), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar4_anti_numerology_control"]["golden_ratio_bar_count_refutation"]["cases"][0].__setitem__("b", 0), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar4_anti_numerology_control"]["golden_ratio_bar_count_refutation"]["cases"][0].__setitem__("exact_golden_defect_Z", 0), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar4_anti_numerology_control"]["golden_ratio_bar_count_refutation"]["cases"][0].__setitem__("nonzero_defect", False), "SECONDARY_AUDIT_FAILED"),
@@ -401,6 +435,9 @@ class TestParsersDeepSecondaryAuditAndTamperKills(unittest.TestCase):
             with self.assertRaises(orc.MozartPerfectBridgeError) as cm_t:
                 aud.verify_certificate_dict(forged, full_replay=False)
             self.assertEqual(cm_t.exception.code, exp_code)
+            with self.assertRaises(orc.MozartPerfectBridgeError) as cm_s:
+                aud.secondary_audit_payload(forged["payload"])
+            self.assertEqual(cm_s.exception.code, exp_code)
 
 
 class TestZoneBIOConcurrencyAndCLI(unittest.TestCase):
@@ -725,6 +762,25 @@ class TestZoneBIOConcurrencyAndCLI(unittest.TestCase):
             with redirect_stdout(out_c2):
                 self.assertEqual(aud.main([f"--check={p2}", "--json"]), 0)
             self.assertTrue(json.loads(out_c2.getvalue())["valid"])
+
+            # Live CLI --check on shift-DoS & prime-DoS re-signed canonical certs returns rc=2 (0 raw crashes/timeouts)
+            base_cert = aud.build_standalone_certificate()
+            for idx, dos_mut in enumerate(
+                (
+                    lambda p: p["pillar1_frobenius_canaday_euclid"]["mozart_2n_nilpotence"][0].__setitem__("exponent_n", -1),
+                    lambda p: p["pillar1_frobenius_canaday_euclid"]["canaday_splitting_perfect_n1_to_n6"][0].__setitem__("n", 1 << 40),
+                    lambda p: p["pillar1_frobenius_canaday_euclid"]["euclid_euler_even_perfect_p2_to_p19"][0].__setitem__("p", 0),
+                    lambda p: p["pillar1_frobenius_canaday_euclid"]["euclid_euler_even_perfect_p2_to_p19"][0].__setitem__("mersenne_Mp", 10**18 + 3),
+                    lambda p: p["pillar2_cyclotomic_opn_obstruction"]["z_carry_propagation_obstruction"]["euler_primes_1_mod_4"][0].__setitem__("q", 10**18 + 9),
+                )
+            ):
+                dp = root / f"dos_{idx}.json"
+                dp.write_bytes(aud.canonical_json_bytes(_resign(base_cert, dos_mut)) + b"\n")
+                eb_dos = io.StringIO()
+                with redirect_stderr(eb_dos):
+                    rc_dos = aud.main(["--check", str(dp), "--json"])
+                self.assertEqual(rc_dos, 2)
+                self.assertEqual(json.loads(eb_dos.getvalue())["error_code"], "SECONDARY_AUDIT_FAILED")
 
             for bad_argv, code in (
                 ("bad", "INVALID_ARGV"),

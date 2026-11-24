@@ -3,7 +3,7 @@
 **Track ID:** `TRACK-S22C-F2X-PERFECT-POLY`  
 **Portal:** Portal 14, Leg 3 (completing the Perfect-Number Trilogy alongside `Track S22a` modular $E_2/E_4$ and `Track S22b` odd perfect cyclotomic/spoofs)  
 **Oracle Class:** `exact` (100% pure Python 3 stdlib exact integer bit-packed $\mathbb{F}_2[x]$ arithmetic and `fractions.Fraction`; zero IEEE-754 floats, zero `float()` calls, zero bare `assert` statements, zero `.isdigit()` calls, zero mathematical RNG, zero third-party dependencies)  
-**Honest Law-4 Novelty:** `N1` (clean-room unified pure-$\mathbb{Z}/\mathbb{Q}$ machine-verified oracle, exhaustive degree censuses, characteristic-2 algebraic obstruction suite, and R2-grade Zone-B hardened certificate pipeline; all classical theorems by Canaday 1941, Beard–O'Connell–West 1977, and Gallardo–Rahavandrainy 2007–2025 strictly quarantined as `N0`)  
+**Honest Law-4 Novelty:** `N1` (clean-room unified pure-$\mathbb{Z}/\mathbb{Q}$ machine-verified oracle, exhaustive degree censuses, characteristic-2 algebraic obstruction suite, and Zone-B hardened certificate pipeline; all classical theorems by Canaday 1941, Beard–O'Connell–West 1977, and Gallardo–Rahavandrainy 2007–2025 strictly quarantined as `N0`)  
 **Certificate SHA-256 (`0o600`, `5,622` B):** `5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc`  
 **Payload SHA-256:** `d57c9f578e6da612ecaae670d7dd25936d185defc49d18aec4601080fd7307d0`  
 **Envelope `certificate_sha256`:** `8e7b6dc8240a176ef381d5307b04abdb179004a8bd36c59d24dcc6795b5b2813`
@@ -14,7 +14,7 @@
 
 Over the polynomial ring $\mathbb{F}_2[x]$, Canaday (1941) defined a nonzero polynomial $A \in \mathbb{F}_2[x]$ to be **perfect** when the sum of all its monic divisors equals itself:
 $$\sigma(A) = \sum_{D \mid A} D = A \quad \Longleftrightarrow \quad \sum_{\substack{D \mid A \\ D \neq A}} D = 0 \pmod{2}.$$
-(Under this nonzero definition, the trivial constant polynomial $A = 1$ is vacuously odd and satisfies $\sigma(1) = 1$; throughout this report, the odd perfect polynomial frontier concerns **nonconstant** odd perfect polynomials, i.e., $\deg(A) \ge 1$, equivalently $\deg(A) \ge 2$ since no degree-$1$ polynomial in $\mathbb{F}_2[x]$ is coprime to $x(x+1)$.) Because $2 \equiv 0$ in characteristic $2$, the integer condition $\sigma(N) = 2N$ (proper divisor sum $= N$) translates directly to $\sigma(A) = A$ (proper divisor sum $= 0$, since $A \oplus A = 0$). Using exact carry-less bit-packed integer representations ($A = \sum_k c_k x^k \leftrightarrow \sum_k c_k 2^k \in \mathbb{Z}_{\ge 0}$) and a zero-division smallest-irreducible-factor (`spf`) / cofactor (`cof`) sieve, `f2x_perfect_poly_oracle.py` and `f2x_perfect_poly_audit.py` establish four exact mathematical pillars (`P1..P4`) under an R2-hardened Zone-B verification boundary (`P5`):
+(Under this nonzero definition, the trivial constant polynomial $A = 1$ is vacuously odd and satisfies $\sigma(1) = 1$; throughout this report, the odd perfect polynomial frontier concerns **nonconstant** odd perfect polynomials, i.e., $\deg(A) \ge 1$, equivalently $\deg(A) \ge 2$ since no degree-$1$ polynomial in $\mathbb{F}_2[x]$ is coprime to $x(x+1)$.) Because $2 \equiv 0$ in characteristic $2$, the integer condition $\sigma(N) = 2N$ (proper divisor sum $= N$) translates directly to $\sigma(A) = A$ (proper divisor sum $= 0$, since $A \oplus A = 0$). Using exact carry-less bit-packed integer representations ($A = \sum_k c_k x^k \leftrightarrow \sum_k c_k 2^k \in \mathbb{Z}_{\ge 0}$) and a zero-division smallest-irreducible-factor (`spf`) / cofactor (`cof`) sieve, `f2x_perfect_poly_oracle.py` and `f2x_perfect_poly_audit.py` establish four exact mathematical pillars (`P1..P4`) under a Zone-B hardened verification boundary (`P5`):
 
 1. **P1 — Bit-Packed $\mathbb{F}_2[x]$ Ring, Rabin Irreducibility & $\sigma$ Laws:** Exact Necklace/Möbius irreducible counts for $\deg 1..12$ (`[2, 1, 2, 3, 6, 9, 18, 30, 56, 99, 186, 335]`), `510/510` independent Rabin vs sieve agreement through $\deg \le 8$, `6/6` coprime multiplicativity + direct divisor-enumeration + Frobenius squaring + $x \mapsto x+1$ involution checks, `36/36` geometric sum identities $(P+1)\sigma(P^e) = P^{e+1}+1$, and explicit Canaday anchor $A = x(x+1) = 6$.
 2. **P2 — Complete Splitting Characterization ($x^a(x+1)^b$):** Exhaustive enumeration of all `288` non-constant pairs $(a, b) \in [0..16]^2 \setminus \{(0,0)\}$ proves that $x^a(x+1)^b$ is perfect if and only if $a = b = 2^n - 1$ (`[[1,1], [3,3], [7,7], [15,15]]`), backed by exact Mersenne-power duality $\sigma(x^{2^n-1}) = (x+1)^{2^n-1}$ and $\sigma((x+1)^{2^n-1}) = x^{2^n-1}$ verified through $n = 6$ ($\deg = 126$) plus `5` negative controls.
@@ -90,7 +90,7 @@ A polynomial $A \in \mathbb{F}_2[x]$ is **odd** when $\gcd(A, x(x+1)) = 1$, i.e.
 
 ---
 
-## 3. Pillar 5: R2-Hardened Zone-B Verification & Honest Boundaries
+## 3. Pillar 5: Zone-B Hardened Verification & Honest Boundaries
 
 ### 3.1 Hardening Controls Implemented
 
@@ -101,7 +101,7 @@ A polynomial $A \in \mathbb{F}_2[x]$ is **odd** when $\gcd(A, x(x+1)) = 1$, i.e.
   - Atomic relative-path `dir_fd` walk over `PWD` (`_check_pwd_no_symlinks`) + per-component `os.open(..., O_RDONLY | O_DIRECTORY | O_NOFOLLOW)`.
   - Streaming `65,536`-byte `read_regular_bytes_capped` (`O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, `fstat` `S_ISREG`, strict cap `<= 64 MiB`, closing `/proc/kallsyms` `st_size==0` traps).
   - Atomic `write_regular_bytes_safe`: `type(payload) is bytes` before touching filesystem $\to$ target `lstat` (`SYMLINK_FORBIDDEN`, `NOT_A_REGULAR_FILE`, `HARDLINK_FORBIDDEN` on `st_nlink > 1`) $\to$ `threading.Lock()` + `secrets.token_hex(8)` + `EEXIST` retry loop with `O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK` (`0o600`) $\to$ `os.fsync(tmp_fd)` $\to$ pre-replace `os.fstat(tmp_fd).st_nlink == 1` $\to$ `os.replace(..., src_dir_fd=dfd, dst_dir_fd=dfd)` $\to$ `os.fsync(dfd)`.
-- **Strict JSON / CLI / Field-Complete Secondary Audit:** UTF-8 BOM/CRLF/NUL/surrogate/duplicate-key/float/non-finite/depth-64/byte-cap (`MAX_JSON_BYTES = 1 MiB`) enforcement in `parse_strict_json_text`; `_validate_json_tree` inside `canonical_json_bytes`, `verify_certificate_dict`, and directly inside `secondary_audit_payload`; strict 64-char lowercase ASCII hex check before `hmac.compare_digest`; strict exact-`str` argv validation rejecting empty, space-syntax (`--write --json`), and equals-syntax (`--write=--json`, `--check=--json`) flag-like arguments (`rc=2`, `0` files created); strict-keyset `secondary_audit_payload` enforcing exact nested key-sets on every object (`payload`, `p1..p4`, `canaday_anchor_x_xp1`, `duality_witnesses_n_1_to_6[*]`, `negative_controls[*]`, `census_deg_1_to_14[*]`, `canaday_11_sporadic[*]`), exact canonical `prior_art_quarantine_n0`, exact negative-control `(a, b)` non-perfection, and exact factorization / $\sigma(A) = A$ / `is_splitting` / `omega` / `factorization` invariants under BOTH `full_replay=True` and `full_replay=False`.
+- **Strict JSON / CLI / Division-Free Field-Complete Secondary Audit:** UTF-8 BOM/CRLF/NUL/surrogate/duplicate-key/float/non-finite/depth-64/byte-cap (`MAX_JSON_BYTES = 1 MiB`) enforcement in `parse_strict_json_text`; `_validate_json_tree` inside `canonical_json_bytes`, `verify_certificate_dict`, and directly inside `secondary_audit_payload`; strict 64-char lowercase ASCII hex check before `hmac.compare_digest`; strict exact-`str` argv validation rejecting empty, space-syntax (`--write --json`), and equals-syntax (`--write=--json`, `--check=--json`) flag-like arguments (`rc=2`, `0` files created); strict-keyset `secondary_audit_payload` enforcing exact nested key-sets on every object (`payload`, `p1..p4`, `canaday_anchor_x_xp1`, `duality_witnesses_n_1_to_6[*]`, `negative_controls[*]`, `census_deg_1_to_14[*]`, `canaday_11_sporadic[*]`), division-free cross-multiplication (`dens_q * p3["total_monic_polys_deg_1_to_14"] == p3["perfect_count_deg_1_to_14"]`, eliminating any `ZeroDivisionError` when `total_monic_polys_deg_1_to_14 = 0`), exact canonical `prior_art_quarantine_n0`, exact negative-control `(a, b)` non-perfection, and exact factorization / $\sigma(A) = A$ / `is_splitting` / `omega` / `factorization` invariants under BOTH `full_replay=True` and `full_replay=False`.
 
 ### 3.2 Honest Same-UID POSIX Atomicity Boundary & `--check` Scope
 
@@ -117,18 +117,19 @@ A polynomial $A \in \mathbb{F}_2[x]$ is **odd** when $\gcd(A, x(x+1)) = 1$, i.e.
 | **`N0` (Prior Art)** | E. F. Canaday (1941), *The sum of the divisors of a polynomial*, Duke Math. J. 8(4), 721–737 — definition of perfect polynomials over $\mathbb{F}_2[x]$ and the `11` sporadic even perfect polynomials. |
 | **`N0` (Prior Art)** | J. T. B. Beard Jr., J. R. O'Connell Jr., K. I. West (1977), *Perfect polynomials over $GF(q)$*, Atti Accad. Naz. Lincei — complete characterization of splitting perfect polynomials. |
 | **`N0` (Prior Art)** | L. H. Gallardo & O. Rahavandrainy (2007–2025) — square necessity, number-of-irreducible-factors obstructions, and non-existence bounds for nonconstant odd perfect polynomials over $\mathbb{F}_2[x]$. |
-| **`N1` (This Track)** | Clean-room unified pure-$\mathbb{Z}/\mathbb{Q}$ zero-float bit-packed $\mathbb{F}_2[x]$ oracle, exhaustive $\deg 1..14$ all-polynomial & $\deg 2..16$ direct / $\deg 2..24$ square-lifted nonconstant odd censuses, machine-checked characteristic-2 derivative obstruction certificates, and R2-hardened Zone-B verification suite. |
+| **`N1` (This Track)** | Clean-room unified pure-$\mathbb{Z}/\mathbb{Q}$ zero-float bit-packed $\mathbb{F}_2[x]$ oracle, exhaustive $\deg 1..14$ all-polynomial & $\deg 2..16$ direct / $\deg 2..24$ square-lifted nonconstant odd censuses, machine-checked characteristic-2 derivative obstruction certificates, and Zone-B hardened verification suite. |
 
 ---
 
 ## 5. Post-Final-Edit Verification Receipts & Frozen Manifest
 
-All checks executed strictly sequentially (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1`) after the final R2 code edit:
+All checks executed strictly sequentially (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1`) after the final code edit:
 
-- **5-Mode Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B` without `-I`):**
-  - `--standalone --json`: bit-identical `5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc` across all `5/5` modes (matching disk `0o600` certificate, 100% unchanged R1$\to$R2).
+- **3-Mode Isolated Parity + Extended Modes (`-I -B`, `-I -O -B`, `-I -B -W error`, plus `-I -O -B -W error` & `PYTHONHASHSEED=42 -B` without `-I`):**
+  - `--standalone --json`: bit-identical `5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc` across all `5/5` modes (matching disk `0o600` certificate byte-for-byte).
   - `--check f2x_perfect_poly_certificate.json`: bit-identical `cdf885a23dfc9f92b5f5dd738cbcaa52a4cfa0e19d214ccad828bc96ca70e0d7` across all `5/5` modes.
-  - `test_f2x_perfect_poly_r5.py`: **`4/4 OK`** across all `5/5` modes (including `29` re-signed semantic + strict nested-keyset tamper kills under `full_replay=False`, `16T` distinct + `16T` same-target + `80T` barrier burst + `520`-iter `renameat2(RENAME_EXCHANGE)` + `420`-iter hardlink race: `0` leaks, `0` clobbers, `0` `.tmp` leftovers).
+  - `test_f2x_perfect_poly_r5.py`: **`4/4 OK`** across all `5/5` modes (including `33` re-signed semantic, zero-denominator, & strict nested-keyset tamper kills across both `full_replay=False` and `secondary_audit_payload`, `16T` distinct + `16T` same-target + `80T` barrier burst + `520`-iter `renameat2(RENAME_EXCHANGE)` + `420`-iter hardlink race: `0` leaks, `0` clobbers, `0` `.tmp` leftovers).
+- **Exhaustive Zero-Denominator & Leaf Tamper Sweep:** **`657`** mutations across all **`223`** payload leaves (incl. `0`, `"0"`, `"1/0"`) on both `verify_certificate_dict(full_replay=False)` & `secondary_audit_payload` (**`1,314/1,314`**: `bypasses=0, raw_excs=0`, `0` `ZeroDivisionError`).
 - **Live `aletheia v2.0.0 mutate --max-mutants 0 --work-root . --add-cwd --guards require_ok`:**
   - `f2x_perfect_poly_oracle.py`: **`31/31` (`100.0%`, `survived=0`, `truncated=False`)**.
   - `f2x_perfect_poly_audit.py`: **`89/89` (`100.0%`, `survived=0`, `truncated=False`)**.
@@ -137,20 +138,20 @@ All checks executed strictly sequentially (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREA
   - `f2x_perfect_poly_oracle.py`: `OP_SWAP=2/2`, `SUBCOND_DEL=4/4` = **`6/6` (`100.0%`, `surv=[]`)**.
   - `f2x_perfect_poly_audit.py`: `OP_SWAP=10/10`, `SUBCOND_DEL=20/20` = **`30/30` (`100.0%`, `surv=[]`)**.
   - **Combined:** **`36/36` (`100.0%`, `surv=[]`)**.
-- **Live `Track S19c` Zone-B Fuzzer (All `4` Surfaces):**
+- **Live 4-Surface Zone-B Fuzzer:**
   - `CLI`: **`23/23`** (`bypasses=0, crashes=0, PASS`).
   - `verify_certificate_dict(..., full_replay=True)`: **`18/18`** (`bypasses=0, crashes=0, PASS`).
   - `verify_certificate_dict(..., full_replay=False)`: **`18/18`** (`bypasses=0, crashes=0, PASS`).
   - `secondary_audit_payload(...)`: **`18/18`** (`bypasses=0, crashes=0, PASS`).
   - **Combined:** **`77/77` (`100.0%`)**.
-- **AST & Hygiene Audit:** `0` bare `assert`s, `0` AST float literals, `0` `float()` calls, `0` `.isdigit()`, `0` mathematical RNG, real `os.fsync` at `f2x_perfect_poly_audit.py` lines `356, 366`, `0` absolute home-directory path leaks, `0` private-org leaks, `0` `.pyc`/`__pycache__`; `aletheia v2.0.0 audit-check . --strict-ancestors --safety-scan --scripts f2x_perfect_poly_audit.py test_f2x_perfect_poly_r5.py` **`PASS`** (`5` files, `2/2` R4, `0` findings).
+- **AST & Hygiene Audit:** `0` bare `assert`s, `0` AST float literals, `0` `float()` calls, `0` `.isdigit()`, `0` mathematical RNG, real `os.fsync` at `f2x_perfect_poly_audit.py` lines `356, 366`, `0` absolute home-directory path leaks, `0` private-org leaks, `0` `.pyc`/`__pycache__`; `aletheia v2.0.0 audit-check . --strict-ancestors --safety-scan --scripts f2x_perfect_poly_audit.py test_f2x_perfect_poly_r5.py` **`PASS`** (`5` files, `2/2` scripts clean across all 3 isolated modes, `0` findings).
 
 ### Frozen Code & Certificate Manifest
 
 | File | Lines | Bytes | Mode | SHA-256 |
 | --- | ---: | ---: | :---: | --- |
 | `f2x_perfect_poly_oracle.py` | 920 | 32,721 | `0644` | `1d4df80841fe8cd365ab084e6e633b78781788e975ef4932d04437fc2ffb6ff6` |
-| `f2x_perfect_poly_audit.py` | 894 | 39,249 | `0644` | `84d7721f607fa9143bbdbbae5973966b8fabb03f22a204000db37343135df327` |
-| `test_f2x_perfect_poly_r5.py` | 923 | 55,121 | `0644` | `f1a77f521b3cb2896a7ed23ee59827cf44bd2bdd2bf5af319fd69deff9ad761a` |
+| `f2x_perfect_poly_audit.py` | 894 | 39,240 | `0644` | `8cd479e78511cd03aee606c318c8082c54ccb959ac0afc1e9941ce9e296de27e` |
+| `test_f2x_perfect_poly_r5.py` | 945 | 56,425 | `0644` | `45d24c251ce9edaf2e49bf9cb1ab74b2b4bc6acfa83b755e880d62a7f9a7b32d` |
 | `f2x_perfect_poly_certificate.json` | 1 | 5,622 | `0600` | `5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc` |
 | `F2X_PERFECT_POLY_REPORT.md` | — | — | `0644` | *(this report; verified via `aletheia v2.0.0 audit-check --strict-ancestors --safety-scan`)* |

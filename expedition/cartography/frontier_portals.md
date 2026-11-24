@@ -906,3 +906,19 @@ are **identically invariant** under BOTH unknown nuisance parameters $(r, c)$. I
 - **Two Sharp Exact-Operator Seams for `Foundation-0/aletheia` & `Track S38`:**
   1. **Classical-Control & Boundary Costing Seam:** DeepMind explicitly lists *"explicit models for costing classical computation and control flow"* as the **next planned milestone** — directly matching `Track S38`'s `!T`/`const`/`qfree`/`lifted`/`mfree` boundary-typing + Landauer uncomputation calculus!
   2. **Verification Scalability & Comparator Soundness Seam:** `lake comparator` currently requires **`230–233 GB RAM + swap`** (`35 min` to `2 h 27 min`) for `P450`/`Photochemistry`/`StoppingPower` (`554k` Lean lines!) — highlighting the exact value of modular algebraic certificate compression, `Foundation-0/aletheia`'s Lean 4 soundness gates (`T-10..T-12`), and zero-float witness verification (`Track S21f`/`S41`)!
+
+---
+
+## Portal 52 — Extended Hamming Construction-A Lattices ($A_{16}$ / $A_{32}$), Negative Data-Free Column-Proxy Check, & Inkling-2-Mini Looped-MoE Ball Quantization (`Moissanite-Labs/siliquant#77` & `#72`)
+*(Added 2026-11-24T01:53Z — Live collaborator survey `#77` [`bayan/charming-gates-jlas14 @ a486828`] & Inkling-2-Mini preregistration issue `#72`; directly cites our `#42` `Block-H2`, `#67` brief audit, and `#58/#63/#69` Gemma `token_embd` catches!)*
+
+1. **Extended Hamming Construction-A Lattices $A_8 \to A_{16} \to A_{32}$:**
+   - $E_8$ turned by $H_8$ = Construction-A lattice $A_8 = (C_8 + 2\mathbb{Z}^8)/\sqrt{2}$ from the `[8,4,4]` extended Hamming code (`16` codewords).
+   - Extending to `[16,11,4]` ($A_{16}$, `2,048` codewords) and `[32,26,4]` ($A_{32}$, `67,108,864` codewords) yields $+0.12\text{ dB}$ cell gain over $E_8$ and keeps `97%` vs `89%` small Laplace weights at zero!
+   - **Exact Pure-$\mathbb{Z}/\mathbb{Q}$ Seam (`Track S47` Candidate):** Exact Construction-A minimum norm (`min_d = 4 -> norm^2 = 2`), exact kissing numbers (`A_8: 240`, `A_16: 4,320` Barnes–Wall $\Lambda_{16}$ vs `A_16`, `A_32` minimum-weight enumerator), exact single-bit syndrome table decoding ($16$/$32$-entry LUT vs brute force), AND exact `INT8`/`INT16` accumulator & zero-unpack parity check extending `siliquant#65` (`Track S32`) & `siliquant#74` (`Track S21f`)!
+2. **Honest Empirical Falsification of Data-Free Weight-Only Proxies (`#77` `notes/colproxy.out`):**
+   - Measured live on real models: neither `1/(column RMS)^2` (SINQ) nor RMSNorm gain predicts the importance matrix (wrong sign on Qwen2.5 `q/k/gate`)!
+   - **Direct Law-4 Tightening for `Track S42`/`S45` & `siliquant#72`:** Heterogeneous Fisher/importance water-filling (`16.4375×` theoretical gain on heavy-tailed spectra) requires **calibration-measured activation/importance-matrix statistics**, NEVER data-free weight-only proxies! Linked `#78` on `siliquant#72` (`#issuecomment-7119548099`) explicitly flagging this constraint.
+3. **Live `Q4_K_M` Activation-Rounding Fair Comparison (`#77`) & `Foundation-0/aletheia#13` Remaining Holes:**
+   - `Q4_K_M` decoded to 16-bit (eliminating `llama.cpp`'s 8-bit activation rounding) drops Llama-3.2 KL from `0.043179` to `0.041195` (`-4.6%`, narrowing `E8_Had`'s lead from `~8.5` to `~6` SE).
+   - Remaining unclaimed `Foundation-0/aletheia#13` code holes mapped cleanly for next builder slots: (A) `calculus.py` recursion depth + `str.isdigit()` + `diagnose.py` `int()` bool/text coercion; (B) `ratchet.py` missing-metric record verification + `mde.py` `SYM-2P` checksum-only verify; (C) `mutator.py` missing refusal shapes (`else`-raise, `try`-raise, assign-then-return dict, aliased guards, `getattr` dispatch, pre-guard log wrapper); (D) verbatim Apache-2.0 `LICENSE` if still paraphrased on `main`.

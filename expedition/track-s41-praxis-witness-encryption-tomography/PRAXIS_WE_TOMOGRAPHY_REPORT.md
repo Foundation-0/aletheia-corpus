@@ -83,7 +83,7 @@ Instantiates `Example 2.1` True BQS ($w_1 w_3 = 1$, $w_2(w_1 + w_3) = 0$, $w_j^2
 ## 3. Honest Security & Verification Boundaries
 
 1. **Small-Field Execution vs. Full BN254 Audit:** Pillars 1 & 4 execute full chunked `Fig. 9–10` `Enc`/`Dec` over $\mathbb{F}_{257}$ (`n=4`) in exponent space; Pillar 3 audits every `Table 4`, `Proposition 5.7`, `Lemma B.2`, and `Appendix C` equation exactly over $\mathbb{Z}/\mathbb{Q}$ without materializing the `7.88 GiB` BN254 group ciphertext.
-2. **`secondary_audit_payload` vs. `full_replay=True`:** `verify_certificate_dict(..., full_replay=False)` runs `validate_certificate_payload(..., full_replay=False)` plus the field-complete strict-keyset `secondary_audit_payload`, which re-verifies every structural keyset, exact rational equation, and algebraic bound (catching all `40` tested re-signed payload tampers). Because `secondary_audit_payload` imports exact parsing/evaluation primitives from `praxis_we_tomography_oracle.py`, it is an intra-package algebraic cross-check rather than a zero-shared-code independent verifier; `full_replay=True` performs full deterministic recomputation with constant-time SHA-256 comparison (`hmac.compare_digest`).
+2. **`secondary_audit_payload` vs. `full_replay=True`:** `verify_certificate_dict(..., full_replay=False)` runs `validate_certificate_payload(..., full_replay=False)` plus the field-complete strict-keyset `secondary_audit_payload`, which enforces top-level keys/metadata, strict non-short-circuit integer/string types, constant-time `hmac.compare_digest` ciphertext/commitment digest pins, exact `P1`/`P2`/`P3`/`P4` certified values, exact `Table 6` delta rows, and exact `N0` literature anchors (catching all `50` tested re-signed payload tampers under both `verify_certificate_dict(..., full_replay=False)` and standalone `secondary_audit_payload`). Because `secondary_audit_payload` imports exact parsing/evaluation primitives from `praxis_we_tomography_oracle.py`, it is an intra-package algebraic cross-check rather than a zero-shared-code independent verifier; `full_replay=True` performs full deterministic recomputation with constant-time SHA-256 comparison (`hmac.compare_digest`).
 3. **POSIX Same-UID Threat Boundary:** File I/O uses per-component atomic `dir_fd` traversal (`O_RDONLY|O_DIRECTORY|O_NOFOLLOW`), logical `PWD` symlink verification via `dir_fd`, `65,536`-byte streaming capped reads (`max_bytes <= 64 MiB`, `O_NONBLOCK` FIFO refusal), and durable `0o600` atomic writes (`threading.Lock()` + monotonic counter + `secrets.token_hex(8)` + `32`-retry `EEXIST` + `os.fsync(tmp_fd)` + pre-replace `fstat(tmp_fd).st_nlink == 1` + target `st_nlink <= 1` refusal + `os.replace(..., dir_fd)` + `os.fsync(dfd)`). Within a shared writable directory, an adversarial process running under the same UID (or with `CAP_DAC_OVERRIDE`/`ptrace`) remains outside the unprivileged POSIX isolation boundary.
 
 ---
@@ -94,9 +94,9 @@ Instantiates `Example 2.1` True BQS ($w_1 w_3 = 1$, $w_2(w_1 + w_3) = 0$, $w_j^2
 
 | File | Lines | Bytes | Mode | SHA-256 |
 |---|---:|---:|---|---|
-| `praxis_we_tomography_oracle.py` | 1898 | 78150 | `0o644` | `d54a1699962534500cd623ed8ed6a64689d8ac277d647f4a2972efd6ffde2fc2` |
-| `praxis_we_tomography_audit.py` | 800 | 35822 | `0o644` | `2456b2e02ce9ba21eb79675b628d8546cd916b34002ff9e42dd46bd5cbecedf1` |
-| `test_praxis_we_tomography_r5.py` | 996 | 57290 | `0o644` | `aae41d967053cc4d6163c18f8c7dedb260edbeaedfc6cb87bcfd7d63ec272e5c` |
+| `praxis_we_tomography_oracle.py` | 1901 | 78388 | `0o644` | `e0a0b3d657d1c7d83ab183cd5cb15013f8feaf963bbd7be29d0bf04760bf88a3` |
+| `praxis_we_tomography_audit.py` | 862 | 38965 | `0o644` | `7f691fda6fb174405b305927e527c5692566b493630810bf4b7f21f774fb7822` |
+| `test_praxis_we_tomography_r5.py` | 1053 | 61810 | `0o644` | `11983fed602076dd3ec913f5d98d66ef5e3c959af92562d7d385d56765d06a82` |
 | `praxis_we_tomography_certificate.json` | 1 | 6435 | `0o600` | `006e0eb496188cf7c603e70ecb388838ab1112ece30481717856dd0cc9f67902` |
 
 - **Certificate Digests:**
@@ -107,20 +107,20 @@ Instantiates `Example 2.1` True BQS ($w_1 w_3 = 1$, $w_2(w_1 + w_3) = 0$, $w_j^2
 
 ### 4.2 Post-Last-Edit Sequential Verification Receipts (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`)
 
-- **5-Mode Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B` without `-I`):**
-  - Zero-arg CLI: `OK aletheia.praxis_we_tomography.certificate.v1 ...` identical ×5.
-  - `--standalone --json`: SHA-256 `006e0eb496188cf7c603e70ecb388838ab1112ece30481717856dd0cc9f67902` (exact match to disk `0o600` certificate) ×5.
-  - `--check praxis_we_tomography_certificate.json --json`: `valid=true`, `secondary_audit_passed=true` ×5.
-  - `test_praxis_we_tomography_r5.py`: **`13/13 OK` ×5** (includes `40` re-signed tamper kills, `16T` distinct + `16T` same-target + `80T` barrier burst `0o600` writes, `>= 550` `renameat2(RENAME_EXCHANGE)` swaps, `>= 440` `os.link`/`os.unlink` hardlink races, FIFO non-blocking refusal, deleted-CWD refusal, `PWD` symlink refusal, `0` leaked temp files).
+- **3-Mode R4 Parity (`-I -B`, `-I -O -B`, `-I -B -W error`) plus `-I -O -B -W error` and `PYTHONHASHSEED=42 -B`:**
+  - Zero-arg CLI: `OK aletheia.praxis_we_tomography.certificate.v1 ...` identical across all 5 runs (`6328cdc0...`).
+  - `--standalone --json`: SHA-256 `006e0eb496188cf7c603e70ecb388838ab1112ece30481717856dd0cc9f67902` (exact match to disk `0o600` certificate) across all 5 runs.
+  - `--check praxis_we_tomography_certificate.json --json`: `valid=true`, `secondary_audit_passed=true` (`0f9d2e80...`) across all 5 runs.
+  - `test_praxis_we_tomography_r5.py`: **`13/13 OK` ×5** (includes `50` re-signed tamper kills verified under both `verify_certificate_dict(..., full_replay=False)` and standalone `secondary_audit_payload`, `16T` distinct + `16T` same-target + `80T` barrier burst `0o600` writes, `>= 550` `renameat2(RENAME_EXCHANGE)` swaps, `>= 440` `os.link`/`os.unlink` hardlink races, FIFO non-blocking refusal, deleted-CWD refusal, `PWD` symlink refusal, `0` leaked temp files).
 - **Live `aletheia v2.0.0 mutate --max-mutants 0 --work-root . --add-cwd`:**
-  - `praxis_we_tomography_audit.py`: **`53/53` (`100.0%`, `survived=0`, `truncated=False`)**.
-  - `praxis_we_tomography_oracle.py`: **`104/104` (`100.0%`, `survived=0`, `truncated=False`)**.
-  - Combined: **`157/157` (`100.0%`)**.
+  - `praxis_we_tomography_audit.py`: **`57/57` (`100.0%`, `survived=0`, `truncated=False`)**.
+  - `praxis_we_tomography_oracle.py`: **`105/105` (`100.0%`, `survived=0`, `truncated=False`)**.
+  - Combined: **`162/162` (`100.0%`)**.
 - **Exhaustive `OP_SWAP + SUBCOND_DEL` AST `BoolOp`:**
-  - `praxis_we_tomography_audit.py`: **`18/18` (`100.0%`, `surv=[]`)**.
+  - `praxis_we_tomography_audit.py`: **`21/21` (`100.0%`, `surv=[]`)**.
   - `praxis_we_tomography_oracle.py`: **`116/116` (`100.0%`, `surv=[]`)**.
-  - Combined: **`134/134` (`100.0%`)**.
-- **Live 4-Surface `Track S19c` Zone-B Fuzzer:**
+  - Combined: **`137/137` (`100.0%`)**.
+- **Live 4-Surface Zone-B Adversarial Fuzzer:**
   - CLI (`fuzz_cli_checker`): **`23/23 PASS`** (`bypasses=0, crashes=0, baseline_ok=True`).
   - `verify_certificate_dict(..., full_replay=True)`: **`18/18 PASS`** (`bypasses=0, crashes=0, baseline_ok=True`).
   - `verify_certificate_dict(..., full_replay=False)`: **`18/18 PASS`** (`bypasses=0, crashes=0, baseline_ok=True`).
@@ -128,4 +128,4 @@ Instantiates `Example 2.1` True BQS ($w_1 w_3 = 1$, $w_2(w_1 + w_3) = 0$, $w_j^2
   - Combined: **`77/77 PASS` (`100.0%`)**.
 - **AST Hygiene & `aletheia v2.0.0 audit-check`:**
   - `0` AST float literals, `0` `float()` calls, `0` bare `assert`s, `0` `.isdigit()`/`.isnumeric()`/`.isdecimal()`, `0` `islink`/`is_symlink`, `0` CRLF, `0` host-path/private-repo leaks, `0` `.pyc`/`__pycache__` files, `FILE_COUNT = 5`.
-  - `aletheia v2.0.0 audit-check . --strict-ancestors --safety-scan --scripts praxis_we_tomography_audit.py test_praxis_we_tomography_r5.py`: **`PASS`** (`5` files, `2/2` R4, `0` findings).
+  - `aletheia v2.0.0 audit-check . --strict-ancestors --safety-scan --scripts praxis_we_tomography_audit.py test_praxis_we_tomography_r5.py`: **`PASS`** (`5` files, `2/2` script parity checks passed, `0` findings).
