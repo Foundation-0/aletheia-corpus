@@ -1,9 +1,9 @@
 diff --git a/aletheia/claim_witness.py b/aletheia/claim_witness.py
 new file mode 100644
-index 0000000..52a13e7
+index 0000000..88750fb
 --- /dev/null
 +++ b/aletheia/claim_witness.py
-@@ -0,0 +1,1418 @@
+@@ -0,0 +1,1433 @@
 +#!/usr/bin/env python3
 +"""
 +`aletheia.claim_witness`: Executable 3-Pillar Claim-to-Witness Binding Operator (`P_CTW`).
@@ -627,7 +627,7 @@ index 0000000..52a13e7
 +    reasons: list[str] = []
 +    if c_prov == "exact_operator" and w_prov != "exact_operator":
 +        reasons.append("SURROGATE_OVERCLAIMED_AS_EXACT")
-+    if c_prov == "exact_operator" and c_op != w_op:
++    if c_op != w_op:
 +        reasons.append("OPERATOR_IDENTITY_MISMATCH")
 +    if claims_grad and not witness_grad:
 +        reasons.append("UNVERIFIED_GRADIENT_COVERAGE")
@@ -1333,6 +1333,17 @@ index 0000000..52a13e7
 +def build_certificate() -> dict[str, Any]:
 +    """Deterministically build the exact Z/Q claim-to-witness self-test certificate."""
 +    payload = compute_blind_spot_tomography()
++    suite = payload["reference_escape_suite"]
++    if (
++        suite["negative_escapes_caught"] != suite["negative_escapes_total"]
++        or suite["false_positives"] != 0
++        or suite["positive_controls_passed"] != suite["positive_controls_total"]
++    ):
++        raise ClaimWitnessError(
++            "SELF_TEST_FAILED",
++            f"self-test failed: escapes={suite['negative_escapes_caught']}/{suite['negative_escapes_total']} "
++            f"false_positives={suite['false_positives']}",
++        )
 +    payload_sha = canonical_sha256(payload)
 +    body: dict[str, Any] = {
 +        "schema_version": SCHEMA_VERSION,
@@ -1391,7 +1402,11 @@ index 0000000..52a13e7
 +    args = parser.parse_args(argv)
 +
 +    if args.check is None:
-+        cert = build_certificate()
++        try:
++            cert = build_certificate()
++        except ClaimWitnessError as exc:
++            sys.stderr.write(f"FAIL {exc.code}: {exc.detail}\n")
++            return 1
 +        if args.json:
 +            sys.stdout.write(canonical_json_bytes(cert).decode("ascii") + "\n")
 +            return 0
@@ -1424,10 +1439,10 @@ index 0000000..52a13e7
 +    raise SystemExit(main())
 diff --git a/aletheia/magnetic_field_v21.py b/aletheia/magnetic_field_v21.py
 new file mode 100644
-index 0000000..78c1a3b
+index 0000000..c3120be
 --- /dev/null
 +++ b/aletheia/magnetic_field_v21.py
-@@ -0,0 +1,986 @@
+@@ -0,0 +1,1043 @@
 +#!/usr/bin/env python3
 +r"""
 +`aletheia.magnetic_field_v21`: Unified v2.1 Zone-B Strict Certificate I/O,
@@ -1987,8 +2002,10 @@ index 0000000..78c1a3b
 +    source_vein: str,
 +    active_veins: list[str] | tuple[str, ...],
 +    already_hardened_veins: list[str] | tuple[str, ...] = (),
++    *,
++    dispatched_veins: list[str] | tuple[str, ...] | None = None,
 +) -> dict[str, Any]:
-+    """Law-1b omni-directional solenoidal field-coupling dispatcher (divergence-free propagation)."""
++    """Law-1b omni-directional solenoidal field-coupling dispatcher and conservation verifier."""
 +    sig = require_str(defect_signature, "defect_signature", min_len=1, max_len=128)
 +    src = require_str(source_vein, "source_vein", min_len=1, max_len=64)
 +    act_seq = require_seq(active_veins, "active_veins", min_len=1)
@@ -2015,15 +2032,34 @@ index 0000000..78c1a3b
 +
 +    targets = sorted(active_set - hardened_set)
 +    hardened_sorted = sorted(hardened_set)
-+    coverage_after = ratio_q(len(hardened_sorted) + len(targets), len(active_set), "coverage_after")
++    if dispatched_veins is None:
++        actual_dispatched = targets
++        covered_set = active_set
++    else:
++        disp_seq = require_seq(dispatched_veins, "dispatched_veins", min_len=0)
++        disp_set: set[str] = set()
++        for v in disp_seq:
++            vn = require_str(v, "dispatched_vein", min_len=1, max_len=64)
++            if vn in disp_set:
++                raise MagneticFieldError("DUPLICATE_DISPATCHED_VEIN", f"duplicate dispatched vein {vn}")
++            if vn not in active_set:
++                raise MagneticFieldError("UNKNOWN_DISPATCHED_VEIN", f"dispatched vein {vn} not in active_veins")
++            disp_set.add(vn)
++        actual_dispatched = sorted(disp_set)
++        covered_set = hardened_set | disp_set
++
++    uncovered = sorted(active_set - covered_set)
++    coverage_after = ratio_q(len(covered_set), len(active_set), "coverage_after")
 +    return {
 +        "defect_signature": sig,
 +        "source_vein": src,
 +        "active_vein_count": len(active_set),
 +        "already_hardened_veins": hardened_sorted,
 +        "dispatch_target_veins": targets,
++        "dispatched_veins": actual_dispatched,
++        "uncovered_veins": uncovered,
 +        "dispatch_count": len(targets),
-+        "zero_sink_conserved": len(hardened_sorted) + len(targets) == len(active_set),
++        "zero_sink_conserved": len(uncovered) == 0,
 +        "post_coupling_coverage_q": fmt_q(coverage_after),
 +    }
 +
@@ -2206,20 +2242,44 @@ index 0000000..78c1a3b
 +    return sorted(found)
 +
 +
++_PRE_PUSH_REQUIRED_KEYS = frozenset({
++    "commit_message",
++    "repo_is_private",
++    "explicit_private_allowed",
++    "git_changed_files",
++    "graphql_files_listed",
++    "openblas_num_threads",
++    "pr_is_self_authored",
++    "review_action",
++    "staged_text",
++})
++_PRE_PUSH_ALLOWED_KEYS = _PRE_PUSH_REQUIRED_KEYS | frozenset({
++    "manifest_files",
++    "git_tracked_files",
++})
++
++
 +def evaluate_pre_push_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
-+    """Unified fail-closed pre-push & pre-review gate over a structured bundle dictionary."""
++    """Unified fail-closed pre-push & pre-review gate over a strict-key bundle dictionary."""
 +    m = require_mapping(bundle, "pre_push_bundle")
++    keys = set(m.keys())
++    unknown_keys = sorted(keys - _PRE_PUSH_ALLOWED_KEYS)
++    if unknown_keys:
++        raise MagneticFieldError("UNKNOWN_BUNDLE_KEYS", f"unexpected pre_push_bundle keys: {unknown_keys}")
++    missing_keys = sorted(_PRE_PUSH_REQUIRED_KEYS - keys)
++    if missing_keys:
++        raise MagneticFieldError("MISSING_BUNDLE_KEYS", f"missing required pre_push_bundle keys: {missing_keys}")
 +    violations: list[str] = []
 +
-+    if not check_dco_signoff(m.get("commit_message")):  # type: ignore[arg-type]
++    if not check_dco_signoff(m["commit_message"]):
 +        violations.append("MISSING_DCO_SIGNOFF")
-+    if not check_repo_visibility(m.get("repo_is_private"), m.get("explicit_private_allowed")):  # type: ignore[arg-type]
++    if not check_repo_visibility(m["repo_is_private"], m["explicit_private_allowed"]):
 +        violations.append("PRIVATE_REPO_BLOCKED")
-+    if not check_graphql_file_completeness(m.get("git_changed_files"), m.get("graphql_files_listed")):  # type: ignore[arg-type]
++    if not check_graphql_file_completeness(m["git_changed_files"], m["graphql_files_listed"]):
 +        violations.append("GRAPHQL_100_FILE_TRUNCATION")
-+    if not check_openblas_pin(m.get("openblas_num_threads")):  # type: ignore[arg-type]
++    if not check_openblas_pin(m["openblas_num_threads"]):
 +        violations.append("OPENBLAS_THREADS_UNPINNED")
-+    if not check_pr_review_action(m.get("pr_is_self_authored"), m.get("review_action")):  # type: ignore[arg-type]
++    if not check_pr_review_action(m["pr_is_self_authored"], m["review_action"]):
 +        violations.append("SELF_AUTHORED_REVIEW_422")
 +
 +    dropped = check_gitignore_receipt_integrity(
@@ -2229,7 +2289,7 @@ index 0000000..78c1a3b
 +    if len(dropped) > 0:
 +        violations.append("GITIGNORE_DROPPED_MANIFEST_FILES")
 +
-+    text_issues = check_text_hygiene(m.get("staged_text", ""))  # type: ignore[arg-type]
++    text_issues = check_text_hygiene(m["staged_text"])
 +    for issue in text_issues:
 +        violations.append(issue)
 +
@@ -2296,6 +2356,14 @@ index 0000000..78c1a3b
 +        "vein-alpha",
 +        ["vein-alpha", "vein-beta", "vein-gamma", "vein-delta", "vein-epsilon"],
 +        ["vein-alpha", "vein-beta"],
++        dispatched_veins=["vein-gamma", "vein-delta", "vein-epsilon"],
++    )
++    coupling_silo = compute_field_coupling_dispatch(
++        "DEF-12_non_ascii_hmac_and_int_bit_cap",
++        "vein-alpha",
++        ["vein-alpha", "vein-beta", "vein-gamma", "vein-delta", "vein-epsilon"],
++        ["vein-alpha", "vein-beta"],
++        dispatched_veins=["vein-gamma"],
 +    )
 +    historical_drag = evaluate_monitor_cadence(1122, 6, 32, 108)
 +    upgraded_cadence = evaluate_monitor_cadence(60, 6, 4, 108)
@@ -2338,6 +2406,8 @@ index 0000000..78c1a3b
 +        balanced["target"] == "verifier-a",
 +        coupling["dispatch_count"] == 3,
 +        coupling["zero_sink_conserved"],
++        not coupling_silo["zero_sink_conserved"],
++        coupling_silo["uncovered_veins"] == ["vein-delta", "vein-epsilon"],
 +        not historical_drag["efficient"],
 +        upgraded_cadence["efficient"],
 +        gate8_ok["passed"],
@@ -2359,6 +2429,7 @@ index 0000000..78c1a3b
 +            "starvation_reroute": starve_reroute,
 +            "balanced_route": balanced,
 +            "omni_vein_coupling": coupling,
++            "omni_vein_silo_detected": coupling_silo,
 +            "historical_drag": historical_drag,
 +            "upgraded_cadence": upgraded_cadence,
 +        },
@@ -2400,13 +2471,14 @@ index 0000000..78c1a3b
 +        res = run_self_test()
 +        if args.json:
 +            sys.stdout.write(canonical_json_bytes(res).decode("ascii") + "\n")
-+            return 0
-+        print(
-+            f"OK magnetic_field_v21 all_passed={res['all_passed']} "
-+            f"io_blocked={res['strict_io']['vectors_blocked']}/{res['strict_io']['vectors_total']} "
-+            f"sha256={res['sha256']}"
-+        )
-+        return 0
++        else:
++            status = "OK" if res["all_passed"] else "FAIL"
++            print(
++                f"{status} magnetic_field_v21 all_passed={res['all_passed']} "
++                f"io_blocked={res['strict_io']['vectors_blocked']}/{res['strict_io']['vectors_total']} "
++                f"sha256={res['sha256']}"
++            )
++        return 0 if res["all_passed"] else 2
 +    except (MagneticFieldError, OSError) as exc:
 +        print(f"REJECT {exc}", file=sys.stderr)
 +        return 2
@@ -2416,10 +2488,10 @@ index 0000000..78c1a3b
 +    raise SystemExit(main())
 diff --git a/aletheia/zone_b_fuzzer.py b/aletheia/zone_b_fuzzer.py
 new file mode 100644
-index 0000000..b3abce1
+index 0000000..38f261f
 --- /dev/null
 +++ b/aletheia/zone_b_fuzzer.py
-@@ -0,0 +1,1374 @@
+@@ -0,0 +1,1492 @@
 +#!/usr/bin/env python3
 +"""
 +`aletheia.zone_b_fuzzer`: Reusable Zero-Dependency 16-Vector Zone-B Adversarial Fuzzer.
@@ -2973,6 +3045,64 @@ index 0000000..b3abce1
 +    return _resign_envelope(target)
 +
 +
++def _replace_first_int_with_float(obj: Any) -> tuple[Any, bool]:
++    """Replace the first strict int leaf with an equal IEEE-754 float via json.loads (zero AST floats)."""
++    if type(obj) is dict:
++        out: dict[str, Any] = {}
++        changed = False
++        for k, v in obj.items():
++            if not changed:
++                nv, changed = _replace_first_int_with_float(v)
++                out[k] = nv
++            else:
++                out[k] = copy.deepcopy(v)
++        return out, changed
++    if type(obj) is list:
++        out_l: list[Any] = []
++        changed = False
++        for item in obj:
++            if not changed:
++                ni, changed = _replace_first_int_with_float(item)
++                out_l.append(ni)
++            else:
++                out_l.append(copy.deepcopy(item))
++        return out_l, changed
++    if type(obj) is int:
++        return json.loads(f"{obj}.0"), True
++    return copy.deepcopy(obj), False
++
++
++def _make_float_resigned_cert(valid_cert: dict[str, Any]) -> dict[str, Any]:
++    """Build a valid re-signed certificate forgery with a float leaf on the trust path."""
++    target = copy.deepcopy(valid_cert)
++    if "payload" in target:
++        forged_payload, did_flip = _replace_first_int_with_float(target["payload"])
++        if not did_flip and type(forged_payload) is dict:
++            forged_payload["zb08_float"] = json.loads("1.5")
++        target["payload"] = forged_payload
++    else:
++        forged_root, did_flip = _replace_first_int_with_float(target)
++        if not did_flip:
++            forged_root["zb08_float"] = json.loads("1.5")
++        target = forged_root
++    return _resign_envelope(target)
++
++
++def _make_dup_unicode_key_resigned_text(valid_obj: dict[str, Any]) -> str:
++    """Splice a preceding \\u-escaped duplicate key into the canonical valid cert (last-value-wins for stdlib json)."""
++    if not valid_obj:
++        return '{"schema":"a","\\u0073chema":"b"}\n'
++    canon = _safe_dumps(valid_obj, ensure_ascii=True)
++    dup_key = "schema" if "schema" in valid_obj else sorted(valid_obj.keys())[0]
++    esc_key = f"\\u{ord(dup_key[0]):04x}{dup_key[1:]}"
++    return '{"' + esc_key + '":"__ZB07_DUP__",' + canon[1:] + "\n"
++
++
++def _resolved_temp_root() -> str:
++    """Resolve symlinked TMPDIR bases (such as macOS /var -> /private/var) before O_NOFOLLOW checks."""
++    return os.path.realpath(tempfile.gettempdir())
++
++
 +# ---------------------------------------------------------------------------
 +# CLI & In-Memory Fuzzing Engines
 +# ---------------------------------------------------------------------------
@@ -3018,8 +3148,15 @@ index 0000000..b3abce1
 +    ) + "\n"
 +    _emit_text("ZB02_lone_surrogate_digest", "lone_surrogate_64", zb02_txt)
 +
-+    # ZB03: 5,000-digit integer JSON literal (triggers Python 4,300-digit ValueError if uncaught)
-+    _emit_text("ZB03_huge_int_5000_digits", "json_5000_digits", '{"huge":' + ("9" * 5000) + "}\n")
++    # ZB03: 5,000-digit integer JSON literal embedded in valid cert structure
++    zb03_marker = "__ZB03_HUGE_INT__"
++    zb03_obj = copy.deepcopy(valid_obj)
++    if "payload" in zb03_obj and type(zb03_obj["payload"]) is dict:
++        zb03_obj["payload"]["zb03_huge"] = zb03_marker
++    else:
++        zb03_obj["zb03_huge"] = zb03_marker
++    zb03_txt = _safe_dumps(zb03_obj, ensure_ascii=True).replace('"' + zb03_marker + '"', "9" * 5000) + "\n"
++    _emit_text("ZB03_huge_int_5000_digits", "json_5000_digits", zb03_txt)
 +
 +    # ZB04: deep nesting (100-deep and 1,500-deep)
 +    _emit_text("ZB04_deep_nesting", "depth_100", ("[" * 100) + "0" + ("]" * 100) + "\n")
@@ -3035,10 +3172,13 @@ index 0000000..b3abce1
 +        zb06_obj["bool_as_int"] = True
 +    _emit_text("ZB06_bool_as_int_injection", "bool_as_int", _safe_dumps(zb06_obj, ensure_ascii=True) + "\n")
 +
-+    # ZB07: duplicate key with \u-escape
++    # ZB07: duplicate key with \u-escape (standalone and spliced into valid baseline cert)
 +    _emit_text("ZB07_duplicate_keys_unicode_escape", "dup_unicode_key", '{"schema":"a","\\u0073chema":"b"}\n')
++    _emit_text("ZB07_duplicate_keys_unicode_escape", "dup_unicode_key_resigned", _make_dup_unicode_key_resigned_text(valid_obj))
 +
-+    # ZB08: float literal, NaN, Infinity, -Infinity
++    # ZB08: re-signed float forgery on valid cert + standalone float, NaN, Infinity, -Infinity
++    zb08_resigned = _make_float_resigned_cert(valid_obj)
++    _emit_text("ZB08_nonfinite_and_float_literals", "float_resigned", _safe_dumps(zb08_resigned, ensure_ascii=True) + "\n")
 +    _emit_text("ZB08_nonfinite_and_float_literals", "float_lit", '{"val":1.5}\n')
 +    _emit_text("ZB08_nonfinite_and_float_literals", "nan_const", '{"val":NaN}\n')
 +    _emit_text("ZB08_nonfinite_and_float_literals", "inf_const", '{"val":Infinity}\n')
@@ -3048,9 +3188,17 @@ index 0000000..b3abce1
 +    _emit_text("ZB09_non_dict_root", "list_root", "[]\n")
 +    _emit_text("ZB09_non_dict_root", "null_root", "null\n")
 +
-+    # ZB10: CRLF line endings & non-canonical pretty-printed JSON
-+    _emit_bytes("ZB10_crlf_and_noncanonical_bytes", "crlf", valid_cert_bytes.replace(b"\n", b"\r\n"))
-+    _emit_text("ZB10_crlf_and_noncanonical_bytes", "pretty_noncanon", _safe_dumps(valid_obj, indent=2) + "\n")
++    # ZB10: CRLF line endings & non-canonical pretty-printed JSON (always distinct from baseline)
++    crlf_bytes = (
++        valid_cert_bytes.replace(b"\n", b"\r\n")
++        if b"\n" in valid_cert_bytes
++        else valid_cert_bytes + b"\r\n"
++    )
++    _emit_bytes("ZB10_crlf_and_noncanonical_bytes", "crlf", crlf_bytes)
++    pretty_bytes = (_safe_dumps(valid_obj, indent=2) + "\n").encode("utf-8")
++    if pretty_bytes == valid_cert_bytes:
++        pretty_bytes = (_safe_dumps(valid_obj, indent=4) + "\n").encode("utf-8")
++    _emit_bytes("ZB10_crlf_and_noncanonical_bytes", "pretty_noncanon", pretty_bytes)
 +
 +    # ZB13: hollow re-signed self-consistent SHA payload
 +    zb13_obj = _make_hollow_resigned_cert(valid_obj)
@@ -3132,7 +3280,8 @@ index 0000000..b3abce1
 +        zb06_obj["bool_as_int"] = True
 +    cases.append(("ZB06_bool_as_int_injection", "bool_as_int", zb06_obj))
 +
-+    # ZB08: float & NaN in-memory (hostile attack fixture generation only; zero AST float/float() calls)
++    # ZB08: re-signed float forgery + unsigned float/NaN/Infinity in-memory (zero AST float/float() calls)
++    cases.append(("ZB08_nonfinite_and_float_literals", "float_resigned", _make_float_resigned_cert(valid_cert)))
 +    for sub, fval in (
 +        ("float_val", json.loads("1.5")),
 +        ("nan_val", json.loads("NaN")),
@@ -3183,7 +3332,7 @@ index 0000000..b3abce1
 +    check_flag: str = "--check",
 +    timeout_sec: int = 30,
 +) -> dict[str, Any]:
-+    """Run baseline check + full CLI Zone-B corpus against an external `--check` CLI."""
++    """Run baseline check + full CLI Zone-B corpus under forced `python3 -I -O -B -W error` against a `--check` CLI."""
 +    _read_regular_bytes_atomic(script_path, MAX_JSON_BYTES, not_found_code="SCRIPT_NOT_FOUND")
 +    valid_bytes = _read_regular_bytes_atomic(
 +        cert_path,
@@ -3214,13 +3363,15 @@ index 0000000..b3abce1
 +            "crashes": 0,
 +            "findings": [],
 +        }
-+    if base.returncode != 0:
++    base_has_tb, base_tb_tail = detect_python_traceback(base.stderr, base.stdout)
++    if base.returncode != 0 or base_has_tb:
 +        return {
 +            "surface": "cli",
 +            "baseline_ok": False,
 +            "passed": False,
-+            "status": "BASELINE_FAILED",
++            "status": "NOISY_BASELINE" if base.returncode == 0 else "BASELINE_FAILED",
 +            "baseline_rc": base.returncode,
++            "baseline_traceback_tail": base_tb_tail,
 +            "cases_run": 0,
 +            "clean_rejections": 0,
 +            "bypasses": 0,
@@ -3234,7 +3385,7 @@ index 0000000..b3abce1
 +    crash_count = 0
 +    findings: list[dict[str, Any]] = []
 +
-+    with tempfile.TemporaryDirectory(prefix="aletheia_zb_") as td:
++    with tempfile.TemporaryDirectory(prefix="aletheia_zb_", dir=_resolved_temp_root()) as td:
 +        work_dir = Path(td)
 +        cases = build_cli_attack_cases(valid_bytes, work_dir)
 +        for vid, sub, attack_path in cases:
@@ -3513,8 +3664,16 @@ index 0000000..b3abce1
 +
 +
 +def _foil_raw_int_digit_limit(cert: Any) -> dict[str, Any]:
-+    """Vulnerable foil 6: calls json.dumps without integer bit-length cap (crashes on ZB03)."""
-+    json.dumps(cert)
++    """Vulnerable foil 6: formats untrusted ints via str() without bit-length cap (crashes on ZB03 across all Python 3.11+)."""
++    stack: list[Any] = [cert]
++    while stack:
++        item = stack.pop()
++        if type(item) is int:
++            str(item)
++        elif type(item) is dict:
++            stack.extend(item.values())
++        elif type(item) is list:
++            stack.extend(item)
 +    return reference_verify_dict(cert)
 +
 +
@@ -3525,8 +3684,36 @@ index 0000000..b3abce1
 +    return reference_verify_dict(cert)
 +
 +
++def _foil_float_tolerant(cert: Any) -> dict[str, Any]:
++    """Vulnerable foil 8: bool-safe, SHA-verifying checker that accepts float==int forgeries (bypasses on ZB08)."""
++    if type(cert) is not dict or set(cert.keys()) != _REF_KEYS:
++        raise ZoneBFuzzError("FOIL_SCHEMA", "bad schema")
++    if cert["schema"] != _REF_SCHEMA:
++        raise ZoneBFuzzError("FOIL_SCHEMA", "bad schema name")
++    p_sha = require_sha256_hex(cert["payload_sha256"], "payload_sha256")
++    c_sha = require_sha256_hex(cert["certificate_sha256"], "certificate_sha256")
++    payload = cert["payload"]
++    if type(payload) is not dict:
++        raise ZoneBFuzzError("FOIL_PAYLOAD", "payload not dict")
++    comp_p = hashlib.sha256(_safe_dumps(payload, ensure_ascii=True).encode("utf-8")).hexdigest()
++    if not hmac.compare_digest(p_sha, comp_p):
++        raise ZoneBFuzzError("FOIL_SHA", "payload sha mismatch")
++    env = {"schema": cert["schema"], "payload_sha256": p_sha, "payload": payload}
++    comp_c = hashlib.sha256(_safe_dumps(env, ensure_ascii=True).encode("utf-8")).hexdigest()
++    if not hmac.compare_digest(c_sha, comp_c):
++        raise ZoneBFuzzError("FOIL_SHA", "cert sha mismatch")
++    expected_payload = build_reference_cert()["payload"]
++    if set(payload.keys()) != set(expected_payload.keys()):
++        raise ZoneBFuzzError("FOIL_PAYLOAD", "payload keys mismatch")
++    for k, want in expected_payload.items():
++        val = payload[k]
++        if (type(val) is bool) != (type(want) is bool) or val != want:
++            raise ZoneBFuzzError("FOIL_PAYLOAD", f"payload field mismatch: {k}")
++    return {"valid": True}
++
++
 +def build_self_certification_payload() -> dict[str, Any]:
-+    """Run all 16 corpus vectors against hardened reference (CLI + memory) and vulnerable foils."""
++    """Run all 16 corpus vectors against hardened reference (CLI + memory) and 8 vulnerable foils."""
 +    ref_cert = build_reference_cert()
 +    mem_hardened = fuzz_python_validator(
 +        reference_verify_dict,
@@ -3534,7 +3721,7 @@ index 0000000..b3abce1
 +        expected_exc_types=(ZoneBFuzzError,),
 +    )
 +
-+    with tempfile.TemporaryDirectory(prefix="aletheia_zb_self_") as td:
++    with tempfile.TemporaryDirectory(prefix="aletheia_zb_self_", dir=_resolved_temp_root()) as td:
 +        ref_path = Path(td) / "ref_cert.json"
 +        ref_path.write_bytes(canonical_json_bytes(ref_cert) + b"\n")
 +        cli_hardened = fuzz_cli_checker(
@@ -3550,6 +3737,7 @@ index 0000000..b3abce1
 +    foil_broken = fuzz_python_validator(_foil_broken_baseline, ref_cert, expected_exc_types=(ZoneBFuzzError,))
 +    foil_int_limit = fuzz_python_validator(_foil_raw_int_digit_limit, ref_cert, expected_exc_types=(ValueError,))
 +    foil_surrogate = fuzz_python_validator(_foil_unhandled_surrogate_utf8, ref_cert, expected_exc_types=(ValueError,))
++    foil_float_tol = fuzz_python_validator(_foil_float_tolerant, ref_cert, expected_exc_types=(ZoneBFuzzError,))
 +
 +    def _finding_ids(rep: dict[str, Any], outcome: str) -> list[str]:
 +        return sorted({f["vector_id"] for f in rep["findings"] if f["outcome"] == outcome})
@@ -3568,6 +3756,7 @@ index 0000000..b3abce1
 +        "foil_broken_baseline_caught": foil_broken["status"] == "BASELINE_FAILED",
 +        "foil_raw_int_limit_caught_crash_zb03": "ZB03_huge_int_5000_digits" in _finding_ids(foil_int_limit, "CRASH"),
 +        "foil_surrogate_utf8_caught_crash_zb02": "ZB02_lone_surrogate_digest" in _finding_ids(foil_surrogate, "CRASH"),
++        "foil_float_tolerant_caught_bypass_zb08": "ZB08_nonfinite_and_float_literals" in _finding_ids(foil_float_tol, "BYPASS"),
 +    }
 +    failed = [k for k, ok in checks.items() if not ok]
 +    if failed:
@@ -3599,6 +3788,7 @@ index 0000000..b3abce1
 +            "broken_baseline_status": foil_broken["status"],
 +            "raw_int_digit_limit_crash_vectors": _finding_ids(foil_int_limit, "CRASH"),
 +            "unhandled_surrogate_utf8_crash_vectors": _finding_ids(foil_surrogate, "CRASH"),
++            "float_tolerant_bypass_vectors": _finding_ids(foil_float_tol, "BYPASS"),
 +        },
 +        "invariant_checks": checks,
 +        "all_passed": True,
@@ -3796,7 +3986,7 @@ index 0000000..b3abce1
 +    raise SystemExit(main())
 diff --git a/spec/proposals/MAGNETIC_FIELD_V21.md b/spec/proposals/MAGNETIC_FIELD_V21.md
 new file mode 100644
-index 0000000..9474219
+index 0000000..f7ef72c
 --- /dev/null
 +++ b/spec/proposals/MAGNETIC_FIELD_V21.md
 @@ -0,0 +1,80 @@
@@ -3824,11 +4014,11 @@ index 0000000..9474219
 +
 +- **Canonical 16-Vector Corpus (`ZB01`..`ZB16`):** Covers non-ASCII digests (`ZB01`), lone UTF-16 surrogates in digests and keys (`ZB02`), `5,000`-digit integers (`ZB03`), `100`- and `1,500`-deep nesting (`ZB04`), `1 == True` re-signed SHA forgeries (`ZB05`), raw bool-as-int injection (`ZB06`), Unicode-escaped duplicate keys (`ZB07`), floats/`NaN`/`±Infinity` (`ZB08`), non-dict roots (`ZB09`), CR/CRLF & non-canonical formatting (`ZB10`), lying `Sequence` containers (`ZB11`), hostile `Mapping`/subclasses/non-`str` keys (`ZB12`), hollow re-signed payloads (`ZB13`), symlink targets & ancestors (`ZB14`), missing & directory paths (`ZB15`), and invalid UTF-8 / truncated JSON (`ZB16`).
 +- **Dual Execution Surfaces & Hardened Primitives:**
-+  - `fuzz_cli_checker(script_path, cert_path, *, check_flag="--check", timeout_sec=30)` materializes `23` hostile CLI probes inside an ephemeral temporary directory, classifies `TimeoutExpired`, Python tracebacks, AND negative signal return codes (`proc.returncode < 0`, e.g. `SIGSEGV`/`SIGABRT`/`SIGKILL`) as `CRASH`, and decodes subprocess output with `errors="replace"`.
-+  - `fuzz_python_validator(validator_fn, valid_cert, *, expected_exc_types=(ValueError,))` executes `18` hostile in-memory probes, re-raises `KeyboardInterrupt`/`SystemExit`, and flags masked `ValueError` crash subclasses (`UnicodeError`, `json.JSONDecodeError`, and raw `Exceeds the limit` 4,300-digit `ValueError`) as `CRASH` rather than clean rejections.
++  - `fuzz_cli_checker(script_path, cert_path, *, check_flag="--check", timeout_sec=30)` runs the target script under forced `python3 -I -O -B -W error` (targets must be standalone or add their own root path under `-I`), materializes `25` hostile CLI probes (including re-signed `ZB07`/`ZB08` valid-cert variants and baseline-distinct `ZB10` CRLF/non-canonical probes) inside an ephemeral temporary directory resolved via `os.path.realpath(tempfile.gettempdir())`, classifies baseline tracebacks as `NOISY_BASELINE`, classifies `TimeoutExpired`, Python tracebacks, AND negative signal return codes (`proc.returncode < 0`, e.g. `SIGSEGV`/`SIGABRT`/`SIGKILL`) as `CRASH`, and decodes subprocess output with `errors="replace"`.
++  - `fuzz_python_validator(validator_fn, valid_cert, *, expected_exc_types=(ValueError,))` executes `19` hostile in-memory probes (including re-signed `ZB08` float-forgery probes), re-raises `KeyboardInterrupt`/`SystemExit`, and flags masked `ValueError` crash subclasses (`UnicodeError`, `json.JSONDecodeError`, and raw `Exceeds the limit` 4,300-digit `ValueError`) as `CRASH` rather than clean rejections.
 +  - `validate_json_tree_iterative` enforces `MAX_INT_BITS = 2048` on every integer leaf, `parse_strict_json` enforces `MAX_JSON_BYTES` UTF-8 byte caps and `MAX_INT_DIGITS = 620`, all file readers use atomic `dir_fd` step-down (`O_RDONLY | O_DIRECTORY | O_NOFOLLOW`) + `$PWD` symlink ancestor verification + leaf `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` + `os.fstat(fd)` `S_ISREG` + `65,536`-byte streaming `os.read` capped at `MAX_JSON_BYTES`, `require_no_symlink_path` enforces concrete `Path` (`type(path) in (Path, type(Path()))`), and `write_certificate_file` uses atomic `0o600` `dir_fd` temp files (`threading.Lock` + `secrets.token_hex(8)`, `O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK`, `os.fsync`, pre-replace `os.fstat(fd).st_nlink == 1`, target `st_nlink <= 1`, `os.replace(..., dir_fd)`, and directory `os.fsync` under the standard POSIX same-UID directory-write boundary).
-+- **Four-Way Verdict Taxonomy:** Strictly separates `BASELINE_FAILED`, `REJECTED_CLEAN`, `BYPASS`, and `CRASH`.
-+- **Self-Certification (`build_certificate`, `check_certificate_file`):** Verifies a built-in hardened reference checker (`23/23` CLI + `18/18` memory `REJECTED_CLEAN`) alongside `7` deliberately vulnerable foils proving each failure class (`CRASH`, `BYPASS`, `BASELINE_FAILED`) is actively caught.
++- **Five-Way Verdict Taxonomy:** Strictly separates `BASELINE_FAILED`, `NOISY_BASELINE`, `REJECTED_CLEAN`, `BYPASS`, and `CRASH`.
++- **Self-Certification (`build_certificate`, `check_certificate_file`):** Verifies a built-in hardened reference checker (`25/25` CLI + `19/19` memory `REJECTED_CLEAN`) alongside `8` deliberately vulnerable foils (including a bool-safe, SHA-verifying float-tolerant foil catching `ZB08` `BYPASS`, and an iterative `str()` int-digit foil independent of Python 3.11–3.14 recursion depth) proving each failure class (`CRASH`, `BYPASS`, `BASELINE_FAILED`) is actively caught.
 +
 +### 2.2 `aletheia.claim_witness` — 3-Pillar Claim-to-Witness Binding Operator (`P_CTW`)
 +
@@ -3852,11 +4042,11 @@ index 0000000..9474219
 +
 +1. **Unified Zone-B-Hardened Strict Certificate I/O:** Strict `type()` guards rejecting bool-as-int and builtin/Path subclasses, `MAX_INT_BITS = 2048` / `MAX_INT_DIGITS = 620` with zero untrusted-int decimal formatting in exceptions, iterative `MAX_JSON_DEPTH = 64` tree validation, strict 64-lowercase-ASCII-hex pre-check before `hmac.compare_digest`, LF-only JSONL splitting (`text.split("\n")`, never splitting inside Unicode line separators `\u2028`/`\u2029`), and fail-closed symlink/NUL/surrogate/CR/size-capped JSON, JSONL, and canonical certificate file loaders.
 +2. **Law-1b Omni-Vein Dispatch & Starvation-Capped Routing:**
-+   - `compute_field_coupling_dispatch`: computes the unhardened target set across all active workstreams simultaneously, recording exact finite-set partition conservation (`zero_sink_conserved`: `|already_hardened| + |dispatch_targets| == |active_veins|`) to prevent single-repo hardening silos.
++   - `compute_field_coupling_dispatch`: computes the unhardened target set across all active workstreams and, when supplied an independent `dispatched_veins` list, audits finite-set conservation (`zero_sink_conserved`: `active_veins - (already_hardened | dispatched_veins) == empty`, reporting `uncovered_veins` and exact rational `post_coupling_coverage_q`) to detect single-repo hardening silos.
 +   - `route_verification_task`: deterministic exact-$\mathbb{Q}$ (`queue_depth / max_concurrent`) load balancer across $N \ge 2$ verifiers with hard starvation rerouting (`oldest_wait_s > starvation_cap_s`).
 +   - `evaluate_monitor_cadence`: exact-$\mathbb{Q}$ polling-drag detector (`turns / post` and polling-task share ceilings).
 +3. **Gate-8 Pre-Registration Timestamp-Order Guard (`verify_gate8_prereg_order`):** Enforces strict integer UTC precedence `observation_epoch_s > prereg_epoch_s` and `observation_epoch_s - prereg_epoch_s >= max(1, min_lead_s)`, ensuring equal timestamps `(t, t)` are rejected as `POST_HOC_OR_INSUFFICIENT_LEAD`.
-+4. **7-Gate Deterministic Pre-Push & Hygiene Bundle (`evaluate_pre_push_bundle`):** Combines $O(n)$ linear `check_dco_signoff` (zero backtracking regexes), `check_repo_visibility`, `check_graphql_file_completeness`, `check_openblas_pin`, `check_pr_review_action`, `check_gitignore_receipt_integrity`, and programmatic `check_text_hygiene` (personal paths, credentials, CR/CRLF, `Co-Authored-By:` trailers).
++4. **7-Gate Deterministic Pre-Push & Hygiene Bundle (`evaluate_pre_push_bundle`):** Enforces exact allowed/required bundle key sets (`UNKNOWN_BUNDLE_KEYS` / `MISSING_BUNDLE_KEYS`, making `staged_text` required so renamed fields cannot silently bypass leak scanning) and combines $O(n)$ linear `check_dco_signoff` (zero backtracking regexes), `check_repo_visibility`, `check_graphql_file_completeness`, `check_openblas_pin`, `check_pr_review_action`, `check_gitignore_receipt_integrity`, and programmatic `check_text_hygiene` (personal paths, credentials, CR/CRLF, `Co-Authored-By:` trailers).
 +
 +---
 +
@@ -3882,10 +4072,10 @@ index 0000000..9474219
 +Follow-up CLI wiring into `aletheia/cli.py` (`aletheia zone-b-fuzz`, `aletheia claim-witness`, `aletheia pre-push-gate`) is intentionally deferred to a thin wiring PR once concurrent `aletheia/cli.py` fixes land cleanly on `main`.
 diff --git a/tests/test_v21_claim_witness.py b/tests/test_v21_claim_witness.py
 new file mode 100644
-index 0000000..c5e9742
+index 0000000..59307f2
 --- /dev/null
 +++ b/tests/test_v21_claim_witness.py
-@@ -0,0 +1,1172 @@
+@@ -0,0 +1,1228 @@
 +#!/usr/bin/env python3
 +"""Assertion-free R5 adversarial test suite for `aletheia.claim_witness`.
 +
@@ -4355,9 +4545,9 @@ index 0000000..c5e9742
 +                "witness_proves_only_distributional_symmetry": False,
 +            },
 +            {
-+                "id": "valid_surrogate_renamed",
++                "id": "valid_surrogate_matched",
 +                "kind": "operator_equivalence",
-+                "claimed_operator": "SiLU_approx",
++                "claimed_operator": "rational_silu",
 +                "claimed_provenance": "surrogate_operator",
 +                "witness_operator": "rational_silu",
 +                "witness_provenance": "surrogate_operator",
@@ -4365,6 +4555,30 @@ index 0000000..c5e9742
 +                "witness_has_gradient_coverage": False,
 +                "claims_causal_impossibility": True,
 +                "witness_proves_only_distributional_symmetry": False,
++            },
++            {
++                "id": "fail_surrogate_op_mismatch",
++                "kind": "operator_equivalence",
++                "claimed_operator": "rational_silu_rmslike",
++                "claimed_provenance": "surrogate_operator",
++                "witness_operator": "piecewise_linear_relu",
++                "witness_provenance": "surrogate_operator",
++                "claims_gradient_coverage": True,
++                "witness_has_gradient_coverage": True,
++                "claims_causal_impossibility": False,
++                "witness_proves_only_distributional_symmetry": True,
++            },
++            {
++                "id": "fail_surrogate_vs_exact_mismatch",
++                "kind": "operator_equivalence",
++                "claimed_operator": "rational_silu_rmslike",
++                "claimed_provenance": "surrogate_operator",
++                "witness_operator": "GELU",
++                "witness_provenance": "exact_operator",
++                "claims_gradient_coverage": True,
++                "witness_has_gradient_coverage": True,
++                "claims_causal_impossibility": False,
++                "witness_proves_only_distributional_symmetry": True,
 +            },
 +            {
 +                "id": "fail_op_name_only",
@@ -4403,11 +4617,13 @@ index 0000000..c5e9742
 +                "witness_proves_only_distributional_symmetry": True,
 +            },
 +        ])
-+        _check(not op_res["passed"] and op_res["failed_count"] == 3, "3 op failures")
++        _check(not op_res["passed"] and op_res["failed_count"] == 5, "5 op failures")
 +        _check(op_res["results"][0]["passed"] and op_res["results"][1]["passed"], "2 op passes")
-+        _check(op_res["results"][2]["reasons"] == ["OPERATOR_IDENTITY_MISMATCH"], "op name")
-+        _check(op_res["results"][3]["reasons"] == ["UNVERIFIED_GRADIENT_COVERAGE"], "grad only")
-+        _check(op_res["results"][4]["reasons"] == ["DISTRIBUTIONAL_OVERCLAIMED_AS_CAUSAL"], "causal only")
++        _check(op_res["results"][2]["reasons"] == ["OPERATOR_IDENTITY_MISMATCH"], "surrogate op mismatch")
++        _check(op_res["results"][3]["reasons"] == ["OPERATOR_IDENTITY_MISMATCH"], "surrogate vs exact mismatch")
++        _check(op_res["results"][4]["reasons"] == ["OPERATOR_IDENTITY_MISMATCH"], "op name")
++        _check(op_res["results"][5]["reasons"] == ["UNVERIFIED_GRADIENT_COVERAGE"], "grad only")
++        _check(op_res["results"][6]["reasons"] == ["DISTRIBUTIONAL_OVERCLAIMED_AS_CAUSAL"], "causal only")
 +
 +        _expect_error(
 +            "UNKNOWN_OPERATOR_PROVENANCE",
@@ -5018,13 +5234,13 @@ index 0000000..c5e9742
 +            if kallsyms.exists():
 +                _expect_error("FILE_TOO_LARGE", cwc.read_strict_utf8_file, kallsyms, max_bytes=1024)
 +
-+            # Live renameat2(RENAME_EXCHANGE) TOCTOU race: 0 secret leaks
-+            secret_f = root / "secret.json"
-+            secret_f.write_bytes(b'{"secret":"TOP_SECRET_LEAK"}\n')
++            # Live renameat2(RENAME_EXCHANGE) TOCTOU race: 0 canary leaks
++            canary_f = root / "canary.json"
++            canary_f.write_bytes(b'{"canary":"TOP_CANARY_LEAK"}\n')
 +            victim_f = root / "victim.json"
 +            victim_f.write_bytes(b'{"pub":1}\n')
 +            bait_sym = root / "bait_sym.json"
-+            bait_sym.symlink_to(secret_f)
++            bait_sym.symlink_to(canary_f)
 +            stop_ev = threading.Event()
 +            swap_errs: list[str] = []
 +            arch = os.uname().machine
@@ -5045,7 +5261,7 @@ index 0000000..c5e9742
 +                for _ in range(300):
 +                    try:
 +                        _raw, txt = cwc.read_strict_utf8_file(victim_f, max_bytes=4096)
-+                        if "TOP_SECRET_LEAK" in txt:
++                        if "TOP_CANARY_LEAK" in txt:
 +                            leaks += 1
 +                    except cwc.ClaimWitnessError as exc:
 +                        _check(exc.code == "SYMLINK_FORBIDDEN", f"unexpected race error {exc.code}")
@@ -5053,17 +5269,47 @@ index 0000000..c5e9742
 +                stop_ev.set()
 +                th.join(timeout=10)
 +            _check(swap_errs == [], f"swap errors: {swap_errs}")
-+            _check(leaks == 0, f"secret leaks: {leaks}")
++            _check(leaks == 0, f"canary leaks: {leaks}")
++
++    def test_self_test_cli_exits_nonzero_on_missed_escape_or_fp(self) -> None:
++        # Must fail closed via build_certificate() and CLI exit code if an escape is missed or FP occurs.
++        with patch.object(
++            cwc,
++            "_check_delivery_scope",
++            return_value={"id": "p", "kind": "delivery_scope", "passed": True, "reasons": []},
++        ):
++            _expect_error("SELF_TEST_FAILED", cwc.build_certificate)
++            err_buf = io.StringIO()
++            with patch("sys.stderr", err_buf):
++                rc = cwc.main(["--self-test", "--json"])
++            _check(rc == 1, f"expected rc=1 on missed escape, got {rc}")
++            _check("SELF_TEST_FAILED" in err_buf.getvalue(), "expected SELF_TEST_FAILED on stderr")
++
++        real_tomo = cwc.compute_blind_spot_tomography
++
++        def _fp_tomo() -> dict[str, object]:
++            p = real_tomo()
++            p["reference_escape_suite"]["false_positives"] = 1
++            return p
++
++        def _pos_tomo() -> dict[str, object]:
++            p = real_tomo()
++            p["reference_escape_suite"]["positive_controls_passed"] = 5
++            return p
++
++        for fn in (_fp_tomo, _pos_tomo):
++            with patch.object(cwc, "compute_blind_spot_tomography", side_effect=fn):
++                _expect_error("SELF_TEST_FAILED", cwc.build_certificate)
 +
 +
 +if __name__ == "__main__":
 +    unittest.main()
 diff --git a/tests/test_v21_magnetic_field.py b/tests/test_v21_magnetic_field.py
 new file mode 100644
-index 0000000..840aaac
+index 0000000..79c60c4
 --- /dev/null
 +++ b/tests/test_v21_magnetic_field.py
-@@ -0,0 +1,835 @@
+@@ -0,0 +1,879 @@
 +#!/usr/bin/env python3
 +"""
 +Assertion-Free R5 Unit, Zone-B Adversarial & Mutation-Isolation Suite for `aletheia.magnetic_field_v21`.
@@ -5506,13 +5752,31 @@ index 0000000..840aaac
 +            "DEF-12", "vein-a", ["vein-a", "vein-b", "vein-c"], ["vein-a"]
 +        )
 +        self.assertEqual(res["dispatch_target_veins"], ["vein-b", "vein-c"])
++        self.assertEqual(res["uncovered_veins"], [])
 +        self.assertTrue(res["zero_sink_conserved"])
++
++        # Independent dispatched_veins conservation check (complete vs siloed/incomplete)
++        res_full = mf.compute_field_coupling_dispatch(
++            "DEF-12", "vein-a", ["vein-a", "vein-b", "vein-c"], ["vein-a"], dispatched_veins=["vein-b", "vein-c"]
++        )
++        self.assertTrue(res_full["zero_sink_conserved"])
++        self.assertEqual(res_full["uncovered_veins"], [])
++        self.assertEqual(res_full["post_coupling_coverage_q"], "1")
++
++        res_silo = mf.compute_field_coupling_dispatch(
++            "DEF-12", "vein-a", ["vein-a", "vein-b", "vein-c"], ["vein-a"], dispatched_veins=["vein-b"]
++        )
++        self.assertFalse(res_silo["zero_sink_conserved"])
++        self.assertEqual(res_silo["uncovered_veins"], ["vein-c"])
++        self.assertEqual(res_silo["post_coupling_coverage_q"], "2/3")
 +
 +        for kwargs, code in (
 +            ({"active_veins": ["a", "a"], "source_vein": "a"}, "DUPLICATE_ACTIVE_VEIN"),
 +            ({"active_veins": ["a", "b"], "source_vein": "z"}, "UNKNOWN_SOURCE_VEIN"),
 +            ({"active_veins": ["a", "b"], "source_vein": "a", "already_hardened_veins": ["a", "a"]}, "DUPLICATE_HARDENED_VEIN"),
 +            ({"active_veins": ["a", "b"], "source_vein": "a", "already_hardened_veins": ["z"]}, "UNKNOWN_HARDENED_VEIN"),
++            ({"active_veins": ["a", "b"], "source_vein": "a", "dispatched_veins": ["b", "b"]}, "DUPLICATE_DISPATCHED_VEIN"),
++            ({"active_veins": ["a", "b"], "source_vein": "a", "dispatched_veins": ["z"]}, "UNKNOWN_DISPATCHED_VEIN"),
 +        ):
 +            with self.assertRaises(mf.MagneticFieldError) as cm:
 +                mf.compute_field_coupling_dispatch("SIG", **kwargs)
@@ -5652,6 +5916,32 @@ index 0000000..840aaac
 +
 +        mod_hyg = dict(clean_bundle, staged_text="bad\r\n")
 +        self.assertEqual(mf.evaluate_pre_push_bundle(mod_hyg)["violations"], ["CR_LINE_ENDINGS_FORBIDDEN"])
++
++        # Strict key-set enforcement: unknown/typo keys and missing required staged_text fail closed.
++        typo_bundle = dict(clean_bundle)
++        typo_bundle.pop("staged_text")
++        typo_bundle["staged_diff"] = "leaked"
++        with self.assertRaises(mf.MagneticFieldError) as cm_u:
++            mf.evaluate_pre_push_bundle(typo_bundle)
++        self.assertEqual(cm_u.exception.code, "UNKNOWN_BUNDLE_KEYS")
++
++        missing_staged = dict(clean_bundle)
++        missing_staged.pop("staged_text")
++        with self.assertRaises(mf.MagneticFieldError) as cm_m:
++            mf.evaluate_pre_push_bundle(missing_staged)
++        self.assertEqual(cm_m.exception.code, "MISSING_BUNDLE_KEYS")
++
++        # --self-test exits non-zero (rc=2) when all_passed is False (both plain and --json).
++        with mock.patch.object(mf, "check_openblas_pin", return_value=True):
++            out_fail = io.StringIO()
++            with redirect_stdout(out_fail):
++                self.assertEqual(mf.main(["--self-test"]), 2)
++            self.assertIn("FAIL magnetic_field_v21 all_passed=False", out_fail.getvalue())
++
++            out_fail_j = io.StringIO()
++            with redirect_stdout(out_fail_j):
++                self.assertEqual(mf.main(["--self-test", "--json"]), 2)
++            self.assertFalse(json.loads(out_fail_j.getvalue())["all_passed"])
 +
 +        with tempfile.TemporaryDirectory() as td:
 +            root = Path(td)
@@ -5859,13 +6149,13 @@ index 0000000..840aaac
 +                        mf.load_strict_json_file(kallsyms)
 +                    self.assertEqual(cm.exception.code, "FILE_TOO_LARGE")
 +
-+            # Live renameat2(RENAME_EXCHANGE) TOCTOU race: 0 secret leaks
-+            secret_f = root / "secret.json"
-+            secret_f.write_bytes(b'{"secret":"TOP_SECRET_LEAK"}\n')
++            # Live renameat2(RENAME_EXCHANGE) TOCTOU race: 0 canary leaks
++            canary_f = root / "canary.json"
++            canary_f.write_bytes(b'{"canary":"TOP_CANARY_LEAK"}\n')
 +            victim_f = root / "victim.json"
 +            victim_f.write_bytes(b'{"pub":1}\n')
 +            bait_sym = root / "bait_sym.json"
-+            bait_sym.symlink_to(secret_f)
++            bait_sym.symlink_to(canary_f)
 +            stop_ev = threading.Event()
 +            swap_errs: list[str] = []
 +            arch = os.uname().machine
@@ -5886,7 +6176,7 @@ index 0000000..840aaac
 +                for _ in range(300):
 +                    try:
 +                        obj = mf.load_strict_json_file(victim_f)
-+                        if "secret" in obj:
++                        if "canary" in obj:
 +                            leaks += 1
 +                    except mf.MagneticFieldError as exc:
 +                        self.assertEqual(exc.code, "SYMLINK_FORBIDDEN")
@@ -5901,10 +6191,10 @@ index 0000000..840aaac
 +    unittest.main(verbosity=2)
 diff --git a/tests/test_v21_zone_b_fuzzer.py b/tests/test_v21_zone_b_fuzzer.py
 new file mode 100644
-index 0000000..4dc3529
+index 0000000..c38f6bb
 --- /dev/null
 +++ b/tests/test_v21_zone_b_fuzzer.py
-@@ -0,0 +1,1359 @@
+@@ -0,0 +1,1560 @@
 +#!/usr/bin/env python3
 +"""
 +R5 Mutation-Hardened Adversarial Test Suite for `aletheia.zone_b_fuzzer`.
@@ -6522,14 +6812,14 @@ index 0000000..4dc3529
 +            "passed": True,
 +            "status": "PASS",
 +            "baseline_rc": 0,
-+            "cases_run": 23,
-+            "clean_rejections": 23,
++            "cases_run": 25,
++            "clean_rejections": 25,
 +            "bypasses": 0,
 +            "crashes": 0,
 +            "findings": [],
 +        }
 +
-+        for bad_cli in (dict(ok_cli, clean_rejections=22), dict(ok_cli, passed=False)):
++        for bad_cli in (dict(ok_cli, clean_rejections=24), dict(ok_cli, passed=False)):
 +            with mock.patch.object(mod, "fuzz_cli_checker", return_value=bad_cli):
 +                with self.assertRaises(mod.ZoneBFuzzError) as ctx:
 +                    mod.build_self_certification_payload()
@@ -6689,13 +6979,13 @@ index 0000000..4dc3529
 +                "passed": True,
 +                "status": "PASS",
 +                "baseline_rc": 0,
-+                "cases_run": 23,
-+                "clean_rejections": 23,
++                "cases_run": 25,
++                "clean_rejections": 25,
 +                "bypasses": 0,
 +                "crashes": 0,
 +                "findings": [],
 +            }
-+            fail_rep = dict(ok_rep, passed=False, status="FAIL", bypasses=1, clean_rejections=22)
++            fail_rep = dict(ok_rep, passed=False, status="FAIL", bypasses=1, clean_rejections=24)
 +            with mock.patch.object(mod, "fuzz_cli_checker", return_value=ok_rep):
 +                out_txt = io.StringIO()
 +                with mock.patch("sys.stdout", out_txt):
@@ -7171,13 +7461,13 @@ index 0000000..4dc3529
 +                        mod.fuzz_cli_checker(mod.HERE / "zone_b_fuzzer.py", good_f)
 +                    self.assertEqual(ctx.exception.code, "FILE_TOO_LARGE")
 +
-+            # Live renameat2(RENAME_EXCHANGE) TOCTOU race: 0 secret leaks & 0 symlink-followed cert accepts
-+            secret_f = root / "secret.json"
-+            secret_f.write_bytes(b'{"secret":"TOP_SECRET_LEAK"}\n')
++            # Live renameat2(RENAME_EXCHANGE) TOCTOU race: 0 canary leaks & 0 symlink-followed cert accepts
++            canary_f = root / "canary.json"
++            canary_f.write_bytes(b'{"canary":"TOP_CANARY_LEAK"}\n')
 +            victim_f = root / "victim.json"
 +            victim_f.write_bytes(b'{"pub":1}\n')
 +            bait_sym = root / "bait_sym.json"
-+            bait_sym.symlink_to(secret_f)
++            bait_sym.symlink_to(canary_f)
 +            stop_ev = threading.Event()
 +            swap_errs: list[str] = []
 +
@@ -7191,20 +7481,20 @@ index 0000000..4dc3529
 +
 +            t_swap = threading.Thread(target=_swap_loop, args=(victim_f, bait_sym))
 +            t_swap.start()
-+            secret_leaks = 0
++            canary_leaks = 0
 +            try:
 +                for _ in range(300):
 +                    try:
 +                        data = mod._read_regular_bytes_atomic(victim_f, 4096)
-+                        if b"TOP_SECRET_LEAK" in data:
-+                            secret_leaks += 1
++                        if b"TOP_CANARY_LEAK" in data:
++                            canary_leaks += 1
 +                    except mod.ZoneBFuzzError as exc:
 +                        self.assertEqual(exc.code, "SYMLINK_FORBIDDEN")
 +            finally:
 +                stop_ev.set()
 +                t_swap.join(timeout=10)
 +            self.assertEqual(swap_errs, [])
-+            self.assertEqual(secret_leaks, 0)
++            self.assertEqual(canary_leaks, 0)
 +
 +            # Live renameat2(RENAME_EXCHANGE) cert-accept race: invalid regular file <-> symlink to valid ref cert
 +            bad_reg = root / "race_cert.json"
@@ -7260,6 +7550,207 @@ index 0000000..4dc3529
 +            self.assertIn(burst_target.read_bytes(), valid_80)
 +            self.assertEqual(stat.S_IMODE(os.stat(burst_target).st_mode), 0o600)
 +            self.assertEqual(list(burst_target.parent.glob(".zb.*.tmp")), [])
++
++    def test_pr32_review_closures_resigned_zb07_zb08_zb10_tmpdir_and_noisy_baseline(self) -> None:
++        # 1. Helper branch coverage: _replace_first_int_with_float, _make_float_resigned_cert, _make_dup_unicode_key_resigned_text
++        flt_list, ch_l = mod._replace_first_int_with_float(["x", [2, 3], 4])
++        self.assertTrue(ch_l)
++        self.assertIs(type(flt_list[1][0]), type(json.loads("2.0")))
++        self.assertEqual(flt_list[1][1], 3)
++        self.assertEqual(flt_list[2], 4)
++
++        no_int_p = mod._make_float_resigned_cert({"schema": "s", "payload": {"k": "v"}, "payload_sha256": "0" * 64})
++        self.assertIn("zb08_float", no_int_p["payload"])
++        list_p = mod._make_float_resigned_cert({"schema": "s", "payload": ["str_only"], "payload_sha256": "0" * 64})
++        self.assertEqual(list_p["payload"], ["str_only"])
++        no_pay_int = mod._make_float_resigned_cert({"schema": "s", "n": 7})
++        self.assertIs(type(no_pay_int["n"]), type(json.loads("7.0")))
++        no_pay_str = mod._make_float_resigned_cert({"schema": "s", "k": "v"})
++        self.assertIn("zb08_float", no_pay_str)
++
++        self.assertEqual(mod._make_dup_unicode_key_resigned_text({}), '{"schema":"a","\\u0073chema":"b"}\n')
++        dup_no_schema = mod._make_dup_unicode_key_resigned_text({"alpha": 1})
++        self.assertIn("\\u0061lpha", dup_no_schema)
++        self.assertEqual(json.loads(dup_no_schema), {"alpha": 1})
++
++        # 2. _foil_float_tolerant direct branches & ZB08 BYPASS detection
++        self.assertEqual(mod._foil_float_tolerant(self.ref_cert), {"valid": True})
++        for bad in ([], {"wrong": 1}, dict(self.ref_cert, schema="other")):
++            with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++                mod._foil_float_tolerant(bad)
++            self.assertEqual(ctx.exception.code, "FOIL_SCHEMA")
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod._foil_float_tolerant(dict(self.ref_cert, payload="not_dict"))
++        self.assertEqual(ctx.exception.code, "FOIL_PAYLOAD")
++        bad_psha = copy.deepcopy(self.ref_cert)
++        bad_psha["payload_sha256"] = "0" * 64
++        bad_psha["certificate_sha256"] = hashlib.sha256(
++            mod._safe_dumps(
++                {"schema": bad_psha["schema"], "payload_sha256": bad_psha["payload_sha256"], "payload": bad_psha["payload"]},
++                ensure_ascii=True,
++            ).encode("utf-8")
++        ).hexdigest()
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod._foil_float_tolerant(bad_psha)
++        self.assertEqual(ctx.exception.code, "FOIL_SHA")
++        bad_csha = copy.deepcopy(self.ref_cert)
++        bad_csha["certificate_sha256"] = "0" * 64
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod._foil_float_tolerant(bad_csha)
++        self.assertEqual(ctx.exception.code, "FOIL_SHA")
++        hollow = mod._make_hollow_resigned_cert(self.ref_cert)
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod._foil_float_tolerant(hollow)
++        self.assertEqual(ctx.exception.code, "FOIL_PAYLOAD")
++        bool_res = mod._make_bool_resigned_cert(self.ref_cert)
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod._foil_float_tolerant(bool_res)
++        self.assertEqual(ctx.exception.code, "FOIL_PAYLOAD")
++        val_diff = copy.deepcopy(self.ref_cert)
++        val_diff["payload"]["exact_count"] = 2
++        val_diff = mod._resign_envelope(val_diff)
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod._foil_float_tolerant(val_diff)
++        self.assertEqual(ctx.exception.code, "FOIL_PAYLOAD")
++        flt_res = mod._make_float_resigned_cert(self.ref_cert)
++        self.assertEqual(mod._foil_float_tolerant(flt_res), {"valid": True})
++        rep_ft = mod.fuzz_python_validator(mod._foil_float_tolerant, self.ref_cert, expected_exc_types=(mod.ZoneBFuzzError,))
++        self.assertFalse(rep_ft["passed"])
++        self.assertEqual(
++            sorted({f["vector_id"] for f in rep_ft["findings"] if f["outcome"] == "BYPASS"}),
++            ["ZB08_nonfinite_and_float_literals"],
++        )
++
++        # 3. _foil_raw_int_digit_limit iterative (no RecursionError on 1500-deep ZB04; Python 3.11-3.14 invariant)
++        with self.assertRaises(ValueError) as ctx_raw:
++            mod._foil_raw_int_digit_limit(10**5000)
++        self.assertIs(type(ctx_raw.exception), ValueError)
++        deep_1500: list[object] = []
++        cur = deep_1500
++        for _ in range(1500):
++            nxt: list[object] = []
++            cur.append(nxt)
++            cur = nxt
++        with self.assertRaises(mod.ZoneBFuzzError) as ctx:
++            mod._foil_raw_int_digit_limit({"payload": deep_1500})
++        self.assertEqual(ctx.exception.code, "JSON_DEPTH_EXCEEDED")
++        rep_int = mod.fuzz_python_validator(mod._foil_raw_int_digit_limit, self.ref_cert, expected_exc_types=(ValueError,))
++        self.assertEqual(
++            sorted({f["vector_id"] for f in rep_int["findings"] if f["outcome"] == "CRASH"}),
++            ["ZB03_huge_int_5000_digits"],
++        )
++
++        with tempfile.TemporaryDirectory(prefix="zb_pr32_", dir=mod._resolved_temp_root()) as td:
++            root = Path(td)
++            # 4. ZB10 baseline without trailing LF passes cleanly (no false BYPASS) EVEN under a symlinked TMPDIR!
++            real_tmp = root / "real_tmp"
++            real_tmp.mkdir()
++            sym_tmp = root / "sym_tmp"
++            sym_tmp.symlink_to(real_tmp)
++            nonl_cert = root / "ref_nonl.json"
++            nonl_cert.write_bytes(mod.canonical_json_bytes(self.ref_cert))
++            with mock.patch.object(mod.tempfile, "gettempdir", return_value=str(sym_tmp)):
++                self.assertEqual(mod._resolved_temp_root(), os.path.realpath(str(real_tmp)))
++                rep_nonl = mod.fuzz_cli_checker(mod.HERE / "zone_b_fuzzer.py", nonl_cert, check_flag="--ref-check")
++                self.assertTrue(rep_nonl["passed"])
++                self.assertEqual(rep_nonl["bypasses"], 0)
++                self.assertEqual(rep_nonl["crashes"], 0)
++                seen_self_dirs: list[str] = []
++
++                def _spy_cli(_sp: Path, cp: Path, **_kw: object) -> dict[str, object]:
++                    seen_self_dirs.append(str(cp.parent))
++                    mod.require_no_symlink_path(cp)
++                    return {
++                        "surface": "cli",
++                        "baseline_ok": True,
++                        "passed": True,
++                        "status": "PASS",
++                        "baseline_rc": 0,
++                        "cases_run": 25,
++                        "clean_rejections": 25,
++                        "bypasses": 0,
++                        "crashes": 0,
++                        "findings": [],
++                    }
++
++                with mock.patch.object(mod, "fuzz_cli_checker", side_effect=_spy_cli):
++                    sc_symtmp = mod.build_self_certification_payload()
++                    self.assertTrue(sc_symtmp["all_passed"])
++                self.assertEqual(len(seen_self_dirs), 1)
++                self.assertTrue(seen_self_dirs[0].startswith(os.path.realpath(str(real_tmp))))
++
++            pretty_work = root / "pretty_cases"
++            pretty_work.mkdir()
++            pretty_base = (mod._safe_dumps(self.ref_cert, indent=2) + "\n").encode("utf-8")
++            p_cases = mod.build_cli_attack_cases(pretty_base, pretty_work)
++            pretty_probes = [p.read_bytes() for v, s, p in p_cases if v == "ZB10_crlf_and_noncanonical_bytes" and s == "pretty_noncanon"]
++            self.assertEqual(len(pretty_probes), 1)
++            self.assertNotEqual(pretty_probes[0], pretty_base)
++            # Also cover ZB03 with dict payload, non-dict payload, and without payload key
++            zb03_dict_probes = [p.read_text(encoding="utf-8") for v, _, p in p_cases if v == "ZB03_huge_int_5000_digits"]
++            self.assertEqual(len(zb03_dict_probes), 1)
++            self.assertIn('"payload":{', zb03_dict_probes[0])
++            self.assertIn('"zb03_huge":' + ("9" * 5000), zb03_dict_probes[0])
++            nopay_work = root / "nopay_cases"
++            nopay_work.mkdir()
++            np_cases = mod.build_cli_attack_cases(b'{"schema":"x","payload":["a"]}\n', nopay_work)
++            zb03_list_probes = [p.read_text(encoding="utf-8") for v, _, p in np_cases if v == "ZB03_huge_int_5000_digits"]
++            self.assertEqual(len(zb03_list_probes), 1)
++            self.assertIn('"payload":["a"],"schema":"x","zb03_huge":' + ("9" * 5000), zb03_list_probes[0])
++
++            # 5. CLI float-tolerant & dup-key-tolerant foils are caught with BYPASS on ZB08 and ZB07!
++            ref_nl = root / "ref_nl.json"
++            ref_nl.write_bytes(mod.canonical_json_bytes(self.ref_cert) + b"\n")
++            foil_cli = root / "foil_float_dup_cli.py"
++            foil_cli.write_text(
++                "import hashlib, json, sys\n"
++                "from pathlib import Path\n"
++                "p = Path(sys.argv[2])\n"
++                "if p.is_symlink() or not p.is_file(): sys.exit(2)\n"
++                "raw = p.read_bytes()\n"
++                "if b'\\r' in raw: sys.exit(2)\n"
++                "try:\n"
++                "    obj = json.loads(raw.decode('utf-8'))\n"
++                "except Exception:\n"
++                "    sys.exit(2)\n"
++                "if type(obj) is not dict or set(obj.keys()) != {'schema','payload_sha256','certificate_sha256','payload'}:\n"
++                "    sys.exit(2)\n"
++                "pay = obj['payload']\n"
++                "if type(pay) is not dict:\n"
++                "    sys.exit(2)\n"
++                "want = {'all_passed': True, 'exact_count': 1, 'vectors_defined': 16, 'zero_flag': 0}\n"
++                "if set(pay.keys()) != set(want.keys()): sys.exit(2)\n"
++                "for k, w in want.items():\n"
++                "    v = pay[k]\n"
++                "    if (type(v) is bool) != (type(w) is bool) or v != w: sys.exit(2)\n"
++                "ps = hashlib.sha256(json.dumps(pay, sort_keys=True, separators=(',',':')).encode()).hexdigest()\n"
++                "if obj['payload_sha256'] != ps: sys.exit(2)\n"
++                "env = {'schema': obj['schema'], 'payload_sha256': ps, 'payload': pay}\n"
++                "cs = hashlib.sha256(json.dumps(env, sort_keys=True, separators=(',',':')).encode()).hexdigest()\n"
++                "if obj['certificate_sha256'] != cs: sys.exit(2)\n"
++                "sys.exit(0)\n",
++                encoding="utf-8",
++            )
++            rep_foil_cli = mod.fuzz_cli_checker(foil_cli, ref_nl)
++            self.assertFalse(rep_foil_cli["passed"])
++            bypass_vids = {f["vector_id"] for f in rep_foil_cli["findings"] if f["outcome"] == "BYPASS"}
++            self.assertIn("ZB08_nonfinite_and_float_literals", bypass_vids)
++            self.assertIn("ZB07_duplicate_keys_unicode_escape", bypass_vids)
++
++            # 6. Noisy baseline (rc=0 with ResourceWarning traceback in stderr) reports NOISY_BASELINE
++            noisy_cli = root / "noisy_baseline_cli.py"
++            noisy_cli.write_text(
++                "import sys\n"
++                "sys.stderr.write('Traceback (most recent call last):\\nResourceWarning: unclosed file\\n')\n"
++                "sys.exit(0)\n",
++                encoding="utf-8",
++            )
++            rep_noisy = mod.fuzz_cli_checker(noisy_cli, ref_nl)
++            self.assertFalse(rep_noisy["passed"])
++            self.assertFalse(rep_noisy["baseline_ok"])
++            self.assertEqual(rep_noisy["status"], "NOISY_BASELINE")
++            self.assertEqual(rep_noisy["baseline_rc"], 0)
++            self.assertIn("ResourceWarning", rep_noisy["baseline_traceback_tail"])
 +
 +
 +if __name__ == "__main__":

@@ -4,7 +4,7 @@ Deterministic, pure-stdlib compiler and verifier for `Foundation-0/aletheia-corp
 
 Compiles a lossless, secret-scrubbed archival snapshot of the Aletheia swarm effort into:
   - `swarm/`                  (board.jsonl, members.json, swarm.json at recorded cutoff seq)
-  - `transcripts/<agent>/`    (transcript.jsonl & transcript_full.jsonl for all 20 agents)
+  - `transcripts/<agent>/`    (transcript.jsonl & transcript_full.jsonl for all 21 agents)
   - `tasks/`                  (coordinator task-*.log + learning_proposal artifacts)
   - `expedition/`             (authored expedition tracks, reviews, aletheia-v2/v21, plugin)
   - `publish-branches-index/` (git diff <base>...HEAD patches & commit metadata for publish/*)
@@ -64,6 +64,7 @@ CORE_AGENTS: tuple[tuple[str, str], ...] = (
     ("torus-telemetry", "16592a10-a783-44ad-9460-bac27298afaa"),
     ("torus-content", "c89c46d0-073a-485c-bdc3-e6cea074d5a1"),
     ("corpus-compiler", "564c4c2d-f8db-4b7b-a533-0a3bdb713321"),
+    ("silicon-architect", "2ab8fe19-02c0-430d-9dcd-31f69e315130"),
 )
 
 EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
@@ -75,12 +76,14 @@ EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
     "target",
     "repos",
     "private-publish",
+    "local_raw_av",
 })
 
 EXCLUDED_TOP_EXPEDITION_DIRS: frozenset[str] = frozenset({
     "repos",
     "publish",
     "private-publish",
+    "local_raw_av",
 })
 
 _PRIV_TOK_AD = "as" + "ka-digital"
@@ -130,7 +133,10 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
 )
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s48",
-    "track-s49",
+    "track-s49b",
+    "track-s53",
+    "track-s54",
+    "track-s55",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -1026,7 +1032,7 @@ class CorpusBuilder:
 
         index_entries: list[dict[str, Any]] = []
         for repo_dir in sorted(pub_root.iterdir(), key=lambda p: p.name):
-            if not repo_dir.is_dir() or repo_dir.name == corpus_name:
+            if not repo_dir.is_dir() or repo_dir.name == corpus_name or repo_dir.name.startswith("aletheia-corpus"):
                 continue
             if is_private_isolated_segment(repo_dir.name):
                 self._note_excluded("publish_repo:private-isolation")
@@ -1349,6 +1355,7 @@ class CorpusBuilder:
             "sync-s20-s46": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S46 + Papers #1-#9 + Living Docs)",
             "sync-s20-s47": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S47 + Portal 52 + Papers #1-#9 + Living Docs)",
             "sync-s20-s47-atlas": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S47 + Unified Operator Atlas + Portals 53-58 + Gemma 12B/E4B + Living Docs)",
+            "sync-s20-s52-silicon": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S47 + Track S49..S52 Silicon Foundry + Unified Atlas + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1358,7 +1365,7 @@ class CorpusBuilder:
             "",
             f"Lossless, secret-scrubbed archival corpus of the Aletheia v2.0.0 multi-agent research swarm (`{stage_label}`).",
             "",
-            "> **Visibility:** `INTERNAL` (`private: true`). All raw research logs, swarm messages, and transcripts are preserved verbatim except for deterministic `[REDACTED_SECRET:<kind>]` scrubbing of credential patterns and unrelated private-org identifiers to ensure GitHub Push Protection compliance and strict cross-org privacy isolation. Unrelated private-org data and `private-publish/` workspaces are strictly excluded.",
+            "> **Visibility:** `INTERNAL` (`private: true`). All raw research logs, swarm messages, and transcripts are preserved verbatim except for deterministic `[REDACTED_SECRET:<kind>]` scrubbing of credential patterns and unrelated private-org identifiers to ensure GitHub Push Protection compliance and strict cross-org privacy isolation. Unrelated private-org data, `private-publish/` workspaces, and `local_raw_av/` raw audio/video captures are strictly excluded.",
             "",
             "## Snapshot Summary",
             "",
@@ -1378,7 +1385,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s47`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/alphaxiv_mcp.py`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md` & `PUBLIC_GITHUB_LANDING_PLAN.md` & Portals 1-58), public reviews (incl. `SILIQUANT_GEMMA12B_E4B_TOMOGRAPHY.md`), `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s47`, `track-s49..s52`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/alphaxiv_mcp.py`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `verification/reports/`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md` & `PUBLIC_GITHUB_LANDING_PLAN.md` & Portals 1-63), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
@@ -1760,6 +1767,10 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "mcp_config.json").write_text("{\"servers\":{}}\n", encoding="utf-8")
         (src_exp / "tools" / "foo.key").write_text("placeholder_key_material\n", encoding="utf-8")
         (src_exp / "tools" / ".env.local").write_text("SECRET_" + "KEY=placeholder_local\n", encoding="utf-8")
+        (src_exp / "local_raw_av").mkdir(parents=True)
+        (src_exp / "local_raw_av" / "capture.wav").write_bytes(b"RIFF\x00\x00\x00\x00WAVE")
+        (src_exp / "tools" / "local_raw_av").mkdir(parents=True)
+        (src_exp / "tools" / "local_raw_av" / "nested.mp4").write_bytes(b"\x00\x00\x00\x18ftyp")
         (src_exp / "tools" / "alphaxiv_mcp.py").write_text("# benign client\n", encoding="utf-8")
         (src_exp / "EXPEDITION_LIVING_LEDGER.md").write_text("# ledger\n", encoding="utf-8")
         try:
@@ -1785,6 +1796,8 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/.env",
                 "expedition/tools/foo.key",
                 "expedition/tools/.env.local",
+                "expedition/local_raw_av/capture.wav",
+                "expedition/tools/local_raw_av/nested.mp4",
             ):
                 require_ok(
                     forbidden_rel not in emitted_rels and not (dst_corp / forbidden_rel).exists(),

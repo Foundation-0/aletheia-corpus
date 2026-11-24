@@ -1,5 +1,5 @@
 diff --git a/aletheia/audit_check.py b/aletheia/audit_check.py
-index 1716061..1ef5b9b 100644
+index 1716061..821ee0c 100644
 --- a/aletheia/audit_check.py
 +++ b/aletheia/audit_check.py
 @@ -692,7 +692,9 @@ _LEAN4_HARD_LINE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -12,21 +12,45 @@ index 1716061..1ef5b9b 100644
      (re.compile(r"\bLean\.trustCompiler\b|\btrustCompiler\b"), "LEAN4_TRUST_COMPILER"),
  )
  
-@@ -701,6 +703,13 @@ _LEAN4_PARTIAL_DECL_RE = re.compile(
+@@ -701,6 +703,37 @@ _LEAN4_PARTIAL_DECL_RE = re.compile(
      r"(?<!\.)\bpartial\s+(?:def|instance|abbrev)\b", flags=re.DOTALL
  )
  
-+# Lean 4.16+ `decide +native` and desugared `decide (config := { native := true })` trust escapes
-+_LEAN4_DECIDE_NATIVE_RE = re.compile(
-+    r"\bdecide(?:\s+[+-][A-Za-z0-9_]+)*"
-+    r"(?:\s+\+native\b|\s*\(\s*config\s*:=\s*\{[^}]*\bnative\s*:=\s*true\b[^}]*\}\s*\))",
++# Lean 4.15+ `decide` native-evaluation trust escapes: `+native`, `(native := <non-false>)`,
++# `(config := { ... native := <non-false> ... })`, and bound `DecideConfig` / `Decide.Config` records.
++_LEAN4_DECIDE_RUN_RE = re.compile(
++    r"\bdecide(?=\s|\()(?:\s*[+-][A-Za-z0-9_]+|\s*\(\s*[A-Za-z0-9_]+\s*:=[^()]*(?:\([^()]*\)[^()]*)*\))+",
 +    flags=re.DOTALL,
 +)
++_LEAN4_DECIDE_NATIVE_ITEM_RE = re.compile(
++    r"(\+native\b)"
++    r"|\(\s*native\s*:=\s*([^()]*(?:\([^()]*\)[^()]*)*)\)"
++    r"|\(\s*config\s*:=\s*(?:\(\s*)*\{[^}{]*\bnative\s*:=\s*([^}{,:]*)(?:[,}]|:\s)",
++    flags=re.DOTALL,
++)
++_LEAN4_DECIDE_CONFIG_BIND_RE = re.compile(
++    r"\b(?:DecideConfig|Decide\.Config)\b[ \t)]*:=\s*(?:\(\s*)*\{[^}{]*\bnative\s*:=\s*([^}{,:]*)(?:,[^}{]*)?\}"
++    r"|\{[^}{]*\bnative\s*:=\s*([^}{,:]*)(?:,[^}{]*)?\}\s*:\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?:DecideConfig|Decide\.Config)\b"
++    r"|\{[^}{]*\bnative\s*:=\s*([^}{,:]*)(?:,[^}{]*)?:\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?:DecideConfig|Decide\.Config)\b[^}{]*\}",
++    flags=re.DOTALL,
++)
++
++
++def _is_lean4_native_rhs_false(rhs: str) -> bool:
++    s = rhs.strip()
++    while s.startswith("(") and s.endswith(")"):
++        s = s[1:-1].strip()
++    return s in ("false", "Bool.false")
++
++
++def _lean4_match_enables_native(m_obj: re.Match[str]) -> bool:
++    return any(grp is not None and not _is_lean4_native_rhs_false(grp) for grp in m_obj.groups())
++_LEAN4_IDENT_EXTRA = "_.'!?"
 +
  # Multiline skipKernelTC check (catches `set_option\n debug.skipKernelTC\n true` and bare `debug.skipKernelTC`)
  _LEAN4_SKIP_KERNEL_TC_RE = re.compile(
      r"\bdebug\s*\.\s*skipKernelTC\b", flags=re.DOTALL
-@@ -728,16 +737,19 @@ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→
+@@ -728,16 +761,19 @@ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→
  
  def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
      """
@@ -50,7 +74,7 @@ index 1716061..1ef5b9b 100644
      opened_at = 0
      unterminated: list[dict[str, Any]] = []
      while i < n:
-@@ -756,12 +768,12 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -756,19 +792,19 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
                  out.append("\n" if ch == "\n" else " ")
                  i += 1
              continue
@@ -65,7 +89,16 @@ index 1716061..1ef5b9b 100644
              else:
                  out.append("\n" if ch == "\n" else " ")
                  i += 1
-@@ -778,6 +790,37 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+             continue
+         if in_str:
+-            if ch == "\\" and i + 1 < n:
+-                out.append("  ")
++            if ch == "\\":
++                out.append(" \n" if nxt == "\n" else "  ")
+                 i += 2
+             elif ch == '"':
+                 in_str = False
+@@ -778,6 +814,37 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
                  out.append("\n" if ch == "\n" else " ")
                  i += 1
              continue
@@ -103,20 +136,26 @@ index 1716061..1ef5b9b 100644
          if ch == "/" and nxt == "-":
              depth = 1
              opened_at = i
-@@ -787,7 +830,7 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -787,7 +854,7 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
              while i < n and source[i] != "\n":
                  out.append(" ")
                  i += 1
 -        elif ch == "r" and nxt == "#" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
-+        elif ch == "r" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
++        elif ch == "r" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] in _LEAN4_IDENT_EXTRA)):
              j = i + 1
              while j < n and source[j] == "#":
                  j += 1
-@@ -799,6 +842,11 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -799,6 +866,17 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
              else:
                  out.append(ch)
                  i += 1
-+        elif ch == "!" and nxt == '"':
++        elif (
++            ch == "!"
++            and nxt == '"'
++            and i >= 1
++            and source[i - 1] in "smf"
++            and (i == 1 or not (source[i - 2].isalnum() or source[i - 2] in _LEAN4_IDENT_EXTRA))
++        ):
 +            in_interp = True
 +            opened_at = i
 +            out.append("  ")
@@ -124,7 +163,7 @@ index 1716061..1ef5b9b 100644
          elif ch == '"':
              in_str = True
              opened_at = i
-@@ -818,8 +866,10 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -818,8 +896,10 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
          else:
              out.append(ch)
              i += 1
@@ -137,21 +176,33 @@ index 1716061..1ef5b9b 100644
          excerpt = source.splitlines()[lineno - 1].strip()[:100]
          unterminated.append(
              {
-@@ -908,6 +958,13 @@ def audit_lean4_source(
+@@ -908,6 +988,25 @@ def audit_lean4_source(
          lineno = cleaned[: m_part.start()].count("\n") + 1
          findings.append({"line": lineno, "code": "LEAN4_PARTIAL", "excerpt": " ".join(m_part.group(0).split())[:100]})
  
-+    # Lean 4.16+ `decide +native` trust escape
-+    for m_dn in _LEAN4_DECIDE_NATIVE_RE.finditer(cleaned):
-+        lineno = cleaned[: m_dn.start()].count("\n") + 1
++    # Lean 4.15+ `decide +native`, `(native := <non-false>)`, `(config := { native := <non-false> })`, & bound DecideConfig
++    decide_spans: list[tuple[int, int]] = []
++    for m_dn in _LEAN4_DECIDE_RUN_RE.finditer(cleaned):
++        if any(_lean4_match_enables_native(m_item) for m_item in _LEAN4_DECIDE_NATIVE_ITEM_RE.finditer(m_dn.group(0))):
++            decide_spans.append((m_dn.start(), m_dn.end()))
++            lineno = cleaned[: m_dn.start()].count("\n") + 1
++            findings.append(
++                {"line": lineno, "code": "LEAN4_DECIDE_NATIVE", "excerpt": " ".join(m_dn.group(0).split())[:100]}
++            )
++    for m_dc in _LEAN4_DECIDE_CONFIG_BIND_RE.finditer(cleaned):
++        if any(m_dc.start() in range(ds, de) for ds, de in decide_spans):
++            continue
++        if not _lean4_match_enables_native(m_dc):
++            continue
++        lineno = cleaned[: m_dc.start()].count("\n") + 1
 +        findings.append(
-+            {"line": lineno, "code": "LEAN4_DECIDE_NATIVE", "excerpt": " ".join(m_dn.group(0).split())[:100]}
++            {"line": lineno, "code": "LEAN4_DECIDE_NATIVE", "excerpt": " ".join(m_dc.group(0).split())[:100]}
 +        )
 +
      # Multiline debug.skipKernelTC check
      for m_sk in _LEAN4_SKIP_KERNEL_TC_RE.finditer(cleaned):
          lineno = cleaned[: m_sk.start()].count("\n") + 1
-@@ -1641,6 +1698,17 @@ def run_audit_check(
+@@ -1641,6 +1740,17 @@ def run_audit_check(
      status of `VERIFIED` `N2` ledger rows (see `validate_audit_log_markdown`): whether a second pass
      (a `G10` entry or an outside ruling) is on record, not what it decided. Both need a ledger.
      """
@@ -169,8 +220,24 @@ index 1716061..1ef5b9b 100644
      root = target_path.resolve()
      require_ok(root.exists(), "TARGET_NOT_FOUND", f"target path does not exist: {root}")
      root_mode = os.stat(root).st_mode
+@@ -1649,6 +1759,15 @@ def run_audit_check(
+         "TARGET_NOT_REGULAR",
+         f"target is not a regular file or directory (FIFO, socket, or device?): {root}",
+     )
++    if stat.S_ISDIR(root_mode):
++        try:
++            with os.scandir(root):
++                pass
++        except OSError as exc:
++            raise AletheiaError(
++                "TARGET_UNREADABLE",
++                f"cannot read target directory ({_err_detail(exc)}): {root}",
++            ) from exc
+ 
+     crlf_files: list[str] = []
+     pycache_entries: list[Path] = []
 diff --git a/aletheia/gates_v2.py b/aletheia/gates_v2.py
-index 882aaaf..89fce12 100644
+index 882aaaf..68e9c62 100644
 --- a/aletheia/gates_v2.py
 +++ b/aletheia/gates_v2.py
 @@ -18,8 +18,15 @@ from __future__ import annotations
@@ -248,7 +315,7 @@ index 882aaaf..89fce12 100644
          return value
      if _is_strict_int(value):
          return Fraction(value, 1)
-@@ -204,17 +216,25 @@ def _parse_exact_rational(value: object) -> Fraction:
+@@ -204,17 +216,27 @@ def _parse_exact_rational(value: object) -> Fraction:
      num_s = parts[0]
      neg = num_s.startswith("-")
      digits = num_s[1:] if neg else num_s
@@ -271,12 +338,14 @@ index 882aaaf..89fce12 100644
      den = int(den_s)
      if den <= 0:
          raise ValueError("RATIONAL_NONPOSITIVE_DENOMINATOR")
++    if den == 1:
++        raise ValueError("RATIONAL_UNIT_DENOMINATOR")
 +    if math.gcd(abs(num), den) != 1:
 +        raise ValueError("RATIONAL_NOT_REDUCED")
      return Fraction(num, den)
  
  
-@@ -291,8 +311,11 @@ def _parse_strict_json_bytes(raw: bytes) -> dict[str, Any]:
+@@ -291,8 +313,11 @@ def _parse_strict_json_bytes(raw: bytes) -> dict[str, Any]:
          )
      except json.JSONDecodeError as exc:
          raise ValueError("PAYLOAD_INVALID_JSON") from exc
@@ -288,7 +357,7 @@ index 882aaaf..89fce12 100644
      return parsed
  
  
-@@ -1374,7 +1397,7 @@ def run_v2_gates_self_test() -> dict[str, Any]:
+@@ -1374,7 +1399,7 @@ def run_v2_gates_self_test() -> dict[str, Any]:
          {
              "net_id": "net_quant",
              "axis": "quantization",
@@ -298,10 +367,35 @@ index 882aaaf..89fce12 100644
              "iid_null_score": "1/20",
              "spectrum_null_score": "1/10",
 diff --git a/tests/test_gates_v2_r5.py b/tests/test_gates_v2_r5.py
-index 745684f..e187371 100644
+index 745684f..aab87ef 100644
 --- a/tests/test_gates_v2_r5.py
 +++ b/tests/test_gates_v2_r5.py
-@@ -564,7 +564,7 @@ class TestGatesV2R5(unittest.TestCase):
+@@ -11,6 +11,7 @@ targeted sub-condition and classification regressions from review 6012061680.
+ """
+ from __future__ import annotations
+ 
++import enum
+ from fractions import Fraction
+ import hashlib
+ import json
+@@ -24,6 +25,7 @@ if str(CLI_ROOT) not in sys.path:
+     sys.path.insert(0, str(CLI_ROOT))
+ 
+ from aletheia import gates_v2 as g2
++from aletheia.strict_io import AletheiaError
+ 
+ 
+ def _assert_no_floats(tc: unittest.TestCase, obj: object) -> None:
+@@ -164,7 +166,7 @@ class TestGatesV2R5(unittest.TestCase):
+     def test_01_helpers_rational_json_and_typed_equal(self) -> None:
+         self.assertEqual(g2._parse_exact_rational(Fraction(2, 3)), Fraction(2, 3))
+         self.assertEqual(g2._parse_exact_rational(0), Fraction(0, 1))
+-        self.assertEqual(g2._parse_exact_rational("-5/1"), Fraction(-5, 1))
++        self.assertEqual(g2._parse_exact_rational("-5"), Fraction(-5, 1))
+         self.assertEqual(g2._fmt_q(Fraction(4, 1)), "4")
+         self.assertEqual(g2._fmt_q(Fraction(3, 5)), "3/5")
+         self.assertTrue(g2._strict_typed_equal({"a": [1, (True, "x")]}, {"a": [1, (True, "x")]}))
+@@ -564,7 +566,7 @@ class TestGatesV2R5(unittest.TestCase):
              (_valid_otf_spec(per_net_alpha="0"), rows, "OTF_INVALID_ALPHA"),
              (_valid_otf_spec(per_net_alpha="11/100"), rows, "OTF_INVALID_ALPHA"),
              (_valid_otf_spec(max_fwer="0"), rows, "OTF_INVALID_MAX_FWER"),
@@ -310,12 +404,102 @@ index 745684f..e187371 100644
              (_valid_otf_spec(min_signal_margin="0"), rows, "OTF_NONPOSITIVE_SIGNAL_MARGIN"),
              (_valid_otf_spec(max_control_score="-1/100"), rows, "OTF_NEGATIVE_MAX_CONTROL"),
              (_valid_otf_spec(per_net_alpha="1/20", max_fwer="1/20"), rows, "OTF_BONFERRONI_FWER_EXCEEDED"),
+@@ -809,6 +811,89 @@ class TestGatesV2R5(unittest.TestCase):
+             g2.certify_two_direction_r3(strict_fn, ok, bad, [("copy", {**ok, "tags": {"b", "a"}})],
+                                         [("d2_scalar", {**bad, "v": "failed"})])
+ 
++    def test_12_canonical_rationals_strict_types_and_depth_bounds(self) -> None:
++        class _Color(enum.IntEnum):
++            ONE = 1
++
++        class _SubInt(int):
++            pass
++
++        class _SubFrac(Fraction):
++            pass
++
++        class _SubStr(str):
++            pass
++
++        class _UnhashableIterSet(set):
++            def __iter__(self):
++                yield [1]
++
++        # Strict runtime type guards: reject IntEnum, int/Fraction/str subclasses, and unhashable set iters
++        self.assertTrue(g2._is_strict_int(0))
++        for bad_int in (True, False, _Color.ONE, _SubInt(1)):
++            self.assertFalse(g2._is_strict_int(bad_int))
++        self.assertTrue(g2._is_clean_ascii("a b"))
++        self.assertTrue(g2._is_clean_ascii("~"))
++        for bad_ascii in ("", " a", "a ", "\x1f", "\x7f", _SubStr("1/2"), 123):
++            self.assertFalse(g2._is_clean_ascii(bad_ascii))
++        good_hex = "0123456789abcdef" * 4
++        self.assertTrue(g2._is_lower_hex(good_hex, 64))
++        for bad_hex in (_SubStr(good_hex), "a" * 63, "a" * 65, "A" * 64, "g" * 64):
++            self.assertFalse(g2._is_lower_hex(bad_hex, 64))
++        self.assertFalse(g2._strict_typed_equal(_UnhashableIterSet(), _UnhashableIterSet()))
++
++        # Canonical rational parsing & MAX_RATIONAL_DIGITS boundary (bijective with _fmt_q)
++        max_digits = "9" * g2.MAX_RATIONAL_DIGITS
++        self.assertEqual(g2._parse_exact_rational(Fraction(3, 7)), Fraction(3, 7))
++        self.assertEqual(g2._parse_exact_rational(0), Fraction(0, 1))
++        self.assertEqual(g2._parse_exact_rational("0"), Fraction(0, 1))
++        self.assertEqual(g2._parse_exact_rational("-5"), Fraction(-5, 1))
++        self.assertEqual(g2._parse_exact_rational("1/2"), Fraction(1, 2))
++        self.assertEqual(g2._parse_exact_rational(max_digits), Fraction(int(max_digits), 1))
++        self.assertEqual(g2._parse_exact_rational("1/" + max_digits), Fraction(1, int(max_digits)))
++
++        for bad_q, code in (
++            (_SubFrac(1, 2), "RATIONAL_TYPE_OR_SYNTAX"),
++            (_SubInt(1), "RATIONAL_TYPE_OR_SYNTAX"),
++            (_Color.ONE, "RATIONAL_TYPE_OR_SYNTAX"),
++            (_SubStr("1/2"), "RATIONAL_TYPE_OR_SYNTAX"),
++            ("1\u0662", "RATIONAL_TYPE_OR_SYNTAX"),
++            ("9" * (g2.MAX_RATIONAL_DIGITS + 1), "RATIONAL_INVALID_NUMERATOR"),
++            ("1/" + "9" * (g2.MAX_RATIONAL_DIGITS + 1), "RATIONAL_INVALID_DENOMINATOR"),
++            ("01", "RATIONAL_LEADING_ZERO"),
++            ("-01", "RATIONAL_LEADING_ZERO"),
++            ("1/02", "RATIONAL_LEADING_ZERO"),
++            ("-0", "RATIONAL_NEGATIVE_ZERO"),
++            ("-0/5", "RATIONAL_NEGATIVE_ZERO"),
++            ("1/0", "RATIONAL_NONPOSITIVE_DENOMINATOR"),
++            ("3/1", "RATIONAL_UNIT_DENOMINATOR"),
++            ("0/1", "RATIONAL_UNIT_DENOMINATOR"),
++            ("-5/1", "RATIONAL_UNIT_DENOMINATOR"),
++            ("2/4", "RATIONAL_NOT_REDUCED"),
++            ("0/2", "RATIONAL_NOT_REDUCED"),
++        ):
++            with self.assertRaisesRegex(ValueError, code):
++                g2._parse_exact_rational(bad_q)
++
++        # Iterative container depth boundary (64 OK, 65 fails) & deep JSON RecursionError conversion
++        ok_nest: object = 1
++        for _ in range(g2.MAX_CONTAINER_DEPTH):
++            ok_nest = [ok_nest]
++        g2._verify_no_floats(ok_nest)
++        with self.assertRaises(AletheiaError) as cm_65:
++            g2._verify_no_floats([ok_nest])
++        self.assertEqual(cm_65.exception.code, "MAX_DEPTH_EXCEEDED")
++
++        for depth in (g2.MAX_CONTAINER_DEPTH + 10, 2500):
++            deep_json = b'{"a":' * depth + b"1" + b"}" * depth
++            with self.assertRaises(AletheiaError) as cm_dj:
++                g2._parse_strict_json_bytes(deep_json)
++            self.assertEqual(cm_dj.exception.code, "MAX_DEPTH_EXCEEDED")
++        with mock.patch.object(g2.json, "loads", side_effect=RecursionError("depth")):
++            with self.assertRaises(AletheiaError) as cm_rec:
++                g2._parse_strict_json_bytes(b"{}")
++        self.assertEqual(cm_rec.exception.code, "MAX_DEPTH_EXCEEDED")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
 diff --git a/tests/test_lean_and_gates_hardening.py b/tests/test_lean_and_gates_hardening.py
 new file mode 100644
-index 0000000..9c266d3
+index 0000000..9da19b8
 --- /dev/null
 +++ b/tests/test_lean_and_gates_hardening.py
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,502 @@
 +#!/usr/bin/env python3
 +"""Regression and mutation-killing tests for Lean 4 scanner hardening,
 +audit-check target-root validation, and pure-Q canonical gates_v2 parsing.
@@ -330,13 +514,15 @@ index 0000000..9c266d3
 +from pathlib import Path
 +import sys
 +import tempfile
++import time
 +import unittest
++from unittest import mock
 +
 +CLI_ROOT = Path(__file__).resolve().parent.parent
 +if str(CLI_ROOT) not in sys.path:
 +    sys.path.insert(0, str(CLI_ROOT))
 +
-+from aletheia.audit_check import audit_lean4_source, run_audit_check
++from aletheia.audit_check import _is_lean4_native_rhs_false, audit_lean4_source, run_audit_check
 +from aletheia import gates_v2 as g2
 +from aletheia.strict_io import AletheiaError
 +
@@ -420,13 +606,32 @@ index 0000000..9c266d3
 +            r_ok = audit_lean4_source(clean_src)
 +            _req(r_ok["clean"], f"false positive on clean Lean source {clean_src!r}: {r_ok}")
 +
-+        # Preceding alphanumeric or underscore means `r` is part of an identifier, NOT a raw string
-+        for id_src in ('def bar"\\" := 1\n', 'def foo_r"\\" := 1\n'):
++        # Preceding Lean identifier characters (alnum, _, ., ', !, ?) mean `r` is NOT a raw string
++        for id_src in (
++            'def bar"\\" := 1\n',
++            'def foo_r"\\" := 1\n',
++            'def Foo.r"\\" := 1\n',
++            'def foo\'r"\\" := 1\n',
++            'def foo!r"\\" := 1\n',
++            'def foo?r"\\" := 1\n',
++        ):
 +            r_id = audit_lean4_source(id_src)
 +            _req(
 +                [f["code"] for f in r_id["findings"]] == ["LEAN4_UNTERMINATED_STRING"],
 +                f"identifier-prefixed r\" must not open raw string: {id_src!r} -> {r_id}",
 +            )
++        # Exact Foo.r"\"" regression: must NOT swallow theorem t : False := sorry on line 3
++        foo_dot_r = (
++            "def Foo.r (s : String) : String := s\n"
++            'def a := Foo.r"\\""\n'
++            "theorem t : False := sorry\n"
++            'def b := "\\""\n'
++        )
++        r_fdr = audit_lean4_source(foo_dot_r)
++        _req(
++            [(f["code"], f["line"]) for f in r_fdr["findings"]] == [("LEAN4_SORRY", 3)],
++            f"Foo.r plain string hid sorry: {r_fdr['findings']}",
++        )
 +
 +        # Unterminated zero-hash raw string (raw_hashes == 0) and 1-hash raw string must fail closed
 +        for unterm in ('def a := r"unterminated\n', 'def a := r#"unterminated\n', 'def a := "unterminated\n'):
@@ -448,7 +653,25 @@ index 0000000..9c266d3
 +            ("theorem t : 1 + 1 = 2 := by decide +revert +native\n", 1),
 +            ("theorem t : 1 + 1 = 2 := by decide -revert +native\n", 1),
 +            ("theorem t : 1 + 1 = 2 := by decide +kernel -revert +native\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide (native := true)\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide (kernel := false) +native\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide (kernel := false)+native\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide +revert+native\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide (native := Bool.true)\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide (native := (true))\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide (native := !false)\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide (native := false || true)\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide (native := false) +native\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide (config := { native := Bool.true })\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide +revert (native := true)\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide (revert := true) (native := true)\n", 1),
 +            ("theorem t : 1 + 1 = 2 := by decide (config := { native := true })\n", 1),
++            ("theorem t : 2 + 2 = 4 := by decide (config := ({ native := true } : DecideConfig))\n", 1),
++            ("def cfg : DecideConfig := { native := true }\n", 1),
++            ("def cfg : DecideConfig := { native := Bool.true }\n", 1),
++            ("def cfg := ({ native := true } : Lean.Elab.Tactic.DecideConfig)\n", 1),
++            ("def cfg := { native := true : DecideConfig }\n", 1),
++            ("def cfg := { native := !false : DecideConfig }\n", 1),
 +            ("theorem t : 1 + 1 = 2 := by\n  decide (config := {\n    revert := true,\n    native := true\n  })\n", 2),
 +            ("theorem t : 1 + 1 = 2 := by decide (config := { native := true, revert := false })\n", 1),
 +        ):
@@ -459,6 +682,24 @@ index 0000000..9c266d3
 +                f"unexpected findings for {bad_src!r}: {res['findings']}",
 +            )
 +
++        # Bound DecideConfig before or after a separate `decide +native` reports both lines
++        both_before = audit_lean4_source(
++            "def cfg : DecideConfig := { native := true }\ntheorem t : 2 + 2 = 4 := by decide +native\n"
++        )
++        _req(
++            sorted((f["code"], f["line"]) for f in both_before["findings"])
++            == [("LEAN4_DECIDE_NATIVE", 1), ("LEAN4_DECIDE_NATIVE", 2)],
++            f"expected both findings: {both_before['findings']}",
++        )
++        both_after = audit_lean4_source(
++            "theorem t : 2 + 2 = 4 := by decide +native\ndef cfg : DecideConfig := { native := true }\n"
++        )
++        _req(
++            sorted((f["code"], f["line"]) for f in both_after["findings"])
++            == [("LEAN4_DECIDE_NATIVE", 1), ("LEAN4_DECIDE_NATIVE", 2)],
++            f"expected both findings: {both_after['findings']}",
++        )
++
 +        # Non-native decide and commented/stringified forms must not false-positive
 +        for ok_src in (
 +            "theorem t : 1 + 1 = 2 := by decide\n",
@@ -466,13 +707,39 @@ index 0000000..9c266d3
 +            "theorem t : 1 + 1 = 2 := by decide +revert\n",
 +            "theorem t : 1 + 1 = 2 := by decide -revert\n",
 +            "theorem t : 1 + 1 = 2 := by decide +revert -native\n",
++            "theorem t : 2 + 2 = 4 := by decide (native := false)\n",
++            "theorem t : 2 + 2 = 4 := by decide (native := Bool.false)\n",
++            "theorem t : 2 + 2 = 4 := by decide (native := (false))\n",
++            "theorem t : 2 + 2 = 4 := by decide (kernel := true) -native\n",
 +            "theorem t : 1 + 1 = 2 := by decide (config := { native := false })\n",
++            "theorem t : 1 + 1 = 2 := by decide (config := { native := Bool.false, revert := true })\n",
 +            "theorem t : 1 + 1 = 2 := by decide (config := { my_native := true })\n",
++            "def cfg : DecideConfig := { native := false }\n",
++            "def cfg := { native := false : DecideConfig }\n",
++            "def cfg : OtherConfig := { native := true }\n",
 +            "def my_decide_x := 1\n-- decide +native\n",
 +            'def s1 := "decide +native"\ndef s2 := r"decide +native"\ndef s3 := r#"decide (config := { native := true })"#\n',
 +        ):
 +            res_ok = audit_lean4_source(ok_src)
 +            _req(res_ok["clean"], f"false positive on {ok_src!r}: {res_ok['findings']}")
++
++        # Direct _is_lean4_native_rhs_false boundary checks
++        _req(_is_lean4_native_rhs_false("false") is True, "false must be false")
++        _req(_is_lean4_native_rhs_false("(( Bool.false ))") is True, "parenthesized Bool.false must be false")
++        for non_false in ("true", "(false!", "!false)", "(false) || true"):
++            _req(_is_lean4_native_rhs_false(non_false) is False, f"{non_false!r} must not be treated as false")
++
++        # AL-LG-01 ReDoS guard: pathological unclosed braces / repeated DecideConfig must finish in < 50 ms
++        for redos_src in (
++            "{ " * 5000 + "\n",
++            "{ native := false " * 2000 + "\n",
++            "DecideConfig " * 2000 + "\n",
++        ):
++            t0 = time.monotonic()
++            res_r = audit_lean4_source(redos_src)
++            elapsed_ms = (time.monotonic() - t0) * 1000.0
++            _req(res_r["clean"], f"unexpected finding on ReDoS control: {res_r['findings']}")
++            _req(elapsed_ms < 50.0, f"quadratic backtracking regression: {elapsed_ms:.1f} ms")
 +
 +        # End-to-end through run_audit_check(..., lean_audit=True)
 +        with tempfile.TemporaryDirectory(prefix="aletheia_lean_hard_") as td:
@@ -490,13 +757,36 @@ index 0000000..9c266d3
 +        # Interpolated strings s!"{...}" / m!"{...}" must expose embedded Lean code while blanking literal text
 +        for bad_src, exp_findings in (
 +            ('def x := s!"{sorry}"\n', [("LEAN4_SORRY", 1)]),
++            ('s!"{sorry}" ++ x', [("LEAN4_SORRY", 1)]),
 +            ('def x := m!"{admit}"\n', [("LEAN4_ADMIT", 1)]),
++            ('def x := f!"{sorry}"\n', [("LEAN4_SORRY", 1)]),
 +            ('def x := s!"prefix {sorry} suffix"\n', [("LEAN4_SORRY", 1)]),
 +            ('def x := s!"a {let _ := { y := 1 }; sorry} b"\n', [("LEAN4_SORRY", 1)]),
 +            ('def x := s!"a {if true then "ok" else sorry} b"\n', [("LEAN4_SORRY", 1)]),
 +            ('def x := s!"a {s!"{sorry}"} b"\n', [("LEAN4_SORRY", 1)]),
 +            ('def x := s!"line1\nline2"\ntheorem t : False := by sorry\n', [("LEAN4_SORRY", 3)]),
 +            ('def x := s!"\\\n"\ntheorem t : False := by sorry\n', [("LEAN4_SORRY", 3)]),
++            ('def x := "\\\n"\ntheorem t : False := by sorry\n', [("LEAN4_SORRY", 3)]),
++            (
++                'def foo! (s : String) : Nat := s.length\ndef a := foo!"{"\ntheorem t : False := sorry\ndef b := "}"\n',
++                [("LEAN4_SORRY", 3)],
++            ),
++            (
++                'def a : Nat := panic!"{"\ntheorem t : False := sorry\ndef b := "}"\n',
++                [("LEAN4_SORRY", 2)],
++            ),
++            (
++                'def a := foos!"{"\ntheorem t : False := sorry\ndef b := "}"\n',
++                [("LEAN4_SORRY", 2)],
++            ),
++            (
++                'def a := Foo.s!"{"\ntheorem t : False := sorry\ndef b := "}"\n',
++                [("LEAN4_SORRY", 2)],
++            ),
++            (
++                '!"{"\ntheorem t : False := sorry\ndef b := "}" ++ s',
++                [("LEAN4_SORRY", 2)],
++            ),
 +            ('def x := s!"unclosed\n', [("LEAN4_UNTERMINATED_STRING", 1)]),
 +            ('def x := s!"line1\n{ "ok"\n', [("LEAN4_UNTERMINATED_STRING", 1)]),
 +            ('def x := s!"line1\n{ /- unclosed\n', [("LEAN4_UNTERMINATED_COMMENT", 2)]),
@@ -522,6 +812,10 @@ index 0000000..9c266d3
 +            'def nested := s!"a {if true then "sorry" else "ok"} b"\n',
 +            'def raw_interp := r#"s!"{sorry}""#\n',
 +            'def brace_in_comment := s!"a { -- }\n  1 } b"\n',
++            'def a : Nat := panic!"bad {sorry} state"\n',
++            'def a := s "hello {sorry}"\n',
++            'def a := s!x\n',
++            'def a := x!"bad {sorry} state"\n',
 +        ):
 +            r_ok = audit_lean4_source(clean_src)
 +            _req(r_ok["clean"], f"false positive on clean interpolated/negation source {clean_src!r}: {r_ok}")
@@ -543,6 +837,19 @@ index 0000000..9c266d3
 +            with self.assertRaises(AletheiaError) as cm_ur:
 +                run_audit_check(real_file / "child")
 +            _req(cm_ur.exception.code == "TARGET_UNREADABLE", f"wrong code: {cm_ur.exception.code}")
++
++            # Mode-000 unreadable root directory -> TARGET_UNREADABLE (never raw PermissionError)
++            locked_root = base / "locked_root"
++            locked_root.mkdir()
++            (locked_root / "x.py").write_text("x = 1\n", encoding="utf-8")
++            os.chmod(locked_root, 0o000)
++            try:
++                if not os.access(locked_root, os.R_OK):
++                    with self.assertRaises(AletheiaError) as cm_lr:
++                        run_audit_check(locked_root)
++                    _req(cm_lr.exception.code == "TARGET_UNREADABLE", f"wrong code: {cm_lr.exception.code}")
++            finally:
++                os.chmod(locked_root, 0o700)
 +
 +            # Symlink directory/file root refused by default, allowed with allow_symlinks=True
 +            sym_dir = base / "sym_dir"
@@ -605,12 +912,11 @@ index 0000000..9c266d3
 +            _req(g2._is_lower_hex(bad_hex, 64) is False, f"_is_lower_hex must reject {bad_hex!r}")
 +
 +    def test_05_parse_exact_rational_canonical_and_digit_bounds(self) -> None:
-+        # Exact valid canonical forms (including -5/1 for backward compatibility & 1000-digit boundary)
++        # Exact valid canonical forms (bijective with _fmt_q, plus 1000-digit boundary)
 +        _req(g2._parse_exact_rational(Fraction(3, 7)) == Fraction(3, 7), "exact Fraction failed")
 +        _req(g2._parse_exact_rational(0) == Fraction(0, 1), "exact int 0 failed")
 +        _req(g2._parse_exact_rational("0") == Fraction(0, 1), "'0' failed")
-+        _req(g2._parse_exact_rational("0/1") == Fraction(0, 1), "'0/1' failed")
-+        _req(g2._parse_exact_rational("-5/1") == Fraction(-5, 1), "'-5/1' failed")
++        _req(g2._parse_exact_rational("-5") == Fraction(-5, 1), "'-5' failed")
 +        _req(g2._parse_exact_rational("1/2") == Fraction(1, 2), "'1/2' failed")
 +        max_num = "9" * g2.MAX_RATIONAL_DIGITS
 +        _req(g2._parse_exact_rational(max_num) == Fraction(int(max_num), 1), "exact 1000-digit num failed")
@@ -643,6 +949,9 @@ index 0000000..9c266d3
 +            ("-0/5", "RATIONAL_NEGATIVE_ZERO"),
 +            ("1/0", "RATIONAL_NONPOSITIVE_DENOMINATOR"),
 +            ("0/0", "RATIONAL_NONPOSITIVE_DENOMINATOR"),
++            ("3/1", "RATIONAL_UNIT_DENOMINATOR"),
++            ("0/1", "RATIONAL_UNIT_DENOMINATOR"),
++            ("-5/1", "RATIONAL_UNIT_DENOMINATOR"),
 +            ("2/4", "RATIONAL_NOT_REDUCED"),
 +            ("-2/4", "RATIONAL_NOT_REDUCED"),
 +            ("0/2", "RATIONAL_NOT_REDUCED"),
@@ -680,10 +989,15 @@ index 0000000..9c266d3
 +        _req(cm_ts.exception.code == "MAX_DEPTH_EXCEEDED", f"wrong code: {cm_ts.exception.code}")
 +
 +        # Deeply nested JSON object bytes in _parse_strict_json_bytes must raise AletheiaError (never raw RecursionError)
-+        deep_json = b'{"a":' * (g2.MAX_CONTAINER_DEPTH + 10) + b"1" + b"}" * (g2.MAX_CONTAINER_DEPTH + 10)
-+        with self.assertRaises(AletheiaError) as cm_dj:
-+            g2._parse_strict_json_bytes(deep_json)
-+        _req(cm_dj.exception.code == "MAX_DEPTH_EXCEEDED", f"wrong deep JSON code: {cm_dj.exception.code}")
++        for depth in (g2.MAX_CONTAINER_DEPTH + 10, 2500):
++            deep_json = b'{"a":' * depth + b"1" + b"}" * depth
++            with self.assertRaises(AletheiaError) as cm_dj:
++                g2._parse_strict_json_bytes(deep_json)
++            _req(cm_dj.exception.code == "MAX_DEPTH_EXCEEDED", f"wrong deep JSON code at {depth}: {cm_dj.exception.code}")
++        with mock.patch.object(g2.json, "loads", side_effect=RecursionError("depth")):
++            with self.assertRaises(AletheiaError) as cm_rec:
++                g2._parse_strict_json_bytes(b"{}")
++        _req(cm_rec.exception.code == "MAX_DEPTH_EXCEEDED", f"wrong RecursionError code: {cm_rec.exception.code}")
 +
 +
 +if __name__ == "__main__":

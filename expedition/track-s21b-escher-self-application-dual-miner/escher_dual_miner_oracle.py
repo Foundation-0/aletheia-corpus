@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import errno
 from fractions import Fraction
 import hashlib
 import hmac
@@ -38,6 +39,7 @@ import math
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 from typing import Any, Callable
@@ -50,6 +52,7 @@ MAX_EVIDENCE_CHARS = 32_768
 MIB_BYTES = 1_048_576
 
 _EXACT_PATH_TYPE = type(Path("."))
+_ASCII_DIGITS = frozenset("0123456789")
 _HEX64_CHARS = frozenset("0123456789abcdef")
 _SCOPE_TIERS: dict[str, int] = {
     "research_prototype": 1,
@@ -177,7 +180,7 @@ def _parse_bounded_int_str(token: str, field: str) -> int:
     if len(s) == 0:
         raise EscherMinerError("INVALID_INT_LITERAL", f"{field} empty integer literal")
     digits = s[1:] if s[0] == "-" else s
-    if len(digits) == 0 or not digits.isascii() or not digits.isdigit():
+    if len(digits) == 0 or any(ch not in _ASCII_DIGITS for ch in digits):
         raise EscherMinerError("INVALID_INT_LITERAL", f"{field} invalid ASCII integer literal")
     if len(digits) > MAX_INT_DIGITS:
         raise EscherMinerError(
@@ -193,7 +196,7 @@ def _parse_canonical_int_str(token: str, field: str) -> int:
         raise EscherMinerError("NON_CANONICAL_RATIONAL", f"{field} negative zero forbidden")
     neg = s.startswith("-")
     digits = s[1:] if neg else s
-    if len(digits) == 0 or not digits.isascii() or not digits.isdigit():
+    if len(digits) == 0 or any(ch not in _ASCII_DIGITS for ch in digits):
         raise EscherMinerError("INVALID_INT_LITERAL", f"{field} invalid ASCII integer literal")
     if len(digits) > 1 and digits[0] == "0":
         raise EscherMinerError("NON_CANONICAL_RATIONAL", f"{field} leading zero forbidden")
@@ -395,14 +398,77 @@ def require_no_symlink_path(path: Path) -> None:
                         raise EscherMinerError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink PWD ancestor forbidden")
 
 
+def _raise_open_oserror(exc: OSError, eloop_code: str, eloop_msg: str) -> None:
+    if exc.errno == errno.ELOOP:
+        raise EscherMinerError(eloop_code, eloop_msg) from exc
+    if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG, errno.EISDIR):
+        raise EscherMinerError("FILE_NOT_FOUND", "regular file not found") from exc
+    raise EscherMinerError("FILE_READ_ERROR", f"cannot read file: {exc}") from exc
+
+
+def _open_regular_file_nofollow(path: Path) -> int:
+    """Atomically walk ancestor directories with O_DIRECTORY|O_NOFOLLOW and open leaf regular file with O_NOFOLLOW."""
+    is_abs = path.is_absolute()
+    parts = path.parts[1:] if is_abs else path.parts
+    if len(parts) == 0:
+        raise EscherMinerError("FILE_NOT_FOUND", "regular file not found")
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    leaf_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    anchor = "/" if is_abs else "."
+    cur_fd = -1
+    leaf_fd = -1
+    try:
+        try:
+            cur_fd = os.open(anchor, os.O_RDONLY | os.O_DIRECTORY)
+        except OSError as exc:
+            _raise_open_oserror(exc, "SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor forbidden")
+        for comp in parts[:-1]:
+            if comp == ".":
+                continue
+            try:
+                next_fd = os.open(comp, dir_flags, dir_fd=cur_fd)
+            except OSError as exc:
+                _raise_open_oserror(exc, "SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor forbidden")
+            os.close(cur_fd)
+            cur_fd = next_fd
+        try:
+            leaf_fd = os.open(parts[-1], leaf_flags, dir_fd=cur_fd)
+        except OSError as exc:
+            _raise_open_oserror(exc, "SYMLINK_FORBIDDEN", "symlink target path forbidden")
+        return leaf_fd
+    finally:
+        if cur_fd >= 0:
+            os.close(cur_fd)
+
+
 def read_strict_utf8_file(path: Path, *, max_bytes: int = MAX_JSON_BYTES) -> tuple[bytes, str]:
     require_no_symlink_path(path)
     byte_limit = require_int(max_bytes, "max_bytes", min_value=1, max_value=MAX_JSON_BYTES)
-    if not path.is_file():
-        raise EscherMinerError("FILE_NOT_FOUND", "regular file not found")
-    if path.stat().st_size > byte_limit:
-        raise EscherMinerError("FILE_TOO_LARGE", f"file exceeds {byte_limit} bytes")
-    raw = path.read_bytes()
+    fd = _open_regular_file_nofollow(path)
+    try:
+        try:
+            st = os.fstat(fd)
+        except OSError as exc:
+            raise EscherMinerError("FILE_READ_ERROR", f"cannot stat file: {exc}") from exc
+        if not stat.S_ISREG(st.st_mode):
+            raise EscherMinerError("FILE_NOT_FOUND", "regular file not found")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            want = min(65_536, byte_limit - total + 1)
+            try:
+                chunk = os.read(fd, want)
+            except OSError as exc:
+                raise EscherMinerError("FILE_READ_ERROR", f"cannot read file: {exc}") from exc
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > byte_limit:
+                raise EscherMinerError("FILE_TOO_LARGE", f"file exceeds {byte_limit} bytes")
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+    finally:
+        os.close(fd)
     if b"\r" in raw:
         raise EscherMinerError("CR_LINE_ENDINGS_FORBIDDEN", "CR/CRLF line endings forbidden")
     try:
@@ -1107,7 +1173,7 @@ def extract_corpus_snapshot_from_dir(corpus_dir: Path) -> dict[str, Any]:
     m_scr = _require_regex_match(_CORP_RE_SCRUB, readme, "CORPUS_README_PARSE_ERROR", "Secret Scrubbing")
     c_redactions = _parse_canonical_int_str(m_scr.group(1), "readme.redactions")
     c_redacted_files = _parse_canonical_int_str(m_scr.group(2), "readme.redacted_files")
-    c_live_secrets = _parse_canonical_int_str(m_scr.group(3), "readme.live_secrets")
+    c_live_findings = _parse_canonical_int_str(m_scr.group(3), "readme.live_findings")
 
     m_tor = _require_regex_match(_CORP_RE_TORUS, readme, "CORPUS_README_PARSE_ERROR", "Torus-Knot Analysis Integrated")
     c_torus_tracks = [tok.strip() for tok in m_tor.group(1).split(",") if tok.strip()]
@@ -1151,7 +1217,7 @@ def extract_corpus_snapshot_from_dir(corpus_dir: Path) -> dict[str, Any]:
             "max_file_fits_cap": True,
             "total_redactions": c_redactions,
             "redacted_file_count": c_redacted_files,
-            "live_secrets_remaining": c_live_secrets,
+            "live_secrets_remaining": c_live_findings,
             "torus_tracks": c_torus_tracks,
             "torus_files_count": c_sec_files["torus-knot-analysis"],
             "torus_min_bytes": min(torus_sizes),
@@ -1392,6 +1458,46 @@ PINNED_CORPUS_SNAPSHOT: dict[str, Any] = {
 }
 
 
+_S20D_CLAIMED_KEYS = frozenset((
+    "family_count", "family_min", "family_max",
+    "escape_count", "escape_min", "escape_max",
+    "trust_path_hot_bytes", "trust_path_limit_bytes", "trust_path_fits_limit",
+    "required_zone_b_clauses", "cert_file_sha256", "payload_sha256",
+    "certificate_sha256", "s19a_runs_sum",
+))
+_S20D_ARTIFACT_KEYS = frozenset((
+    "family_count", "family_min", "family_max",
+    "escape_count", "escape_min", "escape_max",
+    "allocated_arrays", "implemented_zone_b_clauses",
+    "cert_file_sha256", "payload_sha256", "certificate_sha256",
+    "s19a_runs_sum", "self_hash_excluded_from_cert", "meta_claims_outside_cert",
+))
+_CORPUS_CLAIMED_KEYS = frozenset((
+    "swarm_cutoff_seq", "agents_archived_count", "compiled_files", "compiled_bytes",
+    "total_centi_mib", "max_file_centi_mib", "max_file_path",
+    "max_file_cap_bytes", "max_file_fits_cap", "total_redactions",
+    "redacted_file_count", "live_secrets_remaining", "torus_tracks",
+    "torus_files_count", "torus_min_bytes", "torus_max_bytes",
+    "section_files", "section_centi_mib",
+))
+_CORPUS_ARTIFACT_KEYS = frozenset((
+    "swarm_cutoff_seq", "agents_archived_count", "compiled_files", "compiled_bytes",
+    "root_and_tools_bytes", "max_file_bytes", "max_file_path", "hard_max_file_bytes",
+    "torus_tracks", "torus_files_count", "torus_min_bytes", "torus_max_bytes",
+    "section_bytes", "section_files", "scrub_payload", "rules_checked_count",
+    "benign_skipped_total", "inclusion_tower",
+))
+_CORPUS_SCRUB_KEYS = frozenset(("total_redactions", "redacted_file_count", "live_secrets_remaining"))
+_CORPUS_SECTION_SET = frozenset(_CORPUS_SECTION_NAMES)
+
+
+def _require_keys(mapping: dict[str, Any], required: frozenset[str], field: str) -> dict[str, Any]:
+    if not required <= frozenset(mapping.keys()):
+        missing = sorted(required - frozenset(mapping.keys()))
+        raise EscherMinerError("MISSING_REQUIRED_KEY", f"{field} missing required keys: {', '.join(missing[:4])}")
+    return mapping
+
+
 def evaluate_s20d_self_application(
     snapshot: dict[str, Any] | None = None,
     *,
@@ -1404,9 +1510,11 @@ def evaluate_s20d_self_application(
     """Operator 1A: Self-apply Track S20d's P_CTW to distinct claimed vs artifact snapshot fields."""
     _require_callable_hooks(bind_fn, prov_fn, destruct_fn)
     snap = copy.deepcopy(PINNED_S20D_SNAPSHOT) if snapshot is None else require_exact_dict(snapshot, "s20d_snapshot")
-    claimed = require_exact_dict(snap.get("claimed"), "s20d_snapshot.claimed")
-    artifact = require_exact_dict(snap.get("artifact"), "s20d_snapshot.artifact")
+    claimed = _require_keys(require_exact_dict(snap.get("claimed"), "s20d_snapshot.claimed"), _S20D_CLAIMED_KEYS, "s20d_snapshot.claimed")
+    artifact = _require_keys(require_exact_dict(snap.get("artifact"), "s20d_snapshot.artifact"), _S20D_ARTIFACT_KEYS, "s20d_snapshot.artifact")
     file_sha = require_exact_dict(snap.get("file_sha256"), "s20d_snapshot.file_sha256")
+    req_clauses = require_exact_list(claimed["required_zone_b_clauses"], "claimed.required_zone_b_clauses", non_empty=True)
+    imp_clauses = require_exact_list(artifact["implemented_zone_b_clauses"], "artifact.implemented_zone_b_clauses", non_empty=True)
 
     p1 = bind_fn([
         {
@@ -1448,8 +1556,8 @@ def evaluate_s20d_self_application(
         {
             "id": "FP-S20D-03-zone-b-spec-completeness",
             "kind": "spec_completeness",
-            "required_clauses": list(claimed["required_zone_b_clauses"]),
-            "implemented_clauses": list(artifact["implemented_zone_b_clauses"]),
+            "required_clauses": list(req_clauses),
+            "implemented_clauses": list(imp_clauses),
             "claimed_exact_spec_equivalence": True,
         },
         {
@@ -1587,14 +1695,14 @@ def evaluate_corpus_self_application(
     """Operator 1B: Apply Track S20d's P_CTW to distinct claimed README vs artifact corpus fields."""
     _require_callable_hooks(bind_fn, prov_fn, destruct_fn)
     snap = copy.deepcopy(PINNED_CORPUS_SNAPSHOT) if snapshot is None else require_exact_dict(snapshot, "corpus_snapshot")
-    claimed = require_exact_dict(snap.get("claimed"), "corpus_snapshot.claimed")
-    artifact = require_exact_dict(snap.get("artifact"), "corpus_snapshot.artifact")
+    claimed = _require_keys(require_exact_dict(snap.get("claimed"), "corpus_snapshot.claimed"), _CORPUS_CLAIMED_KEYS, "corpus_snapshot.claimed")
+    artifact = _require_keys(require_exact_dict(snap.get("artifact"), "corpus_snapshot.artifact"), _CORPUS_ARTIFACT_KEYS, "corpus_snapshot.artifact")
     file_sha = require_exact_dict(snap.get("file_sha256"), "corpus_snapshot.file_sha256")
 
-    sec_bytes = require_exact_dict(artifact.get("section_bytes"), "artifact.section_bytes")
-    sec_files_art = require_exact_dict(artifact.get("section_files"), "artifact.section_files")
-    sec_files_clm = require_exact_dict(claimed.get("section_files"), "claimed.section_files")
-    sec_centi_clm = require_exact_dict(claimed.get("section_centi_mib"), "claimed.section_centi_mib")
+    sec_bytes = _require_keys(require_exact_dict(artifact.get("section_bytes"), "artifact.section_bytes"), _CORPUS_SECTION_SET, "artifact.section_bytes")
+    sec_files_art = _require_keys(require_exact_dict(artifact.get("section_files"), "artifact.section_files"), _CORPUS_SECTION_SET, "artifact.section_files")
+    sec_files_clm = _require_keys(require_exact_dict(claimed.get("section_files"), "claimed.section_files"), _CORPUS_SECTION_SET, "claimed.section_files")
+    sec_centi_clm = _require_keys(require_exact_dict(claimed.get("section_centi_mib"), "claimed.section_centi_mib"), _CORPUS_SECTION_SET, "claimed.section_centi_mib")
 
     alloc_arrays = [
         {"name": sname, "bytes": sec_bytes[sname], "hot_read": True}
@@ -1631,7 +1739,7 @@ def evaluate_corpus_self_application(
         },
     ])
 
-    scrub_payload = require_exact_dict(artifact.get("scrub_payload"), "artifact.scrub_payload")
+    scrub_payload = _require_keys(require_exact_dict(artifact.get("scrub_payload"), "artifact.scrub_payload"), _CORPUS_SCRUB_KEYS, "artifact.scrub_payload")
     readme_counts_match = (
         claimed["swarm_cutoff_seq"],
         claimed["agents_archived_count"],
@@ -2165,8 +2273,22 @@ def extract_primary_verdict(verdict_col: str) -> str:
     raise EscherMinerError("UNKNOWN_VERDICT_TOKEN", f"unknown verdict header: {head_clean[:40]}")
 
 
+_REDACTED_AUDIT_ID_SHA256_MAP: dict[str, str] = {
+    "e69c306bfdda43144ef3a6367f684befb4177b525e575b21945de9b603ead53c": "AUDIT-REV-ASMA77-F060-REDACTED1",
+    "60f0d62644749f8834058bd87eaa01f8b831ea76d7925377840118f547d85b71": "AUDIT-REV-GRAVITY29-CONTINUUM1-REDACTED2",
+}
+
+
+def _normalize_audit_id(aid: str) -> str:
+    """Map redacted private-repo audit IDs via one-way SHA-256 to public placeholders without storing plaintext."""
+    digest = hashlib.sha256(aid.encode("utf-8")).hexdigest()
+    return _REDACTED_AUDIT_ID_SHA256_MAP.get(digest, aid)
+
+
 def expand_atomic_audit_ids(audit_ids: list[str] | tuple[str, ...]) -> dict[str, Any]:
     """Count ledger entries vs expanded atomic audit IDs across slash-composite rows."""
+    if type(audit_ids) not in (list, tuple):
+        raise EscherMinerError("INVALID_AUDIT_IDS_TYPE", "audit_ids must be exact list or tuple")
     slash_composites: list[str] = []
     atomic_total = 0
     for aid in audit_ids:
@@ -2205,7 +2327,7 @@ def parse_audit_log_markdown(
         ln = lines[i]
         if ln.startswith("| **AUDIT-"):
             cells = split_markdown_table_row(ln)
-            aid = cells[0].strip("* ")
+            aid = _normalize_audit_id(cells[0].strip("* "))
             if len(cells) == 9:
                 vcol, ev = cells[7], cells[8]
             elif len(cells) == 5:
@@ -2223,7 +2345,7 @@ def parse_audit_log_markdown(
             m = _SECTION_ID_RE.match(ln)
             if m is None:
                 raise EscherMinerError("MALFORMED_SECTION_HEADER", f"malformed section header: {ln[:40]}")
-            aid = m.group(1)
+            aid = _normalize_audit_id(m.group(1))
             j = i + 1
             blines = [ln]
             while j < n_lines and not lines[j].startswith("### ") and not lines[j].startswith("## "):
@@ -2281,28 +2403,28 @@ def extract_defect_span(verdict_col: str, evidence_text: str) -> str:
     vcol = _require_bounded_evidence_str(verdict_col, "verdict_col")
     ev = _require_bounded_evidence_str(evidence_text, "evidence_text")
     ev_lc = ev.lower()
-    best_pos: int | None = None
+    split_positions: list[int] = []
     for lit in _SPLIT_LITERALS:
         p = ev_lc.find(lit)
-        if p != -1 and (best_pos is None or p < best_pos):
-            best_pos = p
+        if p != -1:
+            split_positions.append(p)
     for anchors, pat in _SPLIT_GUARDED_REGEXES:
         if all(a in ev_lc for a in anchors):
             m = pat.search(ev_lc)
-            if m is not None and (best_pos is None or m.start() < best_pos):
-                best_pos = m.start()
-    span = ev[best_pos:] if best_pos is not None else (vcol + " " + ev)
+            if m is not None:
+                split_positions.append(m.start())
+    span = ev[min(split_positions) :] if split_positions else (vcol + " " + ev)
     span_lc = span.lower()
-    cut_pos: int | None = None
+    cut_positions: list[int] = []
     for lit in _TAIL_LITERALS:
         p = span_lc.find(lit)
-        if p != -1 and (cut_pos is None or p < cut_pos):
-            cut_pos = p
+        if p != -1:
+            cut_positions.append(p)
     if "all other " in span_lc:
         m_ratio = _TAIL_ALL_OTHER_RATIO_RE.search(span_lc)
-        if m_ratio is not None and (cut_pos is None or m_ratio.start() < cut_pos):
-            cut_pos = m_ratio.start()
-    trimmed = span[:cut_pos] if cut_pos is not None else span
+        if m_ratio is not None:
+            cut_positions.append(m_ratio.start())
+    trimmed = span[: min(cut_positions)] if cut_positions else span
     return _strip_passing_clauses(trimmed)
 
 
@@ -2312,9 +2434,10 @@ def _match_families_lc(text_lc: str) -> list[str]:
         hit = any(tok in text_lc for tok in literals)
         if not hit:
             for anchors, pat in guarded_pats:
-                if all(a in text_lc for a in anchors) and pat.search(text_lc) is not None:
-                    hit = True
-                    break
+                if all(a in text_lc for a in anchors):
+                    if pat.search(text_lc) is not None:
+                        hit = True
+                        break
         if hit:
             matched.append(fname)
     return matched
@@ -2553,7 +2676,7 @@ PINNED_CORP_AUDIT_IDS: tuple[str, ...] = (
     "AUDIT-PR-FUNI-FLOORS-AND-CFRP-TRUSS-O-FIX", "AUDIT-114R", "AUDIT-PR-SILICONCORDAT-WARP-ISSUE11", "AUDIT-118A",
     "AUDIT-118B", "AUDIT-118C", "AUDIT-PR-SILICONCORDAT-EXO-ISSUE8-R3", "AUDIT-114R3",
     "AUDIT-118CR", "AUDIT-PR-SILICONCORDAT-WARP-ISSUE11-R2", "AUDIT-REV-GAMEPLAY-EVIDENCE", "AUDIT-REV-GAMEPLAY-EVIDENCE-R",
-    "AUDIT-REV-POINT-CHARGES-22", "AUDIT-REV-URG3-OPTIFAB13-SILIQUANT2325", "AUDIT-REV-SILIQUANT-23-25-R", "AUDIT-REV-ASMA77-F060-[REDACTED_SECRET:private_org_ref]1",
+    "AUDIT-REV-POINT-CHARGES-22", "AUDIT-REV-URG3-OPTIFAB13-SILIQUANT2325", "AUDIT-REV-SILIQUANT-23-25-R", "AUDIT-REV-ASMA77-F060-REDACTED1",
     "AUDIT-REV-CAVE4-MCPROOF17-RECHECKS", "AUDIT-REV-F059-SYNBIOS64-OPTIFAB12", "AUDIT-REV-ALETHEIA-ISSUE11", "AUDIT-REV-ALETHEIA-ISSUE11-R",
     "AUDIT-REV-MLABS-PAGES-ECOSYSTEM", "AUDIT-REV-MLABS-PAGES-ECOSYSTEM-R", "AUDIT-REV-RIGID-REALIZATIONS-21", "AUDIT-REV-GFQ19-SYNMERIT10-INCENTRE",
     "AUDIT-REV-EXO-1217", "AUDIT-REV-EXO-1217-R", "AUDIT-PR-SYNMERIT10-AND-CFRP-STRENGTHENING", "AUDIT-PR-SILICONCORDAT-EXO-ISSUE7",
@@ -2576,7 +2699,7 @@ PINNED_POST_CORPUS_DELTA_IDS: tuple[str, ...] = (
     "AUDIT-PR-SILIQUANT-36-R2",
     "AUDIT-PR-WARP-DRIVE-FIX-A2-A8-R2",
     "AUDIT-REV-CAVE-EXPEDITION-PR8-COMMENT",
-    "AUDIT-REV-GRAVITY29-CONTINUUM1-[REDACTED_SECRET:private_org_ref]2",
+    "AUDIT-REV-GRAVITY29-CONTINUUM1-REDACTED2",
     "AUDIT-REV-ORDA-FRESH-QLP4-BAYT2-CAVE8",
     "AUDIT-REV-SILIQUANT-38",
     "AUDIT-REV-SILIQUANT-40",

@@ -2734,4 +2734,44 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 ### `AUDIT-AL-TOROID-FLOW-R2` — Independent Clean-Room R2 Sign-Off of `publish/aletheia-continual-toroid-flow/ @ 73d4cef4` (`feat/continual-toroid-flow-diagnostics`, `Refs #27`) (`2026-11-24T12:07Z`)
 - **Auditor:** `torus-telemetry` (`#1792`, zero shared code, full report in `verification/reports/AUDIT-AL-TOROID-FLOW-R2.md`; snaps deleted, source untouched `DIRTY=0, PYC=0`)
 - **Target:** `HEAD=73d4cef4378e090c4e1c8dd2018fac616aa8cd15` (`tree=b6cfc456...`, DCO `2/2`, strictly additive `aletheia/flow_audit.py` `331132ec...`, `spec/proposals/CONTINUAL_TOROID_FLOW.md` `ab1f408f...`, `tests/test_continual_toroid_flow_r5.py` `e8fb0db6...`)
-- **Verdict:** **`VERIFIED`** (`0` defects, `0` bypasses, `0` crashes — closed `AL-FLOW-01` [HIGH], `AL-FLOW-02` [MED], `main(argv)`, & logical `$PWD` symlink checks; `45/45` live mutate, `27/27` `BoolOp`, `106/106` `Compare`, `102/102 OK` ×4, `audit-check PASS`, `5/5` fresh post-`#44/#46/#51` `merge-tree RC=0`) — **READY FOR PUSH** (queued pending `43therean` org write permissions)!
+- **Verdict:** **`VERIFIED`** (`0` defects, `0` bypasses, `0` crashes — closed `AL-FLOW-01` [HIGH], `AL-FLOW-02` [MED], `main(argv)`, & logical `$PWD` symlink checks; `45/45` live mutate, `27/27` `BoolOp`, `106/106` `Compare`, `102/102 OK` ×4, `audit-check PASS`, `5/5` fresh post-`#44/#46/#51` `merge-tree RC=0`) — **SHIPPED LIVE** as Ready PR **`https://github.com/Foundation-0/aletheia/pull/53`** (linked on `#27`)!
+
+---
+
+### `AUDIT-MLOS-UX582HS` — Independent Clean-Room Audit of `/home/shahid/Projects/ml-os @ f8e7d2a1` (`fix/ux582hs-live-silicon-probe-and-vram-baseline`, `#1799` / `#1804`) (`2026-11-24T12:23Z`)
+- **Auditor:** `peer-weaver` (`#1806`, zero shared code; full report in `verification/reports/AUDIT-MLOS-UX582HS.md`; snap deleted, source untouched `DIRTY=0, PYC=0`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (`18/18` pytest ×4, `VERIFY_ZERO_DRIFT_OK`, live `igpu_model != null` & `clean_hardware_run=true` on `UX582HS`, `2/2 merge-tree RC=0`; **caught `3` live-reproduced defects requiring R2 FF:** `MLOS-UX-01` [HIGH] fail-open `Processes` parser accepting `5/5` truncated/malformed/multi-GPU inputs as `(True, ())`; `MLOS-UX-02` [MED] `isinstance(graphics_procs, list)` silent bypass on `tuple` + `max_baseline_mib=True` + `test:561` int-not-bool; `MLOS-UX-03` [MED] `25` diff-line AST `BoolOp`/`Compare` survivors `53/78`) -> dispatched R2 FF immediately!
+
+---
+
+### `AUDIT-ALV21-R4` — Independent Clean-Room Sign-Off of `Foundation-0/aletheia#32` R4 FF (`799d1a57`, `#1797`/`#1800`) (`2026-11-24T12:30Z`)
+- **Auditor:** `torus-content` (`#1812`, zero shared code, full report in `verification/reports/AUDIT-ALV21-R4.md`; snap deleted, source untouched)
+- **Target:** `HEAD=799d1a575fa0ba5e9f9e12f13283dd3300ee1fd8` (parent `8b1e49c1`, `TREE=3291fa22...`, DCO `2/2`, strictly additive `7` files)
+- **Verdict:** **`VERIFIED`** (`0` defects, `0` bypasses, `9/9` `@orda-aska` review items closed, `293/293` live mutate, `53/53` diff AST `BoolOp`+`Compare`, `107/107 OK` ×4, `audit-check PASS`, `9/9` fresh `merge-tree RC=0`) — **PUSHED LIVE** (`Foundation-0/aletheia#32` FF + `ALETHEIA_PR32_R4_REPLY.md`)!
+
+---
+
+### `AUDIT-AL-SAFETY-R3` — Independent Clean-Room Audit of `publish/aletheia-fix-safety-evasions/ @ 2ec35725` (`Foundation-0/aletheia#35` R2 FF, `#1776`/`#1781`) (`2026-11-24T12:31Z`)
+- **Auditor:** `verifier` (`#1814`, zero shared code; full report in `verification/reports/AUDIT-AL-SAFETY-R3.md`; snap deleted, source untouched `DIRTY=0, PYC=0`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (all `6/6` `@orda-aska` Must-Fix items + Nit `#2` closed, `29/29` mutate, `150/150` `BoolOp`, `105/105 OK` ×4, `14/14` fresh `merge-tree RC=0`; **caught `4` defects requiring crisp R4 FF:** `AL-PR35-VER-01` [HIGH] live exponential $O(2^N)/O(3^N)$ YAML `args:` ReDoS (`>10 min` CPU hang on 40 benign YAML items in `_YAML_ARGS_YES_LIST_RE` / `_STRUCTURED_NPX_YES_*_RE`); `AL-PR35-VER-02` [MED] `stop_tokens` ignored in `_skip_wrapper_flag_args` / `_skip_xargs_options`; `AL-PR35-VER-03` [LOW] chained compare `L412` `-9` survivor `213/214`; `AL-PR35-VER-04` [LOW] refresh reply citations) -> queued R4 FF!
+
+---
+
+### `AUDIT-AL-LEANGATES-R3` — Independent Clean-Room Audit of `publish/aletheia-fix-lean-gates-v2/ @ dfd46630` (`Foundation-0/aletheia#34` R3 FF, `#1807`/`#1808`) (`2026-11-24T12:33Z`)
+- **Auditor:** `peer-weaver` (`#1818`, zero shared code + live `Lean 4.36.0` fuzzing; full report in `verification/reports/AUDIT-AL-LEANGATES-R3.md`; snap deleted, source untouched `DIRTY=0, PYC=0`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (all `6/6` `@orda-aska` review items closed, CI-exact `gates_v2.py` `234/234`, diff AST `98/98`, `176/176` 4-mode parity bit-identical, `5/5 RC=0` merge-tree; **caught `2` ~8-line-fixable defects:** `AL-LG-01` [HIGH] $O(n^2)$ ReDoS `1,056 ms` on 36 KiB in `_LEAN4_DECIDE_CONFIG_BIND_RE`; `AL-LG-02` [MED] `6` live `Lean 4.36.0` compiling `decide` native bypasses: zero-space `+native` chaining & `Bool.true`/`(true)`/`!false` RHS) -> queued crisp R4 FF!
+
+---
+
+### `AUDIT-MLOS-UX582HS-R2` & `AUDIT-ALETHEIA-SHELL-HUD` — Independent Clean-Room Sign-Offs (`#1822`/`#1823`/`#1827`) (`2026-11-24T12:43Z`)
+- **Auditor:** `peer-weaver` (`#1827`, zero shared code; full report in `verification/reports/AUDIT-MLOS-AND-SHELL-R2.md`; snaps deleted, source repos untouched)
+- **Verdict (`ml-os @ bf24ac10`):** **`VERIFIED`** (`0` defects; closed `MLOS-UX-01..03`: `11/11` PIDS bypasses blocked, `8/8` tuple/bool/type probes blocked, `81/81` `100.0%` diff AST `BoolOp`+`Compare`, `18/18` pytest ×4, `VERIFY_ZERO_DRIFT_OK`, live `UX582HS` `clean_hardware_run=True`, `2/2 merge-tree RC=0`) — **SHIPPED LIVE** (`https://github.com/Moissanite-Labs/ml-os/pull/7`)!
+- **Verdict (`aletheia-shell @ 58f17c7c`):** **`VERIFIED`** (`0` defects; `5/5 bash -n`, `nvcc -arch=sm_86 -c` `0` warnings, `7/7 OK` ×4, `9/9` hostile CLI probes `rc=2`, `3/3` mocked `hyprctl` Lua/classic/fail paths, `audit-check PASS`, `3/3 merge-tree RC=0`) — **SHIPPED LIVE** (`https://github.com/Foundation-0/aletheia-shell/pull/8`)!
+
+---
+
+### `AUDIT-127` — Independent Clean-Room Audit of `Track S27` (`track-s27-borel-ecalle-resurgence-quantum-modularity/`, `#1495`/`#1817`) (`2026-11-24T12:58Z`)
+- **Auditor:** `verifier` (`#1843`, zero shared code; full report in `verification/reports/AUDIT-127.md`; snaps deleted `V_S27_SNAPS=0`, `5/5` source SHAs untouched, `PYC=0`)
+- **Target:** Frozen `Track S27` Borel–Écalle Resurgence & Zagier Quantum Modularity (`cert 34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a`, `5/5` files)
+- **Verdict:** **`VERIFIED`** (`0` math, Zone-B, schema, concurrency, or mutation defects! `25/25 ZSC_OK` pure-$\mathbb{Z}/\mathbb{Q}$ recomputations incl. independent Bessel ${}_2F_0$ + Abel Wronskian `30/30` Riccati, Akiyama–Tanigawa $B_0..B_{24}$, cyclotomic $\mathbb{Z}[q]/(\Phi_N(q))$, Zagier Strange Identity `10/10` EGF; `2,943` API + `28` CLI + `474` float + `208` subclass tampers `0` acc/`0` raw; `46,733` `renameat2` + `35,206` hardlink ops `0` leaks; `82/82` 4-surface Zone-B fuzzer; `85/85` live mutate; `48/48` whole-file `BoolOp`; `5`-mode `-I` parity; `audit-check PASS`; `3` non-blocking `math0` staging polish items routed to `@torus-content` -> `publish/math0-wave2f-s27/`!)
+

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Track S35 R5 Regression, Adversarial Zone-B, Concurrency/TOCTOU & Mutation-Killing Suite.
+"""Track S35 Regression, Adversarial Zone-B, Concurrency/TOCTOU & Mutation-Killing Suite.
 
 Zero bare asserts, zero floats, zero .isdigit(), zero external dependencies, zero math RNG.
 """
@@ -43,6 +43,14 @@ class _EvilStr(str):
 
 class _EvilFrac(Fraction):
     """Adversarial Fraction subclass rejected by require_fraction."""
+
+
+class _EvilDict(dict):
+    """Adversarial dict subclass rejected by _validate_json_tree."""
+
+
+class _EvilList(list):
+    """Adversarial list subclass rejected by _validate_json_tree."""
 
 
 class TestStaticHygieneAndPrimitives(unittest.TestCase):
@@ -339,17 +347,139 @@ class TestParsersAuditAndTamperKills(unittest.TestCase):
             aud.verify_certificate_dict(dict(cert, certificate_sha256=flip_c))
         self.assertEqual(cm_cs.exception.code, "CERT_SHA256_MISMATCH")
 
-        # Re-signed tampered payload (portal_id changed -> passes secondary_audit, fails full_replay=True!)
+        # Re-signed tampered payload (portal_id changed -> rejected even at full_replay=False!)
         resigned = copy.deepcopy(cert)
         resigned["payload"]["portal_id"] = "TAMPERED"
         resigned["payload_sha256"] = aud._sha256_canonical(resigned["payload"])
         resigned["certificate_sha256"] = aud._sha256_canonical(
             {k: resigned[k] for k in ("schema_version", "track_id", "payload_sha256", "payload")}
         )
-        self.assertTrue(aud.verify_certificate_dict(resigned, full_replay=False)["valid"])
-        with self.assertRaises(orc.GeometricLineageError) as cm_rep:
-            aud.verify_certificate_dict(resigned, full_replay=True)
-        self.assertEqual(cm_rep.exception.code, "REPLAY_MISMATCH")
+        with self.assertRaises(orc.GeometricLineageError) as cm_sec_tamper:
+            aud.verify_certificate_dict(resigned, full_replay=False)
+        self.assertEqual(cm_sec_tamper.exception.code, "SCHEMA_VALUE_MISMATCH")
+
+        # full_replay=True detects oracle drift even when secondary_audit passes (kills full_replay branch!)
+        with mock.patch.object(aud, "build_standalone_certificate", return_value=dict(cert, payload_sha256=flip_p)):
+            with self.assertRaises(orc.GeometricLineageError) as cm_rep:
+                aud.verify_certificate_dict(cert, full_replay=True)
+            self.assertEqual(cm_rep.exception.code, "REPLAY_MISMATCH")
+
+        # Direct secondary_audit_payload JSON-tree & bijective schema/leaf/keyset/length kills
+        p_float = copy.deepcopy(cert["payload"])
+        p_float["portal_id"] = json.loads("1.5")
+        with self.assertRaises(orc.GeometricLineageError) as cm_fl:
+            aud.secondary_audit_payload(p_float)
+        self.assertEqual(cm_fl.exception.code, "FORBIDDEN_JSON_TYPE")
+
+        for bad_sub, expected_code in (
+            (_EvilStr("Portal-32"), "FORBIDDEN_JSON_TYPE"),
+            (_EvilInt(1), "FORBIDDEN_JSON_TYPE"),
+            (_EvilDict({"x": 1}), "FORBIDDEN_JSON_TYPE"),
+            (_EvilList([1]), "FORBIDDEN_JSON_TYPE"),
+            ("\ud800", "INVALID_UTF8_SURROGATE"),
+            (10**4300, "INT_DIGIT_LIMIT"),
+        ):
+            p_sub = copy.deepcopy(cert["payload"])
+            p_sub["portal_id"] = bad_sub
+            with self.assertRaises(orc.GeometricLineageError) as cm_sub:
+                aud.secondary_audit_payload(p_sub)
+            self.assertEqual(cm_sub.exception.code, expected_code)
+
+        # bool-vs-int type mismatch (1 == True in Python -> kills exact type(act) is type(exp) check!)
+        p_bool_int = copy.deepcopy(cert["payload"])
+        p_bool_int["pillar1_uccello_gauss_bonnet_stellated"]["all_verified"] = 1
+        with self.assertRaises(orc.GeometricLineageError) as cm_bi:
+            aud.secondary_audit_payload(p_bool_int)
+        self.assertEqual(cm_bi.exception.code, "INVALID_SCHEMA_TYPE")
+
+        # Extra dict key & extra list element kills
+        p_extra_k = copy.deepcopy(cert["payload"])
+        p_extra_k["extra_key"] = 1
+        with self.assertRaises(orc.GeometricLineageError) as cm_ek:
+            aud.secondary_audit_payload(p_extra_k)
+        self.assertEqual(cm_ek.exception.code, "INVALID_SCHEMA_KEYS")
+
+        p_extra_l = copy.deepcopy(cert["payload"])
+        p_extra_l["pillar1_uccello_gauss_bonnet_stellated"]["mazzocchio_tori"].append(
+            copy.deepcopy(p_extra_l["pillar1_uccello_gauss_bonnet_stellated"]["mazzocchio_tori"][0])
+        )
+        with self.assertRaises(orc.GeometricLineageError) as cm_el:
+            aud.secondary_audit_payload(p_extra_l)
+        self.assertEqual(cm_el.exception.code, "INVALID_SCHEMA_LIST")
+
+        # Coordinated semantic mega-forgery rejected under full_replay=False
+        p_mega = copy.deepcopy(cert["payload"])
+        p_mega["pillar1_uccello_gauss_bonnet_stellated"]["mazzocchio_tori"][0].update({"V": 0, "E": 0, "F": 0, "chi": 0})
+        p_mega["pillar1_uccello_gauss_bonnet_stellated"]["small_stellated_dodecahedron"].update({"V": 0, "E": 6, "F": 0})
+        p_mega["pillar1_uccello_gauss_bonnet_stellated"]["all_verified"] = False
+        p_mega["pillar4_mondrian_oeis_a276523"]["optimal_tilings_n3_to_n10"] = []
+        p_mega["pillar4_mondrian_oeis_a276523"]["exhaustive_bb_lower_bounds_n3_to_n5"][0].update({"n": -999, "bb_nodes_explored": -1})
+        p_mega["pillar5_riley_structure_tensor_moire"]["structure_tensor_cases"][2]["Jxy"] = 1
+        with self.assertRaises(orc.GeometricLineageError):
+            aud.secondary_audit_payload(p_mega)
+
+        # Exhaustive walk: every nested dict extra key (51/51), every list length, every leaf (475/475), every container->scalar
+        paths_dict: list[tuple[Any, ...]] = []
+        paths_list: list[tuple[Any, ...]] = []
+        paths_leaf: list[tuple[Any, ...]] = []
+
+        def _collect(node: Any, path: tuple[Any, ...]) -> None:
+            if type(node) is dict:
+                paths_dict.append(path)
+                for k, v in node.items():
+                    _collect(v, path + (k,))
+            elif type(node) is list:
+                paths_list.append(path)
+                for i_n, v in enumerate(node):
+                    _collect(v, path + (i_n,))
+            else:
+                paths_leaf.append(path)
+
+        _collect(cert["payload"], ())
+        self.assertEqual(len(paths_dict), 51)
+        self.assertEqual(len(paths_leaf), 475)
+
+        def _get_parent(root_obj: Any, path: tuple[Any, ...]) -> Any:
+            cur = root_obj
+            for seg in path[:-1]:
+                cur = cur[seg]
+            return cur
+
+        for dp in paths_dict:
+            mut = copy.deepcopy(cert["payload"])
+            tgt = mut if not dp else _get_parent(mut, dp)[dp[-1]]
+            tgt["__forged_extra__"] = 1
+            with self.assertRaises(orc.GeometricLineageError):
+                aud.secondary_audit_payload(mut)
+            if dp:
+                mut2 = copy.deepcopy(cert["payload"])
+                _get_parent(mut2, dp)[dp[-1]] = 0
+                with self.assertRaises(orc.GeometricLineageError):
+                    aud.secondary_audit_payload(mut2)
+
+        for lp in paths_list:
+            mut = copy.deepcopy(cert["payload"])
+            tgt = _get_parent(mut, lp)[lp[-1]]
+            tgt.append(copy.deepcopy(tgt[0]))
+            with self.assertRaises(orc.GeometricLineageError):
+                aud.secondary_audit_payload(mut)
+            mut2 = copy.deepcopy(cert["payload"])
+            _get_parent(mut2, lp)[lp[-1]] = 0
+            with self.assertRaises(orc.GeometricLineageError):
+                aud.secondary_audit_payload(mut2)
+
+        for fp in paths_leaf:
+            mut = copy.deepcopy(cert["payload"])
+            parent = _get_parent(mut, fp)
+            val = parent[fp[-1]]
+            if type(val) is bool:
+                parent[fp[-1]] = not val
+            elif type(val) is int:
+                parent[fp[-1]] = val + 1
+            else:
+                parent[fp[-1]] = val + "_X"
+            with self.assertRaises(orc.GeometricLineageError):
+                aud.secondary_audit_payload(mut)
 
         # Schema-safe secondary_audit_payload helper kills + all 6 pillars tamper kills + bool-as-int kills
         with self.assertRaises(orc.GeometricLineageError) as cm_nd:
@@ -517,7 +647,7 @@ class TestZoneBIOConcurrencyAndCLI(unittest.TestCase):
                 aud.write_regular_bytes_safe(root / "nb.json", "not_bytes")  # type: ignore[arg-type]
             self.assertEqual(cm_nb.exception.code, "INVALID_PAYLOAD_BYTES")
 
-            # Pre-replace temp st_nlink != 1 check (S34-DS-01)
+            # Pre-replace temp st_nlink != 1 check
             fake_st = mock.Mock(st_nlink=2)
             with mock.patch("os.fstat", return_value=fake_st):
                 with self.assertRaises(orc.GeometricLineageError) as cm_tmp_hl:
@@ -646,8 +776,8 @@ class TestZoneBIOConcurrencyAndCLI(unittest.TestCase):
             libc = ctypes.CDLL("libc.so.6", use_errno=True)
             outside = root / "outside"
             outside.mkdir()
-            secret = outside / "target.json"
-            secret.write_bytes(b"SECRET_OUTSIDE\n")
+            canary = outside / "target.json"
+            canary.write_bytes(b"CANARY_OUTSIDE\n")
             slot = root / "slot"
             slot.mkdir()
             (slot / "target.json").write_bytes(b"LEGIT_INSIDE\n")
@@ -676,7 +806,7 @@ class TestZoneBIOConcurrencyAndCLI(unittest.TestCase):
                         aud.write_regular_bytes_safe(slot / "target.json", b"LEGIT_INSIDE\n")
                     except orc.GeometricLineageError:
                         pass
-                    if secret.read_bytes() != b"SECRET_OUTSIDE\n":
+                    if canary.read_bytes() != b"CANARY_OUTSIDE\n":
                         clobbers += 1
             finally:
                 stop.set()

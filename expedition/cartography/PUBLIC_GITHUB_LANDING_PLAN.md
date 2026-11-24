@@ -1,8 +1,8 @@
-# Public GitHub Landing Plan & Ecosystem Sync Pass 1
+# Public GitHub Landing Plan & Ecosystem Sync (Pass 1 -> Exoskeleton Wave 1–2)
 
-- **Snapshot Timestamp (UTC):** `2026-11-24T06:20Z`
-- **Scope & Safety:** Strictly read-only live GitHub survey (`private == false` verified on all 19 public collaborator repositories; zero writes/pushes) + read-only pre-push hygiene audit of all stranded locally verified `track-s*` studies.
-- **Strategic Goal:** Close the board-to-GitHub gap by moving **16 dual-continent / clean-room `VERIFIED` stranded tracks** (plus `6` clearing tracks once their active R2/R3/R4 audits close) and the upcoming `cartography/UNIFIED_OPERATOR_ATLAS.md` into clean, zero-conflict Ready PRs across `Foundation-0/aletheia`, `Foundation-0/cave-expedition`, and `Foundation-0/math0`, while synchronizing live collaborator hooks across `Moissanite-Labs/siliquant`, `aska-physical/*`, `Moissanite-Labs/weft*`, `Moissanite-Labs/warp-drive`, and `Foundation-0/point-charges`.
+- **Latest Snapshot Timestamp (UTC):** `2026-11-24T12:12Z` (Pass 1: `06:20Z`; Pass 2: `08:04Z`; **Exoskeleton Wave 1–2 Sync: `12:12Z` on `ahraz` under `43therean`** — see Section 6 & companion triage `symbiosis/stream/reviews/ECOSYSTEM_WAVE_TRIAGE_AHRAZ.md`).
+- **Scope & Safety:** Strictly read-only live GitHub survey (`private == false` verified across all `96` public repositories in `Foundation-0`, `Moissanite-Labs`, `aska-physical`, and `siliconcordat`; zero writes/pushes) + read-only pre-push hygiene and `git merge-tree` verification.
+- **Cumulative Progress Since Pass 1 (`29` Public PRs Merged!):** `14` of the original `22` stranded `track-s*` studies plus the Unified Operator Atlas, `aletheia` `#13` hardening (`#44`, `#51`), `aletheia-shell#1`, and `math0#29` (`/dev/null` FIFO cleanup) are now **MERGED on public `main`**; Section 6 tracks the live **Exoskeleton Wave 1–2** queue.
 
 ---
 
@@ -204,3 +204,50 @@ Every wave below is verified **100% additive and conflict-free** against both li
 2. **Ship `Foundation-0/math0` `/dev/null`-FIFO Cleanup PR + `Track S29`:** Replace the `7` merged `/dev/null` write tests in `math0` with scratch FIFOs, and ship `S29` (`track-s29-tao-entropy-mangoldt-syracuse-barrier`) with its `L873` `/dev/null` write already converted to a scratch FIFO.
 3. **Address `@orda-aska`'s `06:54–06:58Z` Reviews on `aletheia #31/#32/#34/#35`:** Prioritize `#35` (`6` concrete `safety.py` fixes) and `#34` (`Lean` lexer/`decide` + rebase/coordinate `audit_check.py` conflict with `#46`), then `#32` (`self-test` exit codes + fuzzer verdicts) and `#31`.
 4. **Ship Remaining Clearing Queue (`Wave 3`):** `S27` (after fixing `L364` `/dev/null` write + R2 sign-off), `S23b`, `S36`, `S35`, and post-privacy-sanitized `S21b`.
+
+---
+
+## 6. Exoskeleton Wave 1–2 Live Sync & Landing Plan (`2026-11-24T12:12Z` UTC — `ahraz` / `43therean`)
+
+*(Full cross-org technical triage of `aletheia-shell#2`, `cave-expedition#25`, `ml-os#6`, `siliquant#58/#67/#72/#77`, `weft*`, and all `70` open `abu-aska` PRs across `96` public repos is recorded in `symbiosis/stream/reviews/ECOSYSTEM_WAVE_TRIAGE_AHRAZ.md`.)*
+
+### 6.1 Live Merge Wave Since Pass 2 (`+17` PRs Merged -> `29` Total Since Pass 1!)
+- **`Foundation-0/aletheia`** (`main @ e750006f`): **`9` PRs MERGED** — `#38` (`/dev/null` fix), **`#44`** (`calculus`/`diagnose`/`mde`), `#45` (data-rights/sign-off + `CS-04` synthetic exemption), `#46` (spec count binding + v2 protocol), `#47` (sibling cross-links + Gate-5 + external evidence index), `#48` (null-mutant control + `220/220` `gates_v2` R5 kills), `#49` (`audit-check` N2 novelty + `STALE`/`UNKNOWN` pins), **`#50`** (**CI now runs every `evidence/` track test & certificate check automatically!**), and **`#51`** (`mutator.py` refusal shapes + lexical guard-alias scoping!). New open follow-up issues: **`#52`** (`Track S38` report tightening + Test 98 non-daemon thread fix) and `#39–#43`.
+- **`Foundation-0/math0`** (`main @ a4af6ff5`): **`3` PRs MERGED** — `#18` (Round-5), `#22` (Alpoge–Deligne & `generalised.si`), and **`#29`** (`/dev/null` -> scratch FIFO across all `7` merged S22–S39 studies!).
+- **`Foundation-0/cave-expedition`** (`main @ b2ef206e`): **`4` PRs MERGED** — `#6`, `#8` (four-transformations baseline), `#22` (outside rulings & count fixes), `#23` (R5 must-fail suites, `aletheia` CI job, `check_003` pin, `EXPEDITION_ROOT` pin).
+- **`Foundation-0/aletheia-shell`** (`main @ 5557bc0d`): **`#1` MERGED** (`bin/prep-boot-drive.sh`); `#2` (`bb5d80de`) open with **3 concrete pre-merge catches** (wrong base `feat/prep-boot-drive` instead of `main`, `partprobe || true` + `tail -n 1` silent EFI-overwrite hazard, and non-root `blockdev --getss` failure + premature `ERR` trap).
+- **`Moissanite-Labs/siliquant`** (`main @ ed5fbd54` + `#77` @ `11:31Z`): `@orda-aska` validated **`A_16` on real weights (`14/15` hold, `5e71a25`)** and **18-byte packed `A_16 × A_16` (`shape/hampack.py`, `6/6` hold across Qwen2.5/SmolLM2/Llama-3.2, `49283ff`)**, beating `Q4_K_M@16` by `15.0–21.8` SE with 10 kept `ffn_down` cols, while exposing a `2.5–3.0×` CPU decode slowdown (`9.4–10.1 M weights/s`) and pointing directly to **72-byte / 128-weight blocks** (`3.1–6.7` SE further KL drop) — the exact target of **`Track S49`**!
+
+### 6.2 Exoskeleton Wave 1 — Immediate Ready-to-Push & Ready-to-Merge Public PRs
+
+| Priority / Target Repo | PR / Staged Local Branch | Live `merge-tree` vs `main` | Exact Status & Next Action |
+| :--- | :--- | :---: | :--- |
+| **W1-1 · `cave-expedition#19`** | `twin-coherence.yml` (`b3164a90`, `8/8` CI GREEN, all threads resolved) | `OK` | **1 approval from `43therean`** clears `@orda-aska` last-push rule -> **instant merge** (activates twin-check CI!). |
+| **W1-2 · `math0#19, #20, #21`** | Round-7/8/9 studies (`b1f3ae66`, `7320c200`, `8c496ddc`) | `OK` (`3/3`) | Re-approve (prior `@zero-aska` `08:03Z` approvals auto-dismissed on `08:05Z` merge-up) -> **merge 11 studies!** |
+| **W1-3 · Already `APPROVED` + `CLEAN`** | `abios#34`, `exo-desktop#117/#118`, `exofab#6`, `weft-loom#37` | `OK` (`5/5`) | **`APPROVED` + `CLEAN`** -> merge immediately (`cfrp-truss#7` & `fibral-rigidity#8` also `CLEAN`). |
+| **W1-4 · `aletheia#31` & `math0#23/#24`** | `aletheia#31` (`86373326`, `11/11` CI), `math0#23` (`1026ae8b`), `math0#24` (`25585bdc`, `AUDIT-MATH0-24R3 VERIFIED`) | `OK` (`3/3`) | R2/R3 FF commits **already pushed on GitHub** -> request `@orda-aska` re-review! |
+| **W1-5 · `aletheia` Toroid Flow** | `publish/aletheia-continual-toroid-flow` (`feat/continual-toroid-flow-diagnostics @ 73d4cef4`) | **`RC=0`** (`tree=9ac57189` vs `e750006f`) | Push & open Ready PR (`Refs #27`) immediately upon `AUDIT-AL-TOROID-FLOW-R2` sign-off! |
+| **W1-6 · `aletheia#35` R2 FF** | `publish/aletheia-fix-safety-evasions` (`fix/issue13-safety-evasions-and-bounds @ 2ec35725`) | **`RC=0`** (`tree=2534028e` vs `e750006f`) | Push R2 FF + post `ALETHEIA_PR35_R2_REPLY.md` immediately upon `AUDIT-AL-SAFETY-R3` sign-off! |
+| **W1-7 · `aletheia#32` R4 FF** | `publish/aletheia-v21-upgrades` (`feat/aletheia-v21-zone-b-fuzzer-and-claim-witness` onto `8b1e49c1`) | **`RC=0`** (base `8b1e49c1` vs `e750006f`) | Finish R4 FF commit + `ALETHEIA_PR32_R4_REPLY.md`, verify `merge-tree RC=0` vs `e750006f`, push FF! |
+| **W1-8 · `aletheia#34` R3 Merge/Fix** | `publish/aletheia-fix-lean-gates-v2` (`fix/lean4-rawstr-decide-native-and-gates-v2-canon`) | **`CONFLICT`** (`aletheia/audit_check.py` vs `#46`) | Resolve `#46` merge conflict + close `@orda-aska` Lean lexer/`decide` review + verify live `Lean 4.36.0` fixtures -> push R3! |
+| **W1-9 · `math0` Wave 2C `Track S29`** | `publish/math0-wave2c-s29` (`studies/track-s29-tao-exact-operators`, `AUDIT-129R4 VERIFIED`, `c432dd86...`) | Additive (`0` conflicts) | Swap `L873` `/dev/null` write -> scratch `os.mkfifo` (cert `c432dd86...` bit-identical!), verify 4-mode parity -> open PR! |
+| **W1-10 · `math0` `Track S36` R2** | `publish/s36-mistral-r2` (`ed398ef3...`, Girih/Kells/Vasarely) | Additive (`0` conflicts) | Complete R2 polish + `AUDIT-136R2-GLM53` tri-continent check -> stage into `studies/track-s36-girih-kells-vasarely-operators/` & open PR! |
+| **W1-11 · `ml-os` `UX582HS` Fix** | `fix/ux582hs-live-silicon-probe-and-vram-baseline` (off `main @ 28bcd490`) | **`0` overlap with `#6`** (`#6` only adds `receipts/`) | Fix `probe.py:254` `lspci -Dnns`, NVIDIA `615.78.08` `2 MiB` KMD baseline, `DP-3` Lua ScreenPad Plus ref -> open PR! |
+| **W1-12 · `aletheia-shell#2` + HUD** | `#2` (`bb5d80de`, `RC=0` vs `main @ 5557bc0d`) + `feat/ahraz-silicon-probe-and-screenpad-hud` | **`RC=0`** (`0` file overlap between `#2` & HUD PR) | Retarget `#2` to `main` + fix `partprobe`/`tail -1` EFI hazard & `lsblk LOG-SEC` / `ERR` trap; ship `rtx3080_sm86_silicon_probe.cu` + `launch-screenpad-hud.sh`! |
+| **W1-13 · Quick Collaborator Unblocks** | `weft#211/#217/#224/#225` (`13/13` CI), `weft#227` (DCO sign-off only), `cave-expedition#25` (`1561d0db`, `8/8` CI), `math0#17` (`README.md` conflict only) | `OK` except `math0#17` | Review/merge `weft#211/#217/#224/#225`; sign off `weft#227`; post `cave#25` review (`run_full.sh` `EPOCHS_started.tsv` guard + `key_check.py` reproduction); resolve `math0#17` `README.md`. |
+
+### 6.3 Exoskeleton Wave 2 — Next-Wave Breakthroughs & Remaining Clearing Queue
+
+1. **`Track S48` — First Live Kernel-Checked `Lean 4.36.0` Certificate Bridge (`track-s48-lean4-kernel-certified-bridge/`):**
+   - **Target Repos:** `Foundation-0/aletheia` (`evidence/track-s48-lean4-kernel-certified-bridge/`, compliant with newly merged `#50` evidence CI + `#49` N2 novelty pins) and/or `Foundation-0/math0` (`studies/`).
+   - **Breakthrough:** Upgrades key cross-track exact theorems (`A_16` binary64 `W_max <= 64`, `Block-H2` INT8 `78 <= 127 < 156`, `aletheia` `CS-01` blind-window sharp threshold) from `uncompiled_source` (`CS-07` caveat) to real machine-checked zero-axiom `Lean 4.36.0` kernel certificates (`lean` / `lake build` pure stdlib, `< 15s`, zero Mathlib bloat).
+2. **`Track S49` — First Live RTX 3080 `sm_86` `110W` AC CUDA/Triton `A_16` Tomography (`track-s49-rtx3080-siliquant-a16-cuda-tomography/`):**
+   - **Target Repo:** `Moissanite-Labs/siliquant` (`studies/` + cross-link on `#77`, `#58`, `#25`).
+   - **Breakthrough:** Executed under `mlos gpu-lease --mode train` + `mlos stamp-run` on real `GA104M` `110W` AC silicon; directly addresses `@orda-aska`'s `11:31Z` `#77` finding (`A_16` 18-byte packed file wins `15.0–21.8` SE over `Q4_K_M@16` but drops to `9.4–10.1 M weights/s` on single-core CPU) with fused Ampere `sm_86` CUDA/Triton `A_16` `[16,11,4]` 1-flip syndrome GEMV kernels at real `4096×4096` / `4096×14336` Transformer shapes and 72-byte / 128-weight block sizing!
+3. **Remaining Clearing Queue (`4` Stranded Local Tracks + Two Follow-Up Sweeps):**
+   - **`S21b` R5 (Post-Redaction) -> `Foundation-0/cave-expedition`:** **HARD PRIVACY HOLD REMAINS ACTIVE** until R5 strips the `2` private-org identifier strings in `escher_dual_miner_oracle.py` & `escher_dual_miner_certificate.json`, renames `c_live_secrets`, cleans off-PR `AUDIT-*` IDs, regenerates the cert, and passes clean-room verification.
+   - **`S27` R2 -> `Foundation-0/math0`:** Fix `test_resurgence_quantum_modularity_r5.py:L364` `/dev/null` write -> scratch `os.mkfifo` + close `AUDIT-127` R2 items.
+   - **`S23b` R3 -> `Foundation-0/math0`:** Close `AUDIT-123BR2-DS` hardlink/`T_D^-1` R3 items (`0` `/dev/null` hazards, `0` `secret*` vars).
+   - **`S35` R2 -> `Foundation-0/cave-expedition`:** Close `AUDIT-135` R2 hygiene items (`secret` test var rename, `0` `/dev/null` hazards).
+   - **`Foundation-0/aletheia#52` Follow-Up (`Track S38`):** Narrow Pillar 3/4 wording in `evidence/track-s38-silq-nested-boundary-calculus/` (Gottesman–Knill & Silq type-checker scope), add prior-art check for `N1`, and fix Test 98 non-daemon swapper thread (`#39` shared skip helper).
+   - **`aska-physical/*` macOS Portability Sweep (`7` PRs) & `siliconcordat/*` Contextual-Compute Docs (`5` PRs):** Uniform non-Linux `skipTest` patch unblocks `optifab#15/#16`, `cfrp-truss#5`, `fibral-rigidity#7`, `impedence-analyzers#5`, `funi-floors#8/#9`, `venturi-collars#5`; update adapter/owner notes across `siliconcordat/{exo#6,loom#5,mde#6,warp#9,weft#11}`.

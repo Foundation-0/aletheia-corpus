@@ -152,7 +152,7 @@ class TestZoneBStrictIO(unittest.TestCase):
         _expect_error("INT_BELOW_MIN", emo.require_int, 4, "n", min_value=5)
         _expect_error("INT_ABOVE_MAX", emo.require_int, 6, "n", max_value=5)
 
-        # Canonical lowest-terms rationals (S21B-DS-04)
+        # Canonical lowest-terms rationals
         _check(emo.require_exact_fraction(0, "q") == Fraction(0, 1), "int 0")
         _check(emo.require_exact_fraction(-3, "q") == Fraction(-3, 1), "int frac")
         _check(emo.require_exact_fraction(Fraction(6, 8), "q") == Fraction(3, 4), "Fraction")
@@ -163,6 +163,7 @@ class TestZoneBStrictIO(unittest.TestCase):
         _expect_error("INT_BIT_LIMIT_EXCEEDED", emo._parse_bounded_int_str, "9" * 620, "b")
         _expect_error("INVALID_INT_LITERAL", emo._parse_bounded_int_str, "", "b")
         _expect_error("INVALID_INT_LITERAL", emo._parse_bounded_int_str, "-", "b")
+        _expect_error("INVALID_INT_LITERAL", emo._parse_bounded_int_str, "1_0", "b")
         _expect_error("INVALID_INT_LITERAL", emo._parse_bounded_int_str, "\u0661", "b")
         _expect_error("INT_DIGIT_LIMIT_EXCEEDED", emo._parse_bounded_int_str, "9" * 621, "b")
         _check(emo.fmt_q(Fraction(5, 1)) == "5", "fmt_q int")
@@ -172,7 +173,7 @@ class TestZoneBStrictIO(unittest.TestCase):
         for bad_q in ("007", "-0", "-01", "00", "3/1", "0/1", "0/5", "2/4", "-4/6", "01/2", "1/02", "-0/3"):
             _expect_error("NON_CANONICAL_RATIONAL", emo.require_exact_fraction, bad_q, "q")
 
-        _expect_error("INVALID_FRACTION_TYPE", emo.require_exact_fraction, 1.5, "q")
+        _expect_error("INVALID_FRACTION_TYPE", emo.require_exact_fraction, json.loads("1.5"), "q")
         _expect_error("INVALID_FRACTION_TYPE", emo.require_exact_fraction, True, "q")
         _expect_error("INVALID_FRACTION_TYPE", emo.require_exact_fraction, _FracSub(1, 2), "q")
         _expect_error("INT_BIT_LIMIT_EXCEEDED", emo.require_exact_fraction, Fraction(10**5000, 1), "q")
@@ -218,7 +219,7 @@ class TestZoneBStrictIO(unittest.TestCase):
 
         emo.validate_json_value({"n": None, "b": True, "i": 1, "s": "x", "l": [1, 2]}, max_depth=2)
         _expect_error("JSON_DEPTH_EXCEEDED", emo.validate_json_value, {"a": {"b": 1}}, max_depth=1)
-        _expect_error("UNSUPPORTED_JSON_TYPE", emo.validate_json_value, {"f": 1.25})
+        _expect_error("UNSUPPORTED_JSON_TYPE", emo.validate_json_value, {"f": json.loads("1.25")})
         _expect_error("UNSUPPORTED_JSON_TYPE", emo.validate_json_value, (1, 2))
         _expect_error("INVALID_UTF8_SURROGATE", emo.validate_json_value, {"x": chr(0xD800)})
         _expect_error("INVALID_UTF8_SURROGATE", emo.validate_json_value, {chr(0xDC00): 1})
@@ -239,12 +240,14 @@ class TestZoneBStrictIO(unittest.TestCase):
         _check(emo.parse_strict_json_text('{"a":1}', max_bytes=7) == {"a": 1}, "exact max_bytes ok")
         _expect_error("INVALID_UTF8_SURROGATE", emo.parse_strict_json_text, '{"a":"\\ud800"}')
 
-        # Exact pathlib.Path type enforcement (S21B-DS-04 rejects Path subclasses!)
+        # Exact pathlib.Path type enforcement (rejects Path subclasses)
         _expect_error("INVALID_PATH_TYPE", emo.require_no_symlink_path, "not-a-path")
         _expect_error("INVALID_PATH_TYPE", emo.require_no_symlink_path, _PathSub("."))
         _expect_error("INVALID_PATH_NUL", emo.require_no_symlink_path, Path("a\x00b"))
         _expect_error("INVALID_UTF8_SURROGATE", emo.require_no_symlink_path, Path(chr(0xD800)))
         _expect_error("FILE_NOT_FOUND", emo.read_strict_utf8_file, Path("a" * 5000))
+        _expect_error("FILE_NOT_FOUND", emo.read_strict_utf8_file, Path("."))
+        _expect_error("FILE_NOT_FOUND", emo.read_strict_utf8_file, Path("/"))
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -268,7 +271,7 @@ class TestZoneBStrictIO(unittest.TestCase):
             symdir.symlink_to(sub)
             _expect_error("SYMLINK_ANCESTOR_FORBIDDEN", emo.read_strict_utf8_file, symdir / "f.txt")
 
-            # S21B-R3-BUG-02: relative paths under symlinked PWD (direct & nested) refused, absolute & unrelated PWD allowed
+            # Relative paths under symlinked PWD (direct & nested) refused, absolute & unrelated PWD allowed
             old_cwd = os.getcwd()
             old_pwd = os.environ.get("PWD")
             try:
@@ -281,6 +284,8 @@ class TestZoneBStrictIO(unittest.TestCase):
                 _expect_error("SYMLINK_ANCESTOR_FORBIDDEN", emo.require_no_symlink_path, Path("g.txt"))
                 os.environ["PWD"] = str(symdir)  # stale PWD != cwd must not falsely reject
                 emo.require_no_symlink_path(Path("g.txt"))
+                raw_rel, txt_rel = emo.read_strict_utf8_file(Path("g.txt"))
+                _check(raw_rel == b"ok\n" and txt_rel == "ok\n", "relative read_strict_utf8_file ok")
                 os.environ["PWD"] = str(root / "nonexistent_pwd")
                 emo.require_no_symlink_path(Path("g.txt"))
             finally:
@@ -292,6 +297,59 @@ class TestZoneBStrictIO(unittest.TestCase):
 
             _expect_error("FILE_NOT_FOUND", emo.read_strict_utf8_file, root / "missing.txt")
             _expect_error("FILE_NOT_FOUND", emo.read_strict_utf8_file, sub)
+
+            # Scratch FIFO inside TemporaryDirectory fails closed without blocking
+            fifo_path = root / "scratch.fifo"
+            os.mkfifo(fifo_path)
+            _expect_error("FILE_NOT_FOUND", emo.read_strict_utf8_file, fifo_path)
+
+            # Unreadable file (chmod 000) fails closed with FILE_READ_ERROR (zero raw PermissionError)
+            unreadable = root / "unreadable.json"
+            unreadable.write_bytes(b"{}\n")
+            os.chmod(unreadable, 0)
+            try:
+                if os.geteuid() != 0:
+                    _expect_error("FILE_READ_ERROR", emo.read_strict_utf8_file, unreadable)
+                    err_un = io.StringIO()
+                    with patch.object(sys, "stderr", err_un):
+                        rc_un = audit.main(["--check", str(unreadable)])
+                    _check(rc_un == 1 and "FAIL FILE_READ_ERROR" in err_un.getvalue(), "CLI chmod 000 fails closed")
+            finally:
+                os.chmod(unreadable, 0o600)
+
+            # Virtual procfs streaming read cap (st_size==0 must still enforce max_bytes)
+            proc_kallsyms = Path("/proc/kallsyms")
+            if proc_kallsyms.is_file():
+                _expect_error("FILE_TOO_LARGE", emo.read_strict_utf8_file, proc_kallsyms, max_bytes=64)
+
+            # Atomic dir_fd O_NOFOLLOW TOCTOU / OSError branches
+            import errno as _errno
+            with patch.object(emo.os, "open", side_effect=OSError(_errno.EACCES, "denied")):
+                _expect_error("FILE_READ_ERROR", emo._open_regular_file_nofollow, real)
+            real_open = os.open
+            call_n = {"n": 0}
+            def _eloop_dir(p_arg: str, flags: int, *a: object, **kw: object) -> int:
+                call_n["n"] += 1
+                if call_n["n"] == 2:
+                    raise OSError(_errno.ELOOP, "symlink dir")
+                return real_open(p_arg, flags, *a, **kw)
+            with patch.object(emo.os, "open", side_effect=_eloop_dir):
+                _expect_error("SYMLINK_ANCESTOR_FORBIDDEN", emo._open_regular_file_nofollow, sub / "f.txt")
+            def _eloop_leaf(p_arg: str, flags: int, *a: object, **kw: object) -> int:
+                if p_arg == "ok.txt":
+                    raise OSError(_errno.ELOOP, "symlink leaf")
+                return real_open(p_arg, flags, *a, **kw)
+            with patch.object(emo.os, "open", side_effect=_eloop_leaf):
+                _expect_error("SYMLINK_FORBIDDEN", emo._open_regular_file_nofollow, real)
+            with patch.object(emo.os, "fstat", side_effect=OSError(_errno.EIO, "fstat io")):
+                _expect_error("FILE_READ_ERROR", emo.read_strict_utf8_file, real)
+            with patch.object(emo.os, "read", side_effect=OSError(_errno.EIO, "read io")):
+                _expect_error("FILE_READ_ERROR", emo.read_strict_utf8_file, real)
+            # Multi-chunk streaming cap test (emulating st_size=0 virtual file > byte_limit)
+            fake_st = os.stat(real)
+            fake_zero_st = type(fake_st)((fake_st.st_mode, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+            with patch.object(emo.os, "fstat", return_value=fake_zero_st):
+                _expect_error("FILE_TOO_LARGE", emo.read_strict_utf8_file, real, max_bytes=3)
 
             crlf = root / "crlf.txt"
             crlf.write_bytes(b"a\r\nb\n")
@@ -445,7 +503,7 @@ class TestOperator1SelfApplication(unittest.TestCase):
         rej = emo.run_semantic_destruction_gate(lambda w: False, base, [{"id": "p", "op": "drop_required_field", "path": ["sig"]}])
         _check(rej["verdict"] == "VALID_WITNESS_REJECTED" and rej["passed"] is False, "always-false verifier rejected")
 
-        # S21B-DS-04: RuntimeError / RecursionError / ZeroDivisionError inside verifier_fn map cleanly to False
+        # RuntimeError / RecursionError / ZeroDivisionError inside verifier_fn map cleanly to False
         def _boom_runtime(_w: dict[str, object]) -> bool:
             raise RuntimeError("boom")
 
@@ -455,11 +513,12 @@ class TestOperator1SelfApplication(unittest.TestCase):
         _check(emo._invoke_verifier_strict(_boom_runtime, base) is False, "RuntimeError -> False")
         _check(emo._invoke_verifier_strict(_boom_recursion, base) is False, "RecursionError -> False")
 
-        # S21B-DS-04: non-callable hooks fail closed
+        # Non-callable hooks and missing required snapshot keys fail closed
         for fn in (emo.evaluate_s20d_self_application, emo.evaluate_corpus_self_application):
             _expect_error("INVALID_HOOK_CALLABLE", fn, bind_fn="bad")
             _expect_error("INVALID_HOOK_CALLABLE", fn, prov_fn="bad")
             _expect_error("INVALID_HOOK_CALLABLE", fn, destruct_fn="bad")
+            _expect_error("MISSING_REQUIRED_KEY", fn, {"claimed": {}, "artifact": {}, "file_sha256": {}})
 
         d0 = emo._apply_semantic_destruction(base, {"op": "corrupt_pinned_hash", "path": ["nested", "h"]})
         _check(d0["nested"]["h"].startswith("1"), "flip 0 -> 1")
@@ -499,16 +558,17 @@ class TestOperator1SelfApplication(unittest.TestCase):
         _check(op1a["internal_closure_share_q"] == "5/9" and op1a["irreducible_void_share_q"] == "4/9", "S20d Q")
         _check(all("witness_basis" in v for v in op1a["central_void"]), "S20d witness_basis tagged")
 
-        # S21B-DS-01 non-tautology: mutating claimed vs artifact genuinely flips fixed points to closed=False!
+        # Non-tautology: mutating claimed vs artifact genuinely flips fixed points to closed=False
         for mut_key in ("cert_file_sha256", "payload_sha256", "certificate_sha256"):
             s_bad = copy.deepcopy(emo.PINNED_S20D_SNAPSHOT)
             s_bad["claimed"][mut_key] = "0" * 64
             res_bad = emo.evaluate_s20d_self_application(s_bad)
-            _check(res_bad["pillar1_passed"] is False and res_bad["fixed_points_closed"] == 4, f"S20d digest drift {mut_key}")
+            _check(res_bad["pillar1_passed"] is False and res_bad["fixed_points"][0]["closed"] is False and res_bad["fixed_points_closed"] == 4, f"S20d digest drift {mut_key}")
 
         s_bad_p1 = copy.deepcopy(emo.PINNED_S20D_SNAPSHOT)
         s_bad_p1["claimed"]["family_max"] = 4
-        _check(emo.evaluate_s20d_self_application(s_bad_p1)["pillar1_passed"] is False, "S20d claimed != artifact range fails")
+        res_bad_p1 = emo.evaluate_s20d_self_application(s_bad_p1)
+        _check(res_bad_p1["pillar1_passed"] is False and res_bad_p1["fixed_points"][0]["closed"] is False, "S20d claimed != artifact range fails")
 
         s_bad_p2 = copy.deepcopy(emo.PINNED_S20D_SNAPSHOT)
         s_bad_p2["artifact"]["implemented_zone_b_clauses"].pop()
@@ -580,8 +640,11 @@ class TestOperator2DualComplexMiner(unittest.TestCase):
         _check(len(cells) == 9 and cells[0] == "**AUDIT-T1**" and cells[8] == "ok\\", "9-col split")
         cells2 = emo.split_markdown_table_row("a|b\\")
         _check(cells2 == ["a", "b\\"], "no outer pipes + trailing backslash")
+        _check(emo.split_markdown_table_row("| `$` | $u|v$ | `x|y` |") == ["`$`", "$u|v$", "`x|y`"], "math and backtick pipes preserved")
+        _expect_error("INVALID_AUDIT_IDS_TYPE", emo.expand_atomic_audit_ids, "AUDIT-1")
+        _expect_error("INVALID_AUDIT_IDS_TYPE", emo.expand_atomic_audit_ids, 123)
 
-        # S21B-DS-02: mixed verdicts preserved & advisory/upgrade verdicts handled accurately
+        # Mixed verdicts preserved & advisory/upgrade verdicts handled accurately
         _check(emo.extract_primary_verdict("**DUAL-CONTINENT `VERIFIED`** (`0`)") == "VERIFIED", "dual-continent")
         _check(emo.extract_primary_verdict("**`VERIFIED`** *(upgraded from `PARTIAL/FRAGILE`)*") == "VERIFIED", "upgraded verified")
         _check(emo.extract_primary_verdict("**`VERIFIED` (with routing advisory)**") == "VERIFIED", "verified advisory")
@@ -635,7 +698,7 @@ class TestOperator2DualComplexMiner(unittest.TestCase):
         )
         _expect_error("EMPTY_AUDIT_LOG", emo.parse_audit_log_markdown, "# Empty log\nno rows here")
 
-        # S21B-DS-03: earliest split across literals & guarded regexes, multi-line tail stripping, size bound & linear speed
+        # Earliest split across literals & guarded regexes, multi-line tail stripping, size bound & linear speed
         ev_lit_and_re = "ok; **ONLY 1 defect** first; **HOWEVER** later `10**5000`. All other probes cleanly rejected!"
         span_re_first = emo.extract_defect_span("v", ev_lit_and_re)
         _check(span_re_first.startswith("**ONLY 1 defect**") and "All other probes" not in span_re_first, "regex earlier than literal")
@@ -693,7 +756,14 @@ class TestOperator2DualComplexMiner(unittest.TestCase):
 
         t0 = time.perf_counter()
         _check(emo.classify_defect_span("cites `a.py:1`", "|" * emo.MAX_EVIDENCE_CHARS) == ["OBS_STALE_ANCHOR"], "32768 pipes classified")
-        _check((time.perf_counter() - t0) < 1.0, "linear-time <1s on 32768 pipes")
+        _check((time.perf_counter() - t0) < 1, "linear-time <1s on 32768 pipes")
+        # Section boundary isolation (### and ## stop section capture cleanly)
+        sec_md = "### AUDIT-B1\n- **Verdict:** **`VERIFIED`**\nbody1\n## Next Heading\n- **Verdict:** **`FALSIFIED`**\n### AUDIT-B2\n- **Verdict:** **`VERIFIED`**\nbody2\n"
+        sec_parsed = emo.parse_audit_log_markdown(sec_md)
+        _check(len(sec_parsed) == 2 and "FALSIFIED" not in sec_parsed[0]["evidence"] and "body2" not in sec_parsed[0]["evidence"], "section stops at ## and ###")
+        # Inline passing clause stripping: keep defect override, drop pure passing clause
+        _check("passed cleanly" not in emo._strip_passing_clauses("NaN passed cleanly; cites `a.py:1`"), "pure passing clause stripped")
+        _check("defect" in emo._strip_passing_clauses("passed cleanly except 1 defect; cites `a.py:1`"), "defect override clause retained")
 
     def test_dual_complex_tomography_and_hitting_set(self) -> None:
         small = emo.compute_dual_complex_tomography(
@@ -758,6 +828,8 @@ class TestLiveDiskExtractionAndCLI(unittest.TestCase):
             "MAX_JSON_BYTES = 2000000",
             "MAX_INT_BITS = 2048",
             "MAX_INT_DIGITS = 620",
+            "NON_CONST_SENTINEL = frozenset('ab')",
+            "BOOL_SENTINEL = True",
             "def _require_valid_utf8_str(v): return v",
             "def require_str(v): return v",
             "def require_bool(v): return v",
@@ -940,6 +1012,7 @@ class TestLiveDiskExtractionAndCLI(unittest.TestCase):
 
         live_s20d = emo.extract_s20d_snapshot_from_dir(s20d, corpus_dir=corp)
         live_corp = emo.extract_corpus_snapshot_from_dir(corp)
+        _check(live_corp["artifact"]["root_and_tools_bytes"] == 300, "root + tools bytes counted accurately")
         op1_s20d = emo.evaluate_s20d_self_application(live_s20d)
         op1_corp = emo.evaluate_corpus_self_application(live_corp)
         op2 = emo.compute_dual_complex_tomography(
@@ -1016,7 +1089,7 @@ class TestLiveDiskExtractionAndCLI(unittest.TestCase):
             (sym_git_parent / ".git").symlink_to(bad_git_dir / ".git")
             _expect_error("SYMLINK_FORBIDDEN", emo._extract_corpus_git_metadata, sym_git_parent)
 
-            # S21B-DS-04: empty / mismatched pins rejected fail-closed!
+            # Empty / mismatched pins rejected fail-closed
             _expect_error("PIN_KEYS_MISMATCH", emo.verify_live_disk_parity, root, expected_s20d_pins={})
             _expect_error("PIN_KEYS_MISMATCH", emo.verify_live_disk_parity, root, expected_s20d_pins=s20d_pins, expected_corp_pins={})
             _expect_error("INVALID_PIN_SET", emo.verify_live_disk_parity, root, expected_s20d_pins=s20d_pins, expected_corp_pins=corp_pins, expected_corp_ids=["AUDIT-M1"])
@@ -1059,6 +1132,10 @@ class TestLiveDiskExtractionAndCLI(unittest.TestCase):
             bad_float = root / "bad_float.py"
             bad_float.write_text("x = 1.5\n", encoding="utf-8")
             _expect_error("TRUST_PATH_FLOAT_CONST", emo._inspect_python_ast_trust_file, bad_float)
+            bool_py = root / "bool_const.py"
+            bool_py.write_text("MAX_JSON_DEPTH = True\n", encoding="utf-8")
+            _, bool_consts, _ = emo._inspect_python_ast_trust_file(bool_py)
+            _check("MAX_JSON_DEPTH" not in bool_consts, "bool constant excluded from int_consts")
             _check(emo._extract_s20d_implemented_clauses({}, set()) == ["zero_floats_trust_path", "zero_bare_asserts"], "partial AST clauses")
 
             # Direct _verify_cert_internal_hashes (with re-signed outer cert_sha for payload check!) & _parse_sha256sums_strict
@@ -1089,11 +1166,36 @@ class TestLiveDiskExtractionAndCLI(unittest.TestCase):
                 _check(snap_v["artifact"]["self_hash_excluded_from_cert"] is False, "report sha inside cert flips self_hash_excluded False")
                 _check(snap_v["artifact"]["meta_claims_outside_cert"] is False, "mutate inside cert flips meta_claims_outside False")
 
+                # Report missing meta words (while cert has none) -> meta_claims_outside_cert must still flip False
+                rv2 = Path(td_void) / "sub_no_meta"
+                rv2.mkdir()
+                self._build_realistic_mini_expedition(rv2)
+                s20d_v2 = rv2 / "track-s20d-claim-to-witness-tomography"
+                rep_p2 = s20d_v2 / "CLAIM_WITNESS_TOMOGRAPHY_REPORT.md"
+                rep_p2.write_text(rep_p2.read_text(encoding="utf-8").replace("mutate", "checks").replace("BoolOp", "ops"), encoding="utf-8")
+                snap_v2 = emo.extract_s20d_snapshot_from_dir(s20d_v2)
+                _check(snap_v2["artifact"]["meta_claims_outside_cert"] is False, "missing meta words in report flips False")
+
+                # Mocked self-hash collision in cert (with report hash excluded) -> self_hash_excluded_from_cert must flip False
+                c_v2_txt = (s20d_v2 / "claim_witness_certificate.json").read_text(encoding="utf-8")
+                embedded_hex = json.loads(c_v2_txt)["payload_sha256"]
+                real_sha256 = hashlib.sha256
+                class _FakeSha:
+                    def hexdigest(self) -> str:
+                        return embedded_hex
+                def _sha_collide(data: bytes) -> object:
+                    if data == (s20d_v2 / "claim_witness_certificate.json").read_bytes():
+                        return _FakeSha()
+                    return real_sha256(data)
+                with patch.object(emo.hashlib, "sha256", side_effect=_sha_collide):
+                    snap_v3 = emo.extract_s20d_snapshot_from_dir(s20d_v2)
+                _check(snap_v3["artifact"]["self_hash_excluded_from_cert"] is False, "self-hash inside cert flips False")
+
             _expect_error("MALFORMED_SHA256SUMS_LINE", emo._parse_sha256sums_strict, "badline\n")
             _expect_error("DUPLICATE_SHA256SUMS_PATH", emo._parse_sha256sums_strict, f"{'a'*64}  x\n{'b'*64}  x\n")
             _expect_error("EMPTY_SHA256SUMS", emo._parse_sha256sums_strict, "\n\n")
 
-        # S21B-DS-01 PROOF: Replacing real files with `{}` stubs FAILS CLOSED even with matching pins!
+        # Replacing real files with `{}` stubs fails closed even with matching pins
         for stub_target, exp_err in (
             ("s20d_cert_stub", "INVALID_DICT_TYPE"),
             ("s20d_empty_family", "S20D_CERT_PARSE_ERROR"),
@@ -1245,7 +1347,7 @@ class TestLiveDiskExtractionAndCLI(unittest.TestCase):
                 rc = audit.main(["--live-disk", str(root / "missing_exp")])
             _check(rc == 1 and "FAIL EXPEDITION_ROOT_NOT_DIR" in err.getvalue(), "CLI live-disk fail")
 
-            # S21B-R3-BUG-03: strict argv validation (non-list, non-str, str-subclass, surrogate all rc=1 cleanly)
+            # Strict argv validation (non-list, non-str, str-subclass, surrogate all rc=1 cleanly)
             for bad_argv, expected_code in (
                 ([123], "INVALID_STR_TYPE"),
                 ([_StrSub("--check"), str(good_path)], "INVALID_STR_TYPE"),
@@ -1258,7 +1360,7 @@ class TestLiveDiskExtractionAndCLI(unittest.TestCase):
                     rc_bad = audit.main(bad_argv)  # type: ignore[arg-type]
                 _check(rc_bad == 1 and f"FAIL {expected_code}" in eb.getvalue(), f"CLI bad argv {expected_code}")
 
-            # S21B-R3-BUG-02: live subprocess relative --check inside symlinked PWD fails closed with rc=1!
+            # Live subprocess relative --check inside symlinked PWD fails closed with rc=1
             real_cwd = root / "real_cwd"
             real_cwd.mkdir()
             (real_cwd / "c.json").write_bytes(emo.canonical_json_bytes(cert) + b"\n")
@@ -1286,6 +1388,26 @@ class TestLiveDiskExtractionAndCLI(unittest.TestCase):
                 with patch.object(sys, "stdout", buf):
                     rc = audit.main(["--live-disk", str(root), "--json"])
                 _check(rc == 0 and json.loads(buf.getvalue())["live_parity_verified"] is True, "CLI live-disk json")
+
+        # Privacy-clean redaction & leak checks across all track files
+        _check("AUDIT-REV-ASMA77-F060-REDACTED1" in emo.PINNED_CORP_AUDIT_IDS, "redacted corpus ID present")
+        _check("AUDIT-REV-GRAVITY29-CONTINUUM1-REDACTED2" in emo.PINNED_POST_CORPUS_DELTA_IDS, "redacted delta ID present")
+        _check(emo._normalize_audit_id("AUDIT-PUBLIC-OK") == "AUDIT-PUBLIC-OK", "public ID unchanged")
+        forbidden_needles = (
+            "aska-" + "digital",
+            "aska-" + "site",
+            "private-" + "publish",
+            "sta" + "tos",
+            "eth" + "0s",
+            "/" + "home" + "/",
+            "/" + "Users" + "/",
+            "/" + "dev" + "/" + "null",
+        )
+        for p_item in sorted(_HERE.iterdir()):
+            if p_item.is_file():
+                body_lc = p_item.read_text(encoding="utf-8").lower()
+                for needle in forbidden_needles:
+                    _check(needle.lower() not in body_lc, f"privacy leak {needle!r} in {p_item.name}")
 
         committed = _HERE / "escher_dual_miner_certificate.json"
         if committed.is_file():
