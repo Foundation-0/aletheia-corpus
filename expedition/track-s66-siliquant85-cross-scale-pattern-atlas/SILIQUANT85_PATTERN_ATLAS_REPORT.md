@@ -92,17 +92,17 @@ While global `7`-arm agreement is high (`NF4` always #7, `Q4_K_M@16` #5–#6), i
 
 ## 4. Verification Summary & 4-File Core Manifest
 
-- **5-Mode Isolated Parity + `umask 077` (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42`):** `PASS` (`--standalone --json` byte-identical to `0o600` disk cert, `--check`, live read-only `--verify-portal` `18/18` SHA-256 + `16/16` JSONL rows, `9/9` R5 tests `0` warnings).
-- **Exhaustive Adversarial Tamper Sweep (`FR0` + Direct `secondary_audit_payload`):** `4,282/4,282` rejected cleanly (`443` leaves, `91` dicts, `0` bypasses, `0` raw crashes).
-- **4-Surface Zone-B Fuzzer (`CLI + FR1 + FR0 + SEC`):** `82/82 PASS` (`25/25 + 19/19 + 19/19 + 19/19`, `0` bypasses, `0` crashes).
-- **Live Guard Mutation (`--guards require_ok --workers 4 --max-mutants 0`):** `111/111 PASS` (`3/3` oracle + `108/108` audit, `100.0%`, `0` survivors, `truncated = false`).
-- **Whole-File Exhaustive AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`):** `127/127 PASS` (`21/21` oracle + `106/106` audit, `100.0%`, `0` survivors).
+- **4-Mode Isolated Parity + `umask 077` (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -B`):** `PASS` (`--standalone --json` byte-identical to `0o600` disk cert, `--check`, live read-only `--verify-portal` `18/18` SHA-256 + `16/16` JSONL rows, `9/9` R5 tests `0` warnings).
+- **Exhaustive Adversarial Tamper Sweep (`FR0` + Direct `secondary_audit_payload`):** `6,940/6,940` rejected cleanly (`443` leaves, `91` dicts, incl. `str`/`list`/`dict` type swaps, `0` bypasses, `0` raw crashes).
+- **4-Surface Adversarial Fuzzer (`CLI + FR1 + FR0 + SEC`):** `82/82 PASS` (`25/25 + 19/19 + 19/19 + 19/19`, `0` bypasses, `0` crashes).
+- **Live Guard Mutation (`--guards require_ok --workers 4 --timeout 180 --max-mutants 0`):** `117/117 PASS` (`3/3` oracle + `114/114` audit, `100.0%`, `0` survivors, `0` timeouts, `truncated = false`).
+- **Whole-File Exhaustive AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`):** `136/136 PASS` (`21/21` oracle + `115/115` audit, `100.0%`, `0` survivors).
 
 | File | Lines | Bytes | Mode | SHA-256 |
 |---|---:|---:|:---:|---|
 | `siliquant85_pattern_oracle.py` | `647` | `28,169` | `0o644` | `5707f63238063e496965242d85afc74eb63fce2149845b21ab2010ef5cfa88b7` |
-| `siliquant85_pattern_audit.py` | `746` | `30,509` | `0o644` | `d50862152ede44ff27fb196ee64982a97d10a1c8251ebd69fb15bdf419bfc877` |
-| `test_siliquant85_pattern_r5.py` | `733` | `45,423` | `0o644` | `b0c13e5d46bbe47e404136a723585b557df22f9fc69c0c75330e784fa1299560` |
+| `siliquant85_pattern_audit.py` | `784` | `31,848` | `0o644` | `89366c99b00a2c8a535e0acd9c14763f1700afa54004da1ff9867f3550ba3a6a` |
+| `test_siliquant85_pattern_r5.py` | `790` | `49,527` | `0o644` | `46577ac45dbac2834d0a4d50603b03b24e67c5711543225d37bbe06dbf826ee1` |
 | `siliquant85_pattern_certificate.json` | `1` | `11,230` | `0o600` | `c2a15fdbdfd3245b8ab4bf7eb6772f66b1399831026680d5307c2a3be6ccf08b` |
 
 - `payload_sha256`: `55116e879ab53a07c12f23b3191310b551a12e629e07afaa866feea5bff72911`

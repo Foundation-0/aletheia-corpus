@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Independent Pure-Z/Q Zone-B Verifier for Track S64:
+Independent Pure-Z/Q Verifier:
 Silicon-to-Universal Exact-Operator Correspondence & Obstruction Atlas.
 
-Zero-dependency stdlib verifier hardening all Zone-B trust paths:
+Zero-dependency stdlib verifier hardening all untrusted boundary paths:
   - Iterative JSON tree validation (depth <= 64, int bit_length <= 2048,
     strict int/bool/str/list/dict types, zero floats, zero lone surrogates).
   - Positive rational denominator guards before every division.
@@ -524,13 +524,13 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         raise AuditError("P1_LADDER_ORDER", "S53 eta ladder must strictly decrease")
     m_pkg = _parse_positive_rational(p1.get("live_100hz_mean_pkg_mw_q"), "mean_pkg_mw")
     m_psys = _parse_positive_rational(p1.get("live_100hz_mean_psys_mw_q"), "mean_psys_mw")
-    m_dark = _parse_positive_rational(p1.get("live_100hz_mean_dark_inpkg_mw_q"), "mean_dark_mw")
-    if not (m_pkg > m_psys and m_dark > 0):
+    _parse_positive_rational(p1.get("live_100hz_mean_dark_inpkg_mw_q"), "mean_dark_mw")
+    if m_pkg <= m_psys:
         raise AuditError("P1_PSYS_OBSTRUCTION", "psys vendor-scale obstruction violated")
     if oracle.round_q_1e6(m_pkg / m_psys) != _parse_positive_rational(p1.get("psys_vendor_scale_obstruction_ratio_r6_q"), "psys_ratio"):
         raise AuditError("P1_RATIO_MISMATCH", "pkg/psys ratio mismatch")
     if _parse_positive_rational(p1.get("schur_100hz_mean_eta_r6_q"), "schur_100hz_eta") <= s53_etas[0]:
-        raise AuditError("P1_RC_OBSTRUCTION", "100 Hz Schur eta must exceed multi-second S53 baseline")
+        raise AuditError("P1_RC_OBSTRUCTION", "100 Hz Schur eta must exceed multi-second baseline")
 
     # Pillar 2 semantic checks
     p2 = _req_dict(sampled.get("pillar_2_hysteresis_and_yield_wall"), "pillar_2")
@@ -549,10 +549,15 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     r_dram = _req_dict(p3.get("rdtsc_dram_64mib"), "p3.dram")
     r_dram_obs = [_parse_positive_rational(v, f"dram_r[{i}]") for i, v in enumerate(_req_list(r_dram.get("s39_r2_to_r5_r6_q"), "dram_r"))]
     r_dram_null = [_parse_positive_rational(v, f"dram_null[{i}]") for i, v in enumerate(_req_list(r_dram.get("s39_shuffle_null_r2_to_r5_r6_q"), "dram_null"))]
+    if len(r_dram_obs) != 4 or len(r_dram_null) != 4:
+        raise AuditError("P3_PRISM_LEN", "DRAM prism and shuffle-null lists must have length 4")
     if not (r_dram_obs[0] < r_dram_null[0]):
         raise AuditError("P3_DRAM_NULL", "DRAM R2 must be below its amplitude-preserving shuffle null")
     ch100 = _req_dict(p3.get("live_100hz_channels"), "p3.ch100")
-    dark_r2 = _parse_positive_rational(_req_list(_req_dict(ch100.get("dark_inpkg_mw"), "dark").get("s39_r2_to_r5_r6_q"), "dark_r")[0], "dark_r2")
+    dark_r_list = _req_list(_req_dict(ch100.get("dark_inpkg_mw"), "dark").get("s39_r2_to_r5_r6_q"), "dark_r")
+    if len(dark_r_list) != 4:
+        raise AuditError("P3_PRISM_LEN", "dark_inpkg_mw prism list must have length 4")
+    dark_r2 = _parse_positive_rational(dark_r_list[0], "dark_r2")
     if dark_r2 <= Fraction(3, 1):
         raise AuditError("P3_SUPER_NYQUIST", "dark_inpkg_mw R2 must exceed white-noise 3.0")
 
@@ -708,19 +713,31 @@ def verify_live_receipts(work_dir: Path) -> dict[str, Any]:
             raise AuditError("REPLAY_MISMATCH", f"Pillar-1 replay mismatch on {ck}")
 
     p2 = payload["pillar_2_hysteresis_and_yield_wall"]
+    e1 = replayed["exp1"]
     for k in (
         "green_2area_tpkg_cpufan_open",
         "green_2area_tpkg_cpufan_closed",
         "green_2area_tpkg_ppkg_open",
         "green_2area_tpkg_ppkg_closed",
+        "ramp_up_2c_mean_tpkg_mc_q",
+        "ramp_down_2c_mean_tpkg_mc_q",
         "cpu_fan_min_rpm",
         "cpu_fan_max_rpm",
     ):
         if p2[k] != e2[k]:
             raise AuditError("REPLAY_MISMATCH", f"Pillar-2 replay mismatch on {k}")
+    for pk, reg_name, ek in (
+        ("l1_16kib_p50_cyc_per_step_q", "l1_16kib_quiescent", "p50_cyc_per_step_q"),
+        ("l3_16mib_p50_cyc_per_step_q", "l3_16mib_boundary", "p50_cyc_per_step_q"),
+        ("dram_64mib_p50_cyc_per_step_q", "dram_64mib_chase", "p50_cyc_per_step_q"),
+        ("l1_max_avalanche_len", "l1_16kib_quiescent", "max_avalanche_len"),
+        ("l3_max_avalanche_len", "l3_16mib_boundary", "max_avalanche_len"),
+        ("dram_max_avalanche_len", "dram_64mib_chase", "max_avalanche_len"),
+    ):
+        if p2[pk] != e1[reg_name][ek]:
+            raise AuditError("REPLAY_MISMATCH", f"Pillar-2 exp1 replay mismatch on {pk}")
 
     p3 = payload["pillar_3_spectral_prism_and_nulls"]
-    e1 = replayed["exp1"]
     if (
         p3["rdtsc_l1_16kib"] != e1["l1_16kib_quiescent"]
         or p3["rdtsc_l3_16mib"] != e1["l3_16mib_boundary"]
@@ -747,11 +764,14 @@ def verify_live_receipts(work_dir: Path) -> dict[str, Any]:
             raise AuditError("REPLAY_MISMATCH", f"Pillar-4 replay mismatch on {k}")
 
     p5 = payload["pillar_5_landauer_thermodynamic_gap"]
-    if (
-        p5["exp3_p1_landauer_ratio_bracket"] != e3["p1_landauer_ratio_bracket"]
-        or p5["exp3_p8_landauer_ratio_bracket"] != e3["p8_landauer_ratio_bracket"]
+    for pk, ek in (
+        ("exp3_p1_temp_k_q", "p1_temp_k_q"),
+        ("exp3_p8_temp_k_q", "p8_temp_k_q"),
+        ("exp3_p1_landauer_ratio_bracket", "p1_landauer_ratio_bracket"),
+        ("exp3_p8_landauer_ratio_bracket", "p8_landauer_ratio_bracket"),
     ):
-        raise AuditError("REPLAY_MISMATCH", "Pillar-5 Landauer replay mismatch")
+        if p5[pk] != e3[ek]:
+            raise AuditError("REPLAY_MISMATCH", f"Pillar-5 replay mismatch on {pk}")
 
     return {
         "all_verified": True,

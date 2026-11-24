@@ -87,15 +87,18 @@ All verification checks ran cleanly with zero compiled binaries (`ELF = 0`), zer
   - `rapl_landauer_audit.py --standalone --json`: bit-identical across all `4` modes (`6de0a116cf30eba53f32b210290aa83e389a8eaa72efcba6ffb014dcbb3c1856`, matching committed `0o600` `rapl_landauer_certificate.json`).
   - `rapl_landauer_audit.py --check rapl_landauer_certificate.json --json`: bit-identical (`ed9a504cb4ba0c78877a50d088eca1f0a4e39cd268e59bd93f277093ead94afb`, `valid: true`, `full_replay: true`) across all `4` modes.
   - `test_rapl_landauer_r5.py`: **`8/8 OK`** across all `4` modes plus hardened `umask 077` (`OK`).
+- **R2 Adversarial Closure (`S61-VER-01..03`, `5/5` Frozen Silicon Artifacts Bit-Identical):**
+  - `secondary_audit_payload` (both direct and `full_replay=False`) enforces all `127` `_dec*` display strings (`102` exact ±1-ULP locked; `25` bounded to exact floor-quantized `*_q` / physical fan intervals), recomputes/pins Landauer brackets (`eta_*`, `r2_pkg_landauer_bits_*`) and `r2_temp_pkg_k`, verifies `ops_per_sec_dec0`, `pkg/core_pj_per_op`, regime invariants (`R0`–`R6`), all `10` pairwise contrasts/ratios, the `1/100` permutation grid, duplicate-free `a/b` Schur partitions with SPD `[|A|, 0, 0]` inertia, contiguous `blind_cluster_labels`, and `blind_rapl_best_cluster_id` precision/recall algebraic consistency (`0` bypasses across all `6/6` targeted re-signed semantic forgeries and `1,270/1,270` `_dec*` semantic/format tamper probes across `FR0` & `SEC`).
+  - Enforced physical silicon package temperature bounds (`0..150,000` mC) in `validate_snapshot_structure` and `r2_t_k > 0` in `evaluate_regime_physics_and_landauer`, `n_written > 0` short-write guard in `write_regular_bytes_safe`, strict zero-float/subclass JSON tree validation inside `oracle.canonical_json_bytes`, and early NUL-byte validation on CLI path arguments in `_parse_cli_args`.
 - **4-Surface Adversarial Fuzzer (`CLI`, `FR1`, `FR0`, `SEC_DIRECT`):** **`82 / 82` PASS** (`25/25 CLI + 19/19 FR1 + 19/19 FR0 + 19/19 SEC_DIRECT`, `bypasses=0, crashes=0`).
 - **Live Mutation Testing (`aletheia mutate --guards require_ok --workers 4 --max-mutants 0 --work-root . --add-cwd`):**
-  - `rapl_landauer_oracle.py`: **`62 / 62` (`100.0%`, `survived=0`, `truncated=False`, `PASS`)**
-  - `rapl_landauer_audit.py`: **`162 / 162` (`100.0%`, `survived=0`, `truncated=False`, `PASS`)**
-  - Combined: **`224 / 224` (`100.0%`, `0` survivors)**
-- **Exhaustive Whole-File DFS AST `BoolOp` (`OP_SWAP` + `SUBCOND_DEL`):**
-  - `rapl_landauer_oracle.py`: **`17/17 + 42/42 = 59 / 59` (`100.0%`, `surv=[]`)**
-  - `rapl_landauer_audit.py`: **`26/26 + 66/66 = 92 / 92` (`100.0%`, `surv=[]`)**
-  - Combined: **`151 / 151` (`100.0%`, `0` survivors)**
+  - `rapl_landauer_oracle.py`: **`70 / 70` (`100.0%`, `survived=0`, `truncated=False`, `PASS`)**
+  - `rapl_landauer_audit.py`: **`201 / 201` (`100.0%`, `survived=0`, `truncated=False`, `PASS`)**
+  - Combined: **`271 / 271` (`100.0%`, `0` survivors)**
+- **Exhaustive Whole-File DFS AST Boolean-Operator Mutation (Operator Swap + Subcondition Deletion):**
+  - `rapl_landauer_oracle.py`: **`18/18 + 44/44 = 62 / 62` (`100.0%`, `surv=[]`)**
+  - `rapl_landauer_audit.py`: **`32/32 + 84/84 = 116 / 116` (`100.0%`, `surv=[]`)**
+  - Combined: **`50/50 + 128/128 = 178 / 178` (`100.0%`, `0` survivors)**
 - **`aletheia audit-check . --strict-ancestors --safety-scan --scripts rapl_landauer_audit.py test_rapl_landauer_r5.py`:** **`PASS`** (`9` files, `2/2` R4 scripts passed, `0` findings, `0` leaks, `0` CRLF, `0` bare `assert`s).
 
 ### Complete File Manifest
@@ -108,7 +111,7 @@ All verification checks ran cleanly with zero compiled binaries (`ELF = 0`), zer
 | `rapl_landauer_capture.py` | `181` | `6,560` | `0o644` | `e32cbed6f68a2f4a5025d8a9a6e4808278af0f3df24c52035b4ff7e2e3adeb37` |
 | `rapl_landauer_snapshot.json` | `1` | `108,783` | `0o600` | `e8d56a8c393cdd47f44f5c54f79f8c5feb8f13ad8fc61285819a3c54d5e2049f` |
 | `mlos_zone_b_receipt.json` | `93` | `2,646` | `0o600` | `b5f5ae7d77053177ac2f0a8d35a8763f896d71dda196f7f566b8b0219ef11ec1` |
-| `rapl_landauer_oracle.py` | `1,094` | `47,862` | `0o644` | `5fabe0ac625aa272febc0d2ede5da843aeaae0a6fd4be881ef21b07a315270f1` |
-| `rapl_landauer_audit.py` | `933` | `44,741` | `0o644` | `6aa574763cf97e83f235f5da4108f31b2b56b4b92d4cef55a4fd4b893e9046d5` |
+| `rapl_landauer_oracle.py` | `1,127` | `49,433` | `0o644` | `a64998f00dc3e748ff9e88db661b5726037da6c451878958e9abb40dbfd67c8c` |
+| `rapl_landauer_audit.py` | `1,116` | `53,943` | `0o644` | `7a7451d216448551784a35ea0a143495ed1bd62b913ff0728f1c5f48c41061f6` |
 | `rapl_landauer_certificate.json` | `1` | `11,447` | `0o600` | `6de0a116cf30eba53f32b210290aa83e389a8eaa72efcba6ffb014dcbb3c1856` |
-| `test_rapl_landauer_r5.py` | `1,139` | `62,078` | `0o644` | `81e4c5ecf56abd2c7063f2a1d0847fce17689773833fcfe0f74d345c3fa53f43` |
+| `test_rapl_landauer_r5.py` | `1,321` | `74,999` | `0o644` | `4c922ee3c1735a7118705837e1767cc30dbd199719445ee1a0115179a365911d` |

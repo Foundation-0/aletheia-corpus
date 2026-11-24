@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ceer_silicon_oracle.py — Pure-Z/Q (exact int / Fraction) oracle for Track S62
+ceer_silicon_oracle.py — Pure-Z/Q (exact int / Fraction) oracle for the
 3-cycle Calculational-Experimental Epistemic Recursion (CEER: Lean 4.36.0 <-> silicon).
 
 Recomputes every Cycle 0, Cycle 1, and Cycle 2 observable, exact 3x3 Schur-complement
@@ -23,7 +23,7 @@ class OracleError(ValueError):
 
 
 def _req_int(value: Any, label: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise OracleError("NON_INTEGER_VALUE", f"{label} must be exact int")
     return value
 
@@ -36,15 +36,51 @@ def _req_pos(value: Any, label: str) -> int:
 
 
 def _req_dict(value: Any, label: str) -> dict[str, Any]:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         raise OracleError("BAD_OBJECT", f"{label} must be dict")
     return value
 
 
 def _req_list(value: Any, label: str) -> list[Any]:
-    if not isinstance(value, list):
+    if type(value) is not list:
         raise OracleError("BAD_LIST", f"{label} must be list")
     return value
+
+
+def _reject_constant(token: str) -> Any:
+    raise OracleError("NON_FINITE_JSON", f"forbidden JSON constant: {token}")
+
+
+def _reject_float(token: str) -> Any:
+    raise OracleError("FLOAT_FORBIDDEN", f"floating-point literal forbidden: {token}")
+
+
+def _strict_pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in out:
+            raise OracleError("DUPLICATE_KEY", f"duplicate JSON key: {k}")
+        out[k] = v
+    return out
+
+
+def _parse_json_bytes(raw: bytes, label: str) -> dict[str, Any]:
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise OracleError("INVALID_UTF8", f"invalid UTF-8 in {label}") from exc
+    try:
+        obj = json.loads(
+            text,
+            parse_constant=_reject_constant,
+            parse_float=_reject_float,
+            object_pairs_hook=_strict_pairs_hook,
+        )
+    except OracleError:
+        raise
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
+        raise OracleError("INVALID_JSON", f"malformed JSON in {label}: {exc}") from exc
+    return _req_dict(obj, label)
 
 
 def _seg_map(telemetry: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -53,7 +89,7 @@ def _seg_map(telemetry: dict[str, Any]) -> dict[str, dict[str, Any]]:
     for idx, item in enumerate(segs):
         obj = _req_dict(item, f"segments[{idx}]")
         sid = obj.get("segment_id")
-        if not isinstance(sid, str) or not sid:
+        if type(sid) is not str or not sid:
             raise OracleError("BAD_SEGMENT_ID", f"segments[{idx}] missing segment_id")
         if sid in out:
             raise OracleError("DUPLICATE_SEGMENT_ID", f"duplicate segment_id {sid}")
@@ -492,30 +528,44 @@ def verify_disjoint_held_out_levers(preregs: list[dict[str, Any]]) -> dict[str, 
     }
 
 
-def _sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def _read_artifact_bytes(
+    track_dir: Path, rel: str, preloaded_bytes: dict[str, bytes] | None
+) -> bytes:
+    if preloaded_bytes is not None:
+        if rel not in preloaded_bytes:
+            raise OracleError("MISSING_ARTIFACT", f"missing preloaded artifact {rel}")
+        return preloaded_bytes[rel]
+    try:
+        return (track_dir / rel).read_bytes()
+    except OSError as exc:
+        raise OracleError("READ_FAILED", f"cannot read {rel}: {exc.strerror}") from exc
 
 
-def _load_json(path: Path) -> dict[str, Any]:
-    return _req_dict(json.loads(path.read_text(encoding="utf-8")), path.name)
-
-
-def compute_ceer_summary(track_dir: Path) -> dict[str, Any]:
+def compute_ceer_summary(
+    track_dir: Path, preloaded_bytes: dict[str, bytes] | None = None
+) -> dict[str, Any]:
     preregs: list[dict[str, Any]] = []
     tels: list[dict[str, Any]] = []
     chain_hashes: dict[str, str] = {}
     for cid in (0, 1, 2):
-        pr_path = track_dir / f"cycle_{cid}_prereg.json"
-        tel_path = track_dir / f"cycle_{cid}_telemetry.json"
-        th_path = track_dir / "CEERSiliconCerts" / f"CEER_Cycle{cid}_Theory.lean"
-        vd_path = track_dir / "CEERSiliconCerts" / f"CEER_Cycle{cid}_Verdict.lean"
-        pr_sha = _sha256_file(pr_path)
-        tel_sha = _sha256_file(tel_path)
-        th_sha = _sha256_file(th_path)
-        vd_sha = _sha256_file(vd_path)
-        pr = _load_json(pr_path)
-        tel = _load_json(tel_path)
-        if pr.get("cycle_id") != cid or tel.get("cycle_id") != cid:
+        pr_rel = f"cycle_{cid}_prereg.json"
+        tel_rel = f"cycle_{cid}_telemetry.json"
+        th_rel = f"CEERSiliconCerts/CEER_Cycle{cid}_Theory.lean"
+        vd_rel = f"CEERSiliconCerts/CEER_Cycle{cid}_Verdict.lean"
+        pr_raw = _read_artifact_bytes(track_dir, pr_rel, preloaded_bytes)
+        tel_raw = _read_artifact_bytes(track_dir, tel_rel, preloaded_bytes)
+        th_raw = _read_artifact_bytes(track_dir, th_rel, preloaded_bytes)
+        vd_raw = _read_artifact_bytes(track_dir, vd_rel, preloaded_bytes)
+        pr_sha = hashlib.sha256(pr_raw).hexdigest()
+        tel_sha = hashlib.sha256(tel_raw).hexdigest()
+        th_sha = hashlib.sha256(th_raw).hexdigest()
+        vd_sha = hashlib.sha256(vd_raw).hexdigest()
+        pr = _parse_json_bytes(pr_raw, pr_rel)
+        tel = _parse_json_bytes(tel_raw, tel_rel)
+        if (
+            _req_int(pr.get("cycle_id"), f"{pr_rel}.cycle_id") != cid
+            or _req_int(tel.get("cycle_id"), f"{tel_rel}.cycle_id") != cid
+        ):
             raise OracleError("CYCLE_ID_MISMATCH", f"cycle_id mismatch at cycle {cid}")
         if pr.get("theory_lean_sha256") != th_sha:
             raise OracleError("THEORY_SHA_MISMATCH", f"cycle {cid} prereg theory_lean_sha256 mismatch")

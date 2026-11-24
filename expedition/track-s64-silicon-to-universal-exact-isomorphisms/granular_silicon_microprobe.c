@@ -1,6 +1,6 @@
 /*
- * Granular Live Silicon Micro-Probe for Track S64
- * (Silicon-to-Universal Exact-Operator Correspondence & Obstruction Atlas).
+ * Granular Live Silicon Micro-Probe:
+ * Silicon-to-Universal Exact-Operator Correspondence & Obstruction Atlas.
  *
  * Strictly zero microphone, zero camera, zero display access.
  * Captures pure integer hardware observables directly on Intel i9-11900H:
@@ -17,7 +17,9 @@
  * Emits strict pure-integer JSON (zero floating-point values!).
  */
 
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -74,12 +76,12 @@ typedef struct {
     char rapl_path[5][128];
     int64_t rapl_max[5];
     int rapl_ok[5];
-    char coretemp_pkg[128];
-    char coretemp_c0[128];
-    char coretemp_c1[128];
-    char coretemp_c7[128];
-    char fan_cpu[128];
-    char fan_gpu[128];
+    char coretemp_pkg[320];
+    char coretemp_c0[320];
+    char coretemp_c1[320];
+    char coretemp_c7[320];
+    char fan_cpu[320];
+    char fan_gpu[320];
 } SensorPaths;
 
 static void discover_sensors(SensorPaths *sp) {
@@ -107,7 +109,7 @@ static void discover_sensors(SensorPaths *sp) {
     struct dirent *ent;
     while ((ent = readdir(d)) != NULL) {
         if (strncmp(ent->d_name, "hwmon", 5) != 0) continue;
-        char npath[160], name[64];
+        char npath[320], name[64];
         snprintf(npath, sizeof(npath), "/sys/class/hwmon/%s/name", ent->d_name);
         if (read_str_trim(npath, name, sizeof(name)) != 0) continue;
         if (strcmp(name, "coretemp") == 0) {

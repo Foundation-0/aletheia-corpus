@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-test_ceer_silicon_r5.py — Comprehensive Aletheia R5, Zone-B, Lean 4 trust-escape,
-and 100% mutation-killing test suite for Track S62 (3-cycle CEER: Lean 4.36.0 <-> silicon).
+test_ceer_silicon_r5.py — Comprehensive R5, filesystem/JSON hardening, Lean 4 trust-escape,
+and 100% mutation-killing test suite for 3-cycle CEER (Lean 4.36.0 <-> silicon).
 
 Fast in-memory and scratch-directory tests run first (so fail-fast mutation sweeps kill
 mutants in <0.15s); live Lean 4.36.0 end-to-end verification runs last.
@@ -66,18 +66,39 @@ class Test01OracleCore(unittest.TestCase):
             with self.assertRaises(O.OracleError) as cm:
                 O._req_pos(bad_pos, "x")
             self.assertEqual(cm.exception.code, "NON_POSITIVE_VALUE")
-        for bad in (True, False, "5", None, []):
+        for bad in (True, False, _SubInt(5), "5", None, []):
             with self.assertRaises(O.OracleError) as cm:
                 O._req_int(bad, "x")
             self.assertEqual(cm.exception.code, "NON_INTEGER_VALUE")
         self.assertEqual(O._req_dict({"a": 1}, "d"), {"a": 1})
-        with self.assertRaises(O.OracleError) as cm:
-            O._req_dict([], "d")
-        self.assertEqual(cm.exception.code, "BAD_OBJECT")
+        for bad_d in ([], _SubDict(a=1)):
+            with self.assertRaises(O.OracleError) as cm:
+                O._req_dict(bad_d, "d")
+            self.assertEqual(cm.exception.code, "BAD_OBJECT")
         self.assertEqual(O._req_list([1], "l"), [1])
+        for bad_l in ({}, _SubList([1])):
+            with self.assertRaises(O.OracleError) as cm:
+                O._req_list(bad_l, "l")
+            self.assertEqual(cm.exception.code, "BAD_LIST")
+        # Strict oracle JSON byte parser & artifact reader
+        self.assertEqual(O._parse_json_bytes(b'{"k":1}', "t"), {"k": 1})
+        for raw, code in (
+            (b"\xff\xfe", "INVALID_UTF8"),
+            (b"{bad", "INVALID_JSON"),
+            (b'{"a":NaN}', "NON_FINITE_JSON"),
+            (b'{"a":1.5}', "FLOAT_FORBIDDEN"),
+            (b'{"a":1,"a":2}', "DUPLICATE_KEY"),
+            (b"[1,2]", "BAD_OBJECT"),
+        ):
+            with self.assertRaises(O.OracleError) as cm:
+                O._parse_json_bytes(raw, "t")
+            self.assertEqual(cm.exception.code, code)
         with self.assertRaises(O.OracleError) as cm:
-            O._req_list({}, "l")
-        self.assertEqual(cm.exception.code, "BAD_LIST")
+            O._read_artifact_bytes(_TRACK_DIR, "missing.json", {})
+        self.assertEqual(cm.exception.code, "MISSING_ARTIFACT")
+        with self.assertRaises(O.OracleError) as cm:
+            O._read_artifact_bytes(_TRACK_DIR, "does_not_exist_r2.json", None)
+        self.assertEqual(cm.exception.code, "READ_FAILED")
 
     def test_seg_map_and_get_seg(self) -> None:
         m = O._seg_map({"segments": [{"segment_id": "s1"}, {"segment_id": "s2"}]})
@@ -85,7 +106,7 @@ class Test01OracleCore(unittest.TestCase):
         with self.assertRaises(O.OracleError) as cm:
             O._get_seg(m, "missing")
         self.assertEqual(cm.exception.code, "MISSING_SEGMENT")
-        for bad_seg in ({"segment_id": ""}, {"segment_id": 123}, {}):
+        for bad_seg in ({"segment_id": ""}, {"segment_id": 123}, {"segment_id": _SubStr("s1")}, {}):
             with self.assertRaises(O.OracleError) as cm:
                 O._seg_map({"segments": [bad_seg]})
             self.assertEqual(cm.exception.code, "BAD_SEGMENT_ID")
@@ -489,6 +510,8 @@ class Test02OracleExtractionAndChain(unittest.TestCase):
 
             _rewrite_and_expect("cycle_0_prereg.json", lambda o: o.update({"cycle_id": 9}), "CYCLE_ID_MISMATCH")
             _rewrite_and_expect("cycle_0_telemetry.json", lambda o: o.update({"cycle_id": 9}), "CYCLE_ID_MISMATCH")
+            _rewrite_and_expect("cycle_0_prereg.json", lambda o: o.update({"cycle_id": False}), "NON_INTEGER_VALUE")
+            _rewrite_and_expect("cycle_0_telemetry.json", lambda o: o.update({"cycle_id": False}), "NON_INTEGER_VALUE")
             _rewrite_and_expect("cycle_0_prereg.json", lambda o: o.update({"theory_lean_sha256": "0" * 64}), "THEORY_SHA_MISMATCH")
             _rewrite_and_expect("cycle_0_telemetry.json", lambda o: o.update({"prereg_sha256": "0" * 64}), "PREREG_TEL_MISMATCH")
 
@@ -553,7 +576,16 @@ class Test03JsonTreeAndStrictParse(unittest.TestCase):
             A._validate_json_tree([d64])
         self.assertEqual(cm.exception.code, "DEPTH_LIMIT")
 
-        A._validate_json_tree({"a": [None, True, False, 42, "ok"]})
+        A._validate_json_tree({"a": [None, True, False, 42, (1 << A.MAX_INT_BITS) - 1, "ok"]})
+        for big_i in (1 << A.MAX_INT_BITS, 10**2000):
+            with self.assertRaises(A.AuditError) as cm:
+                A._validate_json_tree({"x": big_i})
+            self.assertEqual(cm.exception.code, "INT_BIT_LIMIT")
+        with mock.patch.object(A, "MAX_JSON_NODES", 3):
+            A._validate_json_tree([1, 2])
+            with self.assertRaises(A.AuditError) as cm:
+                A._validate_json_tree([1, 2, 3])
+            self.assertEqual(cm.exception.code, "NODE_LIMIT")
         for bad in (json.loads("1.5"), _SubDict(a=1), _SubList([1]), _SubInt(1), _SubStr("x"), (1, 2)):
             with self.assertRaises(A.AuditError) as cm:
                 A._validate_json_tree(bad)
@@ -596,7 +628,7 @@ class Test03JsonTreeAndStrictParse(unittest.TestCase):
             self.assertEqual(cm.exception.code, code)
 
 
-class Test04ZoneBFilesystemAndCLI(unittest.TestCase):
+class Test04HardenedFilesystemAndCLI(unittest.TestCase):
     def test_verified_cwd_darwin_and_cli_path_arg(self) -> None:
         cwd = os.getcwd()
         with mock.patch.dict(os.environ, {"PWD": cwd}):
@@ -610,22 +642,45 @@ class Test04ZoneBFilesystemAndCLI(unittest.TestCase):
             self.assertEqual(A._verified_cwd(), Path(cwd))
         with mock.patch.dict(os.environ, {"PWD": "/nonexistent_ceer_pwd_dir"}):
             self.assertEqual(A._verified_cwd(), Path(cwd))
+        with mock.patch.object(A.os, "environ", {"PWD": "/tmp/\ud800"}):
+            self.assertEqual(A._verified_cwd(), Path(cwd))
+        st_root_lnk = os.stat_result((stat.S_IFLNK | 0o777, 1, 1, 1, 0, 0, 0, 0, 0, 0))
+        st_root_dir = os.stat_result((stat.S_IFDIR | 0o755, 1, 1, 1, 0, 0, 0, 0, 0, 0))
+        st_user_lnk = os.stat_result((stat.S_IFLNK | 0o777, 1, 1, 1, 1000, 1000, 0, 0, 0, 0))
         with mock.patch.object(sys, "platform", "darwin"):
-            self.assertEqual(A._normalize_darwin_prefix(Path("/tmp")), Path("/private/tmp"))
-            self.assertEqual(A._normalize_darwin_prefix(Path("/tmp/a.json")), Path("/private/tmp/a.json"))
-            self.assertEqual(A._normalize_darwin_prefix(Path("/var/b")), Path("/private/var/b"))
-            self.assertEqual(A._normalize_darwin_prefix(Path("/etc/c")), Path("/private/etc/c"))
-            self.assertEqual(A._normalize_darwin_prefix(Path("/tmp2/d")), Path("/tmp2/d"))
+            with mock.patch.object(os, "lstat", return_value=st_root_lnk):
+                with mock.patch.object(os, "readlink", side_effect=lambda p: "private" + p):
+                    self.assertEqual(A._normalize_darwin_prefix(Path("/tmp")), Path("/private/tmp"))
+                    self.assertEqual(A._normalize_darwin_prefix(Path("/tmp/a.json")), Path("/private/tmp/a.json"))
+                    self.assertEqual(A._normalize_darwin_prefix(Path("/var/b")), Path("/private/var/b"))
+                    self.assertEqual(A._normalize_darwin_prefix(Path("/etc/c")), Path("/private/etc/c"))
+                    self.assertEqual(A._normalize_darwin_prefix(Path("/tmp2/d")), Path("/tmp2/d"))
+                with mock.patch.object(os, "readlink", return_value="other/tmp"):
+                    self.assertEqual(A._normalize_darwin_prefix(Path("/tmp/a.json")), Path("/tmp/a.json"))
+            with mock.patch.object(os, "lstat", return_value=st_root_dir), mock.patch.object(os, "readlink", return_value="private/tmp"):
+                self.assertEqual(A._normalize_darwin_prefix(Path("/tmp/a.json")), Path("/tmp/a.json"))
+            with mock.patch.object(os, "lstat", return_value=st_user_lnk):
+                with mock.patch.object(os, "readlink", return_value="private/tmp"):
+                    self.assertEqual(A._normalize_darwin_prefix(Path("/tmp/a.json")), Path("/tmp/a.json"))
+            with mock.patch.object(os, "lstat", side_effect=OSError("no")):
+                self.assertEqual(A._normalize_darwin_prefix(Path("/tmp/a.json")), Path("/tmp/a.json"))
         with mock.patch.object(sys, "platform", "linux"):
             self.assertEqual(A._normalize_darwin_prefix(Path("/tmp/a.json")), Path("/tmp/a.json"))
 
-        for bad, code in (("", "BAD_PATH"), ("a\x00b", "BAD_PATH"), ("-x", "FLAG_LIKE_PATH"), ("--check", "FLAG_LIKE_PATH")):
+        for bad, code in (
+            ("", "BAD_PATH"),
+            (123, "BAD_PATH"),
+            ("a\x00b", "NUL_IN_STRING"),
+            ("/tmp/\ud800.json", "SURROGATE_CHAR"),
+            ("-x", "FLAG_LIKE_PATH"),
+            ("--check", "FLAG_LIKE_PATH"),
+        ):
             with self.assertRaises(A.AuditError) as cm:
                 A._check_cli_path_arg(bad)
             self.assertEqual(cm.exception.code, code)
         self.assertTrue(A._check_cli_path_arg("rel.json").is_absolute())
 
-    def test_read_and_write_zone_b_hardening(self) -> None:
+    def test_read_and_write_filesystem_hardening(self) -> None:
         with tempfile.TemporaryDirectory(prefix="ceer_zb_") as td:
             root = Path(td)
             f1 = root / "ok.json"
@@ -735,14 +790,22 @@ class Test04ZoneBFilesystemAndCLI(unittest.TestCase):
             self.assertGreater(calls["n"], 1)
 
             f3 = root / "short.json"
-            with mock.patch.object(os, "write", return_value=0):
+            sw_calls = {"n": 0}
+
+            def _zero_once(*_a, **_kw):
+                sw_calls["n"] += 1
+                if sw_calls["n"] > 1:
+                    raise RuntimeError("write loop did not abort on 0-byte write")
+                return 0
+
+            with mock.patch.object(os, "write", side_effect=_zero_once):
                 with self.assertRaises(A.AuditError) as cm:
                     A.write_atomic_0600(f3, b"abc")
                 self.assertEqual(cm.exception.code, "SHORT_WRITE")
             self.assertFalse(f3.exists())
             self.assertEqual([p.name for p in root.glob(".short.json.*")], [])
 
-            # Wrapped OSErrors: chmod 500 dir on write, mocked lstat/open/read errors
+            # Wrapped OSErrors: chmod 500 dir on write, mocked lstat/open/read/replace errors
             ro_dir = root / "ro_dir"
             ro_dir.mkdir(mode=0o700)
             os.chmod(ro_dir, 0o500)
@@ -752,6 +815,11 @@ class Test04ZoneBFilesystemAndCLI(unittest.TestCase):
                 self.assertEqual(cm.exception.code, "WRITE_FAILED")
             finally:
                 os.chmod(ro_dir, 0o700)
+
+            with mock.patch.object(os, "replace", side_effect=OSError(5, "replace fail")):
+                with self.assertRaises(A.AuditError) as cm:
+                    A.write_atomic_0600(root / "rep_fail.json", b"{}")
+                self.assertEqual(cm.exception.code, "WRITE_FAILED")
 
             with mock.patch.object(os, "lstat", side_effect=PermissionError(13, "no stat")):
                 with self.assertRaises(A.AuditError) as cm:
@@ -779,6 +847,53 @@ class Test04ZoneBFilesystemAndCLI(unittest.TestCase):
                 with self.assertRaises(A.AuditError) as cm:
                     A.write_atomic_0600(f1, b"{}")
                 self.assertEqual(cm.exception.code, "STAT_FAILED")
+
+            # Bounded FileExistsError retries (once -> succeeds; exhausted -> TEMP_EXHAUSTED),
+            # hardlinked temp file rejection, and wrapped os.unlink cleanup error
+            eexist_cnt = {"n": 0}
+
+            def _eexist_once(p_arg, fl_arg, *a, **kw):
+                if (fl_arg & os.O_EXCL) and eexist_cnt["n"] == 0:
+                    eexist_cnt["n"] += 1
+                    raise FileExistsError("dup once")
+                return real_open(p_arg, fl_arg, *a, **kw)
+
+            f_retry = root / "retry_ok.json"
+            with mock.patch.object(os, "open", side_effect=_eexist_once):
+                A.write_atomic_0600(f_retry, b'{"r":1}\n')
+            self.assertEqual(eexist_cnt["n"], 1)
+            self.assertEqual(f_retry.read_bytes(), b'{"r":1}\n')
+
+            eexist_all = {"n": 0}
+
+            def _eexist_always(p_arg, fl_arg, *a, **kw):
+                if fl_arg & os.O_EXCL:
+                    eexist_all["n"] += 1
+                    raise FileExistsError("dup always")
+                return real_open(p_arg, fl_arg, *a, **kw)
+
+            with mock.patch.object(os, "open", side_effect=_eexist_always):
+                with self.assertRaises(A.AuditError) as cm:
+                    A.write_atomic_0600(root / "retry_fail.json", b"{}")
+                self.assertEqual(cm.exception.code, "TEMP_EXHAUSTED")
+            self.assertEqual(eexist_all["n"], A._MAX_TMP_RETRIES)
+
+            def _nlink2_fstat(fd_arg: int):
+                st = real_fstat(fd_arg)
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev, 2, st.st_uid, st.st_gid, st.st_size, st.st_atime, st.st_mtime, st.st_ctime))
+
+            with mock.patch.object(os, "fstat", side_effect=_nlink2_fstat):
+                with self.assertRaises(A.AuditError) as cm:
+                    A.write_atomic_0600(root / "tmp_hl.json", b"{}")
+                self.assertEqual(cm.exception.code, "HARDLINK_REJECTED")
+
+            sw_calls["n"] = 0
+            with mock.patch.object(os, "write", side_effect=_zero_once), mock.patch.object(os, "unlink", side_effect=OSError(13, "unlink fail")):
+                with self.assertRaises(A.AuditError) as cm:
+                    A.write_atomic_0600(root / "unlink_err.json", b"abc")
+                self.assertEqual(cm.exception.code, "SHORT_WRITE")
+            for p_left in root.glob(".unlink_err.json.*"):
+                p_left.unlink()
 
 
 class Test05Lean4StaticScanner12Controls(unittest.TestCase):
@@ -811,7 +926,7 @@ class Test05Lean4StaticScanner12Controls(unittest.TestCase):
             "theorem t12 : 1 = 1 := by decide"
         )
         self.assertEqual(A.scan_lean4_source(clean), [])
-        # AUDIT-157 & BoolOp lexer defenses: Char, raw, interp, comments, EOF boundaries
+        # Lexer edge-case defenses: Char, raw, interp, comments, EOF boundaries
         for clean_edge in (
             'r"start_of_file_raw"',
             's!"start_of_file_interp"',
@@ -829,9 +944,17 @@ class Test05Lean4StaticScanner12Controls(unittest.TestCase):
             with self.subTest(clean_edge=clean_edge):
                 self.assertEqual(A.scan_lean4_source(clean_edge), [])
         for bypass in (
+            '\'"\'; theorem bad : True := by sorry',
             'def q := \'"\'; theorem bad : True := by sorry',
             'def q := \'\\"\'; theorem bad : True := by sorry',
             'def q := \'\\\'\',\'"\'; theorem bad : True := by sorry',
+            'def f (x\' : Char -> Nat) := x\' \'"\'; theorem bad : True := by sorry',
+            'def f (_\' : Char -> Nat) := _\' \'"\'; theorem bad : True := by sorry',
+            'def f («x»\' : Char -> Nat) := «x»\' \'"\'; theorem bad : True := by sorry',
+            'def q := \'\\\'"\'; theorem bad : True := by sorry',
+            'def a := \' "ok"; theorem bad : True := by sorry',
+            'def a := \'a \'"\'; theorem bad : True := by sorry',
+            'def a := \'\\x"ok"; theorem bad : True := by sorry',
             'def x\'="ok"; theorem bad : True := by sorry',
             'def f := x\'="\'" + "a"; theorem bad : True := by sorry',
             'def f := x\'\\a"ok"; theorem bad : True := by sorry',
@@ -874,6 +997,12 @@ class Test05Lean4StaticScanner12Controls(unittest.TestCase):
             ("set_option debug.skipKernelTC true", "LEAN4_SKIP_KERNEL_TC"),
             ('@[extern "c_fn"] def f : Nat := 0', "LEAN4_UNSOUND_ATTR"),
             ("@[implemented_by g] def f : Nat := 0", "LEAN4_UNSOUND_ATTR"),
+            ('attribute [extern "c_fn"] f', "LEAN4_UNSOUND_ATTR"),
+            ("attribute [implemented_by g] f", "LEAN4_UNSOUND_ATTR"),
+            ('#eval IO.println "\'Fake.thm\' does not depend on any axioms"', "LEAN4_META_EXEC"),
+            ("#reduce 1 + 1", "LEAN4_META_EXEC"),
+            ("#print Nat", "LEAN4_PRINT_NON_AXIOMS"),
+            ("#print", "LEAN4_PRINT_NON_AXIOMS"),
             ("public\n import Mathlib.Data.Int.Basic", "LEAN4_EXTERNAL_IMPORT"),
             ("theorem t : 1=1 := by decide +native", "LEAN4_DECIDE_NATIVE"),
             ("theorem t : 1=1 := by decide (native := true)", "LEAN4_DECIDE_NATIVE"),
@@ -915,9 +1044,41 @@ class Test05Lean4StaticScanner12Controls(unittest.TestCase):
 
     def test_verdict_witness_parser(self) -> None:
         A._parse_verdict_witness_fields("def obs := { a := 10, b := -5 }", {"a": 10, "b": -5})
+        A._parse_verdict_witness_fields(
+            "def obs0 : Cycle0Obs := { a := 10, b := -5 }", {"a": 10, "b": -5}, obs_name="obs0"
+        )
+        max64 = "9" * 64
+        A._parse_verdict_witness_fields(f"def obs := {{ a := {max64} }}", {"a": int(max64)})
+        for too_big in ("9" * 65, "9" * 5001):
+            with self.assertRaises(A.AuditError) as cm:
+                A._parse_verdict_witness_fields(f"def obs := {{ a := {too_big} }}", {"a": 1})
+            self.assertEqual(cm.exception.code, "WITNESS_INT_TOO_LONG")
         with self.assertRaises(A.AuditError) as cm:
             A._parse_verdict_witness_fields("def obs := { a := 11, b := -5 }", {"a": 10, "b": -5})
         self.assertEqual(cm.exception.code, "WITNESS_PARITY_MISMATCH")
+        # Decoy overwrite outside def obs0 must NOT mask tampered field inside def obs0
+        decoy_src = "def obs0 : Cycle0Obs := { a := 999, b := -5 }\ndef decoy : Int := let a := 10; 0\n"
+        with self.assertRaises(A.AuditError) as cm:
+            A._parse_verdict_witness_fields(decoy_src, {"a": 10, "b": -5}, obs_name="obs0")
+        self.assertEqual(cm.exception.code, "WITNESS_PARITY_MISMATCH")
+        # Duplicate field inside record rejected
+        with self.assertRaises(A.AuditError) as cm:
+            A._parse_verdict_witness_fields(
+                "def obs0 : Cycle0Obs := { a := 999, a := 10, b := -5 }",
+                {"a": 10, "b": -5},
+                obs_name="obs0",
+            )
+        self.assertEqual(cm.exception.code, "WITNESS_DUPLICATE_FIELD")
+        # Missing anchor, non-record def obs0, and duplicate def obs0 rejected
+        for bad_anchor in (
+            "def other := { a := 10, b := -5 }",
+            "def obs0 := 1",
+            "def obs0 := 1\ndef obs0 : Cycle0Obs := { a := 10, b := -5 }",
+            "def obs0 : Cycle0Obs := { a := 10, b := -5 }\ndef obs0 : Cycle0Obs := { a := 10, b := -5 }",
+        ):
+            with self.assertRaises(A.AuditError) as cm:
+                A._parse_verdict_witness_fields(bad_anchor, {"a": 10, "b": -5}, obs_name="obs0")
+            self.assertEqual(cm.exception.code, "WITNESS_ANCHOR_INVALID")
 
 
 class Test06CertificateAndSecondaryAuditTamper(unittest.TestCase):
@@ -1046,6 +1207,44 @@ class Test06CertificateAndSecondaryAuditTamper(unittest.TestCase):
             ),
             "LEAN4_BLOCK_INVALID",
         )
+        _expect_resealed(
+            lambda o: o["lean4_verification"]["modules"][0]["theorems"].update(
+                {next(iter(o["lean4_verification"]["modules"][0]["theorems"])): 123}
+            ),
+            "LEAN4_BLOCK_INVALID",
+        )
+        # Forged theorem names, duplicate axioms, unsorted axioms, and non-empty axioms on zero-axiom theorem
+        # MUST fail across direct SEC, FR0 (track_dir=None), AND FR1 (run_live_lean=False)
+        forged = copy.deepcopy(self.cert)
+        for mod in forged["lean4_verification"]["modules"]:
+            mod["theorems"] = {f"FAKE_{i}": ["propext", "propext"] for i in range(mod["theorem_count"])}
+        forged = _reseal(forged)
+        for fn in (
+            lambda: A.secondary_audit_payload(forged),
+            lambda: A.validate_certificate_payload(forged, track_dir=None),
+            lambda: A.validate_certificate_payload(forged, track_dir=_TRACK_DIR, run_live_lean=False),
+        ):
+            with self.assertRaises(A.AuditError) as cm:
+                fn()
+            self.assertEqual(cm.exception.code, "LEAN4_BLOCK_INVALID")
+        _expect_resealed(
+            lambda o: o["lean4_verification"]["modules"][0]["theorems"].update(
+                {"CEERSiliconCerts.Cycle0Theory.falsify_H0a": ["propext", "propext"]}
+            ),
+            "LEAN4_BLOCK_INVALID",
+        )
+        _expect_resealed(
+            lambda o: o["lean4_verification"]["modules"][0]["theorems"].update(
+                {"CEERSiliconCerts.Cycle0Theory.falsify_H0a": ["propext", "Quot.sound"]}
+            ),
+            "LEAN4_BLOCK_INVALID",
+        )
+        _expect_resealed(
+            lambda o: o["lean4_verification"]["modules"][0]["theorems"].update(
+                {"CEERSiliconCerts.Cycle0Theory.falsify_H0d_area": ["propext"]}
+            ),
+            "LEAN4_BLOCK_INVALID",
+        )
 
         # CEER summary, disjoint levers, & chain binding
         _expect_resealed(lambda o: o.update({"ceer_summary": []}), "BAD_CEER_SUMMARY")
@@ -1169,7 +1368,7 @@ class Test07MockedLiveLeanMlosAndCLI(unittest.TestCase):
             self.assertEqual(cm.exception.code, "LEAN_NOT_FOUND")
 
         good_out = (
-            "'M.t1' depends on axioms: [propext, Quot.sound]\n"
+            "'M.t1' depends on axioms: [propext,\n Quot.sound]\n"
             "'M.t2' does not depend on any axioms\n"
         )
         p = Path("Fake.lean")
@@ -1191,15 +1390,26 @@ class Test07MockedLiveLeanMlosAndCLI(unittest.TestCase):
                 with self.assertRaises(A.AuditError) as cm:
                     A.verify_lean4_module_live(p, 2)
                 self.assertEqual(cm.exception.code, "LEAN4_VERIFY_FAILED")
-            bad_ax = "'M.t1' depends on axioms: [Lean.ofReduceBool]\n"
-            with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, bad_ax, "")):
-                with self.assertRaises(A.AuditError) as cm:
-                    A.verify_lean4_module_live(p, 1)
-                self.assertEqual(cm.exception.code, "LEAN4_NONSTANDARD_AXIOM")
+            for bad_out, exp_code in (
+                ("Fake.lean:1:1: warning: unused variable\n" + good_out, "LEAN4_UNEXPECTED_OUTPUT"),
+                (good_out + "Fake.lean:9:1: warning: trailing\n", "LEAN4_UNEXPECTED_OUTPUT"),
+                ("'M.t1' depends on axioms: [propext, propext]\n", "LEAN4_DUPLICATE_AXIOM"),
+                ("'M.t1' does not depend on any axioms\n'M.t1' does not depend on any axioms\n", "LEAN4_DUPLICATE_THEOREM"),
+                ("'M.t1' depends on axioms: [Lean.ofReduceBool]\n", "LEAN4_NONSTANDARD_AXIOM"),
+            ):
+                with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, bad_out, "")):
+                    with self.assertRaises(A.AuditError) as cm:
+                        A.verify_lean4_module_live(p, 1)
+                    self.assertEqual(cm.exception.code, exp_code)
             with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, good_out, "")):
                 with self.assertRaises(A.AuditError) as cm:
                     A.verify_lean4_module_live(p, 3)
                 self.assertEqual(cm.exception.code, "LEAN4_THEOREM_COUNT_MISMATCH")
+            fake7 = "".join(f"'FAKE_{i}' does not depend on any axioms\n" for i in range(7))
+            with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, fake7, "")):
+                with self.assertRaises(A.AuditError) as cm:
+                    A.verify_lean4_module_live(Path("CEER_Cycle0_Theory.lean"), 7)
+                self.assertEqual(cm.exception.code, "LEAN4_THEOREM_NAME_MISMATCH")
 
     def test_mlos_receipt_and_build_certificate_error_paths(self) -> None:
         base = json.loads((_TRACK_DIR / "mlos_cycle0_receipt.json").read_text(encoding="utf-8"))
@@ -1218,6 +1428,7 @@ class Test07MockedLiveLeanMlosAndCLI(unittest.TestCase):
                 (lambda o: o.update({"profile_id": "other"}), "MLOS_BAD_PROFILE"),
                 (lambda o: o.update({"execution": "bad"}), "MLOS_NONZERO_EXIT"),
                 (lambda o: o["execution"].update({"exit_code": 1}), "MLOS_NONZERO_EXIT"),
+                (lambda o: o["execution"].update({"exit_code": False}), "MLOS_NONZERO_EXIT"),
                 (lambda o: o.update({"receipt_sha256": "xyz"}), "MLOS_BAD_SHA"),
                 (lambda o: o.update({"receipt_sha256": 123}), "MLOS_BAD_SHA"),
             ]
@@ -1236,12 +1447,21 @@ class Test07MockedLiveLeanMlosAndCLI(unittest.TestCase):
             with self.assertRaises(A.AuditError) as cm:
                 A._check_mlos_receipt(p)
             self.assertEqual(cm.exception.code, "INVALID_JSON")
+            p.write_text('{"schema":"mlos-run-receipt/v0.1","x":NaN}', encoding="utf-8")
+            with self.assertRaises(A.AuditError) as cm:
+                A._check_mlos_receipt(p)
+            self.assertEqual(cm.exception.code, "NON_FINITE_JSON")
+            p.write_text('{"anomalies":["bad"],"anomalies":[]}', encoding="utf-8")
+            with self.assertRaises(A.AuditError) as cm:
+                A._check_mlos_receipt(p)
+            self.assertEqual(cm.exception.code, "DUPLICATE_KEY")
             p.write_text("[1,2]", encoding="utf-8")
             with self.assertRaises(A.AuditError) as cm:
                 A._check_mlos_receipt(p)
             self.assertEqual(cm.exception.code, "MLOS_SCHEMA_BAD")
 
-        # build_certificate bad toolchain, bad UTF-8 toolchain, & static lean finding
+        # build_certificate bad toolchain, bad UTF-8 toolchain, symlink-before-oracle,
+        # non-UTF-8 prereg, & static lean finding
         with tempfile.TemporaryDirectory(prefix="ceer_bld_") as td:
             root = Path(td)
             (root / "lean-toolchain").write_bytes(b"\xff\xfe")
@@ -1252,6 +1472,25 @@ class Test07MockedLiveLeanMlosAndCLI(unittest.TestCase):
             with self.assertRaises(A.AuditError) as cm:
                 A.build_certificate(root, run_live_lean=False)
             self.assertEqual(cm.exception.code, "TOOLCHAIN_MISMATCH")
+
+            # Copy all 19 artifacts then symlink cycle_0_prereg.json to malformed JSON:
+            # MUST raise SYMLINK_REJECTED before compute_ceer_summary ever parses it!
+            shutil.copytree(_TRACK_DIR / "CEERSiliconCerts", root / "CEERSiliconCerts")
+            for rel in A.ARTIFACT_FILES:
+                if "/" not in rel:
+                    shutil.copy2(_TRACK_DIR / rel, root / rel)
+            ext_bad = root / "ext_bad.json"
+            ext_bad.write_text("{bad json", encoding="utf-8")
+            (root / "cycle_0_prereg.json").unlink()
+            (root / "cycle_0_prereg.json").symlink_to(ext_bad)
+            with self.assertRaises(A.AuditError) as cm:
+                A.build_certificate(root, run_live_lean=False)
+            self.assertEqual(cm.exception.code, "SYMLINK_REJECTED")
+            (root / "cycle_0_prereg.json").unlink()
+            (root / "cycle_0_prereg.json").write_bytes(b"\xff\xfe")
+            with self.assertRaises(O.OracleError) as cm:
+                A.build_certificate(root, run_live_lean=False)
+            self.assertEqual(cm.exception.code, "INVALID_UTF8")
 
         with mock.patch.object(A, "scan_lean4_source", return_value=["LEAN4_SORRY"]):
             with self.assertRaises(A.AuditError) as cm:
@@ -1284,10 +1523,21 @@ class Test07MockedLiveLeanMlosAndCLI(unittest.TestCase):
                         self.assertEqual(A.main(bad_with_dest), 2)
                     self.assertIn("BAD_CLI_ARGS", err_d.getvalue())
 
-        for bad_args in (["--bad"], ["--bad", "x"], ["--standalone"], ["--write"], ["--write", "--check"], ["--check", "-x"]):
+        for bad_args in (
+            123,
+            ["--check", 123],
+            ["--check", "/tmp/\ud800.json"],
+            ["--write", "\ud800.json"],
+            ["--bad"],
+            ["--bad", "x"],
+            ["--standalone"],
+            ["--write"],
+            ["--write", "--check"],
+            ["--check", "-x"],
+        ):
             err = io.StringIO()
             with mock.patch.object(sys, "stderr", err):
-                self.assertEqual(A.main(bad_args), 2)
+                self.assertEqual(A.main(bad_args), 2)  # type: ignore[arg-type]
             self.assertIn("AUDIT_FAIL", err.getvalue())
 
 
@@ -1302,6 +1552,17 @@ class Test08EndToEndLiveLean4(unittest.TestCase):
         self.assertEqual(cert, disk_cert)
         res = A.validate_certificate_payload(disk_cert, track_dir=_TRACK_DIR, run_live_lean=True)
         self.assertTrue(res["secondary_audit_ok"])
+
+        # Live Lean 4.36.0 compiler warning on stdout MUST fail closed
+        with tempfile.TemporaryDirectory(prefix="ceer_warn_") as td:
+            warn_lean = Path(td) / "warn_repro.lean"
+            warn_lean.write_text(
+                "theorem w (unused_x : Nat) : 1 + 1 = 2 := rfl\n#print axioms w\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(A.AuditError) as cm:
+                A.verify_lean4_module_live(warn_lean, 1)
+            self.assertEqual(cm.exception.code, "LEAN4_UNEXPECTED_OUTPUT")
 
 
 if __name__ == "__main__":

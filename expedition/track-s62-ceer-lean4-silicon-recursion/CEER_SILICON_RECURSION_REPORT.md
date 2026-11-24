@@ -75,16 +75,16 @@ Cleanly corroborated composite hypotheses rose strictly monotonically across the
 
 ## 5. Independent Verification Gates & Hardening Summary (Post-Last-Edit `100.0%` PASS)
 
-- **Certificate Digest (`ceer_silicon_certificate.json`, `0o600`):** `certificate_sha256 = 04b818b610ccbaaa9bcab2ee9c2d25663fe821dbee17d23e3860a0f7fad25497`, raw file SHA-256 `cef74336a38edc2d7c0b05007952690c0f8608607bc800036292aa4642665b53` (`11,121` B; zero floats; binds all `19` core source/data/receipt/proof SHAs + exact telemetry-to-Lean witness parity across all `68/68` witness fields).
-- **4-Mode Isolated Python Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -B`) + `umask 077`:**
-  - `ceer_silicon_audit.py` (zero-arg) & `--standalone --json`: `cef74336a38edc2d7c0b05007952690c0f8608607bc800036292aa4642665b53` (`x4` bit-identical).
-  - `ceer_silicon_audit.py --check ceer_silicon_certificate.json`: `7fdd6ed1aee84ba4c3c42b43f89e37202fb91e4dbafc501dfb682e3691244e73` (`x4` bit-identical).
-  - `test_ceer_silicon_r5.py`: `23/23 OK` across all 4 modes under `umask 077`.
+- **Certificate Digest (`ceer_silicon_certificate.json`, `0o600`):** `certificate_sha256 = 04b818b610ccbaaa9bcab2ee9c2d25663fe821dbee17d23e3860a0f7fad25497`, raw file SHA-256 `cef74336a38edc2d7c0b05007952690c0f8608607bc800036292aa4642665b53` (`11,121` B; zero floats; binds all `19` frozen core source/data/receipt/proof SHAs + exact anchored unique telemetry-to-Lean witness parity across all `69/69` witness fields).
+- **R4 3-Mode Isolated Python Parity (`-I -B`, `-I -O -B`, `-I -B -W error`) + `PYTHONHASHSEED=42 -I -B` + `umask 077`:**
+  - `ceer_silicon_audit.py` (zero-arg) & `--standalone --json`: `cef74336a38edc2d7c0b05007952690c0f8608607bc800036292aa4642665b53` (bit-identical across all 3 R4 modes + `PYTHONHASHSEED=42`).
+  - `ceer_silicon_audit.py --check ceer_silicon_certificate.json`: `7fdd6ed1aee84ba4c3c42b43f89e37202fb91e4dbafc501dfb682e3691244e73` (bit-identical across all 3 R4 modes + `PYTHONHASHSEED=42`).
+  - `test_ceer_silicon_r5.py`: `23/23 OK` across all 3 R4 modes + `PYTHONHASHSEED=42` under `umask 077`.
 - **4-Surface Adversarial Fuzzer:** **`82 / 82 PASS`** (`25/25 CLI + 19/19 FR1 + 19/19 FR0 + 19/19 SEC`, `bypasses = 0, crashes = 0`).
-- **Exhaustive Leaf/Dict/Type/Subclass Tamper Walk (`FR0` + Direct `SEC`):** **`2,044 / 2,044`** (`284` leaves, `33` dicts: unsealed flips, same-value floats, `True`/`False` `bool`-in-`int`, `EvilInt`/`EvilStr`/`EvilDict` subclasses, re-signed extra/missing keys) -> **`0` bypasses, `0` crashes**.
-- **Lean 4 Static Trust-Escape Hardening:** Full `Char` (`'"'`), raw-string (`r"..."`/`r#"..."#`), interpolated-string (`s!"{...}"`/`m!"{...}"`/`f!"{...}"`), nested-comment, French-guillemet (`«native»`/`«config»`), and `decide` `+native`/`(native := ...)`/`(config := ...)`/`DecideConfig` scanner + exact strict `STANDARD_LEAN4_AXIOMS` allowlist.
-- **Live Guard Mutation Sweep (`aletheia mutate --guards require_ok --workers 4 --max-mutants 0`):** **`35/35` oracle + `108/108` audit = `143 / 143` (`100.0%`, `survived = 0`, `null_mutant = passed`, `truncated = False`)**.
-- **Whole-File DFS AST `BoolOp` Mutation Sweep (`OP_SWAP` + `SUBCOND_DEL`):** **`67/67` oracle + `172/172` audit = `239 / 239` (`100.0%`, `survived = 0`)**.
+- **Exhaustive Hardening Controls:** Strict `read_regular_file_strict` pre-load of all `19` artifacts before oracle JSON parsing (`O_NOFOLLOW`, `O_NONBLOCK`, `st_nlink == 1`, `MAX_FILE_BYTES`), iterative JSON tree guard (`MAX_JSON_DEPTH = 64`, `MAX_JSON_NODES = 100,000`, `MAX_INT_BITS = 2048`), strict `parse_constant`/`parse_float`/`object_pairs_hook` + exact `int` `cycle_id`/`exit_code`, constant-time `hmac.compare_digest` certificate check, bounded `FileExistsError` retry + temp `st_nlink == 1` + wrapped `os.unlink` in `write_atomic_0600`, root-owned symlink verification on Darwin `/tmp`/`/var`/`/etc`, surrogate/NUL rejection across CLI paths & `$PWD`, anchored unique `def obs{0,1,2}` witness extraction rejecting duplicate fields and decoys, strict `#print axioms` full-stdout audit rejecting compiler warnings & unexpected stdout lines, and pinned per-module `36/36` theorem names + `5/5` zero-axiom `[]` invariants across `FR0`, `FR1 (run_live_lean=False)`, and direct `SEC`.
+- **Lean 4 Static Trust-Escape Hardening:** Full identifier-prime-safe `Char` (`'"'`, blocking `x' '"'` desync), raw-string (`r"..."`/`r#"..."#`), interpolated-string (`s!"{...}"`/`m!"{...}"`/`f!"{...}"`), nested-comment, French-guillemet (`«native»`/`«config»`), `decide` `+native`/`(native := ...)`/`(config := ...)`/`DecideConfig`, `attribute [extern/implemented_by]`, `#eval`/`#reduce`/`#print <non-axioms>`, and 64-digit witness-integer scanner + exact strict `STANDARD_LEAN4_AXIOMS` allowlist.
+- **Live Guard Mutation Sweep (`aletheia mutate --guards require_ok --workers 4 --timeout 180 --max-mutants 0`):** **`41/41` oracle + `126/126` audit = `167 / 167` (`100.0%`, `survived = 0`, `timeout = 0`, `null_mutant = passed`, `truncated = False`)**.
+- **Whole-File DFS AST `BoolOp` Mutation Sweep (`OP_SWAP` + `SUBCOND_DEL`):** **`64/64` oracle (`19` nodes) + `194/194` audit (`53` nodes) = `258 / 258` (`100.0%`, `survived = 0`)**.
 - **Static & Hygiene Audit (`aletheia audit-check . --lean-audit --strict-ancestors --safety-scan --scripts ceer_silicon_audit.py test_ceer_silicon_r5.py`):** **`PASS`** (`0` findings, `0` notices, `6/6` Lean clean, `2/2` R4 parity, `0` leaks, `0` CRLF, `0` bare asserts, `0` AST floats, `0` `.isdigit()`, `0` null-device refs, `ELF = 0`, `PYC = 0`, `.lake = 0`).
 
 ---
@@ -100,9 +100,9 @@ Cleanly corroborated composite hypotheses rose strictly monotonically across the
 | `CEERSiliconCerts/CEER_Cycle2_Theory.lean` | `222` | `11,086` | `0o644` | `11d622de1106c537cf31095163b8cbb140f0a0273049c590970f8bf166de519f` |
 | `CEERSiliconCerts/CEER_Cycle2_Verdict.lean` | `221` | `9,461` | `0o644` | `2942e35865f8ae3d995ecadb8f03ed5727ed533e5a60602f7892bedeccfc4812` |
 | `ceer_actuator.c` | `377` | `12,287` | `0o644` | `a513986df0b65aa9bbac40c3b5ac893d11570c08d9c6f766da1b5c1e57ed46b3` |
-| `ceer_silicon_audit.py` | `1,140` | `46,869` | `0o644` | `95c5d7975888f37020e37cfc1dca3d03565f465d7e0d685e6ba6fc38432c0aed` |
+| `ceer_silicon_audit.py` | `1,316` | `54,783` | `0o644` | `d490fbae24c4a2926a008ed616ce9d3bae00594708c6d358a6ecd8d3779a0ff0` |
 | `ceer_silicon_certificate.json` | `1` | `11,121` | `0o600` | `cef74336a38edc2d7c0b05007952690c0f8608607bc800036292aa4642665b53` |
-| `ceer_silicon_oracle.py` | `565` | `25,148` | `0o644` | `159b3faa0c552745d4ec06aecb2a36357c4cc366fc1d1c810d9e9de6e671453a` |
+| `ceer_silicon_oracle.py` | `615` | `26,991` | `0o644` | `a73c82d474de5fcef9c30bc262f570266623dbe53e6ee625ee516c493c9eee2e` |
 | `ceer_silicon_runner.py` | `449` | `16,193` | `0o644` | `9734852393a2dbe217dcc4404f6d2367ebb42579163fbcb60f2ebe350b5dcf0e` |
 | `cycle_0_prereg.json` | `1` | `1,879` | `0o600` | `6551ef9adb5b1be954b72314bbdd743c8c0bb6ff98472732702f5fc369edab7d` |
 | `cycle_0_telemetry.json` | `1` | `201,869` | `0o600` | `6d0333826c23cdaff3643ca12b27b4b34242c31dd2c3cd823ecc23dd697a5a95` |
@@ -115,4 +115,4 @@ Cleanly corroborated composite hypotheses rose strictly monotonically across the
 | `mlos_cycle0_receipt.json` | `93` | `2,645` | `0o600` | `61db8181febd2845cb9c0f01b72068409ca17b997927e3f18d9269e25eba1d4b` |
 | `mlos_cycle1_receipt.json` | `93` | `2,645` | `0o600` | `006b598328031366b1ef6ac12ce4f5816c04f48c8d18644fabbbea165ee2c3da` |
 | `mlos_cycle2_receipt.json` | `93` | `2,645` | `0o600` | `37ee49c768fd96a737e323e7844def6dcc640711cfeafbfe33d2b3ddc0a5fa9b` |
-| `test_ceer_silicon_r5.py` | `1,308` | `72,064` | `0o644` | `f19579a0dc198e895a6035b1b554d7271ca52bf76130321f902b135fee201fc7` |
+| `test_ceer_silicon_r5.py` | `1,569` | `86,751` | `0o644` | `e991601ed8c495f672e522fb8841a8ddd450148db315c01bd958059a8851c295` |

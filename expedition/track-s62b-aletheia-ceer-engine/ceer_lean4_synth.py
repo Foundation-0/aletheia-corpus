@@ -26,6 +26,9 @@ _ALLOWED_STANDARD_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound
 # ---------------------------------------------------------------------------
 
 _LEAN4_IDENT_EXTRA = "_.'!?"
+_LEAN4_CHAR_PREV_EXTRA = "_'»!?"
+_LEAN4_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+_LEAN4_PLAIN_GUILLEMET_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_']*\Z")
 _LEAN4_GUILLEMET_IDENT_RE = re.compile(r"«([A-Za-z_][A-Za-z0-9_']*)»")
 _LEAN4_DECIDE_KW_RE = re.compile(r"\bdecide\b")
 _LEAN4_FLAG_TOK_RE = re.compile(r"[+-][A-Za-z0-9_]+")
@@ -53,8 +56,35 @@ _LEAN4_HARD_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bLean\.ofReduceBool\b|\bofReduceBool\b"), "LEAN4_OF_REDUCE_BOOL"),
     (re.compile(r"\bLean\.ofReduceNat\b|\bofReduceNat\b"), "LEAN4_OF_REDUCE_NAT"),
     (re.compile(r"\bLean\.trustCompiler\b|\btrustCompiler\b"), "LEAN4_TRUST_COMPILER"),
-    (re.compile(r"(?m)^\s*import\s+(?!Init\b)"), "LEAN4_EXTERNAL_IMPORT"),
+    (re.compile(r"(?m)^\s*(?:(?:public|private|meta)\s+)*import\s+(?!Init\b)"), "LEAN4_EXTERNAL_IMPORT"),
+    (re.compile(r"#\s*(?:eval!?(?![A-Za-z0-9_])|reduce(?![A-Za-z0-9_])|exit(?![A-Za-z0-9_])|print(?![A-Za-z0-9_])(?!\s+axioms[ \t]+[A-Za-z_]))"), "LEAN4_META_CMD"),
+    (re.compile(r"(?<!\.)\brun_cmd\b"), "LEAN4_META_CMD"),
 )
+
+
+def _match_lean4_char_literal_end(source: str, i: int, n: int) -> int | None:
+    """Return end index of a Lean 4 Char literal starting at `source[i] == "'"`, or None."""
+    if i + 2 < n and source[i + 1] != "\\" and source[i + 1] != "\n" and source[i + 2] == "'":
+        return i + 3
+    if i + 3 < n and source[i + 1] == "\\":
+        if source[i + 2] != "\n" and source[i + 3] == "'":
+            return i + 4
+        esc = source[i + 2]
+        if (
+            esc == "x"
+            and i + 5 < n
+            and source[i + 5] == "'"
+            and all(c in _LEAN4_HEX_DIGITS for c in source[i + 3 : i + 5])
+        ):
+            return i + 6
+        if (
+            esc == "u"
+            and i + 7 < n
+            and source[i + 7] == "'"
+            and all(c in _LEAN4_HEX_DIGITS for c in source[i + 3 : i + 7])
+        ):
+            return i + 8
+    return None
 
 
 class CEERLeanError(ValueError):
@@ -133,6 +163,20 @@ def _strip_lean4_comments_and_strings(source: str) -> tuple[str, list[dict[str, 
             continue
 
         # Code mode
+        if ch == "«":
+            end_g = source.find("»", i + 1)
+            if end_g == -1:
+                unterminated.append({"line": line, "code": "LEAN4_UNTERMINATED_IDENT"})
+                out.append(" " * (n - i))
+                break
+            inner = source[i + 1 : end_g]
+            if _LEAN4_PLAIN_GUILLEMET_RE.match(inner) is not None:
+                out.append(source[i : end_g + 1])
+            else:
+                out.append("".join("\n" if c == "\n" else " " for c in source[i : end_g + 1]))
+                line += inner.count("\n")
+            i = end_g + 1
+            continue
         if ch == "-" and nxt == "-":
             while i < n and source[i] != "\n":
                 out.append(" ")
@@ -208,15 +252,12 @@ def _strip_lean4_comments_and_strings(source: str) -> tuple[str, list[dict[str, 
             out.append(" ")
             i += 1
             continue
-        if ch == "'":
-            # Lean 4 char literals ('"', '\n', '\'') without disturbing identifier primes x'
-            if i + 2 < n and source[i + 1] != "\\" and source[i + 2] == "'":
-                out.append("   ")
-                i += 3
-                continue
-            if i + 3 < n and source[i + 1] == "\\" and source[i + 3] == "'":
-                out.append("    ")
-                i += 4
+        if ch == "'" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] in _LEAN4_CHAR_PREV_EXTRA)):
+            # Lean 4 char literals ('"', '\n', '\x27', '\u0027') without disturbing identifier primes x'
+            char_end = _match_lean4_char_literal_end(source, i, n)
+            if char_end is not None:
+                out.append(" " * (char_end - i))
+                i = char_end
                 continue
         if ch == "\n":
             line += 1
@@ -558,16 +599,26 @@ def verify_lean4_source_live(
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise CEERLeanError("LEAN_EXEC_ERROR", f"lean compilation failed to execute: {exc}") from exc
 
-    combined = (proc.stdout + "\n" + proc.stderr).strip()
     if proc.returncode != 0:
+        combined = (proc.stdout + "\n" + proc.stderr).strip()
         raise CEERLeanError("LEAN_COMPILE_FAIL", f"lean rc={proc.returncode}: {combined[:240]}")
+    if proc.stderr.strip():
+        raise CEERLeanError("LEAN_STDERR_NONEMPTY", f"lean emitted stderr: {proc.stderr.strip()[:240]}")
+
+    stdout_text = proc.stdout
+    if "warning:" in stdout_text.lower():
+        raise CEERLeanError("LEAN_WARNING_FORBIDDEN", f"lean emitted compiler warning: {stdout_text.strip()[:240]}")
 
     axioms_by_thm: dict[str, list[str]] = {}
-    for m_none in re.finditer(r"(?m)^'([^']+)' does not depend on any axioms$", combined):
+    for m_none in re.finditer(r"(?m)^'([^']+)' does not depend on any axioms$", stdout_text):
         axioms_by_thm[m_none.group(1)] = []
-    for m_dep in re.finditer(r"(?ms)^'([^']+)' depends on axioms:\s*\[([^\]]*)\]", combined):
+    residual = re.sub(r"(?m)^'([^']+)' does not depend on any axioms$", "", stdout_text)
+    for m_dep in re.finditer(r"(?ms)^'([^']+)' depends on axioms:\s*\[([^\]]*)\]", stdout_text):
         axs = [a.strip() for a in m_dep.group(2).split(",") if a.strip()]
         axioms_by_thm[m_dep.group(1)] = axs
+    residual = re.sub(r"(?ms)^'([^']+)' depends on axioms:\s*\[([^\]]*)\]", "", residual)
+    if residual.strip():
+        raise CEERLeanError("LEAN_UNEXPECTED_STDOUT", f"unexpected lean stdout: {residual.strip()[:240]}")
 
     for tn in theorem_names:
         if tn not in axioms_by_thm:

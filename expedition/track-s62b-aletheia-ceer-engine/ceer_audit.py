@@ -177,7 +177,11 @@ def _prepare_safe_path(raw_path: str | Path, label: str) -> Path:
     p = Path(path_str)
     if not p.is_absolute():
         _check_pwd_no_symlinks()
-        p = Path(os.getcwd()) / p
+        try:
+            cwd_str = os.getcwd()
+        except OSError as exc:
+            raise CEERAuditError("IO_CWD_ERROR", f"cannot determine working directory: {exc}") from exc
+        p = Path(cwd_str) / p
     norm_str = _normalize_darwin_system_prefix(os.path.normpath(str(p)))
     _walk_no_symlink_ancestors(norm_str, label)
     return Path(norm_str)
@@ -237,17 +241,20 @@ def write_bytes_atomic_safe(path: str | Path, data: bytes, mode: int = 0o600) ->
         raise CEERAuditError("IO_WRITE_ERROR", f"cannot create temp file: {exc}") from exc
     try:
         try:
-            view = memoryview(data)
-            written = 0
-            while written < len(data):
-                written += os.write(fd, view[written:])
-            os.fchmod(fd, mode)
-            os.fsync(fd)
-        except OSError as exc:
-            raise CEERAuditError("IO_WRITE_ERROR", f"temp write/fsync failed: {exc}") from exc
-    finally:
-        os.close(fd)
-    try:
+            try:
+                view = memoryview(data)
+                written = 0
+                while written < len(data):
+                    n = os.write(fd, view[written:])
+                    if n <= 0:
+                        raise CEERAuditError("IO_WRITE_ERROR", "short zero-byte write")
+                    written += n
+                os.fchmod(fd, mode)
+                os.fsync(fd)
+            except OSError as exc:
+                raise CEERAuditError("IO_WRITE_ERROR", f"temp write/fsync failed: {exc}") from exc
+        finally:
+            os.close(fd)
         try:
             st_dst = os.lstat(safe)
             if not stat.S_ISREG(st_dst.st_mode):

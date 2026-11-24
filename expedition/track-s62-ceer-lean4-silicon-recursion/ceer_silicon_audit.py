@@ -1,28 +1,29 @@
 #!/usr/bin/env python3
 """
-ceer_silicon_audit.py — Independent Zone-B hardened verifier & certificate builder for
-Track S62 (3-cycle CEER: pure-Init Lean 4.36.0 <-> live hardware silicon recursion).
+ceer_silicon_audit.py — Independent hardened verifier & certificate builder for
+3-cycle CEER (pure-Init Lean 4.36.0 <-> live hardware silicon recursion).
 
 Verifies:
   1. Strict pure-Z/Q JSON schema (zero floats, zero NaN/Inf, zero duplicate keys,
-     zero subclasses, zero NUL/surrogates, depth <= 64) on BOTH primary AND direct
-     secondary_audit_payload entry points.
-  2. Zone-B filesystem hardening (no symlinks on any path component, regular file only,
-     st_nlink == 1, bounded size, atomic 0o600 writes, $PWD dev/ino parity, flag-like
-     CLI path rejection, wrapped main(argv)).
-  3. Full cryptographic SHA-256 binding of all 18 Track S62 artifacts (actuator C source,
-     runner, oracle, toolchain, lakefile, 3 preregs, 3 telemetries, 3 mlos receipts,
-     and all 6 Lean 4.36.0 Theory/Verdict modules).
+     zero subclasses, zero NUL/surrogates, bounded depth/nodes/int-bits) on BOTH
+     primary AND direct secondary_audit_payload entry points.
+  2. Strict filesystem hardening (no symlinks on any path component, regular file only,
+     st_nlink == 1, bounded size, atomic 0o600 writes with retry & temp nlink check,
+     $PWD dev/ino parity, flag-like & surrogate CLI path rejection, wrapped main(argv)).
+  3. Full cryptographic SHA-256 binding of all 19 frozen artifacts (actuator C source,
+     runner, toolchain, lakefile, 3 preregs, 3 telemetries, 3 hardware run receipts,
+     and all 6 Lean 4.36.0 Theory/Verdict modules), read strictly before oracle parsing.
   4. Hardened Lean 4 static trust-escape audit (comments/strings stripped, French-guillemet
      normalization, decide +native / (native := ...) / (config := ...) / DecideConfig /
      sorry / admit / axiom / unsafe / native_decide / partial / skipKernelTC / extern /
-     implemented_by / zero external imports) + exact Lean Verdict witness parity against
-     raw telemetry + live Lean 4.36.0 kernel execution & #print axioms verification.
+     implemented_by / zero external imports) + anchored unique Lean Verdict witness parity
+     against raw telemetry + live Lean 4.36.0 kernel execution & strict #print axioms audit.
 """
 from __future__ import annotations
 
 from fractions import Fraction
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -47,6 +48,9 @@ from ceer_silicon_oracle import (  # noqa: E402
 SCHEMA_VERSION = "aletheia.ceer_silicon_certificate.v1"
 MAX_FILE_BYTES = 2_000_000
 MAX_JSON_DEPTH = 64
+MAX_JSON_NODES = 100_000
+MAX_INT_BITS = 2048
+_MAX_TMP_RETRIES = 16
 STANDARD_LEAN4_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
 
 LEAN_MODULES: tuple[tuple[str, int], ...] = (
@@ -56,6 +60,79 @@ LEAN_MODULES: tuple[tuple[str, int], ...] = (
     ("CEERSiliconCerts/CEER_Cycle1_Verdict.lean", 7),
     ("CEERSiliconCerts/CEER_Cycle2_Theory.lean", 5),
     ("CEERSiliconCerts/CEER_Cycle2_Verdict.lean", 7),
+)
+
+EXPECTED_LEAN_THEOREMS: dict[str, frozenset[str]] = {
+    "CEER_Cycle0_Theory.lean": frozenset(
+        {
+            "CEERSiliconCerts.Cycle0Theory.constant_fan_zero_hyst_area",
+            "CEERSiliconCerts.Cycle0Theory.falsify_H0a",
+            "CEERSiliconCerts.Cycle0Theory.falsify_H0b_dark",
+            "CEERSiliconCerts.Cycle0Theory.falsify_H0b_energy",
+            "CEERSiliconCerts.Cycle0Theory.falsify_H0c",
+            "CEERSiliconCerts.Cycle0Theory.falsify_H0d_area",
+            "CEERSiliconCerts.Cycle0Theory.falsify_H0d_rpm",
+        }
+    ),
+    "CEER_Cycle0_Verdict.lean": frozenset(
+        {
+            "CEERSiliconCerts.Cycle0Verdict.cycle0_H0a_degenerate_pl1_saturation",
+            "CEERSiliconCerts.Cycle0Verdict.cycle0_H0b_cliff_gt_80x",
+            "CEERSiliconCerts.Cycle0Verdict.cycle0_H0d_fan_plateau_and_thermal_lag",
+            "CEERSiliconCerts.Cycle0Verdict.cycle0_disproof_H0b",
+            "CEERSiliconCerts.Cycle0Verdict.cycle0_disproof_H0c",
+            "CEERSiliconCerts.Cycle0Verdict.cycle0_on_package_dark_power_positive",
+        }
+    ),
+    "CEER_Cycle1_Theory.lean": frozenset(
+        {
+            "CEERSiliconCerts.Cycle1Theory.falsify_H1b_cliff",
+            "CEERSiliconCerts.Cycle1Theory.falsify_H1c_contrast",
+            "CEERSiliconCerts.Cycle1Theory.falsify_H1d_temp_lag",
+            "CEERSiliconCerts.Cycle1Theory.pl1_flat_power_implies_eff_gain",
+        }
+    ),
+    "CEER_Cycle1_Verdict.lean": frozenset(
+        {
+            "CEERSiliconCerts.Cycle1Verdict.cycle1_H1b_residual_cliff_and_dark_power",
+            "CEERSiliconCerts.Cycle1Verdict.cycle1_H1c_static_dominance_obstruction",
+            "CEERSiliconCerts.Cycle1Verdict.cycle1_H1d_reversed_loop_obstruction",
+            "CEERSiliconCerts.Cycle1Verdict.cycle1_corroborates_H1a",
+            "CEERSiliconCerts.Cycle1Verdict.cycle1_corroborates_H1c",
+            "CEERSiliconCerts.Cycle1Verdict.cycle1_disproof_H1b",
+            "CEERSiliconCerts.Cycle1Verdict.cycle1_disproof_H1d",
+        }
+    ),
+    "CEER_Cycle2_Theory.lean": frozenset(
+        {
+            "CEERSiliconCerts.Cycle2Theory.falsify_H2b_cliff",
+            "CEERSiliconCerts.Cycle2Theory.falsify_H2c_sign",
+            "CEERSiliconCerts.Cycle2Theory.falsify_H2d_zero_delta",
+            "CEERSiliconCerts.Cycle2Theory.schur_3x3_variance_identity",
+            "CEERSiliconCerts.Cycle2Theory.schur_strict_variance_reduction",
+        }
+    ),
+    "CEER_Cycle2_Verdict.lean": frozenset(
+        {
+            "CEERSiliconCerts.Cycle2Verdict.cycle2_H2b_primary_cliff_and_dark_power",
+            "CEERSiliconCerts.Cycle2Verdict.cycle2_H2d_sharp_schur_reductions",
+            "CEERSiliconCerts.Cycle2Verdict.cycle2_corroborates_H2a",
+            "CEERSiliconCerts.Cycle2Verdict.cycle2_corroborates_H2c",
+            "CEERSiliconCerts.Cycle2Verdict.cycle2_corroborates_H2d",
+            "CEERSiliconCerts.Cycle2Verdict.cycle2_disproof_H2b_dram_asymptote",
+            "CEERSiliconCerts.Cycle2Verdict.cycle2_epistemic_chain_disjoint_and_monotone",
+        }
+    ),
+}
+
+EXPECTED_ZERO_AXIOM_THEOREMS: frozenset[str] = frozenset(
+    {
+        "CEERSiliconCerts.Cycle0Theory.falsify_H0d_area",
+        "CEERSiliconCerts.Cycle2Theory.falsify_H2d_zero_delta",
+        "CEERSiliconCerts.Cycle2Verdict.cycle2_H2d_sharp_schur_reductions",
+        "CEERSiliconCerts.Cycle2Verdict.cycle2_corroborates_H2d",
+        "CEERSiliconCerts.Cycle2Verdict.cycle2_epistemic_chain_disjoint_and_monotone",
+    }
 )
 
 ARTIFACT_FILES: tuple[str, ...] = (
@@ -109,8 +186,10 @@ _LEAN4_HARD_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\btrustCompiler\b"), "LEAN4_TRUST_COMPILER"),
     (re.compile(r"(?<!\.)\bpartial\s+(?:def|instance|abbrev)\b", re.DOTALL), "LEAN4_PARTIAL"),
     (re.compile(r"\bdebug\s*\.\s*skipKernelTC\b", re.DOTALL), "LEAN4_SKIP_KERNEL_TC"),
-    (re.compile(r"@\[[^\]]*\b(?:extern|implemented_by)\b[^\]]*\]", re.DOTALL), "LEAN4_UNSOUND_ATTR"),
+    (re.compile(r"(?:@|\battribute\s*)\[[^\]]*\b(?:extern|implemented_by)\b[^\]]*\]", re.DOTALL), "LEAN4_UNSOUND_ATTR"),
     (re.compile(r"(?:^|\n)[ \t]*(?:(?:public|private|meta)\s+)*import\s+[A-Za-z0-9_.]+", re.DOTALL), "LEAN4_EXTERNAL_IMPORT"),
+    (re.compile(r"#\s*(?:eval|reduce)\b"), "LEAN4_META_EXEC"),
+    (re.compile(r"#\s*print(?!\s+axioms\b)\b"), "LEAN4_PRINT_NON_AXIOMS"),
 )
 _LEAN4_DECIDE_KW_RE = re.compile(r"\bdecide\b")
 _LEAN4_FLAG_TOK_RE = re.compile(r"[+-][A-Za-z0-9_]+")
@@ -124,8 +203,10 @@ _LEAN4_DECIDE_CONFIG_BIND_RE = re.compile(
     r"|\{[^}{]*\bnative\s*:=\s*([^}{,:]*)(?:,[^}{]*)?:\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?:DecideConfig|Decide\.Config)\b[^}{]*\}",
     re.DOTALL,
 )
-_LEAN4_AXIOM_DEP_RE = re.compile(r"'([^']+)' depends on axioms: \[([^\]]*)\]", re.DOTALL)
-_LEAN4_AXIOM_NONE_RE = re.compile(r"'([^']+)' does not depend on any axioms")
+_LEAN4_AXIOM_ENTRY_RE = re.compile(
+    r"'([^']+)' depends on axioms: \[([^\]]*)\]|'([^']+)' does not depend on any axioms",
+    re.DOTALL,
+)
 _LEAN4_WITNESS_FIELD_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9_]*)\s*:=\s*(-?[0-9]+)\b")
 
 
@@ -150,27 +231,38 @@ def _validate_str_chars(s: str, label: str) -> None:
             raise AuditError("SURROGATE_CHAR", f"unpaired surrogate in {label}")
 
 
-def _validate_json_tree(obj: Any, depth: int = 0) -> None:
-    if depth > MAX_JSON_DEPTH:
-        raise AuditError("DEPTH_LIMIT", "JSON nesting exceeds maximum depth")
-    t = type(obj)
-    if t is type(None) or t is bool or t is int:
-        return
-    if t is str:
-        _validate_str_chars(obj, "value")
-        return
-    if t is list:
-        for item in obj:
-            _validate_json_tree(item, depth + 1)
-        return
-    if t is dict:
-        for k, v in obj.items():
-            if type(k) is not str:
-                raise AuditError("NON_STR_KEY", "dict keys must be exact str")
-            _validate_str_chars(k, "key")
-            _validate_json_tree(v, depth + 1)
-        return
-    raise AuditError("FORBIDDEN_TYPE", f"forbidden value type: {t.__name__}")
+def _validate_json_tree(obj: Any) -> None:
+    stack: list[tuple[Any, int]] = [(obj, 0)]
+    nodes = 0
+    while stack:
+        cur, depth = stack.pop()
+        if depth > MAX_JSON_DEPTH:
+            raise AuditError("DEPTH_LIMIT", "JSON nesting exceeds maximum depth")
+        nodes += 1
+        if nodes > MAX_JSON_NODES:
+            raise AuditError("NODE_LIMIT", "JSON node count exceeds maximum")
+        t = type(cur)
+        if t is type(None) or t is bool:
+            continue
+        if t is int:
+            if cur.bit_length() > MAX_INT_BITS:
+                raise AuditError("INT_BIT_LIMIT", "integer exceeds maximum bit width")
+            continue
+        if t is str:
+            _validate_str_chars(cur, "value")
+            continue
+        if t is list:
+            for item in cur:
+                stack.append((item, depth + 1))
+            continue
+        if t is dict:
+            for k, v in cur.items():
+                if type(k) is not str:
+                    raise AuditError("NON_STR_KEY", "dict keys must be exact str")
+                _validate_str_chars(k, "key")
+                stack.append((v, depth + 1))
+            continue
+        raise AuditError("FORBIDDEN_TYPE", f"forbidden value type: {t.__name__}")
 
 
 def _reject_constant(token: str) -> Any:
@@ -223,23 +315,32 @@ def _verified_cwd() -> Path:
             st_dot = os.stat(".")
             if (st_pwd.st_dev, st_pwd.st_ino) == (st_dot.st_dev, st_dot.st_ino):
                 return Path(pwd_env)
-        except OSError:
+        except (OSError, ValueError):
             pass
     return cwd_real
 
 
 def _normalize_darwin_prefix(path: Path) -> Path:
-    if sys.platform == "darwin":
-        s = str(path)
-        for prefix in ("/tmp", "/var", "/etc"):
-            if s == prefix or s.startswith(prefix + "/"):
-                return Path("/private" + s)
+    if sys.platform != "darwin":
+        return path
+    s = str(path)
+    for prefix in ("/tmp", "/var", "/etc"):
+        if s == prefix or s.startswith(prefix + "/"):
+            try:
+                st = os.lstat(prefix)
+                if stat.S_ISLNK(st.st_mode) and st.st_uid == 0:
+                    target = os.readlink(prefix).lstrip("/")
+                    if target == "private" + prefix:
+                        return Path("/private" + s)
+            except OSError:
+                return path
     return path
 
 
-def _check_cli_path_arg(raw: str) -> Path:
-    if not raw or "\x00" in raw:
-        raise AuditError("BAD_PATH", "empty or NUL path argument")
+def _check_cli_path_arg(raw: Any) -> Path:
+    if type(raw) is not str or not raw:
+        raise AuditError("BAD_PATH", "empty or non-string path argument")
+    _validate_str_chars(raw, "cli_path")
     if raw.startswith("-"):
         raise AuditError("FLAG_LIKE_PATH", f"refusing flag-like path: {raw}")
     p = Path(raw)
@@ -323,6 +424,21 @@ def read_regular_file_strict(path: Path, max_bytes: int = MAX_FILE_BYTES) -> byt
         os.close(dfd)
 
 
+def _verify_write_target_safe(dfd: int, name: str) -> None:
+    try:
+        existing = os.lstat(name, dir_fd=dfd)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise AuditError("STAT_FAILED", f"lstat failed on target: {exc.strerror}") from exc
+    if stat.S_ISLNK(existing.st_mode):
+        raise AuditError("SYMLINK_REJECTED", f"symlink target rejected: {name}")
+    if not stat.S_ISREG(existing.st_mode):
+        raise AuditError("NOT_REGULAR_FILE", f"non-regular target rejected: {name}")
+    if existing.st_nlink != 1:
+        raise AuditError("HARDLINK_REJECTED", f"hardlinked target rejected: {name}")
+
+
 def write_atomic_0600(path: Path, data: bytes) -> None:
     _reject_any_symlink_component(path, check_leaf=False)
     try:
@@ -332,28 +448,23 @@ def write_atomic_0600(path: Path, data: bytes) -> None:
     tmp_name: str | None = None
     fd = -1
     try:
+        _verify_write_target_safe(dfd, path.name)
         try:
-            existing = os.lstat(path.name, dir_fd=dfd)
-        except FileNotFoundError:
-            existing = None
-        except OSError as exc:
-            raise AuditError("STAT_FAILED", f"lstat failed on target: {exc.strerror}") from exc
-        if existing is not None:
-            if stat.S_ISLNK(existing.st_mode):
-                raise AuditError("SYMLINK_REJECTED", f"symlink target rejected: {path.name}")
-            if not stat.S_ISREG(existing.st_mode):
-                raise AuditError("NOT_REGULAR_FILE", f"non-regular target rejected: {path.name}")
-            if existing.st_nlink != 1:
-                raise AuditError("HARDLINK_REJECTED", f"hardlinked target rejected: {path.name}")
-        cand = f".{path.name}.{os.getpid()}.{secrets.token_hex(8)}.tmp"
-        try:
-            fd = os.open(
-                cand,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                0o600,
-                dir_fd=dfd,
-            )
-            tmp_name = cand
+            for _ in range(_MAX_TMP_RETRIES):
+                cand = f".{path.name}.{os.getpid()}.{secrets.token_hex(8)}.tmp"
+                try:
+                    fd = os.open(
+                        cand,
+                        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                        0o600,
+                        dir_fd=dfd,
+                    )
+                    tmp_name = cand
+                    break
+                except FileExistsError:
+                    continue
+            if tmp_name is None:
+                raise AuditError("TEMP_EXHAUSTED", "exhausted unique temp file retries")
             os.fchmod(fd, 0o600)
             mv = memoryview(data)
             off = 0
@@ -362,9 +473,12 @@ def write_atomic_0600(path: Path, data: bytes) -> None:
                 if written <= 0:
                     raise AuditError("SHORT_WRITE", "os.write returned non-positive count")
                 off += written
+            if os.fstat(fd).st_nlink != 1:
+                raise AuditError("HARDLINK_REJECTED", f"hardlinked temp file rejected: {tmp_name}")
             os.fsync(fd)
             os.close(fd)
             fd = -1
+            _verify_write_target_safe(dfd, path.name)
             os.replace(tmp_name, path.name, src_dir_fd=dfd, dst_dir_fd=dfd)
             tmp_name = None
             os.fsync(dfd)
@@ -374,12 +488,15 @@ def write_atomic_0600(path: Path, data: bytes) -> None:
         if fd >= 0:
             os.close(fd)
         if tmp_name is not None:
-            os.unlink(tmp_name, dir_fd=dfd)
+            try:
+                os.unlink(tmp_name, dir_fd=dfd)
+            except OSError:
+                pass
         os.close(dfd)
 
 
 # ---------------------------------------------------------------------------
-# Hardened Static & Live Lean 4.36.0 Auditor (#1976 + #2006 3b0ff8ea lexer)
+# Hardened Static & Live Lean 4.36.0 Auditor
 # ---------------------------------------------------------------------------
 
 def _strip_lean4_comments_and_strings(source: str) -> str:
@@ -497,7 +614,9 @@ def _strip_lean4_comments_and_strings(source: str) -> str:
             in_str = True
             out.append(" ")
             i += 1
-        elif ch == "'":
+        elif ch == "'" and (
+            i == 0 or not (source[i - 1].isalnum() or source[i - 1] in "_'»")
+        ):
             if i + 2 < n and source[i + 1] != "\\" and source[i + 2] == "'":
                 out.append("   ")
                 i += 3
@@ -629,13 +748,27 @@ def scan_lean4_source(source: str) -> list[str]:
     return findings
 
 
-def _parse_verdict_witness_fields(source: str, expected_obs: dict[str, int]) -> None:
+def _parse_verdict_witness_fields(
+    source: str, expected_obs: dict[str, int], obs_name: str = "obs"
+) -> None:
     cleaned = _strip_lean4_comments_and_strings(source)
+    all_defs = re.findall(rf"\bdef\s+{re.escape(obs_name)}\b", cleaned)
+    obs_matches = re.findall(
+        rf"\bdef\s+{re.escape(obs_name)}\b(?:\s*:\s*[A-Za-z0-9_.]+)?\s*:=\s*\{{([^}}{{]*)\}}",
+        cleaned,
+        re.DOTALL,
+    )
+    if len(all_defs) != 1 or len(obs_matches) != 1:
+        raise AuditError("WITNESS_ANCHOR_INVALID", f"expected unique def {obs_name} record")
     found: dict[str, int] = {}
-    for m in _LEAN4_WITNESS_FIELD_RE.finditer(cleaned):
-        k, v = m.group(1), int(m.group(2))
-        if k in expected_obs:
-            found[k] = v
+    for m in _LEAN4_WITNESS_FIELD_RE.finditer(obs_matches[0]):
+        k, raw_num = m.group(1), m.group(2)
+        if len(raw_num) > 64:
+            raise AuditError("WITNESS_INT_TOO_LONG", f"witness integer {k} exceeds 64 chars")
+        v = int(raw_num)
+        if k in found:
+            raise AuditError("WITNESS_DUPLICATE_FIELD", f"duplicate witness field {k}")
+        found[k] = v
     if found != expected_obs:
         raise AuditError("WITNESS_PARITY_MISMATCH", "Lean Verdict obs witness does not match telemetry")
 
@@ -668,20 +801,36 @@ def verify_lean4_module_live(lean_path: Path, expected_theorems: int) -> dict[st
             f"{lean_path.name} failed rc={proc.returncode} stderr={proc.stderr[:200]}",
         )
     axioms_by_thm: dict[str, list[str]] = {}
-    for m in _LEAN4_AXIOM_DEP_RE.finditer(proc.stdout):
-        thm = m.group(1)
-        ax_list = [tok.strip() for tok in m.group(2).split(",") if tok.strip()]
-        for ax in ax_list:
-            if ax not in STANDARD_LEAN4_AXIOMS:
-                raise AuditError("LEAN4_NONSTANDARD_AXIOM", f"{thm} uses non-standard axiom {ax}")
-        axioms_by_thm[thm] = sorted(ax_list)
-    for m in _LEAN4_AXIOM_NONE_RE.finditer(proc.stdout):
-        axioms_by_thm[m.group(1)] = []
+    pos = 0
+    for m in _LEAN4_AXIOM_ENTRY_RE.finditer(proc.stdout):
+        if proc.stdout[pos : m.start()].strip():
+            raise AuditError("LEAN4_UNEXPECTED_OUTPUT", f"{lean_path.name} emitted non-axiom stdout")
+        pos = m.end()
+        if m.group(1) is not None:
+            thm = m.group(1)
+            ax_list = [tok.strip() for tok in m.group(2).split(",") if tok.strip()]
+            if len(ax_list) != len(set(ax_list)):
+                raise AuditError("LEAN4_DUPLICATE_AXIOM", f"{thm} has duplicate axioms")
+            for ax in ax_list:
+                if ax not in STANDARD_LEAN4_AXIOMS:
+                    raise AuditError("LEAN4_NONSTANDARD_AXIOM", f"{thm} uses non-standard axiom {ax}")
+            axioms = sorted(ax_list)
+        else:
+            thm = m.group(3)
+            axioms = []
+        if thm in axioms_by_thm:
+            raise AuditError("LEAN4_DUPLICATE_THEOREM", f"duplicate #print axioms for {thm}")
+        axioms_by_thm[thm] = axioms
+    if proc.stdout[pos:].strip():
+        raise AuditError("LEAN4_UNEXPECTED_OUTPUT", f"{lean_path.name} emitted trailing stdout")
     if len(axioms_by_thm) != expected_theorems:
         raise AuditError(
             "LEAN4_THEOREM_COUNT_MISMATCH",
             f"{lean_path.name}: expected {expected_theorems} theorems, got {len(axioms_by_thm)}",
         )
+    expected_names = EXPECTED_LEAN_THEOREMS.get(lean_path.name)
+    if expected_names is not None and set(axioms_by_thm.keys()) != expected_names:
+        raise AuditError("LEAN4_THEOREM_NAME_MISMATCH", f"{lean_path.name} theorem names mismatch")
     return {
         "module": lean_path.name,
         "theorem_count": len(axioms_by_thm),
@@ -690,36 +839,41 @@ def verify_lean4_module_live(lean_path: Path, expected_theorems: int) -> dict[st
     }
 
 
-def _check_mlos_receipt(path: Path) -> dict[str, Any]:
-    raw = read_regular_file_strict(path)
-    text = _decode_utf8_strict(raw, path.name)
+def _check_mlos_receipt_bytes(raw: bytes, label: str) -> dict[str, Any]:
+    text = _decode_utf8_strict(raw, label)
     home_prefix = "/" + "home/"
     if home_prefix in text:
-        raise AuditError("HOME_PATH_LEAK", f"personal home path leak in {path.name}")
+        raise AuditError("HOME_PATH_LEAK", f"personal home path leak in {label}")
     try:
-        obj = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise AuditError("INVALID_JSON", f"malformed JSON in {path.name}") from exc
+        obj = json.loads(
+            text,
+            parse_constant=_reject_constant,
+            object_pairs_hook=_strict_pairs_hook,
+        )
+    except AuditError:
+        raise
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
+        raise AuditError("INVALID_JSON", f"malformed JSON in {label}") from exc
     if type(obj) is not dict:
-        raise AuditError("MLOS_SCHEMA_BAD", f"{path.name} root must be object")
+        raise AuditError("MLOS_SCHEMA_BAD", f"{label} root must be object")
     if obj.get("schema") != "mlos-run-receipt/v0.1":
-        raise AuditError("MLOS_SCHEMA_BAD", f"{path.name} wrong mlos schema")
+        raise AuditError("MLOS_SCHEMA_BAD", f"{label} wrong mlos schema")
     if obj.get("clean_hardware_run") is not True:
-        raise AuditError("MLOS_NOT_CLEAN", f"{path.name} clean_hardware_run is not True")
+        raise AuditError("MLOS_NOT_CLEAN", f"{label} clean_hardware_run is not True")
     if obj.get("determinism_zone") != "B":
-        raise AuditError("MLOS_BAD_ZONE", f"{path.name} determinism_zone != B")
+        raise AuditError("MLOS_BAD_ZONE", f"{label} determinism_zone != B")
     if obj.get("anomalies") != []:
-        raise AuditError("MLOS_ANOMALIES", f"{path.name} has anomalies")
+        raise AuditError("MLOS_ANOMALIES", f"{label} has anomalies")
     if obj.get("profile_id") != "ux582hs-rtx3080-8gb":
-        raise AuditError("MLOS_BAD_PROFILE", f"{path.name} wrong profile_id")
+        raise AuditError("MLOS_BAD_PROFILE", f"{label} wrong profile_id")
     exe = obj.get("execution")
-    if type(exe) is not dict or exe.get("exit_code") != 0:
-        raise AuditError("MLOS_NONZERO_EXIT", f"{path.name} execution.exit_code != 0")
+    if type(exe) is not dict or type(exe.get("exit_code")) is not int or exe["exit_code"] != 0:
+        raise AuditError("MLOS_NONZERO_EXIT", f"{label} execution.exit_code != 0")
     rsha = obj.get("receipt_sha256")
     if type(rsha) is not str or not _HEX64_RE.match(rsha):
-        raise AuditError("MLOS_BAD_SHA", f"{path.name} invalid receipt_sha256")
+        raise AuditError("MLOS_BAD_SHA", f"{label} invalid receipt_sha256")
     return {
-        "file": path.name,
+        "file": label,
         "file_sha256": hashlib.sha256(raw).hexdigest(),
         "receipt_sha256": rsha,
         "clean_hardware_run": True,
@@ -730,6 +884,10 @@ def _check_mlos_receipt(path: Path) -> dict[str, Any]:
     }
 
 
+def _check_mlos_receipt(path: Path) -> dict[str, Any]:
+    return _check_mlos_receipt_bytes(read_regular_file_strict(path), path.name)
+
+
 def _compute_certificate_digest(payload: dict[str, Any]) -> str:
     body = {k: v for k, v in payload.items() if k != "certificate_sha256"}
     return hashlib.sha256(canonical_json_bytes(body)).hexdigest()
@@ -737,36 +895,47 @@ def _compute_certificate_digest(payload: dict[str, Any]) -> str:
 
 def build_certificate(track_dir: Path, run_live_lean: bool = True) -> dict[str, Any]:
     _require_exact_bool(run_live_lean, "run_live_lean")
-    toolchain = _decode_utf8_strict(
-        read_regular_file_strict(track_dir / "lean-toolchain"), "lean-toolchain"
-    ).strip()
+    toolchain_raw = read_regular_file_strict(track_dir / "lean-toolchain")
+    toolchain = _decode_utf8_strict(toolchain_raw, "lean-toolchain").strip()
     if toolchain != "leanprover/lean4:v4.36.0":
         raise AuditError("TOOLCHAIN_MISMATCH", f"unexpected lean-toolchain: {toolchain}")
 
-    summary = compute_ceer_summary(track_dir)
-    artifact_hashes: dict[str, str] = {}
+    artifact_bytes: dict[str, bytes] = {"lean-toolchain": toolchain_raw}
+    artifact_hashes: dict[str, str] = {
+        "lean-toolchain": hashlib.sha256(toolchain_raw).hexdigest()
+    }
     for rel in ARTIFACT_FILES:
+        if rel == "lean-toolchain":
+            continue
         raw = read_regular_file_strict(track_dir / rel)
+        artifact_bytes[rel] = raw
         artifact_hashes[rel] = hashlib.sha256(raw).hexdigest()
 
+    summary = compute_ceer_summary(track_dir, preloaded_bytes=artifact_bytes)
+
     mlos_receipts = [
-        _check_mlos_receipt(track_dir / f"mlos_cycle{cid}_receipt.json") for cid in (0, 1, 2)
+        _check_mlos_receipt_bytes(
+            artifact_bytes[f"mlos_cycle{cid}_receipt.json"],
+            f"mlos_cycle{cid}_receipt.json",
+        )
+        for cid in (0, 1, 2)
     ]
 
     verdict_obs_by_rel = {
-        "CEERSiliconCerts/CEER_Cycle0_Verdict.lean": summary["cycle_0"]["obs"],
-        "CEERSiliconCerts/CEER_Cycle1_Verdict.lean": summary["cycle_1"]["obs"],
-        "CEERSiliconCerts/CEER_Cycle2_Verdict.lean": summary["cycle_2"]["obs"],
+        "CEERSiliconCerts/CEER_Cycle0_Verdict.lean": ("obs0", summary["cycle_0"]["obs"]),
+        "CEERSiliconCerts/CEER_Cycle1_Verdict.lean": ("obs1", summary["cycle_1"]["obs"]),
+        "CEERSiliconCerts/CEER_Cycle2_Verdict.lean": ("obs2", summary["cycle_2"]["obs"]),
     }
     lean_results: list[dict[str, Any]] = []
     for rel, exp_count in LEAN_MODULES:
         p = track_dir / rel
-        src = _decode_utf8_strict(read_regular_file_strict(p), rel)
+        src = _decode_utf8_strict(artifact_bytes[rel], rel)
         findings = scan_lean4_source(src)
         if findings:
             raise AuditError("LEAN4_STATIC_FINDING", f"{rel}: {findings}")
         if rel in verdict_obs_by_rel:
-            _parse_verdict_witness_fields(src, verdict_obs_by_rel[rel])
+            obs_name, exp_obs = verdict_obs_by_rel[rel]
+            _parse_verdict_witness_fields(src, exp_obs, obs_name=obs_name)
         if run_live_lean:
             lean_results.append(verify_lean4_module_live(p, exp_count))
         else:
@@ -863,7 +1032,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     cert_sha = payload["certificate_sha256"]
     if type(cert_sha) is not str or not _HEX64_RE.match(cert_sha):
         raise AuditError("BAD_CERT_SHA", "invalid certificate_sha256 format")
-    if cert_sha != _compute_certificate_digest(payload):
+    if not hmac.compare_digest(cert_sha, _compute_certificate_digest(payload)):
         raise AuditError("CERT_SHA_MISMATCH", "certificate_sha256 digest mismatch")
 
     ah = _req_exact_dict(payload["artifact_sha256"], frozenset(ARTIFACT_FILES), "ARTIFACT_MAP_MISMATCH")
@@ -908,19 +1077,26 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         raise AuditError("LEAN4_BLOCK_INVALID", "invalid lean4_verification summary")
     for mod_raw, (rel, exp_cnt) in zip(mods, LEAN_MODULES):
         mod = _req_exact_dict(mod_raw, _LEAN_MOD_KEYS, "LEAN4_BLOCK_INVALID")
+        mod_name = Path(rel).name
         thms = mod["theorems"]
         if (
-            mod["module"] != Path(rel).name
+            mod["module"] != mod_name
             or mod["theorem_count"] != exp_cnt
             or type(mod["warnings"]) is not int
             or mod["warnings"] != 0
             or type(thms) is not dict
-            or len(thms) != exp_cnt
+            or set(thms.keys()) != EXPECTED_LEAN_THEOREMS[mod_name]
         ):
             raise AuditError("LEAN4_BLOCK_INVALID", f"invalid lean module entry {rel}")
-        for ax_list in thms.values():
-            if type(ax_list) is not list or any(ax not in STANDARD_LEAN4_AXIOMS for ax in ax_list):
+        for thm_name, ax_list in thms.items():
+            if (
+                type(ax_list) is not list
+                or any(ax not in STANDARD_LEAN4_AXIOMS for ax in ax_list)
+                or ax_list != sorted(set(ax_list))
+            ):
                 raise AuditError("LEAN4_BLOCK_INVALID", f"invalid axiom list in {rel}")
+            if thm_name in EXPECTED_ZERO_AXIOM_THEOREMS and ax_list != []:
+                raise AuditError("LEAN4_BLOCK_INVALID", f"expected zero axioms for {thm_name}")
 
     cs = _req_exact_dict(payload["ceer_summary"], _CEER_SUM_KEYS, "BAD_CEER_SUMMARY")
     dl = _req_exact_dict(cs["disjoint_held_out_levers"], _DISJOINT_KEYS, "LEVERS_NOT_DISJOINT")

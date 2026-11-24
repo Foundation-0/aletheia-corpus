@@ -193,7 +193,18 @@ def _walk_dir_nofollow(parts: tuple[str, ...], is_abs: bool) -> int:
     return cur_fd
 
 
+def _check_path_encoding(path: Path) -> None:
+    raw = os.fspath(path)
+    if "\x00" in raw:
+        raise AuditError("INVALID_PATH", "path contains NUL byte")
+    try:
+        raw.encode("utf-8", "strict")
+    except UnicodeEncodeError:
+        raise AuditError("INVALID_PATH", "path contains invalid UTF-8 surrogates") from None
+
+
 def _open_parent_dir_nofollow(path: Path) -> tuple[int, str]:
+    _check_path_encoding(path)
     if not path.parts:
         raise AuditError("EMPTY_PATH", "empty file path")
     name = path.name
@@ -203,6 +214,7 @@ def _open_parent_dir_nofollow(path: Path) -> tuple[int, str]:
 
 
 def _open_dir_nofollow(dir_path: Path) -> int:
+    _check_path_encoding(dir_path)
     return _walk_dir_nofollow(dir_path.parts, dir_path.is_absolute())
 
 
@@ -235,6 +247,8 @@ def _read_regular_bytes_in_dir(dir_fd: int, name: str, max_bytes: int) -> bytes:
                 raise AuditError("FILE_TOO_LARGE", f"stream exceeded {max_bytes} byte cap")
             chunks.append(chunk)
         return b"".join(chunks)
+    except OSError as exc:
+        raise AuditError("FILE_READ_FAILED", f"cannot read {name}: {exc.strerror}") from None
     finally:
         os.close(fd)
 
@@ -460,7 +474,7 @@ def verify_receipts_directory(dir_path: Path) -> dict[str, Any]:
             hashlib.sha256(emp_raw).hexdigest(),
             hashlib.sha256(mlos_raw).hexdigest(),
         )
-    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+    except (KeyError, TypeError, AttributeError, ValueError, ZeroDivisionError) as exc:
         raise AuditError("RECEIPT_SCHEMA_ERROR", f"malformed receipt structure: {exc}") from None
 
     if not res["all_verified"]:

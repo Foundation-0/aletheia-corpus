@@ -135,12 +135,16 @@ def parse_q(raw: Any, label: str = "rational") -> Fraction:
         raise CEERError("CEER_RATIONAL_NONCANON", f"{label} leading zero in numerator")
     if neg and mag_s == "0":
         raise CEERError("CEER_RATIONAL_NONCANON", f"{label} negative zero forbidden")
+    if len(mag_s) > MAX_INT_DIGITS:
+        raise CEERError("CEER_INT_OVERFLOW", f"{label}.num exceeds digit bound")
     num = _require_exact_int(int(num_s), f"{label}.num")
     if len(parts) == 1:
         return Fraction(num, 1)
     den_s = parts[1]
     if not den_s or any(ch not in _ASCII_DIGITS for ch in den_s) or den_s[0] == "0":
         raise CEERError("CEER_RATIONAL_FORMAT", f"{label} invalid denominator")
+    if len(den_s) > MAX_INT_DIGITS:
+        raise CEERError("CEER_INT_OVERFLOW", f"{label}.den exceeds digit bound")
     den = _require_exact_int(int(den_s), f"{label}.den", min_val=2)
     q = Fraction(num, den)
     if q.denominator != den:

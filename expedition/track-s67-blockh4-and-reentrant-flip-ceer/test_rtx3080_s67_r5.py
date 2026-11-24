@@ -315,6 +315,10 @@ class TestS67OracleAndReceipts(unittest.TestCase):
             e = copy.deepcopy(emp_base)
             e["models"][mn]["arms"][lo][corp]["mean_kl"] = e["models"][mn]["arms"][hi][corp]["mean_kl"]
             assert_fails(emp_m=e, ck="p_s67_1_block_h4_python_3b_win_and_parity")
+        # S67-VER-04: isolate A16_BlockH4 < A16_axis on 3B Python while keeping A16_BlockH4 < E8_H8 true
+        e = copy.deepcopy(emp_base)
+        e["models"]["Qwen/Qwen2.5-3B"]["arms"]["A16_axis"]["python"]["mean_kl"] = Fraction(0)
+        assert_fails(emp_m=e, ck="p_s67_1_block_h4_python_3b_win_and_parity")
 
         # p_s67_2_616_layer_order_params_separate_15b
         e = copy.deepcopy(emp_base)
@@ -401,13 +405,13 @@ class TestS67AuditHardening(unittest.TestCase):
         self.assertIs(audit.verify_certificate_payload(base, full_replay=False)["valid"], True)
         self.assertIs(audit.verify_certificate_payload(base, full_replay=True)["valid"], True)
 
-        # Exact bool check on full_replay (S63-AUD-02 closure!)
+        # Exact bool check on full_replay BEFORE any disk I/O (S63-AUD-02 closure + M060 killer!)
         for bad_flag in (1, 0, "false", None):
             with self.assertRaises(audit.AuditError) as ctx:
                 audit.verify_certificate_payload(base, full_replay=bad_flag)  # type: ignore[arg-type]
             self.assertEqual(ctx.exception.code, "INVALID_FLAG_TYPE")
             with self.assertRaises(audit.AuditError) as ctx:
-                audit.verify_certificate_file(STUDY_DIR / "rtx3080_s67_certificate.json", full_replay=bad_flag)  # type: ignore[arg-type]
+                audit.verify_certificate_file(STUDY_DIR / "nonexistent_flag_check.json", full_replay=bad_flag)  # type: ignore[arg-type]
             self.assertEqual(ctx.exception.code, "INVALID_FLAG_TYPE")
 
         c = copy.deepcopy(base)
@@ -582,6 +586,17 @@ class TestS67AuditHardening(unittest.TestCase):
             with self.assertRaises(audit.AuditError) as ctx:
                 audit._open_parent_dir_nofollow(root / "..")
             self.assertEqual(ctx.exception.code, "INVALID_BASENAME")
+            # S67-VER-03: direct Python API rejection of lone-surrogate and NUL paths across all 3 entrypoints
+            for bad_api_path in (Path("/tmp/\ud800.json"), Path("/tmp/a\x00b.json")):
+                with self.assertRaises(audit.AuditError) as ctx:
+                    audit.read_regular_file_bytes(bad_api_path)
+                self.assertEqual(ctx.exception.code, "INVALID_PATH")
+                with self.assertRaises(audit.AuditError) as ctx:
+                    audit.write_certificate_atomic(bad_api_path, cert)
+                self.assertEqual(ctx.exception.code, "INVALID_PATH")
+                with self.assertRaises(audit.AuditError) as ctx:
+                    audit.verify_receipts_directory(bad_api_path)
+                self.assertEqual(ctx.exception.code, "INVALID_PATH")
             with self.assertRaises(audit.AuditError) as ctx:
                 audit.read_regular_file_bytes(root / "no_dir" / "a.json")
             self.assertEqual(ctx.exception.code, "DIR_OPEN_FAILED")
@@ -690,6 +705,13 @@ class TestS67AuditHardening(unittest.TestCase):
                     audit.read_regular_file_bytes(smf, max_bytes=4)
                 self.assertEqual(ctx.exception.code, "FILE_TOO_LARGE")
 
+            # S67-VER-02: wrapped OSError on os.fstat and os.read inside _read_regular_bytes_in_dir
+            for sc_name in ("fstat", "read"):
+                with mock.patch(f"rtx3080_s67_audit.os.{sc_name}", side_effect=OSError(errno.EIO, "EIO")):
+                    with self.assertRaises(audit.AuditError) as ctx:
+                        audit.read_regular_file_bytes(ex4)
+                    self.assertEqual(ctx.exception.code, "FILE_READ_FAILED")
+
             def fake_eexist(p: Any, flg: int, *a: Any, **kw: Any) -> int:
                 if isinstance(p, str) and ".tmp." in p:
                     raise FileExistsError("exists")
@@ -774,6 +796,24 @@ class TestS67AuditHardening(unittest.TestCase):
             with self.assertRaises(audit.AuditError) as ctx:
                 audit.verify_receipts_directory(bad_r)
             self.assertEqual(ctx.exception.code, "RECEIPT_VERIFICATION_FAILED")
+
+            # S67-VER-01: ZeroDivisionError ("1/0") in receipt JSON cleanly caught on API and live CLI
+            emp_zd = json.loads((STUDY_DIR / "rtx3080_s67_empirical_results.json").read_text())
+            emp_zd["models"]["HuggingFaceTB/SmolLM2-360M"]["arms"]["A16_axis"]["max_matched_mse_db_diff"] = "1/0"
+            (bad_r / "s67_preregistration.json").write_bytes((STUDY_DIR / "s67_preregistration.json").read_bytes())
+            (bad_r / "rtx3080_s67_empirical_results.json").write_text(json.dumps(emp_zd) + "\n", encoding="utf-8")
+            with self.assertRaises(audit.AuditError) as ctx:
+                audit.verify_receipts_directory(bad_r)
+            self.assertEqual(ctx.exception.code, "RECEIPT_SCHEMA_ERROR")
+            zd_ob, zd_eb = io.BytesIO(), io.BytesIO()
+            zd_ow = io.TextIOWrapper(zd_ob, encoding="utf-8")
+            zd_ew = io.TextIOWrapper(zd_eb, encoding="utf-8")
+            with redirect_stdout(zd_ow), redirect_stderr(zd_ew):
+                zd_rc = audit.main(["--verify-receipts", str(bad_r)])
+            zd_ow.flush()
+            zd_ew.flush()
+            self.assertEqual(zd_rc, 2)
+            self.assertEqual(json.loads(zd_eb.getvalue().decode("utf-8"))["error_code"], "RECEIPT_SCHEMA_ERROR")
 
             # CLI tests (incl. non-list, ["--check", 123], ["--check", _StrSub], NUL, surrogate, flag, arity)
             cli_c = root / "cli_c.json"

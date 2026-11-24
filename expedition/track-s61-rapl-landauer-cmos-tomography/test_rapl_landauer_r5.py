@@ -587,13 +587,25 @@ class TestParsersAuditAndBijectiveTamperKills(unittest.TestCase):
         r0["psys_minus_pkg_w_dec3"] = orc.format_decimal(pd0, 3)
         r0["pkg_minus_mmio_w_q"] = orc.format_rational(md0)
         r0["pkg_minus_mmio_w_dec3"] = orc.format_decimal(md0, 3)
+        r0["mean_fan_cpu_rpm_dec1"] = "0.0"
+        r0["mean_fan_gpu_rpm_dec1"] = "15000.0"
+        r1_b = p_bnd["pillar2_regime_physics_and_landauer"]["per_regime"][1]
+        r2_b = p_bnd["pillar2_regime_physics_and_landauer"]["per_regime"][2]
+        c21_bnd = aud.parse_canonical_rational_str(r2_b["core_w_q"]) - aud.parse_canonical_rational_str(r1_b["core_w_q"]) + tol
+        p_bnd["pillar2_regime_physics_and_landauer"]["pairwise_contrasts"]["r2_minus_r1_core_w_q"] = orc.format_rational(c21_bnd)
+        p_bnd["pillar2_regime_physics_and_landauer"]["pairwise_contrasts"]["r2_minus_r1_core_w_dec3"] = orc.format_decimal(c21_bnd, 3)
         p_bnd["pillar2_regime_physics_and_landauer"]["pairwise_contrasts"]["p_r2_vs_r1_core_q"] = "1"
         p_bnd["pillar3_blind_schur_tomography"]["uncore_vs_pkg_r2_q"] = "0"
         p_bnd["pillar3_blind_schur_tomography"]["uncore_vs_pkg_r2_dec4"] = "0.0000"
+        p_bnd["pillar3_blind_schur_tomography"]["blind_modularity_q"] = "-1/2"
+        p_bnd["pillar3_blind_schur_tomography"]["blind_modularity_dec4"] = "-0.5000"
         p_bnd["pillar3_blind_schur_tomography"]["physical_partition_schur"]["mean_residual_rho2_q"] = "0"
         p_bnd["pillar3_blind_schur_tomography"]["physical_partition_schur"]["mean_residual_rho2_dec4"] = "0.0000"
         p_bnd["pillar3_blind_schur_tomography"]["physical_partition_schur"]["mean_unexplained_variance_eta_q"] = "1"
         p_bnd["pillar3_blind_schur_tomography"]["physical_partition_schur"]["mean_unexplained_variance_eta_dec4"] = "1.0000"
+        self.assertTrue(aud.secondary_audit_payload(p_bnd)["secondary_audit_passed"])
+        p_bnd["pillar3_blind_schur_tomography"]["blind_modularity_q"] = "1"
+        p_bnd["pillar3_blind_schur_tomography"]["blind_modularity_dec4"] = "1.0000"
         self.assertTrue(aud.secondary_audit_payload(p_bnd)["secondary_audit_passed"])
 
         def _mut_p2_reg(field: str, val: Any, idx: int = 0) -> Any:
@@ -764,7 +776,7 @@ class TestParsersAuditAndBijectiveTamperKills(unittest.TestCase):
         _sec_fail(_mut_lb("r2_temp_pkg_k_dec3", "350.000"), "LANDAUER_TEMP_MISMATCH")
         _sec_fail(_mut_lb("r2_core_j_dec6", "0.000001"), "DECIMAL_MISMATCH")
         _sec_fail(_mut_lb("r2_pkg_j_dec6", "999999.000000"), "DECIMAL_MISMATCH")
-        for lo_v, hi_v in ((10, 10), (9, 11), (13, 14), (10, 10), (10, 14)):
+        for lo_v, hi_v in ((11, 11), (9, 11), (13, 14), (10, 10), (10, 14)):
             with self.assertRaises(orc.RaplLandauerError) as cm:
                 aud._require_landauer_bracket(lo_v, hi_v, Fraction(10, 1), Fraction(12, 1), Fraction(1, 1), Fraction(1, 1), "lb")
             self.assertEqual(cm.exception.code, "LANDAUER_BRACKET_INVALID")
@@ -1240,6 +1252,10 @@ class TestZoneBIODarwinConcurrencyAndLiveCert(unittest.TestCase):
             self.assertIn("OK ", out_c2.getvalue())
 
             self.assertEqual(aud._parse_cli_args([])["mode"], "default")
+            for bad_nul_argv in (["--write", "a\x00b"], ["--check", "a\x00b"], ["--snapshot", "a\x00b"]):
+                with self.assertRaises(orc.RaplLandauerError) as cm_nul:
+                    aud._parse_cli_args(bad_nul_argv)
+                self.assertEqual(cm_nul.exception.code, "NUL_BYTE_FORBIDDEN")
             for bad_argv, code in (
                 ("bad", "INVALID_ARGV"),
                 ([123], "INVALID_STR"),

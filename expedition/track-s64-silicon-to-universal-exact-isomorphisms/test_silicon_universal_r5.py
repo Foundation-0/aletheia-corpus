@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-R5 Adversarial Verification & Mutation-Kill Suite for Track S64:
+Adversarial Verification & Mutation-Kill Suite:
 Silicon-to-Universal Exact-Operator Correspondence & Obstruction Atlas.
 
 Zero bare asserts, zero AST floats, zero external dependencies, zero writes
@@ -116,11 +116,11 @@ class TestTrackS64SiliconUniversalR5(unittest.TestCase):
         with self.assertRaises(ValueError):
             oracle.deterministic_coprime_shuffle([1, 2, 3, 4], 2)
 
-        # Disk 0o600 cert check if present
+        # Disk cert check if present (0o600 local atomic write or 0o644 git checkout)
         disk_cert = HERE / "silicon_universal_certificate.json"
         if disk_cert.exists():
             st = os.lstat(disk_cert)
-            self.assertEqual(stat.S_IMODE(st.st_mode), 0o600)
+            self.assertIn(stat.S_IMODE(st.st_mode), (0o600, 0o644))
             chk = audit.check_certificate_file(disk_cert)
             self.assertTrue(chk["valid"])
             self.assertEqual(chk["certificate_sha256"], cert["certificate_sha256"])
@@ -273,6 +273,7 @@ class TestTrackS64SiliconUniversalR5(unittest.TestCase):
             ("sampled.pillar_1_dark_mode_schur_and_gauge.s53_multisecond_eta_ladder_q", ["1/2", "3/4", "1/4"], "P1_LADDER_ORDER"),
             ("sampled.pillar_1_dark_mode_schur_and_gauge.s53_multisecond_eta_ladder_q", ["3/4", "1/2"], "P1_LADDER_ORDER"),
             ("sampled.pillar_1_dark_mode_schur_and_gauge.live_100hz_mean_psys_mw_q", "999999999", "P1_PSYS_OBSTRUCTION"),
+            ("sampled.pillar_1_dark_mode_schur_and_gauge.live_100hz_mean_psys_mw_q", "112072963/1600", "P1_PSYS_OBSTRUCTION"),
             ("sampled.pillar_1_dark_mode_schur_and_gauge.live_100hz_mean_dark_inpkg_mw_q", "0", "NONPOSITIVE_VALUE"),
             ("sampled.pillar_1_dark_mode_schur_and_gauge.psys_vendor_scale_obstruction_ratio_r6_q", "1", "P1_RATIO_MISMATCH"),
             ("sampled.pillar_1_dark_mode_schur_and_gauge.schur_100hz_mean_eta_r6_q", "1/2", "P1_RC_OBSTRUCTION"),
@@ -281,7 +282,13 @@ class TestTrackS64SiliconUniversalR5(unittest.TestCase):
             ("sampled.pillar_2_hysteresis_and_yield_wall.dram_over_l1_latency_cliff_q", "1", "P2_CLIFF_MISMATCH"),
             ("sampled.pillar_2_hysteresis_and_yield_wall.green_2area_tpkg_cpufan_closed", 0, "P2_ZERO_HYSTERESIS"),
             ("sampled.pillar_2_hysteresis_and_yield_wall.green_2area_tpkg_ppkg_closed", 0, "P2_ZERO_HYSTERESIS"),
+            ("sampled.pillar_3_spectral_prism_and_nulls.rdtsc_dram_64mib.s39_r2_to_r5_r6_q", [], "P3_PRISM_LEN"),
+            ("sampled.pillar_3_spectral_prism_and_nulls.rdtsc_dram_64mib.s39_r2_to_r5_r6_q", ["2", "3", "3"], "P3_PRISM_LEN"),
+            ("sampled.pillar_3_spectral_prism_and_nulls.rdtsc_dram_64mib.s39_shuffle_null_r2_to_r5_r6_q", [], "P3_PRISM_LEN"),
+            ("sampled.pillar_3_spectral_prism_and_nulls.rdtsc_dram_64mib.s39_shuffle_null_r2_to_r5_r6_q", ["3", "3", "3"], "P3_PRISM_LEN"),
             ("sampled.pillar_3_spectral_prism_and_nulls.rdtsc_dram_64mib.s39_r2_to_r5_r6_q", ["4", "3", "3", "3"], "P3_DRAM_NULL"),
+            ("sampled.pillar_3_spectral_prism_and_nulls.live_100hz_channels.dark_inpkg_mw.s39_r2_to_r5_r6_q", [], "P3_PRISM_LEN"),
+            ("sampled.pillar_3_spectral_prism_and_nulls.live_100hz_channels.dark_inpkg_mw.s39_r2_to_r5_r6_q", ["4", "3", "3"], "P3_PRISM_LEN"),
             ("sampled.pillar_3_spectral_prism_and_nulls.live_100hz_channels.dark_inpkg_mw.s39_r2_to_r5_r6_q", ["3", "3", "3", "3"], "P3_SUPER_NYQUIST"),
             ("sampled.pillar_4_allometric_pl1_ceiling.work_per_core_gops_s_r6_q", ["1", "2", "3", "4", "5"], "P4_WPC_ORDER"),
             ("sampled.pillar_4_allometric_pl1_ceiling.work_per_core_gops_s_r6_q", ["5", "4", "3"], "P4_WPC_ORDER"),
@@ -350,17 +357,22 @@ class TestTrackS64SiliconUniversalR5(unittest.TestCase):
                 audit._open_parent_dir_fd(bad_path)  # type: ignore[arg-type]
             self.assertEqual(cm.exception.code, code)
 
-        # Darwin system prefix normalization (simulated) + non-darwin fast-return check
+        # Darwin system prefix normalization (simulated) + non-darwin fast-return & SUBCOND_DEL kills
         with mock.patch.object(audit.sys, "platform", "linux"), mock.patch("os.lstat", side_effect=RuntimeError("no lstat on linux")):
             self.assertEqual(audit._normalize_darwin_system_prefix(Path("/tmp/a")), Path("/tmp/a"))
         with mock.patch.object(audit.sys, "platform", "darwin"):
             self.assertEqual(audit._normalize_darwin_system_prefix(Path("/")), Path("/"))
+            with mock.patch("os.lstat", side_effect=RuntimeError("no lstat on non-system link")):
+                self.assertEqual(audit._normalize_darwin_system_prefix(Path("/usr/a")), Path("/usr/a"))
             st_lnk = os.stat_result((stat.S_IFLNK | 0o777, 1, 1, 1, 0, 0, 0, 0, 0, 0))
             with mock.patch("os.lstat", return_value=st_lnk), mock.patch("os.readlink", return_value="private/tmp"):
                 self.assertEqual(audit._normalize_darwin_system_prefix(Path("/tmp/a/b")), Path("/private/tmp/a/b"))
+                self.assertEqual(audit._normalize_darwin_system_prefix(Path("rel/tmp/a")), Path("rel/tmp/a"))
+            st_dir_root = os.stat_result((stat.S_IFDIR | 0o755, 1, 1, 1, 0, 0, 0, 0, 0, 0))
+            with mock.patch("os.lstat", return_value=st_dir_root), mock.patch("os.readlink", return_value="private/tmp"):
+                self.assertEqual(audit._normalize_darwin_system_prefix(Path("/tmp/a")), Path("/tmp/a"))
             with mock.patch("os.lstat", side_effect=OSError("no")):
                 self.assertEqual(audit._normalize_darwin_system_prefix(Path("/tmp/a")), Path("/tmp/a"))
-            self.assertEqual(audit._normalize_darwin_system_prefix(Path("rel/tmp/a")), Path("rel/tmp/a"))
             st_nonroot = os.stat_result((stat.S_IFLNK | 0o777, 1, 1, 1, 1000, 1000, 0, 0, 0, 0))
             with mock.patch("os.lstat", return_value=st_nonroot), mock.patch("os.readlink", return_value="private/tmp"):
                 self.assertEqual(audit._normalize_darwin_system_prefix(Path("/tmp/a")), Path("/tmp/a"))
@@ -558,7 +570,8 @@ class TestTrackS64SiliconUniversalR5(unittest.TestCase):
                 with mock.patch.object(audit.os, "environ", {}):
                     audit._check_pwd_no_symlinks()
                 with mock.patch.dict(os.environ, {"PWD": "relative_pwd"}):
-                    audit._check_pwd_no_symlinks()
+                    with mock.patch("os.stat", side_effect=RuntimeError("must not stat relative PWD")):
+                        audit._check_pwd_no_symlinks()
                 with mock.patch.dict(os.environ, {"PWD": str(root)}):
                     audit._check_pwd_no_symlinks()
                 with mock.patch.dict(os.environ, {"PWD": str(real_sub)}):
@@ -626,16 +639,21 @@ class TestTrackS64SiliconUniversalR5(unittest.TestCase):
             good_replay = oracle.recompute_from_raw_capture(
                 json.loads((HERE / "granular_silicon_capture.json").read_bytes())
             )
-            for mut_fn in (
-                lambda r: r["exp2"].__setitem__("mean_pkg_mw_q", "1"),
-                lambda r: r["exp2"].__setitem__("green_2area_tpkg_cpufan_closed", 0),
-                lambda r: r["exp1"]["l1_16kib_quiescent"].__setitem__("max_avalanche_len", 0),
-                lambda r: r["exp1"]["l3_16mib_boundary"].__setitem__("max_avalanche_len", 0),
-                lambda r: r["exp1"]["dram_64mib_chase"].__setitem__("max_avalanche_len", 0),
-                lambda r: r["exp2"]["channels_spectral"].__setitem__("pkg_mw", {}),
-                lambda r: r["exp3"].__setitem__("pkg_power_spread_pct_r6_q", "99"),
-                lambda r: r["exp3"].__setitem__("p1_landauer_ratio_bracket", [1, 2]),
-                lambda r: r["exp3"].__setitem__("p8_landauer_ratio_bracket", [1, 2]),
+            for mut_fn, msg_hint in (
+                (lambda r: r["exp2"].__setitem__("mean_pkg_mw_q", "1"), "Pillar-1"),
+                (lambda r: r["exp2"].__setitem__("green_2area_tpkg_cpufan_closed", 0), "Pillar-2"),
+                (lambda r: r["exp2"].__setitem__("ramp_up_2c_mean_tpkg_mc_q", "1"), "ramp_up_2c"),
+                (lambda r: r["exp2"].__setitem__("ramp_down_2c_mean_tpkg_mc_q", "1"), "ramp_down_2c"),
+                (lambda r: r["exp1"]["l1_16kib_quiescent"].__setitem__("p50_cyc_per_step_q", "1"), "Pillar-2 exp1"),
+                (lambda r: r["exp1"]["l1_16kib_quiescent"].__setitem__("s39_r2_to_r5_r6_q", ["1", "1", "1", "1"]), "Pillar-3"),
+                (lambda r: r["exp1"]["l3_16mib_boundary"].__setitem__("s39_r2_to_r5_r6_q", ["1", "1", "1", "1"]), "Pillar-3"),
+                (lambda r: r["exp1"]["dram_64mib_chase"].__setitem__("s39_r2_to_r5_r6_q", ["1", "1", "1", "1"]), "Pillar-3"),
+                (lambda r: r["exp2"]["channels_spectral"].__setitem__("pkg_mw", {}), "Pillar-3"),
+                (lambda r: r["exp3"].__setitem__("pkg_power_spread_pct_r6_q", "99"), "Pillar-4"),
+                (lambda r: r["exp3"].__setitem__("p1_temp_k_q", "300"), "Pillar-5"),
+                (lambda r: r["exp3"].__setitem__("p8_temp_k_q", "300"), "Pillar-5"),
+                (lambda r: r["exp3"].__setitem__("p1_landauer_ratio_bracket", [1, 2]), "Pillar-5"),
+                (lambda r: r["exp3"].__setitem__("p8_landauer_ratio_bracket", [1, 2]), "Pillar-5"),
             ):
                 bad_rep = copy.deepcopy(good_replay)
                 mut_fn(bad_rep)
@@ -643,6 +661,7 @@ class TestTrackS64SiliconUniversalR5(unittest.TestCase):
                     with self.assertRaises(audit.AuditError) as cm:
                         audit.verify_live_receipts(tdp)
                     self.assertEqual(cm.exception.code, "REPLAY_MISMATCH")
+                    self.assertIn(msg_hint, cm.exception.message)
 
     def test_06_cli_hardening_and_modes(self) -> None:
         cert = self._fresh_cert()
@@ -659,11 +678,25 @@ class TestTrackS64SiliconUniversalR5(unittest.TestCase):
                     self.assertEqual(audit.main(std_argv), 0)
                 self.assertEqual(buf.getvalue().encode("utf-8"), raw)
 
+            # Separate --write alone & --check alone (kills all L816 SUBCOND_DEL mutants)
+            buf = io.StringIO()
+            with mock.patch.object(sys, "stdout", buf):
+                self.assertEqual(audit.main(["--write", str(out_p)]), 0)
+            w_obj = json.loads(buf.getvalue())
+            self.assertTrue(w_obj["valid"] and w_obj["written"])
+            self.assertEqual(stat.S_IMODE(os.lstat(out_p).st_mode), 0o600)
+            self.assertEqual(out_p.read_bytes(), raw)
+
+            buf = io.StringIO()
+            with mock.patch.object(sys, "stdout", buf):
+                self.assertEqual(audit.main(["--check", str(out_p)]), 0)
+            c_obj = json.loads(buf.getvalue())
+            self.assertTrue(c_obj["valid"] and c_obj["check"]["valid"])
+
             buf = io.StringIO()
             with mock.patch.object(sys, "stdout", buf):
                 self.assertEqual(audit.main(("--write", str(out_p), "--check", str(out_p), "--json")), 0)
             self.assertTrue(json.loads(buf.getvalue())["valid"])
-            self.assertEqual(out_p.read_bytes(), raw)
 
             buf = io.StringIO()
             with mock.patch.object(audit, "verify_live_receipts", return_value={"all_verified": True}) as mock_vr:
@@ -672,24 +705,40 @@ class TestTrackS64SiliconUniversalR5(unittest.TestCase):
                 self.assertTrue(json.loads(buf.getvalue())["receipts"]["all_verified"])
                 mock_vr.assert_called_once_with(HERE)
 
-            buf = io.StringIO()
-            with mock.patch.object(audit, "verify_live_receipts", return_value={"all_verified": True}) as mock_vr:
-                with mock.patch.object(sys, "stdout", buf):
-                    self.assertEqual(audit.main(["--verify-receipts", "--json"]), 0)
-                self.assertTrue(json.loads(buf.getvalue())["receipts"]["all_verified"])
-                mock_vr.assert_called_once_with(Path("."))
+            for bare_vr in (["--verify-receipts"], ["--verify-receipts", "--json"]):
+                buf = io.StringIO()
+                with mock.patch.object(audit, "verify_live_receipts", return_value={"all_verified": True}) as mock_vr:
+                    with mock.patch.object(sys, "stdout", buf):
+                        self.assertEqual(audit.main(bare_vr), 0)
+                    self.assertTrue(json.loads(buf.getvalue())["receipts"]["all_verified"])
+                    mock_vr.assert_called_once_with(Path("."))
 
-            # Hostile / malformed CLI args fail closed with rc=1, zero stray files
-            for bad_argv in (
-                123,
-                ["--check", 123],
-                ["--unknown"],
-                ["--write"],
-                ["--check"],
-                ["--write", "--json"],
-                ["--check", "-bad"],
-                ["--write", ""],
-                ["--check", str(tdp / "nonexistent.json")],
+            # Empty prism list re-signed cert -> clean CLI JSON rc=1 P3_PRISM_LEN (no IndexError)
+            bad_p = copy.deepcopy(cert["payload"])
+            bad_p["sampled"]["pillar_3_spectral_prism_and_nulls"]["rdtsc_dram_64mib"]["s39_r2_to_r5_r6_q"] = []
+            bad_cert = self._resign(bad_p)
+            bad_f = tdp / "empty_prism.json"
+            bad_f.write_bytes(oracle.canonical_json_bytes(bad_cert))
+            proc_bad = subprocess.run(
+                [sys.executable, "-I", "-B", str(HERE / "silicon_universal_audit.py"), "--check", str(bad_f)],
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(proc_bad.returncode, 1)
+            self.assertEqual(proc_bad.stderr, b"")
+            self.assertEqual(json.loads(proc_bad.stdout.decode("utf-8"))["error_code"], "P3_PRISM_LEN")
+
+            # Hostile / malformed CLI args fail closed with rc=1 & exact error_code, zero stray files
+            for bad_argv, expected_code in (
+                (123, "INVALID_CLI_ARGS"),
+                (["--check", 123], "INVALID_CLI_ARGS"),
+                (["--unknown"], "INVALID_CLI_ARGS"),
+                (["--write"], "INVALID_CLI_ARGS"),
+                (["--check"], "INVALID_CLI_ARGS"),
+                (["--write", "--json"], "INVALID_CLI_ARGS"),
+                (["--check", "-bad"], "INVALID_CLI_ARGS"),
+                (["--write", ""], "INVALID_CLI_ARGS"),
+                (["--check", str(tdp / "nonexistent.json")], "FILE_NOT_FOUND"),
             ):
                 buf = io.StringIO()
                 with mock.patch.object(sys, "stdout", buf):
@@ -697,6 +746,7 @@ class TestTrackS64SiliconUniversalR5(unittest.TestCase):
                 self.assertEqual(rc, 1)
                 obj = json.loads(buf.getvalue())
                 self.assertFalse(obj["valid"])
+                self.assertEqual(obj["error_code"], expected_code)
             self.assertFalse((HERE / "--json").exists())
 
         # Subprocess -I -B standalone parity check

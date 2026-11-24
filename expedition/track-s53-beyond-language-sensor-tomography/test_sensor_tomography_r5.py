@@ -773,7 +773,49 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
         err_obj = json.loads(proc_bad.stderr)
         self.assertEqual(err_obj["code"], "FILE_NOT_FOUND")
 
-    def test_07_live_frozen_snapshots_all_three_phases(self) -> None:
+        # Auto-pairing --check <cert> without --raw across all 3 canonical filenames + explicit --raw override
+        import sensor_tomography_probe as probe
+
+        s_pre, rb_pre, rs_pre = _build_synthetic_snapshot(with_rapl=False, phase2_audio=False)
+        c_pre = probe.analyze_snapshot(s_pre, rs_pre)
+        s_p2, rb_p2, rs_p2 = _build_synthetic_snapshot(with_rapl=True, phase2_audio=True)
+        c_p2 = probe.analyze_snapshot(s_p2, rs_p2)
+        with tempfile.TemporaryDirectory(prefix="s53_autopair_") as td:
+            td_p = Path(td)
+            (td_p / "pre_rapl_baseline_snapshot.json").write_bytes(rb_pre)
+            (td_p / "pre_rapl_baseline_certificate.json").write_bytes(audit.canonical_json_bytes(c_pre))
+            (td_p / "phase2_controlled_snapshot.json").write_bytes(rb_p2)
+            (td_p / "phase2_controlled_certificate.json").write_bytes(audit.canonical_json_bytes(c_p2))
+            for cert_name in ("pre_rapl_baseline_certificate.json", "phase2_controlled_certificate.json"):
+                proc_ap = subprocess.run(
+                    [sys.executable, "-I", "-B", str(HERE / "sensor_tomography_audit.py"), "--check", cert_name],
+                    cwd=str(td_p),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc_ap.returncode, 0, proc_ap.stderr)
+                self.assertTrue(json.loads(proc_ap.stdout)["valid"])
+            proc_ovr = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-B",
+                    str(HERE / "sensor_tomography_audit.py"),
+                    "--raw",
+                    "pre_rapl_baseline_snapshot.json",
+                    "--check",
+                    "phase2_controlled_certificate.json",
+                ],
+                cwd=str(td_p),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_ovr.returncode, 2)
+            self.assertEqual(json.loads(proc_ovr.stderr)["code"], "RAW_SHA_MISMATCH")
+
+    def test_09_live_frozen_snapshots_all_three_phases(self) -> None:
         pairs = (
             ("pre_rapl_baseline_snapshot.json", "pre_rapl_baseline_certificate.json", 26),
             ("raw_sensor_snapshot.json", "sensor_tomography_certificate.json", 36),
@@ -794,7 +836,7 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
                 self.assertTrue(res["gauge_invariance_exact"])
                 self.assertGreaterEqual(res["dynamic_channel_count"], min_dyn)
 
-    def test_08_r2_json_tree_subclasses_bool_in_int_and_branch_controls(self) -> None:
+    def test_07_r2_json_tree_subclasses_bool_in_int_and_branch_controls(self) -> None:
         import sensor_tomography_probe as probe
 
         snap, raw_sha, cert = _make_valid_synthetic_pair(with_rapl=True, phase2_audio=False)
@@ -905,7 +947,7 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
         c_at = probe.analyze_snapshot(s_allth, rs_at)
         self.assertTrue(audit.verify_certificate_dict(s_allth, rs_at, c_at)["valid"])
 
-    def test_09_r3_mutation_and_boolop_closure(self) -> None:
+    def test_08_r3_mutation_and_boolop_closure(self) -> None:
         import sensor_tomography_probe as probe
 
         # 1. _require_exact_int_list BoolOp: exact-length tuple AND prefix-matching longer list rejected

@@ -335,14 +335,20 @@ class TestCEEREnginePureZQ(unittest.TestCase):
         _expect_err(ce.CEERError, "CEER_INVALID_INT", ce.commit_preregistration, p2_bad_min_a)
 
         for enc_mut in (
-            {"lower_bounds_q": "bad", "upper_bounds_q": ["1"]},
-            {"lower_bounds_q": ["0"], "upper_bounds_q": "bad"},
+            {"lower_bounds_q": "1", "upper_bounds_q": ["1"]},
+            {"lower_bounds_q": ["1"], "upper_bounds_q": "1"},
             {"lower_bounds_q": [], "upper_bounds_q": []},
             {"lower_bounds_q": ["0"], "upper_bounds_q": ["1", "2"]},
         ):
             p2_bad_enc = copy.deepcopy(c2["prereg"])
             p2_bad_enc["predictions"][3].update(enc_mut)
             _expect_err(ce.CEERError, "CEER_INVALID_PRED", ce.commit_preregistration, p2_bad_enc)
+
+        # Pre-int() rational digit-cap guard (exact 1000-digit boundary ok + 5001-digit fast CEER_INT_OVERFLOW)
+        require_ok(ce.parse_q("9" * 1000) == Fraction(10**1000 - 1, 1), "1000-digit rational num ok")
+        require_ok(ce.parse_q("1/" + "9" * 1000) == Fraction(1, 10**1000 - 1), "1000-digit rational den ok")
+        _expect_err(ce.CEERError, "CEER_INT_OVERFLOW", ce.parse_q, "1" + "0" * 5000)
+        _expect_err(ce.CEERError, "CEER_INT_OVERFLOW", ce.parse_q, "1/" + "1" + "0" * 5000)
 
         c0_bad_seen = copy.deepcopy(c0)
         c0_bad_seen["seen_levers_cumulative"] = 123
@@ -419,6 +425,35 @@ class TestCEERLean4SynthAndAntiBypass(unittest.TestCase):
             ("def x := ofReduceNat\n", "LEAN4_OF_REDUCE_NAT"),
             ("def x := Lean.trustCompiler\n", "LEAN4_TRUST_COMPILER"),
             ("import Mathlib\ntheorem t : True := trivial\n", "LEAN4_EXTERNAL_IMPORT"),
+            ("#eval IO.println \"'Fake.thm' does not depend on any axioms\"\n", "LEAN4_META_CMD"),
+            ("#reduce 1 + 1\n", "LEAN4_META_CMD"),
+            ("#print Nat\n", "LEAN4_META_CMD"),
+            ("#exit\n", "LEAN4_META_CMD"),
+            ("#eval! 1\n", "LEAN4_META_CMD"),
+            ("theorem ok : True := trivial#eval IO.println \"'Fake.thm' does not depend on any axioms\"\n", "LEAN4_META_CMD"),
+            ("def a := 1#eval! 1\n", "LEAN4_META_CMD"),
+            ("theorem ok : True := trivial#exit\n", "LEAN4_META_CMD"),
+            ("def a := 1#reduce 1 + 1\n", "LEAN4_META_CMD"),
+            ("def a := 1#print Nat.add\n", "LEAN4_META_CMD"),
+            ("#print axioms!\n", "LEAN4_META_CMD"),
+            ("#print axioms?\n", "LEAN4_META_CMD"),
+            ("#print axioms.foo\n", "LEAN4_META_CMD"),
+            ("#print «axioms»\n", "LEAN4_META_CMD"),
+            ("#print axioms", "LEAN4_META_CMD"),
+            ("public import Mathlib\n", "LEAN4_EXTERNAL_IMPORT"),
+            ("run_cmd pure ()\n", "LEAN4_META_CMD"),
+            ("def f (x' : Char -> Nat) : Nat := x' '\"'\nset_option debug.skipKernelTC true\ntheorem evil : 1 = 1 := rfl\ndef g : String := \"\\\"\"\n", "LEAN4_SKIP_KERNEL_TC"),
+            ("def f (x_' : Char -> Nat) : Nat := x_' '\"'\nset_option debug.skipKernelTC true\ntheorem evil : 1 = 1 := rfl\ndef g : String := \"\\\"\"\n", "LEAN4_SKIP_KERNEL_TC"),
+            ("def f (x!' : Char -> Nat) : Nat := x!' '\"'\ntheorem evil : False := sorry\ndef g : String := \"\\\"\"\n", "LEAN4_SORRY"),
+            ("def f (x?' : Char -> Nat) : Nat := x?' '\"'\nset_option debug.skipKernelTC true\ndef g : String := \"\\\"\"\n", "LEAN4_SKIP_KERNEL_TC"),
+            ("theorem «--» : False := by sorry\n", "LEAN4_SORRY"),
+            ("def «\"» : Nat := 1\ntheorem fake : False := by sorry\ndef «\" » : Nat := 2\n", "LEAN4_SORRY"),
+            ("def «/-» : Nat := 1\nset_option debug.skipKernelTC true\ndef «-/» : Nat := 2\n", "LEAN4_SKIP_KERNEL_TC"),
+            ("def «s!\"» : Nat := 1\ntheorem fake : False := by sorry\ndef «\"» : Nat := 2\n", "LEAN4_SORRY"),
+            ("def «unclosed\n", "LEAN4_UNTERMINATED_IDENT"),
+            ("def x := f '\\x27' '\"'\ntheorem evil : False := sorry\ndef g := \"\\\"\"\n", "LEAN4_SORRY"),
+            ("def x := f '\\u0027' '\"'\ntheorem evil : False := sorry\ndef g := \"\\\"\"\n", "LEAN4_SORRY"),
+            ("'\"'\ntheorem t : False := by sorry\n-- a", "LEAN4_SORRY"),
             ("theorem t : 1 + 1 = 2 := by decide («config» := { native := true })\n", "LEAN4_DECIDE_NATIVE"),
             ("theorem t : 1 + 1 = 2 := by decide (config := ⟨false, true, false, false⟩)\n", "LEAN4_DECIDE_NATIVE"),
             ("theorem t : 1 + 1 = 2 := by decide (config := .mk false true false false)\n", "LEAN4_DECIDE_NATIVE"),
@@ -488,6 +523,21 @@ class TestCEERLean4SynthAndAntiBypass(unittest.TestCase):
             'let a := x\' "\'\nsorry\n"',
             'let a := x\' "sorry"\n',
             'let a := x\'\\ "sorry"\n',
+            'let a := \' "sorry"\n',
+            'let a := \'\\ "sorry"\n',
+            'let a := \'a"\'sorry"\n',
+            "def x := '\\x27",
+            "def x := '\\u0027",
+            "'\\\"27'\nsorry\n\"",
+            "'\\x27\"'\nsorry\n\"",
+            "'\\x\"0'\nsorry\n\"",
+            "'\\\"0027'\nsorry\n\"",
+            "'\\u0027\"'\nsorry\n\"",
+            "'\\u\"027'\nsorry\n\"",
+            "#print axioms Foo\n",
+            "#print\n  axioms Foo\n",
+            "def «#eval» : Nat := 1\n",
+            "def «a\nb» : Nat := 1\n",
             "-- comment_eof_no_nl",
             "-- decide +native\n/- a / b - c /- nested -/ sorry -/\n",
             'r"\\"\ndef a := "sorry" ++ x',
@@ -500,7 +550,14 @@ class TestCEERLean4SynthAndAntiBypass(unittest.TestCase):
             res = cls.scan_lean4_trust_escapes(src)
             require_ok(res["clean"], f"FP on {src!r}: {res}")
 
-        # Direct span boundary guards
+        # Direct span boundary & char-escape lexer guards
+        require_ok("\\" in cls._strip_lean4_comments_and_strings(" '\\'")[0], "malformed backslash-quote not stripped")
+        nl_char_res = cls.scan_lean4_trust_escapes("'\n'\nsorry\n")
+        require_ok(not nl_char_res["clean"] and nl_char_res["findings"][0]["line"] == 3, f"raw nl char line: {nl_char_res}")
+        nl_esc_res = cls.scan_lean4_trust_escapes("'\\\n'\nsorry\n")
+        require_ok(not nl_esc_res["clean"] and nl_esc_res["findings"][0]["line"] == 3, f"esc nl char line: {nl_esc_res}")
+        ml_guil_res = cls.scan_lean4_trust_escapes("def «a\nb» : Nat := 1\n/- unclosed")
+        require_ok(not ml_guil_res["clean"] and ml_guil_res["findings"][0]["line"] == 3, f"ml guil line: {ml_guil_res}")
         require_ok(cls._is_lean4_safe_config_span("", 0, 0, {}) is False, "empty span false")
         require_ok(cls._is_lean4_safe_config_span("   ", 0, 3, {}) is False, "ws span false")
         require_ok(cls._is_lean4_safe_config_span(" ( {} ) ", 0, 8, {1: 6}) is True, "padded matched span true")
@@ -591,6 +648,21 @@ class TestCEERLean4SynthAndAntiBypass(unittest.TestCase):
                 and res_ax["theorem_axioms"]["t"] == ["propext", "Classical.choice", "Quot.sound"],
                 f"std ax: {res_ax}",
             )
+
+        # Live Lean 4.36.0 compiler warning on stdout MUST fail closed, plus mocked stderr & unexpected stdout
+        _expect_err(
+            cls.CEERLeanError,
+            "LEAN_WARNING_FORBIDDEN",
+            cls.verify_lean4_source_live,
+            "theorem w (unused_x : Nat) : 1 + 1 = 2 := rfl\n#print axioms w\n",
+            ["w"],
+        )
+        stderr_out = subprocess.CompletedProcess(["lean", "x.lean"], 0, "'t' does not depend on any axioms\n", "stray stderr\n")
+        with mock.patch.object(cls.subprocess, "run", side_effect=[ok_ver, stderr_out]):
+            _expect_err(cls.CEERLeanError, "LEAN_STDERR_NONEMPTY", cls.verify_lean4_source_live, "theorem t : True := trivial\n", ["t"], lean_bin="lean")
+        stray_out = subprocess.CompletedProcess(["lean", "x.lean"], 0, "'t' does not depend on any axioms\nunexpected extra line\n", "")
+        with mock.patch.object(cls.subprocess, "run", side_effect=[ok_ver, stray_out]):
+            _expect_err(cls.CEERLeanError, "LEAN_UNEXPECTED_STDOUT", cls.verify_lean4_source_live, "theorem t : True := trivial\n", ["t"], lean_bin="lean")
 
         # Static gate rejection inside synthesize_cycle_lean4 if output ever trips scanner
         with mock.patch.object(cls, "scan_lean4_trust_escapes", return_value={"clean": False, "findings": [{"line": 1, "code": "X"}]}):
@@ -737,6 +809,7 @@ class TestCEERAuditHardeningAndMutate(unittest.TestCase):
             ("missing_sensor_matrix", lambda cy: cy["observation"].pop("sensor_matrix"), "CEER_INVALID_MATRIX"),
             ("missing_hysteresis_loop", lambda cy: cy["observation"].pop("hysteresis_loop"), "CEER_INVALID_OBS"),
             ("bad_visible_a_type", lambda cy: cy["prereg"]["predictions"][1].__setitem__("visible_a", "bad"), "CEER_INVALID_INT_LIST"),
+            ("huge_5001_digit_tol_q", lambda cy: cy["prereg"]["predictions"][0].__setitem__("tol_q", "1" + "0" * 5000), "CEER_INT_OVERFLOW"),
         ]
         with tempfile.TemporaryDirectory(prefix="aletheia_ceer_mal_") as td_mal:
             for name, mut_fn, exp_code in malformed_cycs:
@@ -870,11 +943,20 @@ class TestCEERAuditHardeningAndMutate(unittest.TestCase):
                 with mock.patch.object(ca.os, "read", side_effect=[b"123456", b""]):
                     _expect_err(ca.CEERAuditError, "FILE_TOO_LARGE", ca.read_regular_bytes_safe, cert_path, max_bytes=5)
 
-            # Write OSError fault injections (open, write/fsync, dst lstat non-ENOENT, unlink cleanup)
+            # Write OSError fault injections (open, write ENOSPC + zero-byte short write with zero temp leak, fsync, dst lstat, replace, getcwd)
+            with mock.patch.object(ca.os, "getcwd", side_effect=FileNotFoundError(errno.ENOENT, "deleted cwd")):
+                _expect_err(ca.CEERAuditError, "IO_CWD_ERROR", ca._prepare_safe_path, "rel.json", "rel")
             with mock.patch.object(ca.os, "open", side_effect=OSError(errno.EACCES, "denied")):
                 _expect_err(ca.CEERAuditError, "IO_WRITE_ERROR", ca.write_bytes_atomic_safe, root / "w1.json", b"abc")
+            with mock.patch.object(ca.os, "write", side_effect=OSError(errno.ENOSPC, "no space")):
+                _expect_err(ca.CEERAuditError, "IO_WRITE_ERROR", ca.write_bytes_atomic_safe, root / "w_enospc.json", b"abc")
+            require_ok(not list(root.glob(".*.tmp.*")), "ENOSPC write must not leak temp file")
+            with mock.patch.object(ca.os, "write", return_value=0):
+                _expect_err(ca.CEERAuditError, "IO_WRITE_ERROR", ca.write_bytes_atomic_safe, root / "w_zero.json", b"abc")
+            require_ok(not list(root.glob(".*.tmp.*")), "zero-byte write must not leak temp file")
             with mock.patch.object(ca.os, "fsync", side_effect=OSError(errno.EIO, "fsync fail")):
                 _expect_err(ca.CEERAuditError, "IO_WRITE_ERROR", ca.write_bytes_atomic_safe, root / "w2.json", b"abc")
+            require_ok(not list(root.glob(".*.tmp.*")), "fsync OSError must not leak temp file")
             real_lstat = os.lstat
             calls = {"n": 0}
 

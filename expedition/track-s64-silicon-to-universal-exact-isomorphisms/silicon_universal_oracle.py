@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Pure-Z/Q Exact-Operator Oracle for Track S64:
+Pure-Z/Q Exact-Operator Oracle:
 Silicon-to-Universal Exact-Operator Correspondence & Obstruction Atlas.
 
-Strict Zone-B standards:
+Strict verification standards:
   - Python 3 standard library only, zero external dependencies.
   - Zero AST float literals, zero float() conversions, zero bare asserts,
     zero str.isdigit() calls (exact ASCII digit validation only).
@@ -29,20 +29,20 @@ KB_EXACT_J_PER_K = Fraction(1380649, 10**29)
 LN2_BRACKET_LO = Fraction(693147180559, 10**12)
 LN2_BRACKET_HI = Fraction(693147180560, 10**12)
 
-# Frozen SHA-256 digests of live Track S64 capture artifacts (Ring-0 mlos Zone-B)
+# Frozen SHA-256 digests of live silicon capture artifacts (Ring-0 mlos stamped)
 PINNED_S64_DIGESTS: dict[str, str] = {
-    "granular_silicon_microprobe_c": "742df8ad0cf5e33eaba40d35f5b05188d79690a446db3d9debb818299585bae9",
+    "granular_silicon_microprobe_c": "3e5d6768c252df3691b8734fdb3beebab79d2728cb9cb14b43a793ed1367b239",
     "granular_silicon_capture_json": "c70602cad0159d9619b710870c682997d293fb132cb75cbb3042ee8a63d373ac",
     "mlos_zone_b_receipt_json": "ebbb3ec57a0dfee80df225ee766e5e28072ba92b564004bcde08a5c8f3945cf5",
     "mlos_receipt_inner_sha256": "f8fde165220a3062e080027a5fd06cf04663f37d55fbaa3e89d7e18e530264d7",
     "mlos_profile_sha256": "566c9192d38682a0ec4d652a63a3510aaefb9dc20ef91ae9bdc6d4abbbf5cbe2",
 }
 
-# Read-only frozen cross-track certificate anchors (S53, S58, S60)
+# Read-only frozen cross-study certificate anchors (exact disk SHA-256 digests)
 PINNED_CROSS_TRACK_CERTS: dict[str, str] = {
-    "s53_pre_rapl_baseline_cert": "ac191f23c979bc1144b919f93e6bc05008d726707c07e2f8015ff84e902d7152",
-    "s53_sensor_tomography_cert": "b127d37bd32215c261425d8f0c855ef7f3e59de5b23e6d03d997328e921b1846",
-    "s53_phase2_controlled_cert": "6379283af810db35a123618dd6353257ff563f1309f876cc8a290c5f688b191d",
+    "s53_pre_rapl_baseline_cert": "ac191f235fec87357ee7a73987483ab5d1019721245cae1c1c6b2a7a1d44a8d4",
+    "s53_sensor_tomography_cert": "b127d37b3f94a64bd8afbcb39f386d42e9f2ffcc6e542d86a8203909afdbdac7",
+    "s53_phase2_controlled_cert": "6379283a41723d96637c83a7217e099da477baddc9715ef68dcbb55913c47338",
     "s58_aletheion_live_llm_cert": "9b6c720c783cac8aaa3793e80ee5df87710c07bfc859f702cdabf428d3727620",
     "s60_rtx3080_qwen15b_cert": "ad661dd42dcceb4e0943244b46e996c7f7e234560e5d8cfe2385cb85b84d724a",
 }
@@ -198,7 +198,7 @@ def compute_scale_invariant_schur_exact(
         pv = aug[col_idx][col_idx]
         aug[col_idx] = [val / pv for val in aug[col_idx]]
         for row_idx in range(db):
-            if row_idx != col_idx and aug[row_idx][col_idx] != 0:
+            if row_idx != col_idx:
                 fac = aug[row_idx][col_idx]
                 aug[row_idx] = [
                     aug[row_idx][c] - fac * aug[col_idx][c] for c in range(2 * db)
@@ -629,8 +629,8 @@ def build_payload() -> dict[str, Any]:
                 "green_2area_tpkg_cpufan_closed": 2200000,
                 "green_2area_tpkg_ppkg_open": 830398000,
                 "green_2area_tpkg_ppkg_closed": 155978000,
-                "ramp_up_2c_mean_tpkg_mc_q": "18683/200",
-                "ramp_down_2c_mean_tpkg_mc_q": "911/10",
+                "ramp_up_2c_mean_tpkg_mc_q": "93425",
+                "ramp_down_2c_mean_tpkg_mc_q": "91100",
                 "cpu_fan_min_rpm": 4700,
                 "cpu_fan_max_rpm": 4800,
                 "discrete_controller_critical_exponent_obstruction": True,
