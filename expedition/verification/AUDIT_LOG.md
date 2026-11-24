@@ -3283,6 +3283,13 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Target:** Frozen `Track S69` (`10` files, `91` live arms / `840` matrices / `4.757B` weights, `+1,729 s` pre-reg `59540d4e...`, `mlos` `19bbdd74...`, `0o600` cert `7526c502...`, `9/9` `sm_86` PTX kernels)
 - **Verdict:** **`VERIFIED`** (**FIRST-TRY `0` BLOCKING DEFECTS!** `9/9` `nvcc -arch=sm_86` kernels `0 B` stack/spill/`0` `ld.local`/`st.local`/`32` `dp4a`; **`1,064/1,064`** exact `Decimal ROUND_HALF_UP` table+prose+cert checks [`0` mismatches]; `chmod 644` CI sim `5/5 OK ×5`; `101/101` tampers; `82/82` 4-surface ZBF; `78/78` `aletheia-fast-mutate` `timeout=0`; `254/254` `BoolOp`; dual `audit-check PASS`; `2` non-blocking `[INFO]` direct-API notes `S69-NOTE-01..02`) — **SHIPPED LIVE (`https://github.com/Moissanite-Labs/siliquant/pull/93`, `1f068a7f`, `10/10 cmp -s`, `3/3` `siliquant` checks, `14/14 merge-tree RC=0`, `Refs #77, #82, #84, #86, #87, #90, #91, #92`)!**
 
+---
+
+### `AUDIT-172B` — Independent Clean-Room Audit of CEER Cycle 5 Formal Theory `Track S72b` (`track-s72b-two-level-saddle-point-lean4/`, `#2188`/`#2189`) (`2026-11-24T20:42Z`)
+- **Auditor:** `verifier-2` (`#2192`, zero shared code + `28`-probe live `Lean 4.36.0` R8+ & multi-flag `decide` exploit battery; full report in `verification/reports/AUDIT-172B.md`; snaps deleted `V2_SNAPS_LEFT=0`, source untouched `10/10`)
+- **Target:** Frozen `Track S72b` (`10` files, `21/21` pure-`Init` `Lean 4.36.0` theorems across `BallBudgetCannibalization`, `TwoLevelSaddlePoint`, `CrossLayerInterferenceAndFloatObstruction`, `0o600` cert `223a32a4...`, `payload_sha256 = 58a7345d...`)
+- **Verdict:** **`VERIFIED`** (**FIRST-TRY `0` DEFECTS!** `8/8` `lake build` `0` warnings; `21/21` genuine universal proofs [`5` `[]`, `14` `[propext, Quot.sound]`, `2` `[propext, Classical.choice, Quot.sound]`]; `28/28` live `Lean 4.36.0` R8+ & multi-flag `decide` exploit probes `0` bypasses / `0` FP; `34/34` raw `S69` anchor values & `0` `Decimal` table mismatches; `chmod 644` CI sim `14/14 OK ×3`; `82/82` 4-surface ZBF; `161/161` `aletheia-fast-mutate` `timeout=0`; `239/239` `BoolOp`; dual `audit-check --lean-audit PASS`; `1` non-blocking `[INFO]` note `S72B-NOTE-01`) — **SHIPPED LIVE (`https://github.com/Moissanite-Labs/siliquant/pull/94`, `9a13c6bd`, `10/10 cmp -s`, `3/3` `siliquant` checks, `15/15 merge-tree RC=0`, `Refs #77, #85, #87, #90, #91, #92, #93`) — `229/229` LIVE `Lean 4.36.0` THEOREMS ON GITHUB!**
+
 
 
 
