@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Track S55 (Portal 57): Zone-B Hardened CLI, Full Pure-Z/Q Replay, Deep Secondary Auditor,
-and Live Lean 4.36.0 Companion Verifier.
+"""Hardened Standalone CLI, Full Pure-Z/Q Replay, Deep Secondary Auditor,
+and Live Lean 4.36.0 Companion Verifier for the Modular Certificate Compressor.
 
 100% pure Python 3 stdlib, zero IEEE-754 floats, zero bare asserts, zero `.isdigit()`,
 zero `os.path.islink`, zero mathematical RNG (`secrets.token_hex` used strictly for
@@ -13,6 +13,7 @@ from fractions import Fraction
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import stat
@@ -117,32 +118,61 @@ _P4_KEYS = frozenset({
     "prior_literature_n0",
 })
 _SUMMARY_KEYS = frozenset({"all_pillars_verified", "target_max_cert_bytes"})
-_BANNED_AXIOM_SUBSTRINGS: tuple[str, ...] = (
-    "sorryAx",
-    "_native.decide",
-    "ofReduceBool",
-    "ofReduceNat",
-    "trustCompiler",
+_STANDARD_LEAN4_AXIOMS: frozenset[str] = frozenset({"propext", "Classical.choice", "Quot.sound"})
+_AXIOM_BLOCK_RE = re.compile(
+    r"'([^']+)'\s+(?:(does not depend on any axioms)|depends on axioms:\s*\[([^\]]*)\])",
+    flags=re.DOTALL,
+)
+_DARWIN_SYSTEM_ROOT_ALIASES: tuple[tuple[str, str], ...] = (
+    ("/var", "/private/var"),
+    ("/tmp", "/private/tmp"),
+    ("/etc", "/private/etc"),
 )
 
 
 # ---------------------------------------------------------------------------
-# Zone-B Atomic dir_fd Traversal, Capped Streaming Read & Durable 0o600 Write
+# Darwin Alias Normalization, Atomic dir_fd Traversal & Durable 0o600 Write
 # ---------------------------------------------------------------------------
 
 def _coerce_exact_path(path: Any, name: str) -> Path:
     if type(path) is str:
-        if not path or "\x00" in path:
-            raise oracle.ModularCertError("INVALID_PATH", f"{name} must be non-empty without NUL")
-        if path.endswith("/"):
-            raise oracle.ModularCertError("INVALID_FILENAME", f"trailing slash refused: {path!r}")
-        return Path(path)
+        s = oracle.require_exact_str(path, name)
+        if "\x00" in s:
+            raise oracle.ModularCertError("INVALID_PATH", f"{name} must not contain NUL")
+        if s.endswith("/"):
+            raise oracle.ModularCertError("INVALID_FILENAME", f"trailing slash refused: {s!r}")
+        return Path(s)
     if type(path) in _EXACT_PATH_TYPES:
-        raw = str(path)
+        raw = oracle.require_exact_str(str(path), name)
         if "\x00" in raw:
             raise oracle.ModularCertError("INVALID_PATH", f"{name} must not contain NUL")
         return path
     raise oracle.ModularCertError("INVALID_PATH_TYPE", f"{name} must be str or Path")
+
+
+def _normalize_darwin_system_prefix(path: Path, *, allow_exact: bool = False) -> Path:
+    """Map root-owned macOS /var, /tmp, /etc aliases to /private/* without resolving user symlinks."""
+    if sys.platform != "darwin" or not path.is_absolute():
+        return path
+    parts = path.parts
+    min_parts = 2 if allow_exact else 3
+    if len(parts) < min_parts or ".." in parts:
+        return path
+    top = "/" + parts[1]
+    for alias, canonical in _DARWIN_SYSTEM_ROOT_ALIASES:
+        if top != alias:
+            continue
+        try:
+            st = os.lstat(alias)
+            if not stat.S_ISLNK(st.st_mode) or st.st_uid != 0:
+                return path
+            target = os.readlink(alias)
+            if target not in (canonical, canonical.lstrip("/")):
+                return path
+        except OSError:
+            return path
+        return Path(canonical, *parts[2:])
+    return path
 
 
 def _open_dir_chain_nofollow(parts: tuple[str, ...], *, root_abs: bool) -> int:
@@ -183,35 +213,45 @@ def _verify_pwd_not_symlink() -> None:
     pwd = os.environ.get("PWD")
     if not pwd or not pwd.startswith("/"):
         return
+    oracle.require_exact_str(pwd, "PWD")
+    if "\x00" in pwd:
+        raise oracle.ModularCertError("INVALID_PATH", "PWD must not contain NUL")
     try:
         st_dot = os.stat(".")
     except OSError as exc:
         raise oracle.ModularCertError("CWD_UNAVAILABLE", f"cannot stat current directory: {exc}") from exc
-    parts = tuple(p for p in pwd.split("/") if p)
+    try:
+        st_logical = os.stat(pwd)
+    except OSError:
+        return
+    if (st_logical.st_dev, st_logical.st_ino) != (st_dot.st_dev, st_dot.st_ino):
+        return
+    norm_pwd = _normalize_darwin_system_prefix(Path(pwd), allow_exact=True)
+    parts = tuple(p for p in norm_pwd.parts if p != "/")
     dfd = _open_dir_chain_nofollow(parts, root_abs=True)
     try:
         st_pwd = os.fstat(dfd)
     finally:
         os.close(dfd)
     if (st_pwd.st_dev, st_pwd.st_ino) != (st_dot.st_dev, st_dot.st_ino):
-        raise oracle.ModularCertError("PWD_SYMLINK_MISMATCH", "$PWD does not match canonical current directory")
+        raise oracle.ModularCertError("PWD_SYMLINK_MISMATCH", "$PWD changed during verification")
 
 
 def _open_parent_dir_fd(path_obj: Path) -> tuple[int, str]:
     if path_obj.name in ("", ".", ".."):
         raise oracle.ModularCertError("INVALID_FILENAME", f"invalid target filename: {str(path_obj)!r}")
-    is_abs = path_obj.is_absolute()
-    if not is_abs:
-        _verify_pwd_not_symlink()
-        try:
-            cwd = os.getcwd()
-        except OSError as exc:
-            raise oracle.ModularCertError("CWD_UNAVAILABLE", f"current working directory unavailable: {exc}") from exc
-        full_parts = tuple(p for p in Path(cwd, path_obj).parts if p != "/")
-        parent_parts = full_parts[:-1]
-        return (_open_dir_chain_nofollow(parent_parts, root_abs=True), full_parts[-1])
-    parts = tuple(p for p in path_obj.parts if p != "/")
-    return (_open_dir_chain_nofollow(parts[:-1], root_abs=True), parts[-1])
+    if path_obj.is_absolute():
+        norm = _normalize_darwin_system_prefix(path_obj)
+        parts = tuple(p for p in norm.parts if p != "/")
+        return (_open_dir_chain_nofollow(parts[:-1], root_abs=True), parts[-1])
+    _verify_pwd_not_symlink()
+    try:
+        cwd = os.getcwd()
+    except OSError as exc:
+        raise oracle.ModularCertError("CWD_UNAVAILABLE", f"current working directory unavailable: {exc}") from exc
+    norm_cwd = _normalize_darwin_system_prefix(Path(cwd), allow_exact=True)
+    full_parts = tuple(p for p in norm_cwd.parts if p != "/") + path_obj.parts
+    return (_open_dir_chain_nofollow(full_parts[:-1], root_abs=True), full_parts[-1])
 
 
 def read_regular_bytes_capped(path: Any, *, max_bytes: int = MAX_JSON_BYTES) -> bytes:
@@ -228,6 +268,8 @@ def read_regular_bytes_capped(path: Any, *, max_bytes: int = MAX_JSON_BYTES) -> 
             raise oracle.ModularCertError("SYMLINK_FORBIDDEN", f"symlink target refused: {fname!r}")
         if not stat.S_ISREG(lst.st_mode):
             raise oracle.ModularCertError("NON_REGULAR_FILE", f"non-regular file refused: {fname!r}")
+        if lst.st_nlink > 1:
+            raise oracle.ModularCertError("HARDLINK_FORBIDDEN", f"hardlinked file refused: {fname!r}")
         flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
         try:
             fd = os.open(fname, flags, dir_fd=dfd)
@@ -236,15 +278,23 @@ def read_regular_bytes_capped(path: Any, *, max_bytes: int = MAX_JSON_BYTES) -> 
                 raise oracle.ModularCertError("SYMLINK_FORBIDDEN", f"symlink race refused: {fname!r}") from exc
             raise oracle.ModularCertError("FILE_UNREADABLE", f"cannot open {fname!r}: {exc}") from exc
         try:
-            fst = os.fstat(fd)
+            try:
+                fst = os.fstat(fd)
+            except OSError as exc:
+                raise oracle.ModularCertError("READ_IO_ERROR", f"fstat failed: {exc}") from exc
             if not stat.S_ISREG(fst.st_mode):
                 raise oracle.ModularCertError("NON_REGULAR_FILE", f"opened target not regular: {fname!r}")
+            if fst.st_nlink > 1:
+                raise oracle.ModularCertError("HARDLINK_FORBIDDEN", f"opened target hardlinked: {fname!r}")
             if (fst.st_dev, fst.st_ino) != (lst.st_dev, lst.st_ino):
                 raise oracle.ModularCertError("TOCTOU_SWAP", f"file identity changed during open: {fname!r}")
             chunks: list[bytes] = []
             total = 0
             while True:
-                buf = os.read(fd, _READ_CHUNK_BYTES)
+                try:
+                    buf = os.read(fd, _READ_CHUNK_BYTES)
+                except OSError as exc:
+                    raise oracle.ModularCertError("READ_IO_ERROR", f"read failed: {exc}") from exc
                 if not buf:
                     break
                 total += len(buf)
@@ -298,40 +348,46 @@ def write_bytes_atomic_0600(path: Any, data: bytes) -> None:
                 break
             except FileExistsError:
                 continue
+            except OSError as exc:
+                raise oracle.ModularCertError("WRITE_IO_ERROR", f"cannot create temp file: {exc}") from exc
         if tmp_fd is None:
             raise oracle.ModularCertError("TEMP_CREATE_FAILED", "exhausted temp filename retries")
 
-        view = memoryview(data)
-        written = 0
-        while written < len(data):
-            n = os.write(tmp_fd, view[written:])
-            if n <= 0:
-                raise oracle.ModularCertError("SHORT_WRITE", "os.write returned non-positive count")
-            written += n
-        os.fchmod(tmp_fd, 0o600)
-        os.fsync(tmp_fd)
-        st_tmp = os.fstat(tmp_fd)
-        if not stat.S_ISREG(st_tmp.st_mode) or st_tmp.st_nlink != 1:
-            raise oracle.ModularCertError("TEMP_TAMPERED", "temp file mode or link count altered")
-        os.close(tmp_fd)
-        tmp_fd = None
-
-        # Re-check target immediately before atomic replace
         try:
-            lst2 = os.lstat(fname, dir_fd=dfd)
-        except FileNotFoundError:
-            lst2 = None
-        if lst2 is not None:
-            if stat.S_ISLNK(lst2.st_mode):
-                raise oracle.ModularCertError("SYMLINK_FORBIDDEN", f"symlink appeared at target: {fname!r}")
-            if not stat.S_ISREG(lst2.st_mode):
-                raise oracle.ModularCertError("NON_REGULAR_FILE", f"non-regular target appeared: {fname!r}")
-            if lst2.st_nlink > 1:
-                raise oracle.ModularCertError("HARDLINK_FORBIDDEN", f"hardlink appeared at target: {fname!r}")
+            view = memoryview(data)
+            written = 0
+            while written < len(data):
+                n = os.write(tmp_fd, view[written:])
+                if n <= 0:
+                    raise oracle.ModularCertError("SHORT_WRITE", "os.write returned non-positive count")
+                written += n
+            os.fchmod(tmp_fd, 0o600)
+            os.fsync(tmp_fd)
+            st_tmp = os.fstat(tmp_fd)
+            if not stat.S_ISREG(st_tmp.st_mode) or st_tmp.st_nlink != 1:
+                raise oracle.ModularCertError("TEMP_TAMPERED", "temp file mode or link count altered")
+            os.close(tmp_fd)
+            tmp_fd = None
 
-        os.replace(tmp_name, fname, src_dir_fd=dfd, dst_dir_fd=dfd)
-        tmp_name = None
-        os.fsync(dfd)
+            try:
+                lst2 = os.lstat(fname, dir_fd=dfd)
+            except FileNotFoundError:
+                lst2 = None
+            if lst2 is not None:
+                if stat.S_ISLNK(lst2.st_mode):
+                    raise oracle.ModularCertError("SYMLINK_FORBIDDEN", f"symlink appeared at target: {fname!r}")
+                if not stat.S_ISREG(lst2.st_mode):
+                    raise oracle.ModularCertError("NON_REGULAR_FILE", f"non-regular target appeared: {fname!r}")
+                if lst2.st_nlink > 1:
+                    raise oracle.ModularCertError("HARDLINK_FORBIDDEN", f"hardlink appeared at target: {fname!r}")
+
+            os.replace(tmp_name, fname, src_dir_fd=dfd, dst_dir_fd=dfd)
+            tmp_name = None
+            os.fsync(dfd)
+        except oracle.ModularCertError:
+            raise
+        except OSError as exc:
+            raise oracle.ModularCertError("WRITE_IO_ERROR", f"atomic write failed: {exc}") from exc
     finally:
         if tmp_fd is not None:
             os.close(tmp_fd)
@@ -505,6 +561,7 @@ def secondary_audit_payload(payload: dict[str, Any]) -> None:
 
 def verify_certificate_dict(cert: Any, *, full_replay: bool = True) -> dict[str, Any]:
     """Verify certificate schema, constant-time digests, secondary audit, and optional full replay."""
+    replay_flag = oracle.require_exact_bool(full_replay, "full_replay")
     c = _require_dict_exact_keys(cert, _CERT_KEYS, "certificate")
     if c["schema_version"] != oracle.SCHEMA_VERSION:
         raise oracle.ModularCertError("SCHEMA_MISMATCH", "unexpected schema_version")
@@ -529,7 +586,7 @@ def verify_certificate_dict(cert: Any, *, full_replay: bool = True) -> dict[str,
 
     secondary_audit_payload(payload)
 
-    if full_replay:
+    if replay_flag:
         expected = oracle.build_certificate()
         if not oracle.check_digest_eq(decl_c_sha, expected["certificate_sha256"]):
             raise oracle.ModularCertError("FULL_REPLAY_MISMATCH", "certificate disagrees with deterministic replay")
@@ -540,7 +597,7 @@ def verify_certificate_dict(cert: Any, *, full_replay: bool = True) -> dict[str,
         "track_id": oracle.TRACK_ID,
         "payload_sha256": actual_p_sha,
         "certificate_sha256": actual_c_sha,
-        "full_replay": full_replay,
+        "full_replay": replay_flag,
         "secondary_audit_passed": True,
     }
 
@@ -559,7 +616,10 @@ def verify_lean_companion_file(path: Any, *, lean_bin: str | None = None) -> dic
     if not scan["clean"]:
         raise oracle.ModularCertError("LEAN_ANTI_BYPASS_FAILED", f"anti-bypass findings: {scan['codes']}")
 
-    resolved_lean = lean_bin if lean_bin is not None else shutil.which("lean")
+    if lean_bin is not None:
+        resolved_lean = oracle.require_exact_str(lean_bin, "lean_bin")
+    else:
+        resolved_lean = shutil.which("lean")
     if resolved_lean is None:
         raise oracle.ModularCertError("LEAN_NOT_FOUND", "lean binary not found for live kernel verification")
 
@@ -569,22 +629,31 @@ def verify_lean_companion_file(path: Any, *, lean_bin: str | None = None) -> dic
         for thm in oracle.LEAN_COMPANION_THEOREMS:
             ax_lines.append(f"#print axioms TrackS55.ModularCertSoundness.{thm}")
         ax_path.write_text("\n".join(ax_lines) + "\n", encoding="utf-8")
-        proc = subprocess.run(
-            [resolved_lean, str(ax_path)],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(
+                [resolved_lean, str(ax_path)],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise oracle.ModularCertError("LEAN_EXEC_FAILED", f"cannot invoke lean: {exc}") from exc
         if proc.returncode != 0:
-            raise oracle.ModularCertError("LEAN_KERNEL_FAILED", f"lean exited {proc.returncode}: {proc.stderr[:300]}")
-        out_txt = proc.stdout + proc.stderr
-        for banned in _BANNED_AXIOM_SUBSTRINGS:
-            if banned in out_txt:
-                raise oracle.ModularCertError("LEAN_BANNED_AXIOM", f"banned axiom {banned!r} detected in kernel output")
+            raise oracle.ModularCertError("LEAN_KERNEL_FAILED", f"lean exited {proc.returncode}")
+        seen_theorems: set[str] = set()
+        for m_ax in _AXIOM_BLOCK_RE.finditer(proc.stdout):
+            full_name = m_ax.group(1)
+            if m_ax.group(2) is None:
+                for tok in m_ax.group(3).split(","):
+                    ax = tok.strip()
+                    if ax not in _STANDARD_LEAN4_AXIOMS:
+                        raise oracle.ModularCertError("LEAN_BANNED_AXIOM", f"disallowed axiom {ax!r} in {full_name}")
+            seen_theorems.add(full_name)
         for thm in oracle.LEAN_COMPANION_THEOREMS:
-            if thm not in out_txt:
-                raise oracle.ModularCertError("LEAN_MISSING_THEOREM", f"theorem {thm!r} missing from #print axioms")
+            fq = f"TrackS55.ModularCertSoundness.{thm}"
+            if fq not in seen_theorems:
+                raise oracle.ModularCertError("LEAN_MISSING_THEOREM", f"theorem {fq!r} missing from #print axioms")
     return {
         "valid": True,
         "lean_companion_sha256": file_sha,
@@ -621,17 +690,25 @@ def _parse_cli_args(argv: list[str]) -> dict[str, Any]:
                 raise oracle.ModularCertError("CLI_CONFLICT", "conflicting CLI mode flags")
             if i + 1 >= n:
                 raise oracle.ModularCertError("CLI_MISSING_ARG", f"{arg} requires a path argument")
+            cand = argv[i + 1]
+            if not cand or cand.startswith("-"):
+                raise oracle.ModularCertError("CLI_INVALID_PATH", f"{arg} path must not be empty or flag-like")
             mode = arg[2:].replace("-", "_")
-            target_path = argv[i + 1]
+            target_path = cand
             i += 2
         else:
             raise oracle.ModularCertError("CLI_UNKNOWN_ARG", f"unknown argument {arg!r}")
     return {"mode": mode, "path": target_path, "json": as_json}
 
 
-def main(argv: list[str] | None = None) -> int:
-    raw_argv = list(sys.argv[1:] if argv is None else argv)
+def main(argv: list[str] | tuple[str, ...] | None = None) -> int:
     try:
+        if argv is None:
+            raw_argv = list(sys.argv[1:])
+        else:
+            if type(argv) not in (list, tuple):
+                raise oracle.ModularCertError("CLI_INVALID_ARGV", "argv must be list, tuple, or None")
+            raw_argv = [oracle.require_exact_str(a, "argv", non_empty=False) for a in argv]
         opts = _parse_cli_args(raw_argv)
         mode = opts["mode"]
         if mode == "self_check":

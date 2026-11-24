@@ -84,6 +84,7 @@ EXCLUDED_TOP_EXPEDITION_DIRS: frozenset[str] = frozenset({
     "publish",
     "private-publish",
     "local_raw_av",
+    "portals",
 })
 
 _PRIV_TOK_AD = "as" + "ka-digital"
@@ -154,12 +155,7 @@ EXCLUDED_SECRET_SUFFIXES: tuple[str, ...] = (
 TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
-WIP_TRACK_PREFIXES: tuple[str, ...] = (
-    "track-s59",
-    "track-s61",
-    "track-s62",
-    "track-s63",
-)
+WIP_TRACK_PREFIXES: tuple[str, ...] = ()
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
     "track-s19b-torus-content-weaving",
@@ -225,8 +221,16 @@ def write_json_canonical(path: Path, obj: Any) -> bytes:
     return raw
 
 
+_MACHO_MAGICS: frozenset[bytes] = frozenset({
+    b"\xfe\xed\xfa\xce",
+    b"\xce\xfa\xed\xfe",
+    b"\xfe\xed\xfa\xcf",
+    b"\xcf\xfa\xed\xfe",
+})
+
+
 def is_elf_bytes(data: bytes) -> bool:
-    return len(data) >= 4 and data[:4] == b"\x7fELF"
+    return len(data) >= 4 and (data[:4] == b"\x7fELF" or data[:4] in _MACHO_MAGICS)
 
 
 def is_binary_non_text(data: bytes) -> bool:
@@ -1395,6 +1399,7 @@ class CorpusBuilder:
             "sync-s20-s52-silicon": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S47 + Track S49..S52 Silicon Foundry + Unified Atlas + Living Docs)",
             "sync-s20-s54-lean-llm": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S54 + Lean 4.36.0 Kernel Certs + Real-Weight LLMs + Living Docs)",
             "sync-s20-s60-wave3": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S58 + S60 Wave-3 Lean4/Qwen1.5B/Aletheion + Portals 1-68 + Living Docs)",
+            "sync-s20-s67-ceer": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S67 CEER/Qwen3B/Two-Way-Unlock + 167 Lean 4.36.0 Certs + Portals 1-71 + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1424,7 +1429,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s58`, `track-s60` incl. `S48`/`S54`/`S55`/`S57` Lean 4.36.0 kernel certs, `S49b`/`S58`/`S60` live real-weight LLMs & Aletheion), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `verification/reports/`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md` & `PUBLIC_GITHUB_LANDING_PLAN.md` & Portals 1-68), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, `.lake/`, `.safetensors`/weights, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s67` incl. `167` live Lean 4.36.0 kernel certs, `CEER` `S61`–`S67`, `Qwen2.5-0.5B/1.5B/3B`, `Two-Way` `7.630x` unlock & `S64` 6-pillar atlas), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `verification/reports/`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Portals 1-71), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, `.lake/`, `.safetensors`/weights, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
@@ -1814,6 +1819,8 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "tools" / "stray_audio.WAV").write_bytes(b"RIFF\x00\x00\x00\x00WAVE")
         (src_exp / "tools" / "model.safetensors").write_bytes(b"\x00\x00\x00\x00ST")
         (src_exp / "tools" / "pytorch_model.bin").write_bytes(b"\x80\x02PT")
+        (src_exp / "tools" / "fake_elf_bin").write_bytes(b"\x7fELF\x02\x01\x01\x00")
+        (src_exp / "tools" / "fake_macho_bin").write_bytes(b"\xcf\xfa\xed\xfe\x07\x00\x00\x01")
         (src_exp / "tools" / "alphaxiv_mcp.py").write_text("# benign client\n", encoding="utf-8")
         (src_exp / "EXPEDITION_LIVING_LEDGER.md").write_text("# ledger\n", encoding="utf-8")
         try:
@@ -1844,6 +1851,8 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/tools/stray_audio.WAV",
                 "expedition/tools/model.safetensors",
                 "expedition/tools/pytorch_model.bin",
+                "expedition/tools/fake_elf_bin",
+                "expedition/tools/fake_macho_bin",
             ):
                 require_ok(
                     forbidden_rel not in emitted_rels and not (dst_corp / forbidden_rel).exists(),

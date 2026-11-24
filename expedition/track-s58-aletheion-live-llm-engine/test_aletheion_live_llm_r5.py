@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Pure-Z/Q R5 Verification Test Suite for Track S58 Live LLM Engine.
+"""Pure-Z/Q R5 Verification Test Suite for Live Qwen2.5-0.5B A_16 LLM Engine.
 
 Strict invariants:
-  - Zero bare assert statements, zero AST floats, zero .isdigit(), zero /dev/null writes.
-  - Covers exact oracle derivation, Zone-B fail-closed audit, atomic dir_fd I/O,
+  - Zero bare assert statements, zero AST floats, zero .isdigit(), zero null-device writes.
+  - Covers exact oracle derivation, fail-closed audit, atomic dir_fd I/O,
     Darwin prefix normalization, $PWD symlink/inode checks, hardlink/FIFO rejection,
     live receipt SHA/value pinning, and full branch/BoolOp mutation killing.
 """
@@ -278,14 +278,26 @@ class TestTrackS58LiveLLMEngineR5(unittest.TestCase):
                 audit.verify_certificate_object(c, full_replay=False)
             self.assertEqual(cm.exception.code, code)
 
-        # Replay mismatch when secondary audit passes (e.g., extra anchor citation)
+        # Extra anchor citation / extra key rejected by canonical payload pin even at full_replay=False!
         c_rep = copy.deepcopy(base_cert)
         c_rep["payload"]["anchor"]["cs13_citations"].append({"id": "EXTRA", "tier": "N0", "claim": "extra"})
         c_rep = _resign(c_rep)
-        self.assertIs(audit.verify_certificate_object(c_rep, full_replay=False)["valid"], True)
         with self.assertRaises(audit.AuditError) as cm:
-            audit.verify_certificate_object(c_rep, full_replay=True)
-        self.assertEqual(cm.exception.code, "REPLAY_MISMATCH")
+            audit.verify_certificate_object(c_rep, full_replay=False)
+        self.assertEqual(cm.exception.code, "PAYLOAD_PIN_MISMATCH")
+
+        # Full replay mismatch tested cleanly via mocked fresh oracle divergence
+        with mock.patch.object(oracle, "build_certificate", return_value=c_rep):
+            with self.assertRaises(audit.AuditError) as cm:
+                audit.verify_certificate_object(base_cert, full_replay=True)
+            self.assertEqual(cm.exception.code, "REPLAY_MISMATCH")
+
+        # Positive rational guard (0 & negative -> NONPOSITIVE_VALUE; 0 ZeroDivisionError!)
+        for bad_pos in ("0", "-1", "-3/2"):
+            with self.assertRaises(audit.AuditError) as cm:
+                audit._parse_positive_rational(bad_pos, "pos")
+            self.assertEqual(cm.exception.code, "NONPOSITIVE_VALUE")
+        self.assertEqual(audit._parse_positive_rational("1/2", "pos"), Fraction(1, 2))
 
         # Every single secondary_audit_payload rejection condition!
         def _fail_payload(mut_fn, expected_code: str) -> None:
@@ -294,6 +306,40 @@ class TestTrackS58LiveLLMEngineR5(unittest.TestCase):
             with self.assertRaises(audit.AuditError, msg=expected_code) as cm:
                 audit.secondary_audit_payload(p)
             self.assertEqual(cm.exception.code, expected_code)
+
+        # Negative VRAM & inverted Pareto dominance (with consistent fake ratios!) rejected!
+        _fail_payload(lambda p: p["sampled"]["ring0_mlos_receipt"].__setitem__("linux_kmd_baseline_vram_mib", -1), "MLOS_RECEIPT_MISMATCH")
+        for sec, b1_k, a_k, c1_k, b1_m, a_m, c1_m in (
+            ("decode_backbone_24layers_q", "arm_b1_sm86_tok_s_q", "arm_a_bf16_tok_s_q", "arm_c1_avx512_8t_tok_s_q",
+             "arm_b1_sm86_combined_mj_q", "arm_a_bf16_combined_mj_q", "arm_c1_avx512_cpu_pkg_mj_q"),
+            ("decode_full_e2e_with_bf16_lm_head_q", "arm_b1_sm86_tok_s_q", "arm_a_bf16_tok_s_q", "arm_c1_avx512_8t_tok_s_q",
+             "arm_b1_sm86_combined_mj_q", "arm_a_bf16_combined_mj_q", "arm_c1_avx512_cpu_pkg_mj_q"),
+        ):
+            # Test each of the 4 Pareto dominance inequalities independently with consistent ratios!
+            for b1v, av, c1v, b1mv, amv, c1mv in (
+                ("50", "100", "25", "100", "200", "300"),    # fails b1 > a only
+                ("50", "25", "100", "100", "200", "300"),    # fails b1 > c1 only
+                ("100", "50", "25", "200", "100", "300"),    # fails b1_mj < a_mj only
+                ("100", "50", "25", "200", "300", "100"),    # fails b1_mj < c1_mj only
+            ):
+                def _inv_pareto(p, s=sec, bk=b1_k, ak=a_k, ck=c1_k, bm=b1_m, am=a_m, cmk=c1_m,
+                                b1_=b1v, a_=av, c1_=c1v, b1m_=b1mv, am_=amv, c1m_=c1mv):
+                    d = p["sampled"][s]
+                    d[bk], d[ak], d[ck] = b1_, a_, c1_
+                    d[bm], d[am], d[cmk] = b1m_, am_, c1m_
+                    d["speedup_b1_vs_a_q"] = oracle.frac_str(Fraction(int(b1_), int(a_)))
+                    d["speedup_b1_vs_c1_q"] = oracle.frac_str(Fraction(int(b1_), int(c1_)))
+                    d["energy_ratio_a_over_b1_q"] = oracle.frac_str(Fraction(int(am_), int(b1m_)))
+                    d["energy_ratio_c1_pkg_over_b1_q"] = oracle.frac_str(Fraction(int(c1m_), int(b1m_)))
+                _fail_payload(_inv_pareto, "PARETO_MISMATCH")
+            # Zero denominators rejected cleanly with NONPOSITIVE_VALUE (0 ZeroDivisionError!)
+            for div_k in (a_k, c1_k, b1_m):
+                _fail_payload(lambda p, s=sec, dk=div_k: p["sampled"][s].__setitem__(dk, "0"), "NONPOSITIVE_VALUE")
+        _fail_payload(lambda p: p["sampled"]["prefill_b32_all168_q"].__setitem__("arm_a3_bf16_tok_s_q", "0"), "NONPOSITIVE_VALUE")
+        _fail_payload(lambda p: p["sampled"]["arm_d_cold_18b_and_parity_q"].__setitem__("ttft_a16_sm86_ms_q", "0"), "NONPOSITIVE_VALUE")
+        _fail_payload(lambda p: p["sampled"]["arm_d_cold_18b_and_parity_q"].__setitem__("gen_128_bf16_decode_tok_s_q", "0"), "NONPOSITIVE_VALUE")
+        # Unchecked extra key in nested dict caught by canonical pin
+        _fail_payload(lambda p: p["sampled"]["isa_receipts"].__setitem__("extra_nested", 1), "PAYLOAD_PIN_MISMATCH")
 
         _fail_payload(lambda p: p.pop("anchor"), "PAYLOAD_KEYS_MISMATCH")
         _fail_payload(lambda p: p["exact"].__setitem__("provenance_tier", "sampled"), "TIER_MISMATCH")
@@ -493,7 +539,7 @@ class TestTrackS58LiveLLMEngineR5(unittest.TestCase):
             finally:
                 hl_file.unlink()
 
-            # Non-regular FIFO (zero /dev/null writes!) & directory target
+            # Non-regular FIFO (scratch fifo, no system device writes) & directory target
             fifo_path = root / "test.fifo"
             os.mkfifo(fifo_path, 0o600)
             with self.assertRaises(audit.AuditError) as cm:
@@ -502,6 +548,50 @@ class TestTrackS58LiveLLMEngineR5(unittest.TestCase):
             with self.assertRaises(audit.AuditError) as cm:
                 audit.write_regular_bytes_atomic_0600(fifo_path, raw)
             self.assertEqual(cm.exception.code, "NON_REGULAR_TARGET")
+
+            # Read-only 0o500 directory fails closed with typed ATOMIC_WRITE_ERROR (direct & nested mkdir!)
+            ro_dir = root / "ro_dir"
+            ro_dir.mkdir(mode=0o700)
+            os.chmod(ro_dir, 0o500)
+            try:
+                with self.assertRaises(audit.AuditError) as cm:
+                    audit.write_regular_bytes_atomic_0600(ro_dir / "out.json", raw)
+                self.assertEqual(cm.exception.code, "ATOMIC_WRITE_ERROR")
+                self.assertIn("cannot create temp file", cm.exception.message)
+                with self.assertRaises(audit.AuditError) as cm:
+                    audit.write_regular_bytes_atomic_0600(ro_dir / "sub" / "out.json", raw)
+                self.assertEqual(cm.exception.code, "ATOMIC_WRITE_ERROR")
+                self.assertIn("cannot create ancestor", cm.exception.message)
+                self.assertEqual(list(ro_dir.iterdir()), [])
+            finally:
+                os.chmod(ro_dir, 0o700)
+
+            # Bounded EEXIST retry exhaustion + wrapped lstat/replace/write OSError -> ATOMIC_WRITE_ERROR
+            real_open = os.open
+            eexist_hits = 0
+            def _eexist_on_excl(p, flags, *args, **kwargs):
+                nonlocal eexist_hits
+                if flags & os.O_EXCL:
+                    eexist_hits += 1
+                    raise FileExistsError("dup")
+                return real_open(p, flags, *args, **kwargs)
+            with mock.patch("os.open", side_effect=_eexist_on_excl):
+                with self.assertRaises(audit.AuditError) as cm:
+                    audit.write_regular_bytes_atomic_0600(root / "eexist.json", raw)
+                self.assertEqual(cm.exception.code, "ATOMIC_WRITE_ERROR")
+            self.assertEqual(eexist_hits, audit._MAX_TMP_RETRIES)
+            with mock.patch("os.lstat", side_effect=PermissionError("denied")):
+                with self.assertRaises(audit.AuditError) as cm:
+                    audit.write_regular_bytes_atomic_0600(root / "lstat_err.json", raw)
+                self.assertEqual(cm.exception.code, "ATOMIC_WRITE_ERROR")
+            with mock.patch("os.replace", side_effect=OSError("io fail")):
+                with self.assertRaises(audit.AuditError) as cm:
+                    audit.write_regular_bytes_atomic_0600(root / "rep_err.json", raw)
+                self.assertEqual(cm.exception.code, "ATOMIC_WRITE_ERROR")
+            with mock.patch("os.write", side_effect=OSError("disk full")):
+                with self.assertRaises(audit.AuditError) as cm:
+                    audit.write_regular_bytes_atomic_0600(root / "wr_err.json", raw)
+                self.assertEqual(cm.exception.code, "ATOMIC_WRITE_ERROR")
 
             # Exact boundary & over-size regular file + streaming cap (kills M060, M061, M062!)
             big_path = root / "big.json"
@@ -698,10 +788,14 @@ class TestTrackS58LiveLLMEngineR5(unittest.TestCase):
                 (["--check", str(cp), "--json"], 0),
                 (["--verify-receipts", str(HERE)], 0),
                 (["--write", str(cp), "extra"], 1),
+                (["--write", "--json"], 1),
+                (["--write", ""], 1),
+                (["--check", "--json"], 1),
                 (["--check", str(cp), "--bogus"], 1),
                 (["--check", str(cp), "--json", "extra"], 1),
                 (["--bogus", str(cp), "--json"], 1),
                 (["--verify-receipts", str(HERE), "extra"], 1),
+                (["--verify-receipts", "-bad"], 1),
                 (["--bogus", str(HERE)], 1),
                 (["--check"], 1),
                 (["--bogus"], 1),
@@ -712,6 +806,21 @@ class TestTrackS58LiveLLMEngineR5(unittest.TestCase):
                 self.assertEqual(rc, exp_rc, msg=f"cli_args={cli_args}")
                 parsed = json.loads(buf.getvalue())
                 self.assertIs(parsed["valid"], exp_rc == 0)
+            self.assertFalse((Path.cwd() / "--json").exists())
+
+            # Programmatic bad argv types (non-iterable / non-str element) return clean INVALID_CLI_ARGS
+            for bad_argv in (123, ["--check", 123]):
+                buf = io.StringIO()
+                with mock.patch("sys.stdout", buf):
+                    rc = audit.main(bad_argv)
+                self.assertEqual(rc, 1)
+                self.assertEqual(json.loads(buf.getvalue())["error_code"], "INVALID_CLI_ARGS")
+            # Tuple argv works identically to list
+            buf = io.StringIO()
+            with mock.patch("sys.stdout", buf):
+                rc = audit.main(("--check", str(cp)))
+            self.assertEqual(rc, 0)
+            self.assertIs(json.loads(buf.getvalue())["valid"], True)
 
             # Unexpected error branch
             buf = io.StringIO()

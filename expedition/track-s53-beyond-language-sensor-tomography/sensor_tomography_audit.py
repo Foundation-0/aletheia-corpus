@@ -648,7 +648,7 @@ def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dic
     x_rows = raw_obj.get("X_anonymous")
     gt_ch = raw_obj.get("held_out_ground_truth_channels")
     require_ok(type(x_rows) is list and len(x_rows) >= 8, "INVALID_MATRIX", "X_anonymous must be list len >= 8")
-    require_ok(type(gt_ch) is list and len(gt_ch) >= 6, "INVALID_CHANNELS", "ground truth channels missing")
+    require_ok(type(gt_ch) is list and len(gt_ch) >= 6, "INVALID_CHANNELS_LIST", "ground truth channels missing")
     for ch in gt_ch:
         require_ok(
             type(ch) is dict and type(ch.get("module")) is str,

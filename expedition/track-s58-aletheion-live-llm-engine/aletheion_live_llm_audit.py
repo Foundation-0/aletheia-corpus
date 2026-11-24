@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zone-B Hardened Fail-Closed Audit CLI for Track S58 Live LLM Engine.
+"""Hardened Fail-Closed Audit CLI for Live Qwen2.5-0.5B A_16 LLM Engine.
 
 CLI modes:
   (none) / --standalone --json : emit canonical zero-float certificate JSON
@@ -7,7 +7,7 @@ CLI modes:
   --check <path>               : strict canonical + full-replay certificate check
   --verify-receipts <dir>      : verify live JSON receipts & source SHAs on disk
 
-Hardened I/O & in-memory contract (82/82 4-surface v2.1 Zone-B fuzzer ready):
+Hardened I/O & in-memory contract (82/82 4-surface fuzzer ready):
   - Iterative _validate_json_tree called on BOTH verify_certificate_object and
     secondary_audit_payload (strict type checks, zero floats, zero bool-in-int,
     zero subclasses/lying containers, MAX_JSON_DEPTH=64, MAX_INT_BITS=2048).
@@ -47,10 +47,12 @@ _CERT_KEYS = frozenset({"schema", "track_id", "payload_sha256", "certificate_sha
 _EXACT_PATH_TYPES = (Path, type(Path()))
 _TEMP_NAME_LOCK = threading.Lock()
 _DARWIN_SYSTEM_LINKS = frozenset({"var", "tmp", "etc"})
+_MAX_TMP_RETRIES = 8
+_EXPECTED_PAYLOAD_BYTES: bytes = oracle.canonical_json_bytes(oracle.build_payload())
 
 
 class AuditError(ValueError):
-    """Fail-closed typed error for Track S58 Zone-B auditing."""
+    """Fail-closed typed error for live LLM engine auditing."""
 
     def __init__(self, code: str, message: str) -> None:
         self.code = code
@@ -195,6 +197,13 @@ def parse_exact_rational(val: Any, label: str) -> Fraction:
     return q
 
 
+def _parse_positive_rational(val: Any, label: str) -> Fraction:
+    q = parse_exact_rational(val, label)
+    if q <= 0:
+        raise AuditError("NONPOSITIVE_VALUE", f"{label} must be strictly positive")
+    return q
+
+
 def _req_dict(val: Any, label: str) -> dict[str, Any]:
     if type(val) is not dict:
         raise AuditError("INVALID_DICT", f"{label} must be strict dict")
@@ -313,8 +322,11 @@ def _open_parent_dir_fd(path: Path, *, create_parents: bool = False) -> tuple[in
             except FileNotFoundError as exc:
                 if not create_parents:
                     raise AuditError("FILE_NOT_FOUND", f"missing directory: {comp}") from exc
-                os.mkdir(comp, 0o700, dir_fd=cur_fd)
-                nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+                try:
+                    os.mkdir(comp, 0o700, dir_fd=cur_fd)
+                    nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur_fd)
+                except OSError as mk_exc:
+                    raise AuditError("ATOMIC_WRITE_ERROR", f"cannot create ancestor {comp}: {mk_exc}") from mk_exc
             except OSError as exc:
                 if _is_symlink_at(cur_fd, comp):
                     raise AuditError("SYMLINK_ANCESTOR_FORBIDDEN", f"symlink ancestor: {comp}") from exc
@@ -377,10 +389,25 @@ def write_regular_bytes_atomic_0600(path: Path, data: bytes) -> None:
                 raise AuditError("HARDLINK_FORBIDDEN", f"target hardlink count={existing.st_nlink} > 1")
         except FileNotFoundError:
             pass
-        with _TEMP_NAME_LOCK:
-            tmp_name = f".{leaf}.tmp.{secrets.token_hex(8)}"
+        except OSError as exc:
+            raise AuditError("ATOMIC_WRITE_ERROR", f"cannot inspect target {path}: {exc}") from exc
+
         wflags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
-        fd = os.open(tmp_name, wflags, 0o600, dir_fd=parent_fd)
+        tmp_name = ""
+        fd: int | None = None
+        for _ in range(_MAX_TMP_RETRIES):
+            with _TEMP_NAME_LOCK:
+                tmp_name = f".{leaf}.tmp.{secrets.token_hex(8)}"
+            try:
+                fd = os.open(tmp_name, wflags, 0o600, dir_fd=parent_fd)
+                break
+            except FileExistsError:
+                continue
+            except OSError as exc:
+                raise AuditError("ATOMIC_WRITE_ERROR", f"cannot create temp file: {exc}") from exc
+        if fd is None:
+            raise AuditError("ATOMIC_WRITE_ERROR", "exhausted temp filename retries")
+
         fd_open = True
         try:
             os.fchmod(fd, 0o600)
@@ -398,7 +425,8 @@ def write_regular_bytes_atomic_0600(path: Path, data: bytes) -> None:
             os.close(fd)
             fd_open = False
             os.replace(tmp_name, leaf, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
-        except Exception:
+            os.fsync(parent_fd)
+        except AuditError:
             if fd_open:
                 os.close(fd)
             try:
@@ -406,7 +434,14 @@ def write_regular_bytes_atomic_0600(path: Path, data: bytes) -> None:
             except OSError:
                 pass
             raise
-        os.fsync(parent_fd)
+        except OSError as exc:
+            if fd_open:
+                os.close(fd)
+            try:
+                os.unlink(tmp_name, dir_fd=parent_fd)
+            except OSError:
+                pass
+            raise AuditError("ATOMIC_WRITE_ERROR", f"atomic write failed: {exc}") from exc
     finally:
         os.close(parent_fd)
 
@@ -506,6 +541,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         raise AuditError("ISA_RECEIPT_MISMATCH", "zero-spill sm_86 or AVX-512 ISA check failed")
 
     mlos = _req_dict(sampled.get("ring0_mlos_receipt"), "sampled.mlos")
+    vram_mib = _req_int(mlos.get("linux_kmd_baseline_vram_mib"), "mlos.vram")
     if (
         _req_str(mlos.get("determinism_zone"), "mlos.zone") != "B"
         or _req_bool(mlos.get("clean_hardware_run"), "mlos.clean") is not True
@@ -513,20 +549,21 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         or _req_int(mlos.get("anomaly_count"), "mlos.anom") != 0
         or _req_int(mlos.get("graphics_process_count"), "mlos.gproc") != 0
         or _req_int(mlos.get("compute_process_count"), "mlos.cproc") != 0
-        or _req_int(mlos.get("linux_kmd_baseline_vram_mib"), "mlos.vram") > 4
+        or vram_mib < 0
+        or vram_mib > 4
         or _req_bool(mlos.get("thermal_throttled"), "mlos.th") is not False
         or _req_bool(mlos.get("slowdown_active"), "mlos.sl") is not False
     ):
-        raise AuditError("MLOS_RECEIPT_MISMATCH", "Ring-0 mlos Zone-B cleanliness failed")
+        raise AuditError("MLOS_RECEIPT_MISMATCH", "Ring-0 mlos cleanliness failed")
 
-    # Exact rational ratio re-derivation on backbone, E2E, prefill, and Arm D
+    # Exact rational ratio & Pareto dominance re-derivation (strictly positive divisors -> 0 ZeroDivisionError!)
     bb = _req_dict(sampled.get("decode_backbone_24layers_q"), "sampled.bb")
-    bb_a = parse_exact_rational(bb.get("arm_a_bf16_tok_s_q"), "bb.a")
-    bb_b1 = parse_exact_rational(bb.get("arm_b1_sm86_tok_s_q"), "bb.b1")
-    bb_c1 = parse_exact_rational(bb.get("arm_c1_avx512_8t_tok_s_q"), "bb.c1")
-    bb_a_mj = parse_exact_rational(bb.get("arm_a_bf16_combined_mj_q"), "bb.a_mj")
-    bb_b1_mj = parse_exact_rational(bb.get("arm_b1_sm86_combined_mj_q"), "bb.b1_mj")
-    bb_c1_mj = parse_exact_rational(bb.get("arm_c1_avx512_cpu_pkg_mj_q"), "bb.c1_mj")
+    bb_a = _parse_positive_rational(bb.get("arm_a_bf16_tok_s_q"), "bb.a")
+    bb_b1 = _parse_positive_rational(bb.get("arm_b1_sm86_tok_s_q"), "bb.b1")
+    bb_c1 = _parse_positive_rational(bb.get("arm_c1_avx512_8t_tok_s_q"), "bb.c1")
+    bb_a_mj = _parse_positive_rational(bb.get("arm_a_bf16_combined_mj_q"), "bb.a_mj")
+    bb_b1_mj = _parse_positive_rational(bb.get("arm_b1_sm86_combined_mj_q"), "bb.b1_mj")
+    bb_c1_mj = _parse_positive_rational(bb.get("arm_c1_avx512_cpu_pkg_mj_q"), "bb.c1_mj")
     if parse_exact_rational(bb.get("speedup_b1_vs_a_q"), "bb.sp_a") != bb_b1 / bb_a:
         raise AuditError("RATIO_MISMATCH", "backbone speedup_b1_vs_a_q mismatch")
     if parse_exact_rational(bb.get("speedup_b1_vs_c1_q"), "bb.sp_c1") != bb_b1 / bb_c1:
@@ -535,16 +572,17 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         raise AuditError("RATIO_MISMATCH", "backbone energy_ratio_a_over_b1_q mismatch")
     if parse_exact_rational(bb.get("energy_ratio_c1_pkg_over_b1_q"), "bb.en_c1") != bb_c1_mj / bb_b1_mj:
         raise AuditError("RATIO_MISMATCH", "backbone energy_ratio_c1_pkg_over_b1_q mismatch")
-    if _req_bool(bb.get("b1_pareto_dominates_a_and_c1"), "bb.dom") is not True:
-        raise AuditError("PARETO_MISMATCH", "backbone Pareto dominance flag must be true")
+    bb_dom_actual = bb_b1 > bb_a and bb_b1 > bb_c1 and bb_b1_mj < bb_a_mj and bb_b1_mj < bb_c1_mj
+    if _req_bool(bb.get("b1_pareto_dominates_a_and_c1"), "bb.dom") is not True or not bb_dom_actual:
+        raise AuditError("PARETO_MISMATCH", "backbone Pareto dominance invariant failed")
 
     e2e = _req_dict(sampled.get("decode_full_e2e_with_bf16_lm_head_q"), "sampled.e2e")
-    e2e_a = parse_exact_rational(e2e.get("arm_a_bf16_tok_s_q"), "e2e.a")
-    e2e_b1 = parse_exact_rational(e2e.get("arm_b1_sm86_tok_s_q"), "e2e.b1")
-    e2e_c1 = parse_exact_rational(e2e.get("arm_c1_avx512_8t_tok_s_q"), "e2e.c1")
-    e2e_a_mj = parse_exact_rational(e2e.get("arm_a_bf16_combined_mj_q"), "e2e.a_mj")
-    e2e_b1_mj = parse_exact_rational(e2e.get("arm_b1_sm86_combined_mj_q"), "e2e.b1_mj")
-    e2e_c1_mj = parse_exact_rational(e2e.get("arm_c1_avx512_cpu_pkg_mj_q"), "e2e.c1_mj")
+    e2e_a = _parse_positive_rational(e2e.get("arm_a_bf16_tok_s_q"), "e2e.a")
+    e2e_b1 = _parse_positive_rational(e2e.get("arm_b1_sm86_tok_s_q"), "e2e.b1")
+    e2e_c1 = _parse_positive_rational(e2e.get("arm_c1_avx512_8t_tok_s_q"), "e2e.c1")
+    e2e_a_mj = _parse_positive_rational(e2e.get("arm_a_bf16_combined_mj_q"), "e2e.a_mj")
+    e2e_b1_mj = _parse_positive_rational(e2e.get("arm_b1_sm86_combined_mj_q"), "e2e.b1_mj")
+    e2e_c1_mj = _parse_positive_rational(e2e.get("arm_c1_avx512_cpu_pkg_mj_q"), "e2e.c1_mj")
     if parse_exact_rational(e2e.get("speedup_b1_vs_a_q"), "e2e.sp_a") != e2e_b1 / e2e_a:
         raise AuditError("RATIO_MISMATCH", "e2e speedup_b1_vs_a_q mismatch")
     if parse_exact_rational(e2e.get("speedup_b1_vs_c1_q"), "e2e.sp_c1") != e2e_b1 / e2e_c1:
@@ -553,22 +591,23 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         raise AuditError("RATIO_MISMATCH", "e2e energy_ratio_a_over_b1_q mismatch")
     if parse_exact_rational(e2e.get("energy_ratio_c1_pkg_over_b1_q"), "e2e.en_c1") != e2e_c1_mj / e2e_b1_mj:
         raise AuditError("RATIO_MISMATCH", "e2e energy_ratio_c1_pkg_over_b1_q mismatch")
-    if _req_bool(e2e.get("b1_pareto_dominates_a_and_c1"), "e2e.dom") is not True:
-        raise AuditError("PARETO_MISMATCH", "e2e Pareto dominance flag must be true")
+    e2e_dom_actual = e2e_b1 > e2e_a and e2e_b1 > e2e_c1 and e2e_b1_mj < e2e_a_mj and e2e_b1_mj < e2e_c1_mj
+    if _req_bool(e2e.get("b1_pareto_dominates_a_and_c1"), "e2e.dom") is not True or not e2e_dom_actual:
+        raise AuditError("PARETO_MISMATCH", "e2e Pareto dominance invariant failed")
 
     pref = _req_dict(sampled.get("prefill_b32_all168_q"), "sampled.pref")
-    pref_a3 = parse_exact_rational(pref.get("arm_a3_bf16_tok_s_q"), "pref.a3")
-    pref_b3 = parse_exact_rational(pref.get("arm_b3_imma_tok_s_q"), "pref.b3")
+    pref_a3 = _parse_positive_rational(pref.get("arm_a3_bf16_tok_s_q"), "pref.a3")
+    pref_b3 = _parse_positive_rational(pref.get("arm_b3_imma_tok_s_q"), "pref.b3")
     if parse_exact_rational(pref.get("speedup_b3_vs_a3_q"), "pref.sp") != pref_b3 / pref_a3:
         raise AuditError("RATIO_MISMATCH", "prefill speedup_b3_vs_a3_q mismatch")
 
     armd = _req_dict(sampled.get("arm_d_cold_18b_and_parity_q"), "sampled.armd")
-    ttft_a16 = parse_exact_rational(armd.get("ttft_a16_sm86_ms_q"), "armd.ttft_a16")
-    ttft_bf16 = parse_exact_rational(armd.get("ttft_bf16_pytorch_ms_q"), "armd.ttft_bf16")
+    ttft_a16 = _parse_positive_rational(armd.get("ttft_a16_sm86_ms_q"), "armd.ttft_a16")
+    ttft_bf16 = _parse_positive_rational(armd.get("ttft_bf16_pytorch_ms_q"), "armd.ttft_bf16")
     if parse_exact_rational(armd.get("ttft_speedup_a16_vs_bf16_q"), "armd.ttft_sp") != ttft_bf16 / ttft_a16:
         raise AuditError("RATIO_MISMATCH", "arm_d ttft_speedup mismatch")
-    g_a16 = parse_exact_rational(armd.get("gen_128_a16_decode_tok_s_q"), "armd.ga16")
-    g_bf16 = parse_exact_rational(armd.get("gen_128_bf16_decode_tok_s_q"), "armd.gbf16")
+    g_a16 = _parse_positive_rational(armd.get("gen_128_a16_decode_tok_s_q"), "armd.ga16")
+    g_bf16 = _parse_positive_rational(armd.get("gen_128_bf16_decode_tok_s_q"), "armd.gbf16")
     if parse_exact_rational(armd.get("gen_128_speedup_a16_vs_bf16_q"), "armd.gsp") != g_a16 / g_bf16:
         raise AuditError("RATIO_MISMATCH", "arm_d gen_128 speedup mismatch")
     tf_m = _req_int(armd.get("teacher_forced_128_top1_matches"), "armd.tf_m")
@@ -592,6 +631,10 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         tiers.add(_req_str(cit.get("tier"), "anchor.cit.tier"))
     if not {"N1", "N0"}.issubset(tiers):
         raise AuditError("ANCHOR_MISMATCH", "cs13_citations must include both N1 and N0")
+
+    # 4. Bijective canonical pin of all 194 leaves & 19 object keysets (0 extra-key / unpinned leaf bypasses!)
+    if canonical_json_bytes(p) != _EXPECTED_PAYLOAD_BYTES:
+        raise AuditError("PAYLOAD_PIN_MISMATCH", "payload diverges from canonical certified structure")
 
     return {"secondary_audit_passed": True}
 
@@ -728,9 +771,20 @@ def _emit_json(obj: Any) -> None:
     sys.stdout.write(canonical_json_bytes(obj).decode("utf-8"))
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
+def _validate_cli_path(raw_arg: str) -> Path:
+    if not raw_arg or raw_arg.startswith("-"):
+        raise AuditError("INVALID_CLI_ARGS", f"invalid path argument: {raw_arg}")
+    return Path(raw_arg)
+
+
+def main(argv: Any = None) -> int:
     try:
+        if argv is None:
+            args = list(sys.argv[1:])
+        else:
+            if type(argv) not in (list, tuple) or any(type(a) is not str for a in argv):
+                raise AuditError("INVALID_CLI_ARGS", "argv must be a sequence of strict str")
+            args = list(argv)
         if not args or args == ["--standalone", "--json"] or args == ["--json"]:
             cert = oracle.build_certificate()
             verify_certificate_object(cert, full_replay=False)
@@ -739,21 +793,21 @@ def main(argv: list[str] | None = None) -> int:
         if len(args) == 2 and args[0] == "--write":
             cert = oracle.build_certificate()
             raw = canonical_json_bytes(cert)
-            out_path = Path(args[1])
+            out_path = _validate_cli_path(args[1])
             write_regular_bytes_atomic_0600(out_path, raw)
             res = check_certificate_file(out_path, full_replay=True)
             _emit_json(res)
             return 0
         if len(args) == 2 and args[0] == "--check":
-            res = check_certificate_file(Path(args[1]), full_replay=True)
+            res = check_certificate_file(_validate_cli_path(args[1]), full_replay=True)
             _emit_json(res)
             return 0
         if len(args) == 3 and args[0] == "--check" and args[2] == "--json":
-            res = check_certificate_file(Path(args[1]), full_replay=True)
+            res = check_certificate_file(_validate_cli_path(args[1]), full_replay=True)
             _emit_json(res)
             return 0
         if len(args) == 2 and args[0] == "--verify-receipts":
-            res = verify_receipts_dir(Path(args[1]))
+            res = verify_receipts_dir(_validate_cli_path(args[1]))
             _emit_json(res)
             return 0
         raise AuditError("INVALID_CLI_ARGS", f"unsupported arguments: {args}")

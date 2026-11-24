@@ -7,6 +7,7 @@ zero character-device writes (scratch os.mkfifo only), zero CodeQL secret* varia
 from __future__ import annotations
 
 import copy
+import errno
 from fractions import Fraction
 import hashlib
 import io
@@ -233,8 +234,10 @@ class TestTrackS57Lean4Wave2KernelCertsR5(unittest.TestCase):
 
             hl_target = base / "hl_target"
             os.link(nested, hl_target)
+            self._assert_err("HARDLINK_FORBIDDEN", audit.read_regular_bytes_capped, hl_target)
             with mock.patch.object(audit.secrets, "token_hex", side_effect=RuntimeError("temp_opened_early")):
                 self._assert_err("HARDLINK_FORBIDDEN", audit.write_regular_bytes_safe, hl_target, b"x")
+            os.unlink(hl_target)
 
             race_target = base / "race.json"
             real_fstat = os.fstat
@@ -266,6 +269,55 @@ class TestTrackS57Lean4Wave2KernelCertsR5(unittest.TestCase):
                 os.mkfifo(fifo_p, 0o600)
                 self._assert_err("NOT_A_REGULAR_FILE", audit.read_regular_bytes_capped, fifo_p)
                 self._assert_err("NOT_A_REGULAR_FILE", audit.write_regular_bytes_safe, fifo_p, b"x")
+
+            # Wrapped OSError paths (mkdir, reopen-after-mkdir, read, lstat, re-lstat, temp-open, write, replace)
+            with mock.patch.object(audit.os, "mkdir", side_effect=PermissionError("no")):
+                with self.assertRaises(audit.Lean4Wave2CertsError) as cm_mk:
+                    audit.write_regular_bytes_safe(base / "new_ro_dir" / "f", b"x")
+                self.assertEqual(cm_mk.exception.code, "FILE_WRITE_ERROR")
+                self.assertIn("mkdir failed", str(cm_mk.exception))
+            real_open = os.open
+
+            def _fail_reopen_after_mkdir(p_arg, flags, *oargs, **okwargs):
+                if p_arg == "reopen_fail_dir":
+                    raise FileNotFoundError(errno.ENOENT, "gone", p_arg)
+                return real_open(p_arg, flags, *oargs, **okwargs)
+
+            with mock.patch.object(audit.os, "open", side_effect=_fail_reopen_after_mkdir):
+                self._assert_err("FILE_WRITE_ERROR", audit.write_regular_bytes_safe, base / "reopen_fail_dir" / "f", b"x")
+            with mock.patch.object(audit.os, "read", side_effect=OSError("io")):
+                self._assert_err("FILE_READ_ERROR", audit.read_regular_bytes_capped, nested)
+            with mock.patch.object(audit.os, "lstat", side_effect=PermissionError("no")):
+                self._assert_err("FILE_WRITE_ERROR", audit.write_regular_bytes_safe, race_target, b"x")
+            relstat_calls = {"n": 0}
+
+            def _fail_second_lstat(name, dir_fd=None):
+                relstat_calls["n"] += 1
+                if relstat_calls["n"] == 1:
+                    raise FileNotFoundError(name)
+                raise PermissionError("re-lstat denied")
+
+            with mock.patch.object(audit.os, "lstat", side_effect=_fail_second_lstat):
+                self._assert_err("FILE_WRITE_ERROR", audit.write_regular_bytes_safe, race_target, b"x")
+
+            tmp_open_calls = {"n": 0}
+
+            def _fail_tmp_open(p_arg, flags, *oargs, **okwargs):
+                if isinstance(p_arg, str) and p_arg.startswith(".s57."):
+                    tmp_open_calls["n"] += 1
+                    raise PermissionError("no tmp")
+                return real_open(p_arg, flags, *oargs, **okwargs)
+
+            with mock.patch.object(audit.os, "open", side_effect=_fail_tmp_open):
+                with self.assertRaises(audit.Lean4Wave2CertsError) as cm_tmp:
+                    audit.write_regular_bytes_safe(race_target, b"x")
+                self.assertEqual(cm_tmp.exception.code, "FILE_WRITE_ERROR")
+                self.assertIn("create temp failed", str(cm_tmp.exception))
+                self.assertEqual(tmp_open_calls["n"], 1)
+            with mock.patch.object(audit.os, "write", side_effect=OSError("disk full")):
+                self._assert_err("FILE_WRITE_ERROR", audit.write_regular_bytes_safe, race_target, b"x")
+            with mock.patch.object(audit.os, "replace", side_effect=OSError("exdev")):
+                self._assert_err("FILE_WRITE_ERROR", audit.write_regular_bytes_safe, race_target, b"x")
 
     def test_05_zone_b_relative_pwd_darwin_prefix_and_concurrency(self) -> None:
         # Exhaustive mocked verification of root-owned macOS Darwin system prefix normalizer
@@ -392,7 +444,29 @@ class TestTrackS57Lean4Wave2KernelCertsR5(unittest.TestCase):
         clean_src = (
             "/- a - sorry / axiom /- nested sorry -/ still - comment -/\n"
             "-- line comment sorry admit unsafe\n"
-            "def s : String := \"sorry \\\"admit\\\"\\n\"\n"
+            'def s : String := "sorry \\"admit\\"\\n"\n'
+            'def rs0 : String := r"sorry\nadmit"\n'
+            'def rs1 : String := r#"sorry"admit"#\n'
+            'def red : Nat := 1\n'
+            'def div_ok : Nat := 6 / 2\n'
+            'def ar_ok := ar"\\" sorry \\""\n'
+            'def _r_ok := _r"\\" sorry \\""\n'
+            'def si0 := s!"hello { 1 + 2 } sorry \\{ sorry } \\n world"\n'
+            'def si1 := m!"{ { a := 1 } }"\n'
+            'def si2 := f!"{ "}" }"\n'
+            'def s_emp := s""\n'
+            'def s_sp := s! 1\n'
+            'def x_bang := x!"{ sorry }"\n'
+            'def as_bang := as!"{ sorry }"\n'
+            "def ch0 : Char := 'a'\n"
+            "def ch1 : Char := '\"'\n"
+            "def ch2 : Char := '\\\"'\n"
+            "def ch3 : Char := '\\''\n"
+            "def ch4 : Char := '\\\\'\n"
+            "def ch_prime (x' : Char -> Nat) := x' '\"'\n"
+            'def ch_esc_noq := \'\\"sorry"\'\n'
+            'def ch_no_bs := \'a"\' sorry "\n'
+            'def ch_no_q := \'a"sorry"\n'
             "import Init.Data.Nat.Basic\n"
             "import Std\n"
             "def f0 := ) + 1\n"
@@ -407,6 +481,11 @@ class TestTrackS57Lean4Wave2KernelCertsR5(unittest.TestCase):
             "-- trailing eof comment without newline"
         )
         audit.static_lean_source_check(clean_src, "clean")
+        audit.static_lean_source_check("def ch_prime (x' : Char -> Nat) := x' '\"'", "ch_prime")
+        audit.static_lean_source_check('!"{ sorry }"\n-- s', "bang_at_zero")
+        audit.static_lean_source_check("def r_eof := r#", "r_eof")
+        audit.static_lean_source_check("def c_eof1 := '", "c_eof1")
+        audit.static_lean_source_check("def c_eof2 := '\\", "c_eof2")
         self.assertIs(audit._is_lean4_native_rhs_false("(falsex"), False)
         self.assertIs(audit._is_lean4_native_rhs_false("xfalse)"), False)
         self.assertIs(audit._is_lean4_native_rhs_false("((false))"), True)
@@ -414,11 +493,23 @@ class TestTrackS57Lean4Wave2KernelCertsR5(unittest.TestCase):
         self._assert_err("LEAN4_UNTERMINATED_COMMENT", audit.static_lean_source_check, "/- unclosed", "u1")
         self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := "unclosed', "u2")
         self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := "abc\\', "u3")
+        self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := r"unclosed', "u4")
+        self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := r#"unclosed"', "u5")
+        self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := s!"unclosed', "u6")
+        self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := s!"unclosed\\', "u7")
+        self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := s!"{ 1', "u8")
         self._assert_err("LEAN4_SORRY", audit.static_lean_source_check, "theorem t : 2 - 1 = 1 := by sorry\n", "sub_sorry")
         self._assert_err("LEAN4_SORRY", audit.static_lean_source_check, "-- ok\ntheorem t : False := by sorry\n", "after_line_comment")
 
         forbidden_cases = [
             ("theorem t : False := by sorry", "LEAN4_SORRY"),
+            ("def _q1 : Char := '\"'\nset_option debug.skipKernelTC true\ndef _q2 : Char := '\"'", "LEAN4_SKIP_KERNEL_TC"),
+            ("def q1 : Char := '\"'\ntheorem evil : False := by sorry\ndef q2 : Char := '\"'", "LEAN4_SORRY"),
+            ('r"\\"\ntheorem evil : False := by sorry\n-- "x', "LEAN4_SORRY"),
+            ('def r1 : String := r#"\\"#\ntheorem evil : False := by sorry\n-- "', "LEAN4_SORRY"),
+            ('def s : String := s!"{ (by sorry : Nat) }"', "LEAN4_SORRY"),
+            ('def s : String := s!"{ (by decide +native : (1 : Nat) = 1) }"', "LEAN4_DECIDE_NATIVE"),
+            ('def s : String := s!"\\\\{ (by sorry : Nat) }"', "LEAN4_SORRY"),
             ("theorem t : False := by admit", "LEAN4_ADMIT"),
             ("axiom bogus : False", "LEAN4_AXIOM"),
             ("unsafe def bad : Nat := 0", "LEAN4_UNSAFE"),
@@ -560,6 +651,8 @@ class TestTrackS57Lean4Wave2KernelCertsR5(unittest.TestCase):
             audit.write_regular_bytes_safe(bad_tc_root / "lean-toolchain", b"leanprover/lean4:v4.0.0\n")
             with mock.patch.object(audit, "query_lean_version", return_value="Lean (version 4.36.0, test)"):
                 self._assert_err("TOOLCHAIN_MISMATCH", audit.build_certificate, bad_tc_root)
+                audit.write_regular_bytes_safe(bad_tc_root / "lean-toolchain", b"\xff\xfe\n")
+                self._assert_err("INVALID_UTF8_TOOLCHAIN", audit.build_certificate, bad_tc_root)
 
     # ------------------------------------------------------------------
     # 09-11: Pure-Z/Q Wave 2 Cross-Checks, Tampering & CLI Errors
@@ -610,6 +703,30 @@ class TestTrackS57Lean4Wave2KernelCertsR5(unittest.TestCase):
         self.assertEqual(verdict["theorem_count"], 24)
 
         self._assert_err("INVALID_DICT", audit.validate_certificate_payload, [1, 2])
+        self._assert_err("INVALID_BOOL_TYPE", audit.secondary_audit_payload, cert["payload"], verify_live_lean=0)
+        self._assert_err("INVALID_BOOL_TYPE", audit.secondary_audit_payload, cert["payload"], verify_live_lean="false")
+        self._assert_err("INVALID_BOOL_TYPE", audit.validate_certificate_payload, {"bad": 1}, verify_live_lean=0)
+        self._assert_err("INVALID_BOOL_TYPE", audit.check_certificate_file, Path("/nonexistent.json"), verify_live_lean=0)
+
+        with tempfile.TemporaryDirectory() as td:
+            bad_root = Path(td)
+            tc_raw = audit.read_regular_bytes_capped(_TRACK_DIR / "lean-toolchain", "tc")
+            lk_raw = audit.read_regular_bytes_capped(_TRACK_DIR / "lakefile.toml", "lk")
+            audit.write_regular_bytes_safe(bad_root / "lean-toolchain", tc_raw)
+            audit.write_regular_bytes_safe(bad_root / "lakefile.toml", lk_raw)
+            bad_lean_bytes = b"\xff\xfe\n" * 10
+            m0_rel = audit.MODULE_SPECS[0]["rel_path"]
+            audit.write_regular_bytes_safe(bad_root / m0_rel, bad_lean_bytes)
+            p_utf8 = copy.deepcopy(cert["payload"])
+            p_utf8["theorem_modules"][0]["source_sha256"] = hashlib.sha256(bad_lean_bytes).hexdigest()
+            p_utf8["theorem_modules"][0]["line_count"] = 10
+            self._assert_err(
+                "INVALID_UTF8_LEAN",
+                audit.secondary_audit_payload,
+                p_utf8,
+                project_root=bad_root,
+                verify_live_lean=False,
+            )
 
         with mock.patch.object(audit, "resolve_lean_binary", return_value="lean"):
             with mock.patch.object(audit, "query_lean_version", return_value="Lean (version 4.36.0, drift)"):

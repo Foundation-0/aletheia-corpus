@@ -242,11 +242,15 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
             self._assert_err("SYMLINK_FORBIDDEN", audit.read_regular_bytes_capped, sym_dir / "f")
             self._assert_err("SYMLINK_FORBIDDEN", audit.write_regular_bytes_safe, sym_dir / "f", b"x")
 
-            # Hardlink target rejected on write BEFORE creating temp file
+            # Hardlink target rejected on BOTH read and write (before creating temp file)
             hl_target = base / "hl_target"
             os.link(nested, hl_target)
-            with mock.patch.object(audit.secrets, "token_hex", side_effect=RuntimeError("temp_opened_early")):
-                self._assert_err("HARDLINK_FORBIDDEN", audit.write_regular_bytes_safe, hl_target, b"x")
+            try:
+                self._assert_err("HARDLINK_FORBIDDEN", audit.read_regular_bytes_capped, hl_target)
+                with mock.patch.object(audit.secrets, "token_hex", side_effect=RuntimeError("temp_opened_early")):
+                    self._assert_err("HARDLINK_FORBIDDEN", audit.write_regular_bytes_safe, hl_target, b"x")
+            finally:
+                os.unlink(hl_target)
 
             # Simulated TOCTOU races: temp nlink altered, and pre-replace symlink / non-reg / hardlink swap
             race_target = base / "race.json"
@@ -273,6 +277,21 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
 
                 with mock.patch.object(audit.os, "lstat", side_effect=_lstat_race):
                     self._assert_err(exp_race_code, audit.write_regular_bytes_safe, race_target, b"x")
+
+            # Pre-replace second lstat OSError wrapped cleanly as FILE_WRITE_ERROR
+            lstat_err_n = {"n": 0}
+
+            def _lstat_pre_err(name, dir_fd=None):
+                lstat_err_n["n"] += 1
+                if lstat_err_n["n"] == 1:
+                    raise FileNotFoundError(name)
+                raise PermissionError("pre_lstat_denied")
+
+            with mock.patch.object(audit.os, "lstat", side_effect=_lstat_pre_err):
+                with self.assertRaises(audit.Lean4KernelBridgeError) as ctx_pl:
+                    audit.write_regular_bytes_safe(race_target, b"x")
+                self.assertEqual(ctx_pl.exception.code, "FILE_WRITE_ERROR")
+                self.assertIn("pre-replace lstat failed", str(ctx_pl.exception))
 
             # Short-write (0 bytes) rejected & multi-chunk partial write completes cleanly
             short_target = base / "short.json"
@@ -567,11 +586,59 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
         audit.static_lean_source_check(clean_src, "clean")
 
         self._assert_err("LEAN4_UNTERMINATED_COMMENT", audit.static_lean_source_check, "/- unclosed", "u1")
+        self._assert_err("LEAN4_UNTERMINATED_COMMENT", audit.static_lean_source_check, 'def s := s!"a { /- unclosed', "u1b")
         self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := "unclosed', "u2")
         self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := "abc\\', "u3")
+        self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := s!"unclosed', "u4")
+        self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := s!"abc\\', "u5")
+        self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := s!"a { 1', "u6")
+        self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := r"unclosed', "u7")
+        self._assert_err("LEAN4_UNTERMINATED_STRING", audit.static_lean_source_check, 'def x := r#"unclosed', "u8")
         # Single minus operator must NOT start a line comment hiding sorry, and line comment must stop at newline
         self._assert_err("LEAN4_SORRY", audit.static_lean_source_check, "theorem t : 2 - 1 = 1 := by sorry\n", "sub_sorry")
         self._assert_err("LEAN4_SORRY", audit.static_lean_source_check, "-- ok\ntheorem t : False := by sorry\n", "after_line_comment")
+
+        # Hardened Lean 4 lexer: char literals ('"'), raw strings (r"..."/r#"..."#), interpolated strings (s!/m!/f!)
+        for bad_lex, exp_lex_code in (
+            ('\'"\' \ntheorem t : False := by sorry', "LEAN4_SORRY"),
+            ('def _q1 : Char := \'"\'\nset_option debug.skipKernelTC true\ndef _q2 : Char := \'"\'\n', "LEAN4_SKIP_KERNEL_TC"),
+            ('def _c := [\'\\\'\',\'"\']\ntheorem t : False := by sorry\n-- "', "LEAN4_SORRY"),
+            ('theorem t : 1 = 1 := by decide \'\\\'\'+native\n', "LEAN4_DECIDE_NATIVE"),
+            ('r"\\"\ntheorem t : False := by sorry', "LEAN4_SORRY"),
+            ('def _r1 : String := r"\\"\nset_option debug.skipKernelTC true\n-- "', "LEAN4_SKIP_KERNEL_TC"),
+            ('def _r2 : String := r#"\\" sorry "#\ntheorem t : False := by sorry\n-- "', "LEAN4_SORRY"),
+            ('def s := s!"{ (by sorry : Nat) }"\n', "LEAN4_SORRY"),
+            ('s!"{sorry}" ++ x', "LEAN4_SORRY"),
+            ('def s := m!"a {let _ := { y := 1 }; sorry} b"\n', "LEAN4_SORRY"),
+            ('def s := f!"a {if true then "ok" else sorry} b"\n', "LEAN4_SORRY"),
+            ('def s := s!"{ (by decide +native : 1 = 1) }"\n', "LEAN4_DECIDE_NATIVE"),
+            ('def s := s!"line1\nline2"\ntheorem t : False := by sorry\n', "LEAN4_SORRY"),
+            ('def s := s!"\\\n"\ntheorem t : False := by sorry\n', "LEAN4_SORRY"),
+            ('!"{"\ntheorem t : False := by sorry\ndef b := "}" ++ s', "LEAN4_SORRY"),
+            ('def a := p!"{"\ntheorem t : False := by sorry\ndef b := "}"\n', "LEAN4_SORRY"),
+            ('def a := foos!"{"\ntheorem t : False := by sorry\ndef b := "}"\n', "LEAN4_SORRY"),
+            ('def a := Foo.s!"{"\ntheorem t : False := by sorry\ndef b := "}"\n', "LEAN4_SORRY"),
+            ('def s := "\\""\ntheorem t : False := by sorry\n-- "', "LEAN4_SORRY"),
+        ):
+            self._assert_err(exp_lex_code, audit.static_lean_source_check, bad_lex, exp_lex_code)
+
+        for ok_lex in (
+            'def a := foor"\\" sorry "',
+            'def a := sf"{sorry}"',
+            'def s := s!x',
+            'def x := a\'"\' sorry "',
+            'def x := \'a"\' sorry "',
+            'def x := \'\\a" sorry "\'',
+            'def x := \'',
+            'def x := \'\\\'',
+            'def x := r#',
+            'def x := r a',
+            'def s := r##"\\" sorry "##\n',
+            'def s := s!"prefix \\{sorry\\} {1 + 2} suffix"\n',
+            'def s := s!"a {s!"ok"} b"\n',
+            'def c := \'\\n\'\ndef c2 := \'a\'\n',
+        ):
+            audit.static_lean_source_check(ok_lex, "ok_lex")
 
         forbidden_cases = [
             ("theorem t : False := by sorry", "LEAN4_SORRY"),
@@ -795,11 +862,16 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
             with mock.patch.object(audit.subprocess, "run", return_value=fake_badver):
                 self._assert_err("LEAN_VERSION_MISMATCH", audit.query_lean_version, lean_bin)
 
-            # Toolchain mismatch inside build_certificate
+            # Toolchain mismatch and invalid UTF-8 toolchain inside build_certificate
             bad_tc_root = Path(td) / "bad_tc"
             audit.write_regular_bytes_safe(bad_tc_root / "lean-toolchain", b"leanprover/lean4:v4.0.0\n")
             with mock.patch.object(audit, "query_lean_version", return_value="Lean (version 4.36.0, test)"):
                 self._assert_err("TOOLCHAIN_MISMATCH", audit.build_certificate, bad_tc_root)
+
+            bad_tc_utf8 = Path(td) / "bad_tc_utf8"
+            audit.write_regular_bytes_safe(bad_tc_utf8 / "lean-toolchain", b"\xff\xfe\n")
+            with mock.patch.object(audit, "query_lean_version", return_value="Lean (version 4.36.0, test)"):
+                self._assert_err("INVALID_UTF8_TOOLCHAIN", audit.build_certificate, bad_tc_utf8)
 
     # ------------------------------------------------------------------
     # 09-12: Pure-Z/Q Math Cross-Checks, Certificate Tampering & CLI Errors
@@ -826,8 +898,55 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
         self.assertEqual(verdict["module_count"], 5)
         self.assertEqual(verdict["theorem_count"], 34)
 
-        # Non-dict rejected at _require_exact_keys
+        # Non-dict rejected at _require_exact_keys and non-bool verify_live_lean rejected strictly
         self._assert_err("INVALID_DICT", audit.validate_certificate_payload, [1, 2])
+        for bad_flag in (0, 1, "false", None):
+            self._assert_err(
+                "INVALID_BOOL_TYPE",
+                audit.secondary_audit_payload,
+                cert["payload"],
+                project_root=_TRACK_DIR,
+                verify_live_lean=bad_flag,
+            )
+            self._assert_err(
+                "INVALID_BOOL_TYPE",
+                audit.validate_certificate_payload,
+                cert,
+                project_root=_TRACK_DIR,
+                verify_live_lean=bad_flag,
+            )
+            self._assert_err(
+                "INVALID_BOOL_TYPE",
+                audit.check_certificate_file,
+                _CERT_PATH,
+                project_root=_TRACK_DIR,
+                verify_live_lean=bad_flag,
+            )
+
+        # Non-UTF-8 .lean file matching source_sha256 & line_count raises typed INVALID_UTF8_LEAN (never raw UnicodeDecodeError)
+        with tempfile.TemporaryDirectory() as td_u:
+            u_root = Path(td_u)
+            for fname in ("lean-toolchain", "lakefile.toml"):
+                audit.write_regular_bytes_safe(
+                    u_root / fname,
+                    audit.read_regular_bytes_capped(_TRACK_DIR / fname, fname),
+                )
+            u_payload = copy.deepcopy(cert["payload"])
+            for idx, spec in enumerate(audit.MODULE_SPECS):
+                rel = spec["rel_path"]
+                raw = audit.read_regular_bytes_capped(_TRACK_DIR / rel, rel)
+                if idx == 0:
+                    raw = b"\xff\xfe\n" * 10
+                    u_payload["theorem_modules"][idx]["source_sha256"] = hashlib.sha256(raw).hexdigest()
+                    u_payload["theorem_modules"][idx]["line_count"] = 10
+                audit.write_regular_bytes_safe(u_root / rel, raw)
+            self._assert_err(
+                "INVALID_UTF8_LEAN",
+                audit.validate_certificate_payload,
+                _rehash_cert(u_payload),
+                project_root=u_root,
+                verify_live_lean=False,
+            )
 
         # Live Lean version drift and live module drift inside secondary_audit_payload
         with mock.patch.object(audit, "resolve_lean_binary", return_value="lean"):

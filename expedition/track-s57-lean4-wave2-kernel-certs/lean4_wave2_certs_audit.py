@@ -339,6 +339,8 @@ _LEAN_DECIDE_CONFIG_BIND_RE = re.compile(
 _LEAN_IMPORT_RE = re.compile(
     r"(?m)^\s*(?:(?:public|private|meta)\s+)*import\s+([A-Za-z0-9_.]+)"
 )
+_LEAN_IDENT_EXTRA = "_.'!?"
+_LEAN_CHAR_PREV_EXTRA = "_'»"
 _AXIOM_NONE_RE = re.compile(
     r"\A'([A-Za-z0-9_.]+)' does not depend on any axioms\Z"
 )
@@ -683,6 +685,7 @@ def read_regular_bytes_capped(path: Path, label: str = "file", max_bytes: int = 
     try:
         st_f = os.fstat(fd)
         require_ok(stat.S_ISREG(st_f.st_mode), "NOT_A_REGULAR_FILE", f"{label}: not a regular file")
+        require_ok(st_f.st_nlink == 1, "HARDLINK_FORBIDDEN", f"{label}: hardlinked file forbidden")
         while total <= max_bytes:
             chunk = os.read(fd, min(_READ_CHUNK_BYTES, max_bytes + 1 - total))
             if not chunk:
@@ -764,6 +767,10 @@ def write_regular_bytes_safe(path: Path, payload: bytes, label: str = "output") 
             st_pre = os.lstat(leaf, dir_fd=dfd)
         except FileNotFoundError:
             st_pre = None
+        except OSError as exc:
+            raise Lean4Wave2CertsError(
+                "FILE_WRITE_ERROR", f"{label}: re-lstat failed ({type(exc).__name__})"
+            ) from exc
         if st_pre is not None:
             require_ok(not stat.S_ISLNK(st_pre.st_mode), "SYMLINK_FORBIDDEN", f"{label}: symlink race detected")
             require_ok(stat.S_ISREG(st_pre.st_mode), "NOT_A_REGULAR_FILE", f"{label}: non-regular race detected")
@@ -790,13 +797,24 @@ def write_regular_bytes_safe(path: Path, payload: bytes, label: str = "output") 
 # 3. Lean 4 Static Envelope Gate, `#print axioms` Parser & Live Kernel Runner
 # ============================================================================
 
+def _is_lean_ident_prev(s: str, i: int, extra: str) -> bool:
+    if i == 0:
+        return False
+    prev = s[i - 1]
+    return prev.isalnum() or prev in extra
+
+
 def strip_lean4_comments_and_strings(source: str, label: str = "lean") -> str:
-    """Strip Lean 4 nested block comments, line comments, and string literals (fail-closed)."""
+    """Strip Lean 4 nested block comments, line comments, plain/raw/interpolated strings, and Char literals."""
     s = require_exact_str(source, label, max_len=MAX_LEAN_BYTES, non_empty=False)
     out: list[str] = []
     i = 0
     n = len(s)
     block_depth = 0
+    in_str = False
+    in_interp = False
+    interp_stack: list[int] = []
+    raw_hashes = -1
     while i < n:
         ch = s[i]
         nxt = s[i + 1] if i + 1 < n else ""
@@ -809,13 +827,63 @@ def strip_lean4_comments_and_strings(source: str, label: str = "lean") -> str:
                 block_depth -= 1
                 out.append("  ")
                 i += 2
-            elif ch == "\n":
-                out.append("\n")
-                i += 1
             else:
-                out.append(" ")
+                out.append("\n" if ch == "\n" else " ")
                 i += 1
             continue
+        if raw_hashes >= 0:
+            close_seq = '"' + ("#" * raw_hashes)
+            if s.startswith(close_seq, i):
+                out.append(" " * len(close_seq))
+                i += len(close_seq)
+                raw_hashes = -1
+            else:
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+            continue
+        if in_str:
+            if ch == "\\":
+                out.append(" \n" if nxt == "\n" else "  ")
+                i += 2
+            elif ch == '"':
+                in_str = False
+                out.append(" ")
+                i += 1
+            else:
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+            continue
+        if in_interp:
+            if ch == "\\":
+                out.append(" \n" if nxt == "\n" else "  ")
+                i += 2
+            elif ch == "{":
+                interp_stack.append(1)
+                in_interp = False
+                out.append(" ")
+                i += 1
+            elif ch == '"':
+                in_interp = False
+                out.append(" ")
+                i += 1
+            else:
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+            continue
+        if interp_stack:
+            if ch == "{":
+                interp_stack[-1] += 1
+                out.append(ch)
+                i += 1
+                continue
+            if ch == "}":
+                interp_stack[-1] -= 1
+                out.append(ch)
+                i += 1
+                if interp_stack[-1] == 0:
+                    interp_stack.pop()
+                    in_interp = True
+                continue
         if ch == "/" and nxt == "-":
             block_depth = 1
             out.append("  ")
@@ -824,31 +892,50 @@ def strip_lean4_comments_and_strings(source: str, label: str = "lean") -> str:
             while i < n and s[i] != "\n":
                 out.append(" ")
                 i += 1
+        elif ch == "r" and not _is_lean_ident_prev(s, i, _LEAN_IDENT_EXTRA):
+            j = i + 1
+            while j < n and s[j] == "#":
+                j += 1
+            if j < n and s[j] == '"':
+                raw_hashes = j - (i + 1)
+                out.append(" " * (j - i + 1))
+                i = j + 1
+            else:
+                out.append(ch)
+                i += 1
+        elif (
+            ch == "!"
+            and nxt == '"'
+            and i >= 1
+            and s[i - 1] in "smf"
+            and not _is_lean_ident_prev(s, i - 1, _LEAN_IDENT_EXTRA)
+        ):
+            in_interp = True
+            out.append("  ")
+            i += 2
         elif ch == '"':
+            in_str = True
             out.append(" ")
             i += 1
-            closed = False
-            while i < n:
-                c2 = s[i]
-                if c2 == "\\" and i + 1 < n:
-                    out.append("\n" if s[i + 1] == "\n" else "  ")
-                    i += 2
-                elif c2 == '"':
-                    out.append(" ")
-                    i += 1
-                    closed = True
-                    break
-                elif c2 == "\n":
-                    out.append("\n")
-                    i += 1
-                else:
-                    out.append(" ")
-                    i += 1
-            require_ok(closed, "LEAN4_UNTERMINATED_STRING", f"{label}: unterminated string literal")
+        elif ch == "'" and not _is_lean_ident_prev(s, i, _LEAN_CHAR_PREV_EXTRA):
+            if i + 3 < n and s[i + 1] == "\\" and s[i + 3] == "'":
+                out.append("    ")
+                i += 4
+            elif i + 2 < n and s[i + 2] == "'":
+                out.append("   ")
+                i += 3
+            else:
+                out.append(ch)
+                i += 1
         else:
             out.append(ch)
             i += 1
     require_ok(block_depth == 0, "LEAN4_UNTERMINATED_COMMENT", f"{label}: unterminated block comment")
+    require_ok(
+        not in_str and not in_interp and raw_hashes < 0 and not interp_stack,
+        "LEAN4_UNTERMINATED_STRING",
+        f"{label}: unterminated string literal",
+    )
     return "".join(out)
 
 
@@ -1475,7 +1562,10 @@ def build_certificate(project_root: Path | None = None) -> dict[str, Any]:
     lean_ver = query_lean_version(lean_bin)
 
     tc_bytes = read_regular_bytes_capped(root / "lean-toolchain", "lean-toolchain", max_bytes=256)
-    tc_text = tc_bytes.decode("utf-8").strip()
+    try:
+        tc_text = tc_bytes.decode("utf-8").strip()
+    except UnicodeDecodeError as exc:
+        raise Lean4Wave2CertsError("INVALID_UTF8_TOOLCHAIN", "lean-toolchain is not valid UTF-8") from exc
     require_ok(tc_text == EXPECTED_LEAN_TOOLCHAIN, "TOOLCHAIN_MISMATCH", f"expected {EXPECTED_LEAN_TOOLCHAIN}")
     lake_bytes = read_regular_bytes_capped(root / "lakefile.toml", "lakefile.toml", max_bytes=16_384)
 
@@ -1578,6 +1668,7 @@ def secondary_audit_payload(
     verify_live_lean: bool = False,
 ) -> dict[str, Any]:
     """Deep independent fail-closed verification of Track S57 payload."""
+    require_exact_bool(verify_live_lean, "verify_live_lean")
     _validate_json_tree(payload, "payload")
     p = _require_exact_keys(payload, _PAYLOAD_KEYS, "payload")
     _audit_bool_leaf_bijection(p, "payload")
@@ -1661,7 +1752,11 @@ def secondary_audit_payload(
             f"{spec['module_id']}: disk sha256 mismatch",
         )
         require_ok(len(raw_b.splitlines()) == line_cnt, "LEAN_LINE_COUNT_MISMATCH", f"{spec['module_id']}: line_count mismatch")
-        static_lean_source_check(raw_b.decode("utf-8"), spec["module_id"])
+        try:
+            src_text = raw_b.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise Lean4Wave2CertsError("INVALID_UTF8_LEAN", f"{spec['module_id']}: invalid UTF-8") from exc
+        static_lean_source_check(src_text, spec["module_id"])
         if verify_live_lean:
             live_mod = run_live_lean_module(
                 lean_bin=str(lean_bin),
@@ -1729,6 +1824,7 @@ def validate_certificate_payload(
     verify_live_lean: bool = False,
 ) -> dict[str, Any]:
     """Zone-B hardened in-memory certificate validator (callable directly by S19c fuzzer)."""
+    require_exact_bool(verify_live_lean, "verify_live_lean")
     _validate_json_tree(cert, "certificate")
     c = _require_exact_keys(cert, _CERT_KEYS, "certificate")
     require_ok(c["schema_version"] == SCHEMA_VERSION, "SCHEMA_MISMATCH", "schema_version mismatch")
@@ -1770,6 +1866,7 @@ def check_certificate_file(
     project_root: Path | None = None,
     verify_live_lean: bool = True,
 ) -> dict[str, Any]:
+    require_exact_bool(verify_live_lean, "verify_live_lean")
     raw = read_regular_bytes_capped(path, "certificate_file", max_bytes=MAX_JSON_BYTES)
     try:
         text = raw.decode("utf-8")

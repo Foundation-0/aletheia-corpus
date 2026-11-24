@@ -37,6 +37,7 @@ Verification modes (standard 3-mode isolated parity):
 from __future__ import annotations
 
 import copy
+import errno
 from fractions import Fraction
 import hashlib
 import json
@@ -433,7 +434,7 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
         s_ch["held_out_ground_truth_channels"] = []
         with self.assertRaises(audit.SensorAuditError) as ctx_ch:
             audit.verify_certificate_dict(s_ch, raw_sha, cert)
-        self.assertEqual(ctx_ch.exception.code, "INVALID_CHANNELS")
+        self.assertEqual(ctx_ch.exception.code, "INVALID_CHANNELS_LIST")
 
         s_ch_bad = copy.deepcopy(snap)
         s_ch_bad["held_out_ground_truth_channels"][0] = 123
@@ -477,7 +478,7 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
         s_gstr["held_out_ground_truth_channels"] = "01234567"
         with self.assertRaises(audit.SensorAuditError) as ctx_gs:
             audit.verify_certificate_dict(s_gstr, raw_sha, cert)
-        self.assertEqual(ctx_gs.exception.code, "INVALID_CHANNELS")
+        self.assertEqual(ctx_gs.exception.code, "INVALID_CHANNELS_LIST")
 
         s_rstr = copy.deepcopy(snap)
         s_rstr["X_anonymous"][0] = "12345678"
@@ -651,12 +652,17 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
             finally:
                 os.chmod(str(locked), 0o600)
 
-            # Fast st_size cap (65 > 64) AND streaming read cap under growing file (fstat st_size=0)
+            # Fast st_size cap (65 > 64 must reject BEFORE os.read) + exact 64-byte pass + streaming read cap
+            exact64 = root / "exact64.json"
+            exact64.write_bytes(b"a" * 64)
+            self.assertEqual(audit.read_regular_bytes_safe(exact64, "exact64", max_bytes=64), b"a" * 64)
+
             big = root / "big.json"
             big.write_bytes(b"a" * 65)
-            with self.assertRaises(audit.SensorAuditError) as ctx_bg:
-                audit.read_regular_bytes_safe(big, "big", max_bytes=64)
-            self.assertEqual(ctx_bg.exception.code, "FILE_TOO_LARGE")
+            with mock.patch("os.read", side_effect=RuntimeError("os.read must not run before st_size cap")):
+                with self.assertRaises(audit.SensorAuditError) as ctx_bg:
+                    audit.read_regular_bytes_safe(big, "big", max_bytes=64)
+                self.assertEqual(ctx_bg.exception.code, "FILE_TOO_LARGE")
 
             orig_fstat = os.fstat
 
@@ -668,6 +674,32 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
                 with self.assertRaises(audit.SensorAuditError) as ctx_bgs:
                     audit.read_regular_bytes_safe(big, "big_stream", max_bytes=64)
                 self.assertEqual(ctx_bgs.exception.code, "FILE_TOO_LARGE")
+
+            # Base-dir os.open failure -> FILE_READ_ERROR
+            with mock.patch("os.open", side_effect=OSError(errno.EACCES, "root denied")):
+                with self.assertRaises(audit.SensorAuditError) as ctx_bd:
+                    audit.read_regular_bytes_safe(canary, "base_dir_err")
+                self.assertEqual(ctx_bd.exception.code, "FILE_READ_ERROR")
+
+            # Relative path read + symlinked $PWD rejection + os.getcwd failure -> CWD_UNAVAILABLE
+            (real_dir / "inner.json").write_bytes(b'{"ok":2}\n')
+            orig_cwd = os.getcwd()
+            try:
+                os.chdir(str(root))
+                with mock.patch.dict(os.environ, {"PWD": str(root)}):
+                    self.assertEqual(audit.read_regular_bytes_safe(Path("canary.json"), "rel_canary"), b'{"ok":1}\n')
+                os.chdir(str(real_dir))
+                with mock.patch.dict(os.environ, {"PWD": str(sym_dir)}):
+                    with self.assertRaises(audit.SensorAuditError) as ctx_spwd:
+                        audit.read_regular_bytes_safe(Path("inner.json"), "rel_sym_pwd")
+                    self.assertEqual(ctx_spwd.exception.code, "SYMLINK_FORBIDDEN")
+            finally:
+                os.chdir(orig_cwd)
+
+            with mock.patch("os.getcwd", side_effect=OSError(errno.ENOENT, "cwd unlinked")):
+                with self.assertRaises(audit.SensorAuditError) as ctx_cwd:
+                    audit.read_regular_bytes_safe(Path("rel_no_cwd.json"), "cwd_err")
+                self.assertEqual(ctx_cwd.exception.code, "CWD_UNAVAILABLE")
 
             # Missing leaf file -> FILE_NOT_FOUND
             with self.assertRaises(audit.SensorAuditError) as ctx_ms:
@@ -682,8 +714,10 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
                 audit.parse_strict_json_bytes(depth65, "d65")
             self.assertEqual(ctx_d65.exception.code, "JSON_DEPTH_LIMIT")
 
-            # Strict parser rejections: float, dup key, CRLF, BOM, NUL, NaN, non-dict root (exact codes)
+            # Strict parser rejections: UTF-8, syntax, float, dup key, CRLF, BOM, NUL, NaN, non-dict root
             for label, payload_b, expected_code in (
+                ("bad_utf8", b"\xff\xfe", "INVALID_UTF8"),
+                ("bad_json", b'{"x": }\n', "INVALID_JSON"),
                 ("float", b'{"x": 1.25}\n', "FLOAT_JSON_FORBIDDEN"),
                 ("dup", b'{"x": 1, "x": 2}\n', "DUPLICATE_JSON_KEY"),
                 ("crlf", b'{"x": 1}\r\n', "CRLF_FORBIDDEN"),
@@ -870,6 +904,81 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
         rs_at = hashlib.sha256(rb_at).hexdigest()
         c_at = probe.analyze_snapshot(s_allth, rs_at)
         self.assertTrue(audit.verify_certificate_dict(s_allth, rs_at, c_at)["valid"])
+
+    def test_09_r3_mutation_and_boolop_closure(self) -> None:
+        import sensor_tomography_probe as probe
+
+        # 1. _require_exact_int_list BoolOp: exact-length tuple AND prefix-matching longer list rejected
+        with self.assertRaises(audit.SensorAuditError) as ctx_tup:
+            audit._require_exact_int_list((1, 2), "TUP_CODE", "tup_lbl", [1, 2])
+        self.assertEqual(ctx_tup.exception.code, "TUP_CODE")
+
+        with self.assertRaises(audit.SensorAuditError) as ctx_len:
+            audit._require_exact_int_list([1, 2, 3], "LEN_CODE", "len_lbl", [1, 2])
+        self.assertEqual(ctx_len.exception.code, "LEN_CODE")
+
+        audit._require_exact_int_list([1, 2], "OK_CODE", "ok_lbl", [1, 2])
+
+        # 2. Direct gauge_ari == 1 guard (unmasked by setting cert gauge_ari_q="1/2" & all_gauge_invariants_exact=False)
+        snap, raw_sha, cert = _make_valid_synthetic_pair(with_rapl=True, phase2_audio=False)
+        c_gfail = copy.deepcopy(cert)
+        c_gfail["payload"]["stage_a_gauge_invariance"]["blind_cluster_gauge_ari_q"] = "1/2"
+        c_gfail["payload"]["stage_a_gauge_invariance"]["all_gauge_invariants_exact"] = False
+        c_gfail = _resign(c_gfail)
+        orig_ari = audit._indep_ari_q
+        call_n = [0]
+
+        def _rigged_ari(la, lb):
+            call_n[0] += 1
+            if call_n[0] == 3:
+                return Fraction(1, 2)
+            return orig_ari(la, lb)
+
+        with mock.patch.object(audit, "_indep_ari_q", side_effect=_rigged_ari):
+            with self.assertRaises(audit.SensorAuditError) as ctx_ga:
+                audit.verify_certificate_dict(snap, raw_sha, c_gfail)
+            self.assertEqual(ctx_ga.exception.code, "GAUGE_ARI_MISMATCH")
+
+        # 3. Split-half palindromic symmetric snapshot: dm_1 == dm_2 == 0 -> r[1] != 0 must force agree == 0
+        s_sym, _, _ = _build_synthetic_snapshot(with_rapl=False, phase2_audio=False)
+        h1_half = [
+            (10, 50, 1, 0),
+            (14, 56, -1, 2),
+            (19, 48, 2, -1),
+            (25, 62, -2, 1),
+            (16, 54, 0, -2),
+            (12, 59, 1, 0),
+        ]
+        h2_half = [
+            (12, 52, -1, 2),
+            (18, 49, 1, 0),
+            (11, 60, 0, -2),
+            (24, 55, 2, 1),
+            (20, 63, -1, -1),
+            (15, 51, -2, 1),
+        ]
+        seq = h1_half + list(reversed(h1_half)) + h2_half + list(reversed(h2_half))
+        sym_rows = [
+            [
+                40000 + 200 * ht + 15 * a,
+                41000 + 190 * ht + 15 * b,
+                3000 + 40 * ht + 25 * b,
+                800 + 30 * gt + 5 * a,
+                50 + 2 * gt + b,
+                35000 + 100 * ht + 10 * gt,
+                0,
+            ]
+            for ht, gt, a, b in seq
+        ]
+        s_sym["X_anonymous"] = sym_rows
+        s_sym["x_anonymous_sha256"] = hashlib.sha256(audit.canonical_json_bytes(sym_rows)).hexdigest()
+        rb_sym = audit.canonical_json_bytes(s_sym)
+        rs_sym = hashlib.sha256(rb_sym).hexdigest()
+        c_sym = probe.analyze_snapshot(s_sym, rs_sym)
+        sh_sym = c_sym["payload"]["adversarial_nulls_and_replication"]["split_half_replication_exact"]
+        self.assertEqual(sh_sym["top10_arrow_count"], 10)
+        self.assertEqual(sh_sym["top10_arrow_sign_matches"], 0)
+        self.assertTrue(audit.verify_certificate_dict(s_sym, rs_sym, c_sym)["valid"])
 
 
 if __name__ == "__main__":

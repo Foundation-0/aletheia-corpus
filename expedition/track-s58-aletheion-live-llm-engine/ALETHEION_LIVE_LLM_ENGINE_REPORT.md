@@ -92,7 +92,7 @@ Energy methodology: Synchronized Linux `powercap` `intel-rapl` hardware microjou
 
 | File | Lines | Bytes | Mode | SHA-256 |
 |---|---:|---:|---:|---|
-| `aletheion_live_llm_audit.py` | `769` | `35,289` | `0o644` | `7edf60b65be7ad5cbb3a661ab32b5d755068f82374166ec20c9602b1bc85cee8` |
+| `aletheion_live_llm_audit.py` | `823` | `37,822` | `0o644` | `dbc17056531ba16f8e488fba9407144f8341475574ca32cc382ac8059860e5f3` |
 | `aletheion_live_llm_bench.py` | `1528` | `68,214` | `0o644` | `d56ae882d5a4dda37236cc1dce4e2ad3e39646ca208abe09524cd36f9a44f1dd` |
 | `aletheion_live_llm_certificate.json` | `1` | `8,999` | `0o600` | `9b6c720c783cac8aaa3793e80ee5df87710c07bfc859f702cdabf428d3727620` |
 | `aletheion_live_llm_oracle.py` | `559` | `24,324` | `0o644` | `99ec5db3a32cda7d7a047c392fa9c979dbc9d2c1dc9c8e282dde2df630ba457e` |
@@ -102,4 +102,4 @@ Energy methodology: Synchronized Linux `powercap` `intel-rapl` hardware microjou
 | `qwen25_live_engine_empirical_results.json` | `549` | `18,825` | `0o644` | `14b6f2ac10447184ffc1f5a72f82b4d3916f70ff62143ccc0c410a0938b84590` |
 | `qwen25_sm86_a16_engine.cu` | `1231` | `53,779` | `0o644` | `43f4ebe46c6edd50f2709e2919b5e553f5dcfeb8331a173faf0b008e147fc452` |
 | `sm86_engine_sass_inspection.json` | `384` | `8,701` | `0o644` | `6ad91df7a9b144962a3fc8798be2fb7b02fa56a03eed5b34ffc114eea53433ee` |
-| `test_aletheion_live_llm_r5.py` | `737` | `39,104` | `0o644` | `0c92a0ddca83c5eca80726d450a5a7c87d8cef027bc685add9d886c56c22863a` |
+| `test_aletheion_live_llm_r5.py` | `846` | `46,360` | `0o644` | `49345f9fe91aee5badc2a667720f76b10b42bddaa818a4d0875291e2c9db9923` |

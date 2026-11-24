@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Track S55 (Portal 57): Modular Pure-Z/Q Algebraic Certificate Compressor &
-Lean 4.36.0 Soundness Gate (`hodge.computer` x `pequalnp.com` x `Praxis`).
+"""Modular Pure-Z/Q Algebraic Certificate Compressor & Live Lean 4.36.0 Soundness Gate
+(`hodge.computer` x `pequalnp.com` x `Praxis`).
 
 100% pure Python 3 standard library over exact Z/Q/F_p (`int`, `fractions.Fraction`).
 Zero IEEE-754 floats, zero `float()`, zero bare `assert`s, zero `.isdigit()`,
@@ -42,13 +42,13 @@ LEAN_COMPANION_THEOREMS: tuple[str, ...] = (
     "f2_frobenius_vs_z_carry_obstruction",
 )
 
-# N0 reference RAM envelope from Shirobokov et al. (arXiv:2611.09822v3, Track S44)
+# N0 reference RAM envelope from Shirobokov et al. (arXiv:2611.09822v3)
 DEEPMIND_COMPARATOR_RAM_GB_LO = 230
 DEEPMIND_COMPARATOR_RAM_GB_HI = 233
 DEEPMIND_COMPARATOR_RAM_BYTES_HI = 233_000_000_000
 TARGET_MAX_CERT_BYTES = 10_240
 
-# Strengthened Lean 4 static anti-bypass lexicon (incorporating R4 AL-LG-01..02)
+# Strengthened Lean 4 static anti-bypass lexicon
 _LEAN4_IDENT_EXTRA = "_.'!?"
 _FORBIDDEN_LEAN4_TOKENS = frozenset({
     "sorry",
@@ -67,14 +67,17 @@ _FORBIDDEN_LEAN4_TOKENS = frozenset({
     "ofReduceNat",
     "trustCompiler",
 })
+_LEAN4_GUILLEMET_IDENT_RE = re.compile(r"«([A-Za-z_][A-Za-z0-9_']*)»")
 _LEAN4_TOKEN_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_']*)\b")
 _LEAN4_DECIDE_KW_RE = re.compile(r"\bdecide\b")
 _LEAN4_FLAG_TOK_RE = re.compile(r"[+-][A-Za-z0-9_]+")
 _LEAN4_OPT_PREFIX_RE = re.compile(r"\s*([A-Za-z0-9_]+)\s*:=")
-_LEAN4_CONFIG_NATIVE_RE = re.compile(r"\bnative\s*:=\s*([^},:]*)")
+_LEAN4_CONFIG_NATIVE_RE = re.compile(r"\bnative\b(?:\s*:=\s*([^},]*))?")
+_LEAN4_CONFIG_AFTER_COMMA_RE = re.compile(r",\s*(?:\Z|[A-Za-z_][A-Za-z0-9_']*\s*:=)")
+_LEAN4_CONFIG_WITH_RE = re.compile(r"\bwith\b")
 _LEAN4_DECIDE_CONFIG_BIND_RE = re.compile(
-    r"\b(?:DecideConfig|Decide\.Config)\b[ \t)]*:=\s*(?:\(\s*)*\{[^}{]*\bnative\s*:=\s*([^}{,:]*)(?:,[^}{]*)?\}"
-    r"|\{[^}{]*\bnative\s*:=\s*([^}{,:]*)(?:,[^}{]*)?\}\s*:\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?:DecideConfig|Decide\.Config)\b"
+    r"\b(?:DecideConfig|Decide\.Config)\b[ \t)]*:=\s*(?:\(\s*)*\{[^}{]*\bnative\s*:=\s*([^}{,]*)(?:,[^}{]*)?\}"
+    r"|\{[^}{]*\bnative\s*:=\s*([^}{,]*)(?:,[^}{]*)?\}\s*:\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?:DecideConfig|Decide\.Config)\b"
     r"|\{[^}{]*\bnative\s*:=\s*([^}{,:]*)(?:,[^}{]*)?:\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?:DecideConfig|Decide\.Config)\b[^}{]*\}",
     flags=re.DOTALL,
 )
@@ -90,7 +93,7 @@ _PRIOR_LITERATURE_N0: tuple[str, ...] = (
 
 
 class ModularCertError(ValueError):
-    """Fail-closed domain/validation error for Track S55."""
+    """Fail-closed domain/validation error for the modular certificate compressor."""
 
     def __init__(self, code: str, message: str) -> None:
         self.code = code
@@ -234,6 +237,8 @@ def canonical_json_bytes(obj: Any) -> bytes:
 
 
 def sha256_bytes(data: bytes) -> str:
+    if type(data) is not bytes:
+        raise ModularCertError("INVALID_BYTES", "sha256_bytes expects exact bytes")
     return hashlib.sha256(data).hexdigest()
 
 
@@ -314,11 +319,15 @@ def parse_strict_json_text(raw_text: str) -> dict[str, Any]:
 
 def bareiss_det_int(matrix: Sequence[Sequence[int]]) -> int:
     """Exact fraction-free Bareiss (1968) integer determinant."""
+    if type(matrix) not in (list, tuple):
+        raise ModularCertError("INVALID_MATRIX", "matrix must be a list or tuple of rows")
     n = len(matrix)
     if n == 0:
         return 1
     m: list[list[int]] = []
     for row in matrix:
+        if type(row) not in (list, tuple):
+            raise ModularCertError("INVALID_MATRIX", "matrix row must be a list or tuple")
         if len(row) != n:
             raise ModularCertError("NON_SQUARE_MATRIX", "matrix must be square")
         m.append([require_exact_int(x, "matrix_entry") for x in row])
@@ -348,12 +357,18 @@ def bareiss_det_int(matrix: Sequence[Sequence[int]]) -> int:
 
 def exact_rank_int(matrix: Sequence[Sequence[int]]) -> int:
     """Exact rank over Q using fraction-free integer Gaussian elimination."""
+    if type(matrix) not in (list, tuple):
+        raise ModularCertError("INVALID_MATRIX", "matrix must be a list or tuple of rows")
     if not matrix:
         return 0
     rows = len(matrix)
+    if type(matrix[0]) not in (list, tuple):
+        raise ModularCertError("INVALID_MATRIX", "matrix row must be a list or tuple")
     cols = len(matrix[0])
     m: list[list[int]] = []
     for row in matrix:
+        if type(row) not in (list, tuple):
+            raise ModularCertError("INVALID_MATRIX", "matrix row must be a list or tuple")
         if len(row) != cols:
             raise ModularCertError("RAGGED_MATRIX", "matrix rows must have uniform width")
         m.append([require_exact_int(x, "matrix_entry") for x in row])
@@ -379,7 +394,16 @@ def exact_rank_int(matrix: Sequence[Sequence[int]]) -> int:
 
 def principal_minors_int(matrix: Sequence[Sequence[int]]) -> dict[str, list[int]]:
     """Compute all principal minors grouped by size 1..n using exact Bareiss determinants."""
+    if type(matrix) not in (list, tuple):
+        raise ModularCertError("INVALID_MATRIX", "matrix must be a list or tuple of rows")
     n = len(matrix)
+    mat: list[list[int]] = []
+    for row in matrix:
+        if type(row) not in (list, tuple):
+            raise ModularCertError("INVALID_MATRIX", "matrix row must be a list or tuple")
+        if len(row) != n:
+            raise ModularCertError("NON_SQUARE_MATRIX", "matrix must be square")
+        mat.append([require_exact_int(x, "matrix_entry") for x in row])
     out: dict[str, list[int]] = {}
     for size in range(1, n + 1):
         combos: list[tuple[int, ...]] = []
@@ -393,7 +417,7 @@ def principal_minors_int(matrix: Sequence[Sequence[int]]) -> dict[str, list[int]
                 stack.append((idx + 1, cur + (idx,)))
         minors: list[int] = []
         for idxs in combos:
-            sub = [[matrix[r][c] for c in idxs] for r in idxs]
+            sub = [[mat[r][c] for c in idxs] for r in idxs]
             minors.append(bareiss_det_int(sub))
         out[f"size_{size}"] = minors
     return out
@@ -496,6 +520,8 @@ def compress_hodge_sextic_packet() -> dict[str, Any]:
 
 def verify_compressed_hodge_packet(packet: dict[str, Any]) -> dict[str, Any]:
     """Zero-trust replay of a compressed Hodge sextic packet (computes all invariants from terms)."""
+    if type(packet) is not dict:
+        raise ModularCertError("INVALID_PACKET", "packet must be a dict")
     scale = require_exact_int(packet.get("cleared_scale"), "cleared_scale", min_val=1)
     q_exp = require_exact_int(packet.get("q_exponent"), "q_exponent", min_val=1)
     mod_p = require_exact_int(packet.get("mod_prime"), "mod_prime", min_val=2)
@@ -585,7 +611,7 @@ def verify_compressed_hodge_packet(packet: dict[str, Any]) -> dict[str, Any]:
 
 def verify_rank1_bqs_gram_witness(gram_int: Sequence[Sequence[int]]) -> dict[str, Any]:
     """Strictly verify a 4x4 cleared-integer BQS Gram matrix is rank-1 (blocking Praxis rank-2 SOS cheats)."""
-    if len(gram_int) != 4:
+    if type(gram_int) not in (list, tuple) or len(gram_int) != 4:
         raise ModularCertError("INVALID_GRAM_DIM", "Gram matrix must be 4x4")
     rank = exact_rank_int(gram_int)
     minors = principal_minors_int(gram_int)
@@ -597,10 +623,17 @@ def verify_rank1_bqs_gram_witness(gram_int: Sequence[Sequence[int]]) -> dict[str
 
 def check_unsat_bqs_sos_moments(gram_int: Sequence[Sequence[int]]) -> bool:
     """Verify whether a 4x4 integer Gram matrix satisfies all Example 2.1 UNSAT SOS moment equalities."""
+    if type(gram_int) not in (list, tuple) or len(gram_int) != 4:
+        raise ModularCertError("INVALID_GRAM_DIM", "Gram matrix must be 4x4")
+    g: list[list[int]] = []
+    for row in gram_int:
+        if type(row) not in (list, tuple) or len(row) != 4:
+            raise ModularCertError("INVALID_GRAM_DIM", "Gram matrix row must have length 4")
+        g.append([require_exact_int(x, "gram_entry") for x in row])
     return (
-        gram_int[1][3] == gram_int[0][0]
-        and (gram_int[2][1] + gram_int[2][3]) == gram_int[0][0]
-        and all(gram_int[i][i] == gram_int[0][i] for i in range(4))
+        g[1][3] == g[0][0]
+        and (g[2][1] + g[2][3]) == g[0][0]
+        and all(g[i][i] == g[0][i] for i in range(4))
     )
 
 
@@ -660,7 +693,7 @@ def _compute_pillar2_cheat_blocking(hodge_packet: dict[str, Any]) -> dict[str, A
         if hits == 6:
             z_valid += 1
 
-    # S36-VER-01 hollow / tampered compressed packet rejection probes
+    # Hollow / tampered compressed packet rejection probes
     broken_x = dict(hodge_packet)
     broken_terms = [list(r) for r in hodge_packet["cleared_7f_terms"]]
     broken_terms.append([[5, 1, 0, 0, 0, 0], 1])
@@ -875,6 +908,39 @@ def strip_lean4_comments_and_strings(source: str) -> tuple[str, list[str]]:
     return ("".join(out), errors)
 
 
+def _is_lean4_safe_config_span(
+    text: str,
+    lo: int,
+    hi: int,
+    match_rparen: dict[int, int],
+) -> bool:
+    while True:
+        while lo != hi and text[lo].isspace():
+            lo += 1
+        while hi != lo and text[hi - 1].isspace():
+            hi -= 1
+        if match_rparen.get(lo) == hi - 1:
+            lo += 1
+            hi -= 1
+            continue
+        break
+    if text[lo : lo + 1] != "{" or text[hi - 1 : hi] != "}":
+        return False
+    body_lo = lo + 1
+    body_hi = hi - 1
+    if text.find("{", body_lo, body_hi) != -1 or text.find("}", body_lo, body_hi) != -1:
+        return False
+    if _LEAN4_CONFIG_WITH_RE.search(text, body_lo, body_hi) is not None:
+        return False
+    for m_nv in _LEAN4_CONFIG_NATIVE_RE.finditer(text, body_lo, body_hi):
+        if not _is_lean4_native_rhs_false_span(text, m_nv.start(1), m_nv.end(1)):
+            return False
+        sep = m_nv.end()
+        if sep != body_hi and not _LEAN4_CONFIG_AFTER_COMMA_RE.match(text, sep, body_hi):
+            return False
+    return True
+
+
 def _scan_lean4_decide_native(cleaned: str) -> list[tuple[int, int]]:
     """Single-pass O(n) balanced-paren scanner for Lean 4 decide native-evaluation escapes."""
     if "decide" not in cleaned:
@@ -889,7 +955,6 @@ def _scan_lean4_decide_native(cleaned: str) -> list[tuple[int, int]]:
             match_rparen[paren_stack.pop()] = idx
 
     spans: list[tuple[int, int]] = []
-    config_floor = 0
     for m_dec in _LEAN4_DECIDE_KW_RE.finditer(cleaned):
         start = m_dec.start()
         pos = m_dec.end()
@@ -922,11 +987,8 @@ def _scan_lean4_decide_native(cleaned: str) -> list[tuple[int, int]]:
                     if not _is_lean4_native_rhs_false_span(cleaned, rhs_lo, close_idx):
                         native_hit = True
                 elif opt_key == "config":
-                    scan_lo = max(rhs_lo, config_floor)
-                    for m_nv in _LEAN4_CONFIG_NATIVE_RE.finditer(cleaned, scan_lo, close_idx):
-                        if not _is_lean4_native_rhs_false_span(cleaned, m_nv.start(1), m_nv.end(1)):
-                            native_hit = True
-                    config_floor = max(config_floor, close_idx)
+                    if not _is_lean4_safe_config_span(cleaned, rhs_lo, close_idx, match_rparen):
+                        native_hit = True
                 pos = close_idx + 1
                 continue
             break
@@ -939,6 +1001,7 @@ def scan_lean4_anti_bypass(source: str) -> dict[str, Any]:
     """Static Lean 4 anti-bypass gate catching 15 banned tokens + arbitrary-depth decide native escapes."""
     require_exact_str(source, "lean4_source", non_empty=False)
     cleaned, lex_errors = strip_lean4_comments_and_strings(source)
+    cleaned = _LEAN4_GUILLEMET_IDENT_RE.sub(r"\1", cleaned)
     codes: list[str] = list(lex_errors)
     for m_tok in _LEAN4_TOKEN_RE.finditer(cleaned):
         if m_tok.group(1) in _FORBIDDEN_LEAN4_TOKENS:
@@ -1083,4 +1146,4 @@ def build_certificate() -> dict[str, Any]:
 
 
 def check_digest_eq(a: str, b: str) -> bool:
-    return hmac.compare_digest(a.encode("ascii"), b.encode("ascii"))
+    return hmac.compare_digest(require_sha256_hex(a, "digest_a"), require_sha256_hex(b, "digest_b"))

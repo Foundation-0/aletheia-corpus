@@ -10,7 +10,7 @@
   - **File SHA-256:** `7e87af3d3e40228c6609ccb2e7e7f70573fa5961609e4ef59c3c684661b66d59`
   - **`payload_sha256`:** `433511e86663cb05834368d5c4b08f78f8995d664fba1b7292e03c8af60b8cd1`
   - **`certificate_sha256`:** `68e8e5ee31c1029e94b9d1c33d74265ca0242285e7d07add56fd296f17c56fc1`
-- **Live `Lean 4.36.0` Companion (`ModularCertSoundness.lean`):** `10/10` kernel-checked theorems verified with `#print axioms` (`0` `sorryAx`, `0` `_native.decide`, `0` `ofReduceBool`, `0` `ofReduceNat`, `0` `trustCompiler`; `4/10` depend on **zero** axioms and `6/10` depend strictly on Lean's standard kernel axioms `propext`/`Quot.sound`/`Classical.choice`).
+- **Live `Lean 4.36.0` Companion (`ModularCertSoundness.lean`):** `10/10` kernel-checked theorems verified with strict `#print axioms` allowlist (`<= {propext, Classical.choice, Quot.sound}`; `4/10` depend on **zero** axioms and `6/10` depend strictly on Lean's standard kernel axioms).
 
 ---
 
@@ -69,18 +69,18 @@ The compressor and secondary auditor enforce strict exact-rank, canonical-ration
 | 9 | `polya_1913_algebraic_parity_obstruction` | `[propext, Quot.sound]` |
 | 10 | `f2_frobenius_vs_z_carry_obstruction` | `[propext, Quot.sound]` |
 
-### 3.2 Hardened Static Lean 4 Anti-Bypass Pre-Filter
+### 3.2 Hardened Static Lean 4 Anti-Bypass Pre-Filter & Strict Axiom Allowlist
 
-Before invoking the live `lean` kernel, `scan_lean4_anti_bypass` strips comments, string/char literals, zero- and multi-hash raw strings (`r"..."`, `r#"..."#` with full Lean identifier boundary checking `_.'!?`), and interpolated strings (`s!"..."`, `m!"..."`, `f!"..."` with brace-depth tracking), then scans for `15` forbidden trust-escape tokens plus a **single-pass $O(n)$ arbitrary-depth balanced-parenthesis `decide` scanner** (`_scan_lean4_decide_native`) and bound `DecideConfig` detector:
+Before invoking the live `lean` kernel, `scan_lean4_anti_bypass` strips nested block comments, line comments, plain strings, `Char` literals (guarded against identifier primes), zero- and multi-hash raw strings (`r"..."`, `r#"..."#` with full Lean identifier boundary checking `_.'!?`), and interpolated strings (`s!"..."`, `m!"..."`, `f!"..."` with brace-depth tracking), normalizes ASCII French-guillemet identifiers (`«...»`), and scans for `15` forbidden trust-escape tokens plus a **single-pass $O(n)$ arbitrary-depth balanced-parenthesis `decide` scanner** (`_scan_lean4_decide_native`) with fail-closed plain-record-literal allowlisting and bound `DecideConfig` detection. After compilation, `verify_lean_companion_file` parses every `#print axioms` line and enforces the strict allowlist `<= {propext, Classical.choice, Quot.sound}`:
 
 - **Positive controls:** **`7/7` passed** (including `decide`, `decide +kernel`, `decide (native := false)`, `decide (native := ((Bool.false)))`, `panic!"bad {sorry} state"`, nested comments/raw strings, and `def f (decide : Nat) : Nat := decide+1`).
-- **Adversarial trust-escape fixtures:** **`21/21` rejected** (including `sorry`, `native_decide`, `r"\"` escape, `Foo.r"\""`, `panic!"{"` brace desync, `s!"{sorry}"`, `f!"{sorry}"`, `decide +native`, `decide+native`, `decide-revert+native`, `decide (kernel := false)+native`, `decide +revert+native`, `decide (native := Bool.true)`, `decide (native := ((true)))`, `decide (native := (false || (true)))`, `decide (native := !false)`, `decide (config := (({ native := true })))`, and bound `DecideConfig` records).
+- **Adversarial trust-escape fixtures:** **`40+` rejected** (covering `sorry`, `native_decide`, `Char`/raw-string/interpolated-string escape probes, guillemet `+«native»` / `(«native» := true)` / `(«config» := ...)`, anonymous constructor `⟨...⟩`, `.mk` / `DecideConfig.mk`, indirect variable and `{ c0 with ... }` record updates, `{ native }` punning, `:+` / `,+` custom infix operators, unbalanced braces, nested-paren `decide` forms, and non-standard `#print axioms` outputs).
 
 ---
 
 ## 4. Pillar 4 — Honest Scope & Prior Literature Attribution (`N0`)
 
-- **Integer & JSON Bounds:** Exact integer cap `MAX_INT_BITS = 3321` (pre-parse ASCII ceiling `MAX_INT_DIGITS = 1000`), `MAX_JSON_DEPTH = 32`, `MAX_JSON_BYTES = 1,048,576`, strict canonical JSON byte checking, constant-time `hmac.compare_digest` verification, atomic `dir_fd` (`O_DIRECTORY | O_NOFOLLOW`) traversal, logical `$PWD` symlink verification, streaming `65,536`-B capped file reads, and durable `0o600` atomic writes (`st_nlink <= 1` and pre-replace re-verification).
+- **Integer, JSON & Filesystem Bounds:** Exact integer cap `MAX_INT_BITS = 3321` (pre-parse ASCII ceiling `MAX_INT_DIGITS = 1000`), `MAX_JSON_DEPTH = 32`, `MAX_JSON_BYTES = 1,048,576`, strict canonical JSON byte checking, constant-time `hmac.compare_digest` verification, strict `exact-bool` `full_replay` validation, atomic `dir_fd` (`O_DIRECTORY | O_NOFOLLOW`) traversal, `(st_dev, st_ino)` logical `$PWD` parity, verified root-owned macOS system-root prefix normalization, streaming `65,536`-B capped regular-file reads enforcing `st_nlink <= 1`, durable `0o600` atomic writes enforcing `st_nlink <= 1` and pre-replace re-verification, and fail-closed `ModularCertError` wrapping for all CLI argument, I/O, and subprocess errors.
 - **Non-Claims:** `measured_live_pequalnp_desk_submission = false` and `measured_live_deepmind_233gb_comparator = false`. This artifact does **not** prove or disprove the Hodge Conjecture or $\mathrm{P} \neq \mathrm{NP}$; it certifies a self-contained, auditable certificate compression and kernel-checked soundness pipeline.
 - **Prior Literature Attributed (`N0`):**
   1. Diamond, Voisin: `hodge-computer/sextics` symmetric sextic involution reduction.
@@ -97,16 +97,18 @@ Before invoking the live `lean` kernel, `scan_lean4_anti_bypass` strips comments
 
 All checks below ran after the final edit with `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1`:
 
-- **5-Mode Isolated Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B`):**
-  - `--standalone --json` matches on-disk `modular_cert_compressor_certificate.json` (`7e87af3d...`) across all `5/5` modes.
-  - Zero-arg self-check, `--check --json` (`valid=true`), and `test_modular_cert_compressor_r5.py` (`7/7 OK`, including live `Lean 4.36.0`, exhaustive leaf zero-denominator sweep, `16T`/`80T` `0o600` concurrency burst, `>= 500` hardlink flips, `>= 550` `renameat2(RENAME_EXCHANGE)` swaps, and scratch `os.mkfifo` refusal with zero `/dev/null` writes) pass across all `5/5` modes.
-- **5-Surface Adversarial Certificate Fuzzer:** **`25/25` CLI + `19/19` `FR1` + `19/19` `FR0` + `19/19` `RT_FR0` + `19/19` `SEC_DIRECT` = `101/101` (`100.0%`, `bypasses=0`, `crashes=0`, `PASS`)**.
-- **Exhaustive Mutation Testing (`--max-mutants 0`):**
-  - `modular_cert_compressor_oracle.py`: **`64/64` (`100.0%`, `survived=0`, `truncated=False`, `PASS`)**.
-  - `modular_cert_compressor_audit.py`: **`106/106` (`100.0%`, `survived=0`, `truncated=False`, `PASS`)**.
-- **Exhaustive Whole-File AST `BoolOp` Sweep (`OP_SWAP` + `SUBCOND_DEL`):**
-  - `modular_cert_compressor_oracle.py`: **`120/120` (`100.0%`, `survived=0`)**.
-  - `modular_cert_compressor_audit.py`: **`84/84` (`100.0%`, `survived=0`)**.
+- **R4 3-Mode Isolated Parity (`-I -B`, `-I -O -B`, `-I -B -W error`) + `PYTHONHASHSEED=42 -B` + `umask 077`:**
+  - `--standalone --json` matches on-disk `modular_cert_compressor_certificate.json` (`7e87af3d...`) across all modes.
+  - Zero-arg self-check (`7febd825...`), `--check --json` (`4c04c6f1...`, `valid=true`), and `test_modular_cert_compressor_r5.py` (`7/7 OK`, including live `Lean 4.36.0`, exhaustive leaf zero-denominator sweep, `16T`/`80T` `0o600` concurrency burst, `>= 500` hardlink flips, `>= 550` `renameat2(RENAME_EXCHANGE)` swaps, and scratch `os.mkfifo` non-regular refusal with zero null-device writes) pass across every mode.
+- **5-Surface Adversarial Certificate Fuzzer (`CLI`, `FR1`, `FR0`, `RT_FR0`, `SEC_DIRECT`):** **`25/25` CLI + `19/19` `FR1` + `19/19` `FR0` + `19/19` `RT_FR0` + `19/19` `SEC_DIRECT` = `101/101` (`100.0%`, `bypasses=0`, `crashes=0`, `PASS`)**.
+- **Exhaustive Mutation Testing (`--workers 4 --max-mutants 0`):**
+  - `modular_cert_compressor_oracle.py`: **`81/81` (`100.0%`, `survived=0`, `truncated=False`, `PASS`)**.
+  - `modular_cert_compressor_audit.py`: **`118/118` (`100.0%`, `survived=0`, `truncated=False`, `PASS`)**.
+  - **Combined:** **`199/199` (`100.0%`, `0` survivors)**.
+- **Exhaustive Whole-File DFS AST `BoolOp` Sweep (`OP_SWAP` + `SUBCOND_DEL`):**
+  - `modular_cert_compressor_oracle.py`: **`45/45` `OP_SWAP` + `99/99` `SUBCOND_DEL` = `144/144` (`100.0%`, `survived=0`)**.
+  - `modular_cert_compressor_audit.py`: **`20/20` `OP_SWAP` + `73/73` `SUBCOND_DEL` = `93/93` (`100.0%`, `survived=0`)**.
+  - **Combined:** **`237/237` (`100.0%`, `0` survivors)**.
 - **Static Hygiene & Lean Audit:** `audit-check --lean-audit --strict-ancestors --safety-scan --scripts modular_cert_compressor_audit.py test_modular_cert_compressor_r5.py` **`PASS`** (`0` findings, `0` bare `assert`s, `0` AST floats, `0` `.isdigit()`, `0` CRLF, `0` host-path leaks, `PYC=0`).
 
 ### Frozen 5-File Artifact Manifest (Sibling to This Report)
@@ -114,7 +116,7 @@ All checks below ran after the final edit with `OPENBLAS_NUM_THREADS=1 OMP_NUM_T
 | File | Lines | Bytes | Mode | SHA-256 |
 | :--- | ---: | ---: | :---: | :--- |
 | `ModularCertSoundness.lean` | `167` | `8,043` | `0o644` | `b5990eaf048919d3e77c037f3cf68067cbf2fd931c93422692256f6448546148` |
-| `modular_cert_compressor_oracle.py` | `1,086` | `43,160` | `0o644` | `4a51c0906411b0341050df0a5da9cb26c44e8b06e6d20974fef70271b3f37234` |
-| `modular_cert_compressor_audit.py` | `691` | `33,181` | `0o644` | `02e53a8291fb0d2d47fb5c25bc48d84fdbd7ce3eb3bd5786d62d84adc8cce2f4` |
-| `test_modular_cert_compressor_r5.py` | `1,095` | `58,889` | `0o644` | `29c6e7b76bf10bbde7326c5d5dd886c86188ee46f139601674fc4fa3455b5957` |
+| `modular_cert_compressor_oracle.py` | `1,149` | `46,022` | `0o644` | `d619f7f7002f0049ed1bd2a8d25551f83bfb4fd3a43966a153369af7fa32489b` |
+| `modular_cert_compressor_audit.py` | `768` | `36,930` | `0o644` | `197e4033855f07034e3ef087d9fcee714b45a5813bf20652dbbc7c0e7728b30e` |
+| `test_modular_cert_compressor_r5.py` | `1,289` | `72,763` | `0o644` | `4c40c4237421bb0f427a18e9b551ab0ab52a2a89bc86264861c2935ce146e59e` |
 | `modular_cert_compressor_certificate.json` | `1` | `3,558` | `0o600` | `7e87af3d3e40228c6609ccb2e7e7f70573fa5961609e4ef59c3c684661b66d59` |
