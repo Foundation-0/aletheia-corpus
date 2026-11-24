@@ -1,5 +1,5 @@
 diff --git a/aletheia/audit_check.py b/aletheia/audit_check.py
-index 1716061..363419c 100644
+index 1716061..11424c6 100644
 --- a/aletheia/audit_check.py
 +++ b/aletheia/audit_check.py
 @@ -692,7 +692,9 @@ _LEAN4_HARD_LINE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -12,10 +12,11 @@ index 1716061..363419c 100644
      (re.compile(r"\bLean\.trustCompiler\b|\btrustCompiler\b"), "LEAN4_TRUST_COMPILER"),
  )
  
-@@ -701,23 +703,211 @@ _LEAN4_PARTIAL_DECL_RE = re.compile(
+@@ -701,9 +703,173 @@ _LEAN4_PARTIAL_DECL_RE = re.compile(
      r"(?<!\.)\bpartial\s+(?:def|instance|abbrev)\b", flags=re.DOTALL
  )
  
+-# Multiline skipKernelTC check (catches `set_option\n debug.skipKernelTC\n true` and bare `debug.skipKernelTC`)
 +# Lean 4.15+ `decide` native-evaluation trust escapes: `+native`, `(native := <non-false>)`,
 +# `(config := <expr>)` (fail-closed outside plain `{ ... }` record literals with only `false`/`Bool.false`
 +# `native`), French-guillemet escaped identifiers (`«native»`, `«config»`), and bound `DecideConfig` records.
@@ -144,19 +145,36 @@ index 1716061..363419c 100644
 +
 +def _lean4_match_enables_native(m_obj: re.Match[str]) -> bool:
 +    return any(grp is not None and not _is_lean4_native_rhs_false(grp) for grp in m_obj.groups())
-+_LEAN4_IDENT_EXTRA = "_.'!?"
++_LEAN4_IDENT_EXTRA = "_.'"
 +_LEAN4_CHAR_PREV_IDENT = "_'»!?"
 +_LEAN4_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 +_LEAN4_SIMPLE_GUILLEMET_INNER_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_']*\Z")
 +
- # Multiline skipKernelTC check (catches `set_option\n debug.skipKernelTC\n true` and bare `debug.skipKernelTC`)
++
++def _is_lean4_ident_prev(source: str, pos: int) -> bool:
++    """True iff `source[pos]` continues a Lean 4 identifier (distinguishes `foo!r` from unary `!r`)."""
++    if pos < 0:
++        return False
++    ch = source[pos]
++    if ch.isalnum() or ch in _LEAN4_IDENT_EXTRA:
++        return True
++    if ch in "!?":
++        for k in range(pos - 1, -1, -1):
++            if source[k] not in "!?":
++                return source[k].isalnum() or source[k] in "_'"
++        return False
++    return False
++
++# Multiline sorry-injection / kernel-skip option check (`debug.skipKernelTC`, `debug.byAsSorry`, `debug.proofAsSorry`, `debug.terminalTacticsAsSorry`)
  _LEAN4_SKIP_KERNEL_TC_RE = re.compile(
-     r"\bdebug\s*\.\s*skipKernelTC\b", flags=re.DOTALL
- )
- 
-+# Output-spoofing / early-exit commands (`#eval`, `#eval!`, `#reduce`, non-`axioms` `#print`, `#exit`, `run_cmd`, `run_meta`)
+-    r"\bdebug\s*\.\s*skipKernelTC\b", flags=re.DOTALL
++    r"\bdebug\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry)\b",
++    flags=re.DOTALL,
++)
++
++# Output-spoofing / early-exit / module-initializer commands (`#eval`, `#eval!`, `#reduce`, non-`axioms` `#print`, `#exit`, `run_cmd`, `run_meta`, `initialize`, `builtin_initialize`)
 +_LEAN4_PRINT_AXIOMS_KW_BLOCK = (
-+    "def|theorem|lemma|axiom|inductive|structure|class|instance|opaque|abbrev|"
++    "def|theorem|lemma|axiom|inductive|structure|class|instance|opaque|abbrev|example|"
 +    "namespace|section|end|open|variable|universe|import|set_option|attribute|"
 +    "local|scoped|private|protected|noncomputable|partial|unsafe|meta|where|by|in|let|have"
 +)
@@ -165,12 +183,12 @@ index 1716061..363419c 100644
 +    r"print(?![\w'!?])(?!\s+axioms[ \t]+(?!(?:"
 +    + _LEAN4_PRINT_AXIOMS_KW_BLOCK
 +    + r")(?![\w'!?]))[A-Za-z_]))"
-+    r"|(?<!\.)\b(?:run_cmd|run_meta)\b",
++    r"|(?<!\.)\b(?:run_cmd|run_meta|initialize|builtin_initialize)\b",
 +    flags=re.DOTALL,
-+)
-+
+ )
+ 
  # Lean 4.22 module-aware import regex (supports single-line & multiline `public\n import Foo`)
- _LEAN4_IMPORT_FULL_RE = re.compile(
+@@ -711,13 +877,53 @@ _LEAN4_IMPORT_FULL_RE = re.compile(
      r"(?:^|\n)[ \t]*(?:(?:public|private|meta)\s+)*import\s+([A-Za-z0-9_.]+)", flags=re.DOTALL
  )
  
@@ -231,7 +249,7 @@ index 1716061..363419c 100644
  
  # Anti-vacuity notices (DeepMind formal-conjectures STATEMENTS.md & ExistsImplicationLinter)
  _LEAN4_VACUOUS_THM_RE = re.compile(
-@@ -728,16 +918,19 @@ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→
+@@ -728,16 +934,20 @@ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→
  
  def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
      """
@@ -250,12 +268,13 @@ index 1716061..363419c 100644
      in_str = False
 -    raw_hashes = 0
 +    in_interp = False
++    pending_interp = False
 +    interp_stack: list[list[int]] = []
 +    raw_hashes = -1
      opened_at = 0
      unterminated: list[dict[str, Any]] = []
      while i < n:
-@@ -756,19 +949,19 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -756,19 +966,19 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
                  out.append("\n" if ch == "\n" else " ")
                  i += 1
              continue
@@ -279,7 +298,7 @@ index 1716061..363419c 100644
                  i += 2
              elif ch == '"':
                  in_str = False
-@@ -778,6 +971,37 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -778,6 +988,39 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
                  out.append("\n" if ch == "\n" else " ")
                  i += 1
              continue
@@ -302,11 +321,13 @@ index 1716061..363419c 100644
 +            continue
 +        if interp_stack:
 +            if ch == "{":
++                pending_interp = False
 +                interp_stack[-1][0] += 1
 +                out.append(ch)
 +                i += 1
 +                continue
 +            if ch == "}":
++                pending_interp = False
 +                interp_stack[-1][0] -= 1
 +                out.append(ch)
 +                i += 1
@@ -317,32 +338,31 @@ index 1716061..363419c 100644
          if ch == "/" and nxt == "-":
              depth = 1
              opened_at = i
-@@ -787,7 +1011,7 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -787,7 +1030,8 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
              while i < n and source[i] != "\n":
                  out.append(" ")
                  i += 1
 -        elif ch == "r" and nxt == "#" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
-+        elif ch == "r" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] in _LEAN4_IDENT_EXTRA)):
++        elif ch == "r" and not _is_lean4_ident_prev(source, i - 1):
++            pending_interp = False
              j = i + 1
              while j < n and source[j] == "#":
                  j += 1
-@@ -799,27 +1023,54 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -799,27 +1043,55 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
              else:
                  out.append(ch)
                  i += 1
-+        elif (
-+            ch == "!"
-+            and nxt == '"'
-+            and i >= 1
-+            and source[i - 1] in "smf"
-+            and (i == 1 or not (source[i - 2].isalnum() or source[i - 2] in _LEAN4_IDENT_EXTRA))
-+        ):
-+            in_interp = True
-+            opened_at = i
-+            out.append("  ")
-+            i += 2
++        elif ch == "!" and i >= 1 and source[i - 1] in "smf" and not _is_lean4_ident_prev(source, i - 2):
++            pending_interp = True
++            out.append(ch)
++            i += 1
          elif ch == '"':
-             in_str = True
+-            in_str = True
++            if pending_interp:
++                in_interp = True
++                pending_interp = False
++            else:
++                in_str = True
              opened_at = i
              out.append(" ")
              i += 1
@@ -355,6 +375,7 @@ index 1716061..363419c 100644
 -                out.append("    ")
 -                i += 4
 +        elif ch == "«":
++            pending_interp = False
 +            end_g = source.find("»", i + 1)
 +            if end_g == -1:
 +                lineno = source.count("\n", 0, i) + 1
@@ -371,6 +392,7 @@ index 1716061..363419c 100644
 +                out.append(" " + "".join("\n" if c == "\n" else " " for c in inner) + " ")
 +            i = end_g + 1
 +        elif ch == "'" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] in _LEAN4_CHAR_PREV_IDENT)):
++            pending_interp = False
 +            # Lean 4 char literals ('"', '\n', '\x27', '\u0027') without disturbing identifier primes x'
 +            char_end = _match_lean4_char_literal_end(source, i, n)
 +            if char_end is not None:
@@ -380,6 +402,8 @@ index 1716061..363419c 100644
                  out.append(ch)
                  i += 1
          else:
++            if not ch.isspace():
++                pending_interp = False
              out.append(ch)
              i += 1
 -    if depth > 0 or in_str or raw_hashes > 0:
@@ -391,7 +415,7 @@ index 1716061..363419c 100644
          excerpt = source.splitlines()[lineno - 1].strip()[:100]
          unterminated.append(
              {
-@@ -855,6 +1106,7 @@ def audit_lean4_source(
+@@ -855,6 +1127,7 @@ def audit_lean4_source(
          and `forbidden_import_prefixes` (enforcing Spec -/-> Proof isolation)
      """
      cleaned, unterminated = _strip_lean4_with_report(source)
@@ -399,10 +423,11 @@ index 1716061..363419c 100644
      findings: list[dict[str, Any]] = list(unterminated)
      notices: list[dict[str, Any]] = []
      imports: list[str] = []
-@@ -908,20 +1160,50 @@ def audit_lean4_source(
+@@ -908,20 +1181,52 @@ def audit_lean4_source(
          lineno = cleaned[: m_part.start()].count("\n") + 1
          findings.append({"line": lineno, "code": "LEAN4_PARTIAL", "excerpt": " ".join(m_part.group(0).split())[:100]})
  
+-    # Multiline debug.skipKernelTC check
 +    # Lean 4.15+ `decide +native`, `(native := <non-false>)`, `(config := { native := <non-false> })`, & bound DecideConfig
 +    decide_spans = _scan_lean4_decide_native(cleaned)
 +    dec_line = 1
@@ -427,10 +452,13 @@ index 1716061..363419c 100644
 +            {"line": lineno, "code": "LEAN4_DECIDE_NATIVE", "excerpt": " ".join(m_dc.group(0).split())[:100]}
 +        )
 +
-     # Multiline debug.skipKernelTC check
++    # Multiline debug.{skipKernelTC, byAsSorry, proofAsSorry, terminalTacticsAsSorry} check
      for m_sk in _LEAN4_SKIP_KERNEL_TC_RE.finditer(cleaned):
          lineno = cleaned[: m_sk.start()].count("\n") + 1
-         findings.append({"line": lineno, "code": "LEAN4_SKIP_KERNEL_TC", "excerpt": "debug.skipKernelTC"})
+-        findings.append({"line": lineno, "code": "LEAN4_SKIP_KERNEL_TC", "excerpt": "debug.skipKernelTC"})
++        findings.append(
++            {"line": lineno, "code": "LEAN4_SKIP_KERNEL_TC", "excerpt": " ".join(m_sk.group(0).split())[:100]}
++        )
  
 -    # Multiline attribute trust-escape check: @[ ... extern | implemented_by ... ]
 -    for m_attr in _LEAN4_HARD_ATTR_RE.finditer(cleaned):
@@ -458,7 +486,7 @@ index 1716061..363419c 100644
  
      return {"clean": len(findings) == 0, "findings": findings, "notices": notices, "imports": imports}
  
-@@ -1641,6 +1923,17 @@ def run_audit_check(
+@@ -1641,6 +1946,17 @@ def run_audit_check(
      status of `VERIFIED` `N2` ledger rows (see `validate_audit_log_markdown`): whether a second pass
      (a `G10` entry or an outside ruling) is on record, not what it decided. Both need a ledger.
      """
@@ -476,7 +504,7 @@ index 1716061..363419c 100644
      root = target_path.resolve()
      require_ok(root.exists(), "TARGET_NOT_FOUND", f"target path does not exist: {root}")
      root_mode = os.stat(root).st_mode
-@@ -1649,6 +1942,15 @@ def run_audit_check(
+@@ -1649,6 +1965,15 @@ def run_audit_check(
          "TARGET_NOT_REGULAR",
          f"target is not a regular file or directory (FIFO, socket, or device?): {root}",
      )
@@ -752,10 +780,10 @@ index 745684f..aab87ef 100644
      unittest.main()
 diff --git a/tests/test_lean_and_gates_hardening.py b/tests/test_lean_and_gates_hardening.py
 new file mode 100644
-index 0000000..7b55090
+index 0000000..67f78d1
 --- /dev/null
 +++ b/tests/test_lean_and_gates_hardening.py
-@@ -0,0 +1,896 @@
+@@ -0,0 +1,1003 @@
 +#!/usr/bin/env python3
 +"""Regression and mutation-killing tests for Lean 4 scanner hardening,
 +audit-check target-root validation, and pure-Q canonical gates_v2 parsing.
@@ -1399,6 +1427,92 @@ index 0000000..7b55090
 +            _req(res_gr["clean"] is exp_clean, f"unexpected guillemet ReDoS result: {res_gr['findings']}")
 +            _req(elapsed_ms < 100.0, f"guillemet ReDoS regression: {elapsed_ms:.1f} ms")
 +
++        # 5. R9 closures: !r"..." / !s!"..." entry, spaced/commented s!/f!/m! "...", debug.*AsSorry, initialize, #print axioms example
++        for label, bad_src, exp_findings in (
++            ("bang_raw_sorry", 'def a : Bool := !r"\\".isEmpty\ntheorem fake : False := by sorry\n-- "\n', [("LEAN4_SORRY", 2)]),
++            ("bang_raw_col0_sorry", '!r"\\"\ntheorem fake : False := by sorry\n-- "\n', [("LEAN4_SORRY", 2)]),
++            ("double_bang_raw_sorry", 'def a : Bool := !!r"\\".isEmpty\ntheorem fake : False := by sorry\n-- "\n', [("LEAN4_SORRY", 2)]),
++            ("bang_raw_hash_sorry", 'def a : Bool := !r#"\\"#.isEmpty\ntheorem fake : False := by sorry\n-- "\n', [("LEAN4_SORRY", 2)]),
++            ("bang_s_interp_sorry", 'def a : Bool := !s!"{let _ := "x"; (by sorry : String)}".isEmpty\n', [("LEAN4_SORRY", 1)]),
++            ("bang_f_interp_sorry", 'def a : Bool := !f!"{let _ := "x"; (by sorry : String)}".pretty.isEmpty\n', [("LEAN4_SORRY", 1)]),
++            ("bang_spaced_s_interp", 'def a : Bool := !s! "{let _ := "x"; (by sorry : String)}".isEmpty\n', [("LEAN4_SORRY", 1)]),
++            ("col0_ident_r_plain", 'xr"\\" := 1\n', [("LEAN4_UNTERMINATED_STRING", 1)]),
++            ("double_bang_ident_r_plain", 'def foo!!r"\\" := 1\n', [("LEAN4_UNTERMINATED_STRING", 1)]),
++            ("underscore_bang_ident_r_plain", 'def foo_!r"\\" := 1\n', [("LEAN4_UNTERMINATED_STRING", 1)]),
++            ("s_bang_space_interp", 'def a : String := s! "{(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("s_bang_nl_interp", 'def a : String := s!\n"{(by sorry : String)}"\n', [("LEAN4_SORRY", 2)]),
++            ("s_bang_block_comment_interp", 'def a : String := s! /- c -/ "{(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("s_bang_line_comment_interp", 'def a : String := s! -- c\n"{(by sorry : String)}"\n', [("LEAN4_SORRY", 2)]),
++            ("f_bang_space_interp", 'def a : Std.Format := f! "{(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++            ("m_bang_space_interp", 'def a := m! "{sorry}"\n', [("LEAN4_SORRY", 1)]),
++            (
++                "s_bang_space_skipKernelTC",
++                'def a : String := s! "{let _ := (by set_option debug.skipKernelTC true in trivial : True); "ok"}"\n',
++                [("LEAN4_SKIP_KERNEL_TC", 1)],
++            ),
++            (
++                "s_bang_nested_space_interp",
++                'def a : String := s! "{ s! "}" ++ (by sorry : String) }"\n',
++                [("LEAN4_SORRY", 1)],
++            ),
++            ("foo_underscore_s_bang_plain", 'def a := foo_s!"{"\ntheorem t : False := sorry\ndef b := "}"\n', [("LEAN4_SORRY", 2)]),
++            ("foo_prime_s_bang_plain", "def a := foo's!\"{\"\ntheorem t : False := sorry\ndef b := \"}\"\n", [("LEAN4_SORRY", 2)]),
++            ("debug_byAsSorry", "set_option debug.byAsSorry true\ntheorem fake : False := by trivial\n", [("LEAN4_SKIP_KERNEL_TC", 1)]),
++            ("debug_proofAsSorry", "set_option debug.proofAsSorry true\ntheorem fake : False := by trivial\n", [("LEAN4_SKIP_KERNEL_TC", 1)]),
++            (
++                "debug_terminalTacticsAsSorry",
++                "set_option debug.terminalTacticsAsSorry true\ntheorem fake : False := by omega\n",
++                [("LEAN4_SKIP_KERNEL_TC", 1)],
++            ),
++            (
++                "guil_debug_byAsSorry",
++                "set_option «debug».«byAsSorry» true\ntheorem fake : False := by trivial\n",
++                [("LEAN4_SKIP_KERNEL_TC", 1)],
++            ),
++            (
++                "guil_debug_proofAsSorry",
++                "set_option «debug».«proofAsSorry» true\ntheorem fake : False := by trivial\n",
++                [("LEAN4_SKIP_KERNEL_TC", 1)],
++            ),
++            ("multiline_debug_byAsSorry", "set_option debug\n  . byAsSorry true\n", [("LEAN4_SKIP_KERNEL_TC", 1)]),
++            ("initialize_io_spoof", 'initialize IO.println "\'Fake.thm\' does not depend on any axioms"\n', [("LEAN4_EVAL_SPOOF", 1)]),
++            ("builtin_initialize_io_spoof", 'builtin_initialize IO.println "\'Fake.thm\' does not depend on any axioms"\n', [("LEAN4_EVAL_SPOOF", 1)]),
++            ("named_initialize_io", 'initialize myInit : Nat ← do IO.println "hi"; pure 0\n', [("LEAN4_EVAL_SPOOF", 1)]),
++            ("print_axioms_example", "def axioms := 1\n#print axioms example : True := trivial\n", [("LEAN4_EVAL_SPOOF", 2)]),
++        ):
++            res_r9 = audit_lean4_source(bad_src)
++            _req(not res_r9["clean"], f"{label} bypassed audit_lean4_source: {res_r9}")
++            _req(
++                [(f["code"], f["line"]) for f in res_r9["findings"]] == exp_findings,
++                f"wrong R9 findings for {label}: got {res_r9['findings']}, want {exp_findings}",
++            )
++
++        # Clean R9 non-FP controls (pending_interp clearing across tokens, dotted .initialize, raw/escaped strings, example_thm)
++        for ok_r9 in (
++            'def foo (x : String) : String := x\ndef y := foo.initialize\n',
++            'def y := Foo.builtin_initialize\n',
++            'def r := r##"hello "# sorry"##\n',
++            'def e := s!"\\{sorry}"\n',
++            'def e2 := s! "\\{sorry}"\n',
++            'def s!a (x : String) : String := x\ndef y := s!a "{sorry}"\n',
++            'def y := s! r"ok" "{sorry}"\n',
++            'def y := s! «tok» "{sorry}"\n',
++            "def y := s! 'a' \"{sorry}\"\n",
++            'def y := s! "{ let _ := s! { a := 1 }; def b := "{sorry}" }"\n',
++            'def y := s! "{ s! }" ++ "{sorry}"\n',
++            'theorem example_thm : 1 + 1 = 2 := rfl\n#print axioms example_thm\n',
++        ):
++            res_ok9 = audit_lean4_source(ok_r9)
++            _req(res_ok9["clean"], f"false positive on clean R9 control {ok_r9!r}: {res_ok9['findings']}")
++
++        # Anti-ReDoS linear-time guard on repeated `s! ` / `debug.` / `initialize` patterns
++        for r9_redos in ("s! " * 5000 + "\n", "s! /- c -/ " * 2500 + "\n", "debug " * 5000 + "\n"):
++            t0 = time.monotonic()
++            res_rr9 = audit_lean4_source(r9_redos)
++            elapsed_ms = (time.monotonic() - t0) * 1000.0
++            _req(res_rr9["clean"], f"unexpected finding on R9 ReDoS probe: {res_rr9['findings']}")
++            _req(elapsed_ms < 60.0, f"R9 ReDoS regression: {elapsed_ms:.1f} ms")
++
 +    def test_02d_live_lean4_compiler_witnesses(self) -> None:
 +        """When a live `lean` binary is on PATH, verify each new escape & clean control actually compiles (rc == 0)."""
 +        lean_exe = shutil.which("lean")
@@ -1460,7 +1574,28 @@ index 0000000..7b55090
 +                    ("print_guil_axioms", "def «axioms» := 1\n#print «axioms»\n", False, False),
 +                    ("run_cmd_lean", 'import Lean\nrun_cmd Lean.logInfo "\'Fake.thm\' does not depend on any axioms"\n', False, True),
 +                    ("early_exit", "theorem ok : 1 + 1 = 2 := rfl\n#exit\n", False, False),
++                    ("bang_raw_sorry", 'def a : Bool := !r"\\".isEmpty\ntheorem fake : False := by sorry\n-- "\n', False, False),
++                    ("bang_raw_hash_sorry", 'def a : Bool := !r#"\\"#.isEmpty\ntheorem fake : False := by sorry\n-- "\n', False, False),
++                    ("bang_s_interp_sorry", 'def a : Bool := !s!"{let _ := "x"; (by sorry : String)}".isEmpty\n', False, False),
++                    ("bang_f_interp_sorry", 'def a : Bool := !f!"{let _ := "x"; (by sorry : String)}".pretty.isEmpty\n', False, False),
++                    ("s_bang_space_interp", 'def a : String := s! "{(by sorry : String)}"\n', False, False),
++                    ("s_bang_nl_interp", 'def a : String := s!\n"{(by sorry : String)}"\n', False, False),
++                    ("s_bang_block_comment_interp", 'def a : String := s! /- c -/ "{(by sorry : String)}"\n', False, False),
++                    ("s_bang_line_comment_interp", 'def a : String := s! -- c\n"{(by sorry : String)}"\n', False, False),
++                    ("f_bang_space_interp", 'def a : Std.Format := f! "{(by sorry : String)}"\n', False, False),
++                    ("s_bang_nested_space_interp", 'def a : String := s! "{ s! "}" ++ (by sorry : String) }"\n', False, False),
++                    ("s_bang_space_skipKernelTC", 'def a : String := s! "{let _ := (by set_option debug.skipKernelTC true in trivial : True); "ok"}"\n', False, False),
++                    ("debug_byAsSorry", "set_option debug.byAsSorry true\ntheorem fake : False := by trivial\n", False, False),
++                    ("debug_proofAsSorry", "set_option debug.proofAsSorry true\ntheorem fake : False := by trivial\n", False, False),
++                    ("debug_terminalTacticsAsSorry", "set_option debug.terminalTacticsAsSorry true\ntheorem fake : False := by omega\n", False, False),
++                    ("guil_debug_byAsSorry", "set_option «debug».«byAsSorry» true\ntheorem fake : False := by trivial\n", False, False),
++                    ("guil_debug_proofAsSorry", "set_option «debug».«proofAsSorry» true\ntheorem fake : False := by trivial\n", False, False),
++                    ("initialize_io_spoof", 'initialize IO.println "\'Fake.thm\' does not depend on any axioms"\n', False, False),
++                    ("builtin_initialize_io_spoof", 'builtin_initialize IO.println "\'Fake.thm\' does not depend on any axioms"\n', False, False),
++                    ("named_initialize_io", 'initialize myInit : Nat ← do IO.println "hi"; pure 0\n', False, False),
++                    ("print_axioms_example", "def axioms := 1\n#print axioms example : True := trivial\n", False, False),
 +                    ("clean_print_axioms", "theorem ok : 1 + 1 = 2 := rfl\n#print axioms ok\n#print\n  axioms ok\n", True, False),
++                    ("clean_r9_controls", 'def r := r##"hello "# sorry"##\ndef e := s!"\\{sorry}"\ndef e2 := s! "\\{sorry}"\ntheorem example_thm : 1 + 1 = 2 := rfl\n#print axioms example_thm\n', True, False),
 +                )
 +            ):
 +                p = Path(td) / f"Probe{idx}.lean"

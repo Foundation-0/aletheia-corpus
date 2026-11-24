@@ -1406,6 +1406,7 @@ class CorpusBuilder:
             "sync-s20-s71-lean208": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S68 + S70..S71 208 Live Lean 4.36.0 Certs & 64B Proximity Unlock + Portals 1-74 + Living Docs)",
             "sync-s20-s71-ceer4": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S71 Complete incl. S69 CEER-4 Sorted-BlockH4/Coupled-Routing + 208 Live Lean 4.36.0 Certs + Portals 1-74 + Living Docs)",
             "sync-s20-s72b-lean229": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S71 + S72b Two-Level Saddle-Point Lean4 + 229 Live Lean 4.36.0 Certs + Portals 1-75 + Living Docs)",
+            "sync-s20-s72b-pr34r9": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S71 + S72b + aletheia#34 R9 Lean4 Security Closures + REVIEW-IL-105-109 + Portals 1-75 + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }

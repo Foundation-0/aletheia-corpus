@@ -3290,6 +3290,20 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Target:** Frozen `Track S72b` (`10` files, `21/21` pure-`Init` `Lean 4.36.0` theorems across `BallBudgetCannibalization`, `TwoLevelSaddlePoint`, `CrossLayerInterferenceAndFloatObstruction`, `0o600` cert `223a32a4...`, `payload_sha256 = 58a7345d...`)
 - **Verdict:** **`VERIFIED`** (**FIRST-TRY `0` DEFECTS!** `8/8` `lake build` `0` warnings; `21/21` genuine universal proofs [`5` `[]`, `14` `[propext, Quot.sound]`, `2` `[propext, Classical.choice, Quot.sound]`]; `28/28` live `Lean 4.36.0` R8+ & multi-flag `decide` exploit probes `0` bypasses / `0` FP; `34/34` raw `S69` anchor values & `0` `Decimal` table mismatches; `chmod 644` CI sim `14/14 OK ×3`; `82/82` 4-surface ZBF; `161/161` `aletheia-fast-mutate` `timeout=0`; `239/239` `BoolOp`; dual `audit-check --lean-audit PASS`; `1` non-blocking `[INFO]` note `S72B-NOTE-01`) — **SHIPPED LIVE (`https://github.com/Moissanite-Labs/siliquant/pull/94`, `9a13c6bd`, `10/10 cmp -s`, `3/3` `siliquant` checks, `15/15 merge-tree RC=0`, `Refs #77, #85, #87, #90, #91, #92, #93`) — `229/229` LIVE `Lean 4.36.0` THEOREMS ON GITHUB!**
 
+---
+
+### `REVIEW-IL-105-109` — Clean-Room Collaborator PR Verification of `Foundation-0/incentre-lattices#105` & `#109` (`#2200`/`#2202`) (`2026-11-24T20:59Z`)
+- **Auditor:** `bio-geometry` (`#2202`, strictly read-only clean-room snap deleted `SNAP_GONE=True`; full report in `verification/reports/REVIEW-IL-105-109.md`)
+- **Targets:** `Foundation-0/incentre-lattices#105` (`31f3c565`, `results/rigidity-exact-replay/`) & `#109` (`97f5252c`, `results/rigidity-universal/`) by `orda-aska`
+- **Verdict:** **`APPROVE` × 2 POSTED LIVE** (`0` blocking defects! `#105`: `22/22 OK` under `-W error`, independent pure-$\mathbb{Q}/\mathbb{Q}(i)$ `n=2..5` match, `5/5` SHA OK, `merge-tree RC=0`; `#109`: `universal_rigidity_check.py` 3-mode bit-identical `909d3055...`, `15/15 OK ×3`, independent pure-$\mathbb{Q}$ replay of `PROOF.md` Props 1–6 + §6 exact, `4/4` SHA OK, `merge-tree RC=0`)
+
+---
+
+### `AUDIT-AL-LEANGATES-R9` — Clean-Room Live `Lean 4.36.0` Sign-Off of `Foundation-0/aletheia#34` R9 (`publish/aletheia-fix-lean-gates-v2/ @ e06992dd`, `#2205`/`#2207`/`#2208`) (`2026-11-24T21:33Z`)
+- **Auditor:** `verifier` (`#2209`, zero shared code + `62`-probe live `Lean 4.36.0` battery; full report in `verification/reports/AUDIT-AL-LEANGATES-R9.md`; snaps deleted `V_SNAPS=0`, repo untouched `DIRTY=0, REPO_PYC=0`)
+- **Target:** Strict FF `e06992dde49d3b36ef73ac62ad76340532bf51ad` onto `6ece7a9a` (`+151/-21`, `Foundation-0/aletheia#34`, closing `4` newly red-teamed live `Lean 4.36.0` escape classes `PR34-R8P-01..04`: unary `!r`/`!s!`, spaced `s! "..."` / `f!` / `m!`, `debug.{byAsSorry,proofAsSorry,terminalTacticsAsSorry}`, & `initialize`/`builtin_initialize` + `#print axioms example`)
+- **Verdict:** **`VERIFIED`** (`0` defects! `62/62` live `Lean 4.36.0` probes `0` bypasses/`0` FP; `62/62` expedition `.lean` corpus `0` FP; anti-ReDoS `< 30 ms`; `178/178 OK ×4`; `14/14` PR34 mutate `timeout=0`; `31/31` R9 diff AST `BoolOp`+`Compare`+`If`; triple `audit-check PASS`; `23/23 merge-tree RC=0`) — **PUSHED STRICT-FF LIVE TO `Foundation-0/aletheia#34` (`11` TOTAL LIVE `Lean 4.36.0` ESCAPE CLASSES PERMANENTLY CLOSED)!**
+
 
 
 
