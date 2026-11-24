@@ -46,7 +46,7 @@ All values below are deterministically proved from first principles in `rtx3080_
 | `[16,11,4]` Extended Hamming Code | `2,048` codewords, $d_{\min} = 4$, all-even weight (`A_0=1, A_4=140, A_6=448, A_8=870, A_10=448, A_12=140, A_16=1`), kissing number `140*16 + 16*2 = 2,272` | Proves `16/16` single-flip syndrome bijection (`0xFFFF/0xAAAA/0xCCCC/0xF0F0/0xFF00`) and guarantees every $A_{16}$ point has **even** squared norm |
 | `[8,4,4]` Extended Hamming Code ($A_8 \cong E_8$) | `16` codewords, $d_{\min} = 4$, kissing number `14*16 + 8*2 = 240`, `8/8` single-flip bijection | Exact baseline parity for `E8_WHT8` |
 | `INT8` Dynamic Range (`|x| <= 39`) | `Block-H2` unscaled peak `78 <= 127` (**SAFE**); `WHT_4 = 156`, `WHT_8 = 312`, `WHT_16 = 624` (**ALL OVERFLOW `INT8`**) | Explains why `Block-H2` runs natively on `sm_86` INT8 `__dp4a` without runtime rescaling |
-| `f64` $L_\infty$ Hypercube Boundary (`128` wts × `f16`) | `W_max = 64`: `9,002,798,718,124,032 <= 2^53` (**SAFE**); `W_max = 65`: `9,143,467,448,094,720 > 2^53` (**EXCEEDS**) | Exact `Track S47` Pillar 3 hypercube cutoff |
+| `f64` $L_\infty$ Hypercube Boundary (`128` wts × `f16`) | `W_max = 64`: `9,002,801,208,229,888 <= 2^53` (**SAFE**); `W_max = 65`: `9,143,469,977,108,480 > 2^53` (**EXCEEDS**) | Exact `Track S47` Pillar 3 hypercube cutoff |
 | `18B` `hampack` (`bound = 1207`, `n = 32`) | `count = 85249697968064323459110312223931592722113` (`136` bits `<= 2^136`); `max |v| = 34`, `max ||v||_1 <= 196`, `f64` margin **`41.82×`**; table `30,615,552 B` = **`7.30×` L2** | Matches `shape/hampack.py` (`49283ff`) bit-for-bit; proves DP table exceeds `4 MiB` L2 by `7.3×` |
 | `72B` `hammingindex` (`bound = 5213`, `group = 128`) | `count` `560` bits (`0.9767 * 2^560`); `max |v| = 72` (`> 64`, `<= 127` INT8); even ball `<= 5212` -> `max ||v||_1 <= 816`, **`f64` margin `10.04×`**; compressed table `22,691,328 + 1,689,336 = 24,380,664 B` = **`5.81×` L2** | Proves exact `2×` parity compression (`s>>4 == t&1`) + `2×` even-norm compression and proves `72B` ball remains `f64`-exact despite `max |v| = 72 > 64` |
 | `4.5000 bpw` Exact Packing | `18 B / 32 = 72 B / 128 = 9/2 bpw`; `4096×4096 = 9,437,184 B`; `4096×14336 = 33,030,144 B` | Exact byte parity across direct SoA, `18B` `hampack`, and `72B` `hammingindex` |
@@ -139,10 +139,11 @@ Executed in GPU FP64 (`1024×1024`, `N_cal = 256`, `N_eval = 256` held-out token
 
 ## Section 5 — Verification Receipts & Complete File Manifest
 
-- **4-Mode Isolation Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -B`):** `--standalone --json` bit-identical to `0o600` disk certificate across all `4/4` modes; `--check` `valid=true` across `4/4`; `--verify-receipts .` `13/13` checks `true` across `4/4`; `test_rtx3080_siliquant_a16_r5.py` `7/7 OK` across `4/4`.
+- **4-Mode Isolation Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -B`):** `--standalone --json` bit-identical to `0o600` disk certificate across all `4/4` modes; `--check` `valid=true` across `4/4`; `--verify-receipts .` `13/13` checks `true` across `4/4`; `test_rtx3080_siliquant_a16_r5.py` `6/6 OK` across `4/4`.
 - **Live Mutation Testing (`aletheia mutate --max-mutants 0 --work-root . --add-cwd`):** `100.0%` kill rate (`0` survivors, `truncated=False`) on both `rtx3080_siliquant_a16_oracle.py` and `rtx3080_siliquant_a16_audit.py`.
 - **Whole-File AST `BoolOp` Sweep (`OP_SWAP + SUBCOND_DEL`):** `100.0%` kill rate (`0` survivors) on both `oracle.py` and `audit.py`.
-- **Hygiene & Safety (`aletheia audit-check --strict-ancestors --safety-scan`):** `PASS` (`0` findings, `0` local-path leaks, `0` private tokens, `0` CRLF, `0` bare `assert`s, `0` AST floats in oracle/audit/test, `0` `secret*` vars, `0` `/dev/null` writes, `PYC=0`).
+- **4-Surface `S19c` Zone-B Fuzzer (`CLI`, `VCD_FR1`, `VCD_FR0`, `SEC_DIRECT`):** `82/82 PASS` (`25/25 CLI + 19/19 VCD_FR1 + 19/19 VCD_FR0 + 19/19 SEC_DIRECT`; `bypasses=0, crashes=0`).
+- **Hygiene & Safety (`aletheia audit-check --strict-ancestors --safety-scan`):** `PASS` (`0` findings, `0` local-path leaks, `0` private tokens, `0` CRLF, `0` bare `assert`s, `0` AST floats in oracle/audit/test, `0` `secret*` vars, scratch `os.mkfifo` non-regular probes only, `PYC=0`).
 
 ### File Manifest
 
@@ -153,6 +154,6 @@ Executed in GPU FP64 (`1024×1024`, `N_cal = 256`, `N_eval = 256` held-out token
 | `rtx3080_siliquant_a16_empirical_results.json` | `914` | `28722` | `0o644` | `62fff8638cae3158fa3394a4c8be24b8827c7251be5c6ebb1d481bc8acbb13dd` |
 | `mlos_zone_b_receipt.json` | `91` | `2627` | `0o600` | `d79ccc851ba80e33fb1b0db21c7eb8998eb1a3563d28e6304be8e1e307f68738` |
 | `rtx3080_siliquant_a16_oracle.py` | `630` | `27362` | `0o644` | `c5a9383a56d970f99f1b2352d2f30ce2aaa779910937dc6f982e07dd7d2cf4de` |
-| `rtx3080_siliquant_a16_audit.py` | `711` | `28767` | `0o644` | `e84d0b98699e228691b52ea890f1ab98fddc4d7a8b1f2646c40df4fadb95eb6a` |
+| `rtx3080_siliquant_a16_audit.py` | `469` | `19008` | `0o644` | `add8d07d6e14298343b10f538f1998a1680142e9d98d6cef8e4b680916a8f3d9` |
 | `rtx3080_siliquant_a16_certificate.json` | `1` | `4136` | `0o600` | `3a3ed2ac2a6bcb59bd215ffe0abc48f5651adffc19c80d620ceb32d7c0dac789` |
-| `test_rtx3080_siliquant_a16_r5.py` | `905` | `43929` | `0o644` | `57136d947756af6e524d56f094fac9a42ad91286493bee0f4a87a098fa137468` |
+| `test_rtx3080_siliquant_a16_r5.py` | `799` | `40767` | `0o644` | `459a6e565ee0950b6fadca0ca69a980d5e2f6f28adaad5408626224a3d8ab43f` |

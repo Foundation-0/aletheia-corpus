@@ -18,32 +18,32 @@
 - **All `15/15` compiled kernels:** **`0` bytes stack frame, `0` bytes spill stores, `0` bytes spill loads, `0` `LDL/STL` local memory ops (`zero_spill_verified: true`)**, `0` compiler warnings.
 - **Explicit Progression Beyond `Track S49` (`#1838`):** `@spectral-prover`'s `Track S49` established `0 B` spill across `24/24` `sm_86` kernels and **`611.21 Gweights/s`** (`96.51%` Triad, `38` regs) on `4096×14336` via `A16_axis_preencoded_dp4a` (`163.7×` over GPU `hampack_18B` and `1,240×` over GPU `hammingindex_72B`). `Track S52` pushes directly beyond `#1838` across six Ampere `sm_86` PTX/SASS fronts:
   1. **Direct Raw-Word 5-Bit Extended Hamming `[16,11,4]` Syndrome (`1 LOP3 + 5 POPC`):** Eliminates the 16-iteration scalar bit-extraction loop via `px = lop3.b32(lo, hi, 0x11111111u, 0x28)` (`(lo ^ hi) & 0x11111111u`) followed by 5 masked `__popc` instructions.
-  2. **Zero-Sign-Extension Bias-Shifted `dp4a.u32.s32` Unpack (`0.625 ops/weight`):** `lop3.b32(w, 0x0F0F0F0Fu, 0x08080808u, 0x6A)` maps signed 4-bit nibbles `[-8,+7]` directly to unsigned biased `u8 = n + 8 in [0,15]`, interleaved via `prmt.b32(..., 0x5140 / 0x7362)`, dotted via `IDP.4A.U8.S8`, lifting `4096×14336` past `#1838`'s `611.21 Gw/s` to **`627.74–633.87 Gw/s` (`99.1–100.1%` Triad)** and `8192×14336` to **`645.76–647.48 Gw/s` (`101.9–102.2%` Triad, `1.295 TB/s` FP16-equiv)**.
-  3. **`O(1)` Register-Delta Live `A_16` Repair:** Computes the dot product directly on loaded nibbles and injects only the exact algebraic `±x_k` correction delta into `idot` (`0` repacking, `0` local arrays -> `480.56 Gw/s`, **`1.74×`** over `Track S49`'s `275.4 Gw/s`).
-  4. **Zero-Shared-Memory Warp-Shuffle `WHT_8` / `H_16`:** Pure `__shfl_xor_sync` butterflies (`0` bytes shared memory, `SHFL=117` in fused `H_16` -> `462.67 Gw/s`, **`2.08×`** over `Track S49`'s `222.9 Gw/s`).
-  5. **Magic-Mantissa `PRMT` Dequant into `FP16` (`0x6400 | u`) & `BF16` (`0x4300 | u`) + 4 MiB L2 Residency Pinning:** Eliminates `I2F` conversions in `HFMA2` / `BF16` GEMV, measuring **`+8.39%`** speedup from `cudaStreamAttributeAccessPolicyWindow` persisting L2 pinning (`persisting_l2_max = 2.75 MiB`).
+  2. **Zero-Sign-Extension Bias-Shifted `dp4a.u32.s32` Unpack (`0.625 ops/weight`):** `lop3.b32(w, 0x0F0F0F0Fu, 0x08080808u, 0x6A)` maps signed 4-bit nibbles `[-8,+7]` directly to unsigned biased `u8 = n + 8 in [0,15]`, interleaved via `prmt.b32(..., 0x5140 / 0x7362)`, dotted via `IDP.4A.U8.S8`, lifting `4096×14336` past `#1838`'s `611.21 Gw/s` to **`627.74 Gw/s` (`99.09%` Triad)** and `8192×14336` to **`646.51 Gw/s` (`102.03%` Triad, `1.2930 TB/s` FP16-equiv)**.
+  3. **`O(1)` Register-Delta Live `A_16` Repair:** Computes the dot product directly on loaded nibbles and injects only the exact algebraic `±x_k` correction delta into `idot` (`0` repacking, `0` local arrays -> `478.46 Gw/s` on `8192×14336`, **`1.74×`** over `Track S49`'s `275.4 Gw/s`).
+  4. **Zero-Shared-Memory Warp-Shuffle `WHT_8` / `H_16`:** Pure `__shfl_xor_sync` butterflies (`0` bytes shared memory, `SHFL=117` in fused `H_16` -> `463.89 Gw/s` on `8192×14336`, **`2.08×`** over `Track S49`'s `222.9 Gw/s`).
+  5. **Magic-Mantissa `PRMT` Dequant into `FP16` (`0x6400 | u`) & `BF16` (`0x4300 | u`) + 4 MiB L2 Residency Pinning:** Eliminates `I2F` conversions in `HFMA2` / `BF16` GEMV, measuring **`+5.62%`** speedup (`410.33 -> 433.38 Gw/s` on `8192×14336`) from `cudaStreamAttributeAccessPolicyWindow` persisting L2 pinning (`persisting_l2_max = 2.75 MiB`).
   6. **Batched `B=32` Ampere `cp.async.cg.shared.global` (`LDGSTS`) + `mma.sync.aligned.m16n8k32` (`IMMA.16832.S8.S8`) INT8 Tensor Core GEMM (`ptx_cp_async_mma_a16_gemm_b32`, `48` regs, `4,352` B double-buffered smem, `0` spills, `LDGSTS=4`, `IMMA=4`):**
      - `4096×14336`, `B=32`: **`0.3044 ms`** | **`12.35 INT8 TOPS`** | `rel_l2 = 3.43e-07` (`max_abs_err = 6.62e-06`)
      - `8192×14336`, `B=32`: **`0.5044 ms`** | **`14.90 INT8 TOPS`** | `rel_l2 = 3.44e-07` (`max_abs_err = 6.79e-06`, **`11.52×`** batched token throughput vs 32 sequential `B=1` GEMVs!)
 
-### 1.2 Measured Ampere `sm_86` Roofline & 4.500-bpw Fused GEMV (`STREAM Triad = 356.59 GB/s`, `92.85%` of `384.06 GB/s` Peak)
+### 1.2 Measured Ampere `sm_86` Roofline & 4.500-bpw Fused GEMV (`STREAM Triad = 356.68 GB/s`, `92.87%` of `384.06 GB/s` Peak)
 - **Zero-Shmem Standalone Warp-Shuffle (`67.1M` weights, `0` bit-exact mismatches):**
-  - `WHT_8` (`21` regs, `0` shmem): **`171.77 Gweights/s`** | `343.53 GB/s` (`96.34%` Triad)
-  - `H_16` (`22` regs, `0` shmem): **`170.55 Gweights/s`** | `341.10 GB/s` (`95.66%` Triad)
-- **Fused 4.500-bpw Quantized GEMV (`0` verify failures, `0` syndrome errors across ALL 20 shape×arm runs):**
+  - `WHT_8` (`21` regs, `0` shmem): **`171.61 Gweights/s`** | `343.21 GB/s` (`96.22%` Triad)
+  - `H_16` (`22` regs, `0` shmem): **`170.62 Gweights/s`** | `341.24 GB/s` (`95.67%` Triad)
+- **Fused 4.500-bpw Quantized GEMV (`0` verify failures, `0` syndrome errors across ALL 20 shape×arm runs; verbatim match to `sm86_ptx_foundry_results.json`):**
 
-| Kernel Arm (`4.500 bpw`, `18 B / 32 w`) | Regs / Spills | `4096×14336` (`Gw/s` / Phys `GB/s` / **FP16-eq `TB/s`**) | `8192×14336` (`Gw/s` / Phys `GB/s` / **FP16-eq `TB/s`**) | `rel_l2_err` vs FP64 | Speedup vs `Track S49` |
+| Kernel Arm (`4.500 bpw`, `18 B / 32 w`) | Regs / Spills | `4096×14336` (`Gw/s` / Phys `GB/s` / **FP16-eq `TB/s`**) | `8192×14336` (`Gw/s` / Phys `GB/s` / **FP16-eq `TB/s`**) | `rel_l2_err` vs FP64 | Notes vs `Track S49` |
 |---|---:|---:|---:|---:|---:|
-| **`A16_preenc_dp4a_r1_l2off`** (`LDG.128` + `dp4a.u32.s32`) | `44 / 0` | `632.14` / `355.91` / **`1.2643 TB/s`** | **`647.48`** / **`364.47`** (`102.2%`) / **`1.2950 TB/s`** | `6.77e-08` | `+6.4%` vs `608.5` |
-| **`A16_preenc_dp4a_r2_l2pin`** (`2 rows/warp` + L2 pin) | `38 / 0` | **`633.87`** / **`356.88`** (`100.1%`) / **`1.2677 TB/s`** | `646.13` / `363.71` (`102.0%`) / **`1.2923 TB/s`** | `6.77e-08` | `+6.2%` |
-| **`A16_preenc_dp4a_live_verify_r2_l2pin`** (live `5-POPC`!) | `39 / 0` | `628.08` / `353.63` (`99.2%`) / **`1.2562 TB/s`** | `642.03` / `361.40` (`101.4%`) / **`1.2841 TB/s`** | `6.77e-08` | Only `0.6%` verify cost! |
-| **`Block_H2_swar_dp4a_r2_l2pin`** (SWAR + `PRMT` + `dp4a`) | `40 / 0` | `627.74` / `353.43` (`99.1%`) / **`1.2555 TB/s`** | `641.37` / `361.03` (`101.3%`) / **`1.2827 TB/s`** | `9.71e-08` | `+5.7%` vs `606.8` |
-| **`A16_live_repair_dp4a_r2_l2pin`** (`O(1)` register-delta) | `52 / 0` | `437.91` / `246.55` / `0.8758 TB/s` | **`480.56`** / `270.51` / `0.9611 TB/s` | `6.77e-08` | **`1.74×`** vs `275.4` |
-| **`A16_H16_warp_shfl_zero_shmem_r2_l2pin`** (`0` shmem!) | `64 / 0` | `446.08` / `251.48` / `0.8922 TB/s` | **`462.67`** / `260.61` / `0.9253 TB/s` | `1.35e-07` | **`2.08×`** vs `222.9` |
-| **`A16_fp16_hfma2_r2_l2off`** (magic-`PRMT` `HFMA2`) | `46 / 0` | `428.26` / `241.22` / `0.8565 TB/s` | `403.48` / `227.17` / `0.8070 TB/s` | `4.35e-06` | L2-off baseline |
-| **`A16_fp16_hfma2_r2_l2pin`** (with 4 MiB L2 pin!) | `46 / 0` | `431.21` / `242.89` / `0.8624 TB/s` | **`437.32`** / `246.22` / `0.8746 TB/s` | `4.35e-06` | **`+8.39%` L2 pin gain!** |
-| **`A16_bf16_hfma2_r2_l2pin`** (`BF16` magic-`PRMT` + FP32) | `48 / 0` | `406.65` / `229.05` / `0.8133 TB/s` | **`465.71`** / `262.20` / `0.9314 TB/s` | `6.51e-08` | Native BF16 |
-| **`A16_aos144b_dp4a_r2_l2pin`** (strict `144 B / 256 w` AoS) | `84 / 0` | `485.69` / `273.46` / `0.9714 TB/s` | **`493.67`** / `277.89` / `0.9873 TB/s` | `6.27e-08` | Single-buffer 4.5 bpw |
+| **`A16_preenc_dp4a_r1_l2off`** (`LDG.128` + `dp4a.u32.s32`) | `44 / 0` | `624.55` / `351.64` / **`1.2491 TB/s`** | **`646.51`** / **`363.92`** (`102.03%`) / **`1.2930 TB/s`** | `6.77e-08` | `+6.2%` vs `608.5` |
+| **`A16_preenc_dp4a_r2_l2pin`** (`2 rows/warp` + L2 pin) | `38 / 0` | **`627.74`** / **`353.43`** (`99.09%`) / **`1.2555 TB/s`** | `645.76` / `363.50` (`101.91%`) / **`1.2915 TB/s`** | `6.77e-08` | `+2.7%` vs `611.2` (`4096`) |
+| **`A16_preenc_dp4a_live_verify_r2_l2pin`** (live `5-POPC`!) | `39 / 0` | `623.42` / `351.00` (`98.41%`) / **`1.2468 TB/s`** | `643.29` / `362.11` (`101.52%`) / **`1.2866 TB/s`** | `6.77e-08` | Only `0.4%` verify cost! |
+| **`Block_H2_swar_dp4a_r2_l2pin`** (SWAR + `PRMT` + `dp4a`) | `40 / 0` | `622.18` / `350.30` (`98.21%`) / **`1.2444 TB/s`** | `640.12` / `360.32` (`101.02%`) / **`1.2802 TB/s`** | `9.71e-08` | `+5.5%` vs `606.8` |
+| **`A16_live_repair_dp4a_r2_l2pin`** (`O(1)` register-delta) | `52 / 0` | `351.23` / `197.75` / `0.7025 TB/s` | **`478.46`** / `269.33` / `0.9569 TB/s` | `6.77e-08` | **`1.74×`** vs `275.4` |
+| **`A16_H16_warp_shfl_zero_shmem_r2_l2pin`** (`0` shmem!) | `64 / 0` | `371.96` / `209.69` / `0.7439 TB/s` | **`463.89`** / `261.29` / `0.9278 TB/s` | `1.35e-07` | **`2.08×`** vs `222.9` |
+| **`A16_fp16_hfma2_r2_l2off`** (magic-`PRMT` `HFMA2`) | `46 / 0` | `378.55` / `213.22` / `0.7571 TB/s` | `410.33` / `231.03` / `0.8207 TB/s` | `4.35e-06` | L2-off baseline |
+| **`A16_fp16_hfma2_r2_l2pin`** (with 4 MiB L2 pin!) | `46 / 0` | `381.78` / `215.05` / `0.7636 TB/s` | **`433.38`** / `244.01` / `0.8668 TB/s` | `4.35e-06` | **`+5.62%` L2 pin gain!** |
+| **`A16_bf16_hfma2_r2_l2pin`** (`BF16` magic-`PRMT` + FP32) | `48 / 0` | `373.29` / `210.26` / `0.7466 TB/s` | **`458.45`** / `258.12` / `0.9169 TB/s` | `6.51e-08` | Native BF16 |
+| **`A16_aos144b_dp4a_r2_l2pin`** (strict `144 B / 256 w` AoS) | `84 / 0` | `475.10` / `267.49` / `0.9502 TB/s` | **`492.82`** / `277.41` / `0.9856 TB/s` | `6.27e-08` | Single-buffer 4.5 bpw |
 
 ---
 
@@ -65,7 +65,7 @@
 
 ## 3. Pillar 3 — `Aletheion` HQ Thermal, Battery-Longevity, Display Power-Gating & Hysteretic Governor
 
-**Scripts & Receipts:** `aletheion_thermal_rosen_guard.py`, `thermal_pre_battery_limit.json`, `thermal_characterization_receipt.json`, `thermal_live_post_optimization.json`, `aletheion_display.py` (installed to `$HOME/.local/bin/aletheion-display`), `aletheion_therm_display_guard.py` (installed to `$HOME/.local/bin/aletheion-therm-display-guard`), `aletheion-therm-display-guard.service` (installed & active at `$XDG_CONFIG_HOME/systemd/user/aletheion-therm-display-guard.service`), `display_dp3_power_delta_receipt.json`.
+**Scripts & Receipts:** `aletheion_thermal_rosen_guard.py`, `thermal_characterization_receipt.json`, `thermal_live_post_optimization.json`, `aletheion_display.py` (installed to `$HOME/.local/bin/aletheion-display`), `aletheion_therm_display_guard.py` (installed to `$HOME/.local/bin/aletheion-therm-display-guard`), `aletheion-therm-display-guard.service` (installed & active at `$XDG_CONFIG_HOME/systemd/user/aletheion-therm-display-guard.service`), `display_dp3_power_delta_receipt.json`.
 
 ### 3.1 24/7 Battery Longevity Protection (Live Applied Without `sudo`)
 - **Before:** `BAT0` `charge_control_end_threshold = 100%`, `capacity = 100%`, `energy_full = 80.724 Wh` vs `energy_full_design = 92.634 Wh` (`12.86%` capacity degradation at only `17` cycles from sitting at 100% on AC!).
@@ -99,7 +99,7 @@
 
 **Source:** `aletheion_fast_mutate.py` | **Benchmark Receipt:** `fast_mutate_benchmark_receipt.json`
 
-- **Architecture:** Private `0o700` `/dev/shm` (`tmpfs`) snap directory (CSPRNG name, `lstat` ownership & mode verification, unconditional `finally` cleanup), single workspace template copy + hardlink-backed per-worker slots (only the mutated target script is privately materialized), deterministic `OPENBLAS/OMP/MKL/NUMEXPR_NUM_THREADS=1`, and sorted `M001..MNNN` output.
+- **Architecture:** Private `0o700` `/dev/shm` (`tmpfs`) snap directory (CSPRNG name, `lstat` ownership & mode verification, unconditional `finally` cleanup), fail-closed symlink & non-regular refusal in `work_root`, isolated per-worker `tmpfs` copies (preserving `st_nlink == 1` on every sibling file for full Zone-B parity with serial `aletheia mutate`), deterministic `OPENBLAS/OMP/MKL/NUMEXPR_NUM_THREADS=1`, and sorted `M001..MNNN` output.
 - **Bit-Identical Parity vs. Serial Production `aletheia.mutator.run_mutation_suite` (`all_bit_identical: true` across ALL worker counts `w=1, 4, 8, 12`!):**
 
 | Target Suite | Mutants / Verdict | Serial `aletheia mutate` | `fast_mutate w=1` (`/dev/shm`) | `fast_mutate w=4` | `fast_mutate w=8` (8 Phys Cores) | `fast_mutate w=12` | Bit-Identical SHA-256 |

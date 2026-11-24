@@ -1,10 +1,18 @@
-"""Zone-B Fail-Closed Verifier & CLI for Track S49 RTX 3080 Siliquant A_16.
+"""S19c-Grade Zone-B Fail-Closed Verifier & CLI for Track S49 RTX 3080 Siliquant A_16.
 
 Supports:
   --standalone --json       Emit canonical Track S49 certificate to stdout
   --check <cert_path>       Zone-B hardened fail-closed verification of a cert file
-  --write <cert_path>       Atomic 0o600 Zone-B write with dual fsync
+  --write <cert_path>       Atomic 0o600 Zone-B write with allow_nan=False & dual fsync
   --verify-receipts <dir>   Zone-B read & pure-Q verification of live GPU JSON + mlos receipt
+
+Hardened against all 4-surface Zone-B adversarial vectors:
+  - Iterative JSON tree validation (bounded depth=64, exact types, no bool-in-int, no floats/NaN)
+  - Iterative bijective exact-type payload pin in secondary_audit_payload (0 hollow ratios)
+  - NUL and UTF-8 surrogate CLI path rejection
+  - Logical $PWD symlink-ancestor check on relative paths + O_DIRECTORY|O_NOFOLLOW walk
+  - Atomic 0o600 write with allow_nan=False, st_nlink==1 guard, bounded EEXIST retry, dual fsync
+  - Fail-closed schema error trapping in verify_receipts_directory
 
 Zero floats, zero float() calls, zero bare asserts, zero .isdigit(), zero islink.
 """
@@ -14,7 +22,6 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
-import math
 import os
 import secrets as _rand_tokens
 import stat
@@ -31,172 +38,15 @@ import rtx3080_siliquant_a16_oracle as oracle
 
 MAX_CERT_BYTES = 65536
 MAX_RECEIPT_BYTES = 524288
-MAX_JSON_DEPTH = 16
-MAX_INT_DIGITS = 2000
+MAX_JSON_DEPTH = 64
+MAX_INT_BITS = 8000
+MAX_TMP_RETRIES = 8
 HEX_LOWER_CHARS = frozenset("0123456789abcdef")
 
-TOP_LEVEL_KEYS = frozenset(
-    {
-        "schema_version",
-        "oracle_module",
-        "epistemic_taxonomy",
-        "pillar_1_exact_hamming",
-        "pillar_2_exact_wire_and_accumulator",
-        "pillar_3_sampled_rtx3080_and_anchors",
-        "verdict",
-        "certificate_sha256",
-    }
-)
-TAXONOMY_KEYS = frozenset({"exact_pillar", "gpu_empirical_pillar", "reference_baselines"})
-VERDICT_KEYS = frozenset({"exact_invariants_pass", "sampled_gates_pass", "all_passed"})
-HAMMING_KEYS = frozenset(
-    {
-        "a16_codeword_count",
-        "a16_min_distance",
-        "a16_all_even_weight",
-        "a16_weight_enumerator",
-        "a16_kissing_number",
-        "a16_single_flip_bijection",
-        "a8_codeword_count",
-        "a8_min_distance",
-        "a8_kissing_number",
-        "a8_single_flip_bijection",
-    }
-)
-WIRE_KEYS = frozenset(
-    {
-        "int8_input_peak",
-        "block_h2_unscaled_peak",
-        "block_h2_int8_safe",
-        "wht4_unscaled_peak",
-        "wht8_unscaled_peak",
-        "wht16_unscaled_peak",
-        "wht8_overflows_int8",
-        "wht16_overflows_int8",
-        "f64_exact_integer_limit",
-        "linf_w64_exact_safe",
-        "linf_w65_exceeds_f64",
-        "hampack_18b_bound",
-        "hampack_18b_max_coord",
-        "hampack_18b_max_l1",
-        "hampack_18b_f64_safe",
-        "hampack_18b_f64_margin",
-        "hampack_18b_count_bit_length",
-        "hampack_18b_count_fits_136b",
-        "hammingindex_72b_bound",
-        "hammingindex_72b_max_coord",
-        "hammingindex_72b_max_coord_gt_64",
-        "hammingindex_72b_max_coord_fits_int8",
-        "hammingindex_72b_max_l1",
-        "hammingindex_72b_l2_ball_f64_safe",
-        "hammingindex_72b_f64_margin",
-        "hammingindex_72b_count_bit_length",
-        "hammingindex_72b_count_fits_560b",
-        "bpw_18b_exact",
-        "bpw_72b_exact",
-        "bpw_exact_match",
-        "weight_bytes_4096x4096",
-        "weight_bytes_4096x14336",
-        "rtx3080_theoretical_peak_bw_gb_s",
-        "rtx3080_peak_4_5_bpw_gweights_s",
-        "rtx3080_l2_cache_bytes",
-        "hampack_18b_table_bytes",
-        "hampack_18b_table_to_l2_ratio",
-        "hammingindex_72b_compressed_table_bytes",
-        "hammingindex_72b_table_to_l2_ratio",
-    }
-)
-SAMPLED_KEYS = frozenset(
-    {
-        "oracle_class",
-        "measured_live_model_weights",
-        "provenance_digests",
-        "ac_vs_battery_bf16_gain_ratio",
-        "zero_spill_standalone_a16_gain_ratio",
-        "gemv_4096x14336_preenc_pct_triad",
-        "gemv_4096x14336_block_h2_dp4a_pct_triad",
-        "preenc_over_a16_h16_speedup",
-        "preenc_over_e8_wht8_speedup",
-        "preenc_over_hampack_18b_gemv_speedup",
-        "preenc_over_hammingindex_72b_gemv_speedup",
-        "hampack_18b_gpu_over_cpu_1core_speedup",
-        "hammingindex_72b_gpu_over_cpu_1core_speedup",
-        "preenc_gemv_over_cpu_1core_speedup",
-        "regime1_a16_h16_over_axis_kl_ratio",
-        "regime1_e8_h8_over_axis_kl_ratio",
-        "regime2_a16_h16_over_axis_kl_ratio",
-        "regime2_e8_h8_over_axis_kl_ratio",
-        "calib3b_real_over_plain_kl_ratio",
-        "calib3b_colproxy_over_plain_kl_ratio",
-        "calib3b_p5_rand_retention_a16",
-        "calib3b_colproxy_retention_a16",
-        "calib3b_spearman_real",
-        "calib3b_spearman_colproxy",
-        "sampled_gates",
-    }
-)
-DIGEST_KEYS = frozenset(
-    {
-        "cuda_source_sha256",
-        "empirical_json_sha256",
-        "mlos_file_sha256",
-        "mlos_receipt_sha256",
-    }
-)
-SAMPLED_GATE_KEYS = frozenset(
-    {
-        "ac_bf16_exceeds_battery",
-        "zero_spill_beats_spill",
-        "preenc_exceeds_95pct_triad",
-        "block_h2_dp4a_exceeds_95pct_triad",
-        "preenc_over_100x_hampack_18b",
-        "preenc_over_1000x_hammingindex_72b",
-        "regime1_coherent_axis_beats_hadamard",
-        "regime2_spikes_hadamard_beats_axis",
-        "calib3b_strict_order_real_rand_plain_proxy",
-        "calib3b_p5_below_70pct",
-        "calib3b_colproxy_negative_retention",
-        "calib3b_spearman_sign_flip",
-    }
-)
-
-WIRE_FRAC_KEYS = frozenset(
-    {
-        "hampack_18b_f64_margin",
-        "hammingindex_72b_f64_margin",
-        "bpw_18b_exact",
-        "bpw_72b_exact",
-        "rtx3080_theoretical_peak_bw_gb_s",
-        "rtx3080_peak_4_5_bpw_gweights_s",
-        "hampack_18b_table_to_l2_ratio",
-        "hammingindex_72b_table_to_l2_ratio",
-    }
-)
-SAMPLED_FRAC_KEYS = frozenset(
-    {
-        "ac_vs_battery_bf16_gain_ratio",
-        "zero_spill_standalone_a16_gain_ratio",
-        "gemv_4096x14336_preenc_pct_triad",
-        "gemv_4096x14336_block_h2_dp4a_pct_triad",
-        "preenc_over_a16_h16_speedup",
-        "preenc_over_e8_wht8_speedup",
-        "preenc_over_hampack_18b_gemv_speedup",
-        "preenc_over_hammingindex_72b_gemv_speedup",
-        "hampack_18b_gpu_over_cpu_1core_speedup",
-        "hammingindex_72b_gpu_over_cpu_1core_speedup",
-        "preenc_gemv_over_cpu_1core_speedup",
-        "regime1_a16_h16_over_axis_kl_ratio",
-        "regime1_e8_h8_over_axis_kl_ratio",
-        "regime2_a16_h16_over_axis_kl_ratio",
-        "regime2_e8_h8_over_axis_kl_ratio",
-        "calib3b_real_over_plain_kl_ratio",
-        "calib3b_colproxy_over_plain_kl_ratio",
-        "calib3b_p5_rand_retention_a16",
-        "calib3b_colproxy_retention_a16",
-        "calib3b_spearman_real",
-        "calib3b_spearman_colproxy",
-    }
-)
+_EXPECTED_CERT_CACHE: dict[str, Any] = oracle.build_certificate()
+_EXPECTED_BODY_CACHE: dict[str, Any] = {
+    k: v for k, v in _EXPECTED_CERT_CACHE.items() if k != "certificate_sha256"
+}
 
 
 class AuditError(ValueError):
@@ -208,27 +58,78 @@ class AuditError(ValueError):
         self.message = message
 
 
-def _is_plain_int(val: Any) -> bool:
-    return type(val) is int
-
-
-def _is_plain_bool(val: Any) -> bool:
-    return type(val) is bool
-
-
 def _is_hex64(val: Any) -> bool:
     return type(val) is str and len(val) == 64 and all(ch in HEX_LOWER_CHARS for ch in val)
+
+
+def _strict_canonical_json_bytes(payload: dict[str, Any]) -> bytes:
+    """Serialize payload to strict canonical UTF-8 JSON bytes (allow_nan=False, LF terminated)."""
+    text = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+    )
+    return (text + "\n").encode("utf-8")
+
+
+def _validate_json_tree_iter(root: Any) -> None:
+    """Iteratively validate exact JSON types (no subclasses, no floats, bounded depth & ints)."""
+    stack: list[tuple[Any, int]] = [(root, 0)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > MAX_JSON_DEPTH:
+            raise AuditError("DEPTH_EXCEEDED", "JSON nesting depth exceeded")
+        t = type(node)
+        if t is dict:
+            for k, v in node.items():
+                if type(k) is not str:
+                    raise AuditError("INVALID_KEY_TYPE", "dict keys must be exact str")
+                stack.append((v, depth + 1))
+        elif t is list:
+            for item in node:
+                stack.append((item, depth + 1))
+        elif t is int:
+            if node.bit_length() > MAX_INT_BITS:
+                raise AuditError("INT_TOO_LARGE", "integer magnitude exceeded bound")
+        elif t is bool or t is str:
+            continue
+        else:
+            raise AuditError("INVALID_VALUE_TYPE", f"forbidden value type: {t.__name__}")
+
+
+def _verify_exact_tree_iter(actual: Any, expected: Any) -> None:
+    """Iteratively enforce exact-type bijective equality against canonical expected tree."""
+    stack: list[tuple[Any, Any]] = [(actual, expected)]
+    while stack:
+        a, e = stack.pop()
+        if type(a) is not type(e):
+            raise AuditError("SCHEMA_TYPE_MISMATCH", f"expected {type(e).__name__}, got {type(a).__name__}")
+        if type(e) is dict:
+            if frozenset(a.keys()) != frozenset(e.keys()):
+                raise AuditError("SCHEMA_KEY_MISMATCH", "object keyset mismatch")
+            for k in e:
+                stack.append((a[k], e[k]))
+        elif type(e) is list:
+            if len(a) != len(e):
+                raise AuditError("SCHEMA_LEN_MISMATCH", "list length mismatch")
+            for ai, ei in zip(a, e):
+                stack.append((ai, ei))
+        else:
+            if a != e:
+                raise AuditError("INVARIANT_MISMATCH", "payload leaf does not match certified invariant")
 
 
 def _walk_dir_nofollow(parts: tuple[str, ...], is_abs: bool) -> int:
     """Open a directory path by walking every component with O_DIRECTORY | O_NOFOLLOW."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    if is_abs:
-        cur_fd = os.open("/", flags)
-        walk_parts = parts[1:]
-    else:
-        cur_fd = os.open(".", flags)
-        walk_parts = parts
+    if not is_abs:
+        logical_pwd = os.environ.get("PWD", "")
+        if logical_pwd.startswith("/"):
+            pwd_fd = _walk_dir_nofollow(Path(logical_pwd).parts, True)
+            os.close(pwd_fd)
+    try:
+        cur_fd = os.open("/" if is_abs else ".", flags)
+    except OSError as exc:
+        raise AuditError("DIR_OPEN_FAILED", f"cannot open anchor directory: {exc.strerror}") from None
+    walk_parts = parts[1:] if is_abs else parts
 
     try:
         for comp in walk_parts:
@@ -313,10 +214,13 @@ def read_regular_file_bytes(path: Path, max_bytes: int = MAX_CERT_BYTES) -> byte
 
 
 def write_certificate_atomic(path: Path, payload: dict[str, Any]) -> str:
-    """Write canonical JSON certificate atomically at mode 0o600 with dual fsync."""
-    raw = oracle.canonical_json_bytes(payload)
+    """Validate payload tree and write canonical JSON atomically at 0o600 with dual fsync."""
+    if type(payload) is not dict:
+        raise AuditError("INVALID_ROOT", "certificate payload must be an exact dict")
+    _validate_json_tree_iter(payload)
+    raw = _strict_canonical_json_bytes(payload)
     dir_fd, name = _open_parent_dir_nofollow(path)
-    tmp_name = f".{name}.tmp.{_rand_tokens.token_hex(8)}"
+    tmp_name = ""
     tmp_created = False
     try:
         try:
@@ -331,13 +235,23 @@ def write_certificate_atomic(path: Path, payload: dict[str, Any]) -> str:
             if existing.st_nlink != 1:
                 raise AuditError("HARDLINK_FORBIDDEN", f"refusing to overwrite hardlinked file: {name}")
 
-        fd = os.open(
-            tmp_name,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-            0o600,
-            dir_fd=dir_fd,
-        )
-        tmp_created = True
+        fd = -1
+        for _ in range(MAX_TMP_RETRIES):
+            tmp_name = f".{name}.tmp.{_rand_tokens.token_hex(8)}"
+            try:
+                fd = os.open(
+                    tmp_name,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    0o600,
+                    dir_fd=dir_fd,
+                )
+                tmp_created = True
+                break
+            except FileExistsError:
+                continue
+        if not tmp_created:
+            raise AuditError("ATOMIC_WRITE_FAILED", "exhausted unique temporary filename attempts")
+
         try:
             os.fchmod(fd, 0o600)
             view = memoryview(raw)
@@ -347,6 +261,9 @@ def write_certificate_atomic(path: Path, payload: dict[str, Any]) -> str:
                 if n <= 0:
                     raise AuditError("SHORT_WRITE", "os.write returned non-positive count")
                 written += n
+            st_tmp = os.fstat(fd)
+            if not stat.S_ISREG(st_tmp.st_mode) or st_tmp.st_nlink != 1:
+                raise AuditError("TEMP_TAMPERED", "temporary file link count or type changed")
             os.fsync(fd)
         finally:
             os.close(fd)
@@ -357,11 +274,17 @@ def write_certificate_atomic(path: Path, payload: dict[str, Any]) -> str:
         return hashlib.sha256(raw).hexdigest()
     except AuditError:
         if tmp_created:
-            os.unlink(tmp_name, dir_fd=dir_fd)
+            try:
+                os.unlink(tmp_name, dir_fd=dir_fd)
+            except OSError:
+                pass
         raise
     except OSError as exc:
         if tmp_created:
-            os.unlink(tmp_name, dir_fd=dir_fd)
+            try:
+                os.unlink(tmp_name, dir_fd=dir_fd)
+            except OSError:
+                pass
         raise AuditError("ATOMIC_WRITE_FAILED", f"write failed: {exc.strerror}") from None
     finally:
         os.close(dir_fd)
@@ -385,7 +308,7 @@ def _unique_object_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def parse_strict_certificate_bytes(raw: bytes) -> dict[str, Any]:
-    """Parse raw UTF-8 certificate bytes rejecting floats, duplicates, and non-ASCII/CRLF."""
+    """Parse raw UTF-8 certificate bytes rejecting floats, duplicates, CRLF, and deep nesting."""
     if not raw.endswith(b"\n") or b"\r" in raw:
         raise AuditError("NON_CANONICAL_FORMAT", "certificate must be LF-terminated without CR")
     try:
@@ -401,205 +324,32 @@ def parse_strict_certificate_bytes(raw: bytes) -> dict[str, Any]:
         )
     except AuditError:
         raise
-    except (json.JSONDecodeError, ValueError) as exc:
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
         raise AuditError("JSON_PARSE_ERROR", str(exc)) from None
     if type(parsed) is not dict:
         raise AuditError("INVALID_ROOT", "certificate root must be a JSON object")
-    if oracle.canonical_json_bytes(parsed) != raw:
+    _validate_json_tree_iter(parsed)
+    if _strict_canonical_json_bytes(parsed) != raw:
         raise AuditError("NON_CANONICAL_BYTES", "certificate bytes are not canonical JSON")
     return parsed
 
 
-def _validate_json_tree(node: Any, depth: int = 0) -> None:
-    """Strictly validate exact JSON types (no subclasses, no floats, bounded depth/digits)."""
-    if depth > MAX_JSON_DEPTH:
-        raise AuditError("DEPTH_EXCEEDED", "JSON nesting depth exceeded")
-    t = type(node)
-    if t is dict:
-        for k, v in node.items():
-            if type(k) is not str:
-                raise AuditError("INVALID_KEY_TYPE", "dict keys must be exact str")
-            _validate_json_tree(v, depth + 1)
-    elif t is list:
-        for item in node:
-            _validate_json_tree(item, depth + 1)
-    elif t is int:
-        if node.bit_length() > MAX_INT_DIGITS * 4:
-            raise AuditError("INT_TOO_LARGE", "integer magnitude exceeded bound")
-    elif t is bool or t is str:
-        return
-    else:
-        raise AuditError("INVALID_VALUE_TYPE", f"forbidden value type: {t.__name__}")
-
-
-def _parse_frac_pair(pair: Any, field: str) -> Fraction:
-    if type(pair) is not list or len(pair) != 2:
-        raise AuditError("INVALID_FRACTION_PAIR", f"{field} must be a 2-element [num, den] list")
-    num, den = pair
-    if not _is_plain_int(num) or not _is_plain_int(den) or den <= 0:
-        raise AuditError("INVALID_FRACTION_PAIR", f"{field} requires plain ints with den > 0")
-    if math.gcd(abs(num), den) != 1:
-        raise AuditError("UNREDUCED_FRACTION", f"{field} fraction is not reduced")
-    return Fraction(num, den)
-
-
-def secondary_audit_payload(payload: dict[str, Any]) -> None:
-    """Schema-safe independent structural + algebraic audit without full replay."""
-    _validate_json_tree(payload)
-    if frozenset(payload.keys()) != TOP_LEVEL_KEYS:
-        raise AuditError("SCHEMA_KEY_MISMATCH", "top-level certificate keyset mismatch")
-    if payload["schema_version"] != oracle.SCHEMA_VERSION:
-        raise AuditError("SCHEMA_VERSION_MISMATCH", "unexpected schema_version")
-    if payload["oracle_module"] != oracle.ORACLE_MODULE_NAME:
-        raise AuditError("ORACLE_MODULE_MISMATCH", "unexpected oracle_module")
-
-    cert_sha = payload["certificate_sha256"]
-    if not _is_hex64(cert_sha):
+def secondary_audit_payload(payload: Any) -> None:
+    """Fail-closed schema + digest + exact-type bijective audit without oracle replay."""
+    if type(payload) is not dict:
+        raise AuditError("INVALID_ROOT", "certificate payload must be an exact dict")
+    _validate_json_tree_iter(payload)
+    if "certificate_sha256" not in payload or not _is_hex64(payload["certificate_sha256"]):
         raise AuditError("INVALID_DIGEST", "certificate_sha256 must be 64 lowercase hex chars")
     body = {k: v for k, v in payload.items() if k != "certificate_sha256"}
-    recomputed = hashlib.sha256(oracle.canonical_json_bytes(body)).hexdigest()
-    if recomputed != cert_sha:
+    recomputed = hashlib.sha256(_strict_canonical_json_bytes(body)).hexdigest()
+    if recomputed != payload["certificate_sha256"]:
         raise AuditError("DIGEST_MISMATCH", "certificate_sha256 does not match payload")
-
-    tax = payload["epistemic_taxonomy"]
-    if type(tax) is not dict or frozenset(tax.keys()) != TAXONOMY_KEYS:
-        raise AuditError("SCHEMA_KEY_MISMATCH", "epistemic_taxonomy keyset mismatch")
-    if (
-        tax["exact_pillar"] != "exact"
-        or tax["gpu_empirical_pillar"] != "sampled"
-        or tax["reference_baselines"] != "anchor"
-    ):
-        raise AuditError("TAXONOMY_TAMPER", "epistemic_taxonomy values tampered")
-
-    ham = payload["pillar_1_exact_hamming"]
-    if type(ham) is not dict or frozenset(ham.keys()) != HAMMING_KEYS:
-        raise AuditError("SCHEMA_KEY_MISMATCH", "pillar_1_exact_hamming keyset mismatch")
-    if (
-        ham["a16_codeword_count"] != 2048
-        or ham["a16_min_distance"] != 4
-        or ham["a16_all_even_weight"] is not True
-        or ham["a16_kissing_number"] != 2272
-        or ham["a16_single_flip_bijection"] is not True
-        or ham["a8_codeword_count"] != 16
-        or ham["a8_min_distance"] != 4
-        or ham["a8_kissing_number"] != 240
-        or ham["a8_single_flip_bijection"] is not True
-    ):
-        raise AuditError("HAMMING_INVARIANT_FAIL", "extended Hamming invariant failed")
-    we = ham["a16_weight_enumerator"]
-    expected_we = {"0": 1, "4": 140, "6": 448, "8": 870, "10": 448, "12": 140, "16": 1}
-    if we != expected_we:
-        raise AuditError("HAMMING_ENUMERATOR_FAIL", "A_16 weight enumerator mismatch")
-
-    wire = payload["pillar_2_exact_wire_and_accumulator"]
-    if type(wire) is not dict or frozenset(wire.keys()) != WIRE_KEYS:
-        raise AuditError("SCHEMA_KEY_MISMATCH", "pillar_2_exact_wire_and_accumulator keyset mismatch")
-    wire_fracs = {k: _parse_frac_pair(wire[k], k) for k in WIRE_FRAC_KEYS}
-    if (
-        wire["int8_input_peak"] != 39
-        or wire["block_h2_unscaled_peak"] != 78
-        or wire["block_h2_int8_safe"] is not True
-        or wire["wht4_unscaled_peak"] != 156
-        or wire["wht8_unscaled_peak"] != 312
-        or wire["wht16_unscaled_peak"] != 624
-        or wire["wht8_overflows_int8"] is not True
-        or wire["wht16_overflows_int8"] is not True
-        or wire["f64_exact_integer_limit"] != (1 << 53)
-        or wire["linf_w64_exact_safe"] is not True
-        or wire["linf_w65_exceeds_f64"] is not True
-        or wire["hampack_18b_bound"] != oracle.EXPECTED_HAMPACK_18B_BOUND
-        or wire["hampack_18b_max_coord"] != 34
-        or wire["hampack_18b_max_l1"] != 196
-        or wire["hampack_18b_f64_safe"] is not True
-        or wire["hampack_18b_count_bit_length"] != 136
-        or wire["hampack_18b_count_fits_136b"] is not True
-        or wire["hammingindex_72b_bound"] != oracle.EXPECTED_HAMMINGINDEX_72B_BOUND
-        or wire["hammingindex_72b_max_coord"] != 72
-        or wire["hammingindex_72b_max_coord_gt_64"] is not True
-        or wire["hammingindex_72b_max_coord_fits_int8"] is not True
-        or wire["hammingindex_72b_max_l1"] != 816
-        or wire["hammingindex_72b_l2_ball_f64_safe"] is not True
-        or wire["hammingindex_72b_count_bit_length"] != 560
-        or wire["hammingindex_72b_count_fits_560b"] is not True
-        or wire["bpw_exact_match"] is not True
-        or wire["weight_bytes_4096x4096"] != 9437184
-        or wire["weight_bytes_4096x14336"] != 33030144
-        or wire["rtx3080_l2_cache_bytes"] != 4194304
-        or wire["hampack_18b_table_bytes"] != 30615552
-        or wire["hammingindex_72b_compressed_table_bytes"] != 24380664
-        or wire_fracs["bpw_18b_exact"] != Fraction(9, 2)
-        or wire_fracs["bpw_72b_exact"] != Fraction(9, 2)
-        or wire_fracs["rtx3080_theoretical_peak_bw_gb_s"] != Fraction(48008, 125)
-        or wire_fracs["rtx3080_peak_4_5_bpw_gweights_s"] != Fraction(768128, 1125)
-        or wire_fracs["hampack_18b_f64_margin"] <= 40
-        or wire_fracs["hammingindex_72b_f64_margin"] <= 10
-        or wire_fracs["hampack_18b_table_to_l2_ratio"] <= 7
-        or wire_fracs["hammingindex_72b_table_to_l2_ratio"] <= 5
-    ):
-        raise AuditError("WIRE_ACCUMULATOR_INVARIANT_FAIL", "wire/accumulator invariant failed")
-
-    samp = payload["pillar_3_sampled_rtx3080_and_anchors"]
-    if type(samp) is not dict or frozenset(samp.keys()) != SAMPLED_KEYS:
-        raise AuditError("SCHEMA_KEY_MISMATCH", "pillar_3_sampled_rtx3080_and_anchors keyset mismatch")
-    if samp["oracle_class"] != "sampled" or samp["measured_live_model_weights"] is not False:
-        raise AuditError("SAMPLED_TAG_FAIL", "sampled epistemic honesty tag mismatch")
-
-    digs = samp["provenance_digests"]
-    if type(digs) is not dict or frozenset(digs.keys()) != DIGEST_KEYS:
-        raise AuditError("SCHEMA_KEY_MISMATCH", "provenance_digests keyset mismatch")
-    if (
-        digs["cuda_source_sha256"] != oracle.EXPECTED_CUDA_SOURCE_SHA256
-        or digs["empirical_json_sha256"] != oracle.EXPECTED_EMPIRICAL_JSON_SHA256
-        or digs["mlos_file_sha256"] != oracle.EXPECTED_MLOS_FILE_SHA256
-        or digs["mlos_receipt_sha256"] != oracle.EXPECTED_MLOS_RECEIPT_SHA256
-    ):
-        raise AuditError("PROVENANCE_DIGEST_FAIL", "provenance digest mismatch")
-
-    gates = samp["sampled_gates"]
-    if type(gates) is not dict or frozenset(gates.keys()) != SAMPLED_GATE_KEYS:
-        raise AuditError("SCHEMA_KEY_MISMATCH", "sampled_gates keyset mismatch")
-    if not all(gates[k] is True for k in SAMPLED_GATE_KEYS):
-        raise AuditError("SAMPLED_GATE_FAIL", "one or more sampled gates did not pass")
-
-    samp_fracs = {k: _parse_frac_pair(samp[k], k) for k in SAMPLED_FRAC_KEYS}
-    if (
-        samp_fracs["ac_vs_battery_bf16_gain_ratio"] <= 1
-        or samp_fracs["zero_spill_standalone_a16_gain_ratio"] <= 1
-        or samp_fracs["gemv_4096x14336_preenc_pct_triad"] <= 95
-        or samp_fracs["gemv_4096x14336_block_h2_dp4a_pct_triad"] <= 95
-        or samp_fracs["preenc_over_a16_h16_speedup"] <= 2
-        or samp_fracs["preenc_over_e8_wht8_speedup"] <= 2
-        or samp_fracs["preenc_over_hampack_18b_gemv_speedup"] <= 100
-        or samp_fracs["preenc_over_hammingindex_72b_gemv_speedup"] <= 1000
-        or samp_fracs["hampack_18b_gpu_over_cpu_1core_speedup"] <= 100
-        or samp_fracs["hammingindex_72b_gpu_over_cpu_1core_speedup"] <= 20
-        or samp_fracs["preenc_gemv_over_cpu_1core_speedup"] <= 50000
-        or samp_fracs["regime1_a16_h16_over_axis_kl_ratio"] <= 1
-        or samp_fracs["regime1_e8_h8_over_axis_kl_ratio"] <= 1
-        or samp_fracs["regime2_a16_h16_over_axis_kl_ratio"] >= 1
-        or samp_fracs["regime2_e8_h8_over_axis_kl_ratio"] >= 1
-        or samp_fracs["calib3b_real_over_plain_kl_ratio"] >= 1
-        or samp_fracs["calib3b_colproxy_over_plain_kl_ratio"] <= 1
-        or samp_fracs["calib3b_p5_rand_retention_a16"] >= Fraction(7, 10)
-        or samp_fracs["calib3b_colproxy_retention_a16"] >= 0
-        or samp_fracs["calib3b_spearman_real"] <= 0
-        or samp_fracs["calib3b_spearman_colproxy"] >= 0
-    ):
-        raise AuditError("SAMPLED_RATIO_FAIL", "sampled empirical ratio invariant failed")
-
-    verd = payload["verdict"]
-    if type(verd) is not dict or frozenset(verd.keys()) != VERDICT_KEYS:
-        raise AuditError("SCHEMA_KEY_MISMATCH", "verdict keyset mismatch")
-    if (
-        verd["exact_invariants_pass"] is not True
-        or verd["sampled_gates_pass"] is not True
-        or verd["all_passed"] is not True
-    ):
-        raise AuditError("VERDICT_FAIL", "certificate verdict is not all_passed=True")
+    _verify_exact_tree_iter(body, _EXPECTED_BODY_CACHE)
 
 
-def verify_certificate_payload(payload: dict[str, Any], full_replay: bool = True) -> dict[str, Any]:
-    """Verify certificate structurally (secondary_audit_payload) and optionally via full replay."""
+def verify_certificate_payload(payload: Any, full_replay: bool = True) -> dict[str, Any]:
+    """Verify certificate via strict secondary audit and optional full oracle replay."""
     secondary_audit_payload(payload)
     if full_replay:
         expected = oracle.build_certificate()
@@ -652,27 +402,35 @@ def verify_receipts_directory(dir_path: Path) -> dict[str, Any]:
         )
     except AuditError:
         raise
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError) as exc:
         raise AuditError("RECEIPT_PARSE_ERROR", str(exc)) from None
 
     if type(emp_obj) is not dict or type(mlos_obj) is not dict:
         raise AuditError("RECEIPT_ROOT_INVALID", "receipt JSON roots must be objects")
 
-    res = oracle.verify_live_receipts(
-        emp_obj,
-        mlos_obj,
-        hashlib.sha256(emp_raw).hexdigest(),
-        hashlib.sha256(mlos_raw).hexdigest(),
-        hashlib.sha256(cu_raw).hexdigest(),
-    )
+    try:
+        res = oracle.verify_live_receipts(
+            emp_obj,
+            mlos_obj,
+            hashlib.sha256(emp_raw).hexdigest(),
+            hashlib.sha256(mlos_raw).hexdigest(),
+            hashlib.sha256(cu_raw).hexdigest(),
+        )
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+        raise AuditError("RECEIPT_SCHEMA_ERROR", f"malformed receipt structure: {exc}") from None
+
     if not res["all_verified"]:
         raise AuditError("RECEIPT_VERIFICATION_FAILED", json.dumps(res["checks"], sort_keys=True))
     return res
 
 
 def _validate_path_arg(raw_arg: str) -> Path:
-    if not raw_arg or raw_arg.startswith("-"):
-        raise AuditError("INVALID_CLI_PATH", f"path argument must not be empty or flag-like: {raw_arg}")
+    if not raw_arg or raw_arg.startswith("-") or "\x00" in raw_arg:
+        raise AuditError("INVALID_CLI_PATH", "path argument must not be empty, flag-like, or contain NUL")
+    try:
+        raw_arg.encode("utf-8", "strict")
+    except UnicodeEncodeError:
+        raise AuditError("INVALID_CLI_PATH", "path argument contains invalid UTF-8 surrogates") from None
     return Path(raw_arg)
 
 
@@ -681,21 +439,21 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args == [] or args == ["--standalone", "--json"]:
             cert = oracle.build_certificate()
-            sys.stdout.buffer.write(oracle.canonical_json_bytes(cert))
+            sys.stdout.buffer.write(_strict_canonical_json_bytes(cert))
             return 0
         if len(args) == 2 and args[0] == "--check":
             res = verify_certificate_file(_validate_path_arg(args[1]), full_replay=True)
-            sys.stdout.buffer.write(oracle.canonical_json_bytes(res))
+            sys.stdout.buffer.write(_strict_canonical_json_bytes(res))
             return 0
         if len(args) == 2 and args[0] == "--write":
             cert = oracle.build_certificate()
             file_sha = write_certificate_atomic(_validate_path_arg(args[1]), cert)
             out = {"written": True, "file_sha256": file_sha, "certificate_sha256": cert["certificate_sha256"]}
-            sys.stdout.buffer.write(oracle.canonical_json_bytes(out))
+            sys.stdout.buffer.write(_strict_canonical_json_bytes(out))
             return 0
         if len(args) == 2 and args[0] == "--verify-receipts":
             res = verify_receipts_directory(_validate_path_arg(args[1]))
-            sys.stdout.buffer.write(oracle.canonical_json_bytes(res))
+            sys.stdout.buffer.write(_strict_canonical_json_bytes(res))
             return 0
         raise AuditError(
             "USAGE_ERROR",
@@ -703,7 +461,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     except AuditError as exc:
         err = {"valid": False, "error_code": exc.code, "error": exc.message}
-        sys.stderr.buffer.write(oracle.canonical_json_bytes(err))
+        sys.stderr.buffer.write(_strict_canonical_json_bytes(err))
         return 2
 
 

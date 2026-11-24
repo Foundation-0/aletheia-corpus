@@ -15,6 +15,7 @@ Hardware facts (live-verified on UX582HS):
 from __future__ import annotations
 
 import argparse
+import errno
 import glob
 import hashlib
 import json
@@ -23,6 +24,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -102,11 +104,33 @@ def _run_cmd(cmd: list[str], *, timeout: int = 8) -> tuple[int, str, str]:
         return -1, "", str(exc)
 
 
-def _read_text(path: Path) -> str | None:
+def _read_text(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8").strip()
     except OSError:
+        return ""
+
+
+def _parse_ascii_uint(raw: str | None) -> int | None:
+    """Strictly parse ASCII base-10 non-negative integer (rejecting Unicode digits like '²')."""
+    if raw is None or len(raw) == 0:
         return None
+    for ch in raw:
+        if ch < "0" or ch > "9":
+            return None
+    return int(raw)
+
+
+def _open_state_parent_fd(parent: Path, *, create_missing: bool) -> int:
+    if create_missing and not parent.exists():
+        parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        os.chmod(parent, 0o700)
+    try:
+        return os.open(str(parent), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise DisplayError("SYMLINK_FORBIDDEN", f"state parent is symlink or non-directory: {parent}") from exc
+        raise DisplayError("STATE_DIR_ERROR", f"cannot open state directory {parent}: {exc}") from exc
 
 
 def load_guard_state(state_path: Path) -> dict[str, Any]:
@@ -118,43 +142,104 @@ def load_guard_state(state_path: Path) -> dict[str, Any]:
         "last_mode": "dual",
         "updated_utc": None,
     }
-    if not state_path.is_file():
+    if not state_path.parent.exists():
         return default_state
+    parent_fd = _open_state_parent_fd(state_path.parent, create_missing=False)
+    fd = -1
     try:
-        parsed = json.loads(state_path.read_text(encoding="utf-8"))
+        try:
+            fd = os.open(state_path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
+        except FileNotFoundError:
+            return default_state
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise DisplayError("SYMLINK_FORBIDDEN", f"state file is symlink: {state_path}") from exc
+            raise DisplayError("STATE_READ_ERROR", f"cannot open state file {state_path}: {exc}") from exc
+        st = os.fstat(fd)
+        require_ok(stat.S_ISREG(st.st_mode), "NON_REGULAR_STATE_FILE", f"state path is not regular file: {state_path}")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            require_ok(total <= 65536, "STATE_FILE_TOO_LARGE", "state file exceeds 64 KiB")
+            chunks.append(chunk)
+        parsed = json.loads(b"".join(chunks).decode("utf-8"))
         if isinstance(parsed, dict):
             merged = dict(default_state)
             merged.update(parsed)
             return merged
+    except DisplayError:
+        raise
     except (OSError, ValueError):
         pass
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        os.close(parent_fd)
     return default_state
 
 
 def save_guard_state(state_path: Path, state: dict[str, Any]) -> None:
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    os.chmod(state_path.parent, 0o700)
-    payload = dict(state)
-    payload["updated_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    raw = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    tmp = state_path.parent / f".{state_path.name}.{os.getpid()}.{secrets.token_hex(6)}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    parent_fd = _open_state_parent_fd(state_path.parent, create_missing=True)
+    leaf = state_path.name
+    tmp_name: str | None = None
+    fd = -1
     try:
-        os.write(fd, raw)
+        try:
+            tgt_st = os.lstat(leaf, dir_fd=parent_fd)
+        except FileNotFoundError:
+            tgt_st = None
+        if tgt_st is not None:
+            require_ok(not stat.S_ISLNK(tgt_st.st_mode), "SYMLINK_FORBIDDEN", f"target state file is symlink: {state_path}")
+            require_ok(stat.S_ISREG(tgt_st.st_mode), "NON_REGULAR_STATE_FILE", f"target state file is not regular: {state_path}")
+            require_ok(tgt_st.st_nlink <= 1, "HARDLINK_FORBIDDEN", f"target state file has st_nlink > 1: {state_path}")
+
+        payload = dict(state)
+        payload["updated_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        raw = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        cand = f".{leaf}.{os.getpid()}.{secrets.token_hex(8)}.tmp"
+        fd = os.open(cand, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent_fd)
+        tmp_name = cand
+        os.fchmod(fd, 0o600)
+        view = memoryview(raw)
+        written = 0
+        while written < len(view):
+            n = os.write(fd, view[written:])
+            require_ok(n > 0, "SHORT_WRITE", "os.write returned 0 bytes")
+            written += n
         os.fsync(fd)
-    finally:
+        require_ok(os.fstat(fd).st_nlink == 1, "HARDLINK_FORBIDDEN", "temp state file hardlinked")
         os.close(fd)
-    os.replace(tmp, state_path)
+        fd = -1
+        os.replace(tmp_name, leaf, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        tmp_name = None
+        os.fsync(parent_fd)
+    except DisplayError:
+        raise
+    except OSError as exc:
+        raise DisplayError("STATE_WRITE_ERROR", f"atomic state write failed: {exc}") from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name, dir_fd=parent_fd)
+            except OSError:
+                pass
+        os.close(parent_fd)
 
 
 def build_lua_monitor_cmd(output: str, *, disabled: bool, mode: str = "", position: str = "", scale: int = 2) -> str:
     """Construct validated Omarchy 4.5.0 Hyprland Lua monitor rule string."""
-    require_ok(bool(re.fullmatch(r"[A-Za-z0-9._-]+", output)), "UNSAFE_OUTPUT", f"unsafe output name {output!r}")
+    require_ok(type(output) is str and bool(re.fullmatch(r"[A-Za-z0-9._-]+", output)), "UNSAFE_OUTPUT", f"unsafe output name {output!r}")
     if disabled:
         require_ok(output != PRIMARY_OUTPUT, "REFUSE_DISABLE_PRIMARY", "never disable primary OLED eDP-1")
         return f'hl.monitor({{ output = "{output}", disabled = true }})'
-    require_ok(bool(re.fullmatch(r"[0-9]+x[0-9]+@[0-9]+(\.[0-9]+)?", mode)), "UNSAFE_MODE", f"unsafe mode {mode!r}")
-    require_ok(bool(re.fullmatch(r"-?[0-9]+x-?[0-9]+", position)), "UNSAFE_POS", f"unsafe pos {position!r}")
+    require_ok(type(mode) is str and bool(re.fullmatch(r"[0-9]+x[0-9]+@[0-9]+(\.[0-9]+)?", mode)), "UNSAFE_MODE", f"unsafe mode {mode!r}")
+    require_ok(type(position) is str and bool(re.fullmatch(r"-?[0-9]+x-?[0-9]+", position)), "UNSAFE_POS", f"unsafe pos {position!r}")
     require_ok(type(scale) is int and 1 <= scale <= 4, "UNSAFE_SCALE", f"unsafe scale {scale!r}")
     return f'hl.monitor({{ output = "{output}", disabled = false, mode = "{mode}", position = "{position}", scale = {scale} }})'
 
@@ -183,13 +268,11 @@ def get_backlight_info() -> dict[str, Any]:
         p = Path("/sys/class/backlight") / dev
         if not p.exists():
             continue
-        cur_s = _read_text(p / "brightness")
-        max_s = _read_text(p / "max_brightness")
-        cur_i = int(cur_s) if (cur_s and cur_s.isdigit()) else None
-        max_i = int(max_s) if (max_s and max_s.isdigit()) else None
+        cur_i = _parse_ascii_uint(_read_text(p / "brightness"))
+        max_i = _parse_ascii_uint(_read_text(p / "max_brightness"))
         pct: int | None = None
         if cur_i is not None and max_i is not None and max_i > 0 and cur_i <= max_i:
-            pct = round(100 * cur_i / max_i)
+            pct = (100 * cur_i + max_i // 2) // max_i
         info[dev] = {
             "current": cur_i,
             "max": max_i,
@@ -203,27 +286,27 @@ def get_thermal_brief() -> dict[str, Any]:
     cpu_c: int | None = None
     for p in sorted(glob.glob("/sys/class/hwmon/hwmon*/name")):
         if _read_text(Path(p)) == "coretemp":
-            v = _read_text(Path(p).parent / "temp1_input")
-            if v and v.isdigit():
-                cpu_c = int(v) // 1000
+            v = _parse_ascii_uint(_read_text(Path(p).parent / "temp1_input"))
+            if v is not None:
+                cpu_c = v // 1000
                 break
     gpu_c: int | None = None
     gpu_w: str | None = None
     rc, out, _ = _run_cmd(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader,nounits"])
     if rc == 0 and out:
         parts = [x.strip() for x in out.splitlines()[0].split(",")]
-        if parts and parts[0].isdigit():
-            gpu_c = int(parts[0])
+        if parts:
+            gpu_c = _parse_ascii_uint(parts[0])
         if len(parts) > 1:
             gpu_w = parts[1]
-    bat_w = _read_text(Path("/sys/class/power_supply/BAT0/power_now"))
-    bat_lim = _read_text(Path("/sys/class/power_supply/BAT0/charge_control_end_threshold"))
+    bat_w = _parse_ascii_uint(_read_text(Path("/sys/class/power_supply/BAT0/power_now")))
+    bat_lim = _parse_ascii_uint(_read_text(Path("/sys/class/power_supply/BAT0/charge_control_end_threshold")))
     return {
         "cpu_pkg_c": cpu_c,
         "gpu_c": gpu_c,
         "gpu_power_draw": gpu_w,
-        "battery_power_uw": int(bat_w) if (bat_w and bat_w.isdigit()) else 0,
-        "battery_charge_limit_pct": int(bat_lim) if (bat_lim and bat_lim.isdigit()) else None,
+        "battery_power_uw": bat_w if bat_w is not None else 0,
+        "battery_charge_limit_pct": bat_lim,
     }
 
 
@@ -389,17 +472,10 @@ def run_self_test() -> dict[str, Any]:
     l_edp = build_lua_monitor_cmd(PRIMARY_OUTPUT, disabled=False, mode=PRIMARY_MODE_SAFE, position=PRIMARY_POS, scale=2)
     l_pad_off = build_lua_monitor_cmd(PAD_OUTPUT, disabled=True)
     l_pad_half = build_lua_monitor_cmd(PAD_OUTPUT, disabled=False, mode=PAD_MODE_HALF, position=PAD_POS, scale=1)
-    require_ok('output = "eDP-1"' in l_edp and "disabled = false" in l_edp, "SELFTEST_EDP", "bad eDP-1 lua")
-    require_ok('output = "DP-3", disabled = true' in l_pad_off, "SELFTEST_PAD_OFF", "bad DP-3 off lua")
-    require_ok('mode = "1920x550@60"' in l_pad_half and "scale = 1" in l_pad_half, "SELFTEST_PAD_HALF", "bad DP-3 half lua")
 
-    # Safety floor clamp in dry-run (0% -> clamped to 20%)
     clamped0 = set_primary_brightness_pct(0, dry_run=True)
     clamped150 = set_primary_brightness_pct(150, dry_run=True)
-    require_ok(clamped0["applied_pct"] == MIN_BRIGHTNESS_FLOOR_PCT, "SELFTEST_FLOOR", "brightness floor failed")
-    require_ok(clamped150["applied_pct"] == 100, "SELFTEST_CEIL", "brightness ceil failed")
 
-    # Refusal checks: never disable eDP-1, never allow Lua injection in monitor/mode/pos!
     refusals = 0
     for fn in (
         lambda: build_lua_monitor_cmd(PRIMARY_OUTPUT, disabled=True),
@@ -410,14 +486,23 @@ def run_self_test() -> dict[str, Any]:
     ):
         try:
             fn()
-            raise DisplayError("REFUSAL_MISSED", "expected DisplayError")
-        except DisplayError as exc:
-            require_ok(exc.code != "REFUSAL_MISSED", "REFUSAL_MISSED", "refusal did not fire")
+        except DisplayError:
             refusals += 1
+
+    all_ok = (
+        'output = "eDP-1"' in l_edp
+        and "disabled = false" in l_edp
+        and 'output = "DP-3", disabled = true' in l_pad_off
+        and 'mode = "1920x550@60"' in l_pad_half
+        and "scale = 1" in l_pad_half
+        and clamped0["applied_pct"] == MIN_BRIGHTNESS_FLOOR_PCT
+        and clamped150["applied_pct"] == 100
+        and refusals == 5
+    )
 
     payload = {
         "schema": "aletheion-display-selftest/v1",
-        "all_passed": True,
+        "all_passed": all_ok,
         "min_brightness_floor_pct": MIN_BRIGHTNESS_FLOOR_PCT,
         "refusals_verified": refusals,
         "lua_samples": {"edp_safe": l_edp, "pad_off": l_pad_off, "pad_half": l_pad_half},
@@ -497,7 +582,7 @@ def main(argv: list[str] | None = None) -> int:
                 internal_daemon=False,
                 notify=not args.no_notify,
             )
-        elif args.command == "auto":
+        else:  # auto (validated by argparse choices)
             state = load_guard_state(state_path)
             state["manual_override"] = None
             if not args.dry_run:
@@ -508,8 +593,6 @@ def main(argv: list[str] | None = None) -> int:
                 dry_run=(args.dry_run or args.no_notify),
             )
             res = {"action": "auto", "dry_run": args.dry_run, "manual_override": None, "notification": notif}
-        else:
-            raise DisplayError("UNKNOWN_CMD", f"unknown command {args.command!r}")
     except DisplayError as exc:
         sys.stderr.write(f"ERROR {exc}\n")
         return 2

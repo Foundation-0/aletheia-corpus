@@ -207,6 +207,24 @@ def evaluate_thermal_rosen_guard(
     }
 
 
+def validate_fan_curve(label: str, curve: list[dict[str, int]], ceiling: int) -> None:
+    """Verify strict 8-point monotonic temperature, non-decreasing duty, and peak ceiling invariants."""
+    require_cond(len(curve) == 8, "CURVE_LEN", f"{label} curve must have 8 points")
+    for idx in range(1, len(curve)):
+        require_cond(
+            curve[idx]["temp_c"] > curve[idx - 1]["temp_c"],
+            "CURVE_NON_MONOTONIC_TEMP",
+            f"{label} temp_c must strictly increase",
+        )
+        require_cond(
+            curve[idx]["duty_pct"] >= curve[idx - 1]["duty_pct"],
+            "CURVE_NON_MONOTONIC_DUTY",
+            f"{label} duty_pct must be non-decreasing",
+        )
+    require_cond(curve[-1]["temp_c"] == ceiling, "CURVE_CEILING", f"{label} peak must hit {ceiling}C")
+    require_cond(curve[-1]["duty_pct"] == 100, "CURVE_PEAK_DUTY", f"{label} peak must hit 100%")
+
+
 def build_anti_bifurcation_fan_policy() -> dict[str, Any]:
     """
     Smooth monotonic proactive thermal-policy & fan-curve specification for UX582HS.
@@ -235,22 +253,8 @@ def build_anti_bifurcation_fan_policy() -> dict[str, Any]:
         {"temp_c": 76, "duty_pct": 98},
         {"temp_c": 78, "duty_pct": 100},
     ]
-    # Verify strict monotonicity & ceiling invariants (zero bare asserts)
     for label, curve, ceiling in (("cpu", cpu_curve, MAX_SUSTAINED_CPU_C), ("gpu", gpu_curve, MAX_SUSTAINED_GPU_C)):
-        require_cond(len(curve) == 8, "CURVE_LEN", f"{label} curve must have 8 points")
-        for idx in range(1, len(curve)):
-            require_cond(
-                curve[idx]["temp_c"] > curve[idx - 1]["temp_c"],
-                "CURVE_NON_MONOTONIC_TEMP",
-                f"{label} temp_c must strictly increase",
-            )
-            require_cond(
-                curve[idx]["duty_pct"] >= curve[idx - 1]["duty_pct"],
-                "CURVE_NON_MONOTONIC_DUTY",
-                f"{label} duty_pct must be non-decreasing",
-            )
-        require_cond(curve[-1]["temp_c"] == ceiling, "CURVE_CEILING", f"{label} peak must hit {ceiling}C")
-        require_cond(curve[-1]["duty_pct"] == 100, "CURVE_PEAK_DUTY", f"{label} peak must hit 100%")
+        validate_fan_curve(label, curve, ceiling)
 
     cpu_str = ",".join(f"{p['temp_c']}c:{p['duty_pct']}%" for p in cpu_curve)
     gpu_str = ",".join(f"{p['temp_c']}c:{p['duty_pct']}%" for p in gpu_curve)
@@ -266,11 +270,21 @@ def build_anti_bifurcation_fan_policy() -> dict[str, Any]:
     }
 
 
-def _read_text(path: str) -> str | None:
+def _parse_ascii_uint(raw: str | None) -> int | None:
+    """Strictly parse ASCII base-10 non-negative integer (rejecting Unicode digits like '²')."""
+    if raw is None or len(raw) == 0:
+        return None
+    for ch in raw:
+        if ch < "0" or ch > "9":
+            return None
+    return int(raw)
+
+
+def _read_text(path: str) -> str:
     try:
         return Path(path).read_text(encoding="utf-8").strip()
     except OSError:
-        return None
+        return ""
 
 
 def _run_cmd(cmd: list[str], timeout: int = 10) -> tuple[int, str, str]:
@@ -302,12 +316,12 @@ def read_live_telemetry() -> dict[str, Any]:
     fc_combined = f"{out_fc}\n{err_fc}".strip()
     fan_curve_iface_supported = (rc_fc == 0 and "UnknownInterface" not in fc_combined and "Error:" not in fc_combined)
 
-    bat_limit_s = _read_text("/sys/class/power_supply/BAT0/charge_control_end_threshold")
-    bat_limit = int(bat_limit_s) if (bat_limit_s and bat_limit_s.isdigit()) else 100
-    bat_cap_s = _read_text("/sys/class/power_supply/BAT0/capacity")
-    bat_full_s = _read_text("/sys/class/power_supply/BAT0/energy_full")
-    bat_design_s = _read_text("/sys/class/power_supply/BAT0/energy_full_design")
-    bat_cycles_s = _read_text("/sys/class/power_supply/BAT0/cycle_count")
+    bat_limit_v = _parse_ascii_uint(_read_text("/sys/class/power_supply/BAT0/charge_control_end_threshold"))
+    bat_limit = bat_limit_v if bat_limit_v is not None else 100
+    bat_cap_v = _parse_ascii_uint(_read_text("/sys/class/power_supply/BAT0/capacity"))
+    bat_full_v = _parse_ascii_uint(_read_text("/sys/class/power_supply/BAT0/energy_full"))
+    bat_design_v = _parse_ascii_uint(_read_text("/sys/class/power_supply/BAT0/energy_full_design"))
+    bat_cycles_v = _parse_ascii_uint(_read_text("/sys/class/power_supply/BAT0/cycle_count"))
     bat_status = _read_text("/sys/class/power_supply/BAT0/status") or "unknown"
 
     # 2. Lid state (AAS Plus intake guard)
@@ -315,7 +329,7 @@ def read_live_telemetry() -> dict[str, Any]:
     lid_state_raw = "unknown"
     for lid_file in sorted(glob.glob("/proc/acpi/button/lid/*/state")):
         txt = _read_text(lid_file)
-        if txt is not None:
+        if txt:
             lid_state_raw = txt
             if "closed" in txt.lower():
                 lid_open = False
@@ -325,22 +339,22 @@ def read_live_telemetry() -> dict[str, Any]:
     cpu_fan_rpm = 0
     gpu_fan_rpm = 0
     if asus_hw is not None:
-        f1 = _read_text(str(asus_hw / "fan1_input"))
-        f2 = _read_text(str(asus_hw / "fan2_input"))
-        cpu_fan_rpm = int(f1) if (f1 and f1.isdigit()) else 0
-        gpu_fan_rpm = int(f2) if (f2 and f2.isdigit()) else 0
+        f1 = _parse_ascii_uint(_read_text(str(asus_hw / "fan1_input")))
+        f2 = _parse_ascii_uint(_read_text(str(asus_hw / "fan2_input")))
+        cpu_fan_rpm = f1 if f1 is not None else 0
+        gpu_fan_rpm = f2 if f2 is not None else 0
 
     core_hw = _find_hwmon_by_name("coretemp")
     cpu_pkg_c = 0
     cpu_max_core_c = 0
     if core_hw is not None:
-        pkg = _read_text(str(core_hw / "temp1_input"))
-        if pkg and pkg.isdigit():
-            cpu_pkg_c = int(pkg) // 1000
+        pkg = _parse_ascii_uint(_read_text(str(core_hw / "temp1_input")))
+        if pkg is not None:
+            cpu_pkg_c = pkg // 1000
         for tf in sorted(core_hw.glob("temp*_input")):
-            v = _read_text(str(tf))
-            if v and v.isdigit():
-                c = int(v) // 1000
+            v = _parse_ascii_uint(_read_text(str(tf)))
+            if v is not None:
+                c = v // 1000
                 if c > cpu_max_core_c:
                     cpu_max_core_c = c
 
@@ -349,16 +363,16 @@ def read_live_telemetry() -> dict[str, Any]:
     gov = _read_text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor") or "unknown"
     freqs_khz: list[int] = []
     for cf in sorted(glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq")):
-        v = _read_text(cf)
-        if v and v.isdigit():
-            freqs_khz.append(int(v))
+        v = _parse_ascii_uint(_read_text(cf))
+        if v is not None:
+            freqs_khz.append(v)
     avg_cpu_mhz = (sum(freqs_khz) // len(freqs_khz)) // 1000 if freqs_khz else 0
     max_cpu_mhz = max(freqs_khz) // 1000 if freqs_khz else 0
 
-    rapl_pl1_s = _read_text("/sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw")
-    rapl_pl2_s = _read_text("/sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw")
-    rapl_pl1_w = int(rapl_pl1_s) // 1_000_000 if (rapl_pl1_s and rapl_pl1_s.isdigit()) else 0
-    rapl_pl2_w = int(rapl_pl2_s) // 1_000_000 if (rapl_pl2_s and rapl_pl2_s.isdigit()) else 0
+    rapl_pl1_v = _parse_ascii_uint(_read_text("/sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw"))
+    rapl_pl2_v = _parse_ascii_uint(_read_text("/sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw"))
+    rapl_pl1_w = rapl_pl1_v // 1_000_000 if rapl_pl1_v is not None else 0
+    rapl_pl2_w = rapl_pl2_v // 1_000_000 if rapl_pl2_v is not None else 0
 
     # 5. NVIDIA GPU telemetry
     gpu_temp_c = 0
@@ -380,10 +394,13 @@ def read_live_telemetry() -> dict[str, Any]:
     if rc_nv == 0 and out_nv:
         parts = [p.strip() for p in out_nv.splitlines()[0].split(",")]
         if len(parts) >= 5:
-            gpu_temp_c = int(parts[0]) if parts[0].isdigit() else 0
+            gt_v = _parse_ascii_uint(parts[0])
+            sm_v = _parse_ascii_uint(parts[2])
+            mem_v = _parse_ascii_uint(parts[3])
+            gpu_temp_c = gt_v if gt_v is not None else 0
             gpu_pstate = parts[1]
-            gpu_sm_mhz = int(parts[2]) if parts[2].isdigit() else 0
-            gpu_mem_mhz = int(parts[3]) if parts[3].isdigit() else 0
+            gpu_sm_mhz = sm_v if sm_v is not None else 0
+            gpu_mem_mhz = mem_v if mem_v is not None else 0
             if parts[4].startswith("0x"):
                 throttle_mask = int(parts[4], 16)
 
@@ -425,11 +442,11 @@ def read_live_telemetry() -> dict[str, Any]:
         "lid_state_raw": lid_state_raw,
         "battery": {
             "charge_control_end_threshold_pct": bat_limit,
-            "capacity_pct": int(bat_cap_s) if (bat_cap_s and bat_cap_s.isdigit()) else 0,
+            "capacity_pct": bat_cap_v if bat_cap_v is not None else 0,
             "status": bat_status,
-            "energy_full_uwh": int(bat_full_s) if (bat_full_s and bat_full_s.isdigit()) else 0,
-            "energy_full_design_uwh": int(bat_design_s) if (bat_design_s and bat_design_s.isdigit()) else 0,
-            "cycle_count": int(bat_cycles_s) if (bat_cycles_s and bat_cycles_s.isdigit()) else 0,
+            "energy_full_uwh": bat_full_v if bat_full_v is not None else 0,
+            "energy_full_design_uwh": bat_design_v if bat_design_v is not None else 0,
+            "cycle_count": bat_cycles_v if bat_cycles_v is not None else 0,
         },
         "cpu": {
             "package_temp_c": cpu_pkg_c,
@@ -538,11 +555,9 @@ def run_deterministic_self_test() -> dict[str, Any]:
         except ThermalGuardError:
             pass
 
-    require_cond(all_ok and refusals_ok, "SELF_TEST_FAILED", "thermal Rosen guard self-test failed")
-
     payload = {
         "schema": "aletheion-thermal-rosen-selftest/v1",
-        "all_passed": True,
+        "all_passed": all_ok and refusals_ok,
         "cases_verified": len(case_results),
         "fail_closed_refusals_verified": 4,
         "policy": policy,

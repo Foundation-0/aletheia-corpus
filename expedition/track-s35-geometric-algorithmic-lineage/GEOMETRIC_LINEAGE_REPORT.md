@@ -43,7 +43,7 @@ Under **Law 2b** and **`CS-13`**, Track S35 explicitly strips aesthetic romantic
 - **What is explicitly rejected:**
   - **No golden-ratio mystique:** In `P3`, Dürer's 1525 fixed-compass pentagon is proved *not* to achieve the exact golden-ratio angle $108^\circ$ ($\cos 108^\circ = (1 - \sqrt{5})/4$), and `P4` treats Mondrian's name purely as the established combinatorial label for the integer dissection sequence `OEIS A276523` (not as a claim that Mondrian solved `A276523` on canvas).
   - **No over-claiming perceptual neuroscience:** In `P5`, the Café-Wall illusion's biological retina/V1 mechanism is *not* claimed to be solved by a $3 \times 3$ Sobel filter; rather, `P5` establishes the exact mathematical distinction between $1$-pixel central differences (which yield $J_{xy} = 0$ on $1$-pixel mortar) and finite-aperture $3 \times 3$ cross-mortar filters (which extract non-zero oriented shear $J_{xy} = -1024$).
-  - **Honest cross-track bridge:** `P6`'s $O(1)$-program $\to \Theta(n^2)$-output expansion connects directly to `Track S34`'s MDL/Kolmogorov complexity formalism without conflating LeWitt's wall-drawing instructions with Turing-universal minimum description length.
+  - **Honest complexity-theory boundary:** `P6`'s $O(1)$-program $\to \Theta(n^2)$-output expansion connects directly to MDL/Kolmogorov complexity formalism without conflating LeWitt's wall-drawing instructions with Turing-universal minimum description length.
 
 ---
 
@@ -57,7 +57,7 @@ Under **Law 2b** and **`CS-13`**, Track S35 explicitly strips aesthetic romantic
 | `P4` Mondrian art problem (`OEIS A276523`) | **`N0`** | C. O'Kuhn (2016) / `OEIS A276523`; M. Dębski, J. Grytczuk, M. Śleszyńska-Nowak et al. asymptotic bounds and non-guillotine dissections. |
 | `P5` Café-Wall structure tensor & Moiré | **`N0`** | Bridget Riley Op Art (1960s); R. L. Gregory & P. Heard (1979) Café Wall illusion; J. Bigün & G. H. Granlund (1987) structure tensor; discrete cosine aliasing. |
 | `P6` *Incomplete Open Cubes* & Wall Drawings | **`N0`** | Sol LeWitt (1974) *Incomplete Open Cubes* (and R. K. Guy / Burnside $O$ vs $O_h$ census: $122$ / $77$); W. Burnside (1897); A. N. Kolmogorov (1965) / MDL. |
-| Unified zero-float $\mathbb{Z}/\mathbb{Q}/\mathbb{Q}[\sqrt{3}]$ oracle + Zone-B fail-closed certificate auditor | **`N1`** | Original reproducible implementation in `geometric_lineage_oracle.py`, `geometric_lineage_audit.py`, and `test_geometric_lineage_r5.py` with `100.0%` mutation kill rate, `100.0%` AST `BoolOp` kill rate, and `59/59` `S19c` Zone-B fuzz pass. |
+| Unified zero-float $\mathbb{Z}/\mathbb{Q}/\mathbb{Q}[\sqrt{3}]$ oracle + Zone-B fail-closed certificate auditor | **`N1`** | Original reproducible implementation in `geometric_lineage_oracle.py`, `geometric_lineage_audit.py`, and `test_geometric_lineage_r5.py` with `100.0%` mutation kill rate (`185/185`), `100.0%` AST `BoolOp` kill rate (`63/63`), and `77/77` 4-surface Zone-B adversarial fuzz pass. |
 
 ---
 
@@ -140,7 +140,7 @@ All values below are extracted verbatim from `geometric_lineage_certificate.json
 
 ## 5. Zone-B Security Architecture & Honest Threat Boundary
 
-`geometric_lineage_audit.py` implements first-pass R2-grade Zone-B hardening:
+`geometric_lineage_audit.py` implements Zone-B fail-closed hardening:
 
 - **Atomic `dir_fd` Traversal & Reader (`read_regular_bytes_capped`):**
   - Rejects non-concrete `Path` subclasses, NUL bytes, lone UTF-16 surrogates, root/`.`/`..` leaves, symlinks (leaf and any intermediate ancestor via `O_DIRECTORY | O_NOFOLLOW` `dir_fd` chain), FIFOs/devices (`O_NONBLOCK` + `fstat` `S_ISREG`), and deleted/symlinked `PWD`/`CWD` (`CWD_UNAVAILABLE` / `SYMLINK_ANCESTOR_FORBIDDEN`, zero `os.path.islink`).
@@ -154,7 +154,7 @@ All values below are extracted verbatim from `geometric_lineage_certificate.json
   - `format_decimal` suppresses signed negative zero (`"-0.000000"` normalized to `"0.000000"`).
   - CLI rejects flag-like path arguments in both space (`--write --json`, `--check --json`) and equals (`--write=--json`, `--check=--json`) forms without creating stray files.
 - **Honest Verification Boundary (`--check`):**
-  - `verify_certificate_dict(..., full_replay=True)` validates canonical ASCII+LF framing, constant-time `hmac.compare_digest` over both `payload_sha256` and `certificate_sha256`, schema-safe exact-int/bool/rational `secondary_audit_payload` across all 6 pillars (also passing `S19c` at `full_replay=False`), AND deterministic full oracle replay via `geometric_lineage_oracle.build_payload()`. It is **deterministic replay + secondary algebraic cross-check**, not a zero-shared-code independent oracle.
+  - `verify_certificate_dict(..., full_replay=True)` validates canonical ASCII+LF framing, constant-time `hmac.compare_digest` over both `payload_sha256` and `certificate_sha256`, schema-safe exact-int/bool/rational `secondary_audit_payload` (enforcing iterative JSON-tree validation, exact `frozenset` keysets across all `51` dicts, exact list lengths across all `55` lists, and bijective leaf verification across all `475` leaves even when `full_replay=False` or called directly), AND deterministic full oracle replay via `geometric_lineage_oracle.build_payload()`. It is **deterministic replay + bijective secondary algebraic cross-check**, not a zero-shared-code independent oracle.
 
 ---
 
@@ -164,21 +164,21 @@ All verification gates were executed strictly sequentially (`OPENBLAS_NUM_THREAD
 
 | Gate | Scope | Exact Result |
 |---|---|---|
-| **Unit & Adversarial R5 Suite** | `test_geometric_lineage_r5.py` (8 test methods) | **`8/8` PASS** (`1.548s`, `0` bare asserts, `0` floats, `0` `.isdigit()`) |
-| **5-Mode Parity** | `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B` (no `-I`) | **`5/5` bit-identical** (`6a260e45323163a341546502a785c345bf64183f377a2b726ad8776c818ef0b7`), `--check` OK ×5, R5 suite OK ×5 |
-| **Live `aletheia v2.0.0 mutate` (`--max-mutants 0`)** | `geometric_lineage_oracle.py` | **`39/39` (`100.0%`, `survived=0`, `truncated=False`)** |
-| **Live `aletheia v2.0.0 mutate` (`--max-mutants 0`)** | `geometric_lineage_audit.py` | **`139/139` (`100.0%`, `survived=0`, `truncated=False`)** |
+| **Unit & Adversarial Regression Suite** | `test_geometric_lineage_r5.py` (8 test methods, incl. exhaustive `51`-dict / `55`-list / `475`-leaf / container-to-scalar sweep) | **`8/8` PASS** (`~1.16s`, `0` bare asserts, `0` AST floats, `0` `float()` calls, `0` `.isdigit()`, `0` device-path writes) |
+| **Deterministic Multi-Mode Parity** | `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B` (without `-I`) | **`5/5` bit-identical** (`6a260e45323163a341546502a785c345bf64183f377a2b726ad8776c818ef0b7`), `--check` OK ×5, regression suite OK ×5 |
+| **Refusal-Site Mutation Suite (Exhaustive)** | `geometric_lineage_oracle.py` | **`39/39` (`100.0%`, `survived=0`, `truncated=False`)** |
+| **Refusal-Site Mutation Suite (Exhaustive)** | `geometric_lineage_audit.py` | **`146/146` (`100.0%`, `survived=0`, `truncated=False`)** |
 | **Exhaustive `SWAP + SUBCOND_DEL` AST `BoolOp`** | `geometric_lineage_oracle.py` + `geometric_lineage_audit.py` | **`30/30` + `33/33` = `63/63` (`100.0%`, `0` survivors)** |
-| **Live `Track S19c` Zone-B Fuzzer** | CLI (`23`) + Memory `full_replay=True` (`18`) + Memory `full_replay=False` (`18`) | **`59/59` (`100.0%`, `bypasses=0`, `crashes=0`)** |
+| **4-Surface Zone-B Adversarial Fuzzing** | CLI (`23`) + `full_replay=True` (`18`) + `full_replay=False` (`18`) + direct `secondary_audit_payload` (`18`) | **`77/77` (`100.0%`, `bypasses=0`, `crashes=0`)** |
 | **Concurrency & Kernel Races** | `16T` distinct + `16T` same + `80T` burst + `600` `renameat2(RENAME_EXCHANGE)` + `600` `os.link`/`os.unlink` hardlink race | **`0` errors, `0` leaks, `0` clobbers, `0` leftover `.tmp` files** |
-| **`aletheia v2.0.0 audit-check`** | `--strict-ancestors --safety-scan --scripts geometric_lineage_audit.py test_geometric_lineage_r5.py` | **`PASS`** (`0` host-path leaks, `0` private-repo refs, `0` `.pyc`) |
+| **Static Hygiene & Path-Safety Gate** | Strict ancestor permissions, safety scan, zero-float / zero-assert / zero-CRLF / zero-leak verification | **`PASS`** (`0` host-path leaks, `0` private-repo refs, `0` CRLF, `0` `.pyc`) |
 
 ### Frozen Code & Certificate Manifest
 
-| File | Lines | Bytes | SHA-256 |
-|---|---:|---:|---|
-| `geometric_lineage_oracle.py` | `1329` | `55758` | `68c7bfd5f06d08644d477230ac22f3d525d5b59fe18d2acc285bb461e998c39c` |
-| `geometric_lineage_audit.py` | `688` | `32120` | `e71356ca80b80fc90c66e77720f6caff3a9fe4d71a783c693aabad02b1d129b2` |
-| `test_geometric_lineage_r5.py` | `799` | `45444` | `2dd5b6a0498da6dd22565a0da28f738fbd1a515fba98c77a44596b8e1f5084bf` |
-| `geometric_lineage_certificate.json` | `1` | `8370` | `6a260e45323163a341546502a785c345bf64183f377a2b726ad8776c818ef0b7` |
-| `GEOMETRIC_LINEAGE_REPORT.md` | (this report) | — | See directory manifest on freeze |
+| File | Lines | Bytes | Mode | SHA-256 |
+|---|---:|---:|---:|---|
+| `geometric_lineage_oracle.py` | `1329` | `55758` | `0o644` | `68c7bfd5f06d08644d477230ac22f3d525d5b59fe18d2acc285bb461e998c39c` |
+| `geometric_lineage_audit.py` | `950` | `45264` | `0o644` | `16df1b40825ed7cdda18454cc9caf4dfe8117255f932465fcab34bd242465f68` |
+| `test_geometric_lineage_r5.py` | `929` | `51629` | `0o644` | `019c66cdbe26a5c70540ba6a4d3f845fce60bde0e639896485d1d0a0fd685ad5` |
+| `geometric_lineage_certificate.json` | `1` | `8370` | `0o600` | `6a260e45323163a341546502a785c345bf64183f377a2b726ad8776c818ef0b7` |
+| `GEOMETRIC_LINEAGE_REPORT.md` | (this report) | — | `0o644` | See directory manifest on freeze |

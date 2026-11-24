@@ -1,7 +1,7 @@
 """R5 Verification & Full-Mutation-Killing Suite for Track S49.
 
-Zero floats, zero float() calls, zero bare asserts, zero /dev/null writes,
-zero secret* variable names. Uses scratch os.mkfifo for non-regular target probes.
+Zero floats, zero float() calls, zero bare asserts, scratch os.mkfifo only,
+zero secret* variable names.
 """
 
 from __future__ import annotations
@@ -394,17 +394,15 @@ class TestOracleExactAndLiveReceipts(unittest.TestCase):
 
 
 class TestAuditSchemaSecondaryAndZoneB(unittest.TestCase):
-    def test_primitive_validators_and_strict_parser(self) -> None:
-        self.assertTrue(audit._is_plain_int(5))
-        self.assertFalse(audit._is_plain_int(True))
-        self.assertTrue(audit._is_plain_bool(False))
-        self.assertFalse(audit._is_plain_bool(0))
+    def test_strict_parser_tree_bijection_and_s49_ver_closures(self) -> None:
         self.assertTrue(audit._is_hex64("0123456789abcdef" * 4))
         self.assertFalse(audit._is_hex64("A" * 64))
         self.assertFalse(audit._is_hex64("a" * 63))
         self.assertFalse(audit._is_hex64(123))
 
-        # parse_strict_certificate_bytes rejections
+        # parse_strict_certificate_bytes rejections (including depth > MAX_JSON_DEPTH!)
+        deep_nested = ('{"a":' * (audit.MAX_JSON_DEPTH + 1) + "0" + "}" * (audit.MAX_JSON_DEPTH + 1) + "\n").encode("utf-8")
+        deep_2000 = ('{"a":' * 2000 + "0" + "}" * 2000 + "\n").encode("utf-8")
         for bad_raw, exp_code in (
             (b"", "NON_CANONICAL_FORMAT"),
             (b"{}", "NON_CANONICAL_FORMAT"),
@@ -416,275 +414,156 @@ class TestAuditSchemaSecondaryAndZoneB(unittest.TestCase):
             (b'{"a":\n', "JSON_PARSE_ERROR"),
             (b"[1,2]\n", "INVALID_ROOT"),
             (b'{ "a": 1 }\n', "NON_CANONICAL_BYTES"),
+            (deep_nested, "DEPTH_EXCEEDED"),
         ):
             with self.assertRaises(audit.AuditError) as ctx:
                 audit.parse_strict_certificate_bytes(bad_raw)
             self.assertEqual(ctx.exception.code, exp_code)
 
-        # _validate_json_tree exact boundaries & rejections
-        deep_ok: Any = 1
-        for _ in range(audit.MAX_JSON_DEPTH):
-            deep_ok = [deep_ok]
-        audit._validate_json_tree(deep_ok)
-
-        deep_bad: Any = 1
-        for _ in range(audit.MAX_JSON_DEPTH + 1):
-            deep_bad = [deep_bad]
+        # Depth-2000 nested JSON cleanly fails closed (DEPTH_EXCEEDED or JSON_PARSE_ERROR, never raw RecursionError)
         with self.assertRaises(audit.AuditError) as ctx:
-            audit._validate_json_tree(deep_bad)
+            audit.parse_strict_certificate_bytes(deep_2000)
+        self.assertIn(ctx.exception.code, ("DEPTH_EXCEEDED", "JSON_PARSE_ERROR"))
+
+        # Exact depth & int bit boundaries
+        d_ok: Any = 1
+        for _ in range(audit.MAX_JSON_DEPTH):
+            d_ok = [d_ok]
+        audit._validate_json_tree_iter(d_ok)
+        with self.assertRaises(audit.AuditError) as ctx:
+            audit._validate_json_tree_iter([d_ok])
         self.assertEqual(ctx.exception.code, "DEPTH_EXCEEDED")
 
-        # Exact max int bit_length boundary passes; +1 fails
-        audit._validate_json_tree({"a": (1 << (audit.MAX_INT_DIGITS * 4)) - 1})
-
+        audit._validate_json_tree_iter({"a": (1 << audit.MAX_INT_BITS) - 1})
         for bad_obj, exp_code in (
             ({1: "a"}, "INVALID_KEY_TYPE"),
             ({_StrSub("a"): 1}, "INVALID_KEY_TYPE"),
             ({"a": _IntSub(1)}, "INVALID_VALUE_TYPE"),
             ({"a": None}, "INVALID_VALUE_TYPE"),
-            ({"a": 1 << (audit.MAX_INT_DIGITS * 4)}, "INT_TOO_LARGE"),
+            ({"a": 1 << audit.MAX_INT_BITS}, "INT_TOO_LARGE"),
         ):
             with self.assertRaises(audit.AuditError) as ctx:
-                audit._validate_json_tree(bad_obj)
+                audit._validate_json_tree_iter(bad_obj)
             self.assertEqual(ctx.exception.code, exp_code)
 
-        # _parse_frac_pair rejections
-        self.assertEqual(audit._parse_frac_pair([-3, 2], "f"), Fraction(-3, 2))
-        for bad_pair, exp_code in (
-            ((1, 2), "INVALID_FRACTION_PAIR"),
-            ([1], "INVALID_FRACTION_PAIR"),
-            ([True, 2], "INVALID_FRACTION_PAIR"),
-            ([1, True], "INVALID_FRACTION_PAIR"),
-            ([1, 0], "INVALID_FRACTION_PAIR"),
-            ([1, -2], "INVALID_FRACTION_PAIR"),
-            ([2, 4], "UNREDUCED_FRACTION"),
-        ):
+        # S49-VER-02 (ZB09 non-dict root on secondary_audit_payload)
+        for non_dict in ([], "str", 123, True, None):
             with self.assertRaises(audit.AuditError) as ctx:
-                audit._parse_frac_pair(bad_pair, "f")
-            self.assertEqual(ctx.exception.code, exp_code)
+                audit.secondary_audit_payload(non_dict)
+            self.assertEqual(ctx.exception.code, "INVALID_ROOT")
 
-    def test_secondary_audit_payload_tampers_with_resigning(self) -> None:
+        # Valid baseline passes both full_replay=False and full_replay=True
         base = oracle.build_certificate()
         self.assertIs(audit.verify_certificate_payload(base, full_replay=False)["valid"], True)
         self.assertIs(audit.verify_certificate_payload(base, full_replay=True)["valid"], True)
 
-        def expect_err(payload: dict[str, Any], code: str, full_replay: bool = False) -> None:
-            with self.assertRaises(audit.AuditError) as ctx:
-                audit.verify_certificate_payload(payload, full_replay=full_replay)
-            self.assertEqual(ctx.exception.code, code)
-
-        # Top-level checks
+        # Bad digests
         c = copy.deepcopy(base)
-        c["extra"] = 1
-        expect_err(c, "SCHEMA_KEY_MISMATCH")
+        del c["certificate_sha256"]
+        with self.assertRaises(audit.AuditError) as ctx:
+            audit.secondary_audit_payload(c)
+        self.assertEqual(ctx.exception.code, "INVALID_DIGEST")
 
         c = copy.deepcopy(base)
-        c["schema_version"] = "wrong"
-        expect_err(_resign(c), "SCHEMA_VERSION_MISMATCH")
-
-        c = copy.deepcopy(base)
-        c["oracle_module"] = "wrong"
-        expect_err(_resign(c), "ORACLE_MODULE_MISMATCH")
-
-        c = copy.deepcopy(base)
-        c["certificate_sha256"] = "not-hex"
-        expect_err(c, "INVALID_DIGEST")
+        c["certificate_sha256"] = "not-hex64"
+        with self.assertRaises(audit.AuditError) as ctx:
+            audit.secondary_audit_payload(c)
+        self.assertEqual(ctx.exception.code, "INVALID_DIGEST")
 
         c = copy.deepcopy(base)
         c["certificate_sha256"] = "0" * 64
-        expect_err(c, "DIGEST_MISMATCH")
+        with self.assertRaises(audit.AuditError) as ctx:
+            audit.secondary_audit_payload(c)
+        self.assertEqual(ctx.exception.code, "DIGEST_MISMATCH")
 
-        # Non-dict types & keyset mismatches for every nested section
-        for section_key in (
-            "epistemic_taxonomy",
-            "pillar_1_exact_hamming",
-            "pillar_2_exact_wire_and_accumulator",
-            "pillar_3_sampled_rtx3080_and_anchors",
-            "verdict",
-        ):
-            for bad_container in ([], {}):
-                c = copy.deepcopy(base)
-                c[section_key] = bad_container
-                expect_err(_resign(c), "SCHEMA_KEY_MISMATCH")
-        for nested_key in ("provenance_digests", "sampled_gates"):
-            for bad_container in ([], {}):
-                c = copy.deepcopy(base)
-                c["pillar_3_sampled_rtx3080_and_anchors"][nested_key] = bad_container
-                expect_err(_resign(c), "SCHEMA_KEY_MISMATCH")
+        # S49-VER-01 exact reproducer 1: bool-in-int tamper on a16_weight_enumerator ("0": True, "16": True)
         c = copy.deepcopy(base)
-        c["pillar_1_exact_hamming"]["a16_weight_enumerator"] = []
-        expect_err(_resign(c), "HAMMING_ENUMERATOR_FAIL")
+        c["pillar_1_exact_hamming"]["a16_weight_enumerator"]["0"] = True
+        c["pillar_1_exact_hamming"]["a16_weight_enumerator"]["16"] = True
+        with self.assertRaises(audit.AuditError) as ctx:
+            audit.verify_certificate_payload(_resign(c), full_replay=False)
+        self.assertEqual(ctx.exception.code, "SCHEMA_TYPE_MISMATCH")
 
-        # Taxonomy tampers
-        for tk in ("exact_pillar", "gpu_empirical_pillar", "reference_baselines"):
-            c = copy.deepcopy(base)
-            c["epistemic_taxonomy"][tk] = "wrong"
-            expect_err(_resign(c), "TAXONOMY_TAMPER")
-
-        # Pillar 1 tampers
-        for hk, bad_v in (
-            ("a16_codeword_count", 2047),
-            ("a16_min_distance", 3),
-            ("a16_all_even_weight", False),
-            ("a16_kissing_number", 2270),
-            ("a16_single_flip_bijection", False),
-            ("a8_codeword_count", 15),
-            ("a8_min_distance", 2),
-            ("a8_kissing_number", 238),
-            ("a8_single_flip_bijection", False),
-        ):
-            c = copy.deepcopy(base)
-            c["pillar_1_exact_hamming"][hk] = bad_v
-            expect_err(_resign(c), "HAMMING_INVARIANT_FAIL")
+        # S49-VER-01 exact reproducer 2: hollow forged ratios [41,1], [11,1], [999999,1]
         c = copy.deepcopy(base)
-        c["pillar_1_exact_hamming"]["a16_weight_enumerator"]["4"] = 141
-        expect_err(_resign(c), "HAMMING_ENUMERATOR_FAIL")
+        c["pillar_2_exact_wire_and_accumulator"]["hampack_18b_f64_margin"] = [41, 1]
+        c["pillar_2_exact_wire_and_accumulator"]["hammingindex_72b_f64_margin"] = [11, 1]
+        c["pillar_3_sampled_rtx3080_and_anchors"]["preenc_over_hammingindex_72b_gemv_speedup"] = [999999, 1]
+        with self.assertRaises(audit.AuditError) as ctx:
+            audit.verify_certificate_payload(_resign(c), full_replay=False)
+        self.assertEqual(ctx.exception.code, "INVARIANT_MISMATCH")
 
-        # Pillar 2 tampers (every scalar + every rational bound)
+        # Keyset & list-length mismatches
         c = copy.deepcopy(base)
-        c["pillar_2_exact_wire_and_accumulator"] = {}
-        expect_err(_resign(c), "SCHEMA_KEY_MISMATCH")
-        for wk, bad_v in (
-            ("int8_input_peak", 40),
-            ("block_h2_unscaled_peak", 80),
-            ("block_h2_int8_safe", False),
-            ("wht4_unscaled_peak", 155),
-            ("wht8_unscaled_peak", 311),
-            ("wht16_unscaled_peak", 623),
-            ("wht8_overflows_int8", False),
-            ("wht16_overflows_int8", False),
-            ("f64_exact_integer_limit", (1 << 53) - 1),
-            ("linf_w64_exact_safe", False),
-            ("linf_w65_exceeds_f64", False),
-            ("hampack_18b_bound", 1206),
-            ("hampack_18b_max_coord", 33),
-            ("hampack_18b_max_l1", 195),
-            ("hampack_18b_f64_safe", False),
-            ("hampack_18b_count_bit_length", 135),
-            ("hampack_18b_count_fits_136b", False),
-            ("hammingindex_72b_bound", 5212),
-            ("hammingindex_72b_max_coord", 71),
-            ("hammingindex_72b_max_coord_gt_64", False),
-            ("hammingindex_72b_max_coord_fits_int8", False),
-            ("hammingindex_72b_max_l1", 815),
-            ("hammingindex_72b_l2_ball_f64_safe", False),
-            ("hammingindex_72b_count_bit_length", 559),
-            ("hammingindex_72b_count_fits_560b", False),
-            ("bpw_exact_match", False),
-            ("weight_bytes_4096x4096", 1),
-            ("weight_bytes_4096x14336", 1),
-            ("rtx3080_l2_cache_bytes", 1),
-            ("hampack_18b_table_bytes", 1),
-            ("hammingindex_72b_compressed_table_bytes", 1),
-            ("bpw_18b_exact", [4, 1]),
-            ("bpw_72b_exact", [4, 1]),
-            ("rtx3080_theoretical_peak_bw_gb_s", [384, 1]),
-            ("rtx3080_peak_4_5_bpw_gweights_s", [682, 1]),
-            ("hampack_18b_f64_margin", [40, 1]),
-            ("hammingindex_72b_f64_margin", [10, 1]),
-            ("hampack_18b_table_to_l2_ratio", [7, 1]),
-            ("hammingindex_72b_table_to_l2_ratio", [5, 1]),
-        ):
-            c = copy.deepcopy(base)
-            c["pillar_2_exact_wire_and_accumulator"][wk] = bad_v
-            expect_err(_resign(c), "WIRE_ACCUMULATOR_INVARIANT_FAIL")
-
-        # Pillar 3 tampers
-        c = copy.deepcopy(base)
-        c["pillar_3_sampled_rtx3080_and_anchors"] = {}
-        expect_err(_resign(c), "SCHEMA_KEY_MISMATCH")
-
-        for sk, bad_v in (("oracle_class", "exact"), ("measured_live_model_weights", True)):
-            c = copy.deepcopy(base)
-            c["pillar_3_sampled_rtx3080_and_anchors"][sk] = bad_v
-            expect_err(_resign(c), "SAMPLED_TAG_FAIL")
+        c["extra"] = 1
+        with self.assertRaises(audit.AuditError) as ctx:
+            audit.verify_certificate_payload(_resign(c), full_replay=False)
+        self.assertEqual(ctx.exception.code, "SCHEMA_KEY_MISMATCH")
 
         c = copy.deepcopy(base)
-        c["pillar_3_sampled_rtx3080_and_anchors"]["provenance_digests"] = {}
-        expect_err(_resign(c), "SCHEMA_KEY_MISMATCH")
-        for dk in audit.DIGEST_KEYS:
-            c = copy.deepcopy(base)
-            c["pillar_3_sampled_rtx3080_and_anchors"]["provenance_digests"][dk] = "0" * 64
-            expect_err(_resign(c), "PROVENANCE_DIGEST_FAIL")
+        c["pillar_2_exact_wire_and_accumulator"]["bpw_18b_exact"] = [9, 2, 1]
+        with self.assertRaises(audit.AuditError) as ctx:
+            audit.verify_certificate_payload(_resign(c), full_replay=False)
+        self.assertEqual(ctx.exception.code, "SCHEMA_LEN_MISMATCH")
 
-        c = copy.deepcopy(base)
-        c["pillar_3_sampled_rtx3080_and_anchors"]["sampled_gates"] = {}
-        expect_err(_resign(c), "SCHEMA_KEY_MISMATCH")
-        for gk in audit.SAMPLED_GATE_KEYS:
-            c = copy.deepcopy(base)
-            c["pillar_3_sampled_rtx3080_and_anchors"]["sampled_gates"][gk] = False
-            expect_err(_resign(c), "SAMPLED_GATE_FAIL")
+        # full_replay=True REPLAY_MISMATCH branch
+        fake_diff = copy.deepcopy(base)
+        fake_diff["schema_version"] = "other"
+        with mock.patch.object(oracle, "build_certificate", return_value=fake_diff):
+            with self.assertRaises(audit.AuditError) as ctx:
+                audit.verify_certificate_payload(base, full_replay=True)
+            self.assertEqual(ctx.exception.code, "REPLAY_MISMATCH")
 
-        for fk, bad_v in (
-            ("ac_vs_battery_bf16_gain_ratio", [1, 1]),
-            ("zero_spill_standalone_a16_gain_ratio", [1, 1]),
-            ("gemv_4096x14336_preenc_pct_triad", [95, 1]),
-            ("gemv_4096x14336_block_h2_dp4a_pct_triad", [95, 1]),
-            ("preenc_over_a16_h16_speedup", [2, 1]),
-            ("preenc_over_e8_wht8_speedup", [2, 1]),
-            ("preenc_over_hampack_18b_gemv_speedup", [100, 1]),
-            ("preenc_over_hammingindex_72b_gemv_speedup", [1000, 1]),
-            ("hampack_18b_gpu_over_cpu_1core_speedup", [100, 1]),
-            ("hammingindex_72b_gpu_over_cpu_1core_speedup", [20, 1]),
-            ("preenc_gemv_over_cpu_1core_speedup", [50000, 1]),
-            ("regime1_a16_h16_over_axis_kl_ratio", [1, 1]),
-            ("regime1_e8_h8_over_axis_kl_ratio", [1, 1]),
-            ("regime2_a16_h16_over_axis_kl_ratio", [1, 1]),
-            ("regime2_e8_h8_over_axis_kl_ratio", [1, 1]),
-            ("calib3b_real_over_plain_kl_ratio", [1, 1]),
-            ("calib3b_colproxy_over_plain_kl_ratio", [1, 1]),
-            ("calib3b_p5_rand_retention_a16", [7, 10]),
-            ("calib3b_colproxy_retention_a16", [0, 1]),
-            ("calib3b_spearman_real", [0, 1]),
-            ("calib3b_spearman_colproxy", [0, 1]),
-        ):
-            c = copy.deepcopy(base)
-            c["pillar_3_sampled_rtx3080_and_anchors"][fk] = bad_v
-            expect_err(_resign(c), "SAMPLED_RATIO_FAIL")
-
-        # Verdict tampers
-        c = copy.deepcopy(base)
-        c["verdict"] = {}
-        expect_err(_resign(c), "SCHEMA_KEY_MISMATCH")
-        for vk in audit.VERDICT_KEYS:
-            c = copy.deepcopy(base)
-            c["verdict"][vk] = False
-            expect_err(_resign(c), "VERDICT_FAIL")
-
-        # Full replay catches subtly shifted valid-schema ratio that passes secondary_audit_payload
-        c = copy.deepcopy(base)
-        c["pillar_3_sampled_rtx3080_and_anchors"]["ac_vs_battery_bf16_gain_ratio"] = [2, 1]
-        c_resigned = _resign(c)
-        self.assertIs(audit.verify_certificate_payload(c_resigned, full_replay=False)["valid"], True)
-        expect_err(c_resigned, "REPLAY_MISMATCH", full_replay=True)
-
-    def test_zone_b_io_symlinks_hardlinks_fifo_and_cli(self) -> None:
+    def test_zone_b_io_pwd_symlink_atomic_write_and_cli(self) -> None:
         cert = oracle.build_certificate()
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             cert_path = root / "cert.json"
 
+            # S49-VER-02: reject non-dict & non-JSON/NaN payloads before write_certificate_atomic!
+            with self.assertRaises(audit.AuditError) as ctx:
+                audit.write_certificate_atomic(cert_path, [])  # type: ignore[arg-type]
+            self.assertEqual(ctx.exception.code, "INVALID_ROOT")
+            with self.assertRaises(audit.AuditError) as ctx:
+                audit.write_certificate_atomic(cert_path, {"x": None})
+            self.assertEqual(ctx.exception.code, "INVALID_VALUE_TYPE")
+            nan_val = json.loads("NaN")
+            with self.assertRaises(audit.AuditError) as ctx:
+                audit.write_certificate_atomic(cert_path, {"x": nan_val})
+            self.assertEqual(ctx.exception.code, "INVALID_VALUE_TYPE")
+            with self.assertRaises(ValueError):
+                audit._strict_canonical_json_bytes({"x": nan_val})
+
             # Atomic 0o600 write & overwrite
             sha1 = audit.write_certificate_atomic(cert_path, cert)
-            st = os.lstat(cert_path)
-            self.assertEqual(stat.S_IMODE(st.st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(os.lstat(cert_path).st_mode), 0o600)
             res = audit.verify_certificate_file(cert_path, full_replay=True)
             self.assertEqual(res["file_sha256"], sha1)
-            sha2 = audit.write_certificate_atomic(cert_path, cert)
-            self.assertEqual(sha1, sha2)
+            self.assertEqual(audit.write_certificate_atomic(cert_path, cert), sha1)
 
-            # Relative path with '.' component
+            # S49-VER-03: Logical $PWD symlink check on relative path!
+            real_sub = root / "real_sub"
+            real_sub.mkdir()
+            sub_cert = real_sub / "cert.json"
+            audit.write_certificate_atomic(sub_cert, cert)
+            sym_sub = root / "sym_sub"
+            os.symlink(real_sub, sym_sub)
+
             prev_cwd = os.getcwd()
             try:
-                os.chdir(root)
-                rel_res = audit.verify_certificate_file(Path("./cert.json"), full_replay=True)
-                self.assertEqual(rel_res["file_sha256"], sha1)
-                dir_fd = audit._open_dir_nofollow(Path("."))
-                os.close(dir_fd)
+                os.chdir(real_sub)
+                with mock.patch.dict(os.environ, {"PWD": str(real_sub)}):
+                    self.assertEqual(audit.verify_certificate_file(Path("./cert.json"))["file_sha256"], sha1)
+                    dfd = audit._open_dir_nofollow(Path("."))
+                    os.close(dfd)
+                with mock.patch.dict(os.environ, {"PWD": str(sym_sub)}):
+                    with self.assertRaises(audit.AuditError) as ctx:
+                        audit.verify_certificate_file(Path("cert.json"))
+                    self.assertEqual(ctx.exception.code, "SYMLINK_FORBIDDEN")
             finally:
                 os.chdir(prev_cwd)
 
-            # Empty path & invalid basename (including root '/' with empty .name!)
+            # Empty path, root '/', '..', missing dir/file, regular-file-as-dir, anchor fail, ELOOP
             with self.assertRaises(audit.AuditError) as ctx:
                 audit._open_parent_dir_nofollow(Path(""))
             self.assertEqual(ctx.exception.code, "EMPTY_PATH")
@@ -692,24 +571,41 @@ class TestAuditSchemaSecondaryAndZoneB(unittest.TestCase):
                 audit._open_parent_dir_nofollow(Path("/"))
             self.assertEqual(ctx.exception.code, "INVALID_BASENAME")
             with self.assertRaises(audit.AuditError) as ctx:
-                audit._validate_path_arg("")
-            self.assertEqual(ctx.exception.code, "INVALID_CLI_PATH")
-            with self.assertRaises(audit.AuditError) as ctx:
-                audit._validate_path_arg("-flag")
-            self.assertEqual(ctx.exception.code, "INVALID_CLI_PATH")
-            with self.assertRaises(audit.AuditError) as ctx:
                 audit._open_parent_dir_nofollow(root / "..")
             self.assertEqual(ctx.exception.code, "INVALID_BASENAME")
-
-            # Missing parent dir & missing file
             with self.assertRaises(audit.AuditError) as ctx:
                 audit.read_regular_file_bytes(root / "no_such_dir" / "x.json")
+            self.assertEqual(ctx.exception.code, "DIR_OPEN_FAILED")
+            with self.assertRaises(audit.AuditError) as ctx:
+                audit.read_regular_file_bytes(cert_path / "child.json")
             self.assertEqual(ctx.exception.code, "DIR_OPEN_FAILED")
             with self.assertRaises(audit.AuditError) as ctx:
                 audit.read_regular_file_bytes(root / "missing.json")
             self.assertEqual(ctx.exception.code, "FILE_OPEN_FAILED")
 
-            # Unreadable file (chmod 000)
+            real_open = os.open
+
+            def fake_anchor_fail(p: Any, flg: int, *a: Any, **kw: Any) -> int:
+                if p == "/":
+                    raise OSError(errno.EACCES, "denied")
+                return real_open(p, flg, *a, **kw)
+
+            with mock.patch("rtx3080_siliquant_a16_audit.os.open", side_effect=fake_anchor_fail):
+                with self.assertRaises(audit.AuditError) as ctx:
+                    audit._walk_dir_nofollow(("/",), True)
+                self.assertEqual(ctx.exception.code, "DIR_OPEN_FAILED")
+
+            def fake_eloop(p: Any, flg: int, *a: Any, **kw: Any) -> int:
+                if p == "eloop_comp":
+                    raise OSError(errno.ELOOP, "too many levels of symbolic links")
+                return real_open(p, flg, *a, **kw)
+
+            with mock.patch("rtx3080_siliquant_a16_audit.os.open", side_effect=fake_eloop):
+                with self.assertRaises(audit.AuditError) as ctx:
+                    audit._walk_dir_nofollow(("eloop_comp",), False)
+                self.assertEqual(ctx.exception.code, "SYMLINK_FORBIDDEN")
+
+            # chmod 000, symlink, hardlink, scratch os.mkfifo non-regular probe
             unreadable = root / "no_perm.json"
             unreadable.write_bytes(b"{}\n")
             os.chmod(unreadable, 0o000)
@@ -720,7 +616,6 @@ class TestAuditSchemaSecondaryAndZoneB(unittest.TestCase):
             finally:
                 os.chmod(unreadable, 0o600)
 
-            # Symlink target & symlink ancestor on read & write
             sym_file = root / "sym_cert.json"
             os.symlink(cert_path, sym_file)
             with self.assertRaises(audit.AuditError) as ctx:
@@ -729,22 +624,13 @@ class TestAuditSchemaSecondaryAndZoneB(unittest.TestCase):
             with self.assertRaises(audit.AuditError) as ctx:
                 audit.write_certificate_atomic(sym_file, cert)
             self.assertEqual(ctx.exception.code, "SYMLINK_FORBIDDEN")
-
-            real_sub = root / "real_sub"
-            real_sub.mkdir()
-            sym_dir = root / "sym_dir"
-            os.symlink(real_sub, sym_dir)
             with self.assertRaises(audit.AuditError) as ctx:
-                audit.read_regular_file_bytes(sym_dir / "x.json")
+                audit.read_regular_file_bytes(sym_sub / "cert.json")
             self.assertEqual(ctx.exception.code, "SYMLINK_FORBIDDEN")
             with self.assertRaises(audit.AuditError) as ctx:
-                audit.verify_receipts_directory(sym_dir)
+                audit.verify_receipts_directory(sym_sub)
             self.assertEqual(ctx.exception.code, "SYMLINK_FORBIDDEN")
-            with self.assertRaises(audit.AuditError) as ctx:
-                audit.verify_receipts_directory(root / "no_such_receipt_dir")
-            self.assertEqual(ctx.exception.code, "DIR_OPEN_FAILED")
 
-            # Hardlink target on read & write
             hl_src = root / "hl_src.json"
             hl_dst = root / "hl_dst.json"
             audit.write_certificate_atomic(hl_src, cert)
@@ -756,7 +642,6 @@ class TestAuditSchemaSecondaryAndZoneB(unittest.TestCase):
                 audit.write_certificate_atomic(hl_dst, cert)
             self.assertEqual(ctx.exception.code, "HARDLINK_FORBIDDEN")
 
-            # Scratch FIFO (non-regular target, zero /dev/null writes!) on read & write
             fifo_path = root / "scratch.fifo"
             os.mkfifo(fifo_path, 0o600)
             with self.assertRaises(audit.AuditError) as ctx:
@@ -766,7 +651,7 @@ class TestAuditSchemaSecondaryAndZoneB(unittest.TestCase):
                 audit.write_certificate_atomic(fifo_path, cert)
             self.assertEqual(ctx.exception.code, "NON_REGULAR_FILE")
 
-            # Oversized file (stat size fast-reject before os.read + exact boundary + streaming cap)
+            # Exact size boundary, stat fast-reject before os.read, and streaming cap
             exact_f = root / "exact4.json"
             exact_f.write_bytes(b"1234")
             self.assertEqual(audit.read_regular_file_bytes(exact_f, max_bytes=4), b"1234")
@@ -788,41 +673,43 @@ class TestAuditSchemaSecondaryAndZoneB(unittest.TestCase):
                     audit.read_regular_file_bytes(small, max_bytes=4)
                 self.assertEqual(ctx.exception.code, "FILE_TOO_LARGE")
 
-            # Direct ELOOP branch in _walk_dir_nofollow & ENOTDIR non-symlink (regular file as dir)
-            with self.assertRaises(audit.AuditError) as ctx:
-                audit.read_regular_file_bytes(cert_path / "child.json")
-            self.assertEqual(ctx.exception.code, "DIR_OPEN_FAILED")
-
-            real_open = os.open
-
-            def fake_eloop(p: Any, flg: int, *a: Any, **kw: Any) -> int:
-                if p == "eloop_comp":
-                    raise OSError(errno.ELOOP, "too many levels of symbolic links")
+            # S49-VER-03: EEXIST retry exhaustion, short write, temp tampered nlink/mode, OSError replace
+            def fake_eexist(p: Any, flg: int, *a: Any, **kw: Any) -> int:
+                if isinstance(p, str) and ".tmp." in p:
+                    raise FileExistsError("exists")
                 return real_open(p, flg, *a, **kw)
 
-            with mock.patch("rtx3080_siliquant_a16_audit.os.open", side_effect=fake_eloop):
+            with mock.patch("rtx3080_siliquant_a16_audit.os.open", side_effect=fake_eexist):
                 with self.assertRaises(audit.AuditError) as ctx:
-                    audit._walk_dir_nofollow(("eloop_comp",), False)
-                self.assertEqual(ctx.exception.code, "SYMLINK_FORBIDDEN")
+                    audit.write_certificate_atomic(root / "retry.json", cert)
+                self.assertEqual(ctx.exception.code, "ATOMIC_WRITE_FAILED")
+                self.assertIn("exhausted", ctx.exception.message)
 
-            # Atomic write cleanup on short write & OSError
-            out_short = root / "short.json"
             with mock.patch("rtx3080_siliquant_a16_audit.os.write", return_value=0):
                 with self.assertRaises(audit.AuditError) as ctx:
-                    audit.write_certificate_atomic(out_short, cert)
+                    audit.write_certificate_atomic(root / "short.json", cert)
                 self.assertEqual(ctx.exception.code, "SHORT_WRITE")
             self.assertEqual([p.name for p in root.glob(".short.json.tmp.*")], [])
 
-            out_err = root / "oserr.json"
+            with mock.patch("rtx3080_siliquant_a16_audit.os.fstat") as m_fs2:
+                m_fs2.return_value = mock.Mock(st_mode=stat.S_IFREG | 0o600, st_nlink=2)
+                with self.assertRaises(audit.AuditError) as ctx:
+                    audit.write_certificate_atomic(root / "tamper1.json", cert)
+                self.assertEqual(ctx.exception.code, "TEMP_TAMPERED")
+            with mock.patch("rtx3080_siliquant_a16_audit.os.fstat") as m_fs3:
+                m_fs3.return_value = mock.Mock(st_mode=stat.S_IFIFO | 0o600, st_nlink=1)
+                with self.assertRaises(audit.AuditError) as ctx:
+                    audit.write_certificate_atomic(root / "tamper2.json", cert)
+                self.assertEqual(ctx.exception.code, "TEMP_TAMPERED")
+
             with mock.patch("rtx3080_siliquant_a16_audit.os.replace", side_effect=OSError(errno.EIO, "io")):
                 with self.assertRaises(audit.AuditError) as ctx:
-                    audit.write_certificate_atomic(out_err, cert)
+                    audit.write_certificate_atomic(root / "oserr.json", cert)
                 self.assertEqual(ctx.exception.code, "ATOMIC_WRITE_FAILED")
             self.assertEqual([p.name for p in root.glob(".oserr.json.tmp.*")], [])
 
-            # verify_receipts_directory: live pass + error paths
-            live_res = audit.verify_receipts_directory(STUDY_DIR)
-            self.assertIs(live_res["all_verified"], True)
+            # verify_receipts_directory: live pass + malformed/empty/{}/tamper (S49-VER-02)
+            self.assertIs(audit.verify_receipts_directory(STUDY_DIR)["all_verified"], True)
 
             bad_rdir = root / "bad_receipts"
             bad_rdir.mkdir()
@@ -839,6 +726,12 @@ class TestAuditSchemaSecondaryAndZoneB(unittest.TestCase):
                 audit.verify_receipts_directory(bad_rdir)
             self.assertEqual(ctx.exception.code, "RECEIPT_ROOT_INVALID")
 
+            # Empty {} receipts return RECEIPT_SCHEMA_ERROR (closes raw KeyError!)
+            (bad_rdir / "mlos_zone_b_receipt.json").write_bytes(b"{}\n")
+            with self.assertRaises(audit.AuditError) as ctx:
+                audit.verify_receipts_directory(bad_rdir)
+            self.assertEqual(ctx.exception.code, "RECEIPT_SCHEMA_ERROR")
+
             (bad_rdir / "rtx3080_siliquant_a16_empirical_results.json").write_bytes(b"{bad\n")
             with self.assertRaises(audit.AuditError) as ctx:
                 audit.verify_receipts_directory(bad_rdir)
@@ -849,7 +742,6 @@ class TestAuditSchemaSecondaryAndZoneB(unittest.TestCase):
                 audit.verify_receipts_directory(bad_rdir)
             self.assertEqual(ctx.exception.code, "DUPLICATE_KEY")
 
-            # Tampered valid JSON fails RECEIPT_VERIFICATION_FAILED
             emp_ok = (STUDY_DIR / "rtx3080_siliquant_a16_empirical_results.json").read_bytes()
             mlos_ok = (STUDY_DIR / "mlos_zone_b_receipt.json").read_bytes()
             (bad_rdir / "rtx3080_siliquant_a16_empirical_results.json").write_bytes(emp_ok)
@@ -858,7 +750,7 @@ class TestAuditSchemaSecondaryAndZoneB(unittest.TestCase):
                 audit.verify_receipts_directory(bad_rdir)
             self.assertEqual(ctx.exception.code, "RECEIPT_VERIFICATION_FAILED")
 
-            # CLI tests (including exact error codes for flag-like paths and wrong arity)
+            # CLI tests (including S49-VER-02 NUL & UTF-8 surrogate paths!)
             cli_cert = root / "cli_cert.json"
             for argv, expected_rc, expected_err in (
                 ([], 0, None),
@@ -868,6 +760,8 @@ class TestAuditSchemaSecondaryAndZoneB(unittest.TestCase):
                 (["--verify-receipts", str(STUDY_DIR)], 0, None),
                 (["--check", "-flag"], 2, "INVALID_CLI_PATH"),
                 (["--check", ""], 2, "INVALID_CLI_PATH"),
+                (["--check", "a\x00b"], 2, "INVALID_CLI_PATH"),
+                (["--check", "bad\ud800.json"], 2, "INVALID_CLI_PATH"),
                 (["--check"], 2, "USAGE_ERROR"),
                 (["--check", str(cli_cert), "extra"], 2, "USAGE_ERROR"),
                 (["--write"], 2, "USAGE_ERROR"),

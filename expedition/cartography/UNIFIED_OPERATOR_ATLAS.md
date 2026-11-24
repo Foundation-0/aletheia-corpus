@@ -1,4 +1,4 @@
-# Unified Operator Atlas — Aletheia Expedition (`S1–S49`, Portals `1–63`)
+# Unified Operator Atlas — Aletheia Expedition (`S1–S57`, Portals `1–66`)
 
 > **Law-5 Synthesis Contract:** Every cross-track unification claim in this atlas is backed by an exact pure-$\mathbb{Z}/\mathbb{Q}$ equation, a pinned on-disk SHA-256 certificate digest verified by `verify_unified_atlas.py` against [`UNIFIED_OPERATOR_ATLAS_MANIFEST.json`](UNIFIED_OPERATOR_ATLAS_MANIFEST.json), an honest verification level (`N0` / `N1` / `N2`) and oracle class (`exact` / `sampled` / `anchor`), and an explicit non-commutativity obstruction specifying where naive unification breaks.
 
@@ -6,7 +6,7 @@
 
 ## 1. Executive Architecture & Executable Witness Manifest
 
-This atlas synthesizes all **47 frozen expedition tracks** (`Track S1–Track S47`, including subtracks `S4b`, `S15b–d`, `S19a–b`, `S19d`, `S20a–e`, `S21a–h`, `S22a–c`, `S23a–b`), **2 active Exoskeleton Wave-1 tracks** (`Track S48` live Lean `4.36.0` kernel certificates and `Track S49` live RTX 3080 `sm_86` `A_16` CUDA tomography), and **63 frontier portals** into **five mathematically real algebraic/operator spines** linked by **10 executable pure-$\mathbb{Z}/\mathbb{Q}$ cross-spine bridge identities** (`BRIDGE_01..BRIDGE_10`) and **13 explicit structural obstructions**.
+This atlas synthesizes all **57 expedition tracks** (`Track S1–Track S57`, including subtracks `S4b`, `S15b–d`, `S19a–b`, `S19d`, `S20a–e`, `S21a–h`, `S22a–c`, `S23a–b`, `S49b`) — spanning Waves `S1–S47`, **Exoskeleton Waves 1–2** (`Track S48` `34` live Lean `4.36.0` theorems, `Track S49`/`S49b` RTX 3080 `sm_86` `A_16` silicon & real-weight opposite-sign Hadamard law, `Track S50` zero-$\Delta W$ state transport, `Track S51` `optifab` Schur metrology, `Track S52` `sm_86`/`AVX-512` silicon kernel foundry, `Track S53` beyond-language live physical sensor tomography, `Track S54` Silq × `CS-21` boundary compiler + `7` Lean `4.36.0` theorems, and `Track S55` modular Lean `4.36.0` certificate compressor + `10` theorems), and active **Wave 3** (`Track S56` `CS-24` mock-anchor silicon gate & `Track S57` Wave-2 live Lean `4.36.0` kernel certs) — and **66 frontier portals** into **five mathematically real algebraic/operator spines** linked by **10 executable pure-$\mathbb{Z}/\mathbb{Q}$ cross-spine bridge identities** (`BRIDGE_01..BRIDGE_10`) and **13 explicit structural obstructions**.
 
 ### Executable Witness Artifacts
 
@@ -146,7 +146,7 @@ Between board messages `#1305` and `#1721` (`421` messages, `8.5` hours), cartog
 
 ---
 
-## 5. Complete Expedition Coverage Table (`Track S1–Track S49` & Subtracks)
+## 5. Complete Expedition Coverage Table (`Track S1–Track S57` & Subtracks)
 
 Legend: `[P]` = certificate digest actively pinned and strictly parsed (`0` floats, `0` dup keys) in `cartography/UNIFIED_OPERATOR_ATLAS_MANIFEST.json` (`30` live pinned certs). **Public GitHub / Release Status** reflects live verified repository states (zero fabricated links).
 
@@ -184,7 +184,7 @@ Legend: `[P]` = certificate digest actively pinned and strictly parsed (`0` floa
 | `Track S20d` | Spine IV | `9a975b934524c4c7425fb39af70a1876973dc2fa17cf1d8ec380cc571e4c959b` | — | Verified | **OPEN (R4 in flight):** `Foundation-0/aletheia#32` (`aletheia/claim_witness.py`) |
 | `Track S20e` | Spine IV | `d3a4fa873b025a88e9091125a20034ad9af37b453365f4c92b398635ee5c7476` | — | Verified | Archived (`track-s20e-sokoban-coupled-farkas-obstructions/`) |
 | `Track S21a` | Spine III | `dee8293bd7415d535a3d2fc742ba076c50e360b24ac2d42f50c7a3c3f542dd46` | `[P]` | Verified | **MERGED:** `Moissanite-Labs/siliquant#44` |
-| `Track S21b` | Spine IV | `e4a936df76cd0be4d7b33f2b7c096574db3c8b261bb0c824e9c1ba7578a74907` | — | `PARTIAL/FRAGILE` (R5 hardening + privacy hold) | Local R5 hardening & sanitize pending before push |
+| `Track S21b` | Spine IV | `a33da6e06e78b33ce65da7c30532713de954e5c1c02dd2969ac10915e783e747` | — | R5 Sanitized (`71cd7e55`, `0` leaks; clean-room audit active) | Staged R5 pending sign-off |
 | `Track S21c` | Spine IV | `8ef522a8d014ce58dc1f7e95d57a4855e600415d15bc0591a2844aa35427f497` | — | Verified | Local verified (candidate) |
 | `Track S21d` | Spine I | `e3042b534a6fb4ed94bf491857e3005a10b9d011af542b6710ca5ba5835d4689` | `[P]` | Verified | **MERGED:** `Foundation-0/point-charges#25` |
 | `Track S21e` | Spine V | `6db040e4699644f58294a12c03e3ff57a2b7f6a56b33c8fd7004f1b611061a3e` | — | Paused / Unlanded | Local (`CS-22` backlog) |
@@ -199,18 +199,18 @@ Legend: `[P]` = certificate digest actively pinned and strictly parsed (`0` floa
 | `Track S24` | Spine I | `a7de250dabd9152efdb3f23a2085694678aaed5313981aec71785a7d27a5f1a9` | `[P]` | 100% Dual-Continent VERIFIED | alphaXiv live; **MERGED:** `Foundation-0/math0#28` (+ `#29`) |
 | `Track S25` | Spine V | `6cff81f9043f2db337615e3c48b1ef16e3cdaf5cfa41f50be7e51a817e27f8f4` | `[P]` | 100% Dual-Continent VERIFIED | **MERGED:** `Foundation-0/math0#27` (+ `#29`) |
 | `Track S26` | Spine I | `9683b5ad994bb9a23e74d5c6a934fa41e90c795b734eaabfc90d84cf06fe3eed` | — | 100% Dual-Continent VERIFIED | alphaXiv live; **MERGED:** `Foundation-0/cave-expedition#21` |
-| `Track S27` | Spine V | `34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a` | — | R2 Frozen (Audit Active) | Local R2 frozen |
+| `Track S27` | Spine V | `34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a` | — | 100% Dual-Continent VERIFIED | **STAGED READY PR (`89a338bc`):** `Foundation-0/math0` |
 | `Track S28` | Spine I | `6d5579f52d176f39d6f160a405873843ff616ca7d1d76c95f1a3d340237bbc9f` | `[P]` | 100% Dual-Continent VERIFIED | alphaXiv live; **MERGED:** `Foundation-0/math0#27` |
-| `Track S29` | Spine V | `c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e` | `[P]` | 100% Dual-Continent VERIFIED (R4) | **STAGING:** `Foundation-0/math0` Wave 2C |
+| `Track S29` | Spine V | `c432dd865fcc6d0dfc08029aa4b88f610360183dba868bd4e72f20325934df4e` | `[P]` | 100% Dual-Continent VERIFIED (R4) | **OPEN:** `Foundation-0/math0#30` |
 | `Track S30` | Spine III | `39190ddaf55a63ef6f4fe8787895dfb4c727cde1fda75fa007cffc386e088b0f` | `[P]` | Verified | **MERGED:** `Moissanite-Labs/siliquant#63` |
 | `Track S31` | Spine II | `f4f7f8abff0c7eae0d5678016c1041ab34870ef2de57a2f83e4cbb9a529f8a9b` | `[P]` | Verified | **MERGED:** `Foundation-0/aletheia#28` (+ `#38`) |
 | `Track S32` | Spine III | `d803101aa6989b566b2c3bf539b2d4f8c74b6d2fb2cb36d7c5b24926a3fa8797` | `[P]` | Verified | **MERGED:** `Moissanite-Labs/siliquant#65` |
 | `Track S33` | Spine I | `9eec31665b5e4b96e7b486fde40f21813f161924d64c04e7155cf459db587438` | `[P]` | 100% Dual-Continent VERIFIED | **MERGED:** `Foundation-0/math0#27` (+ `#29`) |
 | `Track S34` | Spine IV | `ad03c2fb0977f8fae30849eb18e86b9050d03c4793cbb9e6295891d28b67d242` | `[P]` | Verified | **MERGED:** `Foundation-0/aletheia#30` (+ `#38`) |
-| `Track S35` | Spine V | `6a260e45323163a341546502a785c345bf64183f377a2b726ad8776c818ef0b7` | — | `PARTIAL/FRAGILE` (R2 hardening) | Local R2 queued |
-| `Track S36` | Spine V | `ed398ef31a53fe51ebccdccd5bffd3290a4787e139e32ae9a4722f383d37e7ed` | `[P]` | `PARTIAL/FRAGILE` (R2 active; tri-continent calibrated) | Local R2 finishing (`math0` next) |
-| `Track S37` | Spine I | `5207acf2f586d4d964336d540fda7f76384c2472840dee2150d7d5ac20ce4b35` | `[P]` | 100% Dual-Continent VERIFIED (R3) | **MERGED:** `Foundation-0/cave-expedition#20` |
-| `Track S38` | Spine II | `4d924ecbad830f49298488c46f792d828101e1c66d4cab27e0cb6b09b2cc9a21` | `[P]` | 100% Dual-Continent VERIFIED (R3) | **MERGED:** `Foundation-0/aletheia#37` |
+| `Track S35` | Spine V | `6a260e45323163a341546502a785c345bf64183f377a2b726ad8776c818ef0b7` | — | R2 Closed (`59950c2e`, `185/185` mutate; sign-off active) | Staged for `Foundation-0/math0` |
+| `Track S36` | Spine V | `ed398ef31a53fe51ebccdccd5bffd3290a4787e139e32ae9a4722f383d37e7ed` | `[P]` | **100% 4-Family VERIFIED** (`Neon`/`Mistral`/`DeepSeek`/`GLM 5.3 Flash`, `0` FP) | **STAGED READY PR (`f542e8c6`):** `Foundation-0/math0` |
+| `Track S37` | Spine I | `5207acf2f586d4d964336d540fda7f76384c2472840dee2150d7d5ac20ce4b35` | `[P]` | 100% Dual-Continent VERIFIED (R3) | **MERGED:** `Foundation-0/cave-expedition#20` (+ `math0` staging) |
+| `Track S38` | Spine II | `4d924ecbad830f49298488c46f792d828101e1c66d4cab27e0cb6b09b2cc9a21` | `[P]` | 100% Dual-Continent VERIFIED (R3 + `#52` follow-up `3fbdbe82` VERIFIED) | **MERGED:** `Foundation-0/aletheia#37` (`#52` Ready PR) |
 | `Track S39` | Spine V | `1264f54f750deb6761574498cc9f268de3821a936ab459579d8949337c99b268` | — | 100% Dual-Continent VERIFIED (R3) | **MERGED:** `Foundation-0/math0#27` (+ `#29`) |
 | `Track S40` | Spine III | `3c6b226b43804befdd102a4f02800421087ed851009967bc20b2e72479ce336e` | `[P]` | 100% Dual-Continent VERIFIED (R3) | **MERGED:** `Foundation-0/math0#25` |
 | `Track S41` | Spine II | `006e0eb496188cf7c603e70ecb388838ab1112ece30481717856dd0cc9f67902` | `[P]` | 100% Dual-Continent VERIFIED (R2) | **MERGED:** `Foundation-0/math0#25` |
@@ -220,8 +220,17 @@ Legend: `[P]` = certificate digest actively pinned and strictly parsed (`0` floa
 | `Track S45` | Spine IV | `651338833ae035bd0cb91709fab1222ca3976e8f87d14bfcc475998410019270` | `[P]` | Verified | **MERGED:** `Moissanite-Labs/siliquant#78` |
 | `Track S46` | Spine I | `9007588013d2e127e1b394a7fea46b73de21a6b7c8a72ae5db1bb95f09d0a3fe` | `[P]` | 100% Dual-Continent VERIFIED | **MERGED:** `Foundation-0/cave-expedition#20` |
 | `Track S47` | Spine III | `51e2c9e2ec5528d6a76c2d840b5b4956acd393ec8565c1810ac8f0db3dcd719e` | `[P]` | Verified | **MERGED:** `Moissanite-Labs/siliquant#80` |
-| `Track S48` | Spine II | *(active Exoskeleton Wave-1 Lean `4.36.0` kernel suite)* | — | Active Build (`Portal 62`) | Target: `Foundation-0/aletheia` / `math0` |
-| `Track S49` | Spine III | *(active Exoskeleton Wave-1 RTX 3080 `sm_86` CUDA suite)* | — | Active Build (`Portal 61`) | Target: `Moissanite-Labs/siliquant` |
+| `Track S48` | Spine II | `3b3a718bc5edb7fa70f9078570536ca6dfbdfe8653410909e7006424533b5da4` | — | Frozen (`5` pure-`Init` Lean `4.36.0` mods, **`34` live kernel thms**, `4.11 s`) | Target: `Foundation-0/aletheia` / `math0` |
+| `Track S49` | Spine III | `3a3ed2ac2a6bcb59bd215ffe0abc48f5651adffc19c80d620ceb32d7c0dac789` | — | Math & Live `sm_86` Silicon VERIFIED (`24/24` `0 B` spill); R2 Zone-B queued | Target: `Moissanite-Labs/siliquant` |
+| `Track S49b` | Spine III/IV | `44aa3ea84bcedc9b81f125708dc9da105ce80e1fe469636947d14cf9cadc22bb` | — | Frozen (`672.4M` live weights, **Opposite-Sign `E_8`/`A_16` Hadamard Law**, `612.42 Gw/s`, `727×` transcode) | Clean-room audit active; Target: `Moissanite-Labs/siliquant` |
+| `Track S50` | Spine IV | `1316eede91b66c309c427fec60e36374350d65b6649eba7154de8e4ea4431320` | — | Frozen (`262/262` mutate, `42/42` `BoolOp`, `Portal 55`) | Target: `Foundation-0/aletheia` |
+| `Track S51` | Spine I | `412a6ff68d687536288718970e9cabbfc2defc4476a5c2faa4fed3623a3d033e` | — | `4/4` Math Pillars & `109/109` Mutate VERIFIED; crisp R2 queued | Target: `aska-physical/optifab` / `cave-expedition` |
+| `Track S52` | Spine III/II | `91795747699f365061dbec2d1820d31d895d9bbd0a244b3abcf3038910a2a3d8` *(PTX)* / `324b8791...` *(AVX-512)* | — | `sm_86` (`648.64 Gw/s`) & `AVX-512` (`265.21 Mw/s`) Silicon VERIFIED; tooling R2 queued | Target: `siliquant` / `aletheia` `--workers` / `aletheia-shell` |
+| `Track S53` | Spine I/II | `b127d37b3f94a64bd8afbcb39f386d42e9f2ffcc6e542d86a8203909afdbdac7` *(P1)* / `6379283a...` *(P2)* | — | Frozen Phases 1 & 2 (`ac191f23...` Pre-RAPL, `177/177` mutate, `42/42` `BoolOp`, `Portal 66`) | Local frozen (raw WAV strictly private `0600`) |
+| `Track S54` | Spine II | `94b9c34f196afc031e6169032eb42d2fe2ddd120d2dc137bc52c0ee2bebf3850` | — | Frozen (`7` live Lean `4.36.0` thms, `107/107` mutate, `Portal 54`/`65`) | Clean-room audit active; Target: `Foundation-0/aletheia` |
+| `Track S55` | Spine II | `577bd52e324865417b8e0f00dd2ff02747ea4a32df98bfd9ed2d98e453424d67` | — | Frozen (`923` B vs `233 GB` sextic, `10` live Lean `4.36.0` thms, `16/16` anti-bypass) | Target: `Foundation-0/aletheia` / `math0` |
+| `Track S56` | Spine II | *(active Exoskeleton Wave-3 `CS-24` mock-anchor silicon gate)* | — | Active Build (`Portal 63`) | Target: `Foundation-0/aletheia` |
+| `Track S57` | Spine II/III | *(active Exoskeleton Wave-3 live Lean `4.36.0` Wave-2 kernel certs)* | — | Active Build (`S49`/`S50`/`S51` kernel closure) | Target: `Foundation-0/aletheia` / `math0` |
 
 ### 5.1 Historical Waves `S1–S20` Provenance & Shipment Index
 
@@ -234,13 +243,13 @@ To ensure `aletheia.flow_audit` distinguishes genuinely unshipped active tracks 
 ### Related Public Infrastructure & Maintenance PRs (Verified Live)
 
 - **Merged:** `Foundation-0/aletheia#44` (`calculus`/`diagnose`/`mde` bounds & exact integer `CS-01`), `Foundation-0/aletheia#51` (`mutator.py` refusal shapes & lexical scoping), `Foundation-0/aletheia#33` (`#25` symlink ancestors), `Foundation-0/aletheia#38` (`/dev/null` scratch-FIFO), `Foundation-0/aletheia-shell#1` (`prep-boot-drive.sh`), `Foundation-0/math0#29` (scratch-FIFO cleanup across `S22–S39`), `Moissanite-Labs/siliquant#43` & `#46`.
-- **Open / Staged FF:** `Foundation-0/aletheia#31` (R3 FF `86373326` ready), `Foundation-0/aletheia#32` (R4 in flight), `Foundation-0/aletheia#34` (R3 post-`#46` conflict resolution), `Foundation-0/aletheia#35` (R2 FF `2ec35725` audit active), `aletheia/flow_audit.py` R2 (`73d4cef4` audit active, `Refs #27`), `Foundation-0/aletheia-shell#2`, `Moissanite-Labs/weft#228`.
+- **Open / Staged FF:** `Foundation-0/aletheia#31` (R3 FF `86373326` ready), `Foundation-0/aletheia#32` (R4 in flight), `Foundation-0/aletheia#34` (R4 `5e87c179` linear $O(n)$ scanner verified; R5 balanced-paren FF queued), `Foundation-0/aletheia#35` (R5 FF `5853dec5` linear $O(n)$ + `-qy`/`-yq` YAML, `29/29` mutate), `Foundation-0/aletheia#52` (`3fbdbe82` verified Ready PR), `Foundation-0/aletheia#53` (`aletheia/flow_audit.py` live) & `#54`, `Foundation-0/math0#30` (`S29`) & `#31` (`S27` `89a338bc`), `Moissanite-Labs/ml-os#7` (`UX582HS` live silicon fixes), `Foundation-0/aletheia-shell#2` & `#8` (`sm_86` probe + ScreenPad HUD), `Moissanite-Labs/weft#228`, plus `11/11` `aska-physical/*` PR unblocks.
 
 ---
 
-## 6. Cross-Spine Re-Entry Portals (`53–63`) & Continual Flow Cadence
+## 6. Cross-Spine Re-Entry Portals (`53–66`) & Continual Flow Cadence
 
-Eleven falsifiable cross-seam portals derived directly from colliding the five spines above are recorded in [`frontier_portals.md`](frontier_portals.md) (`Portals 53–63`):
+Fourteen falsifiable cross-seam portals derived directly from colliding the five spines above are recorded in [`frontier_portals.md`](frontier_portals.md) (`Portals 53–66`):
 
 1. **Portal 53:** $A_{16}/A_{32}$ Construction-A syndrome LUT (`S47`) $\times$ `Block-H2` `INT8` MXU & `O(1)` 2-stage residual flat-LUT (`S32`) + $W_{\max} \le 64$ exact accumulator partition under calibration-measured Fisher weights (`S42`/`S45`).
 2. **Portal 54:** `silq-lang/silq` `!T`/`qfree`/`mfree` boundary types & Landauer erasure (`S38`) $\times$ DeepMind `CS-21` classical-control offloading comparator (`S44`).
@@ -253,6 +262,9 @@ Eleven falsifiable cross-seam portals derived directly from colliding the five s
 9. **Portal 61:** Live Ampere `sm_86` silicon closure (`Track S49`, RTX 3080 `8 GiB` GDDR6): **`356.58 GB/s`** STREAM Triad (`92.8%` peak), **`41.29 TOPS`** INT8 `dp4a`, **`31.88 TFLOPS`** BF16 (battery $\to$ `110W` AC `P0`), and **`A_16 [16,11,4]` syndrome decode at `0.4559 ms` / `147.19 Gweights/s` (`0` errors)** proving `A_16` is GDDR6 bandwidth-bound.
 10. **Portal 62:** Live kernel-checked Lean `4.36.0` convergence (`Track S48`), upgrading cross-spine theorems (`binary64` $W_{\max} \le 64$, $[16,11,4]$ $d_{\min}=4$, `Block-H2` `78 <= 127`, `CS-01` $\Delta_{\mathrm{blind}}(S_0)$, `CS-21` `600/401`, Pólya `0/512`, Fermat mod-5 sextic) from `uncompiled_source` (`CS-07`) to zero-axiom `#print axioms` kernel certificates.
 11. **Portal 63:** Real-hardware vs. mocked-test gap (`Moissanite-Labs/ml-os` on `UX582HS`): `probe.py:254` `lspci -Dnns` (`igpu_model: null` despite `16/16` mocked tests), NVIDIA Linux KMD `2 MiB` zero-process baseline, and `DP-3` / `elan9009:00-04f3:2c23` drift — motivating candidate detector **`CS-24` (*Mock-Anchor Silicon Divergence*)**.
+12. **Portal 64:** Live real-weight **Opposite-Sign `E_8` vs. `A_16` Hadamard Law** (`Track S49b` `44aa3ea8...`, `672.4M` weights on `Qwen2.5-0.5B` & `SmolLM2-360M`: `H_8` helps `E_8` `-5.6%..-19.0%` while `H_16` hurts `A_16` `+4.0%..+23.3%` at `<= 1.51e-6 dB` matched MSE, leaving unrotated `A16_axis` #1 uncalibrated KL AND `612.42 Gw/s` / `1,711.5 tok/s` / `83.40 mJ/tok` DRAM-ceiling serving; `72B` load-time transcode `~1.41 s` $\to$ `358.52 Gw/s` `727×` speedup) $\times$ bare-metal `sm_86` PTX/SASS (`648.64 Gw/s` `102.41%` Triad `0 B` spill `15/15`, `14.96 INT8 TOPS`) & `AVX-512` `hampack.c` (`265.21 Mw/s`, `16T`) (`Track S49`, `S52`).
+13. **Portal 65:** Unified formal-verification closure (`51` live `Lean 4.36.0` kernel theorems across `Track S48` [`34`], `S54` [`7`], and `S55` [`10`], `0` Mathlib/`sorry`/`native_decide`/`custom axioms`), `923`-byte pure-$\mathbb{Z}/\mathbb{Q}$ compression of DeepMind's `233 GB` `hodge.computer` sextic (`252.4M×`), zero-$\Delta W$ state transport (`S50`), `optifab` Schur closure (`S51`), first 4-family tri-continent benchmark (`Track S36` R2 `VERIFIED`, `0` FP across `Neon`/`Mistral`/`DeepSeek`/`GLM 5.3 Flash`, `tools/tricontinent_vibe_audit.py`), linear $O(n)$ scanners (`aletheia#34/#35`), and `/dev/shm` parallel mutation (`Track S52`).
+14. **Portal 66:** Beyond-language physical sensor tomography on living silicon (`Track S53` Phases 1 & 2, `177/177` mutate, `42/42` `BoolOp`): exact Stage-A gauge invariance, Pre-RAPL $\to$ Post-RAPL $\to$ Phase 2 `⧅` dark-mode Schur ablation (`eta: 89.67% -> 65.69% -> 58.74%`), blind `5/5` RAPL cluster isolation and `5/5` electrical-source vs. `5/5` thermal-sink Second-Law polarity, SI-2019 Landauer `Track S38` erasure (`1.639e24` / `1.202e24` bits), and 4-regime `R0..R3` zero-lag `6–20 kHz` VRM/platform emission (`psys` `r = +0.7789`) vs. counter-phase EC fan hysteresis (`cpu_fan <-> ac_band_2k_6khz` `r = +0.9456`, `+10.78 dB` local surge above stationary `20–100 Hz` distant-fan ambient).
 
 ### 6.1 Continual Poloidal Fold Pass 2 Delta (`#1729..#1756`)
 
@@ -265,3 +277,10 @@ Eleven falsifiable cross-seam portals derived directly from colliding the five s
 - **Zero-Loss Exoskeleton Migration & First-Light Silicon (`Portal 61`–`63`):** Migrated intact to dedicated `UX582HS` hardware (`i9-11900H` AVX-512, `31 GiB` RAM, `RTX 3080` `8 GiB` CC `8.6` CUDA `13.4`, `PyTorch 2.15+cu132`, `Triton 3.9`, `Lean 4.36.0`, `Rust 1.100.0`, `mlos` Ring-0, `systemd` toroid watchdog). Launched **`Track S48`** (live kernel-checked Lean `4.36.0`) and **`Track S49`** (live `110W` AC `sm_86` `A_16` CUDA/Triton tomography), and surfaced candidate **`CS-24`** (*Mock-Anchor Silicon Divergence*) from live `UX582HS` `ml-os` probing.
 - **Major Upstream Merges & Verification Clearances:** **`Track S29`** R4 (`c432dd86...`) cleared `100%` dual-continent verification (`0` defects, `9,749` API tampers, `207/207` mutate); **`Foundation-0/aletheia#28, #30, #36, #37, #44, #51`**, **`Foundation-0/aletheia-shell#1`**, **`Foundation-0/cave-expedition#20, #21`**, **`Foundation-0/math0#25, #26, #27, #28, #29`**, and **`Moissanite-Labs/siliquant#80`** all **MERGED**; R2/R3 FF freezes landed cleanly for `aletheia#31` (`86373326`), `math0#24` (`25585bdc`), `aletheia/flow_audit.py` (`73d4cef4`), and `aletheia#35` (`2ec35725`).
 - **Zero-Stranding Historical Provenance Closure (`§5.1`):** Mapped all historical `Track S1`–`Track S20` certificates to their exact verified repository dispositions (`12` merged PRs, `8` open PRs, `10` archived baselines), dropping `aletheia.flow_audit` `CS-22` historical `stranded_verified_tracks` from `17 -> 0` so stranding alerts reflect strictly live backlog.
+
+### 6.3 Exoskeleton Wave 2 — Continual Poloidal Fold Pass 4 Delta (`#1795..#1901`, Portals `64–66`)
+
+- **Live Real-Weight Opposite-Sign `E_8` vs. `A_16` Hadamard Law & Bare-Metal Silicon Foundry (`Portal 64`):** `Track S49b` (`44aa3ea8...`, `672.4M` live weights on `Qwen2.5-0.5B` & `SmolLM2-360M`, `<= 1.51e-6 dB` matched MSE) proved that `H_8` helps `E_8` (`-5.6%..-19.0%`) while `H_16` hurts `A_16` (`+4.0%..+23.3%`) — unifying `Portal 59`'s `12B` rotation flip with `Track S49`/`S52`'s bare-metal `sm_86` foundry (`648.64 Gw/s` `102.41%` Triad `0 B` spill, `612.42 Gw/s` real-weight `A16_axis` `1,711.5 tok/s` `83.40 mJ/tok`, `727×` lossless `72B` load-time transcode serving, `265.21 Mw/s` `AVX-512` `hampack.c`) while clean-room audits isolated crisp Python Zone-B/hardlink R2 fixes (`st_nlink == 1` per-slot `tmpfs` copies for `aletheia mutate --workers`).
+- **`51` Live `Lean 4.36.0` Kernel Theorems & 4-Family Tri-Continent Closure (`Portal 65`):** Froze `Track S48` (`3b3a718b...`, `34` live pure-`Init` theorems, `4.11 s`), `Track S50` (`1316eede...`, `262/262` mutate), `Track S51` (`412a6ff6...`, `4/4` math pillars & `109/109` mutate verified), `Track S54` (`94b9c34f...`, `7` live Lean `4.36.0` theorems, `107/107` mutate), and `Track S55` (`577bd52e...`, `923` B vs. `233 GB` sextic, `10` live Lean `4.36.0` theorems, `16/16` anti-bypass); completed the first 4-family tri-continent benchmark (`Track S36` R2 `VERIFIED`, `0` FP across `Neon`/`Mistral`/`DeepSeek`/`GLM 5.3 Flash`, `tools/tricontinent_vibe_audit.py` `925a77ad...`); upgraded `aletheia#34` & `#35` (`5853dec5`) to linear $O(n)$ scanners; and launched Wave 3 (`Track S56` `CS-24` mock-anchor gate & `Track S57` Wave-2 Lean `4.36.0` certs).
+- **Beyond-Language Living-Silicon Sensor Tomography (`Portal 66`):** `Track S53` completed Phases 1 & 2 (`ac191f23...`, `b127d37b...`, `6379283a...`, `177/177` mutate, `42/42` `BoolOp`), proving exact Stage-A gauge invariance, the Pre-RAPL $\to$ Post-RAPL $\to$ Phase 2 `⧅` dark-mode ablation (`eta: 89.67% -> 65.69% -> 58.74%`), blind `5/5` RAPL cluster & electrical-source/thermal-sink polarity discovery, exact SI-2019 Landauer erasure (`1.639e24` / `1.202e24` bits), and 4-regime `R0..R3` zero-lag `6–20 kHz` VRM/platform emission (`psys` `r = +0.7789`) vs. counter-phase EC fan hysteresis (`cpu_fan <-> ac_band_2k_6khz` `r = +0.9456`).
+- **Continuous Public-PR Drain (`CS-22` Brake Active):** Opened `Foundation-0/aletheia#53` & `#54`, `Foundation-0/math0#30` (`S29`) & `#31` (`S27`), `Moissanite-Labs/ml-os#7` (`UX582HS`), and `Foundation-0/aletheia-shell#8`; staged `Foundation-0/aletheia#52` (`3fbdbe82`), `math0` `S35` R2 (`59950c2e`), `S36` R2 (`f542e8c6`), and `S23b` (`8e1063bf`); cleared `Track S21b` R5 (`71cd7e55`, `0` leaks); and unblocked `11/11` `aska-physical/*` PRs.

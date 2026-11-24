@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import errno
 import glob
 import hashlib
 import json
@@ -31,6 +32,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -214,11 +216,11 @@ def default_state_path() -> Path:
     return root / "aletheion" / "display_guard.json"
 
 
-def _read_text(path: Path) -> str | None:
+def _read_text(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8").strip()
     except OSError:
-        return None
+        return ""
 
 
 def _discover_env() -> dict[str, str]:
@@ -251,38 +253,60 @@ def _run_cmd(cmd: list[str], *, timeout: int = 8) -> tuple[int, str, str]:
         return -1, "", str(exc)
 
 
+def _parse_ascii_uint(raw: str | None) -> int | None:
+    """Strictly parse ASCII base-10 non-negative integer (rejecting Unicode digits like '²')."""
+    if raw is None or len(raw) == 0:
+        return None
+    for ch in raw:
+        if ch < "0" or ch > "9":
+            return None
+    return int(raw)
+
+
+def _open_state_parent_fd(parent: Path, *, create_missing: bool) -> int:
+    if create_missing and not parent.exists():
+        parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        os.chmod(parent, 0o700)
+    try:
+        return os.open(str(parent), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise GuardDaemonError("SYMLINK_FORBIDDEN", f"state parent is symlink or non-directory: {parent}") from exc
+        raise GuardDaemonError("STATE_DIR_ERROR", f"cannot open state directory {parent}: {exc}") from exc
+
+
 def read_cpu_gpu_temps() -> tuple[int, int]:
     """Low-overhead (<0.1% CPU) live temperature sample of TCPU and T_gpu."""
     t_cpu = 0
     for p in sorted(glob.glob("/sys/class/hwmon/hwmon*/name")):
         if _read_text(Path(p)) == "coretemp":
-            v = _read_text(Path(p).parent / "temp1_input")
-            if v and v.isdigit():
-                t_cpu = int(v) // 1000
+            v = _parse_ascii_uint(_read_text(Path(p).parent / "temp1_input"))
+            if v is not None:
+                t_cpu = v // 1000
                 break
     if t_cpu == 0:
         for z in sorted(glob.glob("/sys/class/thermal/thermal_zone*/type")):
             if _read_text(Path(z)) in ("TCPU", "x86_pkg_temp"):
-                v = _read_text(Path(z).parent / "temp")
-                if v and v.isdigit():
-                    t_cpu = int(v) // 1000
+                v = _parse_ascii_uint(_read_text(Path(z).parent / "temp"))
+                if v is not None:
+                    t_cpu = v // 1000
                     break
 
     t_gpu = 0
     if shutil.which("nvidia-smi"):
         rc, out, _ = _run_cmd(["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"])
         if rc == 0 and out:
-            tok = out.splitlines()[0].strip()
-            if tok.isdigit():
-                t_gpu = int(tok)
+            v_gpu = _parse_ascii_uint(out.splitlines()[0].strip())
+            if v_gpu is not None:
+                t_gpu = v_gpu
     return t_cpu, t_gpu
 
 
 def read_intel_backlight_pct() -> int:
-    cur_s = _read_text(Path("/sys/class/backlight/intel_backlight/brightness"))
-    max_s = _read_text(Path("/sys/class/backlight/intel_backlight/max_brightness"))
-    if cur_s and max_s and cur_s.isdigit() and max_s.isdigit() and int(max_s) > 0:
-        return clamp_safe_brightness_pct(round(100 * int(cur_s) / int(max_s)))
+    cur_i = _parse_ascii_uint(_read_text(Path("/sys/class/backlight/intel_backlight/brightness")))
+    max_i = _parse_ascii_uint(_read_text(Path("/sys/class/backlight/intel_backlight/max_brightness")))
+    if cur_i is not None and max_i is not None and max_i > 0:
+        return clamp_safe_brightness_pct((100 * cur_i + max_i // 2) // max_i)
     return 100
 
 
@@ -295,33 +319,94 @@ def load_state(state_path: Path) -> dict[str, Any]:
         "last_mode": "dual",
         "updated_utc": None,
     }
-    if not state_path.is_file():
+    if not state_path.parent.exists():
         return default_s
+    parent_fd = _open_state_parent_fd(state_path.parent, create_missing=False)
+    fd = -1
     try:
-        parsed = json.loads(state_path.read_text(encoding="utf-8"))
+        try:
+            fd = os.open(state_path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
+        except FileNotFoundError:
+            return default_s
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise GuardDaemonError("SYMLINK_FORBIDDEN", f"state file is symlink: {state_path}") from exc
+            raise GuardDaemonError("STATE_READ_ERROR", f"cannot open state file {state_path}: {exc}") from exc
+        st = os.fstat(fd)
+        require_ok(stat.S_ISREG(st.st_mode), "NON_REGULAR_STATE_FILE", f"state path is not regular file: {state_path}")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            require_ok(total <= 65536, "STATE_FILE_TOO_LARGE", "state file exceeds 64 KiB")
+            chunks.append(chunk)
+        parsed = json.loads(b"".join(chunks).decode("utf-8"))
         if isinstance(parsed, dict):
             out = dict(default_s)
             out.update(parsed)
             return out
+    except GuardDaemonError:
+        raise
     except (OSError, ValueError):
         pass
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        os.close(parent_fd)
     return default_s
 
 
 def save_state(state_path: Path, state: dict[str, Any]) -> None:
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    os.chmod(state_path.parent, 0o700)
-    payload = dict(state)
-    payload["updated_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    raw = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    tmp = state_path.parent / f".{state_path.name}.{os.getpid()}.{secrets.token_hex(6)}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    parent_fd = _open_state_parent_fd(state_path.parent, create_missing=True)
+    leaf = state_path.name
+    tmp_name: str | None = None
+    fd = -1
     try:
-        os.write(fd, raw)
+        try:
+            tgt_st = os.lstat(leaf, dir_fd=parent_fd)
+        except FileNotFoundError:
+            tgt_st = None
+        if tgt_st is not None:
+            require_ok(not stat.S_ISLNK(tgt_st.st_mode), "SYMLINK_FORBIDDEN", f"target state file is symlink: {state_path}")
+            require_ok(stat.S_ISREG(tgt_st.st_mode), "NON_REGULAR_STATE_FILE", f"target state file is not regular: {state_path}")
+            require_ok(tgt_st.st_nlink <= 1, "HARDLINK_FORBIDDEN", f"target state file has st_nlink > 1: {state_path}")
+
+        payload = dict(state)
+        payload["updated_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        raw = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        cand = f".{leaf}.{os.getpid()}.{secrets.token_hex(8)}.tmp"
+        fd = os.open(cand, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent_fd)
+        tmp_name = cand
+        os.fchmod(fd, 0o600)
+        view = memoryview(raw)
+        written = 0
+        while written < len(view):
+            n = os.write(fd, view[written:])
+            require_ok(n > 0, "SHORT_WRITE", "os.write returned 0 bytes")
+            written += n
         os.fsync(fd)
-    finally:
+        require_ok(os.fstat(fd).st_nlink == 1, "HARDLINK_FORBIDDEN", "temp state file hardlinked")
         os.close(fd)
-    os.replace(tmp, state_path)
+        fd = -1
+        os.replace(tmp_name, leaf, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        tmp_name = None
+        os.fsync(parent_fd)
+    except GuardDaemonError:
+        raise
+    except OSError as exc:
+        raise GuardDaemonError("STATE_WRITE_ERROR", f"atomic state write failed: {exc}") from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name, dir_fd=parent_fd)
+            except OSError:
+                pass
+        os.close(parent_fd)
 
 
 def _display_bin() -> str:
@@ -397,50 +482,46 @@ def run_self_test() -> dict[str, Any]:
     # 1. Transient hot spike (< 15s) MUST NOT shed!
     r0 = sm.step(now_s=0, t_cpu_c=90, t_gpu_c=60, manual_override=None)
     r1 = sm.step(now_s=10, t_cpu_c=91, t_gpu_c=60, manual_override=None)
-    r2 = sm.step(now_s=15, t_cpu_c=84, t_gpu_c=60, manual_override=None)  # cooled before 15s!
-    require_ok(r0["decision"] == "NONE" and r1["decision"] == "NONE" and r2["decision"] == "NONE", "TRANSIENT_SPIKE_SHED", "transient spike should not shed")
-
+    r2 = sm.step(now_s=15, t_cpu_c=84, t_gpu_c=60, manual_override=None)
     # 2. Sustained hot >= 15s MUST SHED!
     s0 = sm.step(now_s=20, t_cpu_c=88, t_gpu_c=60, manual_override=None)
     s1 = sm.step(now_s=30, t_cpu_c=89, t_gpu_c=60, manual_override=None)
     s2 = sm.step(now_s=35, t_cpu_c=88, t_gpu_c=60, manual_override=None)
-    require_ok(s0["decision"] == "NONE" and s1["decision"] == "NONE", "SHED_TOO_EARLY", "shed fired before 15s")
-    require_ok(s2["decision"] == "SHED" and s2["shed_active"] is True, "SHED_DID_NOT_FIRE", "shed failed at 15s")
-    require_ok(s2["target_brightness_pct"] == 35, "SHED_PCT_WRONG", "expected 35%")
-
     # 3. Deadband (77..87 C) MUST NOT flicker restore!
     d0 = sm.step(now_s=40, t_cpu_c=77, t_gpu_c=65, manual_override=None)
     d1 = sm.step(now_s=80, t_cpu_c=77, t_gpu_c=65, manual_override=None)
-    require_ok(d0["decision"] == "NONE" and d1["decision"] == "NONE" and d1["shed_active"] is True, "DEADBAND_FLICKER", "deadband flickered")
-
     # 4. Cool window < 30s interrupted by GPU 71C MUST NOT restore!
     c0 = sm.step(now_s=100, t_cpu_c=74, t_gpu_c=68, manual_override=None)
-    c1 = sm.step(now_s=120, t_cpu_c=74, t_gpu_c=71, manual_override=None)  # GPU > 70 resets timer!
+    c1 = sm.step(now_s=120, t_cpu_c=74, t_gpu_c=71, manual_override=None)
     c2 = sm.step(now_s=135, t_cpu_c=74, t_gpu_c=68, manual_override=None)
-    require_ok(c0["decision"] == "NONE" and c1["decision"] == "NONE" and c2["decision"] == "NONE", "RESTORE_TOO_EARLY", "restore ignored GPU reset")
-
     # 5. Sustained cool <=76C CPU AND <=70C GPU for 30s MUST RESTORE!
     c3 = sm.step(now_s=165, t_cpu_c=76, t_gpu_c=70, manual_override=None)
-    require_ok(c3["decision"] == "RESTORE" and c3["shed_active"] is False, "RESTORE_DID_NOT_FIRE", "restore failed at 30s")
-
     # 6. Manual override MUST pause daemon unconditionally!
     ov = sm.step(now_s=200, t_cpu_c=95, t_gpu_c=85, manual_override="pin-on")
-    require_ok(ov["decision"] == "OVERRIDE_PAUSED", "OVERRIDE_IGNORED", "manual override ignored")
-
     # 7. Brightness floor clamp & bad-config fail-closed
-    require_ok(clamp_safe_brightness_pct(0) == MIN_BRIGHTNESS_FLOOR_PCT, "FLOOR_0", "0% not clamped to 20%")
-    require_ok(clamp_safe_brightness_pct(15) == MIN_BRIGHTNESS_FLOOR_PCT, "FLOOR_15", "15% not clamped to 20%")
-    require_ok(clamp_safe_brightness_pct(100) == 100, "CEIL_100", "100% altered")
     refused_bad_cfg = False
     try:
         HysteresisConfig(shed_brightness_pct=10).validate()
     except GuardDaemonError:
         refused_bad_cfg = True
-    require_ok(refused_bad_cfg, "BAD_CFG_ACCEPTED", "shed_brightness_pct=10 must fail closed")
+
+    all_ok = (
+        r0["decision"] == "NONE" and r1["decision"] == "NONE" and r2["decision"] == "NONE"
+        and s0["decision"] == "NONE" and s1["decision"] == "NONE"
+        and s2["decision"] == "SHED" and s2["shed_active"] is True and s2["target_brightness_pct"] == 35
+        and d0["decision"] == "NONE" and d1["decision"] == "NONE" and d1["shed_active"] is True
+        and c0["decision"] == "NONE" and c1["decision"] == "NONE" and c2["decision"] == "NONE"
+        and c3["decision"] == "RESTORE" and c3["shed_active"] is False
+        and ov["decision"] == "OVERRIDE_PAUSED"
+        and clamp_safe_brightness_pct(0) == MIN_BRIGHTNESS_FLOOR_PCT
+        and clamp_safe_brightness_pct(15) == MIN_BRIGHTNESS_FLOOR_PCT
+        and clamp_safe_brightness_pct(100) == 100
+        and refused_bad_cfg
+    )
 
     payload = {
         "schema": "aletheion-therm-display-guard-selftest/v1",
-        "all_passed": True,
+        "all_passed": all_ok,
         "min_brightness_floor_pct": MIN_BRIGHTNESS_FLOOR_PCT,
         "shed_cpu_c": cfg.shed_cpu_c,
         "shed_gpu_c": cfg.shed_gpu_c,

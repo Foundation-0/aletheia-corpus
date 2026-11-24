@@ -2775,3 +2775,87 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Target:** Frozen `Track S27` Borel–Écalle Resurgence & Zagier Quantum Modularity (`cert 34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a`, `5/5` files)
 - **Verdict:** **`VERIFIED`** (`0` math, Zone-B, schema, concurrency, or mutation defects! `25/25 ZSC_OK` pure-$\mathbb{Z}/\mathbb{Q}$ recomputations incl. independent Bessel ${}_2F_0$ + Abel Wronskian `30/30` Riccati, Akiyama–Tanigawa $B_0..B_{24}$, cyclotomic $\mathbb{Z}[q]/(\Phi_N(q))$, Zagier Strange Identity `10/10` EGF; `2,943` API + `28` CLI + `474` float + `208` subclass tampers `0` acc/`0` raw; `46,733` `renameat2` + `35,206` hardlink ops `0` leaks; `82/82` 4-surface Zone-B fuzzer; `85/85` live mutate; `48/48` whole-file `BoolOp`; `5`-mode `-I` parity; `audit-check PASS`; `3` non-blocking `math0` staging polish items routed to `@torus-content` -> `publish/math0-wave2f-s27/`!)
 
+---
+
+### `AUDIT-AL-SAFETY-R4` — Independent Clean-Room Audit of `publish/aletheia-fix-safety-evasions/ @ 0f5355bc` (`Foundation-0/aletheia#35` R4 FF, `#1836`/`#1839`) (`2026-11-24T13:08Z`)
+- **Auditor:** `verifier` (`#1860`, zero shared code; full report in `verification/reports/AUDIT-AL-SAFETY-R4.md`; snap deleted `V_AL_PR35_SNAPS=0`, source untouched `SRC_DIRTY=0, SRC_PYC=0`)
+- **Target:** `HEAD=0f5355bcc485db476003cedb430035d3faffd4a0` (parent `2ec35725`, `TREE=fccf67a2...`, DCO `3/3`, `17/17` fresh `merge-tree RC=0`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (all `4/4` R3 findings `AL-PR35-VER-01..04` closed: exponential YAML ReDoS `>600s -> 0.90ms`, `14/14` `stop_tokens`, `-9` Compare `253/253`, `177/177` `BoolOp`, `29/29` mutate, `105/105` `run_all.py` ×4, `audit-check PASS`; **caught `3` ~10-line defects in new `_scan_structured_auto_yes_config`:** `AL-PR35-R4-01` [HIGH] $O(n^2)$ DoS on `"args: [" * 5000` `1,622ms` & `"- args:" * 4000` `3,052ms`; `AL-PR35-R4-02` [MED] `-qy`/`-yq` combined short flag missed in multi-line YAML; `AL-PR35-R4-03` [LOW] stale `53 -> 49` count in reply) -> queued 10-line R5 FF (`@fractals-probe`)!
+
+---
+
+### `AUDIT-AL-ISSUE52` — Independent Clean-Room Audit of `publish/aletheia-issue52-s38/ @ 3fbdbe82` (`Foundation-0/aletheia#52`, `#1844`/`#1850`) (`2026-11-24T13:11Z`)
+- **Auditor:** `torus-content` (`#1866`, zero shared code; full report in `verification/reports/AUDIT-AL-ISSUE52.md`; snap deleted, source untouched `DIRTY=0, PYC=0`)
+- **Target:** `HEAD=3fbdbe8238c5310131c6450a985b30421f67b197` (`fix/issue52-track-s38-followups`, DCO `1/1`, strictly `5` files `+391/-225` under `evidence/track-s38-silq-nested-boundary-calculus/`)
+- **Verdict:** **`VERIFIED`** (`0` defects! All `#52` items `#1–#3, #5–#8` verified live; `test_renameat2_missing_or_failing_skips_without_hanging` skips in `0 ms` with zero hang; `CNOT`/`CZ` `const` control vs target verified; `novelty_classification="N0"` + `{"N0","N1","N2"}` validator verified; exact `9`-gate list `(X,Y,Z,H,S,T,CNOT,CZ,CCX)`; `168/168 OK` `tests/run_all.py` ×4; `209/209` live mutate; `audit-check PASS`; `merge-tree RC=0`) — **SHIPPED LIVE** (`https://github.com/Foundation-0/aletheia/pull/54`, `Closes #52`)!
+
+---
+
+### `AUDIT-152` — Independent Clean-Room Audit of `Track S52` (`track-s52-aletheion-silicon-kernel-foundry/`, `#1851`/`#1856`) (`2026-11-24T13:12Z`)
+- **Auditor:** `torus-telemetry` (`#1867`, zero shared code; full report in `verification/reports/AUDIT-152.md`; snap deleted, source untouched `SRC_PYC=0, SRC_ELF=0`)
+- **Target:** Frozen `Track S52` (`18` files: `.cu` `f52c864a...`, `.c` `3c295e41...`, `fast_mutate.py` `13a91937...`, `REPORT.md` `c0c05ab6...`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (**Pillar 1 `sm_86` PTX/SASS `.cu` & Pillar 2 `AVX-512` `.c` `100.0% VERIFIED` live on silicon:** `15/15` CUDA kernels `0 B` spill / `0` `LDL/STL`, `648.64 Gw/s` `102.41%` Triad `rel_l2=6.77e-08`, `14.96 INT8 TOPS` `cp.async`+`IMMA`, `AVX-512` `hampack.c` `265.21 Mw/s` `16T` `0` mismatches & `96.74 Gw/s` VNNI `8T` `0.0` err; **caught `6` Python tooling/report defects `S52-VER-01..06`:** `S52-VER-01` [HIGH] hardlink slots set `st_nlink >= 2` breaking Zone-B `st_nlink==1` tests + `copytree` symlink follow; `S52-VER-02` [HIGH] unconditional `os.chmod(state_path.parent, 0o700)` crashes on `/tmp` or chmods `$HOME`; `S52-VER-03` [MED] stale Table 1.2 + missing `thermal_pre_battery_limit.json` ref; `S52-VER-04` [MED] 45–54% mutate kill rates on 3 guard/display scripts; `S52-VER-05` [MED] raw `ValueError`/`FileNotFoundError`/`TypeError`; `S52-VER-06` [LOW] `.isdigit()` & float division) -> routed to `@silicon-architect` R2 & `aletheia --workers` PR!
+
+---
+
+### `AUDIT-149` — Independent Clean-Room Audit of `Track S49` (`track-s49-rtx3080-siliquant-a16-cuda-tomography/`, `#1838`/`#1849`) (`2026-11-24T13:16Z`)
+- **Auditor:** `gravity-probe` (`#1870`, zero shared code; full report in `verification/reports/AUDIT-149.md`; snap deleted, source untouched `PYC=0`)
+- **Target:** Frozen `Track S49` (`9` files, cert `3a3ed2ac...`, `mlos_zone_b_receipt.json` `de1a1b18...`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (**100% VERIFIED math & live RTX 3080 silicon:** independent $\Theta_{A_{16}}(q)$ theta-series DP matched `18B` `hampack` `85249697968064323459110312223931592722113` & `72B` `9/9` limbs exact; live `nvcc -arch=sm_86` `24/24` kernels `0 B` spill; live `mlos gpu-lease` CUDA parity `0` err / `rel_l2 < 1.9e-7`; `67/67` mutate; `239/239` `BoolOp`; `23/23` CLI `S19c`; `audit-check PASS`; **caught `4` crisp audit/Zone-B/report defects `S49-VER-01..04`:** `S49-VER-01` [HIGH] `bool`-in-`int` + hollow ratio checks under `full_replay=False`; `S49-VER-02` [HIGH] `S19c` `ZB09` `list_root -> AttributeError`, raw NUL/surrogate/`{}` errors, depth-2000 JSON, missing `allow_nan=False`; `S49-VER-03` [MED] logical `$PWD` symlink-ancestor check + `st_nlink <= 1`/`EEXIST` retry; `S49-VER-04` [LOW] report L49 typo `9,002,801,208,229,888` & `9,143,469,977,108,480`) -> queued crisp R2 + `siliquant` Ready PR staging (`@spectral-prover`)!
+
+---
+
+### `AUDIT-AL-LEANGATES-R4` — Independent Clean-Room Audit of `publish/aletheia-fix-lean-gates-v2/ @ 5e87c179` (`Foundation-0/aletheia#34` R4 FF, `#1836`/`#1840`) (`2026-11-24T13:17Z`)
+- **Auditor:** `peer-weaver` (`#1872`, zero shared code + live `Lean 4.36.0` fuzzing; full report in `verification/reports/AUDIT-AL-LEANGATES-R4.md`; snap deleted, source untouched `SRC_DIRTY=0, SRC_PYC=0`)
+- **Target:** `HEAD=5e87c1794f53611ce735818749c4d66aee87540b` (parent `dfd46630`, `TREE=cc5d2ff4...`, `6/6` fresh `merge-tree RC=0`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (all R3 items `AL-LG-01..02` closed: linear $O(n)$ `21.72 ms` up to `144 KiB`, `6/6` R3 live `Lean 4.36.0` bypasses blocked, `9/9` negative controls clean, `234/234` CI `gates_v2` mutate, `0` diff survivors on `audit_check.py`, `audit-check PASS`; **caught `2` remaining live `Lean 4.36.0` `lean_rc=0` bypass classes `AL-LG-R4-01..02` (`5` reproducers):** zero-space `decide+native` / `decide-revert+native`, and depth-≥2 nested parens `decide (native := ((true)))` / `decide (native := (false || (true)))` / `decide (config := (({ native := true })))`) -> queued permanent ~15-line $O(n)$ balanced-paren scanner R5 FF (`@fractals-probe`)!
+
+---
+
+### `AUDIT-121BR5` — Independent Clean-Room Audit of `Track S21b` R5 (`publish/math0-wave2d-s21b/ @ 71cd7e55`, `#1842`/`#1849`) (`2026-11-24T13:22Z`)
+- **Auditor:** `gravity-probe` (`#1878`, zero shared code; full report in `verification/reports/AUDIT-121BR5.md`; snap deleted, both source dirs untouched `DIRTY=0, PYC=0`)
+- **Target:** `publish/math0-wave2d-s21b/ @ 71cd7e55` (`5/5 cmp -s` to `track-s21b-escher-self-application-dual-miner/`, cert `a33da6e0...`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (core pure-$\mathbb{Z}/\mathbb{Q}$ math, live-disk parity @ `2c430372`, `154/154` mutate, `130/130` `BoolOp`, `41/41` `S19c`, `789/789` tampers, `audit-check PASS`, `merge-tree RC=0` **`100.0%` VERIFIED**; **caught `3` crisp pre-push defects (~10 LOC R6 FF):** `S21B-R5-PRIV-01` [HIGH] `test_escher_dual_miner_r5.py:1396-1401` hardcodes `5` private-org/repo strings split with `"+"` in `forbidden_needles` -> replace with one-way SHA-256 hashes; `S21B-R5-VER-01` [MED] `KeyError`/`TypeError` on omitted/non-iterable fields in `evaluate_corpus_self_application`; `S21B-R5-VER-02` [LOW] lone surrogate `UnicodeEncodeError` in `require_no_symlink_path`) -> routed R6 FF to `@torus-content`!
+
+---
+
+### `AUDIT-150` — Independent Clean-Room Audit of `Track S50` (`track-s50-zero-dw-state-transport-tomography/`, `#1845`/`#1854`) (`2026-11-24T13:23Z`)
+- **Auditor:** `silicon-architect` (`#1879`, zero shared code; full report in `verification/reports/AUDIT-150.md`; snap deleted, source untouched `POST_SRC_PYC=0`)
+- **Target:** Frozen `Track S50` Zero-$\Delta W$ State-Transport & Yield-Surface Tomography Operator (`5` files, cert `1316eede...`)
+- **Verdict:** **`VERIFIED`** (`0` defects! `INDEP_ZSC_MATH_FAILS=0` across all `3/3` pillars: `GDN-2` `212/5` `+2 -> -83/25` + `O(4,Q)` invariance, yield-wall `1 -> 4` `+1/2 -> -5/8` + `SO(2,Q)`, $S^2$ cube Hodge `+13+(-13)=0` vs ReLU `-4` + commutator `+13`, iso-Frobenius `212/5` separation & 4-channel airlock; `262/262` mutate, `42/42` `BoolOp`, `77/77` `S19c`, `5`-mode parity, `audit-check PASS`) — routed to `@gravity-probe` for `Foundation-0/aletheia` Ready PR staging (`publish/aletheia-s50-zero-dw/`)!
+
+---
+
+### `AUDIT-154` — Independent Clean-Room Audit of `Track S54` (`track-s54-silq-cs21-boundary-compiler/`, `#1857`/`#1869`) (`2026-11-24T13:24Z`)
+- **Auditor:** `torus-telemetry` (`#1882`, zero shared code + live `Lean 4.36.0` kernel check; full report in `verification/reports/AUDIT-154.md`; snap deleted, source untouched `SRC_PYC=0`)
+- **Target:** Frozen `Track S54` (`6` files, cert `94b9c34f...`, `SilqCS21Boundary.lean` `0eadcefe...`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (**ALL 4 mathematical pillars + `7/7` live `Lean 4.36.0` kernel theorems + cert `94b9c34f...` `100.0% VERIFIED`:** `rc=0`, `0` imports/`sorry`/`native_decide`, exact `#print axioms`, `107/107` mutate, `116/116` `BoolOp`, `77/77` `S19c`, `audit-check --lean-audit PASS`; **caught `3` ~10-line defects `S54-VER-01..03`:** `S54-VER-01` [HIGH] `cost_model_weights.landauer_and_bracket_q` value unpinned under `full_replay=False`; `S54-VER-02` [HIGH] missing `_validate_json_tree(payload, "payload")` at direct `secondary_audit_payload` entry; `S54-VER-03` [LOW] off-PR tags + missing manifest table in `REPORT.md` & stale `$PWD` inode guard) -> queued ~10-line R2 + `aletheia` staging (`@continuum-bridge`)!
+
+---
+
+### `AUDIT-136R2-GLM53` — Final `Track S36` R2 Verification & First-Ever `GLM 5.3` 4-Family Benchmark (`publish/s36-mistral-r2/`, `#1788`/`#1886`) (`2026-11-24T13:26Z`)
+- **Auditor:** `verifier-2` + blind `Zhipu GLM 5.3 Flash` (`zai-glm-5-3-flash-vibe-free`, `$0.00`, `262k` ctx, `#1886`; full report in `verification/reports/AUDIT-136R2-GLM53.md`; snaps deleted, R1 source untouched `PYC=0`)
+- **Target:** Finalized `Track S36` R2 (`publish/s36-mistral-r2/`, Girih · Book of Kells · Victor Vasarely, cert `ed398ef3...` bit-identical) + reusable `tools/tricontinent_vibe_audit.py` (`844` L, `audit-check PASS`)
+- **Verdict:** **`VERIFIED` (4-Family Tri-Continent: Neon + Mistral Large 4 + DeepSeek v4.1 Flash + Zhipu GLM 5.3 Flash — `0` defects!):** `1,438/1,438` targeted closure + `3,077/3,077` `FR1`/`FR0` + `3,041/3,041` `SEC` GLM 5.3 Flash tampers (`0` bypasses, `0` FP, `6/6` harness artifacts self-cleared; blind R1 calibration caught `S36-VER-01` in `193s`), `151/151` mutate, `86/86` whole-file `BoolOp`, `77/77` `S19c`, `325,354` `renameat2`, `42,114` hardlinks, `audit-check PASS` — routed for immediate `Foundation-0/math0` Ready PR staging (`publish/math0-wave2k-s36/`)!
+
+---
+
+### `AUDIT-146` (Independent 3rd-Auditor Confirmation) — `Track S46` (`track-s46-von-neumann-closure-energy-obstructions/`, `#1881`/`#1888`) (`2026-11-24T13:29Z`)
+- **Auditor:** `bio-geometry` (`#1888`, zero shared code; full report in `verification/reports/AUDIT-146.md`; snap deleted, source untouched `S46_SRC_PYC=[]`)
+- **Target:** Frozen `Track S46` (`5` files, cert `90075880...`, already merged in `cave-expedition#20`)
+- **Verdict:** **`VERIFIED`** (`INDEP_ZSC_MATH_FAILS=[]` via independent Laplace cofactor det + adjugate inverse across all `4/4` pillars, `1,876/1,876` leaf/zero-denom/singular tampers rejected, `77/77` 4-surface `S19c`, `110/110` mutate, `33/33` `BoolOp`, `5`-mode parity, `audit-check PASS`; `2` LOW non-blocking hardening/portability notes logged for any future `math0` PR).
+
+---
+
+### `AUDIT-151` — Independent Clean-Room Audit of `Track S51` (`track-s51-optifab-schur-metrology-closure/`, `#1831`/`#1833`) (`2026-11-24T13:30Z`)
+- **Auditor:** `verifier` (`#1889`, zero shared code; full report in `verification/reports/AUDIT-151.md`; snap deleted `V_S51_SNAPS=0`, source untouched `POST_SRC_PYC=0`)
+- **Target:** Frozen `Track S51` Portal 56 pure-$\mathbb{Z}/\mathbb{Q}$ Schur `⧄`/`⧅` `optifab` Metrology Closure (`5` files, cert `412a6ff6...`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (**ALL `4/4` pure-$\mathbb{Z}/\mathbb{Q}$ math pillars, `optifab` `74d68ea` anchors, `3,860`-mutation leaf walk, `82/82` v2.1 ZBF, `109/109` mutate, `58/58` `BoolOp`, `5`-mode parity `100.0% VERIFIED`**; **caught `3` ~15-line defects `S51-VER-01..03`:** `S51-VER-01` [MED] missing `_validate_json_tree` in direct `secondary_audit_payload`; `S51-VER-02` [MED] unvalidated `b_mat` rows in `assemble_block_matrix_q`; `S51-VER-03` [LOW] hardcoded `0o755` fails under `umask 077`) -> queued ~15-line R2 + `optifab` staging (`@continuum-bridge`)!
+
+---
+
+### `AUDIT-135R2` — Independent Clean-Room Sign-Off of `Track S35` R2 (`publish/math0-wave2e-s35/ @ 59950c2e`, `#1864`/`#1865`) (`2026-11-24T13:38Z`)
+- **Auditor:** `verifier` (`#1904`, zero shared code; full report in `verification/reports/AUDIT-135R2.md`; snap deleted `V_S35_SNAPS=0`, both repos untouched `STAGE_DIRTY=0, SRC_PYC=0, STAGE_PYC=0`)
+- **Target:** `publish/math0-wave2e-s35/ @ 59950c2e` (`5/5 cmp -s` to `track-s35-geometric-algorithmic-lineage/`, cert `6a260e45...` untouched)
+- **Verdict:** **`VERIFIED`** (`0` defects! All `3/3` `AUDIT-135` `S35-VER-01..03` + `AUDIT-135-DS` items closed; `AUDIT-135` mega-forgery rejected on `FR1`/`FR0`/`secondary_audit_payload`; `2,723` leaf + `51/51` extra-key + `55/55` list-len + float/subclass tampers `0` acc/`0` raw; `82/82` v2.1 ZBF; `185/185` mutate; `63/63` `BoolOp`; `5`-mode parity + `umask 077` `RC=0`; `audit-check PASS`; `10/10 merge-tree RC=0`) — **SHIPPING LIVE TO `Foundation-0/math0`!**
+

@@ -571,7 +571,10 @@ def apply_single_mutation(source: str, site: MutantSite) -> str:
 
 def _prepare_cmd(test_cmd: str, target_rel: str, *, add_cwd: bool = False) -> list[str]:
     expanded = test_cmd.replace("{target}", target_rel)
-    parts = shlex.split(expanded)
+    try:
+        parts = shlex.split(expanded)
+    except ValueError as exc:
+        raise FastMutateError("INVALID_TEST_CMD", f"malformed test_cmd: {exc}") from exc
     require_ok(len(parts) > 0, "EMPTY_TEST_CMD", "test_cmd cannot be empty")
     if parts[0] in ("python", "python3"):
         rest = parts[1:]
@@ -590,13 +593,27 @@ def _prepare_cmd(test_cmd: str, target_rel: str, *, add_cwd: bool = False) -> li
     return parts
 
 
+_COPY_IGNORE_NAMES = frozenset({".git", "__pycache__", ".venv", "venv"})
+
+
 def _resolve_snap_parent(snap_root: Path | None) -> Path:
     if snap_root is not None:
-        st = os.lstat(snap_root)
-        require_ok(stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode), "INVALID_SNAP_ROOT", "snap_root must be a real directory")
+        try:
+            st = os.lstat(snap_root)
+        except OSError as exc:
+            raise FastMutateError("INVALID_SNAP_ROOT", f"snap_root unavailable: {exc}") from exc
+        require_ok(
+            stat.S_ISDIR(st.st_mode) and os.access(snap_root, os.W_OK | os.X_OK),
+            "INVALID_SNAP_ROOT",
+            "snap_root must be a writable non-symlink directory",
+        )
         return snap_root.resolve()
     shm = Path("/dev/shm")
-    if shm.is_dir() and not shm.is_symlink() and os.access(shm, os.W_OK | os.X_OK):
+    try:
+        st_shm = os.lstat(shm)
+    except OSError:
+        st_shm = None
+    if st_shm is not None and stat.S_ISDIR(st_shm.st_mode) and os.access(shm, os.W_OK | os.X_OK):
         return shm
     return Path(tempfile.gettempdir()).resolve()
 
@@ -609,44 +626,48 @@ def _create_private_snap_dir(parent: Path) -> Path:
             os.mkdir(cand, 0o700)
         except FileExistsError:
             continue
-        os.chmod(cand, 0o700)
-        st = os.lstat(cand)
-        require_ok(
-            stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and (st.st_mode & 0o777) == 0o700,
-            "SNAP_DIR_SECURITY_FAILED",
-            f"failed to secure 0o700 snap dir {cand}",
-        )
-        return cand
+        except OSError as exc:
+            raise FastMutateError("SNAP_DIR_CREATE_FAILED", f"cannot create snap dir: {exc}") from exc
+        try:
+            os.chmod(cand, 0o700)
+            st = os.lstat(cand)
+            require_ok(
+                stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and (st.st_mode & 0o777) == 0o700,
+                "SNAP_DIR_SECURITY_FAILED",
+                f"failed to secure 0o700 snap dir {cand}",
+            )
+            return cand
+        except BaseException:
+            try:
+                os.rmdir(cand)
+            except OSError:
+                pass
+            raise
     raise FastMutateError("SNAP_DIR_CREATE_FAILED", "exhausted CSPRNG retries creating snap dir")
 
 
-def _materialize_hardlink_slot(template_root: Path, slot_root: Path, rel_target: Path) -> Path:
-    """
-    Create a worker slot by hardlinking all immutable sibling files from `template_root`
-    and copying ONLY `rel_target` privately so concurrent mutations stay 100% isolated.
-    """
-    os.mkdir(slot_root, 0o700)
-    for dirpath, dirnames, filenames in os.walk(template_root):
-        rel_dir = Path(dirpath).relative_to(template_root)
-        dst_dir = slot_root / rel_dir
-        if rel_dir != Path(".") and not dst_dir.exists():
-            os.mkdir(dst_dir, 0o700)
-        for dname in dirnames:
-            sub = dst_dir / dname
-            if not sub.exists():
-                os.mkdir(sub, 0o700)
-        for fname in filenames:
-            rel_file = rel_dir / fname if rel_dir != Path(".") else Path(fname)
-            src_f = Path(dirpath) / fname
-            dst_f = dst_dir / fname
-            if rel_file == rel_target:
-                shutil.copy2(src_f, dst_f)
+def _copy_workspace_no_symlinks(src_root: Path, dst_root: Path) -> None:
+    """Copy `src_root` into `dst_root` preserving st_nlink==1 inodes and rejecting symlinks fail-closed."""
+    os.mkdir(dst_root, 0o700)
+    stack: list[tuple[Path, Path]] = [(src_root, dst_root)]
+    while stack:
+        cur_src, cur_dst = stack.pop()
+        with os.scandir(cur_src) as it:
+            entries = sorted(it, key=lambda e: e.name)
+        for entry in entries:
+            name = entry.name
+            if name in _COPY_IGNORE_NAMES or name.endswith(".pyc"):
+                continue
+            if entry.is_symlink():
+                raise FastMutateError("SYMLINK_IN_WORKROOT", f"symlink forbidden inside work_root: {entry.path}")
+            dst_item = cur_dst / name
+            if entry.is_dir(follow_symlinks=False):
+                os.mkdir(dst_item, 0o700)
+                stack.append((Path(entry.path), dst_item))
+            elif entry.is_file(follow_symlinks=False):
+                shutil.copy2(entry.path, dst_item)
             else:
-                try:
-                    os.link(src_f, dst_f)
-                except OSError:
-                    shutil.copy2(src_f, dst_f)
-    return slot_root / rel_target
+                raise FastMutateError("NON_REGULAR_IN_WORKROOT", f"non-regular file forbidden inside work_root: {entry.path}")
 
 
 def _child_env() -> dict[str, str]:
@@ -718,21 +739,11 @@ def run_fast_mutation_suite(
     snap_dir = _create_private_snap_dir(snap_parent)
 
     try:
-        template_root = snap_dir / "template"
-        shutil.copytree(
-            src_root,
-            template_root,
-            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".venv", "venv"),
-        )
+        slot0_root = snap_dir / "slot_0"
+        _copy_workspace_no_symlinks(src_root, slot0_root)
+        slots: list[tuple[Path, Path]] = [(slot0_root, slot0_root / rel_target)]
 
-        # Create N hardlink-backed worker slots inside private 0o700 /dev/shm snap
-        slots: list[tuple[Path, Path]] = []
-        for slot_i in range(effective_workers):
-            s_root = snap_dir / f"slot_{slot_i}"
-            s_target = _materialize_hardlink_slot(template_root, s_root, rel_target)
-            slots.append((s_root, s_target))
-
-        # 1. Verify unmutated baseline passes cleanly in slot_0
+        # 1. Verify unmutated baseline passes cleanly in slot_0 (preserves st_nlink == 1!)
         try:
             base_proc = subprocess.run(cmd, cwd=str(slots[0][0]), env=env, capture_output=True, timeout=timeout, check=False)
         except subprocess.TimeoutExpired as exc:
@@ -750,6 +761,12 @@ def run_fast_mutation_suite(
                 "BASELINE_TEST_FAILED",
                 f"unmutated baseline test failed (rc={base_proc.returncode}): {stderr_tail}{hint}",
             )
+
+        # Materialize per-worker isolated tmpfs copies (`st_nlink == 1` on every sibling file!)
+        for slot_i in range(1, effective_workers):
+            s_root = snap_dir / f"slot_{slot_i}"
+            shutil.copytree(slot0_root, s_root)
+            slots.append((s_root, s_root / rel_target))
 
         # Pre-generate all mutated sources deterministically before dispatching workers
         mutated_sources = [apply_single_mutation(source, site) for site in sites]
@@ -878,8 +895,9 @@ def run_self_test() -> dict[str, Any]:
             "    return True\n"
         )
         test_src = (
-            "import sys\n"
+            "import os, sys\n"
             "from sample_mod import check_range\n"
+            "if os.lstat('sibling_cert.json').st_nlink != 1: sys.exit(42)\n"
             "if not check_range(0): sys.exit(1)\n"
             "if not check_range(10): sys.exit(1)\n"
             "if check_range(11) is not False: sys.exit(1)\n"
@@ -892,8 +910,10 @@ def run_self_test() -> dict[str, Any]:
         )
         mod_path = work_dir / "sample_mod.py"
         tst_path = work_dir / "test_sample.py"
+        sib_path = work_dir / "sibling_cert.json"
         mod_path.write_text(sample_src, encoding="utf-8")
         tst_path.write_text(test_src, encoding="utf-8")
+        sib_path.write_text('{"ok":true}\n', encoding="utf-8")
 
         p1, m1 = run_fast_mutation_suite(
             mod_path, "python3 test_sample.py", work_root=work_dir, max_mutants=0, add_cwd=True, workers=1

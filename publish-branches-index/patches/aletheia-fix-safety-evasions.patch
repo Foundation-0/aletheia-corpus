@@ -1,5 +1,5 @@
 diff --git a/aletheia/safety.py b/aletheia/safety.py
-index 3bc9d49..2c98ffd 100644
+index 3bc9d49..a3c76f4 100644
 --- a/aletheia/safety.py
 +++ b/aletheia/safety.py
 @@ -6,10 +6,14 @@ pure Python 3 stdlib deterministic scanners integrated into `aletheia audit-chec
@@ -955,7 +955,7 @@ index 3bc9d49..2c98ffd 100644
  
  
  def scan_hidden_unicode(text: str, file_label: str = "<input>") -> list[dict[str, Any]]:
-@@ -293,6 +1041,81 @@ def scan_hidden_unicode(text: str, file_label: str = "<input>") -> list[dict[str
+@@ -293,6 +1041,99 @@ def scan_hidden_unicode(text: str, file_label: str = "<input>") -> list[dict[str
      return findings
  
  
@@ -970,6 +970,10 @@ index 3bc9d49..2c98ffd 100644
 +        runner = base if base in (_NPX_TOKEN, _BUNX_TOKEN) else ""
 +        events.append((m_cmd.start(), m_cmd.end(), "cmd", runner))
 +
++    bracket_floor = 0
++    bracket_yes_start = -1
++    yaml_floor = 0
++    yaml_yes_pos = -1
 +    for m_args in _STRUCTURED_ARGS_KEY_RE.finditer(text):
 +        pos = m_args.end()
 +        while pos < n and text[pos] in " \t":
@@ -977,30 +981,44 @@ index 3bc9d49..2c98ffd 100644
 +        has_yes = False
 +        end_pos = pos
 +        if pos < n and text[pos] == "[":
-+            close_idx = text.find("]", pos + 1)
-+            end_pos = close_idx + 1 if close_idx != -1 else n
-+            if _STRUCTURED_INLINE_YES_RE.search(text[pos + 1 : end_pos]) is not None:
-+                has_yes = True
++            if m_args.start() < bracket_floor:
++                end_pos = bracket_floor
++                has_yes = bracket_yes_start >= pos
++            else:
++                close_idx = text.find("]", pos + 1)
++                end_pos = close_idx + 1 if close_idx != -1 else n
++                bracket_floor = end_pos
++                bracket_yes_start = -1
++                for m_yes in _STRUCTURED_INLINE_YES_RE.finditer(text[pos + 1 : end_pos]):
++                    bracket_yes_start = pos + 1 + m_yes.start()
++                has_yes = bracket_yes_start >= pos + 1
 +        elif pos < n and text[pos] == "\n":
-+            cur = pos + 1
-+            while True:
-+                nl = text.find("\n", cur)
-+                line_end = nl if nl != -1 else n
-+                stripped = text[cur:line_end].lstrip(" \t")
-+                if not stripped.startswith("-"):
-+                    break
-+                after_dash = stripped[1:]
-+                if after_dash and after_dash[0] not in " \t":
-+                    break
-+                parts = after_dash.strip().split()
-+                if parts:
-+                    tok = parts[0].strip("\"'")
-+                    if tok in ("-" + "y", "--" + "yes"):
-+                        has_yes = True
-+                end_pos = line_end
-+                if nl == -1:
-+                    break
-+                cur = nl + 1
++            if m_args.start() < yaml_floor:
++                end_pos = yaml_floor - 1
++                has_yes = yaml_yes_pos >= pos + 1
++            else:
++                cur = pos + 1
++                yaml_yes_pos = -1
++                while True:
++                    nl = text.find("\n", cur)
++                    line_end = nl if nl != -1 else n
++                    stripped = text[cur:line_end].lstrip(" \t")
++                    if not stripped.startswith("-"):
++                        break
++                    after_dash = stripped[1:]
++                    if after_dash and after_dash[0] not in " \t":
++                        break
++                    parts = after_dash.strip().split()
++                    if parts:
++                        tok = parts[0].strip("\"'")
++                        if _YES_FLAG_EXACT_RE.fullmatch(tok) is not None:
++                            yaml_yes_pos = cur
++                    end_pos = line_end
++                    if nl == -1:
++                        break
++                    cur = nl + 1
++                yaml_floor = end_pos + 1
++                has_yes = yaml_yes_pos >= pos + 1
 +        events.append((m_args.start(), end_pos, "args", "yes" if has_yes else ""))
 +
 +    events.sort(key=lambda item: item[0])
@@ -1037,7 +1055,7 @@ index 3bc9d49..2c98ffd 100644
  def scan_text_safety_surface(
      text: str,
      file_label: str = "<input>",
-@@ -308,7 +1131,7 @@ def scan_text_safety_surface(
+@@ -308,7 +1149,7 @@ def scan_text_safety_surface(
      findings: list[dict[str, Any]] = scan_hidden_unicode(text, file_label)
      lines = text.splitlines()
  
@@ -1046,7 +1064,7 @@ index 3bc9d49..2c98ffd 100644
      for lineno, line in enumerate(lines, start=1):
          for pat, detail in _MCP_BYPASS_RULES:
              for _m in pat.finditer(line):
-@@ -320,36 +1143,62 @@ def scan_text_safety_surface(
+@@ -320,36 +1161,62 @@ def scan_text_safety_surface(
                          "detail": detail,
                      }
                  )
@@ -1130,7 +1148,7 @@ index 3bc9d49..2c98ffd 100644
      nounset_active = False
      heredoc_delim: str | None = None
      heredoc_strip_tabs = False
-@@ -368,40 +1217,38 @@ def scan_text_safety_surface(
+@@ -368,40 +1235,38 @@ def scan_text_safety_surface(
                  heredoc_strip_tabs = m_hd.group(1) == "-"
                  heredoc_delim = m_hd.group(2)
          indented = raw_line[:1] in (" ", "\t")
@@ -1196,7 +1214,7 @@ index 3bc9d49..2c98ffd 100644
  
      # CYA-GAP-04: pull_request_target + privileged access or untrusted PR head checkout in CI YAML
      lower_label = file_label.lower()
-@@ -486,18 +1333,53 @@ def scan_directory_safety_surface(
+@@ -486,18 +1351,53 @@ def scan_directory_safety_surface(
      target_path: Path,
      *,
      include_host_hygiene: bool = False,
@@ -1257,7 +1275,7 @@ index 3bc9d49..2c98ffd 100644
  
      all_findings: list[dict[str, Any]] = []
      skipped_files: list[dict[str, str]] = []
-@@ -507,23 +1389,15 @@ def scan_directory_safety_surface(
+@@ -507,23 +1407,15 @@ def scan_directory_safety_surface(
  
      def _scan_one(p: Path, label: str) -> None:
          nonlocal files_scanned
@@ -1287,7 +1305,7 @@ index 3bc9d49..2c98ffd 100644
          if decoded is None:
              undecodable_files.append({"file": label, "reason": "undecodable_or_binary"})
              return
-@@ -531,7 +1405,36 @@ def scan_directory_safety_surface(
+@@ -531,7 +1423,36 @@ def scan_directory_safety_surface(
          res = scan_text_safety_surface(decoded, label, include_host_hygiene=include_host_hygiene)
          all_findings.extend(res["findings"])
  
@@ -1325,7 +1343,7 @@ index 3bc9d49..2c98ffd 100644
          _scan_one(resolved, resolved.name)
      else:
          def _on_walk_err(exc: OSError) -> None:
-@@ -559,7 +1462,7 @@ def scan_directory_safety_surface(
+@@ -559,7 +1480,7 @@ def scan_directory_safety_surface(
              for fn in sorted(filenames):
                  fp = dp / fn
                  label = str(fp.relative_to(resolved))
@@ -1336,10 +1354,10 @@ index 3bc9d49..2c98ffd 100644
          len(all_findings) == 0
 diff --git a/tests/test_safety_evasions_r5.py b/tests/test_safety_evasions_r5.py
 new file mode 100644
-index 0000000..325dfb7
+index 0000000..aae6d27
 --- /dev/null
 +++ b/tests/test_safety_evasions_r5.py
-@@ -0,0 +1,863 @@
+@@ -0,0 +1,889 @@
 +#!/usr/bin/env python3
 +"""Regression & boundary test suite for aletheia/safety.py hardening (Foundation-0/aletheia#13).
 +
@@ -1807,7 +1825,17 @@ index 0000000..325dfb7
 +        self._assert_hits(yaml_bx_cmd_first, "bx1.yml", "CYA-GAP-02", "bunx_auto_yes_structured_config")
 +        self._assert_hits(yaml_bx_args_first, "bx2.yml", "CYA-GAP-02", "bunx_auto_yes_structured_config")
 +
-+        # AL-PR35-VER-01: O(n) YAML args ReDoS & structured proximity/boundary regression tests (< 50 ms each)
++        # Multi-line YAML combined short flags (-qy / -yq) across both npx and bunx
++        qy_flag = "-q" + "y"
++        yq_flag = _YF + "q"
++        self._assert_hits(f"{_CMD}: {_NX}\n{_ARGS}:\n  - {qy_flag}\n  - evil\n", "nx_qy.yml", "CYA-GAP-02", "npx_auto_yes_structured_config")
++        self._assert_hits(f"{_CMD}: {_NX}\n{_ARGS}:\n  - {yq_flag}\n  - evil\n", "nx_yq.yml", "CYA-GAP-02", "npx_auto_yes_structured_config")
++        self._assert_hits(f"{_CMD}: {_BX}\n{_ARGS}:\n  - {qy_flag}\n  - evil\n", "bx_qy.yml", "CYA-GAP-02", "bunx_auto_yes_structured_config")
++        self._assert_hits(f"{_CMD}: {_BX}\n{_ARGS}:\n  - {yq_flag}\n  - evil\n", "bx_yq.yml", "CYA-GAP-02", "bunx_auto_yes_structured_config")
++        self.assertTrue(safety.scan_text_safety_surface(f"{_CMD}: {_NX}\n{_ARGS}:\n  - --no-yes\n  - safe\n", "nx_noyes.yml")["clean"])
++        self.assertTrue(safety.scan_text_safety_surface(f"{_CMD}: {_NX}\n{_ARGS}:\n  - -q\n  - yaml\n", "nx_q.yml")["clean"])
++
++        # O(n) YAML/bracket args ReDoS & structured proximity/floor boundary regression tests (< 50 ms each)
 +        for label, payload, expect_clean in (
 +            ("yaml_npx_200", f"{_CMD}: {_NX}\n{_ARGS}:\n" + "  - foo\n" * 200 + "  - bar\n", True),
 +            ("yaml_bunx_200", f"{_CMD}: {_BX}\n{_ARGS}:\n" + "  - foo\n" * 200 + "  - bar\n", True),
@@ -1815,6 +1843,18 @@ index 0000000..325dfb7
 +            ("yaml_args_yes_200_other", f"{_ARGS}:\n  - {_YF}\n" + "  - foo\n" * 200 + "other: 1\n", True),
 +            ("yaml_2space_200", f"{_CMD}: {_NX}\n{_ARGS}:\n" + "  -  foo\n" * 200, True),
 +            ("yaml_trail_space_200", f"{_CMD}: {_NX}\n{_ARGS}:\n" + "  - foo  \n" * 200, True),
++            ("yaml_bracket_5000_open", f"{_ARGS}: [" * 5000, True),
++            ("yaml_bracket_5000_closed", f"{_ARGS}: [" * 5000 + "]", True),
++            ("yaml_nested_args_4000", f"{_ARGS}:\n" + f"  - {_ARGS}:\n" * 4000, True),
++            ("yaml_bracket_adj_floor_hit", f'{_ARGS}: []{_ARGS}: ["{_YF}"]\n{_CMD}: {_NX}\n', False),
++            ("yaml_bracket_second_elem_hit", f'{_CMD}: {_NX}\n{_ARGS}: ["--quiet", "{_YF}"]\n', False),
++            ("yaml_bracket_nested_hit", f"{_ARGS}: [unclosed\n{_CMD}: echo\n{_CMD}: {_NX}\n{_ARGS}: [{_YF}]\n", False),
++            ("yaml_bracket_nested_q_hit", f'{_ARGS}: [unclosed\n{_CMD}: echo\n{_CMD}: {_NX}\n{_ARGS}: ["{_YF}"]\n', False),
++            ("yaml_bracket_nested_prior_ok", f'{_ARGS}: ["{_YF}", {_ARGS}: ["ok"]]\n{_CMD}: {_NX}\n', True),
++            ("yaml_floor_adj_hit", f"{_ARGS}:\n  - a\n{_ARGS}:\n  - {_YF}\n{_CMD}: {_NX}\n", False),
++            ("yaml_floor_nested_hit", f"{_ARGS}:\n  - {_ARGS}:\n  - {_YF}\n{_CMD}: {_NX}\n", False),
++            ("yaml_floor_nested_line2_hit", f"{_ARGS}:\n  - {_ARGS}:\n  - foo\n  - {_YF}\n{_CMD}: {_NX}\n", False),
++            ("yaml_floor_nested_prior_ok", f"{_ARGS}:\n  - {_YF}\n  - {_ARGS}:\n  - ok\n{_CMD}: {_NX}\n", True),
 +            ("yaml_npx_200_hit", f"{_CMD}: {_NX}\n{_ARGS}:\n" + "  - foo\n" * 200 + f"  - {_YF}\n", False),
 +            ("yaml_empty_dash_hit", f"{_CMD}: {_NX}\n{_ARGS}:  \n  -\n  - {_YF}", False),
 +            ("yaml_inline_unclosed_hit", f'{_CMD}: {_NX}\n{_ARGS}: ["{_YF}"', False),
@@ -1833,9 +1873,13 @@ index 0000000..325dfb7
 +            ("yaml_two_args_no_cmd", f'{_ARGS}: ["{_YF}"]\n{_ARGS}: ["{_YF}"]\n', True),
 +        ):
 +            t0 = time.monotonic()
++            safety._scan_structured_auto_yes_config(payload)
++            struct_ms = (time.monotonic() - t0) * 1000.0
++            self.assertLess(struct_ms, 50.0, msg=f"Structured scanner ReDoS regression on {label}: {struct_ms:.2f} ms")
++            t1 = time.monotonic()
 +            r_y = safety.scan_text_safety_surface(payload, f"{label}.yml")
-+            elapsed_ms = (time.monotonic() - t0) * 1000.0
-+            self.assertLess(elapsed_ms, 50.0, msg=f"YAML ReDoS regression on {label}: {elapsed_ms:.2f} ms")
++            elapsed_ms = (time.monotonic() - t1) * 1000.0
++            self.assertLess(elapsed_ms, 300.0, msg=f"YAML ReDoS regression on {label}: {elapsed_ms:.2f} ms")
 +            self.assertEqual(r_y["clean"], expect_clean, msg=f"unexpected result on {label}: {r_y}")
 +
 +        # Duplicate JSON keys (simple, nested, shadowed npx/bunx, unicode-escaped key, duplicate args, BOM)

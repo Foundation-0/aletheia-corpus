@@ -390,7 +390,7 @@ def require_no_symlink_path(path: Path) -> None:
             pwd_path = Path(pwd_env)
             try:
                 same_cwd = os.path.samefile(pwd_path, Path.cwd())
-            except OSError:
+            except (OSError, ValueError):
                 same_cwd = False
             if same_cwd:
                 for comp in (pwd_path, *pwd_path.parents):
@@ -1779,12 +1779,14 @@ def evaluate_corpus_self_application(
     all_mib_within_half_ulp = all(c["within_half_ulp"] for c in mib_checks)
     max_mib_residual = max(require_exact_fraction(c["abs_residual_q"], "residual") for c in mib_checks)
 
+    c_torus_tracks = require_exact_list(claimed["torus_tracks"], "claimed.torus_tracks", non_empty=True)
+    a_torus_tracks = require_exact_list(artifact["torus_tracks"], "artifact.torus_tracks", non_empty=True)
     p2 = prov_fn([
         {
             "id": "FP-CORPUS-02a-torus-tracks-complete",
             "kind": "spec_completeness",
-            "required_clauses": list(claimed["torus_tracks"]),
-            "implemented_clauses": list(artifact["torus_tracks"]),
+            "required_clauses": list(c_torus_tracks),
+            "implemented_clauses": list(a_torus_tracks),
             "claimed_exact_spec_equivalence": True,
         },
         {
@@ -1855,10 +1857,14 @@ def evaluate_corpus_self_application(
         head_tree = None
         delta_l3 = None
         git_layer_ok = False
+    sha_minus_manifest = require_exact_list(
+        t_art.get("sha256sums_minus_manifest"),
+        "tower.sha256sums_minus_manifest",
+    )
     tower_ok = (
         l0 < l1 < l2
         and git_layer_ok
-        and t_art.get("sha256sums_minus_manifest") == ["CORPUS_MANIFEST.json"]
+        and sha_minus_manifest == ["CORPUS_MANIFEST.json"]
         and require_bool(t_art.get("manifest_excludes_self_and_sha256sums"), "tower.manifest_excl")
         and require_bool(t_art.get("sha256sums_excludes_self"), "tower.sha_excl")
     )
@@ -1871,7 +1877,7 @@ def evaluate_corpus_self_application(
         "delta_layer2_minus_layer1": l2 - l1,
         "delta_layer3_minus_layer2": delta_l3,
         "strictly_increasing": tower_ok,
-        "sha256sums_minus_manifest": list(t_art["sha256sums_minus_manifest"]),
+        "sha256sums_minus_manifest": list(sha_minus_manifest),
         "excluded_from_manifest": ["CORPUS_MANIFEST.json", "SHA256SUMS"],
         "excluded_from_sha256sums": ["SHA256SUMS"],
         "git_metadata_source": git_src,

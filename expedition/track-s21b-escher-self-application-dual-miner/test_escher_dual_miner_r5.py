@@ -30,6 +30,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -245,6 +246,9 @@ class TestZoneBStrictIO(unittest.TestCase):
         _expect_error("INVALID_PATH_TYPE", emo.require_no_symlink_path, _PathSub("."))
         _expect_error("INVALID_PATH_NUL", emo.require_no_symlink_path, Path("a\x00b"))
         _expect_error("INVALID_UTF8_SURROGATE", emo.require_no_symlink_path, Path(chr(0xD800)))
+        for bad_pwd in (chr(0xD800), "a\x00b"):
+            with patch.object(emo.os, "environ", {"PWD": bad_pwd}):
+                emo.require_no_symlink_path(Path("relative_safe_name.json"))
         _expect_error("FILE_NOT_FOUND", emo.read_strict_utf8_file, Path("a" * 5000))
         _expect_error("FILE_NOT_FOUND", emo.read_strict_utf8_file, Path("."))
         _expect_error("FILE_NOT_FOUND", emo.read_strict_utf8_file, Path("/"))
@@ -612,6 +616,21 @@ class TestOperator1SelfApplication(unittest.TestCase):
             c_bad_t = copy.deepcopy(emo.PINNED_CORPUS_SNAPSHOT)
             c_bad_t["artifact"]["inclusion_tower"][field] = val
             _check(emo.evaluate_corpus_self_application(c_bad_t)["inclusion_tower"]["strictly_increasing"] is False, f"tower {field}")
+
+        # Fail-closed list validation on corpus snapshot fields (no raw KeyError/TypeError)
+        c_drop_smm = copy.deepcopy(emo.PINNED_CORPUS_SNAPSHOT)
+        del c_drop_smm["artifact"]["inclusion_tower"]["sha256sums_minus_manifest"]
+        _expect_error("INVALID_LIST_TYPE", emo.evaluate_corpus_self_application, c_drop_smm)
+        c_int_smm = copy.deepcopy(emo.PINNED_CORPUS_SNAPSHOT)
+        c_int_smm["artifact"]["inclusion_tower"]["sha256sums_minus_manifest"] = 123
+        _expect_error("INVALID_LIST_TYPE", emo.evaluate_corpus_self_application, c_int_smm)
+        for section in ("claimed", "artifact"):
+            c_int_tt = copy.deepcopy(emo.PINNED_CORPUS_SNAPSHOT)
+            c_int_tt[section]["torus_tracks"] = 123
+            _expect_error("INVALID_LIST_TYPE", emo.evaluate_corpus_self_application, c_int_tt)
+            c_empty_tt = copy.deepcopy(emo.PINNED_CORPUS_SNAPSHOT)
+            c_empty_tt[section]["torus_tracks"] = []
+            _expect_error("EMPTY_LIST", emo.evaluate_corpus_self_application, c_empty_tt)
 
         # R3 honest git metadata guards (no fabrication when .git absent!)
         c_no_git = copy.deepcopy(emo.PINNED_CORPUS_SNAPSHOT)
@@ -1389,25 +1408,42 @@ class TestLiveDiskExtractionAndCLI(unittest.TestCase):
                     rc = audit.main(["--live-disk", str(root), "--json"])
                 _check(rc == 0 and json.loads(buf.getvalue())["live_parity_verified"] is True, "CLI live-disk json")
 
-        # Privacy-clean redaction & leak checks across all track files
+        # Privacy-clean redaction & leak checks across all track files (one-way SHA-256 only)
         _check("AUDIT-REV-ASMA77-F060-REDACTED1" in emo.PINNED_CORP_AUDIT_IDS, "redacted corpus ID present")
         _check("AUDIT-REV-GRAVITY29-CONTINUUM1-REDACTED2" in emo.PINNED_POST_CORPUS_DELTA_IDS, "redacted delta ID present")
         _check(emo._normalize_audit_id("AUDIT-PUBLIC-OK") == "AUDIT-PUBLIC-OK", "public ID unchanged")
-        forbidden_needles = (
-            "aska-" + "digital",
-            "aska-" + "site",
-            "private-" + "publish",
-            "sta" + "tos",
-            "eth" + "0s",
+        forbidden_token_sha256 = frozenset({
+            "121283d779f8012226729faecec1688603c86b4a5cf7c25387c77070a6c0120b",
+            "604aa1b5c1e2533865e35df2817de10f57695939cf88436f175ba2c7c5731b1b",
+            "bc44f286f7a1439d9128a868e7e1ca1f135e4e23e6c77ae19bf4e31404d90334",
+            "16c8f95fe15d6c733ca9080db25d1846e3f1705e2dd5d35033a8ac546504aa94",
+            "427237f4136c75721c04bc470b67118e9866600445e32d2a7accfc0a7bea0065",
+        })
+        forbidden_paths = (
             "/" + "home" + "/",
             "/" + "Users" + "/",
             "/" + "dev" + "/" + "null",
         )
+        token_re = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*", re.ASCII)
         for p_item in sorted(_HERE.iterdir()):
             if p_item.is_file():
                 body_lc = p_item.read_text(encoding="utf-8").lower()
-                for needle in forbidden_needles:
-                    _check(needle.lower() not in body_lc, f"privacy leak {needle!r} in {p_item.name}")
+                for needle in forbidden_paths:
+                    _check(needle.lower() not in body_lc, f"path leak {needle!r} in {p_item.name}")
+                seen_tokens: set[str] = set()
+                for chain in token_re.findall(body_lc):
+                    seen_tokens.add(chain)
+                    parts = chain.split("-")
+                    if len(parts) > 1:
+                        for idx_p in range(len(parts)):
+                            seen_tokens.add(parts[idx_p])
+                            if idx_p + 1 < len(parts):
+                                seen_tokens.add(parts[idx_p] + "-" + parts[idx_p + 1])
+                for tok in seen_tokens:
+                    _check(
+                        hashlib.sha256(tok.encode("utf-8")).hexdigest() not in forbidden_token_sha256,
+                        f"redacted private token hash match in {p_item.name}",
+                    )
 
         committed = _HERE / "escher_dual_miner_certificate.json"
         if committed.is_file():
