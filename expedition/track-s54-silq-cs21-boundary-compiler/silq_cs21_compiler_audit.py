@@ -672,7 +672,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         _req_bool_f(p1, "all_verified", "p1"),
         p1_val_ok,
         p1_fail_ok,
-        p1 == ref_p1,
+        canonical_json_bytes(p1) == canonical_json_bytes(ref_p1),
     ))
 
     # Pillar 2 division-free algebraic cross-checks
@@ -700,7 +700,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         _req_bool_f(p2_l, "toffoli_involution_exact", "p2.l"),
         _req_bool_f(p2_n, "noncommutativity_strict_regression_even_at_lo", "p2.n"),
         _req_bool_f(p2, "all_verified", "p2"),
-        p2 == ref_p2,
+        canonical_json_bytes(p2) == canonical_json_bytes(ref_p2),
     ))
 
     # Pillar 3 Pareto frontier & branch-and-bound checks
@@ -727,7 +727,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         _audit_cut_block(p3["naive_min_t_cut"], "p3.mint"),
         pf_ok,
         _req_bool_f(p3, "all_verified", "p3"),
-        p3 == ref_p3,
+        canonical_json_bytes(p3) == canonical_json_bytes(ref_p3),
     ))
 
     # Pillar 4 Lean 4 contract checks
@@ -737,14 +737,14 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         _req_int_f(p4_id, "cs21_circuit_b_hi10", "p4.ids") == 6000,
         _req_bool_f(p4, "zero_sorry_zero_native_decide_contract", "p4"),
         _req_bool_f(p4, "all_verified", "p4"),
-        p4 == ref_p4,
+        canonical_json_bytes(p4) == canonical_json_bytes(ref_p4),
     ))
 
     ok_all = all((
         pl["track_id"] == oracle.TRACK_ID,
         pl["portal_ref"] == oracle.PORTAL_REF,
         pl["novelty_class"] == oracle.NOVELTY_CLASS,
-        pl["prior_literature_n0"] == oracle.PRIOR_LITERATURE_N0,
+        canonical_json_bytes(pl["prior_literature_n0"]) == canonical_json_bytes(oracle.PRIOR_LITERATURE_N0),
         parse_exact_rational(wt["w_t_q"], "wt.t") == oracle.WEIGHT_T,
         parse_exact_rational(wt["w_ctrl_q"], "wt.c") == oracle.WEIGHT_CTRL,
         parse_exact_rational(wt["w_landauer_q"], "wt.l") == oracle.WEIGHT_LANDAUER,

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Track S48 (Portals 53, 54, 57, 58): Live Lean 4.36.0 Kernel-Certified Bridge,
-Pure-Z/Q Independent Cross-Check Verifier & Zone-B Hardened Certificate Auditor.
+"""Live Lean 4.36.0 Kernel-Certified Bridge, Pure-Z/Q Independent Cross-Check
+Verifier & Fail-Closed Certificate Auditor.
 
 100% pure Python 3 stdlib, zero IEEE-754 floats, zero bare asserts, zero .isdigit(),
 zero islink/is_symlink, zero mathematical RNG (secrets.token_hex used strictly for
@@ -359,13 +359,21 @@ _LEAN_FORBIDDEN_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?<!\.)\bunsafe\b"), "LEAN4_UNSAFE"),
     (re.compile(r"\bnative_decide\b"), "LEAN4_NATIVE_DECIDE"),
     (re.compile(r"\bsorryAx\b"), "LEAN4_SORRY_AX"),
+    (re.compile(r"\b(?:Lean\.Meta\.)?mkSorry\b"), "LEAN4_MK_SORRY"),
     (re.compile(r"\b(?:Lean\.)?ofReduceBool\b"), "LEAN4_OF_REDUCE_BOOL"),
+    (re.compile(r"\b(?:Lean\.)?ofReduceNat\b"), "LEAN4_OF_REDUCE_NAT"),
     (re.compile(r"\b(?:Lean\.)?trustCompiler\b"), "LEAN4_TRUST_COMPILER"),
-    (re.compile(r"\bdecide\s*\+\s*native\b"), "LEAN4_DECIDE_NATIVE"),
     (re.compile(r"\bdebug\.skipKernelTC\b"), "LEAN4_SKIP_KERNEL_TC"),
     (re.compile(r"@\[[^\]]*\b(?:extern|implemented_by)\b"), "LEAN4_ATTR_ESCAPE"),
     (re.compile(r"\bpartial\s+(?:def|instance|abbrev)\b"), "LEAN4_PARTIAL"),
 )
+_LEAN4_GUILLEMET_IDENT_RE = re.compile(r"«([A-Za-z_][A-Za-z0-9_']*)»")
+_LEAN4_DECIDE_KW_RE = re.compile(r"\bdecide\b")
+_LEAN4_FLAG_TOK_RE = re.compile(r"[+-][A-Za-z0-9_]+")
+_LEAN4_OPT_PREFIX_RE = re.compile(r"\s*([A-Za-z0-9_]+)\s*:=")
+_LEAN4_CONFIG_NATIVE_RE = re.compile(r"\bnative\b(?:\s*:=\s*([^},]*))?")
+_LEAN4_CONFIG_AFTER_COMMA_RE = re.compile(r",\s*(?:\Z|[A-Za-z_][A-Za-z0-9_']*\s*:=)")
+_LEAN4_CONFIG_WITH_RE = re.compile(r"\bwith\b")
 _LEAN_IMPORT_RE = re.compile(
     r"(?m)^\s*(?:(?:public|private|meta)\s+)*import\s+([A-Za-z0-9_.]+)"
 )
@@ -378,7 +386,7 @@ _AXIOM_LIST_RE = re.compile(
 
 
 class Lean4KernelBridgeError(ValueError):
-    """Typed fail-closed error for all Track S48 kernel, math, and Zone-B checks."""
+    """Typed fail-closed error for Lean 4 kernel, math, and filesystem checks."""
 
     def __init__(self, code: str, message: str) -> None:
         self.code = code
@@ -567,8 +575,38 @@ def parse_strict_json_text(text: Any, *, require_object: bool = True, label: str
 
 
 # ============================================================================
-# 2. Zone-B Path, CWD, Atomic dir_fd Traversal & Durable 0o600 Atomic Write
+# 2. Hardened Path, CWD, Atomic dir_fd Traversal & Durable 0o600 Atomic Write
 # ============================================================================
+
+_DARWIN_SYSTEM_ROOT_ALIASES: dict[str, str] = {
+    "var": "private/var",
+    "tmp": "private/tmp",
+    "etc": "private/etc",
+}
+
+
+def _normalize_darwin_system_prefix(path: Path, *, allow_exact: bool = False) -> Path:
+    if sys.platform != "darwin" or not path.is_absolute():
+        return path
+    parts = path.parts
+    min_parts = 2 if allow_exact else 3
+    if len(parts) < min_parts or ".." in parts:
+        return path
+    expected_rel = _DARWIN_SYSTEM_ROOT_ALIASES.get(parts[1])
+    if expected_rel is None:
+        return path
+    top = f"/{parts[1]}"
+    try:
+        st_top = os.lstat(top)
+        if not stat.S_ISLNK(st_top.st_mode) or st_top.st_uid != 0:
+            return path
+        link_target = os.readlink(top)
+    except OSError:
+        return path
+    if link_target not in (expected_rel, "/" + expected_rel):
+        return path
+    return Path("/", *expected_rel.split("/"), *parts[2:])
+
 
 def _require_concrete_path(path: Any, label: str) -> Path:
     require_ok(type(path) in _EXACT_PATH_TYPES, "INVALID_PATH_TYPE", f"{label}: concrete pathlib.Path required")
@@ -585,35 +623,44 @@ def _safe_cwd(label: str) -> Path:
 
 def _check_pwd_no_symlinks(label: str) -> None:
     pwd = os.environ.get("PWD", "")
-    if pwd.startswith("/"):
-        require_exact_str(pwd, f"{label}.PWD")
-        pwd_path = Path(pwd)
-        dfd = os.open("/", _DIR_OPEN_FLAGS)
-        try:
-            for part in pwd_path.parts[1:]:
-                if part == ".":
-                    continue
-                try:
-                    next_fd = os.open(part, _DIR_OPEN_FLAGS, dir_fd=dfd)
-                except OSError as exc:
-                    if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-                        raise Lean4KernelBridgeError(
-                            "SYMLINK_ANCESTOR_FORBIDDEN", f"{label}: symlink PWD ancestor forbidden"
-                        ) from exc
+    if not pwd.startswith("/"):
+        return
+    require_exact_str(pwd, f"{label}.PWD")
+    try:
+        st_pwd = os.stat(pwd)
+        st_dot = os.stat(".")
+    except OSError:
+        return
+    if (st_pwd.st_dev, st_pwd.st_ino) != (st_dot.st_dev, st_dot.st_ino):
+        return
+    pwd_path = _normalize_darwin_system_prefix(Path(pwd), allow_exact=True)
+    dfd = os.open("/", _DIR_OPEN_FLAGS)
+    try:
+        for part in pwd_path.parts[1:]:
+            if part == ".":
+                continue
+            try:
+                next_fd = os.open(part, _DIR_OPEN_FLAGS, dir_fd=dfd)
+            except OSError as exc:
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
                     raise Lean4KernelBridgeError(
-                        "CWD_UNAVAILABLE", f"{label}: PWD ancestor unavailable ({type(exc).__name__})"
+                        "SYMLINK_ANCESTOR_FORBIDDEN", f"{label}: symlink PWD ancestor forbidden"
                     ) from exc
-                os.close(dfd)
-                dfd = next_fd
-        finally:
+                raise Lean4KernelBridgeError(
+                    "CWD_UNAVAILABLE", f"{label}: PWD ancestor unavailable ({type(exc).__name__})"
+                ) from exc
             os.close(dfd)
+            dfd = next_fd
+    finally:
+        os.close(dfd)
 
 
 def _open_dir_chain(target: Path, label: str, *, create_parents: bool) -> tuple[int, str]:
     if target.is_absolute():
-        parts = target.parts[1:]
+        norm_target = _normalize_darwin_system_prefix(target, allow_exact=False)
+        parts = norm_target.parts[1:]
     else:
-        cwd = _safe_cwd(label)
+        cwd = _normalize_darwin_system_prefix(_safe_cwd(label), allow_exact=True)
         _check_pwd_no_symlinks(label)
         parts = cwd.parts[1:] + target.parts
     require_ok(
@@ -749,7 +796,9 @@ def write_regular_bytes_safe(path: Path, payload: bytes, label: str = "output") 
             view = memoryview(payload)
             written = 0
             while written < len(view):
-                written += os.write(fd, view[written:])
+                n_written = os.write(fd, view[written:])
+                require_ok(n_written > 0, "FILE_WRITE_ERROR", f"{label}: short write returned {n_written}")
+                written += n_written
             os.fsync(fd)
             st_tmp = os.fstat(fd)
             require_ok(st_tmp.st_nlink == 1, "HARDLINK_FORBIDDEN", f"{label}: temp link count altered")
@@ -854,12 +903,111 @@ def strip_lean4_comments_and_strings(source: str, label: str = "lean") -> str:
     return "".join(out)
 
 
+def _is_lean4_native_rhs_false_span(text: str, lo: int, hi: int) -> bool:
+    while lo != hi:
+        if text[lo].isspace():
+            lo += 1
+        elif text[hi - 1].isspace():
+            hi -= 1
+        elif text[lo] == "(" and text[hi - 1] == ")":
+            lo += 1
+            hi -= 1
+        else:
+            break
+    return text[lo:hi] in ("false", "Bool.false")
+
+
+def _is_lean4_safe_config_span(
+    text: str,
+    lo: int,
+    hi: int,
+    match_rparen: dict[int, int],
+) -> bool:
+    while lo != hi:
+        if text[lo].isspace():
+            lo += 1
+        elif text[hi - 1].isspace():
+            hi -= 1
+        elif match_rparen.get(lo) == hi - 1:
+            lo += 1
+            hi -= 1
+        else:
+            break
+    if text[lo : lo + 1] != "{" or text[hi - 1 : hi] != "}":
+        return False
+    body_lo = lo + 1
+    body_hi = hi - 1
+    if text.find("{", body_lo, body_hi) != -1 or text.find("}", body_lo, body_hi) != -1:
+        return False
+    if _LEAN4_CONFIG_WITH_RE.search(text, body_lo, body_hi) is not None:
+        return False
+    for m_nv in _LEAN4_CONFIG_NATIVE_RE.finditer(text, body_lo, body_hi):
+        if not _is_lean4_native_rhs_false_span(text, m_nv.start(1), m_nv.end(1)):
+            return False
+        sep = m_nv.end()
+        if sep != body_hi and not _LEAN4_CONFIG_AFTER_COMMA_RE.match(text, sep, body_hi):
+            return False
+    return True
+
+
+def _has_lean4_decide_native(cleaned: str) -> bool:
+    """Single-pass O(n) balanced-paren scanner for Lean 4 `decide` native-evaluation escapes."""
+    n = len(cleaned)
+    match_rparen: dict[int, int] = {}
+    paren_stack: list[int] = []
+    for idx, ch in enumerate(cleaned):
+        if ch == "(":
+            paren_stack.append(idx)
+        elif ch == ")" and paren_stack:
+            match_rparen[paren_stack.pop()] = idx
+
+    for m_dec in _LEAN4_DECIDE_KW_RE.finditer(cleaned):
+        pos = m_dec.end()
+        while True:
+            while pos != n and cleaned[pos].isspace():
+                pos += 1
+            if pos == n:
+                break
+            ch = cleaned[pos]
+            if ch in "+-":
+                m_flag = _LEAN4_FLAG_TOK_RE.match(cleaned, pos)
+                if m_flag is None:
+                    break
+                if m_flag.group(0) == "+native":
+                    return True
+                pos = m_flag.end()
+                continue
+            if ch == "(":
+                close_idx = match_rparen.get(pos)
+                if close_idx is None:
+                    break
+                m_pfx = _LEAN4_OPT_PREFIX_RE.match(cleaned, pos + 1, close_idx)
+                if m_pfx is None:
+                    break
+                opt_key = m_pfx.group(1)
+                rhs_lo = m_pfx.end()
+                if opt_key == "native":
+                    if not _is_lean4_native_rhs_false_span(cleaned, rhs_lo, close_idx):
+                        return True
+                elif opt_key == "config":
+                    if not _is_lean4_safe_config_span(cleaned, rhs_lo, close_idx, match_rparen):
+                        return True
+                pos = close_idx + 1
+                continue
+            break
+    return False
+
+
 def static_lean_source_check(source: str, label: str = "lean") -> None:
     """Fail-closed static proof-envelope pre-filter on a pure-Init Lean 4 file."""
-    cleaned = strip_lean4_comments_and_strings(source, label)
+    cleaned = _LEAN4_GUILLEMET_IDENT_RE.sub(r"\1", strip_lean4_comments_and_strings(source, label))
     for pat, code in _LEAN_FORBIDDEN_RULES:
         if pat.search(cleaned) is not None:
             raise Lean4KernelBridgeError(code, f"{label}: forbidden Lean 4 escape matched {code}")
+    if _has_lean4_decide_native(cleaned):
+        raise Lean4KernelBridgeError(
+            "LEAN4_DECIDE_NATIVE", f"{label}: forbidden Lean 4 escape matched LEAN4_DECIDE_NATIVE"
+        )
     for m_imp in _LEAN_IMPORT_RE.finditer(cleaned):
         mod = m_imp.group(1)
         root_pkg = mod.split(".")[0]
@@ -1340,7 +1488,7 @@ def compute_python_exact_cross_checks() -> dict[str, Any]:
 # ============================================================================
 
 def build_certificate(project_root: Path | None = None) -> dict[str, Any]:
-    """Build live Lean 4.36.0 kernel-certified Track S48 certificate (zero floats)."""
+    """Build live Lean 4.36.0 kernel-certified bridge certificate (zero floats)."""
     root = _DEFAULT_PROJECT_ROOT if project_root is None else _require_concrete_path(project_root, "project_root")
     lean_bin = resolve_lean_binary()
     lean_ver = query_lean_version(lean_bin)
@@ -1448,7 +1596,7 @@ def secondary_audit_payload(
     project_root: Path | None = None,
     verify_live_lean: bool = False,
 ) -> dict[str, Any]:
-    """Deep independent fail-closed verification of Track S48 payload."""
+    """Deep independent fail-closed verification of the kernel bridge payload."""
     _validate_json_tree(payload, "payload")
     p = _require_exact_keys(payload, _PAYLOAD_KEYS, "payload")
     _audit_bool_leaf_bijection(p, "payload")
@@ -1587,7 +1735,7 @@ def validate_certificate_payload(
     project_root: Path | None = None,
     verify_live_lean: bool = False,
 ) -> dict[str, Any]:
-    """Zone-B hardened in-memory certificate validator (callable directly by S19c fuzzer)."""
+    """Fail-closed in-memory certificate validator."""
     _validate_json_tree(cert, "certificate")
     c = _require_exact_keys(cert, _CERT_KEYS, "certificate")
     require_ok(c["schema_version"] == SCHEMA_VERSION, "SCHEMA_MISMATCH", "schema_version mismatch")
@@ -1648,11 +1796,39 @@ def check_certificate_file(
 # 6. Strict Fail-Closed CLI
 # ============================================================================
 
+def _parse_cli_args(argv: Sequence[str] | None) -> list[str]:
+    if argv is None:
+        raw: Sequence[Any] = sys.argv[1:]
+    else:
+        require_ok(
+            type(argv) in (list, tuple),
+            "INVALID_CLI_ARGS",
+            "argv must be an exact list or tuple of str",
+        )
+        raw = argv
+    args: list[str] = []
+    for item in raw:
+        require_ok(type(item) is str, "INVALID_CLI_ARGS", "CLI arguments must be exact str")
+        require_exact_str(item, "argv", non_empty=False)
+        args.append(item)
+    return args
+
+
+def _validate_cli_target_path(arg: str) -> Path:
+    require_ok(
+        len(arg) >= 1 and not arg.startswith("-"),
+        "INVALID_CLI_ARGS",
+        "path argument must be non-empty and must not start with '-'",
+    )
+    return Path(arg)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
     try:
+        args = _parse_cli_args(argv)
         if len(args) == 2 and args[0] == "--check":
-            verdict = check_certificate_file(Path(args[1]), project_root=_DEFAULT_PROJECT_ROOT, verify_live_lean=True)
+            target = _validate_cli_target_path(args[1])
+            verdict = check_certificate_file(target, project_root=_DEFAULT_PROJECT_ROOT, verify_live_lean=True)
             sys.stdout.write(canonical_json_bytes(verdict).decode("utf-8") + "\n")
             return 0
         if len(args) == 0:
@@ -1672,8 +1848,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             sys.stdout.write(canonical_json_bytes(cert).decode("utf-8") + "\n")
             return 0
         if len(args) == 2 and args[0] == "--write":
+            target = _validate_cli_target_path(args[1])
             cert = build_certificate(_DEFAULT_PROJECT_ROOT)
-            write_regular_bytes_safe(Path(args[1]), canonical_json_bytes(cert) + b"\n", label="certificate_out")
+            write_regular_bytes_safe(target, canonical_json_bytes(cert) + b"\n", label="certificate_out")
             sys.stdout.write(
                 canonical_json_bytes(
                     {

@@ -121,19 +121,19 @@ This study implements and certifies two strictly executable, zero-metaphor, pure
 
 | File | Lines | Bytes | Mode | SHA-256 |
 | :--- | ---: | ---: | ---: | :--- |
-| `escher_dual_miner_oracle.py` | `3,027` | `145,872` | `0o644` | `66e97991fd3bfafbae4f69e967328b4bb836f79456726916cb786f273114c546` |
+| `escher_dual_miner_oracle.py` | `3,033` | `146,185` | `0o644` | `3ab6f2af343a2e1d9bd094b810fecf9f354f285d13d168b0983b3cabb80d757d` |
 | `escher_dual_miner_audit.py` | `174` | `7,068` | `0o644` | `29928c0054322618ddc3e1e30e11148b531c3437e460e65ea7f45ad7b1136d45` |
-| `test_escher_dual_miner_r5.py` | `1,421` | `88,354` | `0o644` | `33a4bc79f9e440522ca1f98bf869dc7212fae4e2ec1de1533923094adeca660d` |
+| `test_escher_dual_miner_r5.py` | `1,457` | `90,743` | `0o644` | `475a35363703a4bcb46d15cb469171fa6b1249f55b5d36cb6146939d1a9025bb` |
 | `escher_dual_miner_certificate.json` | `1` | `16,090` | `0o600` | `a33da6e06e78b33ce65da7c30532713de954e5c1c02dd2969ac10915e783e747` |
 
 ### 5.2 Independent Verification Receipts
 
-All verification checks passed with zero `__pycache__`, zero bare `assert`s, zero AST float literals across all Python files (`oracle`, `audit`, and `test`), zero `.isdigit()` calls, zero CRLF, zero private-organization identifiers, and zero personal path leaks:
+All verification checks passed with zero `__pycache__`, zero bare `assert`s, zero AST float literals across all Python files (`oracle`, `audit`, and `test`), zero `.isdigit()` calls, zero CRLF, zero private-organization identifiers (enforced strictly via one-way SHA-256 token-hash checks in both oracle and test suite), and zero personal path leaks:
 
 - **3-Mode Isolated `-I` Parity (`-I -B`, `-I -O -B`, `-I -B -W error`) + `-I -O -B -W error` + `PYTHONHASHSEED=42 -B` (`5/5` bit-identical):**
   - `escher_dual_miner_audit.py --standalone --json`: bit-identical across all `5` modes (`a33da6e06e78b33ce65da7c30532713de954e5c1c02dd2969ac10915e783e747`, matching committed `escher_dual_miner_certificate.json`, `0o600`).
   - `escher_dual_miner_audit.py --check escher_dual_miner_certificate.json`: `OK` across all `5` modes.
-  - `test_escher_dual_miner_r5.py`: **`8/8 OK`** across all `5` modes (including scratch `os.mkfifo` refusal, `chmod 000` `FILE_READ_ERROR`, `/proc/kallsyms` streaming read cap, symlinked `PWD`, and dynamic privacy-clean checks).
+  - `test_escher_dual_miner_r5.py`: **`8/8 OK`** across all `5` modes (including scratch `os.mkfifo` refusal, `chmod 000` `FILE_READ_ERROR`, `/proc/kallsyms` streaming read cap, symlinked & surrogate/NUL `PWD`, fail-closed snapshot list validation, and one-way SHA-256 privacy-clean checks).
 - **Live `renameat2(RENAME_EXCHANGE)` Atomic TOCTOU Symlink Race:**
   - `911` live concurrent atomic swaps across `1,500` reads -> **`0` decoy escapes, `0` raw exceptions**.
 - **Live `aletheia v2.0.0 mutate --max-mutants 0 --work-root . --add-cwd` (`-I -O -B -W error`):**

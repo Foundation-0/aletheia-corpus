@@ -155,9 +155,10 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
-    "track-s55",
-    "track-s56",
-    "track-s57",
+    "track-s59",
+    "track-s61",
+    "track-s62",
+    "track-s63",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -252,6 +253,20 @@ def is_excluded_secret_filename(name: str) -> bool:
     if low.startswith("axiv") and low.endswith(".txt"):
         return True
     if low.endswith(EXCLUDED_SECRET_SUFFIXES):
+        return True
+    return False
+
+
+def is_excluded_weight_filename(name: str) -> bool:
+    """Return True if `name` is a model weight/checkpoint filename (e.g. pytorch_model*.bin)."""
+    low = name.lower()
+    if low.endswith(".bin") and (
+        low.startswith("pytorch_model")
+        or low.startswith("adapter_model")
+        or low.startswith("training_args")
+        or low.startswith("optimizer")
+        or low.startswith("scheduler")
+    ):
         return True
     return False
 
@@ -908,7 +923,7 @@ class CorpusBuilder:
                 if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
                     self._note_excluded("non_regular_or_symlink")
                     continue
-                if fn.lower().endswith(EXCLUDED_FILE_SUFFIXES):
+                if fn.lower().endswith(EXCLUDED_FILE_SUFFIXES) or is_excluded_weight_filename(fn):
                     self._note_excluded(f"ext:{Path(fn).suffix.lower()}")
                     continue
                 try:
@@ -952,7 +967,7 @@ class CorpusBuilder:
                 if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
                     self._note_excluded("top_file:non_regular_or_symlink")
                     continue
-                if name.lower().endswith(EXCLUDED_FILE_SUFFIXES):
+                if name.lower().endswith(EXCLUDED_FILE_SUFFIXES) or is_excluded_weight_filename(name):
                     self._note_excluded(f"ext:{entry.suffix.lower()}")
                     continue
                 raw = entry.read_bytes()
@@ -1275,6 +1290,7 @@ class CorpusBuilder:
             for fn in files:
                 require_ok(
                     not fn.lower().endswith(EXCLUDED_FILE_SUFFIXES)
+                    and not is_excluded_weight_filename(fn)
                     and not is_private_isolated_segment(fn)
                     and not is_excluded_secret_filename(fn),
                     "POST_VERIFY_FORBIDDEN_FILE",
@@ -1378,6 +1394,7 @@ class CorpusBuilder:
             "sync-s20-s47-atlas": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S47 + Unified Operator Atlas + Portals 53-58 + Gemma 12B/E4B + Living Docs)",
             "sync-s20-s52-silicon": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S47 + Track S49..S52 Silicon Foundry + Unified Atlas + Living Docs)",
             "sync-s20-s54-lean-llm": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S54 + Lean 4.36.0 Kernel Certs + Real-Weight LLMs + Living Docs)",
+            "sync-s20-s60-wave3": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S58 + S60 Wave-3 Lean4/Qwen1.5B/Aletheion + Portals 1-68 + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1407,7 +1424,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s54` incl. `S49b` real-weight LLMs & `S48`/`S54` Lean 4.36.0 kernel certs), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `verification/reports/`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md` & `PUBLIC_GITHUB_LANDING_PLAN.md` & Portals 1-63), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, `.lake/`, `.safetensors`/weights, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s58`, `track-s60` incl. `S48`/`S54`/`S55`/`S57` Lean 4.36.0 kernel certs, `S49b`/`S58`/`S60` live real-weight LLMs & Aletheion), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `verification/reports/`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md` & `PUBLIC_GITHUB_LANDING_PLAN.md` & Portals 1-68), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, `.lake/`, `.safetensors`/weights, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
@@ -1574,6 +1591,7 @@ def verify_compiled_corpus(corpus_root: Path) -> dict[str, Any]:
             require_ok(stat.S_ISREG(st.st_mode), "NON_REGULAR_FILE", f"non-regular file {fp.relative_to(root)}")
             require_ok(
                 not fn.lower().endswith(EXCLUDED_FILE_SUFFIXES)
+                and not is_excluded_weight_filename(fn)
                 and not is_private_isolated_segment(fn)
                 and not is_excluded_secret_filename(fn),
                 "FORBIDDEN_FILE_SUFFIX",
@@ -1795,6 +1813,7 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "tools" / "local_raw_av" / "nested.mp4").write_bytes(b"\x00\x00\x00\x18ftyp")
         (src_exp / "tools" / "stray_audio.WAV").write_bytes(b"RIFF\x00\x00\x00\x00WAVE")
         (src_exp / "tools" / "model.safetensors").write_bytes(b"\x00\x00\x00\x00ST")
+        (src_exp / "tools" / "pytorch_model.bin").write_bytes(b"\x80\x02PT")
         (src_exp / "tools" / "alphaxiv_mcp.py").write_text("# benign client\n", encoding="utf-8")
         (src_exp / "EXPEDITION_LIVING_LEDGER.md").write_text("# ledger\n", encoding="utf-8")
         try:
@@ -1824,6 +1843,7 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/tools/local_raw_av/nested.mp4",
                 "expedition/tools/stray_audio.WAV",
                 "expedition/tools/model.safetensors",
+                "expedition/tools/pytorch_model.bin",
             ):
                 require_ok(
                     forbidden_rel not in emitted_rels and not (dst_corp / forbidden_rel).exists(),

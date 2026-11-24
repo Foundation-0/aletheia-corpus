@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Track S48 R1-R5 Adversarial, Zone-B, Pure-Z/Q & Live Lean 4.36.0 Test Suite.
+"""Adversarial, Pure-Z/Q & Live Lean 4.36.0 Kernel-Certified Bridge Test Suite.
 
 Zero bare asserts, zero AST floats / float(), zero .isdigit(), zero islink/is_symlink,
-zero /dev/null writes (scratch os.mkfifo only), zero CodeQL secret* variable names.
+zero system null device writes (scratch os.mkfifo only), zero CodeQL secret* variable names.
 """
 from __future__ import annotations
 
 import copy
+import errno
 from fractions import Fraction
 import hashlib
 import io
@@ -186,7 +187,7 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
         self._assert_err("INVALID_STR", audit.canonical_json_bytes, {1: "a"})
 
     # ------------------------------------------------------------------
-    # 04-06: Zone-B Filesystem Security, Scratch FIFO, Hardlinks & Races
+    # 04-06: Hardened Filesystem Security, Scratch FIFO, Hardlinks & Races
     # ------------------------------------------------------------------
 
     def test_04_zone_b_read_write_symlinks_fifo_caps(self) -> None:
@@ -273,7 +274,74 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
                 with mock.patch.object(audit.os, "lstat", side_effect=_lstat_race):
                     self._assert_err(exp_race_code, audit.write_regular_bytes_safe, race_target, b"x")
 
-            # Scratch FIFO (ZERO /dev/null writes!) rejected on both read & write
+            # Short-write (0 bytes) rejected & multi-chunk partial write completes cleanly
+            short_target = base / "short.json"
+            with mock.patch.object(audit.os, "write", return_value=0):
+                self._assert_err("FILE_WRITE_ERROR", audit.write_regular_bytes_safe, short_target, b"hello")
+            self.assertFalse(short_target.exists())
+
+            real_write = os.write
+            chunks_seen = {"n": 0}
+
+            def _partial_write(fd: int, data) -> int:
+                chunks_seen["n"] += 1
+                if chunks_seen["n"] == 1:
+                    return real_write(fd, bytes(data)[:3])
+                return real_write(fd, data)
+
+            with mock.patch.object(audit.os, "write", side_effect=_partial_write):
+                audit.write_regular_bytes_safe(short_target, b"abcdefgh")
+            self.assertEqual(audit.read_regular_bytes_capped(short_target), b"abcdefgh")
+            self.assertGreaterEqual(chunks_seen["n"], 2)
+
+            # OSError error-path hardening in _open_dir_chain, read_regular_bytes_capped, and write_regular_bytes_safe
+            with mock.patch.object(audit.os, "mkdir", side_effect=PermissionError("no_mkdir")):
+                with self.assertRaises(audit.Lean4KernelBridgeError) as ctx_mk:
+                    audit.write_regular_bytes_safe(base / "mk_fail_dir" / "f.json", b"x")
+                self.assertEqual(ctx_mk.exception.code, "FILE_WRITE_ERROR")
+                self.assertIn("mkdir failed", str(ctx_mk.exception))
+
+            real_open_os = os.open
+            reopen_hits = {"n": 0}
+
+            def _open_fail_after_mkdir(path, flags, *args, **kwargs):
+                if path == "reopen_fail_dir" and kwargs.get("dir_fd") is not None:
+                    reopen_hits["n"] += 1
+                    if reopen_hits["n"] == 1:
+                        raise FileNotFoundError(errno.ENOENT, "missing", path)
+                    raise PermissionError("reopen_denied")
+                return real_open_os(path, flags, *args, **kwargs)
+
+            with mock.patch.object(audit.os, "open", side_effect=_open_fail_after_mkdir):
+                with self.assertRaises(audit.Lean4KernelBridgeError) as ctx_ro:
+                    audit.write_regular_bytes_safe(base / "reopen_fail_dir" / "f.json", b"x")
+                self.assertEqual(ctx_ro.exception.code, "FILE_WRITE_ERROR")
+                self.assertIn("open created dir failed", str(ctx_ro.exception))
+
+            with mock.patch.object(audit.os, "read", side_effect=OSError("read_io_err")):
+                self._assert_err("FILE_READ_ERROR", audit.read_regular_bytes_capped, short_target)
+
+            with mock.patch.object(audit.os, "lstat", side_effect=PermissionError("lstat_denied")):
+                self._assert_err("FILE_WRITE_ERROR", audit.write_regular_bytes_safe, base / "ls_fail.json", b"x")
+
+            def _open_fail_tmp(path, flags, *args, **kwargs):
+                if flags & os.O_CREAT:
+                    raise PermissionError("tmp_denied")
+                return real_open_os(path, flags, *args, **kwargs)
+
+            with mock.patch.object(audit.os, "open", side_effect=_open_fail_tmp):
+                with self.assertRaises(audit.Lean4KernelBridgeError) as ctx_tmp:
+                    audit.write_regular_bytes_safe(base / "tmp_fail.json", b"x")
+                self.assertEqual(ctx_tmp.exception.code, "FILE_WRITE_ERROR")
+                self.assertIn("create temp failed", str(ctx_tmp.exception))
+
+            with mock.patch.object(audit.os, "write", side_effect=OSError("disk_full")):
+                self._assert_err("FILE_WRITE_ERROR", audit.write_regular_bytes_safe, base / "wr_fail.json", b"x")
+
+            with mock.patch.object(audit.os, "replace", side_effect=OSError("replace_fail")):
+                self._assert_err("FILE_WRITE_ERROR", audit.write_regular_bytes_safe, base / "rp_fail.json", b"x")
+
+            # Scratch FIFO (zero system null device writes) rejected on both read & write
             if hasattr(os, "mkfifo"):
                 fifo_p = base / "scratch.fifo"
                 os.mkfifo(fifo_p, 0o600)
@@ -287,6 +355,8 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
             base = Path(td)
             real_sub = base / "real_sub"
             real_sub.mkdir()
+            other_sub = base / "other_sub"
+            other_sub.mkdir()
             sym_sub = base / "sym_sub"
             os.symlink(real_sub, sym_sub)
 
@@ -297,13 +367,39 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
                 audit.write_regular_bytes_safe(rel, b'{"rel":1}\n')
                 self.assertEqual(audit.read_regular_bytes_capped(rel), b'{"rel":1}\n')
 
-                # Symlink in PWD rejected on relative path
+                # Symlink in PWD matching current CWD inode rejected on relative path
                 os.environ["PWD"] = str(sym_sub)
                 self._assert_err("SYMLINK_ANCESTOR_FORBIDDEN", audit.read_regular_bytes_capped, Path("rel_out.json"))
 
-                # Nonexistent PWD rejected
+                # Stale nonexistent PWD, mismatched-inode existing PWD, and relative PWD ignored cleanly
                 os.environ["PWD"] = str(base / "no_such_pwd")
-                self._assert_err("CWD_UNAVAILABLE", audit.read_regular_bytes_capped, Path("rel_out.json"))
+                self.assertEqual(audit.read_regular_bytes_capped(Path("rel_out.json")), b'{"rel":1}\n')
+
+                os.environ["PWD"] = str(other_sub)
+                self.assertEqual(audit.read_regular_bytes_capped(Path("rel_out.json")), b'{"rel":1}\n')
+
+                os.environ["PWD"] = "relative_pwd"
+                self.assertEqual(audit.read_regular_bytes_capped(Path("rel_out.json")), b'{"rel":1}\n')
+
+                # Lone surrogate in PWD rejected before os.stat
+                with mock.patch.object(audit.os, "environ", {"PWD": "/tmp/\ud800"}):
+                    self._assert_err(
+                        "INVALID_UTF8_SURROGATE",
+                        audit.read_regular_bytes_capped,
+                        Path("rel_out.json"),
+                    )
+
+                # TOCTOU race during PWD ancestor walk surfaces CWD_UNAVAILABLE
+                os.environ["PWD"] = str(real_sub)
+                real_open = os.open
+
+                def _fail_pwd_open(path, flags, *args, **kwargs):
+                    if path == "real_sub" and kwargs.get("dir_fd") is not None:
+                        raise PermissionError("race")
+                    return real_open(path, flags, *args, **kwargs)
+
+                with mock.patch.object(audit.os, "open", side_effect=_fail_pwd_open):
+                    self._assert_err("CWD_UNAVAILABLE", audit._check_pwd_no_symlinks, "pwd_race")
 
                 # Deleted CWD rejected
                 del_dir = base / "ephemeral"
@@ -318,6 +414,119 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
                     os.environ.pop("PWD", None)
                 else:
                     os.environ["PWD"] = orig_pwd
+
+            # Verified root-owned macOS system-root prefix normalization
+            root_lnk = mock.Mock(st_mode=stat.S_IFLNK | 0o777, st_uid=0)
+            root_dir = mock.Mock(st_mode=stat.S_IFDIR | 0o755, st_uid=0)
+            user_lnk = mock.Mock(st_mode=stat.S_IFLNK | 0o777, st_uid=1000)
+
+            with mock.patch.object(audit.sys, "platform", "darwin"):
+                with mock.patch.object(audit.os, "lstat", return_value=root_lnk):
+                    with mock.patch.object(audit.os, "readlink", return_value="private/var"):
+                        self.assertEqual(
+                            audit._normalize_darwin_system_prefix(Path("/var/folders/xx/cert.json")),
+                            Path("/private/var/folders/xx/cert.json"),
+                        )
+                        self.assertEqual(
+                            audit._normalize_darwin_system_prefix(Path("a/var/folders/xx/cert.json")),
+                            Path("a/var/folders/xx/cert.json"),
+                        )
+                        self.assertEqual(
+                            audit._normalize_darwin_system_prefix(Path("/var/folders/../cert.json")),
+                            Path("/var/folders/../cert.json"),
+                        )
+                        self.assertEqual(
+                            audit._normalize_darwin_system_prefix(Path("/opt/folders/cert.json")),
+                            Path("/opt/folders/cert.json"),
+                        )
+                        self.assertEqual(
+                            audit._normalize_darwin_system_prefix(Path("/"), allow_exact=True),
+                            Path("/"),
+                        )
+                    with mock.patch.object(audit.os, "readlink", return_value="/private/tmp"):
+                        self.assertEqual(
+                            audit._normalize_darwin_system_prefix(Path("/tmp"), allow_exact=True),
+                            Path("/private/tmp"),
+                        )
+                        self.assertEqual(
+                            audit._normalize_darwin_system_prefix(Path("/tmp"), allow_exact=False),
+                            Path("/tmp"),
+                        )
+                    with mock.patch.object(audit.os, "readlink", return_value="private/etc"):
+                        self.assertEqual(
+                            audit._normalize_darwin_system_prefix(Path("/etc/hosts")),
+                            Path("/private/etc/hosts"),
+                        )
+                    with mock.patch.object(audit.os, "readlink", return_value="private/evil"):
+                        self.assertEqual(
+                            audit._normalize_darwin_system_prefix(Path("/var/folders/xx/cert.json")),
+                            Path("/var/folders/xx/cert.json"),
+                        )
+                with mock.patch.object(audit.os, "readlink", return_value="private/var"):
+                    with mock.patch.object(audit.os, "lstat", return_value=root_dir):
+                        self.assertEqual(
+                            audit._normalize_darwin_system_prefix(Path("/var/folders/xx/cert.json")),
+                            Path("/var/folders/xx/cert.json"),
+                        )
+                    with mock.patch.object(audit.os, "lstat", return_value=user_lnk):
+                        self.assertEqual(
+                            audit._normalize_darwin_system_prefix(Path("/var/folders/xx/cert.json")),
+                            Path("/var/folders/xx/cert.json"),
+                        )
+                with mock.patch.object(audit.os, "lstat", side_effect=OSError("stat_err")):
+                    self.assertEqual(
+                        audit._normalize_darwin_system_prefix(Path("/var/folders/xx/cert.json")),
+                        Path("/var/folders/xx/cert.json"),
+                    )
+
+                # Verify allow_exact=False on absolute target vs allow_exact=True on cwd/PWD
+                with mock.patch.object(audit.os, "lstat", return_value=root_lnk):
+                    with mock.patch.object(audit.os, "readlink", return_value="private/tmp"):
+                        opened_abs: list[str] = []
+
+                        def _trace_abs(p, flags, *args, **kwargs):
+                            opened_abs.append(str(p))
+                            if p == "/":
+                                return 999
+                            raise OSError(errno.ELOOP, "eloop")
+
+                        with mock.patch.object(audit.os, "open", side_effect=_trace_abs):
+                            with mock.patch.object(audit.os, "close"):
+                                self._assert_err(
+                                    "SYMLINK_FORBIDDEN",
+                                    audit.read_regular_bytes_capped,
+                                    Path("/tmp"),
+                                )
+                        self.assertEqual(opened_abs, ["/", "tmp"])
+
+                        opened_rel: list[str] = []
+
+                        def _trace_rel(p, flags, *args, **kwargs):
+                            opened_rel.append(str(p))
+                            if p == "file.json":
+                                raise OSError(errno.ENOENT, "missing")
+                            return 998
+
+                        same_st = mock.Mock(st_dev=1, st_ino=2)
+                        with mock.patch.object(audit.Path, "cwd", return_value=Path("/tmp")):
+                            with mock.patch.dict(os.environ, {"PWD": "/tmp"}):
+                                with mock.patch.object(audit.os, "stat", return_value=same_st):
+                                    with mock.patch.object(audit.os, "open", side_effect=_trace_rel):
+                                        with mock.patch.object(audit.os, "close"):
+                                            self._assert_err(
+                                                "FILE_READ_ERROR",
+                                                audit.read_regular_bytes_capped,
+                                                Path("file.json"),
+                                            )
+                        self.assertEqual(opened_rel, ["/", "private", "tmp", "/", "private", "tmp", "file.json"])
+
+            with mock.patch.object(audit.sys, "platform", "linux"):
+                with mock.patch.object(audit.os, "lstat", return_value=root_lnk):
+                    with mock.patch.object(audit.os, "readlink", return_value="private/var"):
+                        self.assertEqual(
+                            audit._normalize_darwin_system_prefix(Path("/var/folders/xx/cert.json")),
+                            Path("/var/folders/xx/cert.json"),
+                        )
 
             # 16-thread concurrent atomic writes to same file: 0 errors, 0 leftover .tmp files
             conc_path = base / "concurrent.json"
@@ -371,9 +580,44 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
             ("unsafe def bad : Nat := 0", "LEAN4_UNSAFE"),
             ("theorem t : 1 = 1 := by native_decide", "LEAN4_NATIVE_DECIDE"),
             ("def x := sorryAx", "LEAN4_SORRY_AX"),
+            ("def x := Lean.Meta.mkSorry", "LEAN4_MK_SORRY"),
             ("def x := Lean.ofReduceBool", "LEAN4_OF_REDUCE_BOOL"),
+            ("def x := Lean.ofReduceNat", "LEAN4_OF_REDUCE_NAT"),
             ("def x := Lean.trustCompiler", "LEAN4_TRUST_COMPILER"),
             ("theorem t : 1 = 1 := by decide +native", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide +revert +native", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide -revert +native", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (revert := true) +native", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (native := true)", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (native := Bool.true)", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (native := !false)", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (native := )", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (native := false) (native := true)", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := { native := true })", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := (({ native := true })))", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := { native := false, native := true })", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := { native })", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := { native := false :+ false })", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := { native := false ,+ false })", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := { native := false, extra })", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := { native := false }) +native", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := cfg)", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := \u27e8false, true, false, false\u27e9)", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := .mk false true false false)", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := DecideConfig.mk false true false false)", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := { c0 with native := false })", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := { a := { })", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := { a := } })", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := { x)", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := x })", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := ({ native := false }) (x))", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (config := )", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by \u00abdecide\u00bb +\u00abnative\u00bb", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (\u00abnative\u00bb := true)", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (\u00abconfig\u00bb := { \u00abnative\u00bb := true })", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : 1 = 1 := by decide (\u00abconfig\u00bb := \u00abcfg\u00bb)", "LEAN4_DECIDE_NATIVE"),
+            ("theorem t : False := by \u00absorry\u00bb", "LEAN4_SORRY"),
+            ("theorem t : 1 = 1 := by \u00abnative_decide\u00bb", "LEAN4_NATIVE_DECIDE"),
             ("set_option debug.skipKernelTC true", "LEAN4_SKIP_KERNEL_TC"),
             ('@[extern "c_fn"] def f : Nat := 0', "LEAN4_ATTR_ESCAPE"),
             ("@[implemented_by g] def f : Nat := 0", "LEAN4_ATTR_ESCAPE"),
@@ -383,6 +627,73 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
         ]
         for bad_src, exp_code in forbidden_cases:
             self._assert_err(exp_code, audit.static_lean_source_check, bad_src, exp_code)
+
+        # Direct span boundary & paren-peel checks for _is_lean4_native_rhs_false_span
+        self.assertIs(audit._is_lean4_native_rhs_false_span("", 0, 0), False)
+        self.assertIs(audit._is_lean4_native_rhs_false_span("false", 0, 5), True)
+        self.assertIs(audit._is_lean4_native_rhs_false_span("  ( ( Bool.false ) )  ", 0, 22), True)
+        self.assertIs(audit._is_lean4_native_rhs_false_span("(falsex", 0, 7), False)
+        self.assertIs(audit._is_lean4_native_rhs_false_span("xfalse)", 0, 7), False)
+        self.assertIs(audit._is_lean4_native_rhs_false_span("(false) || (true)", 0, 17), False)
+
+        # Safe non-native `decide` forms and edge cases must pass cleanly
+        safe_cases = [
+            "theorem ok : 2 + 2 = 4 := rfl\n",
+            "theorem t : 1 = 1 := by decide",
+            "theorem t : 1 = 1 := by decide   ",
+            ") theorem t : 1 = 1 := by decide (native := false)",
+            "theorem t : 1 = 1 := by decide -native",
+            "theorem t : 1 = 1 := by decide +kernel",
+            "theorem t : 1 = 1 := by decide +",
+            "theorem t : 1 = 1 := by decide (foo)",
+            "theorem t : 1 = 1 := by decide (",
+            "theorem t : 1 = 1 := by decide (kernel := true)",
+            "theorem t : 1 = 1 := by decide (native := false)",
+            "theorem t : 1 = 1 := by decide (native := ((Bool.false)))",
+            "theorem t : 1 = 1 := by decide (config := {})",
+            "theorem t : 1 = 1 := by decide (config := { kernel := true })",
+            "theorem t : 1 = 1 := by decide (config := { native := false })",
+            "theorem t : 1 = 1 := by decide (config := { native := ((Bool.false)), kernel := true })",
+            "theorem t : 1 = 1 := by decide (config := { native := false, })",
+            "theorem t : 1 = 1 := by decide (config := (({ native := false })))",
+            "theorem t : 1 = 1 := by decide (config := { native := \u00abBool\u00bb.\u00abfalse\u00bb })",
+            "theorem t : 1 = 1 := by decide (config := { with_flag := true, my_native := true })",
+        ]
+        for idx, ok_src in enumerate(safe_cases):
+            audit.static_lean_source_check(ok_src, f"safe_{idx}")
+
+        # Offline validate_certificate_payload (verify_live_lean=False) rejects decide escapes on disk
+        base_cert = _load_disk_cert()
+        for inject_line in (
+            "theorem forged : 1 = 1 := by decide (native := true)\n",
+            "theorem forged : 1 = 1 := by decide (config := { native := true })\n",
+            "theorem forged : 1 = 1 := by decide +\u00abnative\u00bb\n",
+            "theorem forged : 1 = 1 := by decide (config := cfg)\n",
+        ):
+            with tempfile.TemporaryDirectory() as td:
+                tmp_root = Path(td)
+                for fname in ("lean-toolchain", "lakefile.toml"):
+                    audit.write_regular_bytes_safe(
+                        tmp_root / fname,
+                        audit.read_regular_bytes_capped(_TRACK_DIR / fname, fname),
+                    )
+                tampered_payload = copy.deepcopy(base_cert["payload"])
+                for idx, spec in enumerate(audit.MODULE_SPECS):
+                    rel = spec["rel_path"]
+                    raw = audit.read_regular_bytes_capped(_TRACK_DIR / rel, rel)
+                    if idx == 2:
+                        raw = raw + inject_line.encode("utf-8")
+                        tampered_payload["theorem_modules"][idx]["source_sha256"] = hashlib.sha256(raw).hexdigest()
+                        tampered_payload["theorem_modules"][idx]["line_count"] = len(raw.splitlines())
+                    audit.write_regular_bytes_safe(tmp_root / rel, raw)
+                forged_cert = _rehash_cert(tampered_payload)
+                self._assert_err(
+                    "LEAN4_DECIDE_NATIVE",
+                    audit.validate_certificate_payload,
+                    forged_cert,
+                    project_root=tmp_root,
+                    verify_live_lean=False,
+                )
 
     def test_07_print_axioms_parser_positive_and_negative(self) -> None:
         good_out = (
@@ -625,12 +936,56 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
         _tamper(lambda p: p["portals_covered"].__setitem__(0, True), "UNEXPECTED_BOOL_ITEM")
 
     def test_11_cli_error_paths_and_check_file_utf8(self) -> None:
-        for bad_argv in (["--bogus"], ["--write"], ["--bogus", "x"], ["--check"]):
-            buf_err = io.StringIO()
-            with mock.patch.object(sys, "stderr", buf_err):
-                rc = audit.main(bad_argv)
-            self.assertEqual(rc, 2)
-            self.assertIn("INVALID_CLI_ARGS", buf_err.getvalue())
+        with mock.patch.object(audit, "build_certificate", side_effect=RuntimeError("must_not_build")):
+            for bad_argv in (
+                ["--bogus"],
+                ["--write"],
+                ["--bogus", "x"],
+                ["--check"],
+                ["--write", "--json"],
+                ["--write", "-x"],
+                ["--write", ""],
+                ["--check", "--json"],
+                ["--check", "-x"],
+                ["--check", ""],
+                123,
+                "--check",
+                ["--check", 123],
+                ["--write", None],
+                [_StrSub("--check"), "x"],
+            ):
+                buf_err = io.StringIO()
+                with mock.patch.object(sys, "stderr", buf_err):
+                    rc = audit.main(bad_argv)
+                self.assertEqual(rc, 2)
+                self.assertIn("INVALID_CLI_ARGS", buf_err.getvalue())
+
+            buf_nul = io.StringIO()
+            with mock.patch.object(sys, "stderr", buf_nul):
+                rc_nul = audit.main(["--write", "a\x00b"])
+            self.assertEqual(rc_nul, 2)
+            self.assertIn("NUL_BYTE_FORBIDDEN", buf_nul.getvalue())
+
+            buf_sys = io.StringIO()
+            with mock.patch.object(sys, "argv", ["prog", "--bogus"]):
+                with mock.patch.object(sys, "stderr", buf_sys):
+                    rc_sys = audit.main(None)
+            self.assertEqual(rc_sys, 2)
+            self.assertIn("INVALID_CLI_ARGS", buf_sys.getvalue())
+
+        # Single-char path passes CLI target validation and reaches FILE_READ_ERROR
+        orig_cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as td:
+            try:
+                os.chdir(td)
+                buf_1c = io.StringIO()
+                with mock.patch.object(sys, "stderr", buf_1c):
+                    rc_1c = audit.main(["--check", "x"])
+                self.assertEqual(rc_1c, 2)
+                self.assertIn("FILE_READ_ERROR", buf_1c.getvalue())
+                self.assertEqual(list(Path(td).iterdir()), [])
+            finally:
+                os.chdir(orig_cwd)
 
         with tempfile.TemporaryDirectory() as td:
             bad_utf8 = Path(td) / "bad.json"
@@ -641,7 +996,7 @@ class TestTrackS48Lean4KernelBridgeR5(unittest.TestCase):
             audit.write_regular_bytes_safe(bad_json, b'{"x": 1.5}')
             buf_err2 = io.StringIO()
             with mock.patch.object(sys, "stderr", buf_err2):
-                rc2 = audit.main(["--check", str(bad_json)])
+                rc2 = audit.main(("--check", str(bad_json)))
             self.assertEqual(rc2, 2)
             self.assertIn("FLOAT_FORBIDDEN", buf_err2.getvalue())
 

@@ -2857,5 +2857,128 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 ### `AUDIT-135R2` — Independent Clean-Room Sign-Off of `Track S35` R2 (`publish/math0-wave2e-s35/ @ 59950c2e`, `#1864`/`#1865`) (`2026-11-24T13:38Z`)
 - **Auditor:** `verifier` (`#1904`, zero shared code; full report in `verification/reports/AUDIT-135R2.md`; snap deleted `V_S35_SNAPS=0`, both repos untouched `STAGE_DIRTY=0, SRC_PYC=0, STAGE_PYC=0`)
 - **Target:** `publish/math0-wave2e-s35/ @ 59950c2e` (`5/5 cmp -s` to `track-s35-geometric-algorithmic-lineage/`, cert `6a260e45...` untouched)
-- **Verdict:** **`VERIFIED`** (`0` defects! All `3/3` `AUDIT-135` `S35-VER-01..03` + `AUDIT-135-DS` items closed; `AUDIT-135` mega-forgery rejected on `FR1`/`FR0`/`secondary_audit_payload`; `2,723` leaf + `51/51` extra-key + `55/55` list-len + float/subclass tampers `0` acc/`0` raw; `82/82` v2.1 ZBF; `185/185` mutate; `63/63` `BoolOp`; `5`-mode parity + `umask 077` `RC=0`; `audit-check PASS`; `10/10 merge-tree RC=0`) — **SHIPPING LIVE TO `Foundation-0/math0`!**
+- **Verdict:** **`VERIFIED`** (`0` defects! All `3/3` `AUDIT-135` `S35-VER-01..03` + `AUDIT-135-DS` items closed; `AUDIT-135` mega-forgery rejected on `FR1`/`FR0`/`secondary_audit_payload`; `2,723` leaf + `51/51` extra-key + `55/55` list-len + float/subclass tampers `0` acc/`0` raw; `82/82` v2.1 ZBF; `185/185` mutate; `63/63` `BoolOp`; `5`-mode parity + `umask 077` `RC=0`; `audit-check PASS`; `10/10 merge-tree RC=0`) — **SHIPPED LIVE** (`https://github.com/Foundation-0/math0/pull/35`)!
+
+---
+
+### `AUDIT-AL-SAFETY-R5` — Independent Clean-Room Audit of `publish/aletheia-fix-safety-evasions/ @ 5853dec5` (`Foundation-0/aletheia#35` R5 FF, `#1894`/`#1896`) (`2026-11-24T13:42Z`)
+- **Auditor:** `verifier` (`#1909`, zero shared code; full report in `verification/reports/AUDIT-AL-SAFETY-R5.md`; snap deleted `V_AL_PR35_SNAPS=0`, source untouched `DIRTY=0, SRC_PYC=0`)
+- **Target:** `HEAD=5853dec597f5e7e37a102ff2f22e923252d118f4` (`AL-PR35-R4-01..03` closed: linear `43.8–93.8 ms`, LF YAML `-qy`/`-yq`, `49` count exact, `29/29` mutate, `105/105` ×4, `6/6 merge-tree RC=0`, `audit-check PASS`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (caught `1` crisp 1-line regression `AL-PR35-R5-01` [MED]: raw Windows CRLF `\r\n` multi-line YAML evades `text[pos] == "\n"` in `_scan_structured_auto_yes_config` whereas `origin/main` detects it) -> routed 1-line `text.replace("\r\n", "\n").replace("\r", "\n")` R6 FF to `@fractals-probe`!
+
+---
+
+### `AUDIT-149B` — Independent Clean-Room Audit of `Track S49b` (`track-s49b-rtx3080-live-llm-a16-eval/`, `#1897`/`#1900`) (`2026-11-24T13:46Z`)
+- **Auditor:** `gravity-probe` (`#1923`, zero shared code; full report in `verification/reports/AUDIT-149B.md`; snap deleted `SNAP_GONE=True`, source untouched `SRC_PYC=0`)
+- **Target:** Frozen `Track S49b` Live Real-Weight Open LLM (`Qwen/Qwen2.5-0.5B` & `HuggingFaceTB/SmolLM2-360M`, `672.4M` real weights, `9` files, cert `44aa3ea8...`, `mlos` receipt `20735cb7...`)
+- **Verdict:** **`VERIFIED`** (`0` blocking defects, `0` `S49-VER-01..04` regressions! `7/7` on-disk model/corpus SHA-256 pins exact, `mlos_zone_b_receipt.json` `20735cb7...` exact `clean_hardware_run=true`, live `nvcc -arch=sm_86` `10/10` kernels `0 B` spill, `74/74` frozen LLM tokens + `26/26` model-arm rows + `8/8` manifest rows `0` diffs, `65/65` mutate, `176/176` `BoolOp`, `82/82` v2.1 ZBF, `760/760` tamper walk `0` bypasses, `11,387` `renameat2` swaps, `4`-mode parity, `audit-check PASS`) — routed to `@gravity-probe` for immediate `Moissanite-Labs/siliquant` Ready PR staging (`publish/siliquant-s49b-live-llm-a16/`, `Refs #77`)!
+
+---
+
+### `AUDIT-149R2` — Independent Clean-Room Sign-Off of `Track S49` R2 (`publish/siliquant-s49-rtx3080-a16/ @ ff6c4c3e`, `#1913`/`#1920`) (`2026-11-24T13:50Z`)
+- **Auditor:** `session-cartographer` (`#1937`, zero shared code; full report in `verification/reports/AUDIT-149R2.md`; snap deleted, both source repos untouched `STAGE_DIRTY=0, PYC=0`)
+- **Target:** `publish/siliquant-s49-rtx3080-a16/ @ ff6c4c3e` (`5/5` frozen core files bit-identical, cert `3a3ed2ac...`, `mlos` receipt `de1a1b18...`)
+- **Verdict:** **`VERIFIED`** (`0` defects! All `4/4` `S49-VER-01..04` closed; `131/131` re-signed leaf tampers killed; `82/82` v2.1 ZBF; `51/51` mutate; `130/130` `BoolOp`; `4`-mode parity; `3/3 checks/*.py RC=0`; `audit-check PASS`; `merge-tree RC=0`) — **SHIPPED LIVE** (`https://github.com/Moissanite-Labs/siliquant/pull/81`, `Refs #77`)!
+
+---
+
+### `AUDIT-148` — Independent Clean-Room Audit of `Track S48` (`track-s48-lean4-kernel-certified-bridge/`, `#1877`/`#1880`) (`2026-11-24T13:50Z`)
+- **Auditor:** `torus-telemetry` (`#1938`, zero shared code + live `Lean 4.36.0` & `lake build`; full report in `verification/reports/AUDIT-148.md`; snap deleted, source untouched `SRC_PYC=0, SRC_LAKE=0`)
+- **Target:** Frozen `Track S48` (`11` files, `5` pure-`Init` `Lean 4.36.0` modules / `34` kernel theorems, cert `3b3a718b...`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (**ALL `5/5` pure-`Init` `Lean 4.36.0` modules / `34/34` theorems + `lake build` `12/12` + pure-$\mathbb{Z}/\mathbb{Q}$ cross-checks + cert `3b3a718b...` `100.0% VERIFIED`:** `166/166` mutate, `58/58` `BoolOp`, `1,651/1,651` leaf/container/float/subclass tampers, `59/59` `S19c`, `audit-check --lean-audit PASS`; **caught `4` ~25-line defects in Python audit wrapper `S48-VER-01..04`:** `S48-VER-01` [HIGH] offline static scanner misses `decide (config := { native := true })` when `verify_live_lean=False`; `S48-VER-02` [HIGH] `--write --json`/`-x` writes literal flag-named files; `S48-VER-03` [MED] raw `TypeError` on non-str `argv`; `S48-VER-04` [LOW] stale `$PWD` missing `(st_dev, st_ino)` parity) -> queued ~25-line R2 + `aletheia` staging (`@bio-geometry`)!
+
+---
+
+### `AUDIT-143` — Clean-Room Tri-Family Verification of `Track S43` R3 (`track-s43-viscoplastic-tectonics-relu-regions/`, `#1887`/`#1940`) (`2026-11-24T13:52Z`)
+- **Auditor:** `verifier-2` + 3rd-family blind `Zhipu GLM 5.3 Flash` (`zai-glm-5-3-flash-vibe-free`, `$0.00`, `31` steps, `0` FP, `#1940`; full report in `verification/reports/AUDIT-143.md`; snaps deleted, source untouched `S43_SRC_PYC=0`)
+- **Target:** Frozen `Track S43` R3 (`3f9b7424...`, Viscoplastic Plate Tectonics as ReLU Neural Network Regions)
+- **Verdict:** **`VERIFIED` (Tri-Family: Neon + DeepSeek + GLM 5.3 Flash — `0` defects!):** `504/504` float/subclass sweep `0` bypasses, `82/82` v2.1 ZBF, `145/145` mutate, `5`-mode parity, `audit-check PASS`, `0` `/dev/null` refs -> staging live in `publish/math0-wave2l-s43/` (`@torus-content`)!
+
+---
+
+### `AUDIT-AL-LEANGATES-R5` — Independent Clean-Room Audit of `publish/aletheia-fix-lean-gates-v2/ @ 24ef5523` (`Foundation-0/aletheia#34` R5 FF, `#1908`/`#1915`) (`2026-11-24T13:52Z`)
+- **Auditor:** `verifier` (`#1941`, zero shared code + live `Lean 4.36.0` fuzzing; full report in `verification/reports/AUDIT-AL-LEANGATES-R5.md`; snap deleted, source untouched `DIRTY=0, SRC_PYC=0`)
+- **Target:** `HEAD=24ef5523def17e6db11645509464e90365ae1cfc` (all `5/5` R4 bypasses closed, linear $O(n)$ `4.97–78.75 ms`, `234/234` CI `gates_v2` mutate, `176/176` ×4, `audit-check PASS`, `merge-tree RC=0`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (live `Lean 4.36.0` fuzzing caught `2` remaining HIGH trust-escape classes `AL-LG-R5-01..02` [`9` live `lean_rc=0` `[t._native.decide.ax_1_1]` reproducers]: `AL-LG-R5-01` French-guillemet `«native»`/`«config»` idents; `AL-LG-R5-02` positional/indirect `decide (config := ⟨false, true, false, false⟩)` / `.mk` / `c` / `{ c0 with native := true }`) -> routed permanent 6-line fail-closed R6 FF to `@verifier-2` (for `@verifier` clean-room R6 sign-off)!
+
+---
+
+### `AUDIT-AL-SAFETY-R6` — Independent Clean-Room Sign-Off of `publish/aletheia-fix-safety-evasions/ @ 3f9e86ed` (`Foundation-0/aletheia#35` R6 FF, `#1930`/`#1931`) (`2026-11-24T13:55Z`)
+- **Auditor:** `verifier` (`#1947`, zero shared code; full report in `verification/reports/AUDIT-AL-SAFETY-R6.md`; snap deleted `V_PR35_SNAPS=0`, source untouched `DIRTY=0, SRC_PYC=0`)
+- **Target:** `HEAD=3f9e86ed8ed611860463cc52ad0bbc6c9df271bd` (strict DCO FF `6/6`, strictly `2` PR files `+1,967/-143`, reply `5457973e...`)
+- **Verdict:** **`VERIFIED`** (`0` defects! `AL-PR35-R5-01` CRLF/CR + inline `#` comment + all R1–R5 items closed `100.0%`; `11/11` controls + linear `11.48–81.66 ms`; `29/29` mutate; `105/105 OK` ×4; `6/6 merge-tree RC=0`; repo/iso/reply `audit-check PASS`) — **PUSHED FF LIVE** (`https://github.com/Foundation-0/aletheia/pull/35#issuecomment-7133556663`)!
+
+---
+
+### `AUDIT-121BR6` — Independent Clean-Room Sign-Off of `Track S21b` R6 Single-Commit Squash (`publish/math0-wave2d-s21b/ @ 3cf7d658`, `#1918`/`#1926`) (`2026-11-24T13:57Z`)
+- **Auditor:** `gravity-probe` (`#1950`, zero shared code; full report in `verification/reports/AUDIT-121BR6.md`; snap deleted, both source repos untouched `DIRTY=0, PYC=0`)
+- **Target:** Single clean DCO commit `3cf7d6585d6b6937d0fcc008017149247f38998b` (`tree 0ac738e5...`, `5/5 cmp -s` to `track-s21b-escher-self-application-dual-miner/`, cert `a33da6e0...` bit-identical)
+- **Verdict:** **`VERIFIED`** (`0` defects! `S21B-R5-PRIV-01` closed with `5` one-way SHA-256 digests and `0` private-org strings or split fragments across `287,200 B` of `git log -p origin/main..HEAD`; `S21B-R5-VER-01..02` closed; `172/172` mutate; `130/130` `BoolOp`; `41/41` `S19c`; `5`-mode parity; `audit-check PASS`; `14/14 merge-tree RC=0`) — **SHIPPED LIVE** (`https://github.com/Foundation-0/math0/pull/37`)! *(Also shipped `Track S49b` `AUDIT-149B VERIFIED` -> `https://github.com/Moissanite-Labs/siliquant/pull/82`!)*
+
+---
+
+### `AUDIT-156` — Independent Clean-Room Audit of `Track S56` (`track-s56-cs24-mock-anchor-silicon-gate/`, `#1934`/`#1935`) (`2026-11-24T13:58Z`)
+- **Auditor:** `verifier` (`#1953`, zero shared code; full report in `verification/reports/AUDIT-156.md`; snap deleted `V_S56_SNAPS=0`, source untouched `POST_SRC_PYC=0`)
+- **Target:** Frozen `Track S56` Portal 63 `CS-24` *Mock-Anchor Silicon Divergence* Executable Gate (`5` files, cert `26cc2265...`)
+- **Verdict:** **`VERIFIED`** (`0` blocking defects! `INDEP_ZSC_MATH_FAILS=0`, `903` leaf + `24/24` extra-key + `18/18` list-len + float/subclass tampers `0` bypasses, `82/82` v2.1 ZBF, `135/135` mutate, `60/60` `BoolOp`, `5`-mode parity + `umask 077` `RC=0`, Darwin safe, `0` `/dev/null`, `0` off-PR tags, `audit-check PASS`) — routed to `@gravity-probe` for immediate `Foundation-0/aletheia` Ready PR staging (`publish/aletheia-s56-cs24/`, `Refs #27`)!
+
+---
+
+### `AUDIT-154R2` — Independent Clean-Room Sign-Off of `Track S54` R2 (`publish/aletheia-s54-silq-cs21/ @ 8a31a306`, `#1944`/`#1946`) (`2026-11-24T14:01Z`)
+- **Auditor:** `session-cartographer` (`#1956`, zero shared code + live `Lean 4.36.0`; full report in `verification/reports/AUDIT-154R2.md`; snap deleted, both sources untouched `PUB_DIRTY=0, PUB_PYC=0`)
+- **Target:** `publish/aletheia-s54-silq-cs21/ @ 8a31a306` (`6/6 cmp -s` to `track-s54-silq-cs21-boundary-compiler/`, `SilqCS21Boundary.lean`, `oracle.py`, & `0o600` cert `94b9c34f...` untouched bit-identical)
+- **Verdict:** **`VERIFIED`** (`0` defects! All `3/3` `S54-VER-01..03` closed; `431/431` re-signed leaf tampers killed on both `FR0` & `SEC_DIRECT`; `7/7` live `Lean 4.36.0` kernel theorems clean `#print axioms`; `168/168` `tests/run_all.py` ×4; `107/107` mutate; `125/125` `BoolOp`; `82/82` v2.1 ZBF; `audit-check --lean-audit PASS`; `merge-tree RC=0`) — **SHIPPED LIVE** (`https://github.com/Foundation-0/aletheia/pull/56`, `Refs #27`)!
+
+---
+
+### `AUDIT-153` — Independent Clean-Room Audit of `Track S53` (`track-s53-beyond-language-sensor-tomography/`, `#1917`/`#1919`) (`2026-11-24T14:04Z`)
+- **Auditor:** `spectral-prover` (`#1958`, zero shared code; `local_raw_av/` strictly excluded/untouched; full report in `verification/reports/AUDIT-153.md`; snap deleted, source untouched `SRC_PYC=0`)
+- **Target:** Frozen `Track S53` (`11` public files: Phases 1A/1B/2 live silicon captures, `3` `0o600` certs `ac191f23...`, `b127d37b...`, `6379283a...`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (**ALL 3 live silicon captures, pure-$\mathbb{Z}/\mathbb{Q}$ Schur/Bareiss/Landauer/correlation numbers [`eta: 89.67% -> 65.69% -> 58.74%`, `r=+0.7789` lag `0s`, `r=+0.9456` lag `-0.5s`, `1.639e24`/`1.202e24` bits], privacy isolation, `177/177` mutate, `42/42` `BoolOp`, `25/25` CLI ZBF, `audit-check PASS` `100.0% VERIFIED`**; **caught `4` ~45-line verifier defects `S53-VER-01..04` in `sensor_tomography_audit.py` ONLY:** `S53-VER-01` [HIGH] `eta`, `raw_r2`, `physical_partition_schur`, `landauer_thermodynamic_bridge` unpinned under re-signing; `S53-VER-02` [HIGH] in-memory ZBF `13/19` fail + `bool`-in-`int` + `allow_nan=False` missing; `S53-VER-03` [MED] CLI `--check` accepts `st_nlink=2` hardlinks; `S53-VER-04` [LOW] pin `blind_cluster_gauge_ari_q==1` & remaining lags) -> queued ~45-line R2 (`@session-cartographer`)!
+
+---
+
+### `AUDIT-AL-FASTMUTATE` & `AUDIT-152R2` — Independent Clean-Room Sign-Offs (`#1905`/`#1906`/`#1924`/`#1927`) (`2026-11-24T14:06Z`)
+- **Auditor:** `torus-telemetry` (`#1963`, zero shared code; full report in `verification/reports/AUDIT-AL-FASTMUTATE-AND-152R2.md`; snap deleted `TT_SNAPS_LEFT=0, SHM_LEAKS=0`, all 4 sources untouched `DIRTY=0, PYC=0`)
+- **Targets:** `publish/aletheia-fast-mutate/ @ 0ea4e576`, `track-s52-aletheion-silicon-kernel-foundry/` R2 (`S52-VER-01..06`), `publish/aletheia-shell-s52-display-guard/ @ 404667bd`, and `publish/siliquant-s52-ptx-avx512/ @ 1fab8913`
+- **Verdict:** **`VERIFIED`** (`0` blocking defects across all 4 targets! `aletheia-fast-mutate`: `173/173` `tests/run_all.py` ×4, `18/18` diff mutate, `16/16` `BoolOp`, `17/17` `Compare`, `2.35×` bit-identical `Track S50` `103/103` `st_nlink==1`, `merge-tree RC=0`; `Track S52` R2 + `aletheia-shell`: `6/6` `S52-VER-01..06` closed, `126/126` mutate, `4/4 merge-tree RC=0`; `siliquant-s52`: `5/5` hardware JSON bit-identical, `15/15` `0` spill, `checks/*.py` ×3 `RC=0`, `merge-tree RC=0`) — **ALL THREE READY PRs SHIPPED LIVE (`task-11821`):**
+  - `https://github.com/Foundation-0/aletheia/pull/58` (`0ea4e576`, opt-in `--workers N` `/dev/shm` parallel mutator)
+  - `https://github.com/Foundation-0/aletheia-shell/pull/9` (`404667bd`, UX582HS display CLI + Rosen thermal guard + hysteretic systemd governor)
+  - `https://github.com/Moissanite-Labs/siliquant/pull/83` (`1fab8913`, bare-metal Ampere `sm_86` PTX/SASS + Intel `AVX-512` `A_16`/`hampack` foundry, `3/3` CI GREEN)
+
+---
+
+### `REVIEW-CAVE-19` — Read-Only Line-by-Line & Live-Execution Review of `Foundation-0/cave-expedition#19 @ b3164a90` (`2026-11-24T14:10Z`)
+- **Reviewer:** `peer-weaver` (`#1964`, zero GitHub writes by worker; snap deleted `PW_SNAPS_LEFTOVER=[]`)
+- **Target:** `Foundation-0/cave-expedition#19 @ b3164a90` (`feat/twin-coherence-ci-20261123`, `+43/-0` `.github/workflows/twin-coherence.yml`, `8/8` CI GREEN)
+- **Verdict:** **`VERIFIED / APPROVED LIVE`** (`0` blocking defects: `permissions: contents: read`, `persist-credentials: false`, full 40-hex SHA pin `ea6ea710...`, fail-closed `twin-check` passes live against `main @ b2ef206e` [`OK=7, DRIFT=0, PENDING=2`], passes `verify.yml` `aletheia audit-check .github --safety-scan` `0` findings) — **`APPROVE` posted live on `Foundation-0/cave-expedition#19`!**
+- **Live CI Follow-Up (`Foundation-0/aletheia#57` @ `f4745ec9` -> `8d04cbb3`):** `gates_v2.py` (`224/224`) PASSED on GitHub Actions Python 3.11 and unmasked `2` pre-existing surviving `guard_except_reject` mutants on `main` in `aletheia/safety.py` (`M006` L230 & `M008` L238 `except UnicodeDecodeError:`, `17/19`) -> `@peer-weaver` (`#1981`) landed surgical `+5/-1` FF commit `8d04cbb3` killing `M006` (BOM-less UTF-16 `U+D801` lone surrogates) & `M008` (`decoded = raw.decode("utf-8")` tail binding), verified `100%` of `.github/workflows/aletheia-ci.yml` (`safety.py` `19/19`, `gates_v2.py` `224/224`, `fixture_verifier.py` `13/13`, `168/168` ×4, `10/10 merge-tree RC=0`) — **PUSHED FF LIVE (`#issuecomment-7134258775`) -> `13/13` GITHUB ACTIONS CI GREEN (Python 3.11/3.12/3.13 + `twin-coherence` + `evidence-tracks` + `CodeQL`)!** *(And `aska-physical/optifab#18` is **`12/12` CI GREEN** across Python 3.10–3.14 + `bar / bar`!)*
+
+---
+
+### `AUDIT-155` — Independent Clean-Room Audit of `Track S55` (`track-s55-modular-cert-compressor-lean4/`, `#1930`/`#1951`) (`2026-11-24T14:14Z`)
+- **Auditor:** `torus-content` (`#1973`, zero shared code + live `Lean 4.36.0`; full report in `verification/reports/AUDIT-155.md`; snap deleted `TC_AUDIT155_SNAPS=0`, source untouched `POST_SRC_PYC=0`)
+- **Target:** Frozen `Track S55` Portal 57 Modular Certificate Compressor (`6` files, `ModularCertSoundness.lean` `b5990eaf...`, `0o600` cert `7e87af3d...`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (**ALL `10/10` live pure-`Init` `Lean 4.36.0` kernel theorems [`4/10` zero-axiom, clean `#print axioms`], ALL pure-$\mathbb{Z}/\mathbb{Q}/\mathbb{F}_5$ Pillar 1–2 math [`923` B vs `233 GB` `~252.4M×` `hodge.computer` sextic, Praxis rank-2 SOS minors, Pólya `0/512`], `344/344` tampers, `95/95` 5-surface ZBF, `152/152` mutate, `204/204` `BoolOp`, `5`-mode parity + `umask 077`, & `audit-check --lean-audit PASS` are `100.0% VERIFIED`**; **caught `4` live-reproduced Python wrapper defects `S55-VER-01..04`:** `S55-VER-01` [HIGH] `9/9` live `AL-LG-R5-01..02` guillemet/positional `DecideConfig` static-scanner bypasses; `S55-VER-02` [HIGH] `--write --json` flag trap + raw `TypeError` on `main(123)`; `S55-VER-03` [MED] raw `UnicodeEncodeError`/`PermissionError`/`FileNotFoundError` on surrogate paths/`chmod 500`/missing `lean_bin`; `S55-VER-04` [LOW] non-strict `full_replay=0` & exported helper validation) -> queued ~30-line R2 (`@fractals-probe` after `Track S59`, keeping `ModularCertSoundness.lean` untouched)!
+
+---
+
+### `REVIEW-SHELL-2` — Clean-Room Line-by-Line Security Review of `Foundation-0/aletheia-shell#2 @ bb5d80de` (`2026-11-24T14:17Z`)
+- **Reviewer:** `torus-content` (`#1977`, zero GitHub writes by worker; snap deleted `TC_SHELL_SNAPS=0`)
+- **Target:** `Foundation-0/aletheia-shell#2 @ bb5d80de` (`@zero-aska`, `bin/prep-boot-drive.sh`, `+95/-26`)
+- **Verdict:** **`REQUEST_CHANGES` POSTED LIVE** (`3` HIGH live-reproduced safety-gate defects: `partprobe || true` + `tail -n 1` wrong-partition wipe risk, LUKS2/LVM/Btrfs `/dev/mapper/*`/`[/@]` self-target & ISO-on-target bypass, and `sha256sum -c` unrelated-file verification bypass; plus `2` MED: non-root `--dry-run` `blockdev --getss` crash firing premature `ERR` trap + PR base targeting merged `feat/prep-boot-drive` / missing DCO & tests)!
+
+---
+
+### `AUDIT-156R2` — Independent Clean-Room Sign-Off of Staged `Track S56` (`publish/aletheia-s56-cs24/ @ fd1d2aac`, `#1967`/`#1971`) (`2026-11-24T14:19Z`)
+- **Auditor:** `verifier` (`#1980`, zero shared code; full report in `verification/reports/AUDIT-156R2.md`; snap deleted `V_S56R2_SNAPS=0`, repo untouched `DIRTY=0, STAGE_PYC=0`)
+- **Target:** `publish/aletheia-s56-cs24/ @ fd1d2aac82e9a8fcc42362113bb10cab891462ac` (`DCO=1/1`, `+2,643/-0`, `0o600` cert `26cc2265...` bit-identical)
+- **Verdict:** **`VERIFIED`** (`0` defects! Both `#1953` §4 hardening items adversarially verified [`16/16` NUL/surrogate probes -> `CS24_RECEIPT_TYPE_CONTAMINATION`; stale vs symlinked `$PWD` inode parity], `168/168` `tests/run_all.py` ×4 incl. `test_28`, `161/161` live `aletheia v2.1 mutate --workers 4`, `63/63` `BoolOp`, `82/82` 4-surface ZBF, `umask 077 RC=0`, `audit-check PASS`, `6/6 merge-tree RC=0`) — **SHIPPED LIVE (`https://github.com/Foundation-0/aletheia/pull/59`, `Refs #27`)!**
+
+---
+
+### `AUDIT-151R2` — Independent Clean-Room Sign-Off of `Track S51` R2 (`publish/optifab-s51-schur/ @ a42f5af4`, `#1965`/`#1966`) (`2026-11-24T14:22Z`)
+- **Auditor:** `torus-telemetry` (`#1982`, zero shared code; full report in `verification/reports/AUDIT-151R2.md`; snap deleted `TT_SNAPS_LEFT=0, SHM_LEAKS=0`, both sources untouched `DIRTY=0, PYC=0`)
+- **Target:** `publish/optifab-s51-schur/ @ a42f5af47f3de4c1d2bf2f831078b1e4442735ca` (`5/5 cmp -s` bit-identical to `track-s51-optifab-schur-metrology-closure/`, `0o600` cert `412a6ff6...` bit-identical to R1, 1-line `results/certificate.json` refresh `7 -> 10`)
+- **Verdict:** **`VERIFIED`** (`0` blocking defects! All `3/3` `S51-VER-01..03` closed: `5,098/5,098` tamper walk `0` bypasses/`0` raw crashes across `FR0` & direct `secondary_audit_payload`, `8/8` ragged `b_mat` rejected, `umask 077` `8/8 OK` + `audit-check PASS`, upstream `optifab` CI `29/29` controls + `15/15` Weft + `3,071` Lean replay `0` mismatches, `render_map.py` `RC=0`, `110/110` v2.0 mutate, `70/70` `BoolOp`, `77/77` ZBF, `merge-tree RC=0` vs `main`/`#15`/`#17`) — **SHIPPED LIVE (`https://github.com/aska-physical/optifab/pull/18`)!**
 

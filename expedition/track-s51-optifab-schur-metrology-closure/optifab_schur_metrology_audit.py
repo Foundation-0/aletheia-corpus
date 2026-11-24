@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Track S51 (Portal 56): Zone-B Hardened CLI, Full Pure-Z/Q Replay & Deep Secondary Auditor.
+"""Hardened CLI, Full Pure-Z/Q Replay & Deep Secondary Auditor for Schur Metrology Closure.
 
 100% pure Python 3 stdlib, zero IEEE-754 floats, zero bare asserts, zero .isdigit(),
 zero mathematical RNG (secrets.token_hex used strictly for atomic temp filename uniqueness).
@@ -35,6 +35,11 @@ _EXACT_PATH_TYPES = (Path, type(Path()))
 _HEX_LOWER = frozenset("0123456789abcdef")
 _ASCII_DIGITS = frozenset("0123456789")
 _DIR_OPEN_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_DARWIN_SYSTEM_ROOT_ALIASES: tuple[tuple[str, str], ...] = (
+    ("/var", "/private/var"),
+    ("/tmp", "/private/tmp"),
+    ("/etc", "/private/etc"),
+)
 _TEMP_NAME_LOCK = threading.Lock()
 _TEMP_COUNTER = 0
 
@@ -281,6 +286,31 @@ def _require_concrete_path(path: Any, label: str) -> Path:
     return path
 
 
+def _normalize_darwin_system_prefix(path: Path, *, allow_exact: bool = False) -> Path:
+    """Map verified root-owned macOS /var, /tmp, /etc aliases to /private/* without resolving user symlinks."""
+    if sys.platform != "darwin" or not path.is_absolute():
+        return path
+    parts = path.parts
+    min_parts = 2 if allow_exact else 3
+    if len(parts) < min_parts or ".." in parts:
+        return path
+    top = "/" + parts[1]
+    for alias, canonical in _DARWIN_SYSTEM_ROOT_ALIASES:
+        if top != alias:
+            continue
+        try:
+            st = os.lstat(alias)
+            if not stat.S_ISLNK(st.st_mode) or st.st_uid != 0:
+                return path
+            target = os.readlink(alias)
+            if target not in (canonical, canonical.lstrip("/")):
+                return path
+        except OSError:
+            return path
+        return Path(canonical, *parts[2:])
+    return path
+
+
 def _safe_cwd(label: str) -> Path:
     try:
         return Path.cwd()
@@ -290,38 +320,47 @@ def _safe_cwd(label: str) -> Path:
 
 def _check_pwd_no_symlinks(label: str) -> None:
     pwd = os.environ.get("PWD", "")
-    if pwd.startswith("/"):
-        _require_utf8_no_surrogate(pwd, f"{label} PWD")
-        pwd_path = Path(pwd)
-        try:
-            dfd = os.open("/", _DIR_OPEN_FLAGS)
-        except OSError as exc:
-            raise oracle.OptifabSchurError("CWD_UNAVAILABLE", f"{label}: cannot open root for PWD") from exc
-        try:
-            for part in pwd_path.parts[1:]:
-                if part == ".":
-                    continue
-                try:
-                    next_fd = os.open(part, _DIR_OPEN_FLAGS, dir_fd=dfd)
-                except OSError as exc:
-                    if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-                        raise oracle.OptifabSchurError(
-                            "SYMLINK_ANCESTOR_FORBIDDEN", f"{label}: symlink PWD ancestor forbidden"
-                        ) from exc
+    if not pwd.startswith("/"):
+        return
+    _require_utf8_no_surrogate(pwd, f"{label} PWD")
+    try:
+        st_pwd = os.stat(pwd)
+        st_dot = os.stat(".")
+    except OSError:
+        return
+    if (st_pwd.st_dev, st_pwd.st_ino) != (st_dot.st_dev, st_dot.st_ino):
+        return
+    pwd_path = _normalize_darwin_system_prefix(Path(pwd), allow_exact=True)
+    try:
+        dfd = os.open("/", _DIR_OPEN_FLAGS)
+    except OSError as exc:
+        raise oracle.OptifabSchurError("CWD_UNAVAILABLE", f"{label}: cannot open root for PWD") from exc
+    try:
+        for part in pwd_path.parts[1:]:
+            if part == ".":
+                continue
+            try:
+                next_fd = os.open(part, _DIR_OPEN_FLAGS, dir_fd=dfd)
+            except OSError as exc:
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
                     raise oracle.OptifabSchurError(
-                        "CWD_UNAVAILABLE", f"{label}: PWD ancestor unavailable ({type(exc).__name__})"
+                        "SYMLINK_ANCESTOR_FORBIDDEN", f"{label}: symlink PWD ancestor forbidden"
                     ) from exc
-                os.close(dfd)
-                dfd = next_fd
-        finally:
+                raise oracle.OptifabSchurError(
+                    "CWD_UNAVAILABLE", f"{label}: PWD ancestor unavailable ({type(exc).__name__})"
+                ) from exc
             os.close(dfd)
+            dfd = next_fd
+    finally:
+        os.close(dfd)
 
 
 def _open_dir_chain(target: Path, label: str, *, create_parents: bool) -> tuple[int, str]:
     if target.is_absolute():
-        parts = target.parts[1:]
+        norm_target = _normalize_darwin_system_prefix(target)
+        parts = norm_target.parts[1:]
     else:
-        cwd = _safe_cwd(label)
+        cwd = _normalize_darwin_system_prefix(_safe_cwd(label), allow_exact=True)
         _check_pwd_no_symlinks(label)
         parts = cwd.parts[1:] + target.parts
     oracle.require_ok(
@@ -666,6 +705,7 @@ def _audit_schur_regime(val: Any, label: str) -> bool:
 
 def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     """Fail-closed strict-nested-keyset + live algebraic cross-check across ALL 4 pillars."""
+    _validate_json_tree(payload, "payload")
     pl = _req_dict(payload, "payload", _PAYLOAD_KEYS)
     p1 = _req_dict(pl["pillar1_optifab_physical_anchors"], "p1", _P1_KEYS)
     p1_euv = _req_dict(p1["euv_rayleigh_metrology"], "p1.euv", _P1_EUV_KEYS)
@@ -707,7 +747,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         _req_bool_f(p1, "all_verified", "p1"),
         parse_exact_rational(p1_euv["cd_min_nm_q"], "p1.euv.cd") == Fraction(81, 11),
         p1_rows_ok,
-        p1 == ref_p1,
+        canonical_json_bytes(p1) == canonical_json_bytes(ref_p1),
     ))
 
     # Pillar 2 strict regime checks + shadow energy cross-check
@@ -746,7 +786,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         e_full == e_obs + e_off,
         r2_regime_ok,
         cm_regime_ok,
-        p2 == ref_p2,
+        canonical_json_bytes(p2) == canonical_json_bytes(ref_p2),
     ))
 
     # Pillar 3 live Bareiss determinant & block-Schur cross-check
@@ -777,7 +817,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         d5_b == det_ll_live * s_b,
         d5_c == det_ll_live * s_c,
         d5_r == det_ll_live * s_r,
-        p3 == ref_p3,
+        canonical_json_bytes(p3) == canonical_json_bytes(ref_p3),
     ))
 
     # Pillar 4 exact integer PlantGate + Schur regimes + venturi power check
@@ -804,14 +844,14 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         _req_int_f(p4_v, "min_collars_for_continuous_n3_n4", "p4.venturi") == 2,
         _req_bool_f(p4, "all_verified", "p4"),
         p4_regimes_ok,
-        p4 == ref_p4,
+        canonical_json_bytes(p4) == canonical_json_bytes(ref_p4),
     ))
 
     ok_all = all((
         pl["track_id"] == oracle.TRACK_ID,
         pl["portal_ref"] == oracle.PORTAL_REF,
         pl["novelty_class"] == oracle.NOVELTY_CLASS,
-        pl["prior_literature_n0"] == oracle.PRIOR_LITERATURE_N0,
+        canonical_json_bytes(pl["prior_literature_n0"]) == canonical_json_bytes(oracle.PRIOR_LITERATURE_N0),
         p1_ok,
         p2_ok,
         p3_ok,

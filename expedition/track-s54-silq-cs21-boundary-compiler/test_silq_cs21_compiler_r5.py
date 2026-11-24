@@ -472,6 +472,7 @@ class TestSilqCS21CompilerR5(unittest.TestCase):
             (lambda p: p["pillar2_noncommutativity_and_cs21"]["cs21_s44_mirage"].__setitem__("ordering_reversed_by_full_cost", 1), "INVALID_BOOL_TYPE"),
             (lambda p: p["pillar2_noncommutativity_and_cs21"]["s38_landauer_erasure_proof"].__setitem__("extra_l", 1), "INVALID_SCHEMA_KEYS"),
             (lambda p: p["pillar2_noncommutativity_and_cs21"]["s38_landauer_erasure_proof"].__setitem__("and_power_product_2pow4H", 28), "SECONDARY_AUDIT_FAILED"),
+            (lambda p: p["pillar2_noncommutativity_and_cs21"]["s38_landauer_erasure_proof"].__setitem__("toffoli_3bit_power_product", True), "SECONDARY_AUDIT_FAILED"),
             (lambda p: p["pillar2_noncommutativity_and_cs21"]["s38_landauer_erasure_proof"].__setitem__("p_and_pow_4", True), "INVALID_INT_TYPE"),
             (lambda p: p["pillar2_noncommutativity_and_cs21"]["noncommutativity_16and_witness"].__setitem__("extra_n", 1), "INVALID_SCHEMA_KEYS"),
             (lambda p: p["pillar2_noncommutativity_and_cs21"]["noncommutativity_16and_witness"].__setitem__("noncommutativity_strict_regression_even_at_lo", 1), "INVALID_BOOL_TYPE"),

@@ -32,6 +32,8 @@ import errno
 from fractions import Fraction
 import hashlib
 import json
+import math
+from operator import mul
 import os
 from pathlib import Path
 import random
@@ -50,7 +52,7 @@ MAX_INT_DIGITS = 1000
 _EXACT_PATH_TYPES = (Path, type(Path()))
 
 
-class SensorAuditError(Exception):
+class SensorAuditError(ValueError):
     """Typed fail-closed error for Track S53 verification and Zone-B guards."""
 
     def __init__(self, code: str, detail: str) -> None:
@@ -126,6 +128,48 @@ def _require_exact_int(val: Any, label: str, *, lo: Optional[int] = None, hi: Op
     return val
 
 
+def _require_exact_int_eq(val: Any, expected: int, code: str, label: str) -> None:
+    require_ok(type(val) is int and val == expected, code, f"{label}: expected exact int {expected}")
+
+
+def _require_exact_int_list(val: Any, code: str, label: str, expected: Sequence[int]) -> None:
+    require_ok(type(val) is list and len(val) == len(expected), code, f"{label}: exact int list length/type mismatch")
+    for item, exp in zip(val, expected):
+        require_ok(type(item) is int and item == exp, code, f"{label}: element mismatch")
+
+
+def _validate_json_tree_iter(obj: Any, label: str) -> None:
+    """Iterative exact-JSON tree guard (no floats, no subclasses, depth/bit/NUL/surrogate capped)."""
+    stack: List[Tuple[Any, int]] = [(obj, 1 if type(obj) in (dict, list) else 0)]
+    while stack:
+        cur, depth = stack.pop()
+        require_ok(depth <= MAX_JSON_DEPTH, "JSON_DEPTH_LIMIT", f"{label}: depth > {MAX_JSON_DEPTH}")
+        t = type(cur)
+        if cur is None or t is bool:
+            continue
+        if t is int:
+            require_ok(abs(cur).bit_length() <= MAX_INT_BITS, "INT_BIT_LIMIT", f"{label}: int > {MAX_INT_BITS} bits")
+            continue
+        if t is str:
+            require_ok("\x00" not in cur, "NUL_BYTE_FORBIDDEN", f"{label}: NUL in string")
+            try:
+                cur.encode("utf-8", errors="strict")
+            except UnicodeEncodeError as exc:
+                raise SensorAuditError("INVALID_UTF8_SURROGATE", f"{label}: lone UTF-16 surrogate") from exc
+            continue
+        if t is list:
+            for item in cur:
+                stack.append((item, depth + 1 if type(item) in (dict, list) else depth))
+            continue
+        if t is dict:
+            for k, v in cur.items():
+                require_ok(type(k) is str, "INVALID_JSON_KEY", f"{label}: key must be exact str")
+                stack.append((k, depth))
+                stack.append((v, depth + 1 if type(v) in (dict, list) else depth))
+            continue
+        raise SensorAuditError("FORBIDDEN_JSON_TYPE", f"{label}: disallowed type {t.__name__}")
+
+
 def _require_concrete_path(val: Any, label: str) -> Path:
     require_ok(type(val) in _EXACT_PATH_TYPES, "INVALID_PATH_TYPE", f"{label}: must be concrete pathlib.Path")
     raw = str(val)
@@ -167,7 +211,7 @@ def _verify_logical_pwd(cwd: Path, label: str) -> None:
     try:
         st_pwd = os.stat(pwd)
         st_cwd = os.stat(cwd)
-    except OSError:
+    except (OSError, ValueError):
         return
     if (st_pwd.st_dev, st_pwd.st_ino) == (st_cwd.st_dev, st_cwd.st_ino):
         dfd = _open_dir_chain(list(Path(pwd).parts[1:]), start_abs=True, label=label)
@@ -213,6 +257,8 @@ def read_regular_bytes_safe(path: Path, label: str, *, max_bytes: int = MAX_FILE
             raise SensorAuditError("FILE_READ_ERROR", f"{label}: open failed ({exc})") from exc
         st = os.fstat(fd)
         require_ok(stat.S_ISREG(st.st_mode), "NOT_A_REGULAR_FILE", f"{label}: target must be regular file")
+        require_ok(st.st_nlink == 1, "HARDLINK_FORBIDDEN", f"{label}: hardlinked file forbidden")
+        require_ok(st.st_size <= max_bytes, "FILE_TOO_LARGE", f"{label}: size exceeds {max_bytes} byte cap")
         chunks: List[bytes] = []
         total = 0
         while True:
@@ -296,7 +342,10 @@ def parse_strict_json_bytes(raw: bytes, label: str) -> Any:
 
 
 def canonical_json_bytes(obj: Any) -> bytes:
-    return (json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode("utf-8")
+    _validate_json_tree_iter(obj, "canonical_json")
+    return (
+        json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False) + "\n"
+    ).encode("utf-8")
 
 
 # ==============================================================================
@@ -309,12 +358,14 @@ def _indep_cov_and_centered(x_q: Sequence[Sequence[Fraction]]) -> Tuple[List[Lis
     d = len(x_q[0])
     means = [sum(x_q[t][j] for t in range(t_len)) / t_len for j in range(d)]
     z = [[x_q[t][j] - means[j] for j in range(d)] for t in range(t_len)]
+    dens = [math.lcm(*(z[t][j].denominator for t in range(t_len))) for j in range(d)]
+    cols_i = [[z[t][j].numerator * (dens[j] // z[t][j].denominator) for t in range(t_len)] for j in range(d)]
     cov = [[Fraction(0) for _ in range(d)] for _ in range(d)]
     for i in range(d):
-        ci = [z[t][i] for t in range(t_len)]
+        ci = cols_i[i]
+        di = dens[i] * t_len
         for j in range(i, d):
-            cj = [z[t][j] for t in range(t_len)]
-            val = sum(a * b for a, b in zip(ci, cj)) / t_len
+            val = Fraction(sum(map(mul, ci, cols_i[j])), di * dens[j])
             cov[i][j] = val
             cov[j][i] = val
     return z, cov
@@ -539,16 +590,25 @@ def _indep_asymmetry(
     t_len = len(z)
     d = len(z[0])
     ne = t_len - tau
-    ct = [[sum(z[t][i] * z[t + tau][j] for t in range(ne)) / ne for j in range(d)] for i in range(d)]
+    dens = [math.lcm(*(z[t][j].denominator for t in range(t_len))) for j in range(d)]
+    cols_i = [[z[t][j].numerator * (dens[j] // z[t][j].denominator) for t in range(t_len)] for j in range(d)]
+    cols_e = [c[:ne] for c in cols_i]
+    cols_l = [c[tau:] for c in cols_i]
     a2 = [[Fraction(0) for _ in range(d)] for _ in range(d)]
     dm = [[0 for _ in range(d)] for _ in range(d)]
     gm = [[Fraction(0) for _ in range(d)] for _ in range(d)]
     a2_t: List[int] = []
     gm_t: List[int] = []
     for i in range(d):
+        cie = cols_e[i]
+        cil = cols_l[i]
+        di = dens[i] * ne
         for j in range(i + 1, d):
-            diff = ct[i][j] - ct[j][i]
-            sm = ct[i][j] + ct[j][i]
+            scale_d = di * dens[j]
+            cij = Fraction(sum(map(mul, cie, cols_l[j])), scale_d)
+            cji = Fraction(sum(map(mul, cols_e[j], cil)), scale_d)
+            diff = cij - cji
+            sm = cij + cji
             val = (diff * diff) / (cov[i][i] * cov[j][j])
             sgn = 1 if diff > 0 else (-1 if diff < 0 else 0)
             gden = sm * sm + diff * diff
@@ -571,6 +631,12 @@ def _indep_asymmetry(
 
 def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dict[str, Any]) -> Dict[str, Any]:
     """Full independent zero-shared-code exact-Q replay and verification of Track S53 certificate."""
+    require_ok(type(raw_obj) is dict, "JSON_ROOT_NOT_OBJECT", "raw_obj must be exact dict")
+    require_ok(type(cert_obj) is dict, "JSON_ROOT_NOT_OBJECT", "cert_obj must be exact dict")
+    require_ok(type(raw_sha) is str, "INVALID_RAW_SHA", "raw_sha must be exact str")
+    _validate_json_tree_iter(raw_obj, "raw_obj")
+    _validate_json_tree_iter(cert_obj, "cert_obj")
+
     require_ok(cert_obj.get("schema_version") == SCHEMA_CERT, "SCHEMA_MISMATCH", "bad cert schema")
     require_ok(raw_obj.get("schema_version") == SCHEMA_RAW, "SCHEMA_MISMATCH", "bad raw schema")
     payload = cert_obj.get("payload")
@@ -583,6 +649,12 @@ def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dic
     gt_ch = raw_obj.get("held_out_ground_truth_channels")
     require_ok(type(x_rows) is list and len(x_rows) >= 8, "INVALID_MATRIX", "X_anonymous must be list len >= 8")
     require_ok(type(gt_ch) is list and len(gt_ch) >= 6, "INVALID_CHANNELS", "ground truth channels missing")
+    for ch in gt_ch:
+        require_ok(
+            type(ch) is dict and type(ch.get("module")) is str,
+            "INVALID_CHANNELS",
+            "channel metadata must be dict with str module",
+        )
     x_sha = hashlib.sha256(canonical_json_bytes(x_rows)).hexdigest()
     require_ok(raw_obj.get("x_anonymous_sha256") == x_sha, "X_SHA_MISMATCH", "raw x_anonymous_sha256 mismatch")
     require_ok(payload.get("x_anonymous_sha256") == x_sha, "X_SHA_MISMATCH", "cert x_anonymous_sha256 mismatch")
@@ -608,10 +680,10 @@ def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dic
     # 1. Zero-variance dropout
     active = [j for j in range(d_total) if min(x_rows[t][j] for t in range(t_len)) != max(x_rows[t][j] for t in range(t_len))]
     zvar = [j for j in range(d_total) if j not in active]
-    require_ok(payload.get("active_orig_indices") == active, "ACTIVE_IDX_MISMATCH", "active indices mismatch")
-    require_ok(payload.get("zero_variance_orig_indices") == zvar, "ZVAR_IDX_MISMATCH", "zero-var indices mismatch")
+    _require_exact_int_list(payload.get("active_orig_indices"), "ACTIVE_IDX_MISMATCH", "active_orig_indices", active)
+    _require_exact_int_list(payload.get("zero_variance_orig_indices"), "ZVAR_IDX_MISMATCH", "zero_variance_orig_indices", zvar)
     d_dyn = len(active)
-    require_ok(payload.get("dynamic_channel_count") == d_dyn, "DYN_COUNT_MISMATCH", "dynamic count mismatch")
+    _require_exact_int_eq(payload.get("dynamic_channel_count"), d_dyn, "DYN_COUNT_MISMATCH", "dynamic_channel_count")
 
     lam = parse_exact_q(payload.get("ridge_lambda_q"), "ridge_lambda_q")
     require_ok(lam > 0, "INVALID_RIDGE", "ridge lambda must be > 0")
@@ -625,7 +697,7 @@ def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dic
     # 2. Verify Stage-B coupling & clustering
     sb_c = payload.get("stage_b_coupling_and_blind_clustering")
     require_ok(type(sb_c) is dict, "MISSING_SECTION", "missing coupling section")
-    require_ok(sb_c.get("sigma_reg_inertia") == list(reg_inert), "INERTIA_MISMATCH", "sigma_reg inertia mismatch")
+    _require_exact_int_list(sb_c.get("sigma_reg_inertia"), "INERTIA_MISMATCH", "sigma_reg_inertia", list(reg_inert))
     require_ok(sb_c.get("sigma_reg_is_spd") is (reg_inert == (d_dyn, 0, 0)), "SPD_FLAG_MISMATCH", "SPD flag mismatch")
     num_pairs = (d_dyn * (d_dyn - 1)) // 2
     obs_mr2 = Fraction(
@@ -633,9 +705,9 @@ def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dic
         num_pairs * _Q12_SCALE,
     )
     require_ok(parse_exact_q(sb_c.get("mean_pair_r2_q"), "mean_pair_r2_q") == q12_floor(obs_mr2), "MEAN_R2_MISMATCH", "mean R^2 mismatch")
-    require_ok(sb_c.get("blind_r2_labels") == comm_r2, "BLIND_R2_MISMATCH", "blind R^2 labels mismatch")
+    _require_exact_int_list(sb_c.get("blind_r2_labels"), "BLIND_R2_MISMATCH", "blind_r2_labels", comm_r2)
     require_ok(parse_exact_q(sb_c.get("blind_r2_modularity_q"), "mod_r2") == q12_floor(mod_r2), "MOD_R2_MISMATCH", "R^2 modularity mismatch")
-    require_ok(sb_c.get("blind_p2_labels") == comm_p2, "BLIND_P2_MISMATCH", "blind P^2 labels mismatch")
+    _require_exact_int_list(sb_c.get("blind_p2_labels"), "BLIND_P2_MISMATCH", "blind_p2_labels", comm_p2)
     require_ok(parse_exact_q(sb_c.get("blind_p2_modularity_q"), "mod_p2") == q12_floor(mod_p2), "MOD_P2_MISMATCH", "P^2 modularity mismatch")
 
     gt_mods = [gt_ch[j]["module"] for j in active]
@@ -666,28 +738,47 @@ def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dic
         for ni in range(d_dyn)
         for nj in range(d_dyn)
     )
+    comm_r2_g, _ = _indep_modularity_cluster(r2g)
+    unperm_g = [0] * d_dyn
+    for ni in range(d_dyn):
+        unperm_g[perm[ni]] = comm_r2_g[ni]
+    gauge_ari = _indep_ari_q(comm_r2, unperm_g)
     require_ok(parse_exact_q(sa.get("max_r2_diff_q"), "max_r2_diff_q") == 0, "GAUGE_DIFF_NONZERO", "max_r2_diff != 0")
     require_ok(parse_exact_q(sa.get("max_partial_p2_diff_q"), "max_p2_diff_q") == 0, "GAUGE_DIFF_NONZERO", "max_p2_diff != 0")
     require_ok(
-        sa.get("all_gauge_invariants_exact") is all((r2_gauge_ok, p2_gauge_ok)),
-        "GAUGE_FLAG_FALSE",
-        "gauge invariance flag false",
+        parse_exact_q(sa.get("blind_cluster_gauge_ari_q"), "gauge_ari") == gauge_ari,
+        "GAUGE_ARI_MISMATCH",
+        "blind_cluster_gauge_ari_q mismatch",
     )
+    require_ok(gauge_ari == 1, "GAUGE_ARI_MISMATCH", "blind cluster gauge ARI != 1")
 
-    # 4. Verify Schur dark modes (blind + physical)
+    # 4. Verify Schur dark modes (blind + physical, independently re-derived partitions)
     sb_s = payload.get("stage_b_schur_dark_modes")
     require_ok(type(sb_s) is dict, "MISSING_SECTION", "missing schur section")
-    ba = sb_s.get("blind_largest_cluster_a_indices")
-    bb = sb_s.get("blind_complement_b_indices")
-    require_ok(type(ba) is list and type(bb) is list, "INVALID_SCHUR_IDX", "blind indices must be lists")
-    sch_b = _indep_schur(cov, ba, bb, lam)
+    comm_counts: Dict[int, int] = {}
+    for cid in comm_r2:
+        comm_counts[cid] = comm_counts.get(cid, 0) + 1
+    largest_cid = sorted(comm_counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+    exp_ba = [i for i in range(d_dyn) if comm_r2[i] == largest_cid]
+    exp_bb = [i for i in range(d_dyn) if comm_r2[i] != largest_cid]
+    if len(exp_bb) == 0:
+        exp_ba = list(range(d_dyn // 2))
+        exp_bb = list(range(d_dyn // 2, d_dyn))
+    _require_exact_int_list(sb_s.get("blind_largest_cluster_a_indices"), "INVALID_SCHUR_IDX", "blind_a", exp_ba)
+    _require_exact_int_list(sb_s.get("blind_complement_b_indices"), "INVALID_SCHUR_IDX", "blind_b", exp_bb)
+    sch_b = _indep_schur(cov, exp_ba, exp_bb, lam)
     cert_sb = sb_s.get("blind_partition_schur")
     require_ok(type(cert_sb) is dict, "MISSING_SCHUR_BLIND", "missing blind schur")
-    require_ok(cert_sb.get("schur_inertia") == sch_b["inertia"], "SCHUR_INERTIA_MISMATCH", "blind schur inertia mismatch")
+    _require_exact_int_list(cert_sb.get("schur_inertia"), "SCHUR_INERTIA_MISMATCH", "blind_schur_inertia", sch_b["inertia"])
     require_ok(
         parse_exact_q(cert_sb.get("mean_unexplained_variance_eta_q"), "eta_b") == q12_floor(sch_b["eta_mean"]),
         "SCHUR_ETA_MISMATCH",
         "blind eta mismatch",
+    )
+    require_ok(
+        parse_exact_q(cert_sb.get("mean_raw_offdiag_r2_q"), "raw_r2_b") == q12_floor(sch_b["raw_r2_mean"]),
+        "SCHUR_RAW_R2_MISMATCH",
+        "blind raw R^2 mismatch",
     )
     require_ok(
         parse_exact_q(cert_sb.get("mean_residual_offdiag_rho2_q"), "rho2_b") == q12_floor(sch_b["off_rho2_mean"]),
@@ -699,12 +790,39 @@ def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dic
         "SCHUR_PR_MISMATCH",
         "blind PR mismatch",
     )
-    if sb_s.get("physical_partition_schur") is not None:
-        pa = sb_s.get("physical_thermal_a_indices")
-        pb = sb_s.get("physical_driver_b_indices")
-        sch_p = _indep_schur(cov, pa, pb, lam)
-        cert_sp = sb_s["physical_partition_schur"]
-        require_ok(cert_sp.get("schur_inertia") == sch_p["inertia"], "PHYS_SCHUR_INERTIA", "phys schur inertia mismatch")
+    inv_perm = [0] * d_dyn
+    for ni, oi in enumerate(perm):
+        inv_perm[oi] = ni
+    ba_g = [inv_perm[oi] for oi in exp_ba]
+    bb_g = [inv_perm[oi] for oi in exp_bb]
+    sch_bg = _indep_schur(covg, ba_g, bb_g, lam)
+    schur_gauge_ok = all((
+        q12_floor(sch_b["eta_mean"]) == q12_floor(sch_bg["eta_mean"]),
+        q12_floor(sch_b["off_rho2_mean"]) == q12_floor(sch_bg["off_rho2_mean"]),
+        q12_floor(sch_b["pr"]) == q12_floor(sch_bg["pr"]),
+    ))
+    require_ok(sa.get("schur_gauge_exact_match") is schur_gauge_ok, "GAUGE_SCHUR_FAIL", "schur gauge flag mismatch")
+
+    thermal_mods = ("cpu_die_thermal", "chassis_acpi_thermal", "nvme_thermal")
+    exp_pa = [i for i, m in enumerate(gt_mods) if m in thermal_mods]
+    exp_pb = [i for i, m in enumerate(gt_mods) if m not in thermal_mods]
+    _require_exact_int_list(sb_s.get("physical_thermal_a_indices"), "PHYS_SCHUR_IDX", "phys_a", exp_pa)
+    _require_exact_int_list(sb_s.get("physical_driver_b_indices"), "PHYS_SCHUR_IDX", "phys_b", exp_pb)
+    cert_sp = sb_s.get("physical_partition_schur")
+    if len(exp_pa) >= 2 and len(exp_pb) >= 1:
+        require_ok(type(cert_sp) is dict, "MISSING_PHYS_SCHUR", "physical_partition_schur required")
+        sch_p = _indep_schur(cov, exp_pa, exp_pb, lam)
+        _require_exact_int_list(cert_sp.get("schur_inertia"), "PHYS_SCHUR_INERTIA", "phys_schur_inertia", sch_p["inertia"])
+        require_ok(
+            parse_exact_q(cert_sp.get("mean_unexplained_variance_eta_q"), "eta_p") == q12_floor(sch_p["eta_mean"]),
+            "PHYS_SCHUR_ETA",
+            "phys eta mismatch",
+        )
+        require_ok(
+            parse_exact_q(cert_sp.get("mean_raw_offdiag_r2_q"), "raw_r2_p") == q12_floor(sch_p["raw_r2_mean"]),
+            "PHYS_SCHUR_RAW_R2",
+            "phys raw R^2 mismatch",
+        )
         require_ok(
             parse_exact_q(cert_sp.get("mean_residual_offdiag_rho2_q"), "rho2_p") == q12_floor(sch_p["off_rho2_mean"]),
             "PHYS_SCHUR_RHO2",
@@ -715,45 +833,66 @@ def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dic
             "PHYS_SCHUR_PR",
             "phys PR mismatch",
         )
+    else:
+        require_ok(cert_sp is None, "UNEXPECTED_PHYS_SCHUR", "physical_partition_schur must be None")
 
-    # 5. Verify Time-Reversal Asymmetry across primary lag & gauge invariance
+    # 5. Verify Time-Reversal Asymmetry across ALL expected lags & gauge invariance
     sb_t = payload.get("stage_b_time_reversal_dissipation")
     require_ok(type(sb_t) is dict, "MISSING_SECTION", "missing asymmetry section")
-    ptau = _require_exact_int(sb_t.get("primary_tau"), "primary_tau", lo=1, hi=t_len - 4)
+    cadence_hz = _require_exact_int(raw_obj.get("cadence_hz", 2), "cadence_hz", lo=1, hi=1000)
+    is_4hz_long = cadence_hz == 4 and t_len >= 40
+    exp_lags: Tuple[int, ...] = (1, 2, 4, 8, 12) if is_4hz_long else (1, 2, 3, 5)
+    ptau = 4 if is_4hz_long else 2
+    _require_exact_int_eq(sb_t.get("primary_tau"), ptau, "PRIMARY_TAU_MISMATCH", "primary_tau")
     by_lag = sb_t.get("by_lag")
-    require_ok(type(by_lag) is dict and str(ptau) in by_lag, "MISSING_LAG", "primary lag missing in by_lag")
-    ma2, mxa2, mgm, _a2m, _dm, _gm = _indep_asymmetry(z_mat, cov, ptau)
-    ma2_g, mxa2_g, mgm_g, _, _, _ = _indep_asymmetry(zg, covg, ptau)
-    asym_gauge_ok = all((ma2 == ma2_g, mxa2 == mxa2_g, mgm == mgm_g))
-    lag_rec = by_lag[str(ptau)]
+    require_ok(
+        type(by_lag) is dict and set(by_lag.keys()) == {str(lv) for lv in exp_lags},
+        "MISSING_LAG",
+        "by_lag keys mismatch",
+    )
+    ma2 = Fraction(0)
+    asym_gauge_ok = False
+    for lag_v in exp_lags:
+        lag_rec = by_lag[str(lag_v)]
+        require_ok(type(lag_rec) is dict, "INVALID_LAG_REC", f"lag {lag_v} must be dict")
+        _require_exact_int_eq(lag_rec.get("tau"), lag_v, "LAG_TAU_MISMATCH", f"lag_{lag_v}.tau")
+        la2, lxa2, lgm, _a2m, _dm, _gm = _indep_asymmetry(z_mat, cov, lag_v)
+        require_ok(parse_exact_q(lag_rec.get("mean_asymmetry_a2_q"), "mean_a2") == q12_floor(la2), "MEAN_A2_MISMATCH", "mean A^2 mismatch")
+        require_ok(parse_exact_q(lag_rec.get("max_asymmetry_a2_q"), "max_a2") == q12_floor(lxa2), "MAX_A2_MISMATCH", "max A^2 mismatch")
+        require_ok(
+            parse_exact_q(lag_rec.get("mean_dissipation_gamma_q"), "mean_gamma") == q12_floor(lgm),
+            "MEAN_GAMMA_MISMATCH",
+            "mean Gamma mismatch",
+        )
+        if lag_v == ptau:
+            ma2 = la2
+            ma2_g, mxa2_g, mgm_g, _, _, _ = _indep_asymmetry(zg, covg, ptau)
+            asym_gauge_ok = all((la2 == ma2_g, lxa2 == mxa2_g, lgm == mgm_g))
     require_ok(
         sa.get("asymmetry_gauge_exact_match") is asym_gauge_ok,
         "GAUGE_ASYM_FAIL",
         "asymmetry gauge flag mismatch",
     )
-    require_ok(parse_exact_q(lag_rec.get("mean_asymmetry_a2_q"), "mean_a2") == q12_floor(ma2), "MEAN_A2_MISMATCH", "mean A^2 mismatch")
-    require_ok(parse_exact_q(lag_rec.get("max_asymmetry_a2_q"), "max_a2") == q12_floor(mxa2), "MAX_A2_MISMATCH", "max A^2 mismatch")
     require_ok(
-        parse_exact_q(lag_rec.get("mean_dissipation_gamma_q"), "mean_gamma") == q12_floor(mgm),
-        "MEAN_GAMMA_MISMATCH",
-        "mean Gamma mismatch",
+        sa.get("all_gauge_invariants_exact") is all((r2_gauge_ok, p2_gauge_ok, gauge_ari == 1, schur_gauge_ok, asym_gauge_ok)),
+        "GAUGE_FLAG_FALSE",
+        "gauge invariance flag false",
     )
 
-    # 5b. Independently verify pure-Q SI-2019 Landauer Thermodynamic Erasure Bridge (when RAPL present)
+    # 5b. Independently verify pure-Q SI-2019 Landauer Thermodynamic Erasure Bridge (required iff RAPL & Package present)
+    rapl_pkg = [
+        j for j, ch in enumerate(gt_ch)
+        if (ch.get("module"), ch.get("device")) == ("cpu_rapl_energy_uj", "intel-rapl:0")
+    ]
+    pkg_tmp = [
+        j for j, ch in enumerate(gt_ch)
+        if (ch.get("module"), ch.get("label")) == ("cpu_die_thermal", "Package id 0")
+    ]
     lb = sb_t.get("landauer_thermodynamic_bridge")
-    if lb is not None:
-        require_ok(type(lb) is dict and lb.get("oracle_class") == "exact", "INVALID_LANDAUER", "bad landauer section")
-        rapl_pkg = [
-            j for j, ch in enumerate(gt_ch)
-            if (ch.get("module"), ch.get("device")) == ("cpu_rapl_energy_uj", "intel-rapl:0")
-        ]
-        pkg_tmp = [
-            j for j, ch in enumerate(gt_ch)
-            if (ch.get("module"), ch.get("label")) == ("cpu_die_thermal", "Package id 0")
-        ]
-        require_ok(bool(rapl_pkg) and bool(pkg_tmp), "MISSING_RAPL_CHANNELS", "RAPL/Package channels missing")
+    if rapl_pkg and pkg_tmp:
+        require_ok(type(lb) is dict and lb.get("oracle_class") == "exact", "INVALID_LANDAUER", "landauer section required")
         tot_uj = sum(x_rows[t][rapl_pkg[0]] for t in range(t_len))
-        require_ok(lb.get("total_energy_uj") == tot_uj, "RAPL_ENERGY_MISMATCH", "total_energy_uj mismatch")
+        _require_exact_int_eq(lb.get("total_energy_uj"), tot_uj, "RAPL_ENERGY_MISMATCH", "total_energy_uj")
         mt_mc = Fraction(sum(x_rows[t][pkg_tmp[0]] for t in range(t_len)), t_len)
         mt_k = (mt_mc / Fraction(1000)) + Fraction(27315, 100)
         require_ok(
@@ -771,9 +910,9 @@ def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dic
         q_hi = tot_j / eb_lo
         b_lo = q_lo.numerator // q_lo.denominator
         b_hi = (q_hi.numerator + q_hi.denominator - 1) // q_hi.denominator
-        require_ok(lb.get("landauer_bits_lower_bound") == b_lo, "LANDAUER_LO_MISMATCH", "Landauer bits lower mismatch")
-        require_ok(lb.get("landauer_bits_upper_bound") == b_hi, "LANDAUER_HI_MISMATCH", "Landauer bits upper mismatch")
-        require_ok(lb.get("s38_qfree_reversible_bits") == 0, "S38_QFREE_MISMATCH", "qfree bits must be 0")
+        _require_exact_int_eq(lb.get("landauer_bits_lower_bound"), b_lo, "LANDAUER_LO_MISMATCH", "landauer_bits_lower_bound")
+        _require_exact_int_eq(lb.get("landauer_bits_upper_bound"), b_hi, "LANDAUER_HI_MISMATCH", "landauer_bits_upper_bound")
+        _require_exact_int_eq(lb.get("s38_qfree_reversible_bits"), 0, "S38_QFREE_MISMATCH", "s38_qfree_reversible_bits")
         require_ok(
             lb.get("s38_mfree_single_and_bracket_bits_q") == ["19/16", "6/5"],
             "S38_MFREE_MISMATCH",
@@ -786,8 +925,10 @@ def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dic
             "LANDAUER_POWER_MISMATCH",
             "mean package power W mismatch",
         )
+    else:
+        require_ok(lb is None, "UNEXPECTED_LANDAUER", "landauer section must be None without RAPL/Package")
 
-    # 6. Verify Exact Circular-Shift Null & IAAFT Schema Integrity
+    # 6. Verify Exact Circular-Shift Null, IAAFT Schema/Grid Bounds, & Split-Half Out-of-Sample Replication
     nulls = payload.get("adversarial_nulls_and_replication")
     require_ok(type(nulls) is dict, "MISSING_NULLS", "missing nulls section")
     cn = nulls.get("circular_shift_null_exact")
@@ -817,20 +958,22 @@ def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dic
             zc = [t_len * v - sm for v in sc]
             z_cols.append(zc)
             v_cols.append(sum(u * u for u in zc))
+        z_cols_e = [zc[:ne] for zc in z_cols]
+        z_cols_l = [zc[ptau:] for zc in z_cols]
         r2_t_acc = 0
         a2_t_acc = 0
         for i in range(d_dyn):
             zi = z_cols[i]
             vi = v_cols[i]
-            zi_e = zi[:ne]
-            zi_l = zi[ptau:]
+            zi_e = z_cols_e[i]
+            zi_l = z_cols_l[i]
             for j in range(i + 1, d_dyn):
                 zj = z_cols[j]
                 dv = vi * v_cols[j]
-                d0 = sum(a * b for a, b in zip(zi, zj))
+                d0 = sum(map(mul, zi, zj))
                 r2_t_acc += (d0 * d0 * _Q12_SCALE) // dv
-                dij = sum(a * b for a, b in zip(zi_e, zj[ptau:]))
-                dji = sum(a * b for a, b in zip(zj[:ne], zi_l))
+                dij = sum(map(mul, zi_e, z_cols_l[j]))
+                dji = sum(map(mul, z_cols_e[j], zi_l))
                 df = dij - dji
                 a2_t_acc += (s_num * df * df) // (s_den * dv)
         if Fraction(r2_t_acc, num_pairs * _Q12_SCALE) >= obs_mr2:
@@ -851,12 +994,74 @@ def verify_certificate_dict(raw_obj: Dict[str, Any], raw_sha: str, cert_obj: Dic
     iaaft = nulls.get("iaaft_null_sampled")
     require_ok(type(iaaft) is dict and iaaft.get("oracle_class") == "sampled", "INVALID_IAAFT", "bad IAAFT metadata")
     if iaaft.get("available") is True:
+        n_ia = _require_exact_int(iaaft.get("n_surrogates"), "iaaft_n_surr", lo=10, hi=2000)
         pr2_i = parse_exact_q(iaaft.get("p_mean_r2_q"), "iaaft_p_r2")
         pa2_i = parse_exact_q(iaaft.get("p_mean_a2_q"), "iaaft_p_a2")
-        require_ok(Fraction(0) < pr2_i <= Fraction(1), "IAAFT_P_BOUNDS", "IAAFT p(R^2) out of (0,1]")
-        require_ok(Fraction(0) < pa2_i <= Fraction(1), "IAAFT_P_BOUNDS", "IAAFT p(A^2) out of (0,1]")
+        require_ok(
+            Fraction(0) < pr2_i <= Fraction(1) and (pr2_i * (n_ia + 1)).denominator == 1,
+            "IAAFT_P_BOUNDS",
+            "IAAFT p(R^2) out of grid (0,1]",
+        )
+        require_ok(
+            Fraction(0) < pa2_i <= Fraction(1) and (pa2_i * (n_ia + 1)).denominator == 1,
+            "IAAFT_P_BOUNDS",
+            "IAAFT p(A^2) out of grid (0,1]",
+        )
         require_ok(parse_exact_q(iaaft.get("z_squared_mean_r2_q"), "iaaft_z2_r2") >= 0, "IAAFT_Z2_NEG", "z^2 < 0")
         require_ok(parse_exact_q(iaaft.get("z_squared_mean_a2_q"), "iaaft_z2_a2") >= 0, "IAAFT_Z2_NEG", "z^2 < 0")
+
+    sh_rec = nulls.get("split_half_replication_exact")
+    require_ok(type(sh_rec) is dict, "MISSING_SPLIT_HALF", "missing split_half_replication_exact")
+    mid = t_len // 2
+    h1_q = x_dyn_q[:mid]
+    h2_q = x_dyn_q[mid : 2 * mid]
+    both_dyn = [
+        j
+        for j in range(d_dyn)
+        if (min(h1_q[t][j] for t in range(mid)) != max(h1_q[t][j] for t in range(mid)))
+        and (min(h2_q[t][j] for t in range(mid)) != max(h2_q[t][j] for t in range(mid)))
+    ]
+    _require_exact_int_eq(sh_rec.get("both_halves_dynamic_count"), len(both_dyn), "SPLIT_HALF_MISMATCH", "both_halves_dynamic_count")
+    _require_exact_int_eq(sh_rec.get("half_len"), mid, "SPLIT_HALF_MISMATCH", "half_len")
+    if len(both_dyn) >= 4:
+        h1_sub = [[row[j] for j in both_dyn] for row in h1_q]
+        h2_sub = [[row[j] for j in both_dyn] for row in h2_q]
+        z1, s1 = _indep_cov_and_centered(h1_sub)
+        z2, s2 = _indep_cov_and_centered(h2_sub)
+        nb = len(both_dyn)
+        r2_h1 = [[Fraction(1) if i == j else (s1[i][j] * s1[i][j]) / (s1[i][i] * s1[j][j]) for j in range(nb)] for i in range(nb)]
+        r2_h2 = [[Fraction(1) if i == j else (s2[i][j] * s2[i][j]) / (s2[i][i] * s2[j][j]) for j in range(nb)] for i in range(nb)]
+        c_h1, _ = _indep_modularity_cluster(r2_h1)
+        c_h2, _ = _indep_modularity_cluster(r2_h2)
+        split_ari = _indep_ari_q(c_h1, c_h2)
+        ma1, _, _, a2_1, dm_1, gm_1 = _indep_asymmetry(z1, s1, ptau)
+        ma2_h, _, _, _, dm_2, _ = _indep_asymmetry(z2, s2, ptau)
+        pairs_1 = [(a2_1[i][j], dm_1[i][j], i, j, gm_1[i][j]) for i in range(nb) for j in range(i + 1, nb)]
+        top_k = sorted(pairs_1, key=lambda r: (r[0], r[4]), reverse=True)[:10]
+        agree = sum(1 for r in top_k if r[1] != 0 and dm_2[r[2]][r[3]] == r[1])
+        require_ok(
+            parse_exact_q(sh_rec.get("split_half_cluster_ari_q"), "split_ari") == split_ari,
+            "SPLIT_HALF_MISMATCH",
+            "split_half_cluster_ari_q mismatch",
+        )
+        _require_exact_int_eq(sh_rec.get("top10_arrow_sign_matches"), agree, "SPLIT_HALF_MISMATCH", "top10_arrow_sign_matches")
+        _require_exact_int_eq(sh_rec.get("top10_arrow_count"), len(top_k), "SPLIT_HALF_MISMATCH", "top10_arrow_count")
+        exp_conc = Fraction(agree, len(top_k)) if top_k else Fraction(0)
+        require_ok(
+            parse_exact_q(sh_rec.get("top10_arrow_sign_concordance_q"), "split_conc") == exp_conc,
+            "SPLIT_HALF_MISMATCH",
+            "top10_arrow_sign_concordance_q mismatch",
+        )
+        require_ok(
+            parse_exact_q(sh_rec.get("half1_mean_a2_q"), "h1_a2") == q12_floor(ma1),
+            "SPLIT_HALF_MISMATCH",
+            "half1_mean_a2_q mismatch",
+        )
+        require_ok(
+            parse_exact_q(sh_rec.get("half2_mean_a2_q"), "h2_a2") == q12_floor(ma2_h),
+            "SPLIT_HALF_MISMATCH",
+            "half2_mean_a2_q mismatch",
+        )
 
     return {
         "valid": True,

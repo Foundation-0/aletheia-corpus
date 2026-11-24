@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Assertion-free R5 verification, mutation-killing & Zone-B adversarial test suite
-for Track S51 (Portal 56: Pure-Z/Q Schur Recursive Optical/Lithography Metrology Closure).
+"""Assertion-free verification, mutation-killing & adversarial test suite
+for Pure-Z/Q Schur Recursive Optical/Lithography Metrology Closure.
 
 100% pure Python 3 stdlib unittest, zero bare asserts, zero AST floats, zero float(),
 zero .isdigit(), zero islink, scratch os.mkfifo only, zero mathematical RNG.
@@ -19,6 +19,7 @@ import stat
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -200,8 +201,14 @@ class TestOptifabSchurMetrologyR5(unittest.TestCase):
         self._expect_err("INVALID_BLOCK_B", oracle.block_schur_complement_q, m1, [], m1)
         self._expect_err("INVALID_BLOCK_B", oracle.block_schur_complement_q, m1, ["x"], m1)
         self._expect_err("INVALID_BLOCK_B", oracle.block_schur_complement_q, m1, [[Fraction(1), Fraction(2)]], m1)
+        self._expect_err("INVALID_BLOCK_B", oracle.assemble_block_matrix_q, m1, {(Fraction(1),)}, m1)
         self._expect_err("INVALID_BLOCK_B", oracle.assemble_block_matrix_q, m1, "x", m1)
         self._expect_err("INVALID_BLOCK_B", oracle.assemble_block_matrix_q, m1, [[Fraction(1)], [Fraction(2)]], m1)
+        self._expect_err("INVALID_BLOCK_B", oracle.assemble_block_matrix_q, m1, [[]], m1)
+        self._expect_err("INVALID_BLOCK_B", oracle.assemble_block_matrix_q, m1, [123], m1)
+        self._expect_err("INVALID_BLOCK_B", oracle.assemble_block_matrix_q, m1, ["x"], m1)
+        self._expect_err("INVALID_BLOCK_B", oracle.assemble_block_matrix_q, m1, [[Fraction(1), Fraction(2)]], m1)
+        self._expect_err("INVALID_FRACTION_TYPE", oracle.assemble_block_matrix_q, m1, [[1]], m1)
 
         # Collatz-Wielandt guards (including exact zero entry killing >= vs >)
         self._expect_err("NEGATIVE_MATRIX_ENTRY", oracle.collatz_wielandt_bounds_q, [[Fraction(-1)]], [Fraction(1)])
@@ -436,6 +443,39 @@ class TestOptifabSchurMetrologyR5(unittest.TestCase):
         with mock.patch.object(audit, "build_standalone_certificate", return_value={"payload_sha256": "0" * 64}):
             self._expect_err("REPLAY_MISMATCH", audit.verify_certificate_dict, self.cert, full_replay=True)
 
+        # Direct secondary_audit_payload rejects same-value runtime floats, subclasses, and bool-in-int
+        class _SubInt(int):
+            pass
+
+        class _SubStr(str):
+            pass
+
+        class _SubList(list):
+            pass
+
+        class _SubDict(dict):
+            pass
+
+        pl_flt = copy.deepcopy(self.payload)
+        pl_flt["pillar4_plantgate_vs_schur_gate"]["baseline_u0_ppm"][0] = 801053 / 1
+        self._expect_err("FORBIDDEN_JSON_TYPE", audit.secondary_audit_payload, pl_flt)
+
+        pl_si = copy.deepcopy(self.payload)
+        pl_si["pillar4_plantgate_vs_schur_gate"]["baseline_u0_ppm"][0] = _SubInt(801053)
+        self._expect_err("FORBIDDEN_JSON_TYPE", audit.secondary_audit_payload, pl_si)
+
+        pl_ss = copy.deepcopy(self.payload)
+        pl_ss["track_id"] = _SubStr(oracle.TRACK_ID)
+        self._expect_err("FORBIDDEN_JSON_TYPE", audit.secondary_audit_payload, pl_ss)
+
+        pl_sl = copy.deepcopy(self.payload)
+        pl_sl["prior_literature_n0"] = _SubList(pl_sl["prior_literature_n0"])
+        self._expect_err("FORBIDDEN_JSON_TYPE", audit.secondary_audit_payload, pl_sl)
+
+        pl_sd = copy.deepcopy(self.payload)
+        pl_sd["summary"] = _SubDict(pl_sd["summary"])
+        self._expect_err("FORBIDDEN_JSON_TYPE", audit.secondary_audit_payload, pl_sd)
+
     # ------------------------------------------------------------------
     # 7. Zone-B File I/O (Scratch mkfifo ONLY), Symlink/PWD/Hardlink & CLI
     # ------------------------------------------------------------------
@@ -446,7 +486,9 @@ class TestOptifabSchurMetrologyR5(unittest.TestCase):
             wres = audit.write_certificate_file(cert_path)
             self.assertTrue(wres["written"])
             self.assertEqual(stat.S_IMODE(os.lstat(cert_path).st_mode), 0o600)
-            self.assertEqual(stat.S_IMODE(os.lstat(root / "sub").st_mode), 0o755)
+            active_umask = os.umask(0o022)
+            os.umask(active_umask)
+            self.assertEqual(stat.S_IMODE(os.lstat(root / "sub").st_mode), 0o755 & ~active_umask)
             cres = audit.check_certificate_file(cert_path, full_replay=True)
             self.assertTrue(cres["valid"])
             self.assertEqual(cres["file_sha256"], wres["file_sha256"])
@@ -520,8 +562,14 @@ class TestOptifabSchurMetrologyR5(unittest.TestCase):
                 audit.write_regular_bytes_safe(rel_p, b"{}\n")
                 self.assertEqual(audit.read_regular_bytes_capped(rel_p), b"{}\n")
 
+                os.environ["PWD"] = str(root / "stale_nonexistent_pwd")
+                self.assertEqual(audit.read_regular_bytes_capped(rel_p), b"{}\n")
+                os.environ["PWD"] = str(root / "sub")
+                self.assertEqual(audit.read_regular_bytes_capped(rel_p), b"{}\n")
+
+                os.chdir(root / "sub")
                 os.environ["PWD"] = str(sym_dir)
-                self._expect_err("SYMLINK_ANCESTOR_FORBIDDEN", audit.read_regular_bytes_capped, Path("rel_out.json"))
+                self._expect_err("SYMLINK_ANCESTOR_FORBIDDEN", audit.read_regular_bytes_capped, Path("cert.json"))
 
                 ghost = root / "ghost_dir"
                 ghost.mkdir()
@@ -535,6 +583,94 @@ class TestOptifabSchurMetrologyR5(unittest.TestCase):
                     os.environ.pop("PWD", None)
                 else:
                     os.environ["PWD"] = orig_pwd
+
+            root_lnk = SimpleNamespace(st_mode=stat.S_IFLNK | 0o777, st_uid=0)
+            root_dir = SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0)
+            user_lnk = SimpleNamespace(st_mode=stat.S_IFLNK | 0o777, st_uid=1000)
+
+            def _fake_readlink(p: str) -> str:
+                if p == "/var":
+                    return "private/var"
+                if p == "/tmp":
+                    return "/private/tmp"
+                if p == "/etc":
+                    return "private/etc"
+                raise OSError("unexpected readlink")
+
+            with (
+                mock.patch.object(audit.sys, "platform", "darwin"),
+                mock.patch.object(audit.os, "lstat", return_value=root_lnk),
+                mock.patch.object(audit.os, "readlink", side_effect=_fake_readlink),
+            ):
+                self.assertEqual(
+                    audit._normalize_darwin_system_prefix(Path("/var/folders/xx/cert.json")),
+                    Path("/private/var/folders/xx/cert.json"),
+                )
+                self.assertEqual(
+                    audit._normalize_darwin_system_prefix(Path("/tmp/cert.json")),
+                    Path("/private/tmp/cert.json"),
+                )
+                self.assertEqual(
+                    audit._normalize_darwin_system_prefix(Path("/etc/cert.json")),
+                    Path("/private/etc/cert.json"),
+                )
+                self.assertEqual(
+                    audit._normalize_darwin_system_prefix(Path("/opt/cert.json")),
+                    Path("/opt/cert.json"),
+                )
+                self.assertEqual(
+                    audit._normalize_darwin_system_prefix(Path("a/var/folders/xx/cert.json")),
+                    Path("a/var/folders/xx/cert.json"),
+                )
+                self.assertEqual(
+                    audit._normalize_darwin_system_prefix(Path("/tmp"), allow_exact=True),
+                    Path("/private/tmp"),
+                )
+                self.assertEqual(
+                    audit._normalize_darwin_system_prefix(Path("/"), allow_exact=True),
+                    Path("/"),
+                )
+                self.assertEqual(audit._normalize_darwin_system_prefix(Path("/tmp")), Path("/tmp"))
+                self.assertEqual(
+                    audit._normalize_darwin_system_prefix(Path("/tmp/../etc/passwd")),
+                    Path("/tmp/../etc/passwd"),
+                )
+            for bad_stat in (root_dir, user_lnk):
+                with (
+                    mock.patch.object(audit.sys, "platform", "darwin"),
+                    mock.patch.object(audit.os, "lstat", return_value=bad_stat),
+                    mock.patch.object(audit.os, "readlink", side_effect=_fake_readlink),
+                ):
+                    self.assertEqual(
+                        audit._normalize_darwin_system_prefix(Path("/var/folders/xx/cert.json")),
+                        Path("/var/folders/xx/cert.json"),
+                    )
+            with (
+                mock.patch.object(audit.sys, "platform", "darwin"),
+                mock.patch.object(audit.os, "lstat", return_value=root_lnk),
+                mock.patch.object(audit.os, "readlink", return_value="private/evil"),
+            ):
+                self.assertEqual(
+                    audit._normalize_darwin_system_prefix(Path("/var/folders/xx/cert.json")),
+                    Path("/var/folders/xx/cert.json"),
+                )
+            with (
+                mock.patch.object(audit.sys, "platform", "darwin"),
+                mock.patch.object(audit.os, "lstat", side_effect=OSError("no access")),
+            ):
+                self.assertEqual(
+                    audit._normalize_darwin_system_prefix(Path("/var/folders/xx/cert.json")),
+                    Path("/var/folders/xx/cert.json"),
+                )
+            with (
+                mock.patch.object(audit.sys, "platform", "linux"),
+                mock.patch.object(audit.os, "lstat", return_value=root_lnk),
+                mock.patch.object(audit.os, "readlink", side_effect=_fake_readlink),
+            ):
+                self.assertEqual(
+                    audit._normalize_darwin_system_prefix(Path("/var/folders/xx/cert.json")),
+                    Path("/var/folders/xx/cert.json"),
+                )
 
             rc, out, err = _call_main([])
             self.assertEqual((rc, err), (0, ""))
@@ -621,37 +757,41 @@ class TestOptifabSchurMetrologyR5(unittest.TestCase):
             self.assertEqual(errs, [])
             self.assertEqual([p.name for p in root.iterdir() if p.name.endswith(".tmp")], [])
 
-            libc = ctypes.CDLL("libc.so.6", use_errno=True)
-            sys_renameat2 = 316
-            rename_exchange = 2
-            at_fdcwd = -100
-            victim_dir = root / "victim_outside"
-            victim_dir.mkdir()
-            real_sub = root / "race_slot_a"
-            real_sub.mkdir()
-            sym_sub = root / "race_slot_b"
-            os.symlink(victim_dir, sym_sub)
+            if sys.platform == "linux":
+                libc = ctypes.CDLL(None, use_errno=True)
+                renameat2 = getattr(libc, "renameat2", None)
+            else:
+                renameat2 = None
+            if renameat2 is not None:
+                rename_exchange = 2
+                at_fdcwd = -100
+                victim_dir = root / "victim_outside"
+                victim_dir.mkdir()
+                real_sub = root / "race_slot_a"
+                real_sub.mkdir()
+                sym_sub = root / "race_slot_b"
+                os.symlink(victim_dir, sym_sub)
 
-            stop_flag = threading.Event()
-            b_a = os.fsencode(str(real_sub))
-            b_b = os.fsencode(str(sym_sub))
+                stop_flag = threading.Event()
+                b_a = os.fsencode(str(real_sub))
+                b_b = os.fsencode(str(sym_sub))
 
-            def flipper() -> None:
-                while not stop_flag.is_set():
-                    libc.syscall(sys_renameat2, at_fdcwd, b_a, at_fdcwd, b_b, rename_exchange)
+                def flipper() -> None:
+                    while not stop_flag.is_set():
+                        renameat2(at_fdcwd, b_a, at_fdcwd, b_b, rename_exchange)
 
-            fl = threading.Thread(target=flipper)
-            fl.start()
-            try:
-                for i in range(550):
-                    try:
-                        audit.write_regular_bytes_safe(real_sub / "x.bin", f"{i}\n".encode("ascii"))
-                    except oracle.OptifabSchurError:
-                        pass
-            finally:
-                stop_flag.set()
-                fl.join()
-            self.assertEqual(list(victim_dir.iterdir()), [])
+                fl = threading.Thread(target=flipper)
+                fl.start()
+                try:
+                    for i in range(550):
+                        try:
+                            audit.write_regular_bytes_safe(real_sub / "x.bin", f"{i}\n".encode("ascii"))
+                        except oracle.OptifabSchurError:
+                            pass
+                finally:
+                    stop_flag.set()
+                    fl.join()
+                self.assertEqual(list(victim_dir.iterdir()), [])
 
             hl_dir = root / "hl_race"
             hl_dir.mkdir()

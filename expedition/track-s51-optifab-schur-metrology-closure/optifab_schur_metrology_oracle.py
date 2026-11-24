@@ -367,8 +367,12 @@ def assemble_block_matrix_q(
     n = len(ma)
     m = len(md)
     require_ok(type(b_mat) in (list, tuple) and len(b_mat) == n, "INVALID_BLOCK_B", "B row count mismatch")
-    top = [ma[i][:] + [require_exact_fraction(b_mat[i][j], "block.B") for j in range(m)] for i in range(n)]
-    bot = [[require_exact_fraction(b_mat[j][i], "block.BT") for j in range(n)] + md[i][:] for i in range(m)]
+    mb: list[list[Fraction]] = []
+    for i, row in enumerate(b_mat):
+        require_ok(type(row) in (list, tuple) and len(row) == m, "INVALID_BLOCK_B", f"B[{i}] must have {m} cols")
+        mb.append([require_exact_fraction(x, f"block.B[{i}][{j}]") for j, x in enumerate(row)])
+    top = [ma[i][:] + mb[i][:] for i in range(n)]
+    bot = [[mb[j][i] for j in range(n)] + md[i][:] for i in range(m)]
     return top + bot
 
 

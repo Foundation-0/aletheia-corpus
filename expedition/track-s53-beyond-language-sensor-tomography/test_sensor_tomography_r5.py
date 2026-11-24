@@ -46,6 +46,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -140,6 +141,7 @@ def _make_valid_synthetic_pair(*, with_rapl: bool = True, phase2_audio: bool = F
         "oracle_class": "sampled",
         "method": "synthetic_iaaft_check",
         "available": True,
+        "n_surrogates": 200,
         "p_mean_r2_q": "1",
         "p_mean_a2_q": "1",
         "z_squared_mean_r2_q": "0",
@@ -320,6 +322,8 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
             ("missing_gauge_sec", _mut_cert(lambda c: c["payload"].__setitem__("stage_a_gauge_invariance", None))),
             ("max_r2_diff_lie", _mut_cert(lambda c: c["payload"]["stage_a_gauge_invariance"].__setitem__("max_r2_diff_q", "1/1000"))),
             ("max_p2_diff_lie", _mut_cert(lambda c: c["payload"]["stage_a_gauge_invariance"].__setitem__("max_partial_p2_diff_q", "1/1000"))),
+            ("gauge_ari_lie", _mut_cert(lambda c: c["payload"]["stage_a_gauge_invariance"].__setitem__("blind_cluster_gauge_ari_q", "0"))),
+            ("gauge_schur_false", _mut_cert(lambda c: c["payload"]["stage_a_gauge_invariance"].__setitem__("schur_gauge_exact_match", False))),
             ("gauge_flag_false", _mut_cert(lambda c: c["payload"]["stage_a_gauge_invariance"].__setitem__("all_gauge_invariants_exact", False))),
             ("gauge_asym_flag_false", _mut_cert(lambda c: c["payload"]["stage_a_gauge_invariance"].__setitem__("asymmetry_gauge_exact_match", False))),
             # Stage B Schur dark modes (blind + physical)
@@ -328,18 +332,30 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
             ("missing_blind_schur", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"].__setitem__("blind_partition_schur", None))),
             ("blind_schur_inertia", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"]["blind_partition_schur"].__setitem__("schur_inertia", [0, 0, 0]))),
             ("blind_schur_eta", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"]["blind_partition_schur"].__setitem__("mean_unexplained_variance_eta_q", "0"))),
+            ("blind_schur_raw_r2", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"]["blind_partition_schur"].__setitem__("mean_raw_offdiag_r2_q", "1"))),
             ("blind_schur_rho2", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"]["blind_partition_schur"].__setitem__("mean_residual_offdiag_rho2_q", "0"))),
             ("blind_schur_pr", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"]["blind_partition_schur"].__setitem__("residual_participation_ratio_q", "1"))),
+            ("phys_schur_dropped", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"].__setitem__("physical_partition_schur", None))),
+            ("phys_schur_is_list", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"].__setitem__("physical_partition_schur", []))),
+            ("phys_schur_idx_a", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"].__setitem__("physical_thermal_a_indices", [0, 1]))),
+            ("phys_schur_idx_b", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"].__setitem__("physical_driver_b_indices", [2, 3]))),
             ("phys_schur_inertia", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"]["physical_partition_schur"].__setitem__("schur_inertia", [0, 0, 0]))),
+            ("phys_schur_eta", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"]["physical_partition_schur"].__setitem__("mean_unexplained_variance_eta_q", "0"))),
+            ("phys_schur_raw_r2", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"]["physical_partition_schur"].__setitem__("mean_raw_offdiag_r2_q", "1"))),
             ("phys_schur_rho2", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"]["physical_partition_schur"].__setitem__("mean_residual_offdiag_rho2_q", "0"))),
             ("phys_schur_pr", _mut_cert(lambda c: c["payload"]["stage_b_schur_dark_modes"]["physical_partition_schur"].__setitem__("residual_participation_ratio_q", "1"))),
-            # Stage B time-reversal asymmetry
+            # Stage B time-reversal asymmetry (all lags incl. non-primary)
             ("missing_asym_sec", _mut_cert(lambda c: c["payload"].__setitem__("stage_b_time_reversal_dissipation", None))),
+            ("primary_tau_lie", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"].__setitem__("primary_tau", 1))),
             ("missing_by_lag", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"].__setitem__("by_lag", {}))),
+            ("lag_rec_list", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["by_lag"].__setitem__("2", []))),
+            ("lag_tau_lie", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["by_lag"]["5"].__setitem__("tau", 99))),
+            ("non_primary_lag_a2_lie", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["by_lag"]["5"].__setitem__("mean_asymmetry_a2_q", "0"))),
             ("mean_a2_lie", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["by_lag"]["2"].__setitem__("mean_asymmetry_a2_q", "0"))),
             ("max_a2_lie", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["by_lag"]["2"].__setitem__("max_asymmetry_a2_q", "0"))),
             ("mean_gamma_lie", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["by_lag"]["2"].__setitem__("mean_dissipation_gamma_q", "0"))),
             # Stage B Landauer thermodynamic bridge
+            ("landauer_dropped", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"].__setitem__("landauer_thermodynamic_bridge", None))),
             ("bad_landauer_class", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["landauer_thermodynamic_bridge"].__setitem__("oracle_class", "sampled"))),
             ("missing_rapl_in_gt", _mut_raw(lambda s: s["held_out_ground_truth_channels"][7].__setitem__("module", "other"))),
             ("landauer_energy_lie", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["landauer_thermodynamic_bridge"].__setitem__("total_energy_uj", 1))),
@@ -347,9 +363,10 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
             ("landauer_lo_lie", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["landauer_thermodynamic_bridge"].__setitem__("landauer_bits_lower_bound", 1))),
             ("landauer_hi_lie", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["landauer_thermodynamic_bridge"].__setitem__("landauer_bits_upper_bound", 1))),
             ("landauer_qfree_lie", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["landauer_thermodynamic_bridge"].__setitem__("s38_qfree_reversible_bits", 1))),
+            ("landauer_qfree_bool", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["landauer_thermodynamic_bridge"].__setitem__("s38_qfree_reversible_bits", False))),
             ("landauer_mfree_lie", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["landauer_thermodynamic_bridge"].__setitem__("s38_mfree_single_and_bracket_bits_q", ["1", "2"]))),
             ("landauer_power_lie", _mut_cert(lambda c: c["payload"]["stage_b_time_reversal_dissipation"]["landauer_thermodynamic_bridge"].__setitem__("mean_package_power_w_q", "1"))),
-            # Adversarial nulls (circular shift + sampled IAAFT boundaries)
+            # Adversarial nulls & split-half replication
             ("missing_nulls_sec", _mut_cert(lambda c: c["payload"].__setitem__("adversarial_nulls_and_replication", None))),
             ("bad_circ_class", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["circular_shift_null_exact"].__setitem__("oracle_class", "sampled"))),
             ("circ_obs_r2_lie", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["circular_shift_null_exact"].__setitem__("obs_mean_r2_q", "0"))),
@@ -379,10 +396,21 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
             ("bad_iaaft_class", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["iaaft_null_sampled"].__setitem__("oracle_class", "exact"))),
             ("iaaft_p_r2_zero", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["iaaft_null_sampled"].__setitem__("p_mean_r2_q", "0"))),
             ("iaaft_p_r2_gt1", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["iaaft_null_sampled"].__setitem__("p_mean_r2_q", "2"))),
+            ("iaaft_p_r2_offgrid", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["iaaft_null_sampled"].__setitem__("p_mean_r2_q", "1/1000000"))),
             ("iaaft_p_a2_zero", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["iaaft_null_sampled"].__setitem__("p_mean_a2_q", "0"))),
             ("iaaft_p_a2_gt1", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["iaaft_null_sampled"].__setitem__("p_mean_a2_q", "2"))),
+            ("iaaft_p_a2_offgrid", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["iaaft_null_sampled"].__setitem__("p_mean_a2_q", "1/1000000"))),
             ("iaaft_z2_r2_neg", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["iaaft_null_sampled"].__setitem__("z_squared_mean_r2_q", "-1"))),
             ("iaaft_z2_a2_neg", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["iaaft_null_sampled"].__setitem__("z_squared_mean_a2_q", "-1"))),
+            ("split_half_missing", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"].__setitem__("split_half_replication_exact", None))),
+            ("split_half_dyn_lie", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["split_half_replication_exact"].__setitem__("both_halves_dynamic_count", 1))),
+            ("split_half_len_lie", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["split_half_replication_exact"].__setitem__("half_len", 1))),
+            ("split_half_ari_lie", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["split_half_replication_exact"].__setitem__("split_half_cluster_ari_q", "-1"))),
+            ("split_half_matches_lie", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["split_half_replication_exact"].__setitem__("top10_arrow_sign_matches", 99))),
+            ("split_half_count_lie", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["split_half_replication_exact"].__setitem__("top10_arrow_count", 99))),
+            ("split_half_conc_lie", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["split_half_replication_exact"].__setitem__("top10_arrow_sign_concordance_q", "0" if p0["adversarial_nulls_and_replication"]["split_half_replication_exact"]["top10_arrow_sign_concordance_q"] != "0" else "1"))),
+            ("split_half_h1_lie", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["split_half_replication_exact"].__setitem__("half1_mean_a2_q", "0"))),
+            ("split_half_h2_lie", _mut_cert(lambda c: c["payload"]["adversarial_nulls_and_replication"]["split_half_replication_exact"].__setitem__("half2_mean_a2_q", "0"))),
         ]
 
         for name, (s_obj, r_sha, c_obj) in tamper_cases:
@@ -407,6 +435,18 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
             audit.verify_certificate_dict(s_ch, raw_sha, cert)
         self.assertEqual(ctx_ch.exception.code, "INVALID_CHANNELS")
 
+        s_ch_bad = copy.deepcopy(snap)
+        s_ch_bad["held_out_ground_truth_channels"][0] = 123
+        with self.assertRaises(audit.SensorAuditError) as ctx_cb:
+            audit.verify_certificate_dict(s_ch_bad, raw_sha, cert)
+        self.assertEqual(ctx_cb.exception.code, "INVALID_CHANNELS")
+
+        s_ch_mod = copy.deepcopy(snap)
+        s_ch_mod["held_out_ground_truth_channels"][0]["module"] = 123
+        with self.assertRaises(audit.SensorAuditError) as ctx_cm:
+            audit.verify_certificate_dict(s_ch_mod, raw_sha, cert)
+        self.assertEqual(ctx_cm.exception.code, "INVALID_CHANNELS")
+
         s_rw = copy.deepcopy(snap)
         s_rw["X_anonymous"][0].append(1)
         rw_xsha = hashlib.sha256(audit.canonical_json_bytes(s_rw["X_anonymous"])).hexdigest()
@@ -427,9 +467,6 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
             self.assertEqual(ctx_rg.exception.code, "INVALID_RIDGE")
 
         # Type-confusion tamper cases (kills every `type(x) is ... and ...` BoolOp sub-condition!)
-        class _FakeDict(dict):
-            pass
-
         s_xstr = copy.deepcopy(snap)
         s_xstr["X_anonymous"] = "0123456789"
         with self.assertRaises(audit.SensorAuditError) as ctx_xs:
@@ -466,15 +503,13 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
         self.assertEqual(ctx_bb.exception.code, "INVALID_SCHUR_IDX")
 
         c_bl = copy.deepcopy(cert)
-        c_bl["payload"]["stage_b_time_reversal_dissipation"]["by_lag"] = ["2"]
+        c_bl["payload"]["stage_b_time_reversal_dissipation"]["by_lag"] = ["1", "2", "3", "5"]
         with self.assertRaises(audit.SensorAuditError) as ctx_bl:
             audit.verify_certificate_dict(snap, raw_sha, _resign(c_bl))
         self.assertEqual(ctx_bl.exception.code, "MISSING_LAG")
 
         c_lb = copy.deepcopy(cert)
-        c_lb["payload"]["stage_b_time_reversal_dissipation"]["landauer_thermodynamic_bridge"] = _FakeDict(
-            c_lb["payload"]["stage_b_time_reversal_dissipation"]["landauer_thermodynamic_bridge"]
-        )
+        c_lb["payload"]["stage_b_time_reversal_dissipation"]["landauer_thermodynamic_bridge"] = []
         with self.assertRaises(audit.SensorAuditError) as ctx_lb:
             audit.verify_certificate_dict(snap, raw_sha, _resign(c_lb))
         self.assertEqual(ctx_lb.exception.code, "INVALID_LANDAUER")
@@ -483,20 +518,16 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
         s_notmp["held_out_ground_truth_channels"][0]["label"] = "Other"
         with self.assertRaises(audit.SensorAuditError) as ctx_nt:
             audit.verify_certificate_dict(s_notmp, raw_sha, cert)
-        self.assertEqual(ctx_nt.exception.code, "MISSING_RAPL_CHANNELS")
+        self.assertEqual(ctx_nt.exception.code, "UNEXPECTED_LANDAUER")
 
         c_cn = copy.deepcopy(cert)
-        c_cn["payload"]["adversarial_nulls_and_replication"]["circular_shift_null_exact"] = _FakeDict(
-            c_cn["payload"]["adversarial_nulls_and_replication"]["circular_shift_null_exact"]
-        )
+        c_cn["payload"]["adversarial_nulls_and_replication"]["circular_shift_null_exact"] = []
         with self.assertRaises(audit.SensorAuditError) as ctx_cn:
             audit.verify_certificate_dict(snap, raw_sha, _resign(c_cn))
         self.assertEqual(ctx_cn.exception.code, "INVALID_CIRC_NULL")
 
         c_ia = copy.deepcopy(cert)
-        c_ia["payload"]["adversarial_nulls_and_replication"]["iaaft_null_sampled"] = _FakeDict(
-            c_ia["payload"]["adversarial_nulls_and_replication"]["iaaft_null_sampled"]
-        )
+        c_ia["payload"]["adversarial_nulls_and_replication"]["iaaft_null_sampled"] = []
         with self.assertRaises(audit.SensorAuditError) as ctx_ia:
             audit.verify_certificate_dict(snap, raw_sha, _resign(c_ia))
         self.assertEqual(ctx_ia.exception.code, "INVALID_IAAFT")
@@ -551,10 +582,27 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
             canary = root / "canary.json"
             canary.write_bytes(b'{"ok":1}\n')
 
-            # Exact max_bytes equality must PASS (kills total <= max_bytes -> <)
+            # Exact max_bytes equality must PASS (kills st_size <= max_bytes & total <= max_bytes -> <)
             exact64 = root / "exact64.json"
             exact64.write_bytes(b"a" * 64)
             self.assertEqual(len(audit.read_regular_bytes_safe(exact64, "eq64", max_bytes=64)), 64)
+
+            # S53-VER-03: Hardlinked file rejected (st_nlink > 1) on both API & live CLI
+            hl_src = root / "hl_src.json"
+            hl_src.write_bytes(b'{"ok":1}\n')
+            hl_dst = root / "hl_dst.json"
+            os.link(str(hl_src), str(hl_dst))
+            with self.assertRaises(audit.SensorAuditError) as ctx_hl:
+                audit.read_regular_bytes_safe(hl_dst, "hardlink")
+            self.assertEqual(ctx_hl.exception.code, "HARDLINK_FORBIDDEN")
+            proc_hl = subprocess.run(
+                [sys.executable, "-I", "-B", str(HERE / "sensor_tomography_audit.py"), "--raw", str(canary), "--check", str(hl_dst)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_hl.returncode, 2)
+            self.assertEqual(json.loads(proc_hl.stderr)["code"], "HARDLINK_FORBIDDEN")
 
             # Symlink leaf rejected
             sym_leaf = root / "sym_leaf.json"
@@ -603,12 +651,23 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
             finally:
                 os.chmod(str(locked), 0o600)
 
-            # Streaming max_bytes cap (65 > 64)
+            # Fast st_size cap (65 > 64) AND streaming read cap under growing file (fstat st_size=0)
             big = root / "big.json"
             big.write_bytes(b"a" * 65)
             with self.assertRaises(audit.SensorAuditError) as ctx_bg:
                 audit.read_regular_bytes_safe(big, "big", max_bytes=64)
             self.assertEqual(ctx_bg.exception.code, "FILE_TOO_LARGE")
+
+            orig_fstat = os.fstat
+
+            def _shrunk_fstat(fd: int):
+                st_real = orig_fstat(fd)
+                return os.stat_result((st_real.st_mode, st_real.st_ino, st_real.st_dev, 1, st_real.st_uid, st_real.st_gid, 0, st_real.st_atime, st_real.st_mtime, st_real.st_ctime))
+
+            with mock.patch("os.fstat", side_effect=_shrunk_fstat):
+                with self.assertRaises(audit.SensorAuditError) as ctx_bgs:
+                    audit.read_regular_bytes_safe(big, "big_stream", max_bytes=64)
+                self.assertEqual(ctx_bgs.exception.code, "FILE_TOO_LARGE")
 
             # Missing leaf file -> FILE_NOT_FOUND
             with self.assertRaises(audit.SensorAuditError) as ctx_ms:
@@ -700,6 +759,117 @@ class TestTrackS53BeyondLanguageR5(unittest.TestCase):
                 self.assertTrue(res["valid"])
                 self.assertTrue(res["gauge_invariance_exact"])
                 self.assertGreaterEqual(res["dynamic_channel_count"], min_dyn)
+
+    def test_08_r2_json_tree_subclasses_bool_in_int_and_branch_controls(self) -> None:
+        import sensor_tomography_probe as probe
+
+        snap, raw_sha, cert = _make_valid_synthetic_pair(with_rapl=True, phase2_audio=False)
+
+        class _FakeDict(dict):
+            pass
+
+        class _FakeList(list):
+            pass
+
+        class _FakeInt(int):
+            pass
+
+        class _FakeStr(str):
+            pass
+
+        # Non-dict roots & invalid raw_sha
+        for args, code in (
+            (([], raw_sha, cert), "JSON_ROOT_NOT_OBJECT"),
+            ((snap, raw_sha, []), "JSON_ROOT_NOT_OBJECT"),
+            ((snap, raw_sha, None), "JSON_ROOT_NOT_OBJECT"),
+            ((snap, 123, cert), "INVALID_RAW_SHA"),
+        ):
+            with self.assertRaises(audit.SensorAuditError) as ctx_r:
+                audit.verify_certificate_dict(*args)  # type: ignore[arg-type]
+            self.assertEqual(ctx_r.exception.code, code)
+
+        # Subclasses, runtime floats/NaN, non-str dict key, huge int, NUL, surrogate, depth 64 vs 65
+        nan_val = json.loads("NaN")
+        flt_val = json.loads("1.5")
+        with self.assertRaises(audit.SensorAuditError) as ctx_nan:
+            audit.canonical_json_bytes({"x": nan_val})
+        self.assertEqual(ctx_nan.exception.code, "FORBIDDEN_JSON_TYPE")
+
+        for bad_obj, exp_code in (
+            (_FakeDict({"a": 1}), "FORBIDDEN_JSON_TYPE"),
+            ({"a": _FakeList([1])}, "FORBIDDEN_JSON_TYPE"),
+            ({"a": _FakeInt(1)}, "FORBIDDEN_JSON_TYPE"),
+            ({"a": _FakeStr("x")}, "FORBIDDEN_JSON_TYPE"),
+            ({"a": flt_val}, "FORBIDDEN_JSON_TYPE"),
+            ({1: "x"}, "INVALID_JSON_KEY"),
+            ({_FakeStr("k"): "x"}, "INVALID_JSON_KEY"),
+            ({"a": 1 << audit.MAX_INT_BITS}, "INT_BIT_LIMIT"),
+            ({"a": (10 ** 5000) - 1}, "INT_BIT_LIMIT"),
+            ({"a": "x\x00y"}, "NUL_BYTE_FORBIDDEN"),
+            ({"a": "x\ud800y"}, "INVALID_UTF8_SURROGATE"),
+        ):
+            with self.subTest(bad_tree=exp_code):
+                with self.assertRaises(audit.SensorAuditError) as ctx_t:
+                    audit._validate_json_tree_iter(bad_obj, "t")
+                self.assertEqual(ctx_t.exception.code, exp_code)
+
+        # Exact bit-cap and depth-64 boundary pass vs depth-65 fail in _validate_json_tree_iter
+        audit._validate_json_tree_iter({"a": (1 << audit.MAX_INT_BITS) - 1, "b": None, "c": True}, "ok_max")
+        d64: object = 1
+        for _ in range(63):
+            d64 = [d64]
+        audit._validate_json_tree_iter({"a": d64}, "tree_d64")
+        with self.assertRaises(audit.SensorAuditError) as ctx_td65:
+            audit._validate_json_tree_iter({"a": [d64]}, "tree_d65")
+        self.assertEqual(ctx_td65.exception.code, "JSON_DEPTH_LIMIT")
+
+        # Subclass roots & bool-in-int smuggling on verify_certificate_dict
+        with self.assertRaises(audit.SensorAuditError) as ctx_fd:
+            audit.verify_certificate_dict(snap, raw_sha, _FakeDict(cert))
+        self.assertEqual(ctx_fd.exception.code, "JSON_ROOT_NOT_OBJECT")
+
+        c_bi = copy.deepcopy(cert)
+        c_bi["payload"]["stage_b_schur_dark_modes"]["physical_partition_schur"]["schur_inertia"] = [
+            c_bi["payload"]["stage_b_schur_dark_modes"]["physical_partition_schur"]["schur_inertia"][0],
+            False,
+            False,
+        ]
+        with self.assertRaises(audit.SensorAuditError) as ctx_bi:
+            audit.verify_certificate_dict(snap, raw_sha, _resign(c_bi))
+        self.assertEqual(ctx_bi.exception.code, "PHYS_SCHUR_INERTIA")
+
+        c_blb = copy.deepcopy(cert)
+        c_blb["payload"]["stage_b_coupling_and_blind_clustering"]["blind_r2_labels"] = [
+            (False if v == 0 else (True if v == 1 else v))
+            for v in c_blb["payload"]["stage_b_coupling_and_blind_clustering"]["blind_r2_labels"]
+        ]
+        with self.assertRaises(audit.SensorAuditError) as ctx_blb:
+            audit.verify_certificate_dict(snap, raw_sha, _resign(c_blb))
+        self.assertEqual(ctx_blb.exception.code, "BLIND_R2_MISMATCH")
+
+        # Non-thermal capture (len(exp_pa) < 2) AND all-thermal capture (len(exp_pb) == 0) AND short 4Hz capture
+        s_noth, _, _ = _build_synthetic_snapshot(with_rapl=False, phase2_audio=False)
+        for ch in s_noth["held_out_ground_truth_channels"]:
+            ch["module"] = "mechanical_cooling"
+        s_noth["cadence_hz"] = 4  # t_len=24 < 40 -> keeps 2Hz LAGS=(1,2,3,5) (kills cadence==4 and t_len>=40 BoolOp!)
+        rb_nt = audit.canonical_json_bytes(s_noth)
+        rs_nt = hashlib.sha256(rb_nt).hexdigest()
+        c_nt = probe.analyze_snapshot(s_noth, rs_nt)
+        self.assertTrue(audit.verify_certificate_dict(s_noth, rs_nt, c_nt)["valid"])
+
+        c_nt_bad = copy.deepcopy(c_nt)
+        c_nt_bad["payload"]["stage_b_schur_dark_modes"]["physical_partition_schur"] = {}
+        with self.assertRaises(audit.SensorAuditError) as ctx_up:
+            audit.verify_certificate_dict(s_noth, rs_nt, _resign(c_nt_bad))
+        self.assertEqual(ctx_up.exception.code, "UNEXPECTED_PHYS_SCHUR")
+
+        s_allth, _, _ = _build_synthetic_snapshot(with_rapl=False, phase2_audio=False)
+        for ch in s_allth["held_out_ground_truth_channels"]:
+            ch["module"] = "cpu_die_thermal"
+        rb_at = audit.canonical_json_bytes(s_allth)
+        rs_at = hashlib.sha256(rb_at).hexdigest()
+        c_at = probe.analyze_snapshot(s_allth, rs_at)
+        self.assertTrue(audit.verify_certificate_dict(s_allth, rs_at, c_at)["valid"])
 
 
 if __name__ == "__main__":

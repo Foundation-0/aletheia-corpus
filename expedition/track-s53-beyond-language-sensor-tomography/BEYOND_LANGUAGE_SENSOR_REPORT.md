@@ -144,17 +144,24 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -I -B test_sensor_tomography_r5
 ```
 
 ### Verification Gate Summary
-- **3-Mode Isolated Parity (`-I -B`, `-I -O -B`, `-I -B -W error`):** Pending final stamp.
-- **Live Mutation & Whole-File AST `BoolOp` (`sensor_tomography_audit.py`):** Pending final stamp.
-- **Public Hygiene & Safety Scan (`audit-check --strict-ancestors --safety-scan`):** Pending final stamp.
+- **3-Mode Isolated Parity (`-I -B`, `-I -O -B`, `-I -B -W error`):** Bit-identical across all 3 isolated modes:
+  - `--self-test`: `45b643d7b564cec3d98d752ba5f673a8dfec7c15c30c97b697d70fa35d4a0159` ×3
+  - `--check pre_rapl_baseline_certificate.json`: `00841415bbdcf860c9f4dffa438e2bb8ff46fc14692ed991ff5815f13883ff7b` ×3
+  - `--check sensor_tomography_certificate.json`: `2daaae02d5ad48fdf5e8517c9f0adf8e698f1caec0967ebfd4dab83a61871779` ×3
+  - `--check phase2_controlled_certificate.json`: `20c9cefe662426c8d9caa5ea88b45131efe90ee099605ee072ee3b895ad87d4a` ×3
+  - `test_sensor_tomography_r5.py`: **`7/7 OK` ×3** (`0` bare `assert`s, `0` AST floats / `float()` calls in `sensor_tomography_audit.py` & `test_sensor_tomography_r5.py`).
+- **Live Mutation & Whole-File AST `BoolOp` (`sensor_tomography_audit.py`):**
+  - Official live `aletheia mutate --guards require_ok --max-mutants 0`: **`177/177` killed (`100.0%`, `survived=0`, `truncated=False`)**.
+  - Exhaustive whole-file AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`): **`42/42` killed (`100.0%`, `surv=[]`)**.
+- **Public Hygiene & Safety Scan:** Isolated `0o700` public-manifest `aletheia audit-check --strict-ancestors --safety-scan --scripts sensor_tomography_audit.py test_sensor_tomography_r5.py` **`PASS`** (`11` public files, `2/2` R4 parity, `0` findings, `0` leaks, `0` bare `assert`s, `0` CRLF, `PYC=0`; private `local_raw_av/` verified `0o700` dir / `0o600` `.wav`, excluded from public manifest).
 
 ### Frozen Public File Manifest (Private `local_raw_av/` Excluded & Never Committed)
 | File | Lines | Bytes | Mode | SHA-256 |
 | :--- | ---: | ---: | :---: | :--- |
-| `sensor_tomography_probe.py` | — | — | `0o644` | *(stamped below after final verification)* |
-| `phase2_controlled_capture.py` | — | — | `0o644` | *(stamped below after final verification)* |
-| `sensor_tomography_audit.py` | — | — | `0o644` | *(stamped below after final verification)* |
-| `test_sensor_tomography_r5.py` | — | — | `0o644` | *(stamped below after final verification)* |
+| `sensor_tomography_probe.py` | `1,571` | `65,224` | `0o644` | `a30f6bea7a3b27c1bf98aa1d1a4bdb21f734e869b1eb8fc506aff9300b590002` |
+| `phase2_controlled_capture.py` | `534` | `21,068` | `0o644` | `b379124b7771611aedfad9f6a87258c3fcae44ab1102c0864a760e2645b0c319` |
+| `sensor_tomography_audit.py` | `997` | `44,217` | `0o644` | `f31b2db68e508e53c1e0e0112ecce6bf73366770991bdd029e59e2a40658ff34` |
+| `test_sensor_tomography_r5.py` | `706` | `42,078` | `0o644` | `30b005d19e4b44314dda9134fef896d577cbf6016f23e442b8c10a594e52b349` |
 | `pre_rapl_baseline_snapshot.json` | `1` | `56,524` | `0o600` | `510a9a76a876e7b359203514cc09190147ef21a30a774b5176cdc8a1e0cd9b71` |
 | `pre_rapl_baseline_certificate.json` | `1` | `18,065` | `0o600` | `ac191f235fec87357ee7a73987483ab5d1019721245cae1c1c6b2a7a1d44a8d4` |
 | `raw_sensor_snapshot.json` | `1` | `65,599` | `0o600` | `35704929e5579ea89f6a0289ac3fa044e4dcd07a7c82e022284359704ae62bf5` |
