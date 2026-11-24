@@ -1,0 +1,212 @@
+diff --git a/studies/track-s22b-odd-perfect-cyclotomic-spoofs/ODD_PERFECT_CYCLOTOMIC_REPORT.md b/studies/track-s22b-odd-perfect-cyclotomic-spoofs/ODD_PERFECT_CYCLOTOMIC_REPORT.md
+index 7dd455c..18baa96 100644
+--- a/studies/track-s22b-odd-perfect-cyclotomic-spoofs/ODD_PERFECT_CYCLOTOMIC_REPORT.md
++++ b/studies/track-s22b-odd-perfect-cyclotomic-spoofs/ODD_PERFECT_CYCLOTOMIC_REPORT.md
+@@ -180,6 +180,6 @@ All verification gates ran sequentially under `OPENBLAS_NUM_THREADS=1 OMP_NUM_TH
+ | :--- | :---: | :---: | :--- |
+ | `odd_perfect_cyclotomic_oracle.py` | `888` | `34,043` | `c0fee1a24fc7220a9bbe58fa1700437ef1cbae230dec7b72c89bec7f9332a307` |
+ | `odd_perfect_cyclotomic_audit.py` | `410` | `17,056` | `cf796bd090b1d1c53897d6a9ece9db42fc7e76599602be82e46625b8d3640cb9` |
+-| `test_odd_perfect_cyclotomic_r5.py` | `479` | `34,159` | `5bb5e72aa750cc08af1bf21ba583176cda15f302fc59444d18e505b629daee85` |
++| `test_odd_perfect_cyclotomic_r5.py` | `484` | `34,507` | `8c83c3084206b25641e931b389ebcb9a246d5bd391e65669754ce1179ee98a1f` |
+ | `odd_perfect_cyclotomic_certificate.json` | `1` | `11,293` | `6a30f9b113108dec0db2e11f70530a38237602e7daeae79b29b8d2e116f4a089` |
+ | `ODD_PERFECT_CYCLOTOMIC_REPORT.md` | *(this report)* | *(see delivery manifest)* | *(omitted to prevent self-hash cycle)* |
+diff --git a/studies/track-s22b-odd-perfect-cyclotomic-spoofs/test_odd_perfect_cyclotomic_r5.py b/studies/track-s22b-odd-perfect-cyclotomic-spoofs/test_odd_perfect_cyclotomic_r5.py
+index d6da722..89ac33b 100644
+--- a/studies/track-s22b-odd-perfect-cyclotomic-spoofs/test_odd_perfect_cyclotomic_r5.py
++++ b/studies/track-s22b-odd-perfect-cyclotomic-spoofs/test_odd_perfect_cyclotomic_r5.py
+@@ -305,13 +305,18 @@ class TestTrackS22bOddPerfectCyclotomic(unittest.TestCase):
+         _check(type(audit.parse_strict_json_text(json.dumps({"x": ok_d}), "d64")) is dict, "depth 64 failed")
+         _expect_err(lambda: audit.parse_strict_json_text(json.dumps({"x": [ok_d]}), "d65"), "MAX_DEPTH_EXCEEDED", "depth 65")
+ 
+-        # /proc/kallsyms st_size==0 capped read guard (S21F-BUG-01) & /dev/null non-regular write guard
++        # /proc/kallsyms st_size==0 capped read guard, read-only /dev/null guard, & scratch FIFO write guard
+         proc_kallsyms = Path("/proc/kallsyms")
+         if proc_kallsyms.exists():
+             _expect_err(lambda: audit.read_regular_bytes_capped(proc_kallsyms, "kallsyms", max_bytes=16), "FILE_TOO_LARGE", "/proc/kallsyms cap")
+         dev_null = Path("/dev/null")
+         if dev_null.exists():
+-            _expect_err(lambda: audit.write_regular_bytes_safe(dev_null, b"{}\n", "devnull"), "NOT_A_REGULAR_FILE", "/dev/null write")
++            _expect_err(lambda: audit.read_regular_bytes_capped(dev_null, "devnull"), "NOT_A_REGULAR_FILE", "/dev/null read")
++        if hasattr(os, "mkfifo"):
++            with tempfile.TemporaryDirectory(prefix="s22b_fifo_") as ftd:
++                nonreg_fifo = Path(ftd) / "nonreg_fifo"
++                os.mkfifo(nonreg_fifo)
++                _expect_err(lambda: audit.write_regular_bytes_safe(nonreg_fifo, b"{}\n", "nonreg_fifo"), "NOT_A_REGULAR_FILE", "scratch FIFO write")
+ 
+         with tempfile.TemporaryDirectory(prefix="s22b_zb_") as td:
+             root = Path(td)
+diff --git a/studies/track-s22c-f2x-perfect-polynomials-frontier/F2X_PERFECT_POLY_REPORT.md b/studies/track-s22c-f2x-perfect-polynomials-frontier/F2X_PERFECT_POLY_REPORT.md
+index 809f804..e91d868 100644
+--- a/studies/track-s22c-f2x-perfect-polynomials-frontier/F2X_PERFECT_POLY_REPORT.md
++++ b/studies/track-s22c-f2x-perfect-polynomials-frontier/F2X_PERFECT_POLY_REPORT.md
+@@ -152,6 +152,6 @@ All checks executed strictly sequentially (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREA
+ | --- | ---: | ---: | :---: | --- |
+ | `f2x_perfect_poly_oracle.py` | 920 | 32,721 | `0644` | `1d4df80841fe8cd365ab084e6e633b78781788e975ef4932d04437fc2ffb6ff6` |
+ | `f2x_perfect_poly_audit.py` | 894 | 39,240 | `0644` | `8cd479e78511cd03aee606c318c8082c54ccb959ac0afc1e9941ce9e296de27e` |
+-| `test_f2x_perfect_poly_r5.py` | 945 | 56,425 | `0644` | `61f2b44f938e9b31aa007f60406220c4b0569e7fa2984bc3cb41b37cb880fdf7` |
++| `test_f2x_perfect_poly_r5.py` | 950 | 56,799 | `0644` | `eb719cf291b6266b0a5b7d93c50e402d4a44a39ddf50ae7327e7783c2ad62962` |
+ | `f2x_perfect_poly_certificate.json` | 1 | 5,622 | `0600` | `5969b8ca5ca45db4c502eec153040c21b932a75d9dcb344821bbf25e6d8ea7dc` |
+ | `F2X_PERFECT_POLY_REPORT.md` | — | — | `0644` | *(this report; verified via `aletheia v2.0.0 audit-check --strict-ancestors --safety-scan`)* |
+diff --git a/studies/track-s22c-f2x-perfect-polynomials-frontier/test_f2x_perfect_poly_r5.py b/studies/track-s22c-f2x-perfect-polynomials-frontier/test_f2x_perfect_poly_r5.py
+index 3d274ee..b9c2364 100644
+--- a/studies/track-s22c-f2x-perfect-polynomials-frontier/test_f2x_perfect_poly_r5.py
++++ b/studies/track-s22c-f2x-perfect-polynomials-frontier/test_f2x_perfect_poly_r5.py
+@@ -513,13 +513,18 @@ class TestTrackS22cF2xPerfectPolynomials(unittest.TestCase):
+         _check(type(audit.parse_strict_json_text(json.dumps({"x": ok_d}), "d64")) is dict, "depth 64")
+         _expect_err(lambda: audit.parse_strict_json_text(json.dumps({"x": [ok_d]}), "d65"), "MAX_DEPTH_EXCEEDED", "depth 65")
+ 
+-        # /proc/kallsyms st_size==0 capped read + /dev/null write guard
++        # /proc/kallsyms st_size==0 capped read + read-only /dev/null guard + scratch FIFO write guard
+         proc_kallsyms = Path("/proc/kallsyms")
+         if proc_kallsyms.exists():
+             _expect_err(lambda: audit.read_regular_bytes_capped(proc_kallsyms, "kallsyms", max_bytes=16), "FILE_TOO_LARGE", "kallsyms cap")
+         dev_null = Path("/dev/null")
+         if dev_null.exists():
+-            _expect_err(lambda: audit.write_regular_bytes_safe(dev_null, b"{}\n", "devnull"), "NOT_A_REGULAR_FILE", "devnull write")
++            _expect_err(lambda: audit.read_regular_bytes_capped(dev_null, "devnull"), "NOT_A_REGULAR_FILE", "devnull read")
++        if hasattr(os, "mkfifo"):
++            with tempfile.TemporaryDirectory(prefix="s22c_fifo_") as ftd:
++                nonreg_fifo = Path(ftd) / "nonreg_fifo"
++                os.mkfifo(nonreg_fifo)
++                _expect_err(lambda: audit.write_regular_bytes_safe(nonreg_fifo, b"{}\n", "nonreg_fifo"), "NOT_A_REGULAR_FILE", "scratch FIFO write")
+ 
+         with tempfile.TemporaryDirectory(prefix="s22c_zb_") as td:
+             root = Path(td)
+diff --git a/studies/track-s23a-ck-helicity-knotted-flux-fft/test_ck_helicity_fft_r5.py b/studies/track-s23a-ck-helicity-knotted-flux-fft/test_ck_helicity_fft_r5.py
+index c8801b7..7ca7994 100644
+--- a/studies/track-s23a-ck-helicity-knotted-flux-fft/test_ck_helicity_fft_r5.py
++++ b/studies/track-s23a-ck-helicity-knotted-flux-fft/test_ck_helicity_fft_r5.py
+@@ -379,7 +379,10 @@ class Test03ZoneBFileIOHardlinksTOCTOUAndCLI(unittest.TestCase):
+ 
+             if Path("/dev/null").exists():
+                 self._expect_err("NON_REGULAR_FILE", audit.read_regular_file_bytes, Path("/dev/null"))
+-                self._expect_err("NON_REGULAR_FILE", audit.write_regular_file_bytes, Path("/dev/null"), b"x")
++            if hasattr(os, "mkfifo"):
++                nonreg_fifo = td / "nonreg_fifo"
++                os.mkfifo(nonreg_fifo)
++                self._expect_err("NON_REGULAR_FILE", audit.write_regular_file_bytes, nonreg_fifo, b"x")
+ 
+             if Path("/proc/kallsyms").exists():
+                 try:
+diff --git a/studies/track-s24-chandrasekhar-exact-operator-quintet/CHANDRASEKHAR_EXACT_OPERATOR_QUINTET_REPORT.md b/studies/track-s24-chandrasekhar-exact-operator-quintet/CHANDRASEKHAR_EXACT_OPERATOR_QUINTET_REPORT.md
+index 2da272a..010b517 100644
+--- a/studies/track-s24-chandrasekhar-exact-operator-quintet/CHANDRASEKHAR_EXACT_OPERATOR_QUINTET_REPORT.md
++++ b/studies/track-s24-chandrasekhar-exact-operator-quintet/CHANDRASEKHAR_EXACT_OPERATOR_QUINTET_REPORT.md
+@@ -120,5 +120,5 @@ $$(1 + u)^3 + Q_1(1 + u) - 2(1 + u_c)^3 u \equiv (u - u_c)^2(u + 2u_c + 3) \ge 0
+ - **Frozen File Manifest (`wc -lc` & SHA-256):**
+   - `chandrasekhar_quintet_oracle.py` (`1,450` L, `61,594` B): `3b4caaae0adf3dff3ed28ca602df8b1aae6b82e82c05487281b6ecb3adfdbce8`
+   - `chandrasekhar_quintet_audit.py` (`484` L, `20,786` B): `040ca193e3da4a0c366366bc276f228f584321c569574ddca7f35220dd1e077b`
+-  - `test_chandrasekhar_quintet_r5.py` (`736` L, `38,135` B): `3eca311090c891e468dfd3118d300f9559fe52b5b4c40aa137d4cc94ecd7cdf1`
++  - `test_chandrasekhar_quintet_r5.py` (`739` L, `38,267` B): `6f36f90a89018d72eba6cb2146c36aadb9075199dc3839f51100f44544406cd2`
+   - `chandrasekhar_quintet_certificate.json` (`1` L, `4,608` B): `a7de250dabd9152efdb3f23a2085694678aaed5313981aec71785a7d27a5f1a9` (`payload_sha256: 71d54bef4c687befea12938cc192091bb79332101b4dbc3c4466d8f42d8aff35`, `certificate_sha256: 6926281500f719d62d618e2494fab27a5c85ac34f0745e2717393dc63db013fc`)
+diff --git a/studies/track-s24-chandrasekhar-exact-operator-quintet/test_chandrasekhar_quintet_r5.py b/studies/track-s24-chandrasekhar-exact-operator-quintet/test_chandrasekhar_quintet_r5.py
+index d92970b..1674bd4 100644
+--- a/studies/track-s24-chandrasekhar-exact-operator-quintet/test_chandrasekhar_quintet_r5.py
++++ b/studies/track-s24-chandrasekhar-exact-operator-quintet/test_chandrasekhar_quintet_r5.py
+@@ -630,9 +630,12 @@ class TestTrackS24ChandrasekharQuintet(unittest.TestCase):
+             self.assertEqual(fifo_w_ctx.exception.code, "NON_REGULAR_FILE")
+             with self.assertRaises(oracle.ChandrasekharError):
+                 audit.read_regular_file_bytes(Path("/dev/null"))
+-            with self.assertRaises(oracle.ChandrasekharError) as devnull_ctx:
+-                audit.write_regular_file_bytes(Path("/dev/null"), b"x\n")
+-            self.assertEqual(devnull_ctx.exception.code, "NON_REGULAR_FILE")
++            if hasattr(os, "mkfifo"):
++                nonreg_fifo = root / "nonreg_fifo"
++                os.mkfifo(nonreg_fifo)
++                with self.assertRaises(oracle.ChandrasekharError) as nonreg_ctx:
++                    audit.write_regular_file_bytes(nonreg_fifo, b"x\n")
++                self.assertEqual(nonreg_ctx.exception.code, "NON_REGULAR_FILE")
+             with self.assertRaises(oracle.ChandrasekharError):
+                 audit.read_regular_file_bytes(root)
+             with self.assertRaises(oracle.ChandrasekharError):
+diff --git a/studies/track-s25-catalan-dickson-aliquot-transfer/test_aliquot_transfer_r5.py b/studies/track-s25-catalan-dickson-aliquot-transfer/test_aliquot_transfer_r5.py
+index e9e1701..97f8c35 100644
+--- a/studies/track-s25-catalan-dickson-aliquot-transfer/test_aliquot_transfer_r5.py
++++ b/studies/track-s25-catalan-dickson-aliquot-transfer/test_aliquot_transfer_r5.py
+@@ -354,13 +354,18 @@ class TrackS25Tests(unittest.TestCase):
+         _check(type(audit.parse_strict_json_text(json.dumps({"x": ok_d}), "d64")) is dict, "depth 64 failed")
+         _expect_err(lambda: audit.parse_strict_json_text(json.dumps({"x": [ok_d]}), "d65"), "MAX_DEPTH_EXCEEDED", "depth 65")
+ 
+-        # /proc/kallsyms st_size==0 capped read + /dev/null write guard
++        # /proc/kallsyms st_size==0 capped read + read-only /dev/null guard + scratch FIFO write guard
+         proc_kallsyms = Path("/proc/kallsyms")
+         if proc_kallsyms.exists():
+             _expect_err(lambda: audit.read_regular_bytes_capped(proc_kallsyms, "kallsyms", max_bytes=16), "FILE_TOO_LARGE", "kallsyms cap")
+         dev_null = Path("/dev/null")
+         if dev_null.exists():
+-            _expect_err(lambda: audit.write_regular_bytes_safe(dev_null, b"{}\n", "devnull"), "NOT_A_REGULAR_FILE", "devnull write")
++            _expect_err(lambda: audit.read_regular_bytes_capped(dev_null, "devnull"), "NOT_A_REGULAR_FILE", "devnull read")
++        if hasattr(os, "mkfifo"):
++            with tempfile.TemporaryDirectory(prefix="s25_fifo_") as ftd:
++                nonreg_fifo = Path(ftd) / "nonreg_fifo"
++                os.mkfifo(nonreg_fifo)
++                _expect_err(lambda: audit.write_regular_bytes_safe(nonreg_fifo, b"{}\n", "nonreg_fifo"), "NOT_A_REGULAR_FILE", "scratch FIFO write")
+ 
+         with tempfile.TemporaryDirectory(prefix="s25_zb_") as td:
+             root = Path(td)
+diff --git a/studies/track-s33-leonardo-codices-exact-operators/LEONARDO_CODICES_REPORT.md b/studies/track-s33-leonardo-codices-exact-operators/LEONARDO_CODICES_REPORT.md
+index ca525d4..d85a4fb 100644
+--- a/studies/track-s33-leonardo-codices-exact-operators/LEONARDO_CODICES_REPORT.md
++++ b/studies/track-s33-leonardo-codices-exact-operators/LEONARDO_CODICES_REPORT.md
+@@ -18,7 +18,7 @@
+ | --- | --- | --- | --- |
+ | `leonardo_codices_oracle.py` | `1772` | `77941` | `ba42c87a2c7a1ed59c295be9872536b0ff269e0a8962cd3714d97073ef5e7f72` |
+ | `leonardo_codices_audit.py` | `545` | `25668` | `f982f23801e44672f671050cc28d8b389e74979325e26d9e49d4c7188af5b9e2` |
+-| `test_leonardo_codices_r5.py` | `957` | `57098` | `541cdf74eb9e27b9e7be30b4925c653b3660fc60065fc3c44385633b79444097` |
++| `test_leonardo_codices_r5.py` | `960` | `57218` | `5e56bd35b9c96b48e807793566085b3a79cc19e0f15bee3801120b76a0b7f208` |
+ | `leonardo_codices_certificate.json` | `1` | `15075` | `9eec31665b5e4b96e7b486fde40f21813f161924d64c04e7155cf459db587438` |
+ 
+ ---
+diff --git a/studies/track-s33-leonardo-codices-exact-operators/test_leonardo_codices_r5.py b/studies/track-s33-leonardo-codices-exact-operators/test_leonardo_codices_r5.py
+index f6693d4..7e3aed8 100644
+--- a/studies/track-s33-leonardo-codices-exact-operators/test_leonardo_codices_r5.py
++++ b/studies/track-s33-leonardo-codices-exact-operators/test_leonardo_codices_r5.py
+@@ -385,7 +385,10 @@ class Test03ZoneBFileIOHardlinksTOCTOUAndCLI(unittest.TestCase):
+ 
+             if Path("/dev/null").exists():
+                 self._expect_err("NON_REGULAR_FILE", audit.read_regular_file_bytes, Path("/dev/null"))
+-                self._expect_err("NON_REGULAR_FILE", audit.write_regular_file_bytes, Path("/dev/null"), b"x")
++            if hasattr(os, "mkfifo"):
++                nonreg_fifo = td / "nonreg_fifo"
++                os.mkfifo(nonreg_fifo)
++                self._expect_err("NON_REGULAR_FILE", audit.write_regular_file_bytes, nonreg_fifo, b"x")
+ 
+             if Path("/proc/kallsyms").exists():
+                 try:
+diff --git a/studies/track-s39-mozart-nth-order-differences/MOZART_NTH_DIFF_REPORT.md b/studies/track-s39-mozart-nth-order-differences/MOZART_NTH_DIFF_REPORT.md
+index 3a001ba..c90de77 100644
+--- a/studies/track-s39-mozart-nth-order-differences/MOZART_NTH_DIFF_REPORT.md
++++ b/studies/track-s39-mozart-nth-order-differences/MOZART_NTH_DIFF_REPORT.md
+@@ -103,6 +103,6 @@
+ |---|---:|---:|---:|---|
+ | `mozart_nth_diff_oracle.py` | `900` | `36935` | `0o644` | `83666efdcf0cd73a4674e694a1075bc3e58570aeb0c6a24029eef9e5da854736` |
+ | `mozart_nth_diff_audit.py` | `1196` | `49795` | `0o644` | `65b48796254ddcda99eb0cd77c589b1adb35385c7a2de07d9fe85b70a17d8324` |
+-| `test_mozart_nth_diff_r5.py` | `1196` | `66208` | `0o644` | `4bb28a957b8037645f36d5519104e2f089bd55b9233f0fd2d32dcfbf74fd69ba` |
++| `test_mozart_nth_diff_r5.py` | `1201` | `66581` | `0o644` | `60aa90d4f6a01502bcdeea2caef4c6284e74db972b32f1a3c0eb3ced1a1620f2` |
+ | `mozart_nth_diff_certificate.json` | `1` | `12326` | `0o600` | `1264f54f750deb6761574498cc9f268de3821a936ab459579d8949337c99b268` |
+ | `MOZART_NTH_DIFF_REPORT.md` | (this report) | — | `0o644` | See directory manifest on freeze |
+diff --git a/studies/track-s39-mozart-nth-order-differences/test_mozart_nth_diff_r5.py b/studies/track-s39-mozart-nth-order-differences/test_mozart_nth_diff_r5.py
+index a7ca92b..15bff35 100644
+--- a/studies/track-s39-mozart-nth-order-differences/test_mozart_nth_diff_r5.py
++++ b/studies/track-s39-mozart-nth-order-differences/test_mozart_nth_diff_r5.py
+@@ -772,13 +772,18 @@ class TrackS39Tests(unittest.TestCase):
+         _check(type(audit.parse_strict_json_text(json.dumps({"x": ok_d}), "d64")) is dict, "depth 64")
+         _expect_err(lambda: audit.parse_strict_json_text(json.dumps({"x": [ok_d]}), "d65"), "MAX_DEPTH_EXCEEDED", "depth 65")
+ 
+-        # /proc/kallsyms st_size==0 capped read + /dev/null write guard + max_bytes 64 MiB cap
++        # /proc/kallsyms st_size==0 capped read + read-only /dev/null guard + scratch FIFO write guard + max_bytes 64 MiB cap
+         proc_kallsyms = Path("/proc/kallsyms")
+         if proc_kallsyms.exists():
+             _expect_err(lambda: audit.read_regular_bytes_capped(proc_kallsyms, "kallsyms", max_bytes=16), "FILE_TOO_LARGE", "kallsyms cap")
+         dev_null = Path("/dev/null")
+         if dev_null.exists():
+-            _expect_err(lambda: audit.write_regular_bytes_safe(dev_null, b"{}\n", "devnull"), "NOT_A_REGULAR_FILE", "devnull write")
++            _expect_err(lambda: audit.read_regular_bytes_capped(dev_null, "devnull"), "NOT_A_REGULAR_FILE", "devnull read")
++        if hasattr(os, "mkfifo"):
++            with tempfile.TemporaryDirectory(prefix="s39_fifo_") as ftd:
++                nonreg_fifo = Path(ftd) / "nonreg_fifo"
++                os.mkfifo(nonreg_fifo)
++                _expect_err(lambda: audit.write_regular_bytes_safe(nonreg_fifo, b"{}\n", "nonreg_fifo"), "NOT_A_REGULAR_FILE", "scratch FIFO write")
+ 
+         with tempfile.TemporaryDirectory(prefix="s39_zb_") as td:
+             root = Path(td)

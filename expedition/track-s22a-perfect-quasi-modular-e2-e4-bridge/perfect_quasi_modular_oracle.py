@@ -579,7 +579,7 @@ def write_regular_utf8_file(path: Path, text: str) -> None:
 # ============================================================================
 
 def is_prime_exact(n: int) -> bool:
-    n = require_exact_int(n, "n", lo=0)
+    n = require_exact_int(n, "n", lo=0, hi=10**14)
     if n < 2:
         return False
     if n in (2, 3):
@@ -1287,6 +1287,7 @@ def _is_exact_dict_keys(obj: Any, expected_keys: frozenset[str]) -> bool:
 def secondary_audit_payload(payload: Any) -> None:
     """Full-cardinality bool-proof algebraic cross-check on payload (enforced for both full_replay=True/False)."""
     require_ok(_is_exact_dict_keys(payload, _PAYLOAD_KEYS), "SECONDARY_AUDIT_FAILED", "payload keys mismatch")
+    _validate_json_tree_iterative(payload)
     t1 = payload["theorem1_quasi_modular_e2_e4_leech"]
     t2 = payload["theorem2_mersenne_lucas_lehmer_euclid_euler"]
     t3 = payload["theorem3_aliquot_dynamics_drivers_lehmer276"]
@@ -1367,7 +1368,7 @@ def secondary_audit_payload(payload: Any) -> None:
 
     # Theorem 2 full cardinality & composite Mersenne factor product verification
     comp_list = t2["composite_mersenne_counterexamples"]
-    comp_ok = all((type(comp_list) is list, len(comp_list) == len(COMPOSITE_MERSENNE_WITNESSES)))
+    comp_ok = type(comp_list) is list and len(comp_list) == len(COMPOSITE_MERSENNE_WITNESSES)
     if comp_ok:
         for rec, (exp_p, exp_facs) in zip(comp_list, COMPOSITE_MERSENNE_WITNESSES):
             if not _is_exact_dict_keys(rec, _COMP_REC_KEYS):
@@ -1375,13 +1376,7 @@ def secondary_audit_payload(payload: Any) -> None:
                 break
             mp_val = (1 << exp_p) - 1
             f_strs = rec["prime_factors_str"]
-            ll_s = rec["ll_nonzero_residue_str"]
-            ll_valid = all((
-                type(ll_s) is str,
-                1 <= len(ll_s) <= MAX_INT_DIGITS,
-                all(ch in _ASCII_DIGITS for ch in ll_s) if type(ll_s) is str else False,
-                ll_s[:1] not in ("", "0") if type(ll_s) is str else False,
-            ))
+            exp_ll = lucas_lehmer_certificate(exp_p)["final_residue_str"]
             if not all((
                 _is_exact_int_eq(rec["p"], exp_p),
                 rec["mersenne_str"] == str(mp_val),
@@ -1389,7 +1384,7 @@ def secondary_audit_payload(payload: Any) -> None:
                 rec["product_exact"] is True,
                 rec["euler_factor_congruences_ok"] is True,
                 rec["certified_composite"] is True,
-                ll_valid,
+                rec["ll_nonzero_residue_str"] == exp_ll,
             )):
                 comp_ok = False
                 break

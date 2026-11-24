@@ -3,7 +3,7 @@
 **Track ID:** `TRACK-S27-BOREL-ECALLE-QUANTUM-MODULARITY`  
 **Schema Version:** `1.0.0`  
 **Oracle Class:** `exact` (pure Python 3 standard library over exact $\mathbb{Z}/\mathbb{Q}$, zero IEEE-754 floats, zero bare `assert`s, zero external dependencies, zero mathematical RNG)  
-**Novelty Class (Law 4):** `N1` — unified clean-room exact-arithmetic certification engine and R2-grade Zone-B hardened verifier bridging formal Borel–Écalle resurgence, nonlinear Riccati trans-series, Bernoulli/Stirling/Eisenstein asymptotics (`Track S22a`), and Zagier–Kontsevich/Habiro trefoil quantum modularity (`Track S23b`). All classical mathematical theorems (Borel, Écalle, Bernoulli, Stirling, Euler–Maclaurin, Ramanujan, Zagier, Kontsevich, Habiro, Kashaev, Garoufalidis) are strictly quarantined as `N0`.
+**Novelty Class (Law 4):** `N1` — unified clean-room exact-arithmetic certification engine and Zone-B hardened verifier bridging formal Borel–Écalle resurgence, nonlinear Riccati trans-series, Bernoulli/Stirling/Eisenstein asymptotics, and Zagier–Kontsevich/Habiro trefoil quantum modularity. All classical mathematical theorems (Borel, Écalle, Bernoulli, Stirling, Euler–Maclaurin, Ramanujan, Zagier, Kontsevich, Habiro, Kashaev, Garoufalidis) are strictly quarantined as `N0`.
 
 ---
 
@@ -12,8 +12,8 @@
 | File | Role |
 | :--- | :--- |
 | `resurgence_quantum_modularity_oracle.py` | Pure-$\mathbb{Z}/\mathbb{Q}$ mathematical oracle certifying Pillars 1–4 (`int`, `fractions.Fraction`, `math` only). |
-| `resurgence_quantum_modularity_audit.py` | R2-grade Zone-B hardened CLI (`--standalone --json`, `--write`, `--check`), atomic `dir_fd` reader/writer, strict RFC 8259 ASCII JSON parser, and deterministic certificate verifier. |
-| `test_resurgence_quantum_modularity_r5.py` | 4-test R1–R5 unittest suite covering exact math, helper negative controls, Zone-B hardening, `16T`/`80T` concurrency, `520`-iter `renameat2(RENAME_EXCHANGE)`, and `420`-iter hardlink races. |
+| `resurgence_quantum_modularity_audit.py` | Zone-B hardened CLI (`--standalone --json`, `--write`, `--check`), atomic `dir_fd` reader/writer, strict RFC 8259 ASCII JSON parser, and deterministic certificate verifier. |
+| `test_resurgence_quantum_modularity_r5.py` | 4-test comprehensive unittest suite covering exact math, helper negative controls, Zone-B hardening, `16T`/`80T` concurrency, `520`-iter `renameat2(RENAME_EXCHANGE)`, and `420`-iter hardlink races. |
 | `resurgence_quantum_modularity_certificate.json` | Canonical single-line LF-only (`0o600`) SHA-256 certificate artifact. |
 | `RESURGENCE_QUANTUM_MODULARITY_REPORT.md` | This technical specification and verification receipt report. |
 
@@ -55,7 +55,7 @@
 
 ---
 
-### Pillar 3 — Bernoulli / Stirling Factorial Divergence, Borel-Pole Lattice Bounds & `Track S22a` Eisenstein Bridge
+### Pillar 3 — Bernoulli / Stirling Factorial Divergence, Borel-Pole Lattice Bounds & Eisenstein Series Modular Bridge
 
 1. **Exact Bernoulli & Stirling Coefficients:** Computed via the exact recurrence through $B_{24}$:
    - Odd indices $B_3 = B_5 = \dots = B_{23} = 0$,
@@ -65,11 +65,11 @@
    $$\frac{2k(2k - 1)}{4\pi_{\mathrm{hi}}^2\,(1 + 2^{2 - 2k})} < \left|\frac{c_{k+1}}{c_k}\right| < \frac{2k(2k - 1)}{4\pi_{\mathrm{lo}}^2}.$$
    The exact ratio crosses $1$ at $k = 4 \to 5$ with $|c_5/c_4| = 140/99 > 1$ (certified by the exact pole-lattice lower bound $1.396673 > 1$) and grows monotonically to $|c_{12}/c_{11}| = 236{,}364{,}091 / 20{,}197{,}580$.
 3. **Exact Euler–Maclaurin / Faulhaber Sums:** $\sum_{j=1}^{10} j^p = \frac{1}{p + 1}\sum_{r=0}^p \binom{p + 1}{r} B_r^+ 10^{p + 1 - r}$ ($B_1^+ = +1/2$) is verified identically for all $p \in \{1, 2, 3, 4, 5\}$.
-4. **Direct `Track S22a` Eisenstein Bridge:** The exact Bernoulli prefactors $-4k / B_{2k}$ for $k = 1, 2, 3, 4$ reproduce $[-24, 240, -504, 480]$ and certify the weight-8 modular ring identity $E_4(q)^2 \equiv E_8(q) \pmod{q^{13}}$.
+4. **Direct Eisenstein Series Modular Bridge:** The exact Bernoulli prefactors $-4k / B_{2k}$ for $k = 1, 2, 3, 4$ reproduce $[-24, 240, -504, 480]$ and certify the weight-8 modular ring identity $E_4(q)^2 \equiv E_8(q) \pmod{q^{13}}$.
 
 ---
 
-### Pillar 4 — Zagier–Kontsevich Strange Function $F(q)$, Fishburn `OEIS A022493`, Zagier Strange Identity & `Track S23b` Trefoil Bridge
+### Pillar 4 — Zagier–Kontsevich Strange Function $F(q)$, Fishburn `OEIS A022493`, Zagier Strange Identity & Trefoil Colored Jones Bridge
 
 1. **Exact Cyclotomic Termination:** Kontsevich's strange function $F(q) = \sum_{n \ge 0} (q; q)_n = \sum_{n \ge 0} \prod_{k=1}^n (1 - q^k)$ diverges on every open set in $\mathbb{C}$ yet terminates to exact algebraic integers at every root of unity:
    - $F(1) = 1$, $F(-1) = 3$,
@@ -85,32 +85,45 @@
      $$n!\,24^n\,[t^n]\!\left(e^{-t/24} F(e^{-t})\right) = \frac{(-1)^{n+1}}{2} L(-2n - 1, \chi_{12}),$$
      where $L(-2n - 1, \chi_{12}) = -\frac{12^{2n+1}}{2n+2}\sum_{a \in \{1,5,7,11\}} \chi_{12}(a) B_{2n+2}(a/12)$ with $\chi_{12}(1,5,7,11) = (+1,-1,-1,+1)$, producing the exact integer sequence:
      `[1, 23, 1681, 257543, 67637281, 27138236663, 15442193173681, 11828536957233383, 11735529528739490881, 14639678925928297567703]`.
-3. **Habiro–Zagier Trefoil Colored Jones & `Track S23b` $SU(2)_k$ Bridge:** Evaluating $J_N(3_1; q) = q^{N - 1}\sum_{k=0}^{N - 1} q^{kN}\prod_{j=1}^k (1 - q^{N - j})$ in exact Laurent/polynomial arithmetic certifies:
-   - $J_2(3_1; q) = q + q^3 - q^4 = V_{3_1}(q)$ (exact match to `Track S23b`),
+3. **Habiro–Zagier Trefoil Colored Jones & $SU(2)_k$ Bridge:** Evaluating $J_N(3_1; q) = q^{N - 1}\sum_{k=0}^{N - 1} q^{kN}\prod_{j=1}^k (1 - q^{N - j})$ in exact Laurent/polynomial arithmetic certifies:
+   - $J_2(3_1; q) = q + q^3 - q^4 = V_{3_1}(q)$ (exact trefoil Jones polynomial),
    - $J_3(3_1; q) = q^2 + q^5 - q^7 + q^8 - q^9 - q^{10} + q^{11}$,
    - $J_4(3_1; q) = q^3 + q^7 - q^{10} + q^{11} - q^{13} - q^{14} + q^{15} - q^{17} + q^{19} + q^{20} - q^{21}$,
    - Exact Kashaev–Zagier collapse $J_N(3_1; \zeta_N) = \zeta_N^{N - 1} F(\zeta_N^{-1})$ for all three colors $N \in \{2, 3, 4\}$: $J_2(-1) = -3$, $J_3(\omega) = -5 - 6\omega = \omega^2(6 + \omega)$, $J_4(i) = 3 - 8i = i^3(8 + 3i)$,
-   - Exact `Track S23b` Table 2 $SU(2)_k$ evaluations of $V_{3_1}(q)$: $V_{3_1}(\omega) = 1$ ($k=1$), $V_{3_1}(i) = -1$ ($k=2$), and $V_{3_1}(\zeta_6) = 1 + 2\omega$ ($k=4$) with exact Eisenstein norm squared $|1 + 2\omega|^2 = 3$.
+   - Exact $SU(2)_k$ root-of-unity evaluations of $V_{3_1}(q)$: $V_{3_1}(\omega) = 1$ ($k=1$), $V_{3_1}(i) = -1$ ($k=2$), and $V_{3_1}(\zeta_6) = 1 + 2\omega$ ($k=4$) with exact Eisenstein norm squared $|1 + 2\omega|^2 = 3$.
 
 ---
 
-## 3. Pillar 5 — R2-Grade Zone-B Hardening, Honest Threat Model & Verification Receipts
+## 3. Pillar 5 — Zone-B Hardening, Honest Threat Model & Verification Receipts
 
 ### Hardening Architecture & Honest Scope Boundaries
 
 - **Filesystem & Concurrency Hardening:** Concrete `pathlib.Path` enforcement, NUL/lone UTF-16 surrogate rejection, deleted-CWD `OSError -> CWD_UNAVAILABLE` wrapping, atomic `dir_fd` `O_DIRECTORY | O_NOFOLLOW` traversal for both `PWD` and every path ancestor (`ELOOP` & `ENOTDIR`), leaf `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` + `fstat S_ISREG` + `65,536`-byte streaming reads (`1 <= max_bytes <= 64 MiB`). The atomic writer validates `type(payload) is bytes` before opening any descriptor, checks target `lstat` (`SYMLINK_FORBIDDEN`, `NOT_A_REGULAR_FILE`, `st_nlink <= 1`), generates collision-free temp names under `threading.Lock()` + monotonic sequence + `secrets.token_hex(8)` with `EEXIST` retry and mode `0o600`, executes `os.fsync(fd)`, checks pre-replace `os.fstat(fd).st_nlink == 1`, atomically swaps via `os.replace(..., src_dir_fd=dfd, dst_dir_fd=dfd)`, and calls `os.fsync(dfd)`.
 - **Honest Same-UID POSIX Boundary:** `0o600` temp permissions, `O_EXCL | O_NOFOLLOW`, pre-replace `fstat(fd).st_nlink == 1`, and `dir_fd` `os.replace` close unprivileged and cross-user tampering as well as accidental hardlink aliasing; however, a co-privileged same-UID local attacker racing the kernel window between `os.fstat(fd)` and `os.replace` remains a fundamental POSIX boundary unless prevented by OS user/directory/mount isolation.
-- **Strict JSON, Digest & Verification Scope:** Strict RFC 8259 ASCII-only integer parsing (`_parse_bounded_int` rejects Unicode digits, leading zeros, `-0`, and >1,001 digits), iterative `MAX_JSON_DEPTH = 64` + `MAX_INT_BITS = 3,322` validation inside `canonical_json_bytes`, strict 64-char lowercase ASCII hex validation before `hmac.compare_digest`, `-0.00` normalization in `format_decimal_trunc`, and bool-proof exact-`int` `secondary_audit_payload`. Note honestly that `--check` performs deterministic pure-$\mathbb{Q}$ replay against the bundled oracle plus schema-safe secondary algebraic checks — it is a self-contained deterministic verifier, not a zero-shared-code independent audit.
-- **Static Hygiene:** All `3/3` `.py` files contain `0` bare `assert`s, `0` AST `float` literals, `0` `float()` calls, and `0` `.isdigit()` calls (`test_resurgence_quantum_modularity_r5.py` exercises runtime `3 / 2` and JSON float strings `"1.5"`/`"NaN"` solely as fail-closed negative controls).
+- **Strict JSON, Bit-Length, Digest & Verification Scope:** Strict RFC 8259 ASCII-only integer parsing (`_parse_bounded_int` rejects Unicode digits, leading zeros, `-0`, and >1,001 digits), encoded UTF-8 byte-cap enforcement inside `parse_strict_json_text` (`1 <= max_bytes <= 64 MiB`, default `MAX_JSON_BYTES = 1 MiB` -> `JSON_TOO_LARGE`), `MAX_RATIONAL_BITS = 3,322` aligned with `MAX_INT_BITS = 3,322` inside `format_fraction` and `format_decimal_trunc` (`RATIONAL_BIT_LIMIT`, staying strictly below Python's 4,300-digit `int_max_str_digits` guard), iterative `MAX_JSON_DEPTH = 64` + `MAX_INT_BITS = 3,322` tree validation inside `canonical_json_bytes` and at entry of `secondary_audit_payload` (rejecting runtime floats and scalar/container subclasses on direct API calls), strict 64-char lowercase ASCII hex validation before `hmac.compare_digest`, `-0.00` normalization in `format_decimal_trunc`, and full-schema iterative bijective leaf/keyset validation across all `14` nested dictionaries and `158` leaves in `secondary_audit_payload`. Note honestly that `--check` performs deterministic pure-$\mathbb{Q}$ replay against the bundled oracle plus schema-safe secondary checks — it is a self-contained deterministic verifier, not a zero-shared-code independent audit.
+- **Static Hygiene:** All `3/3` `.py` files contain `0` bare `assert`s, `0` AST `float` literals, `0` `float()` calls, `0` `.isdigit()` calls, and `0` `os.path.islink()` calls (`test_resurgence_quantum_modularity_r5.py` exercises runtime `3 / 2` and JSON float strings `"1.5"`/`"NaN"` solely as fail-closed negative controls).
 
 ### Verification Receipts
 
 | Gate | Command / Surface | Verified Result |
 | :--- | :--- | :--- |
-| **5-Mode Parity** | `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B` (without `-I`) | Zero-arg & `--standalone --json` SHA-256 `34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a` (×5, matches disk cert); `--check` SHA-256 `cd74fcffbd40e05f34b3c96eafa59d34ad3d5a73697160e4ad1298eb3ceeed66` (×5); `test_r5` `4/4 OK` (×5). |
+| **Isolated Parity** | Standard 3-mode isolated parity (`-I -B`, `-I -O -B`, `-I -B -W error`), plus `-I -O -B -W error` and `PYTHONHASHSEED=42 -B` (without `-I`) | Zero-arg & `--standalone --json` SHA-256 `34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a` (×5, matches disk cert `0o600`); `--check` SHA-256 `cd74fcffbd40e05f34b3c96eafa59d34ad3d5a73697160e4ad1298eb3ceeed66` (×5); `test_resurgence_quantum_modularity_r5.py` `4/4 OK` (×5). |
 | **Certificate Digests** | `resurgence_quantum_modularity_certificate.json` (`0o600`, 1 line, LF-only) | `payload_sha256`: `96674ff623e8dff3065d97e7c95c3d04aaf6bd9c1fa0353ad21d9e4c6e9e5917`; `certificate_sha256`: `deef91399f2f87f7bab2197ed872a3347dc929305e216538706660a20c18ec0d`. |
-| **Live `aletheia v2.0.0 mutate`** | `--max-mutants 0 --work-root . --add-cwd` on `audit.py` & `oracle.py` | **`60/60` (`audit`) + `17/17` (`oracle`) = `77/77` (`100.0%`, `survived=0`, `truncated=False`) KILLED**. |
-| **Exhaustive AST `BoolOp`** | `SWAP + SUBCOND_DEL` (`timeout=30`) on `audit.py` & `oracle.py` | **`56/56` (`audit`, 16 nodes) + `15/15` (`oracle`, 5 nodes) = `71/71` (`100.0%`, `survived=[]`) KILLED**. |
-| **Live `Track S19c` Zone-B Fuzzer** | CLI + `verify_certificate_dict(full_replay=True)` + `(full_replay=False)` | **`23/23` CLI + `18/18` replay=True + `18/18` replay=False = `59/59` (`100.0%`, `bypasses=0`, `crashes=0`) PASS**. |
+| **Exhaustive Tamper & Type Sweep** | `158` leaves (`835` mutations × `2` surfaces), `14` nested-dict extra keys (×`2`), `158` direct floats, `186` direct scalar/container subclasses, `6` live CLI `--check` hostile probes | **`0` accepted, `0` raw crashes, `0` CLI tracebacks (`6/6` clean `rc=2`) PASS**. |
+| **Live `aletheia v2.0.0 mutate`** | `--guards require_ok --max-mutants 0 --work-root . --add-cwd` on `audit.py` & `oracle.py` | **`68/68` (`audit`) + `17/17` (`oracle`) = `85/85` (`100.0%`, `survived=0`, `truncated=False`) KILLED**. |
+| **Exhaustive AST `BoolOp`** | `OP_SWAP + SUBCOND_DEL` (`timeout=30`) on `audit.py` & `oracle.py` | **`33/33` (`audit`, 11 nodes) + `15/15` (`oracle`, 5 nodes) = `48/48` (`100.0%`, `survived=[]`) KILLED**. |
+| **4-Surface Zone-B Fuzzer** | CLI + `verify_certificate_dict(full_replay=True)` + `(full_replay=False)` + direct `secondary_audit_payload` | **`23/23` CLI + `18/18` `full_replay=True` + `18/18` `full_replay=False` + `18/18` direct `secondary_audit_payload` = `77/77` (`100.0%`, `bypasses=0`, `crashes=0`) PASS**. |
 | **Live Concurrency & Kernel Races** | `test_04_live_multithread_renameat2_and_hardlink_races` | `16T` distinct + `16T` same-target + `80T` barrier burst + live `os.fsync` temp-hardlink probe + `520`-iter `renameat2(RENAME_EXCHANGE)` + `420`-iter hardlink race — **PASS**. |
-| **Static Audit & Cleanliness** | `aletheia v2.0.0 audit-check . --strict-ancestors --safety-scan --scripts resurgence_quantum_modularity_audit.py test_resurgence_quantum_modularity_r5.py` | **`PASS`** (`5` files, `2/2` R4, `0` findings, `unseeded_rng_warning_count=0`, `0` `.pyc`, `0` path/private leaks). |
+| **Static Audit & Cleanliness** | `aletheia v2.0.0 audit-check . --strict-ancestors --safety-scan --scripts resurgence_quantum_modularity_audit.py test_resurgence_quantum_modularity_r5.py` | **`PASS`** (`5` files, `2/2` isolated parity scripts, `0` findings, `unseeded_rng_warning_count=0`, `0` `.pyc`, `0` path/private leaks). |
+
+---
+
+## 4. Frozen File Manifest (Non-Report Files)
+
+| File | Lines | Bytes | Mode | SHA-256 |
+| :--- | ---: | ---: | :--- | :--- |
+| `resurgence_quantum_modularity_oracle.py` | `839` | `37631` | `0o644` | `549343aa0363d4fec6d7b2642c5a35795f96f1cccb368f0cc003871743d57eb2` |
+| `resurgence_quantum_modularity_audit.py` | `692` | `28666` | `0o644` | `38707a061d2a8dfbfb6dedb6059465b0c4cef5d3e3f204dcf7d13c01b5370273` |
+| `test_resurgence_quantum_modularity_r5.py` | `712` | `45127` | `0o644` | `94f1c13da11d3599dd7835848f643eb593f9c711408c5a983ed8610cd97508f0` |
+| `resurgence_quantum_modularity_certificate.json` | `1` | `3532` | `0o600` | `34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a` |
+| `RESURGENCE_QUANTUM_MODULARITY_REPORT.md` | — | — | `0o644` | *(this report — verified externally)* |

@@ -17,8 +17,8 @@ Uniform R2-Grade Zone-B Gold Standard built in from R1:
     and os.fsync(dfd)
   - Strict RFC 8259 ASCII-only JSON int parser (rejects Unicode digits, leading zeros, -0)
     + canonical_json_bytes full tree & bit-cap validation
-  - Strict 64-char lowercase ASCII hex check BEFORE hmac.compare_digest + schema-safe
-    exact-int secondary_audit_payload (S19c 59/59 across CLI, full_replay=True, full_replay=False)
+  - Strict 64-char lowercase ASCII hex check BEFORE hmac.compare_digest + full-keyset
+    and full-leaf secondary_audit_payload with iterative JSON-tree validation
 """
 from __future__ import annotations
 
@@ -354,12 +354,24 @@ def _validate_json_tree(root: Any, label: str) -> None:
             raise oracle.ResurgenceError("INVALID_JSON_VALUE", f"{label}: unsupported type {t.__name__}")
 
 
-def parse_strict_json_text(text: str, label: str, *, require_object: bool = True) -> Any:
+def parse_strict_json_text(
+    text: str,
+    label: str,
+    *,
+    require_object: bool = True,
+    max_bytes: int = MAX_JSON_BYTES,
+) -> Any:
     oracle.require_ok(type(text) is str, "INVALID_JSON_TEXT", f"{label}: text must be exact str")
     oracle.require_exact_bool(require_object, "require_object")
+    oracle.require_exact_int(max_bytes, "max_bytes", lo=1, hi=MAX_READ_CAP_BYTES)
     oracle.require_ok(not text.startswith("\ufeff"), "BOM_FORBIDDEN", f"{label}: UTF-8 BOM forbidden")
     oracle.require_ok("\x00" not in text, "NUL_BYTE_FORBIDDEN", f"{label}: NUL byte forbidden")
     _require_utf8_no_surrogate(text, label)
+    oracle.require_ok(
+        len(text.encode("utf-8")) <= max_bytes,
+        "JSON_TOO_LARGE",
+        f"{label}: JSON text exceeds {max_bytes} bytes",
+    )
     try:
         parsed = json.loads(
             text,
@@ -402,66 +414,152 @@ def build_certificate() -> dict[str, Any]:
     }
 
 
-def _req_dict(parent: Any, key: str) -> dict[str, Any]:
-    oracle.require_ok(type(parent) is dict, "ALGEBRAIC_CROSSCHECK_FAILED", f"expected dict before {key!r}")
-    val = parent.get(key)
-    oracle.require_ok(type(val) is dict, "ALGEBRAIC_CROSSCHECK_FAILED", f"missing or non-dict section {key!r}")
-    return val
+_EXPECTED_S27_PAYLOAD: dict[str, Any] = {
+    "track_id": "TRACK-S27-BOREL-ECALLE-QUANTUM-MODULARITY",
+    "novelty_class": "N1",
+    "oracle_class": "exact",
+    "pillar1_borel_euler": {
+        "all_verified": True,
+        "borel_convolution_associative": True,
+        "borel_convolution_commutative": True,
+        "borel_convolution_homomorphism_exact": True,
+        "borel_derivative_rule_exact": True,
+        "borel_geometric_series_exact": True,
+        "borel_inverse_roundtrip_exact": True,
+        "borel_pole_closure_exact": True,
+        "borel_pole_location": "-1",
+        "borel_pole_residue": "1",
+        "euler_ode_residual_zero": True,
+        "euler_order_N": 20,
+        "superasymptotic_truncation_z_1_10": {
+            "minimal_at_n9_and_n10": True,
+            "n_star": 10,
+            "term_8_mag": "63/1562500",
+            "term_9_mag": "567/15625000",
+            "term_10_mag": "567/15625000",
+            "term_11_mag": "6237/156250000",
+            "z": "1/10",
+        },
+    },
+    "pillar2_alien_bridge_stokes": {
+        "alien_leibniz_rule_exact": True,
+        "all_verified": True,
+        "linear_euler_bridge_and_stokes_exact": True,
+        "riccati_c1_exact_polynomial_control": True,
+        "riccati_c_half": {
+            "a0_first_8": ["1", "-1/2", "1/2", "-7/8", "19/8", "-143/16", "689/16", "-32299/128"],
+            "all_3_sector_ode_residuals_zero": True,
+            "c": "1/2",
+            "exact_neg_psi1_1": "1/2",
+            "inv_pi_6dp": "0.318309",
+            "large_order_d1_n20_6dp": "0.538088",
+            "large_order_d1_n25_6dp": "0.527473",
+            "large_order_d1_n30_6dp": "0.521527",
+            "monotone_convergence_verified": True,
+            "order_N": 30,
+            "psi1_first_6": ["1", "-1/2", "3/8", "-7/16", "103/128", "-567/256"],
+            "psi2_first_5": ["-1/2", "0", "-3/4", "-11/8", "-237/32"],
+            "richardson_R1_n30_6dp": "0.495277",
+            "stokes_C_est_n30_6dp": "0.318310",
+            "stokes_C_matches_inv_pi_within_1e5": True,
+            "stokes_automorphism_3sector_exact": True,
+        },
+    },
+    "pillar3_bernoulli_stirling_eisenstein": {
+        "all_verified": True,
+        "bernoulli_even_B2_to_B24": {
+            "B_2": "1/6",
+            "B_4": "-1/30",
+            "B_6": "1/42",
+            "B_8": "-1/30",
+            "B_10": "5/66",
+            "B_12": "-691/2730",
+            "B_14": "7/6",
+            "B_16": "-3617/510",
+            "B_18": "43867/798",
+            "B_20": "-174611/330",
+            "B_22": "854513/138",
+            "B_24": "-236364091/2730",
+        },
+        "borel_pole_lattice_2pi_i_bounds_exact": True,
+        "divergence_lower_bound_k4_6dp": "1.396673",
+        "divergence_lower_bound_k4_gt_1": True,
+        "eisenstein_bridge_s22a": {
+            "E4_squared_equals_E8_mod_q13": True,
+            "prefactors_E2_E4_E6_E8": ["-24", "240", "-504", "480"],
+        },
+        "euler_maclaurin_power_sums_p1_to_5_exact": True,
+        "odd_bernoulli_vanish_B3_to_B23": True,
+        "stirling_c1_to_c6": ["1/12", "-1/360", "1/1260", "-1/1680", "1/1188", "-691/360360"],
+        "stirling_ratio_crosses_1_at_k4_to_5": True,
+        "stirling_ratio_k4_to_5": "140/99",
+        "stirling_ratio_k11_to_12": "236364091/20197580",
+        "stirling_sign_alternation_exact": True,
+    },
+    "pillar4_zagier_quantum_modularity": {
+        "all_verified": True,
+        "fishburn_A022493_0_to_10": [1, 1, 2, 5, 15, 53, 217, 1014, 5335, 31240, 201608],
+        "kontsevich_roots_of_unity": {
+            "F_1": [1, 0],
+            "F_i_in_Z_i": [8, -3],
+            "F_minus1": [3, 0],
+            "F_omega_in_Z_omega": [5, -1],
+            "F_zeta6_in_Z_omega": [4, -13],
+        },
+        "trefoil_habiro_s23b_bridge": {
+            "J2_coeffs": {"1": 1, "3": 1, "4": -1},
+            "J2_matches_S23b_V31": True,
+            "J3_coeffs": {"2": 1, "5": 1, "7": -1, "8": 1, "9": -1, "10": -1, "11": 1},
+            "J4_coeffs": {
+                "3": 1, "7": 1, "10": -1, "11": 1, "13": -1, "14": -1,
+                "15": 1, "17": -1, "19": 1, "20": 1, "21": -1,
+            },
+            "kashaev_collapse_N2_N3_N4": [True, True, True],
+            "s23b_SU2_levels_k1_k2_k4_match": True,
+            "s23b_k4_norm_sq": 3,
+        },
+        "zagier_radial_F_exp_minus_t_0_to_6": ["1", "1", "3/2", "19/6", "69/8", "3451/120", "27221/240"],
+        "zagier_strange_identity_C0_to_C9": [
+            1, 23, 1681, 257543, 67637281, 27138236663, 15442193173681,
+            11828536957233383, 11735529528739490881, 14639678925928297567703,
+        ],
+        "zagier_strange_identity_L_match_all_10": True,
+    },
+}
 
 
-def _is_exact_int_eq(val: Any, target: int) -> bool:
-    return type(val) is int and val == target
+def _exact_json_tree_equal(actual: Any, expected: Any) -> bool:
+    """Iterative strict-type, exact-keyset JSON tree equality (rejects bool-for-int, subclasses, and extra keys)."""
+    stack: list[tuple[Any, Any]] = [(actual, expected)]
+    while stack:
+        a, b = stack.pop()
+        ta = type(a)
+        if ta is not type(b):
+            return False
+        if ta is dict:
+            if set(a.keys()) != set(b.keys()):
+                return False
+            for k, bv in b.items():
+                stack.append((a[k], bv))
+        elif ta is list:
+            if len(a) != len(b):
+                return False
+            for av, bv in zip(a, b):
+                stack.append((av, bv))
+        elif a != b:
+            return False
+    return True
 
 
 def secondary_audit_payload(payload: Any) -> None:
-    """Schema-safe fail-closed secondary algebraic cross-check (exact-int checked, bool-proof)."""
-    p1 = _req_dict(payload, "pillar1_borel_euler")
-    p2 = _req_dict(payload, "pillar2_alien_bridge_stokes")
-    p3 = _req_dict(payload, "pillar3_bernoulli_stirling_eisenstein")
-    p4 = _req_dict(payload, "pillar4_zagier_quantum_modularity")
-    p1_tr = _req_dict(p1, "superasymptotic_truncation_z_1_10")
-    p2_ric = _req_dict(p2, "riccati_c_half")
-    p3_b = _req_dict(p3, "bernoulli_even_B2_to_B24")
-    p3_e = _req_dict(p3, "eisenstein_bridge_s22a")
-    p4_r = _req_dict(p4, "kontsevich_roots_of_unity")
-    p4_t = _req_dict(p4, "trefoil_habiro_s23b_bridge")
-
-    fish = p4.get("fishburn_A022493_0_to_10")
-    zag_c = p4.get("zagier_strange_identity_C0_to_C9")
-    f_i = p4_r.get("F_i_in_Z_i")
-    f_w = p4_r.get("F_omega_in_Z_omega")
-
-    fish_ok = type(fish) is list and len(fish) == 11 and _is_exact_int_eq(fish[0], 1) and _is_exact_int_eq(fish[8], 5335)
-    zag_ok = type(zag_c) is list and len(zag_c) == 10 and _is_exact_int_eq(zag_c[1], 23) and _is_exact_int_eq(zag_c[2], 1681)
-    fi_ok = type(f_i) is list and len(f_i) == 2 and _is_exact_int_eq(f_i[0], 8) and _is_exact_int_eq(f_i[1], -3)
-    fw_ok = type(f_w) is list and len(f_w) == 2 and _is_exact_int_eq(f_w[0], 5) and _is_exact_int_eq(f_w[1], -1)
-
-    ok_all = all(
-        (
-            payload.get("track_id") == oracle.TRACK_ID,
-            payload.get("novelty_class") == "N1",
-            payload.get("oracle_class") == "exact",
-            p1.get("all_verified") is True,
-            p2.get("all_verified") is True,
-            p3.get("all_verified") is True,
-            p4.get("all_verified") is True,
-            _is_exact_int_eq(p1.get("euler_order_N"), 20),
-            _is_exact_int_eq(p1_tr.get("n_star"), 10),
-            p1_tr.get("term_10_mag") == "567/15625000",
-            _is_exact_int_eq(p2_ric.get("order_N"), 30),
-            p2_ric.get("all_3_sector_ode_residuals_zero") is True,
-            p3_b.get("B_24") == "-236364091/2730",
-            p3_e.get("E4_squared_equals_E8_mod_q13") is True,
-            fish_ok,
-            zag_ok,
-            fi_ok,
-            fw_ok,
-            p4.get("zagier_strange_identity_L_match_all_10") is True,
-            p4_t.get("J2_matches_S23b_V31") is True,
-            _is_exact_int_eq(p4_t.get("s23b_k4_norm_sq"), 3),
-        )
+    """Schema-safe fail-closed full-keyset & full-leaf secondary cross-check (bool/float/subclass-proof)."""
+    oracle.require_ok(type(payload) is dict, "ALGEBRAIC_CROSSCHECK_FAILED", "payload must be exact dict")
+    _validate_json_tree(payload, "payload")
+    oracle.require_ok(
+        _exact_json_tree_equal(payload, _EXPECTED_S27_PAYLOAD),
+        "ALGEBRAIC_CROSSCHECK_FAILED",
+        "secondary algebraic cross-check failed",
     )
-    oracle.require_ok(ok_all, "ALGEBRAIC_CROSSCHECK_FAILED", "secondary algebraic cross-check failed")
 
 
 def verify_certificate_dict(

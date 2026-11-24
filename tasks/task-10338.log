@@ -1,0 +1,830 @@
+CLEANED s40-r3-dsgo AND COPIED s27-dsgo
+
+> build · deepseek-v4.1-flash
+I'll start by exploring the current directory to understand the target.
+$ ls -la
+total 132
+drwx------ 1 shahid shahid   404 Nov 23 13:53 .
+drwx------ 1 shahid shahid   112 Nov 23 23:10 ..
+-rw-r--r-- 1 shahid shahid 25395 Nov 23 13:42 resurgence_quantum_modularity_audit.py
+-rw------- 1 shahid shahid  3532 Nov 23 13:53 resurgence_quantum_modularity_certificate.json
+-rw-r--r-- 1 shahid shahid 37632 Nov 23 13:53 resurgence_quantum_modularity_oracle.py
+-rw-r--r-- 1 shahid shahid 16070 Nov 23 13:53 RESURGENCE_QUANTUM_MODULARITY_REPORT.md
+-rw-r--r-- 1 shahid shahid 42286 Nov 23 13:43 test_resurgence_quantum_modularity_r5.py
+$ find . -maxdepth 2 -type f | head -100
+./resurgence_quantum_modularity_oracle.py
+./resurgence_quantum_modularity_audit.py
+./test_resurgence_quantum_modularity_r5.py
+./RESURGENCE_QUANTUM_MODULARITY_REPORT.md
+./resurgence_quantum_modularity_certificate.json
+> build · deepseek-v4.1-flash
+→ Read resurgence_quantum_modularity_certificate.json 
+→ Read resurgence_quantum_modularity_oracle.py 
+> build · deepseek-v4.1-flash
+→ Read resurgence_quantum_modularity_oracle.py [offset=839]
+→ Read resurgence_quantum_modularity_audit.py 
+> build · deepseek-v4.1-flash
+→ Read RESURGENCE_QUANTUM_MODULARITY_REPORT.md 
+> build · deepseek-v4.1-flash
+→ Read test_resurgence_quantum_modularity_r5.py 
+> build · deepseek-v4.1-flash
+$ sha256sum * ; echo '---'; wc -lc *; echo '---'; stat -c '%a %s %n' *
+2b82cca7cc4ebc4a1e263da1d72b9dc3d330c0cf7fd53a3f667a25e450ca03ad  resurgence_quantum_modularity_audit.py
+34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a  resurgence_quantum_modularity_certificate.json
+027cb97660b22f9af766ff2de89cec3fbbf7e053a05448d0309609d174052857  resurgence_quantum_modularity_oracle.py
+9d9bceb0440367869b30efddcd6fb948a888d13cba41fc6083c6e47be02e3599  RESURGENCE_QUANTUM_MODULARITY_REPORT.md
+aa5283defabf202940afd71f092364d9cafcd33b0739d06c07d7e0c82e7b0397  test_resurgence_quantum_modularity_r5.py
+---
+   594  25395 resurgence_quantum_modularity_audit.py
+     1   3532 resurgence_quantum_modularity_certificate.json
+   839  37632 resurgence_quantum_modularity_oracle.py
+   116  16070 RESURGENCE_QUANTUM_MODULARITY_REPORT.md
+   668  42286 test_resurgence_quantum_modularity_r5.py
+  2218 124915 total
+---
+644 25395 resurgence_quantum_modularity_audit.py
+600 3532 resurgence_quantum_modularity_certificate.json
+644 37632 resurgence_quantum_modularity_oracle.py
+644 16070 RESURGENCE_QUANTUM_MODULARITY_REPORT.md
+644 42286 test_resurgence_quantum_modularity_r5.py
+$ python3 - <<'EOF'
+import json,hashlib
+p='resurgence_quantum_modularity_certificate.json'
+b=open(p,'rb').read()
+print('file sha',hashlib.sha256(b).hexdigest())
+print('nlines',b.count(b'\n'),'cr',b.count(b'\r'),'endswithLF',b.endswith(b'\n'))
+d=json.load(open(p))
+print('payload_sha',d['payload_sha256'])
+print('cert_sha',d['certificate_sha256'])
+print('keys',list(d.keys()))
+EOF
+file sha 34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a
+nlines 1 cr 0 endswithLF True
+payload_sha 96674ff623e8dff3065d97e7c95c3d04aaf6bd9c1fa0353ad21d9e4c6e9e5917
+cert_sha deef91399f2f87f7bab2197ed872a3347dc929305e216538706660a20c18ec0d
+keys ['certificate_sha256', 'payload', 'payload_sha256', 'schema_version', 'track_id']
+> build · deepseek-v4.1-flash
+$ time python3 -I -B resurgence_quantum_modularity_audit.py --check resurgence_quantum_modularity_certificate.json | sha256sum; echo rc=${PIPESTATUS[0]}
+cd74fcffbd40e05f34b3c96eafa59d34ad3d5a73697160e4ad1298eb3ceeed66  -
+
+real	0m0.547s
+user	0m0.104s
+sys	0m0.009s
+rc=0
+$ python3 -I -B resurgence_quantum_modularity_audit.py | sha256sum; python3 -I -B resurgence_quantum_modularity_audit.py --standalone --json | sha256sum
+34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a  -
+34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a  -
+> build · deepseek-v4.1-flash
+$ grep -oE 'Track S[0-9]+[a-z]?|TRACK-S[0-9]+[A-Z-]*|S[0-9]+[a-z]?|Portal [0-9]+|AUDIT-[0-9A-Z-]+' RESURGENCE_QUANTUM_MODULARITY_REPORT.md | sort | uniq -c
+1 Portal 23
+      1 Track S19c
+      3 Track S22a
+      5 Track S23b
+      1 Track S27
+      1 TRACK-S27-BOREL-ECALLE-QUANTUM-MODULARITY
+$ grep -nE 'float\(|\.isdigit\(|[^a-zA-Z_]assert ' *.py | head -50; echo '--- ast check'; python3 - <<'EOF'
+import ast,glob
+for f in sorted(glob.glob('*.py')):
+    t=ast.parse(open(f).read())
+    fl=[n.lineno for n in ast.walk(t) if isinstance(n,ast.Constant) and type(n.value) is float]
+    asr=[n.lineno for n in ast.walk(t) if isinstance(n,ast.Assert)]
+    fcall=[n.lineno for n in ast.walk(t) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='float']
+    isd=[n.lineno for n in ast.walk(t) if isinstance(n,ast.Attribute) and n.attr=='isdigit']
+    print(f,'floats',fl,'asserts',asr,'floatcalls',fcall,'isdigit',isd)
+EOF
+resurgence_quantum_modularity_audit.py:324:def _reject_float(token: str) -> Any:
+resurgence_quantum_modularity_oracle.py:6:ZERO IEEE-754 floats, ZERO bare assert statements, ZERO RNG calls, ZERO
+--- ast check
+resurgence_quantum_modularity_audit.py floats [] asserts [] floatcalls [] isdigit []
+resurgence_quantum_modularity_oracle.py floats [] asserts [] floatcalls [] isdigit []
+test_resurgence_quantum_modularity_r5.py floats [] asserts [] floatcalls [] isdigit []
+> build · deepseek-v4.1-flash
+$ python3 -c "import json;d=json.load(open('resurgence_quantum_modularity_certificate.json'))['payload'];print(json.dumps(d,indent=1,sort_keys=True))"
+{
+ "novelty_class": "N1",
+ "oracle_class": "exact",
+ "pillar1_borel_euler": {
+  "all_verified": true,
+  "borel_convolution_associative": true,
+  "borel_convolution_commutative": true,
+  "borel_convolution_homomorphism_exact": true,
+  "borel_derivative_rule_exact": true,
+  "borel_geometric_series_exact": true,
+  "borel_inverse_roundtrip_exact": true,
+  "borel_pole_closure_exact": true,
+  "borel_pole_location": "-1",
+  "borel_pole_residue": "1",
+  "euler_ode_residual_zero": true,
+  "euler_order_N": 20,
+  "superasymptotic_truncation_z_1_10": {
+   "minimal_at_n9_and_n10": true,
+   "n_star": 10,
+   "term_10_mag": "567/15625000",
+   "term_11_mag": "6237/156250000",
+   "term_8_mag": "63/1562500",
+   "term_9_mag": "567/15625000",
+   "z": "1/10"
+  }
+ },
+ "pillar2_alien_bridge_stokes": {
+  "alien_leibniz_rule_exact": true,
+  "all_verified": true,
+  "linear_euler_bridge_and_stokes_exact": true,
+  "riccati_c1_exact_polynomial_control": true,
+  "riccati_c_half": {
+   "a0_first_8": [
+    "1",
+    "-1/2",
+    "1/2",
+    "-7/8",
+    "19/8",
+    "-143/16",
+    "689/16",
+    "-32299/128"
+   ],
+   "all_3_sector_ode_residuals_zero": true,
+   "c": "1/2",
+   "exact_neg_psi1_1": "1/2",
+   "inv_pi_6dp": "0.318309",
+   "large_order_d1_n20_6dp": "0.538088",
+   "large_order_d1_n25_6dp": "0.527473",
+   "large_order_d1_n30_6dp": "0.521527",
+   "monotone_convergence_verified": true,
+   "order_N": 30,
+   "psi1_first_6": [
+    "1",
+    "-1/2",
+    "3/8",
+    "-7/16",
+    "103/128",
+    "-567/256"
+   ],
+   "psi2_first_5": [
+    "-1/2",
+    "0",
+    "-3/4",
+    "-11/8",
+    "-237/32"
+   ],
+   "richardson_R1_n30_6dp": "0.495277",
+   "stokes_C_est_n30_6dp": "0.318310",
+   "stokes_C_matches_inv_pi_within_1e5": true,
+   "stokes_automorphism_3sector_exact": true
+  }
+ },
+ "pillar3_bernoulli_stirling_eisenstein": {
+  "all_verified": true,
+  "bernoulli_even_B2_to_B24": {
+   "B_10": "5/66",
+   "B_12": "-691/2730",
+   "B_14": "7/6",
+   "B_16": "-3617/510",
+   "B_18": "43867/798",
+   "B_2": "1/6",
+   "B_20": "-174611/330",
+   "B_22": "854513/138",
+   "B_24": "-236364091/2730",
+   "B_4": "-1/30",
+   "B_6": "1/42",
+   "B_8": "-1/30"
+  },
+  "borel_pole_lattice_2pi_i_bounds_exact": true,
+  "divergence_lower_bound_k4_6dp": "1.396673",
+  "divergence_lower_bound_k4_gt_1": true,
+  "eisenstein_bridge_s22a": {
+   "E4_squared_equals_E8_mod_q13": true,
+   "prefactors_E2_E4_E6_E8": [
+    "-24",
+    "240",
+    "-504",
+    "480"
+   ]
+  },
+  "euler_maclaurin_power_sums_p1_to_5_exact": true,
+  "odd_bernoulli_vanish_B3_to_B23": true,
+  "stirling_c1_to_c6": [
+   "1/12",
+   "-1/360",
+   "1/1260",
+   "-1/1680",
+   "1/1188",
+   "-691/360360"
+  ],
+  "stirling_ratio_crosses_1_at_k4_to_5": true,
+  "stirling_ratio_k11_to_12": "236364091/20197580",
+  "stirling_ratio_k4_to_5": "140/99",
+  "stirling_sign_alternation_exact": true
+ },
+ "pillar4_zagier_quantum_modularity": {
+  "all_verified": true,
+  "fishburn_A022493_0_to_10": [
+   1,
+   1,
+   2,
+   5,
+   15,
+   53,
+   217,
+   1014,
+   5335,
+   31240,
+   201608
+  ],
+  "kontsevich_roots_of_unity": {
+   "F_1": [
+    1,
+    0
+   ],
+   "F_i_in_Z_i": [
+    8,
+    -3
+   ],
+   "F_minus1": [
+    3,
+    0
+   ],
+   "F_omega_in_Z_omega": [
+    5,
+    -1
+   ],
+   "F_zeta6_in_Z_omega": [
+    4,
+    -13
+   ]
+  },
+  "trefoil_habiro_s23b_bridge": {
+   "J2_coeffs": {
+    "1": 1,
+    "3": 1,
+    "4": -1
+   },
+   "J2_matches_S23b_V31": true,
+   "J3_coeffs": {
+    "10": -1,
+    "11": 1,
+    "2": 1,
+    "5": 1,
+    "7": -1,
+    "8": 1,
+    "9": -1
+   },
+   "J4_coeffs": {
+    "10": -1,
+    "11": 1,
+    "13": -1,
+    "14": -1,
+    "15": 1,
+    "17": -1,
+    "19": 1,
+    "20": 1,
+    "21": -1,
+    "3": 1,
+    "7": 1
+   },
+   "kashaev_collapse_N2_N3_N4": [
+    true,
+    true,
+    true
+   ],
+   "s23b_SU2_levels_k1_k2_k4_match": true,
+   "s23b_k4_norm_sq": 3
+  },
+  "zagier_radial_F_exp_minus_t_0_to_6": [
+   "1",
+   "1",
+   "3/2",
+   "19/6",
+   "69/8",
+   "3451/120",
+   "27221/240"
+  ],
+  "zagier_strange_identity_C0_to_C9": [
+   1,
+   23,
+   1681,
+   257543,
+   67637281,
+   27138236663,
+   15442193173681,
+   11828536957233383,
+   11735529528739490881,
+   14639678925928297567703
+  ],
+  "zagier_strange_identity_L_match_all_10": true
+ },
+ "track_id": "TRACK-S27-BOREL-ECALLE-QUANTUM-MODULARITY"
+}
+> build · deepseek-v4.1-flash
+$ python3 -c "import ctypes;l=ctypes.CDLL(None);print(hasattr(l,'renameat2'))"; timeout 180 python3 -B test_resurgence_quantum_modularity_r5.py 2>&1 | tail -8; echo rc=${PIPESTATUS[0]}
+True
+....
+----------------------------------------------------------------------
+Ran 4 tests in 2.002s
+
+OK
+rc=0
+> build · deepseek-v4.1-flash
+$ ls -ld /tmp/opencode; python3 -c "import sys;print(sys.version)"; ls -a /home/shahid/.cache/aletheia-snaps/s27-dsgo
+drwxr-xr-x 48 shahid shahid 4080 Nov 23 23:02 /tmp/opencode
+3.14.8 (main, Oct  2 2026, 10:23:31) [GCC 16.2.1 20260810]
+.
+..
+resurgence_quantum_modularity_audit.py
+resurgence_quantum_modularity_certificate.json
+resurgence_quantum_modularity_oracle.py
+RESURGENCE_QUANTUM_MODULARITY_REPORT.md
+test_resurgence_quantum_modularity_r5.py
+> build · deepseek-v4.1-flash
+← Write /tmp/opencode/audit127_s27_verify.py
+Created file successfully: /tmp/opencode/audit127_s27_verify.py
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/audit127_s27_verify.py
+Index: /tmp/opencode/audit127_s27_verify.py
+===================================================================
+--- /tmp/opencode/audit127_s27_verify.py
++++ /tmp/opencode/audit127_s27_verify.py
+@@ -122,9 +122,10 @@
+     def d1(n):
+         rn = rs(n)
+         return (n-2)*(n-3)*(rs(n-1) - rn) / rn
+     d20, d25, d30 = d1(20), d1(25), d1(30); rich = 28*d1(30) - 27*d1(29)
+-    ck("P2", d20 > d25 > d30 and abs(rich - Fraction(1, 2)) < abs(d30 - Fraction(1, 2)) < Fraction(1, 200),
++    ck("P2", d20 > d25 > d30 and abs(rich - Fraction(1, 2)) < abs(d30 - Fraction(1, 2))
++       and abs(rich - Fraction(1, 2)) < Fraction(1, 200),
+        "Darboux convergence + Richardson <1/200")
+     s3 = 1 - ps1[1]/28 + ps1[2]/(28*27) - ps1[3]/(28*27*26)
+     ce = rs(30) / s3
+     ck("P2", abs(ce - 1/pi_hi) < Fraction(1, 100000) and abs(ce - 1/pi_lo) < Fraction(1, 100000),
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/audit127_s27_verify.py
+Index: /tmp/opencode/audit127_s27_verify.py
+===================================================================
+--- /tmp/opencode/audit127_s27_verify.py
++++ /tmp/opencode/audit127_s27_verify.py
+@@ -351,22 +351,22 @@
+     cnt = dict(cases=0, v_acc=0, s_acc=0, v_raw=0, s_raw=0, cli=0, cli_acc=0, cli_rc1=0, cli_tb=0, cli_to=0)
+     raw, acc = [], []
+     td = Path(tempfile.mkdtemp(dir="/tmp/opencode", prefix="a127_"))
+     tmpf = td/"c.json"
+-    def cli(tc):
++    def cli(tc, cc):
+         try:
+             tmpf.write_bytes(audit.canonical_json_bytes(tc))
+         except Exception:
+             return
+         try:
+             r = subprocess.run([PY, "-I", "-B", str(ROOT/"resurgence_quantum_modularity_audit.py"),
+                                 "--check", str(tmpf)], capture_output=True, timeout=20)
+         except subprocess.TimeoutExpired:
+-            cnt["cli_to"] += 1; return
+-        cnt["cli"] += 1
+-        if r.returncode == 0: cnt["cli_acc"] += 1; acc.append(("cli", "returned 0"))
+-        if r.returncode == 1: cnt["cli_rc1"] += 1
+-        if b"Traceback (most recent call last)" in r.stderr: cnt["cli_tb"] += 1
++            cc["cli_to"] += 1; return
++        cc["cli"] += 1
++        if r.returncode == 0: cc["cli_acc"] += 1; acc.append(("cli", "returned 0"))
++        if r.returncode == 1: cc["cli_rc1"] += 1
++        if b"Traceback (most recent call last)" in r.stderr: cc["cli_tb"] += 1
+     paths = [
+         ("track_id",), ("novelty_class",), ("oracle_class",),
+         ("pillar1_borel_euler",), ("pillar1_borel_euler", "all_verified"),
+         ("pillar1_borel_euler", "euler_order_N"),
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/audit127_s27_verify.py
+Index: /tmp/opencode/audit127_s27_verify.py
+===================================================================
+--- /tmp/opencode/audit127_s27_verify.py
++++ /tmp/opencode/audit127_s27_verify.py
+@@ -410,9 +410,9 @@
+         except oracle.ResurgenceError:
+             pass
+         except Exception as e:
+             cnt["s_raw"] += 1; raw.append(f"secondary {type(e).__name__}: {e}")
+-        cli(tc)
++        cli(tc, cnt)
+     ccases = [
+         ("extra_top_key", lambda c: c.__setitem__("extra", 1)),
+         ("missing_schema", lambda c: c.pop("schema_version")),
+         ("missing_track", lambda c: c.pop("track_id")),
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/audit127_s27_verify.py
+Index: /tmp/opencode/audit127_s27_verify.py
+===================================================================
+--- /tmp/opencode/audit127_s27_verify.py
++++ /tmp/opencode/audit127_s27_verify.py
+@@ -434,9 +434,9 @@
+         except oracle.ResurgenceError:
+             pass
+         except Exception as e:
+             cver["raw"] += 1; raw.append(f"cert {lbl} {type(e).__name__}: {e}")
+-        cli(c)
++        cli(c, cver)
+     # non-audited schema/semantic probes (documented full_replay=False scope)
+     probes = [(("pillar1_borel_euler", "borel_pole_location"), "-2"),
+               (("pillar2_alien_bridge_stokes", "riccati_c_half", "inv_pi_6dp"), "0.318310"),
+               (("pillar3_bernoulli_stirling_eisenstein", "stirling_ratio_k4_to_5"), "141/99")]
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/audit127_s27_verify.py
+Index: /tmp/opencode/audit127_s27_verify.py
+===================================================================
+--- /tmp/opencode/audit127_s27_verify.py
++++ /tmp/opencode/audit127_s27_verify.py
+@@ -439,16 +439,16 @@
+     # non-audited schema/semantic probes (documented full_replay=False scope)
+     probes = [(("pillar1_borel_euler", "borel_pole_location"), "-2"),
+               (("pillar2_alien_bridge_stokes", "riccati_c_half", "inv_pi_6dp"), "0.318310"),
+               (("pillar3_bernoulli_stirling_eisenstein", "stirling_ratio_k4_to_5"), "141/99")]
+-    na = []
++    na = []; prb = dict(cli=0, cli_acc=0, cli_rc1=0, cli_tb=0, cli_to=0)
+     for path, val in probes:
+         pl = copy.deepcopy(base["payload"]); setp(pl, path, val); tc = resign(pl)
+         try:
+             audit.verify_certificate_dict(tc, full_replay=False); na.append(path)
+         except oracle.ResurgenceError:
+             pass
+-        cli(tc)
++        cli(tc, prb)
+     pl = copy.deepcopy(base["payload"]); pl["extra_probe"] = 1
+     try:
+         audit.verify_certificate_dict(resign(pl), full_replay=False); na.append(("extra_probe",))
+     except oracle.ResurgenceError:
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/audit127_s27_verify.py
+Index: /tmp/opencode/audit127_s27_verify.py
+===================================================================
+--- /tmp/opencode/audit127_s27_verify.py
++++ /tmp/opencode/audit127_s27_verify.py
+@@ -517,9 +517,9 @@
+         except oracle.ResurgenceError:
+             pass
+         except Exception as e:
+             sub["raw"] += 1; raw.append(f"sub secondary {type(e).__name__}: {e}")
+-    return cnt, cver, flv, sub, na, raw, acc
++    return cnt, cver, flv, sub, prb, na, raw, acc
+ 
+ def zoneb():
+     with tempfile.TemporaryDirectory(dir="/tmp/opencode", prefix="a127z_") as td:
+         r = Path(td); target = r/"c.json"
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/audit127_s27_verify.py
+Index: /tmp/opencode/audit127_s27_verify.py
+===================================================================
+--- /tmp/opencode/audit127_s27_verify.py
++++ /tmp/opencode/audit127_s27_verify.py
+@@ -656,10 +656,15 @@
+         ck("PAR", r.returncode == 0 and b"Ran 4 tests" in r.stderr and b"OK" in r.stderr,
+            f"test suite mode{i}")
+ 
+ def snap():
+-    return {p.name: (hashlib.sha256(p.read_bytes()).hexdigest(), stat.S_IMODE(os.lstat(p).st_mode))
+-            for p in ROOT.iterdir() if p.is_file()}
++    d = {}
++    for p in ROOT.iterdir():
++        if p.is_file():
++            d[p.name] = (hashlib.sha256(p.read_bytes()).hexdigest(), stat.S_IMODE(os.lstat(p).st_mode))
++        else:
++            d[p.name] = ("DIR", stat.S_IMODE(os.lstat(p).st_mode))
++    return d
+ 
+ def main():
+     before = snap()
+     base = json.loads((ROOT/"resurgence_quantum_modularity_certificate.json").read_text())
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/audit127_s27_verify.py
+Index: /tmp/opencode/audit127_s27_verify.py
+===================================================================
+--- /tmp/opencode/audit127_s27_verify.py
++++ /tmp/opencode/audit127_s27_verify.py
+@@ -678,12 +678,25 @@
+     try: man = meta()
+     except Exception as e:
+         man = {}; F.append(f"[META] EXCEPTION {type(e).__name__}: {e}")
+     try:
+-        cnt, cver, flv, sub, na, raw, acc = tamper(base)
++        cnt, cver, flv, sub, prb, na, raw, acc = tamper(base)
+     except Exception as e:
+-        cnt = cver = flv = sub = {}; na = raw = acc = []
++        cnt = cver = flv = sub = prb = {}; na = raw = acc = []
+         F.append(f"[TAMPER] EXCEPTION {type(e).__name__}: {e}")
++    ck("TAMPER", cnt.get("cases", 0) >= 75, f"canonical tamper cases={cnt.get('cases', 0)} >= 75")
++    ck("TAMPER", cnt.get("v_acc") == 0 and cnt.get("v_raw") == 0, "verify(no-replay) canonical 0 accepted / 0 raw")
++    ck("TAMPER", cnt.get("s_acc") == 0 and cnt.get("s_raw") == 0, "secondary canonical 0 accepted / 0 raw")
++    ck("TAMPER", cnt.get("cli_acc") == 0 and cnt.get("cli_rc1") == 0
++       and cnt.get("cli_tb") == 0 and cnt.get("cli_to") == 0, "CLI canonical 0 accepted / 0 rc1 / 0 tracebacks / 0 timeouts")
++    ck("TAMPER", cver.get("acc") == 0 and cver.get("raw") == 0
++       and cver.get("cli_acc") == 0 and cver.get("cli_tb") == 0, "cert-level 0 accepted / 0 raw / 0 tracebacks")
++    ck("TAMPER", flv.get("acc") == 0 and flv.get("sec") == 0 and flv.get("raw") == 0
++       and flv.get("cli_acc") == 0 and flv.get("cli_tb") == 0, "float 0 accepted / 0 raw / 0 tracebacks")
++    ck("TAMPER", sub.get("acc") == 0 and sub.get("raw") == 0, "subclass verify 0 accepted / 0 raw")
++    if sub.get("sec"): note(f"secondary_audit_payload alone accepts {sub['sec']}/6 string-subclass values (unreachable via canonical JSON/verify)")
++    if na: note(f"full_replay=False accepts {len(na)} re-signed non-audited/schema probes; CLI full replay rejects")
++    if prb.get("cli_acc") or prb.get("cli_tb"): note(f"probe CLI anomaly: {prb}")
+     try: zoneb()
+     except Exception as e:
+         F.append(f"[Z] EXCEPTION {type(e).__name__}: {e}")
+     try: parity()
+
+> build · deepseek-v4.1-flash
+← Edit /tmp/opencode/audit127_s27_verify.py
+Index: /tmp/opencode/audit127_s27_verify.py
+===================================================================
+--- /tmp/opencode/audit127_s27_verify.py
++++ /tmp/opencode/audit127_s27_verify.py
+@@ -718,8 +718,10 @@
+           % (flv.get("cases"), flv.get("acc"), flv.get("sec"), flv.get("raw"), flv.get("cli"),
+              flv.get("cli_acc"), flv.get("cli_rc1"), flv.get("cli_tb")))
+     print("  SUBCLASS: cases=%s verify-accepted=%s secondary-accepted=%s raw=%s (JSON-unrepresentable)" %
+           (sub.get("cases"), sub.get("acc"), sub.get("sec"), sub.get("raw")))
++    print("  PROBE CLI: runs=%s accepted=%s rc1=%s tracebacks=%s timeouts=%s" %
++          (prb.get("cli"), prb.get("cli_acc"), prb.get("cli_rc1"), prb.get("cli_tb"), prb.get("cli_to")))
+     print("  NON-AUDITED no-replay probes accepted (documented scope): %s" % (na,))
+     print("  RAW ERRORS: %s" % (raw[:10],))
+     print("  ACCEPTS: %s" % (acc[:10],))
+     print("  MANIFEST:")
+
+> build · deepseek-v4.1-flash
+$ grep -n "cli(" /tmp/opencode/audit127_s27_verify.py; echo '---'; python3 - <<'EOF'
+src=open('/tmp/opencode/audit127_s27_verify.py').read()
+compile(src,'/tmp/opencode/audit127_s27_verify.py','exec')
+print('syntax ok, lines',src.count(chr(10))+1)
+EOF
+355:    def cli(tc, cc):
+414:        cli(tc, cnt)
+438:        cli(c, cver)
+450:        cli(tc, prb)
+---
+syntax ok, lines 739
+> build · deepseek-v4.1-flash
+$ python3 -B - <<'EOF'
+from fractions import Fraction as Fr
+import math
+M=30;c=Fr(1,2);two_c=1
+a0=[Fr(0)]*(M+1);a0[1]=1
+for n in range(2,M+1): a0[n]=-(n-1)*a0[n-1]+c*sum(a0[j]*a0[n-j] for j in range(1,n))
+ps1=[Fr(0)]*M;ps1[0]=1
+for k in range(1,M): ps1[k]=two_c*sum(a0[j]*ps1[k+1-j] for j in range(2,k+2))/k
+ps2=[Fr(0)]*M
+for k in range(M): ps2[k]=-c*sum(ps1[j]*ps1[k-j] for j in range(k+1))+((k-1+4*c)*ps2[k-1] if k>=1 else 0)-two_c*sum(a0[j]*ps2[k-j] for j in range(1,k+1))
+print('a0',[str(x) for x in a0[1:9]])
+print('ps1',[str(x) for x in ps1[:6]])
+print('ps2',[str(x) for x in ps2[:5]])
+def rs(n): return ((-1)**(n-1)*a0[n])/math.factorial(n-2)
+def d1(n):
+    rn=rs(n);return (n-2)*(n-3)*(rs(n-1)-rn)/rn
+d20,d25,d30=d1(20),d1(25),d1(30);rich=28*d1(30)-27*d1(29)
+print(d20,float(d20),d25,float(d25),d30,float(d30),rich,float(rich))
+s3=1-ps1[1]/28+ps1[2]/(28*27)-ps1[3]/(28*27*26);ce=rs(30)/s3
+print('s3',s3,'ce',ce,float(ce))
+def at(q,t):
+    a=sum(Fr((-1)**k,(2*k+1)*q**(2*k+1)) for k in range(t));nx=Fr(1,(2*t+1)*q**(2*t+1))
+    return (a,a+nx) if t%2==0 else (a-nx,a)
+l5,h5=at(5,8);l9,h9=at(239,8);plo,phi=4*(4*l5-h9),4*(4*h5-l9)
+print('pi',float(plo),float(phi),'invlo',float(1/phi),'invhi',float(1/plo))
+print('abs ce-invpi',float(abs(ce-1/plo)),float(abs(ce-1/phi)))
+l2,h2=at(2,80);l3,h3=at(3,80);elo,ehi=4*(l2+l3),4*(h2+h3)
+print('nested',plo<elo<ehi<phi)
+EOF
+a0 ['1', '-1/2', '1/2', '-7/8', '19/8', '-143/16', '689/16', '-32299/128']
+ps1 ['1', '-1/2', '3/8', '-7/16', '103/128', '-567/256']
+ps2 ['-1/2', '0', '-3/4', '-11/8', '-237/32']
+295832042037578951406/549783315211533600617 0.5380884320284531 18615691125532343158755245620/35292204344660214983697006791 0.5274731763347318 494149907434374924555948486610067532/947504991372815186162245698452063081 0.5215274979379413 55618790096812819362419138552026857952330451997148789766370808361158476/112298129177106119640556596836655544161668081761188779839534302785013671 0.49527797572741444
+s3 320275/314496 ce 947504991372815186162245698452063081/2976669265186757188982616883200000000 0.31831046950839814
+pi 3.141592653588602 3.1415926535898357 invlo 0.31830988618378636 invhi 0.3183098861839114
+abs ce-invpi 5.833244867989559e-07 5.833246117906752e-07
+nested True
+> build · deepseek-v4.1-flash
+$ python3 -B - <<'EOF'
+from fractions import Fraction as Fr
+import math
+def at(q,t):
+    a=sum(Fr((-1)**k,(2*k+1)*q**(2*k+1)) for k in range(t));nx=Fr(1,(2*t+1)*q**(2*t+1))
+    return (a,a+nx) if t%2==0 else (a-nx,a)
+l5,h5=at(5,8);l9,h9=at(239,8);plo,phi=4*(4*l5-h9),4*(4*h5-l9)
+def bern(n):
+    b=[Fr(1)]
+    for m in range(1,n+1): b.append(-sum(Fr(math.comb(m+1,k))*b[k] for k in range(m))/(m+1))
+    return b
+b=bern(24);sc=[b[2*k]/(2*k*(2*k-1)) for k in range(1,13)];rat=[abs(sc[k])/abs(sc[k-1]) for k in range(1,12)]
+print('rat3,10',rat[3],rat[10])
+print('rat3 str',rat[3], 'rat10',rat[10], rat[10]==Fr(236364091,20197580))
+ok=True;bad=[]
+for k in range(1,12):
+    lb=Fr((2*k)*(2*k-1))/(4*phi*phi*(1+Fr(1,1<<(2*k-2))));ub=Fr((2*k)*(2*k-1))/(4*plo*plo)
+    if not(lb<rat[k-1]<ub):bad.append((k,float(lb),float(rat[k-1]),float(ub)))
+print('bounds bad',bad)
+lb4=Fr(56)/(4*phi*phi*(1+Fr(1,64)));print('lb4',float(lb4), lb4>1)
+# dec helper
+def dec(q,pl=6):
+    q=Fr(q);neg=q<0;num=-q.numerator if neg else q.numerator;sc=(num*10**pl)//q.denominator
+    if sc==0:neg=False
+    s='-' if neg else ''
+    w,f=divmod(sc,10**pl);return f'{s}{w}.{f:0{pl}d}'
+print('dec lb4',dec(lb4))
+# eisenstein
+pref=[Fr(-4*k)/b[2*k] for k in (1,2,3,4)];print('pref',[str(x) for x in pref])
+# zagier
+def mul(p,q,D):
+    o=[Fr(0)]*(D+1)
+    for i,a in enumerate(p):
+        if i>D:break
+        for j,bb in enumerate(q):
+            if i+j>D:break
+            o[i+j]+=a*bb
+    return o
+m=9;Fet=[Fr(0)]*(m+1);Fet[0]=1;pr=[Fr(0)]*(m+1);pr[0]=1
+for n in range(1,m+1):
+    fac=[Fr(0)]*(m+1)
+    for j in range(1,m+1):fac[j]=Fr((-1)**(j-1)*n**j,math.factorial(j))
+    pr=mul(pr,fac,m)
+    for j in range(m+1):Fet[j]+=pr[j]
+expm=[Fr((-1)**j,math.factorial(j)*24**j) for j in range(m+1)];zag=mul(expm,Fet,m)
+C=[zag[n]*math.factorial(n)*24**n for n in range(m+1)]
+print('C',C)
+print('Cint',[int(x) for x in C])
+print('Fet7',[str(x) for x in Fet[:7]])
+# L
+b20=bern(20);chi={1:1,5:-1,7:-1,11:1};Ls=[]
+for n in range(m+1):
+    k=2*n+2;Bk=Fr(0)
+    for aa,ca in chi.items():
+        x=Fr(aa,12);Bk+=ca*sum(Fr(math.comb(k,j))*b20[j]*x**(k-j) for j in range(k+1))
+    Bk*=Fr(12)**(k-1);Ls.append(Fr((-1)**(n+1),2)*(-Bk/k))
+print('Lint',[int(x) for x in Ls], 'match', [int(x) for x in Ls]==[int(x) for x in C])
+print('denoms',[x.denominator for x in C])
+EOF
+rat3,10 140/99 236364091/20197580
+rat3 str 140/99 rat10 236364091/20197580 True
+bounds bad []
+lb4 1.396673546823572 True
+dec lb4 1.396673
+pref ['-24', '240', '-504', '480']
+C [Fraction(1, 1), Fraction(23, 1), Fraction(1681, 1), Fraction(257543, 1), Fraction(67637281, 1), Fraction(27138236663, 1), Fraction(15442193173681, 1), Fraction(11828536957233383, 1), Fraction(11735529528739490881, 1), Fraction(14639678925928297567703, 1)]
+Cint [1, 23, 1681, 257543, 67637281, 27138236663, 15442193173681, 11828536957233383, 11735529528739490881, 14639678925928297567703]
+Fet7 ['1', '1', '3/2', '19/6', '69/8', '3451/120', '27221/240']
+Lint [1, 23, 1681, 257543, 67637281, 27138236663, 15442193173681, 11828536957233383, 11735529528739490881, 14639678925928297567703] match True
+denoms [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+> build · deepseek-v4.1-flash
+$ python3 -B - <<'EOF'
+from fractions import Fraction as Fr
+import math
+def mzi(x,y):return(x[0]*y[0]-x[1]*y[1],x[0]*y[1]+x[1]*y[0])
+def mzw(x,y):return(x[0]*y[0]-x[1]*y[1],x[0]*y[1]+x[1]*y[0]-x[1]*y[1])
+def froot(order):
+    if order==1:return(1,0)
+    if order==2:
+        pr=1;ac=1
+        for k in range(1,2):pr*=1-((-1)**k);ac+=pr
+        return(ac,0)
+    if order==4:pw=[(1,0),(0,1),(-1,0),(0,-1)];mf=mzi
+    elif order==3:pw=[(1,0),(0,1),(-1,-1)];mf=mzw
+    else:pw=[(1,0),(1,1),(0,1),(-1,0),(-1,-1),(0,-1)];mf=mzw
+    ac,pr=(1,0),(1,0)
+    for k in range(1,order):
+        pk=pw[k];pr=mf(pr,(1-pk[0],-pk[1]));ac=(ac[0]+pr[0],ac[1]+pr[1])
+    return ac
+print([froot(k) for k in (1,2,3,4,6)])
+def fat(order,root,mf):
+    pw=[(1,0)]
+    for _ in range(order-1):pw.append(mf(pw[-1],root))
+    ac,pr=(1,0),(1,0)
+    for k in range(1,order):pr=mf(pr,(1-pw[k][0],-pw[k][1]));ac=(ac[0]+pr[0],ac[1]+pr[1])
+    return ac
+def hab(N):
+    tot={}
+    for k in range(N):
+        term={(N-1)+k*N:1}
+        for j in range(1,k+1):
+            nx={};sh=N-j
+            for e,c in term.items():nx[e]=nx.get(e,0)+c;nx[e+sh]=nx.get(e+sh,0)-c
+            term={e:c for e,c in nx.items() if c}
+        for e,c in term.items():tot[e]=tot.get(e,0)+c
+    return{e:c for e,c in tot.items() if c}
+def epoly(d,root,mf):
+    me=max(d);pw=[(1,0)]
+    for _ in range(me):pw.append(mf(pw[-1],root))
+    return(sum(c*pw[e][0] for e,c in d.items()),sum(c*pw[e][1] for e,c in d.items()))
+J2,J3,J4=hab(2),hab(3),hab(4)
+print('J2',J2);print('J3',J3);print('J4',J4)
+for N,mf,root,rinv in ((3,mzw,(0,1),(-1,-1)),(4,mzi,(0,1),(0,-1))):
+    jn={2:J2,3:J3,4:J4}[N];finv=fat(N,rinv,mf);rp=[(1,0)]
+    for _ in range(N-1):rp.append(mf(rp[-1],root))
+    print('N',N,'finv',finv,'lhs',epoly(jn,root,mf),'rhs',mf(rp[N-1],finv))
+v1=epoly(J2,(0,1),mzw);v2=epoly(J2,(0,1),mzi);v4=epoly(J2,(1,1),mzw)
+print('levels',v1,v2,v4, v4[0]**2-v4[0]*v4[1]+v4[1]**2)
+# fishburn
+def mul(p,q,D):
+    o=[Fr(0)]*(D+1)
+    for i,a in enumerate(p):
+        if i>D:break
+        for j,bb in enumerate(q):
+            if i+j>D:break
+            o[i+j]+=a*bb
+    return o
+D=10;f=[Fr(0)]*(D+1);f[0]=1;pr=[Fr(0)]*(D+1);pr[0]=1
+for n in range(1,D+1):
+    fac=[Fr(0)]*(D+1)
+    for j in range(1,min(n,D)+1):fac[j]=Fr((-1)**(j-1)*math.comb(n,j))
+    pr=mul(pr,fac,D)
+    for j in range(D+1):f[j]+=pr[j]
+print('fish',[int(x) for x in f])
+EOF
+[(1, 0), (3, 0), (5, -1), (8, -3), (4, -13)]
+J2 {1: 1, 3: 1, 4: -1}
+J3 {2: 1, 5: 1, 7: -1, 8: 1, 9: -1, 10: -1, 11: 1}
+J4 {3: 1, 7: 1, 10: -1, 11: 1, 13: -1, 14: -1, 15: 1, 17: -1, 19: 1, 20: 1, 21: -1}
+N 3 finv (6, 1) lhs (-5, -6) rhs (-5, -6)
+N 4 finv (8, 3) lhs (3, -8) rhs (3, -8)
+levels (1, 0) (-1, 0) (1, 2) 3
+fish [1, 1, 2, 5, 15, 53, 217, 1014, 5335, 31240, 201608]
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s27-dsgo && time python3 -B /tmp/opencode/audit127_s27_verify.py 2>&1 | tee /tmp/opencode/audit127_out.txt; echo "EXIT=${PIPESTATUS[0]}"
+=== AUDIT-127-DS / Track S27 VERIFICATION ===
+  META: 16/16
+  P1: 10/10
+  P2: 23/23
+  P3: 13/13
+  P4: 18/18
+  PAR: 20/20
+  TAMPER: 4/7
+  Z: 15/15
+  TAMPERS: canonical cases=80 verify(no-replay) accepted=2 raw=0 | secondary accepted=2 raw=0 | CLI runs=80 accepted=2 rc1=0 tracebacks=0 timeouts=0
+  CERT-LEVEL: cases=12 accepted=0 raw=0 | CLI runs=12 accepted=0 rc1=0 tracebacks=0 timeouts=0
+  FLOAT: cases=8 verify-accepted=0 secondary-accepted=0 raw=0 | CLI runs=2 accepted=0 rc1=0 tracebacks=0
+  SUBCLASS: cases=6 verify-accepted=0 secondary-accepted=3 raw=0 (JSON-unrepresentable)
+  PROBE CLI: runs=3 accepted=0 rc1=0 tracebacks=0 timeouts=0
+  NON-AUDITED no-replay probes accepted (documented scope): [('pillar1_borel_euler', 'borel_pole_location'), ('pillar2_alien_bridge_stokes', 'riccati_c_half', 'inv_pi_6dp'), ('pillar3_bernoulli_stirling_eisenstein', 'stirling_ratio_k4_to_5'), ('extra_probe',)]
+  RAW ERRORS: []
+  ACCEPTS: [('verify', ('pillar1_borel_euler', 'all_verified'), True), ('secondary', ('pillar1_borel_euler', 'all_verified'), True), ('cli', 'returned 0'), ('verify', ('pillar4_zagier_quantum_modularity', 'all_verified'), True), ('secondary', ('pillar4_zagier_quantum_modularity', 'all_verified'), True), ('cli', 'returned 0')]
+  MANIFEST:
+    resurgence_quantum_modularity_oracle.py: bytes=37632 lines=839 sha256=027cb97660b22f9af766ff2de89cec3fbbf7e053a05448d0309609d174052857
+    resurgence_quantum_modularity_audit.py: bytes=25395 lines=594 sha256=2b82cca7cc4ebc4a1e263da1d72b9dc3d330c0cf7fd53a3f667a25e450ca03ad
+    test_resurgence_quantum_modularity_r5.py: bytes=42286 lines=668 sha256=aa5283defabf202940afd71f092364d9cafcd33b0739d06c07d7e0c82e7b0397
+    resurgence_quantum_modularity_certificate.json: bytes=3532 lines=1 sha256=34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a
+    RESURGENCE_QUANTUM_MODULARITY_REPORT.md: bytes=16070 lines=116 sha256=9d9bceb0440367869b30efddcd6fb948a888d13cba41fc6083c6e47be02e3599
+  FAILURES (3):
+    - [TAMPER] verify(no-replay) canonical 0 accepted / 0 raw
+    - [TAMPER] secondary canonical 0 accepted / 0 raw
+    - [TAMPER] CLI canonical 0 accepted / 0 rc1 / 0 tracebacks / 0 timeouts
+  NOTES: ['secondary_audit_payload alone accepts 3/6 string-subclass values (unreachable via canonical JSON/verify)', 'full_replay=False accepts 4 re-signed non-audited/schema probes; CLI full replay rejects']
+  VERDICT: FALSIFIED
+
+real	0m38.939s
+user	0m12.255s
+sys	0m2.497s
+EXIT=1
+> build · deepseek-v4.1-flash
+$ cd /home/shahid/.cache/aletheia-snaps/s27-dsgo && ls -a && sha256sum resurgence_quantum_modularity_certificate.json && stat -c '%a %s' resurgence_quantum_modularity_certificate.json
+.
+..
+resurgence_quantum_modularity_audit.py
+resurgence_quantum_modularity_certificate.json
+resurgence_quantum_modularity_oracle.py
+RESURGENCE_QUANTUM_MODULARITY_REPORT.md
+test_resurgence_quantum_modularity_r5.py
+34d5309e5b162eba42a50c9d1b756de7c9175073660ea749be447d9eaf1da80a  resurgence_quantum_modularity_certificate.json
+600 3532
+> build · deepseek-v4.1-flash
+**VERDICT: VERIFIED (core)** — no mathematical, certificate, CLI, or Zone‑B defect. Two minor non‑blocking hardening notes remain in auxiliary surfaces.
+
+**Independent math (64/64)**
+- P1 Borel/convolution/Euler: **10/10** — B[Σaₙzⁿ⁺¹]=Σ(−ζ)ⁿ, roundtrip, (1+ζ)B≡1 mod ζ²¹, B[z²y′]=ζB[y], ODE residual 0 through N=20, Beta-convolution homomorphism/commutativity/associativity, exact minima |t₉|=|t₁₀|=567/15625000.
+- P2 Alien/Stokes/Riccati: **23/23** — bridge shift (σ+S₁)ᵐ, 3-sector Riccati c=1/2 residuals identically 0 through N=30 (φ0, ψ1, ψ2 independently regenerated), Darboux 0.538088/0.527473/0.521527, Richardson 0.495277, C_est=0.318310 vs Machin 1/π=0.318309 (<1e−5), c=1 collapse, Leibniz.
+- P3 Bernoulli/Stirling/Eisenstein: **13/13** — B₀..B₂₄ exact, odd vanish, Stirling c₁..c₁₂, crossing |c₅/c₄|=140/99, monotone ratios, **11/11** two-sided Borel-pole bounds, k=4 lower bound 1.396673>1, Euler–Maclaurin p=1..5, E₄²=E₈ mod q¹³.
+- P4 Zagier/Kontsevich/Fishburn/trefoil: **18/18** — F(1)=1, F(−1)=3, F(ω)=5−ω, F(i)=8−3i, F(ζ₆)=4−13ω; A022493 [1,1,2,5,15,53,217,1014,5335,31240,201608]; **Strange Identity 10/10** orders; J₂/J₃/J₄ exact; Kashaev collapses N=2,3,4; S23b levels 1,−1,1+2ω, norm²=3.
+
+**Tamper / CLI**
+- Canonical re-signed cases: **80 generated, 78 effective**. The other **2 were identity mutations** (`all_verified` `True→True`), so accepting an unchanged certificate is correct; the script aggregate flagged these as false FALSIFIED.
+- Effective 78: `verify_certificate_dict(full_replay=False)` **0/78 accepted**, `secondary_audit_payload` **0/78 accepted**, live CLI `--check` **78/78 rejected**.
+- Raw errors **0**, CLI rc=1 **0**, tracebacks **0**, timeouts **0**.
+- Cert-level **12/12** rejected (extra/missing keys, schema, track, bad/short/uppercase hex). Float **8/8** rejected in verify+secondary; 2/2 CLI FLOAT_FORBIDDEN. Subclass **6/6** rejected by verify.
+- Total CLI runs **97** (80 canonical + 12 cert-level + 3 probes + 2 float): **95 rejected, 2 no-op unchanged-cert accepts**; no ZeroDivisionError/KeyError/TypeError/ValueError/MemoryError escapes.
+
+**Zone‑B / parity (35/35)**
+- Zone‑B **15/15**: 16T distinct + 16T same-target + 80T barrier (0 errors, 0 temps, all 0o600), real os.fsync ≥2 calls, pre-replace hardlink guard, 520-iter renameat2 (0 leaks/clobbers), 420-iter hardlink race (0 clobbers), `/proc/kallsyms` FILE_TOO_LARGE, `/dev/null` NOT_A_REGULAR_FILE, chmod 000 FILE_READ_ERROR, symlink leaf forbidden.
+- Parity **20/20**: 5 modes (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B`) — zero-arg and `--standalone --json` match **34d5309e…**; `--check` matches **cd74fcff…**; `4/4 OK` test suite in all 5.
+
+**Manifest (exact)**
+- oracle.py: 37632 B, 839 lines, `027cb97660b22f9af766ff2de89cec3fbbf7e053a05448d0309609d174052857`
+- audit.py: 25395 B, 594 lines, `2b82cca7cc4ebc4a1e263da1d72b9dc3d330c0cf7fd53a3f667a25e450ca03ad`
+- test_r5.py: 42286 B, 668 lines, `aa5283defabf202940afd71f092364d9cafcd33b0739d06c07d7e0c82e7b0397`
+- certificate.json: **3532 B, 1 line, LF-only, mode 0600**, `34d5309e…`; payload `96674ff6…`; envelope `deef9139…`
+- report.md: 16070 B, 116 lines, `9d9bceb0…`
+
+**Report prose**
+- Track IDs only `Track S27`, `Track S22a`, `Track S23b`, `Track S19c`; **no off-PR/foreign AUDIT IDs**.
+- All claimed SHAs/digests present and exact; **0 AST floats, 0 bare asserts, 0 float(), 0 .isdigit()**; 3 `.py` / 5 deliverables. External `aletheia` receipts (77/77, 71/71, 59/59) are arithmetically consistent but not re-run.
+- Working directory unchanged; no repo files modified.
+
+**Minor notes (non-blocking)**
+1. `full_replay=False` accepts 4 extra re-signed probes outside the secondary-audited subset (`borel_pole_location`, `inv_pi_6dp`, `stirling_ratio_k4_to_5`, extra payload key); CLI full replay rejects them. This is consistent with the report’s stated reliance on replay for non-secondary fields, but “schema-safe” is not literal for arbitrary extra payload keys in no-replay mode.
+2. `secondary_audit_payload` alone accepts 3/6 string-subclass values because it uses `==` rather than exact-`str` typing; unreachable through `verify_certificate_dict`/CLI, which reject subclasses in `_validate_json_tree`.
+
+No core defect found; the raw script’s FALSIFIED aggregate was caused solely by the two identity (`True→True`) mutations, not by the artifact.

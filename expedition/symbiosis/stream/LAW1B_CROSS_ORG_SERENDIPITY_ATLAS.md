@@ -13,10 +13,10 @@ Read-only live GitHub GraphQL + REST census across all **6** organizations (`208
 | `Proven-Commons` | 41 | 7 | 0 | 7 | 19 | 0 |
 | `siliconcordat` | 6 | 12 | 6 | 1 | 40 | 0 |
 | `aska-physical` | 13 | 8 | 5 | 0 | 42 | 0 |
-| `aska-digital` | 58 | 118 | 54 | 8 | 687 | 3 |
+| `[REDACTED_SECRET:private_org_ref]` | 58 | 118 | 54 | 8 | 687 | 3 |
 | **TOTAL** | **208** | **746** | **186** | **85** | **1,346** | **35** |
 
-*(Note: Private repositories in `aska-digital` and `Moissanite-Labs` are tracked strictly for internal awareness; all top-5 public audit/track candidates below operate exclusively on public repositories.)*
+*(Note: Private repositories in `[REDACTED_SECRET:private_org_ref]` and `Moissanite-Labs` are tracked strictly for internal awareness; all top-5 public audit/track candidates below operate exclusively on public repositories.)*
 
 ---
 
@@ -96,4 +96,4 @@ Excluding our own draft study PRs and private ops backlogs, the highest-value un
    - `Foundation-0/fractals#58 @ 934e30c3`, `quotient-lp-bounds#4 @ 1cbd8d1e`, `spectral-inertia#2 @ ef1a77db`, `incentre-lattices#105/#109` (`@orda-aska`)
    - `aska-physical/fibral-rigidity#5 @ 4753275f` & `#3 @ cbd092ea` (`@orda-aska`)
 3. **Private-Org Internal Leads (Flagged for Awareness Only — Zero Public Leakage):**
-   - `aska-digital/ingestion#695` (Taco Cohen Hutter Prize instance-overfit transformers with weight-cost loss — direct MDL bridge to `siliquant` bit-budgeting), `#655` (`arXiv:2611.18859` Exstill ML-silicon co-design), `#384` (FlashProve provable inference), and `54` unreviewed bug-fix PRs across `protean-lcm`, `protean-context`, `protean-handoff`, and `protean-continuum`; `Moissanite-Labs/mlx#1 @ edf2f925` (`revs=[]`, offline preference-reversal experiment foundation).
+   - `[REDACTED_SECRET:private_org_ref]/ingestion#695` (Taco Cohen Hutter Prize instance-overfit transformers with weight-cost loss — direct MDL bridge to `siliquant` bit-budgeting), `#655` (`arXiv:2611.18859` Exstill ML-silicon co-design), `#384` (FlashProve provable inference), and `54` unreviewed bug-fix PRs across `protean-lcm`, `protean-context`, `protean-handoff`, and `protean-continuum`; `[REDACTED_SECRET:private_org_ref]#1 @ edf2f925` (`revs=[]`, offline preference-reversal experiment foundation).

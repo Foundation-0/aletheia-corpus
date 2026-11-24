@@ -1,6 +1,6 @@
 diff --git a/studies/expedition-minimax-cryptanalysis-audit109r/MINIMAX_CRYPTANALYSIS_REPORT.md b/studies/expedition-minimax-cryptanalysis-audit109r/MINIMAX_CRYPTANALYSIS_REPORT.md
 new file mode 100644
-index 0000000..5264de7
+index 0000000..82b4c94
 --- /dev/null
 +++ b/studies/expedition-minimax-cryptanalysis-audit109r/MINIMAX_CRYPTANALYSIS_REPORT.md
 @@ -0,0 +1,93 @@
@@ -31,8 +31,8 @@ index 0000000..5264de7
 +     - **Positive Bent-Derivative Control ($n=10$):** $g_{10}(a, b, z) = a b + a u_0 u_1 u_2 + u \cdot v$ verified bent ($W^2 = 1024$ for all `1024` $\omega$) with exact directional derivative $D_{e_0} g_{10} = x_1 + u_0 u_1 u_2$.
 +2. **Lean 4 Lexical Token Scanner (`minimax_cryptanalysis_audit.py:scan_lean4_lexical`):**
 +   - Runs strictly in `--live` mode (and unit tests) as a **lexical token scan** — **not** Lean kernel elaboration (Lean itself is not executed in this study).
-+   - Strips `--` line comments, nested `/- ... -/` block comments, standard `"..."` strings, char literals `'c'` (preserving Lean identifier primes), and Lean 4 raw string literals `r"..."` and `r#"..."#` (where `\` is not an escape character).
-+   - Scans stripped text for `12` soundness-bypass patterns: `sorry`, `sorryAx`, `axiom`, `native_decide`, `decide +native` (including `-flag` combinations, multiline forms, and `decide (config := { ... native := true ... })`), `unsafe`, `implemented_by`, `admit`, `extern` (including `@[extern ...]` / `opaque` with `extern`), `ofReduceBool` (including `Lean.ofReduceBool`), `ofReduceNat`, and `set_option debug.skipKernelTC`.
++   - Strips `--` line comments, nested `/- ... -/` block comments, standard `"..."` strings, char literals `'c'` (preserving Lean identifier primes), Lean 4 raw string literals `r"..."` and `r#"..."#` (where `\` is not an escape character), and literal text / escaped `\{` inside Lean 4 interpolated strings `s!"..."`, `m!"..."`, `f!"..."` while retaining live `{...}` expressions (including nested interpolations) for scanning.
++   - Scans stripped text for `12` soundness-bypass patterns: `sorry`, `sorryAx`, `axiom`, `native_decide`, `decide +native` (including `-flag` combinations, multiline forms, parenthesized/type-ascribed `decide (config := ({ ... native := true ... } : ...DecideConfig))`, and bound `DecideConfig` records with `native := true`), `unsafe`, `implemented_by`, `admit`, `extern` (including `@[extern ...]` / `opaque` with `extern`), `ofReduceBool` (including `Lean.ofReduceBool`), `ofReduceNat`, and `set_option debug.skipKernelTC`.
 +   - Declared upstream 5-file SHA-256 manifest is recorded in `declared_upstream_inputs` (outside `all_gates_passed`).
 +
 +---
@@ -99,7 +99,7 @@ index 0000000..5264de7
 +```
 diff --git a/studies/expedition-minimax-cryptanalysis-audit109r/PROVENANCE.md b/studies/expedition-minimax-cryptanalysis-audit109r/PROVENANCE.md
 new file mode 100644
-index 0000000..434d526
+index 0000000..b2060de
 --- /dev/null
 +++ b/studies/expedition-minimax-cryptanalysis-audit109r/PROVENANCE.md
 @@ -0,0 +1,47 @@
@@ -112,7 +112,7 @@ index 0000000..434d526
 +A pure-standard-library Python 3 (`int`, `fractions.Fraction`, `hashlib`, `json`; zero floats on certified paths, zero bare `assert`s) clean-room computational audit of seven cryptographic mechanisms from `MiniMax-AI/Research` @ `57842cef92e84eaf8e2535b12f48ba5586080ddd` (`BentSum`, `ARADI`, `COLM`, `SBC-VOLE`, `Blender-256`, binary Goppa shortening from `TII-McEliece`, and rank-8 parity-sublattice / LLL Gram conditioning from `HAWK`), together with:
 +
 +- `minimax_cryptanalysis_oracle.py`: exact computational verifier covering 3 pillars (`66` leaf computational checks + `6` pillar-wrapper checks = `72` check entries), strict iterative type/depth/bit-length guards, and separate `declared_upstream_inputs` reporting outside `all_gates_passed`.
-+- `minimax_cryptanalysis_audit.py`: offline `--standalone` runner, pinned `--live --research-dir <path>` read-only inspector (with Lean 4 lexical scanner including `r"..."` / `r#"..."#` raw strings and `decide +native`), and strict `--verify FILE` certificate validator.
++- `minimax_cryptanalysis_audit.py`: offline `--standalone` runner, pinned `--live --research-dir <path>` read-only inspector (with Lean 4 lexical scanner covering `r"..."` / `r#"..."#` raw strings, `s!"..."` / `m!"..."` / `f!"..."` interpolated expressions, and `decide +native` / `DecideConfig`), and strict `--verify FILE` certificate validator.
 +- `test_minimax_cryptanalysis_r5.py`: assertion-free `unittest` suite (`4/4` test methods) with targeted wrong-value negative controls for every computational check entry, `--verify FILE` forgery tests, Lean 4 lexical bypass regressions, and live-mode pin/no-`.git` refusal tests.
 +- `minimax_cryptanalysis_certificate.json`: canonical single-line LF JSON certificate generated offline by `--standalone --json` (`live_portal_inspected: false`, `mode: "standalone_pinned_replay"`), reproducible byte-for-byte from any clone of this repository and verified offline by `--verify minimax_cryptanalysis_certificate.json`.
 +- `MINIMAX_CRYPTANALYSIS_REPORT.md`, `README.md`, `PROVENANCE.md`, `SHA256SUMS`: self-contained documentation and file manifest.
@@ -147,12 +147,12 @@ index 0000000..434d526
 +4. Moved declared upstream fixture constants (`94/89/5/55`, Lean manifest, SNF witness summary, Issue text booleans) into `declared_upstream_inputs` outside `all_gates_passed` and worded Issue 1 & 2 rulings as conditional on upstream text at the pinned commit.
 +5. Tagged every claim with `exact` / `sampled` / `definitional` / `anchor` scope, labeled SBC-VOLE `rank=255, free_nullity=1` (1 seed), Blender Theorem 2 (`24`-step stream, standard IV only), and ARADI `0/396` (2 seeds) explicitly as sampled, moved tautological/anchor checks (`mod 2^32` superposition, `4222/10000 < 1`, BKZ differences, COLM polynomial-basis fade/rank, TII-125/250 `F(d)` ratios) out of `all_gates_passed`, and added exact COLM Rabin irreducibility + HAWK parity-sublattice generation (`H Z^8 = 2 Z^8 + Z u_parity`) + blind pure-$\mathbb{Q}$ LLL reduction (recovering max diagonal `41` from $B_{\text{raw}}$ without $B_{\text{good}}$).
 +6. Added targeted wrong-value must-fail tests covering all `72/72` computational `checks` dictionary entries.
-+7. Upgraded Lean 4 lexical scanner with `r"..."` / `r#"..."#` raw-string stripping and detection of `decide +native` (incl. `-flag`, multiline, and `(config := { native := true })`), `Lean.ofReduceBool`/`ofReduceNat`, `extern` (incl. `opaque` with `extern`), and `set_option debug.skipKernelTC`, tested against `def a := r"\"` + `sorry` + `def b := "x"`, and labeled accurately as a lexical token scan.
++7. Upgraded Lean 4 lexical scanner with `r"..."` / `r#"..."#` raw-string stripping, brace-stack handling of `s!"..."` / `m!"..."` / `f!"..."` interpolated expressions (retaining live `{...}` code while stripping literal text and `\{`), and detection of `decide +native` (incl. `-flag`, multiline, parenthesized/type-ascribed `decide (config := ({ ... native := true ... } : ...DecideConfig))`, and bound `DecideConfig` records with `native := true`), `Lean.ofReduceBool`/`ofReduceNat`, `extern` (incl. `opaque` with `extern`), and `set_option debug.skipKernelTC`, tested against raw-string/interpolated-string/`DecideConfig` bypasses and clean CLI error exit (`rc=2`, `0` tracebacks), and labeled accurately as a lexical token scan.
 +8. Added explicit full-code set equality verifying the shortened binary Goppa code (`n'=21`, 64 codewords) equals $\Gamma(L[:21], g)$ on the shorter support, plus explicit Tokareva counterexample hypothesis & scope notes.
 +9. Set novelty to `N0`, stripped off-PR audit IDs and external tool/session claims, unified pillar count (`3` computational pillars + certification/`--verify` wrapper), fixed report reproduction paths, removed dead `sh_carry` test code, and added `PROVENANCE.md` and `SHA256SUMS`.
 diff --git a/studies/expedition-minimax-cryptanalysis-audit109r/README.md b/studies/expedition-minimax-cryptanalysis-audit109r/README.md
 new file mode 100644
-index 0000000..bc32d71
+index 0000000..5d153b1
 --- /dev/null
 +++ b/studies/expedition-minimax-cryptanalysis-audit109r/README.md
 @@ -0,0 +1,56 @@
@@ -168,17 +168,17 @@ index 0000000..bc32d71
 +| File | SHA-256 | Role |
 +|---|---|---|
 +| [`minimax_cryptanalysis_oracle.py`](minimax_cryptanalysis_oracle.py) | `516ae0fc6b27b0731b0c433e69ffa007da820d85536c03ab782f718b62547a0f` | Pure-$\mathbb{Z}/\mathbb{F}_2/\mathbb{F}_{2^m}/\mathbb{Q}$ verifier for all 3 computational pillars (7 mechanisms), strict type/depth/bit-cap guards, and separate `declared_upstream_inputs` reporting outside `all_gates_passed` |
-+| [`minimax_cryptanalysis_audit.py`](minimax_cryptanalysis_audit.py) | `aed17e77134595d51d7cb969121c7ecdec977f28a1534fd073e5025a69506fdf` | Offline `--standalone` certifier, pin-enforcing `--live --research-dir <path>` inspector (with Lean 4 lexical scanner covering `r"..."`/`r#"..."#` and `decide +native`), and strict `--verify FILE` validator |
-+| [`test_minimax_cryptanalysis_r5.py`](test_minimax_cryptanalysis_r5.py) | `1c441a3f4d5acaaaec9c9ef58320655eb94ea252e2a20e48eda4305208becbfb` | Assertion-free R5 adversarial, wrong-value (`72/72` computational check entries), Lean 4 raw-string/token bypass, live-pin, and `--verify FILE` forgery test suite (`4/4` groups OK) |
++| [`minimax_cryptanalysis_audit.py`](minimax_cryptanalysis_audit.py) | `9b45e2419abacb3296494a8a01dac125eb8e96fead77e54204b8ccb40e97b3fe` | Offline `--standalone` certifier, pin-enforcing `--live --research-dir <path>` inspector (with Lean 4 lexical scanner covering `r"..."`/`r#"..."#`, `s!"..."`/`m!"..."`/`f!"..."`, and `decide +native`/`DecideConfig`), and strict `--verify FILE` validator |
++| [`test_minimax_cryptanalysis_r5.py`](test_minimax_cryptanalysis_r5.py) | `e4936017baec1a78ae66801febdbf0e7ac4309df61d72e6de0599751e891634f` | Assertion-free R5 adversarial, wrong-value (`72/72` computational check entries), Lean 4 raw/interpolated-string/`DecideConfig` bypass, live-pin, and `--verify FILE` forgery test suite (`4/4` groups OK) |
 +| [`minimax_cryptanalysis_certificate.json`](minimax_cryptanalysis_certificate.json) | `f32bdeb9015f48a323a40e954d04c27a14549aedaf4018d6c4d5662ca7564866` | Offline `--standalone --json` canonical LF JSON certificate (`live_portal_inspected: false`, inner `certificate_sha256: 6c54dbad534a929d...`), reproducible byte-for-byte offline and verified by `--verify` |
-+| [`MINIMAX_CRYPTANALYSIS_REPORT.md`](MINIMAX_CRYPTANALYSIS_REPORT.md) | `3dbdd6c9730235e3a6a8462bfd91e93b1d259aaa6ec48a8f096713cf0c2c8f78` | Full 3-pillar technical report with `exact`/`sampled`/`definitional`/`anchor` scope tags and conditional upstream issue notes |
-+| [`PROVENANCE.md`](PROVENANCE.md) | `e1d87ee46d5c953ba72b47d2fc463c199263f4a1f5f996dbfacbf4ec5a60a5a4` | Provenance record, commands run, unchecked claims boundary, and post-review change log |
++| [`MINIMAX_CRYPTANALYSIS_REPORT.md`](MINIMAX_CRYPTANALYSIS_REPORT.md) | `3c7ecd2ea4d9c6e88ec83d1577028d7ba4e91aba3d12e12cfc99cc6aa5757998` | Full 3-pillar technical report with `exact`/`sampled`/`definitional`/`anchor` scope tags and conditional upstream issue notes |
++| [`PROVENANCE.md`](PROVENANCE.md) | `6c1118c47eb453d8f9598730f97ed276e80c89e4a19ddd27fbf5ffee2ba8abe7` | Provenance record, commands run, unchecked claims boundary, and post-review change log |
 +
 +## 2. Three Computational Pillars (+ Certification & `--verify` Wrapper)
 +
 +Declared upstream fixture constants (5-file Lean manifest, Blender SNF witness counts/exponents, upstream Issue `#1`/`#2` paper-text flags, and TII-94 campaign totals `94/89/5/55`) are stored in `declared_upstream_inputs` strictly **outside** `all_gates_passed`.
 +
-+- **Pillar 1 (`BentSum`, `arXiv:2610.32239` — `exact`):** Pure-$\mathbb{Z}$ FWHT & ANF verification of $q_3$ ($\mathrm{wt}=28, \deg=2$, bent), Tokareva bent-sum counterexample `cylQ3(4)` ($\deg=4=n/2$, coset $\{x_0=x_1=1\}$, $\mathrm{wt}=28 \equiv 4 \pmod 8$, $g_8 + \mathrm{cylQ3}(4)$ not bent), positive Maiorana–McFarland bent-sum control ($8 \mid 32$), derivative counterexample `liftCylQ3(4)` (balanced, $\deg=4$, period set `{0, 1}`), and positive bent-derivative control ($n=10$). In `--live` mode, `scan_lean4_lexical` performs a 12-construct **lexical token scan** (not Lean kernel elaboration), handling `r"..."`/`r#"..."#` raw strings, `decide +native` (incl. `-flag`, multiline, and `(config := { native := true })`), `Lean.ofReduceBool`/`ofReduceNat`, `extern`, and `set_option debug.skipKernelTC`.
++- **Pillar 1 (`BentSum`, `arXiv:2610.32239` — `exact`):** Pure-$\mathbb{Z}$ FWHT & ANF verification of $q_3$ ($\mathrm{wt}=28, \deg=2$, bent), Tokareva bent-sum counterexample `cylQ3(4)` ($\deg=4=n/2$, coset $\{x_0=x_1=1\}$, $\mathrm{wt}=28 \equiv 4 \pmod 8$, $g_8 + \mathrm{cylQ3}(4)$ not bent), positive Maiorana–McFarland bent-sum control ($8 \mid 32$), derivative counterexample `liftCylQ3(4)` (balanced, $\deg=4$, period set `{0, 1}`), and positive bent-derivative control ($n=10$). In `--live` mode, `scan_lean4_lexical` performs a 12-construct **lexical token scan** (not Lean kernel elaboration), handling `r"..."`/`r#"..."#` raw strings, `s!"..."`/`m!"..."`/`f!"..."` interpolated expressions (retaining live `{...}` code while stripping literal text and `\{`), `decide +native` (incl. `-flag`, multiline, parenthesized/type-ascribed `decide (config := ({ ... native := true ... } : ...DecideConfig))`, and bound `DecideConfig` records with `native := true`), `Lean.ofReduceBool`/`ofReduceNat`, `extern`, and `set_option debug.skipKernelTC`.
 +- **Pillar 2 (Fast Algebraic Cryptanalysis & `Blender-256`):**
 +  - `ARADI` (`12 exact` + `1 sampled`): $\mathbb{F}_2$-involutions & canceling-mask dims `[0, 0, 0, 8]`, $L_3$ uniquely symmetric/orthogonal with `8` 4-column islands, super-S-box ANF degrees `[3, 3]`, LATINCRYPT 2025 blind-column histogram `{"8": 16, "13": 16}`, `198` 5-round zero-sum equations (`0/396` violations across `2` seeded trials — `sampled`), and mitigation $L_3'=(7,3,11)$ (`0` masks).
 +  - `COLM` (`5 exact`; fade/rank labeled `definitional`, J. Cryptol. 2024 bound labeled `anchor`): exact Rabin irreducibility proof of $x^{128}+x^7+x^2+x+1$, exact $3^{-1}$, transplant threshold $m=129$ (`{1, 3, 4, 5, 6, 7, 129, 130}`), and $\mathrm{COLM}_\tau$ obstruction for $\tau=1..127$.
@@ -214,23 +214,23 @@ index 0000000..bc32d71
 +- `--live --research-dir <path>` inspects a local checkout of `MiniMax-AI/Research @ 57842cef`, enforces `.git/HEAD == 57842cef...` (refusing missing `.git` unless `--upstream-commit` is explicitly passed), enforces every pinned SHA-256 digest (`PIN_HASH_MISMATCH` on drift), and `--verify FILE` refuses any `"mode": "live_portal_audit"` certificate unless `--research-dir <path>` is provided.
 diff --git a/studies/expedition-minimax-cryptanalysis-audit109r/SHA256SUMS b/studies/expedition-minimax-cryptanalysis-audit109r/SHA256SUMS
 new file mode 100644
-index 0000000..94decc1
+index 0000000..00e85d9
 --- /dev/null
 +++ b/studies/expedition-minimax-cryptanalysis-audit109r/SHA256SUMS
 @@ -0,0 +1,7 @@
-+3dbdd6c9730235e3a6a8462bfd91e93b1d259aaa6ec48a8f096713cf0c2c8f78  MINIMAX_CRYPTANALYSIS_REPORT.md
-+e1d87ee46d5c953ba72b47d2fc463c199263f4a1f5f996dbfacbf4ec5a60a5a4  PROVENANCE.md
-+428d45f0a6509052a22c4dc604beb2ed2a429e3dd76d750b319c0b1c6136c609  README.md
-+aed17e77134595d51d7cb969121c7ecdec977f28a1534fd073e5025a69506fdf  minimax_cryptanalysis_audit.py
++3c7ecd2ea4d9c6e88ec83d1577028d7ba4e91aba3d12e12cfc99cc6aa5757998  MINIMAX_CRYPTANALYSIS_REPORT.md
++6c1118c47eb453d8f9598730f97ed276e80c89e4a19ddd27fbf5ffee2ba8abe7  PROVENANCE.md
++7badc7947a8d67e7f7b3da9ee7ce5db7468454082e6f59c6d758448606d38651  README.md
++9b45e2419abacb3296494a8a01dac125eb8e96fead77e54204b8ccb40e97b3fe  minimax_cryptanalysis_audit.py
 +f32bdeb9015f48a323a40e954d04c27a14549aedaf4018d6c4d5662ca7564866  minimax_cryptanalysis_certificate.json
 +516ae0fc6b27b0731b0c433e69ffa007da820d85536c03ab782f718b62547a0f  minimax_cryptanalysis_oracle.py
-+1c441a3f4d5acaaaec9c9ef58320655eb94ea252e2a20e48eda4305208becbfb  test_minimax_cryptanalysis_r5.py
++e4936017baec1a78ae66801febdbf0e7ac4309df61d72e6de0599751e891634f  test_minimax_cryptanalysis_r5.py
 diff --git a/studies/expedition-minimax-cryptanalysis-audit109r/minimax_cryptanalysis_audit.py b/studies/expedition-minimax-cryptanalysis-audit109r/minimax_cryptanalysis_audit.py
 new file mode 100644
-index 0000000..f52d1aa
+index 0000000..1afbe84
 --- /dev/null
 +++ b/studies/expedition-minimax-cryptanalysis-audit109r/minimax_cryptanalysis_audit.py
-@@ -0,0 +1,615 @@
+@@ -0,0 +1,655 @@
 +"""Dual-mode (standalone_pinned_replay + live_portal_audit) runner and strict
 +--verify FILE validator for the MiniMax-AI/Research Cryptography Portal Audit.
 +
@@ -331,7 +331,10 @@ index 0000000..f52d1aa
 +)
 +_LEAN_DECIDE_NATIVE_RE = re.compile(
 +    r"\bdecide(?:\s+[+-][A-Za-z_][A-Za-z0-9_]*)*\s+\+native\b"
-+    r"|\bdecide\s*\(\s*config\s*:=\s*\{[^}]*\bnative\s*:=\s*true\b[^}]*\}\s*\)"
++    r"|\bdecide\s*\(\s*config\s*:=\s*(?:\(\s*)*\{[^}]*\bnative\s*:=\s*true\b[^}]*\}(?:\s*:\s*[^)]*)?(?:\s*\))*\s*\)"
++    r"|\bDecideConfig\b[^:=;\n]*:=\s*(?:\(\s*)*\{[^}]*\bnative\s*:=\s*true\b[^}]*\}"
++    r"|\{[^}]*\bnative\s*:=\s*true\b[^}]*\}\s*:\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*DecideConfig\b"
++    r"|\{[^}]*\bnative\s*:=\s*true\b[^}]*:\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*DecideConfig\b[^}]*\}"
 +)
 +_LEAN_SKIP_KERNEL_TC_RE = re.compile(
 +    r"\b(?:set_option\s+(?:debug\.)?)?skipKernelTC\b"
@@ -345,68 +348,17 @@ index 0000000..f52d1aa
 +def _strip_lean_comments(text):
 +    """Strip Lean 4 comments (-- ..., nested /- ... -/) and string/raw-string/char literals.
 +
-+    Handles both multi-hash raw strings r#"..."# and zero-hash raw strings r"..." where
-+    backslash is NOT an escape character.
++    Handles multi-hash raw strings r#"..."#, zero-hash raw strings r"..." (where backslash is
++    NOT an escape character), and interpolated strings s!"..." / m!"..." / f!"..." (stripping
++    literal text and escaped \\{ / \\} while retaining live {...} expressions for scanning).
 +    """
 +    out = []
 +    i = 0
 +    n = len(text)
 +    depth = 0
++    interp_stack = []
 +    while i < n:
-+        if depth == 0:
-+            if text[i : i + 2] == "--":
-+                nl = text.find("\n", i)
-+                if nl == -1:
-+                    break
-+                out.append("\n")
-+                i = nl + 1
-+            elif text[i : i + 2] == "/-":
-+                depth = 1
-+                i += 2
-+            elif text[i] == "r" and (i == 0 or not _is_lean_ident_char(text[i - 1])):
-+                j = i + 1
-+                while j < n and text[j] == "#":
-+                    j += 1
-+                if j < n and text[j] == '"':
-+                    hashes = j - (i + 1)
-+                    i = j + 1
-+                    closing = '"' + ("#" * hashes)
-+                    end_pos = text.find(closing, i)
-+                    if end_pos == -1:
-+                        out.append('""')
-+                        i = n
-+                    else:
-+                        out.append('""')
-+                        i = end_pos + len(closing)
-+                else:
-+                    out.append(text[i])
-+                    i += 1
-+            elif text[i] == '"':
-+                i += 1
-+                while i < n:
-+                    ch = text[i]
-+                    if ch == "\\":
-+                        i += 2
-+                    elif ch == '"':
-+                        i += 1
-+                        break
-+                    else:
-+                        i += 1
-+                out.append('""')
-+            elif text[i] == "'" and (i == 0 or not _is_lean_ident_char(text[i - 1])):
-+                if i + 3 < n and text[i + 1] == "\\" and text[i + 3] == "'":
-+                    out.append("''")
-+                    i += 4
-+                elif i + 2 < n and text[i + 1] not in ("'", "\n", "\\") and text[i + 2] == "'":
-+                    out.append("''")
-+                    i += 3
-+                else:
-+                    out.append(text[i])
-+                    i += 1
-+            else:
-+                out.append(text[i])
-+                i += 1
-+        else:
++        if depth > 0:
 +            if text[i : i + 2] == "/-":
 +                depth += 1
 +                i += 2
@@ -415,6 +367,90 @@ index 0000000..f52d1aa
 +                i += 2
 +            else:
 +                i += 1
++        elif interp_stack and interp_stack[-1] == 0:
++            ch = text[i]
++            if ch == "\\":
++                i += 2
++            elif ch == '"':
++                interp_stack.pop()
++                out.append('""')
++                i += 1
++            elif ch == "{":
++                interp_stack[-1] = 1
++                out.append(" ")
++                i += 1
++            else:
++                i += 1
++        elif text[i : i + 2] == "--":
++            nl = text.find("\n", i)
++            if nl == -1:
++                break
++            out.append("\n")
++            i = nl + 1
++        elif text[i : i + 2] == "/-":
++            depth = 1
++            i += 2
++        elif (
++            text[i] in ("s", "m", "f")
++            and text[i + 1 : i + 3] == '!"'
++            and (i == 0 or not _is_lean_ident_char(text[i - 1]))
++        ):
++            interp_stack.append(0)
++            i += 3
++        elif text[i] == "r" and (i == 0 or not _is_lean_ident_char(text[i - 1])):
++            j = i + 1
++            while j < n and text[j] == "#":
++                j += 1
++            if j < n and text[j] == '"':
++                hashes = j - (i + 1)
++                i = j + 1
++                closing = '"' + ("#" * hashes)
++                end_pos = text.find(closing, i)
++                if end_pos == -1:
++                    out.append('""')
++                    i = n
++                else:
++                    out.append('""')
++                    i = end_pos + len(closing)
++            else:
++                out.append(text[i])
++                i += 1
++        elif text[i] == '"':
++            i += 1
++            while i < n:
++                ch = text[i]
++                if ch == "\\":
++                    i += 2
++                elif ch == '"':
++                    i += 1
++                    break
++                else:
++                    i += 1
++            out.append('""')
++        elif text[i] == "'" and (i == 0 or not _is_lean_ident_char(text[i - 1])):
++            if i + 3 < n and text[i + 1] == "\\" and text[i + 3] == "'":
++                out.append("''")
++                i += 4
++            elif i + 2 < n and text[i + 1] not in ("'", "\n", "\\") and text[i + 2] == "'":
++                out.append("''")
++                i += 3
++            else:
++                out.append(text[i])
++                i += 1
++        elif interp_stack and text[i] == "{":
++            interp_stack[-1] += 1
++            out.append("{")
++            i += 1
++        elif interp_stack and text[i] == "}":
++            interp_stack[-1] -= 1
++            if interp_stack[-1] == 0:
++                out.append(" ")
++            else:
++                out.append("}")
++            i += 1
++        else:
++            out.append(text[i])
++            i += 1
 +    return "".join(out)
 +
 +
@@ -834,7 +870,11 @@ index 0000000..f52d1aa
 +        return 0
 +
 +    use_live = args.live or (args.research_dir is not None)
-+    cert = run_audit(live=use_live, research_dir=args.research_dir, upstream_commit=args.upstream_commit)
++    try:
++        cert = run_audit(live=use_live, research_dir=args.research_dir, upstream_commit=args.upstream_commit)
++    except MinimaxCryptError as exc:
++        sys.stderr.write(f"AUDIT_FAILED {exc.code}: {exc.detail}\n")
++        return 2
 +    raw = canonical_json_bytes(cert)
 +    if args.output:
 +        with open(args.output, "wb") as fh:
@@ -2894,10 +2934,10 @@ index 0000000..afb0365
 +    return body
 diff --git a/studies/expedition-minimax-cryptanalysis-audit109r/test_minimax_cryptanalysis_r5.py b/studies/expedition-minimax-cryptanalysis-audit109r/test_minimax_cryptanalysis_r5.py
 new file mode 100644
-index 0000000..fc6d81f
+index 0000000..9b4c938
 --- /dev/null
 +++ b/studies/expedition-minimax-cryptanalysis-audit109r/test_minimax_cryptanalysis_r5.py
-@@ -0,0 +1,1084 @@
+@@ -0,0 +1,1160 @@
 +"""Assertion-free R5 adversarial, wrong-value, and mutation-killing test suite for
 +the MiniMax-AI/Research Cryptography Portal Clean-Room Audit.
 +
@@ -3728,6 +3768,12 @@ index 0000000..fc6d81f
 +        self.assertEqual(a._strip_lean_comments('def unclosed := "abc'), 'def unclosed := ""')
 +        self.assertEqual(a._strip_lean_comments('def unclosed_raw := r#"abc'), 'def unclosed_raw := ""')
 +        self.assertEqual(a._strip_lean_comments("def bar := r + 1"), "def bar := r + 1")
++        self.assertEqual(a._strip_lean_comments("r"), "r")
++        self.assertEqual(a._strip_lean_comments("r#"), "r#")
++        self.assertEqual(a._strip_lean_comments("'a"), "'a")
++        self.assertEqual(a.scan_lean4_lexical('r"sorry" ++ x'), [])
++        self.assertEqual(a.scan_lean4_lexical('r"\\" ; sorry ; "x'), ["sorry"])
++        self.assertEqual(a.scan_lean4_lexical('def x := bar_r"\\"\ntheorem t : False := by sorry\ndef y := "x"'), [])
 +        self.assertTrue(a._is_lean_ident_char("a"))
 +        self.assertTrue(a._is_lean_ident_char("_"))
 +        self.assertFalse(a._is_lean_ident_char(" "))
@@ -3761,6 +3807,69 @@ index 0000000..fc6d81f
 +        self.assertEqual(a.scan_lean4_lexical("def y := Lean.ofReduceNat 0\n"), ["ofReduceNat"])
 +        self.assertEqual(a.scan_lean4_lexical('@[extern "c_bad"] opaque badFn : Nat\n'), ["extern"])
 +        self.assertEqual(a.scan_lean4_lexical("set_option debug.skipKernelTC true\n"), ["set_option debug.skipKernelTC"])
++
++        # Lean 4 interpolated strings s!"..." / m!"..." / f!"..." & DecideConfig variants
++        self.assertEqual(a._strip_lean_comments('s!"abc"'), '""')
++        self.assertEqual(a._strip_lean_comments('s!"a{sorry}b"'), ' sorry ""')
++        self.assertEqual(a._strip_lean_comments("{ a := 1 }"), "{ a := 1 }")
++        self.assertEqual(a.scan_lean4_lexical('def s : String := s!"{(sorry : Nat)}"\n'), ["sorry"])
++        self.assertEqual(a.scan_lean4_lexical('def s := s!"{by sorry}"\n'), ["sorry"])
++        self.assertEqual(a.scan_lean4_lexical('def s := s!"{sorryAx}"\n'), ["sorryAx"])
++        self.assertEqual(a.scan_lean4_lexical('s!"{sorry}" ++ x'), ["sorry"])
++        self.assertEqual(a.scan_lean4_lexical('def m := m!"{admit}"\n'), ["admit"])
++        self.assertEqual(a.scan_lean4_lexical('def f := f!"{native_decide}"\n'), ["native_decide"])
++        self.assertEqual(a.scan_lean4_lexical('def s := s!"a { s!"{sorry}" } b"\n'), ["sorry"])
++        self.assertEqual(a.scan_lean4_lexical('def s := s!"{ { a := 1 } ; sorry }"\n'), ["sorry"])
++        self.assertEqual(a.scan_lean4_lexical('def s := s!"{ /- } -/ sorry }"\n'), ["sorry"])
++        self.assertEqual(a.scan_lean4_lexical('def s := s!"{ let a := "}"; sorry }"\n'), ["sorry"])
++        self.assertEqual(a.scan_lean4_lexical('def s := s!"{ let c := \'}\'; sorry }"\n'), ["sorry"])
++        self.assertEqual(a.scan_lean4_lexical('def s := s!"-- {sorry}"\n'), ["sorry"])
++        self.assertEqual(a.scan_lean4_lexical('def s := s!"{ by decide (config := { native := true }) }"\n'), ["decide +native"])
++        self.assertEqual(a.scan_lean4_lexical('def s := s!"\\\\" ; sorry\n'), ["sorry"])
++        self.assertEqual(a.scan_lean4_lexical('def s := s!"{sorry'), ["sorry"])
++        # Benign interpolated-string controls (0 false positives)
++        self.assertEqual(
++            a.scan_lean4_lexical(
++                'def ok1 := s!"hello \\{sorry\\}"\n'
++                'def ok2 := s!"\\"sorry\\""\n'
++                'def ok3 := s!"sorry"\n'
++                'def ok4 := s!"{1} sorry"\n'
++                'def ok5 := foo_s!"{sorry}"\n'
++                'def ok6 := k!"{sorry}"\n'
++            ),
++            [],
++        )
++        # Parenthesized/type-ascribed decide config & bound DecideConfig records (+ benign non-FP)
++        self.assertEqual(
++            a.scan_lean4_lexical("theorem t : True := by decide (config := ({ native := true } : Lean.Elab.Tactic.DecideConfig))\n"),
++            ["decide +native"],
++        )
++        self.assertEqual(
++            a.scan_lean4_lexical("def cfg : DecideConfig := { native := true }\ntheorem t : True := by decide (config := cfg)\n"),
++            ["decide +native"],
++        )
++        self.assertEqual(
++            a.scan_lean4_lexical("def cfg : Lean.Elab.Tactic.DecideConfig := ({ kernel := false, native := true })\n"),
++            ["decide +native"],
++        )
++        self.assertEqual(
++            a.scan_lean4_lexical("def cfg := ({ native := true } : Lean.Elab.Tactic.DecideConfig)\n"),
++            ["decide +native"],
++        )
++        self.assertEqual(
++            a.scan_lean4_lexical("def cfg := { native := true : DecideConfig }\n"),
++            ["decide +native"],
++        )
++        self.assertEqual(
++            a.scan_lean4_lexical(
++                "def ok1 : DecideConfig := { native := false }\n"
++                "def ok2 : DecideConfig := { my_native := true }\n"
++                "def ok3 := ({ native := false } : Lean.Elab.Tactic.DecideConfig)\n"
++                "def ok4 : OtherConfig := { native := true }\n"
++                "def ok5 := ({ native := true } : OtherConfig)\n"
++            ),
++            [],
++        )
 +
 +        # --- Live loader pin enforcement, no-.git refusal & CLI tests ---
 +        self._assert_err("PATH_REQUIRED", a.run_audit, True, None)
@@ -3970,6 +4079,13 @@ index 0000000..fc6d81f
 +                with mock.patch.object(a, "run_audit", return_value={"all_gates_passed": True}) as m_ra, mock.patch.object(sys, "stdout", io.StringIO()):
 +                    self.assertEqual(a.main(["--research-dir", syn_root, "--upstream-commit", o.UPSTREAM_COMMIT]), 0)
 +                    m_ra.assert_called_once_with(live=True, research_dir=syn_root, upstream_commit=o.UPSTREAM_COMMIT)
++
++                # Unmocked CLI error handling (--live without --research-dir -> rc=2, coded stderr, 0 tracebacks)
++                cli_err = io.StringIO()
++                with mock.patch.object(sys, "stderr", cli_err):
++                    self.assertEqual(a.main(["--live"]), 2)
++                self.assertIn("AUDIT_FAILED PATH_REQUIRED", cli_err.getvalue())
++                self.assertNotIn("Traceback", cli_err.getvalue())
 +
 +
 +def run_all():

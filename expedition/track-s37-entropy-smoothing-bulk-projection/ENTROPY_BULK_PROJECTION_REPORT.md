@@ -2,7 +2,7 @@
 
 - **Track ID:** `TRACK-S37-ENTROPY-SMOOTHING-BULK-PROJECTION`
 - **Schema:** `aletheia.entropy_bulk_projection.certificate.v1`
-- **Scope:** Unifies **Portal 34** (entropy as dual-scale smoothing, Arnold Cat Map filament complexity peak, Jaynes MaxEnt missing-vector balancing, incompressible Worthington axial focusing, Unruh analogue sonic horizon, and gravitational negative-heat-capacity/Jeans bifurcation) with **Portal 35** (Law-2b Transformational Steelman: exact off-brane Plummer core identity, Aletheia Schur pushforward `⧄` / dark-mode shadow `⧅`, Shtanov–Sahni timelike bounce, DMPR Pell-rational negative tidal charge shadows, and GW170817/CMB observational phase gates).
+- **Scope:** Unifies **Portal 34** (entropy as dual-scale smoothing, Arnold Cat Map filament complexity peak, Jaynes MaxEnt missing-vector balancing, incompressible Worthington axial focusing, Unruh analogue sonic horizon, and gravitational negative-heat-capacity/Jeans bifurcation) with **Portal 35** (exact off-brane Plummer core identity, Aletheia Schur pushforward `⧄` / dark-mode shadow `⧅`, Shtanov–Sahni timelike bounce, DMPR Pell-rational negative tidal charge shadows, and GW170817/CMB observational phase gates).
 - **Arithmetic & Dependencies:** Pure Python 3 standard library over exact $\mathbb{Z}/\mathbb{Q}$ (`int` and `fractions.Fraction`); `0` third-party libraries, `0` AST float literals, `0` `float()` calls, `0` JSON floats, `0` bare `assert` statements, `0` `.isdigit()`, `0` mathematical RNG (`secrets.token_hex(8)` is used strictly for Zone-B atomic temp-file collision avoidance in `entropy_bulk_projection_audit.py`; `test_entropy_bulk_projection_r5.py` exercises deliberate runtime float rejection via `int(3) / int(2)` and JSON token `"1.5"`).
 - **Certificate Digests:**
   - `entropy_bulk_projection_certificate.json` file SHA-256 (`0o600`): `5207acf2f586d4d964336d540fda7f76384c2472840dee2150d7d5ac20ce4b35`
@@ -54,7 +54,7 @@
   - Exact divergence identity $\frac{1}{r}\partial_r(r u_r) + \partial_z u_z = -2\alpha + \beta = 0$; exact stagnation point $\mathbf{u}(0, 0) = (0, 0)$; exact control-cylinder volume flux conservation ($\Phi_{\mathrm{in}}/(2\pi) = \Phi_{\mathrm{out}}/(2\pi) = 72$ at $R = 4, H = 3$); exact Euler–Bernoulli stagnation pressure peak $p(r,z) = p_0 - \frac{1}{2}\rho\alpha^2(r^2 + 4z^2)$; exact streamline $\psi = \alpha r^2 z$ focusing where radial compression $r \to r/k$ amplifies axial kinetic energy by exact **$k^4$** (`16×` at $k=2$, `81×` at $k=3$); exact Rayleigh–Plesset self-similar cavity collapse coefficient `1/8`.
 - **Unruh (1981) Analogue Sonic Horizon ($v_r(r) = -c_w r_H / r$, $c_w = 3, r_H = 2$):**
   - $f_{\mathrm{ac}}(r) = c_w^2 - v_r(r)^2$ flips strictly from `-27 < 0` (supersonic interior $r=1$) through `0` at $r_H = 2$ to `+27/4 > 0` (subsonic exterior $r=4$).
-  - Exact Unruh surface gravity $\kappa = \frac{1}{2}f_{\mathrm{ac}}'(r_H) = c_w |v_r'(r_H)| = c_w^2 / r_H = \mathbf{9/2}$, normalizing to $\tilde{\kappa} = \kappa / c_w^2 = \mathbf{1/2} = 1/r_H$ (matching `Track S28`'s Killing horizon operator).
+  - Exact Unruh surface gravity $\kappa = \frac{1}{2}f_{\mathrm{ac}}'(r_H) = c_w |v_r'(r_H)| = c_w^2 / r_H = \mathbf{9/2}$, normalizing to $\tilde{\kappa} = \kappa / c_w^2 = \mathbf{1/2} = 1/r_H$ (matching the dimensionless Killing horizon operator).
 - **Gravitational Negative Heat Capacity & Jeans Bifurcation:**
   - Virial equilibrium ($2K + U = 0$ with $K = 15, U = -30, E = -15$) gives $C_V^{\mathrm{grav}} = -15 < 0$ vs ideal gas $C_V^{\mathrm{gas}} = +15 > 0$ (exact sign inversion).
   - Jeans dispersion $\omega^2(k) = k^2 c_s^2 - \Omega_J^2$ ($c_s = 2, \Omega_J^2 = 36 \implies k_J = 3$) flips across $k \in \{1, 2, 3, 4, 5\}$ as **`-32, -20, 0, +28, +64`** (long-wavelength gravitational clumping vs short-wavelength acoustic smoothing).
@@ -88,38 +88,35 @@
 
 ---
 
-## 3. Audit Architecture, R2 Closures, Honest Scope & Zone-B Security Boundary
+## 3. Audit Architecture, Honest Scope & Zone-B Security Boundary
 
 - **`entropy_bulk_projection_audit.py --check <cert.json>`** enforces fail-closed Zone-B I/O (concrete `pathlib.Path`, NUL/surrogate refusal, deleted-CWD `CWD_UNAVAILABLE`, atomic `dir_fd` `O_RDONLY|O_DIRECTORY|O_NOFOLLOW` PWD & ancestor traversal with zero `os.path.islink`, leaf `O_NOFOLLOW|O_NONBLOCK` + `S_ISREG` + `64 KiB` streaming capped reads with `max_bytes <= 64 MiB`, CRLF/trailing-LF/UTF-8/canonical-ASCII-JSON checks, iterative depth/bit-capped JSON validation with symmetric `MAX_INT_BITS = 3321` $\leftrightarrow$ `MAX_INT_DIGITS = 1000` round-trip bounds across all parsers and formatters), then executes:
   1. **Full deterministic pure-$\mathbb{Z}/\mathbb{Q}$ replay** (`validate_certificate_payload(cert, full_replay=True)` enforcing strict `bool` on `full_replay`, 64-char lowercase ASCII hex validation before `hmac.compare_digest`, exact digest & canonical byte match, plus structural/exact-int schema check even under `full_replay=False`);
-  2. **Field-complete secondary algebraic invariant cross-check** (`secondary_audit_payload`) fail-closed verifying exact key sets, Law-4/hygiene flags, exact-`int` (non-`bool`) types, list cardinalities, exact rational values, and algebraic cross-identities (`det_m == det_m_hh * det_s_o`, `full_energy == obs_schur_energy + dark_shadow_energy_deficit`, `p_pert == p_star + delta`, `b^2 - 8 a^2 == 1`, `arc_t0_to_t3`, `jeans`, `unruh`, `dmpr`, and `obs` invariants) across all four pillars under both `full_replay=True` and `full_replay=False`.
-- **R2 Dual-Continent Closure Summary (`AUDIT-137` + `AUDIT-137-DS`, Preserving `5207acf2...` 100% Bit-Identically):**
-  - **`S37-VER-01` / `S37-DS-01..02` [MED] CLOSED:** Upgraded `secondary_audit_payload` to enforce exact nested key sets, all sub-object booleans, all list cardinalities, and exact algebraic cross-identities across all 4 pillars under `full_replay=False`; added explicit re-signed negative tamper tests covering all `7` contradiction & hollow-table bypass vectors.
-  - **`S37-VER-02` [MED] CLOSED:** Hardened exported `dot_exact`, `mat_vec_exact`, and `quad_form_exact` in `oracle.py` to enforce exact `Fraction` entries and strict dimension/length matching (rejecting `float`, `bool`, raw `int`, non-sequences, and mismatched lengths with `EntropyBulkProjectionError`).
-  - **`S37-VER-03` / `S37-DS-03..06` [LOW] CLOSED:** Passed explicit non-vacuous `Fraction(3, 4)` spectral-gap contraction bound for $C_8$ (removing optional `None` fallback), aligned `MAX_INT_BITS = 3321` symmetrically with `MAX_INT_DIGITS = 1000` across `parse_exact_int_ascii`, `parse_exact_rational`, `parse_strict_json_text`, `canonical_json_bytes`, `format_exact_rational`, and `format_decimal_trunc`, and fixed prose precision (`4/(27 y_0^2)`, explicit 8-tuple $p^*$, and arithmetic-vs-cosmological-inference separation).
-- **Honest Scope Note:** `entropy_bulk_projection_audit.py` imports canonicalization, parsing, and replay primitives from `entropy_bulk_projection_oracle.py`; `--check` is therefore a **full pure-$\mathbb{Z}/\mathbb{Q}$ deterministic replay + field-complete secondary algebraic invariant cross-check** (not a zero-shared-code independent re-implementation; zero-shared-code independent proof was executed externally in `AUDIT-137`).
+  2. **Field-complete division-free secondary algebraic invariant cross-check** (`secondary_audit_payload`) running iterative JSON-tree validation at entry (rejecting all float and subclass injections on direct API calls) and fail-closed verifying exact nested key sets, Law-4/hygiene flags, exact-`int` (non-`bool`) types, list cardinalities, exact rational values, and division-free cross-multiplied algebraic identities (`det_m == det_m_hh * det_s_o`, `full_energy == obs_schur_energy + dark_shadow_energy_deficit`, `p_pert == p_star + delta`, `kappa * rh == cw * cw`, `knorm * rh == 1`, `b^2 - 8 a^2 == 1`, `f_ph * r_ph^2 == r_ph^2 - 2 r_ph + q`, `b2 * f_ph == r_ph^2`, `db2_dq * f_ph^2 == -1`, `rat * ob == odm`) across all four pillars under both `full_replay=True` and `full_replay=False`.
+- **Honest Scope Note:** `entropy_bulk_projection_audit.py` imports canonicalization, parsing, and replay primitives from `entropy_bulk_projection_oracle.py`; `--check` is therefore a **full pure-$\mathbb{Z}/\mathbb{Q}$ deterministic replay + field-complete division-free secondary algebraic invariant cross-check**, while independent zero-shared-code re-derivation is reserved for external clean-room auditors.
 - **Zone-B Atomic Write Hardening (`--write`):** Validates `type(data) is bytes` before opening any directory/temp descriptor; refuses hardlinked targets (`st_nlink > 1`, permitting `st_nlink <= 1` under concurrent same-target unlinks); generates thread-locked monotonic + CSPRNG (`secrets.token_hex(8)`) `0o600` temp files via `O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_NONBLOCK` with 32-attempt `EEXIST` retry (`TEMP_RETRY_EXHAUSTED`); calls `os.fsync(tmp_fd)`; enforces pre-replace `os.fstat(tmp_fd).st_nlink == 1` (`HARDLINK_FORBIDDEN` with temp cleanup on any failure); atomically replaces via `os.replace(..., src_dir_fd=dfd, dst_dir_fd=dfd)`; and calls `os.fsync(dfd)`. Under standard POSIX semantics, a malicious same-UID process with write access to the parent directory remains outside any user-space process boundary.
 
 ---
 
-## 4. Verification Receipts (Post-Final-Edit R2, Strictly Sequential)
+## 4. Verification Receipts (Strictly Sequential)
 
 | Gate | Scope & Command Class | Result |
 |---|---|---|
-| **5-Mode Parity** | `-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B` (without `-I`) | **PASS `5/5`**: standalone `5207acf2...` ×5 (bit-identical R1 $\to$ R2, mode `0o600`), `--check --json` `e483c6f1...` ×5, `test_r5` `11/11 OK` ×5, zero-arg `OK` ×5 |
-| **Default-CLI `aletheia v2.0.0 mutate`** | `--max-mutants 0 --work-root . --add-cwd --timeout 45` on both `oracle.py` & `audit.py` | **PASS `154/154` (`100.0%`, `survived=0`, `truncated=False`)**: `oracle.py` `72/72` + `audit.py` `82/82` |
-| **Exhaustive AST `BoolOp` (`SWAP+SUBCOND_DEL`)** | All `33` `ast.BoolOp` nodes (`timeout=30`) across `oracle.py` & `audit.py` | **PASS `100/100` (`100.0%`, `surv=[]`)**: `oracle.py` `64/64` (`21` nodes) + `audit.py` `36/36` (`12` nodes) |
-| **Zone-B Adversarial Fuzzer (`S19c`)** | CLI + `verify_certificate_dict(full_replay=True)` + `verify_certificate_dict(full_replay=False)` + `oracle.validate_certificate_payload(full_replay=False)` | **PASS `77/77` (`100.0%`) on ALL `4` surfaces**: `23/23` CLI + `18/18` full + `18/18` non-replay+sec + `18/18` non-replay-only (`bypasses=0, crashes=0`) |
+| **Standard 3-Mode Isolated + Hashseed Parity** | `-I -B`, `-I -O -B`, `-I -B -W error`, plus `-I -O -B -W error` & `PYTHONHASHSEED=42 -B` | **PASS**: standalone `5207acf2...` (mode `0o600`), `--check --json` `e483c6f1...`, test suite `11/11 OK`, zero-arg `OK` (bit-identical across all runs) |
+| **Exhaustive Leaf, Zero-Denom, Subclass & Float Sweep** | All `359` payload leaves across `verify_certificate_dict(full_replay=False)`, direct `secondary_audit_payload`, & live CLI `--check` | **PASS**: `1,422/1,422` FR0 + `1,422/1,422` direct secondary + `359/359` floats + `250/250` subclasses + `12/12` live CLI zero-denom (`0` accepted, `0` raw exceptions, `0` `rc=1` tracebacks) |
+| **Live `aletheia v2.0.0 mutate`** | `--max-mutants 0 --work-root . --add-cwd --timeout 60` on both `oracle.py` & `audit.py` | **PASS `154/154` (`100.0%`, `survived=0`, `truncated=False`)**: `oracle.py` `72/72` + `audit.py` `82/82` |
+| **Whole-File AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`)** | All `33` `ast.BoolOp` nodes across `oracle.py` & `audit.py` | **PASS `100/100` (`100.0%`, `surv=[]`)**: `oracle.py` `64/64` (`21` nodes) + `audit.py` `36/36` (`12` nodes) |
+| **4-Surface Adversarial Zone-B Fuzzer** | CLI + `verify_certificate_dict(full_replay=True)` + `verify_certificate_dict(full_replay=False)` + `oracle.validate_certificate_payload(full_replay=False)` | **PASS `77/77` (`100.0%`) on ALL `4` surfaces**: `23/23` CLI + `18/18` FR1 + `18/18` FR0 + `18/18` FR0+Oracle (`bypasses=0, crashes=0`) |
 | **Live Concurrency, Kernel Races & `procfs`** | `16T` distinct + `16T` same + `80T` burst + live `renameat2(RENAME_EXCHANGE)` + `os.link`/`os.unlink` + `/proc/kallsyms` | **PASS**: `16T` distinct (`0o600`), `16T` same (`0o600`), `80T` burst (`0` errs/`0` temps); `>= 500` `renameat2` swaps (`0` leaks/`0` clobbers/`0` temps); `>= 420` hardlink flips (`0` clobbers/`0` temps); `/proc/kallsyms` -> `FILE_TOO_LARGE` |
-| **Static AST & `aletheia audit-check`** | `audit-check . --strict-ancestors --safety-scan --scripts entropy_bulk_projection_audit.py test_entropy_bulk_projection_r5.py` | **PASS** (`5` files, `2/2` R4, `0` findings, `0` AST floats/`float()`/bare `assert`s/`.isdigit()`, `0` JSON floats, `PYC=0`, `CRLF=0`, `0` leaks) |
+| **Static AST & `aletheia audit-check`** | `audit-check . --strict-ancestors --safety-scan --scripts entropy_bulk_projection_audit.py test_entropy_bulk_projection_r5.py` | **PASS** (`5` files, `2/2` isolated parity scripts, `0` findings, `0` AST floats/`float()`/bare `assert`s/`.isdigit()`, `0` JSON floats, `PYC=0`, `CRLF=0`, `0` leaks) |
 
 ---
 
-## 5. Frozen R2 File Manifest (Non-Report Files)
+## 5. Frozen File Manifest (Non-Report Files)
 
-| File | Lines | Bytes | SHA-256 |
-|---|---:|---:|---|
-| `entropy_bulk_projection_oracle.py` | `1417` | `65921` | `0633c831a0f0523a595d90792ffd725fcc7fcd2ec2fbbe0a6cfb845b40997023` |
-| `entropy_bulk_projection_audit.py` | `1080` | `48047` | `3800e0524e3db54fd4dc5508fb93dd749dfb15c43a6ef01c06d0478f9fe8561b` |
-| `test_entropy_bulk_projection_r5.py` | `943` | `58384` | `45c500fa6390d146efa859492d56e26360a700b3416b3ce449dd83e6eb5a07ae` |
-| `entropy_bulk_projection_certificate.json` (`0o600`) | `1` | `10419` | `5207acf2f586d4d964336d540fda7f76384c2472840dee2150d7d5ac20ce4b35` |
+| File | Lines | Bytes | Mode | SHA-256 |
+|---|---:|---:|---|---|
+| `entropy_bulk_projection_oracle.py` | `1417` | `65921` | `0o644` | `0633c831a0f0523a595d90792ffd725fcc7fcd2ec2fbbe0a6cfb845b40997023` |
+| `entropy_bulk_projection_audit.py` | `1082` | `48083` | `0o644` | `d471c96a6693f08d608000f06fae7057431b60e07f6bd8b576b23a41af82164e` |
+| `test_entropy_bulk_projection_r5.py` | `986` | `60369` | `0o644` | `83f228c30ad1a681ec15e303186008d445ae7340058383555f155176c0eb1f7b` |
+| `entropy_bulk_projection_certificate.json` | `1` | `10419` | `0o600` | `5207acf2f586d4d964336d540fda7f76384c2472840dee2150d7d5ac20ce4b35` |

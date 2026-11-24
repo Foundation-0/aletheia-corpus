@@ -1,8 +1,8 @@
 diff --git a/aletheia/calculus.py b/aletheia/calculus.py
-index 5781357..c4a4c55 100644
+index 5781357..e66f58c 100644
 --- a/aletheia/calculus.py
 +++ b/aletheia/calculus.py
-@@ -46,11 +46,20 @@ def require(cond: bool, code: str, msg: str) -> None:
+@@ -46,12 +46,26 @@ def require(cond: bool, code: str, msg: str) -> None:
          raise CalculusError(code, msg)
  
  
@@ -12,19 +12,26 @@ index 5781357..c4a4c55 100644
  def is_exact_int(x: Any) -> bool:
 -    return isinstance(x, int) and not isinstance(x, bool)
 +    return type(x) is int
++
++
++def _require_serializable_int(n: Any) -> int:
++    require(is_exact_int(n), "INVALID_INT_TYPE", "Serializable integer must be exact int")
++    require(
++        n.bit_length() <= MAX_SERIALIZED_INT_BITS,
++        "VALUE_SERIALIZATION_LIMIT",
++        f"Integer component exceeds {MAX_SERIALIZED_INT_BITS}-bit serialization limit",
++    )
++    return n
  
  
  def frac_str(x: Fraction) -> str:
-+    require(
-+        x.numerator.bit_length() <= MAX_SERIALIZED_INT_BITS
-+        and x.denominator.bit_length() <= MAX_SERIALIZED_INT_BITS,
-+        "VALUE_SERIALIZATION_LIMIT",
-+        f"Rational component exceeds {MAX_SERIALIZED_INT_BITS}-bit serialization limit",
-+    )
-     return f"{x.numerator}/{x.denominator}"
+-    return f"{x.numerator}/{x.denominator}"
++    require(type(x) is Fraction, "INVALID_FRACTION_TYPE", "frac_str requires exact Fraction")
++    return f"{_require_serializable_int(x.numerator)}/{_require_serializable_int(x.denominator)}"
  
  
-@@ -941,6 +950,10 @@ def op_r5_gate(spec: R5Spec, target: Any) -> GateResult:
+ def canonical_json(obj: Any) -> str:
+@@ -941,6 +955,10 @@ def op_r5_gate(spec: R5Spec, target: Any) -> GateResult:
  # 4. Live Unicode & ASCII Fallback Lexer + Recursive-Descent Parser + Evaluator
  # =============================================================================
  
@@ -35,7 +42,7 @@ index 5781357..c4a4c55 100644
  GLYPH_TO_TOKEN = {
      "\u29c4": "SCHUR",    # ⧄
      "\u29c5": "SHADOW",   # ⧅
-@@ -965,6 +978,7 @@ ASCII_TO_TOKEN = {
+@@ -965,6 +983,7 @@ ASCII_TO_TOKEN = {
  
  
  def tokenize(expr: str) -> list[tuple[str, str]]:
@@ -43,7 +50,7 @@ index 5781357..c4a4c55 100644
      tokens: list[tuple[str, str]] = []
      i = 0
      n = len(expr)
-@@ -1003,13 +1017,13 @@ def tokenize(expr: str) -> list[tuple[str, str]]:
+@@ -1003,13 +1022,13 @@ def tokenize(expr: str) -> list[tuple[str, str]]:
              tokens.append((ch, ch))
              i += 1
              continue
@@ -61,7 +68,7 @@ index 5781357..c4a4c55 100644
                      j += 1
              tokens.append(("NUM", expr[i:j]))
              i = j
-@@ -1026,14 +1040,45 @@ def tokenize(expr: str) -> list[tuple[str, str]]:
+@@ -1026,14 +1045,45 @@ def tokenize(expr: str) -> list[tuple[str, str]]:
      return tokens
  
  
@@ -108,7 +115,7 @@ index 5781357..c4a4c55 100644
  
      def peek(self) -> tuple[str, str]:
          return self.tokens[self.pos]
-@@ -1110,11 +1155,19 @@ class Parser:
+@@ -1110,11 +1160,19 @@ class Parser:
          tk = self.peek()[0]
          if tk in ("OBST", "INERTIA", "INERTIA_+", "INERTIA_0", "INERTIA_-"):
              self.consume()
@@ -130,7 +137,7 @@ index 5781357..c4a4c55 100644
              return ("NEG", arg)
          return self.parse_atom()
  
-@@ -1122,36 +1175,46 @@ class Parser:
+@@ -1122,36 +1180,47 @@ class Parser:
          tk, val = self.peek()
          if tk == "(":
              self.consume("(")
@@ -190,12 +197,13 @@ index 5781357..c4a4c55 100644
  
 -def eval_ast(node: Any, env: dict[str, Any]) -> Any:
 +def eval_ast(node: Any, env: dict[str, Any], *, _depth: int = 0, max_depth: int = MAX_EXPR_DEPTH) -> Any:
++    require(is_exact_int(max_depth) and max_depth >= 1, "INVALID_MAX_DEPTH", "max_depth must be a positive integer")
 +    require(_depth <= max_depth, "EXPR_DEPTH_EXCEEDED", f"AST evaluation depth exceeds {max_depth}")
 +    nxt = _depth + 1
      tag = node[0]
      if tag == "NUM":
          return node[1]
-@@ -1160,64 +1223,64 @@ def eval_ast(node: Any, env: dict[str, Any]) -> Any:
+@@ -1160,64 +1229,64 @@ def eval_ast(node: Any, env: dict[str, Any]) -> Any:
          require(name in env, "UNBOUND_VAR", f"Unknown identifier {name!r}")
          return env[name]
      if tag == "TUPLE":
@@ -278,18 +286,54 @@ index 5781357..c4a4c55 100644
          if fn == "rk":
              arg = args[0]
              return Fraction(arg.r_cross if isinstance(arg, ShadowRecord) else qrank(arg))
-@@ -1968,8 +2031,9 @@ def build_default_env() -> dict[str, Any]:
+@@ -1968,26 +2037,32 @@ def build_default_env() -> dict[str, Any]:
      }
  
  
 -def serialize_calculus_value(val: Any) -> tuple[str, Any]:
 +def serialize_calculus_value(val: Any, *, _depth: int = 0, max_depth: int = MAX_EXPR_DEPTH) -> tuple[str, Any]:
      """Serialize any exact calculus value into zero-float canonical JSON form."""
++    require(is_exact_int(max_depth) and max_depth >= 1, "INVALID_MAX_DEPTH", "max_depth must be a positive integer")
 +    require(_depth <= max_depth, "VALUE_DEPTH_EXCEEDED", f"Serialized value nesting exceeds {max_depth}")
      if isinstance(val, bool):
          return ("bool", val)
      if isinstance(val, Fraction):
-@@ -2008,9 +2072,9 @@ def serialize_calculus_value(val: Any) -> tuple[str, Any]:
+         return ("rational", frac_str(val))
+     if is_exact_int(val):
+-        return ("int", val)
++        return ("int", _require_serializable_int(val))
+     if isinstance(val, InertiaTriple):
+-        return ("inertia_triple", list(val.as_tuple()))
++        a, b, c = val.as_tuple()
++        return (
++            "inertia_triple",
++            [_require_serializable_int(a), _require_serializable_int(b), _require_serializable_int(c)],
++        )
+     if isinstance(val, IndexSet):
+-        return ("index_set", list(val.indices))
++        return ("index_set", [_require_serializable_int(i) for i in val.indices])
+     if isinstance(val, CocycleZ2):
+         return ("cocycle_z2", list(val.signs))
+     if isinstance(val, ShadowRecord):
+         return (
+             "shadow_record",
+             {
+-                "dim_dark": val.dim_dark,
+-                "r_cross": val.r_cross,
++                "dim_dark": _require_serializable_int(val.dim_dark),
++                "r_cross": _require_serializable_int(val.r_cross),
+                 "kernel_basis": [[frac_str(c) for c in vec] for vec in val.kernel_basis],
+                 "coupling_map": (
+                     [[frac_str(c) for c in row] for row in val.coupling_map]
+@@ -2002,15 +2077,15 @@ def serialize_calculus_value(val: Any) -> tuple[str, Any]:
+             {
+                 "passed": val.passed,
+                 "accept_target": val.accept_target,
+-                "killed": val.killed,
+-                "total_mutants": val.total_mutants,
++                "killed": _require_serializable_int(val.killed),
++                "total_mutants": _require_serializable_int(val.total_mutants),
+                 "kill_ratio": frac_str(val.kill_ratio),
              },
          )
      if isinstance(val, tuple):
@@ -301,7 +345,7 @@ index 5781357..c4a4c55 100644
      raise CalculusError("UNSERIALIZABLE_VALUE", f"Cannot serialize value of type {type(val).__name__}")
  
  
-@@ -2032,7 +2096,7 @@ def list_glyphs() -> dict[str, Any]:
+@@ -2032,7 +2107,7 @@ def list_glyphs() -> dict[str, Any]:
  
  def eval_calculus_expression(expr: str, env: dict[str, Any] | None = None) -> dict[str, Any]:
      """Lex, parse, and evaluate an exact pure-Q Unicode or ASCII operator-calculus expression."""
@@ -311,7 +355,7 @@ index 5781357..c4a4c55 100644
      tokens = tokenize(expr)
      ast = Parser(tokens).parse()
 diff --git a/aletheia/diagnose.py b/aletheia/diagnose.py
-index ab11253..31d2192 100644
+index ab11253..294f8e5 100644
 --- a/aletheia/diagnose.py
 +++ b/aletheia/diagnose.py
 @@ -24,7 +24,7 @@ import re
@@ -363,7 +407,7 @@ index ab11253..31d2192 100644
              msgs.append(obj)
      return msgs
  
-@@ -139,8 +156,8 @@ def diagnose_expedition(
+@@ -139,12 +156,12 @@ def diagnose_expedition(
              r1 += 50
              ev1.append("board JSONL has 0 posts from cartographer / portal-keeper")
          else:
@@ -374,6 +418,11 @@ index ab11253..31d2192 100644
              if len(keeper_msgs) == 1 and "[done]" in str(keeper_msgs[0].get("text", "")).lower() and max_seq >= 4:
                  r1 += 60
                  ev1.append("portal-keeper posted [done] once in Round 1 and went silent")
+-            elif max_seq >= 8 and last_seq < max_seq * 0.35:
++            elif max_seq >= 8 and last_seq * 20 < max_seq * 7:
+                 r1 += 35
+                 ev1.append(f"portal-keeper last posted at seq {last_seq}/{max_seq} (inactive in later waves)")
+ 
 diff --git a/aletheia/mde.py b/aletheia/mde.py
 index c0c133c..1bcf485 100644
 --- a/aletheia/mde.py
@@ -511,10 +560,10 @@ index c0c133c..1bcf485 100644
  
 diff --git a/tests/test_calculus_diagnose_mde_r5.py b/tests/test_calculus_diagnose_mde_r5.py
 new file mode 100644
-index 0000000..e4c4efd
+index 0000000..937c261
 --- /dev/null
 +++ b/tests/test_calculus_diagnose_mde_r5.py
-@@ -0,0 +1,495 @@
+@@ -0,0 +1,662 @@
 +#!/usr/bin/env python3
 +"""
 +Regression and mutation-hardening tests for bounded depth & ASCII digits in
@@ -560,6 +609,10 @@ index 0000000..e4c4efd
 +class _LyingStr(str):
 +    def split(self, *args: object, **kwargs: object) -> list[str]:
 +        return ["1", "2"]
++
++
++class _SubFrac(Fraction):
++    pass
 +
 +
 +def _run_cli(argv: list[str]) -> tuple[int, str, str]:
@@ -674,6 +727,16 @@ index 0000000..e4c4efd
 +            with self.assertRaises(calculus.CalculusError) as cm_md:
 +                calculus.Parser(calculus.tokenize("1"), max_depth=bad_md)  # type: ignore[arg-type]
 +            self.assertEqual(cm_md.exception.code, "INVALID_MAX_DEPTH")
++            with self.assertRaises(calculus.CalculusError) as cm_em:
++                calculus.eval_ast(("NUM", Fraction(1, 1)), {}, max_depth=bad_md)  # type: ignore[arg-type]
++            self.assertEqual(cm_em.exception.code, "INVALID_MAX_DEPTH")
++            with self.assertRaises(calculus.CalculusError) as cm_sm:
++                calculus.serialize_calculus_value(Fraction(1, 1), max_depth=bad_md)  # type: ignore[arg-type]
++            self.assertEqual(cm_sm.exception.code, "INVALID_MAX_DEPTH")
++        self.assertEqual(calculus.eval_ast(("NUM", Fraction(1, 1)), {}, max_depth=1), Fraction(1, 1))
++        self.assertEqual(calculus.eval_ast(("NUM", Fraction(1, 1)), {}, max_depth=2), Fraction(1, 1))
++        self.assertEqual(calculus.serialize_calculus_value(Fraction(1, 1), max_depth=1), ("rational", "1/1"))
++        self.assertEqual(calculus.serialize_calculus_value(Fraction(1, 1), max_depth=2), ("rational", "1/1"))
 +        self.assertTrue(calculus.is_exact_int(0))
 +        for bad_i in (True, False, _SubInt(1), _Color.ONE, "1"):
 +            self.assertFalse(calculus.is_exact_int(bad_i))
@@ -767,36 +830,150 @@ index 0000000..e4c4efd
 +                calculus._parse_rational_literal(bad_tok)  # type: ignore[arg-type]
 +            self.assertEqual(cm_r.exception.code, "INVALID_LITERAL_TYPE")
 +
-+        # Bounded rational serialization in frac_str (exact bit boundary passes; >14000-bit num/den & 5x1000-digit product fail closed).
++        # Bounded serialization across frac_str, exact int, and InertiaTriple (exact bit boundary passes; >14000-bit fails closed).
 +        max_bits = calculus.MAX_SERIALIZED_INT_BITS
 +        max_val = (1 << max_bits) - 1
 +        over_val = 1 << max_bits
 +        self.assertEqual(calculus.frac_str(Fraction(max_val, 1)), f"{max_val}/1")
 +        self.assertEqual(calculus.frac_str(Fraction(1, max_val)), f"1/{max_val}")
++        self.assertEqual(calculus.serialize_calculus_value(max_val), ("int", max_val))
++        self.assertEqual(
++            calculus.serialize_calculus_value(calculus.InertiaTriple(max_val, 0, -max_val)),
++            ("inertia_triple", [max_val, 0, -max_val]),
++        )
++        for bad_frac in (_SubFrac(1, 2), 1, "1/2"):
++            with self.assertRaises(calculus.CalculusError) as cm_bf:
++                calculus.frac_str(bad_frac)  # type: ignore[arg-type]
++            self.assertEqual(cm_bf.exception.code, "INVALID_FRACTION_TYPE")
++        with self.assertRaises(calculus.CalculusError) as cm_sf:
++            calculus.serialize_calculus_value(_SubFrac(1, 2))
++        self.assertEqual(cm_sf.exception.code, "INVALID_FRACTION_TYPE")
++        for bad_ser_int in (True, _SubInt(1), _Color.ONE, "1"):
++            with self.assertRaises(calculus.CalculusError) as cm_bi:
++                calculus._require_serializable_int(bad_ser_int)
++            self.assertEqual(cm_bi.exception.code, "INVALID_INT_TYPE")
 +        for huge_frac in (Fraction(over_val, 1), Fraction(1, over_val)):
 +            with self.assertRaises(calculus.CalculusError) as cm_fs:
 +                calculus.frac_str(huge_frac)
 +            self.assertEqual(cm_fs.exception.code, "VALUE_SERIALIZATION_LIMIT")
++        for huge_val in (
++            over_val,
++            -over_val,
++            calculus.InertiaTriple(over_val, 0, 0),
++            calculus.InertiaTriple(0, over_val, 0),
++            calculus.InertiaTriple(0, 0, -over_val),
++        ):
++            with self.assertRaises(calculus.CalculusError) as cm_hv:
++                calculus.serialize_calculus_value(huge_val)
++            self.assertEqual(cm_hv.exception.code, "VALUE_SERIALIZATION_LIMIT")
++        with self.assertRaises(calculus.CalculusError) as cm_env:
++            calculus.eval_calculus_expression("big", env={"big": 1 << 15000})
++        self.assertEqual(cm_env.exception.code, "VALUE_SERIALIZATION_LIMIT")
++
++        # Bounded serialization across IndexSet, ShadowRecord, and GateResult integer fields.
++        idx_ok = calculus.IndexSet((0, max_val, -max_val))
++        self.assertEqual(calculus.serialize_calculus_value(idx_ok), ("index_set", [0, max_val, -max_val]))
++        self.assertEqual(
++            calculus.eval_calculus_expression("idx", env={"idx": idx_ok})["value"],
++            [0, max_val, -max_val],
++        )
++
++        sh_ok = calculus.ShadowRecord(kernel_basis=(), coupling_map=None, dim_dark=max_val, r_cross=max_val)
++        sh_ser = calculus.serialize_calculus_value(sh_ok)
++        self.assertEqual(sh_ser[0], "shadow_record")
++        self.assertEqual(sh_ser[1]["dim_dark"], max_val)
++        self.assertEqual(sh_ser[1]["r_cross"], max_val)
++        sh_eval = calculus.eval_calculus_expression("sh", env={"sh": sh_ok})
++        self.assertEqual(sh_eval["value"]["dim_dark"], max_val)
++        self.assertEqual(sh_eval["value"]["r_cross"], max_val)
++
++        gr_ok = calculus.GateResult(
++            passed=True,
++            accept_target=True,
++            killed=max_val,
++            total_mutants=max_val,
++            kill_ratio=Fraction(1, 1),
++        )
++        gr_ser = calculus.serialize_calculus_value(gr_ok)
++        self.assertEqual(gr_ser[0], "gate_result")
++        self.assertEqual(gr_ser[1]["killed"], max_val)
++        self.assertEqual(gr_ser[1]["total_mutants"], max_val)
++        gr_eval = calculus.eval_calculus_expression("gr", env={"gr": gr_ok})
++        self.assertEqual(gr_eval["value"]["killed"], max_val)
++        self.assertEqual(gr_eval["value"]["total_mutants"], max_val)
++
++        for over_obj in (
++            calculus.IndexSet((over_val,)),
++            calculus.IndexSet((-over_val,)),
++            calculus.ShadowRecord(kernel_basis=(), coupling_map=None, dim_dark=over_val, r_cross=0),
++            calculus.ShadowRecord(kernel_basis=(), coupling_map=None, dim_dark=-over_val, r_cross=0),
++            calculus.ShadowRecord(kernel_basis=(), coupling_map=None, dim_dark=0, r_cross=over_val),
++            calculus.ShadowRecord(kernel_basis=(), coupling_map=None, dim_dark=0, r_cross=-over_val),
++            calculus.GateResult(passed=True, accept_target=True, killed=over_val, total_mutants=1, kill_ratio=Fraction(1, 1)),
++            calculus.GateResult(passed=True, accept_target=True, killed=-over_val, total_mutants=1, kill_ratio=Fraction(1, 1)),
++            calculus.GateResult(passed=True, accept_target=True, killed=1, total_mutants=over_val, kill_ratio=Fraction(1, 1)),
++            calculus.GateResult(passed=True, accept_target=True, killed=1, total_mutants=-over_val, kill_ratio=Fraction(1, 1)),
++        ):
++            with self.assertRaises(calculus.CalculusError) as cm_ov:
++                calculus.serialize_calculus_value(over_obj)
++            self.assertEqual(cm_ov.exception.code, "VALUE_SERIALIZATION_LIMIT")
++            with self.assertRaises(calculus.CalculusError) as cm_ove:
++                calculus.eval_calculus_expression("obj", env={"obj": over_obj})
++            self.assertEqual(cm_ove.exception.code, "VALUE_SERIALIZATION_LIMIT")
++
++        for bad_type_obj in (
++            calculus.IndexSet((True,)),  # type: ignore[arg-type]
++            calculus.IndexSet((_SubInt(1),)),
++            calculus.IndexSet((_Color.ONE,)),
++            calculus.ShadowRecord(kernel_basis=(), coupling_map=None, dim_dark=True, r_cross=0),  # type: ignore[arg-type]
++            calculus.ShadowRecord(kernel_basis=(), coupling_map=None, dim_dark=_SubInt(1), r_cross=0),
++            calculus.ShadowRecord(kernel_basis=(), coupling_map=None, dim_dark=0, r_cross=False),  # type: ignore[arg-type]
++            calculus.ShadowRecord(kernel_basis=(), coupling_map=None, dim_dark=0, r_cross=_SubInt(1)),
++            calculus.GateResult(passed=True, accept_target=True, killed=True, total_mutants=1, kill_ratio=Fraction(1, 1)),  # type: ignore[arg-type]
++            calculus.GateResult(passed=True, accept_target=True, killed=_SubInt(1), total_mutants=1, kill_ratio=Fraction(1, 1)),
++            calculus.GateResult(passed=True, accept_target=True, killed=1, total_mutants=False, kill_ratio=Fraction(1, 1)),  # type: ignore[arg-type]
++            calculus.GateResult(passed=True, accept_target=True, killed=1, total_mutants=_SubInt(1), kill_ratio=Fraction(1, 1)),
++        ):
++            with self.assertRaises(calculus.CalculusError) as cm_bt:
++                calculus.serialize_calculus_value(bad_type_obj)
++            self.assertEqual(cm_bt.exception.code, "INVALID_INT_TYPE")
++            with self.assertRaises(calculus.CalculusError) as cm_bte:
++                calculus.eval_calculus_expression("obj", env={"obj": bad_type_obj})
++            self.assertEqual(cm_bte.exception.code, "INVALID_INT_TYPE")
 +
 +        prod_5000 = "*".join([f"({nines})"] * 5)
-+        with self.assertRaises(calculus.CalculusError) as cm_p:
-+            calculus.eval_calculus_expression(prod_5000, env={})
-+        self.assertEqual(cm_p.exception.code, "VALUE_SERIALIZATION_LIMIT")
-+        inv_prod_5000 = "*".join([f"(1/{nines})"] * 5)
-+        with self.assertRaises(calculus.CalculusError) as cm_ip:
-+            calculus.eval_calculus_expression(inv_prod_5000, env={})
-+        self.assertEqual(cm_ip.exception.code, "VALUE_SERIALIZATION_LIMIT")
++        for huge_expr in (
++            prod_5000,
++            "*".join([f"(1/{nines})"] * 5),
++            f"({prod_5000}, 0, 0)",
++            f"(0, {prod_5000}, 0)",
++            f"(0, 0, {prod_5000})",
++            f"(-({prod_5000}), 0, 0)",
++            f"(({prod_5000}, 0, 0), 1)",
++        ):
++            with self.assertRaises(calculus.CalculusError) as cm_p:
++                calculus.eval_calculus_expression(huge_expr, env={})
++            self.assertEqual(cm_p.exception.code, "VALUE_SERIALIZATION_LIMIT", huge_expr)
 +
-+        rc_5k, out_5k, err_5k = _run_cli(["calculus", "--eval", prod_5000, "--json"])
-+        self.assertEqual(rc_5k, 2)
-+        self.assertEqual(err_5k, "")
-+        p_5k = parse_strict_json_text(out_5k, allow_float=False)
-+        self.assertEqual(p_5k["status"], "ERROR")
-+        self.assertEqual(p_5k["code"], "VALUE_SERIALIZATION_LIMIT")
++        for cli_argv in (
++            ["calculus", "--eval", prod_5000, "--json"],
++            ["calculus", "--eval", f"({prod_5000}, 0, 0)", "--json"],
++            ["calculus", "--eval", f"({prod_5000}, 0, 0)"],
++        ):
++            rc_5k, out_5k, err_5k = _run_cli(cli_argv)
++            self.assertEqual(rc_5k, 2)
++            if "--json" in cli_argv:
++                self.assertEqual(err_5k, "")
++                p_5k = parse_strict_json_text(out_5k, allow_float=False)
++                self.assertEqual(p_5k["status"], "ERROR")
++                self.assertEqual(p_5k["code"], "VALUE_SERIALIZATION_LIMIT")
++            else:
++                self.assertIn("VALUE_SERIALIZATION_LIMIT", out_5k + err_5k)
 +
 +    def test_03_diagnose_strict_board_seq_and_fail_closed_jsonl(self) -> None:
-+        # Direct helper boundary checks: seq=0 passes, omitted seq uses fallback, bool/neg/subclass/str/float/None fail.
++        # Direct helper boundary checks: seq=0 and seq>0 pass, omitted seq uses fallback, bool/neg/subclass/str/float/None fail.
 +        self.assertEqual(diagnose._require_board_seq({"seq": 0}, 99, "t"), 0)
++        self.assertEqual(diagnose._require_board_seq({"seq": 5}, 99, "t"), 5)
 +        self.assertEqual(diagnose._require_board_seq({"agent": "portal-keeper"}, 7, "t"), 7)
 +        for bad_seq in (True, False, -1, 1.5, "1", "abc", None, [1], _SubInt(1)):
 +            with self.assertRaises(AletheiaError) as cm:
@@ -858,6 +1035,45 @@ index 0000000..e4c4efd
 +            with self.assertRaises(AletheiaError) as cm_u:
 +                diagnose.diagnose_expedition(ws, board_path=bad_utf8)
 +            self.assertEqual(cm_u.exception.code, "INVALID_BOARD_UTF8")
++
++            # Exact integer threshold (max_seq >= 8 and last_seq * 20 < max_seq * 7) and huge seqs beyond float64 range.
++            huge_1024 = (1 << 1024) - 1
++            huge_400 = 10**400
++            big_scale = 1 << 60
++            threshold_cases: list[tuple[str, int, int, int, str]] = [
++                ("below_min_max_seq", 0, 7, 0, "HEALTHY"),
++                ("exact_min_max_seq", 1, 8, 35, "WATCH"),
++                ("exact_below_7_20", 6, 20, 35, "WATCH"),
++                ("exact_at_7_20", 7, 20, 0, "HEALTHY"),
++                ("exact_above_7_20", 8, 20, 0, "HEALTHY"),
++                ("above_2p53_below_7_20", 7 * big_scale - 1, 20 * big_scale, 35, "WATCH"),
++                ("above_2p53_at_7_20", 7 * big_scale, 20 * big_scale, 0, "HEALTHY"),
++                ("huge_1024_inactive", 1, huge_1024, 35, "WATCH"),
++                ("huge_1024_active", huge_1024, huge_1024, 0, "HEALTHY"),
++                ("huge_1e400_inactive", 1, huge_400, 35, "WATCH"),
++                ("huge_1e400_active", huge_400, huge_400, 0, "HEALTHY"),
++            ]
++            for label, keeper_seq, worker_seq, exp_cs01_risk, exp_overall in threshold_cases:
++                bp = root / f"thresh_{label}.jsonl"
++                write_lf_text(
++                    bp,
++                    "\n".join([
++                        json.dumps({"seq": keeper_seq, "agent": "portal-keeper", "text": "Updated Portal 1"}),
++                        json.dumps({"seq": worker_seq, "agent": "worker", "text": "Completed wave verification"}),
++                    ]) + "\n",
++                )
++                res_t = diagnose.diagnose_expedition(ws, board_path=bp)
++                self.assertEqual(res_t["overall_status"], exp_overall, label)
++                cs01 = next(p for p in res_t["patterns"] if p["id"] == "CS-01")
++                self.assertEqual(cs01["risk_score"], exp_cs01_risk, label)
++
++                rc_t, out_t, err_t = _run_cli(["diagnose", str(ws), "--board", str(bp), "--json"])
++                self.assertEqual(rc_t, 0, label)
++                self.assertEqual(err_t, "", label)
++                cli_obj = parse_strict_json_text(out_t, allow_float=True)
++                self.assertEqual(cli_obj["overall_status"], exp_overall, label)
++                cli_cs01 = next(p for p in cli_obj["patterns"] if p["id"] == "CS-01")
++                self.assertEqual(cli_cs01["risk_score"], exp_cs01_risk, label)
 +
 +    def test_04_mde_sym2_rcp_structural_validation_and_resigned_forgeries(self) -> None:
 +        # Existing demo passes untouched.

@@ -98,7 +98,7 @@ All paths are relative to `/home/user/weft/weft/`. Every line of all 9 files was
 - **Genre:** team-authored mapping document, dated 2026-11-07.
 - **Contents:**
   1. Origin lineage from `Moissanite-Labs/compass` Discussion #5 (4 conceptual stages).
-  2. A disposition table for 19 Moissanite-Labs repositories (compass, synbios, abios, statos, mlx, ethos, synmerit, exofab, exoframe, exorien, tokenpage, scry, nullmodem, exyber, exo-os, n001, mettle, n30, .github). Each gets a Weft plane, an action (Absorb/Connect/Replace/Supersede) and a target file or label.
+  2. A disposition table for 19 Moissanite-Labs repositories (compass, synbios, abios, [REDACTED_SECRET:private_org_ref], mlx, ethos, synmerit, exofab, exoframe, exorien, tokenpage, scry, nullmodem, exyber, exo-os, n001, mettle, n30, .github). Each gets a Weft plane, an action (Absorb/Connect/Replace/Supersede) and a target file or label.
   3. An audit of two suspended early collaborator accounts.
 - **Accuracy:** several of its file cross-references are wrong (§3).
 

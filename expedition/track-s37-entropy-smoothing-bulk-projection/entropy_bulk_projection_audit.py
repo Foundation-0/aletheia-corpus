@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Track S37: R2-Grade Zone-B Hardened CLI, Full Pure-Q Replay & Secondary Algebraic Cross-Check.
+"""Track S37: Zone-B Hardened CLI, Full Pure-Q Replay & Secondary Algebraic Cross-Check.
 
 Pure Python 3 standard library: zero floats, zero bare asserts, zero mathematical RNG.
 Zone-B hardening (baked in from line 1):
@@ -12,7 +12,7 @@ Zone-B hardening (baked in from line 1):
     temp file in same dir_fd -> bounded 32-attempt EEXIST retry -> os.fsync(tmp_fd)
     -> pre-replace os.fstat(tmp_fd).st_nlink == 1 -> os.replace(..., src_dir_fd=dfd, dst_dir_fd=dfd) -> os.fsync(dfd)
   - Strict CLI parser rejecting space- and equals-syntax flag-like/empty paths (--write --json -> rc=2, 0 files)
-  - Full pure-Q replay + exact-int secondary_audit_payload (S19c 100% on CLI, full_replay=True & full_replay=False)
+  - Full pure-Q replay + division-free cross-multiplied secondary_audit_payload (CLI, full_replay=True & False)
 """
 from __future__ import annotations
 
@@ -45,6 +45,7 @@ from entropy_bulk_projection_oracle import (
     require_exact_int,
     require_exact_str,
     validate_certificate_payload,
+    validate_json_tree_iterative,
 )
 
 MAX_ALLOWED_CAP_BYTES = 64 * 1024 * 1024
@@ -536,9 +537,10 @@ def _require_rational_list(val: Any, name: str, expected_len: int, err_code: str
 
 
 def secondary_audit_payload(payload: Any) -> dict[str, Any]:
-    """Fail-closed field-complete secondary algebraic invariant cross-check over all four Track S37 pillars."""
+    """Fail-closed field-complete division-free secondary algebraic invariant cross-check over all four Track S37 pillars."""
     if type(payload) is not dict or frozenset(payload.keys()) != _PAYLOAD_KEYS:
         raise EntropyBulkProjectionError("AUDIT_PAYLOAD_TYPE", "payload must be dict with exact Track S37 keys")
+    validate_json_tree_iterative(payload)
     if (payload["novelty_tier"], payload["oracle_class"]) != ("N1", "exact"):
         raise EntropyBulkProjectionError("AUDIT_META", "unexpected novelty_tier or oracle_class")
 
@@ -720,8 +722,8 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         parse_exact_rational(unruh["f_ac_at_horizon"], "f_h"),
         parse_exact_rational(unruh["f_ac_supersonic_interior_r1"], "f_in"),
         parse_exact_rational(unruh["f_ac_subsonic_exterior_r4"], "f_ex"),
-        kappa, kappa == (cw * cw) / rh,
-        knorm, knorm == Fraction(1, 1) / rh,
+        kappa, kappa * rh == cw * cw,
+        knorm, knorm * rh == Fraction(1, 1),
     ) != (Fraction(3, 1), Fraction(2, 1), Fraction(0, 1), Fraction(-27, 1), Fraction(27, 4), Fraction(9, 2), True, Fraction(1, 2), True):
         raise EntropyBulkProjectionError("AUDIT_P2_UNRUH_VAL", "Unruh sonic horizon invariants mismatch")
 
@@ -912,10 +914,10 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
             parse_exact_rational(wd["pell_residual"], f"{wk}.pres"),
             wq == Fraction(1, 1) - wa * wa,
             wrh == Fraction(1, 1) + wa,
-            wrp == (Fraction(3, 1) + wb) / Fraction(2, 1),
-            wfrp == Fraction(1, 1) - Fraction(2, 1) / wrp + wq / (wrp * wrp),
-            wb2, wb2 == (wrp * wrp) / wfrp,
-            wder == -Fraction(1, 1) / (wfrp * wfrp),
+            2 * wrp == Fraction(3, 1) + wb,
+            wfrp * wrp * wrp == wrp * wrp - 2 * wrp + wq,
+            wb2, wb2 * wfrp == wrp * wrp,
+            wder * wfrp * wfrp == Fraction(-1, 1),
             require_exact_str(wd["b_crit_sq_4dp"], f"{wk}.4dp"),
         ) != (exp_a, exp_b, True, Fraction(0, 1), True, True, True, True, exp_b2, True, True, exp_4dp):
             raise EntropyBulkProjectionError("AUDIT_P4_B2", f"{wk} Pell shadow invariants mismatch")
@@ -944,7 +946,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         parse_exact_rational(obs["flat5d_amp_ratio_sq_40mpc_rc10"], "amp_sq"),
         require_exact_int(obs["cmb_redshift_z"], "cmb_z"),
         require_exact_int(obs["first_stars_redshift_upper"], "stars_z"),
-        odm, ob, rat, rat == odm / ob,
+        odm, ob, rat, rat * ob == odm,
         require_exact_str(obs["dm_to_baryon_ratio_4dp"], "rat_4dp"),
     ) != (
         Fraction(98, 25), Fraction(409, 100), Fraction(91, 100), True,

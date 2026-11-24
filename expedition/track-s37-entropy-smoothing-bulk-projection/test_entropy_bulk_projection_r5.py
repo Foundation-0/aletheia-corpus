@@ -375,7 +375,7 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
             oracle.solve_linear_system_exact(swap_m, [Fraction(1, 1)])
         self.assertEqual(cm_vb2.exception.code, "INVALID_VECTOR")
 
-        # S37-VER-02: strict Fraction & dimension validation in dot_exact, mat_vec_exact, quad_form_exact
+        # Strict Fraction & dimension validation in dot_exact, mat_vec_exact, quad_form_exact
         self.assertEqual(oracle.dot_exact([Fraction(1, 2), Fraction(3, 1)], [Fraction(4, 1), Fraction(1, 3)]), Fraction(3, 1))
         self.assertEqual(oracle.mat_vec_exact([[Fraction(1, 1), Fraction(2, 1)]], [Fraction(3, 1), Fraction(4, 1)]), [Fraction(11, 1)])
         self.assertEqual(oracle.quad_form_exact([[Fraction(2, 1)]], [Fraction(3, 1)]), Fraction(18, 1))
@@ -521,6 +521,9 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
         with self.assertRaises(Err) as cm_rlen:
             audit._require_rational_list(["1/2"], "x", 2, "ERR_LEN")
         self.assertEqual(cm_rlen.exception.code, "ERR_LEN")
+        with self.assertRaises(Err) as cm_rtype:
+            audit._require_rational_list("12", "x", 2, "ERR_LEN")
+        self.assertEqual(cm_rtype.exception.code, "ERR_LEN")
 
         sec_mutators = [
             lambda p: p.__setitem__("extra_top", 1),
@@ -540,7 +543,7 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"].__setitem__("poincare_recurrence_period", 11),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"].__setitem__("poincare_recurrence_t12_exact", False),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"].__setitem__("arc_t0_to_t3", None),
-            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"].__setitem__("arc_t0_to_t3", tuple(p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"]["arc_t0_to_t3"])),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"].__setitem__("arc_t0_to_t3", "abcd"),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"].__setitem__("arc_t0_to_t3", p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"]["arc_t0_to_t3"][:3]),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"]["arc_t0_to_t3"].__setitem__(0, []),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["arnold_cat_map_filament_arc"]["arc_t0_to_t3"][0].__setitem__("extra", 1),
@@ -549,12 +552,13 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("missing_ker_dim", 5),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("all_6_missing_vectors_zero_bias", False),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("p_star", []),
-            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("p_star", tuple(p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"]["p_star"])),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("p_star", "12345678"),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("ker_basis_gram_det", "0"),
             lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["jaynes_maxent_missing_vectors"].__setitem__("p_pert_collision_energy", "0"),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"].__setitem__("divergence_residual", "1"),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"].__setitem__("incompressibility_exact", False),
-            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"].__setitem__("streamline_k4_focusing_witnesses", tuple(p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"]["streamline_k4_focusing_witnesses"])),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"].__setitem__("streamline_k4_focusing_witnesses", None),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"].__setitem__("streamline_k4_focusing_witnesses", "ab"),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"].__setitem__("streamline_k4_focusing_witnesses", p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"]["streamline_k4_focusing_witnesses"][:1]),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"]["streamline_k4_focusing_witnesses"].__setitem__(0, []),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["worthington_incompressible_focusing"]["streamline_k4_focusing_witnesses"][0].__setitem__("extra", 1),
@@ -565,7 +569,8 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["unruh_analogue_sonic_horizon"].__setitem__("horizon_sign_separation_exact", False),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"].__setitem__("cv_grav_virial", "0"),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"].__setitem__("jeans_sign_flip_certified", False),
-            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"].__setitem__("jeans_dispersion_probes", tuple(p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"]["jeans_dispersion_probes"])),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"].__setitem__("jeans_dispersion_probes", None),
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"].__setitem__("jeans_dispersion_probes", "abcde"),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"].__setitem__("jeans_dispersion_probes", p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"]["jeans_dispersion_probes"][:4]),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"]["jeans_dispersion_probes"].__setitem__(0, []),
             lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["gravitational_negative_heat_capacity_jeans"]["jeans_dispersion_probes"][0].__setitem__("extra", 1),
@@ -573,7 +578,7 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"].__setitem__("peak_condition_r_sq_over_y0_sq", 3),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"].__setitem__("all_triplets_exact", False),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"].__setitem__("pythagorean_triplets", None),
-            lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"].__setitem__("pythagorean_triplets", tuple(p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"]["pythagorean_triplets"])),
+            lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"].__setitem__("pythagorean_triplets", "abc"),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"].__setitem__("pythagorean_triplets", p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"]["pythagorean_triplets"][:2]),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"]["pythagorean_triplets"].__setitem__(0, []),
             lambda p: p["pillar3_offbrane_plummer_schur_dark_source"]["offbrane_plummer_core_theorem"]["pythagorean_triplets"][0].__setitem__("extra", 1),
@@ -605,7 +610,7 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
             with self.assertRaises(Err):
                 audit.secondary_audit_payload(pm)
 
-        # S37-VER-01 / S37-DS-01..02: Re-signed full_replay=False contradiction & hollow-table tampers MUST fail closed
+        # Re-signed full_replay=False contradiction & hollow-table tampers MUST fail closed
         def _tamp_schur(p: dict[str, object]) -> None:
             s2 = p["pillar3_offbrane_plummer_schur_dark_source"]["schur_dark_gravity_2x2"]  # type: ignore[index]
             s2["full_pd"] = False  # type: ignore[index]
@@ -651,6 +656,44 @@ class TestTrackS37EntropyBulkProjectionR5(unittest.TestCase):
             fn_resigned(pm)
             with self.assertRaises(Err):
                 audit.verify_certificate_dict(_resign(pm), full_replay=False)
+
+        # Division-free zero-denominator regression across all 10 denominator leaves (FR=False & secondary_audit_payload)
+        zero_denom_mutators = [
+            lambda p: p["pillar2_worthington_unruh_gravity_bifurcation"]["unruh_analogue_sonic_horizon"].__setitem__("sonic_horizon_r_h", "0"),
+            lambda p: p["pillar4_bounce_dmpr_pell_observational_gates"]["gw170817_cmb_observational_gates"].__setitem__("omega_b_h2", "0"),
+        ]
+        for wk in (
+            "witness_q_pos1",
+            "witness_q_zero_schwarzschild",
+            "witness_q_neg_495_289_pell",
+            "witness_q_neg35_pell",
+        ):
+            zero_denom_mutators.append(
+                lambda p, key=wk: p["pillar4_bounce_dmpr_pell_observational_gates"]["dmpr_pell_tidal_charge_shadows"][key].__setitem__("r_ph_over_m", "0")
+            )
+            zero_denom_mutators.append(
+                lambda p, key=wk: p["pillar4_bounce_dmpr_pell_observational_gates"]["dmpr_pell_tidal_charge_shadows"][key].__setitem__("f_at_r_ph", "0")
+            )
+        self.assertEqual(len(zero_denom_mutators), 10)
+        for zmut in zero_denom_mutators:
+            pm_z = copy.deepcopy(self.payload)
+            zmut(pm_z)
+            with self.assertRaises(Err):
+                audit.secondary_audit_payload(pm_z)
+            with self.assertRaises(Err):
+                audit.verify_certificate_dict(_resign(pm_z), full_replay=False)
+
+        # Direct secondary_audit_payload JSON-tree subclass & runtime float rejection
+        for sub_mut in (
+            lambda p: p.__setitem__("novelty_tier", _SubStr("N1")),
+            lambda p: p.__setitem__("oracle_class", _SubStr("exact")),
+            lambda p: p["pillar1_entropy_smoothing_catmap_maxent"]["q3_jko_diffusion"].__setitem__("vertices", _SubInt(8)),
+            lambda p: p.__setitem__("novelty_tier", int(3) / int(2)),
+        ):
+            pm_s = copy.deepcopy(self.payload)
+            sub_mut(pm_s)
+            with self.assertRaises(Err):
+                audit.secondary_audit_payload(pm_s)
 
     # -----------------------------------------------------------------------
     # 4. R2-Grade Zone-B File I/O Security, Concurrency & CLI Traps

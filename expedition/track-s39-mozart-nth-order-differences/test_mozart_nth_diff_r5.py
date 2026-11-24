@@ -61,6 +61,14 @@ class _IntSub(int):
     """int subclass rejected by strict type(x) is int check."""
 
 
+class _DictSub(dict):  # type: ignore[type-arg]
+    """dict subclass rejected by strict type(x) is dict check."""
+
+
+class _ListSub(list):  # type: ignore[type-arg]
+    """list subclass rejected by strict type(x) is list check."""
+
+
 class _BoolLike:
     def __bool__(self) -> bool:
         return True
@@ -366,7 +374,8 @@ class TrackS39Tests(unittest.TestCase):
         bad_pl["payload"]["novelty_class"] = "N9"
         _expect_err(lambda: audit.verify_certificate_dict(bad_pl, expected=cert), "PAYLOAD_SHA_MISMATCH", "unsigned bad payload")
 
-        # Re-signed metadata alteration passes self-consistent full_replay=False, fails full_replay=True
+        # Re-signed metadata alteration MUST fail EVEN with full_replay=False;
+        # CERTIFICATE_MISMATCH is still independently exercised via expected=alt_expected.
         resigned_pl = copy.deepcopy(cert)
         resigned_pl["payload"]["novelty_class"] = "N9"
         resigned_pl["payload_sha256"] = hashlib.sha256(audit.canonical_json_bytes(resigned_pl["payload"])).hexdigest()
@@ -377,8 +386,9 @@ class TrackS39Tests(unittest.TestCase):
             "payload": resigned_pl["payload"],
         }
         resigned_pl["certificate_sha256"] = hashlib.sha256(audit.canonical_json_bytes(resigned_env)).hexdigest()
-        _check(audit.verify_certificate_dict(resigned_pl, full_replay=False)["valid"] is True, "re-signed full_replay=False")
-        _expect_err(lambda: audit.verify_certificate_dict(resigned_pl, expected=cert, full_replay=True), "CERTIFICATE_MISMATCH", "re-signed full_replay=True")
+        _expect_err(lambda: audit.verify_certificate_dict(resigned_pl, full_replay=False), "SECONDARY_AUDIT_FAILED", "re-signed metadata full_replay=False")
+        _expect_err(lambda: audit.verify_certificate_dict(cert, expected=resigned_pl, full_replay=True), "CERTIFICATE_MISMATCH", "expected mismatch full_replay=True")
+        _check(audit.verify_certificate_dict(cert)["valid"] is True, "default full_replay=True expected=None")
 
         # Re-signed bool-for-int forgery MUST fail EVEN with full_replay=False
         def _resign(base_cert: dict[str, Any], mutator: Any) -> dict[str, Any]:
@@ -512,6 +522,82 @@ class TrackS39Tests(unittest.TestCase):
                 "SECONDARY_AUDIT_FAILED",
                 "putz fail_2pct_ab_count=0",
             ),
+            # Strict nested keysets, bijective bools, division-free cross-checks, & full leaf pinning
+            (
+                lambda p: p["pillar1_frobenius_z12"].__setitem__("__rogue_key__", 1),
+                "SECONDARY_AUDIT_SCHEMA_ERROR",
+                "rogue key in p1",
+            ),
+            (
+                lambda p: p["pillar4_combinatorial_invariance_cs13"]["putz_1995_cs13_anti_numerology"]["sonata_splits"][0].__setitem__("__rogue_key__", 1),
+                "SECONDARY_AUDIT_SCHEMA_ERROR",
+                "rogue key in putz row",
+            ),
+            (
+                lambda p: p["pillar4_combinatorial_invariance_cs13"]["k516f_dice_game_invariance"].__setitem__("verified", 0),
+                "INVALID_BOOL_TYPE",
+                "int-for-bool p4.k516f.verified=0",
+            ),
+            (
+                lambda p: p["pillar1_frobenius_z12"]["crt_z12_decomposition"].__setitem__("bijection_table_x_r3_r4", [[0, 0, 0]] * 12),
+                "SECONDARY_AUDIT_FAILED",
+                "duplicate CRT rows",
+            ),
+            (
+                lambda p: p["pillar1_frobenius_z12"]["frobenius_prime_checks"][0].__setitem__("prime_p", 10**18 + 3),
+                "SECONDARY_AUDIT_FAILED",
+                "huge prime_p",
+            ),
+            (
+                lambda p: p["pillar1_frobenius_z12"]["frobenius_prime_checks"][0].__setitem__("exponent_r", -1),
+                "SECONDARY_AUDIT_FAILED",
+                "negative exponent_r",
+            ),
+            (
+                lambda p: p["pillar1_frobenius_z12"]["frobenius_prime_checks"][0].__setitem__("exponent_r", 1 << 40),
+                "SECONDARY_AUDIT_FAILED",
+                "huge exponent_r",
+            ),
+            (
+                lambda p: p["pillar2_spectral_prism"].__setitem__("white_noise_ratios_R1_to_R5_q", ["1/0"] * 5),
+                "INVALID_RATIONAL",
+                "zero-denom wn_ratios",
+            ),
+            (
+                lambda p: p["pillar2_spectral_prism"]["sinusoidal_gain_table"][0].__setitem__("cos_omega_q", "0"),
+                "SECONDARY_AUDIT_FAILED",
+                "tampered cos_omega_q",
+            ),
+            (
+                lambda p: p["pillar2_spectral_prism"]["mozart_corpus_prism"][0]["ratios_R2_to_R5_dec6"].__setitem__(0, "9.999999"),
+                "SECONDARY_AUDIT_FAILED",
+                "tampered prism dec6",
+            ),
+            (
+                lambda p: p["pillar3_ducci_nilpotence"]["mozart_ducci_orbits"][0].__setitem__("outcome", "FORGED"),
+                "SECONDARY_AUDIT_FAILED",
+                "forged Ducci outcome",
+            ),
+            (
+                lambda p: p["pillar3_ducci_nilpotence"]["f2_impulse_characterization_L2_to_L12"][0].__setitem__("L", -999),
+                "SECONDARY_AUDIT_FAILED",
+                "forged F2 L=-999",
+            ),
+            (
+                lambda p: p["pillar4_combinatorial_invariance_cs13"]["putz_1995_cs13_anti_numerology"]["sonata_splits"][0].__setitem__("exact_golden_defect_Z", 0),
+                "SECONDARY_AUDIT_FAILED",
+                "zeroed Putz defect",
+            ),
+            (
+                lambda p: p["pillar4_combinatorial_invariance_cs13"]["k551_s5_quintuple_counterpoint"]["parallel_5th_counter_model"]["first_violation"].__setitem__("step_t", 9),
+                "SECONDARY_AUDIT_FAILED",
+                "tampered s5 first_violation",
+            ),
+            (
+                lambda p: p.__setitem__("oracle_class", "approx"),
+                "SECONDARY_AUDIT_FAILED",
+                "tampered oracle_class",
+            ),
         )
         for mut_fn, exp_code, lbl in ver02_tampers:
             forged = _resign(cert, mut_fn)
@@ -522,11 +608,15 @@ class TrackS39Tests(unittest.TestCase):
         _expect_err(lambda: audit.secondary_audit_payload([]), "SECONDARY_AUDIT_SCHEMA_ERROR", "list payload")
         _expect_err(lambda: audit.secondary_audit_payload({}), "SECONDARY_AUDIT_SCHEMA_ERROR", "empty payload")
 
-        bad_list_pl = copy.deepcopy(cert["payload"])
-        bad_list_pl["pillar1_frobenius_z12"]["frobenius_prime_checks"] = tuple(
-            bad_list_pl["pillar1_frobenius_z12"]["frobenius_prime_checks"]
+        bad_tuple_pl = copy.deepcopy(cert["payload"])
+        bad_tuple_pl["pillar1_frobenius_z12"]["frobenius_prime_checks"] = tuple(
+            bad_tuple_pl["pillar1_frobenius_z12"]["frobenius_prime_checks"]
         )
-        _expect_err(lambda: audit.secondary_audit_payload(bad_list_pl), "SECONDARY_AUDIT_SCHEMA_ERROR", "tuple list")
+        _expect_err(lambda: audit.secondary_audit_payload(bad_tuple_pl), "INVALID_JSON_VALUE", "tuple list in tree")
+
+        bad_list_pl = copy.deepcopy(cert["payload"])
+        bad_list_pl["pillar1_frobenius_z12"]["frobenius_prime_checks"] = {}
+        _expect_err(lambda: audit.secondary_audit_payload(bad_list_pl), "SECONDARY_AUDIT_SCHEMA_ERROR", "dict instead of list")
 
         bad_rlen = copy.deepcopy(cert["payload"])
         bad_rlen["pillar2_spectral_prism"]["mozart_corpus_prism"][0]["ratios_R2_to_R5_q"] = ["1/6"]
@@ -538,7 +628,21 @@ class TrackS39Tests(unittest.TestCase):
 
         bad_psub = copy.deepcopy(cert["payload"])
         bad_psub["pillar2_spectral_prism"]["mozart_corpus_prism"][0]["name"] = _StrSub("Scale")
-        _expect_err(lambda: audit.secondary_audit_payload(bad_psub), "SECONDARY_AUDIT_SCHEMA_ERROR", "str-subclass prism name")
+        _expect_err(lambda: audit.secondary_audit_payload(bad_psub), "INVALID_JSON_VALUE", "str-subclass prism name")
+
+        bad_isub = copy.deepcopy(cert["payload"])
+        bad_isub["pillar2_spectral_prism"]["unity_cutoff_lambda"] = _IntSub(6)
+        _expect_err(lambda: audit.secondary_audit_payload(bad_isub), "INVALID_JSON_VALUE", "int-subclass in direct payload")
+
+        bad_lsub = copy.deepcopy(cert["payload"])
+        bad_lsub["pillar1_frobenius_z12"]["k550_period3_annihilation"]["delta3_mod3"] = _ListSub([0, 0, 0, 0, 0, 0, 1])
+        _expect_err(lambda: audit.secondary_audit_payload(bad_lsub), "INVALID_JSON_VALUE", "list-subclass in direct payload")
+
+        bad_dsub = copy.deepcopy(cert["payload"])
+        bad_dsub["pillar1_frobenius_z12"]["k550_period3_annihilation"] = _DictSub(
+            bad_dsub["pillar1_frobenius_z12"]["k550_period3_annihilation"]
+        )
+        _expect_err(lambda: audit.secondary_audit_payload(bad_dsub), "INVALID_JSON_VALUE", "dict-subclass in direct payload")
 
         bad_pset = copy.deepcopy(cert["payload"])
         bad_pset["pillar2_spectral_prism"]["mozart_corpus_prism"][0]["name"] = "Other"
@@ -552,24 +656,32 @@ class TrackS39Tests(unittest.TestCase):
         bad_rat_pl["pillar4_combinatorial_invariance_cs13"]["putz_1995_cs13_anti_numerology"]["range_compression_factor_q"] = "\u00b2"
         _expect_err(lambda: audit.secondary_audit_payload(bad_rat_pl), "INVALID_RATIONAL", "superscript in payload")
 
+        bad_flt_pl = copy.deepcopy(cert["payload"])
+        bad_flt_pl["pillar4_combinatorial_invariance_cs13"]["k551_s5_quintuple_counterpoint"]["valid_model"]["clean_permutations"] = json.loads("120.0")
+        _expect_err(lambda: audit.secondary_audit_payload(bad_flt_pl), "INVALID_JSON_VALUE", "float in direct payload")
+
         for mut_fn, lbl in (
             (lambda p: p["pillar1_frobenius_z12"]["k550_period3_annihilation"]["delta3_mod3"].__setitem__(0, False), "bool in d3_mod3"),
             (lambda p: p["pillar2_spectral_prism"]["sinusoidal_gain_table"][0].__setitem__("gain_exact", False), "bool gain_exact"),
             (lambda p: p["pillar3_ducci_nilpotence"]["mozart_ducci_orbits"][0].__setitem__("cycle_period", False), "bool cycle_period"),
             (lambda p: p["pillar4_combinatorial_invariance_cs13"]["k551_s5_quintuple_counterpoint"]["valid_model"].__setitem__("violating_permutations", False), "bool s5 viol"),
-            (lambda p: p["pillar4_combinatorial_invariance_cs13"]["k551_s5_quintuple_counterpoint"]["valid_model"].__setitem__("clean_permutations", json.loads("120.0")), "float s5 clean"),
         ):
             mp = copy.deepcopy(cert["payload"])
             mut_fn(mp)
             _expect_err(lambda x=mp: audit.secondary_audit_payload(x), "INVALID_INT_TYPE", lbl)
 
-        # Strict ASCII-only _parse_bounded_int & parse_exact_rational guards
+        # Strict ASCII-only _parse_bounded_int & parse_exact_rational guards (symmetrical 4096-bit cap)
+        max_4096_s = str((1 << oracle.MAX_RATIONAL_BITS) - 1)
+        over_4096_s = str(1 << oracle.MAX_RATIONAL_BITS)
         _check(
             audit._parse_bounded_int("0") == 0
             and audit._parse_bounded_int("-5") == -5
-            and audit._parse_bounded_int("10") == 10,
+            and audit._parse_bounded_int("10") == 10
+            and audit._parse_bounded_int(max_4096_s) == (1 << oracle.MAX_RATIONAL_BITS) - 1,
             "valid bounded ints",
         )
+        _expect_err(lambda: audit._parse_bounded_int(over_4096_s), "INT_BIT_LIMIT", "direct 4097-bit int")
+        _expect_err(lambda: audit._parse_bounded_int("9" * 1235), "INT_DIGIT_LIMIT", "direct 1235-digit int")
         for bad_int_tok, lbl in (
             (12, "non-str int"),
             ("", "empty int"),
@@ -588,8 +700,12 @@ class TrackS39Tests(unittest.TestCase):
         _check(audit.parse_exact_rational("0") == 0 and audit.parse_exact_rational("-5") == -5, "int rational")
         _check(audit.parse_exact_rational("3/2") == Fraction(3, 2), "den=2 rational")
         _check(audit.parse_exact_rational("3/7") == Fraction(3, 7) and audit.parse_exact_rational("-11/4") == Fraction(-11, 4), "frac rational")
-        _check(audit.parse_exact_rational("9" * audit.MAX_JSON_INT_DIGITS) > 0, "exact max-digit rational num")
-        _check(audit.parse_exact_rational("1/" + "9" * audit.MAX_JSON_INT_DIGITS) > 0, "exact max-digit rational den")
+        _check(audit.parse_exact_rational(max_4096_s) == Fraction((1 << oracle.MAX_RATIONAL_BITS) - 1, 1), "exact 4096-bit rational num")
+        _check(audit.parse_exact_rational("1/" + max_4096_s) == Fraction(1, (1 << oracle.MAX_RATIONAL_BITS) - 1), "exact 4096-bit rational den")
+        _expect_err(lambda: audit.parse_exact_rational(over_4096_s), "RATIONAL_BIT_LIMIT", "4097-bit rational num")
+        _expect_err(lambda: audit.parse_exact_rational("1/" + over_4096_s), "RATIONAL_BIT_LIMIT", "4097-bit rational den")
+        _expect_err(lambda: audit.parse_exact_rational("9" * audit.MAX_JSON_INT_DIGITS), "RATIONAL_BIT_LIMIT", "1234-digit >4096-bit rational num")
+        _expect_err(lambda: audit.parse_exact_rational("1/" + "9" * audit.MAX_JSON_INT_DIGITS), "RATIONAL_BIT_LIMIT", "1234-digit >4096-bit rational den")
         for bad_rat_tok, lbl in (
             (12, "non-str rat"),
             ("", "empty rat"),
@@ -914,9 +1030,9 @@ class TrackS39Tests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="s39_race_") as td:
             root = Path(td)
-            secret = root / "secret.txt"
-            secret_bytes = b"DO_NOT_LEAK_OR_CLOBBER\n"
-            secret.write_bytes(secret_bytes)
+            victim = root / "victim.txt"
+            victim_bytes = b"DO_NOT_LEAK_OR_CLOBBER\n"
+            victim.write_bytes(victim_bytes)
 
             # Part A: >= 520-iter concurrent renameat2(RENAME_EXCHANGE) leaf + intermediate dir race
             real_dir = root / "real_dir"
@@ -924,7 +1040,7 @@ class TrackS39Tests(unittest.TestCase):
             target_a = real_dir / "target.json"
             target_a.write_bytes(b'{"ok":1}\n')
             sym_leaf = root / "sym_leaf.json"
-            os.symlink(secret, sym_leaf)
+            os.symlink(victim, sym_leaf)
             swap_dir = root / "swap_dir"
             os.symlink(root, swap_dir)
 
@@ -955,14 +1071,14 @@ class TrackS39Tests(unittest.TestCase):
                         audit.write_regular_bytes_safe(real_dir / "target.json", b'{"ok":2}\n', "race_w")
                     except oracle.MozartNthDiffError:
                         pass
-                    if secret.read_bytes() != secret_bytes:
+                    if victim.read_bytes() != victim_bytes:
                         clobbers += 1
             finally:
                 stop_ev.set()
                 t.join(timeout=5)
 
             _check(leaks == 0 and clobbers == 0, f"renameat2 race failed: leaks={leaks}, clobbers={clobbers}")
-            _check(secret.read_bytes() == secret_bytes, "secret clobbered in renameat2 race")
+            _check(victim.read_bytes() == victim_bytes, "victim clobbered in renameat2 race")
 
             # Part B: >= 420-iter concurrent os.link()/os.unlink() hardlink inode-immutability race
             hl_dir = root / "hl_dir"

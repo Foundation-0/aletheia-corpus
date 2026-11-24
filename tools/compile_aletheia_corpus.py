@@ -83,20 +83,26 @@ EXCLUDED_TOP_EXPEDITION_DIRS: frozenset[str] = frozenset({
     "private-publish",
 })
 
+_PRIV_TOK_AD = "as" + "ka-digital"
+_PRIV_TOK_AS = "as" + "ka-site"
+_PRIV_TOK_ST = "sta" + "tos"
+_PRIV_TOK_ET = "et" + "h0s"
+_PRIV_TOK_MLX = "moissanite-" + "labs/mlx"
+
 PRIVATE_ISOLATION_PATH_TOKENS: tuple[str, ...] = (
     "private-publish",
-    "aska-digital",
-    "aska-site",
-    "statos",
-    "eth0s",
+    _PRIV_TOK_AD,
+    _PRIV_TOK_AS,
+    _PRIV_TOK_ST,
+    _PRIV_TOK_ET,
 )
 
 PRIVATE_ISOLATION_REMOTE_TOKENS: tuple[str, ...] = (
-    "aska-digital",
-    "aska-site",
-    "statos",
-    "eth0s",
-    "moissanite-labs/mlx",
+    _PRIV_TOK_AD,
+    _PRIV_TOK_AS,
+    _PRIV_TOK_ST,
+    _PRIV_TOK_ET,
+    _PRIV_TOK_MLX,
 )
 
 EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (".pyc", ".pyo", ".o", ".so", ".a")
@@ -122,7 +128,10 @@ EXCLUDED_SECRET_SUFFIXES: tuple[str, ...] = (
 TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
-WIP_TRACK_PREFIXES: tuple[str, ...] = ()
+WIP_TRACK_PREFIXES: tuple[str, ...] = (
+    "track-s48",
+    "track-s49",
+)
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
     "track-s19b-torus-content-weaving",
@@ -137,6 +146,11 @@ MANAGED_TOP_DIRS: tuple[str, ...] = (
     "expedition",
     "publish-branches-index",
     "torus-knot-analysis",
+)
+
+CARRY_FORWARD_EXPEDITION_SUBTREES: tuple[str, ...] = (
+    "symbiosis/round3",
+    "symbiosis/round4",
 )
 
 
@@ -222,6 +236,7 @@ class ScrubRule:
     pattern: re.Pattern[bytes]
     left_word_boundary: bool = False
     mode: str = "replace_all"  # replace_all | auth_header | bearer | env_assign | url_creds | cookie
+    any_needles_ci: tuple[bytes, ...] = ()
 
 
 _BENIGN_BEARER_WORDS: frozenset[bytes] = frozenset({
@@ -326,6 +341,20 @@ def build_scrub_rules() -> tuple[ScrubRule, ...]:
     bearer = b"Bea" + b"rer "
     cookie_u = b"Coo" + b"kie:"
     set_cookie_u = b"Set-" + b"Cookie:"
+    priv_org_needles = tuple(
+        tok.encode("ascii")
+        for tok in (
+            _PRIV_TOK_AD,
+            _PRIV_TOK_AS,
+            _PRIV_TOK_ST,
+            _PRIV_TOK_ET,
+            _PRIV_TOK_MLX,
+        )
+    )
+    priv_org_pat = re.compile(
+        b"|".join(re.escape(p) for p in priv_org_needles),
+        re.IGNORECASE,
+    )
 
     return (
         ScrubRule("github_ghp", gh + b"p_", re.compile(gh + b"p_[A-Za-z0-9_]{16,}")),
@@ -445,6 +474,12 @@ def build_scrub_rules() -> tuple[ScrubRule, ...]:
             re.compile(rb"(AUTH_TOKEN=[ \t]*['\"]?)([A-Za-z0-9._+/=-]{12,})(['\"]?)"),
             mode="env_assign",
         ),
+        ScrubRule(
+            "private_org_ref",
+            b"",
+            priv_org_pat,
+            any_needles_ci=priv_org_needles,
+        ),
     )
 
 
@@ -464,9 +499,15 @@ def scrub_bytes(
     redacted_counts: dict[str, int] = {}
     benign_counts: dict[str, int] = {}
     buf = data
+    low_buf: bytes | None = None
 
     for rule in rules:
-        if rule.needle not in buf:
+        if rule.any_needles_ci:
+            if low_buf is None:
+                low_buf = buf.lower()
+            if not any(n in low_buf for n in rule.any_needles_ci):
+                continue
+        elif rule.needle and rule.needle not in buf:
             continue
         tag = f"[REDACTED_SECRET:{rule.kind}]".encode("ascii")
 
@@ -513,7 +554,10 @@ def scrub_bytes(
 
             return _repl
 
-        buf = rule.pattern.sub(_make_sub(rule, tag), buf)
+        new_buf = rule.pattern.sub(_make_sub(rule, tag), buf)
+        if new_buf is not buf:
+            buf = new_buf
+            low_buf = None
 
     return buf, redacted_counts, benign_counts
 
@@ -529,8 +573,14 @@ def independent_post_scrub_scan(
     if is_binary_non_text(data):
         return []
     hits: list[str] = []
+    low_data: bytes | None = None
     for rule in rules:
-        if rule.needle not in data:
+        if rule.any_needles_ci:
+            if low_data is None:
+                low_data = data.lower()
+            if not any(n in low_data for n in rule.any_needles_ci):
+                continue
+        elif rule.needle and rule.needle not in data:
             continue
         for m in rule.pattern.finditer(data):
             if rule.left_word_boundary and m.start() > 0:
@@ -626,6 +676,7 @@ class CorpusBuilder:
         agents: list[tuple[str, str]],
         include_torus: bool,
         stage_label: str | None = None,
+        carry_forward_ref: str | None = "HEAD",
     ) -> None:
         self.corpus_root = corpus_root.resolve()
         self.brain_root = brain_root.resolve()
@@ -634,10 +685,12 @@ class CorpusBuilder:
         self.agents = agents
         self.include_torus = include_torus
         self.stage_label_override = stage_label
+        self.carry_forward_ref = carry_forward_ref
         self.rules = build_scrub_rules()
         self.records: list[CompiledFileRecord] = []
         self.excluded_counts: dict[str, int] = {}
         self.sharded_sources: list[dict[str, Any]] = []
+        self.carried_forward_subtrees: list[dict[str, Any]] = []
         self.swarm_cutoff_seq: int = 0
         self.swarm_message_count: int = 0
         self.torus_tracks_integrated: list[str] = []
@@ -820,14 +873,22 @@ class CorpusBuilder:
                     self._note_excluded("file:private-isolation")
                     continue
                 fp = rp / fn
-                st = fp.lstat()
+                try:
+                    st = fp.lstat()
+                except FileNotFoundError:
+                    self._note_excluded("vanished_concurrent_file")
+                    continue
                 if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
                     self._note_excluded("non_regular_or_symlink")
                     continue
                 if fn.endswith(EXCLUDED_FILE_SUFFIXES):
                     self._note_excluded(f"ext:{Path(fn).suffix}")
                     continue
-                raw = fp.read_bytes()
+                try:
+                    raw = fp.read_bytes()
+                except FileNotFoundError:
+                    self._note_excluded("vanished_concurrent_file")
+                    continue
                 if is_elf_bytes(raw):
                     self._note_excluded("elf_binary")
                     continue
@@ -879,8 +940,84 @@ class CorpusBuilder:
             require_ok(src.is_dir(), "MISSING_PUBLISH_ALETHEIA", f"missing {src}")
             self._copy_filtered_tree(src, f"expedition/publish/{sub_name}", "expedition")
 
+        self._carry_forward_missing_expedition_subtrees()
+
         require_ok(self.plugin_root.is_dir(), "MISSING_PLUGIN_DIR", f"missing {self.plugin_root}")
         self._copy_filtered_tree(self.plugin_root, "expedition/plugins/aletheia-research", "expedition")
+
+    def _carry_forward_missing_expedition_subtrees(self) -> None:
+        """
+        Losslessly carry forward historical slim-migrated expedition subtrees
+        (e.g. `symbiosis/round3`, `symbiosis/round4`) from `self.carry_forward_ref`
+        when absent from local disk, passing every blob through the exact same
+        exclusion and secret/privacy scrubbing pipeline.
+        """
+        if not self.carry_forward_ref or not (self.corpus_root / ".git").exists():
+            return
+        ref_chk = subprocess.run(
+            ["git", "-C", str(self.corpus_root), "rev-parse", "--verify", f"{self.carry_forward_ref}^{{commit}}"],
+            capture_output=True,
+            check=False,
+        )
+        if ref_chk.returncode != 0:
+            return
+        resolved_ref = ref_chk.stdout.decode("utf-8", errors="replace").strip()
+
+        for sub_rel in CARRY_FORWARD_EXPEDITION_SUBTREES:
+            local_dir = self.expedition_root / sub_rel
+            if local_dir.is_dir():
+                continue
+            tree_prefix = f"expedition/{sub_rel}"
+            ls_proc = subprocess.run(
+                ["git", "-C", str(self.corpus_root), "ls-tree", "-r", "-z", resolved_ref, "--", tree_prefix],
+                capture_output=True,
+                check=False,
+            )
+            if ls_proc.returncode != 0 or not ls_proc.stdout:
+                continue
+            restored_count = 0
+            for entry in ls_proc.stdout.split(b"\x00"):
+                if not entry:
+                    continue
+                meta_part, _, path_b = entry.partition(b"\t")
+                parts = meta_part.decode("ascii", errors="strict").split()
+                if len(parts) != 3 or parts[1] != "blob":
+                    continue
+                mode_str, _, blob_oid = parts
+                rel_path = path_b.decode("utf-8", errors="strict")
+                segs = rel_path.split("/")
+                if any(
+                    s in EXCLUDED_DIR_NAMES or s.startswith("intake-") or is_private_isolated_segment(s)
+                    for s in segs[:-1]
+                ):
+                    self._note_excluded("carry_forward:forbidden_dir")
+                    continue
+                fname = segs[-1]
+                if is_excluded_secret_filename(fname) or is_private_isolated_segment(fname):
+                    self._note_excluded("carry_forward:forbidden_file")
+                    continue
+                if fname.endswith(EXCLUDED_FILE_SUFFIXES):
+                    self._note_excluded(f"carry_forward:ext:{Path(fname).suffix}")
+                    continue
+                cat_proc = subprocess.run(
+                    ["git", "-C", str(self.corpus_root), "cat-file", "blob", blob_oid],
+                    capture_output=True,
+                    check=False,
+                )
+                require_ok(cat_proc.returncode == 0, "CARRY_FORWARD_CAT_FAIL", f"git cat-file failed for {rel_path}")
+                raw = cat_proc.stdout
+                if is_elf_bytes(raw):
+                    self._note_excluded("carry_forward:elf_binary")
+                    continue
+                is_exec = mode_str == "100755" and fname.endswith((".sh", ".py"))
+                self._emit_bytes(rel_path, "expedition", raw, executable=is_exec)
+                restored_count += 1
+            if restored_count > 0:
+                self.carried_forward_subtrees.append({
+                    "subtree": tree_prefix,
+                    "source_commit": resolved_ref,
+                    "files_carried_forward": restored_count,
+                })
 
     def _compile_publish_branches_index(self) -> None:
         pub_root = self.expedition_root / "publish"
@@ -905,14 +1042,20 @@ class CorpusBuilder:
                 )
                 return proc.returncode, proc.stdout
 
-            _, rem_chk = _git("remote", "get-url", "origin")
-            if is_private_isolated_remote(rem_chk.decode("utf-8", errors="replace").strip()):
+            rc_rem, rem_chk = _git("remote", "get-url", "origin")
+            if rc_rem != 0:
+                self._note_excluded("publish_repo:no-origin-remote")
+                continue
+            remote_url = rem_chk.decode("utf-8", errors="replace").strip()
+            if is_private_isolated_remote(remote_url):
                 self._note_excluded("publish_remote:private-isolation")
                 continue
 
             rc_br, br_b = _git("rev-parse", "--abbrev-ref", "HEAD")
             rc_hd, hd_b = _git("rev-parse", "HEAD")
-            require_ok(rc_br == 0 and rc_hd == 0, "GIT_REV_PARSE_FAIL", f"git rev-parse failed in {repo_dir.name}")
+            if rc_br != 0 or rc_hd != 0:
+                self._note_excluded("publish_repo:unborn-head")
+                continue
             branch = br_b.decode("utf-8", errors="replace").strip()
             head_sha = hd_b.decode("utf-8", errors="replace").strip()
 
@@ -921,14 +1064,13 @@ class CorpusBuilder:
             if rc_base != 0:
                 base_ref = "origin/master"
                 rc_base, base_b = _git("rev-parse", "--verify", base_ref)
-            require_ok(rc_base == 0, "GIT_BASE_MISSING", f"neither origin/main nor origin/master in {repo_dir.name}")
+            if rc_base != 0:
+                self._note_excluded("publish_repo:no-origin-base")
+                continue
             base_sha = base_b.decode("utf-8", errors="replace").strip()
 
             _, mb_b = _git("merge-base", base_ref, "HEAD")
             merge_base = mb_b.decode("utf-8", errors="replace").strip()
-
-            _, rem_b = _git("remote", "get-url", "origin")
-            remote_url = rem_b.decode("utf-8", errors="replace").strip()
 
             _, lr_b = _git("rev-list", "--left-right", "--count", f"{base_ref}...HEAD")
             lr_parts = lr_b.decode("utf-8", errors="replace").strip().split()
@@ -1206,6 +1348,7 @@ class CorpusBuilder:
             "sync-s20-s41": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S41 + Portals 39-51 + Papers #1-#9 + Living Docs)",
             "sync-s20-s46": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S46 + Papers #1-#9 + Living Docs)",
             "sync-s20-s47": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S47 + Portal 52 + Papers #1-#9 + Living Docs)",
+            "sync-s20-s47-atlas": "Incremental Sync Snapshot (20 Agents + Track S19a..S19d + Track S20a..S47 + Unified Operator Atlas + Portals 53-58 + Gemma 12B/E4B + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1215,7 +1358,7 @@ class CorpusBuilder:
             "",
             f"Lossless, secret-scrubbed archival corpus of the Aletheia v2.0.0 multi-agent research swarm (`{stage_label}`).",
             "",
-            "> **Visibility:** `INTERNAL` (`private: true`). All raw research logs, swarm messages, and transcripts are preserved verbatim except for deterministic `[REDACTED_SECRET:<kind>]` scrubbing of credential patterns to ensure GitHub Push Protection compliance. Unrelated private-org data and `private-publish/` workspaces are strictly excluded.",
+            "> **Visibility:** `INTERNAL` (`private: true`). All raw research logs, swarm messages, and transcripts are preserved verbatim except for deterministic `[REDACTED_SECRET:<kind>]` scrubbing of credential patterns and unrelated private-org identifiers to ensure GitHub Push Protection compliance and strict cross-org privacy isolation. Unrelated private-org data and `private-publish/` workspaces are strictly excluded.",
             "",
             "## Snapshot Summary",
             "",
@@ -1235,7 +1378,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s47`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/alphaxiv_mcp.py`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `cartography/`), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, private-org files, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s47`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/alphaxiv_mcp.py`, living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md` & `PUBLIC_GITHUB_LANDING_PLAN.md` & Portals 1-58), public reviews (incl. `SILIQUANT_GEMMA12B_E4B_TOMOGRAPHY.md`), `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
@@ -1298,11 +1441,17 @@ class CorpusBuilder:
             "swarm_message_count": self.swarm_message_count,
             "agents_archived": [{"name": n, "conversation_id": cid} for n, cid in self.agents],
             "torus_tracks_integrated": self.torus_tracks_integrated,
+            "carried_forward_subtrees": self.carried_forward_subtrees,
             "shard_threshold_bytes": SHARD_THRESHOLD_BYTES,
             "hard_max_file_bytes": HARD_MAX_FILE_BYTES,
             "sharded_sources": self.sharded_sources,
             "excluded_top_expedition_dirs": sorted(EXCLUDED_TOP_EXPEDITION_DIRS),
-            "private_isolation_path_tokens": list(PRIVATE_ISOLATION_PATH_TOKENS),
+            "private_isolation_path_tokens_sha256": [
+                sha256_bytes(t.encode("utf-8")) for t in PRIVATE_ISOLATION_PATH_TOKENS
+            ],
+            "private_isolation_remote_tokens_sha256": [
+                sha256_bytes(t.encode("utf-8")) for t in PRIVATE_ISOLATION_REMOTE_TOKENS
+            ],
             "excluded_secret_filenames": sorted(EXCLUDED_SECRET_FILENAMES),
             "excluded_secret_suffixes": list(EXCLUDED_SECRET_SUFFIXES),
             "excluded_counts": dict(sorted(self.excluded_counts.items())),
@@ -1483,12 +1632,20 @@ def run_self_test() -> dict[str, Any]:
     benign_bearer = b"Bea" + b"rer verification"
     benign_env = b"OPENAI_API_" + b"KEY=your_openai_key_here"
     live_env = b"OPENAI_API_" + b"KEY=" + b"realSecretKeyValue987654"
+    priv_samples = (
+        _PRIV_TOK_AD,
+        _PRIV_TOK_AS.upper(),
+        _PRIV_TOK_ST.title(),
+        _PRIV_TOK_ET.upper(),
+        _PRIV_TOK_MLX,
+    )
 
     sample_obj = {
         "msg": (
             f"tokens: {fake_ghp.decode()} {fake_akia.decode()} {fake_pem.decode()} "
             f"{fake_sk.decode()} {fake_bearer.decode()} | prose: {benign_bearer.decode()} | "
-            f"{benign_env.decode()} | {live_env.decode()}"
+            f"{benign_env.decode()} | {live_env.decode()} | "
+            f"priv: {' '.join(priv_samples)}"
         )
     }
     raw = (json.dumps(sample_obj) + "\n").encode("utf-8")
@@ -1502,6 +1659,18 @@ def run_self_test() -> dict[str, Any]:
     require_ok(benign_env in scrubbed, "SELF_TEST_PLACEHOLDER_DAMAGED", "benign placeholder was altered")
     for tok in (fake_ghp, fake_akia, fake_pem, fake_sk, b"secretTokenValue987654", b"realSecretKeyValue987654"):
         require_ok(tok not in scrubbed, "SELF_TEST_TOKEN_LEAKED", "synthetic secret survived scrub")
+    scrubbed_low = scrubbed.lower()
+    for ptok in (_PRIV_TOK_AD, _PRIV_TOK_AS, _PRIV_TOK_ST, _PRIV_TOK_ET, _PRIV_TOK_MLX):
+        require_ok(
+            ptok.encode("ascii") not in scrubbed_low,
+            "SELF_TEST_PRIV_ORG_LEAKED",
+            "private-org identifier survived scrub",
+        )
+    require_ok(
+        red.get("private_org_ref", 0) == len(priv_samples),
+        "SELF_TEST_PRIV_ORG_COUNT",
+        f"expected {len(priv_samples)} private_org_ref redactions, got {red.get('private_org_ref', 0)}",
+    )
 
     # Idempotency check
     scrubbed2, red2, _ = scrub_bytes(scrubbed, rules)
@@ -1516,10 +1685,10 @@ def run_self_test() -> dict[str, Any]:
     # Privacy isolation test
     for blocked_name in (
         "private-publish",
-        "ASMA77_F060_STATOS1_REVIEWS.md",
-        "GRAVITY29_CONTINUUM1_ETH0S2_REVIEWS.md",
-        "aska-digital-notes.md",
-        "aska-site-dump",
+        f"ASMA77_F060_{_PRIV_TOK_ST.upper()}1_REVIEWS.md",
+        f"GRAVITY29_CONTINUUM1_{_PRIV_TOK_ET.upper()}2_REVIEWS.md",
+        f"{_PRIV_TOK_AD}-notes.md",
+        f"{_PRIV_TOK_AS}-dump",
     ):
         require_ok(
             is_private_isolated_segment(blocked_name),
@@ -1532,9 +1701,9 @@ def run_self_test() -> dict[str, Any]:
         "blocked benign public review filename",
     )
     require_ok(
-        is_private_isolated_remote("https://github.com/Moissanite-Labs/mlx.git"),
+        is_private_isolated_remote(f"https://github.com/{_PRIV_TOK_MLX}.git"),
         "SELF_TEST_PRIVACY_REMOTE_MISS",
-        "failed to block private mlx remote",
+        "failed to block private remote",
     )
     require_ok(
         not is_private_isolated_remote("https://github.com/Moissanite-Labs/siliquant.git"),

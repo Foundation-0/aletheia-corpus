@@ -57,6 +57,14 @@ class _IntSub(int):
     """int subclass rejected by strict type(x) is int check."""
 
 
+class _DictSub(dict):
+    """dict subclass rejected by strict type(x) is dict check."""
+
+
+class _ListSub(list):
+    """list subclass rejected by strict type(x) is list check."""
+
+
 class _BoolLike:
     def __bool__(self) -> bool:
         return True
@@ -161,6 +169,10 @@ class TrackS27Tests(unittest.TestCase):
         _expect_err(lambda: oracle.require_exact_fraction(1, "q"), "INVALID_FRACTION_TYPE", "int frac")
         _expect_err(lambda: oracle.require_exact_fraction(Fraction(1 << oracle.MAX_RATIONAL_BITS, 1), "q"), "RATIONAL_BIT_LIMIT", "num cap")
         _expect_err(lambda: oracle.require_exact_fraction(Fraction(1, 1 << oracle.MAX_RATIONAL_BITS), "q"), "RATIONAL_BIT_LIMIT", "den cap")
+        _expect_err(lambda: oracle.format_fraction(Fraction(1 << 15_000, 1)), "RATIONAL_BIT_LIMIT", "15000-bit format_fraction")
+        _expect_err(lambda: oracle.format_decimal_trunc(Fraction(1 << 15_000, 1), 6), "RATIONAL_BIT_LIMIT", "15000-bit format_decimal")
+        max_rat = Fraction((1 << oracle.MAX_RATIONAL_BITS) - 1, 1)
+        _check(len(oracle.format_fraction(max_rat)) > 0 and oracle.format_decimal_trunc(max_rat, 2).endswith(".00"), "exact max rational bits")
         _check(oracle.format_fraction(Fraction(4, 2)) == "2" and oracle.format_fraction(Fraction(5, 2)) == "5/2", "format frac")
 
         # Exact decimal formatting including -0.00 normalization & places=0
@@ -223,19 +235,53 @@ class TrackS27Tests(unittest.TestCase):
         _expect_err(lambda: audit.verify_certificate_dict(bad_csha, expected=cert), "CERTIFICATE_SHA_MISMATCH", "bad csha")
         _expect_err(lambda: audit.verify_certificate_dict(bad_csha, full_replay=False), "CERTIFICATE_SHA_MISMATCH", "bad csha no-replay")
 
-        # Self-consistent rehashed tampered payload: caught by secondary_audit_payload even when full_replay=False,
-        # and caught by replay when a non-secondary-checked field changes!
+        # Self-consistent rehashed tampered payloads: caught by secondary_audit_payload even when full_replay=False,
+        # and verified against expected replay digests when full_replay=True!
         bad_rehash_sec = _rehash_cert(copy.deepcopy(cert))
         bad_rehash_sec["payload"]["pillar1_borel_euler"]["euler_order_N"] = 99
         _rehash_cert(bad_rehash_sec)
         _expect_err(lambda: audit.verify_certificate_dict(bad_rehash_sec, full_replay=False), "ALGEBRAIC_CROSSCHECK_FAILED", "rehashed tamper full_replay=False")
 
-        bad_rehash_replay = copy.deepcopy(cert)
-        bad_rehash_replay["payload"]["pillar1_borel_euler"]["borel_pole_location"] = "-2"
-        _rehash_cert(bad_rehash_replay)
-        _expect_err(lambda: audit.verify_certificate_dict(bad_rehash_replay, expected=cert, full_replay=True), "PAYLOAD_SHA_MISMATCH", "rehashed replay psha")
+        for mutate_resign, lbl in (
+            (lambda p: p["pillar1_borel_euler"].__setitem__("borel_pole_location", "-2"), "pole loc"),
+            (lambda p: p["pillar1_borel_euler"].__setitem__("euler_ode_residual_zero", False), "euler ode"),
+            (lambda p: p["pillar2_alien_bridge_stokes"]["riccati_c_half"].__setitem__("monotone_convergence_verified", False), "riccati mono"),
+            (lambda p: p["pillar3_bernoulli_stirling_eisenstein"]["bernoulli_even_B2_to_B24"].__setitem__("B_12", "0"), "B_12 zero"),
+            (lambda p: p["pillar3_bernoulli_stirling_eisenstein"].__setitem__("stirling_c1_to_c6", []), "empty stirling"),
+            (lambda p: p["pillar4_zagier_quantum_modularity"]["fishburn_A022493_0_to_10"].__setitem__(1, -999), "fish[1]"),
+            (lambda p: p["pillar4_zagier_quantum_modularity"]["zagier_strange_identity_C0_to_C9"].__setitem__(0, -999), "zag[0]"),
+            (lambda p: p["pillar4_zagier_quantum_modularity"]["trefoil_habiro_s23b_bridge"].__setitem__("J2_coeffs", {}), "empty J2"),
+            (lambda p: p["pillar4_zagier_quantum_modularity"]["trefoil_habiro_s23b_bridge"].__setitem__("kashaev_collapse_N2_N3_N4", [False, False, False]), "kashaev"),
+            (lambda p: p.__setitem__("novelty_class", "N9"), "novelty_class"),
+        ):
+            rc = copy.deepcopy(cert)
+            mutate_resign(rc["payload"])
+            _rehash_cert(rc)
+            _expect_err(lambda x=rc: audit.verify_certificate_dict(x, full_replay=False), "ALGEBRAIC_CROSSCHECK_FAILED", f"FR=False {lbl}")
 
-        # Mocked expected mismatch on csha & canonical bytes
+        # Extra key rejected across ALL 14 nested dicts under BOTH verify_certificate_dict(full_replay=False) & secondary_audit_payload
+        dict_paths: list[tuple[str, ...]] = []
+        def _walk_dicts(obj: Any, path: tuple[str, ...] = ()) -> None:
+            if type(obj) is dict:
+                dict_paths.append(path)
+                for k, v in obj.items():
+                    _walk_dicts(v, path + (k,))
+        _walk_dicts(cert["payload"])
+        _check(len(dict_paths) == 14, f"expected 14 nested dicts, got {len(dict_paths)}")
+        for dp in dict_paths:
+            rc = copy.deepcopy(cert)
+            cur = rc["payload"]
+            for k in dp:
+                cur = cur[k]
+            cur["__ROGUE__"] = 1
+            _expect_err(lambda x=rc["payload"]: audit.secondary_audit_payload(x), "ALGEBRAIC_CROSSCHECK_FAILED", f"sec extra key {dp}")
+            _rehash_cert(rc)
+            _expect_err(lambda x=rc: audit.verify_certificate_dict(x, full_replay=False), "ALGEBRAIC_CROSSCHECK_FAILED", f"FR0 extra key {dp}")
+
+        # Mocked expected mismatch on psha, csha & canonical bytes
+        fake_exp_psha = copy.deepcopy(cert)
+        fake_exp_psha["payload_sha256"] = "0" * 64
+        _expect_err(lambda: audit.verify_certificate_dict(cert, expected=fake_exp_psha, full_replay=True), "PAYLOAD_SHA_MISMATCH", "replay psha mismatch")
         fake_exp_csha = copy.deepcopy(cert)
         fake_exp_csha["certificate_sha256"] = "0" * 64
         _expect_err(lambda: audit.verify_certificate_dict(cert, expected=fake_exp_csha, full_replay=True), "CERTIFICATE_SHA_MISMATCH", "replay csha mismatch")
@@ -243,8 +289,9 @@ class TrackS27Tests(unittest.TestCase):
         fake_exp_body["payload"]["novelty_class"] = "N9"
         _expect_err(lambda: audit.verify_certificate_dict(cert, expected=fake_exp_body, full_replay=True), "CERTIFICATE_MISMATCH", "replay body mismatch")
 
-        # Bool-for-int & hollow dict probes on secondary_audit_payload
+        # Direct secondary_audit_payload float, subclass, bool-for-int, & hollow dict probes
         _expect_err(lambda: audit.secondary_audit_payload("not_dict"), "ALGEBRAIC_CROSSCHECK_FAILED", "str payload")
+        _expect_err(lambda: audit.secondary_audit_payload(_DictSub(copy.deepcopy(cert["payload"]))), "ALGEBRAIC_CROSSCHECK_FAILED", "DictSub payload")
         _expect_err(lambda: audit.secondary_audit_payload({}), "ALGEBRAIC_CROSSCHECK_FAILED", "empty payload")
         _expect_err(lambda: audit.secondary_audit_payload({"pillar1_borel_euler": None}), "ALGEBRAIC_CROSSCHECK_FAILED", "null section")
         bad_leaf = copy.deepcopy(cert["payload"])
@@ -253,26 +300,19 @@ class TrackS27Tests(unittest.TestCase):
         bad_bool = copy.deepcopy(cert["payload"])
         bad_bool["pillar4_zagier_quantum_modularity"]["fishburn_A022493_0_to_10"][0] = True
         _expect_err(lambda: audit.secondary_audit_payload(bad_bool), "ALGEBRAIC_CROSSCHECK_FAILED", "bool-for-int fish[0]")
-        for mutate_fn, lbl in (
-            (lambda p: p["pillar4_zagier_quantum_modularity"].__setitem__("fishburn_A022493_0_to_10", tuple(p["pillar4_zagier_quantum_modularity"]["fishburn_A022493_0_to_10"])), "tuple fish"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"].__setitem__("fishburn_A022493_0_to_10", [1]), "short fish"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"]["fishburn_A022493_0_to_10"].__setitem__(8, 0), "bad fish[8]"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"].__setitem__("zagier_strange_identity_C0_to_C9", tuple(p["pillar4_zagier_quantum_modularity"]["zagier_strange_identity_C0_to_C9"])), "tuple zag"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"].__setitem__("zagier_strange_identity_C0_to_C9", [1]), "short zag"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"]["zagier_strange_identity_C0_to_C9"].__setitem__(1, 0), "bad zag[1]"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"]["zagier_strange_identity_C0_to_C9"].__setitem__(2, 0), "bad zag[2]"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"]["kontsevich_roots_of_unity"].__setitem__("F_i_in_Z_i", (8, -3)), "tuple F_i"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"]["kontsevich_roots_of_unity"].__setitem__("F_i_in_Z_i", [8]), "short F_i"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"]["kontsevich_roots_of_unity"].__setitem__("F_i_in_Z_i", [0, -3]), "bad F_i[0]"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"]["kontsevich_roots_of_unity"].__setitem__("F_i_in_Z_i", [8, 0]), "bad F_i[1]"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"]["kontsevich_roots_of_unity"].__setitem__("F_omega_in_Z_omega", (5, -1)), "tuple F_w"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"]["kontsevich_roots_of_unity"].__setitem__("F_omega_in_Z_omega", [5]), "short F_w"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"]["kontsevich_roots_of_unity"].__setitem__("F_omega_in_Z_omega", [0, -1]), "bad F_w[0]"),
-            (lambda p: p["pillar4_zagier_quantum_modularity"]["kontsevich_roots_of_unity"].__setitem__("F_omega_in_Z_omega", [5, 0]), "bad F_w[1]"),
+        for mutate_fn, exp_c, lbl in (
+            (lambda p: p.__setitem__("novelty_class", _StrSub("N1")), "INVALID_JSON_VALUE", "StrSub novelty"),
+            (lambda p: p["pillar1_borel_euler"].__setitem__("euler_order_N", _IntSub(20)), "INVALID_JSON_VALUE", "IntSub order"),
+            (lambda p: p.__setitem__("pillar1_borel_euler", _DictSub(p["pillar1_borel_euler"])), "INVALID_JSON_VALUE", "DictSub p1"),
+            (lambda p: p["pillar4_zagier_quantum_modularity"].__setitem__("fishburn_A022493_0_to_10", _ListSub(p["pillar4_zagier_quantum_modularity"]["fishburn_A022493_0_to_10"])), "INVALID_JSON_VALUE", "ListSub fish"),
+            (lambda p: p["pillar1_borel_euler"].__setitem__("borel_pole_location", 3 / 2), "INVALID_JSON_VALUE", "float pole"),
+            (lambda p: p["pillar4_zagier_quantum_modularity"].__setitem__("fishburn_A022493_0_to_10", tuple(p["pillar4_zagier_quantum_modularity"]["fishburn_A022493_0_to_10"])), "INVALID_JSON_VALUE", "tuple fish"),
+            (lambda p: p["pillar4_zagier_quantum_modularity"].__setitem__("fishburn_A022493_0_to_10", [1]), "ALGEBRAIC_CROSSCHECK_FAILED", "short fish"),
+            (lambda p: p["pillar4_zagier_quantum_modularity"]["fishburn_A022493_0_to_10"].__setitem__(8, 0), "ALGEBRAIC_CROSSCHECK_FAILED", "bad fish[8]"),
         ):
             bp = copy.deepcopy(cert["payload"])
             mutate_fn(bp)
-            _expect_err(lambda x=bp: audit.secondary_audit_payload(x), "ALGEBRAIC_CROSSCHECK_FAILED", lbl)
+            _expect_err(lambda x=bp: audit.secondary_audit_payload(x), exp_c, lbl)
 
         # Strict JSON tree, RFC 8259 ASCII int parser, & canonical_json_bytes guards
         _check(audit.parse_strict_json_text("[1,true,null]", "arr", require_object=False) == [1, True, None], "arr parse")
@@ -296,6 +336,10 @@ class TrackS27Tests(unittest.TestCase):
         _expect_err(lambda: audit.parse_strict_json_text('{"n":' + "9" * audit.MAX_JSON_INT_DIGITS + "}", "x"), "INT_BIT_LIMIT", "1001-digit > 3322-bit")
         _expect_err(lambda: audit.parse_strict_json_text("[1]", "x", require_object=True), "JSON_ROOT_NOT_OBJECT", "list root")
         _expect_err(lambda: audit.parse_strict_json_text("{bad", "x"), "INVALID_JSON", "syntax error")
+        exact_js = '{"k":"' + ("a" * 32) + '"}'
+        _check(len(audit.parse_strict_json_text(exact_js, "exact_sz", max_bytes=len(exact_js))["k"]) == 32, "exact max_bytes")
+        _expect_err(lambda: audit.parse_strict_json_text(exact_js, "over_sz", max_bytes=len(exact_js) - 1), "JSON_TOO_LARGE", "max_bytes-1")
+        _expect_err(lambda: audit.parse_strict_json_text('{"k":"' + ("a" * audit.MAX_JSON_BYTES) + '"}', "over_1mb"), "JSON_TOO_LARGE", ">1 MiB default")
         _expect_err(lambda: audit._validate_json_tree({1: "x"}, "k"), "INVALID_JSON_KEY", "int key")
         _expect_err(lambda: audit._validate_json_tree({"n": 1 << oracle.MAX_INT_BITS}, "b"), "INT_BIT_LIMIT", "3323-bit int")
         _expect_err(lambda: audit._validate_json_tree({"f": 3 / 2}, "f"), "INVALID_JSON_VALUE", "float in tree")
@@ -575,16 +619,16 @@ class TrackS27Tests(unittest.TestCase):
             _check(len([p for p in mt_dir.iterdir() if ".s27_tmp_" in p.name]) == 0, "leftover mt temps")
 
             # 4b. Pre-replace fstat(fd).st_nlink == 1 check via live link-on-temp probe
-            secret = root / "secret.txt"
-            secret_bytes = b"DO_NOT_LEAK_OR_CLOBBER\n"
-            secret.write_bytes(secret_bytes)
+            victim = root / "victim.txt"
+            victim_bytes = b"DO_NOT_LEAK_OR_CLOBBER\n"
+            victim.write_bytes(victim_bytes)
 
             real_dir = root / "real_dir"
             real_dir.mkdir()
             target_a = real_dir / "target.json"
             target_a.write_bytes(b'{"ok":1}\n')
             sym_leaf = root / "sym_leaf.json"
-            os.symlink(secret, sym_leaf)
+            os.symlink(victim, sym_leaf)
             swap_dir = root / "swap_dir"
             os.symlink(root, swap_dir)
 
@@ -615,7 +659,7 @@ class TrackS27Tests(unittest.TestCase):
                         audit.write_regular_bytes_safe(real_dir / "target.json", b'{"ok":2}\n', "race_w")
                     except oracle.ResurgenceError:
                         pass
-                    if secret.read_bytes() != secret_bytes:
+                    if victim.read_bytes() != victim_bytes:
                         clobbers += 1
             finally:
                 stop_ev.set()

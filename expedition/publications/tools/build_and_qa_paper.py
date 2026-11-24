@@ -30,7 +30,7 @@ FORBIDDEN_TEXT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("personal_home_path", re.compile(r"/home/[a-zA-Z0-9._-]+/")),
     ("placeholder_todo", re.compile(r"\b(?:TODO|FIXME|TBD|XXX)\b")),
     ("broken_ref_qmarks", re.compile(r"\?\?\?")),
-    ("private_repo_leak", re.compile(r"\b(?:private-publish|aska-digital|aska-site|moissanite-labs/mlx)\b", re.I)),
+    ("private_repo_leak", re.compile(r"\b(?:private-publish|[REDACTED_SECRET:private_org_ref]|[REDACTED_SECRET:private_org_ref]|[REDACTED_SECRET:private_org_ref])\b", re.I)),
     ("secret_bearer_token", re.compile(r"Bearer\s+[A-Za-z0-9._-]{20,}")),
     ("secret_gh_token", re.compile(r"\b(?:ghp_|gho_|github_pat_)[A-Za-z0-9_]{16,}")),
     ("secret_api_prefix", re.compile(r"\b(?:sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})")),

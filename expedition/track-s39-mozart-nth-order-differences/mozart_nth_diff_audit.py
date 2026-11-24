@@ -49,12 +49,282 @@ MAX_JSON_BYTES = 1_048_576
 MAX_ALLOWED_CAP_BYTES = 64 * 1024 * 1024
 _READ_CHUNK_BYTES = 65_536
 MAX_JSON_DEPTH = 64
-MAX_JSON_INT_DIGITS = 1_235
+MAX_JSON_INT_DIGITS = 1_234
 _EXACT_PATH_TYPES = (Path, type(Path()))
 _HEX_LOWER = frozenset("0123456789abcdef")
 _ASCII_DIGITS = frozenset("0123456789")
 _CERT_KEYS = frozenset({"schema_version", "track_id", "payload_sha256", "certificate_sha256", "payload"})
 _PRISM_NAMES = frozenset({"Scale", "K.550", "K.331", "K.525", "K.545_Mel", "K.545_Alberti"})
+_BOOL_LEAF_KEYS = frozenset(
+    {
+        "all_120_clean",
+        "all_pillars_verified",
+        "all_verified",
+        "crt_bijection_and_chords_verified",
+        "endpoints_match_Sp_minus_I_mod_p",
+        "energies_strictly_growing",
+        "exact_annihilation_verified",
+        "fails_2pct_ab_ratio_test",
+        "interior_binomials_zero_mod_p",
+        "is_power_of_2",
+        "nilpotent_iff_power_of_2_L2_to_L12",
+        "operator_probe_identity_exact",
+        "phi_inv_bracket_verified",
+        "seam_matrix_exact_rank_1",
+        "strict_textural_ordering_verified",
+        "verified",
+    }
+)
+_PAYLOAD_KEYS = frozenset(
+    {
+        "track_id",
+        "schema_version",
+        "oracle_class",
+        "novelty_class",
+        "pillar1_frobenius_z12",
+        "pillar2_spectral_prism",
+        "pillar3_ducci_nilpotence",
+        "pillar4_combinatorial_invariance_cs13",
+        "all_pillars_verified",
+    }
+)
+_P1_KEYS = frozenset(
+    {
+        "frobenius_prime_checks",
+        "frobenius_prime_power_checks",
+        "k550_period3_annihilation",
+        "k545_alberti_period4_annihilation",
+        "crt_z12_decomposition",
+        "all_verified",
+    }
+)
+_FROB_KEYS = frozenset(
+    {
+        "prime_p",
+        "exponent_r",
+        "order_q",
+        "interior_binomials_zero_mod_p",
+        "endpoints_match_Sp_minus_I_mod_p",
+        "operator_probe_identity_exact",
+        "verified",
+    }
+)
+_K550_KEYS = frozenset(
+    {
+        "opening_midi",
+        "delta2_mod3",
+        "delta3_raw",
+        "delta3_mod3",
+        "s3_minus_I_mod3",
+        "leap_semitones",
+        "exact_annihilation_verified",
+    }
+)
+_K545_KEYS = frozenset(
+    {
+        "alberti_midi",
+        "delta4_mod2",
+        "s4_minus_I_exact_Z",
+        "integer_energies_E1_to_E5",
+        "energies_strictly_growing",
+        "exact_annihilation_verified",
+    }
+)
+_CRT_KEYS = frozenset(
+    {
+        "bijection_table_x_r3_r4",
+        "augmented_triads_by_r4",
+        "diminished_7ths_by_r3",
+        "crt_bijection_and_chords_verified",
+    }
+)
+_P2_KEYS = frozenset(
+    {
+        "white_noise_variances_n1_to_n5",
+        "white_noise_ratios_R1_to_R5_q",
+        "random_walk_ratios_R2_to_R5_q",
+        "sinusoidal_gain_table",
+        "unity_cutoff_lambda",
+        "nyquist_ceiling",
+        "mozart_corpus_prism",
+        "strict_textural_ordering_verified",
+        "all_verified",
+    }
+)
+_SIN_KEYS = frozenset(
+    {
+        "wavelength_lambda",
+        "cos_omega_q",
+        "gain_exact",
+        "eigenwave_energy",
+        "eigenwave_diff_energy",
+    }
+)
+_PRISM_KEYS = frozenset(
+    {
+        "name",
+        "length",
+        "energies_E1_to_E5",
+        "ratios_R2_to_R5_q",
+        "ratios_R2_to_R5_dec6",
+    }
+)
+_P3_KEYS = frozenset(
+    {
+        "mozart_ducci_orbits",
+        "f2_impulse_characterization_L2_to_L12",
+        "nilpotent_iff_power_of_2_L2_to_L12",
+        "all_verified",
+    }
+)
+_DUCCI_MOZART_KEYS = frozenset(
+    {
+        "case_id",
+        "input_midi",
+        "length",
+        "outcome",
+        "steps_to_zero",
+        "cycle_entry_step",
+        "cycle_period",
+        "terminal_state",
+    }
+)
+_DUCCI_F2_KEYS = frozenset(
+    {
+        "L",
+        "is_power_of_2",
+        "outcome",
+        "steps_to_zero",
+        "cycle_entry_step",
+        "cycle_period",
+    }
+)
+_P4_KEYS = frozenset(
+    {
+        "k551_s5_quintuple_counterpoint",
+        "k516f_dice_game_invariance",
+        "putz_1995_cs13_anti_numerology",
+        "all_verified",
+    }
+)
+_S5_KEYS = frozenset(
+    {
+        "cantus_firmus_v0_pc",
+        "valid_model",
+        "parallel_5th_counter_model",
+        "parallel_8ve_counter_model",
+        "verified",
+    }
+)
+_S5_MODEL_KEYS = frozenset(
+    {
+        "total_permutations",
+        "clean_permutations",
+        "violating_permutations",
+        "all_120_clean",
+        "first_violation",
+    }
+)
+_S5_FV_KEYS = frozenset(
+    {
+        "perm",
+        "upper_voice",
+        "lower_voice",
+        "step_t",
+        "interval_mod12",
+    }
+)
+_K516F_KEYS = frozenset(
+    {
+        "minuets_fixed_bar8",
+        "minuets_two_bar8_endings",
+        "seam_compatibility_11x11_sum",
+        "seam_matrix_exact_rank_1",
+        "matrix_product_14bar_paths",
+        "broken_chromatic_seam_sum",
+        "verified",
+    }
+)
+_PUTZ_KEYS = frozenset(
+    {
+        "phi_inv_bracket_lo_q",
+        "phi_inv_bracket_hi_q",
+        "phi_inv_bracket_verified",
+        "sonatas_checked",
+        "nonzero_exact_defect_count",
+        "negative_defect_count",
+        "positive_defect_count",
+        "fail_2pct_ab_count",
+        "max_ab_deviation_lo_q",
+        "max_ab_deviation_lo_dec6",
+        "range_compression_ba_width_q",
+        "range_compression_ab_width_q",
+        "range_compression_factor_q",
+        "sonata_splits",
+        "verified",
+    }
+)
+_PUTZ_ROW_KEYS = frozenset(
+    {
+        "sonata",
+        "a_exposition_bars",
+        "b_dev_recap_bars",
+        "total_bars",
+        "b_over_total_q",
+        "b_over_total_dec6",
+        "a_over_b_q",
+        "a_over_b_dec6",
+        "exact_golden_defect_Z",
+        "fails_2pct_ab_ratio_test",
+    }
+)
+_EXPECTED_FROB_PRIMES: tuple[tuple[int, int, int, bool, bool, bool, bool], ...] = (
+    (2, 1, 2, True, True, True, True),
+    (3, 1, 3, True, True, True, True),
+    (5, 1, 5, True, True, True, True),
+    (7, 1, 7, True, True, True, True),
+)
+_EXPECTED_FROB_POWERS: tuple[tuple[int, int, int, bool, bool, bool, bool], ...] = (
+    (2, 2, 4, True, True, True, True),
+    (2, 3, 8, True, True, True, True),
+    (3, 2, 9, True, True, True, True),
+)
+_EXPECTED_SIN_SPEC: tuple[tuple[str, Fraction, int, int, int], ...] = (
+    ("inf", Fraction(1, 1), 0, 4, 0),
+    ("6", Fraction(1, 2), 1, 12, 12),
+    ("4", Fraction(0, 1), 2, 2, 4),
+    ("3", Fraction(-1, 2), 3, 6, 18),
+    ("2", Fraction(-1, 1), 4, 2, 8),
+)
+_EXPECTED_PRISM_SPEC: tuple[tuple[str, int, tuple[int, int, int, int, int]], ...] = (
+    ("Scale", 16, (48, 8, 23, 67, 198)),
+    ("K.550", 20, (87, 161, 441, 1359, 4486)),
+    ("K.331", 18, (92, 193, 499, 1385, 3837)),
+    ("K.525", 18, (291, 808, 2562, 8292, 27208)),
+    ("K.545_Mel", 17, (248, 661, 2187, 7622, 26189)),
+    ("K.545_Alberti", 16, (415, 1432, 5248, 19584, 72384)),
+)
+_EXPECTED_MOZART_DUCCI: tuple[tuple[str, tuple[int, ...], int, str, int, int, int, tuple[int, ...]], ...] = (
+    ("K551_4note_CDFE", (60, 62, 65, 64), 4, "ZERO", 4, -1, 0, (0, 0, 0, 0)),
+    ("K551_8note_CDFE_EDCB", (72, 74, 77, 76, 76, 74, 72, 71), 8, "ZERO", 7, -1, 0, (0, 0, 0, 0, 0, 0, 0, 0)),
+    ("K545_Alberti_L4", (60, 67, 64, 67), 4, "ZERO", 4, -1, 0, (0, 0, 0, 0)),
+    ("K550_8note_phrase", (75, 74, 74, 75, 74, 74, 75, 74), 8, "ZERO", 8, -1, 0, (0, 0, 0, 0, 0, 0, 0, 0)),
+    ("K550_3note_sigh_L3", (75, 74, 74), 3, "CYCLE", -1, 1, 3, (1, 0, 1)),
+    ("K331_6_8_bar_L6", (73, 74, 73, 76, 76, 71), 6, "CYCLE", -1, 4, 6, (1, 1, 0, 0, 1, 1)),
+)
+_EXPECTED_F2_DUCCI: tuple[tuple[int, bool, str, int, int, int], ...] = (
+    (2, True, "ZERO", 2, -1, 0),
+    (3, False, "CYCLE", -1, 1, 3),
+    (4, True, "ZERO", 4, -1, 0),
+    (5, False, "CYCLE", -1, 1, 15),
+    (6, False, "CYCLE", -1, 2, 6),
+    (7, False, "CYCLE", -1, 1, 7),
+    (8, True, "ZERO", 8, -1, 0),
+    (9, False, "CYCLE", -1, 1, 63),
+    (10, False, "CYCLE", -1, 2, 30),
+    (11, False, "CYCLE", -1, 1, 341),
+    (12, False, "CYCLE", -1, 4, 12),
+)
 _TEMP_NAME_LOCK = threading.Lock()
 DEFAULT_CERT_NAME = "mozart_nth_diff_certificate.json"
 
@@ -294,7 +564,7 @@ def _parse_bounded_int(token: str) -> int:
     oracle.require_ok(digits == "0" or not digits.startswith("0"), "INVALID_JSON_INT", "leading zero forbidden")
     for ch in digits:
         oracle.require_ok(ch in _ASCII_DIGITS, "INVALID_JSON_INT", "JSON int token must contain ASCII digits 0-9 only")
-    return int(token)
+    return oracle.require_exact_int(int(token), "json_int")
 
 
 def parse_exact_rational(token: Any, label: str = "rational") -> Fraction:
@@ -312,7 +582,7 @@ def parse_exact_rational(token: Any, label: str = "rational") -> Fraction:
         oracle.require_ok(ch in _ASCII_DIGITS, "INVALID_RATIONAL", f"{label}: non-ASCII digit in numerator")
     num = int(num_s)
     if len(parts) == 1:
-        return Fraction(num, 1)
+        return oracle.require_exact_fraction(Fraction(num, 1), label)
     den_s = parts[1]
     oracle.require_ok(len(den_s) >= 1, "INVALID_RATIONAL", f"{label}: empty denominator")
     oracle.require_ok(len(den_s) <= MAX_JSON_INT_DIGITS, "INVALID_RATIONAL", f"{label}: denominator too long")
@@ -322,7 +592,7 @@ def parse_exact_rational(token: Any, label: str = "rational") -> Fraction:
     den = int(den_s)
     oracle.require_ok(den >= 2, "INVALID_RATIONAL", f"{label}: denominator must be >= 2")
     oracle.require_ok(math.gcd(num, den) == 1, "INVALID_RATIONAL", f"{label}: non-reduced rational forbidden")
-    return Fraction(num, den)
+    return oracle.require_exact_fraction(Fraction(num, den), label)
 
 
 def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -418,8 +688,16 @@ def build_certificate() -> dict[str, Any]:
     }
 
 
-def _req_dict(obj: Any, label: str) -> dict[str, Any]:
+def _req_exact_dict(obj: Any, expected_keys: frozenset[str], label: str) -> dict[str, Any]:
     oracle.require_ok(type(obj) is dict, "SECONDARY_AUDIT_SCHEMA_ERROR", f"{label}: expected exact dict")
+    oracle.require_ok(
+        set(obj.keys()) == expected_keys,
+        "SECONDARY_AUDIT_SCHEMA_ERROR",
+        f"{label}: unexpected or missing keys",
+    )
+    for k in expected_keys:
+        if k in _BOOL_LEAF_KEYS:
+            oracle.require_exact_bool(obj[k], f"{label}.{k}")
     return obj
 
 
@@ -428,9 +706,9 @@ def _req_list(obj: Any, label: str) -> list[Any]:
     return obj
 
 
-def _req_key(d: dict[str, Any], key: str, label: str) -> Any:
-    oracle.require_ok(key in d, "SECONDARY_AUDIT_SCHEMA_ERROR", f"{label}: missing key {key!r}")
-    return d[key]
+def _req_str(val: Any, label: str) -> str:
+    oracle.require_ok(type(val) is str, "SECONDARY_AUDIT_SCHEMA_ERROR", f"{label}: expected exact str")
+    return val
 
 
 def _req_int(val: Any, label: str) -> int:
@@ -439,7 +717,7 @@ def _req_int(val: Any, label: str) -> int:
 
 def _req_int_fields(d: dict[str, Any], keys: tuple[str, ...], label: str) -> None:
     for k in keys:
-        _req_int(_req_key(d, k, label), f"{label}.{k}")
+        _req_int(d[k], f"{label}.{k}")
 
 
 def _req_int_list(obj: Any, label: str) -> list[int]:
@@ -447,123 +725,169 @@ def _req_int_list(obj: Any, label: str) -> list[int]:
     return [_req_int(v, f"{label}[{i}]") for i, v in enumerate(items)]
 
 
-def secondary_audit_payload(payload: Any) -> dict[str, Any]:
-    """Schema-safe fail-closed exact-int secondary algebraic cross-check on ANY crafted payload."""
-    pl = _req_dict(payload, "payload")
-    p1 = _req_dict(_req_key(pl, "pillar1_frobenius_z12", "payload"), "p1")
-    p2 = _req_dict(_req_key(pl, "pillar2_spectral_prism", "payload"), "p2")
-    p3 = _req_dict(_req_key(pl, "pillar3_ducci_nilpotence", "payload"), "p3")
-    p4 = _req_dict(_req_key(pl, "pillar4_combinatorial_invariance_cs13", "payload"), "p4")
+def _req_str_list(obj: Any, label: str) -> list[str]:
+    items = _req_list(obj, label)
+    return [_req_str(v, f"{label}[{i}]") for i, v in enumerate(items)]
 
-    # Pillar 1 exact-int & algebraic checks
-    fp_checks = _req_list(_req_key(p1, "frobenius_prime_checks", "p1"), "p1.frobenius_prime_checks")
-    fpp_checks = _req_list(_req_key(p1, "frobenius_prime_power_checks", "p1"), "p1.frobenius_prime_power_checks")
-    frob_all_true = True
+
+def secondary_audit_payload(payload: Any) -> dict[str, Any]:
+    """Schema-safe fail-closed exact-int/Q secondary algebraic cross-check on ANY crafted payload."""
+    pl = _req_exact_dict(payload, _PAYLOAD_KEYS, "payload")
+    _validate_json_tree(pl, "payload")
+    track_id = _req_str(pl["track_id"], "payload.track_id")
+    schema_ver = _req_str(pl["schema_version"], "payload.schema_version")
+    oracle_cls = _req_str(pl["oracle_class"], "payload.oracle_class")
+    novelty_cls = _req_str(pl["novelty_class"], "payload.novelty_class")
+    p1 = _req_exact_dict(pl["pillar1_frobenius_z12"], _P1_KEYS, "p1")
+    p2 = _req_exact_dict(pl["pillar2_spectral_prism"], _P2_KEYS, "p2")
+    p3 = _req_exact_dict(pl["pillar3_ducci_nilpotence"], _P3_KEYS, "p3")
+    p4 = _req_exact_dict(pl["pillar4_combinatorial_invariance_cs13"], _P4_KEYS, "p4")
+
+    # Pillar 1 exact-int, keyset, & algebraic checks
+    fp_checks = _req_list(p1["frobenius_prime_checks"], "p1.frobenius_prime_checks")
+    fpp_checks = _req_list(p1["frobenius_prime_power_checks"], "p1.frobenius_prime_power_checks")
+    frob_parsed: dict[str, list[tuple[int, int, int, bool, bool, bool, bool]]] = {
+        "frobenius_prime_checks": [],
+        "frobenius_prime_power_checks": [],
+    }
     for blk_key, blk_list in (("frobenius_prime_checks", fp_checks), ("frobenius_prime_power_checks", fpp_checks)):
         for idx, item in enumerate(blk_list):
-            it = _req_dict(item, f"p1.{blk_key}[{idx}]")
+            it = _req_exact_dict(item, _FROB_KEYS, f"p1.{blk_key}[{idx}]")
             _req_int_fields(it, ("prime_p", "exponent_r", "order_q"), f"p1.{blk_key}[{idx}]")
-            if _req_key(it, "verified", f"p1.{blk_key}[{idx}]") is not True:
-                frob_all_true = False
-    k550 = _req_dict(_req_key(p1, "k550_period3_annihilation", "p1"), "p1.k550")
-    _req_int_list(_req_key(k550, "opening_midi", "p1.k550"), "p1.k550.opening_midi")
-    k550_d2 = _req_int_list(_req_key(k550, "delta2_mod3", "p1.k550"), "p1.k550.delta2_mod3")
-    _req_int_list(_req_key(k550, "delta3_raw", "p1.k550"), "p1.k550.delta3_raw")
-    k550_d3 = _req_int_list(_req_key(k550, "delta3_mod3", "p1.k550"), "p1.k550.delta3_mod3")
-    _req_int_list(_req_key(k550, "s3_minus_I_mod3", "p1.k550"), "p1.k550.s3_minus_I_mod3")
-    k550_leap = _req_int(_req_key(k550, "leap_semitones", "p1.k550"), "p1.k550.leap_semitones")
+            frob_parsed[blk_key].append(
+                (
+                    it["prime_p"],
+                    it["exponent_r"],
+                    it["order_q"],
+                    it["interior_binomials_zero_mod_p"],
+                    it["endpoints_match_Sp_minus_I_mod_p"],
+                    it["operator_probe_identity_exact"],
+                    it["verified"],
+                )
+            )
+    k550 = _req_exact_dict(p1["k550_period3_annihilation"], _K550_KEYS, "p1.k550")
+    k550_midi = _req_int_list(k550["opening_midi"], "p1.k550.opening_midi")
+    k550_d2 = _req_int_list(k550["delta2_mod3"], "p1.k550.delta2_mod3")
+    k550_d3_raw = _req_int_list(k550["delta3_raw"], "p1.k550.delta3_raw")
+    k550_d3 = _req_int_list(k550["delta3_mod3"], "p1.k550.delta3_mod3")
+    k550_s3 = _req_int_list(k550["s3_minus_I_mod3"], "p1.k550.s3_minus_I_mod3")
+    k550_leap = _req_int(k550["leap_semitones"], "p1.k550.leap_semitones")
 
-    k545 = _req_dict(_req_key(p1, "k545_alberti_period4_annihilation", "p1"), "p1.k545")
-    _req_int_list(_req_key(k545, "alberti_midi", "p1.k545"), "p1.k545.alberti_midi")
-    k545_d4 = _req_int_list(_req_key(k545, "delta4_mod2", "p1.k545"), "p1.k545.delta4_mod2")
-    k545_s4 = _req_int_list(_req_key(k545, "s4_minus_I_exact_Z", "p1.k545"), "p1.k545.s4_minus_I_exact_Z")
-    k545_energies = _req_int_list(_req_key(k545, "integer_energies_E1_to_E5", "p1.k545"), "p1.k545.energies")
+    k545 = _req_exact_dict(p1["k545_alberti_period4_annihilation"], _K545_KEYS, "p1.k545")
+    k545_midi = _req_int_list(k545["alberti_midi"], "p1.k545.alberti_midi")
+    k545_d4 = _req_int_list(k545["delta4_mod2"], "p1.k545.delta4_mod2")
+    k545_s4 = _req_int_list(k545["s4_minus_I_exact_Z"], "p1.k545.s4_minus_I_exact_Z")
+    k545_energies = _req_int_list(k545["integer_energies_E1_to_E5"], "p1.k545.energies")
 
-    crt = _req_dict(_req_key(p1, "crt_z12_decomposition", "p1"), "p1.crt")
+    crt = _req_exact_dict(p1["crt_z12_decomposition"], _CRT_KEYS, "p1.crt")
     crt_table = [
         _req_int_list(row, f"p1.crt.table[{idx}]")
-        for idx, row in enumerate(_req_list(_req_key(crt, "bijection_table_x_r3_r4", "p1.crt"), "p1.crt.table"))
+        for idx, row in enumerate(_req_list(crt["bijection_table_x_r3_r4"], "p1.crt.table"))
     ]
     crt_aug = [
         _req_int_list(tri, f"p1.crt.aug[{idx}]")
-        for idx, tri in enumerate(_req_list(_req_key(crt, "augmented_triads_by_r4", "p1.crt"), "p1.crt.aug"))
+        for idx, tri in enumerate(_req_list(crt["augmented_triads_by_r4"], "p1.crt.aug"))
     ]
     crt_dim = [
         _req_int_list(ch, f"p1.crt.dim[{idx}]")
-        for idx, ch in enumerate(_req_list(_req_key(crt, "diminished_7ths_by_r3", "p1.crt"), "p1.crt.dim"))
+        for idx, ch in enumerate(_req_list(crt["diminished_7ths_by_r3"], "p1.crt.dim"))
     ]
-    crt_rows_ok = all(
-        len(r) == 3
-        for r in crt_table
-    )
-    if crt_rows_ok:
-        crt_rows_ok = all(
-            (r[0] % 3, r[0] % 4, (4 * r[1] + 9 * r[2]) % 12) == (r[1], r[2], r[0])
-            for r in crt_table
-        )
 
-    # Pillar 2 exact-int & algebraic checks
-    wn_vars = _req_int_list(_req_key(p2, "white_noise_variances_n1_to_n5", "p2"), "p2.wn_vars")
+    # Pillar 2 exact-int, rational, & spectral-prism checks
+    wn_vars = _req_int_list(p2["white_noise_variances_n1_to_n5"], "p2.wn_vars")
+    wn_ratios = [
+        parse_exact_rational(tok, f"p2.wn_ratios[{idx}]")
+        for idx, tok in enumerate(_req_list(p2["white_noise_ratios_R1_to_R5_q"], "p2.wn_ratios"))
+    ]
+    rw_ratios = [
+        parse_exact_rational(tok, f"p2.rw_ratios[{idx}]")
+        for idx, tok in enumerate(_req_list(p2["random_walk_ratios_R2_to_R5_q"], "p2.rw_ratios"))
+    ]
     _req_int_fields(p2, ("unity_cutoff_lambda", "nyquist_ceiling"), "p2")
-    sin_rows = _req_list(_req_key(p2, "sinusoidal_gain_table", "p2"), "p2.sin")
-    sin_gains: list[int] = []
-    sin_energy_ok = True
+    sin_rows = _req_list(p2["sinusoidal_gain_table"], "p2.sin")
+    sin_parsed: list[tuple[str, Fraction, int, int, int]] = []
     for idx, row in enumerate(sin_rows):
-        rd = _req_dict(row, f"p2.sin[{idx}]")
-        parse_exact_rational(_req_key(rd, "cos_omega_q", f"p2.sin[{idx}]"), f"p2.sin[{idx}].cos")
+        rd = _req_exact_dict(row, _SIN_KEYS, f"p2.sin[{idx}]")
+        wl = _req_str(rd["wavelength_lambda"], f"p2.sin[{idx}].wl")
+        cos_q = parse_exact_rational(rd["cos_omega_q"], f"p2.sin[{idx}].cos")
         _req_int_fields(rd, ("gain_exact", "eigenwave_energy", "eigenwave_diff_energy"), f"p2.sin[{idx}]")
-        sin_gains.append(rd["gain_exact"])
-        if rd["eigenwave_energy"] <= 0:
-            sin_energy_ok = False
-        elif rd["eigenwave_diff_energy"] != rd["gain_exact"] * rd["eigenwave_energy"]:
-            sin_energy_ok = False
-    prism_rows = _req_list(_req_key(p2, "mozart_corpus_prism", "p2"), "p2.prism")
+        sin_parsed.append((wl, cos_q, rd["gain_exact"], rd["eigenwave_energy"], rd["eigenwave_diff_energy"]))
+
+    prism_rows = _req_list(p2["mozart_corpus_prism"], "p2.prism")
     r2_vals: dict[str, Fraction] = {}
+    prism_meta: list[tuple[str, int, tuple[int, ...]]] = []
     prism_ratios_ok = True
     for idx, row in enumerate(prism_rows):
-        rd = _req_dict(row, f"p2.prism[{idx}]")
-        _req_int(_req_key(rd, "length", f"p2.prism[{idx}]"), f"p2.prism[{idx}].length")
-        energies = _req_int_list(_req_key(rd, "energies_E1_to_E5", f"p2.prism[{idx}]"), f"p2.prism[{idx}].E")
+        rd = _req_exact_dict(row, _PRISM_KEYS, f"p2.prism[{idx}]")
+        nm = _req_str(rd["name"], f"p2.prism[{idx}].name")
+        ln = _req_int(rd["length"], f"p2.prism[{idx}].length")
+        energies = _req_int_list(rd["energies_E1_to_E5"], f"p2.prism[{idx}].E")
         oracle.require_ok(len(energies) == 5, "SECONDARY_AUDIT_SCHEMA_ERROR", f"p2.prism[{idx}].E: expected 5 energies")
-        r_list = _req_list(_req_key(rd, "ratios_R2_to_R5_q", f"p2.prism[{idx}]"), f"p2.prism[{idx}].R")
+        r_list = _req_list(rd["ratios_R2_to_R5_q"], f"p2.prism[{idx}].R")
         oracle.require_ok(len(r_list) == 4, "SECONDARY_AUDIT_SCHEMA_ERROR", f"p2.prism[{idx}].R: expected 4 ratios")
         r_parsed = [parse_exact_rational(r, f"p2.prism[{idx}].R[{j}]") for j, r in enumerate(r_list)]
-        for j in range(4):
-            if energies[j] <= 0:
-                prism_ratios_ok = False
-            elif Fraction(energies[j + 1], energies[j]) != r_parsed[j]:
-                prism_ratios_ok = False
-        nm = _req_key(rd, "name", f"p2.prism[{idx}]")
-        oracle.require_ok(type(nm) is str, "SECONDARY_AUDIT_SCHEMA_ERROR", f"p2.prism[{idx}].name: expected str")
+        dec_list = _req_str_list(rd["ratios_R2_to_R5_dec6"], f"p2.prism[{idx}].dec6")
+        if not all(energies[j] * r_parsed[j] == energies[j + 1] for j in range(4)):
+            prism_ratios_ok = False
+        if dec_list != [oracle.format_decimal_rounded(r, 6) for r in r_parsed]:
+            prism_ratios_ok = False
+        prism_meta.append((nm, ln, tuple(energies)))
         r2_vals[nm] = r_parsed[0]
 
-    # Pillar 3 exact-int & algebraic checks
-    moz_ducci = _req_list(_req_key(p3, "mozart_ducci_orbits", "p3"), "p3.mozart")
+    # Pillar 3 exact-int & Ducci checks
+    moz_ducci = _req_list(p3["mozart_ducci_orbits"], "p3.mozart")
+    moz_parsed: list[tuple[str, tuple[int, ...], int, str, int, int, int, tuple[int, ...]]] = []
     for idx, row in enumerate(moz_ducci):
-        rd = _req_dict(row, f"p3.mozart[{idx}]")
+        rd = _req_exact_dict(row, _DUCCI_MOZART_KEYS, f"p3.mozart[{idx}]")
+        cid = _req_str(rd["case_id"], f"p3.mozart[{idx}].case_id")
+        out = _req_str(rd["outcome"], f"p3.mozart[{idx}].outcome")
         _req_int_fields(rd, ("length", "steps_to_zero", "cycle_entry_step", "cycle_period"), f"p3.mozart[{idx}]")
-        _req_int_list(_req_key(rd, "input_midi", f"p3.mozart[{idx}]"), f"p3.mozart[{idx}].in")
-        _req_int_list(_req_key(rd, "terminal_state", f"p3.mozart[{idx}]"), f"p3.mozart[{idx}].term")
-    f2_rows = _req_list(_req_key(p3, "f2_impulse_characterization_L2_to_L12", "p3"), "p3.f2")
+        in_midi = _req_int_list(rd["input_midi"], f"p3.mozart[{idx}].in")
+        term = _req_int_list(rd["terminal_state"], f"p3.mozart[{idx}].term")
+        moz_parsed.append(
+            (
+                cid,
+                tuple(in_midi),
+                rd["length"],
+                out,
+                rd["steps_to_zero"],
+                rd["cycle_entry_step"],
+                rd["cycle_period"],
+                tuple(term),
+            )
+        )
+    f2_rows = _req_list(p3["f2_impulse_characterization_L2_to_L12"], "p3.f2")
+    f2_parsed: list[tuple[int, bool, str, int, int, int]] = []
     for idx, row in enumerate(f2_rows):
-        rd = _req_dict(row, f"p3.f2[{idx}]")
+        rd = _req_exact_dict(row, _DUCCI_F2_KEYS, f"p3.f2[{idx}]")
+        out = _req_str(rd["outcome"], f"p3.f2[{idx}].outcome")
         _req_int_fields(rd, ("L", "steps_to_zero", "cycle_entry_step", "cycle_period"), f"p3.f2[{idx}]")
+        f2_parsed.append(
+            (
+                rd["L"],
+                rd["is_power_of_2"],
+                out,
+                rd["steps_to_zero"],
+                rd["cycle_entry_step"],
+                rd["cycle_period"],
+            )
+        )
 
-    # Pillar 4 exact-int & algebraic checks
-    s5 = _req_dict(_req_key(p4, "k551_s5_quintuple_counterpoint", "p4"), "p4.s5")
-    _req_int_list(_req_key(s5, "cantus_firmus_v0_pc", "p4.s5"), "p4.s5.cf")
-    s5_val = _req_dict(_req_key(s5, "valid_model", "p4.s5"), "p4.s5.valid")
-    s5_p5 = _req_dict(_req_key(s5, "parallel_5th_counter_model", "p4.s5"), "p4.s5.p5")
-    s5_p8 = _req_dict(_req_key(s5, "parallel_8ve_counter_model", "p4.s5"), "p4.s5.p8")
+    # Pillar 4 exact-int, rational, & invariance checks
+    s5 = _req_exact_dict(p4["k551_s5_quintuple_counterpoint"], _S5_KEYS, "p4.s5")
+    s5_cf = _req_int_list(s5["cantus_firmus_v0_pc"], "p4.s5.cf")
+    s5_val = _req_exact_dict(s5["valid_model"], _S5_MODEL_KEYS, "p4.s5.valid")
+    s5_p5 = _req_exact_dict(s5["parallel_5th_counter_model"], _S5_MODEL_KEYS, "p4.s5.p5")
+    s5_p8 = _req_exact_dict(s5["parallel_8ve_counter_model"], _S5_MODEL_KEYS, "p4.s5.p8")
     for m_lbl, md in (("s5.valid", s5_val), ("s5.p5", s5_p5), ("s5.p8", s5_p8)):
         _req_int_fields(md, ("total_permutations", "clean_permutations", "violating_permutations"), m_lbl)
-        fv = _req_key(md, "first_violation", m_lbl)
+        fv = md["first_violation"]
         if fv is not None:
-            fvd = _req_dict(fv, f"{m_lbl}.fv")
-            _req_int_list(_req_key(fvd, "perm", f"{m_lbl}.fv"), f"{m_lbl}.fv.perm")
+            fvd = _req_exact_dict(fv, _S5_FV_KEYS, f"{m_lbl}.fv")
+            _req_int_list(fvd["perm"], f"{m_lbl}.fv.perm")
             _req_int_fields(fvd, ("upper_voice", "lower_voice", "step_t", "interval_mod12"), f"{m_lbl}.fv")
 
-    k516f = _req_dict(_req_key(p4, "k516f_dice_game_invariance", "p4"), "p4.k516f")
+    k516f = _req_exact_dict(p4["k516f_dice_game_invariance"], _K516F_KEYS, "p4.k516f")
     _req_int_fields(
         k516f,
         (
@@ -576,29 +900,58 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         "p4.k516f",
     )
 
-    putz = _req_dict(_req_key(p4, "putz_1995_cs13_anti_numerology", "p4"), "p4.putz")
+    putz = _req_exact_dict(p4["putz_1995_cs13_anti_numerology"], _PUTZ_KEYS, "p4.putz")
+    phi_lo = parse_exact_rational(putz["phi_inv_bracket_lo_q"], "p4.putz.phi_lo")
+    phi_hi = parse_exact_rational(putz["phi_inv_bracket_hi_q"], "p4.putz.phi_hi")
     _req_int_fields(
         putz,
         ("sonatas_checked", "nonzero_exact_defect_count", "negative_defect_count", "positive_defect_count", "fail_2pct_ab_count"),
         "p4.putz",
     )
-    comp_fac = parse_exact_rational(_req_key(putz, "range_compression_factor_q", "p4.putz"), "p4.putz.comp")
-    putz_splits = _req_list(_req_key(putz, "sonata_splits", "p4.putz"), "p4.putz.splits")
+    max_dev_q = parse_exact_rational(putz["max_ab_deviation_lo_q"], "p4.putz.max_dev")
+    max_dev_dec6 = _req_str(putz["max_ab_deviation_lo_dec6"], "p4.putz.max_dev_dec6")
+    ba_width = parse_exact_rational(putz["range_compression_ba_width_q"], "p4.putz.ba_w")
+    ab_width = parse_exact_rational(putz["range_compression_ab_width_q"], "p4.putz.ab_w")
+    comp_fac = parse_exact_rational(putz["range_compression_factor_q"], "p4.putz.comp")
+    putz_splits = _req_list(putz["sonata_splits"], "p4.putz.splits")
+    putz_meta: list[tuple[str, int, int]] = []
     putz_rows_ok = True
+    tol_2pct = Fraction(1, 50)
     for idx, row in enumerate(putz_splits):
-        rd = _req_dict(row, f"p4.putz.splits[{idx}]")
+        rd = _req_exact_dict(row, _PUTZ_ROW_KEYS, f"p4.putz.splits[{idx}]")
+        sname = _req_str(rd["sonata"], f"p4.putz.splits[{idx}].sonata")
         _req_int_fields(
             rd,
             ("a_exposition_bars", "b_dev_recap_bars", "total_bars", "exact_golden_defect_Z"),
             f"p4.putz.splits[{idx}]",
         )
-        ab_q = parse_exact_rational(_req_key(rd, "a_over_b_q", f"p4.putz.splits[{idx}]"), f"p4.putz.splits[{idx}].ab")
-        if rd["b_dev_recap_bars"] <= 0:
+        a_b = rd["a_exposition_bars"]
+        b_b = rd["b_dev_recap_bars"]
+        tot_b = rd["total_bars"]
+        bt_q = parse_exact_rational(rd["b_over_total_q"], f"p4.putz.splits[{idx}].bt")
+        bt_dec6 = _req_str(rd["b_over_total_dec6"], f"p4.putz.splits[{idx}].bt_dec6")
+        ab_q = parse_exact_rational(rd["a_over_b_q"], f"p4.putz.splits[{idx}].ab")
+        ab_dec6 = _req_str(rd["a_over_b_dec6"], f"p4.putz.splits[{idx}].ab_dec6")
+        if ab_q > phi_hi:
+            err_lo = ab_q - phi_hi
+        elif ab_q < phi_lo:
+            err_lo = phi_lo - ab_q
+        else:
+            err_lo = Fraction(0, 1)
+        row_ok = all(
+            (
+                a_b + b_b == tot_b,
+                tot_b * bt_q == b_b,
+                bt_dec6 == oracle.format_decimal_rounded(bt_q, 6),
+                b_b * ab_q == a_b,
+                ab_dec6 == oracle.format_decimal_rounded(ab_q, 6),
+                rd["exact_golden_defect_Z"] == b_b * b_b - a_b * tot_b,
+                rd["fails_2pct_ab_ratio_test"] is (err_lo > tol_2pct),
+            )
+        )
+        if not row_ok:
             putz_rows_ok = False
-        elif rd["a_exposition_bars"] + rd["b_dev_recap_bars"] != rd["total_bars"]:
-            putz_rows_ok = False
-        elif Fraction(rd["a_exposition_bars"], rd["b_dev_recap_bars"]) != ab_q:
-            putz_rows_ok = False
+        putz_meta.append((sname, a_b, b_b))
 
     oracle.require_ok(set(r2_vals.keys()) == _PRISM_NAMES, "SECONDARY_AUDIT_SCHEMA_ERROR", "p2.prism: missing or unexpected names")
     prism_order_ok = (
@@ -614,58 +967,105 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     )
     ok_all = all(
         (
-            _req_key(pl, "all_pillars_verified", "payload") is True,
-            _req_key(p1, "all_verified", "p1") is True,
-            _req_key(p2, "all_verified", "p2") is True,
-            _req_key(p3, "all_verified", "p3") is True,
-            _req_key(p4, "all_verified", "p4") is True,
-            len(fp_checks) == 4,
-            len(fpp_checks) == 3,
-            frob_all_true,
+            track_id == oracle.TRACK_ID,
+            schema_ver == oracle.SCHEMA_VERSION,
+            oracle_cls == "exact",
+            novelty_cls == "N1",
+            pl["all_pillars_verified"] is True,
+            p1["all_verified"] is True,
+            p2["all_verified"] is True,
+            p3["all_verified"] is True,
+            p4["all_verified"] is True,
+            frob_parsed["frobenius_prime_checks"] == list(_EXPECTED_FROB_PRIMES),
+            frob_parsed["frobenius_prime_power_checks"] == list(_EXPECTED_FROB_POWERS),
+            k550_midi == list(oracle.K550_OPENING_10),
             k550_d2 == [1, 1, 1, 1, 1, 1, 1, 2],
+            k550_d3_raw == [0, -3, 3, 0, -3, 3, 7],
             k550_d3 == [0, 0, 0, 0, 0, 0, 1],
+            k550_s3 == [0, 0, 0, 0, 0, 0, 1],
             k550_leap == 8,
+            k550["exact_annihilation_verified"] is True,
+            k545_midi == list(oracle.K545_ALBERTI_16),
             k545_d4 == [0] * 12,
             k545_s4 == [0] * 12,
             k545_energies == [415, 1432, 5248, 19584, 72384],
-            len(crt_table) == 12,
-            crt_rows_ok,
-            len(crt_aug) == 4,
-            len(crt_dim) == 3,
+            k545["energies_strictly_growing"] is True,
+            k545["exact_annihilation_verified"] is True,
+            crt_table == [[x, x % 3, x % 4] for x in range(12)],
+            crt_aug == [[r4, r4 + 4, r4 + 8] for r4 in range(4)],
+            crt_dim == [[r3, r3 + 3, r3 + 6, r3 + 9] for r3 in range(3)],
+            crt["crt_bijection_and_chords_verified"] is True,
             wn_vars == [2, 6, 20, 70, 252],
+            wn_ratios == [Fraction(2, 1), Fraction(3, 1), Fraction(10, 3), Fraction(7, 2), Fraction(18, 5)],
+            rw_ratios == [Fraction(2, 1), Fraction(3, 1), Fraction(10, 3), Fraction(7, 2)],
             p2["unity_cutoff_lambda"] == 6,
             p2["nyquist_ceiling"] == 4,
-            len(sin_rows) == 5,
-            sin_gains == [0, 1, 2, 3, 4],
-            sin_energy_ok,
-            len(prism_rows) == 6,
+            sin_parsed == list(_EXPECTED_SIN_SPEC),
+            prism_meta == list(_EXPECTED_PRISM_SPEC),
             prism_ratios_ok,
             prism_order_ok,
-            len(moz_ducci) == 6,
-            len(f2_rows) == 11,
-            _req_key(p3, "nilpotent_iff_power_of_2_L2_to_L12", "p3") is True,
-            s5_val["total_permutations"] == 120,
-            s5_val["clean_permutations"] == 120,
-            s5_val["violating_permutations"] == 0,
-            s5_p5["total_permutations"] == 120,
-            s5_p5["clean_permutations"] == 60,
-            s5_p5["violating_permutations"] == 60,
-            s5_p8["total_permutations"] == 120,
-            s5_p8["clean_permutations"] == 0,
-            s5_p8["violating_permutations"] == 120,
+            p2["strict_textural_ordering_verified"] is True,
+            moz_parsed == list(_EXPECTED_MOZART_DUCCI),
+            f2_parsed == list(_EXPECTED_F2_DUCCI),
+            p3["nilpotent_iff_power_of_2_L2_to_L12"] is True,
+            s5_cf == [0, 2, 5, 4],
+            s5["verified"] is True,
+            s5_val == {
+                "total_permutations": 120,
+                "clean_permutations": 120,
+                "violating_permutations": 0,
+                "all_120_clean": True,
+                "first_violation": None,
+            },
+            s5_p5 == {
+                "total_permutations": 120,
+                "clean_permutations": 60,
+                "violating_permutations": 60,
+                "all_120_clean": False,
+                "first_violation": {
+                    "perm": [0, 1, 2, 3, 4],
+                    "upper_voice": 1,
+                    "lower_voice": 0,
+                    "step_t": 0,
+                    "interval_mod12": 7,
+                },
+            },
+            s5_p8 == {
+                "total_permutations": 120,
+                "clean_permutations": 0,
+                "violating_permutations": 120,
+                "all_120_clean": False,
+                "first_violation": {
+                    "perm": [0, 1, 2, 3, 4],
+                    "upper_voice": 1,
+                    "lower_voice": 0,
+                    "step_t": 0,
+                    "interval_mod12": 0,
+                },
+            },
             k516f["minuets_fixed_bar8"] == 11**14,
             k516f["minuets_two_bar8_endings"] == 2 * (11**14),
             k516f["seam_compatibility_11x11_sum"] == 121,
+            k516f["seam_matrix_exact_rank_1"] is True,
             k516f["matrix_product_14bar_paths"] == 11**14,
             k516f["broken_chromatic_seam_sum"] == 110,
+            k516f["verified"] is True,
+            phi_lo == Fraction(618_033, 1_000_000),
+            phi_hi == Fraction(309_017, 500_000),
+            putz["phi_inv_bracket_verified"] is True,
             putz["sonatas_checked"] == 15,
-            len(putz_splits) == 15,
+            putz_meta == list(oracle.PUTZ_1995_MOZART_SPLITS),
             putz_rows_ok,
             putz["nonzero_exact_defect_count"] == 15,
             putz["negative_defect_count"] == 8,
             putz["positive_defect_count"] == 7,
             putz["fail_2pct_ab_count"] == 9,
+            max_dev_q == Fraction(5_795_861, 33_500_000),
+            max_dev_dec6 == oracle.format_decimal_rounded(max_dev_q, 6),
+            ba_width == Fraction(1, 10),
+            ab_width == Fraction(40, 143),
             comp_fac == Fraction(400, 143),
+            putz["verified"] is True,
         )
     )
     oracle.require_ok(ok_all, "SECONDARY_AUDIT_FAILED", "secondary algebraic cross-check failed")

@@ -1,6 +1,6 @@
 # Law-5 Cross-Repo Operator Map (`AUDIT-117` -> All 10 Public `aska-physical` Repos) & `Moissanite-Labs/exo` `tla2tools.jar` Triage
 
-- **Visibility Check (Public Hygiene Gate):** All **`14/14`** inspected repositories verified **`isPrivate=False` (`PUBLIC`)** via GitHub API: all **`10/10`** public `aska-physical` hardware repos (`fibral-rigidity`, `cfrp-masts`, `cfrp-truss`, `cfrp-strengthening`, `funi-frame`, `funi-floors`, `venturi-collars`, `optifab`, `impedence-analyzers`, `dock` — strictly excluding private `aska-site`), `3` `Foundation-0` repos (`incentre-lattices`, `vitruvian3d`, `spectral-inertia`), and `Moissanite-Labs/exo`. Read-only inspection (`0` GitHub writes, `0` pushes).
+- **Visibility Check (Public Hygiene Gate):** All **`14/14`** inspected repositories verified **`isPrivate=False` (`PUBLIC`)** via GitHub API: all **`10/10`** public `aska-physical` hardware repos (`fibral-rigidity`, `cfrp-masts`, `cfrp-truss`, `cfrp-strengthening`, `funi-frame`, `funi-floors`, `venturi-collars`, `optifab`, `impedence-analyzers`, `dock` — strictly excluding private `[REDACTED_SECRET:private_org_ref]`), `3` `Foundation-0` repos (`incentre-lattices`, `vitruvian3d`, `spectral-inertia`), and `Moissanite-Labs/exo`. Read-only inspection (`0` GitHub writes, `0` pushes).
 - **Target Consumers:** `@bio-geometry` (`AUDIT-117` Stage-B operator transfer table & `BIOMIMETIC_OPERATORS_REPORT.md`) and `@coordinator` (post-`AUDIT-117` `aska-physical` Draft PR queue + `Moissanite-Labs/exo` CI triage).
 
 ---

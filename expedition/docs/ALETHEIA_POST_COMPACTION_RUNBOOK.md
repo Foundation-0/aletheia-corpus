@@ -24,13 +24,19 @@
 1. Check `Foundation-0/aletheia-corpus` live PRs (`#1` `corpus/bulk-initial-import`, `#2` `outside/pulse-check-prereg`, etc.) and compare the corpus cutoff seq/tracks against `EXPEDITION_LIVING_LEDGER.md`.
 2. Trigger a staggered `@corpus-compiler` incremental update **immediately whenever a new finding, anomaly, obstruction, or candidate theorem is even suspected** (so raw reasoning traces and transcripts are saved immediately against crash/data loss), as well as at every closed track/wave:
    - Run `python3 -I -B tools/compile_aletheia_corpus.py` + `--verify-only` in 3 modes (`-I -B`, `-I -O -B`, `-I -B -W error`) + `sha256sum -c SHA256SUMS` + `SECRET_SCRUB_RECEIPT.json` (`0` live secrets remaining).
-   - **Strict Privacy & Merge Hygiene:** NEVER include unrelated private-org data (`aska-digital`, `aska-site`, `statos`, `eth0s`, or `private-publish/` such as `Moissanite-Labs/mlx`) or local secret/API-key files (`axiv.txt`, `.env*`, `*.key`, `*.secret`) in corpus pushes unless explicitly authorized; NEVER touch `outside/pulse-check/` (`PR #2`); verify `git merge-tree --write-tree RC=0` against `main` and all open PRs.
+   - **Strict Privacy & Merge Hygiene:** NEVER include unrelated private-org data (`[REDACTED_SECRET:private_org_ref]`, `[REDACTED_SECRET:private_org_ref]`, `[REDACTED_SECRET:private_org_ref]`, `[REDACTED_SECRET:private_org_ref]`, or `private-publish/` such as `[REDACTED_SECRET:private_org_ref]`) or local secret/API-key files (`axiv.txt`, `.env*`, `*.key`, `*.secret`) in corpus pushes unless explicitly authorized; NEVER touch `outside/pulse-check/` (`PR #2`); verify `git merge-tree --write-tree RC=0` against `main` and all open PRs.
 
-## Step 4 — Machine-Local Concurrency Guardrail (`5.7 GiB` RAM + `11 GiB` Swap — User-Raised `2026-11-23T19:22Z`)
-- **MAX `8` active swarm workers** at any time (user explicitly raised cap from `3` after verifying `1.6 GiB` available RAM + `9.4 GiB` free swap under `3` workers + `1` DeepSeek); keep remaining workers parked (`waiting`, `0` RAM).
-- **ZERO `@all` posts** on the board — `@mention` only the exact targeted workers.
-- **MAX `1` East-Asia `opencode-go/deepseek-v4.1-flash` subprocess** at a time (never plain `opencode/` credits).
-- Always run sequential low-RAM checks inside each worker (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`), delete temporary `aletheia-snaps` scratch directories immediately after each audit, and check `free -h` whenever launching a new wave.
+## Step 4 — Machine-Local Concurrency & Silicon Guardrail (Dedicated Exoskeleton `ahraz` — ASUS ZenBook Pro Duo `UX582HS`, Migrated `2026-11-24T11:10Z`)
+- **Verified Hardware Envelope (`ahraz`, Omarchy `7.2.15-1-omarchy`):**
+  - **CPU:** Intel Core i9-11900H (8C/16T @ 4.90 GHz, 24 MiB L3, full **AVX-512** incl. `avx512_vnni`/`vbmi`/`vpopcntdq`)
+  - **Memory:** **`31 GiB` RAM** + **`62 GiB` swap** (`31 GiB` zram0 + `31 GiB` swapfile) | **NVMe:** `954 GiB` Samsung Btrfs (`~900 GiB` free) + `1.8 TiB` USB `ALETHEIA_DATA`
+  - **GPU:** **NVIDIA GeForce RTX 3080 Laptop GPU** (`GA104M`, CC `8.6`, 48 SMs, `8 GiB` GDDR6 `356.6 GB/s` STREAM Triad, `17.15 TFLOPS` FP32, `41.29 TOPS` INT8 `dp4a`, CUDA `13.4`, `PyTorch 2.15+cu132` + `Triton 3.9.0` in `~/.venvs/aletheia-gpu`, Intel TigerLake-H iGPU driving both `eDP-1` `3840x2160` + `DP-3` `3840x1100` ScreenPad Plus -> zero desktop contention on dGPU!)
+  - **Toolchains (`~/.local/bin`):** `mlos` (`Moissanite-Labs/ml-os`), `aletheia-py` (`~/.venvs/aletheia-gpu`), `lean`/`lake`/`elan` (**Lean `4.36.0` live kernel-checked!**), `rustc`/`cargo` (**Rust `1.100.0`**), `nvcc 13.4.92`, **`vibe 3.1.4`** (`mistral-large-4`, `zai-glm-5-3`, `glm-5.3-flash`, `deepseek-v4.1-flash` — always pass `--model <id>` explicitly!).
+- **Raised Exoskeleton Concurrency Caps:**
+  - **MAX `12–13` active swarm workers** (all `13` workers can run simultaneously with `> 12 GiB` RAM headroom; keep `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1` inside CPU worker tasks to avoid oversubscribing 16 logical threads).
+  - **ZERO `@all` posts** on the board — `@mention` only the exact targeted workers.
+  - **GPU Mutual Exclusion (Ring-0):** Wrap EVERY CUDA/PyTorch/Triton experiment in **`mlos gpu-lease --mode train`** (plus `mlos stamp-run --zone B` for provenance receipts); check `/sys/class/power_supply/AC0/online` before sustained >30s GPU sweeps (battery caps RTX 3080 TGP at `~55W` `SwPowerCap`; AC unlocks `80–110W`).
+  - **Tri-Continent 4-Family External Audits:** Run up to **`2–3` concurrent `vibe --model <explicit-id>`** verifiers/collaborators (`mistral-large-4`, `zai-glm-5-3`, `deepseek-v4.1-flash`) alongside the US Neon swarm, deleting temporary `/home/shahid/.cache/aletheia-snaps/*` immediately after each audit.
 
 ## Step 5 — Live GitHub Safety, Early-Dissemination & Non-Bypass Checklist
 - Before EVERY GitHub push/PR/review/comment: verify live `isPrivate`, `state`, `isDraft`, `headRefOid`, and `mergeable`.

@@ -35,6 +35,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -56,6 +57,14 @@ class _StrSub(str):
 
 
 class _PathSub(type(Path())):
+    pass
+
+
+class _ListSub(list):
+    pass
+
+
+class _DictSub(dict):
     pass
 
 
@@ -164,8 +173,10 @@ class TestTrackS22aPerfectQuasiModularR2(unittest.TestCase):
         self.assertEqual(t2["composite_mersenne_counterexamples"][0]["ll_nonzero_residue_str"], "1736")
         self.assertEqual(t2["composite_mersenne_counterexamples"][4]["p"], 67)
 
-        for n, want in ((0, False), (1, False), (2, True), (3, True), (4, False), (9, False), (25, False), (49, False), (29, True), (37, True)):
+        for n, want in ((0, False), (1, False), (2, True), (3, True), (4, False), (9, False), (25, False), (49, False), (29, True), (37, True), (10**14, False)):
             self.assertEqual(oracle.is_prime_exact(n), want)
+        self._expect_err("INT_OUT_OF_RANGE", lambda: oracle.is_prime_exact(10**14 + 1))
+        self._expect_err("INT_OUT_OF_RANGE", lambda: oracle.is_prime_exact(10**18 + 3))
         self._expect_err("NOT_PRIME_EXPONENT", lambda: oracle.lucas_lehmer_certificate(4))
         self._expect_err("NOT_PRIME_EXPONENT", lambda: oracle.lucas_lehmer_certificate(9))
         self._expect_err("INT_OUT_OF_RANGE", lambda: oracle.lucas_lehmer_certificate(1))
@@ -398,20 +409,75 @@ class TestTrackS22aPerfectQuasiModularR2(unittest.TestCase):
         _tamper_nonreplay(lambda p: p["theorem1_quasi_modular_e2_e4_leech"]["spot_witnesses"]["n_6"].__setitem__("sigma_1", True))
         _tamper_nonreplay(lambda p: p["theorem1_quasi_modular_e2_e4_leech"]["spot_witnesses"]["n_6"].__setitem__("r_E8_shell_240_sigma3", 1))
         _tamper_nonreplay(lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"].__setitem__("composite_mersenne_counterexamples", []))
+        _tamper_nonreplay(lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"].__setitem__("composite_mersenne_counterexamples", 0))
+        _tamper_nonreplay(lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"].__setitem__("composite_mersenne_counterexamples", None))
+        _tamper_nonreplay(lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"].__setitem__("composite_mersenne_counterexamples", "12345"))
         _tamper_nonreplay(lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"]["composite_mersenne_counterexamples"][0].pop("p"))
         _tamper_nonreplay(lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"]["composite_mersenne_counterexamples"][0].__setitem__("ll_nonzero_residue_str", "0"))
+        _tamper_nonreplay(lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"]["composite_mersenne_counterexamples"][0].__setitem__("ll_nonzero_residue_str", 0))
+        _tamper_nonreplay(lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"]["composite_mersenne_counterexamples"][0].__setitem__("ll_nonzero_residue_str", None))
+        _tamper_nonreplay(lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"]["composite_mersenne_counterexamples"][0].__setitem__("ll_nonzero_residue_str", "999999"))
+        _tamper_nonreplay(lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"]["composite_mersenne_counterexamples"][4].__setitem__("ll_nonzero_residue_str", "1"))
         _tamper_nonreplay(lambda p: p["theorem3_aliquot_dynamics_drivers_lehmer276"].__setitem__("amicable_pairs_certified", True))
         _tamper_nonreplay(lambda p: p["theorem3_aliquot_dynamics_drivers_lehmer276"]["poulet_5_cycle"].pop("start"))
         _tamper_nonreplay(lambda p: p["theorem3_aliquot_dynamics_drivers_lehmer276"]["lehmer_276_driver_trajectory"].__setitem__("a_final", 0))
         _tamper_nonreplay(lambda p: p["theorem3_aliquot_dynamics_drivers_lehmer276"]["lehmer_276_driver_trajectory"]["lehmer5_first_steps"].pop("276"))
         _tamper_nonreplay(lambda p: p["theorem3_aliquot_dynamics_drivers_lehmer276"]["lehmer_276_driver_trajectory"]["lehmer5_abundancies"].__setitem__("276", "1"))
 
-        # Structurally valid re-signed LL residue drift: accepted under full_replay=False, REJECTED under full_replay=True!
+        # Forged LL residue drift is rejected under BOTH full_replay=False and direct secondary_audit_payload
         drift = copy.deepcopy(self.cert)
         drift["payload"]["theorem2_mersenne_lucas_lehmer_euclid_euler"]["composite_mersenne_counterexamples"][0]["ll_nonzero_residue_str"] = "1737"
         _resign(drift)
-        self.assertTrue(audit.verify_certificate_dict(drift, full_replay=False)["valid"])
-        self._expect_err("CANONICAL_CERT_MISMATCH", lambda: audit.verify_certificate_dict(drift, full_replay=True))
+        self._expect_err("SECONDARY_AUDIT_FAILED", lambda: audit.verify_certificate_dict(drift, full_replay=False))
+        self._expect_err("SECONDARY_AUDIT_FAILED", lambda: oracle.secondary_audit_payload(drift["payload"]))
+
+        # Direct secondary_audit_payload rejects subclass and float injections via _validate_json_tree_iterative
+        for mut_sub in (
+            lambda p: p.__setitem__("audit_id", _StrSub("AUDIT-122A")),
+            lambda p: p["theorem1_quasi_modular_e2_e4_leech"].__setitem__("degree_verified", _IntSub(36)),
+            lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"]["composite_mersenne_counterexamples"][0].__setitem__(
+                "prime_factors_str", _ListSub(["23", "89"])
+            ),
+            lambda p: p["theorem3_aliquot_dynamics_drivers_lehmer276"].__setitem__(
+                "poulet_5_cycle", _DictSub(p["theorem3_aliquot_dynamics_drivers_lehmer276"]["poulet_5_cycle"])
+            ),
+            lambda p: p["theorem1_quasi_modular_e2_e4_leech"].__setitem__("degree_verified", 3 / 2),
+        ):
+            p_sub = copy.deepcopy(self.cert["payload"])
+            mut_sub(p_sub)
+            self._expect_err("FORBIDDEN_JSON_TYPE", lambda ps=p_sub: oracle.secondary_audit_payload(ps))
+
+        # Live CLI --check on scalar comp_list / ll_nonzero_residue_str must exit rc=2 JSON FAIL (never raw TypeError traceback)
+        with tempfile.TemporaryDirectory() as td_cli:
+            for lbl, mut_c in (
+                ("comp_int", lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"].__setitem__("composite_mersenne_counterexamples", 0)),
+                ("comp_none", lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"].__setitem__("composite_mersenne_counterexamples", None)),
+                ("ll_int", lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"]["composite_mersenne_counterexamples"][0].__setitem__("ll_nonzero_residue_str", 0)),
+                ("ll_none", lambda p: p["theorem2_mersenne_lucas_lehmer_euclid_euler"]["composite_mersenne_counterexamples"][0].__setitem__("ll_nonzero_residue_str", None)),
+            ):
+                c_cli = copy.deepcopy(self.cert)
+                mut_c(c_cli["payload"])
+                _resign(c_cli)
+                p_cli = Path(td_cli) / f"{lbl}.json"
+                p_cli.write_bytes(oracle.canonical_json_bytes(c_cli) + b"\n")
+                proc = subprocess.run(
+                    [sys.executable, "-I", "-B", str(HERE / "perfect_quasi_modular_audit.py"), "--check", str(p_cli)],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                self.assertEqual(proc.returncode, 1, lbl)
+                self.assertEqual(proc.stdout, "", lbl)
+                self.assertNotIn("Traceback", proc.stderr, lbl)
+                err_j = json.loads(proc.stderr)
+                self.assertEqual(err_j["status"], "FAIL", lbl)
+                self.assertEqual(err_j["code"], "SECONDARY_AUDIT_FAILED", lbl)
+
+        # full_replay=True canonical replay mismatch check
+        alt_expected = copy.deepcopy(self.cert)
+        alt_expected["payload_sha256"] = _flip_hex(alt_expected["payload_sha256"])
+        with mock.patch.object(oracle, "build_certificate", return_value=alt_expected):
+            self._expect_err("CANONICAL_CERT_MISMATCH", lambda: audit.verify_certificate_dict(copy.deepcopy(self.cert), full_replay=True))
 
     # ------------------------------------------------------------------
     # 5. Zone-B Atomic dir_fd, D1/D5/D6, Hardlink/renameat2/16T/80T Races

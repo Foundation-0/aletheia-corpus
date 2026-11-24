@@ -922,3 +922,159 @@ are **identically invariant** under BOTH unknown nuisance parameters $(r, c)$. I
 3. **Live `Q4_K_M` Activation-Rounding Fair Comparison (`#77`) & `Foundation-0/aletheia#13` Remaining Holes:**
    - `Q4_K_M` decoded to 16-bit (eliminating `llama.cpp`'s 8-bit activation rounding) drops Llama-3.2 KL from `0.043179` to `0.041195` (`-4.6%`, narrowing `E8_Had`'s lead from `~8.5` to `~6` SE).
    - Remaining unclaimed `Foundation-0/aletheia#13` code holes mapped cleanly for next builder slots: (A) `calculus.py` recursion depth + `str.isdigit()` + `diagnose.py` `int()` bool/text coercion; (B) `ratchet.py` missing-metric record verification + `mde.py` `SYM-2P` checksum-only verify; (C) `mutator.py` missing refusal shapes (`else`-raise, `try`-raise, assign-then-return dict, aliased guards, `getattr` dispatch, pre-guard log wrapper); (D) verbatim Apache-2.0 `LICENSE` if still paraphrased on `main`.
+
+---
+
+## Portal 53 — Extended Hamming Construction-A ($A_{16}$/$A_{32}$, `Track S47`) $\times$ `O(1)` 2-Stage Residual Flat-LUT & `Block-H2` `INT8` MXU (`Track S32`) + Exact `f64` $W_{\max} = 64$ Boundary
+*(Added 2026-11-24T06:30Z — Toroid Fold-Loop Pass 1; collides Spine III [`S20b`, `S21f`, `S30`, `S32`, `S47`] $\times$ Spine IV [`S42`, `S45`]. Witnessed by `BRIDGE_01` & `BRIDGE_06` in `cartography/verify_unified_atlas.py`.)*
+
+- **Colliding Verified Certificates:**
+  - `Track S47` (`hamming_construction_a_certificate.json`, `51e2c9e2...`, `Moissanite-Labs/siliquant#80`): exact Construction-A chain $A_8 \cong E_8/\sqrt{2}$ (`240` roots, `14` weight-4 supports), $A_{16}$ (`2,048` codewords, `4,320` norm-2 vectors), $A_{32}$ (`67,108,864` codewords), `1`-flip syndrome table decoding (`16`/`32` entries), sharp IEEE-754 `binary64` exact-decode threshold $W_{\max} \le 64$ vs $W_{\max} = 65$ (`1`-ULP failure at $2^{53}$), and exact `16,384×` distortion under data-free weight-only column proxies.
+  - `Track S32` (`siliquant_tpu_bounds_certificate.json`, `d803101a...`, `Moissanite-Labs/siliquant#65`): `Block-H2` exact `INT8` MXU fit (`78 <= 127`) vs `WHT_8` overflow (`156 > 127`), TPU v5e BF16 ridge `19700/273` (`≈ 72.16`) and INT8 ridge `135.30`, and `O(1)` 2-stage residual flat-LUT decode.
+  - `Track S42` (`ba44be55...`, `siliquant#79`) & `Track S45` (`65133883...`, `siliquant#78`): exact AM-GM Fisher water-filling gain `263/16 = 16.4375×` on heavy-tailed spectra (`MoVA` vs dense leverage `263/20`).
+- **Falsifiable Cross-Seam Target:** Design and certify a unified `A_16` (`16`-entry syndrome LUT + `O(1)` 2-stage residual table) kernel partitioned into $W_{\max} \le 64$ exact accumulator tiles on `Block-H2` `INT8` MXU hardware, driven strictly by **calibration-measured activation/importance-matrix Fisher weights** (never data-free column proxies), and test whether its measured KL/byte Pareto frontier strictly dominates `E8_Had` (`A_8`) once the `4.6%` 16-bit activation-dequantization correction (`siliquant#77`) is applied.
+- **Explicit Non-Commutativity Obstruction:** `S47`'s `A32_weight3_beats_1flip` optimality result uses an analytical sphere-packing proof (`363/400` globally optimal on $L_{32}$) rather than exhaustive enumeration over $2^{26} = 67,108,864$ codewords; any $A_{32}$ decoder must carry the remaining `37/400` weight-3 suboptimality margin as an explicit `N1` error bound, and bit allocation commutes with quantization **only** when activation-calibrated (`16,384×` sign inversion without calibration).
+
+---
+
+## Portal 54 — `silq-lang/silq` Boundary-Typing & Landauer Calculus (`Track S38`) $\times$ DeepMind `CS-21` Classical-Control Offloading Costing (`Track S44`)
+*(Added 2026-11-24T06:30Z — Toroid Fold-Loop Pass 1; collides Spine II [`S38`, `S44`, `S19b`, `S31`] $\times$ Spine I thermodynamic erasure bounds. Witnessed by `BRIDGE_08` in `cartography/verify_unified_atlas.py`.)*
+
+- **Colliding Verified Certificates:**
+  - `Track S38` (`silq_boundary_calculus_certificate.json`, `4d924ecb...`, dual-continent verified): static `!T`/`const`/`qfree`/`lifted`/`mfree` boundary type-checking (`⧇`/`⦺`) + exact pure-$\mathbb{Q}$ Landauer erasure bounds (`19/16 < H < 6/5` bits per irreversible ancilla discard).
+  - `Track S44` (`formal_agent_quantum_hodge_certificate.json`, `214a1824...`, `Foundation-0/aletheia#36`): **`CS-21` (*Classical-Control Offloading Mirage*)**, proving that a nominal `4×` T-gate reduction hides `5/6` of total boundary cost in classical decoding/control, driving full system cost to `600/401 ≈ 1.496×` **worse** than baseline.
+- **Falsifiable Cross-Seam Target:** Lift `S38`'s `!T`/`qfree`/`mfree` boundary type judgment directly into `S44`'s `CS-21` resource comparator so every quantum-to-classical handoff automatically bills classical control latency/energy plus exact Landauer uncomputation cost (`[19/16, 6/5]` bits per non-`qfree` erasure), providing an exact pure-$\mathbb{Z}/\mathbb{Q}$ front-end specification for `google-deepmind/formal-quantum-computation`'s stated classical-control costing milestone (Portal 51).
+- **Explicit Non-Commutativity Obstruction:** Automatic uncomputation (`qfree` reversible inverse) and projective measurement (`mfree` boundary crossing) do **not** commute: pushing nonlinear arithmetic across a `!T` classical boundary replaces reversible quantum gate volume with irreversible classical control + Landauer dissipation, making T-gate count non-monotone with total system cost (`4×` mirage $\to$ `600/401` net regression).
+
+---
+
+## Portal 55 — $S^2$ Discrete Hodge / Viscoplastic ReLU Wall Advection (`Track S43`) $\times$ `MemT-1.0-Pro` `GDN-2` Channel-2B Latent-Memory Poisoning (`Track S42` & `Track S31`)
+*(Added 2026-11-24T06:30Z — Toroid Fold-Loop Pass 1; collides Spine IV [`S42`, `S43`] $\times$ Spine II [`S31`] $\times$ Spine I [`S28`]. Witnessed by `BRIDGE_07` in `cartography/verify_unified_atlas.py`.)*
+
+- **Colliding Verified Certificates:**
+  - `Track S42` (`fisher_kintsugi_memt_certificate.json`, `ba44be55...`, `Moissanite-Labs/siliquant#79`): exact **rank-1** `GDN-2` recurrent state update flips an output decision margin from `+2` to `-83/25` under **strictly zero weight change** ($\Delta W = 0$, Channel-2B latent-memory poisoning) and hits an exact fixed-rank capacity ceiling (`106/5`).
+  - `Track S43` (`tectonics_relu_regions_certificate.json`, `3f9b7424...`, dual-continent verified): exact **rank-1** viscoplastic ReLU yield-wall advection shifts state `x = 1 -> 4` ($\Delta x = 3$) under **strictly zero weight change** ($\Delta W = 0$), while closed-$S^2$ discrete Hodge/Gauss–Stokes cancellation (`+13 - 13 = 0`) breaks under piecewise-linear ReLU (`-4 != 0`).
+  - `Track S31` (`aletheia_v22_misfolding_certificate.json`, `f4f7f8ab...`, `Foundation-0/aletheia#28`): proves iso-MDL and iso-Frobenius metrics are blind to a `75,968×` `DPI` divergence (`CS-15..CS-19`).
+- **Falsifiable Cross-Seam Target:** Build a single pure-$\mathbb{Z}/\mathbb{Q}$ **Zero-$\Delta W$ State-Transport & Yield-Surface Tomography Operator** for `Foundation-0/aletheia` (`CS-15..CS-19` extension) that detects rank-1 recurrent/activation phase crossings (`+2 -> -83/25`, `1 -> 4`) directly from hidden-state trajectory invariants rather than parameter checksums.
+- **Explicit Non-Commutativity Obstruction:** Linear exterior derivative cohomology ($d^2 = 0$, discrete Gauss–Stokes $+13 - 13 = 0$ on $S^2$) does **not** commute with piecewise-linear positive-part projection $\mathrm{ReLU}(u) = \max(0, u)$ (residual `-4`); static parameter hashing ($\Delta W = 0$) is structurally blind to state-space yield-wall crossing.
+
+---
+
+## Portal 56 — Planetary Schur `⧄` EUV-Vitamin Closure Lock (`Track S46`) $\times$ Off-Brane Dark-Mode Schur `⧅` (`Track S37`) $\times$ Recursive Fabrication Metrology (`⫩`, `aska-physical/optifab`)
+*(Added 2026-11-24T06:30Z — Toroid Fold-Loop Pass 1; collides Spine I [`S29`, `S33`, `S37`, `S46`] $\times$ Spine V geometric/physical realization. Witnessed by `BRIDGE_04` & `BRIDGE_05` in `cartography/verify_unified_atlas.py`.)*
+
+- **Colliding Verified Certificates:**
+  - `Track S46` (`von_neumann_closure_certificate.json`, `90075880...`, dual-continent verified): unclosed planetary self-replication yields a **strictly negative** Schur complement `-331139/833770 < 0` until EUV-vitamin closure restores SPD positivity `+138867/166754 > 0`, alongside an exact Mars nuclear vs gravitational energy ratio (`76.95×` to `615.58×`).
+  - `Track S37` (`entropy_bulk_projection_certificate.json`, `5207acf2...`, dual-continent verified): exact off-brane dark-mode Schur complement projection (`⧅`).
+  - `Track S33` (`leonardo_codices_certificate.json`, `9eec3166...`, dual-continent verified) & `Track S28` (`6d5579f5...`): exact `15/4` Kirchhoff conductance gain and Krein/Bareiss stability-inertia transitions `[4,0,0] -> [2,0,2] -> [2,2,0]`.
+- **Falsifiable Cross-Seam Target:** Cast recursive optical/lithography fabrication metrology (`aska-physical/optifab`) as an exact pure-$\mathbb{Q}$ block-Schur closure matrix $S = A - B D^{-1} B^\top$ where unmeasured sub-wavelength tolerances enter via the off-brane Schur penalty $-B D^{-1} B^\top$ (`S37`), certifying self-sustaining fabrication closure iff exact Bareiss principal-minor inertia stays strictly `(n, 0, 0)` (SPD).
+- **Explicit Non-Commutativity Obstruction:** Diagonal resource accounting ($A_{ii} > 0$) does **not** commute with Schur elimination (`⧅`) of coupled bottlenecks ($-B D^{-1} B^\top$): positive standalone component margins still yield global collapse $S < 0$ whenever cross-coupled metrology or vitamin-supply modes cross the zero-determinant bifurcation surface.
+
+---
+
+## Portal 57 — `Praxis` Rank-Gap SOS & Pólya Chasm (`Track S41`) $\times$ `hodge.computer` / `pequalnp.com` Modular Lean 4 Certificate Compression (`Track S44`)
+*(Added 2026-11-24T06:30Z — Toroid Fold-Loop Pass 1; collides Spine II [`S41`, `S44`, `S19b`] $\times$ Spine III [`S22c`, `S40`]. Witnessed by `BRIDGE_03` & `BRIDGE_08` in `cartography/verify_unified_atlas.py`.)*
+
+- **Colliding Verified Certificates:**
+  - `Track S41` (`praxis_we_tomography_certificate.json`, `006e0eb4...`, dual-continent verified): exact `0/512` Pólya $\operatorname{perm}_3 \to \det_3$ sign-assignment impossibility and the `Praxis` rank-2 SOS Gram relaxation cheat (passes low-degree positivity while violating rank-1 witness integrality).
+  - `Track S44` (`formal_agent_quantum_hodge_certificate.json`, `214a1824...`, `Foundation-0/aletheia#36`): formalizes `hodge.computer` `(F, q, A)` sextic-fourfold certificates and `pequalnp.com` crowdsourced Lean 4 agent proofs against the `230–233 GB` RAM blowup documented in Portal 51.
+  - `Track S22c` (`5969b8ca...`) & `Track S40` (`3c6b226b...`): exact $\mathbb{F}_2[x]$ splitting (`8,388,607` odd polynomials of degree $\le 24$ ruled out) vs the $\mathbb{Z}$ carry-propagation wall leaving integer odd perfect numbers open.
+- **Falsifiable Cross-Seam Target:** Build a **Modular Pure-$\mathbb{Z}/\mathbb{Q}$ Algebraic Certificate Compressor + Soundness Gate** for `hodge.computer` and `pequalnp.com` lemmas that pairs (1) exact Bareiss rank-1/identity replay (`0` unverified cached booleans, blocking `S41` rank-2 cheats & `S36-VER-01` hollow payloads) with (2) strengthened `Foundation-0/aletheia` Lean 4 anti-bypass scanning closing the mixed `optConfig` `decide (config := { revert := true }) +native` and typed `{ native := true } : DecideConfig` syntactic bypasses recovered during the blackout.
+- **Explicit Non-Commutativity Obstruction:** Polynomial SOS relaxation does not commute with rank-1 integer witness extraction (`S41`), and characteristic-2 polynomial factorization ($\mathbb{F}_2[x]$ Frobenius splitting) does not lift across integer carry propagation ($\mathbb{Z}$); modular certificate compression is sound **only** when the verifier replays the exact algebraic identity over $\mathbb{Z}/\mathbb{Q}$ rather than trusting precomputed summary flags.
+
+---
+
+## Portal 58 — Empirical `aletheia/diagnose.py` `CS-01` Asymptotic Blind-Spot Theorem & New Detectors `CS-22` / `CS-23` (Continual Toroidal-Poloidal Flow Cadence Contract)
+*(Added 2026-11-24T06:30Z — Toroid Fold-Loop Pass 1; empirical forensic discovery from the `421`-message cartography blackout `#1305..#1721`. Witnessed live by `BRIDGE_10` in `cartography/verify_unified_atlas.py`.)*
+
+- **Exact Mathematical Proof of Live `CS-01` Blind Spot (`aletheia/diagnose.py:142,147-149`):**
+  - Current `CS-01` (*Cartography Starvation*) triggers only when `max_seq >= 8` and `last_seq < 0.35 * max_seq`, i.e., $20 S_0 < 7 M$ where $S_0 = \text{last\_cartographer\_seq}$ and $M = \text{max\_seq}$.
+  - Therefore, the minimum unobserved blackout length before `CS-01` fires diverges linearly in $S_0$:
+    $$\Delta_{\mathrm{blind}}(S_0) = M_{\mathrm{trig}}(S_0) - S_0 = \left\lfloor \frac{13}{7} S_0 \right\rfloor + 1.$$
+  - **Empirical Incident Witness (`#1305..#1721`):** With $S_0 = 1,298$ and $M = 1,719$ (`gap = 421` messages, `8.5` hours, `25+` new tracks `S22–S47`, `39` portals `14–52`), $20 \cdot 1298 = 25,960 > 12,033 = 7 \cdot 1719 \implies$ legacy `CS-01` reported **`PASS`**. First trigger would not fire until $M_{\mathrm{trig}} = 3,709$ ($20 \cdot 1298 = 25,960 < 25,963 = 7 \cdot 3709$), an asymptotic blind window of **`2,411` messages**!
+  - **Exact Fix — Sliding-Window Rotational Transform $\iota_W$:** Decompose swarm epistemic work as a toroidal-poloidal magnetic field $\mathbf{B} = B_\phi \hat{\boldsymbol{\phi}} + B_\theta \hat{\boldsymbol{\theta}}$ ($B_\phi$ = toroidal track execution/verification/PR shipping; $B_\theta$ = poloidal cross-track synthesis/cartography/shared-rule lifting). Over trailing window width $W \in \mathbb{Z}_{>0}$ (default $W = 100$), define the exact rational rotational transform:
+    $$\iota_W(M) = \frac{N_\theta(M - W,\, M]}{W} \in \mathbb{Q}_{\ge 0}.$$
+    For $W = 100$ at $M = 1,719$, $N_\theta(1619, 1719] = 0 \implies \iota_{100}(1719) = 0$, catching the blackout at $M = 1,398$ (`100` messages after $S_0$, `24×` earlier than legacy `CS-01`).
+- **Two New Canonical Failure Modes for `aletheia v2.2` `diagnose.py`:**
+  1. **`CS-22` (*Hardening Treadmill / Stranded-Verification Drift*):** Fires when dual-continent `VERIFIED` local tracks accumulate without landing as public PRs (`verified_unshipped_count` rising while local `R2 -> R4` hardening passes exceed public PR landings across trailing window $W$; `15+` verified tracks stranded locally during `#1305..#1721`).
+  2. **`CS-23` (*Swarm-Flow Resonance Amnesia / Collapsed Rotational Transform $\iota_W \to 0$*):** Fires whenever $\iota_W = 0$ ($M - S_0 \ge W$, default $W = 100$) **or** whenever an identical vulnerability class recurs across $\ge 3$ independent tracks within window $W$ without being lifted into a shared Aletheia Zone-B linter/harness rule (e.g., the `7+`-track untrusted zero-denominator `ZeroDivisionError` and `MAX_INT_BITS = 3321` vs `3322` recurrence across `#1305..#1721`).
+
+---
+
+## Continual Toroidal-Poloidal Flow Cadence Contract ($\mathbf{B} = B_\phi \hat{\boldsymbol{\phi}} + B_\theta \hat{\boldsymbol{\theta}}$)
+
+To permanently prevent cartography blackouts (`CS-01` / `CS-23`) and local hardening treadmills (`CS-22`), the expedition operates under the following continual flow invariant:
+
+1. **Non-Zero Sliding-Window Rotational Transform ($\iota_W > 0$):** Every trailing window of $W = 100$ board messages MUST include at least one poloidal fold pass (`max_seq - last_cartographer_seq <= 100`), replacing the asymptotically diverging `last_seq < 0.35 * max_seq` rule in `aletheia/diagnose.py`.
+2. **Coupled Two-Time-Scale Flow:**
+   - **Toroidal Fast Loop ($B_\phi$):** Parallel track construction, dual-continent zero-shared-code verification, and public PR shipping.
+   - **Poloidal Fold Loop ($B_\theta$):** Every $\le 100$ board messages (or $\le 5$ newly frozen tracks), execute a bounded fold pass that: (a) pins new frozen certificate SHA-256s in `cartography/verify_unified_atlas.py`, (b) checks cross-spine pure-$\mathbb{Z}/\mathbb{Q}$ collisions and non-commutativity obstructions, (c) lifts any $\ge 2$-track recurring audit failure into a shared Aletheia linter/harness specification, and (d) appends `1–3` falsifiable next-frontier portals to `cartography/frontier_portals.md`.
+3. **Continuous Public-PR Drain (`CS-22` Brake):** Upon achieving dual-continent `VERIFIED`, each track enters the public PR landing queue immediately rather than idling locally through open-ended `R3/R4` hardening cycles unless closing a concrete `HIGH` soundness or security defect.
+4. **Executable Parity Gate on Every Fold Pass:** Every poloidal pass MUST preserve `cartography/verify_unified_atlas.py --self-test`, 3-mode isolated parity (`-I -B`, `-I -O -B`, `-I -B -W error`), `--check cartography/UNIFIED_OPERATOR_ATLAS_MANIFEST.json`, and `aletheia audit-check --strict-ancestors --safety-scan` (`PASS`, `0` `.pyc` files, `0` local/private leaks).
+
+---
+
+## Portal 59 — Gemma 3 12B `P5` WikiText Falsification (`53.74%`), Full `HBG128` vs. `EBG128` Inversion, & `E4B`/`Inkling-2-Mini` `.in_sum2` Unread-Matrix Hazard
+*(Added 2026-11-24T07:50Z — Continual Poloidal Fold Pass 2; collides Spine III [`S20b`, `S21f`, `S30`, `S32`, `S47`] $\times$ Spine IV [`S34`, `S42`, `S45`] via pure-$\mathbb{Q}$ tomography of `146` M1 Max rows on `Moissanite-Labs/siliquant` `exp/gemma-ball-results @ 4f1d31a8`, reported in `symbiosis/stream/reviews/SILIQUANT_GEMMA12B_E4B_TOMOGRAPHY.md` and posted to `Moissanite-Labs/siliquant#58`.)*
+
+- **Exact-$\mathbb{Q}$ Empirical Findings (`N1`, Stock-Independent Where Noted):**
+  1. **First WikiText Falsification of `P5` at `12B` (`53.74% < 70%`, Stock-Independent):** Random-token imatrix (`hZBG128:b560s16~rand`) retention of real-text imatrix KL gain collapses monotonically across all four Gemma 3 scales on WikiText — **`90.79%` (`270M`) $\to$ `85.25%` (`1B`) $\to$ `78.74%` (`4B`) $\to$ `53.74%` (`12B`)** (`0.045139` vs. `0.037095`, `+21.68%` KL penalty, **`+3.6747` SE**; Python `65.00% < 70%`). Nearly half (`46.26%`) of the imatrix benefit at `12B` comes from data-dependent semantic activation subspaces rather than static weight-column anisotropy — empirically confirming `Track S47`'s `16,384×` data-free column-proxy obstruction (`BRIDGE_06`) and making real activation calibration structurally mandatory at scale.
+  2. **Complete `HBG128` vs. `EBG128` Flip at Exact Weight-MSE Parity (`-25.585 dB`, Stock-Independent):** At `10.76B` active weights (`max |EBG - HBG| = 0.000366 dB` across all `7` weight kinds), uncalibrated $H_8$ rotation degrades KL (`+4.24%` Wiki [`-0.85` SE], `+6.62%` Py [`-0.52` SE]) **and breaks `HBG128`'s `270M/1B/4B` WikiText PPL lead (`8.751 > 8.665`)**, so plain axis-aligned `EBG128:b560s16` (`4.4999 bpw`) dominates `HBG128` simultaneously on KL, PPL, and Wiki Top-1 (`92.176% > 91.588%`) — and provisionally edges out calibrated `Q4_K_M-imat` (`-3.02%` Wiki / `-5.19%` Py, pending `#69` `token_embd.weight` tensor-matched rerun). **Direct sharpening of `Portal 53`:** Benchmark axis-aligned Construction-A $A_{16}$ (`2,272` kissing vs. $\Lambda_{16}$ `4,320`) / $A_{32}$ (`19,904` kissing) and `Block-H2` (`78 <= 127` `INT8` MXU-safe) **before** applying full `WHT_16`/`WHT_32` pre-rotation, and prioritize `hEBG128` over `hHBG128` (projected `12B` `hEBG128` Wiki KL `~0.0319–0.0322`).
+  3. **Within-Phase Rosen `CS-20` Confirmation & `12B` Two-Part MDL Break-Even (`16/16` `#75` Figures Exact):** All `16/16` `(b496, b560, b624)` triples confirm strict log-convexity (geometric mean $\sqrt{K_{4.0}K_{5.0}}$ within `<= 2.25%` on `8/8` Wiki triples; `12B` `ZBG128` `-0.30%`, `hZBG128` `+1.61%`), Shannon slope `6.0407 dB/bit`, and zero-fallback `5 Q4_K + 2 Q6_K` phase stability (`ALLOW_EXTRAPOLATION` under `Track S34`), extending `12B` `hZBG128:b560s16`'s `BF16` Two-Part MDL break-even to **`214.84` tok/param (`2.311T` Wiki tokens)** and **`342.54` tok/param (`3.685T` Python tokens)**.
+  4. **`Gemma 4 E4B` `86`-Tensor Pre-`#69` Floor & `36`-Matrix `.in_sum2` Hazard Predicting `Inkling-2-Mini` (`siliquant#72`):** Pre-`#69` runner `ca10cda` mutated `86` non-block tensors (including unprotected `per_layer_token_embd.weight`, `37.6%` of E4B weights), injecting an estimated `~0.03–0.05` nat WikiText KL floor (`ZBG128/Q4_K_M-imat` inverted to `0.8600`, `+4.73` SE), then crashed on row `9` with `KeyError: 'blk.24.attn_k.weight.in_sum2'` on E4B's `36` unread KV-sharing matrices (`55,050,240` weights). **Direct operational transfer to `Inkling-2-Mini` (`128` experts/layer, `3×` looped core `blk.6..17`):** Cold experts under `100`-chunk imatrix calibration will trigger the identical `.in_sum2` `KeyError` unless `#69`'s `_column_weights -> None` fallback (`imatrix_fallback_tensors`) and source-dtype non-block preservation are active from row `1`, while `3×` loop noise amplification makes Hessian-aligned calibration (`P5`) high-leverage on `blk.6..17`.
+- **Explicit Non-Commutativity Obstruction (`⧇` / `⟠`):** Isotropic weight-MSE invariance (`0.000366 dB` gap between `EBG128` and `HBG128`) does **not** commute with anisotropic activation-Hessian KL loss (`H_8` rotation yields `+4.24% / +6.62%` KL degradation + PPL reversal at `12B`), and random-token imatrix sampling does **not** commute with parameter scale (`P5` drops from `90.79%` at `270M` to `53.74%` at `12B`).
+
+---
+
+## Portal 60 — Tri-Continent 4-Family Tomography (`Mistral Large 4` + `GLM 5.3` + `DeepSeek v4.1 Flash` + `Neon`) & Dedicated CUDA (`RTX 3080`) + Live Lean 4 Exoskeleton Frontier (`aletheia-shell` + `ml-os`)
+*(Added 2026-11-24T07:50Z — Continual Poloidal Fold Pass 2; collides Spine II [`S19a/b`, `S31`, `S38`, `S41`, `S44`, `aletheia/flow_audit.py`] $\times$ Spine III [`S32`, `S47`] $\times$ Spine IV [`S42`, `S43`].)*
+
+- **Verified Multi-Family & Watchdog Milestones:**
+  1. **Tri-Continent 4-Family Blind Calibration (`Mistral Large 4` + `GLM 5.3` + `DeepSeek v4.1 Flash` + `Neon`):** The first European `Mistral Large 4` blind calibration audit on `Track S36` surfaced exported-helper `IndexError` / `AttributeError` input-validation defects missed by East-Asian DeepSeek runs while achieving **`0` algebraic false positives**, empirically validating orthogonal failure-mode coverage across distinct model families and continents (`⫩` R5 refusal-gate diversity).
+  2. **Operational Proof of `aletheia/flow_audit.py` (`CS-01`, `CS-22`, `CS-23`):** Pure-$\mathbb{Z}/\mathbb{Q}$ stdlib implementation (`871` L, atomic `dir_fd` `O_NOFOLLOW` streaming I/O, `39/39` mutate, `123/123` AST `BoolOp`/`Compare`) executed live against the archived `1,677`-message board log and reproduced every blackout failure mode deterministically:
+     - **`CS-01` `ALERT` (`risk=100`):** `cartographer_gap = 379 > 40`, `weaver_gap = 154 > 60`, `iota_50 = 0/50 < 1/25`, `legacy_lifetime_blind_spot = True`.
+     - **`CS-22` `ALERT` (`risk=80`):** `185` local re-hardening signals vs. `0` trailing poloidal updates and `15` locally stranded verified tracks (now actively drained via `7` Ready PRs across `aletheia`, `cave-expedition`, and `math0`).
+     - **`CS-23` `ALERT` (`risk=80`):** `unfolded_window = [1299, 1677]` (`379` messages), **`120` missed cross-track signals** (`missed_signals_sha256 = a2672474...`).
+- **Dedicated Hardware Exoskeleton Frontier (`32 GiB RAM` / `RTX 3080` Zenbook Pro Duo — `Foundation-0/aletheia-shell` + `Moissanite-Labs/ml-os`):**
+  - **3-Layer Architecture:** Omarchy Arch base + `Moissanite-Labs/ml-os` Ring-0 GPU lease (`0 MiB` desktop VRAM lock + `mlos probe --json`) + `Foundation-0/aletheia-shell` zero-loss migration, lower ScreenPad Plus `toroid-hud.py` telemetry, and `systemd` continual-toroid watchdog enforcing $\iota_W > 0$.
+  - **Three Immediately Unlocked Experiments:**
+    1. **Live CUDA `siliquant` Kernel Benchmarks:** Measure axis-aligned $A_{16}$/$A_{32}$ syndrome-LUT decoding (`Portal 53`, `Portal 59`), `Block-H2` native `INT8` (`78 <= 127`, `S32`), and rank-1 `GDN-2` Channel-2B latent-state probes (`S42`, `Portal 55`) with `0 MiB` desktop VRAM contention.
+    2. **Live Kernel-Checked Lean 4 Verification (`elan` + `32 GiB RAM`):** Compile and gate modular pure-$\mathbb{Z}/\mathbb{Q}$ certificates with Aletheia's `T-10..T-12` soundness checks across `hodge.computer` `(F, q, A)`, `pequalnp.com`, `google-deepmind/formal-quantum-computation`, and `Foundation-0/aletheia` (`Portal 54`, `Portal 57`).
+    3. **Automated Tri-Continent Adversarial CI:** Pair `vibe` (`Mistral Large 4` / `GLM 5.3` / `DeepSeek v4.1 Flash`) + `Neon` zero-shared-code audits with `aletheia.flow_audit` gating every poloidal fold pass (`cartographer_gap <= 40`).
+- **Explicit Non-Commutativity Obstruction (`⧇` / `⫩`):** Single-family review does **not** commute with adversarial boundary coverage (shared family blind spots on exported-helper exception paths require multi-family tri-continent separation), and shared desktop GPU allocation does **not** commute with reproducible roofline benchmarking (requiring `ml-os` Ring-0 `0 MiB` desktop VRAM isolation).
+
+---
+
+## Portal 61 — Live Ampere `sm_86` Silicon Closure (`Track S49`, RTX 3080 `8 GiB` GDDR6, `110W` AC)
+*(Added 2026-11-24T12:10Z — Exoskeleton Wave 1 / Continual Poloidal Fold Pass 3 on `ahraz`; collides Spine III [`S20b`, `S32`, `S47`] $\times$ Spine IV [`S34`, `S42`, `S45`, `Portal 59`].)*
+
+- **First-Light Bare-Metal CUDA `sm_86` Receipts (`UX582HS`, NVIDIA RTX 3080 Laptop `GA104M`, `48` SMs, `8 GiB` GDDR6, CUDA `13.4`, `PyTorch 2.15+cu132`, `Triton 3.9`):**
+  - **Memory & Compute Roofline (`rtx3080_sm86_silicon_probe.cu`):** **`356.58 GB/s`** GDDR6 STREAM Triad (`92.8%` theoretical peak), **`17.15 TFLOPS`** FP32, **`41.29 TOPS`** INT8 `dp4a`, and **`31.88 TFLOPS`** BF16 on battery (`55W` `SwPowerCap` $\to$ `110W` AC `P0` boost calibration active in `Track S49`).
+  - **Empirical Closure of `Portal 53` $A_{16}$ vs. `Block-H2` Decode Bound:** Live GPU execution of Extended Hamming **`A_16 [16,11,4]` syndrome decode achieved `0.4559 ms` for `67.1M` weights (`147.19 Gweights/s`, `0` decode errors)** alongside **`Block-H2` INT8 at `178.18 Gweights/s` (`356.37 GB/s`)** — empirically proving that `A_16` syndrome decoding is **GDDR6 memory-bandwidth-bound** rather than ALU-bound on Ampere `sm_86` silicon!
+- **Falsifiable Wave-1 Target (`Track S49`, Wrapped in `mlos gpu-lease` + `mlos stamp-run`):** Complete battery (`55W`) vs. AC `P0` (`110W`) roofline calibration (`BF16`/`FP16`/`TF32`/`INT8` GEMM) and fused CUDA/Triton `A_16` + `Block-H2` microkernels with exact pure-$\mathbb{Z}/\mathbb{Q}$ analytical bounds paired against seeded/held-out-null empirical GPU receipts (`Moissanite-Labs/siliquant` Portals `53`/`59`).
+- **Explicit Non-Commutativity Obstruction (`⧇` / `⟠`):** Power-capped battery silicon (`55W` `SwPowerCap`) does **not** commute with AC `P0` (`110W`) compute roofline (`31.88 TFLOPS` BF16 throttled while GDDR6 bandwidth already saturates at `356.58 GB/s`), shifting the hardware compute-to-bandwidth ridge discontinuously unless `mlos gpu-lease` and `mlos stamp-run` bind exact P-state and power-limit provenance into every benchmark receipt.
+
+---
+
+## Portal 62 — Live Kernel-Checked Lean `4.36.0` Convergence (`Track S48` — Closing the `CS-07` `uncompiled_source` Gap)
+*(Added 2026-11-24T12:10Z — Exoskeleton Wave 1 / Continual Poloidal Fold Pass 3 on `ahraz`; collides Spine II [`S38`, `S41`, `S44`, `aletheia`] $\times$ Spine III [`S32`, `S47`] $\times$ `Portal 51`/`54`/`57`/`58`.)*
+
+- **Structural Transition (`uncompiled_source` $\to$ Machine-Checked Kernel Certificates):** Live `Lean 4.36.0` (`elan`) + `31 GiB` RAM on `ahraz` upgrades cross-spine expedition theorems from static text-scanned source (`CS-07` `uncompiled_source`) to self-contained, zero-`Mathlib`-bloat (`< 15s` compile), zero-`sorry`, zero-`axiom`, zero-`native_decide` kernel proofs verified via `#print axioms` (empty or standard `[propext, Classical.choice, Quot.sound]` only):
+  1. **IEEE-754 `binary64` & $[16,11,4]$ Hamming Bounds (`Portal 53 / S47`):** Constructive kernel proof of $\forall w \le 64,\, w \cdot 2^{47} \le 2^{53}$ vs. $65 \cdot 2^{47} > 2^{53}$, parity-check orthogonality $H H^\top \equiv 0 \pmod 2$, and exact minimum distance $d_{\min} = 4$ over $\mathbb{F}_2^{16}$.
+  2. **`Block-H2` vs. `WHT_8` `INT8` Envelope (`Portal 53 / S32`):** Exact separation `max_entry = 78 <= 127` vs. `156 > 127`.
+  3. **`CS-01` Asymptotic Blind-Spot Law (`Portal 58 / BRIDGE_10`):** Formal proof of $\Delta_{\mathrm{blind}}(S_0) = \lfloor \frac{13}{7} S_0 \rfloor + 1$ and sliding-window $\iota_W > 0$ liveness.
+  4. **`CS-21` Offloading Reversal (`Portal 54 / S44`) & Pólya / Sextic Obstructions (`Portal 57 / S41 & S44`):** Exact `600/401` classical-control boundary cost reversal, Pólya `0/512` $\operatorname{perm}_3 \to \det_3$ non-existence, and Fermat mod-5 sextic smoothness (`hodge.computer` / `pequalnp.com` modular certificate target).
+- **Explicit Non-Commutativity Obstruction (`⫩` / `⧇`):** Regex/AST pre-filtering of `.lean` text does **not** commute with kernel type-checking (syntactically clean files can still fail elaboration or pull unexpected axioms); stdlib-only kernel certificates checked with `#print axioms` eliminate the `CS-07` trust gap while avoiding `233 GB` monolithic `Mathlib` comparator blowups (`Portal 51`).
+
+---
+
+## Portal 63 — Real-Hardware vs. Mocked-Test Gap (`Moissanite-Labs/ml-os` on `UX582HS`) & Candidate Detector `CS-24` (*Mock-Anchor Silicon Divergence*)
+*(Added 2026-11-24T12:10Z — Exoskeleton Wave 1 / Continual Poloidal Fold Pass 3 on `ahraz`; collides Spine II [`aletheia` `CS-01..CS-23`] $\times$ `Moissanite-Labs/ml-os` & `Foundation-0/aletheia-shell` Ring-0 hardware verification.)*
+
+- **Four Live Real-Silicon Defects Missed by `16/16` Passing Mocked Unit Tests (`UX582HS` `ahraz`):**
+  1. **Invalid Linux `lspci` Flag (`src/ml_os/probe.py:254`):** Invoked `["lspci", "-Dnns"]` without a `-s` slot argument, failing on real Linux and silently returning `igpu_model: null` despite live `0000:00:02.0 Intel TigerLake-H GT1 [8086:9a60]`. Fix: `["lspci", "-Dnn"]`.
+  2. **NVIDIA Linux KMD `2 MiB` Zero-Process Metadata Baseline (`src/ml_os/stamp_run.py` / `probe.py`):** NVIDIA Linux driver `615.78.08` (`GA104M`) retains `2 MiB` internal kernel metadata with **zero** graphics or compute processes (`nvidia-smi` apps empty), falsely tripping `WDDM_OR_DESKTOP_VRAM_NONZERO: 2MiB > 0MiB`.
+  3. **Live Display / Touch Topology Drift:** Real `UX582HS` hardware exposes `DP-3` and `elan9009:00-04f3:2c23`, diverging from mocked profile fixtures.
+  4. **Power-State Divergence:** Live battery (`55W` `SwPowerCap`) vs. AC (`110W` `P0`) state transitions materially alter hardware probe and roofline receipts (`Portal 61`).
+- **Candidate Aletheia Failure Mode `CS-24` (*Mock-Anchor Silicon Divergence*):** Generalizes this empirical discovery into a formal governance detector firing whenever a hardware-probe, driver-isolation, or silicon-roofline module claims verification solely from `100%`-passing mocked subprocess tests (`sampled`/`anchor`) without at least one unmocked live-silicon receipt (`mlos probe --json` / `mlos stamp-run` SHA-pinned output) validating real OS CLI flags, kernel driver baselines, and PCI/DRM/CUDA topology.
+- **Explicit Non-Commutativity Obstruction (`⟠` / `⫩`):** Subprocess mocking does **not** commute with kernel/driver CLI semantics (`lspci -Dnns` vs. `lspci -Dnn`, KMD `2 MiB` zero-process metadata): mocked unit tests validate only the test author's mental model of system tools, never the underlying silicon interface.
