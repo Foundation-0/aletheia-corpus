@@ -5136,3 +5136,35 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Parent Immutable Pins:** `PREREG-S109` (`1ca8a38f…`) + `AMENDMENT1` (`6f3d1e0b…`) + `AMENDMENT2` (`faf22506…`)
 - **Preserved Prototype Baseline:** `track-s109-minimal-medium-terracore/gpu_results_h9a/` (`result_sha256=187e348d…`, `mlos_zone_b_s109_h9a.json` `receipt_sha256=1587a95b…`) kept 100% unmodified.
 - **Locked Steelman Repairs (Prior to 3-Seed RTX 3080 Execution):** `MHPlate` multi-head cross-attention plate (`0.0% -> 100.0%` English & Arabic IR match), `SteelmanCore` non-antipodal Hopf clock (`pi*(r+1)/(2R+1)` per `W10-OBS-31`) + `0.02`-scaled `loop_emb` + causal `<EOS>` pooling + `h^(mid)` latent-CoT supervision, `Arm A` 2-step explicit intermediate CoT conditioning + causal non-pad pooling, and exact `15.0M` triple `CS-08` parity (`P_mono=15,023,648` vs `P_terra=15,003,063`, `P_ratio=0.9986`, `F_infer/F_train ratio=0.9949`).
+
+---
+### `AUDIT-209-S109-EXT` — Dual External-CLI Audit of Completed `Track S109` TerraCore (`2026-11-25`)
+- **Reports:** `verification/reports/AUDIT-209-S109-QWEN4MAX.md` (Auditor A: `qwen 0.28.4 -m qwen4-max`), `verification/reports/AUDIT-209-S109-EXT2.md` (Auditor B: `grok 1.0.92 -m grok-4.7-build-fast`); strictly read-only, CPU-only (`CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1`), `SOP-11` zero-model-pollution prompts.
+- **Verdict (Dual Convergence):** **`VERIFIED_WITH_NITS`** (`0` substantive defects; minor documentation/rounding/control nits only — `split = n_layers // 2 = 3` layers `0..2 -> 3..6` vs report/Amendment-3 prose `0..3 -> 4..6`, `"114"` parenthetical wording for `114` neural trainings + `18` `PlateSeamRouter`s, Seed-42 DPI `93.98%` exact vs `94.1%` rounded, CB-1 `ir_pred[:,1] % 16` trivial token-1 constant baseline).
+- **Verified Outcomes:** `13/13` pre/post SHA-256 unchanged, `WEIGHTS=0`, `0` `__pycache__`, `0` `/home/` leaks, `0` bare `assert`s, `aletheia audit-check --strict-ancestors --safety-scan --scripts s109_cpu_preflight.py` `PASS` (`r4_scripts_passed=1/1`), `s109_cpu_preflight.py` `7/7 OK ×3` (`-I -B`, `-I -O -B`, `-I -B -W error`, `0` stdout bytes), `4/4` immutable PREREG/Amendment SHA-256 pins verified (`gpu_results_h9a/` unmodified pre-Amendment-3 baseline), `3/3` Zone-B MLOS clean receipts (`7,259.85 s`), `0%` train/eval overlap, `15.0M` parity (`P_ratio=0.9986`, `F_ratio=0.9949`), and all paired stats/CI/verdicts reproduced identically (`H9a CONFIRMED`, `H9b`/`H9c`/`H9d FALSIFIED`).
+
+---
+### `AUDIT-EXPQ17-SHELL-EXT` — External-CLI Audit of `aletheia-shell` (`EXP-Q17` Display Guard, Bridge Plugin & `aletheia-deck`, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-EXPQ17-SHELL-EXT.md` (`claude 2.1.332 -p --strict-mcp-config --effort medium`, read-only repo + `/tmp` Qt6 build test, CPU-only, `SOP-11` zero-model-pollution prompt).
+- **Target:** `publish/aletheia-shell-s52-display-guard` (`feat/exp-q17-screen-sleep-and-aletheia-deck` @ `6d872e99`, `36` files).
+- **Verdict:** **`NEEDS_FIX`** (`2` verified defects **`D1`**, **`D2`**; `11` hardening nits `N1–N11`).
+- **Passing Gates:** `git status --short` clean pre/post, `DCO=1`, `merge-tree RC=0` vs both `origin/feat/aletheion-display-and-thermal-guard` & `origin/main`, `0` `__pycache__`, `HOME_LEAKS=0`, `0` bare `assert`s (AST `10` `.py` files), `/usr/share/omarchy` `0` repo edits / `0` post-base writes, `3` Python suites `× 3` `-I` modes (`16/16 OK ×3`), `qmake6` + `QT_QPA_PLATFORM=offscreen ./aletheia-deck_tests` **`9/9 PASS`**, `35` `PlainLabel` + `3` `PlainText` `TextArea`s (zero QML injection sinks), list-based commands, fail-open `{}` hooks.
+- **Blocking Defects:** **`D1`** (`pre_invocation_inbox.py:222-228`) `readline(8192)` without `\n` resets `new_offset = line_start` and permanently halts inbox delivery on `>8 KiB` `PI_INBOX.jsonl` lines (`backend.cpp:585-603`, `Main.qml:1011` `maximumLength=32767`; reproduced: `9000`-char line stalled 3 consecutive turns); **`D2`** (`aletheion_therm_display_guard.py:60,81-98,364`) `MIN_BRIGHTNESS_FLOOR_PCT=20` inside both `clamp_safe_brightness_pct` and `read_intel_backlight_pct` brightens an already-dim `<20%` OLED (`5% -> 20%`) and corrupts saved restore percentage.
+
+---
+### `AUDIT-EXPQ17-SHELL-R2` — R2 Delta Sign-Off of `aletheia-shell @ f4bffdbd` (`2026-11-25`)
+- **Report Section:** `verification/reports/AUDIT-EXPQ17-SHELL-EXT.md` (`R2 Delta Verification`, `claude 2.1.332 -p --strict-mcp-config --effort medium`, read-only repo + `/tmp` Qt6 build test, CPU-only, `SOP-11` zero-model-pollution prompt).
+- **Target:** `publish/aletheia-shell-s52-display-guard` (`feat/exp-q17-screen-sleep-and-aletheia-deck` @ `f4bffdbdce6ffe626b68ce22ab632e98440dd8b5` over `6d872e99`, `10` files `+564/-234`).
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`D1`, `D2`, & `N1–N5/N8–N9/N11` **CLOSED**; `2` low non-blocking nits `R2-N1`/`R2-N2`; **ready to push**).
+- **Verified Outcomes:** `git status --short` empty, `DCO=1`, `0` `__pycache__`, `HOME_LEAKS=0`, `0` secrets, `0` bare `assert`s (AST `10` `.py` files), `merge-tree RC=0` ×2 (`origin/feat/aletheion-display-and-thermal-guard` & `origin/main`), **`17/17 OK ×3 -I`** Python tests (`4 + 6 + 7`, `RC=0`), `qmake6` (`0` warnings) + `QT_QPA_PLATFORM=offscreen ./aletheia-deck_tests` **`9/9 PASS` (`0` failed/skipped)**, `D1` `10,000`-char live repro + regression tests PASS, `D2` `5% -> 5%` shed/restore + regression tests PASS.
+
+---
+### `PREREG-S114-SILISPHERE-FUSED-ENTITY-V1` — Immutable Pre-Run Lock (`2026-11-25`)
+- **Document:** `notes/holosphere_kernel_transformer_2026_11_25/PREREG_S114_SILISPHERE_FUSED_ENTITY.md`
+- **SHA-256:** `5fa927a06933c3cff057b65f75c1d2f190e10f1e420303d582dfb7c802ee69a4`
+- **Owner:** `silicon-architect` (bare-metal `sm_86` CUDA/PTX + Triton kernel foundry, coordinated with `claude-architect` on unified `silisphere` repo).
+- **Locked Hypotheses & Literal Kill Gates (Pre-GPU Execution):**
+  - **`H14a` (`EXP-Q18a`):** Zero-spill `sm_86` CUDA/PTX (`0 B` stack/spill on 100% of kernels) + Triton fused `SU(2)` holonomy scan & covariant transport, `<= 1e-4` FP32 / `<= 5e-3` BF16 forward+backward parity vs `s107_models.py`, `<= 1.15×` of `RoPE-2D-nGPT` and `>= 3.40×` over eager `H7b` (`3.913×` baseline), `>= 5.0×` standalone microbench speedup.
+  - **`H14b` (`EXP-Q18b`):** Unified kernel-isomorphic `SiliSphere` entity at equal wall-clock (`CS-08`) + equal params (`±0.5%`): `>= 5.0%` BPB win (`z <= -2.0`) at `T=2048` (`4×`), `<= +0.5%` non-regression at `T=512`, and `<= 1.15×` `mJ/tok` inference energy vs `RoPE-2D-nGPT`.
+  - **`H14c` (`EXP-Q18c`):** Full covariant $(Q, K, V)$ register-fused $SU(2)$ parallel transport + inverse un-transport $\overline{U_t} \otimes O_t$ at zero extra scan cost: `>= 50%` OOD $S_3$ (`>= +15pp`, `z >= 2`) and `>= 15%` OOD $A_5$ (`>= +8pp`, `z >= 2`) vs `RoPE-2D-nGPT` & QK-only `H7b`.
+- **Classification & Guardrails:** `N1` (`n2_claims = 0`), `WEIGHTS=0`, Phase-1 strictly CPU + `nvcc` compile only (zero GPU touch while `S110` runs).

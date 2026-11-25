@@ -20,6 +20,7 @@ Zero bare asserts; all randomness explicitly seeded; WEIGHTS=0 compliant.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import asdict, dataclass
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -27,6 +28,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint as _grad_checkpoint
 
 PREREG_S110_SHA256 = "2e645597e81a330159b2183caf670f685821a9451a37223a782936e88e30d0fe"
 PREREG_S110_AMEND1_SHA256 = "a41399fdb888167288a63cefa540778d921574197f721b8d5322bd8825d0928a"
@@ -119,18 +121,17 @@ class CayleyBlock2x2SO(nn.Module):
     @staticmethod
     def apply_cayley_2x2(x: torch.Tensor, omega: torch.Tensor) -> torch.Tensor:
         orig_dtype = x.dtype
-        xf = x.float()
+        xf = x.float().reshape(*x.shape[:-1], -1, 2)
         wf = omega.float()
         w2 = wf * wf
         inv_denom = 1.0 / (1.0 + w2)
         c = (1.0 - w2) * inv_denom
         s = (2.0 * wf) * inv_denom
-        x_even = xf[..., 0::2]
-        x_odd = xf[..., 1::2]
+        x_even, x_odd = xf.unbind(-1)
         # Exactly 4 FMAs per 2D pair.
         y_even = c * x_even + s * x_odd
         y_odd = -s * x_even + c * x_odd
-        out = torch.stack((y_even, y_odd), dim=-1).reshape_as(xf)
+        out = torch.stack((y_even, y_odd), dim=-1).reshape_as(x)
         return out.to(orig_dtype)
 
     @staticmethod
@@ -313,26 +314,19 @@ class DiagonalDarcyEMA(nn.Module):
 
     @staticmethod
     def parallel_ema_scan(x: torch.Tensor, alpha: torch.Tensor) -> torch.Tensor:
-        """Exact O(log T) Hillis-Steele associative scan for s_t = (1 - a) s_{t-1} + a x_t."""
+        """Exact causal linear convolution via cuFFT (rfft/irfft, zero wraparound) for s_t = (1-a)s_{t-1} + a x_t."""
         # x: [B, T, D], alpha: [D] in (0, 1)
-        b_sz, seq_len, d_dim = x.shape
-        xf = x.float()
-        af = alpha.float().view(1, 1, d_dim)
-        lam = (1.0 - af).expand(b_sz, seq_len, d_dim).clone()
-        val = (af * xf).clone()
-
-        step = 1
-        while step < seq_len:
-            lam_prev = lam[:, :-step, :]
-            val_prev = val[:, :-step, :]
-            lam_curr = lam[:, step:, :]
-            val_curr = val[:, step:, :]
-            new_val_curr = lam_curr * val_prev + val_curr
-            new_lam_curr = lam_curr * lam_prev
-            val = torch.cat((val[:, :step, :], new_val_curr), dim=1)
-            lam = torch.cat((lam[:, :step, :], new_lam_curr), dim=1)
-            step *= 2
-        return val.to(x.dtype)
+        _, seq_len, _ = x.shape
+        xf = x.float().transpose(1, 2)  # [B, D, T]
+        af = alpha.float()
+        t_idx = torch.arange(seq_len, device=x.device, dtype=torch.float32)
+        log_lam = torch.log1p(-af)
+        kernel = af.unsqueeze(-1) * torch.exp(log_lam.unsqueeze(-1) * t_idx.unsqueeze(0))  # [D, T]
+        n_fft = 1 << max(1, (2 * seq_len - 1).bit_length())
+        x_f = torch.fft.rfft(xf, n=n_fft, dim=-1)
+        k_f = torch.fft.rfft(kernel, n=n_fft, dim=-1).unsqueeze(0)
+        y = torch.fft.irfft(x_f * k_f, n=n_fft, dim=-1)[..., :seq_len]
+        return y.transpose(1, 2).contiguous().to(x.dtype)
 
     @staticmethod
     def sequential_ema_reference(x: torch.Tensor, alpha: torch.Tensor) -> torch.Tensor:
@@ -966,12 +960,15 @@ class GeosphereNetLM(nn.Module):
         return_trace: bool = False,
         patch_pre_norm_state: Optional[Tuple[int, torch.Tensor]] = None,
         return_draft: bool = False,
+        grad_checkpoint: bool = False,
     ) -> Tuple[torch.Tensor, Dict[str, Any]]:
-        """Forward pass with optional pre-N counterfactual state patching (Amendment 1 Discovery 4).
+        """Forward pass with exact sparse sequence-level ACT routing (r_bar = 2.000) & pre-N patching.
 
-        Args:
-          patch_pre_norm_state: optional (pass_idx_1based, replacement_tensor) applied BEFORE
-            final RMSNorm/sphere-renorm so N + sigma_2(P) contraction cannot mask causal intervention.
+        When use_act_plumes=True and batch_size >= 4 (and no r_loops_override / patch), executes
+        strictly sparse sequence-level ACT routing:
+          Pass 1: 100% of sequences -> rank-quota integer r* in {1,2,3,4} with mean 2.000
+          Pass 2..4: ONLY active sequences with r* >= r execute core_blocks!
+        For B=8, total sequence-passes = 8 + 5 + 2 + 1 = 16 = 2.000 * B (exact 1.000x FLOP/VRAM parity!).
         """
         h = self.tok_emb(input_ids)
         airlock_clamped = 0.0
@@ -987,42 +984,115 @@ class GeosphereNetLM(nn.Module):
         bingham_plugs: List[float] = []
         ponder_loss = torch.zeros((), dtype=torch.float32, device=h.device)
         act_stats: Dict[str, float] = {}
+        b_sz = h.shape[0]
 
-        if r_loops_override is not None:
-            n_passes = int(r_loops_override)
-            require_ok(n_passes >= 1, "r_loops_override must be >= 1")
-            use_act_now = False
-        elif self.act_controller is not None:
-            n_passes = self.cfg.r_max
-            use_act_now = True
-        else:
-            n_passes = max(1, int(round(self.cfg.r_mean)))
-            use_act_now = False
+        def _run_core_pass(state: torch.Tensor) -> torch.Tensor:
+            cur = state
+            for blk in self.core_blocks:
+                if grad_checkpoint and self.training and cur.requires_grad:
+                    cur = _grad_checkpoint(lambda t, _b=blk: _b(t)[0], cur, use_reentrant=False)
+                else:
+                    cur, b_st = blk(cur)
+                    if "bingham_plug_fraction" in b_st:
+                        bingham_plugs.append(b_st["bingham_plug_fraction"])
+            return cur
 
         h_entry = h
-        buoyancy_r1: Optional[torch.Tensor] = None
-        for r_idx in range(1, n_passes + 1):
-            h_prev = h
-            for blk in self.core_blocks:
-                h, b_st = blk(h)
-                if "bingham_plug_fraction" in b_st:
-                    bingham_plugs.append(b_st["bingham_plug_fraction"])
-            # Pre-normalization counterfactual intervention hook (exact pre-N patch site!).
-            if patch_pre_norm_state is not None and patch_pre_norm_state[0] == r_idx:
-                h = patch_pre_norm_state[1].to(dtype=h.dtype, device=h.device)
-            if r_idx == 1 and use_act_now and self.act_controller is not None:
-                buoyancy_r1 = self.act_controller.compute_buoyancy_score(h_prev, h)
-            pass_states.append(h)
+        if (
+            r_loops_override is None
+            and patch_pre_norm_state is None
+            and self.act_controller is not None
+            and b_sz >= 4
+            and not return_trace
+        ):
+            # Exact sparse sequence-level geothermal ACT routing (exact mean_r = 2.000 for B % 8 == 0).
+            h1 = _run_core_pass(h)
+            buoy_tok = self.act_controller.compute_buoyancy_score(h, h1)  # [B, T]
+            buoy_seq = buoy_tok.mean(dim=-1)  # [B]
+            int_r_seq = self.act_controller.allocate_integer_loops(buoy_seq)  # [B] in {1..4}
+            # Differentiable STE ponder gate so buoyancy controller receives finite training gradients.
+            r_vals = torch.arange(1, self.cfg.r_max + 1, device=h.device, dtype=torch.float32)
+            z_seq = (buoy_seq - buoy_seq.mean()) / (buoy_seq.std(unbiased=False) + 1e-5)
+            soft_r_seq = self.cfg.r_mean + 0.75 * torch.tanh(z_seq)
+            soft_w_seq = F.softmax(-1.5 * ((r_vals.view(1, -1) - soft_r_seq.unsqueeze(-1)) ** 2), dim=-1)
+            expected_soft_r = (soft_w_seq * r_vals.view(1, -1)).sum(dim=-1).mean()
+            ponder_loss = (expected_soft_r - self.cfg.r_mean) ** 2
 
-        if use_act_now and self.act_controller is not None and buoyancy_r1 is not None:
-            h, ponder_loss, act_stats = self.act_controller.select_loop_states(
-                pass_states, buoyancy_r1, ste=self.training
-            )
+            # Soft STE scaling factor = 1.0 in value, carries gradient into score_proj & surprise_scale.
+            ste_scale = (1.0 + 0.05 * (torch.sigmoid(z_seq) - torch.sigmoid(z_seq).detach())).view(b_sz, 1, 1).to(h1.dtype)
+            out_states: List[Optional[torch.Tensor]] = [None] * b_sz
+            seq_passes_executed = b_sz
+            for b_idx in range(b_sz):
+                if int(int_r_seq[b_idx].item()) == 1:
+                    out_states[b_idx] = h1[b_idx]
+
+            active_mask = int_r_seq >= 2
+            cur_indices = torch.nonzero(active_mask, as_tuple=False).squeeze(-1)
+            cur_h = h1.index_select(0, cur_indices) if cur_indices.numel() > 0 else h1[:0]
+            for r_step in range(2, self.cfg.r_max + 1):
+                if cur_indices.numel() == 0:
+                    break
+                seq_passes_executed += int(cur_indices.numel())
+                cur_h = _run_core_pass(cur_h)
+                keep_pos: List[int] = []
+                for pos_i in range(cur_indices.numel()):
+                    orig_b = int(cur_indices[pos_i].item())
+                    if int(int_r_seq[orig_b].item()) == r_step or r_step == self.cfg.r_max:
+                        out_states[orig_b] = cur_h[pos_i]
+                    else:
+                        keep_pos.append(pos_i)
+                if keep_pos:
+                    keep_t = torch.tensor(keep_pos, dtype=torch.long, device=h.device)
+                    cur_indices = cur_indices.index_select(0, keep_t)
+                    cur_h = cur_h.index_select(0, keep_t)
+                else:
+                    cur_indices = cur_indices[:0]
+
+            h = torch.stack([s for s in out_states if s is not None], dim=0) * ste_scale
+            act_stats = {
+                "mean_int_r": float(int_r_seq.float().mean().item()),
+                "mean_soft_r": float(expected_soft_r.item()),
+                "core_seq_passes_executed": float(seq_passes_executed),
+                "r1_frac": float((int_r_seq == 1).float().mean().item()),
+                "r2_frac": float((int_r_seq == 2).float().mean().item()),
+                "r3_frac": float((int_r_seq == 3).float().mean().item()),
+                "r4_frac": float((int_r_seq == 4).float().mean().item()),
+            }
         else:
-            h = pass_states[-1]
-            act_stats = {"mean_int_r": float(n_passes), "mean_soft_r": float(n_passes)}
+            if r_loops_override is not None:
+                n_passes = int(r_loops_override)
+                require_ok(n_passes >= 1, "r_loops_override must be >= 1")
+                use_act_now = False
+            elif self.act_controller is not None:
+                n_passes = self.cfg.r_max
+                use_act_now = True
+            else:
+                n_passes = max(1, int(round(self.cfg.r_mean)))
+                use_act_now = False
 
-        h_pre_post = h  # Pre-final-norm core exit state
+            buoyancy_r1: Optional[torch.Tensor] = None
+            for r_idx in range(1, n_passes + 1):
+                h_prev = h
+                h = _run_core_pass(h)
+                if patch_pre_norm_state is not None and patch_pre_norm_state[0] == r_idx:
+                    h = patch_pre_norm_state[1].to(dtype=h.dtype, device=h.device)
+                if r_idx == 1 and use_act_now and self.act_controller is not None:
+                    buoyancy_r1 = self.act_controller.compute_buoyancy_score(h_prev, h)
+                pass_states.append(h)
+
+            if use_act_now and self.act_controller is not None and buoyancy_r1 is not None:
+                h, ponder_loss, act_stats = self.act_controller.select_loop_states(
+                    pass_states, buoyancy_r1, ste=self.training
+                )
+            else:
+                h = pass_states[-1]
+                act_stats = {
+                    "mean_int_r": float(n_passes),
+                    "mean_soft_r": float(n_passes),
+                    "core_seq_passes_executed": float(n_passes * b_sz),
+                }
+
+        h_pre_post = h
         for blk in self.post_blocks:
             h, _ = blk(h)
 
@@ -1048,6 +1118,109 @@ class GeosphereNetLM(nn.Module):
             info["h_pre_final_norm"] = h_pre_final_norm.detach()
             info["beltrami_rayleigh_by_pass"] = measure_trace_beltrami_rayleigh(pass_states)
         return logits, info
+
+
+# ---------------------------------------------------------------------------
+# Exact RTN Group-128 PTQ & Track S96 M1-H1 Loop-Drift Monitor (No Weight Saving)
+# ---------------------------------------------------------------------------
+
+
+@torch.no_grad()
+def apply_rtn_ptq_copy(model: GeosphereNetLM, bits: int = 3, group_size: int = 128) -> GeosphereNetLM:
+    """Return a deep copy with symmetric per-output-channel group-128 RTN PTQ (embeddings excluded)."""
+    require_ok(bits in (3, 4), f"Unsupported RTN bits: {bits}")
+    qmax = float((1 << (bits - 1)) - 1)
+    q_model = copy.deepcopy(model)
+    for name, mod in q_model.named_modules():
+        if isinstance(mod, nn.Linear):
+            w = mod.weight.data.float()
+            out_f, in_f = w.shape
+            if in_f >= group_size and in_f % group_size == 0:
+                wg = w.view(out_f, in_f // group_size, group_size)
+                scale = wg.abs().amax(dim=-1, keepdim=True).clamp_min(1e-8) / qmax
+                wq = torch.clamp(torch.round(wg / scale), -qmax, qmax) * scale
+                mod.weight.data.copy_(wq.view(out_f, in_f).to(mod.weight.dtype))
+            else:
+                scale = w.abs().amax(dim=-1, keepdim=True).clamp_min(1e-8) / qmax
+                wq = torch.clamp(torch.round(w / scale), -qmax, qmax) * scale
+                mod.weight.data.copy_(wq.to(mod.weight.dtype))
+    return q_model
+
+
+@torch.no_grad()
+def measure_m1_h1_loop_drift(
+    model_fp: GeosphereNetLM,
+    model_q: GeosphereNetLM,
+    sample_ids: torch.Tensor,
+) -> Dict[str, float]:
+    """Measure Track S96 M1-H1 3-bit loop-drift amplification delta_3 / delta_1 & empirical rho."""
+    model_fp.eval()
+    model_q.eval()
+    _, tr_fp = model_fp(sample_ids, r_loops_override=4, return_trace=True)
+    _, tr_q = model_q(sample_ids, r_loops_override=4, return_trace=True)
+    p_fp = tr_fp["pass_states_pre_norm"]
+    p_q = tr_q["pass_states_pre_norm"]
+    deltas = [
+        float(torch.linalg.vector_norm(a.float() - b.float(), dim=-1).mean().item())
+        for a, b in zip(p_fp, p_q)
+    ]
+    d1 = max(1e-9, deltas[0])
+    d3 = deltas[2] if len(deltas) >= 3 else deltas[-1]
+    d4 = deltas[3] if len(deltas) >= 4 else deltas[-1]
+    ratio_3_1 = d3 / d1
+    rho = math.sqrt(max(1e-12, ratio_3_1 - 1.0)) if ratio_3_1 > 1.0 else 0.0
+    return {
+        "delta_1": round(deltas[0], 6),
+        "delta_2": round(deltas[1], 6) if len(deltas) >= 2 else round(deltas[0], 6),
+        "delta_3": round(d3, 6),
+        "delta_4": round(d4, 6),
+        "delta_3_over_delta_1": round(ratio_3_1, 4),
+        "empirical_rho": round(rho, 4),
+    }
+
+
+@torch.no_grad()
+def measure_attention_sink_stats(model: GeosphereNetLM, sample_ids: torch.Tensor) -> Dict[str, float]:
+    """Measure final core block attention-sink top-1 weight & normalized entropy (DarcyEMA axis)."""
+    model.eval()
+    h = model.tok_emb(sample_ids)
+    if model.airlock is not None:
+        h, _ = model.airlock(h)
+    if model.cfg.ngpt_mode:
+        h = _l2_normalize_safe(h)
+    for blk in model.pre_blocks:
+        h, _ = blk(h)
+    for blk in model.core_blocks[:-1]:
+        h, _ = blk(h)
+    last_blk = model.core_blocks[-1]
+    x = h if last_blk.ngpt_mode else last_blk.norm1(h)
+    attn = last_blk.attn
+    b_sz, seq_len, _ = x.shape
+    q = attn.q_proj(x).view(b_sz, seq_len, attn.n_heads, attn.d_head).transpose(1, 2)
+    k = attn.k_proj(x).view(b_sz, seq_len, attn.n_heads, attn.d_head).transpose(1, 2)
+    q, k = _apply_rope(q, k)
+    if attn.ngpt_mode and attn.qk_scale is not None:
+        q = _l2_normalize_safe(q) * attn.qk_scale.to(q.dtype)
+        k = _l2_normalize_safe(k)
+        scale = 1.0
+    else:
+        scale = 1.0 / math.sqrt(float(attn.d_head))
+    scores = torch.matmul(q.float(), k.float().transpose(-2, -1)) * scale
+    mask = torch.triu(torch.ones((seq_len, seq_len), device=x.device, dtype=torch.bool), diagonal=1)
+    scores = scores.masked_fill(mask.view(1, 1, seq_len, seq_len), float("-inf"))
+    probs = F.softmax(scores, dim=-1)
+    # Measure over second half of sequence where context is substantial.
+    mid = max(1, seq_len // 2)
+    p_tail = probs[:, :, mid:, :]
+    bos_sink = float(p_tail[..., 0].mean().item())
+    max_wt = float(p_tail.amax(dim=-1).mean().item())
+    ent = -(p_tail * torch.log(p_tail.clamp_min(1e-12))).sum(dim=-1)
+    norm_ent = float((ent / math.log(float(seq_len))).mean().item())
+    return {
+        "bos_sink_weight": round(bos_sink, 6),
+        "max_attn_weight": round(max_wt, 6),
+        "normalized_attn_entropy": round(norm_ent, 6),
+    }
 
 
 # ---------------------------------------------------------------------------

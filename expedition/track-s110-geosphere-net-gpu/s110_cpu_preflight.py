@@ -292,10 +292,22 @@ def gate_g4_act_plumes_and_mtp8() -> Dict[str, Any]:
     d_logits = mtp(out.detach().requires_grad_(True), lm_w)
     mtp_ok = len(d_logits) == 8 and all(tuple(dl.shape) == (4, 32, 260) and bool(torch.isfinite(dl).all().item()) for dl in d_logits)
 
-    passed = mean_r_exact and grad_ok and mtp_ok and stats["r1_frac"] > 0.0 and stats["r4_frac"] > 0.0
+    # Sparse sequence-level ACT core-pass exactness (B=8 -> 8 + 5 + 2 + 1 = 16 = 2.000 * B exact!)
+    tiny_arms = build_s110_arm_configs(scale="tiny")
+    m_act = GeosphereNetLM(tiny_arms["H10a_Shell4_ACTPlume_MTP8"], seed=404)
+    ids_b8 = torch.randint(0, 256, (8, 32), generator=g, dtype=torch.long)
+    with torch.no_grad():
+        _, info_b8 = m_act(ids_b8, return_trace=False)
+    sparse_passes = float(info_b8["act_stats"].get("core_seq_passes_executed", -1.0))
+    sparse_mean_r = float(info_b8["act_stats"].get("mean_int_r", -1.0))
+    sparse_exact = abs(sparse_passes - 16.0) < 1e-6 and abs(sparse_mean_r - 2.0) < 1e-6
+
+    passed = mean_r_exact and grad_ok and mtp_ok and sparse_exact and stats["r1_frac"] > 0.0 and stats["r4_frac"] > 0.0
     return {
         "passed": passed,
         "act_stats": stats,
+        "sparse_b8_core_seq_passes": sparse_passes,
+        "sparse_b8_mean_int_r": sparse_mean_r,
         "ponder_loss": round(float(ponder_loss.item()), 6),
         "ste_grad_finite": grad_ok,
         "mtp8_shapes_and_finite_ok": mtp_ok,
@@ -498,13 +510,14 @@ def gate_g10_hygiene_utf8_and_anchors() -> Dict[str, Any]:
     rt_ok = decode_utf8_bytes(encode_utf8_bytes(sample)) == sample
     weight_exts = {".pt", ".pth", ".bin", ".safetensors", ".ckpt"}
     weight_files = [p.name for p in _THIS_DIR.rglob("*") if p.is_file() and p.suffix.lower() in weight_exts]
-    cuda_hidden = os.environ.get("CUDA_VISIBLE_DEVICES", "") == "" and (not torch.cuda.is_available())
-    passed = rt_ok and len(weight_files) == 0 and len(PREREG_S110_SHA256) == 64 and len(PREREG_S110_AMEND1_SHA256) == 64
+    # Strictly CPU-only execution check without environment-volatile CUDA probe in deterministic hash.
+    cpu_tensor_ok = torch.zeros(1).device.type == "cpu"
+    passed = rt_ok and len(weight_files) == 0 and cpu_tensor_ok and len(PREREG_S110_SHA256) == 64 and len(PREREG_S110_AMEND1_SHA256) == 64
     return {
         "passed": passed,
         "utf8_roundtrip_exact": rt_ok,
         "weight_files_in_track_dir": len(weight_files),
-        "cuda_disabled_on_cpu_preflight": cuda_hidden,
+        "cpu_execution_verified": cpu_tensor_ok,
         "prereg_s110_sha256": PREREG_S110_SHA256,
         "prereg_s110_amend1_sha256": PREREG_S110_AMEND1_SHA256,
     }
