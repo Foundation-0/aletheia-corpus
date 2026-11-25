@@ -42,6 +42,10 @@ _DARWIN_SYSTEM_ROOT_ALIASES: tuple[tuple[str, str], ...] = (
 _TEMP_NAME_LOCK = threading.Lock()
 _TEMP_SEQ = 0
 _ALLOWED_LEAN_AXIOMS = frozenset({"propext", "Quot.sound"})
+_SAFE_LEAN_ENV_KEYS: tuple[str, ...] = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR")
+_EXPECTED_WORST_PUZZLE_ID = "test-0133"
+_EXPECTED_BM_OBSTRUCTION = "Banu Musa analog float lacks discrete 15s/30s dwell timers and manual-override preemption"
+_EXPECTED_NF_OBSTRUCTION = "Undirected graph Laplacian omits one-way cardiac valves and incurs 50% Rayleigh conductance drop"
 
 _CERT_KEYS = frozenset({"schema_version", "track_id", "payload_sha256", "certificate_sha256", "payload"})
 _PAYLOAD_KEYS = frozenset({
@@ -160,6 +164,7 @@ _LEAN4_BANNED_RE = re.compile(
     r"panicWithPosWithDecl|throwError|set_option|"
     r"notation|prefix|infix|infixl|infixr|postfix|csimp|opaque|partial)\b"
     r"|\b(?:panic|unreachable)!(?![\w'!?])"
+    r"|\bLean\s*\."
     r"|\bdebug\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry)\b"
     r"|(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:extern|implemented_by|export|init|builtin_init)\b"
     r"|(?<!\w)\+\s*native\b|\bnative\b(?!\s*:=\s*(?:Bool\.)?false\s*[),}])|\bDecide(?:Config|\.Config)\b|\bconfig\s*:="
@@ -574,11 +579,7 @@ def verify_lean4_file_live(lean_path: Path) -> dict[str, Any]:
         raise oracle.S91Error("INVALID_UTF8", "Lean source not UTF-8") from exc
     static_gate_lean4_source(src)
     lean_bin = resolve_lean_binary()
-    clean_env = {
-        k: v
-        for k, v in os.environ.items()
-        if k not in ("LEAN_PATH", "LEAN_OPTS", "ELAN_TOOLCHAIN", "ELAN_HOME", "LEAN_CC")
-    }
+    clean_env = {k: os.environ[k] for k in _SAFE_LEAN_ENV_KEYS if k in os.environ}
     try:
         v_proc = subprocess.run([lean_bin, "--version"], capture_output=True, text=True, timeout=30, check=False, env=clean_env)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -785,8 +786,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_ok(oracle.parse_decimal_or_sci_to_q(l300["tusi_max_abs_imag_sci"], "l300.im") == 0, "PILLAR1_IMAG", "Tusi max |Im| must be 0")
     oracle.require_ok(0 <= oracle.parse_decimal_or_sci_to_q(l300["tusi_max_normality_dev_sci"], "l300.ndev") < Fraction(1, 10**12), "PILLAR1_NORMDEV", "normality dev")
     oracle.require_ok(0 <= oracle.parse_decimal_or_sci_to_q(l300["twin_h2_block_diag_max_err_sci"], "l300.h2err") < Fraction(1, 10**12), "PILLAR1_H2ERR", "H2 block err")
-    worst_id = oracle.require_exact_str(l300["worst_puzzle_id"], "l300.wid")
-    oracle.require_ok(worst_id.startswith("test-") and len(worst_id) > 5, "PILLAR1_WORST_ID", "worst_puzzle_id")
+    oracle.require_ok(l300["worst_puzzle_id"] == _EXPECTED_WORST_PUZZLE_ID, "PILLAR1_WORST_ID", "worst_puzzle_id")
     w_raw = oracle.parse_decimal_or_sci_to_q(l300["worst_puzzle_raw_err_dec6"], "l300.wraw")
     w_tusi = oracle.parse_decimal_or_sci_to_q(l300["worst_puzzle_tusi_err_sci"], "l300.wtusi")
     oracle.require_ok(0 < w_tusi < w_raw, "PILLAR1_WORST_ERR", "worst puzzle error ordering")
@@ -883,7 +883,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_exact_int(bm["hysteretic_deadband_switches"], "bm.hsw", lo=0, hi=0)
     oracle.require_ok(parse_canonical_rational_str(bm["live_cpu_rosen_discriminant_q"], "bm.cpud") < 0, "PILLAR3_CPUD", "cpu disc >= 0")
     oracle.require_ok(parse_canonical_rational_str(bm["live_gpu_rosen_discriminant_q"], "bm.gpud") > 0, "PILLAR3_GPUD", "gpu disc <= 0")
-    oracle.require_ok(len(oracle.require_exact_str(bm["law5_analog_vs_discrete_obstruction"], "bm.obs")) > 0, "PILLAR3_BM_OBS", "bm obs empty")
+    oracle.require_ok(bm["law5_analog_vs_discrete_obstruction"] == _EXPECTED_BM_OBSTRUCTION, "PILLAR3_BM_OBS", "bm obs mismatch")
 
     nf = _require_exact_dict(p3["ibn_al_nafis_septal_firewall"], _P3_NF_KEYS, "p3.nf")
     _require_inertia(nf["galen_inertia"], [3, 0, 1], "nf.gi")
@@ -900,7 +900,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_ok(g_pulm + g_shunt == 1, "PILLAR3_GSHUNT", "galen flux conservation")
     oracle.require_ok(parse_canonical_rational_str(nf["nafis_shunt_bypass_frac_q"], "nf.shunt") == 0, "PILLAR3_SHUNT", "shunt != 0")
     oracle.require_ok(parse_canonical_rational_str(nf["nafis_pulmonary_frac_q"], "nf.pulm") == 1, "PILLAR3_PULM", "pulm != 1")
-    oracle.require_ok(len(oracle.require_exact_str(nf["law5_valved_asymmetry_obstruction"], "nf.obs")) > 0, "PILLAR3_NF_OBS", "nf obs empty")
+    oracle.require_ok(nf["law5_valved_asymmetry_obstruction"] == _EXPECTED_NF_OBSTRUCTION, "PILLAR3_NF_OBS", "nf obs mismatch")
 
     # Pillar 4: K_26 Transhistorical Mesh
     p4 = _require_exact_dict(payload["pillar4_k26_transhistorical_mesh"], _P4_KEYS, "pillar4")

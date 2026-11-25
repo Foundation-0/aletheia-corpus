@@ -1,11 +1,14 @@
 /-
-Track S96: Beyond-LoRA Epistemic-Native Adapters & Inkling-2-Mini (inkling2_loop) Theory
+Track S96 R2: Beyond-LoRA Epistemic-Native Adapters & Inkling-2-Mini (inkling2_loop) Theory
 Pure-Init Lean 4.36.0 Formalization (0 external imports, 0 sorry, 0 Classical.choice, 0 Quot.sound).
 
-Covers 17 universally quantified theorems + 1 exact ground config/corpus anchor suite (18 total):
+Covers 19 universally quantified theorems + 1 exact ground config/corpus anchor suite (20 total):
   - Pillar 1 (Thms 1..5): Standard LoRA Bottlenecks (Rank Starvation, Gauge Redundancy, Basis Smearing, Forgetting)
-  - Pillar 2 (Thms 6..11): Beyond-LoRA Adapters (BlockH4 Butterfly, Householder Isometry, Nullspace Projection & Law-5 Obstructions)
-  - Pillar 3 (Thms 12..18): Inkling-2-Mini Loop-Core Amplification, Contraction Stability, MoE Sparsity & Hardware Roofline
+  - Pillar 2 (Thms 6..11, 19): Beyond-LoRA Adapters (BlockH4 Butterfly, Householder Isometry, Nullspace Projection,
+                               Law-5 Obstructions, & ButterflyHead-8+8 Budget Parity / bf16 Half-ULP Threshold)
+  - Pillar 3 (Thms 12..18): Inkling-2-Mini Loop-Core Amplification, Contraction Stability, Per-Pass Quantization Noise
+                            Separation (1 + rho + rho^2 vs rho^3), MoE Sparsity & Hardware Roofline
+  - Pillar 4 (Thm 20): Exact Ground Witness Suite Anchoring Inkling-2-Mini, S42..S87, M1-H1 & S95 Hybrid
 -/
 
 namespace S96BeyondLoraAndInklingLoop
@@ -85,23 +88,29 @@ private theorem int_parallelogram (u v : Int) :
 -- PILLAR 1: Three Mathematical Bottlenecks of Standard LoRA (Delta W = B A)
 -- ===========================================================================
 
--- Theorem 1: Rank Starvation Unreachable Orthogonal Dimension (d - r > 0 for r < d)
+-- Theorem 1: Rank Starvation Unreachable Orthogonal Dimension (0 < d - r < d for 0 < r < d)
 theorem lora_rank_starvation_unreachable_dim_universal
     (d r : Nat) (hr : 0 < r) (hrd : r < d) :
-    0 < d - r ∧ r + (d - r) = d ∧ 0 < r := by
-  exact ⟨Nat.sub_pos_of_lt hrd, Nat.add_sub_cancel' (Nat.le_of_lt hrd), hr⟩
+    0 < d - r ∧ d - r < d ∧ r + (d - r) = d := by
+  have hdPos : 0 < d := Nat.lt_trans hr hrd
+  exact ⟨Nat.sub_pos_of_lt hrd, Nat.sub_lt hdPos hr, Nat.add_sub_cancel' (Nat.le_of_lt hrd)⟩
 
--- Theorem 2: LoRA GL_r Gauge Redundancy (S78: d_eff = r*(m+n) - r^2 < P_raw = r*(m+n))
+-- Theorem 2: LoRA GL_r Gauge Redundancy (S78: r^2 <= d_eff = r*(m+n) - r^2 < P_raw = r*(m+n))
 theorem lora_gauge_redundancy_d_eff_strictly_below_p_raw_universal
     (m n r : Nat) (hr : 0 < r) (hrm : r ≤ m) (hrn : r ≤ n) :
-    r * (m + n) - r * r < r * (m + n) ∧ r * r ≤ r * (m + n) := by
+    r * (m + n) - r * r < r * (m + n) ∧ r * r ≤ r * (m + n) - r * r := by
   have hr2 : 0 < r * r := Nat.mul_pos hr hr
-  have hle_sum : r ≤ m + n := Nat.le_trans hrm (Nat.le_add_right m n)
-  have hle : r * r ≤ r * (m + n) := Nat.mul_le_mul_left r hle_sum
+  have h2r : r + r ≤ m + n := Nat.add_le_add hrm hrn
+  have hmul : r * (r + r) ≤ r * (m + n) := Nat.mul_le_mul_left r h2r
+  rw [Nat.mul_add] at hmul
+  have hle : r * r ≤ r * (m + n) := Nat.le_trans (Nat.le_add_right (r * r) (r * r)) hmul
   have hpos_p : 0 < r * (m + n) := Nat.lt_of_lt_of_le hr2 hle
   have hlt : r * (m + n) - r * r < r * (m + n) := Nat.sub_lt hpos_p hr2
-  have _ := hrn
-  exact ⟨hlt, hle⟩
+  have hge : r * r ≤ r * (m + n) - r * r := by
+    have hsub := Nat.sub_le_sub_right hmul (r * r)
+    rw [Nat.add_sub_cancel] at hsub
+    exact hsub
+  exact ⟨hlt, hge⟩
 
 -- Theorem 3: Privileged-Basis Commutator Obstruction ([H_2, diag(d0, d1)] != 0 iff d0 != d1)
 theorem privileged_basis_commutator_obstruction_universal
@@ -133,16 +142,18 @@ theorem lora_unit_conservation_forgetting_ratio_universal
 -- PILLAR 2: Epistemic-Native Beyond-LoRA Adapters & Law-5 Obstructions
 -- ===========================================================================
 
--- Theorem 6: Aletheia-BlockH4-Butterfly Parameter Parity (P = 2*r*d) vs Full Rank (d > r)
+-- Theorem 6: Aletheia-BlockH4-Butterfly Parameter Parity (P = 2*r*d) & Additive Stage Budget
 theorem block_h4_butterfly_parameter_parity_universal
-    (r d : Nat) (hr : 0 < r) (hrd : r < d) :
-    r * (d + d) = 2 * r * d ∧ r < d ∧ 0 < r := by
+    (r s h d : Nat) (hsplit : r = s + h) :
+    r * (d + d) = 2 * r * d ∧ 2 * s * d + 2 * h * d = 2 * r * d := by
   have h2d : d + d = 2 * d := by
     change d + d = (1 + 1) * d
     rw [Nat.add_mul, Nat.one_mul]
   have heq : r * (d + d) = 2 * r * d := by
     rw [h2d, ← Nat.mul_assoc, Nat.mul_comm r 2]
-  exact ⟨heq, hrd, hr⟩
+  have hpart : 2 * s * d + 2 * h * d = 2 * r * d := by
+    rw [← Nat.add_mul, ← Nat.mul_add, ← hsplit]
+  exact ⟨heq, hpart⟩
 
 -- Theorem 7: Exact BlockH4 Orthogonal Energy Conservation (||H_4 x||_2^2 = 4 ||x||_2^2, kappa_2 = 1)
 theorem block_h4_orthogonal_energy_conservation_universal
@@ -201,11 +212,12 @@ theorem block_h4_orthogonal_energy_conservation_universal
               ← Int.add_assoc (x0 * x0) (x1 * x1),
               ← Int.add_assoc (x0 * x0 + x1 * x1) (x2 * x2) (x3 * x3)]
 
--- Theorem 8: Law-5 Block-Diagonal Locality Obstruction (Zero Cross-Block Energy Without Permutation)
+-- Theorem 8: Law-5 Block-Diagonal Locality Obstruction (Top-Block Output Invariant Under Bottom-Block Perturbation)
 theorem block_h4_locality_obstruction_law5_universal
-    (a0 a1 a2 a3 : Int) :
-    a0 * 0 + a1 * 0 + a2 * 0 + a3 * 0 = 0 := by
-  simp
+    (m0 m1 x0 x1 x2 x3 dx2 dx3 : Int) :
+    (m0 * x0 + m1 * x1 + 0 * (x2 + dx2) + 0 * (x3 + dx3)) =
+      (m0 * x0 + m1 * x1 + 0 * x2 + 0 * x3) := by
+  rw [Int.zero_mul, Int.zero_mul, Int.zero_mul, Int.zero_mul, Int.add_zero, Int.add_zero]
 
 -- Theorem 9: Exact Cleared-Denominator Householder Reflection Isometry (||s Q x||^2 = s^2 ||x||^2)
 -- Proves exact kappa_2(Q) = 1 curing S82 real-shear kappa_2 = phi^2 > 13/5.
@@ -334,7 +346,7 @@ theorem nullspace_saturation_law5_obstruction_universal
     exact Nat.sub_pos_of_lt hlt
 
 -- ===========================================================================
--- PILLAR 3: Inkling-2-Mini (inkling2_loop) & Hardware Roofline Theorems
+-- PILLAR 3: Inkling-2-Mini (inkling2_loop), Per-Pass Noise & Hardware Roofline
 -- ===========================================================================
 
 -- Theorem 12: Looped Transformer Effective Depth Expansion (pre + k*core + suf > pre + core + suf)
@@ -378,7 +390,47 @@ theorem streaming_expert_subset_vram_fit_universal
     mShared + eRes * mExp < mShared + eTot * mExp :=
   Nat.add_lt_add_left (Nat.mul_lt_mul_of_pos_right hlt hExp) mShared
 
--- Theorem 18: Anchored Pure-Init Ground Witness Suite for Inkling-2-Mini & Upstream Corpus (0 axioms)
+-- Theorem 18: Per-Pass Quantization Noise Separation (1 + rho + rho^2 Strictly Exceeds rho^3
+-- AND Breaches the M1-H1 Delta_3/Delta_1_ctrl <= 2 Kill Gate Whenever p^2 + p*q > q^2, Even When p < q!)
+theorem per_pass_quant_noise_exceeds_contraction_universal
+    (p q : Nat) (hp : 0 < p) (hpq : p < q) :
+    (p * p * p < q * (q * q + p * q + p * p)) ∧
+    (q * q < p * q + p * p → 2 * (q * q) < q * q + p * q + p * p) := by
+  have hq : 0 < q := Nat.lt_trans hp hpq
+  have hp2ltq2 : p * p < q * q := by
+    have h1 : p * p < q * p := Nat.mul_lt_mul_of_pos_right hpq hp
+    have h2 : q * p < q * q := Nat.mul_lt_mul_of_pos_left hpq hq
+    exact Nat.lt_trans h1 h2
+  have hp3ltq3 : p * p * p < q * (q * q) := by
+    have h1 : p * p * p < q * q * p := Nat.mul_lt_mul_of_pos_right hp2ltq2 hp
+    have h2 : q * q * p < q * q * q := Nat.mul_lt_mul_of_pos_left hpq (Nat.mul_pos hq hq)
+    have h3 : q * q * q = q * (q * q) := Nat.mul_assoc q q q
+    rw [← h3]
+    exact Nat.lt_trans h1 h2
+  have hleSum : q * q ≤ q * q + p * q + p * p := by
+    have h1 : q * q ≤ q * q + p * q := Nat.le_add_right (q * q) (p * q)
+    exact Nat.le_trans h1 (Nat.le_add_right (q * q + p * q) (p * p))
+  have hmulSum : q * (q * q) ≤ q * (q * q + p * q + p * p) := Nat.mul_le_mul_left q hleSum
+  constructor
+  · exact Nat.lt_of_lt_of_le hp3ltq3 hmulSum
+  · intro hbreach
+    have h2q : 2 * (q * q) = q * q + q * q := by
+      change (1 + 1) * (q * q) = q * q + q * q
+      rw [Nat.add_mul, Nat.one_mul]
+    rw [h2q, Nat.add_assoc (q * q) (p * q) (p * p)]
+    exact Nat.add_lt_add_left hbreach (q * q)
+
+-- Theorem 19: ButterflyHead-8+8 Budget Parity & bf16 Half-ULP Annihilation Threshold (256 * delta < w0)
+theorem butterfly_head_budget_parity_and_bf16_ulp_threshold_universal
+    (s rHead dIn dOut delta w0 : Nat) (hulp : 256 * delta < w0) :
+    (s + rHead) * (dIn + dOut) = s * (dIn + dOut) + rHead * (dIn + dOut) ∧
+    delta < w0 := by
+  have hle : delta ≤ 256 * delta := by
+    have h1 : 1 * delta ≤ 256 * delta := Nat.mul_le_mul_right delta (by decide : 1 ≤ 256)
+    simpa [Nat.one_mul] using h1
+  exact ⟨Nat.add_mul s rHead (dIn + dOut), Nat.lt_of_le_of_lt hle hulp⟩
+
+-- Theorem 20: Anchored Pure-Init Ground Witness Suite for Inkling-2-Mini, M1-H1, S95 Hybrid & Corpus (0 axioms)
 theorem s96_inkling2_and_beyond_lora_anchored_witnesses :
     (6 + 3 * 12 + 6 = 48) ∧
     (48 = 2 * 24) ∧
@@ -391,7 +443,13 @@ theorem s96_inkling2_and_beyond_lora_anchored_witnesses :
     (128 * (512 + 1024) - 128 * 128 = 180224) ∧
     (263 > 16 * 16) ∧
     (169 < 195 - 25) ∧
-    (8 < 20) := by
+    (8 < 20) ∧
+    (16 + 4 + 1 = 21 ∧ 21 < 2 * 16) ∧
+    (16 + 12 + 9 = 37 ∧ 2 * 16 < 37 ∧ 3 * 3 * 3 < 4 * 4 * 4) ∧
+    (25 + 15 + 9 = 49 ∧ 49 < 2 * 25 ∧ 64 + 40 + 25 = 129 ∧ 2 * 64 < 129) ∧
+    (8 + 8 = 16 ∧ 16 * (896 + 896) = 28672) ∧
+    (2 * (28 * 28 + 32 * 32) = 3616 ∧ 3616 * 448 = 14336 * 113) ∧
+    (407 * 100 > 873 * 5) := by
   decide
 
 end S96BeyondLoraAndInklingLoop
@@ -413,4 +471,6 @@ end S96BeyondLoraAndInklingLoop
 #print axioms S96BeyondLoraAndInklingLoop.moe_sparse_expert_flop_savings_universal
 #print axioms S96BeyondLoraAndInklingLoop.vram_full_resident_roofline_obstruction_universal
 #print axioms S96BeyondLoraAndInklingLoop.streaming_expert_subset_vram_fit_universal
+#print axioms S96BeyondLoraAndInklingLoop.per_pass_quant_noise_exceeds_contraction_universal
+#print axioms S96BeyondLoraAndInklingLoop.butterfly_head_budget_parity_and_bf16_ulp_threshold_universal
 #print axioms S96BeyondLoraAndInklingLoop.s96_inkling2_and_beyond_lora_anchored_witnesses

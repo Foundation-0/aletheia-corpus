@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Track S99: Zone-B Hardened Field-Complete Independent Verifier & R11 Lean Gate.
+"""Track S99: Zone-B Hardened Field-Complete Independent Verifier & R12 Lean Gate.
 
 Independently recomputes every mathematical invariant across Pillars 1-4 in
 pure Z/Q without invoking build_certificate(), enforces exact nested keysets
 and strict builtin types on both FR0 and SEC (zero re-signed bypasses),
 hardens all CLI/JSON/file I/O via atomic dir_fd step-down + $PWD symlink
 ancestor checks + iterative depth/int-bit-bounded JSON validation, and
-verifies OptiFabFiveOrgConvergence.lean via R11 static scanning and
-zero-TOCTOU live `lean --stdin` axiom auditing.
+verifies OptiFabFiveOrgConvergence.lean via R12 static scanning and
+env-scrubbed zero-TOCTOU live `lean --stdin` axiom auditing.
 """
 from __future__ import annotations
 
@@ -42,39 +42,44 @@ MAX_INT_DIGITS = 620
 READ_CHUNK_BYTES = 65_536
 
 ALLOWED_LEAN_AXIOMS: frozenset[str] = frozenset({"propext", "Quot.sound"})
+SAFE_LEAN_ENV_KEYS: tuple[str, ...] = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR")
 HEX_LOWER: frozenset[str] = frozenset("0123456789abcdef")
 AXIOM_LINE_RE = re.compile(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$")
 NO_AXIOM_LINE_RE = re.compile(r"^'([^']+)' does not depend on any axioms$")
-THEOREM_DECL_RE = re.compile(r"(?m)^\s*theorem\s+([A-Za-z0-9_]+)\b")
+THEOREM_DECL_RE = re.compile(
+    r"(?m)^\s*(?:(?:private|protected|noncomputable|unsafe|partial)\s+)*(?:theorem|lemma)\s+([A-Za-z0-9_']+)\b"
+)
 
 FORBIDDEN_LEAN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("import_stmt", re.compile(r"(?m)^\s*import\b")),
+    ("import_stmt", re.compile(r"(?m)^\s*(?:(?:public|private|meta)\s+)*import\b")),
     ("sorry_token", re.compile(r"\b(?:sorry|sorryAx|mkSorry)\b")),
     ("admit_token", re.compile(r"\badmit\b")),
     ("axiom_decl", re.compile(r"\baxiom\b")),
     ("unsafe_kw", re.compile(r"\bunsafe\b")),
     ("implemented_by", re.compile(r"\bimplemented_by\b")),
     ("extern_attr", re.compile(r"\bextern\b")),
+    ("csimp_kw", re.compile(r"\bcsimp\b")),
+    ("noncomputable_kw", re.compile(r"\bnoncomputable\b")),
     ("native_decide", re.compile(r"\bnative_decide\b")),
     ("plus_native", re.compile(r"(?<!\w)\+\s*native\b")),
     ("config_assign", re.compile(r"\bconfig\s*:=")),
-    ("brace_native", re.compile(r"\{[^}]*\bnative\b")),
-    ("native_nonfalse", re.compile(r"\bnative\s*:=(?!\s*(?:Bool\.)?false\s*[),}])")),
-    ("decide_config_type", re.compile(r"\bDecideConfig\b")),
+    ("native_nonfalse", re.compile(r"\bnative\b(?!\s*:=\s*(?:Bool\.)?false\s*[),}])")),
+    ("decide_config_type", re.compile(r"\bDecide(?:Config|\.Config)\b")),
     ("of_reduce_bool_nat", re.compile(r"\b(?:Lean\.)?ofReduce(?:Bool|Nat)\b")),
     ("trust_compiler", re.compile(r"\b(?:Lean\.)?trustCompiler\b")),
+    ("lean_namespace", re.compile(r"\bLean\s*\.")),
     ("classical_escape", re.compile(r"\bClassical\.(?:choice|em|byContradiction)\b")),
     ("debug_escape", re.compile(r"\bdebug\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry)\b")),
     ("set_option", re.compile(r"\bset_option\b")),
-    ("dbg_ffi_escape", re.compile(r"\b(?:dbg_trace|dbgTrace|dbgTraceVal|dbgTraceIfShared|dbgSleep|dbgStackTrace)\b")),
-    ("attr_trust_escape", re.compile(r"@\[[^\]]*\b(?:export|init|builtin_init)\b")),
+    ("dbg_ffi_escape", re.compile(r"\b(?:dbg_trace|dbgTrace|dbgTraceVal|dbgTraceValId|dbgTraceIfShared|dbgSleep|dbgStackTrace|panicWithPosWithDecl)\b")),
+    ("panic_unreachable", re.compile(r"\b(?:panic|unreachable)!(?![\w'!?])")),
+    ("attr_trust_escape", re.compile(r"(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:export|init|builtin_init|term_elab|command_elab|tactic|macro|macro_rules)\b")),
     ("initialize_kw", re.compile(r"\b(?:builtin_)?initialize\b")),
     ("partial_kw", re.compile(r"\bpartial\b")),
     ("opaque_kw", re.compile(r"\bopaque\b")),
-    ("export_kw", re.compile(r"\bexport\b")),
     ("run_cmd_meta", re.compile(r"\brun_(?:cmd|meta)\b")),
-    ("hash_meta_cmd", re.compile(r"#(?:guard_msgs|exit|check|synth|eval|reduce|print)\b")),
-    ("meta_macro_elab", re.compile(r"(?m)^\s*(?:macro|elab|syntax|attribute|local\s+instance)\b")),
+    ("hash_meta_cmd", re.compile(r"#(?:guard(?:_msgs)?|exit|check|synth|eval!?|reduce|print)(?![\w'!?])")),
+    ("meta_macro_elab", re.compile(r"(?m)^\s*(?:(?:local|scoped|private|protected)\s+)*(?:macro(?:_rules)?|elab(?:_rules)?|syntax|declare_syntax_cat|notation|prefix|infix[lr]?|postfix|instance)\b")),
     ("tautology_true", re.compile(r":\s*True\s*:=")),
 )
 
@@ -163,10 +168,12 @@ def validate_json_tree_iterative(obj: Any, label: str) -> None:
 def _parse_q_strict(val: Any, label: str) -> Fraction:
     require_ok(type(val) is str, f"{label}: rational string required")
     parts = val.split("/")
+    require_ok(len(parts) <= 2, f"{label}: invalid rational format")
     for part in parts:
         require_ok(len(part) > 0, f"{label}: empty rational component")
         body = part[1:] if part[0] == "-" else part
         require_ok(len(body) > 0, f"{label}: empty rational digits")
+        require_ok(len(body) <= MAX_INT_DIGITS, f"{label}: rational digits exceed {MAX_INT_DIGITS}")
         require_ok(all("0" <= ch <= "9" for ch in body), f"{label}: non-ascii digits")
     num = int(parts[0])
     den = 1 if len(parts) == 1 else int(parts[1])
@@ -348,7 +355,7 @@ def _write_json_atomic_0600(path: Path, obj: dict[str, Any]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# R11 Static & Zero-TOCTOU Live Lean 4.36.0 Verification
+# R12 Static & Env-Scrubbed Zero-TOCTOU Live Lean 4.36.0 Verification
 # ---------------------------------------------------------------------------
 
 def _strip_lean_comments(src: str) -> str:
@@ -459,6 +466,17 @@ def verify_lean_companion(
             "sha256": actual_sha,
         }
 
+    clean_env = {k: os.environ[k] for k in SAFE_LEAN_ENV_KEYS if k in os.environ}
+    v_proc = subprocess.run(
+        [lean_bin, "--version"],
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=False,
+        env=clean_env,
+    )
+    require_ok(v_proc.returncode == 0 and "4.36.0" in v_proc.stdout, "live lean 4.36.0 version mismatch")
+
     probe = (
         src
         + "\n"
@@ -475,6 +493,7 @@ def verify_lean_companion(
         capture_output=True,
         timeout=120,
         check=False,
+        env=clean_env,
     )
     require_ok(proc.returncode == 0, f"live lean --stdin failed (rc={proc.returncode})")
     require_ok(proc.stderr.strip() == "", "live lean --stdin emitted stderr")

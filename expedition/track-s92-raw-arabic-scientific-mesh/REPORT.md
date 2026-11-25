@@ -174,3 +174,22 @@ python3 -I -B test_s92_raw_arabic_mesh_r5.py
 python3 -I -O -B test_s92_raw_arabic_mesh_r5.py
 python3 -I -B -W error test_s92_raw_arabic_mesh_r5.py
 ```
+
+---
+
+## 7. Local Track File Manifest (`10` Files, Frozen R4)
+
+All `7/10` frozen core files (`RawArabicHigherOrderMesh.lean`, `lakefile.toml`, `lean-toolchain`, `s92_raw_arabic_capture.py`, `s92_raw_arabic_anchor.json`, `s92_raw_arabic_mesh_oracle.py`, `s92_raw_arabic_mesh_certificate.json`) are byte-for-byte identical to R3 (`AUDIT-192R3-GLM53`). Both canonical JSON artifacts are single-line compact JSON with no trailing newline (`1` logical line, `wc -l = 0`).
+
+| File | Lines | Bytes | Mode | SHA-256 |
+|---|---:|---:|---|---|
+| `RawArabicHigherOrderMesh.lean` | `304` | `12,215` | `0644` | `07e704dfcc828312190885a1c6aa779670522c6689085c38da3bd7508b800ba9` |
+| `lakefile.toml` | `7` | `187` | `0644` | `f4cccdd80678ecc5aa12fdc85f19ab8eee1f784f49c514c76b6329c7d24fcf40` |
+| `lean-toolchain` | `1` | `25` | `0644` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
+| `s92_raw_arabic_capture.py` | `932` | `39,451` | `0644` | `e6352023c81dc7dd050f46d0a0438716a7c77233d0f8cc378e9c7ebf0d3f1e41` |
+| `s92_raw_arabic_anchor.json` | `1` (`0` LF) | `60,436` | `0600` | `eeffe3c912d8f4037b5e04cfc06abbe6fd9145802ca9009ac0a2ae184621db89` |
+| `s92_raw_arabic_mesh_oracle.py` | `883` | `42,149` | `0644` | `d0b8c3dbe0024d34c3aab70602416fd0d430f940116096f46e9ab2eca0af412c` |
+| `s92_raw_arabic_mesh_certificate.json` | `1` (`0` LF) | `26,339` | `0600` | `294e26e91bfa8cae6c3e48c44a8e9acea37404932eaf4855c05f2e8eaad0738b` |
+| `verify_s92_raw_arabic_mesh.py` | `1,400` | `66,082` | `0644` | `94f91e6ec932ab350ca414d10623770b843165c122eac76636408914b5866621` |
+| `test_s92_raw_arabic_mesh_r5.py` | `1,367` | `89,326` | `0644` | `98155afcb14060592619ac84a93c84014aa22f2a980660717a14935a348ce8b3` |
+| `REPORT.md` | *(this file)* | *(self)* | `0644` | *(SHA-256 recorded externally in freeze manifest)* |

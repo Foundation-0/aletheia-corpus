@@ -110,14 +110,16 @@ HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 _CANON_INT_RE = re.compile(r"\A(?:0|-?[1-9][0-9]*)\Z")
 _CANON_POS_INT_RE = re.compile(r"\A[1-9][0-9]*\Z")
 
-# R11 Strict Static Lean 4 Scanner (Comment-Only Strip + Quote/Guillemet Ban + End-Anchored decide + dbgTrace/warn.sorry)
+# R12 Strict Static Lean 4 Scanner (Comment-Only Strip + Quote/Guillemet Ban + End-Anchored decide + dbgTrace/panic/warn.sorry)
 _LEAN_QUOTE_OR_GUILLEMET_RE = re.compile(r'["\'«»]')
 _LEAN_FORBIDDEN_RE = re.compile(
-    r"\b(?:sorry|admit|axiom|unsafe|native_decide|sorryAx|"
+    r"\b(?:sorry|admit|axiom|unsafe|native_decide|bv_decide|decide_cbv|sorryAx|"
     r"ofReduceBool|ofReduceNat|trustCompiler|mkSorry|"
     r"elab|elab_rules|macro|macro_rules|syntax|declare_syntax_cat|"
     r"notation|prefix|infix|infixl|infixr|postfix|"
-    r"initialize|builtin_initialize|opaque|dbg_trace|dbgTrace|dbgTraceVal|dbgTraceIfShared|dbgSleep|dbgStackTrace|throwError|"
+    r"initialize|builtin_initialize|opaque|"
+    r"dbg_trace|dbg_sleep|dbg_stack_trace|dbgTrace|dbgTraceVal|dbgTraceIfShared|dbgSleep|dbgStackTrace|"
+    r"panic|panicCore|panicWithPosWithDecl|unreachable|throwError|"
     r"run_cmd|run_meta|interpolatedStr)\b"
 )
 _LEAN_PARTIAL_RE = re.compile(r"(?<!\.)\bpartial\s+(?:def|instance|abbrev|theorem)\b")
@@ -134,11 +136,14 @@ _LEAN_SKIP_TC_RE = re.compile(
     r"|\bwarn\s*\.\s*sorry\b"
 )
 _LEAN_EVAL_SPOOF_RE = re.compile(
-    r"#(?:eval!?|reduce|guard_msgs|exit)\b|"
+    r"#(?:eval!?|reduce|guard_msgs|guard|exit)\b|"
     r"#print\s+(?!axioms\s+(?!example\b|def\b|theorem\b|lemma\b)[A-Za-z0-9_.]+\s*(?:\n|\Z))"
 )
 _LEAN_ATTR_ESCAPE_RE = re.compile(
-    r"(?:@\[|\battribute\s*\[)[^\]]*\b(?:extern|implemented_by|export|csimp|init|builtin_init)\b"
+    r"(?:@\[|\battribute\s*\[)[^\]]*\b(?:"
+    r"extern|implemented_by|export|csimp|init|builtin_init|"
+    r"term_elab|command_elab|tactic|macro|macro_rules|"
+    r"builtin_term_elab|builtin_command_elab|builtin_tactic|builtin_macro|builtin_macro_rules)\b"
 )
 _LEAN_IMPORT_RE = re.compile(
     r"(?:^|\n)\s*(?:(?:public|private|meta)\s+)*import\s+([A-Za-z0-9_.]+)"
@@ -160,11 +165,13 @@ def parse_canonical_q(val: Any, code: str) -> Fraction:
     require_ok(type(val) is str, code)
     if "/" not in val:
         require_ok(bool(_CANON_INT_RE.match(val)), code)
+        require_ok(len(val.lstrip("-")) <= MAX_INT_DIGITS, code)
         return Fraction(int(val), 1)
     parts = val.split("/")
     require_ok(len(parts) == 2, code)
     n_s, d_s = parts
     require_ok(bool(_CANON_INT_RE.match(n_s)) and bool(_CANON_POS_INT_RE.match(d_s)), code)
+    require_ok(len(n_s.lstrip("-")) <= MAX_INT_DIGITS and len(d_s) <= MAX_INT_DIGITS, code)
     num, den = int(n_s), int(d_s)
     require_ok(den >= 2 and math.gcd(abs(num), den) == 1, code)
     return Fraction(num, den)
@@ -1033,16 +1040,16 @@ def _audit_pillar_3_semantics(p3: dict[str, Any]) -> None:
     require_ok(_req_int(p3["node_count"], "P3_NC") == 3, "P3_NC")
     nodes = _req_list(p3["nodes"], 3, "P3_NODES")
     exp_nodes = (
-        ("node_rtx3080_linux", Fraction(8, 1), Fraction(1783, 5)),
-        ("node_m1max_macos", Fraction(64, 1), Fraction(400, 1)),
-        ("node_client_omarchy", Fraction(16, 1), Fraction(50, 1)),
+        ("node_rtx3080_linux", "8gib_gpu_sovereign_train_and_verify", Fraction(8, 1), Fraction(1783, 5)),
+        ("node_m1max_macos", "64gib_unified_long_context_and_dual_load", Fraction(64, 1), Fraction(400, 1)),
+        ("node_client_omarchy", "edge_cpu_exyber_nullmodem_kv_peer", Fraction(16, 1), Fraction(50, 1)),
     )
-    for nobj, (nid, mem_q, bw_q) in zip(nodes, exp_nodes):
+    for nobj, (nid, exp_role, mem_q, bw_q) in zip(nodes, exp_nodes):
         nd = _req_exact_dict(nobj, _NODE_KEYS, "P3_NODE_KEYS")
         _check_all(
             [
                 (_req_str(nd["node_id"], "P3_NID") == nid, "P3_NID"),
-                (len(_req_str(nd["role"], "P3_NROLE")) > 0, "P3_NROLE"),
+                (_req_str(nd["role"], "P3_NROLE") == exp_role, "P3_NROLE"),
                 (parse_canonical_q(nd["vram_or_unified_gb_q"], "P3_NMEM") == mem_q, "P3_NMEM"),
                 (parse_canonical_q(nd["bandwidth_gbs_q"], "P3_NBW") == bw_q, "P3_NBW"),
             ]
@@ -1058,7 +1065,7 @@ def _audit_pillar_3_semantics(p3: dict[str, Any]) -> None:
         [
             (_req_str(h1["handoff_id"], "P3_H1_ID") == "M1-H1", "P3_H1_ID"),
             (_req_str(h1["target_node"], "P3_H1_ND") == "node_m1max_macos", "P3_H1_ND"),
-            (len(_req_str(h1["title"], "P3_H1_TI")) > 0, "P3_H1_TI"),
+            (_req_str(h1["title"], "P3_H1_TI") == "Inkling-2-Mini 20GB Beyond-LoRA & weft-loom#46/#47 Windowed Sampling Sweep", "P3_H1_TI"),
             (_req_int(h1["model_hidden_size"], "P3_H1_HD") == 2304, "P3_H1_HD"),
             (_req_int(h1["model_vocab_size"], "P3_H1_VS") == 201024, "P3_H1_VS"),
             (_req_int(h1["model_unpadded_vocab_size"], "P3_H1_UV") == 200058, "P3_H1_UV"),
@@ -1078,7 +1085,7 @@ def _audit_pillar_3_semantics(p3: dict[str, Any]) -> None:
             (parse_canonical_q(h1["pass_gate_min_acc_q"], "P3_H1_ACC") == Fraction(11, 20), "P3_H1_ACC"),
             (_req_int(h1["pass_gate_max_format_breaks"], "P3_H1_FB") == 0, "P3_H1_FB"),
             (_req_int(h1["pass_gate_max_eval_wall_sec"], "P3_H1_WT") == 120, "P3_H1_WT"),
-            (len(_req_str(h1["kill_gate_trigger"], "P3_H1_KG")) > 0, "P3_H1_KG"),
+            (_req_str(h1["kill_gate_trigger"], "P3_H1_KG") == "eval_acc < 11/20 OR format_breaks > 0 OR eval_wall_sec > 120", "P3_H1_KG"),
         ]
     )
 
@@ -1088,7 +1095,7 @@ def _audit_pillar_3_semantics(p3: dict[str, Any]) -> None:
         [
             (_req_str(h2["handoff_id"], "P3_H2_ID") == "M1-H2", "P3_H2_ID"),
             (_req_str(h2["target_node"], "P3_H2_ND") == "node_m1max_macos", "P3_H2_ND"),
-            (len(_req_str(h2["title"], "P3_H2_TI")) > 0, "P3_H2_TI"),
+            (_req_str(h2["title"], "P3_H2_TI") == "siliconcordat/weft E8 Part C Qwen3.5-4B Live Verification & weft-loom E11c DAWE", "P3_H2_TI"),
             (parse_canonical_q(h2["memory_required_gb_q"], "P3_H2_MR") == Fraction(18, 1), "P3_H2_MR"),
             (parse_canonical_q(h2["memory_headroom_gb_q"], "P3_H2_MH") == Fraction(46, 1), "P3_H2_MH"),
             (h2["fits_m1max_64gib"] is True, "P3_H2_FIT"),
@@ -1102,7 +1109,7 @@ def _audit_pillar_3_semantics(p3: dict[str, Any]) -> None:
             (parse_canonical_q(h2["e11c_max_iid_drop_q"], "P3_H2_IDD") == Fraction(1, 10), "P3_H2_IDD"),
             (parse_canonical_q(h2["part_c_min_retention_q"], "P3_H2_RET") == Fraction(9, 10), "P3_H2_RET"),
             (parse_canonical_q(h2["part_c_max_rollback_logprob_diff_q"], "P3_H2_RB") == Fraction(0, 1), "P3_H2_RB"),
-            (len(_req_str(h2["kill_gate_trigger"], "P3_H2_KG")) > 0, "P3_H2_KG"),
+            (_req_str(h2["kill_gate_trigger"], "P3_H2_KG") == "missing_base_gguf_sha256 OR new_task_acc < 4/5 OR iid_drop > 1/10 OR retention < 9/10", "P3_H2_KG"),
         ]
     )
 
@@ -1113,7 +1120,7 @@ def _audit_pillar_3_semantics(p3: dict[str, Any]) -> None:
         [
             (_req_str(h3["handoff_id"], "P3_H3_ID") == "M1-H3", "P3_H3_ID"),
             (_req_str(h3["target_node"], "P3_H3_ND") == "node_m1max_macos", "P3_H3_ND"),
-            (len(_req_str(h3["title"], "P3_H3_TI")) > 0, "P3_H3_TI"),
+            (_req_str(h3["title"], "P3_H3_TI") == "Bonsai 2.5 27B vs FP16 53.8GB Dual-Load Parity & Fixed [H_8,D] siliquant#97 Gemma-3-12B", "P3_H3_TI"),
             (parse_canonical_q(h3["bonsai_size_gb_q"], "P3_H3_BN") == Fraction(593, 100), "P3_H3_BN"),
             (parse_canonical_q(h3["fp16_size_gb_q"], "P3_H3_FP") == Fraction(269, 5), "P3_H3_FP"),
             (parse_canonical_q(h3["dual_load_total_gb_q"], "P3_H3_DT") == Fraction(6273, 100), "P3_H3_DT"),
@@ -1125,7 +1132,7 @@ def _audit_pillar_3_semantics(p3: dict[str, Any]) -> None:
             (_req_int(h3["commutator_h2_d81_frob_sq"], "P3_H3_CF") == 98, "P3_H3_CF"),
             (parse_canonical_q(h3["pass_gate_bonsai_tool_retention_q"], "P3_H3_TR") == Fraction(19, 20), "P3_H3_TR"),
             (parse_canonical_q(h3["pass_gate_fixed_hhbg_max_kl_q"], "P3_H3_MK") == Fraction(7, 200), "P3_H3_MK"),
-            (len(_req_str(h3["kill_gate_trigger"], "P3_H3_KG")) > 0, "P3_H3_KG"),
+            (_req_str(h3["kill_gate_trigger"], "P3_H3_KG") == "dual_load_oom OR fixed_hhbg_kl > 7/200 OR bonsai_tool_retention < 19/20", "P3_H3_KG"),
         ]
     )
     _check_q_dec(h3, "gemma12b_buggy_blowup_q", "gemma12b_buggy_blowup_dec4", exp_blow, 4, "P3_H3_BLOW")
@@ -1137,7 +1144,7 @@ def _audit_pillar_3_semantics(p3: dict[str, Any]) -> None:
         [
             (_req_str(h4["handoff_id"], "P3_H4_ID") == "EDGE-H1", "P3_H4_ID"),
             (_req_str(h4["target_node"], "P3_H4_ND") == "node_client_omarchy", "P3_H4_ND"),
-            (len(_req_str(h4["title"], "P3_H4_TI")) > 0, "P3_H4_TI"),
+            (_req_str(h4["title"], "P3_H4_TI") == "exyber (iroh/BLAKE3) + nullmodem Cross-Host KV-Cache Transfer Benchmark", "P3_H4_TI"),
             (_req_int(h4["kv_bytes_per_tok"], "P3_H4_KV") == 28672, "P3_H4_KV"),
             (_req_int(h4["lan_1gbps_c_wire_ns"], "P3_H4_LAN") == 229376, "P3_H4_LAN"),
             (_req_int(h4["wan_10mbps_c_wire_ns"], "P3_H4_WAN") == 22937600, "P3_H4_WAN"),
@@ -1147,7 +1154,7 @@ def _audit_pillar_3_semantics(p3: dict[str, Any]) -> None:
             (h4["wan_never_beats_prefill"] is True, "P3_H4_WNO"),
             (parse_canonical_q(h4["pass_gate_max_kv_logit_diff_q"], "P3_H4_LD") == Fraction(1, 10000), "P3_H4_LD"),
             (parse_canonical_q(h4["pass_gate_min_speedup_q"], "P3_H4_MS") == Fraction(2, 1), "P3_H4_MS"),
-            (len(_req_str(h4["kill_gate_trigger"], "P3_H4_KG")) > 0, "P3_H4_KG"),
+            (_req_str(h4["kill_gate_trigger"], "P3_H4_KG") == "blake3_mismatch OR unsigned_plaintext_kv OR logit_diff > 1/10000 OR speedup < 2", "P3_H4_KG"),
         ]
     )
     _check_q_dec(h4, "lan_4096tok_speedup_q", "lan_4096tok_speedup_dec4", exp_sp, 4, "P3_H4_SP4K")
@@ -1514,6 +1521,17 @@ def resolve_lean_binary() -> str:
     raise ValueError("LEAN_BINARY_UNAVAILABLE")
 
 
+_LEAN_ENV_ALLOWLIST = ("PATH", "LANG", "LC_ALL", "TMPDIR")
+
+
+def _scrubbed_lean_env() -> dict[str, str]:
+    """Minimal allowlist stripping LEAN_*, ELAN_*, LAKE_*, LD_PRELOAD, LD_LIBRARY_PATH."""
+    clean = {k: os.environ[k] for k in _LEAN_ENV_ALLOWLIST if k in os.environ}
+    if "PATH" not in clean:
+        clean["PATH"] = "/usr/bin:/bin"
+    return clean
+
+
 def verify_lean_proof(path: Path, *, enforce_sha256: bool = True) -> dict[str, Any]:
     require_ok(type(enforce_sha256) is bool, "INVALID_ENFORCE_SHA256_FLAG")
     raw = read_regular_file_bytes(path, max_bytes=MAX_JSON_BYTES)
@@ -1534,6 +1552,7 @@ def verify_lean_proof(path: Path, *, enforce_sha256: bool = True) -> dict[str, A
         input=source,
         capture_output=True,
         text=True,
+        env=_scrubbed_lean_env(),
         timeout=120,
         check=False,
     )

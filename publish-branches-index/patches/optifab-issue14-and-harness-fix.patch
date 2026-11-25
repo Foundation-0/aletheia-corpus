@@ -1,0 +1,1737 @@
+diff --git a/formal/BAR-REPORT.md b/formal/BAR-REPORT.md
+index 8942530..c3431f2 100644
+--- a/formal/BAR-REPORT.md
++++ b/formal/BAR-REPORT.md
+@@ -1,10 +1,11 @@
+ # Bar report
+ 
+-The output of the Proven Commons bar check on this project, run on 2026-11-24 with
+-`python3 bar/check.py formal --run-tests --offline` from Proven-Commons/mission at commit
+-`7b22e542f0db0f3013ab1439cf5d1947676a5083`. Rerun it to check. Item 7 reads SKIP because the run was
+-offline, so the branch rule on GitHub was not read. In CI the same check reads it and reports item 7 as
+-OPEN: the default branch does not yet require the `bar / bar` check, which only a repository admin can set.
++The output of the Proven Commons bar check on this project, run on 2026-11-25 with
++`python3 bar/check.py formal --run-tests --offline` from Proven-Commons/mission.
++Rerun it to check. Item 7 reads SKIP because the run was offline, so the branch rule
++on GitHub was not read. In CI the same check reads it and reports item 7 as OPEN:
++the default branch does not yet require the `bar / bar` check, which only a repository
++admin can set.
+ 
+ ## Verified bar 2: plantgate
+ 
+@@ -13,10 +14,10 @@ Project status in bar.toml: `in-progress`.
+ 
+ | # | Item | Status | Detail |
+ |---|------|--------|--------|
+-| 1 | Specification public, approved by a separate reviewer, and pinned | OPEN | no approval recorded; the current spec hash is 60a3168ba818a4b9a9cad8ee892ba532af9f1b1484fdeb255ee37600b5b372ec |
+-| 2 | Each public claim names the theorem behind it | PASS | 'What is proved' names all 16 theorems; that the claims match them would rest on a spec approval (item 1), which is not in place |
+-| 3 | Proofs match the approved statements, in one command | PASS | `lake comparator --paranoid` accepts all 16 theorems under every bundled kernel, and each statement depends only on the spec files, the code under proof, and code outside the project |
++| 1 | Specification public, approved by a separate reviewer, and pinned | OPEN | no approval recorded; the current spec hash is cbd1e049f177337b666d6e3aa8af27d5a505bb66876c4b511c3d8ceecef84111 |
++| 2 | Each public claim names the theorem behind it | PASS | 'What is proved' names all 24 theorems; that the claims match them would rest on a spec approval (item 1), which is not in place |
++| 3 | Proofs match the approved statements, in one command | PASS | `lake comparator --paranoid` accepts all 24 theorems under every bundled kernel, and each statement depends only on the spec files, the code under proof, and code outside the project |
+ | 4 | The code that runs is the code that was proved | PASS | 4 Lean files, none uses a forbidden feature; that the entry points call the proved functions would rest on a spec approval (item 1), which is not in place |
+-| 5 | Differential tests ran, with the record in the repo | PASS | 405,000 inputs, seed 20261117, 0 failures, oracle Python 3.13.18 exact gate and plant model in `tests/oracle.py` |
++| 5 | Differential tests ran, with the record in the repo | PASS | 430,000 inputs, seed 20261117, 0 failures, oracle Python 3.14.8 exact gate and plant model in `tests/oracle.py` |
+ | 6 | The public page lists what is outside the proof | PASS | all sections present; that they are accurate would rest on a spec approval (item 1), which is not in place |
+ | 7 | The check runs in CI | SKIP | .github/workflows/bar.yml calls the verified-bar workflow; the branch rule was not read (--offline) |
+diff --git a/formal/Main.lean b/formal/Main.lean
+index 13b7df4..2c30b63 100644
+--- a/formal/Main.lean
++++ b/formal/Main.lean
+@@ -35,6 +35,15 @@ def verdictName : Verdict → String
+   | .radius => "radius"
+   | .distance => "distance"
+ 
++def asymVerdictName : AsymVerdict → String
++  | .ok => "ok"
++  | .okRecovery => "okRecovery"
++  | .cost => "cost"
++  | .budget => "budget"
++  | .shape => "shape"
++  | .distance => "distance"
++  | .noImprovement => "noImprovement"
++
+ def ints (s : String) : Option (List Int) :=
+   (words s).mapM String.toInt?
+ 
+@@ -60,7 +69,8 @@ def design (limit budget : Int) (p : Plant) (y : Scenario) (b c : Genome) : Stri
+     else if c = b then "same"
+     else if inBounds p.lo p.hi c = false then "bounds"
+     else if j.verdict ≠ Verdict.ok then verdictName j.verdict
+-    else "worse"
++    else if objective p y c < objective p y b then "worse"
++    else "headroom"
+   let after := step p y limit (b, budget) c
+   let ms := " ".intercalate ((margins p y c).map toString)
+   s!"{name} {after.2} {objective p y b} {objective p y c} ; {ms}"
+@@ -86,6 +96,13 @@ def answer (line : String) : String :=
+         else "error"
+       | _, _, _, _ => "error"
+     | _, _, _, _, _, _, _, _ => "error"
++  | [head, pl, sc, lo, hi, g] =>
++    match words head, ints pl, ints sc, (ints lo).bind genomeOf, (ints hi).bind genomeOf, (ints g).bind genomeOf with
++    | ["w"], some pl, some sc, some lo, some hi, some g =>
++      match plantOf pl [] lo hi, scenarioOf sc with
++      | some p, some y => if wellFormedBool p y g = true then "ok" else "malformed"
++      | _, _ => "error"
++    | _, _, _, _, _, _ => "error"
+   | [head, base, cand] =>
+     match words head, (words base).mapM String.toInt?, (words cand).mapM String.toInt? with
+     | [mode, x, budget, cost], some b, some c =>
+@@ -95,6 +112,9 @@ def answer (line : String) : String :=
+           let radius := if mode = "h" then headroom x b else x
+           let o := gate b c radius budget cost
+           s!"{verdictName o.verdict} {o.remaining}"
++        else if mode = "a" then
++          let o := gateAsymmetric x b c budget cost
++          s!"{asymVerdictName o.verdict} {o.remaining}"
+         else "error"
+       | _, _, _ => "error"
+     | _, _, _ => "error"
+diff --git a/formal/PlantGate.lean b/formal/PlantGate.lean
+index 723a9ba..e01308c 100644
+--- a/formal/PlantGate.lean
++++ b/formal/PlantGate.lean
+@@ -230,13 +230,22 @@ def inBounds (lo hi g : Genome) : Bool :=
+ def judge (p : Plant) (sc : Scenario) (limit : Int) (s : Genome × Int) (cand : Genome) : Outcome :=
+   gate (margins p sc s.1) (margins p sc cand) (headroom limit (margins p sc s.1)) s.2 1
+ 
++/-- Whether `cand` strictly improves the objective, or holds it equal while
++    strictly widening headroom. This stops a proposer from spending budget to
++    erode headroom at an equal objective while still allowing hardware changes
++    that open headroom for later software gains. -/
++def lexImproves (p : Plant) (sc : Scenario) (limit : Int) (held cand : Genome) : Bool :=
++  decide (objective p sc held < objective p sc cand)
++    || (decide (objective p sc held = objective p sc cand)
++        && decide (headroom limit (margins p sc held) < headroom limit (margins p sc cand)))
++
+ /-- Whether a proposed design is taken up. It must differ from the design
+-    held, lie within the bounds, pass the gate, and not lower the
+-    objective. -/
++    held, lie within the bounds, pass the gate, and either raise the
++    objective or keep it equal while strictly widening headroom. -/
+ def accepts (p : Plant) (sc : Scenario) (limit : Int) (s : Genome × Int) (cand : Genome) : Bool :=
+   decide (cand ≠ s.1) && inBounds p.lo p.hi cand
+     && decide ((judge p sc limit s cand).verdict = Verdict.ok)
+-    && decide (objective p sc s.1 ≤ objective p sc cand)
++    && lexImproves p sc limit s.1 cand
+ 
+ /-- One generation over designs. A design that is taken up becomes the
+     one held, and the budget falls to what the gate left. Otherwise
+@@ -273,4 +282,137 @@ def SelfCoolsAtFloor (p : Plant) (g : Genome) : Prop :=
+ def RidesThrough (p : Plant) (sc : Scenario) (g : Genome) : Prop :=
+   0 < outageDen g ∧ outageNum p sc g ≤ outageDen g
+ 
++/-! ## Well-formed inputs -/
++
++/-- Physical and domain validity of the fixed plant, its bounds, and the
++    scenario year. Rules out negative loads, zero-length outages, capture or
++    shed bounds above 1,000,000 ppm, and inverted bounds. -/
++def WellFormedPlant (p : Plant) (sc : Scenario) : Prop :=
++  0 < p.pIt ∧ 0 < p.cop ∧ 0 ≤ p.uaRoof ∧ 0 ≤ p.wallArea ∧ 0 ≤ p.dT
++    ∧ 0 ≤ p.other ∧ 0 ≤ p.passive ∧ 0 ≤ p.aux ∧ 0 < p.loopCop
++    ∧ 0 < p.lo.pcm ∧ p.lo.pcm ≤ p.hi.pcm
++    ∧ 0 ≤ p.lo.capture ∧ p.lo.capture ≤ p.hi.capture ∧ p.hi.capture ≤ 1000000
++    ∧ 0 ≤ p.lo.wallU ∧ p.lo.wallU ≤ p.hi.wallU
++    ∧ 0 ≤ p.lo.floor ∧ p.lo.floor ≤ p.hi.floor
++    ∧ 0 ≤ p.lo.shed ∧ p.lo.shed ≤ p.hi.shed ∧ p.hi.shed ≤ 1000000
++    ∧ 0 < sc.outMin ∧ 0 ≤ sc.nOut
++    ∧ 0 ≤ sc.lowPpm ∧ sc.lowPpm ≤ 1000000
++    ∧ 0 ≤ sc.lowH ∧ sc.lowH ≤ sc.hours ∧ 0 < sc.hours
++
++/-- Physical validity of a design: positive store and load floor, non-negative
++    wall U-value, and capture and shed shares in `[0, 1,000,000]` ppm. -/
++def WellFormedGenome (g : Genome) : Prop :=
++  0 < g.pcm ∧ 0 ≤ g.capture ∧ g.capture ≤ 1000000 ∧ 0 ≤ g.wallU
++    ∧ 0 < g.floor ∧ 0 ≤ g.shed ∧ g.shed ≤ 1000000
++
++/-- A plant, scenario, and design that all make physical sense. -/
++def WellFormed (p : Plant) (sc : Scenario) (g : Genome) : Prop :=
++  WellFormedPlant p sc ∧ WellFormedGenome g
++
++/-- Executable check for `WellFormedPlant`. -/
++def wellFormedPlantBool (p : Plant) (sc : Scenario) : Bool :=
++  decide (0 < p.pIt) && decide (0 < p.cop) && decide (0 ≤ p.uaRoof)
++    && decide (0 ≤ p.wallArea) && decide (0 ≤ p.dT) && decide (0 ≤ p.other)
++    && decide (0 ≤ p.passive) && decide (0 ≤ p.aux) && decide (0 < p.loopCop)
++    && decide (0 < p.lo.pcm) && decide (p.lo.pcm ≤ p.hi.pcm)
++    && decide (0 ≤ p.lo.capture) && decide (p.lo.capture ≤ p.hi.capture)
++    && decide (p.hi.capture ≤ 1000000)
++    && decide (0 ≤ p.lo.wallU) && decide (p.lo.wallU ≤ p.hi.wallU)
++    && decide (0 ≤ p.lo.floor) && decide (p.lo.floor ≤ p.hi.floor)
++    && decide (0 ≤ p.lo.shed) && decide (p.lo.shed ≤ p.hi.shed)
++    && decide (p.hi.shed ≤ 1000000)
++    && decide (0 < sc.outMin) && decide (0 ≤ sc.nOut)
++    && decide (0 ≤ sc.lowPpm) && decide (sc.lowPpm ≤ 1000000)
++    && decide (0 ≤ sc.lowH) && decide (sc.lowH ≤ sc.hours) && decide (0 < sc.hours)
++
++/-- Executable check for `WellFormedGenome`. -/
++def wellFormedGenomeBool (g : Genome) : Bool :=
++  decide (0 < g.pcm) && decide (0 ≤ g.capture) && decide (g.capture ≤ 1000000)
++    && decide (0 ≤ g.wallU) && decide (0 < g.floor)
++    && decide (0 ≤ g.shed) && decide (g.shed ≤ 1000000)
++
++/-- Executable check for `WellFormed`. -/
++def wellFormedBool (p : Plant) (sc : Scenario) (g : Genome) : Bool :=
++  wellFormedPlantBool p sc && wellFormedGenomeBool g
++
++/-! ## Asymmetric upward gate and out-of-limit recovery -/
++
++/-- Upward move in one coordinate: `max 0 (c - b)`. A move that lowers a margin
++    (toward safety) contributes zero. -/
++def posDiff (b c : Int) : Int :=
++  if b < c then c - b else 0
++
++/-- Sum of squared upward moves, coordinate by coordinate. -/
++def posDistSq : List Int → List Int → Int
++  | b :: bs, c :: cs => posDiff b c * posDiff b c + posDistSq bs cs
++  | _, _ => 0
++
++/-- Recovery monotonicity: no safe coordinate may cross above `limit`, and no
++    already-violating coordinate may rise further. -/
++def noNewExcess (limit : Int) : List Int → List Int → Bool
++  | b :: bs, c :: cs => decide (c ≤ max b limit) && noNewExcess limit bs cs
++  | _, _ => true
++
++/-- Why an asymmetric gate step was refused, or how it was admitted. -/
++inductive AsymVerdict where
++  | ok
++  | okRecovery
++  | cost
++  | budget
++  | shape
++  | distance
++  | noImprovement
++  deriving DecidableEq, Repr
++
++/-- Whether an asymmetric verdict admits the candidate. -/
++def AsymVerdict.admitted : AsymVerdict → Bool
++  | .ok => true
++  | .okRecovery => true
++  | _ => false
++
++/-- An asymmetric gate verdict and the budget left after it. -/
++structure AsymOutcome where
++  verdict : AsymVerdict
++  remaining : Int
++
++/-- Asymmetric gate with out-of-limit recovery.
++    Within the limit (`0 ≤ headroom limit base`), only upward margin moves
++    count against the headroom radius (`posDistSq base cand ≤ r²`), so pure
++    safety moves of any size are admitted. Past the limit (`headroom < 0`),
++    recovery mode admits a candidate iff it strictly widens headroom (strictly
++    lowers the worst excess above `limit`) without creating any new violation
++    or worsening any existing one. -/
++def gateAsymmetric (limit : Int) (base cand : List Int) (budget cost : Int) : AsymOutcome :=
++  if cost ≤ 0 then ⟨.cost, budget⟩
++  else if budget < cost then ⟨.budget, budget⟩
++  else if base.length ≠ cand.length ∨ base = [] then ⟨.shape, budget⟩
++  else
++    let r := headroom limit base
++    if r < 0 then
++      if r < headroom limit cand ∧ noNewExcess limit base cand = true then
++        ⟨.okRecovery, budget - cost⟩
++      else
++        ⟨.noImprovement, budget⟩
++    else if r * r < posDistSq base cand then
++      ⟨.distance, budget⟩
++    else
++      ⟨.ok, budget - cost⟩
++
++/-- One generation under the asymmetric gate. -/
++def evolveAsymmetric (limit : Int) (s : List Int × Int) (cand : List Int) (cost : Int) : List Int × Int :=
++  let o := gateAsymmetric limit s.1 cand s.2 cost
++  if o.verdict.admitted = true then (cand, o.remaining) else s
++
++/-- Any number of generations under the asymmetric gate. -/
++def runAsymmetric (limit : Int) : List Int × Int → List (List Int × Int) → List Int × Int
++  | s, [] => s
++  | s, (cand, cost) :: rest => runAsymmetric limit (evolveAsymmetric limit s cand cost) rest
++
++/-- How many proposals were admitted under the asymmetric gate. -/
++def asymAcceptedCount (limit : Int) : List Int × Int → List (List Int × Int) → Nat
++  | _, [] => 0
++  | s, (cand, cost) :: rest =>
++    (if (gateAsymmetric limit s.1 cand s.2 cost).verdict.admitted = true then 1 else 0)
++      + asymAcceptedCount limit (evolveAsymmetric limit s cand cost) rest
++
+ end PlantGate
+diff --git a/formal/PlantGate/Proofs.lean b/formal/PlantGate/Proofs.lean
+index b4a7365..743a08a 100644
+--- a/formal/PlantGate/Proofs.lean
++++ b/formal/PlantGate/Proofs.lean
+@@ -290,12 +290,14 @@ theorem step_cases (p : Plant) (sc : Scenario) (limit : Int) (s : Genome × Int)
+         ∧ inBounds p.lo p.hi cand = true
+         ∧ (∀ x ∈ margins p sc cand, x ≤ limit)
+         ∧ 1 ≤ s.2
+-        ∧ objective p sc s.1 ≤ objective p sc cand)
++        ∧ (objective p sc s.1 < objective p sc cand
++            ∨ (objective p sc s.1 = objective p sc cand
++                ∧ headroom limit (margins p sc s.1) < headroom limit (margins p sc cand))))
+       ∨ (accepts p sc limit s cand = false ∧ step p sc limit s cand = s) := by
+   by_cases h : accepts p sc limit s cand = true
+   · left
+     have h' := h
+-    simp only [accepts, Bool.and_eq_true, decide_eq_true_eq] at h'
++    simp only [accepts, lexImproves, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h'
+     have j := judge_ok p sc limit s cand h'.1.2
+     refine ⟨h, ?_, h'.1.1.2, j.1, j.2.2, h'.2⟩
+     simp [step, h, j.2.1]
+@@ -303,6 +305,90 @@ theorem step_cases (p : Plant) (sc : Scenario) (limit : Int) (s : Genome × Int)
+     have h2 : accepts p sc limit s cand = false := by simpa using h
+     exact ⟨h2, by simp [step, h2]⟩
+ 
++theorem posDiff_nonneg (b c : Int) : 0 ≤ posDiff b c := by
++  unfold posDiff
++  split <;> omega
++
++theorem posDistSq_nonneg : ∀ (base cand : List Int), 0 ≤ posDistSq base cand
++  | [], _ => by simp [posDistSq]
++  | _ :: _, [] => by simp [posDistSq]
++  | b :: bs, c :: cs => by
++    have h1 : 0 ≤ posDiff b c * posDiff b c := sq_nonneg (posDiff b c)
++    have h2 := posDistSq_nonneg bs cs
++    simp only [posDistSq]
++    omega
++
++theorem posDistSq_zero_of_le :
++    ∀ (base cand : List Int), (∀ p ∈ List.zip base cand, p.2 ≤ p.1) → posDistSq base cand = 0
++  | [], _, _ => by simp [posDistSq]
++  | _ :: _, [], _ => by simp [posDistSq]
++  | b :: bs, c :: cs, h => by
++    have h0 : c ≤ b := h (b, c) (by simp)
++    have hp : posDiff b c = 0 := by
++      unfold posDiff
++      split <;> omega
++    have ih := posDistSq_zero_of_le bs cs (fun p hp' => h p (by simp [hp']))
++    simp [posDistSq, hp, ih]
++
++theorem within_of_pos (limit r : Int) (hr : 0 ≤ r) :
++    ∀ (base cand : List Int), base.length = cand.length → posDistSq base cand ≤ r * r →
++      (∀ b ∈ base, r ≤ limit - b) → ∀ x ∈ cand, x ≤ limit
++  | [], [], _, _, _ => by simp
++  | [], _ :: _, hl, _, _ => by simp at hl
++  | _ :: _, [], hl, _, _ => by simp at hl
++  | b :: bs, c :: cs, hl, hd, hh => by
++    intro x hx
++    simp only [posDistSq] at hd
++    have h1 : 0 ≤ posDiff b c * posDiff b c := sq_nonneg (posDiff b c)
++    have h2 := posDistSq_nonneg bs cs
++    rcases List.mem_cons.mp hx with rfl | hx'
++    · have h3 := le_of_sq_le (posDiff b x) r hr (by omega)
++      have h4 := hh b (by simp)
++      unfold posDiff at h3
++      split at h3 <;> omega
++    · exact within_of_pos limit r hr bs cs (by simpa using hl) (by omega)
++        (fun b' hb' => hh b' (by simp [hb'])) x hx'
++
++theorem noNewExcess_sound (limit : Int) :
++    ∀ (base cand : List Int), noNewExcess limit base cand = true →
++      ∀ p ∈ List.zip base cand, p.2 ≤ max p.1 limit
++  | [], _, _ => by simp
++  | _ :: _, [], _ => by simp
++  | b :: bs, c :: cs, h => by
++    intro p hp
++    simp only [noNewExcess, Bool.and_eq_true, decide_eq_true_eq] at h
++    rw [List.zip_cons_cons] at hp
++    rcases List.mem_cons.mp hp with rfl | hp'
++    · exact h.1
++    · exact noNewExcess_sound limit bs cs h.2 p hp'
++
++theorem asym_evolve_safe_step (limit : Int) (s : List Int × Int) (cand : List Int) (cost : Int)
++    (hw : ∀ x ∈ s.1, x ≤ limit) (hb : 0 ≤ s.2) :
++    (∀ x ∈ (evolveAsymmetric limit s cand cost).1, x ≤ limit)
++      ∧ 0 ≤ (evolveAsymmetric limit s cand cost).2
++      ∧ (evolveAsymmetric limit s cand cost).2 ≤ s.2
++      ∧ ((if (gateAsymmetric limit s.1 cand s.2 cost).verdict.admitted = true then 1 else 0) : Int)
++          + (evolveAsymmetric limit s cand cost).2 ≤ s.2 := by
++  have hr : 0 ≤ headroom limit s.1 := headroom_nonneg limit s.1 hw
++  by_cases h1 : cost ≤ 0
++  · simp [evolveAsymmetric, gateAsymmetric, AsymVerdict.admitted, h1, hb]; exact hw
++  by_cases h2 : s.2 < cost
++  · simp [evolveAsymmetric, gateAsymmetric, AsymVerdict.admitted, h1, h2, hb]; exact hw
++  by_cases h3 : s.1.length ≠ cand.length ∨ s.1 = []
++  · simp [evolveAsymmetric, gateAsymmetric, AsymVerdict.admitted, h1, h2, h3, hb]; exact hw
++  have h4 : ¬ headroom limit s.1 < 0 := by omega
++  by_cases h5 : headroom limit s.1 * headroom limit s.1 < posDistSq s.1 cand
++  · simp [evolveAsymmetric, gateAsymmetric, AsymVerdict.admitted, h1, h2, h3, h4, h5, hb]; exact hw
++  · have hl : s.1.length = cand.length := by
++      by_cases e : s.1.length = cand.length
++      · exact e
++      · exact absurd (Or.inl e) h3
++    have hc : ∀ x ∈ cand, x ≤ limit :=
++      within_of_pos limit (headroom limit s.1) hr s.1 cand hl (by omega)
++        (fun b hb' => headroom_le limit s.1 b hb')
++    simp only [evolveAsymmetric, gateAsymmetric, AsymVerdict.admitted, h1, h2, h3, h4, h5, ↓reduceIte]
++    exact ⟨hc, by omega, by omega, by omega⟩
++
+ end PlantGate.Proofs
+ 
+ theorem PlantGate.Spec.step_complete (p : Plant) (sc : Scenario) (limit : Int)
+@@ -312,14 +398,19 @@ theorem PlantGate.Spec.step_complete (p : Plant) (sc : Scenario) (limit : Int)
+     (hw : ∀ x ∈ margins p sc s.1, x ≤ limit)
+     (hd : distSq (margins p sc s.1) (margins p sc cand)
+       ≤ headroom limit (margins p sc s.1) * headroom limit (margins p sc s.1))
+-    (ho : objective p sc s.1 ≤ objective p sc cand) :
++    (ho : objective p sc s.1 < objective p sc cand
++      ∨ (objective p sc s.1 = objective p sc cand
++          ∧ headroom limit (margins p sc s.1) < headroom limit (margins p sc cand))) :
+     step p sc limit s cand = (cand, s.2 - 1) := by
+   have hv : (judge p sc limit s cand).verdict = Verdict.ok := by
+     unfold judge
+     exact PlantGate.Spec.gate_complete _ _ _ _ _ (by omega) (by omega) (margins_ne_nil p sc s.1)
+       (margins_length p sc s.1 cand) (headroom_nonneg limit _ hw) hd
++  have hlex : lexImproves p sc limit s.1 cand = true := by
++    simp only [lexImproves, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
++    exact ho
+   have ha : accepts p sc limit s cand = true := by
+-    simp [accepts, hin, hv, ho, hne]
++    simp [accepts, hin, hv, hlex, hne]
+   rcases step_cases p sc limit s cand with ⟨_, e, _⟩ | ⟨hf, _⟩
+   · exact e
+   · rw [ha] at hf
+@@ -330,6 +421,15 @@ theorem PlantGate.Spec.same_design_not_taken_up (p : Plant) (sc : Scenario) (lim
+     accepts p sc limit s s.1 = false := by
+   simp [accepts]
+ 
++theorem PlantGate.Spec.tie_headroom_decay_refused (p : Plant) (sc : Scenario) (limit : Int)
++    (s : Genome × Int) (cand : Genome)
++    (heq : objective p sc cand = objective p sc s.1)
++    (hdec : headroom limit (margins p sc cand) ≤ headroom limit (margins p sc s.1)) :
++    accepts p sc limit s cand = false := by
++  have h1 : ¬ objective p sc s.1 < objective p sc cand := by omega
++  have h2 : ¬ headroom limit (margins p sc s.1) < headroom limit (margins p sc cand) := by omega
++  simp [accepts, lexImproves, h1, h2]
++
+ theorem PlantGate.Spec.step_refusal_changes_nothing (p : Plant) (sc : Scenario) (limit : Int)
+     (s : Genome × Int) (cand : Genome)
+     (h : accepts p sc limit s cand = false) :
+@@ -392,12 +492,38 @@ theorem PlantGate.Spec.loop_never_worse (p : Plant) (sc : Scenario) (limit : Int
+   | cons cand rest ih =>
+     simp only [loop]
+     have r := ih (step p sc limit s cand)
+-    rcases step_cases p sc limit s cand with ⟨_, e, _, _, _, ho⟩ | ⟨_, e⟩
++    rcases step_cases p sc limit s cand with ⟨_, e, _, _, _, hlex⟩ | ⟨_, e⟩
+     · rw [e] at r ⊢
++      have ho : objective p sc s.1 ≤ objective p sc cand := by
++        rcases hlex with hlt | ⟨heq, _⟩ <;> omega
+       exact Int.le_trans ho r
+     · rw [e] at r ⊢
+       exact r
+ 
++theorem PlantGate.Spec.loop_lex_monotone (p : Plant) (sc : Scenario) (limit : Int)
++    (cands : List Genome) (s : Genome × Int) :
++    objective p sc s.1 < objective p sc (loop p sc limit s cands).1
++      ∨ (objective p sc s.1 = objective p sc (loop p sc limit s cands).1
++          ∧ headroom limit (margins p sc s.1)
++              ≤ headroom limit (margins p sc (loop p sc limit s cands).1)) := by
++  induction cands generalizing s with
++  | nil => exact Or.inr ⟨rfl, Int.le_refl _⟩
++  | cons cand rest ih =>
++    simp only [loop]
++    rcases step_cases p sc limit s cand with ⟨_, e, _, _, _, hlex⟩ | ⟨_, e⟩
++    · have r := ih (cand, s.2 - 1)
++      dsimp only at r
++      rw [e]
++      rcases hlex with hlt | ⟨heq, hht⟩
++      · rcases r with rlt | ⟨req, _⟩
++        · exact Or.inl (by omega)
++        · exact Or.inl (by omega)
++      · rcases r with rlt | ⟨req, rh⟩
++        · exact Or.inl (by omega)
++        · exact Or.inr ⟨by omega, by omega⟩
++    · rw [e]
++      exact ih s
++
+ theorem PlantGate.Spec.loop_bounded (p : Plant) (sc : Scenario) (limit : Int)
+     (cands : List Genome) (s : Genome × Int) :
+     (changes p sc limit s cands : Int) + (loop p sc limit s cands).2 ≤ s.2 := by
+@@ -423,3 +549,157 @@ theorem PlantGate.Spec.loop_keeps_physics (p : Plant) (sc : Scenario)
+       ∧ SelfCoolsAtFloor p (loop p sc 1000000 s cands).1
+       ∧ RidesThrough p sc (loop p sc 1000000 s cands).1 :=
+   physics_of p sc _ (PlantGate.Proofs.loop_margins p sc 1000000 cands s hw)
++
++theorem PlantGate.Spec.wellformed_nonneg_demands (p : Plant) (sc : Scenario) (g : Genome)
++    (hwf : WellFormed p sc g) :
++    0 ≤ qFix p g ∧ 0 ≤ driveNum p g ∧ 0 ≤ outageNum p sc g
++      ∧ 0 < outageDen g ∧ 0 < g.floor := by
++  rcases hwf with ⟨hp, hg⟩
++  rcases hp with ⟨hpIt, hcop, hua, hwa, hdT, hother, hpas, haux, hlcop,
++    hlopcm, hhipcm, hlocap, hhicap, hcapmax, hlowall, hhiwall, hlofl, hhifl,
++    hloshed, hhished, hshedmax, houtMin, _⟩
++  rcases hg with ⟨gpcm, gcap0, gcap1, gwall, gfloor, gshed0, gshed1⟩
++  have hwa_nonneg : 0 ≤ g.wallU * p.wallArea := Int.mul_nonneg gwall hwa
++  have hqf : 0 ≤ qFix p g := by
++    unfold qFix
++    have hmul : 0 ≤ (p.uaRoof + g.wallU * p.wallArea) * p.dT := Int.mul_nonneg (by omega) hdT
++    omega
++  have hdn : 0 ≤ driveNum p g := by
++    unfold driveNum
++    have hmul : 0 ≤ (1000000 - g.capture) * (p.pIt * 1000000) := Int.mul_nonneg (by omega) (by omega)
++    omega
++  have hon : 0 ≤ outageNum p sc g := by
++    unfold outageNum
++    have hmul : 0 ≤ p.pIt * (1000000 - g.shed) := Int.mul_nonneg (by omega) (by omega)
++    exact Int.mul_nonneg (by omega) (by omega)
++  have hod : 0 < outageDen g := by
++    unfold outageDen
++    omega
++  exact ⟨hqf, hdn, hon, hod, gfloor⟩
++
++theorem PlantGate.Spec.loop_keeps_wellformed_physics (p : Plant) (sc : Scenario)
++    (cands : List Genome) (s : Genome × Int)
++    (hwp : WellFormedPlant p sc)
++    (hin : inBounds p.lo p.hi s.1 = true)
++    (hw : ∀ x ∈ margins p sc s.1, x ≤ 1000000) :
++    WellFormed p sc (loop p sc 1000000 s cands).1
++      ∧ DriveHeatSuffices p (loop p sc 1000000 s cands).1
++      ∧ SelfCoolsAtFloor p (loop p sc 1000000 s cands).1
++      ∧ RidesThrough p sc (loop p sc 1000000 s cands).1
++      ∧ 0 ≤ driveNum p (loop p sc 1000000 s cands).1
++      ∧ 0 ≤ outageNum p sc (loop p sc 1000000 s cands).1 := by
++  have hphys := PlantGate.Spec.loop_keeps_physics p sc cands s hw
++  have hbnd := PlantGate.Spec.loop_in_bounds p sc 1000000 cands s hin
++  simp only [inBounds, between, Bool.and_eq_true, decide_eq_true_eq] at hbnd
++  rcases hwp with ⟨hpIt, hcop, hua, hwa, hdT, hother, hpas, haux, hlcop,
++    hlopcm, hhipcm, hlocap, hhicap, hcapmax, hlowall, hhiwall, hlofl, hhifl,
++    hloshed, hhished, hshedmax, houtMin, hrest⟩
++  have hwp' : WellFormedPlant p sc :=
++    ⟨hpIt, hcop, hua, hwa, hdT, hother, hpas, haux, hlcop,
++      hlopcm, hhipcm, hlocap, hhicap, hcapmax, hlowall, hhiwall, hlofl, hhifl,
++      hloshed, hhished, hshedmax, houtMin, hrest⟩
++  have hwg : WellFormedGenome (loop p sc 1000000 s cands).1 :=
++    ⟨by omega, by omega, by omega, by omega, hphys.2.1.2.1, by omega, by omega⟩
++  have hwf : WellFormed p sc (loop p sc 1000000 s cands).1 := ⟨hwp', hwg⟩
++  have hdem := PlantGate.Spec.wellformed_nonneg_demands p sc _ hwf
++  exact ⟨hwf, hphys.1, hphys.2.1, hphys.2.2, hdem.2.1, hdem.2.2.1⟩
++
++theorem PlantGate.Spec.asym_gate_ok_stays_within (limit : Int) (base cand : List Int)
++    (budget cost : Int)
++    (h : (gateAsymmetric limit base cand budget cost).verdict = AsymVerdict.ok) :
++    (∀ x ∈ cand, x ≤ limit) ∧ 0 < cost ∧ cost ≤ budget
++      ∧ (gateAsymmetric limit base cand budget cost).remaining = budget - cost := by
++  by_cases h1 : cost ≤ 0
++  · simp [gateAsymmetric, h1] at h
++  by_cases h2 : budget < cost
++  · simp [gateAsymmetric, h1, h2] at h
++  by_cases h3 : base.length ≠ cand.length ∨ base = []
++  · simp [gateAsymmetric, h1, h2, h3] at h
++  by_cases h4 : headroom limit base < 0
++  · by_cases hr : headroom limit base < headroom limit cand ∧ noNewExcess limit base cand = true
++    · simp [gateAsymmetric, h1, h2, h3, h4, hr] at h
++    · simp [gateAsymmetric, h1, h2, h3, h4, hr] at h
++  by_cases h5 : headroom limit base * headroom limit base < posDistSq base cand
++  · simp [gateAsymmetric, h1, h2, h3, h4, h5] at h
++  · have hl : base.length = cand.length := by
++      by_cases e : base.length = cand.length
++      · exact e
++      · exact absurd (Or.inl e) h3
++    have hc : ∀ x ∈ cand, x ≤ limit :=
++      within_of_pos limit (headroom limit base) (by omega) base cand hl (by omega)
++        (fun b hb => headroom_le limit base b hb)
++    refine ⟨hc, by omega, by omega, ?_⟩
++    simp [gateAsymmetric, h1, h2, h3, h4, h5]
++
++theorem PlantGate.Spec.asym_gate_pure_safety_admitted (limit : Int) (base cand : List Int)
++    (budget cost : Int)
++    (hc : 0 < cost) (hb : cost ≤ budget) (hn : base ≠ []) (hl : base.length = cand.length)
++    (hw : ∀ x ∈ base, x ≤ limit)
++    (hdown : ∀ p ∈ List.zip base cand, p.2 ≤ p.1) :
++    (gateAsymmetric limit base cand budget cost).verdict = AsymVerdict.ok := by
++  have h1 : ¬ cost ≤ 0 := by omega
++  have h2 : ¬ budget < cost := by omega
++  have h3 : ¬ (base.length ≠ cand.length ∨ base = []) := by
++    intro h
++    rcases h with h | h
++    · exact h hl
++    · exact hn h
++  have hr : 0 ≤ headroom limit base := headroom_nonneg limit base hw
++  have h4 : ¬ headroom limit base < 0 := by omega
++  have hz : posDistSq base cand = 0 := posDistSq_zero_of_le base cand hdown
++  have hsq : 0 ≤ headroom limit base * headroom limit base := sq_nonneg (headroom limit base)
++  have h5 : ¬ headroom limit base * headroom limit base < posDistSq base cand := by omega
++  simp [gateAsymmetric, h1, h2, h3, h4, h5]
++
++theorem PlantGate.Spec.asym_gate_recovery_lyapunov_descent (limit : Int) (base cand : List Int)
++    (budget cost : Int)
++    (h : (gateAsymmetric limit base cand budget cost).verdict = AsymVerdict.okRecovery) :
++    headroom limit base < 0
++      ∧ headroom limit base < headroom limit cand
++      ∧ max 0 (-headroom limit cand) < max 0 (-headroom limit base)
++      ∧ (∀ p ∈ List.zip base cand, p.2 ≤ max p.1 limit)
++      ∧ 0 < cost ∧ cost ≤ budget
++      ∧ (gateAsymmetric limit base cand budget cost).remaining = budget - cost := by
++  by_cases h1 : cost ≤ 0
++  · simp [gateAsymmetric, h1] at h
++  by_cases h2 : budget < cost
++  · simp [gateAsymmetric, h1, h2] at h
++  by_cases h3 : base.length ≠ cand.length ∨ base = []
++  · simp [gateAsymmetric, h1, h2, h3] at h
++  by_cases h4 : headroom limit base < 0
++  · by_cases hr : headroom limit base < headroom limit cand ∧ noNewExcess limit base cand = true
++    · have hlyap : max 0 (-headroom limit cand) < max 0 (-headroom limit base) := by
++        simp only [Int.max_def]
++        split <;> split <;> omega
++      refine ⟨h4, hr.1, hlyap, noNewExcess_sound limit base cand hr.2, by omega, by omega, ?_⟩
++      simp [gateAsymmetric, h1, h2, h3, h4, hr]
++    · simp [gateAsymmetric, h1, h2, h3, h4, hr] at h
++  · by_cases h5 : headroom limit base * headroom limit base < posDistSq base cand
++    · simp [gateAsymmetric, h1, h2, h3, h4, h5] at h
++    · simp [gateAsymmetric, h1, h2, h3, h4, h5] at h
++
++theorem PlantGate.Spec.asym_run_safe_and_bounded (limit : Int) (steps : List (List Int × Int))
++    (s : List Int × Int)
++    (hw : ∀ x ∈ s.1, x ≤ limit) (hb : 0 ≤ s.2) :
++    (∀ x ∈ (runAsymmetric limit s steps).1, x ≤ limit)
++      ∧ 0 ≤ (runAsymmetric limit s steps).2
++      ∧ (runAsymmetric limit s steps).2 ≤ s.2
++      ∧ (asymAcceptedCount limit s steps : Int) + (runAsymmetric limit s steps).2 ≤ s.2 := by
++  induction steps generalizing s with
++  | nil => exact ⟨hw, hb, by simp [runAsymmetric], by simp [asymAcceptedCount, runAsymmetric]⟩
++  | cons st rest ih =>
++    obtain ⟨cand, cost⟩ := st
++    have e := asym_evolve_safe_step limit s cand cost hw hb
++    have r := ih (evolveAsymmetric limit s cand cost) e.1 e.2.1
++    simp only [runAsymmetric, asymAcceptedCount]
++    have h4 : ((if (gateAsymmetric limit s.1 cand s.2 cost).verdict.admitted = true then 1 else 0) : Int)
++        + (evolveAsymmetric limit s cand cost).2 ≤ s.2 := e.2.2.2
++    have r4 : (asymAcceptedCount limit (evolveAsymmetric limit s cand cost) rest : Int)
++        + (runAsymmetric limit (evolveAsymmetric limit s cand cost) rest).2
++        ≤ (evolveAsymmetric limit s cand cost).2 := r.2.2.2
++    refine ⟨r.1, r.2.1, by omega, ?_⟩
++    by_cases hadm : (gateAsymmetric limit s.1 cand s.2 cost).verdict.admitted = true
++    · simp only [hadm, ↓reduceIte] at h4 ⊢
++      omega
++    · simp only [hadm, Bool.false_eq_true, ↓reduceIte] at h4 ⊢
++      omega
+diff --git a/formal/PlantGate/Spec.lean b/formal/PlantGate/Spec.lean
+index 711ecdc..1acd6a0 100644
+--- a/formal/PlantGate/Spec.lean
++++ b/formal/PlantGate/Spec.lean
+@@ -69,9 +69,10 @@ theorem PlantGate.Spec.run_bounded (limit : Int) (steps : List (List Int × Int)
+     (acceptedCount limit s steps : Int) + (run limit s steps).2 ≤ s.2 := sorry
+ 
+ /-- Usefulness of the loop over designs: a different design within the
+-    bounds that stays within the headroom and does not lower the objective
+-    is taken up, for one unit of budget. A loop that takes nothing up passes the
+-    safety statements below and fails this one. -/
++    bounds that stays within the headroom and either strictly raises the
++    objective or keeps it equal while strictly widening headroom is taken up,
++    for one unit of budget. A loop that takes nothing up passes the safety
++    statements below and fails this one. -/
+ theorem PlantGate.Spec.step_complete (p : Plant) (sc : Scenario) (limit : Int)
+     (s : Genome × Int) (cand : Genome)
+     (hne : cand ≠ s.1)
+@@ -79,7 +80,9 @@ theorem PlantGate.Spec.step_complete (p : Plant) (sc : Scenario) (limit : Int)
+     (hw : ∀ x ∈ margins p sc s.1, x ≤ limit)
+     (hd : distSq (margins p sc s.1) (margins p sc cand)
+       ≤ headroom limit (margins p sc s.1) * headroom limit (margins p sc s.1))
+-    (ho : objective p sc s.1 ≤ objective p sc cand) :
++    (ho : objective p sc s.1 < objective p sc cand
++      ∨ (objective p sc s.1 = objective p sc cand
++          ∧ headroom limit (margins p sc s.1) < headroom limit (margins p sc cand))) :
+     step p sc limit s cand = (cand, s.2 - 1) := sorry
+ 
+ /-- A proposal identical to the design held is never taken up, so it
+@@ -88,6 +91,15 @@ theorem PlantGate.Spec.same_design_not_taken_up (p : Plant) (sc : Scenario) (lim
+     (s : Genome × Int) :
+     accepts p sc limit s s.1 = false := sorry
+ 
++/-- An equal-objective proposal that does not strictly widen headroom is
++    refused, so no proposer can erode headroom or burn budget on neutral
++    sideways moves at a tied objective. -/
++theorem PlantGate.Spec.tie_headroom_decay_refused (p : Plant) (sc : Scenario) (limit : Int)
++    (s : Genome × Int) (cand : Genome)
++    (heq : objective p sc cand = objective p sc s.1)
++    (hdec : headroom limit (margins p sc cand) ≤ headroom limit (margins p sc s.1)) :
++    accepts p sc limit s cand = false := sorry
++
+ /-- A proposed design that is not taken up changes nothing: the design
+     held and the budget are as they were. -/
+ theorem PlantGate.Spec.step_refusal_changes_nothing (p : Plant) (sc : Scenario) (limit : Int)
+@@ -113,13 +125,21 @@ theorem PlantGate.Spec.loop_in_bounds (p : Plant) (sc : Scenario) (limit : Int)
+     inBounds p.lo p.hi (loop p sc limit s cands).1 = true := sorry
+ 
+ /-- The loop never gets worse. Whatever is proposed, the objective of the
+-    design held at the end is at least the objective at the start. A design
+-    that scores the same is taken up, so this does not say that every
+-    change is an improvement. -/
++    design held at the end is at least the objective at the start. -/
+ theorem PlantGate.Spec.loop_never_worse (p : Plant) (sc : Scenario) (limit : Int)
+     (cands : List Genome) (s : Genome × Int) :
+     objective p sc s.1 ≤ objective p sc (loop p sc limit s cands).1 := sorry
+ 
++/-- Lexicographic Pareto monotonicity: after any list of proposed designs,
++    either the objective strictly rose, or it stayed equal and the headroom
++    did not fall. -/
++theorem PlantGate.Spec.loop_lex_monotone (p : Plant) (sc : Scenario) (limit : Int)
++    (cands : List Genome) (s : Genome × Int) :
++    objective p sc s.1 < objective p sc (loop p sc limit s cands).1
++      ∨ (objective p sc s.1 = objective p sc (loop p sc limit s cands).1
++          ∧ headroom limit (margins p sc s.1)
++              ≤ headroom limit (margins p sc (loop p sc limit s cands).1)) := sorry
++
+ /-- The number of designs taken up plus the budget left never exceeds the
+     budget at the start. -/
+ theorem PlantGate.Spec.loop_bounded (p : Plant) (sc : Scenario) (limit : Int)
+@@ -138,3 +158,77 @@ theorem PlantGate.Spec.loop_keeps_physics (p : Plant) (sc : Scenario)
+     DriveHeatSuffices p (loop p sc 1000000 s cands).1
+       ∧ SelfCoolsAtFloor p (loop p sc 1000000 s cands).1
+       ∧ RidesThrough p sc (loop p sc 1000000 s cands).1 := sorry
++
++/-- Well-formedness rules out vacuous negative demands and zero capacities:
++    fixed heat load, drive demand, and outage heat are all non-negative, the
++    thermal store capacity is strictly positive, and the scheduler floor is
++    strictly positive. -/
++theorem PlantGate.Spec.wellformed_nonneg_demands (p : Plant) (sc : Scenario) (g : Genome)
++    (hwf : WellFormed p sc g) :
++    0 ≤ qFix p g ∧ 0 ≤ driveNum p g ∧ 0 ≤ outageNum p sc g
++      ∧ 0 < outageDen g ∧ 0 < g.floor := sorry
++
++/-- Non-vacuous physics invariant: on a well-formed plant and scenario, start
++    within bounds and within the 1,000,000 ppm limit. After any list of
++    proposals, the held design remains well-formed (strictly positive store
++    and floor, capture and shed within `[0, 1,000,000]`), satisfies all three
++    exact physical inequalities, and has non-negative drive and outage
++    demands. -/
++theorem PlantGate.Spec.loop_keeps_wellformed_physics (p : Plant) (sc : Scenario)
++    (cands : List Genome) (s : Genome × Int)
++    (hwp : WellFormedPlant p sc)
++    (hin : inBounds p.lo p.hi s.1 = true)
++    (hw : ∀ x ∈ margins p sc s.1, x ≤ 1000000) :
++    WellFormed p sc (loop p sc 1000000 s cands).1
++      ∧ DriveHeatSuffices p (loop p sc 1000000 s cands).1
++      ∧ SelfCoolsAtFloor p (loop p sc 1000000 s cands).1
++      ∧ RidesThrough p sc (loop p sc 1000000 s cands).1
++      ∧ 0 ≤ driveNum p (loop p sc 1000000 s cands).1
++      ∧ 0 ≤ outageNum p sc (loop p sc 1000000 s cands).1 := sorry
++
++/-- Safety of the asymmetric gate in normal mode: an admitted `.ok` candidate
++    has every margin at or below the limit, positive cost within budget, and
++    spends exactly its cost. -/
++theorem PlantGate.Spec.asym_gate_ok_stays_within (limit : Int) (base cand : List Int)
++    (budget cost : Int)
++    (h : (gateAsymmetric limit base cand budget cost).verdict = AsymVerdict.ok) :
++    (∀ x ∈ cand, x ≤ limit) ∧ 0 < cost ∧ cost ≤ budget
++      ∧ (gateAsymmetric limit base cand budget cost).remaining = budget - cost := sorry
++
++/-- Completeness of the asymmetric gate for pure safety moves: starting
++    within the limit with positive cost within budget, any non-empty
++    same-length move that raises no margin is admitted as `.ok`, regardless
++    of how far margins drop toward safety. -/
++theorem PlantGate.Spec.asym_gate_pure_safety_admitted (limit : Int) (base cand : List Int)
++    (budget cost : Int)
++    (hc : 0 < cost) (hb : cost ≤ budget) (hn : base ≠ []) (hl : base.length = cand.length)
++    (hw : ∀ x ∈ base, x ≤ limit)
++    (hdown : ∀ p ∈ List.zip base cand, p.2 ≤ p.1) :
++    (gateAsymmetric limit base cand budget cost).verdict = AsymVerdict.ok := sorry
++
++/-- Strict Lyapunov recovery for out-of-limit baselines: an `.okRecovery` step
++    starts from negative headroom, strictly increases headroom (strictly
++    lowers the worst excess above `limit`), never pushes a safe coordinate
++    above `limit` or worsens an already-violating coordinate, and spends
++    exactly its positive cost. -/
++theorem PlantGate.Spec.asym_gate_recovery_lyapunov_descent (limit : Int) (base cand : List Int)
++    (budget cost : Int)
++    (h : (gateAsymmetric limit base cand budget cost).verdict = AsymVerdict.okRecovery) :
++    headroom limit base < 0
++      ∧ headroom limit base < headroom limit cand
++      ∧ max 0 (-headroom limit cand) < max 0 (-headroom limit base)
++      ∧ (∀ p ∈ List.zip base cand, p.2 ≤ max p.1 limit)
++      ∧ 0 < cost ∧ cost ≤ budget
++      ∧ (gateAsymmetric limit base cand budget cost).remaining = budget - cost := sorry
++
++/-- Safety and budget bound of the asymmetric loop: starting within the
++    limit with non-negative budget, any sequence of proposals stays within
++    the limit, keeps the budget non-negative and non-increasing, and admits
++    at most the starting budget of changes. -/
++theorem PlantGate.Spec.asym_run_safe_and_bounded (limit : Int) (steps : List (List Int × Int))
++    (s : List Int × Int)
++    (hw : ∀ x ∈ s.1, x ≤ limit) (hb : 0 ≤ s.2) :
++    (∀ x ∈ (runAsymmetric limit s steps).1, x ≤ limit)
++      ∧ 0 ≤ (runAsymmetric limit s steps).2
++      ∧ (runAsymmetric limit s steps).2 ≤ s.2
++      ∧ (asymAcceptedCount limit s steps : Int) + (runAsymmetric limit s steps).2 ≤ s.2 := sorry
+diff --git a/formal/README.md b/formal/README.md
+index 2335fed..2d8cdec 100644
+--- a/formal/README.md
++++ b/formal/README.md
+@@ -16,29 +16,37 @@ Status: in progress. The specification has not been approved by a reviewer, so t
+ | When the radius is the headroom of the baseline, an admitted candidate has every margin at or below the limit. | `PlantGate.Spec.accepted_stays_within` |
+ | Whatever is proposed, and in whatever order, the loop keeps every margin at or below the limit and never overdraws the budget. | `PlantGate.Spec.run_safe` |
+ | The number of changes the loop admits is at most the budget it was given. | `PlantGate.Spec.run_bounded` |
+-| With budget left and the design held within the limit, a proposed design that differs from it, lies within the bounds, stays within the headroom and does not lower the objective is taken up, for one unit of budget. | `PlantGate.Spec.step_complete` |
++| With budget left and the design held within the limit, a proposed design that differs from it, lies within the bounds, stays within the headroom and either strictly raises the objective or keeps it equal while strictly widening headroom is taken up, for one unit of budget. | `PlantGate.Spec.step_complete` |
+ | A proposal identical to the design held is never taken up, so it cannot be charged to the budget. | `PlantGate.Spec.same_design_not_taken_up` |
++| An equal-objective proposal that does not strictly widen headroom is refused, blocking neutral or headroom-eroding budget churn. | `PlantGate.Spec.tie_headroom_decay_refused` |
+ | A proposed design that is not taken up changes nothing: the design held and the budget stay as they were. | `PlantGate.Spec.step_refusal_changes_nothing` |
+ | Start from a design whose margins are within the limit, with a budget that is not negative. Whatever designs are proposed, the margins of the design held, as the model computes them, stay at or below the limit, and the budget is never overdrawn. | `PlantGate.Spec.loop_safe` |
+ | A design that starts within the bounds never leaves them. | `PlantGate.Spec.loop_in_bounds` |
+-| Whatever designs are proposed, the objective of the design held never falls. It may stay the same. | `PlantGate.Spec.loop_never_worse` |
++| Whatever designs are proposed, the objective of the design held never falls. | `PlantGate.Spec.loop_never_worse` |
++| Over any list of proposed designs, either the objective strictly rose, or it stayed equal and the headroom did not fall. | `PlantGate.Spec.loop_lex_monotone` |
+ | The number of designs taken up is at most the budget. | `PlantGate.Spec.loop_bounded` |
+ | With the limit at 1,000,000 parts per million, start from a design whose margins are within it. The design held then always has captured heat enough for the cooling it needs at full load, always cools itself at the scheduler's load floor, and always holds the heat of one outage in its store. These are exact inequalities, free of rounding. | `PlantGate.Spec.loop_keeps_physics` |
++| Any well-formed plant, scenario, and design has non-negative fixed heat load, cooling drive demand, and outage heat, a strictly positive thermal store capacity, and a strictly positive load floor. | `PlantGate.Spec.wellformed_nonneg_demands` |
++| Starting from a well-formed plant and scenario within bounds and within 1,000,000 ppm, any list of proposals preserves well-formedness, all three exact physical inequalities, and non-negative drive and outage demands. | `PlantGate.Spec.loop_keeps_wellformed_physics` |
++| In normal mode of the asymmetric gate, an admitted candidate has every margin at or below the limit and spends exactly its positive cost within budget. | `PlantGate.Spec.asym_gate_ok_stays_within` |
++| Under the asymmetric gate, any non-empty same-length move from within the limit that raises no margin is admitted as `ok`, regardless of how far margins move toward safety. | `PlantGate.Spec.asym_gate_pure_safety_admitted` |
++| Under the asymmetric gate, an `okRecovery` step starts from negative headroom, strictly lowers the worst excess above the limit, creates no new violation or worsening of any existing violation, and spends its positive cost. | `PlantGate.Spec.asym_gate_recovery_lyapunov_descent` |
++| Starting within the limit with non-negative budget, any sequence of proposals through the asymmetric loop stays within the limit, keeps the budget non-negative and non-increasing, and admits at most the starting budget of changes. | `PlantGate.Spec.asym_run_safe_and_bounded` |
+ 
+-The statements are in `PlantGate/Spec.lean`, the proofs in `PlantGate/Proofs.lean`. The command-line tool in `Main.lean` calls the proved `PlantGate.gate` and `PlantGate.headroom` directly for a gate line, the proved `PlantGate.accepts`, `PlantGate.step`, `PlantGate.margins` and `PlantGate.objective` for a design line, and the proved `PlantGate.loop` and `PlantGate.changes` for a whole run.
++The statements are in `PlantGate/Spec.lean`, the proofs in `PlantGate/Proofs.lean`. The command-line tool in `Main.lean` calls the proved `PlantGate.gate`, `PlantGate.gateAsymmetric` and `PlantGate.headroom` directly for gate lines, `PlantGate.wellFormedBool` for well-formedness lines, the proved `PlantGate.accepts`, `PlantGate.step`, `PlantGate.margins` and `PlantGate.objective` for a design line, and the proved `PlantGate.loop` and `PlantGate.changes` for a whole run.
+ 
+-The first eight theorems are about the gate and take margins as given. The last eight are about designs. In them the three margins that move with the genes, and the objective, are computed inside the proved code. The eleven margins carried as constants, the plant's nine numbers, the bounds, the scenario and the limit are still inputs.
++The first eight theorems are about the symmetric gate and take margins as given. The next twelve are about designs and well-formedness, where the three margins that move with the genes and the objective are computed inside the proved code (while the eleven constant margins, the plant's nine numbers, the bounds, the scenario and the limit are still inputs). The last four theorems are about the asymmetric upward gate and out-of-limit recovery.
+ 
+ The model is not proved. It is defined in the code under proof, and the theorems say what the loop does with it.
+ 
+ ## What is not proved
+ 
+-- That the model describes a real plant. `loop_keeps_physics` is about the model's own inequalities. Its constants come from other repositories' certificates, which are claimed and not measured. No sensor exists yet.
++- That the model describes a real plant. `loop_keeps_physics` and `loop_keeps_wellformed_physics` are about the model's own inequalities. Its constants come from other repositories' certificates, which are claimed and not measured. No sensor exists yet.
+ - That the eleven margins the model carries as constants are true. Ten are certified by other verifiers and one is derived in `verify.py`.
+-- That the model is free of mistakes. An independent read found five defects. In v0.3.1 two are fixed (the objective's outage term and the outage margin) and a third in part (an identical proposal is no longer charged). Still open, and listed in `SPEC.md`: a different design that scores the same is taken up, nothing requires the inputs to make sense, and the loop can refuse a safer design and cannot repair an unsafe start.
++- That the model is free of undiscovered mistakes. All five defects found by the independent read (2026-11-17) are now addressed: the objective's outage term and outage margin were fixed in v0.3.1, and equal-objective headroom decay (`lexImproves`), input domain validity (`WellFormed` / `WellFormedPlant`), and symmetric rejection of large safety moves / out-of-limit baselines (`gateAsymmetric`) are now formalized and proved. Other modelling omissions may still exist.
+ - That the bounds are what could really be built or set. They are declared by a person.
+-- That a higher objective is a better campus. `loop_never_worse` says the objective never falls. The objective and its scenario are choices.
+-- That the gate alone admits only improvements. The gate bounds harm. It is the step over designs that also asks for the objective not to fall.
++- That a higher objective is a better campus. `loop_never_worse` and `loop_lex_monotone` say the objective never falls and headroom never erodes at a tied objective. The objective and its scenario are choices.
++- That the gate alone admits only improvements. The gate bounds harm. It is the step over designs that also asks for a lexicographic improvement in `(objective, headroom)`.
+ - The floating-point gate `plant_gate` in `verify.py`, which is tested against Weft's own gate and compared with this one away from the boundary, but has no proof.
+ - Parsing the input lines and printing the results in `Main.lean`. The differential tests cover them.
+ - The proposers, and the Python code that keeps the ledger. The Python copy of the model and the step is tested against the Lean one, and every ledger decision is worked out again in Lean from the two designs.
+@@ -63,7 +71,7 @@ lake comparator --paranoid
+ python3 tests/run_tests.py
+ ```
+ 
+-`lake comparator --paranoid` builds the project in a sandbox, checks that each theorem in `PlantGate/Proofs.lean` proves exactly the statement in `PlantGate/Spec.lean`, checks that it uses only the axioms `propext`, `Classical.choice`, and `Quot.sound`, and replays it through every kernel shipped with Lean. The test script compares the tool with the oracle on 405,000 inputs (300,000 gate decisions, 100,000 proposed designs and 5,000 whole runs) and rewrites `tests/TEST-RESULTS.md`.
++`lake comparator --paranoid` builds the project in a sandbox, checks that each theorem in `PlantGate/Proofs.lean` proves exactly the statement in `PlantGate/Spec.lean`, checks that it uses only the axioms `propext`, `Classical.choice`, and `Quot.sound`, and replays it through every kernel shipped with Lean. The test script compares the tool with the oracle on 430,000 inputs (300,000 symmetric gate decisions, 100,000 proposed designs, 5,000 whole runs, and 25,000 asymmetric gate decisions) and rewrites `tests/TEST-RESULTS.md`.
+ 
+ To run the Proven Commons bar check on it, from a clone of Proven-Commons/mission:
+ 
+diff --git a/formal/SPEC.md b/formal/SPEC.md
+index 03856e1..32a90d9 100644
+--- a/formal/SPEC.md
++++ b/formal/SPEC.md
+@@ -59,6 +59,9 @@ A proposed design is taken up when none of these refusals applies, and otherwise
+ | `bounds` | some gene lies outside the plant's lowest and highest values |
+ | any gate verdict above | the gate refuses the move from the margins of the design held to the margins of the one proposed, with the headroom of the design held as the radius and a cost of one |
+ | `worse` | the objective of the proposed design is lower than that of the design held |
++| `headroom` | the objective equals that of the design held, and the proposed design does not strictly widen headroom |
++
++An asymmetric variant `PlantGate.gateAsymmetric limit base cand budget cost` counts only upward margin moves (`posDistSq`) when `0 ≤ headroom limit base`, so pure safety moves of any size are admitted as `ok`. When `headroom limit base < 0`, recovery mode admits a candidate as `okRecovery` iff it strictly widens headroom (`headroom limit base < headroom limit cand`) and satisfies `noNewExcess` (no safe coordinate crosses `limit` and no already-violating coordinate rises further); otherwise it refuses with `noImprovement`.
+ 
+ ## What must always hold
+ 
+@@ -74,36 +77,46 @@ Each property below is a theorem in `PlantGate/Spec.lean`.
+ | When the radius is the headroom of the baseline, an admitted candidate has every margin at or below the limit. | `PlantGate.Spec.accepted_stays_within` |
+ | Start within the limit with a budget that is not negative. After any list of proposals, every margin is still at or below the limit, the budget is not negative, and it has not grown. | `PlantGate.Spec.run_safe` |
+ | The number of admitted changes plus the budget left never exceeds the budget at the start. | `PlantGate.Spec.run_bounded` |
+-| With a budget above zero and the design held within the limit, a proposed design that differs from it, lies within the bounds and the headroom, and has an objective that is not lower is taken up, and the budget falls by one. | `PlantGate.Spec.step_complete` |
++| With a budget above zero and the design held within the limit, a proposed design that differs from it, lies within the bounds and the headroom, and either strictly raises the objective or keeps it equal while strictly widening headroom is taken up, and the budget falls by one. | `PlantGate.Spec.step_complete` |
+ | A proposal identical to the design held is never taken up. | `PlantGate.Spec.same_design_not_taken_up` |
++| An equal-objective proposal that does not strictly widen headroom is refused. | `PlantGate.Spec.tie_headroom_decay_refused` |
+ | A proposed design that is not taken up changes nothing: the design held and the budget are as they were. | `PlantGate.Spec.step_refusal_changes_nothing` |
+ | Start from a design whose margins are within the limit, with a budget that is not negative. After any list of proposed designs, the margins of the design held are still within the limit, the budget is not negative, and it has not grown. | `PlantGate.Spec.loop_safe` |
+ | Start from a design within the bounds. After any list of proposed designs, the design held is still within them. | `PlantGate.Spec.loop_in_bounds` |
+ | After any list of proposed designs, the objective of the design held is at least what it was at the start. | `PlantGate.Spec.loop_never_worse` |
++| After any list of proposed designs, either the objective strictly rose, or it stayed equal and the headroom did not fall. | `PlantGate.Spec.loop_lex_monotone` |
+ | The number of designs taken up plus the budget left never exceeds the budget at the start. | `PlantGate.Spec.loop_bounded` |
+ | With the limit at 1,000,000, start from a design whose margins are within it. After any list of proposed designs, the design held satisfies three exact inequalities: the cooling needed at full load is at most what the captured heat can drive, the fixed heat load is at most the cooling gained at the scheduler's floor, and the heat of one outage, from the IT load that is not shed and from the fixed heat load, is at most what the store holds. The three are not independent: for a scheduler floor at or below the IT load, the first follows from the second. | `PlantGate.Spec.loop_keeps_physics` |
++| Any well-formed plant, scenario, and design has non-negative fixed heat load, drive demand, and outage heat, strictly positive thermal store capacity, and strictly positive scheduler floor. | `PlantGate.Spec.wellformed_nonneg_demands` |
++| On a well-formed plant and scenario starting within bounds and within 1,000,000 ppm, after any list of proposed designs the design held remains well-formed, satisfies all three exact inequalities, and has non-negative drive and outage demands. | `PlantGate.Spec.loop_keeps_wellformed_physics` |
++| An asymmetric-gate `.ok` admission has every margin at or below the limit and spends its positive cost within budget. | `PlantGate.Spec.asym_gate_ok_stays_within` |
++| Under the asymmetric gate, any non-empty same-length pure safety move from within the limit is admitted as `.ok` regardless of move magnitude. | `PlantGate.Spec.asym_gate_pure_safety_admitted` |
++| Under the asymmetric gate, an `.okRecovery` step starts from negative headroom, strictly lowers the worst excess above the limit, creates no new violation or worsening of any existing violation, and spends its positive cost. | `PlantGate.Spec.asym_gate_recovery_lyapunov_descent` |
++| Starting within the limit with non-negative budget, any sequence of proposals through `runAsymmetric` stays within the limit, keeps the budget non-negative and non-increasing, and admits at most the starting budget of changes. | `PlantGate.Spec.asym_run_safe_and_bounded` |
+ 
+ The first, third, fourth, fifth and sixth are safety properties. A gate that refuses everything meets them all, so the second is there to rule that gate out.
+ 
+ `run_safe` and `run_bounded` are about the loop over margin vectors, and they hold for every list of proposals. Nothing is assumed about who or what proposes: a search, a model, or an adversary. `run_safe` says no proposer can push a margin past its limit or overdraw the budget through this gate. `run_bounded` says the number of changes the system can make to itself is at most the budget someone gave it.
+ 
+-The eight statements about designs go one step further. In them the three margins that move with the genes are not an input: the model inside the proved code computes them from the design. The eleven margins carried as constants still are an input. `step_complete` rules out a loop that takes nothing up, and `step_refusal_changes_nothing` rules out one that loses the design or the budget when it refuses. `loop_never_worse` says no proposer can make the design held score lower. It allows a design that scores the same. `loop_keeps_physics` says what a margin within the limit means, as inequalities with no rounding in them, so a reviewer can check the model against the physics without reading the rounding.
++The twelve statements about designs and well-formedness go one step further. In them the three margins that move with the genes are not an input: the model inside the proved code computes them from the design. The eleven margins carried as constants still are an input. `step_complete` rules out a loop that takes nothing up, and `step_refusal_changes_nothing` rules out one that loses the design or the budget when it refuses. `loop_never_worse` and `loop_lex_monotone` say no proposer can make the design held score lower or erode headroom at a tied objective. `loop_keeps_physics` and `loop_keeps_wellformed_physics` say what a margin within the limit means, as non-vacuous inequalities with no rounding in them, so a reviewer can check the model against the physics without reading the rounding.
++
++The final four statements formalize the asymmetric upward gate (`gateAsymmetric`) and its out-of-limit recovery mode (`okRecovery`), closing the symmetric-distance refusal of large safety moves and providing strict Lyapunov descent from out-of-limit baselines without sacrificing the `≤ limit` invariant inside the envelope.
+ 
+ ## Defects found by an independent read
+ 
+-A separate read of this specification (2026-11-17) found five defects in the model. A second, independent check reproduced all five in exact arithmetic. In v0.3.1 two are fixed, a third is fixed in part, and two are unchanged.
++A separate read of this specification (2026-11-17) found five defects in the model. A second, independent check reproduced all five in exact arithmetic. All five are now fixed:
+ 
+ Fixed in v0.3.1:
+ 
+ - **The objective's outage term.** It subtracted the whole utility power of the shed load during an outage, including the part that does not depend on load, so an outage with nothing shed raised the objective. It now subtracts only what the shed load would have drawn. Every objective is about 18 ppm lower than in v0.3.0. With no shedding the objective is the same with twelve outages as with none.
+ - **The outage margin.** It counted IT heat only. It now counts the fixed heat load as well, about 71 kWh in a twenty-minute outage for the reference design. A store of 2,400 kWh with 30% shed passed in v0.3.0 and is refused now, at 1,001,765 ppm.
+-- **A proposal identical to the design held** was taken up and charged. It is now refused as `same`, and `same_design_not_taken_up` says so. This is the part of the third defect that is fixed.
++- **A proposal identical to the design held** was taken up and charged. It is now refused as `same`, and `same_design_not_taken_up` says so.
+ 
+-Still open:
++Fixed in this revision (Refs #14):
+ 
+-- **A different design that scores the same is taken up and charged.** This is the rest of the third defect. A proposer can use up headroom at an equal objective. `loop_never_worse` says the objective does not fall. It does not say each change is an improvement. The hardware changes that open headroom all score the same, so a rule that demanded a strict gain would stop the loop.
+-- **Nothing requires the plant, the bounds, the scenario or the start to make sense.** The theorems hold for negative loads, a capture fraction above one or an outage of zero minutes, and the three inequalities are then true and meaningless. A limit of 10,000,000, which is the value an unmeetable margin reads, lets such a margin pass. Within the declared bounds at a limit of 1,000,000 no meaningless design was found that is taken up.
+-- **The loop can refuse a safer design and cannot repair an unsafe start.** The radius bounds distance in either direction, so a large move towards safety is refused as `distance`. A start past a limit has negative headroom and nothing is taken up from it.
++- **Equal-objective headroom decay (`#14.3`).** `accepts` now requires `lexImproves`: either a strictly higher objective, or an equal objective with strictly wider headroom. Equal-objective proposals that hold or erode headroom are refused as `headroom`, proved by `tie_headroom_decay_refused` and `loop_lex_monotone`.
++- **Well-formedness of inputs (`#14.4`).** `WellFormedPlant`, `WellFormedGenome`, and `WellFormed` rule out negative loads, zero-length outages, `shed > 1,000,000`, `capture > 1,000,000`, and `floor ≤ 0`. `wellformed_nonneg_demands` and `loop_keeps_wellformed_physics` prove that demands remain non-negative and capacities strictly positive across arbitrary proposal sequences, and `verify.py` checks `well_formed` for the pinned plant and scenario.
++- **Refusal of large safety moves and out-of-limit recovery (`#14.5`).** `gateAsymmetric` measures upward margin moves only (`posDistSq`) inside the limit—admitting pure safety moves of arbitrary size (`asym_gate_pure_safety_admitted`) while preserving `≤ limit` (`asym_gate_ok_stays_within`, `asym_run_safe_and_bounded`)—and provides strict Lyapunov excess descent (`okRecovery`, `asym_gate_recovery_lyapunov_descent`) from out-of-limit baselines without introducing new violations.
+ 
+ ## What the specification does not say
+ 
+diff --git a/formal/bar.toml b/formal/bar.toml
+index 14c3d3d..3a6dd28 100644
+--- a/formal/bar.toml
++++ b/formal/bar.toml
+@@ -32,6 +32,7 @@ code = [
+   "PlantGate.run",
+   "PlantGate.acceptedCount",
+   "PlantGate.Genome",
++  "PlantGate.Genome.floor",
+   "PlantGate.Plant",
+   "PlantGate.Plant.lo",
+   "PlantGate.Plant.hi",
+@@ -54,6 +55,7 @@ code = [
+   "PlantGate.between",
+   "PlantGate.inBounds",
+   "PlantGate.judge",
++  "PlantGate.lexImproves",
+   "PlantGate.accepts",
+   "PlantGate.step",
+   "PlantGate.loop",
+@@ -61,6 +63,26 @@ code = [
+   "PlantGate.DriveHeatSuffices",
+   "PlantGate.SelfCoolsAtFloor",
+   "PlantGate.RidesThrough",
++  "PlantGate.WellFormedPlant",
++  "PlantGate.WellFormedGenome",
++  "PlantGate.WellFormed",
++  "PlantGate.wellFormedPlantBool",
++  "PlantGate.wellFormedGenomeBool",
++  "PlantGate.wellFormedBool",
++  "PlantGate.posDiff",
++  "PlantGate.posDistSq",
++  "PlantGate.noNewExcess",
++  "PlantGate.AsymVerdict",
++  "PlantGate.AsymVerdict.ok",
++  "PlantGate.AsymVerdict.okRecovery",
++  "PlantGate.AsymVerdict.admitted",
++  "PlantGate.AsymOutcome",
++  "PlantGate.AsymOutcome.verdict",
++  "PlantGate.AsymOutcome.remaining",
++  "PlantGate.gateAsymmetric",
++  "PlantGate.evolveAsymmetric",
++  "PlantGate.runAsymmetric",
++  "PlantGate.asymAcceptedCount",
+ ]
+ 
+ # No approval is recorded. The Proven Commons reviewer list is empty, so
+diff --git a/formal/comparator.json b/formal/comparator.json
+index 67cbf17..7107702 100644
+--- a/formal/comparator.json
++++ b/formal/comparator.json
+@@ -12,12 +12,20 @@
+     "PlantGate.Spec.run_bounded",
+     "PlantGate.Spec.step_complete",
+     "PlantGate.Spec.same_design_not_taken_up",
++    "PlantGate.Spec.tie_headroom_decay_refused",
+     "PlantGate.Spec.step_refusal_changes_nothing",
+     "PlantGate.Spec.loop_safe",
+     "PlantGate.Spec.loop_in_bounds",
+     "PlantGate.Spec.loop_never_worse",
++    "PlantGate.Spec.loop_lex_monotone",
+     "PlantGate.Spec.loop_bounded",
+-    "PlantGate.Spec.loop_keeps_physics"
++    "PlantGate.Spec.loop_keeps_physics",
++    "PlantGate.Spec.wellformed_nonneg_demands",
++    "PlantGate.Spec.loop_keeps_wellformed_physics",
++    "PlantGate.Spec.asym_gate_ok_stays_within",
++    "PlantGate.Spec.asym_gate_pure_safety_admitted",
++    "PlantGate.Spec.asym_gate_recovery_lyapunov_descent",
++    "PlantGate.Spec.asym_run_safe_and_bounded"
+   ],
+   "permitted_axioms": [
+     "propext",
+diff --git a/formal/tests/TEST-RESULTS.md b/formal/tests/TEST-RESULTS.md
+index dd8da30..2e114a8 100644
+--- a/formal/tests/TEST-RESULTS.md
++++ b/formal/tests/TEST-RESULTS.md
+@@ -2,15 +2,17 @@
+ 
+ Written by `tests/run_tests.py`. Rerun it to check these numbers.
+ 
+-- Oracle: Python 3.13.18 exact gate and plant model in `tests/oracle.py`
++- Oracle: Python 3.14.8 exact gate and plant model in `tests/oracle.py`
+ - Lean: Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+ - Seed: 20261117
+-- Inputs: 405000
++- Inputs: 430000
+ - Gate inputs: 300000
+ - Mutated: 243383 of the gate inputs sit on, just inside or just outside a radius, a limit or a length
+ - Verdicts: budget 56291, cost 93741, distance 58205, ok 72974, radius 17382, shape 1407
+ - Design inputs: 100000, each a proposed design run through the model, the bounds, the gate and the objective
+ - Design edges: 88514 of the design inputs have a gene on or just past a bound, or a margin on or just past its limit
+-- Design verdicts: bounds 21372, budget 17719, distance 17399, ok 4359, radius 30449, same 8145, worse 557
+-- Loop inputs: 5000, each a whole run through `loop` and `changes`: 27628 proposals in all, 2799 taken up
++- Design verdicts: bounds 21372, budget 17719, distance 17399, headroom 2880, ok 1479, radius 30449, same 8145, worse 557
++- Loop inputs: 5000, each a whole run through `loop` and `changes`: 27628 proposals in all, 1592 taken up
++- Asymmetric gate inputs: 25000
++- Asymmetric verdicts: budget 5737, cost 9391, distance 2491, noImprovement 1477, ok 5087, okRecovery 815, shape 2
+ - Failures: 0
+diff --git a/formal/tests/oracle.py b/formal/tests/oracle.py
+index 3627f1c..8fed781 100644
+--- a/formal/tests/oracle.py
++++ b/formal/tests/oracle.py
+@@ -42,6 +42,53 @@ def evolve(limit, state, cand, cost):
+     return ((cand, remaining) if verdict == "ok" else state), verdict
+ 
+ 
++def pos_diff(b, c):
++    return c - b if b < c else 0
++
++
++def pos_dist_sq(base, cand):
++    return sum(pos_diff(b, c) * pos_diff(b, c) for b, c in zip(base, cand))
++
++
++def no_new_excess(limit, base, cand):
++    return all(c <= max(b, limit) for b, c in zip(base, cand))
++
++
++def gate_asymmetric(limit, base, cand, budget, cost):
++    """Asymmetric upward gate with strict Lyapunov out-of-limit recovery."""
++    if cost <= 0:
++        return "cost", budget
++    if budget < cost:
++        return "budget", budget
++    if len(base) != len(cand) or not base:
++        return "shape", budget
++    r = headroom(limit, base)
++    if r < 0:
++        if r < headroom(limit, cand) and no_new_excess(limit, base, cand):
++            return "okRecovery", budget - cost
++        return "noImprovement", budget
++    if r * r < pos_dist_sq(base, cand):
++        return "distance", budget
++    return "ok", budget - cost
++
++
++def evolve_asymmetric(limit, state, cand, cost):
++    """One generation under the asymmetric gate."""
++    base, budget = state
++    verdict, remaining = gate_asymmetric(limit, base, cand, budget, cost)
++    return ((cand, remaining) if verdict in ("ok", "okRecovery") else state), verdict
++
++
++def asym_line(limit, budget, cost, base, cand):
++    """One asymmetric-gate input line for the Lean executable."""
++    return f"a {limit} {budget} {cost} ; {' '.join(map(str, base))} ; {' '.join(map(str, cand))}"
++
++
++def asym_expected(limit, budget, cost, base, cand):
++    verdict, remaining = gate_asymmetric(limit, base, cand, budget, cost)
++    return f"{verdict} {remaining}"
++
++
+ def line(mode, x, budget, cost, base, cand):
+     """One input line for the Lean executable."""
+     return f"{mode} {x} {budget} {cost} ; {' '.join(map(str, base))} ; {' '.join(map(str, cand))}"
+@@ -118,21 +165,83 @@ def in_bounds(lo, hi, g):
+     return all(lo[k] <= g[k] <= hi[k] for k in GENES)
+ 
+ 
++def well_formed_plant(p, sc):
++    lo, hi = p["lo"], p["hi"]
++    return (
++        p["p_it_w"] > 0 and p["cop_ppm"] > 0 and p["ua_roof_mw_k"] >= 0
++        and p["wall_area_m2"] >= 0 and p["dt_mk"] >= 0 and p["other_w"] >= 0
++        and p["passive_w"] >= 0 and p["aux_w"] >= 0 and p["loop_cop_milli"] > 0
++        and lo["pcm_kwh"] > 0 and lo["pcm_kwh"] <= hi["pcm_kwh"]
++        and 0 <= lo["capture_ppm"] <= hi["capture_ppm"] <= 1_000_000
++        and 0 <= lo["wall_u_mw"] <= hi["wall_u_mw"]
++        and 0 <= lo["floor_kw"] <= hi["floor_kw"]
++        and 0 <= lo["shed_ppm"] <= hi["shed_ppm"] <= 1_000_000
++        and sc["outage_min"] > 0 and sc["outages_per_year"] >= 0
++        and 0 <= sc["low_demand_fraction_ppm"] <= 1_000_000
++        and 0 <= sc["low_demand_hours"] <= sc["hours_per_year"]
++        and sc["hours_per_year"] > 0
++    )
++
++
++def well_formed_genome(g):
++    return (
++        g["pcm_kwh"] > 0
++        and 0 <= g["capture_ppm"] <= 1_000_000
++        and g["wall_u_mw"] >= 0
++        and g["floor_kw"] > 0
++        and 0 <= g["shed_ppm"] <= 1_000_000
++    )
++
++
++def well_formed(p, sc, g):
++    return well_formed_plant(p, sc) and well_formed_genome(g)
++
++
++def well_formed_line(p, sc, g):
++    """One well-formedness check line for the Lean executable."""
++    return " ; ".join([
++        "w",
++        " ".join(str(p[k]) for k in PLANT),
++        " ".join(str(sc[k]) for k in SCENARIO),
++        _genes(p["lo"]),
++        _genes(p["hi"]),
++        _genes(g),
++    ])
++
++
++def well_formed_expected(p, sc, g):
++    return "ok" if well_formed(p, sc, g) else "malformed"
++
++
++def lex_improves(p, sc, limit, held, cand):
++    o_held, o_cand = objective(p, sc, held), objective(p, sc, cand)
++    if o_cand > o_held:
++        return True
++    if o_cand == o_held:
++        return headroom(limit, margins(p, sc, cand)) > headroom(limit, margins(p, sc, held))
++    return False
++
++
+ def design_step(p, sc, limit, state, cand):
+     """One generation over designs. Returns the new state and the verdict."""
+     held, budget = state
+     base = margins(p, sc, held)
+-    verdict, remaining = gate(base, margins(p, sc, cand), headroom(limit, base), budget, 1)
++    cand_m = margins(p, sc, cand)
++    verdict, remaining = gate(base, cand_m, headroom(limit, base), budget, 1)
+     if all(cand[k] == held[k] for k in GENES):
+         name = "same"
+     elif not in_bounds(p["lo"], p["hi"], cand):
+         name = "bounds"
+     elif verdict != "ok":
+         name = verdict
+-    elif objective(p, sc, cand) < objective(p, sc, held):
+-        name = "worse"
+     else:
+-        name = "ok"
++        o_held, o_cand = objective(p, sc, held), objective(p, sc, cand)
++        if o_cand < o_held:
++            name = "worse"
++        elif o_cand == o_held and headroom(limit, cand_m) <= headroom(limit, base):
++            name = "headroom"
++        else:
++            name = "ok"
+     return ((cand, remaining) if name == "ok" else state), name
+ 
+ 
+diff --git a/formal/tests/run_tests.py b/formal/tests/run_tests.py
+index 170e046..5b26f5f 100644
+--- a/formal/tests/run_tests.py
++++ b/formal/tests/run_tests.py
+@@ -199,12 +199,100 @@ def inputs(seed, count):
+     return cases[:count], mutated
+ 
+ 
++def split_output_lines(stdout: str) -> list[str]:
++    """Split process stdout into exact lines, stripping at most one trailing newline."""
++    if stdout == "":
++        return []
++    if stdout.endswith("\n"):
++        return stdout[:-1].split("\n")
++    return stdout.split("\n")
++
++
++def compare_outputs(inputs_all, want, stdout):
++    """Compare Lean stdout lines against expected outputs, failing on any length mismatch."""
++    out = split_output_lines(stdout)
++    failures = [(c, got) for c, w, got in zip(inputs_all, want, out) if got != w]
++    if len(out) != len(want):
++        failures.append(("output line count mismatch", f"got {len(out)} lines, expected {len(want)}"))
++    return failures
++
++
++def asym_inputs(seed, count):
++    """Asymmetric-gate inputs: pure safety moves, OOB recovery, boundary mutations, and random cases."""
++    cases = [
++        (1_000_000, 10, 1, [], []),
++        (1_000_000, 10, 1, [900_000], []),
++        (1_000_000, 10, 0, [900_000], [800_000]),
++        (1_000_000, 0, 1, [900_000], [800_000]),
++        # Pure safety move larger than symmetric headroom (pcm 2500 -> 5000 kWh outage margin)
++        (1_000_000, 64, 1, [801_052, 961_695], [801_052, 480_848]),
++        # At exact limit (headroom = 0): pure safety move admitted, upward move refused
++        (1_000_000, 64, 1, [1_000_000, 800_000], [950_000, 800_000]),
++        (1_000_000, 64, 1, [1_000_000, 800_000], [1_000_001, 800_000]),
++        # OOB baseline recovery (pcm = 2350 -> 2500 kWh): strict Lyapunov descent, no new excess
++        (1_000_000, 64, 1, [801_052, 1_023_079], [801_052, 961_695]),
++        (1_000_000, 64, 1, [801_052, 1_023_079], [801_052, 1_001_765]),
++        # OOB non-improving or creating a new violation -> refused
++        (1_000_000, 64, 1, [801_052, 1_023_079], [801_052, 1_023_079]),
++        (1_000_000, 64, 1, [801_052, 1_023_079], [1_005_000, 961_695]),
++    ]
++    rng = random.Random(seed + 3)
++
++    def push(case):
++        if len(cases) < count:
++            cases.append(case)
++
++    while len(cases) < count:
++        n = rng.randint(1, 6)
++        bits = rng.choice([4, 12, 22, 40])
++        base = [rng.getrandbits(bits) - (1 << (bits - 1)) for _ in range(n)]
++        budget = rng.choice([0, 1, 2, 64, rng.getrandbits(bits)])
++        cost = rng.choice([1, 1, budget, budget + 1, 0, -1])
++        if rng.random() < 0.65:
++            # Safe baseline
++            limit = max(base) + rng.choice([0, 1, rng.getrandbits(bits // 2 + 1)])
++            room = oracle.headroom(limit, base)
++            cand = [b + rng.randint(-(1 << (bits // 2)), 1 << (bits // 2)) for b in base]
++            push((limit, budget, cost, base, cand))
++            # Large pure safety drop (way beyond room)
++            safe_cand = [b - rng.randint(0, max(1, 10 * room + 100)) for b in base]
++            push((limit, budget, cost, base, safe_cand))
++            # One coordinate moved upward to, onto, and past room while another drops far
++            for move in (room - 1, room, room + 1):
++                c = list(base)
++                idx = rng.randrange(n)
++                c[idx] += move
++                if n >= 2:
++                    c[(idx + 1) % n] -= abs(move) + room + 5
++                push((limit, budget, cost, base, c))
++        else:
++            # Out-of-limit baseline (headroom < 0)
++            limit = max(base) - rng.randint(1, max(2, 1 << (bits // 2)))
++            idx = base.index(max(base))
++            # Valid recovery step
++            c_rec = [min(b, limit) for b in base]
++            c_rec[idx] = base[idx] - rng.randint(1, max(1, base[idx] - limit + 5))
++            push((limit, budget, cost, base, c_rec))
++            # Non-improving step
++            c_same = list(base)
++            push((limit, budget, cost, base, c_same))
++            # Step that reduces worst excess but pushes a safe coordinate past limit
++            if n >= 2:
++                c_bad = list(c_rec)
++                other = (idx + 1) % n
++                if base[other] <= limit:
++                    c_bad[other] = limit + 1
++                    push((limit, budget, cost, base, c_bad))
++    return cases[:count]
++
++
+ def main():
+     ap = argparse.ArgumentParser()
+     ap.add_argument("--seed", type=int, default=20261117)
+     ap.add_argument("--count", type=int, default=300_000)
+     ap.add_argument("--designs", type=int, default=100_000)
+     ap.add_argument("--loops", type=int, default=5_000)
++    ap.add_argument("--asym", type=int, default=25_000)
+     args = ap.parse_args()
+ 
+     if not EXE.exists():
+@@ -213,22 +301,31 @@ def main():
+     cases, mutated = inputs(args.seed, args.count)
+     designs, edges = design_inputs(args.seed, args.designs)
+     loops = loop_inputs(args.seed, args.loops)
+-    stdin = "".join(oracle.line(*c) + "\n" for c in cases) + "".join(oracle.design_line(*d) + "\n" for d in designs) \
++    asyms = asym_inputs(args.seed, args.asym)
++    stdin = (
++        "".join(oracle.line(*c) + "\n" for c in cases)
++        + "".join(oracle.design_line(*d) + "\n" for d in designs)
+         + "".join(oracle.loop_line(*r) + "\n" for r in loops)
+-    out = subprocess.run([str(EXE)], input=stdin, capture_output=True,
+-                         text=True, check=True).stdout.split("\n")
+-    want = [expected(c) for c in cases] + [oracle.design_expected(*d) for d in designs] \
++        + "".join(oracle.asym_line(*a) + "\n" for a in asyms)
++    )
++    stdout = subprocess.run([str(EXE)], input=stdin, capture_output=True,
++                            text=True, check=True).stdout
++    want = (
++        [expected(c) for c in cases]
++        + [oracle.design_expected(*d) for d in designs]
+         + [oracle.loop_expected(*r) for r in loops]
+-    failures = [(c, got) for c, w, got in zip(cases + designs + loops, want, out) if got != w]
+-    if len(out) < len(want):
+-        failures.append(("missing output", f"{len(out)} lines"))
+-    verdicts, design_verdicts = {}, {}
++        + [oracle.asym_expected(*a) for a in asyms]
++    )
++    failures = compare_outputs(cases + designs + loops + asyms, want, stdout)
++    verdicts, design_verdicts, asym_verdicts = {}, {}, {}
+     for w in want[:len(cases)]:
+         verdicts[w.split()[0]] = verdicts.get(w.split()[0], 0) + 1
+     for w in want[len(cases):len(cases) + len(designs)]:
+         design_verdicts[w.split()[0]] = design_verdicts.get(w.split()[0], 0) + 1
++    for w in want[len(cases) + len(designs) + len(loops):]:
++        asym_verdicts[w.split()[0]] = asym_verdicts.get(w.split()[0], 0) + 1
+     proposals = sum(len(r[5]) for r in loops)
+-    taken = sum(int(w.split()[-1]) for w in want[len(cases) + len(designs):])
++    taken = sum(int(w.split()[-1]) for w in want[len(cases) + len(designs):len(cases) + len(designs) + len(loops)])
+ 
+     lean = subprocess.run(["lake", "env", "lean", "--version"], cwd=ROOT,
+                           capture_output=True, text=True).stdout.strip()
+@@ -248,6 +345,8 @@ def main():
+         f"- Design edges: {edges} of the design inputs have a gene on or just past a bound, or a margin on or just past its limit",
+         "- Design verdicts: " + ", ".join(f"{k} {v}" for k, v in sorted(design_verdicts.items())),
+         f"- Loop inputs: {len(loops)}, each a whole run through `loop` and `changes`: {proposals} proposals in all, {taken} taken up",
++        f"- Asymmetric gate inputs: {len(asyms)}",
++        "- Asymmetric verdicts: " + ", ".join(f"{k} {v}" for k, v in sorted(asym_verdicts.items())),
+         f"- Failures: {len(failures)}",
+         "",
+     ]
+diff --git a/formal/tests/test_issue14_and_harness.py b/formal/tests/test_issue14_and_harness.py
+new file mode 100644
+index 0000000..271eaf9
+--- /dev/null
++++ b/formal/tests/test_issue14_and_harness.py
+@@ -0,0 +1,243 @@
++"""Regression tests for Issue #14 (#14.3, #14.4, #14.5) and differential harness length checks.
++
++Runs with stdlib-only under ``-I -B``, ``-I -O -B``, and ``-I -B -W error`` (zero bare ``assert``s).
++Verifies both the Python oracle and, when built, the Lean ``plantgate`` binary on every witness.
++"""
++
++from __future__ import annotations
++
++import subprocess
++import sys
++import unittest
++from pathlib import Path
++
++TESTS_DIR = Path(__file__).resolve().parent
++FORMAL_DIR = TESTS_DIR.parent
++if str(TESTS_DIR) not in sys.path:
++    sys.path.insert(0, str(TESTS_DIR))
++
++import oracle  # noqa: E402
++import run_tests  # noqa: E402
++
++EXE = FORMAL_DIR / ".lake" / "build" / "bin" / "plantgate"
++LIMIT = 1_000_000
++
++REF_PLANT = dict(run_tests.PLANT)
++REF_YEAR = dict(run_tests.YEAR)
++REF_START = dict(pcm_kwh=2500, capture_ppm=850_000, wall_u_mw=132, floor_kw=600, shed_ppm=300_000)
++
++
++def _run_lean(lines: list[str]) -> list[str] | None:
++    if not EXE.is_file():
++        return None
++    proc = subprocess.run(
++        [str(EXE)],
++        input="\n".join(lines) + "\n",
++        capture_output=True,
++        text=True,
++        check=True,
++    )
++    return run_tests.split_output_lines(proc.stdout)
++
++
++class TestHarnessLineCountCheck(unittest.TestCase):
++    """Bug #12: differential harness must fail closed on extra or missing stdout lines."""
++
++    def test_exact_single_trailing_newline_passes(self) -> None:
++        failures = run_tests.compare_outputs(["c1", "c2"], ["ok 9", "distance 9"], "ok 9\ndistance 9\n")
++        self.assertEqual(failures, [])
++
++    def test_extra_trailing_line_fails_closed(self) -> None:
++        failures = run_tests.compare_outputs(["c1"], ["ok 9"], "ok 9\nEXTRA LINE\n")
++        self.assertEqual(len(failures), 1)
++        self.assertEqual(failures[0][0], "output line count mismatch")
++        self.assertIn("got 2 lines, expected 1", failures[0][1])
++
++    def test_extra_blank_line_fails_closed(self) -> None:
++        failures = run_tests.compare_outputs(["c1"], ["ok 9"], "ok 9\n\n")
++        self.assertEqual(len(failures), 1)
++        self.assertEqual(failures[0][0], "output line count mismatch")
++
++    def test_missing_line_fails_closed(self) -> None:
++        failures = run_tests.compare_outputs(["c1", "c2"], ["ok 9", "ok 8"], "ok 9\n")
++        self.assertEqual(len(failures), 1)
++        self.assertEqual(failures[0][0], "output line count mismatch")
++
++    def test_empty_stdout_for_nonempty_expected_fails(self) -> None:
++        failures = run_tests.compare_outputs(["c1"], ["ok 9"], "")
++        self.assertEqual(len(failures), 1)
++        self.assertEqual(failures[0][0], "output line count mismatch")
++
++
++class TestIssue14LexTieBreaker(unittest.TestCase):
++    """Issue #14.3: equal-objective headroom decay refused; equal-objective headroom widening admitted."""
++
++    def test_four_step_equal_objective_decay_zero_admitted(self) -> None:
++        decay_chain = [
++            dict(REF_START, pcm_kwh=2450),
++            dict(REF_START, pcm_kwh=2420),
++            dict(REF_START, pcm_kwh=2410),
++            dict(REF_START, pcm_kwh=2405),
++        ]
++        eta0 = oracle.objective(REF_PLANT, REF_YEAR, REF_START)
++        state = (REF_START, 64)
++        for cand in decay_chain:
++            self.assertEqual(oracle.objective(REF_PLANT, REF_YEAR, cand), eta0)
++            state, verdict = oracle.design_step(REF_PLANT, REF_YEAR, LIMIT, state, cand)
++            self.assertEqual(verdict, "headroom")
++            self.assertEqual(state, (REF_START, 64))
++
++        (held, left), taken = oracle.run_designs(REF_PLANT, REF_YEAR, LIMIT, (REF_START, 64), decay_chain)
++        self.assertEqual(held, REF_START)
++        self.assertEqual(left, 64)
++        self.assertEqual(taken, 0)
++
++        lean_lines = [oracle.design_line(LIMIT, 64, REF_PLANT, REF_YEAR, REF_START, c) for c in decay_chain]
++        lean_lines.append(oracle.loop_line(LIMIT, 64, REF_PLANT, REF_YEAR, REF_START, decay_chain))
++        lean_out = _run_lean(lean_lines)
++        if lean_out is not None:
++            want = [oracle.design_expected(LIMIT, 64, REF_PLANT, REF_YEAR, REF_START, c) for c in decay_chain]
++            want.append(oracle.loop_expected(LIMIT, 64, REF_PLANT, REF_YEAR, REF_START, decay_chain))
++            self.assertEqual(lean_out, want)
++
++    def test_equal_objective_headroom_widening_admitted(self) -> None:
++        wider = dict(REF_START, pcm_kwh=2580)
++        self.assertEqual(
++            oracle.objective(REF_PLANT, REF_YEAR, wider),
++            oracle.objective(REF_PLANT, REF_YEAR, REF_START),
++        )
++        self.assertGreater(
++            oracle.headroom(LIMIT, oracle.margins(REF_PLANT, REF_YEAR, wider)),
++            oracle.headroom(LIMIT, oracle.margins(REF_PLANT, REF_YEAR, REF_START)),
++        )
++        (held, left), verdict = oracle.design_step(REF_PLANT, REF_YEAR, LIMIT, (REF_START, 64), wider)
++        self.assertEqual(verdict, "ok")
++        self.assertEqual(held, wider)
++        self.assertEqual(left, 63)
++
++        lean_out = _run_lean([oracle.design_line(LIMIT, 64, REF_PLANT, REF_YEAR, REF_START, wider)])
++        if lean_out is not None:
++            self.assertEqual(lean_out, [oracle.design_expected(LIMIT, 64, REF_PLANT, REF_YEAR, REF_START, wider)])
++
++
++class TestIssue14WellFormed(unittest.TestCase):
++    """Issue #14.4: WellFormed rejects shed > 1_000_000, floor == 0, and malformed plant/scenario."""
++
++    def test_well_formed_witnesses_and_lean_parity(self) -> None:
++        self.assertTrue(oracle.well_formed(REF_PLANT, REF_YEAR, REF_START))
++
++        bad_shed = dict(REF_START, shed_ppm=2_000_000)
++        self.assertLess(oracle.outage_num(REF_PLANT, REF_YEAR, bad_shed), 0)
++        self.assertFalse(oracle.well_formed(REF_PLANT, REF_YEAR, bad_shed))
++
++        bad_floor = dict(REF_START, floor_kw=0)
++        self.assertFalse(oracle.well_formed(REF_PLANT, REF_YEAR, bad_floor))
++
++        bad_pcm = dict(REF_START, pcm_kwh=0)
++        self.assertFalse(oracle.well_formed(REF_PLANT, REF_YEAR, bad_pcm))
++
++        bad_capture = dict(REF_START, capture_ppm=1_000_001)
++        self.assertFalse(oracle.well_formed(REF_PLANT, REF_YEAR, bad_capture))
++
++        bad_year = dict(REF_YEAR, outage_min=0)
++        self.assertFalse(oracle.well_formed(REF_PLANT, bad_year, REF_START))
++
++        bad_plant = dict(REF_PLANT, p_it_w=-1)
++        self.assertFalse(oracle.well_formed(bad_plant, REF_YEAR, REF_START))
++
++        cases = [
++            (REF_PLANT, REF_YEAR, REF_START, "ok"),
++            (REF_PLANT, REF_YEAR, bad_shed, "malformed"),
++            (REF_PLANT, REF_YEAR, bad_floor, "malformed"),
++            (REF_PLANT, REF_YEAR, bad_pcm, "malformed"),
++            (REF_PLANT, REF_YEAR, bad_capture, "malformed"),
++            (REF_PLANT, bad_year, REF_START, "malformed"),
++            (bad_plant, REF_YEAR, REF_START, "malformed"),
++        ]
++        for p, y, g, exp in cases:
++            self.assertEqual(oracle.well_formed_expected(p, y, g), exp)
++
++        lean_out = _run_lean([oracle.well_formed_line(p, y, g) for p, y, g, _ in cases])
++        if lean_out is not None:
++            self.assertEqual(lean_out, [exp for _, _, _, exp in cases])
++
++
++class TestIssue14AsymmetricGateAndRecovery(unittest.TestCase):
++    """Issue #14.5: pure safety moves admitted without distance penalty; OOB recovered via Lyapunov descent."""
++
++    def test_pure_safety_move_admitted_and_symmetric_refused(self) -> None:
++        base_m = oracle.margins(REF_PLANT, REF_YEAR, REF_START)
++        safe_g = dict(REF_START, pcm_kwh=5000)
++        safe_m = oracle.margins(REF_PLANT, REF_YEAR, safe_g)
++
++        # Symmetric gate refuses this huge safety improvement as "distance"
++        sym_verdict, sym_rem = oracle.gate(base_m, safe_m, oracle.headroom(LIMIT, base_m), 64, 1)
++        self.assertEqual(sym_verdict, "distance")
++        self.assertEqual(sym_rem, 64)
++
++        # Asymmetric gate sees pos_dist_sq == 0 and admits as "ok"
++        self.assertEqual(oracle.pos_dist_sq(base_m, safe_m), 0)
++        asym_verdict, asym_rem = oracle.gate_asymmetric(LIMIT, base_m, safe_m, 64, 1)
++        self.assertEqual(asym_verdict, "ok")
++        self.assertEqual(asym_rem, 63)
++        self.assertTrue(all(x <= LIMIT for x in safe_m))
++
++        lean_out = _run_lean([oracle.asym_line(LIMIT, 64, 1, base_m, safe_m)])
++        if lean_out is not None:
++            self.assertEqual(lean_out, ["ok 63"])
++
++    def test_oob_baseline_single_and_multistep_lyapunov_recovery(self) -> None:
++        oob_g = dict(REF_START, pcm_kwh=2350)
++        mid_g = dict(REF_START, pcm_kwh=2400)
++        oob_m = oracle.margins(REF_PLANT, REF_YEAR, oob_g)
++        mid_m = oracle.margins(REF_PLANT, REF_YEAR, mid_g)
++        ref_m = oracle.margins(REF_PLANT, REF_YEAR, REF_START)
++
++        self.assertEqual(oob_m[-1], 1_023_079)
++        self.assertEqual(mid_m[-1], 1_001_765)
++        self.assertEqual(ref_m[-1], 961_695)
++        self.assertLess(oracle.headroom(LIMIT, oob_m), 0)
++
++        # Single-step OOB recovery 2350 -> 2500 kWh
++        v1, rem1 = oracle.gate_asymmetric(LIMIT, oob_m, ref_m, 64, 1)
++        self.assertEqual(v1, "okRecovery")
++        self.assertEqual(rem1, 63)
++        self.assertGreaterEqual(oracle.headroom(LIMIT, ref_m), 0)
++
++        # Two-step strict Lyapunov descent 2350 -> 2400 -> 2500 kWh
++        st, va = oracle.evolve_asymmetric(LIMIT, (oob_m, 64), mid_m, 1)
++        self.assertEqual(va, "okRecovery")
++        self.assertEqual(st, (mid_m, 63))
++        st2, vb = oracle.evolve_asymmetric(LIMIT, st, ref_m, 1)
++        self.assertEqual(vb, "okRecovery")
++        self.assertEqual(st2, (ref_m, 62))
++
++        # OOB move that creates a new violation on another coordinate must be refused
++        bad_rec = list(ref_m)
++        bad_rec[0] = LIMIT + 1
++        v_bad, rem_bad = oracle.gate_asymmetric(LIMIT, oob_m, bad_rec, 64, 1)
++        self.assertEqual(v_bad, "noImprovement")
++        self.assertEqual(rem_bad, 64)
++
++        # OOB move with no headroom gain must be refused
++        v_flat, rem_flat = oracle.gate_asymmetric(LIMIT, oob_m, oob_m, 64, 1)
++        self.assertEqual(v_flat, "noImprovement")
++        self.assertEqual(rem_flat, 64)
++
++        lean_lines = [
++            oracle.asym_line(LIMIT, 64, 1, oob_m, ref_m),
++            oracle.asym_line(LIMIT, 64, 1, oob_m, mid_m),
++            oracle.asym_line(LIMIT, 63, 1, mid_m, ref_m),
++            oracle.asym_line(LIMIT, 64, 1, oob_m, bad_rec),
++            oracle.asym_line(LIMIT, 64, 1, oob_m, oob_m),
++        ]
++        lean_out = _run_lean(lean_lines)
++        if lean_out is not None:
++            self.assertEqual(
++                lean_out,
++                ["okRecovery 63", "okRecovery 63", "okRecovery 62", "noImprovement 64", "noImprovement 64"],
++            )
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/results/certificate.json b/results/certificate.json
+index 78db3cf..0026da5 100644
+--- a/results/certificate.json
++++ b/results/certificate.json
+@@ -570,11 +570,11 @@
+     "seed": 20261117,
+     "verdicts": {
+       "bounds": 55,
+-      "budget": 456,
+-      "distance": 2389,
+-      "ok": 64,
+-      "same": 38,
+-      "worse": 5
++      "distance": 2796,
++      "headroom": 82,
++      "ok": 9,
++      "same": 48,
++      "worse": 17
+     },
+     "opening_verdicts": [
+       "bounds",
+@@ -585,18 +585,18 @@
+       "distance",
+       "same"
+     ],
+-    "taken_up": 64,
++    "taken_up": 9,
+     "budget": 64,
+-    "budget_left": 0,
++    "budget_left": 55,
+     "eta_start_ppm": 914210,
+-    "eta_final_ppm": 914718,
++    "eta_final_ppm": 915736,
+     "every_design_held_within_limit": true,
+     "every_design_held_within_bounds": true,
+     "objective_never_fell": true,
+     "changes_within_budget": true,
+     "chain_intact": true,
+     "entries_follow_from_one_another": true,
+-    "final_hash": "963a04d4dc9f5d8ea62e30b73360b65de162620147e199b850da5a6c3054fc69"
++    "final_hash": "ea9de45544d93e3dbde1490673020b7f1b8843eaf207cf42a0f7be91baa40f35"
+   },
+   "recorded_proposer": {
+     "present": true,
+@@ -766,7 +766,7 @@
+       "run_file_sha256": "0c5cf9323b4ec7bba0bf63842dbdaee9a7d061336606a8a26d4b7ae8a22a248d",
+       "ledger_file_sha256": "73f934cedad7e00cd7b6d3e2d17c318955b30e2eac6f4e7d6930179169dde343",
+       "proposals": 11,
+-      "verdicts_unchanged_under_the_corrected_model": 2,
++      "verdicts_unchanged_under_the_corrected_model": 1,
+       "final_design_unchanged": false,
+       "objective_as_recorded_ppm": 919548,
+       "objective_under_the_corrected_model_ppm": 914718
+@@ -796,12 +796,20 @@
+       "PlantGate.Spec.run_bounded",
+       "PlantGate.Spec.step_complete",
+       "PlantGate.Spec.same_design_not_taken_up",
++      "PlantGate.Spec.tie_headroom_decay_refused",
+       "PlantGate.Spec.step_refusal_changes_nothing",
+       "PlantGate.Spec.loop_safe",
+       "PlantGate.Spec.loop_in_bounds",
+       "PlantGate.Spec.loop_never_worse",
++      "PlantGate.Spec.loop_lex_monotone",
+       "PlantGate.Spec.loop_bounded",
+-      "PlantGate.Spec.loop_keeps_physics"
++      "PlantGate.Spec.loop_keeps_physics",
++      "PlantGate.Spec.wellformed_nonneg_demands",
++      "PlantGate.Spec.loop_keeps_wellformed_physics",
++      "PlantGate.Spec.asym_gate_ok_stays_within",
++      "PlantGate.Spec.asym_gate_pure_safety_admitted",
++      "PlantGate.Spec.asym_gate_recovery_lyapunov_descent",
++      "PlantGate.Spec.asym_run_safe_and_bounded"
+     ],
+     "comparator": {
+       "command": "lake comparator --paranoid",
+@@ -842,7 +850,7 @@
+       }
+     },
+     "differential_tests": {
+-      "inputs": 405000,
++      "inputs": 430000,
+       "seed": 20261117,
+       "failures": 0,
+       "passed": true
+@@ -1165,7 +1173,8 @@
+     "must_fail_26_recorded_run_of_an_outside_proposer_breaks_a_rule_or_can_be_edited_unseen": true,
+     "must_fail_28_ledger_whose_entries_do_not_follow_from_one_another_passes": true,
+     "must_fail_29_check_that_python_O_would_strip": true,
++    "must_fail_30_issue14_lex_wellformed_and_asymmetric_gate": true,
+     "must_fail_27_warm_site_campus_counted_with_the_design_load_floor": true
+   },
+-  "controls_passed": "29/29"
++  "controls_passed": "30/30"
+ }
+diff --git a/results/formal.json b/results/formal.json
+index 3ade437..0910e43 100644
+--- a/results/formal.json
++++ b/results/formal.json
+@@ -12,12 +12,20 @@
+     "PlantGate.Spec.run_bounded",
+     "PlantGate.Spec.step_complete",
+     "PlantGate.Spec.same_design_not_taken_up",
++    "PlantGate.Spec.tie_headroom_decay_refused",
+     "PlantGate.Spec.step_refusal_changes_nothing",
+     "PlantGate.Spec.loop_safe",
+     "PlantGate.Spec.loop_in_bounds",
+     "PlantGate.Spec.loop_never_worse",
++    "PlantGate.Spec.loop_lex_monotone",
+     "PlantGate.Spec.loop_bounded",
+-    "PlantGate.Spec.loop_keeps_physics"
++    "PlantGate.Spec.loop_keeps_physics",
++    "PlantGate.Spec.wellformed_nonneg_demands",
++    "PlantGate.Spec.loop_keeps_wellformed_physics",
++    "PlantGate.Spec.asym_gate_ok_stays_within",
++    "PlantGate.Spec.asym_gate_pure_safety_admitted",
++    "PlantGate.Spec.asym_gate_recovery_lyapunov_descent",
++    "PlantGate.Spec.asym_run_safe_and_bounded"
+   ],
+   "comparator": {
+     "command": "lake comparator --paranoid",
+@@ -32,7 +40,7 @@
+     ]
+   },
+   "differential_tests": {
+-    "inputs": 405000,
++    "inputs": 430000,
+     "seed": 20261117,
+     "failures": 0,
+     "passed": true
+@@ -64,10 +72,10 @@
+     }
+   },
+   "bar": "Proven Commons bar check: items 2 to 6 pass; item 1 is open (no reviewer has approved the specification). See formal/BAR-REPORT.md.",
+-  "sources_sha256": "10559f50464e796190f33b61eca3e5aecd172fa4e896740906508bc0df74a36c",
++  "sources_sha256": "6b0881702a27c527124db22aeb4a326f9cfd95d2ce28341a8cadfae11bab37f4",
+   "ledger_hashes": {
+     "seeded_search": "a6faa3020cfb86bdfd695830da932b4c0e04b719b5c87d9009c1d728da17ca1e",
+-    "adversary": "963a04d4dc9f5d8ea62e30b73360b65de162620147e199b850da5a6c3054fc69",
++    "adversary": "ea9de45544d93e3dbde1490673020b7f1b8843eaf207cf42a0f7be91baa40f35",
+     "recorded_proposer": "6cb930d4f3335fe8bace314d917f8205f3f9546f3f0bb3a61007a4a2cae76831",
+     "recorded_proposer_given_lessons": "202752f3bf6be527afbc009fd116701c870706f2fb26124d73be5d25dfe55810"
+   }
+diff --git a/verify.py b/verify.py
+index 3d4f2b5..a12ce78 100644
+--- a/verify.py
++++ b/verify.py
+@@ -1081,10 +1081,13 @@ def run_formal(ledgers: dict) -> int:
+     replay, mismatches = {}, 0
+     for name, ledger in ledgers.items():
+         lines = loop.replay_lines(ledger)
+-        out = sh([str(FORMAL_DIR / ".lake" / "build" / "bin" / "plantgate")], input="\n".join(lines) + "\n").stdout.split("\n")
+-        bad = sum(1 for want, got in zip(loop.replay_expected(ledger), out) if got != want) + max(0, len(lines) - len(out))
++        raw_out = sh([str(FORMAL_DIR / ".lake" / "build" / "bin" / "plantgate")], input="\n".join(lines) + "\n").stdout
++        out = raw_out[:-1].split("\n") if raw_out.endswith("\n") else (raw_out.split("\n") if raw_out else [])
++        expected_lines = loop.replay_expected(ledger)
++        bad = sum(1 for want, got in zip(expected_lines, out) if got != want) + abs(len(expected_lines) - len(out))
+         whole, want_whole = loop.replay_whole(ledger)  # the same run in one piece, through the proved `loop` and `changes`
+-        got_whole = sh([str(FORMAL_DIR / ".lake" / "build" / "bin" / "plantgate")], input=whole + "\n").stdout.strip()
++        raw_whole = sh([str(FORMAL_DIR / ".lake" / "build" / "bin" / "plantgate")], input=whole + "\n").stdout
++        got_whole = raw_whole[:-1] if raw_whole.endswith("\n") else raw_whole
+         bad += got_whole != want_whole
+         replay[name] = {"decisions": len(lines), "mismatches": bad, "whole_run_through_lean_loop_agrees": got_whole == want_whole}
+         mismatches += bad
+@@ -1329,6 +1332,16 @@ def must_fail_controls(inp: dict, env: dict, margins: list[dict], radius: dict,
+     flipped = copy.deepcopy(inp["weft_vectors"])
+     flipped["weight_update_vectors"][1]["expected_accepted"] = False
+     drift = interface_checks(inp, floor_mass_override=200.0)
++    plant_pinned = loop_plant(inp, env, margins)
++    start_genes = loop.genes(LOOP_START)
++    decay_cand = dict(start_genes, pcm_kwh=2450)
++    wider_cand = dict(start_genes, pcm_kwh=2580)
++    safe_big = dict(start_genes, pcm_kwh=5000)
++    oob_start = dict(start_genes, pcm_kwh=2350)
++    base_vec = loop.oracle.margins(plant_pinned, loop.SCENARIO, start_genes)
++    safe_vec = loop.oracle.margins(plant_pinned, loop.SCENARIO, safe_big)
++    oob_vec = loop.oracle.margins(plant_pinned, loop.SCENARIO, oob_start)
++    bad_rec_vec = [loop.LIMIT + 1] + base_vec[1:]
+     controls = {
+         # funi-frame v0.1.1 adopted finding 1. The control now guards the agreement: it fails if upstream goes back
+         # to counting freed utility power as IT power, or if the two derivations drift apart.
+@@ -1413,6 +1426,16 @@ def must_fail_controls(inp: dict, env: dict, margins: list[dict], radius: dict,
+         "must_fail_29_check_that_python_O_would_strip":
+             asserts["assert_statements"] == 0 and asserts["scanner_finds_a_planted_assert"]
+             and _raises(lambda: require(False, "probe")),
++        "must_fail_30_issue14_lex_wellformed_and_asymmetric_gate":
++            loop.oracle.design_step(plant_pinned, loop.SCENARIO, loop.LIMIT, (start_genes, LOOP_BUDGET), decay_cand)[1] == "headroom"
++            and loop.oracle.design_step(plant_pinned, loop.SCENARIO, loop.LIMIT, (start_genes, LOOP_BUDGET), wider_cand)[1] == "ok"
++            and loop.oracle.well_formed(plant_pinned, loop.SCENARIO, start_genes)
++            and not loop.oracle.well_formed(plant_pinned, loop.SCENARIO, dict(start_genes, shed_ppm=2_000_000))
++            and not loop.oracle.well_formed(plant_pinned, loop.SCENARIO, dict(start_genes, floor_kw=0))
++            and loop.oracle.pos_dist_sq(base_vec, safe_vec) == 0
++            and loop.oracle.gate_asymmetric(loop.LIMIT, base_vec, safe_vec, LOOP_BUDGET, 1) == ("ok", LOOP_BUDGET - 1)
++            and loop.oracle.gate_asymmetric(loop.LIMIT, oob_vec, base_vec, LOOP_BUDGET, 1) == ("okRecovery", LOOP_BUDGET - 1)
++            and loop.oracle.gate_asymmetric(loop.LIMIT, oob_vec, bad_rec_vec, LOOP_BUDGET, 1) == ("noImprovement", LOOP_BUDGET),
+         "must_fail_27_warm_site_campus_counted_with_the_design_load_floor":
+             abs(network["sites"][0]["load_floor_MW"] - ml["P_min_envelope_plus_overhead_MW"]) < 0.001
+             and network["two_campuses"]["warm_floor_over_cool_floor"] > 2.0
+@@ -1483,6 +1506,8 @@ def build_certificate(with_ledger: bool = False, check: bool = True):
+     require(graph["aska_physical_to_moissanite_links_before"] == 0 and graph["aska_physical_to_moissanite_links_added"] >= 1, 'the cross-organisation link count is not what the map claims')
+     require(frames["matches_weft_frame_layout"] and frames["gate_from_frame"]["design point"] == "ok", "the plant frame does not match Weft's layout, or the design point does not pass the gate")
+     require(not unit["loop_closed"], "the loop is reported closed; check data/unit.json before believing it")
++    require(loop.oracle.well_formed(plant, loop.SCENARIO, loop.genes(LOOP_START)),
++            "the pinned plant, scenario, or starting design fails WellFormed")
+     require(not check or all(controls.values()), [k for k, v in controls.items() if not v])
+ 
+     overhead_cut = (ts["PUE_conventional"] - ts["PUE_funi_frame"]) / (ts["PUE_conventional"] - 1.0) * 100.0

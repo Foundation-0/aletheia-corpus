@@ -206,6 +206,34 @@ class TestS96OraclePrimitives(unittest.TestCase):
             )
         self.assertEqual(c_p2.exception.code, "PROJ_DIM_MISMATCH")
 
+        # Per-pass quantization noise & M1-H1 drift obstruction boundaries (all 4 boolean corners!)
+        self.assertEqual(s96.eval_per_pass_quant_noise(Fraction(1, 4), 1), Fraction(1, 1))
+        self.assertEqual(s96.eval_per_pass_quant_noise(Fraction(1, 4), 3), Fraction(21, 16))
+        self.assertEqual(s96.eval_per_pass_quant_noise(Fraction(1, 2), 16), Fraction(65535, 32768))
+        for bad_rho in (Fraction(0), Fraction(-1, 4), 1):
+            with self.assertRaises(s96.S96Error):
+                s96.eval_per_pass_quant_noise(bad_rho, 3)  # type: ignore[arg-type]
+        for bad_np in (0, 17, True):
+            with self.assertRaises(s96.S96Error):
+                s96.eval_per_pass_quant_noise(Fraction(1, 4), bad_np)  # type: ignore[arg-type]
+
+        # All 4 (contracts_init, breaches_cap) corners + exact equality boundaries
+        obs_tt = s96.eval_m1h1_drift_obstruction(Fraction(3, 4), 3, Fraction(2, 1))
+        self.assertEqual(obs_tt["rho_k"], Fraction(27, 64))
+        self.assertEqual(obs_tt["g_k"], Fraction(37, 16))
+        self.assertTrue(obs_tt["contracts_init_but_kills_m1h1"])
+        obs_tf = s96.eval_m1h1_drift_obstruction(Fraction(1, 4), 3, Fraction(2, 1))
+        self.assertFalse(obs_tf["contracts_init_but_kills_m1h1"])
+        obs_tf_eq = s96.eval_m1h1_drift_obstruction(Fraction(3, 4), 3, Fraction(37, 16))
+        self.assertFalse(obs_tf_eq["contracts_init_but_kills_m1h1"])
+        obs_ft = s96.eval_m1h1_drift_obstruction(Fraction(1, 1), 3, Fraction(2, 1))
+        self.assertFalse(obs_ft["contracts_init_but_kills_m1h1"])
+        obs_ff = s96.eval_m1h1_drift_obstruction(Fraction(5, 4), 3, Fraction(10, 1))
+        self.assertFalse(obs_ff["contracts_init_but_kills_m1h1"])
+        for bad_cap in (Fraction(0), Fraction(-1, 2), 2):
+            with self.assertRaises(s96.S96Error):
+                s96.eval_m1h1_drift_obstruction(Fraction(3, 4), 3, bad_cap)  # type: ignore[arg-type]
+
         # Hardware roofline evaluator: all 4 (stream_fits_vram, cold_fits_ram) combinations + exact boundary + nonpos
         r_tt = s96.eval_hardware_roofline(
             model_gb_q=Fraction(8),
@@ -274,7 +302,13 @@ class TestS96OraclePrimitives(unittest.TestCase):
         self.assertEqual(c_nm.exception.code, "NONPOS_MEM")
 
     def test_four_pillars_certificate_values(self) -> None:
+        # Deep-copy isolation check: mutating returned cert must never alias a fresh build_certificate()
         cert = s96.build_certificate()
+        cert_alias = s96.build_certificate()
+        cert_alias["payload"]["pillar1_lora_three_bottlenecks"]["pillar_verified"] = False
+        cert_alias["payload"]["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"]["mtp_target_layer_ids"].append(99)
+        cert_fresh = s96.build_certificate()
+        self.assertTrue(ver.exact_typed_equal(cert, cert_fresh))
         ver.audit_certificate_object(cert)
         self.assertEqual(cert["schema"], s96.CERT_SCHEMA)
         self.assertEqual(cert["track_id"], s96.CERT_TRACK_ID)
@@ -318,6 +352,19 @@ class TestS96OraclePrimitives(unittest.TestCase):
         self.assertEqual(ns["rank2_calibration_projection"]["projected_update_energy_sq_q"], {"num": 11, "den": 1})
         self.assertEqual(ns["law5_full_rank_saturation_control"]["nullspace_dim"], 0)
         self.assertEqual(ns["law5_full_rank_saturation_control"]["projected_update_energy_sq_q"], {"num": 0, "den": 1})
+        hyb = p2["s95_bf16_ulp_diagnosis_and_hybrid_prereg"]
+        self.assertEqual(hyb["bf16_half_ulp_threshold_q"], {"num": 1, "den": 256})
+        self.assertEqual(hyb["bf16_half_ulp_zero_frac_butterfly_q"], {"num": 407, "den": 500})
+        self.assertEqual(hyb["bf16_half_ulp_zero_frac_lora_q"], {"num": 873, "den": 10000})
+        self.assertEqual(hyb["bf16_annihilation_ratio_q"], {"num": 8140, "den": 873})
+        self.assertEqual(hyb["bf16_annihilation_ratio_dec"], "9.3242")
+        self.assertEqual(hyb["butterflyhead_bfly_params"], 14336)
+        self.assertEqual(hyb["butterflyhead_head_params"], 14336)
+        self.assertEqual(hyb["butterflyhead_total_params_per_proj"], 28672)
+        self.assertEqual(hyb["butterflyhead_lr_ratio_q"], {"num": 10, "den": 1})
+        self.assertEqual(hyb["s104_kronecker_rank2_head_params"], 3616)
+        self.assertEqual(hyb["s104_kronecker_compression_ratio_q"], {"num": 448, "den": 113})
+        self.assertTrue(hyb["exact_budget_parity_verified"])
 
         # Pillar 3: Inkling-2-Mini (inkling2_loop) architecture, 3x leverage & hardware roofline
         p3 = p["pillar3_inkling2_loop_and_roofline"]
@@ -339,6 +386,19 @@ class TestS96OraclePrimitives(unittest.TestCase):
         self.assertEqual(amp["effective_layer_leverage_q"], {"num": 3, "den": 1})
         self.assertEqual(amp["s76_3pass_error_bound_q"], {"num": 1, "den": 64})
         self.assertEqual(amp["divergent_3pass_error_q"], {"num": 125, "den": 64})
+        m1h1 = p3["per_pass_quant_noise_and_m1h1_gate"]
+        self.assertEqual(m1h1["s76_g3_quant_amp_q"], {"num": 21, "den": 16})
+        self.assertEqual(m1h1["s76_g3_quant_amp_dec"], "1.3125")
+        self.assertEqual(m1h1["s76_g3_over_rho3_ratio_q"], {"num": 84, "den": 1})
+        self.assertTrue(m1h1["s76_passes_m1h1_drift_gate"])
+        self.assertEqual(m1h1["high_rho_3pass_init_q"], {"num": 27, "den": 64})
+        self.assertEqual(m1h1["high_rho_g3_quant_amp_q"], {"num": 37, "den": 16})
+        self.assertEqual(m1h1["high_rho_g3_quant_amp_dec"], "2.3125")
+        self.assertTrue(m1h1["high_rho_contracts_init_but_kills_m1h1"])
+        self.assertEqual(m1h1["threshold_lo_g3_q"], {"num": 49, "den": 25})
+        self.assertEqual(m1h1["threshold_hi_g3_q"], {"num": 129, "den": 64})
+        self.assertEqual(m1h1["m1h1_max_drift_ratio_delta3_over_delta1_ctrl_q"], {"num": 2, "den": 1})
+        self.assertEqual(m1h1["m1h1_max_rel_l2_drift_delta3_q"], {"num": 1, "den": 20})
         roof = p3["hardware_roofline_comparison"]
         self.assertFalse(roof["rtx3080_8gib"]["full_resident_fits"])
         self.assertEqual(roof["rtx3080_8gib"]["full_resident_overflow_gb_q"], {"num": 12, "den": 1})
@@ -351,7 +411,7 @@ class TestS96OraclePrimitives(unittest.TestCase):
         p4 = p["pillar4_provenance_and_lean4"]
         self.assertEqual(p4["inkling_spec_count"], 2)
         self.assertEqual(p4["upstream_corpus_count"], 10)
-        self.assertEqual(p4["lean4_certificate"]["theorem_count"], 18)
+        self.assertEqual(p4["lean4_certificate"]["theorem_count"], 20)
         self.assertEqual(p4["lean4_certificate"]["sha256"], s96.LEAN_FILE_SHA256)
         self.assertEqual(p4["novelty_honesty_law4"]["novelty_tier"], "N1")
         self.assertEqual(p4["novelty_honesty_law4"]["n2_claims"], 0)
@@ -618,6 +678,20 @@ class TestS96VerifierZoneBAndIO(unittest.TestCase):
         with self.assertRaises(s96.S96Error) as e_ns0:
             ver._audit_nullspace_entry(ns_zero, True)
         self.assertEqual(e_ns0.exception.code, "BAD_NS_INV")
+        # AUDIT-196 F04: negative base_rank with inflated nullspace_dim
+        ns_neg = copy.deepcopy(cert["payload"]["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["rank2_calibration_projection"])
+        ns_neg["base_rank"] = -10
+        ns_neg["nullspace_dim"] = 14
+        with self.assertRaises(s96.S96Error) as e_nsneg:
+            ver._audit_nullspace_entry(ns_neg, False)
+        self.assertEqual(e_nsneg.exception.code, "BAD_NS_INV")
+        ns_over = copy.deepcopy(ns_unit)
+        ns_over["dim"] = 4
+        ns_over["base_rank"] = 5
+        ns_over["nullspace_dim"] = -1
+        with self.assertRaises(s96.S96Error) as e_nsover:
+            ver._audit_nullspace_entry(ns_over, False)
+        self.assertEqual(e_nsover.exception.code, "BAD_NS_INV")
 
         rf_eq = s96.eval_hardware_roofline(
             model_gb_q=Fraction(8),
@@ -625,10 +699,20 @@ class TestS96VerifierZoneBAndIO(unittest.TestCase):
             host_ram_gb_q=Fraction(31),
             shared_gb_q=Fraction(2),
             hot_experts_gb_q=Fraction(4),
-            cold_experts_gb_q=Fraction(10),
+            cold_experts_gb_q=Fraction(4),
             kv_headroom_gb_q=Fraction(2),
         )
         ver._audit_roofline_entry(rf_eq, True)
+        rf_min = s96.eval_hardware_roofline(
+            model_gb_q=Fraction(1),
+            gpu_vram_gb_q=Fraction(1),
+            host_ram_gb_q=Fraction(1),
+            shared_gb_q=Fraction(1, 4),
+            hot_experts_gb_q=Fraction(1, 2),
+            cold_experts_gb_q=Fraction(1, 2),
+            kv_headroom_gb_q=Fraction(1, 4),
+        )
+        ver._audit_roofline_entry(rf_min, True)
         rf_mod0 = copy.deepcopy(rf_eq)
         rf_mod0.update(
             {
@@ -645,136 +729,56 @@ class TestS96VerifierZoneBAndIO(unittest.TestCase):
         with self.assertRaises(s96.S96Error) as e_rv0:
             ver._audit_roofline_entry(rf_vram0, True)
         self.assertEqual(e_rv0.exception.code, "BAD_ROOF_INV")
-        rf_sv = copy.deepcopy(rf_eq)
-        rf_sv["streamed_vram_gb_q"] = {"num": 9, "den": 1}
-        with self.assertRaises(s96.S96Error) as e_sv:
-            ver._audit_roofline_entry(rf_sv, True)
-        self.assertEqual(e_sv.exception.code, "BAD_ROOF_INV")
-        rf_c0 = copy.deepcopy(rf_eq)
-        rf_c0["cold_experts_gb_q"] = {"num": 0, "den": 1}
-        with self.assertRaises(s96.S96Error) as e_c0:
-            ver._audit_roofline_entry(rf_c0, True)
-        self.assertEqual(e_c0.exception.code, "BAD_ROOF_INV")
+        for bad_sv in ({"num": -999, "den": 1}, {"num": 0, "den": 1}, {"num": 9, "den": 1}):
+            rf_sv = copy.deepcopy(rf_eq)
+            rf_sv["streamed_vram_gb_q"] = bad_sv
+            with self.assertRaises(s96.S96Error) as e_sv:
+                ver._audit_roofline_entry(rf_sv, True)
+            self.assertEqual(e_sv.exception.code, "BAD_ROOF_INV")
+        for bad_cold in ({"num": 0, "den": 1}, {"num": 8, "den": 1}, {"num": 1000, "den": 1}):
+            rf_c0 = copy.deepcopy(rf_eq)
+            rf_c0["cold_experts_gb_q"] = bad_cold
+            with self.assertRaises(s96.S96Error) as e_c0:
+                ver._audit_roofline_entry(rf_c0, True)
+            self.assertEqual(e_c0.exception.code, "BAD_ROOF_INV")
 
-        # Unit-boundary valid calls on _audit_pillar1, _audit_pillar2, _audit_pillar3 (kills >0 vs >1 & 1<=np<=16)
-        p1_u = copy.deepcopy(cert["payload"]["pillar1_lora_three_bottlenecks"])
-        p1_u["s78_fig7_unit_conservation"]["learning_kb_q"] = {"num": 1, "den": 1}
-        p1_u["s78_fig7_unit_conservation"]["forgetting_kb_q"] = {"num": 1, "den": 1}
-        ver._audit_pillar1(p1_u)
-        p1_u["s78_fig7_unit_conservation"]["learning_kb_q"] = {"num": 0, "den": 1}
+        # Direct zero-denominator & strict-type boundary probes on _audit_pillar1..3
+        p1_l0 = copy.deepcopy(cert["payload"]["pillar1_lora_three_bottlenecks"])
+        p1_l0["s78_fig7_unit_conservation"]["learning_kb_q"] = {"num": 0, "den": 1}
         with self.assertRaises(s96.S96Error) as e_p1l0:
-            ver._audit_pillar1(p1_u)
+            ver._audit_pillar1(p1_l0)
         self.assertEqual(e_p1l0.exception.code, "BAD_P1_INV")
 
-        p2_u = copy.deepcopy(cert["payload"]["pillar2_beyond_lora_architectures"])
-        p2_u["matched_budget_blockh4_butterfly"].update(
-            {"matched_lora_rank": 1, "standard_lora_rank": 1, "matched_param_budget": 16, "full_rank_advantage_q": {"num": 8, "den": 1}}
-        )
-        p2_u["privsparse_householder_isometry"].update(
-            {"householder_dim": 2, "probe_norm_sq_before_q": {"num": 1, "den": 1}, "probe_norm_sq_after_q": {"num": 1, "den": 1}}
-        )
-        ver._audit_pillar2(p2_u)
-        p2_u["matched_budget_blockh4_butterfly"]["standard_lora_rank"] = 0
-        with self.assertRaises(s96.S96Error) as e_p2r0:
-            ver._audit_pillar2(p2_u)
-        self.assertEqual(e_p2r0.exception.code, "BAD_P2_INV")
+        for p2_patch in (
+            lambda p2: p2["matched_budget_blockh4_butterfly"].__setitem__("matched_lora_rank", 0),
+            lambda p2: p2["matched_budget_blockh4_butterfly"].__setitem__("standard_lora_rank", 0),
+            lambda p2: p2["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("bf16_half_ulp_zero_frac_lora_q", {"num": 0, "den": 1}),
+            lambda p2: p2["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("butterflyhead_head_lr_q", {"num": 0, "den": 1}),
+            lambda p2: p2["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("s104_kronecker_rank2_head_params", 0),
+        ):
+            p2_z = copy.deepcopy(cert["payload"]["pillar2_beyond_lora_architectures"])
+            p2_patch(p2_z)
+            with self.assertRaises(s96.S96Error) as e_p2z:
+                ver._audit_pillar2(p2_z)
+            self.assertEqual(e_p2z.exception.code, "BAD_P2_INV")
 
-        for np_edge in (1, 16):
-            p3_edge = copy.deepcopy(cert["payload"]["pillar3_inkling2_loop_and_roofline"])
-            cfg_e = p3_edge["inkling2_config_exact"]
-            amp_e = p3_edge["loop_core_adapter_amplification"]
-            cfg_e.update(
-                {
-                    "hidden_size": 1,
-                    "sqrt_hidden_size": 1,
-                    "num_hidden_layers": 1,
-                    "vocab_size": 1,
-                    "unpadded_vocab_size": 1,
-                    "num_attention_heads": 1,
-                    "num_key_value_heads": 1,
-                    "head_dim": 1,
-                    "local_layer_count": 0,
-                    "global_layer_count": 1,
-                    "sliding_window_size": 1,
-                    "mlp_gate_softcap": 1,
-                    "mlp_up_softcap": 1,
-                    "route_scale": 1,
-                    "core_start": 0,
-                    "core_end": 1,
-                    "core_layers": 1,
-                    "num_passes": np_edge,
-                    "gate_rank": 1,
-                    "effective_layers": np_edge,
-                    "depth_reuse_ratio_q": {"num": np_edge, "den": 1},
-                    "gate_rank_over_sqrt_hidden_q": {"num": 1, "den": 1},
-                    "n_routed_experts": 1,
-                    "num_experts_per_tok": 1,
-                    "active_expert_frac_q": {"num": 1, "den": 1},
-                    "intermediate_size": 1,
-                    "intermediate_over_hidden_q": {"num": 1, "den": 1},
-                    "mtp_block_size": 1,
-                    "mtp_markov_rank": 1,
-                    "mtp_target_layer_ids": [-2, -1, 0, np_edge],
-                    "readme_total_params_b_q": {"num": 2, "den": 1},
-                    "readme_physical_active_b_q": {"num": 1, "den": 1},
-                    "readme_effective_active_b_q": {"num": 1, "den": 1},
-                    "readme_effective_over_physical_active_q": {"num": 1, "den": 1},
-                }
-            )
-            amp_e.update(
-                {
-                    "gate_adapter_params_per_core_layer": 2,
-                    "core_adapter_total_params": 2,
-                    "nonloop_equivalent_params": 2 * np_edge,
-                    "effective_layer_leverage_q": {"num": np_edge, "den": 1},
-                    "s76_contractive_rho_q": {"num": 1, "den": 2},
-                    "s76_3pass_error_bound_q": {"num": 1, "den": 2**np_edge},
-                    "divergent_3pass_error_q": {"num": 3, "den": 2},
-                }
-            )
-            ver._audit_pillar3(p3_edge)
-        # Consistent np_edge=17 (all algebraic invariants satisfied -> ONLY 1 <= np_ <= 16 rejects!)
-        p3_np17 = copy.deepcopy(p3_edge)
-        p3_np17["inkling2_config_exact"].update(
-            {
-                "num_passes": 17,
-                "effective_layers": 17,
-                "depth_reuse_ratio_q": {"num": 17, "den": 1},
-                "mtp_target_layer_ids": [-2, -1, 0, 17],
-            }
-        )
-        p3_np17["loop_core_adapter_amplification"].update(
-            {
-                "nonloop_equivalent_params": 34,
-                "effective_layer_leverage_q": {"num": 17, "den": 1},
-                "s76_3pass_error_bound_q": {"num": 1, "den": 2**17},
-            }
-        )
-        with self.assertRaises(s96.S96Error) as e_np17:
-            ver._audit_pillar3(p3_np17)
-        self.assertEqual(e_np17.exception.code, "BAD_P3_INV")
-        # Consistent sqrt_hidden_size=47 with updated gate_rank_over_sqrt_hidden_q -> ONLY sh*sh == h rejects!
-        p3_sh47 = copy.deepcopy(cert["payload"]["pillar3_inkling2_loop_and_roofline"])
-        p3_sh47["inkling2_config_exact"].update(
-            {"sqrt_hidden_size": 47, "gate_rank_over_sqrt_hidden_q": {"num": 64, "den": 47}}
-        )
-        with self.assertRaises(s96.S96Error) as e_sh47:
-            ver._audit_pillar3(p3_sh47)
-        self.assertEqual(e_sh47.exception.code, "BAD_P3_INV")
-        # Tuple of 4 valid ints for mtp_target_layer_ids -> kills type(mtp_ids) is list BoolOp!
-        p3_tup = copy.deepcopy(cert["payload"]["pillar3_inkling2_loop_and_roofline"])
-        p3_tup["inkling2_config_exact"]["mtp_target_layer_ids"] = (5, 23, 41, 48)
-        with self.assertRaises(s96.S96Error) as e_tup:
-            ver._audit_pillar3(p3_tup)
-        self.assertEqual(e_tup.exception.code, "BAD_P3_INV")
+        class ListSub(list):
+            pass
+
+        class IntSub2(int):
+            pass
+
         for bad_cfg_patch in (
-            {"sqrt_hidden_size": 0, "hidden_size": 0},
+            {"hidden_size": 0},
+            {"sqrt_hidden_size": 0},
             {"num_hidden_layers": 0},
             {"n_routed_experts": 0},
             {"num_passes": 0},
-            {"num_passes": 17},
+            {"num_passes": 4},
             {"readme_physical_active_b_q": {"num": 0, "den": 1}},
-            {"mtp_target_layer_ids": "abcd"},
+            {"mtp_target_layer_ids": (5, 23, 41, 48)},
+            {"mtp_target_layer_ids": ListSub([5, 23, 41, 48])},
+            {"mtp_target_layer_ids": [IntSub2(5), 23, 41, 48]},
             {"mtp_target_layer_ids": [5, 23, 41]},
         ):
             p3_bad = copy.deepcopy(cert["payload"]["pillar3_inkling2_loop_and_roofline"])
@@ -782,6 +786,15 @@ class TestS96VerifierZoneBAndIO(unittest.TestCase):
             with self.assertRaises(s96.S96Error) as e_p3b:
                 ver._audit_pillar3(p3_bad)
             self.assertEqual(e_p3b.exception.code, "BAD_P3_INV")
+        for bad_amp_patch in (
+            {"s76_contractive_rho_q": {"num": 0, "den": 1}},
+            {"s76_3pass_error_bound_q": {"num": 0, "den": 1}},
+        ):
+            p3_ba = copy.deepcopy(cert["payload"]["pillar3_inkling2_loop_and_roofline"])
+            p3_ba["loop_core_adapter_amplification"].update(bad_amp_patch)
+            with self.assertRaises(s96.S96Error) as e_p3a:
+                ver._audit_pillar3(p3_ba)
+            self.assertEqual(e_p3a.exception.code, "BAD_P3_INV")
 
         # Comprehensive live re-signed semantic tampers: ALL MUST FAIL across SEC, FR0, AND FR1!
         semantic_tampers: list[tuple[str, Any, str]] = [
@@ -797,6 +810,15 @@ class TestS96VerifierZoneBAndIO(unittest.TestCase):
                 "BAD_P1_SCHEMA",
             ),
             ("p1_verified_false", lambda d: d["pillar1_lora_three_bottlenecks"].__setitem__("pillar_verified", False), "BAD_P1_INV"),
+            ("p1_qwen_m_drift", lambda d: d["pillar1_lora_three_bottlenecks"].__setitem__("qwen25_05b_r16_starvation", s96.lora_rank_and_gauge_metrics(900, 896, 16)), "BAD_P1_INV"),
+            ("p1_qwen_n_drift", lambda d: d["pillar1_lora_three_bottlenecks"].__setitem__("qwen25_05b_r16_starvation", s96.lora_rank_and_gauge_metrics(896, 900, 16)), "BAD_P1_INV"),
+            ("p1_qwen_r_drift", lambda d: d["pillar1_lora_three_bottlenecks"].__setitem__("qwen25_05b_r16_starvation", s96.lora_rank_and_gauge_metrics(896, 896, 32)), "BAD_P1_INV"),
+            ("p1_f3_m_drift", lambda d: d["pillar1_lora_three_bottlenecks"].__setitem__("s78_fig3_vproj_r128", s96.lora_rank_and_gauge_metrics(516, 1024, 128)), "BAD_P1_INV"),
+            ("p1_f3_n_drift", lambda d: d["pillar1_lora_three_bottlenecks"].__setitem__("s78_fig3_vproj_r128", s96.lora_rank_and_gauge_metrics(512, 1028, 128)), "BAD_P1_INV"),
+            ("p1_f3_r_drift", lambda d: d["pillar1_lora_three_bottlenecks"].__setitem__("s78_fig3_vproj_r128", s96.lora_rank_and_gauge_metrics(512, 1024, 64)), "BAD_P1_INV"),
+            ("p1_full_m_drift", lambda d: d["pillar1_lora_three_bottlenecks"].__setitem__("s78_full_rank_r512", s96.lora_rank_and_gauge_metrics(256, 1024, 256)), "BAD_P1_INV"),
+            ("p1_full_n_drift", lambda d: d["pillar1_lora_three_bottlenecks"].__setitem__("s78_full_rank_r512", s96.lora_rank_and_gauge_metrics(512, 512, 512)), "BAD_P1_INV"),
+            ("p1_full_r_drift", lambda d: d["pillar1_lora_three_bottlenecks"].__setitem__("s78_full_rank_r512", s96.lora_rank_and_gauge_metrics(512, 1024, 256)), "BAD_LORA_INV"),
             ("p1_p_raw_bad", lambda d: d["pillar1_lora_three_bottlenecks"]["qwen25_05b_r16_starvation"].__setitem__("p_raw", 1), "BAD_LORA_INV"),
             ("p1_d_eff_bad", lambda d: d["pillar1_lora_three_bottlenecks"]["qwen25_05b_r16_starvation"].__setitem__("d_eff", 1), "BAD_LORA_INV"),
             ("p1_eta_bad", lambda d: d["pillar1_lora_three_bottlenecks"]["qwen25_05b_r16_starvation"].__setitem__("eta_alg_q", {"num": 1, "den": 2}), "BAD_LORA_INV"),
@@ -804,17 +826,16 @@ class TestS96VerifierZoneBAndIO(unittest.TestCase):
             ("p1_ufrac_bad", lambda d: d["pillar1_lora_three_bottlenecks"]["qwen25_05b_r16_starvation"].__setitem__("unreachable_frac_q", {"num": 1, "den": 2}), "BAD_LORA_INV"),
             ("p1_upct_bad", lambda d: d["pillar1_lora_three_bottlenecks"]["qwen25_05b_r16_starvation"].__setitem__("unreachable_pct_dec", "GARBAGE"), "BAD_LORA_INV"),
             ("p1_starved_bad", lambda d: d["pillar1_lora_three_bottlenecks"]["qwen25_05b_r16_starvation"].__setitem__("rank_starved", False), "BAD_LORA_INV"),
-            ("p1_comm_aniso_zero", lambda d: d["pillar1_lora_three_bottlenecks"]["privileged_basis_commutator"].__setitem__("anisotropic_comm_frob_sq_q", {"num": 0, "den": 1}), "BAD_P1_INV"),
+            ("p1_comm_aniso_f09", lambda d: d["pillar1_lora_three_bottlenecks"]["privileged_basis_commutator"].__setitem__("anisotropic_comm_frob_sq_q", {"num": 1, "den": 1}), "BAD_P1_INV"),
             ("p1_comm_iso_nonzero", lambda d: d["pillar1_lora_three_bottlenecks"]["privileged_basis_commutator"].__setitem__("isotropic_comm_frob_sq_q", {"num": 1, "den": 1}), "BAD_P1_INV"),
             ("p1_comm_flag1", lambda d: d["pillar1_lora_three_bottlenecks"]["privileged_basis_commutator"].__setitem__("commutator_nonzero_under_anisotropy", False), "BAD_P1_INV"),
             ("p1_comm_flag2", lambda d: d["pillar1_lora_three_bottlenecks"]["privileged_basis_commutator"].__setitem__("commutator_zero_under_isotropy", False), "BAD_P1_INV"),
+            ("p1_cons_f10", lambda d: d["pillar1_lora_three_bottlenecks"]["s78_fig7_unit_conservation"].update({"forgetting_kb_q": {"num": 1, "den": 1}, "learning_kb_q": {"num": 1, "den": 1}}), "BAD_P1_INV"),
+            ("p1_cons_f_neq_l", lambda d: d["pillar1_lora_three_bottlenecks"]["s78_fig7_unit_conservation"].update({"forgetting_kb_q": {"num": 458, "den": 5}, "forgetting_over_learning_q": {"num": 2, "den": 1}}), "BAD_P1_INV"),
             ("p1_cons_ratio_bad", lambda d: d["pillar1_lora_three_bottlenecks"]["s78_fig7_unit_conservation"].__setitem__("forgetting_over_learning_q", {"num": 2, "den": 1}), "BAD_P1_INV"),
-            ("p1_cons_f_neq_l", lambda d: (
-                d["pillar1_lora_three_bottlenecks"]["s78_fig7_unit_conservation"].__setitem__("forgetting_kb_q", {"num": 458, "den": 5}),
-                d["pillar1_lora_three_bottlenecks"]["s78_fig7_unit_conservation"].__setitem__("forgetting_over_learning_q", {"num": 2, "den": 1}),
-            ), "BAD_P1_INV"),
             ("p1_cons_flag", lambda d: d["pillar1_lora_three_bottlenecks"]["s78_fig7_unit_conservation"].__setitem__("unit_conservation_exact", False), "BAD_P1_INV"),
             ("p2_verified_false", lambda d: d["pillar2_beyond_lora_architectures"].__setitem__("pillar_verified", False), "BAD_P2_INV"),
+            ("p2_bf_dim_drift", lambda d: d["pillar2_beyond_lora_architectures"]["matched_budget_blockh4_butterfly"].update({"dim": 4, "matched_param_budget": 16, "butterfly_rank": 4, "butterfly_interleaved_rank": 4, "full_rank_advantage_q": {"num": 2, "den": 1}}), "BAD_P2_INV"),
             ("p2_bf_budget", lambda d: d["pillar2_beyond_lora_architectures"]["matched_budget_blockh4_butterfly"].__setitem__("matched_param_budget", 99), "BAD_P2_INV"),
             ("p2_bf_rlora", lambda d: d["pillar2_beyond_lora_architectures"]["matched_budget_blockh4_butterfly"].__setitem__("standard_lora_rank", 1), "BAD_P2_INV"),
             ("p2_bf_rbf", lambda d: d["pillar2_beyond_lora_architectures"]["matched_budget_blockh4_butterfly"].__setitem__("butterfly_rank", 4), "BAD_P2_INV"),
@@ -823,27 +844,67 @@ class TestS96VerifierZoneBAndIO(unittest.TestCase):
             ("p2_bf_adv", lambda d: d["pillar2_beyond_lora_architectures"]["matched_budget_blockh4_butterfly"].__setitem__("full_rank_advantage_q", {"num": 2, "den": 1}), "BAD_P2_INV"),
             ("p2_bf_orth", lambda d: d["pillar2_beyond_lora_architectures"]["matched_budget_blockh4_butterfly"].__setitem__("blockh4_exact_orthogonal", False), "BAD_P2_INV"),
             ("p2_bf_unp", lambda d: d["pillar2_beyond_lora_architectures"]["matched_budget_blockh4_butterfly"].__setitem__("law5_unpermuted_cross_block_sq_q", {"num": 1, "den": 1}), "BAD_P2_INV"),
-            ("p2_bf_mix", lambda d: d["pillar2_beyond_lora_architectures"]["matched_budget_blockh4_butterfly"].__setitem__("interleaved_cross_block_sq_q", {"num": 0, "den": 1}), "BAD_P2_INV"),
+            ("p2_bf_mix_f11", lambda d: d["pillar2_beyond_lora_architectures"]["matched_budget_blockh4_butterfly"].__setitem__("interleaved_cross_block_sq_q", {"num": 1, "den": 1}), "BAD_P2_INV"),
             ("p2_bf_f1", lambda d: d["pillar2_beyond_lora_architectures"]["matched_budget_blockh4_butterfly"].__setitem__("law5_locality_obstruction_verified", False), "BAD_P2_INV"),
             ("p2_bf_f2", lambda d: d["pillar2_beyond_lora_architectures"]["matched_budget_blockh4_butterfly"].__setitem__("interleave_restores_mixing", False), "BAD_P2_INV"),
             ("p2_hh_s42", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].__setitem__("s42_fisher_waterfilling_gain_q", {"num": 1, "den": 1}), "BAD_P2_INV"),
-            ("p2_hh_dim", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].__setitem__("householder_dim", 1), "BAD_P2_INV"),
+            ("p2_hh_dim", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].__setitem__("householder_dim", 2), "BAD_P2_INV"),
             ("p2_hh_det", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].__setitem__("householder_det_q", {"num": 1, "den": 1}), "BAD_P2_INV"),
             ("p2_hh_orth", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].__setitem__("householder_exact_orthogonal", False), "BAD_P2_INV"),
             ("p2_hh_inv", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].__setitem__("householder_exact_involutive", False), "BAD_P2_INV"),
-            ("p2_hh_norm0", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].update({"probe_norm_sq_before_q": {"num": 0, "den": 1}, "probe_norm_sq_after_q": {"num": 0, "den": 1}}), "BAD_P2_INV"),
+            ("p2_hh_norm_f12", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].update({"probe_norm_sq_before_q": {"num": 1, "den": 1}, "probe_norm_sq_after_q": {"num": 1, "den": 1}}), "BAD_P2_INV"),
             ("p2_hh_norm", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].__setitem__("probe_norm_sq_after_q", {"num": 31, "den": 1}), "BAD_P2_INV"),
             ("p2_hh_k2", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].__setitem__("householder_kappa2_q", {"num": 2, "den": 1}), "BAD_P2_INV"),
-            ("p2_hh_sh", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].__setitem__("s82_shear_kappa2_lower_q", {"num": 1, "den": 1}), "BAD_P2_INV"),
+            ("p2_hh_sh", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].__setitem__("s82_shear_kappa2_lower_q", {"num": 2, "den": 1}), "BAD_P2_INV"),
             ("p2_hh_cure", lambda d: d["pillar2_beyond_lora_architectures"]["privsparse_householder_isometry"].__setitem__("cures_s82_shear_blowup", False), "BAD_P2_INV"),
+            ("p2_ns_dim_f14", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["rank2_calibration_projection"].update({"dim": 6, "nullspace_dim": 4}), "BAD_NS_INV"),
+            ("p2_ns_br_f14", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["rank2_calibration_projection"].update({"base_rank": 1, "nullspace_dim": 3}), "BAD_NS_INV"),
             ("p2_ns_dim", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["rank2_calibration_projection"].__setitem__("nullspace_dim", 1), "BAD_NS_INV"),
-            ("p2_ns_rawf", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["rank2_calibration_projection"].__setitem__("raw_forgetting_sq_q", {"num": 0, "den": 1}), "BAD_NS_INV"),
+            ("p2_ns_rawf_f13", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["rank2_calibration_projection"].__setitem__("raw_forgetting_sq_q", {"num": 1, "den": 1}), "BAD_NS_INV"),
             ("p2_ns_projf", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["rank2_calibration_projection"].__setitem__("projected_forgetting_sq_q", {"num": 1, "den": 1}), "BAD_NS_INV"),
             ("p2_ns_zf", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["rank2_calibration_projection"].__setitem__("exact_zero_forgetting", False), "BAD_NS_INV"),
             ("p2_ns_satf", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["rank2_calibration_projection"].__setitem__("nullspace_saturated", True), "BAD_NS_INV"),
-            ("p2_ns_pe0", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["rank2_calibration_projection"].__setitem__("projected_update_energy_sq_q", {"num": 0, "den": 1}), "BAD_NS_INV"),
+            ("p2_ns_pe_f13", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["rank2_calibration_projection"].__setitem__("projected_update_energy_sq_q", {"num": 999999, "den": 1}), "BAD_NS_INV"),
+            ("p2_ns_sat_dim", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["law5_full_rank_saturation_control"].update({"dim": 2, "base_rank": 2}), "BAD_NS_INV"),
+            ("p2_ns_sat_br", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["law5_full_rank_saturation_control"].update({"base_rank": 3, "nullspace_dim": 1}), "BAD_NS_INV"),
+            ("p2_ns_sat_rawf", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["law5_full_rank_saturation_control"].__setitem__("raw_forgetting_sq_q", {"num": 1, "den": 1}), "BAD_NS_INV"),
             ("p2_ns_sat_pe1", lambda d: d["pillar2_beyond_lora_architectures"]["nullspace_projected_antiforgetting"]["law5_full_rank_saturation_control"].__setitem__("projected_update_energy_sq_q", {"num": 1, "den": 1}), "BAD_NS_INV"),
+            ("p2_hyb_ulp", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("bf16_half_ulp_threshold_q", {"num": 1, "den": 128}), "BAD_P2_INV"),
+            ("p2_hyb_bfz", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("bf16_half_ulp_zero_frac_butterfly_q", {"num": 1, "den": 2}), "BAD_P2_INV"),
+            ("p2_hyb_lrz", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("bf16_half_ulp_zero_frac_lora_q", {"num": 1, "den": 10}), "BAD_P2_INV"),
+            ("p2_hyb_ann", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("bf16_annihilation_ratio_q", {"num": 9, "den": 1}), "BAD_P2_INV"),
+            ("p2_hyb_anndec", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("bf16_annihilation_ratio_dec", "9.0000"), "BAD_P2_INV"),
+            ("p2_hyb_d", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("butterflyhead_proj_dim", 512), "BAD_P2_INV"),
+            ("p2_hyb_s", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("butterflyhead_stages_s", 4), "BAD_P2_INV"),
+            ("p2_hyb_r", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("butterflyhead_rank_r", 4), "BAD_P2_INV"),
+            ("p2_hyb_bp", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("butterflyhead_bfly_params", 1), "BAD_P2_INV"),
+            ("p2_hyb_hp", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("butterflyhead_head_params", 1), "BAD_P2_INV"),
+            ("p2_hyb_tp", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("butterflyhead_total_params_per_proj", 1), "BAD_P2_INV"),
+            ("p2_hyb_nk", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("butterflyhead_nullspace_top_k", 16), "BAD_P2_INV"),
+            ("p2_hyb_fc", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("butterflyhead_frob_cap_frac_q", {"num": 1, "den": 25}), "BAD_P2_INV"),
+            ("p2_hyb_hlr", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("butterflyhead_head_lr_q", {"num": 1, "den": 1000}), "BAD_P2_INV"),
+            ("p2_hyb_blr", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("butterflyhead_bfly_lr_q", {"num": 1, "den": 100}), "BAD_P2_INV"),
+            ("p2_hyb_lrr", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("butterflyhead_lr_ratio_q", {"num": 5, "den": 1}), "BAD_P2_INV"),
+            ("p2_hyb_kp", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("s104_kronecker_rank2_head_params", 3600), "BAD_P2_INV"),
+            ("p2_hyb_kcr", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("s104_kronecker_compression_ratio_q", {"num": 4, "den": 1}), "BAD_P2_INV"),
+            ("p2_hyb_pmin", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("pass_exact_all5_min_q", {"num": 1, "den": 2}), "BAD_P2_INV"),
+            ("p2_hyb_kmax", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("kill_exact_all5_max_q", {"num": 1, "den": 2}), "BAD_P2_INV"),
+            ("p2_hyb_nll", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("pass_nll_retention_ratio_cap_q", {"num": 3, "den": 1}), "BAD_P2_INV"),
+            ("p2_hyb_zf", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("pass_bf16_zero_frac_cap_q", {"num": 1, "den": 2}), "BAD_P2_INV"),
+            ("p2_hyb_t16", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("pass_top16_energy_cap_q", {"num": 4, "den": 5}), "BAD_P2_INV"),
+            ("p2_hyb_sig", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("pass_sigma_max_cap_q", {"num": 1, "den": 2}), "BAD_P2_INV"),
+            ("p2_hyb_rf", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("pass_rel_frob_cap_q", {"num": 1, "den": 20}), "BAD_P2_INV"),
+            ("p2_hyb_vram", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("pass_peak_vram_cap_mib", 8192), "BAD_P2_INV"),
+            ("p2_hyb_par", lambda d: d["pillar2_beyond_lora_architectures"]["s95_bf16_ulp_diagnosis_and_hybrid_prereg"].__setitem__("exact_budget_parity_verified", False), "BAD_P2_INV"),
             ("p3_verified_false", lambda d: d["pillar3_inkling2_loop_and_roofline"].__setitem__("pillar_verified", False), "BAD_P3_INV"),
+            ("p3_r3080_mod", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["rtx3080_8gib"].update({"model_gb_q": {"num": 24, "den": 1}, "full_resident_overflow_gb_q": {"num": 16, "den": 1}, "model_over_vram_ratio_q": {"num": 3, "den": 1}}), "BAD_ROOF_INV"),
+            ("p3_r3080_vram", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["rtx3080_8gib"].update({"gpu_vram_gb_q": {"num": 10, "den": 1}, "full_resident_overflow_gb_q": {"num": 10, "den": 1}, "model_over_vram_ratio_q": {"num": 2, "den": 1}}), "BAD_ROOF_INV"),
+            ("p3_r3080_svram_f01", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["rtx3080_8gib"].__setitem__("streamed_vram_gb_q", {"num": 7, "den": 1}), "BAD_ROOF_INV"),
+            ("p3_r3080_cold_f03", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["rtx3080_8gib"].__setitem__("cold_experts_gb_q", {"num": 12, "den": 1}), "BAD_ROOF_INV"),
+            ("p3_w32_mod", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["workstation_32gib"].update({"model_gb_q": {"num": 16, "den": 1}, "model_over_vram_ratio_q": {"num": 1, "den": 2}}), "BAD_ROOF_INV"),
+            ("p3_w32_vram", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["workstation_32gib"].update({"gpu_vram_gb_q": {"num": 40, "den": 1}, "model_over_vram_ratio_q": {"num": 1, "den": 2}}), "BAD_ROOF_INV"),
+            ("p3_w32_svram", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["workstation_32gib"].__setitem__("streamed_vram_gb_q", {"num": 7, "den": 1}), "BAD_ROOF_INV"),
+            ("p3_w32_cold", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["workstation_32gib"].__setitem__("cold_experts_gb_q", {"num": 12, "den": 1}), "BAD_ROOF_INV"),
             ("p3_roof_rat", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["rtx3080_8gib"].__setitem__("model_over_vram_ratio_q", {"num": 1, "den": 1}), "BAD_ROOF_INV"),
             ("p3_roof_fit", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["rtx3080_8gib"].__setitem__("full_resident_fits", True), "BAD_ROOF_INV"),
             ("p3_roof_ovf", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["rtx3080_8gib"].__setitem__("full_resident_overflow_gb_q", {"num": 0, "den": 1}), "BAD_ROOF_INV"),
@@ -851,28 +912,29 @@ class TestS96VerifierZoneBAndIO(unittest.TestCase):
             ("p3_roof_cfr", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["rtx3080_8gib"].__setitem__("cold_fits_host_ram", False), "BAD_ROOF_INV"),
             ("p3_roof_stf", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"]["rtx3080_8gib"].__setitem__("streaming_tier_feasible", False), "BAD_ROOF_INV"),
             ("p3_sh_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("sqrt_hidden_size", 47), "BAD_P3_INV"),
-            ("p3_uvs_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("unpadded_vocab_size", 0), "BAD_P3_INV"),
-            ("p3_vs_lt_uvs", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("vocab_size", 100), "BAD_P3_INV"),
-            ("p3_nkv_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("num_key_value_heads", 0), "BAD_P3_INV"),
-            ("p3_nah_lt_nkv", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("num_attention_heads", 4), "BAD_P3_INV"),
-            ("p3_hd_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("head_dim", 0), "BAD_P3_INV"),
-            ("p3_glc_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].update({"local_layer_count": 24, "global_layer_count": 0}), "BAD_P3_INV"),
-            ("p3_llc_sum", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("local_layer_count", 19), "BAD_P3_INV"),
-            ("p3_sws_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("sliding_window_size", 0), "BAD_P3_INV"),
-            ("p3_mgs_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mlp_gate_softcap", 0), "BAD_P3_INV"),
-            ("p3_mus_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mlp_up_softcap", 0), "BAD_P3_INV"),
-            ("p3_rs_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("route_scale", 0), "BAD_P3_INV"),
-            ("p3_mtp_bs", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mtp_block_size", 0), "BAD_P3_INV"),
-            ("p3_mtp_mr", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mtp_markov_rank", 0), "BAD_P3_INV"),
-            ("p3_mtp_ord0", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mtp_target_layer_ids", [23, 23, 41, 48]), "BAD_P3_INV"),
-            ("p3_mtp_ord1", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mtp_target_layer_ids", [5, 41, 41, 48]), "BAD_P3_INV"),
-            ("p3_mtp_ord2", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mtp_target_layer_ids", [5, 23, 48, 48]), "BAD_P3_INV"),
-            ("p3_mtp_end", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mtp_target_layer_ids", [5, 23, 41, 47]), "BAD_P3_INV"),
-            ("p3_rm_eff_lt", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].update({"readme_effective_active_b_q": {"num": 16, "den": 5}, "readme_effective_over_physical_active_q": {"num": 16, "den": 17}}), "BAD_P3_INV"),
-            ("p3_rm_tot_le", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("readme_total_params_b_q", {"num": 27, "den": 5}), "BAD_P3_INV"),
+            ("p3_vs_f17", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("vocab_size", 201025), "BAD_P3_INV"),
+            ("p3_uvs_f17", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("unpadded_vocab_size", 200059), "BAD_P3_INV"),
+            ("p3_nah_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("num_attention_heads", 16), "BAD_P3_INV"),
+            ("p3_nkv_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("num_key_value_heads", 4), "BAD_P3_INV"),
+            ("p3_hd_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("head_dim", 64), "BAD_P3_INV"),
+            ("p3_glc_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("global_layer_count", 5), "BAD_P3_INV"),
+            ("p3_llc_sum", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].update({"local_layer_count": 19, "global_layer_count": 5}), "BAD_P3_INV"),
+            ("p3_sws_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("sliding_window_size", 512), "BAD_P3_INV"),
+            ("p3_ea_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].update({"num_experts_per_tok": 4, "active_expert_frac_q": {"num": 1, "den": 32}}), "BAD_P3_INV"),
+            ("p3_inter_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].update({"intermediate_size": 576, "intermediate_over_hidden_q": {"num": 1, "den": 4}}), "BAD_P3_INV"),
+            ("p3_mgs_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mlp_gate_softcap", 5), "BAD_P3_INV"),
+            ("p3_mus_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mlp_up_softcap", 26), "BAD_P3_INV"),
+            ("p3_rs_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("route_scale", 9), "BAD_P3_INV"),
+            ("p3_cs_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].update({"core_start": 5, "core_layers": 13}), "BAD_P3_INV"),
+            ("p3_ce_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].update({"core_end": 19, "core_layers": 13}), "BAD_P3_INV"),
+            ("p3_gr_bad_pin", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].update({"gate_rank": 32, "gate_rank_over_sqrt_hidden_q": {"num": 2, "den": 3}}), "BAD_P3_INV"),
+            ("p3_mtp_bs", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mtp_block_size", 4), "BAD_P3_INV"),
+            ("p3_mtp_mr", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mtp_markov_rank", 128), "BAD_P3_INV"),
+            ("p3_mtp_ids", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("mtp_target_layer_ids", [5, 23, 41, 47]), "BAD_P3_INV"),
+            ("p3_rm_tot", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("readme_total_params_b_q", {"num": 27, "den": 5}), "BAD_P3_INV"),
+            ("p3_rm_eff", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].update({"readme_effective_active_b_q": {"num": 28, "den": 5}, "readme_effective_over_physical_active_q": {"num": 28, "den": 17}}), "BAD_P3_INV"),
             ("p3_rm_rat_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("readme_effective_over_physical_active_q", {"num": 2, "den": 1}), "BAD_P3_INV"),
-            ("p3_qwen_vf0", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"].update({"qwen25_05b_bf16_vram_frac_of_8gib_q": {"num": 0, "den": 1}, "qwen25_05b_bf16_vram_pct_dec": "0.00"}), "BAD_P3_INV"),
-            ("p3_qwen_vf1", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"].update({"qwen25_05b_bf16_vram_frac_of_8gib_q": {"num": 1, "den": 1}, "qwen25_05b_bf16_vram_pct_dec": "100.00"}), "BAD_P3_INV"),
+            ("p3_qwen_vf_f05", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"].update({"qwen25_05b_bf16_vram_frac_of_8gib_q": {"num": 1, "den": 2}, "qwen25_05b_bf16_vram_pct_dec": "50.00"}), "BAD_P3_INV"),
             ("p3_qwen_pct_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["hardware_roofline_comparison"].__setitem__("qwen25_05b_bf16_vram_pct_dec", "GARBAGE"), "BAD_P3_INV"),
             ("p3_cl_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("core_layers", 11), "BAD_P3_INV"),
             ("p3_eff_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].__setitem__("effective_layers", 47), "BAD_P3_INV"),
@@ -884,10 +946,27 @@ class TestS96VerifierZoneBAndIO(unittest.TestCase):
             ("p3_ctot_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("core_adapter_total_params", 1), "BAD_P3_INV"),
             ("p3_nleq_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("nonloop_equivalent_params", 1), "BAD_P3_INV"),
             ("p3_lev_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("effective_layer_leverage_q", {"num": 2, "den": 1}), "BAD_P3_INV"),
+            ("p3_rho_f07", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].update({"s76_contractive_rho_q": {"num": 1, "den": 2}, "s76_3pass_error_bound_q": {"num": 1, "den": 8}}), "BAD_P3_INV"),
             ("p3_err3_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("s76_3pass_error_bound_q", {"num": 1, "den": 2}), "BAD_P3_INV"),
-            ("p3_err3_ge1", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].update({"s76_contractive_rho_q": {"num": 1, "den": 1}, "s76_3pass_error_bound_q": {"num": 1, "den": 1}}), "BAD_P3_INV"),
-            ("p3_div3_le1", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("divergent_3pass_error_q", {"num": 1, "den": 1}), "BAD_P3_INV"),
+            ("p3_div3_f06", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("divergent_3pass_error_q", {"num": 999, "den": 1}), "BAD_P3_INV"),
             ("p3_stab_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("contractive_3pass_stable", False), "BAD_P3_INV"),
+            ("p3_m1h1_g3", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("s76_g3_quant_amp_q", {"num": 1, "den": 1}), "BAD_P3_INV"),
+            ("p3_m1h1_g3d", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("s76_g3_quant_amp_dec", "1.0000"), "BAD_P3_INV"),
+            ("p3_m1h1_rat", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("s76_g3_over_rho3_ratio_q", {"num": 1, "den": 1}), "BAD_P3_INV"),
+            ("p3_m1h1_pg", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("s76_passes_m1h1_drift_gate", False), "BAD_P3_INV"),
+            ("p3_m1h1_hr", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("high_rho_q", {"num": 4, "den": 5}), "BAD_P3_INV"),
+            ("p3_m1h1_hr3", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("high_rho_3pass_init_q", {"num": 1, "den": 2}), "BAD_P3_INV"),
+            ("p3_m1h1_hg3", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("high_rho_g3_quant_amp_q", {"num": 2, "den": 1}), "BAD_P3_INV"),
+            ("p3_m1h1_hg3d", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("high_rho_g3_quant_amp_dec", "2.0000"), "BAD_P3_INV"),
+            ("p3_m1h1_ck", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("high_rho_contracts_init_but_kills_m1h1", False), "BAD_P3_INV"),
+            ("p3_m1h1_tlr", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("threshold_lo_rho_q", {"num": 1, "den": 2}), "BAD_P3_INV"),
+            ("p3_m1h1_tlg", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("threshold_lo_g3_q", {"num": 2, "den": 1}), "BAD_P3_INV"),
+            ("p3_m1h1_thr", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("threshold_hi_rho_q", {"num": 2, "den": 3}), "BAD_P3_INV"),
+            ("p3_m1h1_thg", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("threshold_hi_g3_q", {"num": 2, "den": 1}), "BAD_P3_INV"),
+            ("p3_m1h1_cap", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("m1h1_max_drift_ratio_delta3_over_delta1_ctrl_q", {"num": 3, "den": 1}), "BAD_P3_INV"),
+            ("p3_m1h1_l2", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("m1h1_max_rel_l2_drift_delta3_q", {"num": 1, "den": 10}), "BAD_P3_INV"),
+            ("p3_m1h1_fp", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("requires_unique_layer_fp_baseline", False), "BAD_P3_INV"),
+            ("p3_m1h1_ctrl", lambda d: d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].__setitem__("requires_single_pass_nvfp4_control", False), "BAD_P3_INV"),
             ("p4_spec_cnt", lambda d: d["pillar4_provenance_and_lean4"].__setitem__("inkling_spec_count", 1), "BAD_SPEC_COUNT"),
             ("p4_spec_nonlist", lambda d: d["pillar4_provenance_and_lean4"].__setitem__("inkling_spec_manifest", "ab"), "BAD_SPEC_LIST"),
             ("p4_spec_len", lambda d: d["pillar4_provenance_and_lean4"]["inkling_spec_manifest"].pop(), "BAD_SPEC_LIST"),
@@ -929,17 +1008,13 @@ class TestS96VerifierZoneBAndIO(unittest.TestCase):
             ver.audit_certificate_object(_resign(c_hollow))
         self.assertEqual(a8.exception.code, "BAD_PAYLOAD_KEYS")
 
-        # Re-signed valid-invariant value drift passes FR0 but fails FR1 exact oracle replay
-        c_tamp = copy.deepcopy(cert)
-        c_tamp["payload"]["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"]["vocab_size"] = 201025
-        c_tamp_signed = _resign(c_tamp)
-        self.assertEqual(
-            ver.verify_certificate_dict(c_tamp_signed, full_replay=False)["certificate_sha256"],
-            c_tamp_signed["certificate_sha256"],
-        )
-        with self.assertRaises(s96.S96Error) as a8r:
-            ver.verify_certificate_dict(c_tamp_signed, full_replay=True)
-        self.assertEqual(a8r.exception.code, "PAYLOAD_ORACLE_MISMATCH")
+        # Mocked FR1 oracle-divergence guards (since SEC/FR0 reject 100% of field-level drifts!)
+        fake_payload_exp = copy.deepcopy(cert)
+        fake_payload_exp["payload"]["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"]["vocab_size"] = 201025
+        with mock.patch.object(ver, "build_certificate", return_value=fake_payload_exp):
+            with self.assertRaises(s96.S96Error) as a8r:
+                ver.verify_certificate_dict(cert, full_replay=True)
+            self.assertEqual(a8r.exception.code, "PAYLOAD_ORACLE_MISMATCH")
 
         fake_exp = copy.deepcopy(cert)
         fake_exp["certificate_sha256"] = "f" * 64
@@ -1232,9 +1307,10 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
                 'def s2 := r#"a " sorry " b"#',
                 'def s3 := s! "hello {1 + 1} sorry"',
                 'def s4 := !r#"sorry"#',
-                'def s5 := panic!"sorry"',
+                'def s5 := obj.opaque ++ obj.dbg_trace',
                 'def s6 := s!x ++ "sorry"',
-                'def s7 := dbg_trace.ok "sorry"',
+                'def s7 := obj.panic ++ "sorry"',
+                "export Nat (succ)",
                 'def s8 := _ok_1 "sorry"',
                 'def s "a {sorry}"',
                 'def bar#"ok"',
@@ -1271,8 +1347,8 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
         self.assertEqual(ver.audit_lean4_source_r10('def f := _\'"\' sorry "'), [])
         self.assertEqual(ver.audit_lean4_source_r10('def f := foo.s! "a {sorry}"'), [])
         self.assertEqual(ver.audit_lean4_source_r10("s!"), [])
-        self.assertEqual(ver.audit_lean4_source_r10('panic!"sorry"'), [])
-        self.assertEqual(ver.audit_lean4_source_r10('!panic!"sorry"'), [])
+        self.assertEqual(ver.audit_lean4_source_r10('panic!"sorry"'), ["LEAN4_PANIC_ESCAPE"])
+        self.assertEqual(ver.audit_lean4_source_r10('!panic!"sorry"'), ["LEAN4_PANIC_ESCAPE"])
         self.assertEqual(ver.audit_lean4_source_r10("def y := a!\"\""), ["LEAN4_UNKNOWN_BANG_STRING"])
         self.assertEqual(ver.audit_lean4_source_r10("'\x22'\nsorry\ndef q : Char := '\x22'"), ["LEAN4_SORRY"])
         self.assertEqual(ver.audit_lean4_source_r10('def x := foo.r#"ok"; sorry; def z := "#"'), ["LEAN4_SORRY"])
@@ -1290,6 +1366,18 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
             ("theorem t : True := by admit", "LEAN4_ADMIT"),
             ("axiom bogus : False", "LEAN4_AXIOM"),
             ("unsafe def f : Nat := 0", "LEAN4_UNSAFE"),
+            ("opaque badOp : Nat := 0", "LEAN4_OPAQUE"),
+            ("noncomputable opaque badOp2 : Nat", "LEAN4_OPAQUE"),
+            ("def x := dbg_trace \"hi\"; 0", "LEAN4_DBG_TRACE"),
+            ("def x := dbg_sleep 1 fun _ => 0", "LEAN4_DBG_TRACE"),
+            ("def x := dbg_stack_trace fun _ => 0", "LEAN4_DBG_TRACE"),
+            ("def x := dbgTrace \"hi\" fun _ => 0", "LEAN4_DBG_TRACE"),
+            ("def x := dbgTraceVal 0", "LEAN4_DBG_TRACE"),
+            ("def x := dbgTraceIfShared \"hi\" 0", "LEAN4_DBG_TRACE"),
+            ("def x := dbgSleep 1 fun _ => 0", "LEAN4_DBG_TRACE"),
+            ("def x := dbgStackTrace fun _ => 0", "LEAN4_DBG_TRACE"),
+            ("def x : Nat := unreachable!", "LEAN4_PANIC_ESCAPE"),
+            ("def x := panicWithPosWithDecl \"f\" \"d\" 1 1 \"m\"", "LEAN4_PANIC_ESCAPE"),
             ("theorem t : 1 = 1 := by native_decide", "LEAN4_NATIVE_DECIDE"),
             ("theorem t : 1 = 1 := by bv_decide", "LEAN4_BV_DECIDE"),
             ("def x := sorryAx", "LEAN4_SORRY_AX"),
@@ -1297,7 +1385,12 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
             ("def x := Lean.ofReduceBool", "LEAN4_OF_REDUCE_BOOL"),
             ("def x := Lean.ofReduceNat", "LEAN4_OF_REDUCE_NAT"),
             ("def x := Lean.trustCompiler", "LEAN4_TRUST_COMPILER"),
+            ("def x := Lean.Elab.Command.elabCommand", "LEAN4_LEAN_META_API"),
+            ("def x := Lean.Core.CoreM", "LEAN4_LEAN_META_API"),
+            ("def x := Lean.Environment.addDecl", "LEAN4_LEAN_META_API"),
+            ("def x := Lean.Kernel.check", "LEAN4_LEAN_META_API"),
             ("public\n  import Mathlib.Tactic", "LEAN4_NON_INIT_IMPORT"),
+            ("import Std.Data.HashMap", "LEAN4_NON_INIT_IMPORT"),
             ("partial\n def loop (n : Nat) : Nat := loop n", "LEAN4_PARTIAL"),
             ("theorem t : 1 = 1 := by decide +native", "LEAN4_DECIDE_NATIVE"),
             (") theorem t : 1 = 1 := by decide (native := true)", "LEAN4_DECIDE_NATIVE"),
@@ -1319,10 +1412,13 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
             ("set_option debug.byAsSorry true", "LEAN4_SKIP_KERNEL_TC"),
             ("set_option debug.proofAsSorry true", "LEAN4_SKIP_KERNEL_TC"),
             ("set_option debug.terminalTacticsAsSorry true", "LEAN4_SKIP_KERNEL_TC"),
+            ("set_option warn.sorry false", "LEAN4_SKIP_KERNEL_TC"),
             ("#eval 1 + 1", "LEAN4_EVAL_SPOOF"),
             ("#eval! 1 + 1", "LEAN4_EVAL_SPOOF"),
             ("#reduce 1 + 1", "LEAN4_EVAL_SPOOF"),
             ("#exit", "LEAN4_EVAL_SPOOF"),
+            ("#guard_msgs in #check Nat", "LEAN4_EVAL_SPOOF"),
+            ("#guard true", "LEAN4_EVAL_SPOOF"),
             ("#print Nat.add", "LEAN4_EVAL_SPOOF"),
             ("#print axioms theorem", "LEAN4_EVAL_SPOOF"),
             ("run_cmd pure ()", "LEAN4_EVAL_SPOOF"),
@@ -1332,6 +1428,15 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
             ("attribute [implemented_by g] f", "LEAN4_ATTR_TRUST_ESCAPE"),
             ("@[csimp] theorem csimp_bad : 1 = 1 := rfl", "LEAN4_ATTR_TRUST_ESCAPE"),
             ("attribute [csimp] csimp_bad", "LEAN4_ATTR_TRUST_ESCAPE"),
+            ("@[export c_sym] def exp_fn : Nat := 0", "LEAN4_ATTR_TRUST_ESCAPE"),
+            ("attribute [export c_sym] exp_fn", "LEAN4_ATTR_TRUST_ESCAPE"),
+            ("@[init] def init_fn : IO Unit := pure ()", "LEAN4_ATTR_TRUST_ESCAPE"),
+            ("@[builtin_init] def binit_fn : IO Unit := pure ()", "LEAN4_ATTR_TRUST_ESCAPE"),
+            ("@[term_elab foo] def te := 0", "LEAN4_ATTR_TRUST_ESCAPE"),
+            ("@[command_elab foo] def ce := 0", "LEAN4_ATTR_TRUST_ESCAPE"),
+            ("@[tactic foo] def ta := 0", "LEAN4_ATTR_TRUST_ESCAPE"),
+            ("@[macro foo] def ma := 0", "LEAN4_ATTR_TRUST_ESCAPE"),
+            ("attribute [macro_rules] ma", "LEAN4_ATTR_TRUST_ESCAPE"),
             ('def x := s! "a {sorry} b"', "LEAN4_SORRY"),
             ('def x := !s!"a {sorry}"', "LEAN4_SORRY"),
             ('def x := dbg_trace "{(fun (_ : 1 = 1) => 0) (by native_decide)}" 0', "LEAN4_NATIVE_DECIDE"),
@@ -1386,7 +1491,7 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
                 rc = ver.main(["--verify-lean", str(lean_file), "--json"])
             self.assertEqual(rc, 0)
             res = json.loads(out_buf.getvalue().decode("utf-8"))
-            self.assertEqual(res["theorems_verified"], 18)
+            self.assertEqual(res["theorems_verified"], 20)
             self.assertEqual(res["r10_findings"], 0)
             self.assertEqual(res["allowed_axioms"], ["propext"])
             self.assertEqual(res["sha256"], s96.LEAN_FILE_SHA256)
@@ -1397,6 +1502,30 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
                 rc_nl = ver.main(["--verify-lean", str(lean_file)])
             self.assertEqual(rc_nl, 2)
             self.assertIn("LEAN_BINARY_NOT_FOUND", err_buf.getvalue())
+
+        # _scrubbed_tool_env() unit coverage (hostile vars stripped, HOME optional)
+        hostile = {
+            "HOME": "/tmp/s96_home_test",
+            "LEAN_PATH": "/evil",
+            "LEAN_OPTS": "-DwarningAsError=false",
+            "LEAN_SYSROOT": "/evil_sys",
+            "ELAN_TOOLCHAIN": "evil",
+            "ELAN_HOME": "/evil_elan",
+            "LEAN_CC": "/evil_cc",
+            "LD_PRELOAD": "/evil.so",
+            "LD_LIBRARY_PATH": "/evil_lib",
+            "LAKE_HOME": "/evil_lake",
+        }
+        with mock.patch.object(ver.os, "environ", hostile):
+            sc = ver._scrubbed_tool_env()
+        self.assertEqual(sc["HOME"], "/tmp/s96_home_test")
+        self.assertEqual(sc["LANG"], "C.UTF-8")
+        self.assertEqual(sc["LC_ALL"], "C.UTF-8")
+        for banned_k in ("LEAN_PATH", "LEAN_OPTS", "LEAN_SYSROOT", "ELAN_TOOLCHAIN", "ELAN_HOME", "LEAN_CC", "LD_PRELOAD", "LD_LIBRARY_PATH", "LAKE_HOME"):
+            self.assertNotIn(banned_k, sc)
+        with mock.patch.object(ver.os, "environ", {}):
+            sc_no_home = ver._scrubbed_tool_env()
+        self.assertNotIn("HOME", sc_no_home)
 
         with tempfile.TemporaryDirectory(prefix="s96_lean_") as td:
             tdir = Path(td).resolve()
@@ -1437,9 +1566,15 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
                     stdout="'ok1' depends on axioms: [\n  propext\n]\n'ok2' does not depend on any axioms\n",
                     stderr="",
                 )
-                with mock.patch.object(subprocess, "run", return_value=wrap_ok):
-                    w_res = ver.verify_lean_file(other_l, check_pinned_sha=False)
-                    self.assertEqual(w_res["theorems_verified"], 2)
+                with mock.patch.object(ver.os, "environ", hostile):
+                    with mock.patch.object(subprocess, "run", return_value=wrap_ok) as m_run:
+                        w_res = ver.verify_lean_file(other_l, check_pinned_sha=False)
+                        self.assertEqual(w_res["theorems_verified"], 2)
+                        call_args, call_kwargs = m_run.call_args
+                        self.assertEqual(call_args[0], ["/usr/bin/lean", "--stdin"])
+                        self.assertEqual(call_kwargs["input"], "theorem ok1 : 1 = 1 := rfl\n#print axioms ok1\n")
+                        for banned_k in ("LEAN_PATH", "LEAN_OPTS", "LEAN_SYSROOT", "ELAN_TOOLCHAIN", "LD_PRELOAD", "LD_LIBRARY_PATH"):
+                            self.assertNotIn(banned_k, call_kwargs["env"])
 
                 wrap_bad = subprocess.CompletedProcess(
                     ["lean"],

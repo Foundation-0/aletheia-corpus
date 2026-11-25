@@ -13,6 +13,7 @@ from fractions import Fraction
 import hashlib
 import json
 import math
+from types import MappingProxyType
 from typing import Any
 
 TRACK_ID = "TRACK-S93-OPENAI-OMEGA94-VS-VPVNP-FORENSICS"
@@ -52,151 +53,163 @@ LEAN_THEOREM_NAMES: tuple[str, ...] = (
     "OmegaNineFourthsAndSpectrum.pequalnp_satfive_block_length_and_lindsey_sq",
 )
 
-PINNED_WAVE6_SOURCES: tuple[dict[str, Any], ...] = (
-    {
-        "id": "oai_omega94_readme",
-        "repo": OPENAI_MATH_REPO,
-        "relpath": "openai_omega_9_4_README.md",
-        "bytes": 1921,
-        "sha256": "c83864717e5f42acbbef76c7a17a4a8a9ead8df9d07f7701e4a70eb97e127834",
-        "role": "OpenAI Nov 24 2026 omega_F = 9/4 preprint scope & citation",
-    },
-    {
-        "id": "oai_docs_107",
-        "repo": OPENAI_MATH_REPO,
-        "relpath": "openai_docs_107.md",
-        "bytes": 1972,
-        "sha256": "31d88810902fccb13f04d0e60e992cc5e2726d36379d4c4806391b96156ec01d",
-        "role": "Lean formalization scope (division-free Comparator statement & closed-form rectangular formula)",
-    },
-    {
-        "id": "oai_exact_exponent_lean",
-        "repo": OPENAI_MATH_REPO,
-        "relpath": "openai_ExactExponent.lean",
-        "bytes": 2869,
-        "sha256": "a0e2433ae4939e469e866c683499ea8b6e370ffd892a145c24120d2933a6c962",
-        "role": "Lean proofs of square_exponent (9/4), dual_exponent (1/2), rectangular_exponent",
-    },
-    {
-        "id": "oai_euclidean_spectrum_readme",
-        "repo": OPENAI_MATH_REPO,
-        "relpath": "openai_euclidean_spectrum_README.md",
-        "bytes": 2090,
-        "sha256": "06a50b3ce05458fb4d83eb10b52483165b3928cd0ff04c400fc5976ccfffd2c8",
-        "role": "Companion paper: Euclidean geometry in the asymptotic spectrum of tensors",
-    },
-    {
-        "id": "pnp_note1_text",
-        "repo": PEQUALNP_REPO,
-        "relpath": "pequalnp_note1.txt",
-        "bytes": 91850,
-        "sha256": "f8afe8d27b1d85825ea43ce5ac142c0c14b6f5361923a7c6e19071334989b68f",
-        "role": "pequalnp.com/papers/note-1: 10 Lean-checked edge-function lower bounds",
-    },
-    {
-        "id": "pnp_proofs_readme",
-        "repo": PEQUALNP_REPO,
-        "relpath": "pequalnp_proofs_README.md",
-        "bytes": 4057,
-        "sha256": "3978f486edf474c49c52064f3d74ad00bc8f850ccdae4fed8c906970dfc3b6f5",
-        "role": "open-goat/pequalnp-proofs checker contract & lemma-leasing architecture",
-    },
-    {
-        "id": "oai_spectral_flat_law_lean",
-        "repo": OPENAI_MATH_REPO,
-        "relpath": "s93_forensic_cache/openai_math/SpectralFlatLaw.lean",
-        "bytes": 5898,
-        "sha256": "b6e4a67710c1dae1852e9906a171150cc40dbca87ceb1ee33e8d918d57ee44d3",
-        "role": "CATZero X + convex Euclidean chart -> P.diagonal = meanWidth",
-    },
-    {
-        "id": "oai_rational_circuits_lean",
-        "repo": OPENAI_MATH_REPO,
-        "relpath": "s93_forensic_cache/openai_math/RationalCircuits.lean",
-        "bytes": 2431,
-        "sha256": "f25885e4de68fbcf80225455884dfeab932f512f27d42e10dde4531ae249bcd6",
-        "role": "Internal rational-circuit model with Build.div over FractionRing(MvPolynomial)",
-    },
-    {
-        "id": "oai_field_formula_lean",
-        "repo": OPENAI_MATH_REPO,
-        "relpath": "s93_forensic_cache/openai_math/FieldFormula.lean",
-        "bytes": 1053,
-        "sha256": "d5d83f16abde382ebf336c7cc9d73abf85daea3f1d94a9796a33a8bddea3fbb1",
-        "role": "omega_eq (F : Field) : omega F = 9/4 & Rectangle.exponent_eq",
-    },
-    {
-        "id": "oai_comparator_matrix_exponent_lean",
-        "repo": OPENAI_MATH_REPO,
-        "relpath": "s93_forensic_cache/openai_math/Comparator_MatrixExponent.lean",
-        "bytes": 4504,
-        "sha256": "a56cd2267e261903bb62e18eaa4f4663c81dfea83510f20eb19617a42e640534",
-        "role": "Isolated division-free Comparator challenge file (3 sorry stubs)",
-    },
-    {
-        "id": "pnp_check_lemma_lean",
-        "repo": PEQUALNP_REPO,
-        "relpath": "s93_forensic_cache/pequalnp_proofs/CheckLemma.lean",
-        "bytes": 30349,
-        "sha256": "86997b026ef2b80d738df77f4c214166cf5b0b2ea8cc98d4bd3c8b5e420dbdd5",
-        "role": "Kernel replay, statement-env isolation, axiom allowlist, reduce text/waste screens",
-    },
-    {
-        "id": "pnp_outside_guard_mjs",
-        "repo": PEQUALNP_REPO,
-        "relpath": "s93_forensic_cache/pequalnp_proofs/outside-guard.mjs",
-        "bytes": 36528,
-        "sha256": "a4fde1897820a2a4a3e0d74bf1079259e310de1f1ede37c9a91adaf895842781",
-        "role": "PR intake guard (plain blob 100644, UTF-8/NUL/bidi, header-only imports)",
-    },
+PINNED_WAVE6_SOURCES: tuple[MappingProxyType[str, Any], ...] = tuple(
+    MappingProxyType(row)
+    for row in (
+        {
+            "id": "oai_omega94_readme",
+            "repo": OPENAI_MATH_REPO,
+            "relpath": "openai_omega_9_4_README.md",
+            "bytes": 1921,
+            "sha256": "c83864717e5f42acbbef76c7a17a4a8a9ead8df9d07f7701e4a70eb97e127834",
+            "role": "OpenAI Nov 24 2026 omega_F = 9/4 preprint scope & citation",
+        },
+        {
+            "id": "oai_docs_107",
+            "repo": OPENAI_MATH_REPO,
+            "relpath": "openai_docs_107.md",
+            "bytes": 1972,
+            "sha256": "31d88810902fccb13f04d0e60e992cc5e2726d36379d4c4806391b96156ec01d",
+            "role": "Lean formalization scope (division-free Comparator statement & closed-form rectangular formula)",
+        },
+        {
+            "id": "oai_exact_exponent_lean",
+            "repo": OPENAI_MATH_REPO,
+            "relpath": "openai_ExactExponent.lean",
+            "bytes": 2869,
+            "sha256": "a0e2433ae4939e469e866c683499ea8b6e370ffd892a145c24120d2933a6c962",
+            "role": "Lean proofs of square_exponent (9/4), dual_exponent (1/2), rectangular_exponent",
+        },
+        {
+            "id": "oai_euclidean_spectrum_readme",
+            "repo": OPENAI_MATH_REPO,
+            "relpath": "openai_euclidean_spectrum_README.md",
+            "bytes": 2090,
+            "sha256": "06a50b3ce05458fb4d83eb10b52483165b3928cd0ff04c400fc5976ccfffd2c8",
+            "role": "Companion paper: Euclidean geometry in the asymptotic spectrum of tensors",
+        },
+        {
+            "id": "pnp_note1_text",
+            "repo": PEQUALNP_REPO,
+            "relpath": "pequalnp_note1.txt",
+            "bytes": 91850,
+            "sha256": "f8afe8d27b1d85825ea43ce5ac142c0c14b6f5361923a7c6e19071334989b68f",
+            "role": "pequalnp.com/papers/note-1: 10 Lean-checked edge-function lower bounds",
+        },
+        {
+            "id": "pnp_proofs_readme",
+            "repo": PEQUALNP_REPO,
+            "relpath": "pequalnp_proofs_README.md",
+            "bytes": 4057,
+            "sha256": "3978f486edf474c49c52064f3d74ad00bc8f850ccdae4fed8c906970dfc3b6f5",
+            "role": "open-goat/pequalnp-proofs checker contract & lemma-leasing architecture",
+        },
+        {
+            "id": "oai_spectral_flat_law_lean",
+            "repo": OPENAI_MATH_REPO,
+            "relpath": "s93_forensic_cache/openai_math/SpectralFlatLaw.lean",
+            "bytes": 5898,
+            "sha256": "b6e4a67710c1dae1852e9906a171150cc40dbca87ceb1ee33e8d918d57ee44d3",
+            "role": "CATZero X + convex Euclidean chart -> P.diagonal = meanWidth",
+        },
+        {
+            "id": "oai_rational_circuits_lean",
+            "repo": OPENAI_MATH_REPO,
+            "relpath": "s93_forensic_cache/openai_math/RationalCircuits.lean",
+            "bytes": 2431,
+            "sha256": "f25885e4de68fbcf80225455884dfeab932f512f27d42e10dde4531ae249bcd6",
+            "role": "Internal rational-circuit model with Build.div over FractionRing(MvPolynomial)",
+        },
+        {
+            "id": "oai_field_formula_lean",
+            "repo": OPENAI_MATH_REPO,
+            "relpath": "s93_forensic_cache/openai_math/FieldFormula.lean",
+            "bytes": 1053,
+            "sha256": "d5d83f16abde382ebf336c7cc9d73abf85daea3f1d94a9796a33a8bddea3fbb1",
+            "role": "omega_eq (F : Field) : omega F = 9/4 & Rectangle.exponent_eq",
+        },
+        {
+            "id": "oai_comparator_matrix_exponent_lean",
+            "repo": OPENAI_MATH_REPO,
+            "relpath": "s93_forensic_cache/openai_math/Comparator_MatrixExponent.lean",
+            "bytes": 4504,
+            "sha256": "a56cd2267e261903bb62e18eaa4f4663c81dfea83510f20eb19617a42e640534",
+            "role": "Isolated division-free Comparator challenge file (3 sorry stubs)",
+        },
+        {
+            "id": "pnp_check_lemma_lean",
+            "repo": PEQUALNP_REPO,
+            "relpath": "s93_forensic_cache/pequalnp_proofs/CheckLemma.lean",
+            "bytes": 30349,
+            "sha256": "86997b026ef2b80d738df77f4c214166cf5b0b2ea8cc98d4bd3c8b5e420dbdd5",
+            "role": "Kernel replay, statement-env isolation, axiom allowlist, reduce text/waste screens",
+        },
+        {
+            "id": "pnp_outside_guard_mjs",
+            "repo": PEQUALNP_REPO,
+            "relpath": "s93_forensic_cache/pequalnp_proofs/outside-guard.mjs",
+            "bytes": 36528,
+            "sha256": "a4fde1897820a2a4a3e0d74bf1079259e310de1f1ede37c9a91adaf895842781",
+            "role": "PR intake guard (plain blob 100644, UTF-8/NUL/bidi, header-only imports)",
+        },
+    )
 )
 
-UPSTREAM_EXPEDITION_CERTS: tuple[dict[str, str], ...] = (
-    {
-        "track": "S41",
-        "cert_file": "track-s41-praxis-witness-encryption-tomography/praxis_we_tomography_certificate.json",
-        "cert_sha256": "006e0eb496188cf7c603e70ecb388838ab1112ece30481717856dd0cc9f67902",
-        "bridge": "Polya 0/512 sign-map barrier & SOS rank-gap vs circuit lower-bound barriers",
-    },
-    {
-        "track": "S44",
-        "cert_file": "track-s44-formal-agent-quantum-hodge-tomography/formal_agent_quantum_hodge_certificate.json",
-        "cert_sha256": "214a1824a7d1705b49e01b6ada6a2a737d83fe74b35ab1133b7db20bd32e6015",
-        "bridge": "Prior static pequalnp proof-envelope pre-filter vs live CheckLemma.lean kernel replay",
-    },
-    {
-        "track": "S75",
-        "cert_file": "track-s75-vp-vnp-formal-audit/s75_vp_vnp_certificate.json",
-        "cert_sha256": "7e383c1cfe04937277be7f8f4ff4305984d51ecd81858eebdd67e45238823224",
-        "bridge": "Anthropic vp-vnp Thm C.1 CAT(0), Thm D.2 Flat vs Contracting, Rem D.3 det G = -1/4",
-    },
-    {
-        "track": "S82",
-        "cert_file": "track-s82-vpvnp-cross-field-propagation/s82_vpvnp_propagation_certificate.json",
-        "cert_sha256": "10c1203cd9c9f80d4082f4cdbbd09f60624aa1d4fd6b49c70ec5d622f0d2f76b",
-        "bridge": "Executable T-13..T-15 formal trust gates & non-Euclidean code rank-metric witness",
-    },
+UPSTREAM_EXPEDITION_CERTS: tuple[MappingProxyType[str, str], ...] = tuple(
+    MappingProxyType(row)
+    for row in (
+        {
+            "track": "S41",
+            "cert_file": "track-s41-praxis-witness-encryption-tomography/praxis_we_tomography_certificate.json",
+            "cert_sha256": "006e0eb496188cf7c603e70ecb388838ab1112ece30481717856dd0cc9f67902",
+            "bridge": "Polya 0/512 sign-map barrier & SOS rank-gap vs circuit lower-bound barriers",
+        },
+        {
+            "track": "S44",
+            "cert_file": "track-s44-formal-agent-quantum-hodge-tomography/formal_agent_quantum_hodge_certificate.json",
+            "cert_sha256": "214a1824a7d1705b49e01b6ada6a2a737d83fe74b35ab1133b7db20bd32e6015",
+            "bridge": "Prior static pequalnp proof-envelope pre-filter vs live CheckLemma.lean kernel replay",
+        },
+        {
+            "track": "S75",
+            "cert_file": "track-s75-vp-vnp-formal-audit/s75_vp_vnp_certificate.json",
+            "cert_sha256": "7e383c1cfe04937277be7f8f4ff4305984d51ecd81858eebdd67e45238823224",
+            "bridge": "Anthropic vp-vnp Thm C.1 CAT(0), Thm D.2 Flat vs Contracting, Rem D.3 det G = -1/4",
+        },
+        {
+            "track": "S82",
+            "cert_file": "track-s82-vpvnp-cross-field-propagation/s82_vpvnp_propagation_certificate.json",
+            "cert_sha256": "10c1203cd9c9f80d4082f4cdbbd09f60624aa1d4fd6b49c70ec5d622f0d2f76b",
+            "bridge": "Executable T-13..T-15 formal trust gates & non-Euclidean code rank-metric witness",
+        },
+    )
 )
 
-PEQUALNP_NOTE1_ROWS: tuple[dict[str, str], ...] = (
-    {"id": "L-meta-204", "file": "MetaComplexity/L204.lean", "run": "run-013633", "sha256": "1308ac8f2ec851e9b357f2e2242c5d49b6d543dffb3dfab3625352bde6c063e7", "summary": "girth >= 7, hub dist >= 7: circuit size >= |A| + |E| + tau(G) - 1"},
-    {"id": "L-meta-104", "file": "MetaComplexity/L104.lean", "run": "run-011343", "sha256": "75617a57212dbd89c15fc7543fda34d11bd64b5b81c8dc9b7ab093d702d02bac", "summary": "forest with an edge: circuit size >= |E| + tau(G) - 1"},
-    {"id": "L-meta-102", "file": "MetaComplexity/L102.lean", "run": "run-011301", "sha256": "45cd27aa7813352e70f976a056ccfeaf37973bc64398a5f5931ec66bf9c2a4ab", "summary": "path P_n: exact circuit size n + floor(n/2) - 2 for n >= 2"},
-    {"id": "L-meta-106", "file": "MetaComplexity/L106.lean", "run": "run-012105", "sha256": "71511d285c9435cdf5577c9fffb39c008550b3d2f426cadf94f69f79d45c0ccb", "summary": "cycle C_n (n >= 5): exact circuit size n + ceil(n/2) - 1"},
-    {"id": "L-meta-105", "file": "MetaComplexity/L105.lean", "run": "run-011310", "sha256": "dbe2df52532b13cf0ec8c8a2c8ae4c5829fa927c690b2642d78adc637e2e7c7e", "summary": "any graph with edge & vertex cover T: upper bound |E| + |T| - 1"},
-    {"id": "L-meta-154", "file": "MetaComplexity/L154.lean", "run": "run-013182", "sha256": "f851f344c54868121423fad1ea74b870e8490a73d12fad7571543d902d279aee", "summary": "monotone (no NOT gate) upper bound |E| + |T| - 1"},
-    {"id": "L-meta-115", "file": "MetaComplexity/L115.lean", "run": "run-012892", "sha256": "1459e770fd0425a4e4a43eae5356cc05fceab461496ddb7e4d90d7221db2170d", "summary": "girth >= 9, hub dist >= 7: monotone lower bound |E| + |T| - 1"},
-    {"id": "L-meta-113", "file": "MetaComplexity/L113.lean", "run": "run-014387", "sha256": "64498f1b781d0e16890eb0d1abfb3848286943fc834aafeee1439791c2d1f928", "summary": "girth >= 9, hub dist >= 9: NOT elimination without size blow-up"},
-    {"id": "L-meta-112", "file": "MetaComplexity/L112.lean", "run": "run-011875", "sha256": "0a7cc50eb99404bdc7ede1de755cb90a1e173a52e3a43708c439a56cb9bb1c21", "summary": "4-cycle C_4 obstruction: exact size 3 < |E| + tau - 1 = 5 (biclique K_{2,2})"},
-    {"id": "L-meta-107", "file": "MetaComplexity/L107.lean", "run": "run-011915", "sha256": "259743e9dbcb05e04d0e034390b10a51adaf8f57bb1e552b733b4b27aa501992", "summary": "no-pair-funnel reader lemma: (3,4) gate-elimination step"},
+PEQUALNP_NOTE1_ROWS: tuple[MappingProxyType[str, str], ...] = tuple(
+    MappingProxyType(row)
+    for row in (
+        {"id": "L-meta-204", "file": "MetaComplexity/L204.lean", "run": "run-013633", "sha256": "1308ac8f2ec851e9b357f2e2242c5d49b6d543dffb3dfab3625352bde6c063e7", "summary": "girth >= 7, hub dist >= 7: circuit size >= |A| + |E| + tau(G) - 1"},
+        {"id": "L-meta-104", "file": "MetaComplexity/L104.lean", "run": "run-011343", "sha256": "75617a57212dbd89c15fc7543fda34d11bd64b5b81c8dc9b7ab093d702d02bac", "summary": "forest with an edge: circuit size >= |E| + tau(G) - 1"},
+        {"id": "L-meta-102", "file": "MetaComplexity/L102.lean", "run": "run-011301", "sha256": "45cd27aa7813352e70f976a056ccfeaf37973bc64398a5f5931ec66bf9c2a4ab", "summary": "path P_n: exact circuit size n + floor(n/2) - 2 for n >= 2"},
+        {"id": "L-meta-106", "file": "MetaComplexity/L106.lean", "run": "run-012105", "sha256": "71511d285c9435cdf5577c9fffb39c008550b3d2f426cadf94f69f79d45c0ccb", "summary": "cycle C_n (n >= 5): exact circuit size n + ceil(n/2) - 1"},
+        {"id": "L-meta-105", "file": "MetaComplexity/L105.lean", "run": "run-011310", "sha256": "dbe2df52532b13cf0ec8c8a2c8ae4c5829fa927c690b2642d78adc637e2e7c7e", "summary": "any graph with edge & vertex cover T: upper bound |E| + |T| - 1"},
+        {"id": "L-meta-154", "file": "MetaComplexity/L154.lean", "run": "run-013182", "sha256": "f851f344c54868121423fad1ea74b870e8490a73d12fad7571543d902d279aee", "summary": "monotone (no NOT gate) upper bound |E| + |T| - 1"},
+        {"id": "L-meta-115", "file": "MetaComplexity/L115.lean", "run": "run-012892", "sha256": "1459e770fd0425a4e4a43eae5356cc05fceab461496ddb7e4d90d7221db2170d", "summary": "girth >= 9, hub dist >= 7: monotone lower bound |E| + |T| - 1"},
+        {"id": "L-meta-113", "file": "MetaComplexity/L113.lean", "run": "run-014387", "sha256": "64498f1b781d0e16890eb0d1abfb3848286943fc834aafeee1439791c2d1f928", "summary": "girth >= 9, hub dist >= 9: NOT elimination without size blow-up"},
+        {"id": "L-meta-112", "file": "MetaComplexity/L112.lean", "run": "run-011875", "sha256": "0a7cc50eb99404bdc7ede1de755cb90a1e173a52e3a43708c439a56cb9bb1c21", "summary": "4-cycle C_4 obstruction: exact size 3 < |E| + tau - 1 = 5 (biclique K_{2,2})"},
+        {"id": "L-meta-107", "file": "MetaComplexity/L107.lean", "run": "run-011915", "sha256": "259743e9dbcb05e04d0e034390b10a51adaf8f57bb1e552b733b4b27aa501992", "summary": "no-pair-funnel reader lemma: (3,4) gate-elimination step"},
+    )
 )
 
-PEQUALNP_CIRCUIT_HELPERS: tuple[dict[str, str], ...] = (
-    {"name": "Depth3.lean", "sha256": "ada3488f0a54069a8cfe297a00f9eb9f3759bccb61f2bedbe36973b582084824", "barrier_class": "Depth-3 circuit layering (classical AC^0 / bounded-depth)"},
-    {"name": "Discriminator.lean", "sha256": "e4bdb389f5e76aaaa9bab253a578519c0f2299defd05c3da19bca3fd9167c38d", "barrier_class": "HMPST discriminator lemma (depth-2 TC^0 / threshold barrier)"},
-    {"name": "Lindsey.lean", "sha256": "252d50035309001abc22e457c6c94882215ed2e276ad06bba792f612655bae03", "barrier_class": "Lindsey inner-product discrepancy lemma (communication / sign-rank)"},
-    {"name": "ParitySmol.lean", "sha256": "bbc98e27076684dd43331c006fad2c18497dfedf5b178506e53d34d35a4209ae", "barrier_class": "Razborov-Smolensky F_3 polynomial approx (natural-proofs barrier)"},
-    {"name": "SatFive.lean", "sha256": "d1aeffbd3cc6138a464504158f2cbb89934f6bf7271d195a1d2efd590b58a650", "barrier_class": "4-bit clause-gadget encoding for fine-grained k-SAT reductions"},
+PEQUALNP_CIRCUIT_HELPERS: tuple[MappingProxyType[str, str], ...] = tuple(
+    MappingProxyType(row)
+    for row in (
+        {"name": "Depth3.lean", "sha256": "ada3488f0a54069a8cfe297a00f9eb9f3759bccb61f2bedbe36973b582084824", "barrier_class": "Depth-3 circuit layering (classical AC^0 / bounded-depth)"},
+        {"name": "Discriminator.lean", "sha256": "e4bdb389f5e76aaaa9bab253a578519c0f2299defd05c3da19bca3fd9167c38d", "barrier_class": "HMPST discriminator lemma (depth-2 TC^0 / threshold barrier)"},
+        {"name": "Lindsey.lean", "sha256": "252d50035309001abc22e457c6c94882215ed2e276ad06bba792f612655bae03", "barrier_class": "Lindsey inner-product discrepancy lemma (communication / sign-rank)"},
+        {"name": "ParitySmol.lean", "sha256": "bbc98e27076684dd43331c006fad2c18497dfedf5b178506e53d34d35a4209ae", "barrier_class": "Razborov-Smolensky F_3 polynomial approx (natural-proofs barrier)"},
+        {"name": "SatFive.lean", "sha256": "d1aeffbd3cc6138a464504158f2cbb89934f6bf7271d195a1d2efd590b58a650", "barrier_class": "4-bit clause-gadget encoding for fine-grained k-SAT reductions"},
+    )
 )
 
 _HEX64_CHARS = frozenset("0123456789abcdef")
@@ -543,10 +556,10 @@ def build_pillar2_forensic_trust_audit() -> dict[str, Any]:
             "proof_files_non_import_escapes": 0,
             "challenge_sorry_stubs": 0,
             "t13_statement_isolation": True,
-            "t14_dual_kernel_nanoda": True,
+            "t14_dual_kernel_nanoda": False,
             "t15_paper_lean_parity_honest": True,
-            "all_three_v23_gates_pass": eval_trust_scorecard(True, True, True),
-            "key_scope_note": "Zero external imports, 0 Classical.choice, 18/18 universal forall theorems, live Lean 4.36.0 + R10+ 15-class static gate",
+            "all_three_v23_gates_pass": eval_trust_scorecard(True, False, True),
+            "key_scope_note": "Zero external imports, 0 Classical.choice, 18/18 universal forall theorems, single Lean 4.36.0 kernel (no independent nanoda) + R12 static gate",
         },
     ]
 

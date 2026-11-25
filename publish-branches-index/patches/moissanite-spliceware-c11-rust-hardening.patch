@@ -1,0 +1,2825 @@
+diff --git a/substrates/c11/Makefile b/substrates/c11/Makefile
+index 8eedc13..35d7a1c 100644
+--- a/substrates/c11/Makefile
++++ b/substrates/c11/Makefile
+@@ -2,7 +2,9 @@
+ # Builds every canonical generation with the flags this repo verifies in CI/manual runs.
+ CC      ?= gcc
+ CFLAGS  ?= -O3 -Wall -Wextra -std=c11
++SANFLAGS ?= -O2 -Wall -Wextra -Werror -std=c11 -fsanitize=address,undefined -fno-sanitize-recover=all
+ BINS     = v1_genesis v2_adaptive_loop v3_evogenesis v4_unigenesis
++TEST_BINS = test_hardening_v1 test_hardening_v2 test_hardening_v3 test_hardening_v4
+ 
+ all: $(BINS)
+ 
+@@ -18,7 +20,20 @@ v3_evogenesis: v3_evogenesis.c
+ v4_unigenesis: v4_unigenesis.c
+ 	$(CC) $(CFLAGS) $< -o $@
+ 
+-clean:
+-	rm -f $(BINS)
++test: test_c11_hardening.c v1_genesis.c v2_adaptive_loop.c v3_evogenesis.c v4_unigenesis.c
++	@set -eu; \
++	tmpdir="$$(mktemp -d)"; \
++	trap 'rm -rf "$$tmpdir"' EXIT; \
++	$(CC) $(SANFLAGS) -I. -DTEST_SUBSTRATE_V1 test_c11_hardening.c -o "$$tmpdir/test_hardening_v1"; \
++	$(CC) $(SANFLAGS) -I. -DTEST_SUBSTRATE_V2 test_c11_hardening.c -o "$$tmpdir/test_hardening_v2"; \
++	$(CC) $(SANFLAGS) -I. -DTEST_SUBSTRATE_V3 test_c11_hardening.c -o "$$tmpdir/test_hardening_v3"; \
++	$(CC) $(SANFLAGS) -I. -DTEST_SUBSTRATE_V4 test_c11_hardening.c -o "$$tmpdir/test_hardening_v4"; \
++	"$$tmpdir/test_hardening_v1"; \
++	"$$tmpdir/test_hardening_v2"; \
++	"$$tmpdir/test_hardening_v3"; \
++	"$$tmpdir/test_hardening_v4"
+ 
+-.PHONY: all clean
++clean:
++	rm -f $(BINS) $(TEST_BINS)
++
++.PHONY: all test clean
+diff --git a/substrates/c11/test_c11_hardening.c b/substrates/c11/test_c11_hardening.c
+new file mode 100644
+index 0000000..64023f4
+--- /dev/null
++++ b/substrates/c11/test_c11_hardening.c
+@@ -0,0 +1,559 @@
++/* test_c11_hardening.c — ASan + UBSan regression suite for C11 substrates (S1..S4)
++ *
++ * Build & run via `make -C substrates/c11 test` (compiles each substrate under
++ * `-std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all`
++ * in a temporary directory cleaned up via shell trap; uses GCC/Clang
++ * `__attribute__((packed))` 1-byte alignment on `Cell`).
++ */
++#define SPLICEWARE_TEST_HARNESS 1
++
++#if defined(TEST_SUBSTRATE_V1)
++#include "v1_genesis.c"
++
++static int check_cond(int cond, const char *msg) {
++    if (!cond) {
++        fprintf(stderr, "[FAIL v1] %s\n", msg);
++        return 1;
++    }
++    return 0;
++}
++
++static int bind_loopback_udp(uint16_t *out_port) {
++    int s = socket(AF_INET, SOCK_DGRAM, 0);
++    if (s < 0) return -1;
++    int fl = fcntl(s, F_GETFL, 0);
++    if (fl < 0 || fcntl(s, F_SETFL, fl | O_NONBLOCK) < 0) {
++        close(s);
++        return -1;
++    }
++    struct sockaddr_in addr;
++    memset(&addr, 0, sizeof(addr));
++    addr.sin_family = AF_INET;
++    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    addr.sin_port = 0;
++    if (bind(s, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
++        close(s);
++        return -1;
++    }
++    socklen_t alen = sizeof(addr);
++    if (getsockname(s, (struct sockaddr *)&addr, &alen) < 0) {
++        close(s);
++        return -1;
++    }
++    *out_port = ntohs(addr.sin_port);
++    return s;
++}
++
++static void reset_arena(void) {
++    memset(arena, 0, sizeof(arena));
++    memset(names, 0, sizeof(names));
++    memset(occupied, 0, sizeof(occupied));
++    memset(ancestor_a, 0, sizeof(ancestor_a));
++    memset(ancestor_b, 0, sizeof(ancestor_b));
++}
++
++int main(void) {
++    int fails = 0;
++
++    /* S3: Unaligned odd-offset Cell hashing, resolve, and UDP datagram ingest under UBSan */
++    reset_arena();
++    Cell aligned;
++    memset(&aligned, 0, sizeof(aligned));
++    set_body_u16(&aligned, 512);
++    aligned.body[2] = 0x01;
++    aligned.body[3] = 0x42;
++    aligned.body[4] = 0x05;
++    aligned.body[5] = 0x00;
++
++    uint8_t odd_buf[sizeof(Cell) + 1];
++    odd_buf[0] = 0xEE;
++    memcpy(odd_buf + 1, &aligned, sizeof(Cell));
++
++    uint8_t h_aligned[32], h_odd[32];
++    hash_cell(&aligned, h_aligned);
++    hash_cell((const Cell *)(odd_buf + 1), h_odd);
++    fails += check_cond(memcmp(h_aligned, h_odd, 32) == 0, "S3: odd-offset hash_cell parity");
++
++    int slot = ingest(&aligned, NULL);
++    fails += check_cond(slot >= 0, "S3: aligned ingest succeeds");
++
++    uint8_t odd_hash_buf[33];
++    odd_hash_buf[0] = 0xCC;
++    memcpy(odd_hash_buf + 1, h_aligned, 32);
++    fails += check_cond(resolve(odd_hash_buf + 1) == slot, "S3: odd-offset resolve succeeds");
++
++    /* S4: flow() with unresident/zero champ and unresident ancestor_b must not index arena[-1] */
++    reset_arena();
++    uint16_t node_port = 0, peer_port = 0;
++    int node_sock = bind_loopback_udp(&node_port);
++    int peer_sock = bind_loopback_udp(&peer_port);
++    if (check_cond(node_sock >= 0 && peer_sock >= 0, "S4: loopback UDP sockets created") != 0) {
++        if (node_sock >= 0) close(node_sock);
++        if (peer_sock >= 0) close(peer_sock);
++        return 1;
++    }
++    struct sockaddr_in peer_sa;
++    memset(&peer_sa, 0, sizeof(peer_sa));
++    peer_sa.sin_family = AF_INET;
++    peer_sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    peer_sa.sin_port = htons(peer_port);
++
++    /* Build a trapping function cell (invalid opcode 0x7F -> step_branch returns 0 -> trap path) */
++    Cell trap_fn = {0};
++    set_body_u16(&trap_fn, 512);
++    trap_fn.body[2] = 0x7F;
++    uint8_t trap_fn_h[32];
++    fails += check_cond(ingest(&trap_fn, trap_fn_h) >= 0, "S4: ingest trap_fn");
++
++    Cell inp = {0};
++    inp.body[2] = 'Z';
++    uint8_t inp_h[32];
++    fails += check_cond(ingest(&inp, inp_h) >= 0, "S4: ingest inp");
++
++    Cell task = {0};
++    memcpy(task.left, trap_fn_h, 32);
++    memcpy(task.right, inp_h, 32);
++    set_body_u16(&task, 512);
++    uint8_t root_h[32];
++    fails += check_cond(ingest(&task, root_h) >= 0, "S4: ingest task");
++
++    /* Ingest ancestor_b only; keep champ zeroed -> resolve(champ) == -1 */
++    Cell b_cell = {0};
++    set_body_u16(&b_cell, 512);
++    uint8_t code_b[] = {0x01, 0x00, 0x02, 0x05, 0x00};
++    memcpy(&b_cell.body[2], code_b, sizeof(code_b));
++    fails += check_cond(ingest(&b_cell, ancestor_b) >= 0, "S4: ingest ancestor_b");
++
++    uint8_t zero_champ[32] = {0};
++    flow(node_sock, &peer_sa, root_h, zero_champ);
++
++    /* Non-zero missing champ must emit a 32-byte hash request without touching arena[-1] */
++    uint8_t missing_champ[32];
++    memset(missing_champ, 0x55, 32);
++    flow(node_sock, &peer_sa, root_h, missing_champ);
++    uint8_t req_buf[64];
++    ssize_t rn = recvfrom(peer_sock, req_buf, sizeof(req_buf), 0, NULL, NULL);
++    fails += check_cond(rn == 32 && memcmp(req_buf, missing_champ, 32) == 0,
++                        "S4: missing non-zero champ requested cleanly");
++
++    /* Now make champ valid and ancestor_b missing -> must also stay clean */
++    uint8_t saved_b[32];
++    memcpy(saved_b, ancestor_b, 32);
++    memset(ancestor_b, 0x77, 32);
++    flow(node_sock, &peer_sa, root_h, saved_b);
++    rn = recvfrom(peer_sock, req_buf, sizeof(req_buf), 0, NULL, NULL);
++    fails += check_cond(rn == 32 && memcmp(req_buf, ancestor_b, 32) == 0,
++                        "S4: missing ancestor_b requested cleanly");
++
++    /* S2: Fill all ARENA_CAP slots; verify ingest fails closed without modifying out_h or publishing dangling hashes */
++    reset_arena();
++    /* First ingest a valid winning single-strand task & its function/input cells */
++    Cell win_fn = {0};
++    set_body_u16(&win_fn, 512);
++    memcpy(&win_fn.body[2], code_b, sizeof(code_b));
++    uint8_t win_fn_h[32];
++    fails += check_cond(ingest(&win_fn, win_fn_h) >= 0, "S2: ingest win_fn");
++
++    Cell win_in = {0};
++    win_in.body[2] = 'Q';
++    uint8_t win_in_h[32];
++    fails += check_cond(ingest(&win_in, win_in_h) >= 0, "S2: ingest win_in");
++
++    Cell win_task = {0};
++    memcpy(win_task.left, win_fn_h, 32);
++    memcpy(win_task.right, win_in_h, 32);
++    set_body_u16(&win_task, 512);
++    uint8_t win_root[32];
++    fails += check_cond(ingest(&win_task, win_root) >= 0, "S2: ingest win_task");
++
++    int filled = 3;
++    for (int i = 0; filled < ARENA_CAP; i++) {
++        Cell filler = {0};
++        filler.body[0] = (uint8_t)(i & 0xFF);
++        filler.body[1] = (uint8_t)((i >> 8) & 0xFF);
++        filler.body[2] = (uint8_t)((i >> 16) & 0xFF);
++        filler.body[3] = 0xA5;
++        int sl = ingest(&filler, NULL);
++        if (sl >= 0) filled++;
++    }
++
++    Cell overflow_cell = {0};
++    overflow_cell.body[3] = 0x5A;
++    uint8_t sentinel[32];
++    memset(sentinel, 0xBB, 32);
++    uint8_t expected_sentinel[32];
++    memset(expected_sentinel, 0xBB, 32);
++    fails += check_cond(ingest(&overflow_cell, sentinel) == -1, "S2: full arena ingest returns -1");
++    fails += check_cond(memcmp(sentinel, expected_sentinel, 32) == 0,
++                        "S2: failed ingest does not emit dangling out_h");
++    uint8_t overflow_h[32];
++    hash_cell(&overflow_cell, overflow_h);
++    fails += check_cond(resolve(overflow_h) == -1, "S2: overflow cell not stored");
++    fails += check_cond(sacred_splice(&win_fn, &win_fn, overflow_h, sentinel) == -1,
++                        "S2: sacred_splice returns -1 on full arena");
++    fails += check_cond(memcmp(sentinel, expected_sentinel, 32) == 0,
++                        "S2: failed sacred_splice leaves out_fork untouched");
++
++    /* Run flow() on full arena: winning output cannot be ingested so peer must receive 0 bytes & root unchanged */
++    uint8_t root_before[32];
++    memcpy(root_before, win_root, 32);
++    uint8_t champ_full[32];
++    memcpy(champ_full, win_fn_h, 32);
++    flow(node_sock, &peer_sa, win_root, champ_full);
++    fails += check_cond(memcmp(win_root, root_before, 32) == 0,
++                        "S2: full-arena flow keeps root resident");
++    fails += check_cond(resolve(win_root) >= 0, "S2: root remains resolvable");
++    uint8_t peer_rx[sizeof(Cell)];
++    ssize_t prx = recvfrom(peer_sock, peer_rx, sizeof(peer_rx), 0, NULL, NULL);
++    fails += check_cond(prx < 0, "S2: full-arena flow publishes no dangling cell to peer");
++
++    /* UDP datagram arrival on aligned-copied Cell works cleanly when space exists */
++    reset_arena();
++    struct sockaddr_in node_sa;
++    memset(&node_sa, 0, sizeof(node_sa));
++    node_sa.sin_family = AF_INET;
++    node_sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    node_sa.sin_port = htons(node_port);
++    fails += check_cond(
++        sendto(peer_sock, &aligned, sizeof(Cell), 0, (struct sockaddr *)&node_sa, sizeof(node_sa)) == (ssize_t)sizeof(Cell),
++        "S3: send 1088B datagram to v1 node");
++    uint8_t empty_root[32] = {0}, empty_champ[32] = {0};
++    flow(node_sock, &peer_sa, empty_root, empty_champ);
++    fails += check_cond(memcmp(empty_root, h_aligned, 32) == 0 && resolve(empty_root) >= 0,
++                        "S3: UDP datagram ingested via aligned Cell copy");
++
++    close(node_sock);
++    close(peer_sock);
++    if (fails == 0) printf("PASS test_c11_hardening (v1_genesis: S2, S3, S4)\n");
++    return fails ? 1 : 0;
++}
++
++#elif defined(TEST_SUBSTRATE_V2)
++#include "v2_adaptive_loop.c"
++
++static int check_cond(int cond, const char *msg) {
++    if (!cond) {
++        fprintf(stderr, "[FAIL v2] %s\n", msg);
++        return 1;
++    }
++    return 0;
++}
++
++int main(void) {
++    int fails = 0;
++    (void)ancestor_a;
++    Cell c = {0};
++    set_body_u16(&c, 512);
++    uint8_t code[] = {0x01, 0x00, 0x02, 0x05, 0x00};
++    memcpy(&c.body[CODE_START], code, sizeof(code));
++
++    uint8_t odd_buf[sizeof(Cell) + 1];
++    odd_buf[0] = 0xAA;
++    memcpy(odd_buf + 1, &c, sizeof(Cell));
++    uint8_t h1[32], h2[32];
++    hash_cell(&c, h1);
++    hash_cell((const Cell *)(odd_buf + 1), h2);
++    fails += check_cond(memcmp(h1, h2, 32) == 0, "S3(v2): odd-offset hash_cell parity");
++
++    /* Exercise v2 flow() on loopback UDP datagram (aligned copy path) */
++    int s = socket(AF_INET, SOCK_DGRAM, 0);
++    if (check_cond(s >= 0, "S3(v2): socket udp") != 0) return 1;
++    int fl = fcntl(s, F_GETFL, 0);
++    if (check_cond(fl >= 0 && fcntl(s, F_SETFL, fl | O_NONBLOCK) == 0, "S3(v2): nonblock udp") != 0) {
++        close(s);
++        return 1;
++    }
++    struct sockaddr_in sa;
++    memset(&sa, 0, sizeof(sa));
++    sa.sin_family = AF_INET;
++    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    sa.sin_port = 0;
++    if (check_cond(bind(s, (struct sockaddr *)&sa, sizeof(sa)) == 0, "S3(v2): bind udp") != 0) {
++        close(s);
++        return 1;
++    }
++    socklen_t sal = sizeof(sa);
++    if (check_cond(getsockname(s, (struct sockaddr *)&sa, &sal) == 0, "S3(v2): getsockname") != 0) {
++        close(s);
++        return 1;
++    }
++    fails += check_cond(
++        sendto(s, &c, sizeof(Cell), 0, (struct sockaddr *)&sa, sizeof(sa)) == (ssize_t)sizeof(Cell),
++        "S3(v2): sendto");
++    uint8_t v2_root[32] = {0}, v2_champ[32] = {0};
++    flow(s, &sa, v2_root, v2_champ);
++    fails += check_cond(memcmp(v2_root, h1, 32) == 0 && resolve(v2_root) >= 0, "S3(v2): flow ingested");
++    close(s);
++
++    int filled = 1;
++    for (int i = 0; filled < ARENA_CAP; i++) {
++        Cell f = {0};
++        f.body[0] = (uint8_t)(i & 0xFF);
++        f.body[1] = (uint8_t)((i >> 8) & 0xFF);
++        f.body[2] = 0x33;
++        if (ingest(&f, NULL) >= 0) filled++;
++    }
++    Cell extra = {0};
++    extra.body[2] = 0xCC;
++    uint8_t sent[32];
++    memset(sent, 0xDD, 32);
++    uint8_t exp_sent[32];
++    memset(exp_sent, 0xDD, 32);
++    fails += check_cond(ingest(&extra, sent) == -1, "S2(v2): full arena returns -1");
++    fails += check_cond(memcmp(sent, exp_sent, 32) == 0, "S2(v2): out_h untouched on full arena");
++    if (fails == 0) printf("PASS test_c11_hardening (v2_adaptive_loop: S2, S3)\n");
++    return fails ? 1 : 0;
++}
++
++#elif defined(TEST_SUBSTRATE_V3)
++#include "v3_evogenesis.c"
++
++static int check_cond(int cond, const char *msg) {
++    if (!cond) {
++        fprintf(stderr, "[FAIL v3] %s\n", msg);
++        return 1;
++    }
++    return 0;
++}
++
++static int bind_loopback_udp(uint16_t *out_port) {
++    int s = socket(AF_INET, SOCK_DGRAM, 0);
++    if (s < 0) return -1;
++    int fl = fcntl(s, F_GETFL, 0);
++    if (fl < 0 || fcntl(s, F_SETFL, fl | O_NONBLOCK) < 0) {
++        close(s);
++        return -1;
++    }
++    struct sockaddr_in addr;
++    memset(&addr, 0, sizeof(addr));
++    addr.sin_family = AF_INET;
++    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    addr.sin_port = 0;
++    if (bind(s, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
++        close(s);
++        return -1;
++    }
++    socklen_t alen = sizeof(addr);
++    if (getsockname(s, (struct sockaddr *)&addr, &alen) < 0) {
++        close(s);
++        return -1;
++    }
++    *out_port = ntohs(addr.sin_port);
++    return s;
++}
++
++static void reset_v3_arena(void) {
++    memset(arena, 0, sizeof(arena));
++    memset(names, 0, sizeof(names));
++    memset(occupied, 0, sizeof(occupied));
++}
++
++int main(void) {
++    int fails = 0;
++
++    /* S1: Feed identical 1,088-byte cell twice over non-blocking UDP, then a distinct third cell */
++    reset_v3_arena();
++    uint16_t recv_port = 0, send_port = 0;
++    udp_sock = bind_loopback_udp(&recv_port);
++    int tx_sock = bind_loopback_udp(&send_port);
++    if (check_cond(udp_sock >= 0 && tx_sock >= 0, "S1: loopback UDP sockets created") != 0) {
++        if (tx_sock >= 0) close(tx_sock);
++        if (udp_sock >= 0) {
++            close(udp_sock);
++            udp_sock = -1;
++        }
++        return 1;
++    }
++
++    struct sockaddr_in dst;
++    memset(&dst, 0, sizeof(dst));
++    dst.sin_family = AF_INET;
++    dst.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    dst.sin_port = htons(recv_port);
++
++    Cell c1;
++    build_seed_cell(&c1);
++    uint8_t exp_h1[32];
++    hash_cell(&c1, exp_h1);
++
++    /* Packet 1: genuinely new cell */
++    fails += check_cond(
++        sendto(tx_sock, &c1, CELL_BYTES, 0, (struct sockaddr *)&dst, sizeof(dst)) == CELL_BYTES,
++        "S1: send first cell");
++    uint8_t got_h[32];
++    memset(got_h, 0xEE, 32);
++    bool got_new = false;
++    poll_network(got_h, &got_new);
++    fails += check_cond(got_new == true, "S1: first arrival sets got_new_cell = true");
++    fails += check_cond(memcmp(got_h, exp_h1, 32) == 0, "S1: stored hash matches hash_cell(&c1)");
++    fails += check_cond(arena_lookup(exp_h1) >= 0, "S1: cell resident in arena");
++
++    /* Packet 2: exact duplicate of resident cell -> got_new_cell MUST be reset to false */
++    fails += check_cond(
++        sendto(tx_sock, &c1, CELL_BYTES, 0, (struct sockaddr *)&dst, sizeof(dst)) == CELL_BYTES,
++        "S1: send duplicate cell");
++    memset(got_h, 0xDD, 32);
++    got_new = true;
++    poll_network(got_h, &got_new);
++    fails += check_cond(got_new == false, "S1: duplicate arrival resets got_new_cell to false");
++
++    /* Packet 3: distinct cell -> got_new_cell MUST become true again */
++    Cell c2 = c1;
++    c2.body[CODE_START] = OP_ONE;
++    uint8_t exp_h2[32];
++    hash_cell(&c2, exp_h2);
++    fails += check_cond(
++        sendto(tx_sock, &c2, CELL_BYTES, 0, (struct sockaddr *)&dst, sizeof(dst)) == CELL_BYTES,
++        "S1: send third distinct cell");
++    got_new = false;
++    poll_network(got_h, &got_new);
++    fails += check_cond(got_new == true, "S1: distinct third cell sets got_new_cell = true");
++    fails += check_cond(memcmp(got_h, exp_h2, 32) == 0, "S1: third cell hash matches");
++
++    /* S2: Insert ARENA_CAP + 1 distinct cells; verify fail-closed full arena preserves every resident */
++    reset_v3_arena();
++    Cell seed_a;
++    build_seed_cell(&seed_a);
++    uint8_t seed_h[32];
++    fails += check_cond(arena_put(&seed_a, seed_h) >= 0, "S2: store seed_a");
++
++    int count = 1;
++    for (int i = 0; count < ARENA_CAP; i++) {
++        Cell c;
++        memset(&c, 0, sizeof(c));
++        c.body[0] = (uint8_t)(i & 0xFF);
++        c.body[1] = (uint8_t)((i >> 8) & 0xFF);
++        c.body[2] = 0xA5;
++        uint8_t h[32];
++        int sl = arena_put(&c, h);
++        if (sl >= 0) {
++            uint8_t verify_h[32];
++            hash_cell(&arena[sl], verify_h);
++            if (memcmp(verify_h, h, 32) != 0) {
++                fails += check_cond(0, "S2: stored slot bytes hash matches name");
++                break;
++            }
++            count++;
++        }
++    }
++
++    /* ARENA_CAP + 1 distinct cell MUST return -1 and leave out_hash & all residents untouched */
++    Cell extra;
++    memset(&extra, 0, sizeof(extra));
++    extra.body[2] = 0x5A;
++    uint8_t extra_out[32];
++    memset(extra_out, 0xCC, 32);
++    uint8_t exp_unchanged[32];
++    memset(exp_unchanged, 0xCC, 32);
++    bool ins_flag = true;
++    int extra_slot = arena_put_status(&extra, extra_out, &ins_flag);
++    fails += check_cond(extra_slot == -1, "S2: ARENA_CAP+1 insert returns -1");
++    fails += check_cond(ins_flag == false, "S2: ARENA_CAP+1 inserted_out is false");
++    fails += check_cond(memcmp(extra_out, exp_unchanged, 32) == 0,
++                        "S2: ARENA_CAP+1 leaves out_hash untouched");
++
++    /* Duplicate of resident seed_a still succeeds (returns existing slot, inserted=false) */
++    uint8_t dup_h[32];
++    bool dup_ins = true;
++    int dup_slot = arena_put_status(&seed_a, dup_h, &dup_ins);
++    fails += check_cond(dup_slot >= 0 && dup_ins == false && memcmp(dup_h, seed_h, 32) == 0,
++                        "S2: resident duplicate still resolves on full arena");
++
++    /* Every single previously inserted cell must remain resolvable and hash-verified */
++    int lost = 0;
++    if (arena_lookup(seed_h) < 0) lost++;
++    for (int i = 0; i < ARENA_CAP - 1; i++) {
++        Cell c;
++        memset(&c, 0, sizeof(c));
++        c.body[0] = (uint8_t)(i & 0xFF);
++        c.body[1] = (uint8_t)((i >> 8) & 0xFF);
++        c.body[2] = 0xA5;
++        uint8_t h[32];
++        hash_cell(&c, h);
++        int sl = arena_lookup(h);
++        if (sl < 0) {
++            lost++;
++        } else {
++            uint8_t vh[32];
++            hash_cell(&arena[sl], vh);
++            if (memcmp(vh, h, 32) != 0) lost++;
++        }
++    }
++    fails += check_cond(lost == 0, "S2: zero residents lost after full-arena rejection");
++
++    /* sacred_splice on full arena fails closed (returns false) */
++    Cell child_out;
++    uint8_t ent[32] = {1, 2, 3};
++    fails += check_cond(sacred_splice(&seed_a, &seed_a, seed_h, seed_h, ent, &child_out) == false,
++                        "S2: sacred_splice returns false on full arena");
++
++    /* poll_network on full arena ignores unstoreable new cell without setting got_new_cell */
++    fails += check_cond(
++        sendto(tx_sock, &extra, CELL_BYTES, 0, (struct sockaddr *)&dst, sizeof(dst)) == CELL_BYTES,
++        "S2: send new cell to full arena");
++    got_new = false;
++    poll_network(got_h, &got_new);
++    fails += check_cond(got_new == false, "S2: full-arena gossip does not report stored new cell");
++
++    /* Exercise remaining v3 helpers under ASan+UBSan */
++    int64_t err_out = 0;
++    fails += check_cond(score_anchors(&c1, &err_out) >= 1, "S1(v3): score_anchors clean");
++    Cell mut_out;
++    uint8_t mut_cod = 0;
++    uint8_t ent_m[32] = {7, 1, 2, 3};
++    (void)mutate_cell(&c1, exp_h1, ent_m, &mut_out, &mut_cod);
++    adapt_prior(&c1, mut_cod, true);
++
++    close(tx_sock);
++    close(udp_sock);
++    udp_sock = -1;
++    if (fails == 0) printf("PASS test_c11_hardening (v3_evogenesis: S1, S2)\n");
++    return fails ? 1 : 0;
++}
++
++#elif defined(TEST_SUBSTRATE_V4)
++#include "v4_unigenesis.c"
++
++static int check_cond(int cond, const char *msg) {
++    if (!cond) {
++        fprintf(stderr, "[FAIL v4] %s\n", msg);
++        return 1;
++    }
++    return 0;
++}
++
++int main(void) {
++    int fails = 0;
++    srand(42u);
++    /* S3(v4): Odd-offset Cell header read/write under UBSan */
++    uint8_t odd_buf[sizeof(Cell) + 1];
++    odd_buf[0] = 0x77;
++    Cell *unaligned = (Cell *)(odd_buf + 1);
++    seed_cell(unaligned, 13ULL);
++    fails += check_cond(verify_triangular_anchor(unaligned) == 1,
++                        "S3(v4): odd-offset triangular anchor valid");
++    int32_t fit = evaluate_cell(unaligned);
++    fails += check_cond(fit > 0 && get_hdr_i32(unaligned, HDR_FITNESS) == fit,
++                        "S3(v4): odd-offset evaluate_cell and get_hdr_i32 clean");
++    mutate_cell(unaligned);
++    fails += check_cond(get_hdr_i32(unaligned, HDR_GENERATION) == 1,
++                        "S3(v4): odd-offset mutate_cell increments generation cleanly");
++
++    /* Untrusted migrant weights at INT32_MAX / INT32_MIN must not trigger signed overflow UB */
++    for (int i = 0; i < 8; i++) set_hdr_i32(unaligned, HDR_WEIGHTS + i, INT32_MAX);
++    mutate_cell(unaligned);
++    adapt_prior(unaligned, 0, 100, 0);
++    fails += check_cond(get_hdr_i32(unaligned, HDR_WEIGHTS) == 1000,
++                        "S3(v4): INT32_MAX migrant weights clamp cleanly without UB");
++    for (int i = 0; i < 8; i++) set_hdr_i32(unaligned, HDR_WEIGHTS + i, INT32_MIN);
++    mutate_cell(unaligned);
++    adapt_prior(unaligned, 100, 0, 1);
++    fails += check_cond(get_hdr_i32(unaligned, HDR_WEIGHTS + 1) == 10,
++                        "S3(v4): INT32_MIN migrant weights clamp cleanly without UB");
++    if (fails == 0) printf("PASS test_c11_hardening (v4_unigenesis: S3)\n");
++    return fails ? 1 : 0;
++}
++
++#else
++#error "Define one of TEST_SUBSTRATE_V1..TEST_SUBSTRATE_V4"
++#endif
+diff --git a/substrates/c11/v1_genesis.c b/substrates/c11/v1_genesis.c
+index 2dbbc39..f9115be 100644
+--- a/substrates/c11/v1_genesis.c
++++ b/substrates/c11/v1_genesis.c
+@@ -1,8 +1,10 @@
++#define _POSIX_C_SOURCE 200809L
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <stdint.h>
+ #include <string.h>
+ #include <fcntl.h>
++#include <time.h>
+ #include <unistd.h>
+ #include <arpa/inet.h>
+ #include <sys/socket.h>
+@@ -18,6 +20,8 @@ typedef struct __attribute__((packed)) {
+     uint8_t body[1024];   // [0..1]: Fuel (0xFFFF == Fork) | [2..1023]: Bytes
+ } Cell;
+ 
++_Static_assert(sizeof(Cell) == 1088, "Cell must be strictly 1088 bytes");
++
+ #define ARENA_BITS 14
+ #define ARENA_CAP  (1 << ARENA_BITS)
+ 
+@@ -26,13 +30,31 @@ static uint8_t names[ARENA_CAP][32];
+ static uint8_t occupied[ARENA_CAP];
+ static uint8_t ancestor_a[32], ancestor_b[32];
+ 
++static inline uint16_t get_body_u16(const Cell *c) {
++    uint16_t v;
++    memcpy(&v, c->body, sizeof(v));
++    return v;
++}
++
++static inline void set_body_u16(Cell *c, uint16_t v) {
++    memcpy(c->body, &v, sizeof(v));
++}
++
++static inline uint32_t hash_slot_prefix(const uint8_t h[32]) {
++    uint32_t idx;
++    memcpy(&idx, h, sizeof(idx));
++    return idx & (ARENA_CAP - 1);
++}
++
+ // ─── 2. 256-BIT ARX SPONGE & O(1) CONTENT-ADDRESSED ARENA ────────────────────
+ static void hash_cell(const Cell *c, uint8_t out[32]) {
+     uint64_t s[4] = {0x6a09e667f3bcc908ULL, 0xbb67ae8584caa73bULL,
+                      0x3c6ef372fe94f82bULL, 0xa54ff53a5f1d36f1ULL};
+-    const uint64_t *w = (const uint64_t *)c;
++    const uint8_t *bytes = (const uint8_t *)c;
+     for (int i = 0; i < (int)(sizeof(Cell) / 8); i++) {
+-        s[i & 3] ^= w[i];
++        uint64_t w;
++        memcpy(&w, bytes + (size_t)i * 8, sizeof(w));
++        s[i & 3] ^= w;
+         for (int r = 0; r < 4; r++) {
+             s[0] += s[1]; s[1] = (s[1] << 13) | (s[1] >> 51); s[1] ^= s[0];
+             s[2] += s[3]; s[3] = (s[3] << 17) | (s[3] >> 47); s[3] ^= s[2];
+@@ -50,9 +72,9 @@ static int is_zero(const uint8_t h[32]) {
+ }
+ 
+ static int resolve(const uint8_t h[32]) {
+-    uint32_t idx = *(const uint32_t *)h & (ARENA_CAP - 1);
++    uint32_t idx = hash_slot_prefix(h);
+     for (int n = 0; n < ARENA_CAP; n++) {
+-        uint32_t slot = (idx + n) & (ARENA_CAP - 1);
++        uint32_t slot = (idx + (uint32_t)n) & (ARENA_CAP - 1);
+         if (!occupied[slot]) return -1;
+         if (memcmp(names[slot], h, 32) == 0) return (int)slot;
+     }
+@@ -62,14 +84,14 @@ static int resolve(const uint8_t h[32]) {
+ static int ingest(const Cell *c, uint8_t out_h[32]) {
+     uint8_t h[32];
+     hash_cell(c, h);
+-    if (out_h) memcpy(out_h, h, 32);
+-    uint32_t idx = *(const uint32_t *)h & (ARENA_CAP - 1);
++    uint32_t idx = hash_slot_prefix(h);
+     for (int n = 0; n < ARENA_CAP; n++) {
+-        uint32_t slot = (idx + n) & (ARENA_CAP - 1);
++        uint32_t slot = (idx + (uint32_t)n) & (ARENA_CAP - 1);
+         if (!occupied[slot] || memcmp(names[slot], h, 32) == 0) {
+             arena[slot] = *c;
+             memcpy(names[slot], h, 32);
+             occupied[slot] = 1;
++            if (out_h) memcpy(out_h, h, 32);
+             return (int)slot;
+         }
+     }
+@@ -93,7 +115,7 @@ static uint16_t step_branch(const Cell *fn, const Cell *in, uint16_t fuel, Cell
+         else if (op == 0x06 && sp > 0)             { if (!stack[--sp]) return 0; }
+         else return 0;
+     }
+-    *(uint16_t *)out->body = fuel;
++    set_body_u16(out, fuel);
+     return fuel;
+ }
+ 
+@@ -122,15 +144,15 @@ static int map_seams(const uint8_t body[1024], uint16_t off[513], uint8_t depth[
+     return n;
+ }
+ 
+-static void sacred_splice(const Cell *pa, const Cell *pb, const uint8_t seed[32], uint8_t out_fork[32]) {
++static int sacred_splice(const Cell *pa, const Cell *pb, const uint8_t seed[32], uint8_t out_fork[32]) {
+     uint16_t oa[513], ob[513];
+     uint8_t  da[513], db[513];
+     int na = map_seams(pa->body, oa, da);
+     int nb = map_seams(pb->body, ob, db);
+ 
+     Cell ca = {0}, cb = {0};
+-    *(uint16_t *)ca.body = 512;
+-    *(uint16_t *)cb.body = 512;
++    set_body_u16(&ca, 512);
++    set_body_u16(&cb, 512);
+ 
+     int cut_a = (na > 0) ? (seed[0] % (na + 1)) : 0, cut_b = -1;
+     for (int i = 0; i <= nb; i++) {
+@@ -138,14 +160,14 @@ static void sacred_splice(const Cell *pa, const Cell *pb, const uint8_t seed[32]
+         if (db[probe] == da[cut_a]) { cut_b = probe; break; }
+     }
+     int head_len = oa[cut_a] - 2;
+-    memcpy(&ca.body[2], &pa->body[2], head_len);
++    memcpy(&ca.body[2], &pa->body[2], (size_t)head_len);
+     if (cut_b >= 0) {
+         int tail_len = ob[nb] - ob[cut_b];
+         if (2 + head_len + tail_len < 1023)
+-            memcpy(&ca.body[2 + head_len], &pb->body[ob[cut_b]], tail_len);
++            memcpy(&ca.body[2 + head_len], &pb->body[ob[cut_b]], (size_t)tail_len);
+     }
+ 
+-    memcpy(&cb.body[2], &pa->body[2], oa[na] - 2);
++    memcpy(&cb.body[2], &pa->body[2], (size_t)(oa[na] - 2));
+     if (na > 0) {
+         int target = oa[seed[2] % na];
+         uint8_t op = cb.body[target];
+@@ -153,16 +175,16 @@ static void sacred_splice(const Cell *pa, const Cell *pb, const uint8_t seed[32]
+         else if (op == 0x03) cb.body[target] = 0x04;
+         else if (op == 0x04) cb.body[target] = 0x03;
+         else if (op == 0x02 && oa[na] + 3 < 1023) {
+-            memmove(&cb.body[target + 4], &cb.body[target + 1], oa[na] - (target + 1));
++            memmove(&cb.body[target + 4], &cb.body[target + 1], (size_t)(oa[na] - (target + 1)));
+             cb.body[target + 1] = 0x01; cb.body[target + 2] = seed[3]; cb.body[target + 3] = 0x04;
+         }
+     }
+ 
+     Cell fork_cell = {0};
+-    *(uint16_t *)fork_cell.body = 0xFFFF;
+-    ingest(&ca, fork_cell.left);
+-    ingest(&cb, fork_cell.right);
+-    ingest(&fork_cell, out_fork);
++    set_body_u16(&fork_cell, 0xFFFF);
++    if (ingest(&ca, fork_cell.left) < 0) return -1;
++    if (ingest(&cb, fork_cell.right) < 0) return -1;
++    return ingest(&fork_cell, out_fork);
+ }
+ 
+ // ─── 5. CONTINUOUS FLOW LOOP (UDP WIRE <-> MITOSIS <-> LINEAGE) ──────────────
+@@ -175,10 +197,13 @@ static void flow(int sock, struct sockaddr_in *peer, uint8_t root[32], uint8_t c
+     if (n == 32) {
+         int hit = resolve(pkt);
+         if (hit >= 0) sendto(sock, &arena[hit], sizeof(Cell), MSG_DONTWAIT, (struct sockaddr *)&src, slen);
+-    } else if (n == sizeof(Cell)) {
++    } else if (n == (ssize_t)sizeof(Cell)) {
++        Cell incoming;
++        memcpy(&incoming, pkt, sizeof(Cell));
+         uint8_t arrived[32];
+-        ingest((const Cell *)pkt, arrived);
+-        if (memcmp(arrived, root, 32) > 0) memcpy(root, arrived, 32);
++        if (ingest(&incoming, arrived) >= 0 && memcmp(arrived, root, 32) > 0) {
++            memcpy(root, arrived, 32);
++        }
+     }
+ 
+     int r_slot = resolve(root);
+@@ -192,7 +217,7 @@ static void flow(int sock, struct sockaddr_in *peer, uint8_t root[32], uint8_t c
+     if (x_slot < 0) { sendto(sock, active->right, 32, MSG_DONTWAIT, (struct sockaddr *)peer, sizeof(*peer)); return; }
+ 
+     Cell *fn = &arena[f_slot], *in = &arena[x_slot];
+-    uint16_t f_hdr = *(uint16_t *)fn->body;
++    uint16_t f_hdr = get_body_u16(fn);
+ 
+     if (f_hdr == 0xFFFF) { // MITOSIS A/B FUEL TOURNAMENT
+         int a_slot = resolve(fn->left), b_slot = resolve(fn->right);
+@@ -208,84 +233,113 @@ static void flow(int sock, struct sockaddr_in *peer, uint8_t root[32], uint8_t c
+             hash_cell(&out_a, ha); hash_cell(&out_b, hb);
+             int a_wins = (fit_a > fit_b || (fit_a == fit_b && memcmp(ha, hb, 32) > 0));
+             Cell *win = a_wins ? &out_a : &out_b;
+-            memcpy(champ, a_wins ? fn->left : fn->right, 32);
+-            memcpy(win->left, champ, 32);
++            const uint8_t *win_champ = a_wins ? fn->left : fn->right;
++            memcpy(win->left, win_champ, 32);
+             memcpy(win->right, root, 32);
+-            ingest(win, root);
+-            sendto(sock, win, sizeof(Cell), MSG_DONTWAIT, (struct sockaddr *)peer, sizeof(*peer));
++            uint8_t new_root[32];
++            if (ingest(win, new_root) >= 0) {
++                memcpy(champ, win_champ, 32);
++                memcpy(root, new_root, 32);
++                sendto(sock, win, sizeof(Cell), MSG_DONTWAIT, (struct sockaddr *)peer, sizeof(*peer));
++            }
+             return;
+         }
+     } else { // SINGLE-STRAND REDUCTION
+         Cell out;
+-        if (step_branch(fn, in, *(uint16_t *)active->body, &out) > 0) {
+-            memcpy(champ, active->left, 32);
+-            memcpy(out.left, champ, 32);
++        if (step_branch(fn, in, get_body_u16(active), &out) > 0) {
++            memcpy(out.left, active->left, 32);
+             memcpy(out.right, root, 32);
+-            ingest(&out, root);
+-            sendto(sock, &out, sizeof(Cell), MSG_DONTWAIT, (struct sockaddr *)peer, sizeof(*peer));
++            uint8_t new_root[32];
++            if (ingest(&out, new_root) >= 0) {
++                memcpy(champ, active->left, 32);
++                memcpy(root, new_root, 32);
++                sendto(sock, &out, sizeof(Cell), MSG_DONTWAIT, (struct sockaddr *)peer, sizeof(*peer));
++            }
+             return;
+         }
+     }
+ 
+     // TRAP OR DOUBLE-EXTINCTION -> SACRED SPLICE NEW MITOSIS FORK
+     int c_slot = resolve(champ), b_slot = resolve(ancestor_b);
++    if (c_slot < 0) {
++        if (!is_zero(champ)) sendto(sock, champ, 32, MSG_DONTWAIT, (struct sockaddr *)peer, sizeof(*peer));
++        return;
++    }
++    if (b_slot < 0) {
++        if (!is_zero(ancestor_b)) sendto(sock, ancestor_b, 32, MSG_DONTWAIT, (struct sockaddr *)peer, sizeof(*peer));
++        return;
++    }
+     uint8_t fork_h[32], seed[32];
+     hash_cell(active, seed);
+-    sacred_splice(&arena[c_slot], &arena[b_slot], seed, fork_h);
++    if (sacred_splice(&arena[c_slot], &arena[b_slot], seed, fork_h) < 0) return;
+ 
+     Cell next_gen = {0};
+     memcpy(next_gen.left, fork_h, 32);
+     memcpy(next_gen.right, active->right, 32);
+-    *(uint16_t *)next_gen.body = 512;
+-    ingest(&next_gen, root);
++    set_body_u16(&next_gen, 512);
++    (void)ingest(&next_gen, root);
+ }
+ 
++#ifndef SPLICEWARE_TEST_HARNESS
+ // ─── 6. SELF-BOOTSTRAPPING HARNESS ───────────────────────────────────────────
+ int main(int argc, char **argv) {
+     uint16_t my_port   = (argc > 1) ? (uint16_t)atoi(argv[1]) : 9001;
+     uint16_t peer_port = (argc > 2) ? (uint16_t)atoi(argv[2]) : 9002;
+ 
+     int sock = socket(AF_INET, SOCK_DGRAM, 0);
++    if (sock < 0) { perror("socket"); return 1; }
+     struct sockaddr_in me = {.sin_family = AF_INET, .sin_port = htons(my_port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+     struct sockaddr_in peer = {.sin_family = AF_INET, .sin_port = htons(peer_port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+ 
+-    bind(sock, (struct sockaddr *)&me, sizeof(me));
++    (void)bind(sock, (struct sockaddr *)&me, sizeof(me));
+     // Seed Ancestor A (bloated with neutral XOR intron: PUSH 0, LOAD, PUSH 0, XOR, EMIT, HALT)
+-    Cell a = {0}; *(uint16_t *)a.body = 512;
++    Cell a = {0}; set_body_u16(&a, 512);
+     uint8_t code_a[] = {0x01, 0x00, 0x02, 0x01, 0x00, 0x04, 0x05, 0x00};
+     memcpy(&a.body[2], code_a, sizeof(code_a));
+-    ingest(&a, ancestor_a);
++    if (ingest(&a, ancestor_a) < 0) { close(sock); return 1; }
+     // Seed Ancestor B (leaner strand: PUSH 0, LOAD, EMIT, HALT)
+-    Cell b = {0}; *(uint16_t *)b.body = 512;
++    Cell b = {0}; set_body_u16(&b, 512);
+     uint8_t code_b[] = {0x01, 0x00, 0x02, 0x05, 0x00};
+     memcpy(&b.body[2], code_b, sizeof(code_b));
+-    ingest(&b, ancestor_b);
++    if (ingest(&b, ancestor_b) < 0) { close(sock); return 1; }
+     uint8_t champ[32], root[32];
+     memcpy(champ, ancestor_a, 32);
+     printf("[NODE :%u <-> :%u] Igniting continuous evolutionary flow...\n", my_port, peer_port);
+     for (int tick = 0; tick < 8; tick++) {
+         // Feed live input byte into Arena & bind to current Champion
+         Cell in = {0}; in.body[2] = (uint8_t)(0x41 + tick);
+-        uint8_t in_h[32]; ingest(&in, in_h);
++        uint8_t in_h[32];
++        if (ingest(&in, in_h) < 0) break;
+         // Every odd tick, force a Mitosis tournament between Champion and Ancestor B
+         uint8_t op_h[32];
+         if (tick & 1) {
+             uint8_t seed[32]; hash_cell(&in, seed);
+-            sacred_splice(&arena[resolve(champ)], &arena[resolve(ancestor_b)], seed, op_h);
++            int cs = resolve(champ), bs = resolve(ancestor_b);
++            if (cs < 0 || bs < 0 || sacred_splice(&arena[cs], &arena[bs], seed, op_h) < 0) {
++                memcpy(op_h, champ, 32);
++            }
+         } else {
+             memcpy(op_h, champ, 32);
+         }
+         Cell task = {0};
+         memcpy(task.left, op_h, 32); memcpy(task.right, in_h, 32);
+-        *(uint16_t *)task.body = 512;
+-        ingest(&task, root);
++        set_body_u16(&task, 512);
++        if (ingest(&task, root) < 0) break;
+         flow(sock, &peer, root, champ);
+-        Cell *res = &arena[resolve(root)];
+-        printf("Tick %d | Champ=%02x%02x%02x%02x | FuelLeft=%3u | OutByte='%c' (0x%02x)\n",
+-        tick, champ[0], champ[1], champ[2], champ[3],
+-        *(uint16_t *)res->body, res->body[2], res->body[2]);
+-        usleep(50000);
++        int rr = resolve(root);
++        if (rr >= 0) {
++            Cell *res = &arena[rr];
++            printf("Tick %d | Champ=%02x%02x%02x%02x | FuelLeft=%3u | OutByte='%c' (0x%02x)\n",
++                   tick, champ[0], champ[1], champ[2], champ[3],
++                   get_body_u16(res), res->body[2], res->body[2]);
++        } else {
++            printf("Tick %d | Champ=%02x%02x%02x%02x | <root unresolved>\n",
++                   tick, champ[0], champ[1], champ[2], champ[3]);
+         }
++        struct timespec ts = {0, 50000000L};
++        nanosleep(&ts, NULL);
++    }
+     close(sock);
+     return 0;
+ }
++#endif
+diff --git a/substrates/c11/v2_adaptive_loop.c b/substrates/c11/v2_adaptive_loop.c
+index d9f65c7..d140a32 100644
+--- a/substrates/c11/v2_adaptive_loop.c
++++ b/substrates/c11/v2_adaptive_loop.c
+@@ -22,11 +22,13 @@
+  *   ./v2_adaptive_loop 9001 9002 &
+  *   ./v2_adaptive_loop 9002 9001
+  */
++#define _POSIX_C_SOURCE 200809L
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <stdint.h>
+ #include <string.h>
+ #include <fcntl.h>
++#include <time.h>
+ #include <unistd.h>
+ #include <arpa/inet.h>
+ #include <sys/socket.h>
+@@ -47,6 +49,8 @@ typedef struct __attribute__((packed)) {
+     uint8_t body[1024];   // [0..1]: Fuel (0xFFFF == Fork) | [2..11]: Priors | [12..]: Bytes
+ } Cell;
+ 
++_Static_assert(sizeof(Cell) == 1088, "Cell must be strictly 1088 bytes");
++
+ #define ARENA_BITS 14
+ #define ARENA_CAP  (1 << ARENA_BITS)
+ 
+@@ -55,13 +59,31 @@ static uint8_t names[ARENA_CAP][32];
+ static uint8_t occupied[ARENA_CAP];
+ static uint8_t ancestor_a[32], ancestor_b[32];
+ 
++static inline uint16_t get_body_u16(const Cell *c) {
++    uint16_t v;
++    memcpy(&v, c->body, sizeof(v));
++    return v;
++}
++
++static inline void set_body_u16(Cell *c, uint16_t v) {
++    memcpy(c->body, &v, sizeof(v));
++}
++
++static inline uint32_t hash_slot_prefix(const uint8_t h[32]) {
++    uint32_t idx;
++    memcpy(&idx, h, sizeof(idx));
++    return idx & (ARENA_CAP - 1);
++}
++
+ // ─── 2. 256-BIT ARX SPONGE & O(1) CONTENT-ADDRESSED ARENA ────────────────────
+ static void hash_cell(const Cell *c, uint8_t out[32]) {
+     uint64_t s[4] = {0x6a09e667f3bcc908ULL, 0xbb67ae8584caa73bULL,
+                      0x3c6ef372fe94f82bULL, 0xa54ff53a5f1d36f1ULL};
+-    const uint64_t *w = (const uint64_t *)c;
++    const uint8_t *bytes = (const uint8_t *)c;
+     for (int i = 0; i < (int)(sizeof(Cell) / 8); i++) {
+-        s[i & 3] ^= w[i];
++        uint64_t w;
++        memcpy(&w, bytes + (size_t)i * 8, sizeof(w));
++        s[i & 3] ^= w;
+         for (int r = 0; r < 4; r++) {
+             s[0] += s[1]; s[1] = (s[1] << 13) | (s[1] >> 51); s[1] ^= s[0];
+             s[2] += s[3]; s[3] = (s[3] << 17) | (s[3] >> 47); s[3] ^= s[2];
+@@ -79,9 +101,9 @@ static int is_zero(const uint8_t h[32]) {
+ }
+ 
+ static int resolve(const uint8_t h[32]) {
+-    uint32_t idx = *(const uint32_t *)h & (ARENA_CAP - 1);
++    uint32_t idx = hash_slot_prefix(h);
+     for (int n = 0; n < ARENA_CAP; n++) {
+-        uint32_t slot = (idx + n) & (ARENA_CAP - 1);
++        uint32_t slot = (idx + (uint32_t)n) & (ARENA_CAP - 1);
+         if (!occupied[slot]) return -1;
+         if (memcmp(names[slot], h, 32) == 0) return (int)slot;
+     }
+@@ -91,14 +113,14 @@ static int resolve(const uint8_t h[32]) {
+ static int ingest(const Cell *c, uint8_t out_h[32]) {
+     uint8_t h[32];
+     hash_cell(c, h);
+-    if (out_h) memcpy(out_h, h, 32);
+-    uint32_t idx = *(const uint32_t *)h & (ARENA_CAP - 1);
++    uint32_t idx = hash_slot_prefix(h);
+     for (int n = 0; n < ARENA_CAP; n++) {
+-        uint32_t slot = (idx + n) & (ARENA_CAP - 1);
++        uint32_t slot = (idx + (uint32_t)n) & (ARENA_CAP - 1);
+         if (!occupied[slot] || memcmp(names[slot], h, 32) == 0) {
+             arena[slot] = *c;
+             memcpy(names[slot], h, 32);
+             occupied[slot] = 1;
++            if (out_h) memcpy(out_h, h, 32);
+             return (int)slot;
+         }
+     }
+@@ -219,33 +241,32 @@ static uint16_t step_branch(const Cell *fn, const Cell *in, uint16_t fuel, Cell
+             stack[sp - 1] = sub_out.body[CODE_START];
+         }
+     }
+-    *(uint16_t *)out->body = fuel;
++    set_body_u16(out, fuel);
+     return fuel;
+ }
+ 
+ // ─── 5. SACRED SPLICER (STACK-BALANCED RECOMBINATION & TRANSMUTATION) ─────────
+-static void sacred_splice(const Cell *pa, const Cell *pb, const uint8_t seed[32], uint8_t out_fork[32]) {
++static int sacred_splice(const Cell *pa, const Cell *pb, const uint8_t seed[32], uint8_t out_fork[32]) {
+     uint16_t oa[513], ob[513];
+     uint8_t  da[513], db[513];
+     int na = verify_and_map(pa->body, oa, da);
+     int nb = verify_and_map(pb->body, ob, db);
+ 
+     Cell ca = {0}, cb = {0};
+-    *(uint16_t *)ca.body = 512;
+-    *(uint16_t *)cb.body = 512;
++    set_body_u16(&ca, 512);
++    set_body_u16(&cb, 512);
+ 
+     if (na < 0 || nb < 0) {
+         // Fail closed: an unverifiable parent is cloned unchanged; the fork
+         // still carries deterministic Merkle lineage and stays replayable.
+         ca = *pa; cb = *pa;
+-        ca.body[0] = 0x00; ca.body[1] = 0x02; // fuel 512
+-        cb.body[0] = 0x00; cb.body[1] = 0x02;
++        set_body_u16(&ca, 512);
++        set_body_u16(&cb, 512);
+         Cell fork_cell = {0};
+-        *(uint16_t *)fork_cell.body = 0xFFFF;
+-        ingest(&ca, fork_cell.left);
+-        ingest(&cb, fork_cell.right);
+-        ingest(&fork_cell, out_fork);
+-        return;
++        set_body_u16(&fork_cell, 0xFFFF);
++        if (ingest(&ca, fork_cell.left) < 0) return -1;
++        if (ingest(&cb, fork_cell.right) < 0) return -1;
++        return ingest(&fork_cell, out_fork);
+     }
+ 
+     int cut_a = (na > 0) ? (seed[0] % (na + 1)) : 0, cut_b = -1;
+@@ -254,14 +275,14 @@ static void sacred_splice(const Cell *pa, const Cell *pb, const uint8_t seed[32]
+         if (db[probe] == da[cut_a]) { cut_b = probe; break; }
+     }
+     int head_len = oa[cut_a] - CODE_START;
+-    memcpy(&ca.body[CODE_START], &pa->body[CODE_START], head_len);
++    memcpy(&ca.body[CODE_START], &pa->body[CODE_START], (size_t)head_len);
+     if (cut_b >= 0) {
+         int tail_len = ob[nb] - ob[cut_b];
+         if (CODE_START + head_len + tail_len < 1023)
+-            memcpy(&ca.body[CODE_START + head_len], &pb->body[ob[cut_b]], tail_len);
++            memcpy(&ca.body[CODE_START + head_len], &pb->body[ob[cut_b]], (size_t)tail_len);
+     }
+ 
+-    memcpy(&cb.body[CODE_START], &pa->body[CODE_START], oa[na] - CODE_START);
++    memcpy(&cb.body[CODE_START], &pa->body[CODE_START], (size_t)(oa[na] - CODE_START));
+     if (na > 0) {
+         int target = oa[seed[2] % na];
+         uint8_t op = cb.body[target];
+@@ -269,16 +290,16 @@ static void sacred_splice(const Cell *pa, const Cell *pb, const uint8_t seed[32]
+         else if (op == 0x03) cb.body[target] = 0x04;
+         else if (op == 0x04) cb.body[target] = 0x03;
+         else if (op == 0x02 && oa[na] + 3 < 1023) {
+-            memmove(&cb.body[target + 4], &cb.body[target + 1], oa[na] - (target + 1));
++            memmove(&cb.body[target + 4], &cb.body[target + 1], (size_t)(oa[na] - (target + 1)));
+             cb.body[target + 1] = 0x01; cb.body[target + 2] = seed[3]; cb.body[target + 3] = 0x04;
+         }
+     }
+ 
+     Cell fork_cell = {0};
+-    *(uint16_t *)fork_cell.body = 0xFFFF;
+-    ingest(&ca, fork_cell.left);
+-    ingest(&cb, fork_cell.right);
+-    ingest(&fork_cell, out_fork);
++    set_body_u16(&fork_cell, 0xFFFF);
++    if (ingest(&ca, fork_cell.left) < 0) return -1;
++    if (ingest(&cb, fork_cell.right) < 0) return -1;
++    return ingest(&fork_cell, out_fork);
+ }
+ 
+ // ─── 6. CONTINUOUS FLOW LOOP (UDP WIRE <-> MITOSIS <-> LINEAGE) ──────────────
+@@ -291,10 +312,13 @@ static void flow(int sock, struct sockaddr_in *peer, uint8_t root[32], uint8_t c
+     if (n == 32) {
+         int hit = resolve(pkt);
+         if (hit >= 0) sendto(sock, &arena[hit], sizeof(Cell), MSG_DONTWAIT, (struct sockaddr *)&src, slen);
+-    } else if (n == sizeof(Cell)) {
++    } else if (n == (ssize_t)sizeof(Cell)) {
++        Cell incoming;
++        memcpy(&incoming, pkt, sizeof(Cell));
+         uint8_t arrived[32];
+-        ingest((const Cell *)pkt, arrived);
+-        if (memcmp(arrived, root, 32) > 0) memcpy(root, arrived, 32);
++        if (ingest(&incoming, arrived) >= 0 && memcmp(arrived, root, 32) > 0) {
++            memcpy(root, arrived, 32);
++        }
+     }
+ 
+     int r_slot = resolve(root);
+@@ -308,7 +332,7 @@ static void flow(int sock, struct sockaddr_in *peer, uint8_t root[32], uint8_t c
+     if (x_slot < 0) { sendto(sock, active->right, 32, MSG_DONTWAIT, (struct sockaddr *)peer, sizeof(*peer)); return; }
+ 
+     Cell *fn = &arena[f_slot], *in = &arena[x_slot];
+-    uint16_t f_hdr = *(uint16_t *)fn->body;
++    uint16_t f_hdr = get_body_u16(fn);
+ 
+     if (f_hdr == 0xFFFF) { // MITOSIS A/B FUEL TOURNAMENT
+         int a_slot = resolve(fn->left), b_slot = resolve(fn->right);
+@@ -327,23 +351,30 @@ static void flow(int sock, struct sockaddr_in *peer, uint8_t root[32], uint8_t c
+             uint16_t margin = (fit_a > fit_b) ? (uint16_t)(fit_a - fit_b)
+                                               : (uint16_t)(fit_b - fit_a);
+             adapt_prior(win, margin); // Winner's in-Cell prior travels with the genome
+-            memcpy(champ, a_wins ? fn->left : fn->right, 32);
+-            memcpy(win->left, champ, 32);
++            const uint8_t *win_champ = a_wins ? fn->left : fn->right;
++            memcpy(win->left, win_champ, 32);
+             memcpy(win->right, root, 32);
+-            ingest(win, root);
+-            sendto(sock, win, sizeof(Cell), MSG_DONTWAIT, (struct sockaddr *)peer, sizeof(*peer));
++            uint8_t new_root[32];
++            if (ingest(win, new_root) >= 0) {
++                memcpy(champ, win_champ, 32);
++                memcpy(root, new_root, 32);
++                sendto(sock, win, sizeof(Cell), MSG_DONTWAIT, (struct sockaddr *)peer, sizeof(*peer));
++            }
+             return;
+         }
+     } else { // SINGLE-STRAND REDUCTION
+         Cell out;
+-        uint16_t fit = step_branch(fn, in, *(uint16_t *)active->body, &out);
++        uint16_t fit = step_branch(fn, in, get_body_u16(active), &out);
+         if (fit > 0) {
+             adapt_prior(&out, (fit > 15) ? 15 : fit);
+-            memcpy(champ, active->left, 32);
+-            memcpy(out.left, champ, 32);
++            memcpy(out.left, active->left, 32);
+             memcpy(out.right, root, 32);
+-            ingest(&out, root);
+-            sendto(sock, &out, sizeof(Cell), MSG_DONTWAIT, (struct sockaddr *)peer, sizeof(*peer));
++            uint8_t new_root[32];
++            if (ingest(&out, new_root) >= 0) {
++                memcpy(champ, active->left, 32);
++                memcpy(root, new_root, 32);
++                sendto(sock, &out, sizeof(Cell), MSG_DONTWAIT, (struct sockaddr *)peer, sizeof(*peer));
++            }
+             return;
+         }
+     }
+@@ -352,8 +383,9 @@ static void flow(int sock, struct sockaddr_in *peer, uint8_t root[32], uint8_t c
+     int c_slot = resolve(champ), b_slot = resolve(ancestor_b);
+     uint8_t fork_h[32], seed[32];
+     hash_cell(active, seed);
+-    if (c_slot >= 0 && b_slot >= 0) sacred_splice(&arena[c_slot], &arena[b_slot], seed, fork_h);
+-    else {
++    if (c_slot >= 0 && b_slot >= 0) {
++        if (sacred_splice(&arena[c_slot], &arena[b_slot], seed, fork_h) < 0) return;
++    } else {
+         memset(fork_h, 0, sizeof(fork_h));
+         if (c_slot >= 0) memcpy(fork_h, champ, 32); else memcpy(fork_h, ancestor_b, 32);
+     }
+@@ -361,63 +393,69 @@ static void flow(int sock, struct sockaddr_in *peer, uint8_t root[32], uint8_t c
+     Cell next_gen = {0};
+     memcpy(next_gen.left, fork_h, 32);
+     memcpy(next_gen.right, active->right, 32);
+-    *(uint16_t *)next_gen.body = 512;
+-    ingest(&next_gen, root);
++    set_body_u16(&next_gen, 512);
++    (void)ingest(&next_gen, root);
+ }
+ 
++#ifndef SPLICEWARE_TEST_HARNESS
+ // ─── 7. SELF-BOOTSTRAPPING HARNESS ───────────────────────────────────────────
+ int main(int argc, char **argv) {
+     uint16_t my_port   = (argc > 1) ? (uint16_t)atoi(argv[1]) : 9001;
+     uint16_t peer_port = (argc > 2) ? (uint16_t)atoi(argv[2]) : 9002;
+ 
+     int sock = socket(AF_INET, SOCK_DGRAM, 0);
++    if (sock < 0) { perror("socket"); return 1; }
+     struct sockaddr_in me = {.sin_family = AF_INET, .sin_port = htons(my_port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+     struct sockaddr_in peer = {.sin_family = AF_INET, .sin_port = htons(peer_port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+ 
+-    bind(sock, (struct sockaddr *)&me, sizeof(me));
++    (void)bind(sock, (struct sockaddr *)&me, sizeof(me));
+     // Seed Ancestor A (bloated with neutral XOR intron: PUSH 0, LOAD, PUSH 0, XOR, EMIT, HALT)
+-    Cell a = {0}; *(uint16_t *)a.body = 512;
++    Cell a = {0}; set_body_u16(&a, 512);
+     uint8_t code_a[] = {0x01, 0x00, 0x02, 0x01, 0x00, 0x04, 0x05, 0x00};
+     memcpy(&a.body[CODE_START], code_a, sizeof(code_a));
+-    ingest(&a, ancestor_a);
++    if (ingest(&a, ancestor_a) < 0) { close(sock); return 1; }
+     // Seed Ancestor B (leaner strand: PUSH 0, LOAD, EMIT, HALT)
+-    Cell b = {0}; *(uint16_t *)b.body = 512;
++    Cell b = {0}; set_body_u16(&b, 512);
+     uint8_t code_b[] = {0x01, 0x00, 0x02, 0x05, 0x00};
+     memcpy(&b.body[CODE_START], code_b, sizeof(code_b));
+-    ingest(&b, ancestor_b);
++    if (ingest(&b, ancestor_b) < 0) { close(sock); return 1; }
+     uint8_t champ[32], root[32];
+     memcpy(champ, ancestor_a, 32);
+     printf("[NODE :%u <-> :%u] Igniting continuous evolutionary flow...\n", my_port, peer_port);
+     for (int tick = 0; tick < 8; tick++) {
+         // Feed live input byte into Arena & bind to current Champion
+         Cell in = {0}; in.body[CODE_START] = (uint8_t)(0x41 + tick);
+-        uint8_t in_h[32]; ingest(&in, in_h);
++        uint8_t in_h[32];
++        if (ingest(&in, in_h) < 0) break;
+         // Every odd tick, force a Mitosis tournament between Champion and Ancestor B
+         uint8_t op_h[32];
+         if (tick & 1) {
+             uint8_t seed[32]; hash_cell(&in, seed);
+             int cs = resolve(champ), bs = resolve(ancestor_b);
+-            if (cs >= 0 && bs >= 0) sacred_splice(&arena[cs], &arena[bs], seed, op_h);
+-            else memcpy(op_h, champ, 32);
++            if (cs < 0 || bs < 0 || sacred_splice(&arena[cs], &arena[bs], seed, op_h) < 0) {
++                memcpy(op_h, champ, 32);
++            }
+         } else {
+             memcpy(op_h, champ, 32);
+         }
+         Cell task = {0};
+         memcpy(task.left, op_h, 32); memcpy(task.right, in_h, 32);
+-        *(uint16_t *)task.body = 512;
+-        ingest(&task, root);
++        set_body_u16(&task, 512);
++        if (ingest(&task, root) < 0) break;
+         flow(sock, &peer, root, champ);
+         int rr = resolve(root);
+         if (rr >= 0) {
+             Cell *res = &arena[rr];
+             printf("Tick %d | Champ=%02x%02x%02x%02x | FuelLeft=%3u | OutByte='%c' (0x%02x)\n",
+-            tick, champ[0], champ[1], champ[2], champ[3],
+-            *(uint16_t *)res->body, res->body[CODE_START], res->body[CODE_START]);
++                   tick, champ[0], champ[1], champ[2], champ[3],
++                   get_body_u16(res), res->body[CODE_START], res->body[CODE_START]);
+         } else {
+             printf("Tick %d | Champ=%02x%02x%02x%02x | <root unresolved>\n", tick, champ[0], champ[1], champ[2], champ[3]);
+         }
+-        usleep(50000);
+-        }
++        struct timespec ts = {0, 50000000L};
++        nanosleep(&ts, NULL);
++    }
+     close(sock);
+     return 0;
+ }
++#endif
+diff --git a/substrates/c11/v3_evogenesis.c b/substrates/c11/v3_evogenesis.c
+index 07b76bd..c2e29df 100644
+--- a/substrates/c11/v3_evogenesis.c
++++ b/substrates/c11/v3_evogenesis.c
+@@ -139,10 +139,9 @@ static int arena_lookup(const uint8_t h[32]) {
+     return -1;
+ }
+ 
+-static int arena_put(const Cell *c, uint8_t out_hash[32]) {
++static int arena_put_status(const Cell *c, uint8_t out_hash[32], bool *inserted_out) {
+     uint8_t h[32];
+     hash_cell(c, h);
+-    if (out_hash) memcpy(out_hash, h, 32);
+ 
+     uint32_t idx = slot_from_hash(h);
+     for (uint32_t probe = 0; probe < ARENA_CAP; probe++) {
+@@ -151,17 +150,23 @@ static int arena_put(const Cell *c, uint8_t out_hash[32]) {
+             arena[slot] = *c;
+             memcpy(names[slot], h, 32);
+             occupied[slot] = 1;
++            if (out_hash) memcpy(out_hash, h, 32);
++            if (inserted_out) *inserted_out = true;
+             return (int)slot;
+         }
+         if (memcmp(names[slot], h, 32) == 0) {
++            if (out_hash) memcpy(out_hash, h, 32);
++            if (inserted_out) *inserted_out = false;
+             return (int)slot; /* Already deduplicated in RAM */
+         }
+     }
+-    /* Evict base slot on full table */
+-    arena[idx] = *c;
+-    memcpy(names[idx], h, 32);
+-    occupied[idx] = 1;
+-    return (int)idx;
++    /* Full arena: fail closed without evicting an occupant or emitting a dangling hash */
++    if (inserted_out) *inserted_out = false;
++    return -1;
++}
++
++static int arena_put(const Cell *c, uint8_t out_hash[32]) {
++    return arena_put_status(c, out_hash, NULL);
+ }
+ 
+ /* ============================================================================
+@@ -187,12 +192,14 @@ static const Cell *arena_fetch_or_gossip(const uint8_t h[32]) {
+ }
+ 
+ static void poll_network(uint8_t latest_gossip_hash[32], bool *got_new_cell) {
++    if (got_new_cell) *got_new_cell = false;
+     if (udp_sock < 0) return;
+     uint8_t buf[CELL_BYTES];
+     struct sockaddr_in src;
+     socklen_t slen = sizeof(src);
+ 
+     while (1) {
++        slen = sizeof(src);
+         ssize_t n = recvfrom(udp_sock, buf, sizeof(buf), 0, (struct sockaddr *)&src, &slen);
+         if (n <= 0) break;
+ 
+@@ -203,13 +210,13 @@ static void poll_network(uint8_t latest_gossip_hash[32], bool *got_new_cell) {
+                 sendto(udp_sock, &arena[slot], CELL_BYTES, 0, (struct sockaddr *)&src, slen);
+             }
+         } else if (n == CELL_BYTES) {
+-            /* Incoming 1,088B Cell: verify content hash implicitly via arena_put */
++            /* Incoming 1,088B Cell: hash and insert once, reporting only genuinely new inserts */
+             Cell incoming;
+             memcpy(&incoming, buf, CELL_BYTES);
+             uint8_t h[32];
+-            bool existed = (arena_lookup(h) >= 0);
+-            arena_put(&incoming, h);
+-            if (!existed && latest_gossip_hash && got_new_cell) {
++            bool inserted = false;
++            int slot = arena_put_status(&incoming, h, &inserted);
++            if (slot >= 0 && inserted && latest_gossip_hash && got_new_cell) {
+                 memcpy(latest_gossip_hash, h, 32);
+                 *got_new_cell = true;
+             }
+@@ -554,7 +561,7 @@ static bool sacred_splice(const Cell *parent_a, const Cell *parent_b,
+     memcpy(fork_cell.right, hash_b, 32);
+     set_code_len(&fork_cell, FORK_MARKER);
+     uint8_t fork_hash[32];
+-    arena_put(&fork_cell, fork_hash);
++    if (arena_put(&fork_cell, fork_hash) < 0) return false;
+ 
+     /* Assemble child Cell with blended adaptive priors */
+     memset(child_out, 0, sizeof(Cell));
+@@ -634,6 +641,7 @@ static void build_seed_cell(Cell *c) {
+     memcpy(c->body + CODE_START, imperfect_seed, sizeof(imperfect_seed));
+ }
+ 
++#ifndef SPLICEWARE_TEST_HARNESS
+ int main(int argc, char **argv) {
+     if (argc < 2) {
+         fprintf(stderr, "Usage: %s <local_udp_port> [peer_udp_port]\n", argv[0]);
+@@ -675,7 +683,10 @@ int main(int argc, char **argv) {
+     Cell champ, ancestor_b;
+     build_seed_cell(&champ);
+     uint8_t champ_hash[32], ancestor_b_hash[32];
+-    arena_put(&champ, champ_hash);
++    if (arena_put(&champ, champ_hash) < 0) {
++        close(udp_sock);
++        return 1;
++    }
+ 
+     ancestor_b = champ;
+     memcpy(ancestor_b_hash, champ_hash, 32);
+@@ -689,6 +700,7 @@ int main(int argc, char **argv) {
+     uint8_t entropy[32];
+     uint64_t seed_state[2] = { (uint64_t)time(NULL), (uint64_t)getpid() };
+     arx_256(seed_state, sizeof(seed_state), entropy);
++    bool arena_full_logged = false;
+ 
+     for (uint64_t gen = 1; ; gen++) {
+         /* 1. Poll UDP socket for cache-miss requests & migrant cells */
+@@ -748,25 +760,30 @@ int main(int argc, char **argv) {
+              *   Tier 2: 4/4 anchors (or strictly better anchor score) promotes to champ */
+             if (cand_anchors >= 3) {
+                 uint8_t cand_hash[32];
+-                arena_put(&candidate, cand_hash);
++                if (arena_put(&candidate, cand_hash) >= 0) {
++                    if (strictly_better && (cand_anchors == 4 || cand_anchors > champ_anchors)) {
++                        ancestor_b = champ;
++                        memcpy(ancestor_b_hash, champ_hash, 32);
+ 
+-                if (strictly_better && (cand_anchors == 4 || cand_anchors > champ_anchors)) {
+-                    ancestor_b = champ;
+-                    memcpy(ancestor_b_hash, champ_hash, 32);
++                        champ = candidate;
++                        memcpy(champ_hash, cand_hash, 32);
++                        champ_anchors = cand_anchors;
++                        champ_err = cand_err;
+ 
+-                    champ = candidate;
+-                    memcpy(champ_hash, cand_hash, 32);
+-                    champ_anchors = cand_anchors;
+-                    champ_err = cand_err;
+-
+-                    /* Broadcast newly crowned champion to peer */
+-                    if (has_peer) {
+-                        sendto(udp_sock, &champ, CELL_BYTES, 0,
+-                               (struct sockaddr *)&peer_addr, sizeof(peer_addr));
++                        /* Broadcast newly crowned champion to peer */
++                        if (has_peer) {
++                            sendto(udp_sock, &champ, CELL_BYTES, 0,
++                                   (struct sockaddr *)&peer_addr, sizeof(peer_addr));
++                        }
++                    } else {
++                        ancestor_b = candidate;
++                        memcpy(ancestor_b_hash, cand_hash, 32);
+                     }
+-                } else {
+-                    ancestor_b = candidate;
+-                    memcpy(ancestor_b_hash, cand_hash, 32);
++                } else if (!arena_full_logged) {
++                    fprintf(stderr,
++                            "[gen=%llu] arena full (%d/%d); refusing overwrite (fail-closed)\n",
++                            (unsigned long long)gen, ARENA_CAP, ARENA_CAP);
++                    arena_full_logged = true;
+                 }
+             }
+         }
+@@ -787,4 +804,5 @@ int main(int argc, char **argv) {
+ 
+     close(udp_sock);
+     return 0;
+-}
+\ No newline at end of file
++}
++#endif
+diff --git a/substrates/c11/v4_unigenesis.c b/substrates/c11/v4_unigenesis.c
+index 8655a07..21386d3 100644
+--- a/substrates/c11/v4_unigenesis.c
++++ b/substrates/c11/v4_unigenesis.c
+@@ -38,6 +38,16 @@ typedef struct __attribute__((packed)) {
+ 
+ _Static_assert(sizeof(Cell) == CELL_BYTES, "Cell must be strictly 1088 bytes");
+ 
++static inline int32_t get_hdr_i32(const Cell *c, int idx) {
++    int32_t v;
++    memcpy(&v, c->header + (size_t)idx * sizeof(int32_t), sizeof(v));
++    return v;
++}
++
++static inline void set_hdr_i32(Cell *c, int idx, int32_t v) {
++    memcpy(c->header + (size_t)idx * sizeof(int32_t), &v, sizeof(v));
++}
++
+ /* ============================================================================
+  * 2. INSTRUCTION SET (24 DETERMINISTIC CODONS + NO-OP MODULO SPACE)
+  * ============================================================================ */
+@@ -85,9 +95,8 @@ static inline uint64_t isqrt_u64(uint64_t n) {
+ }
+ 
+ static int verify_triangular_anchor(const Cell *c) {
+-    const int32_t *hdr = (const int32_t *)c->header;
+-    uint64_t lo = (uint32_t)hdr[HDR_ANCHOR_LO];
+-    uint64_t hi = (uint32_t)hdr[HDR_ANCHOR_HI];
++    uint64_t lo = (uint32_t)get_hdr_i32(c, HDR_ANCHOR_LO);
++    uint64_t hi = (uint32_t)get_hdr_i32(c, HDR_ANCHOR_HI);
+     uint64_t anchor = (hi << 32) | lo;
+ 
+     if (anchor == 0) return 0;
+@@ -103,9 +112,8 @@ static int verify_triangular_anchor(const Cell *c) {
+ static void stamp_triangular_anchor(Cell *c, uint64_t k) {
+     /* T_k = k * (k + 1) / 2 */
+     uint64_t anchor = (k & 1ULL) ? k * ((k + 1ULL) >> 1) : (k >> 1) * (k + 1ULL);
+-    int32_t *hdr = (int32_t *)c->header;
+-    hdr[HDR_ANCHOR_LO] = (int32_t)(anchor & 0xFFFFFFFFULL);
+-    hdr[HDR_ANCHOR_HI] = (int32_t)((anchor >> 32) & 0xFFFFFFFFULL);
++    set_hdr_i32(c, HDR_ANCHOR_LO, (int32_t)(anchor & 0xFFFFFFFFULL));
++    set_hdr_i32(c, HDR_ANCHOR_HI, (int32_t)((anchor >> 32) & 0xFFFFFFFFULL));
+ }
+ 
+ /* ============================================================================
+@@ -360,8 +368,7 @@ static int32_t target_fn(int32_t x) {
+ static int32_t evaluate_cell(Cell *c) {
+     /* Enforce the 8-byte Triangular Sum Anchor Gate before execution */
+     if (!verify_triangular_anchor(c)) {
+-        int32_t *hdr = (int32_t *)c->header;
+-        hdr[HDR_FITNESS] = INT32_MIN;
++        set_hdr_i32(c, HDR_FITNESS, INT32_MIN);
+         return INT32_MIN;
+     }
+ 
+@@ -376,37 +383,39 @@ static int32_t evaluate_cell(Cell *c) {
+     }
+ 
+     int32_t fitness = (int32_t)(10000000LL - total_err);
+-    int32_t *hdr = (int32_t *)c->header;
+-    hdr[HDR_FITNESS] = fitness;
++    set_hdr_i32(c, HDR_FITNESS, fitness);
+     return fitness;
+ }
+ 
+ /* Updates the cell's 8-element adaptive prior vector stored in its 64B header
+  * based on whether the last mutation improved fitness. */
+ static void adapt_prior(Cell *c, int32_t prev_fitness, int32_t new_fitness, uint8_t mutated_opcode) {
+-    int32_t *hdr = (int32_t *)c->header;
+     int bucket = mutated_opcode & 7;
+-    int32_t delta = (new_fitness > prev_fitness) ? 12 : -4;
++    int64_t delta = (new_fitness > prev_fitness) ? 12 : -4;
+ 
+-    int32_t w = hdr[HDR_WEIGHTS + bucket] + delta;
++    /* Compute in int64_t so untrusted migrant weights near INT32_MAX/MIN never overflow. */
++    int64_t w = (int64_t)get_hdr_i32(c, HDR_WEIGHTS + bucket) + delta;
+     if (w < 10) w = 10;
+     if (w > 1000) w = 1000;
+-    hdr[HDR_WEIGHTS + bucket] = w;
++    set_hdr_i32(c, HDR_WEIGHTS + bucket, (int32_t)w);
+ }
+ 
+ static uint8_t sample_weighted_opcode(const Cell *c) {
+-    const int32_t *hdr = (const int32_t *)c->header;
+-    int32_t sum = 0;
++    int64_t sum = 0;
+     for (int i = 0; i < 8; i++) {
+-        int32_t w = hdr[HDR_WEIGHTS + i];
+-        sum += (w > 0) ? w : 10;
++        int64_t w = (int64_t)get_hdr_i32(c, HDR_WEIGHTS + i);
++        if (w <= 0) w = 10;
++        if (w > 1000) w = 1000;
++        sum += w;
+     }
+-    int32_t r = rand() % sum;
+-    int32_t acc = 0;
++    int64_t r = (int64_t)rand() % sum;
++    int64_t acc = 0;
+     int chosen_bucket = 0;
+     for (int i = 0; i < 8; i++) {
+-        int32_t w = hdr[HDR_WEIGHTS + i];
+-        acc += (w > 0) ? w : 10;
++        int64_t w = (int64_t)get_hdr_i32(c, HDR_WEIGHTS + i);
++        if (w <= 0) w = 10;
++        if (w > 1000) w = 1000;
++        acc += w;
+         if (r < acc) {
+             chosen_bucket = i;
+             break;
+@@ -418,8 +427,7 @@ static uint8_t sample_weighted_opcode(const Cell *c) {
+ }
+ 
+ static void mutate_cell(Cell *c) {
+-    int32_t *hdr = (int32_t *)c->header;
+-    int32_t prev_fit = hdr[HDR_FITNESS];
++    int32_t prev_fit = get_hdr_i32(c, HDR_FITNESS);
+ 
+     int mutations = 1 + (rand() % 3);
+     uint8_t last_op = OP_NOP;
+@@ -435,7 +443,9 @@ static void mutate_cell(Cell *c) {
+         stamp_triangular_anchor(c, k);
+     }
+ 
+-    hdr[HDR_GENERATION]++;
++    /* Unsigned wrap avoids signed-overflow UB; converting >INT32_MAX to int32_t is
++     * implementation-defined two's-complement wrap on target platforms. */
++    set_hdr_i32(c, HDR_GENERATION, (int32_t)((uint32_t)get_hdr_i32(c, HDR_GENERATION) + 1u));
+     int32_t new_fit = evaluate_cell(c);
+     adapt_prior(c, prev_fit, new_fit, last_op);
+ }
+@@ -445,8 +455,7 @@ static void mutate_cell(Cell *c) {
+  * ============================================================================ */
+ static void seed_cell(Cell *c, uint64_t anchor_k) {
+     memset(c, 0, sizeof(Cell));
+-    int32_t *hdr = (int32_t *)c->header;
+-    for (int i = 0; i < 8; i++) hdr[HDR_WEIGHTS + i] = 100;
++    for (int i = 0; i < 8; i++) set_hdr_i32(c, HDR_WEIGHTS + i, 100);
+     stamp_triangular_anchor(c, anchor_k);
+ 
+     /* Seed initial genome with DUP / OVER / arithmetic building blocks */
+@@ -464,6 +473,7 @@ static void seed_cell(Cell *c, uint64_t anchor_k) {
+     evaluate_cell(c);
+ }
+ 
++#ifndef SPLICEWARE_TEST_HARNESS
+ int main(int argc, char **argv) {
+     if (argc < 2) {
+         fprintf(stderr, "Usage: %s <local_udp_port> [peer_udp_port]\n", argv[0]);
+@@ -516,9 +526,9 @@ int main(int argc, char **argv) {
+         ssize_t n = recvfrom(sock, &migrant, sizeof(Cell), 0, NULL, NULL);
+         if (n == sizeof(Cell) && verify_triangular_anchor(&migrant)) {
+             int worst_idx = 0;
+-            int32_t worst_fit = ((int32_t *)arena[0].header)[HDR_FITNESS];
++            int32_t worst_fit = get_hdr_i32(&arena[0], HDR_FITNESS);
+             for (int i = 1; i < POP_SIZE; i++) {
+-                int32_t f = ((int32_t *)arena[i].header)[HDR_FITNESS];
++                int32_t f = get_hdr_i32(&arena[i], HDR_FITNESS);
+                 if (f < worst_fit) {
+                     worst_fit = f;
+                     worst_idx = i;
+@@ -532,8 +542,8 @@ int main(int argc, char **argv) {
+         /* 2. Tournament selection + adaptive mutation */
+         int a = rand() % POP_SIZE;
+         int b = rand() % POP_SIZE;
+-        int32_t fit_a = ((int32_t *)arena[a].header)[HDR_FITNESS];
+-        int32_t fit_b = ((int32_t *)arena[b].header)[HDR_FITNESS];
++        int32_t fit_a = get_hdr_i32(&arena[a], HDR_FITNESS);
++        int32_t fit_b = get_hdr_i32(&arena[b], HDR_FITNESS);
+ 
+         int winner = (fit_a >= fit_b) ? a : b;
+         int loser  = (fit_a >= fit_b) ? b : a;
+@@ -544,23 +554,22 @@ int main(int argc, char **argv) {
+         /* 3. Periodic telemetry & horizontal gene transfer to peer */
+         if ((tick % 5000) == 0) {
+             int best_idx = 0;
+-            int32_t best_fit = ((int32_t *)arena[0].header)[HDR_FITNESS];
++            int32_t best_fit = get_hdr_i32(&arena[0], HDR_FITNESS);
+             for (int i = 1; i < POP_SIZE; i++) {
+-                int32_t f = ((int32_t *)arena[i].header)[HDR_FITNESS];
++                int32_t f = get_hdr_i32(&arena[i], HDR_FITNESS);
+                 if (f > best_fit) {
+                     best_fit = f;
+                     best_idx = i;
+                 }
+             }
+ 
+-            const int32_t *bhdr = (const int32_t *)arena[best_idx].header;
+-            uint64_t anchor = ((uint64_t)(uint32_t)bhdr[HDR_ANCHOR_HI] << 32) |
+-                              (uint32_t)bhdr[HDR_ANCHOR_LO];
++            uint64_t anchor = ((uint64_t)(uint32_t)get_hdr_i32(&arena[best_idx], HDR_ANCHOR_HI) << 32) |
++                              (uint32_t)get_hdr_i32(&arena[best_idx], HDR_ANCHOR_LO);
+ 
+             printf("[tick=%llu] best_fit=%d gen=%d anchor=%llu f(4)=%d (target=%d)\n",
+                    (unsigned long long)tick,
+                    best_fit,
+-                   bhdr[HDR_GENERATION],
++                   get_hdr_i32(&arena[best_idx], HDR_GENERATION),
+                    (unsigned long long)anchor,
+                    run_cell(&arena[best_idx], 4),
+                    target_fn(4));
+@@ -575,4 +584,5 @@ int main(int argc, char **argv) {
+ 
+     close(sock);
+     return 0;
+-}
+\ No newline at end of file
++}
++#endif
+diff --git a/substrates/extiroh/Cargo.toml b/substrates/extiroh/Cargo.toml
+new file mode 100644
+index 0000000..200c50a
+--- /dev/null
++++ b/substrates/extiroh/Cargo.toml
+@@ -0,0 +1,9 @@
++[package]
++name = "extiroh"
++version = "0.1.0"
++edition = "2021"
++description = "Extiroh Rust/Wasm Organ Triad runtime loop and zero-dependency offline concurrency/retention regression crate"
++
++[lib]
++name = "extiroh"
++path = "runtime_loop.rs"
+diff --git a/substrates/extiroh/README.md b/substrates/extiroh/README.md
+index 90252d9..0b2510d 100644
+--- a/substrates/extiroh/README.md
++++ b/substrates/extiroh/README.md
+@@ -5,10 +5,21 @@ discovery session). This is an **architecture sketch**, not a buildable crate:
+ it is preserved here as the Rust/Wasm reference point for the C11 collapse in
+ `../c11/`, not as a production runtime.
+ 
+-- `runtime_loop.rs` — clean copy of
+-  `../../mithrax-splicing-session/code-01-extiroh-runtime-loop.rs` (verbatim,
+-  `7a1a27f`). "Clean" means copied for reference; the raw archive remains the
+-  evidentiary record.
++- `runtime_loop.rs` — hardened evolution of
++  `../../mithrax-splicing-session/code-01-extiroh-runtime-loop.rs` (raw archive
++  at `7a1a27f` remains immutable). Stores warm plugins as `Arc<Mutex<Plugin>>` so
++  DashMap shard guards drop before `plugin.call`, evicts poisoned plugin mutexes
++  and returns errors instead of panicking, trial-runs candidate splices on an
++  isolated fresh `Plugin` before inserting into `blob_store`/`warm_cells`, matches
++  `Entry::Vacant`/`Entry::Occupied` so CRDT import rollback never deletes another
++  caller's entry, and enforces race-free atomic hard capacity limits.
++- `Cargo.toml` + `triad_shim.rs` — zero-dependency, `#![forbid(unsafe_code)]`
++  offline stdlib test crate (16 real `RwLock` shards, distinct `LoroError` ->
++  `anyhow::Error` conversion) so `RUSTFLAGS="-D warnings" cargo test` and
++  `cargo check --lib` build and verify `ExtirohCell` cleanly offline with zero
++  network downloads. Downstream production workspaces integrating external
++  `anyhow`/`dashmap`/`extism`/`iroh-blobs`/`loro` crates replace `triad_shim`
++  with the pinned crates listed below.
+ 
+ ## The triad
+ 
+diff --git a/substrates/extiroh/runtime_loop.rs b/substrates/extiroh/runtime_loop.rs
+index d94001b..d61209a 100644
+--- a/substrates/extiroh/runtime_loop.rs
++++ b/substrates/extiroh/runtime_loop.rs
+@@ -1,32 +1,131 @@
+-use anyhow::{anyhow, Result};
+-use dashmap::DashMap;
+-use extism::{Manifest, Plugin, Wasm};
+-use iroh_blobs::Hash as Blake3Hash;
+-use loro::{ExportMode, LoroDoc};
++#![forbid(unsafe_code)]
++
++mod triad_shim;
++
++use triad_shim::anyhow::{anyhow, Result};
++use triad_shim::dashmap::{DashMap, Entry};
++use triad_shim::extism::{Manifest, Plugin, Wasm};
++use triad_shim::iroh_blobs::Hash as Blake3Hash;
++use triad_shim::loro::{ExportMode, LoroDoc};
++
++use std::sync::atomic::{AtomicUsize, Ordering};
+ use std::sync::{Arc, Mutex};
+ 
++pub const DEFAULT_MAX_BLOBS: usize = 1024;
++pub const DEFAULT_MAX_WARM_CELLS: usize = 256;
++
++/// RAII capacity reservation backed by an `AtomicUsize` CAS ceiling.
++/// Releases the slot automatically on drop unless `commit()` is called.
++struct CapacityReservation<'a> {
++    counter: &'a AtomicUsize,
++    active: bool,
++}
++
++impl<'a> CapacityReservation<'a> {
++    fn try_new(counter: &'a AtomicUsize, cap: usize) -> Option<Self> {
++        let mut cur = counter.load(Ordering::Acquire);
++        loop {
++            if cur >= cap {
++                return None;
++            }
++            match counter.compare_exchange_weak(
++                cur,
++                cur + 1,
++                Ordering::AcqRel,
++                Ordering::Acquire,
++            ) {
++                Ok(_) => {
++                    return Some(Self {
++                        counter,
++                        active: true,
++                    });
++                }
++                Err(actual) => cur = actual,
++            }
++        }
++    }
++
++    fn commit(mut self) {
++        self.active = false;
++    }
++}
++
++impl Drop for CapacityReservation<'_> {
++    fn drop(&mut self) {
++        if self.active {
++            self.counter.fetch_sub(1, Ordering::AcqRel);
++        }
++    }
++}
++
+ pub struct ExtirohCell {
+     /// Causal routing table: maps capability names ("parse_order") -> BLAKE3 Wasm Hash
+     causal_state: Arc<Mutex<LoroDoc>>,
+-    /// Warm, pre-compiled Extism Wasm plugins indexed by their exact BLAKE3 hash
+-    warm_cells: DashMap<Blake3Hash, Mutex<Plugin>>,
++    /// Warm, pre-compiled Extism Wasm plugins indexed by their exact BLAKE3 hash.
++    /// Wrapped in `Arc<Mutex<Plugin>>` so the DashMap shard guard is dropped before `call`.
++    warm_cells: DashMap<Blake3Hash, Arc<Mutex<Plugin>>>,
+     /// Content-addressed store (backed by iroh-blobs in full P2P deployment)
+     blob_store: DashMap<Blake3Hash, Vec<u8>>,
++    /// Atomic occupancy counters enforcing race-free hard ceilings across all shards.
++    blob_count: AtomicUsize,
++    warm_count: AtomicUsize,
++    max_blobs: usize,
++    max_warm_cells: usize,
++}
++
++impl Default for ExtirohCell {
++    fn default() -> Self {
++        Self::new()
++    }
+ }
+ 
+ impl ExtirohCell {
+     pub fn new() -> Self {
++        Self::with_limits(DEFAULT_MAX_BLOBS, DEFAULT_MAX_WARM_CELLS)
++    }
++
++    pub fn with_limits(max_blobs: usize, max_warm_cells: usize) -> Self {
+         Self {
+             causal_state: Arc::new(Mutex::new(LoroDoc::new())),
+             warm_cells: DashMap::new(),
+             blob_store: DashMap::new(),
++            blob_count: AtomicUsize::new(0),
++            warm_count: AtomicUsize::new(0),
++            max_blobs,
++            max_warm_cells,
++        }
++    }
++
++    pub fn blob_count(&self) -> usize {
++        self.blob_store.len()
++    }
++
++    pub fn warm_cell_count(&self) -> usize {
++        self.warm_cells.len()
++    }
++
++    /// Insert a content-addressed Wasm blob while strictly enforcing `max_blobs`.
++    pub fn put_blob(&self, wasm: Vec<u8>) -> Result<Blake3Hash> {
++        let hash = Blake3Hash::new(&wasm);
++        match self.blob_store.entry(hash) {
++            Entry::Occupied(_) => Ok(hash),
++            Entry::Vacant(vacant) => {
++                let res = CapacityReservation::try_new(&self.blob_count, self.max_blobs)
++                    .ok_or_else(|| anyhow!("Blob store at capacity ({})", self.max_blobs))?;
++                vacant.insert(wasm);
++                res.commit();
++                Ok(hash)
++            }
+         }
+     }
+ 
+     /// 1. LIVE FLOW: Route traffic through whatever hash the causal graph currently points to
+     pub fn dispatch(&self, capability: &str, payload: &[u8]) -> Result<Vec<u8>> {
+         let active_hash = {
+-            let doc = self.causal_state.lock().unwrap();
++            let doc = self
++                .causal_state
++                .lock()
++                .map_err(|_| anyhow!("Causal state mutex poisoned"))?;
+             let routes = doc.get_map("routes");
+             let hash_hex = routes
+                 .get(capability)
+@@ -39,27 +138,87 @@ impl ExtirohCell {
+         self.run_hash(active_hash, "handle", payload)
+     }
+ 
+-    /// Deterministic execution of an immutable Wasm hash
++    /// Deterministic execution of an immutable Wasm hash without holding any DashMap
++    /// shard guard across plugin compilation or guest execution.
+     fn run_hash(&self, hash: Blake3Hash, entry: &str, input: &[u8]) -> Result<Vec<u8>> {
+-        if !self.warm_cells.contains_key(&hash) {
+-            let wasm_bytes = self
+-                .blob_store
+-                .get(&hash)
+-                .ok_or_else(|| anyhow!("Missing Wasm blob {hash} - fetch via iroh-blobs"))?;
++        // Fast path: clone the Arc and drop the DashMap shard guard immediately.
++        let existing = self.warm_cells.get(&hash).map(|r| Arc::clone(r.value()));
+ 
+-            // Pure sandbox: WASI disabled, no filesystem, no network, deterministic memory
+-            let manifest = Manifest::new([Wasm::data(wasm_bytes.value().clone())]);
+-            let plugin = Plugin::new(&manifest, [], false)?;
+-            self.warm_cells.insert(hash, Mutex::new(plugin));
+-        }
++        let cell = match existing {
++            Some(cell) => cell,
++            None => {
++                // Copy blob bytes and drop the blob_store shard guard before compiling.
++                let wasm_bytes = self
++                    .blob_store
++                    .get(&hash)
++                    .map(|r| r.value().clone())
++                    .ok_or_else(|| anyhow!("Missing Wasm blob {hash} - fetch via iroh-blobs"))?;
+ 
+-        let cell = self.warm_cells.get(&hash).unwrap();
+-        let mut plugin = cell.lock().unwrap();
++                // Fast-path check before compiling; if full, re-check whether another thread
++                // concurrently warmed this exact hash before failing closed.
++                if self.warm_count.load(Ordering::Acquire) >= self.max_warm_cells {
++                    if let Some(cell) = self.warm_cells.get(&hash).map(|r| Arc::clone(r.value())) {
++                        cell
++                    } else {
++                        return Err(anyhow!(
++                            "Warm cell cache at capacity ({})",
++                            self.max_warm_cells
++                        ));
++                    }
++                } else {
++                    // Pure sandbox: WASI disabled, no filesystem, no network, deterministic memory.
++                    // Compiled outside any DashMap shard lock.
++                    let manifest = Manifest::new([Wasm::data(wasm_bytes)]);
++                    let compiled = Plugin::new(&manifest, [], false)?;
++
++                    // Atomic single-entry check + CAS hard-cap reservation under shard write lock;
++                    // guard drops immediately after Arc::clone.
++                    match self.warm_cells.entry(hash) {
++                        Entry::Occupied(occupied) => Arc::clone(occupied.get()),
++                        Entry::Vacant(vacant) => {
++                            let res = CapacityReservation::try_new(
++                                &self.warm_count,
++                                self.max_warm_cells,
++                            )
++                            .ok_or_else(|| {
++                                anyhow!(
++                                    "Warm cell cache at capacity ({})",
++                                    self.max_warm_cells
++                                )
++                            })?;
++                            let cell = Arc::new(Mutex::new(compiled));
++                            vacant.insert(Arc::clone(&cell));
++                            res.commit();
++                            cell
++                        }
++                    }
++                }
++            }
++        };
++
++        let mut plugin = match cell.lock() {
++            Ok(guard) => guard,
++            Err(_) => {
++                // Evict only this exact poisoned Arc so a healthy concurrent replacement
++                // is never removed, then release its warm-cache slot for clean re-warming.
++                if self
++                    .warm_cells
++                    .remove_if(&hash, |_, v| Arc::ptr_eq(v, &cell))
++                    .is_some()
++                {
++                    self.warm_count.fetch_sub(1, Ordering::AcqRel);
++                }
++                return Err(anyhow!(
++                    "Plugin mutex poisoned for {hash}; evicted warm cell"
++                ));
++            }
++        };
+         let out = plugin.call::<&[u8], Vec<u8>>(entry, input)?;
+         Ok(out)
+     }
+ 
+-    /// 2. THE SPLICE: Speculatively test new Wasm on a causal fork, then commit & gossip
++    /// 2. THE SPLICE: Speculatively compile & verify new Wasm on an isolated fresh `Plugin`
++    /// BEFORE modifying shared maps, enforcing race-free hard caps and exact rollback.
+     pub fn splice_capability(
+         &self,
+         capability: &str,
+@@ -67,34 +226,376 @@ impl ExtirohCell {
+         faulting_payload: &[u8],
+         invariant_check: impl Fn(&[u8]) -> bool,
+     ) -> Result<(Blake3Hash, Vec<u8>)> {
+-        // Content-address the synthesized Wasm bytecode with BLAKE3
+         let new_hash = Blake3Hash::new(&new_wasm);
+-        self.blob_store.insert(new_hash, new_wasm);
+ 
+-        // Fork the causal state in microseconds without touching live traffic
+-        let speculative_branch = {
+-            let doc = self.causal_state.lock().unwrap();
+-            doc.fork()
+-        };
++        // Always trial-run on an isolated fresh Plugin outside all locks so rejected
++        // candidates leave zero cache residue and never mutate a shared live Plugin.
++        let manifest = Manifest::new([Wasm::data(new_wasm.clone())]);
++        let mut trial_plugin = Plugin::new(&manifest, [], false)?;
++        let trial_output = trial_plugin.call::<&[u8], Vec<u8>>("handle", faulting_payload)?;
+ 
+-        // Trial-run the stalled payload against the candidate hash BEFORE mutating state
+-        let trial_output = self.run_hash(new_hash, "handle", faulting_payload)?;
+         if !invariant_check(&trial_output) {
+-            return Err(anyhow!("Splice rejected: failed downstream invariant proof"));
++            return Err(anyhow!(
++                "Splice rejected: failed downstream invariant proof"
++            ));
+         }
+ 
+-        // Record the mutation on the fork and capture the causal delta
++        // Serialize CRDT fork/delta export and route commit under causal_state lock.
++        let mut live_doc = self
++            .causal_state
++            .lock()
++            .map_err(|_| anyhow!("Causal state mutex poisoned"))?;
++
++        let prev_frontiers = live_doc.oplog_frontiers();
++        let speculative_branch = live_doc.fork();
+         let routes = speculative_branch.get_map("routes");
+         routes.insert(capability, new_hash.to_string())?;
+         speculative_branch.commit();
+-
+-        // Merge verified causal delta into live node state & export bytes for iroh-gossip
+-        let mut live_doc = self.causal_state.lock().unwrap();
+-        let prev_frontiers = live_doc.oplog_frontiers();
+         let delta_bytes = speculative_branch.export(ExportMode::updates(&prev_frontiers))?;
+-        live_doc.import(&delta_bytes)?;
+ 
+-        // Return (Verified BLAKE3 Hash, Gossip Delta Packet)
++        // Match Entry::Vacant vs Entry::Occupied so hard caps are atomic and rollback ONLY
++        // removes entries inserted by THIS call, never another caller's pre-existing entry.
++        let inserted_blob = match self.blob_store.entry(new_hash) {
++            Entry::Occupied(_) => false,
++            Entry::Vacant(vacant) => {
++                let res = CapacityReservation::try_new(&self.blob_count, self.max_blobs)
++                    .ok_or_else(|| anyhow!("Blob store at capacity ({})", self.max_blobs))?;
++                vacant.insert(new_wasm);
++                res.commit();
++                true
++            }
++        };
++
++        let inserted_warm = match self.warm_cells.entry(new_hash) {
++            Entry::Occupied(_) => None,
++            Entry::Vacant(vacant) => {
++                match CapacityReservation::try_new(&self.warm_count, self.max_warm_cells) {
++                    Some(res) => {
++                        let arc = Arc::new(Mutex::new(trial_plugin));
++                        vacant.insert(Arc::clone(&arc));
++                        res.commit();
++                        Some(arc)
++                    }
++                    None => {
++                        if inserted_blob && self.blob_store.remove(&new_hash).is_some() {
++                            self.blob_count.fetch_sub(1, Ordering::AcqRel);
++                        }
++                        return Err(anyhow!(
++                            "Warm cell cache at capacity ({})",
++                            self.max_warm_cells
++                        ));
++                    }
++                }
++            }
++        };
++
++        if let Err(err) = live_doc.import(&delta_bytes) {
++            if let Some(arc) = inserted_warm {
++                if self
++                    .warm_cells
++                    .remove_if(&new_hash, |_, v| Arc::ptr_eq(v, &arc))
++                    .is_some()
++                {
++                    self.warm_count.fetch_sub(1, Ordering::AcqRel);
++                }
++            }
++            if inserted_blob && self.blob_store.remove(&new_hash).is_some() {
++                self.blob_count.fetch_sub(1, Ordering::AcqRel);
++            }
++            return Err(err.into());
++        }
++
+         Ok((new_hash, delta_bytes))
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::triad_shim::extism::register_blocking_gate;
++    use std::sync::{mpsc, Barrier};
++    use std::thread;
++    use std::time::Duration;
++
++    fn find_same_shard_wasm(
++        cell: &ExtirohCell,
++        target_shard: usize,
++        prefix: &[u8],
++    ) -> (Vec<u8>, Blake3Hash) {
++        for nonce in 0u32..10_000 {
++            let mut bytes = prefix.to_vec();
++            bytes.extend_from_slice(&nonce.to_le_bytes());
++            let h = Blake3Hash::new(&bytes);
++            if cell.warm_cells.shard_index(&h) == target_shard {
++                return (bytes, h);
++            }
++        }
++        panic!("could not find hash colliding onto shard {target_shard}");
++    }
++
++    #[test]
++    fn test_s5_no_shard_lock_held_across_plugin_call() {
++        let cell = Arc::new(ExtirohCell::new());
++        let blocking_wasm = b"BLOCK:shard_contention_gate".to_vec();
++        let h1 = cell.put_blob(blocking_wasm).unwrap();
++        let target_shard = cell.warm_cells.shard_index(&h1);
++        let (other_wasm, h2) = find_same_shard_wasm(&cell, target_shard, b"OK_PEER_");
++        assert_ne!(h1, h2);
++        assert_eq!(cell.warm_cells.shard_index(&h2), target_shard);
++
++        // Pre-warm h1 without blocking first, then arm the gate
++        let _ = cell.run_hash(h1, "handle", b"warmup").unwrap();
++
++        let (entered_rx, release_tx) = register_blocking_gate("shard_contention_gate");
++
++        let c1 = Arc::clone(&cell);
++        let t1 = thread::spawn(move || c1.run_hash(h1, "handle", b"req1"));
++
++        // Wait until Thread 1 is actively executing inside plugin.call
++        entered_rx
++            .recv_timeout(Duration::from_secs(2))
++            .expect("thread 1 should enter plugin.call");
++
++        // Thread 2 inserts & executes h2 on the EXACT SAME DashMap shard while Thread 1 is blocked.
++        // If run_hash still held the DashMap shard guard across plugin.call, this would deadlock.
++        let c2 = Arc::clone(&cell);
++        let (t2_tx, t2_rx) = mpsc::channel();
++        let t2 = thread::spawn(move || {
++            let _ = c2.put_blob(other_wasm).unwrap();
++            let res = c2.run_hash(h2, "handle", b"req2");
++            let _ = t2_tx.send(res);
++        });
++
++        let t2_res = t2_rx
++            .recv_timeout(Duration::from_secs(2))
++            .expect("same-shard insert/call must not block while another plugin.call is running");
++        assert!(t2_res.is_ok());
++
++        release_tx.send(()).unwrap();
++        assert!(t1.join().unwrap().is_ok());
++        t2.join().unwrap();
++    }
++
++    #[test]
++    fn test_s5_rejected_splices_do_not_leak_blob_or_warm_cells() {
++        let cell = ExtirohCell::new();
++        for i in 0u32..100 {
++            let candidate = format!("CANDIDATE_{i}").into_bytes();
++            let res = cell.splice_capability("parse_order", candidate, b"payload", |_| false);
++            assert!(res.is_err());
++        }
++        // Invalid Wasm & guest runtime trap must also leave zero residue
++        assert!(cell
++            .splice_capability("parse_order", b"INVALID_MOD".to_vec(), b"p", |_| true)
++            .is_err());
++        assert!(cell
++            .splice_capability("parse_order", b"FAIL_TRAP".to_vec(), b"p", |_| true)
++            .is_err());
++        assert_eq!(cell.blob_count(), 0);
++        assert_eq!(cell.warm_cell_count(), 0);
++        assert_eq!(cell.blob_count.load(Ordering::Acquire), 0);
++        assert_eq!(cell.warm_count.load(Ordering::Acquire), 0);
++    }
++
++    #[test]
++    fn test_s5_rejected_duplicate_splice_preserves_live_capability_and_state() {
++        let cell = ExtirohCell::new();
++        let live_wasm = b"STATEFUL_ORGAN_V1".to_vec();
++        // Trial run executes on fresh plugin (call_count becomes 1) then becomes live warm plugin.
++        let (h_live, _) = cell
++            .splice_capability("cap_a", live_wasm.clone(), b"ok", |out| out == b"1ok")
++            .unwrap();
++        assert_eq!(cell.blob_count(), 1);
++        assert_eq!(cell.warm_cell_count(), 1);
++
++        // Re-submitting identical bytes with a failing invariant must run on an isolated
++        // fresh Plugin so the shared live Plugin's call_count is NOT incremented!
++        let rej = cell.splice_capability("cap_b", live_wasm, b"trial", |_| false);
++        assert!(rej.is_err());
++        assert_eq!(cell.blob_count(), 1);
++        assert_eq!(cell.warm_cell_count(), 1);
++
++        // Next call on live cap_a must observe call_count == 2 (not 3!).
++        assert_eq!(cell.dispatch("cap_a", b"ping").unwrap(), b"2ping");
++        assert_eq!(cell.run_hash(h_live, "handle", b"x").unwrap(), b"3x");
++    }
++
++    #[test]
++    fn test_s5_enforces_capacity_caps_and_import_rollback() {
++        let cell = ExtirohCell::with_limits(2, 2);
++        cell.splice_capability("c1", b"A_WASM".to_vec(), b"1", |_| true)
++            .unwrap();
++        cell.splice_capability("c2", b"B_WASM".to_vec(), b"2", |_| true)
++            .unwrap();
++        assert_eq!(cell.blob_count(), 2);
++        assert_eq!(cell.warm_cell_count(), 2);
++
++        // Third distinct capability hits the hard cap and leaves both maps at 2.
++        let over = cell.splice_capability("c3", b"C_WASM".to_vec(), b"3", |_| true);
++        assert!(over.is_err());
++        assert_eq!(cell.blob_count(), 2);
++        assert_eq!(cell.warm_cell_count(), 2);
++
++        // Simulated CRDT import failure rolls back newly inserted blob & warm cell cleanly.
++        let cell_rb = ExtirohCell::with_limits(4, 4);
++        cell_rb
++            .causal_state
++            .lock()
++            .unwrap()
++            .set_fail_next_import(true);
++        let err = cell_rb.splice_capability("c_rb", b"D_WASM".to_vec(), b"4", |_| true);
++        assert!(err.is_err());
++        assert_eq!(cell_rb.blob_count(), 0);
++        assert_eq!(cell_rb.warm_cell_count(), 0);
++        assert_eq!(cell_rb.blob_count.load(Ordering::Acquire), 0);
++        assert_eq!(cell_rb.warm_count.load(Ordering::Acquire), 0);
++    }
++
++    #[test]
++    fn test_s5_warm_cap_failure_rolls_back_newly_inserted_blob() {
++        let cell = ExtirohCell::with_limits(4, 1);
++        cell.splice_capability("c1", b"FIRST_WASM".to_vec(), b"1", |_| true)
++            .unwrap();
++        assert_eq!(cell.blob_count(), 1);
++        assert_eq!(cell.warm_cell_count(), 1);
++
++        // Second splice has room in blob_store (cap 4) but hits warm_cells cap (1):
++        // newly inserted blob must be rolled back atomically.
++        let err = cell.splice_capability("c2", b"SECOND_WASM".to_vec(), b"2", |_| true);
++        assert!(err.is_err());
++        assert_eq!(cell.blob_count(), 1);
++        assert_eq!(cell.warm_cell_count(), 1);
++        assert_eq!(cell.blob_count.load(Ordering::Acquire), 1);
++        assert_eq!(cell.warm_count.load(Ordering::Acquire), 1);
++    }
++
++    #[test]
++    fn test_s5_import_rollback_preserves_preexisting_blob_and_warm_entry() {
++        let cell = ExtirohCell::with_limits(4, 4);
++        let shared_wasm = b"PREEXISTING_ORGAN".to_vec();
++        let h = cell.put_blob(shared_wasm.clone()).unwrap();
++        assert_eq!(cell.run_hash(h, "handle", b"hi").unwrap(), b"Phi");
++        assert_eq!(cell.blob_count(), 1);
++        assert_eq!(cell.warm_cell_count(), 1);
++
++        // Force CRDT import failure on a splice targeting the same already-resident hash.
++        // Entry::Occupied ensures rollback does NOT delete the pre-existing blob or warm cell.
++        cell.causal_state.lock().unwrap().set_fail_next_import(true);
++        let err = cell.splice_capability("cap_fail", shared_wasm, b"ok", |_| true);
++        assert!(err.is_err());
++        assert_eq!(cell.blob_count(), 1);
++        assert_eq!(cell.warm_cell_count(), 1);
++        assert_eq!(cell.blob_count.load(Ordering::Acquire), 1);
++        assert_eq!(cell.warm_count.load(Ordering::Acquire), 1);
++        assert_eq!(cell.run_hash(h, "handle", b"still").unwrap(), b"Pstill");
++    }
++
++    #[test]
++    fn test_s5_concurrent_run_hash_and_splice_never_exceed_hard_caps() {
++        const MAX_BLOBS: usize = 12;
++        const MAX_WARM: usize = 3;
++        let cell = Arc::new(ExtirohCell::with_limits(MAX_BLOBS, MAX_WARM));
++
++        // Pre-load 8 distinct blobs for concurrent run_hash threads.
++        let mut pre_hashes = Vec::new();
++        for i in 0u32..8 {
++            let wasm = format!("RUNHASH_CONC_{i}").into_bytes();
++            pre_hashes.push(cell.put_blob(wasm).unwrap());
++        }
++
++        let barrier = Arc::new(Barrier::new(12));
++        let mut handles = Vec::new();
++
++        // 8 threads racing on run_hash across distinct un-warmed blobs
++        for h in pre_hashes {
++            let c = Arc::clone(&cell);
++            let b = Arc::clone(&barrier);
++            handles.push(thread::spawn(move || {
++                b.wait();
++                let _ = c.run_hash(h, "handle", b"q");
++                assert!(c.warm_cell_count() <= MAX_WARM);
++                assert!(c.blob_count() <= MAX_BLOBS);
++            }));
++        }
++
++        // 4 threads racing on splice_capability with distinct blobs concurrently
++        for i in 0u32..4 {
++            let c = Arc::clone(&cell);
++            let b = Arc::clone(&barrier);
++            handles.push(thread::spawn(move || {
++                b.wait();
++                let wasm = format!("SPLICE_CONC_{i}").into_bytes();
++                let _ = c.splice_capability(&format!("cap_{i}"), wasm, b"q", |_| true);
++                assert!(c.warm_cell_count() <= MAX_WARM);
++                assert!(c.blob_count() <= MAX_BLOBS);
++            }));
++        }
++
++        for h in handles {
++            h.join().unwrap();
++        }
++
++        assert!(cell.warm_cell_count() <= MAX_WARM);
++        assert!(cell.blob_count() <= MAX_BLOBS);
++        assert_eq!(cell.warm_count.load(Ordering::Acquire), cell.warm_cell_count());
++        assert_eq!(cell.blob_count.load(Ordering::Acquire), cell.blob_count());
++    }
++
++    #[test]
++    fn test_s5_poisoned_plugin_evicted_and_recovers_and_causal_poison_returns_err() {
++        let cell = Arc::new(ExtirohCell::new());
++        let panic_wasm = b"PANIC_ON_BOOM_WASM".to_vec();
++        let h_panic = cell.put_blob(panic_wasm).unwrap();
++        {
++            let doc = cell.causal_state.lock().unwrap();
++            doc.get_map("routes")
++                .insert("poison_cap", h_panic.to_string())
++                .unwrap();
++        }
++
++        // Spawn a worker that panics on b"boom" while holding the plugin mutex to poison it.
++        let c_worker = Arc::clone(&cell);
++        let join = thread::spawn(move || {
++            let _ = c_worker.run_hash(h_panic, "handle", b"boom");
++        });
++        assert!(join.join().is_err());
++        assert_eq!(cell.warm_cell_count(), 1);
++
++        // Next run_hash observes the poisoned mutex, returns Err (never panics), AND evicts it.
++        assert!(cell.run_hash(h_panic, "handle", b"after").is_err());
++        assert_eq!(cell.warm_cell_count(), 0);
++        assert_eq!(cell.warm_count.load(Ordering::Acquire), 0);
++
++        // Because the poisoned Arc was evicted, a clean subsequent call transparently re-warms
++        // from blob_store and succeeds!
++        assert_eq!(cell.dispatch("poison_cap", b"recover").unwrap(), b"Precover");
++        assert_eq!(cell.warm_cell_count(), 1);
++        assert_eq!(cell.warm_count.load(Ordering::Acquire), 1);
++
++        // Also poison causal_state mutex and confirm dispatch + splice_capability return Err.
++        let c_poison_doc = Arc::clone(&cell);
++        let j2 = thread::spawn(move || {
++            let _guard = c_poison_doc.causal_state.lock().unwrap();
++            panic!("poison causal_state");
++        });
++        assert!(j2.join().is_err());
++        assert!(cell.dispatch("poison_cap", b"after2").is_err());
++        assert!(cell
++            .splice_capability("other", b"Z_WASM".to_vec(), b"x", |_| true)
++            .is_err());
++    }
++
++    #[test]
++    fn test_s5_valid_splice_and_dispatch_roundtrip() {
++        let cell = ExtirohCell::new();
++        let wasm = b"V1_ORGAN".to_vec();
++        let (h, delta) = cell
++            .splice_capability("parse_order", wasm, b"42", |out| out == b"V42")
++            .unwrap();
++        assert!(!delta.is_empty());
++        assert_eq!(cell.blob_count(), 1);
++        assert_eq!(cell.warm_cell_count(), 1);
++        assert_eq!(cell.dispatch("parse_order", b"99").unwrap(), b"V99");
++        assert_eq!(cell.run_hash(h, "handle", b"7").unwrap(), b"V7");
++    }
++}
+diff --git a/substrates/extiroh/triad_shim.rs b/substrates/extiroh/triad_shim.rs
+new file mode 100644
+index 0000000..793a7b0
+--- /dev/null
++++ b/substrates/extiroh/triad_shim.rs
+@@ -0,0 +1,492 @@
++//! Zero-dependency, `#![forbid(unsafe_code)]` stdlib shim for offline compilation and
++//! multi-threaded regression testing of `ExtirohCell` (`runtime_loop.rs`) under
++//! `RUSTFLAGS="-D warnings" cargo test`.
++//!
++//! `dashmap::DashMap` uses 16 real `RwLock<HashMap<K, V>>` shards returning real RAII
++//! `Ref<'_, K, V>` / `Entry<'_, K, V>` guards that hold the shard lock until dropped, so
++//! holding a `Ref` across `plugin.call` genuinely deadlocks same-shard writers in tests.
++
++pub mod anyhow {
++    use std::fmt;
++
++    #[derive(Debug, Clone)]
++    pub struct Error(pub String);
++
++    impl fmt::Display for Error {
++        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++            f.write_str(&self.0)
++        }
++    }
++
++    impl std::error::Error for Error {}
++
++    impl From<super::loro::LoroError> for Error {
++        fn from(err: super::loro::LoroError) -> Self {
++            Self(err.0)
++        }
++    }
++
++    impl From<super::iroh_blobs::ParseHashError> for Error {
++        fn from(err: super::iroh_blobs::ParseHashError) -> Self {
++            Self(err.0)
++        }
++    }
++
++    pub type Result<T> = std::result::Result<T, Error>;
++
++    macro_rules! anyhow {
++        ($($arg:tt)*) => {
++            crate::triad_shim::anyhow::Error(format!($($arg)*))
++        };
++    }
++    pub(crate) use anyhow;
++}
++
++pub mod dashmap {
++    use std::collections::hash_map::{DefaultHasher, HashMap};
++    use std::hash::{Hash, Hasher};
++    use std::ops::Deref;
++    use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
++
++    pub const NUM_SHARDS: usize = 16;
++
++    pub struct DashMap<K, V> {
++        shards: [RwLock<HashMap<K, V>>; NUM_SHARDS],
++    }
++
++    impl<K: Eq + Hash + Clone, V> DashMap<K, V> {
++        pub fn new() -> Self {
++            Self {
++                shards: std::array::from_fn(|_| RwLock::new(HashMap::new())),
++            }
++        }
++
++        pub fn shard_index(&self, key: &K) -> usize {
++            let mut h = DefaultHasher::new();
++            key.hash(&mut h);
++            (h.finish() as usize) % NUM_SHARDS
++        }
++
++        pub fn get<'a>(&'a self, key: &K) -> Option<Ref<'a, K, V>> {
++            let guard = self.shards[self.shard_index(key)]
++                .read()
++                .unwrap_or_else(|e| e.into_inner());
++            if guard.contains_key(key) {
++                Some(Ref {
++                    guard,
++                    key: key.clone(),
++                })
++            } else {
++                None
++            }
++        }
++
++        pub fn remove(&self, key: &K) -> Option<(K, V)> {
++            let mut guard = self.shards[self.shard_index(key)]
++                .write()
++                .unwrap_or_else(|e| e.into_inner());
++            guard.remove_entry(key)
++        }
++
++        pub fn remove_if(&self, key: &K, f: impl FnOnce(&K, &V) -> bool) -> Option<(K, V)> {
++            let mut guard = self.shards[self.shard_index(key)]
++                .write()
++                .unwrap_or_else(|e| e.into_inner());
++            if guard.get(key).is_some_and(|v| f(key, v)) {
++                guard.remove_entry(key)
++            } else {
++                None
++            }
++        }
++
++        pub fn len(&self) -> usize {
++            self.shards
++                .iter()
++                .map(|s| s.read().unwrap_or_else(|e| e.into_inner()).len())
++                .sum()
++        }
++
++        pub fn entry(&self, key: K) -> Entry<'_, K, V> {
++            let idx = self.shard_index(&key);
++            let guard = self.shards[idx]
++                .write()
++                .unwrap_or_else(|e| e.into_inner());
++            if guard.contains_key(&key) {
++                Entry::Occupied(OccupiedEntry { guard, key })
++            } else {
++                Entry::Vacant(VacantEntry { guard, key })
++            }
++        }
++    }
++
++    pub struct Ref<'a, K, V> {
++        guard: RwLockReadGuard<'a, HashMap<K, V>>,
++        key: K,
++    }
++
++    impl<K: Eq + Hash, V> Ref<'_, K, V> {
++        pub fn value(&self) -> &V {
++            self.guard
++                .get(&self.key)
++                .expect("Ref key verified present under shard read lock")
++        }
++    }
++
++    impl<K: Eq + Hash, V> Deref for Ref<'_, K, V> {
++        type Target = V;
++
++        fn deref(&self) -> &Self::Target {
++            self.value()
++        }
++    }
++
++    pub enum Entry<'a, K, V> {
++        Occupied(OccupiedEntry<'a, K, V>),
++        Vacant(VacantEntry<'a, K, V>),
++    }
++
++    pub struct OccupiedEntry<'a, K, V> {
++        guard: RwLockWriteGuard<'a, HashMap<K, V>>,
++        key: K,
++    }
++
++    impl<K: Eq + Hash, V> OccupiedEntry<'_, K, V> {
++        pub fn get(&self) -> &V {
++            self.guard
++                .get(&self.key)
++                .expect("OccupiedEntry key verified present under shard write lock")
++        }
++    }
++
++    pub struct VacantEntry<'a, K, V> {
++        guard: RwLockWriteGuard<'a, HashMap<K, V>>,
++        key: K,
++    }
++
++    impl<'a, K: Eq + Hash + Clone, V> VacantEntry<'a, K, V> {
++        pub fn insert(mut self, value: V) -> RefMut<'a, K, V> {
++            self.guard.insert(self.key.clone(), value);
++            RefMut {
++                _guard: self.guard,
++            }
++        }
++    }
++
++    pub struct RefMut<'a, K, V> {
++        _guard: RwLockWriteGuard<'a, HashMap<K, V>>,
++    }
++}
++
++pub mod iroh_blobs {
++    use std::fmt;
++    use std::str::FromStr;
++
++    #[derive(Debug, Clone)]
++    pub struct ParseHashError(pub String);
++
++    impl fmt::Display for ParseHashError {
++        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++            f.write_str(&self.0)
++        }
++    }
++
++    impl std::error::Error for ParseHashError {}
++
++    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
++    pub struct Hash([u8; 32]);
++
++    impl Hash {
++        /// Deterministic 256-bit ARX content digest for offline testing.
++        pub fn new(bytes: &[u8]) -> Self {
++            let mut s: [u64; 4] = [
++                0x6a09e667f3bcc908,
++                0xbb67ae8584caa73b,
++                0x3c6ef372fe94f82b,
++                0xa54ff53a5f1d36f1,
++            ];
++            for (i, chunk) in bytes.chunks(8).enumerate() {
++                let mut buf = [0u8; 8];
++                buf[..chunk.len()].copy_from_slice(chunk);
++                s[i & 3] ^= u64::from_le_bytes(buf);
++                for _ in 0..4 {
++                    s[0] = s[0].wrapping_add(s[1]);
++                    s[1] = s[1].rotate_left(13) ^ s[0];
++                    s[2] = s[2].wrapping_add(s[3]);
++                    s[3] = s[3].rotate_left(17) ^ s[2];
++                    s[0] = s[0].wrapping_add(s[3]);
++                    s[3] = s[3].rotate_left(21) ^ s[0];
++                    s[2] = s[2].wrapping_add(s[1]);
++                    s[1] = s[1].rotate_left(29) ^ s[2];
++                }
++            }
++            s[3] ^= bytes.len() as u64;
++            for _ in 0..4 {
++                s[0] = s[0].wrapping_add(s[1]);
++                s[1] = s[1].rotate_left(13) ^ s[0];
++                s[2] = s[2].wrapping_add(s[3]);
++                s[3] = s[3].rotate_left(17) ^ s[2];
++            }
++            let mut out = [0u8; 32];
++            for (i, w) in s.iter().enumerate() {
++                out[i * 8..(i + 1) * 8].copy_from_slice(&w.to_le_bytes());
++            }
++            Self(out)
++        }
++    }
++
++    impl fmt::Display for Hash {
++        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++            for b in &self.0 {
++                write!(f, "{b:02x}")?;
++            }
++            Ok(())
++        }
++    }
++
++    impl FromStr for Hash {
++        type Err = ParseHashError;
++
++        fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
++            if s.len() != 64 {
++                return Err(ParseHashError(format!("invalid hash length: {}", s.len())));
++            }
++            let mut out = [0u8; 32];
++            for i in 0..32 {
++                out[i] = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16)
++                    .map_err(|_| ParseHashError("invalid hex in hash".to_string()))?;
++            }
++            Ok(Self(out))
++        }
++    }
++}
++
++pub mod extism {
++    use super::anyhow::{anyhow, Result};
++    #[cfg(test)]
++    use std::collections::HashMap;
++    #[cfg(test)]
++    use std::sync::{mpsc, Mutex, OnceLock};
++
++    #[cfg(test)]
++    type GateEntry = (mpsc::Sender<()>, mpsc::Receiver<()>);
++
++    #[cfg(test)]
++    fn call_gates() -> &'static Mutex<HashMap<String, GateEntry>> {
++        static GATES: OnceLock<Mutex<HashMap<String, GateEntry>>> = OnceLock::new();
++        GATES.get_or_init(|| Mutex::new(HashMap::new()))
++    }
++
++    #[cfg(test)]
++    pub fn register_blocking_gate(tag: &str) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
++        let (entered_tx, entered_rx) = mpsc::channel();
++        let (release_tx, release_rx) = mpsc::channel();
++        call_gates()
++            .lock()
++            .unwrap_or_else(|e| e.into_inner())
++            .insert(tag.to_string(), (entered_tx, release_rx));
++        (entered_rx, release_tx)
++    }
++
++    pub struct Wasm {
++        pub(crate) bytes: Vec<u8>,
++    }
++
++    impl Wasm {
++        pub fn data(bytes: Vec<u8>) -> Self {
++            Self { bytes }
++        }
++    }
++
++    pub struct Manifest {
++        pub(crate) wasm: Vec<u8>,
++    }
++
++    impl Manifest {
++        pub fn new(sources: [Wasm; 1]) -> Self {
++            let [w] = sources;
++            Self { wasm: w.bytes }
++        }
++    }
++
++    pub struct Plugin {
++        bytes: Vec<u8>,
++        call_count: usize,
++    }
++
++    impl Plugin {
++        pub fn new(manifest: &Manifest, _host_fns: [(); 0], _wasi: bool) -> Result<Self> {
++            if manifest.wasm.is_empty() || manifest.wasm.starts_with(b"INVALID") {
++                return Err(anyhow!("invalid wasm payload"));
++            }
++            Ok(Self {
++                bytes: manifest.wasm.clone(),
++                call_count: 0,
++            })
++        }
++
++        pub fn call<I, O>(&mut self, entry: &str, input: &[u8]) -> Result<Vec<u8>> {
++            if entry != "handle" {
++                return Err(anyhow!("unknown entry point: {entry}"));
++            }
++            if self.bytes.starts_with(b"PANIC_ON_BOOM") {
++                if input == b"boom" {
++                    panic!("simulated guest panic on boom payload inside plugin mutex");
++                }
++            } else if self.bytes.starts_with(b"PANIC") {
++                panic!("simulated guest panic inside plugin mutex");
++            }
++            if self.bytes.starts_with(b"FAIL") {
++                return Err(anyhow!("simulated guest runtime trap"));
++            }
++            #[cfg(test)]
++            if let Some(rest) = self.bytes.strip_prefix(b"BLOCK:") {
++                let tag = String::from_utf8_lossy(rest).into_owned();
++                let gate = call_gates()
++                    .lock()
++                    .unwrap_or_else(|e| e.into_inner())
++                    .remove(&tag);
++                if let Some((entered_tx, release_rx)) = gate {
++                    let _ = entered_tx.send(());
++                    let _ = release_rx.recv();
++                }
++            }
++            self.call_count = self.call_count.saturating_add(1);
++            if self.bytes.starts_with(b"STATEFUL") {
++                let mut out = Vec::with_capacity(input.len() + 1);
++                out.push(b'0'.saturating_add((self.call_count.min(9)) as u8));
++                out.extend_from_slice(input);
++                return Ok(out);
++            }
++            let mut out = Vec::with_capacity(input.len() + 1);
++            out.push(self.bytes[0]);
++            out.extend_from_slice(input);
++            Ok(out)
++        }
++    }
++}
++
++pub mod loro {
++    use std::collections::BTreeMap;
++    use std::fmt;
++    use std::sync::{Arc, Mutex};
++
++    #[derive(Debug, Clone)]
++    pub struct LoroError(pub String);
++
++    impl fmt::Display for LoroError {
++        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++            f.write_str(&self.0)
++        }
++    }
++
++    impl std::error::Error for LoroError {}
++
++    pub type LoroResult<T> = std::result::Result<T, LoroError>;
++
++    #[derive(Clone, Default)]
++    pub struct Frontiers;
++
++    pub struct ExportMode;
++
++    impl ExportMode {
++        pub fn updates(_frontiers: &Frontiers) -> Self {
++            Self
++        }
++    }
++
++    pub struct LoroValue(String);
++
++    impl LoroValue {
++        pub fn into_value(self) -> LoroResult<Self> {
++            Ok(self)
++        }
++
++        pub fn into_string(self) -> LoroResult<String> {
++            Ok(self.0)
++        }
++    }
++
++    pub struct LoroMap {
++        inner: Arc<Mutex<BTreeMap<String, String>>>,
++    }
++
++    impl LoroMap {
++        pub fn get(&self, key: &str) -> Option<LoroValue> {
++            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
++            guard.get(key).cloned().map(LoroValue)
++        }
++
++        pub fn insert(&self, key: &str, value: String) -> LoroResult<()> {
++            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
++            guard.insert(key.to_string(), value);
++            Ok(())
++        }
++    }
++
++    pub struct LoroDoc {
++        routes: Arc<Mutex<BTreeMap<String, String>>>,
++        fail_next_import: bool,
++    }
++
++    impl LoroDoc {
++        pub fn new() -> Self {
++            Self {
++                routes: Arc::new(Mutex::new(BTreeMap::new())),
++                fail_next_import: false,
++            }
++        }
++
++        pub fn fork(&self) -> Self {
++            let snap = self.routes.lock().unwrap_or_else(|e| e.into_inner()).clone();
++            Self {
++                routes: Arc::new(Mutex::new(snap)),
++                fail_next_import: false,
++            }
++        }
++
++        pub fn get_map(&self, _name: &str) -> LoroMap {
++            LoroMap {
++                inner: Arc::clone(&self.routes),
++            }
++        }
++
++        pub fn commit(&self) {}
++
++        pub fn oplog_frontiers(&self) -> Frontiers {
++            Frontiers
++        }
++
++        pub fn export(&self, _mode: ExportMode) -> LoroResult<Vec<u8>> {
++            let guard = self.routes.lock().unwrap_or_else(|e| e.into_inner());
++            let mut buf = Vec::new();
++            for (k, v) in guard.iter() {
++                buf.extend_from_slice(k.as_bytes());
++                buf.push(b'=');
++                buf.extend_from_slice(v.as_bytes());
++                buf.push(b'\n');
++            }
++            Ok(buf)
++        }
++
++        pub fn import(&mut self, bytes: &[u8]) -> LoroResult<()> {
++            if self.fail_next_import {
++                self.fail_next_import = false;
++                return Err(LoroError("simulated CRDT import failure".to_string()));
++            }
++            let text = std::str::from_utf8(bytes)
++                .map_err(|_| LoroError("invalid UTF-8 in delta".to_string()))?;
++            let mut guard = self.routes.lock().unwrap_or_else(|e| e.into_inner());
++            for line in text.lines() {
++                if let Some((k, v)) = line.split_once('=') {
++                    guard.insert(k.to_string(), v.to_string());
++                }
++            }
++            Ok(())
++        }
++
++        #[cfg(test)]
++        pub fn set_fail_next_import(&mut self, fail: bool) {
++            self.fail_next_import = fail;
++        }
++    }
++}

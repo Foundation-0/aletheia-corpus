@@ -268,8 +268,6 @@ class Test02ZoneBIOAndStrictParsers(unittest.TestCase):
         self.assertEqual(verifier.parse_strict_json_bytes(b'{"a":-' + ok_i + b"}\n", "j")["a"], -int(ok_i))
         self._assert_err("JSON_INT_TOO_LARGE", verifier._strict_int_parse, "9" * (verifier.MAX_JSON_INT_DIGITS + 1))
         self._assert_err("INVALID_JSON_INT", verifier._strict_int_parse, "01")
-        self.assertEqual(verifier._require_nonempty_str("x", "s"), "x")
-        self._assert_err("EMPTY_STR", verifier._require_nonempty_str, "", "s")
         self.assertEqual(verifier.parse_canonical_rational_str("0", "q"), Fraction(0))
         self.assertEqual(verifier.parse_canonical_rational_str("-3/4", "q"), Fraction(-3, 4))
         max_rat = "-" + "9" * 80 + "/" + "1" + "0" * 79
@@ -322,7 +320,8 @@ class Test03FieldCompleteTamperAndCLI(unittest.TestCase):
         tamper("PROV_EXT_PIN", lambda p: p["external_provenance"]["pinned_external_files"][0].__setitem__("relpath", "fake.md"))
         tamper("PROV_UP_LEN", lambda p: p["external_provenance"].__setitem__("upstream_expedition_bridges", "x" * 6))
         tamper("PROV_UP_LEN", lambda p: p["external_provenance"].__setitem__("upstream_expedition_bridges", []))
-        tamper("EMPTY_STR", lambda p: p["external_provenance"]["upstream_expedition_bridges"][0].__setitem__("bridge", ""))
+        tamper("PROV_UP_PIN", lambda p: p["external_provenance"]["upstream_expedition_bridges"][0].__setitem__("bridge", ""))
+        tamper("PROV_UP_PIN", lambda p: p["external_provenance"]["upstream_expedition_bridges"][0].__setitem__("bridge", "FORGED bridge"))
         tamper("PROV_UP_PIN", lambda p: p["external_provenance"]["upstream_expedition_bridges"][0].__setitem__("cert_sha256", "0" * 64))
         tamper("SCHEMA_MISMATCH", lambda p: p["pinned_artifacts"].__setitem__("lean_source", "x.lean"))
         tamper("SCHEMA_MISMATCH", lambda p: p["pinned_artifacts"].__setitem__("lean_toolchain", "bad"))
@@ -481,7 +480,8 @@ class Test03FieldCompleteTamperAndCLI(unittest.TestCase):
         tamper("P3_PUB", lambda p: p[p3k].__setitem__("all_repos_verified_public", False))
         tamper("P3_SPINE_LEN", lambda p: p[p3k].__setitem__("astronomy_spine_repos", "1234567"))
         tamper("P3_SPINE_LEN", lambda p: p[p3k].__setitem__("astronomy_spine_repos", []))
-        tamper("EMPTY_STR", lambda p: p[p3k]["astronomy_spine_repos"][0].__setitem__("unmerged_seam", ""))
+        tamper("P3_SPINE_PIN", lambda p: p[p3k]["astronomy_spine_repos"][0].__setitem__("unmerged_seam", ""))
+        tamper("P3_SPINE_PIN", lambda p: p[p3k]["astronomy_spine_repos"][0].__setitem__("unmerged_seam", "FORGED seam"))
         tamper("P3_SPINE_PIN", lambda p: p[p3k]["astronomy_spine_repos"][0].__setitem__("repo", "fake/repo"))
         tamper("P3_SPINE_PIN", lambda p: p[p3k]["astronomy_spine_repos"][0].__setitem__("is_private", True))
         tamper("P3_SPINE_PIN", lambda p: p[p3k]["astronomy_spine_repos"][0].__setitem__("main_commit", "0" * 40))
@@ -489,9 +489,20 @@ class Test03FieldCompleteTamperAndCLI(unittest.TestCase):
         tamper("P3_SPINE_PIN", lambda p: p[p3k]["astronomy_spine_repos"][0].__setitem__("open_pr_count", 99))
         tamper("P3_SPINE_PIN", lambda p: p[p3k]["astronomy_spine_repos"][0].__setitem__("merged_pr_count", 99))
         tamper("P3_SOP10_LIST", lambda p: p[p3k].__setitem__("eumemic_sop10_high_signal_repos", ["x"]))
-        tamper("P3_BR_LEN", lambda p: p[p3k].__setitem__("aletheia_gate_bridges", "123"))
-        tamper("P3_BR_LEN", lambda p: p[p3k].__setitem__("aletheia_gate_bridges", []))
-        tamper("EMPTY_STR", lambda p: p[p3k]["aletheia_gate_bridges"].__setitem__(0, ""))
+        tamper("P3_BR_PIN", lambda p: p[p3k].__setitem__("aletheia_gate_bridges", "123"))
+        tamper("P3_BR_PIN", lambda p: p[p3k].__setitem__("aletheia_gate_bridges", []))
+        tamper("P3_BR_PIN", lambda p: p[p3k]["aletheia_gate_bridges"].__setitem__(0, ""))
+        tamper("P3_BR_PIN", lambda p: p[p3k]["aletheia_gate_bridges"].__setitem__(0, "FORGED gate bridge"))
+        # SubList on aletheia_gate_bridges kills type(brs) is list BoolOp!
+        p3_sub = copy.deepcopy(base[p3k])
+        p3_sub["aletheia_gate_bridges"] = _SubList(p3_sub["aletheia_gate_bridges"])
+        self._assert_err("P3_BR_PIN", verifier._audit_pillar3, p3_sub)
+        # Simultaneous 3-field narrative forgery (AUDIT-203-KIMI PoC) rejected on SEC & FR0!
+        tamper("PROV_UP_PIN", lambda p: (
+            p["external_provenance"]["upstream_expedition_bridges"][0].__setitem__("bridge", "FORGED"),
+            p[p3k]["astronomy_spine_repos"][0].__setitem__("unmerged_seam", "FORGED"),
+            p[p3k]["aletheia_gate_bridges"].__setitem__(0, "FORGED"),
+        ))
 
         # Envelope & artifact pin errors
         self._assert_err("INVALID_BOOL", verifier.verify_certificate_dict, self.cert, full_replay=1)
@@ -506,11 +517,9 @@ class Test03FieldCompleteTamperAndCLI(unittest.TestCase):
             bad[fld] = val
             self._assert_err(code, verifier.verify_certificate_dict, bad, full_replay=False)
 
-        p_mod = copy.deepcopy(base)
-        p_mod[p3k]["astronomy_spine_repos"][0]["unmerged_seam"] = "altered-nonempty-seam"
         fake_live = {"lean_version": "4.36.0", "theorems_verified": 19, "lean_source_sha256": oracle.PINNED_LEAN_SOURCE_SHA256}
-        with mock.patch.object(verifier, "_load_track_artifacts", return_value=(oracle.PINNED_LEAN_SOURCE_SHA256, oracle.PINNED_LEAN_TOOLCHAIN_SHA256, oracle.PINNED_LAKEFILE_SHA256, fake_live)):
-            self._assert_err("REPLAY_MISMATCH", verifier.verify_certificate_dict, self._resign(p_mod), full_replay=True)
+        with mock.patch.object(verifier, "_load_track_artifacts", return_value=(oracle.PINNED_LEAN_SOURCE_SHA256, oracle.PINNED_LEAN_TOOLCHAIN_SHA256, oracle.PINNED_LAKEFILE_SHA256, fake_live)), mock.patch.object(oracle, "build_certificate", return_value={"certificate_sha256": "0" * 64}):
+            self._assert_err("REPLAY_MISMATCH", verifier.verify_certificate_dict, self.cert, full_replay=True)
         with mock.patch.object(verifier, "_load_track_artifacts", return_value=("0" * 64, oracle.PINNED_LEAN_TOOLCHAIN_SHA256, oracle.PINNED_LAKEFILE_SHA256, fake_live)):
             self._assert_err("LEAN_SHA_MISMATCH", verifier.verify_certificate_dict, self.cert, full_replay=True)
         with mock.patch.object(verifier, "_load_track_artifacts", return_value=(oracle.PINNED_LEAN_SOURCE_SHA256, "0" * 64, oracle.PINNED_LAKEFILE_SHA256, fake_live)):

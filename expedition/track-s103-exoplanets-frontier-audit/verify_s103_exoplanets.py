@@ -73,6 +73,11 @@ _PAYLOAD_KEYS = frozenset({
     "pillar2_exact_astrophysical_operators",
     "pillar3_sop10_astronomy_spine_convergence",
 })
+_EXPECTED_ALETHEIA_GATE_BRIDGES: tuple[str, ...] = (
+    "CS-09: PR #6 seeded 25d MES=49.76 / SDE=7.23<7.5 exposes narrow-window support-truncation mirage on MAD-normalized SDE",
+    "CS-18: Blind S106-S107 4-state abstention (LOW_SNR_INCONCLUSIVE=9, DATA_GAP=2) prevents forced false rejections",
+    "Pont-beta ratchet: exact variance-inflation beta^2 = 1 + N*(sr/sw)^2 hardens S102/S95-S97 correlated time-series detectors",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -266,12 +271,6 @@ def parse_strict_json_bytes(raw: bytes, label: str, *, require_canonical: bool =
         canon = oracle.canonical_json_bytes(obj)
         oracle.require_ok(hmac.compare_digest(raw, canon), "NON_CANONICAL_JSON", f"{label}: not canonical")
     return obj
-
-
-def _require_nonempty_str(val: Any, label: str) -> str:
-    s = oracle.require_exact_str(val, label)
-    oracle.require_ok(len(s) > 0, "EMPTY_STR", f"{label} must be non-empty")
-    return s
 
 
 def _require_exact_dict(obj: Any, expected_keys: frozenset[str], label: str) -> dict[str, Any]:
@@ -674,14 +673,14 @@ def _audit_pillar3(p3: dict[str, Any]) -> None:
         rr = _require_exact_dict(row, frozenset({
             "repo", "is_private", "main_commit", "branch_count", "open_pr_count", "merged_pr_count", "unmerged_seam",
         }), f"p3.sp[{idx}]")
-        _require_nonempty_str(rr["unmerged_seam"], f"sp[{idx}].seam")
         oracle.require_ok(
             rr["repo"] == exp["repo"]
             and oracle.require_bool(rr["is_private"], f"sp[{idx}].priv") is False
             and rr["main_commit"] == exp["main_commit"]
             and oracle.require_exact_int(rr["branch_count"], f"sp[{idx}].br", lo=1) == exp["branch_count"]
             and oracle.require_exact_int(rr["open_pr_count"], f"sp[{idx}].op", lo=0) == exp["open_pr_count"]
-            and oracle.require_exact_int(rr["merged_pr_count"], f"sp[{idx}].mp", lo=0) == exp["merged_pr_count"],
+            and oracle.require_exact_int(rr["merged_pr_count"], f"sp[{idx}].mp", lo=0) == exp["merged_pr_count"]
+            and rr["unmerged_seam"] == exp["unmerged_seam"],
             "P3_SPINE_PIN", f"spine[{idx}] mismatch",
         )
     oracle.require_ok(
@@ -692,9 +691,7 @@ def _audit_pillar3(p3: dict[str, Any]) -> None:
         "P3_SOP10_LIST", "SOP-10 list mismatch",
     )
     brs = p3["aletheia_gate_bridges"]
-    oracle.require_ok(type(brs) is list and len(brs) == 3, "P3_BR_LEN", "3 gate bridges")
-    for idx, b in enumerate(brs):
-        _require_nonempty_str(b, f"p3.br[{idx}]")
+    oracle.require_ok(type(brs) is list and tuple(brs) == _EXPECTED_ALETHEIA_GATE_BRIDGES, "P3_BR_PIN", "aletheia_gate_bridges mismatch")
 
 
 def secondary_audit_payload(payload: Any) -> dict[str, Any]:
@@ -726,11 +723,10 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     ups = prov["upstream_expedition_bridges"]
     oracle.require_ok(type(ups) is list and len(ups) == n_up, "PROV_UP_LEN", "6 upstream pins")
     for idx, row in enumerate(ups):
-        rr = _require_exact_dict(row, frozenset({"track", "cert_file", "cert_sha256", "bridge"}), f"up[{idx}]")
-        _require_nonempty_str(rr["bridge"], f"up[{idx}].br")
+        _require_exact_dict(row, frozenset({"track", "cert_file", "cert_sha256", "bridge"}), f"up[{idx}]")
     oracle.require_ok(
-        [(r["track"], r["cert_file"], r["cert_sha256"]) for r in ups]
-        == [(r["track"], r["cert_file"], r["cert_sha256"]) for r in oracle.UPSTREAM_EXPEDITION_CERTS],
+        [(r["track"], r["cert_file"], r["cert_sha256"], r["bridge"]) for r in ups]
+        == [(r["track"], r["cert_file"], r["cert_sha256"], r["bridge"]) for r in oracle.UPSTREAM_EXPEDITION_CERTS],
         "PROV_UP_PIN", "upstream cert pins mismatch",
     )
 

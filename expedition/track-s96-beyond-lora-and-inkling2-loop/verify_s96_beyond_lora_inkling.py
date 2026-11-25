@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Track S96 Hardened Standalone Verifier, Upstream/Spec Auditor & R10+ Lean 4.36.0 Gate.
+Track S96 Hardened Standalone Verifier, Upstream/Spec Auditor & R12 Lean 4.36.0 Gate.
 
 Supports:
   --standalone --json         Compute and emit canonical zero-float certificate JSON to stdout
   --write <cert.json>         Atomically write canonical 0o600 certificate JSON via dir_fd + fsync
   --check <cert.json>         Fail-closed Zone-B hardened verification of certificate JSON on disk
-  --verify-lean <file.lean>   Full R10+ static Lean 4 audit + live Lean 4.36.0 axiom check
+  --verify-lean <file.lean>   Full R12 static Lean 4 audit + live scrubbed Lean 4.36.0 --stdin axiom check
   --verify-upstream <dir>     Verify all 10 pinned upstream expedition certificate SHA-256s
   --verify-inkling <dir>      Verify both pinned Inkling-2-Mini local spec SHA-256s
 
@@ -107,7 +107,39 @@ _P2_KEYS = frozenset(
         "matched_budget_blockh4_butterfly",
         "privsparse_householder_isometry",
         "nullspace_projected_antiforgetting",
+        "s95_bf16_ulp_diagnosis_and_hybrid_prereg",
         "pillar_verified",
+    }
+)
+_S95_HYB_KEYS = frozenset(
+    {
+        "bf16_half_ulp_threshold_q",
+        "bf16_half_ulp_zero_frac_butterfly_q",
+        "bf16_half_ulp_zero_frac_lora_q",
+        "bf16_annihilation_ratio_q",
+        "bf16_annihilation_ratio_dec",
+        "butterflyhead_proj_dim",
+        "butterflyhead_stages_s",
+        "butterflyhead_rank_r",
+        "butterflyhead_bfly_params",
+        "butterflyhead_head_params",
+        "butterflyhead_total_params_per_proj",
+        "butterflyhead_nullspace_top_k",
+        "butterflyhead_frob_cap_frac_q",
+        "butterflyhead_head_lr_q",
+        "butterflyhead_bfly_lr_q",
+        "butterflyhead_lr_ratio_q",
+        "s104_kronecker_rank2_head_params",
+        "s104_kronecker_compression_ratio_q",
+        "pass_exact_all5_min_q",
+        "kill_exact_all5_max_q",
+        "pass_nll_retention_ratio_cap_q",
+        "pass_bf16_zero_frac_cap_q",
+        "pass_top16_energy_cap_q",
+        "pass_sigma_max_cap_q",
+        "pass_rel_frob_cap_q",
+        "pass_peak_vram_cap_mib",
+        "exact_budget_parity_verified",
     }
 )
 _BF_KEYS = frozenset(
@@ -157,8 +189,30 @@ _P3_KEYS = frozenset(
     {
         "inkling2_config_exact",
         "loop_core_adapter_amplification",
+        "per_pass_quant_noise_and_m1h1_gate",
         "hardware_roofline_comparison",
         "pillar_verified",
+    }
+)
+_M1H1_KEYS = frozenset(
+    {
+        "s76_g3_quant_amp_q",
+        "s76_g3_quant_amp_dec",
+        "s76_g3_over_rho3_ratio_q",
+        "s76_passes_m1h1_drift_gate",
+        "high_rho_q",
+        "high_rho_3pass_init_q",
+        "high_rho_g3_quant_amp_q",
+        "high_rho_g3_quant_amp_dec",
+        "high_rho_contracts_init_but_kills_m1h1",
+        "threshold_lo_rho_q",
+        "threshold_lo_g3_q",
+        "threshold_hi_rho_q",
+        "threshold_hi_g3_q",
+        "m1h1_max_drift_ratio_delta3_over_delta1_ctrl_q",
+        "m1h1_max_rel_l2_drift_delta3_q",
+        "requires_unique_layer_fp_baseline",
+        "requires_single_pass_nvfp4_control",
     }
 )
 _INK_CFG_KEYS = frozenset(
@@ -250,8 +304,10 @@ _PAYLOAD_BOOL_KEYS = frozenset(
         "commutator_zero_under_isotropy",
         "contractive_3pass_stable",
         "cures_s82_shear_blowup",
+        "exact_budget_parity_verified",
         "exact_zero_forgetting",
         "full_resident_fits",
+        "high_rho_contracts_init_but_kills_m1h1",
         "householder_exact_involutive",
         "householder_exact_orthogonal",
         "interleave_restores_mixing",
@@ -261,6 +317,9 @@ _PAYLOAD_BOOL_KEYS = frozenset(
         "nullspace_saturated",
         "pillar_verified",
         "rank_starved",
+        "requires_single_pass_nvfp4_control",
+        "requires_unique_layer_fp_baseline",
+        "s76_passes_m1h1_drift_gate",
         "streamed_fits_gpu",
         "streaming_tier_feasible",
         "unit_conservation_exact",
@@ -463,7 +522,8 @@ def _audit_nullspace_entry(entry: Any, expect_saturated: bool) -> None:
     proj_e = _parse_rat_dict(d["projected_update_energy_sq_q"])
     _check_invariants(
         [
-            (dim > 0, "BAD_NS_INV"),
+            (br > 0, "BAD_NS_INV"),
+            (br <= dim, "BAD_NS_INV"),
             (ns == dim - br, "BAD_NS_INV"),
             (raw_f > 0, "BAD_NS_INV"),
             (proj_f == 0, "BAD_NS_INV"),
@@ -491,8 +551,10 @@ def _audit_roofline_entry(entry: Any, expect_full_fits: bool) -> None:
             (d["full_resident_fits"] is expect_full_fits, "BAD_ROOF_INV"),
             ((mod <= vram) is expect_full_fits, "BAD_ROOF_INV"),
             (ovf == max(Fraction(0), mod - vram), "BAD_ROOF_INV"),
+            (svram > 0, "BAD_ROOF_INV"),
             (svram <= vram, "BAD_ROOF_INV"),
             (cold > 0, "BAD_ROOF_INV"),
+            (cold < mod, "BAD_ROOF_INV"),
             (d["streamed_fits_gpu"] is True, "BAD_ROOF_INV"),
             (d["cold_fits_host_ram"] is True, "BAD_ROOF_INV"),
             (d["streaming_tier_feasible"] is True, "BAD_ROOF_INV"),
@@ -501,24 +563,36 @@ def _audit_roofline_entry(entry: Any, expect_full_fits: bool) -> None:
 
 
 def _audit_pillar1(p1: dict[str, Any]) -> None:
-    _audit_lora_metric(p1["qwen25_05b_r16_starvation"], True)
-    _audit_lora_metric(p1["s78_fig3_vproj_r128"], True)
-    _audit_lora_metric(p1["s78_full_rank_r512"], False)
+    qwen = p1["qwen25_05b_r16_starvation"]
+    f3 = p1["s78_fig3_vproj_r128"]
+    full = p1["s78_full_rank_r512"]
+    _audit_lora_metric(qwen, True)
+    _audit_lora_metric(f3, True)
+    _audit_lora_metric(full, False)
     comm = _req_dict(p1["privileged_basis_commutator"], _COMM_KEYS, "BAD_P1_COMM")
     cons = _req_dict(p1["s78_fig7_unit_conservation"], _UNIT_CONS_KEYS, "BAD_P1_CONS")
     f_kb = _parse_rat_dict(cons["forgetting_kb_q"])
     l_kb = _parse_rat_dict(cons["learning_kb_q"])
     ratio = _parse_rat_dict(cons["forgetting_over_learning_q"])
-    require_ok(l_kb > 0, "BAD_P1_INV", "learning_kb must be positive")
+    require_ok(l_kb == Fraction(229, 5), "BAD_P1_INV", "learning_kb mismatch")
     _check_invariants(
         [
             (p1["pillar_verified"] is True, "BAD_P1_INV"),
-            (_parse_rat_dict(comm["anisotropic_comm_frob_sq_q"]) > 0, "BAD_P1_INV"),
-            (_parse_rat_dict(comm["isotropic_comm_frob_sq_q"]) == 0, "BAD_P1_INV"),
+            (qwen["m"] == 896, "BAD_P1_INV"),
+            (qwen["n"] == 896, "BAD_P1_INV"),
+            (qwen["rank"] == 16, "BAD_P1_INV"),
+            (f3["m"] == 512, "BAD_P1_INV"),
+            (f3["n"] == 1024, "BAD_P1_INV"),
+            (f3["rank"] == 128, "BAD_P1_INV"),
+            (full["m"] == 512, "BAD_P1_INV"),
+            (full["n"] == 1024, "BAD_P1_INV"),
+            (full["rank"] == 512, "BAD_P1_INV"),
+            (_parse_rat_dict(comm["anisotropic_comm_frob_sq_q"]) == Fraction(54, 1), "BAD_P1_INV"),
+            (_parse_rat_dict(comm["isotropic_comm_frob_sq_q"]) == Fraction(0, 1), "BAD_P1_INV"),
             (comm["commutator_nonzero_under_anisotropy"] is True, "BAD_P1_INV"),
             (comm["commutator_zero_under_isotropy"] is True, "BAD_P1_INV"),
+            (f_kb == Fraction(229, 5), "BAD_P1_INV"),
             (ratio == f_kb / l_kb, "BAD_P1_INV"),
-            (ratio == Fraction(1, 1), "BAD_P1_INV"),
             (cons["unit_conservation_exact"] is True, "BAD_P1_INV"),
         ]
     )
@@ -528,8 +602,11 @@ def _audit_pillar2(p2: dict[str, Any]) -> None:
     bf = _req_dict(p2["matched_budget_blockh4_butterfly"], _BF_KEYS, "BAD_P2_BF")
     hh = _req_dict(p2["privsparse_householder_isometry"], _HH_KEYS, "BAD_P2_HH")
     ns = _req_dict(p2["nullspace_projected_antiforgetting"], _NS_WRAP_KEYS, "BAD_P2_NS")
-    _audit_nullspace_entry(ns["rank2_calibration_projection"], False)
-    _audit_nullspace_entry(ns["law5_full_rank_saturation_control"], True)
+    hyb = _req_dict(p2["s95_bf16_ulp_diagnosis_and_hybrid_prereg"], _S95_HYB_KEYS, "BAD_P2_HYB")
+    ns_r2 = ns["rank2_calibration_projection"]
+    ns_sat = ns["law5_full_rank_saturation_control"]
+    _audit_nullspace_entry(ns_r2, False)
+    _audit_nullspace_entry(ns_sat, True)
     dim = _req_int(bf["dim"], "BAD_P2_INV")
     mr = _req_int(bf["matched_lora_rank"], "BAD_P2_INV")
     pb = _req_int(bf["matched_param_budget"], "BAD_P2_INV")
@@ -543,31 +620,77 @@ def _audit_pillar2(p2: dict[str, Any]) -> None:
     p_after = _parse_rat_dict(hh["probe_norm_sq_after_q"])
     k2_hh = _parse_rat_dict(hh["householder_kappa2_q"])
     k2_sh = _parse_rat_dict(hh["s82_shear_kappa2_lower_q"])
-    require_ok(r_lora > 0, "BAD_P2_INV", "standard_lora_rank must be positive")
+    bfly_z = _parse_rat_dict(hyb["bf16_half_ulp_zero_frac_butterfly_q"])
+    lora_z = _parse_rat_dict(hyb["bf16_half_ulp_zero_frac_lora_q"])
+    ann_r = _parse_rat_dict(hyb["bf16_annihilation_ratio_q"])
+    bh_d = _req_int(hyb["butterflyhead_proj_dim"], "BAD_P2_INV")
+    bh_s = _req_int(hyb["butterflyhead_stages_s"], "BAD_P2_INV")
+    bh_r = _req_int(hyb["butterflyhead_rank_r"], "BAD_P2_INV")
+    bh_bp = _req_int(hyb["butterflyhead_bfly_params"], "BAD_P2_INV")
+    bh_hp = _req_int(hyb["butterflyhead_head_params"], "BAD_P2_INV")
+    bh_tp = _req_int(hyb["butterflyhead_total_params_per_proj"], "BAD_P2_INV")
+    h_lr = _parse_rat_dict(hyb["butterflyhead_head_lr_q"])
+    b_lr = _parse_rat_dict(hyb["butterflyhead_bfly_lr_q"])
+    k_p = _req_int(hyb["s104_kronecker_rank2_head_params"], "BAD_P2_INV")
+    require_ok(mr == 2, "BAD_P2_INV", "matched_lora_rank mismatch")
+    require_ok(r_lora == mr, "BAD_P2_INV", "standard_lora_rank mismatch")
+    require_ok(lora_z == Fraction(873, 10000), "BAD_P2_INV", "lora_zero_frac mismatch")
+    require_ok(h_lr == Fraction(3, 10000), "BAD_P2_INV", "head_lr mismatch")
+    require_ok(k_p == 3616, "BAD_P2_INV", "kronecker_params mismatch")
     _check_invariants(
         [
             (p2["pillar_verified"] is True, "BAD_P2_INV"),
+            (dim == 8, "BAD_P2_INV"),
             (pb == 2 * mr * dim, "BAD_P2_INV"),
-            (r_lora == mr, "BAD_P2_INV"),
             (r_bf == dim, "BAD_P2_INV"),
             (r_mix == dim, "BAD_P2_INV"),
-            (r_bf > r_lora, "BAD_P2_INV"),
             (adv == Fraction(r_bf, r_lora), "BAD_P2_INV"),
             (bf["blockh4_exact_orthogonal"] is True, "BAD_P2_INV"),
-            (_parse_rat_dict(bf["law5_unpermuted_cross_block_sq_q"]) == 0, "BAD_P2_INV"),
-            (_parse_rat_dict(bf["interleaved_cross_block_sq_q"]) > 0, "BAD_P2_INV"),
+            (_parse_rat_dict(bf["law5_unpermuted_cross_block_sq_q"]) == Fraction(0, 1), "BAD_P2_INV"),
+            (_parse_rat_dict(bf["interleaved_cross_block_sq_q"]) == Fraction(660, 1), "BAD_P2_INV"),
             (bf["law5_locality_obstruction_verified"] is True, "BAD_P2_INV"),
             (bf["interleave_restores_mixing"] is True, "BAD_P2_INV"),
-            (s42_gain > Fraction(1, 1), "BAD_P2_INV"),
-            (hh_dim >= 2, "BAD_P2_INV"),
+            (s42_gain == Fraction(263, 16), "BAD_P2_INV"),
+            (hh_dim == 4, "BAD_P2_INV"),
             (_parse_rat_dict(hh["householder_det_q"]) == Fraction(-1, 1), "BAD_P2_INV"),
             (hh["householder_exact_orthogonal"] is True, "BAD_P2_INV"),
             (hh["householder_exact_involutive"] is True, "BAD_P2_INV"),
-            (p_before > 0, "BAD_P2_INV"),
+            (p_before == Fraction(30, 1), "BAD_P2_INV"),
             (p_before == p_after, "BAD_P2_INV"),
             (k2_hh == Fraction(1, 1), "BAD_P2_INV"),
-            (k2_hh < k2_sh, "BAD_P2_INV"),
+            (k2_sh == Fraction(1309, 500), "BAD_P2_INV"),
             (hh["cures_s82_shear_blowup"] is True, "BAD_P2_INV"),
+            (ns_r2["dim"] == 4, "BAD_NS_INV"),
+            (ns_r2["base_rank"] == 2, "BAD_NS_INV"),
+            (_parse_rat_dict(ns_r2["raw_forgetting_sq_q"]) == Fraction(46, 1), "BAD_NS_INV"),
+            (_parse_rat_dict(ns_r2["projected_update_energy_sq_q"]) == Fraction(11, 1), "BAD_NS_INV"),
+            (ns_sat["dim"] == 4, "BAD_NS_INV"),
+            (ns_sat["base_rank"] == 4, "BAD_NS_INV"),
+            (_parse_rat_dict(ns_sat["raw_forgetting_sq_q"]) == Fraction(29, 1), "BAD_NS_INV"),
+            (_parse_rat_dict(hyb["bf16_half_ulp_threshold_q"]) == Fraction(1, 256), "BAD_P2_INV"),
+            (bfly_z == Fraction(407, 500), "BAD_P2_INV"),
+            (ann_r == bfly_z / lora_z, "BAD_P2_INV"),
+            (hyb["bf16_annihilation_ratio_dec"] == frac_to_dec_str(ann_r, 4), "BAD_P2_INV"),
+            (bh_d == 896, "BAD_P2_INV"),
+            (bh_s == 8, "BAD_P2_INV"),
+            (bh_r == 8, "BAD_P2_INV"),
+            (bh_bp == bh_s * (bh_d + bh_d), "BAD_P2_INV"),
+            (bh_hp == bh_r * (bh_d + bh_d), "BAD_P2_INV"),
+            (bh_tp == bh_bp + bh_hp, "BAD_P2_INV"),
+            (_req_int(hyb["butterflyhead_nullspace_top_k"], "BAD_P2_INV") == 32, "BAD_P2_INV"),
+            (_parse_rat_dict(hyb["butterflyhead_frob_cap_frac_q"]) == Fraction(1, 50), "BAD_P2_INV"),
+            (b_lr == Fraction(3, 1000), "BAD_P2_INV"),
+            (_parse_rat_dict(hyb["butterflyhead_lr_ratio_q"]) == b_lr / h_lr, "BAD_P2_INV"),
+            (_parse_rat_dict(hyb["s104_kronecker_compression_ratio_q"]) == Fraction(bh_hp, k_p), "BAD_P2_INV"),
+            (_parse_rat_dict(hyb["pass_exact_all5_min_q"]) == Fraction(17, 30), "BAD_P2_INV"),
+            (_parse_rat_dict(hyb["kill_exact_all5_max_q"]) == Fraction(2, 5), "BAD_P2_INV"),
+            (_parse_rat_dict(hyb["pass_nll_retention_ratio_cap_q"]) == Fraction(2, 1), "BAD_P2_INV"),
+            (_parse_rat_dict(hyb["pass_bf16_zero_frac_cap_q"]) == Fraction(7, 20), "BAD_P2_INV"),
+            (_parse_rat_dict(hyb["pass_top16_energy_cap_q"]) == Fraction(3, 5), "BAD_P2_INV"),
+            (_parse_rat_dict(hyb["pass_sigma_max_cap_q"]) == Fraction(7, 20), "BAD_P2_INV"),
+            (_parse_rat_dict(hyb["pass_rel_frob_cap_q"]) == Fraction(1, 40), "BAD_P2_INV"),
+            (_req_int(hyb["pass_peak_vram_cap_mib"], "BAD_P2_INV") == 7168, "BAD_P2_INV"),
+            (hyb["exact_budget_parity_verified"] is True, "BAD_P2_INV"),
         ]
     )
 
@@ -575,9 +698,12 @@ def _audit_pillar2(p2: dict[str, Any]) -> None:
 def _audit_pillar3(p3: dict[str, Any]) -> None:
     cfg = _req_dict(p3["inkling2_config_exact"], _INK_CFG_KEYS, "BAD_P3_CFG")
     amp = _req_dict(p3["loop_core_adapter_amplification"], _LOOP_AMP_KEYS, "BAD_P3_AMP")
+    m1h1 = _req_dict(p3["per_pass_quant_noise_and_m1h1_gate"], _M1H1_KEYS, "BAD_P3_M1H1")
     roof = _req_dict(p3["hardware_roofline_comparison"], _ROOF_WRAP_KEYS, "BAD_P3_ROOF")
-    _audit_roofline_entry(roof["rtx3080_8gib"], False)
-    _audit_roofline_entry(roof["workstation_32gib"], True)
+    r3080 = roof["rtx3080_8gib"]
+    w32 = roof["workstation_32gib"]
+    _audit_roofline_entry(r3080, False)
+    _audit_roofline_entry(w32, True)
     qwen_vf = _parse_rat_dict(roof["qwen25_05b_bf16_vram_frac_of_8gib_q"])
     h = _req_int(cfg["hidden_size"], "BAD_P3_INV")
     sh = _req_int(cfg["sqrt_hidden_size"], "BAD_P3_INV")
@@ -605,7 +731,7 @@ def _audit_pillar3(p3: dict[str, Any]) -> None:
     mtp_bs = _req_int(cfg["mtp_block_size"], "BAD_P3_INV")
     mtp_mr = _req_int(cfg["mtp_markov_rank"], "BAD_P3_INV")
     mtp_ids = cfg["mtp_target_layer_ids"]
-    require_ok(type(mtp_ids) is list and len(mtp_ids) == 4, "BAD_P3_INV", "mtp_target_layer_ids must have len 4")
+    require_ok(type(mtp_ids) is list, "BAD_P3_INV", "mtp_target_layer_ids must be strict list")
     for tid in mtp_ids:
         _req_int(tid, "BAD_P3_INV")
     rm_tot = _parse_rat_dict(cfg["readme_total_params_b_q"])
@@ -618,39 +744,59 @@ def _audit_pillar3(p3: dict[str, Any]) -> None:
     rho = _parse_rat_dict(amp["s76_contractive_rho_q"])
     err3 = _parse_rat_dict(amp["s76_3pass_error_bound_q"])
     div3 = _parse_rat_dict(amp["divergent_3pass_error_q"])
-    require_ok(sh > 0, "BAD_P3_INV", "sqrt_hidden_size must be positive")
-    require_ok(sh * sh == h, "BAD_P3_INV", "sqrt_hidden_size^2 must equal hidden_size")
-    require_ok(nl > 0, "BAD_P3_INV", "num_hidden_layers must be positive")
-    require_ok(ne > 0, "BAD_P3_INV", "n_routed_experts must be positive")
-    require_ok(1 <= np_ <= 16, "BAD_P3_INV", "num_passes must be in [1, 16]")
-    require_ok(rm_phys > 0, "BAD_P3_INV", "readme_physical_active_b_q must be positive")
+    g3_s76 = _parse_rat_dict(m1h1["s76_g3_quant_amp_q"])
+    rho_hi = _parse_rat_dict(m1h1["high_rho_q"])
+    rho3_hi = _parse_rat_dict(m1h1["high_rho_3pass_init_q"])
+    g3_hi = _parse_rat_dict(m1h1["high_rho_g3_quant_amp_q"])
+    thr_lo_r = _parse_rat_dict(m1h1["threshold_lo_rho_q"])
+    thr_lo_g = _parse_rat_dict(m1h1["threshold_lo_g3_q"])
+    thr_hi_r = _parse_rat_dict(m1h1["threshold_hi_rho_q"])
+    thr_hi_g = _parse_rat_dict(m1h1["threshold_hi_g3_q"])
+    drift_cap = _parse_rat_dict(m1h1["m1h1_max_drift_ratio_delta3_over_delta1_ctrl_q"])
+    require_ok(h == 2304, "BAD_P3_INV", "hidden_size mismatch")
+    require_ok(sh == 48, "BAD_P3_INV", "sqrt_hidden_size mismatch")
+    require_ok(nl == 24, "BAD_P3_INV", "num_hidden_layers mismatch")
+    require_ok(ne == 128, "BAD_P3_INV", "n_routed_experts mismatch")
+    require_ok(np_ == 3, "BAD_P3_INV", "num_passes mismatch")
+    require_ok(rm_phys == Fraction(17, 5), "BAD_P3_INV", "readme_physical_active_b_q mismatch")
+    require_ok(rho == Fraction(1, 4), "BAD_P3_INV", "s76_contractive_rho_q mismatch")
+    require_ok(err3 == rho**np_, "BAD_P3_INV", "s76_3pass_error_bound_q mismatch")
     _check_invariants(
         [
             (p3["pillar_verified"] is True, "BAD_P3_INV"),
-            (uvs > 0, "BAD_P3_INV"),
-            (vs >= uvs, "BAD_P3_INV"),
-            (nkv > 0, "BAD_P3_INV"),
-            (nah >= nkv, "BAD_P3_INV"),
-            (hd > 0, "BAD_P3_INV"),
-            (glc > 0, "BAD_P3_INV"),
-            (llc + glc == nl, "BAD_P3_INV"),
-            (sws > 0, "BAD_P3_INV"),
-            (mgs > 0, "BAD_P3_INV"),
-            (mus > 0, "BAD_P3_INV"),
-            (rs > 0, "BAD_P3_INV"),
-            (mtp_bs > 0, "BAD_P3_INV"),
-            (mtp_mr > 0, "BAD_P3_INV"),
-            (mtp_ids[0] < mtp_ids[1], "BAD_P3_INV"),
-            (mtp_ids[1] < mtp_ids[2], "BAD_P3_INV"),
-            (mtp_ids[2] < mtp_ids[3], "BAD_P3_INV"),
-            (mtp_ids[3] == eff, "BAD_P3_INV"),
-            (rm_eff >= rm_phys, "BAD_P3_INV"),
-            (rm_tot > rm_eff, "BAD_P3_INV"),
-            (rm_rat == rm_eff / rm_phys, "BAD_P3_INV"),
-            (qwen_vf > 0, "BAD_P3_INV"),
-            (qwen_vf < Fraction(1, 1), "BAD_P3_INV"),
-            (roof["qwen25_05b_bf16_vram_pct_dec"] == frac_to_dec_str(qwen_vf * 100, 2), "BAD_P3_INV"),
+            (vs == 201024, "BAD_P3_INV"),
+            (uvs == 200058, "BAD_P3_INV"),
+            (nah == 24, "BAD_P3_INV"),
+            (nkv == 8, "BAD_P3_INV"),
+            (hd == 128, "BAD_P3_INV"),
+            (llc == 20, "BAD_P3_INV"),
+            (glc == nl - llc, "BAD_P3_INV"),
+            (sws == 1024, "BAD_P3_INV"),
+            (ea == 8, "BAD_P3_INV"),
+            (inter == 1152, "BAD_P3_INV"),
+            (mgs == 4, "BAD_P3_INV"),
+            (mus == 25, "BAD_P3_INV"),
+            (rs == 8, "BAD_P3_INV"),
+            (cs == 6, "BAD_P3_INV"),
+            (ce == 18, "BAD_P3_INV"),
             (cl == ce - cs, "BAD_P3_INV"),
+            (gr == 64, "BAD_P3_INV"),
+            (mtp_bs == 8, "BAD_P3_INV"),
+            (mtp_mr == 256, "BAD_P3_INV"),
+            (mtp_ids == [5, 23, 41, 48], "BAD_P3_INV"),
+            (rm_tot == Fraction(132, 5), "BAD_P3_INV"),
+            (rm_eff == Fraction(27, 5), "BAD_P3_INV"),
+            (rm_rat == rm_eff / rm_phys, "BAD_P3_INV"),
+            (_parse_rat_dict(r3080["model_gb_q"]) == Fraction(20, 1), "BAD_ROOF_INV"),
+            (_parse_rat_dict(r3080["gpu_vram_gb_q"]) == Fraction(8, 1), "BAD_ROOF_INV"),
+            (_parse_rat_dict(r3080["streamed_vram_gb_q"]) == Fraction(8, 1), "BAD_ROOF_INV"),
+            (_parse_rat_dict(r3080["cold_experts_gb_q"]) == Fraction(27, 2), "BAD_ROOF_INV"),
+            (_parse_rat_dict(w32["model_gb_q"]) == Fraction(20, 1), "BAD_ROOF_INV"),
+            (_parse_rat_dict(w32["gpu_vram_gb_q"]) == Fraction(32, 1), "BAD_ROOF_INV"),
+            (_parse_rat_dict(w32["streamed_vram_gb_q"]) == Fraction(8, 1), "BAD_ROOF_INV"),
+            (_parse_rat_dict(w32["cold_experts_gb_q"]) == Fraction(27, 2), "BAD_ROOF_INV"),
+            (qwen_vf == Fraction(247, 2048), "BAD_P3_INV"),
+            (roof["qwen25_05b_bf16_vram_pct_dec"] == frac_to_dec_str(qwen_vf * 100, 2), "BAD_P3_INV"),
             (eff == cs + np_ * cl + (nl - ce), "BAD_P3_INV"),
             (_parse_rat_dict(cfg["depth_reuse_ratio_q"]) == Fraction(eff, nl), "BAD_P3_INV"),
             (_parse_rat_dict(cfg["gate_rank_over_sqrt_hidden_q"]) == Fraction(gr, sh), "BAD_P3_INV"),
@@ -660,10 +806,25 @@ def _audit_pillar3(p3: dict[str, Any]) -> None:
             (c_tot == cl * c_per, "BAD_P3_INV"),
             (nl_eq == np_ * c_tot, "BAD_P3_INV"),
             (_parse_rat_dict(amp["effective_layer_leverage_q"]) == Fraction(np_, 1), "BAD_P3_INV"),
-            (err3 == rho**np_, "BAD_P3_INV"),
-            (err3 < Fraction(1, 1), "BAD_P3_INV"),
-            (div3 > Fraction(1, 1), "BAD_P3_INV"),
+            (div3 == Fraction(5, 4) ** np_, "BAD_P3_INV"),
             (amp["contractive_3pass_stable"] is True, "BAD_P3_INV"),
+            (g3_s76 == sum((rho**i for i in range(np_)), Fraction(0)), "BAD_P3_INV"),
+            (m1h1["s76_g3_quant_amp_dec"] == frac_to_dec_str(g3_s76, 4), "BAD_P3_INV"),
+            (_parse_rat_dict(m1h1["s76_g3_over_rho3_ratio_q"]) == g3_s76 / err3, "BAD_P3_INV"),
+            (m1h1["s76_passes_m1h1_drift_gate"] is True, "BAD_P3_INV"),
+            (rho_hi == Fraction(3, 4), "BAD_P3_INV"),
+            (rho3_hi == rho_hi**np_, "BAD_P3_INV"),
+            (g3_hi == sum((rho_hi**i for i in range(np_)), Fraction(0)), "BAD_P3_INV"),
+            (m1h1["high_rho_g3_quant_amp_dec"] == frac_to_dec_str(g3_hi, 4), "BAD_P3_INV"),
+            (m1h1["high_rho_contracts_init_but_kills_m1h1"] is True, "BAD_P3_INV"),
+            (thr_lo_r == Fraction(3, 5), "BAD_P3_INV"),
+            (thr_lo_g == sum((thr_lo_r**i for i in range(np_)), Fraction(0)), "BAD_P3_INV"),
+            (thr_hi_r == Fraction(5, 8), "BAD_P3_INV"),
+            (thr_hi_g == sum((thr_hi_r**i for i in range(np_)), Fraction(0)), "BAD_P3_INV"),
+            (drift_cap == Fraction(2, 1), "BAD_P3_INV"),
+            (_parse_rat_dict(m1h1["m1h1_max_rel_l2_drift_delta3_q"]) == Fraction(1, 20), "BAD_P3_INV"),
+            (m1h1["requires_unique_layer_fp_baseline"] is True, "BAD_P3_INV"),
+            (m1h1["requires_single_pass_nvfp4_control"] is True, "BAD_P3_INV"),
         ]
     )
 
@@ -1029,7 +1190,7 @@ def verify_inkling_specs(spec_dir: Path) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# R10+ Static Lean 4 Scanner + Live Lean 4.36.0 Axiom Verifier
+# R12 Static Lean 4 Scanner + Live Scrubbed Lean 4.36.0 --stdin Axiom Verifier
 # ---------------------------------------------------------------------------
 
 _LEAN4_HARD_LINE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -1037,6 +1198,9 @@ _LEAN4_HARD_LINE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\badmit\b"), "LEAN4_ADMIT"),
     (re.compile(r"(?<!\.)\baxiom\b"), "LEAN4_AXIOM"),
     (re.compile(r"(?<!\.)\bunsafe\b"), "LEAN4_UNSAFE"),
+    (re.compile(r"(?<!\.)\bopaque\b"), "LEAN4_OPAQUE"),
+    (re.compile(r"(?<!\.)\b(?:dbg_trace|dbg_sleep|dbg_stack_trace)\b|\b(?:dbgTrace|dbgTraceVal|dbgTraceIfShared|dbgSleep|dbgStackTrace)\b"), "LEAN4_DBG_TRACE"),
+    (re.compile(r"(?<!\.)\b(?:panic!|unreachable!)(?![\w'!?])|\bpanicWithPosWithDecl\b"), "LEAN4_PANIC_ESCAPE"),
     (re.compile(r"\bnative_decide\b"), "LEAN4_NATIVE_DECIDE"),
     (re.compile(r"\bbv_decide\b"), "LEAN4_BV_DECIDE"),
     (re.compile(r"\bsorryAx\b"), "LEAN4_SORRY_AX"),
@@ -1044,12 +1208,13 @@ _LEAN4_HARD_LINE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bLean\.ofReduceBool\b|\bofReduceBool\b"), "LEAN4_OF_REDUCE_BOOL"),
     (re.compile(r"\bLean\.ofReduceNat\b|\bofReduceNat\b"), "LEAN4_OF_REDUCE_NAT"),
     (re.compile(r"\bLean\.trustCompiler\b|\btrustCompiler\b"), "LEAN4_TRUST_COMPILER"),
+    (re.compile(r"\bLean\.(?:Elab|Meta|Core|Environment|Kernel)\b"), "LEAN4_LEAN_META_API"),
 )
 _LEAN4_PARTIAL_DECL_RE = re.compile(r"(?<!\.)\bpartial\s+(?:def|instance|abbrev)\b", flags=re.DOTALL)
 _LEAN4_GUILLEMET_RE = re.compile(r"«([A-Za-z_][A-Za-z0-9_']*)»")
 _LEAN4_SIMPLE_GUILLEMET_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_']*\Z")
 _LEAN4_DEBUG_RE = re.compile(
-    r"\bdebug\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry)\b",
+    r"\b(?:debug\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry)|warn\s*\.\s*sorry)\b",
     flags=re.DOTALL,
 )
 _LEAN4_PRINT_KW = (
@@ -1058,7 +1223,7 @@ _LEAN4_PRINT_KW = (
     "local|scoped|private|protected|noncomputable|partial|unsafe|meta|where|by|in|let|have"
 )
 _LEAN4_SPOOF_RE = re.compile(
-    r"#(?:eval!?(?![\w'!?])|reduce(?![\w'!?])|exit(?![\w'!?])|"
+    r"#(?:eval!?(?![\w'!?])|reduce(?![\w'!?])|exit(?![\w'!?])|guard_msgs(?![\w'!?])|guard(?![\w'!?])|"
     r"print(?![\w'!?])(?!\s+axioms[ \t]+(?!(?:" + _LEAN4_PRINT_KW + r")(?![\w'!?]))[A-Za-z_]))"
     r"|(?<!\.)\b(?:run_cmd|run_meta|initialize|builtin_initialize)\b",
     flags=re.DOTALL,
@@ -1068,7 +1233,9 @@ _LEAN4_IMPORT_RE = re.compile(
     flags=re.DOTALL,
 )
 _LEAN4_ATTR_OPEN_RE = re.compile(r"(?:@|(?<!\.)\battribute\s*)\[", flags=re.DOTALL)
-_LEAN4_HARD_ATTR_RE = re.compile(r"\b(extern|implemented_by|csimp)\b")
+_LEAN4_HARD_ATTR_RE = re.compile(
+    r"\b(extern|implemented_by|csimp|export|init|builtin_init|term_elab|command_elab|tactic|macro|macro_rules)\b"
+)
 _LEAN4_META_SYNTAX_RE = re.compile(
     r"(?<!\.)\b(?:syntax|macro_rules|macro|elab|elab_rules|declare_syntax_cat|notation|prefix|infixl|infixr|infix|postfix)\b"
 )
@@ -1378,7 +1545,7 @@ def audit_lean4_source_r10(source: str) -> list[str]:
                 findings.append(code)
     for m_imp in _LEAN4_IMPORT_RE.finditer(cleaned):
         root_pkg = m_imp.group(1).split(".")[0]
-        if root_pkg not in ("Init", "Std"):
+        if root_pkg != "Init":
             findings.append("LEAN4_NON_INIT_IMPORT")
     if _LEAN4_PARTIAL_DECL_RE.search(cleaned) is not None:
         findings.append("LEAN4_PARTIAL")
@@ -1423,6 +1590,19 @@ def _find_lean_binary() -> str:
     raise S96Error("LEAN_BINARY_NOT_FOUND", "lean binary not found on PATH, LEAN_BIN, or $HOME/.elan/bin")
 
 
+def _scrubbed_tool_env() -> dict[str, str]:
+    """Minimal safe subprocess env stripping LEAN_PATH/LEAN_OPTS/LEAN_SYSROOT/ELAN_*/LEAN_CC/LD_*."""
+    env: dict[str, str] = {
+        "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/bin",
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+    }
+    home_val = os.environ.get("HOME")
+    if home_val:
+        env["HOME"] = home_val
+    return env
+
+
 def verify_lean_file(path: Path, *, check_pinned_sha: bool = True) -> dict[str, Any]:
     require_ok(type(check_pinned_sha) is bool, "INVALID_CHECK_PINNED_SHA", "check_pinned_sha must be strict bool")
     raw = read_regular_file_bytes(path, max_bytes=MAX_JSON_BYTES)
@@ -1439,11 +1619,13 @@ def verify_lean_file(path: Path, *, check_pinned_sha: bool = True) -> dict[str, 
     require_ok(len(findings) == 0, "LEAN_R10_STATIC_FINDING", f"R10 findings: {findings}")
     lean_bin = _find_lean_binary()
     proc = subprocess.run(
-        [lean_bin, str(path)],
+        [lean_bin, "--stdin"],
+        input=source,
         capture_output=True,
         text=True,
         timeout=120,
         check=False,
+        env=_scrubbed_tool_env(),
     )
     require_ok(proc.returncode == 0, "LEAN_COMPILE_FAILED", f"lean exited {proc.returncode}: {proc.stderr}")
     require_ok(proc.stderr == "", "LEAN_STDERR_NONEMPTY", f"unexpected lean stderr: {proc.stderr}")
@@ -1483,7 +1665,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--standalone", action="store_true", help="Run exact-Q oracle and emit canonical JSON")
     mode.add_argument("--write", type=Path, help="Atomically write canonical 0o600 certificate JSON")
     mode.add_argument("--check", type=Path, help="Verify canonical certificate JSON fail-closed")
-    mode.add_argument("--verify-lean", type=Path, help="Run R10+ static + live Lean 4.36.0 kernel verification")
+    mode.add_argument("--verify-lean", type=Path, help="Run R12 static + live scrubbed Lean 4.36.0 --stdin verification")
     mode.add_argument("--verify-upstream", type=Path, help="Verify all 10 pinned upstream certificate SHA-256s")
     mode.add_argument("--verify-inkling", type=Path, help="Verify both pinned Inkling-2-Mini local spec SHA-256s")
     parser.add_argument("--json", action="store_true", help="Emit JSON output")

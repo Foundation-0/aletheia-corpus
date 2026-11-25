@@ -4,19 +4,22 @@ Five Crown Mathematical Engines in hozifa1/islamic-scientific-heritage
 crossed with Modern Expedition Tracks S1-S83.
 
 Pure-Init Lean 4.36.0 Formal Companion (zero external imports, zero Mathlib).
-Certifies 20 universal theorems (4 per Engine):
-  Engine 1 (Al-Tusi Couple x S76/S39): planar curl annihilation, matrix curl cancellation,
-    spherical S^2 hippopede transverse obstruction, universal 2D rotation norm conservation.
+Certifies 20 pure-Init theorems (19 universal forall + 1 exact ground Z witness; 4 per Engine):
+  Engine 1 (Al-Tusi Couple x S76/S39): Pythagorean circle counter-rotating curl annihilation,
+    2x2 skew-rotation matrix-vector curl cancellation & norm identity, spherical S^2 hippopede
+    transverse obstruction, universal 3D orthogonal rotation norm conservation.
   Engine 2 (Al-Kashi Cubic & Chords x S76/S47): universal cubic Banach contraction,
-    exact 1/625 contraction rate for sin 1 deg, rationalized chord identity, cancellation bit wall.
+    exact 1/625 contraction rate for sin 1 deg, rationalized chord identity, derived 1/(4*B^2)
+    quadratic cancellation loss bound & float64/S47 bit thresholds.
   Engine 3 (Al-Khayyam Curvature & 14 Cubics x S75/S34/S33): Klein-disk hyperbolic acute defect,
-    conic-tangency cubic discriminant cusp, mod-2 non-constructibility of x^3 - 3x - 1 and 4x^3 - 2x - 1.
+    conic-tangency cubic discriminant cusp, mod-2/mod-8 rational-root obstructions for x^3-3x-1 and 4x^3-2x-1.
   Engine 4 (Ibn al-Haytham + Al-Farisi + Al-Biruni x S28/S76/S82): exact Alhazen hyperbola-to-quartic
-    identity, mod-3 Ferrari cubic resolvent irreducibility (non-constructibility), Al-Farisi strict
-    rainbow caustic order separation (Alexander dark band), Al-Biruni dip-pole amplification.
-  Engine 5 (Thabit + Al-Khazini + Ibn al-Nafis x S22a/S25/S51/S83): universal Thabit amicable sum
-    identity, n=3 r=287=7*41 primality obstruction & n=2,4,7 witnesses, Al-Khazini exact alloy inverse
-    & density-gap perturbation blow-up, Ibn al-Nafis septal-wall rerouting firewall.
+    identity, mod-3 non-vanishing of Ferrari cubic resolvent, Al-Farisi universal rainbow caustic
+    order separation & gap formula, Al-Biruni dip-pole amplification.
+  Engine 5 (Thabit + Al-Khazini + Ibn al-Nafis x S22a/S25/S51/S83): universal Thabit cleared
+    polynomial sum identity, n=3 r=287=7*41 & n=2,4,7 exact Z arithmetic witnesses, Al-Khazini
+    exact 2-metal inverse & gap-shrinkage sensitivity blow-up, Ibn al-Nafis 2x2 grounded-Laplacian
+    Schur complement & strict pulmonary/leak transit monotonicity.
 -/
 
 namespace HeritageExactOperators
@@ -39,22 +42,108 @@ private theorem sq_pos_of_ne_zero {a : Int} (ha : a ≠ 0) : 0 < a * a := by
    ENGINE 1: AL-TUSI COUPLE (PLANAR CURL ANNIHILATION vs S^2 OBSTRUCTION)
    ========================================================================= -/
 
-/-- Theorem 1: Planar Al-Tusi couple exact orthogonal-curl annihilation.
-Adding counter-rotating vectors (R*c, R*s) and (R*c, -R*s) yields exact linear
-harmonic oscillation (2*R*c, 0) with identically zero transverse curl component. -/
-theorem tusi_planar_curl_annihilation (R c s : Int) :
-    R * c + R * c = 2 * (R * c) ∧ R * s + R * (-s) = 0 := by
-  have h1 : R * (-s) = -(R * s) := Int.mul_neg R s
-  constructor
-  · omega
-  · omega
+/-- Theorem 1: Planar Al-Tusi couple exact orthogonal-curl annihilation on the universal
+rational Pythagorean circle (c = p^2 - q^2, s = 2*p*q, D = p^2 + q^2).
+Proves circle membership c^2 + s^2 = D^2, exact transverse curl cancellation R*s + R*(-s) = 0,
+and pure rectilinear oscillation squared norm (2*R*c)^2 + 0^2 = 4*R^2*c^2. -/
+theorem tusi_planar_curl_annihilation (R p q : Int) :
+    let c := p * p - q * q
+    let s := 2 * (p * q)
+    let D := p * p + q * q
+    (c * c + s * s = D * D) ∧
+    (R * c + R * c = 2 * (R * c) ∧ R * s + R * (-s) = 0) ∧
+    ((R * c + R * c) * (R * c + R * c) + (R * s + R * (-s)) * (R * s + R * (-s)) =
+      4 * ((R * c) * (R * c))) := by
+  intro c s D
+  have hcircle : c * c + s * s = D * D := by
+    change (p * p - q * q) * (p * p - q * q) + (2 * (p * q)) * (2 * (p * q)) =
+      (p * p + q * q) * (p * p + q * q)
+    have h1 : (p * p - q * q) * (p * p - q * q) =
+        (p * p) * (p * p) - 2 * ((p * p) * (q * q)) + (q * q) * (q * q) := by
+      rw [Int.sub_mul, Int.mul_sub, Int.mul_sub, Int.mul_comm (q * q) (p * p)]; omega
+    have h2 : (p * p + q * q) * (p * p + q * q) =
+        (p * p) * (p * p) + 2 * ((p * p) * (q * q)) + (q * q) * (q * q) := by
+      rw [Int.add_mul, Int.mul_add, Int.mul_add, Int.mul_comm (q * q) (p * p)]; omega
+    have h3 : (2 * (p * q)) * (2 * (p * q)) = 4 * ((p * p) * (q * q)) := by
+      have hpq : (p * q) * (p * q) = (p * p) * (q * q) := by
+        calc (p * q) * (p * q) = p * (q * (p * q)) := Int.mul_assoc p q (p * q)
+          _ = p * (p * (q * q)) := by rw [← Int.mul_assoc q p q, Int.mul_comm q p, Int.mul_assoc p q q]
+          _ = (p * p) * (q * q) := (Int.mul_assoc p p (q * q)).symm
+      calc (2 * (p * q)) * (2 * (p * q)) = 2 * ((p * q) * (2 * (p * q))) := Int.mul_assoc _ _ _
+        _ = 2 * (2 * ((p * q) * (p * q))) := by
+            rw [← Int.mul_assoc (p * q) 2 (p * q), Int.mul_comm (p * q) 2, Int.mul_assoc 2 (p * q) (p * q)]
+        _ = 4 * ((p * q) * (p * q)) := by rw [← Int.mul_assoc 2 2 _]; rfl
+        _ = 4 * ((p * p) * (q * q)) := by rw [hpq]
+    omega
+  have hneg : R * (-s) = -(R * s) := Int.mul_neg R s
+  have hsum : R * c + R * c = 2 * (R * c) := by omega
+  have hzero : R * s + R * (-s) = 0 := by omega
+  have hsq : (2 * (R * c)) * (2 * (R * c)) = 4 * ((R * c) * (R * c)) := by
+    calc (2 * (R * c)) * (2 * (R * c)) = 2 * ((R * c) * (2 * (R * c))) := Int.mul_assoc _ _ _
+      _ = 2 * (2 * ((R * c) * (R * c))) := by
+          rw [← Int.mul_assoc (R * c) 2 (R * c), Int.mul_comm (R * c) 2, Int.mul_assoc 2 (R * c) (R * c)]
+      _ = 4 * ((R * c) * (R * c)) := by rw [← Int.mul_assoc 2 2 _]; rfl
+  refine ⟨hcircle, ⟨hsum, hzero⟩, ?_⟩
+  rw [hsum, hzero, hsq]
+  omega
 
-/-- Theorem 2: Counter-rotating 2x2 matrix curl annihilation (S76 CircularEP bridge).
-Averaging a skew-rotated operator M(a, b) with its counter-rotating twin M(a, -b)
-annihilates both off-diagonal curl entries while doubling the real diagonal trace. -/
-theorem tusi_matrix_curl_annihilation (a b : Int) :
-    (a + a = 2 * a) ∧ ((-b) + b = 0) ∧ (b + (-b) = 0) := by
-  refine ⟨by omega, by omega, by omega⟩
+/-- Theorem 2: Counter-rotating 2x2 skew-rotation matrix action & curl annihilation (S76 CircularEP).
+For M+(a, b) = [[a, -b], [b, a]] and counter-rotating twin M-(a, b) = [[a, b], [-b, a]] acting on
+any 2D vector (x, y), summing M+ v + M- v cancels both off-diagonal curl terms identically to
+2*a*v while M+ itself preserves the scaled Euclidean norm (a^2 + b^2)*(x^2 + y^2). -/
+theorem tusi_matrix_curl_annihilation (a b x y : Int) :
+    ((a * x - b * y) + (a * x + b * y) = (2 * a) * x) ∧
+    ((b * x + a * y) + (-(b * x) + a * y) = (2 * a) * y) ∧
+    ((a * x - b * y) * (a * x - b * y) + (b * x + a * y) * (b * x + a * y) =
+      (a * a + b * b) * (x * x + y * y)) := by
+  have h1 : (2 * a) * x = a * x + a * x := by
+    have t : 2 * a = a + a := by omega
+    rw [t, Int.add_mul]
+  have h2 : (2 * a) * y = a * y + a * y := by
+    have t : 2 * a = a + a := by omega
+    rw [t, Int.add_mul]
+  have hn : (a * x - b * y) * (a * x - b * y) + (b * x + a * y) * (b * x + a * y) =
+      (a * a + b * b) * (x * x + y * y) := by
+    have e1 : (a * x - b * y) * (a * x - b * y) =
+        (a * a) * (x * x) - 2 * ((a * b) * (x * y)) + (b * b) * (y * y) := by
+      rw [Int.sub_mul, Int.mul_sub, Int.mul_sub]
+      have p1 : a * x * (a * x) = (a * a) * (x * x) := by
+        calc a * x * (a * x) = a * (x * (a * x)) := Int.mul_assoc _ _ _
+          _ = a * (a * (x * x)) := by rw [← Int.mul_assoc x a x, Int.mul_comm x a, Int.mul_assoc a x x]
+          _ = (a * a) * (x * x) := (Int.mul_assoc a a (x * x)).symm
+      have p2 : b * y * (b * y) = (b * b) * (y * y) := by
+        calc b * y * (b * y) = b * (y * (b * y)) := Int.mul_assoc _ _ _
+          _ = b * (b * (y * y)) := by rw [← Int.mul_assoc y b y, Int.mul_comm y b, Int.mul_assoc b y y]
+          _ = (b * b) * (y * y) := (Int.mul_assoc b b (y * y)).symm
+      have p3 : a * x * (b * y) = (a * b) * (x * y) := by
+        calc a * x * (b * y) = a * (x * (b * y)) := Int.mul_assoc _ _ _
+          _ = a * (b * (x * y)) := by rw [← Int.mul_assoc x b y, Int.mul_comm x b, Int.mul_assoc b x y]
+          _ = (a * b) * (x * y) := (Int.mul_assoc a b (x * y)).symm
+      have p4 : b * y * (a * x) = (a * b) * (x * y) := by rw [Int.mul_comm (b * y) (a * x), p3]
+      omega
+    have e2 : (b * x + a * y) * (b * x + a * y) =
+        (b * b) * (x * x) + 2 * ((a * b) * (x * y)) + (a * a) * (y * y) := by
+      rw [Int.add_mul, Int.mul_add, Int.mul_add]
+      have p1 : b * x * (b * x) = (b * b) * (x * x) := by
+        calc b * x * (b * x) = b * (x * (b * x)) := Int.mul_assoc _ _ _
+          _ = b * (b * (x * x)) := by rw [← Int.mul_assoc x b x, Int.mul_comm x b, Int.mul_assoc b x x]
+          _ = (b * b) * (x * x) := (Int.mul_assoc b b (x * x)).symm
+      have p2 : a * y * (a * y) = (a * a) * (y * y) := by
+        calc a * y * (a * y) = a * (y * (a * y)) := Int.mul_assoc _ _ _
+          _ = a * (a * (y * y)) := by rw [← Int.mul_assoc y a y, Int.mul_comm y a, Int.mul_assoc a y y]
+          _ = (a * a) * (y * y) := (Int.mul_assoc a a (y * y)).symm
+      have p3 : b * x * (a * y) = (a * b) * (x * y) := by
+        calc b * x * (a * y) = b * (x * (a * y)) := Int.mul_assoc _ _ _
+          _ = b * (a * (x * y)) := by rw [← Int.mul_assoc x a y, Int.mul_comm x a, Int.mul_assoc a x y]
+          _ = (b * a) * (x * y) := (Int.mul_assoc b a (x * y)).symm
+          _ = (a * b) * (x * y) := by rw [Int.mul_comm b a]
+      have p4 : a * y * (b * x) = (a * b) * (x * y) := by rw [Int.mul_comm (a * y) (b * x), p3]
+      omega
+    have rhs : (a * a + b * b) * (x * x + y * y) =
+        (a * a) * (x * x) + (a * a) * (y * y) + (b * b) * (x * x) + (b * b) * (y * y) := by
+      rw [Int.add_mul, Int.mul_add, Int.mul_add]; omega
+    omega
+  exact ⟨by omega, by omega, hn⟩
 
 /-- Theorem 3: Spherical Tusi couple Law-5 curvature obstruction on S^2.
 For any positive tilt sin(alpha) > 0 with cos(alpha) < D (non-flat sphere) and any
@@ -247,12 +336,71 @@ theorem kashi_rationalized_chord_identity (R c s : Int)
       _ = 4 * (R * R) := by rfl
   omega
 
-/-- Theorem 8: Catastrophic chord-subtraction bit-loss wall vs IEEE-754 (53) and S47 W_max (64).
-For chord scale 2^(-k), naive 2 - sqrt(4 - c^2) loses 2*k + 2 mantissa bits: total collapse
-occurs at k = 26 for float64 (54 > 53) and at k = 31 for 64-bit word limit (64 >= 64). -/
-theorem kashi_cancellation_bit_loss_wall (k W : Int) (hwall : W ≤ 2 * k + 2) :
-    (W ≤ 2 * k + 2) ∧ (53 < 2 * 26 + 2) ∧ (64 ≤ 2 * 31 + 2) := by
-  exact ⟨hwall, by decide, by decide⟩
+/-- Theorem 8: Derived quadratic chord-subtraction cancellation bound & bit-loss wall.
+Whenever s^2 + c^2 = 4*D^2 with D, c, s > 0 and chord scale c * B <= D (B = 2^k > 0),
+the relative subtraction gap (2*D - s)/(2*D) satisfies 4 * B^2 * (2*D - s) < 2*D,
+proving > 2*k + 2 bits of cancellation loss (exceeding IEEE-754 53 bits at k=26 and
+reaching S47 W_max = 64 bits at k=31). -/
+theorem kashi_cancellation_bit_loss_wall (D c s B : Int)
+    (hD : 0 < D) (hc : 0 < c) (hs : 0 < s) (hB : 0 < B)
+    (hpyth : s * s + c * c = 4 * (D * D)) (hscale : c * B ≤ D) :
+    (0 < 2 * D - s) ∧
+    (4 * (B * B) * (2 * D - s) < 2 * D) ∧
+    (53 < 2 * 26 + 2 ∧ 64 ≤ 2 * 31 + 2) := by
+  have hrat : (2 * D - s) * (2 * D + s) = c * c :=
+    kashi_rationalized_chord_identity D c s hpyth
+  have hcc : 0 < c * c := mul_pos_of_pos hc hc
+  have hgap : 0 < 2 * D - s := by
+    by_cases h : 0 < 2 * D - s
+    · exact h
+    · have hle : 2 * D - s ≤ 0 := by omega
+      have hpos : 0 ≤ 2 * D + s := by omega
+      have hnonneg : 0 ≤ (-(2 * D - s)) * (2 * D + s) := nonneg_mul_nonneg (by omega) hpos
+      have hneg : (-(2 * D - s)) * (2 * D + s) = -((2 * D - s) * (2 * D + s)) := Int.neg_mul _ _
+      omega
+  have hlt1 : (2 * D - s) * (2 * D) < c * c := by
+    have hdiff : 0 < (2 * D - s) * s := mul_pos_of_pos hgap hs
+    have hexp : (2 * D - s) * (2 * D + s) = (2 * D - s) * (2 * D) + (2 * D - s) * s :=
+      Int.mul_add (2 * D - s) (2 * D) s
+    omega
+  have hBB : 0 < B * B := mul_pos_of_pos hB hB
+  have hlt2 : (B * B) * ((2 * D - s) * (2 * D)) < (B * B) * (c * c) := by
+    have hd : 0 < (B * B) * (c * c - (2 * D - s) * (2 * D)) := mul_pos_of_pos hBB (by omega)
+    have hexp : (B * B) * (c * c - (2 * D - s) * (2 * D)) =
+        (B * B) * (c * c) - (B * B) * ((2 * D - s) * (2 * D)) := Int.mul_sub _ _ _
+    omega
+  have hcb_eq : (B * B) * (c * c) = (c * B) * (c * B) := by
+    calc (B * B) * (c * c) = B * (B * (c * c)) := Int.mul_assoc B B (c * c)
+      _ = B * ((B * c) * c) := by rw [← Int.mul_assoc B c c]
+      _ = B * (c * (B * c)) := by rw [Int.mul_comm (B * c) c]
+      _ = (B * c) * (B * c) := (Int.mul_assoc B c (B * c)).symm
+      _ = (c * B) * (c * B) := by rw [Int.mul_comm B c]
+  have hcb_le : (c * B) * (c * B) ≤ D * D := by
+    have hcb_pos : 0 < c * B := mul_pos_of_pos hc hB
+    have hd : 0 ≤ (D - c * B) * (D + c * B) := nonneg_mul_nonneg (by omega) (by omega)
+    have hexp : (D - c * B) * (D + c * B) = D * D - (c * B) * (c * B) := by
+      rw [Int.sub_mul, Int.mul_add, Int.mul_add, Int.mul_comm (c * B) D]; omega
+    omega
+  have hlhs_eq : (B * B) * ((2 * D - s) * (2 * D)) = D * (2 * (B * B) * (2 * D - s)) := by
+    calc (B * B) * ((2 * D - s) * (2 * D))
+        = (B * B) * ((2 * D - s) * (D * 2)) := by rw [Int.mul_comm 2 D]
+      _ = ((B * B) * (2 * D - s)) * (D * 2) := (Int.mul_assoc _ _ _).symm
+      _ = (D * 2) * ((B * B) * (2 * D - s)) := Int.mul_comm _ _
+      _ = D * (2 * ((B * B) * (2 * D - s))) := Int.mul_assoc D 2 _
+      _ = D * (2 * (B * B) * (2 * D - s)) := by rw [Int.mul_assoc 2 (B * B) (2 * D - s)]
+  have hcancel : 2 * (B * B) * (2 * D - s) < D := by
+    by_cases h : 2 * (B * B) * (2 * D - s) < D
+    · exact h
+    · have hge : 0 ≤ 2 * (B * B) * (2 * D - s) - D := by omega
+      have hprod : 0 ≤ D * (2 * (B * B) * (2 * D - s) - D) := nonneg_mul_nonneg (by omega) hge
+      have hexp : D * (2 * (B * B) * (2 * D - s) - D) =
+          D * (2 * (B * B) * (2 * D - s)) - D * D := Int.mul_sub _ _ _
+      omega
+  have h4eq : 4 * (B * B) * (2 * D - s) = 2 * (2 * (B * B) * (2 * D - s)) := by
+    calc 4 * (B * B) * (2 * D - s) = (2 * 2) * (B * B) * (2 * D - s) := rfl
+      _ = 2 * (2 * (B * B)) * (2 * D - s) := by rw [Int.mul_assoc 2 2 (B * B)]
+      _ = 2 * (2 * (B * B) * (2 * D - s)) := Int.mul_assoc 2 (2 * (B * B)) (2 * D - s)
+  exact ⟨hgap, by omega, by decide⟩
 
 /- =========================================================================
    ENGINE 3: AL-KHAYYAM CURVATURE TRICHOTOMY & 14 CUBICS (S75 / S34 / S33)
@@ -486,9 +634,10 @@ theorem haytham_reflection_hyperbola_quartic_exact (a c d t : Int) :
     rw [Int.mul_sub, Int.mul_one, Int.mul_comm d a]
   omega
 
-/-- Theorem 14: Exact mod-3 Ferrari cubic resolvent obstruction for Alhazen witness A=(2,0), B=(1,2).
-For ANY integer y, y^3 + 24*y^2 - 76*y - 1568 is congruent to 1 or 2 mod 3 (never 0 mod 3),
-certifying irreducibility of the cubic resolvent over Q (3 | |Gal|, hence non-constructible). -/
+/-- Theorem 14: Exact mod-3 non-vanishing of the Alhazen Ferrari cubic resolvent polynomial
+y^3 + 24*y^2 - 76*y - 1568 for witness A=(2,0), B=(1,2). For ANY integer y, the polynomial
+is never 0 mod 3 (ruling out all integer/rational roots of the monic resolvent in Lean;
+quartic Galois non-constructibility follows in classical algebra and is checked in oracle). -/
 theorem haytham_ferrari_resolvent_irred_mod3 (y : Int) :
     (y * y * y + 24 * (y * y) - 76 * y - 1568) % 3 ≠ 0 := by
   let q := y / 3
@@ -549,22 +698,23 @@ theorem haytham_ferrari_resolvent_irred_mod3 (y : Int) :
       omega
     rw [e3, e2]; omega
 
-/-- Theorem 15: Al-Farisi rainbow caustic order separation (Alexander's dark band).
-For ANY refractive index n = np/nq > 1 and ANY reflection order k >= 1, the caustic
-angles satisfy cos^2(i_{k+1}) < cos^2(i_k) strictly; at n = 4/3, primary = 7/27 and
-secondary = 7/72 separated by exact gap 35/216. -/
+/-- Theorem 15: Al-Farisi universal rainbow caustic order separation (Alexander's dark band).
+For ANY refractive index n = np/nq > 1 and ANY reflection order k >= 1, the cleared caustic
+denominators strictly separate cos^2(i_{k+1}) < cos^2(i_k) with exact universal gap numerator
+(np^2 - nq^2) * (2*k + 3) > 0 (specializing at np=4, nq=3, k=1 to numerator 35 / 216). -/
 theorem farisi_rainbow_caustic_order_strict (np nq k : Int)
     (hnq : 0 < nq) (hn : nq < np) (hk : 1 ≤ k) :
     0 < (np * np - nq * nq) * (k * (k + 2)) ∧
     (np * np - nq * nq) * (k * (k + 2)) < (np * np - nq * nq) * ((k + 1) * (k + 3)) ∧
-    (7 * 72 - 7 * 27 = 35 * 9) := by
+    ((np * np - nq * nq) * ((k + 1) * (k + 3)) - (np * np - nq * nq) * (k * (k + 2)) =
+      (np * np - nq * nq) * (2 * k + 3)) := by
   have hnd : 0 < np * np - nq * nq := by
     have a : 0 < (np - nq) * (np + nq) := mul_pos_of_pos (by omega) (by omega)
     have b : (np - nq) * (np + nq) = np * np - nq * nq := by
       rw [Int.sub_mul, Int.mul_add, Int.mul_add, Int.mul_comm nq np]; omega
     omega
   have hk1 : 0 < k * (k + 2) := mul_pos_of_pos (by omega) (by omega)
-  have hstep : k * (k + 2) < (k + 1) * (k + 3) := by
+  have hstep_eq : (k + 1) * (k + 3) - k * (k + 2) = 2 * k + 3 := by
     have e1 : k * (k + 2) = k * k + 2 * k := by rw [Int.mul_add, Int.mul_comm k 2]
     have e2 : (k + 1) * (k + 3) = k * k + 4 * k + 3 := by
       rw [Int.add_mul, Int.mul_add, Int.mul_add, Int.mul_comm k 3]; omega
@@ -575,7 +725,10 @@ theorem farisi_rainbow_caustic_order_strict (np nq k : Int)
   have hexp : (np * np - nq * nq) * ((k + 1) * (k + 3) - k * (k + 2)) =
       (np * np - nq * nq) * ((k + 1) * (k + 3)) - (np * np - nq * nq) * (k * (k + 2)) :=
     Int.mul_sub _ _ _
-  exact ⟨hpos, by omega, by decide⟩
+  have hdiff_id : (np * np - nq * nq) * ((k + 1) * (k + 3)) - (np * np - nq * nq) * (k * (k + 2)) =
+      (np * np - nq * nq) * (2 * k + 3) := by
+    rw [← hexp, hstep_eq]
+  exact ⟨hpos, by omega, hdiff_id⟩
 
 /-- Theorem 16: Al-Biruni mountain-dip geodesy Laurent pole amplification (S76/S82 bridge).
 For R(t) = h * (D^2 - t^2) / (2 * t^2) with 0 < t1 < t2 < D, the cleared relative radius
@@ -629,10 +782,11 @@ theorem biruni_geodesy_dip_pole_amplification (D t1 t2 : Int)
    ENGINE 5: THABIT IBN QURRA + AL-KHAZINI + IBN AL-NAFIS (S22a/S25/S51/S83)
    ========================================================================= -/
 
-/-- Theorem 17: Universal Thabit ibn Qurra Amicable Number Sum Identity.
-For ANY integer k = 2^(n-1) >= 1, setting p = 3k - 1, q = 6k - 1, r = 18k^2 - 1,
-A = 2k*p*q, B = 2k*r gives identically (4k - 1) * (p + 1) * (q + 1) = (4k - 1) * (r + 1) = A + B,
-proving sigma(A) = sigma(B) = A + B whenever p, q, r are odd primes. -/
+/-- Theorem 17: Universal Thabit ibn Qurra cleared polynomial sum identity.
+For ANY integer k, setting p = 3k - 1, q = 6k - 1, r = 18k^2 - 1 gives identically
+(4k - 1) * (p + 1) * (q + 1) = (4k - 1) * (r + 1) = (2k)*(p*q) + (2k)*r.
+(Primality and divisor-sum multiplicativity sigma(A) = sigma(B) = A + B for concrete n
+are independently certified in the pure-Z oracle and verifier.) -/
 theorem thabit_amicable_universal_identity (k : Int) :
     let p := 3 * k - 1
     let q := 6 * k - 1
@@ -679,9 +833,9 @@ theorem thabit_amicable_universal_identity (k : Int) :
         _ = 18 * (k * k) := by rw [← Int.mul_assoc 2 9 _]; rfl
     omega
 
-/-- Theorem 18: Thabit n=3 primality obstruction (r = 287 = 7 * 41) and n=2, 4, 7 witnesses.
-Certifies exact amicable pairs (220, 284), (17296, 18416), (9363584, 9437056) alongside
-the composite r = 287 = 7 * 41 obstruction at n = 3 (excess sigma(B) - (A + B) = 720). -/
+/-- Theorem 18: Exact Z arithmetic witnesses for Thabit n=3 composite r = 287 = 7 * 41
+(excess 15*(7+1)*(41+1) - (2024 + 2296) = 720) and cleared sum identities at n = 2, 4, 7.
+(Full prime testing and divisor-sum sigma evaluations live in the pure-Z oracle & verifier.) -/
 theorem thabit_n3_primality_obstruction :
     (9 * 32 - 1 = 7 * 41) ∧
     (15 * (7 + 1) * (41 + 1) - (8 * 11 * 23 + 8 * 287) = 720) ∧
@@ -690,40 +844,88 @@ theorem thabit_n3_primality_obstruction :
     (255 * 192 * 384 = 9363584 + 9437056) := by
   decide
 
-/-- Theorem 19: Al-Khazini exact 2-metal hydrostatic alloy inverse and perturbation amplification.
-Given total dry weight W = W1 + W2 and cleared buoyancy V = s2*W1 + s1*W2 (= s1*s2*U) for
-specific gravities s1 > s2 > 0, exact recovery yields (s1 - s2)*W1 = s1*W - V and
-(s1 - s2)*W2 = V - s2*W, and smaller density gaps strictly amplify buoyancy error. -/
-theorem khazini_hydrostatic_alloy_inverse_exact (s1 s2 W1 W2 dU : Int)
-    (_hs2 : 0 < s2) (hs12 : s2 < s1) (hdU : 0 < dU) :
+/-- Theorem 19: Al-Khazini exact 2-metal hydrostatic alloy inverse & gap-shrinkage blow-up.
+Given dry weight W = W1 + W2 and cleared buoyancy V = s2*W1 + s1*W2 for specific gravities
+s1 > s2 > 0, exact recovery satisfies (s1 - s2)*W1 = s1*W - V and (s1 - s2)*W2 = V - s2*W,
+a buoyancy perturbation dV shifts the numerator by exact -dV, and for any strictly narrower
+density gap 0 < gNarrow < s1 - s2 the inverse amplification strictly blows up in cleared form
+dV * gNarrow < dV * (s1 - s2) (i.e. dV / (s1 - s2) < dV / gNarrow). -/
+theorem khazini_hydrostatic_alloy_inverse_exact (s1 s2 gNarrow W1 W2 dV : Int)
+    (_hs2 : 0 < s2) (_hs12 : s2 < s1) (hgPos : 0 < gNarrow) (hgLt : gNarrow < s1 - s2) (hdV : 0 < dV) :
     let W := W1 + W2
     let V := s2 * W1 + s1 * W2
     (s1 * W - V = (s1 - s2) * W1) ∧
     (V - s2 * W = (s1 - s2) * W2) ∧
-    (0 < (s1 - s2) * dU) := by
+    (s1 * W - (V + dV) = (s1 - s2) * W1 - dV) ∧
+    (dV * gNarrow < dV * (s1 - s2)) := by
   intro W V
   have h1 : s1 * (W1 + W2) - (s2 * W1 + s1 * W2) = (s1 - s2) * W1 := by
     rw [Int.mul_add, Int.sub_mul]; omega
   have h2 : (s2 * W1 + s1 * W2) - s2 * (W1 + W2) = (s1 - s2) * W2 := by
     rw [Int.mul_add, Int.sub_mul]; omega
-  have h3 : 0 < (s1 - s2) * dU := mul_pos_of_pos (by omega) hdU
-  exact ⟨h1, h2, h3⟩
-
-/-- Theorem 20: Ibn al-Nafis Topological Septal-Cut Rerouting Theorem (1242 CE x Track S83).
-In the 3-node cardiovascular network (RV, LU, LV) with pulmonary legs w1, w2 > 0 and
-hypothetical Galenic septal pore conductance ws >= 0: (a) septal impermeability ws = 0
-forces 100% pulmonary transit with zero septal leak; (b) any positive Galenic pore ws > 0
-strictly adds bypass conductance above the pulmonary Schur conductance w1*w2/(w1+w2). -/
-theorem nafis_septal_wall_rerouting_firewall (w1 w2 ws : Int)
-    (hw1 : 0 < w1) (hw2 : 0 < w2) (_hws : 0 ≤ ws) :
-    (0 * (w1 + w2) + w1 * w2 = w1 * w2) ∧
-    (0 < ws → w1 * w2 < ws * (w1 + w2) + w1 * w2) := by
-  constructor
-  · rw [Int.zero_mul]; omega
-  · intro hpos
-    have hsum : 0 < w1 + w2 := by omega
-    have hleak : 0 < ws * (w1 + w2) := mul_pos_of_pos hpos hsum
+  have h3 : s1 * (W1 + W2) - (s2 * W1 + s1 * W2 + dV) = (s1 - s2) * W1 - dV := by
     omega
+  have hgap : 0 < dV * ((s1 - s2) - gNarrow) := mul_pos_of_pos hdV (by omega)
+  have hexp : dV * ((s1 - s2) - gNarrow) = dV * (s1 - s2) - dV * gNarrow :=
+    Int.mul_sub dV (s1 - s2) gNarrow
+  have _ := hgPos
+  exact ⟨h1, h2, h3, by omega⟩
+
+/-- Theorem 20: Ibn al-Nafis 2x2 Grounded-Laplacian Schur Complement & Pulmonary Transit Firewall.
+For the 3-node network (RV, LU, LV) grounded at LV with pulmonary conductances w1, w2 > 0
+and septal pore conductance ws >= 0, the grounded 2x2 Laplacian minor is
+L_red = [[w1 + ws, -w1], [-w1, w1 + w2]]:
+  (a) det(L_red) = (w1 + ws)*(w1 + w2) - w1^2 = ws*(w1 + w2) + w1*w2 (exact Schur numerator);
+  (b) at ws = 0, det(L_red) = w1*w2 identically (100% pulmonary transit, 0% septal leak);
+  (c) for any 0 <= ws1 < ws2, total conductance strictly rises while the pulmonary transit
+      fraction strictly decreases and the septal leak fraction strictly increases (cleared form). -/
+theorem nafis_septal_wall_rerouting_firewall (w1 w2 ws1 ws2 : Int)
+    (hw1 : 0 < w1) (hw2 : 0 < w2) (hws1 : 0 ≤ ws1) (hlt : ws1 < ws2) :
+    let det1 := (w1 + ws1) * (w1 + w2) - w1 * w1
+    let det2 := (w1 + ws2) * (w1 + w2) - w1 * w1
+    let det0 := (w1 + 0) * (w1 + w2) - w1 * w1
+    (det1 = ws1 * (w1 + w2) + w1 * w2) ∧
+    (det0 = w1 * w2) ∧
+    (det1 < det2) ∧
+    ((w1 * w2) * det1 < (w1 * w2) * det2) ∧
+    ((ws1 * (w1 + w2)) * det2 < (ws2 * (w1 + w2)) * det1) := by
+  intro det1 det2 det0
+  have hschur : ∀ ws : Int, (w1 + ws) * (w1 + w2) - w1 * w1 = ws * (w1 + w2) + w1 * w2 := by
+    intro ws
+    rw [Int.add_mul, Int.mul_add]
+    omega
+  have hd1 : det1 = ws1 * (w1 + w2) + w1 * w2 := hschur ws1
+  have hd2 : det2 = ws2 * (w1 + w2) + w1 * w2 := hschur ws2
+  have hd0 : det0 = w1 * w2 := by
+    have t := hschur 0
+    rw [Int.zero_mul] at t
+    omega
+  have hwsum : 0 < w1 + w2 := by omega
+  have hw12 : 0 < w1 * w2 := mul_pos_of_pos hw1 hw2
+  have hdiff_ws : 0 < (ws2 - ws1) * (w1 + w2) := mul_pos_of_pos (by omega) hwsum
+  have hdiff_det : det2 - det1 = (ws2 - ws1) * (w1 + w2) := by
+    rw [hd1, hd2, Int.sub_mul]
+    omega
+  have hdet_lt : det1 < det2 := by omega
+  have hfp_lt : (w1 * w2) * det1 < (w1 * w2) * det2 := by
+    have hp : 0 < (w1 * w2) * (det2 - det1) := mul_pos_of_pos hw12 (by omega)
+    have hexp : (w1 * w2) * (det2 - det1) = (w1 * w2) * det2 - (w1 * w2) * det1 :=
+      Int.mul_sub _ _ _
+    omega
+  have hleak_lt : (ws1 * (w1 + w2)) * det2 < (ws2 * (w1 + w2)) * det1 := by
+    have hcross : (ws2 * (w1 + w2)) * det1 - (ws1 * (w1 + w2)) * det2 =
+        (w1 * w2) * ((ws2 - ws1) * (w1 + w2)) := by
+      rw [hd1, hd2, Int.mul_add (ws2 * (w1 + w2)), Int.mul_add (ws1 * (w1 + w2))]
+      have c1 : (ws2 * (w1 + w2)) * (ws1 * (w1 + w2)) = (ws1 * (w1 + w2)) * (ws2 * (w1 + w2)) :=
+        Int.mul_comm _ _
+      have c2 : (ws2 * (w1 + w2)) * (w1 * w2) - (ws1 * (w1 + w2)) * (w1 * w2) =
+          (w1 * w2) * ((ws2 - ws1) * (w1 + w2)) := by
+        rw [← Int.sub_mul, ← Int.sub_mul, Int.mul_comm _ (w1 * w2)]
+      omega
+    have hp : 0 < (w1 * w2) * ((ws2 - ws1) * (w1 + w2)) := mul_pos_of_pos hw12 hdiff_ws
+    omega
+  have _ := hws1
+  exact ⟨hd1, hd0, hdet_lt, hfp_lt, hleak_lt⟩
 
 end HeritageExactOperators
 

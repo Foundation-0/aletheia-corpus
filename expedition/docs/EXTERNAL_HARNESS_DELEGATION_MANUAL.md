@@ -1,0 +1,296 @@
+# External Harness Delegation Manual
+
+Compact operational reference for delegating read-only research, design, engineering, and adversarial review tasks across the 6 installed external agent harnesses. Extracted directly from each harness's live installed CLI documentation (`--help`, `config schema`, `models`, `tools list`).
+
+## Universal Rules (All Harnesses)
+
+1. **Zero Model/Harness Identity in Prompts:** Never tell a delegated agent what model, vendor, tier, or CLI harness it runs on. Specify only the task role, exact file paths, invariants, read-only constraint, and pass/fail or deliverable format. Record provenance only externally in the saved report header and `verification/AUDIT_LOG.md`.
+2. **Read-Only & Hygiene:** Always set `export PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""` (CPU-only unless GPU lease held), and `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2`. Redirect raw stdout/stderr to `/home/shahid/.cache/aletheia-snaps/<wave>/` and delete scratch once persisted to `verification/reports/`.
+3. **Always Cap Wall-Clock Time:** Wrap every invocation in `timeout <secs>` (and pass native `--time-limit` / `--run-budget` / `--max-turns` where supported).
+4. **Never Leave Repo Dirty:** Prefer harness-level write-tool blocking over prompt-only instructions; verify `git status --porcelain` stays empty.
+5. **Quote Prompts Safely:** Always build prompts with a single-quoted heredoc (`PROMPT=$(cat <<'EOF' ... EOF)`) or `--prompt-file` / `--query-file` — never double-quoted strings containing backticks or `$`.
+
+---
+
+## Quick Comparison Matrix
+
+| Harness | Installed Ver | Working Dir Flag | Headless Mode | Write-Block / Read-Only Enforcement | Session Resume / Recovery |
+|---|---|---|---|---|---|
+| **Claude Code** | `2.1.332` | `cd <dir> &&` *(no `--cwd`)* | `-p` / `--print` | `--strict-mcp-config` + `--tools "Read,Grep,Glob"` (pure read) or `--disallowedTools "Edit,Write,NotebookEdit"` + `--permission-mode dontAsk --permission-prompts none` | `--resume <uuid> -p --strict-mcp-config --tools ""` |
+| **Grok CLI** | `1.0.92` | `--cwd <dir>` | `-p "<prompt>"` *(or `--prompt-file`)* | `--no-subagents --always-approve --no-memory --disallowed-tools search_replace` | `-r <uuid> --no-subagents --max-turns 4 --cwd <dir>` |
+| **Mistral Vibe** | `3.1.4` | `--workdir <dir>` | `-p "<prompt>"` *(or `--prompt-file`)* | `--trust --auto-approve --disabled-tools edit --disabled-tools write_file` | `--resume <sid> --trust --disabled-tools bash --disabled-tools read_file --max-turns 1` *(NO `--model`!)* |
+| **OpenCode** | `v2.4.1` | `cd <dir> &&` | `opencode run --auto` | `--auto` + read-only prompt; `--archived` hides CI runs from session list | `opencode run --auto -s <ses_id> -m <model>` *(list via `opencode session list`)* |
+| **CommandCode** | `1.93.3` | `cd <dir> &&` | `-p "<prompt>"` | `-t --permission-mode plan --no-session --skip-onboarding` | `-r <id>` / `--session <id\|path>` *(if `--no-session` omitted)* |
+| **Hermes Agent** | `v0.23.4` | `--in <dir>` | `hermes -z "<prompt>"` or `hermes chat --oneshot -Q` | `-t file,terminal` (or `-t file` pure read) + `--run-budget <sec>` + `--ignore-rules` | `hermes chat --resume <sid> --oneshot -Q` *(list via `hermes sessions list`)* |
+
+---
+
+## 1. Claude Code (`claude 2.1.332`)
+
+**Best for:** System design, clean minimal architecture, subtle security/framing bypass review, formal elegance.
+
+### Canonical Commands
+```bash
+# Pure read-only design / static audit (no shell execution needed):
+cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 420 claude -p \
+  --strict-mcp-config \
+  --tools "Read,Grep,Glob" \
+  --permission-mode dontAsk \
+  --permission-prompts none \
+  --effort high \
+  --output-format text \
+  "$PROMPT" > "$OUT/out.md" 2> "$OUT/out.stderr"
+
+# Read-only code/PR review needing git/test commands:
+cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 480 claude -p \
+  --strict-mcp-config \
+  --tools "Read,Grep,Glob,Bash" \
+  --allowedTools "Read,Grep,Glob,Bash" \
+  --disallowedTools "Edit,Write,NotebookEdit" \
+  --permission-mode dontAsk \
+  --permission-prompts none \
+  --effort high \
+  --output-format text \
+  "$PROMPT" > "$OUT/out.md" 2> "$OUT/out.stderr"
+```
+
+### Key Flags (from `claude --help`)
+- `-p, --print`: Non-interactive print and exit (skips workspace trust prompt).
+- `--tools <list>`: Restrict available built-in tools (`""` = none, `"default"`, or e.g. `"Read,Grep,Glob,Bash"`).
+- `--allowedTools` / `--disallowedTools`: Fine-grained allow/deny rules (e.g. `"Bash(git *)"`, `"Edit,Write"`).
+- `--permission-mode <mode>`: `dontAsk`, `plan`, `auto`, `acceptEdits`, `bypassPermissions`, `manual`.
+- `--permission-prompts none`: Auto-deny anything that would prompt instead of hanging in headless mode.
+- `--effort <level>`: `low | medium | high | xhigh | max`.
+- `--model <alias|name>`: e.g. `opus`, `sonnet`, `fable`, or full model name.
+- `--add-dir <dir...>`: Grant read access outside `cwd`.
+- `--no-session-persistence`: Skip saving transcript (omit if you want `--resume` recovery on timeout!).
+- `--output-format`: `text` (default), `json`, `stream-json`.
+- `--restricted`: Strips Bash/code-running/WebFetch tools and confines file tools to `cwd`/`--add-dir`.
+
+### Session Recovery & Gotchas
+- **Transcripts location:** `~/.claude/projects/<encoded-cwd>/<uuid>.jsonl`.
+- **Timeout recovery:** `cd <dir> && timeout 180 claude --resume <uuid> -p --strict-mcp-config --tools "" --permission-mode dontAsk --permission-prompts none --effort medium "Do NOT call tools. Emit your complete report."`
+- **Gotchas:**
+  1. **Always pass `--strict-mcp-config`:** Without it, Claude Code auto-loads ~150+ cloud MCP tools into headless `-p` context, inflating latency by 2–3×.
+  2. **No `--cwd` flag** — always `cd <dir> &&` first.
+  3. **Avoid `--permission-mode plan` in headless `-p`:** Can exit with `"No response requested."` or buffer until timeout; prefer `--tools "Read,Grep,Glob"` (pure read) or `--tools "Read,Grep,Glob,Bash" --allowedTools "Read,Grep,Glob,Bash" --disallowedTools "Edit,Write,NotebookEdit"` + `--permission-mode dontAsk --permission-prompts none`.
+  4. **`-p` buffers stdout until completion & dangling `tool_use` blocks `--resume`:** A `timeout` exit (`124`) leaves `0 B` stdout. Check `~/.claude/projects/.../<uuid>.jsonl` tail: if the last user/assistant message is a completed `tool_result` (ignore trailing `api-request-blob` cache entries!), `--resume <uuid> -p --strict-mcp-config --tools ""` harvests the full report cleanly; if it died mid-`tool_use`, re-run with a tighter batched tool plan (`<=3` bash calls).
+
+---
+
+## 2. xAI Grok CLI (`grok 1.0.92`)
+
+**Best for:** Hardcore physical, structural, thermal, fluid, aerospace, manufacturing, and bare-metal C11/Rust/PTX/cryptographic engineering.
+
+### Canonical Command
+```bash
+# Default for multi-tool code/PR/hardware audits (finishes cleanly in 3-7 min!):
+PYTHONDONTWRITEBYTECODE=1 timeout 480 grok \
+  -m grok-4.7-build-fast \
+  --no-subagents \
+  --max-turns 20 \
+  --always-approve \
+  --no-memory \
+  --disallowed-tools search_replace \
+  --cwd <dir> \
+  -p "$PROMPT" > "$OUT/out.md" 2> "$OUT/out.stderr"
+
+# Heavy physics/architecture synthesis (batch into <=3 tool calls, 8-10 min timeout):
+PYTHONDONTWRITEBYTECODE=1 timeout 480 grok \
+  -m grok-4.7 \
+  --reasoning-effort medium \
+  --no-subagents \
+  --max-turns 10 \
+  --always-approve \
+  --no-memory \
+  --disallowed-tools search_replace \
+  --cwd <dir> \
+  -p "$PROMPT" > "$OUT/out.md" 2> "$OUT/out.stderr"
+```
+
+### Verified Models (`grok models`)
+- `grok-4.7-build-fast` *(recommended default for multi-file PR/code/hardware audits — fast per-turn latency)*
+- `grok-4.7` *(heavy reasoning — use only with `timeout 600+` and `<=8` turns, or via `opencode-go/grok-4.7`)*
+- `grok-4.6` | `grok-4.5`
+
+### Key Flags (from `grok --help`)
+- `-p, --single <prompt>` / `--prompt-file <path>`: Headless single-run print to stdout and exit.
+- `--cwd <dir>` / `--add-dir <dir>`: Working directory and extra readable folders.
+- `-m, --model <id>` & `--reasoning-effort <level>` *(alias `--effort`)*.
+- `--max-turns <N>`, `--always-approve`, `--no-memory`, **`--no-subagents` (MANDATORY for headless!)**, `--disable-web-search`.
+- `--permission-mode <mode>`: `default | acceptEdits | auto | dontAsk | bypassPermissions | plan`.
+- `--tools <csv>` / `--disallowed-tools <csv>` / `--allow <rule>` / `--deny <rule>`.
+- `--output-format`: `plain` (default), `json`, `streaming-json`, `streaming-messages-json`.
+- `-r, --resume <id|title>` / `grok sessions list` / `grok export`: List, resume, or export sessions.
+
+### Session Recovery & Gotchas
+- **Transcripts location:** `~/.grok/sessions/<url-encoded-cwd>/<uuid>/chat_history.jsonl` (live turn timing in `~/.grok/logs/unified.jsonl`).
+- **Timeout recovery (proven reliable!):** If `timeout` kills a Grok run after it already read files (last entry in `chat_history.jsonl` is `tool_result`), harvest its accumulated audit directly:
+  ```bash
+  PYTHONDONTWRITEBYTECODE=1 timeout 480 grok -r <uuid> \
+    --no-subagents --max-turns 4 --always-approve --no-memory \
+    --disallowed-tools search_replace --cwd <dir> \
+    -p "Finish your review NOW (at most 1 remaining test command if not yet run), then emit your complete report and verdict."
+  ```
+- **Gotchas:**
+  1. **Always pass `--no-subagents --disallowed-tools search_replace`:** Without `--no-subagents`, Grok may spawn an internal reviewer subagent and time out with only a preamble; `search_replace` is Grok's built-in edit tool.
+  2. **Budget `timeout 480+` & batch tool calls (`<=3`):** Even `grok-4.7-build-fast` can spend 60–340s on a deep physics/proof reasoning turn; batching `git diff` + tests into 1–2 shell calls prevents 360s timeouts.
+  3. **Always pass exact file/repo paths in the prompt:** Give exact absolute paths so turn 1 reads source directly.
+  4. **Sessions are scoped to `--cwd`:** Run `cd <original-dir> && grok sessions list` to see sessions for that directory (`grok export <uuid>` exports transcripts as Markdown).
+
+---
+
+## 3. Mistral Vibe CLI (`~/.local/bin/vibe 3.1.4`)
+
+**Best for:** High-volume parallel cross-family theory, adversarial proofs, PR reviews, red-teaming, and bulk multi-file sweeps across 4 tiers.
+
+### Canonical Command
+```bash
+PYTHONDONTWRITEBYTECODE=1 timeout 360 ~/.local/bin/vibe \
+  --model <MODEL_ID> \
+  --workdir <dir> \
+  --trust \
+  --auto-approve \
+  --disabled-tools edit \
+  --disabled-tools write_file \
+  --max-turns 25 \
+  --time-limit 330 \
+  -p "<prompt>" > "$OUT/out.md" 2> "$OUT/out.stderr"
+```
+
+### Verified Model Tiers (pass `--model` explicitly on new sessions)
+- **Tier 1 (Frontier theory / hardest adversarial review):** `mistral-large-4-0`
+- **Tier 2 (Heavy cross-family formal/code audit):** `zai-glm-5-3`
+- **Tier 3 (Fast PR review / red-team / targeted bugs):** `zai-glm-5-3-flash`
+- **Tier 4 (Superspeed bulk technical sweeps):** `deepseek-v4-1-flash-1017`
+
+### Key Flags & Built-in Tool Names (from `vibe --help` & `vibe config schema`)
+- `-p, --prompt <text>` / `--prompt-file <path>`: Headless programmatic mode.
+- `--workdir <dir>` / `--add-dir <dir>` *(repeatable)*.
+- `--trust`: Trust working directory for this invocation only (**does NOT approve bash calls**).
+- `--auto-approve` *(or `--approval-policy auto-approve`)*: Required for headless `bash` execution! Always pair with `--disabled-tools edit --disabled-tools write_file` for read-only safety.
+- **Built-in tool names:** `read_file`, `grep`, `bash`, `git_bash`, `edit`, `write_file`, `web_fetch`, `web_search`, `task`, `todo`, `skill`, `ask_user_question`.
+- `--max-turns <N>`, `--time-limit <sec>` *(interrupts cleanly with exit 3)*, `--thinking <off|low|medium|high|xhigh|max>`, `--output <text|json|streaming>`, `--output-dir <dir>` *(writes `export.json` + session journal)*.
+
+### Session Recovery & Gotchas
+- **Session IDs:** `~/.vibe/logs/session/unified/<uuid>/` — match the exact session by inspecting `meta.json` (`start_time`) + line 1 of `journal/0000000000000001.jsonl` (never blind `grep -rq` across the whole directory, which can match directory listings from another session!).
+- **Turn-limit / time-limit dump:**
+  ```bash
+  timeout 330 ~/.local/bin/vibe --resume "$SID" --trust \
+    --disabled-tools bash --disabled-tools read_file \
+    --max-turns 1 --time-limit 300 \
+    -p "Do NOT call any tools. Emit your complete, self-contained report."
+  ```
+- **Gotchas:**
+  1. **NEVER pass `--model` with `--resume`:** `--model` is only valid for new sessions.
+  2. **`--trust` alone denies headless `bash`:** Without `--auto-approve`, Vibe logs `Tool call denied: file_system.bash (needs approval, which a headless run cannot give)` and burns turns. Use `--trust --auto-approve --disabled-tools edit --disabled-tools write_file`.
+  3. **Validate Flash outputs before trusting:** `zai-glm-5-3-flash` occasionally returns an off-topic remote classifier refusal; inspect output and re-run cleanly on `zai-glm-5-3` if triggered.
+
+---
+
+## 4. OpenCode CLI (`opencode v2.4.1`)
+
+**Best for:** Cross-continent frontier reasoning & specialist verification across OpenAI, DeepSeek Pro, Alibaba Qwen, Moonshot Kimi, MiniMax, Xiaomi, and Tencent.
+
+### Canonical Command
+```bash
+cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 360 opencode run \
+  --auto \
+  --archived \
+  -m <provider/model> \
+  --title "<short-task-title>" \
+  "<prompt>" > "$OUT/out.md" 2> "$OUT/out.stderr"
+```
+
+### Verified Frontier Models (`opencode models`)
+- `opencode-go/gpt-6-luna` | `opencode-go/deepseek-v4-pro` | `opencode-go/qwen4-max` | `opencode-go/kimi-k3.1-pro`
+- Also available: `opencode-go/deepseek-v4.1-flash`, `opencode-go/glm-5.3`, `opencode-go/glm-5.3-flash`, `opencode-go/minimax-m3`, `opencode-go/mimo-v2.6-pro`, `opencode-go/hy4`, `opencode/gpt-6.2-astra`, `opencode/gpt-6.2-sol`, `opencode/claude-fable-5-2`.
+
+### Key Flags (from `opencode run --help`)
+- `--auto`: Auto-approve permissions not explicitly denied.
+- `-m, --model <provider/model[#variant]>`: Required for deterministic routing.
+- `-s, --session <ses_id>` / `-c, --continue` / `--fork`: Continue or fork a session (`opencode session list` shows IDs + titles).
+- `--archived`: Keep scripted runs out of interactive session lists.
+- `--title <str>`: Makes session lookup instant in `opencode session list`.
+- `-f, --file <path>`: Attach a file directly to the prompt.
+- `--format default|json`, `--thinking`, `--standalone` *(private server instead of shared daemon)*.
+
+### Session Recovery & Gotchas
+- **Timeout recovery:** Find `<ses_id>` via `opencode session list`, then run:
+  `timeout 240 opencode run --auto -s <ses_id> -m <model> "Do NOT run long scripts. Emit your complete report now."`
+- **Gotchas:**
+  1. Tool logs go to `stderr`; final markdown answer goes to `stdout`. If a model spends too many turns searching for definitions/paths, `timeout` yields `0 B` stdout — always supply exact file paths and exact math definitions up front, and `--session` resume if timed out.
+  2. Default system Python lacks `numpy`/`sympy` — if a script needs `torch`/`safetensors`/`numpy` (CPU-only), specify `/home/shahid/.venvs/aletheia-gpu/bin/python` with `CUDA_VISIBLE_DEVICES=""`.
+
+---
+
+## 5. CommandCode CLI (`commandcode 1.93.3`)
+
+**Best for:** Thinking Machines (`inkling-2-mini` / `inkling`) looped-transformer & architecture critiques, plus rapid access to 105 OSS/frontier models.
+
+### Canonical Command
+```bash
+cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 360 commandcode \
+  -p "<prompt>" \
+  -t \
+  --permission-mode plan \
+  --max-turns 25 \
+  --no-session \
+  --skip-onboarding \
+  > "$OUT/out.md" 2> "$OUT/out.stderr"
+```
+
+### Selected Models (`commandcode --list-models`, 105 total)
+- Default: `thinkingmachines/inkling-2-mini` (also `thinkingmachines/inkling`, `thinkingmachines/inkling-small`).
+- Pass `-m <id> --effort <low|medium|high>` for e.g. `deepseek/deepseek-v4-pro`, `moonshotai/kimi-k3.1-pro`, `qwen/qwen4-max`, `zai-org/glm-5.3`, `nvidia/nemotron-3-ultra-550b-a55b`, `sakana/fugu-ultra`, `meta/muse-spark-1.1`.
+
+### Key Flags (from `commandcode --help`)
+- `-p, --print [query]`: Non-interactive output and exit.
+- `-t, --trust`: Auto-trust project.
+- `--permission-mode <default|plan|accept-edits|yolo|dont-ask>`: Use `plan` for strict read-only.
+- `--max-turns <N>`: Cap turns in `-p` mode (**exits with code `8` on cap hit**).
+- `--no-session` *(omit if resumable via `-r`/`--session`)*, `--skip-onboarding`, `--add-dir <dir>`, `--output-format text|json`, `--verbose` *(tool progress to stderr)*.
+- `--tools-enable <csv>` / `--tools-all`: Opt in to tools withheld in headless `-p` mode.
+
+### Gotchas
+- **Exit code `8`** means `--max-turns` was hit (not a crash). Omit `--no-session` if expecting complex multi-file audits that might need `--resume`.
+
+---
+
+## 6. Hermes Agent (`hermes v0.23.4`)
+
+**Best for:** Independent multi-step security/triage audits, cross-checking prior reviewer reports against live source, and strict budgeted oneshot runs (`nous` provider).
+
+### Canonical Commands
+```bash
+# Preferred (hard wall-clock self-wrap-up via --run-budget; quiet final output):
+PYTHONDONTWRITEBYTECODE=1 timeout 330 hermes chat \
+  --oneshot -Q \
+  --in <dir> \
+  --max-turns 20 \
+  --run-budget 270 \
+  -t file,terminal \
+  --ignore-rules \
+  -q "<prompt>" > "$OUT/out.md" 2> "$OUT/out.stderr"
+
+# Ultra-clean pipe mode (prints ONLY final text, zero session_id line, auto-bypasses approvals):
+PYTHONDONTWRITEBYTECODE=1 timeout 300 hermes \
+  --in <dir> \
+  -t file,terminal \
+  --ignore-rules \
+  -z "<prompt>" > "$OUT/out.md" 2> "$OUT/out.stderr"
+```
+
+### Key Flags & Toolsets (from `hermes --help`, `hermes chat --help`, `hermes tools list`)
+- `hermes chat --oneshot -Q` *(or top-level `hermes -z "<prompt>"`)*: Non-interactive single-query execution.
+- `--query-file <path>`: Pass large/quoted prompts safely without shell escaping (`-` reads stdin).
+- `--in <dir>`: Run inside `<dir>` without needing `cd`.
+- `--run-budget <sec>`: **Gold feature** — at 80% elapsed, Hermes sends itself a wrap-up notice and caps provider timeouts so it emits a finished report instead of dying with `0 B`. Always set `~30-60s` below outer `timeout`.
+- `-t, --toolsets <csv>`: Restrict enabled toolsets! Useful read/audit subsets from `hermes tools list`: `file` (file ops only), `file,terminal` (files + shell), `file,terminal,code_execution`.
+- `-m, --model <id>`, `--provider <name>`, `--reasoning <none|minimal|low|medium|high|xhigh|max|ultra>`.
+- `--ignore-rules` *(skips AGENTS.md/SOUL.md/memory auto-injection for clean isolation)*, `--source tool` *(keeps automated runs out of interactive session lists)*, `--format text|stream-json`.
+- `--resume <sid>` / `hermes sessions list`: Resume a session by ID (`session_id:` is printed to stderr in `hermes chat --oneshot -Q`).
+
+### Gotchas
+- `hermes chat --oneshot -Q` prints `session_id: ...` to stderr (keep stdout clean by redirecting `2> out.stderr`); top-level `hermes -z` omits even that line and supports `--usage-file <path>` for cost/token accounting.
+- Default model in `~/.hermes/config.yaml` is configured on provider `nous` (`tencent/hy4-flash:free`); override with `-m` / `--provider` if a specific model is requested.

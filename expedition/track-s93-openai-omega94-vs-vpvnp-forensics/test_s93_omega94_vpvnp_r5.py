@@ -343,6 +343,10 @@ class Test03ZoneBIOAndParsers(unittest.TestCase):
 
         self.assertEqual(verifier.parse_canonical_rational_str("0", "q"), Fraction(0))
         self.assertEqual(verifier.parse_canonical_rational_str("-3/4", "q"), Fraction(-3, 4))
+        exact_256 = "1" + "0" * (verifier.MAX_RATIONAL_STR_LEN - 1)
+        self.assertEqual(verifier.parse_canonical_rational_str(exact_256, "q_max"), Fraction(10 ** (verifier.MAX_RATIONAL_STR_LEN - 1), 1))
+        self._assert_s93("RATIONAL_STR_TOO_LONG", verifier.parse_canonical_rational_str, "9" * (verifier.MAX_RATIONAL_STR_LEN + 1), "q_over")
+        self._assert_s93("RATIONAL_STR_TOO_LONG", verifier.parse_canonical_rational_str, "9" * 5000, "q_5000")
         self._assert_s93("INVALID_RATIONAL_STR", verifier.parse_canonical_rational_str, "+1/2", "q")
         self._assert_s93("INVALID_RATIONAL_STR", verifier.parse_canonical_rational_str, "1/0", "q")
         self._assert_s93("NON_CANONICAL_RATIONAL", verifier.parse_canonical_rational_str, "3/1", "q")
@@ -386,10 +390,33 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
         bad["certificate_sha256"] = "0" * 64
         self._assert_s93("CERT_SHA_MISMATCH", verifier.verify_certificate_dict, bad, full_replay=False)
 
-        # Replay mismatch on FR1 even for re-signed semantically valid payload
+        # S93-FACT-01 honest T-14 dual-kernel grading & immutable global/output isolation
+        s93_row = self.cert["payload"]["pillar2_forensic_trust_audit"]["trust_scorecard_matrix"][3]
+        self.assertFalse(s93_row["t14_dual_kernel_nanoda"])
+        self.assertFalse(s93_row["all_three_v23_gates_pass"])
+        for tbl in (
+            oracle.PINNED_WAVE6_SOURCES,
+            oracle.UPSTREAM_EXPEDITION_CERTS,
+            oracle.PEQUALNP_NOTE1_ROWS,
+            oracle.PEQUALNP_CIRCUIT_HELPERS,
+        ):
+            with self.assertRaises(TypeError):
+                tbl[0]["_mut"] = "forbidden"  # type: ignore[index]
+        p_iso = oracle.build_payload()
+        p_iso["wave6_provenance"]["pinned_sources"][0]["role"] = "mutated"
+        p_iso["upstream_expedition_bridges"][0]["bridge"] = "mutated"
+        p_iso["pillar4_pequalnp_barriers"]["note1_statements"][0]["run"] = "mutated"
+        p_iso["pillar4_pequalnp_barriers"]["circuit_helpers"][0]["barrier_class"] = "mutated"
+        self.assertEqual(oracle.canonical_json_bytes(oracle.build_payload()), oracle.canonical_json_bytes(self.cert["payload"]))
+
+        # Field-complete SEC/FR0/FR1 rejection on re-signed narrative forgery & direct REPLAY_MISMATCH kill
         p_mod = copy.deepcopy(self.cert["payload"])
         p_mod["pillar2_forensic_trust_audit"]["openai_comparator_model"] = "altered-nonempty-model-description"
-        self._assert_s93("REPLAY_MISMATCH", verifier.verify_certificate_dict, self._resign(p_mod), full_replay=True)
+        self._assert_s93("PAYLOAD_CANONICAL_PIN_MISMATCH", verifier.secondary_audit_payload, p_mod)
+        self._assert_s93("PAYLOAD_CANONICAL_PIN_MISMATCH", verifier.verify_certificate_dict, self._resign(p_mod), full_replay=False)
+        self._assert_s93("PAYLOAD_CANONICAL_PIN_MISMATCH", verifier.verify_certificate_dict, self._resign(p_mod), full_replay=True)
+        with mock.patch.object(oracle, "build_certificate", return_value={"diverged": True}):
+            self._assert_s93("REPLAY_MISMATCH", verifier.verify_certificate_dict, self.cert, full_replay=True)
 
         # _load_track_artifacts & pin mismatch paths
         with tempfile.TemporaryDirectory() as td:
@@ -705,6 +732,74 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
         tamper("P4_CW_LEN", lambda p: p["pillar4_pequalnp_barriers"].__setitem__("barrier_crosswalk_s41_s44_s75_s93", []))
         tamper("EMPTY_STR", lambda p: p["pillar4_pequalnp_barriers"]["barrier_crosswalk_s41_s44_s75_s93"][0].__setitem__("status", ""))
 
+        # AUDIT-193 S93-VER-01: all 11 F01, F04-F13 re-signed semantic forgeries + S93-FACT-01 flip
+        # rejected across SEC, FR0, AND FR1 by field-complete canonical pinning.
+        def tamper_all3(code: str, mut_fn) -> None:
+            p = copy.deepcopy(base)
+            mut_fn(p)
+            resigned = self._resign(p)
+            self._assert_s93(code, verifier.secondary_audit_payload, p)
+            self._assert_s93(code, verifier.verify_certificate_dict, resigned, full_replay=False)
+            self._assert_s93(code, verifier.verify_certificate_dict, resigned, full_replay=True)
+
+        tamper_all3("PAYLOAD_CANONICAL_PIN_MISMATCH", lambda p: (
+            p["pillar2_forensic_trust_audit"]["trust_scorecard_matrix"][1].__setitem__("t14_dual_kernel_nanoda", True),
+            p["pillar2_forensic_trust_audit"]["trust_scorecard_matrix"][1].__setitem__("all_three_v23_gates_pass", True),
+        ))
+        tamper_all3("PAYLOAD_CANONICAL_PIN_MISMATCH", lambda p: (
+            p["pillar2_forensic_trust_audit"]["trust_scorecard_matrix"][3].__setitem__("t14_dual_kernel_nanoda", True),
+            p["pillar2_forensic_trust_audit"]["trust_scorecard_matrix"][3].__setitem__("all_three_v23_gates_pass", True),
+        ))
+        tamper_all3("PAYLOAD_CANONICAL_PIN_MISMATCH", lambda p: p["pillar2_forensic_trust_audit"].__setitem__("openai_comparator_model", "FAKE_MODEL"))
+        tamper_all3("PAYLOAD_CANONICAL_PIN_MISMATCH", lambda p: p["pillar4_pequalnp_barriers"]["barrier_crosswalk_s41_s44_s75_s93"][0].__setitem__("evades_natural_proofs", True))
+        tamper_all3("PAYLOAD_CANONICAL_PIN_MISMATCH", lambda p: (
+            p["pillar4_pequalnp_barriers"]["lindsey_n3_witness"].__setitem__("rect_a_size", 1),
+            p["pillar4_pequalnp_barriers"]["lindsey_n3_witness"].__setitem__("rect_b_size", 1),
+            p["pillar4_pequalnp_barriers"]["lindsey_n3_witness"].__setitem__("discrepancy_sum", 0),
+            p["pillar4_pequalnp_barriers"]["lindsey_n3_witness"].__setitem__("lindsey_lhs_sq", 0),
+            p["pillar4_pequalnp_barriers"]["lindsey_n3_witness"].__setitem__("lindsey_rhs_2n_ab", 8),
+        ))
+        tamper_all3("PAYLOAD_CANONICAL_PIN_MISMATCH", lambda p: (
+            p["pillar1_openai_omega94"].__setitem__("s3_symmetry_triple_q", ["1", "1", "1"]),
+            p["pillar1_openai_omega94"].__setitem__("s3_symmetry_omega_q", "9/4"),
+            p["pillar1_openai_omega94"].__setitem__("s3_symmetry_omega_dec6", "2.250000"),
+        ))
+        tamper_all3("PAYLOAD_CANONICAL_PIN_MISMATCH", lambda p: (
+            p["pillar1_openai_omega94"]["historical_benchmarks"][0].__setitem__("name", "FAKE"),
+            p["pillar1_openai_omega94"]["historical_benchmarks"][0].__setitem__("exponent_q", "100"),
+            p["pillar1_openai_omega94"]["historical_benchmarks"][0].__setitem__("gap_above_9_4_q", "391/4"),
+            p["pillar1_openai_omega94"]["historical_benchmarks"][0].__setitem__("gap_dec6", "97.750000"),
+        ))
+        tamper_all3("PAYLOAD_CANONICAL_PIN_MISMATCH", lambda p: p["pillar3_law5_reconciliation"]["vpvnp_rem_d3_witness"].__setitem__("points", ["a", "b", "c", "d", "e"]))
+        tamper_all3("PAYLOAD_CANONICAL_PIN_MISMATCH", lambda p: p["pillar4_pequalnp_barriers"]["note1_statements"][0].__setitem__("run", "FAKE-RUN"))
+        tamper_all3("PAYLOAD_CANONICAL_PIN_MISMATCH", lambda p: p["wave6_provenance"]["pinned_sources"][0].__setitem__("relpath", "FAKE.md"))
+
+        def _forge_f12(p: dict) -> None:
+            alt_ts = [Fraction(i, 10) for i in range(9)]
+            rows = []
+            for t in alt_ts:
+                om = oracle.openai_rectangular_omega(Fraction(1), Fraction(1), t)
+                cor = max(Fraction(2), Fraction(3, 4) * (2 + t))
+                rows.append({
+                    "t_q": oracle.fmt_q(t),
+                    "omega_q": oracle.fmt_q(om),
+                    "omega_dec6": oracle.fmt_dec_q(om, 6),
+                    "penalty_above_2_q": oracle.fmt_q(om - 2),
+                    "in_linear_o_n2_regime": om == 2,
+                    "cor13_lower_bound_q": oracle.fmt_q(cor),
+                    "strictly_exceeds_cor13": om > cor,
+                })
+            p["pillar1_openai_omega94"]["rectangular_1_1_t_curve"] = rows
+
+        tamper_all3("PAYLOAD_CANONICAL_PIN_MISMATCH", _forge_f12)
+        tamper_all3("PAYLOAD_CANONICAL_PIN_MISMATCH", lambda p: (
+            p["pillar3_law5_reconciliation"]["euclidean_flat_charts"][0].__setitem__("sides_q", ["2", "2", "2"]),
+            p["pillar3_law5_reconciliation"]["euclidean_flat_charts"][0].__setitem__("perimeter_q", "6"),
+            p["pillar3_law5_reconciliation"]["euclidean_flat_charts"][0].__setitem__("normalized_mean_width_q", "3"),
+            p["pillar3_law5_reconciliation"]["euclidean_flat_charts"][0].__setitem__("perimeter_over_mean_width_q", "2"),
+            p["pillar3_law5_reconciliation"]["euclidean_flat_charts"][0].__setitem__("gram_det_q", "12"),
+        ))
+
     def test_y_full_replay_and_fr0_pass(self) -> None:
         try:
             verifier.resolve_lean_binary()
@@ -827,11 +922,20 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
     def test_strip_and_r10_plus_static_gate(self) -> None:
         lean_src = (_THIS_DIR / "OmegaNineFourthsAndSpectrum.lean").read_text(encoding="utf-8")
         verifier.static_gate_lean4_source(lean_src)
-        # Positive controls: zero false positives on false / Bool.false
+        # Positive controls: zero false positives on clean Lean constructs
         verifier.static_gate_lean4_source(lean_src + "\nprivate theorem _c1 : 1 = 1 := by decide (native := false)\n")
         verifier.static_gate_lean4_source(lean_src + "\nprivate theorem _c2 : 1 = 1 := by decide (native := Bool.false)\n")
         verifier.static_gate_lean4_source(lean_src + "\nprivate theorem _c3 : 1 = 1 := by decide (config := { native := false })\n")
         verifier.static_gate_lean4_source(lean_src + "\nprivate theorem _c4 : 1 = 1 := by decide (config := { native := Bool.false })\n")
+        verifier.static_gate_lean4_source(lean_src + "\nexport Nat (succ)\n")
+        verifier.static_gate_lean4_source(lean_src + "\nattribute [simp] init\n")
+        verifier.static_gate_lean4_source(lean_src + "\ndef _c5 := SmoothShell.partial\n")
+        verifier.static_gate_lean4_source(
+            lean_src.replace("theorem omega_square_exact_nine_fourths", "private theorem omega_square_exact_nine_fourths")
+        )
+        verifier.static_gate_lean4_source(
+            lean_src.replace("theorem omega_square_exact_nine_fourths", "protected theorem omega_square_exact_nine_fourths")
+        )
 
         stripped = verifier._strip_lean4_for_static_gate(
             "/- outer / - /- sorry -/ -/ -- axiom\n"
@@ -897,6 +1001,34 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
             '\ndef _a := r#"""#\naxiom evil : False\ndef _b := r#"""#\n',
             "\ndef q1 : Char := '\"'\n#eval 1\ndef q2 : Char := '\"'\n",
             '\ndbg_trace "{(by sorry : Nat)}"\n',
+            "\ndef _dt := dbgTrace\n",
+            "\ndef _dt2 := _root_.dbgTrace\n",
+            "\ndef _dt3 := dbgTraceVal 0\n",
+            "\ndef _dt4 := dbgTraceIfShared\n",
+            "\ndef _ds1 := dbgSleep 0\n",
+            "\ndef _ds2 := dbgStackTrace\n",
+            "\ndef _ds3 := dbg_sleep 0\n",
+            "\ndef _ds4 := dbg_stack_trace\n",
+            "\ndef _p1 := panic! 0\n",
+            "\ndef _p2 := unreachable!\n",
+            "\ndef _p3 := panicWithPosWithDecl\n",
+            "\nset_option pp.all true\n",
+            "\ndef _ws := warn.sorry\n",
+            "\n#guard 1 = 1\n",
+            "\n@[export c_sym] def _ex : Nat := 0\n",
+            "\nattribute [export c_sym] _ex\n",
+            "\n@[init] def _in1 : Nat := 0\n",
+            "\nattribute [init] _in1\n",
+            "\n@[builtin_init] def _in2 : Nat := 0\n",
+            "\nattribute [builtin_init] _in2\n",
+            "\n@[term_elab _te] def _in3 : Nat := 0\n",
+            "\n@[command_elab _ce] def _in4 : Nat := 0\n",
+            "\n@[tactic _ta] def _in5 : Nat := 0\n",
+            "\n@[macro _ma] def _in6 : Nat := 0\n",
+            "\n@[simp\n",
+            "\n]\n@[init] def _in7 : Nat := 0\n",
+            "\ndef _lc := Lean.Elab.Command.elabCommand\n",
+            "\ndef c : Char := '\"'\ntheorem t_char : (1 : Nat) = 2 := sorry\ndef d : Char := '\"'\n",
             "\ntheorem t : False := by «sorry»\n",
         ):
             self._assert_s93("LEAN4_TRUST_ESCAPE", verifier.static_gate_lean4_source, lean_src + escape)
@@ -905,6 +1037,11 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
             "LEAN4_MISSING_THEOREM",
             verifier.static_gate_lean4_source,
             lean_src.replace("theorem omega_square_exact_nine_fourths", "theorem renamed_thm"),
+        )
+        self._assert_s93(
+            "LEAN4_MISSING_THEOREM",
+            verifier.static_gate_lean4_source,
+            lean_src.replace("theorem omega_square_exact_nine_fourths", "theorem omega_square_exact_nine_fourths_extra"),
         )
         self._assert_s93(
             "LEAN4_MISSING_PRINT_AXIOMS",
@@ -918,8 +1055,25 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
             has_lean = True
         except oracle.S93Error:
             has_lean = False
+        poison_keys = (
+            "LEAN_PATH",
+            "LEAN_OPTS",
+            "LEAN_SRC_PATH",
+            "LEAN_SYSROOT",
+            "ELAN_TOOLCHAIN",
+            "ELAN_HOME",
+            "LAKE_HOME",
+            "LEAN_CC",
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "DYLD_INSERT_LIBRARIES",
+            "S93_UNLISTED_AMBIENT",
+        )
+        poison_env = {k: "/nonexistent/s93_poison" for k in poison_keys}
+        poison_env["LANG"] = "C"
         if has_lean or os.environ.get("ALETHEIA_REQUIRE_LEAN") == "1":
-            live = verifier.verify_lean4_file_live(_THIS_DIR / "OmegaNineFourthsAndSpectrum.lean")
+            with mock.patch.dict(os.environ, poison_env):
+                live = verifier.verify_lean4_file_live(_THIS_DIR / "OmegaNineFourthsAndSpectrum.lean")
             self.assertEqual(live["theorems_verified"], len(oracle.LEAN_THEOREM_NAMES))
             self.assertIn("4.36.0", live["lean_version"])
         else:
@@ -988,9 +1142,17 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
         ok_run = subprocess.CompletedProcess(["lean", str(lean_path)], 0, "\n\n" + "\n".join(good_lines) + "\n", "")
 
         with mock.patch.object(verifier, "resolve_lean_binary", return_value="/bin/lean"):
-            with mock.patch.object(verifier.subprocess, "run", side_effect=[ok_ver, ok_run]):
-                res = verifier.verify_lean4_file_live(lean_path)
-                self.assertEqual(res["theorems_verified"], len(oracle.LEAN_THEOREM_NAMES))
+            with mock.patch.dict(os.environ, poison_env):
+                with mock.patch.object(verifier.subprocess, "run", side_effect=[ok_ver, ok_run]) as m_run:
+                    res = verifier.verify_lean4_file_live(lean_path)
+                    self.assertEqual(res["theorems_verified"], len(oracle.LEAN_THEOREM_NAMES))
+                    self.assertEqual(m_run.call_count, 2)
+                    for c in m_run.call_args_list:
+                        passed_env = c.kwargs["env"]
+                        self.assertEqual(passed_env.get("LANG"), "C")
+                        self.assertTrue(set(passed_env.keys()) <= verifier.SAFE_LEAN_ENV_KEYS)
+                        for bad_k in poison_keys:
+                            self.assertNotIn(bad_k, passed_env)
             with mock.patch.object(verifier.subprocess, "run", side_effect=OSError("no exec")):
                 self._assert_s93("LEAN_EXEC_ERROR", verifier.verify_lean4_file_live, lean_path)
             with mock.patch.object(verifier.subprocess, "run", side_effect=[subprocess.CompletedProcess([], 1, "4.36.0", "")]):

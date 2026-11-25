@@ -77,7 +77,7 @@ All measurements were captured strictly offline on CPU via Rust `tokenizers` aga
 
 ### 2.4 Gauge Gap (`tokenpage#5/#13` × `abios#51`) & `abios#39` `wire_lists.py` Codec Diagnosis
 
-- **Gauge Gap:** `tokenpage#5`/`#13` recovers `11.32–11.40 / 11.49` latent bits (`98.52%`) on `glyph_g1` while `1.5B` zero-shot readout falls to `0.558` (`0.542` with legend; `19/24` pos-`0,1` collapse), leaving an exact **`0.4272`** (`490859/1149000`) representation-vs-readout gauge gap (and confirming `+1.7670` bits unfloored KL calibration gain vs `-1.97` floored sign-flip artifact). `abios#51` demonstrates that spec-in-context cuts this gap sharply: `SYM-2P` accuracy jumps from `4–6/23` to **`18/23`** (`+12/23 = +0.5217`) and compile jumps **`0/2 -> 2/2`**.
+- **Gauge Gap:** `tokenpage#5`/`#13` recovers `11.32–11.40 / 11.49` latent bits (`98.52%`) on `glyph_g1` while `1.5B` zero-shot readout falls to `0.558` (`0.542` with legend; `19/24` pos-`0,1` collapse), leaving an exact **`0.4272`** (`490858/1149000`, i.e., `1132/1149 - 558/1000`) representation-vs-readout gauge gap (and confirming `+1.7670` bits unfloored KL calibration gain vs `-1.97` floored sign-flip artifact). `abios#51` demonstrates that spec-in-context cuts this gap sharply: `SYM-2P` accuracy jumps from `4–6/23` to **`18/23`** (`+12/23 = +0.5217`) and compile jumps **`0/2 -> 2/2`**.
 - **`abios#39` (`3e251f0b92a8`) `wire_lists.py` Exact Defects & Lossless Fix:**
   1. `[' ']` -> encodes as `"[ ]"` -> `json.loads("[ ]")` returns `[]` (**silent length `1 -> 0` data loss**).
   2. `[1, 2]` -> falls back to `"[1,2]"` -> `decode_string_list` rejects non-str JSON list and splits on `;` -> returns `["1,2"]` (**silent cardinality `2 -> 1` corruption**).
@@ -112,10 +112,12 @@ Each handoff carries an independent canonical SHA-256 `manifest_sha256`, exact m
 
 | Handoff ID | Target Node | Workload & Pinned Anchors | Exact Memory / Speedup Bound | Pass / Kill Gate (Zero-Float) | `manifest_sha256` (prefix) |
 |---|---|---|---|---|---|
-| **`M1-H1`** | `node_m1max_macos` (`64 GiB`) | `Inkling-2-Mini` (`20 GB`, config `a7a34960...`, `24 L`, `core 6..18 × 3`, `128/8` MoE) + `weft-loom#46/#47` windowed sampling | `30 GiB <= 64 GiB` (`34 GiB` headroom); `W=8` waves cuts `200` calls `514 s -> 64.25 s` (`8.0000×`); `(3/4)^3 = 27/64 < 1 < 125/64 = (5/4)^3` | Pass: `acc >= 11/20`, `format_breaks == 0`, `wall <= 120 s` | `2f0e3f821281e77b` |
+| **`M1-H1`** | `node_m1max_macos` (`64 GiB`) | `Inkling-2-Mini` (`20 GB`, config `a7a34960...`, `24 L`, `core 6..18 × 3`, `128/8` MoE) + `weft-loom#46/#47` windowed sampling | `30 GiB <= 64 GiB` (`34 GiB` headroom); `W=8` waves cuts `200` calls `514 s -> 64.25 s` (`8.0000×`); `(3/4)^3 = 27/64 < 1 < 125/64 = (5/4)^3` | Pass: `acc >= 11/20`, `format_breaks == 0`, `wall <= 120 s` (+ execution-phase drift-ratio control below) | `2f0e3f821281e77b` |
 | **`M1-H2`** | `node_m1max_macos` (`64 GiB`) | `siliconcordat/weft` E8 Part C (`Qwen3.5-4B` live verification) + `weft-loom` `E11c` DAWE | `18 GiB <= 64 GiB` (`46 GiB` headroom); E8 `RMSNorm` sandwich `eta=1/10 -> [1/22, 1/20]`, `L=4` split `[1/82, 1/80]` (`4×` suppression) | Pass: pinned GGUF SHA, `new_task >= 4/5`, `iid_drop <= 1/10`, `ret >= 9/10`, `rollback == 0` | `90b270103ede14ae` |
-| **`M1-H3`** | `node_m1max_macos` (`64 GiB`) | `Bonsai 2.5 27B` (`5.93 GB`) vs `FP16` (`53.80 GB`) dual-load parity + fixed `[H_8, D]` `siliquant#97` Gemma-3-12B | `62.73 GB <= 64 GB` (**`1.27 GB` headroom** vs `47.30 GB` RTX 3080 spill!); buggy `hHBG128` `2.9778×` blowup (`||[H_2, diag(8,1)]||_F^2 = 98`) | Pass: `0` OOM dual-load, `fixed_hhbg_kl <= 7/200`, `bonsai_tool >= 19/20` | `e919a1901e865fd7` |
+| **`M1-H3`** | `node_m1max_macos` (`64 GiB`) | `Bonsai 2.5 27B` (`5.93 GB`) vs `FP16` (`53.80 GB`) dual-load parity (`+3.00 GB` OS budget = `62.73 GB`) + fixed `[H_8, D]` `siliquant#97` Gemma-3-12B | `62.73 GB <= 64 GB` (**`1.27 GB` headroom** vs `47.30 GB` RTX 3080 spill!); buggy `hHBG128` `2.9778×` blowup (`||[H_2, diag(8,1)]||_F^2 = 98`) | Pass: `0` OOM dual-load, `fixed_hhbg_kl <= 7/200`, `bonsai_tool >= 19/20` | `e919a1901e865fd7` |
 | **`EDGE-H1`** | `node_client_omarchy` (`16 GiB` CPU) | `exyber` (`iroh`/BLAKE3) + `nullmodem` cross-host KV transfer (`Qwen2.5-1.5B` `28,672 B/tok`) | `1 Gbps` LAN `L* = 3` tok; at `4,096` tok transfer beats CPU prefill **`8.6732×`**; `10 Mbps` WAN (`22.9 ms/tok > 2 ms/tok`) NEVER wins | Pass: BLAKE3 exact, signed KV, `logit_diff <= 1/10000`, `speedup >= 2` | `a396d54b5c26923a` |
+
+- **Preregistered Execution-Phase Control Addendum for `M1-H1` (`COLLAB-INKLING2-M1H1-REVIEW.md`):** The certificate's `ρ^3 = 27/64` contraction bound governs propagation of an *initial* perturbation under ideal arithmetic, whereas fresh per-pass quantization noise accumulates as `1 + ρ + ρ^2`. Before claiming `3×` looped adapter leverage on live Apple Silicon runs, `M1-H1` execution MUST additionally measure per-pass relative-$L_2$ drift $\Delta_i = \|h_i - h_i^{\text{unlooped\_FP}}\|_2 / \|h_i\|_2$ against a matched unique-layer FP reference and a matched single-pass NVFP4 control $\Delta_{1,\text{control}}$, enforcing the falsifiable drift-ratio kill gate **`Δ_3 / Δ_1_control <= 2` AND `Δ_3 <= 5e-2`** (kill `M1-H1` if loop recurrence dominates fresh quantization noise).
 
 ---
 
@@ -130,11 +132,24 @@ Each handoff carries an independent canonical SHA-256 `manifest_sha256`, exact m
 
 ---
 
-## 6. Verification Artifacts & Reproducibility
+## 6. Verification Artifacts, R2 Hardening, & Local File Manifest (`10` Files)
 
 - [`s100_live_tokenizer_capture.py`](./s100_live_tokenizer_capture.py) — Offline CPU Rust-`tokenizers` capture script producing [`s100_tokenizer_anchor.json`](./s100_tokenizer_anchor.json) (`0o600`, `18,642 B`).
-- [`s100_tokenpage_handoff_oracle.py`](./s100_tokenpage_handoff_oracle.py) — 100% pure-stdlib exact-$\mathbb{Z}/\mathbb{Q}$ oracle.
-- [`verify_s100_tokenpage_handoff.py`](./verify_s100_tokenpage_handoff.py) — Field-complete Zone-B verifier (`SEC`/`FR0`/`FR1`), read-only pin auditor, and R10+ static + live Lean 4.36.0 gate.
-- [`test_s100_tokenpage_handoff_r5.py`](./test_s100_tokenpage_handoff_r5.py) — Assertion-free, `0`-skip R5 test suite.
-- [`s100_tokenpage_handoff_certificate.json`](./s100_tokenpage_handoff_certificate.json) — Canonical `0o600` certificate (`21,363 B`, `certificate_sha256 = 6eb1eee9...`, `payload_sha256 = 4d1e959a...`).
-- [`TokenpageAbiosHandoff.lean`](./TokenpageAbiosHandoff.lean), [`lakefile.toml`](./lakefile.toml), [`lean-toolchain`](./lean-toolchain) — Pure-`Init` Lean `4.36.0` companion (`18/18` universal `∀` theorems).
+- [`s100_tokenpage_handoff_oracle.py`](./s100_tokenpage_handoff_oracle.py) — 100% pure-stdlib exact-$\mathbb{Z}/\mathbb{Q}$ oracle (bit-identical untouched vs `AUDIT-200`).
+- [`verify_s100_tokenpage_handoff.py`](./verify_s100_tokenpage_handoff.py) — Field-complete Zone-B verifier (`574/574` single-leaf coverage on `SEC`/`FR0`/`FR1`, pre-`int()` `MAX_INT_DIGITS` rational cap blocking `>4300`-digit DoS), read-only pin auditor, and R12 static + scrubbed-env (`LEAN_*`/`ELAN_*`/`LAKE_*`/`LD_*`) live Lean 4.36.0 gate.
+- [`test_s100_tokenpage_handoff_r5.py`](./test_s100_tokenpage_handoff_r5.py) — Assertion-free, `0`-skip R5 test suite across isolated `-I`, bare `env -i`, `HOME=/nonexistent`, and live `LEAN_PATH` `Init.olean` hijack immunity.
+- [`s100_tokenpage_handoff_certificate.json`](./s100_tokenpage_handoff_certificate.json) — Canonical `0o600` certificate (`21,363 B`, `certificate_sha256 = 6eb1eee9...`, `payload_sha256 = 4d1e959a...`, bit-identical untouched vs `AUDIT-200`).
+- [`TokenpageAbiosHandoff.lean`](./TokenpageAbiosHandoff.lean), [`lakefile.toml`](./lakefile.toml), [`lean-toolchain`](./lean-toolchain) — Pure-`Init` Lean `4.36.0` companion (`18/18` universal `∀` theorems, bit-identical untouched vs `AUDIT-200`).
+
+| File | Lines | Bytes | Mode | Exact SHA-256 (`R2` Freeze) | Lock Status |
+|---|---:|---:|:---:|---|---|
+| `TokenpageAbiosHandoff.lean` | `708` | `37,721` | `0o644` | `f2300ddf230a3792f59532574dfe6f96aed34c2cd4658b1d02b2fb6fffd9699e` | Untouched vs `AUDIT-200` |
+| `lakefile.toml` | `6` | `137` | `0o644` | `9cecaa0a27cd307e9f2f3499741cecd7bc0f60f73d75be04428f1868d5c875db` | Untouched vs `AUDIT-200` |
+| `lean-toolchain` | `1` | `25` | `0o644` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` | Untouched vs `AUDIT-200` |
+| `s100_live_tokenizer_capture.py` | `620` | `28,304` | `0o644` | `e4d2d5d703d5ab970021e89647180fc17cd636573bbce2629be4955ae3dcef1c` | Untouched vs `AUDIT-200` |
+| `s100_tokenizer_anchor.json` | `1` | `18,642` | `0o600` | `7a0e698bd976420299c14233af56087b4486e3c90443e0ce63104888ac85b55a` | Untouched vs `AUDIT-200` |
+| `s100_tokenpage_handoff_oracle.py` | `1,006` | `46,485` | `0o644` | `803b5d23e8071b12386d845ba8d9c1860e8cf51ae0545a439cd33bad4a4ebec2` | Untouched vs `AUDIT-200` |
+| `s100_tokenpage_handoff_certificate.json` | `1` | `21,363` | `0o600` | `0c478d77f191491f18f06968a9563ef117c765d982c6abc6e03d27c2ef75dd4d` | Untouched vs `AUDIT-200` |
+| `verify_s100_tokenpage_handoff.py` | `1,662` | `75,387` | `0o644` | `c5344f8ad3f57a9da731c1ec4edb70ad88e7072a31de91a8df88c746c278265c` | R2 Hardened |
+| `test_s100_tokenpage_handoff_r5.py` | `1,044` | `62,130` | `0o644` | `f8f1741899f6ef819be091f2a46da58f64e4db803faec8f0721e60f2ce5cde91` | R2 Hardened |
+| `REPORT.md` | — | — | `0o644` | *(this file)* | R2 Updated |

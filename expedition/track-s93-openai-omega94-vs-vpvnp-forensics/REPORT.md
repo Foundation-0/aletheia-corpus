@@ -2,11 +2,11 @@
 
 **Track ID:** `TRACK-S93-OPENAI-OMEGA94-VS-VPVNP-FORENSICS`  
 **Schema Version:** `aletheia.s93_openai_omega94_vpvnp_forensics.v1`  
-**Novelty Classification:** **`N1`** (exact pure-$\mathbb{Z}/\mathbb{Q}$ operator analysis, live forensic R10 trust & statement-fidelity audit, Law-5 `CAT(0)` reconciliation, and `18/18` universally quantified `∀` pure-`Init` `Lean 4.36.0` theorems)  
+**Novelty Classification:** **`N1`** (exact pure-$\mathbb{Z}/\mathbb{Q}$ operator analysis, live forensic R12 trust & statement-fidelity audit, Law-5 `CAT(0)` reconciliation, and `18/18` universally quantified `∀` pure-`Init` `Lean 4.36.0` theorems)  
 **Pinned External Commits:** `openai/math @ 3344da59991ed94f9ba711217b29c1d760badfa6` (`v4.34.1`) & `open-goat/pequalnp-proofs @ 1fa81fa383a2c3dd82666ddbc771e25731a37e8f` (`v4.36.0`) — read strictly read-only (`0` repo clones or snapshot files copied into `expedition/`)  
-**Certificate File SHA-256:** `246921096cf5319407b12880745825d84098791beb3ffdf682f84e0b494ca70e` (`21,775` B, `0o600`)  
-**Certificate Envelope SHA-256:** `690c8cfa58390f396dbd8873bb44cf05f004de33119115340a2c06f7f062059d`  
-**Payload SHA-256:** `f0b65335cb31e0d24f7aaf69b9768118cb56964a51d6a8a85c2323f61ea5043c`
+**Certificate File SHA-256:** `d4627fc4ed7a8af368bb33dad470cbea0677161afc4ffc6736a41171f51eeaa9` (`21,800` B, `0o600`)  
+**Certificate Envelope SHA-256:** `0aefcf8f3e02bd61d2eed464835eaa14aba1c3d5cef0039d2a9c0cfaac35f116`  
+**Payload SHA-256:** `668b0911f1bd1612596003f80af576b95956e615f1fb89cd1fcc77905ee37775`
 
 ---
 
@@ -61,7 +61,7 @@ $$\omega_F(a,b,c) = x + y + \frac{\max((x+y)z - xy, 0)^2}{4xyz}$$
 - **Square Exponent:** $\omega_F(1,1,1) =$ **`9/4`** (`2.250000`, irreducible excess `1/4` above output size `2`).
 - **Dual Exponent:** $\alpha_F =$ **`1/2`** — for all $t \in [0, 1/2]$ (e.g., LoRA/rectangular rank $r \le \sqrt{d}$), $\omega_F(1,1,t) = 2$ (exact $O(n^2)$ linear-time regime); for $t \in (1/2, 1]$, exact super-quadratic penalty $\frac{(2t-1)^2}{4t} > 0$.
 - **Exact $S_3$ Permutation Symmetry & General Harmonic Threshold:** All `6/6` permutations of `(1, 3/4, 1/2)` evaluate identically to **`169/96`** (`1.760417`), while `(1, 3/4, 3/7)` hits the exact harmonic threshold $xy/(x+y) = 3/7$ with $\omega_F =$ **`7/4`** (`1.750000`).
-- **Strict Midpoint Convexity:** Verified exact Jensen gap $\frac{(t_2 - t_1)^2}{8 t_1 t_2 (t_1 + t_2)} > 0$ on `(1/2, 1) -> 1/24` (`0.041667`), `(2/3, 1) -> 1/80` (`0.012500`), and `(3/5, 4/5) -> 5/1344` (`0.003720`).
+- **Strict Midpoint Convexity:** Verified exact Jensen gap $\frac{(t_2 - t_1)^2}{8 t_1 t_2 (t_1 + t_2)} > 0$ on `(1/2, 1) -> 1/24` (`0.041667`), `(2/3, 1) -> 1/80` (`0.012500`), and `(3/5, 4/5) -> 5/672` (`0.007440`).
 
 | $t$ | $\omega_F(1,1,t)$ (Exact / 6-dp) | Penalty Above `2` | Linear $O(n^2)$ | Cor. 1.3 Floor | Exceeds Cor. 1.3 |
 |---|---|---|---|---|---|
@@ -111,7 +111,9 @@ $$\omega_F(a,b,c) = x + y + \frac{\max((x+y)z - xy, 0)^2}{4xyz}$$
 | `anthropics/formal-math/vp-vnp` | `leanprover/lean4:v4.33.1` | `323` (`0` esc) | `5` | `True` | `True` | `True` | **`True`** |
 | `openai/math (omega_F = 9/4 & SpectralFlatLaw)` | `leanprover/lean4:v4.34.1` | `13` (`0` esc) | `3` | `True` | `False` | `True` | **`False`** |
 | `open-goat/pequalnp-proofs (note-1 & CircuitHelpers)` | `leanprover/lean4:v4.36.0` | `15` (`0` esc) | `0` | `True` | `False` | `True` | **`False`** |
-| `Track S93 Pure-Init Companion (OmegaNineFourthsAndSpectrum.lean)` | `leanprover/lean4:v4.36.0` | `1` (`0` esc) | `0` | `True` | `True` | `True` | **`True`** |
+| `Track S93 Pure-Init Companion (OmegaNineFourthsAndSpectrum.lean)` | `leanprover/lean4:v4.36.0` | `1` (`0` esc) | `0` | `True` | `False` | `True` | **`False`** |
+
+*(Single-kernel honesty: Track S93 verifies `OmegaNineFourthsAndSpectrum.lean` via a single live `Lean 4.36.0` kernel + R12 static gate with zero independent `nanoda` kernel, so `T-14` and `All 3 Pass` are graded `False` identically to `openai/math` and `open-goat/pequalnp-proofs`.)*
 
 ---
 
@@ -164,7 +166,7 @@ $$\omega_F(a,b,c) = x + y + \frac{\max((x+y)z - xy, 0)^2}{4xyz}$$
 | `ParitySmol.lean` | `bbc98e27076684dd...` | Razborov-Smolensky F_3 polynomial approx (natural-proofs barrier) |
 | `SatFive.lean` | `d1aeffbd3cc6138a...` | 4-bit clause-gadget encoding for fine-grained k-SAT reductions |
 
-- **Verified Finite Witnesses:** `Lindsey` ($n=3$ Hadamard matrix: `64/64` orthogonality checks, `4x4` rectangle `64 <= 128`); `ParitySmol` (`central_sq`: $\binom{2k}{k}^2(2k+1) \le 16^k$ verified exact for `k = 0..8`, `k=8: 2,815,828,300 <= 4,294,967,296`); `SatFive` (`4`-bit clause block `len = 4n` for `n in {0,1,3,5}`).
+- **Verified Finite Witnesses:** `Lindsey` ($n=3$ Hadamard matrix: `64/64` orthogonality checks, `4x4` rectangle `64 <= 128`); `ParitySmol` (`central_sq`: $\binom{2k}{k}^2(2k+1) \le 16^k$ verified exact for `k = 0..8`, `k=8: 2,815,827,300 <= 4,294,967,296`); `SatFive` (`4`-bit clause block `len = 4n` for `n in {0,1,3,5}`).
 
 | Track | Circuit / Proof Model | Evades Natural Proofs | Barrier Verdict |
 |---|---|---|---|
@@ -191,7 +193,7 @@ Compiled live with `leanprover/lean4:v4.36.0` (`OmegaNineFourthsAndSpectrum.lean
 | 7 | `cw_barrier_strictly_above_nine_fourths` | Pillar 2 | `∀ s : Int (0 < s)` | `[propext, Quot.sound]` | Strict chain 2 < 9/4 < 2.3078 (CW) < 2.371055 < 2.371339 < 2.8 < 3 |
 | 8 | `division_free_vs_rational_cost_monotone` | Pillar 2 | `∀ lb c_rat c_df c_lin : Int` | `[propext, Quot.sound]` | Rational circuit lower bounds lift to division-free + linear costs |
 | 9 | `trust_gate_t13_t14_t15_fail_closed` | Pillar 2 | `∀ t13 t14 t15 : Bool` | `[]` | Fail-closed conjunction soundness of T-13, T-14, T-15 trust scorecard |
-| 10 | `euclidean_flat_triangle_ratio_two` | Pillar 3 | `∀ a b c : Int` | `[propext, Quot.sound]` | Euclidean flat half-perimeter ratio P/W = 2 strictly below 9/4 |
+| 10 | `euclidean_flat_triangle_ratio_two` | Pillar 3 | `∀ a b c : Int` | `[propext, Quot.sound]` | Cleared-denominator ceiling `(2*P = 2*P) ∧ (8*P < 9*P)` for `P = a + b + c > 0` (`rfl` first conjunct; second proves `2 < 9/4` without integer-division truncation; Lean docstring prose mentions `P/2`) |
 | 11 | `cat0_tripod_ratio_nine_fourths` | Pillar 3 | `∀ r : Int (0 < r)` | `[propext, Quot.sound]` | CAT(0) arm-r tripod shared rate (8/3)r < 3r achieves exact ratio 9/4 |
 | 12 | `cat0_tripod_non_euclidean_gram_negative` | Pillar 3 | `∀ r : Int (0 < r)` | `[propext, Quot.sound]` | Tripod Gram matrix has v^T G v = -3r^2 < 0 and det(G) = -4r^6 < 0 |
 | 13 | `cat0_tripod_cn_inequality_strict_slack` | Pillar 3 | `∀ r : Int (0 < r)` | `[propext, Quot.sound]` | Bruhat-Tits CAT(0) CN inequality holds on tripod with strict slack 8r^2 |
@@ -203,14 +205,14 @@ Compiled live with `leanprover/lean4:v4.36.0` (`OmegaNineFourthsAndSpectrum.lean
 
 ---
 
-## 8. Aletheia R1–R5 Verification Gates & Hardening Receipts
+## 8. Aletheia R1–R5 & R12 Verification Gates & Hardening Receipts
 
-- **R1–R2 Exactness & Zero-Float Enforcement:** `s93_omega94_vpvnp_oracle.py` and `verify_s93_omega94_vpvnp.py` contain `0` floating-point literals, `0` `float()` calls, `0` `.isdigit()` calls, `0` `random` imports, and `0` bare `assert`s.
-- **R3 Zone-B Filesystem & R10+ Static Lean Hardening:** Symlink/hardlink/FIFO/oversize/NUL/surrogate/cwd-symlink checks verified live, zero-TOCTOU `lean --stdin` elaboration, and R10+ 15-class static Lean gate blocking all trust-escape vectors (including `debug.terminalTacticsAsSorry`, `bv_decide`, `#guard_msgs`, end-anchored `decide (native := false || true / == / != / .not / Bool.false || true / multiline)`, and struct-punning `decide +revert (config := { native })`) with `0` bypasses and `0` FP on `decide (native := false)`, `decide (native := Bool.false)`, and `decide (config := { native := false })`.
-- **3-Mode R4 Parity (`-I -B`, `-I -O -B`, `-I -B -W error`) plus `PYTHONHASHSEED=42`, `umask 077`, CI `chmod 644`, and Bare & `HOME=/nonexistent` No-Lean CI Parity:** `test_s93_omega94_vpvnp_r5.py` passes `15/15 OK` across all live-Lean modes AND both `env -i PATH=/usr/bin:/bin` and `env -i PATH=/usr/bin:/bin HOME=/nonexistent` (`0` skipped tests!). `--standalone` and `--check --json` are byte-identical (`cmp -s`) across all three R4 modes plus `PYTHONHASHSEED=42`.
-- **Genuine `82/82` 4-Surface v2.1 Zero-Bypass Fuzzing (ZBF):** `CLI 25 + FR1 19 + FR0 19 + SEC 19 = 82/82` rejected cleanly (`0` bypasses, `0` crashes).
-- **Live Mutation Testing (`aletheia-fast-mutate --guards require_ok --workers 2 --timeout 180 --max-mutants 0`):** **`231/231` (`100.0%`)** killed (`17/17` oracle + `214/214` verifier; `0` survivors, `0` timeouts, `truncated=False`, null-test passed on both).
-- **Null-Checked Whole-File DFS AST Boolean-Operator Mutation (boolean operator flip + sub-condition deletion):** **`281/281` (`100.0%`)** killed (`54/54` oracle + `227/227` verifier; `0` survivors, `0` timeouts, `null_ok=True` on both).
+- **R1–R2 Exactness, Immutability & Zero-Float Enforcement:** `s93_omega94_vpvnp_oracle.py` and `verify_s93_omega94_vpvnp.py` contain `0` floating-point literals, `0` `float()` calls, `0` `.isdigit()` calls, `0` `random` imports, `0` bare `assert`s, immutable `MappingProxyType` global provenance/statement tables (zero cross-call aliasing), and `MAX_RATIONAL_STR_LEN = 256` blocking `>4300`-digit rational DoS strings before `int()`.
+- **R3 Zone-B Filesystem, Field-Complete `SEC`/`FR0`/`FR1` Pinning, R12 Static Lean Hardening & Strict 5-Key Lean Env Allowlist:** Symlink/hardlink/FIFO/oversize/NUL/surrogate/cwd-symlink checks verified live; field-complete canonical payload pinning (`PAYLOAD_CANONICAL_PIN_MISMATCH`) closes all `11/11` `AUDIT-193` `F01, F04–F13` re-signed semantic/narrative forgeries plus `S93-FACT-01` across `SEC`, `FR0`, and `FR1`; zero-TOCTOU `lean --stdin` elaboration uses a strict `5`-key subprocess env allowlist (`SAFE_LEAN_ENV_KEYS = {"PATH", "HOME", "LANG", "LC_ALL", "TMPDIR"}`) on both `--version` and `--stdin` — blocking `LD_PRELOAD`, `LD_LIBRARY_PATH`, `DYLD_INSERT_LIBRARIES`, `LEAN_SRC_PATH`, `LEAN_PATH`, `LEAN_OPTS`, `LEAN_SYSROOT`, `ELAN_TOOLCHAIN`, `ELAN_HOME`, `LEAN_CC`, `LAKE_HOME`, and any unlisted ambient variable (verified live & mocked across `12` poisoned vars); R12 static Lean gate blocks `dbg_trace`/`dbgTrace*`/`dbgSleep`/`dbgStackTrace`/`dbg_sleep`/`dbg_stack_trace`/`panic!`/`unreachable!`/`panicWithPosWithDecl`/`set_option`/`warn.sorry`, `\bLean\s*\.` direct meta/kernel escapes, `@[...]` / `attribute [...]` escapes (`extern|implemented_by|export|init|builtin_init|term_elab|command_elab|tactic|macro|macro_rules|csimp`), `debug.terminalTacticsAsSorry`, `bv_decide`, `#guard`/`#guard_msgs`, end-anchored `decide (native := ...)`, struct-punning `config := { native }`, and `Char := '"'` quote-desync bypasses (verified via comment-only stripping + direct `"` ban), with `0` FP on clean controls (`decide (native := false)`, `decide (native := Bool.false)`, `decide (config := { native := false })`, `export Nat (succ)`, `attribute [simp] init`, `SmoothShell.partial`, and `private`/`protected theorem` discovery).
+- **9-Env Isolated R4 + RO-Dir + Dual Lean-Less CI Parity:** `test_s93_omega94_vpvnp_r5.py` passes **`15/15 OK ×9`** (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42`, `umask 077`, `chmod 644`, RO-dir `0o500`, bare `env -i PATH=/usr/bin:/bin`, and `env -i PATH=/usr/bin:/bin HOME=/nonexistent`; `0` skipped tests!). `--standalone` and `--check --json` are byte-identical (`cmp -s ×4`) across all three R4 modes plus `PYTHONHASHSEED=42`.
+- **Genuine `82/82` 4-Surface v2.1 Zero-Bypass Fuzzing (ZBF):** `CLI 25 + FR1 19 + FR0 19 + SEC 19 = 82/82` rejected cleanly (`0` bypasses, `0` crashes, `baseline_ok=True ×4`).
+- **Live Mutation Testing (`aletheia-fast-mutate --guards require_ok --workers 1 --timeout 180 --max-mutants 0`):** **`237/237` (`100.0%`)** killed (`17/17` oracle + `220/220` verifier; `0` survivors, `0` timeouts, `truncated=False ×2`, `null_mutant=passed ×2`).
+- **Null-Checked Whole-File DFS AST Boolean-Operator Mutation (boolean operator flip + sub-condition deletion):** **`284/284` (`100.0%`)** killed (`54/54` oracle + `230/230` verifier; `0` survivors, `0` timeouts, `null_ok=True ×2`).
 - **Dual Static Audit Gate:** `aletheia audit-check --lean-audit --strict-ancestors --safety-scan --scripts verify_s93_omega94_vpvnp.py test_s93_omega94_vpvnp_r5.py` passes cleanly (`PASS ×2`, `0` Lean findings/notices, `0` safety findings, `0` leaks, `0` bare `assert`s, `0` CRLF).
 
 ---
@@ -222,9 +224,9 @@ Compiled live with `leanprover/lean4:v4.36.0` (`OmegaNineFourthsAndSpectrum.lean
 | `OmegaNineFourthsAndSpectrum.lean` | `377` | `20,536` | `0o644` | `59bb6bc1c798403db69092109575f7772fd8bdfdd0d8026f5d5910947c69a6ab` |
 | `lakefile.toml` | `5` | `137` | `0o644` | `7d9e9aec20e4acd0d05e13716dcd001d5d4db1e12a792a44355ce6b2301e0511` |
 | `lean-toolchain` | `1` | `25` | `0o644` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
-| `s93_omega94_vpvnp_certificate.json` | `1` | `21,775` | `0o600` | `246921096cf5319407b12880745825d84098791beb3ffdf682f84e0b494ca70e` |
-| `s93_omega94_vpvnp_oracle.py` | `851` | `39,643` | `0o644` | `9c3810114d6efbb7ff9dba98df4d66155f5481b663e26d4efc64344a7d08e71b` |
-| `test_s93_omega94_vpvnp_r5.py` | `1027` | `73,132` | `0o644` | `30b44110aae3f9c135f0f0531fcb96051a9723352da4c6325c9bf5bb97237dc5` |
-| `verify_s93_omega94_vpvnp.py` | `1043` | `54,667` | `0o644` | `a1aae3beeba5bba52b03e5aa33ae623bdbd8129c4412d86020e2d1a8142b3639` |
+| `s93_omega94_vpvnp_certificate.json` | `1` | `21,800` | `0o600` | `d4627fc4ed7a8af368bb33dad470cbea0677161afc4ffc6736a41171f51eeaa9` |
+| `s93_omega94_vpvnp_oracle.py` | `864` | `40,507` | `0o644` | `6a05b1148c9392fd8e7674940e82610705b6b9feb7458862391865174c000e05` |
+| `test_s93_omega94_vpvnp_r5.py` | `1189` | `83,422` | `0o644` | `3ddf0768ae0c0d611770002c64eebe6218cd1bdd54ad5589f46d023408910089` |
+| `verify_s93_omega94_vpvnp.py` | `1090` | `56,831` | `0o644` | `fce2e9a43ce4319cb57ad91e1f7c1ca4f2e5ff33c1a34d7ead79964b417e80a3` |
 
 *(Note: `REPORT.md` is the 8th file in the track directory; its own SHA-256 is recorded externally in the completion receipt.)*

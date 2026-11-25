@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Track S90: Assertion-Free R5 Verification, Adversarial Tamper, Zone-B I/O,
-R10+ Lean Escape, and Zero-Skip Dual-Environment Test Suite.
+R12 Lean Escape, Env-Scrubbed Subprocess, and Zero-Skip Dual-Environment Test Suite.
 """
 from __future__ import annotations
 
@@ -200,8 +200,13 @@ class Test03ZoneBIOAndParsers(unittest.TestCase):
             # Exercise same st_dev different st_ino AND different st_dev same st_ino for BoolOp kill
             cwd_st = os.stat(os.getcwd())
             fake_dev = os.stat_result((cwd_st.st_mode, cwd_st.st_ino, cwd_st.st_dev + 999, 1, 0, 0, 0, 0, 0, 0))
+            fake_ino = os.stat_result((cwd_st.st_mode, cwd_st.st_ino + 999, cwd_st.st_dev, 1, 0, 0, 0, 0, 0, 0))
             with mock.patch.dict(os.environ, {"PWD": str(sym_cwd)}), mock.patch.object(
                 verifier.os, "stat", side_effect=[fake_dev, cwd_st]
+            ):
+                verifier._check_safe_cwd()
+            with mock.patch.dict(os.environ, {"PWD": str(sym_cwd)}), mock.patch.object(
+                verifier.os, "stat", side_effect=[fake_ino, cwd_st]
             ):
                 verifier._check_safe_cwd()
             sym_other = Path(td) / "sym_other"
@@ -318,15 +323,19 @@ class Test03ZoneBIOAndParsers(unittest.TestCase):
         self.assertEqual(verifier.parse_canonical_rational_str("9" * 80, "q80"), Fraction(int("9" * 80), 1))
         self.assertEqual(verifier.parse_canonical_rational_str("9" * 80 + "/2", "q80n"), Fraction(int("9" * 80), 2))
         self.assertEqual(verifier.parse_canonical_rational_str("1/" + "9" * 80, "q80d"), Fraction(1, int("9" * 80)))
+        max_q = "-" + "9" * 80 + "/" + "1" + "0" * 79
+        self.assertEqual(len(max_q), verifier.MAX_RATIONAL_STR_LEN)
+        self.assertEqual(verifier.parse_canonical_rational_str(max_q, "q162"), Fraction(-int("9" * 80), 10**79))
         for bad in (1, "", "01", "+1", "1/0", "3/1", "2/4", " 1/2", "1/2 ", "1/-2"):
             with self.assertRaises(oracle.S90Error):
                 verifier.parse_canonical_rational_str(bad, "q")
         self._assert_s90("INT_TOO_LARGE", verifier.parse_canonical_rational_str, "9" * 81, "q")
         self._assert_s90("INT_TOO_LARGE", verifier.parse_canonical_rational_str, "9" * 81 + "/2", "q")
         self._assert_s90("INT_TOO_LARGE", verifier.parse_canonical_rational_str, "1/" + "9" * 81, "q")
-        self.assertEqual(verifier._require_nonempty_str("x", "s"), "x")
-        self._assert_s90("EMPTY_STR", verifier._require_nonempty_str, "", "s")
-        self._assert_s90("INVALID_STR", verifier._require_nonempty_str, 7, "s")
+        self._assert_s90("RATIONAL_TOO_LARGE", verifier.parse_canonical_rational_str, "9" * 163, "q")
+        self._assert_s90("RATIONAL_TOO_LARGE", verifier.parse_canonical_rational_str, "-" + "9" * 80 + "/" + "1" + "0" * 80, "q")
+        self._assert_s90("RATIONAL_TOO_LARGE", verifier.parse_canonical_rational_str, "9" * 5000, "q")
+        self._assert_s90("RATIONAL_TOO_LARGE", verifier.parse_canonical_rational_str, "1/" + "9" * 5000, "q")
         self.assertFalse(verifier._is_prime_ind(1))
         self.assertTrue(verifier._is_prime_ind(2))
         self.assertFalse(verifier._is_prime_ind(287))
@@ -360,19 +369,16 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
         self._assert_s90("CERT_SHA_MISMATCH", verifier.verify_certificate_dict, c4, full_replay=False)
 
         c5 = copy.deepcopy(self.cert)
-        c5["payload"]["heritage_dataset"]["pinned_sources"][0]["work"] = "altered-nonempty-work"
-        p_sha = oracle.sha256_hex(oracle.canonical_json_bytes(c5["payload"]))
-        c5["payload_sha256"] = p_sha
-        c5["certificate_sha256"] = oracle.sha256_hex(oracle.canonical_json_bytes({
-            "schema_version": c5["schema_version"], "track_id": c5["track_id"],
-            "payload_sha256": p_sha, "payload": c5["payload"],
-        }))
+        drifted = copy.deepcopy(self.cert)
+        drifted["certificate_sha256"] = "0" * 64
         stub = {
             "lean_source_sha256": verifier.PINNED_LEAN_SOURCE_SHA256,
             "theorems_verified": 20,
             "lean_version": "4.36.0",
         }
-        with mock.patch.object(verifier, "verify_lean4_file_live", return_value=stub):
+        with mock.patch.object(verifier, "verify_lean4_file_live", return_value=stub), mock.patch.object(
+            verifier.oracle, "build_certificate", return_value=drifted
+        ):
             self._assert_s90("FULL_REPLAY_MISMATCH", verifier.verify_certificate_dict, c5, full_replay=True)
 
         with tempfile.TemporaryDirectory() as td:
@@ -413,18 +419,26 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
         tamper("DS_SRCS_LEN", lambda p: p["heritage_dataset"].__setitem__("pinned_sources", "x" * 11))
         tamper("DS_SRCS_LEN", lambda p: p["heritage_dataset"].__setitem__("pinned_sources", []))
         tamper("DS_SRCS_PIN", lambda p: p["heritage_dataset"]["pinned_sources"][0].__setitem__("sha256", "0" * 64))
-        tamper("EMPTY_STR", lambda p: p["heritage_dataset"]["pinned_sources"][0].__setitem__("work", ""))
+        tamper("DS_SRCS_PIN", lambda p: p["heritage_dataset"]["pinned_sources"][0].__setitem__("work", ""))
+        tamper("DS_SRCS_PIN", lambda p: p["heritage_dataset"]["pinned_sources"][0].__setitem__("work", "altered-work"))
+        tamper("DS_SRCS_PIN", lambda p: p["heritage_dataset"]["pinned_sources"][0].__setitem__("engine", "altered-engine"))
+        tamper("DS_SRCS_PIN", lambda p: p["heritage_dataset"]["pinned_sources"][0].__setitem__("scholar", "altered-scholar"))
+        tamper("DS_SRCS_PIN", lambda p: p["heritage_dataset"]["pinned_sources"][0].__setitem__("relpath", "altered/path.json"))
         tamper("MOD_LEN", lambda p: p.__setitem__("modern_anchor_bridges", "x" * 10))
         tamper("MOD_LEN", lambda p: p.__setitem__("modern_anchor_bridges", []))
         tamper("MOD_PIN", lambda p: p["modern_anchor_bridges"][0].__setitem__("cert_sha256", "0" * 64))
-        tamper("EMPTY_STR", lambda p: p["modern_anchor_bridges"][0].__setitem__("bridge", ""))
+        tamper("MOD_PIN", lambda p: p["modern_anchor_bridges"][0].__setitem__("bridge", ""))
+        tamper("MOD_PIN", lambda p: p["modern_anchor_bridges"][0].__setitem__("bridge", "altered-bridge"))
         tamper("SCHEMA_MISMATCH", lambda p: p["pinned_artifacts"].__setitem__("lean_source", "x"))
         tamper("SCHEMA_MISMATCH", lambda p: p["pinned_artifacts"].__setitem__("lean_toolchain", "x"))
         tamper("PINNED_SHA_MISMATCH", lambda p: p["pinned_artifacts"].__setitem__("lean_source_sha256", "0" * 64))
         tamper("THEOREM_LIST_MISMATCH", lambda p: p["pinned_artifacts"].__setitem__("lean_theorem_names", {k: 1 for k in oracle.LEAN_THEOREM_NAMES}))
         tamper("THEOREM_LIST_MISMATCH", lambda p: p["pinned_artifacts"].__setitem__("lean_theorem_names", []))
 
-        # Engine 1 (incl. AUDIT-190 D6 regression)
+        # Huge >4300-digit rational string rejected cleanly without ValueError traceback
+        tamper("RATIONAL_TOO_LARGE", lambda p: p["engine1_tusi_couple"]["planar_samples"][0].__setitem__("t_q", "9" * 5000))
+
+        # Engine 1 (incl. AUDIT-190 D6 & AUDIT-190R2 S1/S1b regressions)
         tamper("E1_PLANAR", lambda p: p["engine1_tusi_couple"].__setitem__("planar_all_y_zero", False))
         tamper("E1_SPHERE", lambda p: p["engine1_tusi_couple"].__setitem__("all_spherical_norms_exact_one", False))
         tamper("E1_SPHERE", lambda p: p["engine1_tusi_couple"].__setitem__("all_spherical_deviations_nonzero", False))
@@ -438,18 +452,32 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
         tamper("E1_PLANAR_MATH", lambda p: p["engine1_tusi_couple"]["planar_samples"][0].__setitem__("sin_q", "1"))
         tamper("E1_PLANAR_MATH", lambda p: p["engine1_tusi_couple"]["planar_samples"][0].__setitem__("x_q", "3"))
         tamper("E1_PLANAR_MATH", lambda p: p["engine1_tusi_couple"]["planar_samples"][0].__setitem__("y_q", "1"))
+        tamper("E1_PLANAR_DOM", lambda p: p["engine1_tusi_couple"]["planar_samples"].__setitem__(0, {
+            "t_q": "4", "cos_q": "-15/17", "sin_q": "8/17", "x_q": "-30/17", "y_q": "0",
+        }))
+        tamper("E1_MAT_MATH", lambda p: (
+            p["engine1_tusi_couple"]["matrix_curl_annihilation"].__setitem__("a_q", "4/5"),
+            p["engine1_tusi_couple"]["matrix_curl_annihilation"].__setitem__("tusi_avg_diag_q", "4/5"),
+            p["engine1_tusi_couple"]["matrix_curl_annihilation"].__setitem__("trace_preserved_q", "8/5"),
+        ))
+        tamper("E1_MAT_MATH", lambda p: p["engine1_tusi_couple"]["matrix_curl_annihilation"].__setitem__("b_q", "3/5"))
         tamper("E1_MAT_MATH", lambda p: p["engine1_tusi_couple"]["matrix_curl_annihilation"].__setitem__("tusi_avg_diag_q", "0"))
         tamper("E1_MAT_MATH", lambda p: p["engine1_tusi_couple"]["matrix_curl_annihilation"].__setitem__("tusi_avg_offdiag_q", "1"))
         tamper("E1_MAT_MATH", lambda p: p["engine1_tusi_couple"]["matrix_curl_annihilation"].__setitem__("trace_preserved_q", "0"))
-        tamper("E1_PHASE", lambda p: p["engine1_tusi_couple"].__setitem__("spherical_phase_cos_q", "0"))
+        tamper("E1_PHASE", lambda p: p["engine1_tusi_couple"].__setitem__("spherical_phase_cos_q", "4/5"))
+        tamper("E1_PHASE", lambda p: p["engine1_tusi_couple"].__setitem__("spherical_phase_sin_q", "3/5"))
         tamper("E1_SPHERE_LEN", lambda p: p["engine1_tusi_couple"].__setitem__("spherical_hippopede_samples", "123"))
         tamper("E1_SPHERE_LEN", lambda p: p["engine1_tusi_couple"].__setitem__("spherical_hippopede_samples", []))
         tamper("E1_SPHERE_MATH", lambda p: (
             p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("cos_alpha_q", "0"),
             p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("sin_alpha_q", "2"),
             p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("px_transverse_q", "192/125"),
+            p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("py_longitudinal_q", "-144/125"),
+            p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("pz_vertical_q", "-103/25"),
         ))
         tamper("E1_SPHERE_MATH", lambda p: p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("px_transverse_q", "1"))
+        tamper("E1_SPHERE_MATH", lambda p: p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("py_longitudinal_q", "0"))
+        tamper("E1_SPHERE_MATH", lambda p: p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("pz_vertical_q", "0"))
         tamper("E1_SPHERE_NORM", lambda p: (
             p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("cos_alpha_q", "1"),
             p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("sin_alpha_q", "0"),
@@ -457,21 +485,27 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
             p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("py_longitudinal_q", "0"),
             p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("pz_vertical_q", "1"),
         ))
-        tamper("E1_SPHERE_NORM", lambda p: p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("py_longitudinal_q", "0"))
         tamper("E1_SPHERE_NORM", lambda p: p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("unit_norm_q", "2"))
         tamper("E1_SPHERE_DEC", lambda p: p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("px_transverse_dec6", "0.000000"))
         tamper("E1_SPHERE_DEC", lambda p: p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("py_longitudinal_dec6", "0.000000"))
         tamper("E1_SPHERE_DEC", lambda p: p["engine1_tusi_couple"]["spherical_hippopede_samples"][0].__setitem__("pz_vertical_dec6", "0.000000"))
+        tamper("E1_SPHERE_DOM", lambda p: p["engine1_tusi_couple"]["spherical_hippopede_samples"].__setitem__(0, {
+            "cos_alpha_q": "3/5", "sin_alpha_q": "4/5",
+            "px_transverse_q": "768/3125", "px_transverse_dec6": "0.245760",
+            "py_longitudinal_q": "-2976/3125", "py_longitudinal_dec6": "-0.952320",
+            "pz_vertical_q": "113/625", "pz_vertical_dec6": "0.180800",
+            "unit_norm_q": "1",
+        }))
 
-        # Engine 2 (incl. AUDIT-190 D5 regression)
+        # Engine 2 (incl. AUDIT-190 D5 & AUDIT-190R2 S2 regressions)
         tamper("E2_LIP", lambda p: (
             p["engine2_kashi_cubic_chords"].__setitem__("sexagesimal_p_unit_q", "1"),
             p["engine2_kashi_cubic_chords"].__setitem__("lipschitz_bound_q", "3/2500"),
         ))
         tamper("E2_LIP", lambda p: p["engine2_kashi_cubic_chords"].__setitem__("lipschitz_bound_q", "1/2"))
         tamper("E2_LIP", lambda p: (
-            p["engine2_kashi_cubic_chords"].__setitem__("domain_bound_q", "1"),
-            p["engine2_kashi_cubic_chords"].__setitem__("lipschitz_bound_q", "4"),
+            p["engine2_kashi_cubic_chords"].__setitem__("domain_bound_q", "2/5"),
+            p["engine2_kashi_cubic_chords"].__setitem__("lipschitz_bound_q", "16/25"),
         ))
         tamper("E2_SIN3", lambda p: p["engine2_kashi_cubic_chords"].__setitem__("sin3_lo_dec12", "0.000000000000"))
         tamper("E2_SIN3", lambda p: p["engine2_kashi_cubic_chords"].__setitem__("sin3_hi_dec12", "0.999999999999"))
@@ -488,20 +522,32 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
         tamper("E2_WALL_MATH", lambda p: p["engine2_kashi_cubic_chords"]["cancellation_wall_schedule"][0].__setitem__("bits_lost_naive", 5))
         tamper("E2_WALL_MATH", lambda p: p["engine2_kashi_cubic_chords"]["cancellation_wall_schedule"][0].__setitem__("exceeds_ieee754_53", True))
         tamper("E2_WALL_MATH", lambda p: p["engine2_kashi_cubic_chords"]["cancellation_wall_schedule"][0].__setitem__("reaches_s47_wmax_64", True))
+        tamper("E2_WALL_DOM", lambda p: p["engine2_kashi_cubic_chords"]["cancellation_wall_schedule"].__setitem__(0, {
+            "halving_step_k": 2, "bits_lost_naive": 6, "exceeds_ieee754_53": False, "reaches_s47_wmax_64": False,
+        }))
         tamper("E2_CHORD_LEN", lambda p: p["engine2_kashi_cubic_chords"].__setitem__("rationalized_chord_witnesses", "123"))
         tamper("E2_CHORD_LEN", lambda p: p["engine2_kashi_cubic_chords"].__setitem__("rationalized_chord_witnesses", []))
+        tamper("E2_CHORD_MATH", lambda p: (
+            p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("c_q", "0"),
+            p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("s_q", "-2"),
+            p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("c_next_sq_q", "0"),
+        ))
+        tamper("E2_CHORD_MATH", lambda p: (
+            p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("c_q", "6/5"),
+            p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("s_q", "-8/5"),
+            p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("c_next_sq_q", "18/5"),
+            p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("c_next_sq_dec6", "3.600000"),
+        ))
         tamper("E2_CHORD_MATH", lambda p: (
             p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("c_q", "1"),
             p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("s_q", "1"),
             p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("c_next_sq_q", "1/3"),
         ))
-        tamper("E2_CHORD_MATH", lambda p: (
-            p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("c_q", "2"),
-            p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("s_q", "0"),
-            p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("c_next_sq_q", "1"),
-        ))
         tamper("E2_CHORD_MATH", lambda p: p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("c_next_sq_q", "1"))
         tamper("E2_CHORD_DEC", lambda p: p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"][0].__setitem__("c_next_sq_dec6", "0.000000"))
+        tamper("E2_CHORD_DOM", lambda p: p["engine2_kashi_cubic_chords"]["rationalized_chord_witnesses"].__setitem__(0, {
+            "c_q": "8/5", "s_q": "6/5", "c_next_sq_q": "4/5", "c_next_sq_dec6": "0.800000",
+        }))
 
         # Engine 3
         tamper("E3_TRICHOTOMY", lambda p: p["engine3_khayyam_curvature_cubics"].__setitem__("flagship_exact_cos_summit_q", "1/2"))
@@ -523,6 +569,9 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
             p["engine3_khayyam_curvature_cubics"]["klein_hyperbolic_samples"][0].__setitem__("cos2_summit_q", "0"),
         ))
         tamper("E3_DEC", lambda p: p["engine3_khayyam_curvature_cubics"]["klein_hyperbolic_samples"][0].__setitem__("cos2_summit_dec6", "0.000000"))
+        tamper("E3_KLEIN_DOM", lambda p: p["engine3_khayyam_curvature_cubics"]["klein_hyperbolic_samples"].__setitem__(0, {
+            "a_q": "1/2", "h_q": "1/3", "disk_radius_sq_q": "13/36", "cos2_summit_q": "1/24", "cos2_summit_dec6": "0.041667",
+        }))
         tamper("E3_CUBIC_LEN", lambda p: p["engine3_khayyam_curvature_cubics"].__setitem__("cubic_discriminant_trichotomy", "12345"))
         tamper("E3_CUBIC_LEN", lambda p: p["engine3_khayyam_curvature_cubics"].__setitem__("cubic_discriminant_trichotomy", []))
         tamper("E3_DISC_MATH", lambda p: p["engine3_khayyam_curvature_cubics"]["cubic_discriminant_trichotomy"][0].__setitem__("discriminant", 0))
@@ -530,12 +579,20 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
         tamper("E3_REGIME", lambda p: p["engine3_khayyam_curvature_cubics"]["cubic_discriminant_trichotomy"][0].__setitem__("regime", "FAKE_REGIME"))
         tamper("E3_REGIME", lambda p: p["engine3_khayyam_curvature_cubics"]["cubic_discriminant_trichotomy"][2].__setitem__("real_root_count", 1))
         tamper("E3_REGIME", lambda p: p["engine3_khayyam_curvature_cubics"]["cubic_discriminant_trichotomy"][3].__setitem__("regime", "ONE_REAL_ROOT"))
-        tamper("EMPTY_STR", lambda p: p["engine3_khayyam_curvature_cubics"]["cubic_discriminant_trichotomy"][0].__setitem__("label", ""))
+        tamper("INVALID_STR", lambda p: p["engine3_khayyam_curvature_cubics"]["cubic_discriminant_trichotomy"][0].__setitem__("label", 123))
+        tamper("E3_CUBIC_DOM", lambda p: p["engine3_khayyam_curvature_cubics"]["cubic_discriminant_trichotomy"][0].__setitem__("label", ""))
+        tamper("E3_CUBIC_DOM", lambda p: p["engine3_khayyam_curvature_cubics"]["cubic_discriminant_trichotomy"].__setitem__(0, {
+            "label": "x^3 + x - 1", "a": 2, "b": -1, "discriminant": -59, "real_root_count": 1, "regime": "ONE_REAL_ROOT",
+        }))
         tamper("E3_MOD2_LEN", lambda p: p["engine3_khayyam_curvature_cubics"].__setitem__("khayyam_x3_3x_1_mod2_obstruction", "123"))
         tamper("E3_MOD2_LEN", lambda p: p["engine3_khayyam_curvature_cubics"].__setitem__("khayyam_x3_3x_1_mod2_obstruction", []))
         tamper("E3_MOD2_MATH", lambda p: (
             p["engine3_khayyam_curvature_cubics"]["khayyam_x3_3x_1_mod2_obstruction"][0].__setitem__("p_mod2", 0),
             p["engine3_khayyam_curvature_cubics"]["khayyam_x3_3x_1_mod2_obstruction"][0].__setitem__("q_mod2", 0),
+        ))
+        tamper("E3_MOD2_DOM", lambda p: (
+            p["engine3_khayyam_curvature_cubics"]["khayyam_x3_3x_1_mod2_obstruction"].__setitem__(0, {"p_mod2": 1, "q_mod2": 0, "poly_mod2": 1}),
+            p["engine3_khayyam_curvature_cubics"]["khayyam_x3_3x_1_mod2_obstruction"].__setitem__(1, {"p_mod2": 0, "q_mod2": 1, "poly_mod2": 1}),
         ))
         tamper("E3_MOD8_FLAG", lambda p: p["engine3_khayyam_curvature_cubics"].__setitem__("s33_all_even_q_residues_equal_4_mod8", False))
 
@@ -562,16 +619,16 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
         tamper("E4_CAUSTIC_PT", lambda p: p["engine4_haytham_farisi_biruni"]["alhazen_witness"].__setitem__("astroid_inside_point_q", ["1/4"]))
         tamper("E4_CAUSTIC_PT", lambda p: p["engine4_haytham_farisi_biruni"]["alhazen_witness"].__setitem__("astroid_outside_point_q", "12"))
         tamper("E4_CAUSTIC_PT", lambda p: p["engine4_haytham_farisi_biruni"]["alhazen_witness"].__setitem__("astroid_outside_point_q", ["1/2"]))
-        tamper("E4_CAUSTIC", lambda p: p["engine4_haytham_farisi_biruni"]["alhazen_witness"].__setitem__("astroid_inside_val_q", "-999"))
-        tamper("E4_CAUSTIC", lambda p: (
+        tamper("E4_CAUSTIC_PT", lambda p: (
             p["engine4_haytham_farisi_biruni"]["alhazen_witness"].__setitem__("astroid_inside_point_q", ["1/2", "1/2"]),
             p["engine4_haytham_farisi_biruni"]["alhazen_witness"].__setitem__("astroid_inside_val_q", "25/16"),
         ))
-        tamper("E4_CAUSTIC", lambda p: p["engine4_haytham_farisi_biruni"]["alhazen_witness"].__setitem__("astroid_outside_val_q", "999"))
-        tamper("E4_CAUSTIC", lambda p: (
+        tamper("E4_CAUSTIC_PT", lambda p: (
             p["engine4_haytham_farisi_biruni"]["alhazen_witness"].__setitem__("astroid_outside_point_q", ["1/4", "1/4"]),
             p["engine4_haytham_farisi_biruni"]["alhazen_witness"].__setitem__("astroid_outside_val_q", "-289/512"),
         ))
+        tamper("E4_CAUSTIC", lambda p: p["engine4_haytham_farisi_biruni"]["alhazen_witness"].__setitem__("astroid_inside_val_q", "-999"))
+        tamper("E4_CAUSTIC", lambda p: p["engine4_haytham_farisi_biruni"]["alhazen_witness"].__setitem__("astroid_outside_val_q", "999"))
         tamper("E4_FARISI_N", lambda p: p["engine4_haytham_farisi_biruni"]["al_farisi_rainbow"].__setitem__("water_index_n_q", "3/2"))
         tamper("E4_FARISI_LEN", lambda p: p["engine4_haytham_farisi_biruni"]["al_farisi_rainbow"].__setitem__("orders", "123"))
         tamper("E4_FARISI_LEN", lambda p: p["engine4_haytham_farisi_biruni"]["al_farisi_rainbow"].__setitem__("orders", []))
@@ -597,6 +654,10 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
         tamper("E4_BIRUNI_MATH", lambda p: p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"]["samples"][0].__setitem__("abs_dlnR_dlnt_q", "1"))
         tamper("E4_BIRUNI_DEC", lambda p: p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"]["samples"][0].__setitem__("r_over_h_dec4", "0.0000"))
         tamper("E4_BIRUNI_DEC", lambda p: p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"]["samples"][0].__setitem__("abs_dlnR_dlnt_dec6", "0.000000"))
+        tamper("E4_BIRUNI_DOM", lambda p: p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"]["samples"].__setitem__(0, {
+            "t_half_dip_q": "1/20", "r_over_h_q": "399/2", "r_over_h_dec4": "199.5000",
+            "abs_dlnR_dlnt_q": "800/399", "abs_dlnR_dlnt_dec6": "2.005013",
+        }))
         def _bir_pole(t1_s: str, t2_s: str):
             t1v = verifier.parse_canonical_rational_str(t1_s, "t1")
             t2v = verifier.parse_canonical_rational_str(t2_s, "t2")
@@ -604,26 +665,24 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
             r2v = (1 - t2v * t2v) / (2 * t2v * t2v)
             rev = (r1v - r2v) / r2v
             amv = rev / ((t2v - t1v) / t2v)
-            return oracle.fmt_q(rev), oracle.fmt_q(amv)
+            return oracle.fmt_q(rev), oracle.fmt_q(amv), oracle.fmt_dec_q(rev * 100, 2), oracle.fmt_dec_q(amv, 4)
 
-        re_neg, am_neg = _bir_pole("-1/200", self.cert["payload"]["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"]["nandana_t2_q"])
+        tamper("E4_BIRUNI_POLE", lambda p: p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_t1_q", "0"))
+        re_neg, am_neg, rp_neg, ad_neg = _bir_pole("-1/200", self.cert["payload"]["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"]["nandana_t2_q"])
         tamper("E4_BIRUNI_POLE", lambda p: (
             p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_t1_q", "-1/200"),
             p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_rel_radius_error_q", re_neg),
             p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_amplification_ratio_q", am_neg),
+            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_rel_radius_error_pct_dec2", rp_neg),
+            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_amplification_ratio_dec4", ad_neg),
         ))
-        re_sw, am_sw = _bir_pole("1/100", "1/200")
+        re_t2, am_t2, rp_t2, ad_t2 = _bir_pole("1/200", "1/100")
         tamper("E4_BIRUNI_POLE", lambda p: (
-            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_t1_q", "1/100"),
-            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_t2_q", "1/200"),
-            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_rel_radius_error_q", re_sw),
-            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_amplification_ratio_q", am_sw),
-        ))
-        tamper("E4_BIRUNI_POLE", lambda p: (
-            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_t1_q", "1/2"),
-            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_t2_q", "2"),
-            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_rel_radius_error_q", "-5"),
-            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_amplification_ratio_q", "-20/3"),
+            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_t2_q", "1/100"),
+            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_rel_radius_error_q", re_t2),
+            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_amplification_ratio_q", am_t2),
+            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_rel_radius_error_pct_dec2", rp_t2),
+            p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_amplification_ratio_dec4", ad_t2),
         ))
         tamper("E4_BIRUNI_POLE", lambda p: (
             p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_rel_radius_error_q", "1"),
@@ -633,7 +692,7 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
         tamper("E4_BIRUNI_PDEC", lambda p: p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_rel_radius_error_pct_dec2", "0.00"))
         tamper("E4_BIRUNI_PDEC", lambda p: p["engine4_haytham_farisi_biruni"]["al_biruni_geodesy_pole"].__setitem__("nandana_amplification_ratio_dec4", "0.0000"))
 
-        # Engine 5 (incl. AUDIT-190 D1 regression + n=6 sA!=A+B, sB==A+B BoolOp kill)
+        # Engine 5 (incl. AUDIT-190 D1 & AUDIT-190R2 S3/S3b/S3c regressions)
         tamper("E5_THABIT_LEN", lambda p: p["engine5_thabit_khazini_nafis"].__setitem__("thabit_amicable_cases", "1234"))
         tamper("E5_THABIT_LEN", lambda p: p["engine5_thabit_khazini_nafis"].__setitem__("thabit_amicable_cases", []))
         tamper("E5_THABIT_PQR", lambda p: p["engine5_thabit_khazini_nafis"]["thabit_amicable_cases"][0].__setitem__("p", 99))
@@ -679,10 +738,23 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
             "amicable": False, "sigma_B_excess": 0,
         }))
         tamper("E5_THABIT_N3", lambda p: p["engine5_thabit_khazini_nafis"].__setitem__("thabit_n3_r_factorization", [1, 287]))
-        tamper("EMPTY_STR", lambda p: p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("pair", ""))
+        tamper("INVALID_STR", lambda p: p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("pair", 123))
+        tamper("E5_KHAZINI_DOM", lambda p: p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("pair", ""))
 
         tamper("E5_KHAZINI_LEN", lambda p: p["engine5_thabit_khazini_nafis"].__setitem__("khazini_alloy_inverse_cases", "123"))
         tamper("E5_KHAZINI_LEN", lambda p: p["engine5_thabit_khazini_nafis"].__setitem__("khazini_alloy_inverse_cases", []))
+        tamper("E5_KHAZINI_MATH", lambda p: (
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("s1_q", "0"),
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("s2_q", "-1"),
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("density_gap_q", "1"),
+        ))
+        tamper("E5_KHAZINI_MATH", lambda p: (
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("s1_q", "2"),
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("s2_q", "-1"),
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("density_gap_q", "3"),
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("buoyancy_u_q", "1/2"),
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("perturbation_kappa_q", "-2/3"),
+        ))
         tamper("E5_KHAZINI_MATH", lambda p: (
             p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("s1_q", "2"),
             p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("s2_q", "4"),
@@ -694,11 +766,30 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
             p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("density_gap_q", "1"),
             p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("perturbation_kappa_q", "39243/200"),
         ))
+        tamper("E5_KHAZINI_MATH", lambda p: (
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("recovered_w1_q", "4"),
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("buoyancy_u_q", oracle.fmt_q(Fraction(4, 1) / Fraction(381, 20) + Fraction(1, 1) / Fraction(103, 10))),
+        ))
+        tamper("E5_KHAZINI_MATH", lambda p: (
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("recovered_w2_q", "2"),
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("buoyancy_u_q", oracle.fmt_q(Fraction(3, 1) / Fraction(381, 20) + Fraction(2, 1) / Fraction(103, 10))),
+        ))
+        tamper("E5_KHAZINI_MATH", lambda p: (
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("recovered_w1_q", "-100"),
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("recovered_w2_q", "200"),
+            p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("buoyancy_u_q", oracle.fmt_q(Fraction(-100, 1) / Fraction(381, 20) + Fraction(200, 1) / Fraction(103, 10))),
+        ))
         tamper("E5_KHAZINI_MATH", lambda p: p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("buoyancy_u_q", "1"))
         tamper("E5_KHAZINI_MATH", lambda p: p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("perturbation_kappa_q", "1"))
         tamper("E5_KHAZINI_DEC", lambda p: p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"][0].__setitem__("perturbation_kappa_dec4", "0.0000"))
+        tamper("E5_KHAZINI_DOM", lambda p: p["engine5_thabit_khazini_nafis"]["khazini_alloy_inverse_cases"].__setitem__(0, {
+            "pair": "Gold/Silver", "s1_q": "10", "s2_q": "5", "density_gap_q": "5",
+            "buoyancy_u_q": "1/2", "recovered_w1_q": "3", "recovered_w2_q": "1",
+            "perturbation_kappa_q": "10", "perturbation_kappa_dec4": "10.0000",
+        }))
 
         tamper("E5_NAFIS_GP", lambda p: p["engine5_thabit_khazini_nafis"].__setitem__("nafis_pulmonary_conductance_q", "0"))
+        tamper("E5_NAFIS_GP", lambda p: p["engine5_thabit_khazini_nafis"].__setitem__("nafis_pulmonary_conductance_q", "2"))
         tamper("E5_NAFIS_LEN", lambda p: p["engine5_thabit_khazini_nafis"].__setitem__("nafis_septal_rerouting_cases", "1234"))
         tamper("E5_NAFIS_LEN", lambda p: p["engine5_thabit_khazini_nafis"].__setitem__("nafis_septal_rerouting_cases", []))
         tamper("E5_NAFIS_MATH", lambda p: (
@@ -713,6 +804,10 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
         tamper("E5_NAFIS_MATH", lambda p: p["engine5_thabit_khazini_nafis"]["nafis_septal_rerouting_cases"][0].__setitem__("pulmonary_fraction_q", "1/2"))
         tamper("E5_NAFIS_DEC", lambda p: p["engine5_thabit_khazini_nafis"]["nafis_septal_rerouting_cases"][0].__setitem__("pulmonary_fraction_pct_dec2", "50.00"))
         tamper("E5_NAFIS_DEC", lambda p: p["engine5_thabit_khazini_nafis"]["nafis_septal_rerouting_cases"][0].__setitem__("septal_leak_fraction_pct_dec2", "50.00"))
+        tamper("E5_NAFIS_DOM", lambda p: p["engine5_thabit_khazini_nafis"]["nafis_septal_rerouting_cases"].__setitem__(0, {
+            "septal_pore_w_q": "3", "total_conductance_q": "4", "pulmonary_fraction_q": "1/4",
+            "pulmonary_fraction_pct_dec2": "25.00", "septal_leak_fraction_pct_dec2": "75.00",
+        }))
 
     def test_y_full_replay_and_fr0_pass(self) -> None:
         try:
@@ -827,19 +922,21 @@ class Test04SecondaryAuditReplayAndCLI(unittest.TestCase):
             self.assertEqual(verifier._parse_cli_args([])["mode"], "default")
 
 
-class Test05LeanGatesR10Plus(unittest.TestCase):
+class Test05LeanGatesR12(unittest.TestCase):
     def _assert_s90(self, code: str, fn, *args, **kwargs) -> None:
         with self.assertRaises(oracle.S90Error) as ctx:
             fn(*args, **kwargs)
         self.assertEqual(ctx.exception.code, code)
 
-    def test_strip_and_r10_plus_static_gate(self) -> None:
+    def test_strip_and_r12_static_gate(self) -> None:
         lean_src = (_THIS_DIR / "HeritageExactOperators.lean").read_text(encoding="utf-8")
         verifier.static_gate_lean4_source(lean_src)
-        # Clean decide controls must have zero false positives
+        # Clean controls must have zero false positives
         verifier.static_gate_lean4_source(lean_src + "\nprivate theorem _c1 : 1 = 1 := by decide (native := false)\n")
         verifier.static_gate_lean4_source(lean_src + "\nprivate theorem _c2 : 1 = 1 := by decide (native := Bool.false)\n")
         verifier.static_gate_lean4_source(lean_src + "\nprivate theorem _ctrl : 1 = 1 := by decide (config := { native := false })\n")
+        verifier.static_gate_lean4_source(lean_src + "\nexport Nat (succ)\n")
+        verifier.static_gate_lean4_source(lean_src + "\nprivate theorem init_eq : 1 = 1 := rfl\nattribute [simp] init_eq\n")
 
         stripped = verifier._strip_lean4_for_static_gate(
             "/- outer / - /- sorry -/ -/ -- axiom\n"
@@ -865,19 +962,52 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
             "\nadmit\n",
             "\naxiom bad : Prop\n",
             "\nunsafe def u := 0\n",
+            "\nnoncomputable def nc : Nat := 0\n",
+            "\nprelude\n",
             "\ntheorem t : True := by native_decide\n",
+            "\ntheorem t : True := by decide_cbv\n",
             "\ndef s := sorryAx\n",
             "\nset_option debug.skipKernelTC true\n",
             "\nset_option debug.byAsSorry true\n",
             "\nset_option debug.terminalTacticsAsSorry true\n",
+            "\nset_option warn.sorry false\n",
+            "\nset_option maxHeartbeats 0\n",
             "\ntheorem t : True := by bv_decide\n",
+            "\n#guard true\n",
             "\n#guard_msgs in theorem _gm : True := trivial\n",
             "\nset_option «debug».«skipKernelTC» true\n",
             "\n@[extern \"c_fn\"] def f : Nat := 0\n",
             "\nattribute [implemented_by f] g\n",
             "\n@[csimp] theorem c : True := trivial\n",
+            "\n@[init] def h1 : IO Unit := pure ()\n",
+            "\n@[builtin_init] def h2 : IO Unit := pure ()\n",
+            "\nattribute [init] h1\n",
+            "\nattribute [builtin_init] h2\n",
+            "\n@[export bad_c_sym] def h3 : Nat := 0\n",
+            "\nattribute [export bad_c_sym] h3\n",
+            "\n@[term_elab bad] def h4 : Nat := 0\n",
+            "\n@[command_elab bad] def h5 : Nat := 0\n",
+            "\n@[tactic bad] def h6 : Nat := 0\n",
+            "\n@[builtin_tactic bad] def h6b : Nat := 0\n",
+            "\n@[macro bad] def h7 : Nat := 0\n",
+            "\n@[macro_rules] def h8 : Nat := 0\n",
             "\nopaque hidden : Nat := 0\n",
             "\npartial def loop : Nat := loop\n",
+            "\ndef dt1 := dbgTrace (toString 1) (fun _ => 0)\n",
+            "\ndef dt2 := dbgTraceVal 1\n",
+            "\ndef dt3 := dbgTraceValId 1\n",
+            "\ndef dt4 := dbgTraceIfShared (toString 1) 0\n",
+            "\ndef dt5 := dbgSleep 1 (fun _ => 0)\n",
+            "\ndef dt6 := dbgStackTrace (fun _ => 0)\n",
+            "\ndef dt7 := dbg_sleep 1\n",
+            "\ndef dt8 := dbg_stack_trace\n",
+            "\ndef dp1 : Nat := panic! (toString 1)\n",
+            "\ndef dp2 : Nat := panicCore (toString 1)\n",
+            "\ndef dp3 : Nat := panicWithPos (toString 1) 0 0 (toString 1)\n",
+            "\ndef dp4 : Nat := panicWithPosWithDecl (toString 1) (toString 1) 0 0 (toString 1)\n",
+            "\ndef dp5 : Nat := unreachable!\n",
+            "\ndef dp6 : Nat := assert! true; 0\n",
+            "\ndef dp7 : Nat := debug_assert! true; 0\n",
             "\ntheorem t : True := by decide +native\n",
             "\nprivate theorem _e1 : 1 = 1 := by decide -revert +native\n",
             "\nprivate theorem _e2 : 1 = 1 := by decide +revert +native\n",
@@ -1043,9 +1173,32 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
             lines_ok.append("  Quot.sound]")
             for t in oracle.LEAN_THEOREM_NAMES[3:]:
                 lines_ok.append(f"'{t}' depends on axioms: [propext, Quot.sound]")
-            with run_mock(ok_ver, subprocess.CompletedProcess(["lean"], 0, "\n".join(lines_ok) + "\n", "")):
+            captured_envs: list[dict[str, str]] = []
+
+            def run_env_capture(*a, **kw):
+                captured_envs.append(kw.get("env"))
+                if "--version" in a[0]:
+                    return ok_ver
+                return subprocess.CompletedProcess(["lean"], 0, "\n".join(lines_ok) + "\n", "")
+
+            poisoned_env = {
+                "PATH": "/usr/bin",
+                "LEAN_PATH": "/tmp/evil_lean",
+                "LEAN_OPTS": "-Ddebug.skipKernelTC=true",
+                "LEAN_CC": "/tmp/evil_cc",
+                "ELAN_HOME": "/tmp/evil_elan",
+                "LAKE_HOME": "/tmp/evil_lake",
+                "LD_PRELOAD": "/tmp/evil.so",
+                "LD_LIBRARY_PATH": "/tmp/evil_lib",
+            }
+            with mock.patch.dict(os.environ, poisoned_env, clear=True), mock.patch.object(
+                verifier.subprocess, "run", side_effect=run_env_capture
+            ):
                 res = verifier.verify_lean4_file_live(lean_path)
                 self.assertEqual(res["theorems_verified"], len(oracle.LEAN_THEOREM_NAMES))
+            self.assertEqual(len(captured_envs), 2)
+            self.assertEqual(captured_envs[0], {"PATH": "/usr/bin"})
+            self.assertEqual(captured_envs[1], {"PATH": "/usr/bin"})
 
             with run_mock(ok_ver, subprocess.CompletedProcess(["lean"], 0, f"'{oracle.LEAN_THEOREM_NAMES[0]}' depends on axioms: [propext,\n", "")):
                 self._assert_s90("LEAN_UNEXPECTED_STDOUT", verifier.verify_lean4_file_live, lean_path)

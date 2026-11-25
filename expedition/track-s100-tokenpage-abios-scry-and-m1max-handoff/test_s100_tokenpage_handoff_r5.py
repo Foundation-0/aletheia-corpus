@@ -282,9 +282,23 @@ class TestS100ZoneBAndSemanticForgeries(unittest.TestCase):
         self.assertEqual(verifier.parse_canonical_q("0", "Q"), Fraction(0, 1))
         self.assertEqual(verifier.parse_canonical_q("-7", "Q"), Fraction(-7, 1))
         self.assertEqual(verifier.parse_canonical_q("-3/5", "Q"), Fraction(-3, 5))
-        for bad in (123, "", "-0", "01", "1/1", "2/4", "1/0", "1/-2", "1/2/3", " 1/2", "1/02"):
+        for bad in (
+            123, "", "-0", "01", "1/1", "2/4", "1/0", "1/-2", "1/2/3", " 1/2", "1/02",
+            "9" * (verifier.MAX_INT_DIGITS + 1),
+            "-" + "9" * (verifier.MAX_INT_DIGITS + 1),
+            "9" * 4400,
+            ("1" + "0" * verifier.MAX_INT_DIGITS) + "/3",
+            "1/" + ("9" * (verifier.MAX_INT_DIGITS + 1)),
+            "1/" + ("9" * 4400),
+            ("9" * 4400) + "/2",
+        ):
             with self.assertRaisesRegex(ValueError, "^Q$"):
                 verifier.parse_canonical_q(bad, "Q")
+        # Exact MAX_INT_DIGITS (617) rational boundaries pass (kills <= -> < on num & den)
+        self.assertEqual(verifier.parse_canonical_q("9" * verifier.MAX_INT_DIGITS, "Q"), Fraction(int("9" * verifier.MAX_INT_DIGITS), 1))
+        self.assertEqual(verifier.parse_canonical_q("-" + "9" * verifier.MAX_INT_DIGITS, "Q"), Fraction(-int("9" * verifier.MAX_INT_DIGITS), 1))
+        self.assertEqual(verifier.parse_canonical_q(("1" + "0" * (verifier.MAX_INT_DIGITS - 1)) + "/3", "Q"), Fraction(10 ** (verifier.MAX_INT_DIGITS - 1), 3))
+        self.assertEqual(verifier.parse_canonical_q("1/" + ("9" * verifier.MAX_INT_DIGITS), "Q"), Fraction(1, int("9" * verifier.MAX_INT_DIGITS)))
 
         # Exact MAX_INT_BITS (2048 bits, 617 digits) passes; 2049 bits & 4400 digits fail with JSON_INT_TOO_LARGE
         ok_max_int = (1 << 2048) - 1
@@ -439,18 +453,32 @@ class TestS100ZoneBAndSemanticForgeries(unittest.TestCase):
             fn(cm["payload"])
             _assert_rejected(cm, name, pat)
 
-        # Re-signed handoff manifest tampers (bypass manifest_sha256, caught by semantic predicates!)
+        # Re-signed handoff manifest tampers (bypass manifest_sha256, caught by semantic & narrative predicates!)
         for idx, fld, val, pat in (
             (0, "pass_gate_max_eval_wall_sec", 999, "^P3_H1_WT$"),
+            (0, "title", "Forged H1 Title", "^P3_H1_TI$"),
+            (0, "kill_gate_trigger", "never_kill", "^P3_H1_KG$"),
             (1, "e8_l4_suppression_factor_q", "2", "^P3_H2_SF$"),
+            (1, "title", "Forged H2 Title", "^P3_H2_TI$"),
+            (1, "kill_gate_trigger", "never_kill", "^P3_H2_KG$"),
             (2, "gemma12b_buggy_blowup_dec4", "2.9779", "^P3_H3_BLOW$"),
+            (2, "title", "Forged H3 Title", "^P3_H3_TI$"),
+            (2, "kill_gate_trigger", "never_kill", "^P3_H3_KG$"),
             (3, "lan_4096tok_speedup_dec4", "8.6733", "^P3_H4_SP4K$"),
+            (3, "title", "Forged H4 Title", "^P3_H4_TI$"),
+            (3, "kill_gate_trigger", "never_kill", "^P3_H4_KG$"),
         ):
             cm = copy.deepcopy(self.cert)
             h = cm["payload"]["pillar_3_three_node_m1max_and_edge_handoff_pack"]["handoffs"][idx]
             h[fld] = val
             cm["payload"]["pillar_3_three_node_m1max_and_edge_handoff_pack"]["handoffs"][idx] = _resign_handoff(h)
-            _assert_rejected(cm, f"p3_h{idx+1}_resigned", pat)
+            _assert_rejected(cm, f"p3_h{idx+1}_{fld}_resigned", pat)
+
+        # Narrative node.role forgery rejected across SEC/FR0/FR1
+        for nidx in range(3):
+            cm = copy.deepcopy(self.cert)
+            cm["payload"]["pillar_3_three_node_m1max_and_edge_handoff_pack"]["nodes"][nidx]["role"] = "forged_role"
+            _assert_rejected(cm, f"p3_node{nidx}_role", "^P3_NROLE$")
 
         # FR1 drift test
         with mock.patch.object(verifier, "build_certificate_envelope") as m_env:
@@ -777,12 +805,20 @@ class TestS100LeanR11AndLive(unittest.TestCase):
             "builtin_initialize x : Nat := pure 1",
             "opaque foo : Nat := 1",
             "def f := dbg_trace 1",
+            "def f := dbg_sleep 0",
+            "def f := dbg_stack_trace 1",
             "def f := dbgTrace 1",
             "def f := _root_.dbgTrace 1",
             "def f := dbgTraceVal 1",
             "def f := dbgTraceIfShared 1",
             "def f := dbgSleep 1",
             "def f := dbgStackTrace 1",
+            "def f := panic! (String.ofList [])",
+            "def f := panicCore 0 (Nat.repr 0)",
+            "def f := panicWithPosWithDecl (Nat.repr 0) (Nat.repr 0) 0 0 (Nat.repr 0)",
+            "def f := unreachable!",
+            "theorem t : 1 = 1 := by bv_decide",
+            "theorem t : 1 = 1 := by decide_cbv",
             "def f := throwError 1",
             "run_cmd pure ()",
             "run_meta pure ()",
@@ -805,6 +841,7 @@ class TestS100LeanR11AndLive(unittest.TestCase):
             "#eval 1 + 1",
             "#reduce 1 + 1",
             "#guard_msgs in theorem t : True := trivial",
+            "#guard true",
             "#exit",
             "#print def",
             "#print Nat",
@@ -814,6 +851,10 @@ class TestS100LeanR11AndLive(unittest.TestCase):
             "@[csimp] theorem t : 1 = 1 := rfl",
             "@[init] def f : IO Unit := pure ()",
             "attribute [builtin_init] f",
+            "@[term_elab x] def te := 1",
+            "@[command_elab x] def ce := 1",
+            "@[tactic x] def tac := 1",
+            "@[builtin_macro x] def bm := 1",
             "import Mathlib",
             "meta import Init",
         ]
@@ -894,11 +935,36 @@ class TestS100LeanR11AndLive(unittest.TestCase):
                 m.stderr = err
                 return m
 
+            # Scrubbed Lean env allowlist unit test (strips LEAN_*/ELAN_*/LAKE_*/LD_* in all CI modes)
+            hostile_env = {
+                "LEAN_PATH": "/hostile",
+                "LEAN_OPTS": "-Ddebug.skipKernelTC=true",
+                "LEAN_SRC_PATH": "/hostile",
+                "LEAN_SYSROOT": "/hostile",
+                "LEAN_CC": "/hostile/cc",
+                "ELAN_TOOLCHAIN": "evil",
+                "ELAN_HOME": "/hostile/elan",
+                "LAKE_HOME": "/hostile/lake",
+                "LD_PRELOAD": "/hostile.so",
+            }
+            with mock.patch.dict(os.environ, hostile_env, clear=False):
+                clean_env = verifier._scrubbed_lean_env()
+                for hk in hostile_env:
+                    self.assertNotIn(hk, clean_env)
+                self.assertIn("PATH", clean_env)
+            with mock.patch.dict(os.environ, {"LEAN_PATH": "/hostile"}, clear=True):
+                self.assertEqual(verifier._scrubbed_lean_env(), {"PATH": "/usr/bin:/bin"})
+
             with mock.patch.object(verifier, "resolve_lean_binary", return_value="/bin/lean"):
-                # 1-theorem clean check (kills len(seen) >= 1 -> > 1)
-                with mock.patch("subprocess.run", return_value=_run_mock(0, "'A' does not depend on any axioms\n")):
-                    vr1 = verifier.verify_lean_proof(tiny_lean, enforce_sha256=False)
-                    self.assertEqual(vr1["theorems_verified"], 1)
+                # 1-theorem clean check + verify scrubbed env passed to subprocess.run
+                with mock.patch.dict(os.environ, hostile_env, clear=False):
+                    with mock.patch("subprocess.run", return_value=_run_mock(0, "'A' does not depend on any axioms\n")) as m_run:
+                        vr1 = verifier.verify_lean_proof(tiny_lean, enforce_sha256=False)
+                        self.assertEqual(vr1["theorems_verified"], 1)
+                        passed_env = m_run.call_args.kwargs.get("env")
+                        self.assertIsNotNone(passed_env)
+                        for hk in hostile_env:
+                            self.assertNotIn(hk, passed_env)
 
                 # Multiline propext + zero axiom
                 with mock.patch("subprocess.run", return_value=_run_mock(0, "'A' does not depend on any axioms\n'B' depends on axioms: [\n  propext]\n")):
@@ -946,6 +1012,29 @@ class TestS100LeanR11AndLive(unittest.TestCase):
             self.assertEqual(payload["zero_axiom_theorems"], 1)
             self.assertEqual(payload["axioms_used"], ["propext"])
             self.assertEqual(payload["lean_sha256"], oracle.EXPECTED_LEAN_SHA256)
+
+            # Live poisoned LEAN_PATH Init.olean hijack immunity
+            lean_bin = verifier.resolve_lean_binary()
+            with tempfile.TemporaryDirectory() as td_hij:
+                hij_dir = Path(td_hij)
+                (hij_dir / "Init.lean").write_text(
+                    "prelude\ninductive HijackInit : Prop where | intro : HijackInit\ndef hijackTriv : HijackInit := HijackInit.intro\n",
+                    encoding="utf-8",
+                )
+                r_init = verifier.subprocess.run(
+                    [lean_bin, "-R", str(hij_dir), "-o", str(hij_dir / "Init.olean"), str(hij_dir / "Init.lean")],
+                    capture_output=True,
+                    text=True,
+                    env=verifier._scrubbed_lean_env(),
+                    check=False,
+                )
+                self.assertEqual(r_init.returncode, 0)
+                fake_lean_f = hij_dir / "FakeS100.lean"
+                fake_lean_f.write_text("theorem ok_t : HijackInit := hijackTriv\n#print axioms ok_t\n", encoding="utf-8")
+                with mock.patch.dict(os.environ, {"LEAN_PATH": str(hij_dir)}, clear=False):
+                    self.assertEqual(verifier.verify_lean_proof(lean_path, enforce_sha256=True)["theorems_verified"], 18)
+                    with self.assertRaisesRegex(ValueError, "^LEAN_COMPILE_FAILED"):
+                        verifier.verify_lean_proof(fake_lean_f, enforce_sha256=False)
         else:
             with self.assertRaisesRegex(ValueError, "^LEAN_BINARY_UNAVAILABLE$"):
                 verifier.verify_lean_proof(lean_path, enforce_sha256=True)

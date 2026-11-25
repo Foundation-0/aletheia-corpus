@@ -11,7 +11,8 @@ from decimal import Decimal, ROUND_HALF_UP
 from fractions import Fraction
 import hashlib
 import json
-from typing import Any
+from types import MappingProxyType
+from typing import Any, Mapping
 
 SCHEMA_VERSION = "aletheia.track_s86.sovereign_8gb_fourth_order_stack.v1"
 TRACK_ID = "TRACK-S86-SOVEREIGN-8GB-FOURTH-ORDER-STACK"
@@ -51,42 +52,42 @@ LEAN_THEOREM_NAMES: tuple[str, ...] = (
     "SovereignStackFourthOrder.rtx3080_sovereign_stack_live_witness",
 )
 
-UPSTREAM_CERT_PINS: tuple[dict[str, str], ...] = (
-    {
+UPSTREAM_CERT_PINS: tuple[Mapping[str, str], ...] = (
+    MappingProxyType({
         "track": "S73",
         "file": "track-s73-lowbit-and-sharednorm-quad-snake/rtx3080_s73_certificate.json",
         "sha256": "33dfb4153fe974e9ef13120190c14ada6dda63ffbee6caa46047d274f32d36cf",
-    },
-    {
+    }),
+    MappingProxyType({
         "track": "S77",
         "file": "track-s77-mellin-glu-wsp-quantization-tomography/s77_mellin_wsp_certificate.json",
         "sha256": "d1b9121c435331053b7ab28b915a2062ae7c93b4197d203c63dba42cce5dd74d",
-    },
-    {
+    }),
+    MappingProxyType({
         "track": "S78",
         "file": "track-s78-engram-lora-capacity-siliquant-mdl/s78_engram_lora_siliquant_certificate.json",
         "sha256": "3b8341ef5f588f970accb9a9d28f0b683af9747be045e69196e6c19d3fa58378",
-    },
-    {
+    }),
+    MappingProxyType({
         "track": "S79",
         "file": "track-s79-2dsd-multipole-dense-sparse-laws/s79_2dsd_multipole_certificate.json",
         "sha256": "9c30539e6d585141a9b1a5111935ca86de0f740e80749a622547a18242465ad8",
-    },
-    {
+    }),
+    MappingProxyType({
         "track": "S80",
         "file": "track-s80-rocket-songe-unsloth-optimizations/s80_certificate.json",
         "sha256": "95681a29ca577c4e3040f8ba63f8516b1cbb2bf1ebfdcda06277f21bb2aa2cb7",
-    },
-    {
+    }),
+    MappingProxyType({
         "track": "S83",
         "file": "track-s83-all-to-all-epistemic-mesh/s83_epistemic_mesh_certificate.json",
         "sha256": "74d269c5c1c35665fc835df796e6f94cdbd118ca4ce580a20310c5c969deabdb",
-    },
+    }),
 )
 
 # Exact integer measurements pinned verbatim from rtx3080_s86_empirical_results.json
 # (SHA-256 3810fe78f5274ef9e6249230aca72cb7234eea8e104642a6023e85635b05cc86)
-PINNED_LIVE_ANCHORS: dict[str, Any] = {
+PINNED_LIVE_ANCHORS: Mapping[str, Any] = MappingProxyType({
     "gpu_name": "NVIDIA GeForce RTX 3080 Laptop GPU",
     "driver_version": "615.78.08",
     "mlos_profile_id": "ux582hs-rtx3080-8gb",
@@ -197,7 +198,7 @@ PINNED_LIVE_ANCHORS: dict[str, Any] = {
     "full_r64_peak_alloc_bytes": 5130998272,
     "full_r64_peak_res_bytes": 5853151232,
     "full_r64_trainable_params": 119734272,
-    "full_r64_step_losses_nano": [2071853638, 1789988279, 1527536511, 1289076447, 1052227855],
+    "full_r64_step_losses_nano": (2071853638, 1789988279, 1527536511, 1289076447, 1052227855),
     "full_r64_final_trainable_sha256": "22953dcb721d0d4f7e540595ada68b814c49e4bd5f23f78d63af01d39ead87f5",
     "full_r128_peak_alloc_bytes": 6914886656,
     "full_r128_peak_res_bytes": 7430209536,
@@ -211,7 +212,7 @@ PINNED_LIVE_ANCHORS: dict[str, Any] = {
     "mellin_30bpw_blind_err_micro": 80985030,
     "mellin_30bpw_mag_csr_err_micro": 1246159,
     "mellin_30bpw_sens_csr_err_micro": 315180,
-}
+})
 
 _HEX_LOWER = frozenset("0123456789abcdef")
 _ASCII_DIGITS = frozenset("0123456789")

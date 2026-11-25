@@ -1,0 +1,641 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 6093a35..754283c 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,12 @@
+ # Changelog
+ 
++## [1.1.0] - 2026-11-25
++### Fixed
++- **Dimensionless supercritical Hopf amplitude (`supercritical_vel_factor`):** Removed the unexplained dimensional `+ 6.0` (`m^2/s^2`) constant from the flutter velocity denominator (replacing it with explicit optional `U_sat_m_s = 0.0` default). At `1.8 m/s` turndown, tip amplitude restores from `1.341 mm` to `1.991 mm` and harvested power from `0.1040 mW` to `0.2291 mW` (confirming legacy `0.4539x` power distortion); `4.0` and `6.0 m/s` remain mechanically amplitude-limited at `4.0 mm` (`0.9244 mW`, `11.55x` margin).
++- **Continuous conical diffuser stall loss (`compute_venturi_loss_coeff`):** Replaced the flat `<= 8°` loss constant and discontinuous `8.01°` Borda-Carnot cliff with a continuous Gibson/Idelchik conical diffuser Darcy-friction + Kline-Reneau `(2*theta, AR=1/beta)` stall model and smooth sharp-baffle vena-contracta onset (`C_c: 1.0 -> 0.61` over `15..45°`). Produces physical friction-vs-stall minimum near `4°` (`K = 0.1457`), design `7°` (`K = 0.1608`, `dP = 2.212 Pa < 6.0 Pa` at `4.0 m/s`), transitory stall at `15°` (`K = 0.3188`, `dP = 3.734 Pa`), full stall at `25°` (`K = 0.6998`), and abrupt `45°` baffle (`52.662 Pa` at `beta = 0.50`).
++- **Incompressible Mach validity gate:** Added speed of sound `a_sound = 343.232 m/s` (`20 °C`) and fail-closed `Ma_throat <= 0.30` guard rejecting choked/compressible contractions (e.g., `beta = 0.05` at `6.0 m/s`, `Ma = 0.350 > 0.30`).
++- Expanded `must_fail_controls` from `5` to `8`, added zero-bare-assert R5 regression suite (`tests/test_physical_hardening.py`), and regenerated `results/certificate.json` (`v1.1.0`).
++
+ ## [0.1.0] - 2026-11-14
+ ### Added
+ - Initialized `aska-physical/venturi-collars` baseline (`README.md`, `HANDOFF.md`, `CHANGELOG.md`, `verify.py`, `results/certificate.json`).
+diff --git a/HANDOFF.md b/HANDOFF.md
+index b4fb815..4e0290b 100644
+--- a/HANDOFF.md
++++ b/HANDOFF.md
+@@ -5,13 +5,14 @@ Prepared per the Aska group ethos (*never let negative findings or parameter der
+ ## 1. What Was Learned, Decided, and Verified
+ 
+ - **Dead end captured & ruled out (`VERIFIED`, Must-fail #2):** Do **not** build the VAV collar around pure thin-film `PVDF-TrFE` $d_{31}$ bending alone (`P = 0.0476 mW` at `4 m/s`, `0.0031 mW` at `1.8 m/s`). Thin reeds needed for $< 2.3\text{ m/s}$ aeroelastic cut-in have tiny neutral-axis offsets ($y_{\max} \approx 102\,\mu\text{m}$), capping piezoelectric strain energy.
+-- **Winning physical architecture (`VERIFIED`):** Keep the $35\,\mu\text{m}$ tailored `[+-30]` Torayca M55J carbon core (high fatigue endurance, peak cyclic strain $0.029\% \ll 0.80\%$ fiber limit) inside a $\beta = 0.64$, $7^\circ$-diffuser Venturi collar, and add a $0.35\text{ g}$ NdFeB tip shim coupling through the non-metallic Venturi throat liner into a **sealed exterior 4-layer planar PCB coil** (`0.924 mW` at `4 m/s`, `1.615 Pa` static pressure drop, $< 0.5\%$ of hydraulic loss $Q\Delta P$, strictly satisfying `Foundation-0/thermal-capture` first-law checks).
+-- **Why Venturi contraction $\beta = 0.64$ matters (`Must-fail #3 & #4`):** Without throat acceleration ($\beta = 1.0$), $1.5\text{–}1.8\text{ m/s}$ VAV turndown stays below $U_{\text{crit}} = 2.23\text{ m/s}$ (`0 mW`). Conversely, a sharp-edged baffle without the $7^\circ$ diffuser stalls via Borda–Carnot vena contracta ($C_c = 0.61$), spiking $\Delta P$ above $50\text{ Pa}$.
++- **Winning physical architecture (`VERIFIED`, `v1.1.0`):** Keep the $35\,\mu\text{m}$ tailored `[+-30]` Torayca M55J carbon core (high fatigue endurance, peak cyclic strain $0.029\% \ll 0.80\%$ fiber limit) inside a $\beta = 0.64$, $7^\circ$-diffuser Venturi collar, and add a $0.35\text{ g}$ NdFeB tip shim coupling through the non-metallic Venturi throat liner into a **sealed exterior 4-layer planar PCB coil** (`0.924 mW` at `4 m/s`, `0.229 mW` at `1.8 m/s` after removing the legacy unexplained `+ 6.0` denominator constant, `2.212 Pa` static pressure drop under the continuous Gibson/Idelchik + Kline-Reneau diffuser stall model, $0.33\%$ of hydraulic loss $Q\Delta P$ at $4.0\text{ m/s}$ and $0.10\%\text{–}1.19\%$ across the $1.8\text{–}6.0\text{ m/s}$ sweep, `Ma_throat <= 0.027 << 0.30` incompressible ceiling).
++- **Why Venturi contraction $\beta = 0.64$ and stall/Mach gates matter (`Must-fail #3, #4, #6, #7, #8`):** Without throat acceleration ($\beta = 1.0$), $1.5\text{–}1.8\text{ m/s}$ VAV turndown stays below $U_{\text{crit}} = 2.23\text{ m/s}$ (`0 mW`). Increasing diffuser half-angle past the $\sim 4^\circ$ optimum increases separation loss smoothly (`K = 0.1457` at `4°` -> `0.1608` at `7°` -> `0.3188` at `15°` -> `0.6998` at `25°` -> `52.662 Pa` sharp baffle at `45°, beta=0.50`). Tight contractions that push $\text{Ma}_{\text{throat}} > 0.30$ fail closed instead of silently applying incompressible Bernoulli.
+ 
+ ## 2. Where Everything Lives Now
+ 
+-- [`verify.py`](verify.py) — Coupled Venturi/Borda-Carnot hydraulic solver, Euler-Bernoulli bimorph flutter cut-in model, PVDF $d_{31}$ vs. planar PCB-coil electromagnetic power verifier, and 5 must-fail controls.
+-- [`results/certificate.json`](results/certificate.json) — Machine-checked velocity sweep and negative-finding record.
++- [`verify.py`](verify.py) (`v1.1.0`) — Continuous Gibson/Idelchik + Kline-Reneau diffuser stall & vena-contracta hydraulic solver, incompressible `Ma_throat <= 0.30` gate, dimensionless supercritical Hopf bimorph flutter model (`U_sat_m_s = 0.0` default), PVDF $d_{31}$ vs. planar PCB-coil electromagnetic power verifier, and **8 must-fail controls**.
++- [`results/certificate.json`](results/certificate.json) (`v1.1.0`) — Machine-checked velocity sweep, physical hardening diagnostics, and negative-finding record.
++- [`tests/test_physical_hardening.py`](tests/test_physical_hardening.py) — Zero-bare-assert R5 regression suite covering dimensionless Hopf amplitude scaling, continuous diffuser stall (`2*theta, AR`), and fail-closed Mach/angle bounds.
+ - Upstream concept: [`Foundation-0/ductricity`](https://github.com/Foundation-0/ductricity) and [`Foundation-0/thermal-capture`](https://github.com/Foundation-0/thermal-capture).
+ 
+ ## 3. Next-Agent Build Queue (Ready to Claim)
+diff --git a/README.md b/README.md
+index dc6093a..d8660d1 100644
+--- a/README.md
++++ b/README.md
+@@ -11,17 +11,17 @@ Turns the conceptual flow-shaping wall harvester of [`Foundation-0/ductricity`](
+ Running the coupled hydraulic + electromechanical equations in `verify.py` uncovered a **critical design bifurcation**:
+ - **Negative finding (`VERIFIED`, Must-fail #2):** A pure thin-film `PVDF-TrFE` bimorph array ($6 \times 28\,\mu\text{m}$ plies on a $35\,\mu\text{m}$ M55J core) inside a $200\text{ mm}$ HVAC duct generates only **$0.0476\text{ mW}$ ($47.6\,\mu\text{W}$)** at $4.0\text{ m/s}$ because sub-$100\,\mu\text{m}$ bending lever arms produce $< 0.03\%$ RMS strain and $k_{31}^2 \approx 0.02$—falling short of a continuous $\text{CO}_2$/pressure BLE/LoRa node ($80\text{–}150\,\mu\text{W}$).
+ - **Verified solution (Contoured Venturi + Bearing-Free M55J/PCB-Coil Hybrid):**
+-  1. **Gradual $\beta = 0.64$ Venturi throat + $7^\circ$ conical diffuser:** Accelerates $1.8\text{ m/s}$ VAV turndown flow to $2.81\text{ m/s}$ across 6 flush wall reeds (surpassing the $2.23\text{ m/s}$ flutter cut-in speed, where an unaccelerated straight duct produces **$0.00\text{ mW}$**, `Must-fail #3`), then recovers $> 85\%$ of dynamic head so total pressure loss at nominal $4.0\text{ m/s}$ is just **$1.615\text{ Pa}$ ($0.0065\text{ in. w.g.}$)**—over **$30\times$ lower** than a sharp baffle (`> 50 Pa`) and well inside ASHRAE VAV fitting budgets (`< 15 Pa`).
+-  2. **Bearing-free hybrid transduction:** Adding a $0.35\text{ g}$ NdFeB tip shim on each fatigue-immune M55J carbon reed oscillating past a **flush 4-layer printed PCB stator coil** inside the outer collar wall boosts harvested DC power **$19.4\times$** (to **$0.924\text{ mW}$ at $4.0\text{ m/s}$** and **$0.104\text{ mW}$ at $1.8\text{ m/s}$** turndown, $11.55\times$ telemetry margin at $4.0\text{ m/s}$) with **zero bearings to clog with HVAC dust**, eliminating ~500 lithium battery replacements per 100 VAV zones over 20 years ([MDPI HVAC Airflow Harvesting](https://www.mdpi.com/1424-8220/23/14/6381)).
++  1. **Gradual $\beta = 0.64$ Venturi throat + $7^\circ$ conical diffuser (Gibson/Idelchik + Kline-Reneau stall model, `v1.1.0`):** Accelerates $1.8\text{ m/s}$ VAV turndown flow to $2.81\text{ m/s}$ across 6 flush wall reeds (surpassing the $2.23\text{ m/s}$ flutter cut-in speed, where an unaccelerated straight duct produces **$0.00\text{ mW}$**, `Must-fail #3`), then recovers dynamic head with continuous conical wall friction + `(2*theta, AR)` diffuser stall modeling (`K = 0.1457` at the $4^\circ$ optimum, `K = 0.1608` at $7^\circ$, rising to `K = 0.3188` at $15^\circ$ transitory stall and `K = 0.6998` at $25^\circ$, `Must-fail #7`), keeping nominal $4.0\text{ m/s}$ static loss at **$2.212\text{ Pa}$ ($0.0089\text{ in. w.g.}$)**—over **$23\times$ lower** than an abrupt $45^\circ$ baffle (`52.662 Pa`) and well inside ASHRAE VAV budgets (`< 15 Pa`). An explicit incompressible throat Mach gate rejects states with $\text{Ma}_{\text{throat}} > 0.30$ (`0.008–0.027` across the published HVAC sweep, `Must-fail #8`).
++  2. **Bearing-free hybrid transduction (dimensionless supercritical Hopf amplitude, `v1.1.0`):** Removing `v1.0.0`'s unexplained dimensional `+ 6.0` ($\text{m}^2/\text{s}^2$) denominator constant (`Must-fail #6`, which artificially depressed `1.8 m/s` power by $0.454\times$) restores dimensionless Hopf scaling $\sqrt{(U_t/U_c)^2 - 1}$. Adding a $0.35\text{ g}$ NdFeB tip shim on each fatigue-immune M55J carbon reed oscillating past a **flush 4-layer printed PCB stator coil** inside the outer collar wall delivers **$0.924\text{ mW}$ at $4.0\text{ m/s}$** ($11.55\times$ telemetry margin, amplitude-limited at `4.0 mm`) and **$0.229\text{ mW}$ at $1.8\text{ m/s}$** turndown (`1.991 mm` tip amplitude) with **zero bearings to clog with HVAC dust**, eliminating ~500 lithium battery replacements per 100 VAV zones over 20 years ([MDPI HVAC Airflow Harvesting](https://www.mdpi.com/1424-8220/23/14/6381)).
+ 
+-## Velocity Sweep (`200 mm` VAV Branch Duct, `verify.py`)
++## Velocity Sweep (`200 mm` VAV Branch Duct, `verify.py` `v1.1.0`)
+ 
+-| Duct Airspeed $U_{\text{duct}}$ | Throat Airspeed $U_{\text{throat}}$ | Static Pressure Drop $\Delta P$ | Pure PVDF Power | Hybrid M55J + PCB-Coil Power | Peak M55J Strain |
+-| :---: | :---: | :---: | :---: | :---: | :---: |
+-| $1.8\text{ m/s}$ (turndown) | $2.81\text{ m/s}$ | $0.33\text{ Pa}$ | $0.003\text{ mW}$ | **$0.104\text{ mW}$** (`> 80 uW` node) | $0.010\%$ |
+-| $2.5\text{ m/s}$ | $3.91\text{ m/s}$ | $0.63\text{ Pa}$ | $0.011\text{ mW}$ | **$0.365\text{ mW}$** | $0.018\%$ |
+-| $4.0\text{ m/s}$ (nominal) | $6.25\text{ m/s}$ | **$1.62\text{ Pa}$** | $0.028\text{ mW}$ | **$0.924\text{ mW}$** (`11.55x` margin) | $0.029\%$ |
+-| $6.0\text{ m/s}$ (peak VAV) | $9.38\text{ m/s}$ | $3.63\text{ Pa}$ | $0.028\text{ mW}$ | **$0.924\text{ mW}$** (amplitude-limited) | $0.029\%$ (`<< 0.8%` limit) |
++| Duct Airspeed $U_{\text{duct}}$ | Throat Airspeed $U_{\text{throat}}$ | Throat Mach $\text{Ma}_t$ | Static Pressure Drop $\Delta P$ | Pure PVDF Power | Hybrid M55J + PCB-Coil Power | Peak M55J Strain |
++| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
++| $1.8\text{ m/s}$ (turndown) | $2.81\text{ m/s}$ | $0.0082$ | $0.45\text{ Pa}$ | $0.007\text{ mW}$ | **$0.229\text{ mW}$** (`> 80 uW` node) | $0.015\%$ |
++| $2.5\text{ m/s}$ | $3.91\text{ m/s}$ | $0.0114$ | $0.86\text{ Pa}$ | $0.024\text{ mW}$ | **$0.805\text{ mW}$** | $0.027\%$ |
++| $4.0\text{ m/s}$ (nominal) | $6.25\text{ m/s}$ | $0.0182$ | **$2.21\text{ Pa}$** | $0.028\text{ mW}$ | **$0.924\text{ mW}$** (`11.55x` margin) | $0.029\%$ |
++| $6.0\text{ m/s}$ (peak VAV) | $9.38\text{ m/s}$ | $0.0273$ | $4.98\text{ Pa}$ | $0.028\text{ mW}$ | **$0.924\text{ mW}$** (amplitude-limited) | $0.029\%$ (`<< 0.8%` limit) |
+ 
+ ## Reproduce & Verify
+ 
+diff --git a/results/certificate.json b/results/certificate.json
+index 7776a2e..ff5e46d 100644
+--- a/results/certificate.json
++++ b/results/certificate.json
+@@ -1,5 +1,5 @@
+ {
+-  "certificate_version": "1.0.0",
++  "certificate_version": "1.1.0",
+   "duct_geometry": {
+     "diam_mm": 200,
+     "diffuser_half_angle_deg": 7.0,
+@@ -8,48 +8,64 @@
+   },
+   "hybrid_cfrp_pcb_coil_sweep": [
+     {
+-      "P_fluid_loss_mW": 18.49,
+-      "P_piezo_only_mW": 0.0031,
+-      "P_total_harvested_mW": 0.104,
++      "K_venturi": 0.1608,
++      "Ma_throat": 0.00819,
++      "P_fluid_loss_mW": 25.33,
++      "P_piezo_only_mW": 0.0069,
++      "P_total_harvested_mW": 0.2291,
+       "U_crit_throat_m_s": 2.233,
+       "U_duct_m_s": 1.8,
+       "U_throat_m_s": 2.812,
+-      "dP_total_Pa": 0.327,
++      "dP_total_Pa": 0.448,
++      "diffuser_stall_factor": 0.2326,
+       "f_flutter_Hz": 5.32,
+-      "peak_cfrp_strain_pct": 0.0098
++      "peak_cfrp_strain_pct": 0.0145,
++      "tip_amp_mm": 1.991
+     },
+     {
+-      "P_fluid_loss_mW": 49.54,
+-      "P_piezo_only_mW": 0.011,
+-      "P_total_harvested_mW": 0.3652,
++      "K_venturi": 0.1608,
++      "Ma_throat": 0.01138,
++      "P_fluid_loss_mW": 67.87,
++      "P_piezo_only_mW": 0.0241,
++      "P_total_harvested_mW": 0.8048,
+       "U_crit_throat_m_s": 2.233,
+       "U_duct_m_s": 2.5,
+       "U_throat_m_s": 3.906,
+-      "dP_total_Pa": 0.631,
++      "dP_total_Pa": 0.864,
++      "diffuser_stall_factor": 0.2326,
+       "f_flutter_Hz": 5.32,
+-      "peak_cfrp_strain_pct": 0.0183
++      "peak_cfrp_strain_pct": 0.0272,
++      "tip_amp_mm": 3.732
+     },
+     {
+-      "P_fluid_loss_mW": 202.91,
++      "K_venturi": 0.1608,
++      "Ma_throat": 0.01821,
++      "P_fluid_loss_mW": 277.98,
+       "P_piezo_only_mW": 0.0277,
+       "P_total_harvested_mW": 0.9244,
+       "U_crit_throat_m_s": 2.233,
+       "U_duct_m_s": 4.0,
+       "U_throat_m_s": 6.25,
+-      "dP_total_Pa": 1.615,
++      "dP_total_Pa": 2.212,
++      "diffuser_stall_factor": 0.2326,
+       "f_flutter_Hz": 5.32,
+-      "peak_cfrp_strain_pct": 0.0292
++      "peak_cfrp_strain_pct": 0.0292,
++      "tip_amp_mm": 4.0
+     },
+     {
+-      "P_fluid_loss_mW": 684.81,
++      "K_venturi": 0.1608,
++      "Ma_throat": 0.02731,
++      "P_fluid_loss_mW": 938.2,
+       "P_piezo_only_mW": 0.0277,
+       "P_total_harvested_mW": 0.9244,
+       "U_crit_throat_m_s": 2.233,
+       "U_duct_m_s": 6.0,
+       "U_throat_m_s": 9.375,
+-      "dP_total_Pa": 3.633,
++      "dP_total_Pa": 4.977,
++      "diffuser_stall_factor": 0.2326,
+       "f_flutter_Hz": 5.32,
+-      "peak_cfrp_strain_pct": 0.0292
++      "peak_cfrp_strain_pct": 0.0292,
++      "tip_amp_mm": 4.0
+     }
+   ],
+   "must_fail_controls": [
+@@ -72,8 +88,30 @@
+     {
+       "control": "reed_exceeds_m55j_0.8pct_ultimate_strain_at_6ms",
+       "rejected": true
++    },
++    {
++      "control": "unexplained_plus6_denominator_preserves_turndown_harvest_within_50pct",
++      "rejected": true
++    },
++    {
++      "control": "stalled_15deg_diffuser_matches_7deg_minor_loss",
++      "rejected": true
++    },
++    {
++      "control": "incompressible_model_accepts_high_mach_choked_throat",
++      "rejected": true
+     }
+   ],
++  "physical_hardening_diagnostics": {
++    "a_sound_20C_m_s": 343.232,
++    "dP_15deg_stall_at_4ms_Pa": 3.734,
++    "diffuser_loss_15deg_stall_K": 0.3188,
++    "diffuser_loss_25deg_stall_K": 0.6998,
++    "diffuser_loss_4deg_opt_K": 0.1457,
++    "diffuser_loss_7deg_design_K": 0.1608,
++    "incompressible_mach_limit": 0.3,
++    "turndown_1p8ms_legacy_plus6_power_ratio": 0.4539
++  },
+   "pure_pvdf_4ms_negative_finding_mW": 0.0476,
+   "repository": "aska-physical/venturi-collars",
+   "telemetry_power_margin_at_4ms_x": 11.55
+diff --git a/tests/test_physical_hardening.py b/tests/test_physical_hardening.py
+new file mode 100644
+index 0000000..8fbb5c4
+--- /dev/null
++++ b/tests/test_physical_hardening.py
+@@ -0,0 +1,145 @@
++#!/usr/bin/env python3
++"""Zero-bare-assert R5 physical hardening regression tests for aska-physical/venturi-collars (v1.1.0).
++
++Verifies:
++  1. Pure dimensionless supercritical Hopf amplitude scaling (deleted v1.0.0's unexplained '+ 6.0' m^2/s^2
++     denominator constant), restoring 1.8 m/s tip amplitude (1.341 -> 1.991 mm) and power (0.104 -> 0.229 mW).
++  2. Continuous Gibson/Idelchik + Kline-Reneau (2*theta, AR=1/beta) conical diffuser stall loss model
++     with smooth sharp-baffle vena-contracta onset (zero 8 deg or 15 deg step cliffs; interior friction/stall
++     optimum near 4 deg; strict K increase with both 2*theta past optimum and area ratio AR=1/beta).
++  3. Fail-closed incompressible throat Mach validity gate (Ma_throat <= 0.30, rejecting tight beta or high U).
++  4. Zero bare assert statements across verify.py and this test file.
++"""
++
++from __future__ import annotations
++
++import ast
++import math
++from pathlib import Path
++import sys
++import unittest
++
++ROOT = Path(__file__).resolve().parent.parent
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++import verify
++
++
++class TestVenturiCollarsPhysicalHardening(unittest.TestCase):
++    def test_zero_bare_asserts_in_verify_and_tests(self) -> None:
++        for rel in ("verify.py", "tests/test_physical_hardening.py", "tests/test_verify_O_safety.py", "tests/test_verify_nan_zoneb.py"):
++            tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
++            self.assertEqual([n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)], [], f"bare assert in {rel}")
++
++    def test_supercritical_hopf_amplitude_deletes_naked_plus6(self) -> None:
++        # Clean dimensionless Hopf factor at 1.8 m/s turndown vs legacy U_sat = sqrt(6)
++        r_clean = verify.evaluate_venturi_collar(0.20, 0.64, 7.0, 1.8, hybrid_em_coil=True)
++        r_legacy = verify.evaluate_venturi_collar(0.20, 0.64, 7.0, 1.8, hybrid_em_coil=True, U_sat_m_s=math.sqrt(6.0))
++
++        self.assertAlmostEqual(r_clean["tip_amp_mm"], 1.991, places=3)
++        self.assertAlmostEqual(r_legacy["tip_amp_mm"], 1.341, places=3)
++        self.assertAlmostEqual(r_clean["P_total_harvested_mW"], 0.2291, places=3)
++        self.assertAlmostEqual(r_legacy["P_total_harvested_mW"], 0.1040, places=3)
++
++        # Power scales strictly as amplitude squared: (1.341 / 1.991)^2 ~= 0.4538
++        amp_sq_ratio = (r_legacy["tip_amp_mm"] / r_clean["tip_amp_mm"]) ** 2
++        pwr_ratio = r_legacy["P_total_harvested_mW"] / r_clean["P_total_harvested_mW"]
++        self.assertAlmostEqual(pwr_ratio, amp_sq_ratio, delta=0.002)
++        self.assertLess(pwr_ratio, 0.46)
++
++        # Dimensional invariance check: doubling both U_t, U_c, and U_sat leaves vel_factor invariant
++        vf1 = verify.supercritical_vel_factor(3.0, 2.0, U_sat_m_s=1.5)
++        vf2 = verify.supercritical_vel_factor(6.0, 4.0, U_sat_m_s=3.0)
++        self.assertAlmostEqual(vf1, vf2, places=12)
++
++        # Sub-critical throat speed returns exactly 0.0
++        self.assertEqual(verify.supercritical_vel_factor(2.0, 2.23), 0.0)
++        self.assertEqual(verify.supercritical_vel_factor(2.23, 2.23), 0.0)
++
++    def test_diffuser_stall_is_continuous_and_depends_on_angle_and_area_ratio(self) -> None:
++        # 1. Straight duct beta=1.0 gives exact zero minor loss even at theta=0.0
++        k_straight, stall_straight = verify.compute_venturi_loss_coeff(1.0, 0.0)
++        self.assertEqual(k_straight, 0.0)
++        self.assertEqual(stall_straight, 0.0)
++
++        # 2. C0 continuity across former 8 deg cliff AND 15 deg vena-contracta transition AND 45..90 deg
++        for boundary in (8.0, 15.0, 45.0):
++            k_lo, _ = verify.compute_venturi_loss_coeff(0.64, boundary)
++            k_hi, _ = verify.compute_venturi_loss_coeff(0.64, boundary + 0.01)
++            self.assertLess(abs(k_hi - k_lo), 0.002, msg=f"discontinuity detected near {boundary} deg: {k_lo} -> {k_hi}")
++
++        # 90 deg flat orifice plate does not overflow tan(pi/2)
++        k_90, s_90 = verify.compute_venturi_loss_coeff(0.64, 90.0)
++        self.assertTrue(math.isfinite(k_90) and k_90 > 2.0)
++        self.assertEqual(s_90, 1.0)
++
++        # 3. Physical interior friction-vs-stall optimum near 4 deg, then strictly increasing with stall
++        k_1, _ = verify.compute_venturi_loss_coeff(0.64, 1.0)
++        k_4, _ = verify.compute_venturi_loss_coeff(0.64, 4.0)
++        k_7, _ = verify.compute_venturi_loss_coeff(0.64, 7.0)
++        k_10, _ = verify.compute_venturi_loss_coeff(0.64, 10.0)
++        k_15, _ = verify.compute_venturi_loss_coeff(0.64, 15.0)
++        k_25, _ = verify.compute_venturi_loss_coeff(0.64, 25.0)
++        k_45, _ = verify.compute_venturi_loss_coeff(0.64, 45.0)
++        self.assertGreater(k_1, k_4)
++        self.assertLess(k_4, k_7)
++        self.assertLess(k_7, k_10)
++        self.assertLess(k_10, k_15)
++        self.assertLess(k_15, k_25)
++        self.assertLess(k_25, k_45)
++
++        # 4. Kline-Reneau area-ratio stall intensification: at 10 deg, higher AR (smaller beta) has higher stall factor
++        _, stall_b80 = verify.compute_venturi_loss_coeff(0.80, 10.0)
++        _, stall_b64 = verify.compute_venturi_loss_coeff(0.64, 10.0)
++        _, stall_b50 = verify.compute_venturi_loss_coeff(0.50, 10.0)
++        _, stall_b35 = verify.compute_venturi_loss_coeff(0.35, 10.0)
++        self.assertLess(stall_b80, stall_b64)
++        self.assertLess(stall_b64, stall_b50)
++        self.assertLess(stall_b50, stall_b35)
++
++    def test_incompressible_mach_gate_and_angle_bounds_fail_closed(self) -> None:
++        # Tight contraction beta=0.05 at 6.0 m/s -> U_throat = 120 m/s, Ma = 0.350 > 0.30 -> rejected!
++        with self.assertRaises(verify.CheckFailure) as ctx1:
++            verify.evaluate_venturi_collar(0.20, 0.05, 7.0, 6.0, hybrid_em_coil=True)
++        self.assertIn("Mach", str(ctx1.exception))
++
++        # Supersonic throat beta=0.01 at 6.0 m/s -> U_throat = 600 m/s, Ma = 1.75 -> rejected!
++        with self.assertRaises(verify.CheckFailure) as ctx2:
++            verify.evaluate_venturi_collar(0.20, 0.01, 7.0, 6.0, hybrid_em_coil=True)
++        self.assertIn("Mach", str(ctx2.exception))
++
++        # High duct speed crossing exact Ma = 0.30 boundary
++        u_just_below = 0.299 * verify.A_SOUND_M_S * 0.64
++        u_just_above = 0.301 * verify.A_SOUND_M_S * 0.64
++        r_ok = verify.evaluate_venturi_collar(0.20, 0.64, 7.0, u_just_below, hybrid_em_coil=True)
++        self.assertLess(r_ok["Ma_throat"], 0.30)
++        with self.assertRaises(verify.CheckFailure) as ctx3:
++            verify.evaluate_venturi_collar(0.20, 0.64, 7.0, u_just_above, hybrid_em_coil=True)
++        self.assertIn("Mach", str(ctx3.exception))
++
++        # Invalid angles and saturation speed fail closed
++        for bad_call in (
++            (0.20, 0.64, 0.0, 4.0, True, 6, 0.0),      # beta < 1 with 0 deg diffuser cannot expand in finite length
++            (0.20, 0.64, 90.1, 4.0, True, 6, 0.0),     # > 90 deg diffuser half-angle
++            (0.20, 0.64, 7.0, 4.0, True, 6, -1.0),     # negative U_sat
++            (0.20, 0.64, 7.0, 4.0, True, 6, float("nan")),
++            (0.20, 0.64, 7.0, 4.0, True, 6, float("inf")),
++        ):
++            with self.assertRaises(verify.CheckFailure):
++                verify.evaluate_venturi_collar(*bad_call)
++
++    def test_certificate_controls_and_diagnostics_are_consistent(self) -> None:
++        cert = verify.run_verification()
++        self.assertEqual(cert["certificate_version"], "1.1.0")
++        self.assertEqual(len(cert["must_fail_controls"]), 8)
++        self.assertTrue(all(c["rejected"] for c in cert["must_fail_controls"]))
++        diag = cert["physical_hardening_diagnostics"]
++        self.assertLess(diag["turndown_1p8ms_legacy_plus6_power_ratio"], 0.46)
++        self.assertLess(diag["diffuser_loss_4deg_opt_K"], diag["diffuser_loss_7deg_design_K"])
++        self.assertLess(diag["diffuser_loss_7deg_design_K"], diag["diffuser_loss_15deg_stall_K"])
++        self.assertLess(diag["diffuser_loss_15deg_stall_K"], diag["diffuser_loss_25deg_stall_K"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_verify_O_safety.py b/tests/test_verify_O_safety.py
+index bc45269..43c6d79 100644
+--- a/tests/test_verify_O_safety.py
++++ b/tests/test_verify_O_safety.py
+@@ -38,7 +38,7 @@ class VerifyOptimizedModeTests(unittest.TestCase):
+             )
+             self.assertEqual(proc.returncode, 0, msg=f"flags={flags} stderr={proc.stderr}")
+             self.assertIn("[PASS]", proc.stdout)
+-            self.assertIn("(5/5 controls): OK", proc.stdout)
++            self.assertIn("(8/8 controls): OK", proc.stdout)
+ 
+     def test_clean_write_is_idempotent_and_drift_is_rejected(self) -> None:
+         with tempfile.TemporaryDirectory() as td:
+diff --git a/tests/test_verify_nan_zoneb.py b/tests/test_verify_nan_zoneb.py
+index 57656c9..d55e570 100644
+--- a/tests/test_verify_nan_zoneb.py
++++ b/tests/test_verify_nan_zoneb.py
+@@ -54,7 +54,7 @@ class VenturiHardeningTests(unittest.TestCase):
+                 check=False,
+             )
+             _req(proc.returncode == 0, f"flags={flags} rc={proc.returncode} stderr={proc.stderr}")
+-            _req("(5/5 controls): OK" in proc.stdout, f"unexpected stdout: {proc.stdout!r}")
++            _req("(8/8 controls): OK" in proc.stdout, f"unexpected stdout: {proc.stdout!r}")
+             outputs.append(proc.stdout)
+         _req(outputs[0] == outputs[1] == outputs[2], "stdout differed across isolated R4 modes")
+ 
+@@ -62,7 +62,7 @@ class VenturiHardeningTests(unittest.TestCase):
+         with tempfile.TemporaryDirectory() as td:
+             cert_path = Path(td) / "results" / "certificate.json"
+             rc, out, err = _run_main_inproc(cert_path, ["--write"])
+-            _req(rc == 0 and "(5/5 controls): OK" in out, f"--write failed: rc={rc} out={out} err={err}")
++            _req(rc == 0 and "(8/8 controls): OK" in out, f"--write failed: rc={rc} out={out} err={err}")
+             _req(cert_path.read_bytes() == orig, "--write drifted from committed canonical bytes")
+             # Re-writing over existing regular file stays idempotent
+             rc2, _out2, err2 = _run_main_inproc(cert_path, ["--write"])
+@@ -116,8 +116,8 @@ class VenturiHardeningTests(unittest.TestCase):
+             "ZB03_5000_digit_int": orig_text.replace('"diam_mm": 200', '"diam_mm": ' + ("9" * 5000)),
+             "ZB06_bool_as_int": orig_text.replace('"rejected": true', '"rejected": 1', 1),
+             "ZB07_duplicate_key": orig_text.replace(
+-                '"certificate_version": "1.0.0",',
+-                '"certificate_version": "0.0.0",\n  "certificate_version": "1.0.0",',
++                '"certificate_version": "1.1.0",',
++                '"certificate_version": "0.0.0",\n  "certificate_version": "1.1.0",',
+                 1,
+             ),
+             "ZB08_int_as_float": orig_text.replace('"reeds": 6', '"reeds": 6.0', 1),
+diff --git a/verify.py b/verify.py
+index b9b6924..137fe99 100644
+--- a/verify.py
++++ b/verify.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""Deterministic Venturi fluid-loss + Pure PVDF vs. M55J/PCB-Coil Hybrid aeroelastic harvester verifier for aska-physical/venturi-collars."""
++"""Deterministic Venturi fluid-loss + Pure PVDF vs. M55J/PCB-Coil Hybrid aeroelastic harvester verifier for aska-physical/venturi-collars (v1.1.0)."""
+ 
+ from __future__ import annotations
+ 
+@@ -17,6 +17,14 @@ ROOT = Path(__file__).resolve().parent
+ CERT_PATH = ROOT / "results" / "certificate.json"
+ MAX_CERT_BYTES = 1_048_576
+ 
++# Standard dry air at 20 C (rho = 1.204 kg/m^3, gamma = 1.4, R = 287.05 J/(kg*K))
++RHO_AIR_KG_M3 = 1.204
++GAMMA_AIR = 1.4
++R_AIR_J_KG_K = 287.05
++T_AIR_K = 293.15
++A_SOUND_M_S = math.sqrt(GAMMA_AIR * R_AIR_J_KG_K * T_AIR_K)
++MAX_INCOMPRESSIBLE_MACH = 0.30
++
+ 
+ class CheckFailure(RuntimeError):
+     """Raised when a physical invariant, finite-value guard, or canonical certificate check fails."""
+@@ -53,6 +61,13 @@ def strict_finite_min(bound: Any, value: Any, name: str) -> float:
+     return fb if fb <= fv else fv
+ 
+ 
++def strict_finite_max(bound: Any, value: Any, name: str) -> float:
++    """NaN-safe lower clamp: rejects non-finite arguments instead of silently swallowing NaN."""
++    fb = strict_finite(bound, f"{name}.bound")
++    fv = strict_finite(value, f"{name}.value")
++    return fb if fb >= fv else fv
++
++
+ def render_canonical_cert_bytes(cert: dict[str, Any]) -> bytes:
+     """Render deterministic LF-terminated canonical JSON bytes, forbidding NaN/Infinity."""
+     return (json.dumps(cert, indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+@@ -92,6 +107,76 @@ def write_canonical_cert_bytes(cert_path: Path, payload: bytes) -> None:
+     cert_path.write_bytes(payload)
+ 
+ 
++def compute_venturi_loss_coeff(
++    area_ratio_beta: float,
++    diffuser_half_angle_deg: float,
++    f_darcy: float = 0.020,
++) -> tuple[float, float]:
++    """Continuous conical Venturi minor-loss coefficient K_venturi(beta, 2*theta) referenced to duct dynamic head.
++
++    Combines smooth contraction loss, conical wall Darcy friction integrated along slant length,
++    Gibson/Idelchik conical expansion-stall factor with Kline-Reneau (2*theta, AR=1/beta) stall
++    intensification, and smooth sharp-baffle vena-contracta onset (C_c: 1.0 -> 0.61 over 15..45 deg).
++    Replaces v1.0.0's flat <=8 deg constant and discontinuous Borda-Carnot cliff.
++    """
++    area_ratio_beta = strict_finite(area_ratio_beta, "area_ratio_beta", positive=True)
++    require(area_ratio_beta <= 1.0, f"area_ratio_beta must be <= 1.0, got {area_ratio_beta!r}")
++    diffuser_half_angle_deg = strict_finite(diffuser_half_angle_deg, "diffuser_half_angle_deg", non_negative=True)
++    require(diffuser_half_angle_deg <= 90.0, f"diffuser_half_angle_deg must be <= 90.0, got {diffuser_half_angle_deg!r}")
++    f_darcy = strict_finite(f_darcy, "f_darcy", non_negative=True)
++
++    if area_ratio_beta == 1.0:
++        return 0.0, 0.0
++
++    require(
++        diffuser_half_angle_deg > 0.0,
++        f"diffuser_half_angle_deg must be > 0 when area_ratio_beta < 1.0, got {diffuser_half_angle_deg!r}",
++    )
++    th_rad = math.radians(diffuser_half_angle_deg)
++    ar = 1.0 / area_ratio_beta
++    k_contr = 0.04 * (ar**2 - 1.0)
++    k_fric = (f_darcy / (8.0 * math.sin(th_rad))) * (ar**2 - 1.0)
++
++    if diffuser_half_angle_deg >= 45.0:
++        k_exp_base = 1.0
++    else:
++        k_exp_base = strict_finite_min(1.0, 3.2 * (math.tan(th_rad) ** 1.25), "k_exp_base")
++
++    # Kline-Reneau area-ratio stall intensification: larger AR=1/beta separates at smaller full angle 2*theta
++    two_theta_deg = 2.0 * diffuser_half_angle_deg
++    two_theta_stall_deg = 16.0 / ((ar - 1.0) ** 0.35)
++    stall_excess = strict_finite_max(0.0, (two_theta_deg - two_theta_stall_deg) / two_theta_stall_deg, "stall_excess")
++    k_exp = strict_finite_min(1.0, k_exp_base * (1.0 + 0.5 * stall_excess), "k_exp")
++
++    # Smooth vena-contracta ramp for sharply separated diffusers/baffles (15 deg -> 45 deg: C_c = 1.0 -> 0.61)
++    if diffuser_half_angle_deg <= 15.0:
++        c_c = 1.0
++    else:
++        s_vc = strict_finite_min(1.0, (diffuser_half_angle_deg - 15.0) / 30.0, "s_vc")
++        c_c = 1.0 - s_vc * (1.0 - 0.61)
++
++    k_diff = k_fric + k_exp * ((ar / c_c - 1.0) ** 2)
++    return strict_finite(k_contr + k_diff, "K_venturi", non_negative=True), k_exp
++
++
++def supercritical_vel_factor(
++    U_throat_m_s: float,
++    U_crit_throat_m_s: float,
++    U_sat_m_s: float = 0.0,
++) -> float:
++    """Dimensionless supercritical Hopf flutter amplitude factor sqrt((U_t^2 - U_c^2) / (U_c^2 + U_sat^2)).
++
++    Defaults to U_sat_m_s = 0.0 (pure dimensionless sqrt((U_t/U_c)^2 - 1)), removing v1.0.0's
++    unexplained dimensional '+ 6.0' (m^2/s^2) denominator constant.
++    """
++    u_t = strict_finite(U_throat_m_s, "U_throat_m_s", non_negative=True)
++    u_c = strict_finite(U_crit_throat_m_s, "U_crit_throat_m_s", positive=True)
++    u_s = strict_finite(U_sat_m_s, "U_sat_m_s", non_negative=True)
++    if u_t <= u_c:
++        return 0.0
++    return strict_finite(math.sqrt((u_t**2 - u_c**2) / (u_c**2 + u_s**2)), "vel_factor", non_negative=True)
++
++
+ def evaluate_venturi_collar(
+     duct_diam_m: float,
+     area_ratio_beta: float,
+@@ -99,25 +184,30 @@ def evaluate_venturi_collar(
+     U_duct_m_s: float,
+     hybrid_em_coil: bool = True,
+     num_reeds: int = 6,
++    U_sat_m_s: float = 0.0,
+ ) -> dict[str, float]:
+     duct_diam_m = strict_finite(duct_diam_m, "duct_diam_m", positive=True)
+     area_ratio_beta = strict_finite(area_ratio_beta, "area_ratio_beta", positive=True)
+     require(area_ratio_beta <= 1.0, f"area_ratio_beta must be <= 1.0, got {area_ratio_beta!r}")
+     diffuser_half_angle_deg = strict_finite(diffuser_half_angle_deg, "diffuser_half_angle_deg", non_negative=True)
++    require(diffuser_half_angle_deg <= 90.0, f"diffuser_half_angle_deg must be <= 90.0, got {diffuser_half_angle_deg!r}")
+     U_duct_m_s = strict_finite(U_duct_m_s, "U_duct_m_s", non_negative=True)
+     require(type(hybrid_em_coil) is bool, "hybrid_em_coil must be bool")
+     require(type(num_reeds) is int and num_reeds >= 1, "num_reeds must be positive int")
++    U_sat_m_s = strict_finite(U_sat_m_s, "U_sat_m_s", non_negative=True)
+ 
+-    rho_air = 1.204
++    rho_air = RHO_AIR_KG_M3
+     A_duct = 0.25 * math.pi * (duct_diam_m**2)
+     Q_m3_s = A_duct * U_duct_m_s
+     U_throat = U_duct_m_s / area_ratio_beta
++    Ma_throat = strict_finite(U_throat / A_SOUND_M_S, "Ma_throat", non_negative=True)
++    require(
++        Ma_throat <= MAX_INCOMPRESSIBLE_MACH,
++        f"throat Mach number {Ma_throat:.4f} exceeds incompressible validity limit {MAX_INCOMPRESSIBLE_MACH:.2f}",
++    )
+     q_duct = 0.5 * rho_air * (U_duct_m_s**2)
+ 
+-    if diffuser_half_angle_deg <= 8.0:
+-        K_venturi = 0.04 * (1.0 / area_ratio_beta**2 - 1.0) + 0.13 * ((1.0 / area_ratio_beta - 1.0) ** 2)
+-    else:
+-        K_venturi = ((1.0 / (0.61 * area_ratio_beta) - 1.0) ** 2)
++    K_venturi, diffuser_stall_factor = compute_venturi_loss_coeff(area_ratio_beta, diffuser_half_angle_deg)
+ 
+     reed_L_m, reed_W_m = 0.070, 0.030
+     t_cfrp_m, t_pvdf_tot = 35e-6, 84e-6
+@@ -143,7 +233,11 @@ def evaluate_venturi_collar(
+             "U_duct_m_s": U_duct_m_s,
+             "U_throat_m_s": round(U_throat, 3),
+             "U_crit_throat_m_s": round(U_crit_throat, 3),
++            "Ma_throat": round(Ma_throat, 5),
++            "K_venturi": round(K_venturi, 4),
++            "diffuser_stall_factor": round(diffuser_stall_factor, 4),
+             "f_flutter_Hz": round(f_flutter_Hz, 2),
++            "tip_amp_mm": 0.0,
+             "dP_total_Pa": round(dP_total_Pa, 3),
+             "P_fluid_loss_mW": round(P_fluid_W * 1e3, 2),
+             "P_piezo_only_mW": 0.0,
+@@ -151,7 +245,7 @@ def evaluate_venturi_collar(
+             "peak_cfrp_strain_pct": 0.0,
+         }
+ 
+-    vel_factor = math.sqrt((U_throat**2 - U_crit_throat**2) / (U_crit_throat**2 + 6.0))
++    vel_factor = supercritical_vel_factor(U_throat, U_crit_throat, U_sat_m_s=U_sat_m_s)
+     tip_amp_m = strict_finite_min(0.0040, 0.0026 * vel_factor, "tip_amp_m")
+     y_max = 0.5 * t_cfrp_m + t_pvdf_tot
+     peak_strain = 3.52 * tip_amp_m * y_max / (reed_L_m**2)
+@@ -182,7 +276,11 @@ def evaluate_venturi_collar(
+         "U_duct_m_s": U_duct_m_s,
+         "U_throat_m_s": round(U_throat, 3),
+         "U_crit_throat_m_s": round(U_crit_throat, 3),
++        "Ma_throat": round(Ma_throat, 5),
++        "K_venturi": round(K_venturi, 4),
++        "diffuser_stall_factor": round(diffuser_stall_factor, 4),
+         "f_flutter_Hz": round(f_flutter_Hz, 2),
++        "tip_amp_mm": round(tip_amp_m * 1e3, 3),
+         "dP_total_Pa": round(dP_total_Pa, 3),
+         "P_fluid_loss_mW": round(P_fluid_W * 1e3, 2),
+         "P_piezo_only_mW": round(P_piezo_mW, 4),
+@@ -201,6 +299,23 @@ def run_verification() -> dict[str, Any]:
+     straight_duct_15ms = evaluate_venturi_collar(0.20, 1.00, 7.0, 1.5, hybrid_em_coil=True)
+     venturi_duct_15ms = evaluate_venturi_collar(0.20, 0.64, 7.0, 1.5, hybrid_em_coil=True)
+     bluff_orifice_4ms = evaluate_venturi_collar(0.20, 0.50, 45.0, 4.0, hybrid_em_coil=True)
++    stalled_15deg_4ms = evaluate_venturi_collar(0.20, 0.64, 15.0, 4.0, hybrid_em_coil=True)
++    stalled_25deg_4ms = evaluate_venturi_collar(0.20, 0.64, 25.0, 4.0, hybrid_em_coil=True)
++    opt_4deg_4ms = evaluate_venturi_collar(0.20, 0.64, 4.0, 4.0, hybrid_em_coil=True)
++
++    # Quantify the v1.0.0 unexplained +6.0 m^2/s^2 denominator distortion at 1.8 m/s turndown
++    u_t_18 = sweep_hybrid[0]["U_throat_m_s"]
++    u_c_18 = sweep_hybrid[0]["U_crit_throat_m_s"]
++    vf_clean_18 = supercritical_vel_factor(u_t_18, u_c_18, U_sat_m_s=0.0)
++    vf_legacy_plus6_18 = supercritical_vel_factor(u_t_18, u_c_18, U_sat_m_s=math.sqrt(6.0))
++    legacy_plus6_power_ratio = (vf_legacy_plus6_18 / vf_clean_18) ** 2
++
++    # Confirm high-Mach choked/compressible throat (beta=0.05 at 6 m/s -> U_t=120 m/s, Ma=0.35 > 0.30) is rejected
++    high_mach_rejected = False
++    try:
++        evaluate_venturi_collar(0.20, 0.05, 7.0, 6.0, hybrid_em_coil=True)
++    except CheckFailure as exc:
++        high_mach_rejected = "Mach" in str(exc)
+ 
+     sensor_demand_mW = 0.08
+     require(
+@@ -222,16 +337,29 @@ def run_verification() -> dict[str, Any]:
+         {"control": "unaccelerated_straight_duct_starts_at_1.5ms_turndown", "rejected": straight_duct_15ms["P_total_harvested_mW"] == 0.0 and venturi_duct_15ms["P_total_harvested_mW"] > 0.01},
+         {"control": "abrupt_45deg_baffle_meets_15Pa_hvac_static_pressure_limit", "rejected": bluff_orifice_4ms["dP_total_Pa"] > 15.0 and sweep_hybrid[2]["dP_total_Pa"] < 6.0},
+         {"control": "reed_exceeds_m55j_0.8pct_ultimate_strain_at_6ms", "rejected": sweep_hybrid[3]["peak_cfrp_strain_pct"] < 0.25},
++        {"control": "unexplained_plus6_denominator_preserves_turndown_harvest_within_50pct", "rejected": legacy_plus6_power_ratio < 0.50},
++        {"control": "stalled_15deg_diffuser_matches_7deg_minor_loss", "rejected": opt_4deg_4ms["K_venturi"] < sweep_hybrid[2]["K_venturi"] < stalled_15deg_4ms["K_venturi"] < stalled_25deg_4ms["K_venturi"] and stalled_15deg_4ms["dP_total_Pa"] > 1.5 * sweep_hybrid[2]["dP_total_Pa"]},
++        {"control": "incompressible_model_accepts_high_mach_choked_throat", "rejected": high_mach_rejected and sweep_hybrid[3]["Ma_throat"] < 0.05},
+     ]
+     failed_controls = [c["control"] for c in controls if not c["rejected"]]
+     require(not failed_controls, f"must-fail controls did not reject: {failed_controls}")
+ 
+     return {
+         "repository": "aska-physical/venturi-collars",
+-        "certificate_version": "1.0.0",
++        "certificate_version": "1.1.0",
+         "duct_geometry": {"diam_mm": 200, "throat_area_ratio_beta": 0.64, "diffuser_half_angle_deg": 7.0, "reeds": 6},
+         "pure_pvdf_4ms_negative_finding_mW": piezo_only_4ms["P_total_harvested_mW"],
+         "hybrid_cfrp_pcb_coil_sweep": sweep_hybrid,
++        "physical_hardening_diagnostics": {
++            "a_sound_20C_m_s": round(A_SOUND_M_S, 3),
++            "incompressible_mach_limit": MAX_INCOMPRESSIBLE_MACH,
++            "turndown_1p8ms_legacy_plus6_power_ratio": round(legacy_plus6_power_ratio, 4),
++            "diffuser_loss_4deg_opt_K": opt_4deg_4ms["K_venturi"],
++            "diffuser_loss_7deg_design_K": sweep_hybrid[2]["K_venturi"],
++            "diffuser_loss_15deg_stall_K": stalled_15deg_4ms["K_venturi"],
++            "diffuser_loss_25deg_stall_K": stalled_25deg_4ms["K_venturi"],
++            "dP_15deg_stall_at_4ms_Pa": stalled_15deg_4ms["dP_total_Pa"],
++        },
+         "telemetry_power_margin_at_4ms_x": round(sweep_hybrid[2]["P_total_harvested_mW"] / sensor_demand_mW, 2),
+         "must_fail_controls": controls,
+     }
+@@ -252,7 +380,7 @@ def main() -> int:
+         return 1
+     passed_controls = sum(1 for c in cert["must_fail_controls"] if c["rejected"])
+     total_controls = len(cert["must_fail_controls"])
+-    print(f"[PASS] venturi-collars Venturi dP + PVDF negative finding + Hybrid CFRP-Coil checks ({passed_controls}/{total_controls} controls): OK")
++    print(f"[PASS] venturi-collars v1.1.0 Venturi dP + Stall + Mach + PVDF negative finding + Hybrid CFRP-Coil checks ({passed_controls}/{total_controls} controls): OK")
+     return 0
+ 
+ 

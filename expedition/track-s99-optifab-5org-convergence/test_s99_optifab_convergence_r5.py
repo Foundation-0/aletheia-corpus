@@ -46,6 +46,16 @@ def expect_raises(fn: Any, *args: Any, **kwargs: Any) -> None:
     raise TestFailure(f"expected VerificationError from {fn}")
 
 
+def expect_raises_msg(fn: Any, needle: str, *args: Any, **kwargs: Any) -> None:
+    try:
+        fn(*args, **kwargs)
+    except ver.VerificationError as exc:
+        if needle not in str(exc):
+            raise TestFailure(f"expected {needle!r} in VerificationError {exc!r}") from exc
+        return
+    raise TestFailure(f"expected VerificationError({needle!r}) from {fn}")
+
+
 def _resign(cert: dict[str, Any]) -> dict[str, Any]:
     out = copy.deepcopy(cert)
     p_sha = oracle.sha256_canonical(out["payload"])
@@ -171,6 +181,46 @@ def test_01_baseline_and_field_complete_sec_fr0_fr1() -> None:
     disk_cert = ver.verify_certificate_file(ver.DEFAULT_CERT_PATH)
     expect(disk_cert == cert, "disk certificate diverges from oracle")
 
+    # S99-VER-03: Zero mutable global aliases in oracle.build_certificate() + live in-process forgery/TypeError resistance
+    def _mutable_ids(obj: Any) -> set[int]:
+        ids: set[int] = set()
+        stk: list[Any] = [obj]
+        while stk:
+            cur = stk.pop()
+            if type(cur) is dict:
+                ids.add(id(cur))
+                stk.extend(cur.values())
+            elif type(cur) is list:
+                ids.add(id(cur))
+                stk.extend(cur)
+            elif type(cur) is tuple:
+                stk.extend(cur)
+        return ids
+
+    global_mut_ids = _mutable_ids(
+        (
+            oracle.PROPOSAL_MESH_NODES,
+            oracle.THREE_NODE_EXECUTION_NODES,
+            oracle.UPSTREAM_OPTIFAB_PIN,
+            oracle.ASKA_PUBLIC_SIBLING_HEADS,
+            oracle.UPSTREAM_EXPEDITION_CERTS,
+        )
+    )
+    cert_mut_ids = _mutable_ids(cert)
+    expect(len(global_mut_ids & cert_mut_ids) == 0, "oracle.build_certificate() aliased mutable module globals")
+
+    inproc_title = oracle.build_certificate()
+    orig_title = oracle.PROPOSAL_MESH_NODES[0]["title"]
+    inproc_title["payload"]["pillar_3_proposals_k8_5org_mesh"]["proposals"][0]["title"] = "FORGED_TITLE"
+    expect(oracle.PROPOSAL_MESH_NODES[0]["title"] == orig_title, "mutating cert title must not mutate oracle global")
+    expect_raises(ver.secondary_audit_payload, inproc_title["payload"])
+    expect_raises(ver.verify_certificate_dict, _resign(inproc_title))
+
+    inproc_none = oracle.build_certificate()
+    inproc_none["payload"]["pillar_3_proposals_k8_5org_mesh"]["proposals"][0]["required_orgs"] = None
+    expect(oracle.PROPOSAL_MESH_NODES[0]["required_orgs"] is not None, "mutating required_orgs must not mutate global")
+    expect_raises(ver.secondary_audit_payload, inproc_none["payload"])
+
     def check_sec_rejects(tampered_payload: dict[str, Any], tag: str) -> None:
         try:
             ver.secondary_audit_payload(tampered_payload)
@@ -272,8 +322,23 @@ def test_02_strict_rational_and_tree_parsers() -> None:
 
     expect(ver._parse_q_strict("-3/5", "neg") == Fraction(-3, 5), "negative rational parse")
     expect(ver._parse_q_strict("7", "int") == Fraction(7, 1), "int rational parse")
+    # S99-VER-01: exact 620-digit rational boundary PASS, 621-digit & 5000-digit FAIL cleanly (zero raw ValueError!), and >2 slashes
+    expect(ver._parse_q_strict("9" * ver.MAX_INT_DIGITS, "q620") == Fraction(int("9" * ver.MAX_INT_DIGITS), 1), "620-digit rational")
+    expect_raises_msg(ver._parse_q_strict, "invalid rational format", "1/2/3", "q3")
+    expect_raises_msg(ver._parse_q_strict, "rational digits exceed", "9" * (ver.MAX_INT_DIGITS + 1), "q621")
+    expect_raises_msg(ver._parse_q_strict, "rational digits exceed", "9" * 5000, "q5000")
+    expect_raises_msg(ver._parse_q_strict, "rational digits exceed", "1/" + "9" * 5000, "q5000_den")
     for bad_q in (123, "", "/", "1/", "/2", "-/2", "1/2/3", "1/a", "a/2", "1/0", "1/-2", "2/4", "4/2", "1/1", "1/\u0662"):
         expect_raises(ver._parse_q_strict, bad_q, "bad_q")
+
+    # S99-VER-01 4-surface check: re-signed 5000-digit rational string fails cleanly on SEC, FR0, FR1 (zero raw ValueError)
+    for big_q in ("9" * 5000, "1/" + "9" * 5000):
+        big_cert = oracle.build_certificate()
+        big_cert["payload"]["pillar_1_optifab14_defects_and_repairs"]["defect_14_1_outage_constant"]["double_subtracted_const_kw_q"] = big_q
+        big_cert = _resign(big_cert)
+        expect_raises_msg(ver.secondary_audit_payload, "rational digits exceed", big_cert["payload"])
+        expect_raises_msg(ver.verify_payload_dict, "rational digits exceed", big_cert["payload"])
+        expect_raises_msg(ver.verify_certificate_dict, "rational digits exceed", big_cert)
 
     # Exact depth == 64 boundary PASS & depth == 65 FAIL
     d64: Any = 1
@@ -427,16 +492,18 @@ def test_04_r11_lean_static_and_live_gate() -> None:
     found = ver.static_scan_lean(real_src)
     expect(len(found) == 18, "expected 18 theorems")
 
-    # Zero false positives on clean `decide (native := false)`, nested comments, and `--` inside `/- ... -/`!
+    # Zero false positives on clean controls (decide (native := false / Bool.false), export, attribute [simp], nested comments)
     expect(ver._strip_lean_comments("/- -- -/\n") == "\n", "dash inside block comment must not eat closer")
     clean_with_decide = (
         real_src
         + "\n/- outer /- nested sorry -- axiom -/ comment -/\n"
         + "-- line comment with sorry and native_decide\n"
+        + "export Nat (succ)\n"
+        + "attribute [simp] init_eq\n"
         + "def cleanDecCheck : Bool := by decide (native := false)\n"
         + "def cleanDecBoolFalse : Bool := by decide (native := Bool.false)\n"
     )
-    expect(len(ver.static_scan_lean(clean_with_decide)) == 18, "0 FP on decide (native := false)")
+    expect(len(ver.static_scan_lean(clean_with_decide)) == 18, "0 FP on clean controls")
 
     # Comment & structural scanner errors (`-/ /-` kills M083 & M084; lone `«` kills M089; empty expected kills M092/M093!)
     expect_raises(ver._strip_lean_comments, "-/ /-")
@@ -449,8 +516,12 @@ def test_04_r11_lean_static_and_live_gate() -> None:
     expect_raises(ver.static_scan_lean, "def x := 1\n", ())
     expect_raises(ver.static_scan_lean, real_src + "\ntheorem defect14_1_outage_constant_positive_error : 1 = 1 := rfl\n")
     expect_raises(ver.static_scan_lean, "theorem wrong_name : 1 = 1 := rfl\n")
+    # S99-VER-02 theorem-discovery regressions: private/protected theorem & lemma MUST be discovered & fail theorem-set check
+    expect_raises_msg(ver.static_scan_lean, "theorem set mismatch", real_src + "\nprivate theorem _priv_extra : 1 = 1 := rfl\n")
+    expect_raises_msg(ver.static_scan_lean, "theorem set mismatch", real_src + "\nprotected theorem _prot_extra : 1 = 1 := rfl\n")
+    expect_raises_msg(ver.static_scan_lean, "theorem set mismatch", real_src + "\nlemma _lem_extra : 1 = 1 := rfl\n")
 
-    # Exhaustive R11 escape snippets (every single pattern in FORBIDDEN_LEAN_PATTERNS!)
+    # Exhaustive R12 escape snippets (every single pattern in FORBIDDEN_LEAN_PATTERNS + all 9 AUDIT-199 live bypasses!)
     escape_snippets = [
         "import Init\n",
         "def f := sorry\n",
@@ -461,24 +532,33 @@ def test_04_r11_lean_static_and_live_gate() -> None:
         "unsafe def f := 1\n",
         "@[implemented_by x] def f := 1\n",
         "@[extern c_fn] def f := 1\n",
+        "@[csimp] private theorem _f_csimp : 1 = 1 := rfl\n",
+        "attribute [csimp] _f_csimp\n",
+        "noncomputable def _nc : Nat := 0\n",
         "@[export c_sym] def f (n : Nat) : Nat := n\n",
+        "attribute [export c_sym] f\n",
         "@[init] def myInit : IO Unit := pure ()\n",
+        "attribute [local init] myInit\n",
         "@[builtin_init] def myBInit : IO Unit := pure ()\n",
+        "attribute [builtin_init] myBInit\n",
         "def f := by native_decide\n",
         "def f := by decide +native\n",
         "def f := by decide +revert +native\n",
         "def f := by decide +revert (config := { native })\n",
+        "def f := { ({} : _) with native }\n",
         "def f := by decide (native := true)\n",
         "def f := by decide (native := false || true)\n",
         "def f := by decide (native := false == false)\n",
         "def f := by decide (native := false != true)\n",
         "def f := by decide (native := false.not)\n",
         "def f := by decide (native := false\n|| true)\n",
-        "def f := { native := false }\n",
+        "def f := by decide (native := false -- c\n|| true)\n",
         "def f : DecideConfig := default\n",
+        "def f : Decide.Config := default\n",
         "def f := Lean.ofReduceBool\n",
         "def f := Lean.ofReduceNat\n",
         "def f := Lean.trustCompiler\n",
+        "def f := Lean.Elab.Command.elabCommand\n",
         "def f := Classical.choice\n",
         "def f := Classical.em\n",
         "def f := Classical.byContradiction\n",
@@ -490,27 +570,35 @@ def test_04_r11_lean_static_and_live_gate() -> None:
         "def f := dbg_trace 1\n",
         "def f := _root_.dbgTrace (String.ofList []) (fun _ => 0)\n",
         "def f := dbgTraceVal 1\n",
+        "def f := dbgTraceValId 1\n",
         "def f := dbgTraceIfShared (String.ofList []) 1\n",
         "def f := dbgSleep 0 (fun _ => 0)\n",
         "def f := dbgStackTrace 0\n",
+        "def f : Nat := panicWithPosWithDecl (String.ofList []) (String.ofList []) 1 1 (String.ofList [])\n",
+        "def f : Nat := panic! (String.ofList [])\n",
+        "def f : Nat := unreachable!\n",
         "initialize x := pure ()\n",
         "builtin_initialize x := pure ()\n",
         "partial def f (n : Nat) : Nat := f n\n",
         "opaque f : Nat\n",
-        "export Nat (succ)\n",
         "run_cmd pure ()\n",
         "run_meta pure ()\n",
+        "#guard (1 + 1 == 2)\n",
         "#guard_msgs\n",
         "#exit\n",
         "#check Nat\n",
         "#synth Inhabited Nat\n",
         "#eval 1\n",
+        "#eval! 1\n",
         "#reduce 1\n",
         "#print Nat\n",
         "macro x : term => x\n",
+        "macro_rules | x => x\n",
         "elab x : term => x\n",
+        "elab_rules | x => x\n",
         "syntax foo := term\n",
-        "attribute [simp] posDiff\n",
+        "declare_syntax_cat _mc\n",
+        "local syntax ident : _mc\n",
         "local instance : Inhabited Nat := ⟨0⟩\n",
         "theorem t : True := trivial\n",
     ]
@@ -519,7 +607,7 @@ def test_04_r11_lean_static_and_live_gate() -> None:
             ver.static_scan_lean(real_src + "\n" + snip)
         except ver.VerificationError:
             continue
-        raise TestFailure(f"R11 Lean static scanner missed escape #{idx}: {snip!r}")
+        raise TestFailure(f"R12 Lean static scanner missed escape #{idx}: {snip!r}")
 
     # Unit-test _parse_lean_axiom_stdout
     good_lines = [
@@ -584,17 +672,74 @@ def test_04_r11_lean_static_and_live_gate() -> None:
             os.chmod(str(fake_lean), 0o600)
             expect(ver._find_lean_bin() is None, "non-executable lean must not match")
 
-            # 3. Executable fake lean printing VALID 18-theorem axiom stdout but exiting 1 (kills M107!)
+            # 3. Bad --version rc=1 with "4.36.0" & rc=0 with "4.99.0" (valid --stdin kills M098 + ALL L485 BoolOp mutants!)
             stdout_file = Path(hd) / "valid_axioms.txt"
             stdout_file.write_text(good_stdout, encoding="utf-8")
-            fake_lean.write_text(f"#!/bin/sh\ncat '{stdout_file}'\nexit 1\n", encoding="utf-8")
+            fake_lean.write_text(
+                f"#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'Lean (version 4.36.0, Release)'; exit 1; fi\ncat '{stdout_file}'\nexit 0\n",
+                encoding="utf-8",
+            )
             os.chmod(str(fake_lean), 0o700)
             expect(ver._find_lean_bin() == str(fake_lean), "HOME .local/bin/lean found")
             expect_raises(ver.verify_lean_companion, ver.DEFAULT_LEAN_PATH, True)
 
-            # 4. Executable fake lean printing VALID 18-theorem axiom stdout + exit 0 + non-empty stderr (kills M109!)
-            fake_lean.write_text(f"#!/bin/sh\ncat '{stdout_file}'\necho warn >&2\nexit 0\n", encoding="utf-8")
+            fake_lean.write_text(
+                f"#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'Lean (version 4.99.0, Release)'; exit 0; fi\ncat '{stdout_file}'\nexit 0\n",
+                encoding="utf-8",
+            )
             expect_raises(ver.verify_lean_companion, ver.DEFAULT_LEAN_PATH, True)
+
+            # 4. Executable fake lean with valid --version + valid 18-theorem axiom stdout but exiting 1 on --stdin
+            fake_lean.write_text(
+                f"#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'Lean (version 4.36.0, Release)'; exit 0; fi\ncat '{stdout_file}'\nexit 1\n",
+                encoding="utf-8",
+            )
+            expect_raises(ver.verify_lean_companion, ver.DEFAULT_LEAN_PATH, True)
+
+            # 5. Executable fake lean with valid --version + valid axiom stdout + exit 0 + non-empty stderr
+            fake_lean.write_text(
+                f"#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'Lean (version 4.36.0, Release)'; exit 0; fi\ncat '{stdout_file}'\necho warn >&2\nexit 0\n",
+                encoding="utf-8",
+            )
+            expect_raises(ver.verify_lean_companion, ver.DEFAULT_LEAN_PATH, True)
+
+            # 6. S99-VER-02 strict allowlist env scrub proof: poison ALL Lean/Elan/LD/DYLD vars & verify ALL are scrubbed!
+            poison_vars = (
+                "LEAN_PATH",
+                "LEAN_OPTS",
+                "LEAN_SRC_PATH",
+                "LEAN_SYSROOT",
+                "LEAN_CC",
+                "ELAN_TOOLCHAIN",
+                "ELAN_HOME",
+                "LD_PRELOAD",
+                "LD_LIBRARY_PATH",
+                "DYLD_INSERT_LIBRARIES",
+            )
+            scrub_check_script = (
+                "#!/bin/sh\n"
+                "for v in LEAN_PATH LEAN_OPTS LEAN_SRC_PATH LEAN_SYSROOT LEAN_CC ELAN_TOOLCHAIN ELAN_HOME LD_PRELOAD LD_LIBRARY_PATH DYLD_INSERT_LIBRARIES; do\n"
+                "  eval \"val=\\$$v\"\n"
+                "  if [ -n \"$val\" ]; then echo \"LEAK:$v\" >&2; exit 99; fi\n"
+                "done\n"
+                "if [ \"$1\" = \"--version\" ]; then echo 'Lean (version 4.36.0, Release)'; exit 0; fi\n"
+                f"cat '{stdout_file}'\n"
+                "exit 0\n"
+            )
+            fake_lean.write_text(scrub_check_script, encoding="utf-8")
+            saved_poison = {k: os.environ.get(k) for k in poison_vars}
+            try:
+                for k in poison_vars:
+                    os.environ[k] = "/poisoned/evil"
+                scrub_res = ver.verify_lean_companion(ver.DEFAULT_LEAN_PATH, require_live=True)
+                expect(scrub_res["live_lean_executed"] is True, "env-scrubbed live lean must succeed")
+                expect(scrub_res["theorem_count"] == 18, "env-scrubbed live lean 18 thms")
+            finally:
+                for k, old_v in saved_poison.items():
+                    if old_v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = old_v
     finally:
         shutil.which = orig_which
         if orig_home is None:
@@ -647,6 +792,16 @@ def test_05_upstream_pins_and_cli_entry_points() -> None:
             expect(ver.main([]) == 0, "default zero-arg check rc 0")
             sys.stderr = io.StringIO()
             expect(ver.main(["--check", str(Path(td) / "missing.json")]) == 1, "--check missing rc 1")
+            # S99-VER-01 CLI --check test on re-signed 5000-digit rational string: clean rc=1, zero Traceback!
+            big_q_path = Path(td) / "big_q_5000.json"
+            big_cert = oracle.build_certificate()
+            big_cert["payload"]["pillar_1_optifab14_defects_and_repairs"]["defect_14_1_outage_constant"]["double_subtracted_const_kw_q"] = "9" * 5000
+            big_cert = _resign(big_cert)
+            ver._write_json_atomic_0600(big_q_path, big_cert)
+            err_buf = io.StringIO()
+            sys.stderr = err_buf
+            expect(ver.main(["--check", str(big_q_path)]) == 1, "--check 5000-digit rational must fail cleanly rc=1")
+            expect("Traceback" not in err_buf.getvalue() and "rational digits exceed" in err_buf.getvalue(), "clean VerificationError on CLI 5000-digit rational")
             sys.stderr = io.StringIO()
             expect(ver.main(["--verify-lean"]) == 1, "--verify-lean without lean rc 1")
             sys.stderr = io.StringIO()

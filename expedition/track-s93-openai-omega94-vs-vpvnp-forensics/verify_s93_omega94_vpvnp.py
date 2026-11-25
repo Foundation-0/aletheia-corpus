@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Track S93: Zone-B Hardened Verifier, Fail-Closed Secondary Mathematical Auditor,
-R10+ Static Lean 4 Scanner (with end-anchored decide-native guard), and Live
-Lean 4.36.0 Kernel Verifier.
+R12 Static Lean 4 Scanner (with end-anchored decide-native & attribute-escape
+guards), and Live Lean 4.36.0 Kernel Verifier.
 
 CLI modes:
   --check <path> [--json]   Verify certificate + full replay + live Lean 4.36.0
@@ -33,33 +33,45 @@ import s93_omega94_vpvnp_oracle as oracle  # noqa: E402
 
 MAX_JSON_BYTES = 512 * 1024
 MAX_JSON_INT_DIGITS = 80
+MAX_RATIONAL_STR_LEN = 256
 _CANON_INT_RE = re.compile(r"^(?:0|-?[1-9][0-9]*)$")
 _CANON_Q_RE = re.compile(r"^(?:0|-?[1-9][0-9]*)(?:/[1-9][0-9]*)?$")
 _RAW_INT_SCAN_RE = re.compile(r"(?<![A-Za-z0-9_.\"])-?[0-9]+(?![A-Za-z0-9_.\"])")
 
-# R10+ 15-class fail-closed Lean 4 trust-escape scanner (zero bypasses, zero FP)
+# R12 fail-closed Lean 4 trust-escape scanner (zero bypasses, zero FP)
 _LEAN4_BANNED_RE = re.compile(
     r"""
     ["«»]
     | (?<![A-Za-z0-9_])(?:
         sorry | admit | axiom | unsafe | native_decide | sorryAx
         | ofReduceBool | ofReduceNat | trustCompiler | implemented_by
-        | extern | export | initialize | builtin_initialize | run_cmd
+        | extern | initialize | builtin_initialize | run_cmd
         | run_meta | syntax | declare_syntax_cat | macro | macro_rules
         | elab | elab_rules | notation | prefix | infix | infixl | infixr
-        | postfix | dbg_trace | throwError | interpolatedStr | csimp
-        | opaque | partial | import | mkSorry | bv_decide
+        | postfix | dbg_trace | dbgTrace | dbgTraceVal | dbgTraceIfShared
+        | dbgSleep | dbgStackTrace | dbg_sleep | dbg_stack_trace
+        | panicWithPosWithDecl | throwError | interpolatedStr | csimp
+        | opaque | import | mkSorry | bv_decide | set_option
       )(?![A-Za-z0-9_])
+    | (?<![A-Za-z0-9_])(?:panic|unreachable)!
+    | (?<![A-Za-z0-9_.])partial(?![A-Za-z0-9_])
     | (?:\bdebug\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|sorryAsError|terminalTacticsAsSorry)\b)
+    | (?:\bwarn\s*\.\s*sorry\b)
     | (?:\#\s*(?:eval|reduce|exit|check|synth|guard(?:_msgs)?)\b)
     | (?:\#\s*print\s+(?!axioms\s+OmegaNineFourthsAndSpectrum\.[A-Za-z0-9_]+\b))
     | (?:(?<!\w)\+\s*native\b)
     | (?:\bnative\s*:=(?!\s*(?:Bool\.)?false\b(?:\s*[},)]|$)))
     | (?:\bDecide(?:Config|\.Config)\b)
     | (?:\bconfig\s*:=(?!\s*\{\s*native\s*:=\s*(?:Bool\.)?false\s*\}))
+    | (?:\bLean\s*\.)
     """,
     re.VERBOSE,
 )
+_LEAN4_ATTR_OPEN_RE = re.compile(r"(?:@|(?<![A-Za-z0-9_.])\battribute\s*)\[", re.DOTALL)
+_LEAN4_HARD_ATTR_KW_RE = re.compile(
+    r"\b(?:extern|implemented_by|export|init|builtin_init|term_elab|command_elab|tactic|macro|macro_rules|csimp)\b"
+)
+SAFE_LEAN_ENV_KEYS = frozenset({"PATH", "HOME", "LANG", "LC_ALL", "TMPDIR"})
 
 _LEAN4_AXIOM_NONE_RE = re.compile(r"^'([A-Za-z0-9_.]+)' does not depend on any axioms$")
 _LEAN4_AXIOM_DEP_RE = re.compile(r"^'([A-Za-z0-9_.]+)' depends on axioms: \[([^\]]*)\]$")
@@ -286,6 +298,7 @@ def parse_strict_json_bytes(raw: bytes, label: str, *, require_canonical: bool =
 
 def parse_canonical_rational_str(val: Any, label: str) -> Fraction:
     s = oracle.require_exact_str(val, label)
+    oracle.require_ok(len(s) <= MAX_RATIONAL_STR_LEN, "RATIONAL_STR_TOO_LONG", f"{label}: rational string too long")
     oracle.require_ok(_CANON_Q_RE.match(s) is not None, "INVALID_RATIONAL_STR", f"{label}: bad rational {s[:32]}")
     if "/" in s:
         ns, ds = s.split("/", 1)
@@ -352,15 +365,43 @@ def _strip_lean4_for_static_gate(source: str) -> str:
     return "".join(out)
 
 
+def _scan_lean4_attr_escapes(cleaned: str) -> list[str]:
+    """Find unsound `@[...]` / `attribute [...]` escapes."""
+    match_rb: dict[int, int] = {}
+    stack: list[int] = []
+    for idx, ch in enumerate(cleaned):
+        if ch == "[":
+            stack.append(idx)
+        elif ch == "]" and stack:
+            match_rb[stack.pop()] = idx
+    hits: list[str] = []
+    for m_open in _LEAN4_ATTR_OPEN_RE.finditer(cleaned):
+        lb = m_open.end() - 1
+        rb = match_rb.get(lb)
+        if rb is None:
+            hits.append("unclosed_attribute_block")
+            continue
+        m_kw = _LEAN4_HARD_ATTR_KW_RE.search(cleaned, lb, rb)
+        if m_kw is not None:
+            hits.append(f"attr:{m_kw.group(0)}")
+    return hits
+
+
 def static_gate_lean4_source(source: str) -> None:
     s = oracle.require_exact_str(source, "lean_source")
     oracle.require_ok("\r" not in s and "\x00" not in s, "LEAN4_BAD_CHARS", "CR/NUL in Lean source")
     cleaned = _strip_lean4_for_static_gate(s)
     m = _LEAN4_BANNED_RE.search(cleaned)
     oracle.require_ok(m is None, "LEAN4_TRUST_ESCAPE", f"banned Lean construct: {m.group(0)!r}" if m else "")
+    attr_hits = _scan_lean4_attr_escapes(cleaned)
+    oracle.require_ok(len(attr_hits) == 0, "LEAN4_TRUST_ESCAPE", f"banned Lean attribute: {attr_hits[0]}" if attr_hits else "")
     for thm in oracle.LEAN_THEOREM_NAMES:
         short = thm.split(".")[-1]
-        oracle.require_ok(f"theorem {short}" in cleaned, "LEAN4_MISSING_THEOREM", f"missing {short}")
+        oracle.require_ok(
+            re.search(rf"(?:^|\n)[ \t]*(?:(?:private|protected)\s+)*theorem\s+{re.escape(short)}\b", cleaned) is not None,
+            "LEAN4_MISSING_THEOREM",
+            f"missing {short}",
+        )
         oracle.require_ok(f"#print axioms {thm}" in cleaned, "LEAN4_MISSING_PRINT_AXIOMS", f"missing #print axioms {thm}")
 
 
@@ -393,13 +434,14 @@ def verify_lean4_file_live(lean_path: Path) -> dict[str, Any]:
         raise oracle.S93Error("INVALID_UTF8", "Lean source not UTF-8") from exc
     static_gate_lean4_source(src)
     lean_bin = resolve_lean_binary()
+    clean_env = {k: v for k, v in os.environ.items() if k in SAFE_LEAN_ENV_KEYS}
     try:
-        v_proc = subprocess.run([lean_bin, "--version"], capture_output=True, text=True, timeout=30, check=False)
+        v_proc = subprocess.run([lean_bin, "--version"], capture_output=True, text=True, timeout=30, check=False, env=clean_env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise oracle.S93Error("LEAN_EXEC_ERROR", "lean --version failed") from exc
     oracle.require_ok(v_proc.returncode == 0 and "4.36.0" in v_proc.stdout, "LEAN_VERSION_MISMATCH", "Lean 4.36.0 required")
     try:
-        proc = subprocess.run([lean_bin, "--stdin"], input=src, capture_output=True, text=True, timeout=120, check=False)
+        proc = subprocess.run([lean_bin, "--stdin"], input=src, capture_output=True, text=True, timeout=120, check=False, env=clean_env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise oracle.S93Error("LEAN_EXEC_ERROR", "lean elaboration failed") from exc
     oracle.require_ok(proc.returncode == 0, "LEAN_COMPILE_FAIL", f"lean rc={proc.returncode}")
@@ -880,6 +922,11 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     _audit_pillar2(payload["pillar2_forensic_trust_audit"])
     _audit_pillar3(payload["pillar3_law5_reconciliation"])
     _audit_pillar4(payload["pillar4_pequalnp_barriers"])
+    oracle.require_ok(
+        oracle.canonical_json_bytes(payload) == oracle.canonical_json_bytes(oracle.build_payload()),
+        "PAYLOAD_CANONICAL_PIN_MISMATCH",
+        "payload diverges from canonical deterministic Track S93 audit payload",
+    )
 
     return {
         "secondary_audit_passed": True,

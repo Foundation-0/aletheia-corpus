@@ -14,12 +14,13 @@ Formalizes & certifies:
   - Pillar 3: Exact Architecture, Loop-Core 3x Amplification, Contractive Stability &
               8 GiB vs 32 GiB Hardware Roofline of thinkingmachines/Inkling-2-Mini
   - Pillar 4: Pinned Provenance (10 Upstream Expedition Certs + 2 Inkling-2-Mini Specs),
-              18-Theorem Pure-Init Lean 4.36.0 Pin & Law-4 Novelty Honesty (N1, n2_claims=0)
+              20-Theorem Pure-Init Lean 4.36.0 Pin & Law-4 Novelty Honesty (N1, n2_claims=0)
 """
 from __future__ import annotations
 
 from decimal import Decimal, localcontext
 from fractions import Fraction
+import copy
 import hashlib
 import json
 import math
@@ -31,7 +32,7 @@ MAX_JSON_DEPTH = 48
 MAX_INT_BITS = 2048
 
 LEAN_FILE_NAME = "BeyondLoraAndInklingLoop.lean"
-LEAN_FILE_SHA256 = "56bb515ffef3cfbcb89541f8645daff0b5e9320a5e04171a9a5d9f608d4a67c5"
+LEAN_FILE_SHA256 = "c430ffbb2b0ac376a31c35327d05073875f51c47237813fc9d5ab54eeae26b2f"
 LEAN_THEOREMS: tuple[str, ...] = (
     "S96BeyondLoraAndInklingLoop.lora_rank_starvation_unreachable_dim_universal",
     "S96BeyondLoraAndInklingLoop.lora_gauge_redundancy_d_eff_strictly_below_p_raw_universal",
@@ -50,6 +51,8 @@ LEAN_THEOREMS: tuple[str, ...] = (
     "S96BeyondLoraAndInklingLoop.moe_sparse_expert_flop_savings_universal",
     "S96BeyondLoraAndInklingLoop.vram_full_resident_roofline_obstruction_universal",
     "S96BeyondLoraAndInklingLoop.streaming_expert_subset_vram_fit_universal",
+    "S96BeyondLoraAndInklingLoop.per_pass_quant_noise_exceeds_contraction_universal",
+    "S96BeyondLoraAndInklingLoop.butterfly_head_budget_parity_and_bf16_ulp_threshold_universal",
     "S96BeyondLoraAndInklingLoop.s96_inkling2_and_beyond_lora_anchored_witnesses",
 )
 
@@ -351,6 +354,32 @@ def build_nullspace_projected_update(
     }
 
 
+def eval_per_pass_quant_noise(rho_q: Fraction, num_passes: int) -> Fraction:
+    """Exact pure-Q per-pass injected quantization-noise amplification sum_{i=0}^{k-1} rho^i."""
+    _check_exact_frac(rho_q, "rho_q")
+    _check_exact_int(num_passes, "num_passes")
+    require_ok(rho_q > Fraction(0), "INVALID_RHO", "rho_q must be strictly positive")
+    require_ok(1 <= num_passes <= 16, "INVALID_PASSES", "num_passes must be in [1, 16]")
+    return sum((rho_q**i for i in range(num_passes)), Fraction(0))
+
+
+def eval_m1h1_drift_obstruction(
+    rho_q: Fraction, num_passes: int, drift_cap_q: Fraction
+) -> dict[str, Any]:
+    """Exact pure-Q test of whether initial error contracts (rho^k < 1) while per-pass noise breaches cap."""
+    _check_exact_frac(drift_cap_q, "drift_cap_q")
+    require_ok(drift_cap_q > Fraction(0), "INVALID_DRIFT_CAP", "drift_cap_q must be strictly positive")
+    g_k = eval_per_pass_quant_noise(rho_q, num_passes)
+    rho_k = rho_q**num_passes
+    contracts_init = rho_k < Fraction(1, 1)
+    breaches_cap = g_k > drift_cap_q
+    return {
+        "rho_k": rho_k,
+        "g_k": g_k,
+        "contracts_init_but_kills_m1h1": contracts_init and breaches_cap,
+    }
+
+
 def eval_hardware_roofline(
     *,
     model_gb_q: Fraction,
@@ -535,6 +564,21 @@ def build_pillar2_beyond_lora_architectures() -> dict[str, Any]:
     ]
     proj_saturated = build_nullspace_projected_update(dw_raw, x_base_full)
 
+    # 5. Live S95 bf16 <1/2-ULP annihilation diagnosis & ButterflyHead-8+8 preregistration (Qwen 4 Max collab)
+    bfly_zero_q = Fraction(407, 500)      # 81.40% of Butterfly entries zeroed below 1/2-ULP on bf16 merge
+    lora_zero_q = Fraction(873, 10000)    # 8.73% of LoRA entries zeroed on bf16 merge
+    annih_ratio_q = bfly_zero_q / lora_zero_q
+    bh_d = 896
+    bh_s = 8
+    bh_r = 8
+    bh_bfly_params = bh_s * (bh_d + bh_d)
+    bh_head_params = bh_r * (bh_d + bh_d)
+    bh_total_params = bh_bfly_params + bh_head_params
+    s104_kron_params = 2 * (28 * 28 + 32 * 32)
+    s104_kron_comp_q = Fraction(bh_head_params, s104_kron_params)
+    head_lr_q = Fraction(3, 10000)
+    bfly_lr_q = Fraction(3, 1000)
+
     return {
         "matched_budget_blockh4_butterfly": {
             "dim": d,
@@ -565,6 +609,35 @@ def build_pillar2_beyond_lora_architectures() -> dict[str, Any]:
         "nullspace_projected_antiforgetting": {
             "rank2_calibration_projection": proj_rank2,
             "law5_full_rank_saturation_control": proj_saturated,
+        },
+        "s95_bf16_ulp_diagnosis_and_hybrid_prereg": {
+            "bf16_half_ulp_threshold_q": q_obj(Fraction(1, 256)),
+            "bf16_half_ulp_zero_frac_butterfly_q": q_obj(bfly_zero_q),
+            "bf16_half_ulp_zero_frac_lora_q": q_obj(lora_zero_q),
+            "bf16_annihilation_ratio_q": q_obj(annih_ratio_q),
+            "bf16_annihilation_ratio_dec": frac_to_dec_str(annih_ratio_q, 4),
+            "butterflyhead_proj_dim": bh_d,
+            "butterflyhead_stages_s": bh_s,
+            "butterflyhead_rank_r": bh_r,
+            "butterflyhead_bfly_params": bh_bfly_params,
+            "butterflyhead_head_params": bh_head_params,
+            "butterflyhead_total_params_per_proj": bh_total_params,
+            "butterflyhead_nullspace_top_k": 32,
+            "butterflyhead_frob_cap_frac_q": q_obj(Fraction(1, 50)),
+            "butterflyhead_head_lr_q": q_obj(head_lr_q),
+            "butterflyhead_bfly_lr_q": q_obj(bfly_lr_q),
+            "butterflyhead_lr_ratio_q": q_obj(bfly_lr_q / head_lr_q),
+            "s104_kronecker_rank2_head_params": s104_kron_params,
+            "s104_kronecker_compression_ratio_q": q_obj(s104_kron_comp_q),
+            "pass_exact_all5_min_q": q_obj(Fraction(34, 60)),
+            "kill_exact_all5_max_q": q_obj(Fraction(24, 60)),
+            "pass_nll_retention_ratio_cap_q": q_obj(Fraction(2, 1)),
+            "pass_bf16_zero_frac_cap_q": q_obj(Fraction(7, 20)),
+            "pass_top16_energy_cap_q": q_obj(Fraction(3, 5)),
+            "pass_sigma_max_cap_q": q_obj(Fraction(7, 20)),
+            "pass_rel_frob_cap_q": q_obj(Fraction(1, 40)),
+            "pass_peak_vram_cap_mib": 7168,
+            "exact_budget_parity_verified": bh_total_params == 16 * (bh_d + bh_d),
         },
         "pillar_verified": True,
     }
@@ -601,6 +674,19 @@ def build_pillar3_inkling2_loop_and_roofline() -> dict[str, Any]:
     s76_rho = Fraction(1, 4)
     rho_3pass_stable = s76_rho**num_passes
     rho_3pass_unstable = Fraction(5, 4) ** num_passes
+
+    # Per-pass quantization noise vs initial-error contraction (COLLAB-INKLING2-M1H1-REVIEW.md)
+    m1h1_drift_cap = Fraction(2, 1)
+    m1h1_rel_l2_cap = Fraction(1, 20)
+    g3_s76 = eval_per_pass_quant_noise(s76_rho, num_passes)
+    rho_high = Fraction(3, 4)
+    high_obs = eval_m1h1_drift_obstruction(rho_high, num_passes, m1h1_drift_cap)
+    rho3_high = high_obs["rho_k"]
+    g3_high = high_obs["g_k"]
+    thr_lo_rho = Fraction(3, 5)
+    thr_hi_rho = Fraction(5, 8)
+    thr_lo_g3 = eval_per_pass_quant_noise(thr_lo_rho, num_passes)
+    thr_hi_g3 = eval_per_pass_quant_noise(thr_hi_rho, num_passes)
 
     # Hardware rooflines: RTX 3080 8 GiB vs 32 GiB workstation + Qwen2.5-0.5B Tier 1 foundry
     rtx3080_roofline = eval_hardware_roofline(
@@ -670,6 +756,25 @@ def build_pillar3_inkling2_loop_and_roofline() -> dict[str, Any]:
             "divergent_3pass_error_q": q_obj(rho_3pass_unstable),
             "contractive_3pass_stable": rho_3pass_stable < Fraction(1, 1),
         },
+        "per_pass_quant_noise_and_m1h1_gate": {
+            "s76_g3_quant_amp_q": q_obj(g3_s76),
+            "s76_g3_quant_amp_dec": frac_to_dec_str(g3_s76, 4),
+            "s76_g3_over_rho3_ratio_q": q_obj(g3_s76 / rho_3pass_stable),
+            "s76_passes_m1h1_drift_gate": g3_s76 <= m1h1_drift_cap,
+            "high_rho_q": q_obj(rho_high),
+            "high_rho_3pass_init_q": q_obj(rho3_high),
+            "high_rho_g3_quant_amp_q": q_obj(g3_high),
+            "high_rho_g3_quant_amp_dec": frac_to_dec_str(g3_high, 4),
+            "high_rho_contracts_init_but_kills_m1h1": high_obs["contracts_init_but_kills_m1h1"],
+            "threshold_lo_rho_q": q_obj(thr_lo_rho),
+            "threshold_lo_g3_q": q_obj(thr_lo_g3),
+            "threshold_hi_rho_q": q_obj(thr_hi_rho),
+            "threshold_hi_g3_q": q_obj(thr_hi_g3),
+            "m1h1_max_drift_ratio_delta3_over_delta1_ctrl_q": q_obj(m1h1_drift_cap),
+            "m1h1_max_rel_l2_drift_delta3_q": q_obj(m1h1_rel_l2_cap),
+            "requires_unique_layer_fp_baseline": True,
+            "requires_single_pass_nvfp4_control": True,
+        },
         "hardware_roofline_comparison": {
             "rtx3080_8gib": rtx3080_roofline,
             "workstation_32gib": workstation32_roofline,
@@ -728,10 +833,12 @@ def build_certificate() -> dict[str, Any]:
         "payload": payload,
     }
     cert_sha = hashlib.sha256(canonical_json_bytes(envelope)).hexdigest()
-    return {
-        "schema": CERT_SCHEMA,
-        "track_id": CERT_TRACK_ID,
-        "payload_sha256": payload_sha,
-        "certificate_sha256": cert_sha,
-        "payload": payload,
-    }
+    return copy.deepcopy(
+        {
+            "schema": CERT_SCHEMA,
+            "track_id": CERT_TRACK_ID,
+            "payload_sha256": payload_sha,
+            "certificate_sha256": cert_sha,
+            "payload": payload,
+        }
+    )

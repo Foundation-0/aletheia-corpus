@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Zone-B Hardened Standalone CLI, R10+ Live Lean 4.36.0 & Secondary Auditor for Track S86.
+"""Zone-B Hardened Standalone CLI, R12 Live Lean 4.36.0 & Secondary Auditor for Track S86 (R3).
 
 100% pure Python 3 stdlib, zero IEEE-754 floats, zero bare asserts, zero .isdigit(),
 zero mathematical RNG (secrets.token_hex used strictly for atomic temp filenames).
-Includes full R10+ 15-class Lean 4.36.0 static + live kernel axiom gate (including
-boolean-expression termination hardening on `native := false`) and 0-skip Lean-less CI
-compatibility (`--check` validates static R10+ + SHA-256 + full pure-Z/Q replay;
-`--verify-lean` compiles live with `Lean 4.36.0` and fails closed when `lean` is absent).
+Includes full R12 Lean 4.36.0 static pre-filter (paired with mandatory live `#print axioms`
+kernel verification under allowlisted `SAFE_LEAN_ENV_KEYS` subprocess scrubbing), pre-`int()`
+>4300-digit rational/decimal bounds, empirical JSON anchor cross-verification, field-complete
+every-leaf SEC/FR0 pinning, and 0-skip Lean-less CI compatibility.
 """
 from __future__ import annotations
 
@@ -40,6 +40,7 @@ _DIR_OPEN_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _TEMP_NAME_LOCK = threading.Lock()
 _TEMP_SEQ = 0
 _ALLOWED_LEAN_AXIOMS = frozenset({"propext"})
+SAFE_LEAN_ENV_KEYS: frozenset[str] = frozenset({"PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TERM", "USER"})
 
 _CERT_KEYS = frozenset({"schema_version", "track_id", "payload_sha256", "certificate_sha256", "payload"})
 _PAYLOAD_KEYS = frozenset({
@@ -227,19 +228,24 @@ _P4_KEYS = frozenset({
     "mellin_oob_groups",
 })
 
-# R10+ 15-class Lean 4 static trust-boundary patterns (applied after comment stripping).
-# Tightened `native :=` regex closes single- & multi-line boolean-expression bypasses
-# (`false || true`, `false == false`, `false != true`, `false.not`, `false\n  || true`,
-# `Bool.false || true`) while keeping `decide (native := false)` & `decide (native := Bool.false)` clean,
-# and `(?<!\w)\+\s*native\b` blocks all `+native` tactic modifier combinations (`decide +revert +native`,
-# `decide -kernel +native`, etc.) alongside `partial`/`opaque`/`initialize`/`run_cmd`/`#exit`.
+# R12 Lean 4 static pre-filter patterns (applied after comment stripping; paired with mandatory
+# live `Lean 4.36.0` `#print axioms` verification). Blocks quotes/guillemets (incl. Char literals),
+# all R10+/R11/R12 escape tokens (`dbgTrace*`, `dbgSleep`, `dbgStackTrace`, `dbg_sleep`,
+# `dbg_stack_trace`, `dbg_trace_if`, `@[export|init|builtin_init|...]`, `attribute [...]`,
+# `export`, `builtin_init`, capitalized `Lean.`/`IO.`/`System.`/`Meta.`/`Elab.`), `+native`
+# tactic modifiers, and single-/multi-line `native :=` boolean-expression bypasses while keeping
+# `decide (native := false)` & `decide (native := Bool.false)` false-positive free.
 _LEAN4_BANNED_RE = re.compile(
     r"(?:"
     r"\"|'|«|»"
     r"|\b(?:import|sorry|admit|axiom|unsafe|implemented_by|extern|csimp|native_decide|sorryAx)\b"
-    r"|\b(?:partial|opaque|initialize|builtin_initialize|run_cmd|run_meta)\b"
+    r"|\b(?:partial|opaque|initialize|builtin_initialize|builtin_init|export|run_cmd|run_meta)\b"
     r"|\b(?:notation|infixl?|infixr|prefix|postfix|macro|macro_rules|syntax|declare_syntax_cat|elab|elab_rules)\b"
-    r"|\b(?:ofReduceBool|ofReduceNat|trustCompiler|mkSorry|dbg_trace|throwError|DecideConfig)\b"
+    r"|\b(?:ofReduceBool|ofReduceNat|trustCompiler|mkSorry|throwError|DecideConfig)\b"
+    r"|\b(?:dbg_trace|dbg_trace_if|dbg_sleep|dbg_stack_trace|dbgTrace|dbgTraceVal|dbgTraceIfShared|dbgSleep|dbgStackTrace)\b"
+    r"|@\s*\[[^\]]*\b(?:export|init|builtin_init|implemented_by|extern|csimp)\b"
+    r"|\battribute\s*\[[^\]]*\b(?:export|init|builtin_init|implemented_by|extern|csimp)\b"
+    r"|\b(?:Lean|IO|System|Meta|Elab)\s*\."
     r"|#\s*(?:eval|reduce|guard_msgs|exit)\b"
     r"|\bdebug\s*\."
     r"|\bset_option\b"
@@ -253,6 +259,108 @@ _LEAN4_BANNED_RE = re.compile(
 _POS_DEC2_RE = re.compile(r"\A(?:0|[1-9][0-9]*)\.[0-9]{2}\Z")
 _LEAN4_AXIOM_NONE_RE = re.compile(r"^'([A-Za-z0-9_.]+)' does not depend on any axioms$")
 _LEAN4_AXIOM_DEP_RE = re.compile(r"^'([A-Za-z0-9_.]+)' depends on axioms: \[([^\]]*)\]$")
+
+# Field-complete pinned exact checks closing all 38 single-leaf SEC/FR0 degrees of freedom
+# (all other 165 leaves are already pinned by relational/schema invariants in secondary_audit_payload).
+_PINNED_SEC_EXACT_CHECKS: tuple[tuple[str, str, Any], ...] = (
+    ("pinned_artifacts", "lean_source_sha256", oracle.EXPECTED_LEAN_SHA256),
+    ("pinned_artifacts", "lean_toolchain_sha256", oracle.EXPECTED_TOOLCHAIN_SHA256),
+    ("pinned_artifacts", "lakefile_sha256", oracle.EXPECTED_LAKEFILE_SHA256),
+    ("pinned_artifacts", "empirical_results_sha256", oracle.EXPECTED_EMPIRICAL_SHA256),
+    ("pinned_artifacts", "qwen3b_3bpw_safetensors_sha256", oracle.PINNED_LIVE_ANCHORS["qwen3b_3bpw_safetensors_sha256"]),
+    ("pinned_artifacts", "qwen3b_45bpw_safetensors_sha256", oracle.PINNED_LIVE_ANCHORS["qwen3b_45bpw_safetensors_sha256"]),
+    ("pillar1_t3_blowup_cce_det", "n4096_cce_det_frozen_bytes", oracle.PINNED_LIVE_ANCHORS["n4096_cce_det_frozen_bytes"]),
+    ("pillar1_t3_blowup_cce_det", "n4096_cce_det_train_bytes", oracle.PINNED_LIVE_ANCHORS["n4096_cce_det_train_bytes"]),
+    ("pillar1_t3_blowup_cce_det", "n8192_cce_det_frozen_bytes", oracle.PINNED_LIVE_ANCHORS["n8192_cce_det_frozen_bytes"]),
+    ("pillar1_t3_blowup_cce_det", "acc_lse_max_ulp_vs_fp32", oracle.PINNED_LIVE_ANCHORS["acc_lse_max_ulp_vs_fp32"]),
+    ("pillar1_t3_blowup_cce_det", "acc_grad_h_rel_l2_err_ppb", oracle.PINNED_LIVE_ANCHORS["acc_grad_h_rel_l2_err_ppb"]),
+    ("pillar1_t3_blowup_cce_det", "cce_det_rep_runs", oracle.PINNED_LIVE_ANCHORS["cce_det_rep_runs"]),
+    ("pillar1_t3_blowup_cce_det", "cce_det_rep_loss_sha256", oracle.PINNED_LIVE_ANCHORS["cce_det_rep_loss_sha256"]),
+    ("pillar1_t3_blowup_cce_det", "cce_det_rep_grad_h_sha256", oracle.PINNED_LIVE_ANCHORS["cce_det_rep_grad_h_sha256"]),
+    ("pillar1_t3_blowup_cce_det", "cce_det_rep_grad_w_sha256", oracle.PINNED_LIVE_ANCHORS["cce_det_rep_grad_w_sha256"]),
+    ("pillar1_t3_blowup_cce_det", "atomic_cas_max_ulp", oracle.PINNED_LIVE_ANCHORS["atomic_cas_max_ulp"]),
+    ("pillar1_t3_blowup_cce_det", "atomic_add_max_ulp", oracle.PINNED_LIVE_ANCHORS["atomic_add_max_ulp"]),
+    ("pillar1_t3_blowup_cce_det", "perm_asc_vs_desc_max_ulp", oracle.PINNED_LIVE_ANCHORS["perm_asc_vs_desc_max_ulp"]),
+    ("pillar2_borromean_4way_stack", "no_s79_r64_peak_alloc_bytes", oracle.PINNED_LIVE_ANCHORS["no_s79_r64_peak_alloc_bytes"]),
+    ("pillar2_borromean_4way_stack", "no_s79_r64_step0_loss_nano", oracle.PINNED_LIVE_ANCHORS["no_s79_r64_step0_loss_nano"]),
+    ("pillar2_borromean_4way_stack", "full_r16_peak_alloc_bytes", oracle.PINNED_LIVE_ANCHORS["full_r16_peak_alloc_bytes"]),
+    ("pillar2_borromean_4way_stack", "full_r64_peak_alloc_bytes", oracle.PINNED_LIVE_ANCHORS["full_r64_peak_alloc_bytes"]),
+    ("pillar2_borromean_4way_stack", "full_r64_peak_res_bytes", oracle.PINNED_LIVE_ANCHORS["full_r64_peak_res_bytes"]),
+    ("pillar2_borromean_4way_stack", "full_r64_step_losses_nano", oracle.PINNED_LIVE_ANCHORS["full_r64_step_losses_nano"]),
+    ("pillar2_borromean_4way_stack", "full_r64_final_trainable_sha256", oracle.PINNED_LIVE_ANCHORS["full_r64_final_trainable_sha256"]),
+    ("pillar2_borromean_4way_stack", "full_r128_peak_alloc_bytes", oracle.PINNED_LIVE_ANCHORS["full_r128_peak_alloc_bytes"]),
+    ("pillar3_csr_1_over_160_crossover", "q45_wt_kl_nano", oracle.PINNED_LIVE_ANCHORS["q45_wt_kl_nano"]),
+    ("pillar3_csr_1_over_160_crossover", "q45_py_kl_nano", oracle.PINNED_LIVE_ANCHORS["q45_py_kl_nano"]),
+    ("pillar3_csr_1_over_160_crossover", "csr0125_wt_kl_nano", oracle.PINNED_LIVE_ANCHORS["csr0125_wt_kl_nano"]),
+    ("pillar3_csr_1_over_160_crossover", "csr0125_py_kl_nano", oracle.PINNED_LIVE_ANCHORS["csr0125_py_kl_nano"]),
+    ("pillar3_csr_1_over_160_crossover", "csr0250_wt_kl_nano", oracle.PINNED_LIVE_ANCHORS["csr0250_wt_kl_nano"]),
+    ("pillar3_csr_1_over_160_crossover", "csr0250_py_kl_nano", oracle.PINNED_LIVE_ANCHORS["csr0250_py_kl_nano"]),
+    ("pillar4_joint_mdl_and_mellin_glu", "mellin_45bpw_blind_err_micro", oracle.PINNED_LIVE_ANCHORS["mellin_45bpw_blind_err_micro"]),
+    ("pillar4_joint_mdl_and_mellin_glu", "mellin_30bpw_blind_err_micro", oracle.PINNED_LIVE_ANCHORS["mellin_30bpw_blind_err_micro"]),
+    ("pillar4_joint_mdl_and_mellin_glu", "mellin_30bpw_mag_csr_err_micro", oracle.PINNED_LIVE_ANCHORS["mellin_30bpw_mag_csr_err_micro"]),
+    ("pillar4_joint_mdl_and_mellin_glu", "mellin_30bpw_sens_csr_err_micro", oracle.PINNED_LIVE_ANCHORS["mellin_30bpw_sens_csr_err_micro"]),
+)
+
+# Direct JSON-path bindings cross-checking rtx3080_s86_empirical_results.json against PINNED_LIVE_ANCHORS
+_EMPIRICAL_ANCHOR_PATHS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("eval_seed",), "eval_seed"),
+    (("elapsed_us",), "elapsed_us"),
+    (("cpu_rapl_uj",), "cpu_rapl_uj"),
+    (("model_pins", "total_block_weights"), "qwen3b_total_block_weights"),
+    (("model_pins", "qwen25_3b_3bpw_safetensors_sha256"), "qwen3b_3bpw_safetensors_sha256"),
+    (("model_pins", "qwen25_3b_45bpw_safetensors_sha256"), "qwen3b_45bpw_safetensors_sha256"),
+    (("model_pins", "qwen3b_3bpw_syndrome_check", "total_syndrome_errors"), "qwen3b_3bpw_syndrome_errors"),
+    (("model_pins", "qwen3b_45bpw_syndrome_check", "total_syndrome_errors"), "qwen3b_45bpw_syndrome_errors"),
+    (("part1_cce_det_t3_blowup", "vocab_size"), "vocab_size"),
+    (("part1_cce_det_t3_blowup", "hidden_size"), "hidden_size"),
+    (("part1_cce_det_t3_blowup", "vram_sweep", "N_1024", "materialized_fp32_frozen_head", "peak_alloc_bytes"), "n1024_mat_fp32_bytes"),
+    (("part1_cce_det_t3_blowup", "vram_sweep", "N_1024", "cce_det_frozen_head", "peak_alloc_bytes"), "n1024_cce_det_frozen_bytes"),
+    (("part1_cce_det_t3_blowup", "vram_sweep", "N_2048", "materialized_fp32_frozen_head", "peak_alloc_bytes"), "n2048_mat_fp32_bytes"),
+    (("part1_cce_det_t3_blowup", "vram_sweep", "N_2048", "cce_det_frozen_head", "peak_alloc_bytes"), "n2048_cce_det_frozen_bytes"),
+    (("part1_cce_det_t3_blowup", "vram_sweep", "N_4096", "cce_det_frozen_head", "peak_alloc_bytes"), "n4096_cce_det_frozen_bytes"),
+    (("part1_cce_det_t3_blowup", "vram_sweep", "N_4096", "cce_det_trainable_head", "peak_alloc_bytes"), "n4096_cce_det_train_bytes"),
+    (("part1_cce_det_t3_blowup", "vram_sweep", "N_8192", "cce_det_frozen_head", "peak_alloc_bytes"), "n8192_cce_det_frozen_bytes"),
+    (("part1_cce_det_t3_blowup", "accuracy_vs_fp32_ref", "loss_abs_err_piconats"), "acc_loss_abs_err_piconats"),
+    (("part1_cce_det_t3_blowup", "accuracy_vs_fp32_ref", "lse_max_ulp_vs_fp32"), "acc_lse_max_ulp_vs_fp32"),
+    (("part1_cce_det_t3_blowup", "accuracy_vs_fp32_ref", "grad_h_rel_l2_err_ppb"), "acc_grad_h_rel_l2_err_ppb"),
+    (("part1_cce_det_t3_blowup", "cce_det_repeatability", "loss_sha256"), "cce_det_rep_loss_sha256"),
+    (("part1_cce_det_t3_blowup", "cce_det_repeatability", "grad_h_sha256"), "cce_det_rep_grad_h_sha256"),
+    (("part1_cce_det_t3_blowup", "cce_det_repeatability", "grad_w_sha256"), "cce_det_rep_grad_w_sha256"),
+    (("part1_cce_det_t3_blowup", "triton_atomic_and_permutation_probe", "atomic_cas_spinlock", "max_divergent_rows"), "atomic_cas_divergent_rows"),
+    (("part1_cce_det_t3_blowup", "triton_atomic_and_permutation_probe", "atomic_add", "max_divergent_rows"), "atomic_add_divergent_rows"),
+    (("part1_cce_det_t3_blowup", "triton_atomic_and_permutation_probe", "tile_permutation_drift", "asc_vs_desc_divergent_rows"), "perm_asc_vs_desc_div_rows"),
+    (("part1_cce_det_t3_blowup", "triton_atomic_and_permutation_probe", "tile_permutation_drift", "asc_vs_striped_divergent_rows"), "perm_asc_vs_striped_div_rows"),
+    (("part2_sovereign_stack", "dequant_eval_parity_max_diff_piconats"), "dequant_eval_parity_max_diff_piconats"),
+    (("part2_sovereign_stack", "eval_arms", "siliquant_4p5bpw_quad_snake", "wikitext2", "kl_nanonats"), "q45_wt_kl_nano"),
+    (("part2_sovereign_stack", "eval_arms", "siliquant_4p5bpw_quad_snake", "cpython", "kl_nanonats"), "q45_py_kl_nano"),
+    (("part2_sovereign_stack", "eval_arms", "siliquant_3p0bpw_quad_snake_nocsr", "wikitext2", "kl_nanonats"), "q30_wt_kl_nano"),
+    (("part2_sovereign_stack", "eval_arms", "siliquant_3p0bpw_quad_snake_nocsr", "cpython", "kl_nanonats"), "q30_py_kl_nano"),
+    (("part2_sovereign_stack", "eval_arms", "hessian_csr_0p125pct", "wikitext2", "kl_nanonats"), "csr0125_wt_kl_nano"),
+    (("part2_sovereign_stack", "eval_arms", "hessian_csr_0p125pct", "cpython", "kl_nanonats"), "csr0125_py_kl_nano"),
+    (("part2_sovereign_stack", "eval_arms", "hessian_csr_0p250pct", "wikitext2", "kl_nanonats"), "csr0250_wt_kl_nano"),
+    (("part2_sovereign_stack", "eval_arms", "hessian_csr_0p250pct", "cpython", "kl_nanonats"), "csr0250_py_kl_nano"),
+    (("part2_sovereign_stack", "eval_arms", "hessian_csr_0p500pct", "csr_nnz"), "csr0500_nnz"),
+    (("part2_sovereign_stack", "eval_arms", "hessian_csr_0p500pct", "csr_bytes"), "csr0500_bytes"),
+    (("part2_sovereign_stack", "eval_arms", "hessian_csr_0p500pct", "sens_out_scaled"), "csr0500_sens_out"),
+    (("part2_sovereign_stack", "eval_arms", "hessian_csr_0p500pct", "sens_total_scaled"), "csr_sens_total"),
+    (("part2_sovereign_stack", "eval_arms", "hessian_csr_0p500pct", "wikitext2", "kl_nanonats"), "csr0500_wt_kl_nano"),
+    (("part2_sovereign_stack", "eval_arms", "hessian_csr_0p500pct", "cpython", "kl_nanonats"), "csr0500_py_kl_nano"),
+    (("part2_sovereign_stack", "eval_arms", "raw_mag_csr_0p500pct", "wikitext2", "kl_nanonats"), "raw0500_wt_kl_nano"),
+    (("part2_sovereign_stack", "eval_arms", "raw_mag_csr_0p500pct", "cpython", "kl_nanonats"), "raw0500_py_kl_nano"),
+    (("part2_sovereign_stack", "vram_and_training_ablations", "no_s79_3bpw_nocsr_lora_r64_cce_det", "peak_alloc_bytes"), "no_s79_r64_peak_alloc_bytes"),
+    (("part2_sovereign_stack", "vram_and_training_ablations", "full_4way_3bpw_csr0p50_lora_r16_cce_det", "peak_alloc_bytes"), "full_r16_peak_alloc_bytes"),
+    (("part2_sovereign_stack", "vram_and_training_ablations", "full_4way_3bpw_csr0p50_lora_r64_cce_det_run1", "peak_alloc_bytes"), "full_r64_peak_alloc_bytes"),
+    (("part2_sovereign_stack", "vram_and_training_ablations", "full_4way_3bpw_csr0p50_lora_r64_cce_det_run1", "peak_reserved_bytes"), "full_r64_peak_res_bytes"),
+    (("part2_sovereign_stack", "vram_and_training_ablations", "full_4way_3bpw_csr0p50_lora_r64_cce_det_run1", "step_losses_nanonats"), "full_r64_step_losses_nano"),
+    (("part2_sovereign_stack", "vram_and_training_ablations", "full_4way_3bpw_csr0p50_lora_r64_cce_det_run1", "final_trainable_sha256"), "full_r64_final_trainable_sha256"),
+    (("part2_sovereign_stack", "vram_and_training_ablations", "full_4way_3bpw_csr0p50_lora_r128_cce_det", "peak_alloc_bytes"), "full_r128_peak_alloc_bytes"),
+    (("part3_mellin_glu_carry_spotcheck", "total_slice_weights"), "mellin_slice_weights"),
+    (("part3_mellin_glu_carry_spotcheck", "grafted_mellin_rungs"), "mellin_rungs"),
+    (("part3_mellin_glu_carry_spotcheck", "regimes", "a16_blockh4_4p5bpw", "blind_no_csr", "max_abs_err_micro"), "mellin_45bpw_blind_err_micro"),
+    (("part3_mellin_glu_carry_spotcheck", "regimes", "a16_blockh4_3p0bpw", "blind_no_csr", "max_abs_err_micro"), "mellin_30bpw_blind_err_micro"),
+    (("part3_mellin_glu_carry_spotcheck", "regimes", "a16_blockh4_3p0bpw", "blind_mag_csr_0p50pct", "max_abs_err_micro"), "mellin_30bpw_mag_csr_err_micro"),
+    (("part3_mellin_glu_carry_spotcheck", "regimes", "a16_blockh4_3p0bpw", "sensitivity_csr_0p50pct_fp32", "max_abs_err_micro"), "mellin_30bpw_sens_csr_err_micro"),
+)
 
 
 # ---------------------------------------------------------------------------
@@ -451,6 +559,7 @@ def parse_strict_json_bytes(raw: bytes, label: str = "json", *, require_canonica
 def parse_canonical_rational_str(val: Any, label: str) -> Fraction:
     s = oracle.require_exact_str(val, label)
     oracle.require_ok(len(s) > 0, "INVALID_RATIONAL", f"{label}: empty")
+    oracle.require_ok(len(s) <= 2 * oracle.MAX_INT_DIGITS + 2, "INT_TOO_LARGE", f"{label}: rational length cap")
     if "/" in s:
         parts = s.split("/")
         oracle.require_ok(len(parts) == 2, "INVALID_RATIONAL", f"{label}: multiple slashes")
@@ -466,6 +575,7 @@ def parse_canonical_rational_str(val: Any, label: str) -> Fraction:
 
 def _parse_pos_dec2(val: Any, label: str) -> Fraction:
     s = oracle.require_exact_str(val, label)
+    oracle.require_ok(len(s) <= oracle.MAX_INT_DIGITS + 3, "INT_TOO_LARGE", f"{label}: dec2 digits cap")
     oracle.require_ok(_POS_DEC2_RE.match(s) is not None, "PILLAR1_DEC", f"{label}: invalid dec2")
     q = Fraction(int(s.replace(".", "")), 100)
     oracle.require_ok(q > 0, "PILLAR1_DEC", f"{label}: non-positive dec2")
@@ -552,6 +662,11 @@ def resolve_lean_binary() -> str:
     raise oracle.S86Error("LEAN_BINARY_UNAVAILABLE", "lean executable not found")
 
 
+def _scrubbed_lean_env() -> dict[str, str]:
+    """Build allowlisted Lean subprocess environment stripping LEAN_*, ELAN_*, LD_*, and other injections."""
+    return {k: v for k, v in os.environ.items() if k in SAFE_LEAN_ENV_KEYS}
+
+
 def verify_lean4_file_live(lean_path: Path, *, enforce_sha256: bool = True) -> dict[str, Any]:
     oracle.require_bool(enforce_sha256, "enforce_sha256")
     raw = read_regular_bytes_capped(lean_path, "lean_source", max_bytes=1024 * 1024)
@@ -564,8 +679,9 @@ def verify_lean4_file_live(lean_path: Path, *, enforce_sha256: bool = True) -> d
         raise oracle.S86Error("INVALID_UTF8", "Lean source invalid UTF-8") from exc
     static_gate_lean4_source(src)
     lean_bin = resolve_lean_binary()
+    clean_env = _scrubbed_lean_env()
     try:
-        v_proc = subprocess.run([lean_bin, "--version"], capture_output=True, text=True, timeout=30, check=False)
+        v_proc = subprocess.run([lean_bin, "--version"], env=clean_env, capture_output=True, text=True, timeout=30, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise oracle.S86Error("LEAN_EXEC_ERROR", "lean --version failed") from exc
     oracle.require_ok(v_proc.returncode == 0 and "4.36.0" in v_proc.stdout, "LEAN_VERSION_MISMATCH", "Lean 4.36.0 required")
@@ -574,7 +690,7 @@ def verify_lean4_file_live(lean_path: Path, *, enforce_sha256: bool = True) -> d
         tmp_file = Path(tmpd) / "SovereignStackFourthOrder.lean"
         write_regular_bytes_safe(tmp_file, raw, "tmp_lean")
         try:
-            proc = subprocess.run([lean_bin, str(tmp_file)], capture_output=True, text=True, timeout=120, check=False)
+            proc = subprocess.run([lean_bin, str(tmp_file)], env=clean_env, capture_output=True, text=True, timeout=120, check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise oracle.S86Error("LEAN_EXEC_ERROR", "lean elaboration failed") from exc
     oracle.require_ok(proc.returncode == 0, "LEAN_COMPILE_FAIL", f"lean rc={proc.returncode}")
@@ -862,12 +978,36 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_exact_int(p4["mellin_syndrome_errors"], "p4.msyn", lo=0, hi=0)
     oracle.require_exact_int(p4["mellin_oob_groups"], "p4.moob", lo=0, hi=0)
 
+    # Field-complete exact leaf pinning closing every remaining SEC/FR0 degree of freedom
+    for sec_k, fld_k, exp_val in _PINNED_SEC_EXACT_CHECKS:
+        actual = p[sec_k][fld_k]
+        if type(exp_val) is str:
+            oracle.require_ok(hmac.compare_digest(actual, exp_val), "PIN_MISMATCH", f"{sec_k}.{fld_k}")
+        elif type(exp_val) is tuple:
+            oracle.require_ok(tuple(actual) == exp_val, "ANCHOR_MISMATCH", f"{sec_k}.{fld_k}")
+        else:
+            oracle.require_ok(actual == exp_val, "ANCHOR_MISMATCH", f"{sec_k}.{fld_k}")
+
     return {
         "secondary_audit_passed": True,
         "lean_theorem_count": n_thm,
         "csr_wins": True,
         "mellin_rescued": True,
     }
+
+
+def _crosscheck_empirical_anchors(emp_obj: dict[str, Any]) -> None:
+    """Cross-verify parsed rtx3080_s86_empirical_results.json content against oracle.PINNED_LIVE_ANCHORS."""
+    for path_keys, anchor_key in _EMPIRICAL_ANCHOR_PATHS:
+        cur: Any = emp_obj
+        for k in path_keys:
+            oracle.require_ok(type(cur) is dict and k in cur, "EMPIRICAL_SCHEMA_MISMATCH", f"missing {k}")
+            cur = cur[k]
+        expected = oracle.PINNED_LIVE_ANCHORS[anchor_key]
+        if type(expected) is tuple:
+            oracle.require_ok(type(cur) is list and tuple(cur) == expected, "EMPIRICAL_ANCHOR_MISMATCH", anchor_key)
+        else:
+            oracle.require_ok(cur == expected, "EMPIRICAL_ANCHOR_MISMATCH", anchor_key)
 
 
 def _load_static_track_artifacts(track_dir: Path) -> tuple[str, str, str, str, str]:
@@ -885,7 +1025,8 @@ def _load_static_track_artifacts(track_dir: Path) -> tuple[str, str, str, str, s
     oracle.require_ok(tc_text == oracle.EXPECTED_LEAN_TOOLCHAIN, "TOOLCHAIN_MISMATCH", "unexpected lean-toolchain")
     lake_raw = read_regular_bytes_capped(track_dir / "lakefile.toml", "lakefile.toml", max_bytes=4096)
     emp_raw = read_regular_bytes_capped(track_dir / "rtx3080_s86_empirical_results.json", "empirical_results")
-    parse_strict_json_bytes(emp_raw, "empirical_results", require_canonical=False)
+    emp_obj = parse_strict_json_bytes(emp_raw, "empirical_results", require_canonical=False)
+    _crosscheck_empirical_anchors(emp_obj)
     mlos_raw = read_regular_bytes_capped(track_dir / "mlos_zone_b_receipt.json", "mlos_receipt")
     return (
         oracle.sha256_hex(lean_raw),

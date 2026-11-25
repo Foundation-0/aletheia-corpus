@@ -204,6 +204,18 @@ class Test01StaticHygieneAndExactOracle(unittest.TestCase):
         self.assertEqual(emp["part2_sovereign_stack"]["vram_and_training_ablations"]["full_4way_3bpw_csr0p50_lora_r64_cce_det_run1"]["peak_alloc_bytes"], 5130998272)
         self.assertEqual(emp["part3_mellin_glu_carry_spotcheck"]["regimes"]["a16_blockh4_3p0bpw"]["sensitivity_csr_0p50pct_fp32"]["carry_passes"], 5)
 
+        # Immutable module globals (MappingProxyType) and zero global aliasing across deep vandalism
+        with self.assertRaises(TypeError):
+            oracle.PINNED_LIVE_ANCHORS["eval_seed"] = 0  # type: ignore[index]
+        with self.assertRaises(TypeError):
+            oracle.UPSTREAM_CERT_PINS[0]["sha256"] = "0" * 64  # type: ignore[index]
+        self.assertIs(type(oracle.PINNED_LIVE_ANCHORS["full_r64_step_losses_nano"]), tuple)
+        cert_raw_before = oracle.canonical_json_bytes(cert)
+        cert["payload"]["pinned_artifacts"]["lean_theorem_names"].append("evil")
+        cert["payload"]["pinned_artifacts"]["upstream_cert_pins"][0]["sha256"] = "0" * 64
+        cert["payload"]["pillar2_borromean_4way_stack"]["full_r64_step_losses_nano"].append(0)
+        self.assertEqual(oracle.canonical_json_bytes(oracle.build_certificate()), cert_raw_before)
+
 
 class Test02ZoneBFileIOAndParsers(unittest.TestCase):
     def _assert_err(self, code: str, fn, *args, **kwargs) -> None:
@@ -236,11 +248,23 @@ class Test02ZoneBFileIOAndParsers(unittest.TestCase):
 
         self.assertEqual(verifier.parse_canonical_rational_str("7", "q"), Fraction(7, 1))
         self.assertEqual(verifier.parse_canonical_rational_str("-3/5", "q"), Fraction(-3, 5))
+        self.assertEqual(
+            verifier.parse_canonical_rational_str(f"-{max_2048}/{max_2048 - 1}", "q"),
+            Fraction(-max_2048, max_2048 - 1),
+        )
         self._assert_err("INVALID_RATIONAL", verifier.parse_canonical_rational_str, "", "q")
+        self._assert_err("INT_TOO_LARGE", verifier.parse_canonical_rational_str, "1/" + "a" * (2 * oracle.MAX_INT_DIGITS + 1), "q")
+        self._assert_err("INT_TOO_LARGE", verifier.parse_canonical_rational_str, "9" * 4500 + "/2", "q")
         self._assert_err("INVALID_RATIONAL", verifier.parse_canonical_rational_str, "1/2/3", "q")
         self._assert_err("INVALID_RATIONAL", verifier.parse_canonical_rational_str, "1/-2", "q")
         self._assert_err("NONCANONICAL_RATIONAL", verifier.parse_canonical_rational_str, "3/1", "q")
         self._assert_err("NONCANONICAL_RATIONAL", verifier.parse_canonical_rational_str, "2/4", "q")
+
+        # Pre-int() >4300-digit cap on _parse_pos_dec2 (exact boundary + 4301-digit DoS trap)
+        max_dec2 = "9" * oracle.MAX_INT_DIGITS + ".00"
+        self.assertEqual(verifier._parse_pos_dec2(max_dec2, "d"), Fraction(int("9" * oracle.MAX_INT_DIGITS), 1))
+        self._assert_err("INT_TOO_LARGE", verifier._parse_pos_dec2, "9" * (oracle.MAX_INT_DIGITS + 1) + ".00", "d")
+        self._assert_err("INT_TOO_LARGE", verifier._parse_pos_dec2, "9" * 4301 + ".00", "d")
 
     def test_zone_b_io_symlinks_fifo_hardlink_cap_and_pwd(self) -> None:
         self._assert_err("INVALID_PATH_TYPE", verifier.read_regular_bytes_capped, "str", "p")  # type: ignore[arg-type]
@@ -407,6 +431,24 @@ class Test03LeanR10GateAndLiveKernel(unittest.TestCase):
             "theorem x : 1 = 1 := by decide (native := false.not)\n",
             "theorem x : 1 = 1 := by decide (native := false\n  || true)\n",
             "theorem x : 1 = 1 := by decide (native := Bool.false || true)\n",
+            "def x := dbgTrace 1 (fun _ => 0)\n",
+            "def x := dbgTraceVal 1\n",
+            "def x := dbgTraceIfShared 1 0\n",
+            "def x := dbgSleep 10 (fun _ => 0)\n",
+            "def x := dbgStackTrace (fun _ => 0)\n",
+            "def x := dbg_sleep 10\n",
+            "def x := dbg_stack_trace\n",
+            "def x := dbg_trace_if 1\n",
+            "@[export foo] def f : Nat := 3\n",
+            "@[init] def f : Nat := 0\n",
+            "@[builtin_init] def f : Nat := 0\n",
+            "attribute [init] f\n",
+            "export Nat (succ)\n",
+            "def x := IO.println 0\n",
+            "def x := System.FilePath\n",
+            "def x := Meta.whnf\n",
+            "def x := Elab.Term\n",
+            "def c : Char := '\"'\ntheorem t : (1:Nat) = 2 := sorry\ndef d : Char := '\"'\n",
         ]
         for atk in attacks:
             self._assert_err("LEAN4_TRUST_ESCAPE", verifier.static_gate_lean4_source, lean_src + "\n" + atk)
@@ -443,6 +485,26 @@ class Test03LeanR10GateAndLiveKernel(unittest.TestCase):
             self.assertEqual(res["theorems_verified"], 17)
             self.assertEqual(res["zero_axiom_theorems"], 9)
             self.assertEqual(res["lean_source_sha256"], oracle.EXPECTED_LEAN_SHA256)
+
+            # Live poisoned-env immunity check under SAFE_LEAN_ENV_KEYS allowlist
+            poison = {
+                "LEAN_PATH": "/evil/lean",
+                "LEAN_OPTS": "--bad-opt",
+                "LEAN_SRC_PATH": "/evil/src",
+                "ELAN_TOOLCHAIN": "evil-toolchain",
+                "ELAN_HOME": "/evil/elan",
+                "LEAN_CC": "/bin/false",
+                "LD_PRELOAD": "/nonexistent/evil.so",
+                "LD_LIBRARY_PATH": "/evil/lib",
+                "PYTHONPATH": "/evil/py",
+            }
+            with mock.patch.dict(os.environ, poison, clear=False):
+                scrubbed = verifier._scrubbed_lean_env()
+                for pk in poison:
+                    self.assertNotIn(pk, scrubbed)
+                self.assertTrue(set(scrubbed.keys()) <= verifier.SAFE_LEAN_ENV_KEYS)
+                res_p = verifier.verify_lean4_file_live(lean_file, enforce_sha256=True)
+                self.assertEqual(res_p["theorems_verified"], 17)
 
             with mock.patch.dict(os.environ, {"ALETHEIA_LEAN_BIN": lean_bin}, clear=False):
                 self.assertEqual(verifier.resolve_lean_binary(), lean_bin)
@@ -714,12 +776,84 @@ class Test04SecondaryAuditTampersAndCLI(unittest.TestCase):
         _tamper(("pillar4_joint_mdl_and_mellin_glu", "mellin_rung_share_of_csr_budget_q"), "1/2", "PILLAR4_MELLIN")
         _tamper(("pillar4_joint_mdl_and_mellin_glu", "mellin_rung_share_of_csr_budget_pct_dec2"), "0.00", "PILLAR4_DEC")
 
-        # Full replay mismatch on FR1 (valid FR0 with altered lean_source_sha256!)
-        c_fr1 = copy.deepcopy(base)
-        c_fr1["payload"]["pinned_artifacts"]["lean_source_sha256"] = "a" * 64
-        c_fr1 = _resign_cert(c_fr1)
-        self.assertTrue(verifier.verify_certificate_dict(c_fr1, full_replay=False)["valid"])
-        self._assert_err("FULL_REPLAY_MISMATCH", verifier.verify_certificate_dict, c_fr1, full_replay=True)
+        # Full replay mismatch on FR1 via real on-disk Lean drift (FR0 passes on valid cert, FR1 catches on-disk drift!)
+        with tempfile.TemporaryDirectory(prefix="s86_fr1_") as tmpd_fr1:
+            td_fr1 = Path(tmpd_fr1)
+            for fname in (
+                "SovereignStackFourthOrder.lean",
+                "lean-toolchain",
+                "lakefile.toml",
+                "rtx3080_s86_empirical_results.json",
+                "mlos_zone_b_receipt.json",
+            ):
+                (td_fr1 / fname).write_bytes((_THIS_DIR / fname).read_bytes())
+            lean_drifted = td_fr1 / "SovereignStackFourthOrder.lean"
+            lean_drifted.write_bytes(lean_drifted.read_bytes() + b"\n-- harmless comment drift\n")
+            self.assertTrue(verifier.verify_certificate_dict(base, full_replay=False)["valid"])
+            self._assert_err("FULL_REPLAY_MISMATCH", verifier.verify_certificate_dict, base, full_replay=True, track_dir=td_fr1)
+
+        # Exhaustive every-leaf re-signed tamper battery across SEC, FR0, and FR1 (203/203 leaves, 0 bypasses!)
+        leaves: list[tuple[tuple[Any, ...], Any]] = []
+
+        def _collect_leaves(node: Any, path: tuple[Any, ...]) -> None:
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    _collect_leaves(v, path + (k,))
+            elif isinstance(node, list):
+                for idx, v in enumerate(node):
+                    _collect_leaves(v, path + (idx,))
+            else:
+                leaves.append((path, node))
+
+        _collect_leaves(base["payload"], ())
+        self.assertEqual(len(leaves), 203)
+        base_bytes = oracle.canonical_json_bytes(base)
+        for path, val in leaves:
+            c_mut = copy.deepcopy(base)
+            cur: Any = c_mut["payload"]
+            for k in path[:-1]:
+                cur = cur[k]
+            if type(val) is bool:
+                mut_v: Any = not val
+            elif type(val) is int:
+                mut_v = val + 1
+            elif type(val) is str:
+                if len(val) == 64 and all(ch in "0123456789abcdef" for ch in val):
+                    mut_v = ("1" if val[0] == "0" else "0") + val[1:]
+                else:
+                    mut_v = val + "X"
+            else:
+                mut_v = 0
+            cur[path[-1]] = mut_v
+            resigned = _resign_cert(c_mut)
+            with self.assertRaises(oracle.S86Error, msg=f"SEC bypass at {path}"):
+                verifier.secondary_audit_payload(resigned["payload"])
+            with self.assertRaises(oracle.S86Error, msg=f"FR0 bypass at {path}"):
+                verifier.verify_certificate_dict(resigned, full_replay=False)
+            with self.assertRaises(oracle.S86Error, msg=f"FR1 bypass at {path}"):
+                verifier.verify_certificate_dict(resigned, full_replay=True)
+        self.assertEqual(oracle.canonical_json_bytes(base), base_bytes)
+
+        # Empirical JSON anchor cross-check traps (schema missing, non-dict intermediate, scalar & list mismatch)
+        emp_good = verifier.parse_strict_json_bytes(
+            (_THIS_DIR / "rtx3080_s86_empirical_results.json").read_bytes(), "emp", require_canonical=False
+        )
+        verifier._crosscheck_empirical_anchors(emp_good)
+        emp_missing = copy.deepcopy(emp_good)
+        del emp_missing["eval_seed"]
+        self._assert_err("EMPIRICAL_SCHEMA_MISMATCH", verifier._crosscheck_empirical_anchors, emp_missing)
+        emp_nondict = copy.deepcopy(emp_good)
+        emp_nondict["model_pins"] = []
+        self._assert_err("EMPIRICAL_SCHEMA_MISMATCH", verifier._crosscheck_empirical_anchors, emp_nondict)
+        emp_bad_scalar = copy.deepcopy(emp_good)
+        emp_bad_scalar["eval_seed"] = 999
+        self._assert_err("EMPIRICAL_ANCHOR_MISMATCH", verifier._crosscheck_empirical_anchors, emp_bad_scalar)
+        emp_bad_list = copy.deepcopy(emp_good)
+        emp_bad_list["part2_sovereign_stack"]["vram_and_training_ablations"]["full_4way_3bpw_csr0p50_lora_r64_cce_det_run1"]["step_losses_nanonats"] = [1, 2, 3, 4, 5]
+        self._assert_err("EMPIRICAL_ANCHOR_MISMATCH", verifier._crosscheck_empirical_anchors, emp_bad_list)
+        emp_nonlist = copy.deepcopy(emp_good)
+        emp_nonlist["part2_sovereign_stack"]["vram_and_training_ablations"]["full_4way_3bpw_csr0p50_lora_r64_cce_det_run1"]["step_losses_nanonats"] = "bad"
+        self._assert_err("EMPIRICAL_ANCHOR_MISMATCH", verifier._crosscheck_empirical_anchors, emp_nonlist)
 
         # Invalid schema dict & keyset traps
         self._assert_err("INVALID_SCHEMA_DICT", verifier._require_exact_dict, [], frozenset(), "d")

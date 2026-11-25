@@ -70,7 +70,9 @@ def _resign_cert(cert: dict) -> dict:
 
 class Test01StaticHygieneAndTest28Safety(unittest.TestCase):
     def test_ast_and_text_hygiene(self) -> None:
-        bad_r4_re = re.compile(r"(?i)4-mode|all four (?:isolated|python|execution)|four isolated")
+        bad_r4_re = re.compile(
+            r"(?i)" + "4" + "-mode|all " + "four (?:isolated|python|execution)|" + "four " + "isolated"
+        )
         for fname in (
             "aletheia_mesh_engine.py",
             "verify_aletheia_mesh.py",
@@ -82,8 +84,7 @@ class Test01StaticHygieneAndTest28Safety(unittest.TestCase):
             self.assertNotIn("/" + "home/", src, fname)
             self.assertNotIn("/dev/" + "null", src, fname)
             self.assertNotIn("~" + "/", src, fname)
-            if fname != "test_s88_aletheia_mesh_r5.py":
-                self.assertIsNone(bad_r4_re.search(src), fname)
+            self.assertIsNone(bad_r4_re.search(src), fname)
             tree = ast.parse(src, filename=fname)
             for node in ast.walk(tree):
                 self.assertNotIsInstance(node, ast.Assert, fname)
@@ -781,14 +782,31 @@ class Test04SecondaryAuditFullReplayAndCLI(unittest.TestCase):
         mut_check(lambda p: an(p).__setitem__("mesh_id", "wrong"), "MESH_ID_MISMATCH")
         mut_check(lambda p: an(p).__setitem__("node_ids", "v0v1v2v3"), "NODE_IDS_MISMATCH")
         mut_check(lambda p: an(p)["node_ids"].__setitem__(0, "x0"), "NODE_IDS_MISMATCH")
-        # Order 1 (each sub-clause isolated so every single BoolOp clause is independently killed!)
+        # Order 1 (each sub-clause isolated so every single BoolOp clause & S88-VER-02 G1/G7 is killed!)
         mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"].__setitem__("total_conductance_q", "71"), "O1_CONDUCTANCE_MISMATCH")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"]["pathway_class_counts"].__setitem__("EXACT_COMMUTE", 9), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"]["pathway_class_counts"].__setitem__("EXACT_COMMUTE", 11), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"]["pathway_class_counts"].__setitem__("CONDITIONAL_BRIDGE", 11), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"]["pathway_class_counts"].__setitem__("CONDITIONAL_BRIDGE", 13), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"]["pathway_class_counts"].__setitem__("EXACT_OBSTRUCTION", 5), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"]["pathway_class_counts"].__setitem__("EXACT_OBSTRUCTION", 7), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"].__setitem__("min_compounding_gain_pair", 123), "INVALID_STR")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"].__setitem__("max_compounding_gain_pair", None), "INVALID_STR")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"].__setitem__("min_compounding_gain_pair", "BOGUS"), "O1_PAIR_INVALID")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"].__setitem__("max_compounding_gain_pair", "BOGUS"), "O1_PAIR_INVALID")
         mut_check(
             lambda p: (
-                an(p)["higher_order_convergence"]["order1_schur"]["pathway_class_counts"].__setitem__("EXACT_COMMUTE", 9),
-                an(p)["higher_order_convergence"]["order1_schur"]["pathway_class_counts"].__setitem__("CONDITIONAL_BRIDGE", 14),
+                an(p)["higher_order_convergence"]["order1_schur"].__setitem__("min_compounding_gain_pair", "v1-v2"),
+                an(p)["higher_order_convergence"]["order1_schur"].__setitem__("max_compounding_gain_pair", "v1-v2"),
             ),
-            "O1_CONDUCTANCE_MISMATCH",
+            "O1_PAIR_INVALID",
+        )
+        mut_check(
+            lambda p: (
+                an(p)["higher_order_convergence"]["order1_schur"].__setitem__("min_compounding_gain_pair", "BOGUS"),
+                an(p)["higher_order_convergence"]["order1_schur"].__setitem__("max_compounding_gain_pair", "BOGUS"),
+            ),
+            "O1_PAIR_INVALID",
         )
         mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"].__setitem__("laplacian_inertia", [6, 1, 1]), "INERTIA_MISMATCH")
         mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"].__setitem__("laplacian_inertia", [7, 0]), "INVALID_INERTIA")
@@ -800,6 +818,13 @@ class Test04SecondaryAuditFullReplayAndCLI(unittest.TestCase):
             lambda p: (
                 an(p)["higher_order_convergence"]["order1_schur"].__setitem__("min_compounding_gain_q", "1"),
                 an(p)["higher_order_convergence"]["order1_schur"].__setitem__("min_compounding_gain_dec4", "1.0000"),
+            ),
+            "O1_ALGEBRA_FAIL",
+        )
+        mut_check(
+            lambda p: (
+                an(p)["higher_order_convergence"]["order1_schur"].__setitem__("max_compounding_gain_q", "20"),
+                an(p)["higher_order_convergence"]["order1_schur"].__setitem__("max_compounding_gain_dec4", "20.0000"),
             ),
             "O1_ALGEBRA_FAIL",
         )
@@ -815,8 +840,8 @@ class Test04SecondaryAuditFullReplayAndCLI(unittest.TestCase):
         mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"].__setitem__("total_effective_conductance_dec4", "0.0000"), "O1_ALGEBRA_FAIL")
         mut_check(
             lambda p: (
-                an(p)["higher_order_convergence"]["order1_schur"].__setitem__("kirchhoff_index_q", "0"),
-                an(p)["higher_order_convergence"]["order1_schur"].__setitem__("kirchhoff_index_dec4", "0.0000"),
+                an(p)["higher_order_convergence"]["order1_schur"].__setitem__("kirchhoff_index_q", "999"),
+                an(p)["higher_order_convergence"]["order1_schur"].__setitem__("kirchhoff_index_dec4", "999.0000"),
             ),
             "O1_ALGEBRA_FAIL",
         )
@@ -829,6 +854,14 @@ class Test04SecondaryAuditFullReplayAndCLI(unittest.TestCase):
         mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"].__setitem__("lambda2_bracket_q", ["5", "4"]), "INVALID_BRACKET_RANGE")
         mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"]["lambda2_bracket_dec4"].__setitem__(0, "0.0000"), "BRACKET_DEC_MISMATCH")
         mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"]["lambda2_bracket_dec4"].__setitem__(1, "0.0000"), "BRACKET_DEC_MISMATCH")
+        mut_check(
+            lambda p: (
+                an(p)["higher_order_convergence"]["order1_schur"].__setitem__("lambda2_bracket_q", ["11", "12"]),
+                an(p)["higher_order_convergence"]["order1_schur"].__setitem__("lambda2_bracket_dec4", ["11.0000", "12.0000"]),
+                an(p)["t3_auto_blowup_ranker"].__setitem__("baseline_lambda2_bracket_q", ["11", "12"]),
+            ),
+            "O1_LAM2_MISMATCH",
+        )
         # Order 2, 3, 4 (isolated sub-clause kills)
         mut_check(lambda p: an(p)["higher_order_convergence"]["order2_triangles"]["classification_counts"].__setitem__("CONDITIONAL_COMPOUNDING_CLOSURE", 23), "O2_ALGEBRA_FAIL")
         mut_check(lambda p: an(p)["higher_order_convergence"]["order2_triangles"].__setitem__("even_z2_holonomy_triangles", 33), "O2_ALGEBRA_FAIL")
@@ -841,10 +874,35 @@ class Test04SecondaryAuditFullReplayAndCLI(unittest.TestCase):
         )
         mut_check(lambda p: an(p)["higher_order_convergence"]["order2_triangles"].__setitem__("exact_transitive_closures", "abc"), "O2_ALGEBRA_FAIL")
         mut_check(lambda p: an(p)["higher_order_convergence"]["order2_triangles"].__setitem__("exact_transitive_closures", []), "O2_ALGEBRA_FAIL")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order2_triangles"].__setitem__("exact_transitive_closures", [123, None, []]), "INVALID_STR")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order2_triangles"].__setitem__("exact_transitive_closures", ["BOGUS", "v0-v5-v6", "v1-v2-v7"]), "O2_CLOSURE_INVALID")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order2_triangles"].__setitem__("exact_transitive_closures", ["v0-v3-v7", "v0-v3-v7", "v1-v2-v7"]), "O2_CLOSURE_INVALID")
         mut_check(lambda p: an(p)["higher_order_convergence"]["order3_tetrahedra"].__setitem__("bianchi_coboundary_zero_all", False), "O3_BIANCHI_FAIL")
         mut_check(lambda p: an(p)["higher_order_convergence"]["order3_tetrahedra"]["frustrated_face_distribution"].__setitem__("0", 19), "O3_FDIST_FAIL")
+        mut_check(
+            lambda p: (
+                an(p)["higher_order_convergence"]["order3_tetrahedra"].__setitem__("zero_obstruction_k4_count", 0),
+                an(p)["higher_order_convergence"]["order3_tetrahedra"].__setitem__("all_commute_k4_count", 70),
+            ),
+            "INT_OUT_OF_RANGE",
+        )
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order3_tetrahedra"].__setitem__("zero_obstruction_k4_count", 15), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order3_tetrahedra"].__setitem__("zero_obstruction_k4_count", 17), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order3_tetrahedra"].__setitem__("all_commute_k4_count", 1), "INT_OUT_OF_RANGE")
+        mut_check(
+            lambda p: (
+                an(p)["higher_order_convergence"]["order4_five_cells_and_silo_cuts"].__setitem__("zero_obstruction_five_cells", 0),
+                an(p)["higher_order_convergence"]["order4_five_cells_and_silo_cuts"].__setitem__("all_commute_five_cells", 56),
+            ),
+            "INT_OUT_OF_RANGE",
+        )
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order4_five_cells_and_silo_cuts"].__setitem__("zero_obstruction_five_cells", 3), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order4_five_cells_and_silo_cuts"].__setitem__("zero_obstruction_five_cells", 5), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order4_five_cells_and_silo_cuts"].__setitem__("all_commute_five_cells", 1), "INT_OUT_OF_RANGE")
         mut_check(lambda p: an(p)["higher_order_convergence"]["order4_five_cells_and_silo_cuts"]["silo_cut_curves"]["4|4"]["k5"].__setitem__("destroyed_pct_dec2", "99.00"), "O4_SILO_PCT_MISMATCH")
-        # T_1, T_2, T_3 (isolated sub-clause kills)
+        # T_1, T_2, T_3 (isolated sub-clause kills + S88-VER-02 G2/F2b/G3/G7/G8)
+        mut_check(lambda p: an(p)["t1_line_graph_hodge"].__setitem__("same_tag_disjoint_functor_bridges", 17), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["t1_line_graph_hodge"].__setitem__("same_tag_disjoint_functor_bridges", 19), "INT_OUT_OF_RANGE")
         mut_check(lambda p: an(p)["t1_line_graph_hodge"].__setitem__("b1_b2_zero_exact", False), "T1_HODGE_FAIL")
         mut_check(lambda p: an(p)["t1_line_graph_hodge"].__setitem__("hodge1_equals_n_identity", False), "T1_HODGE_FAIL")
         mut_check(lambda p: an(p)["t1_line_graph_hodge"].__setitem__("obstruction_hodge_orthogonal_exact", False), "T1_HODGE_FAIL")
@@ -858,29 +916,61 @@ class Test04SecondaryAuditFullReplayAndCLI(unittest.TestCase):
         )
         mut_check(
             lambda p: (
-                an(p)["t1_line_graph_hodge"].__setitem__("obstruction_grad_energy_q", "-1"),
-                an(p)["t1_line_graph_hodge"].__setitem__("obstruction_curl_energy_q", "7"),
+                an(p)["t1_line_graph_hodge"].__setitem__("obstruction_flow_norm_sq_q", "5"),
+                an(p)["t1_line_graph_hodge"].__setitem__("obstruction_curl_energy_q", "7/4"),
             ),
             "T1_HODGE_FAIL",
         )
-        mut_check(
-            lambda p: (
-                an(p)["t1_line_graph_hodge"].__setitem__("obstruction_grad_energy_q", "6"),
-                an(p)["t1_line_graph_hodge"].__setitem__("obstruction_curl_energy_q", "0"),
-            ),
-            "T1_HODGE_FAIL",
-        )
+        mut_check(lambda p: an(p)["t1_line_graph_hodge"].__setitem__("obstruction_flow_norm_sq_q", "7"), "T1_HODGE_FAIL")
         mut_check(lambda p: an(p)["t1_line_graph_hodge"].__setitem__("obstruction_curl_energy_q", "1"), "T1_HODGE_FAIL")
         mut_check(lambda p: an(p)["t2_signed_frustration_double_cover"].__setitem__("signed_laplacian_det_q", "0"), "T2_DET_FAIL")
+        mut_check(lambda p: an(p)["t2_signed_frustration_double_cover"].__setitem__("signed_laplacian_det_q", "1"), "T2_DET_FAIL")
         mut_check(lambda p: an(p)["t2_signed_frustration_double_cover"].__setitem__("is_frustrated", False), "T2_FRUST_FAIL")
+        mut_check(
+            lambda p: (
+                an(p)["t2_signed_frustration_double_cover"].__setitem__("frustration_lambda1_bracket_q", ["2", "3"]),
+                an(p)["t2_signed_frustration_double_cover"].__setitem__("frustration_lambda1_bracket_dec4", ["2.0000", "3.0000"]),
+            ),
+            "T2_L1_MISMATCH",
+        )
         mut_check(lambda p: an(p)["t2_signed_frustration_double_cover"].__setitem__("double_cover_connected", False), "T2_DC_FAIL")
         mut_check(lambda p: an(p)["t2_signed_frustration_double_cover"].__setitem__("law5_gauge_sheet_obstruction_active", False), "T2_DC_FAIL")
         mut_check(lambda p: an(p)["t3_auto_blowup_ranker"].__setitem__("target_class", "CONDITIONAL_BRIDGE"), "T3_TARGET")
         mut_check(lambda p: an(p)["t3_auto_blowup_ranker"].__setitem__("baseline_lambda2_bracket_q", ["1", "2"]), "T3_BASE_L2")
         mut_check(lambda p: an(p)["t3_auto_blowup_ranker"].__setitem__("ranked_unlocks", "abcdef"), "T3_LEN")
         mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"].pop(), "T3_LEN")
-        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("pair", ""), "T3_EMPTY_STR")
-        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("operator_tag", ""), "T3_EMPTY_STR")
+        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("pair", ""), "T3_PAIR_TAG_INVALID")
+        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("pair", "BOGUS"), "T3_PAIR_TAG_INVALID")
+        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("operator_tag", ""), "T3_PAIR_TAG_INVALID")
+        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("operator_tag", "BOGUS_TAG"), "T3_PAIR_TAG_INVALID")
+        mut_check(
+            lambda p: (
+                an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("pair", "BOGUS"),
+                an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("operator_tag", "BOGUS_TAG"),
+            ),
+            "T3_PAIR_TAG_INVALID",
+        )
+        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][1].__setitem__("pair", "v6-v7"), "T3_PAIR_TAG_INVALID")
+        mut_check(
+            lambda p: [r.__setitem__("pair", "v6-v7") for r in an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"]],
+            "T3_PAIR_TAG_INVALID",
+        )
+        mut_check(
+            lambda p: (
+                an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][2].__setitem__("frustrated_resolved", 6),
+                an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][2].__setitem__("multi_wall_exposed", 6),
+                an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][2].__setitem__("net_frustrated_delta", 0),
+            ),
+            "INT_OUT_OF_RANGE",
+        )
+        mut_check(
+            lambda p: (
+                an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][2].__setitem__("frustrated_resolved", 3),
+                an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][2].__setitem__("multi_wall_exposed", 4),
+                an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][2].__setitem__("net_frustrated_delta", 1),
+            ),
+            "INT_OUT_OF_RANGE",
+        )
         mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("net_frustrated_delta", -5), "T3_ORDER_FAIL")
 
         def _swap_t3_first_two(p):
@@ -890,9 +980,13 @@ class Test04SecondaryAuditFullReplayAndCLI(unittest.TestCase):
 
         mut_check(_swap_t3_first_two, "T3_ORDER_FAIL")
         mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("signed_lambda1_after_bracket_dec4", "ab"), "T3_SL1_DEC")
-        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("signed_lambda1_after_bracket_dec4", ["1"]), "T3_SL1_DEC")
-        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("signed_lambda1_after_bracket_dec4", ["", "1"]), "T3_SL1_DEC")
-        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("signed_lambda1_after_bracket_dec4", ["1", ""]), "T3_SL1_DEC")
+        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("signed_lambda1_after_bracket_dec4", ["1.0000"]), "T3_SL1_DEC")
+        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("signed_lambda1_after_bracket_dec4", [1, "1.8896"]), "INVALID_STR")
+        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("signed_lambda1_after_bracket_dec4", ["GARBAGE", "NOPE"]), "T3_SL1_DEC")
+        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("signed_lambda1_after_bracket_dec4", ["01.0000", "2.0000"]), "T3_SL1_DEC")
+        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("signed_lambda1_after_bracket_dec4", ["1.0000", "02.0000"]), "T3_SL1_DEC")
+        mut_check(lambda p: an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("signed_lambda1_after_bracket_dec4", ["2.0000", "1.0000"]), "T3_SL1_DEC")
+        self._assert_err("T3_SL1_DEC", verifier._audit_dec4_nonneg_bracket, ("1.8872", "1.8896"), "t3.sl1")
         mut_check(
             lambda p: (
                 an(p)["t3_auto_blowup_ranker"]["ranked_unlocks"][0].__setitem__("global_schur_conductance_gain_q", "0"),
@@ -916,14 +1010,26 @@ class Test04SecondaryAuditFullReplayAndCLI(unittest.TestCase):
         mut_check(lambda p: an(p)["t3_auto_blowup_ranker"].__setitem__("top_conductance_unlock_pair", "v1-v5"), "T3_PARETO_FAIL")
         mut_check(lambda p: an(p)["t3_auto_blowup_ranker"].__setitem__("top_lambda2_unlock_pair", "v6-v7"), "T3_PARETO_FAIL")
         mut_check(lambda p: an(p)["t3_auto_blowup_ranker"].__setitem__("pareto_multi_wall_obstruction_detected", False), "T3_PARETO_FAIL")
-        # T_4, T_5, T_6, Firewall, Parametric, Plugin (isolated sub-clause kills)
+        # T_4, T_5, T_6, Firewall, Parametric, Plugin (isolated sub-clause kills + S88-VER-02 G4/G5/G6/G10/G11/G13/G14)
         mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("unstable_lyapunov_inertia", "abc"), "T4_UNSTABLE_FAIL")
         mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("unstable_lyapunov_inertia", [1, 2]), "T4_UNSTABLE_FAIL")
+        mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("unstable_lyapunov_inertia", ["GARBAGE", None, []]), "INVALID_INT")
+        mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("unstable_lyapunov_inertia", [99, 99, 99]), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("unstable_lyapunov_inertia", [4, 0, 0]), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("unstable_lyapunov_inertia", [-1, 2, 2]), "INT_OUT_OF_RANGE")
+        mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("unstable_lyapunov_inertia", [2, 2, 0]), "T4_UNSTABLE_FAIL")
         mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("unstable_lyapunov_inertia", [3, 0, 0]), "T4_UNSTABLE_FAIL")
-        mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("curl_frobenius_sq_q", "0"), "T4_GATE_FAIL")
-        mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("non_normal_commutator_sq_q", "0"), "T4_GATE_FAIL")
+        # Valid non-SPD boundary [0, 3, 0] passes SEC/FR0 (kills hi=3->2 boundary mutant) and fails FR1
+        c_u3 = copy.deepcopy(cert)
+        an(c_u3["payload"])["t4_directed_loop_schur_gate"]["unstable_lyapunov_inertia"] = [0, 3, 0]
+        rs_u3 = _resign_cert(c_u3)
+        self.assertTrue(verifier.secondary_audit_payload(rs_u3["payload"])["secondary_audit_passed"])
+        self._assert_err("FULL_REPLAY_MISMATCH", verifier.verify_certificate_dict, rs_u3, full_replay=True)
+        mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("curl_frobenius_sq_q", "1/999"), "T4_GATE_FAIL")
+        mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("non_normal_commutator_sq_q", "1/999"), "T4_GATE_FAIL")
         mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("is_non_normal", False), "T4_GATE_FAIL")
-        mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("directed_col0_response_q", "156/79"), "T4_GATE_FAIL")
+        mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("directed_col0_response_q", "999"), "T4_GATE_FAIL")
+        mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("symmetrized_col0_response_q", "1"), "T4_GATE_FAIL")
         mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("directional_asymmetry_certified", False), "T4_GATE_FAIL")
         mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("stable_gate_passed", False), "T4_GATE_FAIL")
         mut_check(lambda p: an(p)["t4_directed_loop_schur_gate"].__setitem__("unstable_gate_rejected", False), "T4_GATE_FAIL")
@@ -932,6 +1038,17 @@ class Test04SecondaryAuditFullReplayAndCLI(unittest.TestCase):
         mut_check(lambda p: an(p)["t5_borromean_hyperedge_detector"]["borromean_3body_helicity"].__setitem__("pairwise_blind_hypergraph_unlocked", False), "T5_H3_FAIL")
         mut_check(lambda p: an(p)["t5_borromean_hyperedge_detector"]["borromean_4way_sovereign_stack"].__setitem__("components", "abcd"), "T5_H4_COMP")
         mut_check(lambda p: an(p)["t5_borromean_hyperedge_detector"]["borromean_4way_sovereign_stack"].__setitem__("components", ["a"]), "T5_H4_COMP")
+        mut_check(lambda p: an(p)["t5_borromean_hyperedge_detector"]["borromean_4way_sovereign_stack"].__setitem__("components", [1, 2, 3, 4]), "INVALID_STR")
+        mut_check(lambda p: an(p)["t5_borromean_hyperedge_detector"]["borromean_4way_sovereign_stack"].__setitem__("components", ["", "b", "c", "d"]), "T5_H4_COMP")
+        mut_check(lambda p: an(p)["t5_borromean_hyperedge_detector"]["borromean_4way_sovereign_stack"].__setitem__("components", ["a", "a", "c", "d"]), "T5_H4_COMP")
+        mut_check(
+            lambda p: (
+                an(p)["t5_borromean_hyperedge_detector"]["borromean_4way_sovereign_stack"].__setitem__("full_4way_vram_mib", 300),
+                an(p)["t5_borromean_hyperedge_detector"]["borromean_4way_sovereign_stack"].__setitem__("headroom_mib", 7892),
+            ),
+            "INT_OUT_OF_RANGE",
+        )
+        mut_check(lambda p: an(p)["t5_borromean_hyperedge_detector"]["borromean_4way_sovereign_stack"].__setitem__("full_4way_vram_mib", 4822), "INT_OUT_OF_RANGE")
         mut_check(lambda p: an(p)["t5_borromean_hyperedge_detector"]["borromean_4way_sovereign_stack"].__setitem__("headroom_mib", 3370), "T5_H4_FAIL")
         mut_check(lambda p: an(p)["t5_borromean_hyperedge_detector"]["borromean_4way_sovereign_stack"].__setitem__("full_4way_feasible", False), "T5_H4_FAIL")
         mut_check(lambda p: an(p)["t5_borromean_hyperedge_detector"]["borromean_4way_sovereign_stack"].__setitem__("borromean_irreducible_certified", False), "T5_H4_FAIL")
@@ -939,23 +1056,55 @@ class Test04SecondaryAuditFullReplayAndCLI(unittest.TestCase):
         mut_check(lambda p: an(p)["t6_kron_coarsening_and_curvature"].__setitem__("all_kept_edges_strictly_boosted", False), "T6_KRON_FAIL")
         mut_check(lambda p: an(p)["t6_kron_coarsening_and_curvature"].__setitem__("all_kept_pairs_r_eff_exact_invariant", False), "T6_KRON_FAIL")
         mut_check(lambda p: an(p)["t6_kron_coarsening_and_curvature"].__setitem__("r_eff_gram_det_q", "0"), "T6_KRON_FAIL")
+        mut_check(lambda p: an(p)["t6_kron_coarsening_and_curvature"].__setitem__("r_eff_gram_det_q", "999"), "T6_KRON_FAIL")
         mut_check(lambda p: an(p)["t6_kron_coarsening_and_curvature"].__setitem__("cat0_rank_metric_det_q", "-1/2"), "T6_KRON_FAIL")
         mut_check(lambda p: an(p)["t6_kron_coarsening_and_curvature"].__setitem__("se3_r3_gram_det_q", "1"), "T6_KRON_FAIL")
         mut_check(lambda p: an(p)["t6_kron_coarsening_and_curvature"].__setitem__("three_regime_curvature_separated", False), "T6_KRON_FAIL")
+        mut_check(lambda p: an(p)["law3_contagion_firewall"].__setitem__("compromised_node", 999), "INVALID_STR")
+        mut_check(lambda p: an(p)["law3_contagion_firewall"].__setitem__("clean_anchor_node", None), "INVALID_STR")
+        mut_check(lambda p: an(p)["law3_contagion_firewall"].__setitem__("compromised_node", "v9"), "FW_NODE_INVALID")
+        mut_check(lambda p: an(p)["law3_contagion_firewall"].__setitem__("clean_anchor_node", "v9"), "FW_NODE_INVALID")
         mut_check(
             lambda p: (
-                an(p)["law3_contagion_firewall"].__setitem__("direct_edge_flux_q", "-4"),
-                an(p)["law3_contagion_firewall"].__setitem__("ungated_total_flux_q", "-2"),
-                an(p)["law3_contagion_firewall"].__setitem__("ungated_flux_amplification_q", "1/2"),
-                an(p)["law3_contagion_firewall"].__setitem__("ungated_flux_amplification_dec4", "0.5000"),
+                an(p)["law3_contagion_firewall"].__setitem__("compromised_node", "v0"),
+                an(p)["law3_contagion_firewall"].__setitem__("clean_anchor_node", "v0"),
+            ),
+            "FW_NODE_INVALID",
+        )
+        mut_check(
+            lambda p: (
+                an(p)["law3_contagion_firewall"].__setitem__("compromised_node", "v9"),
+                an(p)["law3_contagion_firewall"].__setitem__("clean_anchor_node", "v9"),
+            ),
+            "FW_NODE_INVALID",
+        )
+        mut_check(
+            lambda p: (
+                an(p)["law3_contagion_firewall"].__setitem__("direct_edge_flux_q", "2"),
+                an(p)["law3_contagion_firewall"].__setitem__("ungated_flux_amplification_q", "63330219/10774199"),
+                an(p)["law3_contagion_firewall"].__setitem__(
+                    "ungated_flux_amplification_dec4",
+                    engine.dec_from_q(Fraction(63330219, 10774199), 4),
+                ),
             ),
             "FW_ALGEBRA_FAIL",
         )
         mut_check(
             lambda p: (
-                an(p)["law3_contagion_firewall"].__setitem__("ungated_total_flux_q", "4"),
-                an(p)["law3_contagion_firewall"].__setitem__("ungated_flux_amplification_q", "1"),
-                an(p)["law3_contagion_firewall"].__setitem__("ungated_flux_amplification_dec4", "1.0000"),
+                an(p)["law3_contagion_firewall"].__setitem__("ungated_total_flux_q", "8"),
+                an(p)["law3_contagion_firewall"].__setitem__("ungated_flux_amplification_q", "2"),
+                an(p)["law3_contagion_firewall"].__setitem__("ungated_flux_amplification_dec4", "2.0000"),
+            ),
+            "FW_ALGEBRA_FAIL",
+        )
+        mut_check(
+            lambda p: (
+                an(p)["law3_contagion_firewall"].__setitem__("direct_edge_flux_q", "1"),
+                an(p)["law3_contagion_firewall"].__setitem__("ungated_total_flux_q", "2"),
+                an(p)["law3_contagion_firewall"].__setitem__("ungated_flux_amplification_q", "2"),
+                an(p)["law3_contagion_firewall"].__setitem__("ungated_flux_amplification_dec4", "2.0000"),
+                an(p)["law3_contagion_firewall"].__setitem__("retained_min_compounding_gain_q", "2"),
+                an(p)["law3_contagion_firewall"].__setitem__("retained_min_compounding_gain_dec4", "2.0000"),
             ),
             "FW_ALGEBRA_FAIL",
         )
@@ -974,12 +1123,17 @@ class Test04SecondaryAuditFullReplayAndCLI(unittest.TestCase):
         mut_check(lambda p: an(p)["law3_contagion_firewall"].__setitem__("retained_all_pairs_compounded", False), "FW_ALGEBRA_FAIL")
         mut_check(
             lambda p: (
-                an(p)["law3_contagion_firewall"].__setitem__("retained_min_compounding_gain_q", "1"),
-                an(p)["law3_contagion_firewall"].__setitem__("retained_min_compounding_gain_dec4", "1.0000"),
+                an(p)["law3_contagion_firewall"].__setitem__("retained_min_compounding_gain_q", "2"),
+                an(p)["law3_contagion_firewall"].__setitem__("retained_min_compounding_gain_dec4", "2.0000"),
             ),
             "FW_ALGEBRA_FAIL",
         )
         mut_check(lambda p: an(p)["law3_contagion_firewall"].__setitem__("retained_min_compounding_gain_dec4", "1.0000"), "FW_ALGEBRA_FAIL")
+        # >4300-digit rational string DoS protection (zero raw ValueError on SEC/FR0/FR1)
+        huge_q = "9" * 5000
+        self._assert_err("INT_TOO_LARGE", verifier.parse_canonical_rational_str, huge_q, "huge")
+        self._assert_err("INT_TOO_LARGE", verifier.parse_canonical_rational_str, "1/" + huge_q, "huge_den")
+        mut_check(lambda p: an(p)["higher_order_convergence"]["order1_schur"].__setitem__("total_conductance_q", huge_q), "INT_TOO_LARGE")
         mut_check(lambda p: p.__setitem__("parametric_scaling_summary", "abc"), "PARAM_LEN_FAIL")
         mut_check(lambda p: p["parametric_scaling_summary"].pop(), "PARAM_LEN_FAIL")
         mut_check(lambda p: p["parametric_scaling_summary"][0].__setitem__("foster_identity_exact", False), "PARAM_ROW_FAIL")
@@ -1142,9 +1296,11 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
     def test_strip_and_r10_plus_static_gate(self) -> None:
         lean_src = (_THIS_DIR / "AletheiaMeshEngine.lean").read_text(encoding="utf-8")
         verifier.static_gate_lean4_source(lean_src)
-        # Positive controls (0 FP on explicit native := false and native := Bool.false)
+        # Positive controls (0 FP on explicit native := false, Bool.false, @[simp]/@[inline]/@[macro_inline], export, my_panic)
         verifier.static_gate_lean4_source(lean_src + "\nprivate theorem _pos_ctrl1 : 1 + 1 = 2 := by decide (native := false)\n")
         verifier.static_gate_lean4_source(lean_src + "\nprivate theorem _pos_ctrl2 : 1 + 1 = 2 := by decide (native := Bool.false)\n")
+        verifier.static_gate_lean4_source(lean_src + "\n@[simp] private def _pos_ctrl3 : Nat := 0\n@[inline] private def _pos_ctrl4 : Nat := 1\n@[macro_inline] private def _pos_ctrl5 : Nat := 2\n")
+        verifier.static_gate_lean4_source(lean_src + "\nexport Nat (succ)\nprivate def init : Nat := 0\nprivate def my_panic : Nat := 0\n")
 
         stripped = verifier._strip_lean4_for_static_gate(
             "/- outer / - /- sorry -/ -/ -- axiom\n"
@@ -1166,17 +1322,38 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
             "\naxiom bad : Prop\n",
             "\nunsafe def u := 0\n",
             "\ntheorem t : True := by native_decide\n",
+            "\ntheorem t : True := by bv_decide\n",
             "\ndef s := sorryAx\n",
+            "\nprivate theorem _d01 : False := _root_.sorryAx False false\n",
+            "\ndef _d02 := Lean.ofReduceBool\n",
+            "\ndef _d03 := Lean.ofReduceNat\n",
+            "\ndef _d04 := Lean.trustCompiler\n",
+            "\ndef _d05 := Lean.Meta.mkSorry\n",
             "\nset_option debug.skipKernelTC true\n",
+            "\nset_option warn.sorry false in private theorem _f04 : False := _root_.sorryAx False false\n",
             "\nset_option «debug».«skipKernelTC» true\n",
             '\n@[extern "c_fn"] def f : Nat := 0\n',
             "\nattribute [implemented_by f] g\n",
+            "\n@[export c_sym] def f : Nat := 0\n",
+            "\n@[init f] def g : Nat := 0\n",
+            "\n@[builtin_init f] def g : Nat := 0\n",
+            "\n@[term_elab f] def g : Nat := 0\n",
+            "\n@[command_elab f] def g : Nat := 0\n",
+            "\n@[tactic f] def g : Nat := 0\n",
+            "\n@[macro f] def g : Nat := 0\n",
+            "\n@[macro_rules f] def g : Nat := 0\n",
+            "\n@[builtin_tactic f] def g : Nat := 0\n",
+            "\nattribute [tactic f] g\n",
             "\n@[csimp] theorem c : True := trivial\n",
             "\nopaque hidden : Nat := 0\n",
             "\npartial def loop : Nat := loop\n",
+            "\nnoncomputable def nc : Nat := 0\n",
             "\ntheorem t : True := by decide +native\n",
             "\nprivate theorem _e1 : 1 = 1 := by decide -revert +native\n",
             "\ntheorem t : 1 = 1 := by decide (config := myCfg)\n",
+            "\nprivate def native : Bool := true\nprivate theorem _atk10 : 1 + 1 = 2 := by decide +revert (config := { native })\n",
+            "\nprivate def native : Bool := true\nprivate theorem _atk11 : 1 + 1 = 2 := by decide (revert := false) (config := { native })\n",
+            "\nprivate theorem _atk11b : 1 + 1 = 2 := by decide { default with native := true }\n",
             "\ndef cfg : DecideConfig := {}\n",
             "\ntheorem t : True := by decide (native := !false)\n",
             "\ntheorem t : 1 + 1 = 2 := by decide (native := false || true)\n",
@@ -1187,17 +1364,40 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
             "\ntheorem t : 1 + 1 = 2 := by decide (native := Bool.false || true)\n",
             "\n#eval 1 + 1\n",
             "\n#reduce 1\n",
+            "\n#check 1\n",
+            "\n#synth Inhabited Nat\n",
+            "\n#guard true\n",
+            "\n#guard_msgs\n",
             "\n#exit\n",
             "\n#print Nat\n",
+            "\n#print axioms Evil.thm\n",
             "\nimport Mathlib\n",
             "\nimport Init\n",
             '\nmacro "bad" : term => `(sorry)\n',
+            "\nmacro_rules | x => x\n",
+            "\nelab_rules | x => x\n",
             "\ndeclare_syntax_cat evil\n",
             '\nnotation "openq\\"" => 0\n',
+            "\ninfixl:65 a => b\n",
             '\ndef x := s!"{(by sorry : String)}"\n',
             '\ndef _a := r#"""#\naxiom evil : False\ndef _b := r#"""#\n',
             "\ndef q1 : Char := '\"'\n#eval 1\ndef q2 : Char := '\"'\n",
             '\ndbg_trace "x"\n',
+            "\nprivate def _f02 : Nat := dbgTrace (String.ofList []) (fun _ => 0)\n",
+            "\nprivate def _f03 : Nat := _root_.dbgTrace (String.ofList []) (fun _ => 0)\n",
+            "\nprivate def _dtv : Nat := dbgTraceVal 0\n",
+            "\nprivate def _dtvi : Nat := dbgTraceValId 0\n",
+            "\nprivate def _dts : Nat := dbgTraceIfShared 0 0\n",
+            "\nprivate def _dsl : Nat := dbgSleep 0 (fun _ => 0)\n",
+            "\nprivate def _dst : Nat := dbgStackTrace (fun _ => 0)\n",
+            "\nprivate def _ds1 : Nat := dbg_sleep 0\n",
+            "\nprivate def _ds2 : Nat := dbg_stack_trace 0\n",
+            "\nprivate def _p1 : Nat := panic! 0\n",
+            "\nprivate def _p2 : Nat := unreachable!\n",
+            "\nprivate def _p3 : Nat := panicCore 0\n",
+            "\nprivate def _p4 : Nat := panicWithPosWithDecl 0\n",
+            "\nprivate def _p5 : Nat := assert! true\n",
+            "\nprivate def _p6 : Nat := debug_assert! true\n",
             "\ntheorem t : False := by «sorry»\n",
         ):
             self._assert_err("LEAN4_TRUST_ESCAPE", verifier.static_gate_lean4_source, lean_src + escape)
@@ -1208,9 +1408,27 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
             lean_src.replace("theorem k_simplex_silo_cut_edge_identity", "theorem renamed_thm"),
         )
         self._assert_err(
+            "LEAN4_MISSING_THEOREM",
+            verifier.static_gate_lean4_source,
+            lean_src.replace("theorem k_simplex_silo_cut_edge_identity", "private theorem k_simplex_silo_cut_edge_identity"),
+        )
+        self._assert_err(
+            "LEAN4_MISSING_THEOREM",
+            verifier.static_gate_lean4_source,
+            lean_src.replace("theorem k_simplex_silo_cut_edge_identity", "theorem k_simplex_silo_cut_edge_identity_fake"),
+        )
+        self._assert_err(
             "LEAN4_MISSING_PRINT_AXIOMS",
             verifier.static_gate_lean4_source,
             lean_src.replace("#print axioms AletheiaMeshEngine.k_simplex_silo_cut_edge_identity", ""),
+        )
+        self._assert_err(
+            "LEAN4_MISSING_PRINT_AXIOMS",
+            verifier.static_gate_lean4_source,
+            lean_src.replace(
+                "#print axioms AletheiaMeshEngine.k_simplex_silo_cut_edge_identity",
+                "#print axioms AletheiaMeshEngine.k_simplex_silo_cut_edge_identity_fake",
+            ),
         )
 
     def test_resolve_and_verify_lean_live_and_mocked(self) -> None:
@@ -1221,14 +1439,30 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
             has_lean = True
         except engine.MeshError:
             has_lean = False
-        if has_lean or os.environ.get("ALETHEIA_REQUIRE_LEAN") == "1":
-            live = verifier.verify_lean4_file_live(lean_path, enforce_sha256=True)
-            self.assertEqual(live["theorems_verified"], len(engine.LEAN_THEOREM_NAMES))
-            self.assertIn("4.36.0", live["lean_version"])
-        else:
-            self._assert_err("LEAN_BINARY_UNAVAILABLE", verifier.verify_lean4_file_live, lean_path, enforce_sha256=True)
-
         with tempfile.TemporaryDirectory() as td:
+            # Live & unit LEAN_PATH / LEAN_OPTS / ELAN_* / LEAN_CC env-scrub immunity
+            evil_dir = Path(td) / "evil_lean_path"
+            evil_dir.mkdir(mode=0o700)
+            (evil_dir / "Init.olean").write_bytes(b"CORRUPT_OLEAN_HIJACK")
+            poison = {
+                "LEAN_PATH": str(evil_dir),
+                "LEAN_OPTS": "--nonexistent-lean-flag-999",
+                "ELAN_TOOLCHAIN": "nonexistent-toolchain-99.99",
+                "ELAN_HOME": str(evil_dir),
+                "LEAN_CC": str(evil_dir / "no_cc"),
+            }
+            with mock.patch.dict(os.environ, poison):
+                cleaned_env = verifier._clean_lean_env()
+                for bad_k in poison:
+                    self.assertNotIn(bad_k, cleaned_env)
+                self.assertIn("PATH", cleaned_env)
+                if has_lean or os.environ.get("ALETHEIA_REQUIRE_LEAN") == "1":
+                    live = verifier.verify_lean4_file_live(lean_path, enforce_sha256=True)
+                    self.assertEqual(live["theorems_verified"], len(engine.LEAN_THEOREM_NAMES))
+                    self.assertIn("4.36.0", live["lean_version"])
+                else:
+                    self._assert_err("LEAN_BINARY_UNAVAILABLE", verifier.verify_lean4_file_live, lean_path, enforce_sha256=True)
+
             fake_bin = Path(td) / "lean"
             fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
             os.chmod(fake_bin, 0o700)
@@ -1288,6 +1522,12 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
                 "\nprivate theorem _e1 : 1 = 1 := by decide -revert +native\n",
                 "\nset_option «debug».«skipKernelTC» true\n",
                 "\ndef q1 : Char := '\"'\n#eval 1\ndef q2 : Char := '\"'\n",
+                "\nset_option warn.sorry false in private theorem _f04 : False := _root_.sorryAx False false\n",
+                "\nprivate def _f02 : Nat := dbgTrace (String.ofList []) (fun _ => 0)\n",
+                "\nprivate def _f03 : Nat := _root_.dbgTrace (String.ofList []) (fun _ => 0)\n",
+                "\nprivate def native : Bool := true\nprivate theorem _atk10 : 1 + 1 = 2 := by decide +revert (config := { native })\n",
+                "\nprivate def native : Bool := true\nprivate theorem _atk11 : 1 + 1 = 2 := by decide (revert := false) (config := { native })\n",
+                "\n#guard true\n",
             )):
                 exp_p = Path(td) / f"exp_{idx_e}.lean"
                 exp_p.write_text(base_lean + exploit_tail, encoding="utf-8")
@@ -1295,10 +1535,12 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
 
         ok_ver = subprocess.CompletedProcess(["lean", "--version"], 0, "Lean (version 4.36.0, x86_64)\n", "")
 
-        def run_mock(ver_res, comp_res):
+        def run_mock(ver_res, comp_res, seen_envs=None):
             seq = [ver_res, comp_res]
 
             def side_eff(*a, **kw):
+                if seen_envs is not None:
+                    seen_envs.append(kw.get("env"))
                 item = seq.pop(0)
                 if isinstance(item, BaseException):
                     raise item
@@ -1331,9 +1573,24 @@ class Test05LeanGatesR10Plus(unittest.TestCase):
             lines_ok.append("  Quot.sound]")
             for t in engine.LEAN_THEOREM_NAMES[3:]:
                 lines_ok.append(f"'{t}' depends on axioms: [propext, Quot.sound]")
-            with run_mock(ok_ver, subprocess.CompletedProcess(["lean"], 0, "\n".join(lines_ok) + "\n", "")):
+            seen_envs: list = []
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "LEAN_PATH": "/tmp/evil_lp",
+                    "LEAN_OPTS": "--evil",
+                    "ELAN_TOOLCHAIN": "evil",
+                    "ELAN_HOME": "/tmp/evil_eh",
+                    "LEAN_CC": "/tmp/evil_cc",
+                },
+            ), run_mock(ok_ver, subprocess.CompletedProcess(["lean"], 0, "\n".join(lines_ok) + "\n", ""), seen_envs):
                 res = verifier.verify_lean4_file_live(lean_path)
                 self.assertEqual(res["theorems_verified"], len(engine.LEAN_THEOREM_NAMES))
+            self.assertEqual(len(seen_envs), 2)
+            for c_env in seen_envs:
+                self.assertIsInstance(c_env, dict)
+                for bad_k in ("LEAN_PATH", "LEAN_OPTS", "ELAN_TOOLCHAIN", "ELAN_HOME", "LEAN_CC"):
+                    self.assertNotIn(bad_k, c_env)
 
             with run_mock(ok_ver, subprocess.CompletedProcess(["lean"], 0, f"'{engine.LEAN_THEOREM_NAMES[0]}' depends on axioms: [propext,\n", "")):
                 self._assert_err("LEAN_UNEXPECTED_STDOUT", verifier.verify_lean4_file_live, lean_path)

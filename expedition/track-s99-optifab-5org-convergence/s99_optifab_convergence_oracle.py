@@ -21,6 +21,7 @@ aska-physical):
 """
 from __future__ import annotations
 
+import copy
 from fractions import Fraction
 import hashlib
 import json
@@ -1224,7 +1225,7 @@ def build_pillar3() -> dict[str, Any]:
             )
 
     # Concrete 3-node execution plan (M1 Max 64 GiB + aletheion RTX 3080 8 GiB + client-omarchy CPU+Lean)
-    three_nodes = [dict(nd) for nd in THREE_NODE_EXECUTION_NODES]
+    three_nodes = copy.deepcopy(list(THREE_NODE_EXECUTION_NODES))
     node_roles = [nd["host_role"] for nd in three_nodes]
     three_node_passing_subsets = 0
     for mask in range(1, 1 << len(node_roles)):
@@ -1243,7 +1244,7 @@ def build_pillar3() -> dict[str, Any]:
         "mesh_edge_count": edge_count,
         "triangle_count": len(tri_holonomy),
         "tetrahedron_count": tet_count,
-        "proposals": list(PROPOSAL_MESH_NODES),
+        "proposals": copy.deepcopy(list(PROPOSAL_MESH_NODES)),
         "foster_effective_resistance_q": fmt_q(Fraction(1, 4)),
         "foster_sum_q": fmt_q(foster_sum),
         "foster_identity_exact": foster_sum == Fraction(n - 1, 1),
@@ -1302,9 +1303,9 @@ def build_pillar4() -> dict[str, Any]:
             "all_theorems_universally_quantified": True,
         },
         "pinned_upstream_provenance": {
-            "optifab": UPSTREAM_OPTIFAB_PIN,
-            "aska_public_sibling_heads": ASKA_PUBLIC_SIBLING_HEADS,
-            "expedition_certificates": UPSTREAM_EXPEDITION_CERTS,
+            "optifab": copy.deepcopy(UPSTREAM_OPTIFAB_PIN),
+            "aska_public_sibling_heads": copy.deepcopy(ASKA_PUBLIC_SIBLING_HEADS),
+            "expedition_certificates": copy.deepcopy(UPSTREAM_EXPEDITION_CERTS),
         },
         "law5_non_commutativity": {
             "witness_count": 3,

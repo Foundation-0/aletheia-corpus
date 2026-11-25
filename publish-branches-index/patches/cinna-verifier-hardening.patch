@@ -1,0 +1,766 @@
+diff --git a/scripts/AuditAxioms.lean b/scripts/AuditAxioms.lean
+new file mode 100644
+index 0000000..124f4b0
+--- /dev/null
++++ b/scripts/AuditAxioms.lean
+@@ -0,0 +1,25 @@
++-- Trusted axiom auditor: inspects compiled kernel constants without importing
++-- submission syntax, macros, or command elaborators.
++import Lean
++import Lean.Util.CollectAxioms
++
++def main (args : List String) : IO Unit := do
++  let modStr :: declStrs := args
++    | throw (IO.userError "usage: AuditAxioms <module> <decl>...")
++  if declStrs.isEmpty then
++    throw (IO.userError "expected at least one declaration name")
++  Lean.initSearchPath (← Lean.findSysroot)
++  let modName := modStr.toName
++  let env ← Lean.importModules #[{ module := modName }] {}
++  for declStr in declStrs do
++    let declName := declStr.toName
++    unless env.contains declName do
++      throw (IO.userError s!"unknown declaration '{declStr}'")
++    let (axiomsArr, _) ← Lean.Core.CoreM.toIO (Lean.collectAxioms declName)
++      { fileName := "<audit>", fileMap := default }
++      { env := env }
++    let axioms := axiomsArr.toList.map toString |>.mergeSort (· < ·)
++    if axioms.isEmpty then
++      IO.println s!"'{declStr}' does not depend on any axioms"
++    else
++      IO.println s!"'{declStr}' depends on axioms: [{String.intercalate ", " axioms}]"
+diff --git a/scripts/inside.py b/scripts/inside.py
+index fcfb01a..6646b6f 100644
+--- a/scripts/inside.py
++++ b/scripts/inside.py
+@@ -5,34 +5,58 @@ import os
+ from pathlib import Path
+ import sys
+ 
+-work = Path(sys.argv[1])
+-phase = sys.argv[2]
+-request = json.loads((work / 'control/request.json').read_text())
+-stage = work / 'stage'
+-lean = work / 'tools/elan/toolchains' / request['request']['lean_toolchain'].replace('/', '--').replace(':', '---') / 'bin/lake'
+-if phase.endswith('-exec'):
+-    # `lake env` prepends its toolchain bin to PATH. Restore the reviewed
+-    # adapter only after Lake has supplied LEAN_PATH and other package paths.
+-    kernel = phase.removesuffix('-exec')
+-    if kernel not in ['lean', 'nanoda']:
+-        raise ValueError('invalid kernel phase')
+-    env = dict(os.environ, LEAN_NUM_THREADS='4')
+-    env['PATH'] = str(work / 'control/bin') + ':' + env['PATH']
+-    comparator = work / 'tools/comparator/.lake/build/bin/comparator'
+-    os.execve(str(comparator), [str(comparator), str(work / f'control/{kernel}.json')], env)
+-if phase == 'audit':
+-    args = [str(lean), 'env', 'lean', str(stage / 'VerifierAudit.lean')]
+-else:
+-    # Submission code can write build products. Never trust its copy of the
+-    # challenge .olean/trace on a later run. Removal itself stays sandboxed,
+-    # so hostile output symlinks cannot reach the host checkout or receipts.
+-    for facet in ['lib/lean', 'ir']:
+-        parent = stage / '.lake/build' / facet
+-        if parent.exists():
+-            for path in parent.glob('VerifierChallenge.*'):
+-                if path.is_dir() and not path.is_symlink():
+-                    raise RuntimeError('unexpected challenge output directory')
+-                path.unlink()
+-    args = [str(lean), 'env', '/usr/bin/python3', str(work / 'control/inside.py'),
+-            str(work), phase + '-exec']
+-os.execve(str(lean), args, dict(os.environ, LEAN_NUM_THREADS='4'))
++
++def prioritize_toolchain_lean_path(env, toolchain_lib):
++    """Ensure trusted toolchain stdlib (Init/Std/Lean) precedes writable build dirs."""
++    tc = str(toolchain_lib)
++    parts = [p for p in env.get('LEAN_PATH', '').split(':') if p and p != tc]
++    env['LEAN_PATH'] = ':'.join([tc] + parts)
++    return env
++
++
++def main():
++    work = Path(sys.argv[1])
++    phase = sys.argv[2]
++    request = json.loads((work / 'control/request.json').read_text())
++    stage = work / 'stage'
++    toolchain = work / 'tools/elan/toolchains' / request['request']['lean_toolchain'].replace('/', '--').replace(':', '---')
++    lake = toolchain / 'bin/lake'
++    lean = toolchain / 'bin/lean'
++    toolchain_lib = toolchain / 'lib/lean'
++    if phase == 'audit-exec':
++        env = prioritize_toolchain_lean_path(dict(os.environ, LEAN_NUM_THREADS='4'), toolchain_lib)
++        args = [str(lean), '--run', str(work / 'control/AuditAxioms.lean'),
++                request['profile']['solution_module'], *request['names']]
++        os.execve(str(lean), args, env)
++        return
++    if phase.endswith('-exec'):
++        # `lake env` prepends its toolchain bin to PATH. Restore the reviewed
++        # adapter and keep toolchain stdlib ahead of writable build outputs.
++        kernel = phase.removesuffix('-exec')
++        if kernel not in ['lean', 'nanoda']:
++            raise ValueError('invalid kernel phase')
++        env = prioritize_toolchain_lean_path(dict(os.environ, LEAN_NUM_THREADS='4'), toolchain_lib)
++        env['PATH'] = str(work / 'control/bin') + ':' + env['PATH']
++        comparator = work / 'tools/comparator/.lake/build/bin/comparator'
++        os.execve(str(comparator), [str(comparator), str(work / f'control/{kernel}.json')], env)
++        return
++    if phase == 'audit':
++        args = [str(lake), 'env', '/usr/bin/python3', str(work / 'control/inside.py'),
++                str(work), 'audit-exec']
++    else:
++        # Defense in depth alongside separate per-phase build mounts: never trust
++        # any stale challenge .olean/trace inside the sandbox build directory.
++        for facet in ['lib/lean', 'ir']:
++            parent = stage / '.lake/build' / facet
++            if parent.exists():
++                for path in parent.glob('VerifierChallenge.*'):
++                    if path.is_dir() and not path.is_symlink():
++                        raise RuntimeError('unexpected challenge output directory')
++                    path.unlink()
++        args = [str(lake), 'env', '/usr/bin/python3', str(work / 'control/inside.py'),
++                str(work), phase + '-exec']
++    os.execve(str(lake), args, dict(os.environ, LEAN_NUM_THREADS='4'))
++
++
++if __name__ == '__main__':
++    main()
+diff --git a/scripts/verifier.py b/scripts/verifier.py
+index b673174..315b827 100644
+--- a/scripts/verifier.py
++++ b/scripts/verifier.py
+@@ -106,24 +106,240 @@ def clone(url, sha, dest, label, sparse_paths=None):
+         raise ValueError('fetched commit does not match the requested pin')
+ 
+ 
+-def strip_comments(text):
+-    """Lean nested block comments and line comments, preserving newlines."""
+-    out, depth, i = [], 0, 0
+-    while i < len(text):
+-        if text.startswith('/-', i):
+-            depth += 1; out.append('  '); i += 2
+-        elif depth and text.startswith('-/', i):
+-            depth -= 1; out.append('  '); i += 2
+-        elif not depth and text.startswith('--', i):
+-            end = text.find('\n', i)
+-            i = len(text) if end < 0 else end
++_CHAR_LIT_RE = re.compile(r"'(?:\\(?:['\"\\ntr0]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})|[^'\\\n])'")
++_HEADER_MODS = frozenset({'public', 'private', 'meta'})
++_AXIOM_NONE_RE = re.compile(r"^'([A-Za-z_][A-Za-z0-9_.]*)' does not depend on any axioms$")
++_AXIOM_LIST_RE = re.compile(r"^'([A-Za-z_][A-Za-z0-9_.]*)' depends on axioms: \[([^\]]*)\]$")
++
++
++def _is_ident_prev(text, i):
++    return i > 0 and (text[i - 1].isalnum() or text[i - 1] in "_'!?")
++
++
++def _scan_string(text, i, out, interpolated=False):
++    """Consume a Lean string literal starting at `text[i] == '\"'`, preserving newlines."""
++    n = len(text)
++    out.append(' ')
++    i += 1
++    while i < n:
++        ch = text[i]
++        if ch == '\\' and i + 1 < n:
++            out.append(' ')
++            out.append('\n' if text[i + 1] == '\n' else ' ')
++            i += 2
++        elif ch == '"':
++            out.append(' ')
++            return i + 1
++        elif interpolated and ch == '{':
++            out.append(' ')
++            i = _scan_interp_braces(text, i + 1, out)
+         else:
+-            out.append(text[i] if not depth or text[i] == '\n' else ' '); i += 1
++            out.append('\n' if ch == '\n' else ' ')
++            i += 1
++    raise ValueError('unclosed string literal in source')
++
++
++def _scan_interp_braces(text, i, out):
++    """Consume an interpolated expression `{ ... }` inside `s!\"...\"`."""
++    n = len(text)
++    braces = 1
++    while i < n and braces > 0:
++        if text.startswith('/-', i):
++            out.append('  ')
++            i += 2
++            depth = 1
++            while i < n and depth > 0:
++                if text.startswith('/-', i):
++                    depth += 1; out.append('  '); i += 2
++                elif text.startswith('-/', i):
++                    depth -= 1; out.append('  '); i += 2
++                else:
++                    out.append('\n' if text[i] == '\n' else ' '); i += 1
++            if depth:
++                raise ValueError('unclosed block comment in source')
++        elif text.startswith('--', i):
++            end = text.find('\n', i)
++            i = n if end < 0 else end
++        elif text[i] == '«':
++            end = text.find('»', i + 1)
++            if end < 0:
++                raise ValueError('unclosed guillemet identifier in source')
++            for ch in text[i:end + 1]:
++                out.append('\n' if ch == '\n' else ' ')
++            i = end + 1
++        elif text[i] == 'r' and not _is_ident_prev(text, i):
++            j = i + 1
++            while j < n and text[j] == '#':
++                j += 1
++            if j < n and text[j] == '"':
++                hashes = j - (i + 1)
++                closing = '"' + '#' * hashes
++                end = text.find(closing, j + 1)
++                if end < 0:
++                    raise ValueError('unclosed raw string literal in source')
++                for ch in text[i:end + len(closing)]:
++                    out.append('\n' if ch == '\n' else ' ')
++                i = end + len(closing)
++                continue
++            out.append(' '); i += 1
++        elif text[i] == "'" and not _is_ident_prev(text, i):
++            m = _CHAR_LIT_RE.match(text, i)
++            if m:
++                out.append(' ' * (m.end() - i))
++                i = m.end()
++                continue
++            out.append(' '); i += 1
++        elif text[i] == '"':
++            i = _scan_string(text, i, out, interpolated=(i > 0 and text[i - 1] == '!'))
++        elif text[i] == '{':
++            braces += 1; out.append(' '); i += 1
++        elif text[i] == '}':
++            braces -= 1; out.append(' '); i += 1
++        else:
++            out.append('\n' if text[i] == '\n' else ' '); i += 1
++    if braces:
++        raise ValueError('unclosed string interpolation in source')
++    return i
++
++
++def strip_comments(text):
++    """Strip Lean comments and string/char literals while preserving newlines and identifiers."""
++    out, depth, i, n = [], 0, 0, len(text)
++    while i < n:
++        if depth:
++            if text.startswith('/-', i):
++                depth += 1; out.append('  '); i += 2
++            elif text.startswith('-/', i):
++                depth -= 1; out.append('  '); i += 2
++            else:
++                out.append('\n' if text[i] == '\n' else ' '); i += 1
++        elif text.startswith('/-', i):
++            depth = 1; out.append('  '); i += 2
++        elif text.startswith('--', i):
++            end = text.find('\n', i)
++            i = n if end < 0 else end
++        elif text[i] == '«':
++            end = text.find('»', i + 1)
++            if end < 0:
++                raise ValueError('unclosed guillemet identifier in source')
++            out.append(text[i:end + 1])
++            i = end + 1
++        elif text[i] == 'r' and not _is_ident_prev(text, i):
++            j = i + 1
++            while j < n and text[j] == '#':
++                j += 1
++            if j < n and text[j] == '"':
++                hashes = j - (i + 1)
++                closing = '"' + '#' * hashes
++                end = text.find(closing, j + 1)
++                if end < 0:
++                    raise ValueError('unclosed raw string literal in source')
++                for ch in text[i:end + len(closing)]:
++                    out.append('\n' if ch == '\n' else ' ')
++                i = end + len(closing)
++                continue
++            out.append(text[i]); i += 1
++        elif text[i] == "'" and not _is_ident_prev(text, i):
++            m = _CHAR_LIT_RE.match(text, i)
++            if m:
++                out.append(' ' * (m.end() - i))
++                i = m.end()
++                continue
++            out.append(text[i]); i += 1
++        elif text[i] == '"':
++            i = _scan_string(text, i, out, interpolated=(i > 0 and text[i - 1] == '!'))
++        else:
++            out.append(text[i]); i += 1
+     if depth:
+         raise ValueError('unclosed block comment in source')
+     return ''.join(out)
+ 
+ 
++def parse_imports(text):
++    """Parse Lean import headers, including multiline `import\\n  Module` and `import all`."""
++    imports = []
++    pending_mod = False
++    expecting_targets = False
++    seen_all = False
++    for line in strip_comments(text).splitlines():
++        s = line.strip()
++        if not s:
++            continue
++        toks = s.split()
++        if expecting_targets:
++            if not seen_all and toks[0] == 'all':
++                seen_all = True
++                toks = toks[1:]
++                if not toks:
++                    continue
++            if not toks or any(not NAME.fullmatch(n) for n in toks):
++                raise ValueError('unsupported import header')
++            imports.extend(toks)
++            expecting_targets = False
++            seen_all = False
++            continue
++        if not pending_mod and s in ['prelude', 'module']:
++            continue
++        j = 0
++        while j < len(toks) and toks[j] in _HEADER_MODS:
++            j += 1
++        if j == len(toks):
++            pending_mod = True
++            continue
++        if toks[j] == 'import':
++            pending_mod = False
++            rest = toks[j + 1:]
++            if rest and rest[0] == 'all':
++                seen_all = True
++                rest = rest[1:]
++            if not rest:
++                expecting_targets = True
++                continue
++            if any(not NAME.fullmatch(n) for n in rest):
++                raise ValueError('unsupported import header')
++            imports.extend(rest)
++            seen_all = False
++            continue
++        pending_mod = False
++        break
++    if expecting_targets:
++        raise ValueError('unsupported import header')
++    return imports
++
++
++def parse_axiom_audit(text, theorem_names, permitted=AXIOMS):
++    """Strictly parse AuditAxioms output: 1:1 anchored lines, allowing 0-axiom theorems."""
++    expected = set(theorem_names)
++    allowed = set(permitted)
++    reported = {}
++    valid = True
++    for raw_line in text.splitlines():
++        line = raw_line.strip()
++        if not line:
++            continue
++        m_none = _AXIOM_NONE_RE.fullmatch(line)
++        if m_none:
++            name, axioms = m_none.group(1), []
++        else:
++            m_list = _AXIOM_LIST_RE.fullmatch(line)
++            if not m_list:
++                valid = False
++                continue
++            name = m_list.group(1)
++            raw_items = m_list.group(2).strip()
++            axioms = [x.strip() for x in raw_items.split(',') if x.strip()] if raw_items else []
++            if any(not NAME.fullmatch(x) for x in axioms):
++                valid = False
++                continue
++        if name not in expected or name in reported:
++            valid = False
++            continue
++        reported[name] = axioms
++    if set(reported) != expected or any(set(v) - allowed for v in reported.values()):
++        valid = False
++    return reported, valid
++
++
+ def plan_sources(stage, root):
+     """Only ordinary import headers are supported. Reject ambiguous planning."""
+     done, visiting, order, closures = set(), set(), [], {}
+@@ -137,20 +353,10 @@ def plan_sources(stage, root):
+             return set()  # fixed external package (checked by Lake)
+         visiting.add(module)
+         deps = set()
+-        for line in strip_comments(path.read_text()).splitlines():
+-            s = line.strip()
+-            if not s or s in ['prelude', 'module']:
+-                continue
+-            header = re.fullmatch(r'(?:(?:public|private|meta)\s+)*import\s+(.+)', s)
+-            if not header:
+-                break
+-            imports = header[1].split()
+-            if not imports or any(not NAME.fullmatch(n) for n in imports):
+-                raise ValueError('unsupported import header')
+-            for name in imports:
+-                if name.startswith('VerifierChallenge') or name.startswith('VerifierAudit'):
+-                    raise ValueError('submission imports a reserved verifier module')
+-                deps.add(name); deps.update(visit(name))
++        for name in parse_imports(path.read_text()):
++            if name.startswith('VerifierChallenge') or name.startswith('VerifierAudit'):
++                raise ValueError('submission imports a reserved verifier module')
++            deps.add(name); deps.update(visit(name))
+         visiting.remove(module); done.add(module); closures[module] = deps; order.append(module)
+         return deps
+     visit(root)
+@@ -269,14 +475,13 @@ def prepare():
+     else:
+         shutil.copyfile(ROOT / profile['challenge_file'], stage / 'VerifierChallenge.lean')
+     data = receipt(); data['generated_challenge_sha256'] = digest(stage / 'VerifierChallenge.lean'); save(data)
+-    (stage / 'VerifierAudit.lean').write_text('import ' + profile['solution_module'] + '\n' +
+-                                           ''.join('#print axioms ' + n + '\n' for n in names))
+-    (stage / 'lakefile.toml').write_text(lakefile(profile['source_roots'] + [root for dep in dependencies for root in dep['source_roots']] + ['VerifierChallenge', 'VerifierAudit'], profile.get('manifest_file', 'profiles/lake-manifest.json')))
++    (stage / 'lakefile.toml').write_text(lakefile(profile['source_roots'] + [root for dep in dependencies for root in dep['source_roots']] + ['VerifierChallenge'], profile.get('manifest_file', 'profiles/lake-manifest.json')))
+     (stage / 'lean-toolchain').write_text(request['lean_toolchain'] + '\n')
+     shutil.copyfile(ROOT / profile.get('manifest_file', 'profiles/lake-manifest.json'), stage / 'lake-manifest.json')
+     (stage / '.lake/build').mkdir(parents=True); (stage / '.lake/packages').mkdir()
+     (stage / '.lake/config').mkdir()
+-    (WORK / 'scratch').mkdir()
++    (WORK / 'build-lean').mkdir(); (WORK / 'build-nanoda').mkdir()
++    (WORK / 'scratch-setup').mkdir()
+     for kernel in ['lean', 'nanoda']:
+         write_json(WORK / f'control/{kernel}.json', {'challenge_module': 'VerifierChallenge',
+                    'solution_module': profile['solution_module'], 'theorem_names': names,
+@@ -350,13 +555,15 @@ def setup():
+              '-DSOLUTION_MODULE=' + json.dumps(profile['solution_module']),
+              ROOT / 'scripts/lake-shim.c', '-o', bin_dir / 'lake'], 'build-lake-adapter')
+     shutil.copyfile(ROOT / 'scripts/inside.py', WORK / 'control/inside.py')
++    shutil.copyfile(ROOT / 'scripts/AuditAxioms.lean', WORK / 'control/AuditAxioms.lean')
+     binaries = {'lean': lean / 'lean', 'comparator': tools / 'comparator/.lake/build/bin/comparator',
+                 'lean4export': exporter / '.lake/build/bin/lean4export',
+                 'nanoda': tools / 'nanoda/target/release/nanoda_bin', 'landrun': tools / 'landrun/landrun'}
+     write_json(ART / 'tool-sha256.json', {name: digest(path) for name, path in binaries.items()})
+     # Compile only our Lake configuration before making its cache immutable.
+     # `lean --version` elaborates no submission source. This stays offline.
+-    command(sandbox_args(config_write=True) + [str(lean / 'lake'), 'env', 'lean', '--version'],
++    command(sandbox_args(config_write=True, build_dir=WORK / 'build-lean',
++                         scratch_dir=WORK / 'scratch-setup') + [str(lean / 'lake'), 'env', 'lean', '--version'],
+             'trusted-lake-config')
+     data = receipt(); data['tool_pins'] = pins; data['status'] = 'tools_ready'; save(data)
+ 
+@@ -366,18 +573,21 @@ def toolchain_dir():
+     return WORK / 'tools/elan/toolchains' / request['lean_toolchain'].replace('/', '--').replace(':', '---')
+ 
+ 
+-def sandbox_args(config_write=False):
++def sandbox_args(config_write=False, build_dir=None, build_ro=False, scratch_dir=None):
+     tools, stage, control = WORK / 'tools', WORK / 'stage', WORK / 'control'
+     lean = toolchain_dir()
++    build_src = build_dir if build_dir is not None else (WORK / 'build-lean')
++    scratch_src = scratch_dir if scratch_dir is not None else (WORK / 'scratch-setup')
++    build_flag = '--ro-bind' if build_ro else '--bind'
+     args = ['/usr/bin/bwrap', '--unshare-all', '--die-with-parent', '--new-session',
+             '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin',
+             '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64',
+             '--ro-bind', '/etc/ld.so.cache', '/etc/ld.so.cache',
+             '--proc', '/proc', '--dev', '/dev', '--ro-bind', str(stage), str(stage),
+-            '--bind', str(stage / '.lake/build'), str(stage / '.lake/build'),
++            build_flag, str(build_src), str(stage / '.lake/build'),
+             '--ro-bind', str(WORK / 'cache/.lake/packages'), str(stage / '.lake/packages'),
+             '--ro-bind', str(tools), str(tools), '--ro-bind', str(control), str(control),
+-            '--bind', str(WORK / 'scratch'), '/tmp', '--chdir', str(stage), '--clearenv']
++            '--bind', str(scratch_src), '/tmp', '--chdir', str(stage), '--clearenv']
+     if config_write:
+         args += ['--bind', str(stage / '.lake/config'), str(stage / '.lake/config')]
+     if Path('/etc/alternatives/which').exists():
+@@ -421,7 +631,10 @@ for path in sys.argv[4:]:
+     raise AssertionError('read-only mount allowed a write')
+ print('Network/process namespaces, credential visibility, and read-only mounts passed')
+ '''
+-    command(sandbox_args() + ['/usr/bin/python3', '-c', probe,
++    preflight_scratch = WORK / 'scratch-preflight'
++    preflight_scratch.mkdir(exist_ok=True)
++    command(sandbox_args(build_dir=WORK / 'build-lean', build_ro=True,
++                         scratch_dir=preflight_scratch) + ['/usr/bin/python3', '-c', probe,
+             os.readlink('/proc/self/ns/net'), os.readlink('/proc/self/ns/pid'),
+             str(ROOT / '.git/config'), str(WORK / 'stage/lakefile.toml'),
+             str(WORK / 'stage/.lake/packages/mathlib/lean-toolchain')], 'sandbox-preflight')
+@@ -439,7 +652,15 @@ print('Network/process namespaces, credential visibility, and read-only mounts p
+         swap_limit = 16 * 1024**3 if kernel == 'nanoda' else 0
+         unit = 'bos-verifier-' + kernel
+         remaining = max(1, int(deadline - time.time()))
+-        command_args = sandbox_args() + ['/usr/bin/python3', str(WORK / 'control/inside.py'), str(WORK), kernel]
++        phase_scratch = WORK / f'scratch-{kernel}'
++        phase_scratch.mkdir(exist_ok=True)
++        phase_build = WORK / ('build-nanoda' if kernel == 'nanoda' else 'build-lean')
++        phase_build.mkdir(exist_ok=True)
++        command_args = sandbox_args(
++            build_dir=phase_build,
++            build_ro=(kernel == 'audit'),
++            scratch_dir=phase_scratch,
++        ) + ['/usr/bin/python3', str(WORK / 'control/inside.py'), str(WORK), kernel]
+         args = ['sudo', 'systemd-run', '--wait', '--pipe', '--unit=' + unit,
+                 '--uid=' + str(os.getuid()), '--gid=' + str(os.getgid()),
+                 '--property=RestrictAddressFamilies=~AF_UNIX', '--property=Nice=10',
+@@ -472,13 +693,9 @@ print('Network/process namespaces, credential visibility, and read-only mounts p
+             record.update(kernel_outcome(kernel, code, text, systemd_result, guard_stop))
+             data = receipt(); data['kernels'][kernel] = record
+         else:
+-            reported = {}
+-            for name in data['theorem_names']:
+-                hits = re.findall(re.escape("'" + name + "' depends on axioms: [") + r'([^\]]*)\]', text)
+-                if hits: reported[name] = [x.strip() for x in hits[-1].split(',') if x.strip()]
++            reported, audit_ok = parse_axiom_audit(text, data['theorem_names'])
+             record['reported_axioms'] = reported
+-            if code == 0 and (set(reported) != set(data['theorem_names']) or
+-                             any(set(v) - set(AXIOMS) for v in reported.values())):
++            if code == 0 and not audit_ok:
+                 record['status'] = 'invalid_output'
+             data = receipt(); data['axiom_audit'] = record
+         save(data)
+diff --git a/tests/test_hardening.py b/tests/test_hardening.py
+new file mode 100644
+index 0000000..7653f0b
+--- /dev/null
++++ b/tests/test_hardening.py
+@@ -0,0 +1,248 @@
++import importlib.util
++import json
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++from unittest import mock
++
++ROOT = Path(__file__).resolve().parents[1]
++if str(ROOT / 'scripts') not in sys.path:
++    sys.path.insert(0, str(ROOT / 'scripts'))
++
++
++def _load_module(name, relpath):
++    spec = importlib.util.spec_from_file_location(name, ROOT / relpath)
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
++
++
++v = _load_module('verifier_hardening_sut', 'scripts/verifier.py')
++verdicts = _load_module('verdicts_hardening_sut', 'scripts/verdicts.py')
++
++
++class IsolationHardeningTests(unittest.TestCase):
++    def test_sandbox_args_supports_isolated_phase_mounts_and_ro_audit(self):
++        tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(tmp.cleanup)
++        work = Path(tmp.name)
++        (work / 'control').mkdir(parents=True)
++        (work / 'control/request.json').write_text(json.dumps({
++            'request': {'lean_toolchain': 'leanprover/lean4:v4.34.1'},
++            'profile': {'solution_module': 'Submission'},
++            'names': ['Race.bound'],
++        }))
++        with mock.patch.object(v, 'WORK', work):
++            lean_args = v.sandbox_args(
++                build_dir=work / 'build-lean',
++                build_ro=False,
++                scratch_dir=work / 'scratch-lean',
++            )
++            audit_args = v.sandbox_args(
++                build_dir=work / 'build-lean',
++                build_ro=True,
++                scratch_dir=work / 'scratch-audit',
++            )
++            nanoda_args = v.sandbox_args(
++                build_dir=work / 'build-nanoda',
++                build_ro=False,
++                scratch_dir=work / 'scratch-nanoda',
++            )
++        stage_build = str(work / 'stage/.lake/build')
++        idx_lean = lean_args.index(stage_build)
++        self.assertEqual(lean_args[idx_lean - 2:idx_lean + 1], ['--bind', str(work / 'build-lean'), stage_build])
++        idx_audit = audit_args.index(stage_build)
++        self.assertEqual(audit_args[idx_audit - 2:idx_audit + 1], ['--ro-bind', str(work / 'build-lean'), stage_build])
++        idx_nanoda = nanoda_args.index(stage_build)
++        self.assertEqual(nanoda_args[idx_nanoda - 2:idx_nanoda + 1], ['--bind', str(work / 'build-nanoda'), stage_build])
++        self.assertNotEqual(str(work / 'build-lean'), str(work / 'build-nanoda'))
++        self.assertIn(str(work / 'scratch-lean'), lean_args)
++        self.assertIn(str(work / 'scratch-audit'), audit_args)
++        self.assertIn(str(work / 'scratch-nanoda'), nanoda_args)
++
++    def test_prioritize_toolchain_lean_path_blocks_stdlib_shadowing(self):
++        inside = _load_module('inside_hardening_sut', 'scripts/inside.py')
++        tc_lib = '/work/tools/elan/toolchains/lean4/lib/lean'
++        mathlib = '/work/stage/.lake/packages/mathlib/.lake/build/lib/lean'
++        stage_build = '/work/stage/.lake/build/lib/lean'
++        env = {'LEAN_PATH': f'{mathlib}:{stage_build}:{tc_lib}'}
++        updated = inside.prioritize_toolchain_lean_path(env, tc_lib)
++        parts = updated['LEAN_PATH'].split(':')
++        self.assertEqual(parts, [tc_lib, mathlib, stage_build])
++        self.assertLess(parts.index(tc_lib), parts.index(stage_build))
++        self.assertLess(parts.index(mathlib), parts.index(stage_build))
++
++    def test_inside_audit_uses_trusted_audit_axioms_script(self):
++        audit_script = (ROOT / 'scripts/AuditAxioms.lean').read_text(encoding='utf-8')
++        self.assertIn('Lean.importModules', audit_script)
++        self.assertIn('Lean.collectAxioms', audit_script)
++        self.assertNotIn('#print axioms', audit_script)
++
++        inside = _load_module('inside_exec_sut', 'scripts/inside.py')
++        tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(tmp.cleanup)
++        work = Path(tmp.name)
++        (work / 'control').mkdir(parents=True)
++        (work / 'control/request.json').write_text(json.dumps({
++            'request': {'lean_toolchain': 'leanprover/lean4:v4.34.1'},
++            'profile': {'solution_module': 'Submission'},
++            'names': ['Race.bound'],
++        }))
++        captured = {}
++
++        def fake_execve(path, argv, env):
++            captured['path'] = path
++            captured['argv'] = argv
++            captured['env'] = env
++
++        tc_lib = str(work / 'tools/elan/toolchains/leanprover--lean4---v4.34.1/lib/lean')
++        stage_lib = str(work / 'stage/.lake/build/lib/lean')
++        with mock.patch.object(sys, 'argv', ['inside.py', str(work), 'audit-exec']), \
++                mock.patch.dict('os.environ', {'LEAN_PATH': f'{stage_lib}:{tc_lib}', 'PATH': '/usr/bin'}, clear=True), \
++                mock.patch.object(inside.os, 'execve', side_effect=fake_execve):
++            inside.main()
++        self.assertTrue(captured['path'].endswith('/bin/lean'))
++        self.assertEqual(captured['argv'][1:5], ['--run', str(work / 'control/AuditAxioms.lean'), 'Submission', 'Race.bound'])
++        self.assertEqual(captured['env']['LEAN_PATH'].split(':')[0], tc_lib)
++
++
++class AxiomAuditHardeningTests(unittest.TestCase):
++    def test_zero_axiom_theorem_accepted_and_admitted(self):
++        out = "'Race.bound' does not depend on any axioms\n"
++        reported, ok = v.parse_axiom_audit(out, ['Race.bound'])
++        self.assertTrue(ok)
++        self.assertEqual(reported, {'Race.bound': []})
++        receipt = {
++            'verification_stage': 'final',
++            'kernels': {
++                'lean': {'status': 'passed'},
++                'nanoda': {'status': 'passed'},
++            },
++            'axiom_audit': {'status': 'passed', 'reported_axioms': reported},
++            'theorems': {
++                'Race.bound': {
++                    'lean_kernel': 'passed',
++                    'nanoda_kernel': 'passed',
++                    'reported_axioms': [],
++                }
++            },
++        }
++        status, reason = verdicts.admission(receipt, ['Race.bound'])
++        self.assertEqual((status, reason), ('passed', 'lean_and_axiom_passed'))
++
++    def test_mixed_zero_and_standard_axioms_accepted(self):
++        out = (
++            "'A.thm1' does not depend on any axioms\n"
++            "'A.thm2' depends on axioms: [Classical.choice, Quot.sound, propext]\n"
++        )
++        reported, ok = v.parse_axiom_audit(out, ['A.thm1', 'A.thm2'])
++        self.assertTrue(ok)
++        self.assertEqual(reported['A.thm1'], [])
++        self.assertEqual(reported['A.thm2'], ['Classical.choice', 'Quot.sound', 'propext'])
++
++    def test_duplicate_or_spoofed_extra_lines_rejected(self):
++        spoof_dup = (
++            "'Race.bound' depends on axioms: [sorryAx]\n"
++            "'Race.bound' depends on axioms: [propext]\n"
++        )
++        _rep, ok = v.parse_axiom_audit(spoof_dup, ['Race.bound'])
++        self.assertFalse(ok)
++
++        unanchored = "noise 'Race.bound' depends on axioms: [propext]\n"
++        _rep2, ok2 = v.parse_axiom_audit(unanchored, ['Race.bound'])
++        self.assertFalse(ok2)
++
++        extra_line = (
++            "warning: declaration uses 'sorry'\n"
++            "'Race.bound' depends on axioms: [propext]\n"
++        )
++        _rep3, ok3 = v.parse_axiom_audit(extra_line, ['Race.bound'])
++        self.assertFalse(ok3)
++
++        unpermitted = "'Race.bound' depends on axioms: [sorryAx]\n"
++        _rep4, ok4 = v.parse_axiom_audit(unpermitted, ['Race.bound'])
++        self.assertFalse(ok4)
++
++        missing = "'Other.thm' does not depend on any axioms\n"
++        _rep5, ok5 = v.parse_axiom_audit(missing, ['Race.bound'])
++        self.assertFalse(ok5)
++
++
++class LexerAndImportHardeningTests(unittest.TestCase):
++    def _stage(self, files):
++        tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(tmp.cleanup)
++        root = Path(tmp.name)
++        for name, text in files.items():
++            p = root / (name.replace('.', '/') + '.lean')
++            p.parent.mkdir(parents=True, exist_ok=True)
++            p.write_text(text, encoding='utf-8')
++        return root
++
++    def test_strip_comments_handles_strings_chars_raw_strings_guillemets_and_primes(self):
++        src = (
++            'import Mathlib\n'
++            'def s1 : String := "/- not a comment"\n'
++            'def s2 : String := "-- also not a comment"\n'
++            'def c1 : Char := \'"\'\n'
++            'def c2 : Char := \'\\\'\'\n'
++            'def c3 : Char := \'\\\\\'\n'
++            'def r1 : String := r#"/- raw " string"#\n'
++            'def r2 : String := r"\\"\n'
++            'def x\' : String := "prime ident ok /-" \n'
++            'def y\'\' : Nat := 1\n'
++            'def «/-» : Nat := 0\n'
++            'def «a"b» : Nat := 0\n'
++            'def interp (n : Nat) : String := s!"val {n} /- ok"\n'
++            'theorem t : 1 = 1 := rfl\n'
++        )
++        cleaned = v.strip_comments(src)
++        self.assertIn('import Mathlib', cleaned)
++        self.assertIn('«/-»', cleaned)
++        self.assertIn('«a"b»', cleaned)
++        self.assertEqual(v.parse_imports(src), ['Mathlib'])
++
++    def test_strip_comments_rejects_unclosed_constructs(self):
++        for bad in [
++            '/- unclosed block comment\n',
++            'def s := "unclosed string\n',
++            'def r := r#"unclosed raw\n',
++            'def «unclosed := 1\n',
++        ]:
++            with self.subTest(bad=bad):
++                with self.assertRaises(ValueError):
++                    v.strip_comments(bad)
++
++    def test_multiline_and_module_imports_cannot_bypass_plan_sources(self):
++        bypass_cases = [
++            {'Submission': 'import\n  VerifierChallenge\ntheorem t : True := trivial\n'},
++            {'Submission': 'import\n  /- comment -/\n  VerifierChallenge\n'},
++            {'Submission': 'import\n  Helper\nimport VerifierChallenge\n', 'Helper': 'def h := 1\n'},
++            {'Submission': 'public\n  import\n  all\n  VerifierChallenge\n'},
++            {'Submission': 'import «VerifierChallenge»\n'},
++            {'Submission': 'import\n  VerifierAudit\n'},
++            {'Submission': 'import\n'},
++            {'Submission': 'import\n  B\n', 'B': 'import Submission\n'},
++        ]
++        for files in bypass_cases:
++            with self.subTest(files=files):
++                with self.assertRaises(ValueError):
++                    v.plan_sources(self._stage(files), 'Submission')
++
++    def test_multiline_valid_local_imports_and_private_decls_work(self):
++        root = self._stage({
++            'Submission.A': 'import Mathlib\nprivate\ntheorem helper : True := trivial\n',
++            'Submission': 'import\n  Submission.A\ndef marker : String := "/-"\ntheorem t : True := trivial\n',
++        })
++        self.assertEqual(v.plan_sources(root, 'Submission'), [['Submission.A', 'Submission']])
++
++        root_all = self._stage({
++            'Submission.A': 'def a := 1\n',
++            'Submission': 'module\npublic import all Submission.A\n',
++        })
++        self.assertEqual(v.plan_sources(root_all, 'Submission'), [['Submission.A', 'Submission']])
++
++
++if __name__ == '__main__':
++    unittest.main()

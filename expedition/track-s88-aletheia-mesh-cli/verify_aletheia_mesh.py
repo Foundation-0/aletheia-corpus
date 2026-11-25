@@ -284,23 +284,35 @@ _PLUGIN_KEYS = frozenset({
     "r4_three_mode_deterministic",
 })
 
-# R10+ Lean 4 static trust-escape rules (pure-Init file: no quotes, guillemets, macros, imports, +native)
+# R12 Lean 4 static trust-escape rules (pure-Init file: no quotes, guillemets, macros, imports, +native, dbg/panic, set_option)
 _LEAN4_BANNED_RE = re.compile(
-    r"(?<!\.)\b(?:sorry|admit|axiom|unsafe|native_decide|sorryAx|ofReduceBool|ofReduceNat|"
+    r"\b(?:sorry|admit|axiom|unsafe|native_decide|bv_decide|sorryAx|ofReduceBool|ofReduceNat|"
     r"trustCompiler|mkSorry|run_cmd|run_meta|initialize|builtin_initialize|"
-    r"macro|macro_rules|elab|elab_rules|syntax|declare_syntax_cat|interpolatedStr|dbg_trace|throwError|"
-    r"notation|prefix|infix|infixl|infixr|postfix|csimp|opaque)\b"
-    r"|\bdebug\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry)\b"
-    r"|(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:extern|implemented_by)\b"
-    r"|\bpartial\s+(?:def|instance|abbrev)\b"
-    r"|(?<!\w)\+\s*native\b|\bnative\s*:=(?!\s*(?:Bool\.)?false\s*(?:[),}]|\Z))|\bDecide(?:Config|\.Config)\b|\bdecide\s*\(\s*config\b"
-    r"|#(?:eval!?(?![\w'!?])|reduce(?![\w'!?])|exit(?![\w'!?])|print(?![\w'!?])(?!\s+axioms[ \t]+[A-Za-z_]))"
+    r"macro|macro_rules|elab|elab_rules|syntax|declare_syntax_cat|interpolatedStr|"
+    r"dbg_trace|dbg_sleep|dbg_stack_trace|dbgTrace|dbgTraceVal|dbgTraceValId|dbgTraceIfShared|dbgSleep|dbgStackTrace|"
+    r"panicCore|panicWithPosWithDecl|panicWithPos|throwError|"
+    r"notation|prefix|infix|infixl|infixr|postfix|csimp|opaque|partial|noncomputable|set_option)\b"
+    r"|\b(?:panic|unreachable|assert|debug_assert)!"
+    r"|\b(?:debug|warn)\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry|sorry)\b"
+    r"|(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:extern|implemented_by|export|init|builtin_init|"
+    r"term_elab|command_elab|tactic|macro|macro_rules|"
+    r"builtin_term_elab|builtin_command_elab|builtin_tactic|builtin_macro|builtin_macro_rules)\b"
+    r"|(?<!\w)\+\s*native\b|\bnative\s*:=(?!\s*(?:Bool\.)?false[ \t]*[),}])|\bDecide(?:Config|\.Config)\b"
+    r"|\bconfig\s*:=|\bwith\s+native\b|\{[^{}]*\bnative\b(?!\s*:=\s*(?:Bool\.)?false[ \t]*[,}])"
+    r"|#(?:eval!?(?![\w'!?])|reduce(?![\w'!?])|check(?![\w'!?])|synth(?![\w'!?])|exit(?![\w'!?])|guard(?:_msgs)?(?![\w'!?])|"
+    r"print(?![\w'!?])(?!\s+axioms[ \t]+AletheiaMeshEngine\.))"
     r"|(?:^|\n)[ \t]*(?:(?:public|private|meta)\s+)*import\s+"
     r'|["«»]',
     flags=re.DOTALL,
 )
 _LEAN4_AXIOM_NONE_RE = re.compile(r"^'([^']+)' does not depend on any axioms$")
 _LEAN4_AXIOM_DEP_RE = re.compile(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$")
+_LEAN_ENV_ALLOWLIST = frozenset({"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "TERM"})
+_K8_NODE_SET = frozenset(f"v{i}" for i in range(8))
+_K8_PAIR_SET = frozenset(f"v{i}-v{j}" for i in range(8) for j in range(i + 1, 8))
+_K8_TRIPLE_SET = frozenset(f"v{i}-v{j}-v{k}" for i in range(8) for j in range(i + 1, 8) for k in range(j + 1, 8))
+_VALID_OPERATOR_TAGS = frozenset(engine._OPERATOR_TAGS)
+_DEC4_NONNEG_RE = re.compile(r"^(?:0|[1-9][0-9]{0,20})\.[0-9]{4}$")
 
 
 # ---------------------------------------------------------------------------
@@ -690,8 +702,21 @@ def static_gate_lean4_source(source: str) -> None:
     engine.require_ok(m is None, "LEAN4_TRUST_ESCAPE", f"banned Lean construct: {m.group(0)!r}" if m else "")
     for thm in engine.LEAN_THEOREM_NAMES:
         short = thm.split(".")[-1]
-        engine.require_ok(f"theorem {short}" in cleaned, "LEAN4_MISSING_THEOREM", f"missing {short}")
-        engine.require_ok(f"#print axioms {thm}" in cleaned, "LEAN4_MISSING_PRINT_AXIOMS", f"missing #print axioms {thm}")
+        engine.require_ok(
+            re.search(rf"(?m)^[ \t]*theorem[ \t]+{re.escape(short)}\b", cleaned) is not None,
+            "LEAN4_MISSING_THEOREM",
+            f"missing {short}",
+        )
+        engine.require_ok(
+            re.search(rf"(?m)^[ \t]*#print[ \t]+axioms[ \t]+{re.escape(thm)}[ \t]*$", cleaned) is not None,
+            "LEAN4_MISSING_PRINT_AXIOMS",
+            f"missing #print axioms {thm}",
+        )
+
+
+def _clean_lean_env() -> dict[str, str]:
+    """Allowlisted child env for live Lean subprocesses (scrubs LEAN_PATH/LEAN_OPTS/ELAN_*/LEAN_CC)."""
+    return {k: v for k, v in os.environ.items() if k in _LEAN_ENV_ALLOWLIST}
 
 
 def resolve_lean_binary() -> str:
@@ -730,8 +755,9 @@ def verify_lean4_file_live(lean_path: Path, *, enforce_sha256: bool = True) -> d
         raise engine.MeshError("INVALID_UTF8", "Lean source not UTF-8") from exc
     static_gate_lean4_source(src)
     lean_bin = resolve_lean_binary()
+    lean_env = _clean_lean_env()
     try:
-        v_proc = subprocess.run([lean_bin, "--version"], capture_output=True, text=True, timeout=30, check=False)
+        v_proc = subprocess.run([lean_bin, "--version"], env=lean_env, capture_output=True, text=True, timeout=30, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise engine.MeshError("LEAN_EXEC_ERROR", "lean --version failed") from exc
     engine.require_ok(v_proc.returncode == 0 and "4.36.0" in v_proc.stdout, "LEAN_VERSION_MISMATCH", "Lean 4.36.0 required")
@@ -742,7 +768,7 @@ def verify_lean4_file_live(lean_path: Path, *, enforce_sha256: bool = True) -> d
         tmp_file = Path(tmp_dir) / "AletheiaMeshEngine.lean"
         tmp_file.write_bytes(raw)
         try:
-            proc = subprocess.run([lean_bin, str(tmp_file)], capture_output=True, text=True, timeout=120, check=False)
+            proc = subprocess.run([lean_bin, str(tmp_file)], env=lean_env, capture_output=True, text=True, timeout=120, check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise engine.MeshError("LEAN_EXEC_ERROR", "lean elaboration failed") from exc
 
@@ -813,6 +839,19 @@ def _audit_bracket_pair(q_pair: Any, d_pair: Any, label: str, *, strict_pos: boo
     return lo, hi
 
 
+def _audit_dec4_nonneg_bracket(val: Any, label: str) -> None:
+    engine.require_ok(type(val) is list and len(val) == 2, "T3_SL1_DEC", label)
+    s0 = engine.require_exact_str(val[0], f"{label}[0]")
+    s1 = engine.require_exact_str(val[1], f"{label}[1]")
+    engine.require_ok(
+        _DEC4_NONNEG_RE.match(s0) is not None
+        and _DEC4_NONNEG_RE.match(s1) is not None
+        and int(s0.replace(".", "")) <= int(s1.replace(".", "")),
+        "T3_SL1_DEC",
+        label,
+    )
+
+
 def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     """Fail-closed semantic + algebraic auditor enforced under BOTH full_replay=True and False."""
     engine.require_ok(type(payload) is dict, "INVALID_PAYLOAD_TYPE", "payload must be exact dict")
@@ -863,16 +902,18 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     engine.require_exact_int(o1["n_nodes"], "o1.n", lo=8, hi=8)
     engine.require_exact_int(o1["n_edges"], "o1.e", lo=28, hi=28)
     o1_cls = _require_exact_dict(o1["pathway_class_counts"], frozenset(engine.PATHWAY_WEIGHTS.keys()), "o1.cls")
-    c_ex = engine.require_exact_int(o1_cls["EXACT_COMMUTE"], "o1.ex", lo=1, hi=28)
-    c_br = engine.require_exact_int(o1_cls["CONDITIONAL_BRIDGE"], "o1.br", lo=1, hi=28)
-    c_ob = engine.require_exact_int(o1_cls["EXACT_OBSTRUCTION"], "o1.ob", lo=1, hi=28)
+    c_ex = engine.require_exact_int(o1_cls["EXACT_COMMUTE"], "o1.ex", lo=10, hi=10)
+    c_br = engine.require_exact_int(o1_cls["CONDITIONAL_BRIDGE"], "o1.br", lo=12, hi=12)
+    c_ob = engine.require_exact_int(o1_cls["EXACT_OBSTRUCTION"], "o1.ob", lo=6, hi=6)
     engine.require_ok(
-        c_ex + c_br + c_ob == 28
-        and parse_canonical_rational_str(o1["total_conductance_q"], "o1.tot") == Fraction(4 * c_ex + 2 * c_br + c_ob, 1),
+        parse_canonical_rational_str(o1["total_conductance_q"], "o1.tot") == Fraction(4 * c_ex + 2 * c_br + c_ob, 1),
         "O1_CONDUCTANCE_MISMATCH",
         "pathway class sum/conductance",
     )
     _require_inertia(o1["laplacian_inertia"], [7, 0, 1], "o1.inertia")
+    min_p = engine.require_exact_str(o1["min_compounding_gain_pair"], "o1.min_p")
+    max_p = engine.require_exact_str(o1["max_compounding_gain_pair"], "o1.max_p")
+    engine.require_ok(min_p == "v1-v2" and max_p == "v6-v7", "O1_PAIR_INVALID", "compounding gain pairs")
     min_g = parse_canonical_rational_str(o1["min_compounding_gain_q"], "o1.min_g")
     max_g = parse_canonical_rational_str(o1["max_compounding_gain_q"], "o1.max_g")
     sum_g = parse_canonical_rational_str(o1["total_effective_conductance_q"], "o1.sum_g")
@@ -881,17 +922,19 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         parse_canonical_rational_str(o1["foster_sum_q"], "o1.foster") == Fraction(7, 1)
         and engine.require_bool(o1["foster_identity_exact"], "o1.foster_b") is True
         and engine.require_bool(o1["all_pairs_strictly_compounded"], "o1.comp_b") is True
-        and Fraction(1) < min_g <= max_g
+        and min_g == Fraction(7036691, 2633272)
+        and max_g == Fraction(7036691, 681655)
         and o1["min_compounding_gain_dec4"] == engine.dec_from_q(min_g, 4)
         and o1["max_compounding_gain_dec4"] == engine.dec_from_q(max_g, 4)
         and sum_g > 0
         and o1["total_effective_conductance_dec4"] == engine.dec_from_q(sum_g, 4)
-        and kf > 0
+        and kf == Fraction(1524767464, 63330219)
         and o1["kirchhoff_index_dec4"] == engine.dec_from_q(kf, 4),
         "O1_ALGEBRA_FAIL",
         "order1 algebraic checks",
     )
     l2_base = _audit_bracket_pair(o1["lambda2_bracket_q"], o1["lambda2_bracket_dec4"], "o1.lam2", strict_pos=True)
+    engine.require_ok(l2_base == (Fraction(11487, 1024), Fraction(22995, 2048)), "O1_LAM2_MISMATCH", "o1.lam2")
     engine.require_exact_int(o1["resistance_triangle_inequalities_verified"], "o1.tri_ineq", lo=168, hi=168)
 
     o2 = _require_exact_dict(ho["order2_triangles"], _O2_KEYS, "order2_triangles")
@@ -912,15 +955,21 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     o2_mw = engine.require_exact_int(o2c["MULTI_WALL_BOUNDARY_SECTOR"], "o2.mw", lo=1, hi=56)
     o2_odd = engine.require_exact_int(o2["odd_z2_holonomy_triangles"], "o2.odd", lo=1, hi=56)
     o2_ev = engine.require_exact_int(o2["even_z2_holonomy_triangles"], "o2.even", lo=1, hi=56)
+    et_list = o2["exact_transitive_closures"]
     engine.require_ok(
         o2_et + o2_cc + o2_fr + o2_mw == 56
         and o2_odd + o2_ev == 56
         and o2_odd >= o2_fr
-        and type(o2["exact_transitive_closures"]) is list
-        and len(o2["exact_transitive_closures"]) == o2_et,
+        and type(et_list) is list
+        and len(et_list) == o2_et,
         "O2_ALGEBRA_FAIL",
         "order2 counts",
     )
+    seen_et: set[str] = set()
+    for idx_et, et_item in enumerate(et_list):
+        et_s = engine.require_exact_str(et_item, f"o2.et[{idx_et}]")
+        engine.require_ok(et_s in _K8_TRIPLE_SET and et_s not in seen_et, "O2_CLOSURE_INVALID", et_s)
+        seen_et.add(et_s)
 
     o3 = _require_exact_dict(ho["order3_tetrahedra"], _O3_KEYS, "order3_tetrahedra")
     engine.require_exact_int(o3["n_tetrahedra"], "o3.n", lo=70, hi=70)
@@ -932,13 +981,13 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     fd3 = engine.require_exact_int(fdist["3"], "o3.fd3", lo=0, hi=0)
     fd4 = engine.require_exact_int(fdist["4"], "o3.fd4", lo=0, hi=70)
     engine.require_ok(fd0 + fd1 + fd2 + fd3 + fd4 == 70, "O3_FDIST_FAIL", "tetrahedra sum != 70")
-    engine.require_exact_int(o3["zero_obstruction_k4_count"], "o3.k4z", lo=0, hi=70)
-    engine.require_exact_int(o3["all_commute_k4_count"], "o3.k4c", lo=0, hi=70)
+    engine.require_exact_int(o3["zero_obstruction_k4_count"], "o3.k4z", lo=16, hi=16)
+    engine.require_exact_int(o3["all_commute_k4_count"], "o3.k4c", lo=0, hi=0)
 
     o4 = _require_exact_dict(ho["order4_five_cells_and_silo_cuts"], _O4_KEYS, "order4")
     engine.require_exact_int(o4["n_five_cells"], "o4.n5", lo=56, hi=56)
-    engine.require_exact_int(o4["zero_obstruction_five_cells"], "o4.c5z", lo=0, hi=56)
-    engine.require_exact_int(o4["all_commute_five_cells"], "o4.c5c", lo=0, hi=56)
+    engine.require_exact_int(o4["zero_obstruction_five_cells"], "o4.c5z", lo=4, hi=4)
+    engine.require_exact_int(o4["all_commute_five_cells"], "o4.c5c", lo=0, hi=0)
     sc = _require_exact_dict(o4["silo_cut_curves"], frozenset({"1|7", "2|6", "3|5", "4|4"}), "o4.sc")
     for s_sz in (1, 2, 3, 4):
         s_row = _require_exact_dict(sc[f"{s_sz}|{8 - s_sz}"], frozenset({"k2", "k3", "k4", "k5"}), f"o4.sc.{s_sz}")
@@ -959,7 +1008,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     engine.require_exact_int(t1["line_graph_vertices"], "t1.v", lo=28, hi=28)
     engine.require_exact_int(t1["line_graph_edges"], "t1.e", lo=168, hi=168)
     engine.require_exact_int(t1["vertex_disjoint_edge_pairs"], "t1.d", lo=210, hi=210)
-    engine.require_exact_int(t1["same_tag_disjoint_functor_bridges"], "t1.st", lo=1, hi=210)
+    engine.require_exact_int(t1["same_tag_disjoint_functor_bridges"], "t1.st", lo=18, hi=18)
     f_norm = parse_canonical_rational_str(t1["obstruction_flow_norm_sq_q"], "t1.norm")
     f_grad = parse_canonical_rational_str(t1["obstruction_grad_energy_q"], "t1.grad")
     f_curl = parse_canonical_rational_str(t1["obstruction_curl_energy_q"], "t1.curl")
@@ -968,9 +1017,8 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         and engine.require_bool(t1["hodge1_equals_n_identity"], "t1.h1") is True
         and engine.require_bool(t1["obstruction_hodge_orthogonal_exact"], "t1.orth") is True
         and engine.require_bool(t1["obstruction_hodge_reconstruction_exact"], "t1.recon") is True
-        and f_norm == Fraction(c_ob, 1)
-        and f_grad >= 0
-        and f_curl > 0
+        and f_grad == Fraction(13, 4)
+        and f_curl == Fraction(11, 4)
         and f_grad + f_curl == f_norm,
         "T1_HODGE_FAIL",
         "T1 Hodge invariant",
@@ -980,9 +1028,14 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     t2 = _require_exact_dict(an["t2_signed_frustration_double_cover"], _T2_KEYS, "t2")
     engine.require_exact_int(t2["obstruction_edge_count"], "t2.obs", lo=c_ob, hi=c_ob)
     _require_inertia(t2["signed_laplacian_inertia"], [8, 0, 0], "t2.sig_in")
-    engine.require_ok(parse_canonical_rational_str(t2["signed_laplacian_det_q"], "t2.det") > 0, "T2_DET_FAIL", "det <= 0")
+    engine.require_ok(
+        parse_canonical_rational_str(t2["signed_laplacian_det_q"], "t2.det") == Fraction(1841101056, 1),
+        "T2_DET_FAIL",
+        "signed_laplacian_det_q",
+    )
     engine.require_ok(engine.require_bool(t2["is_frustrated"], "t2.fr") is True, "T2_FRUST_FAIL", "is_frustrated")
-    _audit_bracket_pair(t2["frustration_lambda1_bracket_q"], t2["frustration_lambda1_bracket_dec4"], "t2.l1", strict_pos=True)
+    l1_t2 = _audit_bracket_pair(t2["frustration_lambda1_bracket_q"], t2["frustration_lambda1_bracket_dec4"], "t2.l1", strict_pos=True)
+    engine.require_ok(l1_t2 == (Fraction(4985, 2048), Fraction(2495, 1024)), "T2_L1_MISMATCH", "t2.l1")
     engine.require_exact_int(t2["double_cover_vertices"], "t2.dcv", lo=16, hi=16)
     engine.require_exact_int(t2["double_cover_edges"], "t2.dce", lo=56, hi=56)
     _require_inertia(t2["double_cover_inertia"], [15, 0, 1], "t2.dc_in")
@@ -1006,15 +1059,21 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     prev_net = -100
     best_dg: tuple[Fraction, str] = (Fraction(-1), "")
     best_l2: tuple[Fraction, str] = (Fraction(-1), "")
+    seen_t3_pairs: set[str] = set()
     for idx_r, urow in enumerate(unlocks, 1):
         rr = _require_exact_dict(urow, _T3_ROW_KEYS, f"t3.row[{idx_r}]")
         engine.require_exact_int(rr["rank"], "t3.rank", lo=idx_r, hi=idx_r)
         pair_s = engine.require_exact_str(rr["pair"], "t3.pair")
         tag_s = engine.require_exact_str(rr["operator_tag"], "t3.tag")
-        engine.require_ok(len(pair_s) > 0 and len(tag_s) > 0, "T3_EMPTY_STR", f"row[{idx_r}]")
+        engine.require_ok(
+            pair_s in _K8_PAIR_SET and pair_s not in seen_t3_pairs and tag_s in _VALID_OPERATOR_TAGS,
+            "T3_PAIR_TAG_INVALID",
+            f"row[{idx_r}]",
+        )
+        seen_t3_pairs.add(pair_s)
         engine.require_exact_int(rr["incident_triangles"], "t3.inc", lo=6, hi=6)
         fr_r = engine.require_exact_int(rr["frustrated_resolved"], "t3.fr", lo=0, hi=6)
-        mw_r = engine.require_exact_int(rr["multi_wall_exposed"], "t3.mw", lo=0, hi=6)
+        mw_r = engine.require_exact_int(rr["multi_wall_exposed"], "t3.mw", lo=0, hi=6 - fr_r)
         net_r = engine.require_exact_int(rr["net_frustrated_delta"], "t3.net", lo=-6, hi=6)
         engine.require_ok(net_r == mw_r - fr_r and net_r >= prev_net, "T3_ORDER_FAIL", pair_s)
         prev_net = net_r
@@ -1022,15 +1081,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         pdg_q = parse_canonical_rational_str(rr["pair_direct_gain_q"], "t3.pdg")
         dkf_q = parse_canonical_rational_str(rr["kirchhoff_reduction_q"], "t3.dkf")
         l2_a = _audit_bracket_pair(rr["lambda2_after_bracket_q"], rr["lambda2_after_bracket_dec4"], "t3.l2", strict_pos=True)
-        sl1_dec = rr["signed_lambda1_after_bracket_dec4"]
-        engine.require_ok(
-            type(sl1_dec) is list
-            and len(sl1_dec) == 2
-            and len(engine.require_exact_str(sl1_dec[0], "t3.sl1[0]")) > 0
-            and len(engine.require_exact_str(sl1_dec[1], "t3.sl1[1]")) > 0,
-            "T3_SL1_DEC",
-            pair_s,
-        )
+        _audit_dec4_nonneg_bracket(rr["signed_lambda1_after_bracket_dec4"], f"t3.sl1[{idx_r}]")
         engine.require_ok(
             dg_q > 0
             and pdg_q > 0
@@ -1063,18 +1114,16 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     s_resp = parse_canonical_rational_str(t4["symmetrized_col0_response_q"], "t4.sym")
     _require_inertia(t4["stable_lyapunov_inertia"], [3, 0, 0], "t4.st_in")
     _require_inertia(t4["damped_lyapunov_inertia"], [3, 0, 0], "t4.dp_in")
+    u_in = t4["unstable_lyapunov_inertia"]
+    engine.require_ok(type(u_in) is list and len(u_in) == 3, "T4_UNSTABLE_FAIL", "unstable inertia len")
+    u_vals = [engine.require_exact_int(x, f"t4.u_in[{i}]", lo=0, hi=3) for i, x in enumerate(u_in)]
+    engine.require_ok(sum(u_vals) == 3 and u_vals != [3, 0, 0], "T4_UNSTABLE_FAIL", "unstable inertia must fail SPD")
     engine.require_ok(
-        type(t4["unstable_lyapunov_inertia"]) is list
-        and len(t4["unstable_lyapunov_inertia"]) == 3
-        and t4["unstable_lyapunov_inertia"] != [3, 0, 0],
-        "T4_UNSTABLE_FAIL",
-        "unstable inertia must fail SPD",
-    )
-    engine.require_ok(
-        parse_canonical_rational_str(t4["curl_frobenius_sq_q"], "t4.curl") > 0
-        and parse_canonical_rational_str(t4["non_normal_commutator_sq_q"], "t4.comm") > 0
+        parse_canonical_rational_str(t4["curl_frobenius_sq_q"], "t4.curl") == Fraction(137, 900)
+        and parse_canonical_rational_str(t4["non_normal_commutator_sq_q"], "t4.comm") == Fraction(12403, 405000)
         and engine.require_bool(t4["is_non_normal"], "t4.nn") is True
-        and d_resp != s_resp
+        and d_resp == Fraction(1560, 809)
+        and s_resp == Fraction(156, 79)
         and engine.require_bool(t4["directional_asymmetry_certified"], "t4.asym") is True
         and engine.require_bool(t4["stable_gate_passed"], "t4.sg") is True
         and engine.require_bool(t4["unstable_gate_rejected"], "t4.ug") is True
@@ -1093,9 +1142,15 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     engine.require_ok(engine.require_bool(h3["pairwise_blind_hypergraph_unlocked"], "t5.h3.u") is True, "T5_H3_FAIL", "H3")
     h4 = _require_exact_dict(t5["borromean_4way_sovereign_stack"], _T5_H4_KEYS, "t5.h4")
     engine.require_exact_int(h4["order"], "t5.h4.o", lo=4, hi=4)
-    engine.require_ok(type(h4["components"]) is list and len(h4["components"]) == 4, "T5_H4_COMP", "4 components")
+    comps = h4["components"]
+    engine.require_ok(type(comps) is list and len(comps) == 4, "T5_H4_COMP", "4 components")
+    seen_comp: set[str] = set()
+    for idx_c, c_item in enumerate(comps):
+        c_s = engine.require_exact_str(c_item, f"t5.h4.comp[{idx_c}]")
+        engine.require_ok(c_s != "" and c_s not in seen_comp, "T5_H4_COMP", f"component[{idx_c}]")
+        seen_comp.add(c_s)
     cap_mib = engine.require_exact_int(h4["vram_cap_mib"], "t5.cap", lo=8192, hi=8192)
-    full_mib = engine.require_exact_int(h4["full_4way_vram_mib"], "t5.full", lo=1, hi=cap_mib - 1)
+    full_mib = engine.require_exact_int(h4["full_4way_vram_mib"], "t5.full", lo=4821, hi=4821)
     head_mib = engine.require_exact_int(h4["headroom_mib"], "t5.head", lo=1, hi=cap_mib)
     engine.require_exact_int(h4["proper_nonempty_subsets_tested"], "t5.st", lo=14, hi=14)
     engine.require_exact_int(h4["proper_nonempty_subsets_failed"], "t5.sf", lo=14, hi=14)
@@ -1120,7 +1175,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     engine.require_ok(
         engine.require_bool(t6["all_kept_edges_strictly_boosted"], "t6.boost") is True
         and engine.require_bool(t6["all_kept_pairs_r_eff_exact_invariant"], "t6.inv") is True
-        and parse_canonical_rational_str(t6["r_eff_gram_det_q"], "t6.rdet") > 0
+        and parse_canonical_rational_str(t6["r_eff_gram_det_q"], "t6.rdet") == Fraction(3218, 7036691)
         and parse_canonical_rational_str(t6["cat0_rank_metric_det_q"], "t6.cdet") == Fraction(-1, 4)
         and parse_canonical_rational_str(t6["se3_r3_gram_det_q"], "t6.sdet") == 0
         and engine.require_bool(t6["three_regime_curvature_separated"], "t6.sep") is True,
@@ -1130,6 +1185,13 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
 
     # Law-3 Contagion Firewall
     fw = _require_exact_dict(an["law3_contagion_firewall"], _FW_KEYS, "fw")
+    comp_n = engine.require_exact_str(fw["compromised_node"], "fw.comp")
+    anch_n = engine.require_exact_str(fw["clean_anchor_node"], "fw.anch")
+    engine.require_ok(
+        comp_n in _K8_NODE_SET and anch_n in _K8_NODE_SET and comp_n != anch_n,
+        "FW_NODE_INVALID",
+        "compromised/anchor node",
+    )
     j_dir = parse_canonical_rational_str(fw["direct_edge_flux_q"], "fw.dir")
     j_ung = parse_canonical_rational_str(fw["ungated_total_flux_q"], "fw.ung")
     amp = parse_canonical_rational_str(fw["ungated_flux_amplification_q"], "fw.amp")
@@ -1138,8 +1200,8 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     engine.require_exact_int(fw["retained_edges"], "fw.re", lo=21, hi=21)
     engine.require_exact_int(fw["retained_triangles"], "fw.rt", lo=35, hi=35)
     engine.require_ok(
-        j_dir > 0
-        and j_ung > j_dir
+        j_dir == Fraction(4, 1)
+        and j_ung == Fraction(126660438, 10774199)
         and amp == j_ung / j_dir
         and fw["ungated_flux_amplification_dec4"] == engine.dec_from_q(amp, 4)
         and engine.require_bool(fw["flux_equals_schur_g_eff"], "fw.schur") is True
@@ -1147,7 +1209,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         and parse_canonical_rational_str(fw["gated_firewall_flux_q"], "fw.gf") == 0
         and parse_canonical_rational_str(fw["gated_firewall_interior_max_error_q"], "fw.ge") == 0
         and engine.require_bool(fw["retained_all_pairs_compounded"], "fw.rc") is True
-        and rmg > 1
+        and rmg == Fraction(653951, 283764)
         and fw["retained_min_compounding_gain_dec4"] == engine.dec_from_q(rmg, 4),
         "FW_ALGEBRA_FAIL",
         "Law-3 firewall checks",

@@ -368,6 +368,10 @@ class TestS92RawArabicMeshR5(unittest.TestCase):
         self._expect_verify_err(lambda: V.require_exact_bool(False, "b", expected=True), "BOOL_VALUE_MISMATCH")
         self._expect_verify_err(lambda: V.require_dec6_fraction("1.23", "f"), "INVALID_DEC6")
         self.assertEqual(V.require_dec6_fraction("-0.250000", "f"), Fraction(-1, 4))
+        self.assertEqual(V.require_dec6_fraction("9" * 80 + ".000000", "f"), Fraction(int("9" * 80), 1))
+        self.assertEqual(V.require_dec6_fraction("-" + "9" * 80 + ".000000", "f"), Fraction(-int("9" * 80), 1))
+        self._expect_verify_err(lambda: V.require_dec6_fraction("9" * 81 + ".000000", "f"), "DEC6_WHOLE_DIGITS")
+        self._expect_verify_err(lambda: V.require_dec6_fraction("9" * 4301 + ".000000", "f"), "DEC6_WHOLE_DIGITS")
         self._expect_verify_err(lambda: V.require_frac_str("1/0", "f"), "INVALID_FRAC_STR")
         self._expect_verify_err(lambda: V.require_frac_str("1" * 81 + "/1", "f"), "FRAC_NUM_DIGITS")
         self._expect_verify_err(lambda: V.require_frac_str("1/" + "1" * 81, "f"), "FRAC_DEN_DIGITS")
@@ -899,24 +903,24 @@ class TestS92RawArabicMeshR5(unittest.TestCase):
             w["pooled_jaccard_null_dec6"] = "0.500000"
             w["pooled_jaccard_lift_dec6"] = "2.000002"
         tamper(mut_w20_jo_gt1, "W20_JO_LE1")
-        def mut_w20_jn_gt1(p):
+        def mut_w20_jn_ge1(p):
             w = p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["stem_v2"]
             w["pooled_jaccard_obs_dec6"] = "1.000000"
-            w["pooled_jaccard_null_dec6"] = "1.000001"
+            w["pooled_jaccard_null_dec6"] = "1.000000"
             w["pooled_jaccard_lift_dec6"] = "1.000001"
-        tamper(mut_w20_jn_gt1, "W20_JN_LE1")
+        tamper(mut_w20_jn_ge1, "W20_JN_LT1")
         def mut_w20_ro_gt1(p):
             w = p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["stem_v2"]
             w["pooled_r2_obs_dec6"] = "1.000001"
             w["pooled_r2_null_dec6"] = "0.500000"
             w["pooled_r2_lift_dec6"] = "2.000002"
         tamper(mut_w20_ro_gt1, "W20_RO_LE1")
-        def mut_w20_rn_gt1(p):
+        def mut_w20_rn_ge1(p):
             w = p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["stem_v2"]
             w["pooled_r2_obs_dec6"] = "1.000000"
-            w["pooled_r2_null_dec6"] = "1.000001"
+            w["pooled_r2_null_dec6"] = "1.000000"
             w["pooled_r2_lift_dec6"] = "1.000001"
-        tamper(mut_w20_rn_gt1, "W20_RN_LE1")
+        tamper(mut_w20_rn_ge1, "W20_RN_LT1")
         tamper(lambda p: p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["raw"].__setitem__("holm_jaccard_battani_p_adj_dec6", "0.000000"), "W20_BAT_P_RANGE")
         tamper(lambda p: p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["raw"].__setitem__("holm_jaccard_battani_p_adj_dec6", "1.000001"), "W20_BAT_P_RANGE")
         def eq_w20_rasm_r2_abs(p):
@@ -1081,6 +1085,31 @@ class TestS92RawArabicMeshR5(unittest.TestCase):
             self._expect_verify_err(lambda pf=p_f: V.secondary_audit_payload(pf))
             self._expect_verify_err(lambda cf=c_f: V.verify_certificate_object(cf, full_replay=False))
             self._expect_verify_err(lambda cf=c_f: V.verify_certificate_object(cf, full_replay=True))
+
+        # AUDIT-192R3-GLM53: 4,301-digit dec6 DoS fails closed (rc=2, DEC6_WHOLE_DIGITS) & FR0 narrative pins
+        with tempfile.TemporaryDirectory() as td_r4:
+            p_dos = copy.deepcopy(self.cert["payload"])
+            p_dos["pillar1_raw_arabic_k12_mesh"]["treatises"][0]["rasm_c2_inflation_dec6"] = "9" * 4301 + ".000000"
+            c_dos = _resign_cert(p_dos)
+            self._expect_verify_err(lambda: V.secondary_audit_payload(p_dos), "DEC6_WHOLE_DIGITS")
+            self._expect_verify_err(lambda: V.verify_certificate_object(c_dos, full_replay=False), "DEC6_WHOLE_DIGITS")
+            dos_p = Path(td_r4) / "dec6_dos.json"
+            dos_p.write_bytes(V.canonical_json_bytes(c_dos))
+            self.assertEqual(V.main(["--check", str(dos_p)]), 2)
+
+        for narr_fn, narr_code in (
+            (lambda p: p["pillar1_raw_arabic_k12_mesh"]["treatises"][0].__setitem__("title_en", "Forged Title"), "TREATISE_META_MISMATCH"),
+            (lambda p: p["pillar1_raw_arabic_k12_mesh"]["treatises"][0].__setitem__("author", "Forged Author"), "TREATISE_META_MISMATCH"),
+            (lambda p: p["pillar1_raw_arabic_k12_mesh"]["treatises"][2].__setitem__("discipline", "optics"), "TREATISE_META_MISMATCH"),
+            (lambda p: p["pillar1_raw_arabic_k12_mesh"]["treatises"][0].__setitem__("rel_path", "forged.md"), "TREATISE_META_MISMATCH"),
+            (lambda p: p["pillar2_bridges_and_law5_obstruction"]["thematic_roots"][0].__setitem__("root_key", "forged_root"), "P2_ROOT_KEYS_PIN"),
+        ):
+            p_n = copy.deepcopy(self.cert["payload"])
+            narr_fn(p_n)
+            c_n = _resign_cert(p_n)
+            self._expect_verify_err(lambda pn=p_n: V.secondary_audit_payload(pn), narr_code)
+            self._expect_verify_err(lambda cn=c_n: V.verify_certificate_object(cn, full_replay=False), narr_code)
+            self._expect_verify_err(lambda cn=c_n: V.verify_certificate_object(cn, full_replay=True), narr_code)
 
     # ------------------------------------------------------------------
     # 6. R10+ Comment-Only Lean Scanner, Axiom Parser, & Live/Lean-Less Parity

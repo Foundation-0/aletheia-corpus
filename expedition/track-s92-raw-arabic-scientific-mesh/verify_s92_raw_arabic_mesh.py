@@ -74,6 +74,21 @@ EXPECTED_P3_VARIANTS = frozenset({
     "stem_v2__en_no_suffix",
     "stem_v2__en_min5",
 })
+EXPECTED_TREATISE_METADATA = (
+    ("haytham_manazir", "optics", "Ibn al-Haytham", "Kitab al-Manazir", "04_physics_optics/openiti_classical_physics_optics/full_texts/02_\u0643\u062a\u0627\u0628_\u0627\u0644\u0645\u0646\u0627\u0638\u0631.md"),
+    ("sina_shifa_phys", "physics", "Ibn Sina (ed. study + primary extracts)", "Tabiiyyat al-Shifa", "04_physics_optics/openiti_classical_physics_optics/full_texts/01_\u0637\u0628\u064a\u0639\u064a\u0627\u062a_\u0643\u062a\u0627\u0628_\u0627\u0644\u0634\u0641\u0627\u0621__\u0627\u0644\u0633\u0645\u0627\u0639_\u0627\u0644\u0637\u0628\u064a\u0639\u064a.md"),
+    ("sina_qanun", "medicine", "Ibn Sina", "Al-Qanun fi al-Tibb", "01_medicine/openiti_classical_medicine/full_texts/01_\u0627\u0644\u0642\u0627\u0646\u0648\u0646_\u0641\u064a_\u0627\u0644\u0637\u0628.md"),
+    ("nafis_tashrih", "medicine", "Ibn al-Nafis", "Sharh Tashrih al-Qanun", "01_medicine/openiti_classical_medicine/full_texts/02_\u0634\u0631\u062d_\u062a\u0634\u0631\u064a\u062d_\u0627\u0644\u0642\u0627\u0646\u0648\u0646.md"),
+    ("battani_zij", "astronomy", "Al-Battani", "Al-Zij al-Sabi", "02_astronomy/openiti_classical_astronomy/full_texts/01_\u0632\u064a\u062c_\u0627\u0644\u0635\u0627\u0628\u0626__\u0627\u0644\u0632\u064a\u062c_.md"),
+    ("biruni_masudi", "astronomy", "Al-Biruni", "Al-Qanun al-Masudi", "02_astronomy/abu_al_rayhan_al_biruni_362_440h/al_qanun_al_masudi/al_biruni_qanun_masudi.jsonl"),
+    ("biruni_asturlab", "astronomy", "Al-Biruni", "Istiab al-Wujuh fi Sanat al-Asturlab", "02_astronomy/openiti_classical_astronomy/full_texts/02_\u0627\u0633\u062a\u064a\u0639\u0627\u0628_\u0627\u0644\u0648\u062c\u0648\u0647_\u0627\u0644\u0645\u0645\u0643\u0646\u0629_\u0641\u064a_\u0635\u0646\u0639\u0629_\u0627\u0644\u0623\u0633.md"),
+    ("tusi_majisti", "astronomy", "Nasir al-Din al-Tusi", "Tahrir al-Majisti", "02_astronomy/ptolemaeus_arabus_corpus/full_texts/09_C.1.18_Ta\u1e25r\u012br_al-Majis\u1e6d\u012b.md"),
+    ("biruni_zilal", "mathematics", "Al-Biruni", "Ifrad al-Maqal fi Amr al-Zilal", "03_mathematics/abu_al_rayhan_al_biruni_362_440h/ifrad_al_maqal_amr_al_zilal/al_biruni_amr_al_zilal.jsonl"),
+    ("biruni_awtar", "mathematics", "Al-Biruni", "Istikhraj al-Awtar fi al-Daira", "03_mathematics/abu_al_rayhan_al_biruni_362_440h/istikhraj_al_awtar/al_biruni_istikhraj_al_awtar.jsonl"),
+    ("thabit_niqumakhus", "mathematics", "Thabit ibn Qurra", "Madkhal Niqumakhus (Arithmetic)", "03_mathematics/thabit_ibn_qurra_al_harrani_221_288h/madkhal_niqumakhus/thabit_ibn_qurra_niqumakhus_arithmetic.jsonl"),
+    ("biruni_jamahir", "natural_history", "Al-Biruni", "Al-Jamahir fi Marifat al-Jawahir", "05_natural_history/openiti_classical_natural_history/full_texts/02_\u0627\u0644\u062c\u0645\u0627\u0647\u0631_\u0641\u064a_\u0645\u0639\u0631\u0641\u0629_\u0627\u0644\u062c\u0648\u0627\u0647\u0631.md"),
+)
+EXPECTED_THEMATIC_ROOT_KEYS = ("w_t_r", "q_t_E", "j_b_r", "n_f_dh", "z_l_l", "E_k_s", "q_y_s", "E_d_l")
 
 _DEC6_RE = re.compile(r"^-?[0-9]+\.[0-9]{6}$")
 _FRAC_RE = re.compile(r"^-?[0-9]+/[1-9][0-9]*$")
@@ -212,6 +227,7 @@ def require_dec6_fraction(val, label):
     neg = val.startswith("-")
     body = val[1:] if neg else val
     whole, frac = body.split(".")
+    require_ok(len(whole) <= MAX_INT_DIGITS, "DEC6_WHOLE_DIGITS", f"{label} integer part too long")
     num = int(whole) * 1_000_000 + int(frac)
     return Fraction(-num if neg else num, 1_000_000)
 
@@ -698,6 +714,8 @@ def secondary_audit_payload(payload):
         require_ok(vm < vr, "RASM_VOCAB_COLLAPSE", "dotless rasm vocab must shrink vs raw")
         require_ok(require_dec6_fraction(t["rasm_c2_inflation_dec6"], "t.infl") > Fraction(1, 1), "RASM_INFL_GT1", "infl <= 1")
     require_ok(len(seen_discs) == 6, "P1_DISCS", "expected 6 disciplines")
+    actual_meta = tuple((t["id"], t["discipline"], t["author"], t["title_en"], t["rel_path"]) for t in t_list)
+    require_ok(actual_meta == EXPECTED_TREATISE_METADATA, "TREATISE_META_MISMATCH", "treatise metadata pin mismatch")
     require_exact_int(p1["total_raw_arabic_tokens"], "total_tokens", min_val=tok_sum, max_val=tok_sum)
 
     w20 = _require_exact_dict_keys(p1["within_treatise_w20_b250"], frozenset(O.LAYERS), "W20_LAYERS", "w20")
@@ -723,9 +741,9 @@ def secondary_audit_payload(payload):
             f"w20.{lyr}.r",
         )
         require_ok(jo <= Fraction(1, 1), "W20_JO_LE1", f"w20.{lyr} jaccard obs > 1")
-        require_ok(jn <= Fraction(1, 1), "W20_JN_LE1", f"w20.{lyr} jaccard null > 1")
+        require_ok(jn < Fraction(1, 1), "W20_JN_LT1", f"w20.{lyr} jaccard null >= 1")
         require_ok(ro <= Fraction(1, 1), "W20_RO_LE1", f"w20.{lyr} r2 obs > 1")
-        require_ok(rn <= Fraction(1, 1), "W20_RN_LE1", f"w20.{lyr} r2 null > 1")
+        require_ok(rn < Fraction(1, 1), "W20_RN_LT1", f"w20.{lyr} r2 null >= 1")
         require_ok(jl > Fraction(1, 1), "W20_JL", f"w20.{lyr}")
         require_ok(rl > Fraction(1, 1), "W20_RL", f"w20.{lyr}")
         require_exact_int(wl["holm_jaccard_rejected_count"], f"w20.{lyr}.hj", min_val=11, max_val=12)
@@ -1008,6 +1026,8 @@ def secondary_audit_payload(payload):
         if is_u:
             u12_seen += 1
     require_ok(u12_seen == u12, "P2_U12_COUNT", "u12 count mismatch")
+    actual_rkeys = tuple(r["root_key"] for r in t_roots)
+    require_ok(actual_rkeys == EXPECTED_THEMATIC_ROOT_KEYS, "P2_ROOT_KEYS_PIN", "thematic root keys mismatch")
     require_exact_int(p2["rasm_homography_witnesses_verified"], "rasm_w", min_val=10, max_val=10)
     require_exact_int(p2["rasm_top10_total_delta_s2"], "rasm_ds2", min_val=1)
 

@@ -531,6 +531,7 @@ class Test05R11PlusLeanStaticAndLiveGate(unittest.TestCase):
             "def bad := Lean.ofReduceNat",
             "def bad := trustCompiler",
             "def bad := Lean.trustCompiler",
+            "def bad := Lean.Elab.Command.elabCommand",
             "def bad := mkSorry",
             "run_cmd pure ()",
             "macro x : term => x",
@@ -587,8 +588,14 @@ class Test05R11PlusLeanStaticAndLiveGate(unittest.TestCase):
             'def s := "quoted"',
             "def «debug».«skipKernelTC» := 1",
         )
+        # Minimal valid 18-theorem stub keeps 68-probe R12+ sweep fast while real_src is already gated above
+        stub_src = "\n".join(
+            [f"theorem {t.split('.')[-1]} : True := trivial" for t in oracle.LEAN_THEOREM_NAMES]
+            + [f"#print axioms {t}" for t in oracle.LEAN_THEOREM_NAMES]
+        ) + "\n"
+        verifier.static_gate_lean4_source(stub_src)
         for payload_line in exploits:
-            self._assert_s91("LEAN4_TRUST_ESCAPE", verifier.static_gate_lean4_source, real_src + "\n" + payload_line + "\n")
+            self._assert_s91("LEAN4_TRUST_ESCAPE", verifier.static_gate_lean4_source, stub_src + payload_line + "\n")
 
     def test_resolve_lean_and_live_runner_edge_cases(self) -> None:
         with tempfile.TemporaryDirectory(prefix="s91_lb_") as td:
@@ -644,17 +651,19 @@ class Test05R11PlusLeanStaticAndLiveGate(unittest.TestCase):
         good_out = "\n".join(good_lines) + "\n"
 
         with mock.patch.object(verifier, "resolve_lean_binary", return_value="/usr/bin/lean"):
-            with mock.patch.dict(
-                os.environ,
-                {
-                    "LEAN_PATH": "/evil/olean",
-                    "LEAN_OPTS": "-DwarningAsError=false",
-                    "ELAN_TOOLCHAIN": "evil",
-                    "ELAN_HOME": "/evil/elan",
-                    "LEAN_CC": "/evil/cc",
-                },
-                clear=False,
-            ):
+            poison_env = {
+                "LEAN_PATH": "/evil/olean",
+                "LEAN_OPTS": "-DwarningAsError=false",
+                "LEAN_SRC_PATH": "/evil/src",
+                "LEAN_SYSROOT": "/evil/sysroot",
+                "LEAN_CC": "/evil/cc",
+                "ELAN_TOOLCHAIN": "evil",
+                "ELAN_HOME": "/evil/elan",
+                "LD_PRELOAD": "/evil/preload.so",
+                "LD_LIBRARY_PATH": "/evil/lib",
+                "DYLD_INSERT_LIBRARIES": "/evil/preload.dylib",
+            }
+            with mock.patch.dict(os.environ, poison_env, clear=False):
                 with mock.patch.object(
                     verifier.subprocess,
                     "run",
@@ -666,7 +675,7 @@ class Test05R11PlusLeanStaticAndLiveGate(unittest.TestCase):
                     for call in run_mock.call_args_list:
                         passed_env = call.kwargs.get("env")
                         self.assertIsNotNone(passed_env)
-                        for forbidden_var in ("LEAN_PATH", "LEAN_OPTS", "ELAN_TOOLCHAIN", "ELAN_HOME", "LEAN_CC"):
+                        for forbidden_var in poison_env:
                             self.assertNotIn(forbidden_var, passed_env)
             with mock.patch.object(verifier.subprocess, "run", side_effect=OSError("boom")):
                 self._assert_s91("LEAN_EXEC_ERROR", verifier.verify_lean4_file_live, lean_path)
@@ -812,8 +821,7 @@ class Test06SecondaryAuditAndReplayTampers(unittest.TestCase):
         _ok_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("twin_h2_block_diag_max_err_sci", "0.000000e+00"))
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("twin_h2_block_diag_max_err_sci", "-1.000000e-18"), "PILLAR1_H2ERR")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("twin_h2_block_diag_max_err_sci", "1.000000e-12"), "PILLAR1_H2ERR")
-        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("worst_puzzle_id", "bad-0133"), "PILLAR1_WORST_ID")
-        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("worst_puzzle_id", "test-"), "PILLAR1_WORST_ID")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("worst_puzzle_id", "test-9999"), "PILLAR1_WORST_ID")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("worst_puzzle_tusi_err_sci", "0.000000e+00"), "PILLAR1_WORST_ERR")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("worst_puzzle_tusi_err_sci", "0.228466"), "PILLAR1_WORST_ERR")
 
@@ -883,7 +891,7 @@ class Test06SecondaryAuditAndReplayTampers(unittest.TestCase):
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("gpu_deadband_c", -999), "INT_OUT_OF_RANGE")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("live_cpu_rosen_discriminant_q", "0"), "PILLAR3_CPUD")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("live_gpu_rosen_discriminant_q", "0"), "PILLAR3_GPUD")
-        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("law5_analog_vs_discrete_obstruction", ""), "PILLAR3_BM_OBS")
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("law5_analog_vs_discrete_obstruction", "no analog/discrete gap exists"), "PILLAR3_BM_OBS")
 
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"].__setitem__("ibn_al_nafis_septal_firewall", []), "INVALID_SCHEMA_DICT")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("galen_inertia", "bad"), "INVALID_INERTIA")
@@ -899,7 +907,7 @@ class Test06SecondaryAuditAndReplayTampers(unittest.TestCase):
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("galen_shunt_bypass_frac_q", "1/3"), "PILLAR3_GSHUNT")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("nafis_shunt_bypass_frac_q", "1/2"), "PILLAR3_SHUNT")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("nafis_pulmonary_frac_q", "1/2"), "PILLAR3_PULM")
-        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("law5_valved_asymmetry_obstruction", ""), "PILLAR3_NF_OBS")
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("law5_valved_asymmetry_obstruction", "undirected graph includes one-way valves"), "PILLAR3_NF_OBS")
 
         # Pillar 4 tampers (incl. _require_node_pair, _audit_silo_cut, and all T09..T14 + BoolOp killers)
         _mut_p(lambda p: p.__setitem__("pillar4_k26_transhistorical_mesh", []), "INVALID_SCHEMA_DICT")
