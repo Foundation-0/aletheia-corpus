@@ -243,8 +243,8 @@ class LieRE4DAbelianPositional(nn.Module):
         ta = pos.view(seq_len, 1, 1, 1, 1) * skew.unsqueeze(0)
         rot = torch.matrix_exp(ta).to(x.dtype)  # [T, H, nb, 4, 4]
         xb = x.reshape(bsz, h, seq_len, self.n_blocks, 4)
-        # Apply rot[t, h, b] @ xb[bsz, h, t, b]
-        out = torch.einsum("thbij,bhtbj->bhtbi", rot, xb)
+        # Apply rot[t, h, k] @ xb[b, h, t, k]
+        out = torch.einsum("thkij,bhtkj->bhtki", rot, xb)
         return out.reshape(bsz, h, seq_len, d)
 
 
@@ -272,7 +272,7 @@ class Block4RandOrthoPositional(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         bsz, h, seq_len, d = x.shape
         xb = x.reshape(bsz, h, seq_len, self.n_blocks, 4)
-        mixed = torch.einsum("hbij,bhtbj->bhtbi", self.ortho.to(x.dtype), xb).reshape(bsz, h, seq_len, d)
+        mixed = torch.einsum("hkij,bhtkj->bhtki", self.ortho.to(x.dtype), xb).reshape(bsz, h, seq_len, d)
         return apply_rope_2d(mixed)
 
 

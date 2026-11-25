@@ -5026,3 +5026,57 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Target:** `publish/aletheia-s112-natural-systems-lean/` (`feat/evidence-track-s112-natural-systems-lean @ 15299f60bfcf` atop `origin/main @ 214cff65`)
 - **Provenance:** `zai-glm-5-3` (`vibe 3.1.4`, session `18a78385`, resumed cleanly), strict read-only, CPU-only, zero model identity in prompt per `SOP-11`
 - **Verdict:** **`VERIFIED_WITH_NITS`** (`0` defects; all `8` prior R1 nits `Thm 6, 13, 19, 22, 25, 26, 27, 32` confirmed CLOSED line-by-line; procedural nits only) — `DIRTY=0, 0 __pycache__, 0 .lake/, DCO=1, 0 1, +4275/-0`, **`8/8 cmp -s` bit-identical** to `track-s112-natural-systems-stage-b-lean/`, `merge-tree RC=0` vs `origin/main` & `bf965fb4`, live `Lean 4.36.0` clean (`rc=0, 0 B stderr, 0 warn, 0 imports, 3×[] + 31×[propext, Quot.sound], 23 private`), **`15/15 OK ×3 -I`**, `--check` (`53806ade…` / `9e033515…`), `--verify-lean` (`34`), `--verify-pins` (`4/4` twin), **`tests/run_all.py 173/173 OK ×3 -I` (`test_28 ok`, `13/13` mutants killed)**, `twin-check --cave-root cave-s20c OK=7 DRIFT=0`, `audit-check` **`RC=0`** (track `--lean-audit --safety-scan` & repo CI).
+
+---
+### `AUDIT-213-S113-EXT2` — Independent Cross-Family Adversarial Audit of `Track S113` (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-213-S113-EXT2.md`
+- **Target:** `track-s113-multisensor-silicon-physics/` (`8` deliverables + `notes/multisensor_silicon_2026_11_25/PREREG_S113*.md`; zero touch of `local_raw_av/`, `/dev/*`, or `s113_stimulus`)
+- **Provenance:** `grok-4.7-build-fast` (`--reasoning-effort low`, Grok CLI `1.0.92`, session `01a21354`, resumed cleanly), strict read-only, CPU-only `CUDA_VISIBLE_DEVICES=""`, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` blocking defects; `5` precision/transparency nits) — `8/8` SHA-256 unchanged pre/post (`0` `__pycache__`), `0` bare `assert`s, `audit-check --safety-scan PASS ×8`, `0` `/home/` leaks or frame payloads, **`test_s113_r5.py 7/7 OK ×3 -I`**, **`test_s113_blind_anomaly_hunter.py 2/2 OK ×3 -I`**, `--check ×3 -I exit 0`, pure-`Fraction` `S113-H5` Krein `(13,0,0)=(10,0,0)+(3,0,0)` / Haynsworth / `R^2_{dark|CPU,Q}=0.990333` / `p_shift=0.031484>=0.005` re-derived, literal verdicts vs `PREREG-S113` confirmed, `193` `A1–A7` survivors (`N=799`, step-down Holm `p<0.005`) audited.
+
+---
+### `AUDIT-213-S113-QWEN4MAX` — Independent Cross-Family Adversarial Audit of `Track S113` (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-213-S113-QWEN4MAX.md`
+- **Target:** `track-s113-multisensor-silicon-physics/` (`8` deliverables + `notes/multisensor_silicon_2026_11_25/PREREG_S113*.md`; zero touch of `local_raw_av/`, `/dev/*`, or `s113_stimulus`)
+- **Provenance:** `qwen4-max` (`qwen 0.28.4`, session `71493398`, resumed cleanly via `qwen -r`, `--advisor off`, read-only `--exclude-tools edit write_file ...`), CPU-only `CUDA_VISIBLE_DEVICES=""`, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` falsified/blocking claims) — `8/8` SHA-256 unchanged pre/post (`0` `__pycache__`), `0` bare `assert`s, `0` `/home/` leaks, `audit-check --safety-scan PASS ×8`, **`--check ×3 -I` byte-identical** (`sha 650d2bf3d4ac`), canonical `payload_sha256` & `certificate_sha256` recomputed exact, **`incremental_exact_q == R^2_all - R^2_cpu` exact `Fraction` equality (`True`)**, Haynsworth/Krein `(13,0,0)=(10,0,0)+(3,0,0)` w/ `0` kernel floats, `p_shift=63/2001`, prereg thresholds verified (`0` shifting), all `193` `A1–A7` Half-1->Half-2 survivors (`p_holm*800 ∈ Z`, `m<=3`, strict `<0.005`) & honest negatives verified; flags `H3` IR stratified `20.16 ppm` vs cert max `1267.01 ppm` & `H4.ptc_r2=0.0176` vs `E1c 0.9727` prose clarity nits (`test_06` & hunter `2/2` dynamically closed in companion `AUDIT-213-S113-EXT2`).
+
+---
+### `AUDIT-212R3-CI` — R3 CI Delta Sign-Off of Staged `Track S112` Wrapper (`Foundation-0/aletheia`, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-212-QWEN4MAX.md` (§6 R3 CI Delta Addendum)
+- **Target:** `publish/aletheia-s112-natural-systems-lean/` (`feat/evidence-track-s112-natural-systems-lean @ 62623039b29b` atop `15299f60bfcf`)
+- **Provenance:** `zai-glm-5-3-flash` (`vibe 3.1.4`, session `8c44ace6-25d1-5723-7997-3e65770cbe84`), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED`** (`0` defects) — `DIRTY=0, 0 __pycache__, DCO=1`, diff strictly `A s112_natural_systems_audit.py (+20/-0, sha256 a92f9acdc14f…)`, `0` bare asserts/floats/home paths/CRLF, `.github/workflows/aletheia-ci.yml:149-168` **`36/36` certs resolve `audits=1`** (`0` `CONTRACT_FAIL`), `s112_natural_systems_audit.py --check` **`3/3 RC=0` ×2** (repo root & track dir across `-I -B`, `-I -O -B`, `-I -B -W error`), `test_natural_systems_lean_r5.py` `RC=0`, `--verify-lean` `RC=0`, **`tests/run_all.py 173/173 OK` (`tests_bare_asserts=0`)**, `aletheia audit-check --lean-audit --strict-ancestors --safety-scan` **`RC=0`**, `git merge-tree --write-tree HEAD origin/main` **`RC=0`**.
+
+---
+### `AUDIT-AL-LEANGATES-R14` — External Delta & Bypass Audit of `Foundation-0/aletheia#34` (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-AL-LEANGATES-R14.md`
+- **Target:** `publish/aletheia-fix-lean-gates-v2/` (`fix/lean4-rawstr-decide-native-and-gates-v2-canon @ cfaeaddd73bb` over parent `bb594dd1daed`, plus `notes/pr34_refreshed_body.md`)
+- **Provenance:** `claude-opus-5-5` (`claude 2.1.332`, session `870edf53-6ccc-4131-ab5b-2d9542be6504`, resumed post-timeout on clean `tool_result`, `--strict-mcp-config --effort medium`), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero model identity in prompt per `SOP-11`
+- **Verdict:** **`NEEDS_FIX`** (`1` confirmed live-compiling `sorry` bypass in `aletheia/audit_check.py:1181` + `3` minor DCO/`twin-check`/indent nits) — While scientific-exponent fixes (`1.5e3`, `1.e3`, malformed `1e+sorry` etc. -> `LEAN4_SORRY`, `0` FP on `x'1e3'`/`p.1`), `self.skipTest` (`9/9 OK ×3 -I` + `skip_parity=true`), `tests/run_all.py` (`178/178 OK`), `4/4` `--strict-ancestors --safety-scan PASS`, and `merge-tree RC=0` all pass, **copying numeric literals verbatim via `out.append(source[i:num_end])` leaves digits directly adjacent to `sorry`**, breaking downstream `\bsorry\b`. **`theorem t : False := by iterate 1sorry`** (plus `1admit`, `0x1sorry`) compiles live under `Lean 4.36.0` (`rc=0`, `[sorryAx]`) while `--lean-audit` reports `clean=True`. Requires replacing emitted numeric tokens with `' ' * (num_end - i)` (or boundary space) + tests before push.
+
+---
+### `AUDIT-100R2-EXT` — External Delta & Adversarial Bypass Audit of `Foundation-0/aletheia#100` (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-100R2-EXT.md`
+- **Target:** `publish/aletheia-rescue-supervision-airlock/` (`feat/aletheia-v21-law1b-airlock-otp @ a6f060b3ac78` over `ad9f2d3b4882`, `+530/-163` across `5` files)
+- **Provenance:** `qwen4-max` (`qwen 0.28.4`, session `7547e79b-1097-4f68-ba17-0abb8d9a9610`, resumed cleanly post-420s limit, `--advisor off`), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` functional bypasses across `A1–A15`; `4` minor doc/wording/env nits) — `DIRTY=0, 0 __pycache__, DCO=1, 0 bare asserts/floats/AUDIT-105R..111R/home paths`, CI `--max-mutants 0` step present, **`7/7 OK ×3 -I`**, **`--json passed=True` (`7908762b…` 3-mode byte parity)**, **`tests/run_all.py 180/180 OK`**, `twin-check --cave-root publish/cave-s17-s18-s19-baselines RC=0`, **`5/5` isolated + repo `audit-check --strict-ancestors --safety-scan PASS` (`unknown=0`)**, `merge-tree RC=0` (`a20d846c…`); dynamic probes confirm `A1–A15` hold (`FA1L` leetspeak within §4.2 scope; `src/model_eval_author_utils.py` absent -> `380`-file scan `0` FP; `EXACT_ONLY_NA` inline comment nit).
+
+---
+### `AUDIT-213-STAGE-EXT` — External Staging Delta Sign-Off of `Track S113` (`Foundation-0/aletheia`, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-213-S113-EXT2.md` (§5 Staging Delta Sign-Off)
+- **Target:** `publish/aletheia-s113-multisensor-silicon-physics/` (`feat/evidence-track-s113-multisensor-silicon-physics @ bbb604aa52a6` atop `origin/main @ 214cff654890`)
+- **Provenance:** `zai-glm-5-3-flash` (`vibe 3.1.4`, session `85e0f9ae-7f2e-af6f-a893-101212446af0`, raw journal bash stdout verified), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero `/dev/*` or `local_raw_av/` touch, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED`** (`0` defects) — `DIRTY=0, 0 __pycache__, DCO=1`, strictly `13` additive files (`+11,624/-0`, `0` raw A/V, `0` ELF, `0` weights, `0` `/home/` leaks, `0` `AUDIT-*` tags, `0` bare `assert`s), bit-identical certs (`831ab960…`, `cb0c9548…`) + `4/4` `dsp_harnesses/*.py`, all `5` `REPORT_S113_PHYSICS.md` nits closed, system `/usr/bin/python3` (`3.14.8`) `36/36` `evidence-tracks` `audits=1`, `--check ×3 -I rc=0`, `test_s113_multisensor_audit_r5.py OK ×3 -I`, **`tests/run_all.py 173/173 OK`**, `audit-check --strict-ancestors --safety-scan rc=0`, `twin-check unknown=0`, `merge-tree rc=0`.
+
+---
+### `AUDIT-AL-LEANGATES-R14B` — R14b Zero-Day Closure Delta Sign-Off (`Foundation-0/aletheia#34`, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-AL-LEANGATES-R14.md` (§4 R14b Delta Sign-Off)
+- **Target:** `publish/aletheia-fix-lean-gates-v2/` (`fix/lean4-rawstr-decide-native-and-gates-v2-canon @ 86a4e1386651` atop `cfaeaddd73bb`) + `notes/pr34_refreshed_body.md`
+- **Provenance:** `claude-opus-5-5` (`claude 2.1.332`, session `f3cbb8de-b0b4-47c8-a6e5-70c2fd8dddba`, resumed cleanly, `--strict-mcp-config --effort medium`), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` code defects; prior `by iterate 1sorry`/`0b1admit`/`0o1admit` zero-days CLOSED) — `DIRTY=0, 0 __pycache__, DCO=1` on `HEAD`, `+214/-174` delta (`+2,237/-81` PR) matches `notes/pr34_refreshed_body.md`, `probes = (` indent fixed, all `14` static probes flagged, live `Lean 4.36.0` confirms `iterate 1sorry`/`1admit`/`0x1sorry`/`0b1admit`/`0o1admit` (`rc=0` in Lean -> FLAGGED) & **`iterate 0x1admit`** fails `Lean rc=1` (`0x1ad` + `mit`, non-escape), `0` FP on `x'1e3'`/`p.1 + h'.1` & `39/39` `origin/main` `.lean` files, **`9/9 OK ×3 -I`** + resolved `run_r4_script_check` without `lean` (`skip_parity=True, 9 ran, 1 skip ×3`), **`tests/run_all.py 178/178 OK ×3 -I`**, `audit-check` repo & `4/4` isolated `rc=0`, `cites_known_audits OK`, `merge-tree RC=0`.
+
+
+
+
+

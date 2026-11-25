@@ -444,13 +444,18 @@ def gate_6_h7b_su2_holonomy_non_abelian_and_parity() -> Dict[str, Any]:
     su2_comm_gap = float(torch.linalg.vector_norm(ab - ba).item())
     require_ok(su2_comm_gap > 0.5, f"SU(2) holonomy failed non-Abelian witness: gap={su2_comm_gap}")
 
-    # Verify LieRE 4D single-generator 1-parameter subgroup IS strictly Abelian: R(m) R(n) == R(n) R(m).
+    # Verify LieRE 4D single-generator 1-parameter subgroup IS strictly Abelian: R(m) R(n) == R(n) R(m)
+    # AND live forward pass on [B, H, T, D] works for both LieRE and Block4RandOrtho.
     liere = LieRE4DAbelianPositional(n_heads=2, d_head=8, seed=607)
     skew = liere._build_skew()
     r_m = torch.matrix_exp(3.0 * skew)
     r_n = torch.matrix_exp(7.0 * skew)
     liere_comm_gap = float(torch.max(torch.abs(torch.matmul(r_m, r_n) - torch.matmul(r_n, r_m))).item())
     require_ok(liere_comm_gap < 1e-6, f"LieRE unexpectedly non-Abelian: {liere_comm_gap}")
+    x_pos = torch.randn((2, 2, 12, 8), generator=gen, dtype=torch.float32)
+    _check_all_finite(liere(x_pos), "liere_forward")
+    from s107_models import Block4RandOrthoPositional
+    _check_all_finite(Block4RandOrthoPositional(n_heads=2, d_head=8, seed=608)(x_pos), "block4_rand_ortho_forward")
 
     # 4) Verify full-scale (~15M) H7b non-embedding param (<= 0.5%) & FLOP (<= 1.0%) parity across all 5 arms.
     catalog = build_h7b_configs(d_model=320, n_heads=8, n_layers=12, base_d_ff=864, vocab_size=260, seed=42)

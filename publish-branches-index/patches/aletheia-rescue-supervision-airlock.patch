@@ -1,9 +1,26 @@
+diff --git a/.github/workflows/aletheia-ci.yml b/.github/workflows/aletheia-ci.yml
+index d605134..88d4d3f 100644
+--- a/.github/workflows/aletheia-ci.yml
++++ b/.github/workflows/aletheia-ci.yml
+@@ -65,6 +65,12 @@ jobs:
+             --test-cmd "python3 -B -m unittest tests.test_safety_r5" \
+             --work-root . --add-cwd --max-mutants 0
+ 
++      - name: R5 mutation test of aletheia/supervision_airlock.py, every site (CONTRIBUTING.md R5 bar)
++        run: |
++          python3 -I -O -B -W error -m aletheia mutate aletheia/supervision_airlock.py \
++            --test-cmd "python3 -B -m unittest tests.test_supervision_airlock_r5" \
++            --work-root . --add-cwd --max-mutants 0
++
+       - name: Verify portable compute handoff template, v1.1 ratchet/mde demos & dry-run installers
+         run: |
+           python3 -I -O -B -W error -m aletheia ratchet --demo --json
 diff --git a/aletheia/supervision_airlock.py b/aletheia/supervision_airlock.py
 new file mode 100644
-index 0000000..042c7fa
+index 0000000..cfd9c21
 --- /dev/null
 +++ b/aletheia/supervision_airlock.py
-@@ -0,0 +1,1333 @@
+@@ -0,0 +1,1459 @@
 +"""
 +`aletheia.supervision_airlock`: Pure-Z/Q Executable Reference Certifier for Aletheia v2.1 Proposals.
 +
@@ -13,16 +30,17 @@ index 0000000..042c7fa
 +  python3 -I -O -B aletheia/supervision_airlock.py --json
 +  python3 -I -B -W error aletheia/supervision_airlock.py --json
 +
-+Unifies three dual-family verified architectural primitives:
-+  1. Law 1b Unmerged-PR Serendipity Mining (`certify_law1b_serendipity_mining`, `AUDIT-111R`)
-+  2. Two-Zone Blinded Airlock, `ClaimLedger` Outcome Binding & Observational Non-Interference
-+     (`strip_zone_a_to_airlock_envelope`, `validate_airlock_envelope`, `certify_two_zone_airlock`,
-+     `verify_observational_non_interference`, `AUDIT-105R`, harmonized with `EMPIRICAL_CLAIMS.md`)
-+  3. Erlang/OTP Supervision Tree Semantics, Frozen-Snapshot `rest_for_one` Non-Churn,
-+     Pure-Q Sliding-Window Intensity, `monitor` vs. `link` Fault Isolation & `exo#1200` Bridge
-+     (`otp_should_restart`, `apply_otp_strategy_crash`, `verify_snapshot_non_churn`,
-+     `certify_restart_intensity_trace`, `certify_monitor_vs_link_isolation`,
-+     `decide_hybrid_supervision`, `AUDIT-110R`).
++Unifies three architectural primitives:
++  1. Law 1b Dual-Bucket Unmerged-PR Portal Mining (`certify_law1b_serendipity_mining`)
++  2. Two-Zone Blinded Airlock, `ClaimLedger` Per-Token Outcome Binding & Key-Stripping
++     Observational Non-Interference (`strip_zone_a_to_airlock_envelope`,
++     `validate_airlock_envelope`, `certify_two_zone_airlock`,
++     `verify_observational_non_interference`, harmonized with `EMPIRICAL_CLAIMS.md`)
++  3. Erlang/OTP Flat Child-List Supervision Semantics, Frozen-Snapshot `rest_for_one`
++     Non-Churn, Pure-Q Sliding-Window Intensity, `monitor` vs. `link` Fault Isolation &
++     `exo#1200` Bridge (`otp_should_restart`, `apply_otp_strategy_crash`,
++     `verify_snapshot_non_churn`, `certify_restart_intensity_trace`,
++     `certify_monitor_vs_link_isolation`, `decide_hybrid_supervision`).
 +
 +Declared-Record / Formal-Model Scope Boundary:
 +  Certifies well-formedness, invariants, and exact discrete transitions over caller-supplied
@@ -64,7 +82,20 @@ index 0000000..042c7fa
 +ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}\Z")
 +REPO_RE = re.compile(r"\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 +SAFE_RELPATH_RE = re.compile(r"\A[A-Za-z0-9_./-]+\Z")
-+FRAC_RE = re.compile(r"\A(0|[1-9][0-9]*)/([1-9][0-9]*)\Z")
++FRAC_RE = re.compile(r"\A(0|[1-9][0-9]{0,79})/([1-9][0-9]{0,79})\Z")
++SOCIAL_CONTENT_LEAK_RE = re.compile(
++    r"(?i)(?:(?<![a-z0-9])(?:transcript|board_messages|zone_a|agreement_count|"
++    r"socratic_log|chat_history|deliberation|persuaded|consensus|voted|"
++    r"zone_a_messages|socratic)(?![a-z0-9])|"
++    r"(?<![a-z0-9])(?:model|models|author|authors|votes)\s*=)"
++)
++
++MAX_JSON_DEPTH = 64
++MAX_JSON_NODES = 100_000
++MAX_TICK_BITS = 266
++MAX_FALSIFIER_LEN = 256
++MAX_OUTCOME_TOKEN_LEN = 64
++MIN_VERIFIED_R5_MUTANTS = 5
 +
 +LAW1B_MECHANISM_CLASSES: frozenset[str] = frozenset({
 +    "DENOMINATOR_OR_WEIGHT_BIAS",
@@ -118,11 +149,12 @@ index 0000000..042c7fa
 +ALLOWED_VERDICT_KEYS: frozenset[str] = frozenset({
 +    "schema", "envelope_id", "envelope_sha256", "verifier_seat",
 +    "part_e_verdict", "part_i_grade", "outcome_matched",
-+    "r5_killed", "r5_total", "counterexample",
++    "r5_killed", "r5_total", "r5_receipt_sha256", "counterexample",
 +})
 +ALLOWED_PART_E_VERDICTS: frozenset[str] = frozenset({
 +    "VERIFIED", "PARTIAL_FRAGILE", "FALSIFIED", "NOT_SHOWN",
 +})
++ALLOWED_OUTCOME_POLARITIES: frozenset[str] = frozenset({"supports", "against", "inconclusive"})
 +# Harmonized directly with Foundation-0/aletheia#10 (EMPIRICAL_CLAIMS.md @ bf37ea73)
 +EVIDENCE_GRADE_RANK: dict[str, int] = {
 +    "E0_LEAD": 0,
@@ -134,11 +166,11 @@ index 0000000..042c7fa
 +}
 +ALLOWED_PART_I_GRADES: frozenset[str] = frozenset(EVIDENCE_GRADE_RANK.keys()) | {"EXACT_ONLY_NA"}
 +ADVERSE_OUTCOME_TOKENS: frozenset[str] = frozenset({
-+    "FAIL", "FAILED", "FALSIFIED", "REJECTED", "REFUTED",
-+    "CANNOT_TEST", "NOT_SHOWN", "INCONCLUSIVE",
++    "FAIL", "FAILED", "FAILURE", "FALSIFIED", "REJECTED", "REFUTED",
++    "BROKEN", "DISPROVEN", "NO", "CANNOT_TEST", "NOT_SHOWN", "INCONCLUSIVE",
 +})
 +POSITIVE_OUTCOME_TOKENS: frozenset[str] = frozenset({
-+    "PASS", "PASSED", "SUPPORTED", "VERIFIED", "CONFIRMED",
++    "PASS", "PASSED", "SUPPORTED", "VERIFIED", "CONFIRMED", "HOLDS", "YES",
 +})
 +
 +RESTART_POLICIES: frozenset[str] = frozenset({"permanent", "transient", "temporary"})
@@ -200,17 +232,50 @@ index 0000000..042c7fa
 +    return not any(part in ("", ".", "..") for part in val.split("/"))
 +
 +
-+def contains_forbidden_non_exact(obj: Any) -> bool:
-+    """Return True if obj contains any float, complex, non-str dict key, or non-JSON container."""
-+    if obj is None:
-+        return False
-+    if type(obj) in (bool, int, str):
-+        return False
-+    if type(obj) is dict:
-+        return any(type(k) is not str or contains_forbidden_non_exact(v) for k, v in obj.items())
-+    if type(obj) in (list, tuple):
-+        return any(contains_forbidden_non_exact(v) for v in obj)
-+    return True
++def _contains_social_leak_content(val: str) -> bool:
++    return SOCIAL_CONTENT_LEAK_RE.search(val) is not None
++
++
++def contains_forbidden_non_exact(
++    obj: Any,
++    max_depth: int = MAX_JSON_DEPTH,
++    max_nodes: int = MAX_JSON_NODES,
++) -> bool:
++    """Iteratively return True if obj has floats, non-str keys, non-JSON types, or exceeds depth/node caps."""
++    stack: list[tuple[Any, int]] = [(obj, 0)]
++    seen = 0
++    while stack:
++        cur, depth = stack.pop()
++        seen += 1
++        if seen > max_nodes:
++            return True
++        if depth > max_depth:
++            return True
++        if cur is None:
++            continue
++        t = type(cur)
++        if t is bool:
++            continue
++        if t is int:
++            continue
++        if t is str:
++            continue
++        if t is dict:
++            for k, v in cur.items():
++                if type(k) is not str:
++                    return True
++                stack.append((v, depth + 1))
++            continue
++        if t is list:
++            for item in cur:
++                stack.append((item, depth + 1))
++            continue
++        if t is tuple:
++            for item in cur:
++                stack.append((item, depth + 1))
++            continue
++        return True
++    return False
 +
 +
 +def canonical_json_bytes(obj: Any) -> bytes:
@@ -224,14 +289,20 @@ index 0000000..042c7fa
 +
 +
 +def parse_nonneg_fraction(val: Any, label: str = "tick") -> Fraction:
-+    """Parse strict non-negative int, Fraction, or canonical reduced 'p/q' string."""
++    """Parse strict non-negative int, Fraction, or canonical reduced 'p/q' string (<=80 digits)."""
 +    if type(val) is int:
 +        if val < 0:
 +            raise AletheiaError("ERR_NEGATIVE_TICK", f"{label} must be >= 0")
++        if val.bit_length() > MAX_TICK_BITS:
++            raise AletheiaError("ERR_TICK_TOO_LARGE", f"{label} exceeds {MAX_TICK_BITS}-bit cap")
 +        return Fraction(val, 1)
 +    if type(val) is Fraction:
 +        if val < 0:
 +            raise AletheiaError("ERR_NEGATIVE_TICK", f"{label} must be >= 0")
++        if val.numerator.bit_length() > MAX_TICK_BITS:
++            raise AletheiaError("ERR_TICK_TOO_LARGE", f"{label} numerator exceeds {MAX_TICK_BITS}-bit cap")
++        if val.denominator.bit_length() > MAX_TICK_BITS:
++            raise AletheiaError("ERR_TICK_TOO_LARGE", f"{label} denominator exceeds {MAX_TICK_BITS}-bit cap")
 +        return val
 +    if type(val) is str:
 +        if not FRAC_RE.fullmatch(val):
@@ -250,7 +321,7 @@ index 0000000..042c7fa
 +
 +
 +# ---------------------------------------------------------------------------
-+# 1. Law 1b: Exhaustive Serendipity & Unmerged-PR Portal Mining (AUDIT-111R)
++# 1. Law 1b: Dual-Bucket Serendipity & Unmerged-PR Portal Mining
 +# ---------------------------------------------------------------------------
 +
 +def certify_law1b_serendipity_mining(spec: dict[str, Any]) -> dict[str, Any]:
@@ -390,12 +461,13 @@ index 0000000..042c7fa
 +                    f"{er} mined closed_unmerged PRs exceed scanned closed_unmerged",
 +                )
 +
-+    if tot_closed_unmerged > 0:
-+        if mined_closed_total == 0:
-+            raise AletheiaError("L1B_CLOSED_UNMERGED_BLIND_SPOT", "closed_unmerged PRs present but none mined")
-+    if tot_open > 0:
-+        if mined_open_total == 0:
-+            raise AletheiaError("L1B_OPEN_PR_BLIND_SPOT", "open PRs present but none mined")
++    for rkey, (cap_open, cap_closed) in repo_caps.items():
++        if cap_closed > 0:
++            if mined_closed_by_repo[rkey] == 0:
++                raise AletheiaError("L1B_CLOSED_UNMERGED_BLIND_SPOT", f"{rkey}: closed_unmerged PRs present but none mined")
++        if cap_open > 0:
++            if mined_open_by_repo[rkey] == 0:
++                raise AletheiaError("L1B_OPEN_PR_BLIND_SPOT", f"{rkey}: open PRs present but none mined")
 +    if executed_witnesses == 0:
 +        raise AletheiaError("L1B_ZERO_EXECUTED_WITNESSES", "at least one EXECUTED_EXACT_WITNESS required")
 +
@@ -417,24 +489,41 @@ index 0000000..042c7fa
 +
 +
 +# ---------------------------------------------------------------------------
-+# 2. Two-Zone Blinded Airlock & ClaimLedger Binding (AUDIT-105R)
++# 2. Two-Zone Blinded Airlock & ClaimLedger Binding
 +# ---------------------------------------------------------------------------
 +
-+def _scan_airlock_leak_keys(obj: Any, path: str = "root") -> list[str]:
++def _scan_airlock_leak_keys(
++    obj: Any,
++    path: str = "root",
++    max_depth: int = MAX_JSON_DEPTH,
++    max_nodes: int = MAX_JSON_NODES,
++) -> list[str]:
 +    found: list[str] = []
-+    if type(obj) is dict:
-+        for k, v in obj.items():
-+            if type(k) is not str:
-+                found.append(f"NON_STR_KEY:{path}")
-+                klabel = "<non_str>"
-+            else:
-+                if k.strip().lower() in FORBIDDEN_AIRLOCK_LEAK_KEYS:
-+                    found.append(f"FORBIDDEN_LEAK_KEY:{path}.{k}")
-+                klabel = k
-+            found.extend(_scan_airlock_leak_keys(v, f"{path}.{klabel}"))
-+    elif type(obj) in (list, tuple):
-+        for idx, item in enumerate(obj):
-+            found.extend(_scan_airlock_leak_keys(item, f"{path}[{idx}]"))
++    stack: list[tuple[Any, str, int]] = [(obj, path, 0)]
++    seen = 0
++    while stack:
++        cur, cur_path, depth = stack.pop()
++        seen += 1
++        if seen > max_nodes:
++            found.append(f"NODE_LIMIT_EXCEEDED:{cur_path}")
++            break
++        if depth > max_depth:
++            found.append(f"DEPTH_LIMIT_EXCEEDED:{cur_path}")
++            continue
++        t = type(cur)
++        if t is dict:
++            for k, v in cur.items():
++                if type(k) is not str:
++                    found.append(f"NON_STR_KEY:{cur_path}")
++                    klabel = "<non_str>"
++                else:
++                    if k.strip().lower() in FORBIDDEN_AIRLOCK_LEAK_KEYS:
++                        found.append(f"FORBIDDEN_LEAK_KEY:{cur_path}.{k}")
++                    klabel = k
++                stack.append((v, f"{cur_path}.{klabel}", depth + 1))
++        elif t is list or t is tuple:
++            for idx, item in enumerate(cur):
++                stack.append((item, f"{cur_path}[{idx}]", depth + 1))
 +    return found
 +
 +
@@ -470,8 +559,11 @@ index 0000000..042c7fa
 +
 +    if envelope.get("schema") != AIRLOCK_ENVELOPE_SCHEMA:
 +        violations.append("INVALID_ENVELOPE_SCHEMA")
-+    if not _is_valid_id(envelope.get("envelope_id")):
++    env_id_val = envelope.get("envelope_id")
++    if not _is_valid_id(env_id_val):
 +        violations.append("INVALID_ENVELOPE_ID")
++    elif _contains_social_leak_content(env_id_val):
++        violations.append("AIRLOCK_SOCIAL_CONTENT_LEAK")
 +
 +    cl = envelope.get("claim_ledger")
 +    if type(cl) is not dict:
@@ -479,24 +571,63 @@ index 0000000..042c7fa
 +    elif set(cl.keys()) != ALLOWED_CLAIM_LEDGER_KEYS:
 +        violations.append("INVALID_CLAIM_LEDGER_SCHEMA")
 +    else:
-+        if not _is_valid_id(cl["claim_id"]):
++        cid_val = cl["claim_id"]
++        if not _is_valid_id(cid_val):
 +            violations.append("INVALID_CLAIM_ID")
++        elif _contains_social_leak_content(cid_val):
++            violations.append("AIRLOCK_SOCIAL_CONTENT_LEAK")
 +        grammar = cl["finite_outcome_grammar"]
-+        bad_grammar = type(grammar) is not list
++        bad_grammar = type(grammar) is not dict
 +        if not bad_grammar:
 +            if len(grammar) < 2:
 +                bad_grammar = True
-+            elif any(not _is_nonempty_str(g) or _has_control_char(g) or g != g.strip() for g in grammar):
-+                bad_grammar = True
-+            elif len({g.lower() for g in grammar}) != len(grammar):
-+                bad_grammar = True
++            else:
++                seen_lower: set[str] = set()
++                pols_present: set[str] = set()
++                for tok, pol in grammar.items():
++                    if not _is_clean_ascii_text(tok):
++                        bad_grammar = True
++                        break
++                    if tok != tok.strip():
++                        bad_grammar = True
++                        break
++                    if len(tok) > MAX_OUTCOME_TOKEN_LEN:
++                        bad_grammar = True
++                        break
++                    if not _in_str_set(pol, ALLOWED_OUTCOME_POLARITIES):
++                        bad_grammar = True
++                        break
++                    low = tok.lower()
++                    if low in seen_lower:
++                        bad_grammar = True
++                        break
++                    seen_lower.add(low)
++                    up = tok.upper()
++                    if up in ADVERSE_OUTCOME_TOKENS:
++                        if pol == "supports":
++                            bad_grammar = True
++                            break
++                    if up in POSITIVE_OUTCOME_TOKENS:
++                        if pol == "against":
++                            bad_grammar = True
++                            break
++                    if _contains_social_leak_content(tok):
++                        violations.append("AIRLOCK_SOCIAL_CONTENT_LEAK")
++                    pols_present.add(pol)
++                if not bad_grammar:
++                    if "supports" not in pols_present:
++                        bad_grammar = True
++                    elif "against" not in pols_present:
++                        bad_grammar = True
 +        if bad_grammar:
 +            violations.append("INVALID_FINITE_OUTCOME_GRAMMAR")
 +        fp = cl["falsifier_predicate"]
-+        if not _is_nonempty_str(fp):
++        if not _is_clean_ascii_text(fp):
 +            violations.append("EMPTY_FALSIFIER_PREDICATE")
-+        elif _has_control_char(fp):
-+            violations.append("EMPTY_FALSIFIER_PREDICATE")
++        elif len(fp) > MAX_FALSIFIER_LEN:
++            violations.append("FALSIFIER_PREDICATE_TOO_LONG")
++        elif _contains_social_leak_content(fp):
++            violations.append("AIRLOCK_SOCIAL_CONTENT_LEAK")
 +        if cl["novelty_default"] != "N0":
 +            violations.append("NOVELTY_DEFAULT_MUST_BE_N0")
 +        ceil = cl["linguistic_ceiling"]
@@ -530,6 +661,8 @@ index 0000000..042c7fa
 +                    violations.append(f"PINNED_FILE_{idx}_BAD_OR_DUP_ID")
 +                else:
 +                    seen_ids.add(fid)
++                    if _contains_social_leak_content(fid):
++                        violations.append("AIRLOCK_SOCIAL_CONTENT_LEAK")
 +                if not _is_hex64(fitem["sha256"]):
 +                    violations.append(f"PINNED_FILE_{idx}_BAD_SHA256")
 +                if not _is_strict_int(fitem["bytes"]):
@@ -570,6 +703,8 @@ index 0000000..042c7fa
 +                violations.append(f"ARTIFACT_{idx}_UNSAFE_OR_DUP_RELPATH")
 +            else:
 +                seen_paths.add(rp)
++                if _contains_social_leak_content(rp):
++                    violations.append("AIRLOCK_SOCIAL_CONTENT_LEAK")
 +            if not _is_hex64(aitem["sha256"]):
 +                violations.append(f"ARTIFACT_{idx}_BAD_SHA256")
 +            role = aitem["role"]
@@ -711,17 +846,20 @@ index 0000000..042c7fa
 +        if type(cl_obj) is not dict:
 +            cl_obj = None
 +        raw_grammar = cl_obj.get("finite_outcome_grammar") if cl_obj is not None else None
-+        grammar = raw_grammar if type(raw_grammar) is list else []
++        grammar = raw_grammar if type(raw_grammar) is dict else {}
 +        om = vp["outcome_matched"]
-+        if om not in grammar:
++        if not _in_str_set(om, grammar):
 +            violations.append("VERDICT_OUTCOME_NOT_IN_DECLARED_GRAMMAR")
-+        elif type(om) is str:
-+            om_upper = om.strip().upper()
++        else:
++            pol = grammar[om]
 +            if pev == "VERIFIED":
-+                if om_upper in ADVERSE_OUTCOME_TOKENS:
++                if pol != "supports":
 +                    violations.append("VERDICT_OUTCOME_CONTRADICTS_PART_E")
-+            elif pev in ("PARTIAL_FRAGILE", "FALSIFIED", "NOT_SHOWN"):
-+                if om_upper in POSITIVE_OUTCOME_TOKENS:
++            elif pev == "FALSIFIED":
++                if pol != "against":
++                    violations.append("VERDICT_OUTCOME_CONTRADICTS_PART_E")
++            elif pev in ("PARTIAL_FRAGILE", "NOT_SHOWN"):
++                if pol == "supports":
 +                    violations.append("VERDICT_OUTCOME_CONTRADICTS_PART_E")
 +
 +        cl_ceil = cl_obj.get("linguistic_ceiling") if cl_obj is not None else None
@@ -731,9 +869,6 @@ index 0000000..042c7fa
 +                    if cl_ceil in EVIDENCE_GRADE_RANK:
 +                        if EVIDENCE_GRADE_RANK[pig] > EVIDENCE_GRADE_RANK[cl_ceil]:
 +                            violations.append("VERDICT_PART_I_EXCEEDS_LINGUISTIC_CEILING")
-+                if pev in ("PARTIAL_FRAGILE", "FALSIFIED", "NOT_SHOWN"):
-+                    if EVIDENCE_GRADE_RANK[pig] > 0:
-+                        violations.append("VERDICT_ADVERSE_CANNOT_CLAIM_ELEVATED_PART_I_GRADE")
 +
 +        r5k = vp["r5_killed"]
 +        r5t = vp["r5_total"]
@@ -752,6 +887,11 @@ index 0000000..042c7fa
 +        elif pev == "VERIFIED":
 +            if r5k != r5t:
 +                violations.append("VERDICT_VERIFIED_WITH_R5_SURVIVORS")
++            if r5t < MIN_VERIFIED_R5_MUTANTS:
++                violations.append("VERDICT_R5_BELOW_MIN_FLOOR")
++
++        if not _is_hex64(vp["r5_receipt_sha256"]):
++            violations.append("VERDICT_INVALID_R5_RECEIPT_SHA256")
 +
 +        cex = vp["counterexample"]
 +        if pev == "VERIFIED":
@@ -809,7 +949,7 @@ index 0000000..042c7fa
 +
 +
 +# ---------------------------------------------------------------------------
-+# 3. Erlang/OTP Supervision Tree Semantics & exo#1200 Bridge (AUDIT-110R)
++# 3. Erlang/OTP Flat Child-List Supervision Semantics & exo#1200 Bridge
 +# ---------------------------------------------------------------------------
 +
 +def otp_should_restart(policy: str, exit_reason: str) -> dict[str, Any]:
@@ -940,31 +1080,29 @@ index 0000000..042c7fa
 +def verify_snapshot_non_churn(
 +    children_after: list[dict[str, Any]],
 +    author_id: str,
-+    downstream_ids: list[str],
 +) -> dict[str, Any]:
-+    """Certify that every alive downstream child matches author's immutable snapshot_sha256."""
++    """Certify every alive child started after author_id matches author's snapshot_sha256.
++
++    Downstream children are derived directly from start order (`children_after[idx(author)+1:]`)
++    so callers cannot omit stale downstream children.
++    """
 +    validated = _validate_otp_children(children_after)
-+    if type(downstream_ids) is not list:
-+        raise AletheiaError("ERR_INVALID_DOWNSTREAM", "downstream_ids must be non-empty list")
-+    if len(downstream_ids) == 0:
-+        raise AletheiaError("ERR_INVALID_DOWNSTREAM", "downstream_ids must be non-empty list")
-+    by_id: dict[str, dict[str, Any]] = {ch["id"]: ch for ch in validated}
-+    if not _in_str_set(author_id, by_id):
++    idx_map: dict[str, int] = {ch["id"]: i for i, ch in enumerate(validated)}
++    if not _in_str_set(author_id, idx_map):
 +        raise AletheiaError("ERR_UNKNOWN_AUTHOR", f"author {author_id!r} not in children_after")
-+    if not by_id[author_id]["alive"]:
++    author_idx = idx_map[author_id]
++    author_ch = validated[author_idx]
++    if not author_ch["alive"]:
 +        raise AletheiaError("ERR_AUTHOR_NOT_ALIVE", f"author {author_id!r} must be alive")
-+    author_sha = by_id[author_id]["snapshot_sha256"]
-+    seen_down: set[str] = set()
++    downstream = validated[author_idx + 1 :]
++    if len(downstream) == 0:
++        raise AletheiaError("ERR_NO_DOWNSTREAM_CHILDREN", f"no downstream children after {author_id!r}")
++    author_sha = author_ch["snapshot_sha256"]
++    derived_ids: list[str] = []
 +    stale: list[str] = []
-+    for did in downstream_ids:
-+        if not _in_str_set(did, by_id):
-+            raise AletheiaError("ERR_UNKNOWN_DOWNSTREAM", f"downstream {did!r} not in children_after")
-+        if did == author_id:
-+            raise AletheiaError("ERR_INVALID_DOWNSTREAM", f"author {author_id!r} cannot be downstream of itself")
-+        if did in seen_down:
-+            raise AletheiaError("ERR_INVALID_DOWNSTREAM", f"duplicate downstream id {did!r}")
-+        seen_down.add(did)
-+        ch = by_id[did]
++    for ch in downstream:
++        did = ch["id"]
++        derived_ids.append(did)
 +        if ch["alive"]:
 +            if ch["snapshot_sha256"] != author_sha:
 +                stale.append(did)
@@ -973,6 +1111,7 @@ index 0000000..042c7fa
 +        "passed": passed,
 +        "error_code": None if passed else "ERR_SNAPSHOT_CHURN",
 +        "author_snapshot_sha256": author_sha,
++        "derived_downstream_ids": derived_ids,
 +        "stale_downstream_ids": stale,
 +        "stale_downstream_count": len(stale),
 +    }
@@ -1219,7 +1358,11 @@ index 0000000..042c7fa
 +        "envelope_id": "env-v21-001",
 +        "claim_ledger": {
 +            "claim_id": "claim-v21-001",
-+            "finite_outcome_grammar": ["SUPPORTED", "REFUTED", "INCONCLUSIVE"],
++            "finite_outcome_grammar": {
++                "SUPPORTED": "supports",
++                "REFUTED": "against",
++                "INCONCLUSIVE": "inconclusive",
++            },
 +            "falsifier_predicate": "residual_sq_norm != 0/1",
 +            "novelty_default": "N0",
 +            "linguistic_ceiling": "E2_SEALED",
@@ -1258,7 +1401,7 @@ index 0000000..042c7fa
 +            "envelope_sha256": env_sha, "verifier_seat": "blind-verifier-1",
 +            "part_e_verdict": "VERIFIED", "part_i_grade": "E2_SEALED",
 +            "outcome_matched": "SUPPORTED", "r5_killed": 12, "r5_total": 12,
-+            "counterexample": None,
++            "r5_receipt_sha256": sha_c, "counterexample": None,
 +        },
 +    }
 +    tz_ok = certify_two_zone_airlock(tz_spec)
@@ -1277,9 +1420,9 @@ index 0000000..042c7fa
 +        {"id": "verifier", "policy": "transient", "generation": 1, "snapshot_sha256": snap_v1, "alive": True},
 +    ]
 +    rfo = apply_otp_strategy_crash("rest_for_one", pipe, "author", "abnormal", snap_v2)
-+    rfo_nc = verify_snapshot_non_churn(rfo["children_after"], "author", ["airlock", "verifier"])
++    rfo_nc = verify_snapshot_non_churn(rfo["children_after"], "author")
 +    ofo = apply_otp_strategy_crash("one_for_one", pipe, "author", "abnormal", snap_v2)
-+    ofo_nc = verify_snapshot_non_churn(ofo["children_after"], "author", ["airlock", "verifier"])
++    ofo_nc = verify_snapshot_non_churn(ofo["children_after"], "author")
 +    intensity_q = certify_restart_intensity_trace(2, "1/3", ["0/1", "1/3", "2/3", "5/6", "1/1"])
 +    mon_ok = certify_monitor_vs_link_isolation("monitor", "kill")
 +    link_fail = certify_monitor_vs_link_isolation("link_trap_exit", "kill")
@@ -1339,11 +1482,11 @@ index 0000000..042c7fa
 +    raise SystemExit(main())
 diff --git a/spec/proposals/SERENDIPITY_AND_UNMERGED_PR_MINING.md b/spec/proposals/SERENDIPITY_AND_UNMERGED_PR_MINING.md
 new file mode 100644
-index 0000000..c3c4073
+index 0000000..1837939
 --- /dev/null
 +++ b/spec/proposals/SERENDIPITY_AND_UNMERGED_PR_MINING.md
 @@ -0,0 +1,64 @@
-+# Proposal: Law 1b — Exhaustive Serendipity & Unmerged-PR Portal Mining
++# Proposal: Law 1b — Dual-Bucket Serendipity & Unmerged-PR Portal Mining
 +
 +**Status:** Proposal, not adopted. Adoption is for the method's maintainers. Written against `aletheia.spec.v2.0` (`spec/LAWS_AND_GATES.md`), aligned with `spec/proposals/EMPIRICAL_CLAIMS.md` (`aletheia#10`), and backed by dual-continent verified unmerged-PR portal-mining evidence (`N0` protocol formalization and pure-$\mathbb{Z}/\mathbb{Q}$ re-formulation over upstream open and closed-unmerged mechanisms).  
 +**Reference Implementation:** [`aletheia/supervision_airlock.py`](../../aletheia/supervision_airlock.py) (`certify_law1b_serendipity_mining`, schema `aletheia.law1b.v1`), verified by [`tests/test_supervision_airlock_r5.py`](../../tests/test_supervision_airlock_r5.py).
@@ -1370,9 +1513,9 @@ index 0000000..c3c4073
 +
 +## 2. Proposed Statement of Law 1b
 +
-+> **Law 1b — Exhaustive Serendipity & Unmerged-PR Portal Mining:**
-+> 1. **Leave no read-only portal path unexplored:** Whenever a portal repository, anomaly, or cross-domain operator surfaces, execute a strictly read-only exploration pass (`external_writes == 0`) rather than gating read-only curiosity on pre-justified payoff.
-+> 2. **Mine BOTH `open` and `closed_unmerged` PRs (plus issues/discussions) on every portal:** Query `state=all` PRs, record `merged`, `open`, and `closed_unmerged` counts explicitly, and inspect high-signal candidates from **both** unmerged buckets whenever present.
++> **Law 1b — Dual-Bucket Serendipity & Unmerged-PR Portal Mining:**
++> 1. **Leave no read-only portal bucket uninspected:** Whenever a portal repository, anomaly, or cross-domain operator surfaces, execute a strictly read-only exploration pass (`external_writes == 0`) rather than gating read-only curiosity on pre-justified payoff.
++> 2. **Mine BOTH `open` and `closed_unmerged` PR buckets on every scanned portal:** Query `state=all` PRs, record `merged`, `open`, and `closed_unmerged` counts explicitly, and inspect at least one high-signal candidate from **each** non-empty unmerged bucket per scanned repository.
 +> 3. **Couple serendipity to Law 4 & Law 5 (zero metaphor inflation):** Classify every mined entry explicitly as either an **`EXECUTED_EXACT_WITNESS`** (backed by an independent zero-float executable reproducer and negative control) or a **`CATALOGED_LEAD`** (strictly capped at honest novelty **`N0`** until independently executed and full-text prior-art checked).
 +
 +---
@@ -1381,10 +1524,10 @@ index 0000000..c3c4073
 +
 +Implemented in pure Python 3 stdlib (`int` / `Fraction`, zero floats, zero bare asserts) by `aletheia.supervision_airlock.certify_law1b_serendipity_mining(spec)` (schema `aletheia.law1b.v1`):
 +
-+1. **`G-1b.1` — Anti-Merged-Only, Anti-Open-Only & Per-Repo Cap Guard:**
++1. **`G-1b.1` — Per-Repo Anti-Merged-Only, Anti-Open-Only & Cap Guard:**
 +   - Every scanned repository row satisfies exact non-negative integer conservation `open + closed_unmerged + merged == fetched` with `fetched > 0`, and unique case-insensitive `repo` names.
-+   - If `sum(closed_unmerged) > 0`, mined entries MUST include at least one `closed_unmerged` PR (`L1B_CLOSED_UNMERGED_BLIND_SPOT`).
-+   - If `sum(open) > 0`, mined entries MUST include at least one `open` PR (`L1B_OPEN_PR_BLIND_SPOT`).
++   - For **every** scanned repository with `closed_unmerged > 0`, mined entries MUST include at least one `closed_unmerged` PR from that repository (`L1B_CLOSED_UNMERGED_BLIND_SPOT`).
++   - For **every** scanned repository with `open > 0`, mined entries MUST include at least one `open` PR from that repository (`L1B_OPEN_PR_BLIND_SPOT`).
 +   - Per-repository mined counts MUST NOT exceed that repository's scanned `open` or `closed_unmerged` totals (`L1B_REPO_OPEN_COUNT_EXCEEDED`, `L1B_REPO_CLOSED_UNMERGED_COUNT_EXCEEDED`).
 +2. **`G-1b.2` — Exact Provenance Pinning & Closed Mechanism Taxonomy:**
 +   - Every scanned repository pins a non-uniform 64-char lowercase hex `prs_json_sha256`.
@@ -1395,7 +1538,7 @@ index 0000000..c3c4073
 +4. **`G-1b.4` — Zero-Write Portal Integrity:**
 +   - `external_writes` MUST equal strict integer `0` (`L1B_NONZERO_EXTERNAL_WRITES`).
 +
-+> **Declared-Record Scope Boundary (Consistent with `spec/LAWS_AND_GATES.md` & `EMPIRICAL_CLAIMS.md` R7):** `certify_law1b_serendipity_mining(spec)` certifies that a caller-supplied Law-1b mining record is structurally valid and satisfies guards `G-1b.1`–`G-1b.4`. It does **not** establish from the dict alone that the referenced GitHub snapshot files exist on disk or match their pinned SHA-256 digests; live byte-level re-hashing of frozen intake JSON snapshots is performed by a separate byte-verifying runner against the pinned intake directory.
++> **Declared-Record Scope Boundary (Consistent with `spec/LAWS_AND_GATES.md` & `EMPIRICAL_CLAIMS.md` R7):** `certify_law1b_serendipity_mining(spec)` certifies that a caller-supplied Law-1b mining record is structurally valid and satisfies per-repository dual-bucket guards `G-1b.1`–`G-1b.4` (minimum one mined PR per non-empty `open` and `closed_unmerged` bucket per scanned repo, not exhaustive inspection of every PR in a repository). `honest_novelty` on `EXECUTED_EXACT_WITNESS` rows is caller-declared and remains subject to independent Law-4 prior-art review for any `N2` claim; byte-level re-hashing of frozen GitHub intake JSON snapshots is performed by a separate byte-verifying runner against the pinned intake directory.
 +
 +---
 +
@@ -1409,13 +1552,13 @@ index 0000000..c3c4073
 +4. **Operand-only CLI target resolution (`exo#402` [closed_unmerged]):** Resolve target repositories strictly from explicit `-R`/`--repo` flags or positional URL operands, ignoring URLs embedded in `--body`, `--comment`, or `--duplicate-of` option values.
 diff --git a/spec/proposals/TWO_ZONE_AIRLOCK_AND_OTP_SUPERVISION.md b/spec/proposals/TWO_ZONE_AIRLOCK_AND_OTP_SUPERVISION.md
 new file mode 100644
-index 0000000..d772a61
+index 0000000..0b6ef72
 --- /dev/null
 +++ b/spec/proposals/TWO_ZONE_AIRLOCK_AND_OTP_SUPERVISION.md
 @@ -0,0 +1,81 @@
 +# Proposal: Two-Zone Blinded Airlock, `ClaimLedger` Outcome Binding & Erlang/OTP Supervision Semantics
 +
-+**Status:** Proposal, not adopted. Adoption is for the method's maintainers. Written against `aletheia.spec.v2.0` (`spec/LAWS_AND_GATES.md`), harmonized directly with `spec/proposals/EMPIRICAL_CLAIMS.md` (`aletheia#10 @ bf37ea73`), and backed by dual-family verified formal pure-$\mathbb{Z}/\mathbb{Q}$ airlock/non-interference and OTP supervision studies (`N0` over `Moissanite-Labs/exo#934`, `aletheia#10`, Armstrong 2003 / Erlang/OTP `supervisor.erl` & `exo#1200` + `N1` engineering/audit pure-$\mathbb{Z}/\mathbb{Q}$ supervision-tree certifier).  
++**Status:** Proposal, not adopted. Adoption is for the method's maintainers. Written against `aletheia.spec.v2.0` (`spec/LAWS_AND_GATES.md`), harmonized directly with `spec/proposals/EMPIRICAL_CLAIMS.md` (`aletheia#10 @ bf37ea73`), and backed by dual-family verified formal pure-$\mathbb{Z}/\mathbb{Q}$ airlock/non-interference and OTP supervision studies (`N0` over `Moissanite-Labs/exo#934`, `aletheia#10`, Armstrong 2003 / Erlang/OTP `supervisor.erl` & `exo#1200` + `N1` engineering/audit pure-$\mathbb{Z}/\mathbb{Q}$ flat child-list supervision certifier).  
 +**Reference Implementation:** [`aletheia/supervision_airlock.py`](../../aletheia/supervision_airlock.py), verified by [`tests/test_supervision_airlock_r5.py`](../../tests/test_supervision_airlock_r5.py).
 +
 +---
@@ -1425,9 +1568,9 @@ index 0000000..d772a61
 +The `EMPIRICAL_CLAIMS.md` proposal (`aletheia#10 @ bf37ea73`) explicitly leaves two follow-up mechanisms for separate proposals:
 +
 +1. **Binding each prose claim to its computed outcome** (preventing reports or summaries from stating a stronger verdict or evidence grade than the checked computation supports).
-+2. **A blinded verifier that receives only the claim, the pinned inputs, and the code** (preventing social agreement, model prestige, or persuasive deliberation in discovery rooms from biasing verification).
++2. **A blinded verifier that receives only the claim, the pinned inputs, and the code** (motivating the key-stripping and lexical content hygiene airlock modeled below).
 +
-+When multi-agent discovery and verification run concurrently, a third operational hazard arises: **mid-audit snapshot churn and collateral verifier failure** (restarting an author while downstream verifiers still audit an obsolete artifact digest, or linking a verifier so a verifier crash kills the coordinator). This proposal pairs the **Two-Zone Blinded Airlock + `ClaimLedger`** with **Erlang/OTP Supervision Tree Semantics** as a single composable v2.1 architectural pack.
++When multi-agent discovery and verification run concurrently, a third operational hazard arises: **mid-audit snapshot churn and collateral verifier failure** (restarting an author while downstream verifiers still audit an obsolete artifact digest, or linking a verifier so a verifier crash kills the coordinator). This proposal pairs the **Two-Zone Blinded Airlock + `ClaimLedger`** with **Erlang/OTP Flat Child-List Supervision Semantics** as a single composable v2.1 architectural pack.
 +
 +---
 +
@@ -1449,41 +1592,41 @@ index 0000000..d772a61
 +                                                                      Structured Verdict Packet:
 +                                                                      envelope_sha256 + Part E verdict +
 +                                                                      Part I grade + outcome_matched +
-+                                                                      R5 counts + minimal counterexample
++                                                                      R5 counts/receipt + counterexample
 +```
 +
 +### 2.1 Fail-Closed Airlock & `ClaimLedger` Contracts
 +
 +Implemented by `strip_zone_a_to_airlock_envelope`, `validate_airlock_envelope`, `certify_two_zone_airlock`, and `verify_observational_non_interference` in `aletheia/supervision_airlock.py`:
 +
-+1. **M03 Deep-Copy Stripper & Observational Non-Interference:**
-+   - Projects a Zone-A submission strictly onto `{schema, envelope_id, claim_ledger, pinned_inputs, artifact_bundle}` via deep copy (zero mutable aliasing).
-+   - Recursively rejects any nested dict key matching the `15` forbidden social/persuasion keys (`transcript`, `board_messages`, `author`, `authors`, `model`, `models`, `agreement_count`, `votes`, `consensus`, `persuasion`, `socratic_log`, `seat_name`, `deliberation`, `chat_history`, `zone_a_messages`), any non-string dict key, and any IEEE-754 float.
-+   - `verify_observational_non_interference(room_1, room_2)` certifies that two Zone-A rooms with strictly distinct `transcript`, `authors`, `models`, and `agreement_count` but identical technical submissions strip to **both-valid, byte-identical** Zone-B envelopes.
-+2. **`ClaimLedger` Prose-to-Outcome Binding (Harmonized with `EMPIRICAL_CLAIMS.md`):**
-+   - `claim_ledger` pins `claim_id`, `finite_outcome_grammar` (`>= 2` unique trimmed control-free tokens), non-empty `falsifier_predicate`, mandatory `novelty_default == "N0"`, and `linguistic_ceiling` over the `EMPIRICAL_CLAIMS.md` Part-I ladder (`E0_LEAD`, `E1_PLANNED`, `E2_SEALED`, `E3_REIMPLEMENTED`, `E4_REPLICATED`, `E5_OUTSIDE_REPLICATED`).
-+   - Returned `verdict_packet` (`aletheia.airlock_verdict.v1`) binds `envelope_sha256`, `verifier_seat`, `part_e_verdict` (`VERIFIED`, `PARTIAL_FRAGILE`, `FALSIFIED`, `NOT_SHOWN`), `part_i_grade` (ladder or `EXACT_ONLY_NA`), `outcome_matched`, `r5_killed`/`r5_total`, and `counterexample`:
-+     - `outcome_matched` MUST belong to `claim_ledger.finite_outcome_grammar` and MUST NOT contradict `part_e_verdict` (e.g., `VERIFIED` cannot pair with `FAIL`/`FALSIFIED`; non-`VERIFIED` verdicts `PARTIAL_FRAGILE`, `FALSIFIED`, and `NOT_SHOWN` cannot pair with `PASS`/`SUPPORTED`).
-+     - `part_i_grade` (when not `EXACT_ONLY_NA`) MUST NOT exceed `claim_ledger.linguistic_ceiling`, and non-`VERIFIED` verdicts (`PARTIAL_FRAGILE`, `FALSIFIED`, `NOT_SHOWN`) are capped at `E0_LEAD` (or `EXACT_ONLY_NA`).
-+     - `VERIFIED` requires `r5_killed == r5_total` and `counterexample is None`; any non-`VERIFIED` verdict requires a non-empty clean-ASCII minimal `counterexample`.
++1. **M03 Deep-Copy Stripper, Lexical Content Hygiene & Key-Stripping Non-Interference:**
++   - Projects a Zone-A submission strictly onto `{schema, envelope_id, claim_ledger, pinned_inputs, artifact_bundle}` via deep copy (zero mutable aliasing) with iterative depth (`<= 64`) and node (`<= 100,000`) bounds.
++   - Iteratively rejects any nested dict key matching the `15` forbidden social/persuasion keys (`transcript`, `board_messages`, `author`, `authors`, `model`, `models`, `agreement_count`, `votes`, `consensus`, `persuasion`, `socratic_log`, `seat_name`, `deliberation`, `chat_history`, `zone_a_messages`), any non-string dict key, any IEEE-754 float, and lexical social-metadata leak markers (`SOCIAL_CONTENT_LEAK_RE`) inside `envelope_id`, `claim_id`, `finite_outcome_grammar` tokens, `falsifier_predicate` (`<= 256` clean-ASCII chars), `pinned_inputs.files[*].id`, or artifact `relpath` values (`AIRLOCK_SOCIAL_CONTENT_LEAK`).
++   - `verify_observational_non_interference(room_1, room_2)` certifies key-stripping non-interference on the envelope projection: two Zone-A rooms with strictly distinct `transcript`, `authors`, `models`, and `agreement_count` but identical valid technical submissions strip to **both-valid, byte-identical** Zone-B envelopes (and both fail closed if lexical social-leak markers are embedded in technical fields).
++2. **`ClaimLedger` Per-Token Outcome Binding (Harmonized with `EMPIRICAL_CLAIMS.md:205`):**
++   - `claim_ledger` pins `claim_id`, `finite_outcome_grammar` (a mapping `{token: polarity}` with `>= 2` unique case-folded clean-ASCII tokens `<= 64` chars, polarities in `{"supports", "against", "inconclusive"}`, containing at least one `"supports"` and at least one `"against"` token, and disallowing contradictory labels on canonical English tokens), clean-ASCII `falsifier_predicate` (`<= 256` chars), mandatory `novelty_default == "N0"`, and `linguistic_ceiling` over the `EMPIRICAL_CLAIMS.md` Part-I ladder (`E0_LEAD`, `E1_PLANNED`, `E2_SEALED`, `E3_REIMPLEMENTED`, `E4_REPLICATED`, `E5_OUTSIDE_REPLICATED`).
++   - Returned `verdict_packet` (`aletheia.airlock_verdict.v1`) binds `envelope_sha256`, `verifier_seat`, `part_e_verdict` (`VERIFIED`, `PARTIAL_FRAGILE`, `FALSIFIED`, `NOT_SHOWN`), `part_i_grade` (ladder or `EXACT_ONLY_NA`), `outcome_matched`, `r5_killed`/`r5_total`, `r5_receipt_sha256` (non-uniform 64-hex pinned R5 mutation receipt digest), and `counterexample`:
++     - `outcome_matched` MUST be a key in `claim_ledger.finite_outcome_grammar`, and its declared polarity MUST agree with `part_e_verdict`: `VERIFIED` requires `"supports"`, `FALSIFIED` requires `"against"`, and `PARTIAL_FRAGILE`/`NOT_SHOWN` forbid `"supports"`.
++     - Consistent with `EMPIRICAL_CLAIMS.md:205` ("a sealed run that passed its gates keeps its grade whatever the outcome"), `part_i_grade` (when not `EXACT_ONLY_NA`) MUST NOT exceed `claim_ledger.linguistic_ceiling` regardless of whether `part_e_verdict` is `VERIFIED`, `FALSIFIED`, `PARTIAL_FRAGILE`, or `NOT_SHOWN`. `EXACT_ONLY_NA` is intentionally exempted from the empirical Part-I ladder for purely exact/formal Part-E proofs carrying no empirical Part-I grade.
++     - `VERIFIED` requires `r5_killed == r5_total >= 5` (`MIN_VERIFIED_R5_MUTANTS`), a valid non-uniform `r5_receipt_sha256`, and `counterexample is None`; any non-`VERIFIED` verdict requires a non-empty clean-ASCII minimal `counterexample`.
 +3. **Zone-B Isolation (`C02`, `M05`, `C05`, `I15`, `R3`):**
-+   - Requires `channel_mode == "private_c02"`, case-insensitive `verifier_seat.lower() not in {p.lower() for p in zone_a.participants}`, `read_scope == [envelope_id]`, all `7` mandatory blocked channels (`bus`, `memory`, `peers`, `peer_send`, `bus_post`, `send_message`, `zone_a_board`), `can_read_zone_a_board is False`, `can_approve_own_changes is False`, and `write_scopes == []`.
++   - Requires `channel_mode == "private_c02"`, case-insensitive string-inequality seat separation `verifier_seat.lower() not in {p.lower() for p in zone_a.participants}`, `read_scope == [envelope_id]`, all `7` mandatory blocked channels (`bus`, `memory`, `peers`, `peer_send`, `bus_post`, `send_message`, `zone_a_board`), `can_read_zone_a_board is False`, `can_approve_own_changes is False`, and `write_scopes == []`.
 +
 +---
 +
-+## 3. Erlang/OTP Supervision Tree Semantics & Frozen-Snapshot Non-Churn
++## 3. Erlang/OTP Flat Child-List Supervision Semantics & Frozen-Snapshot Non-Churn
 +
 +Implemented by `otp_should_restart`, `apply_otp_strategy_crash`, `verify_snapshot_non_churn`, `certify_restart_intensity_trace`, `certify_monitor_vs_link_isolation`, and `decide_hybrid_supervision` in `aletheia/supervision_airlock.py`:
 +
 +1. **Exact $3 \times 3$ Restart Policy Matrix (`otp_should_restart`):**
 +   - `permanent` restarts on `{normal, shutdown, abnormal}`; `transient` restarts iff `exit_reason == "abnormal"`; `temporary` never restarts (`4` restart, `5` drop).
 +2. **Ordered Supervision Strategies & Frozen-Snapshot `rest_for_one` Non-Churn (`apply_otp_strategy_crash`, `verify_snapshot_non_churn`):**
-+   - Models `one_for_one`, `one_for_all`, and `rest_for_one` with exact reverse-start-order termination and forward-start-order restart, strictly validating child schemas/IDs/non-uniform digests and obeying OTP `supervisor.erl` non-resurrection rules: `temporary` children are never restarted, already-dead `transient` siblings are never resurrected during sibling-triggered restarts, and `permanent` children cannot start dead (`ERR_DEAD_PERMANENT_CHILD`).
-+   - For an ordered Zone-A/Airlock pipeline `[planner, author, airlock_snapshot, verifier_a, verifier_b]`, `rest_for_one` tears down and re-binds all downstream consumers to the new immutable `snapshot_sha256` (`stale_downstream_count == 0`, with non-empty unique `downstream_ids` and an alive `author`) without restarting upstream `planner`, whereas `one_for_one` triggers `ERR_SNAPSHOT_CHURN`.
++   - Models `one_for_one`, `one_for_all`, and `rest_for_one` over a flat start-ordered `children` list with exact reverse-start-order termination and forward-start-order restart, strictly validating child schemas/IDs/non-uniform digests and obeying OTP `supervisor.erl` non-resurrection rules: `temporary` children are never restarted, already-dead `transient` siblings are never resurrected during sibling-triggered restarts, and `permanent` children cannot start dead (`ERR_DEAD_PERMANENT_CHILD`).
++   - For an ordered Zone-A/Airlock pipeline `[planner, author, airlock_snapshot, verifier_a, verifier_b]`, `verify_snapshot_non_churn(children_after, author_id)` derives downstream children directly from child order (`children_after[idx(author)+1:]`, rejecting empty downstream lists via `ERR_NO_DOWNSTREAM_CHILDREN` so callers cannot omit stale children); `rest_for_one` tears down and re-binds all downstream consumers to the new immutable `snapshot_sha256` (`stale_downstream_count == 0`) without restarting upstream `planner`, whereas `one_for_one` triggers `ERR_SNAPSHOT_CHURN`.
 +3. **Pure-$\mathbb{Z}/\mathbb{Q}$ Inclusive Sliding-Window Restart Intensity (`certify_restart_intensity_trace`):**
-+   - Retains restarts satisfying exact rational inequality $t_{\mathrm{now}} - t \le W$ (`Fraction`, zero IEEE-754 rounding drift on non-dyadic windows such as `1/3`), rejects backward timestamps (`ERR_NON_MONOTONIC_TICK`), escalates to `MAX_RESTART_INTENSITY_EXCEEDED` iff $|\text{active}| > \text{max\_restarts}$, and fails closed on any trailing crash event after escalation (`ERR_EVENT_AFTER_ESCALATION`).
-+4. **Asymmetric Fault-Isolation Theorem (`certify_monitor_vs_link_isolation`):**
-+   - Compares unidirectional `monitor` against bidirectional `link` (`trap_exit=False` and `trap_exit=True`). Because OTP `kill` bypasses `trap_exit=True` on linked processes and cascades `"killed"` to siblings, **unidirectional `monitor` is strictly stronger than `link + trap_exit=True`** (`0` collateral kills vs. `2` collateral kills) and is mandatory for Zone-B clean-room verifiers.
++   - Retains restarts satisfying exact rational inequality $t_{\mathrm{now}} - t \le W$ (`Fraction`, `<= 80`-digit canonical `'p/q'` strings / `<= 266`-bit integers, zero IEEE-754 rounding drift on non-dyadic windows such as `1/3`), rejects backward timestamps (`ERR_NON_MONOTONIC_TICK`), escalates to `MAX_RESTART_INTENSITY_EXCEEDED` iff $|\text{active}| > \text{max\_restarts}$, and fails closed on any trailing crash event after escalation (`ERR_EVENT_AFTER_ESCALATION`).
++4. **Asymmetric Fault-Isolation Model (`certify_monitor_vs_link_isolation`):**
++   - Compares unidirectional `monitor` against bidirectional `link` (`trap_exit=False` and `trap_exit=True`) over a fixed 3-process topology (`coordinator`, `verifier_1`, `verifier_2`). In the modeled untrappable-`kill` propagation abstraction, bidirectional `link` risks collateral kills while unidirectional `monitor` isolates the coordinator (`0` collateral kills) and delivers `{DOWN, ref, pid, reason}` — note that on a live Erlang/BEAM runtime, an `exit(Pid, kill)` sent directly to `verifier_1` converts to reason `killed` when propagating across links (which trapping peers can trap), whereas direct `exit(Coord, kill)` remains untrappable; unidirectional `monitor` eliminates bidirectional link propagation altogether and is recommended for Zone-B clean-room verifiers.
 +5. **Safety-Dominance Composition With `exo#1200` (`decide_hybrid_supervision`):**
 +   - Validates `task_state` against the closed `exo#1200` state enum (`pending`, `running`, `failed`, `completed`, `stopped`, `cancelled`, `uncertain`); sticky stop (`stop_requested=True` or `task_state in {"stopped", "cancelled"}`), terminal failure classes (`cancelled`, `denied`, `spend_limit`, `permanent`), and post-dispatch effects (`effect_class != "not_dispatched"`) unconditionally override OTP restart rules; only a pre-dispatch `transient` failure within lifetime `max_retries` may consult OTP restart policy.
 +
@@ -1491,15 +1634,15 @@ index 0000000..d772a61
 +
 +## 4. Honest Scope Boundaries & Non-Claims
 +
-+1. **Declared-Record / Formal-Model Boundary:** Consistent with `spec/LAWS_AND_GATES.md` and `EMPIRICAL_CLAIMS.md`, `aletheia/supervision_airlock.py` certifies caller-supplied airlock envelopes, verdict packets, and discrete finite-state supervision traces in pure Python; it does **not** prove OS-level process sandboxing, BEAM VM scheduler timing, or live multi-host SQLite crash recovery.
-+2. **Not an OS Sandbox:** Engine-level audience rules (`M05`, `C02`) and lexical `write_scopes == []` checks do not isolate agents that share unrestricted host shell access.
++1. **Declared-Record / Formal-Model Boundary:** Consistent with `spec/LAWS_AND_GATES.md` and `EMPIRICAL_CLAIMS.md`, `aletheia/supervision_airlock.py` certifies caller-supplied airlock envelopes, single-envelope `claim_ledger` dicts, verdict packets, and flat child-list discrete state transitions in pure Python; it does **not** implement an append-only ledger database, hierarchical multi-level supervision trees, runtime IPC capture linking `zone_a` to `airlock_envelope`, OS-level process sandboxing, BEAM VM scheduler timing, or live multi-host SQLite crash recovery.
++2. **Lexical Blinding & String-Inequality Boundaries:** Key-stripping + pattern-based content hygiene (`SOCIAL_CONTENT_LEAK_RE`) blocks structured and lexical social-metadata leaks across the airlock boundary, not arbitrary semantic steganography in free text; `verifier_seat.lower() not in {p.lower() for p in zone_a.participants}` is a lexical string-inequality check on declared seat IDs, not cryptographic identity attestation; and lexical `write_scopes == []` checks do not isolate agents that share unrestricted host shell access.
 +3. **Honest Novelty Standing (Law 4):** `N0` for all classical Erlang/OTP semantics (Armstrong 2003; `supervisor.erl`), `Moissanite-Labs/exo#934`/`#1200`, and `EMPIRICAL_CLAIMS.md`; `N1` (engineering/audit) strictly for the executable pure-$\mathbb{Z}/\mathbb{Q}$ airlock/supervision certifier composition and Frozen-Snapshot `rest_for_one` Non-Churn witness.
 diff --git a/tests/test_supervision_airlock_r5.py b/tests/test_supervision_airlock_r5.py
 new file mode 100644
-index 0000000..7b0aa23
+index 0000000..4528775
 --- /dev/null
 +++ b/tests/test_supervision_airlock_r5.py
-@@ -0,0 +1,878 @@
+@@ -0,0 +1,1113 @@
 +#!/usr/bin/env python3
 +"""Assertion-free R5 adversarial & mutation-killing test suite for aletheia/supervision_airlock.py.
 +
@@ -1582,7 +1725,11 @@ index 0000000..7b0aa23
 +        "envelope_id": "env-r5-001",
 +        "claim_ledger": {
 +            "claim_id": "claim-r5-001",
-+            "finite_outcome_grammar": ["SUPPORTED", "REFUTED", "INCONCLUSIVE"],
++            "finite_outcome_grammar": {
++                "SUPPORTED": "supports",
++                "REFUTED": "against",
++                "INCONCLUSIVE": "inconclusive",
++            },
 +            "falsifier_predicate": "residual != 0/1",
 +            "novelty_default": "N0",
 +            "linguistic_ceiling": "E2_SEALED",
@@ -1635,6 +1782,7 @@ index 0000000..7b0aa23
 +            "outcome_matched": "SUPPORTED",
 +            "r5_killed": 10,
 +            "r5_total": 10,
++            "r5_receipt_sha256": SHA_3,
 +            "counterexample": None,
 +        },
 +    }
@@ -1699,6 +1847,18 @@ index 0000000..7b0aa23
 +
 +        self.assertFalse(sa.contains_forbidden_non_exact(None))
 +        self.assertFalse(sa.contains_forbidden_non_exact({"a": [1, True, "x", (2, None)]}))
++        self.assertFalse(sa.contains_forbidden_non_exact({"a": 1}, max_depth=1))
++        self.assertTrue(sa.contains_forbidden_non_exact({"a": 1}, max_depth=0))
++        self.assertFalse(sa.contains_forbidden_non_exact([1], max_depth=1))
++        self.assertTrue(sa.contains_forbidden_non_exact([1], max_depth=0))
++        self.assertFalse(sa.contains_forbidden_non_exact((1,), max_depth=1))
++        self.assertTrue(sa.contains_forbidden_non_exact((1,), max_depth=0))
++        self.assertFalse(sa.contains_forbidden_non_exact([1, 2], max_nodes=3))
++        self.assertTrue(sa.contains_forbidden_non_exact([1, 2], max_nodes=2))
++        deep = 0
++        for _ in range(5000):
++            deep = [deep]
++        self.assertTrue(sa.contains_forbidden_non_exact(deep))
 +        self.assertTrue(sa.contains_forbidden_non_exact({1.5: "v"}))
 +        self.assertTrue(sa.contains_forbidden_non_exact({8: 1, 13: 2}))
 +        self.assertTrue(sa.contains_forbidden_non_exact({1: "a", "b": 2}))
@@ -1713,14 +1873,31 @@ index 0000000..7b0aa23
 +        self._expect_err("ERR_FLOAT_OR_NON_JSON", sa.canonical_json_bytes, {8: 1, 13: 2})
 +        self._expect_err("ERR_FLOAT_OR_NON_JSON", sa.canonical_json_bytes, {1: "a", "b": 2})
 +
++        self.assertFalse(sa._contains_social_leak_content("src/model_eval.py"))
++        self.assertFalse(sa._contains_social_leak_content("src/author_utils.py"))
++        self.assertTrue(sa._contains_social_leak_content("model=gpt5"))
++        self.assertTrue(sa._contains_social_leak_content("alice-voted-3of3"))
++
 +        self.assertEqual(sa.parse_nonneg_fraction(0), Fraction(0, 1))
 +        self.assertEqual(sa.parse_nonneg_fraction(3), Fraction(3, 1))
++        max_tick = (1 << sa.MAX_TICK_BITS) - 1
++        self.assertEqual(sa.parse_nonneg_fraction(max_tick), Fraction(max_tick, 1))
++        self._expect_err("ERR_TICK_TOO_LARGE", sa.parse_nonneg_fraction, 1 << sa.MAX_TICK_BITS)
 +        self._expect_err("ERR_NEGATIVE_TICK", sa.parse_nonneg_fraction, -1)
 +        self.assertEqual(sa.parse_nonneg_fraction(Fraction(0, 1)), Fraction(0, 1))
 +        self.assertEqual(sa.parse_nonneg_fraction(Fraction(2, 3)), Fraction(2, 3))
++        self.assertEqual(sa.parse_nonneg_fraction(Fraction(max_tick, 1)), Fraction(max_tick, 1))
++        self.assertEqual(sa.parse_nonneg_fraction(Fraction(1, max_tick)), Fraction(1, max_tick))
++        self._expect_err("ERR_TICK_TOO_LARGE", sa.parse_nonneg_fraction, Fraction(1 << sa.MAX_TICK_BITS, 1))
++        self._expect_err("ERR_TICK_TOO_LARGE", sa.parse_nonneg_fraction, Fraction(1, 1 << sa.MAX_TICK_BITS))
 +        self._expect_err("ERR_NEGATIVE_TICK", sa.parse_nonneg_fraction, Fraction(-1, 3))
 +        self.assertEqual(sa.parse_nonneg_fraction("0/1"), Fraction(0, 1))
 +        self.assertEqual(sa.parse_nonneg_fraction("1/3"), Fraction(1, 3))
++        self.assertEqual(sa.parse_nonneg_fraction("9" * 80 + "/1"), Fraction(int("9" * 80), 1))
++        self.assertEqual(sa.parse_nonneg_fraction("1/" + "9" * 80), Fraction(1, int("9" * 80)))
++        self._expect_err("ERR_INVALID_FRACTION_STR", sa.parse_nonneg_fraction, "1" * 81 + "/1")
++        self._expect_err("ERR_INVALID_FRACTION_STR", sa.parse_nonneg_fraction, "1/" + "1" * 81)
++        self._expect_err("ERR_INVALID_FRACTION_STR", sa.parse_nonneg_fraction, "1" * 5000 + "/1")
 +        self._expect_err("ERR_INVALID_FRACTION_STR", sa.parse_nonneg_fraction, "1/0")
 +        self._expect_err("ERR_INVALID_FRACTION_STR", sa.parse_nonneg_fraction, "1/3\n")
 +        self._expect_err("ERR_UNREDUCED_FRACTION", sa.parse_nonneg_fraction, "2/4")
@@ -1863,7 +2040,7 @@ index 0000000..7b0aa23
 +        bad["mined_entries"].append(dict(bad["mined_entries"][1], number=10))
 +        self._expect_err("L1B_REPO_CLOSED_UNMERGED_COUNT_EXCEEDED", sa.certify_law1b_serendipity_mining, bad)
 +
-+        # Global blind-spot and executed-witness guards
++        # Per-repo dual-bucket blind-spot and executed-witness guards (including multi-repo)
 +        bad = _valid_law1b_spec()
 +        bad["mined_entries"] = [bad["mined_entries"][0]]
 +        self._expect_err("L1B_CLOSED_UNMERGED_BLIND_SPOT", sa.certify_law1b_serendipity_mining, bad)
@@ -1874,11 +2051,38 @@ index 0000000..7b0aa23
 +        bad["mined_entries"][0]["evidence_standing"] = "CATALOGED_LEAD"
 +        self._expect_err("L1B_ZERO_EXECUTED_WITNESSES", sa.certify_law1b_serendipity_mining, bad)
 +
++        two_repo = _valid_law1b_spec()
++        two_repo["repos_scanned"].append({
++            "repo": "Foundation-0/weft",
++            "fetched": 5,
++            "open": 1,
++            "closed_unmerged": 1,
++            "merged": 3,
++            "prs_json_sha256": SHA_2,
++        })
++        two_repo_no_closed = copy.deepcopy(two_repo)
++        two_repo_no_closed["mined_entries"].append(dict(two_repo["mined_entries"][0], repo="Foundation-0/weft", number=2))
++        self._expect_err("L1B_CLOSED_UNMERGED_BLIND_SPOT", sa.certify_law1b_serendipity_mining, two_repo_no_closed)
++        two_repo_no_open = copy.deepcopy(two_repo)
++        two_repo_no_open["mined_entries"].append(dict(two_repo["mined_entries"][1], repo="Foundation-0/weft", number=3))
++        self._expect_err("L1B_OPEN_PR_BLIND_SPOT", sa.certify_law1b_serendipity_mining, two_repo_no_open)
++        two_repo_ok = copy.deepcopy(two_repo_no_closed)
++        two_repo_ok["mined_entries"].append(dict(two_repo["mined_entries"][1], repo="Foundation-0/weft", number=3))
++        self.assertTrue(sa.certify_law1b_serendipity_mining(two_repo_ok)["certified"])
++
 +    def test_03_airlock_stripper_envelope_and_non_interference(self) -> None:
-+        # Leak scanner coverage (nested list, tuple, non-str key, whitespace/case leak key)
++        # Leak scanner coverage (nested list, tuple, non-str key, whitespace/case leak key, depth/node bounds)
 +        leaks = sa._scan_airlock_leak_keys({"ok": [{1: "x"}, ("ok", {" Transcript ": "hi"})]})
 +        self.assertTrue(any(v.startswith("NON_STR_KEY:") for v in leaks))
 +        self.assertTrue(any(v.startswith("FORBIDDEN_LEAK_KEY:") for v in leaks))
++        self.assertEqual(sa._scan_airlock_leak_keys({"a": 1}, max_depth=1), [])
++        self.assertTrue(any(v.startswith("DEPTH_LIMIT_EXCEEDED:") for v in sa._scan_airlock_leak_keys({"a": 1}, max_depth=0)))
++        self.assertEqual(sa._scan_airlock_leak_keys([1], max_depth=1), [])
++        self.assertTrue(any(v.startswith("DEPTH_LIMIT_EXCEEDED:") for v in sa._scan_airlock_leak_keys([1], max_depth=0)))
++        self.assertEqual(sa._scan_airlock_leak_keys((1,), max_depth=1), [])
++        self.assertTrue(any(v.startswith("DEPTH_LIMIT_EXCEEDED:") for v in sa._scan_airlock_leak_keys((1,), max_depth=0)))
++        self.assertEqual(sa._scan_airlock_leak_keys({"a": 1, "b": 2}, max_nodes=3), [])
++        self.assertTrue(any(v.startswith("NODE_LIMIT_EXCEEDED:") for v in sa._scan_airlock_leak_keys({"a": 1, "b": 2}, max_nodes=2)))
 +
 +        # Stripper checks + deep-copy isolation
 +        self._expect_err("INVALID_ZONE_A_SUBMISSION", sa.strip_zone_a_to_airlock_envelope, [])
@@ -1893,6 +2097,12 @@ index 0000000..7b0aa23
 +        src["pinned_inputs"]["seeds"].append(999)
 +        self.assertEqual(env["pinned_inputs"]["seeds"], [0, 7])
 +        self.assertTrue(sa.validate_airlock_envelope(env)["passed"])
++
++        # Exact boundary positive checks: 64-char outcome token & 256-char falsifier_predicate
++        env_bounds = copy.deepcopy(env)
++        env_bounds["claim_ledger"]["finite_outcome_grammar"] = {"A" * 64: "supports", "B" * 64: "against"}
++        env_bounds["claim_ledger"]["falsifier_predicate"] = "x" * 256
++        self.assertTrue(sa.validate_airlock_envelope(env_bounds)["passed"])
 +
 +        # Envelope validation negative controls
 +        self.assertEqual(sa.validate_airlock_envelope([])["violations"], ["INVALID_ENVELOPE_OR_FLOAT"])
@@ -1911,18 +2121,32 @@ index 0000000..7b0aa23
 +        _check_env_viol(lambda e: e.update({"transcript": "hi"}), "FORBIDDEN_LEAK_KEY:")
 +        _check_env_viol(lambda e: e.update({"schema": "bad"}), "INVALID_ENVELOPE_SCHEMA")
 +        _check_env_viol(lambda e: e.update({"envelope_id": "-bad"}), "INVALID_ENVELOPE_ID")
++        _check_env_viol(lambda e: e.update({"envelope_id": "alice-voted-3of3"}), "AIRLOCK_SOCIAL_CONTENT_LEAK")
 +        _check_env_viol(lambda e: e.update({"claim_ledger": "bad"}), "INVALID_CLAIM_LEDGER_SCHEMA")
 +        _check_env_viol(lambda e: e["claim_ledger"].update({"extra": 1}), "INVALID_CLAIM_LEDGER_SCHEMA")
 +        _check_env_viol(lambda e: e["claim_ledger"].update({"claim_id": "-bad"}), "INVALID_CLAIM_ID")
-+        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": "bad"}), "INVALID_FINITE_OUTCOME_GRAMMAR")
-+        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": ["ONLY_ONE"]}), "INVALID_FINITE_OUTCOME_GRAMMAR")
-+        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": ["OK", ""]}), "INVALID_FINITE_OUTCOME_GRAMMAR")
-+        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": ["OK", "   "]}), "INVALID_FINITE_OUTCOME_GRAMMAR")
-+        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": ["OK", "BAD\x07"]}), "INVALID_FINITE_OUTCOME_GRAMMAR")
-+        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": ["OK", " PAD "]}), "INVALID_FINITE_OUTCOME_GRAMMAR")
-+        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": ["PASS", "pass"]}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"claim_id": "claim-consensus-1"}), "AIRLOCK_SOCIAL_CONTENT_LEAK")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": ["SUPPORTED", "REFUTED"]}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"ONLY_ONE": "supports"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"OK": "supports", "": "against"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"OK": "supports", "   ": "against"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"OK": "supports", "BAD\x07": "against"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"OK": "supports", "F\u0410IL": "against"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"OK": "supports", " PAD ": "against"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"A" * 65: "supports", "NO": "against"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"OK": 1, "NO": "against"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"OK": "unknown", "NO": "against"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"PASS": "supports", "pass": "against"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"FAIL": "supports", "BROKEN": "against"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"PASS": "against", "HOLDS": "supports"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"BROKEN": "against", "UNCLEAR": "inconclusive"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"HOLDS": "supports", "UNCLEAR": "inconclusive"}}), "INVALID_FINITE_OUTCOME_GRAMMAR")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"finite_outcome_grammar": {"CONSENSUS_OK": "supports", "REFUTED": "against"}}), "AIRLOCK_SOCIAL_CONTENT_LEAK")
 +        _check_env_viol(lambda e: e["claim_ledger"].update({"falsifier_predicate": "   "}), "EMPTY_FALSIFIER_PREDICATE")
 +        _check_env_viol(lambda e: e["claim_ledger"].update({"falsifier_predicate": "a\nb"}), "EMPTY_FALSIFIER_PREDICATE")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"falsifier_predicate": "caf\u00e9"}), "EMPTY_FALSIFIER_PREDICATE")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"falsifier_predicate": "x" * 257}), "FALSIFIER_PREDICATE_TOO_LONG")
++        _check_env_viol(lambda e: e["claim_ledger"].update({"falsifier_predicate": "transcript: alice persuaded bob"}), "AIRLOCK_SOCIAL_CONTENT_LEAK")
 +        _check_env_viol(lambda e: e["claim_ledger"].update({"novelty_default": "N1"}), "NOVELTY_DEFAULT_MUST_BE_N0")
 +        _check_env_viol(lambda e: e["claim_ledger"].update({"linguistic_ceiling": 5}), "INVALID_LINGUISTIC_CEILING")
 +        _check_env_viol(lambda e: e["claim_ledger"].update({"linguistic_ceiling": "E9"}), "INVALID_LINGUISTIC_CEILING")
@@ -1935,6 +2159,7 @@ index 0000000..7b0aa23
 +        _check_env_viol(lambda e: e["pinned_inputs"]["files"][0].update({"extra": 1}), "PINNED_FILE_0_SCHEMA")
 +        _check_env_viol(lambda e: e["pinned_inputs"]["files"][0].update({"id": "-bad"}), "PINNED_FILE_0_BAD_OR_DUP_ID")
 +        _check_env_viol(lambda e: e["pinned_inputs"]["files"].append(copy.deepcopy(e["pinned_inputs"]["files"][0])), "PINNED_FILE_1_BAD_OR_DUP_ID")
++        _check_env_viol(lambda e: e["pinned_inputs"]["files"][0].update({"id": "zone_a-input-1"}), "AIRLOCK_SOCIAL_CONTENT_LEAK")
 +        _check_env_viol(lambda e: e["pinned_inputs"]["files"][0].update({"sha256": "0" * 64}), "PINNED_FILE_0_BAD_SHA256")
 +        _check_env_viol(lambda e: e["pinned_inputs"]["files"][0].update({"bytes": True}), "PINNED_FILE_0_BAD_BYTES")
 +        _check_env_viol(lambda e: e["pinned_inputs"]["files"][0].update({"bytes": 0}), "PINNED_FILE_0_BAD_BYTES")
@@ -1950,6 +2175,7 @@ index 0000000..7b0aa23
 +        _check_env_viol(lambda e: e["artifact_bundle"][0].update({"extra": 1}), "ARTIFACT_0_SCHEMA")
 +        _check_env_viol(lambda e: e["artifact_bundle"][0].update({"relpath": "../bad.py"}), "ARTIFACT_0_UNSAFE_OR_DUP_RELPATH")
 +        _check_env_viol(lambda e: e["artifact_bundle"].append(copy.deepcopy(e["artifact_bundle"][0])), "ARTIFACT_3_UNSAFE_OR_DUP_RELPATH")
++        _check_env_viol(lambda e: e["artifact_bundle"][2].update({"relpath": "zone_a/board_messages/transcript.txt"}), "AIRLOCK_SOCIAL_CONTENT_LEAK")
 +        _check_env_viol(lambda e: e["artifact_bundle"][0].update({"sha256": "1" * 64}), "ARTIFACT_0_BAD_SHA256")
 +        _check_env_viol(lambda e: e["artifact_bundle"][0].update({"role": 5}), "ARTIFACT_0_BAD_ROLE")
 +        _check_env_viol(lambda e: e["artifact_bundle"][0].update({"role": "doc"}), "ARTIFACT_0_BAD_ROLE")
@@ -1989,30 +2215,39 @@ index 0000000..7b0aa23
 +        base = _valid_two_zone_spec()
 +        self.assertTrue(sa.certify_two_zone_airlock(base)["passed"])
 +
-+        # Valid adverse FALSIFIED packet (E0_LEAD + REFUTED + non-empty counterexample)
++        # Valid adverse FALSIFIED packet keeping earned Part-I grade (EMPIRICAL_CLAIMS.md:205)
 +        adv = _valid_two_zone_spec()
 +        adv["verdict_packet"].update({
 +            "part_e_verdict": "FALSIFIED",
-+            "part_i_grade": "E0_LEAD",
++            "part_i_grade": "E2_SEALED",
 +            "outcome_matched": "REFUTED",
 +            "r5_killed": 9,
 +            "counterexample": "minimal witness x=0",
 +        })
 +        self.assertTrue(sa.certify_two_zone_airlock(adv)["passed"])
 +
-+        # Valid EXACT_ONLY_NA adverse packet & valid PARTIAL_FRAGILE packet
++        # Valid EXACT_ONLY_NA, PARTIAL_FRAGILE (against + inconclusive), NOT_SHOWN, & R5=5 floor boundary
 +        adv_na = copy.deepcopy(adv)
 +        adv_na["verdict_packet"]["part_i_grade"] = "EXACT_ONLY_NA"
 +        self.assertTrue(sa.certify_two_zone_airlock(adv_na)["passed"])
 +        pf_ok = _valid_two_zone_spec()
 +        pf_ok["verdict_packet"].update({
 +            "part_e_verdict": "PARTIAL_FRAGILE",
-+            "part_i_grade": "E0_LEAD",
++            "part_i_grade": "E2_SEALED",
 +            "outcome_matched": "INCONCLUSIVE",
 +            "r5_killed": 9,
 +            "counterexample": "fragile boundary seed=7",
 +        })
 +        self.assertTrue(sa.certify_two_zone_airlock(pf_ok)["passed"])
++        pf_against = copy.deepcopy(pf_ok)
++        pf_against["verdict_packet"]["outcome_matched"] = "REFUTED"
++        self.assertTrue(sa.certify_two_zone_airlock(pf_against)["passed"])
++        ns_ok = copy.deepcopy(pf_ok)
++        ns_ok["verdict_packet"]["part_e_verdict"] = "NOT_SHOWN"
++        self.assertTrue(sa.certify_two_zone_airlock(ns_ok)["passed"])
++        r5_min_ok = _valid_two_zone_spec()
++        r5_min_ok["verdict_packet"].update({"r5_killed": sa.MIN_VERIFIED_R5_MUTANTS, "r5_total": sa.MIN_VERIFIED_R5_MUTANTS})
++        self.assertTrue(sa.certify_two_zone_airlock(r5_min_ok)["passed"])
 +
 +        self.assertEqual(sa.certify_two_zone_airlock([])["violations"], ["INVALID_TWO_ZONE_SPEC_OR_FLOAT"])
 +        bad_float = _valid_two_zone_spec()
@@ -2077,21 +2312,26 @@ index 0000000..7b0aa23
 +        _check_tz(lambda s: s["verdict_packet"].update({"part_e_verdict": "OK"}), "VERDICT_INVALID_PART_E")
 +        _check_tz(lambda s: s["verdict_packet"].update({"part_i_grade": 1}), "VERDICT_INVALID_PART_I_GRADE")
 +        _check_tz(lambda s: s["verdict_packet"].update({"part_i_grade": "E9"}), "VERDICT_INVALID_PART_I_GRADE")
++        _check_tz(lambda s: s["verdict_packet"].update({"outcome_matched": 123}), "VERDICT_OUTCOME_NOT_IN_DECLARED_GRAMMAR")
 +        _check_tz(lambda s: s["verdict_packet"].update({"outcome_matched": "UNKNOWN"}), "VERDICT_OUTCOME_NOT_IN_DECLARED_GRAMMAR")
 +        _check_tz(lambda s: s["verdict_packet"].update({"outcome_matched": "REFUTED"}), "VERDICT_OUTCOME_CONTRADICTS_PART_E")
++        _check_tz(lambda s: s["verdict_packet"].update({"outcome_matched": "INCONCLUSIVE"}), "VERDICT_OUTCOME_CONTRADICTS_PART_E")
 +        _check_tz(lambda s: s["verdict_packet"].update({"part_e_verdict": "PARTIAL_FRAGILE", "part_i_grade": "E0_LEAD", "outcome_matched": "SUPPORTED", "counterexample": "cex"}), "VERDICT_OUTCOME_CONTRADICTS_PART_E")
 +        _check_tz(lambda s: s["verdict_packet"].update({"part_e_verdict": "FALSIFIED", "part_i_grade": "E0_LEAD", "outcome_matched": "SUPPORTED", "counterexample": "cex"}), "VERDICT_OUTCOME_CONTRADICTS_PART_E")
++        _check_tz(lambda s: s["verdict_packet"].update({"part_e_verdict": "FALSIFIED", "part_i_grade": "E0_LEAD", "outcome_matched": "INCONCLUSIVE", "counterexample": "cex"}), "VERDICT_OUTCOME_CONTRADICTS_PART_E")
 +        _check_tz(lambda s: s["verdict_packet"].update({"part_e_verdict": "NOT_SHOWN", "part_i_grade": "E0_LEAD", "outcome_matched": "SUPPORTED", "counterexample": "cex"}), "VERDICT_OUTCOME_CONTRADICTS_PART_E")
 +        _check_tz(lambda s: s["verdict_packet"].update({"part_i_grade": "E3_REIMPLEMENTED"}), "VERDICT_PART_I_EXCEEDS_LINGUISTIC_CEILING")
-+        _check_tz(lambda s: s["verdict_packet"].update({"part_e_verdict": "PARTIAL_FRAGILE", "part_i_grade": "E1_PLANNED", "outcome_matched": "INCONCLUSIVE", "counterexample": "cex"}), "VERDICT_ADVERSE_CANNOT_CLAIM_ELEVATED_PART_I_GRADE")
-+        _check_tz(lambda s: s["verdict_packet"].update({"part_e_verdict": "FALSIFIED", "part_i_grade": "E1_PLANNED", "outcome_matched": "REFUTED", "counterexample": "cex"}), "VERDICT_ADVERSE_CANNOT_CLAIM_ELEVATED_PART_I_GRADE")
-+        _check_tz(lambda s: s["verdict_packet"].update({"part_e_verdict": "NOT_SHOWN", "part_i_grade": "E1_PLANNED", "outcome_matched": "INCONCLUSIVE", "counterexample": "cex"}), "VERDICT_ADVERSE_CANNOT_CLAIM_ELEVATED_PART_I_GRADE")
++        _check_tz(lambda s: s["verdict_packet"].update({"part_e_verdict": "FALSIFIED", "part_i_grade": "E3_REIMPLEMENTED", "outcome_matched": "REFUTED", "counterexample": "cex"}), "VERDICT_PART_I_EXCEEDS_LINGUISTIC_CEILING")
 +        _check_tz(lambda s: s["verdict_packet"].update({"r5_killed": True}), "VERDICT_INVALID_R5_COUNTS")
 +        _check_tz(lambda s: s["verdict_packet"].update({"r5_total": True}), "VERDICT_INVALID_R5_COUNTS")
 +        _check_tz(lambda s: s["verdict_packet"].update({"r5_total": 0, "r5_killed": 0}), "VERDICT_INVALID_R5_COUNTS")
 +        _check_tz(lambda s: s["verdict_packet"].update({"r5_killed": -1}), "VERDICT_INVALID_R5_COUNTS")
 +        _check_tz(lambda s: s["verdict_packet"].update({"r5_killed": 11}), "VERDICT_INVALID_R5_COUNTS")
 +        _check_tz(lambda s: s["verdict_packet"].update({"r5_killed": 9}), "VERDICT_VERIFIED_WITH_R5_SURVIVORS")
++        _check_tz(lambda s: s["verdict_packet"].update({"r5_killed": 4, "r5_total": 4}), "VERDICT_R5_BELOW_MIN_FLOOR")
++        _check_tz(lambda s: s["verdict_packet"].update({"r5_killed": 1, "r5_total": 1}), "VERDICT_R5_BELOW_MIN_FLOOR")
++        _check_tz(lambda s: s["verdict_packet"].update({"r5_receipt_sha256": "0" * 64}), "VERDICT_INVALID_R5_RECEIPT_SHA256")
++        _check_tz(lambda s: s["verdict_packet"].update({"r5_receipt_sha256": 123}), "VERDICT_INVALID_R5_RECEIPT_SHA256")
 +        _check_tz(lambda s: s["verdict_packet"].update({"counterexample": "unexpected"}), "VERDICT_VERIFIED_MUST_HAVE_NULL_COUNTEREXAMPLE")
 +        _check_tz(lambda s: s["verdict_packet"].update({"part_e_verdict": "FALSIFIED", "part_i_grade": "E0_LEAD", "outcome_matched": "REFUTED", "counterexample": None}), "VERDICT_ADVERSE_REQUIRES_MINIMAL_COUNTEREXAMPLE")
 +        _check_tz(lambda s: s["verdict_packet"].update({"part_e_verdict": "FALSIFIED", "part_i_grade": "E0_LEAD", "outcome_matched": "REFUTED", "counterexample": "\x00bad"}), "VERDICT_ADVERSE_REQUIRES_MINIMAL_COUNTEREXAMPLE")
@@ -2119,8 +2359,9 @@ index 0000000..7b0aa23
 +        self.assertEqual(rfo["children_after"][0]["generation"], 1)  # planner untouched
 +        self.assertFalse(rfo["children_after"][3]["alive"])  # temp_worker never restarted
 +        self.assertFalse(rfo["children_after"][4]["alive"])  # dead_transient never resurrected
-+        nc_ok = sa.verify_snapshot_non_churn(rfo["children_after"], "author", ["airlock", "temp_worker", "verifier"])
++        nc_ok = sa.verify_snapshot_non_churn(rfo["children_after"], "author")
 +        self.assertTrue(nc_ok["passed"])
++        self.assertEqual(nc_ok["derived_downstream_ids"], ["airlock", "temp_worker", "dead_transient", "verifier"])
 +
 +        ofa = sa.apply_otp_strategy_crash("one_for_all", ch, "author", "abnormal", None)
 +        self.assertEqual(ofa["terminated_order"], ["verifier", "temp_worker", "airlock", "planner"])
@@ -2129,10 +2370,11 @@ index 0000000..7b0aa23
 +        ofo = sa.apply_otp_strategy_crash("one_for_one", ch, "author", "abnormal", SHA_2)
 +        self.assertEqual(ofo["terminated_order"], [])
 +        self.assertEqual(ofo["restarted_order"], ["author"])
-+        nc_bad = sa.verify_snapshot_non_churn(ofo["children_after"], "author", ["airlock", "verifier"])
++        nc_bad = sa.verify_snapshot_non_churn(ofo["children_after"], "author")
 +        self.assertFalse(nc_bad["passed"])
 +        self.assertEqual(nc_bad["error_code"], "ERR_SNAPSHOT_CHURN")
-+        self.assertEqual(nc_bad["stale_downstream_count"], 2)
++        self.assertEqual(nc_bad["stale_downstream_ids"], ["airlock", "temp_worker", "verifier"])
++        self.assertEqual(nc_bad["stale_downstream_count"], 3)
 +
 +        # Clean transient exit drops child without restarting
 +        drop = sa.apply_otp_strategy_crash("rest_for_one", ch, "author", "normal", SHA_2)
@@ -2181,32 +2423,27 @@ index 0000000..7b0aa23
 +        self._expect_err("ERR_UNKNOWN_CHILD", sa.apply_otp_strategy_crash, "rest_for_one", ch, "missing", "abnormal")
 +        self._expect_err("ERR_CHILD_ALREADY_DEAD", sa.apply_otp_strategy_crash, "rest_for_one", ch, "dead_transient", "abnormal")
 +
-+        # Snapshot non-churn input refusals (strict schema, anti-vacuous, alive author, unique downstream)
-+        self._expect_err("ERR_INVALID_CHILDREN", sa.verify_snapshot_non_churn, 123, "author", ["airlock"])
-+        self._expect_err("ERR_INVALID_CHILDREN", sa.verify_snapshot_non_churn, [], "author", ["airlock"])
-+        self._expect_err("ERR_SCHEMA_KEYS", sa.verify_snapshot_non_churn, [123], "author", ["airlock"])
-+        self._expect_err("ERR_SCHEMA_KEYS", sa.verify_snapshot_non_churn, [{}], "author", ["airlock"])
++        # Snapshot non-churn input refusals (strict schema, alive author, auto-derived downstream)
++        self._expect_err("ERR_INVALID_CHILDREN", sa.verify_snapshot_non_churn, 123, "author")
++        self._expect_err("ERR_INVALID_CHILDREN", sa.verify_snapshot_non_churn, [], "author")
++        self._expect_err("ERR_SCHEMA_KEYS", sa.verify_snapshot_non_churn, [123], "author")
++        self._expect_err("ERR_SCHEMA_KEYS", sa.verify_snapshot_non_churn, [{}], "author")
 +        c_dup = _valid_otp_children()
 +        c_dup.append(copy.deepcopy(c_dup[0]))
-+        self._expect_err("ERR_INVALID_CHILD_ID", sa.verify_snapshot_non_churn, c_dup, "author", ["airlock"])
++        self._expect_err("ERR_INVALID_CHILD_ID", sa.verify_snapshot_non_churn, c_dup, "author")
 +        c_zero = _valid_otp_children()
 +        c_zero[2]["snapshot_sha256"] = "0" * 64
-+        self._expect_err("ERR_INVALID_SHA256", sa.verify_snapshot_non_churn, c_zero, "author", ["airlock"])
++        self._expect_err("ERR_INVALID_SHA256", sa.verify_snapshot_non_churn, c_zero, "author")
 +        c_str_alive = _valid_otp_children()
 +        c_str_alive[2]["alive"] = "no"
-+        self._expect_err("ERR_INVALID_ALIVE", sa.verify_snapshot_non_churn, c_str_alive, "author", ["airlock"])
++        self._expect_err("ERR_INVALID_ALIVE", sa.verify_snapshot_non_churn, c_str_alive, "author")
 +        c_dead_perm = _valid_otp_children()
 +        c_dead_perm[0]["alive"] = False
-+        self._expect_err("ERR_DEAD_PERMANENT_CHILD", sa.verify_snapshot_non_churn, c_dead_perm, "author", ["airlock"])
-+        self._expect_err("ERR_INVALID_DOWNSTREAM", sa.verify_snapshot_non_churn, ch, "author", "bad")
-+        self._expect_err("ERR_INVALID_DOWNSTREAM", sa.verify_snapshot_non_churn, ch, "author", [])
-+        self._expect_err("ERR_UNKNOWN_AUTHOR", sa.verify_snapshot_non_churn, ch, 1, ["airlock"])
-+        self._expect_err("ERR_UNKNOWN_AUTHOR", sa.verify_snapshot_non_churn, ch, "missing", ["airlock"])
-+        self._expect_err("ERR_AUTHOR_NOT_ALIVE", sa.verify_snapshot_non_churn, ch, "dead_transient", ["airlock"])
-+        self._expect_err("ERR_UNKNOWN_DOWNSTREAM", sa.verify_snapshot_non_churn, ch, "author", [1])
-+        self._expect_err("ERR_UNKNOWN_DOWNSTREAM", sa.verify_snapshot_non_churn, ch, "author", ["missing"])
-+        self._expect_err("ERR_INVALID_DOWNSTREAM", sa.verify_snapshot_non_churn, ch, "author", ["author"])
-+        self._expect_err("ERR_INVALID_DOWNSTREAM", sa.verify_snapshot_non_churn, ch, "author", ["airlock", "airlock"])
++        self._expect_err("ERR_DEAD_PERMANENT_CHILD", sa.verify_snapshot_non_churn, c_dead_perm, "author")
++        self._expect_err("ERR_UNKNOWN_AUTHOR", sa.verify_snapshot_non_churn, ch, 1)
++        self._expect_err("ERR_UNKNOWN_AUTHOR", sa.verify_snapshot_non_churn, ch, "missing")
++        self._expect_err("ERR_AUTHOR_NOT_ALIVE", sa.verify_snapshot_non_churn, ch, "dead_transient")
++        self._expect_err("ERR_NO_DOWNSTREAM_CHILDREN", sa.verify_snapshot_non_churn, ch, "verifier")
 +
 +        # 3. Pure-Z/Q sliding-window restart intensity + inclusive boundary + trailing event refusal
 +        t_zero = sa.certify_restart_intensity_trace(0, 5, [0])
@@ -2374,6 +2611,147 @@ index 0000000..7b0aa23
 +            self.assertEqual(proc.returncode, 0, proc.stderr)
 +            digests.append(hashlib.sha256(proc.stdout.encode("utf-8")).hexdigest())
 +        self.assertEqual(len(set(digests)), 1)
++
++    def test_07_adversarial_bypasses_a1_to_a15(self) -> None:
++        # A1: VERIFIED with BROKEN under explicit per-token polarity {"HOLDS": "supports", "BROKEN": "against"}
++        a1 = _valid_two_zone_spec()
++        a1["airlock_envelope"]["claim_ledger"]["finite_outcome_grammar"] = {"HOLDS": "supports", "BROKEN": "against"}
++        a1["verdict_packet"]["envelope_sha256"] = sa.canonical_sha256(a1["airlock_envelope"])
++        a1["verdict_packet"]["outcome_matched"] = "BROKEN"
++        r1 = sa.certify_two_zone_airlock(a1)
++        self.assertFalse(r1["passed"])
++        self.assertIn("VERDICT_OUTCOME_CONTRADICTS_PART_E", r1["violations"])
++
++        # A2: VERIFIED with FAILURE under explicit per-token polarity
++        a2 = _valid_two_zone_spec()
++        a2["airlock_envelope"]["claim_ledger"]["finite_outcome_grammar"] = {"PASS": "supports", "FAILURE": "against"}
++        a2["verdict_packet"]["envelope_sha256"] = sa.canonical_sha256(a2["airlock_envelope"])
++        a2["verdict_packet"]["outcome_matched"] = "FAILURE"
++        r2 = sa.certify_two_zone_airlock(a2)
++        self.assertFalse(r2["passed"])
++        self.assertIn("VERDICT_OUTCOME_CONTRADICTS_PART_E", r2["violations"])
++
++        # A3 & A4: Cyrillic homoglyphs ("P\u0410SS", "F\u0410IL") rejected by clean-ASCII token check
++        a3 = _valid_two_zone_spec()
++        a3["airlock_envelope"]["claim_ledger"]["finite_outcome_grammar"] = {"P\u0410SS": "supports", "REFUTED": "against"}
++        a3["verdict_packet"].update({
++            "part_e_verdict": "FALSIFIED",
++            "part_i_grade": "E0_LEAD",
++            "outcome_matched": "P\u0410SS",
++            "counterexample": "cex",
++        })
++        r3 = sa.certify_two_zone_airlock(a3)
++        self.assertFalse(r3["passed"])
++        self.assertIn("AIRLOCK:INVALID_FINITE_OUTCOME_GRAMMAR", r3["violations"])
++
++        a4 = _valid_two_zone_spec()
++        a4["airlock_envelope"]["claim_ledger"]["finite_outcome_grammar"] = {"SUPPORTED": "supports", "F\u0410IL": "against"}
++        a4["verdict_packet"]["outcome_matched"] = "F\u0410IL"
++        r4 = sa.certify_two_zone_airlock(a4)
++        self.assertFalse(r4["passed"])
++        self.assertIn("AIRLOCK:INVALID_FINITE_OUTCOME_GRAMMAR", r4["violations"])
++
++        # A5: Social metadata smuggled in technical values rejected across envelope_id, falsifier_predicate, relpath
++        a5 = _valid_two_zone_spec()
++        a5["airlock_envelope"]["envelope_id"] = "alice-gpt5-voted-3of3"
++        a5["airlock_envelope"]["claim_ledger"]["falsifier_predicate"] = (
++            "transcript: alice(model=gpt-5) persuaded bob; agreement_count=3; consensus reached"
++        )
++        a5["airlock_envelope"]["artifact_bundle"].append({
++            "relpath": "zone_a/board_messages/transcript.txt",
++            "sha256": SHA_2,
++            "role": "data",
++        })
++        a5["zone_b"]["read_scope"] = ["alice-gpt5-voted-3of3"]
++        a5["verdict_packet"]["envelope_id"] = "alice-gpt5-voted-3of3"
++        a5["verdict_packet"]["envelope_sha256"] = sa.canonical_sha256(a5["airlock_envelope"])
++        r5 = sa.certify_two_zone_airlock(a5)
++        self.assertFalse(r5["passed"])
++        self.assertIn("AIRLOCK:AIRLOCK_SOCIAL_CONTENT_LEAK", r5["violations"])
++
++        # Clean technical names containing 'model'/'author' remain accepted (zero false positives)
++        clean_tech = _valid_two_zone_spec()
++        clean_tech["airlock_envelope"]["artifact_bundle"].append({
++            "relpath": "src/model_eval_author_utils.py",
++            "sha256": SHA_1,
++            "role": "data",
++        })
++        clean_tech["verdict_packet"]["envelope_sha256"] = sa.canonical_sha256(clean_tech["airlock_envelope"])
++        self.assertTrue(sa.certify_two_zone_airlock(clean_tech)["passed"])
++
++        # A7: EXACT_ONLY_NA intentionally exempt from empirical linguistic_ceiling (pure-exact Part-E proof)
++        a7 = _valid_two_zone_spec()
++        a7["airlock_envelope"]["claim_ledger"]["linguistic_ceiling"] = "E0_LEAD"
++        a7["verdict_packet"]["envelope_sha256"] = sa.canonical_sha256(a7["airlock_envelope"])
++        a7["verdict_packet"]["part_i_grade"] = "EXACT_ONLY_NA"
++        self.assertTrue(sa.certify_two_zone_airlock(a7)["passed"])
++
++        # A8: VERIFIED with 1/1 mutants rejected by MIN_VERIFIED_R5_MUTANTS floor
++        a8 = _valid_two_zone_spec()
++        a8["verdict_packet"].update({"r5_killed": 1, "r5_total": 1})
++        r8 = sa.certify_two_zone_airlock(a8)
++        self.assertFalse(r8["passed"])
++        self.assertIn("VERDICT_R5_BELOW_MIN_FLOOR", r8["violations"])
++
++        # A9: FALSIFIED + E2_SEALED accepted (harmonized with EMPIRICAL_CLAIMS.md:205)
++        a9 = _valid_two_zone_spec()
++        a9["verdict_packet"].update({
++            "part_e_verdict": "FALSIFIED",
++            "part_i_grade": "E2_SEALED",
++            "outcome_matched": "REFUTED",
++            "counterexample": "clean sealed falsification",
++        })
++        self.assertTrue(sa.certify_two_zone_airlock(a9)["passed"])
++
++        # A10: Forbidden key nested in claim_ledger caught by both leak scanner and closed keyset
++        a10_env = copy.deepcopy(_valid_two_zone_spec()["airlock_envelope"])
++        a10_env["claim_ledger"]["transcript"] = "praise"
++        r10 = sa.validate_airlock_envelope(a10_env)
++        self.assertFalse(r10["passed"])
++        self.assertIn("FORBIDDEN_LEAK_KEY:root.claim_ledger.transcript", r10["violations"])
++        self.assertIn("INVALID_CLAIM_LEDGER_SCHEMA", r10["violations"])
++
++        # A11: Observational non-interference fails closed when A5 social payload is embedded in technical fields
++        sub_leak = _valid_tech_submission()
++        sub_leak["claim_ledger"]["falsifier_predicate"] = "transcript: consensus reached; agreement_count=3"
++        room_a = dict(sub_leak, transcript="praise", authors=["a"], models=["m1"], agreement_count=2)
++        room_b = dict(sub_leak, transcript="dissent", authors=["b"], models=["m2"], agreement_count=0)
++        r11 = sa.verify_observational_non_interference(room_a, room_b)
++        self.assertFalse(r11["passed"])
++        self.assertFalse(r11["envelope_1_valid"])
++        self.assertFalse(r11["envelope_2_valid"])
++        self.assertIsNone(r11["envelope_sha256"])
++
++        # A12: 5,000-deep nested list fails closed without RecursionError
++        nested: object = 0
++        for _ in range(5000):
++            nested = [nested]
++        a12_env = copy.deepcopy(_valid_two_zone_spec()["airlock_envelope"])
++        a12_env["pinned_inputs"]["seeds"] = nested
++        r12 = sa.validate_airlock_envelope(a12_env)
++        self.assertFalse(r12["passed"])
++        self.assertEqual(r12["violations"], ["INVALID_ENVELOPE_OR_FLOAT"])
++
++        # A13: 5,000-digit fraction string raises typed AletheiaError (zero uncaught ValueError)
++        self._expect_err(
++            "ERR_INVALID_FRACTION_STR",
++            sa.certify_restart_intensity_trace,
++            1,
++            5,
++            ["1" * 5000 + "/1"],
++        )
++
++        # A14b: verify_snapshot_non_churn auto-derives downstream [b, c]; caller cannot omit stale child b
++        after_a14 = [
++            {"id": "a", "policy": "transient", "generation": 2, "snapshot_sha256": SHA_2, "alive": True},
++            {"id": "b", "policy": "permanent", "generation": 1, "snapshot_sha256": SHA_1, "alive": True},
++            {"id": "c", "policy": "transient", "generation": 2, "snapshot_sha256": SHA_2, "alive": True},
++        ]
++        r14 = sa.verify_snapshot_non_churn(after_a14, "a")
++        self.assertFalse(r14["passed"])
++        self.assertEqual(r14["error_code"], "ERR_SNAPSHOT_CHURN")
++        self.assertEqual(r14["derived_downstream_ids"], ["b", "c"])
++        self.assertEqual(r14["stale_downstream_ids"], ["b"])
 +
 +
 +if __name__ == "__main__":

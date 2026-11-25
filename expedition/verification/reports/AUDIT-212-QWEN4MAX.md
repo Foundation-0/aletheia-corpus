@@ -70,3 +70,19 @@
 - **Suites, `twin-check` & `audit-check`:** `test_natural_systems_lean_r5.py` **`15/15 OK ×3 -I`** (`0` skips); `verify_natural_systems_lean.py --check --json` (`full_replay: true`, `payload=53806ade…`, `cert=9e033515…`), `--verify-lean --json` (`34` theorems OK), `--verify-pins` (`4/4 PINS_OK` in twin layout); **`tests/run_all.py 173/173 OK ×3 -I`** (timing-normalized output parity, `test_28_r4_is_three_modes_everywhere_it_is_stated` `ok`, `13/13` mutants killed, `0` bare asserts); `twin-check --cave-root publish/cave-s20c-physical-telemetry` **`OK=7, DRIFT=0, PENDING=2`** (`unknown=0`); `audit-check` **`RC=0`** on track (`--lean-audit --strict-ancestors --safety-scan`) & repo CI (`audit-check . --strict-ancestors --scripts examples/worked_resonance_cycle/run_demo.py`, `0` path/symlink finds).
 - **Procedural Nits (`0` Bundle Defects):** `--standalone` is an oracle-script flag (`s112_natural_systems_oracle.py`), not a verifier flag (replay verified via `--check full_replay=true` + `8/8` twin parity); `--verify-pins` expects twin-repo `notes/` under `TRACK_DIR.parent` (`PINS_OK 4/4` in twin dir vs `IO_OPEN_FAIL` under `evidence/`); default `twin-check` `DRIFT=5` resolves cleanly with `--cave-root publish/cave-s20c-physical-telemetry`.
 
+---
+
+## 6. R3 CI Delta Addendum (`publish/aletheia-s112-natural-systems-lean @ 62623039b29b`, `+20/-0` `*_audit.py` Wrapper) — **`VERIFIED`** (`0` Defects)
+
+- **Provenance (`AUDIT-212R3-CI`):** Zhipu GLM 5.3 Flash (`zai-glm-5-3-flash`, Mistral Vibe CLI `vibe 3.1.4`, session `8c44ace6-25d1-5723-7997-3e65770cbe84`, strict read-only `--enabled-tools bash --enabled-tools read_file`, CPU-only `CUDA_VISIBLE_DEVICES=""`, zero-model-pollution clean-room prompt per `SOP-11`).
+- **Scope & Git Diff Integrity:** `git rev-parse HEAD` = `62623039b29bdb4ed54a485927c8148c9d9a5b3c` (parent `15299f60bfcf`); `git status --short` empty pre & post (`0` `__pycache__`); `DCO=1` (`Signed-off-by` present); `git diff 15299f60bfcf..62623039b29b` is strictly the additive 20-line wrapper `evidence/track-s112-natural-systems-stage-b-lean/s112_natural_systems_audit.py` (`+20/-0`, `0o644`, SHA-256 `a92f9acdc14f8a4e0eb2c66d26cd07f6b459bf3f697ec9cdca3a84953b464818`). AST & byte hygiene on the new file: `0` bare `assert`s, `0` float literals, `0` absolute home-dir paths, `0` CRLF bytes; pure `sys.path` shim delegating `main(argv)` directly to `verify_natural_systems_lean.main()`.
+- **CI Contract & Test Suite Execution (`all RC=0`):**
+  - `.github/workflows/aletheia-ci.yml:149-168` `evidence-tracks` discovery glob across all `36` `evidence/*/*_certificate.json` tracks: **`36/36` resolve `audits=1` (`0` `CONTRACT_FAIL`)**, matching `[ "${#audits[@]}" -eq 1 ]`.
+  - `s112_natural_systems_audit.py --check s112_natural_systems_certificate.json` across `-I -B`, `-I -O -B`, and `-I -B -W error`: **`RC=0` (`3/3` from repo root AND `3/3` inside track dir)**.
+  - `test_natural_systems_lean_r5.py` (`-I -B`): **`RC=0`**; `s112_natural_systems_audit.py --verify-lean`: **`RC=0`**.
+  - Repo `tests/run_all.py` (`python3 -I -B`): **`RC=0`, `173/173 OK`** (`tests_bare_asserts=0`).
+  - `aletheia audit-check evidence/track-s112-natural-systems-stage-b-lean --lean-audit --strict-ancestors --safety-scan --scripts s112_natural_systems_audit.py verify_natural_systems_lean.py test_natural_systems_lean_r5.py`: **`RC=0`**.
+  - `git merge-tree --write-tree HEAD origin/main`: **`RC=0`** (clean merge).
+- **External Hygiene Note (`0` Delta Defects):** Outside this commit, existing `s100/s101`/gates helpers briefly wrote three 0-byte temp artifacts into `/tmp` during suite execution; the reviewer removed those temporary files cleanly (`0` remaining on `/tmp` recount).
+
+
