@@ -742,12 +742,6 @@ class Test06SecondaryAuditAndReplayTampers(unittest.TestCase):
             mutator(p)
             self._assert_s91(code, verifier.secondary_audit_payload, p)
 
-        def _ok_p(mutator) -> None:
-            p = copy.deepcopy(base_payload)
-            mutator(p)
-            res_ok = verifier.secondary_audit_payload(p)
-            self.assertTrue(res_ok["secondary_audit_passed"])
-
         # Top-level & pinned artifacts tampers (incl. all 4 frozen SHA pins)
         _mut_p(lambda p: p.__setitem__("schema_version", "bad"), "SCHEMA_MISMATCH")
         _mut_p(lambda p: p.__setitem__("track_id", "bad"), "SCHEMA_MISMATCH")
@@ -815,10 +809,10 @@ class Test06SecondaryAuditAndReplayTampers(unittest.TestCase):
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("skew_fro_fraction_median_dec6", "0.000000"), "PILLAR1_SKEW")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("skew_fro_fraction_median_dec6", "1.000000"), "PILLAR1_SKEW")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_max_abs_imag_sci", "1.000000e-03"), "PILLAR1_IMAG")
-        _ok_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_max_normality_dev_sci", "0.000000e+00"))
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_max_normality_dev_sci", "0.000000e+00"), "PAYLOAD_CANONICAL_PIN_MISMATCH")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_max_normality_dev_sci", "-1.000000e-15"), "PILLAR1_NORMDEV")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_max_normality_dev_sci", "1.000000e-12"), "PILLAR1_NORMDEV")
-        _ok_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("twin_h2_block_diag_max_err_sci", "0.000000e+00"))
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("twin_h2_block_diag_max_err_sci", "0.000000e+00"), "PAYLOAD_CANONICAL_PIN_MISMATCH")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("twin_h2_block_diag_max_err_sci", "-1.000000e-18"), "PILLAR1_H2ERR")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("twin_h2_block_diag_max_err_sci", "1.000000e-12"), "PILLAR1_H2ERR")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("worst_puzzle_id", "test-9999"), "PILLAR1_WORST_ID")
@@ -844,7 +838,7 @@ class Test06SecondaryAuditAndReplayTampers(unittest.TestCase):
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_step_errs_dec15", ["0.000000000003294", "0.000000000004000", "0.000000000000000"]), "PILLAR2_NDEC")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_step_errs_dec15", ["0.000000000003294", "0.000000000000000", "0.000000000000001"]), "PILLAR2_NDEC")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_step_errs_dec15", ["0.000000000003294", "0.000000000000000", "-0.000000000000001"]), "PILLAR2_NDEC")
-        _ok_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_step_errs_dec15", ["0.000000000003294", "0.000000000003294", "0.000000000000000"]))
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_step_errs_dec15", ["0.000000000003294", "0.000000000003294", "0.000000000000000"]), "PAYLOAD_CANONICAL_PIN_MISMATCH")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("chebyshev_deg3_err_dec15", "0.000000000009874"), "PILLAR2_CHEB")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("kashi_2step_beats_deg3_poly", False), "PILLAR2_BEATS")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("kashi_3step_ops", 999999), "INT_OUT_OF_RANGE")
@@ -859,7 +853,7 @@ class Test06SecondaryAuditAndReplayTampers(unittest.TestCase):
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("sin_1deg_3step_dec10", "0.0000000000"), "PILLAR2_SIN_RANGE")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("sin_1deg_3step_dec10", "0.0250000000"), "PILLAR2_SIN_RANGE")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].update({"sin_1deg_3step_dec10": "0.0100000000", "q_q": "5999201/100000000"}), "PILLAR2_SIN_RES")
-        _ok_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("step3_delta_dec12", "0.000000000000"))
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("step3_delta_dec12", "0.000000000000"), "PAYLOAD_CANONICAL_PIN_MISMATCH")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("step3_delta_dec12", "-0.000000000001"), "PILLAR2_SIN_DELTA")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("step3_delta_dec12", "0.000000001000"), "PILLAR2_SIN_DELTA")
 
@@ -1012,6 +1006,25 @@ class Test06SecondaryAuditAndReplayTampers(unittest.TestCase):
                     verifier.verify_certificate_dict(forged, full_replay=False)
                 with self.assertRaises(oracle.S91Error, msg=f"{tag} bypassed FR1"):
                     verifier.verify_certificate_dict(forged, full_replay=True)
+
+            # AUDIT-191R3-GLM53 Regression: range-only scalar mutations & trailing-zero canonicality leaks fail SEC/FR0/FR1!
+            audit191r3_forgeries = (
+                ("R3_RAW_RHO", lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["law5_nonnormal_destabilization"].__setitem__("raw_rho_q", "1/20")),
+                ("R3_CPU_ROSEN", lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("live_cpu_rosen_discriminant_q", "-7/850")),
+                ("R3_GPU_ROSEN", lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("live_gpu_rosen_discriminant_q", "23/780")),
+                ("R3_INIT_ERR", lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_post_cliff_kashi_diverges"].__setitem__("init_err_q", "1/200")),
+                ("R3_CHATTER", lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("zero_deadband_chatter_switches", 10)),
+                ("R3_DEC_ZERO_LIFT", lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("law5_rho_median_lift_pct_dec2", "47.820")),
+                ("R3_DEC_ZERO_KIRCH", lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("kirchhoff_index_dec4", "11.52260")),
+                ("R3_DEC_ZERO_REFF", lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0].__setitem__("r_eff_before_dec6", "0.0371710")),
+            )
+            for tag, mutator in audit191r3_forgeries:
+                forged = copy.deepcopy(base_cert)
+                mutator(forged["payload"])
+                forged = _resign_cert(forged)
+                self._assert_s91("PAYLOAD_CANONICAL_PIN_MISMATCH", verifier.secondary_audit_payload, forged["payload"])
+                self._assert_s91("PAYLOAD_CANONICAL_PIN_MISMATCH", verifier.verify_certificate_dict, forged, full_replay=False)
+                self._assert_s91("PAYLOAD_CANONICAL_PIN_MISMATCH", verifier.verify_certificate_dict, forged, full_replay=True)
 
         # FR1 replay tamper against clean SEC-passing cert (simulated on-disk drift kills FULL_REPLAY_MISMATCH)
         drifted_loaded = (anchor, a_sha, l_sha, tc_sha, "0" * 64, {"lean_version": "4.36.0", "theorems_verified": 18, "lean_source_sha256": l_sha})

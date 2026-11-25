@@ -843,7 +843,7 @@ class Test04SecondaryAuditTampersAndCLI(unittest.TestCase):
         del emp_missing["eval_seed"]
         self._assert_err("EMPIRICAL_SCHEMA_MISMATCH", verifier._crosscheck_empirical_anchors, emp_missing)
         emp_nondict = copy.deepcopy(emp_good)
-        emp_nondict["model_pins"] = []
+        emp_nondict["model_pins"] = ["total_block_weights"]
         self._assert_err("EMPIRICAL_SCHEMA_MISMATCH", verifier._crosscheck_empirical_anchors, emp_nondict)
         emp_bad_scalar = copy.deepcopy(emp_good)
         emp_bad_scalar["eval_seed"] = 999
@@ -852,7 +852,7 @@ class Test04SecondaryAuditTampersAndCLI(unittest.TestCase):
         emp_bad_list["part2_sovereign_stack"]["vram_and_training_ablations"]["full_4way_3bpw_csr0p50_lora_r64_cce_det_run1"]["step_losses_nanonats"] = [1, 2, 3, 4, 5]
         self._assert_err("EMPIRICAL_ANCHOR_MISMATCH", verifier._crosscheck_empirical_anchors, emp_bad_list)
         emp_nonlist = copy.deepcopy(emp_good)
-        emp_nonlist["part2_sovereign_stack"]["vram_and_training_ablations"]["full_4way_3bpw_csr0p50_lora_r64_cce_det_run1"]["step_losses_nanonats"] = "bad"
+        emp_nonlist["part2_sovereign_stack"]["vram_and_training_ablations"]["full_4way_3bpw_csr0p50_lora_r64_cce_det_run1"]["step_losses_nanonats"] = oracle.PINNED_LIVE_ANCHORS["full_r64_step_losses_nano"]
         self._assert_err("EMPIRICAL_ANCHOR_MISMATCH", verifier._crosscheck_empirical_anchors, emp_nonlist)
 
         # Invalid schema dict & keyset traps

@@ -946,7 +946,15 @@ class TestS96VerifierZoneBAndIO(unittest.TestCase):
             ("p3_ctot_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("core_adapter_total_params", 1), "BAD_P3_INV"),
             ("p3_nleq_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("nonloop_equivalent_params", 1), "BAD_P3_INV"),
             ("p3_lev_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("effective_layer_leverage_q", {"num": 2, "den": 1}), "BAD_P3_INV"),
-            ("p3_rho_f07", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].update({"s76_contractive_rho_q": {"num": 1, "den": 2}, "s76_3pass_error_bound_q": {"num": 1, "den": 8}}), "BAD_P3_INV"),
+            ("p3_rho_f07", lambda d: (
+                d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].update({"s76_contractive_rho_q": {"num": 1, "den": 2}, "s76_3pass_error_bound_q": {"num": 1, "den": 8}}),
+                d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].update({"s76_g3_quant_amp_q": {"num": 7, "den": 4}, "s76_g3_quant_amp_dec": "1.7500", "s76_g3_over_rho3_ratio_q": {"num": 14, "den": 1}}),
+            ), "BAD_P3_INV"),
+            ("p3_np2_consistent", lambda d: (
+                d["pillar3_inkling2_loop_and_roofline"]["inkling2_config_exact"].update({"num_passes": 2, "effective_layers": 36, "depth_reuse_ratio_q": {"num": 3, "den": 2}}),
+                d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].update({"nonloop_equivalent_params": 7077888, "effective_layer_leverage_q": {"num": 2, "den": 1}, "s76_3pass_error_bound_q": {"num": 1, "den": 16}, "divergent_3pass_error_q": {"num": 25, "den": 16}}),
+                d["pillar3_inkling2_loop_and_roofline"]["per_pass_quant_noise_and_m1h1_gate"].update({"s76_g3_quant_amp_q": {"num": 5, "den": 4}, "s76_g3_quant_amp_dec": "1.2500", "s76_g3_over_rho3_ratio_q": {"num": 20, "den": 1}, "high_rho_3pass_init_q": {"num": 9, "den": 16}, "high_rho_g3_quant_amp_q": {"num": 7, "den": 4}, "high_rho_g3_quant_amp_dec": "1.7500", "threshold_lo_g3_q": {"num": 8, "den": 5}, "threshold_hi_g3_q": {"num": 13, "den": 8}}),
+            ), "BAD_P3_INV"),
             ("p3_err3_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("s76_3pass_error_bound_q", {"num": 1, "den": 2}), "BAD_P3_INV"),
             ("p3_div3_f06", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("divergent_3pass_error_q", {"num": 999, "den": 1}), "BAD_P3_INV"),
             ("p3_stab_bad", lambda d: d["pillar3_inkling2_loop_and_roofline"]["loop_core_adapter_amplification"].__setitem__("contractive_3pass_stable", False), "BAD_P3_INV"),

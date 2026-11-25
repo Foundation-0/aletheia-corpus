@@ -9,6 +9,7 @@ Compact operational reference for delegating read-only research, design, enginee
 3. **Always Cap Wall-Clock Time:** Wrap every invocation in `timeout <secs>` (and pass native `--time-limit` / `--run-budget` / `--max-turns` where supported).
 4. **Never Leave Repo Dirty:** Prefer harness-level write-tool blocking over prompt-only instructions; verify `git status --porcelain` stays empty.
 5. **Quote Prompts Safely:** Always build prompts with a single-quoted heredoc (`PROMPT=$(cat <<'EOF' ... EOF)`) or `--prompt-file` / `--query-file` — never double-quoted strings containing backticks or `$`.
+6. **Isolated Python Invocations (`-I`):** `python3 -I` ignores `PYTHONPATH` and cwd (and system `python3` lacks `sympy`). For `sympy`-based repos (e.g. `aska-physical/*`), specify `/home/shahid/.venvs/aletheia-gpu/bin/python -I -B`; for `src/`- or `scripts/`-layout repos, pass `PYTHONPATH=src python3 -B` or insert the path via `sys.path.insert(0, ...)` inside `-I` inline probes.
 
 ---
 
@@ -41,9 +42,10 @@ cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 420 claude -p \
   --output-format text \
   "$PROMPT" > "$OUT/out.md" 2> "$OUT/out.stderr"
 
-# Read-only code/PR review needing git/test commands:
+# Read-only code/PR review needing git/test commands (note `--add-dir /tmp` & `--`!):
 cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 480 claude -p \
   --strict-mcp-config \
+  --add-dir /tmp \
   --tools "Read,Grep,Glob,Bash" \
   --allowedTools "Read,Grep,Glob,Bash" \
   --disallowedTools "Edit,Write,NotebookEdit" \
@@ -51,7 +53,7 @@ cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 480 claude -p \
   --permission-prompts none \
   --effort high \
   --output-format text \
-  "$PROMPT" > "$OUT/out.md" 2> "$OUT/out.stderr"
+  -- "$PROMPT" > "$OUT/out.md" 2> "$OUT/out.stderr"
 ```
 
 ### Key Flags (from `claude --help`)
@@ -75,6 +77,7 @@ cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 480 claude -p \
   2. **No `--cwd` flag** — always `cd <dir> &&` first.
   3. **Avoid `--permission-mode plan` in headless `-p`:** Can exit with `"No response requested."` or buffer until timeout; prefer `--tools "Read,Grep,Glob"` (pure read) or `--tools "Read,Grep,Glob,Bash" --allowedTools "Read,Grep,Glob,Bash" --disallowedTools "Edit,Write,NotebookEdit"` + `--permission-mode dontAsk --permission-prompts none`.
   4. **`-p` buffers stdout until completion & dangling `tool_use` blocks `--resume`:** A `timeout` exit (`124`) leaves `0 B` stdout. Check `~/.claude/projects/.../<uuid>.jsonl` tail: if the last user/assistant message is a completed `tool_result` (ignore trailing `api-request-blob` cache entries!), `--resume <uuid> -p --strict-mcp-config --tools ""` harvests the full report cleanly; if it died mid-`tool_use`, re-run with a tighter batched tool plan (`<=3` bash calls).
+  5. **Always pass `-- "$PROMPT"` after variadic flags (`--disallowedTools`, `--allowedTools`, `--add-dir`):** Without `--`, a positional `$PROMPT` placed directly after `--disallowedTools` is parsed as extra tool-deny rules, exiting immediately with `0 B` stdout! Also pass `--add-dir /tmp` whenever `--permission-mode dontAsk` runs out-of-tree `/tmp` tests or builds.
 
 ---
 
@@ -125,8 +128,16 @@ PYTHONDONTWRITEBYTECODE=1 timeout 480 grok \
 
 ### Session Recovery & Gotchas
 - **Transcripts location:** `~/.grok/sessions/<url-encoded-cwd>/<uuid>/chat_history.jsonl` (live turn timing in `~/.grok/logs/unified.jsonl`).
-- **Timeout recovery (proven reliable!):** If `timeout` kills a Grok run after it already read files (last entry in `chat_history.jsonl` is `tool_result`), harvest its accumulated audit directly:
+- **Timeout / max-turns recovery (proven reliable!):** If `timeout` or `--max-turns` stops a Grok run after it already read files/ran tests (last entry in `chat_history.jsonl` is `tool_result`), harvest its accumulated audit directly (use zero-tool harvest when all tests already ran!):
   ```bash
+  # Zero-tool instant report harvest (when all tool_results are already in chat_history.jsonl):
+  PYTHONDONTWRITEBYTECODE=1 timeout 180 grok -r <uuid> \
+    --no-subagents --max-turns 1 --always-approve --no-memory \
+    --disallowed-tools run_terminal_command,read_file,grep,list_dir,search_replace \
+    --cwd <dir> \
+    -p "Do NOT call any tools. Emit your complete report and verdict from the receipts already gathered."
+
+  # Or allow <=1 remaining test command before reporting:
   PYTHONDONTWRITEBYTECODE=1 timeout 480 grok -r <uuid> \
     --no-subagents --max-turns 4 --always-approve --no-memory \
     --disallowed-tools search_replace --cwd <dir> \

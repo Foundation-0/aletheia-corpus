@@ -1,23 +1,19 @@
 diff --git a/substrates/c11/Makefile b/substrates/c11/Makefile
-index 8eedc13..35d7a1c 100644
+index 8eedc13..0dd3bf2 100644
 --- a/substrates/c11/Makefile
 +++ b/substrates/c11/Makefile
-@@ -2,7 +2,9 @@
+@@ -2,6 +2,7 @@
  # Builds every canonical generation with the flags this repo verifies in CI/manual runs.
  CC      ?= gcc
  CFLAGS  ?= -O3 -Wall -Wextra -std=c11
 +SANFLAGS ?= -O2 -Wall -Wextra -Werror -std=c11 -fsanitize=address,undefined -fno-sanitize-recover=all
  BINS     = v1_genesis v2_adaptive_loop v3_evogenesis v4_unigenesis
-+TEST_BINS = test_hardening_v1 test_hardening_v2 test_hardening_v3 test_hardening_v4
  
  all: $(BINS)
- 
-@@ -18,7 +20,20 @@ v3_evogenesis: v3_evogenesis.c
+@@ -18,7 +19,20 @@ v3_evogenesis: v3_evogenesis.c
  v4_unigenesis: v4_unigenesis.c
  	$(CC) $(CFLAGS) $< -o $@
  
--clean:
--	rm -f $(BINS)
 +test: test_c11_hardening.c v1_genesis.c v2_adaptive_loop.c v3_evogenesis.c v4_unigenesis.c
 +	@set -eu; \
 +	tmpdir="$$(mktemp -d)"; \
@@ -30,11 +26,11 @@ index 8eedc13..35d7a1c 100644
 +	"$$tmpdir/test_hardening_v2"; \
 +	"$$tmpdir/test_hardening_v3"; \
 +	"$$tmpdir/test_hardening_v4"
++
+ clean:
+ 	rm -f $(BINS)
  
 -.PHONY: all clean
-+clean:
-+	rm -f $(BINS) $(TEST_BINS)
-+
 +.PHONY: all test clean
 diff --git a/substrates/c11/test_c11_hardening.c b/substrates/c11/test_c11_hardening.c
 new file mode 100644
@@ -1656,10 +1652,10 @@ index 0000000..200c50a
 +name = "extiroh"
 +path = "runtime_loop.rs"
 diff --git a/substrates/extiroh/README.md b/substrates/extiroh/README.md
-index 90252d9..0b2510d 100644
+index 90252d9..34283a7 100644
 --- a/substrates/extiroh/README.md
 +++ b/substrates/extiroh/README.md
-@@ -5,10 +5,21 @@ discovery session). This is an **architecture sketch**, not a buildable crate:
+@@ -5,10 +5,22 @@ discovery session). This is an **architecture sketch**, not a buildable crate:
  it is preserved here as the Rust/Wasm reference point for the C11 collapse in
  `../c11/`, not as a production runtime.
  
@@ -1672,9 +1668,10 @@ index 90252d9..0b2510d 100644
 +  at `7a1a27f` remains immutable). Stores warm plugins as `Arc<Mutex<Plugin>>` so
 +  DashMap shard guards drop before `plugin.call`, evicts poisoned plugin mutexes
 +  and returns errors instead of panicking, trial-runs candidate splices on an
-+  isolated fresh `Plugin` before inserting into `blob_store`/`warm_cells`, matches
-+  `Entry::Vacant`/`Entry::Occupied` so CRDT import rollback never deletes another
-+  caller's entry, and enforces race-free atomic hard capacity limits.
++  isolated fresh `Plugin` before touching `blob_store`/`warm_cells`, holds both
++  shard `Entry` guards across atomic `AtomicUsize` capacity reservation and CRDT
++  `import` before publishing (eliminating post-insert rollback races even on
++  import error or panic), and enforces race-free hard capacity limits.
 +- `Cargo.toml` + `triad_shim.rs` — zero-dependency, `#![forbid(unsafe_code)]`
 +  offline stdlib test crate (16 real `RwLock` shards, distinct `LoroError` ->
 +  `anyhow::Error` conversion) so `RUSTFLAGS="-D warnings" cargo test` and
@@ -1686,7 +1683,7 @@ index 90252d9..0b2510d 100644
  ## The triad
  
 diff --git a/substrates/extiroh/runtime_loop.rs b/substrates/extiroh/runtime_loop.rs
-index d94001b..d61209a 100644
+index d94001b..65b56f8 100644
 --- a/substrates/extiroh/runtime_loop.rs
 +++ b/substrates/extiroh/runtime_loop.rs
 @@ -1,32 +1,131 @@
@@ -1931,7 +1928,7 @@ index d94001b..d61209a 100644
      pub fn splice_capability(
          &self,
          capability: &str,
-@@ -67,34 +226,376 @@ impl ExtirohCell {
+@@ -67,34 +226,408 @@ impl ExtirohCell {
          faulting_payload: &[u8],
          invariant_check: impl Fn(&[u8]) -> bool,
      ) -> Result<(Blake3Hash, Vec<u8>)> {
@@ -1979,56 +1976,42 @@ index d94001b..d61209a 100644
 -        live_doc.import(&delta_bytes)?;
  
 -        // Return (Verified BLAKE3 Hash, Gossip Delta Packet)
-+        // Match Entry::Vacant vs Entry::Occupied so hard caps are atomic and rollback ONLY
-+        // removes entries inserted by THIS call, never another caller's pre-existing entry.
-+        let inserted_blob = match self.blob_store.entry(new_hash) {
-+            Entry::Occupied(_) => false,
-+            Entry::Vacant(vacant) => {
-+                let res = CapacityReservation::try_new(&self.blob_count, self.max_blobs)
-+                    .ok_or_else(|| anyhow!("Blob store at capacity ({})", self.max_blobs))?;
-+                vacant.insert(new_wasm);
-+                res.commit();
-+                true
-+            }
++        // Fixed lock hierarchy: causal_state -> blob_store shard -> warm_cells shard.
++        // Holding both shard Entry guards across capacity reservation and live_doc.import
++        // guarantees zero premature publication: no concurrent put_blob or run_hash can
++        // observe new_hash before CRDT import succeeds, and any error or panic drops both
++        // Entry guards without inserting while CapacityReservation::drop releases slots.
++        let blob_entry = self.blob_store.entry(new_hash);
++        let blob_res = match &blob_entry {
++            Entry::Occupied(_) => None,
++            Entry::Vacant(_) => Some(
++                CapacityReservation::try_new(&self.blob_count, self.max_blobs)
++                    .ok_or_else(|| anyhow!("Blob store at capacity ({})", self.max_blobs))?,
++            ),
 +        };
 +
-+        let inserted_warm = match self.warm_cells.entry(new_hash) {
++        let warm_entry = self.warm_cells.entry(new_hash);
++        let warm_res = match &warm_entry {
 +            Entry::Occupied(_) => None,
-+            Entry::Vacant(vacant) => {
-+                match CapacityReservation::try_new(&self.warm_count, self.max_warm_cells) {
-+                    Some(res) => {
-+                        let arc = Arc::new(Mutex::new(trial_plugin));
-+                        vacant.insert(Arc::clone(&arc));
-+                        res.commit();
-+                        Some(arc)
-+                    }
-+                    None => {
-+                        if inserted_blob && self.blob_store.remove(&new_hash).is_some() {
-+                            self.blob_count.fetch_sub(1, Ordering::AcqRel);
-+                        }
-+                        return Err(anyhow!(
-+                            "Warm cell cache at capacity ({})",
-+                            self.max_warm_cells
-+                        ));
-+                    }
-+                }
-+            }
++            Entry::Vacant(_) => Some(
++                CapacityReservation::try_new(&self.warm_count, self.max_warm_cells)
++                    .ok_or_else(|| anyhow!("Warm cell cache at capacity ({})", self.max_warm_cells))?,
++            ),
 +        };
 +
 +        if let Err(err) = live_doc.import(&delta_bytes) {
-+            if let Some(arc) = inserted_warm {
-+                if self
-+                    .warm_cells
-+                    .remove_if(&new_hash, |_, v| Arc::ptr_eq(v, &arc))
-+                    .is_some()
-+                {
-+                    self.warm_count.fetch_sub(1, Ordering::AcqRel);
-+                }
-+            }
-+            if inserted_blob && self.blob_store.remove(&new_hash).is_some() {
-+                self.blob_count.fetch_sub(1, Ordering::AcqRel);
-+            }
 +            return Err(err.into());
++        }
++
++        // Infallible publication: CRDT import succeeded, causal_state is still held, and
++        // reservations are committed only after each vacant entry is populated.
++        if let (Entry::Vacant(vacant), Some(res)) = (blob_entry, blob_res) {
++            vacant.insert(new_wasm);
++            res.commit();
++        }
++        if let (Entry::Vacant(vacant), Some(res)) = (warm_entry, warm_res) {
++            vacant.insert(Arc::new(Mutex::new(trial_plugin)));
++            res.commit();
 +        }
 +
          Ok((new_hash, delta_bytes))
@@ -2312,6 +2295,52 @@ index d94001b..d61209a 100644
 +    }
 +
 +    #[test]
++    fn test_s5_failed_import_never_publishes_or_deletes_concurrent_put_blob() {
++        let cell = Arc::new(ExtirohCell::with_limits(4, 4));
++        let shared_wasm = b"CONCURRENT_SHARED_ORGAN".to_vec();
++        let expected_hash = Blake3Hash::new(&shared_wasm);
++
++        let (entered_rx, release_tx) = {
++            let mut doc = cell.causal_state.lock().unwrap();
++            doc.set_fail_next_import(true);
++            doc.set_import_gate()
++        };
++
++        let c1 = Arc::clone(&cell);
++        let w1 = shared_wasm.clone();
++        let t1 = thread::spawn(move || c1.splice_capability("cap_fail", w1, b"ok", |_| true));
++
++        // Wait until Thread 1 holds both shard Entry guards inside live_doc.import.
++        entered_rx
++            .recv_timeout(Duration::from_secs(2))
++            .expect("splice_capability should enter live_doc.import");
++
++        // Thread 2 races put_blob for the exact same content hash during the import window.
++        let c2 = Arc::clone(&cell);
++        let w2 = shared_wasm.clone();
++        let t2 = thread::spawn(move || c2.put_blob(w2));
++
++        // Let Thread 2 reach the shard lock, then release Thread 1's failing CRDT import.
++        thread::sleep(Duration::from_millis(20));
++        release_tx.send(()).unwrap();
++
++        assert!(t1.join().unwrap().is_err());
++        assert_eq!(t2.join().unwrap().unwrap(), expected_hash);
++
++        // Thread 2's blob must still be present & runnable; failed splice never published or deleted it!
++        assert_eq!(cell.blob_count(), 1);
++        assert_eq!(cell.blob_count.load(Ordering::Acquire), 1);
++        assert_eq!(cell.warm_cell_count(), 0);
++        assert_eq!(cell.warm_count.load(Ordering::Acquire), 0);
++        assert_eq!(
++            cell.run_hash(expected_hash, "handle", b"alive").unwrap(),
++            b"Calive"
++        );
++        assert_eq!(cell.warm_cell_count(), 1);
++        assert_eq!(cell.warm_count.load(Ordering::Acquire), 1);
++    }
++
++    #[test]
 +    fn test_s5_valid_splice_and_dispatch_roundtrip() {
 +        let cell = ExtirohCell::new();
 +        let wasm = b"V1_ORGAN".to_vec();
@@ -2327,10 +2356,10 @@ index d94001b..d61209a 100644
 +}
 diff --git a/substrates/extiroh/triad_shim.rs b/substrates/extiroh/triad_shim.rs
 new file mode 100644
-index 0000000..793a7b0
+index 0000000..1b32252
 --- /dev/null
 +++ b/substrates/extiroh/triad_shim.rs
-@@ -0,0 +1,492 @@
+@@ -0,0 +1,506 @@
 +//! Zero-dependency, `#![forbid(unsafe_code)]` stdlib shim for offline compilation and
 +//! multi-threaded regression testing of `ExtirohCell` (`runtime_loop.rs`) under
 +//! `RUSTFLAGS="-D warnings" cargo test`.
@@ -2412,13 +2441,6 @@ index 0000000..793a7b0
 +            } else {
 +                None
 +            }
-+        }
-+
-+        pub fn remove(&self, key: &K) -> Option<(K, V)> {
-+            let mut guard = self.shards[self.shard_index(key)]
-+                .write()
-+                .unwrap_or_else(|e| e.into_inner());
-+            guard.remove_entry(key)
 +        }
 +
 +        pub fn remove_if(&self, key: &K, f: impl FnOnce(&K, &V) -> bool) -> Option<(K, V)> {
@@ -2701,6 +2723,8 @@ index 0000000..793a7b0
 +pub mod loro {
 +    use std::collections::BTreeMap;
 +    use std::fmt;
++    #[cfg(test)]
++    use std::sync::mpsc;
 +    use std::sync::{Arc, Mutex};
 +
 +    #[derive(Debug, Clone)]
@@ -2759,6 +2783,8 @@ index 0000000..793a7b0
 +    pub struct LoroDoc {
 +        routes: Arc<Mutex<BTreeMap<String, String>>>,
 +        fail_next_import: bool,
++        #[cfg(test)]
++        import_gate: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
 +    }
 +
 +    impl LoroDoc {
@@ -2766,6 +2792,8 @@ index 0000000..793a7b0
 +            Self {
 +                routes: Arc::new(Mutex::new(BTreeMap::new())),
 +                fail_next_import: false,
++                #[cfg(test)]
++                import_gate: None,
 +            }
 +        }
 +
@@ -2774,6 +2802,8 @@ index 0000000..793a7b0
 +            Self {
 +                routes: Arc::new(Mutex::new(snap)),
 +                fail_next_import: false,
++                #[cfg(test)]
++                import_gate: None,
 +            }
 +        }
 +
@@ -2802,6 +2832,11 @@ index 0000000..793a7b0
 +        }
 +
 +        pub fn import(&mut self, bytes: &[u8]) -> LoroResult<()> {
++            #[cfg(test)]
++            if let Some((entered_tx, release_rx)) = self.import_gate.take() {
++                let _ = entered_tx.send(());
++                let _ = release_rx.recv();
++            }
 +            if self.fail_next_import {
 +                self.fail_next_import = false;
 +                return Err(LoroError("simulated CRDT import failure".to_string()));
@@ -2820,6 +2855,14 @@ index 0000000..793a7b0
 +        #[cfg(test)]
 +        pub fn set_fail_next_import(&mut self, fail: bool) {
 +            self.fail_next_import = fail;
++        }
++
++        #[cfg(test)]
++        pub fn set_import_gate(&mut self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
++            let (entered_tx, entered_rx) = mpsc::channel();
++            let (release_tx, release_rx) = mpsc::channel();
++            self.import_gate = Some((entered_tx, release_rx));
++            (entered_rx, release_tx)
 +        }
 +    }
 +}

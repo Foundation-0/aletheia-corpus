@@ -4,9 +4,9 @@
 **Schema Version:** `aletheia.track_s90.heritage_exact_operators.v1`  
 **Novelty Classification:** **`N1`** (exact pure-$\mathbb{Z}/\mathbb{Q}$ operator & obstruction tomography uniting `11` pinned primary heritage files + `10` frozen modern certificates + `20/20` live pure-`Init` `Lean 4.36.0` theorems: `19` universally quantified `$\forall$` + `1` exact ground `$\mathbb{Z}$` witness)  
 **Heritage Dataset Commit:** `hozifa1/islamic-scientific-heritage @ 4698695f7835aab044ce77733172494bbab9e33e` (read strictly read-only; `0` dataset files copied)  
-**Certificate File SHA-256:** `d7c2a5e51c9eaa89c8f4db3c686166818c8646def05112264244b5963f99e1f4` (`17,382` B)  
-**Certificate Envelope SHA-256:** `74cc1d6c26f9bd98a3ec4071a80e68baa023896a75e4a34f62f342e4fc5b3745`  
-**Payload SHA-256:** `535502905e4ec7de305668a6b46238f6d4410bb7d6d70cf1e1208200f6ade5b2`
+**Certificate File SHA-256:** `9d9acb3eecabd1750684a3dd041a09b2bc7313fa7858204ee40e5d77154cfab6` (`17,382` B)  
+**Certificate Envelope SHA-256:** `a1cb2b7a2e871866ef2429d2a116e05e2b7191abd154aa505aa75c35a7309e09`  
+**Payload SHA-256:** `483a05e8c3e8e4640daf9d67e3e2d31151d0e658379a0e6e9cb486150dcc0800`
 
 ---
 
@@ -19,7 +19,7 @@ Track S90 performs an exact pure-$\mathbb{Z}/\mathbb{Q}$ and live pure-`Init` `L
   - Classical monuments: Al-Tusi couple (`1261 CE`), Al-Kashi's iterative $\sin 1^\circ$ cubic and chord-doubling (`1427 CE`), Al-Khayyam's quadrilateral curvature trichotomy and 14 cubics (`~1070 CE`), Ibn al-Haytham's spherical reflection hyperbola (*Kitab al-Manazir*, `~1021 CE`), Kamal al-Din al-Farisi's rainbow optics (*Tanqih al-Manazir*, `~1309 CE`), Al-Biruni's mountain-dip geodesy (*Shadows* & *Al-Qanun al-Mas'udi*, `~1030 CE`), Thabit ibn Qurra's amicable theorem (`~870 CE`), Al-Khazini's hydrostatic balance (*Mizan al-Hikmah*, `1121 CE`), Ibn al-Nafis's pulmonary transit (*Sharh Tashrih al-Qanun*, `1242 CE`), and Neumann's Galois non-constructibility of Alhazen's problem (`1998`).
   - Prior verified computational art (**`Foundation-0/bayt-al-hikma`**): Already established verified pure-$\mathbb{Q}$ Python transcripts for classical constructions including Thabit amicable pairs, Ibn al-Haytham's reflection quartic, Al-Khayyam's curvature trichotomy, Al-Biruni's mountain-dip geodesy, the planar Al-Tusi couple, and Al-Kashi's `L = 1/625` $\sin 1^\circ$ contraction & $3\cdot 2^{28}$-gon chord doubling, as well as demonstrating why raw Arabic primary texts must be anchored directly rather than mediated through lossy English translations.
 - **`N1` (Track S90 New Formalization, Obstruction Proofs, & Modern Cross-Track Bridges):**
-  1. **`20/20` Pure-`Init` `Lean 4.36.0` Theorem Library (`19` Universal `$\forall$` + `1` Ground `$\mathbb{Z}$` Witness):** `HeritageExactOperators.lean` (`0` Mathlib, `0` warnings, `0` `Classical.choice`, `2` `[]`, `18` `[propext, Quot.sound]`) elevates all five engines and their Law-5 obstructions (`S^2` hippopede figure-8 deviation, `2k+2` chord cancellation wall, mod-2/mod-8 cubic & mod-3 Ferrari resolvent non-constructibility, $O(1/\theta)$ dip-angle Laurent pole, $n=3$ $r=287=7\cdot 41$ primality break, $1/(s_1 - s_2)$ hydrostatic condition blow-up, and septal-wall rerouting) to machine-checked kernel proofs.
+  1. **`20/20` Pure-`Init` `Lean 4.36.0` Theorem Library (`19` Universal `$\forall$` + `1` Ground `$\mathbb{Z}$` Witness):** `HeritageExactOperators.lean` (`0` Mathlib, `0` warnings, `0` `Classical.choice`, `1` `[]`, `19` `[propext, Quot.sound]`) machine-checks cleared-integer algebraic, matrix-vector, inequality, modular-residue, and `2×2` grounded Laplacian theorems across all five engines and their Law-5 obstructions (Pythagorean circle curl annihilation, `2×2` matrix-vector action & norm, $S^2$ hippopede figure-8 deviation, derived `4*B^2*(2D-s) < 2D` chord-cancellation wall, mod-2/mod-8 cubic & mod-3 Ferrari resolvent non-vanishing, universal rainbow order gap `(np^2-nq^2)*(2k+3)`, $O(1/\theta)$ dip-angle Laurent pole, Thabit universal divisor-sum identity & $n=3$ `r=287=7*41` witness, strict alloy density-gap condition blow-up, and `2×2` Laplacian minor septal-wall rerouting). Concrete primality / `sigma(n)` divisor-sum checks (`n ∈ {2,3,4,7}`), classical Galois `3 | |Gal(P)|` interpretation, and `12`-decimal Banach interval enclosures are independently certified in the pure-$\mathbb{Z}/\mathbb{Q}$ oracle and secondary auditor.
   2. **New Pure-$\mathbb{Q}$ Exact Engines & Live Raw-Arabic Provenance Pinning:** Cryptographic SHA-256 pinning to `11` live primary files in `hozifa1/islamic-scientific-heritage` (`658,999` untranslated Arabic words across 5 full-text JSONLs + 6 edition/catalog schemas, including Al-Khazini's live specific-gravity table), spherical $S^2$ Tusi hippopede obstruction (`288/3125`), Al-Farisi rainbow caustic order separation (`7/27` vs `7/72`, Alexander dark band `35/216`), Al-Khazini 2-metal alloy inverse & perturbation condition numbers (`22.4246x`, `15.8781x`, `72.8570x`), and Ibn al-Nafis septal-wall rerouting (`100.00%` pulmonary transit at $w_{\mathrm{sep}} = 0$).
   3. **Explicit Modern Cross-Track Operator Bridges (`10/10` Frozen Certificates):** Quantitative algebraic isomorphisms tying each historical operator and obstruction directly to modern verified tracks (`S76` `CircularEP` curl annihilation & $1/\beta$ pole, `S47` $W_{\max} \le 64$, `S75` `CAT(0)` curvature, `S34` Rosen cusp `1 != 3`, `S33` `4x^3 - 2x - 1`, `S28` Krein caustics, `S51` Schur metrology closure, `S82` `Lem N.2` Laurent control, `S83` `⫩` refusal firewall).
 
@@ -188,42 +188,45 @@ Zero septal permeability ($w_{\mathrm{sep}} = 0$, matching Ibn al-Nafis's live A
 
 ## 8. Pure-`Init` `Lean 4.36.0` Formal Companion (`20/20` Theorems: `19` Universal `∀` + `1` Exact Ground `Z` Witness)
 
-Compiled live with `leanprover/lean4:v4.36.0` (`HeritageExactOperators.lean`, SHA-256 `3721ef01695f626782deb50537e1b8f9806b7811c70fb4212569e9517a4e413d`, `0` external imports, `0` warnings, `0` stderr bytes, scratch `lake build` clean). Axiom footprint: **`2`** literal `[]`, **`0`** `[propext]`, **`18`** `[propext, Quot.sound]`, **`0`** `Classical.choice`, **`0`** `sorryAx`, **`0`** `Lean.ofReduceBool`, **`0`** `Lean.trustCompiler`.
+Compiled live with `leanprover/lean4:v4.36.0` (`HeritageExactOperators.lean`, `951` lines, `56,249` B, SHA-256 `1afb85c230b01fe9821a8d7d31cfc1342786ec66a0f4d4508a7a28d973027501`, `0` external imports, `0` warnings, `0` stderr bytes, scratch `lake build` clean). Axiom footprint: **`1`** literal `[]`, **`0`** `[propext]`, **`19`** `[propext, Quot.sound]`, **`0`** `Classical.choice`, **`0`** `sorryAx`, **`0`** `Lean.ofReduceBool`, **`0`** `Lean.trustCompiler`.
+
+*(Scope honesty: Lean proves exact cleared-integer polynomial, matrix-vector, inequality, modular-residue, and `2×2` grounded Laplacian identities/obstructions; concrete `sigma(n)`/primality evaluation for Thabit `n ∈ {2,3,4,7}`, classical Galois `3 | |Gal(P)|` interpretation of mod-3 resolvent irreducibility, and `12`-decimal Banach interval enclosures are independently checked by the pure-$\mathbb{Z}/\mathbb{Q}$ oracle and secondary auditor.)*
 
 | # | Theorem (`HeritageExactOperators.*`) | Engine | Quantification | Live Axioms | Statement |
 |---|---|---|---|---|---|
-| 1 | `tusi_planar_curl_annihilation` | Engine 1 | `∀ R c s : Int` | `[propext, Quot.sound]` | Planar counter-rotating curl vanishes identically (y = 0) |
-| 2 | `tusi_matrix_curl_annihilation` | Engine 1 | `∀ a b : Int` | `[propext, Quot.sound]` | Counter-rotating 2x2 skew matrix average kills off-diag curl |
+| 1 | `tusi_planar_curl_annihilation` | Engine 1 | `∀ R p q : Int` | `[propext, Quot.sound]` | Pythagorean circle `c=p^2-q^2, s=2pq, D=p^2+q^2`: `c^2+s^2=D^2`, planar curl annihilation (`y=0`), and rectilinear energy `4*(R*c)^2` |
+| 2 | `tusi_matrix_curl_annihilation` | Engine 1 | `∀ a b x y : Int` | `[propext, Quot.sound]` | Counter-rotating 2x2 skew matrix-vector sum `(M+ + M-)v = 2a v`, trace `2a`, and `||M+ v||^2 = (a^2+b^2)(x^2+y^2)` |
 | 3 | `tusi_spherical_hippopede_obstruction` | Engine 1 | `∀ D sa ca st ct : Int` | `[propext, Quot.sound]` | Spherical S^2 Tusi hippopede transverse deviation > 0 |
 | 4 | `tusi_spherical_rotation_norm_preserved` | Engine 1 | `∀ x y z c s D : Int` | `[propext, Quot.sound]` | Every rational 3D rotation preserves S^2 squared norm |
 | 5 | `kashi_cubic_banach_contraction` | Engine 2 | `∀ p B x y : Int` | `[propext, Quot.sound]` | Universal cubic Banach contraction for 3*B^2 < p |
 | 6 | `kashi_sin1_contraction_factor_625` | Engine 2 | `∀ M x y : Int` | `[propext, Quot.sound]` | Exact 1/625 contraction factor for sin 1 deg on [0, 1/50] |
 | 7 | `kashi_rationalized_chord_identity` | Engine 2 | `∀ R c s : Int` | `[propext, Quot.sound]` | Cancellation-free chord identity (2R - s)(2R + s) = c^2 |
-| 8 | `kashi_cancellation_bit_loss_wall` | Engine 2 | `∀ k W : Int` | `[]` | Bit-loss 2k+2 crosses float64 (53) at k=26 and S47 (64) at k=31 |
+| 8 | `kashi_cancellation_bit_loss_wall` | Engine 2 | `∀ D c s B : Int` | `[propext, Quot.sound]` | Derived chord-cancellation shrinkage `4*B^2*(2D-s) < 2D` from `s^2+c^2=4D^2`, `c*B <= D`, plus `53 < 54` (`k=26`) & `64 <= 64` (`k=31`) |
 | 9 | `khayyam_klein_acute_angle_defect` | Engine 3 | `∀ D a h : Int` | `[propext, Quot.sound]` | Klein-disk Khayyam-Saccheri summit satisfies 0 < cos^2(phi) < 1 |
 | 10 | `khayyam_cubic_discriminant_cusp` | Engine 3 | `∀ r x : Int` | `[propext, Quot.sound]` | Conic-tangency locus Delta = 0 factors as (x - r)^2*(x + 2r) |
 | 11 | `khayyam_cubic_no_rational_root_obstruction` | Engine 3 | `∀ p q : Int (coprime)` | `[propext, Quot.sound]` | Mod-2 obstruction: x^3 - 3x - 1 has no rational root |
 | 12 | `s33_leonardo_cubic_no_rational_root` | Engine 3 | `∀ p q : Int (coprime)` | `[propext, Quot.sound]` | Mod-2/8 obstruction: Track S33 4x^3 - 2x - 1 has no rational root |
 | 13 | `haytham_reflection_hyperbola_quartic_exact` | Engine 4 | `∀ a c d t : Int` | `[propext, Quot.sound]` | Exact equivalence of Alhazen hyperbola and reflection quartic |
-| 14 | `haytham_ferrari_resolvent_irred_mod3` | Engine 4 | `∀ y : Int` | `[propext, Quot.sound]` | Mod-3 irreducibility of Ferrari cubic resolvent (3 | |Gal|) |
-| 15 | `farisi_rainbow_caustic_order_strict` | Engine 4 | `∀ np nq k : Int` | `[propext, Quot.sound]` | Strict rainbow order separation cos^2(i_{k+1}) < cos^2(i_k) & 35/216 |
+| 14 | `haytham_ferrari_resolvent_irred_mod3` | Engine 4 | `∀ y : Int` | `[propext, Quot.sound]` | Ferrari cubic resolvent `R(y) = y^3 + 24y^2 - 76y - 1568` satisfies `R(y) % 3 = 1 != 0` (mod-3 irreducibility; Galois bridge in §6.1) |
+| 15 | `farisi_rainbow_caustic_order_strict` | Engine 4 | `∀ np nq k : Int` | `[propext, Quot.sound]` | Strict rainbow order separation `cos^2(i_{k+1}) < cos^2(i_k)` and exact gap numerator `(np^2 - nq^2)*(2k + 3)` |
 | 16 | `biruni_geodesy_dip_pole_amplification` | Engine 4 | `∀ D t1 t2 : Int` | `[propext, Quot.sound]` | Quadratic dip-angle pole relative error amplification > 2*(dt/t) |
-| 17 | `thabit_amicable_universal_identity` | Engine 5 | `∀ k : Int` | `[propext, Quot.sound]` | Universal Thabit amicable sum identity sigma(A) = sigma(B) = A+B |
-| 18 | `thabit_n3_primality_obstruction` | Engine 5 | `Exact Z witnesses` | `[]` | n=3 r=287=7*41 (+720 excess) & n=2, 4, 7 amicable pairs |
-| 19 | `khazini_hydrostatic_alloy_inverse_exact` | Engine 5 | `∀ s1 s2 W1 W2 dU : Int` | `[propext, Quot.sound]` | Exact 2-metal hydrostatic inverse & density-gap positivity |
-| 20 | `nafis_septal_wall_rerouting_firewall` | Engine 5 | `∀ w1 w2 ws : Int` | `[propext, Quot.sound]` | Zero septal pore forces 100% pulmonary transit; ws > 0 leaks |
+| 17 | `thabit_amicable_universal_identity` | Engine 5 | `∀ k : Int` | `[propext, Quot.sound]` | Algebraic Thabit divisor-sum identity assuming `p, q, r` prime: `(4k-1)(p+1)(q+1) = (4k-1)(r+1) = A + B` (primality/`sigma` in Engine 5) |
+| 18 | `thabit_n3_primality_obstruction` | Engine 5 | `Exact Z witnesses` | `[]` | Ground integer witnesses: `n=3` `r=287=7*41`, `sigma(2296)=5040=A+B+720`, and `n ∈ {2,4,7}` algebraic identities (primality/`sigma` in Engine 5) |
+| 19 | `khazini_hydrostatic_alloy_inverse_exact` | Engine 5 | `∀ s1 s2 W1 W2 dV gNarrow : Int` | `[propext, Quot.sound]` | Exact 2-metal hydrostatic inverse, buoyancy shift `-dV`, and strict condition blow-up `dV*gNarrow < dV*(s1-s2)` as gap narrows |
+| 20 | `nafis_septal_wall_rerouting_firewall` | Engine 5 | `∀ w1 w2 ws1 ws2 : Int` | `[propext, Quot.sound]` | 2x2 grounded Laplacian minor `det(L_red) = ws*(w1+w2)+w1*w2`: `ws=0` gives 100% pulmonary transit; `0 <= ws1 < ws2` strictly increases leak & lowers pulmonary fraction |
 
 ---
 
 ## 9. Aletheia R1–R5 Verification Gates & Hardening Receipts
 
-- **R1–R2 Exactness & Zero-Float Enforcement:** `s90_heritage_operators_oracle.py` and `verify_s90_heritage_operators.py` are AST-verified to contain `0` floating-point literals, `0` `float()` calls, `0` `.isdigit()` calls, `0` `random` imports, and `0` bare `assert`s.
-- **R3 Zone-B Filesystem & R10+ Static Lean Hardening:** Symlink/hardlink/FIFO/oversize/NUL/surrogate/cwd-symlink checks verified live; R10+ 15-class static Lean gate rejects all trust-escape vectors with `0` bypasses and `0` false positives on clean `decide (config := { native := false })`.
-- **3-Mode R4 Parity (`-I -B`, `-I -O -B`, `-I -B -W error`) plus `PYTHONHASHSEED=42`, `umask 077`, CI `chmod 644`, and No-Lean CI Parity:** `test_s90_heritage_operators_r5.py` passes `15/15 OK` across all three R4 modes, `PYTHONHASHSEED=42`, `umask 077`, CI `chmod 644 *.json` (`6/6` live-Lean runs), AND isolated no-Lean CI environment (`0` skipped tests, verifying fail-closed `LEAN_BINARY_UNAVAILABLE`). `--standalone` and `--check --json` are byte-identical (`cmp -s`) across all three R4 modes plus `PYTHONHASHSEED=42`.
-- **Genuine `82/82` 4-Surface v2.1 Zero-Bypass Fuzzing (ZBF):** `CLI 25 + FR1 19 + FR0 19 + SEC 19 = 82/82` rejected cleanly (`0` bypasses, `0` crashes).
-- **Live Mutation Testing (`aletheia-fast-mutate --guards require_ok --workers 2 --timeout 180 --max-mutants 0`):** **`213/213` (`100.0%`)** killed (`25/25` oracle + `188/188` verifier; `0` survivors, `0` timeouts, `truncated=False`, null-test passed on both).
-- **Null-Checked Whole-File DFS AST Boolean-Operator Mutation (boolean operator flip + sub-condition deletion):** **`232/232` (`100.0%`)** killed (`20/20` oracle + `212/212` verifier; `0` survivors, `0` timeouts, `null_ok=True` on both).
-- **Dual Static Audit Gate:** `aletheia audit-check --lean-audit --strict-ancestors --safety-scan --scripts verify_s90_heritage_operators.py test_s90_heritage_operators_r5.py` passes cleanly (`PASS ×2`, `0` Lean findings/notices, `0` safety findings, `0` leaks, `0` bare `assert`s, `0` CRLF).
+- **R1–R2 Exactness, Zero-Float, & Anti-DoS Enforcement:** `s90_heritage_operators_oracle.py` and `verify_s90_heritage_operators.py` are AST-verified to contain `0` floating-point literals, `0` `float()` calls, `0` `.isdigit()` calls, `0` `random` imports, and `0` bare `assert`s. `parse_canonical_rational_str` enforces `MAX_RATIONAL_STR_LEN = 162` before regex/`int()` (blocking `>4,300`-digit `ValueError` DoS cleanly across `SEC`/`FR0`/CLI), all 3 rational division paths guard denominators (`s_q > 0`, `t1/t2` pinned before `r1/r2`, `s2 > 0 and s1 > s2`), and `build_certificate()` produces `116` fresh containers with `0` shared mutable global aliases.
+- **Exhaustive Every-Leaf `SEC`/`FR0` Semantic Pinning:** Re-signed single-leaf forgery sweep across all **`533` scalar leaves** rejects **`1,066/1,066`** (`533/533` `SEC` + `533/533` `FR0`, `0` bypasses, `0` crashes), including all narrative metadata, matrix/phase parameters, domain schedules, astroid points, alloy weights, and Nafis conductance.
+- **R3 Zone-B Filesystem, Full R12 Static Lean Scanner, & Allowlist Subprocess Isolation:** Symlink/hardlink/FIFO/oversize/NUL/surrogate/cwd-symlink checks verified live (incl. live symlink `$PWD` `rc=2` `SYMLINK_IN_PATH`). Full R12 static Lean gate rejects all trust-escape vectors (`dbgTrace*`, `dbgSleep`, `dbgStackTrace`, `dbg_sleep`, `dbg_stack_trace`, `panic!`, `panicCore`, `panicWithPos*`, `unreachable!`, `assert!`, `debug_assert!`, `noncomputable`, `prelude`, `decide_cbv`, `set_option`, `warn.sorry`, `@[init|builtin_init|export|term_elab|command_elab|tactic|macro|macro_rules]`, `attribute [...]`, `#guard`, and `Char := '"'` quote-desync) with `0` bypasses and `0` false positives on clean `decide`/`export`/`attribute [simp]` controls. Both `lean --version` and `lean --stdin` run under a strict `7`-key allowlist (`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`, `LC_ALL`), verified live against a compiled 3-line forged `Init.olean` `LEAN_PATH` hijack (`RAW_RC != 0`, verifier `rc = 0`).
+- **8-Environment `-I` Parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42`, `umask 077`, CI `chmod 644`, Lean-less CI, & RO-Dir `0o500`):** `test_s90_heritage_operators_r5.py` passes **`15/15 OK ×8`** (`0` skipped tests in Lean-less CI, verifying fail-closed `LEAN_BINARY_UNAVAILABLE`). `--standalone` and committed JSON are byte-identical (`cmp -s`, `4/4` across all three R4 modes plus `PYTHONHASHSEED=42`).
+- **Genuine `82/82` 4-Surface v2.1 Zero-Bypass Fuzzing (ZBF):** `CLI 25/25 + FR1 19/19 + FR0 19/19 + SEC 19/19 = 82/82` rejected cleanly (`baseline_ok=True ×4`, `0` bypasses, `0` crashes).
+- **Live Mutation Testing (`aletheia-fast-mutate --guards require_ok --workers 2 --timeout 180 --max-mutants 0`):** **`257/257` (`100.0%`)** killed (`25/25` oracle + `232/232` verifier; `0` survivors, `0` timeouts, `truncated=False`, `null_mutant=passed ×2`).
+- **Null-Checked Whole-File DFS AST Boolean-Operator Mutation (`OP_SWAP` + `SUBCOND_DEL`):** **`274/274` (`100.0%`)** killed (`20/20` oracle + `254/254` verifier; `0` survivors, `0` timeouts, `null_ok=True ×2`).
+- **Dual Static Audit Gate:** `aletheia audit-check --lean-audit --strict-ancestors --safety-scan --scripts verify_s90_heritage_operators.py test_s90_heritage_operators_r5.py` (`aletheia-fix-lean-gates-v2` & `aletheia-fast-mutate`) passes cleanly (`PASS ×2`, `0` Lean findings/notices, `0` safety findings, `0` leaks, `0` bare `assert`s, `0` CRLF).
 
 ---
 
@@ -231,12 +234,12 @@ Compiled live with `leanprover/lean4:v4.36.0` (`HeritageExactOperators.lean`, SH
 
 | File | Lines | Bytes | Mode | SHA-256 |
 |---|---|---|---|---|
-| `HeritageExactOperators.lean` | `749` | `43,968` | `0o644` | `3721ef01695f626782deb50537e1b8f9806b7811c70fb4212569e9517a4e413d` |
+| `HeritageExactOperators.lean` | `951` | `56,249` | `0o644` | `1afb85c230b01fe9821a8d7d31cfc1342786ec66a0f4d4508a7a28d973027501` |
 | `lakefile.toml` | `6` | `140` | `0o644` | `70df68cd815c757ccb7461560b9765c2f206313449a0cbe3759ab5a42501dac9` |
 | `lean-toolchain` | `1` | `25` | `0o644` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
-| `s90_heritage_operators_certificate.json` | `1` | `17,382` | `0o600` | `d7c2a5e51c9eaa89c8f4db3c686166818c8646def05112264244b5963f99e1f4` |
+| `s90_heritage_operators_certificate.json` | `1` | `17,382` | `0o600` | `9d9acb3eecabd1750684a3dd041a09b2bc7313fa7858204ee40e5d77154cfab6` |
 | `s90_heritage_operators_oracle.py` | `736` | `30,764` | `0o644` | `408a19869566ec6b25254d41c5cc5072d92f3d55ee1de8dadee31437483b7ef0` |
-| `test_s90_heritage_operators_r5.py` | `959` | `64,843` | `0o644` | `db64706308fe51bdac51f2d1249e8f81be8f11fa7e31d9b82966c65b8eb02e22` |
-| `verify_s90_heritage_operators.py` | `964` | `47,866` | `0o644` | `1beece1c2e14c4da107e7179bad8a2291d38b344ac2e6bf7e1450a1af6f722c6` |
+| `test_s90_heritage_operators_r5.py` | `1,220` | `85,891` | `0o644` | `ed5eea09523bd753772c97923bc2800800c3d65bc8347fcfc8b74588032ad0c5` |
+| `verify_s90_heritage_operators.py` | `1,161` | `57,148` | `0o644` | `9f3a13cd2b3940bd3f72e40a58c5de739d7a9a9a161a13f8c83598ea3eff30c6` |
 
 *(Note: `REPORT.md` is the 8th file in the track directory; its own SHA-256 is recorded externally in the completion receipt.)*

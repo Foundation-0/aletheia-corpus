@@ -285,9 +285,23 @@ class TestS85StrictTypesAndParsers(unittest.TestCase):
             V._require_exact_dict([], frozenset(), "d")
         self.assertEqual(cm_rd.exception.code, "INVALID_SCHEMA_DICT")
 
-        # parse_decimal_str_to_q
+        # parse_decimal_str_to_q (incl. S85R2-VER-01 >4300-digit DoS & places bounds)
         self.assertEqual(V.parse_decimal_str_to_q("0.25", 2, "d"), Fraction(1, 4))
+        self.assertEqual(V.parse_decimal_str_to_q("1.5", 1, "d"), Fraction(3, 2))
+        self.assertEqual(V.parse_decimal_str_to_q("0." + "0" * 17 + "1", 18, "d"), Fraction(1, 10 ** 18))
         self.assertEqual(V.parse_decimal_str_to_q("-12.3450", 4, "d"), Fraction(-123450, 10000))
+        self.assertEqual(
+            V.parse_decimal_str_to_q("9" * O.MAX_INT_DIGITS + ".00", 2, "d"),
+            Fraction(int("9" * O.MAX_INT_DIGITS), 1),
+        )
+        for bad_pl in (0, 19):
+            with self.assertRaises(O.S85Error) as cm_pl:
+                V.parse_decimal_str_to_q("1.0", bad_pl, "d")
+            self.assertEqual(cm_pl.exception.code, "INT_OUT_OF_RANGE")
+        for huge_d in ("9" * (O.MAX_INT_DIGITS + 1) + ".00", "9" * 5000 + ".0000"):
+            with self.assertRaises(O.S85Error) as cm_hd:
+                V.parse_decimal_str_to_q(huge_d, 4 if huge_d.endswith(".0000") else 2, "d")
+            self.assertEqual(cm_hd.exception.code, "INT_TOO_LARGE")
         for bad_d in ("12", "1.2.3", "01.25", "1.2", "1.234", "a.25", "1.ab", "-01.25"):
             with self.assertRaises(O.S85Error):
                 V.parse_decimal_str_to_q(bad_d, 2, "d")
@@ -590,9 +604,27 @@ class TestS85LeanR10AndLiveVerification(unittest.TestCase):
         with self.assertRaises(O.S85Error) as cm_mt:
             V.static_gate_lean4_source(clean_src.replace("theorem simplicial_boundary_sq_zero_k3", "def x_dummy"))
         self.assertEqual(cm_mt.exception.code, "LEAN4_MISSING_THEOREM")
+        with self.assertRaises(O.S85Error) as cm_mt2:
+            V.static_gate_lean4_source(
+                clean_src.replace("theorem simplicial_boundary_sq_zero_k3", "private theorem simplicial_boundary_sq_zero_k3")
+            )
+        self.assertEqual(cm_mt2.exception.code, "LEAN4_MISSING_THEOREM")
+        with self.assertRaises(O.S85Error) as cm_mt3:
+            V.static_gate_lean4_source(
+                clean_src.replace("theorem simplicial_boundary_sq_zero_k3", "theorem simplicial_boundary_sq_zero_k3_fake")
+            )
+        self.assertEqual(cm_mt3.exception.code, "LEAN4_MISSING_THEOREM")
         with self.assertRaises(O.S85Error) as cm_mp:
             V.static_gate_lean4_source(clean_src.replace("#print axioms MeshTransformationsUnlock.simplicial_boundary_sq_zero_k3", ""))
         self.assertEqual(cm_mp.exception.code, "LEAN4_MISSING_PRINT_AXIOMS")
+        with self.assertRaises(O.S85Error) as cm_mp2:
+            V.static_gate_lean4_source(
+                clean_src.replace(
+                    "#print axioms MeshTransformationsUnlock.simplicial_boundary_sq_zero_k3",
+                    "#print axioms MeshTransformationsUnlock.simplicial_boundary_sq_zero_k3_fake",
+                )
+            )
+        self.assertEqual(cm_mp2.exception.code, "LEAN4_MISSING_PRINT_AXIOMS")
 
         # Full 24-probe R10+ adversarial bypass battery
         r10_probes = [
@@ -654,8 +686,28 @@ class TestS85LeanR10AndLiveVerification(unittest.TestCase):
             "def _dts := dbgTraceIfShared (toString 1) 0",
             "def _dsl := dbgSleep 1 (fun _ => 0)",
             "def _dst := dbgStackTrace (fun _ => 0)",
+            "def _dtvi := dbgTraceValId 0",
+            "def _ds1 := dbg_sleep 0",
+            "def _ds2 := dbg_stack_trace 0",
+            "def _p1 : Nat := panic! (String.ofList [])",
+            "def _p2 : Nat := panicWithPosWithDecl (String.ofList []) (String.ofList []) 0 0 (String.ofList [])",
+            "def _p3 : Nat := panicWithPos 0",
+            "def _p4 : Nat := panicCore 0",
+            "def _p5 : Nat := unreachable!",
+            "def _p6 : Nat := assert! true",
+            "def _p7 : Nat := debug_assert! true",
+            "noncomputable def _nc : Nat := 0",
+            "#guard true",
+            "#check 1",
+            "#synth Inhabited Nat",
             "@[init] def _ini : IO Unit := pure ()",
             "@[builtin_init] def _bini : IO Unit := pure ()",
+            "@[term_elab f] def _te : Nat := 0",
+            "@[command_elab f] def _ce : Nat := 0",
+            "@[tactic f] def _ta : Nat := 0",
+            "@[macro f] def _ma : Nat := 0",
+            "@[macro_rules f] def _mr : Nat := 0",
+            "@[builtin_tactic f] def _bt : Nat := 0",
             "attribute [simp, init] _ini",
             "#guard_msgs in #check Nat",
             "set_option warn.sorry false in private theorem _ws : False := _root_.sorryAx False false",
@@ -665,13 +717,16 @@ class TestS85LeanR10AndLiveVerification(unittest.TestCase):
                 V.static_gate_lean4_source(clean_src + "\n" + snippet + "\n")
             self.assertEqual(cm_p.exception.code, "LEAN4_TRUST_ESCAPE", msg=snippet)
 
-        # Clean R11+ zero-FP controls (CTRL01..CTRL05: explicit false native, export Nat, attribute [simp] init)
+        # Clean R12 zero-FP controls
         for ctrl in (
             "private theorem _c1 : 1 + 1 = 2 := by decide (native := false)",
             "private theorem _c2 : 1 + 1 = 2 := by decide (native := Bool.false)",
             "private theorem _c3 : 1 + 1 = 2 := by decide (native := false, revert := true)",
             "export Nat (succ)",
             "attribute [simp] init",
+            "@[inline] private def _c4 : Nat := 1",
+            "@[macro_inline] private def _c5 : Nat := 2",
+            "private def my_panic : Nat := 0",
         ):
             V.static_gate_lean4_source(clean_src + "\n" + ctrl + "\n")
 
@@ -819,18 +874,62 @@ class TestS85LeanR10AndLiveVerification(unittest.TestCase):
                     V.verify_lean4_file_live(lean_p)
                 self.assertEqual(cm_wn.exception.code, "LEAN_WARNING_FORBIDDEN")
 
-        # Live Lean 4.36.0 execution OR zero-skip fail-closed Lean-less CI verification
+            # Verify allowlisted env scrub passed to BOTH subprocess.run calls (S85R2-VER-03)
+            poison_vars = {
+                "LEAN_PATH": "/tmp/evil_lp",
+                "LEAN_OPTS": "--evil-flag",
+                "LEAN_SRC_PATH": "/tmp/evil_src",
+                "LEAN_SYSROOT": "/tmp/evil_sys",
+                "LEAN_CC": "/tmp/evil_cc",
+                "ELAN_TOOLCHAIN": "evil-99.9",
+                "ELAN_HOME": "/tmp/evil_elan",
+                "LAKE_HOME": "/tmp/evil_lake",
+                "LD_PRELOAD": "/tmp/evil.so",
+                "LD_LIBRARY_PATH": "/tmp/evil_lib",
+            }
+            seen_envs: list = []
+            ok_seq = [v_ok, mock.Mock(returncode=0, stdout="\n".join(lines) + "\n", stderr="")]
+
+            def _capture_run(*a, **kw):
+                seen_envs.append(kw.get("env"))
+                return ok_seq.pop(0)
+
+            with mock.patch.dict(os.environ, poison_vars), mock.patch.object(subprocess, "run", side_effect=_capture_run):
+                cleaned_env = V._clean_lean_env()
+                for bk in poison_vars:
+                    self.assertNotIn(bk, cleaned_env)
+                self.assertIn("PATH", cleaned_env)
+                mock_res = V.verify_lean4_file_live(lean_p, require_pinned_sha=True)
+                self.assertEqual(mock_res["theorems_verified"], 18)
+            self.assertEqual(len(seen_envs), 2)
+            for ce in seen_envs:
+                self.assertIsInstance(ce, dict)
+                for bk in poison_vars:
+                    self.assertNotIn(bk, ce)
+
+        # Live Lean 4.36.0 execution (under poisoned LEAN_PATH/ELAN_*!) OR zero-skip fail-closed Lean-less CI
         lean_avail = True
         try:
             V.resolve_lean_binary()
         except O.S85Error:
             lean_avail = False
         if lean_avail:
-            live_res = V.verify_lean4_file_live(lean_p, require_pinned_sha=True)
-            self.assertEqual(live_res["theorems_verified"], 18)
-            self.assertEqual(live_res["lean_source_sha256"], O.EXPECTED_LEAN_SOURCE_SHA256)
-            # Live E2E trap: trivialized statement substitution blocked by SHA pin; decide -revert +native blocked statically
             with tempfile.TemporaryDirectory() as td:
+                evil_dir = Path(td) / "evil_lp"
+                evil_dir.mkdir(mode=0o700)
+                (evil_dir / "Init.olean").write_bytes(b"CORRUPT_OLEAN_HIJACK")
+                live_poison = {
+                    "LEAN_PATH": str(evil_dir),
+                    "LEAN_OPTS": "--nonexistent-lean-flag-999",
+                    "ELAN_TOOLCHAIN": "nonexistent-toolchain-99.99",
+                    "ELAN_HOME": str(evil_dir),
+                    "LEAN_CC": str(evil_dir / "no_cc"),
+                }
+                with mock.patch.dict(os.environ, live_poison):
+                    live_res = V.verify_lean4_file_live(lean_p, require_pinned_sha=True)
+                    self.assertEqual(live_res["theorems_verified"], 18)
+                    self.assertEqual(live_res["lean_source_sha256"], O.EXPECTED_LEAN_SOURCE_SHA256)
+                # Live E2E traps: trivialized statement substitution blocked by SHA pin; R12 escapes blocked statically
                 triv = Path(td) / "triv.lean"
                 triv.write_text(
                     "namespace MeshTransformationsUnlock\n"
@@ -842,14 +941,17 @@ class TestS85LeanR10AndLiveVerification(unittest.TestCase):
                 with self.assertRaises(O.S85Error) as cm_triv:
                     V.verify_lean4_file_live(triv, require_pinned_sha=True)
                 self.assertEqual(cm_triv.exception.code, "LEAN_SHA_MISMATCH")
-                bad_nat = Path(td) / "bad_nat.lean"
-                bad_nat.write_text(
-                    lean_p.read_text(encoding="utf-8") + "\nprivate theorem _e : 1 = 1 := by decide -revert +native\n",
-                    encoding="utf-8",
-                )
-                with self.assertRaises(O.S85Error) as cm_bn:
-                    V.verify_lean4_file_live(bad_nat, require_pinned_sha=False)
-                self.assertEqual(cm_bn.exception.code, "LEAN4_TRUST_ESCAPE")
+                base_src = lean_p.read_text(encoding="utf-8")
+                for idx_e, tail in enumerate((
+                    "\nprivate theorem _e : 1 = 1 := by decide -revert +native\n",
+                    "\n#guard true\n",
+                    "\nprivate def _p : Nat := panic! (String.ofList [])\n",
+                )):
+                    bad_p = Path(td) / f"bad_{idx_e}.lean"
+                    bad_p.write_text(base_src + tail, encoding="utf-8")
+                    with self.assertRaises(O.S85Error) as cm_bn:
+                        V.verify_lean4_file_live(bad_p, require_pinned_sha=False)
+                    self.assertEqual(cm_bn.exception.code, "LEAN4_TRUST_ESCAPE")
         else:
             self.assertNotEqual(os.environ.get("ALETHEIA_REQUIRE_LEAN"), "1")
             with self.assertRaises(O.S85Error) as cm_nl:
@@ -905,11 +1007,26 @@ class TestS85SecondaryAuditReplayAndCLI(unittest.TestCase):
         self._expect_sec_fail(lambda p: p["pinned_artifacts"].__setitem__("lean_theorem_names", 1), "THEOREM_LIST_MISMATCH")
         self._expect_sec_fail(lambda p: p["pinned_artifacts"]["upstream_cert_shas"].__setitem__("track_s83_k8_mesh", "0" * 64))
 
-        # T1 tampers (incl. exact sub-dict keyset & isolated exact Hodge anchor tampers)
-        self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("line_graph_incident_edges", 167), "T1_COUNT_MISMATCH")
+        # T1 tampers (incl. S85R2-VER-02 exact K_8 anchors & sub-dict keyset & isolated Hodge anchors)
+        self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("line_graph_incident_edges", 167), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("line_graph_incident_edges", 169), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("line_graph_disjoint_pairs", 209), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("line_graph_disjoint_pairs", 211), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("disjoint_same_operator_tag_bridges", 17), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("disjoint_same_operator_tag_bridges", 19), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("disjoint_same_class_and_tag_bridges", 10), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("disjoint_same_class_and_tag_bridges", 12), "INT_OUT_OF_RANGE")
         self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("disjoint_bridges_by_tag", []), "INVALID_SCHEMA_DICT")
         self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"]["disjoint_bridges_by_tag"].__setitem__("EXTRA_TAG", 1), "INVALID_SCHEMA_KEYS")
-        self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"]["disjoint_bridges_by_tag"].__setitem__("BOUNDARY_WALL", 1), "T1_TAG_SUM")
+        for tk, tv in (
+            ("BOUNDARY_WALL", 5),
+            ("GAUGE_QUOTIENT", 3),
+            ("HOLONOMY_CURVATURE", 3),
+            ("PHASE_CROSSOVER", 4),
+            ("SCHUR_PUSHFORWARD", 3),
+        ):
+            self._expect_sec_fail(lambda p, kk=tk, vv=tv - 1: p["t1_line_graph_and_hodge"]["disjoint_bridges_by_tag"].__setitem__(kk, vv), "INT_OUT_OF_RANGE")
+            self._expect_sec_fail(lambda p, kk=tk, vv=tv + 1: p["t1_line_graph_and_hodge"]["disjoint_bridges_by_tag"].__setitem__(kk, vv), "INT_OUT_OF_RANGE")
         self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("sample_disjoint_functor_bridges", []))
         self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("sample_disjoint_functor_bridges", "x"))
         self._expect_sec_fail(lambda p: p["t1_line_graph_and_hodge"].__setitem__("sample_disjoint_functor_bridges", [""]), "T1_SAMPLE")
@@ -943,8 +1060,12 @@ class TestS85SecondaryAuditReplayAndCLI(unittest.TestCase):
         self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("l0_det_q", "1"))
         self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("l_sigma_det_q", "0"), "T2_DET")
         self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("l_sigma_det_q", "1"), "T2_DET")
-        self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("min_weighted_frustration_cut_q", "0"), "T2_FRUST_POS")
+        self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("min_weighted_frustration_cut_q", "5"), "T2_FRUST_MW")
         self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("min_weighted_quadratic_energy_q", "20"), "T2_FRUST_EQ")
+        self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("min_unweighted_frustration_cut", 4), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("min_unweighted_frustration_cut", 6), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("best_unweighted_switch_mask", 118), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("best_unweighted_switch_mask", 120), "INT_OUT_OF_RANGE")
         self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("double_cover_total_conductance_q", "141"))
         self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("antipodal_resistance_equals_2_lsigma_inv_diag", False))
         self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("law5_irreducible_double_sheet_connected", False))
@@ -1034,9 +1155,11 @@ class TestS85SecondaryAuditReplayAndCLI(unittest.TestCase):
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][2].__setitem__("exact_transitive_closures", 8), "T3_SYNERGY_SUPERADD")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("superadditive_transitive_synergy_emergent_v0_v1_v5", False))
 
-        # T4 tampers (exact error codes for every single invariant!)
+        # T4 tampers (exact error codes for every invariant + S85R2-VER-01 ZeroDivisionError & S85R2-VER-02!)
         self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"].__setitem__("asymmetric_gains_a_b_q", "bad"), "T4_AB_TYPE")
         self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"].__setitem__("asymmetric_gains_a_b_q", ["1"]), "T4_AB_LEN")
+        self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"]["asymmetric_gains_a_b_q"].__setitem__(0, "2"), "T4_A_EXACT")
+        self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"]["asymmetric_gains_a_b_q"].__setitem__(1, "1/4"), "T4_B_EXACT")
         for k, bad_v, code in (
             ("monodromy_rho_q", "1/3", "T4_RHO_EQ"),
             ("g_loop_forward_q", "1", "T4_GF"),
@@ -1046,59 +1169,42 @@ class TestS85SecondaryAuditReplayAndCLI(unittest.TestCase):
             ("readout_schur_reversed_q", "1", "T4_SR"),
             ("adjoint_gain_direction_invariant_q", "3", "T4_ADJ"),
             ("directional_curvature_asymmetry_dec4", "1.0000", "T4_DEC"),
-            ("epistemic_curl_frobenius_sq_q", "0", "T4_CURL"),
-            ("ungated_monodromy_divergent_q", "1", "T4_UNG"),
-            ("law3_damping_gamma_q", "0", "T4_GAM"),
+            ("epistemic_curl_frobenius_sq_q", "1", "T4_CURL"),
+            ("ungated_monodromy_divergent_q", "2", "T4_UNG"),
+            ("law3_damping_gamma_q", "1/2", "T4_GAM"),
             ("gated_monodromy_contractive_q", "1/3", "T4_GAT_EQ"),
             ("gated_h_pc_det_q", "1", "T4_HPC_DET"),
         ):
             self._expect_sec_fail(lambda p, kk=k, vv=bad_v: p["t4_directed_ceer_loop_schur"].__setitem__(kk, vv), code)
-        def set_rho_zero(p):
-            p["t4_directed_ceer_loop_schur"]["asymmetric_gains_a_b_q"] = ["0", "1/3"]
-            p["t4_directed_ceer_loop_schur"]["monodromy_rho_q"] = "0"
-        self._expect_sec_fail(set_rho_zero, "T4_RHO_RNG")
-        def set_rho_one(p):
-            p["t4_directed_ceer_loop_schur"]["asymmetric_gains_a_b_q"] = ["2", "1/2"]
-            p["t4_directed_ceer_loop_schur"]["monodromy_rho_q"] = "1"
-        self._expect_sec_fail(set_rho_one, "T4_RHO_RNG")
-        def set_asym_le_1(p):
-            p["t4_directed_ceer_loop_schur"]["asymmetric_gains_a_b_q"] = ["1/2", "1/2"]
-            p["t4_directed_ceer_loop_schur"]["monodromy_rho_q"] = "1/4"
-            p["t4_directed_ceer_loop_schur"]["g_loop_forward_q"] = "5/4"
-            p["t4_directed_ceer_loop_schur"]["g_loop_reversed_q"] = "5/4"
-            p["t4_directed_ceer_loop_schur"]["directional_curvature_asymmetry_q"] = "1"
-        self._expect_sec_fail(set_asym_le_1, "T4_ASYM_GT1")
-        def set_gam_eq_1(p):
-            p["t4_directed_ceer_loop_schur"]["law3_damping_gamma_q"] = "1"
-        self._expect_sec_fail(set_gam_eq_1, "T4_GAM")
-        def set_gat_ge_1(p):
-            p["t4_directed_ceer_loop_schur"]["ungated_monodromy_divergent_q"] = "2"
-            p["t4_directed_ceer_loop_schur"]["law3_damping_gamma_q"] = "1/2"
-            p["t4_directed_ceer_loop_schur"]["gated_monodromy_contractive_q"] = "1"
-            p["t4_directed_ceer_loop_schur"]["gated_h_pc_det_q"] = "0"
-        self._expect_sec_fail(set_gat_ge_1, "T4_GAT_LT1")
         self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"].__setitem__("nonnormal_t1_t2_t3_t10_q", "bad"), "T4_NN_TYPE")
         self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"].__setitem__("nonnormal_t1_t2_t3_t10_q", ["1"]), "T4_NN_LEN")
         self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"].__setitem__("symmetric_t1_t2_t3_q", "bad"), "T4_SY_TYPE")
         self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"].__setitem__("symmetric_t1_t2_t3_q", ["1"]), "T4_SY_LEN")
         self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"].__setitem__("transient_boost_over_symmetric_t1_t2_t3_q", "bad"), "T4_BO_TYPE")
         self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"].__setitem__("transient_boost_over_symmetric_t1_t2_t3_q", ["1"]), "T4_BO_LEN")
-        for idx, bv, code in ((0, "1", "T4_OVERSHOOT"), (1, "1", "T4_OVERSHOOT"), (2, "1", "T4_OVERSHOOT"), (3, "1", "T4_DECAY")):
-            self._expect_sec_fail(lambda p, ii=idx, vv=bv: p["t4_directed_ceer_loop_schur"]["nonnormal_t1_t2_t3_t10_q"].__setitem__(ii, vv), code)
+        self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"]["nonnormal_t1_t2_t3_t10_q"].__setitem__(0, "1"), "T4_NN_EXACT")
+        for idx in range(3):
+            self._expect_sec_fail(lambda p, ii=idx: p["t4_directed_ceer_loop_schur"]["symmetric_t1_t2_t3_q"].__setitem__(ii, "0"), "T4_SY_POS")
+            self._expect_sec_fail(lambda p, ii=idx: p["t4_directed_ceer_loop_schur"]["symmetric_t1_t2_t3_q"].__setitem__(ii, "-1/4"), "T4_SY_POS")
+        self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"]["symmetric_t1_t2_t3_q"].__setitem__(0, "1/2"), "T4_SY_EXACT")
         self._expect_sec_fail(lambda p: p["t4_directed_ceer_loop_schur"]["transient_boost_over_symmetric_t1_t2_t3_q"].__setitem__(0, "1"), "T4_BOOST_EQ")
-        def set_bo_le_1(p):
-            p["t4_directed_ceer_loop_schur"]["symmetric_t1_t2_t3_q"][0] = "17/4"
-            p["t4_directed_ceer_loop_schur"]["transient_boost_over_symmetric_t1_t2_t3_q"][0] = "1"
-        self._expect_sec_fail(set_bo_le_1, "T4_BOOST_GT1")
 
-        # T5 tampers
+        # T5 tampers (incl. S85R2-VER-02 exact VRAM budget breakdown anchors)
         self._expect_sec_fail(lambda p: p["t5_borromean_hypergraph_promotion"]["h3_borromean_s23"].__setitem__("s23a_pairwise_linking_all_zero", False))
         self._expect_sec_fail(lambda p: p["t5_borromean_hypergraph_promotion"]["h3_borromean_s23"].__setitem__("s23a_abelian_mutual_helicity_q", "1"))
         self._expect_sec_fail(lambda p: p["t5_borromean_hypergraph_promotion"]["h3_borromean_s23"].__setitem__("hypergraph_h3_lambda2_q", "2"))
         self._expect_sec_fail(lambda p: p["t5_borromean_hypergraph_promotion"]["h3_borromean_s23"].__setitem__("hypergraph_h3_pair_geff_q", "1"))
+        for hk, hv in (
+            ("materialized_45bpw_oom_mib", 8256),
+            ("stack_30bpw_cce_base_mib", 3044),
+            ("lora_r64_mib", 192),
+            ("csr_sidecar_mib", 64),
+        ):
+            self._expect_sec_fail(lambda p, kk=hk, vv=hv - 1: p["t5_borromean_hypergraph_promotion"]["h4_sovereign_8gib_stack"].__setitem__(kk, vv), "INT_OUT_OF_RANGE")
+            self._expect_sec_fail(lambda p, kk=hk, vv=hv + 1: p["t5_borromean_hypergraph_promotion"]["h4_sovereign_8gib_stack"].__setitem__(kk, vv), "INT_OUT_OF_RANGE")
         self._expect_sec_fail(lambda p: p["t5_borromean_hypergraph_promotion"]["h4_sovereign_8gib_stack"].__setitem__("full_4way_stack_mib", 3299), "T5_H4_SUM")
         self._expect_sec_fail(lambda p: p["t5_borromean_hypergraph_promotion"]["h4_sovereign_8gib_stack"].__setitem__("headroom_mib", 4891), "T5_H4_HR")
-        self._expect_sec_fail(lambda p: p["t5_borromean_hypergraph_promotion"]["h4_sovereign_8gib_stack"].__setitem__("csr_overhead_ratio_q", "1"))
+        self._expect_sec_fail(lambda p: p["t5_borromean_hypergraph_promotion"]["h4_sovereign_8gib_stack"].__setitem__("csr_overhead_ratio_q", "1/2"), "T5_CSR")
         self._expect_sec_fail(lambda p: p["t5_borromean_hypergraph_promotion"]["h4_sovereign_8gib_stack"].__setitem__("only_full_4body_feasible", False))
         self._expect_sec_fail(lambda p: p["t5_borromean_hypergraph_promotion"]["h4_sovereign_8gib_stack"].__setitem__("hypergraph_h4_lambda2_q", "3"))
         self._expect_sec_fail(lambda p: p["t5_borromean_hypergraph_promotion"]["h4_sovereign_8gib_stack"].__setitem__("hypergraph_h4_pair_geff_q", "1"))
@@ -1161,6 +1267,36 @@ class TestS85SecondaryAuditReplayAndCLI(unittest.TestCase):
             t6["k4_resistance_gram_det_q"] = "1"
             t6["k4_resistance_gram_det_dec8"] = "1.00000000"
 
+        def _gpt6_t1_inc1(p):
+            t1 = p["t1_line_graph_and_hodge"]
+            t1["line_graph_incident_edges"] = 1
+            t1["line_graph_disjoint_pairs"] = 377
+
+        def _gpt6_t2_mc1(p):
+            t2 = p["t2_signed_laplacian_and_double_cover"]
+            t2["min_unweighted_frustration_cut"] = 1
+            t2["best_unweighted_switch_mask"] = 0
+
+        def _t4_unanchored_ab(p):
+            t4 = p["t4_directed_ceer_loop_schur"]
+            t4["asymmetric_gains_a_b_q"] = ["2", "1/4"]
+            t4["monodromy_rho_q"] = "1/2"
+            t4["g_loop_forward_q"] = "17/16"
+            t4["g_loop_reversed_q"] = "5"
+            t4["directional_curvature_asymmetry_q"] = "80/17"
+            t4["directional_curvature_asymmetry_dec4"] = "4.7059"
+            t4["readout_schur_forward_q"] = "4/17"
+            t4["readout_schur_reversed_q"] = "1/20"
+            t4["adjoint_gain_direction_invariant_q"] = "2"
+
+        def _t5_fake_budget(p):
+            h4 = p["t5_borromean_hypergraph_promotion"]["h4_sovereign_8gib_stack"]
+            h4["stack_30bpw_cce_base_mib"] = 100
+            h4["lora_r64_mib"] = 100
+            h4["csr_sidecar_mib"] = 100
+            h4["full_4way_stack_mib"] = 300
+            h4["headroom_mib"] = 7892
+
         resigned_tampers = (
             ("T3_rank6_dups_fake", lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("all_6_walls_holonomy_ranking", ["v6-v7"] * 6), "T3_RANK_ORDER"),
             ("T3_rank6_inverted_fake", lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("all_6_walls_holonomy_ranking", ["v6-v7", "v1-v4", "v0-v4", "v2-v4", "v3-v4", "v1-v5"]), "T3_RANK_ORDER"),
@@ -1168,24 +1304,39 @@ class TestS85SecondaryAuditReplayAndCLI(unittest.TestCase):
             ("T1_hodge_3_3_fake", _t1_3_3, "T1_HODGE_NG"),
             ("T2_det_lsig_1_fake", _t2_det1, "T2_DET"),
             ("T6_det_k4_1_fake", _t6_det1, "T6_DK4_EXACT"),
+            ("S85R2_T3_decimal_5000_digits", lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("base_sum_geff_dec4", "9" * 5000 + ".0000"), "INT_TOO_LARGE"),
+            ("S85R2_T4_sy_q_zero_div", lambda p: p["t4_directed_ceer_loop_schur"]["symmetric_t1_t2_t3_q"].__setitem__(0, "0"), "T4_SY_POS"),
+            ("GPT6_T1_inc1_disj377", _gpt6_t1_inc1, "INT_OUT_OF_RANGE"),
+            ("GPT6_T2_mincut1_mask0", _gpt6_t2_mc1, "INT_OUT_OF_RANGE"),
+            ("S85R2_T4_unanchored_ab", _t4_unanchored_ab, "T4_A_EXACT"),
+            ("S85R2_T5_fake_budget", _t5_fake_budget, "INT_OUT_OF_RANGE"),
         )
-        for label, mut_fn, exp_code in resigned_tampers:
-            c_bad = copy.deepcopy(self.valid_cert)
-            mut_fn(c_bad["payload"])
-            c_bad = _resign(c_bad)
-            with self.assertRaises(O.S85Error, msg=f"{label}:SEC") as cm_s:
-                V.secondary_audit_payload(c_bad["payload"])
-            self.assertEqual(cm_s.exception.code, exp_code)
-            with self.assertRaises(O.S85Error, msg=f"{label}:FR0") as cm_0:
-                V.verify_certificate_dict(c_bad, full_replay=False, track_dir=_THIS_DIR)
-            self.assertEqual(cm_0.exception.code, exp_code)
-            with self.assertRaises(O.S85Error, msg=f"{label}:FR1") as cm_1:
-                V.verify_certificate_dict(c_bad, full_replay=True, track_dir=_THIS_DIR)
-            self.assertEqual(cm_1.exception.code, exp_code)
+        with tempfile.TemporaryDirectory() as td_rt:
+            for idx_rt, (label, mut_fn, exp_code) in enumerate(resigned_tampers):
+                c_bad = copy.deepcopy(self.valid_cert)
+                mut_fn(c_bad["payload"])
+                c_bad = _resign(c_bad)
+                with self.assertRaises(O.S85Error, msg=f"{label}:SEC") as cm_s:
+                    V.secondary_audit_payload(c_bad["payload"])
+                self.assertEqual(cm_s.exception.code, exp_code)
+                with self.assertRaises(O.S85Error, msg=f"{label}:FR0") as cm_0:
+                    V.verify_certificate_dict(c_bad, full_replay=False, track_dir=_THIS_DIR)
+                self.assertEqual(cm_0.exception.code, exp_code)
+                with self.assertRaises(O.S85Error, msg=f"{label}:FR1") as cm_1:
+                    V.verify_certificate_dict(c_bad, full_replay=True, track_dir=_THIS_DIR)
+                self.assertEqual(cm_1.exception.code, exp_code)
+                if label in ("S85R2_T3_decimal_5000_digits", "S85R2_T4_sy_q_zero_div"):
+                    p_cli = Path(td_rt) / f"bad_{idx_rt}.json"
+                    p_cli.write_bytes(O.canonical_json_bytes(c_bad))
+                    out_b, err_b = io.StringIO(), io.StringIO()
+                    with mock.patch.object(sys, "stdout", out_b), mock.patch.object(sys, "stderr", err_b):
+                        rc_cli = V.main(["--check", str(p_cli), "--json"])
+                    self.assertEqual(rc_cli, 2, msg=label)
+                    self.assertEqual(json.loads(err_b.getvalue())["code"], exp_code)
 
-        # FR0 accepts semantically valid re-signed minor change (e.g. best_unweighted_switch_mask 16->17), FR1 rejects!
+        # FR0 accepts semantically valid re-signed order swap (reversed sample bridges), FR1 rejects!
         c_sub = copy.deepcopy(self.valid_cert)
-        c_sub["payload"]["t2_signed_laplacian_and_double_cover"]["best_unweighted_switch_mask"] = 17
+        c_sub["payload"]["t1_line_graph_and_hodge"]["sample_disjoint_functor_bridges"].reverse()
         c_sub = _resign(c_sub)
         self.assertTrue(V.verify_certificate_dict(c_sub, full_replay=False)["valid"])
         with self.assertRaises(O.S85Error) as cm_fr1:

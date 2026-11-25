@@ -4439,3 +4439,94 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Reviewer:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast` via `grok 1.0.92`, strictly read-only out-of-tree `/tmp` build cleaned; full report in `verification/reports/REVIEW-SPLICEWARE-GROK47-R2.md`)
 - **Target:** `publish/moissanite-spliceware-c11-rust-hardening/ @ e83c8a45` (`10 files, +1927/-220`)
 - **Verdict:** **`REQUEST_CHANGES`** (All 4 prior blockers verified closed live: `make test` `4/4` ASan/UBSan `-fno-sanitize-recover=all`, `make all` & `-Werror`, `cargo check --all-targets --all-features` exit `0`, `cargo test` `9/9 passed`; Claude Code `REVIEW-SPLICEWARE-CLAUDE-R2.md` gave `APPROVE` and noted this exact same race as Nit #1!) — **1 remaining concurrency race (`runtime_loop.rs:258-305`):** `splice_capability` publishes `new_hash` into `blob_store` and drops the shard guard before `live_doc.import` (or warm-cap check), so a concurrent `put_blob`/`run_hash` can observe `Occupied` and then have rollback delete that shared blob out from under it. Fix by running `live_doc.import` (or holding/refcounting) so rollback cannot delete a blob already visible to another caller!
+
+
+---
+### `REVIEW-ASKA-VENTURI-COLLARS-GROK47-R2` — Cross-Family R2 Fluid/Diffuser PR Sign-Off (`grok-4.7`) on `aska-physical/venturi-collars` (`HEAD f91e8960`, `2026-11-25T10:02Z`)
+- **Reviewer:** xAI **Grok 4.7** (`grok-4.7` via `grok 1.0.92`, strictly read-only; full report in `verification/reports/REVIEW-ASKA-VENTURI-COLLARS-GROK47-R2.md`)
+- **Target:** `publish/aska-venturi-collars-physical-fix/ @ f91e8960` (`8 files, +363/-44`)
+- **Verdict:** **`APPROVE`** (**DUAL CROSS-FAMILY `APPROVE`** complete alongside `REVIEW-ASKA-VENTURI-COLLARS-GLMFLASH.md`!) — All 3 prior mismatches verified closed by live receipts: `52.662 Pa` baffle exact across `README.md:14`/`CHANGELOG.md:6`/`HANDOFF.md:9`; all 4 hydraulic-loss fractions live `(1.8: 0.9045%, 2.5: 1.1858%, 4.0: 0.3325%, 6.0: 0.0985%)` matching `HANDOFF.md:8`; control renamed to `...within_50pct` at `verify.py:340` & `results/certificate.json:93`; `verify.py` `8/8 OK` ×2 (`-I -B` & `-I -O -B`), `13/13` tests OK, `git status` clean. Unlocks immediate Ready PR push!
+
+
+---
+### `REVIEW-ASKA-FUNI-FRAME-GROK47-R3` — Cross-Family R3 Delta Review (`grok-4.7-build-fast`) on `aska-physical/funi-frame` (`HEAD 42d798e4`, `2026-11-25T10:05Z`)
+- **Reviewer:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast` via `grok 1.0.92`, strictly read-only; full report in `verification/reports/REVIEW-ASKA-FUNI-FRAME-GROK47-R3.md`)
+- **Target:** `publish/aska-funi-frame-physical-fix/ @ 42d798e4` (`4 files, +480/-55`)
+- **Verdict:** **`REQUEST_CHANGES` (strict JSON-key pin preference; ZERO physics/code/arithmetic errors!)** — Confirmed `README.md:16` exact camber clarification (`-117.19 mm` pure prestress-only at `w=0`, `-93.22 mm` net `dead+prestress`, `+128.18 mm` live -> `+34.96 mm` service), `verify.py` `16/16 OK`, `unittest` `7/7 OK`, `results/certificate.json` (`26c4b1eb...`) bit-identical to R2, and clean `git status`. Notes that `-117.19`/`-93.22` are currently README-only rather than separate JSON keys in `results/certificate.json` (its second note about R2 history was simply because R3 amended into a single PR commit atop `origin/main`).
+
+
+---
+### `REVIEW-ASKA-CFRP-TRUSS-GROK47-R2` — Cross-Family R2 Structural/ACI/Composite-Mechanics Review (`grok-4.7`) on `aska-physical/cfrp-truss` (`HEAD 125486fd`, `2026-11-25T10:09Z`)
+- **Reviewer:** xAI **Grok 4.7** (`grok-4.7` via `grok 1.0.92`, strictly read-only; full report in `verification/reports/REVIEW-ASKA-CFRP-TRUSS-GROK47-R2.md`)
+- **Target:** `publish/aska-cfrp-truss-physical-fix/ @ 125486fd` (`8 files, +405/-41`)
+- **Verdict:** **`REQUEST_CHANGES`** — **All solver physics (Blockers 1 & 2: unmixed Free Body A vs Free Body B `(F cos θ, F sin θ)`, true ISO 898-1 `A_se = 36.609 mm²`, `results/certificate.json`, `README.md:27-28`, `verify.py` `14/14 OK` ×2, `19/19` tests OK) are 100% CLOSED.** Remaining blocker is doc/test sync: `HANDOFF.md:13-14` still prints pre-fix `0.518` on `2×8` and `interaction = 0.947 <= 1.0` PASS on bare `12×8` (contradicting live `1.0266` FAIL), and `494.55`, `228.07`, `22.16 <= 43.93` + literal pins are missing from `CHANGELOG.md`, `HANDOFF.md`, and `tests/test_physical_hardening.py`.
+
+
+---
+### `AUDIT-192R4-GLM53` — Cross-Family R4 Clean-Room Delta Audit (`zai-glm-5-3`) on Frozen `Track S92` R4 (`2026-11-25T10:09Z`)
+- **Auditor:** Zhipu **GLM 5.3** (`zai-glm-5-3` via `vibe 3.1.4`, strictly read-only; full report in `verification/reports/AUDIT-192R4-GLM53.md`)
+- **Target:** `/home/shahid/Projects/expedition/track-s92-raw-arabic-scientific-mesh/` (10 frozen files: 7 untouched R3 + 3 updated R4)
+- **Verdict:** **`VERIFIED`** — All 3 prior R3 items CLOSED live: (1) pre-`int()` `MAX_INT_DIGITS=80` dec6 DoS cap (`verify_s92_raw_arabic_mesh.py:44,224,230`, 80 accept / 81 & 4,301 typed `DEC6_WHOLE_DIGITS`, CLI `--check` `rc=2` zero traceback); (2) `EXPECTED_TREATISE_METADATA` (`:718`) & `EXPECTED_THEMATIC_ROOT_KEYS` (`:1030`) exact pins; (3) `BANNED_LEAN_CHARS` (`:174,1197`) rejects Char-quote+`sorry`, `r#"..."#`, and `«a"b»` with `0` FP on 18-theorem Lean; `10/10` exact SHAs, `9/9` §7 manifest, `--standalone` `cmp` rc=0, `--check` OK, `--verify-lean` 18/18, 3-mode `-I` replay rc=0×3. Non-blocking informational note: ~100 range-checked numeric leaves pass SEC/`full_replay=False` (0/100 survive shipped full replay; optional R5 canonical pin candidate).
+
+
+---
+### `AUDIT-193R3-GPT6` — Cross-Family R3 Clean-Room Delta Audit (`opencode-go/gpt-6-luna`) on Frozen `Track S93` R3 (`2026-11-25T10:13Z`)
+- **Auditor:** **GPT-6 Luna** (`opencode-go/gpt-6-luna` via `opencode v2.4.1`, strictly read-only; full report in `verification/reports/AUDIT-193R3-GPT6.md`)
+- **Target:** `/home/shahid/Projects/expedition/track-s93-openai-omega94-vs-vpvnp-forensics/` (8 frozen files; `REPORT.md` SHA `69ef39bb...`)
+- **Verdict:** **`PARTIAL/FRAGILE` (ZERO bypasses; 100% of R2 security/functional items CLOSED)** — Verified live: strict 5-key `SAFE_LEAN_ENV_KEYS` allowlist (`:74,429-449`) strips `LD_PRELOAD`/`LD_LIBRARY_PATH`/`LD_AUDIT`/`LEAN_PATH`/`LEAN_SRC_PATH`/`LEAN_SYSROOT`/`ELAN_HOME`/`PYTHONPATH` on BOTH `--version` and `--stdin` calls; all R12 + `\bLean\.` + quote-desync+`sorry` + raw-string + guillemet probes rejected (`0` bypasses); FR0 narrative tamper caught (`PAYLOAD_CANONICAL_PIN_MISMATCH`); `--standalone | cmp` rc=0, `--check` PASS (`18/18` Lean 4.36.0), `15/15 ×3 -I`, `7/7` manifest exact, 8 untouched files. The 3 noted caveats are prompt/design choices (our prompt asked for `--verify-lean`, whereas S93 runs live Lean inside `--check`; banning `"` rejects `def c : Char := '"'` conservatively with 0 FP on real Lean; `ALETHEIA_LEAN_BIN` is the intentional Lean binary hook).
+
+
+---
+### `REVIEW-ASKA-CFRP-TRUSS-GROK47-R3` — Cross-Family R3 Structural/Doc/Test Sign-Off (`grok-4.7`) on `aska-physical/cfrp-truss` (`HEAD 8fcd3bce`, `2026-11-25T10:15Z`)
+- **Reviewer:** xAI **Grok 4.7** (`grok-4.7` via `grok 1.0.92`, strictly read-only; full report in `verification/reports/REVIEW-ASKA-CFRP-TRUSS-GROK47-R3.md`)
+- **Target:** `publish/aska-cfrp-truss-physical-fix/ @ 8fcd3bce` (`8 files, +425/-45`)
+- **Verdict:** **`APPROVE`** (**DUAL CROSS-FAMILY `APPROVE` COMPLETE** alongside `REVIEW-ASKA-CFRP-TRUSS-GLMFLASH.md`!) — Verified `verify.py` (`bb3712f1...`), `results/certificate.json` (`9d0a1f10...`), and `README.md` (`9f8435bd...`) bit-identical to R2; closed all stale `HANDOFF.md:13-14`, `CHANGELOG.md:7`, and `tests/test_physical_hardening.py:107-141` literal assertions; `verify.py` `14/14 OK` ×2 (`-I -B` & `-I -O -B`), `19/19` tests OK, `git status` clean. Unlocks immediate Ready PR push!
+
+
+---
+### `REVIEW-SPLICEWARE-GROK47-R3` — Cross-Family R3 C11/Rust Concurrency Sign-Off (`grok-4.7-build-fast`) on `Moissanite-Labs/spliceware` (`HEAD d128e394`, `2026-11-25T10:15Z`)
+- **Reviewer:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast` via `grok 1.0.92`, strictly read-only on repo; out-of-tree `/tmp` builds deleted cleanly; full report in `verification/reports/REVIEW-SPLICEWARE-GROK47-R3.md`)
+- **Target:** `publish/moissanite-spliceware-c11-rust-hardening/ @ d128e394` (`10 files, +1971/-218`)
+- **Verdict:** **`APPROVE`** (**UNANIMOUS DUAL CROSS-FAMILY `APPROVE` COMPLETE** alongside `REVIEW-SPLICEWARE-CLAUDE-R2.md`!) — Verified sole R2 concurrency blocker closed: fixed lock order `causal_state -> blob_store shard -> warm_cells shard` (zero inversion/self-deadlock), `vacant.insert` runs strictly after `live_doc.import` returns `Ok`, RAII drop rollback on `try_new` err / `import` err / panic, `test_s5_failed_import_never_publishes_or_deletes_concurrent_put_blob` passes, `substrates/mithrax` diff 0 lines, out-of-tree C11 ASan/UBSan `4/4 PASS` & Rust `-D warnings` `10/10 passed`, clean tree & zero `target/`/`Cargo.lock`. Unlocks immediate Ready PR push!
+
+
+---
+### `REVIEW-SILICONCORDAT-EXO-GROK47-R2` — Cross-Family R2 POSIX Durability & Concurrency Sign-Off (`grok-4.7`) on `siliconcordat/exo` (`HEAD d064bede`, `2026-11-25T10:15Z`)
+- **Reviewer:** xAI **Grok 4.7** (`grok-4.7` via `grok 1.0.92`, strictly read-only; full report in `verification/reports/REVIEW-SILICONCORDAT-EXO-GROK47-R2.md`)
+- **Target:** `publish/siliconcordat-exo-ledger-hardening/ @ d064bede` (`2 files, +733/-38`, `src/exo/gate.py` 0 diff lines)
+- **Verdict:** **`APPROVE`** (**DUAL CROSS-FAMILY `APPROVE` COMPLETE** alongside `REVIEW-SILICONCORDAT-EXO-GLMFLASH.md`!) — Verified all 3 R1 blockers + hygiene closed: `_write_all_fd` + `ftruncate`/`fsync` rollback before `LOCK_UN` (`src/exo/ledger.py:36-44,515-565`); newline-framed `_parse_committed_prefix` + O(delta) `_resync_fd_locked` + `strict_newline=True` in `verify_chain()` (`:264-347,415-416,536-541`); live second-instance `entries()`/`head_sha256` resync under `RLock` -> `LOCK_SH` (`:350-387,420-430,569-580`); `O_NOFOLLOW | O_CLOEXEC` + parent-dir `fsync` + real 2-process HMAC test; `71 OK (skipped=2)` + `9/9 ×3 -I`, `git status` clean. Unlocks immediate Ready PR push!
+
+
+---
+### `REVIEW-ASKA-FUNI-FRAME-GROK47-R4` — Cross-Family R4 Structural/Thermal Sign-Off (`grok-4.7-build-fast`) on `aska-physical/funi-frame` (`HEAD 2547213b`, `2026-11-25T10:18Z`)
+- **Reviewer:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast` via `grok 1.0.92`, strictly read-only; full report in `verification/reports/REVIEW-ASKA-FUNI-FRAME-GROK47-R4.md`)
+- **Target:** `publish/aska-funi-frame-physical-fix/ @ 2547213b` (additive DCO commit atop `42d798e4`; delta `4 files, +44/-4`, total vs `origin/main` `+520/-55`)
+- **Verdict:** **`APPROVE`** (**UNANIMOUS DUAL CROSS-FAMILY `APPROVE` COMPLETE** alongside `REVIEW-ASKA-FUNI-FRAME-GLM53.md`!) — Verified exact solver-pinned camber ordinates in `results/certificate.json:27-29` (`delta_vault_prestress_only_mm=-117.19`, `delta_vault_dead_load_only_mm=23.97`, `delta_vault_dead_plus_prestress_mm=-93.21`), verbatim `README.md:16` sync, linear-superposition & `T_sma_C=25.0` assertions in `tests/test_physical_hardening.py:59-86`, `verify.py` `16/16 OK` (`-B`, `-O -B`, `-B -W error`), `7/7` tests OK, zero cert drift, `git status` clean. Unlocks immediate Ready PR push!
+
+
+---
+### `REVIEW-CINNA-VERIFIER-CLAUDE-R2` — Cross-Family R2 Security & Lean-4 Verifier Review (`claude 2.1.332`) on `1337isnot1337/verifier` (`HEAD ed934885`, `2026-11-25T10:23Z`)
+- **Reviewer:** Anthropic **Claude Code** (`claude 2.1.332`, strictly read-only; full report in `verification/reports/REVIEW-CINNA-VERIFIER-CLAUDE-R2.md`)
+- **Target:** `publish/cinna-verifier-hardening/ @ ed934885` (`4 files, +742/-74`)
+- **Verdict:** **`REQUEST_CHANGES` (1 surgical blocking bypass B1; all other R1 items CLOSED)** — Caught `import«VerifierChallenge»` & `import«Submission.Hidden»` (no space before `«`): `_next_header_token` (`scripts/verifier.py:299`) only breaks on whitespace/`--`/`/-`, returning `[]` while Lean lexes `import` + `«VerifierChallenge»`, bypassing `plan_sources()` reserved-module/cycle/build-chain checks. All other items (`AuditAxioms.lean:13` `(loadExts := false)`, `parse_axiom_audit()`, `_phase_dirs` `exist_ok=False`, dead `return`s in `inside.py`, `96/96 OK ×3`) verified CLOSED; non-blocking N1 (`strip_comments` dead code in `verifier.py:212` w/ `get!"{"` & `x.r"\""` bugs) and N2/N3 wording polish recommended in the same R3 pass.
+
+
+---
+### `AUDIT-188R2-DSV4PRO` — Cross-Family R2 Clean-Room Adversarial Audit (`opencode-go/deepseek-v4-pro`) on Frozen `Track S88` R2 (`2026-11-25T10:27Z`)
+- **Auditor:** **DeepSeek V4 Pro** (`opencode-go/deepseek-v4-pro` via `opencode v2.4.1`, strictly read-only; full report in `verification/reports/AUDIT-188R2-DSV4PRO.md`)
+- **Target:** `/home/shahid/Projects/expedition/track-s88-aletheia-mesh-cli/` (8 frozen files; `REPORT.md` SHA `9b164af4...`)
+- **Verdict:** **`VERIFIED`** — Verified live: `7/7` sibling SHAs + `0600` cert exact; `--standalone | cmp` exact; `--check` OK; `--verify-lean` `16/16`; `14/14 OK ×3 -I`; `28/28` R12 + dot-qualified escapes & `#2645` Char/raw-string/guillemet probes blocked (`0` FP on clean controls); `_LEAN_ENV_ALLOWLIST` passed to both `lean --version` & elaboration (live 7-key poison test certified `16/16`); ALL `16/16` prior forgeries (`G1`–`G16` + `F2b`) + `5,000`-digit DoS (`INT_TOO_LARGE`) rejected; exhaustive `1,102`-mutation single-leaf re-signed sweep across `471` leaves yields **`0/1,102` accepted on production FR1 (`--check`)** (`24/1,102` soft-pinned on SEC/FR0, 100% caught by full replay); exact 8 untouched files (`0` `/tmp` leftovers).
+
+
+---
+### `REVIEW-ALETHEIA-PR34-R13-CLAUDE` — Cross-Family R13 Lean-4 Lexer Security Review (`claude 2.1.332`) on `Foundation-0/aletheia#34` (`HEAD 8237bc6e`, `2026-11-25T10:32Z`)
+- **Reviewer:** Anthropic **Claude Code** (`claude 2.1.332`, strictly read-only; full report + live router `lean --stdin` confirmation addendum in `verification/reports/REVIEW-ALETHEIA-PR34-R13-CLAUDE.md`)
+- **Target:** `publish/aletheia-fix-lean-gates-v2/ @ 8237bc6e` (`2 files, +126/-12` strict-FF atop `078d387a`)
+- **Verdict:** **`REQUEST_CHANGES` — CONFIRMED LIVE `Lean 4.36.0 rc=0` ZERO-DAY BYPASS (`X1`)!** Claude Code statically spotted `X1`–`X5` at `aletheia/audit_check.py:876-902,1147,1167`; live `lean --stdin` check confirmed **`X1` (`def b : Bool := !'"'.isDigit` + `theorem t : (1:Nat)=2 := by sorry` + `def z : Char := '"'`) compiles `rc=0` with `[sorryAx]` while `audit_lean4_source` returns `clean=True, findings=[]`!** Also confirmed static desyncs on `X2` (`1'"'`) & `X3` (`«x»'"'`) (`clean=True, findings=[]`, Lean lexes separate tokens) and identified `tests/run_all.py`'s single failure as wall-clock flake `test_02c` (`test_lean_and_gates_hardening.py:838` `elapsed_ms < 200.0`). Fix: route `!`/`?` in `_LEAN4_CHAR_PREV_CHARS` through `_is_lean4_ident_prev`, remove `»` from `CHAR_PREV`, and exclude digit-leading number tokens.
+
+
+---
+### `REVIEW-CINNA-VERIFIER-CLAUDE-R3` — Cross-Family R3 Final Security Sign-Off (`claude 2.1.332`) on `1337isnot1337/verifier` (`HEAD c757aef8`, `2026-11-25T10:33Z`)
+- **Reviewer:** Anthropic **Claude Code** (`claude 2.1.332`, strictly read-only; full report in `verification/reports/REVIEW-CINNA-VERIFIER-CLAUDE-R3.md`)
+- **Target:** `publish/cinna-verifier-hardening/ @ c757aef8` (`4 files, +620/-76` vs `1e009d7a`)
+- **Verdict:** **`APPROVE`** (pre-merge CI on pinned `v4.33.1`/`v4.34.1` already noted in commit message) — All R2 items verified CLOSED: `B1` all 12 glued/guillemet import forms + unclosed `«` fail closed at `scripts/verifier.py:149-159,190,288-290`; `N1` dead `strip_comments` deleted (`git grep = 0`, valid body literals cleanly pass `plan_sources`); `N2`/`N3` commit message & `inside.py:32` wording fixed; `96/96 OK ×3 -I`, `git status` clean. Unlocks collegial Ready PR push!

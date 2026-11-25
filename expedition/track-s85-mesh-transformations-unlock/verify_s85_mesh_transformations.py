@@ -225,24 +225,30 @@ _T6_KEYS = frozenset({
     "curvature_trichotomy_strictly_disjoint",
 })
 
-# R11+ Lean 4 static trust-escape rules (pure-Init algebraic file: forbids all quotes/guillemets)
+# R12 Lean 4 static trust-escape rules (pure-Init algebraic file: forbids all quotes/guillemets, dbg/panic, meta/elab)
 _LEAN4_BANNED_RE = re.compile(
-    r"(?<!\.)\b(?:sorry|admit|axiom|unsafe|native_decide|bv_decide|"
-    r"run_cmd|run_meta|initialize|builtin_initialize|"
+    r"\b(?:sorry|admit|axiom|unsafe|native_decide|bv_decide|sorryAx|ofReduceBool|ofReduceNat|"
+    r"trustCompiler|mkSorry|run_cmd|run_meta|initialize|builtin_initialize|"
     r"macro|macro_rules|elab|elab_rules|syntax|declare_syntax_cat|interpolatedStr|"
-    r"throwError|notation|prefix|infix|infixl|infixr|postfix|csimp|opaque|partial|set_option)\b"
-    r"|\b(?:sorryAx|ofReduceBool|ofReduceNat|trustCompiler|mkSorry|dbg_trace|dbgTrace|dbgTraceVal|dbgTraceIfShared|dbgSleep|dbgStackTrace)\b"
+    r"dbg_trace|dbg_sleep|dbg_stack_trace|dbgTrace|dbgTraceVal|dbgTraceValId|dbgTraceIfShared|dbgSleep|dbgStackTrace|"
+    r"panicCore|panicWithPosWithDecl|panicWithPos|throwError|"
+    r"notation|prefix|infix|infixl|infixr|postfix|csimp|opaque|partial|noncomputable|set_option)\b"
+    r"|\b(?:panic|unreachable|assert|debug_assert)!"
     r"|\b(?:debug|warn)\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry|sorry)\b"
-    r"|(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:extern|implemented_by|export|init|builtin_init)\b"
-    r"|(?<!\w)\+\s*native\b|\bnative\s*:=(?!\s*(?:Bool\.)?false\s*[),}])"
-    r"|\bDecide(?:Config|\.Config)\b|\bconfig\s*:=|\bwith\s+native\b|\{[^{}]*\bnative\b(?!\s*:=\s*(?:Bool\.)?false\s*[,}])"
-    r"|#(?:eval!?(?![\w'!?])|reduce(?![\w'!?])|exit(?![\w'!?])|guard_msgs(?![\w'!?])|print(?![\w'!?])(?!\s+axioms[ \t]+MeshTransformationsUnlock\.))"
+    r"|(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:extern|implemented_by|export|init|builtin_init|"
+    r"term_elab|command_elab|tactic|macro|macro_rules|"
+    r"builtin_term_elab|builtin_command_elab|builtin_tactic|builtin_macro|builtin_macro_rules)\b"
+    r"|(?<!\w)\+\s*native\b|\bnative\s*:=(?!\s*(?:Bool\.)?false[ \t]*[),}])"
+    r"|\bDecide(?:Config|\.Config)\b|\bconfig\s*:=|\bwith\s+native\b|\{[^{}]*\bnative\b(?!\s*:=\s*(?:Bool\.)?false[ \t]*[,}])"
+    r"|#(?:eval!?(?![\w'!?])|reduce(?![\w'!?])|check(?![\w'!?])|synth(?![\w'!?])|exit(?![\w'!?])|guard(?:_msgs)?(?![\w'!?])|"
+    r"print(?![\w'!?])(?!\s+axioms[ \t]+MeshTransformationsUnlock\.))"
     r"|(?:^|\n)[ \t]*(?:(?:public|private|meta)\s+)*import\s+"
     r"|[\"'«»]",
     flags=re.DOTALL,
 )
 _LEAN4_AXIOM_NONE_RE = re.compile(r"^'([^']+)' does not depend on any axioms$")
 _LEAN4_AXIOM_DEP_RE = re.compile(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$")
+_LEAN_ENV_ALLOWLIST = frozenset({"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "TERM"})
 
 
 # ---------------------------------------------------------------------------
@@ -562,6 +568,7 @@ def parse_canonical_rational_str(val: Any, label: str) -> Fraction:
 
 
 def parse_decimal_str_to_q(val: Any, places: int, label: str) -> Fraction:
+    oracle.require_exact_int(places, f"{label}.places", lo=1, hi=18)
     s = oracle.require_exact_str(val, label)
     neg = s.startswith("-")
     body = s[1:] if neg else s
@@ -569,6 +576,7 @@ def parse_decimal_str_to_q(val: Any, places: int, label: str) -> Fraction:
     oracle.require_ok(len(parts) == 2, "INVALID_DECIMAL", f"{label}: expected fixed decimal")
     int_s, frac_s = parts[0], parts[1]
     oracle.require_ok(oracle.is_ascii_digits(int_s), "INVALID_DECIMAL", f"{label}: bad integer part")
+    oracle.require_ok(len(int_s) <= oracle.MAX_INT_DIGITS, "INT_TOO_LARGE", f"{label}: integer part too large")
     oracle.require_ok(oracle.is_ascii_digits(frac_s) and len(frac_s) == places, "INVALID_DECIMAL", f"{label}: bad scale")
     oracle.require_ok(not (len(int_s) > 1 and int_s[0] == "0"), "INVALID_DECIMAL", f"{label}: leading zero")
     mag = int(int_s) * (10 ** places) + int(frac_s)
@@ -631,8 +639,21 @@ def static_gate_lean4_source(source: str) -> None:
     oracle.require_ok(m is None, "LEAN4_TRUST_ESCAPE", f"banned Lean construct: {m.group(0)!r}" if m else "")
     for thm in oracle.LEAN_THEOREM_NAMES:
         short = thm.split(".")[-1]
-        oracle.require_ok(f"theorem {short}" in cleaned, "LEAN4_MISSING_THEOREM", f"missing {short}")
-        oracle.require_ok(f"#print axioms {thm}" in cleaned, "LEAN4_MISSING_PRINT_AXIOMS", f"missing #print axioms {thm}")
+        oracle.require_ok(
+            re.search(rf"(?m)^[ \t]*theorem[ \t]+{re.escape(short)}\b", cleaned) is not None,
+            "LEAN4_MISSING_THEOREM",
+            f"missing {short}",
+        )
+        oracle.require_ok(
+            re.search(rf"(?m)^[ \t]*#print[ \t]+axioms[ \t]+{re.escape(thm)}[ \t]*$", cleaned) is not None,
+            "LEAN4_MISSING_PRINT_AXIOMS",
+            f"missing #print axioms {thm}",
+        )
+
+
+def _clean_lean_env() -> dict[str, str]:
+    """Allowlisted child env for live Lean subprocesses (scrubs LEAN_PATH/LEAN_OPTS/ELAN_*/LAKE_*/LD_*)."""
+    return {k: v for k, v in os.environ.items() if k in _LEAN_ENV_ALLOWLIST}
 
 
 def resolve_lean_binary() -> str:
@@ -709,14 +730,15 @@ def verify_lean4_file_live(lean_path: Path, *, require_pinned_sha: bool = True) 
         raise oracle.S85Error("INVALID_UTF8", "Lean source not UTF-8") from exc
     static_gate_lean4_source(src)
     lean_bin = resolve_lean_binary()
+    lean_env = _clean_lean_env()
     try:
-        v_proc = subprocess.run([lean_bin, "--version"], capture_output=True, text=True, timeout=30, check=False)
+        v_proc = subprocess.run([lean_bin, "--version"], env=lean_env, capture_output=True, text=True, timeout=30, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise oracle.S85Error("LEAN_EXEC_ERROR", "lean --version failed") from exc
     oracle.require_ok(v_proc.returncode == 0 and "4.36.0" in v_proc.stdout, "LEAN_VERSION_MISMATCH", "Lean 4.36.0 required")
     try:
         # Execute via --stdin on the exact verified bytes to eliminate read-to-compile TOCTOU
-        proc = subprocess.run([lean_bin, "--stdin"], input=src, capture_output=True, text=True, timeout=120, check=False)
+        proc = subprocess.run([lean_bin, "--stdin"], input=src, env=lean_env, capture_output=True, text=True, timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise oracle.S85Error("LEAN_EXEC_ERROR", "lean elaboration failed") from exc
     oracle.require_ok(proc.returncode == 0, "LEAN_COMPILE_FAIL", f"lean rc={proc.returncode}")
@@ -781,14 +803,20 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
 
     # T1: Line-graph & Hodge invariants
     t1 = _require_exact_dict(payload["t1_line_graph_and_hodge"], _T1_KEYS, "t1")
-    v_lg = oracle.require_exact_int(t1["line_graph_vertices"], "t1.v", lo=28, hi=28)
-    inc_lg = oracle.require_exact_int(t1["line_graph_incident_edges"], "t1.inc", lo=1, hi=378)
-    disj_lg = oracle.require_exact_int(t1["line_graph_disjoint_pairs"], "t1.disj", lo=1, hi=378)
-    oracle.require_ok(inc_lg + disj_lg == v_lg * (v_lg - 1) // 2, "T1_COUNT_MISMATCH", "inc + disj != C(28,2)")
-    d_tag = oracle.require_exact_int(t1["disjoint_same_operator_tag_bridges"], "t1.dtag", lo=1, hi=disj_lg)
-    oracle.require_exact_int(t1["disjoint_same_class_and_tag_bridges"], "t1.dct", lo=1, hi=d_tag)
+    oracle.require_exact_int(t1["line_graph_vertices"], "t1.v", lo=28, hi=28)
+    oracle.require_exact_int(t1["line_graph_incident_edges"], "t1.inc", lo=168, hi=168)
+    oracle.require_exact_int(t1["line_graph_disjoint_pairs"], "t1.disj", lo=210, hi=210)
+    oracle.require_exact_int(t1["disjoint_same_operator_tag_bridges"], "t1.dtag", lo=18, hi=18)
+    oracle.require_exact_int(t1["disjoint_same_class_and_tag_bridges"], "t1.dct", lo=11, hi=11)
     by_tag = _require_exact_dict(t1["disjoint_bridges_by_tag"], _T1_TAG_KEYS, "t1.by_tag")
-    oracle.require_ok(sum(oracle.require_exact_int(v, "t1.tagv", lo=1, hi=disj_lg) for v in by_tag.values()) == d_tag, "T1_TAG_SUM", "by_tag sum")
+    for tk, tv_exp in (
+        ("BOUNDARY_WALL", 5),
+        ("GAUGE_QUOTIENT", 3),
+        ("HOLONOMY_CURVATURE", 3),
+        ("PHASE_CROSSOVER", 4),
+        ("SCHUR_PUSHFORWARD", 3),
+    ):
+        oracle.require_exact_int(by_tag[tk], f"t1.tag.{tk}", lo=tv_exp, hi=tv_exp)
     oracle.require_ok(type(t1["sample_disjoint_functor_bridges"]) is list, "T1_SAMPLE", "samples type")
     oracle.require_ok(len(t1["sample_disjoint_functor_bridges"]) > 0, "T1_SAMPLE", "samples empty")
     for s_item in t1["sample_disjoint_functor_bridges"]:
@@ -819,10 +847,10 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_exact_int(t2["gauges_exhaustively_checked"], "t2.gauges", lo=128, hi=128)
     mw = parse_canonical_rational_str(t2["min_weighted_frustration_cut_q"], "t2.mw")
     mq = parse_canonical_rational_str(t2["min_weighted_quadratic_energy_q"], "t2.mq")
-    oracle.require_ok(mw > 0, "T2_FRUST_POS", "weighted cut <= 0")
+    oracle.require_ok(mw == 6, "T2_FRUST_MW", "min weighted cut != 6")
     oracle.require_ok(mq == 4 * mw, "T2_FRUST_EQ", "weighted energy mismatch")
-    oracle.require_exact_int(t2["min_unweighted_frustration_cut"], "t2.mu", lo=1, hi=6)
-    oracle.require_exact_int(t2["best_unweighted_switch_mask"], "t2.mask", lo=0, hi=127)
+    oracle.require_exact_int(t2["min_unweighted_frustration_cut"], "t2.mu", lo=5, hi=5)
+    oracle.require_exact_int(t2["best_unweighted_switch_mask"], "t2.mask", lo=119, hi=119)
     oracle.require_exact_int(t2["double_cover_nodes"], "t2.dc_n", lo=16, hi=16)
     oracle.require_exact_int(t2["double_cover_positive_edges"], "t2.dc_pe", lo=56, hi=56)
     oracle.require_exact_int(t2["double_cover_negative_edges"], "t2.dc_ne", lo=0, hi=0)
@@ -930,6 +958,8 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_ok(len(ab) == 2, "T4_AB_LEN", "a,b len 2")
     a_q = parse_canonical_rational_str(ab[0], "t4.a")
     b_q = parse_canonical_rational_str(ab[1], "t4.b")
+    oracle.require_ok(a_q == Fraction(3, 2), "T4_A_EXACT", "a != 3/2")
+    oracle.require_ok(b_q == Fraction(1, 3), "T4_B_EXACT", "b != 1/3")
     rho_q = parse_canonical_rational_str(t4["monodromy_rho_q"], "t4.rho")
     gf = parse_canonical_rational_str(t4["g_loop_forward_q"], "t4.gf")
     gr = parse_canonical_rational_str(t4["g_loop_reversed_q"], "t4.gr")
@@ -938,16 +968,14 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     sr = parse_canonical_rational_str(t4["readout_schur_reversed_q"], "t4.sr")
     adj = parse_canonical_rational_str(t4["adjoint_gain_direction_invariant_q"], "t4.adj")
     oracle.require_ok(rho_q == a_q * b_q, "T4_RHO_EQ", "rho != a*b")
-    oracle.require_ok(0 < rho_q < 1, "T4_RHO_RNG", "rho not in (0,1)")
     oracle.require_ok(gf == 1 + b_q * b_q, "T4_GF", "g_loop_fwd")
     oracle.require_ok(gr == 1 + a_q * a_q, "T4_GR", "g_loop_rev")
     oracle.require_ok(asym_q == gr / gf, "T4_ASYM_EQ", "asym != gr/gf")
-    oracle.require_ok(asym_q > 1, "T4_ASYM_GT1", "asym <= 1")
     oracle.require_ok(sf == (1 - rho_q) ** 2 / gf, "T4_SF", "readout_fwd")
     oracle.require_ok(sr == (1 - rho_q) ** 2 / gr, "T4_SR", "readout_rev")
     oracle.require_ok(adj == Fraction(1) / (1 - rho_q), "T4_ADJ", "adjoint_gain")
     oracle.require_ok(t4["directional_curvature_asymmetry_dec4"] == oracle.dec_from_q(asym_q, 4), "T4_DEC", "asym dec")
-    oracle.require_ok(parse_canonical_rational_str(t4["epistemic_curl_frobenius_sq_q"], "t4.curl") > 0, "T4_CURL", "curl <= 0")
+    oracle.require_ok(parse_canonical_rational_str(t4["epistemic_curl_frobenius_sq_q"], "t4.curl") == 2, "T4_CURL", "curl != 2")
     nn_l = t4["nonnormal_t1_t2_t3_t10_q"]
     sy_l = t4["symmetric_t1_t2_t3_q"]
     bo_l = t4["transient_boost_over_symmetric_t1_t2_t3_q"]
@@ -960,19 +988,22 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     nn_q = [parse_canonical_rational_str(x, "t4.nn") for x in nn_l]
     sy_q = [parse_canonical_rational_str(x, "t4.sy") for x in sy_l]
     bo_q = [parse_canonical_rational_str(x, "t4.bo") for x in bo_l]
+    oracle.require_ok(
+        nn_q == [Fraction(17, 4), Fraction(65, 16), Fraction(145, 64), Fraction(1601, 1048576)],
+        "T4_NN_EXACT",
+        "nn trajectory mismatch",
+    )
     for idx in range(3):
-        oracle.require_ok(nn_q[idx] > 1, "T4_OVERSHOOT", f"nn[{idx}] <= 1")
-    oracle.require_ok(nn_q[3] < 1, "T4_DECAY", "nn[3] >= 1")
+        oracle.require_ok(sy_q[idx] > 0, "T4_SY_POS", f"sy[{idx}] <= 0")
+    oracle.require_ok(sy_q == [Fraction(1, 4), Fraction(1, 16), Fraction(1, 64)], "T4_SY_EXACT", "sy trajectory mismatch")
     for idx in range(3):
         oracle.require_ok(bo_q[idx] == nn_q[idx] / sy_q[idx], "T4_BOOST_EQ", "boost ratio")
-        oracle.require_ok(bo_q[idx] > 1, "T4_BOOST_GT1", "boost <= 1")
     ung = parse_canonical_rational_str(t4["ungated_monodromy_divergent_q"], "t4.ung")
     gam = parse_canonical_rational_str(t4["law3_damping_gamma_q"], "t4.gam")
     gat = parse_canonical_rational_str(t4["gated_monodromy_contractive_q"], "t4.gat")
-    oracle.require_ok(ung > 1, "T4_UNG", "ungated <= 1")
-    oracle.require_ok(0 < gam < 1, "T4_GAM", "gamma not in (0,1)")
+    oracle.require_ok(ung == Fraction(3, 2), "T4_UNG", "ungated != 3/2")
+    oracle.require_ok(gam == Fraction(1, 3), "T4_GAM", "gamma != 1/3")
     oracle.require_ok(gat == gam * ung, "T4_GAT_EQ", "gated != gamma*ung")
-    oracle.require_ok(gat < 1, "T4_GAT_LT1", "gated >= 1")
     _require_inertia(t4["gated_h_pc_inertia"], [2, 0, 0], "t4.hpc_in")
     oracle.require_ok(parse_canonical_rational_str(t4["gated_h_pc_det_q"], "t4.hpc_det") == (1 - gat) ** 2, "T4_HPC_DET", "det H_PC")
 
@@ -990,15 +1021,15 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
 
     h4 = _require_exact_dict(t5["h4_sovereign_8gib_stack"], _T5_H4_KEYS, "t5.h4")
     vbud = oracle.require_exact_int(h4["vram_budget_mib"], "t5.h4.bud", lo=8192, hi=8192)
-    oracle.require_exact_int(h4["materialized_45bpw_oom_mib"], "t5.h4.oom", lo=vbud + 1, hi=65536)
-    b_mib = oracle.require_exact_int(h4["stack_30bpw_cce_base_mib"], "t5.h4.base", lo=1, hi=vbud)
-    l_mib = oracle.require_exact_int(h4["lora_r64_mib"], "t5.h4.lora", lo=1, hi=vbud)
-    c_mib = oracle.require_exact_int(h4["csr_sidecar_mib"], "t5.h4.csr", lo=1, hi=vbud)
+    oracle.require_exact_int(h4["materialized_45bpw_oom_mib"], "t5.h4.oom", lo=8256, hi=8256)
+    b_mib = oracle.require_exact_int(h4["stack_30bpw_cce_base_mib"], "t5.h4.base", lo=3044, hi=3044)
+    l_mib = oracle.require_exact_int(h4["lora_r64_mib"], "t5.h4.lora", lo=192, hi=192)
+    c_mib = oracle.require_exact_int(h4["csr_sidecar_mib"], "t5.h4.csr", lo=64, hi=64)
     f_mib = oracle.require_exact_int(h4["full_4way_stack_mib"], "t5.h4.full", lo=1, hi=vbud - 1)
     hr_mib = oracle.require_exact_int(h4["headroom_mib"], "t5.h4.hr", lo=1, hi=vbud)
     oracle.require_ok(f_mib == b_mib + l_mib + c_mib, "T5_H4_SUM", "MiB sum")
     oracle.require_ok(hr_mib == vbud - f_mib, "T5_H4_HR", "headroom sum")
-    oracle.require_ok(parse_canonical_rational_str(h4["csr_overhead_ratio_q"], "t5.h4.csrr") < 1, "T5_CSR", "csr ratio >= 1")
+    oracle.require_ok(parse_canonical_rational_str(h4["csr_overhead_ratio_q"], "t5.h4.csrr") == Fraction(26, 35), "T5_CSR", "csr ratio != 26/35")
     oracle.require_exact_int(h4["subsets_checked"], "t5.h4.sub", lo=16, hi=16)
     oracle.require_exact_int(h4["proper_subsets_failed"], "t5.h4.fail", lo=15, hi=15)
     oracle.require_ok(oracle.require_bool(h4["only_full_4body_feasible"], "t5.h4.only4") is True, "T5_FALSE", "only4")

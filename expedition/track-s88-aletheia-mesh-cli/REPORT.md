@@ -17,8 +17,8 @@
 - **CLI Modes (One Primary Mode Flag Per Invocation + Optional `--json`):**
   - `--analyze <mesh.json> [--json]` — executes full Orders 1–4 convergence analysis, all 6 structural mesh transformations (`T_1`–`T_6`), Top Blow-Up Unlock ranking, and Law-3 contagion firewall simulation on any external typed mesh file.
   - `--parametric <N> [--json]` — generates and analyzes a deterministic typed $K_N$ mesh for any $N \in [4, 16]$ live.
-  - `--check <cert.json> [--json]` — Zone-B strict canonical JSON validation, field-complete `secondary_audit_payload`, full pure-$\mathbb{Z}/\mathbb{Q}$ replay, and static R10+ Lean bundle verification (runs cleanly even on Lean-less CI runners).
-  - `--verify-lean <file.lean> [--json]` — pinned SHA-256 + R10+ end-anchored static anti-bypass gate + zero-TOCTOU private temp `Lean 4.36.0` kernel elaboration + exact-set `#print axioms` check (fails closed `LEAN_BINARY_UNAVAILABLE` if `lean` is absent).
+  - `--check <cert.json> [--json]` — Zone-B strict canonical JSON validation, field-complete `secondary_audit_payload` (pinned S83 $K_8$ algebraic/rational invariants, distinct pair/triple/node/component validation, bounded `<= 2467`-digit rational & non-negative 4-decimal parsing), full pure-$\mathbb{Z}/\mathbb{Q}$ replay, and static R12 Lean bundle verification (runs cleanly even on Lean-less CI runners).
+  - `--verify-lean <file.lean> [--json]` — pinned SHA-256 + R12 static anti-bypass gate (blocking dot-qualified `_root_.sorryAx`/`Lean.ofReduce*`, `dbgTrace*`/`dbgSleep`/`dbgStackTrace`, `panic!`/`unreachable!`/`panicWithPos*`, `set_option`/`warn.sorry`, `bv_decide`, `noncomputable`, `@[export|init|builtin_init|term_elab|command_elab|tactic|macro*]`, `#guard`/`#guard_msgs`/`#check`/`#synth`, `config :=`, `with native`, line-anchored public `theorem` & `#print axioms`) + allowlisted `env` scrubbing (`LEAN_PATH`/`LEAN_OPTS`/`ELAN_*`/`LEAN_CC`/`LD_*`) + zero-TOCTOU private temp `Lean 4.36.0` kernel elaboration + exact-set `#print axioms` check (fails closed `LEAN_BINARY_UNAVAILABLE` if `lean` is absent).
   - `--standalone [--json]` — recomputes the canonical Track S88 certificate live byte-for-byte.
   - `--write <cert.json> [--json]` — atomic `0o600` `dir_fd` write with pre-replace `lstat` TOCTOU protection.
 
@@ -34,7 +34,7 @@ Running `T_3` Auto-Blow-Up Mediator Ranker live on `Track S83`'s frozen $K_8$ (`
 | **#2** | **`v1-v5`** | `BOUNDARY_WALL` | `5` | `1` | **`-4`** (`22 -> 18`) | `+11.7597` | `-0.8908` | `[11.2588, 11.2690]` | **True** | `[1.8848, 1.8872]` |
 | #3 | `v2-v4` | `HOLONOMY_CURVATURE` | `3` | `3` | `0` (`22 -> 22`) | **`+13.6664`** (#1) | **`-1.5755`** (#1) | `[13.8633, 13.8735]` | **True** | `[2.3137, 2.3169]` |
 | #4 | `v3-v4` | `BOUNDARY_WALL` | `3` | `3` | `0` (`22 -> 22`) | `+13.6454` | `-1.5694` | `[13.7607, 13.7710]` | **True** | `[2.3137, 2.3169]` |
-| #5 | `v0-v4` | `BOUNDARY_WALL` | `3` | `3` | `0` (`22 -> 22`) | `+12.8682` | `-1.4551` | `[13.7695, 13.7812]` | **True** | `[2.3137, 2.3169]` |
+| #5 | `v0-v4` | `BOUNDARY_WALL` | `3` | `3` | `0` (`22 -> 22`) | `+12.8682` | `-1.4551` | `[13.7695, 13.7813]` | **True** | `[2.3137, 2.3169]` |
 | #6 | `v1-v4` | `KREIN_INERTIA` | `2` | **`4`** | **`+2`** (`22 -> 24`) | `+13.5211` | `-1.5474` | **`[13.8838, 13.8940]`** (#1) | **True** | `[2.3201, 2.3232]` |
 
 ### Explicit Law-5 Discovery: The `v4` Multi-Wall Star Pareto Obstruction
@@ -97,20 +97,22 @@ Compiled directly under `Lean 4.36.0` (`rc = 0`, `0` stderr bytes, `0` warnings,
 | 15 | `t6_kron_coarsening_and_three_regime_curvature` | Universal `∀ w12 w13 w23` | `T_6` Kron/Curvature | `[propext, Quot.sound]` |
 | 16 | `law3_contagion_firewall_exact_zero_vs_amplification` | Universal `∀ N w eps u` | Law-3 Firewall | `[propext, Quot.sound]` |
 
+> **Scope Calibration (Lean vs. Pure-$\mathbb{Q}$ Python):** `AletheiaMeshEngine.lean` (`Thms 1–16`) machine-checks the pure-`Init` universal algebraic, combinatorial, Boolean, 3-node/4-node, and uniform-weight scalar structural laws plus the `K_8`/`K_16` ground silo-cut witnesses (`Thms 4–5`). Full heterogeneous `K_8`/`K_16` matrix spectra, `3×3` discrete Lyapunov SPD inertia (`P - M^T P M = I`), the `14/14` proper-subset VRAM/CSR ledger, and $K_8 \to K_4$ Kron Gram inertias are independently certified in exact pure-$\mathbb{Z}/\mathbb{Q}$ arithmetic inside `aletheia_mesh_engine.py` and `verify_aletheia_mesh.py`.
+
 ---
 
-## 5. Post-Last-Edit Verification Receipts & Frozen 8-File Inventory
+## 5. Post-Last-Edit Verification Receipts (R2 Hardened) & Frozen 8-File Inventory
 
 All gates executed clean post-last-code-edit (`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1`, CPU-only, zero GPU touch):
 
-- **3-Mode R4 Parity (`-I -B`, `-I -O -B`, `-I -B -W error`) + `PYTHONHASHSEED=42` + `umask 077` (`0o600` bit-identical) + CI `chmod 644` RO-Dir + Bare `env -i PATH=/usr/bin:/bin` Lean-Less CI (`0` skips!):** `test_s88_aletheia_mesh_r5.py` **`14/14 OK ×6`** (`LEAN_LESS_REQUIRE_RC=1`, `LEAN_LESS_VERIFY_LEAN_RC=2`, live `cd -L` symlink `$PWD` `LIVE_PWD_SYMLINK_RC=2`).
-- **Live `Track S83` Parity & Direct Lean:** `--analyze s83_epistemic_mesh_certificate.json --json` matches embedded `analysis_sha256 = e6ff8223...` bit-for-bit (`LIVE_S83_PARITY_EXACT=True`); `--standalone` matches `s88_aletheia_mesh_certificate.json` verbatim; `--verify-lean` passes all `16/16` theorems (`0` warnings, end-anchored R10+ static gate blocking `decide (native := false || true / == / != / .not / \n || true / Bool.false || true)` with `0` FP on `decide (native := false)` & `decide (native := Bool.false)`); scratch `lake build` clean (`4 jobs, 0 warnings`).
+- **11-Env `-I` Parity (`0` Skips!):** `test_s88_aletheia_mesh_r5.py` **`14/14 OK ×11`** across `-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42`, `umask 077`, `env -i PATH=/usr/bin:/bin HOME=/nonexistent` (Lean-less), `HOME=/nonexistent` + `ALETHEIA_LEAN_BIN` (live Lean), bare `env -i PATH=/usr/bin:/bin` (`-I -B`, `-I -O -B`, `-I -B -W error`, `LEAN_LESS_REQUIRE_RC=1`, `LEAN_LESS_VERIFY_LEAN_RC=2`), and CI `chmod 644` inside `0o555` RO-dir.
+- **Live `Track S83` Parity, Direct Lean 4.36.0, R12 & Live `LEAN_PATH` Hijack Immunity:** `--analyze s83_epistemic_mesh_certificate.json --json` matches embedded `analysis_sha256 = e6ff8223...` bit-for-bit (`S83_PARITY=True`); `--standalone` matches `s88_aletheia_mesh_certificate.json` verbatim (`STANDALONE_CMP=EXACT`); `--parametric 4..16` passes `13/13`; `--verify-lean` verifies all `16/16` theorems (`0` warnings); R12 static scanner blocks all `AUDIT-188` `S88-VER-01` escapes (`_root_.sorryAx`, `set_option warn.sorry false`, `dbgTrace*`, `ATK10`/`ATK11`/`ATK11b`, `panic!`, `unreachable!`, `panicWithPosWithDecl`, `noncomputable`, `#guard`, `#guard_msgs`, `#check`, `#synth`, `@[export|init|builtin_init|tactic|macro*]`, `private theorem` shadowing) with `0` FP on clean controls; live `Init.olean` `LEAN_PATH` + `LEAN_OPTS` hijack breaks un-scrubbed `lean` (`rc=1`) while scrubbed `verify_lean4_file_live` verifies `16/16` cleanly; all `16/16` `S88-VER-02` re-signed semantic forgeries (`G1–G16`, `F2b`) + `5,000`-digit rational string DoS rejected across `SEC`, `FR0`, and `FR1`.
 - **Direct 4-Surface v2.1 `zone_b_fuzzer` (Zero Wrappers):** **`82 / 82 PASS`** (`CLI 25/25`, `FR1 19/19`, `FR0 19/19`, `SEC 19/19`; `byp = 0, cr = 0`).
-- **Official `aletheia-fast-mutate --guards require_ok --workers 2 --timeout 180 --max-mutants 0`:** **`251 / 251 KILLED (100.0%)`** (`aletheia_mesh_engine.py 63/63`, `verify_aletheia_mesh.py 188/188`; `survived = 0, truncated = False, null_mutant = passed ×2`).
-- **Null-Checked Whole-File DFS AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`):** **`268 / 268 KILLED (100.0%)`** (`aletheia_mesh_engine.py 64/64`, `verify_aletheia_mesh.py 204/204`; `null_ok = True ×2, survived = 0, timeouts = 0`).
+- **Official `aletheia-fast-mutate --guards require_ok --workers 2 --timeout 180 --max-mutants 0`:** **`262 / 262 KILLED (100.0%)`** (`aletheia_mesh_engine.py 63/63`, `verify_aletheia_mesh.py 199/199`; `survived = 0, truncated = False, null_mutant = passed ×2`).
+- **Null-Checked Whole-File DFS AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`):** **`284 / 284 KILLED (100.0%)`** (`aletheia_mesh_engine.py 19 sites / 64/64`, `verify_aletheia_mesh.py 52 sites / 220/220`; `null_ok = True ×2, survived = 0, timeouts = 0`).
 - **Dual `aletheia audit-check --lean-audit --strict-ancestors --safety-scan --scripts verify_aletheia_mesh.py test_s88_aletheia_mesh_r5.py`:** Verified `PASS ×2` post-report freeze (`8` files, `2/2` R4, `1/1` Lean `0` findings/`0` notices, `0` leaks/tilde/bare-asserts/CRLF/safety/`test_28` hits).
 
-### Frozen 8-File Package Inventory (`7` Sibling SHA-256s + `REPORT.md`)
+### Frozen 8-File Package Inventory (`5` Untouched Core + `2` R2 Hardened + `REPORT.md`)
 
 | File | Lines | Bytes | Mode | SHA-256 |
 | :--- | ---: | ---: | :---: | :--- |
@@ -119,6 +121,6 @@ All gates executed clean post-last-code-edit (`OPENBLAS_NUM_THREADS=1 OMP_NUM_TH
 | `lakefile.toml` | `6` | `130` | `0o644` | `1c56c871a1e71e84e1e8d61b7065c4e61b851b977af74e0e0b8f49753f873f59` |
 | `lean-toolchain` | `1` | `25` | `0o644` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
 | `s88_aletheia_mesh_certificate.json` | `1` | `17513` | `0o600` | `e8f8cbd0abf709b054874472d0868a2d385956b92c917033a2051fb30433a096` |
-| `test_s88_aletheia_mesh_r5.py` | `1354` | `86625` | `0o644` | `6ad86a8d87aa14240afa60d66dd5f5a4dd7a2b6573ec5170c9e9910c5a35c160` |
-| `verify_aletheia_mesh.py` | `1455` | `66903` | `0o644` | `dde48bd1ef3f107e667f641140ca7542d93b93cb7a712db4f78b0dbef319dea2` |
+| `test_s88_aletheia_mesh_r5.py` | `1611` | `105150` | `0o644` | `062923d2ea12ad1eb3e7e811877195b18eda928cd48db7e316641cd8eba578fb` |
+| `verify_aletheia_mesh.py` | `1517` | `70587` | `0o644` | `6dc83ea1b92b7449beaedb3ff8c8933ba95a6479b9309c3d52778ef9c2fa7f12` |
 | `REPORT.md` | *(this file)* | *(external SHA)* | `0o644` | *(pinned externally to avoid circular self-hash)* |

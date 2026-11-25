@@ -21,7 +21,7 @@
   2. **Live Borromean 4-Way `8,192 MiB` Training Ablation:** Every proper `< 4`-pillar subset fails on real `Qwen2.5-3B` (`N = 4,096`, FP32 LoRA + FP32 AdamW, activation checkpointing): `No-S78` (full BF16 fine-tune), `No-S73` (BF16 + LoRA `r = 64, 128` + `CCE-Det`), and `No-S80` (`3.0 bpw + CSR` and `4.5 bpw` + materialized FP32 CE) all hit **live CUDA OOM**; `No-S79` (`3.0 bpw` without CSR) fits VRAM (`4,260.34 MiB`) but degrades step-0 loss (`2.08110` vs. `2.07185` nats), inflates WikiText-2 KL by `+10.97%`, and fails `0/5` `S77` carry. The **full 4-way Sovereign Stack** fits across **`r = 16` (`3,632.18 MiB`), `r = 64` (`4,893.30 MiB` alloc / `5,582.00 MiB` reserved, monotonic 5-step loss descent `2.07185 -> 1.05223` nats `-49.21%`, `2/2` bit-identical final parameter SHA-256 `22953dcb...`), and `r = 128` (`6,594.55 MiB` alloc / `7,086.00 MiB` reserved, `+1,597.45 MiB` headroom)**.
   3. **Live `S79` $\le 1/160$ (`0.625%`) Hessian-CSR Crossover Sweep on Real `3.0 bpw QuadSnake`:** Monotonic KL drop across `0.125% -> 0.250% -> 0.500%` on disjoint WikiText-2 test and CPython stdlib (`4,088` eval tokens each, `0` piconats dequant-eval parity). At `0.500%` (`13,872,492` nnz = `56.86 MiB`, `+0.1719 bpw` incl. `rowptr`, $\rho_s = 128449/25690112 < 1/160$), Hessian-CSR captures **`31.01%`** of total sensitivity ($S_{\text{out}}/S_{\text{bulk}} = 44.95\%$, `S79` crossover ratio **`0.8624 < 1`** at $M = 5/4$), beats same-byte `0.500%` Raw-`|E|` CSR by **`2.0288×` (WikiText-2)** and **`7.6903×` (CPython stdlib)**, and extends the `S78` joint-MDL break-even horizon by **`1.1097×` / `1.0631×`**.
   4. **Live `S77` Mellin-GLU Carry-Circuit Spot-Check (`3.0 bpw` & `4.5 bpw`):** Blind quantization fails `0/5` at both bitrates (`80.985` / `80.884`). Same-budget `0.50%` magnitude-only CSR passes `5/5` at `4.5 bpw` **but fails `4/5` at `3.0 bpw` (`1.246159 >= 0.5`)**. Sensitivity-weighted `0.50%` Hessian-CSR rescues **all `5/5` scales (`0.315180 < 0.5`, exact FP32 parity)** using only **`16/2,621` (`0.61%`)** of the CSR budget.
-  5. **Formal Certification Stack:** Pure-$\mathbb{Z}/\mathbb{Q}$ oracle + Zone-B hardened verifier + `17/17` pure-`Init` `Lean 4.36.0` companion (`16` universal `∀` + `1` anchored live witness) achieving `82/82` 4-surface v2.1 ZBF, `227/227` (`100.0%`) `aletheia-fast-mutate`, `86/86` (`100.0%`) whole-file DFS AST `BoolOp`, and 10-mode CI parity (including `0`-skip bare `env -i` Lean-less CI).
+  5. **Formal Certification Stack:** Pure-$\mathbb{Z}/\mathbb{Q}$ oracle + Zone-B hardened verifier + `17/17` pure-`Init` `Lean 4.36.0` companion (`16` universal `∀` + `1` anchored live witness) achieving `203/203 ×3` zero-bypass SEC/FR0/FR1 every-leaf pinning, `82/82` 4-surface v2.1 ZBF, `248/248` (`100.0%`) `aletheia-fast-mutate`, `95/95` (`100.0%`) whole-file DFS AST `BoolOp`, and 10-mode CI parity (including `0`-skip bare `env -i` Lean-less CI).
 
 ---
 
@@ -129,37 +129,45 @@ Evaluated on disjoint WikiText-2 test (`4,088` tokens, SHA `430983e5...`) and CP
 |---:|---|---|---|---|
 | 1 | `borromean_4way_vram_fit_universal` | Universal `∀` | `[]` | Borromean 4-way VRAM separation (`W3+Ccsr < Wbf`, `Llora+Ccsr < Lfull`, `Ecce < Emat`) |
 | 2 | `borromean_4way_strict_headroom_universal` | Universal `∀` | `[propext]` | Strict positive headroom lift under `W3 < W45` |
-| 3 | `cce_det_partition_conservation_universal` | Universal `∀` | `[]` | Exact online tiled-LSE commutativity & 3-way associativity |
+| 3 | `cce_det_partition_conservation_universal` | Universal `∀` *(algebraic identity)* | `[]` | Exact integer partition conservation (commutativity & 3-way associativity) |
 | 4 | `cce_atomic_cas_rounded_non_associativity_universal` | Universal `∀` | `[propext]` | Universal finite-precision rounded `atomic_cas` non-associativity obstruction (`∀ q ≥ 2`) |
-| 5 | `cce_det_fixed_order_zero_drift_universal` | Universal `∀` | `[]` | Deterministic fixed-order tile-fold zero-drift invariance |
+| 5 | `cce_det_fixed_order_zero_drift_universal` | Universal `∀` *(term reflexivity / fold step)* | `[]` | Fixed-order pure tile-fold determinism (`rfl` + `tileFold_cons`; NOT cross-order float invariance, which Theorem 4 refutes) |
 | 6 | `cce_logit_memory_compression_universal` | Universal `∀` | `[propext]` | Universal `CCE-Det` logit memory compression scaling (`4N < 4NV`, `8N Bv ≤ 4NV`) |
-| 7 | `csr_safe_crossover_dominance_universal` | Universal `∀` | `[]` | Universal `S79` dense-and-sparse matched-bitrate crossover law |
-| 8 | `csr_one_over_160_fifth_power_cap_universal` | Universal `∀` | `[propext]` | Exact 5th-power certification of $\rho_s \le 1/160$ (`4·3125 < 16807` & `32·nnz·5 ≤ Wtot`) |
+| 7 | `csr_safe_crossover_dominance_universal` | Universal `∀` *(algebraic identity)* | `[]` | Universal `S79` dense-and-sparse matched-bitrate crossover inequality |
+| 8 | `csr_one_over_160_fifth_power_cap_universal` | Universal `∀` *(algebraic identity)* | `[propext]` | Exact 5th-power certification of $\rho_s \le 1/160$ (`4·3125 < 16807` & `32·nnz·5 ≤ Wtot`) |
 | 9 | `csr_high_sparsity_phase_reversal_universal` | Universal `∀` | `[propext]` | Universal high-CSR sparsity phase-reversal obstruction (`Sbulk + Sout < 4 Sbulk`) |
-| 10 | `joint_mdl_bpw_rank_unlock_universal` | Universal `∀` | `[]` | Universal `S78` budget-conserving LoRA rank unlock (`rBase < rBase + dR`) |
+| 10 | `joint_mdl_bpw_rank_unlock_universal` | Universal `∀` *(algebraic identity)* | `[]` | Universal `S78` budget-conserving LoRA rank unlock (`rBase < rBase + dR`) |
 | 11 | `joint_mdl_breakeven_horizon_dominance_universal` | Universal `∀` | `[propext]` | Universal `S78` two-part MDL break-even horizon dominance |
 | 12 | `joint_mdl_csr_kl_drop_extends_horizon_universal` | Universal `∀` | `[propext]` | Sparse CSR KL drop strictly extends the `S78` break-even horizon |
-| 13 | `t3_blowup_simultaneous_triangle_flip_universal` | Universal `∀` | `[propext]` | $T_3$ blow-up simultaneous `N - 2` triangle-flip cascade law (`6` triangles on $K_8$) |
-| 14 | `t3_blowup_schur_conductance_strict_lift_universal` | Universal `∀` | `[]` | $T_3$ blow-up strictly lifts Schur effective conductance |
+| 13 | `t3_blowup_simultaneous_triangle_flip_universal` | Universal `∀` *(algebraic identity)* | `[propext]` | $T_3$ blow-up simultaneous `N - 2` triangle-flip cascade counting law (`6` triangles on $K_8$) |
+| 14 | `t3_blowup_schur_conductance_strict_lift_universal` | Universal `∀` *(algebraic identity)* | `[]` | $T_3$ blow-up strictly lifts Schur effective conductance (`Nat` sum monotonicity) |
 | 15 | `mellin_glu_csr_carry_margin_preservation_universal` | Universal `∀` | `[]` | `S77` Mellin-GLU carry-margin rescue (`eCsr < eBlind` & `2·eCsr < scale ≤ 2·eBlind`) |
 | 16 | `borromean_4way_non_degeneracy_universal` | Universal `∀` | `[]` | Exact Borromean 4-way non-degeneracy (`true` iff all 4 pillars hold simultaneously) |
 | 17 | `rtx3080_sovereign_stack_live_witness` | Ground Witness | `[]` | Anchored exact integer inequalities from the live Zone-B RTX 3080 `Qwen2.5-3B` run |
 
+> **Honest Scope Note (`Law-4`):** Theorem 5 (`cce_det_fixed_order_zero_drift_universal`) proves definitional determinism (`rfl`) and single-step fold unfolding (`tileFold_cons`) for a fixed tile ordering — not cross-permutation invariance (which is explicitly falsified in finite precision by Theorem 4 and live Triton `3.9.0` measurements in §2.2). Theorems 3, 7, 8, 10, 13, and 14 formalize exact integer/combinatorial identities complementing the substantive universal obstruction/separation theorems (1, 2, 4, 6, 9, 11, 12, 15, 16) and the live RTX 3080 witness (17).
+
 ---
 
-## 7. Verification Gate Receipts (Post-Freeze)
+## 7. Verification Gate Receipts (R3 Post-Freeze)
 
-- **Canonical Certificate (`s86_sovereign_stack_certificate.json`):** `9,315 B` (`0o600`), `0` JSON floats, `payload_sha256 = da46e27e011045f0ff1c74aba20a9447eb4ed7a0d916080b70f68b79c5f6206a`, `certificate_sha256 = f8915045892d7333f289ef99855cd6f301bfe9aa084369a794fe5c3d2a40ac5e`, `--standalone | cmp` bit-identical.
+- **Canonical Certificate (`s86_sovereign_stack_certificate.json`):** `9,315 B` (`0o600`, bit-identical untouched vs R2), `0` JSON floats, `payload_sha256 = da46e27e011045f0ff1c74aba20a9447eb4ed7a0d916080b70f68b79c5f6206a`, `certificate_sha256 = f8915045892d7333f289ef99855cd6f301bfe9aa084369a794fe5c3d2a40ac5e`, `--standalone | cmp` bit-identical.
+- **Wave-10 Hardening & Field-Complete Every-Leaf Pinning (`R3`):**
+  - **Every-Leaf Zero-Bypass Coverage:** `_PINNED_SEC_EXACT_CHECKS` closes all 38 previously unpinned leaves; exhaustive single-leaf re-signed tamper battery rejects **`203/203`** leaves across **`SEC`, `FR0`, and `FR1`** (`0` bypasses, `0` caller-object mutation).
+  - **Immutable Oracle Anchors:** `PINNED_LIVE_ANCHORS` (with `tuple` `full_r64_step_losses_nano`) and every inner dict of `UPSTREAM_CERT_PINS` are wrapped in `MappingProxyType` (`0` mutable global aliasing).
+  - **Pre-`int()` `>4300`-Digit DoS Caps:** Enforced on `_parse_bounded_int`, `parse_canonical_rational_str` (`<= 2*MAX_INT_DIGITS + 2`), and `_parse_pos_dec2` (`<= MAX_INT_DIGITS + 3`) before `int()` conversion.
+  - **Direct Empirical JSON Anchor Cross-Check (`D1`):** `_load_static_track_artifacts` runs `_crosscheck_empirical_anchors` binding `rtx3080_s86_empirical_results.json` content directly against `PINNED_LIVE_ANCHORS`. (`mlos_zone_b_receipt.json`, an external `mlos` Zone-B hardware receipt containing float watts/duration fields, is cryptographically pinned by exact full-file SHA-256 + inner `receipt_sha256` without floating-point re-parsing.)
+  - **Strict Subprocess Allowlist (`SAFE_LEAN_ENV_KEYS`):** Both `lean --version` and `lean <tmp>` receive only `("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR")`, scrubbing `LD_PRELOAD`, `LD_LIBRARY_PATH`, `LEAN_PATH`, `LEAN_OPTS`, `LEAN_SRC_PATH`, `ELAN_*`, and all unlisted ambient variables (verified live against poisoned env).
+- **R12 Static Lean 4 Pre-Filter + Mandatory Live Kernel Gate:** `_LEAN4_BANNED_RE` strips comments only and bans `"`, `'`, `«`, `»` outright (100% immune to `Char := '"'`, raw-string, interpolated-string, and guillemet lexer bypasses), blocks all R10+/R11/R12 escape classes (`dbgTrace*`, `dbgSleep`, `dbgStackTrace`, `dbg_sleep`, `dbg_stack_trace`, `dbg_trace_if`, `@[export|init|builtin_init|...]`, `attribute [...]`, `export`, `builtin_init`, capitalized `Lean.`/`IO.`/`System.`/`Meta.`/`Elab.`, single-/multi-line `decide (native := ...)` boolean expressions), and pairs with mandatory live `Lean 4.36.0` `#print axioms` verification (`17/17`, `0` FP on clean controls).
 - **Multi-Mode `-I` & CI Parity (`9/9 OK ×10`, `0` skips):** Verified across `-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -I -B`, `umask 077`, bare `env -i PATH=/usr/bin:/bin` (`-I -B`, `-I -O -B`, `-I -B -W error`, `--check` — true Lean-less CI with **`0` skips**), `env -i PATH=/usr/bin:/bin HOME=/nonexistent`, and isolated CI `chmod 644` + read-only directory `0o500`.
-- **R10+ 15-Class Lean Static & Live Kernel Gate:** Blocks all 15 escape classes including all 6 single- and multi-line `decide (native := ...)` boolean-expression escapes (`false || true`, `false == false`, `false != true`, `false.not`, `false\n  || true`, `Bool.false || true`) while keeping clean controls `decide (native := false)` and `decide (native := Bool.false)` false-positive free.
-- **Direct 4-Surface v2.1 `zone_b_fuzzer`:** **`82/82` attacks (`86/86` incl. 4 baselines) `ALL_PASSED=True`** (`CLI 25/25`, `FR1 19/19`, `FR0 19/19`, `SEC 19/19`; `byp=0`, `cr=0`).
-- **Official `aletheia-fast-mutate --guards require_ok --workers 2 --timeout 180 --max-mutants 0`:** **`227/227 KILLED = 100.0%`** (`s86_sovereign_stack_oracle.py 17/17` + `verify_s86_sovereign_stack.py 210/210`; `survived=0`, `truncated=False`, `null_mutant=passed ×2`).
-- **Null-Controlled Whole-File DFS AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`):** **`86/86 KILLED = 100.0%`** (`oracle 9/9` + `verify 77/77`; `null_rc=0 ×2`, `survived=0`, `timeouts=0`).
-- **Dual `aletheia audit-check --lean-audit --strict-ancestors --safety-scan`:** Verified `PASS ×2` across both `aletheia-fix-lean-gates-v2` (R10) and `aletheia-fast-mutate` toolchains (`0` leaks, `0` bare asserts, `0` floats, `0` CRLF, `0` weights, `0` `__pycache__`/`.lake`).
+- **Direct 4-Surface v2.1 `zone_b_fuzzer`:** **`82/82` attacks `ALL_PASSED=True`** (`CLI 25/25`, `FR1 19/19`, `FR0 19/19`, `SEC 19/19`; `byp=0`, `cr=0`).
+- **Official `aletheia-fast-mutate --guards require_ok --workers 2 --timeout 180 --max-mutants 0`:** **`248/248 KILLED = 100.0%`** (`s86_sovereign_stack_oracle.py 17/17` + `verify_s86_sovereign_stack.py 231/231`; `survived=0`, `truncated=False`, `null_mutant=passed ×2`).
+- **Null-Controlled Whole-File DFS AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`):** **`95/95 KILLED = 100.0%`** (`oracle 9/9` + `verify 86/86`; `null_rc=0 ×2`, `survived=0`, `timeouts=0`).
+- **Dual `aletheia audit-check --lean-audit --strict-ancestors --safety-scan`:** Verified `PASS ×2` across both `aletheia-fix-lean-gates-v2` (R13) and `aletheia-fast-mutate` toolchains (`0` leaks, `0` bare asserts, `0` floats, `0` CRLF, `0` weights, `0` `__pycache__`/`.lake`).
 
 ---
 
-## 8. Frozen Sibling Artifact Manifest (`track-s86-sovereign-8gb-fourth-order-stack/`)
+## 8. Frozen Sibling Artifact Manifest (`track-s86-sovereign-8gb-fourth-order-stack/`, `7/11` Core Files Bit-Identical Untouched vs R2)
 
 | File | Lines | Bytes | Mode | SHA-256 |
 |---|---:|---:|---|---|
@@ -170,7 +178,7 @@ Evaluated on disjoint WikiText-2 test (`4,088` tokens, SHA `430983e5...`) and CP
 | `rtx3080_s86_empirical_results.json` | `616` | `19,516` | `0o600` | `3810fe78f5274ef9e6249230aca72cb7234eea8e104642a6023e85635b05cc86` |
 | `rtx3080_s86_sovereign_eval.py` | `2,067` | `85,707` | `0o644` | `2d51fedfcc99c9b7bcf8ee7927e83245f3eff7f282df507dfe9c4b284bded9f5` |
 | `s86_sovereign_stack_certificate.json` | `1` | `9,315` | `0o600` | `675bf68c1291a3cf7aeef9beb9a5efc316b55f44a6823a0a94f2ffef7754cb12` |
-| `s86_sovereign_stack_oracle.py` | `608` | `29,367` | `0o644` | `c2498820e45d25025c9b71ceafcdd83bb2dd12293397026e9314308150af041d` |
-| `test_s86_sovereign_stack_r5.py` | `746` | `47,127` | `0o644` | `159bfb1fcf85249ce5e08cab0f69f5732aa1bfe8cba6f713d019ffe4f9d6d55c` |
-| `verify_s86_sovereign_stack.py` | `1,061` | `51,553` | `0o644` | `c29e792d3b6b3b2fa76c730319ce31e8f07a4a6e5031ba4ac3582649ac53f852` |
+| `s86_sovereign_stack_oracle.py` | `609` | `29,543` | `0o644` | `3c83e40838d1b691e64aad2d46bd12123ee94fac4e9f2c439ede106a75939b40` |
+| `test_s86_sovereign_stack_r5.py` | `937` | `59,219` | `0o644` | `9de3b09f0f9fd04dca8646eb6c2fcb3d30826c4c0e01be72cead7f959afbdbaf` |
+| `verify_s86_sovereign_stack.py` | `1,219` | `67,007` | `0o644` | `7d350b0e9568b3fd1ba7c5f53475e78a734d98eb6ee5f868330188ad7569e4bd` |
 | `REPORT.md` | *(this file)* | *(external)* | `0o644` | *(hashed externally in handoff receipt)* |

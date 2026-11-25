@@ -1,5 +1,5 @@
 diff --git a/aletheia/audit_check.py b/aletheia/audit_check.py
-index 1716061..9613fad 100644
+index 1716061..5542202 100644
 --- a/aletheia/audit_check.py
 +++ b/aletheia/audit_check.py
 @@ -692,8 +692,27 @@ _LEAN4_HARD_LINE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -30,7 +30,7 @@ index 1716061..9613fad 100644
  )
  
  # Declaration-scoped `partial` across single or multiple lines (zero FP on dot-projections like `SmoothShell.partial`)
-@@ -701,9 +720,186 @@ _LEAN4_PARTIAL_DECL_RE = re.compile(
+@@ -701,9 +720,207 @@ _LEAN4_PARTIAL_DECL_RE = re.compile(
      r"(?<!\.)\bpartial\s+(?:def|instance|abbrev)\b", flags=re.DOTALL
  )
  
@@ -168,9 +168,30 @@ index 1716061..9613fad 100644
 +
 +def _lean4_match_enables_native(m_obj: re.Match[str]) -> bool:
 +    return any(grp is not None and not _is_lean4_native_rhs_false(grp) for grp in m_obj.groups())
-+_LEAN4_IDENT_EXTRA = "_.'"
-+_LEAN4_CHAR_PREV_IDENT = "_'»!?"
 +_LEAN4_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
++# Exact Lean 4 `Char.isAlphanum || Lean.isLetterLike || Lean.isSubScriptAlnum` codepoints
++# (matches Lean 4.36.0 `Lean.isIdRest` minus `_'!?`: includes all 96 non-`isalnum()`
++# `Lean.isLetterLike` symbols such as `™`, `℘`, `϶`, `᾽`, `U+1D49D`, while excluding
++# non-identifier `isalnum()` tokens such as `λ`, `Π`, `Σ`).
++_LEAN4_ID_ALNUM_CHARS: frozenset[str] = frozenset(
++    chr(cp)
++    for lo, hi in (
++        (48, 57), (65, 90), (97, 122),
++        (192, 214), (216, 246), (248, 383),
++        (913, 927), (929, 930), (932, 937),
++        (945, 954), (956, 969),
++        (970, 1019), (7522, 7530),
++        (7936, 8190), (8320, 8329),
++        (8336, 8348), (8448, 8527),
++        (11388, 11388), (119964, 120223),
++    )
++    for cp in range(lo, hi + 1)
++)
++_LEAN4_ID_REST_CHARS: frozenset[str] = _LEAN4_ID_ALNUM_CHARS | frozenset("_'!?")
++_LEAN4_CHAR_PREV_CHARS: frozenset[str] = _LEAN4_ID_REST_CHARS | frozenset("»")
++_LEAN4_IDENT_PREV_DIRECT: frozenset[str] = _LEAN4_ID_ALNUM_CHARS | frozenset("_.'")
++_LEAN4_IDENT_BEFORE_BANG: frozenset[str] = _LEAN4_ID_ALNUM_CHARS | frozenset("_'")
++_LEAN4_WORD_CONT_CHARS: frozenset[str] = _LEAN4_ID_ALNUM_CHARS | frozenset("_")
 +_LEAN4_SIMPLE_GUILLEMET_INNER_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_']*\Z")
 +_LEAN4_INTERP_BANG_WORDS = frozenset(
 +    ("s", "f", "m", "v", "println", "reportIssue", "reportDbgIssue", "reportEMatchIssue")
@@ -187,12 +208,12 @@ index 1716061..9613fad 100644
 +    if pos < 0:
 +        return False
 +    ch = source[pos]
-+    if ch.isalnum() or ch in _LEAN4_IDENT_EXTRA:
++    if ch in _LEAN4_IDENT_PREV_DIRECT:
 +        return True
 +    if ch in "!?":
 +        for k in range(pos - 1, -1, -1):
 +            if source[k] not in "!?":
-+                return source[k].isalnum() or source[k] in "_'"
++                return source[k] in _LEAN4_IDENT_BEFORE_BANG
 +        return False
 +    return False
 +
@@ -219,7 +240,7 @@ index 1716061..9613fad 100644
  )
  
  # Lean 4.22 module-aware import regex (supports single-line & multiline `public\n import Foo`)
-@@ -711,13 +907,57 @@ _LEAN4_IMPORT_FULL_RE = re.compile(
+@@ -711,13 +928,57 @@ _LEAN4_IMPORT_FULL_RE = re.compile(
      r"(?:^|\n)[ \t]*(?:(?:public|private|meta)\s+)*import\s+([A-Za-z0-9_.]+)", flags=re.DOTALL
  )
  
@@ -259,7 +280,7 @@ index 1716061..9613fad 100644
 +
 +def _match_lean4_char_literal_end(source: str, i: int, n: int) -> int | None:
 +    """Return end index of a Lean 4 Char literal starting at `source[i] == "'"`, or None."""
-+    if i + 2 < n and source[i + 1] != "\\" and source[i + 1] != "\n" and source[i + 2] == "'":
++    if i + 2 < n and source[i + 1] not in ("\\", "'") and source[i + 2] == "'":
 +        return i + 3
 +    if i + 3 < n and source[i + 1] == "\\":
 +        if source[i + 3] == "'" and source[i + 2] != "\n":
@@ -283,7 +304,7 @@ index 1716061..9613fad 100644
  
  # Anti-vacuity notices (DeepMind formal-conjectures STATEMENTS.md & ExistsImplicationLinter)
  _LEAN4_VACUOUS_THM_RE = re.compile(
-@@ -728,18 +968,25 @@ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→
+@@ -728,18 +989,25 @@ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→
  
  def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
      """
@@ -314,7 +335,7 @@ index 1716061..9613fad 100644
      while i < n:
          ch = source[i]
          nxt = source[i + 1] if i + 1 < n else ""
-@@ -756,19 +1003,22 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -756,19 +1024,22 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
                  out.append("\n" if ch == "\n" else " ")
                  i += 1
              continue
@@ -341,7 +362,7 @@ index 1716061..9613fad 100644
                  i += 2
              elif ch == '"':
                  in_str = False
-@@ -778,56 +1028,167 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+@@ -778,56 +1049,167 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
                  out.append("\n" if ch == "\n" else " ")
                  i += 1
              continue
@@ -460,11 +481,11 @@ index 1716061..9613fad 100644
 +            else:
 +                out.append(" " + "".join("\n" if c == "\n" else " " for c in inner) + " ")
 +            i = end_g + 1
-+        elif ch == "'" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] in _LEAN4_CHAR_PREV_IDENT)):
-+            # Lean 4 char literals ('"', '\n', '\x27', '\u0027') without disturbing identifier primes x'
++        elif ch == "'" and (i == 0 or source[i - 1] not in _LEAN4_CHAR_PREV_CHARS):
++            # Lean 4 char literals ('"', '<LF>', '\n', '\x27', '\u0027') without disturbing identifier primes x'
 +            char_end = _match_lean4_char_literal_end(source, i, n)
 +            if char_end is not None:
-+                out.append(" " * (char_end - i))
++                out.append(" \n " if source[i + 1] == "\n" else " " * (char_end - i))
 +                i = char_end
              else:
                  out.append(ch)
@@ -480,14 +501,14 @@ index 1716061..9613fad 100644
 +                    out.append(" " * (j - i + 1))
 +                    i = j + 1
 +                    continue
-+            if (ch.isalpha() or ch == "_") and not _is_lean4_ident_prev(source, i - 1):
++            if ch.isascii() and ch.isalpha() and not _is_lean4_ident_prev(source, i - 1):
 +                w_end = i + 1
-+                while w_end < n and (source[w_end].isalnum() or source[w_end] == "_"):
++                while w_end < n and source[w_end] in _LEAN4_WORD_CONT_CHARS:
 +                    w_end += 1
 +                word = source[i:w_end]
 +                if word == "Macro" and source.startswith(".trace", w_end):
 +                    end_mt = w_end + 6
-+                    if end_mt == n or not (source[end_mt].isalnum() or source[end_mt] in "_'!?"):
++                    if end_mt == n or source[end_mt] not in _LEAN4_ID_REST_CHARS:
 +                        if trace_brack == 0:
 +                            trace_brack = 1
 +                        out.append(source[i:end_mt])
@@ -496,7 +517,7 @@ index 1716061..9613fad 100644
 +                next_ch = source[w_end] if w_end < n else ""
 +                if next_ch == "!" and word in _LEAN4_INTERP_BANG_WORDS:
 +                    after_bang = source[w_end + 1] if w_end + 1 < n else ""
-+                    if not (after_bang.isalnum() or after_bang in "_'!?"):
++                    if after_bang not in _LEAN4_ID_REST_CHARS:
 +                        pending_interp = True
 +                        out.append(source[i : w_end + 1])
 +                        i = w_end + 1
@@ -539,7 +560,7 @@ index 1716061..9613fad 100644
      return "".join(out), unterminated
  
  
-@@ -855,6 +1216,7 @@ def audit_lean4_source(
+@@ -855,6 +1237,7 @@ def audit_lean4_source(
          and `forbidden_import_prefixes` (enforcing Spec -/-> Proof isolation)
      """
      cleaned, unterminated = _strip_lean4_with_report(source)
@@ -547,7 +568,7 @@ index 1716061..9613fad 100644
      findings: list[dict[str, Any]] = list(unterminated)
      notices: list[dict[str, Any]] = []
      imports: list[str] = []
-@@ -886,14 +1248,17 @@ def audit_lean4_source(
+@@ -886,14 +1269,17 @@ def audit_lean4_source(
              )
  
      # Full-buffer Lean 4.22 module-aware import scan (handles multiline `public\n import Foo`)
@@ -567,7 +588,7 @@ index 1716061..9613fad 100644
                  )
          if not allow_non_init_imports:
              root_pkg = mod.split(".")[0]
-@@ -901,27 +1266,80 @@ def audit_lean4_source(
+@@ -901,27 +1287,80 @@ def audit_lean4_source(
                  mod == p or mod.startswith(p + ".") for p in allow_project_imports
              )
              if root_pkg not in ("Init", "Std") and not is_allowed_proj:
@@ -662,7 +683,7 @@ index 1716061..9613fad 100644
  
      return {"clean": len(findings) == 0, "findings": findings, "notices": notices, "imports": imports}
  
-@@ -1641,6 +2059,17 @@ def run_audit_check(
+@@ -1641,6 +2080,17 @@ def run_audit_check(
      status of `VERIFIED` `N2` ledger rows (see `validate_audit_log_markdown`): whether a second pass
      (a `G10` entry or an outside ruling) is on record, not what it decided. Both need a ledger.
      """
@@ -680,7 +701,7 @@ index 1716061..9613fad 100644
      root = target_path.resolve()
      require_ok(root.exists(), "TARGET_NOT_FOUND", f"target path does not exist: {root}")
      root_mode = os.stat(root).st_mode
-@@ -1649,6 +2078,15 @@ def run_audit_check(
+@@ -1649,6 +2099,15 @@ def run_audit_check(
          "TARGET_NOT_REGULAR",
          f"target is not a regular file or directory (FIFO, socket, or device?): {root}",
      )
@@ -956,10 +977,10 @@ index b0a7862..6cc88ed 100644
      unittest.main()
 diff --git a/tests/test_lean_and_gates_hardening.py b/tests/test_lean_and_gates_hardening.py
 new file mode 100644
-index 0000000..c1d792a
+index 0000000..75c8fd4
 --- /dev/null
 +++ b/tests/test_lean_and_gates_hardening.py
-@@ -0,0 +1,1345 @@
+@@ -0,0 +1,1438 @@
 +#!/usr/bin/env python3
 +"""Regression and mutation-killing tests for Lean 4 scanner hardening,
 +audit-check target-root validation, and pure-Q canonical gates_v2 parsing.
@@ -1947,6 +1968,85 @@ index 0000000..c1d792a
 +            _req(res_rr12["clean"] is exp_clean, f"unexpected R12 ReDoS result: clean={res_rr12['clean']}")
 +            _req(elapsed_ms < 250.0, f"R12 ReDoS regression: {elapsed_ms:.1f} ms")
 +
++        # 9. R13 closures: exact Lean 4 `Lean.isIdRest` lexing (96 non-`isalnum()` `Lean.isLetterLike`
++        # chars like `™`/`℘`/`϶`/`᾽`/`U+1D49D`, excluding non-ident `isalnum()` tokens `λ`/`Π`/`Σ`),
++        # literal-newline `Char` literals (`'<LF>'`) preserving line numbers, and `'''` rejection
++        for label, bad_src, exp_findings in (
++            ("r13_char_dquote_pair", "def c : Char := '\"'\ntheorem t : (1:Nat) = 2 := sorry\ndef d : Char := '\"'\n", [("LEAN4_SORRY", 2)]),
++            ("r13_char_esc_dquote", "def c : Char := '\\\"'\ntheorem t : (1:Nat) = 2 := sorry\ndef d : Char := '\\\"'\n", [("LEAN4_SORRY", 2)]),
++            ("r13_char_esc_squote_and_dquote", "def c : Char := '\\''\ndef e : Char := '\"'\ntheorem t : (1:Nat) = 2 := sorry\ndef d : Char := '\"'\n", [("LEAN4_SORRY", 3)]),
++            ("r13_char_esc_bslash_and_dquote", "def c : Char := '\\\\'\ndef e : Char := '\"'\ntheorem t : (1:Nat) = 2 := sorry\ndef d : Char := '\"'\n", [("LEAN4_SORRY", 3)]),
++            ("r13_char_esc_nl_and_dquote", "def c : Char := '\\n'\ndef e : Char := '\"'\ntheorem t : (1:Nat) = 2 := sorry\ndef d : Char := '\"'\n", [("LEAN4_SORRY", 3)]),
++            ("r13_char_x22_and_u0022", "def c : Char := '\\x22'\ndef e : Char := '\\u0022'\ntheorem t : (1:Nat) = 2 := sorry\n", [("LEAN4_SORRY", 3)]),
++            ("r13_char_in_s_interp", "def x : String := s!\"{let _ := '\"'; (by sorry : String)}\"\n", [("LEAN4_SORRY", 1)]),
++            ("r13_rbrace_char_in_s_interp", "def x : String := s!\"{let _ := '}'; (by sorry : String)}\"\n", [("LEAN4_SORRY", 1)]),
++            ("r13_char_in_raw_and_nested_comment", "def a := r#\"'\"'\"#\n/- /- '\"' -/ -/\ntheorem t : (1:Nat) = 2 := sorry\n", [("LEAN4_SORRY", 3)]),
++            ("r13_literal_nl_char_dquote_desync", "def f (a b : Char) : Nat := 0\ndef x := f '\n' '\"'\ntheorem evil : False := by sorry\ndef y := f '\n' '\"'\n", [("LEAN4_SORRY", 4)]),
++            ("r13_literal_nl_char_interp_rbrace", "def f (a b : Char) : String := \"\"\ndef x : String := s!\"{f '\n' '}' ++ (by sorry : String)}\"\n", [("LEAN4_SORRY", 3)]),
++            ("r13_letterlike_tm_char_prime", "def f (x™' : Char -> Nat) : Nat := x™' '\"'\ntheorem evil : False := by sorry\ndef g (y™' : Char -> Nat) : Nat := y™' '\"'\n", [("LEAN4_SORRY", 2)]),
++            ("r13_letterlike_wp_char_prime", "def f (x℘' : Char -> Nat) : Nat := x℘' '\"'\ntheorem evil : False := by sorry\ndef g (y℘' : Char -> Nat) : Nat := y℘' '\"'\n", [("LEAN4_SORRY", 2)]),
++            ("r13_letterlike_rho_char_prime", "def f (x϶' : Char -> Nat) : Nat := x϶' '\"'\ntheorem evil : False := by sorry\ndef g (y϶' : Char -> Nat) : Nat := y϶' '\"'\n", [("LEAN4_SORRY", 2)]),
++            ("r13_letterlike_greek_ext_char_prime", "def f (x᾽' : Char -> Nat) : Nat := x᾽' '\"'\ntheorem evil : False := by sorry\ndef g (y᾽' : Char -> Nat) : Nat := y᾽' '\"'\n", [("LEAN4_SORRY", 2)]),
++            ("r13_letterlike_math_script_char_prime", "def f (x\U0001d49d' : Char -> Nat) : Nat := x\U0001d49d' '\"'\ntheorem evil : False := by sorry\ndef g (y\U0001d49d' : Char -> Nat) : Nat := y\U0001d49d' '\"'\n", [("LEAN4_SORRY", 2)]),
++            ("r13_letterlike_tm_interp_rbrace", "def f (x™' : Char -> String) : String := s!\"{let _ := x™' '}'; (by sorry : String)}\"\n", [("LEAN4_SORRY", 1)]),
++            ("r13_letterlike_tm_s_bang_space", 'def x™s! (s : String) : String := s\ndef a := x™s! "{"\ntheorem evil : False := by sorry\ndef b := "}"\n', [("LEAN4_SORRY", 3)]),
++            ("r13_letterlike_leading_tm_s_bang", 'def ™s! (s : String) : String := s\ndef a := ™s! "{"\ntheorem evil : False := by sorry\ndef b := "}"\n', [("LEAN4_SORRY", 3)]),
++            ("r13_letterlike_tm_println_space", 'def x™println! (s : String) : String := s\ndef a := x™println! "{"\ntheorem evil : False := by sorry\ndef b := "}"\n', [("LEAN4_SORRY", 3)]),
++            ("r13_letterlike_tm_f_bang_space", 'def x™f! (s : String) : String := s\ndef a := x™f! "{"\ntheorem evil : False := by sorry\ndef b := "}"\n', [("LEAN4_SORRY", 3)]),
++            ("r13_letterlike_tm_throwError_space", 'def x™throwError (s : String) : String := s\ndef a := x™throwError "{"\ntheorem evil : False := by sorry\ndef b := "}"\n', [("LEAN4_SORRY", 3)]),
++            ("r13_letterlike_tm_unknown_bang_str", 'def a := x™!"{"\ntheorem evil : False := by sorry\ndef b := "}"\n', [("LEAN4_UNKNOWN_BANG_STRING", 1), ("LEAN4_SORRY", 2)]),
++            ("r13_letterlike_leading_tm_bang_str", 'def a := ™!"{"\ntheorem evil : False := by sorry\ndef b := "}"\n', [("LEAN4_UNKNOWN_BANG_STRING", 1), ("LEAN4_SORRY", 2)]),
++            ("r13_letterlike_tm_bang_r_plain", 'def a := x™!r"\\" := 1\n', [("LEAN4_UNTERMINATED_STRING", 1)]),
++            ("r13_lambda_glued_char_sorry", "def f := λ'\"' => 0\ntheorem evil : False := by sorry\ndef g := λ'\"' => 0\n", [("LEAN4_SORRY", 2)]),
++            ("r13_lambda_glued_rawstr_sorry", 'def f := λr"\\" => 0\ntheorem evil : False := by sorry\ndef g := "\\""\n', [("LEAN4_SORRY", 2)]),
++            ("r13_lambda_glued_rawstr_hash_sorry", 'def f := λr#"\\"# => 0\ntheorem evil : False := by sorry\ndef g := "\\""\n', [("LEAN4_SORRY", 2)]),
++            ("r13_lambda_glued_char_interp_rbrace", "def x : String := s!\"{let _ := λ'}' => 0; (by sorry : String)}\"\n", [("LEAN4_SORRY", 1)]),
++            ("r13_lambda_glued_s_interp_sorry", 'def x := λs!"{(by sorry : String)}"\n', [("LEAN4_SORRY", 1)]),
++        ):
++            res_r13 = audit_lean4_source(bad_src)
++            _req(not res_r13["clean"], f"{label} bypassed audit_lean4_source: {res_r13}")
++            _req(
++                [(f["code"], f["line"]) for f in res_r13["findings"]] == exp_findings,
++                f"wrong R13 findings for {label}: got {res_r13['findings']}, want {exp_findings}",
++            )
++
++        # Direct R13 stripper boundary assertions (literal LF char newline preservation, ''' rejection, λ char/raw)
++        _req(_strip_lean4_comments_and_literals("'\n'") == " \n ", "literal-newline char must blank while preserving LF")
++        _req(_strip_lean4_comments_and_literals("'''") == "'''", "triple single-quote must not match as char literal")
++        _req(_strip_lean4_comments_and_literals("λ'\"'") == "λ   ", "char literal right after λ must be blanked")
++        _req(_strip_lean4_comments_and_literals('λr"\\"') == "λ    ", "raw string right after λ must be blanked")
++
++        # Clean R13 non-FP controls (prime-suffixed identifiers, letterlike idents, literal-newline char, s!™/Macro.trace™/notation™)
++        for ok_r13 in (
++            'def x\' := "hi"\ntheorem t\' : True := trivial\n',
++            'theorem sq_nonneg\' : True := trivial\ndef f\' (s : String) : String := s\ndef a := f\' "sorry"\n',
++            'def x™\' := "hi"\ntheorem t™\' : True := trivial\n',
++            "def nl : Char := '\n'\ntheorem ok : True := trivial\n",
++            'def s!™ (s : String) : String := s\ndef a := s!™ "{sorry}"\n',
++            'def Macro.trace™ (n : Nat) (s : String) : String := s\ndef a := Macro.trace™[0] "{sorry}"\n',
++            'def f™ : String := "\\""\n',
++            'def c1 : Char := \'\\"\'\ndef c2 : Char := \'\\\'\'\ndef c3 : Char := \'\\\\\'\ndef c4 : Char := \'\\x22\'\ndef c5 : Char := \'\\u0022\'\n',
++        ):
++            res_ok13 = audit_lean4_source(ok_r13)
++            _req(res_ok13["clean"], f"false positive on clean R13 control {ok_r13!r}: {res_ok13['findings']}")
++        res_not_tm = audit_lean4_source('def notation™ : String := "\\""\n')
++        _req(
++            [f["code"] for f in res_not_tm["findings"]] == ["LEAN4_META_SYNTAX_ESCAPE"],
++            f"notation™ must not trigger LEAN4_SYNTAX_QUOTE_TOKEN: {res_not_tm['findings']}",
++        )
++
++        # Anti-ReDoS linear-time guard for R13
++        for r13_redos, exp_clean in (
++            ("x™' '\"' " * 2000 + "\n", True),
++            ("'\n' " * 2000 + "\n", True),
++            ("λ'\"' " * 2000 + "\n", True),
++        ):
++            t0 = time.monotonic()
++            res_rr13 = audit_lean4_source(r13_redos)
++            elapsed_ms = (time.monotonic() - t0) * 1000.0
++            _req(res_rr13["clean"] is exp_clean, f"unexpected R13 ReDoS result: clean={res_rr13['clean']}")
++            _req(elapsed_ms < 250.0, f"R13 ReDoS regression: {elapsed_ms:.1f} ms")
++
 +    def test_02d_live_lean4_compiler_witnesses(self) -> None:
 +        """When a live `lean` binary is on PATH, verify each new escape & clean control actually compiles (rc == 0)."""
 +        lean_exe = shutil.which("lean")
@@ -2093,6 +2193,20 @@ index 0000000..c1d792a
 +                    ("r12_attr_macro", "import Lean\nopen Lean in\n@[macro Lean.Parser.Term.paren] def myMac : Macro := fun _ => Macro.throwUnsupported\n", False, True),
 +                    ("r12_clean_dot_opaque", "structure S where\n  «opaque» : Bool\ndef g (s : S) : Bool := s.«opaque»\n", True, False),
 +                    ("r12_clean_simp_and_inline", "@[simp] theorem one_add_one : (1 : Nat) + 1 = 2 := rfl\n@[inline] def f (x : Nat) : Nat := id x\n", True, False),
++                    # R13 live Lean 4.36.0 compiler witnesses (Char literals, literal-LF Char, Lean.isLetterLike idents, prime controls)
++                    ("r13_char_dquote_2645", "def c : Char := '\"'\ntheorem t : (1:Nat) = 2 := sorry\ndef d : Char := '\"'\n", False, False),
++                    ("r13_char_esc_dquote", "def c : Char := '\\\"'\ntheorem t : (1:Nat) = 2 := sorry\ndef d : Char := '\\\"'\n", False, False),
++                    ("r13_char_nl_literal_desync", "def f (a b : Char) : Nat := 0\ndef x := f '\n' '\"'\ntheorem evil : False := by sorry\ndef y := f '\n' '\"'\n", False, False),
++                    ("r13_char_nl_interp_rbrace", "def f (a b : Char) : String := \"\"\ndef x : String := s!\"{f '\n' '}' ++ (by sorry : String)}\"\n", False, False),
++                    ("r13_letterlike_tm_char_prime", "def f (x™' : Char -> Nat) : Nat := x™' '\"'\ntheorem evil : False := by sorry\ndef g (y™' : Char -> Nat) : Nat := y™' '\"'\n", False, False),
++                    ("r13_letterlike_tm_interp_rbrace", "def f (x™' : Char -> String) : String := s!\"{let _ := x™' '}'; (by sorry : String)}\"\n", False, False),
++                    ("r13_letterlike_wp_char_prime", "def f (x℘' : Char -> Nat) : Nat := x℘' '\"'\ntheorem evil : False := by sorry\ndef g (y℘' : Char -> Nat) : Nat := y℘' '\"'\n", False, False),
++                    ("r13_letterlike_rho_char_prime", "def f (x϶' : Char -> Nat) : Nat := x϶' '\"'\ntheorem evil : False := by sorry\ndef g (y϶' : Char -> Nat) : Nat := y϶' '\"'\n", False, False),
++                    ("r13_letterlike_tm_s_bang_space", 'def x™s! (s : String) : String := s\ndef a := x™s! "{"\ntheorem evil : False := by sorry\ndef b := "}"\n', False, False),
++                    ("r13_letterlike_leading_tm_s_bang", 'def ™s! (s : String) : String := s\ndef a := ™s! "{"\ntheorem evil : False := by sorry\ndef b := "}"\n', False, False),
++                    ("r13_letterlike_tm_println_space", 'def x™println! (s : String) : String := s\ndef a := x™println! "{"\ntheorem evil : False := by sorry\ndef b := "}"\n', False, False),
++                    ("r13_letterlike_tm_throwError_space", 'def x™throwError (s : String) : String := s\ndef a := x™throwError "{"\ntheorem evil : False := by sorry\ndef b := "}"\n', False, False),
++                    ("r13_clean_prime_and_char_controls", 'def x\' := "hi"\ntheorem sq_nonneg\' : True := trivial\ndef f\' (s : String) : String := s\ndef a := f\' "sorry"\ndef x™\' := "hi"\ntheorem t\' : True := trivial\ndef nl : Char := \'\n\'\ndef c1 : Char := \'\\"\'\ndef c2 : Char := \'\\\'\'\ndef c3 : Char := \'\\\\\'\ndef c4 : Char := \'\\x22\'\ndef c5 : Char := \'\\u0022\'\n', True, False),
 +                )
 +        for label, src, expect_clean, allow_non_init in probes:
 +            res = audit_lean4_source(src, allow_non_init_imports=allow_non_init)

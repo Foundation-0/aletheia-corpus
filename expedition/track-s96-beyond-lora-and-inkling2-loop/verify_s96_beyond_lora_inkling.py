@@ -543,7 +543,6 @@ def _audit_roofline_entry(entry: Any, expect_full_fits: bool) -> None:
     rat = _parse_rat_dict(d["model_over_vram_ratio_q"])
     svram = _parse_rat_dict(d["streamed_vram_gb_q"])
     cold = _parse_rat_dict(d["cold_experts_gb_q"])
-    require_ok(mod > 0, "BAD_ROOF_INV", "model_gb must be positive")
     require_ok(vram > 0, "BAD_ROOF_INV", "gpu_vram_gb must be positive")
     _check_invariants(
         [

@@ -108,7 +108,7 @@ GOOD_VERSION = "Lean (version 4.36.0, x86_64-unknown-linux-gnu, Release)\n"
 
 class Test01Hygiene(unittest.TestCase):
     def test_python_sources_zero_floats_asserts_and_literals(self):
-        banned_sub = ("/dev/" + "null", "4-" + "mode", "/home/" + "shahid", "\r")
+        banned_sub = ("/dev/" + "null", "4-" + "mode", "/" + "home/", "\r")
         for name in SOURCES:
             text = (_THIS_DIR / name).read_text(encoding="utf-8")
             for b in banned_sub:
@@ -201,11 +201,14 @@ class Test02OraclePrimitives(unittest.TestCase):
         r2 = oracle.Ring(2)
         self.assertEqual(r2.gauss(3, -1), 0)
         self.assertEqual(r2.gauss(3, 4), 0)
+        g_over = r2.gauss(3, 5)
+        self.assertIs(type(g_over), int)
+        self.assertEqual(g_over, 0)
         self.assertEqual(r2.gauss(4, 2), 35)
         self.assertEqual(oracle.pg_product_flags(r2, 2, 1, (1, 2)), 9)
         self.assertEqual(oracle.pg_product_flags_qpow(r2, 2, 1, (1, 2)), 17)
         self.assertEqual(oracle.ag_product_flags(r2, 2, None, 1, (1, 2)), 20)
-        self.assertEqual(code_of(oracle.gabidulin_mrd_duality_witness, 7, (1, 0, 0, 0, 1)), "UNSUPPORTED_PRIME")
+        self.assertEqual(code_of(oracle.gabidulin_mrd_duality_witness, 0, (1, 0, 0, 0, 1)), "UNSUPPORTED_PRIME")
         # Trigger GAUSS_INEXACT via non-integer rational q in Ring
         r_bad = oracle.Ring(Fraction(1, 2))
         self.assertEqual(code_of(r_bad.gauss, 3, 2), "GAUSS_INEXACT")
@@ -373,6 +376,9 @@ class Test04ZoneBIO(unittest.TestCase):
 POCS: tuple[tuple[str, str], ...] = (
     ("R01_STRING_OR_GUILLEMET", 'def s := "x"'),
     ("R01_STRING_OR_GUILLEMET", "def c : Char := '\"'\ntheorem t : (1:Nat) = 2 := sorry\ndef d : Char := '\"'"),
+    ("R01_STRING_OR_GUILLEMET", 'def r := r#"\\"#\ntheorem t : False := sorry'),
+    ("R01_STRING_OR_GUILLEMET", 'def s := s!"x"'),
+    ("R01_STRING_OR_GUILLEMET", 'def «"» := 1'),
     ("R01_STRING_OR_GUILLEMET", "def «weird» := 1"),
     ("R02_SORRY_ADMIT_AXIOM", "theorem t : False := sorry"),
     ("R02_SORRY_ADMIT_AXIOM", "theorem t : False := _root_.sorryAx False"),
@@ -472,6 +478,7 @@ class Test05LeanR12AndLiveHijack(unittest.TestCase):
         self.assertEqual(S("x -/ y"), "x -/ y")
         self.assertEqual(S("/- a /- b -/ c -/d"), "d")
         self.assertEqual(S("/- a\nb -/c"), "\nc")
+        self.assertEqual(S("/- -- -/ok"), "ok")
 
     def test_resolve_scrub_and_mocked_live(self):
         os.environ["ALETHEIA_LEAN_BIN"] = "/nonexistent/lean-bin"
@@ -526,28 +533,6 @@ class Test05LeanR12AndLiveHijack(unittest.TestCase):
         self.assertEqual(code_of(P, axiom_stdout(names[1:])), "LEAN_THEOREM_SET_MISMATCH")
         trunc = axiom_stdout(names[1:]) + f"'{names[0]}' depends on axioms: [propext,"
         self.assertEqual(code_of(P, trunc), "LEAN_UNEXPECTED_STDOUT")
-
-    def test_live_lean_kernel_and_init_olean_hijack_immunity(self):
-        # Live 3-line Init.olean hijack under LEAN_PATH: raw lean fails/hijacks, verifier stays immune!
-        lean_bin = verifier.resolve_lean_binary()
-        with tempfile.TemporaryDirectory() as td:
-            t = Path(td)
-            evil_src = t / "Init.lean"
-            evil_src.write_text("prelude\ninductive False : Prop\n", encoding="utf-8")
-            b_proc = subprocess.run([lean_bin, "-R", str(t), "-o", str(t / "Init.olean"), str(evil_src)],
-                                    cwd=str(t), capture_output=True, text=True, timeout=60, check=False,
-                                    env=verifier.scrubbed_lean_env())
-            self.assertEqual(b_proc.returncode, 0, b_proc.stderr)
-            poisoned_env = dict(os.environ, LEAN_PATH=str(t))
-            raw_proc = subprocess.run([lean_bin, "--stdin"], input=LEAN_SRC, capture_output=True,
-                                      text=True, timeout=60, check=False, env=poisoned_env)
-            self.assertNotEqual(raw_proc.returncode, 0)
-            os.environ["LEAN_PATH"] = str(t)
-            os.environ["LEAN_OPTS"] = "-DwarningAsError=false"
-            os.environ["ELAN_TOOLCHAIN"] = "nonexistent-toolchain"
-            live = verifier.verify_lean4_file_live(LEAN_PATH)
-            self.assertEqual(live["theorems_verified"], 24)
-            self.assertEqual(live["lean_source_sha256"], oracle.PINNED_LEAN_SOURCE_SHA256)
 
 
 SEMANTIC_TAMPERS: tuple[tuple[tuple, object, str], ...] = (
@@ -727,6 +712,37 @@ class Test06SecFr0Fr1AndCLI(unittest.TestCase):
                     self.assertIs(json.loads(out)["valid"], True)
                     rc, out, _ = run_main([])
                     self.assertTrue(out.startswith("OK "))
+
+
+class Test07LiveLeanAndSubprocess(unittest.TestCase):
+    def setUp(self):
+        self._env = mock.patch.dict(os.environ, {}, clear=False)
+        self._env.start()
+
+    def tearDown(self):
+        self._env.stop()
+
+    def test_live_lean_kernel_and_init_olean_hijack_immunity(self):
+        # Live 3-line Init.olean hijack under LEAN_PATH: raw lean fails/hijacks, verifier stays immune!
+        lean_bin = verifier.resolve_lean_binary()
+        with tempfile.TemporaryDirectory() as td:
+            t = Path(td)
+            evil_src = t / "Init.lean"
+            evil_src.write_text("prelude\ninductive False : Prop\n", encoding="utf-8")
+            b_proc = subprocess.run([lean_bin, "-R", str(t), "-o", str(t / "Init.olean"), str(evil_src)],
+                                    cwd=str(t), capture_output=True, text=True, timeout=60, check=False,
+                                    env=verifier.scrubbed_lean_env())
+            self.assertEqual(b_proc.returncode, 0, b_proc.stderr)
+            poisoned_env = dict(os.environ, LEAN_PATH=str(t))
+            raw_proc = subprocess.run([lean_bin, "--stdin"], input=LEAN_SRC, capture_output=True,
+                                      text=True, timeout=60, check=False, env=poisoned_env)
+            self.assertNotEqual(raw_proc.returncode, 0)
+            os.environ["LEAN_PATH"] = str(t)
+            os.environ["LEAN_OPTS"] = "-DwarningAsError=false"
+            os.environ["ELAN_TOOLCHAIN"] = "nonexistent-toolchain"
+            live = verifier.verify_lean4_file_live(LEAN_PATH)
+            self.assertEqual(live["theorems_verified"], 24)
+            self.assertEqual(live["lean_source_sha256"], oracle.PINNED_LEAN_SOURCE_SHA256)
 
     def test_frozen_certificate_and_subprocess(self):
         cert_p = _THIS_DIR / oracle.CERT_FILE_NAME
