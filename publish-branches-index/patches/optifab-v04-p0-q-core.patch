@@ -13,10 +13,10 @@ index 0000000..45e1a7c
 +__all__ = ["V04_SPEC_VERSION"]
 diff --git a/optifab/q/__init__.py b/optifab/q/__init__.py
 new file mode 100644
-index 0000000..4bc424c
+index 0000000..af0133f
 --- /dev/null
 +++ b/optifab/q/__init__.py
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,101 @@
 +"""L0 pure-Q arithmetic, interval enclosures, exact linear algebra, inertia, Farkas, and canonical JSON."""
 +
 +from __future__ import annotations
@@ -35,7 +35,11 @@ index 0000000..4bc424c
 +from .farkas import verify_farkas_eq, verify_farkas_ineq
 +from .inertia import Inertia, legacy_tuple_agree, of_ldlt_diag, of_pivot, of_s99, of_s102
 +from .interval import (
++    MAX_INPUT_BITS,
++    MAX_PREC_BITS,
 +    MAX_Q_STR_DIGITS,
++    MAX_TERMS,
++    MIN_SQRT_TOL,
 +    PI_QI,
 +    Q,
 +    QI,
@@ -68,10 +72,14 @@ index 0000000..4bc424c
 +__all__ = [
 +    "Inertia",
 +    "MAX_DEPTH",
++    "MAX_INPUT_BITS",
 +    "MAX_INPUT_BYTES",
 +    "MAX_INT_DIGITS",
 +    "MAX_NODES",
++    "MAX_PREC_BITS",
 +    "MAX_Q_STR_DIGITS",
++    "MAX_TERMS",
++    "MIN_SQRT_TOL",
 +    "OPTIFAB_CERT_PROFILE_ID",
 +    "PI_QI",
 +    "Q",
@@ -112,18 +120,23 @@ index 0000000..4bc424c
 +]
 diff --git a/optifab/q/canon.py b/optifab/q/canon.py
 new file mode 100644
-index 0000000..b47a488
+index 0000000..045f8b0
 --- /dev/null
 +++ b/optifab/q/canon.py
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,175 @@
 +"""Exact `zone-canon-v1:ascii:` canonical JSON encoder and profile-prefixed SHA-256 receipts.
 +
 +Matches the cross-language S98 `v1_ascii` profile:
 +- Printable ASCII (`0x20..0x7E`) emitted raw (with `"` and `\\` escaped).
 +- `0x7F` DEL and all non-ASCII code points (`>= 0x80`) escaped as lowercase `\\uXXXX`
 +  (UTF-16 surrogate pairs for astral scalar values `>= U+10000`).
++- Object keys are sorted by Unicode scalar code point (`sorted(keys)`), matching CPython
++  `json.dumps(sort_keys=True)` and Rust UTF-8 `BTreeMap<String, _>` order (distinct from
++  RFC 8785 UTF-16 code-unit order on mixed `U+E000..U+FFFF` vs astral keys).
 +- NUL (`U+0000`), lone surrogates (`U+D800..U+DFFF`), floats, and non-str keys rejected.
-+- Uniform DoS ceilings: `1 MiB` output, depth `<= 64`, nodes `<= 4,096`, signed 256-bit ints.
++- Uniform pre-expansion DoS ceilings: `1 MiB` output, value depth `<= 64` (root at depth 0;
++  any element inside a depth-64 container sits at depth 65 and is rejected), nodes `<= 4,096`,
++  signed 256-bit integers `[-2^255, 2^255 - 1]`.
 +"""
 +
 +from __future__ import annotations
@@ -154,8 +167,11 @@ index 0000000..b47a488
 +}
 +
 +
-+def _escape_ascii_string(text: str) -> str:
++def _escape_ascii_string(text: str, remaining_bytes: int) -> str:
++    if len(text) + 2 > remaining_bytes:
++        raise QError("INPUT_TOO_LARGE", f"canonical output exceeds {MAX_INPUT_BYTES} bytes")
 +    out: list[str] = ['"']
++    written = 2
 +    for ch in text:
 +        cp = ord(ch)
 +        if cp == 0:
@@ -164,24 +180,26 @@ index 0000000..b47a488
 +            raise QError("SURROGATE_FORBIDDEN", f"lone surrogate U+{cp:04X} is forbidden")
 +        esc = _STD_ESCAPES.get(ch)
 +        if esc is not None:
-+            out.append(esc)
++            piece = esc
 +        elif 0x20 <= cp < 0x7F:
-+            out.append(ch)
++            piece = ch
 +        elif cp <= 0xFFFF:
-+            out.append(f"\\u{cp:04x}")
++            piece = f"\\u{cp:04x}"
 +        else:
 +            adj = cp - 0x10000
 +            hi = 0xD800 + (adj >> 10)
 +            lo = 0xDC00 + (adj & 0x3FF)
-+            out.append(f"\\u{hi:04x}\\u{lo:04x}")
++            piece = f"\\u{hi:04x}\\u{lo:04x}"
++        written += len(piece)
++        if written > remaining_bytes:
++            raise QError("INPUT_TOO_LARGE", f"canonical output exceeds {MAX_INPUT_BYTES} bytes")
++        out.append(piece)
 +    out.append('"')
 +    return "".join(out)
 +
 +
 +def encode_zone_canon_v1_ascii(obj: Any) -> bytes:
 +    """Iteratively validate and encode `obj` into strict `zone-canon-v1:ascii:` canonical bytes."""
-+    # Iterative stack machine avoiding Python recursion limits while enforcing exact depth & node caps.
-+    # Stack frame kinds: ("VAL", value, depth) | ("EMIT", literal_str)
 +    stack: list[tuple[str, Any, int]] = [("VAL", obj, 0)]
 +    parts: list[str] = []
 +    nodes = 0
@@ -189,10 +207,10 @@ index 0000000..b47a488
 +
 +    def _push_emit(lit: str) -> None:
 +        nonlocal byte_est
-+        parts.append(lit)
 +        byte_est += len(lit)
 +        if byte_est > MAX_INPUT_BYTES:
 +            raise QError("INPUT_TOO_LARGE", f"canonical output exceeds {MAX_INPUT_BYTES} bytes")
++        parts.append(lit)
 +
 +    while stack:
 +        kind, payload, depth = stack.pop()
@@ -211,35 +229,44 @@ index 0000000..b47a488
 +        elif type(payload) is int:
 +            if payload < _INT256_MIN or payload > _INT256_MAX:
 +                raise QError("INT_OUT_OF_RANGE", "integer outside signed 256-bit zone-canon-v1 range")
-+            s_val = str(payload)
-+            digit_count = len(s_val) - (1 if payload < 0 else 0)
-+            if digit_count > MAX_INT_DIGITS:
-+                raise QError("INT_DIGIT_CAP", f"integer digits {digit_count} > {MAX_INT_DIGITS}")
-+            _push_emit(s_val)
++            _push_emit(str(payload))
 +        elif type(payload) is str:
-+            _push_emit(_escape_ascii_string(payload))
++            _push_emit(_escape_ascii_string(payload, MAX_INPUT_BYTES - byte_est))
 +        elif type(payload) is list or type(payload) is tuple:
-+            if depth + 1 > MAX_DEPTH and len(payload) > 0:
-+                raise QError("DEPTH_EXCEEDED", f"nesting depth {depth + 1} > {MAX_DEPTH}")
++            n_items = len(payload)
++            if n_items > 0:
++                if depth + 1 > MAX_DEPTH:
++                    raise QError("DEPTH_EXCEEDED", f"nesting depth {depth + 1} > {MAX_DEPTH}")
++                if nodes + n_items > MAX_NODES:
++                    raise QError("NODES_EXCEEDED", f"node count exceeds {MAX_NODES}")
 +            _push_emit("[")
 +            stack.append(("EMIT", "]", depth))
-+            for idx in range(len(payload) - 1, -1, -1):
++            for idx in range(n_items - 1, -1, -1):
 +                stack.append(("VAL", payload[idx], depth + 1))
 +                if idx > 0:
 +                    stack.append(("EMIT", ",", depth))
 +        elif type(payload) is dict:
-+            if depth + 1 > MAX_DEPTH and len(payload) > 0:
-+                raise QError("DEPTH_EXCEEDED", f"nesting depth {depth + 1} > {MAX_DEPTH}")
++            n_items = len(payload)
++            if n_items > 0:
++                if depth + 1 > MAX_DEPTH:
++                    raise QError("DEPTH_EXCEEDED", f"nesting depth {depth + 1} > {MAX_DEPTH}")
++                if nodes + n_items > MAX_NODES:
++                    raise QError("NODES_EXCEEDED", f"node count exceeds {MAX_NODES}")
 +            for k in payload:
 +                if type(k) is not str:
 +                    raise QError("NON_STR_KEY", f"object key must be str, got {type(k).__name__}")
 +            sorted_keys = sorted(payload.keys())
 +            _push_emit("{")
 +            stack.append(("EMIT", "}", depth))
-+            for idx in range(len(sorted_keys) - 1, -1, -1):
++            key_budget = MAX_INPUT_BYTES - byte_est
++            for idx in range(n_items - 1, -1, -1):
 +                k = sorted_keys[idx]
++                esc_key = _escape_ascii_string(k, key_budget)
++                key_budget -= len(esc_key) + 1 + (1 if idx > 0 else 0)
++                if key_budget < 0:
++                    raise QError("INPUT_TOO_LARGE", f"canonical output exceeds {MAX_INPUT_BYTES} bytes")
 +                stack.append(("VAL", payload[k], depth + 1))
-+                stack.append(("EMIT", _escape_ascii_string(k) + ":", depth))
++                stack.append(("EMIT", esc_key + ":", depth))
 +                if idx > 0:
 +                    stack.append(("EMIT", ",", depth))
 +        else:
@@ -252,16 +279,21 @@ index 0000000..b47a488
 +
 +
 +def sha256_hex(data: bytes) -> str:
-+    """Compute lowercase hexadecimal SHA-256 digest of `bytes`."""
-+    if not isinstance(data, (bytes, bytearray)):
-+        raise QError("TYPE_ERROR", f"sha256_hex expects bytes, got {type(data).__name__}")
++    """Compute lowercase hexadecimal SHA-256 digest of exact `bytes`."""
++    if type(data) is not bytes:
++        raise QError("TYPE_ERROR", f"sha256_hex expects exact bytes, got {type(data).__name__}")
 +    return hashlib.sha256(data).hexdigest()
 +
 +
 +def profile_digest(profile_id: bytes, obj: Any) -> str:
-+    """Compute domain-separated `SHA-256(profile_id || encode_zone_canon_v1_ascii(obj))`."""
-+    if not isinstance(profile_id, bytes) or len(profile_id) == 0:
-+        raise QError("PROFILE_ID_ERROR", "profile_id must be non-empty ASCII bytes")
++    """Compute domain-separated `SHA-256(profile_id || encode_zone_canon_v1_ascii(obj))`.
++
++    Requires `profile_id` to start with `ZONE_CANON_V1_ASCII_PREFIX` plus a non-empty ASCII profile name.
++    """
++    if type(profile_id) is not bytes or not profile_id.startswith(ZONE_CANON_V1_ASCII_PREFIX):
++        raise QError("PROFILE_ID_ERROR", "profile_id must be bytes prefixed with zone-canon-v1:ascii:")
++    if len(profile_id) <= len(ZONE_CANON_V1_ASCII_PREFIX):
++        raise QError("PROFILE_ID_ERROR", "profile_id must include a non-empty profile name after prefix")
 +    try:
 +        profile_id.decode("ascii")
 +    except UnicodeDecodeError as exc:
@@ -269,10 +301,10 @@ index 0000000..b47a488
 +    return sha256_hex(profile_id + encode_zone_canon_v1_ascii(obj))
 diff --git a/optifab/q/farkas.py b/optifab/q/farkas.py
 new file mode 100644
-index 0000000..bd91ccd
+index 0000000..389dae4
 --- /dev/null
 +++ b/optifab/q/farkas.py
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,69 @@
 +"""Exact pure-Q Farkas infeasibility certificate verifiers (equality and inequality forms)."""
 +
 +from __future__ import annotations
@@ -280,6 +312,7 @@ index 0000000..bd91ccd
 +from collections.abc import Sequence
 +from fractions import Fraction
 +
++from .interval import _short_q
 +from .linalg import _as_rect_matrix, _as_vector, dot
 +
 +
@@ -306,7 +339,7 @@ index 0000000..bd91ccd
 +        for i in range(m):
 +            col_dot += pv[i] * am[i][j]
 +        if col_dot != 0:
-+            return False, f"(p^T A)[{j}] = {col_dot} != 0"
++            return False, f"(p^T A)[{j}] = {_short_q(col_dot)} != 0"
 +    pb = dot(pv, bv)
 +    if pb == 0:
 +        return False, "p^T b == 0 (no contradiction)"
@@ -330,23 +363,23 @@ index 0000000..bd91ccd
 +        return False, f"len(p)={len(pv)} != rows(A)={m}"
 +    for i, entry in enumerate(pv):
 +        if entry < 0:
-+            return False, f"p[{i}] = {entry} < 0"
++            return False, f"p[{i}] = {_short_q(entry)} < 0"
 +    for j in range(n):
 +        col_dot = Fraction(0, 1)
 +        for i in range(m):
 +            col_dot += pv[i] * am[i][j]
 +        if col_dot != 0:
-+            return False, f"(p^T A)[{j}] = {col_dot} != 0"
++            return False, f"(p^T A)[{j}] = {_short_q(col_dot)} != 0"
 +    pb = dot(pv, bv)
 +    if pb >= 0:
-+        return False, f"p^T b = {pb} >= 0 (must be strictly negative)"
++        return False, f"p^T b = {_short_q(pb)} >= 0 (must be strictly negative)"
 +    return True, "ok"
 diff --git a/optifab/q/inertia.py b/optifab/q/inertia.py
 new file mode 100644
-index 0000000..aae9d3b
+index 0000000..92bfe1e
 --- /dev/null
 +++ b/optifab/q/inertia.py
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,86 @@
 +"""Named `Inertia` record unifying S99, S102, and S86/S101 inertia conventions."""
 +
 +from __future__ import annotations
@@ -361,7 +394,7 @@ index 0000000..aae9d3b
 +
 +def _require_nonneg_int(val: Any, label: str) -> int:
 +    if type(val) is not int or val < 0:
-+        raise QError("TYPE_ERROR", f"{label}: expected non-negative int, got {val!r}")
++        raise QError("TYPE_ERROR", f"{label}: expected non-negative int, got {type(val).__name__}")
 +    return val
 +
 +
@@ -402,8 +435,8 @@ index 0000000..aae9d3b
 +
 +def of_pivot(d: Fraction) -> Inertia:
 +    """Convert a scalar pivot `d` (S86/S101) into a 1D `Inertia`."""
-+    if not isinstance(d, Fraction):
-+        raise QError("TYPE_ERROR", f"of_pivot expects Fraction, got {type(d).__name__}")
++    if type(d) is not Fraction:
++        raise QError("TYPE_ERROR", f"of_pivot expects exact Fraction, got {type(d).__name__}")
 +    if d > 0:
 +        return Inertia(pos=1, neg=0, zero=0)
 +    if d < 0:
@@ -412,13 +445,15 @@ index 0000000..aae9d3b
 +
 +
 +def of_ldlt_diag(diag: Sequence[Fraction]) -> Inertia:
-+    """Compute named `Inertia` from an exact `LDL^T` diagonal sequence."""
++    """Compute named `Inertia` from a non-empty exact `LDL^T` diagonal sequence."""
++    if not isinstance(diag, Sequence) or isinstance(diag, (str, bytes, bytearray)) or len(diag) == 0:
++        raise QError("SHAPE_ERROR", "of_ldlt_diag expects non-empty Sequence of Fraction")
 +    pos = 0
 +    neg = 0
 +    zero = 0
 +    for idx, val in enumerate(diag):
-+        if not isinstance(val, Fraction):
-+            raise QError("TYPE_ERROR", f"diag[{idx}] expected Fraction, got {type(val).__name__}")
++        if type(val) is not Fraction:
++            raise QError("TYPE_ERROR", f"diag[{idx}] expected exact Fraction, got {type(val).__name__}")
 +        if val > 0:
 +            pos += 1
 +        elif val < 0:
@@ -433,15 +468,17 @@ index 0000000..aae9d3b
 +    return of_s99(a, b, c) == of_s102(a, b, c)
 diff --git a/optifab/q/interval.py b/optifab/q/interval.py
 new file mode 100644
-index 0000000..02ba5d3
+index 0000000..163b041
 --- /dev/null
 +++ b/optifab/q/interval.py
-@@ -0,0 +1,331 @@
+@@ -0,0 +1,445 @@
 +"""Exact rational intervals (`QI`) and certified transcendental enclosures over `fractions.Fraction`.
 +
 +Strictly pure-Q (`L0`): zero floats, zero `math`/`numpy` imports, zero bare `assert`s.
 +Every transcendental enclosure returns a proven rational bracket `[lo, hi]` with outward
-+dyadic rounding so rational denominators stay compact while containment stays exact.
++rounding so rational denominators stay compact while mathematical containment stays exact.
++Error messages are formatted lazily with bit-length previews so large `Fraction` endpoints
++never trigger Python's `int_max_str_digits` `ValueError`.
 +"""
 +
 +from __future__ import annotations
@@ -453,8 +490,13 @@ index 0000000..02ba5d3
 +Q = Fraction
 +
 +MAX_Q_STR_DIGITS = 800
++MAX_INPUT_BITS = 4096
++MAX_TERMS = 128
++MAX_PREC_BITS = 512
++MIN_SQRT_TOL = Fraction(1, 10**100)
 +_DEFAULT_PREC_BITS = 96
 +_MAX_EXP_ABS = Fraction(500, 1)
++_PREVIEW_MAX_BITS = 256
 +
 +
 +class QError(ValueError):
@@ -466,45 +508,89 @@ index 0000000..02ba5d3
 +        super().__init__(f"{code}: {message}")
 +
 +
-+def _require(cond: bool, code: str, message: str) -> None:
-+    if type(cond) is not bool or not cond:
-+        raise QError(code, message)
++def _short_q(val: Fraction) -> str:
++    """Format a `Fraction` safely without risking `int_max_str_digits` `ValueError`."""
++    n_bits = val.numerator.bit_length()
++    d_bits = val.denominator.bit_length()
++    if n_bits > _PREVIEW_MAX_BITS or d_bits > _PREVIEW_MAX_BITS:
++        sign = "-" if val.numerator < 0 else ""
++        return f"<{sign}Fraction num_bits={n_bits}, den_bits={d_bits}>"
++    if val.denominator == 1:
++        return str(val.numerator)
++    return f"{val.numerator}/{val.denominator}"
 +
 +
 +def _require_fraction(val: Any, label: str) -> Fraction:
-+    _require(isinstance(val, Fraction), "TYPE_ERROR", f"{label}: expected Fraction, got {type(val).__name__}")
++    if type(val) is not Fraction:
++        raise QError("TYPE_ERROR", f"{label}: expected exact Fraction, got {type(val).__name__}")
 +    return val
 +
 +
++def _check_input_bits(val: Fraction, label: str) -> None:
++    if val.numerator.bit_length() > MAX_INPUT_BITS or val.denominator.bit_length() > MAX_INPUT_BITS:
++        raise QError(
++            "RANGE_ERROR",
++            f"{label}: bit length ({val.numerator.bit_length()}/{val.denominator.bit_length()}) > {MAX_INPUT_BITS}",
++        )
++
++
 +def q_from_int(val: Any, label: str = "value") -> Fraction:
-+    """Construct an exact `Fraction` from a strict `int` (rejecting `bool` and `float`)."""
-+    _require(type(val) is int, "TYPE_ERROR", f"{label}: expected exact int, got {type(val).__name__}")
++    """Construct an exact `Fraction` from a strict `int` (rejecting `bool`, `float`, and subclasses)."""
++    if type(val) is not int:
++        raise QError("TYPE_ERROR", f"{label}: expected exact int, got {type(val).__name__}")
 +    return Fraction(val, 1)
 +
 +
 +def q_from_str(raw: Any, *, max_digits: int = MAX_Q_STR_DIGITS, label: str = "rational") -> Fraction:
-+    """Parse an exact canonical rational string `[-]N` or `[-]N/D` with pre-`int()` digit caps."""
-+    _require(type(raw) is str, "TYPE_ERROR", f"{label}: expected str, got {type(raw).__name__}")
-+    _require(type(max_digits) is int and max_digits >= 1, "RANGE_ERROR", "max_digits must be >= 1")
-+    _require(len(raw) > 0, "PARSE_ERROR", f"{label}: empty rational string")
-+    _require(len(raw) <= 2 * max_digits + 2, "DIGIT_CAP", f"{label}: string length {len(raw)} exceeds cap")
++    """Parse an exact canonical reduced rational string `[-]N` or `[-]N/D` with pre-`int()` digit caps.
++
++    Rejects non-canonical forms (`-0`, leading zeros like `007` or `1/02`, unreduced `2/4`, `+3`, `3/-4`).
++    """
++    if type(raw) is not str:
++        raise QError("TYPE_ERROR", f"{label}: expected str, got {type(raw).__name__}")
++    if type(max_digits) is not int or max_digits < 1 or max_digits > MAX_Q_STR_DIGITS:
++        raise QError("RANGE_ERROR", f"max_digits must be in [1, {MAX_Q_STR_DIGITS}]")
++    if len(raw) == 0:
++        raise QError("PARSE_ERROR", f"{label}: empty rational string")
++    if len(raw) > 2 * max_digits + 2:
++        raise QError("DIGIT_CAP", f"{label}: string length {len(raw)} exceeds cap")
 +    if "/" in raw:
 +        parts = raw.split("/")
-+        _require(len(parts) == 2, "PARSE_ERROR", f"{label}: malformed slash syntax")
++        if len(parts) != 2:
++            raise QError("PARSE_ERROR", f"{label}: malformed slash syntax")
 +        num_s, den_s = parts
++        has_slash = True
 +    else:
 +        num_s, den_s = raw, "1"
-+    _require(len(num_s) > 0 and len(den_s) > 0, "PARSE_ERROR", f"{label}: empty numerator or denominator")
++        has_slash = False
++    if len(num_s) == 0 or len(den_s) == 0:
++        raise QError("PARSE_ERROR", f"{label}: empty numerator or denominator")
 +    neg = num_s[0] == "-"
 +    num_digits = num_s[1:] if neg else num_s
-+    _require(len(num_digits) > 0 and num_digits.isascii() and num_digits.isdigit(), "PARSE_ERROR", f"{label}: invalid numerator")
-+    _require(den_s.isascii() and den_s.isdigit(), "PARSE_ERROR", f"{label}: invalid denominator")
-+    _require(len(num_digits) <= max_digits, "DIGIT_CAP", f"{label}: numerator digits {len(num_digits)} > {max_digits}")
-+    _require(len(den_s) <= max_digits, "DIGIT_CAP", f"{label}: denominator digits {len(den_s)} > {max_digits}")
++    if len(num_digits) == 0 or not (num_digits.isascii() and num_digits.isdigit()):
++        raise QError("PARSE_ERROR", f"{label}: invalid numerator")
++    if not (den_s.isascii() and den_s.isdigit()):
++        raise QError("PARSE_ERROR", f"{label}: invalid denominator")
++    if len(num_digits) > max_digits:
++        raise QError("DIGIT_CAP", f"{label}: numerator digits {len(num_digits)} > {max_digits}")
++    if len(den_s) > max_digits:
++        raise QError("DIGIT_CAP", f"{label}: denominator digits {len(den_s)} > {max_digits}")
++    if len(num_digits) > 1 and num_digits[0] == "0":
++        raise QError("NONCANONICAL_RATIONAL", f"{label}: leading zero in numerator")
++    if len(den_s) > 1 and den_s[0] == "0":
++        raise QError("NONCANONICAL_RATIONAL", f"{label}: leading zero in denominator")
++    if neg and num_digits == "0":
++        raise QError("NONCANONICAL_RATIONAL", f"{label}: negative zero forbidden")
++    if has_slash and den_s == "1":
++        raise QError("NONCANONICAL_RATIONAL", f"{label}: explicit '/1' denominator is non-canonical")
 +    num = -int(num_digits) if neg else int(num_digits)
 +    den = int(den_s)
-+    _require(den > 0, "DIV_BY_ZERO", f"{label}: denominator must be positive")
-+    return Fraction(num, den)
++    if den <= 0:
++        raise QError("DIV_BY_ZERO", f"{label}: denominator must be positive")
++    val = Fraction(num, den)
++    if val.denominator != den:
++        raise QError("NONCANONICAL_RATIONAL", f"{label}: rational must be reduced in lowest terms")
++    return val
 +
 +
 +def q_to_str(val: Fraction) -> str:
@@ -517,7 +603,8 @@ index 0000000..02ba5d3
 +
 +def _isqrt(n: int) -> int:
 +    """Exact integer square root floor(sqrt(n)) for n >= 0 without importing `math`."""
-+    _require(type(n) is int and n >= 0, "DOMAIN_ERROR", "isqrt requires non-negative int")
++    if type(n) is not int or n < 0:
++        raise QError("DOMAIN_ERROR", "isqrt requires non-negative int")
 +    if n < 2:
 +        return n
 +    x = 1 << ((n.bit_length() + 1) >> 1)
@@ -538,6 +625,32 @@ index 0000000..02ba5d3
 +    return Fraction(-((-val.numerator * scale) // val.denominator), scale)
 +
 +
++def _floor_sig(val: Fraction, sig_bits: int) -> Fraction:
++    """Outward floor rounding to at least `sig_bits` significant binary bits (strictly preserves sign)."""
++    if val == 0:
++        return Fraction(0, 1)
++    exp2 = abs(val.numerator).bit_length() - val.denominator.bit_length()
++    shift = sig_bits - exp2
++    if shift >= 0:
++        scale = 1 << shift
++        return Fraction((val.numerator * scale) // val.denominator, scale)
++    unit = 1 << (-shift)
++    return Fraction((val.numerator // (val.denominator * unit)) * unit, 1)
++
++
++def _ceil_sig(val: Fraction, sig_bits: int) -> Fraction:
++    """Outward ceiling rounding to at least `sig_bits` significant binary bits (strictly preserves sign)."""
++    if val == 0:
++        return Fraction(0, 1)
++    exp2 = abs(val.numerator).bit_length() - val.denominator.bit_length()
++    shift = sig_bits - exp2
++    if shift >= 0:
++        scale = 1 << shift
++        return Fraction(-((-val.numerator * scale) // val.denominator), scale)
++    unit = 1 << (-shift)
++    return Fraction(-((-val.numerator) // (val.denominator * unit)) * unit, 1)
++
++
 +@dataclass(frozen=True)
 +class QI:
 +    """Closed rational interval `[lo, hi]` with exact `Fraction` endpoints and `lo <= hi`."""
@@ -546,9 +659,12 @@ index 0000000..02ba5d3
 +    hi: Fraction
 +
 +    def __post_init__(self) -> None:
-+        _require_fraction(self.lo, "QI.lo")
-+        _require_fraction(self.hi, "QI.hi")
-+        _require(self.lo <= self.hi, "INTERVAL_ORDER", f"QI requires lo <= hi, got [{self.lo}, {self.hi}]")
++        if type(self.lo) is not Fraction:
++            raise QError("TYPE_ERROR", f"QI.lo: expected exact Fraction, got {type(self.lo).__name__}")
++        if type(self.hi) is not Fraction:
++            raise QError("TYPE_ERROR", f"QI.hi: expected exact Fraction, got {type(self.hi).__name__}")
++        if self.lo > self.hi:
++            raise QError("INTERVAL_ORDER", f"QI requires lo <= hi, got [{_short_q(self.lo)}, {_short_q(self.hi)}]")
 +
 +    @classmethod
 +    def point(cls, x: Fraction) -> QI:
@@ -572,7 +688,8 @@ index 0000000..02ba5d3
 +        return self.lo <= x <= self.hi
 +
 +    def overlaps(self, other: QI) -> bool:
-+        _require(isinstance(other, QI), "TYPE_ERROR", "expected QI")
++        if type(other) is not QI:
++            raise QError("TYPE_ERROR", f"expected QI, got {type(other).__name__}")
 +        return self.lo <= other.hi and other.lo <= self.hi
 +
 +    def is_positive(self) -> bool:
@@ -585,24 +702,32 @@ index 0000000..02ba5d3
 +        return self.lo > 0 or self.hi < 0
 +
 +    def outward_round(self, prec_bits: int = _DEFAULT_PREC_BITS) -> QI:
-+        _require(type(prec_bits) is int and prec_bits >= 8, "RANGE_ERROR", "prec_bits must be >= 8")
++        """Outward round endpoints onto the absolute dyadic grid `2^-prec_bits`."""
++        if type(prec_bits) is not int or prec_bits < 8 or prec_bits > MAX_PREC_BITS:
++            raise QError("RANGE_ERROR", f"prec_bits must be in [8, {MAX_PREC_BITS}]")
 +        return QI(_floor_dyadic(self.lo, prec_bits), _ceil_dyadic(self.hi, prec_bits))
++
++    def outward_round_sig(self, sig_bits: int = _DEFAULT_PREC_BITS) -> QI:
++        """Outward round endpoints to at least `sig_bits` relative significant bits (preserves strict positivity)."""
++        if type(sig_bits) is not int or sig_bits < 8 or sig_bits > MAX_PREC_BITS:
++            raise QError("RANGE_ERROR", f"sig_bits must be in [8, {MAX_PREC_BITS}]")
++        return QI(_floor_sig(self.lo, sig_bits), _ceil_sig(self.hi, sig_bits))
 +
 +    def __neg__(self) -> QI:
 +        return QI(-self.hi, -self.lo)
 +
 +    def __add__(self, other: QI) -> QI:
-+        if not isinstance(other, QI):
++        if type(other) is not QI:
 +            return NotImplemented
 +        return QI(self.lo + other.lo, self.hi + other.hi)
 +
 +    def __sub__(self, other: QI) -> QI:
-+        if not isinstance(other, QI):
++        if type(other) is not QI:
 +            return NotImplemented
 +        return QI(self.lo - other.hi, self.hi - other.lo)
 +
 +    def __mul__(self, other: QI) -> QI:
-+        if not isinstance(other, QI):
++        if type(other) is not QI:
 +            return NotImplemented
 +        products = (
 +            self.lo * other.lo,
@@ -620,9 +745,10 @@ index 0000000..02ba5d3
 +        return QI(lo, hi)
 +
 +    def __truediv__(self, other: QI) -> QI:
-+        if not isinstance(other, QI):
++        if type(other) is not QI:
 +            return NotImplemented
-+        _require(other.excludes_zero(), "DIV_BY_ZERO_INTERVAL", "cannot divide by interval containing zero")
++        if not other.excludes_zero():
++            raise QError("DIV_BY_ZERO_INTERVAL", "cannot divide by interval containing zero")
 +        recip = QI(Fraction(1, 1) / other.hi, Fraction(1, 1) / other.lo)
 +        return self * recip
 +
@@ -634,29 +760,34 @@ index 0000000..02ba5d3
 +    """Return a certified rational enclosure `[lo, hi]` with `0 <= lo^2 <= x <= hi^2` and `hi - lo <= tol`."""
 +    _require_fraction(x, "x")
 +    _require_fraction(tol, "tol")
-+    _require(x >= 0, "DOMAIN_ERROR", f"sqrt_q requires x >= 0, got {x}")
-+    _require(tol > 0, "RANGE_ERROR", f"sqrt_q requires tol > 0, got {tol}")
++    _check_input_bits(x, "x")
++    if x < 0:
++        raise QError("DOMAIN_ERROR", f"sqrt_q requires x >= 0, got {_short_q(x)}")
++    if tol <= 0 or tol < MIN_SQRT_TOL:
++        raise QError("RANGE_ERROR", f"sqrt_q requires tol >= 10^-100, got {_short_q(tol)}")
 +    if x == 0:
 +        return QI.point(Fraction(0, 1))
-+    # Choose dyadic scale S = 2^k so 1 / (q * S) <= tol.
 +    p = x.numerator
 +    q = x.denominator
 +    inv_tol = (tol.denominator + tol.numerator - 1) // tol.numerator
 +    need = (inv_tol + q - 1) // q
-+    shift = max(0, (need - 1).bit_length()) if need > 1 else 0
++    shift = (need - 1).bit_length() if need > 1 else 0
 +    scale = 1 << shift
 +    r = _isqrt(p * q * scale * scale)
 +    denom = q * scale
 +    lo = Fraction(r, denom)
 +    hi = Fraction(r + 1, denom) if r * r < p * q * scale * scale else lo
-+    _require(lo * lo <= x <= hi * hi, "ENCLOSURE_INVARIANT", "sqrt_q failed lo^2 <= x <= hi^2")
++    if not (lo * lo <= x <= hi * hi):
++        raise QError("ENCLOSURE_INVARIANT", "sqrt_q failed lo^2 <= x <= hi^2")
 +    return QI(lo, hi)
 +
 +
 +def qi_sqrt(iv: QI, *, tol: Fraction = Fraction(1, 10**12)) -> QI:
 +    """Monotone interval square root on `iv >= 0`."""
-+    _require(isinstance(iv, QI), "TYPE_ERROR", "expected QI")
-+    _require(iv.lo >= 0, "DOMAIN_ERROR", f"qi_sqrt requires iv.lo >= 0, got {iv.lo}")
++    if type(iv) is not QI:
++        raise QError("TYPE_ERROR", f"expected QI, got {type(iv).__name__}")
++    if iv.lo < 0:
++        raise QError("DOMAIN_ERROR", f"qi_sqrt requires iv.lo >= 0, got {_short_q(iv.lo)}")
 +    lo_iv = sqrt_q(iv.lo, tol=tol)
 +    hi_iv = sqrt_q(iv.hi, tol=tol)
 +    return QI(lo_iv.lo, hi_iv.hi)
@@ -676,32 +807,40 @@ index 0000000..02ba5d3
 +
 +
 +def exp_q(x: Fraction, *, terms: int = 24, prec_bits: int = _DEFAULT_PREC_BITS) -> QI:
-+    """Certified rational enclosure for `exp(x)` via exact halving, Taylor remainder, and outward squaring."""
++    """Certified rational enclosure for `exp(x)` via halving, Taylor remainder, and relative-bit outward squaring.
++
++    Always returns strictly positive `[lo, hi]` (`lo > 0`) for every `|x| <= 500`.
++    """
 +    _require_fraction(x, "x")
-+    _require(type(terms) is int and terms >= 4, "RANGE_ERROR", "terms must be >= 4")
-+    _require(type(prec_bits) is int and prec_bits >= 16, "RANGE_ERROR", "prec_bits must be >= 16")
-+    _require(abs(x) <= _MAX_EXP_ABS, "RANGE_ERROR", f"|x| exceeds {_MAX_EXP_ABS}")
++    _check_input_bits(x, "x")
++    if type(terms) is not int or terms < 4 or terms > MAX_TERMS:
++        raise QError("RANGE_ERROR", f"terms must be in [4, {MAX_TERMS}]")
++    if type(prec_bits) is not int or prec_bits < 16 or prec_bits > MAX_PREC_BITS:
++        raise QError("RANGE_ERROR", f"prec_bits must be in [16, {MAX_PREC_BITS}]")
++    if abs(x) > _MAX_EXP_ABS:
++        raise QError("RANGE_ERROR", f"|x| exceeds {_MAX_EXP_ABS}")
 +    if x == 0:
 +        return QI.point(Fraction(1, 1))
 +    if x < 0:
 +        pos = exp_q(-x, terms=terms, prec_bits=prec_bits)
-+        return QI(Fraction(1, 1) / pos.hi, Fraction(1, 1) / pos.lo).outward_round(prec_bits)
++        return QI(Fraction(1, 1) / pos.hi, Fraction(1, 1) / pos.lo).outward_round_sig(prec_bits)
 +    halvings = 0
 +    y = x
 +    half = Fraction(1, 2)
 +    while y > half:
 +        y /= 2
 +        halvings += 1
-+    work_bits = prec_bits + halvings + 16
-+    iv = _exp_small_nonneg(y, terms).outward_round(work_bits)
++    work_bits = min(MAX_PREC_BITS, prec_bits + halvings + 16)
++    iv = _exp_small_nonneg(y, terms).outward_round_sig(work_bits)
 +    for _ in range(halvings):
-+        iv = (iv * iv).outward_round(work_bits)
-+    return iv.outward_round(prec_bits)
++        iv = (iv * iv).outward_round_sig(work_bits)
++    return iv.outward_round_sig(prec_bits)
 +
 +
 +def qi_exp(iv: QI, *, terms: int = 24, prec_bits: int = _DEFAULT_PREC_BITS) -> QI:
-+    """Monotone interval exponential."""
-+    _require(isinstance(iv, QI), "TYPE_ERROR", "expected QI")
++    """Monotone interval exponential (always strictly positive)."""
++    if type(iv) is not QI:
++        raise QError("TYPE_ERROR", f"expected QI, got {type(iv).__name__}")
 +    lo_iv = exp_q(iv.lo, terms=terms, prec_bits=prec_bits)
 +    hi_iv = exp_q(iv.hi, terms=terms, prec_bits=prec_bits)
 +    return QI(lo_iv.lo, hi_iv.hi)
@@ -719,7 +858,6 @@ index 0000000..02ba5d3
 +        partial += power / (2 * k + 1)
 +        power *= u2
 +    partial *= 2
-+    # Remaining terms start at index N+1, so power is already u^(2N+3).
 +    abs_tail = 2 * abs(power) / ((2 * terms + 3) * (Fraction(1, 1) - u2))
 +    if u > 0:
 +        return QI(partial, partial + abs_tail)
@@ -729,9 +867,13 @@ index 0000000..02ba5d3
 +def ln_q(x: Fraction, *, terms: int = 24, prec_bits: int = _DEFAULT_PREC_BITS) -> QI:
 +    """Certified rational enclosure for `ln(x)` (`x > 0`) via binary reduction and `atanh` remainder."""
 +    _require_fraction(x, "x")
-+    _require(type(terms) is int and terms >= 4, "RANGE_ERROR", "terms must be >= 4")
-+    _require(type(prec_bits) is int and prec_bits >= 16, "RANGE_ERROR", "prec_bits must be >= 16")
-+    _require(x > 0, "DOMAIN_ERROR", f"ln_q requires x > 0, got {x}")
++    _check_input_bits(x, "x")
++    if type(terms) is not int or terms < 4 or terms > MAX_TERMS:
++        raise QError("RANGE_ERROR", f"terms must be in [4, {MAX_TERMS}]")
++    if type(prec_bits) is not int or prec_bits < 16 or prec_bits > MAX_PREC_BITS:
++        raise QError("RANGE_ERROR", f"prec_bits must be in [16, {MAX_PREC_BITS}]")
++    if x <= 0:
++        raise QError("DOMAIN_ERROR", f"ln_q requires x > 0, got {_short_q(x)}")
 +    if x == 1:
 +        return QI.point(Fraction(0, 1))
 +    shift = x.numerator.bit_length() - x.denominator.bit_length()
@@ -745,35 +887,42 @@ index 0000000..02ba5d3
 +    while r < Fraction(1, 2):
 +        r *= 2
 +        shift -= 1
-+    work_bits = prec_bits + 16
-+    ln_r = _ln_reduced(r, terms).outward_round(work_bits)
++    work_bits = min(MAX_PREC_BITS, prec_bits + 16)
++    ln_r = _ln_reduced(r, terms).outward_round_sig(work_bits)
 +    if shift == 0:
-+        return ln_r.outward_round(prec_bits)
-+    ln_2 = _ln_reduced(Fraction(2, 1), terms).outward_round(work_bits)
++        return ln_r.outward_round_sig(prec_bits)
++    ln_2 = _ln_reduced(Fraction(2, 1), terms).outward_round_sig(work_bits)
 +    total = QI.point(Fraction(shift, 1)) * ln_2 + ln_r
-+    return total.outward_round(prec_bits)
++    return total.outward_round_sig(prec_bits)
 +
 +
 +def qi_ln(iv: QI, *, terms: int = 24, prec_bits: int = _DEFAULT_PREC_BITS) -> QI:
 +    """Monotone interval natural logarithm on `iv > 0`."""
-+    _require(isinstance(iv, QI), "TYPE_ERROR", "expected QI")
-+    _require(iv.lo > 0, "DOMAIN_ERROR", f"qi_ln requires iv.lo > 0, got {iv.lo}")
++    if type(iv) is not QI:
++        raise QError("TYPE_ERROR", f"expected QI, got {type(iv).__name__}")
++    if iv.lo <= 0:
++        raise QError("DOMAIN_ERROR", f"qi_ln requires iv.lo > 0, got {_short_q(iv.lo)}")
 +    lo_iv = ln_q(iv.lo, terms=terms, prec_bits=prec_bits)
 +    hi_iv = ln_q(iv.hi, terms=terms, prec_bits=prec_bits)
 +    return QI(lo_iv.lo, hi_iv.hi)
 +
 +
 +def qi_pow(base: QI, exponent: QI, *, terms: int = 24, prec_bits: int = _DEFAULT_PREC_BITS) -> QI:
-+    """Certified interval power `base^exponent = exp(exponent * ln(base))` for `base > 0`."""
-+    _require(isinstance(base, QI) and isinstance(exponent, QI), "TYPE_ERROR", "expected QI arguments")
-+    _require(base.lo > 0, "DOMAIN_ERROR", f"qi_pow requires base.lo > 0, got {base.lo}")
++    """Certified interval power `base^exponent = exp(exponent * ln(base))` for strictly positive bases (`base.lo > 0`).
++
++    Non-positive bases (including integer powers of negative bases) are intentionally unsupported and fail closed.
++    """
++    if type(base) is not QI or type(exponent) is not QI:
++        raise QError("TYPE_ERROR", "qi_pow requires QI arguments")
++    if base.lo <= 0:
++        raise QError("DOMAIN_ERROR", f"qi_pow requires base.lo > 0, got {_short_q(base.lo)}")
 +    return qi_exp(exponent * qi_ln(base, terms=terms, prec_bits=prec_bits), terms=terms, prec_bits=prec_bits)
 diff --git a/optifab/q/linalg.py b/optifab/q/linalg.py
 new file mode 100644
-index 0000000..b07672f
+index 0000000..6603af8
 --- /dev/null
 +++ b/optifab/q/linalg.py
-@@ -0,0 +1,272 @@
+@@ -0,0 +1,278 @@
 +"""Exact symmetric linear algebra over `fractions.Fraction` (`LDL^T`, solve, quad form, Schur block split)."""
 +
 +from __future__ import annotations
@@ -793,8 +942,8 @@ index 0000000..b07672f
 +        raise QError("SHAPE_ERROR", f"{label}: expected non-empty sequence")
 +    out: list[Fraction] = []
 +    for idx, item in enumerate(vec):
-+        if not isinstance(item, Fraction):
-+            raise QError("TYPE_ERROR", f"{label}[{idx}]: expected Fraction, got {type(item).__name__}")
++        if type(item) is not Fraction:
++            raise QError("TYPE_ERROR", f"{label}[{idx}]: expected exact Fraction, got {type(item).__name__}")
 +        out.append(item)
 +    return tuple(out)
 +
@@ -927,7 +1076,10 @@ index 0000000..b07672f
 +    M: Sequence[Sequence[Fraction]],
 +    v: Sequence[Fraction],
 +) -> tuple[bool, Fraction]:
-+    """Replay a `REFUSE(Schur(v))` witness: `v != 0` and `v^T M v <= 0`."""
++    """Replay a non-PD `REFUSE(Schur(v))` witness: `v != 0` and `v^T M v <= 0` (proves `not PosDef M`).
++
++    Accepts `v^T M v == 0` (semidefinite boundary) as a valid proof that `M` is not strictly positive definite.
++    """
 +    sym = _as_symmetric_matrix(M, "M")
 +    vv = _as_vector(v, "v")
 +    if len(sym) != len(vv):
@@ -981,8 +1133,8 @@ index 0000000..b07672f
 +    eta: Fraction = Fraction(1, 1),
 +) -> MatrixQ:
 +    """Build symmetric coupled block matrix `[[A, eta * B0], [eta * B0^T, D]]`."""
-+    if not isinstance(eta, Fraction):
-+        raise QError("TYPE_ERROR", f"eta expected Fraction, got {type(eta).__name__}")
++    if type(eta) is not Fraction:
++        raise QError("TYPE_ERROR", f"eta expected exact Fraction, got {type(eta).__name__}")
 +    am = _as_symmetric_matrix(A, "A")
 +    bm = _as_rect_matrix(B0, "B0")
 +    dm = _as_symmetric_matrix(D, "D")
@@ -1021,10 +1173,10 @@ index 0000000..b07672f
 +        for j, val in enumerate(row):
 +            if type(val) is int:
 +                qrow.append(Fraction(val, 1))
-+            elif isinstance(val, Fraction):
++            elif type(val) is Fraction:
 +                qrow.append(val)
 +            else:
-+                raise QError("TYPE_ERROR", f"W[{i}][{j}] expected int or Fraction, got {type(val).__name__}")
++                raise QError("TYPE_ERROR", f"W[{i}][{j}] expected exact int or Fraction, got {type(val).__name__}")
 +        wq.append(qrow)
 +    L: list[list[Fraction]] = [[Fraction(0, 1)] * n for _ in range(n)]
 +    for i in range(n):
@@ -1043,9 +1195,12 @@ index 0000000..b07672f
 +    """Permute rows and columns symmetrically according to bijection `order`."""
 +    sym = _as_symmetric_matrix(M, "M")
 +    n = len(sym)
-+    if len(order) != n or any(type(idx) is not int for idx in order) or sorted(order) != list(range(n)):
++    if not isinstance(order, Sequence) or isinstance(order, (str, bytes, bytearray)):
++        raise QError("PERMUTATION_ERROR", f"order must be a Sequence permutation of 0..{n - 1}")
++    perm = tuple(order)
++    if len(perm) != n or any(type(idx) is not int for idx in perm) or sorted(perm) != list(range(n)):
 +        raise QError("PERMUTATION_ERROR", f"order must be a permutation of 0..{n - 1}")
-+    return tuple(tuple(sym[order[i]][order[j]] for j in range(n)) for i in range(n))
++    return tuple(tuple(sym[perm[i]][perm[j]] for j in range(n)) for i in range(n))
 diff --git a/tests/golden/cx6_farkas_golden.json b/tests/golden/cx6_farkas_golden.json
 new file mode 100644
 index 0000000..d099872
@@ -1538,10 +1693,10 @@ index 0000000..b9712bf
 +}
 diff --git a/tests/test_optifab_v04_p0_q_core.py b/tests/test_optifab_v04_p0_q_core.py
 new file mode 100644
-index 0000000..bfb4a2c
+index 0000000..9440ae6
 --- /dev/null
 +++ b/tests/test_optifab_v04_p0_q_core.py
-@@ -0,0 +1,507 @@
+@@ -0,0 +1,628 @@
 +#!/usr/bin/env python3
 +"""Phase P0 + L0 (`optifab/q/`) pure-Q regression, golden replay, mutation, and AST guard suite.
 +
@@ -1566,11 +1721,16 @@ index 0000000..bfb4a2c
 +from optifab.q import (  # noqa: E402
 +    Inertia,
 +    MAX_DEPTH,
++    MAX_INPUT_BITS,
 +    MAX_NODES,
++    MAX_PREC_BITS,
++    MAX_TERMS,
++    MIN_SQRT_TOL,
 +    OPTIFAB_CERT_PROFILE_ID,
 +    PI_QI,
 +    QI,
 +    QError,
++    ZONE_CANON_V1_ASCII_PREFIX,
 +    block_split,
 +    encode_zone_canon_v1_ascii,
 +    exp_q,
@@ -1593,6 +1753,7 @@ index 0000000..bfb4a2c
 +    qi_pow,
 +    qi_sqrt,
 +    quad_form,
++    sha256_hex,
 +    signed_laplacian,
 +    solve_ldlt,
 +    sqrt_q,
@@ -1706,6 +1867,23 @@ index 0000000..bfb4a2c
 +        with self.assertRaises(QError):
 +            q_from_str("3/-4")
 +
++        # Reject non-canonical rationals and Fraction subclasses.
++        for noncanon in ("-0", "007", "01/2", "1/02", "2/4", "3/1"):
++            with self.assertRaises(QError) as ctx_nc:
++                q_from_str(noncanon)
++            self.assertEqual(ctx_nc.exception.code, "NONCANONICAL_RATIONAL")
++
++        class _SubFraction(Fraction):
++            pass
++
++        sub = _SubFraction(1, 2)
++        with self.assertRaises(QError):
++            QI(sub, Fraction(1))
++        with self.assertRaises(QError):
++            of_pivot(sub)
++        with self.assertRaises(QError):
++            ldlt_exact([[sub]])
++
 +        # Pre-int() digit cap must block >4300-digit DoS strings even when int_max_str_digits=0.
 +        huge = "9" * 5000
 +        old_limit = sys.get_int_max_str_digits() if hasattr(sys, "get_int_max_str_digits") else None
@@ -1757,20 +1935,83 @@ index 0000000..bfb4a2c
 +        with self.assertRaises(QError):
 +            ln_q(Fraction(-2))
 +
-+        # Round-trip containment: exp(ln(x)) encloses x, ln(exp(y)) encloses y.
-+        for x in (Fraction(1, 100), Fraction(1, 3), Fraction(1), Fraction(2), Fraction(7, 3), Fraction(1000)):
++        # Round-trip containment across wide dynamic range including deep negative exponents (B2/N1).
++        for x in (
++            Fraction(1, 10**200),
++            Fraction(1, 100),
++            Fraction(1, 3),
++            Fraction(1),
++            Fraction(2),
++            Fraction(7, 3),
++            Fraction(1000),
++            Fraction(10**200),
++        ):
 +            rt = qi_exp(ln_q(x))
-+            self.assertTrue(rt.contains(x), f"exp(ln({x})) = {rt} does not contain {x}")
++            self.assertTrue(rt.contains(x), f"exp(ln(x)) does not contain x (bits={x.numerator.bit_length()})")
 +
-+        for y in (Fraction(-10), Fraction(-3, 2), Fraction(0), Fraction(1, 2), Fraction(1), Fraction(7)):
-+            rt = qi_ln(exp_q(y))
-+            self.assertTrue(rt.contains(y), f"ln(exp({y})) = {rt} does not contain {y}")
++        for y in (
++            Fraction(-500),
++            Fraction(-100),
++            Fraction(-67),
++            Fraction(-66),
++            Fraction(-10),
++            Fraction(-3, 2),
++            Fraction(-1, 10**200),
++            Fraction(0),
++            Fraction(1, 10**200),
++            Fraction(1, 2),
++            Fraction(1),
++            Fraction(7),
++            Fraction(100),
++            Fraction(500),
++        ):
++            ey = exp_q(y)
++            self.assertGreater(ey.lo, 0, f"exp_q({y}) collapsed lo to 0")
++            self.assertLess((ey.hi - ey.lo) / ey.lo, Fraction(1, 1 << 80))
++            rt = qi_ln(ey)
++            self.assertTrue(rt.contains(y), f"ln(exp({y})) does not contain {y}")
++
++        # B1 regression: 300-digit and 800-digit legal inputs must NOT hit default 4300-digit ValueError.
++        ln10 = ln_q(Fraction(10))
++        for power, huge_pos in (
++            (300, Fraction(10**300)),
++            (799, q_from_str("1" + "0" * 799)),
++            (-799, q_from_str("1/" + "1" + "0" * 799)),
++        ):
++            ln_iv = ln_q(huge_pos)
++            self.assertLessEqual(ln_iv.lo, ln_iv.hi)
++            self.assertTrue(ln_iv.overlaps(QI.point(Fraction(power)) * ln10), f"ln(10^{power}) mismatch")
++        for huge_tiny in (
++            Fraction(1, 10**200),
++            q_from_str("1/" + "1" + "0" * 799),
++        ):
++            ex_iv = exp_q(huge_tiny)
++            self.assertGreaterEqual(ex_iv.lo, 1)
++            self.assertGreater(ex_iv.hi, 1)
++            self.assertTrue(qi_ln(ex_iv).contains(huge_tiny))
++        sq_big = sqrt_q(q_from_str("1" + "0" * 799))
++        self.assertLessEqual(sq_big.lo * sq_big.lo, q_from_str("1" + "0" * 799))
++        self.assertGreaterEqual(sq_big.hi * sq_big.hi, q_from_str("1" + "0" * 799))
++
++        # N2: upper ceilings on terms, prec_bits, tol, and input bit-length fail closed with QError.
++        with self.assertRaises(QError):
++            exp_q(Fraction(1), terms=MAX_TERMS + 1)
++        with self.assertRaises(QError):
++            exp_q(Fraction(1), prec_bits=MAX_PREC_BITS + 1)
++        with self.assertRaises(QError):
++            ln_q(Fraction(2), terms=MAX_TERMS + 1)
++        with self.assertRaises(QError):
++            sqrt_q(Fraction(2), tol=MIN_SQRT_TOL / 10)
++        with self.assertRaises(QError):
++            ln_q(Fraction(1 << (MAX_INPUT_BITS + 1)))
 +
 +        # Algebraic identities: exp(a + b) overlaps exp(a) * exp(b); 2^(1/2) overlaps sqrt(2).
 +        e_sum = exp_q(Fraction(3, 2))
 +        e_prod = exp_q(Fraction(1, 2)) * exp_q(Fraction(1))
 +        self.assertTrue(e_sum.overlaps(e_prod))
 +        self.assertTrue(qi_pow(QI.point(Fraction(2)), QI.point(Fraction(1, 2))).overlaps(qi_sqrt(QI.point(Fraction(2)))))
++        with self.assertRaises(QError):
++            qi_pow(QI.point(Fraction(-2)), QI.point(Fraction(2)))
 +
 +
 +class TestInertiaAdapters(unittest.TestCase):
@@ -1929,12 +2170,27 @@ index 0000000..bfb4a2c
 +            json.dumps(dv["input"], sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False),
 +        )
 +
-+        # Astral code point surrogate pair parity (U+1F600 -> \ud83d\ude00)
++        # Astral code point surrogate pair parity (U+1F600 -> \ud83d\ude00) and mixed-plane code-point sort (N4).
 +        astral = {"emoji": "\U0001f600"}
 +        self.assertEqual(
 +            encode_zone_canon_v1_ascii(astral).decode("ascii"),
 +            json.dumps(astral, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False),
 +        )
++        mixed_plane = {"\U0001f600": 2, "\ue000": 1}
++        mp_enc = encode_zone_canon_v1_ascii(mixed_plane).decode("ascii")
++        self.assertEqual(
++            mp_enc,
++            json.dumps(mixed_plane, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False),
++        )
++        self.assertTrue(mp_enc.startswith('{"\\ue000":1,"\\ud83d\\ude00":2}'))
++
++        # N6/N9: profile_digest requires ZONE_CANON_V1_ASCII_PREFIX + non-empty profile name; sha256_hex requires bytes.
++        with self.assertRaises(QError):
++            profile_digest(b"wrong-prefix", {"a": 1})
++        with self.assertRaises(QError):
++            profile_digest(ZONE_CANON_V1_ASCII_PREFIX, {"a": 1})
++        with self.assertRaises(QError):
++            sha256_hex(bytearray(b"abc"))  # type: ignore[arg-type]
 +
 +        # Reject NUL, lone surrogate, float, Fraction, out-of-range int256, non-str key, depth>64, nodes>4096.
 +        for bad_obj, expected_code in (
@@ -1949,7 +2205,11 @@ index 0000000..bfb4a2c
 +                encode_zone_canon_v1_ascii(bad_obj)
 +            self.assertEqual(ctx.exception.code, expected_code)
 +
-+        # Depth > MAX_DEPTH
++        # N5: Exact depth boundary (empty [] at depth 64 allowed; scalar inside depth-64 container is depth 65 -> rejected).
++        at_64: object = []
++        for _ in range(MAX_DEPTH):
++            at_64 = [at_64]
++        self.assertTrue(len(encode_zone_canon_v1_ascii(at_64)) > 0)
 +        deep: object = 1
 +        for _ in range(MAX_DEPTH + 1):
 +            deep = [deep]
@@ -1957,11 +2217,27 @@ index 0000000..bfb4a2c
 +            encode_zone_canon_v1_ascii(deep)
 +        self.assertEqual(ctx_d.exception.code, "DEPTH_EXCEEDED")
 +
-+        # Nodes > MAX_NODES
++        # N3: Pre-expansion node and astral byte-cap rejections.
 +        wide = [0] * (MAX_NODES + 1)
 +        with self.assertRaises(QError) as ctx_n:
 +            encode_zone_canon_v1_ascii(wide)
 +        self.assertEqual(ctx_n.exception.code, "NODES_EXCEEDED")
++        wide_dict = {f"k{i}": 0 for i in range(MAX_NODES + 1)}
++        with self.assertRaises(QError) as ctx_nd:
++            encode_zone_canon_v1_ascii(wide_dict)
++        self.assertEqual(ctx_nd.exception.code, "NODES_EXCEEDED")
++        with self.assertRaises(QError) as ctx_sz:
++            encode_zone_canon_v1_ascii({"big": "\U0001f600" * 100_000})
++        self.assertEqual(ctx_sz.exception.code, "INPUT_TOO_LARGE")
++
++        # N7/N8: permute_symmetric rejects generator/set with QError; of_ldlt_diag rejects empty sequence.
++        m2 = ((Fraction(2), Fraction(0)), (Fraction(0), Fraction(3)))
++        with self.assertRaises(QError):
++            permute_symmetric(m2, (i for i in range(2)))  # type: ignore[arg-type]
++        with self.assertRaises(QError):
++            permute_symmetric(m2, {0, 1})  # type: ignore[arg-type]
++        with self.assertRaises(QError):
++            of_ldlt_diag([])
 +
 +
 +class TestWitnessMutationKills(unittest.TestCase):

@@ -162,11 +162,9 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
-    "track-s95",
-    "track-s97",
-    "track-s98",
     "track-s106",
     "track-s107",
+    "track-s108",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -1473,6 +1471,7 @@ class CorpusBuilder:
             "sync-s20-s103-precompact2553": "Incremental Pre-Compaction Sync Snapshot (22 Agents + Track S19a..S19d + Track S20a..S94 + S96 + S99..S100 + S103 Exoplanets 19/19 Lean4 + S85 R2 + 12-Family SOP-11 Council Reports + 5-Org PR Wave + Living Docs)",
             "sync-s20-s105-portal110-590lean": "Incremental Sync Snapshot (24 Agents incl. council-router & s105-lean + Track S19a..S19d + Track S20a..S94 + S96 + S99..S105 incl. S101/S102/S104/S105 Dual Chow Matroid & S91 R3/S92 R4/S93 R2/S99 R2/S100 R2 + Fold Pass 27 Portal 110 + 590/590 Live Lean 4.36.0 Thms + 15 Shipped Public Ready PRs + Living Docs)",
             "sync-s20-s105-sphere-pi-626lean": "Incremental User-Requested Sync Snapshot (24 Agents + notes/sphere_pi_forces_2026_11_25/ [7 files] + 626/626 Live Lean 4.36.0 Thms [aletheia#85/#86] + mcproof#19/warp#22/exo#12/spliceware#6/aska-physical PRs + S88 R2 + aletheia#34 R13 + optifab v0.4 P0/L0 + Living Docs)",
+            "sync-s20-s105-prereg-s106-h5h6-695lean": "Incremental PI-Requested Pre-Compaction Sync Snapshot (24 Agents + Complete Contiguous Track S20a..S105 incl. Frozen S95/S97/S98 + 695/695 Live Lean 4.36.0 Thms [aletheia#90] + notes/sphere_pi_forces_2026_11_25/ [10 files incl. PREREG V1/H5/H6] + SOP-12 EXPERIMENTATION_QUEUE + Fold Pass 28 Portal 111 + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1502,7 +1501,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s94`, `track-s96`, `track-s99..s105` incl. `S101` Bend2/PTX/Loom Compiler Tomography, `S102` R2 Drosophila MaleCNS Connectome, `S103` Exoplanets Frontier Audit, `S104` Kronecker-Factored Embeddings & Triple-Gate, `S105` Dual Chow Matroid Tomography, `S88` R2, `S91` R3, `S92` R4, `S93` R3, `S99` R2, `S100` R2, `626/626` live pure-Init Lean 4.36.0 kernel theorems, `Foundation-0/aletheia#79-#86` & shipped 5-org public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/` Sphere/Hypersphere/Denominator-pi `EQ(S^{d-1})`/Physical-Force probes & logs), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/` incl. 12-family `SOP-11` `ALETHEIA_POST_COMPACTION_RUNBOOK.md`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. 12-family council `COLLAB-*`/`AUDIT-*`/`BULK-*`/`REDTEAM-R12-*`/`REVIEW-*`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Fold Pass 27 Portals 1-110), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, complete contiguous `track-s20a..s105` incl. newly frozen `S95` Specialist Foundry, `S97` Recursive Weight-Space Hill-Climb `aletheia#90`, `S98` 5-Org Trust-Boundary Unification, `S101`..`S105` Dual Chow Matroid, `695/695` live pure-Init Lean 4.36.0 kernel theorems, `Foundation-0/aletheia#79-#90` & shipped 5-org public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/` [10 files] incl. immutable SHA-256 locked `PREREG_SPHERE_PI_FORCES_V1.md`, `AMENDMENT1_H5.md`, `AMENDMENT2_H6.md`, scripts & benchmark logs), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/` incl. `SOP-12` `ALETHEIA_POST_COMPACTION_RUNBOOK.md`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. 12-family council `COLLAB-*`/`AUDIT-*`/`BULK-*`/`REDTEAM-R12-*`/`REVIEW-*`, `cartography/` incl. `EXPERIMENTATION_QUEUE.md` `EXP-Q01..Q07`, `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Fold Pass 28 Portals 1-111), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding active WIP `track-s106*`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }

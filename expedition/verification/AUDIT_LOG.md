@@ -4530,3 +4530,86 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Reviewer:** Anthropic **Claude Code** (`claude 2.1.332`, strictly read-only; full report in `verification/reports/REVIEW-CINNA-VERIFIER-CLAUDE-R3.md`)
 - **Target:** `publish/cinna-verifier-hardening/ @ c757aef8` (`4 files, +620/-76` vs `1e009d7a`)
 - **Verdict:** **`APPROVE`** (pre-merge CI on pinned `v4.33.1`/`v4.34.1` already noted in commit message) — All R2 items verified CLOSED: `B1` all 12 glued/guillemet import forms + unclosed `«` fail closed at `scripts/verifier.py:149-159,190,288-290`; `N1` dead `strip_comments` deleted (`git grep = 0`, valid body literals cleanly pass `plan_sources`); `N2`/`N3` commit message & `inside.py:32` wording fixed; `96/96 OK ×3 -I`, `git status` clean. Unlocks collegial Ready PR push!
+
+
+---
+### `REVIEW-OPTIFAB-V04-P0-CLAUDE` — Cross-Family Architectural, Math & Security Review (`claude 2.1.332`) on `aska-physical/optifab` v0.4 Phase P0 + `L0` (`HEAD 13bca876`, `2026-11-25T10:38Z`)
+- **Reviewer:** Anthropic **Claude Code** (`claude 2.1.332`, strictly read-only; full report in `verification/reports/REVIEW-OPTIFAB-V04-P0-CLAUDE.md`)
+- **Target:** `publish/optifab-v04-p0-q-core/ @ 13bca876` (`11 additive files, +1985/-0`, `0` edits to existing files)
+- **Verdict:** **`REQUEST_CHANGES`** — **1 real live-reproduced blocking defect (`B1`):** `_require(cond, code, f"... {self.lo}, {self.hi}")` (`optifab/q/interval.py:30-32,112,198,220,295,321,330`) eagerly formats `Fraction` endpoints on every `QI` construction even when `cond` is `True`, causing an uncaught `ValueError` (>4,300 digits) on legal 800-digit-capped inputs (reproduced live on `ln_q(10^300)`!) plus O(N²) hot-path string overhead. All underlying math (`QI`, `PI_QI`, `sqrt_q`, `exp_q`, `ln_q`, `ldlt_exact`, `Inertia`, `Farkas`, `canon` escaping) verified sound; strong non-blocking improvements flagged (`N1` relative rounding for `exp_q(x <= -67)` where `lo` collapses to `0`, `N2` upper cost caps, `N3` pre-expansion `canon.py` caps, `N4` sort-order spec pin, `N6` `profile_digest` prefix guard, `N7` `permute_symmetric` `QError`).
+
+
+---
+### `REVIEW-OPTIFAB-V04-P0-ML4` — Cross-Family Static Mathematical Proof & Security Audit (`mistral-large-4-0`) on `aska-physical/optifab` v0.4 Phase P0 + `L0` (`HEAD 13bca876`, `2026-11-25T10:42Z`)
+- **Reviewer:** Mistral **Large 4** (`mistral-large-4-0` via `vibe 3.1.4`, strictly read-only static proof audit; full report in `verification/reports/REVIEW-OPTIFAB-V04-P0-ML4.md`)
+- **Target:** `publish/optifab-v04-p0-q-core/ @ 13bca876` (`11 additive files, +1985/-0`)
+- **Verdict:** **`APPROVE` (static mathematical proof & security audit; live runtime defects tracked in `CLAUDE`/`GROK47`)** — Independently verified every analytical remainder proof (`sqrt_q`, `_exp_small_nonneg`, `_ln_reduced`, `PI_QI`), exact `LDL^T`/`Inertia`/Farkas witness soundness, iterative `zone-canon-v1` escaping/DoS caps, hand-computed golden cross-products (`225444439980 < 230007242752`, `ones^T L ones = 514732`), and Python 3.10+ / zero-bare-assert purity; independently flagged code-point vs RFC 8785 UTF-16 key order advisory and `qi_pow` positive-base domain documentation.
+
+
+---
+### `AUDIT-186R3-GLMFLASH` — Cross-Family R3 Clean-Room Adversarial Audit (`zai-glm-5-3-flash`) on Frozen `Track S86` R3 (`2026-11-25T10:46Z`)
+- **Auditor:** Zhipu **GLM 5.3 Flash** (`zai-glm-5-3-flash` via `vibe 3.1.4`, strictly read-only; full report in `verification/reports/AUDIT-186R3-GLMFLASH.md`)
+- **Target:** `/home/shahid/Projects/expedition/track-s86-sovereign-8gb-fourth-order-stack/` (11 frozen files: 7 untouched R2 + 4 updated R3)
+- **Verdict:** **`VERIFIED`** — Exhaustive `203/203` single-leaf re-signed sweep yields **`0` bypasses across SEC, FR0, and FR1** (`caller_object_immutable=True`); `22/22` R12 + `#2645` Char-quote/raw/interp/guillemet probes blocked (`0` FP on 353-line `.lean` incl. Thm 5 `init` param); live `/tmp` shim confirms zero poison leak (`LD_PRELOAD`/`LD_LIBRARY_PATH`/`LEAN_PATH`/`LEAN_OPTS`/`LEAN_SRC_PATH`/`ELAN_HOME`) on BOTH `lean --version` & `lean <tmp>`; pre-`int()` `MAX_INT_DIGITS=617` caps reject 4,400-digit DoS (`INT_TOO_LARGE`); `PINNED_LIVE_ANCHORS` & `UPSTREAM_CERT_PINS` verified immutable (`mappingproxy`/`tuple`); `_crosscheck_empirical_anchors` rejects 3 tampered copies (`EMPIRICAL_ANCHOR_MISMATCH`); `10/10` hashed SHAs match `REPORT.md` §8 (`3× 0600` JSONs), `--standalone | cmp` OK, `--check` OK, `--verify-lean` 17/17, `9/9 ×3 -I`, exact 11 untouched files.
+
+
+---
+### `AUDIT-191R4-GLM53` — Cross-Family R4 Clean-Room Delta Audit (`zai-glm-5-3`) on Frozen `Track S91` R4 (`2026-11-25T10:47Z`)
+- **Auditor:** Zhipu **GLM 5.3** (`zai-glm-5-3` via `vibe 3.1.4`, strictly read-only; full report in `verification/reports/AUDIT-191R4-GLM53.md`)
+- **Target:** `/home/shahid/Projects/expedition/track-s91-transhistorical-k26-convergence/` (10 frozen files: 7 untouched R3 + 3 updated R4)
+- **Verdict:** **`VERIFIED`** — Exhaustive `492/492` single-leaf re-signed sweep yields **`984/984` rejections across SEC + FR0 (`0` bypasses, `0` no-op mutations)**, confirming terminal `hmac.compare_digest(..., EXPECTED_PAYLOAD_SHA256)` pin (`verify_s91_transhistorical_k26.py:87,999-1003`) catches all 5 prior range-only scalars + trailing-zero decimals (`53` pin-caught on both surfaces); pre-`int()` 4,301-digit DoS rejected in `0.122 ms` (`INT_TOO_LARGE`); `#2645` Char-quote+`sorry` blocked (`0` FP on clean controls & frozen `.lean`); live 7-var poisoned-env `--check` passes `rc=0`; `9/9` §7 manifest exact, both `.json` mode `0600`, `--standalone | cmp` exact, `12/12 ×3 -I` bare `OK`, exact 10 untouched files.
+
+
+---
+### `AUDIT-197-KIMI` — Cross-Family Clean-Room Post-Freeze Audit (`opencode-go/kimi-k3.1-pro`) on Frozen `Track S97` (`2026-11-25T10:51Z`)
+- **Auditor:** Moonshot **Kimi K3.1 Pro** (`opencode-go/kimi-k3.1-pro` via `opencode v2.4.1`, strictly read-only; full report in `verification/reports/AUDIT-197-KIMI.md`)
+- **Target:** `/home/shahid/Projects/expedition/track-s97-recursive-weight-space-hill-climb/` (11 frozen files)
+- **Verdict:** **`FALSIFIED` (strict frozen-manifest standard — SOLE real defect is a 2-hex-char SHA typo at `REPORT.md:101`: `...478d80a8...` vs live `...478d78a8...` for `verify_s97_wse_hc.py`!)** — All mathematical, formal, security, and empirical pillars PASSED 100% with ZERO bypasses: `18/18` universal pure-`Init` Lean `4.36.0` thms (`2 [] + 1 [propext] + 15 [propext, Quot.sound]`, `0` tautologies); ALL R12 + `#2645` + `#2728` `X1..X3` + `private theorem` shadowing blocked (`0` FP); live 9-key poisoned-env wrapper verified allowlist-only + `0700`/`0600`; **`234/234` logical (`468/468` SEC+FR0) AND `341/341` primitive (`682/682` SEC+FR0 + `341/341` FR1) sweeps: `0` bypasses, `0` crashes**; `7/7` upstream pins exact; pre-`int()` DoS caps (`80`/`2467`) exact; `0` floats in oracle; all empirical hashes & 11 ratios exact (`N0`/`N1`, `0` `N2`; minor docstring note on `SEED..SEED+3` at `rtx3080_s97_wse_hc_bench.py:4-5`). Quick 10-sec `REPORT.md:101` SHA fix unlocks immediate `VERIFIED`!
+
+
+---
+### `REVIEW-ALETHEIA-PR34-R13B-CLAUDE` — Cross-Family R13b Lean-4 Lexer Sign-Off (`claude 2.1.332`) on `Foundation-0/aletheia#34` (`HEAD bb594dd1`, `2026-11-25T10:54Z`)
+- **Reviewer:** Anthropic **Claude Code** (`claude 2.1.332`, strictly read-only; full report in `verification/reports/REVIEW-ALETHEIA-PR34-R13B-CLAUDE.md`)
+- **Target:** `publish/aletheia-fix-lean-gates-v2/ @ bb594dd1` (`2 files, +213/-52` strict-FF atop `078d387a`)
+- **Verdict:** **`APPROVE`** — Zero blocking issues! Verified live `X1` (`!'"'`, `!!'"'`, `s!"{if !'}'...}"` `lean rc=0` `[sorryAx]`) and `X2`–`X5` all closed by strictly `O(1)` `in_ident` token-boundary state (`935`/`981` Lean 4.36.0 parity), `178/178` `tests/run_all.py` OK (zero `test_02c` flake), `9/9` hardening tests OK, `0` new `rc=0` bypasses, `0` FP on clean controls, linear scaling (`~112 ms` at 20k repeats), clean tree & `/tmp`. Non-blocking follow-up notes for future R14: scientific literals `1e5'"'` & prefix-specific digit sets for `0b`/`0o` (all `lean rc=1`, no proven bypass). Unlocks immediate strict-FF push to `Foundation-0/aletheia#34`!
+
+
+---
+### `AUDIT-197R2-GLMFLASH` — Cross-Family R2 Delta Sign-Off (`zai-glm-5-3-flash`) on Frozen `Track S97` R2 (`2026-11-25T10:57Z`)
+- **Auditor:** Zhipu **GLM 5.3 Flash** (`zai-glm-5-3-flash` via `vibe 3.1.4`, strictly read-only; full report in `verification/reports/AUDIT-197R2-GLMFLASH.md`)
+- **Target:** `/home/shahid/Projects/expedition/track-s97-recursive-weight-space-hill-climb/` (11 frozen files; `REPORT.md` SHA `6188f185...`)
+- **Verdict:** **`VERIFIED`** — Verified sole `AUDIT-197-KIMI` defect healed (`REPORT.md:101` `verify_s97_wse_hc.py` = `03b3648a6303b3c9429c4478d78a8fb00561ab09bfc939d5379de465d86b3988`; `10/10` sibling rows match bit-for-bit on lines/bytes/mode/SHA; `3× 0600` JSONs); `s97_wse_hc_oracle.py --standalone | cmp` `STANDALONE_CMP_OK`; `--check --verify-lean --verify-upstream .. --json` `ok=true` (`18/18` Lean thms, `7/7` upstream pins, `0 Classical.choice`); `9/9 OK ×3 -I`; exact 11 untouched files. Paired with `AUDIT-197-KIMI`, clears `Track S97` R2 for `Foundation-0/aletheia` staging!
+
+
+---
+### `REVIEW-OPTIFAB-V04-P0-GROK47` — Cross-Family Adversarial Edge-Case & Math Audit (`grok-4.7-build-fast`) on `aska-physical/optifab` v0.4 Phase P0 + `L0` (`HEAD 13bca876`, `2026-11-25T10:58Z`)
+- **Reviewer:** xAI **Grok 4.7 Build Fast** (`grok-4.7-build-fast` via `grok 1.0.92`, strictly read-only; full report in `verification/reports/REVIEW-OPTIFAB-V04-P0-GROK47.md`)
+- **Target:** `publish/optifab-v04-p0-q-core/ @ 13bca876` (`11 additive files, +1985/-0`, `0` edits to existing files)
+- **Verdict:** **`REQUEST_CHANGES`** — Independently confirmed live `verify.py` (`[PASS] optifab v0.3.3: 30/30`), `10/10 OK ×3 -I`, `0` diff on existing files, `PI_QI`/Decimal soundness, and `q_from_str` 4,301-digit `DIGIT_CAP`, AND independently reproduced BOTH live interval defects alongside `REVIEW-OPTIFAB-V04-P0-CLAUDE.md`: (1) `ln_q(Fraction(10**300))` AND `exp_q(Fraction(1, 10**200))` raise raw uncaught `ValueError` (>4,300 digits) instead of `QError`; (2) `exp_q(Fraction(-67))` & `exp_q(Fraction(-100))` collapse `lo` to `0` (`QI(0, 1/2**96)`), breaking `qi_ln(exp_q(Fraction(-100)))` with `DOMAIN_ERROR`. Ready for single consolidated R2 fix!
+
+
+---
+### `PREREG-S106-SPHERE-PI-FORCES-V1` — Immutable Pre-Execution Scientific Preregistration Lock (`2026-11-25T10:47Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_SPHERE_PI_FORCES_V1.md`
+- **Immutable SHA-256:** `ac3e62116bc4841320d2c713787c23568beed1ae738bf9b284b7f0c2a118d72a`
+- **Status:** `LOCKED_BEFORE_EXECUTION` (PI-approved; zero Phase-1B/Phase-2 held-out runs executed prior to this timestamp)
+- **Hypotheses Locked:** `H1` (Hypersphere concentration `S^3->S^7->S^15->S^127` + `SphereMap` + residual kurtosis phase diagnostic), `H2a` (Denominator-$\pi$ `EQ(S^{d-1})` LUT-free exact-$2^B$ quantization), `H2b` (Paired analytical physics benchmarks: 3D Gauss/multipole flux on `S^2` & Fock–Moser regularized Kepler/Hydrogen on `S^3`), `H3a` (`Power-0.7` radial sphere warp + zero-bit integer shell LUT), `H3b` (EM/Hodge transverse-weighted quantization), `H3c` (Gravity + short-range Yukawa `e^{-mu r}/r` spherical codebooks), and `H4` (Conjunction Pareto dominance across blind held-out `SmolLM2-360M`, `Qwen2.5-1.5B`, `Qwen2.5-3B` on Wikipedia + Python texts).
+- **Strict Controls:** Zero `CS-08` hidden-bit leakage (all FP16 scale/LUT/codebook bits included in `exact_bpw`), random-shuffle null for `SphereMap`, Gaussian/0.5B-only parameter lock, explicit kill gates logged permanently whether `CONFIRMED`, `PARTIAL`, `UNDETERMINABLE`, or `FALSIFIED`.
+
+
+---
+### `PREREG-S106-AMENDMENT1-H5` — Immutable Preregistration Amendment 1 Lock (`SOP-12`, `2026-11-25T10:58Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md`
+- **Parent Protocol (Immutable):** `PREREG-S106` (`ac3e62116bc4841320d2c713787c23568beed1ae738bf9b284b7f0c2a118d72a`)
+- **Immutable Amendment SHA-256:** `c83910a0e1a98e2afe473e5b15109fcbaf8e16bf85a08188b10fbdecfd75a05f`
+- **Status:** `LOCKED_BEFORE_EXECUTION` (auto-captured & queued per `SOP-12` into `cartography/EXPERIMENTATION_QUEUE.md` as `EXP-Q05`)
+- **Hypotheses Locked:** `H5a` (Zero-extra-bit white-noise `Flow-SphereMap` `W D_flow` vs. static `SphereMap` & permuted-`D_flow` null at identical `exact_bpw`) and `H5b` (Causal depth-time cone `l = 0 -> L` amplification & matched-`bpw` depth-time bit schedule vs. uniform depth bits across blind held-out `SmolLM2-360M`, `Qwen2.5-1.5B`, `Qwen2.5-3B`).
+
+
+---
+### `PREREG-S106-AMENDMENT2-H6` — Immutable Preregistration Amendment 2 Lock (`SOP-12`, `2026-11-25T11:00Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md`
+- **Parent Protocols (Immutable):** `PREREG-S106` (`ac3e6211...`), `AMENDMENT1-H5` (`c83910a0...`)
+- **Immutable Amendment 2 SHA-256:** `b676cc556c9bbfa0849c29c3326ebd13e8f43e9c65960ddb5eb508fdead21d85`
+- **Status:** `LOCKED_BEFORE_EXECUTION` (auto-captured & queued per `SOP-12` into `cartography/EXPERIMENTATION_QUEUE.md` as `EXP-Q06`)
+- **Hypotheses Locked:** `H6a` ($S^3$ depth-time foliation bit arrangement: Polar sectional curvature $1/\sin^2\psi_\ell$ / $\cos^2\psi_\ell$ vs. Equatorial $\sin^2\psi_\ell$ vs. Flat Cylinder at identical model `exact_bpw`), `H6b` (Hopf Fibration $S^1 \hookrightarrow S^3 \to S^2$ block quantization & zero-cost data-flow/Hopf MLP channel reordering), and `H6c` (Matched-param native Hopf-fiber $S^3$ micro-model training pilot).

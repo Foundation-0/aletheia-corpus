@@ -139,42 +139,45 @@ Promoting `v0-v1` alone adds `+2` exact transitive closures, whereas promoting `
 - **Toolchain & Build:** `leanprover/lean4:v4.36.0` (`Lean 4.36.0`, commit `611c117bfaf7...`). Direct `lean --stdin` compilation exits `rc = 0`, `0` stderr bytes, `0` warnings; isolated scratch `lake build` succeeds in `4 jobs` with `0` warnings (zero `.lake/` directory inside the track).
 - **Axiom & Purity Lock:** All **`18/18` universally quantified (`∀`) theorems** depend strictly on `[propext, Quot.sound]` (`0` `Classical.choice`, `0` `sorryAx`, `0` external imports, `0` string literals / quotes / guillemets).
 
-| # | Transformation | Universally Quantified (`∀`) Theorem Name | Axioms |
-|---|---|---|---|
-| 1 | $T_1$ | `MeshTransformationsUnlock.simplicial_boundary_sq_zero_k3` | `[propext, Quot.sound]` |
-| 2 | $T_1$ | `MeshTransformationsUnlock.hodge_orthogonal_pythagorean_energy` | `[propext, Quot.sound]` |
-| 3 | $T_1$ | `MeshTransformationsUnlock.line_graph_kn_edge_and_disjoint_counts` | `[propext, Quot.sound]` |
-| 4 | $T_2$ | `MeshTransformationsUnlock.signed_laplacian_triangle_frustrated_spd` | `[propext, Quot.sound]` |
-| 5 | $T_2$ | `MeshTransformationsUnlock.signed_laplacian_triangle_balanced_singular` | `[propext, Quot.sound]` |
-| 6 | $T_2$ | `MeshTransformationsUnlock.double_cover_direct_sum_quadratic_form` | `[propext, Quot.sound]` |
-| 7 | $T_3$ | `MeshTransformationsUnlock.blowup_isolated_wall_flips_all_n_minus_2` | `[propext, Quot.sound]` |
-| 8 | $T_3$ | `MeshTransformationsUnlock.blowup_clustered_wall_masking_identity` | `[propext, Quot.sound]` |
-| 9 | $T_3$ | `MeshTransformationsUnlock.blowup_rayleigh_conductance_strict_lift` | `[propext, Quot.sound]` |
-| 10 | $T_4$ | `MeshTransformationsUnlock.directed_ceer_loop_schur_asymmetry` | `[propext, Quot.sound]` |
-| 11 | $T_4$ | `MeshTransformationsUnlock.directed_nonnormal_transient_beats_symmetric` | `[propext, Quot.sound]` |
-| 12 | $T_4$ | `MeshTransformationsUnlock.directed_ceer_law3_damping_restores_contraction` | `[propext, Quot.sound]` |
-| 13 | $T_5$ | `MeshTransformationsUnlock.borromean_h3_pairwise_blind_hyperedge_nonzero` | `[propext, Quot.sound]` |
-| 14 | $T_5$ | `MeshTransformationsUnlock.borromean_h4_pairwise_blind_hyperedge_nonzero` | `[propext, Quot.sound]` |
-| 15 | $T_5$ | `MeshTransformationsUnlock.sovereign_8gib_stack_borromean_separation` | `[propext, Quot.sound]` |
-| 16 | $T_6$ | `MeshTransformationsUnlock.kron_reduction_3to2_resistance_exact` | `[propext, Quot.sound]` |
-| 17 | $T_6$ | `MeshTransformationsUnlock.resistance_gram_3node_strictly_positive` | `[propext, Quot.sound]` |
-| 18 | $T_6$ | `MeshTransformationsUnlock.metric_curvature_trichotomy_disjoint` | `[propext, Quot.sound]` |
+| # | Transformation | Universally Quantified (`∀`) Theorem Name | Formalized Pure-`Init` Lean Scope (Scalar / Local Witness) | Axioms |
+|---|---|---|---|---|
+| 1 | $T_1$ | `MeshTransformationsUnlock.simplicial_boundary_sq_zero_k3` | 3-vertex signed cancellation `(-f+f=0) ∧ (f-f=0) ∧ (-f+f=0)` *(full $B_1 B_2 = 0$, $L_1 = 8 I_{28}$ verified in pure-$\mathbb{Q}$ Python)* | `[propext, Quot.sound]` |
+| 2 | $T_1$ | `MeshTransformationsUnlock.hodge_orthogonal_pythagorean_energy` | 3-component orthogonal vector Pythagorean sum $\Vert g+c\Vert^2 = \Vert g\Vert^2 + \Vert c\Vert^2$ | `[propext, Quot.sound]` |
+| 3 | $T_1$ | `MeshTransformationsUnlock.line_graph_kn_edge_and_disjoint_counts` | Cleared $K_n$ edge-pair polynomial identity *(K_8 `168/210` verified in Python)* | `[propext, Quot.sound]` |
+| 4 | $T_2$ | `MeshTransformationsUnlock.signed_laplacian_triangle_frustrated_spd` | 3-node frustrated signed triangle determinant `detL = 4*a*b*c > 0` *(determinant positivity only; full Sylvester/Bunch–Kaufman `[8, 0, 0]` SPD inertia verified in pure-$\mathbb{Q}$ Python)* | `[propext, Quot.sound]` |
+| 5 | $T_2$ | `MeshTransformationsUnlock.signed_laplacian_triangle_balanced_singular` | 3-node balanced triangle determinant `detL = 0` | `[propext, Quot.sound]` |
+| 6 | $T_2$ | `MeshTransformationsUnlock.double_cover_direct_sum_quadratic_form` | Edgewise 2-sheeted quadratic-form sum/difference identity | `[propext, Quot.sound]` |
+| 7 | $T_3$ | `MeshTransformationsUnlock.blowup_isolated_wall_flips_all_n_minus_2` | Scalar arithmetic `n - 2` flip count (`n >= 3`) | `[propext, Quot.sound]` |
+| 8 | $T_3$ | `MeshTransformationsUnlock.blowup_clustered_wall_masking_identity` | Scalar arithmetic sign identity $\Delta = 2m - (n-2)$ | `[propext, Quot.sound]` |
+| 9 | $T_3$ | `MeshTransformationsUnlock.blowup_rayleigh_conductance_strict_lift` | Cleared-denominator scalar conductance monotonicity | `[propext, Quot.sound]` |
+| 10 | $T_4$ | `MeshTransformationsUnlock.directed_ceer_loop_schur_asymmetry` | Scalar loop-factor order `1+b^2 < 1+a^2` & `1-ab = 1-ba` | `[propext, Quot.sound]` |
+| 11 | $T_4$ | `MeshTransformationsUnlock.directed_nonnormal_transient_beats_symmetric` | Scalar nonzero-square step-1 lift `r^2 < r^2 + s^2` | `[propext, Quot.sound]` |
+| 12 | $T_4$ | `MeshTransformationsUnlock.directed_ceer_law3_damping_restores_contraction` | Cleared-denominator square positivity `0 < (d - g*m)^2` under `g*m < d` *(full contraction `0 < gamma*ung < 1` & `[2, 0, 0]` SPD $H_{\mathrm{PC}}$ inertia verified in pure-$\mathbb{Q}$ Python)* | `[propext, Quot.sound]` |
+| 13 | $T_5$ | `MeshTransformationsUnlock.borromean_h3_pairwise_blind_hyperedge_nonzero` | 3-node hyperedge quadratic-form identity & strict positivity | `[propext, Quot.sound]` |
+| 14 | $T_5$ | `MeshTransformationsUnlock.borromean_h4_pairwise_blind_hyperedge_nonzero` | 4-node hyperedge sum-of-squares positivity | `[propext, Quot.sound]` |
+| 15 | $T_5$ | `MeshTransformationsUnlock.sovereign_8gib_stack_borromean_separation` | Conditional MiB bound `3044 + lora + csr < 8192 < 8256` *(16-subset ledger verified in Python)* | `[propext, Quot.sound]` |
+| 16 | $T_6$ | `MeshTransformationsUnlock.kron_reduction_3to2_resistance_exact` | Cleared-denominator 3-to-2 Schur identity `(w12+w13)*(w13+w23) - w13^2 = w12*(w13+w23) + w13*w23` *(first conjunct is `rfl` on identical `let` bindings; full `6/6` $K_8 \to K_4$ $R^{\mathrm{eff}}$ invariance verified in pure-$\mathbb{Q}$ Python)* | `[propext, Quot.sound]` |
+| 17 | $T_6$ | `MeshTransformationsUnlock.resistance_gram_3node_strictly_positive` | 3-point strict-triangle-inequality `2×2` centered Gram determinant `> 0` | `[propext, Quot.sound]` |
+| 18 | $T_6$ | `MeshTransformationsUnlock.metric_curvature_trichotomy_disjoint` | Sign ordering `d_neg < 0 < d_pos` *(concrete `S85`/`S81`/`S75` Gram matrices & inertias verified in Python)* | `[propext, Quot.sound]` |
+
+> **Scope Calibration (Lean vs. Pure-$\mathbb{Q}$ Python):** `MeshTransformationsUnlock.lean` (`18/18` theorems) formalizes the generic scalar, polynomial, and 3-node/4-node algebraic laws in pure-`Init` Lean 4.36.0 (`0` external imports, `0` `Classical.choice`, `0` `sorryAx`). All full-scale heterogeneous $K_8$, `16`-node double-cover, $28 \times 28$ Hodge, exhaustive `128`-gauge switching, `T_3` blow-up cascade, `16`-subset VRAM ledger, and $K_8 \to K_4$ Kron Gram inertia computations are independently certified in exact pure-$\mathbb{Z}/\mathbb{Q}$ arithmetic inside `s85_mesh_transformations_oracle.py` and `verify_s85_mesh_transformations.py`.
 
 ---
 
-## 4. Post-Last-Edit Verification & Adversarial Hardening Receipts
+## 4. Post-Last-Edit Verification & Adversarial Hardening Receipts (R3 Hardened)
 
-- **Byte-Exact Oracle & Certificate Replay:** `canonical_json_bytes(build_certificate())` matches `s85_mesh_transformations_certificate.json` (`11,078` B, `0o600`) byte-for-byte; `verify_s85_mesh_transformations.py --check --json` and `--verify-lean MeshTransformationsUnlock.lean --json` both exit `0` (`valid: true`, `theorems_verified: 18`, `7/7` pinned upstream SHAs exact).
-- **Isolated Multi-Environment Test Parity (`test_s85_mesh_transformations_r5.py`):** **`10/10 OK x7`** across `-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42 -I -B`, `umask 077`, CI `chmod 644` inside a `0o555` read-only directory, and Lean-less `env -i PATH=/usr/bin:/bin` (**`0` skips** + `ALETHEIA_REQUIRE_LEAN=1` fail-closed `LEAN_BINARY_UNAVAILABLE`).
-- **R10+ 15-Class Static & Live Lean Trust-Escape Scanner:** Rejects all 15+ escape classes including qualified `@Lean.ofReduceBool`/`@Lean.ofReduceNat`/`@Lean.trustCompiler`/`mkSorry`, all `decide (native := ...)` boolean-expression variants (`!false`, `false || true`, `false == false`, `false != true`, `false.not`), `+native`, `DecideConfig`, `debug.skipKernelTC`, guillemets, and string/interpolated quotes while preserving clean positive controls.
+- **Byte-Exact Oracle & Certificate Replay:** `canonical_json_bytes(build_certificate())` matches `s85_mesh_transformations_certificate.json` (`11,078` B, `0o600`) byte-for-byte (`STANDALONE_CMP=EXACT`); `verify_s85_mesh_transformations.py --check --json` and `--verify-lean MeshTransformationsUnlock.lean --json` both exit `0` (`valid: true`, `theorems_verified: 18`, `7/7` pinned upstream SHAs exact).
+- **11-Env Isolated `-I` Test Parity (`test_s85_mesh_transformations_r5.py`):** **`10/10 OK ×11`** (`0` skips) across `-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42`, `umask 077`, `env -i PATH=/usr/bin:/bin HOME=/nonexistent` (Lean-less), `HOME=/nonexistent` + direct `ALETHEIA_LEAN_BIN` (live Lean), bare `env -i PATH=/usr/bin:/bin` (`-I -B`, `-I -O -B`, `-I -B -W error`, `LEAN_LESS_REQUIRE_RC=1`, `LEAN_LESS_VERIFY_LEAN_RC=2`), and CI `chmod 644` inside a `0o555` read-only directory.
+- **R12 Static Lean Gate & Live `LEAN_PATH` Hijack Immunity (`S85R2-VER-03`):** Full R12 scanner removes leading `(?<!\.)` and blocks all dot-qualified `_root_.sorryAx`/`Lean.ofReduce*`, `dbgTrace*`/`dbg_sleep`/`dbg_stack_trace`, `panic!`/`unreachable!`/`assert!`/`debug_assert!`/`panicCore`/`panicWithPos*`, `noncomputable`, `bv_decide`, `set_option`/`warn.sorry`, `@[extern|implemented_by|export|init|builtin_init|term_elab|command_elab|tactic|macro|macro_rules|builtin_*]`, `#guard`/`#guard_msgs`/`#check`/`#synth`/`#eval`/`#reduce`/`#exit`, `config :=`, `with native`, line-anchored public `theorem` & `#print axioms`, with `0` FP on clean controls (`decide (native := false)`, `Bool.false`, `export Nat (succ)`, `attribute [simp] init`, `@[inline]`, `@[macro_inline]`, `my_panic`). Allowlisted `_clean_lean_env()` (`PATH, HOME, USER, LOGNAME, TMPDIR, LANG, LC_ALL, TERM`) is passed to BOTH `lean` subprocess calls (`LIVE_LEAN_PATH_HIJACK: unscrubbed_rc=1 -> scrubbed_thms=18`).
+- **4-Surface Crash Immunity & Field-Complete `SEC`/`FR0` Anchoring (`S85R2-VER-01`, `S85R2-VER-02`):** Bounded `parse_decimal_str_to_q` (`places in [1, 18]`, `len(int_s) <= MAX_INT_DIGITS = 2467`) eliminates `>4,300`-digit `ValueError` DoS (`INT_TOO_LARGE`); explicit `sy_q[idx] > 0` (`T4_SY_POS`) eliminates `ZeroDivisionError`; exact $K_8$/`S85` anchors in `T1` (`168, 210, 18, 11`, exact `by_tag`), `T2` (`mw=6, mu=5, mask=119`), `T4` (`a=3/2, b=1/3, curl=2`, exact `nn`/`sy`, `ung=3/2, gam=1/3`), and `T5` (`oom=8256, base=3044, lora=192, csr=64, csr_ratio=26/35`) reject all `12/12` re-signed semantic forgeries across `SEC`, `FR0`, `FR1`, and CLI `--check`.
 - **Direct 4-Surface v2.1 `zone_b_fuzzer` (Zero Wrappers):** **`82/82 PASS`** (`CLI 25/25`, `FR1 19/19`, `FR0 19/19`, `SEC 19/19`; `bypasses = 0`, `crashes = 0`).
-- **Official `aletheia-fast-mutate` (`--guards require_ok --workers 4 --timeout 180 --max-mutants 0`):** **`331/331 KILLED = 100.0%`** (`s85_mesh_transformations_oracle.py 27/27`, `verify_s85_mesh_transformations.py 304/304`; `survived = 0`, `timeout = 0`, `truncated = False`, `null_mutant = passed x2`).
-- **Null-Checked Whole-File DFS AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`):** **`99/99 KILLED = 100.0%`** (`s85_mesh_transformations_oracle.py 29/29`, `verify_s85_mesh_transformations.py 70/70`; `survived = 0`, `timeout = 0`, `null_mutant = PASSED x2`).
-- **Dual `aletheia audit-check` (`aletheia-fix-lean-gates-v2` R10 & `aletheia-fast-mutate`):** Verified post-`REPORT.md` write (`--lean-audit --strict-ancestors --safety-scan --scripts verify_s85_mesh_transformations.py test_s85_mesh_transformations_r5.py`, `PASS x2`, `0` leaks, `0` CRLF, `0` bare `assert`s, `0` AST floats, `0` `.pyc`/`__pycache__`/`.lake/`).
+- **Official `aletheia-fast-mutate` (`--guards require_ok --workers 2 --timeout 180 --max-mutants 0`):** **`343/343 KILLED = 100.0%`** (`s85_mesh_transformations_oracle.py 27/27`, `verify_s85_mesh_transformations.py 316/316`; `survived = 0`, `timeout = 0`, `truncated = False`, `null_mutant = passed ×2`).
+- **Null-Checked Whole-File DFS AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`):** **`99/99 KILLED = 100.0%`** (`s85_mesh_transformations_oracle.py 9 sites / 29/29`, `verify_s85_mesh_transformations.py 23 sites / 70/70`; `survived = 0`, `timeout = 0`, `null_ok = True ×2`).
+- **Dual `aletheia audit-check` (`aletheia-fix-lean-gates-v2` R12+ & `aletheia-fast-mutate`):** Verified post-`REPORT.md` freeze (`--lean-audit --strict-ancestors --safety-scan --scripts verify_s85_mesh_transformations.py test_s85_mesh_transformations_r5.py`, `PASS ×2`, `0` leaks, `0` CRLF, `0` bare `assert`s, `0` AST floats, `0` `.pyc`/`__pycache__`/`.lake/`).
 
 ---
 
-## 5. Frozen Companion Artifact Manifest (`7` Companion Files + `REPORT.md` Hashed Externally)
+## 5. Frozen Companion Artifact Manifest (`5` Core Untouched + `2` R3 Hardened + `REPORT.md` Hashed Externally)
 
 | File | Lines | Bytes | Mode | SHA-256 |
 |---|---:|---:|---|---|
@@ -182,8 +185,8 @@ Promoting `v0-v1` alone adds `+2` exact transitive closures, whereas promoting `
 | `lakefile.toml` | `5` | `131` | `0o644` | `7b9465ea2c560f1485f20cc7968c3c553fe4bb3b6259729f5b82a33f0cf6a8d6` |
 | `lean-toolchain` | `1` | `25` | `0o644` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
 | `s85_mesh_transformations_oracle.py` | `1,019` | `42,378` | `0o644` | `972336513e92e7a1fbaeb18193feeeeb63171673a3a47cb10a425395d2c742a7` |
-| `verify_s85_mesh_transformations.py` | `1,169` | `57,140` | `0o644` | `651c3266a4227e1f32b52b891509edcde4cae29576a9e55e92acc9cf61a4e935` |
-| `test_s85_mesh_transformations_r5.py` | `1,127` | `68,323` | `0o644` | `0ffed28d12a7f7a459190f7da692638e9b041899c3c85dbbf3e5e8c5988fc879` |
+| `verify_s85_mesh_transformations.py` | `1,254` | `61,381` | `0o644` | `5f6e610c467a654c31c4f32b4f6bad072af9e5a432a0cc31cce70ecfa95c391e` |
+| `test_s85_mesh_transformations_r5.py` | `1,441` | `89,441` | `0o644` | `bcf7b981f3403f6e43c68f7a2e7aab6a2437a14aca7bdaf5dd9ceb1601adee9a` |
 | `s85_mesh_transformations_certificate.json` | `1` | `11,078` | `0o600` | `f9a7c7efe7d63c0b9be36041b365d43a1b31ec4c1565e97c962631bde464dd50` |
 
 *(Note: `REPORT.md` SHA-256 is recorded externally in the final completion receipt to avoid self-referential hashing.)*

@@ -85,7 +85,38 @@ Zero imports, zero Mathlib, zero `sorry`, zero warnings, `rc = 0` under scrubbed
 | 24 | `affine_gabidulin_strictly_smaller_ground_set` | `∀ q : Int, 2 ≤ q → q^6 + q^3 < gaussQ q 8 1 + q^4` |
 
 ## 7. Verification Receipts
-RECEIPTS_PLACEHOLDER
 
-## 8. Frozen Manifest
-MANIFEST_PLACEHOLDER
+All receipts below were recorded strictly post-last-edit on the frozen code, Lean, and certificate files (`0` skips, `0` GPU touch, `0` GitHub pushes, `PYTHONDONTWRITEBYTECODE=1`):
+
+- **Canonical Certificate & Replay Parity:**
+  - `payload_sha256`: `82682c2b4799b7ab050e6fc9f8bbae21cb068bca6153adece3d75af875ca1094`
+  - `certificate_sha256` (envelope digest): `27a7bdd1022f308d83692d45ebb43bc6bb2f9ed6b6f5f3467d39c6db0959f419`
+  - `verify_s105_dual_chow_matroid.py --standalone | cmp -s - s105_dual_chow_matroid_certificate.json`: **`EXACT`** (`18,608` bytes, mode `0o600`).
+  - `verify_s105_dual_chow_matroid.py --verify-pins <solved-conjectures>`: **`PINS_OK external=8`** (`solved-conjectures @ c3f33dba2971f63b85a18345893acb36108ca97e`).
+- **Live Lean `4.36.0` Kernel & R12 Static Pre-Filter:**
+  - `DualChowMatroidTomography.lean` compiles with `rc = 0`, `0` warnings, `0` stderr under allowlist-scrubbed `lean --stdin`; all **`24/24`** named `#print axioms` theorems depend only on $\subseteq \{\text{propext}, \text{Quot.sound}\}$ (`0` `Classical.choice`, `0` `sorryAx`).
+  - Static R12 pre-filter (defense-in-depth alongside mandatory live `lean --stdin` + `#print axioms`): **`18/18`** rule categories covered across `55` attack PoCs (including `Char := '"'` quote-desync, `r#"\"#`, `s!"x"`, `«"»`, `dbg_*`, `warn.sorry`, `terminalTacticsAsSorry`, `+native`, multiline `decide`, `config := { native }`, `@[export]`/`@[init]`/`@[builtin_init]`, `#guard_msgs`, `_root_.sorryAx`) and `9/9` clean controls (`0` FP). Because `strip_lean4_comments` strips only comments and `R01_STRING_OR_GUILLEMET` forbids `"` and `«»` anywhere outside comments, string/char quote-desync bypasses fail closed on `R01`.
+  - **Live `Init.olean` Hijack Immunity:** Compiling a 3-line adversarial `Init.lean` into `Init.olean` and injecting `LEAN_PATH`, `LEAN_OPTS`, and `ELAN_TOOLCHAIN` causes raw `lean --stdin` to fail (`rc != 0`), while `verify_lean4_file_live` stays 100% immune (`24/24` verified) via allowlist `scrubbed_lean_env()`.
+- **Exhaustive Every-Leaf Re-Signed Forgery Battery (`SEC` / `FR0` / `FR1`) & DoS Caps:**
+  - **`746/746` leaves** (`1,492/1,492` single-leaf re-signed tamper rejections across `SEC` and `FR0`, **`0` bypasses**, **`0` crashes**, zero input mutation) + `24` targeted semantic & `4,500`-digit int/decimal/rational DoS probes (`INVALID_INT_STR`/`INVALID_DEC_STR`/`INVALID_RATIONAL_STR`) + `5` structural type-confusion probes (`SEC_SHAPE_MISMATCH`, `0` raw crashes) verified across `SEC`, `FR0`, and `FR1`.
+- **Direct 4-Surface v2.1 Zone-B Fuzzer (`zone_b_fuzzer`):** **`82/82 PASS`** (`CLI 25/25`, `FR1 19/19`, `FR0 19/19`, `SEC 19/19`; `bypasses = 0`, `crashes = 0`).
+- **Official `aletheia-fast-mutate` (`--guards require_ok --workers 2 --timeout 180 --max-mutants 0`):** **`170/170 KILLED = 100.0%`** (`35/35` on `s105_dual_chow_matroid_oracle.py` + `135/135` on `verify_s105_dual_chow_matroid.py`; `survived = 0`, `truncated = False`, `null_mutant = passed` on both).
+- **Whole-File AST `BoolOp` Mutation (`OP_SWAP + SUBCOND_DEL`):** **`49/49 KILLED = 100.0%`** (`16` `BoolOp` nodes across oracle + verifier = `16` `OP_SWAP` + `33` `SUBCOND_DEL`; `survivors = []`).
+- **Multi-Env & RO-Dir Parity (`15/15`, `0` skips):**
+  - `test_s105_dual_chow_matroid_r5.py`: **`16/16 OK ×7`** (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `PYTHONHASHSEED=42 -B`, `env -i HOME=/nonexistent`, and read-only directory `-I -B`).
+  - `verify_s105_dual_chow_matroid.py --check`: **`OK ×6`** (`-I -B`, `-I -O -B`, `-I -B -W error`, `-I -O -B -W error`, `env -i HOME=/nonexistent`, and read-only directory).
+- **Dual `aletheia audit-check --strict-ancestors --safety-scan --lean-audit` (`aletheia-fix-lean-gates-v2` & `aletheia-fast-mutate`):** **`PASS ×2`** (`files=8`, `lean=1 (f=0, n=0)`, `r4=2/2`, `safety=0`, `leak=0`, `bare_assert=0`, `crlf=0`, `pycache=0`).
+
+## 8. Frozen Companion Manifest
+
+*(The 7 sibling artifacts below are cryptographically frozen; `REPORT.md`'s own digest is reported externally in the completion handoff.)*
+
+| File | Lines | Bytes | Mode | SHA-256 |
+|---|---:|---:|---:|---|
+| `DualChowMatroidTomography.lean` | `496` | `20,907` | `0644` | `71f98cb504814ee8baddb33d94e75172e4278b8f2f32dbe128e9937f95b5f2b4` |
+| `lakefile.toml` | `5` | `131` | `0644` | `88b02bd23fb6d2831ac9e80a3a5336d807d125e0d4f0ade2b5f37cbc56be3dd6` |
+| `lean-toolchain` | `1` | `25` | `0644` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
+| `s105_dual_chow_matroid_oracle.py` | `1,242` | `52,398` | `0644` | `2e85890e9c647bffcc998e5ee94d0d638e710a8380991e080d4b470b69ad051b` |
+| `verify_s105_dual_chow_matroid.py` | `612` | `29,003` | `0644` | `fb5af0b8e2fef911fb62803f60c32d8e9fa53af19de6e5fab9248ad9faed69d7` |
+| `test_s105_dual_chow_matroid_r5.py` | `763` | `43,301` | `0644` | `4a89b89ae8786ef9b559fe4c5e6aad8bab7ede5670e77cfe5540fc257fa2f066` |
+| `s105_dual_chow_matroid_certificate.json` | `1` | `18,608` | `0600` | `906cd228010c16093644a4fc13650367648c9333dd027a183112573a6a315c26` |
