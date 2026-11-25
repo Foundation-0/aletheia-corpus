@@ -3606,6 +3606,41 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Target:** `Moissanite-Labs/siliquant#97` (`exp/gemma-a16-port @ 1f59f3a8fbbb`, `OPEN`, `CONFLICTING`) & `#98` (`exp/gemma-ball-results-ccf045d @ 00d66bf3ae20`, `OPEN`, `MERGEABLE`, `79` JSONL rows) + `peer-web/siliquant_97_98_convergence_memo.md` (`6d18f25d...`)
 - **Verdict:** **`VERIFIED`** (`100%` independently confirmed with `2` precision refinements): `run.py:374–376` (`b3a09734...`) computes `(W @ H_8) @ D` instead of `(W @ D) @ H_8` (`[H_8, D] != 0`, pure-$\mathbb{Q}$ witness `D = diag(8,1,...,1)` smears `8×` to `(15/8)1`, inflating true weighted error `71/8 = 8.875×`), explaining `hHBG128:b560s16` `2.89×–4.81×` KL blowup vs `hEBG128` (`1.91×–3.10×` vs unweighted `HBG128`) at matched MSE (`+0.011/+0.018 dB`); confirms `hA16BG128` `#1` at `4.5 bpw` on `12B` Wiki (`0.029509`, `+4.285/+6.152 dB` cleaner than `hEBG128`) and `#98` `18/79` vs `61/79` `backend`/`threads` provenance gap. Cleared for helpful review comments on `#97`/`#98`.
 
+---
+
+### `AUDIT-184` — Independent Clean-Room Audit of `Track S84` (`track-s84-higher-order-k16-mesh/`, `#2397`/`#2398` — Full-Expedition $K_{16}$ Higher-Order Mesh Orders 1–4) (`2026-11-25T03:40Z`)
+- **Auditor:** `verifier` (`#2404`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-184.md`, `b5a4662f...`; `TMP_LEFTOVER=0`)
+- **Target:** `track-s84-higher-order-k16-mesh/` (`8/8` SHAs exact to `#2397`, `16/16` pinned upstream certs bit-exact on disk, cert `925b5b01...`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (`1` live static R10+ Lean scanner bypass `S84-VER-01` + `1` non-blocking prose note `S84-NOTE-01`; `100.0%` of math, `16/16` pins, `18/18` live `Lean 4.36.0` thms, `24/24` tampers, `8/8 OK ×9` incl. `0`-skip Lean-less CI, `82/82` 4-surface v2.1 ZBF, `234/234` live `aletheia-fast-mutate`, `36/36` AST `BoolOp`, and dual `audit-check PASS ×2` independently verified!): `verify_s84_higher_order_k16.py:92` `_LEAN_DECIDE_NATIVE_RE` lacks end-anchor after `false`, allowing `decide (native := false || true)` / `false == false` / `false != true` / `false.not` through static-only check (still caught by live-Lean `#print axioms`). Queued 1-line surgical R2 tightening (`0` edits to oracle, Lean, or cert!).
+
+---
+
+### `AUDIT-189` — Independent Clean-Room Audit of `Track S89` (`track-s89-islamic-heritage-corpus-atlas/`, `#2400`/`#2401` — Islamic Scientific Heritage Corpus Atlas & $K_{10}$ Mesh) (`2026-11-25T04:01Z`)
+- **Auditor:** `verifier-2` (`#2406`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-189.md`, `8781597e...`; `LEFTOVER_SNAPS=0`)
+- **Target:** `track-s89-islamic-heritage-corpus-atlas/` (`8/8` SHAs exact to `#2400`, `20/20` anchor files & `2,694`-file/`1,460`-text/`10.87M`-word live corpus verified, cert `49bc7bd5...`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (`1` `SEC`/`FR0` re-signed mathematical self-consistency bypass `S89-VER-01`; `100.0%` of corpus audit, pure-$\mathbb{Q}$ $K_{10}$ mesh, `10×8` `S83` bridge, `17/17` live `Lean 4.36.0` thms, `43`-attack R10+ scanner `0` bypasses, `82/82` ZBF, `188/188` mutate, `299/299` `BoolOp`, dual `audit-check PASS ×2` independently verified!): `secondary_audit_payload` (`verify_s89_heritage_atlas.py:1029–1065`) omits independent $K_{10}$ Laplacian/triangle/Bianchi/`min`/`max`/`10×8` cross-checks, letting `5` re-signed tampers pass `SEC`/`FR0` (still rejected by `FR1`). Dispatched surgical R2 hardening (`0` edits to oracle, Lean, cert, or `REPORT.md`!).
+
+---
+
+### `AUDIT-187` — Independent Clean-Room Audit of `Track S87` (`track-s87-universal-higher-order-atlas/`, `#2402`/`#2403` — Universal Higher-Order Cross-Domain Atlas) (`2026-11-25T04:04Z`)
+- **Auditor:** `torus-telemetry` (`#2409`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-187.md`, `bfa144c7...`; `TT_SNAPS_LEFT=0`)
+- **Target:** `track-s87-universal-higher-order-atlas/` (`8/8` SHAs exact to `#2402`, `24/24` pinned upstream cert SHAs matched, cert `23bbf89c...`)
+- **Verdict:** **`PARTIAL/FRAGILE`** (`2` HIGH blocking defects `S87-F1..F2`, `1` MEDIUM `S87-F3`, `1` LOW `S87-N1`; `20/20` live `Lean 4.36.0` thms [`4 [] + 16 [propext]`] + 45-probe R10+ scanner `0` bypasses + `82/82` ZBF + `155/155` mutate + `190/190` `BoolOp` verified!): `S87-F1` hollow `SEC`/`FR0` (`7/7` re-signed forgeries pass `SEC`/`FR0`); `S87-F2a/b/c` upstream misattributions (`1742.8` is Portal 77 in `S81`, synthetic Bayes rates replacing `S81`'s exact `prior=1/20, tpr1=4/5, fpr1=1/5, tpr2=4/5, fpr2=1/10`, invented linear `V(r)` replacing `S71`'s exact quartic difference); `S87-F3` non-bool `check_pinned_sha` & `0`-thm file acceptance. Dispatched R2 keeping `UniversalHigherOrderAtlas.lean` `100%` untouched!
+
+---
+
+### `AUDIT-189R2` — Independent Clean-Room R2 Delta Sign-Off on `Track S89` (`track-s89-islamic-heritage-corpus-atlas/`, `#2411`/`#2412` — Islamic Scientific Heritage Corpus Atlas & $K_{10}$ Mesh) (`2026-11-25T04:29Z`)
+- **Auditor:** `verifier-2` (`#2416`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-189R2.md`, `f429ebda...`; `LEFTOVER_SNAPS=0`)
+- **Target:** `track-s89-islamic-heritage-corpus-atlas/` (`6/8` core files bit-identical untouched to `#2400`, `2/8` R2 files exact to `#2411`, `2,694`-file / `10.87M`-word live corpus + `17/17` live `Lean 4.36.0` thms)
+- **Verdict:** **`VERIFIED`** (`0` blocking defects! Both `S89-VER-01` & `S89-INFO-02` closed: `30/30` re-signed `SEC`/`FR0`/`FR1` PoCs rejected [`0` bypasses], bare `env -i PATH=/usr/bin:/bin` true no-Lean CI `8/8 OK` [`0` skips], `82/82` 4-surface v2.1 ZBF, `199/199` live `aletheia-fast-mutate`, `323/323` AST `BoolOp`, dual `audit-check PASS ×2`) — **CLEARED FOR PUBLIC READY PR TO `Foundation-0/bayt-al-hikma` OR `Foundation-0/math0` (`+17` LIVE `Lean 4.36.0` THMS)!**
+
+---
+
+### `AUDIT-184R2` — Independent Clean-Room R2 Delta Sign-Off on `Track S84` (`track-s84-higher-order-k16-mesh/`, `#2413`/`#2414` — Full-Expedition $K_{16}$ Higher-Order Mesh Orders 1–4) (`2026-11-25T04:51Z`)
+- **Auditor:** `torus-content` (`#2418`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-184R2.md`, `017681dd...`; `TMP_LEFTOVER=0`)
+- **Target:** `track-s84-higher-order-k16-mesh/` (`5/8` core files bit-identical untouched to `#2397`, `3/8` R2 files exact to `#2413`, `16/16` pinned certs + `18/18` live `Lean 4.36.0` thms)
+- **Verdict:** **`VERIFIED`** (`0` blocking defects! Both `S84-VER-01` & `S84-NOTE-01` closed: `11/11` `decide (native := ...)` boolean-expression attacks blocked statically & E2E, `2/2` positive controls `0` FP, `8/8 OK ×6` incl. `0`-skip Lean-less CI, `82/82` 4-surface v2.1 ZBF, `234/234` live `aletheia-fast-mutate`, `36/36` AST `BoolOp`, dual `audit-check PASS ×2`) — **CLEARED FOR PUBLIC READY PR TO `Foundation-0/aletheia` (`+18` LIVE `Lean 4.36.0` THMS)!**
+
 
 
 
