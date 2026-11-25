@@ -1,12 +1,12 @@
 diff --git a/aletheia/cli.py b/aletheia/cli.py
-index 61b6f94..06e06a3 100644
+index 61b6f94..2eba813 100644
 --- a/aletheia/cli.py
 +++ b/aletheia/cli.py
 @@ -142,6 +142,7 @@ def build_parser() -> argparse.ArgumentParser:
      p_mut.add_argument("--guards", action="extend", nargs="+", default=[], help="Extra guard function names (e.g. need or fail_if:reject)")
      p_mut.add_argument("--max-mutants", type=int, default=100, help="Maximum mutant sites to execute (0 = all; truncating yields NOT_SHOWN)")
      p_mut.add_argument("--timeout", type=int, default=30, help="Per-mutant test timeout in seconds")
-+    p_mut.add_argument("--workers", type=int, default=1, help="Parallel worker slots (default: 1; >1 uses private 0o700 /dev/shm snaps on Linux with tempdir fallback)")
++    p_mut.add_argument("--workers", type=int, default=1, help="Parallel worker slots (default: 1; >1 uses private 0o700 /dev/shm snaps on Linux with tempdir fallback; N workers replicate work_root N times into RAM-backed /dev/shm or the tempdir, so pick N to fit available RAM/tmpfs)")
      p_mut.add_argument("--no-boundaries", action="store_true", help="Only mutate if/require guard deletion (skip boundary flips)")
      p_mut.add_argument("--json", action="store_true", help="Emit JSON output")
  
@@ -19,10 +19,10 @@ index 61b6f94..06e06a3 100644
              _emit(res, as_json)
              return 0 if res["passed"] else 1
 diff --git a/aletheia/mutator.py b/aletheia/mutator.py
-index 6824cf1..97b6d8e 100644
+index 6824cf1..a4a66f4 100644
 --- a/aletheia/mutator.py
 +++ b/aletheia/mutator.py
-@@ -25,11 +25,16 @@ v2.0 upgrades (closing aletheia#5 #1, #6, #7, #11, #12 and aletheia#3 §4):
+@@ -25,11 +25,17 @@ v2.0 upgrades (closing aletheia#5 #1, #6, #7, #11, #12 and aletheia#3 §4):
  from __future__ import annotations
  
  import ast
@@ -34,12 +34,13 @@ index 6824cf1..97b6d8e 100644
 +import queue
 +import secrets
  import shlex
++import signal
  import shutil
 +import stat
  import subprocess
  import sys
  import tempfile
-@@ -37,6 +42,9 @@ from typing import Any, Sequence
+@@ -37,6 +43,9 @@ from typing import Any, Sequence
  
  from .strict_io import AletheiaError, require_ok
  
@@ -49,7 +50,7 @@ index 6824cf1..97b6d8e 100644
  _REQUIRE_FUNC_NAMES = {"require", "require_ok", "require_cert", "check", "ensure"}
  
  _CMP_FLIP: dict[type[ast.cmpop], type[ast.cmpop]] = {
-@@ -1000,7 +1008,10 @@ def _prepare_cmd(test_cmd: str, target_rel: str, *, add_cwd: bool = False) -> li
+@@ -1000,7 +1009,10 @@ def _prepare_cmd(test_cmd: str, target_rel: str, *, add_cwd: bool = False) -> li
      When `add_cwd=True`, omits `-I` (keeping `-s -O -B`) so repo-local imports resolve.
      """
      expanded = test_cmd.replace("{target}", target_rel)
@@ -61,7 +62,7 @@ index 6824cf1..97b6d8e 100644
      require_ok(len(parts) > 0, "EMPTY_TEST_CMD", "test_cmd cannot be empty")
      if parts[0] in ("python", "python3"):
          rest = parts[1:]
-@@ -1019,6 +1030,104 @@ def _prepare_cmd(test_cmd: str, target_rel: str, *, add_cwd: bool = False) -> li
+@@ -1019,6 +1031,120 @@ def _prepare_cmd(test_cmd: str, target_rel: str, *, add_cwd: bool = False) -> li
      return parts
  
  
@@ -123,6 +124,22 @@ index 6824cf1..97b6d8e 100644
 +    return cand
 +
 +
++def _sigterm_raises_keyboard_interrupt(signum: int, frame: Any) -> None:
++    # Convert SIGTERM (timeout, CI cancellation, process managers) into a catchable
++    # exception so the `finally: shutil.rmtree(snap_dir)` cleanup runs instead of
++    # leaking the /dev/shm snap (rc=143 default would skip it).
++    raise KeyboardInterrupt(f"SIGTERM ({signum}) received; cleaning up snap dir")
++
++
++def _install_sigterm_raise() -> Any:
++    try:
++        return signal.signal(signal.SIGTERM, _sigterm_raises_keyboard_interrupt)
++    except (ValueError, OSError):
++        # Not in the main thread (or unsupported platform): skip, cleanup stays best-effort.
++        pass
++    return None
++
++
 +def _copy_workspace_no_symlinks(src_root: Path, dst_root: Path) -> None:
 +    """
 +    Copy `src_root` into `dst_root` preserving independent inodes (`st_nlink == 1`)
@@ -166,7 +183,7 @@ index 6824cf1..97b6d8e 100644
  def run_mutation_suite(
      script_path: Path,
      test_cmd: str,
-@@ -1029,11 +1138,21 @@ def run_mutation_suite(
+@@ -1029,11 +1155,21 @@ def run_mutation_suite(
      include_boundaries: bool = True,
      add_cwd: bool = False,
      extra_guards: Sequence[str] = (),
@@ -188,7 +205,7 @@ index 6824cf1..97b6d8e 100644
      target = script_path.resolve()
      require_ok(target.is_file(), "TARGET_SCRIPT_NOT_FOUND", f"script not found: {target}")
      src_root = (work_root or target.parent).resolve()
-@@ -1063,20 +1182,20 @@ def run_mutation_suite(
+@@ -1063,20 +1199,29 @@ def run_mutation_suite(
  
      covered_lines = sorted({s.lineno for s in sites})
      rel_target = target.relative_to(src_root)
@@ -205,9 +222,18 @@ index 6824cf1..97b6d8e 100644
 -            tmp_root,
 -            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".venv", "venv"),
 -        )
++    _prev_sigterm = None
 +    try:
++        if workers > 1:
++            _prev_sigterm = _install_sigterm_raise()
 +        tmp_root = snap_dir / "slot_0"
-+        _copy_workspace_no_symlinks(src_root, tmp_root)
++        try:
++            _copy_workspace_no_symlinks(src_root, tmp_root)
++        except OSError as exc:
++            raise AletheiaError(
++                "SNAP_COPY_FAILED",
++                f"failed to copy work_root into snap slot 0 (workers={workers}): {exc}",
++            ) from exc
          tmp_target = tmp_root / rel_target
 -        cmd = _prepare_cmd(test_cmd, str(rel_target), add_cwd=add_cwd)
  
@@ -218,7 +244,7 @@ index 6824cf1..97b6d8e 100644
          except subprocess.TimeoutExpired as exc:
              raise AletheiaError(
                  "BASELINE_TEST_TIMEOUT",
-@@ -1098,7 +1217,7 @@ def run_mutation_suite(
+@@ -1098,7 +1243,7 @@ def run_mutation_suite(
          #    test command that pins the target's hash or formatting), not from the removed guard.
          tmp_target.write_text(null_mutant_source(source), encoding="utf-8", newline="\n")
          try:
@@ -227,20 +253,13 @@ index 6824cf1..97b6d8e 100644
          except subprocess.TimeoutExpired as exc:
              raise AletheiaError(
                  "NULL_MUTANT_TIMEOUT",
-@@ -1122,33 +1241,93 @@ def run_mutation_suite(
+@@ -1122,33 +1267,112 @@ def run_mutation_suite(
          killed = 0
          survivors: list[dict[str, Any]] = []
  
 -        for site in sites:
 -            mutated_code = apply_single_mutation(source, site)
 -            tmp_target.write_text(mutated_code, encoding="utf-8", newline="\n")
--            try:
--                proc = subprocess.run(cmd, cwd=str(tmp_root), capture_output=True, timeout=timeout, check=False)
--                is_killed = proc.returncode != 0
--                rc = proc.returncode
--            except subprocess.TimeoutExpired:
--                is_killed = True
--                rc = -9
 +        if effective_workers == 1:
 +            for site in sites:
 +                mutated_code = apply_single_mutation(source, site)
@@ -252,21 +271,7 @@ index 6824cf1..97b6d8e 100644
 +                except subprocess.TimeoutExpired:
 +                    is_killed = True
 +                    rc = -9
- 
--            entry = {
--                "id": site.mutant_id,
--                "kind": site.kind,
--                "line": site.lineno,
--                "original": site.original_src,
--                "mutated": site.mutated_src,
--                "returncode": rc,
--                "status": "KILLED" if is_killed else "SURVIVED",
--            }
--            results.append(entry)
--            if is_killed:
--                killed += 1
--            else:
--                survivors.append(entry)
++
 +                entry = {
 +                    "id": site.mutant_id,
 +                    "kind": site.kind,
@@ -281,8 +286,7 @@ index 6824cf1..97b6d8e 100644
 +                    killed += 1
 +                else:
 +                    survivors.append(entry)
- 
--            tmp_target.write_text(source, encoding="utf-8", newline="\n")
++
 +                tmp_target.write_text(source, encoding="utf-8", newline="\n")
 +        else:
 +            # Materialize per-worker isolated copies inside the RAM/temp snap dir so every
@@ -290,7 +294,17 @@ index 6824cf1..97b6d8e 100644
 +            slots: list[tuple[Path, Path]] = [(tmp_root, tmp_target)]
 +            for slot_i in range(1, effective_workers):
 +                slot_root = snap_dir / f"slot_{slot_i}"
-+                shutil.copytree(tmp_root, slot_root)
++                try:
++                    shutil.copytree(tmp_root, slot_root)
++                except OSError as exc:
++                    # Each slot is a full copy of work_root into RAM-backed /dev/shm
++                    # (or the tempdir fallback); with many workers on a large work_root
++                    # this can hit ENOSPC. Fail closed with a structured error instead of
++                    # a raw traceback; the finally below still removes snap_dir.
++                    raise AletheiaError(
++                        "SNAP_COPY_FAILED",
++                        f"failed to replicate work_root into worker slot {slot_root} (workers={effective_workers}): {exc}",
++                    ) from exc
 +                slots.append((slot_root, slot_root / rel_target))
 +
 +            mutated_sources = [apply_single_mutation(source, site) for site in sites]
@@ -342,16 +356,48 @@ index 6824cf1..97b6d8e 100644
 +                else:
 +                    survivors.append(entry)
 +    finally:
-+        shutil.rmtree(snap_dir)
++        if _prev_sigterm is not None:
+             try:
+-                proc = subprocess.run(cmd, cwd=str(tmp_root), capture_output=True, timeout=timeout, check=False)
+-                is_killed = proc.returncode != 0
+-                rc = proc.returncode
+-            except subprocess.TimeoutExpired:
+-                is_killed = True
+-                rc = -9
+-
+-            entry = {
+-                "id": site.mutant_id,
+-                "kind": site.kind,
+-                "line": site.lineno,
+-                "original": site.original_src,
+-                "mutated": site.mutated_src,
+-                "returncode": rc,
+-                "status": "KILLED" if is_killed else "SURVIVED",
+-            }
+-            results.append(entry)
+-            if is_killed:
+-                killed += 1
+-            else:
+-                survivors.append(entry)
+-
+-            tmp_target.write_text(source, encoding="utf-8", newline="\n")
++                signal.signal(signal.SIGTERM, _prev_sigterm)
++            except (ValueError, OSError):
++                pass
++        # Best-effort cleanup: a mutant run can leave read-only files inside a slot,
++        # and rmtree without ignore_errors would raise PermissionError and mask the
++        # real verdict/results above. The SIGTERM handler above makes interrupts run
++        # this finally instead of exiting rc=143 and leaking the snap.
++        shutil.rmtree(snap_dir, ignore_errors=True)
  
      total = len(sites)
      kill_rate = round(100.0 * killed / total, 2) if total > 0 else 0.0
 diff --git a/tests/test_mutator_parallel_workers_r5.py b/tests/test_mutator_parallel_workers_r5.py
 new file mode 100644
-index 0000000..34f0c2f
+index 0000000..58d1bc5
 --- /dev/null
 +++ b/tests/test_mutator_parallel_workers_r5.py
-@@ -0,0 +1,456 @@
+@@ -0,0 +1,532 @@
 +#!/usr/bin/env python3
 +"""
 +R5 regression and mutation-hardening tests for opt-in parallel `--workers N`
@@ -380,6 +426,8 @@ index 0000000..34f0c2f
 +import json
 +import os
 +from pathlib import Path
++import shutil
++import signal
 +import stat
 +import sys
 +import tempfile
@@ -676,6 +724,10 @@ index 0000000..34f0c2f
 +            ro_dir = root / "ro_dir"
 +            ro_dir.mkdir()
 +            os.chmod(ro_dir, 0o500)
++            # os.access(..., W_OK) is permissive for euid 0, so a 0o500 dir is not
++            # read-only when the suite runs as root; exclude ro_dir from the
++            # read-only expectations in that case.
++            running_as_root = hasattr(os, "geteuid") and os.geteuid() == 0
 +            reg_file = root / "afile"
 +            write_lf_text(reg_file, "x\n")
 +            sym_dir = root / "sym_dir"
@@ -686,7 +738,8 @@ index 0000000..34f0c2f
 +            try:
 +                # Explicit snap_root validation
 +                self.assertEqual(mutator._select_snap_parent(real_dir, prefer_shm=False), real_dir.resolve())
-+                for bad_root in (missing_dir, reg_file, sym_dir, ro_dir):
++                bad_roots = [missing_dir, reg_file, sym_dir] + ([] if running_as_root else [ro_dir])
++                for bad_root in bad_roots:
 +                    self.assertEqual(
 +                        _code_of(lambda p=bad_root: mutator._select_snap_parent(p, prefer_shm=True)),
 +                        "INVALID_SNAP_ROOT",
@@ -706,7 +759,8 @@ index 0000000..34f0c2f
 +                    mutator._select_snap_parent(None, prefer_shm=True, platform_name="darwin", shm_dir=real_dir),
 +                    tmp_fallback,
 +                )
-+                for bad_shm in (missing_dir, sym_dir, reg_file, ro_dir):
++                bad_shm_list = [missing_dir, sym_dir, reg_file] + ([] if running_as_root else [ro_dir])
++                for bad_shm in bad_shm_list:
 +                    self.assertEqual(
 +                        mutator._select_snap_parent(None, prefer_shm=True, platform_name="linux", shm_dir=bad_shm),
 +                        tmp_fallback,
@@ -719,10 +773,13 @@ index 0000000..34f0c2f
 +                finally:
 +                    created.rmdir()
 +
-+                self.assertEqual(
-+                    _code_of(lambda: mutator._create_private_snap_dir(ro_dir)),
-+                    "SNAP_DIR_CREATE_FAILED",
-+                )
++                if not running_as_root:
++                    # as root, mkdir inside a 0o500 dir succeeds, so this case is
++                    # only meaningful for non-root runners
++                    self.assertEqual(
++                        _code_of(lambda: mutator._create_private_snap_dir(ro_dir)),
++                        "SNAP_DIR_CREATE_FAILED",
++                    )
 +
 +                uid = os.getuid() if hasattr(os, "getuid") else 1000
 +                st_ok = os.stat_result((stat.S_IFDIR | 0o700, 0, 0, 1, uid, 0, 0, 0, 0, 0))
@@ -804,6 +861,71 @@ index 0000000..34f0c2f
 +            ])
 +            self.assertEqual(rc_b, 2)
 +            self.assertEqual(json.loads(out_b)["code"], "INVALID_WORKERS")
++
++    def test_06_snap_copy_fail_closed_kills_snap_copy_failed_mutant(self) -> None:
++        """SNAP_COPY_FAILED kill: an OSError (e.g. ENOSPC) during any snap slot copy —
++        including slot 0 — must raise AletheiaError(SNAP_COPY_FAILED) and leave no snap behind."""
++        with tempfile.TemporaryDirectory(prefix="aletheia_t_snapfail_") as td:
++            root = Path(td)
++            work = root / "ws"
++            snap_parent = root / "snaps"
++            work.mkdir()
++            snap_parent.mkdir()
++            os.chmod(snap_parent, 0o700)
++            tgt = work / "target_mod.py"
++            write_lf_text(tgt, _SAMPLE_TARGET)
++            write_lf_text(work / "sibling_cert.json", '{"ok":true}\n')
++            write_lf_text(work / "test_strong.py", _STRONG_TEST)
++
++            # Slot-0 copy (initial _copy_workspace_no_symlinks) failing must fail closed.
++            with mock.patch.object(mutator, "_copy_workspace_no_symlinks", side_effect=OSError(28, "No space left on device")):
++                code = _code_of(lambda: mutator.run_mutation_suite(
++                    tgt, "python3 test_strong.py", work_root=work, max_mutants=0, add_cwd=True, workers=2, snap_root=snap_parent
++                ))
++            self.assertEqual(code, "SNAP_COPY_FAILED")
++            self.assertEqual(list(snap_parent.iterdir()), [])
++
++            # Replica slot copy (shutil.copytree) failing must fail closed too.
++            real_copytree = shutil.copytree
++
++            def _raise_enospc(src, dst, *a, **k):
++                if str(dst).endswith("slot_1"):
++                    raise OSError(28, "No space left on device")
++                return real_copytree(src, dst, *a, **k)
++
++            with mock.patch("shutil.copytree", side_effect=_raise_enospc):
++                code2 = _code_of(lambda: mutator.run_mutation_suite(
++                    tgt, "python3 test_strong.py", work_root=work, max_mutants=0, add_cwd=True, workers=2, snap_root=snap_parent
++                ))
++            self.assertEqual(code2, "SNAP_COPY_FAILED")
++            self.assertEqual(list(snap_parent.iterdir()), [])
++
++            # SIGTERM during a workers>1 run must run the finally cleanup (no leaked snap):
++            # the installed handler converts SIGTERM into a catchable exception.
++            with mock.patch.object(mutator, "_install_sigterm_raise", wraps=mutator._install_sigterm_raise) as spy_install:
++                mutator.run_mutation_suite(
++                    tgt, "python3 test_strong.py", work_root=work, max_mutants=2, add_cwd=True, workers=2, snap_root=snap_parent
++                )
++                spy_install.assert_called_once()
++            self.assertEqual(list(snap_parent.iterdir()), [])
++
++    def test_07_sigterm_install_off_main_thread_returns_none(self) -> None:
++        """_install_sigterm_raise called off the main thread: signal.signal raises
++        ValueError there, the fallback must swallow it and return None (no escape)."""
++        import threading
++        result: list = []
++        t = threading.Thread(target=lambda: result.append(mutator._install_sigterm_raise()))
++        t.start()
++        t.join(timeout=30)
++        self.assertFalse(t.is_alive())
++        self.assertEqual(result, [None])
++        # On the main thread the install succeeds and returns the previous handler.
++        prev = mutator._install_sigterm_raise()
++        try:
++            self.assertIsNotNone(prev)
++            self.assertIs(signal.getsignal(signal.SIGTERM), mutator._sigterm_raises_keyboard_interrupt)
++        finally:
++            signal.signal(signal.SIGTERM, prev if prev is not None else signal.SIG_DFL)
 +
 +
 +if __name__ == "__main__":

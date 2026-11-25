@@ -1,0 +1,1579 @@
+diff --git a/studies/track-s20b-gate8-live-eval/GATE8_LIVE_EVAL_REPORT.md b/studies/track-s20b-gate8-live-eval/GATE8_LIVE_EVAL_REPORT.md
+new file mode 100644
+index 0000000..f008c7d
+--- /dev/null
++++ b/studies/track-s20b-gate8-live-eval/GATE8_LIVE_EVAL_REPORT.md
+@@ -0,0 +1,78 @@
++# Track S20b Post-Freeze Live Gate-8 Evaluation (`AUDIT-119B-LIVE`)
++
++- **Oracle Class:** `exact+empirical-corpus` (pure-stdlib $\mathbb{Z}/\mathbb{Q}$ + lossless `Decimal` raw JSONL ingestion; zero floats on all trust/certificate paths; zero bare `assert`s; full Zone-B `strict_cert_io` hardening)
++- **Novelty Class:** `N1` (post-freeze exact-$\mathbb{Q}$ evaluation of Track S20b's `G8-P1` prediction against newly committed `Moissanite-Labs/siliquant` rows `0d843d95` & `be63add8`, live read-only execution of frozen `e8had_anisotropy_oracle.evaluate_gate8_rows` with `sys.dont_write_bytecode=True`, and brutally honest Law-4 UTC timestamp provenance audit)
++
++---
++
++## 1. Frozen Target & Upstream Snapshot Anchor
++
++This sibling evaluation track performs **zero writes** inside frozen `track-s20b-e8had-anisotropy-gate8/` (`AUDIT-119B` R2) and scores the newly committed rows from `Moissanite-Labs/siliquant` (`isPrivate=false`, branch `bayan/charming-gates-jlas14`):
++
++| Artifact / Commit | Exact UTC | Exact SHA-256 / Git SHA |
++|---|---|---|
++| Frozen Track S20b R2 `e8had_anisotropy_oracle.py` | — | `dc13922753737ec127cd59817479680d7615b2a326d2664b56d0016fb146dc72` |
++| Frozen Track S20b `e8had_anisotropy_certificate.json` | — | `84e79bb9f2dab219228b5fc80688301fde92710f9c0978f6385f6a7f30ee4b0d` |
++| Track S20b Anchor Commit (`13/15` KL rows, `ZBG` landed) | `2026-11-22T23:06:57Z` | `51235fa753ecd32a15c9af0251560156e3bf440f` (`results.jsonl` `e4023053...`) |
++| Newly Landed Row 13 (`Qwen2.5 EBG128:b368s16`) | `2026-11-22T23:16:15Z` | `0d843d956bb2ef6ce90e3563f995a3ca5750f86a` |
++| Newly Landed Row 14 (`Qwen2.5 HBG128:b368s16`) | `2026-11-22T23:26:03Z` | `be63add87658f7e477fdf436f9396efd7950f1bf` |
++| Live Branch HEAD (`15/15` KL rows + `7` weight-only `metrics.jsonl` rows) | `2026-11-23T00:04:07Z` | `462fb2f82518faa5203edc2784b93fcf64b06609` |
++| Committed `results.jsonl` at `462fb2f8` (`34,348` B, `15` rows) | `2026-11-22T23:26:03Z` | `f9c495cd81184688436947c8d1e9042da9e67d180f0b2e481deb43b725c9d3c1` |
++| Committed `metrics.jsonl` at `462fb2f8` (`13,601` B, `7` weight-only rows) | `2026-11-23T00:04:07Z` | `c0f081fe047dc79f27d1ec6a8dc5f9e05487ac3e330c25c91fe88ecfe8cf8880` |
++
++---
++
++## 2. Exact Gate-8 Verdicts (`evaluate_gate8_rows` Live Parity = `EXACT`)
++
++Passing the exact micro-unit integers extracted from committed rows `13` (`EBG128:b368s16`: `kl_u6=169338`, `se_u6=3095`) and `14` (`HBG128:b368s16`: `kl_u6=178526`, `se_u6=3104`, `z005_bp=9393`, `err005_mdB=9093`) verbatim into Track S20b's frozen `evaluate_gate8_rows(...)` yields:
++
++- **`G8-P1`: `PASS` (`9/9` clauses satisfied)**
++- **`G8-P2`: `PENDING`** (Llama-3.2 `VH8Z32:16` vs `VE8Z32:16` `+/-K10` unrun; `metrics.jsonl` only added `ZBG`/`EBG`/`VE8Z` weight-only rows)
++- **`G8-P3`: `PENDING`** (Qwen2.5 4.5-bit `EBG128+K10` vs `HBG128+K10` unrun)
++- **`G8-P4`: `PENDING`** (`Block-H2` replay vs `WHT_8` unrun)
++
++### Exact Rational Breakdown of All 9 `G8-P1` Clauses (vs. Anchor `ZBG`: `kl_u6=215147`, `se_u6=3372`)
++
++| Clause | Requirement | Exact Rational Value | Decimal | Margin | Result |
++|---|---|---:|---:|---:|---|
++| `c1` | `kh < kz` | `178526 < 215147` | `0.178526 < 0.215147` | `-36,621 u6` | **PASS** |
++| `c2` | `red_hbg_vs_zbg >= 1/10` | `36621/215147` | `17.021%` | `+7.021%` | **PASS** |
++| `c3` | `z2_hbg_vs_zbg >= 16` | `1341097641/21005200` | `63.846` (`z = 7.99`) | `+47.846` | **PASS** |
++| `c4` | `ke < kz` | `169338 < 215147` | `0.169338 < 0.215147` | `-45,809 u6` | **PASS** |
++| `c5` | `red_ebg_vs_zbg >= 2/25` | `45809/215147` | `21.292%` | `+13.292%` | **PASS** |
++| `c6` | `z2_ebg_vs_zbg >= 9` | `2098464481/20949409` | `100.168` (`z = 10.01`) | `+91.168` | **PASS** |
++| `c7` | `abs_gap_hbg_ebg < 3/20` | `4594/84669` | `5.426%` | `9.574%` headroom | **PASS** |
++| `c8` | `h_z005 >= 8800 bp` | `9393 bp` | `93.93%` | `+593 bp` | **PASS** |
++| `c9` | `h_err005 >= 6000 mdB` | `9093 mdB` | `+9.093 dB` | `+3,093 mdB` | **PASS** |
++
++### Secondary Diagnostics on Qwen2.5 3.0-bit
++
++- **Cross-Model Reversal Confirmed:** Whereas SmolLM2 3.0-bit suffered `+58.3%` (`EBG`) and `+50.1%` (`HBG`) KL degradation over `ZBG`, Qwen2.5 3.0-bit reverses cleanly (`-21.29%` `EBG`, `-17.02%` `HBG`), matching the `-0.658 dB` (`-16.455` vs `-15.797 dB`) bulk coding-gain mechanism.
++- **`HBG` vs `EBG` Trade-Off & Steiner-Quadruple Model:** `EBG` beat `HBG` by `9,188 u6` (`5.43%`, `z^2 = 84419344/19213841 ≈ 4.39`, `z ≈ 2.10`), while the exact `2x` Steiner-quadruple energy-ratio model predicts `1214/3223` (`-4.24 dB`) at `small_0.05` vs empirical `-4.591 dB` (within `0.35 dB`) and `2498/2353` (`+0.26 dB`) at `small_0.20` vs empirical `-0.102 dB` (within `0.36 dB`).
++
++---
++
++## 3. Brutally Honest Law-4 UTC Timestamp Audit (Zero Spin)
++
++| Event | Exact UTC | Delta vs. `G8-P1` Oracle Finalized (`23:15:03Z`) |
++|---|---|---:|
++| Upstream anchor `51235fa7` (`13/15` rows; `ZBG` landed) | `2026-11-22T23:06:57Z` | `-486 s` (`-8m 06s`) |
++| Track S20b `G8-P1` first authored in `e8had_anisotropy_oracle.py` | `2026-11-22T23:11:58Z` | `-185 s` |
++| Track S20b `G8-P1` bounds finalized in `e8had_anisotropy_oracle.py` | `2026-11-22T23:15:03Z` | `0 s` |
++| Upstream `0d843d95` (`Qwen2.5 EBG128:b368s16` committed) | `2026-11-22T23:16:15Z` | **`+72 s`** (`+1m 12s`) |
++| Track S20b `E8HAD_ANISOTROPY_GATE8_REPORT.md` final mtime | `2026-11-22T23:18:41Z` | `+218 s` (`+146 s` after `0d843d95`, **`-442 s` before `be63add8`**) |
++| Upstream `be63add8` (`Qwen2.5 HBG128:b368s16` committed) | `2026-11-22T23:26:03Z` | **`+660 s`** (`+11m 00s`) |
++| Track S20b `e8had_anisotropy_certificate.json` final mtime | `2026-11-22T23:27:32Z` | `+749 s` (`+89 s` after `be63add8`) |
++| Swarm board post `#1155` (Track S20b R1 `[done]`) | `2026-11-22T23:39:29Z` | `+1,466 s` (`+806 s` after `be63add8`) |
++
++**Honest Law-4 Epistemic Classification:**
++1. Locally, `Track S20b` fetched ONLY `51235fa7` (`23:06:57Z`), finalized `G8-P1` in `e8had_anisotropy_oracle.py` at `23:15:03Z` (`72 s` before `0d843d95` and `660 s` before `be63add8`), and last wrote `E8HAD_ANISOTROPY_GATE8_REPORT.md` at `23:18:41Z` (`442 s` / `7m 22s` before `be63add8`, while `146 s` after `0d843d95`, though never fetching `0d843d95`).
++2. **External Auditability Caveat:** Because the public board handoff `#1155` (`23:39:29Z`) and final certificate file mtime (`23:27:32Z`, regenerated during R1 mutation-test cleanup) occurred *after* both `0d843d95` and `be63add8`, an outside verifier without local transcript/filesystem history **cannot** cryptographically establish `G8-P1`'s pre-commitment from `#1155` alone. Accordingly, this receipt explicitly marks `externally_cryptographically_precommitted_via_board_1155["G8-P1"] = false`, while **`G8-P2`, `G8-P3`, and `G8-P4`** (`true`) remain strictly unrun and cryptographically sealed ahead of execution as of branch HEAD `462fb2f8` (`2026-11-23T00:04:07Z`).
++
++---
++
++## 4. Reproducibility & Verification Commands
++
++- Standalone exact certificate: `python3 -I -B gate8_live_eval_oracle.py --standalone --json`
++- Fail-closed certificate check: `python3 -I -B gate8_live_eval_audit.py --check gate8_live_eval_certificate.json`
++- Live read-only frozen Track S20b parity check (`0` `__pycache__` in Track S20b): `python3 -I -B gate8_live_eval_oracle.py --live-s20b ../track-s20b-e8had-anisotropy-gate8 --json`
+diff --git a/studies/track-s20b-gate8-live-eval/README.md b/studies/track-s20b-gate8-live-eval/README.md
+new file mode 100644
+index 0000000..f9297a8
+--- /dev/null
++++ b/studies/track-s20b-gate8-live-eval/README.md
+@@ -0,0 +1,28 @@
++# Track S20b Post-Freeze Live Gate-8 Evaluation (`studies/track-s20b-gate8-live-eval`)
++
++Self-contained pure-$\mathbb{Z}/\mathbb{Q}$ + lossless `Decimal` post-freeze empirical evaluation study scoring the newly committed `Qwen2.5` 3.0-bit rows (`0d843d95` `EBG128:b368s16` and `be63add8` `HBG128:b368s16`, branch snapshot `462fb2f8`) directly against the frozen `evaluate_gate8_rows` predicate merged in [`studies/expedition-e8had-anisotropy-audit119br/`](../expedition-e8had-anisotropy-audit119br/):
++
++- **Exact Gate-8 Verdicts (`9/9` `G8-P1` Clauses Verified in `Fraction` Arithmetic):**
++  - **`G8-P1`: `PASS` (`9/9` clauses satisfied):** `EBG128:b368s16` (`kl_u6 = 169338`, `-21.292%` vs `ZBG` `215147`, $z^2 = 100.168$) and `HBG128:b368s16` (`kl_u6 = 178526`, `-17.021%` vs `ZBG`, $z^2 = 63.846$, `z005 = 93.93%`, `err005 = +9.093 dB`), confirming the predicted SmolLM2-to-Qwen2.5 cross-model sign reversal (`+58.3% -> -21.29%`).
++  - **`G8-P2`, `G8-P3`, `G8-P4`: `PENDING`** (strictly unrun at snapshot `462fb2f8`).
++- **Honest UTC Timestamp Provenance Audit:** Explicitly records exact commit timestamps (`23:15:03Z` oracle finalization vs `23:16:15Z` `0d843d95` and `23:26:03Z` `be63add8`) and marks `externally_cryptographically_precommitted_via_board_115["G8-P1"] = false` while `G8-P2..G8-P4` remain `true`.
++- **Zero-Float Trust Path:** Pure Python standard library (`int`, `fractions.Fraction`, `decimal.Decimal`), zero IEEE-754 floats on trust/certificate paths, zero bare `assert`s, Zone-B canonical JSON & non-blocking regular-file I/O hardening.
++
++## Quick Verification
++
++```bash
++cd studies/track-s20b-gate8-live-eval
++
++# 1. Zero-skip R5 test suite across all three isolated R4 modes
++python3 -I -B test_gate8_live_eval_r5.py
++python3 -I -O -B test_gate8_live_eval_r5.py
++python3 -I -B -W error test_gate8_live_eval_r5.py
++
++# 2. Fail-closed certificate check & byte-exact standalone replay
++python3 -I -B gate8_live_eval_audit.py --check gate8_live_eval_certificate.json --json
++python3 -I -B gate8_live_eval_oracle.py --standalone --json | cmp -s - gate8_live_eval_certificate.json
++```
++
++*(Note: `--live-s20b <dir>` enforces the exact pre-`#55` frozen Track S20b R2 oracle SHA-256 `dc13922753737ec127cd59817479680d7615b2a326d2664b56d0016fb146dc72`.)*
++
++See [`GATE8_LIVE_EVAL_REPORT.md`](GATE8_LIVE_EVAL_REPORT.md) for the complete 9-clause exact rational table, Steiner-quadruple diagnostics, and UTC provenance audit.
+diff --git a/studies/track-s20b-gate8-live-eval/gate8_live_eval_audit.py b/studies/track-s20b-gate8-live-eval/gate8_live_eval_audit.py
+new file mode 100644
+index 0000000..ad43700
+--- /dev/null
++++ b/studies/track-s20b-gate8-live-eval/gate8_live_eval_audit.py
+@@ -0,0 +1,128 @@
++#!/usr/bin/env python3
++"""
++Track S20b Post-Freeze Gate-8 Live Evaluation (`AUDIT-119B-LIVE`):
++Zone-B-Hardened Fail-Closed Certificate Auditor (`gate8_live_eval_audit.py`).
++
++Independently verifies canonical JSON bytes, symlink/ancestor safety, CR/CRLF
++rejection, UTF-8 + unpaired-surrogate rejection, pre-read size cap, strict
++Zone-B JSON parsing, constant-time 64-lowercase-ASCII-hex digest comparison
++BEFORE `hmac.compare_digest`, and exact standalone recomputation parity against
++`gate8_live_eval_oracle.py`.
++"""
++from __future__ import annotations
++
++import argparse
++import hashlib
++from pathlib import Path
++import sys
++from typing import Any
++
++_HERE = Path(__file__).resolve().parent
++if str(_HERE) not in sys.path:
++    sys.path.insert(0, str(_HERE))
++
++from gate8_live_eval_oracle import (  # noqa: E402
++    MAX_JSON_BYTES,
++    MAX_JSON_DEPTH,
++    Gate8EvalError,
++    canonical_json_bytes,
++    canonical_sha256,
++    constant_time_hex64_equal,
++    generate_certificate,
++    parse_strict_json_text,
++    require_hex64_ascii,
++    require_no_symlink_path,
++    validate_cli_argv,
++)
++
++_EXPECTED_SCHEMA = "aletheia.track_s20b_gate8_live_eval.v1"
++_REQUIRED_TOP_KEYS = frozenset({"schema", "payload_sha256", "certificate_sha256", "payload"})
++
++
++def verify_certificate_dict(cert: Any) -> dict[str, Any]:
++    if type(cert) is not dict:
++        raise Gate8EvalError("INVALID_CERT_TYPE", "certificate must be strict dict")
++    if set(cert.keys()) != _REQUIRED_TOP_KEYS:
++        raise Gate8EvalError("INVALID_CERT_KEYS", "certificate top-level keys mismatch")
++    if type(cert["schema"]) is not str or cert["schema"] != _EXPECTED_SCHEMA:
++        raise Gate8EvalError("INVALID_SCHEMA", "unexpected certificate schema")
++    if type(cert["payload"]) is not dict:
++        raise Gate8EvalError("INVALID_PAYLOAD_TYPE", "payload must be strict dict")
++
++    claimed_payload_sha = require_hex64_ascii(cert["payload_sha256"], "payload_sha256")
++    claimed_cert_sha = require_hex64_ascii(cert["certificate_sha256"], "certificate_sha256")
++
++    actual_payload_sha = canonical_sha256(cert["payload"])
++    if not constant_time_hex64_equal(actual_payload_sha, claimed_payload_sha, "payload_sha256"):
++        raise Gate8EvalError("PAYLOAD_SHA_MISMATCH", "payload_sha256 mismatch")
++
++    cert_body = {
++        "schema": cert["schema"],
++        "payload_sha256": claimed_payload_sha,
++        "payload": cert["payload"],
++    }
++    actual_cert_sha = canonical_sha256(cert_body)
++    if not constant_time_hex64_equal(actual_cert_sha, claimed_cert_sha, "certificate_sha256"):
++        raise Gate8EvalError("CERT_SHA_MISMATCH", "certificate_sha256 mismatch")
++
++    expected = generate_certificate()
++    if not constant_time_hex64_equal(actual_payload_sha, expected["payload_sha256"], "recompute_payload_sha256"):
++        raise Gate8EvalError("RECOMPUTE_PAYLOAD_MISMATCH", "certificate payload diverges from standalone oracle")
++
++    return {
++        "valid": True,
++        "schema": _EXPECTED_SCHEMA,
++        "payload_sha256": actual_payload_sha,
++        "certificate_sha256": actual_cert_sha,
++    }
++
++
++def verify_certificate_file(path: Path) -> dict[str, Any]:
++    require_no_symlink_path(path)
++    if not path.is_file():
++        raise Gate8EvalError("FILE_NOT_FOUND", "certificate file not found")
++    if path.stat().st_size > MAX_JSON_BYTES:
++        raise Gate8EvalError("FILE_TOO_LARGE", f"certificate file exceeds {MAX_JSON_BYTES} bytes")
++    raw = path.read_bytes()
++    if b"\r" in raw:
++        raise Gate8EvalError("CR_FORBIDDEN", "CR/CRLF line endings forbidden in certificate")
++    try:
++        text = raw.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise Gate8EvalError("INVALID_UTF8", f"invalid UTF-8: {exc}") from exc
++    parsed = parse_strict_json_text(text, require_object=True, max_depth=MAX_JSON_DEPTH)
++    canonical_raw = canonical_json_bytes(parsed)
++    if raw not in (canonical_raw, canonical_raw + b"\n"):
++        raise Gate8EvalError("NON_CANONICAL_BYTES", "certificate file is not canonical JSON")
++    res = verify_certificate_dict(parsed)
++    res["file_sha256"] = hashlib.sha256(raw).hexdigest()
++    return res
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description="Track S20b post-freeze Gate-8 live eval auditor")
++    parser.add_argument("--check", type=str, default=None, help="Verify canonical certificate JSON file")
++    parser.add_argument("--standalone", action="store_true", help="Audit freshly generated standalone certificate")
++    parser.add_argument("--json", action="store_true", help="Emit canonical JSON audit verdict")
++    try:
++        checked_argv = validate_cli_argv(argv)
++        args = parser.parse_args(checked_argv)
++        if args.check is not None:
++            res = verify_certificate_file(Path(args.check))
++        else:
++            res = verify_certificate_dict(generate_certificate())
++    except Gate8EvalError as exc:
++        sys.stderr.write(f"FAIL {exc.code}: {exc.message}\n")
++        return 1
++    if args.json:
++        sys.stdout.write(canonical_json_bytes(res).decode("ascii") + "\n")
++        return 0
++    print(
++        f"OK TRACK-S20B-GATE8-LIVE-AUDIT payload_sha256={res['payload_sha256']} "
++        f"certificate_sha256={res['certificate_sha256']}"
++    )
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/studies/track-s20b-gate8-live-eval/gate8_live_eval_certificate.json b/studies/track-s20b-gate8-live-eval/gate8_live_eval_certificate.json
+new file mode 100644
+index 0000000..2ad5361
+--- /dev/null
++++ b/studies/track-s20b-gate8-live-eval/gate8_live_eval_certificate.json
+@@ -0,0 +1 @@
++{"certificate_sha256":"4e0d504e287edbfb75e041e2f4b0cdecaa33f3a6dfcecf4873c500dc414aff18","payload":{"audit_id":"AUDIT-119B-LIVE","frozen_track_s20b_pins":{"audit_id":"AUDIT-119B","audit_sha256":"574f39a049287706026adbd072d78d10b463ae29f8b65ee337d3201fc238b561","certificate_file_sha256":"84e79bb9f2dab219228b5fc80688301fde92710f9c0978f6385f6a7f30ee4b0d","certificate_sha256":"2a889f7412ac3a76d0fdd001881d96c463f464f428d479f079fab93d6cda2af5","oracle_r2_sha256":"dc13922753737ec127cd59817479680d7615b2a326d2664b56d0016fb146dc72","payload_sha256":"83b8caa4a11b51e57f19203a4b18fa1463fc464a45a9a733d15b167f531e67e0","report_sha256":"91b56a6855c6e548d5ee22208076dc7f8509f7b0de7a8666c44aa75849fba65f","track":"S20b"},"gate8_evaluation":{"clauses":{"c1_hbg_lt_zbg":true,"c2_red_hbg_ge_10pct":true,"c3_z2_hbg_ge_16":true,"c4_ebg_lt_zbg":true,"c5_red_ebg_ge_8pct":true,"c6_z2_ebg_ge_9":true,"c7_gap_he_lt_15pct":true,"c8_hbg_z005_ge_8800bp":true,"c9_hbg_err005_ge_6000mdB":true},"clauses_passed":9,"clauses_total":9,"details":{"G8-P1":{"abs_gap_hbg_ebg":"4594/84669","red_ebg_vs_zbg":"45809/215147","red_hbg_vs_zbg":"36621/215147","z2_ebg_vs_zbg":"2098464481/20949409","z2_hbg_vs_zbg":"1341097641/21005200"}},"margins":{"err005_margin_mdB":3093,"gap_he_headroom":"162127/1693380","red_ebg_margin":"714931/5378675","red_hbg_margin":"151063/2151470","z005_margin_bp":593,"z2_ebg_margin":"1909919800/20949409","z2_hbg_margin":"1005014441/21005200"},"verdicts":{"G8-P1":"PASS","G8-P2":"PENDING","G8-P3":"PENDING","G8-P4":"PENDING"}},"law4_timestamp_audit":{"events_utc":{"anchor_51235fa7_commit":{"epoch_s":1795388817,"utc":"2026-11-22T23:06:57Z"},"board_post_1155_r1":{"epoch_s":1795390769,"utc":"2026-11-22T23:39:29Z"},"cert_json_final_mtime":{"epoch_s":1795390052,"utc":"2026-11-22T23:27:32Z"},"g8p1_oracle_finalized":{"epoch_s":1795389303,"utc":"2026-11-22T23:15:03Z"},"g8p1_oracle_first_written":{"epoch_s":1795389118,"utc":"2026-11-22T23:11:58Z"},"report_md_final_mtime":{"epoch_s":1795389521,"utc":"2026-11-22T23:18:41Z"},"upstream_0d843d95_ebg_commit":{"epoch_s":1795389375,"utc":"2026-11-22T23:16:15Z"},"upstream_462fb2f8_branch_head":{"epoch_s":1795392247,"utc":"2026-11-23T00:04:07Z"},"upstream_be63add8_hbg_commit":{"epoch_s":1795389963,"utc":"2026-11-22T23:26:03Z"}},"exact_deltas_s":{"board_1155_minus_hbg_commit_s":806,"ebg_commit_minus_g8p1_oracle_finalized_s":72,"ebg_commit_minus_report_mtime_s":-146,"hbg_commit_minus_g8p1_oracle_finalized_s":660,"hbg_commit_minus_report_mtime_s":442},"externally_cryptographically_precommitted_via_board_1155":{"G8-P1":false,"G8-P2":true,"G8-P3":true,"G8-P4":true},"locally_authored_before_upstream_commit":{"g8p1_oracle_before_0d843d95_ebg":true,"g8p1_oracle_before_be63add8_hbg":true,"report_mtime_before_0d843d95_ebg":false,"report_mtime_before_be63add8_hbg":true}},"novelty_class":"N1","oracle_class":"exact+empirical-corpus","qwen25_3p0_landed_rows_u6":{"qwen25_3p0_ebg":{"err005_mdB":13684,"err020_mdB":1561,"kl_u6":169338,"se_u6":3095,"werr_mdB":-16455,"z005_bp":6777,"z020_bp":5294},"qwen25_3p0_hbg":{"err005_mdB":9093,"err020_mdB":1459,"kl_u6":178526,"se_u6":3104,"werr_mdB":-16453,"z005_bp":9393,"z020_bp":7502},"qwen25_3p0_zbg":{"err005_mdB":-53,"err020_mdB":-443,"kl_u6":215147,"se_u6":3372,"werr_mdB":-15797,"z005_bp":9991,"z020_bp":9664}},"qwen25_3p0_secondary_diagnostics":{"ebg_werr_advantage_over_zbg_mdB":658,"hbg_minus_ebg_err005_mdB":-4591,"hbg_minus_ebg_err020_mdB":-102,"hbg_minus_ebg_kl_u6":9188,"hbg_werr_advantage_over_zbg_mdB":656,"steiner_jump_model_005_energy_ratio_hbg_over_ebg":"1214/3223","steiner_jump_model_020_energy_ratio_hbg_over_ebg":"2498/2353","z2_hbg_vs_ebg":"84419344/19213841"},"track":"S20b-live-eval","upstream_snapshots":{"branch":"bayan/charming-gates-jlas14","ebg_row_commit":"0d843d956bb2ef6ce90e3563f995a3ca5750f86a","ebg_row_utc":"2026-11-22T23:16:15Z","eval_branch_head_commit":"462fb2f82518faa5203edc2784b93fcf64b06609","eval_branch_head_utc":"2026-11-23T00:04:07Z","eval_metrics_jsonl_sha256":"c0f081fe047dc79f27d1ec6a8dc5f9e05487ac3e330c25c91fe88ecfe8cf8880","eval_metrics_jsonl_weight_only_rows":7,"eval_results_jsonl_bytes":34348,"eval_results_jsonl_rows":15,"eval_results_jsonl_sha256":"f9c495cd81184688436947c8d1e9042da9e67d180f0b2e481deb43b725c9d3c1","experiment_dir":"experiments/e8-hadamard-real-weights-2026-11-22","hbg_row_commit":"be63add87658f7e477fdf436f9396efd7950f1bf","hbg_row_utc":"2026-11-22T23:26:03Z","prereg_anchor_commit":"51235fa753ecd32a15c9af0251560156e3bf440f","prereg_anchor_utc":"2026-11-22T23:06:57Z","prereg_landed_kl_rows":13,"prereg_results_jsonl_sha256":"e4023053b6f17cd7a0e820cc591a328d0b4ad6738d10c40d8a5f9e2a9920aa5c","repo":"Moissanite-Labs/siliquant","repo_is_private":false}},"payload_sha256":"7f61fd040be47248369bf4949adf36c3c0c12800a80db1716ba6ac271a41a791","schema":"aletheia.track_s20b_gate8_live_eval.v1"}
+diff --git a/studies/track-s20b-gate8-live-eval/gate8_live_eval_oracle.py b/studies/track-s20b-gate8-live-eval/gate8_live_eval_oracle.py
+new file mode 100644
+index 0000000..3623046
+--- /dev/null
++++ b/studies/track-s20b-gate8-live-eval/gate8_live_eval_oracle.py
+@@ -0,0 +1,675 @@
++#!/usr/bin/env python3
++"""
++Track S20b Post-Freeze Live Evaluation (`AUDIT-119B-LIVE`): Exact-Q Gate-8
++Evaluation Receipt & Brutally Honest Law-4 Timestamp Audit against Frozen
++Track S20b (`e8had_anisotropy_oracle.evaluate_gate8_rows`).
++
++Zero floats on all trust/certificate paths (pure stdlib `int`, `Fraction`, and
++`Decimal` for lossless raw JSONL ingestion). Zero bare `assert`s (`-O`-safe).
++Full Zone-B I/O hardening (`strict_cert_io` contract):
++- Strict `type()` checks rejecting `bool`-as-`int` and builtin subclasses;
++- Explicit `MAX_INT_BITS = 2048` / `MAX_INT_DIGITS = 620` caps with `.bit_length()`-only
++  error formatting (immune to `10**5000` 4,300-digit `ValueError`);
++- Strictly iterative `MAX_JSON_DEPTH = 64` JSON tree validation;
++- Strict 64-lowercase-ASCII-hex check BEFORE `hmac.compare_digest`;
++- Read-only `sys.dont_write_bytecode = True` dynamic import of frozen Track S20b
++  in `--live-s20b` mode (ZERO writes / ZERO `__pycache__` inside Track S20b!).
++"""
++from __future__ import annotations
++
++import argparse
++from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
++from fractions import Fraction
++import hashlib
++import hmac
++import importlib.util
++import json
++import os
++from pathlib import Path
++import sys
++from typing import Any
++
++MAX_JSON_DEPTH = 64
++MAX_JSON_BYTES = 2_000_000
++MAX_INT_BITS = 2048
++MAX_INT_DIGITS = 620
++_HEX_LOWER = frozenset("0123456789abcdef")
++
++# Pinned frozen Track S20b (`AUDIT-119B` R2) identities (strictly read-only).
++TRACK_S20B_FROZEN_PINS: dict[str, str] = {
++    "track": "S20b",
++    "audit_id": "AUDIT-119B",
++    "oracle_r2_sha256": "dc13922753737ec127cd59817479680d7615b2a326d2664b56d0016fb146dc72",
++    "audit_sha256": "574f39a049287706026adbd072d78d10b463ae29f8b65ee337d3201fc238b561",
++    "certificate_file_sha256": "84e79bb9f2dab219228b5fc80688301fde92710f9c0978f6385f6a7f30ee4b0d",
++    "payload_sha256": "83b8caa4a11b51e57f19203a4b18fa1463fc464a45a9a733d15b167f531e67e0",
++    "certificate_sha256": "2a889f7412ac3a76d0fdd001881d96c463f464f428d479f079fab93d6cda2af5",
++    "report_sha256": "91b56a6855c6e548d5ee22208076dc7f8509f7b0de7a8666c44aa75849fba65f",
++}
++
++# Pinned upstream Moissanite-Labs/siliquant branch `bayan/charming-gates-jlas14` snapshots.
++UPSTREAM_SNAPSHOTS: dict[str, Any] = {
++    "repo": "Moissanite-Labs/siliquant",
++    "repo_is_private": False,
++    "branch": "bayan/charming-gates-jlas14",
++    "experiment_dir": "experiments/e8-hadamard-real-weights-2026-11-22",
++    "prereg_anchor_commit": "51235fa753ecd32a15c9af0251560156e3bf440f",
++    "prereg_anchor_utc": "2026-11-22T23:06:57Z",
++    "prereg_results_jsonl_sha256": "e4023053b6f17cd7a0e820cc591a328d0b4ad6738d10c40d8a5f9e2a9920aa5c",
++    "prereg_landed_kl_rows": 13,
++    "ebg_row_commit": "0d843d956bb2ef6ce90e3563f995a3ca5750f86a",
++    "ebg_row_utc": "2026-11-22T23:16:15Z",
++    "hbg_row_commit": "be63add87658f7e477fdf436f9396efd7950f1bf",
++    "hbg_row_utc": "2026-11-22T23:26:03Z",
++    "eval_branch_head_commit": "462fb2f82518faa5203edc2784b93fcf64b06609",
++    "eval_branch_head_utc": "2026-11-23T00:04:07Z",
++    "eval_results_jsonl_sha256": "f9c495cd81184688436947c8d1e9042da9e67d180f0b2e481deb43b725c9d3c1",
++    "eval_results_jsonl_bytes": 34348,
++    "eval_results_jsonl_rows": 15,
++    "eval_metrics_jsonl_sha256": "c0f081fe047dc79f27d1ec6a8dc5f9e05487ac3e330c25c91fe88ecfe8cf8880",
++    "eval_metrics_jsonl_weight_only_rows": 7,
++}
++
++# Exact integer micro-unit rows extracted via lossless Decimal ROUND_HALF_UP from `results.jsonl`:
++# Row 12 (anchor 51235fa7), Row 13 (0d843d95), Row 14 (be63add8).
++QWEN25_3P0_ROWS_U6: dict[str, dict[str, int]] = {
++    "qwen25_3p0_zbg": {
++        "kl_u6": 215147,
++        "se_u6": 3372,
++        "werr_mdB": -15797,
++        "z005_bp": 9991,
++        "err005_mdB": -53,
++        "z020_bp": 9664,
++        "err020_mdB": -443,
++    },
++    "qwen25_3p0_ebg": {
++        "kl_u6": 169338,
++        "se_u6": 3095,
++        "werr_mdB": -16455,
++        "z005_bp": 6777,
++        "err005_mdB": 13684,
++        "z020_bp": 5294,
++        "err020_mdB": 1561,
++    },
++    "qwen25_3p0_hbg": {
++        "kl_u6": 178526,
++        "se_u6": 3104,
++        "werr_mdB": -16453,
++        "z005_bp": 9393,
++        "err005_mdB": 9093,
++        "z020_bp": 7502,
++        "err020_mdB": 1459,
++    },
++}
++
++# Exact input dict passed verbatim to frozen Track S20b `evaluate_gate8_rows(...)`.
++LIVE_SCORER_INPUT_ROWS: dict[str, dict[str, int]] = {
++    "qwen25_3p0_ebg": {
++        "kl_u6": QWEN25_3P0_ROWS_U6["qwen25_3p0_ebg"]["kl_u6"],
++        "se_u6": QWEN25_3P0_ROWS_U6["qwen25_3p0_ebg"]["se_u6"],
++    },
++    "qwen25_3p0_hbg": {
++        "kl_u6": QWEN25_3P0_ROWS_U6["qwen25_3p0_hbg"]["kl_u6"],
++        "se_u6": QWEN25_3P0_ROWS_U6["qwen25_3p0_hbg"]["se_u6"],
++        "z005_bp": QWEN25_3P0_ROWS_U6["qwen25_3p0_hbg"]["z005_bp"],
++        "err005_mdB": QWEN25_3P0_ROWS_U6["qwen25_3p0_hbg"]["err005_mdB"],
++    },
++}
++
++# Exact UTC epoch seconds for Law-4 timestamp audit (brutally honest provenance timeline).
++TIMELINE_UTC_EPOCHS: dict[str, tuple[str, int]] = {
++    "anchor_51235fa7_commit": ("2026-11-22T23:06:57Z", 1795388817),
++    "g8p1_oracle_first_written": ("2026-11-22T23:11:58Z", 1795389118),
++    "g8p1_oracle_finalized": ("2026-11-22T23:15:03Z", 1795389303),
++    "upstream_0d843d95_ebg_commit": ("2026-11-22T23:16:15Z", 1795389375),
++    "report_md_final_mtime": ("2026-11-22T23:18:41Z", 1795389521),
++    "upstream_be63add8_hbg_commit": ("2026-11-22T23:26:03Z", 1795389963),
++    "cert_json_final_mtime": ("2026-11-22T23:27:32Z", 1795390052),
++    "board_post_1155_r1": ("2026-11-22T23:39:29Z", 1795390769),
++    "upstream_462fb2f8_branch_head": ("2026-11-23T00:04:07Z", 1795392247),
++}
++
++
++class Gate8EvalError(ValueError):
++    """Fail-closed typed validation error (never stripped under `python3 -O`)."""
++
++    def __init__(self, code: str, message: str) -> None:
++        self.code = code
++        self.message = message
++        super().__init__(f"{code}: {message}")
++
++
++def _require_valid_utf8_str(s: str, label: str = "str") -> str:
++    try:
++        s.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise Gate8EvalError("INVALID_UTF8", f"{label} contains unpaired UTF-16 surrogate") from exc
++    return s
++
++
++def require_int(val: Any, label: str = "int", *, lo: int | None = None, hi: int | None = None) -> int:
++    if type(val) is not int:
++        raise Gate8EvalError("INVALID_INT_TYPE", f"{label} must be strict int, got {type(val).__name__}")
++    if lo is not None and type(lo) is not int:
++        raise Gate8EvalError("INVALID_BOUND_TYPE", f"{label} lower bound must be strict int")
++    if hi is not None and type(hi) is not int:
++        raise Gate8EvalError("INVALID_BOUND_TYPE", f"{label} upper bound must be strict int")
++    blen = val.bit_length()
++    if blen > MAX_INT_BITS:
++        raise Gate8EvalError("INT_BIT_LIMIT", f"{label} bit_length={blen} exceeds {MAX_INT_BITS}")
++    if lo is not None and val < lo:
++        raise Gate8EvalError("INT_BELOW_MIN", f"{label} bit_length={blen} below min_bits={lo.bit_length()}")
++    if hi is not None and val > hi:
++        raise Gate8EvalError("INT_ABOVE_MAX", f"{label} bit_length={blen} above max_bits={hi.bit_length()}")
++    return val
++
++
++def validate_cli_argv(argv: Any) -> list[str] | None:
++    if argv is None:
++        return None
++    if type(argv) not in (list, tuple):
++        raise Gate8EvalError("INVALID_ARGV", "argv must be list or tuple of strict str")
++    out: list[str] = []
++    for item in argv:
++        if type(item) is not str:
++            raise Gate8EvalError("INVALID_ARGV", "argv entries must be strict str")
++        _require_valid_utf8_str(item, "argv")
++        out.append(item)
++    return out
++
++
++def require_hex64_ascii(val: Any, label: str = "sha256") -> str:
++    if type(val) is not str:
++        raise Gate8EvalError("INVALID_DIGEST_TYPE", f"{label} must be strict str")
++    if len(val) != 64:
++        raise Gate8EvalError("INVALID_DIGEST_LEN", f"{label} must have length 64")
++    for ch in val:
++        if ch not in _HEX_LOWER:
++            raise Gate8EvalError("INVALID_DIGEST_HEX", f"{label} must be lowercase ASCII hex")
++    return val
++
++
++def constant_time_hex64_equal(left: Any, right: Any, label: str = "sha256") -> bool:
++    a = require_hex64_ascii(left, f"{label}.left")
++    b = require_hex64_ascii(right, f"{label}.right")
++    return hmac.compare_digest(a, b)
++
++
++def fmt_q(q: Fraction) -> str:
++    if type(q) is not Fraction:
++        raise Gate8EvalError("INVALID_FRACTION_TYPE", "q must be strict Fraction")
++    nb = q.numerator.bit_length()
++    db = q.denominator.bit_length()
++    if nb > MAX_INT_BITS or db > MAX_INT_BITS:
++        raise Gate8EvalError("FRACTION_BIT_LIMIT", f"fraction bit_lengths=({nb},{db}) exceed {MAX_INT_BITS}")
++    if q.denominator == 1:
++        return str(q.numerator)
++    return f"{q.numerator}/{q.denominator}"
++
++
++def validate_json_value(obj: Any, *, max_depth: int = MAX_JSON_DEPTH) -> None:
++    limit = require_int(max_depth, "max_depth", lo=1, hi=128)
++    stack: list[tuple[Any, int]] = [(obj, 0)]
++    while stack:
++        cur, depth = stack.pop()
++        if depth > limit:
++            raise Gate8EvalError("MAX_DEPTH_EXCEEDED", f"JSON nesting exceeds {limit}")
++        t = type(cur)
++        if t is dict:
++            for k, v in cur.items():
++                if type(k) is not str:
++                    raise Gate8EvalError("NON_STR_KEY", "JSON keys must be strict str")
++                _require_valid_utf8_str(k, "json_key")
++                stack.append((v, depth + 1))
++        elif t is list:
++            for item in cur:
++                stack.append((item, depth + 1))
++        elif t is int:
++            blen = cur.bit_length()
++            if blen > MAX_INT_BITS:
++                raise Gate8EvalError("INT_BIT_LIMIT", f"JSON int bit_length={blen} exceeds {MAX_INT_BITS}")
++        elif t is str:
++            _require_valid_utf8_str(cur, "json_str")
++        elif t is bool or cur is None:
++            continue
++        elif t is float:
++            raise Gate8EvalError("FLOAT_FORBIDDEN", "float values are forbidden in exact JSON")
++        else:
++            raise Gate8EvalError("UNSUPPORTED_JSON_TYPE", f"unsupported JSON type {t.__name__}")
++
++
++def _reject_float_token(tok: str) -> Any:
++    raise Gate8EvalError("JSON_FLOAT_FORBIDDEN", f"float literal forbidden: {tok!r}")
++
++
++def _reject_constant_token(tok: str) -> Any:
++    raise Gate8EvalError("JSON_CONSTANT_FORBIDDEN", f"non-RFC8259 constant forbidden: {tok!r}")
++
++
++def _parse_capped_int_token(tok: str) -> int:
++    digits = tok[1:] if tok.startswith("-") else tok
++    if len(digits) > MAX_INT_DIGITS:
++        raise Gate8EvalError("INT_DIGIT_LIMIT", f"integer token exceeds {MAX_INT_DIGITS} digits")
++    val = int(tok)
++    blen = val.bit_length()
++    if blen > MAX_INT_BITS:
++        raise Gate8EvalError("INT_BIT_LIMIT", f"integer token bit_length={blen} exceeds {MAX_INT_BITS}")
++    return val
++
++
++def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for k, v in pairs:
++        if k in out:
++            raise Gate8EvalError("JSON_DUPLICATE_KEY", f"duplicate JSON key: {k!r}")
++        out[k] = v
++    return out
++
++
++def parse_strict_json_text(raw_text: str, *, require_object: bool = True, max_depth: int = MAX_JSON_DEPTH) -> Any:
++    if type(require_object) is not bool:
++        raise Gate8EvalError("INVALID_BOOL_TYPE", "require_object must be strict bool")
++    if type(raw_text) is not str:
++        raise Gate8EvalError("INVALID_JSON_INPUT", "JSON text must be strict str")
++    try:
++        encoded = raw_text.encode("utf-8")
++    except UnicodeEncodeError as exc:
++        raise Gate8EvalError("INVALID_UTF8", f"JSON text contains unpaired surrogate: {exc}") from exc
++    if len(encoded) > MAX_JSON_BYTES:
++        raise Gate8EvalError("JSON_TOO_LARGE", f"JSON exceeds {MAX_JSON_BYTES} bytes")
++    if len(raw_text.strip()) == 0:
++        raise Gate8EvalError("EMPTY_JSON_INPUT", "JSON text must be non-empty")
++    try:
++        obj = json.loads(
++            raw_text,
++            parse_float=_reject_float_token,
++            parse_constant=_reject_constant_token,
++            parse_int=_parse_capped_int_token,
++            object_pairs_hook=_reject_duplicate_keys,
++        )
++    except Gate8EvalError:
++        raise
++    except (json.JSONDecodeError, RecursionError, ValueError) as exc:
++        raise Gate8EvalError("JSON_SYNTAX_ERROR", str(exc)) from exc
++    validate_json_value(obj, max_depth=max_depth)
++    if require_object and type(obj) is not dict:
++        raise Gate8EvalError("JSON_ROOT_NOT_OBJECT", "top-level JSON payload must be an object")
++    return obj
++
++
++def canonical_json_bytes(obj: Any) -> bytes:
++    validate_json_value(obj)
++    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
++
++
++def canonical_sha256(obj: Any) -> str:
++    return hashlib.sha256(canonical_json_bytes(obj)).hexdigest()
++
++
++def require_no_symlink_path(path: Path) -> None:
++    if type(path) is not type(Path()):
++        raise Gate8EvalError("INVALID_PATH_TYPE", "path must be strict concrete pathlib.Path")
++    raw_s = str(path)
++    _require_valid_utf8_str(raw_s, "path")
++    if "\x00" in raw_s:
++        raise Gate8EvalError("INVALID_PATH_NUL", "NUL byte forbidden in path")
++    if path.is_symlink():
++        raise Gate8EvalError("SYMLINK_FORBIDDEN", "symlink target path forbidden")
++    for parent in path.parents:
++        if parent.is_symlink():
++            raise Gate8EvalError("SYMLINK_ANCESTOR_FORBIDDEN", "symlink ancestor directory forbidden")
++    if not path.is_absolute():
++        pwd_env = os.environ.get("PWD")
++        if pwd_env is not None and os.path.realpath(pwd_env) == os.path.realpath(os.getcwd()):
++            pwd_p = Path(pwd_env)
++            if pwd_p.is_symlink() or any(p.is_symlink() for p in pwd_p.parents):
++                raise Gate8EvalError("SYMLINK_ANCESTOR_FORBIDDEN", "symlinked working directory forbidden")
++
++
++def _validate_jsonl_utf8_and_depth(obj: Any) -> None:
++    stack: list[tuple[Any, int]] = [(obj, 0)]
++    while stack:
++        cur, depth = stack.pop()
++        if depth > MAX_JSON_DEPTH:
++            raise Gate8EvalError("MAX_DEPTH_EXCEEDED", f"JSONL nesting exceeds {MAX_JSON_DEPTH}")
++        t = type(cur)
++        if t is dict:
++            for k, v in cur.items():
++                _require_valid_utf8_str(k, "jsonl_key")
++                stack.append((v, depth + 1))
++        elif t is list:
++            for item in cur:
++                stack.append((item, depth + 1))
++        elif t is str:
++            _require_valid_utf8_str(cur, "jsonl_str")
++
++
++def _exact_z_sq(a_u6: int, se_a_u6: int, b_u6: int, se_b_u6: int) -> Fraction:
++    diff = b_u6 - a_u6
++    return Fraction(diff * diff, se_a_u6 * se_a_u6 + se_b_u6 * se_b_u6)
++
++
++def _round_dec_to_int(val: Any, scale: int, label: str) -> int:
++    if type(val) is int:
++        return require_int(val, label) * scale
++    if type(val) is not Decimal or not val.is_finite():
++        raise Gate8EvalError("INVALID_DECIMAL", f"{label} must be finite Decimal or int")
++    try:
++        scaled = (val * Decimal(scale)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
++        out = int(scaled)
++    except (InvalidOperation, ValueError) as exc:
++        raise Gate8EvalError("DECIMAL_SCALE_ERROR", f"{label} scaling failed") from exc
++    return require_int(out, label)
++
++
++def score_g8_p1_standalone(rows: dict[str, Any]) -> dict[str, Any]:
++    """Independent exact-Q G8-P1 clause evaluator matching frozen Track S20b bounds."""
++    if type(rows) is not dict:
++        raise Gate8EvalError("INVALID_ROWS_TYPE", "rows must be strict dict")
++    validate_json_value(rows)
++    if "qwen25_3p0_ebg" not in rows or "qwen25_3p0_hbg" not in rows:
++        raise Gate8EvalError("MISSING_G8P1_ROWS", "both qwen25_3p0_ebg and qwen25_3p0_hbg are required")
++    qe = rows["qwen25_3p0_ebg"]
++    qh = rows["qwen25_3p0_hbg"]
++    if type(qe) is not dict or type(qh) is not dict:
++        raise Gate8EvalError("INVALID_ROW_TYPE", "G8-P1 rows must be strict dicts")
++
++    kz = QWEN25_3P0_ROWS_U6["qwen25_3p0_zbg"]["kl_u6"]
++    sz = QWEN25_3P0_ROWS_U6["qwen25_3p0_zbg"]["se_u6"]
++    ke = require_int(qe.get("kl_u6"), "ebg.kl_u6", lo=1)
++    se_e = require_int(qe.get("se_u6"), "ebg.se_u6", lo=1)
++    kh = require_int(qh.get("kl_u6"), "hbg.kl_u6", lo=1)
++    sh = require_int(qh.get("se_u6"), "hbg.se_u6", lo=1)
++    h_z005 = require_int(qh.get("z005_bp"), "hbg.z005_bp", lo=0, hi=10000)
++    h_err005 = require_int(qh.get("err005_mdB"), "hbg.err005_mdB", lo=-100000, hi=100000)
++
++    red_hz = Fraction(kz - kh, kz)
++    red_ez = Fraction(kz - ke, kz)
++    gap_he = Fraction(abs(ke - kh), ke)
++    z2_hz = _exact_z_sq(kh, sh, kz, sz)
++    z2_ez = _exact_z_sq(ke, se_e, kz, sz)
++
++    clauses = {
++        "c1_hbg_lt_zbg": kh < kz,
++        "c2_red_hbg_ge_10pct": red_hz >= Fraction(1, 10),
++        "c3_z2_hbg_ge_16": z2_hz >= 16,
++        "c4_ebg_lt_zbg": ke < kz,
++        "c5_red_ebg_ge_8pct": red_ez >= Fraction(2, 25),
++        "c6_z2_ebg_ge_9": z2_ez >= 9,
++        "c7_gap_he_lt_15pct": gap_he < Fraction(3, 20),
++        "c8_hbg_z005_ge_8800bp": h_z005 >= 8800,
++        "c9_hbg_err005_ge_6000mdB": h_err005 >= 6000,
++    }
++    passed_count = sum(1 for v in clauses.values() if v)
++    verdicts = {
++        "G8-P1": "PASS" if passed_count == 9 else "FAIL",
++        "G8-P2": "PENDING",
++        "G8-P3": "PENDING",
++        "G8-P4": "PENDING",
++    }
++    details = {
++        "G8-P1": {
++            "red_hbg_vs_zbg": fmt_q(red_hz),
++            "red_ebg_vs_zbg": fmt_q(red_ez),
++            "abs_gap_hbg_ebg": fmt_q(gap_he),
++            "z2_hbg_vs_zbg": fmt_q(z2_hz),
++            "z2_ebg_vs_zbg": fmt_q(z2_ez),
++        }
++    }
++    margins = {
++        "red_hbg_margin": fmt_q(red_hz - Fraction(1, 10)),
++        "z2_hbg_margin": fmt_q(z2_hz - 16),
++        "red_ebg_margin": fmt_q(red_ez - Fraction(2, 25)),
++        "z2_ebg_margin": fmt_q(z2_ez - 9),
++        "gap_he_headroom": fmt_q(Fraction(3, 20) - gap_he),
++        "z005_margin_bp": h_z005 - 8800,
++        "err005_margin_mdB": h_err005 - 6000,
++    }
++    return {
++        "verdicts": verdicts,
++        "details": details,
++        "clauses_passed": passed_count,
++        "clauses_total": 9,
++        "clauses": clauses,
++        "margins": margins,
++    }
++
++
++def parse_results_jsonl_file(path: Path) -> dict[str, Any]:
++    """Lossless Decimal ingestion of committed `results.jsonl` (zero Python floats)."""
++    require_no_symlink_path(path)
++    if not path.is_file():
++        raise Gate8EvalError("FILE_NOT_FOUND", "results.jsonl file not found")
++    if path.stat().st_size > MAX_JSON_BYTES:
++        raise Gate8EvalError("FILE_TOO_LARGE", "results.jsonl exceeds byte limit")
++    raw = path.read_bytes()
++    file_sha = hashlib.sha256(raw).hexdigest()
++    try:
++        text = raw.decode("utf-8")
++    except UnicodeDecodeError as exc:
++        raise Gate8EvalError("INVALID_UTF8", "results.jsonl invalid UTF-8") from exc
++    lines = [ln for ln in text.splitlines() if ln.strip()]
++    if len(lines) == 0:
++        raise Gate8EvalError("EMPTY_JSONL", "results.jsonl has no non-empty rows")
++    extracted: dict[str, dict[str, int]] = {}
++    variant_map = {
++        ("qwen2.5-1.5b-instruct-fp16.gguf", "ZBG128:b368s16"): "qwen25_3p0_zbg",
++        ("qwen2.5-1.5b-instruct-fp16.gguf", "EBG128:b368s16"): "qwen25_3p0_ebg",
++        ("qwen2.5-1.5b-instruct-fp16.gguf", "HBG128:b368s16"): "qwen25_3p0_hbg",
++    }
++    for ln in lines:
++        try:
++            row = json.loads(
++                ln,
++                parse_float=Decimal,
++                parse_constant=_reject_constant_token,
++                parse_int=_parse_capped_int_token,
++                object_pairs_hook=_reject_duplicate_keys,
++            )
++        except Gate8EvalError:
++            raise
++        except (json.JSONDecodeError, RecursionError, ValueError) as exc:
++            raise Gate8EvalError("JSONL_SYNTAX_ERROR", str(exc)) from exc
++        if type(row) is not dict:
++            raise Gate8EvalError("JSONL_ROW_NOT_OBJECT", "each results.jsonl line must be JSON object")
++        _validate_jsonl_utf8_and_depth(row)
++        key = variant_map.get((row.get("model"), row.get("variant")))
++        if key is None:
++            continue
++        sw = row.get("small_weights")
++        if type(sw) is not dict or type(sw.get("0.05")) is not dict or type(sw.get("0.2")) is not dict:
++            raise Gate8EvalError("MISSING_SMALL_WEIGHTS", f"{key} missing small_weights 0.05/0.2 blocks")
++        s005 = sw["0.05"].get("all")
++        s020 = sw["0.2"].get("all")
++        if type(s005) is not dict or type(s020) is not dict:
++            raise Gate8EvalError("MISSING_SMALL_WEIGHTS_ALL", f"{key} missing small_weights.all blocks")
++        extracted[key] = {
++            "kl_u6": _round_dec_to_int(row.get("kl_mean"), 1_000_000, f"{key}.kl_mean"),
++            "se_u6": _round_dec_to_int(row.get("kl_mean_se"), 1_000_000, f"{key}.kl_mean_se"),
++            "werr_mdB": _round_dec_to_int(row.get("weight_err_db_pooled"), 1_000, f"{key}.werr"),
++            "z005_bp": _round_dec_to_int(s005.get("stored_zero_percent"), 100, f"{key}.z005"),
++            "err005_mdB": _round_dec_to_int(s005.get("err_over_size_db"), 1_000, f"{key}.err005"),
++            "z020_bp": _round_dec_to_int(s020.get("stored_zero_percent"), 100, f"{key}.z020"),
++            "err020_mdB": _round_dec_to_int(s020.get("err_over_size_db"), 1_000, f"{key}.err020"),
++        }
++    return {
++        "results_jsonl_sha256": file_sha,
++        "total_rows": len(lines),
++        "extracted_qwen25_3p0_rows": extracted,
++        "matches_pinned_sha256": constant_time_hex64_equal(
++            file_sha, UPSTREAM_SNAPSHOTS["eval_results_jsonl_sha256"], "results_jsonl_sha256"
++        ),
++        "matches_pinned_rows": extracted == QWEN25_3P0_ROWS_U6,
++    }
++
++
++def verify_live_s20b_scorer(
++    s20b_dir: Path,
++    *,
++    expected_oracle_sha: str = TRACK_S20B_FROZEN_PINS["oracle_r2_sha256"],
++    expected_cert_sha: str = TRACK_S20B_FROZEN_PINS["certificate_file_sha256"],
++) -> dict[str, Any]:
++    """Strictly read-only live import (`sys.dont_write_bytecode=True`) & parity check against frozen Track S20b."""
++    require_no_symlink_path(s20b_dir)
++    if not s20b_dir.is_dir():
++        raise Gate8EvalError("S20B_DIR_NOT_FOUND", "Track S20b directory not found")
++    oracle_path = s20b_dir / "e8had_anisotropy_oracle.py"
++    cert_path = s20b_dir / "e8had_anisotropy_certificate.json"
++    require_no_symlink_path(oracle_path)
++    require_no_symlink_path(cert_path)
++    if not oracle_path.is_file() or not cert_path.is_file():
++        raise Gate8EvalError("S20B_FILES_MISSING", "frozen Track S20b oracle or certificate missing")
++    oracle_sha = hashlib.sha256(oracle_path.read_bytes()).hexdigest()
++    cert_sha = hashlib.sha256(cert_path.read_bytes()).hexdigest()
++    if not constant_time_hex64_equal(oracle_sha, expected_oracle_sha, "s20b_oracle_sha256"):
++        raise Gate8EvalError("S20B_ORACLE_SHA_MISMATCH", "Track S20b oracle SHA-256 diverges from frozen pin")
++    if not constant_time_hex64_equal(cert_sha, expected_cert_sha, "s20b_cert_sha256"):
++        raise Gate8EvalError("S20B_CERT_SHA_MISMATCH", "Track S20b certificate SHA-256 diverges from frozen pin")
++
++    prev_dwbc = sys.dont_write_bytecode
++    sys.dont_write_bytecode = True
++    try:
++        spec = importlib.util.spec_from_file_location("_s20b_frozen_readonly", oracle_path)
++        if spec is None or spec.loader is None:
++            raise Gate8EvalError("S20B_IMPORT_SPEC_FAILED", "failed to load frozen Track S20b module spec")
++        mod = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(mod)
++        live_eval = mod.evaluate_gate8_rows(LIVE_SCORER_INPUT_ROWS)
++        baseline_eval = mod.evaluate_gate8_rows({})
++    finally:
++        sys.dont_write_bytecode = prev_dwbc
++
++    standalone = score_g8_p1_standalone(LIVE_SCORER_INPUT_ROWS)
++    if live_eval != {"verdicts": standalone["verdicts"], "details": standalone["details"]}:
++        raise Gate8EvalError("LIVE_SCORER_PARITY_MISMATCH", "frozen Track S20b scorer diverged from standalone receipt")
++    if baseline_eval["verdicts"] != {"G8-P1": "PENDING", "G8-P2": "PENDING", "G8-P3": "PENDING", "G8-P4": "PENDING"}:
++        raise Gate8EvalError("BASELINE_PENDING_MISMATCH", "empty baseline evaluation did not return all PENDING")
++
++    return {
++        "live_s20b_verified": True,
++        "s20b_oracle_sha256": oracle_sha,
++        "s20b_certificate_sha256": cert_sha,
++        "s20b_live_verdicts": live_eval["verdicts"],
++        "s20b_live_details": live_eval["details"],
++        "pycache_created_in_s20b": (s20b_dir / "__pycache__").exists(),
++    }
++
++
++def build_certificate_payload() -> dict[str, Any]:
++    """Compute the complete exact-Z/Q Track S20b post-freeze Gate-8 evaluation payload."""
++    eval_res = score_g8_p1_standalone(LIVE_SCORER_INPUT_ROWS)
++    rz = QWEN25_3P0_ROWS_U6["qwen25_3p0_zbg"]
++    re = QWEN25_3P0_ROWS_U6["qwen25_3p0_ebg"]
++    rh = QWEN25_3P0_ROWS_U6["qwen25_3p0_hbg"]
++
++    # Exact Steiner-jump vs half-integer energy-ratio model on newly landed Qwen2.5 3.0-bit small weights
++    nz_005_ratio = Fraction(2 * (10000 - rh["z005_bp"]), 10000 - re["z005_bp"])
++    nz_020_ratio = Fraction(2 * (10000 - rh["z020_bp"]), 10000 - re["z020_bp"])
++    hbg_minus_ebg_u6 = rh["kl_u6"] - re["kl_u6"]
++    z2_hbg_vs_ebg = _exact_z_sq(re["kl_u6"], re["se_u6"], rh["kl_u6"], rh["se_u6"])
++
++    t = TIMELINE_UTC_EPOCHS
++    deltas_sec = {
++        "ebg_commit_minus_g8p1_oracle_finalized_s": t["upstream_0d843d95_ebg_commit"][1] - t["g8p1_oracle_finalized"][1],
++        "hbg_commit_minus_g8p1_oracle_finalized_s": t["upstream_be63add8_hbg_commit"][1] - t["g8p1_oracle_finalized"][1],
++        "ebg_commit_minus_report_mtime_s": t["upstream_0d843d95_ebg_commit"][1] - t["report_md_final_mtime"][1],
++        "hbg_commit_minus_report_mtime_s": t["upstream_be63add8_hbg_commit"][1] - t["report_md_final_mtime"][1],
++        "board_1155_minus_hbg_commit_s": t["board_post_1155_r1"][1] - t["upstream_be63add8_hbg_commit"][1],
++    }
++
++    return {
++        "track": "S20b-live-eval",
++        "audit_id": "AUDIT-119B-LIVE",
++        "oracle_class": "exact+empirical-corpus",
++        "novelty_class": "N1",
++        "frozen_track_s20b_pins": TRACK_S20B_FROZEN_PINS,
++        "upstream_snapshots": UPSTREAM_SNAPSHOTS,
++        "qwen25_3p0_landed_rows_u6": QWEN25_3P0_ROWS_U6,
++        "gate8_evaluation": eval_res,
++        "qwen25_3p0_secondary_diagnostics": {
++            "hbg_minus_ebg_kl_u6": hbg_minus_ebg_u6,
++            "z2_hbg_vs_ebg": fmt_q(z2_hbg_vs_ebg),
++            "ebg_werr_advantage_over_zbg_mdB": rz["werr_mdB"] - re["werr_mdB"],
++            "hbg_werr_advantage_over_zbg_mdB": rz["werr_mdB"] - rh["werr_mdB"],
++            "hbg_minus_ebg_err005_mdB": rh["err005_mdB"] - re["err005_mdB"],
++            "hbg_minus_ebg_err020_mdB": rh["err020_mdB"] - re["err020_mdB"],
++            "steiner_jump_model_005_energy_ratio_hbg_over_ebg": fmt_q(nz_005_ratio),
++            "steiner_jump_model_020_energy_ratio_hbg_over_ebg": fmt_q(nz_020_ratio),
++        },
++        "law4_timestamp_audit": {
++            "events_utc": {k: {"utc": v[0], "epoch_s": v[1]} for k, v in t.items()},
++            "exact_deltas_s": deltas_sec,
++            "locally_authored_before_upstream_commit": {
++                "g8p1_oracle_before_0d843d95_ebg": deltas_sec["ebg_commit_minus_g8p1_oracle_finalized_s"] > 0,
++                "g8p1_oracle_before_be63add8_hbg": deltas_sec["hbg_commit_minus_g8p1_oracle_finalized_s"] > 0,
++                "report_mtime_before_0d843d95_ebg": deltas_sec["ebg_commit_minus_report_mtime_s"] > 0,
++                "report_mtime_before_be63add8_hbg": deltas_sec["hbg_commit_minus_report_mtime_s"] > 0,
++            },
++            "externally_cryptographically_precommitted_via_board_1155": {
++                "G8-P1": False,
++                "G8-P2": True,
++                "G8-P3": True,
++                "G8-P4": True,
++            },
++        },
++    }
++
++
++def generate_certificate() -> dict[str, Any]:
++    payload = build_certificate_payload()
++    payload_sha = canonical_sha256(payload)
++    cert_body = {
++        "schema": "aletheia.track_s20b_gate8_live_eval.v1",
++        "payload_sha256": payload_sha,
++        "payload": payload,
++    }
++    cert_sha = canonical_sha256(cert_body)
++    return {
++        "schema": cert_body["schema"],
++        "payload_sha256": payload_sha,
++        "certificate_sha256": cert_sha,
++        "payload": payload,
++    }
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description="Track S20b post-freeze Gate-8 live evaluation oracle")
++    parser.add_argument("--standalone", action="store_true", help="Compute self-contained exact certificate")
++    parser.add_argument("--live-s20b", type=str, default=None, help="Read-only path to frozen Track S20b directory")
++    parser.add_argument("--results-jsonl", type=str, default=None, help="Optional committed results.jsonl to cross-check")
++    parser.add_argument("--json", action="store_true", help="Emit canonical JSON output to stdout")
++    try:
++        checked_argv = validate_cli_argv(argv)
++        args = parser.parse_args(checked_argv)
++        cert = generate_certificate()
++        if args.live_s20b is not None:
++            live_out: dict[str, Any] = {
++                "certificate_sha256": cert["certificate_sha256"],
++                "payload_sha256": cert["payload_sha256"],
++                "s20b_parity": verify_live_s20b_scorer(Path(args.live_s20b)),
++            }
++            if args.results_jsonl is not None:
++                res_check = parse_results_jsonl_file(Path(args.results_jsonl))
++                if not res_check["matches_pinned_sha256"] or not res_check["matches_pinned_rows"]:
++                    raise Gate8EvalError("RESULTS_JSONL_MISMATCH", "results.jsonl diverges from pinned snapshot")
++                live_out["results_jsonl_parity"] = res_check
++            if args.json:
++                sys.stdout.write(canonical_json_bytes(live_out).decode("ascii") + "\n")
++                return 0
++            print(f"OK TRACK-S20B-GATE8-LIVE-PARITY certificate_sha256={cert['certificate_sha256']}")
++            return 0
++    except Gate8EvalError as exc:
++        sys.stderr.write(f"FAIL {exc.code}: {exc.message}\n")
++        return 1
++    if args.json:
++        sys.stdout.write(canonical_json_bytes(cert).decode("ascii") + "\n")
++        return 0
++    print(
++        f"OK TRACK-S20B-GATE8-LIVE-EVAL payload_sha256={cert['payload_sha256']} "
++        f"certificate_sha256={cert['certificate_sha256']}"
++    )
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/studies/track-s20b-gate8-live-eval/test_gate8_live_eval_r5.py b/studies/track-s20b-gate8-live-eval/test_gate8_live_eval_r5.py
+new file mode 100644
+index 0000000..64526f7
+--- /dev/null
++++ b/studies/track-s20b-gate8-live-eval/test_gate8_live_eval_r5.py
+@@ -0,0 +1,633 @@
++#!/usr/bin/env python3
++"""
++Track S20b Post-Freeze Gate-8 Live Evaluation (`AUDIT-119B-LIVE`):
++R5 Adversarial, Zone-B & Mutation-Killing Test Suite (`test_gate8_live_eval_r5.py`).
++
++Pure stdlib, zero bare `assert`s (`-O`-safe), zero floats on trust paths,
++4-mode `-I` parity verified.
++"""
++from __future__ import annotations
++
++from contextlib import redirect_stderr, redirect_stdout
++from decimal import Decimal
++from fractions import Fraction
++import hashlib
++import io
++import json
++import os
++from pathlib import Path
++import sys
++import tempfile
++import types
++import unittest
++from unittest import mock
++
++_HERE = Path(__file__).resolve().parent
++if str(_HERE) not in sys.path:
++    sys.path.insert(0, str(_HERE))
++
++import gate8_live_eval_audit as audit  # noqa: E402
++import gate8_live_eval_oracle as oracle  # noqa: E402
++
++
++class _IntSub(int):
++    pass
++
++
++class _DictSub(dict):
++    pass
++
++
++class _StrSub(str):
++    pass
++
++
++class _EvilPath(type(Path())):
++    pass
++
++
++def _make_mock_results_jsonl(rows_map: dict[str, dict[str, int]]) -> str:
++    variants = (
++        ("qwen25_3p0_zbg", "ZBG128:b368s16"),
++        ("qwen25_3p0_ebg", "EBG128:b368s16"),
++        ("qwen25_3p0_hbg", "HBG128:b368s16"),
++    )
++    lines = ['{"model":"other","variant":"ignore"}']
++    for key, var in variants:
++        r = rows_map[key]
++        kl = Decimal(r["kl_u6"]) / Decimal(1_000_000)
++        se = Decimal(r["se_u6"]) / Decimal(1_000_000)
++        we = Decimal(r["werr_mdB"]) / Decimal(1_000)
++        z05 = Decimal(r["z005_bp"]) / Decimal(100)
++        e05 = Decimal(r["err005_mdB"]) / Decimal(1_000)
++        z20 = Decimal(r["z020_bp"]) / Decimal(100)
++        e20 = Decimal(r["err020_mdB"]) / Decimal(1_000)
++        lines.append(
++            f'{{"model":"qwen2.5-1.5b-instruct-fp16.gguf","variant":"{var}",'
++            f'"kl_mean":{kl},"kl_mean_se":{se},"weight_err_db_pooled":{we},'
++            f'"small_weights":{{"0.05":{{"all":{{"stored_zero_percent":{z05},"err_over_size_db":{e05}}}}},'
++            f'"0.2":{{"all":{{"stored_zero_percent":{z20},"err_over_size_db":{e20}}}}}}}}}'
++        )
++    return "\n".join(lines) + "\n"
++
++
++class TestTrackS20bGate8LiveEvalR5(unittest.TestCase):
++    cert: dict[str, object]
++
++    @classmethod
++    def setUpClass(cls) -> None:
++        cls.cert = oracle.generate_certificate()
++
++    def test_01_g8p1_exact_verdicts_clauses_margins_and_timeline(self) -> None:
++        p = self.cert["payload"]
++        self.assertIsInstance(p, dict)
++        ge = p["gate8_evaluation"]
++        self.assertEqual(
++            ge["verdicts"],
++            {"G8-P1": "PASS", "G8-P2": "PENDING", "G8-P3": "PENDING", "G8-P4": "PENDING"},
++        )
++        self.assertEqual(ge["clauses_passed"], 9)
++        self.assertEqual(ge["clauses_total"], 9)
++        self.assertTrue(all(ge["clauses"].values()))
++        self.assertEqual(
++            ge["details"]["G8-P1"],
++            {
++                "red_hbg_vs_zbg": "36621/215147",
++                "red_ebg_vs_zbg": "45809/215147",
++                "abs_gap_hbg_ebg": "4594/84669",
++                "z2_hbg_vs_zbg": "1341097641/21005200",
++                "z2_ebg_vs_zbg": "2098464481/20949409",
++            },
++        )
++        self.assertEqual(ge["margins"]["z005_margin_bp"], 593)
++        self.assertEqual(ge["margins"]["err005_margin_mdB"], 3093)
++
++        sec = p["qwen25_3p0_secondary_diagnostics"]
++        self.assertEqual(sec["hbg_minus_ebg_kl_u6"], 9188)
++        self.assertEqual(sec["z2_hbg_vs_ebg"], "84419344/19213841")
++        self.assertEqual(sec["ebg_werr_advantage_over_zbg_mdB"], 658)
++        self.assertEqual(sec["hbg_werr_advantage_over_zbg_mdB"], 656)
++        self.assertEqual(sec["hbg_minus_ebg_err005_mdB"], -4591)
++        self.assertEqual(sec["hbg_minus_ebg_err020_mdB"], -102)
++        self.assertEqual(sec["steiner_jump_model_005_energy_ratio_hbg_over_ebg"], "1214/3223")
++        self.assertEqual(sec["steiner_jump_model_020_energy_ratio_hbg_over_ebg"], "2498/2353")
++
++        ts = p["law4_timestamp_audit"]
++        self.assertEqual(ts["exact_deltas_s"]["ebg_commit_minus_g8p1_oracle_finalized_s"], 72)
++        self.assertEqual(ts["exact_deltas_s"]["hbg_commit_minus_g8p1_oracle_finalized_s"], 660)
++        self.assertEqual(ts["exact_deltas_s"]["ebg_commit_minus_report_mtime_s"], -146)
++        self.assertEqual(ts["exact_deltas_s"]["hbg_commit_minus_report_mtime_s"], 442)
++        self.assertEqual(ts["exact_deltas_s"]["board_1155_minus_hbg_commit_s"], 806)
++        self.assertEqual(
++            ts["locally_authored_before_upstream_commit"],
++            {
++                "g8p1_oracle_before_0d843d95_ebg": True,
++                "g8p1_oracle_before_be63add8_hbg": True,
++                "report_mtime_before_0d843d95_ebg": False,
++                "report_mtime_before_be63add8_hbg": True,
++            },
++        )
++        self.assertEqual(
++            ts["externally_cryptographically_precommitted_via_board_1155"],
++            {"G8-P1": False, "G8-P2": True, "G8-P3": True, "G8-P4": True},
++        )
++
++    def test_02_g8p1_scorer_boundaries_and_zone_b_guards(self) -> None:
++        # Exact boundary PASS and individual clause FAILs (kills every comparison mutant!)
++        edge_pass = {
++            "qwen25_3p0_ebg": {"kl_u6": 197935, "se_u6": 2000},
++            "qwen25_3p0_hbg": {"kl_u6": 193632, "se_u6": 2000, "z005_bp": 8800, "err005_mdB": 6000},
++        }
++        self.assertEqual(oracle.score_g8_p1_standalone(edge_pass)["verdicts"]["G8-P1"], "PASS")
++        for bad_clause in (
++            {"qwen25_3p0_ebg": {"kl_u6": 185000, "se_u6": 2000}, "qwen25_3p0_hbg": {"kl_u6": 215147, "se_u6": 2000, "z005_bp": 9300, "err005_mdB": 8500}},
++            {"qwen25_3p0_ebg": {"kl_u6": 185000, "se_u6": 2000}, "qwen25_3p0_hbg": {"kl_u6": 193633, "se_u6": 2000, "z005_bp": 9300, "err005_mdB": 8500}},
++            {"qwen25_3p0_ebg": {"kl_u6": 185000, "se_u6": 2000}, "qwen25_3p0_hbg": {"kl_u6": 190000, "se_u6": 6000, "z005_bp": 9300, "err005_mdB": 8500}},
++            {"qwen25_3p0_ebg": {"kl_u6": 215147, "se_u6": 2000}, "qwen25_3p0_hbg": {"kl_u6": 180000, "se_u6": 2000, "z005_bp": 9300, "err005_mdB": 8500}},
++            {"qwen25_3p0_ebg": {"kl_u6": 197936, "se_u6": 2000}, "qwen25_3p0_hbg": {"kl_u6": 180000, "se_u6": 2000, "z005_bp": 9300, "err005_mdB": 8500}},
++            {"qwen25_3p0_ebg": {"kl_u6": 195000, "se_u6": 6500}, "qwen25_3p0_hbg": {"kl_u6": 180000, "se_u6": 2000, "z005_bp": 9300, "err005_mdB": 8500}},
++            {"qwen25_3p0_ebg": {"kl_u6": 190000, "se_u6": 2000}, "qwen25_3p0_hbg": {"kl_u6": 161500, "se_u6": 2000, "z005_bp": 9300, "err005_mdB": 8500}},
++            {"qwen25_3p0_ebg": {"kl_u6": 185000, "se_u6": 2000}, "qwen25_3p0_hbg": {"kl_u6": 180000, "se_u6": 2000, "z005_bp": 8799, "err005_mdB": 8500}},
++            {"qwen25_3p0_ebg": {"kl_u6": 185000, "se_u6": 2000}, "qwen25_3p0_hbg": {"kl_u6": 180000, "se_u6": 2000, "z005_bp": 9300, "err005_mdB": 5999}},
++        ):
++            self.assertEqual(oracle.score_g8_p1_standalone(bad_clause)["verdicts"]["G8-P1"], "FAIL")
++
++        # Strict type & missing-key guards
++        with self.assertRaises(oracle.Gate8EvalError) as ctx_rt:
++            oracle.score_g8_p1_standalone([])  # type: ignore[arg-type]
++        self.assertEqual(ctx_rt.exception.code, "INVALID_ROWS_TYPE")
++        for bad_rows in (
++            _DictSub(),
++            {},
++            {"qwen25_3p0_ebg": {"kl_u6": 1, "se_u6": 1}},
++            {"qwen25_3p0_hbg": {"kl_u6": 1, "se_u6": 1, "z005_bp": 9000, "err005_mdB": 7000}},
++            {"qwen25_3p0_ebg": [], "qwen25_3p0_hbg": {}},
++            {"qwen25_3p0_ebg": {}, "qwen25_3p0_hbg": []},
++            {"qwen25_3p0_ebg": {"kl_u6": True, "se_u6": 10}, "qwen25_3p0_hbg": {"kl_u6": 10, "se_u6": 10, "z005_bp": 9000, "err005_mdB": 7000}},
++            {"qwen25_3p0_ebg": {"kl_u6": float("nan"), "se_u6": 10}, "qwen25_3p0_hbg": {"kl_u6": 10, "se_u6": 10, "z005_bp": 9000, "err005_mdB": 7000}},
++        ):
++            with self.assertRaises(oracle.Gate8EvalError):
++                oracle.score_g8_p1_standalone(bad_rows)  # type: ignore[arg-type]
++
++        # _round_dec_to_int positive & negative checks
++        self.assertEqual(oracle._round_dec_to_int(2, 1000, "i"), 2000)
++        self.assertEqual(oracle._round_dec_to_int(Decimal("0.178526"), 1_000_000, "d"), 178526)
++        for bad_d in (True, "1.0", Decimal("NaN"), Decimal("Infinity"), Decimal("1e1000")):
++            with self.assertRaises(oracle.Gate8EvalError):
++                oracle._round_dec_to_int(bad_d, 1000, "bad")
++
++    def test_03_live_s20b_loader_and_results_jsonl_parser(self) -> None:
++        # 1. If real frozen sibling Track S20b exists, verify live read-only execution with 0 pycache!
++        real_s20b = _HERE.parent / "track-s20b-e8had-anisotropy-gate8"
++        if real_s20b.is_dir():
++            live_res = oracle.verify_live_s20b_scorer(real_s20b)
++            self.assertTrue(live_res["live_s20b_verified"])
++            self.assertFalse(live_res["pycache_created_in_s20b"])
++            self.assertEqual(live_res["s20b_live_verdicts"]["G8-P1"], "PASS")
++
++        # 2. Deterministic isolated synthetic Track S20b & results.jsonl fixtures (kills 100% of mutants even in tempdir!)
++        standalone = oracle.score_g8_p1_standalone(oracle.LIVE_SCORER_INPUT_ROWS)
++        good_stub = (
++            "def evaluate_gate8_rows(rows):\n"
++            "    if not rows:\n"
++            "        return {'verdicts': {'G8-P1': 'PENDING', 'G8-P2': 'PENDING', 'G8-P3': 'PENDING', 'G8-P4': 'PENDING'}, 'details': {}}\n"
++            f"    return {repr({'verdicts': standalone['verdicts'], 'details': standalone['details']})}\n"
++        )
++        bad_verdict_stub = (
++            "def evaluate_gate8_rows(rows):\n"
++            "    return {'verdicts': {'G8-P1': 'FAIL', 'G8-P2': 'PENDING', 'G8-P3': 'PENDING', 'G8-P4': 'PENDING'}, 'details': {}}\n"
++        )
++        bad_base_stub = (
++            "def evaluate_gate8_rows(rows):\n"
++            "    if not rows:\n"
++            "        return {'verdicts': {'G8-P1': 'PASS', 'G8-P2': 'PENDING', 'G8-P3': 'PENDING', 'G8-P4': 'PENDING'}, 'details': {}}\n"
++            f"    return {repr({'verdicts': standalone['verdicts'], 'details': standalone['details']})}\n"
++        )
++        with tempfile.TemporaryDirectory() as td:
++            tmp = Path(td)
++            s_dir = tmp / "s20b"
++            s_dir.mkdir()
++            o_file = s_dir / "e8had_anisotropy_oracle.py"
++            c_file = s_dir / "e8had_anisotropy_certificate.json"
++            o_file.write_text(good_stub, encoding="utf-8")
++            c_file.write_text('{"ok":1}\n', encoding="utf-8")
++            o_sha = hashlib.sha256(o_file.read_bytes()).hexdigest()
++            c_sha = hashlib.sha256(c_file.read_bytes()).hexdigest()
++
++            res_ok = oracle.verify_live_s20b_scorer(s_dir, expected_oracle_sha=o_sha, expected_cert_sha=c_sha)
++            self.assertTrue(res_ok["live_s20b_verified"])
++            self.assertFalse(res_ok["pycache_created_in_s20b"])
++
++            # Missing dir, missing oracle, missing cert, SHA mismatches
++            with self.assertRaises(oracle.Gate8EvalError) as c_ndir:
++                oracle.verify_live_s20b_scorer(tmp / "nope", expected_oracle_sha=o_sha, expected_cert_sha=c_sha)
++            self.assertEqual(c_ndir.exception.code, "S20B_DIR_NOT_FOUND")
++            with self.assertRaises(oracle.Gate8EvalError) as c_osha:
++                oracle.verify_live_s20b_scorer(s_dir, expected_oracle_sha="0" * 64, expected_cert_sha=c_sha)
++            self.assertEqual(c_osha.exception.code, "S20B_ORACLE_SHA_MISMATCH")
++            with self.assertRaises(oracle.Gate8EvalError) as c_csha:
++                oracle.verify_live_s20b_scorer(s_dir, expected_oracle_sha=o_sha, expected_cert_sha="0" * 64)
++            self.assertEqual(c_csha.exception.code, "S20B_CERT_SHA_MISMATCH")
++
++            # Divergent scorer & broken baseline
++            o_file.write_text(bad_verdict_stub, encoding="utf-8")
++            o_sha2 = hashlib.sha256(o_file.read_bytes()).hexdigest()
++            with self.assertRaises(oracle.Gate8EvalError) as c_div:
++                oracle.verify_live_s20b_scorer(s_dir, expected_oracle_sha=o_sha2, expected_cert_sha=c_sha)
++            self.assertEqual(c_div.exception.code, "LIVE_SCORER_PARITY_MISMATCH")
++
++            o_file.write_text(bad_base_stub, encoding="utf-8")
++            o_sha3 = hashlib.sha256(o_file.read_bytes()).hexdigest()
++            with self.assertRaises(oracle.Gate8EvalError) as c_base:
++                oracle.verify_live_s20b_scorer(s_dir, expected_oracle_sha=o_sha3, expected_cert_sha=c_sha)
++            self.assertEqual(c_base.exception.code, "BASELINE_PENDING_MISMATCH")
++
++            # Missing files inside s20b_dir
++            only_o = tmp / "only_o"
++            only_o.mkdir()
++            (only_o / "e8had_anisotropy_oracle.py").write_text(good_stub, encoding="utf-8")
++            with self.assertRaises(oracle.Gate8EvalError) as c_m1:
++                oracle.verify_live_s20b_scorer(only_o, expected_oracle_sha=o_sha, expected_cert_sha=c_sha)
++            self.assertEqual(c_m1.exception.code, "S20B_FILES_MISSING")
++            only_c = tmp / "only_c"
++            only_c.mkdir()
++            (only_c / "e8had_anisotropy_certificate.json").write_text("{}", encoding="utf-8")
++            with self.assertRaises(oracle.Gate8EvalError) as c_m2:
++                oracle.verify_live_s20b_scorer(only_c, expected_oracle_sha=o_sha, expected_cert_sha=c_sha)
++            self.assertEqual(c_m2.exception.code, "S20B_FILES_MISSING")
++
++            # parse_results_jsonl_file valid & adversarial error cases
++            good_jsonl = tmp / "results.jsonl"
++            good_jsonl.write_text(_make_mock_results_jsonl(oracle.QWEN25_3P0_ROWS_U6), encoding="utf-8")
++            parsed = oracle.parse_results_jsonl_file(good_jsonl)
++            self.assertTrue(parsed["matches_pinned_rows"])
++            self.assertFalse(parsed["matches_pinned_sha256"])
++            self.assertEqual(parsed["total_rows"], 4)
++
++            with self.assertRaises(oracle.Gate8EvalError) as c_nf:
++                oracle.parse_results_jsonl_file(tmp / "missing.jsonl")
++            self.assertEqual(c_nf.exception.code, "FILE_NOT_FOUND")
++
++            big_jsonl = tmp / "big.jsonl"
++            big_jsonl.write_bytes(b" " * (oracle.MAX_JSON_BYTES + 1))
++            with self.assertRaises(oracle.Gate8EvalError) as c_big:
++                oracle.parse_results_jsonl_file(big_jsonl)
++            self.assertEqual(c_big.exception.code, "FILE_TOO_LARGE")
++
++            exact_jsonl = tmp / "exact_lim.jsonl"
++            exact_jsonl.write_bytes(('{"m":"' + ("x" * (oracle.MAX_JSON_BYTES - 8)) + '"}').encode("ascii"))
++            self.assertEqual(oracle.parse_results_jsonl_file(exact_jsonl)["total_rows"], 1)
++
++            bad_u8 = tmp / "bad_u8.jsonl"
++            bad_u8.write_bytes(b"\xff\xfe")
++            with self.assertRaises(oracle.Gate8EvalError) as c_u8:
++                oracle.parse_results_jsonl_file(bad_u8)
++            self.assertEqual(c_u8.exception.code, "INVALID_UTF8")
++
++            empty_j = tmp / "empty.jsonl"
++            empty_j.write_text("   \n", encoding="utf-8")
++            with self.assertRaises(oracle.Gate8EvalError) as c_emp:
++                oracle.parse_results_jsonl_file(empty_j)
++            self.assertEqual(c_emp.exception.code, "EMPTY_JSONL")
++
++            for name, body, code in (
++                ("nan.jsonl", '{"x": NaN}\n', "JSON_CONSTANT_FORBIDDEN"),
++                ("bad.jsonl", "{bad\n", "JSONL_SYNTAX_ERROR"),
++                ("arr.jsonl", "[1,2]\n", "JSONL_ROW_NOT_OBJECT"),
++                ("surr_val.jsonl", '{"a":"\\ud800"}\n', "INVALID_UTF8"),
++                ("surr_key.jsonl", '{"\\ud800":"a"}\n', "INVALID_UTF8"),
++                ("surr_list.jsonl", '{"a":["\\ud800"]}\n', "INVALID_UTF8"),
++                ("depth65.jsonl", '{"a":' + ("[" * 64) + "0" + ("]" * 64) + "}\n", "MAX_DEPTH_EXCEEDED"),
++                ("nosw.jsonl", '{"model":"qwen2.5-1.5b-instruct-fp16.gguf","variant":"EBG128:b368s16"}\n', "MISSING_SMALL_WEIGHTS"),
++                ("nosw05.jsonl", '{"model":"qwen2.5-1.5b-instruct-fp16.gguf","variant":"EBG128:b368s16","small_weights":{"0.05":1,"0.2":{}}}\n', "MISSING_SMALL_WEIGHTS"),
++                ("nosw02.jsonl", '{"model":"qwen2.5-1.5b-instruct-fp16.gguf","variant":"EBG128:b368s16","small_weights":{"0.05":{},"0.2":1}}\n', "MISSING_SMALL_WEIGHTS"),
++                ("noall05.jsonl", '{"model":"qwen2.5-1.5b-instruct-fp16.gguf","variant":"EBG128:b368s16","small_weights":{"0.05":{"all":1},"0.2":{"all":{}}}}\n', "MISSING_SMALL_WEIGHTS_ALL"),
++                ("noall02.jsonl", '{"model":"qwen2.5-1.5b-instruct-fp16.gguf","variant":"EBG128:b368s16","small_weights":{"0.05":{"all":{}},"0.2":{"all":1}}}\n', "MISSING_SMALL_WEIGHTS_ALL"),
++            ):
++                fp = tmp / name
++                fp.write_text(body, encoding="utf-8")
++                with self.assertRaises(oracle.Gate8EvalError) as ctx_j:
++                    oracle.parse_results_jsonl_file(fp)
++                self.assertEqual(ctx_j.exception.code, code)
++
++            d64_jsonl = tmp / "depth64.jsonl"
++            d64_jsonl.write_text('{"a":' + ("[" * 63) + "0" + ("]" * 63) + "}\n", encoding="utf-8")
++            self.assertEqual(oracle.parse_results_jsonl_file(d64_jsonl)["total_rows"], 1)
++
++            with self.assertRaises(oracle.Gate8EvalError) as ctx_epj:
++                oracle.parse_results_jsonl_file(_EvilPath(good_jsonl))
++            self.assertEqual(ctx_epj.exception.code, "INVALID_PATH_TYPE")
++
++            # Broken importlib spec guards (kills spec is None or spec.loader is None)
++            o_file.write_text(good_stub, encoding="utf-8")
++            with mock.patch.object(oracle.importlib.util, "spec_from_file_location", return_value=None):
++                with self.assertRaises(oracle.Gate8EvalError) as c_sp1:
++                    oracle.verify_live_s20b_scorer(s_dir, expected_oracle_sha=o_sha, expected_cert_sha=c_sha)
++                self.assertEqual(c_sp1.exception.code, "S20B_IMPORT_SPEC_FAILED")
++            fake_spec = types.SimpleNamespace(loader=None)
++            with mock.patch.object(oracle.importlib.util, "spec_from_file_location", return_value=fake_spec):
++                with self.assertRaises(oracle.Gate8EvalError) as c_sp2:
++                    oracle.verify_live_s20b_scorer(s_dir, expected_oracle_sha=o_sha, expected_cert_sha=c_sha)
++                self.assertEqual(c_sp2.exception.code, "S20B_IMPORT_SPEC_FAILED")
++
++            # CLI --live-s20b & --results-jsonl paths (isolated tempdir safe for mutate/BoolOp)
++            err_buf = io.StringIO()
++            with redirect_stderr(err_buf):
++                rc = oracle.main(["--live-s20b", str(tmp / "nope")])
++            self.assertEqual(rc, 1)
++            self.assertIn("FAIL S20B_DIR_NOT_FOUND", err_buf.getvalue())
++
++            with mock.patch.object(oracle, "verify_live_s20b_scorer", return_value={"live_s20b_verified": True}):
++                out_j, out_t = io.StringIO(), io.StringIO()
++                with redirect_stdout(out_j):
++                    self.assertEqual(oracle.main(["--live-s20b", str(s_dir), "--json"]), 0)
++                self.assertTrue(json.loads(out_j.getvalue())["s20b_parity"]["live_s20b_verified"])
++                with redirect_stdout(out_t):
++                    self.assertEqual(oracle.main(["--live-s20b", str(s_dir)]), 0)
++                self.assertIn("OK TRACK-S20B-GATE8-LIVE-PARITY", out_t.getvalue())
++                with mock.patch.object(
++                    oracle, "parse_results_jsonl_file", return_value={"matches_pinned_sha256": True, "matches_pinned_rows": True}
++                ):
++                    out_rj = io.StringIO()
++                    with redirect_stdout(out_rj):
++                        self.assertEqual(oracle.main(["--live-s20b", str(s_dir), "--results-jsonl", str(good_jsonl), "--json"]), 0)
++                    self.assertTrue(json.loads(out_rj.getvalue())["results_jsonl_parity"]["matches_pinned_sha256"])
++                for bad_pair in (
++                    {"matches_pinned_sha256": False, "matches_pinned_rows": True},
++                    {"matches_pinned_sha256": True, "matches_pinned_rows": False},
++                ):
++                    with mock.patch.object(oracle, "parse_results_jsonl_file", return_value=bad_pair):
++                        err_rj = io.StringIO()
++                        with redirect_stderr(err_rj):
++                            self.assertEqual(oracle.main(["--live-s20b", str(s_dir), "--results-jsonl", str(good_jsonl)]), 1)
++                        self.assertIn("FAIL RESULTS_JSONL_MISMATCH", err_rj.getvalue())
++
++    def test_04_zone_b_strict_io_auditor_and_cli(self) -> None:
++        max_2048 = (1 << oracle.MAX_INT_BITS) - 1
++        over_2048 = 1 << oracle.MAX_INT_BITS
++        self.assertEqual(oracle.require_int(max_2048, "m"), max_2048)
++        self.assertEqual(oracle.require_int(5, "b", lo=5, hi=5), 5)
++        for bad_call in (
++            lambda: oracle.require_int(True, "b"),
++            lambda: oracle.require_int(_IntSub(1), "s"),
++            lambda: oracle.require_int(over_2048, "o"),
++            lambda: oracle.require_int(10**5000, "h"),
++            lambda: oracle.require_int(4, "lo", lo=5),
++            lambda: oracle.require_int(6, "hi", hi=5),
++            lambda: oracle.require_int(5, "b_lo", lo=True),
++            lambda: oracle.require_int(5, "s_lo", lo=_IntSub(0)),
++            lambda: oracle.require_int(5, "b_hi", hi=True),
++            lambda: oracle.require_int(5, "s_hi", hi=_IntSub(10)),
++            lambda: oracle.require_int(1, "huge_lo", lo=10**5000),
++            lambda: oracle.require_int(1, "huge_hi", hi=-(10**5000)),
++        ):
++            with self.assertRaises(oracle.Gate8EvalError):
++                bad_call()
++
++        good_hex = "0123456789abcdef" * 4
++        other_hex = "fedcba9876543210" * 4
++        self.assertTrue(oracle.constant_time_hex64_equal(good_hex, good_hex))
++        self.assertFalse(oracle.constant_time_hex64_equal(good_hex, other_hex))
++        for bad_hex in (123, "a" * 63, "a" * 65, "A" * 64, "\u00e9" * 64, chr(0xD800) * 64):
++            with self.assertRaises(oracle.Gate8EvalError):
++                oracle.constant_time_hex64_equal(bad_hex, good_hex)
++
++        self.assertEqual(oracle.fmt_q(Fraction(3, 1)), "3")
++        self.assertEqual(oracle.fmt_q(Fraction(1, 6)), "1/6")
++        self.assertEqual(oracle.fmt_q(Fraction(max_2048, max_2048 - 1)), f"{max_2048}/{max_2048 - 1}")
++        for bad_q in (
++            lambda: oracle.fmt_q(1),  # type: ignore[arg-type]
++            lambda: oracle.fmt_q(Fraction(over_2048, 1)),
++            lambda: oracle.fmt_q(Fraction(1, over_2048)),
++            lambda: oracle.fmt_q(Fraction(10**5000, 1)),
++        ):
++            with self.assertRaises(oracle.Gate8EvalError):
++                bad_q()
++
++        d64: object = 0
++        for _ in range(64):
++            d64 = [d64]
++        oracle.validate_json_value(d64, max_depth=64)
++        oracle.validate_json_value({"a": True, "b": None, "c": max_2048, "d": -max_2048, "s": "ok"})
++        d65 = [d64]
++        deep1500: object = 0
++        for _ in range(1500):
++            deep1500 = [deep1500]
++        for bad_val in (
++            d65,
++            deep1500,
++            {1: "a"},
++            {chr(0xD800): "a"},
++            {"s": chr(0xD800)},
++            {"n": over_2048},
++            {"n": 10**5000},
++            {"n": _IntSub(1)},
++            {"o": object()},
++            _DictSub(a=1),
++        ):
++            with self.assertRaises(oracle.Gate8EvalError):
++                oracle.validate_json_value(bad_val)
++        with self.assertRaises(oracle.Gate8EvalError) as ctx_flt:
++            oracle.validate_json_value({"x": 1.5})
++        self.assertEqual(ctx_flt.exception.code, "FLOAT_FORBIDDEN")
++
++        self.assertEqual(oracle._parse_capped_int_token("-42"), -42)
++        self.assertEqual(oracle._parse_capped_int_token(str(max_2048)), max_2048)
++        with self.assertRaises(oracle.Gate8EvalError) as ctx_d620:
++            oracle._parse_capped_int_token("1" + ("0" * (oracle.MAX_INT_DIGITS - 1)))
++        self.assertEqual(ctx_d620.exception.code, "INT_BIT_LIMIT")
++        with self.assertRaises(oracle.Gate8EvalError) as ctx_d621:
++            oracle._parse_capped_int_token("9" * (oracle.MAX_INT_DIGITS + 1))
++        self.assertEqual(ctx_d621.exception.code, "INT_DIGIT_LIMIT")
++        with self.assertRaises(oracle.Gate8EvalError) as ctx_b2049:
++            oracle._parse_capped_int_token(str(over_2048))
++        self.assertEqual(ctx_b2049.exception.code, "INT_BIT_LIMIT")
++
++        self.assertEqual(oracle.parse_strict_json_text('{"k":1}'), {"k": 1})
++        self.assertEqual(oracle.parse_strict_json_text("[1,2]", require_object=False), [1, 2])
++        for bad_ro in (0, 1, "yes", None):
++            with self.assertRaises(oracle.Gate8EvalError) as ctx_ro:
++                oracle.parse_strict_json_text("[1]", require_object=bad_ro)  # type: ignore[arg-type]
++            self.assertEqual(ctx_ro.exception.code, "INVALID_BOOL_TYPE")
++        exact_max_str = '{"a":"' + ("x" * (oracle.MAX_JSON_BYTES - 8)) + '"}'
++        self.assertEqual(len(oracle.parse_strict_json_text(exact_max_str)["a"]), oracle.MAX_JSON_BYTES - 8)
++        with self.assertRaises(oracle.Gate8EvalError) as ctx_empty:
++            oracle.parse_strict_json_text("   ")
++        self.assertEqual(ctx_empty.exception.code, "EMPTY_JSON_INPUT")
++        for bad_txt in (
++            123,
++            chr(0xD800),
++            exact_max_str + " ",
++            "{bad",
++            '{"x":1.5}',
++            '{"x":NaN}',
++            '{"x":Infinity}',
++            '{"a":1,"a":2}',
++            '{"n":' + ("9" * 5000) + "}",
++            '{"s":"\\ud800"}',
++            "[" * 100 + "0" + "]" * 100,
++            "[1,2]",
++        ):
++            with self.assertRaises(oracle.Gate8EvalError):
++                oracle.parse_strict_json_text(bad_txt)  # type: ignore[arg-type]
++
++        # Auditor certificate verification, tamper, symlink & CLI checks
++        cert_path = _HERE / "gate8_live_eval_certificate.json"
++        res = audit.verify_certificate_file(cert_path)
++        self.assertTrue(res["valid"])
++        self.assertEqual(res["payload_sha256"], self.cert["payload_sha256"])
++        self.assertEqual(res["certificate_sha256"], self.cert["certificate_sha256"])
++
++        good_copy = json.loads(oracle.canonical_json_bytes(self.cert).decode("ascii"))
++        forged_payload = {"forged": 1}
++        fp_sha = oracle.canonical_sha256(forged_payload)
++        forged_body = {"schema": good_copy["schema"], "payload_sha256": fp_sha, "payload": forged_payload}
++        forged_cert = {
++            "schema": good_copy["schema"],
++            "payload_sha256": fp_sha,
++            "certificate_sha256": oracle.canonical_sha256(forged_body),
++            "payload": forged_payload,
++        }
++        for bad_cert, want_code in (
++            ([], "INVALID_CERT_TYPE"),
++            ({k: v for k, v in good_copy.items() if k != "schema"}, "INVALID_CERT_KEYS"),
++            (dict(good_copy, schema=123), "INVALID_SCHEMA"),
++            (dict(good_copy, schema=_StrSub(good_copy["schema"])), "INVALID_SCHEMA"),
++            (dict(good_copy, schema="wrong.schema"), "INVALID_SCHEMA"),
++            (dict(good_copy, payload=[1, 2]), "INVALID_PAYLOAD_TYPE"),
++            (dict(good_copy, payload_sha256="0" * 64), "PAYLOAD_SHA_MISMATCH"),
++            (dict(good_copy, certificate_sha256="0" * 64), "CERT_SHA_MISMATCH"),
++            (forged_cert, "RECOMPUTE_PAYLOAD_MISMATCH"),
++        ):
++            with self.assertRaises(oracle.Gate8EvalError) as ctx_c:
++                audit.verify_certificate_dict(bad_cert)
++            self.assertEqual(ctx_c.exception.code, want_code)
++
++        for bad_p in ("not_a_path", _EvilPath("c.json"), Path("bad" + chr(0xD800)), Path("bad\x00path")):
++            with self.assertRaises(oracle.Gate8EvalError):
++                oracle.require_no_symlink_path(bad_p)  # type: ignore[arg-type]
++
++        with tempfile.TemporaryDirectory() as td:
++            tmp = Path(td)
++            real_dir = tmp / "real"
++            real_dir.mkdir()
++            real_sub = real_dir / "sub"
++            real_sub.mkdir()
++            other_dir = tmp / "other"
++            other_dir.mkdir()
++            real_file = real_dir / "c.json"
++            real_file.write_bytes(oracle.canonical_json_bytes(self.cert))
++            sub_file = real_sub / "c.json"
++            sub_file.write_bytes(oracle.canonical_json_bytes(self.cert))
++            self.assertTrue(audit.verify_certificate_file(real_file)["valid"])
++
++            with self.assertRaises(oracle.Gate8EvalError) as ctx_ep:
++                audit.verify_certificate_file(_EvilPath(real_file))
++            self.assertEqual(ctx_ep.exception.code, "INVALID_PATH_TYPE")
++
++            sym_file = tmp / "sym.json"
++            sym_file.symlink_to(real_file)
++            with self.assertRaises(oracle.Gate8EvalError):
++                audit.verify_certificate_file(sym_file)
++
++            sym_dir = tmp / "symdir"
++            sym_dir.symlink_to(real_dir)
++            with self.assertRaises(oracle.Gate8EvalError):
++                audit.verify_certificate_file(sym_dir / "c.json")
++
++            sym_other = tmp / "symother"
++            sym_other.symlink_to(other_dir)
++            orig_cwd = os.getcwd()
++            try:
++                os.chdir(real_dir)
++                with mock.patch.dict(os.environ, {"PWD": str(real_dir)}):
++                    self.assertTrue(audit.verify_certificate_file(Path("c.json"))["valid"])
++                with mock.patch.dict(os.environ, {}, clear=False):
++                    os.environ.pop("PWD", None)
++                    self.assertTrue(audit.verify_certificate_file(Path("c.json"))["valid"])
++                with mock.patch.dict(os.environ, {"PWD": str(sym_other)}):
++                    self.assertTrue(audit.verify_certificate_file(Path("c.json"))["valid"])
++                with mock.patch.dict(os.environ, {"PWD": str(sym_dir)}):
++                    with self.assertRaises(oracle.Gate8EvalError) as ctx_pwd1:
++                        audit.verify_certificate_file(Path("c.json"))
++                    self.assertEqual(ctx_pwd1.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++                    err_pwd = io.StringIO()
++                    with redirect_stderr(err_pwd):
++                        self.assertEqual(audit.main(["--check", "c.json"]), 1)
++                    self.assertIn("FAIL SYMLINK_ANCESTOR_FORBIDDEN", err_pwd.getvalue())
++                os.chdir(real_sub)
++                with mock.patch.dict(os.environ, {"PWD": str(sym_dir / "sub")}):
++                    with self.assertRaises(oracle.Gate8EvalError) as ctx_pwd2:
++                        audit.verify_certificate_file(Path("c.json"))
++                    self.assertEqual(ctx_pwd2.exception.code, "SYMLINK_ANCESTOR_FORBIDDEN")
++            finally:
++                os.chdir(orig_cwd)
++
++            with self.assertRaises(oracle.Gate8EvalError):
++                audit.verify_certificate_file(tmp / "missing.json")
++
++            exact_sz = tmp / "exact_max.json"
++            exact_sz.write_bytes(('{"a":"' + ("x" * (oracle.MAX_JSON_BYTES - 8)) + '"}').encode("ascii"))
++            with self.assertRaises(oracle.Gate8EvalError) as ctx_ex:
++                audit.verify_certificate_file(exact_sz)
++            self.assertEqual(ctx_ex.exception.code, "INVALID_CERT_KEYS")
++
++            over_sz = tmp / "over_max.json"
++            over_sz.write_bytes(b" " * (oracle.MAX_JSON_BYTES + 1))
++            with self.assertRaises(oracle.Gate8EvalError) as ctx_ov:
++                audit.verify_certificate_file(over_sz)
++            self.assertEqual(ctx_ov.exception.code, "FILE_TOO_LARGE")
++
++            cr_file = tmp / "cr.json"
++            cr_file.write_bytes(oracle.canonical_json_bytes(self.cert) + b"\r\n")
++            with self.assertRaises(oracle.Gate8EvalError) as ctx_cr:
++                audit.verify_certificate_file(cr_file)
++            self.assertEqual(ctx_cr.exception.code, "CR_FORBIDDEN")
++
++            bad_utf8 = tmp / "bad_utf8.json"
++            bad_utf8.write_bytes(b"\xff\xfe")
++            with self.assertRaises(oracle.Gate8EvalError):
++                audit.verify_certificate_file(bad_utf8)
++
++            pretty = tmp / "pretty.json"
++            pretty.write_text(json.dumps(self.cert, indent=2) + "\n", encoding="utf-8")
++            with self.assertRaises(oracle.Gate8EvalError):
++                audit.verify_certificate_file(pretty)
++
++        buf_oj, buf_ot = io.StringIO(), io.StringIO()
++        with redirect_stdout(buf_oj):
++            self.assertEqual(oracle.main(["--standalone", "--json"]), 0)
++        self.assertEqual(json.loads(buf_oj.getvalue())["certificate_sha256"], self.cert["certificate_sha256"])
++        with redirect_stdout(buf_ot):
++            self.assertEqual(oracle.main(("--standalone",)), 0)
++        self.assertIn("OK TRACK-S20B-GATE8-LIVE-EVAL", buf_ot.getvalue())
++
++        self.assertIsNone(oracle.validate_cli_argv(None))
++        for bad_argv, want_code in (
++            ([123], "INVALID_ARGV"),
++            (123, "INVALID_ARGV"),
++            ([_StrSub("--standalone")], "INVALID_ARGV"),
++            ([chr(0xD800)], "INVALID_UTF8"),
++        ):
++            err_o, err_a = io.StringIO(), io.StringIO()
++            with redirect_stderr(err_o):
++                self.assertEqual(oracle.main(bad_argv), 1)  # type: ignore[arg-type]
++            self.assertIn(f"FAIL {want_code}", err_o.getvalue())
++            with redirect_stderr(err_a):
++                self.assertEqual(audit.main(bad_argv), 1)  # type: ignore[arg-type]
++            self.assertIn(f"FAIL {want_code}", err_a.getvalue())
++
++        buf_aj, buf_at, buf_ae = io.StringIO(), io.StringIO(), io.StringIO()
++        with redirect_stdout(buf_aj):
++            self.assertEqual(audit.main(["--check", str(cert_path), "--json"]), 0)
++        self.assertTrue(json.loads(buf_aj.getvalue())["valid"])
++        with redirect_stdout(buf_at):
++            self.assertEqual(audit.main(["--standalone"]), 0)
++        self.assertIn("OK TRACK-S20B-GATE8-LIVE-AUDIT", buf_at.getvalue())
++        with redirect_stderr(buf_ae):
++            self.assertEqual(audit.main(["--check", str(_HERE / "nonexistent_cert.json")]), 1)
++        self.assertIn("FAIL FILE_NOT_FOUND", buf_ae.getvalue())
++
++
++if __name__ == "__main__":
++    unittest.main()

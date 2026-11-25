@@ -138,6 +138,11 @@ EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (
     ".pt",
     ".pth",
     ".onnx",
+    ".npz",
+    ".npy",
+    ".s32le",
+    ".yuyv",
+    ".grey",
 )
 EXCLUDED_SECRET_FILENAMES: frozenset[str] = frozenset({
     "axiv.txt",
@@ -162,11 +167,9 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
-    "track-s107",
-    "track-s108",
-    "track-s109",
-    "track-s111",
-    "track-s112",
+    "track-s114",
+    "track-s115",
+    "track-s116",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -1475,6 +1478,7 @@ class CorpusBuilder:
             "sync-s20-s105-sphere-pi-626lean": "Incremental User-Requested Sync Snapshot (24 Agents + notes/sphere_pi_forces_2026_11_25/ [7 files] + 626/626 Live Lean 4.36.0 Thms [aletheia#85/#86] + mcproof#19/warp#22/exo#12/spliceware#6/aska-physical PRs + S88 R2 + aletheia#34 R13 + optifab v0.4 P0/L0 + Living Docs)",
             "sync-s20-s105-prereg-s106-h5h6-695lean": "Incremental PI-Requested Pre-Compaction Sync Snapshot (24 Agents + Complete Contiguous Track S20a..S105 incl. Frozen S95/S97/S98 + 695/695 Live Lean 4.36.0 Thms [aletheia#90] + notes/sphere_pi_forces_2026_11_25/ [10 files incl. PREREG V1/H5/H6] + SOP-12 EXPERIMENTATION_QUEUE + Fold Pass 28 Portal 111 + Living Docs)",
             "sync-s20-s110-precompact2849-884lean": "Incremental Pre-Compaction Sync Snapshot (24 Agents + Track S20a..S106 + S110 Geosphere/Weft Conservation [884/884 Live Lean 4.36.0 Thms] + notes/sphere_pi_forces_2026_11_25/ [21 files incl. PREREG-S107..S111 & Natural Systems Roadmap] + Portal A/B Notes + SOP-14 Value-Capture Audit/Ledger/Probes + Fold Pass 30 Portal 113 + Living Docs)",
+            "sync-s20-s113-precompact2949-918lean": "Incremental Pre-Compaction Sync Snapshot (24 Agents + Track S20a..S113 incl. S106 Phase 2/3 [aletheia#102, H6c -11.5% BPB], S107..S111 Pre-Flight Harnesses, S112 Natural-Systems Stage-B Lean [918/918 Live Lean 4.36.0 Thms, aletheia#103], S113 Multi-Sensor Live Silicon Physics [raw AV/npz/binaries excluded] + Natural-Systems Stage-B Portals + VALUE_RECOVERY_PROBE1..3 + VALUE_CAPTURE_LEDGER + Fold Passes 31-32 Portals 114-115 + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1504,7 +1508,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, complete contiguous `track-s20a..s106` incl. `S106` Sphere/Hypersphere/Denominator-pi `formal_and_physics/` & `gpu_eval/` receipts, plus `S110` Geosphere/Weft Conservation, `884/884` live pure-Init Lean 4.36.0 kernel theorems & shipped 5-org public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/` [21 files incl. `PREREG-S106..S111`, 3-family council amendments & `LOCK_IN_NATURAL_SYSTEMS_ROADMAP.md`], `notes/portal_a_bimatrix_crocswap_2026_11_25/` [3 files], `notes/portal_b_cogentic_papers_2026_11_25/` [2 files incl. `maximin_kite_ne_q.py`]), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{aletheia_value_capture_audit.py,test_aletheia_value_capture_audit.py,alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/` incl. `SOP-14` `ALETHEIA_POST_COMPACTION_RUNBOOK.md`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `COLLAB-*` pre-flight audits & `AUDIT-205..210`, `cartography/` incl. `EXPERIMENTATION_QUEUE.md`, `VALUE_CAPTURE_LEDGER.json`, `VALUE_RECOVERY_PROBE*`, `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Fold Pass 30 Portals 1-113), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding active WIP `track-s107..s109/s111..s112`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, complete contiguous `track-s20a..s113` incl. `S106` Sphere/Hypersphere/Denominator-pi Phase 2/3 (`aletheia#102`, `H6c` -11.5% BPB), `S107..S111` pre-flight harnesses (code/JSON/MD only), `S110` Geosphere/Weft Conservation, `S112` Natural-Systems Stage-B Lean (`918/918` live pure-Init Lean 4.36.0 kernel theorems, `aletheia#103`), `S113` Multi-Sensor Live Silicon Physics (scripts, reports, certificates & JSON manifests only; raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` captures and compiled binaries strictly excluded), and shipped 5-org public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/`, `notes/natural_systems_stage_b_2026_11_25/`, `notes/multisensor_silicon_2026_11_25/`, `notes/portal_a_bimatrix_crocswap_2026_11_25/`, `notes/portal_b_cogentic_papers_2026_11_25/`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{aletheia_value_capture_audit.py,test_aletheia_value_capture_audit.py,alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/` incl. `SOP-14` `ALETHEIA_POST_COMPACTION_RUNBOOK.md`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `COLLAB-*` pre-flight audits & `AUDIT-205..212`, `cartography/` incl. `EXPERIMENTATION_QUEUE.md`, `VALUE_CAPTURE_LEDGER.json`, `VALUE_RECOVERY_PROBE1..3`, `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Poloidal Fold Pass 32 Portals 1-115), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding active WIP `track-s114+`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, raw sensor captures, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
@@ -1892,6 +1896,11 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "tools" / "local_raw_av").mkdir(parents=True)
         (src_exp / "tools" / "local_raw_av" / "nested.mp4").write_bytes(b"\x00\x00\x00\x18ftyp")
         (src_exp / "tools" / "stray_audio.WAV").write_bytes(b"RIFF\x00\x00\x00\x00WAVE")
+        (src_exp / "tools" / "raw_capture.s32le").write_bytes(b"\x00\x01\x02\x03")
+        (src_exp / "tools" / "frame.yuyv").write_bytes(b"\x10\x80\x10\x80")
+        (src_exp / "tools" / "frame.grey").write_bytes(b"\x10\x20")
+        (src_exp / "tools" / "telemetry.npz").write_bytes(b"PK\x03\x04")
+        (src_exp / "tools" / "arr.npy").write_bytes(b"\x93NUMPY")
         (src_exp / "tools" / "model.safetensors").write_bytes(b"\x00\x00\x00\x00ST")
         (src_exp / "tools" / "pytorch_model.bin").write_bytes(b"\x80\x02PT")
         (src_exp / "tools" / "fake_elf_bin").write_bytes(b"\x7fELF\x02\x01\x01\x00")
@@ -1929,6 +1938,11 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/local_raw_av/capture.wav",
                 "expedition/tools/local_raw_av/nested.mp4",
                 "expedition/tools/stray_audio.WAV",
+                "expedition/tools/raw_capture.s32le",
+                "expedition/tools/frame.yuyv",
+                "expedition/tools/frame.grey",
+                "expedition/tools/telemetry.npz",
+                "expedition/tools/arr.npy",
                 "expedition/tools/model.safetensors",
                 "expedition/tools/pytorch_model.bin",
                 "expedition/tools/fake_elf_bin",

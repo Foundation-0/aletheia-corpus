@@ -4885,3 +4885,144 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Target:** `track-s110-geosphere-weft-conservation/` (8 frozen files, `0` subdirs, verified 8/8 SHA-256 unchanged pre/post)
 - **Provenance:** `grok-4.7-build-fast` (`--reasoning-effort low`, Grok CLI `1.0.92`, session `01a212ba-48e3-7672-adcd-2905a72f35b3`) + `claude 2.1.332` (`--tools "Read,Grep,Glob" --effort medium`), strict read-only, CPU-only, zero model identity in prompts per `SOP-11`
 - **Verdict:** **`VERIFIED`** — `8/8` frozen manifest verified, `0` AST `float`/`bare_assert`/`AUDIT-*`/`__pycache__`/`.lake`; `--check` `OK` (`7975a804...`), `TEST -I -B` & `-I -O -B` `OK`, `--standalone --json | cmp` `EXACT` (`7,794 B`), `--verify-pins` `PINS_OK external=4`; **exhaustive `235`-leaf re-signed sweep `SEC 235/235 + FR0 235/235 + FR1 235/235 = 705/705` (`0` survivors, `0` crashes, `immutable=True`)**, `4,500`-digit DoS `INT_DIGIT_LIMIT`; R13b lexer `0` misses + live fake `Init.olean` hijack blocked (`scrubbed dropped LEAN_PATH, LD_PRELOAD; clean_rc=0`); live `lean --stdin` `38/38` named theorems (`4 [] + 2 [propext] + 32 [propext, Quot.sound]`, `0` `sorryAx`/`Classical.choice`); independent first-principles verification proved causal lower-triangular doubly-stochastic collapse $T=I_n$, $O(n)\cap\mathcal{B}_n=\mathcal{P}_n$, poloidal Bingham $\mathcal{S}_Y^H$, and Weft-Smith $C_{\text{row}}$ cancellation $(7,5)+(7,-5)=(14,0)$ ($c_1=49/74 \to c_s=1$).
+
+---
+### `AUDIT-206-GPU-GROK47` & `AUDIT-206-GPU-CLAUDE` — Dual-Family Independent Cross-Verification of `Track S106` Phase 1B + Phase 2 Blind Held-Out RTX 3080 Gauntlet (`2026-11-25`)
+- **Reports:** `verification/reports/AUDIT-206-GPU-GROK47.md` & `verification/reports/AUDIT-206-GPU-CLAUDE.md`
+- **Target:** `track-s106-sphere-denom-pi-forces/gpu_eval/` (`10` frozen files following `#2865` strict kill-gate update, `REPORT_GPU_EVAL.md` @ `4dd2c659c9fdec60...`, `s106_blind_gauntlet_results.json` @ `ec49d4a7...`, verified 10/10 SHA-256 unchanged pre/post)
+- **Provenance:** `grok-4.7-build-fast` (`--reasoning-effort low`, Grok CLI `1.0.92`, session `01a212e8-fc0d-7ed0-9333-d3718cf22acd`) + `claude-opus-5-5` (`claude 2.1.332`, `--effort medium`, `--tools "Read,Grep,Glob,Bash"`, session `e2107559-4ea1-4d8e-9cea-9b883eeb5368`), strict read-only, CPU-only (`CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1`), zero model identity in prompts per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** — All `10/10` frozen files exact (`9/9` sibling SHA-256s in `REPORT_GPU_EVAL.md` §5 exact, `0` `__pycache__`, `0` weights), 3-mode `-I` verifier + R5 (`5/5 OK`) + `aletheia audit-check --strict-ancestors --safety-scan` (`PASS`, `10` files, `0` findings), all `117/117` arms (`syndrome_errors=0`, `oob_groups=0`, `non_block_diffs=0`, `exact_bpw` recomputed to `0.0` deviation via `16(m+n+1)/mn + codebook*8/N`), inner SHA-256 & causal anti-snooping telemetry (`pilot` `held_out_models_touched=[]`, 79-min gap before Phase 2, `mlos` Zone-B `clean_hardware_run=true`, `anomalies=[]`, `thermal_throttled=false`, `VRAM 0->0`), `90/90` printed table rows exact, and literal strict kill-gate verdicts independently verified (`H1=FALSIFIED, H2a=FALSIFIED, H3a=PARTIAL, H3b=FALSIFIED, H3c=FALSIFIED, H4=FALSIFIED`). CPU-only `safe_open(framework="pt")` on `Qwen2.5-3B` reproduced Layer-1 `gate_proj` `dc_max=44.28125` (`1,960.8×`), `kurtosis 25.89->3.06`, and resolved `rt_err=3.569e-13` as fp32 relative squared error (max-abs `2.707e-06`), while flagging key non-grade-flipping technical nits for Phase-3/H5a (`Layers 1-5` ALL spike single-layer KL `14.9-17.9` with `dc_max` reaching `61.9` at Layer 5; pilot receipt closes 1s after inner lock; `H4` omitted `Q4_K_M@16` and differed from `pilot` Hodge/pow07 booleans; `H2a` throughput used Hopf-Hex variant; minor §1/§2 prose wording/sign-flip nits).
+
+---
+### `PREREG-S113` — Immutable Pre-Capture Lock: Multi-Sensor Live Silicon Physics (`4-Ch DMIC` × `10.8 kHz IR` × `14.4 kHz RGB` × `RAPL/PSys`, `SOP-12`, `2026-11-25T13:49:12Z`)
+- **Protocol Path:** `notes/multisensor_silicon_2026_11_25/PREREG_S113_MULTISENSOR_SILICON_PHYSICS.md`
+- **Immutable SHA-256:** `cebe48326461ef048c6e8ccfb51f76f661f33b44c32d7e0178777d2ad8221e67`
+- **Authorization & Hard Expiry:** Explicit 1-hour PI all-sensor authorization (`2026-11-25T13:46:52Z` -> `14:46:52Z`, laptop pointed at blank white wall). Hard script shutoff deadline: **`2026-11-25T14:44:00Z`**. Raw A/V strictly local-only inside `track-s113-multisensor-silicon-physics/local_raw_av/` (`0700`/`0600`, `AV=0` in public repos & corpus).
+- **Locked Hypotheses:** `S113-H1` (0 ms electrical-load mechanism: EMI $\Delta\tau<2\mu\text{s}$ vs chassis piezo-acoustic $5\text{–}80\mu\text{s}$ vs airborne fan $100\text{–}500\mu\text{s}$ via `4ch` `48 kHz` DMIC + prime-freq/PRBS-7 + RAPL), `S113-H2` (power-and-fan-residualized microarchitectural fingerprint across `IDLE`/`AVX512`/`HAMMING0`/`HAMMING64`/`DRAM`/`CSTATE_1KHZ`), `S113-H3` (`10.8 kHz` IR `/dev/video2` + `14.4 kHz` manual-exposure RGB `/dev/video0` rolling-shutter power-rail lock-in), `S113-H4` (RGB Photon Transfer Curve + IR/RGB thermal dark-current sensitivity), `S113-H5` (pure-$\mathbb{Q}$ Schur `⧄` / Dark-Mode `⧅` recovery of `PSys - Package` dark rail vs `N=500` circular-shift null).
+
+---
+### `AUDIT-PORTALS235-EXT` — Independent Cross-Family Verification of Natural Systems Stage-B Portals 2, 3 & 5 (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-PORTALS235-EXT.md`
+- **Target:** `notes/natural_systems_stage_b_2026_11_25/{PORTALS_2_3_5_TURING_BELTRAMI_DARBOUX_STAGE_B.md, verify_portals_2_3_5_exact.py}` (`d9a8f690...` / `422c0d87...`, unchanged pre/post)
+- **Provenance:** `claude-opus-5-5` (`claude 2.1.332`, `--effort medium`, `--tools "Read,Grep,Glob,Bash"`, session `26fccddf-3ca6-46c2-b0bd-b01bc236743a`), strict read-only, CPU-only, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** — `44/44 PASS ×3 -I` (bit-identical `91bc4b6a...`, receipt `ead0952b...`), `0` AST `float`/bare-`assert`/CRLF/leak violations, `aletheia audit-check --strict-ancestors --safety-scan` (`PASS`, `0` findings, `n2_claims=0`), **independent zero-import pure-`Fraction` re-derivation `34/34 PASS`** via distinct Lagrange/elimination algorithms (Turing `delta(mu)`, Sturm/aliasing `{4,5,7}` & `2.60..3.45` Taylor bounds, Beltrami `21` spurious dark modes & `[C,K]=0` Cayley moments, Darboux `||P_ker x||^2 = 1377248837/234518596` & `O5.1..O5.3`), and **`7/7` rebuilt mutation controls killed**. Non-blocking nits: unshipped mutation harness, equivalent `-C` handedness mutant, line 697 formula assignment `3z-3`, and minor `rank A = m` phrasing.
+
+---
+### `AUDIT-S20E-S20B-EXT` — Independent Cross-Family Verification of Staged `Track S20e` (`math0`) & `Track S20b-gate8-live-eval` (`siliquant`) (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-S20E-S20B-EXT.md`
+- **Targets:** `publish/math0-s20e-sokoban-farkas/` (`cac2af77...`) & `publish/siliquant-s20b-gate8-live-eval/` (`35b54a8f...`)
+- **Provenance:** `zai-glm-5-3-flash` (`vibe 3.1.4`, session `2e92d628-2748-a9df-b470-d62668c5d86d`), strict read-only `--enabled-tools bash --enabled-tools read_file`, CPU-only, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` blockers across both bundles) — `DIRTY=0`, `DCO=1`, `REV_LIST=0 1`, `5/5` source files `cmp -s` bit-identical each, `12/12 ×3 -I` (`S20e`) & `4/4 ×3 -I` (`S20b`), `audit-check PASS`, `0` bare asserts/leaks/CRLF/`__pycache__`, `merge-tree RC=0` vs `origin/main`, independent pure-`Fraction` Bellman-Ford (`III-14=24, III-20=9, III-21=30, FRAC_SHARED=4`) and raw `kl_u6` ratios (`45809/215147 = 21.292%`, `36621/215147 = 17.021%`, `9/9 G8-P1`). Nits: `S20e` oracle has no `--standalone` CLI (`audit.py --standalone --json` is the replay entrypoint), dangling offline `origin/pr52` ref in `math0`, and `S20b` README misattributes `e8had_anisotropy_oracle.py` edit to `siliquant#55` instead of `PR #42` (pinned `4f7e4ad` SHA `dc139227...` is genuine).
+
+---
+### `AUDIT-EXO14-GLM53` — Independent Cross-Family Verification of `Foundation-0/exoplanets-frontier#14` (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-EXO14-GLM53.md`
+- **Target:** `publish/exoplanets-frontier-audit-fixes/` (`fix/scientific-fail-closed-gates-and-deterministic-provenance @ 235b57bc4e3d` atop `dd35be60`)
+- **Provenance:** `zai-glm-5-3` (`vibe 3.1.4`, session `d92739f0-1744-78cb-0443-bac9c18507a7`), strict read-only `--enabled-tools bash --enabled-tools read_file`, CPU-only, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` PR blockers) — `DIRTY=0` pre/post, `DCO=1`, `11` files `+155/-37`, `cool_vet.py` & `.github/workflows/cool_vet.yml` 0-byte diff vs base and `origin/main` (`3bc0163b`), `merge-tree RC=0` vs `origin/main` / `pr-13` / `pr-8` (`CLAIMS.md`-only doc conflict vs `pr-6`), live `astropy.timeseries.BoxLeastSquares` `20/20` recovery (`>= 6.8` & `>= 7.5`, min `12.37` vs old `dd35be60` self-suppressed `3.2–7.5`) + `0/4` nulls, all `L1–L6` / `I1–I2` fixes verified in source, `15/15 OK` across real `uv` stack (`-B`, `-O -B`, `-B -W error`) and minimal 3-mode `-I` (`discover -s tests`), and `0` bare asserts/leaks/CRLF + `aletheia audit-check PASS` across all PR-touched files. Non-PR nits: `ledger.py` needs `matplotlib` in probe env, `-I` direct file vs `discover`, `pr-6` `CLAIMS.md` doc conflict, pre-existing out-of-diff repo asserts.
+
+---
+### `PREREG-S113-AMENDMENT1` — Immutable Lock: Model-Free Blind Residual & Non-Textbook Pattern Discovery (`Lenses A1–A7`, `SOP-12`, `2026-11-25T13:57:02Z`)
+- **Protocol Path:** `notes/multisensor_silicon_2026_11_25/PREREG_S113_AMENDMENT1_BLIND_ANOMALY_DISCOVERY.md`
+- **Parent Protocol (Immutable):** `PREREG-S113` (`cebe48326461ef048c6e8ccfb51f76f661f33b44c32d7e0178777d2ad8221e67`)
+- **Immutable Amendment 1 SHA-256:** `e24a9a7576f2d22618351fd032b2bbf015c6d197410b684163b05b5403e89b2a`
+- **PI Directive:** Hunt patterns in the raw multi-sensor data and post-textbook residuals that contradict trained priors — enforced with strict split-half replication + `N >= 200` IAAFT / circular-shift surrogates (`p < 0.005`, Holm-corrected) + live Adaptive Phase-E confirmatory re-entry before `14:44:00Z`.
+- **Seven Blind Lenses:** `A1` Bicoherence & cross-frequency PAC, `A2` Chiral `Im S_ij(f)` & rank > 1 DMIC modes, `A3` Time-reversal asymmetry `A(tau)` & ON/OFF step hysteresis / afterglow memory, `A4` 2D blank-wall non-Poisson spatial-temporal wave/Fano/burst violations in raw IR (`640x360`) & RGB (`640x480`), `A5` Zero-filter cross-modal top-|z| rare-event coincidence (incl. precursor negative lags `tau < 0`), `A6` Blind uninvited spectral lines & drifting chirps across full sensor bandwidths, `A7` Non-linear recurrence & transfer entropy surviving linear/Schur residualization.
+
+---
+### `AUDIT-PORTALS14-EXT` — Independent Cross-Family Verification of Natural Systems Stage-B Portals 1 & 4 (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-PORTALS14-EXT.md`
+- **Target:** `notes/natural_systems_stage_b_2026_11_25/{PORTALS_1_4_HOMEOSTASIS_PHYSARUM_STAGE_B.md, verify_portals_1_4_exact.py}` (`b33ab3aa...` / `b6cf5fef...`, unchanged pre/post)
+- **Provenance:** `opencode-go/deepseek-v4-pro` (`opencode v2.4.1`, session `ses_ded0af079ffeLle9ADAKg3ILpn`), strict read-only, CPU-only, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** — `0` floats on trust paths, `0` bare asserts/`/home/` leaks/CRLF/`__pycache__`, bit-identical 3-mode `-I` (`payload_sha256 = c82aa60c...`), `aletheia audit-check PASS` on both files, **independent pure-`Fraction` re-derivation `43/43` consolidated (`87/87` detailed) PASS** across all Portal-1 & Portal-4 dualities/obstructions (`P1-O1..O5`, `P4-O1..O3`), **`9/9` non-vacuous negative controls PASS**, honest `N0/N1` (`n2_claims=0`). Cosmetic nits only: negative-control test lambdas hold `0.5`/`2.0` literals (line 17 qualifies "on trust paths"); 11 units count 2 Obstruction labels.
+
+---
+### `AUDIT-WARP16-ML4` — Independent Cross-Family Verification of Rescued Smoking Gun #2 (`siliconcordat/warp#16`, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-WARP16-ML4.md`
+- **Target:** `publish/sc-warp-fix-issue16-clean/` (`fix/issue16-stage3-canary-provenance-receipt @ fa06872fa698` atop `611cc81c`)
+- **Provenance:** `mistral-large-4-0` (`vibe 3.1.4`, session `0e184c82-1e55-03e0-1864-6be06235ad5c`), strict read-only `--enabled-tools bash --enabled-tools read_file`, CPU-only, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED`** (`0` defects) — Single DCO commit (`12` files `+1377/-62`), `verifier.py` purely additive `+3/-0` (`0` clobber of `#17..#22`), **`21/21 OK ×3 -I`**, full suite vs unmodified `origin/main` `92` vs `87` (`FAILSET_IDENTICAL=1`, `+5` new passing tests, `0` regressions), `0` bare asserts/CRLF/leaks across all 12 touched files, `git merge-tree RC=0` vs `origin/main` and PRs `#9, #14, #17..#22`, `isPrivate=false`, Issue `#16` `state=OPEN`.
+
+---
+### `AUDIT-UNBLOCK2-EXT` — Independent Cross-Family Verification of 4 Staged PR Fix Branches (`#7–#10`, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-UNBLOCK2-EXT.md`
+- **Targets:** `verifier#1` (`4ca0edc`), `fractals#59` (`f152aab`), `fractals#60` (`5341b6fa`), `gravity#30` (`9534703f`)
+- **Provenance:** `grok-4.7-build-fast` (`--reasoning-effort low`, Grok CLI `1.0.92`, session `01a212f5-e1d8-7dc0-a57f-6fd0a11bdcd3`), strict read-only, CPU-only, zero model identity in prompt per `SOP-11`
+- **Verdict:** **#7 `VERIFIED_WITH_NITS` | #8 `VERIFIED` | #9 `VERIFIED` | #10 `VERIFIED_WITH_NITS`** (`0` blocking defects, `0` dirty files across all 4 repos) — `#7`: `99/99 OK ×3 -I`, `3/3` targeted mutants (`M1, L7, L9`) genuinely killed on full `/tmp` copy, `audit-check PASS` per dir (`DCO=1, merge-tree RC=0`). `#8`: `probe4 ×3 -I`, SHA `899d6517...` immutable, `npm test 8/8`, `audit-check PASS`, `merge-tree RC=0`. `#9`: `verify_mult_farkas_dsi ×3 -I`, `npm test 8/8`, cross-PR `merge-tree #59x#60 RC=0` (`230e4750...`), `audit-check PASS`. `#10`: `probe3 6d467347... ×3 -I`, `probe1/probe2 -O -B -W error RC=0` (`CUDA_VISIBLE_DEVICES=""`), `verify_all --check`, `test_wave11_12_corrections 7/7 OK` (`PYTHONPATH=.`), `lake --dir .. build 15/15`, `audit-check PASS`.
+
+---
+### `AUDIT-SILIKERNELS-RANK9-EXT` — Independent Cross-Family Verification of `Moissanite-Labs/silikernels` Rank-9 Expansion (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-SILIKERNELS-RANK9-EXT.md`
+- **Target:** `Moissanite-Labs/silikernels` (`feat/remaining-cuda-avx-rapl-kernels @ cf736728846c` atop `34e07603`)
+- **Provenance:** `deepseek-v4-1-flash-1017` (`vibe 3.1.4`, session `d8c973fe-8a79-5efe-1f1e-aaec7441b0b9`), strict read-only isolated worktree `/tmp/silikernels_verify` (removed cleanly), CPU-only (`CUDA_VISIBLE_DEVICES=""`, 0 CUDA execution), zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`N1–N7` non-blocking, `DIRTY=0, DCO=1, REV_LIST=0 1, merge-tree RC=0`) — `make all` **`18/18` (`9` CUDA + `9` C, `0` warnings)**, **`103/103` `sm_86` kernels `0 B` stack / `0 B` spill stores / `0 B` spill loads** (`make check-zero-spill` `ZERO_SPILL_VERIFIED=1`, `24/24` `S49` + `10/10` `S60`), all `9/9` C targets pass `-Werror` (`-mf16c -mfma` load-bearing on `gcc 16.2.1`), `make clean BUILD=/` safe (`CYA-GAP-03`), `aletheia audit-check PASS` on repo (`0` findings), `6/7` added files byte-identical (`S49` `[[maybe_unused]]` on `HP_L`).
+
+---
+### `AUDIT-S21E-S17-EXT` — Dual-Stage External Verification of `Track S21e` (`math0`) & `Tracks S17/S18/S19a/S19b` (`cave-expedition`) (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-S21E-S17-EXT.md`
+- **Targets:** `publish/math0-s21e-escher-metamorphosis/` (`20b0512a`) & `publish/cave-s17-s18-s19-baselines/` (`1f328719`)
+- **Provenance:** Part 1 `hermes v0.23.4` (`tencent/hy4-flash:free`, session `local-8756...`) + Part 2 `claude-opus-5-5` (`claude 2.1.332`, `--effort medium`, `--tools "Read,Grep,Glob,Bash"`), strict read-only, CPU-only, zero model identity in prompts per `SOP-11`
+- **Verdict:** **Target 1 (`S21e`): `VERIFIED_WITH_NITS` | Target 2 (`S17–S19b`): `VERIFIED_WITH_NITS`** (`0` blockers) — `DIRTY=0`, `DCO=1`, `REV_LIST=0 1`, `5/5` (`S21e`) & `20/20` (`S17–S19b`) source files `cmp -s` bit-identical, `4/4 + 6/6 + 10/10 + 9/9 + 7/7 OK ×3 -I` (`108` test runs, `0` fails), `--check ×3` & `--standalone --json | cmp -s` exact, `audit-check --strict-ancestors --safety-scan PASS ×5`, `merge-tree RC=0` vs `origin/main` + `0` path overlap across all open PRs & sibling branches, `twin-check PASS` (`unknown=0`), and **`26/26` independent pure-`Fraction` `S21e` + `S17` congruence PASS**. Nits: `S21e` `oracle.py:730-731` hardcoded scalars, §4.1 `"Breaking D2h->C3"` phrasing (`D2h vs C3` is accurate), missing full `6×6` Voigt matrix in JSON; `S17–S19b` retains original expedition `AUDIT-114/117/118A/118B` IDs and `TORUS_ACTIVITY_REPORT.md:9` `"4-mode"` phrasing (`-I` modes + `PYTHONHASHSEED=42`).
+
+---
+### `AUDIT-S20C-S21C-EXT` — Independent Cross-Family Verification of Staged `Track S20c` & `Track S21c` (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-S20C-S21C-EXT.md`
+- **Targets:** `publish/cave-s20c-physical-telemetry/` (`b29e3cd092cd`) & `publish/aletheia-s21c-zoneb-scanner/` (`ab55d8f6c361`)
+- **Provenance:** `grok-4.7-build-fast` (`--reasoning-effort low`, Grok CLI `1.0.92`, session `01a21300-65a5-7ce0-9afb-6e39eb8167f7`), strict read-only `--disallowed-tools search_replace`, CPU-only, zero model identity in prompt per `SOP-11`
+- **Verdict:** **Target A (`S20c`): `VERIFIED` | Target B (`S21c`): `VERIFIED_WITH_NITS`** (`0` defects) — `S20c`: `DIRTY=0`, `DCO=1`, `REV_LIST=0 1`, `11/11 cmp -s`, `15/15 OK ×3 -I`, `--check ×3` (`valid=true`), `audit-check PASS`, `merge-tree RC=0` vs `origin/main`, `0` floats in 1414-L oracle, `4/4` real telemetry streams clean. `S21c`: `DIRTY=0`, `DCO=1`, `4/4` frozen `cmp -s`, report refreshed (`0` `4-mode`/`/home/`/`AUDIT-*`), **`5/5 OK ×3 -I`**, **`173/173 OK ×3 -I` repo suite (`test_28 ok`)**, `twin-check --cave-root cave-s20c` **`RC=0, DRIFT=0, unknown=0`**, bundle (`6` files) & repo (`382` files) `audit-check PASS`, `merge-tree RC=0` vs `origin/main`.
+
+---
+### `AUDIT-AL-OTP-QWEN4MAX` — Independent Cross-Family Verification of `Foundation-0/aletheia` Airlock & OTP Supervision PR (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-AL-OTP-QWEN4MAX.md`
+- **Target:** `publish/aletheia-rescue-supervision-airlock/` (`feat/aletheia-v21-law1b-airlock-otp @ ad9f2d3b` atop `96206269`)
+- **Provenance:** `qwen4-max` (`qwen 0.28.4`, strict read-only `--approval-mode yolo --exclude-tools edit write_file ...`, `--advisor off` on follow-up #2), CPU-only, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` PR blockers) — `DIRTY=0`, `DCO=1`, `REV_LIST=0 1`, `4` additive files (`+2356/−0`), both `.py` bit-identical (`cmp`) vs `aletheia-v21-proposals`, both `spec/proposals/*.md` deltas strictly strip off-PR `AUDIT-105R`/`110R`/`111R` IDs (`4+/4−`, `2+/2−`), `git merge-tree RC=0`, **`OK ×3 -I`** on R5 suite & **`rc=0 ×3`** on `tests/run_all.py`, `twin-check --cave-root cave-s20c` **`RC=0` (`OK=7, DRIFT=0, PENDING=2`)**, R4 `3/3 PASS`, and **`4/4` PR files `audit-check --safety-scan PASS` (`safety=0, leaks=0, crlf=0`)** (`48` repo `safety-scan` findings are pre-existing in `8` untouched `origin/main` files).
+
+---
+### `AUDIT-AL58-OPTIFAB22-EXT` — Cross-Family Sign-Off Audits of `Foundation-0/aletheia#58` & `aska-physical/optifab#22` (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-AL58-OPTIFAB22-EXT.md`
+- **Targets:** `publish/aletheia-fast-mutate/` (`03c93302` atop `9367a3c9`) & `publish/optifab-v04-p0-q-core/` (`fe1fa907` atop `7d879cf6`)
+- **Provenance:** `mistral-large-4-0` (`vibe 3.1.4`, session `bebb6bfc`) on `aletheia#58`; `grok-4.7-build-fast` (`grok 1.0.92`, session `01a2130d`) on `optifab#22`; strict read-only, CPU-only, zero model identity in prompts per `SOP-11`
+- **Verdict:** **`aletheia#58 VERIFIED_WITH_NITS` | `optifab#22 VERIFIED_WITH_NITS`** (`0` blockers on both) — `aletheia#58`: `DIRTY=0`, `DCO=1`, `+77/-12` (`+839/-36` vs `d0b1f1ea`), `6/6 OK ×3 -I`, `tests/run_all.py 174/174 ×3 -I` (`sha256 e9606504...`), manual `_SIGTERM_NOT_INSTALLED -> pass` killed (`ValueError`), live `mutate --workers 4` kills **`20/20` PR diff-line mutants (`0` survivors)**, `twin-check --cave-root cave-s20c 7 OK / 2 PENDING`, `3/3` PR files `audit-check --safety-scan PASS` (`48` repo findings are pre-existing `origin/main`), `merge-tree RC=0`. `optifab#22`: `DIRTY=0`, `DCO=1`, `4` files `+132/-3`, `0` golden/verify/formal/docs edits, **`11/11 OK ×4`**, **`6/6` (`7` checks) soundness mutants killed** (`M01, M01b, M08, M09, M10, M14`), `DOCS_DIFF=0`, venv `verify.py rc=0`, `11/11` NaN/Zone-B OK, `audit-check` clean (`83` files, `safety=0, leaks=0`), `merge-tree RC=0` vs `origin/main` & `#12`.
+
+---
+### `AUDIT-MDE9-SILIQUANT100-EXT` — Cross-Family Sign-Off Audits of `siliconcordat/mde#9` & `Moissanite-Labs/siliquant#100` (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-MDE9-SILIQUANT100-EXT.md`
+- **Targets:** `publish/siliconcordat-mde-hardening/` (`4e8944aa` atop `a4c21124`) & `publish/siliquant-s74-hf-publisher/` (`e1dd2830` atop `27cc8aa3`)
+- **Provenance:** `zai-glm-5-3` (`vibe 3.1.4`, session `b7c74fde`) on `mde#9`; `grok-4.7-build-fast` (`grok 1.0.92`) on `siliquant#100`; strict read-only, CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero model identity in prompts per `SOP-11`
+- **Verdict:** **`mde#9 VERIFIED_WITH_NITS` | `siliquant#100 VERIFIED_WITH_NITS`** (`0` blockers on both) — `mde#9`: `DIRTY=0`, `DCO=1`, `9` files `+1697/-134`, `Cargo.lock` committed (`tree-sitter-language 0.1.5`), `SHA256SUMS 38/38`, `M1–M4` & `L1–L9` verified, **`RUSTFLAGS="-D warnings" cargo test` `36/36 PASS` (`0` warn)**, `mde integrity 38/38`, `seam-verify`, `guard` docs clean, `aletheia audit-check src PASS`, `merge-tree RC=0`. `siliquant#100`: `DIRTY=0`, `0` weights, `DCO=1`, `8` files `+180/-48`, `siliquant_dequant.py` blob `10b0c167...` (SHA `468daf72...`), `.rodata` LUTs & register reductions (`0` stack ZMM), **`19/19 OK ×4` (`0` ASan errors across stock UAR & `--param=asan-use-after-return=0`)**, `checks/* 3/3 PASS`, venv `audit-check PASS` (`R4 19/19 ×3`), `merge-tree RC=0` (`0` overlap vs `#97/#98/#101/#103/#111/#112/#67`).
+
+---
+### `AUDIT-212-CLAUDE` — Independent Adversarial Lean 4 Formal-Methods Audit of `Track S112` (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-212-CLAUDE.md`
+- **Target:** `track-s112-natural-systems-stage-b-lean/` (`8` files, `0` subdirs)
+- **Provenance:** `claude-opus-5-5` (`claude 2.1.332`, `--effort medium`, `--tools "Read,Grep,Glob,Bash" --disallowedTools "Edit,Write,NotebookEdit"`), CPU-only, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`N1–N8` prose/modeling precision nits, `0` unsound proofs/gates) — `8/8` SHA-256 unchanged (`FILE_COUNT=8, DIR_COUNT=0`), `lean 4.36.0` clean (`0` warn, `3` `[]` + `31` `[propext, Quot.sound]`, `0` `sorryAx`/`Classical.choice`), `15/15 OK ×3 -I`, `--check`/`--verify-pins`/`--verify-lean` & `--standalone | cmp=0` PASS, `aletheia audit-check --lean-audit --strict-ancestors --safety-scan PASS` (`2/2` R4, `0` findings), live stdin Lean proofs confirm non-vacuity (`P2.10`, `P3.17/18`); flags nits `N1` (`K_n` Laplacian `matVec` not modeled in P2.13), `N3` (P5.32 proves quadratic-form substitution & `N·L` trace `0!=-1` rather than full Sylvester inertia & `DLD` trace), `N4` (`D2<4D1` side omitted), `N5` (`2001<=n0` unused / Braess wording).
+
+---
+### `AUDIT-206-PHASE3-EXT` — Dual Cross-Family Verification of `Track S106` Phase 3 (`EXP-Q05` + `EXP-Q06`, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-206-PHASE3-EXT.md`
+- **Targets:** `track-s106-sphere-denom-pi-forces/gpu_eval_phase3_h5_h6/` (`11` frozen files) & untouched Phase-2 `gpu_eval/` (`10` files)
+- **Provenance:** Dual independent CPU-only read-only audits (`CUDA_VISIBLE_DEVICES=""`): `grok-4.7-build-fast` (`grok 1.0.92`) & `zai-glm-5-3` (`vibe 3.1.4`), zero model identity in prompts per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`2/2` concordant; `0` data/verdict/integrity blockers, cosmetic rounding/wording nits only) — `11/11` SHA-256 unchanged pre/post (`REPORT_PHASE3_H5_H6 @ 2764df40...`, `h5_results @ 0acb1c3e...`, `h6_results @ f8b6e2a1...`), Phase-2 `gpu_eval/` `10/10` untouched (`REPORT_GPU_EVAL @ 4dd2c659...`), `verify_s106_phase3.py --json ×3 -I` byte-identical, **`test_s106_phase3_r5.py` `5/5 OK ×3 -I`**, `aletheia audit-check PASS`, raw inner SHAs (`676b4674...` / `5ab86f4b...`), `mlos` (`clean_hardware_run=true`, `compute_vram 0->0`), `48+26+4` (`0/0/0`), `10,818,432` params, & all literal locked verdicts (`H5a..H6b2 FALSIFIED`, `H6c CONFIRMED` via A) independently re-derived.
+
+---
+### `AUDIT-212-QWEN4MAX` — Independent Cross-Family Lean 4 Verification of `Track S112` (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-212-QWEN4MAX.md`
+- **Target:** `track-s112-natural-systems-stage-b-lean/` (`8` files, `0` subdirs)
+- **Provenance:** `qwen4-max` (`qwen 0.28.4`, session `1bc32644`, `--advisor off`, read-only `--exclude-tools edit write_file ...`), CPU-only, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` defects; `4` minor notes) — `8/8` SHA-256 unchanged pre/post (`FILE_COUNT=8, DIR_COUNT=0`), live `Lean 4.36.0` clean (`rc=0, 0 warnings, 0 imports, 31 × [propext, Quot.sound] + 3 × []`), `23` private helpers, `0` floats/asserts, **`15/15 OK ×3 -I`** (stderr SHA `913bb5a13f8b8d4d`), `--check`/`--verify-pins` (`4/4`)/`--verify-lean` (`34`) PASS, `aletheia audit-check --lean-audit --strict-ancestors --safety-scan PASS` (`r4=2/2`, `lean=0`, `safety=0`, `ancestors=0`). Notes Thm 6 unused `hlam` & Thm 13 thin zero-sum rewrite.
+
+---
+### `AUDIT-206-STAGE-EXT` — Independent Delta Sign-Off of Staged `Track S106` Phase 2+3 (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-206-STAGE-EXT.md`
+- **Target:** `publish/aletheia-s106-sphere-gpu-phase2-3/` (`8d781cacde71` atop `214cff65`)
+- **Provenance:** `grok-4.7-build-fast` (`--reasoning-effort low`, Grok CLI `1.0.92`, session `01a21330`), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED`** (`0` defects) — `DIRTY=0, 0 __pycache__, 0 weights, DCO=1, 0 1, 23 additive files +5268/-0`, **`diff -rq 10/10 Phase-2 + 11/11 Phase-3 0-byte diff`**, `README.md` (`dc_max = 44.3` on `layers.1.mlp.gate_proj`, literal kill-gate scorecard, `0` `AUDIT-*`/`/home/`/asserts), **`11/11 OK ×3 -I`** top R5 + **`173/173 OK ×3 -I`** repo (`sha256 ce058506...`, `test_28 ok`, `13/13` R5 mutants), `twin-check unknown=0`, `audit-check` **`PASS`** (`23` files `r4=5/5` & `456`-file CI repo `r4=2/2`), `merge-tree RC=0` vs `origin/main`, `#97`, `#98`, `#100`, `#101`.
+
+---
+### `AUDIT-212R2` — R2 Delta Sign-Off of Staged `Track S112` (`Foundation-0/aletheia`, All Prior Nits Closed, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-212-QWEN4MAX.md` (§5 R2 Delta Addendum)
+- **Target:** `publish/aletheia-s112-natural-systems-lean/` (`feat/evidence-track-s112-natural-systems-lean @ 15299f60bfcf` atop `origin/main @ 214cff65`)
+- **Provenance:** `zai-glm-5-3` (`vibe 3.1.4`, session `18a78385`, resumed cleanly), strict read-only, CPU-only, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` defects; all `8` prior R1 nits `Thm 6, 13, 19, 22, 25, 26, 27, 32` confirmed CLOSED line-by-line; procedural nits only) — `DIRTY=0, 0 __pycache__, 0 .lake/, DCO=1, 0 1, +4275/-0`, **`8/8 cmp -s` bit-identical** to `track-s112-natural-systems-stage-b-lean/`, `merge-tree RC=0` vs `origin/main` & `bf965fb4`, live `Lean 4.36.0` clean (`rc=0, 0 B stderr, 0 warn, 0 imports, 3×[] + 31×[propext, Quot.sound], 23 private`), **`15/15 OK ×3 -I`**, `--check` (`53806ade…` / `9e033515…`), `--verify-lean` (`34`), `--verify-pins` (`4/4` twin), **`tests/run_all.py 173/173 OK ×3 -I` (`test_28 ok`, `13/13` mutants killed)**, `twin-check --cave-root cave-s20c OK=7 DRIFT=0`, `audit-check` **`RC=0`** (track `--lean-audit --safety-scan` & repo CI).

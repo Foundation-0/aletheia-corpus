@@ -1,3 +1,19 @@
+diff --git a/.github/workflows/verify.yml b/.github/workflows/verify.yml
+index 6cca587..30c2399 100644
+--- a/.github/workflows/verify.yml
++++ b/.github/workflows/verify.yml
+@@ -28,6 +28,11 @@ jobs:
+           python-version: ${{ matrix.python-version }}
+       - run: pip install sympy==1.14.0
+       - run: python3 verify.py
++      - name: Run pure-Q Phase P0 + L0 regression and mutation suite
++        run: |
++          python3 -I -B tests/test_optifab_v04_p0_q_core.py
++          python3 -I -O -B tests/test_optifab_v04_p0_q_core.py
++          python3 -I -B -W error tests/test_optifab_v04_p0_q_core.py
+       - name: The generated documents are up to date
+         run: |
+           python3 tools/render_map.py
 diff --git a/optifab/__init__.py b/optifab/__init__.py
 new file mode 100644
 index 0000000..45e1a7c
@@ -120,7 +136,7 @@ index 0000000..af0133f
 +]
 diff --git a/optifab/q/canon.py b/optifab/q/canon.py
 new file mode 100644
-index 0000000..045f8b0
+index 0000000..0798538
 --- /dev/null
 +++ b/optifab/q/canon.py
 @@ -0,0 +1,175 @@
@@ -152,9 +168,9 @@ index 0000000..045f8b0
 +MAX_INPUT_BYTES = 1_048_576
 +MAX_DEPTH = 64
 +MAX_NODES = 4_096
-+MAX_INT_DIGITS = 78
 +_INT256_MIN = -(1 << 255)
 +_INT256_MAX = (1 << 255) - 1
++MAX_INT_DIGITS = len(str(_INT256_MIN))  # 78 ASCII chars max (leading '-' + 77 digits for -2^255)
 +
 +_STD_ESCAPES = {
 +    '"': '\\"',
@@ -468,10 +484,10 @@ index 0000000..92bfe1e
 +    return of_s99(a, b, c) == of_s102(a, b, c)
 diff --git a/optifab/q/interval.py b/optifab/q/interval.py
 new file mode 100644
-index 0000000..163b041
+index 0000000..f1f3ab5
 --- /dev/null
 +++ b/optifab/q/interval.py
-@@ -0,0 +1,445 @@
+@@ -0,0 +1,450 @@
 +"""Exact rational intervals (`QI`) and certified transcendental enclosures over `fractions.Fraction`.
 +
 +Strictly pure-Q (`L0`): zero floats, zero `math`/`numpy` imports, zero bare `assert`s.
@@ -809,6 +825,8 @@ index 0000000..163b041
 +def exp_q(x: Fraction, *, terms: int = 24, prec_bits: int = _DEFAULT_PREC_BITS) -> QI:
 +    """Certified rational enclosure for `exp(x)` via halving, Taylor remainder, and relative-bit outward squaring.
 +
++    Domain: `|x| <= 500` (intentionally narrower than `ln_q`'s `MAX_INPUT_BITS` domain so squaring stays bounded;
++    `qi_exp(ln_q(z))` therefore requires `|ln(z)| <= 500` and raises `QError('RANGE_ERROR')` outside `[e^-500, e^500]`).
 +    Always returns strictly positive `[lo, hi]` (`lo > 0`) for every `|x| <= 500`.
 +    """
 +    _require_fraction(x, "x")
@@ -865,7 +883,10 @@ index 0000000..163b041
 +
 +
 +def ln_q(x: Fraction, *, terms: int = 24, prec_bits: int = _DEFAULT_PREC_BITS) -> QI:
-+    """Certified rational enclosure for `ln(x)` (`x > 0`) via binary reduction and `atanh` remainder."""
++    """Certified rational enclosure for `ln(x)` (`x > 0`) via binary reduction and `atanh` remainder.
++
++    Accepts `x > 0` up to `MAX_INPUT_BITS` numerator/denominator bit-length (wider than `exp_q`'s `|y| <= 500` cap).
++    """
 +    _require_fraction(x, "x")
 +    _check_input_bits(x, "x")
 +    if type(terms) is not int or terms < 4 or terms > MAX_TERMS:
@@ -1693,10 +1714,10 @@ index 0000000..b9712bf
 +}
 diff --git a/tests/test_optifab_v04_p0_q_core.py b/tests/test_optifab_v04_p0_q_core.py
 new file mode 100644
-index 0000000..9440ae6
+index 0000000..ff677e9
 --- /dev/null
 +++ b/tests/test_optifab_v04_p0_q_core.py
-@@ -0,0 +1,628 @@
+@@ -0,0 +1,747 @@
 +#!/usr/bin/env python3
 +"""Phase P0 + L0 (`optifab/q/`) pure-Q regression, golden replay, mutation, and AST guard suite.
 +
@@ -1708,6 +1729,7 @@ index 0000000..9440ae6
 +
 +import ast
 +import copy
++import decimal
 +from fractions import Fraction
 +import json
 +from pathlib import Path
@@ -1722,6 +1744,7 @@ index 0000000..9440ae6
 +    Inertia,
 +    MAX_DEPTH,
 +    MAX_INPUT_BITS,
++    MAX_INT_DIGITS,
 +    MAX_NODES,
 +    MAX_PREC_BITS,
 +    MAX_TERMS,
@@ -2013,6 +2036,72 @@ index 0000000..9440ae6
 +        with self.assertRaises(QError):
 +            qi_pow(QI.point(Fraction(-2)), QI.point(Fraction(2)))
 +
++        # L3 domain-asymmetry contract: ln_q accepts 10^300 (ln ~ 690.77 > 500), while qi_exp refuses |y| > 500.
++        ln_1e300 = ln_q(q_from_str("1" + "0" * 300))
++        self.assertGreater(ln_1e300.lo, Fraction(500))
++        with self.assertRaises(QError) as ctx_asym:
++            qi_exp(ln_1e300)
++        self.assertEqual(ctx_asym.exception.code, "RANGE_ERROR")
++
++    def test_small_terms_remainder_enclosure_and_decimal_oracle(self) -> None:
++        """Kills M01 (dropped Taylor/atanh remainder tail at small terms=4..8) and ships L2 independent Decimal oracle."""
++        with decimal.localcontext() as ctx:
++            ctx.prec = 130
++
++            def _q_to_dec(q: Fraction) -> decimal.Decimal:
++                return decimal.Decimal(q.numerator) / decimal.Decimal(q.denominator)
++
++            # Small-terms containment (terms=4, 6, 8 at prec_bits=128) MUST enclose both the 130-digit
++            # Decimal transcendental value AND the high-order (terms=40, prec_bits=256) rational enclosure.
++            # At terms=4 on x=1/2, the bare Taylor partial sum is 211/128 = 1.6484375 < exp(1/2) = 1.64872127...,
++            # so dropping `tail` in `_exp_small_nonneg` immediately violates `iv.hi >= dec_val` and `(iv.hi)^2 >= 1957/720`.
++            iv_half_t4 = exp_q(Fraction(1, 2), terms=4, prec_bits=128)
++            self.assertGreaterEqual(iv_half_t4.hi * iv_half_t4.hi, Fraction(1957, 720))
++
++            for terms in (4, 6, 8, 24):
++                for x_exp in (
++                    Fraction(-50),
++                    Fraction(-3, 2),
++                    Fraction(-1, 2),
++                    Fraction(1, 7),
++                    Fraction(1, 2),
++                    Fraction(1),
++                    Fraction(5, 2),
++                    Fraction(50),
++                ):
++                    iv_e = exp_q(x_exp, terms=terms, prec_bits=128)
++                    ref_e = exp_q(x_exp, terms=40, prec_bits=256)
++                    dec_e = _q_to_dec(x_exp).exp()
++                    self.assertLessEqual(iv_e.lo, ref_e.lo, f"exp_q({x_exp}, terms={terms}) lo > ref.lo")
++                    self.assertGreaterEqual(iv_e.hi, ref_e.hi, f"exp_q({x_exp}, terms={terms}) hi < ref.hi")
++                    self.assertLessEqual(_q_to_dec(iv_e.lo), dec_e, f"exp_q({x_exp}, terms={terms}) lo > Decimal.exp")
++                    self.assertGreaterEqual(_q_to_dec(iv_e.hi), dec_e, f"exp_q({x_exp}, terms={terms}) hi < Decimal.exp")
++
++                # Cover both u > 0 (r in (1, 2]) and u < 0 (r in [1/2, 1)) in `_ln_reduced` plus multi-octave shifts.
++                for x_ln in (
++                    Fraction(1, 100),
++                    Fraction(1, 2),
++                    Fraction(2, 3),
++                    Fraction(4, 5),
++                    Fraction(5, 4),
++                    Fraction(3, 2),
++                    Fraction(2),
++                    Fraction(100),
++                ):
++                    iv_l = ln_q(x_ln, terms=terms, prec_bits=128)
++                    ref_l = ln_q(x_ln, terms=40, prec_bits=256)
++                    dec_l = _q_to_dec(x_ln).ln()
++                    self.assertLessEqual(iv_l.lo, ref_l.lo, f"ln_q({x_ln}, terms={terms}) lo > ref.lo")
++                    self.assertGreaterEqual(iv_l.hi, ref_l.hi, f"ln_q({x_ln}, terms={terms}) hi < ref.hi")
++                    self.assertLessEqual(_q_to_dec(iv_l.lo), dec_l, f"ln_q({x_ln}, terms={terms}) lo > Decimal.ln")
++                    self.assertGreaterEqual(_q_to_dec(iv_l.hi), dec_l, f"ln_q({x_ln}, terms={terms}) hi < Decimal.ln")
++
++            for base_q, exp_q_arg in ((Fraction(3, 2), Fraction(5, 3)), (Fraction(7, 4), Fraction(-2, 3))):
++                iv_p = qi_pow(QI.point(base_q), QI.point(exp_q_arg), terms=6, prec_bits=128)
++                dec_p = (_q_to_dec(exp_q_arg) * _q_to_dec(base_q).ln()).exp()
++                self.assertLessEqual(_q_to_dec(iv_p.lo), dec_p)
++                self.assertGreaterEqual(_q_to_dec(iv_p.hi), dec_p)
++
 +
 +class TestInertiaAdapters(unittest.TestCase):
 +    """Named Inertia record and Lean-matching `legacy_tuple_agree` property."""
@@ -2193,6 +2282,8 @@ index 0000000..9440ae6
 +            sha256_hex(bytearray(b"abc"))  # type: ignore[arg-type]
 +
 +        # Reject NUL, lone surrogate, float, Fraction, out-of-range int256, non-str key, depth>64, nodes>4096.
++        self.assertEqual(MAX_INT_DIGITS, 78)
++        self.assertEqual(len(encode_zone_canon_v1_ascii(-(1 << 255))), MAX_INT_DIGITS)
 +        for bad_obj, expected_code in (
 +            ({"a": "x\x00y"}, "NUL_FORBIDDEN"),
 +            ({"a": "\ud800"}, "SURROGATE_FORBIDDEN"),
@@ -2286,6 +2377,49 @@ index 0000000..9440ae6
 +        # Reconstruction exactness check.
 +        self.assertEqual(ldlt_reconstruct(L1, d1), M1)
 +
++        # F2 code-mutant kills on `ldlt_exact`, `verify_ldlt_admit`, and `solve_ldlt`:
++        # - M08: zero leading or Schur pivot in `ldlt_exact` MUST raise structured QError("ZERO_PIVOT"), never ZeroDivisionError.
++        for singular_m in (
++            ((Fraction(0), Fraction(1)), (Fraction(1), Fraction(2))),
++            ((Fraction(1), Fraction(1)), (Fraction(1), Fraction(1))),
++        ):
++            with self.assertRaises(QError) as ctx_zp:
++                ldlt_exact(singular_m)
++            self.assertEqual(ctx_zp.exception.code, "ZERO_PIVOT")
++
++        # - M09: singular PSD matrix with d_i == 0 and exact M == L diag(d) L^T MUST be rejected by `verify_ldlt_admit`.
++        L_unit2 = ((Fraction(1), Fraction(0)), (Fraction(1), Fraction(1)))
++        for d_zero_case in ((Fraction(2), Fraction(0)), (Fraction(0), Fraction(2))):
++            M_psd = ldlt_reconstruct(L_unit2, d_zero_case)
++            self.assertFalse(verify_ldlt_admit(M_psd, L_unit2, d_zero_case))
++
++        # - Non-unit diagonal in L with exact M == L diag(d) L^T and d > 0 MUST be rejected.
++        L_nonunit = ((Fraction(2), Fraction(0)), (Fraction(0), Fraction(1)))
++        d_pos2 = (Fraction(2), Fraction(5))
++        self.assertFalse(verify_ldlt_admit(ldlt_reconstruct(L_nonunit, d_pos2), L_nonunit, d_pos2))
++
++        # - M10: non-zero upper-triangular entry in L with exact M == L diag(d) L^T, unit diagonal, and d > 0 MUST be rejected.
++        L_upper = ((Fraction(1), Fraction(3)), (Fraction(0), Fraction(1)))
++        M_upper = ldlt_reconstruct(L_upper, d_pos2)
++        self.assertFalse(verify_ldlt_admit(M_upper, L_upper, d_pos2))
++
++        # - `solve_ldlt` rejects non-unit diagonal, non-zero upper entry, and zero pivot with structured QError.
++        with self.assertRaises(QError) as ctx_s1:
++            solve_ldlt(L_nonunit, d_pos2, (Fraction(1), Fraction(1)))
++        self.assertEqual(ctx_s1.exception.code, "UNIT_LOWER_ERROR")
++        with self.assertRaises(QError) as ctx_s2:
++            solve_ldlt(L_upper, d_pos2, (Fraction(1), Fraction(1)))
++        self.assertEqual(ctx_s2.exception.code, "UNIT_LOWER_ERROR")
++        with self.assertRaises(QError) as ctx_s3:
++            solve_ldlt(L_unit2, (Fraction(2), Fraction(0)), (Fraction(1), Fraction(1)))
++        self.assertEqual(ctx_s3.exception.code, "ZERO_PIVOT")
++
++        # - Semidefinite boundary `v != 0` with `v^T M v == 0` proves `M` is NOT strictly positive definite (`verify_refuse_witness` True).
++        M_semi = ldlt_reconstruct(L_unit2, (Fraction(2), Fraction(0)))
++        ok_semi, qv_semi = verify_refuse_witness(M_semi, (Fraction(1), Fraction(-1)))
++        self.assertTrue(ok_semi)
++        self.assertEqual(qv_semi, Fraction(0))
++
 +    def test_farkas_eq_and_ineq_reject_hollow_and_perturbed_witnesses(self) -> None:
 +        doc = _load_json("cx6_farkas_golden.json")
 +        L_cx = signed_laplacian(doc["system"]["cx6_dale_signed_synapses"])
@@ -2315,9 +2449,15 @@ index 0000000..9440ae6
 +        # Negative p entry rejected even if p^T A = 0 and p^T b < 0.
 +        ok_neg, _ = verify_farkas_ineq(A_in, (Fraction(1), Fraction(0)), (Fraction(-1), Fraction(-1)))
 +        self.assertFalse(ok_neg)
-+        # Non-negative p^T b >= 0 rejected.
++        # Non-negative p^T b > 0 rejected.
 +        ok_posb, _ = verify_farkas_ineq(A_in, (Fraction(1), Fraction(0)), (Fraction(1), Fraction(1)))
 +        self.assertFalse(ok_posb)
++        # M14: Exact boundary `p^T b == 0` (feasible x = 1 for x <= 1, -x <= -1) MUST be rejected by BOTH ineq and eq verifiers.
++        b_eq_zero = (Fraction(1), Fraction(-1))
++        ok_zero_ineq, _ = verify_farkas_ineq(A_in, b_eq_zero, (Fraction(1), Fraction(1)))
++        self.assertFalse(ok_zero_ineq)
++        ok_zero_eq, _ = verify_farkas_eq(A_in, b_eq_zero, (Fraction(1), Fraction(1)))
++        self.assertFalse(ok_zero_eq)
 +        # p^T A != 0 rejected.
 +        ok_bad_a, _ = verify_farkas_ineq(A_in, b_in, (Fraction(2), Fraction(1)))
 +        self.assertFalse(ok_bad_a)

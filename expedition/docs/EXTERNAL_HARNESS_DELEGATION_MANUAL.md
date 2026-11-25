@@ -1,6 +1,6 @@
 # External Harness Delegation Manual
 
-Compact operational reference for delegating read-only research, design, engineering, and adversarial review tasks across the 6 installed external agent harnesses. Extracted directly from each harness's live installed CLI documentation (`--help`, `config schema`, `models`, `tools list`).
+Compact operational reference for delegating read-only research, design, engineering, and adversarial review tasks across the 7 installed external agent harnesses. Extracted directly from each harness's live installed CLI documentation (`--help`, `config schema`, `models`, `tools list`).
 
 ## Universal Rules (All Harnesses)
 
@@ -11,6 +11,7 @@ Compact operational reference for delegating read-only research, design, enginee
 5. **Quote Prompts Safely:** Always build prompts with a single-quoted heredoc (`PROMPT=$(cat <<'EOF' ... EOF)`) or `--prompt-file` / `--query-file` — never double-quoted strings containing backticks or `$`.
 6. **Isolated Python Invocations (`-I`):** `python3 -I` ignores `PYTHONPATH` and cwd (and system `python3` lacks `sympy`). For `sympy`-based repos (e.g. `aska-physical/*`), specify `/home/shahid/.venvs/aletheia-gpu/bin/python -I -B`; for `src/`- or `scripts/`-layout repos, pass `PYTHONPATH=src python3 -B` or insert the path via `sys.path.insert(0, ...)` inside `-I` inline probes.
 7. **Anti-Context-Bloat Throughput Rule (1–2 Bash Calls):** Never let an agent spend 8–10 turns calling `read_file` on 100+ KB scripts before running checks — multi-MB context bloat triggers `deadline` timeouts even on zero-tool harvests. Instruct 1–2 concise batched `bash` scripts (`python3 -I -B - <<'PY' ... PY` with `sys.path.insert(0, '.')`) with compact stdout (`< 4 KB`) and targeted line reads only for citations/failures.
+8. **Positional `<path>` Before `--scripts` & Environment Traps:** In `aletheia audit-check`, `--scripts` uses greedy `nargs="*"` — always pass a SINGLE positional `<path>` **before** `--scripts <f1> <f2>` (`audit-check <path> --strict-ancestors --safety-scan --scripts ...`; two paths like `audit-check scripts tests` fail `exit 2`). Do NOT run `--strict-ancestors` on `/tmp/*` worktrees (`/tmp` mode `0o1777` always fails `--strict-ancestors`) — verify `--strict-ancestors` on clean non-`/tmp` repo roots. Also pass `python3 -B -m aletheia ...` (NOT `-I`, unless `aletheia` is installed in site-packages, since `-I` strips `cwd`), and use `safetensors.safe_open(..., framework="pt", device="cpu")` when loading offline `bfloat16` weights (`numpy` raises `TypeError` on `bfloat16`).
 
 ---
 
@@ -24,6 +25,7 @@ Compact operational reference for delegating read-only research, design, enginee
 | **OpenCode** | `v2.4.1` | `cd <dir> &&` | `opencode run --auto` | `--auto` + read-only prompt; `--archived` hides CI runs from session list | `opencode run --auto -s <ses_id> -m <model>` *(list via `opencode session list`)* |
 | **CommandCode** | `1.93.3` | `cd <dir> &&` | `-p "<prompt>"` | `-t --permission-mode plan --no-session --skip-onboarding` | `-r <id>` / `--session <id\|path>` *(if `--no-session` omitted)* |
 | **Hermes Agent** | `v0.23.4` | `--in <dir>` | `hermes -z "<prompt>"` or `hermes chat --oneshot -Q` | `-t file,terminal` (or `-t file` pure read) + `--run-budget <sec>` + `--ignore-rules` | `hermes chat --resume <sid> --oneshot -Q` *(list via `hermes sessions list`)* |
+| **Qwen Code** | `0.28.4` | `cd <dir> &&` *(plus `--add-dir`)* | positional `"$PROMPT"` *(defaults one-shot)* | `--approval-mode plan` (pure read) or `--approval-mode yolo --exclude-tools edit write_file enter_worktree agent save_memory manage_memory` | `-r <id>` / `-c` (`qwen sessions list`; omit `--chat-recording=false`) |
 
 ---
 
@@ -94,7 +96,7 @@ PYTHONDONTWRITEBYTECODE=1 timeout 300 grok \
   -m grok-4.7-build-fast \
   --reasoning-effort low \
   --no-subagents \
-  --max-turns 8 \
+  --max-turns 14 \
   --always-approve \
   --no-memory \
   --disallowed-tools search_replace \
@@ -153,6 +155,7 @@ PYTHONDONTWRITEBYTECODE=1 timeout 480 grok \
   2. **Always override with `-m grok-4.7-build-fast --reasoning-effort low` when harvesting stalled heavy `grok-4.7` sessions:** Without `-m grok-4.7-build-fast`, `grok -r` stays on heavy `grok-4.7` and often times out at `120–240s`; passing `-m grok-4.7-build-fast --reasoning-effort low` harvests `15+ KB` reports reliably in `40–90s`.
   3. **Always pass exact file/repo paths in the prompt:** Give exact absolute paths so turn 1 reads source directly.
   4. **Sessions are scoped to `--cwd`:** Run `cd <original-dir> && grok sessions list` to see sessions for that directory (`grok export <uuid>` exports transcripts as Markdown).
+  5. **Prevent `Max turns reached` on read+test audits:** If prompting multiple targeted file reads plus shell tests/mutants, set `--max-turns 14` (or batch file inspection inside `run_terminal_command`); if `Max turns reached` hits right after reads, `-r <uuid> --max-turns 5 --disallowed-tools read_file,grep,list_dir,search_replace` executes the remaining shell batch and emits the report cleanly in ~2m.
 
 ---
 
@@ -169,7 +172,7 @@ PYTHONDONTWRITEBYTECODE=1 timeout 360 ~/.local/bin/vibe \
   --auto-approve \
   --enabled-tools bash \
   --enabled-tools read_file \
-  --max-turns 12 \
+  --max-turns 22 \
   --time-limit 330 \
   -p "<prompt>" > "$OUT/out.md" 2> "$OUT/out.stderr"
 ```
@@ -198,7 +201,7 @@ PYTHONDONTWRITEBYTECODE=1 timeout 360 ~/.local/bin/vibe \
     -p "Do NOT call any tools. Emit your complete, self-contained report."
   ```
 - **Gotchas:**
-  1. **NEVER pass `--model` with `--resume`:** `--model` is only valid for new sessions.
+  1. **Use `--model <ID>` on new sessions (no `-m` short flag!), and NEVER pass `--model` with `--resume`:** Vibe rejects `-m` (`exit 1`) on new runs, and `--model` is disallowed with `--resume`.
   2. **`--trust` alone denies headless `bash`:** Without `--auto-approve`, Vibe logs `Tool call denied: file_system.bash (needs approval, which a headless run cannot give)` and burns turns.
   3. **Use `--enabled-tools bash --enabled-tools read_file` (do NOT disable `read_file` or pass `grep`):** Vibe auto-spools long `bash` outputs to disk and requires `read_file` to inspect them; passing `--enabled-tools bash --enabled-tools read_file` cleanly removes `edit`/`write_file` from the schema while keeping spooled-output reading intact (`grep` is not a valid Vibe tool name).
   4. **Specify `"Respond strictly in English"` & validate Flash outputs:** `zai-glm-5-3-flash` occasionally replies in Chinese or emits an off-topic remote classifier refusal — always check verbatim English receipts and fail over cleanly to `zai-glm-5-3` / `deepseek-v4-1-flash-1017` / `grok-4.7-build-fast`. `deepseek-v4-1-flash-1017` + 1-turn zero-tool `--resume "$SID"` reliably delivers `20+ KB` publication-grade English reports. `mistral-large-4-0` can stall `>4 min/turn` during peak load; fail over cleanly rather than waiting.
@@ -313,3 +316,52 @@ PYTHONDONTWRITEBYTECODE=1 timeout 300 hermes \
 ### Gotchas
 - `hermes chat --oneshot -Q` prints `session_id: ...` to stderr (keep stdout clean by redirecting `2> out.stderr`); top-level `hermes -z` omits even that line and supports `--usage-file <path>` for cost/token accounting.
 - Default model in `~/.hermes/config.yaml` is configured on provider `nous` (`tencent/hy4-flash:free`); override with `-m` / `--provider` if a specific model is requested.
+
+---
+
+## 7. Qwen Code CLI (`qwen 0.28.4`)
+
+**Best for:** High-context (`1M`) architectural/codebase verification and fast multi-vendor runs (`qwen4-max` + QwenCloud Token Plan endpoints).
+
+### Canonical Commands
+```bash
+# Pure static read-only analysis (no shell execution):
+cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 360 qwen \
+  -m qwen4-max \
+  --approval-mode plan \
+  --chat-recording=false \
+  --max-session-turns 12 \
+  --max-wall-time 330 \
+  --output-format text \
+  "$PROMPT" > "$OUT/out.md" 2> "$OUT/out.stderr"
+
+# Read-only code/test audit needing shell tests (write/edit tools hard-excluded!):
+cd <dir> && PYTHONDONTWRITEBYTECODE=1 QWEN_CODE_SUPPRESS_YOLO_WARNING=1 timeout 420 qwen \
+  -m qwen4-max \
+  --advisor off \
+  --add-dir /tmp \
+  --approval-mode yolo \
+  --exclude-tools edit write_file enter_worktree agent save_memory manage_memory \
+  --max-session-turns 22 \
+  --max-wall-time 380 \
+  --output-format text \
+  "$PROMPT" > "$OUT/out.md" 2> "$OUT/out.stderr"
+```
+
+### Verified Models (`~/.qwen/settings.json` `modelProviders.openai`)
+- `qwen4-max` *(default `xhigh`, `1M` ctx — flagship verifier)* | `qwen3.8-max` | `qwen3.7-plus` | `qwen3.8-flash`
+- Also configured on QwenCloud Token Plan: `deepseek-v4-pro-0813`, `deepseek-v4.1-flash`, `glm-5.3`.
+
+### Key Flags & Tool Names (from `qwen --help` & `ToolNames`)
+- Positional `"$PROMPT"`: Headless one-shot text mode (`-p` deprecated; use `--output-format text|json|stream-json`).
+- `--approval-mode <plan|default|auto-edit|auto|yolo>`: `plan` blocks both edits and shell commands; `yolo` + `--exclude-tools edit write_file ...` permits headless shell tests without file edits.
+- **Built-in tool names:** `read_file`, `glob`, `grep_search`, `run_shell_command`, `edit`, `write_file`, `enter_worktree`, `exit_worktree`, `agent`, `lsp`, `save_memory`, `manage_memory`.
+- `--max-session-turns <N>`, `--max-wall-time <sec|5m>` *(exits `55` on exceed)*, `--max-tool-calls <N>` *(exits `55`)*, `--add-dir` (`--include-directories`), `--chat-recording=false`, `-r <id>` / `qwen sessions list`, `--json-schema`, `--advisor off`.
+
+### Gotchas
+1. **NEVER pass `--bare` without `--auth-type openai`:** `--bare` skips loading `security.auth.selectedType` from settings, failing immediately with `No auth type is selected`.
+2. **`--max-session-turns <= 14` risks `RC=53` on chunked file reads + shell checks:** Always set `--max-session-turns >= 22` when auditing multi-file/large targets (or instruct batching inspection inside read-only shell commands), and keep recording enabled if `-r <session-id>` recovery might be needed.
+3. **Place a non-array flag (`--output-format text`) AFTER yargs `[array]` options (`--exclude-tools ...`, `--add-dir ...`)** before positional `"$PROMPT"`, so the prompt is not parsed as an extra tool/directory argument.
+4. **Always pass `--advisor off` on batched headless audits** to avoid advisor latency overhead triggering `--max-wall-time` (`RC=55`), and omit `--chat-recording=false` on complex runs if `-r <session-id>` recovery might be needed.
+5. **Prevent bash stop-on-first-failure (`set -e`) masking multi-check batches:** When asking any headless harness to run `twin-check` + `audit-check` + `diff` in one shell command, explicitly instruct running each sub-check independently regardless of individual exit code so one non-zero gate does not skip the rest.
+6. **`--exclude-tools edit` also guards `run_shell_command` (`extractShellOperationsAcrossCommands`):** Shell commands containing `rm`, `cp`, `mv`, `>`/`>>` redirects, or `-o` build outputs fail with `Matching deny rule: "edit"`. For Qwen shell runs, instruct purely read-only commands with zero redirections or cleanups; route `/tmp` build/mutant suites requiring `rm`/`-o` to Grok or Vibe instead.
