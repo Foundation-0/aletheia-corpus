@@ -1,0 +1,40 @@
+# AUDIT-208-S108-EXT1 — Independent Cross-Family Code & Protocol Audit of `Track S108` (`51` GPU Runs)
+
+- **Report ID:** `AUDIT-208-S108-EXT1`
+- **Date:** 2026-11-25
+- **Target:** `track-s108-tokenizer-looping-bridge/` (`13` files) audited against immutable `notes/sphere_pi_forces_2026_11_25/PREREG_S108_TOKENIZER_CROSS_POLLINATION_INKLING_LOOP.md` and `PREREG_S107_S108_AMENDMENT1_COUNCIL_HARDENING.md`
+- **External Collaborator Provenance:** Zhipu GLM 5.3 (`zai-glm-5-3`, Mistral Vibe CLI `vibe 3.1.4`, session `a67bb33f-aa19-ca6b-8852-83435c2907ee`, resumed across deadline pauses via `--disabled-tools bash --disabled-tools read_file`, strict read-only CPU-only `CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1`, zero GPU touch, zero model/CLI identity in prompt per `SOP-11`)
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` blocking scientific/gate defects; `5` rigorous code/protocol/hygiene notes) — All `13/13` files unchanged pre & post, immutable PREREG SHAs (`f0343be8...`, `5a9ddf08...`), locked protocol dumps, canonical `result_sha256` (`3/3`), file-disjoint `4`-domain corpus digests (`4/4` re-derived exact), Zone-B hardware receipts (`3/3` clean), direct `3`-mode CPU preflight (`7/7 ×3`), and all `H8a`/`H8b`/`H8c` paired-seed recomputations reproduce verbatim.
+
+---
+
+## 1. File Integrity, Immutable Protocol Binding & Pre-Flight Parity — `PASS`
+
+- **Directory & Static Hygiene (`13/13` Unchanged):** `13` files (`3` `.py`, `REPORT_S108_GPU_EVAL.md`, `3` Zone-B receipts, `3×2` files in `gpu_results_h8{a,b,c}/` at `0o600`), `0` weights (`.pt/.pth/.safetensors/.ckpt/.bin`), `0` `__pycache__`/`.pyc` pre & post, AST `bare_asserts=0` and `acos_calls=0` across all `3` `.py` files, `0` `/home/` leaks. *(An intermediate spurious `DIFF` printed on `s108_tokenizer_loop_ops.py` was confirmed by `read_file` to be a transcription typo in the reviewer's comparison literal vs unchanged live SHA `1405959fb75bd7aff4dbfb661494961e773d27f435f43a87778f258de95f65ad`.)*
+- **Immutable Protocol & Canonical Hash Binding:**
+  - `PREREG_S108` (`f0343be88c9f0702855b0631abcf68199bebae93b36e4690aa5ada7eab3628a8`) `== parent_preregistration_sha256` ×6; `AMENDMENT1` (`5a9ddf089adb378c339d6f0e85b40cab673e80e6161f0f6725aef52728483194`) `== amendment1_sha256` ×6.
+  - `result_sha256` recomputed (`h8a`: `50b1723871bd...`, `h8b`: `10200bbb5ebc...`, `h8c`: `c04499a9cc41...`) `==` stored ×3; `s108_locked_protocol.json` files are byte-exact canonical JSON + `\n` (`protocol_sha256`: `a206684b...`, `9640e7c6...`, `6c832bcf...`) ×3.
+  - **4-Domain Corpus Split Re-Derivation:** Live replay at `262,144` B train / `87,381` B eval reproduced exact locked `sha256(train || 0x00 || eval)` digests for all 4 domains (`english` `c7767b125fd4...`, `python` `eb47ed59b433...`, `arabic` `6d5afa8819f4...`, `abios_calculus` `2773d7b08fba...`, `hash_match=True sizes_match=True` ×4).
+- **Direct 3-Mode CPU Pre-Flight (venv Python, `CUDA_VISIBLE_DEVICES=""`):** `-I -B`, `-I -O -B`, `-I -B -W error` all return `rc=0, Ran 7 tests OK`, `__pycache__=0`.
+- **`aletheia audit-check` Finding:** System `python3` without `--scripts` passes (`json=9, crlf=0, pycache=0, leak=0, bare_assert=0, safety=0, rc=0`). Venv `audit-check --strict-ancestors --safety-scan --scripts s108_cpu_preflight.py` passes all static/ancestor/safety gates **except `r4_scripts_checked=1, r4_scripts_passed=0` (`one or more scripts failed R4 3-mode parity`)** — matching `AUDIT-208-S108-EXT2` (`test_07` smoke output hashes runtime clock/elapsed).
+- **Zone-B Receipts (`3/3` Clean):** `mlos_zone_b_h8{a,b,c}_receipt.json` (`29f54ccbb58d...`, `6ac0670334f2...`, `412b280a0e5c...`) all record `clean_hardware_run=True`, `anomalies=[]`, `exit_code=0`, `compute_vram_mib=0` start/end (`161,013 / 73,610 / 113,162 ms`).
+
+---
+
+## 2. Amendment-1 Architecture & Independent Statistical Recomputation — `PASS`
+
+- **`H8a` (`FALSIFIED`):** `HybridKronSphereEmbedding.raw_blocks` unit-normalizes factors pre-Kronecker; `(\sqrt{0.5}, \sqrt{0.25}, \sqrt{0.25})` sum-to-1 squared gammas map disjoint slices inside `BlockStructuredProj` (recounted `54,272` embed + `8,655,744` non-embed exact); scale-gauge `test_02` holds at `||B_p||=1e6` (`0.25/0.25`, `0.0` Rank-1 Thm-8); `flat_bpe_sphere` control added (`+0.0652%` parity). Recomputed vs `flat_bpe`: **`+0.211632 (+8.5466%, SE=0.006954, z=+30.4342)`** `ar+ab`, **`+0.140289 (+5.2810%, SE=0.004004, z=+35.0396)`** `en+py`; vs `rank1` `+0.3161% z=0.6531`; vs `randpair` `+0.2218% z=1.0686`.
+- **`H8b` (`FALSIFIED`):** Zero `acos`/`arccos`; closed-form spherical parallel transport `c_t = 0.5(1 - <v_t, P(v_{t-1})>)` gives `<1e-5` great-circle turning (`test_04`) and `<1e-5` future-byte/streaming causality (`test_05`); identical `512`-B UTF-8 windows across all 5 arms (`bpe_std` parity); `D=(1,10)` Turing nucleation `growth=1.3318, period=3.2222, peaks=10, nucleated=True` vs `D=(5,5)` `growth=0.0, period=32.0, peaks=0, nucleated=False`. Recomputed `spherepatch_geodesic2` (`avg_plen=1.0202`) vs `hnet` **`+11.1817% z=6.1714`**, `fixed4` **`+14.1014% z=9.8086`**, `blt` **`+17.3983% z=16.1569`**, `bpe` **`+87.8488% z=40.5909`**.
+- **`H8c` Part 1 (`FALSIFIED`):** `allocate_exact_loop_budget` yields `sum(r)==2N` (`4,096` patches/batch -> `8,192`) & `exact_mean_r=2.000000` on `9/9` runs; `SafeHopfLoopCore` drift `1.1920929e-07 < 1e-4`, `rho` `0.876–0.974 < 1`, future-router causality diff `0.0`. Adaptive vs uniform **`-0.0256% z=-0.1848`**, vs random **`+0.0539% z=+0.5365`**.
+- **`H8c` Part 2 (`CONFIRMED` vs `parallel_mtp8`; `PARTIAL` vs `local_ar`):** `ParallelMTP8Head` structurally ignores autoregressive context (`_ = (target_bytes, unroll)`, drift `0.0000`) and carries the largest params (`1,905,415` vs `1,756,423` `markov` vs `1,610,119` `local_ar`). `markov` vs `parallel` TF: **`-0.887114 BPB (-19.3361%, SE=0.014013, z=-63.306)`**; `markov` vs `local_ar` TF `+2.5490% z=6.2114`, unrolled `5.2840 vs 6.0296` (**`-12.37%`** exposure-bias gain).
+- **`H8c` Part 3 (`PARTIAL`):** `pack_cell` header+payload+SHA256 = `32` payload + `320` framing = `352` wire bits (`valueError` on 1-bit tamper; frozen judge `requires_grad_(False)`): hash `100% ×3`, field `0.9974`, exact `0.9896`, counterfactual edit `0.9987`.
+
+---
+
+## 3. Protocol & Implementation Precision Nits (`0` Blockers)
+
+1. **`--scripts s108_cpu_preflight.py` Fails R4 Parity:** Direct 3-mode runs pass `7/7 OK ×3`, whereas `audit-check --scripts s108_cpu_preflight.py` reports `r4_scripts_passed: 0` (`REPORT_S108_GPU_EVAL.md` only claimed `--strict-ancestors --safety-scan` `PASS ×2`, without `--scripts`). Must stabilize smoke stdout or isolate `*_audit.py` before staging PRs.
+2. **Iso-Parameter `+-0.5%` Tolerance Not Satisfied Literally:** `H8a` `hybrid` (`8.71M`) is `-14.8%` vs `flat_bpe` (`10.23M`; `reinvest` `9.89M` is `-3.3%` params & `+14.0%` FLOPs); `H8b` `bpe_std` (`4.20M`) vs byte arms (`2.22–2.24M`); `H8c-P2` spans `1.61–1.91M`. Graded falsifications rest on exact-parity or advantaged controls (`flat` FLOPs `19.66M`, `fixed_byte4` exact `2.22M`, `parallel_mtp8` `1.91M > 1.76M`), keeping verdict direction robust.
+3. **`Amendment §6` Bit-Budget Equalization & Strict `PARTIAL` Framing:** `H8c-P3` compares natural sizes (`16/144/344/352` bits) rather than equalized total-wire bit budgets and leaves the prereg `0.4272` gauge gap criterion unmeasured (`PARTIAL` is an honest refinement over strict binary `FALSIFIED` on total wire `352 > 144`).
+4. **`H8c-P2` Equal-Param BPE Omission:** `grading.part2_verdict=CONFIRMED` tests only Markov-vs-Parallel without an equal-param BPE comparator (`REPORT`'s `"CONFIRMED vs parallel; PARTIAL vs LocalAR"` prose states the honest scope).
+5. **Minor Code/Metric Precision Notes:** `BLT` entropy signal is 1-position lagged ($H(b_{t-1}|b_{<t-1})$); learned routers miss `C ~ 4–6` patch target (`blt 1.30, hnet ~3.25, geodesic 1.02`); `count_model_params` counts input embedding only so untied `lm_head` (`1.57M`) enters `"non_embed"`; corpus `262 KB`/domain < `~15M` prereg target (disclosed in REPORT).

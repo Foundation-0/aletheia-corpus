@@ -5076,6 +5076,46 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Provenance:** `claude-opus-5-5` (`claude 2.1.332`, session `f3cbb8de-b0b4-47c8-a6e5-70c2fd8dddba`, resumed cleanly, `--strict-mcp-config --effort medium`), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero model identity in prompt per `SOP-11`
 - **Verdict:** **`VERIFIED_WITH_NITS`** (`0` code defects; prior `by iterate 1sorry`/`0b1admit`/`0o1admit` zero-days CLOSED) — `DIRTY=0, 0 __pycache__, DCO=1` on `HEAD`, `+214/-174` delta (`+2,237/-81` PR) matches `notes/pr34_refreshed_body.md`, `probes = (` indent fixed, all `14` static probes flagged, live `Lean 4.36.0` confirms `iterate 1sorry`/`1admit`/`0x1sorry`/`0b1admit`/`0o1admit` (`rc=0` in Lean -> FLAGGED) & **`iterate 0x1admit`** fails `Lean rc=1` (`0x1ad` + `mit`, non-escape), `0` FP on `x'1e3'`/`p.1 + h'.1` & `39/39` `origin/main` `.lean` files, **`9/9 OK ×3 -I`** + resolved `run_r4_script_check` without `lean` (`skip_parity=True, 9 ran, 1 skip ×3`), **`tests/run_all.py 178/178 OK ×3 -I`**, `audit-check` repo & `4/4` isolated `rc=0`, `cites_known_audits OK`, `merge-tree RC=0`.
 
+---
+### `AUDIT-207-S107-EXT2` — Independent Cross-Family Audit of Completed `Track S107` (`111/111` GPU Runs, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-207-S107-EXT2.md`
+- **Target:** `track-s107-hypersphere-transformer/` (`12` deliverables) vs immutable `PREREG_S107_NATIVE_HYPERSPHERE_TRANSFORMER.md` + `PREREG_S107_S108_AMENDMENT1_COUNCIL_HARDENING.md`
+- **Provenance:** `grok-4.7-build-fast` (`--reasoning-effort low`, Grok CLI `1.0.92`, session `01a2139b-2b0f-7d23-9eb8-e598a3861bc6`, resumed cleanly), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero GPU touch, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` defects; `4` minor corpus-header/coincident-`A5`/label-strictness/docstring nits) — `12/12` SHA-256 unchanged pre/post, `0` weights, `0` `__pycache__`, `0` bare `assert`s, `0` `/home/` leaks, `audit-check --strict-ancestors --safety-scan PASS`, CPU preflight **`9/9 PASS ×3 -I`** (`fc493a4f...` bit-identical), `3/3` Zone-B `mlos` `clean_hardware_run=true, anomalies=[]`, `<=0.20%` param & `<=1.33%` FLOP parity, disjoint train/eval splits verified (`H7a`: `43a81400…`/`ee88d7b3…`; `H7b/H7c`: `ea2f47fa…`/`10024fe4…`), paired-seed recomputation matches **`H7a FALSIFIED`**, **`H7c PARTIAL`** (`-5.293%`/`-9.440%`/`-12.531%`, `RandRotClock` `2.6378`, `R=6` `8.070 BPB`), and **`H7b PARTIAL`** (`T=2048` `-7.372% z=-13.318` vs `RoPE-2D-nGPT`, `-8.132%` vs `Block4`, `-15.378%` vs `RoPE-Std`, `-4.927%` vs `LieRE-4D`, zero $S_3$/$A_5$ gain & notes identical 4-arm `nGPT A5` accuracies near `1.667%` chance).
+
+---
+### `AUDIT-207-S107-QWEN4MAX` — Independent Cross-Family Audit of Completed `Track S107` (`111/111` GPU Runs, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-207-S107-QWEN4MAX.md`
+- **Target:** `track-s107-hypersphere-transformer/` (`12` deliverables) vs immutable `PREREG_S107_NATIVE_HYPERSPHERE_TRANSFORMER.md` + `PREREG_S107_S108_AMENDMENT1_COUNCIL_HARDENING.md`
+- **Provenance:** `qwen4-max` (`qwen 0.28.4`, session `955795f4-76c1-4ae0-84f4-04052636b4c5`, recovered cleanly via `qwen -r`), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero GPU touch, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` gate/science defects; `D1` corpus-header discrepancy + `D2` stale `PREFLIGHT_REPORT.md` `b20efe64…` vs refreshed `fc493a4f…` adjudicated + minor implementation/method nits) — `12/12` + `2/2` PREREG SHA-256 identical pre/post, `0` weights/`__pycache__`/bare asserts/`/home/` leaks, venv `audit-check --scripts PASS`, **`9/9 PASS ×3 -I`** (`127f3479…` / `fc493a4f…` bit-identical), `3/3` Zone-B clean, causal attention & $SU(2)$ Hillis–Steele scan (`5.7e-7`) + Hopf/SLERP (`1.2e-7`) algebra verified, raw JSON recomputation matches stored summaries (`<=5e-7`) across `111/111` runs (**`H7a FALSIFIED`**, **`H7c PARTIAL`**, **`H7b PARTIAL`**).
+
+---
+### `AUDIT-208-S108-EXT2` — Independent Cross-Family Audit of Completed `Track S108` (`51` GPU Runs, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-208-S108-EXT2.md`
+- **Target:** `track-s108-tokenizer-looping-bridge/` (`13` files) vs immutable `PREREG_S108_TOKENIZER_CROSS_POLLINATION_INKLING_LOOP.md` + `PREREG_S107_S108_AMENDMENT1_COUNCIL_HARDENING.md`
+- **Provenance:** `grok-4.7-build-fast` (`--reasoning-effort low`, Grok CLI `1.0.92`, session `01a213a8-ccf9-7d83-b7c3-e1d96a145aa2`, resumed cleanly), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero GPU touch, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` blocking scientific defects; `1` actionable pre-staging R4 parity nit when passing `--scripts s108_cpu_preflight.py` due to `test_07` printing time/elapsed-dependent hashes + `4` minor precision nits) — `13/13` SHA-256 identical pre/post, `0` weights/`__pycache__`/bare asserts/`arccos`/`/home/` leaks, `PREREG` pins (`f0343be8…`, `5a9ddf08…`) & `result_sha256` exact, direct `s108_cpu_preflight.py` **`7/7 OK ×3 -I`**, `3/3` Zone-B clean, live 4-domain corpus split replay exact (`0` overlap), independent paired recomputation matches **`H8a FALSIFIED`** (`+8.547% z=+30.434`, `28.98×`), **`H8b FALSIFIED`** (`avg_plen=1.020`, `+11.182%..+87.849%`, Turing `3.2222` vs `0.0`), **`H8c` Part 1 `FALSIFIED`**, **Part 2 `CONFIRMED` vs `parallel_mtp8`** (`-19.336% z=-63.306`) & **`PARTIAL` vs `local_ar`** (`-12.366%` unrolled), **Part 3 `PARTIAL`** (`100%` SHA-256, `99.74%` field, `99.87%` edit, `32/352` bits).
+
+---
+### `AUDIT-207-STAGE-EXT` — External Staging Delta Sign-Off of `Track S107` (`Foundation-0/aletheia`, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-207-S107-EXT2.md` (§5 Staging Delta Sign-Off)
+- **Target:** `publish/aletheia-s107-hypersphere-transformer/` (`feat/evidence-track-s107-hypersphere-transformer @ 0da35e4c13cd` atop `origin/main @ 61b9d4b2d2a2`)
+- **Provenance:** `zai-glm-5-3-flash` (`vibe 3.1.4`, session `74679b56-fc7b-36cd-2615-40e9713b8dac`, raw journal stdout cross-checked), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero GPU touch, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED`** (`0` defects) — `DIRTY=0, 0 __pycache__, DCO=1`, strictly `18` additive files (`+8,982/-0`, `0` weights/`/home/` leaks/`AUDIT-*`/bare asserts), `12/12` source bit-parity (`9` flat + `3` `gpu_harnesses/*`), `D1`/`D2` + `3.913x` + Haar $O(d)$ + `PARTIAL` rationale closed, system `/usr/bin/python3` `41/41` `evidence-tracks` glob OK, `--check RC=0`, `test_s107_hypersphere_audit_r5.py` **`8/8 OK ×3 -I`**, **`tests/run_all.py 173/173 OK`**, `audit-check --strict-ancestors --safety-scan RC=0`, `twin-check unknown=0`, `merge-tree RC=0` (`93cecd25…`).
+
+---
+### `AUDIT-208-S108-EXT1` — Independent Cross-Family Code & Protocol Audit of `Track S108` (`51` GPU Runs, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-208-S108-EXT1.md`
+- **Target:** `track-s108-tokenizer-looping-bridge/` (`13` files) vs immutable `PREREG_S108_TOKENIZER_CROSS_POLLINATION_INKLING_LOOP.md` + `PREREG_S107_S108_AMENDMENT1_COUNCIL_HARDENING.md`
+- **Provenance:** `zai-glm-5-3` (`vibe 3.1.4`, session `a67bb33f-aa19-ca6b-8852-83435c2907ee`, resumed cleanly), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero GPU touch, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_NITS`** (`0` gate/science blockers; `5` protocol/code/R4 precision notes) — `13/13` files unchanged pre/post, `0` weights/`__pycache__`/bare asserts/`arccos`/`/home/` leaks, immutable PREREG SHAs (`f0343be8…`, `5a9ddf08…`), canonical `result_sha256`/`protocol_sha256` (`3/3`), and live 4-domain corpus splits (`4/4`) re-derived identically, `3/3` Zone-B receipts clean, direct CPU preflight **`7/7 OK ×3 -I`** (confirms `--scripts` R4 stdout mismatch `r4_scripts_passed=0` while non-`--scripts` `audit-check` passes), independent paired recomputation matches **`H8a FALSIFIED`**, **`H8b FALSIFIED`**, **`H8c` Part 1 `FALSIFIED`**, **Part 2 `CONFIRMED` vs `parallel_mtp8`** (`-19.3361% z=-63.306`, `-12.37%` unrolled), & **Part 3 `PARTIAL`**; flags iso-param tolerance (`-14.8%` `H8a`, no Part-2 BPE arm, `BLT` 1-step lag, un-equalized bit budgets).
+
+
+
+
+
+
 
 
 

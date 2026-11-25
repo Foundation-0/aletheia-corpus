@@ -141,6 +141,84 @@ class DeterministicByteBPE:
         return b"".join(self.id_to_bytes[int(t)] for t in token_ids)
 
 
+class FastByteLevelBPE:
+    """Lossless Rust-backed ByteLevel BPE (via `tokenizers`) with exact raw-byte round-trip.
+
+    Falls back cleanly to pure-Python DeterministicByteBPE if `tokenizers` is unavailable.
+    Trained strictly on train bytes; exposes `id_to_bytes` for MorphStructPairCodec.
+    """
+
+    def __init__(self, vocab_size: int = 4096) -> None:
+        if vocab_size < 256:
+            raise ValueError(f"vocab_size must be >= 256, got {vocab_size}")
+        self.target_vocab_size = int(vocab_size)
+        self._tok: Any = None
+        self._fallback: DeterministicByteBPE | None = None
+        self.id_to_bytes: list[bytes] = []
+        # GPT-2 byte-to-unicode bijection used by HuggingFace ByteLevel pre-tokenizer
+        bs = list(range(ord("!"), ord("~") + 1)) + list(range(ord("¡"), ord("¬") + 1)) + list(range(ord("®"), ord("ÿ") + 1))
+        cs = list(bs)
+        n = 0
+        for b in range(256):
+            if b not in bs:
+                bs.append(b)
+                cs.append(256 + n)
+                n += 1
+        self._byte_to_char = {b: chr(c) for b, c in zip(bs, cs)}
+        self._char_to_byte = {chr(c): b for b, c in zip(bs, cs)}
+
+    @property
+    def vocab_size(self) -> int:
+        return len(self.id_to_bytes)
+
+    def fit(self, train_bytes: bytes) -> "FastByteLevelBPE":
+        if self.target_vocab_size <= 512:
+            self._fallback = DeterministicByteBPE(vocab_size=self.target_vocab_size).fit(train_bytes)
+            self.id_to_bytes = list(self._fallback.id_to_bytes)
+            return self
+        try:
+            from tokenizers import Tokenizer, decoders, models, pre_tokenizers, trainers
+        except ImportError:
+            self._fallback = DeterministicByteBPE(vocab_size=self.target_vocab_size).fit(train_bytes)
+            self.id_to_bytes = list(self._fallback.id_to_bytes)
+            return self
+
+        tok = Tokenizer(models.BPE())
+        tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
+        tok.decoder = decoders.ByteLevel()
+        trainer = trainers.BpeTrainer(
+            vocab_size=self.target_vocab_size,
+            min_frequency=2,
+            initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),
+            show_progress=False,
+        )
+        # Feed raw UTF-8 text chunks (valid UTF-8 guaranteed by caller; surrogate-free)
+        text = train_bytes.decode("utf-8", errors="strict")
+        lines = [ln + "\n" for ln in text.splitlines()]
+        tok.train_from_iterator(lines, trainer=trainer)
+        self._tok = tok
+        vocab_map = tok.get_vocab()
+        vsize = tok.get_vocab_size()
+        id_to_b = [b""] * vsize
+        for piece, tid in vocab_map.items():
+            id_to_b[int(tid)] = bytes(self._char_to_byte[ch] for ch in piece)
+        self.id_to_bytes = id_to_b
+        return self
+
+    def encode(self, data: bytes) -> list[int]:
+        if self._fallback is not None:
+            return self._fallback.encode(data)
+        if not data:
+            return []
+        text = data.decode("utf-8", errors="strict")
+        return list(self._tok.encode(text, add_special_tokens=False).ids)
+
+    def decode(self, token_ids: Sequence[int]) -> bytes:
+        if self._fallback is not None:
+            return self._fallback.decode(token_ids)
+        return b"".join(self.id_to_bytes[int(t)] for t in token_ids)
+
+
 class MorphStructPairCodec:
     """Deterministic injective factorization t -> (root_id, pattern_id) + seeded random-pair null."""
 
