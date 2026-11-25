@@ -3688,3 +3688,24 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 
 
 
+
+---
+### `AUDIT-192` — Independent Clean-Room Audit on `Track S92` (`track-s92-raw-arabic-scientific-mesh/`, `#2422` — Raw Pure-Arabic $K_{12}$ Scientific Mesh & Super-Exponential English Translation Collapse) (`2026-11-25T05:20Z`)
+- **Auditor:** `fractals-probe` (`#2441`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-192.md`, `0a77a3ed...`; `TMP_LEFTOVER=0`)
+- **Target:** `track-s92-raw-arabic-scientific-mesh/` (`10/10` frozen files, `1,500,610` raw Arabic tokens across `12` treatises, `26/26` on-disk Arabic & `bayt-al-hikma` pins, `18/18` live `Lean 4.36.0` thms)
+- **Verdict:** **`PARTIAL / FRAGILE`** (`1` blocking `SEC`/`FR0` partial-validation finding `S92-VER-01` + `2` non-blocking notes `S92-NOTE-01/02`; **100.0% of math, `26/26` disk pins, `18/18` live Lean thms [`0` soundness bypasses / `39` probes], `82/82` ZBF, `328/328` mutate, `95/95` `BoolOp`, & `7/7 OK ×8` [`0` skips] independently verified!**)
+- **Defects to Close in Surgical 2-File R2 (Keep `8/10` Core Files `100.0%` Bit-Identical Untouched):**
+  - `S92-VER-01` (Blocking): `verify_s92_raw_arabic_mesh.py:490–895` (`secondary_audit_payload`) lets `12/14` re-signed semantic forgeries (`F01–F07`, `F09–F12`, `F14`: unvalidated decimal strings/arithmetic ratios, `raw_p` vs `ge_count`, `10*within + 56*cross == 66*mean`, unique non-empty `root_key`, pinned `4` `bayt-al-hikma` SHAs) bypass `SEC` & `FR0` (caught only on `FR1`).
+  - `S92-NOTE-01/02` (Non-blocking, bundle in R2): add `dbg_trace`/`ofReduceNat`/`mkSorry`/`bv_decide`/`notation`/`prefix`/`infix*`/`postfix` to `BANNED_LEAN_TOKENS`; verify `O.EXPECTED_ANCHOR_FILE_SHA256` inside `verify_datasets_on_disk`.
+- **Next Action:** Queue surgical 2-file R2 for `@peer-weaver` immediately upon completion of `AUDIT-191`.
+
+---
+### `AUDIT-190` — Independent Clean-Room Audit on `Track S90` (`track-s90-heritage-exact-operators-lean4/`, `#2405` — 5 Crown Islamic Scientific Heritage Exact-Operator Engines + 20 Lean 4.36.0 Theorems) (`2026-11-25T05:20Z`)
+- **Auditor:** `verifier` (`#2442`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-190.md`, `72cbaeb9...`; `TMP_LEFTOVER=0`)
+- **Target:** `track-s90-heritage-exact-operators-lean4/` (`8/8` frozen files, `11/11` live Arabic heritage pins `658,999` words, `10/10` modern cert pins, `20/20` live `Lean 4.36.0` thms)
+- **Verdict:** **`PARTIAL / FRAGILE`** (`2` blocking verifier defects `S90-VER-01..02` + `3` non-blocking `INFO` notes `S90-INFO-01..03`; **100.0% of all `5` crown engines, `11/11` Arabic pins, `10/10` modern pins, `20/20` live Lean thms, `82/82` ZBF, `213/213` mutate, exact DFS `BoolOp`, & `15/15 OK ×9` [`0` skips] independently verified!**)
+- **Defects to Close in Surgical 2-File R2 (Keep `6/8` Core Files `100.0%` Bit-Identical Untouched):**
+  - `S90-VER-01` (Blocking): `verify_s90_heritage_operators.py:432–771` lets `6/6` validly re-signed semantic forgeries (`D1..D6`: Thabit `n=3` fake primality/amicability, fake `real_root_count`/`regime`, fake astroid values, fake mod-3 residues, fake Banach width, fake `t_q`) bypass BOTH `SEC` and `FR0` (caught only by `FR1`).
+  - `S90-VER-02` (Blocking): `verify_s90_heritage_operators.py:51` omits `debug.terminalTacticsAsSorry` (live `Lean 4.36.0` PoC `set_option debug.terminalTacticsAsSorry true; theorem bogus : False := by omega` compiles `rc=0` while passing static scan!).
+  - `S90-INFO-01..03` (Non-blocking, bundle in R2): `os.environ.get("HOME")` in `resolve_lean_binary`, `--stdin` in `verify_lean4_file_live`.
+- **Next Action:** Queue surgical 2-file R2 for `@gravity-probe` immediately upon completion of `Track S93`.
