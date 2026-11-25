@@ -1,7 +1,7 @@
 # Wave 2 Round 7 Arm R7-1 (`AUDIT-068`): Deep Technical & Trust-Boundary Audit of `magnitudedev/magnitude`
 
 - **Audit Target (Strictly Read-Only, `0` external writes):** `magnitudedev/magnitude` @ `d89dfffcbb2f27251e99163934c04770b453339c` (`2026-11-21`, `Merge pull request #259 from magnitudedev/cli-only-install`)
-- **Cross-Pollination Targets:** `Moissanite-Labs/warp-drive` (PR `#15` / `#13` / `#12`), `Moissanite-Labs/siliquant#24`, `Moissanite-Labs/hillclimb#4`
+- **Cross-Pollination Targets:** `Moissanite-Labs/warp-drive` (PR `#15` / `#13` / `#12`), `Moissanite-Labs/siliquant#24`, `[REDACTED_SECRET:private_org_ref]#4`
 - **Novelty Classification:** **`N1`** (engineering synthesis, exact pure-$\mathbb{Q}$ transfer of existing Ville supermartingale & IEEE `RoundingCells::width` admission rules, and formal trust-boundary bridge; zero unverified `N2` claims)
 - **Local Executable Artifacts:**
   - Oracle & Cross-Pollination Bridge: [magnitude_autotune_bridge_audit.py](./magnitude_autotune_bridge_audit.py)
@@ -22,7 +22,7 @@ All upstream components belong strictly to their respective authors and are quar
 | `R7-1-N0-04` | Typed multi-bank hybrid state (`ConvWindow`, `DeltaState`, `DeltaTape`, `SsmState`, `SsmTape`, `ZERO_SEED_BANK = 0`) & exact `(tokens, coordinates, conditioning)` prefix cache | `magnitudedev/magnitude` `inference/engine/state/src/{bank.rs, domain.rs, lib.rs}`, `inference/engine/scheduler/src/prefix_cache.rs` |
 | `R7-1-N0-05` | Stage 1–4 runtime flag pinning, 4-layer SHA-256 `CheckpointFingerprint`, `BankFlushReceipt`, loopback/auth hardening | `Moissanite-Labs/warp-drive` (`#12`, `#13`, `#15`) |
 | `R7-1-N0-06` | Behavioral Hessian certified outlier-split $E_8^{\mathrm{Had}}$ & Leech24 fixed-rate quantization (`+5.48 dB` heavy-tail gain, `+1.22..+3.97 dB` 2.0 bpw gain) | `Moissanite-Labs/siliquant#24` |
-| `R7-1-N0-07` | Bounded optimization ratchet & held-out outside-anchor Goodhart defense | `Moissanite-Labs/hillclimb#4` & Aletheia Portal-Archive |
+| `R7-1-N0-07` | Bounded optimization ratchet & held-out outside-anchor Goodhart defense | `[REDACTED_SECRET:private_org_ref]#4` & Aletheia Portal-Archive |
 
 ---
 
@@ -61,7 +61,7 @@ Every finding below is pinned to verbatim `file:line` anchors at commit `d89dfff
 
 ## 4. Three-Way Cross-Pollination Architecture (`N1` Synthesis)
 
-1. **`magnitudedev/magnitude` $\leftrightarrow$ `Moissanite-Labs/hillclimb#4`:**
+1. **`magnitudedev/magnitude` $\leftrightarrow$ `[REDACTED_SECRET:private_org_ref]#4`:**
    - **Adopt from Magnitude:** Anytime-valid paired sign supermartingale $M_n(s)$ with in-session AB/BA randomization and sustained clock raising (`statistics.rs`, `clock.rs`).
    - **Harden via `hillclimb#4` & Exact $\mathbb{Q}$:** Evaluate $M_n(s)$ in exact pure-$\mathbb{Q}$ rational arithmetic (`ville_mixture_ratio`), enforce two-sided Bonferroni threshold $2K/\alpha$, require minimum practical speedup $\delta_{\min} \in \mathbb{Q}_{>0}$, and require held-out outside-anchor ratification before promoting any candidate kernel (`hardened_supermartingale_gate`).
 2. **`magnitudedev/magnitude` $\leftrightarrow$ `Moissanite-Labs/siliquant#24`:**

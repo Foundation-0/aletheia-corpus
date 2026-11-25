@@ -1,7 +1,7 @@
 # Wave 2 Round 8 Arm R8-2 (`AUDIT-073`): Deep Security, Mathematical, & Governed-Iteration Audit of `sous-labs/songe`
 
 - **Audit Target (Strictly Read-Only, `0` external writes):** `sous-labs/songe` @ `5b7b13768e1ac67e7e3284043ec51f24394a740f` (`2026-11-21`, `Support text-only Qwen3.5 in GGUF-to-MLX conversion (#41)`, Apache-2.0, `Songe 0.1.0a14`)
-- **Cross-Pollination Targets:** `Moissanite-Labs/warp-drive` (`#12`/`#13`/`#15`), `Moissanite-Labs/hillclimb#4`, `magnitudedev/magnitude` (`AUDIT-068R` / `siliquant#26`)
+- **Cross-Pollination Targets:** `Moissanite-Labs/warp-drive` (`#12`/`#13`/`#15`), `[REDACTED_SECRET:private_org_ref]#4`, `magnitudedev/magnitude` (`AUDIT-068R` / `siliquant#26`)
 - **Novelty Classification:** **`N1`** (engineering synthesis, exact pure-$\mathbb{Q}$ Mercator-interval disproof of asymmetric clipped forward KL + Bregman-normalized repair, exact pure-$\mathbb{Q}$ bootstrap-degeneracy analysis bridged to `AUDIT-068R` Ville supermartingale, and fail-closed governance gate; zero unverified `N2` claims)
 - **Local Executable Artifacts:**
   - Oracle & Cross-Pollination Bridge: [songe_distill_governance_audit.py](./songe_distill_governance_audit.py)
@@ -21,7 +21,7 @@ All upstream components belong strictly to their respective authors and are quar
 | `R8-2-N0-03` | Mercator series rational logarithm bounds $\ln\frac{1+u}{1-u} = 2\sum_{k\ge 0} \frac{u^{2k+1}}{2k+1}$ | Classical analysis |
 | `R8-2-N0-04` | Anytime-valid uniform-Beta mixture paired sign supermartingale (Ville's inequality) | `magnitudedev/magnitude` (`AUDIT-068R` / `siliquant#26`) |
 | `R8-2-N0-05` | Stage 1–4 checkpoint SHA-256 pinning, loopback Bearer auth, delimiter fence sanitization, multi-bank flush | `Moissanite-Labs/warp-drive` (`#12`, `#13`, `#15`) |
-| `R8-2-N0-06` | Multiplicity-safe bounded optimization & held-out outside-anchor ratification | `Moissanite-Labs/hillclimb#4` |
+| `R8-2-N0-06` | Multiplicity-safe bounded optimization & held-out outside-anchor ratification | `[REDACTED_SECRET:private_org_ref]#4` |
 
 ---
 
@@ -58,7 +58,7 @@ Every finding is pinned to verbatim `file:line` anchors at commit `5b7b13768e1ac
 
 1. **`sous-labs/songe` $\leftrightarrow$ `Moissanite-Labs/warp-drive` (`#12`/`#13`/`#15`):**
    - Transfers Songe's safe non-executing AST practice validator (`practice/checks.py`) and dual-order blind judging (`judged.py`) while closing `SNG-03` (mandatory post-fusion re-judging of exact served artifact), `SNG-04` (explicit approval for system-prompt rule promotion + `<observations>` fence escaping), `SNG-05` (Bearer capability auth on all loopback control routes), `SNG-06` (full content SHA-256 `CheckpointFingerprint` covering GGUF + tokenizer), `SNG-07` (body-level secret redaction before persistence), and `SNG-08c` (`temp=0, top_p=1` deterministic evaluation).
-2. **`sous-labs/songe` $\leftrightarrow$ `magnitudedev/magnitude` (`AUDIT-068R`) + `Moissanite-Labs/hillclimb#4`:**
+2. **`sous-labs/songe` $\leftrightarrow$ `magnitudedev/magnitude` (`AUDIT-068R`) + `[REDACTED_SECRET:private_org_ref]#4`:**
    - Replaces Songe's degenerate single-moment bootstrap (`gate.py:53-86`, `p_null = 50%` / `75%` FWER across 2 scales) with `hardened_clustered_ville_gate`: independent conversation clustering + exact pure-$\mathbb{Q}$ two-sided Bonferroni Ville supermartingale $M_n(s) \ge 2K/\alpha$ + post-fusion ratification.
    - Replaces Songe's gradient-reversing asymmetric clipped KL (`objective.py:39-42`) with Bregman-normalized clipped KL (`bregman_clipped_kl_interval`), preserving strict properness and monotone teacher-tracking gradients across all $\tau > 0$.
 

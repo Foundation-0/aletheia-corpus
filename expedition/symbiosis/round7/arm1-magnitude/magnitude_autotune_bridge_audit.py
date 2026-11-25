@@ -5,7 +5,7 @@ Bridges four systems in exact rational arithmetic (pure Python 3 stdlib, zero fl
   1. magnitudedev/magnitude @ d89dfffcbb2f27251e99163934c04770b453339c (read-only target)
   2. Moissanite-Labs/warp-drive (Stage 1-4 runtime flags, SHA-256 lineage, multi-bank flush)
   3. Moissanite-Labs/siliquant#24 (outlier-split Hessian & lattice quantization admissibility)
-  4. Moissanite-Labs/hillclimb#4 (bounded autotuning without Goodhart drift)
+  4. [REDACTED_SECRET:private_org_ref]#4 (bounded autotuning without Goodhart drift)
 """
 
 from __future__ import annotations
@@ -792,7 +792,7 @@ def run_audit_suite(repo_root: Path | None) -> dict[str, Any]:
         "cross_pollination_targets": [
             "Moissanite-Labs/warp-drive",
             "Moissanite-Labs/siliquant#24",
-            "Moissanite-Labs/hillclimb#4",
+            "[REDACTED_SECRET:private_org_ref]#4",
         ],
     }
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")

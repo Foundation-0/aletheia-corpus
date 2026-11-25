@@ -1,6 +1,6 @@
 # Unified End-to-End `Aletheia × Autoresearch × MDE` Symbiotic Stack
 
-Self-contained, zero-dependency Python 3 standard-library showcase fusing verified Wave-2 Symbiosis Round-1 operators from **Arm 3 (`AUDIT-027` `aletheia-mde`)**, **Arm 4 (`AUDIT-026R` `aletheia_ratchet.py` + `Moissanite-Labs/hillclimb`)**, and **Arm 5 (`AUDIT-023` `N2` Compute-Leakage Simpson's Paradox `CS-08`)** into one reproducible autonomous research governance pipeline (`run_symbiotic_ratchet_mde.py`).
+Self-contained, zero-dependency Python 3 standard-library showcase fusing verified Wave-2 Symbiosis Round-1 operators from **Arm 3 (`AUDIT-027` `aletheia-mde`)**, **Arm 4 (`AUDIT-026R` `aletheia_ratchet.py` + `[REDACTED_SECRET:private_org_ref]`)**, and **Arm 5 (`AUDIT-023` `N2` Compute-Leakage Simpson's Paradox `CS-08`)** into one reproducible autonomous research governance pipeline (`run_symbiotic_ratchet_mde.py`).
 
 ## What This Showcase Demonstrates
 

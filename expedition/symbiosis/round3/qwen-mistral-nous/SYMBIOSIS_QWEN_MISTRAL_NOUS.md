@@ -87,7 +87,7 @@ Every defect below was **reproduced live** against the unmodified pinned upstrea
 3. **`NousResearch/atropos@296a0bc5` & `QwenLM/RecreationWorld@ee01f2bd` $\to$ Wave-2+ Verifiable RL & Computer-Use Oracles:**
    - `atropos`'s decoupled async rollout-server / verifier protocol (`type_definitions.py`) + Welford-stabilized GRPO advantage estimation (`welford_grpo_advantages`) eliminates the `var=-4.0` complex crash while preserving multi-env heterogeneous RL scalability.
    - `RecreationWorld`'s running-reference executable oracle (frozen programmatic + visual behavioral assertions decoupled from source similarity) provides a concrete template for black-box behavioral R4 verification of interactive agent artifacts.
-4. **`NousResearch/hermes-agent-self-evolution@0a929e3a` $\to$ `Moissanite-Labs/hillclimb`:**
+4. **`NousResearch/hermes-agent-self-evolution@0a929e3a` $\to$ `[REDACTED_SECRET:private_org_ref]`:**
    - Trace-driven reflective GEPA skill evolution paired with `validate_skill_frontmatter_and_bounds` (strict YAML delimiters + symmetric anti-shrinkage `-max_shrink <= growth <= +max_growth`) and `parse_strict_unit_score` prevents silent prompt collapse and Goodhart reward hacking.
 
 ---

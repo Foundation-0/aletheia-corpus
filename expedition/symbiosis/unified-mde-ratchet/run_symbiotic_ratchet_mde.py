@@ -14,7 +14,7 @@ self-contained, zero-dependency, R4/R5-verified autonomous research controller:
      checksummed wire packets (`Moissanite-Labs/abios`), optionally validated
      live against upstream `abios/scripts/protean-sym2p/{sym,sym2}-validate.py`.
 
-2. Arm 4 (AUDIT-026R, `agentic-research` + `Moissanite-Labs/hillclimb`):
+2. Arm 4 (AUDIT-026R, `agentic-research` + `[REDACTED_SECRET:private_org_ref]`):
    - Ring-0 immutable spec lock, AST/content unchanged-identity rejection,
      two-tier lexicase anchor gate, exact rational (`Fraction`) Pre-Adaptation
      Latch & Pythagorean Outside-Anchor Tomography, paired multi-block noise

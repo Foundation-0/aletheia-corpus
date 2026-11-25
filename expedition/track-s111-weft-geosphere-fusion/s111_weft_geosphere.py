@@ -37,23 +37,45 @@ except ImportError:
 
 
 # ---------------------------------------------------------------------------
-# Locked Protocol Constants (PREREG-S111 + AMENDMENT1)
+# Locked Protocol Constants (PREREG-S111 + AMENDMENT1 + AMENDMENT2)
 # ---------------------------------------------------------------------------
 
 PREREG_S111_SHA256 = "6174c5fbcf0e800a40822b1406931eaefaa335b976ea26bb0362d7af70f65747"
 PREREG_S111_AMEND1_SHA256 = "dc99c62f1ca55fd5f574bc3c22c07e7060e457a81e4bfa161b5e2189decc9397"
+PREREG_S111_AMEND2_SHA256 = "58d35169d5d7f931684969e6d08a15e9e4dd32ffdef7b612c2f9781ed8a1b1b4"
+
+VALID_BACKBONES: tuple[str, ...] = ("swiglu", "cayley2x2", "holosphere")
+FORBIDDEN_BACKBONES: tuple[str, ...] = (
+    "geosphere_full",
+    "darcy_ema",
+    "bingham_prox",
+    "act_rank_quota",
+)
 
 TARGET_TOTAL_PARAMS = 15_000_000
 BUDGET_TOL_FRAC = Fraction(5, 1000)  # +/- 0.5% -> [14,925,000, 15,075,000]
 MAX_NARROW_PLATE_DIM = 128
 
-# Canonical Weft-Geosphere architectural dimensions (exact 14,989,424 params = -0.0705%)
+# Canonical Weft-Geosphere architectural dimensions:
+#   Arm S111-A (swiglu):     14,989,424 params (-0.0705%)
+#   Arm S111-B (cayley2x2):  14,990,576 params (-0.0628%)
+#   Arm S111-C (holosphere): 14,990,576 params (-0.0628%)
 CORE_VOCAB_SIZE = 512
 CORE_D_MODEL = 384
 CORE_N_HEADS = 6
 CORE_D_FF = 1008
+CAYLEY_BOTTLENECK_RANK = 16
+CAYLEY_CORE_D_FF = 1000
+HOLOSPHERE_CORE_D_FF = 904
 CORE_N_LAYERS = 6
 CORE_MAX_SEQ = 256
+
+# Byte-level special token IDs (0..255 reserved for raw UTF-8 bytes)
+BOS_TOK = 256
+SEP_TOK = 257
+ANS_TOK = 258
+EOS_TOK = 259
+PAD_TOK = 260
 
 PLATE_DIM = 128
 PLATE_RANK = 8
@@ -104,6 +126,7 @@ UNSEEN_EVAL_SCHEMAS: dict[str, frozenset[str]] = {
 }
 
 ALL_SCHEMAS: dict[str, frozenset[str]] = {**META_TRAIN_SCHEMAS, **UNSEEN_EVAL_SCHEMAS}
+TASK_ORDER: tuple[str, ...] = tuple(ALL_SCHEMAS.keys())
 
 
 class S111Error(Exception):
@@ -120,6 +143,21 @@ def require_ok(cond: bool, code: str, message: str) -> None:
         raise S111Error(code, message)
 
 
+def validate_backbone(backbone: str) -> str:
+    """Fail-closed validation banning falsified H10b_Geosphere_Full operators (AMENDMENT2 §1)."""
+    if backbone in FORBIDDEN_BACKBONES:
+        raise S111Error(
+            "FORBIDDEN_H10B_BACKBONE",
+            f"backbone {backbone!r} was FALSIFIED in Track S110 (H10b_Geosphere_Full) and is banned",
+        )
+    if backbone not in VALID_BACKBONES:
+        raise S111Error(
+            "UNKNOWN_BACKBONE",
+            f"backbone {backbone!r} not in {VALID_BACKBONES}",
+        )
+    return backbone
+
+
 def canonical_json_bytes(obj: Any) -> bytes:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
 
@@ -129,16 +167,45 @@ def sha256_hex(data: bytes) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 1. Exact Parameter Accounting (Anti-CS-08 / Anti-CS-21 — Pure Integer Math)
+# 1. Exact Parameter & CS-08 Analytical FLOP Accounting (Pure Integer Math)
 # ---------------------------------------------------------------------------
 
-def exact_weft_geosphere_param_breakdown() -> dict[str, int]:
-    """Exact closed-form integer parameter breakdown for Weft-Geosphere 15M."""
+def _core_dff_for_backbone(backbone: str) -> int:
+    bb = validate_backbone(backbone)
+    if bb == "swiglu":
+        return CORE_D_FF
+    if bb == "cayley2x2":
+        return CAYLEY_CORE_D_FF
+    return HOLOSPHERE_CORE_D_FF
+
+
+def _cayley2x2_layer_params(d_model: int = CORE_D_MODEL, rank: int = CAYLEY_BOTTLENECK_RANK) -> int:
+    n_pairs = d_model // 2
+    return n_pairs + d_model * rank + rank * n_pairs  # 192 + 6144 + 3072 = 9,408
+
+
+def _su2_omega_layer_params(d_model: int = CORE_D_MODEL, n_heads: int = CORE_N_HEADS) -> int:
+    d_head = d_model // n_heads
+    n_blocks = d_head // 4
+    return d_model * (3 * n_heads * n_blocks)  # 384 * 288 = 110,592
+
+
+def exact_weft_geosphere_param_breakdown(backbone: str = "swiglu") -> dict[str, Any]:
+    """Exact closed-form integer parameter breakdown for Arms S111-A/B/C (15.0M +/- 0.5%)."""
+    bb = validate_backbone(backbone)
+    d_ff = _core_dff_for_backbone(bb)
+    extra_per_layer = 0
+    if bb == "cayley2x2":
+        extra_per_layer = _cayley2x2_layer_params()
+    elif bb == "holosphere":
+        extra_per_layer = _su2_omega_layer_params() + _cayley2x2_layer_params()
+
     # Shell 1: Frozen Crystalline Inner Core (READ-ONLY)
     per_core_layer = (
         2 * CORE_D_MODEL                          # pre-attn + pre-ffn RMSNorm
         + 4 * CORE_D_MODEL * CORE_D_MODEL         # q, k, v, o linear (bias=False)
-        + 3 * CORE_D_MODEL * CORE_D_FF            # SwiGLU gate, up, down (bias=False)
+        + 3 * CORE_D_MODEL * d_ff                 # SwiGLU gate, up, down (bias=False)
+        + extra_per_layer
     )
     p_core = (
         CORE_VOCAB_SIZE * CORE_D_MODEL            # tok_emb
@@ -162,7 +229,7 @@ def exact_weft_geosphere_param_breakdown() -> dict[str, int]:
     p_plates = (
         CORE_N_LAYERS * per_plate_bridge
         + PLATE_POOL_SIZE * per_plate_slot
-        + CORE_D_MODEL * PLATE_ROUTER_HIDDEN      # minimal plate router gate
+        + CORE_D_MODEL * PLATE_ROUTER_HIDDEN      # active per-layer 32-group float4 router gate
     )
 
     # Shell 2: Single-Purpose Factorized Weight-Rewriting Layer G_psi (NO lm_head!)
@@ -183,6 +250,8 @@ def exact_weft_geosphere_param_breakdown() -> dict[str, int]:
     p_gate = 0  # Algorithmic deterministic Composed Triple Gate
     p_total = p_core + p_plates + p_rewriter + p_gate
     return {
+        "backbone": bb,
+        "core_d_ff": d_ff,
         "p_core": p_core,
         "p_plates": p_plates,
         "p_rewriter": p_rewriter,
@@ -220,6 +289,58 @@ def exact_control_monolithic_params() -> dict[str, int]:
         "frozen_incontext_15m": p_mono,
         "online_sgd_lora_15m": _mono_backbone_params(CONTROL_LORA_D_FF) + p_lora_adapters,
         "ttt_linear_15m": _mono_backbone_params(CONTROL_TTT_D_FF) + p_ttt_fast,
+    }
+
+
+def exact_weft_geosphere_flops_per_token(
+    backbone: str = "swiglu",
+    *,
+    seq_len: int = CORE_MAX_SEQ,
+) -> dict[str, Any]:
+    """Exact pure-integer CS-08 analytical forward/train FLOPs per token (2*MACs + SDPA)."""
+    bb = validate_backbone(backbone)
+    d = CORE_D_MODEL
+    d_ff = _core_dff_for_backbone(bb)
+    # Per Core layer: QKV+O (4*d^2) + SwiGLU (3*d*d_ff) linear MACs + causal SDPA (seq_len * d)
+    core_layer_macs = 4 * d * d + 3 * d * d_ff + seq_len * d
+    if bb == "cayley2x2":
+        # Low-rank omega generator + 6 FLOPs/pair Cayley rotation
+        core_layer_macs += d * CAYLEY_BOTTLENECK_RANK + CAYLEY_BOTTLENECK_RANK * (d // 2) + 3 * d
+    elif bb == "holosphere":
+        # w_omega projection + SU(2) quaternion transport + Cayley2x2 epilogue
+        core_layer_macs += _su2_omega_layer_params() + 16 * d + d * CAYLEY_BOTTLENECK_RANK + CAYLEY_BOTTLENECK_RANK * (d // 2) + 3 * d
+    # Multi-layer Shell-3 plate execution per layer: down_bridge + router_gate + plate matmul + up_bridge
+    plate_layer_macs = d * PLATE_DIM + d * PLATE_ROUTER_HIDDEN + PLATE_DIM * PLATE_DIM + PLATE_DIM * d
+    lm_head_macs = d * CORE_VOCAB_SIZE
+    fwd_flops = 2 * (CORE_N_LAYERS * (core_layer_macs + plate_layer_macs) + lm_head_macs)
+    mono_fwd = exact_control_flops_per_token(seq_len=seq_len)["monolithic_ft_15m"]["fwd_flops_per_token"]
+    return {
+        "backbone": bb,
+        "seq_len": seq_len,
+        "fwd_flops_per_token": fwd_flops,
+        "train_step_flops_per_token_est": 3 * fwd_flops,
+        "fwd_ratio_vs_monolithic": round(fwd_flops / float(mono_fwd), 6),
+    }
+
+
+def exact_control_flops_per_token(*, seq_len: int = CORE_MAX_SEQ) -> dict[str, dict[str, Any]]:
+    """Exact pure-integer CS-08 analytical forward FLOPs per token for all 4 matched controls."""
+    d = CONTROL_MONO_D_MODEL
+    lm_macs = d * CORE_VOCAB_SIZE
+
+    def _base_macs(d_ff: int) -> int:
+        return CONTROL_MONO_N_LAYERS * (4 * d * d + 3 * d * d_ff + seq_len * d) + lm_macs
+
+    mono_fwd = 2 * _base_macs(CONTROL_MONO_D_FF)
+    lora_extra = CONTROL_MONO_N_LAYERS * 3 * (2 * d * 8)
+    lora_fwd = 2 * (_base_macs(CONTROL_LORA_D_FF) + lora_extra)
+    ttt_extra = CONTROL_MONO_N_LAYERS * (3 * d * 64)  # down + up + inner fast-weight apply
+    ttt_fwd = 2 * (_base_macs(CONTROL_TTT_D_FF) + ttt_extra)
+    return {
+        "monolithic_ft_15m": {"fwd_flops_per_token": mono_fwd, "train_step_flops_per_token_est": 3 * mono_fwd},
+        "frozen_incontext_15m": {"fwd_flops_per_token": mono_fwd, "train_step_flops_per_token_est": mono_fwd},
+        "online_sgd_lora_15m": {"fwd_flops_per_token": lora_fwd, "train_step_flops_per_token_est": 3 * lora_fwd},
+        "ttt_linear_15m": {"fwd_flops_per_token": ttt_fwd, "train_step_flops_per_token_est": 2 * ttt_fwd},
     }
 
 
@@ -592,6 +713,231 @@ def build_disjoint_sha_sealed_splits(
 
 
 # ---------------------------------------------------------------------------
+# 4b. Deterministic Offline T1..T10 Datasets, Exact Verifiers & Frozen Encoder (B1)
+# ---------------------------------------------------------------------------
+
+def encode_task_sample(
+    prompt: str,
+    answer: str,
+    *,
+    max_seq: int = 64,
+) -> tuple[list[int], list[int], int]:
+    """Encode (prompt, answer) into fixed-length (input_ids, target_ids, ans_start_idx)."""
+    require_ok(8 <= max_seq <= CORE_MAX_SEQ, "BAD_MAX_SEQ", f"max_seq={max_seq} out of range")
+    p_bytes = list(prompt.encode("utf-8"))
+    a_bytes = list(answer.encode("utf-8"))
+    tail = [ANS_TOK] + a_bytes + [EOS_TOK]
+    max_prompt = max(1, max_seq + 1 - 1 - len(tail))
+    if len(p_bytes) > max_prompt:
+        p_bytes = p_bytes[-max_prompt:]
+    full = [BOS_TOK] + p_bytes + tail
+    ans_pos = 1 + len(p_bytes)
+    if len(full) < max_seq + 1:
+        full = full + [PAD_TOK] * (max_seq + 1 - len(full))
+    else:
+        full = full[: max_seq + 1]
+    return full[:-1], full[1:], min(ans_pos, max_seq - 1)
+
+
+def _split_offset(split_tag: str) -> int:
+    mapping = {"P_proj": 0, "meta_train": 10_000, "A_gate": 20_000, "A_audit": 30_000}
+    require_ok(split_tag in mapping, "BAD_SPLIT_TAG", f"unknown split_tag {split_tag!r}")
+    return mapping[split_tag]
+
+
+def generate_task_examples(
+    task_id: str,
+    n_examples: int,
+    *,
+    seed: int,
+    split_tag: str,
+) -> list[dict[str, Any]]:
+    """
+    Deterministic pure-stdlib generator for all 10 micro-harness tasks (T1..T4 meta-train,
+    T5..T10 strictly unseen eval). Split-disjoint numeric domains ensure 0% prompt overlap.
+    """
+    require_ok(task_id in ALL_SCHEMAS, "UNKNOWN_TASK_ID", f"unknown task {task_id!r}")
+    require_ok(1 <= n_examples <= 9_999, "BAD_N_EXAMPLES", str(n_examples))
+    off = _split_offset(split_tag)
+    h_seed = int(sha256_hex(f"s111:{task_id}:{split_tag}:{seed}".encode("utf-8"))[:12], 16)
+    rng = random.Random(h_seed)
+    out: list[dict[str, Any]] = []
+
+    for i in range(n_examples):
+        uid = off + i
+        if task_id == "T1_arith_algebra":
+            a = 2 + (uid % 97)
+            b = 2 + (uid // 97)
+            c = (uid * 5 + rng.randint(0, 9)) % 997
+            if i % 2 == 0:
+                prompt = f"T1|calc_eval|{a}*{b}+{c}="
+                ans = str(a * b + c)
+            else:
+                fac = 2 + (i % 5)
+                num = (uid + 5) * fac
+                den = (7 + (uid % 23)) * fac
+                fr = Fraction(num, den)
+                prompt = f"T1|rat_simplify|{num}/{den}="
+                ans = f"{fr.numerator}/{fr.denominator}"
+        elif task_id == "T2_abios3_routing":
+            src = uid % 16
+            dst = (uid * 7 + rng.randint(1, 15)) % 32
+            pri = uid % 4
+            port = (dst ^ pri) % 4
+            gate = (src + dst) % 2
+            prompt = f"T2|p={uid},src={src:02d},dst={dst:02d},pri={pri}|route="
+            ans = f"P{port}:G{gate}"
+        elif task_id == "T3_python_ast_repair":
+            var = f"v{uid}"
+            kind = i % 3
+            if kind == 0:
+                prompt = f"T3|ast_patch|def f({var}) return {var}+1"
+                ans = "PATCH:COLON"
+            elif kind == 1:
+                prompt = f"T3|ast_patch|if {var} = 0: pass"
+                ans = "PATCH:EQ"
+            else:
+                prompt = f"T3|ast_patch|y = ({var} + 2"
+                ans = "PATCH:PAREN"
+        elif task_id == "T4_bilingual_extract":
+            keys = ("temp", "mass", "rate", "flux")
+            ar_tags = ("\u062d\u0631\u0627\u0631\u0629", "\u0643\u062a\u0644\u0629", "\u0645\u0639\u062f\u0644", "\u062a\u062f\u0641\u0642")
+            k_i = i % len(keys)
+            val = 10 + uid
+            prompt = f"T4|utf8_norm|{ar_tags[k_i]}:{keys[k_i]}={val}"
+            ans = f'{{"k":"{keys[k_i]}","v":{val}}}'
+        elif task_id == "T5_dim_conservation":
+            m1, l1, t1 = (uid % 3), ((uid // 3) % 3), -(uid % 3)
+            match = (i % 2 == 0)
+            m2 = m1 if match else (m1 + 1) % 3
+            prompt = f"T5|q={uid}|M{m1}L{l1}T{t1}==M{m2}L{l1}T{t1}"
+            ans = "OK" if match else "MISMATCH"
+        elif task_id == "T6_json_canonicalizer":
+            v1 = 1 + uid
+            v2 = 1 + ((uid * 3) % 997)
+            prompt = f"T6|canon_emit|{{b:{v2},a:{v1}}}"
+            ans = f'{{"a":{v1},"b":{v2}}}'
+        elif task_id == "T7_dag_cycle_detect":
+            cyc = (i % 2 == 0)
+            edges = "0>1,1>2,2>0" if cyc else "0>1,1>2,0>2"
+            prompt = f"T7|topo_check|g={uid}|{edges}"
+            ans = "CYCLE" if cyc else "DAG"
+        elif task_id == "T8_crc_parity_verify":
+            byte_val = uid % 256
+            parity = bin(byte_val).count("1") & 1
+            valid = (i % 2 == 0)
+            chk = parity if valid else (parity ^ 1)
+            prompt = f"T8|crc32_check|f={uid}:{byte_val:02x}:p={chk}"
+            ans = "VALID" if valid else "CORRUPT"
+        elif task_id == "T9_interval_schedule":
+            a1 = uid
+            b1 = a1 + 3
+            ov = (i % 2 == 0)
+            a2 = a1 + 2 if ov else b1 + 2
+            b2 = a2 + 4
+            prompt = f"T9|overlap_check|[{a1},{b1}],[{a2},{b2}]"
+            ans = "OVERLAP" if ov else "DISJOINT"
+        else:  # T10_rat_inequality
+            p1, q1 = 1 + uid, 2 + (uid % 17)
+            p2, q2 = 1 + ((uid * 3 + 5) % 997), 2 + ((uid // 3) % 19)
+            ok_le = Fraction(p1, q1) <= Fraction(p2, q2)
+            prompt = f"T10|bound_verify|{p1}/{q1}<={p2}/{q2}"
+            ans = "TRUE" if ok_le else "FALSE"
+
+        out.append({"id": f"{split_tag}:{task_id}:{uid}", "task_id": task_id, "prompt": prompt, "answer": ans})
+    return out
+
+
+def verify_task_prediction(task_id: str, prompt: str, expected_answer: str, pred_answer: str) -> bool:
+    """Exact deterministic verifier for T1..T10 micro-harness predictions."""
+    require_ok(task_id in ALL_SCHEMAS, "UNKNOWN_TASK_ID", f"unknown task {task_id!r}")
+    _ = prompt
+    return pred_answer.strip() == expected_answer.strip()
+
+
+def build_task_split_bundles(
+    *,
+    seed: int = 42,
+    n_per_task_train: int = 32,
+    n_per_task_eval: int = 16,
+    n_per_task_gate: int = 16,
+) -> dict[str, Any]:
+    """Construct pairwise-disjoint offline example bundles across all 10 tasks."""
+    bundles: dict[str, dict[str, list[dict[str, Any]]]] = {
+        "meta_train": {},
+        "A_gate": {},
+        "A_audit": {},
+    }
+    for tid in TASK_ORDER:
+        tr = generate_task_examples(tid, n_per_task_train, seed=seed, split_tag="meta_train")
+        gt = generate_task_examples(tid, n_per_task_gate, seed=seed, split_tag="A_gate")
+        ev = generate_task_examples(tid, n_per_task_eval, seed=seed, split_tag="A_audit")
+        s_tr = {e["prompt"] for e in tr}
+        s_gt = {e["prompt"] for e in gt}
+        s_ev = {e["prompt"] for e in ev}
+        require_ok(len(s_tr & s_gt) == 0 and len(s_tr & s_ev) == 0 and len(s_gt & s_ev) == 0, "TASK_PROMPT_OVERLAP", tid)
+        bundles["meta_train"][tid] = tr
+        bundles["A_gate"][tid] = gt
+        bundles["A_audit"][tid] = ev
+    return bundles
+
+
+class FrozenRawSchemaEncoder:
+    """
+    Strictly frozen, 0-learnable-parameter raw-schema + trace + plate encoder (AMENDMENT1 §4).
+    Maps (task_id, allowed_tools, trace_stats, plate_stats) -> fixed 384-dim FP32 vector
+    with zero leakage between meta-train T1..T4 and unseen T5..T10 schemas.
+    """
+
+    learnable_params: int = 0
+
+    def __init__(self, out_dim: int = REWRITER_IN_DIM) -> None:
+        require_ok(out_dim == REWRITER_IN_DIM, "BAD_ENC_DIM", f"expected {REWRITER_IN_DIM}, got {out_dim}")
+        self.out_dim = out_dim
+
+    @staticmethod
+    def _hash_bucket_128(tokens: Sequence[str], domain: str) -> list[float]:
+        vec = [0.0] * 128
+        for tok in tokens:
+            digest = hashlib.sha256(f"{domain}:{tok}".encode("utf-8")).digest()
+            for j in range(4):
+                idx = digest[j] & 127
+                sign = 1.0 if ((digest[j + 4] & 1) == 0) else -1.0
+                vec[idx] += sign
+        norm = math.sqrt(sum(x * x for x in vec))
+        if norm > 1e-12:
+            vec = [fp32_round(x / norm) for x in vec]
+        return vec
+
+    @staticmethod
+    def _stats_pad_128(vals: Sequence[float]) -> list[float]:
+        out = [0.0] * 128
+        if not vals:
+            return out
+        clean = [math.tanh(float(v)) if math.isfinite(float(v)) else 0.0 for v in vals]
+        for i in range(128):
+            out[i] = fp32_round(clean[i % len(clean)])
+        return out
+
+    def encode_vector(
+        self,
+        task_id: str,
+        allowed_tools: frozenset[str],
+        trace_stats: Sequence[float],
+        plate_stats: Sequence[float],
+    ) -> list[float]:
+        schema_tokens = [task_id] + sorted(allowed_tools)
+        # Include character 3-grams of raw tool names so unseen schemas share lexical primitives
+        for tool in sorted(allowed_tools):
+            for i in range(max(1, len(tool) - 2)):
+                schema_tokens.append(f"3g:{tool[i:i+3]}")
+        v_schema = self._hash_bucket_128(schema_tokens, "s111:raw_schema:v1")
+        v_trace = self._stats_pad_128(trace_stats)
+        v_plate = self._stats_pad_128(plate_stats)
+        return v_schema + v_trace + v_plate
+
+
+# ---------------------------------------------------------------------------
 # 5. Shell-3 Incremental Merkle Ledger (~20 KiB Receipt) & Atomic Rollback R
 # ---------------------------------------------------------------------------
 
@@ -951,12 +1297,14 @@ class WeftGeosphereRuntime:
             except S111Error as exc:
                 return reject(exc.code)
         else:
-            # Verify caller's unprojected factor doesn't leak into Q
-            orth_err = fp32_gram_orthogonality_error(self.q_basis)
-            _, _, leak_raw = fp32_nullspace_project_factor(a_use, self.q_basis, tau_orth=self.tau_orth)
-            # Compute actual Q^T a_use leakage directly
-            qt = mat_transpose(self.q_basis)
-            leak_norm = mat_fro_norm(mat_mul(qt, a_use))
+            # Verify caller's unprojected factor doesn't leak into Q (B5: fail-closed rollback on drift!)
+            try:
+                orth_err = fp32_gram_orthogonality_error(self.q_basis)
+                _, _, leak_raw = fp32_nullspace_project_factor(a_use, self.q_basis, tau_orth=self.tau_orth)
+                qt = mat_transpose(self.q_basis)
+                leak_norm = mat_fro_norm(mat_mul(qt, a_use))
+            except S111Error as exc:
+                return reject(exc.code)
             if leak_norm > self.tau_null:
                 return reject("NULLSPACE_LEAKAGE_EXCEEDED", {"leak_norm": leak_norm, "raw_after": leak_raw})
 
@@ -1271,7 +1619,7 @@ def run_h11c_5class_poison_and_clean_stress(
 
 
 # ---------------------------------------------------------------------------
-# 8. PyTorch 2.x GPU-Ready Models (11.0M Core + 3.0M Plates + 1.0M G_psi = 15.0M)
+# 8. PyTorch 2.x GPU-Ready Models (Arms S111-A/B/C + Matched 15M Controls)
 # ---------------------------------------------------------------------------
 
 if HAS_TORCH:
@@ -1288,11 +1636,113 @@ if HAS_TORCH:
             return out * self.weight
 
 
-    class CoreBlock(nn.Module):
-        """FlashAttention-2 (SDPA) + SwiGLU Transformer block for Frozen Inner Core."""
+    class CayleyBlock2x2SO(nn.Module):
+        """
+        Track S110 #1 Winner: Closed-form 2x2 block-diagonal Cayley SO(d) rotation
+        (9,408 params/layer at d=384, rank=16; exact Q^T Q = I, det(Q)=+1, Beltrami [C,K]=0).
+        """
 
-        def __init__(self, d_model: int, n_heads: int, d_ff: int) -> None:
+        def __init__(self, d_model: int, bottleneck_rank: int = CAYLEY_BOTTLENECK_RANK) -> None:
             super().__init__()
+            require_ok(d_model % 2 == 0, "CAYLEY_ODD_DIM", f"d_model={d_model} must be even")
+            self.d_model = d_model
+            self.n_pairs = d_model // 2
+            self.base_omega = nn.Parameter(torch.zeros(self.n_pairs))
+            self.w_down = nn.Linear(d_model, bottleneck_rank, bias=False)
+            self.w_up = nn.Linear(bottleneck_rank, self.n_pairs, bias=False)
+            nn.init.normal_(self.w_down.weight, mean=0.0, std=1.0 / math.sqrt(float(d_model)))
+            nn.init.normal_(self.w_up.weight, mean=0.0, std=0.05 / math.sqrt(float(bottleneck_rank)))
+
+        def compute_omega(self, x: torch.Tensor) -> torch.Tensor:
+            delta = 0.75 * torch.tanh(self.w_up(F.silu(self.w_down(x))))
+            return self.base_omega.view(*([1] * (x.ndim - 1)), self.n_pairs) + delta
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            w = self.compute_omega(x).to(torch.float32)
+            w2 = w * w
+            inv = 1.0 / (1.0 + w2)
+            c = (1.0 - w2) * inv
+            s = (2.0 * w) * inv
+            xf = x.to(torch.float32).view(*x.shape[:-1], self.n_pairs, 2)
+            x0 = xf[..., 0]
+            x1 = xf[..., 1]
+            y0 = c * x0 + s * x1
+            y1 = -s * x0 + c * x1
+            return torch.stack((y0, y1), dim=-1).reshape_as(x).to(x.dtype)
+
+        @torch.no_grad()
+        def beltrami_commutator_norm(self, x: torch.Tensor) -> float:
+            """Verify exact block-2x2 commutator ||[C(w), K(w)]||_F == 0."""
+            w = self.compute_omega(x).to(torch.float32)
+            inv = 1.0 / (1.0 + w * w)
+            c = (1.0 - w * w) * inv
+            s = (2.0 * w) * inv
+            # For 2x2 skew K=[[0,w],[-w,0]] and C=[[c,s],[-s,c]], [C,K] == [[0,0],[0,0]]
+            ck_00 = -s * w + w * s
+            ck_01 = c * w - w * c
+            return float(torch.max(torch.abs(ck_00) + torch.abs(ck_01)).item())
+
+
+    def _quat_mul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        aw, ax, ay, az = a.unbind(dim=-1)
+        bw, bx, by, bz = b.unbind(dim=-1)
+        return torch.stack(
+            (
+                aw * bw - ax * bx - ay * by - az * bz,
+                aw * bx + ax * bw + ay * bz - az * by,
+                aw * by - ax * bz + ay * bw + az * bx,
+                aw * bz + ax * by - ay * bx + az * bw,
+            ),
+            dim=-1,
+        )
+
+
+    def _quat_conj(q: torch.Tensor) -> torch.Tensor:
+        qw, qx, qy, qz = q.unbind(dim=-1)
+        return torch.stack((qw, -qx, -qy, -qz), dim=-1)
+
+
+    def _quat_prefix_prod(dq: torch.Tensor) -> torch.Tensor:
+        """Strictly causal non-abelian SU(2) prefix holonomy scan (O(log T) vectorized, zero in-place)."""
+        seq_len = dq.shape[2]
+        cur = dq
+        step = 1
+        while step < seq_len:
+            updated = _quat_mul(cur[:, :, :-step], cur[:, :, step:])
+            cur = torch.cat((cur[:, :, :step], updated), dim=2)
+            step <<= 1
+        return cur
+
+
+    def _su2_holonomy_transport(
+        q: torch.Tensor,
+        k: torch.Tensor,
+        v: torch.Tensor,
+        omega: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Rational Cayley SU(2) quaternion holonomy transport (zero acos, unit-norm exact in FP32)."""
+        bsz, n_heads, seq_len, d_head = q.shape
+        n_blocks = d_head // 4
+        u = 0.75 * torch.tanh(omega.to(torch.float32))
+        u_sq = torch.sum(u * u, dim=-1, keepdim=True)
+        inv = 1.0 / (1.0 + u_sq)
+        dq = torch.cat(((1.0 - u_sq) * inv, (2.0 * u) * inv), dim=-1)  # exact unit quaternion
+        pi_path = _quat_prefix_prod(dq)
+        q4 = q.to(torch.float32).view(bsz, n_heads, seq_len, n_blocks, 4)
+        k4 = k.to(torch.float32).view(bsz, n_heads, seq_len, n_blocks, 4)
+        v4 = v.to(torch.float32).view(bsz, n_heads, seq_len, n_blocks, 4)
+        qt = _quat_mul(pi_path, q4).reshape(bsz, n_heads, seq_len, d_head).to(q.dtype)
+        kt = _quat_mul(pi_path, k4).reshape(bsz, n_heads, seq_len, d_head).to(k.dtype)
+        vt = _quat_mul(pi_path, v4).reshape(bsz, n_heads, seq_len, d_head).to(v.dtype)
+        return qt, kt, vt, pi_path
+
+
+    class CoreBlock(nn.Module):
+        """Multi-backbone Transformer block supporting Arms S111-A (swiglu), S111-B (cayley2x2), S111-C (holosphere)."""
+
+        def __init__(self, d_model: int, n_heads: int, d_ff: int, *, backbone: str = "swiglu") -> None:
+            super().__init__()
+            self.backbone = validate_backbone(backbone)
             self.n_heads = n_heads
             self.head_dim = d_model // n_heads
             self.norm1 = RMSNorm(d_model)
@@ -1300,10 +1750,20 @@ if HAS_TORCH:
             self.k_proj = nn.Linear(d_model, d_model, bias=False)
             self.v_proj = nn.Linear(d_model, d_model, bias=False)
             self.o_proj = nn.Linear(d_model, d_model, bias=False)
+            self.w_omega: nn.Linear | None = None
+            if self.backbone == "holosphere":
+                require_ok(self.head_dim % 4 == 0, "HOLOSPHERE_HEAD_DIM", "head_dim must be divisible by 4")
+                self.n_quat_blocks = self.head_dim // 4
+                self.w_omega = nn.Linear(d_model, 3 * n_heads * self.n_quat_blocks, bias=False)
             self.norm2 = RMSNorm(d_model)
             self.w_gate = nn.Linear(d_model, d_ff, bias=False)
             self.w_up = nn.Linear(d_model, d_ff, bias=False)
             self.w_down = nn.Linear(d_ff, d_model, bias=False)
+            self.cayley: CayleyBlock2x2SO | None = (
+                CayleyBlock2x2SO(d_model, bottleneck_rank=CAYLEY_BOTTLENECK_RANK)
+                if self.backbone in ("cayley2x2", "holosphere")
+                else None
+            )
 
         def forward(self, x: torch.Tensor) -> torch.Tensor:
             bsz, seq, dim = x.shape
@@ -1311,11 +1771,26 @@ if HAS_TORCH:
             q = self.q_proj(h).view(bsz, seq, self.n_heads, self.head_dim).transpose(1, 2)
             k = self.k_proj(h).view(bsz, seq, self.n_heads, self.head_dim).transpose(1, 2)
             v = self.v_proj(h).view(bsz, seq, self.n_heads, self.head_dim).transpose(1, 2)
+            pi_path: torch.Tensor | None = None
+            if self.w_omega is not None:
+                omega = (
+                    self.w_omega(h)
+                    .view(bsz, seq, self.n_heads, self.n_quat_blocks, 3)
+                    .permute(0, 2, 1, 3, 4)
+                    .contiguous()
+                )
+                q, k, v, pi_path = _su2_holonomy_transport(q, k, v, omega)
             attn = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+            if pi_path is not None:
+                attn4 = attn.to(torch.float32).view(bsz, self.n_heads, seq, self.n_quat_blocks, 4)
+                attn = _quat_mul(_quat_conj(pi_path), attn4).reshape(bsz, self.n_heads, seq, self.head_dim).to(x.dtype)
             attn = attn.transpose(1, 2).contiguous().view(bsz, seq, dim)
             x = x + self.o_proj(attn)
             h2 = self.norm2(x)
-            x = x + self.w_down(F.silu(self.w_gate(h2)) * self.w_up(h2))
+            mlp_out = self.w_down(F.silu(self.w_gate(h2)) * self.w_up(h2))
+            x = x + mlp_out
+            if self.cayley is not None:
+                x = self.cayley(x)
             return x
 
 
@@ -1327,24 +1802,35 @@ if HAS_TORCH:
             vocab_size: int = CORE_VOCAB_SIZE,
             d_model: int = CORE_D_MODEL,
             n_heads: int = CORE_N_HEADS,
-            d_ff: int = CORE_D_FF,
+            d_ff: int | None = None,
             n_layers: int = CORE_N_LAYERS,
             max_seq: int = CORE_MAX_SEQ,
+            backbone: str = "swiglu",
         ) -> None:
             super().__init__()
+            self.backbone = validate_backbone(backbone)
+            eff_dff = _core_dff_for_backbone(self.backbone) if d_ff is None else int(d_ff)
             self.tok_emb = nn.Embedding(vocab_size, d_model)
             self.pos_emb = nn.Embedding(max_seq, d_model)
-            self.layers = nn.ModuleList([CoreBlock(d_model, n_heads, d_ff) for _ in range(n_layers)])
+            self.layers = nn.ModuleList(
+                [CoreBlock(d_model, n_heads, eff_dff, backbone=self.backbone) for _ in range(n_layers)]
+            )
             self.final_norm = RMSNorm(d_model)
             self.lm_head = nn.Linear(d_model, vocab_size, bias=False)
 
-        def freeze_and_pin_sha256(self) -> str:
+        @torch.no_grad()
+        def core_weights_sha256(self) -> str:
+            """Deterministic SHA-256 digest matching HoloSphereTransformer.core_weights_sha256()."""
             h = hashlib.sha256()
             for name, p in sorted(self.named_parameters(), key=lambda kv: kv[0]):
-                p.requires_grad_(False)
                 h.update(name.encode("utf-8"))
                 h.update(p.detach().cpu().to(torch.float32).contiguous().numpy().tobytes())
             return h.hexdigest()
+
+        def freeze_and_pin_sha256(self) -> str:
+            for p in self.parameters():
+                p.requires_grad_(False)
+            return self.core_weights_sha256()
 
         def forward_hidden(self, input_ids: torch.Tensor) -> tuple[torch.Tensor, list[torch.Tensor]]:
             bsz, seq = input_ids.shape
@@ -1356,11 +1842,16 @@ if HAS_TORCH:
                 states.append(x)
             return self.final_norm(x), states
 
+        def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+            h_core, _ = self.forward_hidden(input_ids)
+            return self.lm_head(h_core)
+
 
     class NarrowPlateBank(nn.Module):
         """
         Shell 3: 3.00M Narrow Fluid Micro-Harness Plates (d_plate = 128 <= 128)
-        with pre-allocated reserve pool (PLATE_POOL_SIZE = 130, 0 param growth on graft)
+        with pre-allocated reserve pool (PLATE_POOL_SIZE = 130, 0 param growth on graft),
+        ZERO dead parameters (B2: all 6 layer bridges + 32-group float4 router_gate live),
         and decoupled reversible adapter slots (avoiding bf16 <0.5-ULP merge loss).
         """
 
@@ -1379,12 +1870,30 @@ if HAS_TORCH:
             self.pool_a = nn.Parameter(torch.zeros(PLATE_POOL_SIZE, PLATE_DIM, PLATE_RANK))
             self.pool_b = nn.Parameter(torch.zeros(PLATE_POOL_SIZE, PLATE_RANK, PLATE_DIM))
             nn.init.normal_(self.pool_w, mean=0.0, std=0.02)
+            # LoRA-style init: pool_a non-zero, pool_b zero -> exact 0 initial delta, live step-1 grad!
+            nn.init.normal_(self.pool_a, mean=0.0, std=0.01)
+
+        def apply_multilayer_plate(
+            self,
+            h_core: torch.Tensor,
+            states: Sequence[torch.Tensor],
+            slot_idx: int,
+        ) -> torch.Tensor:
+            """Apply narrow plate across ALL 6 Core layers gated by 32-group float4 router_gate (0 dead params)."""
+            require_ok(len(states) == CORE_N_LAYERS, "STATE_COUNT_MISMATCH", f"expected {CORE_N_LAYERS} states")
+            w_eff = self.pool_w[slot_idx] + torch.matmul(self.pool_a[slot_idx], self.pool_b[slot_idx])
+            acc = torch.zeros_like(h_core)
+            for l_idx in range(CORE_N_LAYERS):
+                h_l = states[l_idx]
+                z_l = self.plate_norms[l_idx](self.down_bridges[l_idx](h_l))
+                g_l = torch.sigmoid(self.router_gate(h_l)).repeat_interleave(4, dim=-1)
+                out_p = F.silu(torch.matmul(z_l * g_l, w_eff.transpose(0, 1)))
+                acc = acc + self.up_bridges[l_idx](out_p)
+            return h_core + acc * (1.0 / float(CORE_N_LAYERS))
 
         def apply_plate_to_hidden(self, h_last: torch.Tensor, slot_idx: int) -> torch.Tensor:
-            z = self.plate_norms[-1](self.down_bridges[-1](h_last))
-            w_eff = self.pool_w[slot_idx] + torch.matmul(self.pool_a[slot_idx], self.pool_b[slot_idx])
-            out_p = F.silu(torch.matmul(z, w_eff.transpose(0, 1)))
-            return h_last + self.up_bridges[-1](out_p)
+            """Single-state compatibility helper delegating through active bridges & router."""
+            return self.apply_multilayer_plate(h_last, [h_last] * CORE_N_LAYERS, slot_idx)
 
 
     class FactorizedWeftSmithRewriter(nn.Module):
@@ -1429,7 +1938,6 @@ if HAS_TORCH:
             base_u = torch.einsum("bk,kdr->bdr", cu, self.dict_u)
             base_v = torch.einsum("bk,krd->brd", cv, self.dict_v)
 
-            # 4-chunk factorized residual decoder
             bsz = h.shape[0]
             h_chunks = h.unsqueeze(1) + self.chunk_emb.unsqueeze(0)  # [B, 4, H]
             ch = F.silu(self.chunk_fc1(h_chunks))
@@ -1441,13 +1949,22 @@ if HAS_TORCH:
 
 
     class WeftGeosphereModel(nn.Module):
-        """Complete 14,989,424-parameter Weft-Geosphere Fusion Architecture."""
+        """Complete 15.0M Weft-Geosphere Fusion Architecture (Arms S111-A/B/C + external HoloSphere hook)."""
 
-        def __init__(self) -> None:
+        def __init__(
+            self,
+            *,
+            backbone: str = "swiglu",
+            external_core: nn.Module | None = None,
+        ) -> None:
             super().__init__()
-            self.core = FrozenInnerCore()
+            self.backbone = validate_backbone(backbone)
+            self.core: Any = external_core if external_core is not None else FrozenInnerCore(backbone=self.backbone)
             self.plates = NarrowPlateBank()
             self.rewriter = FactorizedWeftSmithRewriter()
+
+        def core_weights_sha256(self) -> str:
+            return str(self.core.core_weights_sha256())
 
         def param_counts(self) -> dict[str, int]:
             pc = sum(p.numel() for p in self.core.parameters())
@@ -1461,10 +1978,108 @@ if HAS_TORCH:
                 "p_total": pc + pp + pr,
             }
 
-        def forward(self, input_ids: torch.Tensor, slot_idx: int = 0) -> torch.Tensor:
-            h_core, _ = self.core.forward_hidden(input_ids)
-            h_out = self.plates.apply_plate_to_hidden(h_core, slot_idx)
+        def forward_from_states(
+            self,
+            h_core: torch.Tensor,
+            states: Sequence[torch.Tensor],
+            slot_idx: int = 0,
+        ) -> torch.Tensor:
+            """Fast cached-Core forward pass for Gate 3 A_gate holdout evaluation."""
+            h_out = self.plates.apply_multilayer_plate(h_core, states, slot_idx)
             return self.core.lm_head(h_out)
+
+        def forward(self, input_ids: torch.Tensor, slot_idx: int = 0) -> torch.Tensor:
+            h_core, states = self.core.forward_hidden(input_ids)
+            return self.forward_from_states(h_core, states, slot_idx=slot_idx)
+
+
+    class MatchedLoRAControl15M(nn.Module):
+        """Matched 15,008,448-param multi-layer 6-block rank-8 Online-SGD-LoRA control (q, v, o)."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            d = CONTROL_MONO_D_MODEL
+            self.core = FrozenInnerCore(
+                vocab_size=CORE_VOCAB_SIZE,
+                d_model=d,
+                n_heads=CONTROL_MONO_N_HEADS,
+                d_ff=CONTROL_LORA_D_FF,
+                n_layers=CONTROL_MONO_N_LAYERS,
+                max_seq=CORE_MAX_SEQ,
+                backbone="swiglu",
+            )
+            self.lora_q_a = nn.ParameterList([nn.Parameter(torch.randn(d, 8) * 0.01) for _ in range(CONTROL_MONO_N_LAYERS)])
+            self.lora_q_b = nn.ParameterList([nn.Parameter(torch.zeros(8, d)) for _ in range(CONTROL_MONO_N_LAYERS)])
+            self.lora_v_a = nn.ParameterList([nn.Parameter(torch.randn(d, 8) * 0.01) for _ in range(CONTROL_MONO_N_LAYERS)])
+            self.lora_v_b = nn.ParameterList([nn.Parameter(torch.zeros(8, d)) for _ in range(CONTROL_MONO_N_LAYERS)])
+            self.lora_o_a = nn.ParameterList([nn.Parameter(torch.randn(d, 8) * 0.01) for _ in range(CONTROL_MONO_N_LAYERS)])
+            self.lora_o_b = nn.ParameterList([nn.Parameter(torch.zeros(8, d)) for _ in range(CONTROL_MONO_N_LAYERS)])
+
+        def freeze_base_for_lora(self) -> list[nn.Parameter]:
+            for p in self.core.parameters():
+                p.requires_grad_(False)
+            lora_params: list[nn.Parameter] = []
+            for plist in (self.lora_q_a, self.lora_q_b, self.lora_v_a, self.lora_v_b, self.lora_o_a, self.lora_o_b):
+                for p in plist:
+                    p.requires_grad_(True)
+                    lora_params.append(p)
+            return lora_params
+
+        def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+            bsz, seq = input_ids.shape
+            pos = torch.arange(seq, device=input_ids.device).unsqueeze(0).expand(bsz, seq)
+            x = self.core.tok_emb(input_ids) + self.core.pos_emb(pos)
+            for l_idx, blk in enumerate(self.core.layers):
+                h = blk.norm1(x)
+                q = blk.q_proj(h) + (h @ self.lora_q_a[l_idx]) @ self.lora_q_b[l_idx]
+                k = blk.k_proj(h)
+                v = blk.v_proj(h) + (h @ self.lora_v_a[l_idx]) @ self.lora_v_b[l_idx]
+                q = q.view(bsz, seq, blk.n_heads, blk.head_dim).transpose(1, 2)
+                k = k.view(bsz, seq, blk.n_heads, blk.head_dim).transpose(1, 2)
+                v = v.view(bsz, seq, blk.n_heads, blk.head_dim).transpose(1, 2)
+                attn = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+                attn = attn.transpose(1, 2).contiguous().view(bsz, seq, CONTROL_MONO_D_MODEL)
+                o = blk.o_proj(attn) + (attn @ self.lora_o_a[l_idx]) @ self.lora_o_b[l_idx]
+                x = x + o
+                h2 = blk.norm2(x)
+                x = x + blk.w_down(F.silu(blk.w_gate(h2)) * blk.w_up(h2))
+            return self.core.lm_head(self.core.final_norm(x))
+
+
+    class MatchedTTTLinearControl15M(nn.Module):
+        """Matched 15,029,952-param N0 TTT-Linear (Sun et al. 2024) test-time fast-weight control."""
+
+        def __init__(self, ttt_lr: float = 0.05) -> None:
+            super().__init__()
+            d = CONTROL_MONO_D_MODEL
+            self.ttt_lr = float(ttt_lr)
+            self.core = FrozenInnerCore(
+                vocab_size=CORE_VOCAB_SIZE,
+                d_model=d,
+                n_heads=CONTROL_MONO_N_HEADS,
+                d_ff=CONTROL_TTT_D_FF,
+                n_layers=CONTROL_MONO_N_LAYERS,
+                max_seq=CORE_MAX_SEQ,
+                backbone="swiglu",
+            )
+            self.ttt_down = nn.ModuleList([nn.Linear(d, 64, bias=False) for _ in range(CONTROL_MONO_N_LAYERS)])
+            self.ttt_up = nn.ModuleList([nn.Linear(64, d, bias=False) for _ in range(CONTROL_MONO_N_LAYERS)])
+
+        def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+            bsz, seq = input_ids.shape
+            pos = torch.arange(seq, device=input_ids.device).unsqueeze(0).expand(bsz, seq)
+            x = self.core.tok_emb(input_ids) + self.core.pos_emb(pos)
+            denom = float(max(bsz * seq * CONTROL_MONO_D_MODEL, 1))
+            for l_idx, blk in enumerate(self.core.layers):
+                x = blk(x)
+                # 1-step linear TTT inner-loop fast-weight self-supervised update on current sequence
+                z = self.ttt_down[l_idx](x)  # [B, T, 64]
+                w0 = self.ttt_up[l_idx].weight  # [448, 64]
+                err = F.linear(z, w0) - x.detach()  # [B, T, 448]
+                grad_w = torch.einsum("btd,btk->dk", err, z) / denom
+                w_fast = w0 - self.ttt_lr * grad_w
+                x = x + 0.1 * F.linear(z, w_fast)
+            return self.core.lm_head(self.core.final_norm(x))
 
 
     def build_matched_monolithic_15m() -> FrozenInnerCore:
@@ -1475,4 +2090,13 @@ if HAS_TORCH:
             d_ff=CONTROL_MONO_D_FF,
             n_layers=CONTROL_MONO_N_LAYERS,
             max_seq=CORE_MAX_SEQ,
+            backbone="swiglu",
         )
+
+
+    def build_matched_lora_15m() -> MatchedLoRAControl15M:
+        return MatchedLoRAControl15M()
+
+
+    def build_matched_ttt_linear_15m() -> MatchedTTTLinearControl15M:
+        return MatchedTTTLinearControl15M()

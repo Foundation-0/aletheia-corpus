@@ -95,3 +95,32 @@ Hardware: `clean_hardware_run=true` and `anomalies=[]` on all three MLOS receipt
 | 5 | 3/3 clean MLOS, empty anomalies, h9a unmodified, weights 0 | Pass |
 | 6 | H9a / H9b / H9c / H9d numbers and verdicts vs raw JSON | Pass |
 | 7 | “114” parenthetical vs 114 model trainings + 18 routers | Nit only |
+
+---
+
+## Staging Delta Sign-Off (`AUDIT-209-STAGE-EXT`, `2026-11-25`)
+
+- **Target:** `publish/aletheia-s109-minimal-medium-terracore` (`Foundation-0/aletheia`, branch `feat/evidence-track-s109-minimal-medium-terracore` @ `9630bcd3e58f878b33f5afa1ebc4e08ac69bb33d`, parent `origin/main @ 4924dbc9800b`)
+- **Provenance:** `vibe 3.1.4` (`--model zai-glm-5-3 --trust --auto-approve --disabled-tools edit --disabled-tools write_file`), strictly read-only, CPU-only (`CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1`), `SOP-11` zero-model-pollution prompt; all claims cross-verified against raw session journal `0000000000000001.jsonl` (`outcome: finished`). (Initial `zai-glm-5-3-flash` attempt confirmed `13/13` source + `4/4` `PREREG` byte-parity and `REPORT_S109_GPU_EVAL.md` lines prior to turn-budget switch; coordinator also directly verified `cmp -s` on `gpu_harnesses/s109_*.py`.)
+- **Staging Verdict:** **`VERIFIED`** (`PASS`, **ready to push** as non-draft PR)
+
+### Hygiene, DCO, Merge-Tree & `13 + 4` Source Parity
+- `HEAD == 9630bcd3e58f878b33f5afa1ebc4e08ac69bb33d`, `git status --short` empty before & after, `Signed-off-by:` present (`DCO=1`), `0` `__pycache__` / `*.pyc` before & after.
+- Strictly `21` additive files (`+5,509 / -0`) under `evidence/track-s109-minimal-medium-terracore/`, `0` off-track edits, `0` weights, `HOME_LEAKS=0`, `0` `AUDIT-*` tags inside track files, `0` bare `assert`s (AST across all `5` `.py` files).
+- `git merge-tree --write-tree` **`RC=0`** vs `origin/main`, `origin/feat/evidence-track-s107-hypersphere-transformer`, and `origin/feat/evidence-track-s108-tokenizer-looping-bridge`.
+- **`13/13` source files** (`10` root + `3` in `gpu_harnesses/`) and **`4/4` `PREREG_S109*.md` docs** match source track/notes byte-for-byte (`cmp -s`).
+
+### Precision Nits Closure Review (`REPORT_S109_GPU_EVAL.md`)
+- Line `14`: disambiguates `114` full neural model trainings (`18` + `18` + `78`) from `+ 18` `PlateSeamRouter` calibrations.
+- Line `105`: clarifies `Arm A` `split = n_layers // 2 = 3` runs layers `0..2 -> 3..6` vs Amendment-3 prose `0..3 -> 4..6`.
+- Lines `24, 107`: exact Seed-42 DPI recovery `93.98%` (`+3.8086 / +4.0527`, replacing rounded `94.1%`).
+- Lines `9, 89, 92–93, 120`: `CB-1` (`ir_pred[:,1] % 16`) vs `CB-2` converter-only control, VRAM steps `+15.6` to `+16.1 MiB` (mean `+15.8 MiB`), and `weights_saved = 0` attribution across `6` protocol/results JSONs.
+
+### Stock Pure-Stdlib `/usr/bin/python3`, `twin-check` & `audit-check` Receipts
+- `evidence/track-s109-minimal-medium-terracore/s109_terracore_audit.py --check s109_terracore_certificate.json`: **`RC=0` across `-I -B`, `-I -O -B`, `-I -B -W error`**, `193`-byte stdout bit-identical (`OK track-s109-minimal-medium-terracore models=114 routers=18 H9a=CONFIRMED H9b=FALSIFIED H9c=FALSIFIED H9d=FALSIFIED cert_sha256=32c8eb5b...`).
+- `test_s109_terracore_audit_r5.py`: **`10/10 OK ×3`** across `-I -B`, `-I -O -B`, `-I -B -W error`, `RC=0`, `0` stdout bytes.
+- CI `evidence-tracks` contract: **`43/43`** `evidence/*/*_certificate.json` PASS (`1` `*_audit.py` each, `multi=0`, all `--check RC=0`).
+- `tests/run_all.py`: **`180/180 OK ×3 -I`** (`13/13` mutants killed, `100.0%`).
+- `aletheia twin-check --json`: `aletheia.cites_known_audits = OK` (`unknown=0`; only pre-existing cave sync drift).
+- `aletheia audit-check . --json`: `passed=true` (`533` files, `194` `.py`, `0` leaks/CRLF/pycache/bare_asserts/unseeded).
+- External strict venv `aletheia audit-check .../evidence/track-s109-minimal-medium-terracore --strict-ancestors --safety-scan --scripts s109_terracore_audit.py test_s109_terracore_audit_r5.py --json`: **`passed=true`**, **`r4_scripts_passed=2/2`**, `leak_count=0`, `safety_findings_count=0`, `ancestor_permission_findings_count=0` (`9` dirs).

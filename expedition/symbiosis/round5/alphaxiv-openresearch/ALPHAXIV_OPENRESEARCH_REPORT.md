@@ -32,7 +32,7 @@ Per `symbiosis/round5/cartography/ROUND5_PORTALS.md` §2, all baseline architect
 
 ---
 
-## 3. Law-2 Steelman & Reverse Extraction (`OpenResearch` $\to$ `Foundation-0/aletheia v1.4` & `Moissanite-Labs/hillclimb`)
+## 3. Law-2 Steelman & Reverse Extraction (`OpenResearch` $\to$ `Foundation-0/aletheia v1.4` & `[REDACTED_SECRET:private_org_ref]`)
 
 Before reporting defects, full-text inspection of `OpenResearch@48f42c45` (`AGENTS.md`, `SKILL.md`, `SYSTEM_PROMPT.md`, `arc/{experiments,agents,storage}.md`, `crates/orx-host-proto/FROZEN.md`, `crates/orx-signals/src/lib.rs`, `src/engine/reconcile.rs`, `agent-skills/orx-experiment-tree/SKILL.md`) reveals **seven production-hardened epistemic-harness patterns** directly worth adopting in our own stack:
 

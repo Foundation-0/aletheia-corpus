@@ -69,7 +69,7 @@ Stripping both disciplinary labels ("distributed optimizer", "ads-ranking surrog
 ## 5. Incoming Reverse Transfers to `Foundation-0/aletheia` & `Moissanite-Labs`
 
 1. **New Anti-Pattern `CS-10: Support-Conditional Multi-Worker Amplification` (`DeMo`/`Psyche`):** Aggregating sparse top-$k$ updates via `scatter_reduce_("mean", include_self=False)` divides by collision count $c_j$ instead of $W$, turning $O(W)$ parallel variance reduction into $O(1/W)$ SNR collapse (`W^2` ratio); enforce `reduce="sum" / W` + exact collision-invariance tests in distributed harnesses.
-2. **New Anti-Pattern `CS-11: Unit-Dependent Regularization & Unclipped Surrogate Extrapolation Latch` (`Meta BPOD 2026`):** Require exact SHA-256 dataset deduplication, unit-rescaling gauge checks (`1e9x` test), rank/leverage diagnostics, and explicit box-extrapolation clipping before benchmarking optimizers on fitted surrogates (`Moissanite-Labs/hillclimb`, `aletheia`).
+2. **New Anti-Pattern `CS-11: Unit-Dependent Regularization & Unclipped Surrogate Extrapolation Latch` (`Meta BPOD 2026`):** Require exact SHA-256 dataset deduplication, unit-rescaling gauge checks (`1e9x` test), rank/leverage diagnostics, and explicit box-extrapolation clipping before benchmarking optimizers on fitted surrogates (`[REDACTED_SECRET:private_org_ref]`, `aletheia`).
 3. **Scoring-Functor Commutativity & Edge-NaN Gate (`DeepMind physics-IQ`):** Any composite benchmark score combining ratios across heterogeneous difficulty strata should pass an automated Jensen ratio-of-means vs mean-of-ratios invariance audit and explicit `0/0` + perfect-score edge guards (`aletheia audit-check`).
 
 ---

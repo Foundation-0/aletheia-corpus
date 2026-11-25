@@ -99,7 +99,7 @@ No Round-5 arm may claim `N1` or `N2` for ANY classical or modern result below. 
 ### Portal `R5-P02` → Arm R5-2 (`@peer-weaver`, `AUDIT-057`, `symbiosis/round5/alphaxiv-openresearch/`)
 - **Pinned Targets:** `alphaxiv/OpenResearch@48f42c450ca0` (`8,385★`, Rust), `paper-implementations@5e4893be7c0a`, `recursive-harness-self-improvement@c940864c53fe`, `arex-towards-a-recursively-self-improving-agent@b913a1653b39`, `meta-skill-creator-2035058f@fe5c41e27313` (strictly read-only!).
 - **Sharp Bidirectional Targets (`SF-04`, `⫩` R5 Refusal Gate):**
-  1. **Law-2 Steelman Harvest for `aletheia v1.4` & `Moissanite-Labs/hillclimb`:** Extract concrete architectural patterns from `OpenResearch` (Rust harness/sandbox isolation, agent-loop state/checkpoints, tool orchestration, literature/paper-retrieval loop) that genuinely strengthen our own agentic verification stack.
+  1. **Law-2 Steelman Harvest for `aletheia v1.4` & `[REDACTED_SECRET:private_org_ref]`:** Extract concrete architectural patterns from `OpenResearch` (Rust harness/sandbox isolation, agent-loop state/checkpoints, tool orchestration, literature/paper-retrieval loop) that genuinely strengthen our own agentic verification stack.
   2. **Law-3 Adversarial `CS-01..CS-11` / R1–R5 Audit:** Audit `OpenResearch` and sibling Python/Rust harnesses for concrete verification gaps (missing `⫩` negative refusal tests, bare `assert`s under `-O`, unseeded RNG, silent score/eval clipping, shell/sandbox escapes — **zero false positives, exact file:line citations + live minimal repros**!).
 
 ### Portal `R5-P03` → Arm R5-3 (`@fractals-probe`, `AUDIT-058`, `symbiosis/round5/camail-math-ai/`)

@@ -5159,6 +5159,13 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Verified Outcomes:** `git status --short` empty, `DCO=1`, `0` `__pycache__`, `HOME_LEAKS=0`, `0` secrets, `0` bare `assert`s (AST `10` `.py` files), `merge-tree RC=0` ×2 (`origin/feat/aletheion-display-and-thermal-guard` & `origin/main`), **`17/17 OK ×3 -I`** Python tests (`4 + 6 + 7`, `RC=0`), `qmake6` (`0` warnings) + `QT_QPA_PLATFORM=offscreen ./aletheia-deck_tests` **`9/9 PASS` (`0` failed/skipped)**, `D1` `10,000`-char live repro + regression tests PASS, `D2` `5% -> 5%` shed/restore + regression tests PASS.
 
 ---
+### `AUDIT-209-STAGE-EXT` — Staging Delta Sign-Off of `publish/aletheia-s109-minimal-medium-terracore @ 9630bcd3e58f` (`2026-11-25`)
+- **Report Section:** `verification/reports/AUDIT-209-S109-EXT2.md` (`Staging Delta Sign-Off`, `vibe 3.1.4 --model zai-glm-5-3` + initial `zai-glm-5-3-flash` parity pass, CPU-only, `SOP-11` zero-model-pollution prompt, journal verified).
+- **Target:** `publish/aletheia-s109-minimal-medium-terracore` (`feat/evidence-track-s109-minimal-medium-terracore` @ `9630bcd3e58f878b33f5afa1ebc4e08ac69bb33d`, `21` additive files `+5,509/-0`).
+- **Verdict:** **`VERIFIED`** (`0` blocking defects; **ready to push**).
+- **Verified Outcomes:** `git status --short` empty pre/post, `DCO=1`, `0` `__pycache__`, `WEIGHTS=0`, `HOME_LEAKS=0`, `0` `AUDIT-*` tags, `0` bare `assert`s, `merge-tree RC=0` ×3 (`origin/main`, `#105`, `#106`), `13/13` + `4/4` PREREG `cmp -s` parity, all `AUDIT-209` `REPORT_S109_GPU_EVAL.md` nits closed, stock `/usr/bin/python3` `s109_terracore_audit.py --check` (`-I ×3` bit-identical) & `test_s109_terracore_audit_r5.py` **`10/10 OK ×3`**, **`43/43`** `evidence/*/*_certificate.json` CI contract PASS, `tests/run_all.py` **`180/180 OK ×3 -I`** (`13/13` mutants), `twin-check` `cites_known_audits=OK` (`unknown=0`), repo + external `--strict-ancestors --safety-scan --scripts` `audit-check` **`PASS` (`r4_scripts_passed=2/2`, `safety=0`)**.
+
+---
 ### `PREREG-S114-SILISPHERE-FUSED-ENTITY-V1` — Immutable Pre-Run Lock (`2026-11-25`)
 - **Document:** `notes/holosphere_kernel_transformer_2026_11_25/PREREG_S114_SILISPHERE_FUSED_ENTITY.md`
 - **SHA-256:** `5fa927a06933c3cff057b65f75c1d2f190e10f1e420303d582dfb7c802ee69a4`
@@ -5168,3 +5175,36 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
   - **`H14b` (`EXP-Q18b`):** Unified kernel-isomorphic `SiliSphere` entity at equal wall-clock (`CS-08`) + equal params (`±0.5%`): `>= 5.0%` BPB win (`z <= -2.0`) at `T=2048` (`4×`), `<= +0.5%` non-regression at `T=512`, and `<= 1.15×` `mJ/tok` inference energy vs `RoPE-2D-nGPT`.
   - **`H14c` (`EXP-Q18c`):** Full covariant $(Q, K, V)$ register-fused $SU(2)$ parallel transport + inverse un-transport $\overline{U_t} \otimes O_t$ at zero extra scan cost: `>= 50%` OOD $S_3$ (`>= +15pp`, `z >= 2`) and `>= 15%` OOD $A_5$ (`>= +8pp`, `z >= 2`) vs `RoPE-2D-nGPT` & QK-only `H7b`.
 - **Classification & Guardrails:** `N1` (`n2_claims = 0`), `WEIGHTS=0`, Phase-1 strictly CPU + `nvcc` compile only (zero GPU touch while `S110` runs).
+
+---
+### `PREREG-S114-AMENDMENT1-S107-S108-CONVERGENCE-V1` — Immutable Pre-Run Amendment Lock (`2026-11-25`)
+- **Document:** `notes/holosphere_kernel_transformer_2026_11_25/PREREG_S114_AMENDMENT1_S107_S108_CONVERGENCE.md`
+- **SHA-256:** `b661b54359dacd455813f4d83e6547e0a89036afb6d527566c2a97f905e89a12` (`88` L, `12,868` B; parent `PREREG_S114_SILISPHERE_FUSED_ENTITY.md` untouched at `5fa927a06933c3cff057b65f75c1d2f190e10f1e420303d582dfb7c802ee69a4`)
+- **Owner:** `bio-geometry` (CPU-only convergence design & harness in `holosphere/benchmarks/s114_s107_s108_convergence.py` + `holosphere/tests/test_s114_convergence_r5.py`, coordinated cleanly with `claude-architect`).
+- **Locked Hypotheses & Literal Kill Gates (Pre-GPU Execution):**
+  - **`H14d-1` (`EXP-Q20d`):** `W10-OBS-31` antipodal cure across `R_test ∈ {3, 4, 6, 8, 12}` comparing SFU-free rational `cayley_acute` ($c_r = (1-t_r^2)/(1+t_r^2) > 9/41 > 0$) & `acute_cone` vs `unaliased_coprime` ($\cos\phi_5 = -0.9595$), `SphereLoop-NoClock`, and `FlatLoop-Std` (`>= 5%` vs `NoClock` & `>= 2%` vs `FlatLoop` at `R=3`, plus `<= 0.65×` Coprime `R=6` BPB & `>= 60%` bracket acc at `R=6`).
+  - **`H14d-2` (`EXP-Q20d`):** `W10-OBS-30` hyperspherical `S3-Equatorial` foliation × covariant `SU(2)` holonomy across `5` seeds (`0.0000%` param & FLOP diff vs `Cyl-SU2` & `PermEq-SU2`): `>= 1.5%` BPB (`z <= -2.0`) OR `>= 2.0×` variance reduction with strictly lower mean BPB.
+  - **`H14e-1` (`EXP-Q20e`):** `W10-OBS-33` cure via strictly causal $SU(2)$ holonomy-smoothed 2nd-order geodesic & causal Portal-2 two-rate `D=(1,10)` activator-inhibitor chunking (vs `D=(5,5)` equal-diffusion null, `H-Net`, `Fixed-4B`, `BPE-Std`): mandatory `avg_plen ∈ [2.5, 6.0]`, `0` `acos/arccos`, `< 1e-6` causality leak, `>= 1.5%` BPB win (`z <= -2.0`).
+  - **`H14e-2` (`EXP-Q20e`):** `Markov-MTP8` fused onto `HoloSphereTransformer` (`T=512` & `T=2048` `4×`): `>= 12%` MTP-8 block BPB win over `Parallel-MTP8` at both lengths, `<= 0%` primary `T=512` regression vs `NoMTP`, and `>= 5%` (`z <= -2.0`) primary `T=2048` win over `RoPE-nGPT`.
+- **Classification & Guardrails:** `N1` (`n2_claims = 0`), `WEIGHTS=0`, `0` bare `assert`s, `0` `/home/` leaks.
+
+---
+### `PREREG-S115-SILICON-PHYSICS-FEEDBACK-OPTIMIZER-V1` — Immutable Pre-Run Lock (`2026-11-25`)
+- **Document:** `notes/holosphere_kernel_transformer_2026_11_25/PREREG_S115_SILICON_PHYSICS_FEEDBACK_OPTIMIZER.md`
+- **SHA-256:** `4787a4f407bb09b440c19190a24e89fead862ba9cec96edd68e5d222e0f0dc75`
+- **Owner:** `gravity-probe` (`Track S115` / `EXP-Q21a..c`, candidate standalone `Moissanite-Labs/silisense`, plug-compatible with `Moissanite-Labs/holosphere`).
+- **Sensor & Privacy Airlock:** Unconditional camera ban (`ERR_CAMERA_FORBIDDEN`); Mode 1 (`telemetry-only`, default) uses strictly non-acoustic `intel-rapl` + `nvidia-smi`/NVML counters; Mode 2 (`--enable-dmic-authorized`) requires explicit `--authorize-audio-window-sec` in `(0, 300]` + `--pi-authorization-token` with monotonic deadline enforcement (`AV=0`).
+- **Locked Hypotheses & Literal Kill Gates (Pre-GPU Execution):**
+  - **`H15a` (`EXP-Q21a`):** Interleaved `ABABAB` comparison of Eager PyTorch (`H7b`) vs. Fused `HoloSphere` (`S114`) requiring `p_Holm < 0.005` non-Gaussian activity, `>= 20.0%` (`z <= -2.0`) reduction on BOTH `|A3|` shockwave asymmetry and `A7` multi-lag Schur-residualized `uncore_w` copula MI, plus `<= 5.0%` equal-wattage pacing non-confound separation (`z <= -2.0`).
+  - **`H15b` (`EXP-Q21b`):** Causal `A5` fast-rail innovation precursor governor (`p_circ < 0.005`, lead `<= -20 ms` Mode 1 / `<= -60 ms` Mode 2) cutting `SwPowerCap`/thermal stalls by `>= 25.0%` or `mJ/tok` CV by `>= 20.0%` (`z <= -2.0`) vs. `NoGovernor`, `Reactive-1Hz-SMI`, AND duty-cycle-matched `Shuffled-Trigger-Control` at `<= 2.0%` throughput cost.
+  - **`H15c` (`EXP-Q21c`):** Silicon-observable multi-objective kernel autotuner with frozen weights `(0.15, 0.15, 0.10)` and `2.0σ` IAAFT hinges beating `Scalar-TokPerSec-Tuner` by `>= 5.0%` sustained `EDP` (`z <= -2.0`) and beating `Scalar-MeanWatt-EDP-Tuner` by `>= 2.0%` sustained `EDP` or `>= 15.0%` lower tail thermal drift (`z <= -2.0`).
+- **Classification & Guardrails:** `N1` (`n2_claims = 0`), `WEIGHTS=0`, `AV=0`, `ELF=0`, strictly CPU-only preflight (`0` live sensor opens).
+
+---
+### `PREREG-S111-AMENDMENT2` — Pre-GPU Hardening & `S110`/`HoloSphere` Backbone Integration Lock (`2026-11-25`)
+- **Document:** `notes/sphere_pi_forces_2026_11_25/PREREG_S111_AMENDMENT2_S110_HOLOSPHERE_HARDENING.md` (`SHA-256 = 58d35169d5d7f931684969e6d08a15e9e4dd32ffdef7b612c2f9781ed8a1b1b4`).
+- **Immutable Parents Verified Untouched:** `PREREG_S111_WEFT_FLUID_PLATES_AND_WEIGHT_REWRITER.md` (`6174c5fbcf0e800a40822b1406931eaefaa335b976ea26bb0362d7af70f65747`), `PREREG_S111_AMENDMENT1_COUNCIL_HARDENING.md` (`dc99c62f1ca55fd5f574bc3c22c07e7060e457a81e4bfa161b5e2189decc9397`).
+- **Overrides Locked Before RTX 3080 `EXP-Q12a..c`:**
+  1. Explicitly bans falsified `H10b_Geosphere_Full` operators (`DarcyEMA`, `BinghamProx`, rank-quota `ACT`) from default Shell-1 Core (`validate_backbone()` fail-closed).
+  2. Defines paired `15.0M ± 0.5%` + `CS-08` FLOP/wall-clock logged backbone arms: `Arm S111-A` (`swiglu`, `14,989,424` P), `Arm S111-B` (`S110 #1 cayley2x2`, `14,990,576` P, Beltrami `[C,K]=0`), and `Arm S111-C` (`holosphere` `SU(2)` Holonomy + `Cayley2x2` epilogue via `WeftAuditShell`, `14,990,576` P).
+  3. Closes pre-GPU blockers `B1–B5`: full offline `T1..T10` generators/verifiers + frozen raw-schema encoder + live `H11a`/`H11b`/`H11c` GPU runners (`B1`); wires all `6` Shell-3 bridges + `router_gate` eliminating all `504,448` dead parameters (`B2`); deterministic `sm_86` SDPA policy separating `enable_flash_sdp(False)` + `mem_efficient/math` under `use_deterministic_algorithms(True, warn_only=False)` (`B3`); full-cost microbench including `Gate 3` (`A_gate` forward) + cumulative ledger + Merkle leaf restore + KV invalidation + multi-layer compiled `Online-SGD-LoRA` + non-tautological `N >= 64` `d_int_95` (`B4`); unhandled `L956` rollback fix, on-disk `PREREG_S111*.md` SHA-256 verification, and deterministic `--with-torch` `report_sha256` (`B5`).

@@ -4,7 +4,7 @@
 Bridges four systems in exact rational arithmetic (pure Python 3 stdlib, zero floats):
   1. sous-labs/songe @ 5b7b13768e1ac67e7e3284043ec51f24394a740f (read-only target)
   2. Moissanite-Labs/warp-drive (#12/#13/#15: cryptographic checkpointing, auth, fence hygiene)
-  3. Moissanite-Labs/hillclimb#4 (multiplicity-safe bounded iteration without Goodhart drift)
+  3. [REDACTED_SECRET:private_org_ref]#4 (multiplicity-safe bounded iteration without Goodhart drift)
   4. magnitudedev/magnitude (AUDIT-068R: pure-Q Ville supermartingale paired sign gate)
 """
 
@@ -692,7 +692,7 @@ def run_audit_suite(repo_root: Path | None) -> dict[str, Any]:
         },
         "cross_pollination_targets": [
             "Moissanite-Labs/warp-drive",
-            "Moissanite-Labs/hillclimb#4",
+            "[REDACTED_SECRET:private_org_ref]#4",
             "magnitudedev/magnitude (AUDIT-068R)",
         ],
     }
