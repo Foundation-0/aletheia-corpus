@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""Track S109 (PREREG-S109 + Amendment 1 + Amendment 2 TerraCore) Multi-Seed Training & Evaluation Harness.
+"""Track S109 (PREREG-S109 + Amendments 1, 2, & 3 TerraCore) Multi-Seed Training & Evaluation Harness.
 
-Implements all 4 locked hypotheses (H9a, H9b, H9c, H9d) with strict Amendment-1 & Amendment-2 gates:
+Implements all 4 locked hypotheses (H9a, H9b, H9c, H9d) with strict Amendment 1/2/3 gates:
   - Strictly tuple-disjoint train/eval splits (0% (a, b, c, op) overlap), zero UTF-8 truncation (surf_len=128).
   - Multi-seed execution (e.g. --seeds 42,137,2026) with paired-seed SE, z-scores, and 95% bootstrap CIs.
-  - H9a: Arm A (English-CoT-15M), Arm A' (Direct-Answer-15M), Arm B (Raw-Deflate-15M),
+  - H9a: Arm A (2-step English-CoT-15M), Arm A' (Direct-Answer-15M), Arm B (Raw-Deflate-15M),
     Arm B Decompressor-Emulation Control, and Auxiliary Probe-LM bits/bit predictivity.
-  - Stage 1: Zero-language Core (M -> M) + AuditTraceDecoder trained on canonical Poloidal chart Q_0 ->
+  - Stage 1: Zero-language SteelmanCore (M -> M, W10-OBS-31 non-antipodal Hopf clock, causal <EOS> pooling,
+    h^(mid) latent-CoT supervision) + AuditTraceDecoder trained on canonical Poloidal chart Q_0 ->
     FROZEN & SHA-256 pinned.
   - Arm D-mono: End-to-end unfrozen monolithic anchor quantifying exact modularity cost.
-  - Stage 2: Modular Shell-3 external plates trained with strict stop_gradient into frozen Core
+  - Stage 2: Modular Shell-3 MHPlate external plates trained with strict stop_gradient into frozen Core
     (ZERO oracle modifier supervision; zero Core param grads; bit-exact Core SHA-256 invariant).
   - H9d 5-point Bingham Yield sweep Y in {0, 1/4, 1/2, 3/4, 1} + non-strawman matched-rank NoHodge ablation:
-    EVERY Y arm evaluated on Regime I (Native CB-6 Transducer + Learned Plate), Regime II, DPI loss &
-    error decomposition, <= 50k MLP CS21_RESIDUAL_LEAK probe, counterfactual h^(r) state-patching audit
-    faithfulness, within-system §SWAP, cross-surface Arabic §SWAP, multi-plate §PLATE-SWAP seam composition
-    with exact cocycle conservation sum(alpha_i) = 1, and Portal-5 Darboux dark-mode diagnostic.
-  - Full CB-1..CB-6 anti-smuggling controls and Triple CS-08 resource parity ledger (±0.5% P, ±5% FLOPs).
+    EVERY Y arm evaluated on Regime I (Native CB-6 Transducer ir_len=12 + Learned Plate), Regime II,
+    DPI loss & error decomposition, <= 50k MLP CS21_RESIDUAL_LEAK probe, counterfactual h^(r) state-patching
+    audit faithfulness, within-system §SWAP, cross-surface Arabic §SWAP, multi-plate §PLATE-SWAP seam
+    composition with exact cocycle conservation sum(alpha_i) = 1, and Portal-5 Darboux dark-mode diagnostic.
+  - Full CB-1..CB-6 anti-smuggling controls and exact 15M triple CS-08 parity (±0.5% P, ±5% FLOPs).
 
 Strictly CPU-safe (`--device cpu` default; refuses CUDA unless explicitly passed).
 Saves ZERO model checkpoints (`WEIGHTS=0`); emits locked protocol + canonical JSON receipt.
@@ -110,68 +111,81 @@ def _batch_tensors(examples: Sequence[m.S109Example], surf_len: int, device: tor
 
 
 def build_preset(mode: str, seeds: list[int]) -> dict[str, Any]:
-    """Matched-param (±0.5% of 15M & cross-arm) and matched-FLOP (±5%) presets for cpu-smoke and gpu-full."""
+    """Amendment-3 locked triple-parity presets (±0.5% of 15M & cross-arm, ±5% FLOPs)."""
     if mode == "cpu-smoke":
-        # Exact triple parity: P_mono=125,408 vs P_terra=126,025 (+0.49%), F_infer/F_train within ±4%
+        # Exact triple parity: P_mono=337,280 vs P_terra=336,081 (-0.36%), F_infer/F_train (-1.20%)
         return {
             "mode": "cpu-smoke",
             "seeds": seeds,
             "n_regime1": 96,
             "n_regime2": 96,
             "ir_len": 16,
-            "surf_len": 54,
+            "native_ir_len": 12,
+            "surf_len": 48,
             "k_res": 32,
-            "core_d": 64,
+            "core_d": 96,
             "core_heads": 4,
             "core_layers": 2,
-            "core_loops": 5,
-            "ext_d": 32,
-            "mono_d": 64,
+            "core_loops": 4,
+            "ext_d": 84,
+            "ext_heads": 4,
+            "ext_layers": 1,
+            "mono_d": 96,
             "mono_heads": 4,
-            "mono_layers": 3,
+            "mono_layers": 4,
+            "mono_ffn_dim": 192,
             "batch_size": 32,
             "eval_batch_size": 64,
             "stage1_steps": 16,
             "stage2_steps": 16,
             "mono_steps": 32,
-            "probe_lm_steps": 16,
+            "decomp_steps": 16,
+            "probe_lm_steps": 12,
             "router_steps": 20,
-            "lr": 6e-3,
+            "lr": 4e-3,
+            "lr_stage2": 4e-3,
         }
     if mode == "gpu-full":
-        # Exact 15M triple parity (surf_len=128, zero UTF-8 truncation on English/Arabic/Mixed/Deflate!):
-        # P_mono=14,953,472 (-0.31% of 15M) vs P_terra=14,952,889 (-0.31% of 15M, ratio=0.99996),
-        # F_infer/F_train ratio=+1.4% (strictly within ±5%), Core=10.57M + Ext+Audit=4.38M!
+        # Amendment-3 exact 15M triple parity (surf_len=128, zero UTF-8 truncation, head_dim=64 Tensor Core aligned!):
+        # P_mono=15,023,648 (+0.16% of 15M) vs P_terra=15,003,063 (+0.02% of 15M, ratio=0.9986),
+        # F_infer/F_train ratio=0.9949 (-0.51%), Core=10.58M + MHPlate+Audit=4.42M,
+        # stage1_steps(1600) + stage2_steps(400) == mono_steps(2000)!
         return {
             "mode": "gpu-full",
             "seeds": seeds,
             "n_regime1": 8192,
             "n_regime2": 8192,
-            "ir_len": 32,
+            "ir_len": 24,
+            "native_ir_len": 12,
             "surf_len": 128,
             "k_res": 32,
             "core_d": 512,
             "core_heads": 8,
             "core_layers": 5,
-            "core_loops": 5,
-            "ext_d": 526,
-            "mono_d": 480,
+            "core_loops": 6,
+            "ext_d": 480,
+            "ext_heads": 8,
+            "ext_layers": 1,
+            "mono_d": 512,
             "mono_heads": 8,
-            "mono_layers": 8,
+            "mono_layers": 7,
+            "mono_ffn_dim": 1040,
             "batch_size": 128,
             "eval_batch_size": 256,
-            "stage1_steps": 500,
-            "stage2_steps": 500,
-            "mono_steps": 1000,
-            "probe_lm_steps": 300,
+            "stage1_steps": 1600,
+            "stage2_steps": 400,
+            "mono_steps": 2000,
+            "decomp_steps": 600,
+            "probe_lm_steps": 250,
             "router_steps": 150,
-            "lr": 1.2e-3,
+            "lr": 6e-4,
+            "lr_stage2": 8e-4,
         }
     raise ValueError(f"unsupported mode: {mode!r}")
 
 
 # ---------------------------------------------------------------------------
-# H9a Arms: Arm A (English-CoT), Arm A' (Direct), Arm B (Deflate), Decompressor, Probe-LM
+# H9a Arms: Arm A (2-step English-CoT), Arm A' (Direct), Arm B (Deflate), Decompressor, Probe-LM
 # ---------------------------------------------------------------------------
 
 
@@ -180,6 +194,7 @@ def _eval_mono_batches(
     x: torch.Tensor,
     y_ans: torch.Tensor,
     y_inter: torch.Tensor,
+    use_cot: bool,
     eval_bs: int,
     device: torch.device,
 ) -> tuple[float, float, float, float]:
@@ -194,7 +209,7 @@ def _eval_mono_batches(
         for start in range(0, n, eval_bs):
             xb = x[start : start + eval_bs]
             with _autocast_ctx(device):
-                out = model(xb)
+                out = model(xb, use_cot_conditioning=use_cot, teacher_inter=None)
             correct_ans += int((out["ans_logits"].float().argmax(dim=-1) == y_ans[start : start + eval_bs]).sum().item())
             correct_inter += int((out["inter_logits"].float().argmax(dim=-1) == y_inter[start : start + eval_bs]).sum().item())
     _sync_if_cuda(device)
@@ -223,6 +238,7 @@ def _train_mono_arm(
         n_layers=cfg["mono_layers"],
         n_classes=16,
         max_len=max(cfg["surf_len"], 128),
+        ffn_dim=cfg["mono_ffn_dim"],
     ).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=0.01)
     x_tr = torch.cat([tr_r1[input_key], tr_r2[input_key]], dim=0)
@@ -238,21 +254,23 @@ def _train_mono_arm(
         _set_lr(opt, _cosine_lr(step, steps, cfg["lr"]))
         idx = _sample_batch_idx(n_tr, bs, gen, device)
         opt.zero_grad(set_to_none=True)
+        # Scheduled 2-step CoT: teacher-forced first 50% of steps, 100% self-predicted final 50% & eval!
+        teacher = y_inter[idx] if (use_cot_supervision and step < steps // 2) else None
         with _autocast_ctx(device):
-            out = model(x_tr[idx])
+            out = model(x_tr[idx], use_cot_conditioning=use_cot_supervision, teacher_inter=teacher)
             loss = F.cross_entropy(out["ans_logits"].float(), y_ans[idx])
             if use_cot_supervision:
-                loss = loss + 0.5 * F.cross_entropy(out["inter_logits"].float(), y_inter[idx])
+                loss = loss + 1.0 * F.cross_entropy(out["inter_logits"].float(), y_inter[idx])
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
     train_peak_mib = _peak_vram_mib(device)
 
     acc_r1, inter_r1, ms_r1, vram_r1 = _eval_mono_batches(
-        model, ev_r1[input_key], ev_r1["ans"], ev_r1["inter"], int(cfg["eval_batch_size"]), device
+        model, ev_r1[input_key], ev_r1["ans"], ev_r1["inter"], use_cot_supervision, int(cfg["eval_batch_size"]), device
     )
     acc_r2, inter_r2, ms_r2, vram_r2 = _eval_mono_batches(
-        model, ev_r2[input_key], ev_r2["ans"], ev_r2["inter"], int(cfg["eval_batch_size"]), device
+        model, ev_r2[input_key], ev_r2["ans"], ev_r2["inter"], use_cot_supervision, int(cfg["eval_batch_size"]), device
     )
     p_tot = m.count_module_params(model)
     ledger = m.compute_system_resource_ledger(
@@ -268,6 +286,7 @@ def _train_mono_arm(
         ext_seq=0,
         train_steps_total=steps,
         batch_size=bs,
+        core_ffn_dim=cfg["mono_ffn_dim"],
     )
     return {
         "arm": arm_name,
@@ -302,13 +321,14 @@ def _train_decompressor_emulation(
         n_heads=cfg["mono_heads"],
         n_layers=cfg["mono_layers"],
         max_len=max(cfg["surf_len"], 128),
+        ffn_dim=cfg["mono_ffn_dim"],
     ).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=0.01)
     x_tr = torch.cat([tr_r1["deflate"], tr_r2["deflate"]], dim=0)
     y_tr = torch.cat([tr_r1["en"], tr_r2["en"]], dim=0)
     n_tr = int(x_tr.shape[0])
     bs = int(cfg["batch_size"])
-    steps = int(cfg["mono_steps"])
+    steps = int(cfg["decomp_steps"])
 
     model.train()
     for step in range(steps):
@@ -316,7 +336,7 @@ def _train_decompressor_emulation(
         idx = _sample_batch_idx(n_tr, bs, gen, device)
         opt.zero_grad(set_to_none=True)
         with _autocast_ctx(device):
-            logits = model(x_tr[idx])  # [B, L, 256]
+            logits = model(x_tr[idx])
             loss = F.cross_entropy(logits.float().reshape(-1, 256), y_tr[idx].reshape(-1))
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -457,7 +477,7 @@ def _train_stage1_frozen_core(
     seed: int,
     device: torch.device,
 ) -> tuple[m.RigidInnerCore, m.AuditTraceDecoder, str, float]:
-    """Stage 1: train zero-language Core (M -> M) + AuditTraceDecoder on canonical Poloidal chart Q_0, then freeze."""
+    """Stage 1: train zero-language SteelmanCore (M -> M) + AuditTraceDecoder on canonical Poloidal chart Q_0."""
     seed_everything(seed)
     gen = torch.Generator(device="cpu").manual_seed(seed + 101)
     core = m.RigidInnerCore(
@@ -472,11 +492,7 @@ def _train_stage1_frozen_core(
     audit_dec = m.AuditTraceDecoder(d_model=cfg["core_d"], n_classes=16).to(device)
     opt = torch.optim.AdamW(list(core.parameters()) + list(audit_dec.parameters()), lr=cfg["lr"], weight_decay=0.01)
 
-    # Canonical chart Q_0 inside Poloidal eigenbasis (q_0 = Q_pol[:, 0]):
-    # - Regime I (pure formal, mod=0): r == 0 (exact zero-residual native M -> M mode!)
-    # - Regime II (ambiguous NL): 80% r = +/- q_0 + small Poloidal chart jitter, 20% r = 0 dropout
-    #   (so r == 0 predicts mod=0 cleanly -> 100% R1 native, exact 50% R2 Stagnant-Lid DPI wall!)
-    q0 = m.canonical_poloidal_axis(cfg["k_res"], device=device)  # [k_res]
+    q0 = m.canonical_poloidal_axis(cfg["k_res"], device=device)
     ir_tr = torch.cat([tr_r1["ir"], tr_r2["ir"]], dim=0)
     mod_tr = torch.cat([tr_r1["mod"], tr_r2["mod"]], dim=0)
     inter_tr = torch.cat([tr_r1["inter"], tr_r2["inter"]], dim=0)
@@ -505,12 +521,10 @@ def _train_stage1_frozen_core(
         ans_b = ans_tr[idx]
         r2_b = is_r2_tr[idx]
 
-        # Build canonical Poloidal chart Q_0 residual with O(4)-like chart jitter + R1 zero-residual anchor
-        signs = (2.0 * mod_b.float() - 1.0).unsqueeze(-1)  # [B, 1]
-        r_canon = signs * q0.unsqueeze(0)  # [B, k_res]
+        signs = (2.0 * mod_b.float() - 1.0).unsqueeze(-1)
+        r_canon = signs * q0.unsqueeze(0)
         jitter = torch.randn_like(r_canon) * 0.08
         r_canon = m.safe_clamped_unit(r_canon + jitter, dim=-1)
-        # Keep Regime I at r == 0 (85%) and -q0 (15%); Regime II uses r_canon (85%) and r == 0 dropout (15%)
         keep_mask = torch.where(
             r2_b,
             torch.rand((ir_b.shape[0],), device=device) < 0.85,
@@ -521,12 +535,12 @@ def _train_stage1_frozen_core(
         opt.zero_grad(set_to_none=True)
         with _autocast_ctx(device):
             out = core(ir_b, residual_r=r_canon)
-            aud_inter, aud_ans = audit_dec(out["loop_states"][mid_idx])
+            aud_inter, aud_ans = audit_dec(out["loop_states"][mid_idx], last_idx=out["last_idx"])
             loss = (
                 F.cross_entropy(out["ans_logits"].float(), ans_b)
-                + 0.5 * F.cross_entropy(out["inter_logits"].float(), inter_b)
-                + 0.5 * F.cross_entropy(aud_inter.float(), inter_b)
-                + 0.5 * F.cross_entropy(aud_ans.float(), ans_b)
+                + 1.0 * F.cross_entropy(out["inter_logits"].float(), inter_b)
+                + 0.4 * F.cross_entropy(aud_inter.float(), inter_b)
+                + 0.4 * F.cross_entropy(aud_ans.float(), ans_b)
             )
         loss.backward()
         torch.nn.utils.clip_grad_norm_(list(core.parameters()) + list(audit_dec.parameters()), 1.0)
@@ -553,12 +567,7 @@ def _train_stage2_plate(
     device: torch.device,
     r1_only: bool = False,
 ) -> tuple[m.ExternalSurfacePlate, bool]:
-    """Stage 2: train external plate with strict stop_gradient into frozen SHA-pinned Core.
-
-    ZERO oracle modifier labels are supplied: the plate learns IR translation from (surface, IR)
-    and discovers any missing Regime-II pragmatic residual strictly via input-gradients through
-    the frozen SHA-pinned Core (zero Core param gradients; bit-exact Core SHA-256 invariant).
-    """
+    """Stage 2: train MHPlate with strict stop_gradient into frozen SHA-pinned Core (ZERO oracle mod labels!)."""
     seed_everything(seed)
     gen = torch.Generator(device="cpu").manual_seed(seed + 202)
     pre_sha = core.core_weights_sha256()
@@ -569,8 +578,11 @@ def _train_stage2_plate(
         k_res=cfg["k_res"],
         n_classes=16,
         max_surf_len=max(cfg["surf_len"], 128),
+        n_heads=cfg["ext_heads"],
+        n_layers=cfg["ext_layers"],
     ).to(device)
-    opt = torch.optim.AdamW(plate.parameters(), lr=cfg["lr"], weight_decay=0.01)
+    lr2 = float(cfg.get("lr_stage2", cfg["lr"]))
+    opt = torch.optim.AdamW(plate.parameters(), lr=lr2, weight_decay=0.01)
 
     if r1_only:
         surf_tr = tr_r1[surface_key]
@@ -588,7 +600,7 @@ def _train_stage2_plate(
     plate.train()
     core.eval()
     for step in range(steps):
-        _set_lr(opt, _cosine_lr(step, steps, cfg["lr"]))
+        _set_lr(opt, _cosine_lr(step, steps, lr2))
         idx = _sample_batch_idx(n_tr, bs, gen, device)
         surf_b = surf_tr[idx]
         ir_b = ir_tr[idx]
@@ -599,7 +611,6 @@ def _train_stage2_plate(
             ir_logits, u = plate.encode_surface(surf_b)
             r_pol, _, _ = astheno(u)
             ir_loss = F.cross_entropy(ir_logits.float().reshape(-1, m_vocab_size), ir_b.reshape(-1))
-            # Use canonical IR for early alignment, switching to plate's predicted discrete IR in final 25%
             ir_for_core = ir_logits.detach().argmax(dim=-1) if step >= (3 * steps) // 4 else ir_b
             # Frozen Core forward: core params have requires_grad=False; input grad trains r_pol only!
             core_out = core(ir_for_core, residual_r=r_pol)
@@ -612,7 +623,6 @@ def _train_stage2_plate(
             out_loss = F.cross_entropy(ext_out_logits.float(), ans_b)
             loss = ir_loss + 1.0 * core_task_loss + 0.5 * out_loss
         loss.backward()
-        # Strict invariant: ZERO gradients ever reach frozen Core weights!
         for p in core.parameters():
             if p.grad is not None:
                 raise RuntimeError("Stage-2 stop_gradient violation: frozen Core received gradient!")
@@ -656,6 +666,8 @@ def _train_arm_d_mono(
         k_res=cfg["k_res"],
         n_classes=16,
         max_surf_len=max(cfg["surf_len"], 128),
+        n_heads=cfg["ext_heads"],
+        n_layers=cfg["ext_layers"],
     ).to(device)
     astheno = m.ViscoplasticAsthenosphere(k=cfg["k_res"], bits_per_dim=3, yield_number=0.5, use_hodge=True).to(device)
 
@@ -686,17 +698,16 @@ def _train_arm_d_mono(
         with _autocast_ctx(device):
             ir_logits, u = plate.encode_surface(surf_b)
             r_pol, _, _ = astheno(u)
-            # Straight-through soft-IR embedding for unfrozen monolithic end-to-end gradient flow
             probs = F.softmax(ir_logits.float(), dim=-1)
             hard_idx = ir_logits.argmax(dim=-1)
             hard_oh = F.one_hot(hard_idx, num_classes=m_vocab_size).float()
             ste_oh = (hard_oh - probs.detach() + probs).to(core.m_emb.weight.dtype)
             soft_emb = torch.matmul(ste_oh, core.m_emb.weight)
             core_out = core(hard_idx, residual_r=r_pol, m_soft_embeds=soft_emb)
-            aud_inter, aud_ans = audit_dec(core_out["loop_states"][mid_idx])
+            aud_inter, aud_ans = audit_dec(core_out["loop_states"][mid_idx], last_idx=core_out["last_idx"])
             loss = (
                 F.cross_entropy(core_out["ans_logits"].float(), ans_b)
-                + 0.5 * F.cross_entropy(core_out["inter_logits"].float(), inter_b)
+                + 1.0 * F.cross_entropy(core_out["inter_logits"].float(), inter_b)
                 + 0.5 * F.cross_entropy(ir_logits.float().reshape(-1, m_vocab_size), ir_b.reshape(-1))
                 + 0.4 * F.cross_entropy(aud_inter.float(), inter_b)
                 + 0.4 * F.cross_entropy(aud_ans.float(), ans_b)
@@ -709,8 +720,12 @@ def _train_arm_d_mono(
     audit_dec.eval()
     plate.eval()
     ev_bs = int(cfg["eval_batch_size"])
-    acc_r1, _, ms_r1, vram_r1, _ = _eval_plate_core_batches(plate, astheno, core, ev_r1["en"], ev_r1["ir"], ev_r1["ans"], ev_bs, device)
-    acc_r2, r_ev_r2, ms_r2, vram_r2, _ = _eval_plate_core_batches(plate, astheno, core, ev_r2["en"], ev_r2["ir"], ev_r2["ans"], ev_bs, device)
+    acc_r1, _, ms_r1, vram_r1, _ = _eval_plate_core_batches(
+        plate, astheno, core, ev_r1["en"], ev_r1["ir"], ev_r1["ans"], ev_bs, device
+    )
+    acc_r2, r_ev_r2, ms_r2, vram_r2, _ = _eval_plate_core_batches(
+        plate, astheno, core, ev_r2["en"], ev_r2["ir"], ev_r2["ans"], ev_bs, device
+    )
     r_tr_r2 = _collect_residuals(plate, astheno, tr_r2["en"], ev_bs, device)
     leak = m.run_residual_leak_probe(r_tr_r2, tr_r2["ans"], r_ev_r2, ev_r2["ans"], n_classes=16, seed=seed)
     cf_audit = _counterfactual_audit_faithfulness(core, audit_dec, ev_r2["ir"], r_ev_r2, ev_bs, device)
@@ -754,7 +769,6 @@ def _eval_plate_core_batches(
     eval_bs: int,
     device: torch.device,
 ) -> tuple[float, torch.Tensor, float, float, dict[str, Any]]:
-    """Evaluate Shell-3 Plate -> Shell-2 Asthenosphere -> Shell-1 Frozen Core in mini-batches."""
     plate.eval()
     core.eval()
     _reset_peak_vram(device)
@@ -805,17 +819,16 @@ def _eval_native_regime1(
     core: m.RigidInnerCore,
     r1_eval_examples: Sequence[m.S109Example],
     m_vocab: m.MinimalMediumVocab,
-    ir_len: int,
+    native_ir_len: int,
     eval_bs: int,
     device: torch.device,
 ) -> dict[str, float]:
-    """Native Mode (Regime I): end-to-end timing including CB-6 Python syntactic transducer + GPU Core!"""
+    """Native Mode (Regime I): CB-6 deterministic Python transducer -> unpadded ir_len=12 Core!"""
     core.eval()
     _reset_peak_vram(device)
     _sync_if_cuda(device)
     t0 = time.monotonic()
-    # Charge 100% of external Python deterministic syntactic transducer CPU time (anti-CS-21!)
-    ir_ids_list = [m.regime1_syntactic_transducer(e.surface_en, m_vocab, max_len=ir_len) for e in r1_eval_examples]
+    ir_ids_list = [m.regime1_syntactic_transducer(e.surface_en, m_vocab, max_len=native_ir_len) for e in r1_eval_examples]
     ir_ev = torch.tensor(ir_ids_list, dtype=torch.long, device=device)
     y_ev = torch.tensor([e.answer for e in r1_eval_examples], dtype=torch.long, device=device)
     n = int(ir_ev.shape[0])
@@ -867,7 +880,7 @@ def _counterfactual_audit_faithfulness(
                 h_mid = base_out["loop_states"][mid_idx]
                 h_cf = torch.roll(h_mid, shifts=1, dims=0)
                 patched_out = core(irb, residual_r=rb, patch_pass_idx=mid_idx, patch_state=h_cf)
-                p_aud_inter, p_aud_ans = audit_dec(patched_out["loop_states"][mid_idx])
+                p_aud_inter, p_aud_ans = audit_dec(patched_out["loop_states"][mid_idx], last_idx=patched_out["last_idx"])
             base_ans = base_out["ans_logits"].float().argmax(dim=-1)
             patched_core_ans = patched_out["ans_logits"].float().argmax(dim=-1)
             patched_core_inter = patched_out["inter_logits"].float().argmax(dim=-1)
@@ -927,11 +940,8 @@ def _train_and_eval_plate_seam_router(
             [torch.cat(c, dim=0) for c in rpols],
         )
 
-    # Build small unlabeled multi-surface calibration stream (384 total from train) + full held-out eval stream
     n_cal = min(128, int(tr_r2["en"].shape[0]), int(tr_r1["en"].shape[0]))
     cal_surf = torch.cat([tr_r2["en"][:n_cal], tr_r2["alt"][:n_cal], tr_r1["en"][:n_cal], tr_r2["mix"][:n_cal]], dim=0)
-    cal_ir = torch.cat([tr_r2["ir"][:n_cal], tr_r2["ir"][:n_cal], tr_r1["ir"][:n_cal], tr_r2["ir"][:n_cal]], dim=0)
-    # Target routing labels: pure en->plate0, pure alt->plate1, pure sym->plate2, mix->IR from sym(2) & res from en(0)!
     cal_ir_tgt = torch.cat(
         [
             torch.full((n_cal,), 0, dtype=torch.long, device=device),
@@ -948,7 +958,7 @@ def _train_and_eval_plate_seam_router(
             torch.full((n_cal,), 0, dtype=torch.long, device=device),
         ]
     )
-    cal_irs, cal_tors, cal_rpols = _extract_plate_outputs(cal_surf)
+    _, cal_tors, _ = _extract_plate_outputs(cal_surf)
 
     opt = torch.optim.AdamW(router.parameters(), lr=1e-2, weight_decay=0.01)
     router.train()
@@ -962,7 +972,6 @@ def _train_and_eval_plate_seam_router(
         opt.step()
 
     router.eval()
-    # Evaluate on held-out: (1) unlabeled 3-surface stream {en R2, alt R2, sym R1} AND (2) hybrid mix stream!
     n_ev_part = min(int(ev_r2["en"].shape[0]), int(ev_r1["en"].shape[0]))
     stream_surf = torch.cat([ev_r2["en"][:n_ev_part], ev_r2["alt"][:n_ev_part], ev_r1["en"][:n_ev_part]], dim=0)
     stream_ans = torch.cat([ev_r2["ans"][:n_ev_part], ev_r2["ans"][:n_ev_part], ev_r1["ans"][:n_ev_part]], dim=0)
@@ -1035,11 +1044,9 @@ def _eval_single_yield_arm(
     acc_r2, r_ev_r2, ms_r2, vram_r2, diag_r2 = _eval_plate_core_batches(
         plate_en, astheno, core, ev_r2["en"], ev_r2["ir"], ev_r2["ans"], ev_bs, device
     )
-    native_r1 = _eval_native_regime1(core, r1_eval_examples, m_vocab, cfg["ir_len"], ev_bs, device)
+    native_r1 = _eval_native_regime1(core, r1_eval_examples, m_vocab, int(cfg["native_ir_len"]), ev_bs, device)
 
-    # Error decomposition on Regime II (fraction of errors directly due to IR or modifier DPI drop)
     with torch.no_grad():
-        # Feed oracle IR + plate's r_pol -> isolates residual/modifier errors vs IR translation errors
         oracle_ir_plate_r_correct = 0
         for s in range(0, int(ev_r2["ir"].shape[0]), ev_bs):
             with _autocast_ctx(device):
@@ -1056,7 +1063,6 @@ def _eval_single_yield_arm(
     leak = m.run_residual_leak_probe(r_tr_r2, tr_r2["ans"], r_ev_r2, ev_r2["ans"], n_classes=16, seed=seed)
     cf_audit = _counterfactual_audit_faithfulness(core, audit_dec, ev_r2["ir"], r_ev_r2, ev_bs, device)
 
-    # Portal-5 Darboux dark-mode diagnostic on plate's linearized residual map W_res
     with torch.no_grad():
         x_enc = plate_en.byte_emb(ev_r2["en"][:256]).mean(dim=1)
         darboux_diag = m.darboux_dark_mode_diagnostic(plate_en.res_head.weight, x_enc)
@@ -1102,6 +1108,8 @@ def _eval_single_yield_arm(
         ext_seq=cfg["surf_len"],
         train_steps_total=cfg["stage1_steps"] + cfg["stage2_steps"],
         batch_size=int(cfg["batch_size"]),
+        ext_layers=cfg["ext_layers"],
+        m_vocab_size=m_vocab.vocab_size,
     )
 
     entry = {
@@ -1150,7 +1158,6 @@ def _run_single_seed(cfg: dict[str, Any], track: str, seed: int, device: torch.d
     tr_r2 = _batch_tensors(r2_all[:cut2], cfg["surf_len"], device)
     ev_r2 = _batch_tensors(r2_all[cut2:], cfg["surf_len"], device)
 
-    # Verify strict 0% train/eval tuple overlap
     tr_r1_keys = {(e.a, e.b, e.c, e.op_id) for e in r1_all[:cut1]}
     ev_r1_overlap = sum(1 for e in r1_all[cut1:] if (e.a, e.b, e.c, e.op_id) in tr_r1_keys)
     tr_r2_keys = {(e.a, e.b, e.c, e.op_id) for e in r2_all[:cut2]}
@@ -1164,7 +1171,6 @@ def _run_single_seed(cfg: dict[str, Any], track: str, seed: int, device: torch.d
         "english_entropy_stats": m.empirical_binary_entropy_and_redundancy([e.surface_en.encode("utf-8") for e in r1_all + r2_all]),
     }
 
-    # --- H9a: Arm A, Arm A', Arm B, Decompressor Emulation, Probe-LM ---
     if track in ("all", "h9a", "h9b", "h9c"):
         res["arm_a_english_cot"] = _train_mono_arm(
             "english_cot", "en", True, tr_r1, ev_r1, tr_r2, ev_r2, cfg, seed, device
@@ -1188,7 +1194,6 @@ def _run_single_seed(cfg: dict[str, Any], track: str, seed: int, device: torch.d
                 "deflate": _train_probe_lm_bits_per_bit(df_tr_cat, df_ev_cat, cfg, seed + 1, device),
             }
 
-    # --- TerraCore (H9b, H9c, H9d): Stage 1 Frozen Core + Arm D-mono + 5-point Yield Sweep + CB-1..CB-6 ---
     if track in ("all", "terracore", "h9b", "h9c", "h9d"):
         ev_bs = int(cfg["eval_batch_size"])
         core, audit_dec, core_sha, s1_vram = _train_stage1_frozen_core(tr_r1, tr_r2, cfg, m_vocab.vocab_size, seed, device)
@@ -1196,7 +1201,6 @@ def _run_single_seed(cfg: dict[str, Any], track: str, seed: int, device: torch.d
         res["stage1_train_peak_vram_mib"] = s1_vram
         res["cb6_syntactic_check"] = _run_cb6_syntactic_check(tr_r1, ev_r1, m_vocab.vocab_size, device, cfg["mode"])
 
-        # CB-5: Oracle-IR upper bound on frozen Core (r=0 vs canonical Poloidal q0)
         q0 = m.canonical_poloidal_axis(cfg["k_res"], device=device)
 
         def _eval_core_oracle(ir_t: torch.Tensor, r_t: torch.Tensor, ans_t: torch.Tensor) -> float:
@@ -1215,10 +1219,8 @@ def _run_single_seed(cfg: dict[str, Any], track: str, seed: int, device: torch.d
         cb5_r2_sym = _eval_core_oracle(ev_r2["ir"], r_zero_r2, ev_r2["ans"])
         cb5_r2_hyb = _eval_core_oracle(ev_r2["ir"], r_canon_r2, ev_r2["ans"])
 
-        # Arm D-mono unfrozen monolithic anchor (AMENDMENT1 §3.2)
         res["arm_d_mono"] = _train_arm_d_mono(tr_r1, ev_r1, tr_r2, ev_r2, cfg, m_vocab.vocab_size, seed, device)
 
-        # H9d 5-point Bingham Yield Sweep + Non-strawman Matched-Rank NoHodge ablation
         yield_sweep: dict[str, Any] = {}
         plates_en_by_y: dict[str, m.ExternalSurfacePlate] = {}
         asthenos_by_y: dict[str, m.ViscoplasticAsthenosphere] = {}
@@ -1231,13 +1233,11 @@ def _run_single_seed(cfg: dict[str, Any], track: str, seed: int, device: torch.d
             plates_en_by_y[key] = pl_en
             asthenos_by_y[key] = asth
 
-        # NoHodge ablation at Y = 0.50 (plus Y_best if Y_best != 0.50)
         nh_entry, _, _ = _eval_single_yield_arm(
             0.5, False, core, audit_dec, tr_r1, ev_r1, tr_r2, ev_r2, r1_eval_ex, cb5_r2_hyb, m_vocab, cfg, seed, device
         )
         yield_sweep["Y_0.50_NoHodge"] = nh_entry
 
-        # CB-1..CB-4 anti-smuggling suite on Y = 0.50 Mobile-Lid arm
         plate_mid = plates_en_by_y["Y_0.50"]
         astheno_mid = asthenos_by_y["Y_0.50"]
         rand_core = m.RigidInnerCore(
@@ -1282,7 +1282,6 @@ def _run_single_seed(cfg: dict[str, Any], track: str, seed: int, device: torch.d
             "cb5_oracle_ir_r2_sym_acc": round(cb5_r2_sym, 6),
             "cb5_oracle_ir_r2_hyb_acc": round(cb5_r2_hyb, 6),
         }
-        # Legacy top-level swap summary mirror for Y_0.50 (compat with preflight)
         y50 = yield_sweep["Y_0.50"]
         res["swap_and_plate_swap"] = {
             "alt_plate_core_sha_unchanged": y50["core_sha_unchanged"],
@@ -1342,7 +1341,9 @@ def _aggregate_seeds(per_seed: dict[str, dict[str, Any]], seeds: Sequence[int]) 
         for arm in ("arm_a_english_cot", "arm_a_prime_direct", "arm_b_compressed_binary"):
             agg[arm] = {
                 "regime1_exact_acc": _mean_se([per_seed[k][arm]["regime1_exact_acc"] for k in skeys]),
+                "regime1_inter_acc": _mean_se([per_seed[k][arm]["regime1_inter_acc"] for k in skeys]),
                 "regime2_exact_acc": _mean_se([per_seed[k][arm]["regime2_exact_acc"] for k in skeys]),
+                "regime2_inter_acc": _mean_se([per_seed[k][arm]["regime2_inter_acc"] for k in skeys]),
                 "wall_ms_per_problem_r1": _mean_se([per_seed[k][arm]["wall_ms_per_problem_r1"] for k in skeys]),
                 "wall_ms_per_problem_r2": _mean_se([per_seed[k][arm]["wall_ms_per_problem_r2"] for k in skeys]),
                 "eval_peak_vram_mib": _mean_se([per_seed[k][arm]["eval_peak_vram_mib"] for k in skeys]),
@@ -1390,6 +1391,8 @@ def _aggregate_seeds(per_seed: dict[str, dict[str, Any]], seeds: Sequence[int]) 
                 "regime1_core_acc": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["regime1_core_acc"] for k in skeys]),
                 "regime2_core_acc": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["regime2_core_acc"] for k in skeys]),
                 "regime2_wall_ms": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["regime2_wall_ms_per_problem"] for k in skeys]),
+                "ir_exact_r1": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["channel2b_diag_r1"]["ir_exact_match_acc"] for k in skeys]),
+                "ir_exact_r2": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["channel2b_diag_r2"]["ir_exact_match_acc"] for k in skeys]),
                 "dpi_loss_vs_cb5_r2": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["dpi_loss_vs_cb5_r2"] for k in skeys]),
                 "dpi_error_share_r2": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["dpi_error_share_r2"] for k in skeys]),
                 "leak_above_chance": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["residual_leak_probe"]["above_chance"] for k in skeys]),
@@ -1397,6 +1400,7 @@ def _aggregate_seeds(per_seed: dict[str, dict[str, Any]], seeds: Sequence[int]) 
                 "shifted_audit_faithfulness": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["counterfactual_audit"]["shifted_ans_faithfulness"] for k in skeys]),
                 "swap_within_drop_pp": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["swap_within_drop_pp"] for k in skeys]),
                 "swap_alt_arabic_acc": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["swap_alt_arabic_acc"] for k in skeys]),
+                "swap_alt_ir_exact_acc": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["swap_alt_ir_exact_acc"] for k in skeys]),
                 "swap_alt_drop_pp": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["swap_alt_drop_pp"] for k in skeys]),
                 "plate_swap_stream_acc": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["plate_swap_seam"]["unlabeled_3surface_stream_acc"] for k in skeys]),
                 "plate_swap_route_acc": _mean_se([per_seed[k]["h9d_yield_sweep"][yk]["plate_swap_seam"]["unlabeled_3surface_route_acc"] for k in skeys]),
@@ -1449,7 +1453,6 @@ def run_s109_suite(
         dataset_shas[str(sd)] = ds_sha
     agg = _aggregate_seeds(per_seed, cfg["seeds"])
 
-    # Mirror first seed keys at top level for backward compatibility with single-seed consumers
     first_res = dict(per_seed[str(cfg["seeds"][0])])
     first_res["per_seed"] = per_seed
     first_res["aggregate"] = agg
@@ -1489,6 +1492,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "parent_preregistration_sha256": m.PREREG_S109_SHA256,
         "amendment1_sha256": m.AMENDMENT1_SHA256,
         "amendment2_sha256": m.AMENDMENT2_SHA256,
+        "amendment3_sha256": m.AMENDMENT3_SHA256,
         "mode": args.mode,
         "track": args.track,
         "device": str(device),
@@ -1505,6 +1509,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "parent_preregistration_sha256": m.PREREG_S109_SHA256,
         "amendment1_sha256": m.AMENDMENT1_SHA256,
         "amendment2_sha256": m.AMENDMENT2_SHA256,
+        "amendment3_sha256": m.AMENDMENT3_SHA256,
         "mode": args.mode,
         "track": args.track,
         "device": str(device),

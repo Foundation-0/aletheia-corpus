@@ -15,8 +15,8 @@
 
 | Sub-Track | Core Question (`PREREG-S108` + `AMENDMENT1`) | Strict Verdict | Primary Quantitative Evidence (`3` Seeds `[42, 137, 2026]`, Paired SE) |
 | :--- | :--- | :--- | :--- |
-| **`H8a`** | Scale-gauge-proof unit-norm Hybrid Kronecker-Spherical `[A_r ⊗ B_p; A_r; B_p]` + `BlockStructuredProj` vs Flat BPE, Rank-1 Kron, RandPair null | **`FALSIFIED`** | Compresses embeddings **`29.0×`** (`1.57M -> 54.3k`), but loses to `flat_bpe` by **`+8.55%` (`z=+30.43`)** on `arabic+abios` (`2.6878` vs `2.4762` BPB) and **`+5.28%` (`z=+35.04`)** on `english+python` (`2.7968` vs `2.6565`); indistinguishable from `rank1_kron` (`2.6794`, `z=+0.65`) and `randpair` (`2.6819`, `z=+1.07`). |
-| **`H8b`** | Zero-`arccos` 2nd-order parallel-transport geodesic turning vs `H-Net` cosine (`N0`), `BLT-Entropy`, `Fixed-4B`, `BPE-Std` on identical `512 B` UTF-8 windows | **`FALSIFIED`** | High-dim byte tangents are nearly orthogonal everywhere (`c_t ~ 0.5`), collapsing `spherepatch_geodesic2` to `avg_plen=1.02` (`4.9569` BPB): loses by **`+11.18%` (`z=+6.17`)** vs `hnet_cosine` (`4.4584`), **`+14.10%` (`z=+9.81`)** vs `fixed_byte4` (`4.3443`), **`+17.40%` (`z=+16.16`)** vs `blt_entropy` (`4.2223`), **`+87.85%` (`z=+40.59`)** vs `bpe_std` (`2.6388`). |
+| **`H8a`** | Scale-gauge-proof unit-norm Hybrid Kronecker-Spherical `[A_r ⊗ B_p; A_r; B_p]` + `BlockStructuredProj` vs Flat BPE, Rank-1 Kron, RandPair null | **`FALSIFIED`** | Compresses embeddings **`28.98×`** (`1,572,864 -> 54,272`; `-14.85%` total params, `+0.00%` FLOPs), but loses to `flat_bpe` by **`+8.55%` (`z=+30.43`)** on `arabic+abios` (`2.6878` vs `2.4762` BPB) and **`+5.28%` (`z=+35.04`)** on `english+python` (`2.7968` vs `2.6565`); `hybrid_kron_sphere_reinvest` (`L=7`, `-3.31%` params, `+14.00%` FLOPs) still trails (`2.7092`); indistinguishable from `rank1_kron` (`2.6794`, `z=+0.65`) and `randpair` (`2.6819`, `z=+1.07`). |
+| **`H8b`** | Zero-`arccos` 2nd-order parallel-transport geodesic turning vs `H-Net` cosine (`N0`), `BLT-Entropy`, `Fixed-4B`, `BPE-Std` on identical `512 B` UTF-8 windows | **`FALSIFIED`** | Measured **`avg_plen = 1.020`** (`4.9569` BPB — boundary collapse explained geometrically by near-orthogonal adjacent byte tangents on $S^{95}$, where $c_t \approx 0.50$, not separately logged): loses by **`+11.18%` (`z=+6.17`)** vs `hnet_cosine` (`4.4584`), **`+14.10%` (`z=+9.81`)** vs `fixed_byte4` (`4.3443`), **`+17.40%` (`z=+16.16`)** vs `blt_entropy` (`4.2223`), **`+87.85%` (`z=+40.59`)** vs `bpe_std` (`2.6388`). |
 | **`H8c` Part 1** | Exact-budget adaptive loop pacing (`r_bar = 2.0`, `SafeHopfLoopCore`) vs uniform `r = 2` and random `r_bar = 2.0` | **`FALSIFIED`** | Exact `sum(r) == 2N` and contractive `SafeHopfLoopCore` (`rho = 0.88–0.97`) hold cleanly, but `adaptive` (`3.6329` BPB) is indistinguishable from `uniform` (`3.6338`, `-0.026%`, `z=-0.18`) and `random` (`3.6309`, `+0.054%`, `z=+0.54`). |
 | **`H8c` Part 2** | Intra-patch coupling obstruction: `Markov-MTP8` vs independent `Parallel-MTP8` vs non-strawman `LocalAR` byte decoder | **`CONFIRMED`** *(vs Parallel; `PARTIAL` vs `LocalAR`)* | `markov_mtp8` (`3.7008` TF BPB) crushes `parallel_mtp8` (`4.5879`) by **`-19.34%` (`-0.8871` BPB, `z=-63.31`)** while also lowering primary loop-exit BPB (`3.6316` vs `3.6930`). `local_ar` (`1.61M`) leads TF (`3.6088`, `+2.55%`, `z=+6.21`), while `markov_mtp8` resists unrolled exposure-bias drift better (`5.2840` vs `6.0296`, `-12.37%`). |
 | **`H8c` Part 3** | Unconfounded `nullmodem` Block-8 `E_8` `RAM==WIRE==HASH` cell bus vs `English JSON`, `ABIOS/3`, `Direct-Binary` at equal wire bits + frozen judge | **`PARTIAL`** | `100.0%` SHA-256 verified; **`99.74%`** frozen-judge field acc, **`98.96%`** exact 4-field acc, **`99.87%`** counterfactual edit agreement in **`32` payload bits** (`4.5×` smaller than `ABIOS/3` `144` bits, `10.75×` smaller than JSON `344` bits) — **but** the `320`-bit per-cell header+SHA-256 makes single-message total wire `352` bits `> 144` (`ABIOS/3`). |
@@ -32,7 +32,7 @@ Every train/eval split is strictly file-disjoint, valid UTF-8, zero synthetic re
 | `english` | WikiText-2 validation (train) vs WikiText-2 test (eval) | 262,144 | 87,381 | 3.012 | `c7767b125fd4` |
 | `python` | Disjoint Python 3.12 stdlib modules (`ast/fractions/decimal/inspect/difflib` vs `json/argparse/unittest`) | 262,144 | 87,381 | 3.294 | `eb47ed59b433` |
 | `arabic` | Multi-byte UTF-8 Unicode/Arabic/Lean formal corpus (`bayt-al-hikma` reports/JSON + `68` `.lean` files, `i % 4 == 3` held out) | 262,144 | 87,381 | 2.238 | `6d5afa8819f4` |
-| `abios_calculus` | `ABIOS/3` specs, schemas, and `SYM-2P` JSONL agent traces (`105` files, `i % 4 == 3` held out) | 262,144 | 87,381 | 3.076 | `2773d7b08fba` |
+| `abios_calculus` | `ABIOS/3` specs, schemas, and `SYM-2P` JSONL agent traces (`104` files: `78` train / `26` eval, `i % 4 == 3` held out) | 262,144 | 87,381 | 3.076 | `2773d7b08fba` |
 
 *Transparency note:* The `arabic` domain evaluates a real non-repeating multi-byte UTF-8 Unicode/Lean/Arabic formal corpus (`2.238` bytes/tok fertility — reproducing the elevated UTF-8 token fragmentation of non-ASCII scripts), rather than standalone classical OpenITI treatises (not cached on this workstation).
 
@@ -44,21 +44,22 @@ Every train/eval split is strictly file-disjoint, valid UTF-8, zero synthetic re
 
 Config: `V=4,096` (`64 × 64` injective morph-structural factorization), `d_a=d_b=16`, `d_model=384`, `n_heads=6`, `L=6` (`L=7` for iso-param `hybrid_kron_sphere_reinvest`), `batch_size=16`, `seq_tok=256`, `400` steps (`bf16` autocast, cosine LR with 10% warmup), evaluated in `fp32` on `32 × 512 B` held-out UTF-8 windows per domain.
 
-| Arm | `P_total` | `P_embed` | English BPB | Python BPB | Unicode/Ar BPB | ABIOS BPB | Ar+ABIOS BPB | En+Py BPB | Mean BPB |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `flat_bpe` | 10,228,608 | 1,572,864 | 2.7927 | 2.5202 | 2.4312 | 2.5212 | **2.4762** | **2.6565** | **2.5663** |
-| `flat_bpe_sphere` | 10,228,608 | 1,572,864 | 2.7937 | 2.5272 | 2.4342 | 2.5169 | 2.4756 | 2.6605 | 2.5680 |
-| `rank1_kron` | 8,756,096 | 100,352 | 2.9464 | 2.6349 | 2.6324 | 2.7263 | 2.6794 | 2.7906 | 2.7350 |
-| `hybrid_kron_randpair` | 8,710,016 | 54,272 | 2.9561 | 2.6395 | 2.6281 | 2.7357 | 2.6819 | 2.7978 | 2.7398 |
-| `hybrid_kron_sphere` | 8,710,016 | 54,272 | 2.9486 | 2.6449 | 2.6414 | 2.7343 | 2.6878 | 2.7968 | 2.7423 |
-| `hybrid_kron_sphere_reinvest` (`L=7`) | 9,890,432 | 54,272 | 2.9582 | 2.6469 | 2.6633 | 2.7550 | 2.7092 | 2.8026 | 2.7559 |
+| Arm | `P_total` (`Δ%`) | `P_embed` | `FLOPs/Tok` (`Δ%`) | English BPB | Python BPB | Unicode/Ar BPB | ABIOS BPB | Ar+ABIOS BPB | En+Py BPB | Mean BPB |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `flat_bpe` | 10,228,608 (`+0.00%`) | 1,572,864 | 19,660,800 (`+0.00%`) | 2.7927 | 2.5202 | 2.4312 | 2.5212 | **2.4762** | **2.6565** | **2.5663** |
+| `flat_bpe_sphere` | 10,228,608 (`+0.00%`) | 1,572,864 | 19,660,800 (`+0.00%`) | 2.7937 | 2.5272 | 2.4342 | 2.5169 | 2.4756 | 2.6605 | 2.5680 |
+| `rank1_kron` | 8,756,096 (`-14.40%`) | 100,352 | 19,660,800 (`+0.00%`) | 2.9464 | 2.6349 | 2.6324 | 2.7263 | 2.6794 | 2.7906 | 2.7350 |
+| `hybrid_kron_randpair` | 8,710,016 (`-14.85%`) | 54,272 | 19,660,800 (`+0.00%`) | 2.9561 | 2.6395 | 2.6281 | 2.7357 | 2.6819 | 2.7978 | 2.7398 |
+| `hybrid_kron_sphere` | 8,710,016 (`-14.85%`) | 54,272 | 19,660,800 (`+0.00%`) | 2.9486 | 2.6449 | 2.6414 | 2.7343 | 2.6878 | 2.7968 | 2.7423 |
+| `hybrid_kron_sphere_reinvest` (`L=7`) | 9,890,432 (`-3.31%`) | 54,272 | 22,413,312 (`+14.00%`) | 2.9582 | 2.6469 | 2.6633 | 2.7550 | 2.7092 | 2.8026 | 2.7559 |
 
+- **Param/FLOP Budget Disclosure:** `hybrid_kron_sphere` and `hybrid_kron_randpair` match `flat_bpe` transformer FLOPs identically (`19,660,800`, `+0.00%`) while carrying `-14.85%` fewer total parameters (`8,710,016` vs `10,228,608`, `28.98×` embedding compression); `rank1_kron` carries `-14.40%` fewer parameters (`8,756,096`, `+0.00%` FLOPs). To test whether reinvesting the saved embedding parameters into depth recovers the gap, `hybrid_kron_sphere_reinvest` adds a 7th transformer layer (`L=7`: `9,890,432` params, `-3.31%`, and `22,413,312` FLOPs/tok, **`+14.00%`** FLOP advantage over `flat_bpe`) — yet it still trailed `flat_bpe` (`2.7092` vs `2.4762` on `ar+abios`), preserving the strict `FALSIFIED` verdict.
 - **Paired-seed deltas (`hybrid_kron_sphere` vs controls):**
   - vs `flat_bpe` (`ar+abios`): **`+0.2116` BPB (`+8.55%`, `SE=0.0070`, `z=+30.43`)** — FAIL.
   - vs `flat_bpe` (`en+py`): **`+0.1403` BPB (`+5.28%`, `SE=0.0040`, `z=+35.04`)** — FAIL.
   - vs `rank1_kron` (`ar+abios`): `+0.0085` BPB (`+0.32%`, `z=+0.65`) — no empirical advantage over rank-1 at `V=4,096`.
   - vs `hybrid_kron_randpair` (`ar+abios`): `+0.0059` BPB (`+0.22%`, `z=+1.07`) — byte-hash morph factoring did not beat random bijective pairs.
-- **Finding (`FALSIFIED`):** The `AMENDMENT1 §4` unit-normalized block-weighted repair genuinely eliminates scale-gauge collapse (`s108_cpu_preflight.py` Gate 2) and compresses the input table `29.0×`, **but** compressing input embeddings from `1.57M` to `54.3k` under an untied `4,096`-way flat `lm_head` imposes a clear `+5.3%` to `+8.5%` BPB penalty that adding `+1` transformer layer did not recover in `400` steps. Furthermore, `flat_bpe_sphere` (`2.5680`) matches `flat_bpe` (`2.5663`), confirming `C_row(E)=1` is not hybrid-exclusive.
+- **Finding (`FALSIFIED`):** The `AMENDMENT1 §4` unit-normalized block-weighted repair genuinely eliminates scale-gauge collapse (`s108_cpu_preflight.py` Gate 2) and compresses the input table `28.98×` (`1,572,864 -> 54,272`), **but** compressing input embeddings under an untied `4,096`-way flat `lm_head` imposes a clear `+5.28%` to `+8.55%` BPB penalty that adding `+1` transformer layer (`+14.00%` FLOPs) did not recover in `400` steps. Furthermore, `flat_bpe_sphere` (`2.5680`) matches `flat_bpe` (`2.5663`), confirming `C_row(E)=1` is not hybrid-exclusive.
 
 ### 3.2 Track `H8b`: 2nd-Order Geodesic Curvature vs `H-Net` Cosine (`N0`) & `BLT-Entropy` (`gpu_results_h8b/s108_gpu_full_results.json`, `result_sha256=10200bbb…`)
 
@@ -77,8 +78,9 @@ Config: Identical `512`-byte raw UTF-8 windows across ALL `5` arms (`d_model=256
   - vs `fixed_byte4`: **`+0.6126` BPB (`+14.10%`, `z=+9.81`)**
   - vs `blt_entropy`: **`+0.7346` BPB (`+17.40%`, `z=+16.16`)**
   - vs `bpe_std`: **`+2.3181` BPB (`+87.85%`, `z=+40.59`)**
-- **Exact Mechanistic Root Cause (`FALSIFIED`):** In high-dimensional unit byte embedding space ($S^{95}$), consecutive byte trajectories do NOT trace smooth 1D great circles — adjacent unit tangents $v_t, \mathcal{P}(v_{t-1})$ are nearly orthogonal ($\langle v_t, \mathcal{P}(v_{t-1})\rangle \approx 0 \implies c_t \approx 0.50$ at almost every byte), triggering boundary emission on `98%` of bytes (`avg_plen = 1.020`) and starving the causal patch transformer of multi-byte pooling. By contrast, `blt_entropy` (`4.2223`) outperformed both `fixed_byte4` (`4.3443`) and `hnet_cosine` (`4.4584`), confirming `COLLAB-GROK47`'s analysis that predictive Shannon entropy is a genuinely distinct signal from local geometric step/turning angles.
-- **Portal-2 Turing Boundary-Nucleation Diagnostic:** Independently verified on `P_32` (`J=[[7,15],[-21/2,-10]]`): differential coupling `D = diag(1, 10)` nucleates cleanly (`growth_ratio = 1.3318`, `num_peaks = 10`, **`mean_boundary_period = 3.2222`**, squarely inside the exact Portal-2 theoretical band `[2.60, 3.45]`), whereas equal diffusion `D = diag(5, 5)` decays identically (`growth_ratio = 0.0`, `nucleated = False`, `num_peaks = 0`).
+- **Exact Mechanistic Root Cause (`FALSIFIED`):** The directly measured collapse metric is **`avg_plen = 1.020`** (`98%` single-byte boundary emission, starving the causal patch transformer of multi-byte pooling). As a geometric mechanism explanation (note: mean $c_t$ is not separately logged as a JSON scalar), in high-dimensional unit byte embedding space ($S^{95}$), consecutive byte trajectories do NOT trace smooth 1D great circles — adjacent unit tangents $v_t, \mathcal{P}(v_{t-1})$ are nearly orthogonal ($\langle v_t, \mathcal{P}(v_{t-1})\rangle \approx 0 \implies c_t \approx 0.50$ at almost every byte). By contrast, `blt_entropy` (`4.2223`) outperformed both `fixed_byte4` (`4.3443`) and `hnet_cosine` (`4.4584`), confirming `COLLAB-GROK47`'s analysis that predictive Shannon entropy is a genuinely distinct signal from local geometric step/turning angles.
+- **Strict Causality Note (`BLTAuxEntropyRouter`):** In `DynamicBytePatchLM`, `BLTAuxEntropyRouter` receives the already right-shifted byte sequence (`shifted`), introducing an intentional 1-step lag so boundary decision $b_t$ depends strictly on prior bytes $x_{<t}$ with zero future leakage (verified `<1e-5` streaming-vs-TF parity in `s108_cpu_preflight.py` `test_05`).
+- **Portal-2 Turing Boundary-Nucleation Diagnostic:** Independently verified on `P_32` (`J=[[7,15],[-21/2,-10]]`): differential coupling `D = diag(1, 10)` nucleates cleanly (`growth_ratio = 1.3318`, `num_peaks = 10`, **`mean_boundary_period = 3.2222`**, squarely inside the exact Portal-2 theoretical band `[2.60, 3.45]`), whereas equal diffusion `D = diag(5, 5)` decays identically (`growth_ratio = 0.0`, `nucleated = False`, `num_peaks = 0`, and `mean_boundary_period = 32.0`, the `seq_len` sentinel emitted whenever `< 2` peaks exist).
 
 ### 3.3 Track `H8c`: Adaptive Loop Pacing, Markov `MTP-8` vs `LocalAR`, & `nullmodem` Block-8 `E_8` Bus (`gpu_results_h8c/s108_gpu_full_results.json`, `result_sha256=c04499a9…`)
 
@@ -103,6 +105,7 @@ Config: Identical `512`-byte raw UTF-8 windows across ALL `5` arms (`d_model=256
 - **Paired-seed deltas:**
   - `markov_mtp8` vs `parallel_mtp8` (TF `MTP-8` BPB): **`-0.8871` BPB (`-19.34%`, `SE=0.0140`, `z=-63.31`)** — **`CONFIRMED`!**
   - `markov_mtp8` vs `local_ar` (TF `MTP-8` BPB): `+0.0920` BPB (`+2.55%`, `z=+6.21`) — `local_ar` wins teacher-forced NLL at fewer params, whereas `markov_mtp8` cuts unrolled exposure-bias BPB by **`-12.37%`** (`5.2840` vs `6.0296`).
+- **Control Scope Disclosure:** `H8c` Part 2 isolates intra-patch byte-head coupling (`local_ar`, `markov_mtp8`, `parallel_mtp8`) on identical byte-patch loop latents; there is no separate BPE arm inside `H8c` Part 2 (`BPE-4096` anchors live in `H8a` and `H8b`).
 
 #### Part 3 — Unconfounded `nullmodem` Block-8 `E_8` `RAM==WIRE==HASH` Cell Bus (`12`-Bit Structured State, `1,024` Samples, `3` Seeds)
 
@@ -119,9 +122,9 @@ Config: Identical `512`-byte raw UTF-8 windows across ALL `5` arms (`d_model=256
 
 ## 4. Verification & Hygiene Receipts
 
-- **CPU Pre-Flight Suite (`s108_cpu_preflight.py`, `CUDA_VISIBLE_DEVICES=""`):** `7/7 OK` across all 3 isolated `-I` modes (`-I -B`, `-I -O -B`, `-I -B -W error`); zero bare `assert`s; zero `acos`/`arccos` calls.
-- **Dual `aletheia audit-check --strict-ancestors --safety-scan` (`aletheia-fix-lean-gates-v2` & `aletheia-fast-mutate`):** `PASS ×2` (`bare_assert=0, crlf=0, leak=0, pycache=0, safety_findings=0, ancestors=0`).
+- **CPU Pre-Flight Suite (`s108_cpu_preflight.py`, `CUDA_VISIBLE_DEVICES=""`):** `7/7 OK` across all 3 isolated `-I` modes (`-I -B`, `-I -O -B`, `-I -B -W error`, bit-identical R4 stdout); zero bare `assert`s; zero `acos`/`arccos` calls.
+- **Dual `aletheia audit-check --strict-ancestors --safety-scan --scripts s108_cpu_preflight.py` (`aletheia-fix-lean-gates-v2` & `aletheia-fast-mutate`):** `PASS ×2` (`r4_scripts_passed=1/1`, `bare_assert=0, crlf=0, leak=0, pycache=0, safety_findings=0, ancestors=0`).
 - **Artifacts (`WEIGHTS=0`, `0` GitHub pushes):**
   - `s108_tokenizer_loop_ops.py`, `s108_train_eval.py`, `s108_cpu_preflight.py`, `REPORT_S108_GPU_EVAL.md`
   - `mlos_zone_b_h8a_receipt.json`, `mlos_zone_b_h8b_receipt.json`, `mlos_zone_b_h8c_receipt.json`
-  - `gpu_results_h8a/`, `gpu_results_h8b/`, `gpu_results_h8c/` (each containing `s108_locked_protocol.json` and `s108_gpu_full_results.json`, `0o600`).
+  - `gpu_results_h8a/`, `gpu_results_h8b/`, `gpu_results_h8c/` (each containing `s108_locked_protocol.json` and `s108_gpu_full_results.json`)

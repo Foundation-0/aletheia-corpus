@@ -22,6 +22,8 @@ Strictly CPU-only (never touches CUDA); runs cleanly across -I -B, -I -O -B, and
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
 import json
 import math
 from pathlib import Path
@@ -314,24 +316,28 @@ class TestS108CpuPreflight(unittest.TestCase):
 
     def test_07_end_to_end_cpu_smoke_harness(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            rc = harness.main(
-                [
-                    "--mode",
-                    "cpu-smoke",
-                    "--track",
-                    "all",
-                    "--device",
-                    "cpu",
-                    "--seeds",
-                    "42",
-                    "--no-local-caches",
-                    "--out-dir",
-                    td,
-                ]
-            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = harness.main(
+                    [
+                        "--mode",
+                        "cpu-smoke",
+                        "--track",
+                        "all",
+                        "--device",
+                        "cpu",
+                        "--seeds",
+                        "42",
+                        "--no-local-caches",
+                        "--out-dir",
+                        td,
+                    ]
+                )
             self.assertEqual(rc, 0)
+            emitted = json.loads(buf.getvalue())
             proto = json.loads((Path(td) / "s108_locked_protocol.json").read_text(encoding="utf-8"))
             res = json.loads((Path(td) / "s108_cpu_smoke_results.json").read_text(encoding="utf-8"))
+            self.assertEqual(emitted["result_sha256"], res["result_sha256"])
             self.assertEqual(proto["parent_preregistration_sha256"], ops.PREREG_S108_SHA256)
             self.assertEqual(proto["amendment1_sha256"], ops.AMENDMENT1_SHA256)
             self.assertEqual(res["weights_saved"], 0)

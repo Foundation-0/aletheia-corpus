@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exact-operator modules for Track S109 (PREREG-S109 + Amendment 1 + Amendment 2 TerraCore).
+"""Exact-operator modules for Track S109 (PREREG-S109 + Amendments 1, 2, & 3 TerraCore).
 
 Implements:
   - Minimal zero-language computational medium M (canonical symbolic IR, zero English inside Core)
@@ -8,17 +8,20 @@ Implements:
     modifier stressing Track S92 Translator-DPI without leaking the target answer into residual r).
   - Raw-deflate lossless compression stream + decompressor-emulation & probe-LM helpers (H9a).
   - Shell 1: RigidInnerCore (zero-language M -> M antipodal-safe Clifford-Torus Hopf-looped Core
-    with SHA-256 weight pinning, strict Stage-2 freeze, core-only discrete M scoring, and exact
-    counterfactual h^(r) intermediate state patching).
+    with W10-OBS-31 non-antipodal clock phi_r = pi*(r+1)/(2R+1), scaled per-loop embedding,
+    causal <EOS> non-pad pooling, h^(mid) latent-CoT supervision, SHA-256 weight pinning, strict
+    Stage-2 freeze, core-only discrete M scoring, and exact counterfactual h^(r) state patching).
   - Shell 2: ViscoplasticAsthenosphere (<= 96-bit capped S^{k-1} residual with k <= 32 at 3 bpw,
     Track S43 Bingham two-sided ReLU soft-thresholding across Y in {0, 1/4, 1/2, 3/4, 1}, Track S50
     orthogonal Poloidal/Toroidal Hodge split <u_pol, u_tor> = 0, non-strawman matched-rank
     unstructured NoHodge ablation, and Channel-2B airlock telemetry).
-  - Shell 3: Swappable Lithospheric Plates (ExternalSurfacePlate, AuditTraceDecoder, PlateSeamRouter
-    with exact cocycle conservation sum(alpha_i) = 1 for zero-retrain §SWAP & §PLATE-SWAP).
+  - Shell 3: Swappable Lithospheric Plates (MHPlate ExternalSurfacePlate with multi-head cross-
+    attention IR+residual extraction, AuditTraceDecoder, PlateSeamRouter with exact cocycle
+    conservation sum(alpha_i) = 1 for zero-retrain §SWAP & §PLATE-SWAP).
+  - Fair Steelman MonolithicByteReasoner (2-step explicit CoT conditioning for Arm A, direct floor
+    for Arm A', raw-deflate for Arm B) with exact 15M triple CS-08 parity.
   - Mandatory CS-21 anti-smuggling guards: zero-skip-path graph check, <= 50k MLP CS21_RESIDUAL_LEAK
-    kill probe, CB-1..CB-6 helpers, Portal-5 Darboux dark-mode kernel-loss diagnostic, and CS-08
-    triple resource parity accounting (P_total, F_train_total, F_infer).
+    kill probe, CB-1..CB-6 helpers, Portal-5 Darboux dark-mode kernel-loss diagnostic.
 
 Zero bare assert statements; strictly CPU-safe and RTX-3080 ready.
 """
@@ -38,6 +41,7 @@ import torch.nn.functional as F
 PREREG_S109_SHA256 = "1ca8a38fa3c7fd8dda5823741c867b93be09c2342eb35bafde18e9e7e510b1c9"
 AMENDMENT1_SHA256 = "6f3d1e0b28d16e4290486e9adeb76c49bd8ebbf0954efb19d88621dc354bdcfd"
 AMENDMENT2_SHA256 = "faf225067917b464ac25b2ae68ae1fa7bdf3179a2c461ec883490ea24ff9d7e3"
+AMENDMENT3_SHA256 = "e441b07a97205f857a65f1b232b373cdcdc60fa6526d044d5c6fef856761e70e"
 
 MAX_RESIDUAL_DIM = 32
 MAX_RESIDUAL_BPW = 3
@@ -49,6 +53,12 @@ def safe_clamped_unit(x: torch.Tensor, dim: int = -1, floor: float = 1e-4) -> to
     """Unit projection with hard norm floor preventing Norm(0) -> NaN."""
     norm = torch.linalg.vector_norm(x, dim=dim, keepdim=True).clamp_min(floor)
     return x / norm
+
+
+def _last_nonpad_indices(token_ids: torch.Tensor, pad_id: int = 0) -> torch.Tensor:
+    """Return index of final non-pad token per row (clamped to >= 0), preserving strict causality."""
+    lengths = (token_ids != pad_id).sum(dim=1)
+    return (lengths - 1).clamp(min=0, max=int(token_ids.shape[1]) - 1)
 
 
 # ---------------------------------------------------------------------------
@@ -148,19 +158,12 @@ def generate_s109_dataset(
     seed: int = 42,
     ir_len: int = 12,
 ) -> tuple[list[S109Example], list[S109Example], str]:
-    """Deterministic paired Regime-I & Regime-II datasets with STRICT 0% train/eval tuple overlap.
-
-    The first 3/4 of each returned list is drawn exclusively from the disjoint training tuple
-    partition of (a, b, c, op_id) in {0..15}^3 x {0..3} (12,288 tuples), and the final 1/4 is
-    drawn exclusively from the strictly held-out evaluation partition (4,096 tuples), ensuring
-    zero (a, b, c, op_id) tuple overlap between training and evaluation on BOTH regimes.
-    """
+    """Deterministic paired Regime-I & Regime-II datasets with STRICT 0% train/eval tuple overlap."""
     m_vocab = MinimalMediumVocab()
     op_syms = ("+", "-", "*", "^")
     op_en = ("plus", "minus", "times", "xor")
     op_ar = ("جمع", "طرح", "ضرب", "مغاير")
 
-    # Deterministic partition of all 16,384 canonical (a, b, c, op_id) tuples
     train_tuples: list[tuple[int, int, int, int]] = []
     eval_tuples: list[tuple[int, int, int, int]] = []
     for op_id in range(4):
@@ -196,8 +199,6 @@ def generate_s109_dataset(
             surf_mix = f"@ir {sym_expr}"
             cot = f"step1: {a} {op_syms[op_id]} {b} mod 16 = {inter}; step2: ({inter} + {c}) mod 16 = {ans}"
         else:
-            # Implicit pragmatic nuance NOT captured by pure symbolic transducer:
-            # modifier==1 signals inclusive boundary / surcharge in natural wording!
             mod_en = "including the reserve unit" if modifier == 1 else "excluding any reserve unit"
             mod_alt = "مع وحدة الاحتياط الإضافية" if modifier == 1 else "دون أي وحدة احتياط"
             mod_mix = f"[plate:en] {mod_en} | [plate:sym] {sym_expr}"
@@ -215,7 +216,6 @@ def generate_s109_dataset(
                 f"mod={modifier}; step2: ({inter}+{c}+{modifier}) mod 16 = {ans}"
             )
 
-        # Raw deflate (wbits=-15, no zlib header/checksum) for H9a Shannon-Kolmogorov learnability arm
         deflated = zlib.compress(surf_en.encode("utf-8"), level=9, wbits=-15)
         return S109Example(
             regime=regime,
@@ -304,8 +304,7 @@ def _build_hodge_bases(k: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor
     p_pol = q_pol @ q_pol.T
     p_tor = q_tor @ q_tor.T
 
-    # Non-strawman matched-rank unstructured coupling (NoHodge): same rank k//2 for both radial and
-    # lateral projections, but sharing 75% overlapping span so <u_rad, u_lat> != 0!
+    # Non-strawman matched-rank unstructured coupling (NoHodge): same rank k//2, 75% shared span
     overlap = max(1, (3 * half) // 4)
     q_lat_unstruct = torch.cat([q_pol[:, :overlap], q_tor[:, : half - overlap]], dim=1)
     p_unstruct_rad = p_pol
@@ -333,7 +332,7 @@ def ste_uniform_quantize_3bpw(x: torch.Tensor, bits: int = 3) -> torch.Tensor:
     """Deterministic STE uniform scalar quantizer on [-1, 1] using exact `bits` per coordinate."""
     if bits < 1 or bits > MAX_RESIDUAL_BPW:
         raise ValueError(f"bits must be in 1..{MAX_RESIDUAL_BPW}, got {bits}")
-    levels = (1 << bits) - 1  # 7 intervals -> 8 levels (3 bits)
+    levels = (1 << bits) - 1
     clamped = x.clamp(-1.0, 1.0)
     scaled = (clamped + 1.0) * 0.5 * levels
     q = torch.round(scaled) / levels * 2.0 - 1.0
@@ -375,13 +374,7 @@ class ViscoplasticAsthenosphere(nn.Module):
         self.register_buffer("P_unstruct_lat", p_ulat)
 
     def bingham_soft_threshold(self, u: torch.Tensor) -> torch.Tensor:
-        """Track S43 two-sided ReLU proximal operator: ReLU(u - tau_Y) - ReLU(-u - tau_Y).
-
-        With sigma_u = max_i |u_i| and tau_Y = Y * sigma_u:
-          - Y = 0.0 (Magma Ocean): tau_Y = 0 -> v = u (full convective flux)
-          - Y = 1.0 (Stagnant Lid): tau_Y = max|u| -> v == 0 identically (Q = 0 rigid plug flow)
-          - Y in (0, 1) (Mobile Lid): high-amplitude components yield while sub-yield noise clamps to 0.
-        """
+        """Track S43 two-sided ReLU proximal operator: ReLU(u - tau_Y) - ReLU(-u - tau_Y)."""
         if self.yield_number >= 1.0:
             return torch.zeros_like(u)
         if self.yield_number <= 0.0:
@@ -394,15 +387,13 @@ class ViscoplasticAsthenosphere(nn.Module):
         """Return (r_pol_to_core [B, k], u_tor_lateral [B, k], channel2b_airlock_diag)."""
         u_f = u.float()
         if self.use_hodge:
-            # Project into Poloidal eigenbasis so Bingham soft-thresholding strictly preserves <v, u_tor> = 0!
-            c_pol = torch.matmul(u_f, self.Q_pol)  # [B, k//2]
+            c_pol = torch.matmul(u_f, self.Q_pol)
             u_pol = torch.matmul(c_pol, self.Q_pol.T)
             u_tor = torch.matmul(u_f, self.P_tor)
             v_c = self.bingham_soft_threshold(c_pol)
             v = torch.matmul(v_c, self.Q_pol.T)
             active_src = v_c
         else:
-            # Non-strawman matched-rank unstructured coupling (non-orthogonal radial/lateral subspaces)
             u_pol = torch.matmul(u_f, self.P_unstruct_rad)
             u_tor = torch.matmul(u_f, self.P_unstruct_lat)
             v = self.bingham_soft_threshold(u_pol)
@@ -418,15 +409,12 @@ class ViscoplasticAsthenosphere(nn.Module):
 
         v_norm = torch.linalg.vector_norm(v, dim=-1, keepdim=True)
         nonzero_mask = (v_norm > 1e-12).to(u_f.dtype)
-        # Normalize active vectors onto S^{k-1}; exact 0 vector when ||v|| == 0 (sub-yield rigid plug)
         v_unit = (v / v_norm.clamp_min(1e-8)) * nonzero_mask
-        # Quantize at <= 3 bpw (<= 96 bits total) and project back onto S^{k-1} for non-zero rows
         v_q = ste_uniform_quantize_3bpw(v_unit, bits=self.bits_per_dim) * nonzero_mask
         vq_norm = torch.linalg.vector_norm(v_q, dim=-1, keepdim=True)
         q_mask = (vq_norm > 1e-12).to(u_f.dtype)
         r = (v_q / vq_norm.clamp_min(1e-8)) * q_mask
 
-        # Track S50 Channel-2B airlock diagnostics
         advection_norm = float(torch.linalg.vector_norm(r - v_unit, dim=-1).mean().item()) if u_f.numel() > 0 else 0.0
         active_frac = float((active_src.abs() > 1e-12).float().mean().item()) if u_f.numel() > 0 else 0.0
         diag = {
@@ -441,22 +429,23 @@ class ViscoplasticAsthenosphere(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# Shell 1: Rigid Crystalline Zero-Language Inner Core (M -> M)
+# Shell 1: Rigid Crystalline Zero-Language Inner Core (M -> M, Amendment 3)
 # ---------------------------------------------------------------------------
 
 
 class CausalCoreBlock(nn.Module):
-    def __init__(self, d_model: int, n_heads: int, mlp_mult: int = 2) -> None:
+    def __init__(self, d_model: int, n_heads: int, mlp_mult: int = 2, ffn_dim: int | None = None) -> None:
         super().__init__()
         self.d_model = d_model
         self.n_heads = n_heads
         self.head_dim = d_model // n_heads
+        self.ffn_dim = int(ffn_dim if ffn_dim is not None else d_model * mlp_mult)
         self.norm1 = nn.RMSNorm(d_model)
         self.qkv = nn.Linear(d_model, 3 * d_model, bias=False)
         self.out_proj = nn.Linear(d_model, d_model, bias=False)
         self.norm2 = nn.RMSNorm(d_model)
-        self.fc1 = nn.Linear(d_model, d_model * mlp_mult, bias=False)
-        self.fc2 = nn.Linear(d_model * mlp_mult, d_model, bias=False)
+        self.fc1 = nn.Linear(d_model, self.ffn_dim, bias=False)
+        self.fc2 = nn.Linear(self.ffn_dim, d_model, bias=False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         b, t, d = x.shape
@@ -470,7 +459,7 @@ class CausalCoreBlock(nn.Module):
 
 
 class RigidInnerCore(nn.Module):
-    """Shell 1: Zero-language M -> M Clifford-Torus looped Core with SHA-256 weight freeze & h^(r) patching."""
+    """Shell 1: Zero-language M -> M Safe-Hopf Latent-CoT looped Core (AMENDMENT3 SteelmanCore)."""
 
     def __init__(
         self,
@@ -478,7 +467,7 @@ class RigidInnerCore(nn.Module):
         d_model: int,
         n_heads: int,
         n_layers: int = 2,
-        n_loops: int = 3,
+        n_loops: int = 4,
         k_res: int = 32,
         n_classes: int = 16,
     ) -> None:
@@ -497,10 +486,10 @@ class RigidInnerCore(nn.Module):
         self.m_emb = nn.Embedding(m_vocab_size, d_model)
         self.pos_emb = nn.Embedding(64, d_model)
         self.res_proj = nn.Linear(k_res, d_model, bias=False)
+        self.loop_emb = nn.Parameter(torch.randn(n_loops, d_model) * 0.02)
         self.blocks = nn.ModuleList([CausalCoreBlock(d_model, n_heads, mlp_mult=2) for _ in range(n_layers)])
-        self.alpha_raw = nn.Parameter(torch.full((n_loops,), -0.4))
+        self.alpha_raw = nn.Parameter(torch.full((n_loops,), -1.2))
         self.norm_out = nn.RMSNorm(d_model)
-        # Discrete M outputs: intermediate step (0..15) and final answer (0..15)
         self.inter_head = nn.Linear(d_model, n_classes)
         self.ans_head = nn.Linear(d_model, n_classes)
         self.frozen_sha256: str | None = None
@@ -520,7 +509,8 @@ class RigidInnerCore(nn.Module):
         return self.frozen_sha256
 
     def _hopf_clock(self, x: torch.Tensor, r: int) -> torch.Tensor:
-        phi = 2.0 * math.pi * float(r + 1) / float(max(self.n_loops, 1))
+        """Strictly non-antipodal Hopf clock (W10-OBS-31): phi_r = pi*(r+1)/(2*R + 1) in (0, pi/2)."""
+        phi = math.pi * float(r + 1) / float(2 * max(self.n_loops, 1) + 1)
         c = math.cos(phi)
         s = math.sin(phi)
         xe = x[..., 0::2]
@@ -535,7 +525,8 @@ class RigidInnerCore(nn.Module):
         patch_state: torch.Tensor | None = None,
         m_soft_embeds: torch.Tensor | None = None,
     ) -> dict[str, Any]:
-        """Execute zero-language M -> M looped reasoning; supports exact h^(r) counterfactual patching."""
+        """Execute zero-language M -> M looped reasoning with causal <EOS> pooling & h^(r) patching."""
+        b = int(m_token_ids.shape[0])
         if m_soft_embeds is not None:
             seq_len = int(m_soft_embeds.shape[1])
             pos = torch.arange(seq_len, device=m_soft_embeds.device)
@@ -550,7 +541,7 @@ class RigidInnerCore(nn.Module):
 
         loop_states: list[torch.Tensor] = []
         for r in range(self.n_loops):
-            y = h
+            y = h + self.loop_emb[r].view(1, 1, -1)
             for blk in self.blocks:
                 y = blk(y)
             alpha = torch.sigmoid(self.alpha_raw[r]) * (0.5 * math.pi)
@@ -560,22 +551,28 @@ class RigidInnerCore(nn.Module):
                 h = patch_state
             loop_states.append(h)
 
-        pooled = self.norm_out(h[:, -1, :])
+        # Causal last-non-pad (<EOS>) pooling: bit-identical across ir_len=12 Native & ir_len=24 Human modes!
+        last_idx = _last_nonpad_indices(m_token_ids, pad_id=0)
+        batch_idx = torch.arange(b, device=m_token_ids.device)
+        mid_idx = max(0, self.n_loops // 2 - 1)
+        mid_pooled = self.norm_out(loop_states[mid_idx][batch_idx, last_idx])
+        pooled = self.norm_out(h[batch_idx, last_idx])
         return {
-            "inter_logits": self.inter_head(pooled),
+            "inter_logits": self.inter_head(mid_pooled),
             "ans_logits": self.ans_head(pooled),
             "pooled_hidden": pooled,
+            "last_idx": last_idx,
             "loop_states": loop_states,
         }
 
 
 # ---------------------------------------------------------------------------
-# Shell 3: Swappable Lithospheric Plates, Audit Decoder, & Plate Seam Router
+# Shell 3: Swappable Lithospheric Plates (MHPlate), Audit Decoder, & Seam Router
 # ---------------------------------------------------------------------------
 
 
 class ExternalSurfacePlate(nn.Module):
-    """Shell 3 modular external converter (strictly outside frozen Core; zero Core skip paths!)."""
+    """Shell 3 modular external converter (MHPlate, Amendment 3): strictly outside frozen Core; zero skip paths!"""
 
     def __init__(
         self,
@@ -585,43 +582,62 @@ class ExternalSurfacePlate(nn.Module):
         k_res: int = 32,
         n_classes: int = 16,
         max_surf_len: int = 128,
+        n_heads: int = 8,
+        n_layers: int = 1,
     ) -> None:
         super().__init__()
+        if d_ext % n_heads != 0:
+            # Automatically select largest divisor <= n_heads for arbitrary test d_ext
+            for h_try in range(min(n_heads, d_ext), 0, -1):
+                if d_ext % h_try == 0:
+                    n_heads = h_try
+                    break
         self.d_ext = d_ext
+        self.n_heads = n_heads
+        self.head_dim = d_ext // n_heads
+        self.n_layers = n_layers
         self.m_vocab_size = m_vocab_size
         self.ir_len = ir_len
         self.k_res = k_res
         self.max_surf_len = max_surf_len
+
         self.byte_emb = nn.Embedding(256, d_ext)
         self.pos_emb = nn.Embedding(max_surf_len, d_ext)
         self.conv = nn.Conv1d(d_ext, d_ext, kernel_size=5, padding=2)
-        self.conv2 = nn.Conv1d(d_ext, d_ext, kernel_size=5, padding=2)
-        self.pool_attn = nn.Linear(d_ext, 4)
-        self.enc_mlp = nn.Sequential(nn.Linear(d_ext, d_ext), nn.SiLU(), nn.Linear(d_ext, d_ext))
-        # ext_in heads: predict canonical IR token IDs AND pre-Bingham residual u in R^k
-        self.ir_head = nn.Linear(d_ext, ir_len * m_vocab_size)
+        self.enc_blocks = nn.ModuleList([CausalCoreBlock(d_ext, n_heads, mlp_mult=2) for _ in range(n_layers)])
+        self.norm_seq = nn.RMSNorm(d_ext)
+        # Multi-head cross-attention queries: ir_len IR token queries + 1 residual query
+        self.ir_queries = nn.Parameter(torch.randn(ir_len + 1, d_ext) * 0.05)
+        self.q_proj = nn.Linear(d_ext, d_ext, bias=False)
+        self.kv_proj = nn.Linear(d_ext, 2 * d_ext, bias=False)
+        self.xattn_out = nn.Linear(d_ext, d_ext, bias=False)
+        self.norm_out = nn.RMSNorm(d_ext)
+        # ext_in heads: per-slot IR token IDs and pre-Bingham residual u in R^k
+        self.ir_head = nn.Linear(d_ext, m_vocab_size)
         self.res_head = nn.Linear(d_ext, k_res)
         # ext_out head: purely formats Core's discrete M answer logits (NEVER takes ext_in features!)
         self.ext_out_head = nn.Linear(n_classes, n_classes)
 
     def encode_surface(self, surface_bytes: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Map raw UTF-8 surface bytes -> (ir_token_logits [B, ir_len, V_M], pre_bingham_u [B, k])."""
-        seq_len = int(surface_bytes.shape[1])
+        b, seq_len = surface_bytes.shape
         if seq_len > self.max_surf_len:
             raise ValueError(f"surface seq_len {seq_len} exceeds max_surf_len {self.max_surf_len}")
         pos = torch.arange(seq_len, device=surface_bytes.device)
-        x = self.byte_emb(surface_bytes) + self.pos_emb(pos).unsqueeze(0)  # [B, L, d_ext]
-        c_in = x.transpose(1, 2)  # [B, d_ext, L]
-        c1 = F.silu(self.conv(c_in))
-        c2 = F.silu(self.conv2(c1)) + c1
-        seq_feat = c2.transpose(1, 2)  # [B, L, d_ext]
-        # 4-slot learned attention pooling (avoids mean-dilution across 128-byte UTF-8 windows)
-        w = F.softmax(self.pool_attn(seq_feat), dim=1)  # [B, L, 4]
-        pooled_slots = torch.einsum("bld,blk->bkd", seq_feat, w)  # [B, 4, d_ext]
-        h = pooled_slots.mean(dim=1)  # [B, d_ext]
-        h = h + self.enc_mlp(h)
-        ir_logits = self.ir_head(h).reshape(-1, self.ir_len, self.m_vocab_size)
-        u = self.res_head(h)
+        h = self.byte_emb(surface_bytes) + self.pos_emb(pos).unsqueeze(0)
+        h = h + F.silu(self.conv(h.transpose(1, 2))).transpose(1, 2)
+        for blk in self.enc_blocks:
+            h = blk(h)
+        seq = self.norm_seq(h)
+        q = self.q_proj(self.ir_queries).unsqueeze(0).expand(b, -1, -1)
+        q = q.reshape(b, self.ir_len + 1, self.n_heads, self.head_dim).transpose(1, 2)
+        kv = self.kv_proj(seq).reshape(b, seq_len, 2, self.n_heads, self.head_dim)
+        k_t = kv[:, :, 0].transpose(1, 2)
+        v_t = kv[:, :, 1].transpose(1, 2)
+        attn = F.scaled_dot_product_attention(q, k_t, v_t).transpose(1, 2).reshape(b, self.ir_len + 1, self.d_ext)
+        out = self.norm_out(self.xattn_out(attn))
+        ir_logits = self.ir_head(out[:, :-1, :])
+        u = self.res_head(out[:, -1, :])
         return ir_logits, u
 
     def decode_core_output(self, core_ans_logits: torch.Tensor) -> torch.Tensor:
@@ -641,13 +657,16 @@ class AuditTraceDecoder(nn.Module):
         self.net = nn.Sequential(
             nn.Linear(d_model, d_model),
             nn.SiLU(),
-            nn.Linear(d_model, n_classes * 2),  # predicts (intermediate_step, final_answer) trace
+            nn.Linear(d_model, n_classes * 2),
         )
         self.n_classes = n_classes
 
-    def forward(self, h_mid: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        # h_mid: [B, seq_len, d_model] -> pool last position
-        pooled = h_mid[:, -1, :]
+    def forward(self, h_mid: torch.Tensor, last_idx: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
+        if last_idx is not None:
+            batch_idx = torch.arange(int(h_mid.shape[0]), device=h_mid.device)
+            pooled = h_mid[batch_idx, last_idx]
+        else:
+            pooled = h_mid[:, -1, :]
         out = self.net(pooled)
         return out[:, : self.n_classes], out[:, self.n_classes :]
 
@@ -660,7 +679,6 @@ class PlateSeamRouter(nn.Module):
         self.k_res = k_res
         self.n_plates = n_plates
         self.seam_scorer = nn.Linear(k_res, 1)
-        # Dual seam heads for independent IR-plate vs residual-plate blending on hybrid multi-plate inputs
         self.ir_router = nn.Sequential(nn.Linear(k_res * n_plates, 32), nn.SiLU(), nn.Linear(32, n_plates))
         self.res_router = nn.Sequential(nn.Linear(k_res * n_plates, 32), nn.SiLU(), nn.Linear(32, n_plates))
 
@@ -673,8 +691,8 @@ class PlateSeamRouter(nn.Module):
         """Combine P plates using orthogonal Toroidal channel u_tor with exact sum(alpha_i) == 1."""
         if len(plate_ir_logits) != self.n_plates:
             raise ValueError(f"expected {self.n_plates} plates, got {len(plate_ir_logits)}")
-        scores = torch.cat([self.seam_scorer(u_t) for u_t in plate_u_tor], dim=-1)  # [B, P]
-        alphas = F.softmax(scores, dim=-1)  # exact cocycle conservation: sum_i alpha_i == 1
+        scores = torch.cat([self.seam_scorer(u_t) for u_t in plate_u_tor], dim=-1)
+        alphas = F.softmax(scores, dim=-1)
         blended_ir = sum(alphas[:, i].view(-1, 1, 1) * plate_ir_logits[i] for i in range(self.n_plates))
         blended_r = sum(alphas[:, i].view(-1, 1) * plate_r_pol[i] for i in range(self.n_plates))
         return blended_ir, blended_r, alphas
@@ -688,7 +706,7 @@ class PlateSeamRouter(nn.Module):
         """Dual-seam cocycle-conserving routing (sum alpha_ir == 1, sum alpha_res == 1) from lateral u_tor."""
         if len(plate_ir_logits) != self.n_plates:
             raise ValueError(f"expected {self.n_plates} plates, got {len(plate_ir_logits)}")
-        cat_tor = torch.cat(list(plate_u_tor), dim=-1)  # [B, P * k_res]
+        cat_tor = torch.cat(list(plate_u_tor), dim=-1)
         alphas_ir = F.softmax(self.ir_router(cat_tor), dim=-1)
         alphas_res = F.softmax(self.res_router(cat_tor), dim=-1)
         blended_ir = sum(alphas_ir[:, i].view(-1, 1, 1) * plate_ir_logits[i] for i in range(self.n_plates))
@@ -697,12 +715,12 @@ class PlateSeamRouter(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# Monolithic / English-CoT / Direct-Answer / Compressed-Binary Controls
+# Monolithic / English-CoT (2-Step Steelman) / Direct / Compressed-Binary Controls
 # ---------------------------------------------------------------------------
 
 
 class MonolithicByteReasoner(nn.Module):
-    """Fair compact byte-level reasoner for Arm A (English-CoT), Arm A' (Direct), & Arm B (Deflate)."""
+    """Fair compact byte-level reasoner for Arm A (2-step CoT), Arm A' (Direct), & Arm B (Deflate)."""
 
     def __init__(
         self,
@@ -712,14 +730,19 @@ class MonolithicByteReasoner(nn.Module):
         n_classes: int = 16,
         max_len: int = 128,
         mlp_mult: int = 2,
+        ffn_dim: int | None = None,
     ) -> None:
         super().__init__()
         self.d_model = d_model
         self.n_layers = n_layers
         self.mlp_mult = mlp_mult
+        self.ffn_dim = int(ffn_dim if ffn_dim is not None else d_model * mlp_mult)
         self.byte_emb = nn.Embedding(256, d_model)
         self.pos_emb = nn.Embedding(max_len, d_model)
-        self.blocks = nn.ModuleList([CausalCoreBlock(d_model, n_heads, mlp_mult=mlp_mult) for _ in range(n_layers)])
+        self.inter_emb = nn.Embedding(n_classes, d_model)
+        self.blocks = nn.ModuleList(
+            [CausalCoreBlock(d_model, n_heads, mlp_mult=mlp_mult, ffn_dim=self.ffn_dim) for _ in range(n_layers)]
+        )
         self.norm_out = nn.RMSNorm(d_model)
         self.inter_head = nn.Linear(d_model, n_classes)
         self.ans_head = nn.Linear(d_model, n_classes)
@@ -732,24 +755,59 @@ class MonolithicByteReasoner(nn.Module):
             x = blk(x)
         return self.norm_out(x)
 
-    def forward(self, byte_ids: torch.Tensor) -> dict[str, torch.Tensor]:
-        seq_h = self.encode_sequence(byte_ids)
-        pooled = seq_h[:, -1, :]
-        return {"inter_logits": self.inter_head(pooled), "ans_logits": self.ans_head(pooled)}
+    def forward(
+        self,
+        byte_ids: torch.Tensor,
+        use_cot_conditioning: bool = False,
+        teacher_inter: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        """Run single-pass (Arm A'/B) OR genuine 2-step CoT conditioning (Arm A, Amendment 3)."""
+        b, seq_len = byte_ids.shape
+        pos = torch.arange(seq_len, device=byte_ids.device)
+        last_idx = _last_nonpad_indices(byte_ids, pad_id=0)
+        batch_idx = torch.arange(b, device=byte_ids.device)
+
+        x = self.byte_emb(byte_ids) + self.pos_emb(pos).unsqueeze(0)
+        if not use_cot_conditioning:
+            for blk in self.blocks:
+                x = blk(x)
+            pooled = self.norm_out(x[batch_idx, last_idx])
+            return {"inter_logits": self.inter_head(pooled), "ans_logits": self.ans_head(pooled)}
+
+        # Genuine 2-step CoT: first half computes inter = (a op b) mod 16, injects CoT step token at <EOS>,
+        # second half computes final answer = (inter + c + mod) mod 16!
+        split = max(1, self.n_layers // 2)
+        for blk in self.blocks[:split]:
+            x = blk(x)
+        inter_logits = self.inter_head(self.norm_out(x[batch_idx, last_idx]))
+        inter_tok = teacher_inter if teacher_inter is not None else inter_logits.detach().argmax(dim=-1)
+        x = x.clone()
+        x[batch_idx, last_idx] = x[batch_idx, last_idx] + self.inter_emb(inter_tok)
+        for blk in self.blocks[split:]:
+            x = blk(x)
+        pooled = self.norm_out(x[batch_idx, last_idx])
+        return {"inter_logits": inter_logits, "ans_logits": self.ans_head(pooled)}
 
 
 class ByteStreamProbeAndDecompressor(nn.Module):
     """Matched byte-level sequence head (tied to byte_emb) for H9a decompressor emulation & probe-LM."""
 
-    def __init__(self, d_model: int, n_heads: int, n_layers: int, max_len: int = 128, mlp_mult: int = 2) -> None:
+    def __init__(
+        self,
+        d_model: int,
+        n_heads: int,
+        n_layers: int,
+        max_len: int = 128,
+        mlp_mult: int = 2,
+        ffn_dim: int | None = None,
+    ) -> None:
         super().__init__()
         self.backbone = MonolithicByteReasoner(
-            d_model=d_model, n_heads=n_heads, n_layers=n_layers, max_len=max_len, mlp_mult=mlp_mult
+            d_model=d_model, n_heads=n_heads, n_layers=n_layers, max_len=max_len, mlp_mult=mlp_mult, ffn_dim=ffn_dim
         )
 
     def forward(self, byte_ids: torch.Tensor) -> torch.Tensor:
         h = self.backbone.encode_sequence(byte_ids)
-        # Weight-tied byte projection (0 extra vocab params)
         return F.linear(h, self.backbone.byte_emb.weight)
 
 
@@ -770,7 +828,6 @@ def verify_zero_skip_paths(
     _, u = plate.encode_surface(surface_bytes)
     r_pol, _, _ = asthenosphere(u)
     core_out = core(ir_ids, residual_r=r_pol)
-    # Replace Core output with detached tensor -> ext_out loss MUST produce 0 gradient in ext_in!
     ext_out_detached = plate.decode_core_output(core_out["ans_logits"].detach())
     ext_out_detached.sum().backward()
     ext_in_grad = 0.0
@@ -826,13 +883,7 @@ def run_residual_leak_probe(
 
 
 def darboux_dark_mode_diagnostic(A: torch.Tensor, x_batch: torch.Tensor, shift_c: float = 1.0 / 7.0) -> dict[str, Any]:
-    """Portal-5 Darboux isospectral intertwining & exact dark-mode kernel-loss diagnostic.
-
-    Given linearized converter map A in R^{m x n}:
-      L1 = A^T A + c I_n,  L2 = A A^T + c I_m,  A L1 = L2 A.
-      Exact reconstruction projector R = V_r V_r^T onto (ker A)^perp; irrecoverable dark-mode mass
-      on input x is ||(I - R) x||_2^2 = ||P_{ker A} x||_2^2.
-    """
+    """Portal-5 Darboux isospectral intertwining & exact dark-mode kernel-loss diagnostic."""
     a64 = A.detach().to(torch.float64)
     x64 = x_batch.detach().to(torch.float64)
     m, n = a64.shape
@@ -844,8 +895,8 @@ def darboux_dark_mode_diagnostic(A: torch.Tensor, x_batch: torch.Tensor, shift_c
     tol = max(m, n) * 1e-10 * float(s_vals[0].item() if s_vals.numel() > 0 else 1.0)
     rank = int((s_vals > tol).sum().item())
     dark_dim = n - rank
-    v_range = vh[:rank, :].T  # [n, rank]
-    proj_r = v_range @ v_range.T  # [n, n]
+    v_range = vh[:rank, :].T
+    proj_r = v_range @ v_range.T
     x_recon = x64 @ proj_r
     residual = x64 - x_recon
     total_energy = float((x64 * x64).sum(dim=-1).clamp_min(1e-12).mean().item())
@@ -886,16 +937,27 @@ def compute_system_resource_ledger(
     train_steps_total: int,
     batch_size: int,
     mlp_mult: int = 2,
-    n_conv: int = 2,
+    core_ffn_dim: int | None = None,
+    ext_layers: int = 1,
+    m_vocab_size: int = 33,
 ) -> dict[str, int]:
-    """Exact CS-08 / CS-21 resource accounting charging Core + ext_in + ext_out + audit_head."""
+    """Exact CS-08 / CS-21 resource accounting charging Core + MHPlate ext_in + ext_out + audit_head."""
     p_total = p_core + p_ext_in + p_ext_out + p_audit_head
-    # Forward FLOPs per problem (2 FLOPs/MAC):
-    core_per_layer = 2 * (4 * core_d * core_d + 2 * core_seq * core_d + 2 * core_d * (core_d * mlp_mult))
+    c_ffn = int(core_ffn_dim if core_ffn_dim is not None else core_d * mlp_mult)
+    core_per_layer = 2 * (4 * core_d * core_d + 2 * core_seq * core_d + 2 * core_d * c_ffn)
     f_core_infer = core_seq * core_layers * core_loops * core_per_layer
-    f_ext_infer = 2 * ext_seq * (n_conv * 5 * ext_d * ext_d) + 2 * (p_ext_in + p_ext_out + p_audit_head)
+    if ext_d > 0 and ext_seq > 0:
+        ext_per_layer = 2 * (4 * ext_d * ext_d + 2 * ext_seq * ext_d + 2 * ext_d * (ext_d * 2))
+        f_ext_infer = (
+            2 * ext_seq * (5 * ext_d * ext_d)
+            + ext_seq * ext_layers * ext_per_layer
+            + 2 * (core_seq + 1) * (2 * ext_d * ext_d + 2 * ext_seq * ext_d)
+            + 2 * ext_seq * (2 * ext_d * ext_d)
+            + 2 * (p_ext_out + p_audit_head + (core_seq + 1) * ext_d * m_vocab_size)
+        )
+    else:
+        f_ext_infer = 0
     f_infer = int(f_core_infer + f_ext_infer)
-    # Training FLOPs = 3x forward FLOPs per sample * batch_size * train_steps_total
     f_train_total = int(3 * f_infer * batch_size * train_steps_total)
     return {
         "P_core": int(p_core),

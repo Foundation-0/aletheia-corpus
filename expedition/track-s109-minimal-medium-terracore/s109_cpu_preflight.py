@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """CPU-only pre-flight smoke, invariance, CS-21, Bingham, and CS-08 parity suite for Track S109.
 
-Verifies every mandatory PREREG-S109 + Amendment 1 + Amendment 2 (TerraCore H9d) gate BEFORE GPU launch:
-  1. Zero bare asserts across all Track S109 source files + exact SHA-256 protocol pins +
+Verifies every mandatory PREREG-S109 + Amendments 1, 2, & 3 (TerraCore H9d) gate BEFORE GPU launch:
+  1. Zero bare asserts across all Track S109 source files + exact SHA-256 protocol pins (incl. Amendment 3) +
      0% train/eval tuple overlap & zero UTF-8 truncation across all surfaces at surf_len=128.
   2. Strict <= 96-bit cap enforcement (k <= 32, 3 bpw), exact Bingham Stagnant-Lid zeroing (Y = 1 -> r == 0),
      monotone flux attenuation across Y in {0, 1/4, 1/2, 3/4, 1}, exact Track S50 Poloidal/Toroidal
@@ -11,12 +11,12 @@ Verifies every mandatory PREREG-S109 + Amendment 1 + Amendment 2 (TerraCore H9d)
      zero-skip-path graph enforcement between ext_in and ext_out.
   4. CB-1..CB-6 sanity + <= 50k MLP CS21_RESIDUAL_LEAK kill probe (clean 1-bit modifier passes;
      adversarial answer-leaking residual reliably triggers fail-closed CS21_RESIDUAL_LEAK!).
-  5. Amendment-5 counterfactual h^(r) intermediate state patching & Portal-5 Darboux dark-mode
-     intertwining / kernel reconstruction-loss verification.
-  6. Triple CS-08 parameter (P_total within 15M ±0.5% and cross-arm ±0.5%, charging Core + ext_in +
+  5. Amendment-5 counterfactual h^(r) intermediate state patching, causal <EOS> padding invariance
+     (ir_len=12 Native vs ir_len=24 padded bit-identical), & Portal-5 Darboux dark-mode diagnostic.
+  6. Triple CS-08 parameter (P_total within 15M ±0.5% and cross-arm ±0.5%, charging Core + MHPlate +
      ext_out + audit_head) and inference/training FLOP (±5%) parity check across arms.
   7. End-to-end multi-seed CPU-only smoke run of s109_train_eval.py across H9a..H9d (WEIGHTS=0),
-     including Arm B decompressor emulation, probe-LM, Arm D-mono, §SWAP, and §PLATE-SWAP.
+     with captured stdout so 3-mode -I R4 stdout parity is bit-identical (0 volatile stdout bytes).
 
 Strictly CPU-only (never touches CUDA); runs cleanly across -I -B, -I -O -B, and -I -B -W error.
 """
@@ -24,7 +24,9 @@ Strictly CPU-only (never touches CUDA); runs cleanly across -I -B, -I -O -B, and
 from __future__ import annotations
 
 import ast
+import contextlib
 import hashlib
+import io
 import json
 from pathlib import Path
 import sys
@@ -60,8 +62,11 @@ class TestS109CpuPreflight(unittest.TestCase):
                 if p.exists():
                     self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(), sha)
 
-        # Verify strict 0% train/eval (a, b, c, op) overlap & zero UTF-8 truncation at gpu-full surf_len=128
-        r1, r2, _ = m.generate_s109_dataset(512, 512, seed=42, ir_len=32)
+        am3_path = _HERE.parent / "notes" / "minimal_medium_terracore_2026_11_25" / "PREREG_S109_AMENDMENT3_STEELMAN_REPAIR.md"
+        if am3_path.exists():
+            self.assertEqual(hashlib.sha256(am3_path.read_bytes()).hexdigest(), m.AMENDMENT3_SHA256)
+
+        r1, r2, _ = m.generate_s109_dataset(512, 512, seed=42, ir_len=24)
         for ds in (r1, r2):
             cut = (len(ds) * 3) // 4
             tr_keys = {(e.a, e.b, e.c, e.op_id) for e in ds[:cut]}
@@ -74,7 +79,6 @@ class TestS109CpuPreflight(unittest.TestCase):
                 self.assertLessEqual(len(e.deflate_bytes), 128)
 
     def test_02_strict_96bit_cap_bingham_stagnant_lid_and_hodge_orthogonality(self) -> None:
-        # Hard <= 96-bit contract MUST reject k > 32 or bpw > 3
         with self.assertRaises(ValueError):
             m.ViscoplasticAsthenosphere(k=33, bits_per_dim=3, yield_number=0.5)
         with self.assertRaises(ValueError):
@@ -98,14 +102,11 @@ class TestS109CpuPreflight(unittest.TestCase):
                 norms = torch.linalg.vector_norm(r_pol, dim=-1)
                 self.assertLess(float((norms - 1.0).abs().max().item()), 1e-5)
                 self.assertGreater(diag["active_flux_fraction"], 0.95)
-            # Toroidal lateral channel remains nonzero even under Stagnant Lid radial clamp
             self.assertGreater(float(u_tor.abs().max().item()), 0.1)
 
-        # Monotone active flux attenuation from Magma Ocean (Y=0) to Stagnant Lid (Y=1)
         for a, b in zip(fluxes, fluxes[1:]):
             self.assertGreaterEqual(a + 1e-9, b, msg=f"non-monotone Bingham flux sweep: {fluxes}")
 
-        # Non-strawman NoHodge ablation: nonzero lateral channel AND genuine non-zero overlap (>0.2)
         asth_nh = m.ViscoplasticAsthenosphere(k=32, bits_per_dim=3, yield_number=0.5, use_hodge=False)
         _, u_lat_nh, diag_nh = asth_nh(u)
         self.assertGreater(float(u_lat_nh.abs().max().item()), 0.1)
@@ -117,10 +118,10 @@ class TestS109CpuPreflight(unittest.TestCase):
         core = m.RigidInnerCore(mv.vocab_size, d_model=32, n_heads=4, n_layers=2, n_loops=3, k_res=32)
         pre_sha = core.freeze_and_pin()
         asth = m.ViscoplasticAsthenosphere(k=32, bits_per_dim=3, yield_number=0.5, use_hodge=True)
-        plate = m.ExternalSurfacePlate(d_ext=24, m_vocab_size=mv.vocab_size, ir_len=12, k_res=32)
+        plate = m.ExternalSurfacePlate(d_ext=24, m_vocab_size=mv.vocab_size, ir_len=12, k_res=32, n_heads=4, n_layers=1)
 
         surf = torch.randint(0, 256, (8, 32), dtype=torch.long)
-        ir_t = torch.randint(0, mv.vocab_size, (8, 12), dtype=torch.long)
+        ir_t = torch.randint(1, mv.vocab_size, (8, 12), dtype=torch.long)
         ans_t = torch.randint(0, 16, (8,), dtype=torch.long)
 
         skip_diag = m.verify_zero_skip_paths(plate, asth, core, surf, ir_t)
@@ -174,12 +175,12 @@ class TestS109CpuPreflight(unittest.TestCase):
         toks = mv.decode(m.regime1_syntactic_transducer("( 7 * 9 ) + 5 %16", mv, max_len=12))
         self.assertEqual(toks, ["<BOS>", "(", "N7", "OP_MUL", "N9", ")", "OP_ADD", "N5", "MOD16", "<EOS>"])
 
-    def test_05_counterfactual_hr_patching_and_portal5_darboux_diagnostic(self) -> None:
+    def test_05_counterfactual_hr_patching_eos_invariance_and_darboux(self) -> None:
         torch.manual_seed(99)
         mv = m.MinimalMediumVocab()
-        core = m.RigidInnerCore(mv.vocab_size, d_model=32, n_heads=4, n_layers=1, n_loops=3, k_res=32)
-        ir_a = torch.randint(0, mv.vocab_size, (4, 12), dtype=torch.long)
-        ir_b = torch.randint(0, mv.vocab_size, (4, 12), dtype=torch.long)
+        core = m.RigidInnerCore(mv.vocab_size, d_model=32, n_heads=4, n_layers=1, n_loops=4, k_res=32)
+        ir_a = torch.randint(1, mv.vocab_size, (4, 12), dtype=torch.long)
+        ir_b = torch.randint(1, mv.vocab_size, (4, 12), dtype=torch.long)
         r_z = torch.zeros((4, 32))
         with torch.no_grad():
             out_a = core(ir_a, r_z)
@@ -189,6 +190,17 @@ class TestS109CpuPreflight(unittest.TestCase):
             self.assertLess(diff, 1e-5)
             diff_vs_a = float((patched["ans_logits"] - out_a["ans_logits"]).abs().max().item())
             self.assertGreater(diff_vs_a, 1e-3)
+
+            # Causal <EOS> non-pad pooling invariance: ir_len=12 Native MUST match ir_len=24 zero-padded!
+            ir_short = torch.tensor(
+                [m.regime1_syntactic_transducer("( 7 * 9 ) + 5 %16", mv, max_len=12)], dtype=torch.long
+            )
+            ir_long = torch.tensor(
+                [m.regime1_syntactic_transducer("( 7 * 9 ) + 5 %16", mv, max_len=24)], dtype=torch.long
+            )
+            o_short = core(ir_short, torch.zeros((1, 32)))["ans_logits"]
+            o_long = core(ir_long, torch.zeros((1, 32)))["ans_logits"]
+            self.assertLess(float((o_short - o_long).abs().max().item()), 1e-5)
 
         a_rect = torch.tensor(
             [
@@ -214,12 +226,19 @@ class TestS109CpuPreflight(unittest.TestCase):
                 n_heads=cfg["mono_heads"],
                 n_layers=cfg["mono_layers"],
                 max_len=max(cfg["surf_len"], 128),
+                ffn_dim=cfg["mono_ffn_dim"],
             )
             core = m.RigidInnerCore(
                 mv.vocab_size, cfg["core_d"], cfg["core_heads"], cfg["core_layers"], cfg["core_loops"], cfg["k_res"]
             )
             plate = m.ExternalSurfacePlate(
-                cfg["ext_d"], mv.vocab_size, cfg["ir_len"], cfg["k_res"], max_surf_len=max(cfg["surf_len"], 128)
+                cfg["ext_d"],
+                mv.vocab_size,
+                cfg["ir_len"],
+                cfg["k_res"],
+                max_surf_len=max(cfg["surf_len"], 128),
+                n_heads=cfg["ext_heads"],
+                n_layers=cfg["ext_layers"],
             )
             audit = m.AuditTraceDecoder(cfg["core_d"])
 
@@ -242,6 +261,7 @@ class TestS109CpuPreflight(unittest.TestCase):
                 ext_seq=0,
                 train_steps_total=cfg["mono_steps"],
                 batch_size=cfg["batch_size"],
+                core_ffn_dim=cfg["mono_ffn_dim"],
             )
             led_terra = m.compute_system_resource_ledger(
                 p_core=p_core,
@@ -256,11 +276,11 @@ class TestS109CpuPreflight(unittest.TestCase):
                 ext_seq=cfg["surf_len"],
                 train_steps_total=cfg["stage1_steps"] + cfg["stage2_steps"],
                 batch_size=cfg["batch_size"],
+                ext_layers=cfg["ext_layers"],
+                m_vocab_size=mv.vocab_size,
             )
-            # Enforce strict Amendment-1 §3.1 triple parity: P_total ±0.5%, F_infer ±5%, F_train ±5%!
             self.assertGreater(led_terra["P_audit_head"], 0)
             if mode == "gpu-full":
-                # Also verify absolute 15M ± 0.5% budget!
                 self.assertGreaterEqual(led_mono["P_total"], 14_925_000)
                 self.assertLessEqual(led_mono["P_total"], 15_075_000)
                 self.assertGreaterEqual(led_terra["P_total"], 14_925_000)
@@ -277,15 +297,20 @@ class TestS109CpuPreflight(unittest.TestCase):
 
     def test_07_end_to_end_multiseed_cpu_smoke_h9a_to_h9d_and_plate_swap(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            rc = harness.main(
-                ["--mode", "cpu-smoke", "--track", "all", "--device", "cpu", "--seeds", "42,137", "--out-dir", td]
-            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = harness.main(
+                    ["--mode", "cpu-smoke", "--track", "all", "--device", "cpu", "--seeds", "42,137", "--out-dir", td]
+                )
             self.assertEqual(rc, 0)
+            summary = json.loads(buf.getvalue().strip())
             proto = json.loads((Path(td) / "s109_locked_protocol.json").read_text(encoding="utf-8"))
             res = json.loads((Path(td) / "s109_cpu_smoke_results.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["result_sha256"], res["result_sha256"])
             self.assertEqual(proto["parent_preregistration_sha256"], m.PREREG_S109_SHA256)
             self.assertEqual(proto["amendment1_sha256"], m.AMENDMENT1_SHA256)
             self.assertEqual(proto["amendment2_sha256"], m.AMENDMENT2_SHA256)
+            self.assertEqual(proto["amendment3_sha256"], m.AMENDMENT3_SHA256)
             self.assertEqual(res["weights_saved"], 0)
 
             r = res["results"]

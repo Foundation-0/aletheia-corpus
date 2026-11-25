@@ -5111,6 +5111,12 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Provenance:** `zai-glm-5-3` (`vibe 3.1.4`, session `a67bb33f-aa19-ca6b-8852-83435c2907ee`, resumed cleanly), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero GPU touch, zero model identity in prompt per `SOP-11`
 - **Verdict:** **`VERIFIED_WITH_NITS`** (`0` gate/science blockers; `5` protocol/code/R4 precision notes) — `13/13` files unchanged pre/post, `0` weights/`__pycache__`/bare asserts/`arccos`/`/home/` leaks, immutable PREREG SHAs (`f0343be8…`, `5a9ddf08…`), canonical `result_sha256`/`protocol_sha256` (`3/3`), and live 4-domain corpus splits (`4/4`) re-derived identically, `3/3` Zone-B receipts clean, direct CPU preflight **`7/7 OK ×3 -I`** (confirms `--scripts` R4 stdout mismatch `r4_scripts_passed=0` while non-`--scripts` `audit-check` passes), independent paired recomputation matches **`H8a FALSIFIED`**, **`H8b FALSIFIED`**, **`H8c` Part 1 `FALSIFIED`**, **Part 2 `CONFIRMED` vs `parallel_mtp8`** (`-19.3361% z=-63.306`, `-12.37%` unrolled), & **Part 3 `PARTIAL`**; flags iso-param tolerance (`-14.8%` `H8a`, no Part-2 BPE arm, `BLT` 1-step lag, un-equalized bit budgets).
 
+---
+### `AUDIT-208-STAGE-EXT` — External Staging Delta Sign-Off of `Track S108` (`Foundation-0/aletheia`, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-208-S108-EXT2.md` (§4 Staging Delta Sign-Off)
+- **Target:** `publish/aletheia-s108-tokenizer-looping-bridge/` (`feat/evidence-track-s108-tokenizer-looping-bridge @ dbfafb55caf0` atop `origin/main @ b60d61df`)
+- **Provenance:** `zai-glm-5-3-flash` (`vibe 3.1.4`, session `7ac27b83-f065-4129-b269-8de17acc619e`, raw journal stdout cross-checked), strict read-only CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero GPU touch, zero model identity in prompt per `SOP-11`
+- **Verdict:** **`VERIFIED`** (`0` defects) — `DIRTY=0, 0 __pycache__, DCO=1`, strictly `19` additive files (`+4,730/-0`, `0` weights/`/home/` leaks/`AUDIT-*`/bare asserts), `13/13` source bit-parity (`cmp -s`), all `6` report nits closed & source-track `s108_cpu_preflight.py` R4 fixed (`r4_scripts_passed=1/1, RC=0`), stock `/usr/bin/python3` `s108_tokenizer_loop_audit.py --check rc=0 ×3`, `test_s108_tokenizer_loop_audit_r5.py` **`9/9 OK ×3 -I`**, **`tests/run_all.py 180/180 OK`** (`13/13` mutants), `evidence-tracks` `*_audit.py` contract PASS, repo `audit-check --scripts` **`r4_scripts_passed=2/2 RC=0`**, `cites_known_audits OK` (`unknown=0`), `merge-tree RC=0`.
 
 
 
@@ -5120,3 +5126,13 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 
 
 
+
+
+
+---
+### `PREREG-S109-AMENDMENT3-STEELMAN-REPAIR` — Immutable Pre-Run Steelman Lock (`2026-11-25`)
+- **Document:** `notes/minimal_medium_terracore_2026_11_25/PREREG_S109_AMENDMENT3_STEELMAN_REPAIR.md`
+- **SHA-256:** `e441b07a97205f857a65f1b232b373cdcdc60fa6526d044d5c6fef856761e70e`
+- **Parent Immutable Pins:** `PREREG-S109` (`1ca8a38f…`) + `AMENDMENT1` (`6f3d1e0b…`) + `AMENDMENT2` (`faf22506…`)
+- **Preserved Prototype Baseline:** `track-s109-minimal-medium-terracore/gpu_results_h9a/` (`result_sha256=187e348d…`, `mlos_zone_b_s109_h9a.json` `receipt_sha256=1587a95b…`) kept 100% unmodified.
+- **Locked Steelman Repairs (Prior to 3-Seed RTX 3080 Execution):** `MHPlate` multi-head cross-attention plate (`0.0% -> 100.0%` English & Arabic IR match), `SteelmanCore` non-antipodal Hopf clock (`pi*(r+1)/(2R+1)` per `W10-OBS-31`) + `0.02`-scaled `loop_emb` + causal `<EOS>` pooling + `h^(mid)` latent-CoT supervision, `Arm A` 2-step explicit intermediate CoT conditioning + causal non-pad pooling, and exact `15.0M` triple `CS-08` parity (`P_mono=15,023,648` vs `P_terra=15,003,063`, `P_ratio=0.9986`, `F_infer/F_train ratio=0.9949`).
