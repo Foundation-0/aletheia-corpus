@@ -5,7 +5,7 @@ Implements strictly the 4 sm_86-viable surviving operators mandated by
 PREREG_S110_AMENDMENT1_COUNCIL_PRUNING.md (a41399fd...):
   1. 2x2 block-diagonal closed-form Cayley SO(k) feature rotation (4 FMAs/pair, zero LU).
   2. SO(k)-equivariant vector-proximal Poloidal Bingham S_Y^H(u) (no post-renorm, exact Stagnant-Lid).
-  3. Diagonal multi-timescale Darcy EMA (exact O(log T) Hillis-Steele parallel scan, 0 < alpha < 1).
+  3. Diagonal multi-timescale Darcy EMA (exact zero-wraparound cuFFT causal convolution, 0 < alpha < 1).
   4. Integer ACT geothermal loop plumes (r in {1..4}, strict mean r_bar = 2.0) + Fast Surface Draft (MTP-8).
 
 Plus:
@@ -279,7 +279,7 @@ class DiagonalDarcyEMA(nn.Module):
 
     Drops dense K_porous; computes exact contractive recurrence:
       s_t = (1 - alpha) * s_{t-1} + alpha * x_t,   0 < alpha_j < 1
-    via exact O(log T) Hillis-Steele associative prefix scan (zero exp/log underflow).
+    via exact zero-wraparound cuFFT causal linear convolution (replacing initial Hillis-Steele eager scan).
     """
 
     def __init__(

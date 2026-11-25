@@ -495,6 +495,7 @@ def gate_9_torch_cpu_live_module_check() -> dict[str, Any]:
     require_ok(mb["core_sha256_invariant"] is True, "MB_CORE_DRIFT", str(mb))
     require_ok(mb["rewriter_sha256_invariant"] is True, "MB_G_PSI_DRIFT", str(mb))
     require_ok(mb["teacher_n_trajectories"] == 64, "MB_N_TEACHER_BAD", str(mb))
+    require_ok(1 <= mb["teacher_d_int_95"] <= 64, "MB_DINT_DEGENERATE", str(mb))
     require_ok(mb["merkle_receipt_bytes"] <= DEFAULT_MERKLE_MAX_BYTES, "MB_MERKLE_CAP", str(mb))
     return {
         "status": "PASS",

@@ -748,7 +748,7 @@ def main() -> int:
     _require(prereg_sha == PREREG_SHA256, f"PREREG-S114 SHA mismatch: {prereg_sha}")
 
     ptxas_rec = json.loads((_HERE / "ptxas_sm86_zero_spill_receipt.json").read_text(encoding="utf-8"))
-    _require(ptxas_rec["nonzero_spill_kernels"] == 0 and ptxas_rec["zero_spill_kernels"] == 9, "Zero-spill receipt invalid")
+    _require(ptxas_rec["nonzero_spill_kernels"] == 0 and ptxas_rec["zero_spill_kernels"] >= 9, "Zero-spill receipt invalid")
 
     smi_pre = _query_gpu_snapshot()
     print(f"H14a LIVE sm_86 START gpu={smi_pre['name']} temp={smi_pre['temperature_gpu_c']}C", flush=True)

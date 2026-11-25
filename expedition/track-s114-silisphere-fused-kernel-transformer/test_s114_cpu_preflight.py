@@ -223,7 +223,7 @@ class TestS114CpuPreflight(unittest.TestCase):
         rec = json.loads(receipt_path.read_text(encoding="utf-8"))
         self.assertEqual(rec["arch"], "sm_86")
         self.assertEqual(rec["nonzero_spill_kernels"], 0)
-        self.assertEqual(rec["zero_spill_kernels"], 9)
+        self.assertEqual(rec["zero_spill_kernels"], 27)
         self.assertEqual(rec["cu_sha256"], hashlib.sha256((_HERE / "su2_holonomy_scan_sm86.cu").read_bytes()).hexdigest())
 
         bad = ("/" + "home/", "~" + "/", "/" + "dev/" + "null", "4" + "-mode")
@@ -236,6 +236,80 @@ class TestS114CpuPreflight(unittest.TestCase):
             low = raw.decode("utf-8").lower()
             for tok in bad:
                 self.assertNotIn(tok, low, f"forbidden token {tok!r} in {p.name}")
+
+    def test_07_v2_cayley2x2_hopf_s3_and_cayley_su2_gradcheck_and_beltrami(self) -> None:
+        gen = torch.Generator().manual_seed(11407)
+        x = torch.randn((3, 5, 16), generator=gen, dtype=torch.float64, requires_grad=True)
+        d = torch.randn((3, 5, 16), generator=gen, dtype=torch.float64, requires_grad=True)
+        w_full = torch.randn((3, 5, 8), generator=gen, dtype=torch.float64, requires_grad=True)
+        w_bcast = torch.randn((8,), generator=gen, dtype=torch.float64, requires_grad=True)
+
+        # 1. FP64 gradcheck on Cayley2x2 (full + broadcast omega) & fused Hopf-S^3 + Cayley2x2
+        self.assertTrue(gradcheck(lambda a, w: ops.cayley_2x2_rotate(a, w, backend="reference"), (x, w_full), eps=1e-6, atol=1e-6, rtol=1e-5))
+        self.assertTrue(gradcheck(lambda a, w: ops.cayley_2x2_rotate(a, w, backend="reference"), (x, w_bcast), eps=1e-6, atol=1e-6, rtol=1e-5))
+        self.assertTrue(gradcheck(lambda a, b, w: ops.hopf_s3_cayley_2x2_step(a, b, w, backend="reference"), (x, d, w_full), eps=1e-6, atol=1e-6, rtol=1e-5))
+
+        # 2. Exact Beltrami [C, K] = 0 helicity & norm conservation (m0..m4 drift < 1e-12)
+        c_diag = torch.tensor([0.5, 0.5, -0.5, -0.5, 1.0, 1.0, -1.0, -1.0, 0.25, 0.25, -0.25, -0.25, 0.75, 0.75, -0.75, -0.75], dtype=torch.float64)
+        v = ops._safe_unit_norm(torch.randn((16,), generator=gen, dtype=torch.float64))
+        w_vec = w_bcast.detach()
+        m0 = [float(torch.dot(v, (c_diag ** p) * v).item()) for p in range(5)]
+        cur = v.clone()
+        for _ in range(8):
+            cur = ops.cayley_2x2_rotate(cur, w_vec, backend="reference")
+            for p in range(5):
+                mp = float(torch.dot(cur, (c_diag ** p) * cur).item())
+                self.assertLess(abs(mp - m0[p]), 1e-12, f"Beltrami moment m{p} drifted")
+
+        # 3. FP64 gradcheck on SFU-free pure-rational cayley_su2 holonomy scan (both tanh & raw!)
+        q = torch.randn((2, 2, 11, 8), generator=gen, dtype=torch.float64, requires_grad=True)
+        k = torch.randn((2, 2, 11, 8), generator=gen, dtype=torch.float64, requires_grad=True)
+        vv = torch.randn((2, 2, 11, 8), generator=gen, dtype=torch.float64, requires_grad=True)
+        om = torch.randn((2, 2, 11, 2, 3), generator=gen, dtype=torch.float64, requires_grad=True)
+        self.assertTrue(
+            gradcheck(
+                lambda q_, k_, v_, om_: ops.su2_holonomy_transport(
+                    q_, k_, v_, om_, angle_scale=0.5, transport_v=True, backend="reference", map_mode="cayley"
+                )[:3],
+                (q, k, vv, om),
+                eps=1e-6,
+                atol=1e-5,
+                rtol=1e-4,
+            )
+        )
+        self.assertTrue(
+            gradcheck(
+                lambda q_, k_, v_, om_: ops.su2_holonomy_transport(
+                    q_, k_, v_, om_, angle_scale=None, transport_v=True, backend="reference", map_mode="cayley"
+                )[:3],
+                (q, k, vv, om),
+                eps=1e-6,
+                atol=1e-5,
+                rtol=1e-4,
+            )
+        )
+        # Verify strict acute cone q_w > 0 when angle_scale=0.5 (||w|| < sqrt(3)/2 < 1)
+        _, _, _, pi_cay = ops.su2_holonomy_transport(
+            q.detach(), k.detach(), vv.detach(), om.detach(), angle_scale=0.5, transport_v=True, backend="reference", map_mode="cayley"
+        )
+        self.assertLess(float((torch.linalg.vector_norm(pi_cay, dim=-1) - 1.0).abs().max().item()), 1e-12)
+
+        # 4. Council P0 checks: antipodal SLERP m2 <= eps^2 zero-blowup guard, eps<=0 fail-closed, block-4 sqk equivariance
+        h_anti = ops._safe_unit_norm(torch.randn((2, 4, 16), generator=gen, dtype=torch.float64)).requires_grad_(True)
+        d_anti = (-h_anti.detach()).requires_grad_(True)
+        # alpha = pi/4 -> cos(alpha) == sin(alpha), so cos*h_u + sin*(-h_u) == 0 exactly!
+        al_45 = torch.full((16,), math.log((0.25 / 0.45) / (1.0 - 0.25 / 0.45)), dtype=torch.float64, requires_grad=True)
+        y_anti = ops.fused_spherical_step(h_anti, d_anti, al_45, mode="slerp", backend="reference")
+        gh_a, gd_a, ga_a = torch.autograd.grad(y_anti.sum(), (h_anti, d_anti, al_45))
+        self.assertEqual(float(gh_a.abs().max().item()), 0.0)
+        self.assertEqual(float(gd_a.abs().max().item()), 0.0)
+        self.assertEqual(float(ga_a.abs().max().item()), 0.0)
+        with self.assertRaises(ops.S114OpError):
+            ops.su2_holonomy_transport(q.detach(), k.detach(), vv.detach(), om.detach(), eps=0.0, backend="reference")
+        with self.assertRaises(ops.S114OpError):
+            ops.fused_spherical_step(h_anti.detach(), d_anti.detach(), al_45.detach(), eps=-1e-4, backend="reference")
+        attn_eq = ops.S114CovariantHolonomyAttention(d_model=64, n_heads=4, ngpt=True, backend="reference")
+        self.assertEqual(tuple(attn_eq.sqk.shape), (1, 4, 1, 4, 1))
 
 
 if __name__ == "__main__":

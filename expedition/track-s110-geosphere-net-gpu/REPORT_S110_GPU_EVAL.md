@@ -81,6 +81,8 @@ Every arm ran `3` seeds (`[42, 137, 2026]`), `600` steps (`B=8, T=512`, cosine L
 | `H10a_Shell3_DarcyEMA` | `-0.14380 ± 0.02553` (`+6.00%`) | `-5.63` | `1.0000` | `1.0000` | NO | **`FALSIFIED`** | Cuts `Δ1024-512` **`-39.85% (z=+2.29)`**, `M1-H1` **`-25.84% (z=+13.42)`**, `3b` KL `-8.98% (z=+2.85)` |
 | `H10a_Shell4_ACTPlume_MTP8` | `-0.13655 ± 0.02025` (`+5.70%`) | `-6.74` | `1.0000` | `1.0000` | NO | **`FALSIFIED`** | Exact `16.0` sparse passes; lowest `R=6` (`2.865`) & spike ASR (`0.2375`) |
 
+*Small-Sample (`n = 3` Seeds) Statistical Sensitivity Note:* The locked normal-`z` Holm-Bonferroni formula in `s110_train_eval.py` / `s110_geosphere_audit.py` yields `z = +3.8242`, one-sided normal `p = 6.56e-5`, `p_Holm = 0.000262` (`CONFIRMED` on BPB-512; all `3/3` paired seeds beat baseline by `+0.0654`, `+0.0742`, and `+0.1434` BPB). Under a more conservative exact small-sample Student-$t$ ($\text{df} = 2$) test, `t = 3.8242` gives one-sided `p_t = 0.0310` and `p_Holm = 0.1239 > 0.05` (above `alpha = 0.05` after `m = 4` family-wise correction at `n = 3` seeds); multi-seed replication (`n >= 5`) is therefore recommended before elevating `Cayley2x2` beyond `PARTIAL` / `N1`.
+
 ### 4.2 Paired `H10a_Shell1_Cayley2x2` vs All `4` `N0` Baselines (Exact Bit-Identical Corpus)
 
 | Reference Baseline | Paired `T=512` BPB Gain | `z` (`T=512`) | Rel. BPB Change | Paired `T=1024` BPB Gain | `z` (`T=1024`) |
@@ -94,7 +96,7 @@ Every arm ran `3` seeds (`[42, 137, 2026]`), `600` steps (`B=8, T=512`, cosine L
 
 - **`H10b_Geosphere_Full` vs `N0` Baselines (`T=512` BPB):** loses to `N0_Monolithic_Loop_15M` (`-0.3005, z=-23.46`), `N0_nGPT_Loop_15M` (`-0.2722, z=-6.02`), `N0_English_CoT_15M` (`-0.2550, z=-12.28`), and `N0_nGPT_Unlooped_15M` (`-0.1097, z=-7.81`).
 - **LOSO Ablation (`Ablated - Full`; positive = removing shell hurt):** `NoCayley = -0.0065 (z=-0.14, p_Holm=1.0)`, `NoBingham = -0.0479 (z=-2.39, p_Holm=1.0)`, `NoDarcyEMA = -0.2255 (z=-6.82, p_Holm=1.0)`, `NoACTDraft = -0.2434 (z=-3.35, p_Holm=1.0)`.
-- **Post-Training Portal-3 Beltrami `[C, K] = 0` Audit:** Across every trained Cayley arm (`Shell1_Cayley2x2`, `Geosphere_Full`, `LOSO_NoBingham`, `LOSO_NoDarcyEMA`, `LOSO_NoACTDraft`), post-training commutator norm stays identically **`||[C, K]||_F = 0.0`**, conserved moments `m_0..m_4` drift stays **`<= 1.2e-7`**, and hidden-state Beltrami Rayleigh quotients remain tightly bounded (`|H/E| < 0.025`, zero `O3.5` monotonic Rayleigh collapse).
+- **Post-Training Portal-3 Beltrami `[C, K] = 0` Audit:** Across all `15/15` trained Cayley runs (`Shell1_Cayley2x2`, `Geosphere_Full`, `LOSO_NoBingham`, `LOSO_NoDarcyEMA`, `LOSO_NoACTDraft`), post-training commutator norm stays identically **`||[C, K]||_F = 0.0`** and conserved moments `m_0..m_4` drift stays **`<= 1.2e-7`**. Hidden-state Beltrami Rayleigh quotients stay within `|mean(H/E)| <= 0.0248` across 3-seed arm means (peak `0.024786` on `H10b_LOSO_NoDarcyEMA`) and within **`|H/E| <= 0.070645`** across every individual seed/pass (peak on `H10b_LOSO_NoACTDraft` seed `2026`: `[-0.053808, -0.068652, -0.070645, -0.035332]`; `H10a_Shell1_Cayley2x2` per-seed max `|H/E| = 0.023878`), with zero `O3.5` monotonic positive-Rayleigh collapse.
 
 ---
 

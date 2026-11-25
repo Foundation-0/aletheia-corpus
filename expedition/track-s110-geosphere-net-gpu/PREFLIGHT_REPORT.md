@@ -5,7 +5,7 @@
   - `notes/sphere_pi_forces_2026_11_25/PREREG_S110_GEOSPHERE_PLANETARY_ARCHITECTURE.md` (`2e645597e81a330159b2183caf670f685821a9451a37223a782936e88e30d0fe`)
   - `notes/sphere_pi_forces_2026_11_25/PREREG_S110_AMENDMENT1_COUNCIL_PRUNING.md` (`a41399fdb888167288a63cefa540778d921574197f721b8d5322bd8825d0928a`, mandatory overrides applied)
 - **Execution Posture:** Strictly CPU-only (`CUDA_VISIBLE_DEVICES=""`, `nice -n 15`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, `torch.set_num_threads(1)`, `0` GPU touch, `WEIGHTS=0`, `0` GitHub writes)
-- **Pre-Flight Verdict:** **`10/10` MANDATORY CPU GATES PASS** (`3`-mode `-I` bit-identical `payload_sha256 = cef0bf8b19ce8114a22c900a66c3e48f54760f18cb3de3a694249e64c0949534`; dual `aletheia audit-check --strict-ancestors --safety-scan --strict-unseeded PASS x2`)
+- **Pre-Flight Verdict:** **`10/10` MANDATORY CPU GATES PASS** (`3`-mode `-I` bit-identical `payload_sha256 = cb603cb411de6ad3476eecd96f454639a65cca8629957ce1bcff91f5b6f20012`; dual `aletheia audit-check --strict-ancestors --safety-scan --strict-unseeded PASS x2`)
 
 ---
 
@@ -16,7 +16,7 @@ All 4 pruned mechanisms from `PREREG-S110-AMENDMENT1` (`causal_sinkhorn`, `dense
 1. **`s110_geosphere_models.py`** — Modular PyTorch implementation of the 4 `sm_86`-viable surviving operators + baseline safety harness + Portal-3 Beltrami diagnostic:
    - **Operator 1 (`CayleyBlock2x2SO`):** Closed-form `2x2` block-diagonal Cayley `SO(d)` feature rotation (`4` FMAs/pair, zero matrix inversion / zero LU, rank-16 data-dependent skew bottleneck, exact `Q^T Q = I_d`, `det = +1`, `<h, Omega h> = 0`).
    - **Operator 2 (`VectorProximalPoloidalBingham`):** Repaired $SO(k)$-equivariant vector-proximal Poloidal Bingham operator $\mathcal{S}_Y^H(u) = \max(0, 1 - \tau_Y / \|u_{\mathrm{pol}}\|_2) u_{\mathrm{pol}} \oplus u_{\mathrm{tor}}$ (NO post-renorm, exact Hodge orthogonality, exact Stagnant-Lid zeroing when $\|u_{\mathrm{pol}}\|_2 \le \tau_Y$, safe zero-NaN gradient branch at $u_{\mathrm{pol}} = 0$ in FP32 & BF16, frozen Stage-1 quantile grid $Y \in \{0, 0.25, 0.50, 0.75, 1.0\}$).
-   - **Operator 3 (`DiagonalDarcyEMA`):** Pure diagonal multi-timescale porous EMA $s_t = (1 - \alpha) \odot s_{t-1} + \alpha \odot x_t$ ($0 < \alpha < 1$, log-spaced $\tau \in [2, 128]$) executed via exact $O(\log T)$ Hillis-Steele associative parallel prefix scan.
+   - **Operator 3 (`DiagonalDarcyEMA`):** Pure diagonal multi-timescale porous EMA $s_t = (1 - \alpha) \odot s_{t-1} + \alpha \odot x_t$ ($0 < \alpha < 1$, log-spaced $\tau \in [2, 128]$) executed via exact zero-wraparound cuFFT causal linear convolution (replacing the initial eager Hillis-Steele scan; `< 1e-6` exact parity vs sequential recurrence).
    - **Operator 4 (`GeothermalACTController` + `FastSurfaceMTPDraft`):** Exact rank-quota integer ACT loop plumes ($r \in \{1..4\}$, exact mean $\bar{r} = 2.000$ via `{1: 37.5%, 2: 37.5%, 3: 12.5%, 4: 12.5%}` with STE differentiable training & quadratic ponder regularizer) + tied-embedding `MTP-8` low-rank surface draft head (`d_draft = 48`).
    - **Portal-3 Beltrami Diagnostic (`run_beltrami_helicity_diagnostic` + `measure_trace_beltrami_rayleigh`):** Verifies the exact `[C, K] = 0` helicity/moment conservation iff law ($m_0..m_4$), non-commuting instantaneous drift law $\dot{H} = v^\top [C, K] v$, and `O3.5` symmetric-residual Rayleigh collapse control.
    - **Baseline Safety Harness (`Channel2BAirlockClamp`):** Outer `DPI` norm clamp + `Track S50` Channel-2B airlock folded into the baseline harness rather than counted as a generative accuracy shell.
@@ -58,8 +58,8 @@ All `14` Stage-1 (`H10a`), Stage-2 (`H10b` coupled + 4 LOSO), and `N0` external 
 | :--- | :--- | :--- | :---: |
 | **`G1`** | `2x2` Block Cayley `SO(k)` orth `< 1e-6`, workless, `R=8` norm, grads | `orth = 2.38e-7`, `det = 2.38e-7`, `workless = 2.38e-7`, `R=8 drift = 9.54e-7`, FP32/BF16 grads finite | **PASS** |
 | **`G2`** | $\mathcal{S}_Y^H(u)$ $SO(k)$-equiv, Hodge orth, Stagnant Lid, quantile grid | `SO(k) err = 9.54e-7` (vs broken coord control `0.3495`), `Hodge = 0.0`, `Stagnant Lid = 0.0` exact, `Y` plugs `[0, 0.25, 0.5, 0.75, 1.0]`, zero-NaN grads | **PASS** |
-| **`G3`** | Diagonal Darcy EMA `0 < alpha < 1`, parallel vs seq parity, contraction | `alpha in [0.007812, 0.5]`, `ratio = 64.0`, `par-vs-seq = 2.38e-7`, convex `L_inf` contraction, FP32/BF16 grads finite | **PASS** |
-| **`G4`** | Integer ACT exact $\bar{r} = 2.000$ + `MTP-8` tied surface draft | `mean_int_r = 2.0` (`r1=0.375, r2=0.375, r3=0.125, r4=0.125`), `ponder = 8e-5`, STE & `MTP-8` finite | **PASS** |
+| **`G3`** | Diagonal Darcy EMA `0 < alpha < 1`, parallel vs seq parity, contraction | `alpha in [0.007812, 0.5]`, `ratio = 64.0`, `par-vs-seq = 2.68e-7` (`2.682209e-7`), convex `L_inf` contraction, FP32/BF16 grads finite | **PASS** |
+| **`G4`** | Integer ACT exact $\bar{r} = 2.000$ + `MTP-8` tied surface draft | `mean_int_r = 2.0` (`r1=0.375, r2=0.375, r3=0.125, r4=0.125`), sparse `B=8` `core_seq_passes = 16.0`, `ponder = 8e-5`, STE & `MTP-8` finite | **PASS** |
 | **`G5`** | Portal-3 Beltrami `[C,K]=0` moments `m_0..m_4`, non-comm drift, `O3.5` | `||[C,K]||_F = 0.0`, `m_0..m_4 drift = 1.19e-7` (`motion = 1.597`); non-comm `E_drift = 0.0`, `H_drift = 0.0404`, `dH err = 1.27e-5`; `O3.5` `0.0866 -> 0.7184` monotone | **PASS** |
 | **`G6`** | Channel-2B airlock norm bound & fail-closed rejection of `4` pruned traps | Clamped `max_norm = 4.0`; `causal_sinkhorn`, `dense_cayley_lu`, `telluric_direct_skip`, `bingham_post_renorm` all raise `S110ConfigError` | **PASS** |
 | **`G7`** | Full `15M` param (`<= 0.50%`) & FLOP (`<= 5.0%`) parity (`14` arms) | `max_param_dev = 0.2701%`, `max_loop_flop_dev = 0.5359%`, `max_equiv_flop_dev = 2.6535%` | **PASS** |
@@ -69,31 +69,37 @@ All `14` Stage-1 (`H10a`), Stage-2 (`H10b` coupled + 4 LOSO), and `N0` external 
 
 ---
 
-## 4. Ready-to-Launch RTX 3080 Commands (Run ONLY After `PREREG-S107` Releases GPU Lease!)
+## 4. Executed RTX 3080 Commands (Serialized Under `flock` + `mlos gpu-lease` + Zone B)
 
-Execute strictly in order under `mlos gpu-lease --mode train` + `HF_HUB_OFFLINE=1` + `WEIGHTS=0`:
+Executed strictly in order under `flock` + `mlos gpu-lease --mode train` + `mlos stamp-run --zone B --require-gpu` + `HF_HUB_OFFLINE=1` + `WEIGHTS=0` (`--multidomain` uses the disjoint offline WikiText-2 + frozen code/docs bundle; `--corpus-path` remains available as a single-file override):
 
 ```bash
 # 1. MANDATORY <2 min sm_86 wall-clock microbenchmark pre-gate (prunes any op > 15% overhead BEFORE training)
-mlos gpu-lease --mode bench -- mlos stamp-run --zone B --out track-s110-geosphere-net-gpu/mlos_zone_b_microbench.json -- \
-  env HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 "$VENV_PY" -I -B \
+flock /tmp/aletheion_rapl_experiment.lock mlos gpu-lease --mode train -- \
+  mlos stamp-run --profile "$MLOS_PROFILE" --zone B --require-gpu \
+  --output track-s110-geosphere-net-gpu/mlos_zone_b_s110_microbench.json -- \
+  env HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "$VENV_PY" -I -B \
   track-s110-geosphere-net-gpu/s110_train_eval.py \
   --microbench --device cuda --amp-bf16 --scale full15m --seq-len 512 --batch-size 8 \
   --out-json track-s110-geosphere-net-gpu/s110_sm86_microbench.json
 
-# 2. Stage 1 (H10a: single-shell isolation & earn-your-keep pruning across 3 seeds)
-mlos gpu-lease --mode train -- mlos stamp-run --zone B --out track-s110-geosphere-net-gpu/mlos_zone_b_h10a.json -- \
-  env HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 "$VENV_PY" -I -B \
+# 2. Stage 1 (H10a: single-shell isolation & earn-your-keep pruning across 3 seeds, 600 steps = 2.46M tok/run)
+flock /tmp/aletheion_rapl_experiment.lock mlos gpu-lease --mode train -- \
+  mlos stamp-run --profile "$MLOS_PROFILE" --zone B --require-gpu \
+  --output track-s110-geosphere-net-gpu/mlos_zone_b_s110_h10a.json -- \
+  env HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "$VENV_PY" -I -B \
   track-s110-geosphere-net-gpu/s110_train_eval.py \
-  --stage H10a --device cuda --amp-bf16 --scale full15m --seq-len 512 --batch-size 8 --steps 1500 \
-  --seeds 42 137 2026 --corpus-path "$LOCAL_CORPUS_PARQUET" \
+  --stage H10a --multidomain --device cuda --amp-bf16 --scale full15m --seq-len 512 --batch-size 8 --steps 600 \
+  --seeds 42 137 2026 \
   --out-json track-s110-geosphere-net-gpu/h10a_gpu_results.json
 
 # 3. Stage 2 (H10b: coupled Geosphere-Net-15M + Holm-Bonferroni LOSO + N0 baselines across 3 seeds)
-mlos gpu-lease --mode train -- mlos stamp-run --zone B --out track-s110-geosphere-net-gpu/mlos_zone_b_h10b.json -- \
-  env HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 "$VENV_PY" -I -B \
+flock /tmp/aletheion_rapl_experiment.lock mlos gpu-lease --mode train -- \
+  mlos stamp-run --profile "$MLOS_PROFILE" --zone B --require-gpu \
+  --output track-s110-geosphere-net-gpu/mlos_zone_b_s110_h10b.json -- \
+  env HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 "$VENV_PY" -I -B \
   track-s110-geosphere-net-gpu/s110_train_eval.py \
-  --stage H10b --device cuda --amp-bf16 --scale full15m --seq-len 512 --batch-size 8 --steps 1500 \
-  --seeds 42 137 2026 --corpus-path "$LOCAL_CORPUS_PARQUET" \
+  --stage H10b --multidomain --device cuda --amp-bf16 --scale full15m --seq-len 512 --batch-size 8 --steps 600 \
+  --seeds 42 137 2026 \
   --out-json track-s110-geosphere-net-gpu/h10b_gpu_results.json
 ```

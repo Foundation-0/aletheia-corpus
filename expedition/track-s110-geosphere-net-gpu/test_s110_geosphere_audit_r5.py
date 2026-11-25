@@ -189,6 +189,14 @@ class TestS110GeosphereAuditR5(unittest.TestCase):
                 audit.build_certificate(td_path)
             self.assertEqual(cm.exception.code, "EMBEDDED_SHA_MISMATCH")
 
+            # Missing nested required key raises typed S110AuditError (never untyped KeyError/TypeError)
+            mut_missing_key = json.loads(json.dumps(orig))
+            del mut_missing_key["runs"][0]["params"]
+            h10b_p.write_text(_resign_payload_doc(mut_missing_key), encoding="utf-8")
+            with self.assertRaises(audit.S110AuditError) as cm:
+                audit.build_certificate(td_path)
+            self.assertEqual(cm.exception.code, "MALFORMED_EVIDENCE_SCHEMA")
+
     def test_05_weights_leak_and_zone_b_file_hygiene_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_path = _copy_evidence_tree(Path(td))

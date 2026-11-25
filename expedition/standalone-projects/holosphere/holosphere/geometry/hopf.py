@@ -31,6 +31,7 @@ def hopf_s3_residual_step(x: torch.Tensor, delta: torch.Tensor, eps: float = 1e-
       out = g * quat_mul(u, x)
     """
     d = x.shape[-1]
+    require_ok(math.isfinite(eps) and eps > 0.0, f"eps must be finite and > 0, got {eps}", code="BAD_EPS")
     require_ok(d % 4 == 0, f"hopf_s3_residual_step requires D % 4 == 0, got {d}", code="HOPF_DIM")
     require_ok(x.shape == delta.shape, "x and delta must share identical shape", code="HOPF_SHAPE")
     orig_shape = x.shape
@@ -87,19 +88,44 @@ def cayley_acute_cos_sin(
     t_max: float = 0.8,
     tau: float = 2.0,
 ) -> tuple[float, float]:
-    """Exact rational Cayley rotation (c, s) = ((1-t^2)/(1+t^2), 2t/(1+t^2)) for |t| < 1.
+    """Rational Cayley rotation (c, s) = ((1-t^2)/(1+t^2), 2t/(1+t^2)) for |t| < 1.
 
-    Uses the pure-rational non-saturating schedule t_r = t_max * r / (r + tau) in [0, t_max):
+    Uses the pure-rational schedule t_r = t_max * r / (r + tau) in [0, t_max):
       - Zero transcendental cos/sin/tanh SFU ops (pure FMAs + 1 reciprocal in registers).
-      - Strictly increasing for every pass_idx >= 0 (never saturates in FP64/FP32).
+      - Strictly increasing over practical pass counts r >= 0.
       - Matches the Lean 4 acute-cone theorem (lean/HoloSphereInvariants.lean):
         c_r = (1 - t_r^2)/(1 + t_r^2) > (1 - t_max^2)/(1 + t_max^2) > 0 for all r >= 0,
-        permanently forbidding W10-OBS-31 antipodal phase sign-flips at arbitrary R_test.
+        permanently forbidding antipodal phase sign-flips at arbitrary R_test.
     """
     require_ok(pass_idx >= 0, f"pass_idx must be >= 0, got {pass_idx}", code="BAD_PASS_IDX")
-    require_ok(0.0 < t_max < 1.0, f"cayley_acute requires 0 < t_max < 1, got {t_max}", code="BAD_TMAX")
-    require_ok(tau > 0.0, f"tau must be > 0, got {tau}", code="BAD_TAU")
+    require_ok(math.isfinite(t_max) and 0.0 < t_max < 1.0, f"cayley_acute requires 0 < t_max < 1, got {t_max}", code="BAD_TMAX")
+    require_ok(math.isfinite(tau) and tau > 0.0, f"tau must be finite and > 0, got {tau}", code="BAD_TAU")
     t = t_max * (float(pass_idx) / (float(pass_idx) + tau))
+    t2 = t * t
+    inv = 1.0 / (1.0 + t2)
+    return (1.0 - t2) * inv, (2.0 * t) * inv
+
+
+def cayley_decay_cos_sin(
+    pass_idx: int,
+    *,
+    t_max: float = 0.8,
+    tau: float = 2.0,
+) -> tuple[float, float]:
+    """SFU-free decaying rational Cayley clock (phi_r -> 0 monotonically as r -> inf).
+
+    Uses t_r = t_max * tau / (r + tau) in (0, t_max] subset (0, 1):
+      - Per-pass cosine strictly bounded below: c_r >= (1 - t_max^2)/(1 + t_max^2) > 0
+        (zero antipodal flip on every pass r >= 0).
+      - Distinct strictly decreasing per-pass angles phi_r -> 0 (c_r -> 1, s_r -> 0) so
+        each deep test-time pass approaches identity rotation cleanly. (Note: the harmonic
+        sum of per-pass angles grows as ~2 * t_max * tau * ln(R); each pass rotation is
+        applied independently to ``core_out`` rather than composed cumulatively.)
+    """
+    require_ok(pass_idx >= 0, f"pass_idx must be >= 0, got {pass_idx}", code="BAD_PASS_IDX")
+    require_ok(math.isfinite(t_max) and 0.0 < t_max < 1.0, f"cayley_decay requires 0 < t_max < 1, got {t_max}", code="BAD_TMAX")
+    require_ok(math.isfinite(tau) and tau > 0.0, f"tau must be finite and > 0, got {tau}", code="BAD_TAU")
+    t = t_max * (tau / (float(pass_idx) + tau))
     t2 = t * t
     inv = 1.0 / (1.0 + t2)
     return (1.0 - t2) * inv, (2.0 * t) * inv
@@ -149,6 +175,9 @@ def hopf_clock_angle(
         return float(phi_max * (float(pass_idx) / (float(pass_idx) + tau)))
     if clock_law == "cayley_acute":
         c, s = cayley_acute_cos_sin(pass_idx, t_max=t_max, tau=tau)
+        return float(math.atan2(s, c))
+    if clock_law == "cayley_decay":
+        c, s = cayley_decay_cos_sin(pass_idx, t_max=t_max, tau=tau)
         return float(math.atan2(s, c))
     if clock_law == "unaliased_coprime":
         return 2.0 * math.pi * float(pass_idx) / 11.0

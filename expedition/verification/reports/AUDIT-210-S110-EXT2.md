@@ -53,3 +53,28 @@ Note: the report scorecard lists `Geosphere_Full` train-run VRAM as `2,098 MiB` 
 - **Verifier temp-file cleanup note:** Initial two commands created two `/tmp` scratch files (`hash tee` + stderr redirect), immediately removed; `/tmp` verified clean afterwards and `16/16` SHA-256 unchanged.
 
 **Bottom line:** the committed certificate is a faithful, independently recomputable function of the raw evidence; every trust-boundary gate attacked held. The only substantive caveat is `D1` (normal-`z` with `n=3` is anti-conservative; under `t(2)` the Cayley `CONFIRMED` verdict would not survive Holm) and the stale preflight hash in `N1` — both are documentation/methodology fixes, not reproducibility failures.
+
+---
+
+## Staging Delta Sign-Off (`AUDIT-210-STAGE-EXT` — `publish/aletheia-s110-geosphere-net @ e051d9d8f6e7`, `2026-11-25`)
+
+- **Target:** `publish/aletheia-s110-geosphere-net/` (`feat/evidence-track-s110-geosphere-net` @ `e051d9d8f6e7e50f89bbe7c13c605851123be4e5`, `19` additive files `+11,768/-0` under `evidence/track-s110-geosphere-net-gpu/`, `Foundation-0/aletheia` `isPrivate == false` verified)
+- **Provenance:** `vibe 3.1.4 --model zai-glm-5-3 --trust --auto-approve --enabled-tools bash --enabled-tools read_file` (`session_id: c1e7806a-6ad2-bf1d-288f-a685b31688c7`, `outcome: finished`), strictly read-only (`19/19` pre/post SHA-256 `OK` verified independently), CPU-only (`CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1`), `SOP-11` zero-model-pollution prompt.
+- **Staging Verdict:** **`VERIFIED_WITH_NITS`** (`0` delta-attributable defects — **ready to push** `Foundation-0/aletheia#108`; the `2` non-blocking nits belong solely to pre-existing `origin/main` baseline files).
+
+### Gate Summary (`100%` Delta Pass)
+
+| Gate | Measured Result |
+|---|---|
+| `git status --short` (pre/post), DCO, Delta | Clean pre/post; `DCO=1` (`Signed-off-by:`); strictly `19` `A` files (`+11,768/-0`) under `evidence/track-s110-geosphere-net-gpu/` |
+| Binary / pycache / home leaks / `AUDIT-*` / bare `assert`s | `0` binaries / `WEIGHTS=0`, `0` `__pycache__`/`.pyc`, `0` unix-home leaks, `0` `AUDIT-*` tags in track `README.md`, `0` bare `assert`s |
+| `git merge-tree --write-tree` (`origin/main`, `#106`, `#107`) | **`RC=0` ×3** (`eb56f23d...` vs `origin/main`; throwaway out-of-repo read-only clone check `RC=0` vs `refs/pull/106/head` `9afccf8b...` & `refs/pull/107/head` `9630bcd3...`) |
+| Upstream `cmp -s` & PREREG parity | **`16/16` `cmp -s` bit-identical** vs `track-s110-geosphere-net-gpu/` + **`2/2` exact** PREREG pins (`2e645597...`, `a41399fd...`) + `9/9` report/JSON SHAs verified (`8/8` frozen JSONs unmutated, `3/3` Zone-B `clean_hardware_run=true`) |
+| Prior Review Closures (`D1`, `D2`, `EXT2-D1`, `N1–N4`) | All closed (`PREFLIGHT_REPORT.md` `cb603cb4...` + `2.682209e-7` + `600`-step `--multidomain`; `REPORT_S110_GPU_EVAL.md` exact `|mean(H/E)| <= 0.0248` & per-seed `<= 0.070645` + Student-`t(df=2)` `p_t=0.0310, p_Holm=0.1239` note; `s110_geosphere_models.py` cuFFT docs; `s110_geosphere_audit.py` typed `S110AuditError("MALFORMED_EVIDENCE_SCHEMA")` + fixed error text + Holm/Beltrami/microbench guards, `test_s110_geosphere_audit_r5.py` **`6/6 OK`**) |
+| Stock `/usr/bin/python3` `-I ×3` (`torch=None, numpy=None`) | `s110_geosphere_audit.py --check` (`dd4d29fe5179...` **bit-identical ×3**, `RC=0`), `--standalone --json` (**byte-identical** to `s110_geosphere_certificate.json` ×3), `test_s110_geosphere_audit_r5.py` **`6/6 OK ×3`**, `tests/run_all.py` **`180/180 OK ×3`**, CI `*_audit.py` **`43/43 PASS`** |
+| `aletheia twin-check` & `audit-check` | `twin-check`: **`cites_known_audits OK` (`unknown=0`, `cited=69, known=69`)**; staged `audit-check evidence/track-s110-geosphere-net-gpu --strict-ancestors --safety-scan --strict-unseeded --scripts s110_geosphere_audit.py` -> **`PASS`** (`files=19, bare_assert=0, leak=0, safety=0, r4=1/1`, identical under repo HEAD and `aletheia-fix-lean-gates-v2`) |
+
+### Pre-Existing `origin/main` Nits (Zero Delta Attribution)
+- `aletheia twin-check --json` reports `status=DRIFT (RC=1)` on 5 pre-existing cave-expedition checks (`audit_ids_contiguous` `AUDIT-101`, `n2_set_matches`, `seam_count_consistent`, `license_verbatim`, `ci_present`); `cites_known_audits` `unknown == 0` passes cleanly (note CLI syntax is `twin-check --json`, not `twin-check .`).
+- Repo-wide `audit-check . --safety-scan` flags `48` `CYA-GAP-02/03/05` matches solely in untouched `origin/main` files (`tests/test_safety_r5.py` `30`, `CHANGELOG.md` `3`, `spec/LAWS_AND_GATES.md` `3`, `adapters/*` `10`, `prompts/*` `2`); staged `evidence/track-s110-geosphere-net-gpu/` has `0` findings (`PASS`), `bare_assert_count=0`, `leak_count=0`.
+

@@ -304,6 +304,15 @@ def _verify_embedded_payload_sha(doc: Dict[str, Any], label: str) -> str:
 
 def build_certificate(evidence_dir: Path) -> Dict[str, Any]:
     """Independently recompute and certify all Track S110 metrics directly from raw evidence files."""
+    try:
+        return _build_certificate_impl(evidence_dir)
+    except S110AuditError:
+        raise
+    except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+        raise S110AuditError("MALFORMED_EVIDENCE_SCHEMA", f"malformed evidence structure: {exc}") from exc
+
+
+def _build_certificate_impl(evidence_dir: Path) -> Dict[str, Any]:
     edir = require_no_symlink_path(evidence_dir, "evidence_dir")
     require_ok(edir.is_dir(), "MISSING_EVIDENCE_DIR", f"evidence directory missing: {edir}")
 
@@ -440,6 +449,8 @@ def build_certificate(evidence_dir: Path) -> Dict[str, Any]:
         h10a_pairs[sh]["holm_significant"] = rej_a[idx]
 
     cay = h10a_pairs["H10a_Shell1_Cayley2x2"]
+    h10a_sig_count = sum(1 for x in rej_a if x)
+    require_ok(h10a_sig_count == 1, "H10A_SIG_COUNT_MISMATCH", f"expected exactly 1/4 Holm-significant H10a shell, got {h10a_sig_count}")
     require_ok(cay["holm_significant"] is True and cay["z_score"] >= 2.0, "H10A_CAYLEY_VERDICT_MISMATCH", "Shell1_Cayley2x2 failed BPB-512 confirmation")
     require_ok(arm_metrics["H10a_Shell1_Cayley2x2"]["bpb_r6_mean"] > 5.0, "H10A_R6_WALL_MISMATCH", "expected R=6 phase wall on Shell1_Cayley2x2")
 
@@ -463,14 +474,28 @@ def build_certificate(evidence_dir: Path) -> Dict[str, Any]:
     full_vs_n0: Dict[str, Dict[str, Any]] = {}
     for anc in n0_anchors:
         st = _paired_z_p(bpb512_by_arm[anc], bpb512_by_arm["H10b_Geosphere_Full"])
-        require_ok(st["mean_gain"] < 0.0, "H10B_N0_MISMATCH", f"expected Geosphere_Full < {anc}")
+        require_ok(st["mean_gain"] < 0.0, "H10B_N0_MISMATCH", f"expected Geosphere_Full BPB > {anc} (mean_gain < 0)")
         full_vs_n0[anc] = st
 
-    # 9. Verify sm_86 microbench gate outcomes (3/5 ops PASS eager; Hillis vs cuFFT speedup)
+    # 8b. Recompute exact Portal-3 Beltrami [C,K]=0 & per-seed Rayleigh ceiling across all 15 Cayley runs
+    cay_runs = [r for r in all_runs if r.get("beltrami_commutator_diag") is not None]
+    require_ok(len(cay_runs) == 15, "CAYLEY_RUN_COUNT", f"expected 15 Cayley runs, got {len(cay_runs)}")
+    max_cay_comm = max(float(r["beltrami_commutator_diag"]["commuting_commutator_frob"]) for r in cay_runs)
+    max_cay_m04 = max(float(r["beltrami_commutator_diag"]["commuting_max_moment_drift_m0_m4"]) for r in cay_runs)
+    max_cay_rayleigh_abs = max(abs(float(x)) for r in cay_runs for x in r["beltrami_rayleigh_by_pass"])
+    require_ok(max_cay_comm == 0.0 and max_cay_m04 <= 1e-6, "BELTRAMI_CONSERVATION_FAIL", f"comm={max_cay_comm}, m04={max_cay_m04}")
+
+    # 9. Independently recompute sm_86 microbench overhead ratios from op_ms / ref_block_ms
     ops_cufft = mb_cufft["microbench"]["operators"]
     ops_hillis = mb_hillis["microbench"]["operators"]
-    pass_ops = sorted(k for k, v in ops_cufft.items() if v.get("gate_status") == "PASS")
-    prune_ops = sorted(k for k, v in ops_cufft.items() if v.get("gate_status") != "PASS")
+    pass_ops: List[str] = []
+    prune_ops: List[str] = []
+    for op_name, op_data in sorted(ops_cufft.items()):
+        ratio = float(op_data["op_ms"]) / float(op_data["ref_block_ms"])
+        recomp_pass = (ratio <= 0.15) and (op_data.get("all_finite") is True)
+        recorded_pass = op_data.get("gate_status") == "PASS"
+        require_ok(recomp_pass == recorded_pass, "MICROBENCH_ARITH_MISMATCH", f"{op_name} gate_status mismatch with op_ms/ref_block_ms={ratio:.4f}")
+        (pass_ops if recomp_pass else prune_ops).append(op_name)
     require_ok(len(pass_ops) == 3 and len(prune_ops) == 2, "MICROBENCH_GATE_MISMATCH", f"unexpected microbench pass/prune split: {pass_ops} / {prune_ops}")
 
     verdicts = {
@@ -521,6 +546,12 @@ def build_certificate(evidence_dir: Path) -> Dict[str, Any]:
         "h10b_loso_bpb": loso_pairs,
         "h10b_loso_holm_significant_count": loso_sig_count,
         "h10b_full_vs_n0_bpb": full_vs_n0,
+        "beltrami_cayley_post_train": {
+            "cayley_runs_checked": len(cay_runs),
+            "max_commutator_frob": max_cay_comm,
+            "max_moment_drift_m0_m4": max_cay_m04,
+            "max_per_seed_rayleigh_abs": round(max_cay_rayleigh_abs, 6),
+        },
         "arm_metrics": arm_metrics,
         "evidence_files": file_digests,
     }

@@ -280,7 +280,10 @@ def _collect_real_teacher_trajectories(
         with torch.no_grad():
             da = (t_a - base_a_snap[slot_idx]).detach()
             db = (t_b - base_b_snap[slot_idx]).detach()
-            dw = torch.matmul(da.to(torch.float32), db.to(torch.float32))
+            # True effective composed weight delta dW* = A_new B_new - A_0 B_0 (non-zero even from B_0=0!)
+            dw = torch.matmul(t_a.detach().to(torch.float32), t_b.detach().to(torch.float32)) - torch.matmul(
+                base_a_snap[slot_idx].to(torch.float32), base_b_snap[slot_idx].to(torch.float32)
+            )
             dw_rows.append(dw.reshape(-1).cpu())
             # Build frozen raw-schema encoder feature vector
             trace_stats = [
@@ -305,11 +308,9 @@ def _collect_real_teacher_trajectories(
     mat = torch.stack(dw_rows, dim=0)  # [N >= 64, 16384]
     svals = torch.linalg.svdvals(mat)
     total_e = float(torch.sum(svals * svals).item())
-    if total_e <= 1e-18:
-        d_int_95 = 0
-    else:
-        energy = (svals * svals) / total_e
-        d_int_95 = int((torch.cumsum(energy, dim=0) < 0.95).sum().item()) + 1
+    require_ok(total_e > 1e-18, "TEACHER_DELTAS_DEGENERATE", "collected teacher deltas have zero Frobenius energy")
+    energy = (svals * svals) / total_e
+    d_int_95 = int((torch.cumsum(energy, dim=0) < 0.95).sum().item()) + 1
     return trajectories, d_int_95
 
 
@@ -500,7 +501,7 @@ def run_feasibility_microbench(
         dev=dev,
         max_seq=48,
         n_trajectories=n_teacher_trajectories,
-        inner_steps=1,
+        inner_steps=2,
         seed=seed,
     )
 
@@ -771,7 +772,7 @@ def run_h11b_unseen_rewriter_eval(
         dev=dev,
         max_seq=max_seq,
         n_trajectories=n_teacher,
-        inner_steps=1,
+        inner_steps=2,
         seed=seed,
     )
 
