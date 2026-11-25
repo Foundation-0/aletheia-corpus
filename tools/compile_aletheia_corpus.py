@@ -161,6 +161,13 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s84",
     "track-s85",
+    "track-s86",
+    "track-s87",
+    "track-s88",
+    "track-s89",
+    "track-s90",
+    "track-s91",
+    "track-s92",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -1457,6 +1464,7 @@ class CorpusBuilder:
             "sync-s20-s74-portals88": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S72b + S73b 250/250 Lean4 + S74 Phase A + Portals 1-88 & Wave4/4b Snapshots + optifab#15/#16 FF + Living Docs)",
             "sync-s20-s82-wave4b": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S82 Complete Wave 4/4B + Portals 1-91 & Wave4/4b Snapshots + 301+ Live Lean4 Thms + Living Docs)",
             "sync-s20-s83-lean401-hf10": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S83 Complete incl. K8 Mesh aletheia#74 + 401/401 Live Lean4 Thms + 10/10 Live Public HF Models + Portals 1-93 + Living Docs)",
+            "sync-s20-s83-portals95-sq97": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S83 + Portals 1-95 Wave-5 K16 & Islamic Heritage + siliquant#97/#98 [H8,D]!=0 Catch + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1486,7 +1494,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s83` complete incl. `S83` $K_8$ All-to-All Mesh `aletheia#74`, `401/401` live pure-Init Lean 4.36.0 kernel theorems, `10/10` live public HF `siliquant` models), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `verification/AUDIT_LOG.md`, `verification/reports/`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Portals 1-93), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s83` complete incl. `S83` $K_8$ All-to-All Mesh `aletheia#74`, `401/401` live pure-Init Lean 4.36.0 kernel theorems, `10/10` live public HF `siliquant` models), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `VERIFY-SQ97-COMMUTATOR.md`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Portals 1-95), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }

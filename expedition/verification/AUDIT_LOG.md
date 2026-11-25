@@ -3597,7 +3597,14 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 ### `AUDIT-183-PR` — Clean-Room Staging Sign-Off on `publish/aletheia-s83-epistemic-mesh/ @ 9963b553` (`#2380`/`#2381`) (`2026-11-25T02:07Z`)
 - **Auditor:** `verifier` (`#2382`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/AUDIT-183-PR.md`, `e4c037d6...`; snaps deleted `TMP_LEFTOVER=0`)
 - **Target:** `publish/aletheia-s83-epistemic-mesh/ @ 9963b553b81f` (`evidence/track-s83-all-to-all-epistemic-mesh`, `10` additive files off `origin/main @ c719d1bc`, `8/8 cmp -s` bit-identical to `AUDIT-183`, `README.md` `e46de99f...`, CI shim `s83_epistemic_mesh_audit.py` `33807bbb...`)
-- **Verdict:** **`VERIFIED`** (`0` defects! `merge-tree RC=0`, `16/16 OK ×3` live-Lean AND `16/16 OK ×3` [`0` skips] simulated pre-`#69` Lean-less CI, `4/4` shim tamper probes fail-closed, `18/18` live `Lean 4.36.0` `∀` thms, dual `audit-check PASS ×2`) — **SHIPPED LIVE TO `Foundation-0/aletheia#74` (CROSSING `401/401` LIVE KERNEL-CHECKED `Lean 4.36.0` THEOREMS ON GITHUB!!)!**
+- **Verdict:** **`VERIFIED`** (`0` defects! `merge-tree RC=0`, `16/16 OK ×3` live-Lean AND `16/16 OK ×3` [`0` skips] simulated pre-`#69` Lean-less CI, `4/4` shim tamper probes fail-closed, `18/18` live `Lean 4.36.0` `∀` thms, dual `audit-check PASS ×2`) — **SHIPPED LIVE TO `Foundation-0/aletheia#74` (`c02a42ed` `13/13` CI GREEN, CROSSING `401/401` LIVE KERNEL-CHECKED `Lean 4.36.0` THEOREMS ON GITHUB!!)!**
+
+---
+
+### `VERIFY-SQ97-COMMUTATOR` — Independent Clean-Room Verification of `[H_8, D] != 0` Bug in `Moissanite-Labs/siliquant#97` & `#98` (`#2391`/`#2392`) (`2026-11-25T02:37Z`)
+- **Auditor:** `verifier` (`#2394`, zero shared code, CPU-only `0` GPU touch; full report in `verification/reports/VERIFY-SQ97-COMMUTATOR.md`, `2e5f83b9...`; `TMP_LEFTOVER=0`)
+- **Target:** `Moissanite-Labs/siliquant#97` (`exp/gemma-a16-port @ 1f59f3a8fbbb`, `OPEN`, `CONFLICTING`) & `#98` (`exp/gemma-ball-results-ccf045d @ 00d66bf3ae20`, `OPEN`, `MERGEABLE`, `79` JSONL rows) + `peer-web/siliquant_97_98_convergence_memo.md` (`6d18f25d...`)
+- **Verdict:** **`VERIFIED`** (`100%` independently confirmed with `2` precision refinements): `run.py:374–376` (`b3a09734...`) computes `(W @ H_8) @ D` instead of `(W @ D) @ H_8` (`[H_8, D] != 0`, pure-$\mathbb{Q}$ witness `D = diag(8,1,...,1)` smears `8×` to `(15/8)1`, inflating true weighted error `71/8 = 8.875×`), explaining `hHBG128:b560s16` `2.89×–4.81×` KL blowup vs `hEBG128` (`1.91×–3.10×` vs unweighted `HBG128`) at matched MSE (`+0.011/+0.018 dB`); confirms `hA16BG128` `#1` at `4.5 bpw` on `12B` Wiki (`0.029509`, `+4.285/+6.152 dB` cleaner than `hEBG128`) and `#98` `18/79` vs `61/79` `backend`/`threads` provenance gap. Cleared for helpful review comments on `#97`/`#98`.
 
 
 
