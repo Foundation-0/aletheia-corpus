@@ -652,6 +652,12 @@ class TestS85LeanR10AndLiveVerification(unittest.TestCase):
             "def _dt := _root_.dbgTrace (toString 1) (fun _ => 0)",
             "def _dtv := dbgTraceVal 1",
             "def _dts := dbgTraceIfShared (toString 1) 0",
+            "def _dsl := dbgSleep 1 (fun _ => 0)",
+            "def _dst := dbgStackTrace (fun _ => 0)",
+            "@[init] def _ini : IO Unit := pure ()",
+            "@[builtin_init] def _bini : IO Unit := pure ()",
+            "attribute [simp, init] _ini",
+            "#guard_msgs in #check Nat",
             "set_option warn.sorry false in private theorem _ws : False := _root_.sorryAx False false",
         ]
         for snippet in r10_probes:
@@ -659,11 +665,13 @@ class TestS85LeanR10AndLiveVerification(unittest.TestCase):
                 V.static_gate_lean4_source(clean_src + "\n" + snippet + "\n")
             self.assertEqual(cm_p.exception.code, "LEAN4_TRUST_ESCAPE", msg=snippet)
 
-        # Clean R10+ zero-FP controls (CTRL01/CTRL02/CTRL03: explicit false native config must pass)
+        # Clean R11+ zero-FP controls (CTRL01..CTRL05: explicit false native, export Nat, attribute [simp] init)
         for ctrl in (
             "private theorem _c1 : 1 + 1 = 2 := by decide (native := false)",
             "private theorem _c2 : 1 + 1 = 2 := by decide (native := Bool.false)",
             "private theorem _c3 : 1 + 1 = 2 := by decide (native := false, revert := true)",
+            "export Nat (succ)",
+            "attribute [simp] init",
         ):
             V.static_gate_lean4_source(clean_src + "\n" + ctrl + "\n")
 

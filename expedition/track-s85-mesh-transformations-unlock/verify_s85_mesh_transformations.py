@@ -231,12 +231,12 @@ _LEAN4_BANNED_RE = re.compile(
     r"run_cmd|run_meta|initialize|builtin_initialize|"
     r"macro|macro_rules|elab|elab_rules|syntax|declare_syntax_cat|interpolatedStr|"
     r"throwError|notation|prefix|infix|infixl|infixr|postfix|csimp|opaque|partial|set_option)\b"
-    r"|\b(?:sorryAx|ofReduceBool|ofReduceNat|trustCompiler|mkSorry|dbg_trace|dbgTrace|dbgTraceVal|dbgTraceIfShared)\b"
+    r"|\b(?:sorryAx|ofReduceBool|ofReduceNat|trustCompiler|mkSorry|dbg_trace|dbgTrace|dbgTraceVal|dbgTraceIfShared|dbgSleep|dbgStackTrace)\b"
     r"|\b(?:debug|warn)\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry|sorry)\b"
-    r"|(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:extern|implemented_by|export)\b"
+    r"|(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:extern|implemented_by|export|init|builtin_init)\b"
     r"|(?<!\w)\+\s*native\b|\bnative\s*:=(?!\s*(?:Bool\.)?false\s*[),}])"
     r"|\bDecide(?:Config|\.Config)\b|\bconfig\s*:=|\bwith\s+native\b|\{[^{}]*\bnative\b(?!\s*:=\s*(?:Bool\.)?false\s*[,}])"
-    r"|#(?:eval!?(?![\w'!?])|reduce(?![\w'!?])|exit(?![\w'!?])|print(?![\w'!?])(?!\s+axioms[ \t]+MeshTransformationsUnlock\.))"
+    r"|#(?:eval!?(?![\w'!?])|reduce(?![\w'!?])|exit(?![\w'!?])|guard_msgs(?![\w'!?])|print(?![\w'!?])(?!\s+axioms[ \t]+MeshTransformationsUnlock\.))"
     r"|(?:^|\n)[ \t]*(?:(?:public|private|meta)\s+)*import\s+"
     r"|[\"'«»]",
     flags=re.DOTALL,
