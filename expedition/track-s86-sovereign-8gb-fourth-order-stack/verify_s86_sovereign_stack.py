@@ -230,22 +230,27 @@ _P4_KEYS = frozenset({
 # R10+ 15-class Lean 4 static trust-boundary patterns (applied after comment stripping).
 # Tightened `native :=` regex closes single- & multi-line boolean-expression bypasses
 # (`false || true`, `false == false`, `false != true`, `false.not`, `false\n  || true`,
-# `Bool.false || true`) while keeping `decide (native := false)` & `decide (native := Bool.false)` clean.
+# `Bool.false || true`) while keeping `decide (native := false)` & `decide (native := Bool.false)` clean,
+# and `(?<!\w)\+\s*native\b` blocks all `+native` tactic modifier combinations (`decide +revert +native`,
+# `decide -kernel +native`, etc.) alongside `partial`/`opaque`/`initialize`/`run_cmd`/`#exit`.
 _LEAN4_BANNED_RE = re.compile(
     r"(?:"
     r"\"|'|«|»"
-    r"|\b(?:import|sorry|admit|axiom|unsafe|implemented_by|extern|csimp|native_decide)\b"
+    r"|\b(?:import|sorry|admit|axiom|unsafe|implemented_by|extern|csimp|native_decide|sorryAx)\b"
+    r"|\b(?:partial|opaque|initialize|builtin_initialize|run_cmd|run_meta)\b"
     r"|\b(?:notation|infixl?|infixr|prefix|postfix|macro|macro_rules|syntax|declare_syntax_cat|elab|elab_rules)\b"
-    r"|\b(?:ofReduceBool|trustCompiler|dbg_trace|throwError|DecideConfig)\b"
-    r"|#\s*(?:eval|reduce|guard_msgs)\b"
+    r"|\b(?:ofReduceBool|ofReduceNat|trustCompiler|mkSorry|dbg_trace|throwError|DecideConfig)\b"
+    r"|#\s*(?:eval|reduce|guard_msgs|exit)\b"
     r"|\bdebug\s*\."
     r"|\bset_option\b"
-    r"|\bdecide\s*\+\s*native\b"
-    r"|\bdecide\s*-\s*revert\s*\+\s*native\b"
-    r"|\bdecide\s*\([^)]*(?:config|revert)\b"
+    r"|(?<!\w)\+\s*native\b"
+    r"|\bconfig\s*:="
+    r"|\{[^}]*\bnative\b"
+    r"|\bdecide\s*\([^)]*\brevert\b"
     r"|\bnative\s*:=(?!\s*(?:Bool\.)?false\s*(?:[),}]|\Z))"
     r")"
 )
+_POS_DEC2_RE = re.compile(r"\A(?:0|[1-9][0-9]*)\.[0-9]{2}\Z")
 _LEAN4_AXIOM_NONE_RE = re.compile(r"^'([A-Za-z0-9_.]+)' does not depend on any axioms$")
 _LEAN4_AXIOM_DEP_RE = re.compile(r"^'([A-Za-z0-9_.]+)' depends on axioms: \[([^\]]*)\]$")
 
@@ -459,6 +464,14 @@ def parse_canonical_rational_str(val: Any, label: str) -> Fraction:
     return Fraction(_parse_bounded_int(s), 1)
 
 
+def _parse_pos_dec2(val: Any, label: str) -> Fraction:
+    s = oracle.require_exact_str(val, label)
+    oracle.require_ok(_POS_DEC2_RE.match(s) is not None, "PILLAR1_DEC", f"{label}: invalid dec2")
+    q = Fraction(int(s.replace(".", "")), 100)
+    oracle.require_ok(q > 0, "PILLAR1_DEC", f"{label}: non-positive dec2")
+    return q
+
+
 def _require_exact_dict(obj: Any, keys: frozenset[str], label: str) -> dict[str, Any]:
     oracle.require_ok(type(obj) is dict, "INVALID_SCHEMA_DICT", f"{label}: exact dict required")
     oracle.require_ok(frozenset(obj.keys()) == keys, "INVALID_SCHEMA_KEYS", f"{label}: keyset mismatch")
@@ -632,15 +645,16 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_hex64(pa["lean_toolchain_sha256"], "pa.tc_sha")
     oracle.require_hex64(pa["lakefile_sha256"], "pa.lake_sha")
     n_thm = oracle.require_exact_int(pa["lean_theorem_count"], "pa.n_thm", lo=17, hi=17)
-    n_univ = oracle.require_exact_int(pa["lean_universal_theorem_count"], "pa.n_univ", lo=1)
-    n_wit = oracle.require_exact_int(pa["lean_witness_theorem_count"], "pa.n_wit", lo=1)
-    oracle.require_ok(n_univ + n_wit == n_thm, "PIN_MISMATCH", "theorem count sum")
+    oracle.require_exact_int(pa["lean_universal_theorem_count"], "pa.n_univ", lo=16, hi=16)
+    oracle.require_exact_int(pa["lean_witness_theorem_count"], "pa.n_wit", lo=1, hi=1)
     oracle.require_ok(type(pa["lean_theorem_names"]) is list and pa["lean_theorem_names"] == list(oracle.LEAN_THEOREM_NAMES), "PIN_MISMATCH", "theorem names")
     oracle.require_ok(pa["empirical_results_file"] == "rtx3080_s86_empirical_results.json", "PIN_MISMATCH", "emp file")
     oracle.require_hex64(pa["empirical_results_sha256"], "pa.emp_sha")
     oracle.require_ok(pa["mlos_receipt_file"] == "mlos_zone_b_receipt.json", "PIN_MISMATCH", "mlos file")
-    oracle.require_hex64(pa["mlos_receipt_file_sha256"], "pa.mlos_file_sha")
-    oracle.require_hex64(pa["mlos_receipt_inner_sha256"], "pa.mlos_inner_sha")
+    mlos_fsha = oracle.require_hex64(pa["mlos_receipt_file_sha256"], "pa.mlos_file_sha")
+    oracle.require_ok(hmac.compare_digest(mlos_fsha, oracle.EXPECTED_MLOS_RECEIPT_SHA256), "PIN_MISMATCH", "mlos file sha")
+    mlos_isha = oracle.require_hex64(pa["mlos_receipt_inner_sha256"], "pa.mlos_inner_sha")
+    oracle.require_ok(hmac.compare_digest(mlos_isha, oracle.EXPECTED_MLOS_INNER_SHA256), "PIN_MISMATCH", "mlos inner sha")
     oracle.require_hex64(pa["qwen3b_3bpw_safetensors_sha256"], "pa.q30_sha")
     oracle.require_hex64(pa["qwen3b_45bpw_safetensors_sha256"], "pa.q45_sha")
     oracle.require_exact_int(pa["qwen3b_3bpw_syndrome_errors"], "pa.syn30", lo=0, hi=0)
@@ -648,33 +662,36 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_exact_int(pa["dequant_eval_parity_max_diff_piconats"], "pa.parity", lo=0, hi=0)
     ups = pa["upstream_cert_pins"]
     oracle.require_ok(type(ups) is list and len(ups) == 6, "PIN_MISMATCH", "upstream_cert_pins")
+    expected_ups = {r["track"]: (r["file"], r["sha256"]) for r in oracle.UPSTREAM_CERT_PINS}
     seen_tracks: set[str] = set()
     for row in ups:
         rd = _require_exact_dict(row, _UPSTREAM_PIN_KEYS, "upstream_pin")
         trk = oracle.require_exact_str(rd["track"], "up.track")
-        oracle.require_exact_str(rd["file"], "up.file")
-        oracle.require_hex64(rd["sha256"], "up.sha256")
+        fpath = oracle.require_exact_str(rd["file"], "up.file")
+        fsha = oracle.require_hex64(rd["sha256"], "up.sha256")
+        oracle.require_ok(trk in expected_ups, "PIN_MISMATCH", f"unknown upstream track {trk}")
+        exp_file, exp_sha = expected_ups[trk]
+        oracle.require_ok(fpath == exp_file, "PIN_MISMATCH", f"upstream file {trk}")
+        oracle.require_ok(hmac.compare_digest(fsha, exp_sha), "PIN_MISMATCH", f"upstream sha {trk}")
         seen_tracks.add(trk)
-    oracle.require_ok(
-        frozenset(seen_tracks) == frozenset({"S73", "S77", "S78", "S79", "S80", "S83"}),
-        "PIN_MISMATCH",
-        "upstream tracks",
-    )
+    oracle.require_ok(len(seen_tracks) == 6, "PIN_MISMATCH", "duplicate upstream tracks")
 
     # Pillar 1: T3 Blow-Up CCE-Det vs Materialized vs Live Triton Atomics
     p1 = _require_exact_dict(p["pillar1_t3_blowup_cce_det"], _P1_KEYS, "pillar1")
     oracle.require_exact_int(p1["vocab_size"], "p1.V", lo=151936, hi=151936)
     oracle.require_exact_int(p1["hidden_size"], "p1.H", lo=2048, hi=2048)
-    for dk in (
-        "n1024_mat_fp32_mib_dec2",
-        "n1024_cce_det_frozen_mib_dec2",
-        "n2048_mat_fp32_mib_dec2",
-        "n2048_cce_det_frozen_mib_dec2",
-    ):
-        oracle.require_exact_str(p1[dk], f"p1.{dk}")
+    m1024 = _parse_pos_dec2(p1["n1024_mat_fp32_mib_dec2"], "p1.n1024_mat_fp32_mib_dec2")
+    z1024 = _parse_pos_dec2(p1["n1024_cce_det_frozen_mib_dec2"], "p1.n1024_cce_det_frozen_mib_dec2")
+    m2048 = _parse_pos_dec2(p1["n2048_mat_fp32_mib_dec2"], "p1.n2048_mat_fp32_mib_dec2")
+    z2048 = _parse_pos_dec2(p1["n2048_cce_det_frozen_mib_dec2"], "p1.n2048_cce_det_frozen_mib_dec2")
     c1024 = parse_canonical_rational_str(p1["n1024_compression_ratio_q"], "p1.c1024")
     c2048 = parse_canonical_rational_str(p1["n2048_compression_ratio_q"], "p1.c2048")
     oracle.require_ok(c1024 > 5 and c2048 > 8, "PILLAR1_RATIO", "compression ratio")
+    oracle.require_ok(
+        abs(m1024 / z1024 - c1024) < Fraction(1, 100) and abs(m2048 / z2048 - c2048) < Fraction(1, 100),
+        "PILLAR1_RATIO",
+        "dec2 ratio consistency",
+    )
     oracle.require_ok(p1["n1024_compression_ratio_dec4"] == oracle.dec_from_q(c1024, 4), "PILLAR1_DEC", "c1024 dec4")
     oracle.require_ok(p1["n2048_compression_ratio_dec4"] == oracle.dec_from_q(c2048, 4), "PILLAR1_DEC", "c2048 dec4")
     for bkey in ("n4096_mat_fp32_oom", "n4096_mat_bf16_ce_oom", "n8192_mat_fp32_oom", "n8192_mat_bf16_ce_oom"):

@@ -159,13 +159,13 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
-    "track-s88",
     "track-s93",
     "track-s95",
     "track-s96",
     "track-s97",
     "track-s98",
     "track-s99",
+    "track-s100",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -1465,6 +1465,7 @@ class CorpusBuilder:
             "sync-s20-s83-portals95-sq97": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S83 + Portals 1-95 Wave-5 K16 & Islamic Heritage + siliquant#97/#98 [H8,D]!=0 Catch + Living Docs)",
             "sync-s20-s92-portals103": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S85 + S89..S90 + S92 Raw-Arabic K12 + Portals 1-103 + AUDIT-184R2/189R2 + Living Docs)",
             "sync-s20-s94-portal104": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S87 + S89..S92 + S94 incl. S86 RTX3080 8GiB Stack, S91 Al-Tusi/K26, S94 Wave-6 + Portal 104 + Living Docs)",
+            "sync-s20-s94-portal105-s88": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S92 + S94 incl. S88 Aletheia Mesh CLI + Four-Org Excavation Memos + Portal 105 + 456/456 Lean4 + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1494,7 +1495,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s87`, `track-s89..s92`, `track-s94` incl. `S84` $K_{16}$, `S85` Braess Unmasking, `S86` RTX 3080 4th-Order `8 GiB` Stack & `CCE-Det`, `S87` R2, `S89`–`S90` Heritage, `S91` Al-Tusi `CircularEP` Cure & $K_{26}$, `S92` Raw-Arabic $K_{12}$, `S94` Wave-6 Convergence), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Portals 1-104), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s92`, `track-s94` incl. `S84` $K_{16}$, `S85` Braess Unmasking, `S86` RTX 3080 4th-Order `8 GiB` Stack & `CCE-Det`, `S87` `math0#43` `456/456` Lean4, `S88` Aletheia Mesh CLI, `S89`–`S92` Heritage/Al-Tusi/$K_{26}$/Raw-Arabic, `S94` Wave-6), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/`, `peer-web/` incl. Four-Org Excavation memos, `verification/AUDIT_LOG.md`, `verification/reports/`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Portals 1-105), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }

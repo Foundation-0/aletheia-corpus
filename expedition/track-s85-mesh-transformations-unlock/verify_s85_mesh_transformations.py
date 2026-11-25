@@ -85,6 +85,13 @@ _T1_KEYS = frozenset({
     "wall_curl_pct_dec2",
     "grad_curl_inner_product_q",
 })
+_T1_TAG_KEYS = frozenset({
+    "BOUNDARY_WALL",
+    "GAUGE_QUOTIENT",
+    "HOLONOMY_CURVATURE",
+    "PHASE_CROSSOVER",
+    "SCHUR_PUSHFORWARD",
+})
 _T2_KEYS = frozenset({
     "n_obstruction_walls",
     "l0_inertia",
@@ -220,15 +227,15 @@ _T6_KEYS = frozenset({
 
 # R10+ 15-class Lean 4 static trust-escape rules (pure-Init algebraic file: forbids all quotes/guillemets)
 _LEAN4_BANNED_RE = re.compile(
-    r"(?<!\.)\b(?:sorry|admit|axiom|unsafe|native_decide|"
+    r"(?<!\.)\b(?:sorry|admit|axiom|unsafe|native_decide|bv_decide|"
     r"run_cmd|run_meta|initialize|builtin_initialize|"
     r"macro|macro_rules|elab|elab_rules|syntax|declare_syntax_cat|interpolatedStr|"
-    r"dbg_trace|throwError|notation|prefix|infix|infixl|infixr|postfix|csimp|opaque)\b"
+    r"dbg_trace|throwError|notation|prefix|infix|infixl|infixr|postfix|csimp|opaque|partial)\b"
     r"|\b(?:sorryAx|ofReduceBool|ofReduceNat|trustCompiler|mkSorry)\b"
     r"|\bdebug\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry)\b"
-    r"|(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:extern|implemented_by)\b"
-    r"|\bpartial\s+(?:def|instance|abbrev)\b"
-    r"|(?<!\w)\+\s*native\b|\bnative\s*:=\s*(?!false[ \t]*[),}])|\bDecide(?:Config|\.Config)\b|\bdecide\s*\(\s*config\b"
+    r"|(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:extern|implemented_by|export)\b"
+    r"|(?<!\w)\+\s*native\b|\bnative\s*:=(?!\s*(?:Bool\.)?false\s*[),}])"
+    r"|\bDecide(?:Config|\.Config)\b|\bconfig\s*:=|\bwith\s+native\b|\{[^{}]*\bnative\b(?!\s*:=\s*(?:Bool\.)?false\s*[,}])"
     r"|#(?:eval!?(?![\w'!?])|reduce(?![\w'!?])|exit(?![\w'!?])|print(?![\w'!?])(?!\s+axioms[ \t]+MeshTransformationsUnlock\.))"
     r"|(?:^|\n)[ \t]*(?:(?:public|private|meta)\s+)*import\s+"
     r"|[\"'«»]",
@@ -638,10 +645,13 @@ def resolve_lean_binary() -> str:
     found = shutil.which("lean")
     if found is not None and os.access(found, os.X_OK):
         return found
-    for rel in ((".local", "bin", "lean"), (".elan", "bin", "lean")):
-        cand = Path.home().joinpath(*rel)
-        if cand.is_file() and os.access(str(cand), os.X_OK):
-            return str(cand)
+    home_env = os.environ.get("HOME")
+    if home_env:
+        home_path = Path(home_env)
+        for rel in ((".local", "bin", "lean"), (".elan", "bin", "lean")):
+            cand = home_path.joinpath(*rel)
+            if cand.is_file() and os.access(str(cand), os.X_OK):
+                return str(cand)
     raise oracle.S85Error("LEAN_BINARY_UNAVAILABLE", "lean executable not found")
 
 
@@ -745,10 +755,22 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
 
     pa = _require_exact_dict(payload["pinned_artifacts"], _PINNED_KEYS, "pinned_artifacts")
     oracle.require_ok(pa["lean_source"] == "MeshTransformationsUnlock.lean", "SCHEMA_MISMATCH", "lean_source")
-    oracle.require_hex64(pa["lean_source_sha256"], "lean_source_sha256")
-    oracle.require_hex64(pa["lakefile_sha256"], "lakefile_sha256")
+    oracle.require_ok(
+        hmac.compare_digest(oracle.require_hex64(pa["lean_source_sha256"], "lean_source_sha256"), oracle.EXPECTED_LEAN_SOURCE_SHA256),
+        "LEAN_PIN_MISMATCH",
+        "lean_source_sha256 mismatch",
+    )
+    oracle.require_ok(
+        hmac.compare_digest(oracle.require_hex64(pa["lakefile_sha256"], "lakefile_sha256"), oracle.EXPECTED_LAKEFILE_SHA256),
+        "LEAN_PIN_MISMATCH",
+        "lakefile_sha256 mismatch",
+    )
     oracle.require_ok(pa["lean_toolchain"] == oracle.EXPECTED_LEAN_TOOLCHAIN, "SCHEMA_MISMATCH", "lean_toolchain")
-    oracle.require_hex64(pa["lean_toolchain_sha256"], "lean_toolchain_sha256")
+    oracle.require_ok(
+        hmac.compare_digest(oracle.require_hex64(pa["lean_toolchain_sha256"], "lean_toolchain_sha256"), oracle.EXPECTED_TOOLCHAIN_SHA256),
+        "LEAN_PIN_MISMATCH",
+        "lean_toolchain_sha256 mismatch",
+    )
     thm_n = oracle.require_exact_int(pa["lean_theorem_count"], "lean_theorem_count", lo=18, hi=18)
     thms = pa["lean_theorem_names"]
     oracle.require_ok(type(thms) is list, "THEOREM_LIST_MISMATCH", "lean_theorem_names type")
@@ -765,10 +787,12 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_ok(inc_lg + disj_lg == v_lg * (v_lg - 1) // 2, "T1_COUNT_MISMATCH", "inc + disj != C(28,2)")
     d_tag = oracle.require_exact_int(t1["disjoint_same_operator_tag_bridges"], "t1.dtag", lo=1, hi=disj_lg)
     oracle.require_exact_int(t1["disjoint_same_class_and_tag_bridges"], "t1.dct", lo=1, hi=d_tag)
-    oracle.require_ok(type(t1["disjoint_bridges_by_tag"]) is dict, "T1_TYPE", "by_tag")
-    oracle.require_ok(sum(oracle.require_exact_int(v, "t1.tagv", lo=1, hi=disj_lg) for v in t1["disjoint_bridges_by_tag"].values()) == d_tag, "T1_TAG_SUM", "by_tag sum")
+    by_tag = _require_exact_dict(t1["disjoint_bridges_by_tag"], _T1_TAG_KEYS, "t1.by_tag")
+    oracle.require_ok(sum(oracle.require_exact_int(v, "t1.tagv", lo=1, hi=disj_lg) for v in by_tag.values()) == d_tag, "T1_TAG_SUM", "by_tag sum")
     oracle.require_ok(type(t1["sample_disjoint_functor_bridges"]) is list, "T1_SAMPLE", "samples type")
     oracle.require_ok(len(t1["sample_disjoint_functor_bridges"]) > 0, "T1_SAMPLE", "samples empty")
+    for s_item in t1["sample_disjoint_functor_bridges"]:
+        oracle.require_ok(len(oracle.require_exact_str(s_item, "t1.sample_item")) > 0, "T1_SAMPLE", "sample empty")
     oracle.require_ok(oracle.require_bool(t1["b1_b2_exact_zero"], "t1.b1b2") is True, "T1_FALSE", "b1_b2")
     oracle.require_ok(oracle.require_bool(t1["l1_equals_8_identity"], "t1.l1_8i") is True, "T1_FALSE", "l1_8i")
     _require_inertia(t1["l1_down_inertia"], [7, 0, 21], "t1.down")
@@ -778,10 +802,9 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     ng = parse_canonical_rational_str(t1["wall_grad_energy_q"], "t1.ng")
     nc = parse_canonical_rational_str(t1["wall_curl_energy_q"], "t1.nc")
     igc = parse_canonical_rational_str(t1["grad_curl_inner_product_q"], "t1.igc")
-    oracle.require_ok(nw == 6, "T1_HODGE_NW", "wall norm != 6")
-    oracle.require_ok(ng > 0, "T1_HODGE_NG", "grad <= 0")
-    oracle.require_ok(nc > 0, "T1_HODGE_NC", "curl <= 0")
-    oracle.require_ok(ng + nc == nw, "T1_HODGE_SUM", "Pythagorean sum")
+    oracle.require_ok(ng == Fraction(13, 4), "T1_HODGE_NG", "grad != 13/4")
+    oracle.require_ok(nc == Fraction(11, 4), "T1_HODGE_NC", "curl != 11/4")
+    oracle.require_ok(nw == ng + nc, "T1_HODGE_SUM", "Pythagorean sum")
     oracle.require_ok(igc == 0, "T1_HODGE_ORTH", "inner product != 0")
     oracle.require_ok(t1["wall_grad_pct_dec2"] == oracle.dec_from_q(ng * 100 / nw, 2), "T1_PCT", "grad pct")
     oracle.require_ok(t1["wall_curl_pct_dec2"] == oracle.dec_from_q(nc * 100 / nw, 2), "T1_PCT", "curl pct")
@@ -792,7 +815,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     _require_inertia(t2["l0_inertia"], [7, 0, 1], "t2.l0")
     oracle.require_ok(parse_canonical_rational_str(t2["l0_det_q"], "t2.l0_det") == 0, "T2_DET", "det L0 != 0")
     _require_inertia(t2["l_sigma_inertia"], [8, 0, 0], "t2.lsig")
-    oracle.require_ok(parse_canonical_rational_str(t2["l_sigma_det_q"], "t2.lsig_det") > 0, "T2_DET", "det Lsig <= 0")
+    oracle.require_ok(parse_canonical_rational_str(t2["l_sigma_det_q"], "t2.lsig_det") == 1841101056, "T2_DET", "det Lsig mismatch")
     oracle.require_exact_int(t2["gauges_exhaustively_checked"], "t2.gauges", lo=128, hi=128)
     mw = parse_canonical_rational_str(t2["min_weighted_frustration_cut_q"], "t2.mw")
     mq = parse_canonical_rational_str(t2["min_weighted_quadratic_energy_q"], "t2.mq")
@@ -819,18 +842,24 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     b_fr = oracle.require_exact_int(t3["base_frustrated_triangles"], "t3.bfr", lo=22, hi=22)
     oracle.require_exact_int(t3["base_multi_wall_triangles"], "t3.bmu", lo=7, hi=7)
     b_ex = oracle.require_exact_int(t3["base_exact_transitive_closures"], "t3.bex", lo=3, hi=3)
-    parse_decimal_str_to_q(t3["base_sum_geff_dec4"], 4, "t3.bg")
-    parse_decimal_str_to_q(t3["base_kirchhoff_dec4"], 4, "t3.bk")
+    base_sum_geff = parse_decimal_str_to_q(t3["base_sum_geff_dec4"], 4, "t3.bg")
+    base_kirchhoff = parse_decimal_str_to_q(t3["base_kirchhoff_dec4"], 4, "t3.bk")
     bl2_lo = parse_decimal_str_to_q(t3["base_lambda2_lo_dec5"], 5, "t3.bl2lo")
     bl2_hi = parse_decimal_str_to_q(t3["base_lambda2_hi_dec5"], 5, "t3.bl2hi")
     oracle.require_ok(0 < bl2_lo < bl2_hi, "T3_L2", "base lam2 bracket")
     srows = t3["single_surgery_rows"]
     oracle.require_ok(type(srows) is list, "T3_ROWS_TYPE", "surgery rows type")
     oracle.require_ok(len(srows) == 7, "T3_ROWS_LEN", "7 surgery rows")
+    seen_pairs: dict[str, dict[str, Any]] = {}
+    wall_rows: list[dict[str, Any]] = []
     for idx, row in enumerate(srows):
         rr = _require_exact_dict(row, _T3_ROW_KEYS, f"t3.row[{idx}]")
-        oracle.require_exact_str(rr["pair"], f"t3.row[{idx}].pair")
+        pair_s = oracle.require_exact_str(rr["pair"], f"t3.row[{idx}].pair")
+        oracle.require_ok(pair_s not in seen_pairs, "T3_DUP_PAIR", f"duplicate surgery pair {pair_s}")
+        seen_pairs[pair_s] = rr
         oracle.require_ok(rr["original_class"] in ("EXACT_OBSTRUCTION", "CONDITIONAL_BRIDGE"), "T3_CLS", "orig cls")
+        if rr["original_class"] == "EXACT_OBSTRUCTION":
+            wall_rows.append(rr)
         oracle.require_exact_int(rr["original_w"], "t3.ow", lo=1, hi=2)
         oracle.require_exact_int(rr["upgraded_w"], "t3.uw", lo=4, hi=4)
         oracle.require_exact_str(rr["mediator"], "t3.med")
@@ -846,27 +875,52 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         oracle.require_ok(parse_decimal_str_to_q(rr["lambda2_lo_dec5"], 5, "t3.l2") > bl2_hi, "T3_L2_LIFT", "lam2 not lifted")
         for bflag in ("lambda2_strictly_lifted", "kirchhoff_strictly_reduced", "sum_geff_strictly_lifted"):
             oracle.require_ok(oracle.require_bool(rr[bflag], f"t3.{bflag}") is True, "T3_FALSE", bflag)
+    oracle.require_ok(len(wall_rows) == 6, "T3_WALL_COUNT", "6 obstruction walls required")
+    expected_rank6 = [
+        r["pair"]
+        for r in sorted(wall_rows, key=lambda r: (r["delta_frustrated"], -r["delta_exact_transitive"], r["pair"]))
+    ]
     rank6 = t3["all_6_walls_holonomy_ranking"]
     oracle.require_ok(type(rank6) is list, "T3_RANK_TYPE", "rank type")
-    oracle.require_ok(len(rank6) == 6, "T3_RANK_LEN", "rank len 6")
+    oracle.require_ok(rank6 == expected_rank6, "T3_RANK_ORDER", "holonomy ranking mismatch")
     oracle.require_ok(rank6[0] == "v6-v7", "T3_RANK_HEAD", "v6-v7 must lead holonomy rank")
+    oracle.require_ok(seen_pairs["v6-v7"]["delta_frustrated"] == -6, "T3_V67_DELTA", "v6-v7 must flip -6")
     oracle.require_ok(oracle.require_bool(t3["isolated_wall_v6_v7_flips_all_6"], "t3.v67") is True, "T3_FALSE", "v6_v7_flips_6")
-    oracle.require_exact_int(t3["braess_unmasking_wall_v1_v4_delta"], "t3.braess", lo=2, hi=2)
+    braess_d = oracle.require_exact_int(t3["braess_unmasking_wall_v1_v4_delta"], "t3.braess", lo=2, hi=2)
+    oracle.require_ok("v1-v4" in seen_pairs, "T3_BRAESS_PAIR", "v1-v4 missing")
+    oracle.require_ok(seen_pairs["v1-v4"]["delta_frustrated"] == braess_d, "T3_BRAESS_DELTA", "v1-v4 delta mismatch")
     casc = t3["three_step_cascade"]
     oracle.require_ok(type(casc) is list, "T3_CASC_TYPE", "cascade type")
     oracle.require_ok(len(casc) == 3, "T3_CASC_LEN", "3 cascade steps")
     prev_ex = b_ex
+    prev_cdg = Fraction(0)
+    prev_ck = base_kirchhoff
+    casc_pairs: list[str] = []
     for idx, step in enumerate(casc):
         sc = _require_exact_dict(step, _T3_CASCADE_KEYS, f"t3.casc[{idx}]")
         oracle.require_exact_int(sc["step"], "t3.cstep", lo=idx + 1, hi=idx + 1)
-        oracle.require_exact_str(sc["added_pair"], "t3.cpair")
+        cpair = oracle.require_exact_str(sc["added_pair"], "t3.cpair")
+        oracle.require_ok(cpair in seen_pairs, "T3_CASC_PAIR", f"unknown cascade pair {cpair}")
+        oracle.require_ok(cpair not in casc_pairs, "T3_CASC_DUP", f"duplicate cascade pair {cpair}")
+        casc_pairs.append(cpair)
         oracle.require_exact_int(sc["frustrated_triangles"], "t3.cfr", lo=0, hi=b_fr)
         oracle.require_exact_int(sc["multi_wall_triangles"], "t3.cmu", lo=0, hi=56)
         cex = oracle.require_exact_int(sc["exact_transitive_closures"], "t3.cex", lo=prev_ex + 1, hi=56)
         prev_ex = cex
-        parse_decimal_str_to_q(sc["sum_geff_dec4"], 4, "t3.cg")
-        oracle.require_ok(parse_decimal_str_to_q(sc["delta_sum_geff_vs_base_dec4"], 4, "t3.cdg") > 0, "T3_CDG", "cdg <= 0")
-        parse_decimal_str_to_q(sc["kirchhoff_dec4"], 4, "t3.ck")
+        cg = parse_decimal_str_to_q(sc["sum_geff_dec4"], 4, "t3.cg")
+        cdg = parse_decimal_str_to_q(sc["delta_sum_geff_vs_base_dec4"], 4, "t3.cdg")
+        oracle.require_ok(cdg > prev_cdg, "T3_CDG", "cdg not strictly increasing")
+        oracle.require_ok(abs((cg - base_sum_geff) - cdg) <= Fraction(1, 10000), "T3_CDG_MATCH", "cdg != sum_geff - base")
+        prev_cdg = cdg
+        ck = parse_decimal_str_to_q(sc["kirchhoff_dec4"], 4, "t3.ck")
+        oracle.require_ok(ck < prev_ck, "T3_CK", "kirchhoff not strictly decreasing")
+        prev_ck = ck
+    sum_single_de = sum(seen_pairs[cp]["delta_exact_transitive"] for cp in casc_pairs)
+    oracle.require_ok(
+        casc[-1]["exact_transitive_closures"] > b_ex + sum_single_de,
+        "T3_SYNERGY_SUPERADD",
+        "final exact closures not super-additive over single surgeries",
+    )
     oracle.require_ok(oracle.require_bool(t3["superadditive_transitive_synergy_emergent_v0_v1_v5"], "t3.syn") is True, "T3_FALSE", "synergy")
 
     # T4: Directed asymmetric CEER Loop-Schur invariants
@@ -964,7 +1018,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     _require_inertia(t6["k8_resistance_gram_inertia"], [7, 0, 0], "t6.gk8")
     _require_inertia(t6["k4_resistance_gram_inertia"], [3, 0, 0], "t6.gk4")
     dk4 = parse_canonical_rational_str(t6["k4_resistance_gram_det_q"], "t6.dk4")
-    oracle.require_ok(dk4 > 0, "T6_DK4_POS", "dk4 <= 0")
+    oracle.require_ok(dk4 == Fraction(3218, 7036691), "T6_DK4_EXACT", "dk4 != 3218/7036691")
     oracle.require_ok(t6["k4_resistance_gram_det_dec8"] == oracle.dec_from_q(dk4, 8), "T6_DK4_DEC", "dk4 dec")
     _require_inertia(t6["s81_r3_tetrahedron_gram_inertia"], [3, 0, 1], "t6.gr3")
     dr3 = parse_canonical_rational_str(t6["s81_r3_tetrahedron_gram_det_q"], "t6.dr3")

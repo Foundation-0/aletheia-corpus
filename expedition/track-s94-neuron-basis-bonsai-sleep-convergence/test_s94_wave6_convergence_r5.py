@@ -541,6 +541,8 @@ class TestS94Wave6ConvergenceR5(unittest.TestCase):
                 verifier.secondary_audit_payload(rs["payload"])
             with self.assertRaisesRegex(ValueError, code):
                 verifier.verify_certificate_dict(rs, full_replay=False)
+            with self.assertRaisesRegex(ValueError, code):
+                verifier.verify_certificate_dict(rs, full_replay=True)
 
         with self.assertRaisesRegex(ValueError, "PAYLOAD_NOT_DICT"):
             verifier.secondary_audit_payload([])
@@ -550,15 +552,54 @@ class TestS94Wave6ConvergenceR5(unittest.TestCase):
         _tamper(lambda p: p.__setitem__("oracle_class", "X"), "ORACLE_CLASS_MISMATCH")
         _tamper(lambda p: p.__setitem__("novelty_tier", "N2"), "NOVELTY_TIER_MISMATCH")
         _tamper(lambda p: p.__setitem__("all_pillars_verified", False), "PILLARS_NOT_VERIFIED")
-        # Empty pillars 1-3 must ALL fail SEC & FR0!
-        _tamper(lambda p: p.__setitem__("pillar_1_privileged_neuron_basis", {}), "P1_NOT_VERIFIED")
-        _tamper(lambda p: p.__setitem__("pillar_2_bonsai_magnitude_roofline", {}), "P2_NOT_VERIFIED")
-        _tamper(lambda p: p.__setitem__("pillar_3_sleep_trilogy_consolidation", {}), "P3_NOT_VERIFIED")
-        _tamper(lambda p: p.__setitem__("pillar_4_provenance_and_lean4", {}), "P4_NO_COPIES")
+        # Empty pillars 1-4 must ALL fail SEC, FR0 & FR1!
+        _tamper(lambda p: p.__setitem__("pillar_1_privileged_neuron_basis", {}), "P1_SCHEMA")
+        _tamper(lambda p: p.__setitem__("pillar_2_bonsai_magnitude_roofline", {}), "P2_SCHEMA")
+        _tamper(lambda p: p.__setitem__("pillar_3_sleep_trilogy_consolidation", {}), "P3_SCHEMA")
+        _tamper(lambda p: p.__setitem__("pillar_4_provenance_and_lean4", {}), "P4_SCHEMA")
+
+        # AUDIT-194 S94-VER-01 P01..P10 explicit regressions on SEC, FR0 & FR1!
+        _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"].__setitem__("s86_8gib_training_anchor", "NOT_A_DICT"), "P2_S86_SCHEMA")
+        _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["s86_8gib_training_anchor"].__setitem__("qwen3b_r64_peak_alloc_bytes", 1), "P2_S86_VALS")
+        _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["magnitude_sparse_moe_contrast"].__setitem__("hit80_ram20_tps_q", "999"), "P2_MOE_H80_VAL")
+        _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["magnitude_sparse_moe_contrast"].__setitem__("hit80_ram20_tps_dec4", "999.0000"), "P2_MOE_H80_DEC4")
+        _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["magnitude_sparse_moe_contrast"].__setitem__("hit80_ram20_slowdown_q", "1"), "P2_MOE_H80S_VAL")
+        _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["magnitude_sparse_moe_contrast"].__setitem__("hit80_ram20_slowdown_dec4", "9.9999"), "P2_MOE_H80S_DEC4")
+        _tamper(lambda p: p["pillar_3_sleep_trilogy_consolidation"]["axis2_weight_modifying_consolidation"].__setitem__("reference_mixture_pure_ref", None), "P3_M0_SCHEMA")
+        _tamper(lambda p: p["pillar_3_sleep_trilogy_consolidation"]["axis2_weight_modifying_consolidation"].__setitem__("reference_mixture_pure_outcome", None), "P3_M1_SCHEMA")
+        _tamper(lambda p: p["pillar_3_sleep_trilogy_consolidation"]["axis2_weight_modifying_consolidation"]["reference_mixture_pure_ref"].__setitem__("lambda_q", "1/2"), "P3_M0_LAM_VAL")
+        _tamper(lambda p: p["pillar_3_sleep_trilogy_consolidation"]["axis2_weight_modifying_consolidation"]["reference_mixture_pure_outcome"].__setitem__("anchored_to_outcomes", False), "P3_M1_ANCHOR")
+        _tamper(
+            lambda p: p["pillar_4_provenance_and_lean4"].__setitem__(
+                "wave6_snapshot_pins",
+                [{"filename": "fake.txt", "portal": "P98", "bytes": 1, "sha256": "0" * 64} for _ in range(12)],
+            ),
+            "P4_W6_NAME",
+        )
+        _tamper(
+            lambda p: p["pillar_4_provenance_and_lean4"].__setitem__(
+                "upstream_cert_pins",
+                [{"track_id": "FAKE", "relative_ref": "fake.json", "bytes": 1, "sha256": "0" * 64} for _ in range(10)],
+            ),
+            "P4_UP_FIELDS",
+        )
+        _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["hardware_three_tier_specs"].__setitem__("dense_27b_residency_cliff_bpw_dec4", "GARBAGE"), "P2_BCRIT_DEC4")
+        _tamper(lambda p: p["pillar_1_privileged_neuron_basis"]["hadamard_h8_skewed_d8"].__setitem__("true_importance_mse_dec4", "999.9999"), "P1_H8_DEC4")
+        _tamper(lambda p: p["pillar_1_privileged_neuron_basis"]["householder_reflection_dpi_witness"].__setitem__("gemma4_12b_total_neurons", -1), "P1_GEMMA_COUNTS")
+        _tamper(lambda p: p["pillar_1_privileged_neuron_basis"]["householder_reflection_dpi_witness"].__setitem__("qwen3_8b_100neuron_dpi_conc_dec2", "0.00"), "P1_QWEN_CONC_DEC2")
+        _tamper(lambda p: p["pillar_1_privileged_neuron_basis"]["householder_reflection_dpi_witness"].__setitem__("s31_two_row_dpi_anchor_q", "1"), "P1_S31_DPI_VAL")
+        _tamper(lambda p: p["pillar_1_privileged_neuron_basis"]["householder_reflection_dpi_witness"].__setitem__("refusal_unedited_q", "1/2"), "P1_REFUSAL_VALS")
+        _tamper(lambda p: p["pillar_3_sleep_trilogy_consolidation"]["borromean_five_gate_ablations"]["ablate_g1_divergent_sleep_loop"].__setitem__("error_after_steps_q", "0"), "P3_ABL_ERR_VAL")
+        _tamper(lambda p: p["pillar_3_sleep_trilogy_consolidation"]["five_gate_consolidation_fixed_point"].__setitem__("error_after_steps_q", "1"), "P3_FP_ERR_VAL")
+        _tamper(lambda p: p["pillar_1_privileged_neuron_basis"]["hadamard_h8_skewed_d8"].__setitem__("rogue_key", "123"), "P1_H8_SCHEMA")
+        _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["bonsai25_primary_anchors"].__setitem__("rogue_key", "123"), "P2_BA_SCHEMA")
+        _tamper(lambda p: p["pillar_3_sleep_trilogy_consolidation"]["axis1_zero_dw_kv_sleep"].__setitem__("rogue_key", "123"), "P3_A1_SCHEMA")
+        _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["lean4_companion"].__setitem__("rogue_key", "123"), "P4_LEAN_SCHEMA")
 
         # Pillar 1 exhaustive guards & BoolOp subconditions
         _tamper(lambda p: p.__setitem__("pillar_1_privileged_neuron_basis", []), "P1_NOT_DICT")
-        _tamper(lambda p: p["pillar_1_privileged_neuron_basis"].__setitem__("hadamard_h8_skewed_d8", []), "P1_H8_NOT_DICT")
+        _tamper(lambda p: p["pillar_1_privileged_neuron_basis"].__setitem__("all_verified", False), "P1_NOT_VERIFIED")
+        _tamper(lambda p: p["pillar_1_privileged_neuron_basis"].__setitem__("hadamard_h8_skewed_d8", []), "P1_H8_SCHEMA")
         _tamper(lambda p: p["pillar_1_privileged_neuron_basis"]["hadamard_h8_skewed_d8"].__setitem__("order", 4), "P1_H8_ORDER")
         _tamper(lambda p: p["pillar_1_privileged_neuron_basis"]["hadamard_h8_skewed_d8"].__setitem__("spike_alpha_q", "7"), "P1_H8_ALPHA_VAL")
         _tamper(lambda p: p["pillar_1_privileged_neuron_basis"]["hadamard_h8_skewed_d8"].__setitem__("commutator_nonzero_entries", 12), "P1_H8_COMM")
@@ -601,7 +642,9 @@ class TestS94Wave6ConvergenceR5(unittest.TestCase):
 
         # Pillar 2 exhaustive guards & BoolOp subconditions
         _tamper(lambda p: p.__setitem__("pillar_2_bonsai_magnitude_roofline", []), "P2_NOT_DICT")
+        _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"].__setitem__("all_verified", False), "P2_NOT_VERIFIED")
         _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["bonsai25_primary_anchors"].__setitem__("compression_ratio_q", "1"), "P2_COMP_VAL")
+        _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["bonsai25_primary_anchors"].__setitem__("compression_ratio_dec4", "0.0000"), "P2_COMP_DEC4")
         _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["bonsai25_primary_anchors"].__setitem__("tool_calling_retention_q", "1"), "P2_TOOL_VAL")
         _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["bonsai25_primary_anchors"].__setitem__("agentic_coding_retention_q", "1"), "P2_CODE_VAL")
         _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["hardware_three_tier_specs"].__setitem__("b_ssd_gbs_q", "60"), "P2_BW_ORDER")
@@ -615,7 +658,9 @@ class TestS94Wave6ConvergenceR5(unittest.TestCase):
         _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["dense_27b_regimes"]["fp16_16p0bpw"].__setitem__("f_ram_q", "0"), "P2_FR_VAL")
         _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["dense_27b_regimes"]["fp16_16p0bpw"].__setitem__("f_ssd_q", "0"), "P2_FS_VAL")
         _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["dense_27b_regimes"]["fp16_16p0bpw"].__setitem__("spill_slowdown_q", "1"), "P2_SLOW_VAL")
+        _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["dense_27b_regimes"]["fp16_16p0bpw"].__setitem__("spill_slowdown_dec4", "0.0000"), "P2_SLOW_DEC4")
         _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["dense_27b_regimes"]["fp16_16p0bpw"].__setitem__("roofline_tps_q", "1"), "P2_TPS_VAL")
+        _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["dense_27b_regimes"]["fp16_16p0bpw"].__setitem__("roofline_tps_dec4", "0.0000"), "P2_TPS_DEC4")
         _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["dense_27b_regimes"]["bonsai25_ptq10_1p76bpw"].__setitem__("fully_gpu_resident", False), "P2_RESIDENT_FLAG")
         _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["dense_27b_regimes"]["a16_quadsnake_3p0bpw"].__setitem__("fully_gpu_resident", True), "P2_RESIDENT_FLAG")
         _tamper(lambda p: p["pillar_2_bonsai_magnitude_roofline"]["magnitude_sparse_moe_contrast"].update({"active_expert_fraction_q": "1/10", "active_bytes_per_token_gb_q": "269/50"}), "P2_MOE_GB_VAL")
@@ -627,6 +672,7 @@ class TestS94Wave6ConvergenceR5(unittest.TestCase):
             hw = p["pillar_2_bonsai_magnitude_roofline"]["hardware_three_tier_specs"]
             hw["c_gpu_weight_budget_gb_q"] = "1"
             hw["dense_27b_residency_cliff_bpw_q"] = "50/171"
+            hw["dense_27b_residency_cliff_bpw_dec4"] = oracle.dec_str(Fraction(50, 171), 4)
             p["pillar_2_bonsai_magnitude_roofline"]["bonsai25_primary_anchors"]["ptq10_bpw_q"] = "1/10"
             for name, m_val in (
                 ("bonsai25_ptq10_1p76bpw", Fraction(593, 100)),
@@ -642,6 +688,7 @@ class TestS94Wave6ConvergenceR5(unittest.TestCase):
 
         # Pillar 3 exhaustive guards & BoolOp subconditions
         _tamper(lambda p: p.__setitem__("pillar_3_sleep_trilogy_consolidation", []), "P3_NOT_DICT")
+        _tamper(lambda p: p["pillar_3_sleep_trilogy_consolidation"].__setitem__("all_verified", False), "P3_NOT_VERIFIED")
         _tamper(lambda p: p["pillar_3_sleep_trilogy_consolidation"]["axis1_zero_dw_kv_sleep"].__setitem__("sleep_n2_token_efficiency_q", "2"), "P3_N2_VAL")
         _tamper(lambda p: p["pillar_3_sleep_trilogy_consolidation"]["axis1_zero_dw_kv_sleep"].__setitem__("sleep_n4_token_efficiency_q", "2"), "P3_N4_VAL")
         _tamper(lambda p: p["pillar_3_sleep_trilogy_consolidation"]["axis1_zero_dw_kv_sleep"].__setitem__("wake_latency_overhead", 1), "P3_ZERO_OVERHEAD")
@@ -653,6 +700,7 @@ class TestS94Wave6ConvergenceR5(unittest.TestCase):
         def _mut_rho_ge1(p: dict) -> None:
             a1 = p["pillar_3_sleep_trilogy_consolidation"]["axis1_zero_dw_kv_sleep"]
             a1["s76_contractive_rho_q"] = "1"
+            a1["s76_loop2_err_q"] = "1"
             a1["s76_loop4_err_q"] = "1"
 
         _tamper(_mut_rho_ge1, "P3_RHO_E4")
@@ -676,18 +724,21 @@ class TestS94Wave6ConvergenceR5(unittest.TestCase):
 
         # Pillar 4 exhaustive guards & BoolOp subconditions
         _tamper(lambda p: p.__setitem__("pillar_4_provenance_and_lean4", []), "P4_NOT_DICT")
+        _tamper(lambda p: p["pillar_4_provenance_and_lean4"].__setitem__("zero_dataset_copies_in_expedition", False), "P4_NO_COPIES")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"].__setitem__("wave6_snapshot_count", 11), "P4_W6_LEN")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["wave6_snapshot_pins"].pop(), "P4_W6_LEN")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["wave6_snapshot_pins"][0].__setitem__("filename", ""), "P4_W6_NAME")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["wave6_snapshot_pins"][0].__setitem__("filename", 123), "P4_W6_NAME")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["wave6_snapshot_pins"][0].__setitem__("bytes", 0), "P4_W6_BYTES_POS")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["wave6_snapshot_pins"][0].__setitem__("sha256", "Z" * 64), "P4_W6_SHA")
+        _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["wave6_snapshot_pins"][0].__setitem__("sha256", 123), "P4_W6_SHA")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"].__setitem__("upstream_cert_count", 9), "P4_UP_LEN")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["upstream_cert_pins"].pop(), "P4_UP_LEN")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["upstream_cert_pins"][0].__setitem__("track_id", 123), "P4_UP_FIELDS")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["upstream_cert_pins"][0].__setitem__("relative_ref", 123), "P4_UP_FIELDS")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["upstream_cert_pins"][0].__setitem__("bytes", 0), "P4_UP_BYTES_POS")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["upstream_cert_pins"][0].__setitem__("sha256", "0"), "P4_UP_SHA")
+        _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["upstream_cert_pins"][0].__setitem__("sha256", 123), "P4_UP_SHA")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["lean4_companion"].__setitem__("file", "X"), "P4_LEAN_META")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["lean4_companion"].__setitem__("toolchain", "X"), "P4_LEAN_META")
         _tamper(lambda p: p["pillar_4_provenance_and_lean4"]["lean4_companion"].__setitem__("sha256", "0" * 64), "P4_LEAN_SHA")
@@ -712,6 +763,7 @@ class TestS94Wave6ConvergenceR5(unittest.TestCase):
             "theorem ok : 1 = 1 := by decide\n"
             "theorem ok_f : 1 = 1 := by decide (native := false)\n"
             "theorem ok_bf : 1 = 1 := by decide (native := Bool.false)\n"
+            "theorem ok_cfg : 1 = 1 := by decide (config := { native := false })\n"
             "#print axioms ok\n"
         )
         self.assertTrue(verifier.audit_lean_source_static(clean_src)["clean"])
@@ -737,12 +789,21 @@ class TestS94Wave6ConvergenceR5(unittest.TestCase):
             ("notation myop => 0", "LEAN_FORBIDDEN_KEYWORD"),
             ("def f : Nat := dbg_trace 1; 0", "LEAN_FORBIDDEN_KEYWORD"),
             ("def f : Nat := throwError 0", "LEAN_FORBIDDEN_KEYWORD"),
+            ("initialize pure ()", "LEAN_FORBIDDEN_KEYWORD"),
+            ("builtin_initialize pure ()", "LEAN_FORBIDDEN_KEYWORD"),
+            ("opaque f : Nat", "LEAN_FORBIDDEN_KEYWORD"),
             ("run_cmd pure ()", "LEAN_FORBIDDEN_KEYWORD"),
+            ("run_meta pure ()", "LEAN_FORBIDDEN_KEYWORD"),
             ("partial def p (n : Nat) : Nat := p n", "LEAN_PARTIAL_DECL"),
             ("theorem t : True := by decide +native", "LEAN_DECIDE_NATIVE"),
             ("theorem t : True := by decide -revert +native", "LEAN_DECIDE_NATIVE"),
             ("theorem t : True := by decide +revert +native", "LEAN_DECIDE_NATIVE"),
+            ("theorem t : True := by decide -kernel +native", "LEAN_DECIDE_NATIVE"),
             ("theorem t : True := by decide (revert := true) +native", "LEAN_DECIDE_NATIVE"),
+            ("theorem t : True := by decide +revert (config := { native })", "LEAN_DECIDE_NATIVE"),
+            ("theorem t : True := by decide (revert := false) (config := { native })", "LEAN_DECIDE_NATIVE"),
+            ("theorem t : True := by decide +revert (config := { ({} : _) with native })", "LEAN_DECIDE_NATIVE"),
+            ("theorem t : True := by decide (config := myCfg)", "LEAN_DECIDE_NATIVE"),
             ("theorem t : True := by decide (config := { native := !false })", "LEAN_DECIDE_NATIVE"),
             ("theorem t : 1 + 1 = 2 := by decide (native := false || true)", "LEAN_DECIDE_NATIVE"),
             ("theorem t : 1 + 1 = 2 := by decide (native := false == false)", "LEAN_DECIDE_NATIVE"),
@@ -752,7 +813,9 @@ class TestS94Wave6ConvergenceR5(unittest.TestCase):
             ("theorem t : 1 + 1 = 2 := by decide (native := Bool.false || true)", "LEAN_DECIDE_NATIVE"),
             ("def cfg : DecideConfig := {}", "LEAN_DECIDE_NATIVE"),
             ("set_option debug.skipKernelTC true", "LEAN_SKIP_KERNEL_TC"),
+            ("set_option debug.terminalTacticsAsSorry true", "LEAN_SKIP_KERNEL_TC"),
             ("#eval 1 + 1", "LEAN_EVAL_OR_PRINT_SPOOF"),
+            ("#guard_msgs in #eval 1", "LEAN_EVAL_OR_PRINT_SPOOF"),
             ("#print Nat.add", "LEAN_EVAL_OR_PRINT_SPOOF"),
             ("#print axioms example", "LEAN_EVAL_OR_PRINT_SPOOF"),
             ("#exit", "LEAN_EVAL_OR_PRINT_SPOOF"),

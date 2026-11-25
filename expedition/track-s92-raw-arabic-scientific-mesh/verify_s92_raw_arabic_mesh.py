@@ -48,6 +48,10 @@ _TEMP_NAME_LOCK = threading.Lock()
 _HEX_LOWER = frozenset("0123456789abcdef")
 
 EXPECTED_LEAN_SHA256 = "2953405d9b4671a59333ae65909132c137605cbc4969ed6167b078495295fc23"
+EXPECTED_BAYT_CONTINUUM_FILE_SHA256 = "7081c463ad8ce4cce12f61f29f31f0f4741bbbfb4d43d85824622bcc62ac9069"
+EXPECTED_BAYT_CONTINUUM_INTERNAL_SHA256 = "99ec338fc7aec339c1ea5216afd2a0bcac4bff647d487a1a3f80c403b581b951"
+EXPECTED_BAYT_LEXICON_FILE_SHA256 = "96d855fac3d017f716adf67f4d8af1a6eb8b620372b93ae5a945ee6a1da62586"
+EXPECTED_BAYT_LEXICON_INTERNAL_SHA256 = "230441ac38e9f84719f3acf7c491f9b1e14f1360d892bd36802bca046ad4ff77"
 CERT_KEYS = frozenset({"schema", "track_id", "payload_sha256", "certificate_sha256", "payload"})
 PAYLOAD_KEYS = frozenset({
     "schema_version",
@@ -82,12 +86,14 @@ BANNED_LEAN_TOKENS = frozenset({
     "implemented_by",
     "implementedBy",
     "extern",
+    "export",
     "csimp",
     "native",
     "config",
     "revert",
     "native_decide",
     "decide_cbv",
+    "bv_decide",
     "set_option",
     "macro",
     "macro_rules",
@@ -95,11 +101,24 @@ BANNED_LEAN_TOKENS = frozenset({
     "elab_rules",
     "syntax",
     "declare_syntax_cat",
+    "notation",
+    "prefix",
+    "infix",
+    "infixl",
+    "infixr",
+    "postfix",
     "attribute",
     "initialize",
     "builtin_initialize",
     "run_cmd",
     "run_meta",
+    "dbg_trace",
+    "throwError",
+    "interpolatedStr",
+    "skipKernelTC",
+    "byAsSorry",
+    "proofAsSorry",
+    "terminalTacticsAsSorry",
     "Classical",
     "Lean",
     "Meta",
@@ -107,7 +126,9 @@ BANNED_LEAN_TOKENS = frozenset({
     "IO",
     "System",
     "ofReduceBool",
+    "ofReduceNat",
     "trustCompiler",
+    "mkSorry",
     "lcProof",
     "sorryAx",
     "noncomputable",
@@ -416,6 +437,26 @@ def _require_dec6_close(actual_dec6, expected_frac, code, label):
     return val
 
 
+def _require_non_empty_str(val, code, label):
+    _require_str_no_surrogate(val, label)
+    require_ok(len(val.strip()) > 0, code, f"{label} must be non-empty")
+    return val
+
+
+def _require_dec6_ratio_consistent(num_str, den_str, ratio_str, code, label):
+    eps = Fraction(1, 1_000_000)
+    num = require_dec6_fraction(num_str, f"{label}.num")
+    den = require_dec6_fraction(den_str, f"{label}.den")
+    rat = require_dec6_fraction(ratio_str, f"{label}.rat")
+    require_ok(num > 0, f"{code}_NUM_POS", f"{label} numerator must be > 0")
+    require_ok(den > eps, f"{code}_DEN_POS", f"{label} denominator must be > eps")
+    lo = (num - eps) / (den + eps)
+    hi = (num + eps) / (den - eps)
+    require_ok(lo <= rat, f"{code}_LO", f"{label} ratio below dec6 interval")
+    require_ok(rat <= hi, f"{code}_HI", f"{label} ratio above dec6 interval")
+    return num, den, rat
+
+
 def _require_exact_dict_keys(obj, req_keys, code, label):
     require_ok(type(obj) is dict, f"{code}_TYPE", f"{label} must be strict dict")
     require_ok(frozenset(obj.keys()) == req_keys, code, f"{label} keys mismatch")
@@ -462,7 +503,7 @@ def _audit_ladder(ladder, label):
     return loss_f
 
 
-def _audit_holm_block(block, expected_m, label):
+def _audit_holm_block(block, expected_m, label, expected_raw_p=None):
     req = frozenset({"test_count", "alpha_exact", "adjusted_p_exact", "adjusted_p_dec6", "rejected_at_alpha", "rejected_count"})
     _require_exact_dict_keys(block, req, "HOLM_KEYS", label)
     require_exact_int(block["test_count"], f"{label}.m", min_val=expected_m, max_val=expected_m)
@@ -484,6 +525,9 @@ def _audit_holm_block(block, expected_m, label):
         if rb:
             cnt += 1
     require_exact_int(block["rejected_count"], f"{label}.rej_cnt", min_val=cnt, max_val=cnt)
+    if expected_raw_p is not None:
+        recomp = O.holm_bonferroni_exact(expected_raw_p)
+        require_ok(block == recomp, "HOLM_RECOMP_EQ", f"{label} Holm recomputation mismatch")
     return cnt
 
 
@@ -547,10 +591,14 @@ def secondary_audit_payload(payload):
     )
     require_ok(n0["continuum_audit_id"] == "AUDIT-091-V2", "N0_CONT_ID", "expected AUDIT-091-V2")
     require_ok(n0["lexicon_audit_id"] == "AUDIT-094-V2", "N0_LEX_ID", "expected AUDIT-094-V2")
-    require_sha256_hex(n0["continuum_cert_file_sha256"], "continuum_cert_file_sha256")
-    require_sha256_hex(n0["continuum_cert_internal_sha256"], "continuum_cert_internal_sha256")
-    require_sha256_hex(n0["lexicon_cert_file_sha256"], "lexicon_cert_file_sha256")
-    require_sha256_hex(n0["lexicon_cert_internal_sha256"], "lexicon_cert_internal_sha256")
+    c_fsha = require_sha256_hex(n0["continuum_cert_file_sha256"], "continuum_cert_file_sha256")
+    c_isha = require_sha256_hex(n0["continuum_cert_internal_sha256"], "continuum_cert_internal_sha256")
+    l_fsha = require_sha256_hex(n0["lexicon_cert_file_sha256"], "lexicon_cert_file_sha256")
+    l_isha = require_sha256_hex(n0["lexicon_cert_internal_sha256"], "lexicon_cert_internal_sha256")
+    require_ok(hmac.compare_digest(c_fsha, EXPECTED_BAYT_CONTINUUM_FILE_SHA256), "N0_CONT_FILE_SHA", "continuum file sha mismatch")
+    require_ok(hmac.compare_digest(c_isha, EXPECTED_BAYT_CONTINUUM_INTERNAL_SHA256), "N0_CONT_INT_SHA", "continuum internal sha mismatch")
+    require_ok(hmac.compare_digest(l_fsha, EXPECTED_BAYT_LEXICON_FILE_SHA256), "N0_LEX_FILE_SHA", "lexicon file sha mismatch")
+    require_ok(hmac.compare_digest(l_isha, EXPECTED_BAYT_LEXICON_INTERNAL_SHA256), "N0_LEX_INT_SHA", "lexicon internal sha mismatch")
     ladders = _require_exact_dict_keys(
         n0["higher_order_collapse_ladders"],
         frozenset({
@@ -610,9 +658,14 @@ def secondary_audit_payload(payload):
     seen_discs = set()
     for t in t_list:
         _require_exact_dict_keys(t, t_req, "TREATISE_KEYS", "treatise")
-        require_ok(t["id"] not in seen_ids, "DUP_TREATISE_ID", "duplicate treatise id")
-        seen_ids.add(t["id"])
-        seen_discs.add(t["discipline"])
+        tid = _require_non_empty_str(t["id"], "TREATISE_STR", "t.id")
+        disc = _require_non_empty_str(t["discipline"], "TREATISE_STR", "t.discipline")
+        _require_non_empty_str(t["author"], "TREATISE_STR", "t.author")
+        _require_non_empty_str(t["title_en"], "TREATISE_STR", "t.title_en")
+        _require_non_empty_str(t["rel_path"], "TREATISE_STR", "t.rel_path")
+        require_ok(tid not in seen_ids, "DUP_TREATISE_ID", "duplicate treatise id")
+        seen_ids.add(tid)
+        seen_discs.add(disc)
         require_exact_int(t["bytes"], "t.bytes", min_val=1)
         require_sha256_hex(t["sha256"], "t.sha256")
         tok_sum += require_exact_int(t["token_count"], "t.tokens", min_val=1000)
@@ -633,8 +686,22 @@ def secondary_audit_payload(payload):
     })
     for lyr in O.LAYERS:
         wl = _require_exact_dict_keys(w20[lyr], w20_req, "W20_CELL_KEYS", f"w20.{lyr}")
-        require_ok(require_dec6_fraction(wl["pooled_jaccard_lift_dec6"], f"w20.{lyr}.jl") > Fraction(1, 1), "W20_JL", f"w20.{lyr}")
-        require_ok(require_dec6_fraction(wl["pooled_r2_lift_dec6"], f"w20.{lyr}.rl") > Fraction(1, 1), "W20_RL", f"w20.{lyr}")
+        _, _, jl = _require_dec6_ratio_consistent(
+            wl["pooled_jaccard_obs_dec6"],
+            wl["pooled_jaccard_null_dec6"],
+            wl["pooled_jaccard_lift_dec6"],
+            "W20_JL_RATIO",
+            f"w20.{lyr}.j",
+        )
+        _, _, rl = _require_dec6_ratio_consistent(
+            wl["pooled_r2_obs_dec6"],
+            wl["pooled_r2_null_dec6"],
+            wl["pooled_r2_lift_dec6"],
+            "W20_RL_RATIO",
+            f"w20.{lyr}.r",
+        )
+        require_ok(jl > Fraction(1, 1), "W20_JL", f"w20.{lyr}")
+        require_ok(rl > Fraction(1, 1), "W20_RL", f"w20.{lyr}")
         require_exact_int(wl["holm_jaccard_rejected_count"], f"w20.{lyr}.hj", min_val=11, max_val=12)
         require_exact_int(wl["holm_r2_rejected_count"], f"w20.{lyr}.hr", min_val=11, max_val=12)
         require_dec6_fraction(wl["holm_jaccard_battani_p_adj_dec6"], f"w20.{lyr}.bat")
@@ -659,18 +726,35 @@ def secondary_audit_payload(payload):
     })
     cross_abs = {}
     cross_lift = {}
+    k12_disc_raw_p = {}
+    k12_voc_raw_p = {}
     for lyr in O.LAYERS:
         kl = _require_exact_dict_keys(k12l[lyr], k12_req, "K12_CELL_KEYS", f"k12.{lyr}")
         require_exact_int(kl["shared_vocab_size"], f"k12.{lyr}.vs", min_val=1000)
-        wr = require_dec6_fraction(kl["within_discipline_r2_dec6"], f"k12.{lyr}.wr")
-        cr = require_dec6_fraction(kl["cross_discipline_r2_dec6"], f"k12.{lyr}.cr")
+        wr, cr, rat = _require_dec6_ratio_consistent(
+            kl["within_discipline_r2_dec6"],
+            kl["cross_discipline_r2_dec6"],
+            kl["within_to_cross_ratio_dec6"],
+            "K12_RAT_EQ",
+            f"k12.{lyr}.wc",
+        )
         require_ok(wr > cr, "K12_WITHIN_GT_CROSS", f"k12.{lyr}")
-        require_ok(require_dec6_fraction(kl["within_to_cross_ratio_dec6"], f"k12.{lyr}.rat") > Fraction(1, 1), "K12_RAT", f"k12.{lyr}")
-        require_exact_int(kl["discipline_perm_ge_count"], f"k12.{lyr}.dge", min_val=0, max_val=250)
-        require_frac_str(kl["discipline_perm_raw_p_exact"], f"k12.{lyr}.dp")
-        require_exact_int(kl["top500_vocab_ge_count"], f"k12.{lyr}.vge", min_val=0, max_val=0)
+        require_ok(rat > Fraction(1, 1), "K12_RAT", f"k12.{lyr}")
+        dge = require_exact_int(kl["discipline_perm_ge_count"], f"k12.{lyr}.dge", min_val=0, max_val=250)
+        dp = require_frac_str(kl["discipline_perm_raw_p_exact"], f"k12.{lyr}.dp")
+        require_ok(dp == Fraction(dge + 1, 251), "K12_DISC_P_EQ", f"k12.{lyr} raw p != (ge+1)/251")
+        vge = require_exact_int(kl["top500_vocab_ge_count"], f"k12.{lyr}.vge", min_val=0, max_val=0)
+        _, _, vl = _require_dec6_ratio_consistent(
+            kl["top500_obs_r2_dec6"],
+            kl["top500_null_r2_dec6"],
+            kl["top500_vocab_lift_dec6"],
+            "K12_TOP500_RATIO",
+            f"k12.{lyr}.t500",
+        )
         cross_abs[lyr] = cr
-        cross_lift[lyr] = require_dec6_fraction(kl["top500_vocab_lift_dec6"], f"k12.{lyr}.vl")
+        cross_lift[lyr] = vl
+        k12_disc_raw_p[lyr] = dp
+        k12_voc_raw_p[lyr] = Fraction(vge + 1, 251)
     require_ok(
         cross_abs["raw"] < cross_abs["dotless_rasm"] < cross_abs["stem_v1"] < cross_abs["stem_v2"],
         "K12_ABS_CHAIN",
@@ -681,9 +765,8 @@ def secondary_audit_payload(payload):
         "K12_LIFT_REV_CHAIN",
         "lift reversal chain mismatch",
     )
-    rej_v = _audit_holm_block(p1["holm_k12_vocab_null_4layers"], 4, "holm_k12_vocab")
-    require_ok(rej_v == 4, "K12_VOCAB_REJ4", "all 4 vocab null tests must reject")
-    _audit_holm_block(p1["holm_k12_discipline_perm_4layers"], 4, "holm_k12_disc")
+    _audit_holm_block(p1["holm_k12_vocab_null_4layers"], 4, "holm_k12_vocab", expected_raw_p=k12_voc_raw_p)
+    _audit_holm_block(p1["holm_k12_discipline_perm_4layers"], 4, "holm_k12_disc", expected_raw_p=k12_disc_raw_p)
 
     scx = _require_exact_dict_keys(
         p1["k12_simplicial_complex"],
@@ -705,14 +788,22 @@ def secondary_audit_payload(payload):
         cell = _require_exact_dict_keys(scx[key], s_cell_req, "SIMP_CELL_KEYS", key)
         require_exact_int(cell["total_simplices"], f"{key}.tot", min_val=exp_tot, max_val=exp_tot)
         require_exact_int(cell["cross_discipline_simplices"], f"{key}.cr", min_val=exp_cross, max_val=exp_cross)
+        sh_f = Fraction(exp_cross, exp_tot)
         require_ok(
-            require_frac_str(cell["cross_discipline_share_exact"], f"{key}.sh") == Fraction(exp_cross, exp_tot),
+            require_frac_str(cell["cross_discipline_share_exact"], f"{key}.sh") == sh_f,
             "SIMP_SHARE",
             key,
         )
-        require_dec6_fraction(cell["mean_bottleneck_weight_dec6"], f"{key}.mean")
+        require_ok(
+            cell["cross_discipline_share_dec6"] == O.format_exact_decimal(sh_f),
+            "SIMP_SHARE_DEC",
+            key,
+        )
+        mean_b = require_dec6_fraction(cell["mean_bottleneck_weight_dec6"], f"{key}.mean")
         mn_b = require_exact_int(cell["min_bottleneck_weight"], f"{key}.min", min_val=1)
-        require_exact_int(cell["max_bottleneck_weight"], f"{key}.max", min_val=mn_b)
+        mx_b = require_exact_int(cell["max_bottleneck_weight"], f"{key}.max", min_val=mn_b)
+        require_ok(Fraction(mn_b, 1) <= mean_b, "SIMP_MEAN_LO", key)
+        require_ok(mean_b <= Fraction(mx_b, 1), "SIMP_MEAN_HI", key)
 
     sch = _require_exact_dict_keys(
         p1["schur_conductance_and_silo_collapse"],
@@ -740,10 +831,24 @@ def secondary_audit_payload(payload):
     require_ok(raw_s["laplacian_inertia"] == [11, 0, 1], "RAW_INERTIA", "inertia must be [11,0,1]")
     require_ok(raw_s["foster_sum_exact"] == "11/1", "RAW_FOSTER", "Foster sum must be 11/1")
     require_exact_int(raw_s["strictly_compounded_edges"], "comp_edges", min_val=66, max_val=66)
-    require_ok(require_dec6_fraction(raw_s["min_compounding_ratio_dec6"], "min_comp") > Fraction(1, 1), "COMP_GT1", "comp <= 1")
+    min_comp = require_dec6_fraction(raw_s["min_compounding_ratio_dec6"], "min_comp")
+    max_comp = require_dec6_fraction(raw_s["max_compounding_ratio_dec6"], "max_comp")
+    require_ok(min_comp > Fraction(1, 1), "COMP_GT1", "comp <= 1")
+    require_ok(min_comp <= max_comp, "COMP_RANGE", "min_comp > max_comp")
+    min_ceff = require_dec6_fraction(raw_s["min_ceff_dec6"], "min_ceff")
+    max_ceff = require_dec6_fraction(raw_s["max_ceff_dec6"], "max_ceff")
     raw_mean_ceff = require_dec6_fraction(raw_s["mean_ceff_dec6"], "raw_mean_ceff")
     raw_within_ceff = require_dec6_fraction(raw_s["mean_within_discipline_ceff_dec6"], "raw_within_ceff")
     raw_cross_ceff = require_dec6_fraction(raw_s["mean_cross_discipline_ceff_dec6"], "raw_cross_ceff")
+    require_ok(min_ceff > 0, "RAW_MIN_CEFF_POS", "min_ceff <= 0")
+    require_ok(min_ceff <= raw_mean_ceff, "RAW_CEFF_LO", "min_ceff > mean_ceff")
+    require_ok(raw_mean_ceff <= max_ceff, "RAW_CEFF_HI", "mean_ceff > max_ceff")
+    _require_dec6_close(
+        raw_s["mean_ceff_dec6"],
+        (10 * raw_within_ceff + 56 * raw_cross_ceff) / 66,
+        "RAW_WEIGHTED_MEAN",
+        "raw.mean",
+    )
 
     uni_req = frozenset({"retention_exact", "retention_dec6", "mean_ceff_dec6", "effective_resistance_inflation_dec6"})
     for uk in ("uniform_sahih_thinning", "uniform_pickthall_thinning", "uniform_bilingual_catalog_thinning"):
@@ -780,21 +885,30 @@ def secondary_audit_payload(payload):
     require_ok(het["within_edge_retention_dec6"] == O.format_exact_decimal(het_rw), "HET_RW_DEC", "het rw dec6")
     require_ok(het["cross_edge_retention_dec6"] == O.format_exact_decimal(het_rc), "HET_RC_DEC", "het rc dec6")
     require_ok(het_rc < het_rw, "HET_RET_ORDER", "cross retention must be < within retention")
+    het_m = require_dec6_fraction(het["mean_ceff_dec6"], "het.m")
+    het_mw = require_dec6_fraction(het["mean_within_ceff_dec6"], "het.mw")
+    het_mc = require_dec6_fraction(het["mean_cross_ceff_dec6"], "het.mc")
+    _require_dec6_close(
+        het["mean_ceff_dec6"],
+        (10 * het_mw + 56 * het_mc) / 66,
+        "HET_WEIGHTED_MEAN",
+        "het.mean",
+    )
     het_ov_c = _require_dec6_close(
         het["overall_ceff_collapse_dec6"],
-        Fraction(1, 1) - require_dec6_fraction(het["mean_ceff_dec6"], "het.m") / raw_mean_ceff,
+        Fraction(1, 1) - het_m / raw_mean_ceff,
         "HET_OV_COLL_EQ",
         "het.oc",
     )
     het_w_c = _require_dec6_close(
         het["within_ceff_collapse_dec6"],
-        Fraction(1, 1) - require_dec6_fraction(het["mean_within_ceff_dec6"], "het.mw") / raw_within_ceff,
+        Fraction(1, 1) - het_mw / raw_within_ceff,
         "HET_W_COLL_EQ",
         "het.wc",
     )
     het_cr_c = _require_dec6_close(
         het["cross_ceff_collapse_dec6"],
-        Fraction(1, 1) - require_dec6_fraction(het["mean_cross_ceff_dec6"], "het.mc") / raw_cross_ceff,
+        Fraction(1, 1) - het_mc / raw_cross_ceff,
         "HET_CR_COLL_EQ",
         "het.cc",
     )
@@ -827,8 +941,12 @@ def secondary_audit_payload(payload):
         "stem_v2_total", "stem_v2_docs", "zero_treatises_s1_count", "universal_all_12_s1",
     })
     u12_seen = 0
+    seen_root_keys = set()
     for r in t_roots:
         _require_exact_dict_keys(r, r_req, "P2_ROOT_KEYS", "root")
+        rk = _require_non_empty_str(r["root_key"], "P2_ROOT_KEY_STR", "r.root_key")
+        require_ok(rk not in seen_root_keys, "DUP_ROOT_KEY", "duplicate root_key")
+        seen_root_keys.add(rk)
         require_exact_int(r["stem_v1_total"], "r.s1_tot", min_val=1)
         d1 = require_exact_int(r["stem_v1_docs"], "r.s1_docs", min_val=1, max_val=12)
         require_exact_int(r["stem_v1_disciplines"], "r.s1_discs", min_val=1, max_val=6)
@@ -859,14 +977,13 @@ def secondary_audit_payload(payload):
     )
     require_exact_int(p3["catalog_count"], "cat_cnt", min_val=12, max_val=12)
     require_exact_int(p3["entry_count"], "ent_cnt", min_val=148, max_val=148)
-    rej_bi = _audit_holm_block(p3["holm_6_variants"], 6, "holm_bilingual")
-    require_ok(rej_bi == 6, "P3_HOLM_6", "all 6 bilingual variants must reject")
     sv = p3["sensitivity_variants"]
     require_ok(type(sv) is dict, "P3_SV_TYPE", "sv must be dict")
     require_ok(len(sv) == 6, "P3_SV_LEN", "need 6 variants")
     sv_req = frozenset({"overall_ladder", "cross_disc_ladder", "bg_en_loss_dec6", "en_perm_le_obs_count"})
     ov_vals = []
     cr_vals = []
+    bi_raw_p = {}
     for vk, vv in sv.items():
         _require_exact_dict_keys(vv, sv_req, "P3_V_KEYS", vk)
         ov_f = _audit_ladder(vv["overall_ladder"], f"bi.{vk}.ov")
@@ -874,9 +991,11 @@ def secondary_audit_payload(payload):
         bg_f = require_dec6_fraction(vv["bg_en_loss_dec6"], f"bi.{vk}.bg")
         require_ok(ov_f < bg_f, "P3_OV_LT_BG", vk)
         require_ok(cr_f > ov_f, "P3_CR_GT_OV", vk)
-        require_exact_int(vv["en_perm_le_obs_count"], f"bi.{vk}.ple", min_val=0, max_val=0)
+        ple = require_exact_int(vv["en_perm_le_obs_count"], f"bi.{vk}.ple", min_val=0, max_val=0)
         ov_vals.append(ov_f)
         cr_vals.append(cr_f)
+        bi_raw_p[vk] = Fraction(ple + 1, 251)
+    _audit_holm_block(p3["holm_6_variants"], 6, "holm_bilingual", expected_raw_p=bi_raw_p)
     require_ok(p3["overall_loss_min_dec6"] == O.format_exact_decimal(min(ov_vals)), "P3_OV_MIN", "ov min")
     require_ok(p3["overall_loss_max_dec6"] == O.format_exact_decimal(max(ov_vals)), "P3_OV_MAX", "ov max")
     require_ok(p3["cross_disc_loss_min_dec6"] == O.format_exact_decimal(min(cr_vals)), "P3_CR_MIN", "cr min")
@@ -1071,12 +1190,29 @@ def verify_lean_proof(lean_path=None, check_pin=True):
 # Optional On-Disk Primary Dataset Verification (26 Primary Files)
 # ---------------------------------------------------------------------------
 
-def verify_datasets_on_disk(heritage_root, bayt_root, anchor_path=None):
+def verify_datasets_on_disk(heritage_root, bayt_root, anchor_path=None, check_anchor_pin=True):
+    require_ok(type(check_anchor_pin) is bool, "INVALID_CHECK_ANCHOR_PIN", "check_anchor_pin must be strict bool")
     h_root = Path(heritage_root)
     b_root = Path(bayt_root)
     a_path = Path(anchor_path) if anchor_path is not None else (HERE / "s92_raw_arabic_anchor.json")
     a_bytes = read_regular_bytes_atomic(a_path, MAX_JSON_BYTES, not_found_code="ANCHOR_NOT_FOUND")
+    if check_anchor_pin:
+        a_sha = hashlib.sha256(a_bytes).hexdigest()
+        require_ok(
+            hmac.compare_digest(a_sha, O.EXPECTED_ANCHOR_FILE_SHA256),
+            "ANCHOR_FILE_SHA_MISMATCH",
+            "anchor file sha256 mismatch",
+        )
     anchor = parse_strict_json(a_bytes.decode("utf-8"))
+    require_ok(type(anchor) is dict, "ANCHOR_NOT_DICT", "anchor must be strict dict")
+    require_ok("anchor_sha256" in anchor, "ANCHOR_MISSING_SHA", "anchor missing anchor_sha256")
+    a_int_sha = require_sha256_hex(anchor["anchor_sha256"], "anchor.anchor_sha256")
+    a_body = {k: v for k, v in anchor.items() if k != "anchor_sha256"}
+    require_ok(
+        hmac.compare_digest(a_int_sha, O.canonical_sha256(a_body)),
+        "ANCHOR_INTERNAL_SHA_MISMATCH",
+        "anchor internal sha256 mismatch",
+    )
 
     verified = 0
     # 12 primary treatises

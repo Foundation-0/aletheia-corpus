@@ -382,7 +382,22 @@ class Test03LeanR10GateAndLiveKernel(unittest.TestCase):
             "def «debug» := 0\n",
             "theorem x : 1 = 1 := by decide +native\n",
             "theorem x : 1 = 1 := by decide -revert +native\n",
+            "theorem x : 1 = 1 := by decide +revert +native\n",
+            "theorem x : 1 = 1 := by decide -kernel +native\n",
+            "initialize pure ()\n",
+            "builtin_initialize pure ()\n",
+            "partial def _p (n : Nat) : Nat := _p n\n",
+            "opaque _p : Nat := 0\n",
+            "run_cmd pure ()\n",
+            "run_meta pure ()\n",
+            "def _s := sorryAx\n",
+            "def _r := Lean.ofReduceNat\n",
+            "def _m := mkSorry\n",
+            "#exit\n",
             "theorem x : 1 = 1 := by decide (config := { native := true })\n",
+            "def native : Bool := true\ntheorem x : 1 = 1 := by decide +revert (config := { native })\n",
+            "def native : Bool := true\ntheorem x : 1 = 1 := by decide (revert := false) (config := { native })\n",
+            "def native : Bool := true\ntheorem x : 1 = 1 := by decide +revert (config := { ({} : _) with native })\n",
             "def c : DecideConfig := {}\n",
             "theorem x : 1 = 1 := by decide (native := true)\n",
             "theorem x : 1 = 1 := by decide (native := !false)\n",
@@ -548,7 +563,8 @@ class Test04SecondaryAuditTampersAndCLI(unittest.TestCase):
         _tamper(("oracle_class",), "bad", "SCHEMA_MISMATCH")
         _tamper(("novelty_classification",), "N2", "SCHEMA_MISMATCH")
         _tamper(("measured_live_rtx3080",), False, "LIVE_FLAG")
-        _tamper(("pinned_artifacts", "lean_universal_theorem_count"), 15, "PIN_MISMATCH")
+        _tamper(("pinned_artifacts", "lean_universal_theorem_count"), 15, "INT_OUT_OF_RANGE")
+        _tamper(("pinned_artifacts", "lean_witness_theorem_count"), 2, "INT_OUT_OF_RANGE")
         _tamper(("pinned_artifacts", "lean_source"), "Other.lean", "PIN_MISMATCH")
         _tamper(("pinned_artifacts", "lean_toolchain"), "bad", "PIN_MISMATCH")
         _tamper(("pinned_artifacts", "lean_theorem_names"), [], "PIN_MISMATCH")
@@ -566,8 +582,26 @@ class Test04SecondaryAuditTampersAndCLI(unittest.TestCase):
             p_sub[fld[0]][fld[1]] = _ListSub(p_sub[fld[0]][fld[1]])
             self._assert_err(code, verifier.secondary_audit_payload, p_sub)
 
+        # S86-VER-02 F03..F06 pin regressions (upstream track/file/sha, mlos SHAs, n_univ/n_wit swap)
+        c_swap_cnt = copy.deepcopy(base)
+        c_swap_cnt["payload"]["pinned_artifacts"]["lean_universal_theorem_count"] = 1
+        c_swap_cnt["payload"]["pinned_artifacts"]["lean_witness_theorem_count"] = 16
+        self._assert_err("INT_OUT_OF_RANGE", verifier.verify_certificate_dict, _resign_cert(c_swap_cnt), full_replay=False)
+        _tamper(("pinned_artifacts", "mlos_receipt_file_sha256"), "0" * 64, "PIN_MISMATCH")
+        _tamper(("pinned_artifacts", "mlos_receipt_inner_sha256"), "0" * 64, "PIN_MISMATCH")
+        c_unk_up = copy.deepcopy(base)
+        c_unk_up["payload"]["pinned_artifacts"]["upstream_cert_pins"][0]["track"] = "S99"
+        self._assert_err("PIN_MISMATCH", verifier.verify_certificate_dict, _resign_cert(c_unk_up), full_replay=False)
+        c_empty_file_up = copy.deepcopy(base)
+        c_empty_file_up["payload"]["pinned_artifacts"]["upstream_cert_pins"][0]["file"] = ""
+        self._assert_err("PIN_MISMATCH", verifier.verify_certificate_dict, _resign_cert(c_empty_file_up), full_replay=False)
+        c_bad_sha_up = copy.deepcopy(base)
+        c_bad_sha_up["payload"]["pinned_artifacts"]["upstream_cert_pins"][0]["sha256"] = "0" * 64
+        self._assert_err("PIN_MISMATCH", verifier.verify_certificate_dict, _resign_cert(c_bad_sha_up), full_replay=False)
         c_dup_up = copy.deepcopy(base)
-        c_dup_up["payload"]["pinned_artifacts"]["upstream_cert_pins"][0]["track"] = "S77"
+        c_dup_up["payload"]["pinned_artifacts"]["upstream_cert_pins"][0] = copy.deepcopy(
+            c_dup_up["payload"]["pinned_artifacts"]["upstream_cert_pins"][1]
+        )
         self._assert_err("PIN_MISMATCH", verifier.verify_certificate_dict, _resign_cert(c_dup_up), full_replay=False)
         c_extra_up = copy.deepcopy(base)
         c_extra_up["payload"]["pinned_artifacts"]["upstream_cert_pins"].append(
@@ -575,8 +609,31 @@ class Test04SecondaryAuditTampersAndCLI(unittest.TestCase):
         )
         self._assert_err("PIN_MISMATCH", verifier.verify_certificate_dict, _resign_cert(c_extra_up), full_replay=False)
 
-        _tamper(("pillar1_t3_blowup_cce_det", "n1024_compression_ratio_q"), "2", "PILLAR1_RATIO")
-        _tamper(("pillar1_t3_blowup_cce_det", "n2048_compression_ratio_q"), "2", "PILLAR1_RATIO")
+        # S86-VER-02 F01..F02 dec2 format, positivity, and ratio consistency regressions
+        _tamper(("pillar1_t3_blowup_cce_det", "n1024_mat_fp32_mib_dec2"), "GARBAGE", "PILLAR1_DEC")
+        _tamper(("pillar1_t3_blowup_cce_det", "n2048_cce_det_frozen_mib_dec2"), "NOPE", "PILLAR1_DEC")
+        _tamper(("pillar1_t3_blowup_cce_det", "n1024_mat_fp32_mib_dec2"), "0.00", "PILLAR1_DEC")
+        c_f02_1024 = copy.deepcopy(base)
+        c_f02_1024["payload"]["pillar1_t3_blowup_cce_det"]["n1024_mat_fp32_mib_dec2"] = "1.00"
+        c_f02_1024["payload"]["pillar1_t3_blowup_cce_det"]["n1024_cce_det_frozen_mib_dec2"] = "9999.00"
+        self._assert_err("PILLAR1_RATIO", verifier.verify_certificate_dict, _resign_cert(c_f02_1024), full_replay=False)
+        c_f02_2048 = copy.deepcopy(base)
+        c_f02_2048["payload"]["pillar1_t3_blowup_cce_det"]["n2048_mat_fp32_mib_dec2"] = "1.00"
+        c_f02_2048["payload"]["pillar1_t3_blowup_cce_det"]["n2048_cce_det_frozen_mib_dec2"] = "9999.00"
+        self._assert_err("PILLAR1_RATIO", verifier.verify_certificate_dict, _resign_cert(c_f02_2048), full_replay=False)
+
+        c_lo_1024 = copy.deepcopy(base)
+        c_lo_1024["payload"]["pillar1_t3_blowup_cce_det"]["n1024_mat_fp32_mib_dec2"] = "200.00"
+        c_lo_1024["payload"]["pillar1_t3_blowup_cce_det"]["n1024_cce_det_frozen_mib_dec2"] = "100.00"
+        c_lo_1024["payload"]["pillar1_t3_blowup_cce_det"]["n1024_compression_ratio_q"] = "2"
+        c_lo_1024["payload"]["pillar1_t3_blowup_cce_det"]["n1024_compression_ratio_dec4"] = "2.0000"
+        self._assert_err("PILLAR1_RATIO", verifier.verify_certificate_dict, _resign_cert(c_lo_1024), full_replay=False)
+        c_lo_2048 = copy.deepcopy(base)
+        c_lo_2048["payload"]["pillar1_t3_blowup_cce_det"]["n2048_mat_fp32_mib_dec2"] = "200.00"
+        c_lo_2048["payload"]["pillar1_t3_blowup_cce_det"]["n2048_cce_det_frozen_mib_dec2"] = "100.00"
+        c_lo_2048["payload"]["pillar1_t3_blowup_cce_det"]["n2048_compression_ratio_q"] = "2"
+        c_lo_2048["payload"]["pillar1_t3_blowup_cce_det"]["n2048_compression_ratio_dec4"] = "2.0000"
+        self._assert_err("PILLAR1_RATIO", verifier.verify_certificate_dict, _resign_cert(c_lo_2048), full_replay=False)
         _tamper(("pillar1_t3_blowup_cce_det", "n1024_compression_ratio_dec4"), "0.0000", "PILLAR1_DEC")
         _tamper(("pillar1_t3_blowup_cce_det", "n2048_compression_ratio_dec4"), "0.0000", "PILLAR1_DEC")
         _tamper(("pillar1_t3_blowup_cce_det", "n4096_mat_fp32_oom"), False, "PILLAR1_OOM")
