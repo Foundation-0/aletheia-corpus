@@ -194,7 +194,7 @@ theorem bayt_pickthall_higher_order_thresholds :
     100000 * 1001 ^ 10 < 3 * 2934 ^ 10 := by
   decide
 
-/-- Theorem 13: Strict Schur effective conductance collapse under edge thinning 0 < p/q < 1. -/
+/-- Theorem 13: Scalar multiplicative strict thinning inequality (p/q) * g < g for 0 < p < q. -/
 theorem schur_conductance_strict_thinning :
     ∀ g_num g_den p q : Nat, 0 < g_num → 0 < g_den → 0 < p → p < q →
       (p * g_num) * g_den < g_num * (q * g_den) := by
@@ -211,7 +211,7 @@ theorem schur_conductance_strict_thinning :
   rw [hlhs, hrhs]
   exact hlt
 
-/-- Theorem 14: Strict Schur effective resistance inflation under edge thinning 0 < p/q < 1. -/
+/-- Theorem 14: Scalar multiplicative strict inverse inflation inequality r < (q/p) * r for 0 < p < q. -/
 theorem schur_effective_resistance_inflation :
     ∀ r_num r_den p q : Nat, 0 < r_num → 0 < r_den → 0 < p → p < q →
       r_num * (p * r_den) < (q * r_num) * r_den := by
@@ -228,7 +228,7 @@ theorem schur_effective_resistance_inflation :
   rw [hlhs, hrhs]
   exact hlt
 
-/-- Theorem 15: Rayleigh/Schur series-branch conductance strict monotonicity in branch weight. -/
+/-- Theorem 15: Two-edge series-branch conductance strict monotonicity a*b/(a+b) < a*b2/(a+b2). -/
 theorem schur_series_branch_strict_monotone :
     ∀ a b b2 : Nat, 0 < a → 0 < b → b < b2 →
       (a * b) * (a + b2) < (a * b2) * (a + b) := by
@@ -286,15 +286,14 @@ theorem rasm_homography_collision_inflation :
   rw [hexp]
   omega
 
-/-- Theorem 18: Law-5 Null-Normalized Lift Reversal Criterion under Coarsening/Rasm Homography. -/
+/-- Theorem 18: Law-5 Necessary Null-Inflation Criterion implied by Observed-Overlap Rise and Lift Reversal. -/
 theorem rasm_lift_reversal_criterion :
     ∀ obs_r null_r obs_m null_m : Nat,
       0 < obs_r → 0 < null_r → 0 < obs_m → 0 < null_m →
       obs_r < obs_m →
       obs_m * null_r < obs_r * null_m →
-      null_r < null_m ∧ obs_m * null_r < obs_r * null_m := by
+      null_r < null_m := by
   intro obs_r null_r obs_m null_m _ hnr _ _ hobs hrev
-  refine ⟨?_, hrev⟩
   match Nat.lt_or_ge null_r null_m with
   | Or.inl hlt => exact hlt
   | Or.inr hge =>

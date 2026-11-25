@@ -36,18 +36,17 @@
   - **MAX `12–13` active swarm workers** (all `13` workers can run simultaneously with `> 12 GiB` RAM headroom; keep `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1` inside CPU worker tasks to avoid oversubscribing 16 logical threads).
   - **ZERO `@all` posts** on the board — `@mention` only the exact targeted workers.
   - **GPU Mutual Exclusion (Ring-0):** Wrap EVERY CUDA/PyTorch/Triton experiment in **`mlos gpu-lease --mode train`** (plus `mlos stamp-run --zone B` for provenance receipts); check `/sys/class/power_supply/AC0/online` before sustained >30s GPU sweeps (battery caps RTX 3080 TGP at `~55W` `SwPowerCap`; AC unlocks `80–110W`).
-- **7-Family Multi-Continent Collaborator & Verifier Council (SOP-11 — Anti-Monoculture Mandate; User-Authorized Aggressive Deployment):**
-  Never run an entire research or verification wave solely on one model family. Actively and liberally deploy across ALL 7 live model families (always exporting `PYTHONDONTWRITEBYTECODE=1` on read-only external CLI audits and cleaning `/home/shahid/.cache/aletheia-snaps/*` once durable verdicts are logged):
-  | Channel / Tier | Verified Live Model ID | Architecture / Family | Speed–Intelligence Role |
+- **12-Family Multi-CLI Planetary Collaborator & Verifier Council (SOP-11 — Anti-Monoculture Mandate; User-Authorized Aggressive Deployment):**
+  Never run an entire research or verification wave solely on one model family. Actively and liberally deploy across ALL 6 live CLI pathways & 12+ frontier model families (always exporting `PYTHONDONTWRITEBYTECODE=1` on read-only external CLI audits and cleaning `/home/shahid/.cache/aletheia-snaps/*` once durable verdicts are logged):
+  | Channel / CLI | Verified Live Model IDs | Architecture / Family | Routed Strength & Role |
   |---|---|---|---|
   | **Native Swarm (Core)** | `gemini-4-neon-xhigh` / `gemini-4-hydrogen-xhigh` | Google Gemini 4 | Core swarm orchestration, multi-track builds, verification |
-  | **Native Swarm (Claude)** | `claude-opus-5-5-high` / `claude-sonnet-5-5-high` | Anthropic Claude 5.5 | **System design, elegant code & clean architecture**, formal elegance, cross-org PR craft |
-  | **xAI Grok CLI (Heavy)** | `grok -m grok-4.7 --reasoning-effort high` | xAI Grok 4.7 | **Hardcore physical, thermal, structural, manufacturing & bare-metal silicon engineering** (`aska-physical/optifab`, trusses/CFRP/cooling, PTX/C11/Rust) |
-  | **xAI Grok CLI (Fast)** | `grok -m grok-4.7-build-fast` | xAI Grok 4.7 Fast | Rapid hardcore systems/build auditing, pre-freeze engineering checks |
-  | **Vibe Tier 1 (Heavy)** | `vibe --model mistral-large-4-0` | Mistral Large 4 (Europe) | Deepest alternating reasoning, frontier math/systems synthesis, steelmanning (`$250` budget) |
-  | **Vibe Tier 2 (Heavy-Mid)** | `vibe --model zai-glm-5-3` | GLM 5.3 (East Asia) | Independent cross-family adversarial verification, proof/code audit |
-  | **Vibe Tier 3 (Smart Fast)** | `vibe --model zai-glm-5-3-flash` | GLM 5.3 Flash (East Asia) | Smart rapid cross-family code/PR review, Lean R12 red-teaming, bug hunting |
-  | **Vibe Tier 4 (Bulk)** | `vibe --model deepseek-v4-1-flash-1017` | DeepSeek V4.1 Flash (East Asia) | Superspeed bulk technical sweeps, multi-file parity/R11/gate scans |
+  | **Native Swarm + Claude Code** | `claude-opus-5-5-high`, `claude-sonnet-5-5-high`, `claude -p` (`2.1.332`, Opus) | Anthropic Claude 5.5 / Opus | **System design, clean architecture, elegant code & formal elegance** (native board + separate standalone CLI quota) |
+  | **xAI Grok CLI (`1.0.92`)** | `grok -m grok-4.7 --reasoning-effort high`, `grok-4.7-build-fast` | xAI Grok 4.7 | **Hardcore physical, thermal, structural, manufacturing & bare-metal silicon engineering** (Tesla/SpaceX DNA $\to$ `optifab`, CFRP/trusses/venturi, PTX/C11/Rust) |
+  | **OpenCode CLI (`v2.4.1`)** | `opencode-go/gpt-6-luna`, `deepseek-v4-pro`, `qwen4-max`, `kimi-k3.1-pro`, `minimax-m3`, `mimo-v2.6-pro`, `hy4` | OpenAI / DeepSeek Pro / Alibaba / Moonshot / MiniMax / Xiaomi / Tencent | Independent frontier cross-family proofs, Qwen-on-Qwen specialist review, GPT-6 & DeepSeek V4 Pro adversarial verification |
+  | **CommandCode CLI (`1.93.3`)** | `thinkingmachines/inkling-2-mini` (+ `105` models) | Thinking Machines + OSS | Direct live looped-transformer collaboration (`M1-H1`/S96) & 105-model coding bench |
+  | **Hermes Agent (`v0.23.4`)** | `hermes chat -q ... --oneshot -Q` (`nous` / `krea-3` / `moa`) | Nous Research | Autonomous multi-provider agent & Mixture-of-Agents (`moa`) |
+  | **Vibe CLI (`3.1.4`, `$250` budget)** | Tier 1 `mistral-large-4-0`, Tier 2 `zai-glm-5-3`, Tier 3 `zai-glm-5-3-flash`, Tier 4 `deepseek-v4-1-flash-1017` | Mistral / GLM / DeepSeek Flash | Alternating frontier theory (`ML4`), heavy cross-family audit (`GLM 5.3`), smart fast PR/red-team (`GLM Flash`), superspeed bulk sweeps (`DS Flash`) |
 
 ## Step 5 — Live GitHub Safety, Early-Dissemination & Non-Bypass Checklist
 - Before EVERY GitHub push/PR/review/comment: verify live `isPrivate`, `state`, `isDraft`, `headRefOid`, and `mergeable`.

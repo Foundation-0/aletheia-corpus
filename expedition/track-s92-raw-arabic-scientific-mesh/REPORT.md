@@ -2,7 +2,7 @@
 
 - **Track ID:** `TRACK-S92-RAW-ARABIC-SCIENTIFIC-MESH`
 - **Schema Version:** `s92-raw-arabic-scientific-mesh/v1`
-- **Governance Standard:** Aletheia v2.1 (`OWN_TERMS_FIRST`, Law 2b, Law 4 honest novelty ceiling, Law 5 explicit non-commutativity obstruction, Zone-B I/O & JSON hardening, R10+ Lean proof auditing)
+- **Governance Standard:** Aletheia v2.1 (`OWN_TERMS_FIRST`, Law 2b, Law 4 honest novelty ceiling, Law 5 explicit non-commutativity obstruction, Zone-B I/O & JSON hardening, R12 Lean proof auditing & env scrubbing)
 - **Prior Art Attribution (`N0`):** All pure-Arabic layered cohesion methodology (`raw`, `rasm`, `light_stem`, `root`), $B = 250$ deterministic LCG multi-shuffle empirical rank $p$-values, exact pure-$\mathbb{Q}$ Holm-Bonferroni adjustment at $\alpha = 1/20$, two-instrument translation edge-loss measurements, explicit retraction of naive absolute-overlap ladder ordering, and Open Issues `#8` (stemmer convention sensitivity range) and `#9` (per-layer lift ordering without overclaiming) originate in **`Foundation-0/bayt-al-hikma`** (`AUDIT-091-V2`, `AUDIT-094-V2`, `AUDIT-092R2`, `AUDIT-095R`, `PREREGISTERED_HYPOTHESES.md`) and are explicitly credited here as **`N0` prior art**.
 - **Track S92 Novelty Classification (Law 4 Honest Ceiling):** **`N1`** (`0` `N2` claims) — novel live empirical synthesis applying `bayt-al-hikma`'s `OWN_TERMS_FIRST` pure-Arabic methodology directly to `12` untranslated classical Arabic scientific primary treatises (`1,500,610` Arabic tokens across `6` disciplines) and `12` parallel Arabic-English scientific catalogs (`148` entries), integrated with exact pure-$\mathbb{Q}$ higher-order `K_12` simplicial/Schur conductance operators (`⧄`), heterogeneous English silo-cut Schur collapse, Law-5 live dotless `rasm` homography witnesses, and an `18`-theorem pure-`Init` `Lean 4.36.0` companion.
 
@@ -20,9 +20,9 @@ Under independent per-edge translation retention $r = 1 - \ell \in (0, 1)$, a $k
 |---|---:|---:|---:|---:|---:|---:|
 | `bayt-al-hikma` Sahih 7-root (`AUDIT-091-V2`) | `3734/7335` | `3601/7335` | `50.9066%` | **`88.1677%`** | **`98.6000%`** | **`99.9187%`** |
 | `bayt-al-hikma` Pickthall 7-root (`AUDIT-091-V2`) | `1933/2934` | `1001/2934` | `65.8828%` | **`96.0288%`** | **`99.8423%`** | **`99.9979%`** |
-| `bayt-al-hikma` Sahih Same-Lemma (`AUDIT-094-V2`) | `26520/77081` | `50561/77081` | `34.4054%` | `71.7717%` | `92.0316%` | `98.5453%` |
+| `bayt-al-hikma` Sahih Same-Lemma (`AUDIT-094-V2`) | `26520/77081` | `50561/77081` | `34.4054%` | `71.7769%` | `92.0346%` | `98.5254%` |
 | `bayt-al-hikma` Sahih Cross-Lemma (`AUDIT-094-V2`) | `36842/54262` | `17420/54262` | `67.8965%` | **`96.6913%`** | **`99.8905%`** | **`99.9988%`** |
-| `bayt-al-hikma` Pickthall Same-Lemma (`AUDIT-094-V2`) | `35423/77081` | `41658/77081` | `45.9556%` | `84.2143%` | `97.5081%` | `99.7878%` |
+| `bayt-al-hikma` Pickthall Same-Lemma (`AUDIT-094-V2`) | `35423/77081` | `41658/77081` | `45.9556%` | `84.2147%` | `97.5082%` | `99.7874%` |
 | `bayt-al-hikma` Pickthall Cross-Lemma (`AUDIT-094-V2`) | `39773/54262` | `14489/54262` | `73.2981%` | **`98.0962%`** | **`99.9638%`** | **`99.9998%`** |
 | Live Bilingual Scientific Catalogs (`stem_v1`, overall) | `345/664` | `319/664` | `51.9578%` | **`88.9116%`** | **`98.7705%`** | **`99.9345%`** |
 | Live Bilingual Scientific Catalogs (`stem_v1`, **cross-disc**) | `78/85` | `7/85` | **`91.7647%`** | **`99.9441%`** | **`99.999969%`** | **`99.99999999%`** |
@@ -65,7 +65,7 @@ Under independent per-edge translation retention $r = 1 - \ell \in (0, 1)$, a $k
 | `stem_v1` (Bayt) | `0.080648` | `0.045964` | `1.754578×` | `12/12` | `0.010942` | `0.006165` | `1.774917×` | `12/12` |
 | `stem_v2` (Ext.) | `0.083364` | `0.047580` | `1.752072×` | `12/12` | `0.011256` | `0.006352` | `1.771969×` | `12/12` |
 
-- **Honest Per-Layer Nuance (No Overclaiming, Issue `#9`):** True `dotless_rasm` strictly **reverses** local lift below `raw` (`1.712702× < 1.721390×` Jaccard; `1.682231× < 1.690203×` Rényi-2) despite higher absolute overlap (`0.064253 > 0.061928`), confirming Lean Theorem 18 (`rasm_lift_reversal_criterion`). Conversely, on dense scientific prose, morphological light stemming (`stem_v1`: `1.754578×`; `stem_v2`: `1.752072×`, sensitivity delta only `0.002506×` per Issue `#8`) rises modestly *above* `raw` because scientific prose inflects recurring domain terms cleanly without cross-root homography.
+- **Honest Per-Layer Nuance (No Overclaiming, Issue `#9`):** True `dotless_rasm` strictly **reverses** local lift below `raw` (`1.712702× < 1.721390×` Jaccard; `1.682231× < 1.690203×` Rényi-2) despite higher absolute overlap (`0.064253 > 0.061928`), instantiating the premises and necessary null-inflation criterion of Lean Theorem 18 (`rasm_lift_reversal_criterion`, which proves that whenever observed overlap rises while lift reverses, the null baseline must strictly inflate: `null_r < null_m`). Conversely, on dense scientific prose, morphological light stemming (`stem_v1`: `1.754578×`; `stem_v2`: `1.752072×`, sensitivity delta only `0.002506×` per Issue `#8`) rises modestly *above* `raw` because scientific prose inflects recurring domain terms cleanly without cross-root homography.
 - **Honest Single-Treatise Outlier:** Al-Battani's *Zij al-Sabi'* (`battani_zij`, tabular astronomical opening) fails individual `B=250` Jaccard Holm-Bonferroni on `raw` (`17/250`) and `dotless_rasm` (`47/250`), leaving `11/12` treatises rejected on `raw`/`dotless_rasm` while achieving `12/12` on `stem_v1`/`stem_v2` and `12/12` on Rényi-2 across all 4 layers.
 
 **B. Full-Text Cross-Treatise `K_12` (`66` Pairs, `1,500,610` Tokens, Algorithmic Top-50 Function-Word Strip, `B = 250`):**
@@ -89,7 +89,7 @@ On the empirical `stem_v1` `K_12` conductance mesh ($w_{ij} = \max(1, \lfloor (1
   - $k=3$ tetrahedra (`495`): `494/495` (`99.7980%`) cross-disciplinary (`min=22`, `max=123`, `mean=38.929293`)
   - $k=4$ 5-cells (`792`): **`792/792` (`100.0000%`) cross-disciplinary** (`min=22`, `max=122`, `mean=33.175505`)
 - **Raw-Arabic `K_12` Exact Schur Compounding (`⧄`):** Sylvester $LDL^\top$ inertia **`[11, 0, 1]`**, exact Foster sum **`11/1`**, **`66/66` edges strictly Schur-compounded** (`2.248271×` to `14.103075×` over direct pairwise weight), mean effective conductance `437.360494` (`within = 563.121629`, `cross = 414.903149`).
-- **Uniform English Thinning (`C_eff(rG) = r C_eff(G)`, Lean Theorems 13–14):**
+- **Uniform English Thinning (`C_eff(rG) = r C_eff(G)` verified in exact pure-$\mathbb{Q}$ on the full `K_12` graph Laplacian by `s92_raw_arabic_mesh_oracle.py`; scalar `Nat` multiplicative thinning/inflation monotonicity and 2-edge series-branch scaling monotonicity formalized in Lean Theorems 13–15):**
   - Sahih (`r = 3601/7335`): mean $C_{\text{eff}} = 214.715084$ (`-50.91%`, resistance inflation `2.036934×`).
   - Pickthall (`r = 1001/2934`): mean $C_{\text{eff}} = 149.215356$ (`-65.88%`, resistance inflation `2.931069×`).
   - Bilingual Catalog Overall (`r = 319/664`): mean $C_{\text{eff}} = 210.117466$ (`-51.96%`, resistance inflation `2.081505×`).
@@ -143,14 +143,14 @@ Across `12` real parallel Arabic-English scientific catalogs (`148` parallel ent
 
 ## 5. Pure-`Init` `Lean 4.36.0` Companion (`RawArabicHigherOrderMesh.lean`)
 
-`RawArabicHigherOrderMesh.lean` (`2953405d9b4671a59333ae65909132c137605cbc4969ed6167b078495295fc23`) proves **`18` formal theorems** (including `14` universal `∀` theorems plus `4` exact computational witnesses; `0` external imports, `0` warnings, `0` `Classical.choice`, `0` `sorryAx`, `0` quotes/guillemets, axioms $\subseteq \{\text{propext}, \text{Quot.sound}\}$):
+`RawArabicHigherOrderMesh.lean` (`07e704dfcc828312190885a1c6aa779670522c6689085c38da3bd7508b800ba9`) proves **`18` gated formal theorems** (plus `3` supporting `Nat` power helpers; `21` theorem declarations total, including `14` universal `∀` gated theorems plus `4` exact computational witnesses; `0` external imports, `0` warnings, `0` `Classical.choice`, `0` `sorryAx`, `0` quotes/guillemets, axioms $\subseteq \{\text{propext}, \text{Quot.sound}\}$):
 1. `simplex_edge_count_doubled` & `simplex_edge_counts_k1_to_k4` & `k12_simplicial_face_counts` & `simplex_edge_strict_step`
 2. `pow_strict_lt_of_lt` & `super_exponential_simplex_collapse` & `simplex_decay_step_amplification`
 3. `triangle_collapse_below_half_retention` & `tetrahedron_collapse_below_half_retention` & `five_cell_collapse_below_half_retention`
 4. `bayt_sahih_higher_order_thresholds` & `bayt_pickthall_higher_order_thresholds`
-5. `schur_conductance_strict_thinning` & `schur_effective_resistance_inflation` & `schur_series_branch_strict_monotone`
+5. `schur_conductance_strict_thinning` & `schur_effective_resistance_inflation` & `schur_series_branch_strict_monotone` *(scalar `Nat` multiplicative thinning/inflation inequalities and 2-edge series-branch scaling monotonicity; full `K_12` graph-Laplacian $LDL^\top$ inertia `[11,0,1]`, Foster `11/1`, and exact Schur effective conductances are computed and verified in exact pure-$\mathbb{Q}$ by `s92_raw_arabic_mesh_oracle.py`)*
 6. `cross_lemma_fracture_amplification`
-7. `rasm_homography_collision_inflation` & `rasm_lift_reversal_criterion`
+7. `rasm_homography_collision_inflation` & `rasm_lift_reversal_criterion` *(proving the necessary null-inflation criterion `null_r < null_m` implied by observed-overlap rise and lift reversal)*
 
 ---
 
@@ -161,7 +161,7 @@ Across `12` real parallel Arabic-English scientific catalogs (`148` parallel ent
 python3 -I -B verify_s92_raw_arabic_mesh.py --check s92_raw_arabic_mesh_certificate.json
 python3 -I -B verify_s92_raw_arabic_mesh.py --standalone | cmp - s92_raw_arabic_mesh_certificate.json
 
-# 2. Verify Pure-Init Lean 4.36.0 companion (R10+ static scan + SHA-256 pin + live lean --stdin axioms)
+# 2. Verify Pure-Init Lean 4.36.0 companion (R12 static scan + SHA-256 pin + scrubbed live lean --stdin axioms)
 python3 -I -B verify_s92_raw_arabic_mesh.py --verify-lean
 
 # 3. Optional: verify all 26 on-disk primary dataset files (read-only)

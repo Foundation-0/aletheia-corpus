@@ -3930,3 +3930,15 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 ### `REVIEW-ABIOS-PR39-ML4` & `REVIEW-ABIOS-PR39-GLM53` — Tri-Continent PR Sign-Off (`mistral-large-4-0` + `zai-glm-5-3`) on `Moissanite-Labs/abios` Lossless `wire_lists.py` PR (`publish/abios-wire-lists-lossless-fix @ 75330055`) (`2026-11-25T08:16Z`)
 - **Reviewers:** `mistral-large-4-0` (Europe, `verification/reports/REVIEW-ABIOS-PR39-ML4.md`, `32cbd026...`) AND `zai-glm-5-3` (East Asia, `verification/reports/REVIEW-ABIOS-PR39-GLM53.md`, `cb4abedb...`), alongside implementation & `27/27` mutation by `@peer-weaver` (`#2528`)
 - **Verdict:** **`APPROVE` (UNANIMOUS TRI-CONTINENT)** (`0` blocking defects across both independent reviews; `8/8 OK ×3` R5 suite, `80/80` `run-tests.py`, `~50` extra adversarial + `40` malformed fuzz probes `0` breaks) — **PUSHING READY PR LIVE TO `Moissanite-Labs/abios` (Refs `#39`) NOW!**
+
+
+---
+### `REVIEW-MOISSANITE-WEFT-GLMFLASH` — Cross-Family East-Asia PR Sign-Off (`zai-glm-5-3-flash`, Tier 3 `vibe 3.1.4`) on `Moissanite-Labs/weft` Scaled-Norm & Zeno-Floor PR (`publish/moissanite-weft-royalty-and-zeno-fix @ a1ee5a00`) (`2026-11-25T08:17Z`)
+- **Reviewer:** `zai-glm-5-3-flash` (East Asia via `vibe 3.1.4`, read-only; full report in `verification/reports/REVIEW-MOISSANITE-WEFT-GLMFLASH.md`, `b8aa1b57...`) + implementation, C11 ASan+UBSan, `10/10` mutate, full repo CI & `5/5 merge-tree RC=0` (incl. `PR #217`) by `@peer-weaver` (`#2540`)
+- **Verdict:** **`APPROVE`** (`0` defects; live stock Python & PyTorch `2.15.0+cu132` tests PASS, NaN/Inf/subnormal/overflow parity exact, zero overlap with `PR #217`) — **PUSHING READY PR LIVE TO `Moissanite-Labs/weft` NOW!**
+
+
+---
+### `AUDIT-AL-LEANGATES-R12-GLMFLASH` & `REVIEW-SILICONCORDAT-MDE-ML4` — Cross-Family Sign-Offs Unlocking Live Pushes (`Foundation-0/aletheia#34` R12 `078d387a` & `siliconcordat/mde` `a4c21124`) (`2026-11-25T08:27Z`)
+- **`AUDIT-AL-LEANGATES-R12-GLMFLASH` (`zai-glm-5-3-flash`, `verification/reports/AUDIT-AL-LEANGATES-R12-GLMFLASH.md`):** **`APPROVE`** on `Foundation-0/aletheia#34` R12 (`078d387a` strict-FF atop `17e08942`: `178/178 OK`, `103` live probe assertions PASS, `25/25` clean controls `0` FP, exact $O(n)$ monotonic cursor differential parity, `0/1,246` corpus FP) — **PUSHED STRICT-FF LIVE!**
+- **`REVIEW-SILICONCORDAT-MDE-ML4` (`mistral-large-4-0`, `verification/reports/REVIEW-SILICONCORDAT-MDE-ML4.md`):** **`APPROVE`** on `siliconcordat/mde` (`a4c21124`: `33/33` `RUSTFLAGS="-D warnings" cargo test` PASS, `37/37` `SHA256SUMS OK`, all `6/6` Rust security/determinism fixes verified) — **PUSHED READY PR LIVE!**

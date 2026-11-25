@@ -165,7 +165,6 @@ WIP_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s98",
     "track-s101",
     "track-s102",
-    "track-s103",
     "track-s104",
     "track-s105",
     "track-s106",
@@ -1472,6 +1471,7 @@ class CorpusBuilder:
             "sync-s20-s96-precompact2500": "Incremental Pre-Compaction Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S94 + S96 incl. S93 Omega94, S96 Beyond-LoRA/Inkling2, S86/S90/S92/S94 R2, aletheia#34 R11, 474/474 Lean4 + Portals 1-107 + SOP-9/10 Runbook)",
             "sync-s20-s100-portal107": "Incremental Sync Snapshot (21 Agents + Track S19a..S19d + Track S20a..S94 + S96 + S100 Tokenpage/ABIOS/M1-Max Handoff + Portal 107 CS-07 Fix & siliquant@689a9456 + 474/474 Lean4 + Living Docs)",
             "sync-s20-s100-portal108-sop11": "Incremental Sync Snapshot (22 Agents incl. claude-architect + Track S19a..S19d + Track S20a..S94 + S96 + S99..S100 + Portal 108 SOP-11 7-Family Council & Cross-Family Reports + siliconcordat/weft#13 + Living Docs)",
+            "sync-s20-s103-precompact2553": "Incremental Pre-Compaction Sync Snapshot (22 Agents + Track S19a..S19d + Track S20a..S94 + S96 + S99..S100 + S103 Exoplanets 19/19 Lean4 + S85 R2 + 12-Family SOP-11 Council Reports + 5-Org PR Wave + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1501,7 +1501,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s94`, `track-s96`, `track-s99..s100` incl. `S99` Optifab 5-Org Convergence, `S100` Tokenpage/ABIOS/M1-Max Handoff, `S86`/`S90`/`S92`/`S94` R2, `S93` $\\omega_F=9/4$, `S96` Beyond-LoRA & `Inkling-2-Mini`, `474/474` live pure-Init Lean 4.36.0 kernel theorems, `aletheia#34` R11, `aletheia#69` merged `33869737`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/` incl. SOP-9/10/11 `ALETHEIA_POST_COMPACTION_RUNBOOK.md`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. 7-family council `COLLAB-*`/`AUDIT-*`/`BULK-*`/`REDTEAM-R12-*`/`REVIEW-*`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Portals 1-108), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s94`, `track-s96`, `track-s99..s100`, `track-s103` incl. `S103` Exoplanets Frontier Audit `19/19` Lean thms, `S85` R2, `S99` Optifab 5-Org Convergence, `S100` Tokenpage/ABIOS/M1-Max Handoff, `S86`/`S90`/`S92`/`S94` R2, `S93` $\\omega_F=9/4$, `S96` Beyond-LoRA & `Inkling-2-Mini`, `474/474` live pure-Init Lean 4.36.0 kernel theorems, `aletheia#34` R12), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/` incl. 12-family `SOP-11` `ALETHEIA_POST_COMPACTION_RUNBOOK.md`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. 12-family council `COLLAB-*`/`AUDIT-*`/`BULK-*`/`REDTEAM-R12-*`/`REVIEW-*`, `cartography/` incl. `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Portals 1-108), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }

@@ -794,8 +794,16 @@ class TestS92RawArabicMeshR5(unittest.TestCase):
             h["rejected_at_alpha"][k0] = False
             h["rejected_count"] = 5
         tamper(fail_bi_holm, "HOLM_RECOMP_EQ")
-        tamper(lambda p: p["pillar3_bilingual_scientific_catalogs"].__setitem__("sensitivity_variants", []), "P3_SV_TYPE")
-        tamper(lambda p: p["pillar3_bilingual_scientific_catalogs"]["sensitivity_variants"].pop("stem_v1__en_min5"), "P3_SV_LEN")
+        tamper(lambda p: p["pillar3_bilingual_scientific_catalogs"].__setitem__("sensitivity_variants", []), "P3_SV_KEYS_TYPE")
+        tamper(lambda p: p["pillar3_bilingual_scientific_catalogs"]["sensitivity_variants"].pop("stem_v1__en_min5"), "P3_SV_KEYS")
+        # Exact boundary P3_BG_LE1 (1.000000 passes, 1.000001 fails)
+        p_bg_eq = copy.deepcopy(self.cert["payload"])
+        p_bg_eq["pillar3_bilingual_scientific_catalogs"]["sensitivity_variants"]["stem_v1__en_min5"]["bg_en_loss_dec6"] = "1.000000"
+        self.assertTrue(V.secondary_audit_payload(p_bg_eq))
+        tamper(
+            lambda p: p["pillar3_bilingual_scientific_catalogs"]["sensitivity_variants"]["stem_v1__en_min5"].__setitem__("bg_en_loss_dec6", "1.000001"),
+            "P3_BG_LE1",
+        )
         # Exact equality ov_f == bg_f == Fraction(1, 2) (kills M183!)
         def eq_bi_ov_bg(p):
             v = p["pillar3_bilingual_scientific_catalogs"]["sensitivity_variants"]["stem_v1__en_min5"]
@@ -849,6 +857,231 @@ class TestS92RawArabicMeshR5(unittest.TestCase):
             self._expect_verify_err(lambda cf=c_f: V.verify_certificate_object(cf, full_replay=False))
             self._expect_verify_err(lambda cf=c_f: V.verify_certificate_object(cf, full_replay=True))
 
+        # AUDIT-192R2 S92-R2-01 (C01..C04): strict str on prior_art_n0 across SEC, FR0, FR1, and CLI --check (rc=2)
+        with tempfile.TemporaryDirectory() as td_c:
+            for idx_c, bad_n0 in enumerate((None, 12345, {"bayt-al-hikma": 1}, ["bayt-al-hikma"])):
+                p_c = copy.deepcopy(self.cert["payload"])
+                p_c["novelty_classification"]["prior_art_n0"] = bad_n0
+                c_c = _resign_cert(p_c)
+                self._expect_verify_err(lambda pc=p_c: V.secondary_audit_payload(pc), "INVALID_STR")
+                self._expect_verify_err(lambda cc=c_c: V.verify_certificate_object(cc, full_replay=False), "INVALID_STR")
+                self._expect_verify_err(lambda cc=c_c: V.verify_certificate_object(cc, full_replay=True), "INVALID_STR")
+                cf_p = Path(td_c) / f"c0{idx_c + 1}.json"
+                cf_p.write_bytes(V.canonical_json_bytes(c_c))
+                self.assertEqual(V.main(["--check", str(cf_p)]), 2)
+
+        # AUDIT-192R2 S92-R2-02 (F15..F23) & exact mutation-killing boundaries on SEC, FR0, and FR1!
+        # F23 boundaries: vocab_raw <= token_count, vocab_stem_v1 <= vocab_raw, vocab_stem_v2 <= vocab_stem_v1
+        p_voc_eq = copy.deepcopy(self.cert["payload"])
+        t0 = p_voc_eq["pillar1_raw_arabic_k12_mesh"]["treatises"][0]
+        t0["vocab_raw"] = t0["token_count"]
+        t0["vocab_stem_v1"] = t0["vocab_raw"]
+        t0["vocab_stem_v2"] = t0["vocab_stem_v1"]
+        self.assertTrue(V.secondary_audit_payload(p_voc_eq))
+        tamper(lambda p: p["pillar1_raw_arabic_k12_mesh"]["treatises"][0].__setitem__("vocab_raw", p["pillar1_raw_arabic_k12_mesh"]["treatises"][0]["token_count"] + 1), "INT_TOO_LARGE")
+        tamper(lambda p: p["pillar1_raw_arabic_k12_mesh"]["treatises"][0].__setitem__("vocab_stem_v1", p["pillar1_raw_arabic_k12_mesh"]["treatises"][0]["vocab_raw"] + 1), "INT_TOO_LARGE")
+        tamper(lambda p: p["pillar1_raw_arabic_k12_mesh"]["treatises"][0].__setitem__("vocab_stem_v2", p["pillar1_raw_arabic_k12_mesh"]["treatises"][0]["vocab_stem_v1"] + 1), "INT_TOO_LARGE")
+
+        # F17 & F18 exact boundaries on W=20 rates in (0, 1], Battani p in (0, 1], and dotless_rasm local R^2 reversal
+        p_w20_eq = copy.deepcopy(self.cert["payload"])
+        w_s2 = p_w20_eq["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["stem_v2"]
+        w_s2["pooled_jaccard_obs_dec6"] = "1.000000"
+        w_s2["pooled_jaccard_null_dec6"] = "0.500000"
+        w_s2["pooled_jaccard_lift_dec6"] = "2.000000"
+        w_s2["pooled_r2_obs_dec6"] = "1.000000"
+        w_s2["pooled_r2_null_dec6"] = "0.500000"
+        w_s2["pooled_r2_lift_dec6"] = "2.000000"
+        w_s2["holm_jaccard_battani_p_adj_dec6"] = "1.000000"
+        self.assertTrue(V.secondary_audit_payload(p_w20_eq))
+        def mut_w20_jo_gt1(p):
+            w = p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["stem_v2"]
+            w["pooled_jaccard_obs_dec6"] = "1.000001"
+            w["pooled_jaccard_null_dec6"] = "0.500000"
+            w["pooled_jaccard_lift_dec6"] = "2.000002"
+        tamper(mut_w20_jo_gt1, "W20_JO_LE1")
+        def mut_w20_jn_gt1(p):
+            w = p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["stem_v2"]
+            w["pooled_jaccard_obs_dec6"] = "1.000000"
+            w["pooled_jaccard_null_dec6"] = "1.000001"
+            w["pooled_jaccard_lift_dec6"] = "1.000001"
+        tamper(mut_w20_jn_gt1, "W20_JN_LE1")
+        def mut_w20_ro_gt1(p):
+            w = p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["stem_v2"]
+            w["pooled_r2_obs_dec6"] = "1.000001"
+            w["pooled_r2_null_dec6"] = "0.500000"
+            w["pooled_r2_lift_dec6"] = "2.000002"
+        tamper(mut_w20_ro_gt1, "W20_RO_LE1")
+        def mut_w20_rn_gt1(p):
+            w = p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["stem_v2"]
+            w["pooled_r2_obs_dec6"] = "1.000000"
+            w["pooled_r2_null_dec6"] = "1.000001"
+            w["pooled_r2_lift_dec6"] = "1.000001"
+        tamper(mut_w20_rn_gt1, "W20_RN_LE1")
+        tamper(lambda p: p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["raw"].__setitem__("holm_jaccard_battani_p_adj_dec6", "0.000000"), "W20_BAT_P_RANGE")
+        tamper(lambda p: p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["raw"].__setitem__("holm_jaccard_battani_p_adj_dec6", "1.000001"), "W20_BAT_P_RANGE")
+        def eq_w20_rasm_r2_abs(p):
+            w20 = p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]
+            w20["dotless_rasm"]["pooled_r2_obs_dec6"] = w20["raw"]["pooled_r2_obs_dec6"]
+            ro = V.require_dec6_fraction(w20["dotless_rasm"]["pooled_r2_obs_dec6"], "ro")
+            rn = V.require_dec6_fraction(w20["dotless_rasm"]["pooled_r2_null_dec6"], "rn")
+            w20["dotless_rasm"]["pooled_r2_lift_dec6"] = O.format_exact_decimal(ro / rn)
+        tamper(eq_w20_rasm_r2_abs, "W20_RASM_R2_ABS_ORDER")
+        def eq_w20_rasm_r2_lift(p):
+            w20 = p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]
+            raw_rl = V.require_dec6_fraction(w20["raw"]["pooled_r2_lift_dec6"], "rl")
+            m_ro = V.require_dec6_fraction(w20["dotless_rasm"]["pooled_r2_obs_dec6"], "mro")
+            w20["dotless_rasm"]["pooled_r2_null_dec6"] = O.format_exact_decimal(m_ro / raw_rl)
+            w20["dotless_rasm"]["pooled_r2_lift_dec6"] = w20["raw"]["pooled_r2_lift_dec6"]
+        tamper(eq_w20_rasm_r2_lift, "W20_RASM_R2_LIFT_REV")
+
+        # F19 exact pins: uniform Sahih/Pickthall/bilingual & het cross retention pinned to N0/P3 ladders
+        def _mut_uni_ret(p, uk):
+            sch = p["pillar1_raw_arabic_k12_mesh"]["schur_conductance_and_silo_collapse"]
+            rm = V.require_dec6_fraction(sch["raw_arabic_k12"]["mean_ceff_dec6"], "rm")
+            ub = sch[uk]
+            rf = Fraction(1, 2)
+            ub["retention_exact"] = "1/2"
+            ub["retention_dec6"] = "0.500000"
+            ub["mean_ceff_dec6"] = O.format_exact_decimal(rm * rf)
+            ub["effective_resistance_inflation_dec6"] = "2.000000"
+        tamper(lambda p: _mut_uni_ret(p, "uniform_sahih_thinning"), "UNI_SAHIH_RET_PIN")
+        tamper(lambda p: _mut_uni_ret(p, "uniform_pickthall_thinning"), "UNI_PICK_RET_PIN")
+        tamper(lambda p: _mut_uni_ret(p, "uniform_bilingual_catalog_thinning"), "UNI_BI_RET_PIN")
+        def _mut_het_rc_pin(p):
+            h = p["pillar1_raw_arabic_k12_mesh"]["schur_conductance_and_silo_collapse"]["heterogeneous_english_silo_cut_k12"]
+            h["cross_edge_retention_exact"] = "1/10"
+            h["cross_edge_retention_dec6"] = "0.100000"
+        tamper(_mut_het_rc_pin, "HET_CROSS_RET_PIN")
+
+        # F15 & F16 exact boundaries on het retentions (0,1), positive mean_ceffs, and collapses in (0,1)
+        def _mut_het_rc_zero(p):
+            h = p["pillar1_raw_arabic_k12_mesh"]["schur_conductance_and_silo_collapse"]["heterogeneous_english_silo_cut_k12"]
+            h["cross_edge_retention_exact"] = "0/1"
+            h["cross_edge_retention_dec6"] = "0.000000"
+        tamper(_mut_het_rc_zero, "HET_RC_POS")
+        def _mut_het_rw_one(p):
+            h = p["pillar1_raw_arabic_k12_mesh"]["schur_conductance_and_silo_collapse"]["heterogeneous_english_silo_cut_k12"]
+            h["within_edge_retention_exact"] = "1/1"
+            h["within_edge_retention_dec6"] = "1.000000"
+        tamper(_mut_het_rw_one, "HET_RW_LT1")
+        tamper(lambda p: p["pillar1_raw_arabic_k12_mesh"]["schur_conductance_and_silo_collapse"]["heterogeneous_english_silo_cut_k12"].__setitem__("mean_within_ceff_dec6", "0.000000"), "HET_MW_POS")
+        tamper(lambda p: p["pillar1_raw_arabic_k12_mesh"]["schur_conductance_and_silo_collapse"]["heterogeneous_english_silo_cut_k12"].__setitem__("mean_cross_ceff_dec6", "0.000000"), "HET_MC_POS")
+        def _mut_het_w_zero(p):
+            sch = p["pillar1_raw_arabic_k12_mesh"]["schur_conductance_and_silo_collapse"]
+            rs = sch["raw_arabic_k12"]
+            h = sch["heterogeneous_english_silo_cut_k12"]
+            rw = V.require_dec6_fraction(rs["mean_within_discipline_ceff_dec6"], "rw")
+            rm = V.require_dec6_fraction(rs["mean_ceff_dec6"], "rm")
+            hmc = V.require_dec6_fraction(h["mean_cross_ceff_dec6"], "hmc")
+            hm = (10 * rw + 56 * hmc) / 66
+            h["mean_within_ceff_dec6"] = rs["mean_within_discipline_ceff_dec6"]
+            h["mean_ceff_dec6"] = O.format_exact_decimal(hm)
+            h["within_ceff_collapse_dec6"] = "0.000000"
+            h["overall_ceff_collapse_dec6"] = O.format_exact_decimal(Fraction(1, 1) - hm / rm)
+        tamper(_mut_het_w_zero, "HET_W_COLL_POS")
+        def _mut_het_cr_one(p):
+            sch = p["pillar1_raw_arabic_k12_mesh"]["schur_conductance_and_silo_collapse"]
+            rs = sch["raw_arabic_k12"]
+            h = sch["heterogeneous_english_silo_cut_k12"]
+            rm = V.require_dec6_fraction(rs["mean_ceff_dec6"], "rm")
+            hmw = V.require_dec6_fraction(h["mean_within_ceff_dec6"], "hmw")
+            hmc = Fraction(1, 1_000_000)
+            hm = (10 * hmw + 56 * hmc) / 66
+            h["mean_cross_ceff_dec6"] = "0.000001"
+            h["mean_ceff_dec6"] = O.format_exact_decimal(hm)
+            h["overall_ceff_collapse_dec6"] = O.format_exact_decimal(Fraction(1, 1) - hm / rm)
+            h["cross_ceff_collapse_dec6"] = "1.000000"
+        tamper(_mut_het_cr_one, "HET_CR_COLL_LT1")
+        def _mut_het_ov_zero(p):
+            sch = p["pillar1_raw_arabic_k12_mesh"]["schur_conductance_and_silo_collapse"]
+            rs = sch["raw_arabic_k12"]
+            h = sch["heterogeneous_english_silo_cut_k12"]
+            rw = V.require_dec6_fraction(rs["mean_within_discipline_ceff_dec6"], "rw")
+            rc = V.require_dec6_fraction(rs["mean_cross_discipline_ceff_dec6"], "rc")
+            hmw = rw - Fraction(6, 10000)
+            hmc = rc - Fraction(9, 10000)
+            hm = (10 * hmw + 56 * hmc) / 66
+            h["mean_within_ceff_dec6"] = O.format_exact_decimal(hmw)
+            h["mean_cross_ceff_dec6"] = O.format_exact_decimal(hmc)
+            h["mean_ceff_dec6"] = O.format_exact_decimal(hm)
+            h["within_ceff_collapse_dec6"] = "0.000001"
+            h["cross_ceff_collapse_dec6"] = "0.000002"
+            h["overall_ceff_collapse_dec6"] = "0.000000"
+        tamper(_mut_het_ov_zero, "HET_OV_COLL_POS")
+        def _mut_het_ov_one(p):
+            h = p["pillar1_raw_arabic_k12_mesh"]["schur_conductance_and_silo_collapse"]["heterogeneous_english_silo_cut_k12"]
+            h["mean_within_ceff_dec6"] = "0.000001"
+            h["mean_cross_ceff_dec6"] = "0.000001"
+            h["mean_ceff_dec6"] = "0.000001"
+            h["within_ceff_collapse_dec6"] = "0.999998"
+            h["cross_ceff_collapse_dec6"] = "0.999999"
+            h["overall_ceff_collapse_dec6"] = "1.000000"
+        tamper(_mut_het_ov_one, "HET_OV_COLL_LT1")
+
+        # F22 exact boundaries on thematic_roots (stem_v1_total >= d1, stem_v1_disciplines <= min(6, d1), stem_v2_total >= d2)
+        p_r_eq = copy.deepcopy(self.cert["payload"])
+        r2 = p_r_eq["pillar2_bridges_and_law5_obstruction"]["thematic_roots"][2]
+        r2["stem_v1_total"] = r2["stem_v1_docs"]
+        r2["stem_v2_total"] = r2["stem_v2_docs"]
+        self.assertTrue(V.secondary_audit_payload(p_r_eq))
+        tamper(lambda p: p["pillar2_bridges_and_law5_obstruction"]["thematic_roots"][2].__setitem__("stem_v1_total", 4), "INT_TOO_SMALL")
+        tamper(lambda p: p["pillar2_bridges_and_law5_obstruction"]["thematic_roots"][2].__setitem__("stem_v1_disciplines", 6), "INT_TOO_LARGE")
+        tamper(lambda p: p["pillar2_bridges_and_law5_obstruction"]["thematic_roots"][2].__setitem__("stem_v2_total", 4), "INT_TOO_SMALL")
+
+        # AUDIT-192R2 S92-R2-02 Full Re-Signed Forgery Regressions (F15..F23): MUST fail on SEC, FR0, AND FR1!
+        def _mut_f15(p):
+            h = p["pillar1_raw_arabic_k12_mesh"]["schur_conductance_and_silo_collapse"]["heterogeneous_english_silo_cut_k12"]
+            h["mean_within_ceff_dec6"] = "2000.000000"
+            h["mean_cross_ceff_dec6"] = "1000.000000"
+            h["mean_ceff_dec6"] = "1151.515152"
+            h["overall_ceff_collapse_dec6"] = "-1.633451"
+            h["within_ceff_collapse_dec6"] = "-2.551631"
+            h["cross_ceff_collapse_dec6"] = "-1.410201"
+        def _mut_f16(p):
+            h = p["pillar1_raw_arabic_k12_mesh"]["schur_conductance_and_silo_collapse"]["heterogeneous_english_silo_cut_k12"]
+            h["within_edge_retention_exact"] = "5/1"
+            h["within_edge_retention_dec6"] = "5.000000"
+            h["cross_edge_retention_exact"] = "-1/1"
+            h["cross_edge_retention_dec6"] = "-1.000000"
+        def _mut_f18(p):
+            w = p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["dotless_rasm"]
+            w["pooled_r2_obs_dec6"] = "0.020000"
+            w["pooled_r2_null_dec6"] = "0.005000"
+            w["pooled_r2_lift_dec6"] = "4.000000"
+        def _mut_f21(p):
+            p3 = p["pillar3_bilingual_scientific_catalogs"]
+            old_sv = p3["sensitivity_variants"]
+            vals = list(old_sv.values())
+            p3["sensitivity_variants"] = {f"fake_{i}": vals[i] for i in range(6)}
+            p3["holm_6_variants"] = O.holm_bonferroni_exact({f"fake_{i}": Fraction(1, 251) for i in range(6)})
+        def _mut_f22(p):
+            r = p["pillar2_bridges_and_law5_obstruction"]["thematic_roots"][0]
+            r["stem_v1_docs"] = 1
+            r["zero_treatises_s1_count"] = 11
+            r["stem_v1_disciplines"] = 6
+        def _mut_f23(p):
+            t = p["pillar1_raw_arabic_k12_mesh"]["treatises"][0]
+            t["vocab_raw"] = t["token_count"] + 100000
+            t["vocab_dotless_rasm"] = t["token_count"] + 50000
+        forgeries_r2 = (
+            _mut_f15,
+            _mut_f16,
+            lambda p: p["pillar1_raw_arabic_k12_mesh"]["within_treatise_w20_b250"]["raw"].__setitem__("holm_jaccard_battani_p_adj_dec6", "-999.000000"),
+            _mut_f18,
+            lambda p: _mut_uni_ret(p, "uniform_sahih_thinning"),
+            lambda p: p["pillar3_bilingual_scientific_catalogs"]["sensitivity_variants"]["stem_v1__en_min5"].__setitem__("bg_en_loss_dec6", "999.000000"),
+            _mut_f21,
+            _mut_f22,
+            _mut_f23,
+        )
+        for fn in forgeries_r2:
+            p_f = copy.deepcopy(self.cert["payload"])
+            fn(p_f)
+            c_f = _resign_cert(p_f)
+            self._expect_verify_err(lambda pf=p_f: V.secondary_audit_payload(pf))
+            self._expect_verify_err(lambda cf=c_f: V.verify_certificate_object(cf, full_replay=False))
+            self._expect_verify_err(lambda cf=c_f: V.verify_certificate_object(cf, full_replay=True))
+
     # ------------------------------------------------------------------
     # 6. R10+ Comment-Only Lean Scanner, Axiom Parser, & Live/Lean-Less Parity
     # ------------------------------------------------------------------
@@ -892,10 +1125,31 @@ class TestS92RawArabicMeshR5(unittest.TestCase):
             "import Init", "sorry", "axiom foo : Prop", "native_decide", "Classical", "native",
             "theorem t : 1 = 1 := by decide +native",
             "def p (n : Nat) : Nat := dbg_trace (toString n); n",
+            "def p1 (n : Nat) : Nat := dbgTrace (Nat.repr n) (fun _ => n)",
+            "def p2 (n : Nat) : Nat := dbgTraceVal n",
+            "def p3 (n : Nat) : Nat := dbgTraceIfShared (Nat.repr n) n",
+            "def p4 (n : Nat) : Nat := dbgSleep 0 (fun _ => n)",
+            "def p5 (n : Nat) : Nat := dbgStackTrace (fun _ => n)",
+            "def p6 (n : Nat) : Nat := _root_.dbgTrace (Nat.repr n) (fun _ => n)",
+            "def p7 : Nat := panicWithPosWithDecl (Nat.repr 0) (Nat.repr 0) 0 0 (Nat.repr 0)",
+            "def p8 : Nat := panic! (String.ofList [])",
+            "def p9 : Nat := unreachable!",
+            "def p10 : Nat := panicCore 0 (Nat.repr 0)",
+            "@[init] def i1 : BaseIO Unit := pure ()",
+            "@[builtin_init] def i2 : BaseIO Unit := pure ()",
+            "declare_syntax_cat mycat",
+            "macro_rules",
+            "elab_rules",
             "ofReduceNat", "mkSorry", "bv_decide", "notation", "prefix", "infixl", "export",
             "terminalTacticsAsSorry",
         ):
             self._expect_verify_err(lambda t=tok: V.scan_lean_source(self.lean_src + f"\n{t}\n"), "LEAN_BANNED_TOKEN")
+        # Clean controls & private/protected theorem discovery (0 FP)
+        self.assertTrue(V.scan_lean_source(self.lean_src + "\nprivate theorem _clean_priv : 1 = 1 := rfl\nprotected theorem _clean_prot : 2 = 2 := rfl\n"))
+        priv_decl = self.lean_src.replace("theorem rasm_lift_reversal_criterion", "private theorem rasm_lift_reversal_criterion")
+        self.assertTrue(V.scan_lean_source(priv_decl))
+        prot_decl = self.lean_src.replace("theorem rasm_lift_reversal_criterion", "protected theorem rasm_lift_reversal_criterion")
+        self.assertTrue(V.scan_lean_source(prot_decl))
         missing_thm = self.lean_src.replace("theorem rasm_lift_reversal_criterion", "theorem renamed_thm")
         self._expect_verify_err(lambda: V.scan_lean_source(missing_thm), "LEAN_MISSING_THEOREM")
 
@@ -927,18 +1181,58 @@ class TestS92RawArabicMeshR5(unittest.TestCase):
             bad_utf8.write_bytes(b"\xff\xfe")
             self._expect_verify_err(lambda: V.verify_lean_proof(bad_utf8, check_pin=False), "LEAN_INVALID_UTF8")
 
-        # Non-empty stderr guard killer (works in both live & Lean-less CI!)
-        with mock.patch("shutil.which", return_value="/usr/bin/true"):
-            with mock.patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=b"", stderr=b"warn")):
-                self._expect_verify_err(lambda: V.verify_lean_proof(LEAN_PATH, check_pin=True), "LEAN_STDERR_NONEMPTY")
-            with mock.patch("subprocess.run", return_value=SimpleNamespace(returncode=1, stdout=b"", stderr=b"err")):
-                self._expect_verify_err(lambda: V.verify_lean_proof(LEAN_PATH, check_pin=True), "LEAN_COMPILE_FAILED")
+        # Scrubbed Lean env allowlist unit test (kills _scrubbed_lean_env mutants in all CI modes!)
+        hostile_keys = ("LEAN_PATH", "LEAN_OPTS", "LEAN_SRC_PATH", "LEAN_SYSROOT", "LEAN_CC", "ELAN_TOOLCHAIN", "ELAN_HOME")
+        with mock.patch.dict(os.environ, {k: "/hostile" for k in hostile_keys}, clear=False):
+            clean_env = V._scrubbed_lean_env()
+            for hk in hostile_keys:
+                self.assertNotIn(hk, clean_env)
+            self.assertIn("PATH", clean_env)
+        with mock.patch.dict(os.environ, {"LEAN_PATH": "/hostile"}, clear=True):
+            clean_bare = V._scrubbed_lean_env()
+            self.assertEqual(clean_bare, {"PATH": "/usr/bin:/bin"})
 
-        # Live vs Lean-less 0-skip parity (single fast live lean call when present)
+        # Non-empty stderr & env-scrubbing guard killer (works in both live & Lean-less CI!)
+        with mock.patch.dict(os.environ, {"LEAN_PATH": "/hostile", "LEAN_OPTS": "-Ddebug.skipKernelTC=true"}, clear=False):
+            with mock.patch("shutil.which", return_value="/usr/bin/true"):
+                with mock.patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=b"", stderr=b"warn")) as m_run:
+                    self._expect_verify_err(lambda: V.verify_lean_proof(LEAN_PATH, check_pin=True), "LEAN_STDERR_NONEMPTY")
+                    passed_env = m_run.call_args.kwargs.get("env")
+                    self.assertIsNotNone(passed_env)
+                    self.assertNotIn("LEAN_PATH", passed_env)
+                    self.assertNotIn("LEAN_OPTS", passed_env)
+                with mock.patch("subprocess.run", return_value=SimpleNamespace(returncode=1, stdout=b"", stderr=b"err")):
+                    self._expect_verify_err(lambda: V.verify_lean_proof(LEAN_PATH, check_pin=True), "LEAN_COMPILE_FAILED")
+
+        # Live vs Lean-less 0-skip parity (single fast live lean call + live LEAN_PATH Init.olean hijack immunity)
         lean_bin = shutil.which("lean")
         require_lean = os.environ.get("ALETHEIA_REQUIRE_LEAN") == "1"
         if lean_bin is not None:
             self.assertEqual(V.main(["--verify-lean"]), 0)
+            with tempfile.TemporaryDirectory() as td_hij:
+                hij_dir = Path(td_hij)
+                (hij_dir / "Init.lean").write_text(
+                    "prelude\ninductive HijackInitProof : Prop where | intro : HijackInitProof\ndef hijackTrivial : HijackInitProof := HijackInitProof.intro\n",
+                    encoding="utf-8",
+                )
+                r_init = subprocess.run(
+                    [lean_bin, "-R", str(hij_dir), "-o", str(hij_dir / "Init.olean"), str(hij_dir / "Init.lean")],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env=V._scrubbed_lean_env(),
+                    check=False,
+                )
+                self.assertEqual(r_init.returncode, 0)
+                fake_s92 = hij_dir / "FakeS92.lean"
+                fake_body = ["namespace RawArabicHigherOrderMesh"]
+                for thm in O.EXPECTED_LEAN_THEOREMS:
+                    fake_body.append(f"theorem {thm.split('.')[-1]} : HijackInitProof := hijackTrivial")
+                fake_body.append("end RawArabicHigherOrderMesh\n")
+                fake_s92.write_text("\n".join(fake_body), encoding="utf-8")
+                with mock.patch.dict(os.environ, {"LEAN_PATH": str(hij_dir)}, clear=False):
+                    # Real pinned proof still passes despite hostile LEAN_PATH; hijacked fake fails closed!
+                    self.assertTrue(V.verify_lean_proof(LEAN_PATH, check_pin=True))
+                    self._expect_verify_err(lambda: V.verify_lean_proof(fake_s92, check_pin=False), "LEAN_COMPILE_FAILED")
             old_path = os.environ.get("PATH", "")
             try:
                 os.environ["PATH"] = "/usr/bin:/bin"

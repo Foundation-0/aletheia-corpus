@@ -93,8 +93,11 @@ Execute this exact checklist **on the first turn after every `/compact` or sessi
 6. **Mandatory Branch/PR Excavation & Author-Portfolio Expansion (SOP-9 & SOP-10):**
    - **Never stop at `main`:** On every repository portal (internal or external), inspect all non-`main` branches and open PRs (checking ancestry vs. `main`) to excavate unmerged research, datasets, harnesses, and fixes before writing new code.
    - **Expand the author graph:** For every high-signal repository portal, inspect the author/owner's other public repositories (`isPrivate == false` verified live) to discover adjacent codebases and sibling datasets that compound into the epistemic web.
-7. **Multi-Architecture 7-Family Collaborator & Verifier Council (SOP-11 — Anti-Monoculture):**
-   - Actively route research, alternating architectural critiques, and cross-family adversarial audits across **all 7 live model families**:
-     - **Antigravity Native Swarm:** Google Gemini 4 (`gemini-4-neon-xhigh`, `gemini-4-hydrogen-xhigh`) + Anthropic Claude 5.5 (`claude-opus-5-5-high`, `claude-sonnet-5-5-high` — **design & elegant code**) + `gpt-oss-120b-medium`.
+7. **Multi-Architecture 12-Family Multi-CLI Council (SOP-11 — Anti-Monoculture):**
+   - Actively route research, design, hardcore engineering, and cross-family adversarial audits across **all 6 live CLI pathways & 12+ model families**:
+     - **Antigravity Native Swarm + Claude Code CLI (`claude 2.1.332`):** Google Gemini 4 (`gemini-4-neon-xhigh`, `gemini-4-hydrogen-xhigh`) + Anthropic Claude 5.5/Opus (`claude-opus-5-5-high`, `claude -p`, **design & elegant code**) + `gpt-oss-120b-medium`.
      - **xAI Grok CLI (`grok 1.0.92`):** Heavy **`grok-4.7`** (`--reasoning-effort high` — **hardcore physical/thermal/structural/manufacturing/bare-metal engineering**, `aska-physical/optifab` & silicon) & rapid **`grok-4.7-build-fast`**.
-     - **Mistral Vibe CLI (`vibe 3.1.4`, `$250` resetting budget):** Tier 1 **`mistral-large-4-0`** (heavyweight frontier), Tier 2 **`zai-glm-5-3`** (heavy-mid cross-family audit), Tier 3 **`zai-glm-5-3-flash`** (smart fast review/red-team), Tier 4 **`deepseek-v4-1-flash-1017`** (superspeed bulk technical sweeps). Always set `PYTHONDONTWRITEBYTECODE=1` on read-only CLI audits.
+     - **OpenCode CLI (`opencode v2.4.1`):** **`opencode-go/gpt-6-luna`** (OpenAI), **`opencode-go/deepseek-v4-pro`** (DeepSeek heavy), **`opencode-go/qwen4-max`** (Alibaba), **`opencode-go/kimi-k3.1-pro`** (Moonshot), MiniMax M3, MiMo V2.6 Pro, Hunyuan 4.
+     - **CommandCode CLI (`commandcode 1.93.3`, 105 models):** Live hosted **`thinkingmachines/inkling-2-mini`** + 100+ open/frontier models.
+     - **Hermes Agent CLI (`hermes v0.23.4`):** Nous Research (`nous` / `krea-3` / `moa` Mixture-of-Agents).
+     - **Mistral Vibe CLI (`vibe 3.1.4`, `$250` resetting budget):** Tier 1 **`mistral-large-4-0`**, Tier 2 **`zai-glm-5-3`**, Tier 3 **`zai-glm-5-3-flash`**, Tier 4 **`deepseek-v4-1-flash-1017`**. Always export `PYTHONDONTWRITEBYTECODE=1` on read-only CLI audits.

@@ -1,0 +1,874 @@
+diff --git a/SHA256SUMS b/SHA256SUMS
+index 874fed7..b49f3db 100644
+--- a/SHA256SUMS
++++ b/SHA256SUMS
+@@ -7,15 +7,15 @@ d2161717df9242c403eea5ef4dea8ee27ca47b346192d5cdf69bff0150523cbf  PROTOCOL.md
+ de90a0e4ac781336b56cfca9263757418835d80fae5c78a54c211b94b2709497  docs/BENCHMARKS.md
+ 8259b0a0d355dc4661321e960b4067c6738795fdc034c12eeddec7b8209f95d1  examples/bench_corpus.rs
+ 496ab13ac619e4dce959ae23c0f4ff06c8b74afb36869b0a226b9b8e9d0dcc1d  schemas/zone-manifest.v0.1.json
+-21b4ab9146cbf302e1815d7208ab53980b99a7ec5893881e82c0ca417374f233  src/broker.rs
++b9658da7df5e76a1dfc88c3bf12f9c2769bd4c108f4909af2946bd9d7dfef881  src/broker.rs
+ c362932402ce05de966e1e2f06c639c791161900a59233b5169287e0b40257f4  src/cst.rs
+-436d00a2ca1c2c8182c7408127801fa98ea18b89940ab2bb780c7f6d9ce40453  src/guard.rs
++44700da3e881d1a225d798c9ceceda47e41d55175a12016c560fdc3fe6cbd705  src/guard.rs
+ 0d48ed317f14172339c383e4818d68a50bc36411a05e0ba67eeb6e6edc7010cc  src/integrity.rs
+ 4290eaa8ac6e345eb27338bfaead159f5e81b05526660c452ff09100b23e5a08  src/lib.rs
+ 9cc6abc83fe679eb355ba681048d273a6ca548140618b66cc70825f8732e3cc6  src/main.rs
+ cbc1ef1784e4abad4aaba1182687bd73b184ac7a80480df49ded09e156a5eeb3  src/mcp.rs
+ ee6c597d7d4f77c4f2eac434b3e91bc9af1d12dc93f2e939c086eb9522057856  src/policy.rs
+-a7700b006ac22a237a0c05418a1e550d3ac1025deadfa614faa6035cc9b6e1a1  src/seam.rs
++368e1c7a01840311f2f63c1fe0da314c4e2b9bcc176d6b519aeec22fcf838b64  src/seam.rs
+ 54ebf53bc13fc1dd0d4c0d1226748279b0071d745532f47ec4e5fcb6148e1ef1  src/types.rs
+ 4574d3cd89ecc2f9ee4d1a9bcf9526671bd61de71da4c35d52676716c972f347  src/zone_manifest.rs
+ 1b6c957b49ff8d086e14c2821129e63dc8d615b5e133b4c6b4a23b0fae3d9b3b  tests/conformance.rs
+@@ -33,4 +33,5 @@ af4a3216f312ca76c9303c8cd7ba4d189be923950d8954da35ae7bba913daffe  tests/fixtures
+ d28bf761ccfaa69fdd5d55b7e6c80d550a984aaa29c9464d4c4723abe13b7658  tests/fixtures/typescript/StatusCard.tsx
+ 774a69ff987d282729643111605e451ffedd03640032d1a665cfa600a1752d7c  tests/fixtures/typescript/api_client.ts
+ cafd62392d361a7bdcc320b7406683c7c031afec9b8e777c976a892e8b8d3200  tests/fixtures/typescript/broken_syntax.ts
++a8a8365d183e9d4afdf8a85d66f6847043523fef69ed9807f10863c01dd13f40  tests/hardening_regression.rs
+ 1e65429879231db8fb50298d142dd5b09327a0948f3cac9d6b831122bb4fa8a7  tests/real_corpus_conformance.rs
+diff --git a/src/broker.rs b/src/broker.rs
+index d2820ba..e8dc8a0 100644
+--- a/src/broker.rs
++++ b/src/broker.rs
+@@ -19,10 +19,11 @@ use crate::types::{
+ };
+ use serde::{Deserialize, Serialize};
+ use serde_json::json;
+-use std::collections::{BTreeMap, HashMap};
++use std::collections::BTreeMap;
+ use std::fs;
+ use std::path::{Path, PathBuf};
+ use std::process::Command;
++use std::sync::atomic::{AtomicU64, Ordering};
+ use std::time::{Instant, SystemTime, UNIX_EPOCH};
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize)]
+@@ -37,7 +38,9 @@ pub struct TokenRecord {
+ #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+ struct TokenStore {
+     session_nonce: String,
+-    tokens: HashMap<String, TokenRecord>,
++    tokens: BTreeMap<String, TokenRecord>,
++    #[serde(default)]
++    evals_used: u64,
+ }
+ 
+ #[derive(Debug, Clone, Deserialize)]
+@@ -151,6 +154,7 @@ pub struct Broker {
+     repo_root: PathBuf,
+     tokens: TokenStore,
+     persist_tokens: bool,
++    evals_used: AtomicU64,
+ }
+ 
+ impl Broker {
+@@ -166,10 +170,12 @@ impl Broker {
+         } else {
+             new_token_store()
+         };
++        let evals_used = AtomicU64::new(tokens.evals_used);
+         Ok(Self {
+             repo_root: root,
+             tokens,
+             persist_tokens,
++            evals_used,
+         })
+     }
+ 
+@@ -177,6 +183,10 @@ impl Broker {
+         &self.repo_root
+     }
+ 
++    pub fn evals_used(&self) -> u64 {
++        self.evals_used.load(Ordering::SeqCst)
++    }
++
+     fn save_tokens(&self) -> MdeResult<()> {
+         if !self.persist_tokens {
+             return Ok(());
+@@ -186,7 +196,12 @@ impl Broker {
+             MdeError::new("ERR_IO", format!("failed to create .mde dir: {e}"))
+         })?;
+         let path = mde_dir.join("session_tokens.json");
+-        let data = serde_json::to_vec_pretty(&self.tokens)
++        let snapshot = TokenStore {
++            session_nonce: self.tokens.session_nonce.clone(),
++            tokens: self.tokens.tokens.clone(),
++            evals_used: self.evals_used.load(Ordering::SeqCst),
++        };
++        let data = serde_json::to_vec_pretty(&snapshot)
+             .map_err(|e| MdeError::new("ERR_SERIALIZE", format!("token serialize: {e}")))?;
+         fs::write(path, data)
+             .map_err(|e| MdeError::new("ERR_IO", format!("failed to write token store: {e}")))
+@@ -537,9 +552,11 @@ impl Broker {
+         }
+ 
+         let base_commit = git_rev_parse(&self.repo_root, "HEAD").unwrap_or_default();
+-        let base_tree = git_rev_parse(&self.repo_root, "HEAD^{tree}")
+-            .unwrap_or_else(|| workspace_tree_digest(&self.repo_root, &BTreeMap::new()));
+-        let expected_result_tree = workspace_tree_digest(&self.repo_root, &staged_outputs);
++        let base_tree = match git_rev_parse(&self.repo_root, "HEAD^{tree}") {
++            Some(tree) => tree,
++            None => workspace_tree_digest(&self.repo_root, &BTreeMap::new())?,
++        };
++        let expected_result_tree = workspace_tree_digest(&self.repo_root, &staged_outputs)?;
+ 
+         let seam_contract = req.seam_contract.unwrap_or(SeamContract {
+             exported_symbols_touched: exported_syms.clone(),
+@@ -598,13 +615,19 @@ impl Broker {
+         let policy = PolicyConfig::load(&self.repo_root)?;
+         let packet = self.load_packet(&req.packet_id)?;
+         let touched_paths: Vec<String> = packet.edits.iter().map(|e| e.path.clone()).collect();
++        // Track evaluations on the broker so callers cannot spoof eval_count downward to bypass
++        // max_evals, while still honoring any higher caller-supplied floor for compatibility.
++        let next_eval = self.evals_used.load(Ordering::SeqCst).saturating_add(1);
++        let effective_eval = next_eval.max(req.eval_count.unwrap_or(0));
+         validate_call_policy(
+             "splice_verify",
+             &touched_paths,
+-            req.eval_count.unwrap_or(1),
++            effective_eval,
+             false,
+             &policy,
+         )?;
++        self.evals_used.store(next_eval, Ordering::SeqCst);
++        self.save_tokens()?;
+ 
+         // Prepare isolated disposable workspace (git worktree when HEAD exists, else copy).
+         let scratch = create_isolated_workspace(&self.repo_root, &packet.base_commit)?;
+@@ -813,7 +836,7 @@ impl Broker {
+             "rejected".to_string()
+         };
+ 
+-        let result_tree = workspace_tree_digest(work_dir, &BTreeMap::new());
++        let result_tree = workspace_tree_digest(work_dir, &BTreeMap::new())?;
+         let requires_approval = packet.risk_class == RiskClass::HighRisk;
+ 
+         let mut bundle = EvidenceBundle {
+@@ -871,8 +894,10 @@ impl Broker {
+ 
+         // Enforce live tree and commit freshness before projecting.
+         let current_head = git_rev_parse(&self.repo_root, "HEAD").unwrap_or_default();
+-        let current_base_tree = git_rev_parse(&self.repo_root, "HEAD^{tree}")
+-            .unwrap_or_else(|| workspace_tree_digest(&self.repo_root, &BTreeMap::new()));
++        let current_base_tree = match git_rev_parse(&self.repo_root, "HEAD^{tree}") {
++            Some(tree) => tree,
++            None => workspace_tree_digest(&self.repo_root, &BTreeMap::new())?,
++        };
+         if (!packet.base_commit.is_empty() && current_head != packet.base_commit)
+             || current_base_tree != packet.base_tree
+         {
+@@ -923,7 +948,7 @@ impl Broker {
+         }
+ 
+         // Verify live patched workspace tree matches both bundle.result_tree and expected_result_tree.
+-        let actual_result_tree = workspace_tree_digest(&self.repo_root, &patched_files);
++        let actual_result_tree = workspace_tree_digest(&self.repo_root, &patched_files)?;
+         if actual_result_tree != bundle.result_tree
+             || actual_result_tree != packet.git_projection.expected_result_tree
+         {
+@@ -958,10 +983,8 @@ impl Broker {
+                 .map(|a| a == diff_sha256)
+                 .unwrap_or(false);
+             if !approved {
+-                // Roll back working tree before returning refusal.
+-                for (rel_path, orig) in &originals {
+-                    let _ = fs::write(self.repo_root.join(rel_path), orig);
+-                }
++                // Roll back working tree before returning refusal; fail explicitly if restore fails.
++                self.rollback_originals(&originals, "ERR_APPROVAL_REQUIRED")?;
+                 return Err(MdeError::with_detail(
+                     "ERR_APPROVAL_REQUIRED",
+                     "high-risk splice requires exact diff SHA-256 human approval",
+@@ -983,9 +1006,7 @@ impl Broker {
+             .output()
+             .map_err(|e| MdeError::new("ERR_GIT", format!("git add failed: {e}")))?;
+         if !add_out.status.success() {
+-            for (rel_path, orig) in &originals {
+-                let _ = fs::write(self.repo_root.join(rel_path), orig);
+-            }
++            self.rollback_originals(&originals, "ERR_GIT")?;
+             return Err(MdeError::new(
+                 "ERR_GIT",
+                 format!(
+@@ -1017,9 +1038,7 @@ impl Broker {
+             .output()
+             .map_err(|e| MdeError::new("ERR_GIT", format!("git commit failed: {e}")))?;
+         if !commit_out.status.success() {
+-            for (rel_path, orig) in &originals {
+-                let _ = fs::write(self.repo_root.join(rel_path), orig);
+-            }
++            self.rollback_originals(&originals, "ERR_GIT")?;
+             return Err(MdeError::new(
+                 "ERR_GIT",
+                 format!(
+@@ -1207,6 +1226,36 @@ impl Broker {
+         }
+         Ok(bundle)
+     }
++
++    fn rollback_originals(
++        &self,
++        originals: &BTreeMap<String, Vec<u8>>,
++        cause_code: &str,
++    ) -> MdeResult<()> {
++        let mut failed_paths = Vec::new();
++        let mut errors = Vec::new();
++        for (rel_path, orig) in originals {
++            if let Err(err) = fs::write(self.repo_root.join(rel_path), orig) {
++                failed_paths.push(rel_path.clone());
++                errors.push(format!("{rel_path}: {err}"));
++            }
++        }
++        if !failed_paths.is_empty() {
++            return Err(MdeError::with_detail(
++                "ERR_ROLLBACK_FAILED",
++                format!(
++                    "failed to roll back working tree after {cause_code}: {}",
++                    errors.join("; ")
++                ),
++                json!({
++                    "cause": cause_code,
++                    "failed_paths": failed_paths,
++                    "errors": errors
++                }),
++            ));
++        }
++        Ok(())
++    }
+ }
+ 
+ fn validate_digest_id(id: &str, field: &str) -> MdeResult<()> {
+@@ -1238,7 +1287,8 @@ fn new_token_store() -> TokenStore {
+     let nonce = sha256_prefixed(format!("mde-session-{pid}-{nanos}").as_bytes());
+     TokenStore {
+         session_nonce: nonce,
+-        tokens: HashMap::new(),
++        tokens: BTreeMap::new(),
++        evals_used: 0,
+     }
+ }
+ 
+@@ -1288,7 +1338,9 @@ fn collect_workspace_files(root: &Path) -> MdeResult<Vec<String>> {
+ fn walk_dir_rel(root: &Path, dir: &Path, out: &mut Vec<String>) -> MdeResult<()> {
+     let entries = fs::read_dir(dir)
+         .map_err(|e| MdeError::new("ERR_IO", format!("read_dir failed: {e}")))?;
+-    for entry in entries.flatten() {
++    for entry_res in entries {
++        let entry = entry_res
++            .map_err(|e| MdeError::new("ERR_IO", format!("read_dir entry failed: {e}")))?;
+         let name = entry.file_name().to_string_lossy().into_owned();
+         if matches!(
+             name.as_str(),
+@@ -1308,8 +1360,8 @@ fn walk_dir_rel(root: &Path, dir: &Path, out: &mut Vec<String>) -> MdeResult<()>
+     Ok(())
+ }
+ 
+-fn workspace_tree_digest(root: &Path, overrides: &BTreeMap<String, Vec<u8>>) -> String {
+-    let mut files = collect_workspace_files(root).unwrap_or_default();
++fn workspace_tree_digest(root: &Path, overrides: &BTreeMap<String, Vec<u8>>) -> MdeResult<String> {
++    let mut files = collect_workspace_files(root)?;
+     for k in overrides.keys() {
+         if !files.contains(k) {
+             files.push(k.clone());
+@@ -1320,14 +1372,15 @@ fn workspace_tree_digest(root: &Path, overrides: &BTreeMap<String, Vec<u8>>) ->
+     for f in files {
+         let h = if let Some(b) = overrides.get(&f) {
+             sha256_prefixed(b)
+-        } else if let Ok(b) = fs::read(root.join(&f)) {
+-            sha256_prefixed(&b)
+         } else {
+-            continue;
++            let b = fs::read(root.join(&f)).map_err(|e| {
++                MdeError::new("ERR_IO", format!("workspace digest read failed for {f}: {e}"))
++            })?;
++            sha256_prefixed(&b)
+         };
+         manifest.extend_from_slice(format!("{f}\t{h}\n").as_bytes());
+     }
+-    sha256_prefixed(&manifest)
++    Ok(sha256_prefixed(&manifest))
+ }
+ 
+ fn hash_protected_oracles(work_dir: &Path, policy: &PolicyConfig) -> MdeResult<String> {
+@@ -1485,3 +1538,45 @@ fn run_command_checked(work_dir: &Path, cmd: &[String]) -> MdeResult<(CommandRes
+     };
+     Ok((res, combined))
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use tempfile::TempDir;
++
++    #[cfg(unix)]
++    use std::os::unix::fs::PermissionsExt;
++
++    #[cfg(unix)]
++    #[test]
++    fn rollback_originals_surfaces_err_rollback_failed_and_restores_writable_siblings() {
++        let uid_out = Command::new("id").arg("-u").output().unwrap();
++        if String::from_utf8_lossy(&uid_out.stdout).trim() == "0" {
++            return;
++        }
++        let tmp = TempDir::new().unwrap();
++        let root = tmp.path();
++        fs::create_dir_all(root.join("auth")).unwrap();
++        let locked = root.join("auth/locked.rs");
++        let sibling = root.join("auth/sibling.rs");
++        fs::write(&locked, b"modified_locked").unwrap();
++        fs::write(&sibling, b"modified_sibling").unwrap();
++        fs::set_permissions(&locked, fs::Permissions::from_mode(0o444)).unwrap();
++
++        let broker = Broker::open(root, false).unwrap();
++        let mut originals = BTreeMap::new();
++        originals.insert("auth/locked.rs".to_string(), b"orig_locked".to_vec());
++        originals.insert("auth/sibling.rs".to_string(), b"orig_sibling".to_vec());
++
++        let res = broker.rollback_originals(&originals, "ERR_APPROVAL_REQUIRED");
++        fs::set_permissions(&locked, fs::Permissions::from_mode(0o644)).unwrap();
++
++        let err = res.expect_err("read-only target must surface ERR_ROLLBACK_FAILED");
++        assert_eq!(err.code, "ERR_ROLLBACK_FAILED");
++        let detail = err.detail.as_ref().expect("expected rollback detail");
++        assert_eq!(detail["cause"], "ERR_APPROVAL_REQUIRED");
++        assert_eq!(detail["failed_paths"], json!(["auth/locked.rs"]));
++        // Writable sibling was still restored cleanly.
++        assert_eq!(fs::read(&sibling).unwrap(), b"orig_sibling");
++    }
++}
+diff --git a/src/guard.rs b/src/guard.rs
+index 9829f16..ee28799 100644
+--- a/src/guard.rs
++++ b/src/guard.rs
+@@ -647,21 +647,31 @@ fn is_silent_swallow_block(block: Node) -> bool {
+     saw_stmt
+ }
+ 
++/// Maximum JSON container nesting depth permitted by `JsonDupParser` (matching serde_json).
++pub const MAX_JSON_DUP_DEPTH: usize = 128;
++
+ /// Strict recursive-descent JSON parser checking for duplicate object keys at any nesting depth.
+ pub fn audit_json_duplicate_keys(name: &str, input: &str, findings: &mut Vec<GuardFinding>) {
+     let mut p = JsonDupParser {
+         bytes: input.as_bytes(),
+         pos: 0,
++        depth: 0,
++        depth_exceeded: false,
+         path: name,
+         findings,
+     };
+     p.skip_ws();
+     if p.parse_value().is_err() {
++        let message = if p.depth_exceeded {
++            format!("JSON nesting depth exceeds maximum ({MAX_JSON_DUP_DEPTH})")
++        } else {
++            "malformed JSON syntax".to_string()
++        };
+         p.findings.push(GuardFinding {
+             path: name.to_string(),
+             line: byte_offset_to_line(input, p.pos),
+             rule: "invalid_json".to_string(),
+-            message: "malformed JSON syntax".to_string(),
++            message,
+         });
+         return;
+     }
+@@ -679,6 +689,8 @@ pub fn audit_json_duplicate_keys(name: &str, input: &str, findings: &mut Vec<Gua
+ struct JsonDupParser<'a> {
+     bytes: &'a [u8],
+     pos: usize,
++    depth: usize,
++    depth_exceeded: bool,
+     path: &'a str,
+     findings: &'a mut Vec<GuardFinding>,
+ }
+@@ -728,6 +740,17 @@ impl<'a> JsonDupParser<'a> {
+     }
+ 
+     fn parse_object(&mut self) -> Result<(), ()> {
++        if self.depth >= MAX_JSON_DUP_DEPTH {
++            self.depth_exceeded = true;
++            return Err(());
++        }
++        self.depth += 1;
++        let res = self.parse_object_inner();
++        self.depth -= 1;
++        res
++    }
++
++    fn parse_object_inner(&mut self) -> Result<(), ()> {
+         self.pos += 1; // '{'
+         self.skip_ws();
+         if self.peek() == Some(b'}') {
+@@ -768,6 +791,17 @@ impl<'a> JsonDupParser<'a> {
+     }
+ 
+     fn parse_array(&mut self) -> Result<(), ()> {
++        if self.depth >= MAX_JSON_DUP_DEPTH {
++            self.depth_exceeded = true;
++            return Err(());
++        }
++        self.depth += 1;
++        let res = self.parse_array_inner();
++        self.depth -= 1;
++        res
++    }
++
++    fn parse_array_inner(&mut self) -> Result<(), ()> {
+         self.pos += 1; // '['
+         self.skip_ws();
+         if self.peek() == Some(b']') {
+diff --git a/src/seam.rs b/src/seam.rs
+index 9630a9d..2fadc17 100644
+--- a/src/seam.rs
++++ b/src/seam.rs
+@@ -195,12 +195,24 @@ pub fn verify_seam_manifest(repo_root: &Path, manifest_rel: &str) -> MdeResult<S
+                     invariant: "seam_containment".into(),
+                     detail: format!("seam.path '{norm}' does not exist"),
+                 });
+-            } else if let Ok(seam_src) = fs::read_to_string(&abs) {
+-                for sym in &manifest.seam.exports {
+-                    if !seam_src.contains(sym.as_str()) {
++            } else {
++                match fs::read_to_string(&abs) {
++                    Ok(seam_src) => {
++                        for sym in &manifest.seam.exports {
++                            if !seam_src.contains(sym.as_str()) {
++                                failures.push(SeamCheckFailure {
++                                    invariant: "seam_exports".into(),
++                                    detail: format!(
++                                        "declared export '{sym}' not found in {norm}"
++                                    ),
++                                });
++                            }
++                        }
++                    }
++                    Err(err) => {
+                         failures.push(SeamCheckFailure {
+                             invariant: "seam_exports".into(),
+-                            detail: format!("declared export '{sym}' not found in {norm}"),
++                            detail: format!("failed to read seam file {norm} as UTF-8: {err}"),
+                         });
+                     }
+                 }
+diff --git a/tests/hardening_regression.rs b/tests/hardening_regression.rs
+new file mode 100644
+index 0000000..886a367
+--- /dev/null
++++ b/tests/hardening_regression.rs
+@@ -0,0 +1,413 @@
++use mde::broker::{Broker, LocateRequest, PatchEditInput, PatchRequest, ProjectRequest, VerifyRequest};
++use mde::guard::audit_json_duplicate_keys;
++use mde::policy::PolicyConfig;
++use mde::seam::verify_seam_manifest;
++use mde::types::sha256_prefixed;
++use serde_json::json;
++use std::fs;
++use std::path::Path;
++use std::process::Command;
++use tempfile::TempDir;
++
++#[cfg(unix)]
++use std::os::unix::fs::PermissionsExt;
++
++fn init_git_repo(root: &Path) {
++    let run = |args: &[&str]| {
++        let out = Command::new("git")
++            .current_dir(root)
++            .args(args)
++            .output()
++            .expect("git command failed");
++        assert!(
++            out.status.success(),
++            "git {:?} failed: {}",
++            args,
++            String::from_utf8_lossy(&out.stderr)
++        );
++    };
++    run(&["init"]);
++    run(&["config", "user.email", "mde-test@example.invalid"]);
++    run(&["config", "user.name", "MDE Test"]);
++    run(&["add", "-A"]);
++    run(&["commit", "-m", "init"]);
++}
++
++#[test]
++fn bug1_seam_non_utf8_and_unreadable_file_fails_closed() {
++    let tmp = TempDir::new().unwrap();
++    let root = tmp.path();
++    let slice_dir = root.join("vendor/splices/demo");
++    fs::create_dir_all(&slice_dir).unwrap();
++
++    // Non-UTF-8 bytes in declared seam file, with matching slice_hashes so only export check decides.
++    let raw_non_utf8: &[u8] = &[0xff, 0xfe, 0x00, 0x80, b'x'];
++    let seam_path = slice_dir.join("seam.rs");
++    fs::write(&seam_path, raw_non_utf8).unwrap();
++    let digest = sha256_prefixed(raw_non_utf8);
++
++    let manifest = json!({
++        "splice_version": "1",
++        "capability": "demo_cap",
++        "donor": {
++            "uri": "https://example.invalid/donor",
++            "commit": "0123456789abcdef0123456789abcdef01234567",
++            "license": "MIT"
++        },
++        "seam": {
++            "path": "vendor/splices/demo/seam.rs",
++            "exports": ["must_exist_symbol"]
++        },
++        "slice_hashes": {
++            "vendor/splices/demo/seam.rs": digest
++        },
++        "host_lockfile_hashes": {}
++    });
++    fs::write(
++        slice_dir.join("splice.json"),
++        serde_json::to_vec_pretty(&manifest).unwrap(),
++    )
++    .unwrap();
++
++    let rep = verify_seam_manifest(root, "vendor/splices/demo/splice.json").unwrap();
++    assert!(
++        !rep.ok,
++        "non-UTF-8 seam file must NOT pass seam export verification"
++    );
++    assert!(
++        rep.failures.iter().any(|f| f.invariant == "seam_exports"),
++        "expected seam_exports failure on unreadable/non-UTF-8 seam file, got: {:?}",
++        rep.failures
++    );
++}
++
++#[cfg(unix)]
++#[test]
++fn bug2_workspace_tree_digest_fails_closed_on_unreadable_file_or_dir() {
++    // Only enforceable when not running as root (root bypasses 0o000 mode bits).
++    let uid_out = Command::new("id").arg("-u").output().unwrap();
++    if String::from_utf8_lossy(&uid_out.stdout).trim() == "0" {
++        return;
++    }
++
++    let tmp = TempDir::new().unwrap();
++    let root = tmp.path();
++    fs::create_dir_all(root.join("src")).unwrap();
++    let src_rs = "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n";
++    fs::write(root.join("src/lib.rs"), src_rs).unwrap();
++
++    let locked_file = root.join("src/unreadable.txt");
++    fs::write(&locked_file, "secret contents\n").unwrap();
++
++    let mut broker = Broker::open(root, false).unwrap();
++    let loc = broker
++        .splice_locate(LocateRequest {
++            path: "src/lib.rs".into(),
++            capability_id: Some("cap_io".into()),
++        })
++        .unwrap();
++    let sym = loc.symbols.iter().find(|s| s.symbol == "add").unwrap();
++    let old_span = &src_rs.as_bytes()[sym.start_byte..sym.end_byte];
++    let old_sha = sha256_prefixed(old_span);
++
++    // Make sibling workspace file unreadable before splice_patch computes workspace_tree_digest.
++    fs::set_permissions(&locked_file, fs::Permissions::from_mode(0o000)).unwrap();
++    let patch_res = broker.splice_patch(PatchRequest {
++        capability_id: "cap_io".into(),
++        read_tokens: vec![sym.read_token.clone()],
++        edits: vec![PatchEditInput {
++            path: "src/lib.rs".into(),
++            start_byte: sym.start_byte,
++            end_byte: sym.end_byte,
++            expected_old_sha256: old_sha.clone(),
++            replacement_utf8: "pub fn add(a: i32, b: i32) -> i32 {\n    a + b + 0\n}".into(),
++            anchor_symbol: Some("add".into()),
++            anchor_node_kind: Some(sym.kind.clone()),
++        }],
++        lane: None,
++        seam_contract: None,
++        commit_subject: None,
++        summary_lines: vec![],
++        allow_oracle_write: false,
++        actor: None,
++        mode: None,
++        model_id: None,
++    });
++    fs::set_permissions(&locked_file, fs::Permissions::from_mode(0o644)).unwrap();
++
++    let err = patch_res.expect_err("unreadable workspace file must fail closed with ERR_IO");
++    assert_eq!(err.code, "ERR_IO");
++
++    // Also verify unreadable subdirectory fails closed instead of swallowing collect_workspace_files.
++    let locked_dir = root.join("src/locked_sub");
++    fs::create_dir_all(&locked_dir).unwrap();
++    fs::write(locked_dir.join("inner.rs"), "pub fn z() {}\n").unwrap();
++    fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000)).unwrap();
++    let dir_res = broker.splice_patch(PatchRequest {
++        capability_id: "cap_io".into(),
++        read_tokens: vec![sym.read_token.clone()],
++        edits: vec![PatchEditInput {
++            path: "src/lib.rs".into(),
++            start_byte: sym.start_byte,
++            end_byte: sym.end_byte,
++            expected_old_sha256: old_sha,
++            replacement_utf8: "pub fn add(a: i32, b: i32) -> i32 {\n    a + b + 0\n}".into(),
++            anchor_symbol: Some("add".into()),
++            anchor_node_kind: Some(sym.kind.clone()),
++        }],
++        lane: None,
++        seam_contract: None,
++        commit_subject: None,
++        summary_lines: vec![],
++        allow_oracle_write: false,
++        actor: None,
++        mode: None,
++        model_id: None,
++    });
++    fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o755)).unwrap();
++
++    let dir_err = dir_res.expect_err("unreadable workspace dir must fail closed with ERR_IO");
++    assert_eq!(dir_err.code, "ERR_IO");
++}
++
++#[test]
++fn bug3_high_risk_refusal_cleanly_restores_working_tree() {
++    let tmp = TempDir::new().unwrap();
++    let root = tmp.path();
++    fs::create_dir_all(root.join("auth")).unwrap();
++    let orig = "pub fn check(v: i32) -> bool {\n    v > 0\n}\n";
++    fs::write(root.join("auth/check.rs"), orig).unwrap();
++    init_git_repo(root);
++
++    let mut broker = Broker::open(root, false).unwrap();
++    let loc = broker
++        .splice_locate(LocateRequest {
++            path: "auth/check.rs".into(),
++            capability_id: Some("auth_tweak".into()),
++        })
++        .unwrap();
++    let sym = loc.symbols.iter().find(|s| s.symbol == "check").unwrap();
++    let old_sha = sha256_prefixed(&orig.as_bytes()[sym.start_byte..sym.end_byte]);
++
++    let pkt = broker
++        .splice_patch(PatchRequest {
++            capability_id: "auth_tweak".into(),
++            read_tokens: vec![sym.read_token.clone()],
++            edits: vec![PatchEditInput {
++                path: "auth/check.rs".into(),
++                start_byte: sym.start_byte,
++                end_byte: sym.end_byte,
++                expected_old_sha256: old_sha,
++                replacement_utf8: "pub fn check(v: i32) -> bool {\n    v >= 1\n}".into(),
++                anchor_symbol: Some("check".into()),
++                anchor_node_kind: Some(sym.kind.clone()),
++            }],
++            lane: None,
++            seam_contract: None,
++            commit_subject: None,
++            summary_lines: vec![],
++            allow_oracle_write: false,
++            actor: None,
++            mode: None,
++            model_id: None,
++        })
++        .unwrap();
++
++    let bundle = broker
++        .splice_verify(VerifyRequest {
++            packet_id: pkt.packet_id.clone(),
++            eval_count: None,
++        })
++        .unwrap();
++
++    let err = broker
++        .splice_project(ProjectRequest {
++            packet_id: pkt.packet_id,
++            bundle_id: bundle.bundle_id,
++            approve_diff_sha256: None,
++        })
++        .unwrap_err();
++    assert_eq!(err.code, "ERR_APPROVAL_REQUIRED");
++    assert_eq!(fs::read_to_string(root.join("auth/check.rs")).unwrap(), orig);
++}
++
++#[test]
++fn bug4_broker_owned_eval_count_blocks_caller_spoofing_and_persists() {
++    let tmp = TempDir::new().unwrap();
++    let root = tmp.path();
++    fs::create_dir_all(root.join("src")).unwrap();
++    fs::create_dir_all(root.join(".mde")).unwrap();
++    let src_rs = "pub fn f(x: i32) -> i32 {\n    x + 1\n}\n";
++    fs::write(root.join("src/lib.rs"), src_rs).unwrap();
++    let policy = PolicyConfig {
++        max_evals: 2,
++        ..Default::default()
++    };
++    fs::write(
++        root.join(".mde/policy.json"),
++        serde_json::to_vec_pretty(&policy).unwrap(),
++    )
++    .unwrap();
++    init_git_repo(root);
++
++    let mut broker = Broker::open(root, true).unwrap();
++    let loc = broker
++        .splice_locate(LocateRequest {
++            path: "src/lib.rs".into(),
++            capability_id: Some("cap_budget".into()),
++        })
++        .unwrap();
++    let sym = loc.symbols.iter().find(|s| s.symbol == "f").unwrap();
++    let old_sha = sha256_prefixed(&src_rs.as_bytes()[sym.start_byte..sym.end_byte]);
++    let pkt = broker
++        .splice_patch(PatchRequest {
++            capability_id: "cap_budget".into(),
++            read_tokens: vec![sym.read_token.clone()],
++            edits: vec![PatchEditInput {
++                path: "src/lib.rs".into(),
++                start_byte: sym.start_byte,
++                end_byte: sym.end_byte,
++                expected_old_sha256: old_sha,
++                replacement_utf8: "pub fn f(x: i32) -> i32 {\n    x + 2\n}".into(),
++                anchor_symbol: Some("f".into()),
++                anchor_node_kind: Some(sym.kind.clone()),
++            }],
++            lane: None,
++            seam_contract: None,
++            commit_subject: None,
++            summary_lines: vec![],
++            allow_oracle_write: false,
++            actor: None,
++            mode: None,
++            model_id: None,
++        })
++        .unwrap();
++
++    // Eval 1 (caller sends None) -> OK
++    broker
++        .splice_verify(VerifyRequest {
++            packet_id: pkt.packet_id.clone(),
++            eval_count: None,
++        })
++        .unwrap();
++    // Eval 2 (caller tries to spoof 0) -> OK (broker count reaches 2 == max_evals)
++    broker
++        .splice_verify(VerifyRequest {
++            packet_id: pkt.packet_id.clone(),
++            eval_count: Some(0),
++        })
++        .unwrap();
++    // Eval 3 (caller tries to spoof 1) -> MUST fail closed with ERR_BUDGET_EXCEEDED!
++    let err3 = broker
++        .splice_verify(VerifyRequest {
++            packet_id: pkt.packet_id.clone(),
++            eval_count: Some(1),
++        })
++        .unwrap_err();
++    assert_eq!(err3.code, "ERR_BUDGET_EXCEEDED");
++
++    // Reopening persisted broker must NOT reset evals_used!
++    let reopened = Broker::open(root, true).unwrap();
++    let err4 = reopened
++        .splice_verify(VerifyRequest {
++            packet_id: pkt.packet_id,
++            eval_count: Some(1),
++        })
++        .unwrap_err();
++    assert_eq!(err4.code, "ERR_BUDGET_EXCEEDED");
++}
++
++#[test]
++fn bug5_json_dup_parser_enforces_max_depth_128() {
++    // Valid depth 64 with duplicate key still detected.
++    let mut dup64 = String::new();
++    for _ in 0..63 {
++        dup64.push_str("{\"a\":");
++    }
++    dup64.push_str("{\"k\":1,\"k\":2}");
++    for _ in 0..63 {
++        dup64.push('}');
++    }
++    let mut f_dup = Vec::new();
++    audit_json_duplicate_keys("dup64.json", &dup64, &mut f_dup);
++    assert_eq!(f_dup.len(), 1);
++    assert_eq!(f_dup[0].rule, "duplicate_json_key");
++
++    // Valid nesting exactly at depth 128 passes cleanly.
++    let ok128 = format!("{}{}", "[".repeat(128), "]".repeat(128));
++    let mut f_ok = Vec::new();
++    audit_json_duplicate_keys("ok128.json", &ok128, &mut f_ok);
++    assert!(f_ok.is_empty(), "depth 128 should pass, got: {:?}", f_ok);
++
++    // Nesting at depth 129, 200, and 50_000 (arrays and objects) must fail closed without SIGSEGV.
++    for depth in [129usize, 200usize, 50_000usize] {
++        let deep_arr = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
++        let mut findings = Vec::new();
++        audit_json_duplicate_keys("deep_arr.json", &deep_arr, &mut findings);
++        assert!(
++            findings
++                .iter()
++                .any(|f| f.rule == "invalid_json" && f.message.contains("depth")),
++            "array depth {depth} must be rejected by JsonDupParser with depth finding"
++        );
++    }
++    let deep_obj = format!("{}0{}", "{\"a\":".repeat(10_000), "}".repeat(10_000));
++    let mut obj_findings = Vec::new();
++    audit_json_duplicate_keys("deep_obj.json", &deep_obj, &mut obj_findings);
++    assert!(
++        obj_findings
++            .iter()
++            .any(|f| f.rule == "invalid_json" && f.message.contains("depth")),
++        "object depth 10000 must be rejected cleanly"
++    );
++}
++
++#[test]
++fn bug6_session_tokens_json_keys_are_deterministically_sorted() {
++    let tmp = TempDir::new().unwrap();
++    let root = tmp.path();
++    fs::create_dir_all(root.join("src")).unwrap();
++
++    let mut broker = Broker::open(root, true).unwrap();
++    for idx in 0..12 {
++        let rel = format!("src/mod_{idx}.rs");
++        let body = format!("pub fn fn_{idx}_a() -> i32 {{ {idx} }}\npub fn fn_{idx}_b() -> i32 {{ {} }}\n", idx + 1);
++        fs::write(root.join(&rel), body).unwrap();
++        broker
++            .splice_locate(LocateRequest {
++                path: rel,
++                capability_id: Some("cap_det".into()),
++            })
++            .unwrap();
++    }
++
++    let raw = fs::read_to_string(root.join(".mde/session_tokens.json")).unwrap();
++    // Extract token keys directly in serialized file order (lines matching `    "sha256:...": {`).
++    let keys: Vec<String> = raw
++        .lines()
++        .filter_map(|line| {
++            let trimmed = line.trim();
++            if trimmed.starts_with("\"sha256:") && trimmed.ends_with("\": {") {
++                Some(
++                    trimmed
++                        .trim_start_matches('"')
++                        .trim_end_matches("\": {")
++                        .to_string(),
++                )
++            } else {
++                None
++            }
++        })
++        .collect();
++    assert!(
++        keys.len() >= 24,
++        "expected >= 24 minted tokens, found {}",
++        keys.len()
++    );
++    let mut sorted = keys.clone();
++    sorted.sort();
++    assert_eq!(
++        keys, sorted,
++        ".mde/session_tokens.json token keys must be canonically sorted (BTreeMap)"
++    );
++}
