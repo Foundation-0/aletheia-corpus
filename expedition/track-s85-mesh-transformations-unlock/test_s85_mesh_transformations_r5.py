@@ -1069,26 +1069,36 @@ class TestS85SecondaryAuditReplayAndCLI(unittest.TestCase):
         self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("double_cover_total_conductance_q", "141"))
         self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("antipodal_resistance_equals_2_lsigma_inv_diag", False))
         self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("law5_irreducible_double_sheet_connected", False))
-        self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"]["antipodal_sheet_resistances_q"].__setitem__("v0", "0"), "T2_ANTI_POS")
+        self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"]["antipodal_sheet_resistances_q"].__setitem__("v0", "0"), "T2_ANTI_EXACT")
+        self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"]["antipodal_sheet_resistances_q"].__setitem__("v0", "2309/11581"), "T2_ANTI_EXACT")
         self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("min_sheet_separation_r_dec4", "0.0001"))
         self._expect_sec_fail(lambda p: p["t2_signed_laplacian_and_double_cover"].__setitem__("max_sheet_separation_r_dec4", "0.9999"))
 
-        # T3 tampers (incl. S85-VER-02 ranking, cascade consistency, tie-breaker & superadditivity!)
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("base_lambda2_lo_dec5", "0.00000"), "T3_L2")
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("base_lambda2_lo_dec5", p["t3_obstruction_blowup_surgery"]["base_lambda2_hi_dec5"]), "T3_L2")
+        # T3 tampers (incl. S85-VER-02 + AUDIT-185R3 337/337 exact leaf anchors, tie-breaker & superadditivity!)
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("base_sum_geff_dec4", "269.7214"), "T3_BASE_DEC")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("base_kirchhoff_dec4", "3.0097"), "T3_BASE_DEC")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("base_lambda2_lo_dec5", "0.00000"), "T3_BASE_DEC")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("base_lambda2_hi_dec5", "11.22511"), "T3_BASE_DEC")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("single_surgery_rows", "bad"), "T3_ROWS_TYPE")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("single_surgery_rows", []), "T3_ROWS_LEN")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("pair", "v9-v9"), "T3_PAIR_UNKNOWN")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][1].__setitem__("pair", "v6-v7"), "T3_DUP_PAIR")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][6].__setitem__("original_class", "BAD"), "T3_CLS")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("original_w", 2), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][6].__setitem__("original_w", 1), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("mediator", "tampered"), "T3_MED")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][6].__setitem__("frustrated_after", 21), "T3_DF")
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("delta_exact_transitive", 1))
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("delta_sum_geff_dec4", "0.0000"))
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("delta_kirchhoff_dec5", "0.00000"))
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("lambda2_lo_dec5", p["t3_obstruction_blowup_surgery"]["base_lambda2_hi_dec5"]), "T3_L2_LIFT")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("multi_wall_after", 6), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("multi_wall_after", 8), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("delta_exact_transitive", 1), "T3_DE")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("delta_sum_geff_dec4", "10.6347"), "T3_ROW_DEC")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("delta_kirchhoff_dec5", "-0.08884"), "T3_ROW_DEC")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("lambda2_lo_dec5", "11.22999"), "T3_ROW_DEC")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("lambda2_strictly_lifted", False))
         def set_t3_wall_count_5(p):
             t3 = p["t3_obstruction_blowup_surgery"]
             t3["single_surgery_rows"][5]["original_class"] = "CONDITIONAL_BRIDGE"
+            t3["single_surgery_rows"][5]["original_w"] = 2
             t3["all_6_walls_holonomy_ranking"] = t3["all_6_walls_holonomy_ranking"][:5]
         self._expect_sec_fail(set_t3_wall_count_5, "T3_WALL_COUNT")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("all_6_walls_holonomy_ranking", "bad"), "T3_RANK_TYPE")
@@ -1118,11 +1128,6 @@ class TestS85SecondaryAuditReplayAndCLI(unittest.TestCase):
             t3["single_surgery_rows"][0]["frustrated_after"] = 17
         self._expect_sec_fail(set_t3_v67_delta_only, "T3_V67_DELTA")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("isolated_wall_v6_v7_flips_all_6", False))
-        def set_t3_braess_missing(p):
-            t3 = p["t3_obstruction_blowup_surgery"]
-            t3["single_surgery_rows"][5]["pair"] = "v1-v9"
-            t3["all_6_walls_holonomy_ranking"][5] = "v1-v9"
-        self._expect_sec_fail(set_t3_braess_missing, "T3_BRAESS_PAIR")
         def set_t3_braess_delta_only(p):
             t3 = p["t3_obstruction_blowup_surgery"]
             t3["single_surgery_rows"][5]["delta_frustrated"] = 1
@@ -1130,29 +1135,21 @@ class TestS85SecondaryAuditReplayAndCLI(unittest.TestCase):
         self._expect_sec_fail(set_t3_braess_delta_only, "T3_BRAESS_DELTA")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("three_step_cascade", "bad"), "T3_CASC_TYPE")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("three_step_cascade", []), "T3_CASC_LEN")
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("added_pair", "v9-v9"), "T3_CASC_PAIR")
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][1].__setitem__("added_pair", "v6-v7"), "T3_CASC_DUP")
-        def set_t3_cdg_zero(p):
-            sc0 = p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0]
-            sc0["sum_geff_dec4"] = p["t3_obstruction_blowup_surgery"]["base_sum_geff_dec4"]
-            sc0["delta_sum_geff_vs_base_dec4"] = "0.0000"
-        self._expect_sec_fail(set_t3_cdg_zero, "T3_CDG")
-        def set_t3_cdg_nonmono(p):
-            sc0 = p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0]
-            sc1 = p["t3_obstruction_blowup_surgery"]["three_step_cascade"][1]
-            sc1["sum_geff_dec4"] = sc0["sum_geff_dec4"]
-            sc1["delta_sum_geff_vs_base_dec4"] = sc0["delta_sum_geff_vs_base_dec4"]
-        self._expect_sec_fail(set_t3_cdg_nonmono, "T3_CDG")
-        # Exact 10^-4 rounding tolerance passes (kills <= -> <); +/-0.0002 fails (kills abs/sign/tolerance!)
-        p_tol = copy.deepcopy(self.valid_cert["payload"])
-        p_tol["t3_obstruction_blowup_surgery"]["three_step_cascade"][0]["sum_geff_dec4"] = "280.3560"
-        self.assertTrue(V.secondary_audit_payload(p_tol)["secondary_audit_passed"])
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("sum_geff_dec4", "280.3561"), "T3_CDG_MATCH")
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("sum_geff_dec4", "280.3557"), "T3_CDG_MATCH")
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("delta_sum_geff_vs_base_dec4", "999.0000"), "T3_CDG_MATCH")
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("kirchhoff_dec4", p["t3_obstruction_blowup_surgery"]["base_kirchhoff_dec4"]), "T3_CK")
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][1].__setitem__("kirchhoff_dec4", p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0]["kirchhoff_dec4"]), "T3_CK")
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][2].__setitem__("exact_transitive_closures", 8), "T3_SYNERGY_SUPERADD")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("added_pair", "v1-v5"), "T3_CASC_PAIR")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("frustrated_triangles", 15), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("frustrated_triangles", 17), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("multi_wall_triangles", 6), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("multi_wall_triangles", 8), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][2].__setitem__("exact_transitive_closures", 8), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][2].__setitem__("exact_transitive_closures", 10), "INT_OUT_OF_RANGE")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("sum_geff_dec4", "280.3560"), "T3_CASC_DEC")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("delta_sum_geff_vs_base_dec4", "10.6347"), "T3_CASC_DEC")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("kirchhoff_dec4", "2.9208"), "T3_CASC_DEC")
+        def set_t3_synergy_boundary(p):
+            t3 = p["t3_obstruction_blowup_surgery"]
+            t3["single_surgery_rows"][6]["delta_exact_transitive"] = 3
+            t3["single_surgery_rows"][6]["exact_transitive_after"] = 6
+        self._expect_sec_fail(set_t3_synergy_boundary, "T3_SYNERGY_SUPERADD")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("superadditive_transitive_synergy_emergent_v0_v1_v5", False))
 
         # T4 tampers (exact error codes for every invariant + S85R2-VER-01 ZeroDivisionError & S85R2-VER-02!)
@@ -1300,7 +1297,7 @@ class TestS85SecondaryAuditReplayAndCLI(unittest.TestCase):
         resigned_tampers = (
             ("T3_rank6_dups_fake", lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("all_6_walls_holonomy_ranking", ["v6-v7"] * 6), "T3_RANK_ORDER"),
             ("T3_rank6_inverted_fake", lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("all_6_walls_holonomy_ranking", ["v6-v7", "v1-v4", "v0-v4", "v2-v4", "v3-v4", "v1-v5"]), "T3_RANK_ORDER"),
-            ("T3_casc_sum_inconsistent", lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("delta_sum_geff_vs_base_dec4", "999.0000"), "T3_CDG_MATCH"),
+            ("T3_casc_sum_inconsistent", lambda p: p["t3_obstruction_blowup_surgery"]["three_step_cascade"][0].__setitem__("delta_sum_geff_vs_base_dec4", "999.0000"), "T3_CASC_DEC"),
             ("T1_hodge_3_3_fake", _t1_3_3, "T1_HODGE_NG"),
             ("T2_det_lsig_1_fake", _t2_det1, "T2_DET"),
             ("T6_det_k4_1_fake", _t6_det1, "T6_DK4_EXACT"),
@@ -1334,9 +1331,68 @@ class TestS85SecondaryAuditReplayAndCLI(unittest.TestCase):
                     self.assertEqual(rc_cli, 2, msg=label)
                     self.assertEqual(json.loads(err_b.getvalue())["code"], exp_code)
 
-        # FR0 accepts semantically valid re-signed order swap (reversed sample bridges), FR1 rejects!
+        # Exhaustive 337/337 single-leaf re-signed SEC + FR0 guard (both basic AND +1 ULP numeric-preserving bumps!)
+        def _iter_leaves(obj, prefix=""):
+            if type(obj) is dict:
+                for kk, vv in obj.items():
+                    yield from _iter_leaves(vv, f"{prefix}.{kk}" if prefix else kk)
+            elif type(obj) is list:
+                for ii, vv in enumerate(obj):
+                    yield from _iter_leaves(vv, f"{prefix}.{ii}")
+            else:
+                yield prefix, obj
+
+        def _set_leaf(obj, path, val):
+            parts = path.split(".")
+            cur = obj
+            for part in parts[:-1]:
+                cur = cur[int(part)] if type(cur) is list else cur[part]
+            last = parts[-1]
+            if type(cur) is list:
+                cur[int(last)] = val
+            else:
+                cur[last] = val
+
+        def _smart_bump(v):
+            if type(v) is bool:
+                return not v
+            if type(v) is int:
+                return v + 1
+            if "/" in v:
+                a_s, b_s = v.split("/", 1)
+                a_body = a_s[1:] if a_s.startswith("-") else a_s
+                if O.is_ascii_digits(a_body) and O.is_ascii_digits(b_s):
+                    return O.q_str(Fraction(int(a_s) + 1, int(b_s)))
+            if "." in v:
+                a_s, b_s = v.split(".", 1)
+                a_body = a_s[1:] if a_s.startswith("-") else a_s
+                if O.is_ascii_digits(a_body) and O.is_ascii_digits(b_s):
+                    pl = len(b_s)
+                    return O.dec_from_q(V.parse_decimal_str_to_q(v, pl, "sb") + Fraction(1, 10 ** pl), pl)
+            v_body = v[1:] if v.startswith("-") else v
+            if O.is_ascii_digits(v_body):
+                return str(int(v) + 1)
+            return v + "x"
+
+        leaves = list(_iter_leaves(self.valid_cert["payload"]))
+        self.assertEqual(len(leaves), 337)
+        for path, orig_val in leaves:
+            for mode_lbl, new_val in (
+                ("basic", (not orig_val) if type(orig_val) is bool else (orig_val + 1 if type(orig_val) is int else orig_val + "x")),
+                ("smart", _smart_bump(orig_val)),
+            ):
+                c_leaf = copy.deepcopy(self.valid_cert)
+                _set_leaf(c_leaf["payload"], path, new_val)
+                c_leaf = _resign(c_leaf)
+                with self.assertRaises(O.S85Error, msg=f"SEC:{mode_lbl}:{path}"):
+                    V.secondary_audit_payload(c_leaf["payload"])
+                with self.assertRaises(O.S85Error, msg=f"FR0:{mode_lbl}:{path}"):
+                    V.verify_certificate_dict(c_leaf, full_replay=False, track_dir=_THIS_DIR)
+
+        # FR0 accepts semantically valid re-signed order swap (swapping two T3 surgery rows), FR1 rejects!
         c_sub = copy.deepcopy(self.valid_cert)
-        c_sub["payload"]["t1_line_graph_and_hodge"]["sample_disjoint_functor_bridges"].reverse()
+        srows_sub = c_sub["payload"]["t3_obstruction_blowup_surgery"]["single_surgery_rows"]
+        srows_sub[0], srows_sub[1] = srows_sub[1], srows_sub[0]
         c_sub = _resign(c_sub)
         self.assertTrue(V.verify_certificate_dict(c_sub, full_replay=False)["valid"])
         with self.assertRaises(O.S85Error) as cm_fr1:

@@ -1238,7 +1238,6 @@ _LEAN4_HARD_ATTR_RE = re.compile(
 _LEAN4_META_SYNTAX_RE = re.compile(
     r"(?<!\.)\b(?:syntax|macro_rules|macro|elab|elab_rules|declare_syntax_cat|notation|prefix|infixl|infixr|infix|postfix)\b"
 )
-_LEAN4_CHAR_PREV_IDENT = "_'»!?"
 _LEAN4_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 _LEAN4_INTERP_BANG_WORDS = frozenset(
     ("s", "f", "m", "v", "println", "reportIssue", "reportDbgIssue", "reportEMatchIssue")
@@ -1275,7 +1274,7 @@ def _is_lean4_ident_prev(source: str, pos: int) -> bool:
 
 def _match_lean4_char_literal_end(source: str, i: int, n: int) -> int | None:
     """Return end index of a Lean 4 Char literal starting at source[i] == "'", or None."""
-    if i + 2 < n and source[i + 1] not in ("\\", "\n") and source[i + 2] == "'":
+    if i + 2 < n and source[i + 1] not in ("\\", "'") and source[i + 2] == "'":
         return i + 3
     if i + 3 < n and source[i + 1] == "\\":
         esc = source[i + 2]
@@ -1308,12 +1307,14 @@ def _strip_lean4_r10(source: str) -> tuple[str, list[str]]:
     in_str = False
     in_interp = False
     pending_interp = False
+    in_ident = False
     interp_stack: list[int] = []
     raw_hashes = -1
     while i < n:
         ch = source[i]
         nxt = source[i + 1] if i + 1 < n else ""
         if depth > 0:
+            in_ident = False
             if ch == "/" and nxt == "-":
                 depth += 1
                 out.append("  ")
@@ -1327,6 +1328,7 @@ def _strip_lean4_r10(source: str) -> tuple[str, list[str]]:
                 i += 1
             continue
         if raw_hashes >= 0:
+            in_ident = False
             close_seq = '"' + ("#" * raw_hashes)
             if source.startswith(close_seq, i):
                 out.append(" " * len(close_seq))
@@ -1337,6 +1339,7 @@ def _strip_lean4_r10(source: str) -> tuple[str, list[str]]:
                 i += 1
             continue
         if in_str:
+            in_ident = False
             if ch == "\\":
                 out.append(" \n" if nxt == "\n" else "  ")
                 i += 2
@@ -1349,6 +1352,7 @@ def _strip_lean4_r10(source: str) -> tuple[str, list[str]]:
                 i += 1
             continue
         if in_interp:
+            in_ident = False
             if ch == "\\":
                 out.append(" \n" if nxt == "\n" else "  ")
                 i += 2
@@ -1367,15 +1371,18 @@ def _strip_lean4_r10(source: str) -> tuple[str, list[str]]:
             continue
         if ch == "/" and nxt == "-":
             depth = 1
+            in_ident = False
             out.append("  ")
             i += 2
             continue
         if ch == "-" and nxt == "-":
+            in_ident = False
             while i < n and source[i] != "\n":
                 out.append(" ")
                 i += 1
             continue
         if ch.isspace():
+            in_ident = False
             out.append(ch)
             i += 1
             continue
@@ -1383,11 +1390,13 @@ def _strip_lean4_r10(source: str) -> tuple[str, list[str]]:
             pending_interp = False
         if interp_stack:
             if ch == "{":
+                in_ident = False
                 interp_stack[-1] += 1
                 out.append(ch)
                 i += 1
                 continue
             if ch == "}":
+                in_ident = False
                 interp_stack[-1] -= 1
                 out.append(ch)
                 i += 1
@@ -1396,6 +1405,7 @@ def _strip_lean4_r10(source: str) -> tuple[str, list[str]]:
                     in_interp = True
                 continue
         if ch == '"':
+            in_ident = False
             if pending_interp:
                 in_interp = True
                 pending_interp = False
@@ -1411,6 +1421,7 @@ def _strip_lean4_r10(source: str) -> tuple[str, list[str]]:
             out.append(" ")
             i += 1
         elif ch == "«":
+            in_ident = False
             end_g = source.find("»", i + 1)
             if end_g == -1:
                 errors.append("LEAN4_UNTERMINATED_IDENT")
@@ -1421,10 +1432,10 @@ def _strip_lean4_r10(source: str) -> tuple[str, list[str]]:
             else:
                 out.append(" " * (end_g - i + 1))
             i = end_g + 1
-        elif ch == "'" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] in _LEAN4_CHAR_PREV_IDENT)):
+        elif ch == "'" and not in_ident:
             char_end = _match_lean4_char_literal_end(source, i, n)
             if char_end is not None:
-                out.append(" " * (char_end - i))
+                out.append("".join("\n" if c == "\n" else " " for c in source[i:char_end]))
                 i = char_end
             else:
                 out.append(ch)
@@ -1435,9 +1446,11 @@ def _strip_lean4_r10(source: str) -> tuple[str, list[str]]:
                 j += 1
             if j < n and source[j] == '"':
                 raw_hashes = j - (i + 1)
+                in_ident = False
                 out.append(" " * (j - i + 1))
                 i = j + 1
             else:
+                in_ident = True
                 out.append(ch)
                 i += 1
         elif ch.isalpha() and not _is_lean4_ident_prev(source, i - 1):
@@ -1448,14 +1461,22 @@ def _strip_lean4_r10(source: str) -> tuple[str, list[str]]:
             next_ch = source[w_end] if w_end < n else ""
             if next_ch == "!" and word in _LEAN4_INTERP_BANG_WORDS:
                 pending_interp = True
+                in_ident = False
                 out.append(source[i : w_end + 1])
                 i = w_end + 1
                 continue
             if word in _LEAN4_INTERP_KEYWORDS:
                 pending_interp = True
+            in_ident = True
             out.append(word)
             i = w_end
         else:
+            if ch.isalpha() or ch == "_":
+                in_ident = True
+            elif in_ident and (ch.isdigit() or ch in "'!?"):
+                in_ident = True
+            else:
+                in_ident = False
             out.append(ch)
             i += 1
     if depth > 0:

@@ -95,26 +95,26 @@ Every architectural parameter below is verified verbatim against local read-only
 
 Compiled standalone via scrubbed `lean --stdin` (`PATH`/`LANG`/`LC_ALL`/optional `HOME` allowlist only — strips `LEAN_PATH`, `LEAN_OPTS`, `LEAN_SYSROOT`, `ELAN_*`, `LEAN_CC`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `LAKE_*`) and scratch `lake build` (`4 jobs`, `0` warnings, `0` stderr, `0` external imports, `0` `sorry`, `0` `Quot.sound`, `0` `Classical.choice`). Contains **`19` universally quantified (`∀`) theorems + `1` exact ground witness suite (`Thm 20`) = `20/20` theorems (`6` zero-axiom `[]` + `14` `[propext]` only)**:
 
-1. `lora_rank_starvation_unreachable_dim_universal` (`∀ d r`, `[propext]`): `0 < r → r < d → 0 < d - r ∧ d - r < d ∧ r + (d - r) = d`.
-2. `lora_gauge_redundancy_d_eff_strictly_below_p_raw_universal` (`∀ m n r`, `[propext]`): `0 < r → r ≤ m → r ≤ n → r * r ≤ r * (m + n) - r * r ∧ r * (m + n) - r * r < r * (m + n)`.
-3. `privileged_basis_commutator_obstruction_universal` (`∀ d0 d1`, `[propext]`): `d0 ≠ d1 → d1 - d0 ≠ 0` (`[H_4, D]` non-vanishing off-diagonal).
-4. `unprojected_base_forgetting_strict_positivity_universal` (`∀ c`, `[propext]`): `c ≠ 0 → 0 < c * c`.
-5. `lora_unit_conservation_forgetting_ratio_universal` (`∀ fVal lVal`, `[]`): `fVal = lVal → lVal > 0 → fVal * 1 = lVal * 1`.
-6. `block_h4_butterfly_parameter_parity_universal` (`∀ s h r d`, `[propext]`): `s + h = r → 2 * s * d + 2 * h * d = 2 * r * d` (general additive `ButterflyHead` budget partition).
-7. `block_h4_orthogonal_energy_conservation_universal` (`∀ x0 x1 x2 x3`, `[propext]`): `||H_4 x||^2 = 4 ||x||^2` exact over `Int`.
-8. `block_h4_locality_obstruction_law5_universal` (`∀ a0 a1 a2 a3 dx2 dx3`, `[propext]`): top-block invariance under arbitrary bottom-block perturbation `(dx2, dx3)` (zero cross-block coupling without interleave permutation).
-9. `householder_exact_isometry_universal` (`∀ u0 u1 x0 x1`, `[propext]`): scaled exact Householder reflection preserves squared norm `(s * x0 - 2 * dot * u0)^2 + (s * x1 - 2 * dot * u1)^2 = s^2 * (x0^2 + x1^2)`.
-10. `nullspace_projection_exact_zero_forgetting_universal` (`∀ u0 u1 x0 x1`, `[propext]`): exact projection `(s * x - dot * u)` is strictly orthogonal to `u`.
-11. `nullspace_saturation_law5_obstruction_universal` (`∀ d k`, `[propext]`): `k = d → d - k = 0`.
-12. `loop_effective_depth_expansion_universal` (`∀ nPre nCore nSuf k`, `[]`): `0 < nCore → 1 < k → nPre + nCore + nSuf < nPre + k * nCore + nSuf`.
-13. `loop_core_adapter_leverage_universal` (`∀ pCore k`, `[propext]`): `0 < pCore → 1 < k → pCore < k * pCore`.
-14. `loop_schur_contractive_pass_bound_universal` (`∀ p q e0 k`, `[]`): `0 < e0 → p < q → p^k * e0 < q^k * e0`.
-15. `moe_sparse_expert_flop_savings_universal` (`∀ eAct eTot flops`, `[]`): `0 < flops → eAct < eTot → eAct * flops < eTot * flops`.
-16. `vram_full_resident_roofline_obstruction_universal` (`∀ mModel mVram`, `[propext]`): `mVram < mModel → 0 < mModel - mVram ∧ mVram + (mModel - mVram) = mModel`.
-17. `streaming_expert_subset_vram_fit_universal` (`∀ mShared mExp eRes eTot`, `[]`): `0 < mExp → eRes < eTot → mShared * eTot + mExp * eRes < mShared * eTot + mExp * eTot`.
-18. `per_pass_quant_noise_exceeds_contraction_universal` (`∀ p q`, `[propext]`): `0 < p → p < q → p^3 < q * (q^2 + p * q + p^2) ∧ (q^2 < p * q + p^2 → 2 * q^2 < q^2 + p * q + p^2)` (per-pass geometric noise strictly exceeds initial contraction AND breaches `2×` kill gate once `q^2 < p*q + p^2` even while `p < q`).
-19. `butterfly_head_budget_parity_and_bf16_ulp_threshold_universal` (`∀ s rHead dIn dOut w0 delta`, `[propext]`): `(s + rHead) * (dIn + dOut) = s * (dIn + dOut) + rHead * (dIn + dOut)` AND `256 * delta < w0 → delta < w0`.
-20. `s96_inkling2_and_beyond_lora_anchored_witnesses` (`[]`): exact ground witness suite pinning `Qwen2.5-0.5B` `r=16`, `S78` Fig 3/7, `Inkling-2-Mini` (`2304=48^2`, `48` eff layers, `3×` leverage, `12 GB` `8 GiB` overflow vs. `32 GiB` fit), `G_3(1/4) = 21/16 < 2`, `G_3(3/4) = 37/16 > 2 ∧ (3/4)^3 = 27/64 < 1`, threshold bracket `49/25 < 2 ∧ 129/64 > 2`, `ButterflyHead-8+8` parity `8+8=16`, `S104` Kronecker `2*(28^2+32^2)=3616` (`3616*448 = 14336*113`), and bf16 annihilation `407*100 > 873*5`.
+1. `lora_rank_starvation_unreachable_dim_universal` (`∀ d r : Nat`, `[propext]`): `(hr : 0 < r) (hrd : r < d) → 0 < d - r ∧ d - r < d ∧ r + (d - r) = d`.
+2. `lora_gauge_redundancy_d_eff_strictly_below_p_raw_universal` (`∀ m n r : Nat`, `[propext]`): `(hr : 0 < r) (hrm : r ≤ m) (hrn : r ≤ n) → r * (m + n) - r * r < r * (m + n) ∧ r * r ≤ r * (m + n) - r * r`.
+3. `privileged_basis_commutator_obstruction_universal` (`∀ d0 d1 : Int`, `[propext]`): `(hne : d0 ≠ d1) → d1 - d0 ≠ 0 ∧ (d0 + d1) - (d0 + d0) = d1 - d0`.
+4. `unprojected_base_forgetting_strict_positivity_universal` (`∀ c : Int`, `[propext]`): `(hc : c ≠ 0) → 0 < c * c`.
+5. `lora_unit_conservation_forgetting_ratio_universal` (`∀ fVal lVal : Nat`, `[]`): `(hl : 0 < lVal) (hcons : fVal = lVal) → 0 < fVal ∧ 0 * lVal < fVal * lVal`.
+6. `block_h4_butterfly_parameter_parity_universal` (`∀ r s h d : Nat`, `[propext]`): `(hsplit : r = s + h) → r * (d + d) = 2 * r * d ∧ 2 * s * d + 2 * h * d = 2 * r * d`.
+7. `block_h4_orthogonal_energy_conservation_universal` (`∀ x0 x1 x2 x3 : Int`, `[propext]`): with `y0 = x0 + x1 + x2 + x3`, `y1 = x0 - x1 + x2 - x3`, `y2 = x0 + x1 - x2 - x3`, `y3 = x0 - x1 - x2 + x3`, proves `y0 * y0 + y1 * y1 + y2 * y2 + y3 * y3 = 4 * (x0 * x0 + x1 * x1 + x2 * x2 + x3 * x3)`.
+8. `block_h4_locality_obstruction_law5_universal` (`∀ m0 m1 x0 x1 x2 x3 dx2 dx3 : Int`, `[propext]`): `(m0 * x0 + m1 * x1 + 0 * (x2 + dx2) + 0 * (x3 + dx3)) = (m0 * x0 + m1 * x1 + 0 * x2 + 0 * x3)`.
+9. `householder_exact_isometry_universal` (`∀ u0 u1 x0 x1 : Int`, `[propext]`): with `s = u0 * u0 + u1 * u1`, `dot = u0 * x0 + u1 * x1`, `y0 = s * x0 - 2 * u0 * dot`, `y1 = s * x1 - 2 * u1 * dot`, proves `y0 * y0 + y1 * y1 = (s * s) * (x0 * x0 + x1 * x1)`.
+10. `nullspace_projection_exact_zero_forgetting_universal` (`∀ u0 u1 x0 x1 : Int`, `[propext]`): with `s = x0 * x0 + x1 * x1`, `dot = u0 * x0 + u1 * x1`, `p0 = s * u0 - dot * x0`, `p1 = s * u1 - dot * x1`, proves `p0 * x0 + p1 * x1 = 0`.
+11. `nullspace_saturation_law5_obstruction_universal` (`∀ d k : Nat`, `[propext]`): `(k = d → d - k = 0) ∧ (k < d → 0 < d - k)`.
+12. `loop_effective_depth_expansion_universal` (`∀ nPre nCore nSuf k : Nat`, `[]`): `(hCore : 0 < nCore) (hk : 2 ≤ k) → nPre + nCore + nSuf < nPre + k * nCore + nSuf`.
+13. `loop_core_adapter_leverage_universal` (`∀ pCore k : Nat`, `[propext]`): `(hp : 0 < pCore) (hk : 2 ≤ k) → pCore < k * pCore`.
+14. `loop_schur_contractive_pass_bound_universal` (`∀ p q e0 k : Nat`, `[]`): `(hp : 0 < p) (hpq : p < q) (he0 : 0 < e0) → natPow p (k + 1) * e0 < natPow q (k + 1) * e0`.
+15. `moe_sparse_expert_flop_savings_universal` (`∀ eAct eTot flops : Nat`, `[]`): `(hlt : eAct < eTot) (hf : 0 < flops) → eAct * flops < eTot * flops`.
+16. `vram_full_resident_roofline_obstruction_universal` (`∀ mModel mVram : Nat`, `[propext]`): `(hov : mVram < mModel) → 0 < mModel - mVram ∧ mVram + (mModel - mVram) = mModel`.
+17. `streaming_expert_subset_vram_fit_universal` (`∀ mShared mExp eRes eTot : Nat`, `[]`): `(hExp : 0 < mExp) (hlt : eRes < eTot) → mShared + eRes * mExp < mShared + eTot * mExp`.
+18. `per_pass_quant_noise_exceeds_contraction_universal` (`∀ p q : Nat`, `[propext]`): `(hp : 0 < p) (hpq : p < q) → (p * p * p < q * (q * q + p * q + p * p)) ∧ (q * q < p * q + p * p → 2 * (q * q) < q * q + p * q + p * p)`.
+19. `butterfly_head_budget_parity_and_bf16_ulp_threshold_universal` (`∀ s rHead dIn dOut delta w0 : Nat`, `[propext]`): `(hulp : 256 * delta < w0) → (s + rHead) * (dIn + dOut) = s * (dIn + dOut) + rHead * (dIn + dOut) ∧ delta < w0`.
+20. `s96_inkling2_and_beyond_lora_anchored_witnesses` (`[]`): exact 18-conjunct ground witness suite (`6 + 3 * 12 + 6 = 48`, `48 = 2 * 24`, `48 * 48 = 2304`, `64 * 3 = 4 * 48`, `8 * 16 = 128`, `1152 * 2 = 2304`, `24 * 128 = 3072`, `896 - 16 = 880`, `128 * (512 + 1024) - 128 * 128 = 180224`, `263 > 16 * 16`, `169 < 195 - 25`, `8 < 20`, `16 + 4 + 1 = 21 ∧ 21 < 2 * 16`, `16 + 12 + 9 = 37 ∧ 2 * 16 < 37 ∧ 3 * 3 * 3 < 4 * 4 * 4`, `25 + 15 + 9 = 49 ∧ 49 < 2 * 25 ∧ 64 + 40 + 25 = 129 ∧ 2 * 64 < 129`, `8 + 8 = 16 ∧ 16 * (896 + 896) = 28672`, `2 * (28 * 28 + 32 * 32) = 3616 ∧ 3616 * 448 = 14336 * 113`, `407 * 100 > 873 * 5`).
 
 ### 5.2 Cryptographically Pinned Provenance (`10` Upstream Certs + `2` Inkling-2-Mini Specs)
 
@@ -152,8 +152,8 @@ All `7/8` frozen companion files in this directory (with this `REPORT.md` as the
 | `lean-toolchain` | `1` | `25` | `0o644` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
 | `s96_beyond_lora_inkling_certificate.json` | `1` | `11,179` | `0o600` | `2491f96992a6c4dbad7de801f4daf2fbc2ea2455466cc43b0bb51246399b5e91` |
 | `s96_beyond_lora_inkling_oracle.py` | `844` | `36,663` | `0o644` | `9e1e0c34192507ae91a57d3926e2c040606626bf02167c0657a24eca24b21f32` |
-| `verify_s96_beyond_lora_inkling.py` | `1,723` | `71,751` | `0o644` | `8619fa7069b1b2a591356dfb502c94660811f693463a1c68ef43c0c83d6ebd88` |
-| `test_s96_r5.py` | `1,687` | `117,200` | `0o644` | `7d45e39593aa25b6d67fcf1530e14370d2ddfb1bd78876b043addbf8eea5edd5` |
+| `verify_s96_beyond_lora_inkling.py` | `1,744` | `72,379` | `0o644` | `38edf2b1c2056a51d0da071fcbbf09ce40782c5202daba9e7598993637feba54` |
+| `test_s96_r5.py` | `1,717` | `119,701` | `0o644` | `fb44850d2d903f90298e615e892aa3d79ff7f28ddff8c2b622999d28b537c182` |
 
 ---
 

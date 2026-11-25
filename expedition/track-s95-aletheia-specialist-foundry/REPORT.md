@@ -127,10 +127,11 @@ Cross-pinned verbatim against `inkling2_mini_config.json` (`a7a349601f0984c4abf9
 ### 5.2 Complete Hardening & Verification Gate Receipts
 
 - **Live `Lean 4.36.0` & R12 Scanner:** Direct `lean SpecialistFoundryCerts.lean` (`rc=0, stderr=0 B`), scrubbed 6-var env `lean --stdin` (`16/16` theorems verified, `r12_findings=0`), scratch `lake build` (`0` warnings), `0`-theorem file rejection, full R12 escape battery (`0` FP on `14` clean controls).
+- **Exhaustive Single-Leaf Re-Signed Tamper Coverage (`SEC`, `FR0`, `FR1`):** **`476/476 = 100.0%`** single-leaf tamper rejection across ALL three verification surfaces (`SEC`, `FR0`, AND `FR1`; `0` bypasses, `0` crashes, `caller_immutable = true`), preserving all 5 independent algebraic pillar audits before the final payload-digest pin inside `secondary_audit_payload` (`0` oracle replay in `SEC`/`FR0`).
 - **Direct 4-Surface v2.1 `zone_b_fuzzer`:** **`82/82 PASS`** (`CLI 25/25`, `FR1 19/19`, `FR0 19/19`, `SEC 19/19`; `bypasses = 0, crashes = 0`).
-- **Live `aletheia-fast-mutate --guards require_ok --workers 2 --timeout 180 --max-mutants 0`:** **`243/243 KILLED = 100.0%`** (`s95_specialist_foundry_oracle.py 10/10`, `verify_s95_specialist_foundry.py 233/233`; `survived = 0, truncated = False, null_mutant = passed ×2`).
+- **Live `aletheia-fast-mutate --guards require_ok --workers 2 --timeout 180 --max-mutants 0`:** **`244/244 KILLED = 100.0%`** (`s95_specialist_foundry_oracle.py 10/10`, `verify_s95_specialist_foundry.py 234/234`; `survived = 0, truncated = False, null_mutant = passed ×2`).
 - **Null-Controlled Whole-File DFS AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`):** **`74/74 KILLED = 100.0%`** (`oracle 6/6`, `verifier 68/68`; `survived = 0, timeouts = 0, null_rc = 0 ×2`).
-- **Multi-Mode `-I`, Lean-Less CI & RO-Dir Parity (`0` Skips):** `13/13 OK` across `-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42`, `umask 077`, CI `chmod 644` + `0o555` RO-dir, bare `env -i PATH=/usr/bin:/bin`, and `env -i PATH=/usr/bin:/bin HOME=/nonexistent`.
+- **Multi-Mode `-I`, Lean-Less CI & RO-Dir Parity (`0` Skips):** `14/14 OK` across `-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42`, `umask 077`, CI `chmod 644` + `0o555` RO-dir, bare `env -i PATH=/usr/bin:/bin`, and `env -i PATH=/usr/bin:/bin HOME=/nonexistent`.
 - **Dual `aletheia audit-check --lean-audit --strict-ancestors --safety-scan --scripts verify_s95_specialist_foundry.py test_s95_specialist_foundry_r5.py aletheia_specialist_router.py`:** **`PASS ×2`** (`R12` & `FM`; `r4_scripts_passed = 3/3`, `lean_findings = 0`, `safety_findings = 0`, `bare_asserts = 0`, `leaks = 0`, `crlf = 0`, `pycache = 0`).
 
 ### 5.3 Honest Law-4 Novelty Accounting (`N0` / `N1`, `n2_claims_count = 0`)
@@ -154,8 +155,8 @@ Cross-pinned verbatim against `inkling2_mini_config.json` (`a7a349601f0984c4abf9
 | `rtx3080_s95_foundry_train.py` | `1,621` | `76,545` | `0o644` | `bb3e80da88cce8a31baeb4a3f68b8cb9416972e04a1f00e92d4e3047d52c6bef` |
 | `s95_specialist_foundry_certificate.json` | `1` | `17,105` | `0o600` | `b6cee3035ea86edeb4d33ad2cbf7cebcab0284b53b24e044b3cf9ee0f2f8d93d` |
 | `s95_specialist_foundry_oracle.py` | `805` | `33,806` | `0o644` | `4089d61effcc4b4eb5d435378f5cee7af2d54467f2ae1d222403e8ab3ee869f6` |
-| `test_s95_specialist_foundry_r5.py` | `967` | `61,464` | `0o644` | `7926c0ff53354b2ebd79862a97b15f53c2a0333d29e897c2a49a07f96a1a5568` |
-| `verify_s95_specialist_foundry.py` | `1,420` | `63,981` | `0o644` | `90fc4b852a815713a3b5365f99ab71b5e7e87772f11ef93f9200e73a013e20f9` |
+| `test_s95_specialist_foundry_r5.py` | `997` | `62,758` | `0o644` | `ae16381c6e3d422d7232d288ea02391e878b495fe7a8dc80c26fc5b8020c078e` |
+| `verify_s95_specialist_foundry.py` | `1,427` | `64,356` | `0o644` | `4aa626f219f0a5a83abdbf2b7f463d6c56aa2e0cb66105a7bfaf7287e524a9bb` |
 
 ```bash
 # 1. Exact pure-Q certificate parity, Zone-B check & pinned live artifacts

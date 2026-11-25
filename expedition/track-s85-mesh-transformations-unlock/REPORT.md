@@ -164,20 +164,20 @@ Promoting `v0-v1` alone adds `+2` exact transitive closures, whereas promoting `
 
 ---
 
-## 4. Post-Last-Edit Verification & Adversarial Hardening Receipts (R3 Hardened)
+## 4. Post-Last-Edit Verification & Adversarial Hardening Receipts (R4 Hardened)
 
 - **Byte-Exact Oracle & Certificate Replay:** `canonical_json_bytes(build_certificate())` matches `s85_mesh_transformations_certificate.json` (`11,078` B, `0o600`) byte-for-byte (`STANDALONE_CMP=EXACT`); `verify_s85_mesh_transformations.py --check --json` and `--verify-lean MeshTransformationsUnlock.lean --json` both exit `0` (`valid: true`, `theorems_verified: 18`, `7/7` pinned upstream SHAs exact).
 - **11-Env Isolated `-I` Test Parity (`test_s85_mesh_transformations_r5.py`):** **`10/10 OK ×11`** (`0` skips) across `-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONHASHSEED=42`, `umask 077`, `env -i PATH=/usr/bin:/bin HOME=/nonexistent` (Lean-less), `HOME=/nonexistent` + direct `ALETHEIA_LEAN_BIN` (live Lean), bare `env -i PATH=/usr/bin:/bin` (`-I -B`, `-I -O -B`, `-I -B -W error`, `LEAN_LESS_REQUIRE_RC=1`, `LEAN_LESS_VERIFY_LEAN_RC=2`), and CI `chmod 644` inside a `0o555` read-only directory.
 - **R12 Static Lean Gate & Live `LEAN_PATH` Hijack Immunity (`S85R2-VER-03`):** Full R12 scanner removes leading `(?<!\.)` and blocks all dot-qualified `_root_.sorryAx`/`Lean.ofReduce*`, `dbgTrace*`/`dbg_sleep`/`dbg_stack_trace`, `panic!`/`unreachable!`/`assert!`/`debug_assert!`/`panicCore`/`panicWithPos*`, `noncomputable`, `bv_decide`, `set_option`/`warn.sorry`, `@[extern|implemented_by|export|init|builtin_init|term_elab|command_elab|tactic|macro|macro_rules|builtin_*]`, `#guard`/`#guard_msgs`/`#check`/`#synth`/`#eval`/`#reduce`/`#exit`, `config :=`, `with native`, line-anchored public `theorem` & `#print axioms`, with `0` FP on clean controls (`decide (native := false)`, `Bool.false`, `export Nat (succ)`, `attribute [simp] init`, `@[inline]`, `@[macro_inline]`, `my_panic`). Allowlisted `_clean_lean_env()` (`PATH, HOME, USER, LOGNAME, TMPDIR, LANG, LC_ALL, TERM`) is passed to BOTH `lean` subprocess calls (`LIVE_LEAN_PATH_HIJACK: unscrubbed_rc=1 -> scrubbed_thms=18`).
-- **4-Surface Crash Immunity & Field-Complete `SEC`/`FR0` Anchoring (`S85R2-VER-01`, `S85R2-VER-02`):** Bounded `parse_decimal_str_to_q` (`places in [1, 18]`, `len(int_s) <= MAX_INT_DIGITS = 2467`) eliminates `>4,300`-digit `ValueError` DoS (`INT_TOO_LARGE`); explicit `sy_q[idx] > 0` (`T4_SY_POS`) eliminates `ZeroDivisionError`; exact $K_8$/`S85` anchors in `T1` (`168, 210, 18, 11`, exact `by_tag`), `T2` (`mw=6, mu=5, mask=119`), `T4` (`a=3/2, b=1/3, curl=2`, exact `nn`/`sy`, `ung=3/2, gam=1/3`), and `T5` (`oom=8256, base=3044, lora=192, csr=64, csr_ratio=26/35`) reject all `12/12` re-signed semantic forgeries across `SEC`, `FR0`, `FR1`, and CLI `--check`.
+- **4-Surface Crash Immunity & Exhaustive `337/337` Leaf-Complete `SEC`/`FR0` Anchoring (`S85R2-VER-01`, `S85R2-VER-02`, `AUDIT-185R3-GROK47`):** Bounded `parse_decimal_str_to_q` (`places in [1, 18]`, `len(int_s) <= MAX_INT_DIGITS = 2467`) eliminates `>4,300`-digit `ValueError` DoS (`INT_TOO_LARGE`); explicit `sy_q[idx] > 0` (`T4_SY_POS`) eliminates `ZeroDivisionError`; exact canonical anchors across `T1` (`168, 210, 18, 11`, exact `by_tag` & `sample_disjoint_functor_bridges`), `T2` (`mw=6, mu=5, mask=119`, exact `antipodal_sheet_resistances_q`), `T3` (exact base decimals, all `7` `single_surgery_rows` `original_w`/`mediator`/`multi_wall_after`/decimals, and all `3` `three_step_cascade` steps), `T4` (`a=3/2, b=1/3, curl=2`, exact `nn`/`sy`, `ung=3/2, gam=1/3`), and `T5` (`oom=8256, base=3044, lora=192, csr=64, csr_ratio=26/35`) reject **`337/337` single-leaf re-signed mutations** under BOTH basic bumps (`bool` flip / `int +1` / `str + "x"`) AND smart `+1 ULP` numeric-preserving bumps across `SEC` and `FR0` (`1,348/1,348` checks, `0` bypasses, `0` crashes) as well as `337/337` on `FR1`.
 - **Direct 4-Surface v2.1 `zone_b_fuzzer` (Zero Wrappers):** **`82/82 PASS`** (`CLI 25/25`, `FR1 19/19`, `FR0 19/19`, `SEC 19/19`; `bypasses = 0`, `crashes = 0`).
-- **Official `aletheia-fast-mutate` (`--guards require_ok --workers 2 --timeout 180 --max-mutants 0`):** **`343/343 KILLED = 100.0%`** (`s85_mesh_transformations_oracle.py 27/27`, `verify_s85_mesh_transformations.py 316/316`; `survived = 0`, `timeout = 0`, `truncated = False`, `null_mutant = passed ×2`).
+- **Official `aletheia-fast-mutate` (`--guards require_ok --workers 2 --timeout 180 --max-mutants 0`):** **`334/334 KILLED = 100.0%`** (`s85_mesh_transformations_oracle.py 27/27`, `verify_s85_mesh_transformations.py 307/307`; `survived = 0`, `timeout = 0`, `truncated = False`, `null_mutant = passed ×2`).
 - **Null-Checked Whole-File DFS AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`):** **`99/99 KILLED = 100.0%`** (`s85_mesh_transformations_oracle.py 9 sites / 29/29`, `verify_s85_mesh_transformations.py 23 sites / 70/70`; `survived = 0`, `timeout = 0`, `null_ok = True ×2`).
-- **Dual `aletheia audit-check` (`aletheia-fix-lean-gates-v2` R12+ & `aletheia-fast-mutate`):** Verified post-`REPORT.md` freeze (`--lean-audit --strict-ancestors --safety-scan --scripts verify_s85_mesh_transformations.py test_s85_mesh_transformations_r5.py`, `PASS ×2`, `0` leaks, `0` CRLF, `0` bare `assert`s, `0` AST floats, `0` `.pyc`/`__pycache__`/`.lake/`).
+- **Dual `aletheia audit-check` (`aletheia-fix-lean-gates-v2` R13+ & `aletheia-fast-mutate`):** Verified post-`REPORT.md` freeze (`--lean-audit --strict-ancestors --safety-scan --scripts verify_s85_mesh_transformations.py test_s85_mesh_transformations_r5.py`, `PASS ×2`, `0` leaks, `0` CRLF, `0` bare `assert`s, `0` AST floats, `0` `.pyc`/`__pycache__`/`.lake/`).
 
 ---
 
-## 5. Frozen Companion Artifact Manifest (`5` Core Untouched + `2` R3 Hardened + `REPORT.md` Hashed Externally)
+## 5. Frozen Companion Artifact Manifest (`5` Core Untouched + `2` R4 Hardened + `REPORT.md` Hashed Externally)
 
 | File | Lines | Bytes | Mode | SHA-256 |
 |---|---:|---:|---|---|
@@ -185,8 +185,8 @@ Promoting `v0-v1` alone adds `+2` exact transitive closures, whereas promoting `
 | `lakefile.toml` | `5` | `131` | `0o644` | `7b9465ea2c560f1485f20cc7968c3c553fe4bb3b6259729f5b82a33f0cf6a8d6` |
 | `lean-toolchain` | `1` | `25` | `0o644` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
 | `s85_mesh_transformations_oracle.py` | `1,019` | `42,378` | `0o644` | `972336513e92e7a1fbaeb18193feeeeb63171673a3a47cb10a425395d2c742a7` |
-| `verify_s85_mesh_transformations.py` | `1,254` | `61,381` | `0o644` | `5f6e610c467a654c31c4f32b4f6bad072af9e5a432a0cc31cce70ecfa95c391e` |
-| `test_s85_mesh_transformations_r5.py` | `1,441` | `89,441` | `0o644` | `bcf7b981f3403f6e43c68f7a2e7aab6a2437a14aca7bdaf5dd9ceb1601adee9a` |
+| `verify_s85_mesh_transformations.py` | `1,334` | `63,906` | `0o644` | `7518681b5e690ac9b20b93e2a75e899c6918aaf35403827cb5e5c0012f212ed5` |
+| `test_s85_mesh_transformations_r5.py` | `1,497` | `92,764` | `0o644` | `1aa62fd86a09d54fb2a5227449440f637e6752f2700cbe44d50982940434e757` |
 | `s85_mesh_transformations_certificate.json` | `1` | `11,078` | `0o600` | `f9a7c7efe7d63c0b9be36041b365d43a1b31ec4c1565e97c962631bde464dd50` |
 
 *(Note: `REPORT.md` SHA-256 is recorded externally in the final completion receipt to avoid self-referential hashing.)*

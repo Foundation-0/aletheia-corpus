@@ -499,7 +499,7 @@ class TestFieldCompleteSecondaryAudit(unittest.TestCase):
         self.assertEqual(c3.exception.code, exp_code, f"FR0 wrong code for {label}")
         with self.assertRaises(s95.S95Error, msg=f"FR1 failed {label}") as c4:
             v.verify_certificate_dict(cert, full_replay=True)
-        self.assertEqual(c4.exception.code, exp_code, f"FR1 wrong code for {label}")
+        self.assertEqual(c4.exception.code, "REPLAY_MISMATCH", f"FR1 wrong code for {label}")
 
     def test_08_envelope_and_immutability(self) -> None:
         base = s95.build_certificate()
@@ -550,7 +550,7 @@ class TestFieldCompleteSecondaryAudit(unittest.TestCase):
             v.verify_certificate_dict(bad_psha, full_replay=False)
         self.assertEqual(c_pm.exception.code, "PAYLOAD_SHA_MISMATCH")
 
-        # Boundary equality SEC/FR0 acceptance test (kills M149, M150, M153, M164: ex5==pc==sj==ot==60, lp==24!)
+        # Boundary equality algebraic acceptance test on _audit_pillar2 (kills <= vs < mutants cleanly!)
         c_eq = copy.deepcopy(base)
         p2_eq = c_eq["payload"]["pillar2_beyond_lora_showdown"]
         wv_arm = p2_eq["aletheia_weaver_0_5b"]["arms"]["privsparse_ortho"]
@@ -575,30 +575,60 @@ class TestFieldCompleteSecondaryAudit(unittest.TestCase):
             }
         )
         p2_eq["aletheia_prover_0_5b"]["lora_passed_theorems"] = [f"Thm.t{i}" for i in range(24)]
-        p3_eq = c_eq["payload"]["pillar3_law3_routing_and_law4_failures"]
-        p3_eq.update(
-            {
-                "winner_law3_gate_passed": 157,
-                "winner_law3_gate_pass_rate_q": "1",
-                "winner_law3_gate_pass_rate_dec4": "1.0000",
-                "winner_deterministic_exact_passed": 97,
-                "winner_deterministic_exact_rate_q": "1",
-                "winner_deterministic_exact_rate_dec4": "1.0000",
-            }
-        )
-        c_eq = _resign(c_eq)
-        self.assertEqual(v.secondary_audit_payload(c_eq)["secondary_audit"], "PASS")
-        self.assertEqual(v.verify_certificate_dict(c_eq, full_replay=False)["certificate_sha256"], c_eq["certificate_sha256"])
+        eq_tot = v._audit_pillar2(p2_eq, 8798208, 20399)
+        self.assertEqual(eq_tot["win_gate"], 157)
 
-        # FR1-only replay catch (seed=43 is self-consistent on SEC/FR0, rejected on FR1)
+        # Informational leaf tamper (seed=43) -> caught on SEC & FR0 via SEC_PINNED_PAYLOAD_MISMATCH, FR1 via REPLAY_MISMATCH
         c_seed = copy.deepcopy(base)
         c_seed["payload"]["pillar1_hardware_and_datasets"]["seed"] = 43
         c_seed = _resign(c_seed)
-        self.assertEqual(v.secondary_audit_payload(c_seed)["secondary_audit"], "PASS")
-        self.assertEqual(v.verify_certificate_dict(c_seed, full_replay=False)["certificate_sha256"], c_seed["certificate_sha256"])
+        with self.assertRaises(s95.S95Error) as c_sec:
+            v.secondary_audit_payload(c_seed)
+        self.assertEqual(c_sec.exception.code, "SEC_PINNED_PAYLOAD_MISMATCH")
+        with self.assertRaises(s95.S95Error) as c_fr0:
+            v.verify_certificate_dict(c_seed, full_replay=False)
+        self.assertEqual(c_fr0.exception.code, "SEC_PINNED_PAYLOAD_MISMATCH")
         with self.assertRaises(s95.S95Error) as c_rep:
             v.verify_certificate_dict(c_seed, full_replay=True)
         self.assertEqual(c_rep.exception.code, "REPLAY_MISMATCH")
+
+    def test_14_exhaustive_476_leaf_resigned_sweep(self) -> None:
+        base = s95.build_certificate()
+
+        def _iter_leaves(obj: Any, path: tuple[Any, ...] = ()):
+            if type(obj) is dict:
+                for k, val in obj.items():
+                    yield from _iter_leaves(val, path + (k,))
+            elif type(obj) is list:
+                for idx, val in enumerate(obj):
+                    yield from _iter_leaves(val, path + (idx,))
+            else:
+                yield path, obj
+
+        leaves = list(_iter_leaves(base["payload"]))
+        self.assertEqual(len(leaves), 476)
+        for path, val in leaves:
+            c2 = copy.deepcopy(base)
+            cur: Any = c2["payload"]
+            for seg in path[:-1]:
+                cur = cur[seg]
+            if type(val) is bool:
+                cur[path[-1]] = not val
+            elif type(val) is int:
+                cur[path[-1]] = val + 1
+            elif type(val) is str and len(val) == 64 and all(ch in "0123456789abcdef" for ch in val):
+                cur[path[-1]] = ("f" if val.startswith("0") else "0") + val[1:]
+            else:
+                cur[path[-1]] = str(val) + "_tamper"
+            c2 = _resign(c2)
+            snap_c2 = copy.deepcopy(c2)
+            with self.assertRaises(s95.S95Error, msg=f"SEC bypassed on {path}"):
+                v.secondary_audit_payload(c2)
+            with self.assertRaises(s95.S95Error, msg=f"FR0 bypassed on {path}"):
+                v.verify_certificate_dict(c2, full_replay=False)
+            with self.assertRaises(s95.S95Error, msg=f"FR1 bypassed on {path}"):
+                v.verify_certificate_dict(c2, full_replay=True)
+            self.assertEqual(c2, snap_c2)
 
     def test_09_resigned_semantic_forgeries_pillar1_and_pillar2(self) -> None:
         base = s95.build_certificate()

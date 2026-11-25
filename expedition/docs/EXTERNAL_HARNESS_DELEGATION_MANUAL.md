@@ -10,6 +10,7 @@ Compact operational reference for delegating read-only research, design, enginee
 4. **Never Leave Repo Dirty:** Prefer harness-level write-tool blocking over prompt-only instructions; verify `git status --porcelain` stays empty.
 5. **Quote Prompts Safely:** Always build prompts with a single-quoted heredoc (`PROMPT=$(cat <<'EOF' ... EOF)`) or `--prompt-file` / `--query-file` — never double-quoted strings containing backticks or `$`.
 6. **Isolated Python Invocations (`-I`):** `python3 -I` ignores `PYTHONPATH` and cwd (and system `python3` lacks `sympy`). For `sympy`-based repos (e.g. `aska-physical/*`), specify `/home/shahid/.venvs/aletheia-gpu/bin/python -I -B`; for `src/`- or `scripts/`-layout repos, pass `PYTHONPATH=src python3 -B` or insert the path via `sys.path.insert(0, ...)` inside `-I` inline probes.
+7. **Anti-Context-Bloat Throughput Rule (1–2 Bash Calls):** Never let an agent spend 8–10 turns calling `read_file` on 100+ KB scripts before running checks — multi-MB context bloat triggers `deadline` timeouts even on zero-tool harvests. Instruct 1–2 concise batched `bash` scripts (`python3 -I -B - <<'PY' ... PY` with `sys.path.insert(0, '.')`) with compact stdout (`< 4 KB`) and targeted line reads only for citations/failures.
 
 ---
 
@@ -76,8 +77,9 @@ cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 480 claude -p \
   1. **Always pass `--strict-mcp-config`:** Without it, Claude Code auto-loads ~150+ cloud MCP tools into headless `-p` context, inflating latency by 2–3×.
   2. **No `--cwd` flag** — always `cd <dir> &&` first.
   3. **Avoid `--permission-mode plan` in headless `-p`:** Can exit with `"No response requested."` or buffer until timeout; prefer `--tools "Read,Grep,Glob"` (pure read) or `--tools "Read,Grep,Glob,Bash" --allowedTools "Read,Grep,Glob,Bash" --disallowedTools "Edit,Write,NotebookEdit"` + `--permission-mode dontAsk --permission-prompts none`.
-  4. **`-p` buffers stdout until completion & dangling `tool_use` blocks `--resume`:** A `timeout` exit (`124`) leaves `0 B` stdout. Check `~/.claude/projects/.../<uuid>.jsonl` tail: if the last user/assistant message is a completed `tool_result` (ignore trailing `api-request-blob` cache entries!), `--resume <uuid> -p --strict-mcp-config --tools ""` harvests the full report cleanly; if it died mid-`tool_use`, re-run with a tighter batched tool plan (`<=3` bash calls).
-  5. **Always pass `-- "$PROMPT"` after variadic flags (`--disallowedTools`, `--allowedTools`, `--add-dir`):** Without `--`, a positional `$PROMPT` placed directly after `--disallowedTools` is parsed as extra tool-deny rules, exiting immediately with `0 B` stdout! Also pass `--add-dir /tmp` whenever `--permission-mode dontAsk` runs out-of-tree `/tmp` tests or builds.
+  4. **`-p` buffers stdout until completion & SIGTERM-killed `api-request` blocks `--resume`:** A `timeout` exit (`124`) leaves `0 B` stdout. Check `~/.claude/projects/.../<uuid>.jsonl` tail: if it ended mid-`api-request` (SIGTERM-killed streaming), **NEVER `--resume` it** (synthetic placeholder hangs permanently — always start a fresh session!). Only `--resume <uuid> -p --strict-mcp-config --tools ""` if the last message is a clean completed `tool_result`.
+  5. **Single-file `--effort medium` sweet spot (`100%` completion):** Pure read-only `--tools "Read,Grep,Glob" --effort medium` on 1 compact file (`<= 25 KB`) finishes reliably in `2–3 min` (`15–20 KB` reports). Multi-file (`>= 40 KB` total) or `--effort high` + `Bash` runs risk hitting `270–360s` streaming stalls — split multi-file static audits into 1-file calls when feasible. Avoid `--model sonnet` + `< prompt.txt` stdin (can exit `0 B`).
+  6. **Always pass `-- "$PROMPT"` after variadic flags (`--disallowedTools`, `--allowedTools`, `--add-dir`):** Without `--`, a positional `$PROMPT` placed directly after `--disallowedTools` is parsed as extra tool-deny rules, exiting immediately with `0 B` stdout! Also pass `--add-dir /tmp` whenever `--permission-mode dontAsk` runs out-of-tree `/tmp` tests or builds.
 
 ---
 
@@ -87,11 +89,12 @@ cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 480 claude -p \
 
 ### Canonical Command
 ```bash
-# Default for multi-tool code/PR/hardware audits (finishes cleanly in 3-7 min!):
-PYTHONDONTWRITEBYTECODE=1 timeout 480 grok \
+# Default for multi-tool code/PR/hardware audits (finishes cleanly in 90-150s with `--reasoning-effort low`!):
+PYTHONDONTWRITEBYTECODE=1 timeout 300 grok \
   -m grok-4.7-build-fast \
+  --reasoning-effort low \
   --no-subagents \
-  --max-turns 20 \
+  --max-turns 8 \
   --always-approve \
   --no-memory \
   --disallowed-tools search_replace \
@@ -130,22 +133,24 @@ PYTHONDONTWRITEBYTECODE=1 timeout 480 grok \
 - **Transcripts location:** `~/.grok/sessions/<url-encoded-cwd>/<uuid>/chat_history.jsonl` (live turn timing in `~/.grok/logs/unified.jsonl`).
 - **Timeout / max-turns recovery (proven reliable!):** If `timeout` or `--max-turns` stops a Grok run after it already read files/ran tests (last entry in `chat_history.jsonl` is `tool_result`), harvest its accumulated audit directly (use zero-tool harvest when all tests already ran!):
   ```bash
-  # Zero-tool instant report harvest (when all tool_results are already in chat_history.jsonl):
+  # Zero-tool instant report harvest (note `-m grok-4.7-build-fast --reasoning-effort low` overrides heavy `grok-4.7` on resume!):
   PYTHONDONTWRITEBYTECODE=1 timeout 180 grok -r <uuid> \
+    -m grok-4.7-build-fast --reasoning-effort low \
     --no-subagents --max-turns 1 --always-approve --no-memory \
     --disallowed-tools run_terminal_command,read_file,grep,list_dir,search_replace \
     --cwd <dir> \
     -p "Do NOT call any tools. Emit your complete report and verdict from the receipts already gathered."
 
   # Or allow <=1 remaining test command before reporting:
-  PYTHONDONTWRITEBYTECODE=1 timeout 480 grok -r <uuid> \
+  PYTHONDONTWRITEBYTECODE=1 timeout 300 grok -r <uuid> \
+    -m grok-4.7-build-fast --reasoning-effort low \
     --no-subagents --max-turns 4 --always-approve --no-memory \
     --disallowed-tools search_replace --cwd <dir> \
     -p "Finish your review NOW (at most 1 remaining test command if not yet run), then emit your complete report and verdict."
   ```
 - **Gotchas:**
   1. **Always pass `--no-subagents --disallowed-tools search_replace`:** Without `--no-subagents`, Grok may spawn an internal reviewer subagent and time out with only a preamble; `search_replace` is Grok's built-in edit tool.
-  2. **Budget `timeout 480+` & batch tool calls (`<=3`):** Even `grok-4.7-build-fast` can spend 60–340s on a deep physics/proof reasoning turn; batching `git diff` + tests into 1–2 shell calls prevents 360s timeouts.
+  2. **Always override with `-m grok-4.7-build-fast --reasoning-effort low` when harvesting stalled heavy `grok-4.7` sessions:** Without `-m grok-4.7-build-fast`, `grok -r` stays on heavy `grok-4.7` and often times out at `120–240s`; passing `-m grok-4.7-build-fast --reasoning-effort low` harvests `15+ KB` reports reliably in `40–90s`.
   3. **Always pass exact file/repo paths in the prompt:** Give exact absolute paths so turn 1 reads source directly.
   4. **Sessions are scoped to `--cwd`:** Run `cd <original-dir> && grok sessions list` to see sessions for that directory (`grok export <uuid>` exports transcripts as Markdown).
 
@@ -162,9 +167,9 @@ PYTHONDONTWRITEBYTECODE=1 timeout 360 ~/.local/bin/vibe \
   --workdir <dir> \
   --trust \
   --auto-approve \
-  --disabled-tools edit \
-  --disabled-tools write_file \
-  --max-turns 25 \
+  --enabled-tools bash \
+  --enabled-tools read_file \
+  --max-turns 12 \
   --time-limit 330 \
   -p "<prompt>" > "$OUT/out.md" 2> "$OUT/out.stderr"
 ```
@@ -194,8 +199,9 @@ PYTHONDONTWRITEBYTECODE=1 timeout 360 ~/.local/bin/vibe \
   ```
 - **Gotchas:**
   1. **NEVER pass `--model` with `--resume`:** `--model` is only valid for new sessions.
-  2. **`--trust` alone denies headless `bash`:** Without `--auto-approve`, Vibe logs `Tool call denied: file_system.bash (needs approval, which a headless run cannot give)` and burns turns. Use `--trust --auto-approve --disabled-tools edit --disabled-tools write_file`.
-  3. **Validate Flash outputs before trusting:** `zai-glm-5-3-flash` occasionally returns an off-topic remote classifier refusal; inspect output and re-run cleanly on `zai-glm-5-3` if triggered.
+  2. **`--trust` alone denies headless `bash`:** Without `--auto-approve`, Vibe logs `Tool call denied: file_system.bash (needs approval, which a headless run cannot give)` and burns turns.
+  3. **Use `--enabled-tools bash --enabled-tools read_file` (do NOT disable `read_file` or pass `grep`):** Vibe auto-spools long `bash` outputs to disk and requires `read_file` to inspect them; passing `--enabled-tools bash --enabled-tools read_file` cleanly removes `edit`/`write_file` from the schema while keeping spooled-output reading intact (`grep` is not a valid Vibe tool name).
+  4. **Specify `"Respond strictly in English"` & validate Flash outputs:** `zai-glm-5-3-flash` occasionally replies in Chinese or emits an off-topic remote classifier refusal — always check verbatim English receipts and fail over cleanly to `zai-glm-5-3` / `deepseek-v4-1-flash-1017` / `grok-4.7-build-fast`. `deepseek-v4-1-flash-1017` + 1-turn zero-tool `--resume "$SID"` reliably delivers `20+ KB` publication-grade English reports. `mistral-large-4-0` can stall `>4 min/turn` during peak load; fail over cleanly rather than waiting.
 
 ---
 
@@ -231,7 +237,8 @@ cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 360 opencode run \
   `timeout 240 opencode run --auto -s <ses_id> -m <model> "Do NOT run long scripts. Emit your complete report now."`
 - **Gotchas:**
   1. Tool logs go to `stderr`; final markdown answer goes to `stdout`. If a model spends too many turns searching for definitions/paths, `timeout` yields `0 B` stdout — always supply exact file paths and exact math definitions up front, and `--session` resume if timed out.
-  2. Default system Python lacks `numpy`/`sympy` — if a script needs `torch`/`safetensors`/`numpy` (CPU-only), specify `/home/shahid/.venvs/aletheia-gpu/bin/python` with `CUDA_VISIBLE_DEVICES=""`.
+  2. Default system Python lacks `numpy`/`sympy` — if a script needs `torch`/`safetensors`/`numpy` (CPU-only), specify `/home/shahid/.venvs/aletheia-gpu/bin/python` with `CUDA_VISIBLE_DEVICES=""`. Always explicitly instruct `python3 -I -B` inside prompts since OpenCode's internal bash may not propagate `PYTHONDONTWRITEBYTECODE=1`.
+  3. **`opencode-go/*` 5-hour usage quota:** If stderr returns `OpenCode Go 5 hour usage limit reached`, fail over automatically to Vibe Pro (`mistral-large-4-0`, `zai-glm-5-3`, `zai-glm-5-3-flash`), Grok CLI (`grok-4.7-build-fast --reasoning-effort low` / `grok-4.7`), Claude Code, CommandCode, or Hermes until the 5-hour window resets.
 
 ---
 
@@ -265,6 +272,7 @@ cd <dir> && PYTHONDONTWRITEBYTECODE=1 timeout 360 commandcode \
 
 ### Gotchas
 - **Exit code `8`** means `--max-turns` was hit (not a crash). Omit `--no-session` if expecting complex multi-file audits that might need `--resume`.
+- **Pin single-file scope explicitly on default model (`thinkingmachines/inkling-2-mini`):** Instruct `"Read ONLY this ONE file and DO NOT open, search, or list any other files"` — otherwise it burns turns browsing sibling notes. With single-file scope, default `inkling-2-mini` completes `15–18 KB` reports reliably in `30–60s`. Non-default `-m deepseek/...` and `-m qwen/...` models can stall indefinitely in headless mode; route those via Vibe or OpenCode instead.
 
 ---
 

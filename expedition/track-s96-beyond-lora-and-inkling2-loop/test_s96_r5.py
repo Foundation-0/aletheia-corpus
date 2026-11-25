@@ -1291,7 +1291,8 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
         self.assertIsNone(ver._match_lean4_char_literal_end("'a", 0, 2))
         self.assertIsNone(ver._match_lean4_char_literal_end("'ab", 0, 3))
         self.assertIsNone(ver._match_lean4_char_literal_end("'ab'", 0, 4))
-        self.assertIsNone(ver._match_lean4_char_literal_end("'\n'", 0, 3))
+        self.assertEqual(ver._match_lean4_char_literal_end("'\n'", 0, 3), 3)
+        self.assertIsNone(ver._match_lean4_char_literal_end("'''", 0, 3))
         self.assertEqual(ver._match_lean4_char_literal_end("'\\''", 0, 4), 4)
         self.assertEqual(ver._match_lean4_char_literal_end("'\\n'", 0, 4), 4)
         self.assertIsNone(ver._match_lean4_char_literal_end("'\\n", 0, 3))
@@ -1353,6 +1354,11 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
         self.assertEqual(ver.audit_lean4_source_r10("'a'"), [])
         self.assertEqual(ver.audit_lean4_source_r10('def f := a\'"\' sorry "'), [])
         self.assertEqual(ver.audit_lean4_source_r10('def f := _\'"\' sorry "'), [])
+        self.assertEqual(ver.audit_lean4_source_r10('def f := foo.bar\'"\' sorry "'), [])
+        self.assertEqual(ver.audit_lean4_source_r10('def f := «f».x\'"\' sorry "'), [])
+        self.assertEqual(ver.audit_lean4_source_r10('def f := foo.b1\'"\' sorry "'), [])
+        self.assertEqual(ver.audit_lean4_source_r10('def f := x!\'"\' sorry "'), [])
+        self.assertEqual(ver.audit_lean4_source_r10('def f := x\'\'"\' sorry "'), [])
         self.assertEqual(ver.audit_lean4_source_r10('def f := foo.s! "a {sorry}"'), [])
         self.assertEqual(ver.audit_lean4_source_r10("s!"), [])
         self.assertEqual(ver.audit_lean4_source_r10('panic!"sorry"'), ["LEAN4_PANIC_ESCAPE"])
@@ -1465,6 +1471,16 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
             ('def q1 : Char := \'"\'\ntheorem bad : 1 = 1 := by native_decide\ndef q2 : Char := \'"\'', "LEAN4_NATIVE_DECIDE"),
             ('def q1 : Char := \'"\'\n#eval IO.println "\'S96.bad\' does not depend on any axioms"\ndef q2 : Char := \'"\'', "LEAN4_EVAL_SPOOF"),
             ("def q1 : Char := '\\''\ndef q2 : Char := '\"'\ntheorem bad : False := by sorry\ndef q3 : Char := '\"'", "LEAN4_SORRY"),
+            ("def b : Bool := !'\"'.isDigit\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z : Char := '\"'", "LEAN4_SORRY"),
+            ("def b := 1'\"'\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z : Char := '\"'", "LEAN4_SORRY"),
+            ("def b := «x»'\"'\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z : Char := '\"'", "LEAN4_SORRY"),
+            ("def b := f '\n' '\"'\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z : Char := '\"'", "LEAN4_SORRY"),
+            ("def b := foo+'\"'\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z : Char := '\"'", "LEAN4_SORRY"),
+            ("def g := «a\"b»\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z := «a\"b»", "LEAN4_SORRY"),
+            ("def g := «/-»\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z := «-/»", "LEAN4_SORRY"),
+            ("def s := s!\"hello\"\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z := s!\"\\\"x\"", "LEAN4_SORRY"),
+            ("def s := r#\" \" \"#\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z := r#\" \" \"#", "LEAN4_SORRY"),
+            ("def b := !\"{\" == \"a\"\ntheorem t : (1 : Nat) = 2 := by sorry\ndef c := \"}\"", "LEAN4_SORRY"),
             ("def x := «unterminated", "LEAN4_UNTERMINATED_IDENT"),
             ("/- unterminated comment", "LEAN4_UNTERMINATED_COMMENT"),
             ('def x := "unterminated', "LEAN4_UNTERMINATED_STRING"),
@@ -1566,6 +1582,20 @@ class TestS96LeanR10AndLiveOrCiVerification(unittest.TestCase):
             with self.assertRaises(s96.S96Error) as e_r10:
                 ver.verify_lean_file(r10_l, check_pinned_sha=False)
             self.assertEqual(e_r10.exception.code, "LEAN_R10_STATIC_FINDING")
+
+            for lex_idx, lex_src in enumerate(
+                (
+                    "def b : Bool := !'\"'.isDigit\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z : Char := '\"'\n",
+                    "def b := 1'\"'\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z : Char := '\"'\n",
+                    "def b := «x»'\"'\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z : Char := '\"'\n",
+                    "def b := f '\n' '\"'\ntheorem t : (1 : Nat) = 2 := by sorry\ndef z : Char := '\"'\n",
+                )
+            ):
+                lex_p = tdir / f"lex_bypass_{lex_idx}.lean"
+                lex_p.write_text(lex_src, encoding="utf-8")
+                with self.assertRaises(s96.S96Error) as e_lex:
+                    ver.verify_lean_file(lex_p, check_pinned_sha=False)
+                self.assertEqual(e_lex.exception.code, "LEAN_R10_STATIC_FINDING")
 
             with mock.patch.object(ver, "_find_lean_binary", return_value="/usr/bin/lean"):
                 wrap_ok = subprocess.CompletedProcess(

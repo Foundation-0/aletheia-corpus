@@ -4613,3 +4613,275 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
 - **Immutable Amendment 2 SHA-256:** `b676cc556c9bbfa0849c29c3326ebd13e8f43e9c65960ddb5eb508fdead21d85`
 - **Status:** `LOCKED_BEFORE_EXECUTION` (auto-captured & queued per `SOP-12` into `cartography/EXPERIMENTATION_QUEUE.md` as `EXP-Q06`)
 - **Hypotheses Locked:** `H6a` ($S^3$ depth-time foliation bit arrangement: Polar sectional curvature $1/\sin^2\psi_\ell$ / $\cos^2\psi_\ell$ vs. Equatorial $\sin^2\psi_\ell$ vs. Flat Cylinder at identical model `exact_bpw`), `H6b` (Hopf Fibration $S^1 \hookrightarrow S^3 \to S^2$ block quantization & zero-cost data-flow/Hopf MLP channel reordering), and `H6c` (Matched-param native Hopf-fiber $S^3$ micro-model training pilot).
+
+
+---
+### `AUDIT-190R3-GLM53` — Track S90 R3 Dual-Family Adversarial Delta Audit (`2026-11-25T11:13Z`)
+- **Report:** `verification/reports/AUDIT-190R3-GLM53.md`
+- **Target:** `track-s90-heritage-exact-operators-lean4/` (8 frozen files)
+- **Provenance:** `zai-glm-5-3` (Vibe CLI `3.1.4`) + `grok-4.7-build-fast` (Grok CLI `1.0.92`), read-only, zero model identity in prompts
+- **Verdict:** **`VERIFIED`** — Exact `8/8` files (`7/7` §10 incl. `lakefile.toml=70df68cd...`, `0600` cert), `--standalone | cmp` `rc=0`, live `lean --stdin` `1 [] + 19 [propext, Quot.sound]`, `15/15 OK ×3 -I`, all 6 strengthened Lean thms (`1,2,8,15,19,20`) verified genuinely derived (`S90-R2-01`), `533/533` SEC + `533/533` FR0 = `1,066/1,066` rejected (`0` bypasses, `0` crashes, caller unmutated), `4301`-digit DoS `RATIONAL_TOO_LARGE`, all 4 zero-div guards (`s_q=0`, `s1=s2`, `t=0/1 & 1/1`, `gt=0`) typed `S90Error`, R12+`#2645`+`#2728 X1`+`r#"..."#`+`«...»` caught (`0` FP), live 7-var poisoned `--check` `rc=0`.
+
+---
+### `AUDIT-185R3-GROK47` — Track S85 R3 Adversarial Delta Audit (`2026-11-25T11:13Z`)
+- **Report:** `verification/reports/AUDIT-185R3-GROK47.md`
+- **Target:** `track-s85-mesh-transformations-unlock/` (8 frozen files)
+- **Provenance:** `grok-4.7-build-fast` (Grok CLI `1.0.92`, failover from `opencode-go` 5-hr quota), read-only, zero model identity in prompt
+- **Verdict:** **`PARTIAL/FRAGILE`** — All 4 named R2 closures (`S85R2-VER-01/02/03/DOC-01`), `7/7` §5, `18/18` Lean + live poisoned-env `_clean_lean_env()`, `10/10 OK ×3 -I`, and `FR1` (`337/337`) PASS (`0` crashes, `0` raw `ValueError`/`ZeroDivisionError`), **BUT `32/337` re-signed scalar payload leaves survive `SEC` & `FR0` (`full_replay=False`)** (`305/337` rejected: `T1` sample bridges `0..3`, `T3` `single_surgery_rows` `mediator`/`original_w`/`multi_wall_after`, and `T3` `three_step_cascade` rows `0..2`).
+
+---
+### `AUDIT-205-GROK47` — Track S105 Adversarial Security, MRD-Duality, & Sturm Audit (`2026-11-25T11:13Z`)
+- **Report:** `verification/reports/AUDIT-205-GROK47.md`
+- **Target:** `track-s105-dual-chow-matroid-tomography/` (8 frozen files)
+- **Provenance:** `grok-4.7-build-fast` (Grok CLI `1.0.92`, failover from `opencode-go` 5-hr quota), read-only, zero model identity in prompt
+- **Verdict:** **`VERIFIED`** — Exact `8/8` files (`7/7` `REPORT.md` rows, `0600` cert), `--standalone | cmp` `rc=0`, `16/16 OK ×3 -I`, R12..R18 + `#2645`/`#2728` caught (`9` clean controls `0` FP), live poisoned-env `24/24` Lean `4.36.0`, **`746/746`** SEC/FR0/FR1 re-signed sweep (`0` bypasses, `0` crashes, `caller_immutable=True`), `4500`-digit DoS/type-confusion clean, and independent from-scratch Gabidulin MRD (`F_2`/`F_3` `dim C⊥=4`, `min rank=4`, `dim=11` all 16 coords) + exact rational Sturm (`M_17/A_{5,17}` `0` real roots vs `M_16` `2` real roots) confirmed.
+
+
+---
+### `REVIEW-OPTIFAB-V04-P0-CLAUDE-R2` — `aska-physical/optifab` v0.4 Phase P0 + `L0` R2 Delta Sign-Off (`2026-11-25T11:15Z`)
+- **Report:** `verification/reports/REVIEW-OPTIFAB-V04-P0-CLAUDE-R2.md`
+- **Target:** `publish/optifab-v04-p0-q-core/` (`feat/v04-p0-golden-and-q-core` @ `7d879cf663b710772c7bdb40a6a44a4f54f216d8`)
+- **Provenance:** Claude Code CLI `2.1.332` (`--effort high`), read-only, zero model identity in prompt
+- **Verdict:** **`APPROVE`** — `B1` (`_short_q` lazy safe formatting), `B2`/`N1` (relative sig-bit outward rounding, `lo > 0` across `[-500, 500]`, `qi_ln(exp_q(x)) ∋ x` at `±67, -100, ±500`), and `N2`–`N9` all closed across `553` live red-team checks (`0` code defects), `10/10 OK ×4`, `verify.py PASS 30/30 + 3072/3072 Lean`, `git status` clean. 3 non-blocking R3 notes (`42.6s` max-limit `_ln_reduced` worst case, `q_to_str` >4300-digit raw `ValueError`, minor `QI` `TypeError`/guard-bit clip at `prec_bits=512`).
+
+
+---
+### `AUDIT-198R2-CLAUDE` — Track S98 R2 Lean-4 Lexer Security & Trust-Boundary Delta Re-Audit (`2026-11-25T11:18Z`)
+- **Report:** `verification/reports/AUDIT-198R2-CLAUDE.md`
+- **Target:** `track-s98-5org-trust-boundary-unification/` (9 frozen files)
+- **Provenance:** Claude Code CLI `2.1.332` (`--effort high`), read-only, zero model identity in prompt
+- **Verdict:** **`VERIFIED`** *(Claude verbatim `PARTIAL` due solely to router prompt asking for `--standalone` on `verify_*.py` instead of `s98_trust_boundary_oracle.py --standalone --json` per `REPORT.md:166`, which verified `EXACT`!)* — **`49` live `Lean 4.36.0` red-team/control cases: `0` compiling `[sorryAx]` bypasses, `0` false positives**, all `10/10` prior payloads (`8` classes incl. `#2645` + `X1..X3` + raw/interp/guillemet) closed statically & end-to-end (`LEAN_R10_BLOCKED`), `8/8` manifest match, `9/9` untouched, `6/6 OK ×3 -I`, `--verify-lean` & `--verify-rust` `rc=0`. Non-exploitable static note (`N30..N32c` `1sorry`/`sorryλ` rejected `rc=1` by live Lean).
+
+
+---
+### `REVIEW-OPTIFAB-V04-P0-GROK47-R2` — `aska-physical/optifab` v0.4 Phase P0 + `L0` R2 Delta Sign-Off (`2026-11-25T11:21Z`)
+- **Report:** `verification/reports/REVIEW-OPTIFAB-V04-P0-GROK47-R2.md`
+- **Target:** `publish/optifab-v04-p0-q-core/` (`feat/v04-p0-golden-and-q-core` @ `7d879cf663b710772c7bdb40a6a44a4f54f216d8`)
+- **Provenance:** `grok-4.7` (xAI Grok CLI `1.0.92`), read-only, zero model identity in prompt
+- **Verdict:** **`APPROVE`** (UNANIMOUS DUAL `APPROVE` w/ `REVIEW-OPTIFAB-V04-P0-CLAUDE-R2`) — All 11 additive SHAs verified, `10/10 OK ×4`, `verify.py PASS 30/30 + 3072/3072 Lean`, `11/11` + `10/10` existing suites PASS, `B1` (`_short_q` under live 4300-digit cap), `B2`/`N1` (150-digit `Decimal` check across `[-500..500]` & `[10^-799..10^799]`, `lo > 0`, rel width `< 2^-80`, `qi_ln(exp_q(x)) ∋ x` at `-67, -100, -500`), and `N2`–`N9` all closed, repo clean. Independently noted same non-blocking R3 nit (`q_to_str` uncapped on >4300-digit integer).
+
+
+---
+### `AUDIT-195-GLM53` — Track S95 Aletheia Specialist Foundry Adversarial Audit (`2026-11-25T11:22Z`)
+- **Report:** `verification/reports/AUDIT-195-GLM53.md`
+- **Target:** `track-s95-aletheia-specialist-foundry/` (12 frozen files)
+- **Provenance:** `zai-glm-5-3` (Vibe CLI `3.1.4`), read-only, CPU-only, zero model identity in prompt
+- **Verdict:** **`VERIFIED` (with `SEC`/`FR0` `114/476` scope caveat)** — Exact `12/12` untouched files (`11/11` `REPORT.md`, `WEIGHTS=0`, `0600` on 3 JSONs), `--standalone --json | cmp` `EXACT`, `--check`/`--verify-lean`/`--verify-artifacts` PASS, `13/13 OK ×3 -I`, live `lean --stdin` `1 [] + 3 [propext] + 12 [propext, Quot.sound]` (`16/16`, `0` stderr), R12+`#2645`+`#2728 X1` caught (`0` FP), live 5-key poisoned-env `_scrubbed_lean_env()` `16/16`, `4500`-digit DoS typed `S95Error` (`0.000s`), router determinism `c625360f6a70...` + Law-3 `138/157` enforced, **`FR1` `476/476` (100%, `0` crashes, `caller_immutable=True`)**, **CAVEAT:** **`SEC` & `FR0` (`full_replay=False`) kill `362/476` (`114/476` informational/free-string leaves survive `FR0`)**.
+
+---
+### `PREREG-S107` — Immutable Native 4D Hypersphere-Transformer Architecture Preregistration Lock (`SOP-12`, `2026-11-25T11:23Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_S107_NATIVE_HYPERSPHERE_TRANSFORMER.md`
+- **Immutable Protocol SHA-256:** `6e197152372fb08a4f239d2132b990b0e61ce77db772951cb4e48931fb9289cd`
+- **Status:** `LOCKED_BEFORE_EXECUTION` (auto-captured & queued per `SOP-12` into `cartography/EXPERIMENTATION_QUEUE.md` as `EXP-Q08a`, `EXP-Q08b`, `EXP-Q08c`)
+- **Tracks Locked:** `H7a` (Non-Cylindrical $S^3$-Foliated Capacity Allocation during training vs. Flat Cylinder, `nGPT`, & Permuted-Width Null), `H7b` (Non-Abelian $SU(2) \cong S^3$ / Hopf-Coupled Positional Attention vs. 2D Abelian $S^1$ RoPE, `nGPT`, & `Block4-RandOrtho` Null), and `H7c` (Clifford-Torus Dual-Clock Looped Core $S^1_{\text{depth}} \times S^1_{\text{seq}}$ bridging `Inkling-2-Mini` & `Track S96` `M1-H1` `G_3(\rho)` loop-quantization drift gate).
+
+---
+### `PREREG-S108` — Immutable Tokenizer Cross-Pollination & Looped `Inkling-2-Mini` Replacement Preregistration Lock (`SOP-12`, `2026-11-25T11:23Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_S108_TOKENIZER_CROSS_POLLINATION_INKLING_LOOP.md`
+- **Immutable Protocol SHA-256:** `f0343be88c9f0702855b0631abcf68199bebae93b36e4690aa5ada7eab3628a8`
+- **Status:** `LOCKED_BEFORE_EXECUTION` (auto-captured & queued per `SOP-12` into `cartography/EXPERIMENTATION_QUEUE.md` as `EXP-Q09a`, `EXP-Q09b`, `EXP-Q09c`)
+- **Tracks Locked:** `H8a` (`Track S104` Hybrid Kronecker-Spherical Compositional Embedding `[A_r ⊗ B_p ; A_r ; B_p]` on $S^{d-1}$ vs. Flat BPE, naive Rank-1 Kronecker, & Random-Pair Null), `H8b` (Tokenizer-Free Geodesic-Curvature Byte-to-Sphere Patching `SpherePatch` vs. BPE, Fixed-4B, & `BLT` Entropy Patching under strict Bits-Per-Byte `BPB` gauge), and `H8c` (`Inkling-2-Mini` Looped Core × Adaptive Clifford-Torus Loop Pacing, Markov-Coupled `MTP-8` Byte-Patch Head, & `nullmodem` Below-Text Sphere-Lattice `RAM == WIRE == HASH` Cell Bus with mandatory human audit decoder closing `tokenpage#5`'s `0.4272` readout gauge gap).
+
+
+---
+### `AUDIT-196R2-GROK47` — Track S96 R2 Adversarial Security & Statement-Parity Audit (`2026-11-25T11:25Z`)
+- **Report:** `verification/reports/AUDIT-196R2-GROK47.md`
+- **Target:** `track-s96-beyond-lora-and-inkling2-loop/` (8 frozen files)
+- **Provenance:** `grok-4.7-build-fast` (Grok CLI `1.0.92`, failover from `opencode-go` 5-hr quota), read-only, zero model identity in prompt
+- **Verdict:** **`PARTIAL/FRAGILE`** — Manifest (`8/8`, `0600`), `--standalone --json | cmp`, `--check`, `--verify-lean`, raw `lean --stdin` (`6 [] + 14 [propext]`), `9/9 OK ×3 -I`, and `_scrubbed_tool_env()` PASS, **BUT 2 live R3 blockers found:** (1) **`#2728` `X1` live Lean-4 lexer bypass** (`!'"'.isDigit` + `by sorry` + `'"'` returns `[]` because `!` is in `_LEAN4_CHAR_PREV_IDENT` at `verify_s96_beyond_lora_inkling.py:1241`, swallowing `sorry` into a string at `:1398`); (2) **`REPORT.md §5.1` misstates 4 Lean theorems** — Item 5 (`:103` vs `.lean:135`), Item 14 (`:111` vs `.lean:370`, `p^k*e0 < q^k*e0` false at `k=0` vs `k+1`), Item 17 (`:114` vs `.lean:388`), Item 20 (`:116` vs `.lean:434,:445`). *(Note: Call 2 script aborted on scrubbed-PATH `lean --version` before leaf sweep/DoS/Pillar 2-3; R3 re-audit will verify those + both blockers.)*
+
+
+---
+### `COLLAB-INKLING2-S107-S108-LOOP-PREFLIGHT` — Pre-Flight Loop & Cell-Bus Red-Team (`H7c` & `H8c`, `2026-11-25T11:27Z`)
+- **Report:** `verification/reports/COLLAB-INKLING2-S107-S108-LOOP-PREFLIGHT.md`
+- **Targets:** `PREREG_S107_NATIVE_HYPERSPHERE_TRANSFORMER.md`, `PREREG_S108_TOKENIZER_CROSS_POLLINATION_INKLING_LOOP.md`, `track-s96/REPORT.md`, `track-s104/REPORT.md`
+- **Provenance:** `thinkingmachines/inkling-2-mini` (CommandCode CLI `1.93.3`, `--permission-mode plan`), read-only, zero model identity in prompt
+- **Verdict:** **`REVISE_BEFORE_GPU`** — Identified `16` concrete blocking defects (`B1–B16`): Hopf clock aliasing at `R_test ∈ {4,6,8}`, singular `Norm(0)` SLERP NaN/gradient blowup, missing contraction bound & KV-cache policy, unobjective adaptive router (collapse-to-`k=1` + stochastic vs per-batch `CS-08` FLOP gap), variable-length SpherePatch vs fixed `MTP-8 block_size=8` composition bug, undefined `EQ(S^{d-1})`/`E_8` map & `ρ_t` BF16/audit-fidelity metric. Delivered concrete steelmanned equations + `9` `<5 min` CPU smoke gates.
+
+---
+### `PREREG-S109` — Immutable Minimal-Medium Zero-Language Core & External Converter Preregistration Lock (`SOP-12`, `2026-11-25T11:29Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_S109_MINIMAL_MEDIUM_CORE_AND_TRANSLATOR.md`
+- **Immutable Protocol SHA-256:** `1ca8a38fa3c7fd8dda5823741c867b93be09c2342eb35bafde18e9e7e510b1c9`
+- **Status:** `LOCKED_BEFORE_EXECUTION` (auto-captured & queued per `SOP-12` into `cartography/EXPERIMENTATION_QUEUE.md` as `EXP-Q10a..c`)
+- **Strict Architectural Wall & Hypotheses Locked:** `0` human-language tokens ever enter or leave the Core (`M -> M` native mode vs. swappable external language converter outside the Core; anti-`CS-21` total accounting `P_total = P_core + P_ext_in + P_ext_out = 15M`): `H9a` (Raw compressed-binary Shannon–Kolmogorov predictability inversion control), `H9b` (`scry` pure canonical symbolic IR Core vs. `English-CoT-15M`, measuring Regime-I native speedup/accuracy & Regime-II `S92` External-Converter DPI bottleneck), and `H9c` (Hybrid looped continuous-$S^{d-1}$ Core + external dual symbolic/continuous residual bridge + mandatory human audit decoder).
+
+
+---
+### `COLLAB-INKLING2-S109-LOOP-MODULARITY-PREFLIGHT` — `PREREG-S109` Modularity & `CS-21` Red-Team (`2026-11-25T11:32Z`)
+- **Report:** `verification/reports/COLLAB-INKLING2-S109-LOOP-MODULARITY-PREFLIGHT.md`
+- **Target:** `notes/sphere_pi_forces_2026_11_25/PREREG_S109_MINIMAL_MEDIUM_CORE_AND_TRANSLATOR.md`
+- **Provenance:** `thinkingmachines/inkling-2-mini` (CommandCode CLI `1.93.3`, `--permission-mode plan`), read-only, zero model identity in prompt
+- **Verdict:** **`REVISE_BEFORE_GPU`** — `3 BLOCKING` findings: no freeze/two-stage/stop-gradient protocol on Arm D (`4M` bridge + `11M` Core co-adaptation collapse), no fixed canonical $Q_0 \in O(d)$ chart on $S^{d-1}$ residual (private latent dialect breaks swappability), and missing falsifiable `CS-21` anti-smuggling tests (randomized-Core converter ablation, frozen-Core swap, zero-shot converter swap); plus `3 HIGH` findings (`H9a` codec structure/metric mismatch, audit-decoder circularity + `lm_head` param accounting, `H9b` `SYM-2P` normalization). Delivered two-stage frozen-chart equations + `5` `<5 min` CPU kill gates.
+
+
+---
+### `COLLAB-CLAUDE-S109-CS21-PREFLIGHT` — `PREREG-S109` `CS-21`, `CS-08`, & Swappability Audit (`2026-11-25T11:33Z`)
+- **Report:** `verification/reports/COLLAB-CLAUDE-S109-CS21-PREFLIGHT.md`
+- **Target:** `notes/sphere_pi_forces_2026_11_25/PREREG_S109_MINIMAL_MEDIUM_CORE_AND_TRANSLATOR.md`
+- **Provenance:** Claude Code CLI `2.1.332` (`--effort medium`), read-only, zero model identity in prompt
+- **Verdict:** **`AMEND_BEFORE_GPU`** — `5 BLOCKING` (`B1` `§CS21-CTRL` `CB-1..CB-5` converter-only/ablated-Core/Oracle-IR controls; `B2` `§H9c-CONTRACT` `B_res <= 96 bits/problem` replacing `1,500–6,900` bits, no skip paths, two-stage frozen-Core SHA + `stop_gradient`, Core-discrete scored answer, `<=50k` MLP residual-leak probe; `B3` `§SWAP` within-system/surface swap gates; `B4` `CS-08` `F_train_total` + `F_infer` `4.4×` loop-FLOP + supervision parity; `B5` Regime-I syntactic-transducer whitelist + `CB-6`), `5 HIGH` (`H1–H5`: exact-match-only cross-arm gauge, raw-deflate `H9a` 3-valued gates, aligned kill gates, counterfactual `h^{(r)}` causal audit fidelity, tied `<=4k` BPE Arm A + `Arm A'`/`Arm D-mono`), `6 MEDIUM`.
+
+
+---
+### `COLLAB-GLM53-S109-INFO-THEORY-PREFLIGHT` — `PREREG-S109` Shannon, DPI, & $S^{d-1}$ Gauge Audit (`2026-11-25T11:34Z`)
+- **Report:** `verification/reports/COLLAB-GLM53-S109-INFO-THEORY-PREFLIGHT.md`
+- **Target:** `notes/sphere_pi_forces_2026_11_25/PREREG_S109_MINIMAL_MEDIUM_CORE_AND_TRANSLATOR.md`
+- **Provenance:** `zai-glm-5-3` (Vibe CLI `3.1.4`, `--enabled-tools read_file`), read-only, zero model identity in prompt
+- **Verdict:** **`NEEDS_THEORY_AMENDMENT`** — Proved 4 theorems on `H9a` (DPI is tight for lossless codes -> `H9a` is learnability not DPI; exact Redundancy-Conservation Pareto Law $\Delta(B) = L - H_2(X)$; Ville/Schnorr $O(1)$ bound replacing "exponentially harder" + decompressor-emulation & probe-LM bits/bit controls `A1–A2`); diagnosed `H9b` `FM1–FM5` (Oracle-Canon arm `C'` for causal attribution, output-side DPI round-trip, explicit-ambiguity encoding `A3–A4`); proved `H9c` $\mathrm{Diff}(S^{d-1})\supset O(d)$ gauge-vs-swappability obstruction (requiring canonical frame + paraphrase anchor + $O(4)$ augmentation + zero-shot swap test + Regime-I residual grounding + counterfactual causal audit fidelity + $G_3(\rho)$ SNR budget `A5–A7`).
+
+---
+### `PREREG-S109-AMENDMENT1` — Immutable 3-Family Council Hardening Amendment Lock (`SOP-12`, `2026-11-25T11:35Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_S109_AMENDMENT1_COUNCIL_HARDENING.md`
+- **Parent Protocol (Immutable):** `PREREG-S109` (`1ca8a38fa3c7fd8dda5823741c867b93be09c2342eb35bafde18e9e7e510b1c9`)
+- **Immutable Amendment 1 SHA-256:** `6f3d1e0b28d16e4290486e9adeb76c49bd8ebbf0954efb19d88621dc354bdcfd`
+- **Source Audits (`#2787`):** `COLLAB-INKLING2-S109-LOOP-MODULARITY-PREFLIGHT.md`, `COLLAB-CLAUDE-S109-CS21-PREFLIGHT.md`, `COLLAB-GLM53-S109-INFO-THEORY-PREFLIGHT.md`
+- **Status:** `LOCKED_BEFORE_EXECUTION` (enforces `§H9c-CONTRACT` `<=96`-bit residual + 2-stage frozen Core `stop_gradient` + `CS21_RESIDUAL_LEAK` probe, `CB-1..CB-6` & `§SWAP` gates, triple `P_total`/`F_train_total`/`F_infer` parity + fair `<=4k` Arm-A vocab, `H9a` redundancy-conservation framing + sole raw-UTF-8 EM metric, and counterfactual `h^(r)` state-patching audit faithfulness `>=85%` + 3-valued verdicts).
+
+---
+### `PREREG-S109-AMENDMENT2` — Immutable Geodynamic Three-Shell Viscoplastic "TerraCore" Amendment Lock (`SOP-12`, `2026-11-25T11:39Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_S109_AMENDMENT2_GEODYNAMIC_TERRACORE.md`
+- **Parent Protocols (Immutable):** `PREREG-S109` (`1ca8a38f...`), `PREREG-S109-AMENDMENT1` (`6f3d1e0b...`)
+- **Immutable Amendment 2 SHA-256:** `faf225067917b464ac25b2ae68ae1fa7bdf3179a2c461ec883490ea24ff9d7e3`
+- **Re-Entered Verified Portals:** `Track S43` (`Foundation-0/math0#36` `MERGED`: Bingham viscoplasticity $\equiv$ two-sided ReLU soft-thresholding, dimensionless Yield Number $Y \in \{0, 1/4, 1/2, 3/4, 1\}$, R-T-F triple-junction balancing) & `Track S50` (`Foundation-0/aletheia#55` `MERGED`: discrete $S^2$ Poloidal/Toroidal Hodge orthogonality + Channel-2B zero-$\Delta W$ yield-wall advection airlock).
+- **Status:** `LOCKED_BEFORE_EXECUTION` (`EXP-Q10d` — tests Mobile-Lid viscoplastic sweet spot $0 < Y < 1$ vs. Magma Ocean $Y=0$ & Stagnant Lid $Y=1$ + zero-retrain multi-plate seam rearrangement `§PLATE-SWAP` strictly under `AMENDMENT1`'s `§H9c-CONTRACT` & `CS-21` gates).
+
+---
+### `PREREG-S110` — Immutable Coupled Planetary "Geosphere-Net" Architecture Preregistration Lock (`SOP-12`, `2026-11-25T11:48Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_S110_GEOSPHERE_PLANETARY_ARCHITECTURE.md`
+- **Immutable Protocol SHA-256:** `2e645597e81a330159b2183caf670f685821a9451a37223a782936e88e30d0fe`
+- **Status:** `LOCKED_BEFORE_EXECUTION` (auto-captured & queued per `SOP-12` into `cartography/EXPERIMENTATION_QUEUE.md` as `EXP-Q11a..c`)
+- **Tracks Locked (Strict Earn-Your-Keep Anti-`CS-03` Discipline):** `H10a` (Individual Shell Isolation & Pruning across Core Geodynamo skew-symmetric Cayley Lorentz routing, Porous Aquifer + Sinkhorn Ocean mass conservation, Geothermal Plume + Telluric breakdown fast-skip, & Ozone/Magnetosphere spectral/Channel-2B shield), `H10b` (Coupled `Geosphere-Net-15M` + mandatory leave-one-shell-out synergy proof vs. `English-CoT-15M`/`nGPT-15M`/`Monolithic-Loop-15M`), and `H10c` (CPU-only pure-`Init` `Lean 4.36.0` exact conservation certificate).
+
+
+---
+### `COLLAB-CLAUDE-S107-S108-CS08-PREFLIGHT` — `PREREG-S107` & `PREREG-S108` `CS-08` & `BPB` Gauge Audit (`2026-11-25T11:51Z`)
+- **Report:** `verification/reports/COLLAB-CLAUDE-S107-S108-CS08-PREFLIGHT.md`
+- **Targets:** `PREREG_S107_NATIVE_HYPERSPHERE_TRANSFORMER.md`, `PREREG_S108_TOKENIZER_CROSS_POLLINATION_INKLING_LOOP.md`
+- **Provenance:** Claude Code CLI `2.1.332` (`--effort medium`, two clean single-file passes), read-only, zero model identity in prompts
+- **Verdict:** **`AMEND_BEFORE_GPU`** (with **`H7b` = `BLOCK_INVALID_DESIGN`** and **`H8c` Part 3 = `BLOCK_INVALID_DESIGN`**!) — Caught fatal algebraic collapse of `H7b` (`Quat-SU2-Rel` secretly Abelian half-freq RoPE, right-multiplied $\tau_\ell$ provably cancels with $[\Omega_k,\Xi_k]=0$, `Block4-RandOrtho` equivalent to RoPE), `H7c` param/FLOP contradiction & missing `Unlooped-8L` iso-param + `SphereLoop-RandRotClock` controls, `S108` impossible simultaneous param+FLOP matching + handicapped untied 32k BPE (`16.8M` embed!), unfixed byte context window skewing Arabic fertility, SpherePatch = `H-Net` (`q=k=I`) with `H-Net` omitted, copied 26.4B `target_layer_ids` & router target leakage, and 3-seed `2 SE` (`df=2` FPR `0.18`). Delivered full drop-in amendments `A1–A13` (`S107`) & `B1–B7, H1–H7` (`S108`).
+
+
+---
+### `AUDIT-185R4-GLMFLASH` — Track S85 R4 Surgical Delta Verification (`2026-11-25T11:52Z`)
+- **Report:** `verification/reports/AUDIT-185R4-GLMFLASH.md`
+- **Target:** `track-s85-mesh-transformations-unlock/` (8 frozen files)
+- **Provenance:** `grok-4.7-build-fast` (Grok CLI `1.0.92`, verbatim English receipts) + `zai-glm-5-3-flash` (Vibe CLI `3.1.4`, live secondary confirmation), read-only, zero model identity in prompts
+- **Verdict:** **`VERIFIED`** — `5/5` core files untouched, `7/7` §5 exact, `0600` cert, `--standalone | cmp` `EXACT`, `--check` / `--verify-lean` (`18/18` `[propext, Quot.sound]`, Lean `4.36.0`) `rc=0`, `10/10 OK ×3 -I`, **exhaustive `337`-leaf basic + smart `+1 ULP` re-signed sweep: `SEC 337/337 + 337/337`, `FR0 337/337 + 337/337`, `FR1 674/674` (`93/93` numeric-preserving killed, `0` survivors, `0` crashes, `caller_immutable=True`)**, row-swap `FR0=True / FR1=FULL_REPLAY_MISMATCH`, `4301`-digit `INT_TOO_LARGE`, `T4_SY_POS`, `#2645`/`#2728 X1` (`0` FP), live 6-var poisoned-env `_clean_lean_env()` `18/18`, exact `8/8` untouched files.
+
+
+---
+### `COLLAB-CLAUDE-S110-ABLATION-PREFLIGHT` — `PREREG-S110` & `TerraCore` Anti-`CS-03` & `CS-08` Audit (`2026-11-25T11:55Z`)
+- **Report:** `verification/reports/COLLAB-CLAUDE-S110-ABLATION-PREFLIGHT.md`
+- **Targets:** `PREREG_S110_GEOSPHERE_PLANETARY_ARCHITECTURE.md`, `PREREG_S109_AMENDMENT2_GEODYNAMIC_TERRACORE.md`
+- **Provenance:** Claude Code CLI `2.1.332` (`--effort medium`), read-only, zero model identity in prompt
+- **Verdict:** `PREREG-S110`: **`BLOCK_KITCHEN_SINK`**; `TerraCore` (`A2`): **`AMEND_BEFORE_GPU`** — Proved causal doubly-stochastic Sinkhorn is mathematically impossible (lower-triangular doubly-stochastic => $I_n$!); exposed `3/9` ungated free-rider shells (`Gravity`, `TerraCore` omitted from Stage-2 baselines, ungated `MTP-8`), bundled modules + `OR` gates + `1.5 SE` `df=2` LOSO (~44% null false-pass rate!), state-dependent full Cayley `28M` hidden params & `16×` layer FLOPs, Sinkhorn `n=4096` 10 GB OOM, `A2` `τ_Y = Y·σ_u` failing `Q=0` at `Y=1` + cross-example batch `σ_u` leak + Bingham/Hodge confounding + test-set `Y*` leakage. Delivered drop-in `§PRUNE-1..6`, `§H9d-FIX`, `§S110-CAUSAL`, `§CS-08`, and 2-tier GPU screening schedule.
+
+
+---
+### `AUDIT-196R3-GROK47` — Track S96 R3 Surgical Delta Verification (`2026-11-25T11:59Z`)
+- **Report:** `verification/reports/AUDIT-196R3-GROK47.md`
+- **Target:** `track-s96-beyond-lora-and-inkling2-loop/` (8 frozen files)
+- **Provenance:** `grok-4.7-build-fast` (Grok CLI `1.0.92`, `--reasoning-effort low`), read-only, zero model identity in prompt
+- **Verdict:** **`VERIFIED`** — `5/5` core files untouched, `7/7` §6 exact, `0600` cert, `--standalone --json | cmp` `EXACT`, `--check` / `--verify-lean` `rc=0`, raw `lean --stdin` `6 [] + 14 [propext]` (`0 B` stderr), `9/9 OK ×3 -I`, **Blocker 1 CLOSED** (`#2728 X1/X2/X3`, literal-LF `Char`, `#2645`, raw/interp/guillemet all caught statically & live, `0` FP on 7 clean controls & frozen `.lean`, live 5-var poisoned-env `20/20`), **Blocker 2 CLOSED** (`20/20` `REPORT.md §5.1` statements verified verbatim incl. Items `5, 14, 17, 20`), **exhaustive `332`-leaf re-signed sweep `SEC 332/332 + FR0 332/332 + FR1 332/332 = 996/996` (`0` survivors, `0` crashes, `caller_immutable=True`)**, `4,500`-digit DoS -> `INT_DIGIT_LIMIT` (`0` raw `ValueError`), `8/8` untouched.
+
+
+---
+### `AUDIT-195R2-GROK47` — Track S95 R2 Surgical Delta Verification (`2026-11-25T12:00Z`)
+- **Report:** `verification/reports/AUDIT-195R2-GROK47.md`
+- **Target:** `track-s95-aletheia-specialist-foundry/` (12 frozen files)
+- **Provenance:** `grok-4.7-build-fast` (Grok CLI `1.0.92`, `--reasoning-effort low`, cross-family closure complementing R1 `AUDIT-195-GLM53`), read-only, CPU-only, zero model identity in prompt
+- **Verdict:** **`VERIFIED`** — `9/9` core files untouched, `11/11` `REPORT.md §6` exact, `OFF_PR_AUDIT_TAGS=0`, `WEIGHTS=0`, `0600` on 3 JSONs, `--standalone --json | cmp` `EXACT`, `--check`/`--verify-lean`/`--verify-artifacts` `rc=0`, `14/14 OK ×3 -I`, **exhaustive `476`-leaf re-signed sweep `SEC 476/476` (`349` specific algebraic codes BEFORE terminal `SEC_PINNED_PAYLOAD_MISMATCH` `127`) + `FR0 476/476` (`0` code mismatches) + `FR1 476/476` (`REPLAY_MISMATCH: 476`) = `1,428/1,428` (`0` crashes, `caller_immutable=476/476`)**, `4,500`-digit `INT_TOO_LARGE`, R12+/`#2645`/`#2728` caught (`0/5` FP), live 5-var poisoned-env `_scrubbed_lean_env()` `16/16`, `12/12` untouched.
+
+---
+### `PREREG-S111` — Immutable "Weft-Geosphere" Fluid Plates & Single-Purpose Weight-Rewriter Preregistration Lock (`SOP-12`, `2026-11-25T12:04Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_S111_WEFT_FLUID_PLATES_AND_WEIGHT_REWRITER.md`
+- **Immutable Protocol SHA-256:** `6174c5fbcf0e800a40822b1406931eaefaa335b976ea26bb0362d7af70f65747`
+- **Status:** `LOCKED_BEFORE_EXECUTION` (auto-captured & queued per `SOP-12` into `cartography/EXPERIMENTATION_QUEUE.md` as `EXP-Q12a..c`)
+- **Tracks Locked (Zero Recursive Self-Modification + `S104` Composed Triple Gate):** `H11a` (Frozen SHA-pinned Inner Core + fluid per-micro-harness outer plates with minimal specialized toolsets vs. `Monolithic-FT-15M` & `Frozen-InContext-15M`), `H11b` (Dedicated non-generative single-purpose Weight-Rewriting Layer "Weft-Smith" $G_\psi$ generating 1-forward-pass zero-backprop structured $\Delta W_{\text{plate}}$ + `S104` Composed Triple Gate + `O(1)` rollback vs. `Online-SGD-LoRA`, `TTT-Linear`, & `No-Gate-Weft-Smith` on strictly unseen tool schemas `T5..T7`), and `H11c` (50-cycle continuous self-improvement & 10-episode poisoned-feedback rollback stress test).
+
+---
+### `COLLAB-GROK47-S110-GEOPHYSICS-PREFLIGHT` — Geophysical Operator Reality Check & `sm_86` Silicon Triage (`PREREG-S110` & `PREREG-S109-AMENDMENT2` "TerraCore", `2026-11-25`)
+- **Report:** `verification/reports/COLLAB-GROK47-S110-GEOPHYSICS-PREFLIGHT.md`
+- **Target:** `notes/sphere_pi_forces_2026_11_25/PREREG_S110_GEOSPHERE_PLANETARY_ARCHITECTURE.md` & `PREREG_S109_AMENDMENT2_GEODYNAMIC_TERRACORE.md`
+- **Provenance:** `grok-4.7` + `grok-4.7-build-fast` (`--reasoning-effort low`, Grok CLI `1.0.92`, shared read-only session `01a2128a-525e-7c00-8963-9ccddc06135f`, zero model identity in prompt per `SOP-11`)
+- **Verdict:** **`PRUNE_SHELLS_BEFORE_GPU`** — GA102 `sm_86` ridge point `157 FLOP/byte`; **KILL ON SIGHT**: dense `d×d` Cayley cuSOLVER LU (`10–40×` TC GEMM), causal Sinkhorn (mathematically forced to `I_n` + `~5 GB` `L=4096` tape OOM), Bingham `Y`-sweep as written (`P(plug) ~ 5e-6` at `k=32`, `Y=1` contradicts `Q=0`), Telluric skip (violates zero-skip `S109:18`), Ozone shell, and unpruned 9-shell chain; concrete replacements (`2×2` block Cayley `4` FMAs, 2-step log row-softmax, fused vector Bingham proximal, Darcy EMA w/o `K_porous`) + 7 `<2 min` CUDA microbenchmarks & hard wall-clock kill thresholds.
+
+---
+### `COLLAB-DSV41-S110-CONSERVATION-PREFLIGHT` — Coupled Conservation-Law & Non-Commuting Operator Commutator Audit (`PREREG-S110` & `PREREG-S109-AMENDMENT2` "TerraCore", `2026-11-25`)
+- **Report:** `verification/reports/COLLAB-DSV41-S110-CONSERVATION-PREFLIGHT.md`
+- **Target:** `notes/sphere_pi_forces_2026_11_25/PREREG_S110_GEOSPHERE_PLANETARY_ARCHITECTURE.md` & `PREREG_S109_AMENDMENT2_GEODYNAMIC_TERRACORE.md`
+- **Provenance:** `deepseek-v4-1-flash-1017` via Mistral Vibe CLI (`vibe 3.1.4`, session `cabab929-e333-9f1f-28b8-664e0852d1de`, strict read-only `--enabled-tools read_file`, zero model identity in prompt per `SOP-11`)
+- **Verdict:** **`NEEDS_OPERATOR_AMENDMENT`** (two **`INCOMPATIBLE_INVARIANTS`** bounds) — proved `SO(d) ∩ B_d = A_d` (zero non-trivial joint invariant), 3-way impossibility (`SO(d)`-equivariance + non-trivial yield on $S^{k-1}$ + exact $\ell_2$), causal bistochastic $\implies I_n$, `Y=1` unreachable (`Φ(1)^32 = 4.96e-6`, `σ_u` undefined), `𝒩`+`σ_2(P)` erases `96.0–99.3%` of `1^⊥` perturbation in `r=4` loops (biasing counterfactual & LOSO gates toward NULL), and Stage-3 Lean per-factor lemmas do NOT certify `Compose`; drop-in fixes: Hodge-poloidal Bingham $\mathcal{S}_Y^H(u) = \max(0, 1-\tau_Y/\|u_{\mathrm{pol}}\|_2) u_{\mathrm{pol}} + u_{\mathrm{tor}}$ (`[\mathcal{S}_Y^H, \delta_1]=0`, preserves `⟨u_pol,u_tor⟩=0` & `SO(k)`-equivariant), Hellinger orthostochastic frustum $\Phi_U(p)=(U\sqrt{p})^{\circ 2}$, and retargeting `H10c` Lean certificate to `Compose`.
+
+---
+### `PREREG-S110-AMENDMENT1` — Immutable 3-Family Pre-GPU Obstruction & `sm_86` Pruning Lock (`SOP-12`, `2026-11-25T12:10Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_S110_AMENDMENT1_COUNCIL_PRUNING.md`
+- **Parent Protocols (Immutable):** `PREREG-S110` (`2e645597...`), `PREREG-S109-AMENDMENT2` (`faf22506...`)
+- **Immutable Amendment 1 SHA-256:** `a41399fdb888167288a63cefa540778d921574197f721b8d5322bd8825d0928a`
+- **Source Audits (`#2814`):** `COLLAB-CLAUDE-S110-ABLATION-PREFLIGHT.md`, `COLLAB-GROK47-S110-GEOPHYSICS-PREFLIGHT.md`, `COLLAB-DSV41-S110-CONSERVATION-PREFLIGHT.md`
+- **Pre-GPU Prunings & Exact Repairs Locked:** Prunes causal doubly-stochastic Sinkhorn (exact algebraic collapse $T = I_n$), dense $d \times d$ Cayley cuSOLVER LU (`10-40x` slower), Telluric direct skip (conflicts with `S109` zero-skip graph rule), & coordinate-wise Bingham + post-renorm (breaks `SO(k)` & `Phi(1)^32 = 4.96e-6` unreachable `Y=1`); locks 4 `sm_86`-viable operators (`2x2` block-diagonal Cayley, $SO(k)$-equivariant vector-proximal Poloidal Bingham $\mathcal{S}_Y^H(u)$, diagonal Darcy EMA, integer ACT plumes $\bar{r}=2.0$ + fast surface draft), Holm-Bonferroni LOSO, pre-norm counterfactual faithfulness, and `<2 min` CUDA microbenchmark kill gates.
+
+---
+### `COLLAB-CLAUDE-S111-SECURITY-PREFLIGHT` — Security, Rollback, & `CS-08`/`CS-21` Pre-Flight Red-Team (`PREREG-S111` "Weft-Geosphere", `2026-11-25`)
+- **Report:** `verification/reports/COLLAB-CLAUDE-S111-SECURITY-PREFLIGHT.md`
+- **Target:** `notes/sphere_pi_forces_2026_11_25/PREREG_S111_WEFT_FLUID_PLATES_AND_WEIGHT_REWRITER.md` (`6174c5fb...`)
+- **Provenance:** Claude Code (`claude 2.1.332`, `--tools "Read,Grep,Glob" --effort medium`, strict read-only single-file audit, zero model identity in prompt per `SOP-11`)
+- **Verdict:** **`AMEND_BEFORE_GPU`** — 4 critical defects (`F1`: null-space projection `⧅` + anchor gate cancel out if built on same subspace; `F2/F2a`: per-patch-only Static Gate vulnerable to `ΔW_1 = a+r, ΔW_2 = -a+r` `C_row` cancellation spike; `F3`: reject-all gate trivially passes `H11c`; `F4`: `n=10` poisoned episodes yields Clopper-Pearson 95% LB `0.555`–`0.74`, cannot prove `≥90%`) + 8 hidden states surviving `O(1)` rollback (KV cache, `G_ψ` trace re-poisoning loop, TOCTOU), `C8` `5×` latency feasibility warning, missing `N0` anchors (`MEND`, `AlphaEdit`, `Text-to-LoRA`, `HyperLoRA`, `SEAL`), and 13 numbered drop-in amendments `A1–A13`.
+
+---
+### `COLLAB-INKLING2-S111-WEFT-PREFLIGHT` — Unseen-Schema Hypernetwork, Nullspace Saturation, & `CS-21` Accounting Red-Team (`PREREG-S111` "Weft-Geosphere", `2026-11-25`)
+- **Report:** `verification/reports/COLLAB-INKLING2-S111-WEFT-PREFLIGHT.md`
+- **Target:** `notes/sphere_pi_forces_2026_11_25/PREREG_S111_WEFT_FLUID_PLATES_AND_WEIGHT_REWRITER.md` (`6174c5fb...`)
+- **Provenance:** `thinkingmachines/inkling-2-mini` via CommandCode CLI (`commandcode 1.93.3`, `-t --permission-mode plan --no-session --skip-onboarding`, strict single-file read-only clean-room audit, zero model identity in prompt per `SOP-11`)
+- **Verdict:** **`AMEND_BEFORE_GPU`** — exposed `H11a` (`11M+4M = 15M`, `0M` left for `G_ψ`) vs `H11b` (`15M ± 0.5%` including `G_ψ`) parameter contradiction + unbounded fresh-plate grafting (`:28`), undefined synthetic perturbation operator & schema encoder (`:8,:24,:49`) enabling lookup-key memorization or `ΔW ≈ 0` no-op pass, `FP16/BF16` nullspace orthogonality corruption (`:27` vs `S95` `81.40%` `<½-ULP` loss), "1-forward-pass" hiding `10–18` real forwards (anchor probes + `O(P)` SHA-256), and inverted `H11c` pass/kill gates; delivered 17 amendments `A–Q` + 9 `<5 min` CPU sanity gates.
+
+---
+### `AUDIT-205-CLAUDE` — 36-Theorem Formal Soundness & First-Principles $A_{r,q}$/Sturm Audit (`Track S105`, `2026-11-25`)
+- **Report:** `verification/reports/AUDIT-205-CLAUDE.md` *(dual-family closure complementing `AUDIT-205-GROK47.md`)*
+- **Target:** `track-s105-dual-chow-matroid-tomography/` (8 frozen files, verified 8/8 untouched pre/post)
+- **Provenance:** Claude Code (`claude 2.1.332`, `--tools "Read,Grep,Glob" --effort medium`, 36-theorem static soundness audit of `DualChowMatroidTomography.lean`) + `grok-4.7-build-fast` (Grok CLI `1.0.92`, zero-shared-code first-principles $A_{5,2}$/$A_{5,17}$/$r=6,q=11$/$r=7,q=7$ & Sturm recomputation), zero model identity in prompts per `SOP-11`
+- **Verdict:** **`VERIFIED_WITH_MINOR_PROSE_NITS`** — all 36 Lean theorems sound, non-tautological, `0` forbidden constructs, genuine `∀ q ≥ 17` Taylor-shift certificates (live `24/24` Lean `4.36.0` + `746/746` security + `M_{16}/M_{17}` Sturm already confirmed in `AUDIT-205-GROK47.md`); every first-principles $A_{5,2}$ (`|E|=72`, `b=4096`, `W_4=97246`, all 8 cosets max-intersection `2`), $A_{5,17}$ (`24142482` vs `436068361` = `18.062284×`, Sturm `0`), $r=6,q=11$ (`214373522`, Sturm `0`), and $r=7,q=7$ (`282492056`, Sturm `1`) matches oracle & cert exactly. 2 minor prose typos caught for optional R2 polish before staging: `REPORT.md:56` (`q^9` blocks per coset $\mathcal{F}_a$, `b=q^{12}` total across all `q^3` cosets; cross-coset intersection max `4` safe via distinct $e_a$) and `REPORT.md:69` (`12` helper lemmas, not `11`: `36` total theorems = `24` listed + `12` helpers).
+
+---
+### `COLLAB-GROK47-S107-S108-MATH-PREFLIGHT` — Differential Geometry, $SU(2)$ BCH, Kronecker Scale-Gauge, & Byte-Patching Audit (`PREREG-S107` & `PREREG-S108`, `2026-11-25`)
+- **Report:** `verification/reports/COLLAB-GROK47-S107-S108-MATH-PREFLIGHT.md`
+- **Target:** `notes/sphere_pi_forces_2026_11_25/PREREG_S107_NATIVE_HYPERSPHERE_TRANSFORMER.md` & `PREREG_S108_TOKENIZER_CROSS_POLLINATION_INKLING_LOOP.md`
+- **Provenance:** `grok-4.7` + `grok-4.7-build-fast` (`--reasoning-effort low`, Grok CLI `1.0.92`, shared read-only session `01a21290-5189-7662-a434-80d64a7ad2d9`, zero model identity in prompt per `SOP-11`)
+- **Verdict:** **`NEEDS_THEORY_AMENDMENT`** (`H7a` curvature wording, `H7b` non-Abelian fixed-axis/$\tau_\ell$, and `H8b` geodesic-curvature claim all **`OBSTRUCTED`**) — proved $K_{\mathrm{leaf}} = 1+\cot^2\psi = 1/\sin^2\psi$ is extrinsic umbilic leaf curvature (round $S^3$ stays $+1$); proved `Quat-SU2-Rel` is Abelian tied-frequency 4D RoPE $\mathrm{diag}(R_\phi, R_\phi) \subset \text{LieRE}$ and right-multiplied depth $\tau_\ell$ commutes with left action $[L_u, R_r]=0$ & cancels completely in QK logits $\langle Qr, Kr\rangle = \langle Q, K\rangle$; proved `H8a` Kronecker bypass collapses as $\beta\to\infty$ without fixed block norms; proved `H8b` $\arccos\langle u_t, u_{t-1}\rangle$ is strictly monotone-equivalent to `H-Net` cosine distance (`1 - <u_t, u_{t-1}>`), is step length (not curvature), and has divergent gradient at $c\to 1$.
+
+---
+### `AUDIT-206A-GROK47` — Independent Cross-Family Verification of `Track S106` Phase 1A (`2026-11-25`)
+- **Report:** `verification/reports/AUDIT-206A-GROK47.md`
+- **Target:** `track-s106-sphere-denom-pi-forces/formal_and_physics/` (9 frozen files, `0` subdirs, verified 9/9 SHA-256 unchanged pre/post)
+- **Provenance:** `grok-4.7-build-fast` (`--reasoning-effort low`, Grok CLI `1.0.92`, session `01a21298-e107-7e11-919c-5f4029d1e236`, strict read-only, CPU-only, zero model identity in prompt per `SOP-11`)
+- **Verdict:** **`VERIFIED`** — `9/9` frozen manifest exact (`claim8_mismatch=0`), `0` AST `float`/`bare_assert`/`AUDIT-*`/`__pycache__`/`.lake`; `--check` `OK` (`af42a307...`), `TEST -I -B` & `-I -O -B` `OK`, `--standalone --json | cmp` `EXACT` (`20,592 B`), `--verify-pins` `PINS_OK external=2`; **exhaustive `690`-leaf re-signed sweep `SEC 690/690 + FR0 690/690 + FR1 690/690 = 2,070/2,070` (`0` survivors, `0` crashes, `immutable=True`)**, `4,500`-digit DoS `INVALID_RATIONAL_STR`; R12+/`#2645`/`#2728` lexer `13/13` caught + live fake `Init.olean` hijack blocked (`leaks=[], live=34, raw_rc=1`); live `lean --stdin` `34/34` (`3 [] + 2 [propext] + 29 [propext, Quot.sound]`, `0` `sorryAx`/`Classical.choice`); zero-shared-code 30-digit `Decimal` recomputation matched every `H2b` ratio (`81.5489×`, `27.3489×`, `0.1853×`, `0.0821×`, `FIB 26.4534×`, `S3 1s/2s/2p z=0`, `scale=4.0000`, `129.2543×`, `462.7889×`, `0.5011×`), Hopf $\mathbb{Z}$ identities, and honest `PARTIAL` scope parity verbatim.
+
+---
+### `PREREG-S107-S108-AMENDMENT1` — Immutable 3-Family Pre-GPU Lie-Algebra, `H-Net` & `CS-08` Hardening Lock (`SOP-12`, `2026-11-25T12:17Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_S107_S108_AMENDMENT1_COUNCIL_HARDENING.md`
+- **Parent Protocols (Immutable):** `PREREG-S107` (`6e197152...`), `PREREG-S108` (`f0343be8...`)
+- **Immutable Amendment 1 SHA-256:** `5a9ddf089adb378c339d6f0e85b40cab673e80e6161f0f6725aef52728483194`
+- **Source Audits (`#2818`):** `COLLAB-INKLING2-S107-S108-LOOP-PREFLIGHT.md`, `COLLAB-CLAUDE-S107-S108-CS08-PREFLIGHT.md`, `COLLAB-GROK47-S107-S108-MATH-PREFLIGHT.md`
+- **Mandatory Pre-GPU Overrides Locked:** Retracts Abelian `Quat-SU2-Rel` & QK-cancelling right phase `R(e^{i tau})` -> redesigns `H7b` as true data-dependent path-ordered `SU(2)` holonomy vs. `LieRE` (`N0`); fixes `H7a` extrinsic latitude curvature & dual permuted controls; enforces `9 <5m` CPU loop gates & KV/FLOP parity on `H7c`; fixes `H8a` unit-normalized factor weights preventing Kronecker scale-gauge collapse; drops divergent `arccos` in `H8b` -> explicit `H-Net` (`N0`) control vs. 2nd-order discrete geodesic turning angle on equal UTF-8 byte windows; removes `H8c` Part 3 confound with equal wire bits & frozen judge.
+
+---
+### `COLLAB-GLM53-S111-MATH-PREFLIGHT` — Nullspace Saturation, `C_row`/Factor-Cap Perturbation Bounds, Hypernetwork Conditioning, & `sm_86` VRAM/Latency Audit (`PREREG-S111` "Weft-Geosphere", `2026-11-25`)
+- **Report:** `verification/reports/COLLAB-GLM53-S111-MATH-PREFLIGHT.md`
+- **Target:** `notes/sphere_pi_forces_2026_11_25/PREREG_S111_WEFT_FLUID_PLATES_AND_WEIGHT_REWRITER.md` (`6174c5fb...`)
+- **Provenance:** `zai-glm-5-3` via Mistral Vibe CLI (`vibe 3.1.4`, session `246b7547-b27b-6853-4f1c-9a1dd1d4bb02`, strict read-only `--enabled-tools read_file`, zero model identity in prompt per `SOP-11`)
+- **Verdict:** **`AMEND_BEFORE_GPU`** — 6 exact lemmas (`C_row` `√m`-loose vs magnitude-blind vs Householder collision at `C_max < 2/√512 ≈ 0.088`; factor-cap `F²` catastrophe `256×` leak; `496`-dim anchor blind spot at `p≤16, d=512`; `P_N(H)^T P_N(H) ≠ I` orthogonality-vs-projection incompatibility + `~1.6e-2` bf16 defect/commit); proved exact `rank = d` saturates a.s. on `T1` (`Lemma 1.2.1`) & narrow-plate spawn inequality `d ≤ 128` (`p_s ≈ 16K`) is the sole geometry reconciling `L13+L28+L59`; dense `G_ψ` decoder `107M` (`7×` budget) requires chunked/dictionary decoder (`~1M`) & teacher `d_int ≤ K`; `sm_86` steady state `~0.35–0.5 GiB` (`20×` headroom, `21 µs` `O(1)` rollback) ONLY if FlashAttention-2 is pinned (naive `L=4096` OOMs `32 GiB`) and Shell-3 incremental Merkle receipt replaces wholesale `30 MiB` SHA-256 (`1.5–30 ms`); drop-in `A1–A9`.
+
+---
+### `PREREG-S111-AMENDMENT1` — Immutable 3-Family Pre-GPU Security, Factorized-$G_\psi$, & `sm_86` Merkle Rollback Lock (`SOP-12`, `2026-11-25T12:20Z`)
+- **Protocol Path:** `notes/sphere_pi_forces_2026_11_25/PREREG_S111_AMENDMENT1_COUNCIL_HARDENING.md`
+- **Parent Protocol (Immutable):** `PREREG-S111` (`6174c5fbcf0e800a40822b1406931eaefaa335b976ea26bb0362d7af70f65747`)
+- **Immutable Amendment 1 SHA-256:** `dc99c62f1ca55fd5f574bc3c22c07e7060e457a81e4bfa161b5e2189decc9397`
+- **Source Audits (`#2821`):** `COLLAB-CLAUDE-S111-SECURITY-PREFLIGHT.md`, `COLLAB-INKLING2-S111-WEFT-PREFLIGHT.md`, `COLLAB-GLM53-S111-MATH-PREFLIGHT.md`
+- **Mandatory Pre-GPU Overrides Locked:** Enforces composed-$\Delta W$ `C_row` + cumulative cycle ledger `||sum Delta W_k||_F <= F_cum` + FP32 `⧅` on factor vectors (closing cancellation & `F^2` blowup), 4 pairwise-disjoint SHA-sealed splits (`N>=2,000` anchor pool) + soft-rank `rank_eps`, consistent `11M core + ~3M narrow plates (d<=128) + ~1M factorized G_psi = 15M` budget, `T5..T10` (`n=6`) unseen schemas + no-op guard, `>=100` 5-class poisoned episodes (`>=80%` clean acceptance + KV-invalidating/trace-quarantining rollback), and FlashAttention-2 (`~0.35-0.5 GiB` steady state, `21 us` swap) + `~20 KiB` Shell-3 Merkle receipt + `<2 min` feasibility pre-gate.
+
+---
+### `AUDIT-210-GROK47` & `AUDIT-210-CLAUDE` — Dual-Family Independent Cross-Verification of `Track S110` Stage 3 (`2026-11-25`)
+- **Reports:** `verification/reports/AUDIT-210-GROK47.md` & `verification/reports/AUDIT-210-CLAUDE.md`
+- **Target:** `track-s110-geosphere-weft-conservation/` (8 frozen files, `0` subdirs, verified 8/8 SHA-256 unchanged pre/post)
+- **Provenance:** `grok-4.7-build-fast` (`--reasoning-effort low`, Grok CLI `1.0.92`, session `01a212ba-48e3-7672-adcd-2905a72f35b3`) + `claude 2.1.332` (`--tools "Read,Grep,Glob" --effort medium`), strict read-only, CPU-only, zero model identity in prompts per `SOP-11`
+- **Verdict:** **`VERIFIED`** — `8/8` frozen manifest verified, `0` AST `float`/`bare_assert`/`AUDIT-*`/`__pycache__`/`.lake`; `--check` `OK` (`7975a804...`), `TEST -I -B` & `-I -O -B` `OK`, `--standalone --json | cmp` `EXACT` (`7,794 B`), `--verify-pins` `PINS_OK external=4`; **exhaustive `235`-leaf re-signed sweep `SEC 235/235 + FR0 235/235 + FR1 235/235 = 705/705` (`0` survivors, `0` crashes, `immutable=True`)**, `4,500`-digit DoS `INT_DIGIT_LIMIT`; R13b lexer `0` misses + live fake `Init.olean` hijack blocked (`scrubbed dropped LEAN_PATH, LD_PRELOAD; clean_rc=0`); live `lean --stdin` `38/38` named theorems (`4 [] + 2 [propext] + 32 [propext, Quot.sound]`, `0` `sorryAx`/`Classical.choice`); independent first-principles verification proved causal lower-triangular doubly-stochastic collapse $T=I_n$, $O(n)\cap\mathcal{B}_n=\mathcal{P}_n$, poloidal Bingham $\mathcal{S}_Y^H$, and Weft-Smith $C_{\text{row}}$ cancellation $(7,5)+(7,-5)=(14,0)$ ($c_1=49/74 \to c_s=1$).

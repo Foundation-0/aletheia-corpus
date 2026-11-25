@@ -1,8 +1,8 @@
 diff --git a/src/exo/ledger.py b/src/exo/ledger.py
-index 010e935..6be9915 100644
+index 010e935..bd07bd2 100644
 --- a/src/exo/ledger.py
 +++ b/src/exo/ledger.py
-@@ -7,10 +7,74 @@ from datetime import datetime, timezone
+@@ -7,9 +7,89 @@ from datetime import datetime, timezone
  import hashlib
  import hmac
  import json
@@ -12,22 +12,38 @@ index 010e935..6be9915 100644
 +import stat
 +import threading
  from typing import Any, Mapping, Optional
- 
++import weakref
++
 +try:
 +    import fcntl
-+except ImportError:  # pragma: no cover - non-POSIX fallback
++except ImportError:  # pragma: no cover - non-POSIX fallback (in-process RLock only)
 +    fcntl = None  # type: ignore[assignment]
 +
++
++class _PathLock:
++    """Weak-referenceable wrapper around threading.RLock for per-path serialization."""
++
++    def __init__(self) -> None:
++        self._lock = threading.RLock()
++
++    def __enter__(self) -> "_PathLock":
++        self._lock.acquire()
++        return self
++
++    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
++        self._lock.release()
++
++
 +_PATH_LOCKS_GUARD = threading.Lock()
-+_PATH_LOCKS: dict[str, threading.RLock] = {}
++_PATH_LOCKS: "weakref.WeakValueDictionary[str, _PathLock]" = weakref.WeakValueDictionary()
 +
 +
-+def _path_lock_for(path: Path) -> threading.RLock:
++def _path_lock_for(path: Path) -> _PathLock:
 +    key = os.path.realpath(str(path))
 +    with _PATH_LOCKS_GUARD:
 +        lock = _PATH_LOCKS.get(key)
 +        if lock is None:
-+            lock = threading.RLock()
++            lock = _PathLock()
 +            _PATH_LOCKS[key] = lock
 +        return lock
 +
@@ -59,7 +75,7 @@ index 010e935..6be9915 100644
 +
 +
 +def _open_ledger_rw(path: Path) -> tuple[int, bool]:
-+    """Open or atomically create a regular ledger file with O_NOFOLLOW and O_CLOEXEC."""
++    """Open or atomically create a regular ledger file with final-component O_NOFOLLOW and O_CLOEXEC."""
 +    base_flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
 +    create_flags = base_flags | os.O_CREAT | os.O_EXCL
 +    for _ in range(4):
@@ -73,11 +89,10 @@ index 010e935..6be9915 100644
 +            except FileNotFoundError:
 +                continue
 +    return os.open(path, base_flags | os.O_CREAT, 0o600), False
-+
+ 
  GENESIS_HASH = "0" * 64
  REDACTED_PLACEHOLDER = "[REDACTED]"
- _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
-@@ -188,18 +252,23 @@ class AppendOnlyLedger:
+@@ -188,18 +268,25 @@ class AppendOnlyLedger:
  
      def __init__(self, path: Optional[Path] = None) -> None:
          self.path = Path(path) if path is not None else None
@@ -86,6 +101,8 @@ index 010e935..6be9915 100644
 +        self._synced_size: int = 0
 +        self._synced_id: Optional[tuple[int, int]] = None
 +        self._synced_mtime_ns: Optional[int] = None
++        self._synced_ctime_ns: Optional[int] = None
++        self._synced_clean: bool = False
          if self.path is not None and self.path.exists():
 -            self._entries = self._load_from_disk()
 +            with _path_lock_for(self.path):
@@ -109,18 +126,55 @@ index 010e935..6be9915 100644
          for line_no, line in enumerate(raw_text.splitlines(), 1):
              if not line.strip():
                  continue
-@@ -212,31 +281,165 @@ class AppendOnlyLedger:
+@@ -212,31 +299,212 @@ class AppendOnlyLedger:
              loaded.append(LedgerEntry.from_dict(obj))
          return loaded
  
-+    def _parse_committed_prefix(self, raw_bytes: bytes) -> tuple[list[LedgerEntry], int, bool]:
-+        """Parse only complete newline-terminated JSONL records from raw_bytes."""
++    def _try_parse_valid_chained_tail(
++        self,
++        tail_bytes: bytes,
++        prefix_entries: list[LedgerEntry],
++    ) -> Optional[LedgerEntry]:
++        """Return a LedgerEntry iff tail_bytes is a complete, hash-chained continuation record."""
++        if not tail_bytes or not tail_bytes.strip():
++            return None
++        try:
++            text = tail_bytes.decode("utf-8")
++            obj = json.loads(text)
++            if not isinstance(obj, dict):
++                return None
++            candidate = LedgerEntry.from_dict(obj)
++            recomputed = sha256_hex(canonical_json_bytes(candidate.body_dict()))
++        except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
++            return None
++        expected_seq = len(prefix_entries) + 1
++        expected_prev = prefix_entries[-1].entry_sha256 if prefix_entries else GENESIS_HASH
++        if candidate.seq != expected_seq or candidate.prev_sha256 != expected_prev:
++            return None
++        if not hmac.compare_digest(recomputed, candidate.entry_sha256):
++            return None
++        return candidate
++
++    def _parse_committed_prefix(self, raw_bytes: bytes) -> tuple[list[LedgerEntry], int, str, bytes]:
++        """Parse committed records and classify any unterminated trailing bytes.
++
++        Returns (entries, write_offset, tail_kind, torn_tail_bytes) where tail_kind is:
++          - "clean": empty file or trailing newline present;
++          - "valid_no_nl": unterminated tail is a complete, hash-chained continuation entry
++            (included in entries so readers never drop it and append() repairs it with '\\n');
++          - "torn": unterminated tail is corrupt/partial/non-chaining and must be truncated
++            with an auditable torn_tail_discarded ledger record on the next append().
++        """
 +        last_nl = raw_bytes.rfind(b"\n")
 +        committed_len = last_nl + 1 if last_nl != -1 else 0
-+        has_torn_tail = committed_len < len(raw_bytes)
-+        if committed_len == 0:
-+            return [], 0, has_torn_tail
-+        return self._parse_jsonl_bytes(raw_bytes[:committed_len]), committed_len, has_torn_tail
++        prefix_entries = self._parse_jsonl_bytes(raw_bytes[:committed_len]) if committed_len > 0 else []
++        if committed_len == len(raw_bytes):
++            return prefix_entries, committed_len, "clean", b""
++        tail_bytes = raw_bytes[committed_len:]
++        valid_tail = self._try_parse_valid_chained_tail(tail_bytes, prefix_entries)
++        if valid_tail is not None:
++            return prefix_entries + [valid_tail], len(raw_bytes), "valid_no_nl", b""
++        return prefix_entries, committed_len, "torn", tail_bytes
 +
 +    def _read_from_fd(self, fd: int, offset: int) -> bytes:
 +        os.lseek(fd, offset, os.SEEK_SET)
@@ -132,52 +186,58 @@ index 010e935..6be9915 100644
 +            chunks.append(chunk)
 +        return b"".join(chunks)
 +
-+    def _resync_fd_locked(self, fd: int, st: os.stat_result) -> tuple[int, bool]:
-+        """Resync cached entries from an already-flocked fd; returns (committed_offset, has_torn_tail)."""
++    def _resync_fd_locked(self, fd: int, st: os.stat_result) -> tuple[int, str, bytes]:
++        """Resync cached entries from an already-flocked fd; returns (write_offset, tail_kind, torn_tail_bytes)."""
 +        cur_size = st.st_size
 +        file_id = (st.st_dev, st.st_ino)
 +        mtime_ns = st.st_mtime_ns
++        ctime_ns = st.st_ctime_ns
 +
-+        # O(1) fast path when inode, size, and mtime match a clean synced snapshot.
++        # O(1) fast path when inode, size, mtime_ns, and ctime_ns match a clean synced snapshot.
 +        if (
-+            self._synced_id == file_id
++            self._synced_clean
++            and self._synced_id == file_id
 +            and cur_size == self._synced_size
 +            and self._synced_mtime_ns == mtime_ns
++            and self._synced_ctime_ns == ctime_ns
 +        ):
-+            return self._synced_size, False
++            return self._synced_size, "clean", b""
 +
-+        # Genuine tail-read fast path when same inode grew strictly past synced clean offset.
-+        if self._synced_id == file_id and cur_size > self._synced_size:
++        # Genuine tail-read fast path when same inode grew cleanly past synced clean offset.
++        if self._synced_clean and self._synced_id == file_id and cur_size > self._synced_size:
 +            tail_bytes = self._read_from_fd(fd, self._synced_size)
-+            try:
-+                tail_entries, tail_committed, tail_torn = self._parse_committed_prefix(tail_bytes)
-+            except ValueError:
-+                tail_entries = []
-+                tail_committed = -1
-+                tail_torn = False
-+            if tail_committed >= 0:
-+                if not tail_entries:
-+                    committed_offset = self._synced_size + tail_committed
-+                    self._synced_size = committed_offset
-+                    self._synced_mtime_ns = None if tail_torn else mtime_ns
-+                    return committed_offset, tail_torn
-+                expected_seq = len(self._entries) + 1
-+                expected_prev = self._entries[-1].entry_sha256 if self._entries else GENESIS_HASH
-+                if tail_entries[0].seq == expected_seq and tail_entries[0].prev_sha256 == expected_prev:
-+                    self._entries.extend(tail_entries)
-+                    committed_offset = self._synced_size + tail_committed
-+                    self._synced_size = committed_offset
-+                    self._synced_mtime_ns = None if tail_torn else mtime_ns
-+                    return committed_offset, tail_torn
++            if tail_bytes.endswith(b"\n"):
++                try:
++                    tail_entries = self._parse_jsonl_bytes(tail_bytes, strict_newline=True)
++                except ValueError:
++                    tail_entries = None
++                if tail_entries is not None:
++                    if not tail_entries:
++                        self._synced_size = cur_size
++                        self._synced_mtime_ns = mtime_ns
++                        self._synced_ctime_ns = ctime_ns
++                        self._synced_clean = True
++                        return cur_size, "clean", b""
++                    expected_seq = len(self._entries) + 1
++                    expected_prev = self._entries[-1].entry_sha256 if self._entries else GENESIS_HASH
++                    if tail_entries[0].seq == expected_seq and tail_entries[0].prev_sha256 == expected_prev:
++                        self._entries.extend(tail_entries)
++                        self._synced_size = cur_size
++                        self._synced_mtime_ns = mtime_ns
++                        self._synced_ctime_ns = ctime_ns
++                        self._synced_clean = True
++                        return cur_size, "clean", b""
 +
-+        # Full resync on first read, file shrink, inode change, rewrite, or non-contiguous delta.
++        # Full resync on first read, file shrink, inode change, rewrite, unterminated tail, or non-contiguous delta.
 +        raw_bytes = self._read_from_fd(fd, 0)
-+        entries, committed_offset, has_torn_tail = self._parse_committed_prefix(raw_bytes)
++        entries, write_offset, tail_kind, torn_tail_bytes = self._parse_committed_prefix(raw_bytes)
 +        self._entries = entries
-+        self._synced_size = committed_offset
++        self._synced_size = write_offset
 +        self._synced_id = file_id
-+        self._synced_mtime_ns = None if has_torn_tail else mtime_ns
-+        return committed_offset, has_torn_tail
++        self._synced_clean = tail_kind == "clean"
++        self._synced_mtime_ns = mtime_ns if self._synced_clean else None
++        self._synced_ctime_ns = ctime_ns if self._synced_clean else None
++        return write_offset, tail_kind, torn_tail_bytes
 +
 +    def _resync_from_disk_shared_locked(self, *, strict: bool = False) -> None:
 +        """Resync cached entries from disk under LOCK_SH (caller holds _path_lock_for)."""
@@ -191,6 +251,8 @@ index 010e935..6be9915 100644
 +                self._synced_size = 0
 +                self._synced_id = None
 +                self._synced_mtime_ns = None
++                self._synced_ctime_ns = None
++                self._synced_clean = False
 +            return
 +        except OSError as exc:
 +            raise ValueError(f"cannot read ledger file {self.path}: {exc}") from exc
@@ -208,6 +270,8 @@ index 010e935..6be9915 100644
 +                    self._synced_size = len(raw_bytes)
 +                    self._synced_id = (st.st_dev, st.st_ino)
 +                    self._synced_mtime_ns = st.st_mtime_ns
++                    self._synced_ctime_ns = st.st_ctime_ns
++                    self._synced_clean = True
 +                else:
 +                    self._resync_fd_locked(fd, st)
 +            finally:
@@ -294,7 +358,7 @@ index 010e935..6be9915 100644
          body = {
              "seq": seq,
              "timestamp_utc": ts,
-@@ -253,7 +456,7 @@ class AppendOnlyLedger:
+@@ -253,7 +521,7 @@ class AppendOnlyLedger:
          else:
              sig_kind = "unsigned"
              sig_val = None
@@ -303,7 +367,7 @@ index 010e935..6be9915 100644
              seq=seq,
              timestamp_utc=ts,
              event_type=event_type,
-@@ -264,19 +467,117 @@ class AppendOnlyLedger:
+@@ -264,19 +532,173 @@ class AppendOnlyLedger:
              signature_kind=sig_kind,
              signature=sig_val,
          )
@@ -318,7 +382,7 @@ index 010e935..6be9915 100644
 +        signing_key: Optional[bytes] = None,
 +        timestamp_utc: Optional[str] = None,
 +    ) -> LedgerEntry:
-+        """Append one content-addressed entry with locked, fsynced durability when file-backed."""
++        """Append one content-addressed entry with per-path RLock, POSIX fcntl.flock (when available), and fsync durability."""
 +        if not event_type or not isinstance(event_type, str):
 +            raise ValueError("event_type must be a non-empty string")
 +        if not actor_id or not isinstance(actor_id, str):
@@ -362,49 +426,105 @@ index 010e935..6be9915 100644
 +                    prev_size = self._synced_size
 +                    prev_id = self._synced_id
 +                    prev_mtime = self._synced_mtime_ns
++                    prev_ctime = self._synced_ctime_ns
++                    prev_clean = self._synced_clean
 +
 +                    st = os.fstat(fd)
-+                    committed_offset, has_torn_tail = self._resync_fd_locked(fd, st)
-+                    seq = len(self._entries) + 1
-+                    prev = self._entries[-1].entry_sha256 if self._entries else GENESIS_HASH
++                    write_offset, tail_kind, torn_tail_bytes = self._resync_fd_locked(fd, st)
++
++                    # If the file ends with a valid hash-chained record missing only '\n',
++                    # verify its HMAC when signing_key is provided (fail closed on bad signature)
++                    # and repair it in place with '\n' instead of erasing committed history.
++                    if tail_kind == "valid_no_nl" and signing_key is not None:
++                        tail_entry = self._entries[-1]
++                        if tail_entry.signature_kind == "hmac-sha256":
++                            expected_sig = hmac_sha256_hex(
++                                signing_key,
++                                tail_entry.entry_sha256.encode("ascii"),
++                            )
++                            if not tail_entry.signature or not hmac.compare_digest(
++                                expected_sig,
++                                tail_entry.signature,
++                            ):
++                                self._entries = prev_entries
++                                self._synced_size = prev_size
++                                self._synced_id = prev_id
++                                self._synced_mtime_ns = prev_mtime
++                                self._synced_ctime_ns = prev_ctime
++                                self._synced_clean = prev_clean
++                                raise ValueError(
++                                    "unterminated trailing record has invalid hmac-sha256 signature"
++                                )
++
++                    new_entries: list[LedgerEntry] = []
++                    next_seq = len(self._entries) + 1
++                    next_prev = self._entries[-1].entry_sha256 if self._entries else GENESIS_HASH
++
++                    if tail_kind == "torn":
++                        discard_entry = self._build_entry(
++                            seq=next_seq,
++                            ts=ts,
++                            event_type="torn_tail_discarded",
++                            safe_actor="exo.ledger",
++                            safe_payload={
++                                "committed_offset": write_offset,
++                                "discarded_bytes": len(torn_tail_bytes),
++                                "discarded_sha256": sha256_hex(torn_tail_bytes),
++                            },
++                            prev=next_prev,
++                            signing_key=signing_key,
++                        )
++                        new_entries.append(discard_entry)
++                        next_seq = discard_entry.seq + 1
++                        next_prev = discard_entry.entry_sha256
++
 +                    entry = self._build_entry(
-+                        seq=seq,
++                        seq=next_seq,
 +                        ts=ts,
 +                        event_type=event_type,
 +                        safe_actor=safe_actor,
 +                        safe_payload=safe_payload,
-+                        prev=prev,
++                        prev=next_prev,
 +                        signing_key=signing_key,
 +                    )
-+                    line_bytes = canonical_json_bytes(entry.to_dict()) + b"\n"
++                    new_entries.append(entry)
++
++                    prefix_nl = b"\n" if tail_kind == "valid_no_nl" else b""
++                    write_bytes = prefix_nl + b"".join(
++                        canonical_json_bytes(rec.to_dict()) + b"\n" for rec in new_entries
++                    )
 +                    moved_or_mutated = False
 +                    try:
-+                        if has_torn_tail:
-+                            os.ftruncate(fd, committed_offset)
++                        if tail_kind == "torn":
++                            os.ftruncate(fd, write_offset)
 +                            moved_or_mutated = True
-+                        os.lseek(fd, committed_offset, os.SEEK_SET)
++                        os.lseek(fd, write_offset, os.SEEK_SET)
 +                        moved_or_mutated = True
-+                        _write_all_fd(fd, line_bytes)
++                        _write_all_fd(fd, write_bytes)
 +                        os.fsync(fd)
 +                        if created:
 +                            _fsync_dir(self.path.parent)
 +                    except BaseException:
 +                        if moved_or_mutated:
 +                            try:
-+                                os.ftruncate(fd, committed_offset)
++                                os.ftruncate(fd, write_offset)
 +                                os.fsync(fd)
 +                            except OSError:
 +                                pass
 +                        self._entries = prev_entries
 +                        self._synced_size = prev_size
 +                        self._synced_id = prev_id
-+                        self._synced_mtime_ns = prev_mtime
++                        self._synced_mtime_ns = None
++                        self._synced_ctime_ns = None
++                        self._synced_clean = False
 +                        raise
 +                    post_st = os.fstat(fd)
-+                    self._entries.append(entry)
-+                    self._synced_size = committed_offset + len(line_bytes)
++                    self._entries.extend(new_entries)
++                    self._synced_size = write_offset + len(write_bytes)
 +                    self._synced_id = (post_st.st_dev, post_st.st_ino)
 +                    self._synced_mtime_ns = post_st.st_mtime_ns
++                    self._synced_ctime_ns = post_st.st_ctime_ns
++                    self._synced_clean = True
 +                    return entry
 +                finally:
 +                    if fcntl is not None:
@@ -433,10 +553,10 @@ index 010e935..6be9915 100644
          self,
 diff --git a/tests/test_ledger_concurrency.py b/tests/test_ledger_concurrency.py
 new file mode 100644
-index 0000000..43d5f42
+index 0000000..8d24902
 --- /dev/null
 +++ b/tests/test_ledger_concurrency.py
-@@ -0,0 +1,394 @@
+@@ -0,0 +1,500 @@
 +"""Concurrency, locking, fsync durability, rollback, torn-tail recovery, and cross-process tests for exo.ledger & exo.gate.
 +
 +Covers:
@@ -445,14 +565,19 @@ index 0000000..43d5f42
 +    100% HMAC-SHA256 verification.
 +  - Multiple independent AppendOnlyLedger instances targeting the same file concurrently.
 +  - Real 2-process concurrent append via subprocess (exercising POSIX fcntl.flock exclusion across processes).
-+  - Write and os.fsync failure rollback via os.ftruncate(fd, committed_offset) + os.fsync(fd) before unlock,
++  - Write and os.fsync failure rollback via os.ftruncate(fd, write_offset) + os.fsync(fd) before unlock,
 +    preserving disk integrity and leaving in-memory _entries/_synced_size unchanged.
-+  - Newline-framed torn-tail recovery (mid-object tear, missing trailing newline, and mid-line file shrink)
-+    never wedging append() or gluing two JSON objects onto one line.
++  - Preservation & in-place newline repair of a complete, valid, HMAC-signed record missing only its
++    trailing '\n' (both multi-entry and single-entry seq=1), pinning strict_newline=True in verify_chain(),
++    failing closed on an invalid signature, and never silently erasing committed history.
++  - Auditable torn-tail recovery (mid-object tear, 4 KiB long tear pinning os.ftruncate, non-chaining
++    duplicate record missing '\n', and mid-line file shrink) recording a chained torn_tail_discarded
++    audit entry with discarded_sha256, discarded_bytes, and committed_offset.
 +  - Live second-instance reader resync on entries() and head_sha256 via fstat under RLock + LOCK_SH.
-+  - Direct verification of os.fsync, parent-dir fsync on create, O_NOFOLLOW symlink rejection, and O_CLOEXEC.
++  - Direct verification of os.fsync, best-effort parent-dir fsync on create, final-component O_NOFOLLOW
++    symlink rejection (both at construction and post-construction TOCTOU), and O_CLOEXEC.
 +  - Spend-boundary fail-closed checks (NaN, Inf, -0.01, and max_auto_spend_usd + 1e-9).
-+  - Zero bare asserts; runs cleanly across -I -B, -I -O -B, and -I -B -W error.
++  - Zero bare asserts in touched files; runs cleanly across -I -B, -I -O -B, and -I -B -W error.
 +"""
 +
 +from __future__ import annotations
@@ -475,7 +600,7 @@ index 0000000..43d5f42
 +        sys.path.insert(0, p)
 +
 +from exo.gate import ActionEnvelope, ApprovalGate
-+from exo.ledger import AppendOnlyLedger
++from exo.ledger import AppendOnlyLedger, sha256_hex
 +
 +
 +class TestExoLedgerConcurrencyAndDurability(unittest.TestCase):
@@ -650,7 +775,77 @@ index 0000000..43d5f42
 +            self.assertEqual(e2.prev_sha256, e1.entry_sha256)
 +            self.assertEqual(ledger.verify_chain(signing_key=key, require_signatures=True), [])
 +
-+    def test_torn_tail_missing_newline_and_midline_shrink_recover_cleanly(self) -> None:
++    def test_valid_signed_record_missing_trailing_newline_is_repaired_not_erased(self) -> None:
++        key = b"exo-valid-no-nl-hmac-key-32bytes"
++        with tempfile.TemporaryDirectory() as tmp:
++            # 1) Multi-entry chain: strip ONLY the final '\n' from a valid HMAC-signed seq=3 entry
++            path = Path(tmp) / "strip_eol.jsonl"
++            ledger = AppendOnlyLedger(path)
++            e1 = ledger.append("approval", "human", {"i": 0}, signing_key=key)
++            e2 = ledger.append("approval", "human", {"i": 1}, signing_key=key)
++            e3 = ledger.append("human_stop_fence", "human", {"i": 2}, signing_key=key)
++
++            raw = path.read_bytes()
++            self.assertTrue(raw.endswith(b"\n"))
++            path.write_bytes(raw[:-1])
++
++            restarted = AppendOnlyLedger(path)
++            # strict_newline=True in verify_chain() MUST still detect the missing trailing newline
++            errs = restarted.verify_chain(signing_key=key, require_signatures=True)
++            self.assertTrue(
++                any("unterminated trailing record" in err for err in errs),
++                msg=f"expected strict_newline failure, got {errs!r}",
++            )
++            # Readers MUST NOT silently hide e3
++            self.assertEqual(len(restarted.entries()), 3)
++            self.assertEqual(restarted.head_sha256, e3.entry_sha256)
++
++            # append() MUST repair e3 with '\n' and chain e4 onto e3 (NEVER erase e3)
++            e4 = restarted.append("after_eol_repair", "actor", {"i": 3}, signing_key=key)
++            self.assertEqual(e4.seq, 4)
++            self.assertEqual(e4.prev_sha256, e3.entry_sha256)
++            self.assertEqual(restarted.verify_chain(signing_key=key, require_signatures=True), [])
++            self.assertEqual(restarted.entries(event_type="torn_tail_discarded"), [])
++            self.assertEqual([e.entry_sha256 for e in restarted.entries()], [
++                e1.entry_sha256,
++                e2.entry_sha256,
++                e3.entry_sha256,
++                e4.entry_sha256,
++            ])
++            resolved_e3 = restarted.resolve_verified_entry(
++                e3.entry_sha256,
++                expected_event_type="human_stop_fence",
++                signing_key=key,
++                require_signatures=True,
++            )
++            self.assertEqual(resolved_e3.payload, {"i": 2})
++
++            # 2) Single-entry file (seq=1, no '\n' anywhere in file) also repairs cleanly
++            single_path = Path(tmp) / "single_no_nl.jsonl"
++            single_ledger = AppendOnlyLedger(single_path)
++            s1 = single_ledger.append("genesis_fence", "human", {"k": "v"}, signing_key=key)
++            single_path.write_bytes(single_path.read_bytes()[:-1])
++            single_reloaded = AppendOnlyLedger(single_path)
++            single_errs = single_reloaded.verify_chain(signing_key=key, require_signatures=True)
++            self.assertTrue(any("unterminated trailing record" in err for err in single_errs), msg=repr(single_errs))
++            self.assertEqual(len(single_reloaded.entries()), 1)
++            self.assertEqual(single_reloaded.head_sha256, s1.entry_sha256)
++            s2 = single_reloaded.append("second", "actor", {"k": "v2"}, signing_key=key)
++            self.assertEqual(s2.seq, 2)
++            self.assertEqual(s2.prev_sha256, s1.entry_sha256)
++            self.assertEqual(single_reloaded.verify_chain(signing_key=key, require_signatures=True), [])
++
++            # 3) Unterminated valid-hash record with WRONG HMAC signature MUST fail closed without erasing it
++            bad_sig_path = Path(tmp) / "bad_sig_no_nl.jsonl"
++            bad_sig_ledger = AppendOnlyLedger(bad_sig_path)
++            bad_sig_ledger.append("signed_with_other_key", "actor", {"x": 1}, signing_key=b"other-key-32-bytes-0000000000000")
++            before_bytes = bad_sig_path.read_bytes()[:-1]
++            bad_sig_path.write_bytes(before_bytes)
++            with self.assertRaises(ValueError):
++                AppendOnlyLedger(bad_sig_path).append("next", "actor", {"x": 2}, signing_key=key)
++            self.assertEqual(bad_sig_path.read_bytes(), before_bytes)
++
++    def test_torn_tail_long_tear_and_midline_shrink_recover_with_audit_entry(self) -> None:
 +        key = b"exo-torn-tail-hmac-key-32-bytes!"
 +        with tempfile.TemporaryDirectory() as tmp:
 +            path = Path(tmp) / "torn.jsonl"
@@ -659,42 +854,67 @@ index 0000000..43d5f42
 +            size_after_e1 = path.stat().st_size
 +
 +            # Case A: mid-object torn partial tail (simulating SIGKILL mid-write), including fresh instance restart
++            torn_a = b'{"seq":2,"event_type":"torn_unterminated'
 +            with path.open("ab") as fh:
-+                fh.write(b'{"seq":2,"event_type":"torn_unterminated')
++                fh.write(torn_a)
 +            restarted = AppendOnlyLedger(path)
 +            self.assertNotEqual(restarted.verify_chain(signing_key=key, require_signatures=True), [])
 +            self.assertEqual(len(restarted.entries()), 1)
 +            self.assertEqual(restarted.head_sha256, e1.entry_sha256)
 +
-+            e2 = restarted.append("after_tear", "actor", {"i": 2}, signing_key=key)
-+            self.assertEqual(e2.seq, 2)
-+            self.assertEqual(e2.prev_sha256, e1.entry_sha256)
++            e_after_a = restarted.append("after_tear", "actor", {"i": 2}, signing_key=key)
++            # Recovery logs an auditable torn_tail_discarded entry (seq=2), then caller's entry (seq=3)
++            self.assertEqual(e_after_a.seq, 3)
++            entries_a = ledger.entries()
++            self.assertEqual(len(entries_a), 3)
++            self.assertEqual(entries_a[1].event_type, "torn_tail_discarded")
++            self.assertEqual(entries_a[1].prev_sha256, e1.entry_sha256)
++            self.assertEqual(entries_a[1].payload["discarded_bytes"], len(torn_a))
++            self.assertEqual(entries_a[1].payload["discarded_sha256"], sha256_hex(torn_a))
++            self.assertEqual(entries_a[1].payload["committed_offset"], size_after_e1)
++            self.assertEqual(e_after_a.prev_sha256, entries_a[1].entry_sha256)
 +            self.assertEqual(ledger.verify_chain(signing_key=key, require_signatures=True), [])
-+            self.assertEqual(len(ledger.entries()), 2)
 +
-+            # Case B: complete JSON object missing ONLY its trailing '\n' must NOT glue next line
-+            valid_no_nl = path.read_bytes().splitlines()[1]
++            # Case B: long torn tail (4 KiB, much longer than replacement records) pins os.ftruncate()
++            offset_before_b = path.stat().st_size
++            long_torn = b'{"seq":4,"event_type":"long_crash","pad":"' + (b"X" * 4096)
 +            with path.open("ab") as fh:
-+                fh.write(valid_no_nl)
++                fh.write(long_torn)
 +            self.assertNotEqual(ledger.verify_chain(signing_key=key, require_signatures=True), [])
-+            e3 = ledger.append("after_missing_nl", "actor", {"i": 3}, signing_key=key)
-+            self.assertEqual(e3.seq, 3)
-+            self.assertEqual(e3.prev_sha256, e2.entry_sha256)
++            e_after_b = ledger.append("after_long_tear", "actor", {"i": 3}, signing_key=key)
++            self.assertEqual(e_after_b.seq, 5)
++            self.assertEqual(ledger.verify_chain(signing_key=key, require_signatures=True), [])
++            entries_b = ledger.entries()
++            self.assertEqual(len(entries_b), 5)
++            self.assertEqual(entries_b[3].event_type, "torn_tail_discarded")
++            self.assertEqual(entries_b[3].payload["discarded_bytes"], len(long_torn))
++            self.assertEqual(entries_b[3].payload["discarded_sha256"], sha256_hex(long_torn))
++            self.assertEqual(entries_b[3].payload["committed_offset"], offset_before_b)
++            self.assertLess(path.stat().st_size, offset_before_b + len(long_torn))
++
++            # Case C: non-chaining duplicate JSON object missing '\n' is discarded with audit trail (not glued)
++            dup_no_nl = path.read_bytes().splitlines()[2]
++            with path.open("ab") as fh:
++                fh.write(dup_no_nl)
++            self.assertNotEqual(ledger.verify_chain(signing_key=key, require_signatures=True), [])
++            e_after_c = ledger.append("after_dup_tail", "actor", {"i": 4}, signing_key=key)
++            self.assertEqual(e_after_c.seq, 7)
 +            raw_lines = path.read_text(encoding="utf-8").splitlines()
-+            self.assertEqual(len(raw_lines), 3)
++            self.assertEqual(len(raw_lines), 7)
 +            for idx, raw in enumerate(raw_lines, 1):
 +                self.assertEqual(json.loads(raw)["seq"], idx)
 +            self.assertEqual(ledger.verify_chain(signing_key=key, require_signatures=True), [])
 +
-+            # Case C: external shrink to mid-line inside entry 2 must NOT permanently wedge append
++            # Case D: external shrink to mid-line inside entry 2 recovers with audit entry and never wedges append
 +            with path.open("r+b") as fh:
 +                fh.truncate(size_after_e1 + 20)
 +            self.assertEqual(len(ledger.entries()), 1)
 +            self.assertEqual(ledger.head_sha256, e1.entry_sha256)
-+            e2_repaired = ledger.append("after_shrink", "actor", {"i": 200}, signing_key=key)
-+            self.assertEqual(e2_repaired.seq, 2)
-+            self.assertEqual(e2_repaired.prev_sha256, e1.entry_sha256)
-+            self.assertEqual(len(ledger.entries()), 2)
++            e_repaired = ledger.append("after_shrink", "actor", {"i": 200}, signing_key=key)
++            self.assertEqual(e_repaired.seq, 3)
++            self.assertEqual(len(ledger.entries()), 3)
++            self.assertEqual(ledger.entries()[1].event_type, "torn_tail_discarded")
++            self.assertEqual(ledger.entries()[1].payload["discarded_bytes"], 20)
 +            self.assertEqual(ledger.verify_chain(signing_key=key, require_signatures=True), [])
 +
 +    def test_two_process_concurrent_append_via_subprocess(self) -> None:
@@ -782,19 +1002,25 @@ index 0000000..43d5f42
 +                ledger.append("durable_event", "agent", {"k": 1})
 +                ledger.append("durable_event", "agent", {"k": 2})
 +
-+            # First append calls file fsync + parent-dir fsync on create; second calls file fsync.
++            # First append calls file fsync + best-effort parent-dir fsync on create; second calls file fsync.
 +            self.assertGreaterEqual(len(fsync_calls), 3)
 +            self.assertEqual(ledger.verify_chain(), [])
 +
-+            # Symlink target must fail closed via O_NOFOLLOW
++            # Final-component symlink target must fail closed via O_NOFOLLOW at construction time
 +            real_target = Path(tmp) / "real.jsonl"
 +            real_target.write_text("", encoding="utf-8")
 +            link_path = Path(tmp) / "link.jsonl"
 +            link_path.symlink_to(real_target)
-+            sym_ledger = AppendOnlyLedger()
-+            sym_ledger.path = link_path
++            with self.assertRaises(ValueError):
++                AppendOnlyLedger(link_path)
++
++            # And if a symlink is swapped into place after construction (TOCTOU before first append),
++            # append() must also fail closed via O_NOFOLLOW.
++            toctou_path = Path(tmp) / "toctou.jsonl"
++            toctou_ledger = AppendOnlyLedger(toctou_path)
++            toctou_path.symlink_to(real_target)
 +            with self.assertRaises(OSError):
-+                sym_ledger.append("symlink_attack", "agent", {"x": 1})
++                toctou_ledger.append("symlink_attack", "agent", {"x": 1})
 +
 +    def test_gate_spend_boundaries_fail_closed(self) -> None:
 +        with tempfile.TemporaryDirectory() as tmp:
@@ -823,7 +1049,7 @@ index 0000000..43d5f42
 +            self.assertNotEqual(verdict_over.decision, "allow")
 +            self.assertEqual(ledger.verify_chain(signing_key=b"gate-key-32-bytes-00000000000001", require_signatures=True), [])
 +
-+    def test_zero_bare_asserts_in_ledger_and_tests(self) -> None:
++    def test_zero_bare_asserts_in_touched_files(self) -> None:
 +        for rel in ("src/exo/ledger.py", "tests/test_ledger_concurrency.py"):
 +            tree = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
 +            self.assertEqual([n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)], [])

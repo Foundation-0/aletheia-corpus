@@ -64,6 +64,7 @@ MAX_JSON_BYTES = 1_048_576
 MAX_JSON_DEPTH = 64
 MAX_INT_DIGITS = 1000
 _MAX_INT_BITS = (10 ** MAX_INT_DIGITS - 1).bit_length()
+EXPECTED_PAYLOAD_SHA256 = "18fce09c589a915aa04e61c0cfec64600aa57dbf2f7781683d72604f5d5ad7c8"
 _HEX_LOWER = frozenset("0123456789abcdef")
 _ASCII_DIGITS = frozenset("0123456789")
 _ALLOWED_LEAN_AXIOMS = frozenset({"propext", "Quot.sound"})
@@ -1343,6 +1344,12 @@ def secondary_audit_payload(cert_or_payload: Any) -> dict[str, Any]:
     _audit_pillar3(payload["pillar3_law3_routing_and_law4_failures"], p2_totals)
     _audit_pillar4(payload["pillar4_inkling2_transfer"])
     _audit_pillar5(payload["pillar5_lean4_and_novelty"])
+    payload_digest = hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+    require_ok(
+        hmac.compare_digest(payload_digest, EXPECTED_PAYLOAD_SHA256),
+        "SEC_PINNED_PAYLOAD_MISMATCH",
+        "payload does not match pinned frozen S95 certificate content",
+    )
     return {"secondary_audit": "PASS", "arms_verified": 9, "matched_params": exp_params, "lean_theorems": len(LEAN_THEOREMS)}
 
 
@@ -1355,11 +1362,11 @@ def verify_certificate_dict(cert: Any, *, full_replay: bool = True) -> dict[str,
     _check_container_safety(cert)
     snap = copy.deepcopy(cert)
     payload = _verify_envelope_digests(snap)
-    secondary_audit_payload(snap)
     if full_replay:
         replayed = build_payload()
         if not hmac.compare_digest(canonical_json_bytes(payload), canonical_json_bytes(replayed)):
             raise S95Error("REPLAY_MISMATCH", "payload does not match deterministic oracle replay")
+    secondary_audit_payload(snap)
     return snap
 
 

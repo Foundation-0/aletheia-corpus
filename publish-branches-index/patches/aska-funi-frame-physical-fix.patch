@@ -1,5 +1,84 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 4f96731..dc5c613 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,17 @@
+ 
+ All notable machine-verified engineering milestones for `aska-physical/funi-frame`.
+ 
++## [0.1.2] — 2026-11-25
++
++Physical hardening of roof virtual-work stiffness, wall/skid PCM heat-transfer kinetics, and state-dependent adsorption COP.
++
++### Fixed
++- **Exact parabolic arch-tie virtual-work deflection (`solve_funicular_roof`, `SymPy Theorem 7`, `Must-fails #1, #15`):** Replaced the legacy `0.18` beam factor (`11.74 mm`, `L/2,043.6`) with exact curved parabolic compatibility and two-system Principle of Virtual Forces invariance (`< 1e-6 mm`), including `2.15 kPa` dead load, arch axial shortening, and tie elongation (`H_service = 2,178.90 kN`, `f_c = 10.75 <= 24.75 MPa`). Net total-load crown sag is **`34.96 mm` (`L/686.4`) only after `-93.21 mm` upward `dead + Fe-SMA prestress` camber** (`-117.19 mm` prestress-only, `+23.97 mm` dead-load take-up, `4.05 mm` net service tie elongation). Explicitly flags live-load `L/360` failure: post-activation incremental `11.5 kPa` live/plant load stretches the tie **`31.90 mm`** for **`128.18 mm` (`L/187.2 > L/360` and `> L/240`, `passes_live_load_L360 = False`)** downward excursion (`152.15 mm` / `37.86 mm` tie elongation un-prestressed).
++- **Film-convection-limited `mPCM` wall ride-through ODE (`solve_vibro_thermal_wall`, `SymPy Theorem 8`, `Must-fail #6`):** Added exact lumped air-to-liner convection (`q = 143.82 W/m²` across `5,215 m²`). Passive natural convection (`h = 8.0 W/(m²·K)`) yields equilibrium `45.98 °C >> 35 °C`, hitting the `35 °C` ceiling in **`2.08 min`** (`1.14%` sensible+latent utilization vs. `28.30 min` idealized bucket); unlocking the bucket requires forced aisle airflow **`h >= 20.55 W/(m²·K)`**.
++- **Finite-NTU isothermal `HS24` PCM skid sizing (`solve_three_tier_tes_and_cooling`, `Must-fails #9, #16`):** Modeled `eps = 1 - exp(-NTU)` (`0.7769` at `NTU = 1.5`) as a heat-transfer rate limit rather than energy loss. Counterfactual nominal `1.0x` loop flow is capped at **`7.769 MW < 10.0 MW`** (`2.231 MW` deficit, `19.31 min` partial discharge, fails full-rate gate); sizing secondary loop flow capacity to **`pcm_skid_flow_capacity_factor = 1.30`** (`> 1.2872x` minimum) delivers **`10.099 MW >= 10.0 MW`** for a verified **`15.00 min`** full-load ride-through with monotonically positive gates (raising `NTU` or flow factor passes every control).
++- **State-dependent sorption $\text{COP}_{\text{ads}}(T_a)$ (`Must-fail #16`):** Anchoring $\eta_{\text{II}} = 0.3022$ at `30 °C` makes `COP_ads` drop dynamically to **`0.2174`** at `40 °C` (`alpha* = 82.14%`, `Q_drive = 6.900 MW`) and **`0.1279`** at `45 °C` (`Q_drive = 11.725 MW > 8.5 MW`, self-cooling fails above **`42.04 °C`**).
++- Added stdlib zero-bare-assert regression suite [`tests/test_physical_hardening.py`](tests/test_physical_hardening.py), updated `declared_inputs` / `declared_partly` (16/16 controls), and regenerated `results/certificate.json` (`v0.1.2`).
++
+ ## [0.1.1] — 2026-11-17
+ 
+ Corrections from the cross-repository review in [`aska-physical/optifab`](/aska-physical/optifab) (`HANDOFF.md` §3). Prepared by an AI agent; awaiting human sign-off.
+@@ -27,7 +38,7 @@ Corrections from the cross-repository review in [`aska-physical/optifab`](/aska-
+ 
+ ### Added
+ - **`verify.py` (`v0.1.0`) & `results/certificate.json`:** Six-domain thermo-structural & vibro-acoustic verification suite guarded by **4 SymPy symbolic theorems** and **12/12 must-fail controls**:
+-  - **Domain 1 (`24.0 m` Tied Funicular Radiative Roof):** Castigliano `Fe-SMA + T1100G` arch-tie solver (`L/f = 17.78`), `L/2,044` service stiffness vs. `IPE 600` rafter failure (`L/71.6`), tornado uplift tie-down check (`783.0 >= 307.0 kN`), and `93 W/m²` radiative sky-cooling + `U = 0.1234 W/(m²·K)` (`R-46.0`) envelope model.
++  - **Domain 1 (`24.0 m` Tied Funicular Radiative Roof):** Castigliano `Fe-SMA + T1100G` arch-tie solver (`L/f = 17.78`), legacy `0.18` beam-factor `L/2,044` estimate (superseded in `v0.1.2` by exact virtual-work `34.96 mm` net of camber / `128.18 mm` `L/187.2` live-load failure) vs. `IPE 600` rafter failure (`L/71.6`), tornado uplift tie-down check (`783.0 >= 307.0 kN`), and `93 W/m²` radiative sky-cooling + `U = 0.1234 W/(m²·K)` (`R-46.0`) envelope model.
+   - **Domain 2 (`Carbon-TRC + Poraver + mPCM` Sandwich Shear Wall):** Parallel-path CFRP vs. steel wythe thermal-bridge `U`-value (`0.1316` vs. `2.307 W/(m²·K)`), Sabine reverberant fan-noise drop (`NRC = 0.72`, `-10.97 dBA`), `STC 60.1 dB` generator containment, and transient Biot-limited `28 °C` `mPCM` UPS thermal ride-through solver.
+   - **Domain 3 (Three-Stage Broadband Vibration Isolation):** Coupled `Fe-Mn-Si` hysteretic plinth (`4.5 Hz`, `eta = 0.16`) + `±45°` CFRP `CLD` rib (`9.2 Hz`, `eta = 0.12`) + nodal collar transmissibility (`0.000090 <= 0.000500 g_rms`, `-63.7 dB` improvement over steel).
+   - **Domain 4 (Top-Down 2-Story Seismic Cellular Frame):** `ASCE 7` Risk Category IV inverted-pendulum base-shear (`-44.2%`) and story-drift (`0.563% <= 1.00%`) verification under top-floor-first `313 psf` rack occupancy (`-64.8%` dead mass).
+diff --git a/HANDOFF.md b/HANDOFF.md
+index cb4b5fa..fe7d67c 100644
+--- a/HANDOFF.md
++++ b/HANDOFF.md
+@@ -1,15 +1,16 @@
+-# Inter-Agent Handoff — `aska-physical/funi-frame` (`v0.1.1`)
++# Inter-Agent Handoff — `aska-physical/funi-frame` (`v0.1.2`)
+ 
+ Prepared per the Aska group ethos (*maximal autonomy and agency; capture every computation, decision, and negative finding so downstream agents build forward without re-deriving*).
+ 
+-## 1. What Was Learned, Proved, and Verified (`v0.1.0`–`v0.1.1`)
++## 1. What Was Learned, Proved, and Verified (`v0.1.0`–`v0.1.2`)
+ 
+ - **Theorem 1 — Hysteretic (`Fe-Mn-Si` / `CLD`) vs. Viscous High-Frequency Isolation Roll-Off (`SymPy + Must-fail #7`):**
+   - Classic Kelvin-Voigt viscous dampers suffer high-frequency damper lock-up: $\lim_{r\to\infty} r\,T_{\text{visc}}(r,\zeta) = 2\zeta > 0$ (`-20 dB/decade`), leaking `29.5–120+ Hz` chiller, pump, and genset harmonics into server cabinets (`0.137 g_rms` on conventional steel frames). Rate-independent martensitic (`Fe-Mn-Si`, `4.5 Hz`, $\eta_1 = 0.16$) and viscoelastic `±45°` CFRP Constrained-Layer Damping (`CLD`, `9.2 Hz`, $\eta_2 = 0.12$) follow $\lim_{r\to\infty} r^2 T_{\text{hyst}}(r,\eta) = \sqrt{1+\eta^2}$ (`-40 dB/decade`), holding white-space rack vibration to **`0.000090 g_rms <= 0.000500 g_rms`** (`17.91%` of `STRUCTURE Magazine` optical/director-switch ceiling, `-63.69 dB` improvement).
+ - **Theorem 2 — Wythe Thermal-Bridge Amplification (`SymPy + Must-fail #4`):**
+   - $U_{\text{eff}}/U_{\text{core}} = 1 + \rho_{\text{pin}}(k_{\text{pin}}/k_{\text{ins}} - 1)$. Even `0.35%` steel wythe pins (`k = 50 W/m·K`) across `38 mm` foam degrade precast sandwich panels to `U = 2.307 W/(m²·K)`; `45°` CFRP grid connectors (`0.08%` area, transverse `k = 0.80 W/m·K`) preserve **`U = 0.1316 W/(m²·K)` (`R-43.2`)**.
+-- **Theorem 3 — Latent `PCM` Volumetric Gain & Transient Biot Wall Buffering (`SymPy + Must-fails #6, #9`):**
+-  - Plain chilled water over a `9 K` delta-T stores only `11.5 kWh_th/m³`, exhausting an `83.33 m³` mechanical buffer in `5.75 min`. Encapsulated `savE HS24` salt hydrate (`30.0 kWh_th/m³`, Osterman et al. 2023) delivers a full **`15.0 min` (`2.5 MWh_th`)** ride-through in `-61.67%` less tank volume, while the outer `~5.2 mm` active Biot penetration skin (`eta_biot = 0.10`) of `28 °C` `mPCM`-doped Poraver wall/ceiling liners passively buffers cold-aisle air `<= 35 °C` (`ASHRAE A2`) for **`28.30 min`** vs. `1.78 min` for unbuffered room air.
++- **Theorem 3 — Latent `PCM` Volumetric Gain, Finite-NTU Skid Sizing & Film-Convection-Limited Wall Buffering (`SymPy + Must-fails #6, #9, #16`, updated in `v0.1.2`):**
++  - Plain chilled water over a `9 K` delta-T stores only `11.5 kWh_th/m³`, exhausting an `83.33 m³` mechanical buffer in `5.75 min`. Encapsulated `savE HS24` salt hydrate (`30.0 kWh_th/m³`, Osterman et al. 2023) holds `2.5 MWh_th` in `-61.67%` less tank volume; at finite isothermal `NTU = 1.5` (`eps = 0.7769`), nominal `1.0x` loop flow is rate-limited to `7.769 MW < 10.0 MW` (`2.231 MW` deficit, `19.31 min` partial discharge), so the verified `v0.1.2` skid sizes secondary loop flow capacity to **`1.30x`** (`> 1.2872x` minimum), delivering **`10.099 MW >= 10.0 MW`** for a true full-load **`15.00 min`** ride-through.
++  - Across `5,215 m²` of `28 °C` `mPCM`-doped Poraver wall/ceiling liners (`750 kW` air leakage = `143.82 W/m²`), the idealized infinite-conductance bucket holds `28.30 min` (vs. `1.78 min` air-only), **but** passive natural convection (`h = 8.0 W/(m²·K)`) has equilibrium `45.98 °C >> 35 °C`, hitting the `35 °C` `ASHRAE A2` ceiling in **`2.08 min`** (`1.14%` total `mPCM` utilization). Unlocking the `28.30 min` wall bucket requires forced aisle convection **`h >= 20.55 W/(m²·K)`** (`Must-fail #6`).
+ - **Theorem 4 — Waste-Heat Sorption Self-Cooling Threshold (`SymPy + Must-fail #11`):**
+   - Critical liquid-cooling capture fraction $\alpha_{\text{liq}}^* = 1/(1 + \text{COP}_{\text{ads}}) = 61.73\%$ at silica-gel $\text{COP}_{\text{ads}} = 0.62$. Capturing `85%` of IT heat at `58 °C` (`ASHRAE W45`) self-generates `100%` of the `15–18 °C` chilled water needed for the `1.50 MW_th` air/RDHx load using `2.419 MW_th` of server reject heat with **zero mechanical chiller compressors**, dropping campus `PUE` from `1.38` to **`1.074`** at **`WUE = 0.000 L/kWh`**.
+ - **Theorem 5 — Sorption Re-Cooling Limit (`SymPy + Must-fail #13`, added in `v0.1.1`):**
+@@ -18,16 +19,17 @@ Prepared per the Aska group ethos (*maximal autonomy and agency; capture every c
+   - Freed utility power $P_{\text{freed}}$ carries $P_{\text{freed}}/\text{PUE}$ of new IT load if every overhead scales with load and $P_{\text{freed}}/(1 + 1/\text{COP}_{\text{loop}})$ if only the `ATES` loop does: **`2.85–2.96 MW`** for the `3.06 MW` freed here. `v0.1.0` multiplied the full `3.06 MW` by the compute value per MW; `v0.1.1` uses the IT figure (`$71.35M–$147.95M/yr`). The low end pairs the low IT load with `$25M/MW-yr` and the high end pairs the high IT load with `$50M/MW-yr`; at one rate the range is `$71.35M–$73.98M` (`$25M`) or `$142.69M–$147.95M` (`$50M`). This assumes the `$25–$50M/MW-yr` value is per MW of IT load, which the owner has still to confirm.
+   - `Must-fail #14` checks both figures by a power balance: the new IT load plus the overhead it brings must use up the freed utility power to within the certificate's rounding, and counting the freed power itself as IT load must leave the balance open. The two formulas are also proved as SymPy identities.
+ - **Negative Findings Captured (Do Not Re-Derive):**
+-  1. **Shallow `L/f > 30` (`f = 0.68 m`) on `24 m` heavy-plant roof vaults over-stresses the crown:** Keeping `L/f <= 18` (`f = 1.35 m`, `L/f = 17.78`, `h_vault = 1,480 mm`) cuts horizontal arch thrust in half (`2,181.65 kN`, `f_c = 9.60 <= 24.75 MPa`) while still saving `920 mm` against `2,400 mm` deep heavy roof trusses.
++  1. **Shallow `L/f > 30` (`f = 0.68 m`) over-stresses the crown, AND `v0.1.x` tie stiffness fails live-load `L/360` (`Must-fails #1, #15`, updated in `v0.1.2`):** Keeping `L/f <= 18` (`f = 1.35 m`, `L/f = 17.78`, `h_vault = 1,480 mm`) saves `920 mm` against `2,400 mm` trusses and holds crown compression to **`f_c = 10.75 <= 24.75 MPa`** at exact virtual-work thrust **`H = 2,178.90 kN`** (superseding `v0.1.0`'s legacy `2,181.65 kN`, `f_c = 9.60 MPa`, and `0.18` beam-factor `11.74 mm`). Active `Fe-SMA` prestress (`-93.21 mm` net `dead + prestress` camber) holds net total-load crown sag to `34.96 mm` (`L/686.4`), **but** post-activation incremental `11.5 kPa` live/plant load elongates the tie `31.90 mm` and causes **`128.18 mm` (`L/187.2 > L/360` and `> L/240`, `FAIL`)** downward live deflection (`152.15 mm` / `37.86 mm` tie elongation un-prestressed). Variable roof loads require stiffer ties, not camber alone.
+   2. **Stage-2 rib isolation above `15 Hz` amplifies `29.5 Hz` screw chillers past `0.0005 g_rms`:** Both isolation stages must sit below `f_min / 3` (`4.5 Hz` plinth + `9.2 Hz` `CLD` cassette seat) to prevent `29.5 Hz` chiller bleed-through.
+   3. **Air-cooled server exhaust (`32 °C`) and `ASHRAE W17` (`25.3 °C`) cannot drive sorption chillers without heat-pump lift (`Must-fail #11`):** Direct heat-pump-free regeneration requires `>= 55 °C` (`W45`/`W+`) for silica-gel or `>= 70–75 °C` (`HTHP`-boosted, ORNL OSTI 3740567) for single-effect `LiBr-H2O`.
+-  4. **Li-ion battery arbitrage (`$0.068/kWh` annualized pack capex) is `4.86x` costlier than crushed basalt (`$0.014/kWh_th`, `Must-fail #10`).** Both figures are declared inputs: `Must-fail #10` compares two stated constants and cannot fail (listed under `controls_on_declared_inputs_only`). Listing it is disclosure, not a fix. A cost model that derives the two figures is open work, and until it exists `#10` guards nothing. Eight more controls read a declared value and are listed with it under `controls_resting_partly_on_declared_inputs`: `#3` (the `783 kN` tie-down capacity), `#5` (`0.72` absorption, written twice in `verify.py`), `#7` and `#8` (a manufacturer's and a code limit), `#11` (`COP = 0.0` at `32 °C` exhaust), `#12` (`WUE = 0.0`), `#13` (the design COP and re-cooling temperature) and `#14` (the loop COP). Controls `#1`, `#2`, `#4`, `#6` and `#9` read none directly. `declared_inputs` is checked against the source: `verify.py` fails if a certificate field is a written number and is not on the list.
+-  5. **`45 °C` dry re-cooling cannot reach the `0.62` adsorption COP (`Must-fail #13`):** the reversible limit there is `0.423`. Zero-water operation at this COP needs the `ATES` / energy-pile / sky sinks.
++  4. **Li-ion battery arbitrage (`$0.068/kWh` annualized pack capex) is `4.86x` costlier than crushed basalt (`$0.014/kWh_th`, `Must-fail #10`).** Both figures are declared inputs: `Must-fail #10` compares two stated constants and cannot fail (listed under `controls_on_declared_inputs_only`). Listing it is disclosure, not a fix. A cost model that derives the two figures is open work, and until it exists `#10` guards nothing. Eleven more controls read a declared value and are listed with it under `controls_resting_partly_on_declared_inputs`: `#3` (`783 kN` tie-down capacity), `#5` (`0.72` absorption), `#6` (`h = 8.0 W/(m²·K)` passive convection), `#7` and `#8` (manufacturer and code limits), `#9` (`pcm_skid_ntu = 1.5` and `pcm_skid_flow_capacity_factor = 1.30`), `#11` (`COP = 0.0` at `32 °C` exhaust), `#12` (`WUE = 0.0`), `#13` (design COP and re-cooling temperature), `#14` (`cop_loop_design`), and `#16` (design COP, re-cooling temperature, and PCM HX inputs). Controls `#1`, `#2`, `#4`, and `#15` read none directly. `declared_inputs` is checked against the source: `verify.py` fails if a certificate field is a written number and is not on the list.
++  5. **`45 °C` dry re-cooling cannot reach the `0.62` adsorption COP (`Must-fails #13, #16`, hardened in `v0.1.2`):** the reversible limit at `45 °C` is `0.423`, and anchoring second-law efficiency $\eta_{\text{II}} = 0.3022$ at `30 °C` makes $\text{COP}_{\text{ads}}(T_a)$ collapse dynamically to **`0.2174`** at `40 °C` (`Q_drive = 6.900 MW`) and **`0.1279`** at `45 °C` (`Q_drive = 11.725 MW > 8.5 MW`, self-cooling fails above **`42.04 °C`**). Zero-water operation requires the `ATES` / energy-pile / sky sinks.
+ 
+ ## 2. Repository Artifacts (`main`)
+ 
+-- [`verify.py`](verify.py) (`v0.1.1`) — 6 SymPy identities + 6 coupled thermo-structural solvers + **14/14 must-fail controls**.
+-- [`results/certificate.json`](results/certificate.json) (`v0.1.1`) — Canonical machine-checked outputs, with `declared_inputs` naming every value that is stated rather than computed.
++- [`verify.py`](verify.py) (`v0.1.2`) — 8 SymPy identities + 6 coupled thermo-structural solvers + **16/16 must-fail controls**.
++- [`results/certificate.json`](results/certificate.json) (`v0.1.2`) — Canonical machine-checked outputs, with `declared_inputs` naming every value that is stated rather than computed.
++- [`tests/test_physical_hardening.py`](tests/test_physical_hardening.py) & [`tests/test_verify_o_mode.py`](tests/test_verify_o_mode.py) — Zero-bare-assert stdlib regression suites pinning `-O` parity, virtual-work invariance, convection-limited `mPCM` ODE, monotonic finite-NTU PCM skid sizing, and state-dependent `COP_ads(T_a)`.
+ - [`docs/ENGINEERING_STUDIES.md`](docs/ENGINEERING_STUDIES.md) — Complete archival monograph of the Whole-Building Vibro-Thermal Shell Study and the Three-Tier Waste-Heat TES & Closed-Loop Sorption Cooling Study.
+ - [`README.md`](README.md) & [`CHANGELOG.md`](CHANGELOG.md) — System specification and version history.
+ 
 diff --git a/README.md b/README.md
-index dc54aea..21688f1 100644
+index dc54aea..4547980 100644
 --- a/README.md
 +++ b/README.md
 @@ -1,6 +1,6 @@
@@ -16,7 +95,7 @@ index dc54aea..21688f1 100644
  1. **`24.0 m` Clear-Span Double-Skin Tied Funicular Radiative Roof (`U = 0.1234 W/(m²·K)`, `R-46.0`):**
 -   - `1,480 mm` tied barrel-vault cassette (`L/f = 17.78`) saves **`920 mm` of roof plenum height** vs. `2,400 mm` heavy trusses, cuts roof mass by **`52.32%`** (`219.32` vs. `460 kg/m²`), achieves **`L/2,044` service stiffness** (`11.74 mm` vs. rolled steel `IPE 600` failure at `L/71.6`), resists `6.2 kPa` tornado suction via [`cfrp-truss`](/aska-physical/cfrp-truss) column tie-downs (`783.0 >= 307.0 kN`) without ballast, and delivers **`93.0 W/m²` daytime radiative sky cooling** (`8–13 µm` window).
 +   - `1,480 mm` tied barrel-vault cassette (`L/f = 17.78`) saves **`920 mm` of roof plenum height** vs. `2,400 mm` heavy trusses, cuts roof mass by **`52.32%`** (`219.32` vs. `460 kg/m²`), resists `6.2 kPa` tornado suction via [`cfrp-truss`](/aska-physical/cfrp-truss) column tie-downs (`783.0 >= 307.0 kN`) without ballast, and delivers **`93.0 W/m²` daytime radiative sky cooling** (`8–13 µm` window).
-+   - **Exact Parabolic Virtual-Work Stiffness (`Must-fails #1, #15`):** Replacing the legacy `0.18` beam factor with curved parabolic arch-tie virtual work (including `2.15 kPa` dead load, arch shortening, and tie elongation) yields **`34.96 mm` (`L/686.4 <= L/360`, `PASS`)** net full-service crown deflection when active `Fe-SMA` prestress (`1,947.97 kN`: `-117.19 mm` pure prestress-only camber at `w = 0`, `+23.97 mm` dead-load take-up, `-93.21 mm` net `dead + prestress` upward camber before the `+128.18 mm` live load) offsets tie stretch (`H_service = 2,178.90 kN`, `f_c = 10.75 <= 24.75 MPa`), vs. rolled steel `IPE 600` failure at `L/71.6`. **Honest Tie-Stretch Limit:** Without `Fe-SMA` prestress (`152.15 mm` crown deflection from `37.86 mm` tie elongation, `L/157.7`) or under post-activation incremental `11.5 kPa` live/plant load (`128.18 mm` crown deflection from `31.89 mm` tie elongation, `L/187.2`), downward live deflection exceeds `L/360`—so the `v0.1.x` tie stiffness requires active commissioning pre-camber or stiffer ties for large variable roof loads.
++   - **Exact Parabolic Virtual-Work Stiffness (`Must-fails #1, #15`):** Replacing the legacy `0.18` beam factor with curved parabolic arch-tie virtual work (including `2.15 kPa` dead load, arch shortening, and tie elongation) yields **`34.96 mm` (`L/686.4`)** **net total-load crown sag only after `-93.21 mm` upward `dead + Fe-SMA prestress` camber** (`1,947.97 kN` active `Fe-SMA`: `-117.19 mm` pure prestress-only camber at `w = 0`, `+23.97 mm` dead-load take-up, `4.05 mm` net service tie elongation, `H_service = 2,178.90 kN`, `f_c = 10.75 <= 24.75 MPa`), vs. rolled steel `IPE 600` failure at `L/71.6`. **Honest Live-Load Serviceability Failure (`FAIL` `L/360` & `L/240`):** That `34.96 mm` figure is **total load net of active camber**, NOT a passing live-load deflection. Under post-activation incremental `11.5 kPa` live/plant load, tie elongation (`31.90 mm`) produces **`128.18 mm` (`L/187.2 > L/360 = 66.7 mm` and `> L/240 = 100.0 mm`, `FAIL` live-load `L/360`)** downward excursion (and un-prestressed total load produces **`152.15 mm`, `37.86 mm` tie elongation, `L/157.7`, `FAIL`**)—so the `v0.1.x` tie area requires stiffer ties (not camber alone) wherever variable roof loads must meet live-load `L/360`.
  2. **Carbon-TRC + Poraver Expanded-Glass + `mPCM` Sandwich Shear Walls (`U = 0.1316 W/(m²·K)`, `R-43.2`):**
 -   - `45°` CFRP wythe shear grids eliminate metallic thermal bridges (`17.5x` lower `U`-value than steel-pinned PCSPs at `2.307 W/(m²·K)`), cut wall mass by **`56.61%`** (`159.66` vs. `368 kg/m²`), absorb interior server/CDU fan roar via Helmholtz-slotted Poraver expanded-glass concrete (`NRC = 0.72`, **`-10.97 dBA`** hall noise drop, **`STC 60.1 dB`** generator masking), and provide **`28.30 min` passive UPS-to-generator thermal ride-through** (`28 °C` micro-encapsulated PCM) vs. `1.78 min` for unbuffered cold-aisle air.
 +   - `45°` CFRP wythe shear grids eliminate metallic thermal bridges (`17.5x` lower `U`-value than steel-pinned PCSPs at `2.307 W/(m²·K)`), cut wall mass by **`56.61%`** (`159.66` vs. `368 kg/m²`), absorb interior server/CDU fan roar via Helmholtz-slotted Poraver expanded-glass concrete (`NRC = 0.72`, **`-10.97 dBA`** hall noise drop, **`STC 60.1 dB`** generator masking).
@@ -27,7 +106,7 @@ index dc54aea..21688f1 100644
     - Cuts whole-shell structural dead mass by **`64.83%`** (`1,431.4` vs. `4,069.8 tonnes`), saves **`2.02 m` of building height**, reduces seismic base shear by **`44.23%`**, holds top-down loaded story drift to **`0.563% <= 1.00%`** Immediate Occupancy limit (unbraced heavy frames hit `4.359%`), and seals overhead concrete inside stay-in-place composite pans (`0` spalling dust).
  5. **Three-Tier Waste-Heat Thermal Energy Storage (`PCM` + Crushed Basalt + `ATES`/`RTES` + Energy Piles):**
 -   - Pairs **`83.33 m³` salt-hydrate `HS24` `PCM` skids** (`30.0` vs. `11.5 kWh_th/m³` water = `-61.67%` tank volume for `15-min` `2.5 MWh_th` ride-through), **`88.68 m³` (`20 MWh_th`) `500 K` crushed-basalt packed beds** (`225.5 kWh_th/m³`, `$14,046` mineral cost at **`$0.014/kWh_th`** annualized capex—`4.86x` lower than Li-ion), **`200` thermo-active foundation piles (`250 kW_th`)**, and **coastal `ATES` / deep brackish `RTES` wellfields (`COP 10–54`)**.
-+   - Pairs **`83.33 m³` salt-hydrate `HS24` `PCM` skids** (`30.0` vs. `11.5 kWh_th/m³` water = `-61.67%` tank volume for `2.5 MWh_th` latent inventory vs. `5.75 min` plain water in the same tank; **Honest Isothermal HX Rate Limit (`Must-fail #16`):** at finite `NTU = 1.5`, effectiveness `eps = 1 - exp(-NTU) = 0.7769` caps instantaneous heat rejection at **`7.769 MW < 10.0 MW`** for nominal loop flow—a `2.231 MW` rate shortfall—discharging the full `2.5 MWh_th` inventory over **`19.31 min`**; achieving full `10.0 MW` duty requires `1.2872x` flow-capacity oversizing at `NTU = 1.5` or higher exchanger `UA`/`NTU`, not extra tank volume alone), **`88.68 m³` (`20 MWh_th`) `500 K` crushed-basalt packed beds** (`225.5 kWh_th/m³`, `$14,046` mineral cost at **`$0.014/kWh_th`** annualized capex—`4.86x` lower than Li-ion), **`200` thermo-active foundation piles (`250 kW_th`)**, and **coastal `ATES` / deep brackish `RTES` wellfields (`COP 10–54`)**.
++   - Pairs **`83.33 m³` salt-hydrate `HS24` `PCM` skids** (`30.0` vs. `11.5 kWh_th/m³` water = `-61.67%` tank volume for `2.5 MWh_th` latent inventory vs. `5.75 min` plain water in the same tank; **Finite-NTU Isothermal HX Sizing (`Must-fails #9, #16`):** at `NTU = 1.5`, effectiveness `eps = 1 - exp(-NTU) = 0.7769` caps an un-oversized `1.0x`-flow loop at **`7.769 MW < 10.0 MW`**—a `2.231 MW` deficit that fails full-rate IT cooling while stretching partial discharge to `19.31 min`—so the passing skid sizes secondary loop flow capacity to **`1.30x`** (`> 1.2872x` minimum at `NTU = 1.5`), delivering **`10.099 MW >= 10.0 MW`** rated heat rejection for a verified **`15.00 min`** full-load ride-through; raising `NTU` or flow capacity further passes every gate monotonically), **`88.68 m³` (`20 MWh_th`) `500 K` crushed-basalt packed beds** (`225.5 kWh_th/m³`, `$14,046` mineral cost at **`$0.014/kWh_th`** annualized capex—`4.86x` lower than Li-ion), **`200` thermo-active foundation piles (`250 kW_th`)**, and **coastal `ATES` / deep brackish `RTES` wellfields (`COP 10–54`)**.
  6. **Closed-Loop Sorption Cooling (`PUE = 1.074`, `WUE = 0.000 L/kWh`, `+3.06 MW` Freed Utility Power = `+2.85–2.96 MW` IT):**
 -   - SymPy proves self-cooling above $\alpha_{\text{liq}}^* = 1/(1 + \text{COP}_{\text{ads}}) = 61.73\%$: `85%` `ASHRAE W45` (`58 °C`) cold-plate return directly regenerates **solid-sorbent silica-gel adsorption chillers (`2.419 MW_th` drive -> `1.50 MW_th` RDHx cooling, zero heat pump)**, cutting annual cooling electricity by **`85.05%`**, saving **`157.68 million L/yr` of potable water**, and freeing **`3.06 MW` of utility power, which carries `2.85–2.96 MW` of new IT load on the same substation (`$71.35M–$147.95M/yr` unlocked AI compute revenue)**. That range varies two things at once: the low end is the low IT load (`2.85 MW`) at `$25M` per MW-yr of IT load and the high end is the high IT load (`2.96 MW`) at `$50M`. At one rate the range is narrow: `$71.35M–$73.98M` at `$25M` and `$142.69M–$147.95M` at `$50M`. New racks need their own cooling and overhead, so freed utility power is not all IT power (`Must-fail #14`).
 -   - **Re-cooling limit (`Must-fail #13`):** the `0.62` adsorption COP at a `58 °C` drive and `18 °C` chilled water is thermodynamically possible only below **`41.46 °C`** re-cooling. The design re-cools at `30 °C` into the `ATES` / energy-pile / sky sinks (reversible limit `2.051`); `45 °C` dry re-cooling cannot reach it (reversible limit `0.423`). The zero-water claim and the COP claim both depend on those sinks.
@@ -45,8 +124,55 @@ index dc54aea..21688f1 100644
  
  ## Attribution & Ethos
  
+diff --git a/docs/ENGINEERING_STUDIES.md b/docs/ENGINEERING_STUDIES.md
+index d5492bf..e9bcb6d 100644
+--- a/docs/ENGINEERING_STUDIES.md
++++ b/docs/ENGINEERING_STUDIES.md
+@@ -1,8 +1,8 @@
+-# Engineering Studies Monograph — `aska-physical/funi-frame` (`v0.1.0`)
++# Engineering Studies Monograph — `aska-physical/funi-frame` (`v0.1.0` Archive, Updated with `v0.1.1`–`v0.1.2` Corrections)
+ 
+-Complete archival capture of both session engineering studies for [`aska-physical/funi-frame`](/aska-physical/funi-frame), machine-verified by [`verify.py`](../verify.py) against [`results/certificate.json`](../results/certificate.json) (`12/12` must-fail controls):
++Complete archival capture of both session engineering studies for [`aska-physical/funi-frame`](/aska-physical/funi-frame), machine-verified by [`verify.py`](../verify.py) against [`results/certificate.json`](../results/certificate.json) (`16/16` must-fail controls in `v0.1.2`):
+ 
+-> **Correction note, `v0.1.1` (2026-11-17).** This monograph is the archive of `v0.1.0` and its text is unchanged. Two things in it were corrected later. The unlocked-compute figure in II.3 (`$76.62M–$153.24M/yr`) counted `3.06 MW` of freed utility power as IT power; the corrected figure is `2.85–2.96 MW` of new IT load. And the `0.62` adsorption COP has a re-cooling limit of `41.46 °C` that this text does not state. See [`CHANGELOG.md`](../CHANGELOG.md) and [`HANDOFF.md`](../HANDOFF.md) for `v0.1.1`.
++> **Correction note (`v0.1.1` 2026-11-17 & `v0.1.2` 2026-11-25).** Superseded `v0.1.0` figures below are explicitly updated in-place to match live `v0.1.2` [`results/certificate.json`](../results/certificate.json): (1) unlocked compute uses IT load (`2.85–2.96 MW`, `$71.35M–$147.95M/yr`), not `3.06 MW` freed utility power; (2) adsorption `COP_ads(T_a)` obeys a `41.46 °C` reversible ceiling at `COP = 0.62` and collapses dynamically at constant $\eta_{\text{II}} = 0.3022$ (`0.2174` at `40 °C`, `0.1279` at `45 °C`, self-cooling ceiling `42.04 °C`); (3) exact parabolic virtual-work roof stiffness replaces the legacy `0.18` factor (`34.96 mm` net of `-93.21 mm` camber, `H = 2,178.90 kN`, `f_c = 10.75 MPa`; live-load `128.18 mm = L/187.2` **fails** `L/360`); (4) passive `mPCM` wall convection at `h = 8 W/(m²·K)` hits `35 °C` in `2.08 min` (`28.30 min` requires forced `h >= 20.55 W/(m²·K)`); and (5) `HS24` PCM skid at `NTU = 1.5` requires `1.30x` loop flow capacity (`10.099 MW >= 10.0 MW` for `15.00 min`, vs. `7.769 MW` at nominal `1.0x` flow). See [`CHANGELOG.md`](../CHANGELOG.md) and [`HANDOFF.md`](../HANDOFF.md).
+ 1. **Study I:** *Whole-Building Monolithic Vibro-Thermal Data-Center Exoskeleton (Funicular Radiative Roof, Zero-Bridge Poraver-mPCM Sandwich Shear Walls, Three-Stage Hysteretic Vibration Cascade & Top-Down Seismic Cellular Box)*
+ 2. **Study II:** *Capturing AI Data-Center Waste Heat, Three-Tier High-Density Thermal Energy Storage (PCM, Mineral Packed Beds & Subsurface ATES/RTES/Energy Piles), and Closed-Loop Sorption Cooling*
+ 
+@@ -18,10 +18,10 @@ Modern `80–250 kW/rack` AI halls (`12–15+ kN/m²` live loads, `$200,000+` pe
+ ### I.2 Domains 1–4 Architectural Layup & Verified Performance (`10 MW`, `2,500 m²` 2-Story Campus)
+ - **Domain 1 — `24.0 m` Tied Double-Skin Funicular Radiative Roof (`h = 1,480 mm`, `f = 1,350 mm`, `L/f = 17.78`):**
+   - *Layup:* Photonic/fluoropolymer hydronic sky emitter (`96%` solar reflectance, `94.6%` `8–13 µm` emittance, **`93.0 W/m²`** noon cooling, `4.9 °C` sub-ambient) + `70 mm` `55 MPa` Poraver-TRC compression vault (`4` ribs `75x280 mm`) + `150 mm` PIR/aerogel (`k = 0.022 W/m·K`) + `4` [`cfrp-truss`](/aska-physical/cfrp-truss) (`Af = 780 mm²`) & `175 °C` Joule-activated `Fe-SMA` (`Asma = 1,150 mm²`, `423.5 MPa` recovery) bottom ties.
+-  - *Verified (`Must-fails #1–#3`):* Mass **`219.32 kg/m²`** (`-52.32%`), saves **`920 mm`** plenum height, `H = 2,181.65 kN/bay`, crown **`fc = 9.60 <= 24.75 MPa`** (passive `GFRP` tie cracks at `ft = 266.03 MPa`), sag **`11.74 mm` (`L/2,043.6`)**, tornado tie-down **`783.0 >= 307.03 kN`**, **`U = 0.1234 W/(m²·K)` (`R-46.0`)**.
++  - *Verified (`Must-fails #1–#3, #15`, `v0.1.2` exact virtual work):* Mass **`219.32 kg/m²`** (`-52.32%`), saves **`920 mm`** plenum height, `H = 2,178.90 kN/bay`, crown **`fc = 10.75 <= 24.75 MPa`** (passive `GFRP` tie cracks at `ft = 266.03 MPa`), net total-load sag **`34.96 mm` (`L/686.4`)** only after `-93.21 mm` active `Fe-SMA` camber while incremental `11.5 kPa` live load causes **`128.18 mm` (`L/187.2`, `FAIL` live-load `L/360`)** (`152.15 mm` un-prestressed; superseded `v0.1.0` legacy `0.18` beam factor had reported `11.74 mm`, `H = 2,181.65 kN`, `fc = 9.60 MPa`), tornado tie-down **`783.0 >= 307.03 kN`**, **`U = 0.1234 W/(m²·K)` (`R-46.0`)**.
+   - **Domain 2 — Zero-Bridge `Carbon-TRC + Poraver + mPCM` Sandwich Shear Wall (`260 mm`, `159.66 kg/m²`, `-56.61%`):**
+     - *SymPy Theorem 2:* $U_{\text{eff}}/U_{\text{core}} = 1 + \rho_{\text{pin}}(k_{\text{pin}}/k_{\text{ins}} - 1)$. Using `45°` CFRP grids (`rho = 0.08%`, `k = 0.80 W/m·K`) across `160 mm` foam between `48 mm` exterior Carbon-TRC (`STC 60.1 dB`) and `52 mm` interior Helmholtz-slotted Poraver expanded glass (`lambda = 0.16 W/m·K`, **`NRC = 0.72`**, **`-10.97 dBA`** hall noise drop) yields **`U = 0.1316 W/(m²·K)` (`R-43.2`)** (`Must-fails #4–#5`).
+-    - *Transient Biot Ride-Through (`Must-fail #6`):* Doping the interior Poraver liner with `28 wt%` `28 °C` micro-encapsulated `PCM` (`~5.2 mm` active Fourier skin, `eta_biot = 0.10`) extends cold-aisle passive ride-through (`<= 35 °C` under `750 kW` heat leak) from **`1.78 min` to `28.30 min`**.
++    - *Convection-Limited `mPCM` Ride-Through (`Must-fail #6`, `v0.1.2`):* Doping the interior Poraver liner with `28 wt%` `28 °C` micro-encapsulated `PCM` (`~5.2 mm` active Fourier skin, `eta_biot = 0.10`) provides a `28.30 min` idealized latent bucket (vs. `1.78 min` air-only), **but** under passive natural convection (`h = 8.0 W/(m²·K)`, `143.82 W/m²` heat flux) the cold aisle hits `35 °C` in **`2.08 min`** (`1.14%` utilization; unlocking the `28.30 min` bucket requires forced aisle airflow **`h >= 20.55 W/(m²·K)`**).
+     - **Domain 3 — Three-Stage Hysteretic Vibration Cascade (`SymPy Theorem 1` & `Must-fail #7`):**
+       - *SymPy Proof:* $\lim_{r\to\infty} r\,T_{\text{hyst}} = 0$ and $\lim_{r\to\infty} r^2 T_{\text{hyst}} = \sqrt{1+\eta^2}$ (`-40 dB/dec`) vs. viscous $\lim_{r\to\infty} r\,T_{\text{visc}} = 2\zeta$ (`-20 dB/dec` lock-up).
+       - *Cascade (`29.5/49/60/120 Hz` plant tones):* `Fe-Mn-Si` ring-spring plinth (`4.5 Hz`, `eta=0.16`) + `±45°` CFRP `CLD` cassette seat (`9.2 Hz`, `eta=0.12`) + `0.40` nodal collar break -> **`0.000090 <= 0.000500 g_rms`** (`17.91%` utilization, **`-63.69 dB`** vs. steel).
+@@ -43,7 +43,7 @@ Modern `80–250 kW/rack` AI halls (`12–15+ kN/m²` live loads, `$200,000+` pe
+ 
+         | TES Tier & Modality | Operating Band | Vessel Density | Cost & Sizing on `10 MW` (`87.6 GWh_th/yr`) AI Hall |
+         | :--- | :---: | :---: | :--- |
+-        | **Tier 1: `savE HS24` Salt-Hydrate `PCM`** (`40 vol%`) | `23–32 °C` (`9 K`) | **`30.0 kWh_th/m³`** | **`83.33 m³`** (`15 min` / `2.5 MWh_th`) vs. `217.39 m³` water (`11.5 kWh_th/m³`, `5.75 min` in `83.33 m³`, `Must-fail #9`; `4–5 yr` payback) |
++        | **Tier 1: `savE HS24` Salt-Hydrate `PCM`** (`40 vol%`) | `23–32 °C` (`9 K`) | **`30.0 kWh_th/m³`** | **`83.33 m³`** (`2.5 MWh_th`, `15.00 min` at `10.099 MW` with `1.30x` flow at `NTU = 1.5`; nominal `1.0x` flow capped at `7.769 MW`) vs. `217.39 m³` water (`11.5 kWh_th/m³`, `5.75 min` in `83.33 m³`, `Must-fails #9, #16`; `4–5 yr` payback) |
+         | **Tier 2a: Crushed Basalt Bed** (`2 x 10 MWh_th`) | `100–600 °C` (`500 K`) | **`225.5 kWh_th/m³`** | **`88.68 m³`** (`117.06 t`, `$14,046` media), **`$0.014/kWh_th`** annualized (`4.86x < $0.068/kWh` Li-ion, `Must-fail #10`) |
+         | **Tier 2b: Quartzite Silica Sand** (`10 MWh_th` alt.) | `100–600 °C` (`500 K`) | `144.1 kWh_th/m³` | `69.39 m³` (`86,737 kg`), **`$3,470` media/bed** (`$0.35/kWh_th`), `$0.017/kWh_th` annualized |
+         | **Tier 2c: Magnetite Ore Bed** (`10 MWh_th` alt.) | `100–600 °C` (`500 K`) | **`300.2 kWh_th/m³`** | **`33.31 m³`** (`84,597 kg`, most compact vessel), `$42,298` media, `$0.018/kWh_th` annualized |
+@@ -52,7 +52,7 @@ Modern `80–250 kW/rack` AI halls (`12–15+ kN/m²` live loads, `$200,000+` pe
+         ### II.3 Closed-Loop Sorption Cooling, Structural Conduit Coupling & `10 MW` Campus Balance
+         - **SymPy Theorem 4 (`Must-fail #11`):** Self-cooling liquid-capture threshold $\alpha_{\text{liq}}^* = 1/(1 + \text{COP}_{\text{ads}}) = 61.73\%$ at silica-gel `COP_ads = 0.62` (`55–100 °C` drive). Capturing `85%` (`8.50 MW_th`) at `58 °C` (`W45`) feeds **`2.419 MW_th`** directly into silica-gel adsorption chillers to produce `1.50 MW_th` of `15–18 °C` `RDHx` chilled water with **zero compressors and zero heat-pump lift** (optional `R744/R717` `HTHP` at `COP 3.5–6.0` lifts `58 °C` -> `75–95 °C` for `20.5 MW` `LiBr-H2O` chillers or `5–8 MW_th` `4GDH` district export).
+         - **Structural Manifold & `50 kHz` EIS Leak Twin:** Insulated `TCS/FWS` headers route inside `200 mm` `45°` Torayca T1100G rib apertures of [`funi-floors`](/aska-physical/funi-floors) with [`impedence-analyzers`](/aska-physical/impedence-analyzers) `50 kHz` Cole-Cole moisture sensing (`+46.16%` reactance shift, `0.0000%` load crosstalk).
+-        - **Verified `10 MW` Campus Result (`Must-fail #12`):** Cuts `PUE` from `1.380` to **`1.074`** (**`-85.05%` cooling electricity**), achieves **`WUE = 0.000 L/kWh`** (**`157.68M L/yr` potable water saved**), and frees **`3.06 MW` of substation power (`$76.62M–$153.24M/yr` unlocked AI compute revenue)**.
++        - **Verified `10 MW` Campus Result (`Must-fails #12, #14`):** Cuts `PUE` from `1.380` to **`1.074`** (**`-85.05%` cooling electricity**), achieves **`WUE = 0.000 L/kWh`** (**`157.68M L/yr` potable water saved**), and frees **`3.06 MW` of substation power (`2.85–2.96 MW` new IT load, `$71.35M–$147.95M/yr` unlocked AI compute revenue in `v0.1.1+`)**.
+ 
+         ## Primary Engineering References
+         1. **Linwood, E.** (2023), *STRUCTURE Magazine* (*Design Parameters for Data Center Facilities*); **CalcSteel** (2026) (*Steel for AI Data Centers*); **S. A. Miro** (2026) & **ISTA Engineers**.
 diff --git a/results/certificate.json b/results/certificate.json
-index 9cb32f7..e9e7174 100644
+index 9cb32f7..ba9e035 100644
 --- a/results/certificate.json
 +++ b/results/certificate.json
 @@ -1,10 +1,12 @@
@@ -63,7 +189,7 @@ index 9cb32f7..e9e7174 100644
      "self_cooling_liquid_capture_threshold": "alpha_liq* = 1 / (1 + COP_ads)",
      "sorption_recooling_limit": "COP_ads <= (T_c/(T_a - T_c))*((T_h - T_a)/T_h)  <=>  T_a <= T_c*T_h*(1 + COP_ads)/(COP_ads*T_h + T_c)",
      "it_power_from_freed_utility_power": "dP_IT = P_freed/PUE if all overhead scales with load; P_freed/(1 + 1/COP_loop) if only the cooling loop does"
-@@ -16,12 +18,20 @@
+@@ -16,12 +18,24 @@
      "plenum_height_saved_vs_2400mm_deep_truss_mm": 920.0,
      "dead_mass_kg_m2": 219.32,
      "mass_reduction_vs_460kg_ballasted_roof_pct": 52.32,
@@ -77,18 +203,22 @@ index 9cb32f7..e9e7174 100644
 -    "span_over_delta_vault": 2043.6,
 +    "delta_vault_mm": 34.96,
 +    "span_over_delta_vault": 686.4,
++    "tie_elongation_service_mm": 4.05,
 +    "delta_vault_prestress_only_mm": -117.19,
 +    "delta_vault_dead_load_only_mm": 23.97,
 +    "delta_vault_dead_plus_prestress_mm": -93.21,
 +    "delta_vault_unprestressed_mm": 152.15,
++    "tie_elongation_unprestressed_mm": 37.86,
 +    "span_over_delta_unprestressed": 157.7,
 +    "delta_vault_incremental_live_mm": 128.18,
++    "tie_elongation_incremental_live_mm": 31.9,
 +    "span_over_delta_incremental_live": 187.2,
++    "passes_live_load_L360": false,
 +    "virtual_work_invariance_err_mm": 0.0,
      "span_over_delta_ipe600_rafter": 71.6,
      "tornado_net_uplift_kN": 307.03,
      "tornado_tiedown_capacity_kN": 783.0,
-@@ -38,7 +48,13 @@
+@@ -38,7 +52,13 @@
      "nrc_poraver_helmholtz": 0.72,
      "hall_reverberant_noise_reduction_dBA": 10.97,
      "stc_community_rating_dB": 60.1,
@@ -103,7 +233,7 @@ index 9cb32f7..e9e7174 100644
      "passive_ride_through_air_only_min": 1.78
    },
    "domain_3_broadband_vibration_cascade": {
-@@ -66,6 +82,8 @@
+@@ -66,6 +86,8 @@
      "Q_air_rdhx_MW": 1.5,
      "alpha_liq_critical_for_self_cooling": 0.6173,
      "cop_ads_design": 0.62,
@@ -112,7 +242,7 @@ index 9cb32f7..e9e7174 100644
      "T_drive_supply_C": 58.0,
      "T_chilled_water_C": 18.0,
      "T_recooling_design_C": 30.0,
-@@ -73,11 +91,26 @@
+@@ -73,11 +95,29 @@
      "cop_loop_design": 28.0,
      "cop_ads_reversible_limit_at_design_recooling": 2.051,
      "cop_ads_reversible_limit_at_45C_dry_recooling": 0.423,
@@ -129,17 +259,20 @@ index 9cb32f7..e9e7174 100644
      "adsorption_self_cools_air_load": true,
      "cop_ads_at_32C_air_exhaust": 0.0,
 +    "pcm_skid_ntu": 1.5,
++    "pcm_skid_flow_capacity_factor": 1.3,
 +    "pcm_skid_effectiveness": 0.7769,
      "pcm_ride_through_volume_m3": 83.33,
-+    "pcm_skid_peak_cooling_rate_MW": 7.769,
-+    "pcm_skid_rate_shortfall_MW": 2.231,
-+    "pcm_skid_discharge_duration_at_hx_rate_min": 19.31,
++    "pcm_skid_nominal_1x_flow_rate_MW": 7.769,
++    "pcm_skid_peak_cooling_rate_MW": 10.099,
++    "pcm_skid_rate_shortfall_MW": 0.0,
++    "pcm_skid_full_load_ride_through_min": 15.0,
++    "pcm_skid_discharge_duration_at_hx_rate_min": 15.0,
 +    "pcm_skid_flow_capacity_multiplier_for_full_rate": 1.2872,
-+    "pcm_skid_meets_full_it_rate_at_nominal_flow": false,
++    "pcm_skid_meets_full_it_rate": true,
      "water_equivalent_volume_m3": 217.39,
      "water_only_ride_through_in_same_volume_min": 5.75,
      "basalt_battery_volume_m3": 88.68,
-@@ -113,7 +146,7 @@
+@@ -113,7 +153,7 @@
      "must_fail_03_tornado_uplift_resisted_without_ballast": true,
      "must_fail_04_steel_wythe_pins_fail_thermal_bridge_gate": true,
      "must_fail_05_bare_concrete_fails_hall_acoustic_absorption": true,
@@ -148,7 +281,7 @@ index 9cb32f7..e9e7174 100644
      "must_fail_07_undamped_steel_exceeds_0p0005g_switch_limit": true,
      "must_fail_08_top_heavy_unbraced_frame_fails_risk_cat_iv_drift": true,
      "must_fail_09_plain_water_fails_compact_15min_ridethrough": true,
-@@ -121,9 +154,11 @@
+@@ -121,9 +161,11 @@
      "must_fail_11_low_grade_air_exhaust_cannot_drive_adsorption": true,
      "must_fail_12_evaporative_plant_fails_zero_water_and_pue_gate": true,
      "must_fail_13_dry_recooling_at_45C_cannot_reach_design_adsorption_cop": true,
@@ -162,7 +295,7 @@ index 9cb32f7..e9e7174 100644
    "declared_inputs": {
      "domain_1_funicular_radiative_roof": [
        "span_m",
-@@ -132,6 +167,7 @@
+@@ -132,6 +174,7 @@
        "noon_radiative_sky_cooling_W_m2"
      ],
      "domain_2_vibro_thermal_sandwich_wall": [
@@ -170,48 +303,51 @@ index 9cb32f7..e9e7174 100644
        "nrc_poraver_helmholtz"
      ],
      "domain_3_broadband_vibration_cascade": [
-@@ -150,6 +186,7 @@
+@@ -150,6 +193,8 @@
        "T_chilled_water_C",
        "T_recooling_design_C",
        "cop_loop_design",
 +      "pcm_skid_ntu",
++      "pcm_skid_flow_capacity_factor",
        "basalt_battery_volume_m3",
        "basalt_media_mass_tonnes",
        "basalt_media_cost_usd",
-@@ -164,11 +201,14 @@
+@@ -164,11 +209,14 @@
    "controls_resting_partly_on_declared_inputs": {
      "must_fail_03_tornado_uplift_resisted_without_ballast": "the tie-down capacity it compares the computed uplift against, tornado_tiedown_capacity_kN, is a declared design value",
      "must_fail_05_bare_concrete_fails_hall_acoustic_absorption": "nrc_poraver_helmholtz is declared as 0.72, and 0.72 is written again as a literal in the reverberation calculation",
 +    "must_fail_06_unbuffered_air_and_passive_convection_fail_15min_ridethrough": "h_conv_passive_W_m2K is declared as 8.0 W/(m^2*K) for passive natural aisle convection",
      "must_fail_07_undamped_steel_exceeds_0p0005g_switch_limit": "the limit it compares against, oem_switch_limit_g_rms, is declared from a manufacturer's figure",
      "must_fail_08_top_heavy_unbraced_frame_fails_risk_cat_iv_drift": "the limit it compares against, risk_cat_iv_drift_limit_pct, is declared from the code",
-+    "must_fail_09_plain_water_fails_compact_15min_ridethrough": "pcm_skid_ntu is declared as 1.5 for finite-effectiveness salt-hydrate heat exchange",
++    "must_fail_09_plain_water_fails_compact_15min_ridethrough": "pcm_skid_ntu (1.5) and pcm_skid_flow_capacity_factor (1.30) are declared design inputs for finite-NTU salt-hydrate heat exchange",
      "must_fail_11_low_grade_air_exhaust_cannot_drive_adsorption": "cop_ads_at_32C_air_exhaust is declared as 0.0",
      "must_fail_12_evaporative_plant_fails_zero_water_and_pue_gate": "WUE_funi_frame_L_per_kWh is declared as 0.0",
      "must_fail_13_dry_recooling_at_45C_cannot_reach_design_adsorption_cop": "cop_ads_design and T_recooling_design_C are declared, and so are the two temperatures the limits are computed from",
 -    "must_fail_14_freed_utility_power_counted_as_it_power": "cop_loop_design is declared"
 +    "must_fail_14_freed_utility_power_counted_as_it_power": "cop_loop_design is declared",
-+    "must_fail_16_fixed_cop_ignores_second_law_collapse_at_40C_and_45C": "cop_ads_design, T_recooling_design_C, and pcm_skid_ntu are declared design inputs"
++    "must_fail_16_fixed_cop_ignores_second_law_collapse_at_40C_and_45C": "cop_ads_design, T_recooling_design_C, pcm_skid_ntu, and pcm_skid_flow_capacity_factor are declared design inputs"
    }
  }
 diff --git a/tests/test_physical_hardening.py b/tests/test_physical_hardening.py
 new file mode 100644
-index 0000000..d270b5d
+index 0000000..117b1bb
 --- /dev/null
 +++ b/tests/test_physical_hardening.py
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,239 @@
 +"""Physical & thermodynamic regression tests for aska-physical/funi-frame.
 +
 +Covers:
 +  1. Exact parabolic arch-tie virtual-work crown deflection (replacing the legacy 0.18 beam factor):
-+     includes dead load, arch shortening, and tie elongation, proves virtual-work invariance, and
-+     certifies both active Fe-SMA pass (34.96 mm, L/686.4) and un-prestressed / post-activation
-+     incremental live-load L/360 failures (152.15 mm / 128.18 mm).
++     includes dead load, arch shortening, and tie elongation, proves virtual-work invariance, emits
++     exact tie elongations (4.05 / 37.86 / 31.90 mm), and certifies net cambered total-load sag
++     (34.96 mm, L/686.4) alongside honest live-load L/360 failure (128.18 mm, L/187.2) and
++     un-prestressed failure (152.15 mm, L/157.7).
 +  2. Film-convection-limited mPCM wall ride-through ODE (q = h*(T - T_pc)) and isothermal finite-NTU
-+     PCM skid heat-transfer rate (Q = eps * mdot*c_p*dT): proves passive natural convection at
-+     h = 8 W/(m^2*K) hits 35 C in 2.08 min (1.14% sensible+latent utilization; needs h >= 20.55 W/(m^2*K))
-+     and that finite NTU = 1.5 (eps = 0.7769) caps heat rejection at 7.769 MW < 10.0 MW, discharging
-+     the full 2,500 kWh_th inventory in 83.33 m^3 over 19.31 min (requires 1.2872x flow capacity or higher UA).
++     PCM skid heat-transfer rate (Q = eps * flow_factor * mdot*c_p*dT): proves passive natural
++     convection at h = 8 W/(m^2*K) hits 35 C in 2.08 min (1.14% sensible+latent utilization; needs
++     h >= 20.55 W/(m^2*K)), that nominal 1.0x flow at NTU = 1.5 caps heat rejection at 7.769 MW < 10 MW,
++     that 1.30x sized flow delivers 10.099 MW >= 10.0 MW for 15.00 min full-load ride-through, and that
++     improving NTU or flow factor passes every gate monotonically (zero inverted controls).
 +  3. State-dependent sorption COP_ads(T_a) = eta_II * COP_rev(T_h, T_a, T_c): proves COP collapses
 +     from 0.620 at 30 C to 0.2174 at 40 C (alpha* = 0.8214, Q_drive = 6.900 MW) and 0.1279 at 45 C
 +     (fails self-cooling at alpha = 0.85; ceiling T_a <= 42.04 C at fixed eta_II = 0.3022).
@@ -254,33 +390,58 @@ index 0000000..d270b5d
 +        rf = verify.solve_funicular_roof()
 +        # Exact virtual-work invariance between cut-tie and tied virtual force systems
 +        self.assertLess(rf["virtual_work_invariance_err_mm"], 1e-6)
-+        # Active Fe-SMA net service crown deflection (dead + plant + hung) is 34.96 mm, NOT 11.74 mm
++        # Active Fe-SMA net total-load crown sag (dead + plant + hung) is 34.96 mm, NOT 11.74 mm
 +        self.assertAlmostEqual(rf["delta_vault_mm"], 34.96, places=2)
 +        self.assertGreaterEqual(rf["span_over_delta_vault"], 360.0)
++        # Emitted tie elongations match exact virtual-work solution (4.05, 37.86, 31.90 mm)
++        self.assertAlmostEqual(rf["tie_elongation_service_mm"], 4.05, places=2)
++        self.assertAlmostEqual(rf["tie_elongation_unprestressed_mm"], 37.86, places=2)
++        self.assertAlmostEqual(rf["tie_elongation_incremental_live_mm"], 31.90, places=2)
 +        # Exact linear-superposition camber load cases (pure prestress -117.19, dead +23.97, net dead+prestress -93.21)
 +        self.assertAlmostEqual(rf["delta_vault_prestress_only_mm"], -117.19, places=2)
 +        self.assertAlmostEqual(rf["delta_vault_dead_load_only_mm"], 23.97, places=2)
 +        self.assertAlmostEqual(rf["delta_vault_dead_plus_prestress_mm"], -93.21, places=2)
++        # Exact unrounded superposition directly from the virtual-work solver (< 1e-9 mm)
++        L_mm, f_mm = 24000.0, 1350.0
++        Ec = 4700.0 * math.sqrt(55.0)
++        I_ar = 4 * (75.0 * 220.0**3 / 12.0) + 3000.0 * 70.0**3 / 12.0
++        A_cr = 3000.0 * 70.0 + 4 * 75.0 * (220.0 - 70.0)
++        EA_tie = 4 * (780.0 * 195800.0 + 1150.0 * 165000.0)
++        EA_arch, EI_arch = Ec * A_cr, Ec * I_ar
++        w_dead = rf["dead_mass_kg_m2"] * 9.80665e-3 * 3.0
++        w_live = (7.5 + 4.0) * 3.0
++        P_sma_N = 4 * 1150.0 * 435.0 * math.tanh((175.0 - 50.0) / 58.0)
++        _, d_p0, _ = verify._solve_parabolic_tied_arch_virtual_work(L_mm, f_mm, 0.0, EI_arch, EA_arch, EA_tie, P_sma_N)
++        _, d_dl, _ = verify._solve_parabolic_tied_arch_virtual_work(L_mm, f_mm, w_dead, EI_arch, EA_arch, EA_tie, 0.0)
++        _, d_dp, _ = verify._solve_parabolic_tied_arch_virtual_work(L_mm, f_mm, w_dead, EI_arch, EA_arch, EA_tie, P_sma_N)
++        _, d_lv, _ = verify._solve_parabolic_tied_arch_virtual_work(L_mm, f_mm, w_live, EI_arch, EA_arch, EA_tie, 0.0)
++        _, d_un, _ = verify._solve_parabolic_tied_arch_virtual_work(L_mm, f_mm, w_dead + w_live, EI_arch, EA_arch, EA_tie, 0.0)
++        _, d_sv, _ = verify._solve_parabolic_tied_arch_virtual_work(L_mm, f_mm, w_dead + w_live, EI_arch, EA_arch, EA_tie, P_sma_N)
++        self.assertAlmostEqual(d_p0 + d_dl, d_dp, delta=1e-9)
++        self.assertAlmostEqual(d_dp + d_lv, d_sv, delta=1e-9)
++        self.assertAlmostEqual(d_dl + d_lv, d_un, delta=1e-9)
++        # Rounded certificate fields match within 2dp rounding bound (<= 0.011 mm)
 +        self.assertAlmostEqual(
 +            rf["delta_vault_prestress_only_mm"] + rf["delta_vault_dead_load_only_mm"],
 +            rf["delta_vault_dead_plus_prestress_mm"],
-+            delta=0.015,
++            delta=0.011,
 +        )
 +        self.assertAlmostEqual(
 +            rf["delta_vault_dead_plus_prestress_mm"] + rf["delta_vault_incremental_live_mm"],
 +            rf["delta_vault_mm"],
-+            delta=0.015,
++            delta=0.011,
 +        )
 +        self.assertAlmostEqual(
 +            rf["delta_vault_dead_load_only_mm"] + rf["delta_vault_incremental_live_mm"],
 +            rf["delta_vault_unprestressed_mm"],
-+            delta=0.015,
++            delta=0.011,
 +        )
 +        # Honest tie-stretch crown deflections: un-prestressed (152.15 mm) and post-activation live (128.18 mm) fail L/360
 +        self.assertAlmostEqual(rf["delta_vault_unprestressed_mm"], 152.15, places=2)
 +        self.assertLess(rf["span_over_delta_unprestressed"], 360.0)
 +        self.assertAlmostEqual(rf["delta_vault_incremental_live_mm"], 128.18, places=2)
 +        self.assertLess(rf["span_over_delta_incremental_live"], 360.0)
++        self.assertFalse(rf["passes_live_load_L360"])
 +        # Turning off SMA activation reproduces unprestressed deflection identically and zeroes prestress camber
 +        cold = verify.solve_funicular_roof(T_sma_C=25.0)
 +        self.assertAlmostEqual(cold["delta_vault_mm"], rf["delta_vault_unprestressed_mm"], places=2)
@@ -334,28 +495,75 @@ index 0000000..d270b5d
 +        self.assertAlmostEqual(at45["cop_ads_operating"], base["cop_ads_at_45C_recooling"], places=4)
 +        self.assertFalse(at45["adsorption_self_cools_air_load"])
 +
-+        # Isothermal HX NTU rate-vs-inventory physics: eps scales heat-transfer rate (7.769 MW < 10 MW),
-+        # discharging the full 2,500 kWh_th inventory over 19.31 min rather than destroying stored energy
++        # Isothermal HX NTU rate-vs-inventory physics:
++        # 1) Default sized design (NTU=1.5, 1.30x flow capacity) meets full 10.0 MW IT rate (10.099 MW)
++        #    for a verified 15.00 min full-load ride-through.
 +        expected_eps = 1.0 - math.exp(-1.5)
 +        self.assertAlmostEqual(base["pcm_skid_effectiveness"], round(expected_eps, 4), places=4)
-+        self.assertAlmostEqual(base["pcm_skid_peak_cooling_rate_MW"], round(10.0 * expected_eps, 3), places=3)
-+        self.assertAlmostEqual(base["pcm_skid_rate_shortfall_MW"], round(10.0 * (1.0 - expected_eps), 3), places=3)
-+        self.assertAlmostEqual(base["pcm_skid_discharge_duration_at_hx_rate_min"], round((2.5 / (10.0 * expected_eps)) * 60.0, 2), places=2)
++        self.assertEqual(base["pcm_skid_flow_capacity_factor"], 1.30)
++        self.assertAlmostEqual(base["pcm_skid_nominal_1x_flow_rate_MW"], round(10.0 * expected_eps, 3), places=3)
++        self.assertAlmostEqual(base["pcm_skid_peak_cooling_rate_MW"], round(10.0 * 1.30 * expected_eps, 3), places=3)
++        self.assertEqual(base["pcm_skid_rate_shortfall_MW"], 0.0)
++        self.assertAlmostEqual(base["pcm_skid_full_load_ride_through_min"], 15.0, places=2)
++        self.assertAlmostEqual(base["pcm_skid_discharge_duration_at_hx_rate_min"], 15.0, places=2)
 +        self.assertAlmostEqual(base["pcm_skid_flow_capacity_multiplier_for_full_rate"], round(1.0 / expected_eps, 4), places=4)
-+        self.assertFalse(base["pcm_skid_meets_full_it_rate_at_nominal_flow"])
++        self.assertTrue(base["pcm_skid_meets_full_it_rate"])
++
++        # 2) Counterfactual nominal 1.0x flow at NTU=1.5 is rate-limited to 7.769 MW < 10.0 MW
++        #    (2.231 MW shortfall, 0.0 min full-load ride-through, 19.31 min partial-rate discharge)
++        nom_1x = verify.solve_three_tier_tes_and_cooling(pcm_skid_ntu=1.5, pcm_skid_flow_capacity_factor=1.0)
++        self.assertAlmostEqual(nom_1x["pcm_skid_peak_cooling_rate_MW"], round(10.0 * expected_eps, 3), places=3)
++        self.assertAlmostEqual(nom_1x["pcm_skid_rate_shortfall_MW"], round(10.0 * (1.0 - expected_eps), 3), places=3)
++        self.assertEqual(nom_1x["pcm_skid_full_load_ride_through_min"], 0.0)
++        self.assertAlmostEqual(nom_1x["pcm_skid_discharge_duration_at_hx_rate_min"], round((2.5 / (10.0 * expected_eps)) * 60.0, 2), places=2)
++        self.assertFalse(nom_1x["pcm_skid_meets_full_it_rate"])
 +        self.assertAlmostEqual(
-+            base["pcm_skid_peak_cooling_rate_MW"] * (base["pcm_skid_discharge_duration_at_hx_rate_min"] / 60.0),
++            nom_1x["pcm_skid_peak_cooling_rate_MW"] * (nom_1x["pcm_skid_discharge_duration_at_hx_rate_min"] / 60.0),
 +            2.5,
 +            delta=0.01,
 +        )
 +
-+        # Out-of-domain temperatures & NTU fail closed
++        # 3) Monotonicity (zero inverted gates): improving NTU (2, 5, 10, 12, 20, 50) or flow factor
++        #    keeps peak_rate >= 10.0 MW, full_load_ride_through_min == 15.0, and meets_full_it_rate == True
++        for better_ntu in (2.0, 5.0, 10.0, 12.0, 20.0, 50.0):
++            better = verify.solve_three_tier_tes_and_cooling(pcm_skid_ntu=better_ntu)
++            self.assertTrue(better["pcm_skid_meets_full_it_rate"], msg=f"NTU={better_ntu} failed")
++            self.assertGreaterEqual(better["pcm_skid_peak_cooling_rate_MW"], better["P_it_MW"])
++            self.assertAlmostEqual(better["pcm_skid_full_load_ride_through_min"], 15.0, places=2)
++        # Degrading NTU below ~1.47 at 1.30x flow fails full-rate cooling cleanly
++        weak = verify.solve_three_tier_tes_and_cooling(pcm_skid_ntu=1.0, pcm_skid_flow_capacity_factor=1.30)
++        self.assertFalse(weak["pcm_skid_meets_full_it_rate"])
++        self.assertEqual(weak["pcm_skid_full_load_ride_through_min"], 0.0)
++
++        # Full certificate gate monotonicity when sympy is available: better NTU passes build_certificate()
++        # while undersized 1.0x flow fails build_certificate() closed
++        if hasattr(verify.sp, "symbols"):
++            orig_ts_fn = verify.solve_three_tier_tes_and_cooling
++
++            def _better_design(T_recooling_design_C: float = 30.0, pcm_skid_ntu: float = 12.0, pcm_skid_flow_capacity_factor: float = 1.30):
++                return orig_ts_fn(T_recooling_design_C, pcm_skid_ntu, pcm_skid_flow_capacity_factor)
++
++            with mock.patch.object(verify, "solve_three_tier_tes_and_cooling", side_effect=_better_design):
++                cert_better = verify.build_certificate()
++                self.assertTrue(all(cert_better["must_fail_controls"].values()))
++
++            def _undersized_design(T_recooling_design_C: float = 30.0, pcm_skid_ntu: float = 1.5, pcm_skid_flow_capacity_factor: float = 1.0):
++                return orig_ts_fn(T_recooling_design_C, pcm_skid_ntu, pcm_skid_flow_capacity_factor)
++
++            with mock.patch.object(verify, "solve_three_tier_tes_and_cooling", side_effect=_undersized_design):
++                with self.assertRaises(RuntimeError):
++                    verify.build_certificate()
++
++        # Out-of-domain temperatures, NTU & flow capacity factor fail closed
 +        for bad_t in (18.0, 10.0, 58.0, 70.0, float("nan"), float("inf"), True):
 +            with self.assertRaises(ValueError):
 +                verify.solve_three_tier_tes_and_cooling(T_recooling_design_C=bad_t)
 +        for bad_ntu in (0.0, -1.5, float("nan"), float("inf"), True):
 +            with self.assertRaises(ValueError):
 +                verify.solve_three_tier_tes_and_cooling(pcm_skid_ntu=bad_ntu)
++        for bad_ff in (0.0, -1.3, float("nan"), float("inf"), True):
++            with self.assertRaises(ValueError):
++                verify.solve_three_tier_tes_and_cooling(pcm_skid_flow_capacity_factor=bad_ff)
 +
 +    def test_zero_bare_asserts(self) -> None:
 +        for rel in ("verify.py", "tests/test_physical_hardening.py"):
@@ -366,7 +574,7 @@ index 0000000..d270b5d
 +if __name__ == "__main__":
 +    unittest.main()
 diff --git a/verify.py b/verify.py
-index cdb20e5..447bfbf 100644
+index cdb20e5..978aa1d 100644
 --- a/verify.py
 +++ b/verify.py
 @@ -1,5 +1,5 @@
@@ -425,7 +633,7 @@ index cdb20e5..447bfbf 100644
      a_liq, cop = sp.symbols("alpha_liq cop_ads", positive=True)
      require(sp.simplify(sp.solve(sp.Eq(a_liq * cop, 1 - a_liq), a_liq)[0] - 1 / (1 + cop)) == 0, "a symbolic identity does not hold")
  
-@@ -81,39 +109,139 @@ def verify_symbolic_theorems() -> dict[str, str]:
+@@ -81,39 +109,142 @@ def verify_symbolic_theorems() -> dict[str, str]:
          "hysteretic_vs_viscous_rolloff": "lim_{r->oo} r*T_hyst = 0 (O(r^-2)) vs. lim_{r->oo} r*T_visc = 2*zeta (O(r^-1))",
          "thermal_bridge_amplification": "U_eff / U_core = 1 + rho_pin * (k_pin / k_ins - 1)",
          "pcm_volumetric_gain_identity": "E_tank / E_water = (1 - phi) + phi * rho_p * (cp_p*dT + L_f) / (rho_w*cp_w*dT)",
@@ -550,10 +758,10 @@ index cdb20e5..447bfbf 100644
 +  #    - pure prestress-only camber (w = 0, P_sma), dead-load-only take-up (w_dead, 0),
 +  #      and net dead + prestress camber before live load (w_dead, P_sma)
 +  w_dead = q_dead * w_bay
-+  _, d_unprestressed, _ = _solve_parabolic_tied_arch_virtual_work(
++  H_unp_N, d_unprestressed, _ = _solve_parabolic_tied_arch_virtual_work(
 +      L_mm, f_mm, w_serv, EI_arch, EA_arch, EA_tie, 0.0
 +  )
-+  _, d_inc_live, _ = _solve_parabolic_tied_arch_virtual_work(
++  H_inc_live_N, d_inc_live, _ = _solve_parabolic_tied_arch_virtual_work(
 +      L_mm, f_mm, w_live, EI_arch, EA_arch, EA_tie, 0.0
 +  )
 +  _, d_prestress_only, _ = _solve_parabolic_tied_arch_virtual_work(
@@ -565,6 +773,9 @@ index cdb20e5..447bfbf 100644
 +  _, d_dead_plus_prestress, _ = _solve_parabolic_tied_arch_virtual_work(
 +      L_mm, f_mm, w_dead, EI_arch, EA_arch, EA_tie, P_sma * 1e3
 +  )
++  tie_elong_srv_mm = (H_srv_N - P_sma * 1e3) * L_mm / EA_tie
++  tie_elong_unp_mm = H_unp_N * L_mm / EA_tie
++  tie_elong_live_mm = H_inc_live_N * L_mm / EA_tie
 +
 +  H_rig = w_serv * L**2 / (8.0 * f_r)
    EA_gf = n_r * (420.0 * 46000.0)
@@ -579,20 +790,24 @@ index cdb20e5..447bfbf 100644
    d_ipe = (5.0 * 15000.0 * L**4) / (384.0 * 210e9 * 9.208e-4) * 1000.0
    U_rf = 1.0 / (0.150 / 0.022 + 0.070 / 0.160 + 0.85)
    return {
-@@ -123,25 +251,57 @@ def solve_funicular_roof() -> dict:
+@@ -123,25 +254,61 @@ def solve_funicular_roof() -> dict:
        "mass_reduction_vs_460kg_ballasted_roof_pct": round((1.0 - dead_m / 460.0) * 100.0, 2),
        "H_service_kN": round(H_srv, 2), "fc_crown_MPa": round(fc_cr, 2),
        "fc_allow_service_MPa": round(0.45 * fc, 2), "ft_crown_passive_gfrp_MPa": round(ft_gf, 2),
 -      "delta_vault_mm": round(d_v, 2), "span_over_delta_vault": round(L * 1000.0 / d_v, 1),
 -      "span_over_delta_ipe600_rafter": round(L * 1000.0 / d_ipe, 1),
 +      "delta_vault_mm": round(d_v, 2), "span_over_delta_vault": round(L_mm / d_v, 1),
++      "tie_elongation_service_mm": round(tie_elong_srv_mm, 2),
 +      "delta_vault_prestress_only_mm": round(d_prestress_only, 2),
 +      "delta_vault_dead_load_only_mm": round(d_dead_only, 2),
 +      "delta_vault_dead_plus_prestress_mm": round(d_dead_plus_prestress, 2),
 +      "delta_vault_unprestressed_mm": round(d_unprestressed, 2),
++      "tie_elongation_unprestressed_mm": round(tie_elong_unp_mm, 2),
 +      "span_over_delta_unprestressed": round(L_mm / d_unprestressed, 1),
 +      "delta_vault_incremental_live_mm": round(d_inc_live, 2),
++      "tie_elongation_incremental_live_mm": round(tie_elong_live_mm, 2),
 +      "span_over_delta_incremental_live": round(L_mm / d_inc_live, 1),
++      "passes_live_load_L360": (L_mm / d_inc_live) >= 360.0,
 +      "virtual_work_invariance_err_mm": round(vw_err, 9),
 +      "span_over_delta_ipe600_rafter": round(L_mm / d_ipe, 1),
        "tornado_net_uplift_kN": round(max(0.0, (q_tor - 0.9 * q_dead) * L * w_bay), 2),
@@ -643,7 +858,7 @@ index cdb20e5..447bfbf 100644
    return {
        "wall_mass_kg_m2": round(w_mass, 2),
        "mass_reduction_vs_368kg_tiltup_pct": round((1.0 - w_mass / 368.0) * 100.0, 2),
-@@ -149,8 +309,14 @@ def solve_vibro_thermal_wall() -> dict:
+@@ -149,8 +316,14 @@ def solve_vibro_thermal_wall() -> dict:
        "U_wall_steel_pcsp_W_m2K": round(U_st, 3), "nrc_poraver_helmholtz": 0.72,
        "hall_reverberant_noise_reduction_dBA": round(rev_drop, 2),
        "stc_community_rating_dB": round(20.0 * math.log10(w_mass) + 16.0, 1),
@@ -660,7 +875,7 @@ index cdb20e5..447bfbf 100644
    }
  
  
-@@ -189,18 +355,58 @@ def solve_whole_frame_seismic(roof_m: float, wall_m: float) -> dict:
+@@ -189,18 +362,65 @@ def solve_whole_frame_seismic(roof_m: float, wall_m: float) -> dict:
  
  
  def _cop_rev(t_drive_c: float, t_recool_c: float, t_chilled_c: float) -> float:
@@ -688,9 +903,11 @@ index cdb20e5..447bfbf 100644
 +def solve_three_tier_tes_and_cooling(
 +    T_recooling_design_C: float = 30.0,
 +    pcm_skid_ntu: float = 1.5,
++    pcm_skid_flow_capacity_factor: float = 1.30,
 +) -> dict:
 +  T_rec = _require_finite_real(T_recooling_design_C, "T_recooling_design_C")
 +  ntu = _require_positive_real(pcm_skid_ntu, "pcm_skid_ntu")
++  flow_factor = _require_positive_real(pcm_skid_flow_capacity_factor, "pcm_skid_flow_capacity_factor")
    P_it, Q_liq, Q_air = 10.0, 8.5, 1.5
 -  cop_ads, cop_loop = 0.62, 28.0
 +  cop_ads_ref, cop_loop = 0.62, 28.0
@@ -707,15 +924,20 @@ index cdb20e5..447bfbf 100644
 +  cop_ads_45 = _cop_ads_state(T_drv, 45.0, T_chw, eta_II)
 +
 +  # Finite NTU isothermal HX effectiveness for salt-hydrate PCM skid (C_r -> 0): eps = 1 - exp(-NTU).
-+  # Physically, eps scales the instantaneous heat-transfer RATE Q = eps * (mdot*c_p*dT_max) rather than
-+  # reducing the latent inventory (2,500 kWh_th in 83.33 m^3). At nominal flow capacity mdot*c_p*dT_max = P_it,
-+  # finite NTU=1.5 caps heat rejection at 7.769 MW (< 10 MW), discharging the full 2,500 kWh_th over 19.31 min.
++  # Physically, eps scales the instantaneous heat-transfer RATE Q_cap = eps * flow_factor * (mdot*c_p*dT_nom)
++  # rather than reducing latent inventory (2,500 kWh_th in 83.33 m^3). At nominal 1.0x flow capacity and
++  # NTU=1.5, heat rejection is capped at 7.769 MW (< 10 MW, 2.231 MW shortfall, 19.31 min partial discharge);
++  # sizing secondary flow capacity to 1.30x (> 1/eps = 1.2872x) delivers 10.099 MW >= 10.0 MW for a full
++  # 15.00 min ride-through at full 10.0 MW IT load.
 +  eps_pcm = 1.0 - math.exp(-ntu)
    v_pcm, v_wat = 2500.0 / 30.0, 2500.0 / 11.5
 +  pcm_inventory_MWh = 2.5
-+  pcm_peak_rate_MW = P_it * eps_pcm
-+  pcm_rate_shortfall_MW = P_it - pcm_peak_rate_MW
-+  pcm_discharge_at_hx_rate_min = (pcm_inventory_MWh / pcm_peak_rate_MW) * 60.0
++  pcm_nominal_flow_rate_MW = P_it * eps_pcm
++  pcm_peak_rate_MW = P_it * flow_factor * eps_pcm
++  pcm_rate_shortfall_MW = max(0.0, P_it - pcm_peak_rate_MW)
++  pcm_meets_full_it_rate = pcm_peak_rate_MW >= P_it
++  pcm_full_load_ride_through_min = (pcm_inventory_MWh / P_it) * 60.0 if pcm_meets_full_it_rate else 0.0
++  pcm_discharge_at_hx_rate_min = (pcm_inventory_MWh / min(P_it, pcm_peak_rate_MW)) * 60.0
 +  pcm_flow_mult_full_rate = 1.0 / eps_pcm
 +
    Q_drv = Q_air / cop_ads
@@ -724,7 +946,7 @@ index cdb20e5..447bfbf 100644
    Q_pil, Q_sky = 200 * 25.0 * 50.0 * 1e-6, 2500.0 * 93.0 * 1e-6
    Q_ates = (Q_liq - Q_drv) + (Q_air + Q_drv) - (Q_pil + 0.55 * Q_sky)
    P_c_conv, P_c_funi = P_it / 3.0 + 0.27, Q_ates / cop_loop + 0.195
-@@ -208,18 +414,41 @@ def solve_three_tier_tes_and_cooling() -> dict:
+@@ -208,18 +428,44 @@ def solve_three_tier_tes_and_cooling() -> dict:
    pue_funi = (P_it + P_c_funi + 0.2) / P_it
    # Freed utility power is not IT power: new racks need their own cooling and overhead.
    P_it_low, P_it_high = P_freed / pue_funi, P_freed / (1.0 + 1.0 / cop_loop)
@@ -759,17 +981,32 @@ index cdb20e5..447bfbf 100644
 -      "cop_ads_at_32C_air_exhaust": 0.0, "pcm_ride_through_volume_m3": round(v_pcm, 2),
 +      "cop_ads_at_32C_air_exhaust": 0.0,
 +      "pcm_skid_ntu": pcm_skid_ntu,
++      "pcm_skid_flow_capacity_factor": pcm_skid_flow_capacity_factor,
 +      "pcm_skid_effectiveness": round(eps_pcm, 4),
 +      "pcm_ride_through_volume_m3": round(v_pcm, 2),
++      "pcm_skid_nominal_1x_flow_rate_MW": round(pcm_nominal_flow_rate_MW, 3),
 +      "pcm_skid_peak_cooling_rate_MW": round(pcm_peak_rate_MW, 3),
 +      "pcm_skid_rate_shortfall_MW": round(pcm_rate_shortfall_MW, 3),
++      "pcm_skid_full_load_ride_through_min": round(pcm_full_load_ride_through_min, 2),
 +      "pcm_skid_discharge_duration_at_hx_rate_min": round(pcm_discharge_at_hx_rate_min, 2),
 +      "pcm_skid_flow_capacity_multiplier_for_full_rate": round(pcm_flow_mult_full_rate, 4),
-+      "pcm_skid_meets_full_it_rate_at_nominal_flow": pcm_peak_rate_MW >= P_it,
++      "pcm_skid_meets_full_it_rate": pcm_meets_full_it_rate,
        "water_equivalent_volume_m3": round(v_wat, 2),
        "water_only_ride_through_in_same_volume_min": round((v_pcm * 11.5 / 1000.0) / P_it * 60.0, 2),
        "basalt_battery_volume_m3": 88.68, "basalt_media_mass_tonnes": 117.06, "basalt_media_cost_usd": 14046.0,
-@@ -251,10 +480,19 @@ def build_certificate() -> dict:
+@@ -244,17 +490,33 @@ def solve_three_tier_tes_and_cooling() -> dict:
+ def build_certificate() -> dict:
+   th, rf, wl, vb = verify_symbolic_theorems(), solve_funicular_roof(), solve_vibro_thermal_wall(), solve_vibration_cascade()
+   se, ts = solve_whole_frame_seismic(rf["dead_mass_kg_m2"], wl["wall_mass_kg_m2"]), solve_three_tier_tes_and_cooling()
++  # Counterfactual un-oversized 1.0x-flow NTU=1.5 PCM skid (7.769 MW < 10.0 MW) kept separate from the
++  # sized passing skid so improving design NTU or flow factor passes every gate monotonically.
++  ts_nom_1x = solve_three_tier_tes_and_cooling(pcm_skid_ntu=1.5, pcm_skid_flow_capacity_factor=1.0)
+   fr = 0.62 * math.sqrt(55.0)
+   ct = {
++      # Net total-load sag after -93.21 mm Fe-SMA camber vs uncambered IPE 600 rafter; live-load L/360
++      # failure (128.18 mm = L/187.2) is explicitly enforced by must_fail_15 below.
+       "must_fail_01_rolled_steel_24m_rafter_fails_deflection": rf["span_over_delta_ipe600_rafter"] < 360.0 <= rf["span_over_delta_vault"],
+       "must_fail_02_passive_gfrp_roof_tie_cracks_crown": rf["ft_crown_passive_gfrp_MPa"] > fr and rf["fc_crown_MPa"] <= rf["fc_allow_service_MPa"],
        "must_fail_03_tornado_uplift_resisted_without_ballast": 0.0 < rf["tornado_net_uplift_kN"] and rf["tornado_tiedown_capacity_kN"] >= 1.5 * rf["tornado_net_uplift_kN"],
        "must_fail_04_steel_wythe_pins_fail_thermal_bridge_gate": wl["U_wall_steel_pcsp_W_m2K"] > 1.0 and wl["U_wall_cfrp_W_m2K"] <= 0.20,
        "must_fail_05_bare_concrete_fails_hall_acoustic_absorption": wl["nrc_poraver_helmholtz"] >= 0.65 and wl["hall_reverberant_noise_reduction_dBA"] >= 7.0,
@@ -786,12 +1023,14 @@ index cdb20e5..447bfbf 100644
 +      "must_fail_09_plain_water_fails_compact_15min_ridethrough": (
 +          ts["water_only_ride_through_in_same_volume_min"] < 6.0
 +          and ts["pcm_ride_through_volume_m3"] < 0.40 * ts["water_equivalent_volume_m3"]
-+          and ts["pcm_skid_discharge_duration_at_hx_rate_min"] > 15.0
++          and ts["pcm_skid_meets_full_it_rate"] is True
++          and ts["pcm_skid_peak_cooling_rate_MW"] >= ts["P_it_MW"]
++          and ts["pcm_skid_full_load_ride_through_min"] >= 15.0
 +      ),
        "must_fail_10_liion_exceeds_thermal_arbitrage_capex_ceiling": ts["annualized_capex_liion_usd_kWh"] > 0.050 and ts["annualized_capex_basalt_usd_kWh"] <= 0.020,
        "must_fail_11_low_grade_air_exhaust_cannot_drive_adsorption": ts["cop_ads_at_32C_air_exhaust"] == 0.0 and ts["adsorption_self_cools_air_load"] is True,
        "must_fail_12_evaporative_plant_fails_zero_water_and_pue_gate": ts["PUE_conventional"] > 1.35 and ts["PUE_funi_frame"] <= 1.08 and ts["WUE_funi_frame_L_per_kWh"] == 0.0,
-@@ -279,17 +517,31 @@ def build_certificate() -> dict:
+@@ -279,17 +541,32 @@ def build_certificate() -> dict:
                                  (50.0, "unlocked_annual_revenue_at_50M_usd_per_MW_yr_M_usd"))
                for value, it in zip(ts[key], (it_lo, it_hi)))
        and ts["unlocked_annual_revenue_low_M_usd"] < freed * 25.0 - 0.13)
@@ -799,14 +1038,15 @@ index cdb20e5..447bfbf 100644
 +      rf["virtual_work_invariance_err_mm"] < 1e-6
 +      and rf["span_over_delta_unprestressed"] < 360.0
 +      and rf["span_over_delta_incremental_live"] < 360.0
++      and rf["passes_live_load_L360"] is False
 +  )
 +  ct["must_fail_16_fixed_cop_ignores_second_law_collapse_at_40C_and_45C"] = (
 +      ts["cop_ads_at_40C_recooling"] < 0.30
 +      and ts["alpha_liq_critical_at_40C"] > 0.80
 +      and ts["adsorption_self_cools_at_45C_recooling"] is False
-+      and ts["pcm_skid_effectiveness"] < 1.0
-+      and ts["pcm_skid_peak_cooling_rate_MW"] < ts["P_it_MW"]
-+      and ts["pcm_skid_meets_full_it_rate_at_nominal_flow"] is False
++      and ts_nom_1x["pcm_skid_peak_cooling_rate_MW"] < ts_nom_1x["P_it_MW"]
++      and ts_nom_1x["pcm_skid_meets_full_it_rate"] is False
++      and ts["pcm_skid_meets_full_it_rate"] is True
 +  )
    require(all(ct.values()), [k for k, v in ct.items() if not v])
    # Values that no solver computes: they are stated from the cited literature or the design brief.
@@ -821,11 +1061,11 @@ index cdb20e5..447bfbf 100644
            "P_it_MW", "Q_liquid_w45_MW", "Q_air_rdhx_MW", "cop_ads_design", "cop_ads_at_32C_air_exhaust",
 -          "T_drive_supply_C", "T_chilled_water_C", "T_recooling_design_C", "cop_loop_design", "basalt_battery_volume_m3",
 +          "T_drive_supply_C", "T_chilled_water_C", "T_recooling_design_C", "cop_loop_design",
-+          "pcm_skid_ntu", "basalt_battery_volume_m3",
++          "pcm_skid_ntu", "pcm_skid_flow_capacity_factor", "basalt_battery_volume_m3",
            "basalt_media_mass_tonnes", "basalt_media_cost_usd", "annualized_capex_basalt_usd_kWh",
            "annualized_capex_liion_usd_kWh", "WUE_funi_frame_L_per_kWh"],
    }
-@@ -299,25 +551,31 @@ def build_certificate() -> dict:
+@@ -299,25 +576,31 @@ def build_certificate() -> dict:
            {k: sorted(set(literal[k]) ^ set(declared.get(k, []))) for k in literal if set(literal[k]) ^ set(declared.get(k, []))})
    # Naming these does not repair them. Control 10 compares two stated constants and still cannot fail.
    declared_only = ["must_fail_10_liion_exceeds_thermal_arbitrage_capex_ceiling"]
@@ -843,14 +1083,14 @@ index cdb20e5..447bfbf 100644
        "must_fail_08_top_heavy_unbraced_frame_fails_risk_cat_iv_drift":
            "the limit it compares against, risk_cat_iv_drift_limit_pct, is declared from the code",
 +      "must_fail_09_plain_water_fails_compact_15min_ridethrough":
-+          "pcm_skid_ntu is declared as 1.5 for finite-effectiveness salt-hydrate heat exchange",
++          "pcm_skid_ntu (1.5) and pcm_skid_flow_capacity_factor (1.30) are declared design inputs for finite-NTU salt-hydrate heat exchange",
        "must_fail_11_low_grade_air_exhaust_cannot_drive_adsorption": "cop_ads_at_32C_air_exhaust is declared as 0.0",
        "must_fail_12_evaporative_plant_fails_zero_water_and_pue_gate": "WUE_funi_frame_L_per_kWh is declared as 0.0",
        "must_fail_13_dry_recooling_at_45C_cannot_reach_design_adsorption_cop":
            "cop_ads_design and T_recooling_design_C are declared, and so are the two temperatures the limits are computed from",
        "must_fail_14_freed_utility_power_counted_as_it_power": "cop_loop_design is declared",
 +      "must_fail_16_fixed_cop_ignores_second_law_collapse_at_40C_and_45C":
-+          "cop_ads_design, T_recooling_design_C, and pcm_skid_ntu are declared design inputs",
++          "cop_ads_design, T_recooling_design_C, pcm_skid_ntu, and pcm_skid_flow_capacity_factor are declared design inputs",
    }
    require(set(declared_partly) | set(declared_only) <= set(ct), "a control named here does not exist")
    return {
@@ -859,7 +1099,7 @@ index cdb20e5..447bfbf 100644
        "domain_1_funicular_radiative_roof": rf, "domain_2_vibro_thermal_sandwich_wall": wl,
        "domain_3_broadband_vibration_cascade": vb, "domain_4_top_down_seismic_cellular_frame": se,
        "domain_5_6_three_tier_tes_and_closed_loop_cooling": ts, "must_fail_controls": ct,
-@@ -340,7 +598,7 @@ def main() -> int:
+@@ -340,7 +623,7 @@ def main() -> int:
    if saved != cert:
        print("ERROR: certificate drift detected against verify.py!", file=sys.stderr)
        return 1

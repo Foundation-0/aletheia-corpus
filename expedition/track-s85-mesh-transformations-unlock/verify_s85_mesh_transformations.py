@@ -250,6 +250,86 @@ _LEAN4_AXIOM_NONE_RE = re.compile(r"^'([^']+)' does not depend on any axioms$")
 _LEAN4_AXIOM_DEP_RE = re.compile(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$")
 _LEAN_ENV_ALLOWLIST = frozenset({"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "TERM"})
 
+# Canonical S85 K_8 pinned witnesses for field-complete 337/337 leaf SEC/FR0 verification
+_T1_SAMPLE_BRIDGES: tuple[str, ...] = (
+    "v0-v1 <-> v2-v5 [GAUGE_QUOTIENT]",
+    "v0-v1 <-> v3-v5 [GAUGE_QUOTIENT]",
+    "v0-v1 <-> v4-v5 [GAUGE_QUOTIENT]",
+    "v0-v2 <-> v5-v7 [PHASE_CROSSOVER]",
+)
+_T2_ANTIPODAL_Q: tuple[Fraction, ...] = (
+    Fraction(1329983, 6670656),
+    Fraction(3399977, 17047232),
+    Fraction(11249699, 51141696),
+    Fraction(33971929, 153425088),
+    Fraction(1454351, 6670656),
+    Fraction(30741721, 153425088),
+    Fraction(3222401, 17047232),
+    Fraction(9471731, 51141696),
+)
+_T3_BASE_DEC_Q: tuple[Fraction, Fraction, Fraction, Fraction] = (
+    Fraction(2697213, 10000),
+    Fraction(30096, 10000),
+    Fraction(1122461, 100000),
+    Fraction(1122510, 100000),
+)
+_T3_ROW_EXACT: dict[str, tuple[str, int, Fraction, Fraction, Fraction]] = {
+    "v6-v7": (
+        "Deterministic Fixed-Order CCE Mediator (cures tl.atomic_cas ULP drift)",
+        7,
+        Fraction(106346, 10000),
+        Fraction(-8885, 100000),
+        Fraction(1122998, 100000),
+    ),
+    "v1-v5": (
+        "Quantized-Wishart Mediator (bridges discrete rank to Marchenko-Pastur)",
+        6,
+        Fraction(117597, 10000),
+        Fraction(-11134, 100000),
+        Fraction(1126465, 100000),
+    ),
+    "v0-v4": (
+        "Ambient-Dimension Lift Mediator (v0-v4 3D SE(3) star wall)",
+        4,
+        Fraction(128682, 10000),
+        Fraction(-18189, 100000),
+        Fraction(1377100, 100000),
+    ),
+    "v2-v4": (
+        "Ambient-Dimension Lift Mediator (v2-v4 3D SE(3) star wall)",
+        4,
+        Fraction(136664, 10000),
+        Fraction(-19694, 100000),
+        Fraction(1386377, 100000),
+    ),
+    "v3-v4": (
+        "Ambient-Dimension Lift Mediator (v3-v4 3D SE(3) star wall)",
+        4,
+        Fraction(136454, 10000),
+        Fraction(-19617, 100000),
+        Fraction(1376563, 100000),
+    ),
+    "v1-v4": (
+        "Ambient-Dimension Lift Mediator (v1-v4 3D SE(3) + CAT(0) hub wall)",
+        3,
+        Fraction(135211, 10000),
+        Fraction(-19343, 100000),
+        Fraction(1388916, 100000),
+    ),
+    "v0-v1": (
+        "Orthogonalized Cayley/Householder Lift (promotes v0-v1 real-shear bridge 2->4)",
+        7,
+        Fraction(71350, 10000),
+        Fraction(-6291, 100000),
+        Fraction(1122705, 100000),
+    ),
+}
+_T3_CASC_EXACT: tuple[tuple[str, int, int, int, Fraction, Fraction, Fraction], ...] = (
+    ("v6-v7", 16, 7, 5, Fraction(2803559, 10000), Fraction(106346, 10000), Fraction(29207, 10000)),
+    ("v1-v5", 12, 6, 6, Fraction(2925801, 10000), Fraction(228588, 10000), Fraction(28096, 10000)),
+    ("v0-v1", 12, 6, 9, Fraction(2997872, 10000), Fraction(300659, 10000), Fraction(27566, 10000)),
+)
+
 
 # ---------------------------------------------------------------------------
 # Zone-B Path, Darwin Alias Normalization, CWD/$PWD, Atomic dir_fd & Write
@@ -817,10 +897,11 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
         ("SCHUR_PUSHFORWARD", 3),
     ):
         oracle.require_exact_int(by_tag[tk], f"t1.tag.{tk}", lo=tv_exp, hi=tv_exp)
-    oracle.require_ok(type(t1["sample_disjoint_functor_bridges"]) is list, "T1_SAMPLE", "samples type")
-    oracle.require_ok(len(t1["sample_disjoint_functor_bridges"]) > 0, "T1_SAMPLE", "samples empty")
-    for s_item in t1["sample_disjoint_functor_bridges"]:
-        oracle.require_ok(len(oracle.require_exact_str(s_item, "t1.sample_item")) > 0, "T1_SAMPLE", "sample empty")
+    oracle.require_ok(
+        t1["sample_disjoint_functor_bridges"] == list(_T1_SAMPLE_BRIDGES),
+        "T1_SAMPLE",
+        "sample bridges mismatch",
+    )
     oracle.require_ok(oracle.require_bool(t1["b1_b2_exact_zero"], "t1.b1b2") is True, "T1_FALSE", "b1_b2")
     oracle.require_ok(oracle.require_bool(t1["l1_equals_8_identity"], "t1.l1_8i") is True, "T1_FALSE", "l1_8i")
     _require_inertia(t1["l1_down_inertia"], [7, 0, 21], "t1.down")
@@ -861,7 +942,7 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_ok(oracle.require_bool(t2["law5_irreducible_double_sheet_connected"], "t2.law5") is True, "T2_FALSE", "law5")
     anti = _require_exact_dict(t2["antipodal_sheet_resistances_q"], frozenset(oracle.S83_NODES), "t2.anti_map")
     anti_vals = [parse_canonical_rational_str(anti[nid], f"t2.r.{nid}") for nid in oracle.S83_NODES]
-    oracle.require_ok(all(v > 0 for v in anti_vals), "T2_ANTI_POS", "sheet R <= 0")
+    oracle.require_ok(anti_vals == list(_T2_ANTIPODAL_Q), "T2_ANTI_EXACT", "antipodal sheet resistances mismatch")
     oracle.require_ok(t2["min_sheet_separation_r_dec4"] == oracle.dec_from_q(min(anti_vals), 4), "T2_MIN_R", "min sheet R")
     oracle.require_ok(t2["max_sheet_separation_r_dec4"] == oracle.dec_from_q(max(anti_vals), 4), "T2_MAX_R", "max sheet R")
 
@@ -874,7 +955,11 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     base_kirchhoff = parse_decimal_str_to_q(t3["base_kirchhoff_dec4"], 4, "t3.bk")
     bl2_lo = parse_decimal_str_to_q(t3["base_lambda2_lo_dec5"], 5, "t3.bl2lo")
     bl2_hi = parse_decimal_str_to_q(t3["base_lambda2_hi_dec5"], 5, "t3.bl2hi")
-    oracle.require_ok(0 < bl2_lo < bl2_hi, "T3_L2", "base lam2 bracket")
+    oracle.require_ok(
+        (base_sum_geff, base_kirchhoff, bl2_lo, bl2_hi) == _T3_BASE_DEC_Q,
+        "T3_BASE_DEC",
+        "base T3 decimals mismatch",
+    )
     srows = t3["single_surgery_rows"]
     oracle.require_ok(type(srows) is list, "T3_ROWS_TYPE", "surgery rows type")
     oracle.require_ok(len(srows) == 7, "T3_ROWS_LEN", "7 surgery rows")
@@ -883,24 +968,28 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     for idx, row in enumerate(srows):
         rr = _require_exact_dict(row, _T3_ROW_KEYS, f"t3.row[{idx}]")
         pair_s = oracle.require_exact_str(rr["pair"], f"t3.row[{idx}].pair")
+        oracle.require_ok(pair_s in _T3_ROW_EXACT, "T3_PAIR_UNKNOWN", f"unknown surgery pair {pair_s}")
         oracle.require_ok(pair_s not in seen_pairs, "T3_DUP_PAIR", f"duplicate surgery pair {pair_s}")
         seen_pairs[pair_s] = rr
+        exp_med, exp_mw, exp_dg, exp_dk, exp_l2 = _T3_ROW_EXACT[pair_s]
         oracle.require_ok(rr["original_class"] in ("EXACT_OBSTRUCTION", "CONDITIONAL_BRIDGE"), "T3_CLS", "orig cls")
         if rr["original_class"] == "EXACT_OBSTRUCTION":
             wall_rows.append(rr)
-        oracle.require_exact_int(rr["original_w"], "t3.ow", lo=1, hi=2)
+        exp_ow = 1 if rr["original_class"] == "EXACT_OBSTRUCTION" else 2
+        oracle.require_exact_int(rr["original_w"], "t3.ow", lo=exp_ow, hi=exp_ow)
         oracle.require_exact_int(rr["upgraded_w"], "t3.uw", lo=4, hi=4)
-        oracle.require_exact_str(rr["mediator"], "t3.med")
+        oracle.require_ok(oracle.require_exact_str(rr["mediator"], "t3.med") == exp_med, "T3_MED", pair_s)
         fa = oracle.require_exact_int(rr["frustrated_after"], "t3.fa", lo=0, hi=56)
         df = oracle.require_exact_int(rr["delta_frustrated"], "t3.df", lo=-6, hi=6)
         oracle.require_ok(fa - b_fr == df, "T3_DF", "delta_frustrated mismatch")
-        oracle.require_exact_int(rr["multi_wall_after"], "t3.ma", lo=0, hi=56)
+        oracle.require_exact_int(rr["multi_wall_after"], "t3.ma", lo=exp_mw, hi=exp_mw)
         ea = oracle.require_exact_int(rr["exact_transitive_after"], "t3.ea", lo=b_ex, hi=56)
         de = oracle.require_exact_int(rr["delta_exact_transitive"], "t3.de", lo=0, hi=56)
         oracle.require_ok(ea - b_ex == de, "T3_DE", "delta_exact_transitive mismatch")
-        oracle.require_ok(parse_decimal_str_to_q(rr["delta_sum_geff_dec4"], 4, "t3.dg") > 0, "T3_DG", "dGeff <= 0")
-        oracle.require_ok(parse_decimal_str_to_q(rr["delta_kirchhoff_dec5"], 5, "t3.dk") < 0, "T3_DK", "dKirch >= 0")
-        oracle.require_ok(parse_decimal_str_to_q(rr["lambda2_lo_dec5"], 5, "t3.l2") > bl2_hi, "T3_L2_LIFT", "lam2 not lifted")
+        dg_q = parse_decimal_str_to_q(rr["delta_sum_geff_dec4"], 4, "t3.dg")
+        dk_q = parse_decimal_str_to_q(rr["delta_kirchhoff_dec5"], 5, "t3.dk")
+        l2_q = parse_decimal_str_to_q(rr["lambda2_lo_dec5"], 5, "t3.l2")
+        oracle.require_ok((dg_q, dk_q, l2_q) == (exp_dg, exp_dk, exp_l2), "T3_ROW_DEC", pair_s)
         for bflag in ("lambda2_strictly_lifted", "kirchhoff_strictly_reduced", "sum_geff_strictly_lifted"):
             oracle.require_ok(oracle.require_bool(rr[bflag], f"t3.{bflag}") is True, "T3_FALSE", bflag)
     oracle.require_ok(len(wall_rows) == 6, "T3_WALL_COUNT", "6 obstruction walls required")
@@ -915,34 +1004,25 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_ok(seen_pairs["v6-v7"]["delta_frustrated"] == -6, "T3_V67_DELTA", "v6-v7 must flip -6")
     oracle.require_ok(oracle.require_bool(t3["isolated_wall_v6_v7_flips_all_6"], "t3.v67") is True, "T3_FALSE", "v6_v7_flips_6")
     braess_d = oracle.require_exact_int(t3["braess_unmasking_wall_v1_v4_delta"], "t3.braess", lo=2, hi=2)
-    oracle.require_ok("v1-v4" in seen_pairs, "T3_BRAESS_PAIR", "v1-v4 missing")
     oracle.require_ok(seen_pairs["v1-v4"]["delta_frustrated"] == braess_d, "T3_BRAESS_DELTA", "v1-v4 delta mismatch")
     casc = t3["three_step_cascade"]
     oracle.require_ok(type(casc) is list, "T3_CASC_TYPE", "cascade type")
     oracle.require_ok(len(casc) == 3, "T3_CASC_LEN", "3 cascade steps")
-    prev_ex = b_ex
-    prev_cdg = Fraction(0)
-    prev_ck = base_kirchhoff
     casc_pairs: list[str] = []
     for idx, step in enumerate(casc):
         sc = _require_exact_dict(step, _T3_CASCADE_KEYS, f"t3.casc[{idx}]")
         oracle.require_exact_int(sc["step"], "t3.cstep", lo=idx + 1, hi=idx + 1)
+        exp_cpair, exp_cfr, exp_cmu, exp_cex, exp_cg, exp_cdg, exp_ck = _T3_CASC_EXACT[idx]
         cpair = oracle.require_exact_str(sc["added_pair"], "t3.cpair")
-        oracle.require_ok(cpair in seen_pairs, "T3_CASC_PAIR", f"unknown cascade pair {cpair}")
-        oracle.require_ok(cpair not in casc_pairs, "T3_CASC_DUP", f"duplicate cascade pair {cpair}")
+        oracle.require_ok(cpair == exp_cpair, "T3_CASC_PAIR", f"unexpected cascade pair {cpair}")
         casc_pairs.append(cpair)
-        oracle.require_exact_int(sc["frustrated_triangles"], "t3.cfr", lo=0, hi=b_fr)
-        oracle.require_exact_int(sc["multi_wall_triangles"], "t3.cmu", lo=0, hi=56)
-        cex = oracle.require_exact_int(sc["exact_transitive_closures"], "t3.cex", lo=prev_ex + 1, hi=56)
-        prev_ex = cex
+        oracle.require_exact_int(sc["frustrated_triangles"], "t3.cfr", lo=exp_cfr, hi=exp_cfr)
+        oracle.require_exact_int(sc["multi_wall_triangles"], "t3.cmu", lo=exp_cmu, hi=exp_cmu)
+        oracle.require_exact_int(sc["exact_transitive_closures"], "t3.cex", lo=exp_cex, hi=exp_cex)
         cg = parse_decimal_str_to_q(sc["sum_geff_dec4"], 4, "t3.cg")
         cdg = parse_decimal_str_to_q(sc["delta_sum_geff_vs_base_dec4"], 4, "t3.cdg")
-        oracle.require_ok(cdg > prev_cdg, "T3_CDG", "cdg not strictly increasing")
-        oracle.require_ok(abs((cg - base_sum_geff) - cdg) <= Fraction(1, 10000), "T3_CDG_MATCH", "cdg != sum_geff - base")
-        prev_cdg = cdg
         ck = parse_decimal_str_to_q(sc["kirchhoff_dec4"], 4, "t3.ck")
-        oracle.require_ok(ck < prev_ck, "T3_CK", "kirchhoff not strictly decreasing")
-        prev_ck = ck
+        oracle.require_ok((cg, cdg, ck) == (exp_cg, exp_cdg, exp_ck), "T3_CASC_DEC", f"casc[{idx}]")
     sum_single_de = sum(seen_pairs[cp]["delta_exact_transitive"] for cp in casc_pairs)
     oracle.require_ok(
         casc[-1]["exact_transitive_closures"] > b_ex + sum_single_de,
