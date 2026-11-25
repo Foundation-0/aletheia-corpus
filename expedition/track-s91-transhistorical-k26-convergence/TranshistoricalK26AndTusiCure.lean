@@ -2,7 +2,7 @@
 Track S91: Transhistorical K_26 Convergence & Two-Way Classical-to-Modern Transpositions
 Pure-Init Lean 4.36.0 Formal Companion (zero external imports, zero Mathlib).
 
-Certifies 18 universal theorems across four pillars:
+Certifies 16 universally quantified theorems + 2 exact K_26 ground integer witnesses across four pillars:
   1. Al-Tusi counter-rotating dual-loop curl annihilation, real spectrum, H_2 block split & Law-5 obstruction
   2. Al-Kashi contractive fixed-point cubic Banach margin, repelling cliff & division-free cost separation
   3. Banu Musa / aletheion hysteretic deadband immunity & Ibn al-Nafis septal-cut Rayleigh duality
@@ -165,11 +165,39 @@ theorem kashi_cubic_banach_contraction_margin (p R x y : Int)
   omega
 
 /-- Theorem 9: Honest Law-5 repelling-cliff obstruction for Al-Kashi fixed-point iteration.
-For any p > 0, once 3*x^2 >= p the fixed-point derivative 3*x^2/p >= 1 fails contraction,
-forcing transition to Newton iteration. -/
-theorem kashi_law5_repelling_cliff_obstruction (p x : Int) (hp : 0 < p) (hcliff : p ≤ 3 * (x * x)) :
-    p ≤ 3 * (x * x) ∧ 0 < p := by
-  exact ⟨hcliff, hp⟩
+For any p > 0 and any distinct points 0 <= y < x at or past the repelling cliff (p <= 3*y^2),
+the cubic secant slope strictly exceeds 3*y^2 >= p, so the fixed-point map g(z) = (q + z^3)/p
+strictly expands separation in cleared integer form: 0 < p * (x - y) < x^3 - y^3,
+i.e. |g(x) - g(y)| > |x - y|, forcing transition to Newton iteration. -/
+theorem kashi_law5_repelling_cliff_obstruction (p x y : Int)
+    (hp : 0 < p) (hy : 0 ≤ y) (hxy : y < x) (hcliff : p ≤ 3 * (y * y)) :
+    0 < p * (x - y) ∧ p * (x - y) < x * x * x - y * y * y := by
+  have hdx : 0 < x - y := by omega
+  have hsum : 0 < x + 2 * y := by omega
+  have hpos_lhs : 0 < p * (x - y) := mul_pos_of_pos hp hdx
+  have hgap_pos : 0 < (x - y) * (x + 2 * y) := mul_pos_of_pos hdx hsum
+  have hgap_id : (x - y) * (x + 2 * y) = x * x + x * y + y * y - 3 * (y * y) := by
+    have e1 : (x - y) * (x + 2 * y) = x * (x + 2 * y) - y * (x + 2 * y) := Int.sub_mul x y (x + 2 * y)
+    have e2 : x * (x + 2 * y) = x * x + x * (2 * y) := Int.mul_add x x (2 * y)
+    have e3 : y * (x + 2 * y) = y * x + y * (2 * y) := Int.mul_add y x (2 * y)
+    have e4 : x * (2 * y) = 2 * (x * y) := by
+      calc x * (2 * y) = (x * 2) * y := (Int.mul_assoc x 2 y).symm
+        _ = (2 * x) * y := by rw [Int.mul_comm x 2]
+        _ = 2 * (x * y) := Int.mul_assoc 2 x y
+    have e5 : y * (2 * y) = 2 * (y * y) := by
+      calc y * (2 * y) = (y * 2) * y := (Int.mul_assoc y 2 y).symm
+        _ = (2 * y) * y := by rw [Int.mul_comm y 2]
+        _ = 2 * (y * y) := Int.mul_assoc 2 y y
+    have e6 : y * x = x * y := Int.mul_comm y x
+    omega
+  have hslope : 0 < (x * x + x * y + y * y) - p := by omega
+  have hprod : 0 < ((x * x + x * y + y * y) - p) * (x - y) := mul_pos_of_pos hslope hdx
+  have hdist : ((x * x + x * y + y * y) - p) * (x - y) =
+      (x * x + x * y + y * y) * (x - y) - p * (x - y) :=
+    Int.sub_mul (x * x + x * y + y * y) p (x - y)
+  have hfac : x * x * x - y * y * y = (x * x + x * y + y * y) * (x - y) :=
+    kashi_cubic_difference_factorization x y
+  exact ⟨hpos_lhs, by omega⟩
 
 /-- Theorem 10: Division-free silicon arithmetic separation (Al-Kashi vs. Newton).
 For every k >= 1 iterations, Al-Kashi uses 3*k multiply-add ops with 0 divisions,
@@ -215,7 +243,7 @@ theorem k26_cross_millennium_schur_boost_strict (w_m a b : Int)
 
 /-- Theorem 15: Exact universal complete-graph triangle-destruction identity for any (N, S).
 2 * (C(N,3) - C(S,3) - C(N-S,3)) = S*(N-S)*(N-2), expressed in exact cleared integer form
-6*(N*(N-1)*(N-2) - S*(S-1)*(S-2) - (N-S)*(N-S-1)*(N-S-2)) = 18*S*(N-S)*(N-2). -/
+N*(N-1)*(N-2) - S*(S-1)*(S-2) - (N-S)*(N-S-1)*(N-S-2) = 3*S*(N-S)*(N-2). -/
 theorem k26_silo_cut_edge_triangle_destruction_exact (N S : Int) :
     N * (N - 1) * (N - 2) - S * (S - 1) * (S - 2) - (N - S) * (N - S - 1) * (N - S - 2) =
       3 * S * (N - S) * (N - 2) := by

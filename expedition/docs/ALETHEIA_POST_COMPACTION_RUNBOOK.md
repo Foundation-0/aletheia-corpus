@@ -31,12 +31,23 @@
   - **CPU:** Intel Core i9-11900H (8C/16T @ 4.90 GHz, 24 MiB L3, full **AVX-512** incl. `avx512_vnni`/`vbmi`/`vpopcntdq`)
   - **Memory:** **`31 GiB` RAM** + **`62 GiB` swap** (`31 GiB` zram0 + `31 GiB` swapfile) | **NVMe:** `954 GiB` Samsung Btrfs (`~900 GiB` free) + `1.8 TiB` USB `ALETHEIA_DATA`
   - **GPU:** **NVIDIA GeForce RTX 3080 Laptop GPU** (`GA104M`, CC `8.6`, 48 SMs, `8 GiB` GDDR6 `356.6 GB/s` STREAM Triad, `17.15 TFLOPS` FP32, `41.29 TOPS` INT8 `dp4a`, CUDA `13.4`, `PyTorch 2.15+cu132` + `Triton 3.9.0` in `~/.venvs/aletheia-gpu`, Intel TigerLake-H iGPU driving both `eDP-1` `3840x2160` + `DP-3` `3840x1100` ScreenPad Plus -> zero desktop contention on dGPU!)
-  - **Toolchains (`~/.local/bin`):** `mlos` (`Moissanite-Labs/ml-os`), `aletheia-py` (`~/.venvs/aletheia-gpu`), `lean`/`lake`/`elan` (**Lean `4.36.0` live kernel-checked!**), `rustc`/`cargo` (**Rust `1.100.0`**), `nvcc 13.4.92`, **`vibe 3.1.4`** (`mistral-large-4`, `zai-glm-5-3`, `glm-5.3-flash`, `deepseek-v4.1-flash` — always pass `--model <id>` explicitly!).
+  - **Toolchains (`~/.local/bin`):** `mlos` (`Moissanite-Labs/ml-os`), `aletheia-py` (`~/.venvs/aletheia-gpu`), `lean`/`lake`/`elan` (**Lean `4.36.0` live kernel-checked!**), `rustc`/`cargo` (**Rust `1.100.0`**), `nvcc 13.4.92`, **`vibe 3.1.4`** (always pass `--model <ID>` explicitly using the verified live 4-tier catalog below!).
 - **Raised Exoskeleton Concurrency Caps:**
   - **MAX `12–13` active swarm workers** (all `13` workers can run simultaneously with `> 12 GiB` RAM headroom; keep `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1` inside CPU worker tasks to avoid oversubscribing 16 logical threads).
   - **ZERO `@all` posts** on the board — `@mention` only the exact targeted workers.
   - **GPU Mutual Exclusion (Ring-0):** Wrap EVERY CUDA/PyTorch/Triton experiment in **`mlos gpu-lease --mode train`** (plus `mlos stamp-run --zone B` for provenance receipts); check `/sys/class/power_supply/AC0/online` before sustained >30s GPU sweeps (battery caps RTX 3080 TGP at `~55W` `SwPowerCap`; AC unlocks `80–110W`).
-  - **Tri-Continent 4-Family External Audits:** Run up to **`2–3` concurrent `vibe --model <explicit-id>`** verifiers/collaborators (`mistral-large-4`, `zai-glm-5-3`, `deepseek-v4.1-flash`) alongside the US Neon swarm, deleting temporary `/home/shahid/.cache/aletheia-snaps/*` immediately after each audit.
+- **7-Family Multi-Continent Collaborator & Verifier Council (SOP-11 — Anti-Monoculture Mandate; User-Authorized Aggressive Deployment):**
+  Never run an entire research or verification wave solely on one model family. Actively and liberally deploy across ALL 7 live model families (always exporting `PYTHONDONTWRITEBYTECODE=1` on read-only external CLI audits and cleaning `/home/shahid/.cache/aletheia-snaps/*` once durable verdicts are logged):
+  | Channel / Tier | Verified Live Model ID | Architecture / Family | Speed–Intelligence Role |
+  |---|---|---|---|
+  | **Native Swarm (Core)** | `gemini-4-neon-xhigh` / `gemini-4-hydrogen-xhigh` | Google Gemini 4 | Core swarm orchestration, multi-track builds, verification |
+  | **Native Swarm (Claude)** | `claude-opus-5-5-high` / `claude-sonnet-5-5-high` | Anthropic Claude 5.5 | **System design, elegant code & clean architecture**, formal elegance, cross-org PR craft |
+  | **xAI Grok CLI (Heavy)** | `grok -m grok-4.7 --reasoning-effort high` | xAI Grok 4.7 | **Hardcore physical, thermal, structural, manufacturing & bare-metal silicon engineering** (`aska-physical/optifab`, trusses/CFRP/cooling, PTX/C11/Rust) |
+  | **xAI Grok CLI (Fast)** | `grok -m grok-4.7-build-fast` | xAI Grok 4.7 Fast | Rapid hardcore systems/build auditing, pre-freeze engineering checks |
+  | **Vibe Tier 1 (Heavy)** | `vibe --model mistral-large-4-0` | Mistral Large 4 (Europe) | Deepest alternating reasoning, frontier math/systems synthesis, steelmanning (`$250` budget) |
+  | **Vibe Tier 2 (Heavy-Mid)** | `vibe --model zai-glm-5-3` | GLM 5.3 (East Asia) | Independent cross-family adversarial verification, proof/code audit |
+  | **Vibe Tier 3 (Smart Fast)** | `vibe --model zai-glm-5-3-flash` | GLM 5.3 Flash (East Asia) | Smart rapid cross-family code/PR review, Lean R12 red-teaming, bug hunting |
+  | **Vibe Tier 4 (Bulk)** | `vibe --model deepseek-v4-1-flash-1017` | DeepSeek V4.1 Flash (East Asia) | Superspeed bulk technical sweeps, multi-file parity/R11/gate scans |
 
 ## Step 5 — Live GitHub Safety, Early-Dissemination & Non-Bypass Checklist
 - Before EVERY GitHub push/PR/review/comment: verify live `isPrivate`, `state`, `isDraft`, `headRefOid`, and `mergeable`.

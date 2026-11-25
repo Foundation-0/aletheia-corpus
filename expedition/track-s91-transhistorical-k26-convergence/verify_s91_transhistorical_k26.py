@@ -3,7 +3,7 @@
 
 100% pure Python 3 stdlib, zero IEEE-754 floats, zero bare asserts, zero .isdigit(),
 zero mathematical RNG (secrets.token_hex used strictly for atomic temp filenames).
-Full R10+ Lean 4 static & live private-temp-copy hardening from day 1.
+Full R11+ Lean 4 static & live private-temp-copy (LEAN_PATH/LEAN_OPTS scrubbed) hardening.
 """
 from __future__ import annotations
 
@@ -69,18 +69,101 @@ _PINNED_KEYS = frozenset({
     "lean_theorem_names",
 })
 _NODE_KEYS = frozenset({"id", "era", "label", "source_rel", "source_sha256"})
+_K26_NODE_IDS = frozenset(row["id"] for row in oracle.K26_NODES)
+_CROSS_PAIR_LABELS: dict[str, str] = {
+    f"{oracle.K26_NODES[u]['id']}-{oracle.K26_NODES[v]['id']}": lbl
+    for (u, v), lbl in oracle.CROSS_OBSTRUCTION_LABELS.items()
+}
 
-# Full R10+ Lean 4 static trust-escape rules (pure-Init file: no quotes, guillemets, macros, imports, +native)
+# Frozen on-disk artifact SHA-256 pins (enforced in BOTH SEC/FR0 and FR1)
+EXPECTED_ANCHOR_SHA256 = "8e09f6f981941f77a5e9778d92336f225fad1f31d8cffa5a4c51f152757acd0d"
+EXPECTED_LEAN_SOURCE_SHA256 = "81922b3cf483fc42a51e37e3403448db5bbf51987e0158d82ddaee6ed12a1d29"
+EXPECTED_TOOLCHAIN_SHA256 = "582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a"
+EXPECTED_LAKEFILE_SHA256 = "bf19267efb49a34c164dcb6e3d08794276fb955f662f6532e6ab058b3353735c"
+
+_P1_KEYS = frozenset({"anchor_sha256", "upstream_commit_sha", "upstream_best_json_sha256", "exact_q_witnesses", "live_300_puzzle_summary"})
+_P1_WITNESS_KEYS = frozenset({"planar_tusi_couple", "s76_elliptic_curl", "law5_nonnormal_destabilization"})
+_P1_W_PLANAR_KEYS = frozenset({
+    "discriminant_nonneg", "discriminant_t_q", "h2_off_diag_zero", "k12_q",
+    "k_fro_sq_q", "m_fro_sq_q", "pythagorean_exact", "t11_q", "t12_q", "t22_q", "t_fro_sq_q",
+})
+_P1_W_EIG_KEYS = _P1_W_PLANAR_KEYS | frozenset({"t_eigenvalues_q", "t_rho_q"})
+_P1_W_LAW5_KEYS = _P1_W_EIG_KEYS | frozenset({"destabilizes_contractive_loop", "raw_rho_q"})
+_P1_L300_KEYS = frozenset({
+    "bendixson_bound_verified_count", "cx_median_error_reduction_sci", "disparity_collapse_factor_sci",
+    "law5_cs21_jvp_cost_multiplier", "law5_norm2_tusi_lt_norm2_raw_count", "law5_rho_median_lift_pct_dec2",
+    "law5_rho_tusi_gt_rho_raw_count", "law5_tusi_contractive_count", "n_puzzles", "norm2_median_drop_pct_dec2",
+    "raw_complex_dominant_count", "raw_cx_vs_re_disparity_sci", "raw_pi60_cx_median_dec6",
+    "skew_fro_fraction_median_dec6", "tusi_complex_dominant_count", "tusi_cx_improved_count",
+    "tusi_cx_vs_re_disparity_dec4", "tusi_max_abs_imag_sci", "tusi_max_normality_dev_sci",
+    "tusi_pi60_cx_median_sci", "twin_h2_block_diag_max_err_sci", "worst_puzzle_id",
+    "worst_puzzle_raw_err_dec6", "worst_puzzle_tusi_err_sci",
+})
+_P2_KEYS = frozenset({"narrow_range_p45_witness", "sin_1deg_unscaled_witness", "law5_near_cliff_newton_wins", "law5_post_cliff_kashi_diverges"})
+_P2_NR_KEYS = frozenset({
+    "chebyshev_deg3_err_dec15", "exact_root_q", "kashi_2step_beats_deg3_poly", "kashi_3step_fdivs",
+    "kashi_3step_ops", "kashi_step_errs_dec15", "lipschitz_q", "newton_3step_fdivs", "newton_3step_ops",
+    "newton_step_errs_dec15", "p_q", "q_q", "radius_q",
+})
+_P2_SIN_KEYS = frozenset({"lipschitz_q", "p_q", "q_q", "radius_q", "sin_1deg_3step_dec10", "step3_delta_dec12"})
+_P2_NC_KEYS = frozenset({"exact_root_q", "kashi_3step_err_dec6", "newton_3step_err_dec12", "newton_beats_kashi_by_1000x", "p_q", "q_q", "slope_at_root_q"})
+_P2_PC_KEYS = frozenset({"exact_root_q", "init_err_q", "kashi_3step_err_dec6", "kashi_strictly_diverges", "newton_3step_err_dec12", "newton_strictly_converges", "p_q", "q_q", "slope_at_root_q"})
+_P3_KEYS = frozenset({"banu_musa_aletheion_thermal", "ibn_al_nafis_septal_firewall"})
+_P3_BM_KEYS = frozenset({
+    "aletheion_guard_sha256", "aletheion_thermal_receipt_sha256", "cpu_deadband_c", "cpu_restore_c", "cpu_shed_c",
+    "gpu_deadband_c", "gpu_restore_c", "gpu_shed_c", "hysteretic_deadband_switches",
+    "law5_analog_vs_discrete_obstruction", "live_cpu_rosen_discriminant_q", "live_gpu_rosen_discriminant_q",
+    "restore_hold_s", "shed_hold_s", "zero_deadband_chatter_switches",
+})
+_P3_NF_KEYS = frozenset({
+    "galen_foster_q", "galen_g_eff_rv_lv_q", "galen_inertia", "galen_pulmonary_frac_q", "galen_shunt_bypass_frac_q",
+    "law5_valved_asymmetry_obstruction", "nafis_foster_q", "nafis_g_eff_rv_lv_q", "nafis_inertia",
+    "nafis_pulmonary_frac_q", "nafis_shunt_bypass_frac_q", "rayleigh_conductance_drop_q",
+})
+_P4_KEYS = frozenset({
+    "all_325_pairs_strictly_compounded", "cross_millennium_schur_compounding", "edge_class_counts",
+    "edge_era_counts", "foster_sum_q", "higher_order_simplices", "kirchhoff_index_dec4", "laplacian_inertia",
+    "max_compounding_gain_dec4", "max_compounding_pair", "min_compounding_gain_dec4", "min_compounding_pair",
+    "n_classical_nodes", "n_edges", "n_modern_nodes", "n_nodes", "silo_cut_destruction",
+    "t3_cross_millennium_blowup", "total_conductance",
+})
+_P4_ECC_KEYS = frozenset({"EXACT_COMMUTE", "CONDITIONAL_BRIDGE", "EXACT_OBSTRUCTION"})
+_P4_EEC_KEYS = frozenset({"modern_modern", "classical_classical", "cross_millennium"})
+_P4_XM_KEYS = frozenset({
+    "all_120_modern_pairs_boosted_by_classical", "all_45_classical_pairs_boosted_by_modern",
+    "classical_boost_max_pct_dec2", "classical_boost_median_pct_dec2", "classical_boost_min_pct_dec2",
+    "isolated_k10_foster_q", "isolated_k10_inertia", "isolated_k16_foster_q", "isolated_k16_inertia",
+    "modern_boost_max_pct_dec2", "modern_boost_median_pct_dec2", "modern_boost_min_pct_dec2",
+})
+_P4_HO_KEYS = frozenset({
+    "order2_triangle_counts", "order2_triangles_total", "order3_bianchi_coboundary_zero_all",
+    "order3_k4_exact_locks", "order3_tetrahedra_total", "order4_5cells_obstruction_hist",
+    "order4_5cells_total", "order4_5cells_zero_obstruction", "order4_k5_exact_locks",
+})
+_P4_TRI_KEYS = frozenset({"EXACT_TRANSITIVE", "CONDITIONAL_CLEAN", "FRUSTRATED_ODD_Z2", "MULTI_WALL_EVEN"})
+_P4_SC_KEYS = frozenset({"balanced_13_13", "era_silo_16_10"})
+_P4_CUT_ORDER_KEYS = frozenset({"order1_edges", "order2_triangles", "order3_tetrahedra", "order4_5cells"})
+_P4_CUT_ENTRY_KEYS = frozenset({"destroyed", "total", "destroyed_pct_dec2"})
+_P4_T3_KEYS = frozenset({"cross_obstructions_ranked", "ranked_edges", "sherman_morrison_matches_direct_inversion_on_top1"})
+_P4_T3_ROW_KEYS = frozenset({
+    "pair", "obstruction", "incident_triangles_flipped", "frustrated_resolved",
+    "clean_frustrated", "net_frustrated_reduction", "r_eff_before_dec6",
+    "delta_kirchhoff_q", "delta_kirchhoff_dec6",
+})
+
+# Full R12+ Lean 4 static trust-escape rules (pure-Init file: no quotes, guillemets, macros, imports, +native, set_option, panic!/unreachable!)
 _LEAN4_BANNED_RE = re.compile(
-    r"(?<!\.)\b(?:sorry|admit|axiom|unsafe|native_decide|sorryAx|ofReduceBool|ofReduceNat|"
+    r"\b(?:sorry|admit|axiom|unsafe|native_decide|sorryAx|ofReduceBool|ofReduceNat|"
     r"trustCompiler|mkSorry|run_cmd|run_meta|initialize|builtin_initialize|"
-    r"macro|macro_rules|elab|elab_rules|syntax|declare_syntax_cat|interpolatedStr|dbg_trace|throwError|"
-    r"notation|prefix|infix|infixl|infixr|postfix|csimp|opaque)\b"
+    r"macro|macro_rules|elab|elab_rules|syntax|declare_syntax_cat|interpolatedStr|"
+    r"dbg_trace|dbgTrace|dbgTraceVal|dbgTraceValId|dbgTraceIfShared|dbgSleep|dbgStackTrace|"
+    r"panicWithPosWithDecl|throwError|set_option|"
+    r"notation|prefix|infix|infixl|infixr|postfix|csimp|opaque|partial)\b"
+    r"|\b(?:panic|unreachable)!(?![\w'!?])"
     r"|\bdebug\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry)\b"
-    r"|(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:extern|implemented_by)\b"
-    r"|\bpartial\s+(?:def|instance|abbrev)\b"
-    r"|(?<!\w)\+\s*native\b|\bnative\s*:=(?!\s*false\s*(?:[),}]|\n|\Z))|\bDecide(?:Config|\.Config)\b|\bdecide\s*\(\s*config\b"
-    r"|#(?:eval!?(?![\w'!?])|reduce(?![\w'!?])|exit(?![\w'!?])|print(?![\w'!?])(?!\s+axioms[ \t]+[A-Za-z_]))"
+    r"|(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:extern|implemented_by|export|init|builtin_init)\b"
+    r"|(?<!\w)\+\s*native\b|\bnative\b(?!\s*:=\s*(?:Bool\.)?false\s*[),}])|\bDecide(?:Config|\.Config)\b|\bconfig\s*:="
+    r"|#(?:eval!?(?![\w'!?])|reduce(?![\w'!?])|exit(?![\w'!?])|guard(?:_msgs)?(?![\w'!?])|check(?![\w'!?])|synth(?![\w'!?])|print(?![\w'!?])(?!\s+axioms[ \t]+[A-Za-z_]))"
     r"|(?:^|\n)[ \t]*(?:(?:public|private|meta)\s+)*import\s+"
     r'|["«»]',
     flags=re.DOTALL,
@@ -410,7 +493,7 @@ def _require_exact_dict(obj: Any, keys: frozenset[str], label: str) -> dict[str,
 
 
 # ---------------------------------------------------------------------------
-# Live Lean 4.36.0 (Zero-TOCTOU Private Temp Copy) & R10+ Static Lean Gate
+# Live Lean 4.36.0 (Zero-TOCTOU Private Temp Copy) & R11+ Static Lean Gate
 # ---------------------------------------------------------------------------
 
 def _strip_lean4_for_static_gate(source: str) -> str:
@@ -491,19 +574,24 @@ def verify_lean4_file_live(lean_path: Path) -> dict[str, Any]:
         raise oracle.S91Error("INVALID_UTF8", "Lean source not UTF-8") from exc
     static_gate_lean4_source(src)
     lean_bin = resolve_lean_binary()
+    clean_env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("LEAN_PATH", "LEAN_OPTS", "ELAN_TOOLCHAIN", "ELAN_HOME", "LEAN_CC")
+    }
     try:
-        v_proc = subprocess.run([lean_bin, "--version"], capture_output=True, text=True, timeout=30, check=False)
+        v_proc = subprocess.run([lean_bin, "--version"], capture_output=True, text=True, timeout=30, check=False, env=clean_env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise oracle.S91Error("LEAN_EXEC_ERROR", "lean --version failed") from exc
     oracle.require_ok(v_proc.returncode == 0 and "4.36.0" in v_proc.stdout, "LEAN_VERSION_MISMATCH", "Lean 4.36.0 required")
 
-    # Zero-TOCTOU: elaborate exact audited bytes from a private 0o700 temp dir
+    # Zero-TOCTOU: elaborate exact audited bytes from a private 0o700 temp dir with scrubbed LEAN_PATH/LEAN_OPTS
     with tempfile.TemporaryDirectory(prefix="s91_lean_") as tmp_dir:
         os.chmod(tmp_dir, 0o700)
         tmp_lean = Path(tmp_dir) / "TranshistoricalK26AndTusiCure.lean"
         write_regular_bytes_safe(tmp_lean, raw, "tmp_lean")
         try:
-            proc = subprocess.run([lean_bin, str(tmp_lean)], capture_output=True, text=True, timeout=120, check=False)
+            proc = subprocess.run([lean_bin, str(tmp_lean)], capture_output=True, text=True, timeout=120, check=False, env=clean_env)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise oracle.S91Error("LEAN_EXEC_ERROR", "lean elaboration failed") from exc
 
@@ -563,8 +651,35 @@ def _require_inertia(val: Any, expected: list[int], label: str) -> None:
     oracle.require_ok(val == expected, "INERTIA_MISMATCH", f"{label}: expected {expected}")
 
 
+def _require_node_pair(val: Any, label: str) -> str:
+    s = oracle.require_exact_str(val, label)
+    parts = s.split("-")
+    oracle.require_ok(
+        len(parts) == 2 and parts[0] in _K26_NODE_IDS and parts[1] in _K26_NODE_IDS and parts[0] != parts[1],
+        "INVALID_NODE_PAIR",
+        label,
+    )
+    return s
+
+
+def _audit_silo_cut(cut_obj: Any, expected_destroyed: tuple[int, int, int, int], label: str) -> None:
+    cut = _require_exact_dict(cut_obj, _P4_CUT_ORDER_KEYS, label)
+    specs = (
+        ("order1_edges", expected_destroyed[0], 325),
+        ("order2_triangles", expected_destroyed[1], 2600),
+        ("order3_tetrahedra", expected_destroyed[2], 14950),
+        ("order4_5cells", expected_destroyed[3], 65780),
+    )
+    for order_k, exp_d, exp_tot in specs:
+        entry = _require_exact_dict(cut[order_k], _P4_CUT_ENTRY_KEYS, f"{label}.{order_k}")
+        oracle.require_exact_int(entry["destroyed"], f"{label}.{order_k}.d", lo=exp_d, hi=exp_d)
+        oracle.require_exact_int(entry["total"], f"{label}.{order_k}.t", lo=exp_tot, hi=exp_tot)
+        exp_pct = oracle.dec_from_q(Fraction(exp_d * 100, exp_tot), 2)
+        oracle.require_ok(entry["destroyed_pct_dec2"] == exp_pct, "PILLAR4_SILO_PCT", f"{label}.{order_k}")
+
+
 def secondary_audit_payload(payload: Any) -> dict[str, Any]:
-    """Fail-closed semantic & algebraic auditor enforced under BOTH full_replay=True and False."""
+    """Fail-closed field-complete semantic & algebraic auditor enforced under BOTH full_replay=True and False."""
     oracle.require_ok(type(payload) is dict, "INVALID_PAYLOAD_TYPE", "payload must be exact dict")
     oracle.validate_strict_json_tree(payload, "payload")
     _require_exact_dict(payload, _PAYLOAD_KEYS, "payload")
@@ -576,58 +691,73 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     pa = _require_exact_dict(payload["pinned_artifacts"], _PINNED_KEYS, "pinned_artifacts")
     oracle.require_ok(pa["heritage_corpus_commit_sha"] == oracle.HERITAGE_CORPUS_SHA, "SCHEMA_MISMATCH", "heritage_sha")
     oracle.require_ok(pa["anchor_file"] == "s91_tusi_circularep_live_anchor.json", "SCHEMA_MISMATCH", "anchor_file")
-    oracle.require_hex64(pa["anchor_sha256"], "anchor_sha256")
+    oracle.require_ok(pa["anchor_sha256"] == EXPECTED_ANCHOR_SHA256, "PINNED_SHA_MISMATCH", "anchor_sha256")
     oracle.require_ok(pa["lean_source"] == "TranshistoricalK26AndTusiCure.lean", "SCHEMA_MISMATCH", "lean_source")
-    oracle.require_hex64(pa["lean_source_sha256"], "lean_source_sha256")
+    oracle.require_ok(pa["lean_source_sha256"] == EXPECTED_LEAN_SOURCE_SHA256, "PINNED_SHA_MISMATCH", "lean_source_sha256")
     oracle.require_ok(pa["lean_toolchain"] == oracle.EXPECTED_LEAN_TOOLCHAIN, "SCHEMA_MISMATCH", "lean_toolchain")
-    oracle.require_hex64(pa["lean_toolchain_sha256"], "lean_toolchain_sha256")
-    oracle.require_hex64(pa["lakefile_sha256"], "lakefile_sha256")
+    oracle.require_ok(pa["lean_toolchain_sha256"] == EXPECTED_TOOLCHAIN_SHA256, "PINNED_SHA_MISMATCH", "lean_toolchain_sha256")
+    oracle.require_ok(pa["lakefile_sha256"] == EXPECTED_LAKEFILE_SHA256, "PINNED_SHA_MISMATCH", "lakefile_sha256")
     thm_n = oracle.require_exact_int(
         pa["lean_theorem_count"], "lean_theorem_count", lo=len(oracle.LEAN_THEOREM_NAMES), hi=len(oracle.LEAN_THEOREM_NAMES)
     )
     thms = pa["lean_theorem_names"]
     oracle.require_ok(type(thms) is list and tuple(thms) == oracle.LEAN_THEOREM_NAMES, "THEOREM_LIST_MISMATCH", "lean_theorem_names")
 
-    # 26 Nodes
+    # 26 Pinned Nodes (exact dict & exact pin match against K26_NODES)
     nodes = payload["k26_nodes"]
     oracle.require_ok(type(nodes) is list and len(nodes) == 26, "INVALID_NODES", "26 nodes required")
     for idx, nd in enumerate(nodes):
         row = _require_exact_dict(nd, _NODE_KEYS, f"node[{idx}]")
-        exp_id = f"m{idx:02d}" if idx < 16 else f"h{idx - 16:02d}"
-        exp_era = "modern" if idx < 16 else "classical"
-        oracle.require_ok(row["id"] == exp_id and row["era"] == exp_era, "INVALID_NODE_ID", f"node[{idx}]")
-        oracle.require_hex64(row["source_sha256"], f"node[{idx}].sha")
+        oracle.require_ok(row == oracle.K26_NODES[idx], "INVALID_NODE_PIN", f"node[{idx}]")
 
     # Pillar 1: Al-Tusi Counter-Rotating Dual-Loop Cure + Law-5 Trade-off
-    p1 = _require_exact_dict(
-        payload["pillar1_tusi_circularep_cure"],
-        frozenset({"anchor_sha256", "upstream_commit_sha", "upstream_best_json_sha256", "exact_q_witnesses", "live_300_puzzle_summary"}),
-        "pillar1",
-    )
-    oracle.require_ok(p1["anchor_sha256"] == pa["anchor_sha256"], "PILLAR1_ANCHOR_SHA", "anchor sha mismatch")
+    p1 = _require_exact_dict(payload["pillar1_tusi_circularep_cure"], _P1_KEYS, "pillar1")
+    oracle.require_ok(p1["anchor_sha256"] == EXPECTED_ANCHOR_SHA256, "PILLAR1_ANCHOR_SHA", "anchor sha mismatch")
     oracle.require_ok(p1["upstream_commit_sha"] == oracle.CIRCULAREP_COMMIT_SHA, "PILLAR1_COMMIT", "commit mismatch")
     oracle.require_ok(p1["upstream_best_json_sha256"] == oracle.CIRCULAREP_BEST_SHA, "PILLAR1_BEST", "best sha mismatch")
-    w1 = _require_exact_dict(
-        p1["exact_q_witnesses"],
-        frozenset({"planar_tusi_couple", "s76_elliptic_curl", "law5_nonnormal_destabilization"}),
-        "p1.witnesses",
-    )
-    for wname in ("planar_tusi_couple", "s76_elliptic_curl", "law5_nonnormal_destabilization"):
-        ww = w1[wname]
-        oracle.require_ok(type(ww) is dict, "PILLAR1_WITNESS", wname)
+    w1 = _require_exact_dict(p1["exact_q_witnesses"], _P1_WITNESS_KEYS, "p1.witnesses")
+    for wname, wkeys in (
+        ("planar_tusi_couple", _P1_W_PLANAR_KEYS),
+        ("s76_elliptic_curl", _P1_W_EIG_KEYS),
+        ("law5_nonnormal_destabilization", _P1_W_LAW5_KEYS),
+    ):
+        ww = _require_exact_dict(w1[wname], wkeys, f"p1.{wname}")
+        t11 = parse_canonical_rational_str(ww["t11_q"], f"{wname}.t11")
+        t12 = parse_canonical_rational_str(ww["t12_q"], f"{wname}.t12")
+        t22 = parse_canonical_rational_str(ww["t22_q"], f"{wname}.t22")
+        k12 = parse_canonical_rational_str(ww["k12_q"], f"{wname}.k12")
         disc = parse_canonical_rational_str(ww["discriminant_t_q"], f"{wname}.disc")
-        mf = parse_canonical_rational_str(ww["m_fro_sq_q"], f"{wname}.mf")
         tf = parse_canonical_rational_str(ww["t_fro_sq_q"], f"{wname}.tf")
         kf = parse_canonical_rational_str(ww["k_fro_sq_q"], f"{wname}.kf")
-        oracle.require_ok(disc >= 0, "PILLAR1_DISC", wname)
+        mf = parse_canonical_rational_str(ww["m_fro_sq_q"], f"{wname}.mf")
+        oracle.require_ok(disc == (t11 + t22) ** 2 - 4 * (t11 * t22 - t12 * t12), "PILLAR1_DISC", wname)
+        oracle.require_ok(tf == t11 * t11 + 2 * t12 * t12 + t22 * t22, "PILLAR1_TF", wname)
+        oracle.require_ok(kf == 2 * k12 * k12, "PILLAR1_KF", wname)
         oracle.require_ok(mf == tf + kf, "PILLAR1_PYTH", wname)
-        oracle.require_ok(oracle.require_bool(ww["pythagorean_exact"], f"{wname}.pyth") is True, "PILLAR1_PYTH_FLAG", wname)
+        oracle.require_ok(
+            all(oracle.require_bool(ww[fk], f"{wname}.{fk}") for fk in ("discriminant_nonneg", "h2_off_diag_zero", "pythagorean_exact")),
+            "PILLAR1_WITNESS_FLAGS",
+            wname,
+        )
+        if "t_eigenvalues_q" in ww:
+            eigs = ww["t_eigenvalues_q"]
+            oracle.require_ok(type(eigs) is list and len(eigs) == 2, "PILLAR1_EIGS", wname)
+            e0 = parse_canonical_rational_str(eigs[0], f"{wname}.e0")
+            e1 = parse_canonical_rational_str(eigs[1], f"{wname}.e1")
+            oracle.require_ok(e0 + e1 == t11 + t22 and e0 * e1 == t11 * t22 - t12 * t12, "PILLAR1_VIETA", wname)
+            oracle.require_ok(parse_canonical_rational_str(ww["t_rho_q"], f"{wname}.trho") == max(abs(e0), abs(e1)), "PILLAR1_TRHO", wname)
     oracle.require_ok(parse_canonical_rational_str(w1["planar_tusi_couple"]["t12_q"], "planar.t12") == 0, "PILLAR1_PLANAR", "planar curl != 0")
+    oracle.require_ok(parse_canonical_rational_str(w1["planar_tusi_couple"]["k12_q"], "planar.k12") != 0, "PILLAR1_PLANAR_K", "planar skew == 0")
+    oracle.require_ok(parse_canonical_rational_str(w1["s76_elliptic_curl"]["t_rho_q"], "ell.trho") < 1, "PILLAR1_ELLIPTIC", "elliptic rho >= 1")
     oracle.require_ok(parse_canonical_rational_str(w1["law5_nonnormal_destabilization"]["t_rho_q"], "nn.trho") > 1, "PILLAR1_LAW5", "destab rho <= 1")
     oracle.require_ok(parse_canonical_rational_str(w1["law5_nonnormal_destabilization"]["raw_rho_q"], "nn.rrho") < 1, "PILLAR1_LAW5", "raw rho >= 1")
+    oracle.require_ok(
+        oracle.require_bool(w1["law5_nonnormal_destabilization"]["destabilizes_contractive_loop"], "nn.destab") is True,
+        "PILLAR1_LAW5_FLAG",
+        "destabilizes_contractive_loop",
+    )
 
-    l300 = p1["live_300_puzzle_summary"]
-    oracle.require_ok(type(l300) is dict, "PILLAR1_L300", "live_300_puzzle_summary dict")
+    l300 = _require_exact_dict(p1["live_300_puzzle_summary"], _P1_L300_KEYS, "p1.l300")
     oracle.require_exact_int(l300["n_puzzles"], "l300.n", lo=300, hi=300)
     oracle.require_exact_int(l300["raw_complex_dominant_count"], "l300.raw_cx", lo=39, hi=39)
     oracle.require_exact_int(l300["tusi_complex_dominant_count"], "l300.tusi_cx", lo=0, hi=0)
@@ -637,106 +767,232 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_exact_int(l300["law5_rho_tusi_gt_rho_raw_count"], "l300.rhogt", lo=300, hi=300)
     oracle.require_exact_int(l300["law5_tusi_contractive_count"], "l300.contr", lo=300, hi=300)
     oracle.require_exact_int(l300["law5_cs21_jvp_cost_multiplier"], "l300.jvp", lo=2, hi=2)
+    raw_pi = oracle.parse_decimal_or_sci_to_q(l300["raw_pi60_cx_median_dec6"], "l300.raw_pi")
+    tusi_pi = oracle.parse_decimal_or_sci_to_q(l300["tusi_pi60_cx_median_sci"], "l300.tusi_pi")
     red_q = oracle.parse_decimal_or_sci_to_q(l300["cx_median_error_reduction_sci"], "l300.red")
+    oracle.require_ok(0 < tusi_pi < raw_pi, "PILLAR1_PI_ORDER", "pi60 median ordering")
     oracle.require_ok(red_q > Fraction(1_000_000, 1), "PILLAR1_REDUCTION", "expected >1e6x error reduction")
-    im_q = oracle.parse_decimal_or_sci_to_q(l300["tusi_max_abs_imag_sci"], "l300.im")
-    oracle.require_ok(im_q == 0, "PILLAR1_IMAG", "Tusi max |Im| must be 0")
+    oracle.require_ok(abs(red_q * tusi_pi - raw_pi) < raw_pi * Fraction(1, 1000), "PILLAR1_RED_RATIO", "reduction ratio mismatch")
+    raw_disp = oracle.parse_decimal_or_sci_to_q(l300["raw_cx_vs_re_disparity_sci"], "l300.rdisp")
+    tusi_disp = oracle.parse_decimal_or_sci_to_q(l300["tusi_cx_vs_re_disparity_dec4"], "l300.tdisp")
+    coll_q = oracle.parse_decimal_or_sci_to_q(l300["disparity_collapse_factor_sci"], "l300.coll")
+    oracle.require_ok(tusi_disp > 0, "PILLAR1_TDISP", "tusi disparity <= 0")
+    oracle.require_ok(coll_q > Fraction(1_000_000_000, 1), "PILLAR1_COLLAPSE", "expected >1e9x disparity collapse")
+    oracle.require_ok(abs(coll_q * tusi_disp - raw_disp) < raw_disp * Fraction(1, 1000), "PILLAR1_COLL_RATIO", "disparity ratio mismatch")
+    oracle.require_ok(0 < oracle.parse_decimal_or_sci_to_q(l300["norm2_median_drop_pct_dec2"], "l300.n2drop") < 100, "PILLAR1_N2DROP", "norm2 drop pct")
+    oracle.require_ok(0 < oracle.parse_decimal_or_sci_to_q(l300["law5_rho_median_lift_pct_dec2"], "l300.rlift") < 100, "PILLAR1_RHOLIFT", "rho lift pct")
+    oracle.require_ok(0 < oracle.parse_decimal_or_sci_to_q(l300["skew_fro_fraction_median_dec6"], "l300.skew") < 1, "PILLAR1_SKEW", "skew fraction")
+    oracle.require_ok(oracle.parse_decimal_or_sci_to_q(l300["tusi_max_abs_imag_sci"], "l300.im") == 0, "PILLAR1_IMAG", "Tusi max |Im| must be 0")
+    oracle.require_ok(0 <= oracle.parse_decimal_or_sci_to_q(l300["tusi_max_normality_dev_sci"], "l300.ndev") < Fraction(1, 10**12), "PILLAR1_NORMDEV", "normality dev")
+    oracle.require_ok(0 <= oracle.parse_decimal_or_sci_to_q(l300["twin_h2_block_diag_max_err_sci"], "l300.h2err") < Fraction(1, 10**12), "PILLAR1_H2ERR", "H2 block err")
+    worst_id = oracle.require_exact_str(l300["worst_puzzle_id"], "l300.wid")
+    oracle.require_ok(worst_id.startswith("test-") and len(worst_id) > 5, "PILLAR1_WORST_ID", "worst_puzzle_id")
+    w_raw = oracle.parse_decimal_or_sci_to_q(l300["worst_puzzle_raw_err_dec6"], "l300.wraw")
+    w_tusi = oracle.parse_decimal_or_sci_to_q(l300["worst_puzzle_tusi_err_sci"], "l300.wtusi")
+    oracle.require_ok(0 < w_tusi < w_raw, "PILLAR1_WORST_ERR", "worst puzzle error ordering")
 
     # Pillar 2: Al-Kashi Contractive Cubic vs Newton
-    p2 = _require_exact_dict(
-        payload["pillar2_kashi_cubic_vs_newton"],
-        frozenset({"narrow_range_p45_witness", "sin_1deg_unscaled_witness", "law5_near_cliff_newton_wins", "law5_post_cliff_kashi_diverges"}),
-        "pillar2",
-    )
-    nr = p2["narrow_range_p45_witness"]
-    oracle.require_ok(type(nr) is dict, "PILLAR2_NR", "nr dict")
+    p2 = _require_exact_dict(payload["pillar2_kashi_cubic_vs_newton"], _P2_KEYS, "pillar2")
+    nr = _require_exact_dict(p2["narrow_range_p45_witness"], _P2_NR_KEYS, "p2.nr")
+    p_a = parse_canonical_rational_str(nr["p_q"], "nr.p")
+    q_a = parse_canonical_rational_str(nr["q_q"], "nr.q")
+    x_a = parse_canonical_rational_str(nr["exact_root_q"], "nr.x")
+    r_a = parse_canonical_rational_str(nr["radius_q"], "nr.r")
     lip_a = parse_canonical_rational_str(nr["lipschitz_q"], "nr.lip")
-    oracle.require_ok(Fraction(0) < lip_a < Fraction(1, 100), "PILLAR2_LIP", "narrow-range Lipschitz bound")
+    oracle.require_ok(p_a > 0, "PILLAR2_PA", "p_a <= 0")
+    oracle.require_ok(r_a > 0, "PILLAR2_RA", "r_a <= 0")
+    oracle.require_ok(abs(x_a) < r_a, "PILLAR2_XR", "|x_a| >= r_a")
+    oracle.require_ok(p_a * x_a - x_a ** 3 == q_a, "PILLAR2_CUBIC", "cubic residual")
+    oracle.require_ok(lip_a == 3 * r_a * r_a / p_a, "PILLAR2_LIP_EQ", "lipschitz formula")
+    oracle.require_ok(lip_a < Fraction(1, 100), "PILLAR2_LIP", "narrow-range Lipschitz bound")
+    k_errs = nr["kashi_step_errs_dec15"]
+    oracle.require_ok(type(k_errs) is list and len(k_errs) == 3, "PILLAR2_KERRS", "kashi errs len")
+    ke0, ke1, ke2 = (oracle.parse_decimal_or_sci_to_q(e, "nr.ke") for e in k_errs)
+    oracle.require_ok(ke0 > ke1 > ke2 > 0, "PILLAR2_KDEC", "kashi errs decay")
+    n_errs = nr["newton_step_errs_dec15"]
+    oracle.require_ok(type(n_errs) is list and len(n_errs) == 3, "PILLAR2_NERRS", "newton errs len")
+    ne0, ne1, ne2 = (oracle.parse_decimal_or_sci_to_q(e, "nr.ne") for e in n_errs)
+    oracle.require_ok(ke0 > ne0 >= ne1 >= ne2 >= 0, "PILLAR2_NDEC", "newton errs decay")
+    cheb_e = oracle.parse_decimal_or_sci_to_q(nr["chebyshev_deg3_err_dec15"], "nr.cheb")
+    oracle.require_ok(ke1 < cheb_e, "PILLAR2_CHEB", "kashi 2-step >= cheb")
     oracle.require_ok(oracle.require_bool(nr["kashi_2step_beats_deg3_poly"], "nr.beats") is True, "PILLAR2_BEATS", "kashi beats poly")
+    oracle.require_exact_int(nr["kashi_3step_ops"], "nr.kops", lo=9, hi=9)
     oracle.require_exact_int(nr["kashi_3step_fdivs"], "nr.kfdiv", lo=0, hi=0)
+    oracle.require_exact_int(nr["newton_3step_ops"], "nr.nops", lo=15, hi=15)
     oracle.require_exact_int(nr["newton_3step_fdivs"], "nr.nfdiv", lo=3, hi=3)
-    nc = p2["law5_near_cliff_newton_wins"]
-    oracle.require_ok(type(nc) is dict, "PILLAR2_NC", "nc dict")
+
+    sb = _require_exact_dict(p2["sin_1deg_unscaled_witness"], _P2_SIN_KEYS, "p2.sin")
+    p_b = parse_canonical_rational_str(sb["p_q"], "sin.p")
+    q_b = parse_canonical_rational_str(sb["q_q"], "sin.q")
+    r_b = parse_canonical_rational_str(sb["radius_q"], "sin.r")
+    lip_b = parse_canonical_rational_str(sb["lipschitz_q"], "sin.lip")
+    oracle.require_ok(p_b > 0, "PILLAR2_SIN_P", "sin p <= 0")
+    oracle.require_ok(q_b > 0, "PILLAR2_SIN_Q", "sin q <= 0")
+    oracle.require_ok(r_b > 0, "PILLAR2_SIN_R", "sin r <= 0")
+    oracle.require_ok(lip_b == 3 * r_b * r_b / p_b, "PILLAR2_SIN_LIP_EQ", "sin lipschitz formula")
+    oracle.require_ok(lip_b < Fraction(1, 100), "PILLAR2_SIN_LIP", "sin lipschitz bound")
+    u_b = 2 * oracle.parse_decimal_or_sci_to_q(sb["sin_1deg_3step_dec10"], "sin.est")
+    oracle.require_ok(0 < u_b < r_b, "PILLAR2_SIN_RANGE", "sin estimate range")
+    oracle.require_ok(abs(p_b * u_b - u_b ** 3 - q_b) < Fraction(1, 10**8), "PILLAR2_SIN_RES", "sin cubic residual")
+    oracle.require_ok(0 <= oracle.parse_decimal_or_sci_to_q(sb["step3_delta_dec12"], "sin.delta") < Fraction(1, 10**9), "PILLAR2_SIN_DELTA", "sin step3 delta")
+
+    nc = _require_exact_dict(p2["law5_near_cliff_newton_wins"], _P2_NC_KEYS, "p2.nc")
+    p_c = parse_canonical_rational_str(nc["p_q"], "nc.p")
+    q_c = parse_canonical_rational_str(nc["q_q"], "nc.q")
+    x_c = parse_canonical_rational_str(nc["exact_root_q"], "nc.x")
+    s_c = parse_canonical_rational_str(nc["slope_at_root_q"], "nc.slope")
+    oracle.require_ok(p_c > 0, "PILLAR2_NC_P", "nc p <= 0")
+    oracle.require_ok(p_c * x_c - x_c ** 3 == q_c, "PILLAR2_NC_CUBIC", "nc cubic")
+    oracle.require_ok(s_c == 3 * x_c * x_c / p_c, "PILLAR2_NC_SLOPE_EQ", "nc slope formula")
+    oracle.require_ok(Fraction(1, 2) < s_c < 1, "PILLAR2_NC_SLOPE", "nc slope bounds")
+    ke_c = oracle.parse_decimal_or_sci_to_q(nc["kashi_3step_err_dec6"], "nc.ke")
+    ne_c = oracle.parse_decimal_or_sci_to_q(nc["newton_3step_err_dec12"], "nc.ne")
+    oracle.require_ok(0 < 1000 * ne_c < ke_c, "PILLAR2_NC_RATIO", "newton 1000x ratio")
     oracle.require_ok(oracle.require_bool(nc["newton_beats_kashi_by_1000x"], "nc.nwins") is True, "PILLAR2_NWINS", "newton wins near cliff")
-    pc = p2["law5_post_cliff_kashi_diverges"]
-    oracle.require_ok(type(pc) is dict, "PILLAR2_PC", "pc dict")
-    oracle.require_ok(parse_canonical_rational_str(pc["slope_at_root_q"], "pc.slope") > 1, "PILLAR2_SLOPE", "post-cliff slope <= 1")
+
+    pc = _require_exact_dict(p2["law5_post_cliff_kashi_diverges"], _P2_PC_KEYS, "p2.pc")
+    p_d = parse_canonical_rational_str(pc["p_q"], "pc.p")
+    q_d = parse_canonical_rational_str(pc["q_q"], "pc.q")
+    x_d = parse_canonical_rational_str(pc["exact_root_q"], "pc.x")
+    s_d = parse_canonical_rational_str(pc["slope_at_root_q"], "pc.slope")
+    init_d = parse_canonical_rational_str(pc["init_err_q"], "pc.init")
+    oracle.require_ok(p_d > 0, "PILLAR2_PC_P", "pc p <= 0")
+    oracle.require_ok(p_d * x_d - x_d ** 3 == q_d, "PILLAR2_PC_CUBIC", "pc cubic")
+    oracle.require_ok(s_d == 3 * x_d * x_d / p_d, "PILLAR2_SLOPE_EQ", "pc slope formula")
+    oracle.require_ok(s_d > 1, "PILLAR2_SLOPE", "post-cliff slope <= 1")
+    ke_d = oracle.parse_decimal_or_sci_to_q(pc["kashi_3step_err_dec6"], "pc.ke")
+    ne_d = oracle.parse_decimal_or_sci_to_q(pc["newton_3step_err_dec12"], "pc.ne")
+    oracle.require_ok(0 < ne_d < init_d < ke_d, "PILLAR2_PC_ORDER", "post-cliff divergence ordering")
     oracle.require_ok(oracle.require_bool(pc["kashi_strictly_diverges"], "pc.div") is True, "PILLAR2_DIV", "kashi must diverge")
     oracle.require_ok(oracle.require_bool(pc["newton_strictly_converges"], "pc.conv") is True, "PILLAR2_CONV", "newton must converge")
 
     # Pillar 3: Banu Musa & Ibn al-Nafis
-    p3 = _require_exact_dict(
-        payload["pillar3_banu_musa_and_ibn_al_nafis"],
-        frozenset({"banu_musa_aletheion_thermal", "ibn_al_nafis_septal_firewall"}),
-        "pillar3",
-    )
-    bm = p3["banu_musa_aletheion_thermal"]
-    oracle.require_ok(type(bm) is dict, "PILLAR3_BM", "bm dict")
+    p3 = _require_exact_dict(payload["pillar3_banu_musa_and_ibn_al_nafis"], _P3_KEYS, "pillar3")
+    bm = _require_exact_dict(p3["banu_musa_aletheion_thermal"], _P3_BM_KEYS, "p3.bm")
     oracle.require_ok(bm["aletheion_guard_sha256"] == oracle.ALETHEION_GUARD_SHA, "PILLAR3_GSHA", "guard sha")
     oracle.require_ok(bm["aletheion_thermal_receipt_sha256"] == oracle.ALETHEION_THERM_RECEIPT_SHA, "PILLAR3_RSHA", "receipt sha")
     c_lo = oracle.require_exact_int(bm["cpu_restore_c"], "bm.clo", lo=76, hi=76)
     c_hi = oracle.require_exact_int(bm["cpu_shed_c"], "bm.chi", lo=88, hi=88)
     oracle.require_exact_int(bm["cpu_deadband_c"], "bm.cdb", lo=c_hi - c_lo, hi=c_hi - c_lo)
+    g_lo = oracle.require_exact_int(bm["gpu_restore_c"], "bm.glo", lo=70, hi=70)
+    g_hi = oracle.require_exact_int(bm["gpu_shed_c"], "bm.ghi", lo=80, hi=80)
+    oracle.require_exact_int(bm["gpu_deadband_c"], "bm.gdb", lo=g_hi - g_lo, hi=g_hi - g_lo)
+    oracle.require_exact_int(bm["shed_hold_s"], "bm.shold", lo=15, hi=15)
+    oracle.require_exact_int(bm["restore_hold_s"], "bm.rhold", lo=30, hi=30)
     oracle.require_exact_int(bm["zero_deadband_chatter_switches"], "bm.zsw", lo=1, hi=100)
     oracle.require_exact_int(bm["hysteretic_deadband_switches"], "bm.hsw", lo=0, hi=0)
     oracle.require_ok(parse_canonical_rational_str(bm["live_cpu_rosen_discriminant_q"], "bm.cpud") < 0, "PILLAR3_CPUD", "cpu disc >= 0")
     oracle.require_ok(parse_canonical_rational_str(bm["live_gpu_rosen_discriminant_q"], "bm.gpud") > 0, "PILLAR3_GPUD", "gpu disc <= 0")
+    oracle.require_ok(len(oracle.require_exact_str(bm["law5_analog_vs_discrete_obstruction"], "bm.obs")) > 0, "PILLAR3_BM_OBS", "bm obs empty")
 
-    nf = p3["ibn_al_nafis_septal_firewall"]
-    oracle.require_ok(type(nf) is dict, "PILLAR3_NF", "nf dict")
+    nf = _require_exact_dict(p3["ibn_al_nafis_septal_firewall"], _P3_NF_KEYS, "p3.nf")
     _require_inertia(nf["galen_inertia"], [3, 0, 1], "nf.gi")
     _require_inertia(nf["nafis_inertia"], [3, 0, 1], "nf.ni")
+    oracle.require_ok(parse_canonical_rational_str(nf["galen_foster_q"], "nf.gf") == Fraction(3, 1), "PILLAR3_GFOST", "galen foster != 3")
+    oracle.require_ok(parse_canonical_rational_str(nf["nafis_foster_q"], "nf.nf") == Fraction(3, 1), "PILLAR3_NFOST", "nafis foster != 3")
     g_gal = parse_canonical_rational_str(nf["galen_g_eff_rv_lv_q"], "nf.ggal")
     g_naf = parse_canonical_rational_str(nf["nafis_g_eff_rv_lv_q"], "nf.gnaf")
-    oracle.require_ok(g_gal > g_naf and g_naf > 0, "PILLAR3_RAYLEIGH", "Rayleigh conductance drop")
+    oracle.require_ok(0 < g_naf < g_gal, "PILLAR3_RAYLEIGH", "Rayleigh conductance drop")
+    oracle.require_ok(parse_canonical_rational_str(nf["rayleigh_conductance_drop_q"], "nf.drop") == g_gal - g_naf, "PILLAR3_DROP", "drop mismatch")
+    g_pulm = parse_canonical_rational_str(nf["galen_pulmonary_frac_q"], "nf.gpulm")
+    g_shunt = parse_canonical_rational_str(nf["galen_shunt_bypass_frac_q"], "nf.gshunt")
+    oracle.require_ok(0 < g_pulm < 1, "PILLAR3_GPULM", "galen pulmonary frac")
+    oracle.require_ok(g_pulm + g_shunt == 1, "PILLAR3_GSHUNT", "galen flux conservation")
     oracle.require_ok(parse_canonical_rational_str(nf["nafis_shunt_bypass_frac_q"], "nf.shunt") == 0, "PILLAR3_SHUNT", "shunt != 0")
     oracle.require_ok(parse_canonical_rational_str(nf["nafis_pulmonary_frac_q"], "nf.pulm") == 1, "PILLAR3_PULM", "pulm != 1")
+    oracle.require_ok(len(oracle.require_exact_str(nf["law5_valved_asymmetry_obstruction"], "nf.obs")) > 0, "PILLAR3_NF_OBS", "nf obs empty")
 
     # Pillar 4: K_26 Transhistorical Mesh
-    p4 = payload["pillar4_k26_transhistorical_mesh"]
-    oracle.require_ok(type(p4) is dict, "PILLAR4_DICT", "pillar4 dict")
+    p4 = _require_exact_dict(payload["pillar4_k26_transhistorical_mesh"], _P4_KEYS, "pillar4")
     oracle.require_exact_int(p4["n_nodes"], "p4.n", lo=26, hi=26)
+    oracle.require_exact_int(p4["n_modern_nodes"], "p4.nm", lo=16, hi=16)
+    oracle.require_exact_int(p4["n_classical_nodes"], "p4.nc", lo=10, hi=10)
     oracle.require_exact_int(p4["n_edges"], "p4.e", lo=325, hi=325)
+    ecc = _require_exact_dict(p4["edge_class_counts"], _P4_ECC_KEYS, "p4.ecc")
+    ec_n = oracle.require_exact_int(ecc["EXACT_COMMUTE"], "p4.ec", lo=47, hi=47)
+    cb_n = oracle.require_exact_int(ecc["CONDITIONAL_BRIDGE"], "p4.cb", lo=247, hi=247)
+    eo_n = oracle.require_exact_int(ecc["EXACT_OBSTRUCTION"], "p4.eo", lo=31, hi=31)
+    tot_cond = 4 * ec_n + 2 * cb_n + eo_n
+    oracle.require_exact_int(p4["total_conductance"], "p4.cond", lo=tot_cond, hi=tot_cond)
+    eec = _require_exact_dict(p4["edge_era_counts"], _P4_EEC_KEYS, "p4.eec")
+    oracle.require_exact_int(eec["modern_modern"], "p4.mm", lo=120, hi=120)
+    oracle.require_exact_int(eec["classical_classical"], "p4.cc", lo=45, hi=45)
+    oracle.require_exact_int(eec["cross_millennium"], "p4.cm", lo=160, hi=160)
     _require_inertia(p4["laplacian_inertia"], [25, 0, 1], "p4.inertia")
     oracle.require_ok(parse_canonical_rational_str(p4["foster_sum_q"], "p4.foster") == Fraction(25, 1), "PILLAR4_FOSTER", "Foster != 25")
+    oracle.require_ok(oracle.parse_decimal_or_sci_to_q(p4["kirchhoff_index_dec4"], "p4.k") > 0, "PILLAR4_KIRCH", "Kirchhoff <= 0")
     oracle.require_ok(oracle.require_bool(p4["all_325_pairs_strictly_compounded"], "p4.comp") is True, "PILLAR4_COMP", "all 325 compounded")
+    min_g = oracle.parse_decimal_or_sci_to_q(p4["min_compounding_gain_dec4"], "p4.ming")
+    max_g = oracle.parse_decimal_or_sci_to_q(p4["max_compounding_gain_dec4"], "p4.maxg")
+    oracle.require_ok(1 < min_g < max_g, "PILLAR4_GAIN", "compounding gain bounds")
+    _require_node_pair(p4["min_compounding_pair"], "p4.minp")
+    _require_node_pair(p4["max_compounding_pair"], "p4.maxp")
 
-    xm = p4["cross_millennium_schur_compounding"]
-    oracle.require_ok(type(xm) is dict, "PILLAR4_XM", "xm dict")
+    xm = _require_exact_dict(p4["cross_millennium_schur_compounding"], _P4_XM_KEYS, "p4.xm")
     _require_inertia(xm["isolated_k16_inertia"], [15, 0, 1], "xm.in16")
+    oracle.require_ok(parse_canonical_rational_str(xm["isolated_k16_foster_q"], "xm.f16") == Fraction(15, 1), "PILLAR4_XM_F16", "k16 foster")
     _require_inertia(xm["isolated_k10_inertia"], [9, 0, 1], "xm.in10")
+    oracle.require_ok(parse_canonical_rational_str(xm["isolated_k10_foster_q"], "xm.f10") == Fraction(9, 1), "PILLAR4_XM_F10", "k10 foster")
     oracle.require_ok(oracle.require_bool(xm["all_120_modern_pairs_boosted_by_classical"], "xm.m120") is True, "PILLAR4_XM_M", "modern boost")
     oracle.require_ok(oracle.require_bool(xm["all_45_classical_pairs_boosted_by_modern"], "xm.c45") is True, "PILLAR4_XM_C", "classical boost")
+    m_min = oracle.parse_decimal_or_sci_to_q(xm["modern_boost_min_pct_dec2"], "xm.mmin")
+    m_med = oracle.parse_decimal_or_sci_to_q(xm["modern_boost_median_pct_dec2"], "xm.mmed")
+    m_max = oracle.parse_decimal_or_sci_to_q(xm["modern_boost_max_pct_dec2"], "xm.mmax")
+    oracle.require_ok(0 < m_min < m_med < m_max, "PILLAR4_XM_MORD", "modern boost ordering")
+    c_min = oracle.parse_decimal_or_sci_to_q(xm["classical_boost_min_pct_dec2"], "xm.cmin")
+    c_med = oracle.parse_decimal_or_sci_to_q(xm["classical_boost_median_pct_dec2"], "xm.cmed")
+    c_max = oracle.parse_decimal_or_sci_to_q(xm["classical_boost_max_pct_dec2"], "xm.cmax")
+    oracle.require_ok(0 < c_min < c_med < c_max, "PILLAR4_XM_CORD", "classical boost ordering")
 
-    ho = p4["higher_order_simplices"]
-    oracle.require_ok(type(ho) is dict, "PILLAR4_HO", "ho dict")
+    ho = _require_exact_dict(p4["higher_order_simplices"], _P4_HO_KEYS, "p4.ho")
     oracle.require_exact_int(ho["order2_triangles_total"], "ho.t", lo=2600, hi=2600)
+    tc = _require_exact_dict(ho["order2_triangle_counts"], _P4_TRI_KEYS, "ho.tc")
+    oracle.require_exact_int(tc["EXACT_TRANSITIVE"], "ho.tc.et", lo=11, hi=11)
+    oracle.require_exact_int(tc["CONDITIONAL_CLEAN"], "ho.tc.cc", lo=1929, hi=1929)
+    oracle.require_exact_int(tc["FRUSTRATED_ODD_Z2"], "ho.tc.fr", lo=582, hi=582)
+    oracle.require_exact_int(tc["MULTI_WALL_EVEN"], "ho.tc.mw", lo=78, hi=78)
     oracle.require_exact_int(ho["order3_tetrahedra_total"], "ho.tet", lo=14950, hi=14950)
     oracle.require_ok(oracle.require_bool(ho["order3_bianchi_coboundary_zero_all"], "ho.bi") is True, "PILLAR4_BIANCHI", "Bianchi != 0")
+    oracle.require_exact_int(ho["order3_k4_exact_locks"], "ho.k4", lo=1, hi=1)
     oracle.require_exact_int(ho["order4_5cells_total"], "ho.c5", lo=65780, hi=65780)
+    oracle.require_exact_int(ho["order4_k5_exact_locks"], "ho.k5", lo=0, hi=0)
     hist = ho["order4_5cells_obstruction_hist"]
-    oracle.require_ok(type(hist) is list and len(hist) == 11 and sum(hist) == 65780, "PILLAR4_HIST", "5-cell hist sum != 65780")
+    oracle.require_ok(type(hist) is list and len(hist) == 11, "PILLAR4_HIST", "5-cell hist len != 11")
+    for elem in hist:
+        oracle.require_exact_int(elem, "ho.hist", lo=0, hi=65780)
+    oracle.require_ok(sum(hist) == 65780, "PILLAR4_HIST", "5-cell hist sum != 65780")
+    oracle.require_exact_int(ho["order4_5cells_zero_obstruction"], "ho.z0", lo=hist[0], hi=hist[0])
 
-    sc = p4["silo_cut_destruction"]
-    oracle.require_ok(type(sc) is dict, "PILLAR4_SC", "silo cut dict")
-    b13 = sc["balanced_13_13"]
-    oracle.require_exact_int(b13["order1_edges"]["destroyed"], "b13.e", lo=169, hi=169)
-    oracle.require_exact_int(b13["order2_triangles"]["destroyed"], "b13.t", lo=2028, hi=2028)
-    oracle.require_exact_int(b13["order3_tetrahedra"]["destroyed"], "b13.tet", lo=13520, hi=13520)
-    oracle.require_exact_int(b13["order4_5cells"]["destroyed"], "b13.c5", lo=63206, hi=63206)
-    e16 = sc["era_silo_16_10"]
-    oracle.require_exact_int(e16["order4_5cells"]["destroyed"], "e16.c5", lo=61160, hi=61160)
+    sc = _require_exact_dict(p4["silo_cut_destruction"], _P4_SC_KEYS, "p4.sc")
+    _audit_silo_cut(sc["balanced_13_13"], (169, 2028, 13520, 63206), "b13")
+    _audit_silo_cut(sc["era_silo_16_10"], (160, 1920, 12920, 61160), "e16")
 
-    t3 = p4["t3_cross_millennium_blowup"]
-    oracle.require_ok(type(t3) is dict, "PILLAR4_T3", "t3 dict")
+    t3 = _require_exact_dict(p4["t3_cross_millennium_blowup"], _P4_T3_KEYS, "p4.t3")
     oracle.require_exact_int(t3["cross_obstructions_ranked"], "t3.cnt", lo=12, hi=12)
     oracle.require_ok(oracle.require_bool(t3["sherman_morrison_matches_direct_inversion_on_top1"], "t3.sm") is True, "PILLAR4_T3_SM", "SM check")
     ranked = t3["ranked_edges"]
     oracle.require_ok(type(ranked) is list and len(ranked) == 12, "PILLAR4_T3_LEN", "12 ranked edges")
-    for row in ranked:
-        oracle.require_exact_int(row["incident_triangles_flipped"], "t3.flip", lo=24, hi=24)
+    seen_pairs: set[str] = set()
+    prev_rank_key: tuple[int, Fraction] | None = None
+    for raw_row in ranked:
+        row = _require_exact_dict(raw_row, _P4_T3_ROW_KEYS, "t3.row")
+        pair_s = oracle.require_exact_str(row["pair"], "t3.pair")
+        oracle.require_ok(pair_s in _CROSS_PAIR_LABELS and pair_s not in seen_pairs, "PILLAR4_T3_PAIR", pair_s)
+        seen_pairs.add(pair_s)
+        oracle.require_ok(row["obstruction"] == _CROSS_PAIR_LABELS[pair_s], "PILLAR4_T3_OBS", pair_s)
+        flips = oracle.require_exact_int(row["incident_triangles_flipped"], "t3.flip", lo=24, hi=24)
+        f_res = oracle.require_exact_int(row["frustrated_resolved"], "t3.res", lo=0, hi=24)
+        c_fru = oracle.require_exact_int(row["clean_frustrated"], "t3.cfru", lo=0, hi=24)
+        oracle.require_ok(f_res + c_fru == flips, "PILLAR4_T3_SUM", pair_s)
+        net = oracle.require_exact_int(row["net_frustrated_reduction"], "t3.net", lo=f_res - c_fru, hi=f_res - c_fru)
+        oracle.require_ok(oracle.parse_decimal_or_sci_to_q(row["r_eff_before_dec6"], "t3.reff") > 0, "PILLAR4_T3_REFF", pair_s)
         dk = parse_canonical_rational_str(row["delta_kirchhoff_q"], "t3.dk")
-        oracle.require_ok(dk > 0, "PILLAR4_T3_DK", "delta Kirchhoff <= 0")
+        oracle.require_ok(dk > 0, "PILLAR4_T3_DK", pair_s)
+        oracle.require_ok(row["delta_kirchhoff_dec6"] == oracle.dec_from_q(dk, 6), "PILLAR4_T3_DK_DEC", pair_s)
+        cur_rank_key = (net, dk)
+        if prev_rank_key is not None:
+            oracle.require_ok(prev_rank_key > cur_rank_key, "PILLAR4_T3_ORDER", pair_s)
+        prev_rank_key = cur_rank_key
 
     return {
         "secondary_audit_passed": True,

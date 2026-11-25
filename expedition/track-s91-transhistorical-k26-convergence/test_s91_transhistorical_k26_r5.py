@@ -85,7 +85,7 @@ def _load_disk_anchor() -> tuple[dict, str]:
 
 class Test01StaticHygiene(unittest.TestCase):
     def test_ast_and_text_hygiene(self) -> None:
-        r4_bad = re.compile(r"(?i)4-mode|all four (isolated|python|execution)|four isolated")
+        r4_bad = re.compile(r"(?i)" + "4-" + "mode|" + "all " + r"four (isolated|python|execution)|" + "four " + "isolated")
         for fname in (
             "s91_transhistorical_k26_oracle.py",
             "verify_s91_transhistorical_k26.py",
@@ -96,8 +96,7 @@ class Test01StaticHygiene(unittest.TestCase):
             src = raw.decode("utf-8", "strict")
             self.assertNotIn("/" + "home/", src, fname)
             self.assertNotIn("/dev/" + "null", src, fname)
-            if fname != "test_s91_transhistorical_k26_r5.py":
-                self.assertIsNone(r4_bad.search(src), fname)
+            self.assertIsNone(r4_bad.search(src), fname)
             tree = ast.parse(src, filename=fname)
             for node in ast.walk(tree):
                 self.assertNotIsInstance(node, ast.Assert, fname)
@@ -481,17 +480,27 @@ class Test04StrictJSONAndRationalParsers(unittest.TestCase):
         self._assert_s91("NONCANONICAL_RATIONAL", verifier.parse_canonical_rational_str, "2/4", "q")
 
 
-class Test05R10PlusLeanStaticAndLiveGate(unittest.TestCase):
+class Test05R11PlusLeanStaticAndLiveGate(unittest.TestCase):
     def _assert_s91(self, code: str, fn, *args, **kwargs) -> None:
         with self.assertRaises(oracle.S91Error) as ctx:
             fn(*args, **kwargs)
         self.assertEqual(ctx.exception.code, code)
 
-    def test_r10_plus_static_lean_exploits_and_clean_controls(self) -> None:
+    def test_r11_plus_static_lean_exploits_and_clean_controls(self) -> None:
         real_src = (_THIS_DIR / "TranshistoricalK26AndTusiCure.lean").read_text(encoding="utf-8")
         verifier.static_gate_lean4_source(real_src)
-        # Nested block comments, '/' in code, positive decide (native := false) control, & EOF comment
-        clean_with_nested = "/- outer /- sorry axiom -/ outer -/\n-- native_decide\ndef ratio_ok := 1 / 1\ntheorem pos_ctrl : 1 = 1 := by decide (native := false)\n" + real_src + "-- eof"
+        # Nested block comments, '/' in code, positive clean controls (0 FP), & EOF comment
+        clean_with_nested = (
+            "/- outer /- sorry axiom -/ outer -/\n"
+            "-- native_decide\n"
+            "def ratio_ok := 1 / 1\n"
+            "export Nat (succ)\n"
+            "attribute [simp] init\n"
+            "theorem pos_ctrl1 : 1 = 1 := by decide (native := false)\n"
+            "theorem pos_ctrl2 : 1 = 1 := by decide (native := Bool.false)\n"
+            + real_src
+            + "-- eof"
+        )
         verifier.static_gate_lean4_source(clean_with_nested)
 
         # Bad chars & unterminated block comment
@@ -506,7 +515,7 @@ class Test05R10PlusLeanStaticAndLiveGate(unittest.TestCase):
         self._assert_s91("LEAN4_MISSING_THEOREM", verifier.static_gate_lean4_source, real_src.replace(f"theorem {first_short}", "theorem renamed_x"))
         self._assert_s91("LEAN4_MISSING_PRINT_AXIOMS", verifier.static_gate_lean4_source, real_src.replace(f"#print axioms {first_thm}", ""))
 
-        # 20+ R10+ adversarial trust-escape probes
+        # Full R11+ adversarial trust-escape probes (incl. AUDIT-191 S91-F2 multiline & attribute exploits)
         exploits = (
             "theorem bad : True := by sorry",
             "theorem bad : True := by admit",
@@ -514,33 +523,65 @@ class Test05R10PlusLeanStaticAndLiveGate(unittest.TestCase):
             "unsafe def bad := 0",
             "theorem bad : 1 = 1 := by native_decide",
             "def bad := sorryAx",
+            "def bad := _root_.sorryAx",
+            "def bad := Lean.Meta.mkSorry",
             "def bad := ofReduceBool",
+            "def bad := Lean.ofReduceBool",
             "def bad := ofReduceNat",
+            "def bad := Lean.ofReduceNat",
             "def bad := trustCompiler",
+            "def bad := Lean.trustCompiler",
             "def bad := mkSorry",
             "run_cmd pure ()",
             "macro x : term => x",
             "elab x : term => x",
             "declare_syntax_cat evil",
             "def bad := dbg_trace 1",
+            "def bad := dbgTrace 1",
+            "def bad := dbgTraceVal 1",
+            "def bad := dbgTraceValId 1",
+            "def bad := dbgTraceIfShared 1",
+            "def bad := dbgSleep 1",
+            "def bad := dbgStackTrace 1",
+            "def bad := panicWithPosWithDecl 1",
+            "def bad : Nat := panic! (String.ofList [])",
+            "def bad : Nat := unreachable!",
             "def bad := throwError 1",
             "notation x => x",
             "@[csimp] theorem x : True := trivial",
             "opaque bad : Nat",
             "set_option debug.skipKernelTC true",
+            "set_option warn.sorry false",
             "@[extern c] def bad : Nat := 0",
+            "@[export evil_c] def bad : Nat := 0",
+            "attribute [export evil_c] bad",
+            "@[init] def bad : IO Unit := pure ()",
+            "attribute [init] bad",
+            "@[builtin_init] def bad : IO Unit := pure ()",
+            "attribute [builtin_init] bad",
             "partial def bad : Nat := bad",
+            "partial theorem bad : True := trivial",
             "theorem bad : 1 = 1 := by decide +native",
             "theorem bad : 1 = 1 := by decide -revert +native",
             "theorem bad : 1 = 1 := by decide (config := { native := true })",
+            "theorem bad : 1 = 1 := by decide +revert (config := { native })",
+            "theorem bad : 1 = 1 := by decide (revert := false) (config := { native })",
+            "def bad := { ({} : _) with native }",
             "theorem bad : 1 = 1 := by decide (native := false || true)",
             "theorem bad : 1 = 1 := by decide (native := false == false)",
             "theorem bad : 1 = 1 := by decide (native := false != true)",
             "theorem bad : 1 = 1 := by decide (native := false.not)",
+            "theorem bad : 1 = 1 := by\n  decide (native := false\n    || true)",
+            "theorem bad : 1 = 1 := by\n  decide (native := false\n    == false)",
+            "theorem bad : 1 = 1 := by\n  decide (native := false -- c\n    || true)",
             "def bad : Decide.Config := default",
             "#eval 1 + 1",
             "#reduce 1 + 1",
             "#exit",
+            "#guard_msgs in #print axioms x",
+            "#guard 1 = 1",
+            "#check 1",
+            "#synth Inhabited Nat",
             "#print example",
             "import Init",
             'def s := "quoted"',
@@ -603,9 +644,30 @@ class Test05R10PlusLeanStaticAndLiveGate(unittest.TestCase):
         good_out = "\n".join(good_lines) + "\n"
 
         with mock.patch.object(verifier, "resolve_lean_binary", return_value="/usr/bin/lean"):
-            with mock.patch.object(verifier.subprocess, "run", side_effect=[v_ok, subprocess.CompletedProcess(["lean"], 0, good_out, "")]):
-                res = verifier.verify_lean4_file_live(lean_path)
-                self.assertEqual(res["theorems_verified"], len(oracle.LEAN_THEOREM_NAMES))
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "LEAN_PATH": "/evil/olean",
+                    "LEAN_OPTS": "-DwarningAsError=false",
+                    "ELAN_TOOLCHAIN": "evil",
+                    "ELAN_HOME": "/evil/elan",
+                    "LEAN_CC": "/evil/cc",
+                },
+                clear=False,
+            ):
+                with mock.patch.object(
+                    verifier.subprocess,
+                    "run",
+                    side_effect=[v_ok, subprocess.CompletedProcess(["lean"], 0, good_out, "")],
+                ) as run_mock:
+                    res = verifier.verify_lean4_file_live(lean_path)
+                    self.assertEqual(res["theorems_verified"], len(oracle.LEAN_THEOREM_NAMES))
+                    self.assertEqual(run_mock.call_count, 2)
+                    for call in run_mock.call_args_list:
+                        passed_env = call.kwargs.get("env")
+                        self.assertIsNotNone(passed_env)
+                        for forbidden_var in ("LEAN_PATH", "LEAN_OPTS", "ELAN_TOOLCHAIN", "ELAN_HOME", "LEAN_CC"):
+                            self.assertNotIn(forbidden_var, passed_env)
             with mock.patch.object(verifier.subprocess, "run", side_effect=OSError("boom")):
                 self._assert_s91("LEAN_EXEC_ERROR", verifier.verify_lean4_file_live, lean_path)
             with mock.patch.object(verifier.subprocess, "run", return_value=subprocess.CompletedProcess(["lean"], 1, "4.36.0", "")):
@@ -671,84 +733,227 @@ class Test06SecondaryAuditAndReplayTampers(unittest.TestCase):
             mutator(p)
             self._assert_s91(code, verifier.secondary_audit_payload, p)
 
-        # Top-level & pinned artifacts tampers
+        def _ok_p(mutator) -> None:
+            p = copy.deepcopy(base_payload)
+            mutator(p)
+            res_ok = verifier.secondary_audit_payload(p)
+            self.assertTrue(res_ok["secondary_audit_passed"])
+
+        # Top-level & pinned artifacts tampers (incl. all 4 frozen SHA pins)
         _mut_p(lambda p: p.__setitem__("schema_version", "bad"), "SCHEMA_MISMATCH")
         _mut_p(lambda p: p.__setitem__("track_id", "bad"), "SCHEMA_MISMATCH")
         _mut_p(lambda p: p.__setitem__("oracle_class", "bad"), "SCHEMA_MISMATCH")
         _mut_p(lambda p: p.__setitem__("novelty_classification", "N2"), "SCHEMA_MISMATCH")
         _mut_p(lambda p: p["pinned_artifacts"].__setitem__("heritage_corpus_commit_sha", "0" * 40), "SCHEMA_MISMATCH")
         _mut_p(lambda p: p["pinned_artifacts"].__setitem__("anchor_file", "bad.json"), "SCHEMA_MISMATCH")
+        _mut_p(lambda p: p["pinned_artifacts"].__setitem__("anchor_sha256", "0" * 64), "PINNED_SHA_MISMATCH")
         _mut_p(lambda p: p["pinned_artifacts"].__setitem__("lean_source", "bad.lean"), "SCHEMA_MISMATCH")
+        _mut_p(lambda p: p["pinned_artifacts"].__setitem__("lean_source_sha256", "0" * 64), "PINNED_SHA_MISMATCH")
         _mut_p(lambda p: p["pinned_artifacts"].__setitem__("lean_toolchain", "bad"), "SCHEMA_MISMATCH")
+        _mut_p(lambda p: p["pinned_artifacts"].__setitem__("lean_toolchain_sha256", "0" * 64), "PINNED_SHA_MISMATCH")
+        _mut_p(lambda p: p["pinned_artifacts"].__setitem__("lakefile_sha256", "0" * 64), "PINNED_SHA_MISMATCH")
         _mut_p(lambda p: p["pinned_artifacts"].__setitem__("lean_theorem_names", {t: 1 for t in oracle.LEAN_THEOREM_NAMES}), "THEOREM_LIST_MISMATCH")
         _mut_p(lambda p: p["pinned_artifacts"]["lean_theorem_names"].__setitem__(0, "bad"), "THEOREM_LIST_MISMATCH")
 
-        # Nodes tampers (exact length dict kills L590:drop[0])
+        # Nodes tampers (exact length dict + exact pin match)
         _mut_p(lambda p: p.__setitem__("k26_nodes", {str(i): 1 for i in range(26)}), "INVALID_NODES")
         _mut_p(lambda p: p["k26_nodes"].pop(), "INVALID_NODES")
-        _mut_p(lambda p: p["k26_nodes"][0].__setitem__("id", "bad"), "INVALID_NODE_ID")
-        _mut_p(lambda p: p["k26_nodes"][0].__setitem__("era", "classical"), "INVALID_NODE_ID")
+        _mut_p(lambda p: p["k26_nodes"][0].__setitem__("id", "bad"), "INVALID_NODE_PIN")
+        _mut_p(lambda p: p["k26_nodes"][0].__setitem__("era", "classical"), "INVALID_NODE_PIN")
+        _mut_p(lambda p: p["k26_nodes"][0].__setitem__("source_sha256", "0" * 64), "INVALID_NODE_PIN")
+        _mut_p(lambda p: p["k26_nodes"][0].__setitem__("extra", 1), "INVALID_SCHEMA_KEYS")
 
-        # Pillar 1 tampers (1.000000e+06 exact boundary kills M136)
+        # Pillar 1 exact_q_witnesses tampers (algebraic + Vieta + exact boundaries)
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"].__setitem__("anchor_sha256", "0" * 64), "PILLAR1_ANCHOR_SHA")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"].__setitem__("upstream_commit_sha", "bad"), "PILLAR1_COMMIT")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"].__setitem__("upstream_best_json_sha256", "bad"), "PILLAR1_BEST")
-        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"].__setitem__("planar_tusi_couple", []), "PILLAR1_WITNESS")
-        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["planar_tusi_couple"].__setitem__("discriminant_t_q", "-1"), "PILLAR1_DISC")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"].__setitem__("planar_tusi_couple", []), "INVALID_SCHEMA_DICT")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["planar_tusi_couple"].__setitem__("injected_key", 1), "INVALID_SCHEMA_KEYS")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["planar_tusi_couple"].__setitem__("discriminant_t_q", "1"), "PILLAR1_DISC")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["planar_tusi_couple"].__setitem__("t_fro_sq_q", "1"), "PILLAR1_TF")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["planar_tusi_couple"].__setitem__("k_fro_sq_q", "1"), "PILLAR1_KF")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["planar_tusi_couple"].__setitem__("m_fro_sq_q", "99"), "PILLAR1_PYTH")
-        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["planar_tusi_couple"].__setitem__("pythagorean_exact", False), "PILLAR1_PYTH_FLAG")
-        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["planar_tusi_couple"].__setitem__("t12_q", "1"), "PILLAR1_PLANAR")
-        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["law5_nonnormal_destabilization"].__setitem__("t_rho_q", "1"), "PILLAR1_LAW5")
+        for fk in ("discriminant_nonneg", "h2_off_diag_zero", "pythagorean_exact"):
+            _mut_p(lambda p, fk=fk: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["planar_tusi_couple"].__setitem__(fk, False), "PILLAR1_WITNESS_FLAGS")
+        # Eigenvalues type, len, Vieta sum/prod (kills OP_SWAP + SUBCOND_DEL), and t_rho exact match
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["s76_elliptic_curl"].__setitem__("t_eigenvalues_q", {"a": 1, "b": 2}), "PILLAR1_EIGS")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["s76_elliptic_curl"].__setitem__("t_eigenvalues_q", ["9/10"]), "PILLAR1_EIGS")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["s76_elliptic_curl"].__setitem__("t_eigenvalues_q", ["3/5", "0"]), "PILLAR1_VIETA")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["s76_elliptic_curl"].__setitem__("t_eigenvalues_q", ["27/100", "-1"]), "PILLAR1_VIETA")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["s76_elliptic_curl"].__setitem__("t_rho_q", "1/2"), "PILLAR1_TRHO")
+        # Witness-specific post-algebra checks (consistent algebra so only target check fires!)
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["planar_tusi_couple"].update({"t12_q": "1/5", "discriminant_t_q": "4/25", "t_fro_sq_q": "4/5", "m_fro_sq_q": "52/25"}), "PILLAR1_PLANAR")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["planar_tusi_couple"].update({"k12_q": "0", "k_fro_sq_q": "0", "m_fro_sq_q": "18/25"}), "PILLAR1_PLANAR_K")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["s76_elliptic_curl"].update({"t11_q": "1", "t12_q": "0", "t22_q": "0", "discriminant_t_q": "1", "t_fro_sq_q": "1", "m_fro_sq_q": "3", "t_eigenvalues_q": ["1", "0"], "t_rho_q": "1"}), "PILLAR1_ELLIPTIC")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["law5_nonnormal_destabilization"].update({"t11_q": "1", "t12_q": "0", "t22_q": "0", "discriminant_t_q": "1", "t_fro_sq_q": "1", "m_fro_sq_q": "3", "t_eigenvalues_q": ["1", "0"], "t_rho_q": "1"}), "PILLAR1_LAW5")
         _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["law5_nonnormal_destabilization"].__setitem__("raw_rho_q", "1"), "PILLAR1_LAW5")
-        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"].__setitem__("live_300_puzzle_summary", []), "PILLAR1_L300")
-        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("cx_median_error_reduction_sci", "1.000000e+06"), "PILLAR1_REDUCTION")
-        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_max_abs_imag_sci", "1.000000e-03"), "PILLAR1_IMAG")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["law5_nonnormal_destabilization"].__setitem__("destabilizes_contractive_loop", False), "PILLAR1_LAW5_FLAG")
 
-        # Pillar 2 tampers (1/100 exact boundary kills M142)
-        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"].__setitem__("narrow_range_p45_witness", []), "PILLAR2_NR")
-        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("lipschitz_q", "0"), "PILLAR2_LIP")
-        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("lipschitz_q", "1/100"), "PILLAR2_LIP")
+        # Pillar 1 live_300_puzzle_summary tampers (all 24 keys + exact boundaries)
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"].__setitem__("live_300_puzzle_summary", []), "INVALID_SCHEMA_DICT")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("injected_key", 1), "INVALID_SCHEMA_KEYS")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_pi60_cx_median_sci", "0.000000e+00"), "PILLAR1_PI_ORDER")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_pi60_cx_median_sci", "0.069364"), "PILLAR1_PI_ORDER")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].update({"raw_pi60_cx_median_dec6": "1.000000", "tusi_pi60_cx_median_sci": "1.000000e-06", "cx_median_error_reduction_sci": "1.000000e+06"}), "PILLAR1_REDUCTION")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].update({"raw_pi60_cx_median_dec6": "1.000000", "tusi_pi60_cx_median_sci": "1.000000e-07", "cx_median_error_reduction_sci": "1.001000e+07"}), "PILLAR1_RED_RATIO")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_cx_vs_re_disparity_dec4", "0.0000"), "PILLAR1_TDISP")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].update({"tusi_cx_vs_re_disparity_dec4": "2.0000", "raw_cx_vs_re_disparity_sci": "2.000000e+09", "disparity_collapse_factor_sci": "1.000000e+09"}), "PILLAR1_COLLAPSE")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].update({"tusi_cx_vs_re_disparity_dec4": "1.0000", "raw_cx_vs_re_disparity_sci": "2.000000e+09", "disparity_collapse_factor_sci": "2.002000e+09"}), "PILLAR1_COLL_RATIO")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("norm2_median_drop_pct_dec2", "0.00"), "PILLAR1_N2DROP")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("norm2_median_drop_pct_dec2", "100.00"), "PILLAR1_N2DROP")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("law5_rho_median_lift_pct_dec2", "0.00"), "PILLAR1_RHOLIFT")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("law5_rho_median_lift_pct_dec2", "100.00"), "PILLAR1_RHOLIFT")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("skew_fro_fraction_median_dec6", "0.000000"), "PILLAR1_SKEW")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("skew_fro_fraction_median_dec6", "1.000000"), "PILLAR1_SKEW")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_max_abs_imag_sci", "1.000000e-03"), "PILLAR1_IMAG")
+        _ok_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_max_normality_dev_sci", "0.000000e+00"))
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_max_normality_dev_sci", "-1.000000e-15"), "PILLAR1_NORMDEV")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("tusi_max_normality_dev_sci", "1.000000e-12"), "PILLAR1_NORMDEV")
+        _ok_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("twin_h2_block_diag_max_err_sci", "0.000000e+00"))
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("twin_h2_block_diag_max_err_sci", "-1.000000e-18"), "PILLAR1_H2ERR")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("twin_h2_block_diag_max_err_sci", "1.000000e-12"), "PILLAR1_H2ERR")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("worst_puzzle_id", "bad-0133"), "PILLAR1_WORST_ID")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("worst_puzzle_id", "test-"), "PILLAR1_WORST_ID")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("worst_puzzle_tusi_err_sci", "0.000000e+00"), "PILLAR1_WORST_ERR")
+        _mut_p(lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("worst_puzzle_tusi_err_sci", "0.228466"), "PILLAR1_WORST_ERR")
+
+        # Pillar 2 tampers (all 4 witnesses + exact cubic & boundary killers)
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"].__setitem__("narrow_range_p45_witness", []), "INVALID_SCHEMA_DICT")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("p_q", "0"), "PILLAR2_PA")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("radius_q", "0"), "PILLAR2_RA")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("exact_root_q", "1/5"), "PILLAR2_XR")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("q_q", "1"), "PILLAR2_CUBIC")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("lipschitz_q", "1/374"), "PILLAR2_LIP_EQ")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].update({"p_q": "300", "radius_q": "1", "exact_root_q": "1/10", "q_q": "29999/1000", "lipschitz_q": "1/100"}), "PILLAR2_LIP")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("kashi_step_errs_dec15", "abc"), "PILLAR2_KERRS")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("kashi_step_errs_dec15", ["0.000000014811523"]), "PILLAR2_KERRS")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("kashi_step_errs_dec15", ["0.000000000009874", "0.000000000009874", "0.000000000000007"]), "PILLAR2_KDEC")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("kashi_step_errs_dec15", ["0.000000014811523", "0.000000000000007", "0.000000000000007"]), "PILLAR2_KDEC")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("kashi_step_errs_dec15", ["0.000000014811523", "0.000000000009874", "0.000000000000000"]), "PILLAR2_KDEC")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_step_errs_dec15", "abc"), "PILLAR2_NERRS")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_step_errs_dec15", ["0.000000000003294"]), "PILLAR2_NERRS")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_step_errs_dec15", ["0.000000014811523", "0.000000000000000", "0.000000000000000"]), "PILLAR2_NDEC")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_step_errs_dec15", ["0.000000000003294", "0.000000000004000", "0.000000000000000"]), "PILLAR2_NDEC")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_step_errs_dec15", ["0.000000000003294", "0.000000000000000", "0.000000000000001"]), "PILLAR2_NDEC")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_step_errs_dec15", ["0.000000000003294", "0.000000000000000", "-0.000000000000001"]), "PILLAR2_NDEC")
+        _ok_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_step_errs_dec15", ["0.000000000003294", "0.000000000003294", "0.000000000000000"]))
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("chebyshev_deg3_err_dec15", "0.000000000009874"), "PILLAR2_CHEB")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("kashi_2step_beats_deg3_poly", False), "PILLAR2_BEATS")
-        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"].__setitem__("law5_near_cliff_newton_wins", []), "PILLAR2_NC")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("kashi_3step_ops", 999999), "INT_OUT_OF_RANGE")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("newton_3step_ops", 999), "INT_OUT_OF_RANGE")
+
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"].__setitem__("sin_1deg_unscaled_witness", {}), "INVALID_SCHEMA_KEYS")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("p_q", "0"), "PILLAR2_SIN_P")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("q_q", "0"), "PILLAR2_SIN_Q")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("radius_q", "0"), "PILLAR2_SIN_R")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("lipschitz_q", "1/399"), "PILLAR2_SIN_LIP_EQ")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].update({"radius_q": "1/10", "lipschitz_q": "1/100"}), "PILLAR2_SIN_LIP")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("sin_1deg_3step_dec10", "0.0000000000"), "PILLAR2_SIN_RANGE")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("sin_1deg_3step_dec10", "0.0250000000"), "PILLAR2_SIN_RANGE")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].update({"sin_1deg_3step_dec10": "0.0100000000", "q_q": "5999201/100000000"}), "PILLAR2_SIN_RES")
+        _ok_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("step3_delta_dec12", "0.000000000000"))
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("step3_delta_dec12", "-0.000000000001"), "PILLAR2_SIN_DELTA")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["sin_1deg_unscaled_witness"].__setitem__("step3_delta_dec12", "0.000000001000"), "PILLAR2_SIN_DELTA")
+
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"].__setitem__("law5_near_cliff_newton_wins", []), "INVALID_SCHEMA_DICT")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_near_cliff_newton_wins"].__setitem__("p_q", "0"), "PILLAR2_NC_P")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_near_cliff_newton_wins"].__setitem__("q_q", "1"), "PILLAR2_NC_CUBIC")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_near_cliff_newton_wins"].__setitem__("slope_at_root_q", "4/5"), "PILLAR2_NC_SLOPE_EQ")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_near_cliff_newton_wins"].update({"p_q": "6", "exact_root_q": "1", "q_q": "5", "slope_at_root_q": "1/2"}), "PILLAR2_NC_SLOPE")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_near_cliff_newton_wins"].update({"p_q": "3", "exact_root_q": "1", "q_q": "2", "slope_at_root_q": "1"}), "PILLAR2_NC_SLOPE")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_near_cliff_newton_wins"].__setitem__("newton_3step_err_dec12", "0.000000000000"), "PILLAR2_NC_RATIO")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_near_cliff_newton_wins"].__setitem__("kashi_3step_err_dec6", "0.019511616000"), "PILLAR2_NC_RATIO")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_near_cliff_newton_wins"].__setitem__("newton_beats_kashi_by_1000x", False), "PILLAR2_NWINS")
-        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"].__setitem__("law5_post_cliff_kashi_diverges", []), "PILLAR2_PC")
-        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_post_cliff_kashi_diverges"].__setitem__("slope_at_root_q", "1"), "PILLAR2_SLOPE")
+
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"].__setitem__("law5_post_cliff_kashi_diverges", []), "INVALID_SCHEMA_DICT")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_post_cliff_kashi_diverges"].__setitem__("p_q", "0"), "PILLAR2_PC_P")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_post_cliff_kashi_diverges"].__setitem__("q_q", "1"), "PILLAR2_PC_CUBIC")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_post_cliff_kashi_diverges"].__setitem__("slope_at_root_q", "2"), "PILLAR2_SLOPE_EQ")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_post_cliff_kashi_diverges"].update({"p_q": "3", "exact_root_q": "1", "q_q": "2", "slope_at_root_q": "1"}), "PILLAR2_SLOPE")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_post_cliff_kashi_diverges"].__setitem__("newton_3step_err_dec12", "0.000000000000"), "PILLAR2_PC_ORDER")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_post_cliff_kashi_diverges"].__setitem__("newton_3step_err_dec12", "0.050000000000"), "PILLAR2_PC_ORDER")
+        _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_post_cliff_kashi_diverges"].__setitem__("kashi_3step_err_dec6", "0.050000"), "PILLAR2_PC_ORDER")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_post_cliff_kashi_diverges"].__setitem__("kashi_strictly_diverges", False), "PILLAR2_DIV")
         _mut_p(lambda p: p["pillar2_kashi_cubic_vs_newton"]["law5_post_cliff_kashi_diverges"].__setitem__("newton_strictly_converges", False), "PILLAR2_CONV")
 
-        # Pillar 3 tampers (0 exact boundary kills M157)
-        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"].__setitem__("banu_musa_aletheion_thermal", []), "PILLAR3_BM")
+        # Pillar 3 tampers
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"].__setitem__("banu_musa_aletheion_thermal", []), "INVALID_SCHEMA_DICT")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("aletheion_guard_sha256", "0" * 64), "PILLAR3_GSHA")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("aletheion_thermal_receipt_sha256", "0" * 64), "PILLAR3_RSHA")
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("gpu_deadband_c", -999), "INT_OUT_OF_RANGE")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("live_cpu_rosen_discriminant_q", "0"), "PILLAR3_CPUD")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("live_gpu_rosen_discriminant_q", "0"), "PILLAR3_GPUD")
-        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"].__setitem__("ibn_al_nafis_septal_firewall", []), "PILLAR3_NF")
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("law5_analog_vs_discrete_obstruction", ""), "PILLAR3_BM_OBS")
+
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"].__setitem__("ibn_al_nafis_septal_firewall", []), "INVALID_SCHEMA_DICT")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("galen_inertia", "bad"), "INVALID_INERTIA")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("galen_inertia", [3, 0]), "INVALID_INERTIA")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("galen_inertia", [2, 1, 1]), "INERTIA_MISMATCH")
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("galen_foster_q", "2"), "PILLAR3_GFOST")
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("nafis_foster_q", "2"), "PILLAR3_NFOST")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("nafis_g_eff_rv_lv_q", "2"), "PILLAR3_RAYLEIGH")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("nafis_g_eff_rv_lv_q", "0"), "PILLAR3_RAYLEIGH")
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("rayleigh_conductance_drop_q", "0"), "PILLAR3_DROP")
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("galen_pulmonary_frac_q", "0"), "PILLAR3_GPULM")
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("galen_pulmonary_frac_q", "1"), "PILLAR3_GPULM")
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("galen_shunt_bypass_frac_q", "1/3"), "PILLAR3_GSHUNT")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("nafis_shunt_bypass_frac_q", "1/2"), "PILLAR3_SHUNT")
         _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("nafis_pulmonary_frac_q", "1/2"), "PILLAR3_PULM")
+        _mut_p(lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["ibn_al_nafis_septal_firewall"].__setitem__("law5_valved_asymmetry_obstruction", ""), "PILLAR3_NF_OBS")
 
-        # Pillar 4 tampers (exact-length non-list kills L715:drop[0], L732:drop[0])
-        _mut_p(lambda p: p.__setitem__("pillar4_k26_transhistorical_mesh", []), "PILLAR4_DICT")
+        # Pillar 4 tampers (incl. _require_node_pair, _audit_silo_cut, and all T09..T14 + BoolOp killers)
+        _mut_p(lambda p: p.__setitem__("pillar4_k26_transhistorical_mesh", []), "INVALID_SCHEMA_DICT")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("injected_key", 1), "INVALID_SCHEMA_KEYS")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["edge_class_counts"].__setitem__("EXACT_COMMUTE", 0), "INT_OUT_OF_RANGE")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("total_conductance", 700), "INT_OUT_OF_RANGE")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["edge_era_counts"].__setitem__("cross_millennium", 0), "INT_OUT_OF_RANGE")
         _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("foster_sum_q", "24"), "PILLAR4_FOSTER")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("kirchhoff_index_dec4", "0.0000"), "PILLAR4_KIRCH")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("kirchhoff_index_dec4", "-999.0000"), "PILLAR4_KIRCH")
         _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("all_325_pairs_strictly_compounded", False), "PILLAR4_COMP")
-        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("cross_millennium_schur_compounding", []), "PILLAR4_XM")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("min_compounding_gain_dec4", "1.0000"), "PILLAR4_GAIN")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("min_compounding_gain_dec4", "29.2691"), "PILLAR4_GAIN")
+        for bad_pair in ("m00", "m00-m01-m02", "z99-m01", "m00-z99", "m00-m00"):
+            _mut_p(lambda p, bp=bad_pair: p["pillar4_k26_transhistorical_mesh"].__setitem__("min_compounding_pair", bp), "INVALID_NODE_PAIR")
+
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("cross_millennium_schur_compounding", []), "INVALID_SCHEMA_DICT")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["cross_millennium_schur_compounding"].__setitem__("isolated_k16_foster_q", "14"), "PILLAR4_XM_F16")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["cross_millennium_schur_compounding"].__setitem__("isolated_k10_foster_q", "8"), "PILLAR4_XM_F10")
         _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["cross_millennium_schur_compounding"].__setitem__("all_120_modern_pairs_boosted_by_classical", False), "PILLAR4_XM_M")
         _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["cross_millennium_schur_compounding"].__setitem__("all_45_classical_pairs_boosted_by_modern", False), "PILLAR4_XM_C")
-        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("higher_order_simplices", []), "PILLAR4_HO")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["cross_millennium_schur_compounding"].__setitem__("modern_boost_min_pct_dec2", "0.00"), "PILLAR4_XM_MORD")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["cross_millennium_schur_compounding"].__setitem__("modern_boost_min_pct_dec2", "57.72"), "PILLAR4_XM_MORD")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["cross_millennium_schur_compounding"].__setitem__("modern_boost_median_pct_dec2", "69.24"), "PILLAR4_XM_MORD")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["cross_millennium_schur_compounding"].__setitem__("classical_boost_min_pct_dec2", "0.00"), "PILLAR4_XM_CORD")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["cross_millennium_schur_compounding"].__setitem__("classical_boost_min_pct_dec2", "146.16"), "PILLAR4_XM_CORD")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["cross_millennium_schur_compounding"].__setitem__("classical_boost_median_pct_dec2", "173.59"), "PILLAR4_XM_CORD")
+
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("higher_order_simplices", []), "INVALID_SCHEMA_DICT")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["higher_order_simplices"].__setitem__("order2_triangle_counts", {}), "INVALID_SCHEMA_KEYS")
         _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["higher_order_simplices"].__setitem__("order3_bianchi_coboundary_zero_all", False), "PILLAR4_BIANCHI")
         _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["higher_order_simplices"].__setitem__("order4_5cells_obstruction_hist", {str(i): 1 for i in range(11)}), "PILLAR4_HIST")
         _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["higher_order_simplices"].__setitem__("order4_5cells_obstruction_hist", [65780]), "PILLAR4_HIST")
         _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["higher_order_simplices"]["order4_5cells_obstruction_hist"].__setitem__(0, 0), "PILLAR4_HIST")
-        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("silo_cut_destruction", []), "PILLAR4_SC")
-        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("t3_cross_millennium_blowup", []), "PILLAR4_T3")
+
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("silo_cut_destruction", []), "INVALID_SCHEMA_DICT")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["silo_cut_destruction"]["era_silo_16_10"]["order1_edges"].__setitem__("destroyed", 0), "INT_OUT_OF_RANGE")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["silo_cut_destruction"]["balanced_13_13"]["order1_edges"].__setitem__("destroyed_pct_dec2", "0.00"), "PILLAR4_SILO_PCT")
+
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("t3_cross_millennium_blowup", []), "INVALID_SCHEMA_DICT")
         _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"].__setitem__("sherman_morrison_matches_direct_inversion_on_top1", False), "PILLAR4_T3_SM")
         _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"].__setitem__("ranked_edges", "x" * 12), "PILLAR4_T3_LEN")
         _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"].pop(), "PILLAR4_T3_LEN")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0].__setitem__("pair", "z99-h07"), "PILLAR4_T3_PAIR")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"].__setitem__(1, copy.deepcopy(base_payload["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0])), "PILLAR4_T3_PAIR")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0].__setitem__("obstruction", "forged"), "PILLAR4_T3_OBS")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0].__setitem__("clean_frustrated", 3), "PILLAR4_T3_SUM")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0].__setitem__("net_frustrated_reduction", -999), "INT_OUT_OF_RANGE")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0].__setitem__("r_eff_before_dec6", "0.000000"), "PILLAR4_T3_REFF")
         _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0].__setitem__("delta_kirchhoff_q", "0"), "PILLAR4_T3_DK")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0].__setitem__("delta_kirchhoff_dec6", "0.999999"), "PILLAR4_T3_DK_DEC")
+        # Exact tie & swapped order kill > -> >= and deletion on PILLAR4_T3_ORDER
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][1].update({"delta_kirchhoff_q": p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0]["delta_kirchhoff_q"], "delta_kirchhoff_dec6": p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0]["delta_kirchhoff_dec6"]}), "PILLAR4_T3_ORDER")
+        _mut_p(lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"].__setitem__(slice(0, 2), [p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][1], p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0]]), "PILLAR4_T3_ORDER")
 
         # Envelope schema & SHA tampers + FR1 mismatch tamper
         bad_c = copy.deepcopy(base_cert)
@@ -764,19 +969,46 @@ class Test06SecondaryAuditAndReplayTampers(unittest.TestCase):
         bad_c["certificate_sha256"] = "0" * 64
         self._assert_s91("CERT_SHA_MISMATCH", verifier.verify_certificate_dict, bad_c, full_replay=False)
 
-        # FR1 replay tamper (mocked if Lean absent so 0 skips!)
-        tampered_resigned = copy.deepcopy(base_cert)
-        tampered_resigned["payload"]["pinned_artifacts"]["lakefile_sha256"] = "0" * 64
-        tampered_resigned = _resign_cert(tampered_resigned)
+        # AUDIT-191 S91-F1 Regression: ALL 14/14 re-signed semantic forgeries (T01..T14) MUST fail SEC, FR0, AND FR1!
         anchor, a_sha = _load_disk_anchor()
         l_sha = base_payload["pinned_artifacts"]["lean_source_sha256"]
         tc_sha = base_payload["pinned_artifacts"]["lean_toolchain_sha256"]
         lk_sha = base_payload["pinned_artifacts"]["lakefile_sha256"]
         fake_loaded = (anchor, a_sha, l_sha, tc_sha, lk_sha, {"lean_version": "4.36.0", "theorems_verified": 18, "lean_source_sha256": l_sha})
+        audit191_forgeries = (
+            ("T01", lambda p: p["pinned_artifacts"].__setitem__("lean_source_sha256", "0" * 64)),
+            ("T02", lambda p: p["k26_nodes"][0].__setitem__("source_sha256", "0" * 64)),
+            ("T03", lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("disparity_collapse_factor_sci", "1.000000e+00")),
+            ("T04", lambda p: p["pillar1_tusi_circularep_cure"]["live_300_puzzle_summary"].__setitem__("injected_key", 1)),
+            ("T05", lambda p: p["pillar1_tusi_circularep_cure"]["exact_q_witnesses"]["planar_tusi_couple"].__setitem__("injected_key", 1)),
+            ("T06", lambda p: p["pillar2_kashi_cubic_vs_newton"].__setitem__("sin_1deg_unscaled_witness", {})),
+            ("T07", lambda p: p["pillar2_kashi_cubic_vs_newton"]["narrow_range_p45_witness"].__setitem__("kashi_3step_ops", 999999)),
+            ("T08", lambda p: p["pillar3_banu_musa_and_ibn_al_nafis"]["banu_musa_aletheion_thermal"].__setitem__("gpu_deadband_c", -999)),
+            ("T09", lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("edge_class_counts", {"EXACT_COMMUTE": 0, "CONDITIONAL_BRIDGE": 0, "EXACT_OBSTRUCTION": 0})),
+            ("T10", lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("kirchhoff_index_dec4", "-999.0000")),
+            ("T11", lambda p: p["pillar4_k26_transhistorical_mesh"]["silo_cut_destruction"]["era_silo_16_10"]["order1_edges"].__setitem__("destroyed", 0)),
+            ("T12", lambda p: p["pillar4_k26_transhistorical_mesh"]["higher_order_simplices"].__setitem__("order2_triangle_counts", {})),
+            ("T13", lambda p: p["pillar4_k26_transhistorical_mesh"]["t3_cross_millennium_blowup"]["ranked_edges"][0].__setitem__("net_frustrated_reduction", -999)),
+            ("T14", lambda p: p["pillar4_k26_transhistorical_mesh"].__setitem__("injected_key", 1)),
+        )
         with mock.patch.object(verifier, "_load_track_artifacts", return_value=fake_loaded):
             ok_fr1 = verifier.verify_certificate_dict(base_cert, full_replay=True)
             self.assertTrue(ok_fr1["full_replay"])
-            self._assert_s91("FULL_REPLAY_MISMATCH", verifier.verify_certificate_dict, tampered_resigned, full_replay=True)
+            for tag, mutator in audit191_forgeries:
+                forged = copy.deepcopy(base_cert)
+                mutator(forged["payload"])
+                forged = _resign_cert(forged)
+                with self.assertRaises(oracle.S91Error, msg=f"{tag} bypassed SEC"):
+                    verifier.secondary_audit_payload(forged["payload"])
+                with self.assertRaises(oracle.S91Error, msg=f"{tag} bypassed FR0"):
+                    verifier.verify_certificate_dict(forged, full_replay=False)
+                with self.assertRaises(oracle.S91Error, msg=f"{tag} bypassed FR1"):
+                    verifier.verify_certificate_dict(forged, full_replay=True)
+
+        # FR1 replay tamper against clean SEC-passing cert (simulated on-disk drift kills FULL_REPLAY_MISMATCH)
+        drifted_loaded = (anchor, a_sha, l_sha, tc_sha, "0" * 64, {"lean_version": "4.36.0", "theorems_verified": 18, "lean_source_sha256": l_sha})
+        with mock.patch.object(verifier, "_load_track_artifacts", return_value=drifted_loaded):
+            self._assert_s91("FULL_REPLAY_MISMATCH", verifier.verify_certificate_dict, base_cert, full_replay=True)
 
         # _load_track_artifacts bad toolchain
         with tempfile.TemporaryDirectory(prefix="s91_tc_") as td:
