@@ -649,6 +649,10 @@ class TestS85LeanR10AndLiveVerification(unittest.TestCase):
             'def _r := r#"""#',
             'def _f := foo!"x"',
             "def _d := dbg_trace 1",
+            "def _dt := _root_.dbgTrace (toString 1) (fun _ => 0)",
+            "def _dtv := dbgTraceVal 1",
+            "def _dts := dbgTraceIfShared (toString 1) 0",
+            "set_option warn.sorry false in private theorem _ws : False := _root_.sorryAx False false",
         ]
         for snippet in r10_probes:
             with self.assertRaises(O.S85Error) as cm_p:
@@ -946,8 +950,8 @@ class TestS85SecondaryAuditReplayAndCLI(unittest.TestCase):
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("single_surgery_rows", "bad"), "T3_ROWS_TYPE")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"].__setitem__("single_surgery_rows", []), "T3_ROWS_LEN")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][1].__setitem__("pair", "v6-v7"), "T3_DUP_PAIR")
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("original_class", "BAD"))
-        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("delta_frustrated", -5))
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][6].__setitem__("original_class", "BAD"), "T3_CLS")
+        self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][6].__setitem__("frustrated_after", 21), "T3_DF")
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("delta_exact_transitive", 1))
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("delta_sum_geff_dec4", "0.0000"))
         self._expect_sec_fail(lambda p: p["t3_obstruction_blowup_surgery"]["single_surgery_rows"][0].__setitem__("delta_kirchhoff_dec5", "0.00000"))

@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from fractions import Fraction
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -46,15 +47,15 @@ _LEAN4_BANNED_RE = re.compile(
         | run_meta | syntax | declare_syntax_cat | macro | macro_rules
         | elab | elab_rules | notation | prefix | infix | infixl | infixr
         | postfix | dbg_trace | throwError | interpolatedStr | csimp
-        | opaque | partial | import | mkSorry
+        | opaque | partial | import | mkSorry | bv_decide
       )(?![A-Za-z0-9_])
-    | (?:\bdebug\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|sorryAsError)\b)
-    | (?:\#(?:eval|reduce|exit|check|synth|guard)\b)
-    | (?:\#print\s+(?!axioms\s+HeritageExactOperators\.[A-Za-z0-9_]+\b))
+    | (?:\bdebug\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|sorryAsError|terminalTacticsAsSorry)\b)
+    | (?:\#\s*(?:eval|reduce|exit|check|synth|guard(?:_msgs)?)\b)
+    | (?:\#\s*print\s+(?!axioms\s+HeritageExactOperators\.[A-Za-z0-9_]+\b))
     | (?:(?<!\w)\+\s*native\b)
-    | (?:\bnative\s*:=(?!\s*false\b(?:\s*[},)]|$)))
+    | (?:\bnative\s*:=(?!\s*(?:Bool\.)?false\b(?:\s*[},)]|$)))
     | (?:\bDecide(?:Config|\.Config)\b)
-    | (?:\bdecide\s*\(\s*config\s*:=(?!\s*\{\s*native\s*:=\s*false\s*\}))
+    | (?:\bconfig\s*:=(?!\s*\{\s*native\s*:=\s*(?:Bool\.)?false\s*\}))
     """,
     re.VERBOSE,
 )
@@ -79,6 +80,10 @@ _PINNED_KEYS = frozenset({
 _DS_KEYS = frozenset({"repo", "commit", "pinned_sources_count", "pinned_sources"})
 _SRC_KEYS = frozenset({"id", "engine", "scholar", "work", "relpath", "bytes", "sha256", "live_word_count"})
 _MOD_KEYS = frozenset({"track", "cert_file", "cert_sha256", "bridge"})
+
+PINNED_LEAN_SOURCE_SHA256 = "3721ef01695f626782deb50537e1b8f9806b7811c70fb4212569e9517a4e413d"
+PINNED_LEAN_TOOLCHAIN_SHA256 = "582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a"
+PINNED_LAKEFILE_SHA256 = "70df68cd815c757ccb7461560b9765c2f206313449a0cbe3759ab5a42501dac9"
 
 
 # ---------------------------------------------------------------------------
@@ -291,6 +296,35 @@ def _require_exact_dict(obj: Any, expected: frozenset[str], label: str) -> dict[
     return obj
 
 
+def _require_nonempty_str(val: Any, label: str) -> str:
+    s = oracle.require_exact_str(val, label)
+    oracle.require_ok(len(s) > 0, "EMPTY_STR", f"{label} empty")
+    return s
+
+
+def _is_prime_ind(n: int) -> bool:
+    if n < 2:
+        return False
+    d = 2
+    while d * d <= n:
+        if n % d == 0:
+            return False
+        d += 1
+    return True
+
+
+def _sigma_ind(n: int) -> int:
+    total = 0
+    d = 1
+    while d * d <= n:
+        if n % d == 0:
+            total += d
+            if d * d != n:
+                total += n // d
+        d += 1
+    return total
+
+
 # ---------------------------------------------------------------------------
 # R10+ Static Lean 4 Scanner & Live Lean 4.36.0 Kernel Verifier
 # ---------------------------------------------------------------------------
@@ -356,10 +390,12 @@ def resolve_lean_binary() -> str:
     found = shutil.which("lean")
     if found is not None and os.access(found, os.X_OK):
         return found
-    for rel in ((".local", "bin", "lean"), (".elan", "bin", "lean")):
-        cand = Path.home().joinpath(*rel)
-        if cand.is_file() and os.access(str(cand), os.X_OK):
-            return str(cand)
+    env_home = os.environ.get("HOME")
+    if env_home is not None and len(env_home) > 0:
+        for rel in ((".local", "bin", "lean"), (".elan", "bin", "lean")):
+            cand = Path(env_home).joinpath(*rel)
+            if cand.is_file() and os.access(str(cand), os.X_OK):
+                return str(cand)
     raise oracle.S90Error("LEAN_BINARY_UNAVAILABLE", "lean executable not found")
 
 
@@ -377,7 +413,7 @@ def verify_lean4_file_live(lean_path: Path) -> dict[str, Any]:
         raise oracle.S90Error("LEAN_EXEC_ERROR", "lean --version failed") from exc
     oracle.require_ok(v_proc.returncode == 0 and "4.36.0" in v_proc.stdout, "LEAN_VERSION_MISMATCH", "Lean 4.36.0 required")
     try:
-        proc = subprocess.run([lean_bin, str(lean_path)], capture_output=True, text=True, timeout=120, check=False)
+        proc = subprocess.run([lean_bin, "--stdin"], input=src, capture_output=True, text=True, timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise oracle.S90Error("LEAN_EXEC_ERROR", "lean elaboration failed") from exc
     oracle.require_ok(proc.returncode == 0, "LEAN_COMPILE_FAIL", f"lean rc={proc.returncode}")
@@ -443,15 +479,23 @@ def _audit_engine1(e1: dict[str, Any]) -> None:
     oracle.require_ok(type(prows) is list and len(prows) == 6, "E1_PLANAR_LEN", "6 planar rows required")
     for idx, row in enumerate(prows):
         rr = _require_exact_dict(row, frozenset({"t_q", "cos_q", "sin_q", "x_q", "y_q"}), f"e1.p[{idx}]")
+        t = parse_canonical_rational_str(rr["t_q"], "t_q")
         c = parse_canonical_rational_str(rr["cos_q"], "cos_q")
         s = parse_canonical_rational_str(rr["sin_q"], "sin_q")
         x = parse_canonical_rational_str(rr["x_q"], "x_q")
         y = parse_canonical_rational_str(rr["y_q"], "y_q")
-        oracle.require_ok(c * c + s * s == 1 and x == 2 * c and y == 0, "E1_PLANAR_MATH", f"row {idx}")
+        oracle.require_ok(
+            c == (1 - t * t) / (1 + t * t)
+            and s == (2 * t) / (1 + t * t)
+            and x == 2 * c
+            and y == 0,
+            "E1_PLANAR_MATH", f"row {idx}",
+        )
     mc = _require_exact_dict(e1["matrix_curl_annihilation"], frozenset({
         "a_q", "b_q", "tusi_avg_diag_q", "tusi_avg_offdiag_q", "trace_preserved_q",
     }), "e1.mat")
     a_m = parse_canonical_rational_str(mc["a_q"], "a_q")
+    parse_canonical_rational_str(mc["b_q"], "b_q")
     oracle.require_ok(
         parse_canonical_rational_str(mc["tusi_avg_diag_q"], "diag") == a_m
         and parse_canonical_rational_str(mc["tusi_avg_offdiag_q"], "off") == 0
@@ -494,18 +538,46 @@ def _audit_engine2(e2: dict[str, Any]) -> None:
     b_q = parse_canonical_rational_str(e2["domain_bound_q"], "domain_bound")
     lip = parse_canonical_rational_str(e2["lipschitz_bound_q"], "lipschitz")
     oracle.require_ok(p_u == Fraction(3, 4) and lip == (3 * b_q * b_q) / p_u and lip < 1, "E2_LIP", "contraction invalid")
+    denom = 10 ** 12
+    s2_l = Fraction(math.isqrt(2 * denom * denom), denom)
+    s2_u = s2_l + Fraction(1, denom)
+    s5_l = Fraction(math.isqrt(5 * denom * denom), denom)
+    s5_u = s5_l + Fraction(1, denom)
+    s6_l = Fraction(math.isqrt(6 * denom * denom), denom)
+    s6_u = s6_l + Fraction(1, denom)
+    f10_l = 10 + 2 * s5_l
+    f10_u = 10 + 2 * s5_u
+    s10_l = Fraction(math.isqrt((f10_l.numerator * denom * denom) // f10_l.denominator), denom)
+    s10_u = Fraction(math.isqrt((f10_u.numerator * denom * denom) // f10_u.denominator) + 1, denom)
+    sin3_lo = ((s5_l - 1) * (s6_l + s2_l) - s10_u * (s6_u - s2_l)) / 16
+    sin3_hi = ((s5_u - 1) * (s6_u + s2_u) - s10_l * (s6_l - s2_u)) / 16
+    oracle.require_ok(
+        e2["sin3_lo_dec12"] == oracle.fmt_dec_q(sin3_lo, 12)
+        and e2["sin3_hi_dec12"] == oracle.fmt_dec_q(sin3_hi, 12),
+        "E2_SIN3", "sin3 enclosure mismatch",
+    )
     iters = e2["banach_iterations"]
     oracle.require_ok(type(iters) is list and len(iters) == 4, "E2_ITER_LEN", "4 iterations required")
+    xl, xu = Fraction(0), b_q
     for idx, row in enumerate(iters):
         rr = _require_exact_dict(row, frozenset({
             "iteration", "lo_dec12", "hi_dec12", "width_dec12", "strict_shrink_factor_dec2",
         }), f"e2.it[{idx}]")
         oracle.require_exact_int(rr["iteration"], "iteration", lo=idx + 1, hi=idx + 1)
-        oracle.require_ok(rr["lo_dec12"] <= rr["hi_dec12"], "E2_BRACKET", f"it[{idx}]")
+        prev_w = xu - xl
+        xl = (sin3_lo + 4 * xl * xl * xl) / 3
+        xu = (sin3_hi + 4 * xu * xu * xu) / 3
+        w = xu - xl
+        oracle.require_ok(
+            rr["lo_dec12"] == oracle.fmt_dec_q(xl, 12)
+            and rr["hi_dec12"] == oracle.fmt_dec_q(xu, 12)
+            and rr["width_dec12"] == oracle.fmt_dec_q(w, 12)
+            and rr["strict_shrink_factor_dec2"] == oracle.fmt_dec_q(prev_w / w, 2),
+            "E2_BRACKET", f"it[{idx}]",
+        )
     oracle.require_ok(
         e2["sin1_final_lo_dec12"] == iters[-1]["lo_dec12"]
-        and e2["sin1_final_hi_dec12"] == iters[-1]["hi_dec12"]
-        and e2["sin1_final_lo_dec12"].startswith("0.01745240643"),
+        and e2["sin1_final_hi_dec12"] == iters[-1]["hi_dec12"],
         "E2_SIN1", "sin1 enclosure mismatch",
     )
     sched = e2["cancellation_wall_schedule"]
@@ -562,10 +634,20 @@ def _audit_engine3(e3: dict[str, Any]) -> None:
     oracle.require_ok(type(crows) is list and len(crows) == 5, "E3_CUBIC_LEN", "5 cubic rows")
     for idx, row in enumerate(crows):
         rr = _require_exact_dict(row, frozenset({"label", "a", "b", "discriminant", "real_root_count", "regime"}), f"e3.c[{idx}]")
+        _require_nonempty_str(rr["label"], f"e3.c[{idx}].label")
         a_i = oracle.require_exact_int(rr["a"], "a")
         b_i = oracle.require_exact_int(rr["b"], "b")
         disc = oracle.require_exact_int(rr["discriminant"], "disc")
+        rrc = oracle.require_exact_int(rr["real_root_count"], "rrc")
+        reg = _require_nonempty_str(rr["regime"], "regime")
         oracle.require_ok(disc == -4 * a_i * a_i * a_i - 27 * b_i * b_i, "E3_DISC_MATH", f"c[{idx}]")
+        if disc < 0:
+            exp_rrc, exp_reg = 1, "ONE_REAL_ROOT"
+        elif disc == 0:
+            exp_rrc, exp_reg = 2, "CONIC_TANGENCY_CUSP"
+        else:
+            exp_rrc, exp_reg = 3, "THREE_REAL_ROOTS_CASUS_IRREDUCIBILIS"
+        oracle.require_ok(rrc == exp_rrc and reg == exp_reg, "E3_REGIME", f"c[{idx}]")
     m2 = e3["khayyam_x3_3x_1_mod2_obstruction"]
     oracle.require_ok(type(m2) is list and len(m2) == 3, "E3_MOD2_LEN", "3 mod-2 rows")
     for row in m2:
@@ -588,12 +670,23 @@ def _audit_engine4(e4: dict[str, Any]) -> None:
         "astroid_inside_val_q", "astroid_outside_point_q", "astroid_outside_val_q",
     }), "e4.alh")
     oracle.require_ok(
-        alh["quartic_coeffs"] == [6, 14, -24, -2, 2]
+        alh["source_A"] == [2, 0]
+        and alh["eye_B"] == [1, 2]
+        and alh["quartic_coeffs"] == [6, 14, -24, -2, 2]
         and alh["primitive_quartic_coeffs"] == [3, 7, -12, -1, 1]
         and alh["ferrari_cubic_resolvent_coeffs"] == [1, 24, -76, -1568]
         and oracle.require_bool(alh["galois_non_constructible_certified"], "e4.gal") is True,
         "E4_ALHAZEN_POLY", "Alhazen quartic/resolvent mismatch",
     )
+    rre = alh["rational_root_exhaustion"]
+    oracle.require_ok(type(rre) is list and len(rre) == 4, "E4_RRE_LEN", "4 rational root checks")
+    for idx, row in enumerate(rre):
+        rr = _require_exact_dict(row, frozenset({"candidate_q", "value_q"}), f"e4.rre[{idx}]")
+        cand = parse_canonical_rational_str(rr["candidate_q"], "cand")
+        val = parse_canonical_rational_str(rr["value_q"], "val")
+        exp_val = (((3 * cand + 7) * cand - 12) * cand - 1) * cand + 1
+        oracle.require_ok(val == exp_val, "E4_RRE_MATH", f"rre[{idx}]")
+    oracle.require_ok([r["candidate_q"] for r in rre] == ["-1", "-1/3", "1/3", "1"], "E4_RRE_DOM", "rre candidates")
     r3 = alh["resolvent_mod3_residues"]
     r5 = alh["resolvent_mod5_residues"]
     oracle.require_ok(type(r3) is list and len(r3) == 3, "E4_ALHAZEN_MOD", "resolvent mod3 len")
@@ -602,9 +695,21 @@ def _audit_engine4(e4: dict[str, Any]) -> None:
     oracle.require_ok(type(r5) is list and len(r5) == 5, "E4_ALHAZEN_MOD", "resolvent mod5 len")
     for v in r5:
         oracle.require_exact_int(v, "r5", lo=1, hi=4)
+    exp_r3 = [(y * y * y + 24 * y * y - 76 * y - 1568) % 3 for y in range(3)]
+    exp_r5 = [(y * y * y + 24 * y * y - 76 * y - 1568) % 5 for y in range(5)]
+    oracle.require_ok(r3 == exp_r3 and r5 == exp_r5, "E4_ALHAZEN_MOD_VAL", "resolvent residue mismatch")
+    ipt = alh["astroid_inside_point_q"]
+    opt = alh["astroid_outside_point_q"]
+    oracle.require_ok(type(ipt) is list and len(ipt) == 2 and type(opt) is list and len(opt) == 2, "E4_CAUSTIC_PT", "astroid pts")
+    ix = parse_canonical_rational_str(ipt[0], "ix")
+    iy = parse_canonical_rational_str(ipt[1], "iy")
+    ox = parse_canonical_rational_str(opt[0], "ox")
+    oy = parse_canonical_rational_str(opt[1], "oy")
+    exp_ki = (ix * ix + iy * iy - 1) ** 3 + 27 * ix * ix * iy * iy
+    exp_ko = (ox * ox + oy * oy - 1) ** 3 + 27 * ox * ox * oy * oy
     ki = parse_canonical_rational_str(alh["astroid_inside_val_q"], "ki")
     ko = parse_canonical_rational_str(alh["astroid_outside_val_q"], "ko")
-    oracle.require_ok(ki < 0 and ko > 0, "E4_CAUSTIC", "astroid sign flip failed")
+    oracle.require_ok(ki == exp_ki and ki < 0 and ko == exp_ko and ko > 0, "E4_CAUSTIC", "astroid caustic mismatch")
 
     far = _require_exact_dict(e4["al_farisi_rainbow"], frozenset({
         "water_index_n_q", "orders", "alexander_dark_band_cos2_gap_q", "alexander_dark_band_cos2_gap_dec6",
@@ -664,7 +769,7 @@ def _audit_engine5(e5: dict[str, Any]) -> None:
             "n", "p", "q", "r", "p_prime", "q_prime", "r_prime",
             "A", "B", "sigma_A", "sigma_B", "amicable", "sigma_B_excess",
         }), f"e5.t[{idx}]")
-        n = oracle.require_exact_int(rr["n"], "n", lo=2, hi=7)
+        n = oracle.require_exact_int(rr["n"], "n", lo=1, hi=7)
         k = 1 << (n - 1)
         p = oracle.require_exact_int(rr["p"], "p")
         q = oracle.require_exact_int(rr["q"], "q")
@@ -674,10 +779,19 @@ def _audit_engine5(e5: dict[str, Any]) -> None:
         sA = oracle.require_exact_int(rr["sigma_A"], "sA")
         sB = oracle.require_exact_int(rr["sigma_B"], "sB")
         exc = oracle.require_exact_int(rr["sigma_B_excess"], "exc")
+        pp = oracle.require_bool(rr["p_prime"], "p_prime")
+        qp = oracle.require_bool(rr["q_prime"], "q_prime")
+        rp = oracle.require_bool(rr["r_prime"], "r_prime")
         am = oracle.require_bool(rr["amicable"], "amicable")
         oracle.require_ok(p == 3 * k - 1 and q == 6 * k - 1 and r == 18 * k * k - 1, "E5_THABIT_PQR", f"n={n}")
         oracle.require_ok(A == 2 * k * p * q and B == 2 * k * r and exc == sB - (A + B), "E5_THABIT_AB", f"n={n}")
+        oracle.require_ok(
+            pp is _is_prime_ind(p) and qp is _is_prime_ind(q) and rp is _is_prime_ind(r),
+            "E5_THABIT_PRIME", f"n={n}",
+        )
+        oracle.require_ok(sA == _sigma_ind(A) and sB == _sigma_ind(B), "E5_THABIT_SIGMA", f"n={n}")
         oracle.require_ok(am is (sA == A + B and sB == A + B), "E5_THABIT_AM", f"n={n}")
+    oracle.require_ok([r["n"] for r in trows] == [2, 3, 4, 7], "E5_THABIT_DOM", "expected n=[2,3,4,7]")
     oracle.require_ok(e5["thabit_n3_r_factorization"] == [7, 41], "E5_THABIT_N3", "expected [7,41]")
 
     krows = e5["khazini_alloy_inverse_cases"]
@@ -687,6 +801,7 @@ def _audit_engine5(e5: dict[str, Any]) -> None:
             "pair", "s1_q", "s2_q", "density_gap_q", "buoyancy_u_q",
             "recovered_w1_q", "recovered_w2_q", "perturbation_kappa_q", "perturbation_kappa_dec4",
         }), f"e5.k[{idx}]")
+        _require_nonempty_str(rr["pair"], f"e5.k[{idx}].pair")
         s1 = parse_canonical_rational_str(rr["s1_q"], "s1")
         s2 = parse_canonical_rational_str(rr["s2_q"], "s2")
         gap = parse_canonical_rational_str(rr["density_gap_q"], "gap")
@@ -735,15 +850,33 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_ok(type(srcs) is list and len(srcs) == n_src, "DS_SRCS_LEN", "11 heritage sources")
     for idx, src in enumerate(srcs):
         rr = _require_exact_dict(src, _SRC_KEYS, f"src[{idx}]")
+        _require_nonempty_str(rr["id"], f"src[{idx}].id")
+        _require_nonempty_str(rr["engine"], f"src[{idx}].engine")
+        _require_nonempty_str(rr["scholar"], f"src[{idx}].scholar")
+        _require_nonempty_str(rr["work"], f"src[{idx}].work")
+        _require_nonempty_str(rr["relpath"], f"src[{idx}].relpath")
         oracle.require_hex64(rr["sha256"], f"src[{idx}].sha256")
         oracle.require_exact_int(rr["bytes"], f"src[{idx}].bytes", lo=1)
         oracle.require_exact_int(rr["live_word_count"], f"src[{idx}].words", lo=0)
+    oracle.require_ok(
+        [(r["id"], r["bytes"], r["sha256"], r["live_word_count"]) for r in srcs]
+        == [(r["id"], r["bytes"], r["sha256"], r["live_word_count"]) for r in oracle.HERITAGE_SOURCES],
+        "DS_SRCS_PIN", "heritage source pins mismatch",
+    )
 
     mods = payload["modern_anchor_bridges"]
     oracle.require_ok(type(mods) is list and len(mods) == 10, "MOD_LEN", "10 modern anchors")
     for idx, mb in enumerate(mods):
         rr = _require_exact_dict(mb, _MOD_KEYS, f"mod[{idx}]")
+        _require_nonempty_str(rr["track"], f"mod[{idx}].track")
+        _require_nonempty_str(rr["cert_file"], f"mod[{idx}].cert_file")
         oracle.require_hex64(rr["cert_sha256"], f"mod[{idx}].sha256")
+        _require_nonempty_str(rr["bridge"], f"mod[{idx}].bridge")
+    oracle.require_ok(
+        [(r["track"], r["cert_file"], r["cert_sha256"]) for r in mods]
+        == [(r["track"], r["cert_file"], r["cert_sha256"]) for r in oracle.MODERN_ANCHOR_CERTS],
+        "MOD_PIN", "modern anchor pins mismatch",
+    )
 
     pa = _require_exact_dict(payload["pinned_artifacts"], _PINNED_KEYS, "pinned_artifacts")
     oracle.require_ok(pa["lean_source"] == "HeritageExactOperators.lean", "SCHEMA_MISMATCH", "lean_source")
@@ -751,6 +884,11 @@ def secondary_audit_payload(payload: Any) -> dict[str, Any]:
     oracle.require_ok(pa["lean_toolchain"] == oracle.EXPECTED_LEAN_TOOLCHAIN, "SCHEMA_MISMATCH", "lean_toolchain")
     oracle.require_hex64(pa["lean_toolchain_sha256"], "lean_toolchain_sha256")
     oracle.require_hex64(pa["lakefile_sha256"], "lakefile_sha256")
+    oracle.require_ok(
+        (pa["lean_source_sha256"], pa["lean_toolchain_sha256"], pa["lakefile_sha256"])
+        == (PINNED_LEAN_SOURCE_SHA256, PINNED_LEAN_TOOLCHAIN_SHA256, PINNED_LAKEFILE_SHA256),
+        "PINNED_SHA_MISMATCH", "pinned artifact SHA mismatch",
+    )
     thm_n = oracle.require_exact_int(
         pa["lean_theorem_count"], "lean_theorem_count", lo=len(oracle.LEAN_THEOREM_NAMES), hi=len(oracle.LEAN_THEOREM_NAMES)
     )

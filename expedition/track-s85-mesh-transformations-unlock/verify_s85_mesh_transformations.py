@@ -225,14 +225,14 @@ _T6_KEYS = frozenset({
     "curvature_trichotomy_strictly_disjoint",
 })
 
-# R10+ 15-class Lean 4 static trust-escape rules (pure-Init algebraic file: forbids all quotes/guillemets)
+# R11+ Lean 4 static trust-escape rules (pure-Init algebraic file: forbids all quotes/guillemets)
 _LEAN4_BANNED_RE = re.compile(
     r"(?<!\.)\b(?:sorry|admit|axiom|unsafe|native_decide|bv_decide|"
     r"run_cmd|run_meta|initialize|builtin_initialize|"
     r"macro|macro_rules|elab|elab_rules|syntax|declare_syntax_cat|interpolatedStr|"
-    r"dbg_trace|throwError|notation|prefix|infix|infixl|infixr|postfix|csimp|opaque|partial)\b"
-    r"|\b(?:sorryAx|ofReduceBool|ofReduceNat|trustCompiler|mkSorry)\b"
-    r"|\bdebug\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry)\b"
+    r"throwError|notation|prefix|infix|infixl|infixr|postfix|csimp|opaque|partial|set_option)\b"
+    r"|\b(?:sorryAx|ofReduceBool|ofReduceNat|trustCompiler|mkSorry|dbg_trace|dbgTrace|dbgTraceVal|dbgTraceIfShared)\b"
+    r"|\b(?:debug|warn)\s*\.\s*(?:skipKernelTC|byAsSorry|proofAsSorry|terminalTacticsAsSorry|sorry)\b"
     r"|(?:@|(?<!\.)\battribute\s*)\[[^\]]*\b(?:extern|implemented_by|export)\b"
     r"|(?<!\w)\+\s*native\b|\bnative\s*:=(?!\s*(?:Bool\.)?false\s*[),}])"
     r"|\bDecide(?:Config|\.Config)\b|\bconfig\s*:=|\bwith\s+native\b|\{[^{}]*\bnative\b(?!\s*:=\s*(?:Bool\.)?false\s*[,}])"
