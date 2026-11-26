@@ -22,10 +22,10 @@ index 324d01a..01ce51e 100644
  
 diff --git a/docs/HOST_CONTENTION_CONTROL.md b/docs/HOST_CONTENTION_CONTROL.md
 new file mode 100644
-index 0000000..3957b75
+index 0000000..4e0085f
 --- /dev/null
 +++ b/docs/HOST_CONTENTION_CONTROL.md
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,33 @@
 +# Host Contention Control Sentinel (`silisense.contention`)
 +
 +`silisense.contention` implements process, GPU-application, and power-source control-variable telemetry, canonical receipt binding, and pure-$\mathbb{Q}$ contention-band stratification (addressing [`Moissanite-Labs/silikernels#7`](https://github.com/Moissanite-Labs/silikernels/issues/7)).
@@ -41,9 +41,10 @@ index 0000000..3957b75
 +3. **Canonical Receipt Binding (`build_environment_block`, `bind_receipt_with_environment`):**
 +   - Emits a canonical 17-key `environment` block (`schema_version`, `energy_power_status`, `pre_snapshot_sha256`, `post_snapshot_sha256`, `in_run_summary`, `ac_online_all`, `power_band`, `external_gpu_apps_detected`, `cpu_load_max_ratio`, `cpu_load_max_ratio_q`, `bg_cpu_util_max_ratio`, `bg_cpu_util_max_ratio_q`, `foreground_apps`, `thresholds`, `contended`, `contention_reasons`, and `environment_sha256`) folded directly into the enclosing benchmark receipt's `result_sha256`.
 +   - In Python, `validate_contention_thresholds(thresholds=None)` intentionally falls back to `DEFAULT_CONTENTION_THRESHOLDS`, whereas `verify_environment_block()` strictly requires a JSON object (`dict`) for `environment["thresholds"]` and rejects serialized `null` or non-`dict` values with `SiliSenseValueError("THRESH_TYPE")`.
-+4. **Fail-Closed Verification & Pure-$\mathbb{Q}$ Band Stratification (`verify_environment_block`, `verify_bound_receipt`, `compare_bound_receipts`, `stratify_receipts`):**
-+   - Rejects missing or tampered hashes, unpinned extra keys (`RECEIPT_KEYS`), non-`dict` `metadata` (`RECEIPT_METADATA_TYPE`), `bool`-as-`int` and float-vs-int type confusion, inconsistent contention labels, and cross-band comparisons (`quiet_ac` vs. `contended_ac` or `AC` vs. `battery` raise `COMPARE_BAND_MISMATCH` by default, or return `status = "STRATIFIED_UNCOMPARABLE"` with `ratio_q = null` when `allow_stratified=True`).
-+   - **Uncontrolled-Laptop Energy Policy:** Enforces `energy_power_status == "UNCONTROLLED_LAPTOP_NOT_CLAIMED"`, strict `dict` `metadata` typing in both bind and verify paths, and recursive rejection of uncontrolled laptop `mJ/tok`, watt, joule, and energy-reduction keys, metric labels, unit strings, and nested `metadata` entries (`FORBIDDEN_ENERGY_KEYS`).
++4. **Fail-Closed Verification & Pure-$\mathbb{Q}$ Band Stratification (`verify_environment_block`, `verify_bound_receipt`, `verify_live_probe`, `compare_bound_receipts`, `stratify_receipts`):**
++   - Rejects missing or tampered hashes, unpinned extra keys (`RECEIPT_KEYS`, `PROBE_KEYS`), non-`dict` `metadata` (`RECEIPT_METADATA_TYPE`), `bool`-as-`int` and float-vs-int type confusion, inconsistent contention labels, and cross-threshold or cross-band comparisons (`COMPARE_THRESHOLD_MISMATCH` on mismatched threshold profiles and `COMPARE_BAND_MISMATCH` on `quiet_ac` vs. `contended_ac` or `AC` vs. `battery` by default, or `status = "STRATIFIED_UNCOMPARABLE"` with `ratio_q = null` when `allow_stratified=True`).
++   - **Uncontrolled-Laptop Energy Policy:** Enforces `energy_power_status == "UNCONTROLLED_LAPTOP_NOT_CLAIMED"`, strict `dict` `metadata` typing in both bind and verify paths, NFKC+NFKD (`Cf`/`Mn` stripped) + non-ASCII letter homoglyph rejection (excluding micro sign `μ`), and recursive rejection of uncontrolled laptop `mJ/tok`, watt, joule, watthour, `TDP`, and energy-reduction keys, metric labels, unit strings, and nested `metadata` entries (`FORBIDDEN_ENERGY_KEYS`). Non-W/J energy units (`kcal`, `BTU`, `eV`, `hp`), spelled-out numbers, and identifier-like bare tokens (`W10-OBS-61`, `J2000`, `bench w/ perf counters`) are outside the regex scope by design.
++   - **CLI Status Labeling:** `--verify-probe` prints `"status": "PASS"` when `band_separation_verified` is `true` and `"status": "VERIFIED_NO_BAND_SEPARATION"` when integrity passes with `band_separation_verified: false`; invalid CLI arguments (e.g., `--repeats 2`) emit structured JSON errors on `stderr` with exit code `2`.
 +5. **Mandatory Spread Reporting (`compute_spread_stats_q`):**
 +   - Requires `n_repeats >= 3` per arm and reports exact pure-$\mathbb{Q}$ `min_q`, `q1_q`, `median_q`, `q3_q`, `max_q`, `iqr_q`, `mad_q`, and `rel_iqr_q` alongside exact `non_overlapping_iqr` comparisons within matched bands.
 +
@@ -159,10 +160,10 @@ index d9f797b..05179fe 100644
  ]
 diff --git a/silisense/contention.py b/silisense/contention.py
 new file mode 100644
-index 0000000..dab472a
+index 0000000..9f71375
 --- /dev/null
 +++ b/silisense/contention.py
-@@ -0,0 +1,1491 @@
+@@ -0,0 +1,1563 @@
 +"""HostContentionSentinel: Process, GPU-app, and power control-variable metrology.
 +
 +Pure-stdlib Linux process, GPU-app, and power-source control-variable collector,
@@ -213,17 +214,28 @@ index 0000000..dab472a
 +FORBIDDEN_ENERGY_KEYS: frozenset[str] = frozenset(
 +    {
 +        "w",
-+        "mw",
++        "pw",
++        "nw",
 +        "uw",
++        "mw",
 +        "kw",
++        "gw",
++        "tw",
 +        "wh",
++        "whr",
++        "whrs",
 +        "mwh",
 +        "kwh",
 +        "j",
-+        "mj",
++        "pj",
++        "nj",
 +        "uj",
++        "mj",
 +        "kj",
++        "gj",
++        "tj",
 +        "tdp",
++        "pwr",
 +        "watt",
 +        "watts",
 +        "joule",
@@ -235,6 +247,7 @@ index 0000000..dab472a
 +        "edp",
 +    }
 +)
++_FORBIDDEN_METADATA_VALUE_KEYS: frozenset[str] = FORBIDDEN_ENERGY_KEYS - frozenset({"w", "j"})
 +
 +_ALLOWED_SCHEMA_POLICY_PATHS: frozenset[Tuple[str, ...]] = frozenset(
 +    {
@@ -309,6 +322,22 @@ index 0000000..dab472a
 +    }
 +)
 +
++_PROBE_REQUIRED_KEYS: frozenset[str] = frozenset(
++    {
++        "schema_version",
++        "energy_power_status",
++        "cpu_count",
++        "n_repeats_per_band",
++        "synthetic_burner_workers",
++        "quiet_receipt",
++        "contended_receipt",
++        "cross_band_comparison",
++        "stratified_bands",
++        "band_separation_verified",
++        "probe_sha256",
++    }
++)
++
 +_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 +_Q_STR_RE = re.compile(r"^-?[0-9]+/[1-9][0-9]*$")
 +_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._+-]+")
@@ -316,19 +345,22 @@ index 0000000..dab472a
 +_ALNUM_TOKEN_RE = re.compile(r"[a-z0-9]+")
 +_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 +_FORBIDDEN_COMPACT_KEY_RE = re.compile(
-+    r"(?:(?:giga|mega|kilo|milli|micro|nano)?(?:watt|joule)|power|energy|mjpertok|mjtok|jpertok|ujpertok|kwh|mwh|whpertok|tdp)"
++    r"(?:(?:tera|giga|mega|kilo|milli|micro|nano|pico)?(?:watt|joule)|power|energy|mjpertok|mjtok|jpertok|ujpertok|kwh|mwh|whpertok|tdp)"
 +)
-+_ENERGY_UNIT_EXPR = r"(?:(?:giga|mega|kilo|milli|micro|nano)?(?:watts?|joules?|watt[\s_-]*hours?)|[gmk\u03bcun]?(?:wh?|j))"
++_ENERGY_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
++_ENERGY_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
++_ENERGY_SEP = r"[^a-z0-9]*"
++_ENERGY_NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
 +_FORBIDDEN_ENERGY_VALUE_RE = re.compile(
-+    r"(?:"
-+    rf"^\s*[\[\(\{{]*{_ENERGY_UNIT_EXPR}[\]\)\}}\s.!?,;:]*$"
-+    rf"|\d[\d.,]*[\s_\-/:.\[\(\{{\u00d7\*]*{_ENERGY_UNIT_EXPR}(?![a-z0-9_])"
-+    rf"|\b{_ENERGY_UNIT_EXPR}\s*[:=]\s*\d"
++    "(?:"
++    rf"{_ENERGY_NUM}{_ENERGY_SEP}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}(?![a-z0-9])(?!/\s)"
++    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}\s*[:=]\s*{_ENERGY_NUM}"
++    rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_ENERGY_NUM}"
++    rf"|^[^a-z0-9]*(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}[^a-z0-9]*$"
++    r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
 +    r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
-+    r"|\b(?:energy|power)\s+(?:reduction|savings?)\b"
-+    rf"|\b{_ENERGY_UNIT_EXPR}\s*/\s*tok(?:en)?s?\b"
-+    r")",
-+    re.IGNORECASE,
++    r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption)\b"
++    ")"
 +)
 +
 +
@@ -403,26 +435,33 @@ index 0000000..dab472a
 +
 +
 +def _strip_nfkd_marks(raw: str) -> str:
-+    nfkd = unicodedata.normalize("NFKD", raw)
++    nfkd = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", raw))
 +    return "".join(ch for ch in nfkd if unicodedata.category(ch) not in ("Cf", "Mn"))
 +
 +
-+def _is_forbidden_energy_label(raw: str) -> bool:
-+    """Check a normalized key, arm_name, metric_name, or metric_unit against forbidden terms."""
-+    cleaned = _strip_nfkd_marks(raw)
-+    split_camel = _CAMEL_BOUNDARY_RE.sub("_", cleaned).casefold()
-+    tokens = _ALNUM_TOKEN_RE.findall(split_camel)
-+    for tok in tokens:
-+        if tok in FORBIDDEN_ENERGY_KEYS:
-+            return True
-+    compact = "".join(tokens)
-+    return bool(_FORBIDDEN_COMPACT_KEY_RE.search(compact))
++def _has_non_ascii_letter(norm: str) -> bool:
++    return any(not ch.isascii() and ch.isalpha() and ch != "\u03bc" for ch in norm)
 +
 +
 +def _is_forbidden_energy_value_str(raw: str) -> bool:
 +    """Check a string value for uncontrolled laptop energy/power quantity or unit claims."""
 +    norm = _strip_nfkd_marks(raw).casefold()
-+    return bool(_FORBIDDEN_ENERGY_VALUE_RE.search(norm))
++    return _has_non_ascii_letter(norm) or bool(_FORBIDDEN_ENERGY_VALUE_RE.search(norm))
++
++
++def _is_forbidden_energy_label(raw: str, *, allow_bare_wj: bool = False) -> bool:
++    """Check a normalized key, arm_name, metric_name, or metric_unit against forbidden terms."""
++    cleaned = _strip_nfkd_marks(raw)
++    spaced = _CAMEL_BOUNDARY_RE.sub(" ", cleaned).replace("_", " ")
++    if _is_forbidden_energy_value_str(spaced):
++        return True
++    tokens = _ALNUM_TOKEN_RE.findall(spaced.casefold())
++    key_set = _FORBIDDEN_METADATA_VALUE_KEYS if allow_bare_wj else FORBIDDEN_ENERGY_KEYS
++    for tok in tokens:
++        if tok in key_set:
++            return True
++    compact = "".join(tokens)
++    return bool(_FORBIDDEN_COMPACT_KEY_RE.search(compact))
 +
 +
 +def _is_allowed_schema_policy_entry(path: Tuple[str, ...], value: Any) -> bool:
@@ -439,7 +478,7 @@ index 0000000..dab472a
 +    if isinstance(obj, str):
 +        if _is_forbidden_energy_value_str(obj):
 +            return True
-+        return "metadata" in _path and _is_forbidden_energy_label(obj)
++        return "metadata" in _path and _is_forbidden_energy_label(obj, allow_bare_wj=True)
 +    if isinstance(obj, Mapping):
 +        for k, v in obj.items():
 +            if isinstance(k, str):
@@ -1584,6 +1623,11 @@ index 0000000..dab472a
 +        "PROBE_ENERGY_POLICY",
 +        "probe violates uncontrolled-laptop energy policy",
 +    )
++    require_ok(
++        set(probe.keys()) == _PROBE_REQUIRED_KEYS,
++        "PROBE_KEYS",
++        "probe keys mismatch required schema",
++    )
 +    psha = probe.get("probe_sha256")
 +    require_ok(type(psha) is str and bool(_HEX64_RE.match(psha)), "PROBE_SHA_FORMAT", "bad probe_sha256 format")
 +    require_ok(
@@ -1593,6 +1637,23 @@ index 0000000..dab472a
 +    )
 +    quiet = verify_bound_receipt(probe.get("quiet_receipt"))
 +    contended = verify_bound_receipt(probe.get("contended_receipt"))
++    require_ok(
++        _is_strict_int(probe.get("cpu_count")) and probe["cpu_count"] >= 1,
++        "PROBE_META",
++        "cpu_count must be a positive integer",
++    )
++    require_ok(
++        _is_strict_int(probe.get("n_repeats_per_band"))
++        and probe["n_repeats_per_band"] == len(quiet["repeat_values_q"])
++        and probe["n_repeats_per_band"] == len(contended["repeat_values_q"]),
++        "PROBE_META",
++        "n_repeats_per_band must match embedded receipt repeat counts",
++    )
++    require_ok(
++        _is_strict_int(probe.get("synthetic_burner_workers")) and probe["synthetic_burner_workers"] >= 0,
++        "PROBE_META",
++        "synthetic_burner_workers must be a non-negative integer",
++    )
 +    expected_cmp = compare_bound_receipts(quiet, contended, allow_stratified=True)
 +    require_ok(probe.get("cross_band_comparison") == expected_cmp, "PROBE_CMP_MISMATCH", "cross_band_comparison mismatch")
 +    expected_strat = stratify_receipts([quiet, contended])
@@ -1620,33 +1681,45 @@ index 0000000..dab472a
 +    parser.add_argument("--burners", type=int, default=10, help="External synthetic CPU burner processes")
 +    args = parser.parse_args(argv)
 +
-+    if args.verify_probe is not None:
-+        with open(args.verify_probe, "r", encoding="utf-8") as handle:
-+            doc = json.load(handle)
-+        verify_live_probe(doc)
-+        summary = {
-+            "status": "PASS",
-+            "probe_sha256": doc["probe_sha256"],
-+            "quiet_contended": doc["quiet_receipt"]["environment"]["contended"],
-+            "contended_contended": doc["contended_receipt"]["environment"]["contended"],
-+            "cross_band_status": doc["cross_band_comparison"]["status"],
-+            "band_separation_verified": doc["band_separation_verified"],
-+        }
-+        sys.stdout.write(json.dumps(summary, sort_keys=True, indent=2) + "\n")
-+        return 0
++    try:
++        if args.verify_probe is not None:
++            with open(args.verify_probe, "r", encoding="utf-8") as handle:
++                doc = json.load(handle)
++            verify_live_probe(doc)
++            status = "PASS" if doc["band_separation_verified"] else "VERIFIED_NO_BAND_SEPARATION"
++            summary = {
++                "status": status,
++                "probe_sha256": doc["probe_sha256"],
++                "quiet_contended": doc["quiet_receipt"]["environment"]["contended"],
++                "contended_contended": doc["contended_receipt"]["environment"]["contended"],
++                "cross_band_status": doc["cross_band_comparison"]["status"],
++                "band_separation_verified": doc["band_separation_verified"],
++            }
++            sys.stdout.write(json.dumps(summary, sort_keys=True, indent=2) + "\n")
++            return 0
 +
-+    if args.run_live_probe is not None:
-+        probe = run_live_contention_probe(
-+            n_repeats=args.repeats,
-+            rounds_per_repeat=args.rounds,
-+            burner_workers=args.burners,
++        if args.run_live_probe is not None:
++            probe = run_live_contention_probe(
++                n_repeats=args.repeats,
++                rounds_per_repeat=args.rounds,
++                burner_workers=args.burners,
++            )
++            with open(args.run_live_probe, "w", encoding="utf-8") as handle:
++                json.dump(probe, handle, sort_keys=True, indent=2)
++                handle.write("\n")
++            os.chmod(args.run_live_probe, 0o644)
++            sys.stdout.write(json.dumps({"status": "WROTE", "probe_sha256": probe["probe_sha256"]}, sort_keys=True) + "\n")
++            return 0
++    except SiliSenseValueError as exc:
++        sys.stderr.write(
++            json.dumps({"status": "ERROR", "code": exc.code, "message": str(exc)}, sort_keys=True) + "\n"
 +        )
-+        with open(args.run_live_probe, "w", encoding="utf-8") as handle:
-+            json.dump(probe, handle, sort_keys=True, indent=2)
-+            handle.write("\n")
-+        os.chmod(args.run_live_probe, 0o644)
-+        sys.stdout.write(json.dumps({"status": "WROTE", "probe_sha256": probe["probe_sha256"]}, sort_keys=True) + "\n")
-+        return 0
++        return 2
++    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
++        sys.stderr.write(
++            json.dumps({"status": "ERROR", "code": "CLI_IO_ERROR", "message": str(exc)}, sort_keys=True) + "\n"
++        )
++        return 2
 +
 +    parser.print_help()
 +    return 2
@@ -1656,10 +1729,10 @@ index 0000000..dab472a
 +    raise SystemExit(main())
 diff --git a/tests/test_contention_sentinel_r5.py b/tests/test_contention_sentinel_r5.py
 new file mode 100644
-index 0000000..d51a303
+index 0000000..53ff20a
 --- /dev/null
 +++ b/tests/test_contention_sentinel_r5.py
-@@ -0,0 +1,1001 @@
+@@ -0,0 +1,1091 @@
 +"""R1-R5 Test Suite for silisense.contention (HostContentionSentinel).
 +
 +Targets 100.0% guard/boundary mutation kill rate, 100.0% AST BoolOp coverage,
@@ -1868,8 +1941,19 @@ index 0000000..d51a303
 +                    "energy_power_status": hc.ENERGY_POLICY_STATUS,
 +                    "power_band": "ac",
 +                    "contention_reasons": ["not_on_ac_power", "gpu_temp_exceeded"],
-+                    "metadata": {"workload": "stdlib_sha256_chain", "repeats": 5},
-+                    "ok": [1, {"safe": "ops/s"}],
++                    "metadata": {
++                        "workload": "stdlib_sha256_chain",
++                        "repeats": 5,
++                        "note": "bench w/ perf counters",
++                        "cmd": "taskset -c 3 w/ 5 reps",
++                        "tag": "W10-OBS-61",
++                        "epoch": "J2000.0",
++                        "worker": "worker W10",
++                        "week": "2024-W05",
++                        "temp": "78\u00b0C",
++                        "lat": "5 \u03bcs",
++                    },
++                    "ok": [1, {"safe": "ops/s", "free": "tdp_like_free_text_no"}],
 +                    "raw": b"123",
 +                    "tup": ("ops/s",),
 +                    "fset": frozenset({"ms"}),
@@ -1890,6 +1974,12 @@ index 0000000..d51a303
 +            {"pkgW": 35},
 +            {"energyJ": 0.1},
 +            {"totalEnergy": 1.2},
++            {"max_45w": 1},
++            {"45w": 1},
++            {"130w_psu": 1},
++            {"pwr": 45},
++            {"\u051datt": 45},
++            {"\u0435nergy": 1.2},
 +            {"metadata": {"power_band": 45.2}},
 +            {"metadata": {"energy_power_status": hc.ENERGY_POLICY_STATUS}},
 +            {"metadata": [["mJ_per_tok", 1.2], ["avgPower", 45.2]]},
@@ -1925,6 +2015,35 @@ index 0000000..d51a303
 +            {"note": "[W]"},
 +            {"note": "45.2\u00d7W"},
 +            {"note": "3.9e2 W"},
++            {"note": "1.5E-3W"},
++            {"note": "5 GW"},
++            {"note": "5 TW"},
++            {"note": "5 PW"},
++            {"note": "5 pW"},
++            {"note": "5 kilo watts"},
++            {"note": "5 kilo-watts"},
++            {"note": "5 m W"},
++            {"note": "15 watthours"},
++            {"note": "15 watt-hour"},
++            {"note": "5\u2013W"},
++            {"note": "12\u00b7W"},
++            {"note": "45.2\u2219W"},
++            {"note": "joules per token"},
++            {"note": "MJ per token"},
++            {"note": "15 TDP"},
++            {"note": "TDP 15"},
++            {"note": "TDP"},
++            {"note": "energy use dropped"},
++            {"note": "cap_45_w"},
++            {"note": "45_watts"},
++            {"note": "limit_45_w"},
++            {"note": "draw_45w"},
++            {"note": "45 Whr"},
++            {"note": "5 \u051d"},
++            {"note": "\u0435nergy"},
++            {"note": "45.2 \u03c9"},
++            {"note": "\u051datt"},
++            {"note": "\uff11\uff12\uff37"},
 +            {"note": "45.2\u200bW"},
 +            {"note": "45.2 kilowatts."},
 +            {"note": "45.2-W"},
@@ -2574,6 +2693,7 @@ index 0000000..d51a303
 +            ("PROBE_SCHEMA", False, lambda p: p.__setitem__("schema_version", "bad")),
 +            ("PROBE_ENERGY_POLICY", True, lambda p: p.__setitem__("energy_power_status", "CLAIMED")),
 +            ("PROBE_ENERGY_POLICY", True, lambda p: p.__setitem__("mean_watts", 55.0)),
++            ("PROBE_KEYS", True, lambda p: p.__setitem__("unpinned_extra", "extra_text")),
 +            (
 +                "PROBE_ENERGY_POLICY",
 +                True,
@@ -2592,6 +2712,24 @@ index 0000000..d51a303
 +            ),
 +            ("PROBE_SHA_FORMAT", False, lambda p: p.__setitem__("probe_sha256", "bad")),
 +            ("PROBE_SHA_MISMATCH", False, lambda p: p.__setitem__("cpu_count", 99)),
++            ("PROBE_META", True, lambda p: p.__setitem__("cpu_count", 0)),
++            ("PROBE_META", True, lambda p: p.__setitem__("cpu_count", True)),
++            ("PROBE_META", True, lambda p: p.__setitem__("n_repeats_per_band", 4)),
++            ("PROBE_META", True, lambda p: p.__setitem__("n_repeats_per_band", True)),
++            (
++                "PROBE_META",
++                True,
++                lambda p: p.__setitem__(
++                    "contended_receipt",
++                    _build_sample_receipt(
++                        arm_name="cont4",
++                        stat_series=[(1000, 900), (2000, 1100), (3000, 1200)],
++                        values=[Fraction(60, 1), Fraction(65, 1), Fraction(70, 1), Fraction(75, 1)],
++                    ),
++                ),
++            ),
++            ("PROBE_META", True, lambda p: p.__setitem__("synthetic_burner_workers", -1)),
++            ("PROBE_META", True, lambda p: p.__setitem__("synthetic_burner_workers", False)),
 +            ("PROBE_CMP_MISMATCH", True, lambda p: p.__setitem__("cross_band_comparison", {})),
 +            ("PROBE_STRAT_MISMATCH", True, lambda p: p.__setitem__("stratified_bands", {})),
 +            ("PROBE_SEP_MISMATCH", True, lambda p: p.__setitem__("band_separation_verified", False)),
@@ -2606,7 +2744,7 @@ index 0000000..d51a303
 +        probe_same: Dict[str, Any] = {
 +            "schema_version": hc.PROBE_SCHEMA,
 +            "energy_power_status": hc.ENERGY_POLICY_STATUS,
-+            "cpu_count": 16,
++            "cpu_count": 1,
 +            "n_repeats_per_band": 3,
 +            "synthetic_burner_workers": 0,
 +            "quiet_receipt": quiet,
@@ -2653,7 +2791,32 @@ index 0000000..d51a303
 +            buf3 = io.StringIO()
 +            with contextlib.redirect_stdout(buf3):
 +                self.assertEqual(hc.main(["--verify-probe", out_path]), 0)
-+            self.assertEqual(json.loads(buf3.getvalue())["status"], "PASS")
++            self.assertEqual(json.loads(buf3.getvalue())["status"], "VERIFIED_NO_BAND_SEPARATION")
++            err_buf = io.StringIO()
++            with mock.patch.object(hc, "HostContentionCollector", return_value=hermetic_col):
++                with contextlib.redirect_stderr(err_buf):
++                    self.assertEqual(
++                        hc.main(["--run-live-probe", out_path, "--repeats", "2", "--rounds", "20", "--burners", "0"]),
++                        2,
++                    )
++            self.assertEqual(json.loads(err_buf.getvalue())["code"], "ARM_MIN_REPEATS")
++            bad_json_path = os.path.join(td, "bad.json")
++            with open(bad_json_path, "w", encoding="utf-8") as fh:
++                fh.write("{bad")
++            bad_utf8_path = os.path.join(td, "bad_utf8.json")
++            with open(bad_utf8_path, "wb") as fh:
++                fh.write(b"\xff\xfe")
++            for bad_cli_args in (
++                ["--verify-probe", os.path.join(td, "missing.json")],
++                ["--verify-probe", bad_json_path],
++                ["--verify-probe", bad_utf8_path],
++                ["--run-live-probe", os.path.join(td, "missing_dir", "out.json"), "--repeats", "3", "--rounds", "20", "--burners", "0"],
++            ):
++                ebuf = io.StringIO()
++                with mock.patch.object(hc, "HostContentionCollector", return_value=hermetic_col):
++                    with contextlib.redirect_stderr(ebuf):
++                        self.assertEqual(hc.main(bad_cli_args), 2)
++                self.assertEqual(json.loads(ebuf.getvalue())["code"], "CLI_IO_ERROR")
 +            buf4 = io.StringIO()
 +            with contextlib.redirect_stdout(buf4):
 +                self.assertEqual(hc.main([]), 2)

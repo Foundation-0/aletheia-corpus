@@ -1,6 +1,6 @@
 diff --git a/bin/aletheion_exoskeleton_plugins.py b/bin/aletheion_exoskeleton_plugins.py
 new file mode 100755
-index 0000000..8c0550d
+index 0000000..27f23d0
 --- /dev/null
 +++ b/bin/aletheion_exoskeleton_plugins.py
 @@ -0,0 +1,534 @@
@@ -369,9 +369,9 @@ index 0000000..8c0550d
 +    for pr in pratyaharas:
 +        require_ok(type(pr) in (list, tuple) and len(pr) == 4, "BAD_PRATYAHARA_ENTRY", "Each pratyahara must be 4-tuple")
 +        name, start_p, end_m, exp_len = pr
-+        require_ok(end_m in marker_end, "UNKNOWN_MARKER", f"Unknown it-marker {end_m} for {name}")
++        require_ok(type(end_m) is str and end_m in marker_end, "UNKNOWN_MARKER", f"Unknown it-marker {end_m} for {name}")
 +        end_idx = marker_end[end_m]
-+        start_idx = next((i for i in range(end_idx + 1) if slots[i] == start_p), None)
++        start_idx = next((i for i in range(end_idx + 1) if slots[i] == start_p), None) if type(start_p) is str else None
 +        require_ok(start_idx is not None, "MISSING_START_PHONEME", f"Start phoneme {start_p} not found before {end_m}")
 +        members = frozenset(slots[start_idx : end_idx + 1])
 +        if len(members) == exp_len:
@@ -540,10 +540,10 @@ index 0000000..8c0550d
 +    raise SystemExit(main())
 diff --git a/bin/aletheion_hysteresis_governor.py b/bin/aletheion_hysteresis_governor.py
 new file mode 100755
-index 0000000..837ebcb
+index 0000000..3812191
 --- /dev/null
 +++ b/bin/aletheion_hysteresis_governor.py
-@@ -0,0 +1,566 @@
+@@ -0,0 +1,499 @@
 +#!/usr/bin/env python3
 +"""Aletheion Pure-Z/Q Hysteresis Thermal Governor (`bin/aletheion_hysteresis_governor.py`).
 +
@@ -594,6 +594,8 @@ index 0000000..837ebcb
 +        "watts",
 +        "watthour",
 +        "watthours",
++        "whr",
++        "whrs",
 +        "pw",
 +        "nw",
 +        "uw",
@@ -640,96 +642,29 @@ index 0000000..837ebcb
 +        "megajoule",
 +        "megajoules",
 +        "tdp",
++        "pwr",
 +        "power",
 +        "energy",
 +        "wattage",
 +    }
 +)
 +_FORBIDDEN_COMPACT_KEY_RE = re.compile(
-+    r"(?:watt|joule|energy|power|tdp|kwh|mwh|gwh|twh|mjpertok|jpertok|ujpertok|wpertok|whpertok)"
++    r"(?:watt|joule|energy|power|tdp|pwr|kwh|mwh|gwh|twh|whr|mjpertok|jpertok|ujpertok|wpertok|whpertok)"
 +)
-+_FORBIDDEN_UNIT_STRINGS: FrozenSet[str] = frozenset(
-+    {
-+        "w",
-+        "pw",
-+        "nw",
-+        "uw",
-+        "mw",
-+        "kw",
-+        "gw",
-+        "tw",
-+        "j",
-+        "pj",
-+        "nj",
-+        "uj",
-+        "mj",
-+        "kj",
-+        "gj",
-+        "tj",
-+        "wh",
-+        "kwh",
-+        "mwh",
-+        "gwh",
-+        "twh",
-+        "tdp",
-+        "watt",
-+        "watts",
-+        "watthour",
-+        "watthours",
-+        "picowatt",
-+        "picowatts",
-+        "nanowatt",
-+        "nanowatts",
-+        "microwatt",
-+        "microwatts",
-+        "milliwatt",
-+        "milliwatts",
-+        "kilowatt",
-+        "kilowatts",
-+        "megawatt",
-+        "megawatts",
-+        "gigawatt",
-+        "gigawatts",
-+        "terawatt",
-+        "terawatts",
-+        "joule",
-+        "joules",
-+        "kilojoule",
-+        "kilojoules",
-+        "millijoule",
-+        "millijoules",
-+        "microjoule",
-+        "microjoules",
-+        "megajoule",
-+        "megajoules",
-+        "mj/tok",
-+        "j/tok",
-+        "uj/tok",
-+        "w/tok",
-+        "wh/tok",
-+        "kw/tok",
-+        "mw/tok",
-+    }
-+)
-+_NUM_PAT = r"\d+(?:\.\d+)?(?:e[+-]?\d+)?"
-+_SI_PREFIX = r"(?:pico|nano|micro|milli|kilo|mega|giga|tera)"
-+_UNIT_PAT = (
-+    rf"(?:{_SI_PREFIX}[^a-z0-9_]*(?:watt|joule)(?:[^a-z0-9_]*hour)?s?"
-+    r"|(?:watt(?:[^a-z0-9_]*hour)?s?|joules?|tdp)"
-+    r"|(?:[pnumkgt][^a-z0-9_]*)?(?:wh|(?:j|wh?)\s*/\s*tok(?:en)?s?|[wj]))"
-+)
-+_FORBIDDEN_ENERGY_VAL_RE = re.compile(
-+    rf"(?<![a-z0-9_])(?:{_NUM_PAT}[^a-z0-9_]*{_UNIT_PAT}|{_UNIT_PAT}[^a-z0-9_]*{_NUM_PAT})(?![a-z0-9_])",
-+    re.IGNORECASE,
-+)
-+_FORBIDDEN_ENERGY_PROSE_RE = re.compile(
-+    r"(?<![a-z0-9_])(?:"
-+    r"(?:less|lower|reduced|saved|saving|cut|drop|dropped|reduction|per\s+token)\s+(?:[a-z]+\s+){0,2}(?:energy|power|wattage|watts?|joules?)"
-+    r"|(?:energy|power|wattage)\s+(?:use|usage|consumption|draw|reduction|saving|savings|efficiency|budget|drop|dropped|decreased|reduced|lowered|cut|per\s+tok(?:en)?)"
-+    r"|(?:joules?|watts?|watt[^a-z0-9_]*hours?|[pnumkgt]?j|[pnumkgt]?wh?)\s+per\s+tok(?:en)?s?"
-+    r"|watt[^a-z0-9_]*hours?|watthours?|tdp"
-+    r")(?![a-z0-9_])",
-+    re.IGNORECASE,
++_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
++_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
++_SEP = r"[^a-z0-9]*"
++_NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
++_FORBIDDEN_VALUE_RE = re.compile(
++    "(?:"
++    rf"{_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/\s)"
++    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}\s*[:=_]\s*{_NUM}"
++    rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_NUM}"
++    rf"|^[^a-z0-9]*(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]*$"
++    r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
++    r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
++    r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption|draw)\b"
++    ")"
 +)
 +
 +
@@ -775,12 +710,11 @@ index 0000000..837ebcb
 +
 +
 +def _fold_and_reject_non_ascii_letters(text: str) -> str:
-+    """NFKC + NFKD + strip Cf/Mn + fold micro sign to 'u' + reject non-ASCII letters (homoglyphs)."""
-+    nfkc = unicodedata.normalize("NFKC", text)
-+    nfkd = unicodedata.normalize("NFKD", nfkc)
-+    stripped = "".join(ch for ch in nfkd if unicodedata.category(ch) not in ("Cf", "Mn")).replace("μ", "u")
++    """NFKC -> NFKD -> drop Cf/Mn -> reject non-ASCII letters (except micro sign)."""
++    nfkd = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", text))
++    stripped = "".join(ch for ch in nfkd if unicodedata.category(ch) not in ("Cf", "Mn"))
 +    require_ok(
-+        all(ord(ch) <= 127 or not ch.isalpha() for ch in stripped),
++        not any(ord(ch) > 127 and ch.isalpha() and ch not in ("\u03bc", "\u00b5") for ch in stripped),
 +        "NON_ASCII_POLICY_TEXT",
 +        "Non-ASCII letters forbidden in policy-scanned governor text",
 +    )
@@ -788,30 +722,28 @@ index 0000000..837ebcb
 +
 +
 +def _normalize_policy_text(text: str) -> str:
-+    return _fold_and_reject_non_ascii_letters(text).lower()
++    return _fold_and_reject_non_ascii_letters(text).casefold()
 +
 +
 +def _check_policy_key_value(key: str, val: Any) -> None:
 +    clean_k = _fold_and_reject_non_ascii_letters(key)
-+    norm_k = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", clean_k).lower()
-+    tokens = [tok for tok in re.split(r"[^a-z0-9]+", norm_k) if tok]
-+    collapsed = "".join(tokens)
-+    if clean_k.lower() == "power_band":
++    if clean_k.casefold() == "power_band":
 +        require_ok(type(val) is str and _normalize_policy_text(val).strip() in _ALLOWED_POWER_BANDS, "BAD_POWER_BAND", "power_band must be ac|battery|unknown")
 +        return
-+    if _FORBIDDEN_COMPACT_KEY_RE.search(collapsed) is not None or any(tok in _FORBIDDEN_KEY_TOKENS for tok in tokens):
++    spaced_k = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", clean_k).replace("_", " ").casefold()
++    tokens = [tok for tok in re.split(r"[^a-z0-9\u03bc]+", spaced_k) if tok]
++    collapsed = "".join(tokens)
++    if (
++        _FORBIDDEN_COMPACT_KEY_RE.search(collapsed) is not None
++        or _FORBIDDEN_VALUE_RE.search(spaced_k) is not None
++        or any(tok in _FORBIDDEN_KEY_TOKENS for tok in tokens)
++    ):
 +        raise ThermalGovError("FORBIDDEN_ENERGY_KEY", f"Energy/power key forbidden: {key}")
 +
 +
 +def _check_policy_string_value(val: str) -> None:
 +    norm_s = _normalize_policy_text(val)
-+    unit_stripped = re.sub(r"[^a-z0-9/]+", "", norm_s)
-+    require_ok(unit_stripped not in _FORBIDDEN_UNIT_STRINGS, "FORBIDDEN_ENERGY_UNIT", f"Forbidden bare energy unit: {val}")
-+    require_ok(
-+        _FORBIDDEN_ENERGY_VAL_RE.search(norm_s) is None and _FORBIDDEN_ENERGY_PROSE_RE.search(norm_s) is None,
-+        "FORBIDDEN_ENERGY_VAL",
-+        f"Energy/power claim forbidden: {val}",
-+    )
++    require_ok(_FORBIDDEN_VALUE_RE.search(norm_s) is None, "FORBIDDEN_ENERGY_VAL", f"Energy/power claim forbidden: {val}")
 +
 +
 +def validate_json_tree_no_floats(root: Any, max_depth: int = MAX_JSON_DEPTH) -> None:
@@ -1044,6 +976,7 @@ index 0000000..837ebcb
 +    )
 +    for k in req:
 +        require_ok(k in cert, "MISSING_KEY", f"Missing required key {k}")
++    require_ok(set(cert.keys()) == set(req), "EXTRA_KEY", "Unexpected top-level certificate keys")
 +    require_ok(cert["schema"] == SCHEMA_GOV, "BAD_SCHEMA", "Schema mismatch")
 +    require_ok(cert["zero_floats"] is True, "BAD_ZERO_FLOATS", "zero_floats must be True")
 +    require_ok(cert["telemetry_scope_policy"] == TELEMETRY_SCOPE_POLICY, "BAD_SCOPE_POLICY", "Invalid telemetry scope policy")
@@ -1112,10 +1045,10 @@ index 0000000..837ebcb
 +    raise SystemExit(main())
 diff --git a/bin/hyperspheric-hud.py b/bin/hyperspheric-hud.py
 new file mode 100755
-index 0000000..aabbfa4
+index 0000000..9670961
 --- /dev/null
 +++ b/bin/hyperspheric-hud.py
-@@ -0,0 +1,716 @@
+@@ -0,0 +1,654 @@
 +#!/usr/bin/env python3
 +"""Aletheion S^3 Hyperspheric Epistemic Telemetry HUD (`bin/hyperspheric-hud.py`).
 +
@@ -1162,6 +1095,8 @@ index 0000000..aabbfa4
 +        "watts",
 +        "watthour",
 +        "watthours",
++        "whr",
++        "whrs",
 +        "pw",
 +        "nw",
 +        "uw",
@@ -1208,96 +1143,29 @@ index 0000000..aabbfa4
 +        "megajoule",
 +        "megajoules",
 +        "tdp",
++        "pwr",
 +        "power",
 +        "energy",
 +        "wattage",
 +    }
 +)
 +_FORBIDDEN_COMPACT_KEY_RE = re.compile(
-+    r"(?:watt|joule|energy|power|tdp|kwh|mwh|gwh|twh|mjpertok|jpertok|ujpertok|wpertok|whpertok)"
++    r"(?:watt|joule|energy|power|tdp|pwr|kwh|mwh|gwh|twh|whr|mjpertok|jpertok|ujpertok|wpertok|whpertok)"
 +)
-+_FORBIDDEN_UNIT_STRINGS: FrozenSet[str] = frozenset(
-+    {
-+        "w",
-+        "pw",
-+        "nw",
-+        "uw",
-+        "mw",
-+        "kw",
-+        "gw",
-+        "tw",
-+        "j",
-+        "pj",
-+        "nj",
-+        "uj",
-+        "mj",
-+        "kj",
-+        "gj",
-+        "tj",
-+        "wh",
-+        "kwh",
-+        "mwh",
-+        "gwh",
-+        "twh",
-+        "tdp",
-+        "watt",
-+        "watts",
-+        "watthour",
-+        "watthours",
-+        "picowatt",
-+        "picowatts",
-+        "nanowatt",
-+        "nanowatts",
-+        "microwatt",
-+        "microwatts",
-+        "milliwatt",
-+        "milliwatts",
-+        "kilowatt",
-+        "kilowatts",
-+        "megawatt",
-+        "megawatts",
-+        "gigawatt",
-+        "gigawatts",
-+        "terawatt",
-+        "terawatts",
-+        "joule",
-+        "joules",
-+        "kilojoule",
-+        "kilojoules",
-+        "millijoule",
-+        "millijoules",
-+        "microjoule",
-+        "microjoules",
-+        "megajoule",
-+        "megajoules",
-+        "mj/tok",
-+        "j/tok",
-+        "uj/tok",
-+        "w/tok",
-+        "wh/tok",
-+        "kw/tok",
-+        "mw/tok",
-+    }
-+)
-+_NUM_PAT = r"\d+(?:\.\d+)?(?:e[+-]?\d+)?"
-+_SI_PREFIX = r"(?:pico|nano|micro|milli|kilo|mega|giga|tera)"
-+_UNIT_PAT = (
-+    rf"(?:{_SI_PREFIX}[^a-z0-9_]*(?:watt|joule)(?:[^a-z0-9_]*hour)?s?"
-+    r"|(?:watt(?:[^a-z0-9_]*hour)?s?|joules?|tdp)"
-+    r"|(?:[pnumkgt][^a-z0-9_]*)?(?:wh|(?:j|wh?)\s*/\s*tok(?:en)?s?|[wj]))"
-+)
-+_FORBIDDEN_ENERGY_VAL_RE = re.compile(
-+    rf"(?<![a-z0-9_])(?:{_NUM_PAT}[^a-z0-9_]*{_UNIT_PAT}|{_UNIT_PAT}[^a-z0-9_]*{_NUM_PAT})(?![a-z0-9_])",
-+    re.IGNORECASE,
-+)
-+_FORBIDDEN_ENERGY_PROSE_RE = re.compile(
-+    r"(?<![a-z0-9_])(?:"
-+    r"(?:less|lower|reduced|saved|saving|cut|drop|dropped|reduction|per\s+token)\s+(?:[a-z]+\s+){0,2}(?:energy|power|wattage|watts?|joules?)"
-+    r"|(?:energy|power|wattage)\s+(?:use|usage|consumption|draw|reduction|saving|savings|efficiency|budget|drop|dropped|decreased|reduced|lowered|cut|per\s+tok(?:en)?)"
-+    r"|(?:joules?|watts?|watt[^a-z0-9_]*hours?|[pnumkgt]?j|[pnumkgt]?wh?)\s+per\s+tok(?:en)?s?"
-+    r"|watt[^a-z0-9_]*hours?|watthours?|tdp"
-+    r")(?![a-z0-9_])",
-+    re.IGNORECASE,
++_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
++_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
++_SEP = r"[^a-z0-9]*"
++_NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
++_FORBIDDEN_VALUE_RE = re.compile(
++    "(?:"
++    rf"{_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/\s)"
++    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}\s*[:=_]\s*{_NUM}"
++    rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_NUM}"
++    rf"|^[^a-z0-9]*(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]*$"
++    r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
++    r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
++    r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption|draw)\b"
++    ")"
 +)
 +
 +
@@ -1344,12 +1212,11 @@ index 0000000..aabbfa4
 +
 +
 +def _fold_and_reject_non_ascii_letters(text: str) -> str:
-+    """NFKC + NFKD + strip Cf/Mn + fold micro sign to 'u' + reject non-ASCII letters (homoglyphs)."""
-+    nfkc = unicodedata.normalize("NFKC", text)
-+    nfkd = unicodedata.normalize("NFKD", nfkc)
-+    stripped = "".join(ch for ch in nfkd if unicodedata.category(ch) not in ("Cf", "Mn")).replace("μ", "u")
++    """NFKC -> NFKD -> drop Cf/Mn -> reject non-ASCII letters (except micro sign)."""
++    nfkd = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", text))
++    stripped = "".join(ch for ch in nfkd if unicodedata.category(ch) not in ("Cf", "Mn"))
 +    require_ok(
-+        all(ord(ch) <= 127 or not ch.isalpha() for ch in stripped),
++        not any(ord(ch) > 127 and ch.isalpha() and ch not in ("\u03bc", "\u00b5") for ch in stripped),
 +        "NON_ASCII_POLICY_TEXT",
 +        "Non-ASCII letters forbidden in policy-scanned telemetry text",
 +    )
@@ -1357,30 +1224,28 @@ index 0000000..aabbfa4
 +
 +
 +def _normalize_policy_text(text: str) -> str:
-+    return _fold_and_reject_non_ascii_letters(text).lower()
++    return _fold_and_reject_non_ascii_letters(text).casefold()
 +
 +
 +def _check_policy_key_value(key: str, val: Any) -> None:
 +    clean_k = _fold_and_reject_non_ascii_letters(key)
-+    norm_k = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", clean_k).lower()
-+    tokens = [tok for tok in re.split(r"[^a-z0-9]+", norm_k) if tok]
-+    collapsed = "".join(tokens)
-+    if clean_k.lower() == "power_band":
++    if clean_k.casefold() == "power_band":
 +        require_ok(type(val) is str and _normalize_policy_text(val).strip() in _ALLOWED_POWER_BANDS, "BAD_POWER_BAND", "power_band must be ac|battery|unknown")
 +        return
-+    if _FORBIDDEN_COMPACT_KEY_RE.search(collapsed) is not None or any(tok in _FORBIDDEN_KEY_TOKENS for tok in tokens):
++    spaced_k = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", clean_k).replace("_", " ").casefold()
++    tokens = [tok for tok in re.split(r"[^a-z0-9\u03bc]+", spaced_k) if tok]
++    collapsed = "".join(tokens)
++    if (
++        _FORBIDDEN_COMPACT_KEY_RE.search(collapsed) is not None
++        or _FORBIDDEN_VALUE_RE.search(spaced_k) is not None
++        or any(tok in _FORBIDDEN_KEY_TOKENS for tok in tokens)
++    ):
 +        raise HypersphericHudError("FORBIDDEN_ENERGY_KEY", f"Forbidden uncontrolled energy/power key: {key}")
 +
 +
 +def _check_policy_string_value(val: str) -> None:
 +    norm_s = _normalize_policy_text(val)
-+    unit_stripped = re.sub(r"[^a-z0-9/]+", "", norm_s)
-+    require_ok(unit_stripped not in _FORBIDDEN_UNIT_STRINGS, "FORBIDDEN_ENERGY_UNIT", f"Forbidden bare energy unit: {val}")
-+    require_ok(
-+        _FORBIDDEN_ENERGY_VAL_RE.search(norm_s) is None and _FORBIDDEN_ENERGY_PROSE_RE.search(norm_s) is None,
-+        "FORBIDDEN_ENERGY_VAL",
-+        f"Forbidden energy/power claim: {val}",
-+    )
++    require_ok(_FORBIDDEN_VALUE_RE.search(norm_s) is None, "FORBIDDEN_ENERGY_VAL", f"Forbidden energy/power claim: {val}")
 +
 +
 +def validate_no_floats_or_energy_claims(root: Any, max_depth: int = MAX_JSON_DEPTH) -> None:
@@ -1669,6 +1534,7 @@ index 0000000..aabbfa4
 +    )
 +    for k in req:
 +        require_ok(k in snap, "MISSING_KEY", f"Missing key {k}")
++    require_ok(set(snap.keys()) == set(req), "EXTRA_KEY", "Unexpected top-level HUD snapshot keys")
 +    require_ok(snap["schema"] == SCHEMA_HUD, "BAD_SCHEMA", "HUD schema mismatch")
 +    require_ok(snap["zero_floats"] is True, "BAD_ZERO_FLOATS", "zero_floats must be True")
 +    require_ok(snap["telemetry_scope_policy"] == TELEMETRY_SCOPE_POLICY, "BAD_SCOPE_POLICY", "Invalid telemetry scope policy")
@@ -1778,6 +1644,14 @@ index 0000000..aabbfa4
 +        raise HypersphericHudError("READ_OR_JSON_ERR", f"{label}: {exc}") from exc
 +
 +
++def _load_text_lines(path: Path, label: str) -> List[str]:
++    _check_safe_path(path, label)
++    try:
++        return path.read_text(encoding="utf-8").splitlines()
++    except (OSError, UnicodeDecodeError) as exc:
++        raise HypersphericHudError("READ_OR_DECODE_ERR", f"{label}: {exc}") from exc
++
++
 +def main(argv: Optional[Sequence[str]] = None) -> int:
 +    parser = argparse.ArgumentParser(description="Aletheion Pure-Q S^3 Hyperspheric Epistemic HUD")
 +    parser.add_argument("--self-test", action="store_true", help="Run deterministic offline self-test (default)")
@@ -1797,10 +1671,7 @@ index 0000000..aabbfa4
 +        if args.once or args.web_index is not None:
 +            require_ok(args.once and args.web_index is not None, "BAD_CLI_MODE", "--once and --web-index must be passed together")
 +            web_data = _load_json_file(args.web_index, "web_index")
-+            board_lines: List[str] = []
-+            if args.board is not None:
-+                _check_safe_path(args.board, "board")
-+                board_lines = args.board.read_text(encoding="utf-8").splitlines()
++            board_lines = _load_text_lines(args.board, "board") if args.board is not None else []
 +            members_data = _load_json_file(args.members, "members") if args.members is not None else None
 +            cont_data = _load_json_file(args.contention_json, "contention") if args.contention_json is not None else None
 +            roles = (
@@ -1834,7 +1705,7 @@ index 0000000..aabbfa4
 +    raise SystemExit(main())
 diff --git a/docs/HYPERSPHERIC_EXOSKELETON.md b/docs/HYPERSPHERIC_EXOSKELETON.md
 new file mode 100644
-index 0000000..c6109f7
+index 0000000..8f971b9
 --- /dev/null
 +++ b/docs/HYPERSPHERIC_EXOSKELETON.md
 @@ -0,0 +1,55 @@
@@ -1842,7 +1713,7 @@ index 0000000..c6109f7
 +
 +Pure-Python-stdlib, zero-float in `bin/` (`0` IEEE-754 float literals in `bin/*.py` ASTs, `0` bare `assert`s, `0` external dependencies; `tests/test_hyperspheric_exoskeleton_r5.py` includes float literals solely as must-fail negative controls) telemetry HUD, offline pure-$\mathbb{Z}/\mathbb{Q}$ thermal hysteresis simulator/verifier, and combinatorial verification plugins extending `aletheion`.
 +
-+> **Telemetry Scope Policy (`TEMPERATURE_AND_CHATTER_ONLY`):** All thermal and HUD modules in this package strictly model and report temperature stability (`deg C`) and state-switch chatter counts. Uncontrolled laptop energy or wattage claims are forbidden and rejected fail-closed across both `bin/hyperspheric-hud.py` and `bin/aletheion_hysteresis_governor.py` via NFKC + NFKD + `Cf`/`Mn` stripped, non-ASCII-letter-rejecting, camelCase-aware key, bare-unit, SI-prefix/separator numeric-claim, and prose-claim validation.
++> **Telemetry Scope Policy (`TEMPERATURE_AND_CHATTER_ONLY`):** All thermal and HUD modules in this package strictly model and report temperature stability (`deg C`) and state-switch chatter counts. Uncontrolled laptop energy or wattage claims are forbidden and rejected fail-closed across both `bin/hyperspheric-hud.py` and `bin/aletheion_hysteresis_governor.py` via NFKC + NFKD + `Cf`/`Mn` stripped, non-ASCII-letter-rejecting, camelCase/underscore-aware key and value validation covering the W/J/Wh/Whr/TDP family, per-token claims, and relative energy/power-saving prose. Unit-first forms require an explicit `:`/`=`/`_` delimiter so standard identifiers (`J2000`, `2024-W05`, `worker W10`, `W12`) are not false-flagged; non-W/J units (`kcal`, `BTU`, `hp`, `eV`) and spelled-out numbers (`forty-five watts`) are outside automated regex scope by design.
 +
 +---
 +
@@ -1895,10 +1766,10 @@ index 0000000..c6109f7
 +```
 diff --git a/tests/test_hyperspheric_exoskeleton_r5.py b/tests/test_hyperspheric_exoskeleton_r5.py
 new file mode 100644
-index 0000000..15fd2e7
+index 0000000..211f112
 --- /dev/null
 +++ b/tests/test_hyperspheric_exoskeleton_r5.py
-@@ -0,0 +1,916 @@
+@@ -0,0 +1,999 @@
 +#!/usr/bin/env python3
 +"""Assertion-free R5 verification & adversarial tamper-refusal suite for Aletheion Hyperspheric Exoskeleton:
 +  - bin/hyperspheric-hud.py
@@ -1982,9 +1853,48 @@ index 0000000..15fd2e7
 +        self.assertEqual(hud.fmt_pct_tenths(1, 2), "50.0%")
 +        self.assertEqual(hud.fmt_pct_tenths(29227, 64951), "44.9%")
 +
-+        # Legitimate thermal scalars & allowlisted power_band pass cleanly (including non-letter degree symbol)
++        # Legitimate thermal scalars, identifiers (R2), & allowlisted power_band pass cleanly
 +        hud.validate_no_floats_or_energy_claims(
-+            {"ok": [1, "a", True, None], "temp_c": 65, "note": "70/78/85 C knees (70\u00b0C)", "power_band": "ac", "metric_unit": "deg_c"},
++            {
++                "ok": [
++                    1,
++                    "a",
++                    True,
++                    None,
++                    "5 ms",
++                    "70 C",
++                    "78\u00b0C",
++                    "70/78/85 C knees",
++                    "5 deg C deadband",
++                    "135/2",
++                    "45.0%",
++                    "0.5 mm",
++                    "grad_W_q",
++                    "cpu_jiffies_total",
++                    "129,279.00 tok/s",
++                    "469.41 us/tok",
++                    "8.113 MiB",
++                    "sm_86",
++                    "R10-TAG-61",
++                    "J2000",
++                    "J2000.0",
++                    "worker W10",
++                    "2024-W05",
++                    "sprint-W12",
++                    "node-w10",
++                    "W-2",
++                    "W12",
++                    "kW12",
++                    "bench w/ perf counters",
++                    "taskset -c 3 w/ 5 reps",
++                    "12 ms/tok",
++                    "sm_clock 2100 MHz",
++                    "0.9 V",
++                ],
++                "temp_c": 65,
++                "power_band": "ac",
++                "metric_unit": "deg_c",
++            },
 +            max_depth=4,
 +        )
 +        hud.validate_no_floats_or_energy_claims([[[[1]]]], max_depth=4)
@@ -2004,7 +1914,7 @@ index 0000000..15fd2e7
 +            hud.validate_no_floats_or_energy_claims({"t": (1, 2)})
 +        self.assertEqual(cm.exception.code, "BAD_JSON_TYPE")
 +
-+        # Asymmetric forbidden key checks (compact regex vs token set, camelCase, Cf/Mn, fullwidth)
++        # Asymmetric forbidden key checks (compact regex, value regex on max_45w/130w_psu, token set on pkg_w/pwr, camelCase, Cf/Mn)
 +        for bad_ek in (
 +            "mj_per_tok",
 +            "j_per_tok",
@@ -2012,6 +1922,10 @@ index 0000000..15fd2e7
 +            "mean_watts",
 +            "pkg_w",
 +            "total_j",
++            "pwr",
++            "max_45w",
++            "45w",
++            "130w_psu",
 +            "t_d_p",
 +            "p.o.w.e.r",
 +            "totalenergyreduction",
@@ -2035,8 +1949,14 @@ index 0000000..15fd2e7
 +                hud.validate_no_floats_or_energy_claims({"power_band": bad_pb})
 +            self.assertEqual(cm.exception.code, "BAD_POWER_BAND")
 +
-+        # Bare units (top-level, nested under unit dict, or under arbitrary key)
-+        for bad_unit_tree in (
++        # Non-ASCII homoglyph / Cyrillic / Greek look-alikes rejected fail-closed
++        for bad_homoglyph in ({"note": "5 \u051d"}, {"\u0435nergy": 1}, {"note": "3 \u043a\u0412\u0442"}, {"note": "45.2 \u03c9"}, {"note": "\u051datt"}):
++            with self.assertRaises(hud.HypersphericHudError) as cm:
++                hud.validate_no_floats_or_energy_claims(bad_homoglyph)
++            self.assertEqual(cm.exception.code, "NON_ASCII_POLICY_TEXT")
++
++        # Bare units (top-level, nested under unit dict), glued/SI/separator/e-notation/punctuation & prose claims (R1)
++        for bad_val_tree in (
 +            {"metric_unit": "W"},
 +            {"unit": {"name": "kW"}},
 +            {"units_used": "mW"},
@@ -2048,59 +1968,67 @@ index 0000000..15fd2e7
 +            {"note": "\u00b5W"},
 +            {"note": "mJ/tok"},
 +            {"note": "joules"},
++            {"note": "45.2 W"},
++            {"note": "45.2 W."},
++            {"note": "45.2W!"},
++            {"note": "45W"},
++            {"note": "5 GW"},
++            {"note": "5 TW"},
++            {"note": "5 pW"},
++            {"note": "5 PW"},
++            {"note": "5 kilo watts"},
++            {"note": "5 kilo-watts"},
++            {"note": "5 m W"},
++            {"note": "15 watthours"},
++            {"note": "15 watt hours"},
++            {"note": "15 watt-hour"},
++            {"note": "45 Whr"},
++            {"note": "cap_45_w"},
++            {"note": "45_watts"},
++            {"note": "limit_45_w"},
++            {"note": "draw_45w"},
++            {"note": "W_45"},
++            {"note": "130w_psu"},
++            {"note": "max_45w"},
++            {"note": "45w"},
++            {"note": "5\u2013W"},
++            {"note": "12\u00b7W"},
++            {"note": "45.2\u2219W"},
++            {"note": "45.2\u00d7W"},
++            {"note": "15 TDP"},
++            {"note": "TDP 15"},
++            {"note": "45.2\u200bW"},
++            {"note": "45.2 k\u200bW"},
++            {"note": "45.2\ufeffW"},
++            {"note": "45.2 kilowatts"},
++            {"note": "45 milliwatts"},
++            {"note": "1.2 megawatts"},
++            {"note": "12.5 kilojoules"},
++            {"note": "45.2-W"},
++            {"note": "45.2 [W]"},
++            {"note": "45.2[W] drain"},
++            {"note": "W: 45.2"},
++            {"note": "W=45.2"},
++            {"note": "W: 45.2 drain"},
++            {"note": "J: 5"},
++            {"note": "3.9e2 W"},
++            {"note": "1.5E-3W"},
++            {"note": "0.001 J/tok"},
++            {"note": "0.5 kWh"},
++            {"note": "measured 45.2 mW"},
++            {"note": "12.5 joules"},
++            {"note": "180 \u00b5W"},
++            {"note": "\uff11\uff12\uff37"},
++            {"note": "energy use dropped"},
++            {"note": "power savings"},
++            {"note": "joules per token"},
++            {"note": "MJ per token"},
++            {"note": "70% less energy"},
++            {"note": "70 percent less power"},
++            {"note": "achieved energy reduction"},
 +        ):
 +            with self.assertRaises(hud.HypersphericHudError) as cm:
-+                hud.validate_no_floats_or_energy_claims(bad_unit_tree)
-+            self.assertEqual(cm.exception.code, "FORBIDDEN_ENERGY_UNIT")
-+
-+        # Non-ASCII homoglyph / Cyrillic look-alikes rejected fail-closed
-+        for bad_homoglyph in ({"note": "5 \u051d"}, {"\u0435nergy": 1}, {"note": "3 \u043a\u0412\u0442"}):
-+            with self.assertRaises(hud.HypersphericHudError) as cm:
-+                hud.validate_no_floats_or_energy_claims(bad_homoglyph)
-+            self.assertEqual(cm.exception.code, "NON_ASCII_POLICY_TEXT")
-+
-+        # Numeric, SI-prefix, separator (en-dash/dot/times), unit-first, e-notation, punctuation & prose claims
-+        for bad_ev in (
-+            "45.2 W",
-+            "45.2 W.",
-+            "45.2W!",
-+            "45W",
-+            "5 GW",
-+            "5 TW",
-+            "5 pW",
-+            "5 kilo watts",
-+            "5 m W",
-+            "15 watthours",
-+            "5\u2013W",
-+            "12\u00b7W",
-+            "45.2\u00d7W",
-+            "W12",
-+            "kW12",
-+            "15 TDP",
-+            "45.2\u200bW",
-+            "45.2 k\u200bW",
-+            "45.2\ufeffW",
-+            "45.2 kilowatts",
-+            "12.5 kilojoules",
-+            "45.2-W",
-+            "45.2 [W]",
-+            "W: 45.2",
-+            "3.9e2 W",
-+            "0.001 J/tok",
-+            "0.5 kWh",
-+            "measured 45.2 mW",
-+            "12.5 joules",
-+            "180 \u00b5W",
-+            "\uff11\uff10 mJ/tok",
-+            "energy use dropped",
-+            "joules per token",
-+            "MJ per token",
-+            "70% less energy",
-+            "70 percent less power",
-+            "achieved energy reduction",
-+        ):
-+            with self.assertRaises(hud.HypersphericHudError) as cm:
-+                hud.validate_no_floats_or_energy_claims({"note": bad_ev})
++                hud.validate_no_floats_or_energy_claims(bad_val_tree)
 +            self.assertEqual(cm.exception.code, "FORBIDDEN_ENERGY_VAL")
 +
 +        with self.assertRaises(hud.HypersphericHudError) as cm:
@@ -2308,6 +2236,17 @@ index 0000000..15fd2e7
 +            self.assertEqual(rc_err, 2)
 +            self.assertIn("READ_OR_JSON_ERR", err_buf.getvalue())
 +
++            # R3: Non-UTF-8 --board returns exit code 2 (no uncaught UnicodeDecodeError)
++            bad_brd = tdp / "bad_board.jsonl"
++            bad_brd.write_bytes(b"\xff\xfe\x00invalid utf8")
++            err_brd = io.StringIO()
++            with mock.patch("sys.stderr", err_brd):
++                self.assertEqual(hud.main(["--once", "--web-index", str(web_p), "--board", str(bad_brd)]), 2)
++            self.assertIn("READ_OR_DECODE_ERR", err_brd.getvalue())
++            with self.assertRaises(hud.HypersphericHudError) as cm:
++                hud._load_text_lines(bad_brd, "board")
++            self.assertEqual(cm.exception.code, "READ_OR_DECODE_ERR")
++
 +        # B3: Snapshot root + nested section schema validation WITH recomputed snapshot_sha256
 +        snap = hud.run_selftest()
 +        hud.validate_hud_snapshot(snap)
@@ -2320,6 +2259,11 @@ index 0000000..15fd2e7
 +            with self.assertRaises(hud.HypersphericHudError) as cm:
 +                hud.validate_hud_snapshot(c)
 +            self.assertEqual(cm.exception.code, "MISSING_KEY")
++        c_extra = copy.deepcopy(snap)
++        c_extra["unvalidated_extra"] = "sneaky"
++        with self.assertRaises(hud.HypersphericHudError) as cm:
++            hud.validate_hud_snapshot(_resign_hud_snap(c_extra))
++        self.assertEqual(cm.exception.code, "EXTRA_KEY")
 +        for k, bad_val, code in [
 +            ("schema", "bad", "BAD_SCHEMA"),
 +            ("zero_floats", False, "BAD_ZERO_FLOATS"),
@@ -2423,8 +2367,11 @@ index 0000000..15fd2e7
 +                gov.check_pos_int(bad, "p")
 +            self.assertEqual(cm.exception.code, "BAD_POS_INT")
 +
-+        # Unified B1 + A1 policy checks in governor
-+        gov.validate_json_tree_no_floats({"a": [1, "s", True, None], "power_band": "ac", "note": "70/78/85 C knees (70\u00b0C)"}, max_depth=4)
++        # Unified B1 + R1/R2 policy checks in governor
++        gov.validate_json_tree_no_floats(
++            {"a": [1, "s", True, None, "J2000", "2024-W05", "worker W10", "W12", "taskset -c 3 w/ 5 reps"], "power_band": "ac", "note": "70/78/85 C knees (70\u00b0C)"},
++            max_depth=4,
++        )
 +        gov.validate_json_tree_no_floats([[[[1]]]], max_depth=4)
 +        for bad_md in (None, -1, True, gov.MAX_INT_ABS + 1):
 +            with self.assertRaises(gov.ThermalGovError) as cm:
@@ -2448,19 +2395,19 @@ index 0000000..15fd2e7
 +            with self.assertRaises(gov.ThermalGovError) as cm:
 +                gov.validate_json_tree_no_floats({"power_band": bad_pb})
 +            self.assertEqual(cm.exception.code, "BAD_POWER_BAND")
-+        for bad_ek in ("t_d_p", "p.o.w.e.r", "pkg_w", "total_j", "j_per_tok", "mean_watts", "totalenergyreduction", "avgpowermw", "p\u0301ower_mw"):
++        for bad_ek in ("t_d_p", "p.o.w.e.r", "pkg_w", "total_j", "pwr", "max_45w", "130w_psu", "j_per_tok", "mean_watts", "totalenergyreduction", "avgpowermw", "p\u0301ower_mw"):
 +            with self.assertRaises(gov.ThermalGovError) as cm:
 +                gov.validate_json_tree_no_floats({bad_ek: 1})
 +            self.assertEqual(cm.exception.code, "FORBIDDEN_ENERGY_KEY")
-+        for bad_u in ({"unit": "W"}, {"unit": {"name": "kW"}}, {"note": "W"}, {"note": "TDP"}, {"note": "watt-hour"}):
-+            with self.assertRaises(gov.ThermalGovError) as cm:
-+                gov.validate_json_tree_no_floats(bad_u)
-+            self.assertEqual(cm.exception.code, "FORBIDDEN_ENERGY_UNIT")
 +        for bad_homoglyph in ({"note": "5 \u051d"}, {"\u0435nergy": 1}):
 +            with self.assertRaises(gov.ThermalGovError) as cm:
 +                gov.validate_json_tree_no_floats(bad_homoglyph)
 +            self.assertEqual(cm.exception.code, "NON_ASCII_POLICY_TEXT")
-+        for bad_ev in ("45.2 W", "5 GW", "5 TW", "5 pW", "5 kilo watts", "5 m W", "15 watthours", "5\u2013W", "12\u00b7W", "45.2\u00d7W", "W12", "kW12", "15 TDP", "45.2\u200bW", "45.2 kilowatts", "W: 45.2", "3.9e2 W", "energy use dropped", "joules per token", "MJ per token", "70% less energy"):
++        for bad_u in ({"unit": "W"}, {"unit": {"name": "kW"}}, {"note": "W"}, {"note": "TDP"}, {"note": "watt-hour"}):
++            with self.assertRaises(gov.ThermalGovError) as cm:
++                gov.validate_json_tree_no_floats(bad_u)
++            self.assertEqual(cm.exception.code, "FORBIDDEN_ENERGY_VAL")
++        for bad_ev in ("45.2 W", "5 GW", "5 TW", "5 pW", "5 kilo watts", "5 m W", "15 watthours", "45 Whr", "cap_45_w", "45_watts", "limit_45_w", "draw_45w", "W_45", "5\u2013W", "12\u00b7W", "45.2\u00d7W", "15 TDP", "45.2\u200bW", "45.2 kilowatts", "W: 45.2", "3.9e2 W", "energy use dropped", "joules per token", "MJ per token", "70% less energy"):
 +            with self.assertRaises(gov.ThermalGovError) as cm:
 +                gov.validate_json_tree_no_floats({"note": bad_ev})
 +            self.assertEqual(cm.exception.code, "FORBIDDEN_ENERGY_VAL")
@@ -2532,6 +2479,11 @@ index 0000000..15fd2e7
 +            with self.assertRaises(gov.ThermalGovError) as cm:
 +                gov.validate_governor_certificate(c)
 +            self.assertEqual(cm.exception.code, "MISSING_KEY")
++        c_ex = copy.deepcopy(cert)
++        c_ex["extra_field"] = 1
++        with self.assertRaises(gov.ThermalGovError) as cm:
++            gov.validate_governor_certificate(c_ex)
++        self.assertEqual(cm.exception.code, "EXTRA_KEY")
 +        for k, bad_v, code in [
 +            ("schema", "bad", "BAD_SCHEMA"),
 +            ("zero_floats", False, "BAD_ZERO_FLOATS"),
@@ -2740,7 +2692,9 @@ index 0000000..15fd2e7
 +            (plug.SIVASUTRAS, ["bad"], "BAD_PRATYAHARA_ENTRY"),
 +            (plug.SIVASUTRAS, [("a", "b", "c")], "BAD_PRATYAHARA_ENTRY"),
 +            (plug.SIVASUTRAS, [("bad", "a", "NO_SUCH_MARKER", 1)], "UNKNOWN_MARKER"),
++            (plug.SIVASUTRAS, [("bad", "a", ["b"], 1)], "UNKNOWN_MARKER"),
 +            (plug.SIVASUTRAS, [("bad", "MISSING_P", "N1", 1)], "MISSING_START_PHONEME"),
++            (plug.SIVASUTRAS, [("bad", ["a"], "N1", 1)], "MISSING_START_PHONEME"),
 +        ]:
 +            with self.assertRaises(plug.PluginError) as cm:
 +                plug.verify_panini_sivasutra_c1p(sivasutras=bad_sv, pratyaharas=bad_pr)  # type: ignore[arg-type]
