@@ -1,0 +1,32 @@
+# External Pre-PR Forensic & Red-Team Audit — `Foundation-0/aletheia` Track S116 (`feat/track-s116-holosphere-cellop @ d34759a8`)
+
+- **Audit Scope & Role:** SOP-11 read-only external forensic + red-team verification of staged `evidence/track-s116-holosphere-cellop/` (`HoloSphere CellOp` + Pure-`Init` Lean 4.36.0 `#37–#40b`) prior to Ready PR.
+- **Repository & Commit:** `Foundation-0/aletheia` (`isPrivate: false`, no push performed)
+  - Branch / Commit: `feat/track-s116-holosphere-cellop @ d34759a8b2b6a01c4c9ed22ac57e4544175a31b6` (`+1` DCO commit off `origin/main @ 00e83534d0f9`, `28` additive files, `+8,186/-0`)
+  - Merge-tree & Cleanliness: `git merge-tree --write-tree origin/main HEAD -> RC=0`, DCO `Signed-off-by` exact match, `28/28` `PRE == POST SHA-256 OK`, `DIRTY_COUNT=0`, `PYC_ELF_WEIGHTS=0`, `0` bare asserts across all `4` `.py` files, `4/4` `py_compile -> RC=0`.
+- **External & Local Provenance (SOP-11 Zero-Model-Pollution Prompts):**
+  - External Grk-Proof Forensic Reviewer: `claude 2.1.332` (`--strict-mcp-config --tools Read,Grep,Glob,Bash --permission-mode dontAsk --effort medium`, session `119f115e-6c3d-437e-8cfe-4667c9de835d` recovered cleanly on 1-turn `--resume`, `RC=0`, `4,753 B` -> **`NEEDS_FIX`**)
+  - External Adversarial Red-Team Reviewer: `vibe 3.1.4 --model zai-glm-5-3-flash` (session `052740b2-c5a3-034a-f08e-6a7069c586d4`, `RC=0` on 1-turn resume emit, `22,948 B` -> incomplete batch-2 tamper / full positive recomputation verified PASS; pending tamper/run_all completed by local harness)
+  - Local Verification Harness (`@council-router`): `tests/run_all.py` **`188/188 OK ×3 -I`** (`DEVOPENS=0 ×3`), `aletheia audit-check --lean-audit` (`28` files), **`91/91 = 100.0%`** `aletheia mutate --guards require_ok --workers 8`, Zone-B swap + `NaN`/`Infinity`/`1e999` + `env -i HOME=/nonexistent` Lean proxy matrix.
+- **Locked Verdict:** **`NEEDS_FIX`** (Minor Lean harness portability & `env -i` elan-proxy fix **`B1`** + low hardening item **`B2`**; all statistical, receipt, certificate, mutation, and `188/188` repo CI gates are GREEN).
+
+---
+
+## 1. Verified Core & Positive/Tamper Gates (`d34759a8`)
+
+- **Manifest & Zone-B Receipts (`5/5` & `26/26`):** All `26` rows in `REPORT_S116_CELLOP_EVAL.md` §6 match exact line counts, byte sizes, `0644` file modes, and SHA-256s; all `5` `mlos_zone_b_s116_*.json` receipts recompute `receipt_sha256`, `original_unmodified_run_receipt_sha256`, `preregistration_sha256`, `result_sha256`, `bound_result_file_sha256`, timestamps, and honest `git_head: null` / missing `verification/AUDIT_LOG.md` disclosures (`README.md:22`, `REPORT_S116_CELLOP_EVAL.md:119`).
+- **Independent Numerical & Statistical Recomputation (`0` shared code):** Verified CS-08 `<= 0.5%` param parity, `10/10` zero-spill `ptxas` (`75` regs, `1` `IMMA.16832`, `0` `HMMA.16816`), Phase-2B bit-exact parity booleans, `H16e-v1`/`v2`/`v3` paired `t` (`df=2`) + Holm-Bonferroni (`stat_tol <= 1/1024`), `H16a_v2=CONFIRMED`, `H16c_v2=CONFIRMED`, `H16e_v1=PARTIAL`, `H16e_v2=PARTIAL`, `H16e_v3=FALSIFIED` (`MS3=31.58 < 90`, `MA5 A6-A4=+3.91 < 45`, `M2=-0.195`), `cert_sha256 = 545a5d9d7c52d83f9c0c61cd89c55683f495dabc887c3e4a9cb986af8dd84843`, and `README.md` / `REPORT_S116_CELLOP_EVAL.md` parity.
+- **Full Repo Suite (`3× -I`, `DEVOPENS=0`):** `tests/run_all.py` passes **`188/188 OK`** + **`13/13` mutate (`100.0%`)** + `r1_r4 passed=true` across `-I -B`, `-I -O -B`, and `-I -B -W error` with **`DEVOPENS=0 ×3`**.
+- **Track Audit & Mutation Kill:** `aletheia audit-check evidence/track-s116-holosphere-cellop --lean-audit --strict-ancestors --safety-scan --strict-unseeded` -> **`PASS`** (`28` files, `4/4` R4 `PASS`, `1` Lean file `0` findings, `leak=0`, `safety=0`); `aletheia mutate s116_cellop_audit.py --guards require_ok --workers 8` -> **`91 / 91 (100.0%, survived=0, truncated=False)`**.
+- **Adversarial Tamper Probes (`/dev/shm`):** Both unsigned (`[INNER_HASH_MISMATCH]`) and re-signed (`[RECEIPT_RESULT_BIND]`) same-window Zone-B swaps fail `RC=2`; `NaN`/`Infinity`/`1e999` JSON constants fail `RC=2` (`[MALFORMED_JSON]`); boolean `weight_in_a_injected_16_flips_caught = True` fails `RC=2`.
+
+---
+
+## 2. Surfaced Blockers (`B1` Medium + `B2` Low)
+
+1. **`B1` (`MEDIUM`, `lean/verify_cellop_lean.py:45,255-292` & `lean/test_cellop_lean_r5.py:4,84-130`) — `env -i HOME=/nonexistent` elan-proxy failure AND absent-Lean test failures:**
+   - **(a) Elan Proxy Failure under `env -i HOME=/nonexistent`:** `build_scrubbed_lean_env` (`:45, 270-271`) drops `ELAN_HOME`, while `resolve_lean_binary` (`:259-260`) returns the `$HOME/.elan/bin/lean` proxy when on `PATH`. Consequently, BOTH `env -i PATH="$HOME/.elan/bin:/usr/bin:/bin" HOME="/nonexistent" LEAN_PATH="/tmp/poison" ELAN_TOOLCHAIN="poison" python3 -I -B lean/verify_cellop_lean.py --verify-lean` (`RC=2`, `[LEAN_VERSION_MISMATCH] bad lean version: ''`) and `lean/test_cellop_lean_r5.py` (`FAILED (failures=1, errors=1)`) fail when invoked via an `elan` proxy, passing `5/5 OK` only when `ALETHEIA_LEAN_BIN` points directly to the resolved toolchain binary. (Same fix as `Moissanite-Labs/holosphere#3 @ 6f75548d`: pre-resolve `lean --print-prefix` -> `<prefix>/bin/lean` or preserve validated `ELAN_HOME` safely while still dropping `LEAN_*` / `ELAN_TOOLCHAIN`!)
+   - **(b) Absent-Lean Portability Gap (`lean/test_cellop_lean_r5.py:84-130`):** When `lean` is absent (`env -i PATH=/usr/bin:/bin HOME=/nonexistent`), running the `README.md:34` command `python3 -I -B evidence/track-s116-holosphere-cellop/lean/test_cellop_lean_r5.py -v` ends in **`FAILED (failures=1, errors=1)`** (`test_04` `LEAN_BINARY_UNAVAILABLE` error + `test_05` failure) instead of skipping cleanly when `lean` is absent (sibling tracks `s112`/`s48`/`s57` and `holosphere#3` guard cleanly; repo CI `tests/run_all.py` is unaffected since it discovers `tests/test_*.py` only). Update `lean/test_cellop_lean_r5.py:4` wording if guarded for absent-Lean while keeping `0` skips whenever `lean` IS present.
+2. **`B2` (`LOW`, bundle while editing) — Hardening Polish (`lean/verify_cellop_lean.py:256-291` & `s116_cellop_audit.py:570-575`):**
+   - Reject `isinstance(..., bool)` explicitly on `ptxas` integer fields (`spill_loads_bytes`, `spill_stores_bytes`, `stack_frame_bytes`, `registers`) inside `_verify_ptxas`.
+   - Include `ver_proc.stderr` in `LEAN_VERSION_MISMATCH` diagnostics (`verify_cellop_lean.py:291`) and document `ALETHEIA_LEAN_BIN` as an explicit operator override (`:256-258`).

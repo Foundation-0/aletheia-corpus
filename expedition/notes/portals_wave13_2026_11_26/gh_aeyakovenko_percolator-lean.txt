@@ -1,0 +1,126 @@
+=== REPO: aeyakovenko/percolator-lean ===
+{"defaultBranchRef":{"name":"main"},"description":"","isPrivate":false,"licenseInfo":{"key":"apache-2.0","name":"Apache License 2.0","nickname":""},"nameWithOwner":"aeyakovenko/percolator-lean","pushedAt":"2026-11-26T05:11:20Z","stargazerCount":1,"url":"https://github.com/aeyakovenko/percolator-lean"}
+--- BRANCHES ---
+main e1e4404862
+--- OPEN PRS ---
+--- README ---
+# `percolator-lean` — Formally Verified Realizable Cross-Margin Perpetuals DEX on Solana
+
+> **⚠️ Educational & Research Purposes Only — Not Audited for Production Use**
+>
+> This repository, on-chain programs, and formal proofs are provided **strictly for educational and research purposes**. This code has **not** undergone an independent third-party security audit and is **not** intended for production deployment or handling real user funds. Formal proofs apply only to the explicitly modeled specifications and invariants and do not guarantee the absence of bugs across unverified handlers, external integrations, or the compiler/runtime boundary. Use at your own risk — provided **"AS IS"** without warranty of any kind under the [Apache License 2.0](LICENSE).
+
+`percolator-lean` is a minimal, composable, formally verified Solana perpetuals DEX written in **Lean 4** and compiled directly to zero-heap Solana sBPF bytecode via [`lean-svm`](https://github.com/aeyakovenko/lean-svm).
+
+It achieves **full cross-margin capital efficiency on healthy markets** (hedged spreads net 1:1 with zero warmup drag) while maintaining **machine-checked per-market risk isolation**: permissionlessly created or adversarial markets cannot drain other markets, untouched users, or other markets' insurance pools.
+
+The repository ships a minimal core clearinghouse ([`percolator.so`](Percolator/Program.lean)) plus two tiny, formally verified composable external programs that integrate via CPI without bloating the core:
+- **[`Percolator.Matcher`](Percolator/Matcher.lean)** (`9,224 B`) — permissionless passive-LP AMM / spread matcher enabling single-signer taker opens & closes against resting PDA-owned LP portfolios pinned to a specific market.
+- **[`Percolator.OracleAdapter`](Percolator/OracleAdapter.lean)** (`18,568 B`) — permissionless on-chain oracle bridge natively parsing **Pyth Pull (`PriceUpdateV2`)**, **Chainlink OCR2 (`Transmissions`)**, **Switchboard On-Demand (`PullFeedAccountData`, 128-bit `PRECISION=18`)**, custom feeds, **2-leg composite ratios** (`base / quote`, e.g. `STOXX/SOL`), and **EWMA smoothing + Hybrid After-Hours mode** (carrying `ewmaPrice` while cash markets are closed, still repricing 24/7 against a live quote feed, plus optional per-slot bounded `PushEwmaMark`), with pinned feed owners/IDs, confidence & staleness checks, smooth multi-slot auto-clamped convergence, and on-chain premium funding.
+
+| Program | ELF `.so` Size | sBPF Insns | Stack | Heap | Formal Lean 4 Proofs (`0 sorry`, `0` custom axioms) |
+|---|---:|---:|---:|---:|---|
+| **[`Percolator.Program`](Percolator/Program.lean)** (Core DEX) | **69,232 B** | 8,503 | 440 B | 0 B | **87 theorems** (`Proofs.lean` + `TraceProofs.lean` + 16 `SvmState.mem` refinement theorems in `Refinement.lean`) |
+| **[`Percolator.Matcher`](Percolator/Matcher.lean)** (LP AMM CPI) | **9,224 B** | 1,033 | 712 B | 0 B | **5 theorems** (`quoteAsk/Bid` bounds, clamp & `matcher_fill_spread_favors_lp`) |
+| **[`Percolator.OracleAdapter`](Percolator/OracleAdapter.lean)** (Pyth/CL/SB + Ratio + EWMA CPI) | **18,568 B** | 2,195 | 552 B | 0 B | **8 theorems** (`crank_step_and_funding_within_clamp`, `ringBufferPrevIdx_lt`, `scaleToE6Nat_mono_and_id`, `ratio_crank_within_clamp`, `ewmaBlendNat_bounds`, `ewmaBlendNat_fixed_point`, `ewma_ratio_crank_within_clamp`, `ewmaBlendU64_refines_spec`) |
+
+---
+
+## 1. Architecture & Composability
+
+```
+┌─────────────────────────────────┐     ┌──────────────────────────────────┐
+│  Percolator.Matcher (9,224 B)   │     │ Percolator.OracleAdapter         │
+│  • Passive LP AMM / Spreads     │     │ (18,568 B)                       │
+│  • Single-Signer Taker Fill     │     │ • Pyth V2 / Chainlink / SB 128b  │
+│  • PDA-Owned LP Portfolio       │     │ • 2-Leg Ratios + EWMA/AfterHours │
+└───────────────┬─────────────────┘     └───────────────┬──────────────────┘
+                │ CPI (invoke_signed)                   │ CPI (invoke_signed)
+                ▼  InitPortfolio / Trade / Withdraw     ▼  UpdateOracle
+┌──────────────────────────────────────────────────────────────────────────┐
+│                percolator-lean Core (69,232 B · 20 ops · 0 heap)         │
+│  • Realizable Shared Cross-Margin      • On-Chain PDA Vault Creation     │
+│  • Per-Market Isolated R_m / I_m / A_m • Exact C + I + R + S = V         │
+│  • Fair Partial Takeover & Hand-Off    • Post-ADL Monotone Recovery      │
+│  • Bounded execPrice Spreads           • Zero-Heap sol_log_64_ Events    │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+Keeping matching, AMM quoting, orderbooks, external oracle parsing, funding formulas, and collateral swaps in external composable programs keeps the core clearinghouse tiny, auditable, and immutable:
+- Any external program (CLOB, AMM, RFQ, vault, router) can own a `Portfolio` via its PDA, accept permissionless collateral deposits via `DepositCollateral`, and execute fills via `Trade` with an oracle-clamped `execPrice` spread.
+- Any external oracle bridge (Pyth, Switchboard, Chainlink, TWAP, funding calculator) can hold `Market.oracleAuth` via its PDA and crank `UpdateOracle`.
+
+---
+
+## 2. Core Protocol Design
+
+### 2.1 Realizable Shared Cross-Margin & Exact Stock Equality
+
+1. **One shared quote custody vault (`DexVault` PDA `["dvlt", dex]`)**, created and initialized directly on-chain by `InitDex` via `SystemProgram::Transfer + Allocate + Assign + SPL Token InitializeAccount3` (immune to 1-lamport pre-funding griefing and ready for devnet/mainnet with zero external setup).
+2. **Exact four-class accounting partition:**
+   $$C_{\text{tot}} + I_{\text{tot}} + R_{\text{tot}} + S_{\text{tot}} = V$$
+   where $C_{\text{tot}} = \sum_p \text{capital}_p$ (shared portfolio collateral), $I_{\text{tot}} = \sum_m I_m$ (per-market isolated insurance), $R_{\text{tot}} = \sum_m R_m$ (per-market isolated realized loser pools), $S_{\text{tot}} = \sum_m S_m$ (rounding sinks), and $V$ is the exact SPL Token balance of `DexVault`.
+3. **Instant backed profit realization:** Positive PnL on market $m$ (`posPnl`) is a claim strictly against market $m$'s own `realizedPool` $R_m$. On healthy markets ($R_m \ge P^+_m$ with `warmupSlots == 0`), `RefreshLeg` immediately credits `posPnl` **1:1 into shared `pfl.capital`** ($R_m \to C_{\text{tot}}$). Hedged multi-market portfolios (e.g. Long $500 BTC + Short $500 ETH on $100 shared capital) net 1:1 in a single atomic transaction `[RefreshLeg(ETH), RefreshLeg(BTC)]` with zero liquidation and zero warmup drag.
+4. **Insolvent haircut conservation:** When $R_m < P^+_m$, positive PnL payout is strictly bounded by floor division $\lfloor p \cdot \min(R_m, P^+_m) / P^+_m \rfloor \le \min(p, R_m)$, proven monotone non-decreasing for remaining claimants (`haircutPayout_monotone_ratio` — no first-mover drain).
+
+### 2.2 Per-Leg Loss Containment & `reservedMm` Anti-Shielding Firewall
+
+Each `Portfolio` maintains `totalMm = ∑ active_leg.cachedMm`, `totalIm = ∑ active_leg.cachedIm`, and `totalReservedMm = ∑ active_leg.reservedMm` with the unconditional inductive invariant **`totalReservedMm ≤ capital`**. When leg $j$ incurs a loss or liquidation fee, debits from shared `capital` are strictly capped at:
+
+$$\text{capAvailableForLeg}(j) = \text{capital} - (\text{totalReservedMm} - \text{leg}_j.\text{reservedMm})$$
+
+On every margin refresh (`syncLegMargins`), a leg may only grow `reservedMm` above its prior reservation when `capital ≥ totalMm'` (and always bounded by `capital - otherRes`). This proves both halves of `cross_margin_isolation_envelope` AND `alice_mule_godmode_rug_zero_haircut_on_bob`:
+- **Anti-Reverse-Contagion:** Even an arbitrarily large crash on a toxic leg (`RUG/USD`) leaves $\text{capital}' \ge \text{otherRes}$, protecting unrelated healthy legs (`BTC`, `ETH`, `SOL`) and keeping their insurance pools bit-for-bit untouched.
+- **Unconditional Anti-Shielding (God-Mode `RUG` Oracle Immunity):** Even if Alice + Mule control `RUG/USD`'s oracle and pump `RUG/USD` 12×+ (Long or Short `RUG`) to inflate `rugLeg.cachedMm ≫ capital`, `totalReservedMm ≤ capital` holds unconditionally and `solLeg.reservedMm` is never reduced — guaranteeing $\text{capAvailableForLeg}(\text{SOL}) \ge \text{MM}_{\text{SOL}}$ so Bob's `SOL/USD` payout suffers **zero shortfall, zero insurance draw, and zero haircut**, while preserving 100% full cross-margin sharing of excess equity on healthy markets.
+
+Each market may also set an immutable nonzero maintenance-margin floor `minMm` (`computeMarginWithFloor`), eliminating dust-position liquidation griefing while strictly strengthening solvency (`minMm_strengthens_solvency`).
+
+### 2.3 Same-Slot Multi-Leg Freshness & Anti-Selective-Liquidation
+
+- `RefreshLeg(dex, mkt, pfl)` is $O(1)$ and permissionless: verifies fresh oracle (on `Active` markets; works unconditionally during `WindDown`), settles `entryK → kSide`, realizes backed `posPnl`, updates `cachedMm`/`cachedIm`, and stamps `leg.lastRefreshSlot = curSlot`.
+- `WithdrawCollateral`, risk-increasing `Trade(mode=0)`, buyer legs in `Trade(mode=2/3)`, and **`Liquidate`** all enforce `leg.lastRefreshSlot == curSlot` across every active open leg on the portfolio (`hedged_portfolio_immune_to_selective_liquidation`).
+  - Prevents stale-oracle collateral extraction AND prevents selective single-leg liquidation of a net-healthy hedged cross-margin spread without first crediting winning legs.
+  - Even in the worst case (`MAX_LEGS = 8` on BOTH parties = 16 legs), `[16× RefreshLeg + Trade]` or `[14× RefreshLeg + Liquidate(mode=1)]` fits inside **one single legacy Solana transaction** (`≤ 876 B / 1,232 B`, `≤ 20,068 CU`).
+  - Flat portfolios withdraw unconditionally (`flat_portfolio_unconditionally_withdrawable`).
+
+### 2.4 Fair Transparent Liquidations (No TTP), Post-ADL Recovery & Position Hand-Off
+
+- **Zero trusted liquidation oracle:** Liquidations require no TTP — solvency, partial sizing, and ADL haircuts derive purely from on-chain mark prices and exact `oiLong == oiShort` vs `rawBasis` ratios.
+- **Gradual deficit-scaled fee & partial liquidations:** `Liquidate` supports partial (`reqQty > 0`, respecting `minMm` dust floor) or full closes, with a fair deficit-scaled fee `min(maxFee, max(maxFee/4, deficit))` strictly bounded above `otherMm` (anti-reverse-contagion).
+- **Tiered takeover before ADL (`mode=1`):** Any well-collateralized counterparty or HLP vault can take over a distressed leg at mark (`mode=1`) with **zero OI destruction and zero ADL**, leaving `oiSide`, `rawBasisSide`, and `adlSide` bit-for-bit invariant — and working **even during active partial ADL** (`liquidateTakeoverPostAdl_sound`).
+- **Tier-3 fallback & post-ADL monotone recovery:** When no taker steps in (`mode=0`), `Liquidate` symmetrically reduces `oiLong`/`oiShort` using ceiling proportional OI removal (`proportionalOiForRawU64`) and updates `adlSide = deriveAdl(oi, rawBasis)`. Markets with `0 < oiSide < rawBasisSide` remain open for new bilateral trades (`Trade mode=0`) by minting `rawAdd = max(qty, ⌈qty · rawSide / oiSide⌉)` (`postAdlOpen_preserves_adl_monotone`), never inflating any existing holder's effective position. Only 100%-wiped-out sides (`oiSide == 0 ∧ rawSide > 0`) wait for permissionless `ClearDeadLeg` to reset `adlSide → ADL_ONE`.
+- **Same-side position hand-off (`Trade` `mode=2` Long→Long, `mode=3` Short→Short):** Any position holder can directly transfer part or all of a Long or Short leg to a new holder (with optional bounded `execPrice` spread) in both `Active` and `WindDown` states, leaving `oiLong`, `oiShort`, `rawBasisLong`, `rawBasisShort`, and `adlLong/Short` bit-for-bit invariant (`tradeHandoff_sound`).
+- **Bounded permissionless lifecycle:** Market creation caps `maxStaleness ≤ 9,000` (~1h) and `exitWindow ≤ 216,000` (~24h) (`market_bounded_exit_liveness`), and enforces `warmupSlots == 0`. `Active` → `WindDown` (admin or permissionless on stale oracle) → `ForceClosePair` (permissionless after `exitWindow`) → `ResolveMarket` (once `oi = rawBasis = activeLegs = 0`) → `ClaimResolved` (order-independent payout) → `TombstoneMarket` → `CloseAccount` (reclaims 100% rent).
+
+---
+
+## 3. Account Layouts
+
+| Account | Magic | Size | Key Fields |
+|---|---|---:|---|
+| **`Dex`** | `PDEX` | 200 B | `admin`, `quoteMint`, `vaultPda`, `vaultBump`, `decimals`, `feeVault`, `createFee`, `vaultBalance (V)`, `totalCapital`, `totalInsurance`, `totalResidual`, `totalSurplus` |
+| **`Market`** | `MKTP` | 352 B | `status`, `marketId`, `dex`, `oracleAuth`, `marketAdmin`, `markPrice`, `lastOracleSlot`, `windDownSlot`, immutable risk params (`imBps`, `mmBps`, `liqFeeBps`, `tradeFeeBps`, `maxMoveBps`, `maxInsDrawBps`, `maxOi`, `exitWindow`, `maxStaleness`, `warmupSlots`, `minMm`), `realizedPool`, `insurance`, `feeSurplus`, `totalPosPnl`, `oiLong/Short`, `rawBasisLong/Short`, `adlLong/Short`, `kLong/Short`, `resolvedNum/Den`, `activeLegs` |
+| **`Portfolio`** | `PFLO` | 952 B | 120 B header (`legCount`, `portfolioId`, `episode`, `dex`, `owner`, `capital`, `totalMm`, `totalIm`, `totalReservedMm`) + **8 × 104 B `Leg` slots** |
+| **`InsReceipt`** | `INSR` | 88 B | `marketId`, `owner`, `market`, `shares` |
+
+---
+
+## 4. Core Instruction Set (20 Minimal Instructions)
+
+| Op | Instruction | Purpose |
+|---:|---|---|
+| 0 | `InitDex` | Initialize `Dex` and create/initialize `DexVault` PDA on-chain (`Transfer + Allocate + Assign + InitializeAccount3`) |
+| 1 | `UpdateCreateFee` | Update future `createFee` (`<= MAX_CREATE_FEE`) and optionally rotate `dex.admin` |
+| 2 | `CreateMarket` | Permissionlessly create isolated market enforcing solvency envelope & optional `minMm` floor |
+| 3 | `UpdateMarketAuth` | Transfer or permanently burn `marketAdmin` (`role=0`), or rotate `oracleAuth` (`role=1`) |
+| 4 | `UpdateOracle` | Rate-limited (`curSlot > lastOracleSlot`), clamped mark price + funding step |
+| 5 | `InitPortfolio` | Initialize 8-leg shared cross-margin portfolio (EOA or external program PDA owner) |
+| 6 | `DepositCollateral` | Permissionlessly deposit quote SPL tokens into any portfolio's shared `capital` |
+| 7 | `WithdrawCollateral` | Owner-signed withdrawal enforcing same-slot leg freshness + `cap' >= totalIm` |
+| 8 | `DepositInsurance` | Mint isolated LP shares for `I_m`, or permanently donate (`donate=1`, 0 shares minted) |
+| 9 | `WithdrawInsurance` | Burn LP shares for pro-rata `I_m` (requires `OI == 0 ∧ rawBasis == 0`) |
+| 10 | `RefreshLeg` | Permissionless $O(1)$ settle, backed `posPnl` realization, margin sync & slot stamp |
+| 11 | `Trade` | Bilateral open (`mode=0`, post-ADL safe), proportional reduce (`mode=1`), or same-side position hand-off (`mode=2` L→L, `mode=3` S→S) with optional clamped `execPrice` spread |
+| 12 | `Liquidate` | Permissionless partial/full liquidation with all-leg freshness, gradual deficit fee, per-leg loss containment, post-ADL-safe counterparty takeover (`mode=1`), and capped `I_m` + derived ADL fallback (`mode=0`) |
+| 13 | `ClearDeadLeg` | Permissionlessly clear zero-OI post-ADL leg & reset `adlSide → ADL_ONE` |
+| 14 | `StartWindDown` | Admin or permissionless stale-oracle transition to `WindDown` |
