@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/img/favicons/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="../assets/img/favicons/favicon-16x16.png">
+<link rel="shortcut icon" href="../assets/img/favicons/favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="../assets/img/favicons/apple-touch-icon.png">
+<link rel="manifest" href="../assets/img/favicons/site.webmanifest">
+<title>AgenticPPL: Perplexity (on what?) is intelligence | Wenhao Chai</title>
+<meta name="description" content="This post proposes a way to find the tokens in raw data whose perplexity tracks downstream performance.">
+<meta name="theme-color" content="#FFFFFF">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Wenhao Chai">
+<meta property="og:title" content="AgenticPPL: Perplexity (on what?) is intelligence">
+<meta property="og:description" content="This post proposes a way to find the tokens in raw data whose perplexity tracks downstream performance.">
+<meta property="og:url" content="https://wenhaochai.com/blogs/agentic-ppl.html">
+<meta property="og:image" content="https://wenhaochai.com/assets/img/blogs/agentic-ppl/pretrain-ppl-eval-poster.jpg">
+<meta property="og:image:width" content="1920">
+<meta property="og:image:height" content="1080">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="article:published_time" content="2026-11-25">
+<link rel="canonical" href="https://wenhaochai.com/blogs/agentic-ppl.html">
+<link rel="alternate" type="application/rss+xml" title="Wenhao Chai — Blog" href="https://wenhaochai.com/feed.xml">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "AgenticPPL: Perplexity (on what?) is intelligence",
+  "description": "This post proposes a way to find the tokens in raw data whose perplexity tracks downstream performance.",
+  "datePublished": "2026-11-25",
+  "url": "https://wenhaochai.com/blogs/agentic-ppl.html",
+  "image": "https://wenhaochai.com/assets/img/blogs/agentic-ppl/pretrain-ppl-eval-poster.jpg",
+  "author": {
+    "@type": "Person",
+    "name": "Wenhao Chai",
+    "url": "https://wenhaochai.com/"
+  }
+}
+</script>
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@wenhaocha1">
+<meta name="twitter:title" content="AgenticPPL: Perplexity (on what?) is intelligence">
+<meta name="twitter:description" content="This post proposes a way to find the tokens in raw data whose perplexity tracks downstream performance.">
+<meta name="twitter:image" content="https://wenhaochai.com/assets/img/blogs/agentic-ppl/pretrain-ppl-eval-poster.jpg">
+<meta name="twitter:image:alt" content="AgenticPPL: Perplexity (on what?) is intelligence">
+<link rel="preload" href="../assets/fonts/HankenGrotesk-normal-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/site.css?v=108">
+<style>
+/* Page-local: the running-example card, the picked-token mark, the read-more card, the tables and the figure images. */
+.ar-head h1 .en-sub { display: block; font-size: 0.52em; font-weight: 500; line-height: 1.3; color: var(--ink-3); margin-top: 8px; letter-spacing: 0; }
+.tok-pick { background: #FBE3CC; color: #202124; border-bottom: 2px solid #E77500; border-radius: 3px; padding: 0 3px; font-weight: 600; }
+.traj-box { margin: 24px 0 26px; border: 1px solid var(--rule-2); border-radius: 8px; background: var(--paper-2); overflow: hidden; }
+.traj-row { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 14px; padding: 11px 16px; border-bottom: 1px solid var(--rule-2); align-items: baseline; }
+.traj-row:last-child { border-bottom: 0; }
+.traj-tag { font-family: var(--font-sans); font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-3); }
+.traj-val { font-family: var(--font-mono); font-size: 13px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 600px) { .traj-row { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+.ar-main .vr-more { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 24px; align-items: center; margin: 36px 0 16px; padding: 18px; border: 1px solid var(--rule-2); border-radius: 12px; color: var(--ink); background: var(--paper); }
+.vr-more .tile-thumb { aspect-ratio: 16 / 10; background: var(--paper-2); border: 1px solid var(--rule-2); border-radius: 8px; overflow: hidden; display: block; }
+.vr-more .tile-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vr-more-body { display: grid; gap: 8px; min-width: 0; }
+.vr-more .tile-meta { font-family: var(--font-sans); font-size: 14px; font-weight: 500; color: var(--ink-3); }
+.vr-more .tile-title { font-family: var(--font-sans); font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; color: var(--ink); }
+.vr-more .tile-desc { font-family: var(--font-sans); font-size: 15px; line-height: 1.55; color: var(--ink-2); }
+.vr-more .tile-links { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 2px; font-size: 15px; font-weight: 600; }
+@media (max-width: 600px) { .ar-main .vr-more { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px; } }
+.ar-table-wrap { margin: 28px 0 32px; overflow-x: auto; }
+.ar-table-wrap h4 { font-family: var(--font-sans); font-size: 18px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 6px; color: var(--ink); }
+.ar-table-wrap .dek { font-family: var(--font-sans); font-size: 14.5px; line-height: 1.45; color: var(--ink-3); margin: 0 0 12px; }
+.ar-table-wrap table { width: 100%; border-collapse: collapse; font-family: var(--font-sans); font-size: 14.5px; margin: 0; font-variant-numeric: tabular-nums; }
+.ar-table-wrap th { font-size: 13px; font-weight: 600; color: var(--ink-2); text-align: left; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--ink-2); white-space: nowrap; }
+.ar-table-wrap td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rule-2); color: var(--ink-2); }
+.ar-table-wrap th.n, .ar-table-wrap td.n { text-align: right; padding-right: 0; padding-left: 12px; }
+.ar-table-wrap tr.hl td { color: var(--ink); font-weight: 600; background: #FDF6EE; }
+.ar-table-wrap .tcap { font-family: var(--font-sans); font-size: 13.5px; line-height: 1.5; color: var(--ink-3); margin: 10px 0 0; }
+.viz .fig-img { width: 100%; height: auto; display: block; background: var(--paper); border: 1px solid var(--rule-2); border-radius: 8px; }
+</style>
+</head>
+<body data-active="blog" data-base="../" data-sidenav>
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<div id="site-header"></div>
+
+<main>
+<div class="ar-page">
+
+<div class="ar-head" id="main" tabindex="-1">
+  <div class="ar-crumb"><b><a href="../blogs.html"><span lang="en">Blog</span><span lang="zh">博客</span></a></b><span>›</span><span><span lang="en">AgenticPPL: Perplexity (on what?) is intelligence</span><span lang="zh">AgenticPPL：困惑度（在什么上？）就是智能</span></span></div>
+  <div class="ar-eyebrow"><span>Nov 25, 2026</span>
+    <div class="ar-lang" role="group" aria-label="Language"><button type="button" data-lang="en" aria-pressed="true">EN</button><button type="button" data-lang="zh" aria-pressed="false">中文</button></div>
+  </div>
+  <h1><span lang="en">AgenticPPL: Perplexity (on what?) is intelligence</span><span lang="zh">AgenticPPL：困惑度（在什么上？）就是智能<span class="en-sub">AgenticPPL: Perplexity (on what?) is intelligence</span></span></h1>
+  <p class="ar-standfirst" lang="en">This post proposes a way to find the tokens in raw data whose perplexity tracks downstream performance.</p>
+  <p class="ar-standfirst" lang="zh">本文提出了一种思路，能够从原始数据中找到一些 token，它们的困惑度和下游任务非常相关。</p>
+  <div class="ar-authors"><span class="av"><img src="../assets/img/images/avatar-800.jpg" alt=""></span><span lang="en">By Wenhao Chai</span><span lang="zh">作者 Wenhao Chai</span></div>
+</div>
+
+<aside class="ar-toc" aria-label="Contents">
+  <h3 lang="en">Contents</h3><h3 lang="zh">目录</h3>
+  <ol>
+    <li><a href="#motivation"><span lang="en">Plain perplexity on agent trajectories ranks models backwards</span><span lang="zh">agent 轨迹上的普通 perplexity 把模型排反了</span></a></li>
+    <li><a href="#setup"><span lang="en">Terminus-2 trajectories and their perplexity</span><span lang="zh">Terminus-2 轨迹和它们的 perplexity</span></a></li>
+    <li><a href="#output"><span lang="en">Terminal output carries the backwards sign</span><span lang="zh">反向信号来自终端 output</span></a></li>
+    <li><a href="#agents">AgenticPPL Auto-research Run</a></li>
+    <li><a href="#commands"><span lang="en">Commands written from the output rank models</span><span lang="zh">读取前文 output 的 command 才能给模型排名</span></a></li>
+    <li><a href="#averaging"><span lang="en">Capping each token beats plain averaging</span><span lang="zh">逐 token 截断胜过直接平均</span></a></li>
+    <li><a href="#heldout"><span lang="en">It holds on held-out trajectories and held-out models</span><span lang="zh">held-out 轨迹和 held-out 模型上依然成立</span></a></li>
+    <li><a href="#inkling"><span lang="en">A second evaluator finds the same rule</span><span lang="zh">换一个评测模型，搜出同一条规则</span></a></li>
+    <li><a href="#open"><span lang="en">Open questions</span><span lang="zh">开放问题</span></a></li>
+    <li><a href="#related"><span lang="en">Related work</span><span lang="zh">相关工作</span></a></li>
+    <li><a href="#recipe"><span lang="en">The recipe</span><span lang="zh">完整 recipe</span></a></li>
+    <li><a href="#ack"><span lang="en">Acknowledgements</span><span lang="zh">致谢</span></a></li>
+    <li><a href="#notes"><span lang="en">References</span><span lang="zh">参考文献</span></a></li>
+    <li><a href="#cite"><span lang="en">Citation</span><span lang="zh">引用</span></a></li>
+  </ol>
+</aside>
+
+<div class="ar-main">
+
+<figure class="ar-video" id="overview">
+  <video data-autoplay muted loop playsinline preload="metadata" width="1920" height="1080" poster="../assets/img/blogs/agentic-ppl/pretrain-ppl-eval-poster.jpg" aria-label="Animation: one model's per-token perplexity on an agent trajectory, section by section, then every model's strip side by side; orange planes pick command tokens, and the perplexity there stacks into one value per model which against Terminal-Bench 2.1 error gives a rising trend named AgenticPPL">
+    <source src="../assets/img/blogs/agentic-ppl/pretrain-ppl-eval-av1.mp4" type='video/mp4; codecs="av01.0.09M.08"'>
+    <source src="../assets/img/blogs/agentic-ppl/pretrain-ppl-eval.mp4" type="video/mp4">
+  </video>
+  <figcaption><span lang="en">Each line is one token, as tall as a model&rsquo;s perplexity on it. The orange planes pick commands written after reading the output, and the perplexity there tracks Terminal-Bench 2.1 error.</span><span lang="zh">每条竖线是一个 token，高度是模型在它上面的 perplexity。橙色平面挑出读完 output 后写下的 command，这些位置上的 perplexity 跟着 Terminal-Bench 2.1 错误率走。</span></figcaption>
+</figure>
+
+  <div class="vr-more" id="read-more">
+    <span class="tile-thumb"><img src="../assets/img/exp-cards/pretrain-ppl-eval.webp" alt="" loading="lazy" decoding="async"></span>
+    <span class="vr-more-body">
+      <span class="tile-meta" lang="en">Read more · Experiment record, toolkit &amp; data</span>
+      <span class="tile-meta" lang="zh">延伸阅读 · 实验记录、工具包与数据</span>
+      <span class="tile-title" lang="en">Perplexity (on what?) is intelligence</span>
+      <span class="tile-title" lang="zh">困惑度（在什么上？）就是智能</span>
+      <span class="tile-desc" lang="en">Every run of this study, with the AgenticPPL scoring toolkit and dataset.</span>
+      <span class="tile-desc" lang="zh">本研究的全部运行记录，以及开源的 AgenticPPL 评测工具包与数据集。</span>
+      <span class="tile-links">
+        <a href="https://wenhaochai.com/exps/pretrain-ppl-eval.html" lang="en">Experiment page ↗</a>
+        <a href="https://wenhaochai.com/exps/pretrain-ppl-eval.html" lang="zh">实验主页 ↗</a>
+        <a href="https://github.com/wenhaochai/AgenticPPL" lang="en">AgenticPPL toolkit ↗</a>
+        <a href="https://github.com/wenhaochai/AgenticPPL" lang="zh">AgenticPPL 工具包 ↗</a>
+        <a href="https://huggingface.co/datasets/wchai/AgenticPPL" lang="en">AgenticPPL data ↗</a>
+        <a href="https://huggingface.co/datasets/wchai/AgenticPPL" lang="zh">AgenticPPL 数据集 ↗</a>
+      </span>
+    </span>
+  </div>
+
+<section id="motivation">
+  <h2><span lang="en">Plain perplexity on agent trajectories ranks models backwards</span><span lang="zh">agent 轨迹上的普通 perplexity 把模型排反了</span></h2>
+
+  <div class="fnp">
+    <p lang="en">Compression usually tracks capability<sup class="fn">1</sup>, so trajectory perplexity is the obvious rollout-free proxy for command-line agents. On <a href="https://www.tbench.ai/">Terminal-Bench 2.1</a><sup class="fn">2</sup> it ranks 40 open-weight models backwards (Figure 1). Which tokens carry the signal?</p>
+    <p lang="zh">压缩率通常和能力同步<sup class="fn">1</sup>，所以不跑 agent、直接算轨迹 perplexity，是给命令行 agent 排名最自然的办法。可是在 <a href="https://www.tbench.ai/">Terminal-Bench 2.1</a><sup class="fn">2</sup> 上，它把 40 个开源模型排反了（图 1）。信号到底在哪些 token 上？</p>
+    <aside class="fnote" data-n="1">Yuzhen Huang, Jinghan Zhang, Zifei Shan, and Junxian He. <a href="https://arxiv.org/abs/2404.09937">Compression Represents Intelligence Linearly</a>. COLM 2024.</aside>
+    <aside class="fnote" data-n="2">Mike A. Merrill, Alexander G. Shaw, Nicholas Carlini, Boxuan Li, Harsh Raj, et al. <a href="https://arxiv.org/abs/2601.11868">Terminal-Bench: Benchmarking Agents on Hard, Realistic Tasks in Command Line Interfaces</a>. 2026.</aside>
+  </div>
+
+  <figure class="viz" id="fig-plain-ppl" data-title-en="Plain perplexity against Terminal-Bench 2.1" data-title-zh="普通 perplexity 对比 Terminal-Bench 2.1" data-dek-en="Stronger agents have higher perplexity." data-dek-zh="越强的 agent，perplexity 反而越高。" data-cap-en="Spearman ρ between lower perplexity and higher score is −0.29 on 25 development models and −0.47 on 15 held-out models." data-cap-zh="Spearman ρ 为正表示 perplexity 越低得分越高。它在 25 个开发集模型上是 −0.29，在 15 个 held-out 模型上是 −0.47。" data-src-en="1,401 Terminus-2 trajectories · Artificial Analysis TB2.1 scores" data-src-zh="1,401 条 Terminus-2 轨迹 · Artificial Analysis TB2.1 分数"></figure>
+
+</section>
+
+<section id="setup">
+  <h2><span lang="en">Terminus-2 trajectories and their perplexity</span><span lang="zh">Terminus-2 轨迹和它们的 perplexity</span></h2>
+
+  <p lang="en">Terminal-Bench 2.1 runs in Terminus-2. Turn 0 sends the <strong>task</strong>; each reply splits into <strong>thought</strong>, <strong>command</strong> and chat-template <strong>formatting</strong>; the shell answers with <strong>terminal output</strong>.</p>
+  <p lang="zh">Terminal-Bench 2.1 运行在 Terminus-2 里。第 0 轮发来 <strong>task</strong>；之后每轮回复拆成 <strong>thought</strong>、<strong>command</strong> 和对话模板的<strong>格式字符</strong>；shell 回以终端 <strong>output</strong>。</p>
+  <div class="traj-box" role="region" aria-label="One trajectory">
+    <div class="traj-row"><span class="traj-tag">Task</span><span class="traj-val">A development server has a critical package `data-processor-toolkit` that failed during installation.</span></div>
+    <div class="traj-row"><span class="traj-tag">Output</span><span class="traj-val">dpkg --configure data-processor-toolkit
+Setting up data-processor-toolkit (1.0.0) ...
+Configuration files already present and valid.
+data-processor --validate
+Validation successful: All data files present and valid</span></div>
+    <div class="traj-row"><span class="traj-tag">Thought</span><span class="traj-val">Check the status of the package using `dpkg -s data-processor-toolkit` to confirm it is fully installed and configured, and then mark the task as complete.</span></div>
+    <div class="traj-row"><span class="traj-tag">Command</span><span class="traj-val">dpkg -s data-processor-toolkit | grep Status</span></div>
+  </div>
+
+  <p lang="en">The trajectories come from <a href="https://huggingface.co/datasets/Lego-X/Terminal-Lego-Traj-8k">Terminal-Lego</a> (292 tasks; Claude Opus 4.6, GLM-5, DeepSeek-V3.2) and <a href="https://huggingface.co/datasets/few-sh/terminal-wrench">terminal-wrench</a> (175 tasks; Claude Opus 4.6, Gemini 3.1 Pro, GPT-5.4), 1,401 in all. Another 960 <strong>held-out trajectories</strong> come from other tasks.</p>
+  <p lang="zh">轨迹来自 <a href="https://huggingface.co/datasets/Lego-X/Terminal-Lego-Traj-8k">Terminal-Lego</a>（292 题；Claude Opus 4.6、GLM-5、DeepSeek-V3.2）和 <a href="https://huggingface.co/datasets/few-sh/terminal-wrench">terminal-wrench</a>（175 题；Claude Opus 4.6、Gemini 3.1 Pro、GPT-5.4），共 1,401 条。另有 960 条 <strong>held-out 轨迹</strong>，来自其他题目。</p>
+
+  <p lang="en">One forward pass scores each trajectory. The development models span 2&ndash;14B and 59&ndash;128B; the 15 models of the 21&ndash;37B band are the <strong>held-out models</strong>, scored once at the end.</p>
+  <p lang="zh">每条轨迹只跑一次前向。开发集模型覆盖 2&ndash;14B 和 59&ndash;128B；中间 21&ndash;37B 一档的 15 个模型是 <strong>held-out 模型</strong>，只在最后测一次。</p>
+
+  <p lang="en">Within a family, scale behaves. Across families it inverts: <code>K2-Horizon-7B</code> scores 44.2% and <code>Ministral-3-8B</code> 4.1%, yet <code>K2-Horizon-7B</code> has the higher perplexity on every trajectory.</p>
+  <p lang="zh">同一家族里，规模规律正常。跨家族就反了：<code>K2-Horizon-7B</code> 得 44.2%，<code>Ministral-3-8B</code> 得 4.1%，可 <code>K2-Horizon-7B</code> 在每条轨迹上的 perplexity 都更高。</p>
+
+
+</section>
+
+<section id="output">
+  <h2><span lang="en">Terminal output carries the backwards sign</span><span lang="zh">反向信号来自终端 output</span></h2>
+
+  <p lang="en">By span, every assistant field ranks models forwards. Terminal output alone ranks them backwards, and it holds 87% of the variance.</p>
+  <p lang="zh">按段落拆开，助手写的每一栏都正向排名。只有终端 output 反向，它占了 87% 的方差。</p>
+
+  <div class="ar-table-wrap">
+    <h4 lang="en">Rank correlation by trajectory span</h4>
+    <h4 lang="zh">各轨迹段落与榜单的排名相关</h4>
+    <p class="dek" lang="en">Commands rank models best and terminal output ranks them backwards.</p>
+    <p class="dek" lang="zh">command 排得最准，只有终端 output 把模型排反。</p>
+    <table lang="en">
+      <thead>
+        <tr>
+          <th>Byte set</th>
+          <th class="n">Share of bytes</th>
+          <th class="n">Share of perplexity</th>
+          <th class="n">Spearman &rho;</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>All bytes, plain perplexity</td><td class="n">100.0%</td><td class="n">100.0%</td><td class="n">&minus;0.29</td></tr>
+        <tr><td>Terminal output</td><td class="n">35.7%</td><td class="n">58.9%</td><td class="n">&minus;0.37</td></tr>
+        <tr><td>All bytes except output</td><td class="n">64.3%</td><td class="n">41.1%</td><td class="n">+0.40</td></tr>
+        <tr><td>Task, first user message</td><td class="n">24.6%</td><td class="n">27.2%</td><td class="n">+0.33</td></tr>
+        <tr><td>Chat-template formatting</td><td class="n">5.9%</td><td class="n">0.7%</td><td class="n">+0.39</td></tr>
+        <tr><td>Thought</td><td class="n">15.8%</td><td class="n">9.1%</td><td class="n">+0.59</td></tr>
+        <tr class="hl"><td>Commands</td><td class="n">18.0%</td><td class="n">4.1%</td><td class="n">+0.67</td></tr>
+      </tbody>
+    </table>
+    <table lang="zh">
+      <thead>
+        <tr>
+          <th>字节子集</th>
+          <th class="n">字节占比</th>
+          <th class="n">perplexity 占比</th>
+          <th class="n">Spearman &rho;</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>全部字节，普通 perplexity</td><td class="n">100.0%</td><td class="n">100.0%</td><td class="n">&minus;0.29</td></tr>
+        <tr><td>终端 output</td><td class="n">35.7%</td><td class="n">58.9%</td><td class="n">&minus;0.37</td></tr>
+        <tr><td>除 output 外的全部字节</td><td class="n">64.3%</td><td class="n">41.1%</td><td class="n">+0.40</td></tr>
+        <tr><td>Task，首轮用户消息</td><td class="n">24.6%</td><td class="n">27.2%</td><td class="n">+0.33</td></tr>
+        <tr><td>对话模板的格式字符</td><td class="n">5.9%</td><td class="n">0.7%</td><td class="n">+0.39</td></tr>
+        <tr><td>Thought</td><td class="n">15.8%</td><td class="n">9.1%</td><td class="n">+0.59</td></tr>
+        <tr class="hl"><td>Command</td><td class="n">18.0%</td><td class="n">4.1%</td><td class="n">+0.67</td></tr>
+      </tbody>
+    </table>
+    <p class="tcap" lang="en">Measured on 25 development models and 1,401 trajectories.</p>
+    <p class="tcap" lang="zh">在 25 个开发集模型和 1,401 条轨迹上测得。</p>
+  </div>
+
+
+  <p lang="en">The models&rsquo; 20 most likely next tokens show why. On terminal output, weak agents predict text that already appeared earlier, while strong agents predict their own next step there, such as starting to think or typing the next command.</p>
+  <p lang="zh">看模型最想说的前 20 个 token，就能明白原因。在终端 output 上，弱模型把前面出现过的内容照着预测出来；强模型在同样的位置却预测自己的下一步，比如开始思考或者敲下一条命令。</p>
+
+  <p lang="en">On a repeated prompt, <code>Ministral-3-8B</code> copies the hostname while <code>K2-Horizon-7B</code> predicts its own thinking tag. Commands reverse the pair.</p>
+  <p lang="zh">遇到重复的 prompt，<code>Ministral-3-8B</code> 照抄主机名，<code>K2-Horizon-7B</code> 却预测自己的思考标签。只算 command，两者就换了位置。</p>
+</section>
+
+<section id="agents">
+  <h2>AgenticPPL Auto-research Run</h2>
+
+  <p lang="en">Which command tokens matter? Searching on the scored models&rsquo; own perplexity would overfit, so we split rule and search (Figure 2). An outer agent rewrites trajectories, hiding the output or dropping thoughts, and two external evaluator models, Flint and Inkling 2 Mini<sup class="fn">3</sup>, score the rewrites. An inner agent writes <code>pick</code> from those scores and <code>combine</code> from one model&rsquo;s perplexity, and sees only development &rho;.</p>
+  <p lang="zh">哪些 command token 才算数？直接看待测模型的 perplexity 去搜，会过拟合，所以我们把规则和搜索分开（图 2）。外层 agent 改写轨迹，比如遮住 output、删掉 thought，交给两个外部评测模型 Flint 和 Inkling 2 Mini<sup class="fn">3</sup> 打分。内层 agent 根据这些分数写 <code>pick</code>，根据单个模型的 perplexity 写 <code>combine</code>，它只看得到开发集 &rho;。</p>
+
+  <p lang="en">Both agents are Claude Code running on Gemini 4 Carbon, and nobody steers them. The outer agent writes each rewrite as code: it hides the terminal output, drops the thoughts, keeps only the last few turns, or masks the task description. Each rewrite comes back as the evaluator models&rsquo; per-token perplexity, and in one run the outer agent built 31 such features. The inner agent changes one thing per step and hears back a single &rho;.</p>
+  <p lang="zh">两个 agent 都是跑在 Gemini 4 Carbon 上的 Claude Code，全程没有人干预。外层 agent 把每种改写写成代码：遮住终端 output、删掉 thought、只留最后几轮，或者遮住题目描述。每种改写都换回评测模型逐 token 的 perplexity；其中一次运行里，外层 agent 造出了 31 个这样的特征。内层 agent 每一步只改一处，换回的只有一个 &rho;。</p>
+
+  <div class="fnp">
+    <aside class="fnote" data-n="3" lang="en">An open-weight model of about 26B that is not on the Terminal-Bench 2.1 table.</aside>
+    <aside class="fnote" data-n="3" lang="zh">这是一个约 26B 参数的开源模型，不在 Terminal-Bench 2.1 榜单上。</aside>
+  </div>
+
+  <figure class="viz" id="fig-pipeline" data-title-en="The two-agent search" data-title-zh="双 agent 搜索" data-dek-en="Only the evaluator models’ scores and ρ cross the boundary." data-dek-zh="越过边界的只有评测模型的打分和 ρ。" data-cap-en="The two agents search on development data, and the frozen rules run once on held-out trajectories and held-out models." data-cap-zh="两个 agent 在开发集上搜索，冻结的规则在 held-out 轨迹和 held-out 模型上只跑一次。" data-src-en="Two-agent search · Flint and Inkling 2 Mini" data-src-zh="双 agent 搜索 · Flint 与 Inkling 2 Mini"></figure>
+
+  <figure class="ar-video" id="schemeb-video">
+    <video data-autoplay muted loop playsinline preload="metadata" width="1920" height="1080" poster="../assets/img/blogs/agentic-ppl/schemeB-poster.jpg" aria-label="Animation of a rule of this kind: Flint's perplexity drop on seeing the output picks the tokens, each model's capped perplexity there is averaged, and the resulting order is compared with Terminal-Bench 2.1">
+      <source src="../assets/img/blogs/agentic-ppl/schemeB-av1.mp4" type='video/mp4; codecs="av01.0.09M.08"'>
+      <source src="../assets/img/blogs/agentic-ppl/schemeB.mp4" type="video/mp4">
+    </video>
+    <figcaption><span lang="en">How such a rule runs on one command. Flint&rsquo;s perplexity drops once it sees the output, so the rule picks those tokens for every model, and each model&rsquo;s own perplexity there is capped and averaged.</span><span lang="zh">这类规则在一条 command 上怎么运行。Flint 看见 output 后 perplexity 下降，于是规则对所有模型挑出这些 token，每个模型在这里的 perplexity 截断后取平均。</span></figcaption>
+  </figure>
+
+  <p lang="en">Three searches ran side by side. Each leveled off between +0.84 and +0.90 within a few dozen evaluations, about two and a half hours (Figure 3).</p>
+  <p lang="zh">三次搜索同时进行。每次都在几十轮评测、大约两个半小时内，停在 +0.84 到 +0.90 之间（图 3）。</p>
+
+  <figure class="viz" id="fig-progress" data-dek-en="All searches level off near +0.9." data-dek-zh="所有搜索都停在 +0.9 附近。" data-cap-en="Best development ρ over evaluations. The green line is the search with Inkling 2 Mini alone." data-cap-zh="开发集最优 ρ 随评测的变化。绿线是只用 Inkling 2 Mini 的搜索。" data-src-en="Four searches · 25 development models" data-src-zh="四次搜索 · 25 个开发集模型"></figure>
+
+  <p lang="en">They converged on one idea. Every final rule keeps the command tokens whose Flint perplexity falls by more than 0.5 bits once the output is visible, and every final rule reads Flint alone. They differ in the details. One removes the thoughts before it measures the drop, one skips tokens that Flint itself finds hard, and one also keeps first-turn commands that the task description explains. Each averages in its own bounded way: the mean probability of the actual token (not the mean perplexity), perplexity capped at 2 bits, or the rank in the top 20 capped at 1.5.</p>
+  <p lang="zh">它们收敛到了同一个想法。每条最终规则都保留看见 output 后 Flint perplexity 下降超过 0.5 bits 的 command token，而且都只读 Flint。细节各有不同：一条先删掉 thought 再量下降，一条跳过 Flint 自己都觉得难的 token，还有一条另外保留第一轮里题目描述能解释的 command。平均方式也各有各的上限：对模型给真实 token 的概率求平均（而不是对 perplexity 求平均），把 perplexity 截断到 2 bits，或者取 top 20 里的名次并截断到 1.5。</p>
+</section>
+
+<section id="commands">
+  <h2><span lang="en">Commands written from the output rank models</span><span lang="zh">读取前文 output 的 command 才能给模型排名</span></h2>
+
+  <p lang="en">Flags and prompt strings test syntax; capability shows when a command acts on output. Flint finds those places by scoring each trajectory twice, once with the output and once with every output replaced by <code>[output hidden]</code>. <strong>AgenticPPL</strong> keeps the command tokens whose Flint perplexity falls by more than 0.5 bits once the output is visible, and averages a model&rsquo;s perplexity on them with each token capped at 2 bits (Figure 4). After <code>ls</code> prints <code>deadsnakes-ppa.list</code>, it picks that filename in the next <code>cat</code>.</p>
+  <p lang="zh">参数和题面字符串只考语法；能力体现在 command 依据 output 行事的地方。Flint 对每条轨迹算两次，一次带 output，一次把每段 output 换成 <code>[output hidden]</code>，就能找到这些位置。<strong>AgenticPPL</strong> 保留看见 output 后 Flint perplexity 下降超过 0.5 bits 的 command token，把模型在这些位置上的 perplexity 逐个截断到 2 bits 再平均（图 4）。<code>ls</code> 印出 <code>deadsnakes-ppa.list</code> 之后，它挑出下一条 <code>cat</code> 里的这个文件名。</p>
+
+  <figure class="viz" id="fig-scatter-v2" data-title-en="Perplexity on the picked command tokens against Terminal-Bench 2.1" data-title-zh="挑出的 command token 上的 perplexity 对比 Terminal-Bench 2.1" data-dek-en="AgenticPPL reads 0.30% of the bytes and reaches ρ = +0.89." data-dek-zh="AgenticPPL 只读 0.30% 的字节，ρ 就达到 +0.89。" data-cap-en="Terminal-Bench 2.1 score against AgenticPPL on 25 development models. The picked tokens are 0.88% of assistant output." data-cap-zh="25 个开发集模型的 Terminal-Bench 2.1 得分对 AgenticPPL。挑中的 token 占助手输出的 0.88%。" data-src-en="1,401 trajectories · 25 development models" data-src-zh="1,401 条轨迹 · 25 个开发集模型"></figure>
+
+</section>
+
+<section id="averaging">
+  <h2><span lang="en">Capping each token beats plain averaging</span><span lang="zh">逐 token 截断胜过直接平均</span></h2>
+
+  <p lang="en">Hold the tokens fixed and change only the average: capping each token or averaging the probability of the actual token beats the plain mean perplexity by twenty points.</p>
+  <p lang="zh">token 不变，只换平均方式：逐 token 截断，或者对模型给真实 token 的概率求平均，比直接平均 perplexity 高出二十多个点。</p>
+
+  <div class="ar-table-wrap">
+    <h4 lang="en">The same tokens averaged in different ways</h4>
+    <h4 lang="zh">同一批 token，不同的平均方式</h4>
+    <p class="dek" lang="en">Cap each miss.</p>
+    <p class="dek" lang="zh">给每次失误封顶。</p>
+    <table lang="en">
+      <thead>
+        <tr>
+          <th>Reducer over picked positions</th>
+          <th class="n">Spearman &rho;</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="hl"><td>Mean probability of the actual token</td><td class="n">+0.894</td></tr>
+        <tr><td>Mean perplexity with each token capped at 2 bits</td><td class="n">+0.888</td></tr>
+        <tr><td>Mean perplexity with each token capped at 4 bits</td><td class="n">+0.831</td></tr>
+        <tr><td>Mean perplexity with each token capped at 1 bit</td><td class="n">+0.785</td></tr>
+        <tr><td>Plain mean perplexity</td><td class="n">+0.679</td></tr>
+        <tr><td>Plain mean perplexity weighted by bytes</td><td class="n">+0.679</td></tr>
+      </tbody>
+    </table>
+    <table lang="zh">
+      <thead>
+        <tr>
+          <th>所选位置上的汇总方式</th>
+          <th class="n">Spearman &rho;</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="hl"><td>对模型给真实 token 的概率求平均</td><td class="n">+0.894</td></tr>
+        <tr><td>每个 token 截断到 2 bits 的平均 perplexity</td><td class="n">+0.888</td></tr>
+        <tr><td>每个 token 截断到 4 bits 的平均 perplexity</td><td class="n">+0.831</td></tr>
+        <tr><td>每个 token 截断到 1 bit 的平均 perplexity</td><td class="n">+0.785</td></tr>
+        <tr><td>直接平均 perplexity</td><td class="n">+0.679</td></tr>
+        <tr><td>按字节加权的直接平均 perplexity</td><td class="n">+0.679</td></tr>
+      </tbody>
+    </table>
+    <p class="tcap" lang="en">Measured on 25 development models with the same picked tokens.</p>
+    <p class="tcap" lang="zh">在 25 个开发集模型上用同一批挑中的 token 测得。</p>
+  </div>
+
+  <p lang="en">A token&rsquo;s perplexity has no ceiling. One confident bet on another valid flag costs 10 to 40 bits and erases dozens of small wins.</p>
+  <p lang="zh">单个 token 的 perplexity 没有上限。一次自信地押错另一个合法参数，就要付 10 到 40 bits，抹掉几十处小优势。</p>
+
+</section>
+
+<section id="heldout">
+  <h2><span lang="en">It holds on held-out trajectories and held-out models</span><span lang="zh">held-out 轨迹和 held-out 模型上依然成立</span></h2>
+
+  <div class="fnp">
+    <p lang="en">We fixed the test in advance<sup class="fn">4</sup>: held-out trajectories on the development models, then once on the held-out models.</p>
+    <p lang="zh">检验方法事先定好<sup class="fn">4</sup>：先在开发集模型上测 held-out 轨迹，再在 held-out 模型上只跑一次。</p>
+    <aside class="fnote" data-n="4" lang="en">All three searches found the same kind of rule; we show the best on held-out models. The other two reach +0.695 and +0.683.</aside>
+    <aside class="fnote" data-n="4" lang="zh">三次搜索找到的是同一类规则；正文展示在留出模型上最好的一条。另外两条是 +0.695 和 +0.683。</aside>
+  </div>
+
+  <div class="ar-table-wrap" id="tab-heldout">
+    <h4 lang="en">Held-out trajectories and held-out models</h4>
+    <h4 lang="zh">held-out 轨迹与 held-out 模型</h4>
+    <p class="dek" lang="en">The rule keeps its lead on held-out trajectories and held-out models.</p>
+    <p class="dek" lang="zh">规则在 held-out 轨迹和 held-out 模型上依然领先。</p>
+    <table lang="en">
+      <thead>
+        <tr>
+          <th>Measure</th>
+          <th class="n">Development</th>
+          <th class="n">Held-out trajectories &times; development models</th>
+          <th class="n">Held-out trajectories &times; held-out models</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="hl"><td>AgenticPPL</td><td class="n">+0.890</td><td class="n">+0.854</td><td class="n">+0.788</td></tr>
+                <tr><td>Commands only</td><td class="n">+0.674</td><td class="n">+0.678</td><td class="n">+0.561</td></tr>
+        <tr><td>Plain perplexity</td><td class="n">&minus;0.292</td><td class="n">&minus;0.288</td><td class="n">&minus;0.495</td></tr>
+      </tbody>
+    </table>
+    <table lang="zh">
+      <thead>
+        <tr>
+          <th>指标</th>
+          <th class="n">开发集</th>
+          <th class="n">held-out 轨迹 &times; 开发集模型</th>
+          <th class="n">held-out 轨迹 &times; held-out 模型</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="hl"><td>AgenticPPL</td><td class="n">+0.890</td><td class="n">+0.854</td><td class="n">+0.788</td></tr>
+                <tr><td>只算 command</td><td class="n">+0.674</td><td class="n">+0.678</td><td class="n">+0.561</td></tr>
+        <tr><td>普通 perplexity</td><td class="n">&minus;0.292</td><td class="n">&minus;0.288</td><td class="n">&minus;0.495</td></tr>
+      </tbody>
+    </table>
+    <p class="tcap" lang="en">Each cell is a Spearman &rho;. The held-out models were scored once.</p>
+    <p class="tcap" lang="zh">表中都是 Spearman &rho;。held-out 模型只测了一次。</p>
+  </div>
+
+  <p lang="en">Held-out trajectories barely move &rho;. On the held-out models AgenticPPL leads plain perplexity by +1.28 (95% interval [+0.57, +1.79]).</p>
+  <p lang="zh">换成 held-out 轨迹，&rho; 几乎不变。在 held-out 模型上，AgenticPPL 比普通 perplexity 高 +1.28（95% 区间 [+0.57, +1.79]）。</p>
+
+  <p lang="en">From all bytes to 0.30% of them, the 9B pair trades places.</p>
+  <p lang="zh">从全部字节缩到其中 0.30%，那对 9B 模型换了位置。</p>
+</section>
+
+<section id="inkling">
+  <h2><span lang="en">A second evaluator finds the same rule</span><span lang="zh">换一个评测模型，搜出同一条规则</span></h2>
+
+  <p lang="en">Is the rule Flint&rsquo;s? The searches had Inkling 2 Mini too and never kept it. Searched with Inkling alone, the rule reaches +0.889 (Figure 3).</p>
+  <p lang="zh">这条规则是 Flint 独有的吗？搜索时 Inkling 2 Mini 一直可用，却从没被留下。只用 Inkling 搜，规则达到 +0.889（图 3）。</p>
+
+  <p lang="en">Its rule has the same shape. It keeps the command tokens whose Inkling perplexity falls once the prompt and output are visible, weights them mostly by what the output adds, and averages the probability of the actual token with those weights.</p>
+  <p lang="zh">它的规则形状相同。它保留 prompt 和 output 可见后 Inkling perplexity 下降的 command token，主要按 output 带来的下降加权，再用这些权重对模型给真实 token 的概率求平均。</p>
+
+  <div class="ar-table-wrap" id="tab-inkling">
+    <h4 lang="en">Two evaluators, two picks</h4>
+    <h4 lang="zh">两个评测模型，两套挑法</h4>
+    <p class="dek" lang="en">The two rules pick different tokens of the same kind.</p>
+    <p class="dek" lang="zh">挑中的 token 不同，但是类别相同。</p>
+    <table lang="en">
+      <thead>
+        <tr><th></th><th class="n">Flint</th><th class="n">Inkling only, unweighted</th><th class="n">Inkling only, weighted</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Development &rho;</td><td class="n">+0.890</td><td class="n">+0.864</td><td class="n">+0.889</td></tr>
+        <tr><td>Share of bytes picked</td><td class="n">0.30%</td><td class="n">1.98%</td><td class="n">1.98%</td></tr>
+        <tr><td>Picks in turn 0, before any output</td><td class="n">0%</td><td class="n">38%</td><td class="n">10%</td></tr>
+        <tr><td>Picked text seen in earlier output</td><td class="n">49%</td><td class="n">21%</td><td class="n">43%</td></tr>
+        <tr><td>Picked text seen in the prompt</td><td class="n">36%</td><td class="n">51%</td><td class="n">42%</td></tr>
+        <tr><td>Picks that overlap the other rule&rsquo;s picks</td><td class="n">49%</td><td class="n">7.5%</td><td class="n">27%</td></tr>
+      </tbody>
+    </table>
+    <table lang="zh">
+      <thead>
+        <tr><th></th><th class="n">Flint</th><th class="n">只用 Inkling，不加权</th><th class="n">只用 Inkling，加权</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>开发集 &rho;</td><td class="n">+0.890</td><td class="n">+0.864</td><td class="n">+0.889</td></tr>
+        <tr><td>挑中字节占比</td><td class="n">0.30%</td><td class="n">1.98%</td><td class="n">1.98%</td></tr>
+        <tr><td>落在第 0 轮（尚无任何 output）的挑选</td><td class="n">0%</td><td class="n">38%</td><td class="n">10%</td></tr>
+        <tr><td>挑中文本在前文 output 里出现过</td><td class="n">49%</td><td class="n">21%</td><td class="n">43%</td></tr>
+        <tr><td>挑中文本在 prompt 里出现过</td><td class="n">36%</td><td class="n">51%</td><td class="n">42%</td></tr>
+        <tr><td>与另一条规则的挑选重叠</td><td class="n">49%</td><td class="n">7.5%</td><td class="n">27%</td></tr>
+      </tbody>
+    </table>
+    <p class="tcap" lang="en">Measured on the development set. The weighted columns use the Inkling rule&rsquo;s own weights.</p>
+    <p class="tcap" lang="zh">在开发集上测得。加权列使用 Inkling 规则自己的权重。</p>
+  </div>
+  <p lang="en">Inkling picks 6.6 times as many bytes, many copied from the prompt, so the two sets barely overlap. But its rule weights each token, and most of the weight lands on the kind Flint picks: 43% on text read off earlier output, against Flint&rsquo;s 49%. Two evaluator models, searched separately, point at the same kind of token.</p>
+  <p lang="zh">Inkling 挑的字节是 Flint 的 6.6 倍，很多是从 prompt 抄来的，所以两套 token 几乎不重叠。但它的规则给每个 token 一个权重，大部分权重落在 Flint 挑的那一类 token 上：43% 落在前文 output 里出现过的文本上，Flint 是 49%。两个评测模型各自搜索，指向了同一类 token。</p>
+
+  <p lang="en">It reaches +0.831 on held-out trajectories and +0.763 on the held-out models. Two more Inkling-only searches reach +0.740 and +0.795 on the held-out models; the three searches with both evaluator models reach +0.683 to +0.788.</p>
+  <p lang="zh">它在 held-out 轨迹上达到 +0.831，在 held-out 模型上达到 +0.763。另外两次只用 Inkling 的搜索，在 held-out 模型上分别达到 +0.740 和 +0.795；可以同时用两个评测模型的三次搜索是 +0.683 到 +0.788。</p>
+</section>
+
+<section id="open">
+  <h2><span lang="en">Open questions</span><span lang="zh">开放问题</span></h2>
+
+  <p lang="en">Can the same search find such tokens in other domains?</p>
+  <p lang="zh">同样的搜索，能不能在其他领域里找到这样的 token？</p>
+</section>
+
+<section id="related">
+  <h2><span lang="en">Related work</span><span lang="zh">相关工作</span></h2>
+
+  <div class="fnp">
+    <p lang="en"><strong>Contrastive token selection.</strong> Fang et al.<sup class="fn">5</sup> lift LongBench correlation across 9 models from Pearson <em>r</em> = &minus;0.18 to &minus;0.96 with LongPPL; we hide the terminal output instead and cap each token&rsquo;s perplexity.</p>
+    <p lang="zh"><strong>对比式 token 选择。</strong>Fang 等人<sup class="fn">5</sup>用 LongPPL 把 9 个模型与 LongBench 的 Pearson <em>r</em> 从 &minus;0.18 提升到 &minus;0.96；我们改为遮住终端 output 做对比，并把每个 token 的 perplexity 截断。</p>
+    <aside class="fnote" data-n="5">Lizhe Fang, Yifei Wang, Zhaoyang Liu, Chenheng Zhang, Stefanie Jegelka, Jinyang Gao, Bolin Ding, and Yisen Wang. <a href="https://arxiv.org/abs/2410.23771">What is Wrong with Perplexity for Long-context Language Modeling?</a> ICLR 2025.</aside>
+  </div>
+
+  <div class="fnp">
+    <p lang="en"><strong>Predicting scores from text.</strong> Fujikawa et al.<sup class="fn">6</sup> place 100 LLMs on ALFWorld by how likely each finds every agent step, fitting all models together; AgenticPPL scores one model at a time. Patel et al.<sup class="fn">7</sup> rank 18 models on reasoning benchmarks at Spearman 0.81 versus 0.36 from statistics of expert solutions, and Koh et al.<sup class="fn">8</sup> weight a small model&rsquo;s perplexity by how sure a larger model is.</p>
+    <p lang="zh"><strong>从文本预测得分。</strong>Fujikawa 等人<sup class="fn">6</sup>在 ALFWorld 上，按每个模型对每一步 agent 动作的似然给 100 个模型定位，需要把所有模型放在一起拟合；AgenticPPL 一次只给一个模型打分。Patel 等人<sup class="fn">7</sup>用专家解答的统计量给 18 个推理模型排序，把 Spearman 从 0.36 提至 0.81；Koh 等人<sup class="fn">8</sup>则按大模型的把握程度，给小模型的 perplexity 加权。</p>
+    <aside class="fnote" data-n="6">Shota Fujikawa, Takuya Tamura, Kosuke Akimoto, Daichi Haraguchi, and Masafumi Oyamada. <a href="https://arxiv.org/abs/2610.30014">Agent Behavior Maps: Locating Agents by What They Would Do, Without Running Them</a>. 2026.</aside>
+    <aside class="fnote" data-n="7">Arkil Patel, Siva Reddy, Marius Mosbach, and Dzmitry Bahdanau. <a href="https://arxiv.org/abs/2605.18607">Forecasting Downstream Performance of LLMs With Proxy Metrics</a>. 2026.</aside>
+    <aside class="fnote" data-n="8">Woosung Koh, Juyoung Suk, Sungjun Han, Se-Young Yun, and Jamin Shin. <a href="https://arxiv.org/abs/2509.21013">Predicting LLM Reasoning Performance with Small Proxy Model</a>. ICLR 2026.</aside>
+  </div>
+
+  <div class="fnp">
+    <p lang="en"><strong>Compression and capability.</strong> Huang et al.<sup class="fn">1</sup> find linear compression-capability scaling across 31 base models, which inverts on agent output turns. Thrush, Potts, and Hashimoto<sup class="fn">9</sup> correlate perplexity across 9,841 web domains and 90 models. Wu et al.<sup class="fn">10</sup> fit 30 web tokens per benchmark in-sample across 32 models, and Ruan, Maddison, and Hashimoto<sup class="fn">11</sup> predict scores from other benchmarks. Bakouch&rsquo;s Pre-training Index<sup class="fn">12</sup> ranks 27 base and post-trained models by bits per byte on curated and recent text, leaving out documents a model has likely memorized. None explains why terminal output reverses the ranking or tests a searched token rule on held-out models.</p>
+    <p lang="zh"><strong>压缩率与能力。</strong>Huang 等人<sup class="fn">1</sup>在 31 个基座模型上发现压缩率与能力线性相关，但该规律在 agent 的 output 回合反转。Thrush、Potts 和 Hashimoto<sup class="fn">9</sup> 在 9,841 个网页域名与 90 个模型间计算 perplexity 相关；Wu 等人<sup class="fn">10</sup>在 32 个模型内为各榜单拟合 30 个网页 token；Ruan、Maddison 和 Hashimoto<sup class="fn">11</sup> 从其他榜单预测得分。Bakouch 的 Pre-training Index<sup class="fn">12</sup> 用人工挑选的文本和近期文本上的 bits per byte 给 27 个 base 和 post-trained 模型排名，并去掉模型可能背过的文档。这些工作都没有解释终端 output 为什么把排名反过来，也没有在 held-out 模型上检验搜出的 token 规则。</p>
+    <aside class="fnote" data-n="9">Tristan Thrush, Christopher Potts, and Tatsunori Hashimoto. <a href="https://arxiv.org/abs/2409.05816">Improving Pretraining Data Using Perplexity Correlations</a>. ICLR 2025.</aside>
+    <aside class="fnote" data-n="10">Siyang Wu, Honglin Bao, Sida Li, Ari Holtzman, and James A. Evans. <a href="https://arxiv.org/abs/2509.23488">Mapping Overlaps in Benchmarks through Perplexity in the Wild</a>. ICLR 2026.</aside>
+    <aside class="fnote" data-n="11">Yangjun Ruan, Chris J. Maddison, and Tatsunori Hashimoto. <a href="https://arxiv.org/abs/2405.10938">Observational Scaling Laws and the Predictability of Language Model Performance</a>. NeurIPS 2024.</aside>
+    <aside class="fnote" data-n="12">Elie Bakouch. <a href="https://eliebak.com/pretraining-index">Pre-training Index</a>. 2026.</aside>
+  </div>
+
+  <div class="fnp">
+    <p lang="en"><strong>Tokens that carry a behavior.</strong> Wen, Song and Chen<sup class="fn">13</sup> trace a teacher&rsquo;s reward hacking in its student to a few influential tokens of benign chat data: masking the top 1% removes it. They find the tokens through the student&rsquo;s own gradients; we find ours through an external evaluator, and read capability rather than one behavior.</p>
+    <p lang="zh"><strong>承载行为的 token。</strong>Wen、Song 和 Chen<sup class="fn">13</sup> 发现，学生模型从老师那里学到的 reward hacking，来自良性对话数据里少数有影响力的 token：遮掉影响最大的 1%，hacking 就消失了。他们用学生模型自己的梯度找这些 token；我们用外部评测模型找，读出的是能力，而不是单一行为。</p>
+    <aside class="fnote" data-n="13">Jiaxin Wen, Dawn Song, and Lijie Chen. <a href="https://jiaxin-wen.github.io/blog/reward-hacking-propensity.html">Generalization Science I: Reward Hacking Propensity</a>. 2026.</aside>
+  </div>
+
+</section>
+
+<section id="recipe">
+  <h2><span lang="en">The recipe</span><span lang="zh">完整 recipe</span></h2>
+
+  <ol lang="en">
+    <li>Render each trajectory with the model&rsquo;s own chat template, run one forward pass, and keep each token&rsquo;s perplexity in bits.</li>
+    <li>Score the same trajectories with Flint twice, once with the terminal output and once with it replaced by <code>[output hidden]</code>.</li>
+    <li>Keep the command tokens after turn 0 whose Flint perplexity drops by more than 0.5 bits once the output is visible and stays below 4 bits.</li>
+    <li>Cap the model&rsquo;s perplexity on each kept token at 2 bits and take minus their mean. This is AgenticPPL, and higher means a stronger agent.</li>
+  </ol>
+  <ol lang="zh">
+    <li>用模型自己的对话模板渲染每条轨迹，跑一次前向，记下每个 token 的 perplexity（以 bits 计）。</li>
+    <li>用 Flint 给同一批轨迹各算两次，一次带终端 output，一次把 output 换成 <code>[output hidden]</code>。</li>
+    <li>保留第 0 轮之后的 command token，条件是看见 output 后 Flint perplexity 下降超过 0.5 bits，并且低于 4 bits。</li>
+    <li>把模型在每个保留 token 上的 perplexity 截断到 2 bits，取平均后加负号，就得到 AgenticPPL。数值越高，agent 越强。</li>
+  </ol>
+
+  <p lang="en">The <a href="https://github.com/wenhaochai/AgenticPPL">AgenticPPL toolkit</a> ships the kept positions for the 1,401 development and 960 held-out trajectories, so scoring a model takes only step 1. The <a href="https://huggingface.co/datasets/wchai/AgenticPPL">dataset</a> holds the trajectories and the positions.</p>
+  <p lang="zh"><a href="https://github.com/wenhaochai/AgenticPPL">AgenticPPL 工具包</a>已经附带 1,401 条开发集轨迹和 960 条 held-out 轨迹上的保留位置，所以给一个模型打分只需要第 1 步。<a href="https://huggingface.co/datasets/wchai/AgenticPPL">数据集</a>里有全部轨迹和位置。</p>
+
+  <pre><code>git clone https://github.com/wenhaochai/AgenticPPL && cd AgenticPPL
+pip install -e .[gpu]
+huggingface-cli download wchai/AgenticPPL --repo-type dataset --local-dir release
+agenticppl score --model Qwen/Qwen3.5-4B --split heldout --out qwen.json
+agenticppl report qwen.json</code></pre>
+</section>
+
+<section id="ack">
+  <h2><span lang="en">Acknowledgements</span><span lang="zh">致谢</span></h2>
+  <p lang="en">We thank Lizhang Chen, Ang Cao, Jiacheng You, Zhengyang Geng, Qiuyang Mang and Hanchen Li. We also thank the Terminal-Lego and terminal-wrench teams for the open agent trajectories, and Artificial Analysis for the Terminal-Bench 2.1 scores.</p>
+  <p lang="zh">感谢 Lizhang Chen、Ang Cao、Jiacheng You、Zhengyang Geng、Qiuyang Mang 和 Hanchen Li。也感谢 Terminal-Lego 和 terminal-wrench 团队公开的 agent 轨迹，感谢 Artificial Analysis 提供的 Terminal-Bench 2.1 分数。</p>
+  <p lang="en">This work used Princeton Research Computing resources on the Della cluster, supported by the Princeton Institute for Computational Science and Engineering and Research Computing at Princeton University.</p>
+  <p lang="zh">本研究使用了普林斯顿大学研究计算中心的 Della 集群算力，由普林斯顿计算科学与工程研究所及研究计算中心提供支持。</p>
+</section>
+
+<section id="notes">
+  <h2><span lang="en">References</span><span lang="zh">参考文献</span></h2>
+</section>
+
+<section id="cite">
+  <h2><span lang="en">Citation</span><span lang="zh">引用</span></h2>
+  <pre>@misc{chai2026agenticppl,
+  title        = {AgenticPPL: Perplexity (on what?) is intelligence},
+  author       = {Chai, Wenhao},
+  year         = {2026},
+  howpublished = {Blog post},
+  url          = {https://wenhaochai.com/blogs/agentic-ppl.html}
+}</pre>
+  <div class="article-foot">
+    <a href="../blogs.html"><span lang="en">All posts</span><span lang="zh">全部文章</span></a>
+    <a href="#main"><span lang="en">Back to top</span><span lang="zh">回到顶部</span></a>
+  </div>
+</section>
+
+</div><!-- /.ar-main -->
+</div><!-- /.ar-page -->
+</main>
+
+<div id="site-footer"></div>
+<script src="../assets/site.js?v=96"></script>
+<script src="../assets/article-charts.js?v=36"></script>
+<script>
+ArticleCharts.define(function (C, t) {
+  C.custom("fig-plain-ppl", [], function (body, h) {
+    h.el('img', { class: 'fig-img', src: "../assets/img/blogs/agentic-ppl/scatter_plain_ppl.png", width: 1600, height: 1567, alt: t("Scatter plot of Terminal-Bench 2.1 scores against plain perplexity in bits per byte for 25 development models and 15 held-out models", "25 个开发集模型与 15 个 held-out 模型的 Terminal-Bench 2.1 得分对比普通 perplexity 散点图"), loading: 'lazy', decoding: 'async' }, body);
+  });
+  C.custom("fig-pipeline", [], function (body, h) {
+    h.el('img', { class: 'fig-img', src: "../assets/img/blogs/agentic-ppl/pipeline_v2.png", width: 2016, height: 1749, alt: t("Schematic of the outer agent proposing text variants for Flint and Inkling 2 Mini, the inner agent writing pick and combine rules evaluated on 25 development models, and one run on 960 held-out trajectories and 15 held-out models", "外层 agent 为 Flint 与 Inkling 2 Mini 构造文本改写、内层 agent 在 25 个开发集模型上编写 pick 与 combine、最后在 960 条 held-out 轨迹与 15 个 held-out 模型上只跑一次的示意图"), loading: 'lazy', decoding: 'async' }, body);
+  });
+  C.custom("fig-progress", [], function (body, h) {
+    h.el('img', { class: 'fig-img', src: "../assets/img/blogs/agentic-ppl/v2_progress.png", width: 1600, height: 1421, alt: t("Best development Spearman rho over evaluations for each search", "每次搜索的开发集最优 Spearman rho 随评测的变化"), loading: 'lazy', decoding: 'async' }, body);
+  });
+  C.custom("fig-scatter-v2", [], function (body, h) {
+    h.el('img', { class: 'fig-img', src: "../assets/img/blogs/agentic-ppl/scatter_v2.png", width: 1600, height: 1567, alt: t("Scatter plot of Terminal-Bench 2.1 scores against capped perplexity on the picked command tokens for 25 development models", "25 个开发集模型在挑出的 command token 上的截断 perplexity 对比 Terminal-Bench 2.1 分数散点图"), loading: 'lazy', decoding: 'async' }, body);
+  });
+});
+</script>
+</body>
+</html>

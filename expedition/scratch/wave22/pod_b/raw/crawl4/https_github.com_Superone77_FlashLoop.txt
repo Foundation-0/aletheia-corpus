@@ -1,0 +1,625 @@
+GitHub - Superone77/FlashLoop: FlashLoop: Fast and Memory-Efficient Looped Transformers via Lazy Updates · GitHub
+Skip to content
+Navigation Menu
+Sign in
+Products
+Platform
+GitHub
+Repository hosting, code review, and collaboration
+Copilot
+AI coding agent for tasks, projects, and automated work
+Build & Ship
+Actions
+CI/CD and automation
+Code Quality
+Quality analysis, fixes, and enforcement
+Codespaces
+Cloud development environments
+Secure
+Code Security
+Vulnerability detection and remediation
+Secret Protection
+Secret scanning and leak prevention
+All Features
+Developers
+Learn
+Documentation
+Training
+Certifications
+Build
+Build with Copilot
+Customize Copilot
+Integrations
+Explore
+Trending repos
+GitHub Sponsors
+Developer articles
+Changelog
+Changelog
+Your source for the latest features, improvements, and fixes across GitHub products, all in one place.
+Businesses
+By Stage
+Enterprises
+Team
+Startups
+Nonprofits
+By Industry
+Healthcare
+Financial services
+Manufacturing
+Government
+See all industries
+Evaluate GitHub
+Why GitHub
+Customer Stories
+Business insights
+Trust Center
+Add-ons
+GitHub Advanced Security
+Enterprise-grade code security
+Copilot for business
+Enterprise-grade AI features
+Premium Support
+Enterprise-grade 24/7 support
+Resources
+Learn & Connect
+Documentation
+Resource center
+Blog
+Events & webinars
+Community Forum
+Customer Stories
+Integrations
+Support
+Customer support
+Training
+GitHub Status
+Company
+About
+Partners
+Changelog
+GitHub Universe
+GitHub Universe
+The event for developers, by developers — talks, workshops, and what’s next for GitHub.
+Pricing
+Search
+/
+Sign in
+Sign up
+Appearance settings
+You signed in with another tab or window.
+Reload
+to refresh your session.
+You signed out in another tab or window.
+Reload
+to refresh your session.
+You switched accounts on another tab or window.
+Reload
+to refresh your session.
+Dismiss alert
+{{ message }}
+Superone77
+FlashLoop
+Repository navigation
+Code
+Issues
+Pull requests
+Actions
+Projects
+Security and quality
+Insights
+More
+items
+FlashLoop
+Public
+Notifications
+You must be signed in to change notification settings
+Fork
+4
+(
+4
+)
+Star
+30
+(
+30
+)
+You must be signed in to star a repository
+About
+FlashLoop: Fast and Memory-Efficient Looped Transformers via Lazy Updates
+superone77.github.io/FlashLoop/
+Topics
+inference-optimization
+large-language-models
+looped-transformers
+Resources
+Readme
+MIT license
+Activity
+Stars
+30
+stars
+Watchers
+0
+watching
+Forks
+4
+forks
+Report repository
+main
+Branches
+Tags
+Go to file
+Code
+Open more actions menu
+Latest commit
+History
+18 Commits
+18 Commits
+Folders and files
+Name
+Name
+Last commit message
+Last commit date
+.github/
+workflows
+.github/
+workflows
+docs
+docs
+examples
+examples
+flashloop
+flashloop
+flashloop_torch
+flashloop_torch
+scripts
+scripts
+tests
+tests
+.gitignore
+.gitignore
+LICENSE
+LICENSE
+MANIFEST.in
+MANIFEST.in
+README.md
+README.md
+SOURCE_MANIFEST.json
+SOURCE_MANIFEST.json
+THIRD_PARTY_NOTICES.md
+THIRD_PARTY_NOTICES.md
+pyproject.toml
+pyproject.toml
+View all files
+Repository files navigation
+README
+MIT license
+More
+items
+FlashLoop
+Fast and Memory-Efficient Looped Transformers via Lazy Updates
+A training-free inference framework that reduces cross-loop redundancy through token-sparse updates, sparse attention, and KV-residual quantization.
+News
+·
+Overview
+·
+Installation
+·
+Quick start
+·
+Implementations
+·
+Citation
+News
+[2026-09] SGLang integration:
+We have implemented FlashLoop in SGLang. See our
+upstream PR #41485
+.
+[2026-09] Paper & code release:
+Our
+paper
+and
+code
+are now available! Get started with
+pip install flashloop
+.
+Overview
+Looped Transformers reduce model size by repeatedly applying a shared set of layers, but parameter sharing does not translate into proportional gains in inference efficiency. FlashLoop exploits
+cross-loop redundancy
+to reduce computation and KV-cache memory without retraining.
+Lazy update
+What it does
+Token-sparse updates
+Reuse converged token states across loops.
+Loop-aware sparse attention
+Focus late-loop attention on important keys.
+KV-residual quantization
+Compress the differences between adjacent loops' KV caches.
+Across the evaluated Looped Transformer variants, FlashLoop achieves
+up to 1.64× end-to-end speedup
+and
+up to 6× KV-cache memory reduction
+. The figure below compares the memory footprint and 8K prefill FLOPs of Ouro-2.6B R4 before and after FlashLoop.
+Ouro-2.6B R4: 16.9 → 6.9 GiB memory footprint and 214.4 → 121.8 TFLOPs for 8K prefill.
+Installation
+FlashLoop targets
+Linux with an NVIDIA CUDA GPU
+and
+Python 3.10+
+. Install a CUDA-compatible PyTorch build for your system first. The optimized engine also needs a CUDA toolkit (
+nvcc
+) and a compatible C++ compiler to build its default KIVI reader. The package pins
+transformers==4.56.2
+.
+python -m pip install flashloop
+flashloop-build-kernels
+For development from a checkout, run
+python -m pip install -e .
+and then
+flashloop-build-kernels
+. The PyTorch reference implementation does not require FlashLoop's CUDA extension.
+Quick start
+Use a trusted official Ouro checkpoint. The optimized engine exposes a small Python API:
+from
+transformers
+import
+AutoTokenizer
+from
+flashloop
+import
+FlashLoopEngine
+model_path
+=
+"/path/to/Ouro-1.4B"
+tokenizer
+=
+AutoTokenizer
+.
+from_pretrained
+(
+model_path
+,
+trust_remote_code
+=
+True
+)
+input_ids
+=
+tokenizer
+.
+apply_chat_template
+(
+    [{
+"role"
+:
+"user"
+,
+"content"
+:
+"What is the capital of France?"
+}],
+tokenize
+=
+True
+,
+add_generation_prompt
+=
+True
+,
+return_tensors
+=
+"pt"
+,
+).
+cuda
+()
+engine
+=
+FlashLoopEngine
+.
+from_pretrained
+(
+model_path
+)
+output_ids
+=
+engine
+.
+generate
+(
+input_ids
+,
+max_new_tokens
+=
+64
+)
+print
+(
+tokenizer
+.
+decode
+(
+output_ids
+[
+0
+,
+input_ids
+.
+shape
+[
+1
+]:],
+skip_special_tokens
+=
+True
+))
+From a repository checkout, the shared example can run either backend:
+python examples/generate.py --backend engine --model /path/to/Ouro-1.4B \
+  --prompt
+"
+What is the capital of France?
+"
+--max-new-tokens 64
+
+python examples/generate.py --backend torch --model /path/to/Ouro-1.4B \
+  --prompt
+"
+What is the capital of France?
+"
+--max-new-tokens 64
+PyTorch reference API
+The reference backend uses a fresh hook context for each request:
+import
+torch
+from
+transformers
+import
+AutoModelForCausalLM
+,
+AutoTokenizer
+from
+flashloop_torch
+import
+flashloop
+model_path
+=
+"/path/to/Ouro-1.4B"
+tokenizer
+=
+AutoTokenizer
+.
+from_pretrained
+(
+model_path
+,
+trust_remote_code
+=
+True
+)
+input_ids
+=
+tokenizer
+.
+apply_chat_template
+(
+    [{
+"role"
+:
+"user"
+,
+"content"
+:
+"What is the capital of France?"
+}],
+tokenize
+=
+True
+,
+add_generation_prompt
+=
+True
+,
+return_tensors
+=
+"pt"
+,
+).
+cuda
+()
+model
+=
+AutoModelForCausalLM
+.
+from_pretrained
+(
+model_path
+,
+trust_remote_code
+=
+True
+,
+torch_dtype
+=
+torch
+.
+bfloat16
+,
+attn_implementation
+=
+"eager"
+,
+).
+cuda
+().
+eval
+()
+with
+torch
+.
+inference_mode
+(),
+flashloop
+(
+model
+)
+as
+hooks
+:
+output_ids
+=
+model
+.
+generate
+(
+input_ids
+,
+max_new_tokens
+=
+64
+,
+do_sample
+=
+False
+,
+use_cache
+=
+True
+)
+audit
+=
+{
+name
+:
+hook
+.
+audit
+()
+for
+name
+,
+hook
+in
+hooks
+.
+items
+()}
+Implementations
+Package
+Intended use
+KV representation
+flashloop
+Optimized CUDA inference
+Physically packed int4 cache with custom readers
+flashloop_torch
+Readable algorithm reference and quality experiments
+Fake quantization with materialized tensors
+The defaults use four loops: dense loops 1–2, 25%/10% token retention in loops 3–4, 10% key retention for sparse late-loop decode, 4-bit K/V with group size 64, and a 64-token BF16 residual tail.
+Repository layout
+flashloop/              Optimized execution, packed cache, CUDA kernels
+flashloop_torch/        Reference API and internal algorithm implementations
+examples/generate.py   Shared real-generation example
+scripts/               Kernel build and two-backend smoke commands
+tests/                 CPU-safe repository checks
+docs/                  Project page and media
+Run
+bash scripts/smoke_test.sh /path/to/Ouro-1.4B
+from a checkout to save actual outputs from both backends. For CPU-safe repository checks, install
+.[test]
+and run
+python -m pytest
+; GPU inference still needs a separate check. No model weights, evaluation datasets, cluster credentials, private logs, or artificial-delay demonstrations are included.
+Citation
+If you use FlashLoop in research, please cite the
+paper
+:
+@misc
+{
+yang2026flashloop
+,
+title
+=
+{
+FlashLoop: Fast and Memory-Efficient Looped Transformers via Lazy Updates
+}
+,
+author
+=
+{
+Wanqi Yang and Shiwei Liu
+}
+,
+year
+=
+{
+2026
+}
+,
+eprint
+=
+{
+2609.29812
+}
+,
+archivePrefix
+=
+{
+arXiv
+}
+,
+primaryClass
+=
+{
+cs.LG
+}
+,
+url
+=
+{
+https://arxiv.org/abs/2609.29812
+}
+}
+License
+Project code is released under the
+MIT License
+. Third-party notices, including KIVI attribution, are preserved in
+THIRD_PARTY_NOTICES.md
+. Model checkpoints and external dependencies retain their own terms.
+About
+FlashLoop: Fast and Memory-Efficient Looped Transformers via Lazy Updates
+superone77.github.io/FlashLoop/
+Topics
+inference-optimization
+large-language-models
+looped-transformers
+Resources
+Readme
+MIT license
+Activity
+Stars
+30
+stars
+Watchers
+0
+watching
+Forks
+4
+forks
+Report repository
+Releases
+Packages
+Contributors
+Languages
+Footer
+© 2026 GitHub, Inc.
+Footer navigation
+Terms
+Privacy
+Security
+Status
+Community
+Docs
+Contact
+Manage cookies
+Do not share my personal information
+You can’t perform that action at this time.

@@ -35,6 +35,7 @@ Compact cheat-sheet for agents running **The Aletheia Method** (`https://github.
 13. **Citation-Trail Search (`CS-13`, `aletheia#2`):** Prior-art check covers only cited papers or source vocabulary instead of mechanism-first search in two neighbouring fields.
 14. **One-Sided Verifier (`CS-14`, `aletheia#2`):** Narrowing findings and novelty downgrades accepted on a single pass without an Advocate (`prompts/advocate.md`).
 15. **Context-Bloat & Cold-Cache Reactivation Trap (`CS-26`, `SOP-17`):** Keeping long-lived workers alive across unrelated tasks, pulling large logs/manifests inline into chat/board messages instead of referencing external files on disk, or waking bloated (`>150K`-token) idle workers after prompt-cache TTL expiry (billing full stale history as a cold cache miss) instead of retiring/respawning fresh zero-context workers or compacting pre-idle.
+16. **Depth-0 Portal & Single-Platform Tunnel Vision (`CS-27`, `SOP-18`):** Stopping at the surface page of an adjacent post/paper/repo without recursively following high-signal embedded links until value exhaustion, or scanning a GitHub repo without symmetrically enumerating the author/org's public Hugging Face (`models`, `datasets`, `spaces`) and GitHub (`repos`, branches, PRs) portfolios.
 
 ## 4. `R1`–`R7` Gate Contracts & R4 Parity Command (`v2.0.0`)
 

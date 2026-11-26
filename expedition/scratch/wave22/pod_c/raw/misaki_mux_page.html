@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="description"
+        content="MUX: Continuous Reasoning via Multiplexed Tokens. A simple method for high-bandwidth and compact latent reasoning based on distillation of discrete reasoning into continuous multiplexed tokens.">
+  <meta name="keywords" content="MUX, latent reasoning, multiplexed tokens, language models, chain-of-thought, continuous reasoning">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MUX: Continuous Reasoning via Multiplexed Tokens</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400;1,9..144,600&family=Manrope:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
+
+  <link rel="stylesheet" href="./static/css/bulma.min.css">
+  <link rel="stylesheet" href="./static/css/bulma-carousel.min.css">
+  <link rel="stylesheet" href="./static/css/bulma-slider.min.css">
+  <link rel="stylesheet" href="./static/css/fontawesome.all.min.css">
+  <link rel="stylesheet"
+        href="https://cdn.jsdelivr.net/gh/jpswalsh/academicons@1/css/academicons.min.css">
+  <link rel="stylesheet" href="./static/css/index.css">
+
+  <style>
+    :root {
+      --bg: #fbfaf7;
+      --panel: #f5f2ec;
+      --ink: #17171b;
+      --ink-soft: #34343c;
+      --muted: #71717a;
+      --line: #e7e3da;
+      --accent: #5b50e6;
+      --accent-soft: #efeefc;
+      --card: #ffffff;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Manrope', sans-serif;
+      background: var(--bg);
+      color: var(--ink-soft);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    .title, .publication-title {
+      font-family: 'Fraunces', serif;
+      font-optical-sizing: auto;
+      color: var(--ink);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    section[id] { scroll-margin-top: 24px; }
+    .section { padding: 4.75rem 1.5rem; }
+    .panel-section { background: var(--panel); }
+
+    /* ===== Navbar ===== */
+    .page-nav {
+      position: static;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 14px 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+    }
+    .page-nav ul {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 26px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .page-nav a {
+      color: var(--muted);
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      text-decoration: none;
+      position: relative;
+      transition: color 0.2s;
+    }
+    .page-nav a::after {
+      content: '';
+      position: absolute;
+      left: 0; right: 100%;
+      bottom: -6px;
+      height: 2px;
+      background: var(--accent);
+      border-radius: 2px;
+      transition: right 0.25s ease;
+    }
+    .page-nav a:hover { color: var(--ink); }
+    .page-nav a:hover::after { right: 0; }
+    @media (max-width: 680px) {
+      .page-nav ul { width: 100%; justify-content: center; gap: 16px; }
+    }
+
+    /* ===== Hero ===== */
+    .hero.is-head {
+      background:
+        radial-gradient(900px 380px at 50% -130px, var(--accent-soft), transparent 72%),
+        var(--bg);
+    }
+    .publication-title {
+      font-size: clamp(2.3rem, 5.2vw, 3.6rem);
+      line-height: 1.06;
+      margin-bottom: 1.5rem;
+    }
+    .publication-authors {
+      font-family: 'Manrope', sans-serif;
+      font-weight: 500;
+      color: var(--ink-soft);
+      line-height: 1.9;
+    }
+    .publication-authors a {
+      color: var(--ink) !important;
+      font-weight: 600;
+      text-decoration: none;
+      border-bottom: 1px solid rgba(0,0,0,0.18);
+      transition: border-color 0.2s;
+    }
+    .publication-authors a:hover { border-bottom-color: var(--ink); }
+    .affil { color: var(--muted); font-weight: 500; }
+    .affil sup { color: var(--ink); font-weight: 600; }
+
+    /* ===== Hero buttons ===== */
+    .publication-links {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .publication-links .link-block a {
+      margin: 0;
+    }
+    .publication-links .button.is-dark {
+      background: var(--ink);
+      border: none;
+      border-radius: 999px;
+      color: #fff;
+      font-family: 'Manrope', sans-serif;
+      font-weight: 600;
+      font-size: 0.95rem;
+      height: 2.9em;
+      padding: 0 24px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+    }
+    .publication-links .button.is-dark:hover {
+      background: #000;
+      transform: translateY(-2px);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+    }
+
+    /* ===== Section heads ===== */
+    .section-head { text-align: center; margin-bottom: 36px; }
+    .section-heading {
+      font-size: clamp(1.95rem, 3.4vw, 2.5rem);
+      font-weight: 600;
+      line-height: 1.08;
+      margin: 0;
+    }
+    .subhead {
+      font-family: 'Fraunces', serif;
+      font-weight: 600;
+      font-size: 1.4rem;
+      color: var(--ink);
+      text-align: center;
+      letter-spacing: -0.01em;
+      margin-bottom: 6px;
+    }
+
+    /* ===== Body content ===== */
+    .content { color: var(--ink-soft); }
+    .content p { font-size: 1.05rem; line-height: 1.78; }
+    .content strong { color: var(--ink); font-weight: 700; }
+    .serif-em {
+      font-family: 'Fraunces', serif;
+      font-style: italic;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    /* ===== Teaser ===== */
+    .teaser .hero-body { padding-top: 1rem; padding-bottom: 1rem; }
+    .figure-frame {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: 0 14px 50px rgba(20, 20, 40, 0.07);
+    }
+    .figure-frame img { border-radius: 10px; display: block; }
+    .teaser-caption {
+      font-family: 'Manrope', sans-serif;
+      font-size: 1.08rem;
+      color: var(--ink-soft);
+      line-height: 1.72;
+      text-align: center;
+      max-width: 770px;
+      margin: 26px auto 0;
+    }
+    /* ===== TL;DR ===== */
+    .tldr-box {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--accent);
+      border-radius: 14px;
+      padding: 24px 30px;
+      margin-bottom: 42px;
+      text-align: left;
+      box-shadow: 0 8px 28px rgba(20, 20, 40, 0.05);
+    }
+    .tldr-label {
+      display: block;
+      font-family: 'Manrope', sans-serif;
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: 0.01em;
+      color: var(--ink);
+      margin-bottom: 10px;
+    }
+    .tldr-box p {
+      font-size: 1.1rem;
+      line-height: 1.7;
+      color: var(--ink);
+      margin: 0;
+    }
+
+    /* ===== Figure cards ===== */
+    .fig-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 8px 30px rgba(20, 20, 40, 0.05);
+      transition: box-shadow 0.25s ease, transform 0.25s ease;
+    }
+    .fig-card:hover {
+      box-shadow: 0 16px 44px rgba(20, 20, 40, 0.1);
+      transform: translateY(-2px);
+    }
+    .fig-card img { border-radius: 10px; }
+    .fig-card figcaption {
+      margin-top: 14px;
+      font-size: 0.86rem;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.6;
+    }
+    .fig-card figcaption strong { color: var(--ink); font-weight: 700; }
+    /* equal-size paired metric figures */
+    .metric-card {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .metric-fig {
+      width: 100%;
+      height: 250px;
+      object-fit: contain;
+      display: block;
+    }
+
+    /* ===== Contributions grid ===== */
+    .contrib-grid { margin-top: 36px; }
+    .contrib-card {
+      position: relative;
+      height: 100%;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 28px 28px 26px;
+      overflow: hidden;
+      transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+    }
+    .contrib-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 18px 44px rgba(20, 20, 40, 0.09);
+      border-color: #d9d4ca;
+    }
+    .contrib-num {
+      position: absolute;
+      top: 8px; right: 22px;
+      font-family: 'Fraunces', serif;
+      font-weight: 600;
+      font-size: 3.6rem;
+      line-height: 1;
+      color: #efece4;
+      pointer-events: none;
+    }
+    .contrib-title {
+      position: relative;
+      font-family: 'Fraunces', serif;
+      font-weight: 600;
+      font-size: 1.22rem;
+      color: var(--ink);
+      margin-bottom: 10px;
+      max-width: 84%;
+    }
+    .contrib-card p {
+      position: relative;
+      font-size: 0.95rem;
+      line-height: 1.64;
+      color: var(--ink-soft);
+      margin: 0;
+    }
+
+    /* ===== Equation ===== */
+    .equation {
+      text-align: center;
+      margin: 26px 0;
+      font-size: 1.2rem;
+      color: var(--ink);
+    }
+
+    /* ===== Stat cards ===== */
+    .stat-card {
+      position: relative;
+      height: 100%;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 36px 24px 30px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+      transition: transform 0.22s ease, box-shadow 0.22s ease;
+    }
+    .stat-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 50%;
+      transform: translateX(-50%);
+      width: 48px; height: 3px;
+      background: var(--accent);
+      border-radius: 0 0 3px 3px;
+    }
+    .stat-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 18px 44px rgba(20, 20, 40, 0.09);
+    }
+    .stat-num {
+      font-family: 'Fraunces', serif;
+      font-weight: 600;
+      font-size: clamp(2.4rem, 4.4vw, 3.1rem);
+      line-height: 1;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .stat-label {
+      font-family: 'Manrope', sans-serif;
+      font-size: 0.92rem;
+      color: var(--muted);
+      margin-top: 14px;
+      line-height: 1.5;
+      max-width: 230px;
+    }
+
+    /* ===== Tables ===== */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--card);
+      box-shadow: 0 8px 30px rgba(20, 20, 40, 0.05);
+      margin: 18px 0;
+    }
+    .method-comparison, .results-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0;
+      font-family: 'Manrope', sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    .method-comparison th, .method-comparison td {
+      padding: 13px 16px;
+      text-align: center;
+      border-bottom: 1px solid var(--line);
+      font-size: 0.9rem;
+    }
+    .results-table th, .results-table td {
+      padding: 11px 12px;
+      text-align: center;
+      border-bottom: 1px solid var(--line);
+      font-size: 0.85rem;
+    }
+    .method-comparison thead th, .results-table thead th {
+      background: var(--panel);
+      color: var(--ink);
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      border-bottom: 1px solid var(--line);
+    }
+    .results-table thead th { font-size: 0.78rem; }
+    .method-comparison tbody tr:last-child td,
+    .results-table tbody tr:last-child td { border-bottom: none; }
+    .method-comparison tbody tr:hover,
+    .results-table tbody tr:hover { background: #faf8f3; }
+
+    /* group separator rows */
+    .group-row td {
+      text-align: left !important;
+      font-family: 'Fraunces', serif !important;
+      font-weight: 600 !important;
+      font-size: 0.98rem !important;
+      background: var(--panel) !important;
+      color: var(--ink);
+      padding: 11px 14px !important;
+      border-bottom: 1px solid var(--line) !important;
+    }
+
+    /* highlighted "ours" row */
+    .method-comparison tr.ours-row,
+    .results-table tr.ours-row { background: var(--accent-soft); }
+    .method-comparison tr.ours-row:hover,
+    .results-table tr.ours-row:hover { background: #e7e5fb; }
+    .results-table tr.ours-row td:first-child,
+    .method-comparison tr.ours-row td:first-child {
+      box-shadow: inset 4px 0 0 0 var(--accent);
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .results-table .best { font-weight: 800; color: var(--ink); }
+    .results-table .beats-cot {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-thickness: 1.5px;
+    }
+    .check { color: #2e9e5b; font-weight: 700; }
+    .cross { color: #d2455b; font-weight: 700; }
+    .table-note { color: var(--muted); font-size: 0.9rem; margin-bottom: 14px; }
+
+    /* ===== BibTeX ===== */
+    #BibTeX pre {
+      background: #16161b;
+      color: #ece9f7;
+      border-radius: 16px;
+      padding: 24px 26px;
+      box-shadow: 0 12px 34px rgba(20, 20, 40, 0.14);
+      font-size: 0.86rem;
+      overflow-x: auto;
+    }
+
+    /* ===== Footer ===== */
+    .footer {
+      background: var(--bg);
+      border-top: 1px solid var(--line);
+      padding: 3rem 1.5rem;
+    }
+    .footer .icon-link { color: var(--ink); font-size: 24px; transition: opacity 0.2s; }
+    .footer .icon-link:hover { opacity: 0.6; }
+    .footer .content p { color: var(--muted); font-size: 0.9rem; }
+    .footer a { color: var(--ink); }
+
+    /* ===== Scroll reveal ===== */
+    .reveal {
+      opacity: 0;
+      transform: translateY(26px);
+      transition: opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
+                  transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+      will-change: opacity, transform;
+    }
+    .reveal.is-visible { opacity: 1; transform: none; }
+    @media (prefers-reduced-motion: reduce) {
+      .reveal, .reveal.is-visible { opacity: 1; transform: none; transition: none; }
+    }
+
+    /* ===== Lightbox ===== */
+    .zoomable { cursor: zoom-in; }
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4vmin;
+      background: rgba(18, 18, 26, 0.9);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+      cursor: zoom-out;
+    }
+    .lightbox.open { opacity: 1; pointer-events: auto; }
+    .lightbox img {
+      max-width: 95vw;
+      max-height: 92vh;
+      border-radius: 10px;
+      background: #fff;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+      transform: scale(0.95);
+      transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+    }
+    .lightbox.open img { transform: scale(1); }
+  </style>
+
+  <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
+  <script defer src="./static/js/fontawesome.all.min.js"></script>
+  <script src="./static/js/bulma-carousel.min.js"></script>
+  <script src="./static/js/bulma-slider.min.js"></script>
+  <script src="./static/js/index.js"></script>
+
+  <!-- MathJax for equation rendering -->
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] },
+      svg: { fontCache: 'global' }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+
+<!-- Navigation -->
+<nav class="page-nav">
+  <div class="nav-inner">
+    <ul>
+      <li><a href="#abstract">Abstract</a></li>
+      <li><a href="#contributions">Contributions</a></li>
+      <li><a href="#method">Method</a></li>
+      <li><a href="#results">Results</a></li>
+      <li><a href="#interpretability">Interpretability</a></li>
+      <li><a href="#BibTeX">BibTeX</a></li>
+    </ul>
+  </div>
+</nav>
+
+<span id="top"></span>
+<section class="hero is-head">
+  <div class="hero-body">
+    <div class="container is-max-desktop">
+      <div class="columns is-centered">
+        <div class="column has-text-centered">
+
+          <h1 class="title is-1 publication-title">
+            <span class="brand">MUX</span>: Continuous Reasoning via Multiplexed Tokens
+          </h1>
+          <div class="is-size-5 publication-authors">
+            <span class="author-block">
+              <a href="https://misakitaro0414.github.io">Ayhan Suleymanzade</a><sup>1</sup>,</span>
+            <span class="author-block">
+              <a href="https://www.linkedin.com/in/alperen-gozeten-62818a209/">Halil Alperen Gozeten</a><sup>2</sup>,</span>
+            <span class="author-block">
+              <a href="https://www.cs.ox.ac.uk/people/michael.bronstein/">Michael Bronstein</a><sup>3,1</sup>,
+            </span>
+            <br>
+            <span class="author-block">
+              <a href="https://www.cs.ox.ac.uk/people/ismaililkan.ceylan/">&#304;smail &#304;lkan Ceylan</a><sup>4,1,3,&dagger;</sup>,
+            </span>
+            <span class="author-block">
+              <a href="https://jw9730.github.io/">Jinwoo Kim</a><sup>5,&dagger;</sup>
+            </span>
+          </div>
+
+          <div class="is-size-6 publication-authors affil" style="margin-top: 12px;">
+            <span class="author-block"><sup>1</sup>AITHYRA,</span>
+            <span class="author-block"><sup>2</sup>University of Michigan,</span>
+            <span class="author-block"><sup>3</sup>University of Oxford,</span>
+            <span class="author-block"><sup>4</sup>TU Wien,</span>
+            <span class="author-block"><sup>5</sup>KAIST</span>
+            <br>
+            <span class="author-block" style="font-size: 0.82rem;"><sup>&dagger;</sup>Equal advising</span>
+          </div>
+
+          <div class="publication-links" style="margin-top: 26px;">
+            <!-- PDF Link -->
+            <span class="link-block">
+              <a href="https://arxiv.org/pdf/2607.18264"
+                 class="external-link button is-normal is-rounded is-dark">
+                <span class="icon">
+                    <i class="fas fa-file-pdf"></i>
+                </span>
+                <span>PDF</span>
+              </a>
+            </span>
+            <!-- arXiv Link -->
+            <span class="link-block">
+              <a href="https://arxiv.org/abs/2607.18264"
+                 class="external-link button is-normal is-rounded is-dark">
+                <span class="icon">
+                    <i class="ai ai-arxiv"></i>
+                </span>
+                <span>arXiv</span>
+              </a>
+            </span>
+            <!-- Code Link -->
+            <span class="link-block">
+              <a href="https://github.com/MisakiTaro0414/mux"
+                 class="external-link button is-normal is-rounded is-dark">
+                <span class="icon">
+                    <i class="fab fa-github"></i>
+                </span>
+                <span>Code</span>
+              </a>
+            </span>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- Teaser Figure -->
+<section class="hero teaser">
+  <div class="container is-max-desktop">
+    <div class="hero-body">
+      <div class="figure-frame">
+        <figure class="image">
+          <img src="./static/figures/Figure1_final.png" alt="Overview of MUX method">
+        </figure>
+      </div>
+      <p class="teaser-caption">
+        MUX trains each latent reasoning token to represent a weighted linear superposition of a span of discrete reasoning subwords. The superposition is lossless by construction.
+      </p>
+    </div>
+  </div>
+</section>
+
+
+<!-- Abstract -->
+<section class="section" id="abstract">
+  <div class="container is-max-desktop">
+    <div class="columns is-centered">
+      <div class="column is-four-fifths">
+
+        <div class="tldr-box">
+          <div class="tldr-label">TL;DR</div>
+          <p>MUX compresses discrete reasoning chains into continuous latent tokens via lossless linear superposition — achieving state-of-the-art latent reasoning across all 32 evaluation settings while using 2.4&ndash;5.9&times; fewer reasoning tokens than standard chain-of-thought.</p>
+        </div>
+
+        <div class="section-head">
+          <h2 class="title section-heading">Abstract</h2>
+        </div>
+        <div class="content has-text-justified">
+          <p>
+            Language models solve complex problems by articulating intermediate reasoning steps in natural language. While effective, this process is computationally bottlenecked: each reasoning step conveys only a single subword, and many are spent expressing a thought instead of carrying out computation.
+          </p>
+          <p>
+            We propose <strong>MUX</strong>, a simple method for high-bandwidth and compact reasoning based on distillation of discrete reasoning into continuous multiplexed tokens in a latent space. Here, each latent token is trained to represent a weighted linear superposition (multiplexing) of a span of discrete reasoning subwords, where this superposition is <em>lossless by construction</em> and the span can be fully recovered (demultiplexing).
+          </p>
+          <p>
+            We prove that simple position-dependent weightings, such as suitable geometric decay, support lossless multiplexing, which in turn prevents shortcut behaviors caused by latent collapse. We further show that multiplexed reasoning can perform <em>parallel exploration</em> in problems that require search.
+          </p>
+          <p>
+            Across <strong>32 evaluation settings</strong> spanning four language models, MUX outperforms strong latent reasoning baselines. Ablation and probing analyses further show that the learned latent tokens encode faithful and interpretable reasoning. Our results suggest that lossless superposition as local learning targets constitutes a sufficient condition for achieving strong and efficient latent continuous reasoning.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- Key Contributions -->
+<section class="section" id="contributions" style="padding-top: 0;">
+  <div class="container is-max-desktop">
+    <div class="section-head">
+      <h2 class="title section-heading">Key Contributions</h2>
+    </div>
+
+    <div class="columns is-multiline contrib-grid">
+      <div class="column is-half">
+        <div class="contrib-card">
+          <span class="contrib-num">01</span>
+          <div class="contrib-title">Latent reasoning via multiplexed tokens</div>
+          <p>A local distillation method for continuous latent reasoning based on multiplexed targets. For each latent token, we define a vocabulary-space target by taking a position-weighted linear superposition of one-hot encodings in its corresponding discrete reasoning span.</p>
+        </div>
+      </div>
+      <div class="column is-half">
+        <div class="contrib-card">
+          <span class="contrib-num">02</span>
+          <div class="contrib-title">Lossless multiplexing</div>
+          <p>We identify simple classes of positional weightings (geometric, sinusoidal, rotary) that guarantee lossless multiplexing via a subset-sum separation condition. Lossless multiplexing prevents shortcut behaviors caused by latent collapse.</p>
+        </div>
+      </div>
+      <div class="column is-half">
+        <div class="contrib-card">
+          <span class="contrib-num">03</span>
+          <div class="contrib-title">Parallel search via multiplexing</div>
+          <p>Multiplexed tokens are expressive enough to represent and update multiple hypotheses simultaneously, implementing each BFS step using a single latent token. Parallel search can naturally emerge from serial supervision.</p>
+        </div>
+      </div>
+      <div class="column is-half">
+        <div class="contrib-card">
+          <span class="contrib-num">04</span>
+          <div class="contrib-title">State-of-the-art results</div>
+          <p>Best latent reasoning method across 32 mathematical reasoning settings spanning two training corpora, four language models, and four test sets. Surpasses strong discrete and continuous reasoning baselines on two search benchmarks.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- Method -->
+<section class="section panel-section" id="method">
+  <div class="container is-max-desktop">
+    <div class="section-head">
+      <h2 class="title section-heading">Method</h2>
+    </div>
+
+    <div class="columns is-centered is-vcentered">
+      <div class="column is-half">
+        <div class="fig-card">
+          <figure class="image">
+            <img src="./static/figures/Figure2_final.png" alt="Lossless multiplexing illustration">
+          </figure>
+          <figcaption>
+            <strong>Lossless multiplexing</strong> of a span &laquo;5+3=8&raquo; through position-weighted linear superposition.
+          </figcaption>
+        </div>
+      </div>
+      <div class="column is-half">
+        <div class="content has-text-justified">
+          <p>
+            Given a discrete reasoning span <em>(r<sub>1</sub>, ..., r<sub>S</sub>)</em>, MUX constructs a vocabulary-space target via:
+          </p>
+          <div class="equation">
+            \[ \operatorname{mux}(r) = \sum_{j=1}^{S} \alpha_j \, \operatorname{onehot}(r_j) \]
+          </div>
+          <p>
+            where the coefficients &alpha;<sub>j</sub> are position-dependent weights normalized to lie on the vocabulary simplex. The model is trained to match these targets via KL divergence through a linear-softmax head.
+          </p>
+          <p>
+            We prove that geometric, sinusoidal, and rotary weightings all support <em>lossless multiplexing</em>&mdash;the original span can be exactly recovered from the superposition.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Comparison Table -->
+    <div class="columns is-centered" style="margin-top: 40px;">
+      <div class="column is-four-fifths">
+        <h3 class="subhead">Positioning of MUX</h3>
+        <div class="table-wrap">
+          <table class="method-comparison">
+            <thead>
+              <tr>
+                <th style="text-align: left;">Method</th>
+                <th>Supervision</th>
+                <th>Lossless</th>
+                <th>Shortcut-free</th>
+                <th>Train Eff.</th>
+                <th>Infer. Eff.</th>
+                <th>Interpretable</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td style="text-align: left;">SFT-CoT</td>
+                <td>Discrete</td>
+                <td class="check">&#10003;</td>
+                <td class="check">&#10003;</td>
+                <td class="check">&#10003;</td>
+                <td class="cross">&#10007;</td>
+                <td class="check">&#10003;</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">CODI</td>
+                <td>Global</td>
+                <td class="cross">&#10007;</td>
+                <td class="cross">&#10007;</td>
+                <td class="check">&#10003;</td>
+                <td class="check">&#10003;</td>
+                <td class="cross">&#10007;</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">SIM-CoT</td>
+                <td>Local</td>
+                <td class="check">&#10003;</td>
+                <td class="check">&#10003;</td>
+                <td class="cross">&#10007;</td>
+                <td class="check">&#10003;</td>
+                <td class="check">&#10003;</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">KaVa</td>
+                <td>Local</td>
+                <td class="cross">&#10007;</td>
+                <td class="check">&#10003;</td>
+                <td class="check">&#10003;</td>
+                <td class="check">&#10003;</td>
+                <td class="check">&#10003;</td>
+              </tr>
+              <tr class="ours-row">
+                <td style="text-align: left;">MUX</td>
+                <td>Local</td>
+                <td class="check">&#10003;</td>
+                <td class="check">&#10003;</td>
+                <td class="check">&#10003;</td>
+                <td class="check">&#10003;</td>
+                <td class="check">&#10003;</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- Results -->
+<section class="section" id="results">
+  <div class="container is-max-widescreen">
+    <div class="section-head">
+      <h2 class="title section-heading">Results</h2>
+    </div>
+
+    <!-- Key Stats -->
+    <div class="columns is-centered" style="margin-bottom: 40px;">
+      <div class="column is-4">
+        <div class="stat-card">
+          <div class="stat-num">32/32</div>
+          <div class="stat-label">Best latent reasoning across all evaluation settings</div>
+        </div>
+      </div>
+      <div class="column is-4">
+        <div class="stat-card">
+          <div class="stat-num">15</div>
+          <div class="stat-label">Settings where MUX outperforms discrete SFT-CoT</div>
+        </div>
+      </div>
+      <div class="column is-4">
+        <div class="stat-card">
+          <div class="stat-num">2.4&ndash;5.9&times;</div>
+          <div class="stat-label">Fewer reasoning tokens than SFT-CoT</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Results Table -->
+    <div class="columns is-centered">
+      <div class="column is-11">
+        <h3 class="subhead">Mathematical Reasoning</h3>
+        <p class="has-text-centered table-note">
+          Test accuracies (%). Underlined when MUX outperforms SFT-CoT. MUX reports &plusmn;1 std over 3 seeds.
+        </p>
+
+        <!-- GPT-2 & LLaMA 1B -->
+        <div class="table-wrap">
+          <table class="results-table">
+            <thead>
+              <tr>
+                <th rowspan="2" style="text-align: left;">Method</th>
+                <th colspan="4">GSM8K-AUG</th>
+                <th colspan="4">GSM8K-AUG-NL</th>
+              </tr>
+              <tr>
+                <th>ID</th><th>SVAMP</th><th>GSM-Hard</th><th>MultiArith</th>
+                <th>ID</th><th>SVAMP</th><th>GSM-Hard</th><th>MultiArith</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="group-row"><td colspan="9">GPT-2</td></tr>
+              <tr style="color: #999;">
+                <td style="text-align: left;">SFT-CoT</td>
+                <td>44.1</td><td>41.8</td><td>9.8</td><td>90.7</td>
+                <td>34.2</td><td>36.9</td><td>7.1</td><td>88.7</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">CODI</td>
+                <td>43.7</td><td>42.9</td><td>9.9</td><td>92.8</td>
+                <td>34.1</td><td>30.8</td><td>6.8</td><td>58.9</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">SIM-CoT</td>
+                <td>42.6</td><td>42.6</td><td>9.4</td><td>92.8</td>
+                <td>30.9</td><td>27.5</td><td>6.5</td><td>53.9</td>
+              </tr>
+              <tr class="ours-row">
+                <td style="text-align: left;">MUX</td>
+                <td class="best beats-cot">48.1</td><td class="best beats-cot">45.0</td><td class="best beats-cot">10.6</td><td class="best beats-cot">93.0</td>
+                <td class="best beats-cot">37.4</td><td class="best">36.7</td><td class="best beats-cot">8.9</td><td class="best">72.4</td>
+              </tr>
+
+              <tr class="group-row"><td colspan="9">LLaMA 3.2 1B-Instruct</td></tr>
+              <tr style="color: #999;">
+                <td style="text-align: left;">SFT-CoT</td>
+                <td>61.6</td><td>66.7</td><td>15.6</td><td>99.3</td>
+                <td>53.2</td><td>62.9</td><td>13.3</td><td>98.5</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">Coconut</td>
+                <td>45.3</td><td>48.8</td><td>9.9</td><td>90.1</td>
+                <td>24.2</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">CODI</td>
+                <td>55.6</td><td>61.1</td><td>12.8</td><td>96.1</td>
+                <td>47.9</td><td>55.3</td><td>11.3</td><td>96.7</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">SIM-CoT</td>
+                <td>56.1</td><td>61.5</td><td>12.7</td><td>96.2</td>
+                <td>28.4</td><td>43.0</td><td>6.6</td><td>59.4</td>
+              </tr>
+              <tr class="ours-row">
+                <td style="text-align: left;">MUX</td>
+                <td class="best">56.7</td><td class="best">63.6</td><td class="best">13.0</td><td class="best">98.5</td>
+                <td class="best">50.3</td><td class="best">57.5</td><td class="best">11.6</td><td class="best">96.9</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Scaling Results -->
+        <h3 class="subhead" style="margin-top: 48px;">Scaling to Larger Models (GSM8K-AUG)</h3>
+        <div class="table-wrap">
+          <table class="results-table">
+            <thead>
+              <tr>
+                <th rowspan="2" style="text-align: left;">Method</th>
+                <th colspan="4">LLaMA 3.2 3B</th>
+                <th colspan="4">LLaMA 3.1 8B</th>
+              </tr>
+              <tr>
+                <th>ID</th><th>SVAMP</th><th>GSM-Hard</th><th>MultiArith</th>
+                <th>ID</th><th>SVAMP</th><th>GSM-Hard</th><th>MultiArith</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style="color: #999;">
+                <td style="text-align: left;">SFT-CoT</td>
+                <td>71.5</td><td>71.0</td><td>17.0</td><td>98.3</td>
+                <td>71.7</td><td>73.1</td><td>16.5</td><td>98.3</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">CODI</td>
+                <td>60.8</td><td>73.3</td><td>14.3</td><td>98.7</td>
+                <td>61.1</td><td>78.1</td><td>15.5</td><td>99.5</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">SIM-CoT</td>
+                <td>62.3</td><td>74.9</td><td>14.6</td><td>98.8</td>
+                <td>64.1</td><td>79.4</td><td>16.3</td><td>100.0</td>
+              </tr>
+              <tr class="ours-row">
+                <td style="text-align: left;">MUX</td>
+                <td class="best">65.0</td><td class="best beats-cot">77.1</td><td class="best">15.2</td><td class="best beats-cot">100.0</td>
+                <td class="best">68.1</td><td class="best beats-cot">80.1</td><td class="best beats-cot">17.1</td><td class="best beats-cot">100.0</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Search Results -->
+    <div class="columns is-centered" style="margin-top: 48px;">
+      <div class="column is-6">
+        <h3 class="subhead">Parallel Search</h3>
+        <p class="has-text-centered table-note">
+          Search accuracies (%) averaged over 3 seeds.
+        </p>
+        <div class="table-wrap">
+          <table class="results-table">
+            <thead>
+              <tr>
+                <th style="text-align: left;">Method</th>
+                <th>MNNS</th>
+                <th>Game of 24</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td style="text-align: left;">No-CoT</td>
+                <td>68.4</td><td>74.4</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">SFT-CoT</td>
+                <td>84.6</td><td>84.3</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">Coconut</td>
+                <td>92.8</td><td>78.6</td>
+              </tr>
+              <tr>
+                <td style="text-align: left;">CoT<sup>2</sup></td>
+                <td>98.9</td><td>85.0</td>
+              </tr>
+              <tr class="ours-row">
+                <td style="text-align: left;">MUX</td>
+                <td class="best">99.6</td><td class="best">88.7</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- Interpretability -->
+<section class="section panel-section" id="interpretability">
+  <div class="container is-max-desktop">
+    <div class="section-head">
+      <h2 class="title section-heading">Interpretability Analysis</h2>
+    </div>
+
+    <div class="content has-text-justified" style="max-width: 800px; margin: 0 auto 34px;">
+      <p>
+        Through probing analysis, we show that MUX latent tokens encode <strong>faithful and interpretable</strong> reasoning content. By projecting latent tokens through the LM head, the top-decoded subwords closely match the aligned discrete reasoning spans.
+      </p>
+    </div>
+
+    <div class="columns is-centered">
+      <div class="column is-10">
+        <div class="fig-card">
+          <figure class="image">
+            <img src="./static/figures/qualitative_math.png" alt="Qualitative interpretability results on mathematical reasoning" style="width: 100%;">
+          </figure>
+          <figcaption>
+            <strong>Mathematical reasoning (GSM8K-AUG):</strong> Top-5 LM-head decoded subwords per latent token. MUX recovers interpretable reasoning content.
+          </figcaption>
+        </div>
+      </div>
+    </div>
+
+    <div class="columns is-centered" style="margin-top: 32px;">
+      <div class="column is-10">
+        <div class="fig-card">
+          <figure class="image">
+            <img src="./static/figures/mnns_interpretability_case_new1.png" alt="Interpretability on MNNS search task" style="width: 100%;">
+          </figure>
+          <figcaption>
+            <strong>Parallel search (MNNS):</strong> Latent tokens encode the full search frontier, demonstrating parallel exploration of multiple hypotheses in superposition.
+          </figcaption>
+        </div>
+      </div>
+    </div>
+
+    <div class="columns is-centered" style="margin-top: 32px;">
+      <div class="column is-5">
+        <div class="fig-card metric-card">
+          <figure class="image">
+            <img src="./static/figures/quantitative_math.png" alt="Quantitative interpretability metrics on math" class="metric-fig">
+          </figure>
+          <figcaption>Mathematical reasoning metrics</figcaption>
+        </div>
+      </div>
+      <div class="column is-5">
+        <div class="fig-card metric-card">
+          <figure class="image">
+            <img src="./static/figures/mnns_trace_frontier_metrics_bar.png" alt="MNNS trace and frontier metrics" class="metric-fig">
+          </figure>
+          <figcaption>Parallel search metrics (trace &amp; frontier)</figcaption>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- Attention Analysis -->
+<section class="section" id="attention">
+  <div class="container is-max-desktop">
+    <div class="section-head">
+      <h2 class="title section-heading">Attention Analysis</h2>
+    </div>
+    <div class="columns is-centered">
+      <div class="column is-10">
+        <div class="fig-card">
+          <figure class="image">
+            <img src="./static/figures/attention_analysis.png" alt="Attention analysis on GSM8K-AUG" style="width: 100%;">
+          </figure>
+          <figcaption>
+            <strong>Attention routing through continuous reasoning tokens.</strong> Attention flows from the answer token through the latent reasoning sequence, showing that latent tokens actively contribute to the final prediction.
+          </figcaption>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- BibTeX -->
+<section class="section" id="BibTeX">
+  <div class="container is-max-desktop">
+    <div class="section-head">
+      <h2 class="title section-heading">BibTeX</h2>
+    </div>
+    <div class="content">
+      <pre><code>@article{suleymanzade2026mux,
+  title={{MUX}: Continuous Reasoning via Multiplexed Tokens},
+  author={Suleymanzade, Ayhan and Gozeten, Halil Alperen and Bronstein, Michael and Ceylan, İsmail İlkan and Kim, Jinwoo},
+  year={2026},
+  journal={Advances in Neural Information Processing Systems},
+  eprint={2607.18264},
+  archivePrefix={arXiv},
+  primaryClass={cs.AI},
+  url={https://arxiv.org/abs/2607.18264}
+}</code></pre>
+    </div>
+  </div>
+</section>
+
+
+<footer class="footer">
+  <div class="container">
+    <div class="content has-text-centered">
+      <a class="icon-link" href="https://github.com/MisakiTaro0414/mux">
+        <i class="fab fa-github"></i>
+      </a>
+    </div>
+    <div class="columns is-centered">
+      <div class="column is-8">
+        <div class="content has-text-centered">
+          <p>
+            This website is licensed under a <a rel="license"
+                                                href="http://creativecommons.org/licenses/by-sa/4.0/">Creative
+            Commons Attribution-ShareAlike 4.0 International License</a>.
+          </p>
+          <p>
+            Website template borrowed from <a
+              href="https://github.com/nerfies/nerfies.github.io">Nerfies</a>.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  // ---- Scroll reveal ----
+  var revealSel = '.section-head, .tldr-box, .figure-frame, .teaser-caption, ' +
+                  '.fig-card, .contrib-card, .stat-card, .table-wrap, .subhead, ' +
+                  '.equation, #abstract .content, #interpretability .content, #BibTeX pre';
+  var items = Array.prototype.slice.call(document.querySelectorAll(revealSel));
+
+  var io = ('IntersectionObserver' in window)
+    ? new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting) {
+            en.target.classList.add('is-visible');
+            io.unobserve(en.target);
+          }
+        });
+      }, { threshold: 0.12, rootMargin: '0px 0px -8% 0px' })
+    : null;
+
+  items.forEach(function (el) {
+    el.classList.add('reveal');
+    // stagger cards that share a row/grid
+    var col = el.closest ? el.closest('.column') : null;
+    if (col && col.parentNode) {
+      var sibs = Array.prototype.slice.call(col.parentNode.children);
+      var idx = sibs.indexOf(col);
+      if (idx > 0) el.style.transitionDelay = Math.min(idx, 4) * 90 + 'ms';
+    }
+    // show immediately (no flash) if already in view on load; else animate on scroll
+    var r = el.getBoundingClientRect();
+    var inView = r.top < (window.innerHeight * 0.9) && r.bottom > 0;
+    if (inView || !io) {
+      el.classList.add('is-visible');
+    } else {
+      io.observe(el);
+    }
+  });
+
+  // ---- Click-to-zoom figures (lightbox) ----
+  var lb = document.createElement('div');
+  lb.className = 'lightbox';
+  var lbImg = document.createElement('img');
+  lb.appendChild(lbImg);
+  document.body.appendChild(lb);
+
+  function closeLb() {
+    lb.classList.remove('open');
+    document.body.style.overflow = '';
+  }
+  lb.addEventListener('click', closeLb);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' || e.keyCode === 27) closeLb();
+  });
+
+  Array.prototype.slice.call(document.querySelectorAll('.fig-card img, .figure-frame img'))
+    .forEach(function (img) {
+      img.classList.add('zoomable');
+      img.addEventListener('click', function (e) {
+        e.stopPropagation();
+        lbImg.src = img.currentSrc || img.src;
+        lbImg.alt = img.alt || '';
+        lb.classList.add('open');
+        document.body.style.overflow = 'hidden';
+      });
+    });
+})();
+</script>
+
+</body>
+</html>

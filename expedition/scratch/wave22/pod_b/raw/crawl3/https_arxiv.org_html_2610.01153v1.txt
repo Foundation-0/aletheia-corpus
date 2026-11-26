@@ -1,0 +1,1897 @@
+1Loop-depth scaling of LOOM. Left: under a near-iso-FLOP budget, LOOM achieves its best performance near 5 loops. Right: without FLOP matching, the 1.7B model scales to 9 loops, with substantial performance improvements.
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+    
+    arXiv is now an independent nonprofit!
+    Learn more
+    ×
+  
+
+  
+    
+      Back to arXiv
+    
+  
+
+  
+  
+    Why HTML?
+    
+      
+        
+      
+      Report Issue
+    
+    
+      
+        
+        
+      
+      Back to Abstract
+    
+    
+    
+      
+        
+      
+      Download PDF
+    
+    
+      
+        
+        
+      
+    
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+          
+          
+        
+      
+      
+        
+          
+          
+        
+      
+      
+        
+          
+          
+        
+      
+    
+  
+
+1 Introduction
+
+2 Related Work
+
+3 Methodology
+
+Overview.
+
+3.1 Stabilizing the recurrent state
+
+Residual scaling.
+
+Embedding re-injection.
+
+3.2 Diversifying computation across loops
+
+Loop-specific routers.
+
+Looping Residual.
+
+3.3 Training with segmented backpropagation
+
+4 Empirical results
+
+4.1 Experimental setup
+
+Models and datasets.
+
+Hyperparameters.
+
+Baselines.
+
+Zero-shot commonsense reasoning.
+
+4.2 Loop-depth experiments
+
+4.2.1 Iso-FLOP comparison
+
+4.2.2 Non-iso-FLOP loop experiments
+
+4.2.3 Scaling Up Training
+
+4.3 Ablation
+
+4.3.1 Component ablation
+
+4.3.2 Segmented backpropagation
+
+5 Conclusion
+
+References
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2610.01153v1 [cs.LG] 01 Oct 2026
+
+marginparsep has been altered.
+topmargin has been altered.
+marginparpush has been altered.
+
+The page layout violates the ICML style.
+
+Please do not change the page layout, or include packages like geometry,
+savetrees, or fullpage, which change it for you.
+
+We’re not able to reliably undo arbitrary changes to the style. Please remove
+the offending package(s), or layout-changing commands and try again.
+
+ Looping Beyond Twice: A Scalable Recipe for Looped Mixture-of-Experts
+Di He1,2,3,
+Pengxiang Li4,
+Da Chang1,2,3,
+Qingyan Meng2,
+Lu Yin5,
+Shiwei Liu6,7,8,†
+1Shenzhen Institutes of Advanced Technology, Chinese Academy of Sciences,
+2Peng Cheng Laboratory,
+3University of Chinese Academy of Sciences,
+4The Hong Kong Polytechnic University,
+5University of Surrey,
+6ELLIS Institute Tübingen,
+7Max Planck Institute for Intelligent Systems,
+8Tübingen AI Center
+†Corresponding author: sliu@tue.ellis.eu
+Looped Transformers introduce recurrent depth as a new scaling axis for large language models (LLMs): by repeatedly applying shared Transformer blocks, they increase effective depth without increasing parameter count. However, the benefits of looping remain unclear for large MoE LLMs under FLOPs-matched comparisons. The main reason is that the gains from additional iterations diminish quickly and can even turn into degradation, so the extra FLOPs spent on looping yield little substantial improvement. Consequently, prior work typically settles on two loops. In this paper, we take a closer look at why looped MoE fails to scale and identify two main obstacles. First, looping inherits and amplifies the curse of depth: hidden-state variance grows with each iteration as residual updates accumulate, which destabilizes deep recurrence and causes representations to drift. Second, looped MoE suffers from expert selection collapse: routers repeatedly select the same experts across loops, so extra iterations add computation without adding computational diversity. Guided by this diagnosis, we propose LOOM, built on a single principle: each loop should contribute new computation while keeping the recurrent state stable. LOOM stabilizes recurrence by scaling residual updates to bound
+variance growth and re-injecting the input embedding at every loop, and
+diversifies it through per-loop routers that engage different experts
+and a Looping Residual that carries earlier outputs forward. Experiments across 100M–1.7B models show stable scaling to 9–12 loops, with the 1.7B model scaling to 9 loops. Under near-iso-FLOP, the 700M model performs best at 5 loops,
+reducing perplexity from 18.3618.36 to 16.5416.54 and improving average zero-shot
+accuracy from 38.84%38.84\% to 39.53%39.53\% over the non-looped baseline.
+Without FLOP matching, the 1.7B model trained on 60B tokens peaks at
+9 loops, reducing perplexity from 9.629.62 to 7.777.77 and improving
+average zero-shot accuracy from 42.4%42.4\% to 47.7%47.7\%.
+Code: LOOM
+
+Figure 1: Loop-depth scaling of LOOM.
+Left: under a near-iso-FLOP budget, LOOM achieves its best performance near 5 loops.
+Right: without FLOP matching, the 1.7B model scales to 9 loops, with substantial performance improvements.
+
+1 Introduction
+
+Looped Transformers scale the computational depth of LLMs by repeatedly applying shared Transformer blocks, increasing effective depth without increasing parameters (Dehghani et al., 2018; Giannou et al., 2023; Saunshi et al., 2025; Geiping et al., 2025). Unlike conventional depth scaling, looping introduces an additional scaling axis orthogonal to model size and training data (Kaplan et al., 2020; Hoffmann et al., 2022). Recent studies demonstrate that recurrent depth improves algorithmic computation (Giannou et al., 2023), length generalization (Fan et al., 2025), and latent reasoning (Saunshi et al., 2025; Geiping et al., 2025; Hao et al., 2024), establishing looped computation as a promising direction for LLM scaling.
+
+MoE architectures offer a natural pathway for extending looped computation. By activating only a sparse subset of experts per token, MoE models provide additional computation capacity for recurrent refinement under a fixed budget (Shazeer et al., 2017; Fedus et al., 2022). However, current looped MoE systems struggle to benefit from deeper recurrence: increasing the number of loops often leads to loss degradation rather than further improvements. Beyond this regime, additional iterations yield diminishing returns. This has raised concerns about the practical benefits of looped MoE under matched FLOPs, since further increasing the number of loops mainly adds computation without a corresponding performance gain. Consequently, existing approaches often limit recurrence to two iterations (Gao et al., 2026; Wang et al., 2026b; Lab et al., 2026).
+
+Figure 2: LOOM architecture. An MM-layer MoE block is reused for HH loops, with λ\lambda as a scalar hyperparameter. At layer aa of loop tt, γ=λ/(H​M)\gamma=\lambda/(H\sqrt{M}) scales residual updates, gt=λ/(t​M)g_{t}=\lambda/(t\sqrt{M}) controls embedding re-injection, EMAat\mathrm{EMA}_{a}^{t} denotes the Looping Residual, and RatR_{a}^{t} denotes the router.
+
+To understand why deeper recurrence fails to pay off, we investigate the root causes of this limitation and identify two main obstacles to scaling looped MoE. First, looping amplifies the curse of depth Sun et al. (2025): repeatedly reusing shared Transformer blocks causes residual accumulation and activation variance growth, as shown in Figure 3, which makes hidden states drift and destabilizes optimization in deep recurrence. Second, looped MoE suffers from expert selection collapse: shared routers produce nearly invariant expert assignments across loops, so later iterations repeatedly activate similar experts instead of refining earlier representations (shown in Figure 4). As a result, increasing loop depth adds computation without adding useful computation. This reveals the central challenge of deep looped MoE:
+
+        
+
+Is there an effective way to improve cross-loop information flow in looped MoE, so that recurrence can scale well beyond two iterations?
+
+      
+
+To answer this question, we propose LOOM, built on a single principle: each loop should contribute new computation while keeping the recurrent state stable. LOOM realizes this principle along two complementary axes, each targeting one of the obstacles identified above.
+
+Diversifying recurrence. To counter expert selection collapse, LOOM equips each loop with its own router, so that different iterations engage different subsets of experts rather than repeatedly activating the same ones. To make these diverse computations build on one another, LOOM further introduces a Looping Residual, which carries the outputs of earlier loops forward so that later iterations can refine previous representations rather than overwrite them.
+
+Stabilizing recurrence. To counter the curse of depth, LOOM adopts residual scaling (Sun et al., 2025; Noci et al., 2022; Wang et al., 2026a), scaling the output of each attention and MoE block by γ=λ/(H​M)\gamma=\lambda/(H\sqrt{M}). This bounds residual accumulation and keeps signal propagation stable as the number of loops grows. In addition, to prevent deep recurrence from diluting input information and causing latent drift, LOOM re-injects the input embedding at each iteration (Geiping et al., 2025). To adapt this technique to looped MoE, we recalibrate the injected embedding at step tt with gt=λ/(t​M)g_{t}=\lambda/(t\sqrt{M}), so that the anchoring signal remains well-scaled across iterations.
+
+Together, these components enable shared experts to progressively refine representations across loops, allowing LOOM to scale recurrence well beyond two iterations without routing collapse or recurrent degradation. Our main contributions are as follows:
+
+❶ 
+
+We identify two main obstacles that prevent looped MoE from scaling beyond two iterations: the curse of depth, in which residual accumulation causes variance growth and latent drift, and expert selection collapse, in which shared routers assign nearly identical experts across loops.
+
+❷ 
+
+We propose LOOM, a principled recipe for deep looped MoE built on a single design principle: each loop should contribute new computation while keeping the recurrent state stable. LOOM stabilizes recurrence through residual scaling and embedding re-injection, and diversifies recurrence through loop-specific routers and a Looping Residual.
+
+❸ 
+
+Experiments across model scales from 100M to 1.7B parameters and up to 60B training tokens show that LOOM scales to 9–12 loops, and that the 1.7B model scales to 9 loops. Notably, under matched FLOPs, LOOM scales looping to 5 iterations while consistently achieving lower loss, providing strong evidence that recurrent depth is a genuine and compute-efficient scaling axis for MoE LLMs.
+
+2 Related Work
+
+Looped models.
+Looped LLMs reuse the same Transformer blocks along the depth axis, increasing effective depth without increasing parameter count. This idea traces back to Universal Transformer (Dehghani et al., 2018) and ALBERT (Lan et al., 2019). Recent studies demonstrate the potential of recurrent computation in dense Transformers: Geiping et al. (2025) show that test-time looping improves language models; Saunshi et al. (2025) connect recurrence with latent-space reasoning; and Fu et al. (2026), Wang et al. (2026a), and Movahedi et al. (2026) enable deeper recurrence through stabilization, residual scaling, and fixed-point formulations. HRM and TRM further explore recursive architectures for iterative reasoning (Wang et al., 2025a; Jolicoeur-Martineau, 2025). Chain-of-Experts studies iterative expert computation within each layer rather than recurrently reusing an entire shared MoE block (Wang et al., 2025b). Extending recurrent computation to sparse MoEs introduces additional challenges due to routing dynamics and cross-loop information propagation.
+
+Stability in deep residual stacks.
+Deep recurrence increases effective depth but can amplify residual dynamics, causing activation instability and loss degradation. Noci et al. (2022) show that rank collapse of token representations causes vanishing gradients in Transformers and can be prevented by scaling residual branches, while Sun et al. (2025) identify the curse of depth in LLMs, where Pre-LN variance growth renders deeper layers nearly identity mappings and propose 1/(l)1/(\sqrt{l}) to scale down the residual. To address this, Mix-LN (Li et al., 2024) applies Post-LN to earlier layers and Pre-LN to deeper layers. Another line of work redesigns the residual pathway itself: mHC (Xie et al., 2025) constrains the residual mixing matrices of hyper-connections to a doubly stochastic manifold to restore the identity-mapping property and stabilize large-scale training, and Attention Residuals (Team et al., 2026) replace fixed additive accumulation with attention over earlier layer outputs, allowing each layer to selectively aggregate previous representations. Residual scaling has also been applied to recurrent models: Wang et al. (2026a) introduce a loop-aware factor λ/(H​M)\lambda/(H\sqrt{M}), and Movahedi et al. (2026) combine residual scaling with inter-loop mixing. Input re-injection further alleviates representation drift (Geiping et al., 2025). These techniques lay the foundation for stabilizing deep recurrence and motivate their adaptation to looped MoE.
+
+Looped MoE.
+Sparse gating enables MoE models to scale parameter capacity under limited computation, but introduces additional challenges for recurrent computation, particularly in expert routing and cross-loop information propagation (Shazeer et al., 2017; Fedus et al., 2022). Existing recurrent MoE studies have explored limited forms of recurrence. MoEUT extends Universal Transformer with MoE layers rather than stabilizing deep full-block recurrence (Csordás et al., 2024); Chain-of-Experts iterates experts within layers instead of reusing a shared MoE block (Wang et al., 2025b); SMELT studies compute-matched MoE looping and identifies two loops as best (Wang et al., 2026b). LoopMoE introduces iteration-adaptive normalization, while Lee et al. (2026) study recurrent MoE models with varying expert utilization but maintain effective depth by reducing layers as loop counts increase (Chen et al., 2026; Lee et al., 2026). These approaches demonstrate the potential of recurrent MoE, but scalable deep recurrence under a fixed architecture remains underexplored.
+
+3 Methodology
+
+Overview.
+
+LOOM repeatedly applies an MM-layer, pre-norm MoE decoder. Each loop applies layers ℓ=1,2,…,M\ell=1,2,\dots,M in order and repeats this walk for HH passes. The attention and expert weights are shared across loops, whereas each loop has its own routers. The resulting effective depth is M​HMH; increasing HH adds router parameters but does not replicate the attention or experts. Let x=\operatorname​E​m​b​e​d​(tokens)x=\operatorname{Embed}(\mathrm{tokens}) and let hℓth_{\ell}^{t} denote the residual stream after layer ℓ\ell of loop tt, with h01=xh_{0}^{1}=x. The final state hMHh_{M}^{H} is used for next-token prediction.
+
+3.1 Stabilizing the recurrent state
+
+Residual scaling.
+
+Deep recurrence amplifies the curse of depth (Sun et al., 2025): correlated residual updates accumulate across loops, increasing hidden-state variance and destabilizing signal propagation. Figure 3(b,c) shows that unscaled residual accumulation leads to activation variance explosion during training and across loops, whereas residual scaling effectively controls this growth. Accordingly, LOOM incorporates residual scaling that accounts for both loop count and physical depth (Wang et al., 2026a):
+
+γ=λH​M,h~ℓt=hℓ−1t+γ​Attnℓ​(RMS⁡(hℓ−1t)),hℓt=h~ℓt+γ​RMS​(MoEℓt​(RMS⁡(h~ℓt))).\gamma=\frac{\lambda}{H\sqrt{M}},\quad\widetilde{h}_{\ell}^{t}=h_{\ell-1}^{t}+\gamma\,\mathrm{Attn}_{\ell}(\mathrm{RMS}(h_{\ell-1}^{t})),\quad h_{\ell}^{t}=\widetilde{h}_{\ell}^{t}+\gamma\,\mathrm{RMS}(\mathrm{MoE}_{\ell}^{t}(\mathrm{RMS}(\widetilde{h}_{\ell}^{t}))).
+
+(1)
+
+The 1/H1/H factor limits residual accumulation across loops, while 1/M1/\sqrt{M} controls variance growth across physical layers. LOOM fixes λ=0.5\lambda=0.5 as a non-learnable hyperparameter and applies γ\gamma uniformly across layers and loops. Scaling the branch outputs preserves the identity path, while the additional MoE output normalization controls the magnitude of its residual contribution.
+
+Figure 3: Effect of residual scaling and embedding re-injection on training stability in a 9-loop MoE model (∼350{\sim}350M parameters, 1010B training tokens). Native (No Tech) loops the unmodified backbone without additional techniques. Only Res Scale and Only Embed Inject add residual scaling and embedding re-injection, respectively, to Native, with no other modifications. (a) Training loss. (b) Activation variance during training. (c) Activation variance across recurrent iterations.
+
+Embedding re-injection.
+
+Residual scaling alone substantially reduces activation variance but yields higher training loss than the complete recipe (Figure 3), indicating that variance control alone is insufficient. Deep recurrence can also dilute input information and induce representation drift (Wang et al., 2026a). To preserve access to the original token representation, LOOM re-injects the input embedding at the beginning of each loop t≥2t\geq 2:
+
+gt=λt​M.h0t=(1−gt)​hMt−1+gt​x,g_{t}=\frac{\lambda}{t\sqrt{M}}.\qquad h_{0}^{t}=(1-g_{t})h_{M}^{t-1}+g_{t}x,
+
+(2)
+
+We use the same fixed λ=0.5\lambda=0.5 as in residual scaling. Re-injection begins at t=2t=2, since h01=xh_{0}^{1}=x. The decreasing coefficient gtg_{t} places progressively greater weight on the recurrent representation, while convex mixing regulates the embedding contribution. Removing embedding re-injection from LOOM increases validation perplexity from 18.6218.62 to 26.0526.05 at H=9H=9 (Table 5), supporting its complementary role in anchoring recurrent states alongside residual scaling.
+
+Figure 4: Expert routing in a 9-loop MoE model (∼350{\sim}350M parameters), comparing loop-specific (Independent) and shared (Shared) routers. (a) Cross-loop similarity: cos(𝐩¯t,𝐩¯t′)\cos(\bar{\mathbf{p}}_{t},\bar{\mathbf{p}}_{t\prime}), where 𝐩¯t\bar{\mathbf{p}}_{t} is the normalized expert-load distribution averaged across layers for loop tt. Each cell compares two loops; higher values indicate more similar expert utilization. (b) Cross-loop variability: \operatorname​s​t​dt​(pℓ,t,e)\operatorname{std}_{t}(p_{\ell,t,e}), where pℓ,t,ep_{\ell,t,e} is the normalized load of expert ee at layer ℓ\ell in loop tt. Each cell measures an expert’s load variation across loops at a given layer. Loop-specific routers yield lower similarity and greater variability, indicating more diverse expert utilization.
+
+3.2 Diversifying computation across loops
+
+Loop-specific routers.
+
+Deep recurrence should enable successive loops to perform complementary computations. However, sharing routers across loops can produce nearly invariant expert selections, leading to expert selection collapse and limiting the benefits of additional iterations. LOOM addresses this limitation through loop-specific routing with shared experts: each layer uses a separate router for each loop, while its expert weights remain shared. This decouples routing decisions across iterations, enabling different stages of recurrence to access different expert combinations without replicating expert parameters. Figure 4 provides two complementary observations: (i) lower cross-loop cosine similarity of expert-load distributions and (ii) greater variation in expert loads across loops. Together, these observations support more diverse expert utilization, a prerequisite for complementary computation across recurrent iterations.
+
+Looping Residual.
+
+Loop-specific routers diversify computation across iterations, while progressive refinement additionally requires effective reuse of earlier computations. LOOM therefore introduces a Looping Residual based on a fixed-decay exponential moving average (EMA), with two complementary memories: (i) a global memory spanning layers and loops, and (ii) a local memory aggregating attention outputs within the current loop. For layer ℓ\ell in loop tt, let
+oℓt=γ​Attnℓ​(RMS⁡(hℓ−1t))o_{\ell}^{t}=\gamma\,\mathrm{Attn}_{\ell}(\mathrm{RMS}(h_{\ell-1}^{t}))
+denote the scaled attention output. Each memory maintains an accumulator NAN_{A} and a normalization factor DAD_{A}:
+
+NA←β​NA+oℓt,DA←β​DA+1,rA=NADA,A∈{H,L}.N_{A}\leftarrow\beta N_{A}+o_{\ell}^{t},\quad D_{A}\leftarrow\beta D_{A}+1,\quad r_{A}=\frac{N_{A}}{D_{A}},\qquad A\in\{H,L\}.
+
+(3)
+
+Both pairs are initialized to zero, with fixed β=0.5\beta=0.5. The global pair persists across the full recurrence, whereas the local pair is reset at the beginning of each loop. Normalization by DAD_{A} yields exponentially weighted summaries that emphasize recent computations while retaining earlier contributions. Crucially, each memory stores only one accumulator tensor and one scalar, regardless of the number of loops. This recursive formulation avoids storing the output history and requires only elementwise operations per update, introducing negligible additional memory and computational overhead relative to the backbone. The summaries replace the direct attention residual update in Equation 1:
+
+h~ℓt=hℓ−1t+rH+rL.\widetilde{h}_{\ell}^{t}=h_{\ell-1}^{t}+r_{H}+r_{L}.
+
+(4)
+
+The global summary rHr_{H} and local summary rLr_{L} aggregate attention outputs across loops and within the current loop, respectively, preserving intermediate computations for recurrent refinement. The resulting state h~ℓt\widetilde{h}_{\ell}^{t} is subsequently processed by the MoE residual update defined in Eq. \eqrefeq:gamma.
+
+Figure 5: Effect of segmented backpropagation (K=3K{=}3) on the ∼350{\sim}350M model, compared with backpropagation through all loops. (a) Peak NPU memory measured with a microbatch size of 1. (b) Total training times. (c) Held-out evaluation loss (solid bars) and average accuracy across seven downstream tasks (hatched bars).
+
+3.3 Training with segmented backpropagation
+
+LOOM uses segmented backpropagation, dividing the HH recurrent loops into consecutive segments of at most K=3K=3 loops. Each segment receives supervision from a language-modeling loss at its final loop, with gradients restricted to that segment. The residual state and global Looping Residual memory are then propagated to the next segment with gradients detached, preserving forward information across all HH loops while limiting backpropagation depth.
+
+Figure 5 compares this strategy with backpropagation through all HH loops on the ∼350{\sim}350M model, highlighting two benefits. ❶ Lower memory consumption and faster training. From H=3H=3 to H=12H=12, segmentation maintains peak memory near 12.612.6 GiB, whereas unsegmented memory increases from 12.512.5 to 19.319.3 GiB. At H=12H=12, the reported training time decreases from 26.126.1 to 12.612.6 hours. ❷ Improved stability and performance. Segmented runs achieve lower evaluation loss and higher average accuracy across seven downstream tasks. At H=9H=9, the unsegmented run exhibits severe degradation, with evaluation loss reaching approximately 4.44.4 and average accuracy falling to approximately 34%34\%. These benefits in speed and stability motivate using segmented backpropagation with K=3K{=}3 by default in LOOM. Detailed comparisons in Table 6 further support using segmented backpropagation by default in LOOM.
+
+Algorithm 1  Training procedure of LOOM.
+sg⁡(⋅)\mathrm{sg}(\cdot) stops gradient flow.
+
+              1:
+              
+              
+            Loop count HH, depth MM, segment length K=3K=3, λ=β=0.5\lambda=\beta=0.5
+
+              2:
+              
+              
+            x,h01←Embed⁡(tokens)x,h_{0}^{1}\leftarrow\mathrm{Embed}(\mathrm{tokens});
+γ←λ/(H​M)\gamma\leftarrow\lambda/(H\sqrt{M});
+init shared Looping Residual (NH,DH)←(0,0)(N_{H},D_{H})\leftarrow(0,0)
+
+              3:
+              
+              
+            for t=1,…,Ht=1,\dots,H do
+
+              4:
+              
+              
+             if t≥2t\geq 2 then
+gt←λ/(t​M)g_{t}\leftarrow\lambda/(t\sqrt{M});
+h0t←(1−gt)​hMt−1+gt​xh_{0}^{t}\leftarrow(1-g_{t})h_{M}^{t-1}+g_{t}x
+⊳\triangleright Formula (2)
+
+              5:
+              
+              
+             (NL,DL)←(0,0)(N_{L},D_{L})\leftarrow(0,0)
+⊳\triangleright Reset local memory
+
+              6:
+              
+              
+             for ℓ=1,…,M\ell=1,\dots,M do
+
+              7:
+              
+              
+              oℓt←γ​Attnℓ​(RMS⁡(hℓ−1t))o_{\ell}^{t}\leftarrow\gamma\,\mathrm{Attn}_{\ell}(\mathrm{RMS}(h_{\ell-1}^{t}));
+update both Looping Residual via Formula (3)
+
+              8:
+              
+              
+              h~ℓt←hℓ−1t+rH+rL\widetilde{h}_{\ell}^{t}\leftarrow h_{\ell-1}^{t}+r_{H}+r_{L};
+hℓt←h~ℓt+γ​RMS​(MoEℓt​(RMS⁡(h~ℓt)))h_{\ell}^{t}\leftarrow\widetilde{h}_{\ell}^{t}+\gamma\,\mathrm{RMS}(\mathrm{MoE}_{\ell}^{t}(\mathrm{RMS}(\widetilde{h}_{\ell}^{t})))
+ 
+
+              9:
+              
+              
+             if tmodK=0t\bmod K=0 or t=Ht=H then
+
+              10:
+              
+              
+              y^t←LMHead⁡(RMS⁡(hMt))\hat{y}^{t}\leftarrow\mathrm{LMHead}(\mathrm{RMS}(h_{M}^{t}));
+backward; optimizer step
+
+              11:
+              
+              
+              (hMt,NH,DH)←sg⁡(hMt,NH,DH)(h_{M}^{t},N_{H},D_{H})\leftarrow\mathrm{sg}(h_{M}^{t},N_{H},D_{H})
+⊳\triangleright Stop gradient
+ 
+
+Algorithm 1 summarizes the forward computation and segmented training procedure of LOOM.
+
+4 Empirical results
+
+In this section, we present the experimental setup (Section 4.1), loop-depth results from ∼100{\sim}100M to ∼1.7{\sim}1.7B (Section 4.2), and ablations of the recipe (Section 4.3).
+
+4.1 Experimental setup
+
+Table 1: Architecture and optimization settings for the three LOOM scales. Effective depth is M​HMH, with an MM-layer block reused for HH recurrent iterations.
+
+Parameters (activated)
+∼100{\sim}100M (∼70{\sim}70M)
+∼350{\sim}350M (∼141{\sim}141M)
+∼1.7{\sim}1.7B (∼0.63{\sim}0.63B)
+
+Physical layers MM
+66
+1010
+1515
+
+Effective depth
+6​H6H
+10​H10H
+15​H15H
+
+Hidden size dd
+384384
+512512
+12801280
+
+Query / KV heads
+66 / 33
+88 / 44
+2020 / 1010
+
+Head dimension
+6464
+6464
+6464
+
+Expert width II
+384384
+512512
+768768
+
+Routed / shared experts
+2424 / 22
+3030 / 22
+3030 / 22
+
+Top-kk
+66 (4+24{+}2)
+88 (6+26{+}2)
+88 (6+26{+}2)
+
+Router
+per-loop sigmoid, float32
+per-loop sigmoid, float32
+per-loop sigmoid, float32
+
+zz-loss / capacity
+10−310^{-3} / 1.51.5
+10−310^{-3} / 1.51.5
+10−310^{-3} / 1.51.5
+
+Load-balance bias LR
+2×10−32{\times}10^{-3}
+2×10−32{\times}10^{-3}
+2×10−32{\times}10^{-3}
+
+λ/β/K\lambda/\beta/K
+0.5/0.5/30.5/0.5/3
+0.5/0.5/30.5/0.5/3
+0.5/0.5/30.5/0.5/3
+
+Peak LR
+4×10−44{\times}10^{-4}
+2×10−42{\times}10^{-4}
+6×10−56{\times}10^{-5}
+
+Tokens
+∼5{\sim}5B
+∼10{\sim}10B
+∼60{\sim}60B
+
+Models and datasets.
+
+LOOM uses a Llama-style pre-norm decoder (Xiong et al., 2020; Touvron et al., 2023) with grouped-query attention (Ainslie et al., 2023), RoPE (Su et al., 2024) (θ=104\theta=10^{4}), and sparse SwiGLU MoE layers (Shazeer, 2020; Dai et al., 2024; Jiang et al., 2024). Each loop applies layers ℓ=1,2,…,M\ell=1,2,\dots,M in order and repeats this walk for HH passes. Models are pretrained on FineWeb-Edu (Penedo et al., 2024) with sequence length 1,0241{,}024 and a 65,53665{,}536-token vocabulary. Table 1 lists the architecture and optimization settings. The ∼100{\sim}100M model uses M=6M{=}6, hidden size 384384, 2424 routed experts, and top-k=6k{=}6. The ∼350{\sim}350M and ∼1.7{\sim}1.7B models use 3030 routed experts and 22 shared experts, with top-k=8k{=}8 comprising 66 routed and 22 shared experts. All scales use loop-specific sigmoid routers in float32 and share the same zz-loss coefficient, capacity factor, and load-balancing bias learning rate. Loop-specific coefficients are fixed across scales (λ=0.5\lambda{=}0.5, β=0.5\beta{=}0.5, K=3K{=}3); width and expert dimensions scale with model size, while these coefficients do not. Within each scale, the settings in Table 1 stay fixed when varying HH, so the loop-depth comparisons in Section 4.2 isolate recurrence depth.
+
+Hyperparameters.
+
+We train all models with AdamW (Loshchilov and Hutter, 2017) (β1=0.9\beta_{1}=0.9, β2=0.95\beta_{2}=0.95, weight decay 0.10.1), gradient clipping at 1.01.0, and a 10/80/1010/80/10 warmup–stable–decay schedule (Hu et al., 2024) with a 0.1×0.1\times peak learning-rate floor. The global batch is 1,0241{,}024.
+
+Baselines.
+
+We compare LOOM with a non-looped 1×1{\times} baseline and three recurrent baselines matched in backbone, training data, and loop count. ❶ “No tech” loops the unmodified backbone without additional techniques. ❷ “Res. scale” builds on this native loop by applying only residual scaling. ❸ “Embed inject” builds on this native loop by applying only embedding re-injection.
+
+Zero-shot commonsense reasoning.
+
+We evaluate pretrained checkpoints with standard zero-shot prompts on seven tasks: PIQA (Bisk et al., 2019), SIQA (Sap et al., 2019), HellaSwag (Zellers et al., 2019), WinoGrande (Sakaguchi et al., 2021), ARC-c and ARC-e (Clark et al., 2018), and OBQA (Mihaylov et al., 2018). Unless noted otherwise, we report length-normalized accuracy (acc_norm) for OBQA, ARC-c, ARC-e, HellaSwag, and PIQA, and raw accuracy (acc) for WinoGrande and SIQA.
+
+4.2 Loop-depth experiments
+
+We evaluate loop depth under two protocols: near-iso-FLOP comparisons with a non-looped baseline (Section 4.2.1) and non-iso-FLOP sweeps with a fixed MoE layout, where effective depth and compute grow with HH (Section 4.2.2).
+
+Table 2: Near-iso-FLOP comparison on the M=10M{=}10, E=80E{=}80 backbone. All models have 700M parameters and are trained on 10B tokens. Per-token layer cost is f=H⁡(6+3​k)f=H(6+3k) in units of d2d^{2}, anchored at f1=84f_{1}=84. Best results are bold.
+
+Method
+Loops
+Eff. depth
+top-kk
+f⁡(H,k)f(H,k)
+Val.ppl
+OBQA
+Wino
+ARCC
+ARCE
+HSwg
+SIQA
+PIQA
+Avg.
+
+Baseline
+1×1{\times}
+1010
+2626
+8484
+18.3618.36
+28.4028.40
+51.3851.38
+22.9522.95
+43.1043.10
+29.4329.43
+35.7235.72
+60.8860.88
+38.8438.84
+
+LOOM
+2×2{\times}
+2020
+1212
+8484
+17.3717.37
+30.6030.60
+49.3349.33
+24.3224.32
+44.5744.57
+29.9829.98
+34.6534.65
+59.5859.58
+39.0039.00
+
+LOOM
+3×3{\times}
+3030
+88
+9090
+16.9116.91
+30.2030.20
+50.3850.38
+25.00\mathbf{25.00}
+44.0244.02
+30.0530.05
+35.1835.18
+60.5560.55
+39.3439.34
+
+LOOM
+4×4{\times}
+4040
+55
+8484
+16.5816.58
+30.2030.20
+50.2850.28
+24.7424.74
+44.1144.11
+30.1430.14
+36.01\mathbf{36.01}
+61.26\mathbf{61.26}
+39.53\mathbf{39.53}
+
+LOOM
+5×5{\times}
+5050
+44
+9090
+16.54\mathbf{16.54}
+30.80\mathbf{30.80}
+50.2050.20
+24.9124.91
+44.70\mathbf{44.70}
+30.46\mathbf{30.46}
+34.6534.65
+60.9960.99
+39.53\mathbf{39.53}
+
+LOOM
+6×6{\times}
+6060
+33
+9090
+16.5716.57
+30.4030.40
+52.17\mathbf{52.17}
+24.6624.66
+44.0244.02
+29.9129.91
+35.1635.16
+60.1760.17
+39.5039.50
+
+4.2.1 Iso-FLOP comparison
+
+We design a near-iso-FLOP experiment to test whether a looped LOOM outperforms a non-looped one at matched compute. The backbone has M=10M{=}10 layers, hidden size d=512d{=}512, expert width I=dI{=}d, and a pool of E=80E{=}80 routed experts (no shared experts); we vary HH and shrink top-kk, while equivalent depth M​HMH still rises from 1010 to 6060. These runs use full backpropagation through all loops, without segmented backpropagation; Consequently, the comparison incurs no additional LM-head evaluations or backward passes associated with segmentation. We count multiply–adds in units of d2d^{2} per token per stacked layer. With I=dI{=}d, grouped-query q​k​vqkv costs 3​d23d^{2}, causal SDPA costs 2​d22d^{2}, and oprojo_{\mathrm{proj}} costs 1​d21d^{2}, so attention is 6​d26d^{2}. Each routed SwiGLU expert is three d×dd{\times}d maps and costs 3​d23d^{2}; kk experts therefore cost 3​k​d23kd^{2}. Over HH loops the unit is
+
+f⁡(H,k)=H⁡(6+3​k)=3​H​(2+k).f(H,k)=H(6+3k)=3H(2+k).
+
+(5)
+
+We choose top-kk so that f⁡(H,k)≈f1=84f(H,k)\approx f_{1}=84 (the non-looped anchor). Table 2 reports the compute budget of each loop count together with the experimental results. Val.ppl falls from the non-looped Baseline through Loop4, so four loops already improve on Loop2, Loop3, and Baseline (no-loop). Loop5 and Loop6 then stay with Loop4 rather than slipping. This already extends well beyond the two-loop setting adopted by prior looped models (Gao et al., 2026; Wang et al., 2026b; Lab et al., 2026).
+
+Table 3: Non-iso-FLOP loop-depth sweeps at ∼100{\sim}100M and ∼350{\sim}350M scales, including partial stabilization baselines. We report validation perplexity (↓\downarrow) and zero-shot accuracy (%, ↑\uparrow). Best results within each scale are bold; †\dagger denotes an unrecoverable loss spike.
+
+Model size
+Method
+Loops
+Eff. depth
+top-kk
+Val.ppl
+OBQA
+Wino
+ARCC
+ARCE
+HSwg
+SIQA
+PIQA
+Avg.
+
+Baseline
+1×1{\times}
+66
+66
+26.2626.26
+27.2027.20
+48.4648.46
+22.9522.95
+40.0740.07
+26.8526.85
+34.5434.54
+57.0257.02
+36.7336.73
+
+No tech.
+3×3{\times}
+1818
+66
+27.6127.61
+27.8027.80
+48.3048.30
+21.9321.93
+38.8938.89
+26.2426.24
+34.0334.03
+56.9656.96
+36.3136.31
+
+No tech.
+6×6{\times}
+3636
+66
+1311†1311^{\dagger}
+27.4027.40
+51.5451.54
+24.4924.49
+27.5327.53
+25.5125.51
+34.9034.90
+48.9148.91
+34.33†34.33^{\dagger}
+
+No tech.
+9×9{\times}
+5454
+66
+1312†1312^{\dagger}
+26.8026.80
+47.7547.75
+23.6323.63
+27.2727.27
+25.6125.61
+34.9034.90
+48.9748.97
+33.56†33.56^{\dagger}
+
+No tech.
+12×12{\times}
+7272
+66
+1587†1587^{\dagger}
+27.2027.20
+49.3349.33
+24.0624.06
+28.0728.07
+25.3425.34
+34.1834.18
+49.5149.51
+33.96†33.96^{\dagger}
+
+Embed inject
+3×3{\times}
+1818
+66
+27.4827.48
+24.8024.80
+52.0152.01
+22.2722.27
+37.7537.75
+26.2126.21
+33.7333.73
+54.6854.68
+35.9235.92
+
+Embed inject
+6×6{\times}
+3636
+66
+71.28†71.28^{\dagger}
+24.6024.60
+49.4949.49
+21.8421.84
+32.0332.03
+24.7924.79
+34.2434.24
+52.7252.72
+34.24†34.24^{\dagger}
+
+Embed inject
+9×9{\times}
+5454
+66
+141.5†141.5^{\dagger}
+26.4026.40
+50.9950.99
+21.2521.25
+31.3131.31
+25.5825.58
+34.4434.44
+50.9250.92
+34.41†34.41^{\dagger}
+
+Embed inject
+12×12{\times}
+7272
+66
+186.4†186.4^{\dagger}
+25.8025.80
+48.8648.86
+22.6122.61
+29.8429.84
+25.0325.03
+33.6733.67
+51.3751.37
+33.88†33.88^{\dagger}
+
+Res. scale
+3×3{\times}
+1818
+66
+28.9928.99
+26.8026.80
+50.1250.12
+23.2923.29
+37.4637.46
+26.6426.64
+34.2934.29
+56.3756.37
+36.4236.42
+
+Res. scale
+6×6{\times}
+3636
+66
+34.67†34.67^{\dagger}
+25.2025.20
+48.6248.62
+25.1725.17
+25.8825.88
+25.8425.84
+34.1434.14
+48.5948.59
+33.35†33.35^{\dagger}
+
+Res. scale
+9×9{\times}
+5454
+66
+33.78†33.78^{\dagger}
+27.8027.80
+47.7547.75
+26.11\mathbf{26.11}
+26.8526.85
+25.4225.42
+32.0932.09
+49.8949.89
+33.70†33.70^{\dagger}
+
+Res. scale
+12×12{\times}
+7272
+66
+35.64†35.64^{\dagger}
+26.4026.40
+48.5448.54
+25.2625.26
+26.6426.64
+25.8825.88
+33.5233.52
+49.8049.80
+33.72†33.72^{\dagger}
+
+LOOM
+3×3{\times}
+1818
+66
+23.2123.21
+28.0028.00
+49.4949.49
+24.1524.15
+39.8139.81
+27.1127.11
+33.2133.21
+57.7357.73
+37.0737.07
+
+LOOM
+6×6{\times}
+3636
+66
+19.8119.81
+29.2029.20
+54.06\mathbf{54.06}
+23.2923.29
+42.3042.30
+28.2628.26
+35.57\mathbf{35.57}
+59.9059.90
+38.9438.94
+
+LOOM
+9×9{\times}
+5454
+66
+19.2919.29
+31.00\mathbf{31.00}
+50.9150.91
+24.3224.32
+43.3543.35
+28.75\mathbf{28.75}
+35.2635.26
+60.17\mathbf{60.17}
+39.11\mathbf{39.11}
+
+∼100{\sim}100M
+LOOM
+12×12{\times}
+7272
+66
+19.26\mathbf{19.26}
+30.8030.80
+50.4950.49
+25.1725.17
+44.23\mathbf{44.23}
+28.6628.66
+35.2135.21
+59.1959.19
+39.11\mathbf{39.11}
+
+Baseline
+1×1{\times}
+1010
+88
+20.0720.07
+28.4028.40
+48.5448.54
+23.0423.04
+42.4242.42
+28.4328.43
+34.8034.80
+60.0760.07
+37.9637.96
+
+No tech.
+3×3{\times}
+3030
+88
+23.7523.75
+27.6027.60
+51.5451.54
+22.1022.10
+40.0740.07
+26.9526.95
+34.7534.75
+56.9656.96
+37.1437.14
+
+No tech.
+6×6{\times}
+6060
+88
+1312†1312^{\dagger}
+26.8026.80
+49.9649.96
+23.8923.89
+27.5327.53
+25.6225.62
+35.3135.31
+49.2449.24
+34.05†34.05^{\dagger}
+
+No tech.
+9×9{\times}
+9090
+88
+1313†1313^{\dagger}
+26.6026.60
+48.0748.07
+24.3224.32
+27.5327.53
+25.6925.69
+34.9534.95
+49.4649.46
+33.80†33.80^{\dagger}
+
+No tech.
+12×12{\times}
+120120
+88
+1528†1528^{\dagger}
+27.4027.40
+49.4149.41
+23.4623.46
+26.9226.92
+25.4725.47
+34.2934.29
+48.7548.75
+33.67†33.67^{\dagger}
+
+Embed inject
+3×3{\times}
+3030
+88
+42.7642.76
+26.6026.60
+50.9950.99
+20.9920.99
+35.2735.27
+26.3026.30
+33.5233.52
+54.5754.57
+35.4635.46
+
+Embed inject
+6×6{\times}
+6060
+88
+803.6†803.6^{\dagger}
+29.0029.00
+50.6750.67
+24.8324.83
+27.8227.82
+25.4225.42
+34.6034.60
+49.6249.62
+34.57†34.57^{\dagger}
+
+Embed inject
+9×9{\times}
+9090
+88
+780.6†780.6^{\dagger}
+28.0028.00
+47.2047.20
+25.3425.34
+28.6628.66
+25.5525.55
+34.6534.65
+49.9549.95
+34.19†34.19^{\dagger}
+
+Embed inject
+12×12{\times}
+120120
+88
+864.2†864.2^{\dagger}
+27.6027.60
+49.0949.09
+23.9823.98
+29.4129.41
+25.2125.21
+33.9833.98
+50.2850.28
+34.22†34.22^{\dagger}
+
+Res. scale
+3×3{\times}
+3030
+88
+23.8023.80
+28.4028.40
+50.9950.99
+22.4422.44
+40.0740.07
+27.2627.26
+34.4434.44
+57.5657.56
+37.3137.31
+
+Res. scale
+6×6{\times}
+6060
+88
+23.4023.40
+27.6027.60
+51.0751.07
+22.3522.35
+39.2739.27
+27.6727.67
+34.6034.60
+56.4756.47
+37.0037.00
+
+Res. scale
+9×9{\times}
+9090
+88
+33.89†33.89^{\dagger}
+24.8024.80
+47.5947.59
+24.6624.66
+26.0926.09
+25.5325.53
+32.5532.55
+48.5948.59
+32.83†32.83^{\dagger}
+
+Res. scale
+12×12{\times}
+120120
+88
+42.15†42.15^{\dagger}
+26.2026.20
+50.8350.83
+22.1822.18
+34.9334.93
+25.7625.76
+34.9034.90
+54.9054.90
+35.67†35.67^{\dagger}
+
+LOOM
+3×3{\times}
+3030
+88
+18.2718.27
+31.2031.20
+51.70\mathbf{51.70}
+24.1524.15
+44.1944.19
+29.0429.04
+35.1135.11
+60.2860.28
+39.3839.38
+
+LOOM
+6×6{\times}
+6060
+88
+15.3515.35
+32.2032.20
+50.4350.43
+26.1126.11
+47.9847.98
+31.5931.59
+36.1336.13
+61.7061.70
+40.8840.88
+
+LOOM
+9×9{\times}
+9090
+88
+14.80\mathbf{14.80}
+32.0032.00
+50.1250.12
+27.22\mathbf{27.22}
+47.1847.18
+32.4132.41
+36.90\mathbf{36.90}
+62.24\mathbf{62.24}
+41.1541.15
+
+∼350{\sim}350M
+LOOM
+12×12{\times}
+120120
+88
+14.8614.86
+32.40\mathbf{32.40}
+51.1451.14
+26.4326.43
+48.23\mathbf{48.23}
+32.78\mathbf{32.78}
+36.8036.80
+62.1362.13
+41.42\mathbf{41.42}
+
+4.2.2 Non-iso-FLOP loop experiments
+
+Table 3 supports two conclusions. ❶ The complete recipe enables stable depth scaling. Across both model scales, LOOM remains stable under deeper recurrence and improves validation perplexity and downstream accuracy over the width-matched non-looped baselines. ❷ Relaxing the compute constraint favors deeper recurrence. Although performance gains gradually saturate, the highest seven-task average is attained at 12 loops in this sweep, extending beyond the preferred depth under the near-iso-FLOP setting in Section 4.2.1.
+
+Comparisons with the three recurrent baselines further clarify the importance of the complete recipe. ❶ Native looping is insufficient. “No tech.” loops the unmodified backbone without additional techniques and rapidly becomes unstable as recurrence deepens. ❷ Residual scaling alone does not ensure stability. “Res. scale” adds only residual scaling; it mitigates perplexity degradation but still encounters unrecoverable loss spikes at larger loop counts. ❸ Embedding re-injection alone cannot sustain deep recurrence. “Embed inject” adds only embedding re-injection and exhibits substantial degradation as loop depth increases. All three underperform the non-looped baselines even at shallow recurrence, supporting the effectiveness of the combined mechanisms in LOOM for translating additional recurrent computation into performance gains.
+
+4.2.3 Scaling Up Training
+
+To evaluate LOOM at a larger scale, we train a ∼1.7{\sim}1.7B-parameter model on ∼60{\sim}60B tokens. Table 4 highlights two findings. ❶ Stability in large-scale training. The ∼1.7{\sim}1.7B-parameter LOOM remains stable over ∼60{\sim}60B training tokens. Nine loops perform best, at an unrolled scale of roughly 1515B parameters (1.7​B×91.7\mathrm{B}\times 9), achieving 7.777.77 validation perplexity and 47.7%47.7\% average zero-shot accuracy. ❷ Scalability with model size. The same framework extends from ∼100{\sim}100M and ∼350{\sim}350M to ∼1.7{\sim}1.7B parameters without changing its loop-specific hyperparameters, while retaining the benefits of recurrent computation. At the ∼1.7{\sim}1.7B scale, nine loops reduce perplexity from 9.629.62 to 7.777.77 and improve average accuracy from 42.4%42.4\% to 47.7%47.7\% over the non-looped baseline. These results demonstrate the scalability of LOOM as MoE parameter counts increase.
+
+Table 4: Scaling LOOM to ∼1.7{\sim}1.7B parameters and ∼60{\sim}60B tokens. We report validation perplexity (↓\downarrow) and zero-shot accuracy (%, ↑\uparrow).
+
+Method
+Loops
+Eff. depth
+top-kk
+Val.ppl
+OBQA
+Wino
+ARCC
+ARCE
+HSwg
+SIQA
+PIQA
+Avg.
+
+Baseline
+1×1{\times}
+1515
+88
+9.629.62
+29.629.6
+50.350.3
+26.726.7
+50.250.2
+37.137.1
+37.237.2
+66.066.0
+42.442.4
+
+LOOM
+3×3{\times}
+4545
+88
+8.948.94
+31.631.6
+51.351.3
+27.227.2
+51.051.0
+39.139.1
+39.139.1
+68.068.0
+43.943.9
+
+LOOM
+6×6{\times}
+9090
+88
+7.917.91
+32.232.2
+51.551.5
+31.131.1
+57.057.0
+46.646.6
+39.539.5
+69.269.2
+46.746.7
+
+LOOM
+9×9{\times}
+135135
+88
+7.77\mathbf{7.77}
+33.033.0
+53.6\mathbf{53.6}
+31.7\mathbf{31.7}
+57.7\mathbf{57.7}
+48.8\mathbf{48.8}
+39.239.2
+70.270.2
+47.7\mathbf{47.7}
+
+LOOM
+12×12{\times}
+180180
+88
+7.847.84
+34.8\mathbf{34.8}
+50.750.7
+30.530.5
+56.956.9
+48.648.6
+40.0\mathbf{40.0}
+70.7\mathbf{70.7}
+47.547.5
+
+Table 5: Component ablation of the ∼350{\sim}350M LOOM model with 9 loops, evaluated at training step 5,000. Each ablated variant removes one component from the full recipe; “w/o routing refresh” uses a shared router across loops, and “w/o LR” removes the Looping Residual. The best result in each column is shown in bold.
+
+Variant
+Val.ppl
+OBQA
+Wino
+ARCC
+ARCE
+HSwg
+SIQA
+PIQA
+Avg.
+
+LOOM
+18.62\mathbf{18.62}
+31.4\mathbf{31.4}
+51.151.1
+26.1\mathbf{26.1}
+43.343.3
+29.5\mathbf{29.5}
+35.835.8
+61.461.4
+39.8\mathbf{39.8}
+
+w/o Res. scale
+24.6324.63
+29.229.2
+50.150.1
+23.823.8
+42.642.6
+29.429.4
+35.935.9
+59.459.4
+38.638.6
+
+w/o Embed inject
+26.0526.05
+29.429.4
+50.250.2
+24.324.3
+43.943.9
+29.229.2
+36.236.2
+61.5\mathbf{61.5}
+39.239.2
+
+w/o MoE RMSNorm
+26.5026.50
+29.629.6
+52.1\mathbf{52.1}
+24.124.1
+43.643.6
+28.728.7
+35.535.5
+59.459.4
+39.039.0
+
+w/o Looping Residual
+19.2519.25
+30.830.8
+49.249.2
+24.224.2
+44.8\mathbf{44.8}
+29.5\mathbf{29.5}
+36.6\mathbf{36.6}
+60.260.2
+39.339.3
+
+w/o routing refresh
+19.8319.83
+30.030.0
+51.751.7
+25.425.4
+43.143.1
+29.429.4
+35.735.7
+59.259.2
+39.239.2
+
+4.3 Ablation
+
+4.3.1 Component ablation
+
+Table 5 ablates components of the ∼350{\sim}350M, 9-loop LOOM model at step 5,000, supporting two design principles. ❶ Stable recurrent states are essential for deep looping. Removing residual scaling, embedding re-injection, or MoE RMSNorm substantially increases perplexity and reduces average downstream accuracy, underscoring the need to control residual accumulation, preserve input information, and regulate activation magnitudes under repeated block reuse. ❷ Effective recurrence benefits from computational diversity and information preservation. Removing per-loop routing or the Looping Residual worsens both metrics, supporting their roles in diversifying expert computation and retaining information across iterations. Together, these results support our central claim: scaling recurrent depth requires stable hidden states and useful computation from successive loops.
+
+4.3.2 Segmented backpropagation
+
+LOOM adopts segmented backpropagation with segment length K=3K{=}3, detaching the hidden state between segments to restrict gradient propagation to the current segment. Table 6 shows that segmentation improves training stability, validation perplexity, and average downstream accuracy relative to full backpropagation. The comparison holds the architecture, training data, optimizer, and global batch size fixed. For the deepest full-backpropagation runs, the training micro-batch is reduced to fit the memory budget; these runs are therefore not matched to the segmented runs in activation memory. By bounding the backward graph within each segment, segmentation limits activation storage while preserving forward information across loops, supporting stable training at greater recurrence depths. These findings motivate its use as the default training strategy in the non-iso-FLOP experiments.
+
+Table 6: Comparison of segmented backpropagation (K=3K{=}3) and full backpropagation across loop depths on the ∼350{\sim}350M model.
+
+Loops
+Backprop
+Val.ppl
+OBQA
+Wino
+ARCC
+ARCE
+HSwg
+SIQA
+PIQA
+Avg.
+
+K=3K{=}3
+18.27\mathbf{18.27}
+31.2\mathbf{31.2}
+51.7\mathbf{51.7}
+24.2\mathbf{24.2}
+44.2\mathbf{44.2}
+29.0\mathbf{29.0}
+35.135.1
+60.360.3
+39.4\mathbf{39.4}
+
+3×3{\times}
+none
+26.6326.63
+29.229.2
+50.250.2
+23.123.1
+43.743.7
+28.428.4
+35.2\mathbf{35.2}
+60.8\mathbf{60.8}
+38.738.7
+
+K=3K{=}3
+15.35\mathbf{15.35}
+32.2\mathbf{32.2}
+50.450.4
+26.1\mathbf{26.1}
+48.0\mathbf{48.0}
+31.6\mathbf{31.6}
+36.1\mathbf{36.1}
+61.7\mathbf{61.7}
+40.9\mathbf{40.9}
+
+6×6{\times}
+none
+25.3325.33
+29.229.2
+51.5\mathbf{51.5}
+24.724.7
+43.243.2
+29.029.0
+35.735.7
+60.360.3
+39.139.1
+
+K=3K{=}3
+14.80\mathbf{14.80}
+32.0\mathbf{32.0}
+50.1\mathbf{50.1}
+27.2\mathbf{27.2}
+47.2\mathbf{47.2}
+32.4\mathbf{32.4}
+36.9\mathbf{36.9}
+62.2\mathbf{62.2}
+41.1\mathbf{41.1}
+
+9×9{\times}
+none
+81.04†81.04^{\dagger}
+25.225.2
+47.547.5
+20.620.6
+32.932.9
+25.125.1
+35.135.1
+53.453.4
+34.3†34.3^{\dagger}
+
+K=3K{=}3
+14.86\mathbf{14.86}
+32.4\mathbf{32.4}
+51.151.1
+26.4\mathbf{26.4}
+48.2\mathbf{48.2}
+32.8\mathbf{32.8}
+36.8\mathbf{36.8}
+62.1\mathbf{62.1}
+41.4\mathbf{41.4}
+
+12×12{\times}
+none
+27.5227.52
+30.830.8
+51.8\mathbf{51.8}
+23.023.0
+43.243.2
+28.328.3
+35.935.9
+59.859.8
+39.039.0
+
+5 Conclusion
+
+This paper presents LOOM, a scalable recipe for extending recurrent depth in MoE LLMs beyond the commonly used two-loop regime. Our analysis identifies hidden-state variance growth and expert selection collapse as key obstacles to deeper recurrence. LOOM addresses these obstacles through residual scaling and embedding re-injection to stabilize recurrent states, together with per-loop routers and a Looping Residual to diversify expert computation and preserve information across iterations. Experiments spanning approximately 100100M to 1.71.7B parameters and up to 6060B training tokens show stable scaling to 99–1212 loops, with the 1.71.7B model scaling to 99 loops. Under matched training FLOPs, LOOM scales to five loops while consistently achieving lower loss, providing evidence that recurrent depth offers a compute-efficient scaling axis for MoE language models.
+
+References
+
+Ainslie et al. (2023)
+J. Ainslie, J. Lee-Thorp, M. De Jong, Y. Zemlyanskiy, F. Lebrón, and S. Sanghai
+
+Gqa: training generalized multi-query transformer models from multi-head checkpoints.
+
+In Proceedings of the 2023 conference on empirical methods in natural language processing,
+
+pp. 4895–4901.
+
+Cited by: §4.1.
+
+Bisk et al. (2019)
+Y. Bisk, R. Zellers, R. L. Bras, J. Gao, and Y. Choi
+
+PIQA: reasoning about physical commonsense in natural language.
+
+External Links: 1911.11641,
+Link
+
+Cited by: §4.1.
+
+Chen et al. (2026)
+W. Chen, T. Li, W. Huang, Y. Yin, L. Shang, and C. Qin
+
+LoopMoE: unifying iterative computation with mixture-of-experts for language modeling.
+
+arXiv preprint arXiv:2606.04438.
+
+Cited by: §2.
+
+Clark et al. (2018)
+P. Clark, I. Cowhey, O. Etzioni, T. Khot, A. Sabharwal, C. Schoenick, and O. Tafjord
+
+Think you have solved question answering? try arc, the ai2 reasoning challenge.
+
+arXiv preprint arXiv:1803.05457.
+
+Cited by: §4.1.
+
+Csordás et al. (2024)
+R. Csordás, K. Irie, J. Schmidhuber, C. Potts, and C. D. Manning
+
+Moeut: mixture-of-experts universal transformers.
+
+Advances in Neural Information Processing Systems 37, pp. 28589–28614.
+
+Cited by: §2.
+
+Dai et al. (2024)
+D. Dai, C. Deng, C. Zhao, R. Xu, H. Gao, D. Chen, J. Li, W. Zeng, X. Yu, Y. Wu, et al.
+
+Deepseekmoe: towards ultimate expert specialization in mixture-of-experts language models.
+
+In Proceedings of the 62nd annual meeting of the association for computational linguistics (volume 1: Long papers),
+
+pp. 1280–1297.
+
+Cited by: §4.1.
+
+Dehghani et al. (2018)
+M. Dehghani, S. Gouws, O. Vinyals, J. Uszkoreit, and Ł. Kaiser
+
+Universal transformers.
+
+arXiv preprint arXiv:1807.03819.
+
+Cited by: §1,
+§2.
+
+Fan et al. (2025)
+Y. Fan, Y. Du, K. Ramchandran, and K. Lee
+
+Looped transformers for length generalization.
+
+In International Conference on Learning Representations,
+
+Vol. 2025, pp. 14502–14520.
+
+Cited by: §1.
+
+Fedus et al. (2022)
+W. Fedus, B. Zoph, and N. Shazeer
+
+Switch transformers: scaling to trillion parameter models with simple and efficient sparsity.
+
+Journal of Machine Learning Research 23 (120), pp. 1–39.
+
+Cited by: §1,
+§2.
+
+Fu et al. (2026)
+R. Fu, Z. Yang, J. Zhang, J. Ma, H. Chen, Y. Li, and Y. Chang
+
+Simply stabilizing the loop via fully looped transformer.
+
+arXiv preprint arXiv:2605.18797.
+
+Cited by: §2.
+
+Gao et al. (2026)
+Z. Gao, Y. Chen, Y. Xiao, X. Yang, R. Tao, J. Zhou, and B. Dai
+
+Loop the loopies!.
+
+arXiv preprint arXiv:2607.16051.
+
+Cited by: §1,
+§4.2.1.
+
+Geiping et al. (2025)
+J. Geiping, S. McLeish, N. Jain, J. Kirchenbauer, S. Singh, B. Bartoldson, B. Kailkhura, A. Bhatele, and T. Goldstein
+
+Scaling up test-time compute with latent reasoning: a recurrent depth approach.
+
+Advances in Neural Information Processing Systems 38, pp. 41340–41391.
+
+Cited by: §1,
+§1,
+§2,
+§2.
+
+Giannou et al. (2023)
+A. Giannou, S. Rajput, J. Sohn, K. Lee, J. D. Lee, and D. Papailiopoulos
+
+Looped transformers as programmable computers.
+
+In International Conference on Machine Learning,
+
+pp. 11398–11442.
+
+Cited by: §1.
+
+Hao et al. (2024)
+S. Hao, S. Sukhbaatar, D. Su, X. Li, Z. Hu, J. Weston, and Y. Tian
+
+Training large language models to reason in a continuous latent space.
+
+arXiv preprint arXiv:2412.06769.
+
+Cited by: §1.
+
+Hoffmann et al. (2022)
+J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. d. L. Casas, L. A. Hendricks, J. Welbl, A. Clark, et al.
+
+Training compute-optimal large language models.
+
+arXiv preprint arXiv:2203.15556.
+
+Cited by: §1.
+
+Hu et al. (2024)
+S. Hu, Y. Tu, X. Han, C. He, G. Cui, X. Long, Z. Zheng, Y. Fang, Y. Huang, W. Zhao, et al.
+
+Minicpm: unveiling the potential of small language models with scalable training strategies.
+
+arXiv preprint arXiv:2404.06395.
+
+Cited by: §4.1.
+
+Jiang et al. (2024)
+A. Q. Jiang, A. Sablayrolles, A. Roux, A. Mensch, B. Savary, C. Bamford, D. S. Chaplot, D. d. l. Casas, E. B. Hanna, F. Bressand, et al.
+
+Mixtral of experts.
+
+arXiv preprint arXiv:2401.04088.
+
+Cited by: §4.1.
+
+Jolicoeur-Martineau (2025)
+A. Jolicoeur-Martineau
+
+Less is more: recursive reasoning with tiny networks.
+
+arXiv preprint arXiv:2510.04871.
+
+Cited by: §2.
+
+Kaplan et al. (2020)
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei
+
+Scaling laws for neural language models.
+
+arXiv preprint arXiv:2001.08361.
+
+Cited by: §1.
+
+Lab et al. (2026)
+N. Lab, C. Yang, C. Huang, F. Lan, H. Chen, H. Zhou, H. Song, J. Cao, J. Zhu, J. Niu, et al.
+
+Nanbeige4. 2-3b: unlocking agentic capabilities in a compact model.
+
+arXiv preprint arXiv:2607.22083.
+
+Cited by: §1,
+§4.2.1.
+
+Lan et al. (2019)
+Z. Lan, M. Chen, S. Goodman, K. Gimpel, P. Sharma, and R. Soricut
+
+Albert: a lite bert for self-supervised learning of language representations.
+
+arXiv preprint arXiv:1909.11942.
+
+Cited by: §2.
+
+Lee et al. (2026)
+R. Lee, J. Biloki, E. J. Hu, and J. May
+
+Sparse layers are critical to scaling looped language models.
+
+arXiv preprint arXiv:2605.09165.
+
+Cited by: §2.
+
+Li et al. (2024)
+P. Li, L. Yin, and S. Liu
+
+Mix-ln: unleashing the power of deeper layers by combining pre-ln and post-ln.
+
+arXiv preprint arXiv:2412.13795.
+
+Cited by: §2.
+
+Loshchilov and Hutter (2017)
+I. Loshchilov and F. Hutter
+
+Decoupled weight decay regularization.
+
+arXiv preprint arXiv:1711.05101.
+
+Cited by: §4.1.
+
+Mihaylov et al. (2018)
+T. Mihaylov, P. Clark, T. Khot, and A. Sabharwal
+
+Can a suit of armor conduct electricity? a new dataset for open book question answering.
+
+In Proceedings of the 2018 conference on empirical methods in natural language processing,
+
+pp. 2381–2391.
+
+Cited by: §4.1.
+
+Movahedi et al. (2026)
+S. Movahedi, V. Milovanović, S. L. Feigin, A. Theus, T. Hofmann, V. Boeva, T. K. Rusch, and A. Orvieto
+
+Fixed-point reasoners: stable and adaptive deep looped transformers.
+
+arXiv preprint arXiv:2606.18206.
+
+Cited by: §2,
+§2.
+
+Noci et al. (2022)
+L. Noci, S. Anagnostidis, L. Biggio, A. Orvieto, S. P. Singh, and A. Lucchi
+
+Signal propagation in transformers: theoretical perspectives and the role of rank collapse.
+
+Advances in Neural Information Processing Systems 35, pp. 27198–27211.
+
+Cited by: §1,
+§2.
+
+Penedo et al. (2024)
+G. Penedo, H. Kydlíček, A. Lozhkov, M. Mitchell, C. Raffel, L. Von Werra, T. Wolf, et al.
+
+The fineweb datasets: decanting the web for the finest text data at scale.
+
+Advances in Neural Information Processing Systems 37, pp. 30811–30849.
+
+Cited by: §4.1.
+
+Sakaguchi et al. (2021)
+K. Sakaguchi, R. L. Bras, C. Bhagavatula, and Y. Choi
+
+Winogrande: an adversarial winograd schema challenge at scale.
+
+Communications of the ACM 64 (9), pp. 99–106.
+
+Cited by: §4.1.
+
+Sap et al. (2019)
+M. Sap, H. Rashkin, D. Chen, R. Le Bras, and Y. Choi
+
+Social iqa: commonsense reasoning about social interactions.
+
+In Proceedings of the 2019 conference on empirical methods in natural language processing and the 9th international joint conference on natural language processing (EMNLP-IJCNLP),
+
+pp. 4463–4473.
+
+Cited by: §4.1.
+
+Saunshi et al. (2025)
+N. Saunshi, N. Dikkala, Z. Li, S. Kumar, and S. J Reddi
+
+Reasoning with latent thoughts: on the power of looped transformers.
+
+In International Conference on Learning Representations,
+
+Vol. 2025, pp. 14855–14881.
+
+Cited by: §1,
+§2.
+
+Shazeer et al. (2017)
+N. Shazeer, A. Mirhoseini, K. Maziarz, A. Davis, Q. Le, G. Hinton, and J. Dean
+
+Outrageously large neural networks: the sparsely-gated mixture-of-experts layer.
+
+arXiv preprint arXiv:1701.06538.
+
+Cited by: §1,
+§2.
+
+Shazeer (2020)
+N. Shazeer
+
+Glu variants improve transformer.
+
+arXiv preprint arXiv:2002.05202.
+
+Cited by: §4.1.
+
+Su et al. (2024)
+J. Su, M. Ahmed, Y. Lu, S. Pan, W. Bo, and Y. Liu
+
+Roformer: enhanced transformer with rotary position embedding.
+
+Neurocomputing 568, pp. 127063.
+
+Cited by: §4.1.
+
+Sun et al. (2025)
+W. Sun, X. Song, P. Li, L. Yin, Y. Zheng, and S. Liu
+
+The curse of depth in large language models.
+
+Advances in Neural Information Processing Systems 38, pp. 163104–163136.
+
+Cited by: §1,
+§1,
+§2,
+§3.1.
+
+Team et al. (2026)
+K. Team, G. Chen, Y. Zhang, J. Su, W. Xu, S. Pan, Y. Wang, Y. Wang, G. Chen, B. Yin, et al.
+
+Attention residuals.
+
+arXiv preprint arXiv:2603.15031.
+
+Cited by: §2.
+
+Touvron et al. (2023)
+H. Touvron, T. Lavril, G. Izacard, X. Martinet, M. Lachaux, T. Lacroix, B. Rozière, N. Goyal, E. Hambro, F. Azhar, et al.
+
+Llama: open and efficient foundation language models.
+
+arXiv preprint arXiv:2302.13971.
+
+Cited by: §4.1.
+
+Wang et al. (2025a)
+G. Wang, J. Li, Y. Sun, X. Chen, C. Liu, Y. Wu, M. Lu, S. Song, and Y. A. Yadkori
+
+Hierarchical reasoning model.
+
+External Links: 2506.21734,
+Link
+
+Cited by: §2.
+
+Wang et al. (2026a)
+S. Wang, B. Li, G. Zhang, W. Huang, S. Yan, and J. Li
+
+On the residual scaling of looped transformers: stability and transferability.
+
+arXiv preprint arXiv:2606.18524.
+
+Cited by: §1,
+§2,
+§2,
+§3.1,
+§3.1.
+
+Wang et al. (2026b)
+S. Wang, G. Zhang, K. Luo, Y. Wu, S. Liu, J. Liu, W. Huang, S. Yan, and J. Li
+
+SMELT: scaling laws for compute-matched moe looped transformers.
+
+arXiv preprint arXiv:2609.01343.
+
+Cited by: §1,
+§2,
+§4.2.1.
+
+Wang et al. (2025b)
+Z. Wang, R. Pan, J. Yao, R. Csordas, L. Li, L. Yin, J. Wu, T. Zhang, M. Li, and S. Liu
+
+Chain-of-experts: unlocking the communication power of mixture-of-experts models.
+
+arXiv preprint arXiv:2506.18945.
+
+Cited by: §2,
+§2.
+
+Xie et al. (2025)
+Z. Xie, Y. Wei, H. Cao, C. Zhao, C. Deng, J. Li, D. Dai, H. Gao, J. Chang, K. Yu, et al.
+
+Mhc: manifold-constrained hyper-connections.
+
+arXiv preprint arXiv:2512.24880.
+
+Cited by: §2.
+
+Xiong et al. (2020)
+R. Xiong, Y. Yang, D. He, K. Zheng, S. Zheng, C. Xing, H. Zhang, Y. Lan, L. Wang, and T. Liu
+
+On layer normalization in the transformer architecture.
+
+In International conference on machine learning,
+
+pp. 10524–10533.
+
+Cited by: §4.1.
+
+Zellers et al. (2019)
+R. Zellers, A. Holtzman, Y. Bisk, A. Farhadi, and Y. Choi
+
+Hellaswag: can a machine really finish your sentence?.
+
+In Proceedings of the 57th annual meeting of the association for computational linguistics,
+
+pp. 4791–4800.
+
+Cited by: §4.1.
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+
+  
+    Instructions for reporting errors
+
+    We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+
+    
+      Click the "Report Issue" (
+            
+          ) button, located in the page header.
+
+    
+    Tip: You can select the relevant text first, to include it in your report.
+
+    Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+
+    Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+  
+
+  
+    
+      
+        We gratefully acknowledge support from
+        our major funders,
+        member institutions, ,
+        and all contributors.
+      
+
+      
+        About
+        ·
+        Help
+        ·
+        Contact
+        ·
+        Subscribe
+        ·
+        Copyright
+        ·
+        Privacy
+        ·
+        Accessibility
+        ·
+        Operational Status (opens in new tab)
+      
+    
+
+    
+      Major funding support from

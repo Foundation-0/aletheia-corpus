@@ -37,14 +37,14 @@ index 0000000..8015e12
 +```
 diff --git a/studies/exact_farkas_delsarte_bench/REPORT.md b/studies/exact_farkas_delsarte_bench/REPORT.md
 new file mode 100644
-index 0000000..326043e
+index 0000000..85f0f00
 --- /dev/null
 +++ b/studies/exact_farkas_delsarte_bench/REPORT.md
 @@ -0,0 +1,79 @@
 +# Technical Report: Exact-$\mathbb{Q}$ Farkas & Delsarte Dual-Certificate Verification and Monotonic Wall-Clock Benchmark
 +
 +- **Study Bundle:** `studies/exact_farkas_delsarte_bench/`
-+- **Execution Regime:** Pure Python 3 stdlib (exact arithmetic strictly via `int`, `fractions.Fraction`, `math.gcd`, `math.isqrt`; stdlib CLI/IO/AST/policy modules `argparse`, `ast`, `collections.deque`, `hashlib`, `json`, `os`, `pathlib.Path`, `re`, `stat`, `sys`, `time.perf_counter_ns`, `typing`, `unicodedata`), single-thread CPU-only (`CUDA_VISIBLE_DEVICES=""`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`), monotonic wall-clock `time.perf_counter_ns` (not `process_time_ns`), `energy_power_status = UNCONTROLLED_LAPTOP_NOT_CLAIMED` (zero power or energy telemetry claimed or reported).
++- **Execution Regime:** Pure Python 3 stdlib (exact arithmetic strictly via `int`, `fractions.Fraction`, `math.gcd`, `math.isqrt`; stdlib CLI/IO/AST/policy modules `argparse`, `ast`, `collections.deque`, `errno.{EISDIR,ENXIO}`, `hashlib`, `json`, `os`, `pathlib.Path`, `re`, `stat`, `sys`, `time.perf_counter_ns`, `typing`, `unicodedata`), single-thread CPU-only (`CUDA_VISIBLE_DEVICES=""`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`), monotonic wall-clock `time.perf_counter_ns` (not `process_time_ns`), `energy_power_status = UNCONTROLLED_LAPTOP_NOT_CLAIMED` (zero power or energy telemetry claimed or reported).
 +- **Canonical Self-Bound & Pinned Artifacts:**
 +  - Deterministic certificate: `exact_farkas_delsarte_certificate.json` (`payload_sha256 = 2b619307fd3cc0b12636921152f9d2ee4b0d5102bbefeef776b57aa8fef92cd3`, `certificate_sha256 = 29b99332981c2ad709a7d778e42b60cc82c1f73cc8697788239e4db129335673`).
 +  - Live integer-nanosecond benchmark receipt: `wallclock_benchmark_receipt.json` (`payload_sha256 = 9e6aab8c060200595a2dfd2c8bbe9a000f65bb9db9f2652e1f101893115c6a9d`, `benchmark_sha256 = ddb8d4f75ecd3eda8cffb4329a8b0a778a7a6985dd3094e98692dab2cfcdc6f9`).
@@ -55,7 +55,7 @@ index 0000000..326043e
 +
 +`verify_exact_farkas_delsarte.py` runs an internal closed-allowlist AST self-audit (`verify_ast_purity`) over non-symlink source bytes (`read_regular_bytes_nofollow(Path(__file__))`) during every `--write` and `--check`:
 +- Counts all visited AST nodes (`visited_nodes > 0`), wraps malformed-source `SyntaxError`/`ValueError` fail-closed (`AST_SYNTAX_ERROR`), and rejects `ast.Div` (`/` and `/=`), `ast.FloorDiv` (`//` and `//=`), `ast.Mod` (`%` and `%=`), `ast.FormattedValue.format_spec` (`f"{1:.3f}"`), `float`/`complex` literals, bare `Name` bindings for `float`/`complex`/`format`/`divmod`/`round`/`open`/`memoryview`/`eval`/`exec`/`getattr`/`__import__`/`__builtins__`, negative or non-constant exponents in `ast.Pow` (`**` and `**=`) and 2-argument positional `pow(...)`, reflection/formatting/dunder attributes (`.real`, `.imag`, `.conjugate`, `cast`, `literal_eval`, `__class__`, `__base__`, `__bases__`, `__mro__` outside the exact `_is_float_or_complex` `GeneratorExp`, `__subclasses__`, `__globals__`, `__format__`, `__truediv__`, `__floordiv__`, `__mod__`, `__pow__`, `__float__`, `__complex__`, `__getattribute__`, `__getattr__`, `__dict__`, `from_float`, `from_decimal`, `fromhex`, `as_integer_ratio`, `format`, `format_map`, `modules`, `time`, `perf_counter`, `sleep`), unallowlisted imports/from-imports/wildcards/relative imports/import aliases (closed allowlists `ALLOWED_IMPORT_MODULES`, `ALLOWED_FROM_IMPORTS`, `ALLOWED_MODULE_ATTRS`), unguarded `json.loads(...)` lacking `ast.Name`-bound `parse_float=` and `parse_constant=`, local value-position aliasing or rebinding of `Fraction`/`pow`/`type`/`math`/`sys`/`time`/`json`/`os`, 1-argument or string/starred `Fraction(...)`, and bare `assert`s.
-+- Strict JSON loading (`load_strict_json` + `read_regular_bytes_nofollow` / `write_regular_bytes_nofollow`) enforces `O_NOFOLLOW | O_NONBLOCK` + `fstat(S_ISREG)` symlink/FIFO/directory refusal, `1 MiB` (`MAX_FILE_BYTES`) streaming byte cap, pre-`json.loads` raw nesting depth cap (`_check_json_raw_depth` + iterative `check_json_tree_clean`, `MAX_JSON_DEPTH = 32`), `MAX_INT_DIGITS = 1024` integer and rational digit bounds, `object_pairs_hook` duplicate-key rejection, zero floats/NaN/Inf, host path leak rejection, and NUL/control-char-stripped linear-time power/energy telemetry rejection (`RAPL`/`NVML`/`nvidia-smi`/`j/tok`/`W/tok`/`energy: 12`/SI units). Callers (`check_certificate_artifact` and `check_benchmark_artifact`) additionally enforce closed top-level and nested key allowlists, `--require-pinned` SHA-256 verification across CLI modes (rejected fail-closed on live `--benchmark`), and exact raw-bytes SHA-256 parity against canonical serialization.
++- Strict JSON loading (`load_strict_json` + `read_regular_bytes_nofollow` / `write_regular_bytes_nofollow`) enforces `O_NOFOLLOW | O_NONBLOCK` + `ENXIO`/`EISDIR`/`fstat(S_ISREG)` symlink/FIFO/directory refusal, `1 MiB` (`MAX_FILE_BYTES`) streaming byte cap, pre-`json.loads` raw nesting depth cap (`_check_json_raw_depth` + iterative `check_json_tree_clean`, `MAX_JSON_DEPTH = 32`), `MAX_INT_DIGITS = 1024` integer and rational digit bounds, `object_pairs_hook` duplicate-key rejection, zero floats/NaN/Inf, host path leak rejection, and NUL/control-char-stripped linear-time power/energy telemetry rejection (`RAPL`/`NVML`/`nvidia-smi`/`j/tok`/`W/tok`/`energy: 12`/SI units). Callers (`check_certificate_artifact` and `check_benchmark_artifact`) additionally enforce closed top-level and nested key allowlists, `--require-pinned` SHA-256 verification across CLI modes (rejected fail-closed on live `--benchmark`), and exact raw-bytes SHA-256 parity against canonical serialization.
 +
 +---
 +
@@ -117,8 +117,8 @@ index 0000000..326043e
 +
 +## 4. Adversarial Refusal & Mutation Verification Summary
 +
-+- **Refusal Suite (`test_exact_farkas_delsarte_r5.py`):** Kills sign-flipped duals (`-1/10^9`), `1/10^9` primal/dual/gap violations (both `"max_le"` and `"min_ge"` + sparse Quotient-LP + Farkas), ragged Farkas matrices, negative/duplicate `active_cols`/`active_rows`, out-of-range sparse goal/edge vertices, non-`Fraction` float injection across all inputs, inexact Bareiss division, non-canonical `parse_q_str` and `1024`-digit integer/rational limits, exact `1/1` permutation retention, all `133` AST impurity controls (`132` source snippets + non-string rejection), `93` forbidden energy-claim payloads (`0` false positives on `54` clean values + linear-time CPU-timed ReDoS stress guard), pre-`json.loads` and iterative JSON depth caps (`32` pass / `33`, `500`, & `5000` fail), `O_NOFOLLOW | O_NONBLOCK` symlink/FIFO/directory/device/`1 MiB` read/write refusal, duplicate JSON keys, closed nested allowlists, pinned SHA mismatches across all CLI modes, exact nanosecond accounting tampers, and `rc == 2` I/O failures.
-+- **Exhaustive Mutation & `BoolOp` Coverage (External Verifier Runs):** `284 / 284 = 100.0%` killed (`0` survived, `null_mutant = passed`, `truncated = False`) on both default and `--guards require_ok`, plus `66 / 66 = 100.0%` whole-file AST `BoolOp` kill rate.
++- **Refusal Suite (`test_exact_farkas_delsarte_r5.py`):** Kills sign-flipped duals (`-1/10^9`), `1/10^9` primal/dual/gap violations (both `"max_le"` and `"min_ge"` + sparse Quotient-LP + Farkas), ragged Farkas matrices, negative/duplicate `active_cols`/`active_rows`, out-of-range sparse goal/edge vertices, non-`Fraction` float injection across all inputs, inexact Bareiss division, non-canonical `parse_q_str` and `1024`-digit integer/rational limits, exact `1/1` permutation retention, all `136` AST impurity controls (`135` source snippets + non-string rejection), `93` forbidden energy-claim payloads (`0` false positives on `54` clean values + linear-time CPU-timed ReDoS stress guard), pre-`json.loads` and iterative JSON depth caps (`32` pass / `33`, `500`, & `5000` fail), `O_NOFOLLOW | O_NONBLOCK` symlink/unread-FIFO/open-FIFO/directory/device/`1 MiB` read/write refusal, duplicate JSON keys, closed nested allowlists, pinned SHA mismatches across all CLI modes, exact nanosecond accounting tampers, and `rc == 2` I/O failures.
++- **Exhaustive Mutation & `BoolOp` Coverage (External Verifier Runs):** `288 / 288 = 100.0%` killed (`0` survived, `null_mutant = passed`, `truncated = False`) on both default and `--guards require_ok`, plus `66 / 66 = 100.0%` whole-file AST `BoolOp` kill rate.
 +- **CI Integration:** `tests/test_exact_farkas_delsarte_bench.py` runs automatically under `.github/workflows/verify.yml` with `--require-pinned` without modifying any existing repository file or `SHA256SUMS`.
 diff --git a/studies/exact_farkas_delsarte_bench/exact_farkas_delsarte_certificate.json b/studies/exact_farkas_delsarte_bench/exact_farkas_delsarte_certificate.json
 new file mode 100644
@@ -318,10 +318,10 @@ index 0000000..6f89c43
 +}
 diff --git a/studies/exact_farkas_delsarte_bench/test_exact_farkas_delsarte_r5.py b/studies/exact_farkas_delsarte_bench/test_exact_farkas_delsarte_r5.py
 new file mode 100644
-index 0000000..e560c87
+index 0000000..9c905b4
 --- /dev/null
 +++ b/studies/exact_farkas_delsarte_bench/test_exact_farkas_delsarte_r5.py
-@@ -0,0 +1,1044 @@
+@@ -0,0 +1,1087 @@
 +"""Adversarial R5 and full mutation-killing test suite for verify_exact_farkas_delsarte.py.
 +
 +Pure Python 3 stdlib, zero bare asserts, runs cleanly under -I -B, -I -O -B, and -I -B -W error.
@@ -440,6 +440,7 @@ index 0000000..e560c87
 +
 +    def test_hardened_ast_purity_guard_and_negative_controls(self) -> None:
 +        clean_src = (
++            "from errno import EISDIR, ENXIO\n"
 +            "from fractions import Fraction\n"
 +            "from math import gcd, isqrt\n"
 +            "from time import perf_counter_ns\n"
@@ -528,6 +529,9 @@ index 0000000..e560c87
 +            ("from sys import modules\n", "AST_FORBIDDEN_IMPORT"),
 +            ("from time import perf_counter\n", "AST_FORBIDDEN_IMPORT"),
 +            ("from time import perf_counter_ns as pcn\n", "AST_FORBIDDEN_IMPORT"),
++            ("import errno\n", "AST_FORBIDDEN_IMPORT"),
++            ("from errno import EPERM\n", "AST_FORBIDDEN_IMPORT"),
++            ("from errno import ENXIO as e\n", "AST_FORBIDDEN_IMPORT"),
 +            ("x = math.log(2)\n", "AST_FORBIDDEN_MODULE_ATTR"),
 +            ("m = sys.modules['math']\n", "AST_FORBIDDEN_MODULE_ATTR"),
 +            ("t = time.perf_counter()\n", "AST_FORBIDDEN_MODULE_ATTR"),
@@ -757,6 +761,8 @@ index 0000000..e560c87
 +                    mod.load_strict_json(p)
 +
 +            # File size cap (exact boundary passes, +1 fails), non-regular dir/FIFO, symlinks, & OSErrors
++            self.assertEqual(mod._READ_NOFOLLOW_FLAGS & os.O_NONBLOCK, os.O_NONBLOCK)
++            self.assertEqual(mod._WRITE_NOFOLLOW_FLAGS & os.O_NONBLOCK, os.O_NONBLOCK)
 +            p.write_bytes(b'{"ok": "123456"}')
 +            self.assertEqual(mod.load_strict_json(p, max_bytes=16)[0], {"ok": "123456"})
 +            with self.assertRaisesRegex(mod.CertVerifyError, "FILE_TOO_LARGE"):
@@ -767,6 +773,16 @@ index 0000000..e560c87
 +            os.mkfifo(str(fifo_p))
 +            with self.assertRaisesRegex(mod.CertVerifyError, "NOT_REGULAR_FILE"):
 +                mod.read_regular_bytes_nofollow(fifo_p)
++            with self.assertRaisesRegex(mod.CertVerifyError, "NOT_REGULAR_FILE"):
++                mod.write_regular_bytes_nofollow(tdp, b"{}")
++            with self.assertRaisesRegex(mod.CertVerifyError, "NOT_REGULAR_FILE"):
++                mod.write_regular_bytes_nofollow(fifo_p, b"{}")
++            fifo_rd = os.open(str(fifo_p), os.O_RDONLY | os.O_NONBLOCK)
++            try:
++                with self.assertRaisesRegex(mod.CertVerifyError, "NOT_REGULAR_FILE"):
++                    mod.write_regular_bytes_nofollow(fifo_p, b"{}")
++            finally:
++                os.close(fifo_rd)
 +            sym_p = tdp.joinpath("sym.json")
 +            os.symlink(str(p), str(sym_p))
 +            with self.assertRaisesRegex(mod.CertVerifyError, "SYMLINK_FORBIDDEN"):
@@ -779,9 +795,14 @@ index 0000000..e560c87
 +            with patch("os.write", return_value=0):
 +                with self.assertRaisesRegex(mod.CertVerifyError, "IO_SHORT_WRITE"):
 +                    mod.write_regular_bytes_nofollow(w_p, b"{}")
++            with patch("os.write", side_effect=OSError("io fail")):
++                with self.assertRaisesRegex(mod.CertVerifyError, "JSON_WRITE_ERROR"):
++                    mod.write_regular_bytes_nofollow(w_p, b"{}")
 +            with patch("os.open", side_effect=PermissionError("denied")):
 +                with self.assertRaisesRegex(mod.CertVerifyError, "JSON_READ_ERROR"):
 +                    mod.load_strict_json(p)
++                with self.assertRaisesRegex(mod.CertVerifyError, "JSON_WRITE_ERROR"):
++                    mod.write_regular_bytes_nofollow(w_p, b"{}")
 +            with patch("os.read", side_effect=OSError("io fail")):
 +                with self.assertRaisesRegex(mod.CertVerifyError, "JSON_READ_ERROR"):
 +                    mod.load_strict_json(p)
@@ -1151,7 +1172,29 @@ index 0000000..e560c87
 +            self.assertIn("SYMLINK_FORBIDDEN", err_sw.getvalue())
 +            self.assertEqual(sentinel.read_text(encoding="utf-8"), "KEEP")
 +
-+            # IO error on unwritable destination exits cleanly with rc == 2
++            # IO error on unwritable destination, unread FIFO, and directory exits cleanly with rc == 2
++            fifo_out = Path(td).joinpath("out.fifo")
++            os.mkfifo(str(fifo_out))
++            proc_fifo = subprocess.run(
++                [sys.executable, "-I", "-B", str(STUDY_DIR.joinpath("verify_exact_farkas_delsarte.py")), "--write", str(fifo_out)],
++                capture_output=True,
++                text=True,
++                timeout=5,
++                check=False,
++            )
++            self.assertEqual(proc_fifo.returncode, 2)
++            self.assertIn("NOT_REGULAR_FILE", proc_fifo.stderr)
++
++            proc_dir = subprocess.run(
++                [sys.executable, "-I", "-B", str(STUDY_DIR.joinpath("verify_exact_farkas_delsarte.py")), "--write", td],
++                capture_output=True,
++                text=True,
++                timeout=5,
++                check=False,
++            )
++            self.assertEqual(proc_dir.returncode, 2)
++            self.assertIn("NOT_REGULAR_FILE", proc_dir.stderr)
++
 +            bad_out = Path(td).joinpath("missing_dir", "cert.json")
 +            err_io = io.StringIO()
 +            with patch("sys.stderr", err_io):
@@ -1368,10 +1411,10 @@ index 0000000..e560c87
 +    unittest.main()
 diff --git a/studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py b/studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py
 new file mode 100644
-index 0000000..8c26401
+index 0000000..4fc4cf5
 --- /dev/null
 +++ b/studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py
-@@ -0,0 +1,1696 @@
+@@ -0,0 +1,1707 @@
 +"""Exact-Q Farkas & Delsarte Dual-Certificate Verifier and Wall-Clock Benchmark.
 +
 +Pure Python 3 stdlib, zero-float, zero-ast.Div verifier and monotonic wall-clock CPU benchmark unifying:
@@ -1390,6 +1433,7 @@ index 0000000..8c26401
 +import argparse
 +import ast
 +from collections import deque
++from errno import EISDIR, ENXIO
 +from fractions import Fraction
 +import hashlib
 +import json
@@ -1413,7 +1457,7 @@ index 0000000..8c26401
 +MAX_FILE_BYTES = 1024 * 1024
 +MAX_INT_DIGITS = 1024
 +_READ_NOFOLLOW_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-+_WRITE_NOFOLLOW_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
++_WRITE_NOFOLLOW_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_NONBLOCK
 +
 +PINNED_CERTIFICATE_SHA256 = "29b99332981c2ad709a7d778e42b60cc82c1f73cc8697788239e4db129335673"
 +PINNED_BENCHMARK_SHA256 = "ddb8d4f75ecd3eda8cffb4329a8b0a778a7a6985dd3094e98692dab2cfcdc6f9"
@@ -1474,6 +1518,7 @@ index 0000000..8c26401
 +ALLOWED_FROM_IMPORTS: Dict[str, frozenset[str]] = {
 +    "__future__": frozenset({"annotations"}),
 +    "collections": frozenset({"deque"}),
++    "errno": frozenset({"EISDIR", "ENXIO"}),
 +    "fractions": frozenset({"Fraction"}),
 +    "math": frozenset({"gcd", "isqrt"}),
 +    "pathlib": frozenset({"Path"}),
@@ -1932,9 +1977,14 @@ index 0000000..8c26401
 +
 +
 +def write_regular_bytes_nofollow(path: Path, data: bytes) -> None:
-+    """Write bytes refusing symlink targets and non-regular destinations via O_NOFOLLOW."""
++    """Write bytes refusing symlink targets and non-regular destinations via O_NOFOLLOW|O_NONBLOCK."""
 +    require_ok(not path.is_symlink(), "SYMLINK_FORBIDDEN")
-+    fd = os.open(str(path), _WRITE_NOFOLLOW_FLAGS, 0o644)
++    try:
++        fd = os.open(str(path), _WRITE_NOFOLLOW_FLAGS, 0o644)
++    except OSError as exc:
++        if exc.errno in (ENXIO, EISDIR):
++            raise CertVerifyError("NOT_REGULAR_FILE") from exc
++        raise CertVerifyError("JSON_WRITE_ERROR") from exc
 +    try:
 +        require_ok(stat.S_ISREG(os.fstat(fd).st_mode), "NOT_REGULAR_FILE")
 +        written = 0
@@ -1943,6 +1993,10 @@ index 0000000..8c26401
 +            n = os.write(fd, data[written:])
 +            require_ok(n > 0, "IO_SHORT_WRITE")
 +            written += n
++    except CertVerifyError:
++        raise
++    except OSError as exc:
++        raise CertVerifyError("JSON_WRITE_ERROR") from exc
 +    finally:
 +        os.close(fd)
 +

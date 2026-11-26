@@ -1,0 +1,164 @@
+"""Minimal inference for OpenTSLM-LFM3-1.7B-ECG: ask a question about a 12-lead ECG.
+
+    reader = EcgReader("path/to/snapshot")             # or a Hugging Face repo id
+    out = reader.ask(ecg, "Does this ECG show ...?", ["yes", "no"])
+    print(out["rationale"], out["answer"])
+
+`ecg` is a 10 s, 12-lead recording sampled at 500 Hz in millivolts, shape (5000, 12) or (12, 5000), leads in the
+standard order I, II, III, aVR, aVL, aVF, V1-V6 (for example `wfdb.rdrecord(...).p_signal` on a PTB-XL "_hr" record).
+
+The prompt layout, normalisation and soft-prompt construction reproduce the OpenTSLM-SoftPrompt training code
+(github.com/nathanrchn/OpenTSLM, scripts/lfm3) exactly; the model was trained with this layout.
+"""
+
+import json
+import math
+import os
+import re
+
+import numpy as np
+import torch
+from safetensors.torch import load_file
+from torch import nn
+
+LEADS = ["I", "II", "III", "aVR", "aVL", "aVF", "V1", "V2", "V3", "V4", "V5", "V6"]
+
+# note the space before the first newline: the training prompt has it
+PRE_PROMPT = "You are an expert cardiologist analyzing an ECG (electrocardiogram). " + """
+
+Clinical Context: {context}
+
+Your task is to examine the ECG signal and answer the following medical question:
+
+Question: {question}
+
+Instructions:
+- Begin by analyzing the time series without assuming a specific answer.
+- Think step-by-step about what the observed patterns suggest regarding the cardiac condition.
+- Write your rationale as a single, natural paragraph — do not use bullet points, numbered steps, or section headings.
+- Do **not** mention any final answer until the very end.
+- Consider the ECG morphology, intervals, and any abnormalities that relate to the question."""
+
+POST_PROMPT = """
+Based on your analysis of the ECG data, select your answer from the following options:
+{options}
+
+- Make sure that your last word is the answer. You MUST end your response with "Answer: "
+"""
+
+
+class Projector(nn.Module):
+    def __init__(self, input_dim, output_dim):
+        super().__init__()
+        self.projector = nn.Sequential(nn.LayerNorm(input_dim), nn.Linear(input_dim, output_dim), nn.GELU(),
+                                       nn.Dropout(0.0))
+
+    def forward(self, x):
+        return self.projector(x)
+
+
+def _device():
+    if torch.cuda.is_available():
+        return "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
+class EcgReader:
+    def __init__(self, path, device=None, dtype=None):
+        from chronos import Chronos2Pipeline
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        if not os.path.isdir(path):
+            from huggingface_hub import snapshot_download
+
+            path = snapshot_download(path)
+        self.device = device or _device()
+        self.dtype = dtype or (torch.float32 if self.device == "cpu" else torch.bfloat16)
+        self.cfg = json.load(open(os.path.join(path, "ts_config.json")))
+
+        self.tokenizer = AutoTokenizer.from_pretrained(os.path.join(path, "llm"))
+        self.llm = AutoModelForCausalLM.from_pretrained(os.path.join(path, "llm"), dtype=self.dtype,
+                                                        trust_remote_code=True).to(self.device).eval()
+        self.encoder = Chronos2Pipeline.from_pretrained(os.path.join(path, "encoder"), device_map=self.device).model
+        self.encoder.float().eval()
+        self.context = self.encoder.chronos_config.context_length
+        self.patch = self.encoder.chronos_config.input_patch_size
+        self.merge = self.cfg["merge_tokens"]
+        self.projector = Projector(self.encoder.config.d_model * self.merge, self.llm.config.hidden_size)
+        self.projector.load_state_dict(load_file(os.path.join(path, "projector.safetensors")))
+        self.projector.to(self.device).eval()
+
+    # ---- prompt construction (same as training) ----
+    def _leads(self, ecg):
+        ecg = np.asarray(ecg, dtype=np.float64)
+        if ecg.shape[0] == 12 and ecg.shape[1] != 12:
+            ecg = ecg.T
+        if ecg.ndim != 2 or ecg.shape[1] != 12:
+            raise ValueError(f"expected a 12-lead ECG, got shape {ecg.shape}")
+        texts, series = [], []
+        for i, name in enumerate(LEADS):
+            lead = ecg[:, i]
+            mean, std = float(np.mean(lead)), float(np.std(lead))
+            norm = (lead - mean) / std if std > 1e-6 else lead - mean
+            texts.append(f"This is ECG Lead {name}, it has mean {mean:.4f} and std {std:.4f}:")
+            # training stored the normalised leads as float16
+            series.append(torch.tensor(norm.astype(np.float16), dtype=torch.float32))
+        return texts, series
+
+    def _text(self, s):
+        ids = self.tokenizer(s, add_special_tokens=False, return_tensors="pt").input_ids.to(self.device)
+        return self.llm.get_input_embeddings()(ids)[0]
+
+    @torch.no_grad()
+    def _ecg_tokens(self, series):
+        n_max = max(len(x) for x in series)
+        ctx = torch.full((len(series), n_max), float("nan"))
+        for k, x in enumerate(series):
+            x = x[-self.context:]
+            ctx[k, n_max - len(x):] = x
+        hidden = self.encoder.encode(context=ctx.to(self.device),
+                                     group_ids=torch.zeros(len(series), dtype=torch.long, device=self.device))[0][0]
+        out, m = [], self.merge
+        for k, x in enumerate(series):
+            n = math.ceil(min(len(x), self.context) / self.patch)
+            h = hidden[k, -(n + 2):-1].float()  # n patch tokens + [REG]
+            if m > 1:
+                patches, reg = h[:-1], h[-1:]
+                pad = (-n) % m
+                if pad:
+                    patches = torch.cat([patches.new_zeros(pad, patches.size(1)), patches])
+                h = torch.cat([patches.reshape(-1, m * patches.size(1)), reg.repeat(1, m)])
+            out.append(self.projector(h).to(self.dtype))
+        return out
+
+    @torch.no_grad()
+    def embed(self, ecg, question, options, clinical_context="12-lead ECG recording.", continuation=""):
+        texts, series = self._leads(ecg)
+        pre = PRE_PROMPT.format(context=clinical_context, question=question)
+        post = POST_PROMPT.format(options=", ".join(options)).strip() + continuation
+        parts = [self.llm.get_input_embeddings()(torch.tensor([self.tokenizer.bos_token_id], device=self.device)),
+                 self._text(pre)]
+        for t, e in zip(texts, self._ecg_tokens(series)):
+            parts += [self._text(t), e]
+        parts.append(self._text(post))
+        return torch.cat(parts).unsqueeze(0)
+
+    @torch.no_grad()
+    def _generate(self, embeds, max_new_tokens):
+        out = self.llm.generate(inputs_embeds=embeds, attention_mask=torch.ones(embeds.shape[:2], device=self.device,
+                                dtype=torch.long), max_new_tokens=max_new_tokens, do_sample=False,
+                                eos_token_id=self.tokenizer.eos_token_id, pad_token_id=self.tokenizer.eos_token_id)
+        return self.tokenizer.decode(out[0], skip_special_tokens=True)
+
+    def ask(self, ecg, question, options, clinical_context="12-lead ECG recording.", max_new_tokens=None):
+        """Greedy rationale + answer. Returns {"rationale", "answer"}."""
+        budget = max_new_tokens or self.cfg.get("max_new_tokens", 368)
+        text = self._generate(self.embed(ecg, question, options, clinical_context), budget)
+        if "Answer:" not in text:  # out of budget: let the model state its answer (as in evaluation)
+            cont = text.rstrip() + " Answer:"
+            tail = self._generate(self.embed(ecg, question, options, clinical_context, continuation=cont), 48)
+            text = cont + tail.split("\n")[0]
+        rationale, _, answer = text.rpartition("Answer:")
+        return {"rationale": rationale.strip(), "answer": re.sub(r"[.\s]+$", "", answer.strip())}

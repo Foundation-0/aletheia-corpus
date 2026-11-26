@@ -1,0 +1,2909 @@
+When Does Sparsity Mitigate the Curse of Depth in LLMs
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+Abstract
+
+1 Introduction
+
+2 Variance Propagation and Curse of Depth
+
+Experimental Setup
+
+Last-Layer Variance
+
+Causal Score
+
+Permutation Score
+
+Usefulness Score
+
+Main Observation
+
+3 Sparsity as Variance Regularizer
+
+3.1 Theoretical Analysis
+
+3.2 Implicit and Explicit Sparsity
+
+3.2.1 Implicit Sparsity
+
+Weight Decay
+
+Sequence Length
+
+3.2.2 Explicit Sparsity
+
+Grouped Query Attention
+
+Mixture of Experts
+
+4 Verification of Variance Dampening
+
+4.1 Implicit Sparsity
+
+4.1.1 Weight Decay
+
+Experimental Settings
+
+Main Observation
+
+4.1.2 Sequence Length
+
+Experimental Settings
+
+Main Observation
+
+4.2 Explicit Sparsity
+
+4.2.1 Grouped Query Attention
+
+Experimental Settings
+
+Main Observation
+
+4.2.2 Mixture of Experts
+
+Experimental Settings
+
+Main Observation
+
+5 Sparsity as an Enabler for Depth
+
+6 Related Work
+
+6.1 The Curse of Depth
+
+6.2 Sparsity in Neural Networks
+
+7 Limitations
+
+8 Conclusion
+
+References
+
+A Additional Results
+
+A.1 Variance Across All Depths
+
+A.2 Variance of Different Blocks
+
+A.3 Jacobian Matrices of Different Layers
+
+A.4 Kurtosis Analysis
+
+Per-Dimension Kurtosis
+
+Layer-Level Aggregation
+
+A.5 Attention Sparsity Across Different Evaluation Lengths
+
+A.6 Attention Entropy
+
+A.7 Extended Variance Trajectories
+
+A.8 Sensitivity Analysis
+
+A.9 Model Initialization
+
+B Proofs and Mathematical background
+
+B.1 Proof of Theorem 
+
+B.2 Attention Based Sparsity as variance Regularizer
+
+B.3 Proof of Theorem 
+
+B.4 Weight Decay Variance Control: Theory and Proof
+
+B.5 Sequence Length Variance Control: Theory and Proof
+
+B.6 Mixture of Experts Variance Analysis: Theory and Proof
+
+B.7 MoE Jacobian Norm Scaling under Uniform Top-kk Routing
+
+C Experimental Settings
+
+C.1 Depth Control Experiments
+
+C.2 Weight Decay Experiments
+
+C.3 Sequence Length Experiments
+
+C.4 Group Query Attention Experiments
+
+C.5 Mixture of Expert Experiments
+
+C.6 Ablation Experiments
+
+C.7 Weight Decay
+
+C.8 Sequence Length
+
+C.9 Grouped Query Attention
+
+C.10 Mixture of Experts
+
+  
+    License: arXiv.org perpetual non-exclusive license
+  
+  
+arXiv:2603.15389v2 [cs.CL] 27 Jun 2026
+
+When Does Sparsity Mitigate the Curse of Depth in LLMs
+
+Dilxat Muhtar
+
+Affiliation: Max Planck Institute for Intelligent Systems
+
+Affiliation: ELLIS Institute Tübingen
+
+Affiliation: Tübingen AI Center
+
+Correspondence to: pumpkindilxat@gmail.com
+
+  
+Xinyuan Song
+
+Affiliation: Emory University
+
+  
+Sebastian Pokutta
+
+Affiliation: Zuse Institute Berlin
+
+Affiliation: Technical University of Berlin
+
+  
+Max Zimmer
+
+Affiliation: Zuse Institute Berlin
+
+Affiliation: Technical University of Berlin
+
+  
+Nico Pelleriti
+
+Affiliation: Zuse Institute Berlin
+
+Affiliation: Technical University of Berlin
+
+  
+Thomas Hofmann
+
+Affiliation: ETH Zürich
+
+  
+Shiwei Liu
+
+Affiliation: Max Planck Institute for Intelligent Systems
+
+Affiliation: ELLIS Institute Tübingen
+
+Affiliation: Tübingen AI Center
+
+Correspondence to: sliu@tue.ellis.eu
+
+Abstract
+    
+Recent work has demonstrated the curse of depth in large language models (LLMs), where later layers contribute less to learning and representation than earlier layers.
+Such under-utilization is linked to the accumulated growth of variance in Pre-Layer Normalization, which can push deep blocks toward near-identity behavior.
+In this paper, we provide evidence that sparsity-like mechanisms can dampen variance propagation and are associated with improved depth utilization
+Our investigation covers two sources of sparsity: (i) implicit sparsity, which emerges from training and data conditions, including weight sparsity induced by weight decay and attention sparsity induced by long-context inputs; and (ii) explicit sparsity, which is enforced by architectural design, including key/value-sharing in Grouped-Query Attention and expert-activation sparsity in Mixture-of-Experts.
+Our claim is thoroughly supported by controlled depth-scaling experiments and targeted layer effectiveness interventions.
+Across settings, we observe a consistent relationship: mechanisms with reduced effective interaction density tend to exhibit lower output variance and better layer differentiation.
+We eventually distill our findings into a practical rule-of-thumb recipe for training depth-effective LLMs, yielding a notable 4.6 accuracy improvement on downstream tasks.
+Our results suggest that sparsity-like design choices are an important and previously underemphasized factor in effective depth scaling for LLMs.
+Code is available at https://github.com/pUmpKin-Co/SparsityAndCoD.
+
+  
+
+1 Introduction
+
+Although LLMs exhibit remarkable capabilities, growing evidence shows that later Transformer layers are frequently under-utilized, contributing little to final performance (Gromov et al., 2024; Men et al., 2025; Csordás et al., 2025).
+For instance, recent studies demonstrate that skipping layers in LLMs incurs negligible performance degradation (Lad et al., 2024; Yang et al., 2024; Ma et al., 2024a).
+This phenomenon reveals layer redundancy that, while enabling model compression through layer pruning (Li et al., 2025a; Dumitru et al., 2024; Yin et al., 2023; Zheng et al., 2025), indicates inefficient utilization of training resources (Du et al., 2024; Kapl et al., 2025; Kamigaito et al., 2025).
+
+Figure 1: Progressive performance gains when scaling the 1.2B model to depth L=32L=32 via stacking with various ”sparsity” modules. 
+
+Sun et al. (2025) have recently summarized this phenomenon as the curse of depth (CoD) and identified variance propagation as a key underlying cause of this ineffectiveness.
+In widely adopted Pre-Layer Normalization (Pre-LN) architectures (Xiong et al., 2020; Kan et al., 2025; Wang et al., 2022), output variance tends to grow sub-exponentially with model depth (Sun et al., 2025; Takase et al., 2023).
+As variance accumulates, the magnitude of the residual stream dwarfs the updates provided by individual layers, causing deep layers to become functionally ineffective as their Jacobians approach the identity.
+Consequently, the community has largely focused on explicit variance control to mitigate this accumulation, such as Scaled Initialization (Zhang et al., 2019; Luther and Seung, 2019; Takase et al., 2023), LayerNorm Scaling (Sun et al., 2025), advanced residual connections (Zhu et al., 2025; Xie et al., 2025), and alternative normalization like Mix-LN (Li et al., 2024; Cai et al., 2025; Ding et al., 2021; Wang et al., 2024).
+
+In parallel, a second trend has emerged in modern LLMs: the widespread adoption of sparse computation.
+We use the term sparsity broadly here to include mechanisms that reduce effective interaction density, parameter participation, activation mass, or independent computational paths.
+Contemporary architectures increasingly incorporate sparsity at multiple levels: Mixture of Experts (MoE) activates only parameter subsets (Liu et al., 2025; Yang et al., 2025), Grouped Query Attention (GQA) reduces attention density (Ainslie et al., 2023; Shazeer, 2019), and extended sequence lengths naturally induce sparse attention patterns (Yuan et al., 2025; Xiao et al., 2023).
+While these innovations are typically justified by efficiency gains, their impact on variance propagation dynamics remains poorly understood.
+Intriguingly, these two approaches may be more deeply connected than previously recognized.
+Prior study has documented ”signal collapse” in certain sparse networks, where variance diminishes as connection density decreases (Dey et al., 2024; Dey et al., 2025), suggesting that sparsity might inherently regulate variance.
+This observation raises a compelling question:
+could sparsity—whether explicitly enforced through architecture or implicitly induced through training—serve as an intrinsic mechanism for mitigating the CoD by regulating variance propagation?
+
+In this work, we provide both theoretical and empirical evidence that sparsity serves as an intrinsic variance regulator that mitigates the CoD.
+We begin by characterizing the CoD through controlled experiments.
+We train models from scratch across varying depths (12 to 32 layers) while holding all other hyperparameters constant.
+To quantify layer effectiveness, we introduce three metrics: (1) Causal Score measures how much removing a layer disrupts subsequent layer representations; (2) Permutation Score quantifies layer interchangeability; and (3) Usefulness Score evaluates each layer’s contribution to final performance.
+We then provide a formalization of how sparsity counteracts depth-induced variance accumulation. We analyze two distinct paradigms: implicit sparsity, i.e., weight sparsity induced through weight decay and attention sparsity caused by long-context input; and explicit sparsity, i.e., enforced via GQA-style key/value sharing and sparse MoE routing. We systematically compare variance propagation and layer effectiveness across: (a) weight decay strengths, (b) sequence length scaling, (c) different GQA configurations (varying number of query groups), and (d) two MoE model scales (2B and 7B parameters) alongside their dense counterparts.
+Across all settings, we observe a consistent pattern: increased sparsity correlates with reduced output variance and improved layer effectiveness.
+Finally, we distill our findings into a practical rule of thumb for training depth-effective LLMs.
+By integrating complementary sparsity mechanisms, we train a 32-layer, 1.2B-parameter model that achieves stronger performance and improved layer effectiveness compared with a naively trained 32-layer baseline (Figure 1).
+
+The main contributions are summarized as follows:
+
+• 
+
+We leverage three metrics, i.e., Causal Score, Permutation Score, and Usefulness Score, to quantify layer effectiveness. Using controlled depth-scaling experiments, we show that deeper models exhibit degraded layer utilization, providing empirical evidence of the curse of depth.
+
+• 
+
+We show that both implicit sparsity (e.g., weight decay and long-context inputs) and explicit sparsity (e.g., Mixture of Experts and Grouped Query Attention) mitigate residual-stream variance propagation, consistently reducing variance accumulation and improving layer effectiveness.
+
+• 
+
+We distill our findings into a simple rule-of-thumb for training depth-effective LLMs. combining complementary sparsity mechanisms yields a notable 4.6 accuracy gain on downstream tasks.
+
+2 Variance Propagation and Curse of Depth
+
+(a) Last-layer variance
+
+(b) ‖J−I‖F||J-I||_{F} (Frobenius norm)
+
+(c) Layer effectiveness
+
+Figure 2: 
+(a) Last-layer variance increases with depth under controlled width (note: total parameter count varies across depths).
+(b) Jacobian Frobenius norm ‖J−I‖F||J-I||_{F}.
+(d) Layers in deeper models exhibit lower effectiveness (usefulness and causality) and higher redundancy (permutation scores).
+
+(a) L=12L=12
+
+(b) L=16L=16
+
+(c) L=24L=24
+
+(d) L=32L=32
+
+Figure 3: Jacobian matrices at layers {10,14,22,30}\{10,14,22,30\} for L∈{12,16,24,32}L\in\{12,16,24,32\}.
+
+In a Pre-LN (Xiong et al., 2020; Wang et al., 2024) Transformer block at layer ℓ\ell, the forward pass applies layer normalization before the transformation:
+
+𝐱ℓ+1=𝐱ℓ+ℱ⁡(LN​(𝐱ℓ)),\mathbf{x}_{\ell+1}=\mathbf{x}_{\ell}+\mathcal{F}(\text{LN}(\mathbf{x}_{\ell})),
+
+(2.1)
+
+where 𝐱ℓ∈ℝd\mathbf{x}_{\ell}\in\mathbb{R}^{d} is the input to layer ℓ\ell, ℱ⁡(⋅)\mathcal{F}(\cdot) denotes either a Multi-Head Attention (MHA) or FFN module, and LN​(⋅)\text{LN}(\cdot) is layer normalization.
+
+Lemma 1 (gradient converge to identity (Sun et al., 2025) Theorem 3.3).
+
+For a Pre-LN Transformer with LL layers using Equations (2.1),
+assuming that the input vectors, intermediate vectors, and parameter follow independent zero-mean Gaussian distributions, and that σxℓ2\sigma^{2}_{x_{\ell}} grows exponentially, then the partial derivative ∂yL∂x1\frac{\partial y_{L}}{\partial x_{1}} can be written as:
+
+∂yL∂x1=∏ℓ=1L−1(∂yℓ∂xℓ′⋅∂xℓ′∂xℓ).\frac{\partial y_{L}}{\partial x_{1}}=\prod_{\ell=1}^{L-1}\left(\frac{\partial y_{\ell}}{\partial x^{\prime}_{\ell}}\cdot\frac{\partial x^{\prime}_{\ell}}{\partial x_{\ell}}\right).
+
+(2.2)
+
+We define the intermediate state xℓ′∈ℝdx^{\prime}_{\ell}\in\mathbb{R}^{d} as the post-attention, pre-FFN residual state: xℓ′:=xℓ+Attnℓ​(xℓ)x^{\prime}_{\ell}:=x_{\ell}+\mathrm{Attn}_{\ell}(x_{\ell}), and the block output as
+yℓ:=xℓ′+FFNℓ​(xℓ′)y_{\ell}:=x^{\prime}_{\ell}+\mathrm{FFN}_{\ell}(x^{\prime}_{\ell}). The Euclidean norm of the upper bound for Equation (2.2) is given as follows:
+
+σxℓ2∼exp⁡(ℓ),‖∂yL∂x1‖2≤M,\sigma^{2}_{x_{\ell}}\sim\exp(\ell),\quad\left\|\frac{\partial y_{L}}{\partial x_{1}}\right\|_{2}\leq M,
+
+(2.3)
+
+From Lemma 1, under conditions of exponential variance growth, the Jacobian norm ‖∂yL∂x1‖2\left\|\frac{\partial y_{L}}{\partial x_{1}}\right\|_{2} remains uniformly bounded by MM as L→∞L\to\infty, with MM denoting the asymptotic limit to which the gradient norm converges.
+Therefore, depth alone does not necessarily cause gradient instability: the bounded Jacobian norm suggests that the Transformer can remain stable in norm as depth increases.
+Consequently, when LL is very large, deeper layer transformations approach identity mappings from xℓx_{\ell} to yℓy_{\ell}, restricting expressivity and the model’s ability to learn nontrivial mappings.
+
+Experimental Setup
+
+To verify the accumulation of variance with model depth and examplify the CoD, we conduct controlled experiments using Pre-LN architectures.
+To isolate depth effects, we vary only the number of layers from 12 to 32, keeping all other architectural and training configurations fixed across experiments.
+For each configuration, we perform a learning rate sweep and report results for the best-performing setting on validation data.
+We track last-layer output variance during training and define three metrics to quantify layer effectiveness.
+To verify Jacobian convergence to identity, we measure each layer’s Frobenius deviation ‖J−I‖F\|J-I\|_{F}.
+Details are provided in Section C.1.
+
+Last-Layer Variance
+
+For hidden states 𝐡L∈ℝn×d\mathbf{h}_{L}\in\mathbb{R}^{n\times d}, we compute variance across dimensions, averaged over tokens:
+
+Var(L)=1n∑i=1nVar(𝐡L,i,:)=1n​d∑i=1n∑j=1d(hL,i,j−h¯L,i)2,\displaystyle\tiny\text{Var}(L)=\frac{1}{n}\sum_{i=1}^{n}\text{Var}(\mathbf{h}_{L,i,:})=\frac{1}{nd}\sum_{i=1}^{n}\sum_{j=1}^{d}\left(h_{L,i,j}-\bar{h}_{L,i}\right)^{2},
+
+(2.4)
+
+where h¯L,i=1d​∑jhL,i,j\bar{h}_{L,i}=\frac{1}{d}\sum_{j}h_{L,i,j} is the per-token mean.
+High variance indicates signal accumulation across depth, causing layer gradient to become negligible (Sun et al., 2025)
+
+Causal Score
+
+The causal score measures how much each layer influences the computations of all subsequent layers (Csordás et al., 2025).
+For a model with NN layers and hidden states 𝐡ℓ\mathbf{h}_{\ell} at layer ℓ\ell, we define the causal effect of layer ss on layer ℓ>s\ell>s as:
+
+C⁡(s,ℓ)=‖(𝐡ℓ+1−𝐡ℓ)−(𝐡¯ℓ+1−𝐡¯ℓ)‖2‖𝐡ℓ+1−𝐡ℓ‖2,\small C(s,\ell)=\frac{\|(\mathbf{h}_{\ell+1}-\mathbf{h}_{\ell})-(\bar{\mathbf{h}}_{\ell+1}-\bar{\mathbf{h}}_{\ell})\|_{2}}{\|\mathbf{h}_{\ell+1}-\mathbf{h}_{\ell}\|_{2}},
+
+(2.5)
+
+where 𝐡ℓ\mathbf{h}_{\ell} denotes hidden states in the baseline model, and 𝐡¯ℓ\bar{\mathbf{h}}_{\ell} denotes hidden states when layer ss is skipped.
+The global causal score aggregates these effects across all layer pairs:
+
+Scausal=1N⋅1N∑s=0N−1[1N−s−1∑ℓ=s+1N−1C(s,ℓ)],\small S_{\text{causal}}=\frac{1}{\sqrt{N}}\cdot\frac{1}{N}\sum_{s=0}^{N-1}\left[\frac{1}{N-s-1}\sum_{\ell=s+1}^{N-1}C(s,\ell)\right],
+
+(2.6)
+
+where 1/N1/\sqrt{N} normalizes for model depth.
+Higher causal scores indicate critical layers whose removal affects subsequent layers, while lower scores suggest minimal impact and potential redundancy.
+
+Permutation Score
+
+The permutation score quantifies layer specialization by measuring performance degradation when layer positions are swapped (Kapl et al., 2025).
+For layers ℓ1\ell_{1} and ℓ2\ell_{2}, the pairwise permutation score is:
+
+P⁡(ℓ1,ℓ2)=|ℒ⁡(M)−ℒ⁡(Mswap​(ℓ1,ℓ2))||ℒ⁡(M)|,\small P(\ell_{1},\ell_{2})=\frac{|\mathcal{L}(M)-\mathcal{L}(M_{\text{swap}(\ell_{1},\ell_{2})})|}{|\mathcal{L}(M)|},
+
+(2.7)
+
+where ℒ⁡(M)\mathcal{L}(M) is the baseline loss and ℒ⁡(Mswap​(ℓ1,ℓ2))\mathcal{L}(M_{\text{swap}(\ell_{1},\ell_{2})}) is the loss after swapping.
+The global permutation score averages over all possible layer pairs:
+
+Spermutation=2N⁡(N−1)​∑ℓ1=0N−1∑ℓ2=ℓ1+1N−1P⁡(ℓ1,ℓ2).\small S_{\text{permutation}}=\frac{2}{N(N-1)}\sum_{\ell_{1}=0}^{N-1}\sum_{\ell_{2}=\ell_{1}+1}^{N-1}P(\ell_{1},\ell_{2}).
+
+(2.8)
+
+Higher scores indicate that layers are less interchangeable, while scores near zero suggest redundancy.
+
+Usefulness Score
+
+The usefulness score quantifies each layer’s contribution through linear approximation (Kapl et al., 2025; Csordás et al., 2025; Sun et al., 2025).
+This approach measures the degree of nonlinearity each layer contributes, which is a fundamental indicator of computation beyond linear mappings.
+
+For each layer ℓ\ell, we collect input-output pairs {(𝐱i,𝐲i)}i=1N\{(\mathbf{x}_{i},\mathbf{y}_{i})\}_{i=1}^{N} and fit an optimal linear approximation via least-squares.
+We then measure performance degradation when replacing layer ℓ\ell with this linear transformation:
+
+Δ​ℒℓ=ℒ⁡(Mℓlinear)−ℒ⁡(M).\Delta\mathcal{L}_{\ell}=\mathcal{L}(M_{\ell}^{\text{linear}})-\mathcal{L}(M).
+
+(2.9)
+
+The global usefulness score measures the fraction of layers with significant (>α>\alpha) performance impact:
+
+Suseful=1L∑ℓ=1L𝟙[ℒ⁡(Mℓlinear)ℒ⁡(M)>1+α],\small S_{\text{useful}}=\frac{1}{L}\sum_{\ell=1}^{L}\mathbbm{1}\left[\frac{\mathcal{L}(M_{\ell}^{\text{linear}})}{\mathcal{L}(M)}>1+\alpha\right],
+
+(2.10)
+
+where we set α=0.1\alpha=0.1.
+This quantifies the model’s effective nonlinear depth—the fraction of layers performing meaningful nonlinear transformations.
+Higher scores indicate efficient depth utilization; lower scores reveal redundancy.
+
+Main Observation
+
+We observe a consistent empirical association from variance accumulation to diminished layer effectiveness.
+Figure 2(a) shows that variance grows substantially with depth, aligning with (Sun et al., 2025).
+This variance accumulation is accompanied by Jacobian matrices toward identity mapping: Figure 2(b) reveals that the Frobenius norm ‖J−I‖F||J-I||_{F} decreases with depth, while Figure 3 shows increasingly diagonal-dominant Jacobian patterns in deeper models, supporting Lemma 1.
+Consequently, layer effectiveness deteriorates: Figure 2(c) demonstrates that all three score progressively decline, with Usefulness dropping from 0.75 (L=12L=12) to 0.53 (L=32L=32).
+While L=32L=32 achieves better performance (Table 1) with more effective layers (18 vs. 12 for L=12L=12), it exhibits severe inefficiency: using 2.56×2.56\times more parameters while having 14 low-effectiveness layers, exemplifying CoD where most layers contribute minimally despite consuming substantial training compute.
+Additional analyses are provided in Sections A.1, A.2, A.3 and A.4.
+
+3 Sparsity as Variance Regularizer
+
+Having established that variance propagation is a contributor to CoD, we now investigate sparsity as a mechanism to control variance accumulation.
+
+Table 1: Evaluation results for models with different depths. E/W represents effective layers (E) versus low-effectiveness layers (W) as measured by the usefulness score (Section 2).
+
+DepthLL
+# of Param.
+E/W
+PPL↓\downarrow
+MMLU
+ARC-C
+ARC-E
+Hellaswag
+
+L=12
+900M
+12/0
+13.72
+24.20
+30.89
+58.96
+47.24
+
+L=16
+1.2B
+13/3
+13.65
+25.20
+31.72
+60.45
+47.24
+
+L=24
+1.7B
+15/9
+13.53
+26.39
+32.59
+61.24
+47.50
+
+L=32
+2.3B
+18/14
+13.47
+27.52
+34.22
+61.74
+48.63
+
+3.1 Theoretical Analysis
+
+Sparsity acts as a variance regularizer in residual stacks by attenuating the energy passed to each layer update.
+The following lemma quantifies this effect: the per-layer variance gain scales as αℓ​ρℓ\alpha_{\ell}\rho_{\ell}, so smaller mask density ρℓ\rho_{\ell} yields slower variance growth with depth. To isolate the effect of reduced interaction density, we first analyze a simplified residual recursion. This result should be read as an abstract proxy model rather than a faithful description of Transformer dynamics.
+
+Theorem 1 (Sparsity reduces variance propagation in residual-depth).
+
+Let {rℓ}ℓ=0L\{r_{\ell}\}_{\ell=0}^{L} follow the residual-depth recursion
+
+rℓ+1=rℓ+uℓ,uℓ:=Wℓ(Dℓrℓ),ℓ=0,…,L−1,r_{\ell+1}=r_{\ell}+u_{\ell},\quad u_{\ell}:=W_{\ell}\bigl(D_{\ell}r_{\ell}\bigr),\qquad\ell=0,\dots,L-1,
+
+(3.1)
+
+where rℓ∈ℝdr_{\ell}\in\mathbb{R}^{d}, Dℓ∈ℝd×dD_{\ell}\in\mathbb{R}^{d\times d} is a diagonal 00-11 mask, and Wℓ∈ℝd×dW_{\ell}\in\mathbb{R}^{d\times d} is a random linear map.
+Assume that for each ℓ\ell, WℓW_{\ell} is independent of (rℓ,Dℓ)(r_{\ell},D_{\ell}) and satisfies the second-moment bound and that the mask satisfies the density bound
+
+𝔼⁡[‖Wℓ​x‖22]≤αℓ​‖x‖22,𝔼⁡[‖Dℓ​x‖22]≤ρℓ​‖x‖22\mathbb{E}\left[\|W_{\ell}x\|_{2}^{2}\right]\leq\alpha_{\ell}\|x\|_{2}^{2},\quad\mathbb{E}\left[\|D_{\ell}x\|_{2}^{2}\right]\leq\rho_{\ell}\|x\|_{2}^{2}
+
+(3.2)
+
+for all x∈ℝdx\in\mathbb{R}^{d}, and for some ρℓ∈[0,1]\rho_{\ell}\in[0,1]. If αℓ≤α\alpha_{\ell}\leq\alpha and ρℓ≤ρ<1\rho_{\ell}\leq\rho<1 for all ℓ\ell, then the residual variance satisfies
+
+Var⁡(rL)≤Var⁡(r0)​∏ℓ=0L−1(1+αℓ​ρℓ)2=O​(1+α​ρ)2​L.\displaystyle\small\mathrm{Var}(r_{L})\leq\mathrm{Var}(r_{0})\prod_{\ell=0}^{L-1}\Bigl(1+\sqrt{\alpha_{\ell}\rho_{\ell}}\Bigr)^{2}=O\Bigl(1+\sqrt{\alpha\rho}\Bigr)^{2L}.
+
+(3.3)
+
+The proof is provided in B.1. Theorem 1 shows that the variance bound depends on sparsity only through ρℓ\rho_{\ell}: smaller ρℓ\rho_{\ell} (sparser DℓD_{\ell}) yields a smaller per-layer factor (1+αℓ​ρℓ)2(1+\sqrt{\alpha_{\ell}\rho_{\ell}})^{2}, and therefore a smaller upper bound on Var⁡(rL)\mathrm{Var}(r_{L}). Hence, sparsity (captured by ρℓ\rho_{\ell}) directly controls variance: smaller ρℓ\rho_{\ell} yields a smaller bound on Var⁡(rL)\mathrm{Var}(r_{L}) across depth.
+We observe empirically that ρℓ\rho_{\ell} can also be mitigated through training-induced sparsity patterns.
+It is important to note, however, that the theoretical result in Theorem 1 relies on the assumption that the weight WℓW_{\ell} is independent of the sparsity masking variables (rℓ,Dℓ)(r_{\ell},D_{\ell}). When sparsity is induced during training, the weights and sparsity patterns become inherently coupled, meaning this strict independence no longer holds. Nevertheless, Theorem 1 provides a useful conceptual approximation for understanding how emergent sparsity restrains variance accumulation in practice.
+
+3.2 Implicit and Explicit Sparsity
+
+Motivated by our theoretical analysis, we identify specific sparsity dimensions for experimental investigation.
+We categorize sparsity into implicit sparsity and explicit sparsity.
+
+3.2.1 Implicit Sparsity
+
+Implicit sparsity refers to sparsity induced dynamically during training.
+This includes sparsity from regularization (weight decay (Krogh and Hertz, 1991; Loshchilov and Hutter, 2019)), activation functions (ReLU (Glorot et al., 2011; Hayou et al., 2019; Ma et al., 2024b)), and input-dependent mechanisms (dropout (Srivastava et al., 2014), attention patterns (Vaswani, 2017)) that drive parameters or activations toward negligible values (Frankle and Carbin, 2018; Chen et al., 2020; Ma et al., 2025).
+We investigate two implicit sparsity dimensions:
+(1) weight decay,
+and
+(2) sequence length scaling.
+
+Weight Decay
+
+Weight decay applies L2L_{2} regularization to model parameters, adding penalty term λ​‖W‖22\lambda\|W\|_{2}^{2} to the loss function (Loshchilov and Hutter, 2019).
+This drives small-magnitude parameters toward zero, inducing sparsity without structural constraints.
+We quantify the induced sparsity by measuring the fraction of effectively zero parameters.
+For a trained model with parameter set Θ\Theta, we define:
+
+Sparsity(Θ;ϵ)=1|Θ|∑w∈Θ𝟙[|w|<ϵ],\text{Sparsity}(\Theta;\epsilon)=\frac{1}{|\Theta|}\sum_{w\in\Theta}\mathbbm{1}[|w|<\epsilon],
+
+(3.4)
+
+where ϵ\epsilon is a threshold and 𝟙​[⋅]\mathbbm{1}[\cdot] is the indicator function.
+
+Weight decay provides a simple variance-control effect during training. Under the decoupled update, it contracts the contribution of the initialization over time and limits the variance injected by stochastic gradients, which together reduce the variance of downstream layer outputs (Theorem 3). Moreover, in the stable regime 0<η​λ≤10<\eta\lambda\leq 1, increasing λ\lambda tightens this control, yielding smaller output variance. We therefore interpret weight decay as an optimization-induced implicit regularizer that stabilizes activations by suppressing parameter variance throughout training. The formal statement and proof are deferred to Appendix B.4.
+
+Sequence Length
+
+Sequence length scaling induce implicit sparsity in attention mechanisms through positional bias and softmax normalization (Su et al., 2024; Xiao et al., 2023; Zhang et al., 2023).
+Position embeddings like RoPE (Su et al., 2024) introduce distance-dependent attention decay that the dot product decreases with relative distance.
+As sequence length TT increases, this distance penalty causes attention to concentrate on a subset of positions with favorable relative distances.
+Softmax normalization over longer sequences produces more peaked distributions, concentrating attention on top-scoring positions while suppressing others toward zero (Xiao et al., 2023; Zhang et al., 2023; Yuan et al., 2025).
+We quantify attention sparsity by measuring the fraction of near-zero attention weights.
+For attention weights 𝐀ℓ,h∈ℝT×T\mathbf{A}_{\ell,h}\in\mathbb{R}^{T\times T} at layer ℓ\ell and head hh, we compute the sparsity at threshold ϵ\epsilon as:
+
+Sparsityℓ,h(ϵ)=1T2∑i=1T∑j=1T𝟙[Ai,j<ϵ],\small\text{Sparsity}_{\ell,h}(\epsilon)=\frac{1}{T^{2}}\sum_{i=1}^{T}\sum_{j=1}^{T}\mathbbm{1}[A_{i,j}<\epsilon],
+
+(3.5)
+
+where 𝟙​[⋅]\mathbbm{1}[\cdot] is the indicator function.
+This measures the percentage of attention weights below ϵ\epsilon.
+The global attention sparsity aggregates across all layers and heads:
+
+Sparsityglobal​(ϵ)=1L⋅H​∑ℓ=1L∑h=1HSparsityℓ,h​(ϵ)\small\text{Sparsity}_{\text{global}}(\epsilon)=\frac{1}{L\cdot H}\sum_{\ell=1}^{L}\sum_{h=1}^{H}\text{Sparsity}_{\ell,h}(\epsilon)
+
+(3.6)
+
+where LL is the number of layers and HH is the number of attention heads per layer.
+
+Beyond inducing sparsity, longer sequences average out stochasticity in attention output (Theorem 4; see Appendix B.5 for details): under the uniform-attention approximation, the output behaves like an average over TT independent value coordinates, so variance decreases inversely with TT.
+
+3.2.2 Explicit Sparsity
+
+Explicit sparsity refers to architectural constraints that hard-code sparsity patterns into the model structure, ensuring that a predetermined fraction of connections or computational paths are absent by design (Ainslie et al., 2023; Dai et al., 2024; Fedus et al., 2022; Abnar et al., 2025).
+Unlike implicit sparsity that emerges dynamically during training, explicit sparsity is fixed at model initialization through architectural choices.
+In this study, we examine two prominent forsm of explicit sparsity in LLM design: (1) Grouped Query Attention (GQA), and (2) Mixture of Experts (MoE).
+
+(a) Last-layer variance
+
+(b) Weight Sparsity (ϵ\epsilon=1×10−11\times 10^{-1})
+
+(c) Weight Sparsity (ϵ\epsilon=1×10−21\times 10^{-2})
+
+(d) Weight Sparsity (ϵ\epsilon=1×10−41\times 10^{-4})
+
+Figure 4: 
+(a) Variance decreases with stronger weight decay.
+(b)-(d) Weight sparsity (fraction of weights <ϵ<\epsilon) increases with weight decay at thresholds ϵ∈{10−1,10−2,10−4}\epsilon\in\{10^{-1},10^{-2},10^{-4}\}.
+
+Grouped Query Attention
+
+GQA (Ainslie et al., 2023; Shazeer, 2019) reduces attention computation by sharing key-value heads across multiple query heads.
+In standard multi-head attention with HH heads, each head maintains independent query (𝐐h\mathbf{Q}_{h}), key (𝐊h\mathbf{K}_{h}), and value (𝐕h\mathbf{V}_{h}) projections.
+GQA partitions the HH query heads into GG groups, where all queries in a group share the same key-value:
+
+Attentionh​(𝐐h,𝐊⌊h/G⌋,𝐕⌊h/G⌋).\text{Attention}_{h}(\mathbf{Q}_{h},\mathbf{K}_{\lfloor h/G\rfloor},\mathbf{V}_{\lfloor h/G\rfloor}).
+
+(3.7)
+
+This reduces the number of independent key-value computations from HH to H/GH/G.
+
+Beyond computational efficiency, GQA and MQA can also be interpreted as adding a variance-reduction effect at the final attention output. Under uniform attention weights and independent, zero-mean value rows, each attention head averages over nn value vectors, so the per-coordinate variance is on the order of σV2/n\sigma_{V}^{2}/n. When the outputs from GG heads are further averaged and treated as approximately independent across heads, this aggregation introduces an additional factor of 1/G1/G. Therefore, in this idealized setting, both GQA and MQA lead to an output variance scaling of approximately σV2/(G​n)\sigma_{V}^{2}/(Gn).
+
+Mixture of Experts
+
+MoE introduces sparsity by replacing dense FFN layers with multiple expert networks, activating only kk out of EE experts per token (Fedus et al., 2022; Bai et al., 2023; Dai et al., 2024; Bi et al., 2024).
+Specifically, a gating network routes each token to its top-kk experts:
+
+𝐡out=∑i∈Top-​k​(𝐖g​𝐱)gi​(𝐱)⋅Experti​(𝐱)\mathbf{h}_{\text{out}}=\sum_{i\in\text{Top-}k(\mathbf{W}_{g}\mathbf{x})}g_{i}(\mathbf{x})\cdot\text{Expert}_{i}(\mathbf{x})
+
+(3.8)
+
+where gi​(𝐱)g_{i}(\mathbf{x}) are normalized gating weights and Experti\text{Expert}_{i} are independent FFN networks.
+
+Beyond computational sparsity, Top-kk MoE also yields a variance-control effect: because the layer output is an explicit average over the kk selected experts, the variability of both the layer output and its local input–output sensitivity (via the Jacobian) is reduced by averaging. Under standard independence and locally-constant routing assumptions, this averaging leads to an approximately 1/k1/k reduction in per-coordinate output variance and in Jacobian variance; see Theorem 5 (Appendix B.6) for the formal statement.
+
+4 Verification of Variance Dampening
+
+In this section, we validate whether sparsity mitigates variance accumulation and the CoD through end-to-end training.
+
+4.1 Implicit Sparsity
+
+4.1.1 Weight Decay
+
+Experimental Settings
+
+We evaluate the influence of weight decay on model sparsity and variance propagation by training 1.2B-parameter models with varying weight decay coefficients.
+We employ the AdamW optimizer (Loshchilov and Hutter, 2019) with weight decay values of λ∈{0,0.01,0.1,1.0,3.0}\lambda\in\{0,0.01,0.1,1.0,3.0\}, while keeping all other hyperparameters fixed.
+We analyze four key metrics: (1) model parameter sparsity as defined in Section 3.2.1; (2) the evolution of last-layer output variance throughout training; (3) validation perplexity and layer effectiveness scores.
+Detailed hyperparameters are provided in Section C.2.
+
+Main Observation
+
+Table 2: Validation perplexity and layer effectiveness scores across weight decay .
+
+Weight Decay (λ\lambda)
+PPL (↓\downarrow)
+Effectiveness Score
+
+Causal
+Permutation
+Usefulness
+
+λ=0\lambda=0
+15.63
+0.25
+0.41
+0.75
+
+λ=0.01\lambda=0.01
+15.20
+0.26
+0.42
+0.75
+
+λ=0.1\lambda=0.1
+14.83
+0.31
+0.52
+0.81
+
+λ=1.0\lambda=1.0
+15.55
+0.20
+0.50
+0.69
+
+λ=3.0\lambda=3.0
+773.42
+0.03
+0.07
+0.63
+
+Variance trajectories (Figure 4(a)) show consistent reduction with stronger weight decay, with last-layer variance decreasing as λ\lambda increases.
+At extreme values (λ∈{1.0,3.0}\lambda\in\{1.0,3.0\}), variance falls below 25, with λ=3.0\lambda=3.0 driving most weights below 10−210^{-2} (Figure 4(c)).
+Weight sparsity increases correspondingly across all thresholds (Figures 4(b), 4(c) and 4(d)), confirming that L2L_{2} regularization induces parameter-level sparsity.
+Performance analysis (Table 2) reveals that within the optimal range (λ∈[0,0.1]\lambda\in[0,0.1]), both perplexity (15.63→\rightarrow14.83) and usefulness score (0.75→\rightarrow0.81) improve with weight decay, demonstrating that sparsification enhances model quality and depth utilization.
+However, excessive regularization (λ≥1.0\lambda\geq 1.0) causes degradation despite continued variance reduction, with λ=3.0\lambda=3.0 leading to collapse (perplexity 773.42).
+This over-dampening phenomenon, where excessive weight decay cripples model capacity despite achieving low variance, demonstrates that variance control must be balanced with model capacity.
+
+(a) Last-layer variance
+
+(b) Attn. sparsity (ϵ\epsilon=1×10−31\times 10^{-3})
+
+(c) Attn. sparsity (ϵ\epsilon=1×10−41\times 10^{-4})
+
+(d) Attn. sparsity (ϵ\epsilon=1×10−61\times 10^{-6})
+
+Figure 5: 
+(a) Last-layer output variance decreases with longer sequences.
+(b)-(d) Attention sparsity (fraction of weights below threshold ϵ\epsilon) increases with sequence length across all thresholds.
+Results averaged over 3 random seeds.
+
+Figure 6: 
+Average attention maps from head 0 across all layers for models trained with different sequence lengths (averaged over 100 random held-out samples).
+Attention weights are power-scaled (A0.2A^{0.2}) for visualization.
+
+4.1.2 Sequence Length
+
+Experimental Settings
+
+To evaluate the effectiveness of sequence length scaling for variance dampening, we train 1.2B models with varying maximum sequence lengths ranging from T=256T=256 to T=8192T=8192 tokens.
+To isolate the effect of sequence length, we maintain constant computational budget across all configurations by adjusting the number of training steps inversely proportional to sequence length.
+All other hyperparameters remain identical across experiments.
+We analyze three key metrics: (1) the evolution of last-layer output variance throughout training, (2) the induced sparsity (defined in Section 3.2.1), and (3) validation perplexity and layer effectiveness scores.
+Detailed hyperparameters and training configurations are provided in Section C.3.
+
+Table 3: Validation perplexity and layer effectiveness scores across training sequence lengths.
+
+Sequence Length (TT)
+PPL (↓\downarrow)
+Effectiveness Score
+
+Causal
+Permutation
+Usefulness
+
+T=256T=256
+18.51
+0.24
+0.41
+0.69
+
+T=512T=512
+15.71
+0.25
+0.45
+0.75
+
+T=1024T=1024
+14.77
+0.28
+0.46
+0.75
+
+T=2048T=2048
+14.51
+0.30
+0.50
+0.81
+
+T=4096T=4096
+14.52
+0.31
+0.81
+0.81
+
+T=8192T=8192
+16.30
+0.29
+0.49
+0.75
+
+Main Observation
+
+Variance trajectories (Figure 5(a)) show consistent reduction with longer training sequences, with T=256T=256 exhibiting the highest variance.
+Measuring attention sparsity on held-out samples at T=8192T=8192 (Figures 5(b), 5(c), 5(d) and 6), we observe increasing sparsity across all thresholds (ϵ∈{10−3,10−4,10−6}\epsilon\in\{10^{-3},10^{-4},10^{-6}\}) as training length grows, confirming that longer contexts induce stronger implicit sparsity.
+Performance analysis (Table 3) reveals optimal scaling from T=256T=256 to T=2048T=2048: perplexity improves by 4+ points while usefulness increases (0.69→\rightarrow0.81).
+However, further scaling to T=8192T=8192 yields diminishing returns despite lower variance, suggesting over-dampening that restricts model capacity similar to excessive weight decay (Li et al., 2025b; Izzo et al., 2025; Saada et al., 2024).
+Additional analysis of attention entropy and sparsity at different evaluation lengths is provided in Sections A.6 and A.7.
+
+4.2 Explicit Sparsity
+
+4.2.1 Grouped Query Attention
+
+Experimental Settings
+
+We analyze the variance dampening effect of GQA (Ainslie et al., 2023) by varying the number of key-value head groups GG.
+We train 1.2B models with equal training FLOPs using group sizes G∈{1,4,16}G\in\{1,4,16\} (MHA, GQA, and MQA (Shazeer, 2019), respectively).
+We evaluate the last-layer output variance, validation perplexity, and layer effectiveness scores.
+Detailed model definition and training configurations are provided in Section C.4.
+
+Main Observation
+
+Table 4: Impact of GQA on model performance and layer-wise effectiveness.
+
+Group Size (GG)
+PPL (↓\downarrow)
+Effectiveness Score
+
+Causal
+Permutation
+Usefulness
+
+G=1G=1
+14.52
+0.31
+0.51
+0.81
+
+G=4G=4
+14.50
+0.31
+0.57
+0.87
+
+G=16G=16
+14.47
+0.34
+0.63
+0.87
+
+Results in Figure 7 show that variance decreases monotonically with group size.
+MQA (G=16G=16) exhibits 2×\times lower variance than MHA (G=1G=1).
+Under equal training FLOPs (Table 4), MQA achieves both better performance (PPL: 14.52 →\rightarrow 14.47) and higher layer effectiveness: usefulness score increases 7% (0.81 →\rightarrow 0.87), yielding 13 effective layers for MHA versus 14 for MQA.
+This confirms that key-value sharing reduces independent attention interactions and is associated with lower variance.
+
+Figure 7: Output variance with different GQA configurations.
+
+4.2.2 Mixture of Experts
+
+Experimental Settings
+
+We adopt fine-grained experts (Dai et al., 2024; Muennighoff et al., 2024) and evaluate two configurations: (1) 7B total parameters (1B active) with 64 experts and top-8 routing; (2) 2B total parameters (400M active) with 32 experts, top-4 routing, and one shared expert.
+We benchmark against dense baselines matched by active parameter count.
+Details are in Section C.5.
+
+Main Observation
+
+We compare the variance of dense and MoE models in Figure 8.
+Results for both the 400M-active and 1B-active configurations show that the MoE architecture dampens variance by approximately 6×\times and 3×\times, respectively.
+Moreover, the MoE variants not only outperform their dense counterparts by over 2 perplexity but also exhibit higher layer effectiveness (e.g., usefulness score increases from 0.81 to 0.94 for the 1B configuration) (Table 5).
+These results demonstrate that explicit sparsity through MoE improves layer effectiveness.
+
+5 Sparsity as an Enabler for Depth
+
+Observing both implicit and explicit sparsity reduce variance, we explore scaling from L=16L=16 to L=32L=32 (at constant 1.2B parameters) while integrating different sparsity strategies to achieve better performance and layer utilization.
+All experiments use identical training data and parameter budgets, with learning rate sweeps for each configuration.
+We evaluate using average accuracy on ARC-C (Clark et al., 2018) and HellaSwag (Zellers et al., 2019), and Usefulness Score.
+Model and training details are in Section C.6.
+Figure 1 reveals the solution for effective depth scaling.
+Naively increasing depth from L=16L=16 to L=32L=32 degrades performance: accuracy drops by 0.5 while Usefulness Score plummets from 0.75 to 0.53, indicating approximately 50% layer underutilization.
+However, progressively integrating sparsity recovers and surpasses the baseline.
+Extending context to T=4096T=4096 recovers accuracy (40.0) and improves utilization (0.59), though T=8192T=8192 shows diminishing returns due to over-dampening.
+Introducing implicit sparsity via weight decay also proves effective: λ=0.3\lambda=0.3 increases accuracy to 41.4 with Usefulness Score rising to 0.63 (representing 20% improvement over the naive baseline).
+This trend continues with λ=0.6\lambda=0.6 achieving competitive results, though excessive regularization (λ=1.0\lambda=1.0) degrades both performance and utilization.
+Finally, combining explicit sparsity through GQA (G=2G=2) and MoE yields the best configuration: average accuracy of 44.1 and Usefulness Score of 0.75, representing a 4+ point accuracy gain over the L=16L=16 baseline while maintaining better layer utilization than the naive L=32L=32 model (0.75 vs. 0.53).
+These results demonstrate that appropriate sparsity mechanisms are essential for effective depth scaling.
+
+(a) 400M activated param.
+
+(b) 1B activated param.
+
+Figure 8: Comparison of last-layer variance between MoE and dense models with different activated parameters.
+
+Table 5: Validation perplexity and comparison of layerwise effectiveness between dense and MoE models.
+
+PPL (↓\downarrow)
+Effectiveness Score
+
+Causal
+Permutation
+Usefulness
+
+Dense-400M
+17.56
+0.30
+0.54
+0.87
+
+MoE-2BA400M
+15.89
+0.36
+0.59
+0.94
+
+Dense-1B
+14.52
+0.31
+0.51
+0.81
+
+MoE-7BA1B
+13.82
+0.34
+0.61
+0.94
+
+6 Related Work
+
+6.1 The Curse of Depth
+
+While deeper networks achieve superior performance with sufficient data and compute (Kaplan et al., 2020; Hoffmann et al., 2022), recent studies reveal that modern Pre-LN LLMs (Yang et al., 2025; Bi et al., 2024; Dubey et al., 2024) suffer from increasing layer redundancy (Gromov et al., 2024; Men et al., 2025; Lad et al., 2024; Csordás et al., 2025).
+This degradation, termed the Curse of Depth (CoD) (Sun et al., 2025), stems from exponential variance growth that forces deeper layers toward identity mappings.
+Prior work addresses CoD through explicit variance control via scaled initialization (Takase et al., 2023; Zhang et al., 2019; Luther and Seung, 2019), normalization scaling (Sun et al., 2025; Zhu et al., 2025), or alternative normalization (Li et al., 2024; Cai et al., 2025).
+In contrast, we investigate whether sparsity from different choices can naturally mitigate CoD without explicit modifications.
+
+6.2 Sparsity in Neural Networks
+
+Sparsity has been central to neural network research for both biological inspiration (LeCun et al., 1989) and computational efficiency (Han et al., 2015).
+We categorize sparsity into two paradigms.
+Implicit sparsity emerges naturally from training dynamics and architectural choices: ReLU activations zero negative values (Glorot et al., 2011; Hayou et al., 2019), attention mechanisms concentrate on token subsets (Su et al., 2024; Xiao et al., 2023; Zhang et al., 2023; Yuan et al., 2025), and weight decay drives small parameters toward zero (Krogh and Hertz, 1991; Loshchilov and Hutter, 2019; Frankle and Carbin, 2018).
+Explicit sparsity is architecturally enforced to decouple capacity from computation: Mixture-of-Experts (MoE) activates only kk of EE experts per token (Fedus et al., 2022; Dai et al., 2024; Liu et al., 2025), while Grouped Query Attention (GQA) shares key-value projections across query heads (Ainslie et al., 2023; Shazeer, 2019; Dubey et al., 2024; Yang et al., 2025).
+While sparsity’s efficiency benefits are well-established, its impact on variance propagation remains unexplored.
+We systematically provide evidence that these mechanisms are associated with reduced variance propagation and improved layer utilization in our LLM training settings.
+
+7 Limitations
+
+Our theoretical analysis omits several mechanisms central to contemporary Transformer training, including various normalization methods, correlations across attention heads, and the feedback between learned parameters and activation statistics.
+Consequently, our theorems are best viewed as qualitative statements about how interaction sparsity regulates variance growth, rather than as calibrated, end-to-end predictive models of the residual stream in fully trained LLMs.
+
+Given this gap between our idealized analysis and deployed models, the empirical evidence presented in this paper serves to substantiate our broader claims.
+Across the training settings we evaluate, mechanisms that reduce effective interaction density or concentrate computation are consistently associated with lower residual-stream variance and improved layer effectiveness; we rely on these empirical regularities to bridge the gap between theory and practice.
+
+8 Conclusion
+
+We show that variance growth in deep networks leads to a curse of depth, where layers become increasingly underutilized as Jacobians drift toward identity mappings. We theoretically and empirically validate that sparsity, implicit or explicit, damps variance propagation, improving layer utilization and enabling effective depth scaling with better performance. This reframes sparsity as not only a compute-saving tool, but also an optimization mechanism that improves compute utilization by controling variance growth.
+
+Impact Statement
+
+This paper presents methodological advances in understanding and mitigating the curse of depth in neural networks. We do not foresee direct negative societal impacts from this theoretical and empirical work on model architecture and training dynamics.
+
+Acknowledgement
+
+This research was partially supported by the Deutsche Forschungsgemeinschaft (DFG) through the DFG Cluster of Excellence MATH+ (EXC-2046/1, EXC-2046/2, project id 390685689), as well as by the
+German Federal Ministry of Research, Technology and Space (research campus Modal, fund number 05M14ZAM, 05M20ZBM) and the VDI/VDE Innovation + Technik GmbH (fund number 16IS23025B).
+
+References
+
+Abnar et al. (2025)
+S. Abnar, H. Shah, D. Busbridge, A. M. E. Ali, J. Susskind, and V. Thilak
+
+Parameters vs flops: scaling laws for optimal sparsity for mixture-of-experts language models.
+
+arXiv preprint arXiv:2501.12370.
+
+Cited by: §3.2.2.
+
+Ainslie et al. (2023)
+J. Ainslie, J. Lee-Thorp, M. De Jong, Y. Zemlyanskiy, F. Lebrón, and S. Sanghai
+
+Gqa: training generalized multi-query transformer models from multi-head checkpoints.
+
+arXiv preprint arXiv:2305.13245.
+
+Cited by: §1,
+§3.2.2,
+§3.2.2,
+§4.2.1,
+§6.2.
+
+Bai et al. (2023)
+J. Bai, S. Bai, Y. Chu, Z. Cui, K. Dang, X. Deng, Y. Fan, W. Ge, Y. Han, F. Huang, et al.
+
+Qwen technical report.
+
+arXiv preprint arXiv:2309.16609.
+
+Cited by: §3.2.2.
+
+Bi et al. (2024)
+X. Bi, D. Chen, G. Chen, S. Chen, D. Dai, C. Deng, H. Ding, K. Dong, Q. Du, Z. Fu, et al.
+
+Deepseek llm: scaling open-source language models with longtermism.
+
+arXiv preprint arXiv:2401.02954.
+
+Cited by: §3.2.2,
+§6.1.
+
+Cai et al. (2025)
+W. Cai, D. Zhu, Q. Liu, and Q. Min
+
+SeeDNorm: self-rescaled dynamic normalization.
+
+arXiv preprint arXiv:2510.22777.
+
+Cited by: §1,
+§6.1.
+
+Chen et al. (2020)
+T. Chen, J. Frankle, S. Chang, S. Liu, Y. Zhang, Z. Wang, and M. Carbin
+
+The lottery ticket hypothesis for pre-trained bert networks.
+
+Advances in neural information processing systems 33, pp. 15834–15846.
+
+Cited by: §3.2.1.
+
+Clark et al. (2018)
+P. Clark, I. Cowhey, O. Etzioni, T. Khot, A. Sabharwal, C. Schoenick, and O. Tafjord
+
+Think you have solved question answering? try arc, the ai2 reasoning challenge.
+
+External Links: 1803.05457,
+Link
+
+Cited by: §C.6,
+§5.
+
+Csordás et al. (2025)
+R. Csordás, C. D. Manning, and C. Potts
+
+Do language models use their depth efficiently?.
+
+arXiv preprint arXiv:2505.13898.
+
+Cited by: §1,
+§2,
+§2,
+§6.1.
+
+Dai et al. (2024)
+D. Dai, C. Deng, C. Zhao, R. Xu, H. Gao, D. Chen, J. Li, W. Zeng, X. Yu, Y. Wu, et al.
+
+Deepseekmoe: towards ultimate expert specialization in mixture-of-experts language models.
+
+arXiv preprint arXiv:2401.06066.
+
+Cited by: §3.2.2,
+§3.2.2,
+§4.2.2,
+§6.2.
+
+Dey et al. (2024)
+N. Dey, S. Bergsma, and J. Hestness
+
+Sparse maximal update parameterization: a holistic approach to sparse training dynamics.
+
+Advances in Neural Information Processing Systems 37, pp. 33836–33862.
+
+Cited by: §1.
+
+Dey et al. (2025)
+N. Dey, B. C. Zhang, L. Noci, M. Li, B. Bordelon, S. Bergsma, C. Pehlevan, B. Hanin, and J. Hestness
+
+Don’t be lazy: completep enables compute-efficient deep transformers.
+
+arXiv preprint arXiv:2505.01618.
+
+Cited by: §1.
+
+Ding et al. (2021)
+M. Ding, Z. Yang, W. Hong, W. Zheng, C. Zhou, D. Yin, J. Lin, X. Zou, Z. Shao, H. Yang, et al.
+
+Cogview: mastering text-to-image generation via transformers.
+
+NeurIPS 34, pp. 19822–19835.
+
+Cited by: §1.
+
+Du et al. (2024)
+W. Du, T. Luo, Z. Qiu, Z. Huang, Y. Shen, R. Cheng, Y. Guo, and J. Fu
+
+Stacking your transformers: a closer look at model growth for efficient llm pre-training.
+
+Advances in Neural Information Processing Systems 37, pp. 10491–10540.
+
+Cited by: §1.
+
+Dubey et al. (2024)
+A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Yang, A. Fan, et al.
+
+The llama 3 herd of models.
+
+arXiv preprint arXiv:2407.21783.
+
+Cited by: §6.1,
+§6.2.
+
+Dumitru et al. (2024)
+R. Dumitru, V. Yadav, R. Maheshwary, P. Clotan, S. T. Madhusudhan, and M. Surdeanu
+
+Layer-wise quantization: a pragmatic and effective method for quantizing llms beyond integer bit-levels.
+
+arXiv preprint arXiv:2406.17415.
+
+Cited by: §1.
+
+Fedus et al. (2022)
+W. Fedus, B. Zoph, and N. Shazeer
+
+Switch transformers: scaling to trillion parameter models with simple and efficient sparsity.
+
+External Links: 2101.03961,
+Link
+
+Cited by: §3.2.2,
+§3.2.2,
+§6.2.
+
+Frankle and Carbin (2018)
+J. Frankle and M. Carbin
+
+The lottery ticket hypothesis: finding sparse, trainable neural networks.
+
+arXiv preprint arXiv:1803.03635.
+
+Cited by: §3.2.1,
+§6.2.
+
+Gale et al. (2022)
+T. Gale, D. Narayanan, C. Young, and M. Zaharia
+
+MegaBlocks: efficient sparse training with mixture-of-experts.
+
+External Links: 2211.15841,
+Link
+
+Cited by: §C.5.
+
+Glorot et al. (2011)
+X. Glorot, A. Bordes, and Y. Bengio
+
+Deep sparse rectifier neural networks.
+
+In Proceedings of the fourteenth international conference on artificial intelligence and statistics,
+
+pp. 315–323.
+
+Cited by: §3.2.1,
+§6.2.
+
+Gromov et al. (2024)
+A. Gromov, K. Tirumala, H. Shapourian, P. Glorioso, and D. A. Roberts
+
+The unreasonable ineffectiveness of the deeper layers.
+
+arXiv preprint arXiv:2403.17887.
+
+Cited by: §1,
+§6.1.
+
+Han et al. (2015)
+S. Han, J. Pool, J. Tran, and W. Dally
+
+Learning both weights and connections for efficient neural network.
+
+Advances in neural information processing systems 28.
+
+Cited by: §6.2.
+
+Hayou et al. (2019)
+S. Hayou, A. Doucet, and J. Rousseau
+
+On the impact of the activation function on deep neural networks training.
+
+In International conference on machine learning,
+
+pp. 2672–2680.
+
+Cited by: §3.2.1,
+§6.2.
+
+Hoffmann et al. (2022)
+J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. d. L. Casas, L. A. Hendricks, J. Welbl, A. Clark, et al.
+
+Training compute-optimal large language models.
+
+arXiv preprint arXiv:2203.15556.
+
+Cited by: §6.1.
+
+Izzo et al. (2025)
+Z. Izzo, E. Nichani, and J. D. Lee
+
+Quantitative bounds for length generalization in transformers.
+
+arXiv preprint arXiv:2510.27015.
+
+Cited by: §4.1.2.
+
+Kamigaito et al. (2025)
+H. Kamigaito, Y. Zhang, J. Kwon, K. Hayashi, M. Okumura, and T. Watanabe
+
+Diversity of transformer layers: one aspect of parameter scaling laws.
+
+arXiv preprint arXiv:2505.24009.
+
+Cited by: §1.
+
+Kan et al. (2025)
+K. Kan, X. Li, B. J. Zhang, T. Sahai, S. Osher, K. Kumar, and M. A. Katsoulakis
+
+Stability of transformers under layer normalization.
+
+arXiv preprint arXiv:2510.09904.
+
+Cited by: §1.
+
+Kapl et al. (2025)
+F. Kapl, E. Angelis, T. Höppe, K. Maile, J. von Oswald, N. Scherrer, and S. Bauer
+
+Do depth-grown models overcome the curse of depth? an in-depth analysis.
+
+arXiv preprint arXiv:2512.08819.
+
+Cited by: §1,
+§2,
+§2.
+
+Kaplan et al. (2020)
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei
+
+Scaling laws for neural language models.
+
+arXiv preprint arXiv:2001.08361.
+
+Cited by: §6.1.
+
+Krogh and Hertz (1991)
+A. Krogh and J. Hertz
+
+A simple weight decay can improve generalization.
+
+Advances in neural information processing systems 4.
+
+Cited by: §3.2.1,
+§6.2.
+
+Lad et al. (2024)
+V. Lad, J. H. Lee, W. Gurnee, and M. Tegmark
+
+The remarkable robustness of llms: stages of inference?.
+
+arXiv preprint arXiv:2406.19384.
+
+Cited by: §1,
+§6.1.
+
+LeCun et al. (1989)
+Y. LeCun, J. Denker, and S. Solla
+
+Optimal brain damage.
+
+Advances in neural information processing systems 2.
+
+Cited by: §6.2.
+
+Li et al. (2025a)
+P. Li, L. Yin, X. Gao, and S. Liu
+
+Owlore: outlier-weighed layerwise sampled low-rank projection for memory-efficient llm fine-tuning, 2024.
+
+URL https://arxiv. org/abs/2405.18380.
+
+Cited by: §1.
+
+Li et al. (2024)
+P. Li, L. Yin, and S. Liu
+
+Mix-ln: unleashing the power of deeper layers by combining pre-ln and post-ln.
+
+arXiv preprint arXiv:2412.13795.
+
+Cited by: §1,
+§6.1.
+
+Li et al. (2025b)
+R. Li G. Boduljak et al.
+
+On vanishing variance in transformer length generalization.
+
+arXiv preprint arXiv:2504.02827.
+
+Cited by: §4.1.2.
+
+Lin et al. (2024)
+J. Lin, J. Tang, H. Tang, S. Yang, W. Chen, W. Wang, G. Xiao, X. Dang, C. Gan, and S. Han
+
+AWQ: activation-aware weight quantization for llm compression and acceleration.
+
+External Links: 2306.00978,
+Link
+
+Cited by: §A.4.
+
+Liu et al. (2025)
+A. Liu, A. Mei, B. Lin, B. Xue, B. Wang, B. Xu, B. Wu, B. Zhang, C. Lin, C. Dong, et al.
+
+Deepseek-v3. 2: pushing the frontier of open large language models.
+
+arXiv preprint arXiv:2512.02556.
+
+Cited by: §1,
+§6.2.
+
+Loshchilov and Hutter (2019)
+I. Loshchilov and F. Hutter
+
+Decoupled weight decay regularization.
+
+External Links: 1711.05101,
+Link
+
+Cited by: §3.2.1,
+§3.2.1,
+§4.1.1,
+§6.2.
+
+Luther and Seung (2019)
+K. Luther and H. S. Seung
+
+Variancepreserving initialization schemes improve deep network training: but which variance is preserved.
+
+arXiv preprint arXiv:1902.04942.
+
+Cited by: §1,
+§6.1.
+
+Ma et al. (2025)
+Y. Ma, T. Jin, X. Zheng, Y. Wang, H. Li, Y. Wu, G. Jiang, W. Zhang, and R. Ji
+
+OMPQ: orthogonal mixed precision quantization.
+
+External Links: 2109.07865,
+Link
+
+Cited by: §3.2.1.
+
+Ma et al. (2024a)
+Y. Ma, H. Li, X. Zheng, F. Ling, X. Xiao, R. Wang, S. Wen, F. Chao, and R. Ji
+
+AffineQuant: affine transformation quantization for large language models.
+
+External Links: 2403.12544,
+Link
+
+Cited by: §1.
+
+Ma et al. (2024b)
+Y. Ma, H. Li, X. Zheng, F. Ling, X. Xiao, R. Wang, S. Wen, F. Chao, and R. Ji
+
+Outlier-aware slicing for post-training quantization in vision transformer.
+
+In Proceedings of the 41st International Conference on Machine Learning,
+
+Proceedings of Machine Learning Research, Vol. 235, pp. 33811–33825.
+
+Cited by: §3.2.1.
+
+Men et al. (2025)
+X. Men, M. Xu, Q. Zhang, Q. Yuan, B. Wang, H. Lin, Y. Lu, X. Han, and W. Chen
+
+Shortgpt: layers in large language models are more redundant than you expect.
+
+In Findings of the Association for Computational Linguistics: ACL 2025,
+
+pp. 20192–20204.
+
+Cited by: §1,
+§6.1.
+
+Muennighoff et al. (2024)
+N. Muennighoff, L. Soldaini, D. Groeneveld, K. Lo, J. Morrison, S. Min, W. Shi, P. Walsh, O. Tafjord, N. Lambert, et al.
+
+Olmoe: open mixture-of-experts language models.
+
+arXiv preprint arXiv:2409.02060.
+
+Cited by: §C.5,
+§4.2.2.
+
+Saada et al. (2024)
+T. N. Saada, A. Naderi, and J. Tanner
+
+Mind the gap: a spectral analysis of rank collapse and signal propagation in attention layers.
+
+arXiv preprint arXiv:2410.07799.
+
+Cited by: §4.1.2.
+
+Shazeer et al. (2017)
+N. Shazeer, A. Mirhoseini, K. Maziarz, A. Davis, Q. Le, G. Hinton, and J. Dean
+
+Outrageously large neural networks: the sparsely-gated mixture-of-experts layer.
+
+External Links: 1701.06538,
+Link
+
+Cited by: §B.7,
+§C.5.
+
+Shazeer (2019)
+N. Shazeer
+
+Fast transformer decoding: one write-head is all you need.
+
+External Links: 1911.02150,
+Link
+
+Cited by: §1,
+§3.2.2,
+§4.2.1,
+§6.2.
+
+Shazeer (2020)
+N. Shazeer
+
+GLU variants improve transformer.
+
+External Links: 2002.05202,
+Link
+
+Cited by: Appendix C.
+
+Srivastava et al. (2014)
+N. Srivastava, G. Hinton, A. Krizhevsky, I. Sutskever, and R. Salakhutdinov
+
+Dropout: a simple way to prevent neural networks from overfitting.
+
+The journal of machine learning research 15 (1), pp. 1929–1958.
+
+Cited by: §3.2.1.
+
+Su et al. (2024)
+J. Su, M. Ahmed, Y. Lu, S. Pan, W. Bo, and Y. Liu
+
+Roformer: enhanced transformer with rotary position embedding.
+
+Neurocomputing 568, pp. 127063.
+
+Cited by: Appendix C,
+§3.2.1,
+§6.2.
+
+Sun et al. (2025)
+W. Sun, X. Song, P. Li, L. Yin, Y. Zheng, and S. Liu
+
+The curse of depth in large language models.
+
+arXiv preprint arXiv:2502.05795.
+
+Cited by: §B.7,
+§1,
+§2,
+§2,
+§2,
+§6.1,
+Lemma 1.
+
+Takase et al. (2023)
+S. Takase, S. Kiyono, S. Kobayashi, and J. Suzuki
+
+Spike no more: stabilizing the pre-training of large language models.
+
+arXiv preprint arXiv:2312.16903.
+
+Cited by: §1,
+§6.1.
+
+Vaswani (2017)
+A. Vaswani
+
+Attention is all you need.
+
+NeurIPS.
+
+Cited by: §3.2.1.
+
+Wang et al. (2022)
+H. Wang, S. Ma, L. Dong, S. Huang, D. Zhang, and F. Wei
+
+Deepnet: scaling transformers to 1000 layers. arxiv 2022.
+
+arXiv preprint arXiv:2203.00555.
+
+Cited by: §1.
+
+Wang et al. (2024)
+H. Wang, S. Ma, L. Dong, S. Huang, D. Zhang, and F. Wei
+
+Deepnet: scaling transformers to 1,000 layers.
+
+TPAMI.
+
+Cited by: §1,
+§2.
+
+Xiao et al. (2023)
+G. Xiao, Y. Tian, B. Chen, S. Han, and M. Lewis
+
+Efficient streaming language models with attention sinks.
+
+arXiv preprint arXiv:2309.17453.
+
+Cited by: §1,
+§3.2.1,
+§6.2.
+
+Xie et al. (2025)
+Z. Xie, Y. Wei, H. Cao, C. Zhao, C. Deng, J. Li, D. Dai, H. Gao, J. Chang, K. Yu, L. Zhao, S. Zhou, Z. Xu, Z. Zhang, W. Zeng, S. Hu, Y. Wang, J. Yuan, L. Wang, and W. Liang
+
+MHC: manifold-constrained hyper-connections.
+
+External Links: 2512.24880,
+Document,
+Link
+
+Cited by: §1.
+
+Xiong et al. (2020)
+R. Xiong, Y. Yang, D. He, K. Zheng, S. Zheng, C. Xing, H. Zhang, Y. Lan, L. Wang, and T. Liu
+
+On layer normalization in the transformer architecture.
+
+In ICML,
+
+pp. 10524–10533.
+
+Cited by: §1,
+§2.
+
+Yang et al. (2025)
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, et al.
+
+Qwen3 technical report.
+
+arXiv preprint arXiv:2505.09388.
+
+Cited by: §1,
+§6.1,
+§6.2.
+
+Yang et al. (2024)
+Y. Yang, Z. Cao, and H. Zhao
+
+Laco: large language model pruning via layer collapse.
+
+arXiv preprint arXiv:2402.11187.
+
+Cited by: §1.
+
+Yin et al. (2023)
+L. Yin, Y. Wu, Z. Zhang, C. Hsieh, Y. Wang, Y. Jia, G. Li, A. Jaiswal, M. Pechenizkiy, Y. Liang, et al.
+
+Outlier weighed layerwise sparsity (owl): a missing secret sauce for pruning llms to high sparsity.
+
+arXiv preprint arXiv:2310.05175.
+
+Cited by: §1.
+
+Yuan et al. (2025)
+J. Yuan, H. Gao, D. Dai, J. Luo, L. Zhao, Z. Zhang, Z. Xie, Y. Wei, L. Wang, Z. Xiao, et al.
+
+Native sparse attention: hardware-aligned and natively trainable sparse attention.
+
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+
+pp. 23078–23097.
+
+Cited by: §1,
+§3.2.1,
+§6.2.
+
+Zellers et al. (2019)
+R. Zellers, A. Holtzman, Y. Bisk, A. Farhadi, and Y. Choi
+
+HellaSwag: can a machine really finish your sentence?.
+
+External Links: 1905.07830,
+Link
+
+Cited by: §C.6,
+§5.
+
+Zhang and Sennrich (2019)
+B. Zhang and R. Sennrich
+
+Root mean square layer normalization.
+
+NeurIPS 32.
+
+Cited by: Appendix C.
+
+Zhang et al. (2019)
+B. Zhang, I. Titov, and R. Sennrich
+
+Improving deep transformer with depth-scaled initialization and merged attention.
+
+arXiv preprint arXiv:1908.11365.
+
+Cited by: §A.9,
+§1,
+§6.1.
+
+Zhang et al. (2023)
+Z. Zhang, Y. Sheng, T. Zhou, T. Chen, L. Zheng, R. Cai, Z. Song, Y. Tian, C. Ré, C. Barrett, et al.
+
+H2o: heavy-hitter oracle for efficient generative inference of large language models.
+
+Advances in Neural Information Processing Systems 36, pp. 34661–34710.
+
+Cited by: §3.2.1,
+§6.2.
+
+Zheng et al. (2025)
+X. Zheng, Y. Ma, T. Xi, G. Zhang, E. Ding, Y. Li, J. Chen, Y. Tian, and R. Ji
+
+An information theory-inspired strategy for automatic network pruning.
+
+External Links: 2108.08532,
+Link
+
+Cited by: §1.
+
+Zhu et al. (2025)
+D. Zhu, H. Huang, Z. Huang, Y. Zeng, Y. Mao, B. Wu, Q. Min, and X. Zhou
+
+Hyper-connections.
+
+External Links: 2409.19606,
+Link
+
+Cited by: §1,
+§6.1.
+
+Zoph et al. (2022)
+B. Zoph, I. Bello, S. Kumar, N. Du, Y. Huang, J. Dean, N. Shazeer, and W. Fedus
+
+ST-moe: designing stable and transferable sparse expert models.
+
+External Links: 2202.08906,
+Link
+
+Cited by: §C.5.
+
+Appendix A Additional Results
+
+A.1 Variance Across All Depths
+
+(a) L=12L=12
+
+(b) L=16L=16
+
+(c) L=24L=24
+
+(d) L=32L=32
+
+Figure 9: 
+Variance of each layer’s output during training for models of different depths in Section 2.
+
+Instead of only the last layer’s variance reported in previous settings, we also provide the variance of each layer during training for models with different depths in the depth control experiment in Section 2.
+The results are presented in Figure 9, where we can clearly see that the variance accumulates with depth.
+
+A.2 Variance of Different Blocks
+
+(a) Variance of decoder-block output.
+
+(b) Variance of attn. block output
+
+(c) Variance of MLP block output.
+
+Figure 10: 
+Variance of each layer’s output during training with model L=16L=16.
+
+(a) Variance of decoder-block output.
+
+(b) Variance of attn. block output
+
+(c) Variance of MLP block output.
+
+Figure 11: 
+Variance of each layer’s output during training with model L=32L=32.
+
+Across all of our other experiments, we report the variance of each layer’s output (e.g., the decoder layer in LLMs).
+In this subsection, we experiment with a model of
+d=1536d=1536 hidden dimensions, MLP dimension of 4608,
+h=12h=12 attention heads, and maximum sequence length of 4096 with two depths: 16 and 32.
+We train for 1500+ steps using the FineWeb-Edu dataset with a learning rate of
+1×1031\times 10^{3}, weight decay of 0.1, and global batch size of 256.
+We report each layer’s attention output variance and MLP output variance during training.
+
+Results are presented in Figures 10 and 11.
+While output variance grows continuously with depth, MLP block variances increase more rapidly and show consistently stronger growth across depth compared to attention blocks.
+Interestingly, although the overall output variance exhibits substantial growth, the variance within the residual components (attention and MLP blocks) themselves grows only moderately.
+This suggests that the shortcut paths may also contribute significantly to variance accumulation and may require regularization methods to control the variance growth, which we leave for future work.
+
+A.3 Jacobian Matrices of Different Layers
+
+Figure 12: 
+Jacobian matrices at different layers for L=32L=32. Results are transformed with a power of 0.3 for better visualization.
+
+In Section 2, we prove that the Jacobian of the residual block approaches identity mapping with increased depth due to variance explosion.
+In Figure 3, we plot the Jacobian matrix at layer 30 for L=32L=32. Here, we plot Jacobian matrices at different layers for L=32L=32 in Figure 12, where we can see the off-diagonal components gradually decrease as depth increases.
+
+A.4 Kurtosis Analysis
+
+(a) L=16L=16
+
+(b) (L=32L=32)
+
+(c) L=16L=16
+
+(d) L=32L=32
+
+Figure 13: 
+(a)-(b): per-dimension kurtosis. (c)-(d): layer-level kurtosis.
+
+To investigate whether variance accumulation is driven by outlier features, we analyze kurtosis (fourth standardized moment) of layer outputs.
+
+Per-Dimension Kurtosis
+
+For each hidden dimension jj at layer ℓ\ell, we compute:
+
+Kurtosisℓ,j=1n​∑i=1n(hℓ,i,j−h¯ℓ,j)4(1n​∑i=1n(hℓ,i,j−h¯ℓ,j)2)2\text{Kurtosis}_{\ell,j}=\frac{\frac{1}{n}\sum_{i=1}^{n}(h_{\ell,i,j}-\bar{h}_{\ell,j})^{4}}{\left(\frac{1}{n}\sum_{i=1}^{n}(h_{\ell,i,j}-\bar{h}_{\ell,j})^{2}\right)^{2}}
+
+(A.4.1)
+
+where h¯ℓ,j=1n​∑i=1nhℓ,i,j\bar{h}_{\ell,j}=\frac{1}{n}\sum_{i=1}^{n}h_{\ell,i,j} is the mean across tokens for dimension jj.
+
+Layer-Level Aggregation
+
+We aggregate across dimensions to obtain layer-level kurtosis:
+
+Kurtosisℓ=1d​∑j=1dKurtosisℓ,j\text{Kurtosis}_{\ell}=\frac{1}{d}\sum_{j=1}^{d}\text{Kurtosis}_{\ell,j}
+
+(A.4.2)
+
+We compute both per-dimension kurtosis and layer-level kurtosis for all layers in the configurations from Section A.2 during training.
+The results are presented in Figure 13.
+From both the layer-level and per-dimension kurtosis across different depths, we can see that early layers show more outlier features (higher kurtosis) compared to deeper layers, which demonstrates that variance explosion is not driven by outlier features.
+We hypothesize that since prior work has shown that outlier features are crucial for model performance [Lin et al., 2024], the lower outlier prevalence in deeper layers indicates that they learn less effectively compared to shallower layers.
+
+A.5 Attention Sparsity Across Different Evaluation Lengths
+
+(a) Attn. Sparsity (ϵ\epsilon=1×10−31\times 10^{-3})
+
+(b) Attn. Sparsity (ϵ\epsilon=1×10−41\times 10^{-4})
+
+(c) Attn. Sparsity (ϵ\epsilon=1×10−61\times 10^{-6})
+
+Figure 14: 
+Attention sparsity with evaluation length of 512.
+
+(a) Attn. Sparsity (ϵ\epsilon=1×10−31\times 10^{-3})
+
+(b) Attn. Sparsity (ϵ\epsilon=1×10−41\times 10^{-4})
+
+(c) Attn. Sparsity (ϵ\epsilon=1×10−61\times 10^{-6})
+
+Figure 15: 
+Attention sparsity with evaluation length of 1024.
+
+(a) Attn. Sparsity (ϵ\epsilon=1×10−31\times 10^{-3})
+
+(b) Attn. Sparsity (ϵ\epsilon=1×10−41\times 10^{-4})
+
+(c) Attn. Sparsity (ϵ\epsilon=1×10−61\times 10^{-6})
+
+Figure 16: 
+Attention sparsity with evaluation length of 2048.
+
+(a) Attn. Sparsity (ϵ\epsilon=1×10−31\times 10^{-3})
+
+(b) Attn. Sparsity (ϵ\epsilon=1×10−41\times 10^{-4})
+
+(c) Attn. Sparsity (ϵ\epsilon=1×10−61\times 10^{-6})
+
+Figure 17: 
+Attention sparsity with evaluation length of 4096.
+
+In Figure 5 and Figure 6, we evaluate attention sparsity at a fixed evaluation length of 8192 tokens across all models trained with different sequence lengths.
+To further investigate how sparsity varies when evaluation length matches training length, we provide additional results at evaluation lengths of 512, 1024, 2048, and 4096 tokens (Figures 14, 15, 16 and 17).
+Across all evaluation lengths, sparsity increases consistently with training sequence length, validating that longer training sequences induce stronger implicit attention sparsity regardless of evaluation context.
+
+A.6 Attention Entropy
+
+Complementing threshold-based sparsity (Equation 3.6), we measure attention concentration using entropy.
+For attention weights 𝐀ℓ,h∈ℝT×T\mathbf{A}_{\ell,h}\in\mathbb{R}^{T\times T} at layer ℓ\ell and head hh, per-query entropy is:
+
+Entropyℓ,h(i)=−∑j=1TAi,jlogAi,j.\text{Entropy}_{\ell,h}(i)=-\sum_{j=1}^{T}A_{i,j}\log A_{i,j}.
+
+(A.6.1)
+
+Head-level entropy averages across queries:
+
+Entropyℓ,h=1T​∑i=1TEntropyℓ,h​(i).\text{Entropy}_{\ell,h}=\frac{1}{T}\sum_{i=1}^{T}\text{Entropy}_{\ell,h}(i).
+
+(A.6.2)
+
+Global entropy averages across all layers (LL) and heads (HH):
+
+Entropyglobal=1L⋅H​∑ℓ=1L∑h=1HEntropyℓ,h\text{Entropy}_{\text{global}}=\frac{1}{L\cdot H}\sum_{\ell=1}^{L}\sum_{h=1}^{H}\text{Entropy}_{\ell,h}
+
+(A.6.3)
+
+Lower entropy indicates concentrated attention (sparse).
+
+Attention entropy (Figure 18) decreases with training length across all evaluation length, mirroring the sparsity results and confirming that longer training induces stronger implicit sparsity.
+
+(a) Attn. Entropy (Eval. Length = 512)
+
+(b) Attn. Entropy (Eval. Length = 1024)
+
+(c) Attn. Entropy (Eval. Length = 2048)
+
+(d) Attn. Entropy (Eval. Length = 4096)
+
+(e) Attn. Entropy (Eval. Length = 8192)
+
+Figure 18: 
+Attention entropy with different evaluation length.
+
+A.7 Extended Variance Trajectories
+
+Figures 5(a) and 7 show last-layer variance trajectories during training for models with different sequence lengths and group sizes.
+Since we control for total training FLOPs, models with shorter sequences require more training steps to match the compute of longer-sequence models, and models with larger group sizes (fewer KV heads) similarly require more steps to match FLOPs.
+For visualization clarity, we align trajectories to the run with fewest training steps in Figure 5(a); complete unaligned trajectories are provided in Figure 19.
+
+(a) Extended visualization of Figure 5(a)
+
+(b) Extended visualization of Figure 7
+
+Figure 19: 
+Variance dynamics throughout training for models with different sequence lengths and group sizes.
+All models trained with equal FLOPs within its comparison group, leading to different training durations.
+
+A.8 Sensitivity Analysis
+
+We compute the usefulness score (Equation 2.10) using a default threshold of α=0.1\alpha=0.1.
+In this section, we analyze the sensitivity of this metric to varying threshold values.
+Specifically, we train models at depths of L=16L=16 and L=32L=32, applying sequence lengths of T=1024T=1024 and T=4096T=4096 to each, and evaluate the resulting usefulness scores under these different configurations.
+
+The results in Table 6 demonstrate that the relative ordering and broader trends remain highly consistent. Deeper models consistently exhibit a greater number of low-effectiveness layers regardless of the chosen α\alpha, while the introduction of sparsity improves layer usefulness in these configurations.
+Furthermore, our choice of α=0.1\alpha=0.1 is empirically justified by the natural bimodal distribution of per-layer loss increases observed throughout our experiments.
+Layers tend to strictly bifurcate into two categories: clearly useful (yielding loss increases far exceeding 10%) or clearly redundant (yielding loss increases well below 10%), leaving very few layers near the decision boundary.
+
+Table 6: Sensitivity analysis for suefullness threshold in Equation 2.10.
+
+Depth
+Sequence Length
+Usefull. @ α=0.05\alpha=0.05
+Usefull. @ α=0.1\alpha=0.1
+Usefull. @ α=0.2\alpha=0.2
+
+L=16L=16
+1024
+0.88
+0.75
+0.63
+
+L=16L=16
+4096
+1.00
+0.81
+0.75
+
+L=32L=32
+1024
+0.72
+0.56
+0.44
+
+L=32L=32
+4096
+0.75
+0.59
+0.56
+
+A.9 Model Initialization
+
+Throughout our experiments, we default to training our models using a standard normal initialization (μ=0,σ=0.02\mu=0,\sigma=0.02) for all linear layers. In this section, we investigate the effects of adopting the scaled initialization proposed by [Zhang et al., 2019]. To this end, we train a model of depth L=16L=16 under two different initialization schemes: standard normal and scaled initialization.
+
+The results presented in Table 7 demonstrate that while scaled initialization effectively dampens variance propagation, the introduction of sparsity (achieved here via larger sequence lengths) provides an additional benefit, further enhancing depth effectiveness and leading to superior overall performance.
+
+Table 7: Analysis of different initialization method.
+
+Depth
+Sequence Length
+Initialization
+Var. @ Last Layer
+Usefulness
+Loss
+
+L=16L=16
+1024
+Normal
+≈\approx3e3
+0.81
+2.70
+
+L=16L=16
+1024
+Scaled
+≈\approx2e3
+0.81
+2.71
+
+L=16L=16
+4096
+Scaled
+≈\approx5e2
+1.00
+2.64
+
+Appendix B Proofs and Mathematical background
+
+B.1 Proof of Theorem 1
+
+Proof.
+
+For ℓ∈{0,…,L−1}\ell\in\{0,\dots,L-1\} and rℓ+1=rℓ+uℓr_{\ell+1}=r_{\ell}+u_{\ell} with uℓ=Wℓ​(Dℓ​rℓ)u_{\ell}=W_{\ell}(D_{\ell}r_{\ell}). Assume 𝔼⁡[rℓ]=0\mathbb{E}[r_{\ell}]=0, because WℓW_{\ell} is independent of (rℓ,Dℓ)(r_{\ell},D_{\ell}), we have:
+
+Var⁡(rℓ+1)=Var⁡(rℓ)+Var⁡(uℓ)+2​𝔼​⟨rℓ,uℓ⟩.\mathrm{Var}(r_{\ell+1})=\mathrm{Var}(r_{\ell})+\mathrm{Var}(u_{\ell})+2\mathbb{E}\langle r_{\ell},u_{\ell}\rangle.
+
+(B.1.1)
+
+By definition uℓ=Wℓ​(Dℓ​rℓ)u_{\ell}=W_{\ell}(D_{\ell}r_{\ell}). Condition on (rℓ,Dℓ)(r_{\ell},D_{\ell}) and apply (3.2) with x=Dℓ​rℓx=D_{\ell}r_{\ell}:
+
+𝔼[∥uℓ∥22∣rℓ,Dℓ]=𝔼[∥Wℓ(Dℓrℓ)∥22∣rℓ,Dℓ]≤αℓ∥Dℓrℓ∥22.\mathbb{E}\left[\|u_{\ell}\|_{2}^{2}\mid r_{\ell},D_{\ell}\right]=\mathbb{E}\left[\|W_{\ell}(D_{\ell}r_{\ell})\|_{2}^{2}\mid r_{\ell},D_{\ell}\right]\leq\alpha_{\ell}\|D_{\ell}r_{\ell}\|_{2}^{2}.
+
+(B.1.2)
+
+Take expectation over (rℓ,Dℓ)(r_{\ell},D_{\ell}):
+
+Var⁡(uℓ)=𝔼​‖uℓ‖22≤αℓ​𝔼​‖Dℓ​rℓ‖22.\mathrm{Var}(u_{\ell})=\mathbb{E}\|u_{\ell}\|_{2}^{2}\leq\alpha_{\ell}\mathbb{E}\|D_{\ell}r_{\ell}\|_{2}^{2}.
+
+(B.1.3)
+
+Next, condition on rℓr_{\ell} and apply (3.2) to x=rℓx=r_{\ell}:
+
+𝔼⁡[‖Dℓ​rℓ‖22∣rℓ]≤ρℓ​‖rℓ‖22.\mathbb{E}\left[\|D_{\ell}r_{\ell}\|_{2}^{2}\mid r_{\ell}\right]\leq\rho_{\ell}\|r_{\ell}\|_{2}^{2}.
+
+(B.1.4)
+
+Take expectation over rℓr_{\ell} and combine with (B.1.3):
+
+Var⁡(uℓ)≤αℓ​ρℓ​𝔼​‖rℓ‖22=αℓ​ρℓ​Var​(rℓ).\mathrm{Var}(u_{\ell})\leq\alpha_{\ell}\rho_{\ell}\mathbb{E}\|r_{\ell}\|_{2}^{2}=\alpha_{\ell}\rho_{\ell}\mathrm{Var}(r_{\ell}).
+
+(B.1.5)
+
+By Cauchy-Schwarz inequality,
+
+𝔼⁡⟨rℓ,uℓ⟩\displaystyle\mathbb{E}\langle r_{\ell},u_{\ell}\rangle
+≤𝔼⁡[‖rℓ‖2​‖uℓ‖2]≤𝔼​‖rℓ‖22​𝔼​‖uℓ‖22\displaystyle\leq\mathbb{E}\big[\|r_{\ell}\|_{2}\|u_{\ell}\|_{2}\big]\leq\sqrt{\mathbb{E}\|r_{\ell}\|_{2}^{2}}\sqrt{\mathbb{E}\|u_{\ell}\|_{2}^{2}}
+
+(B.1.6)
+
+=Var⁡(rℓ)​Var⁡(uℓ).\displaystyle=\sqrt{\mathrm{Var}(r_{\ell})}\sqrt{\mathrm{Var}(u_{\ell})}.
+
+Using (B.1.5), hence
+
+𝔼⁡⟨rℓ,uℓ⟩≤αℓ​ρℓ​Var​(rℓ).\mathbb{E}\langle r_{\ell},u_{\ell}\rangle\leq\sqrt{\alpha_{\ell}\rho_{\ell}}\mathrm{Var}(r_{\ell}).
+
+(B.1.7)
+
+Plug (B.1.5) and (B.1.7) into (B.1.1):
+
+Var⁡(rℓ+1)\displaystyle\mathrm{Var}(r_{\ell+1})
+≤Var⁡(rℓ)+αℓ​ρℓ​Var​(rℓ)+2​αℓ​ρℓ​Var​(rℓ)\displaystyle\leq\mathrm{Var}(r_{\ell})+\alpha_{\ell}\rho_{\ell}\mathrm{Var}(r_{\ell})+2\sqrt{\alpha_{\ell}\rho_{\ell}}\mathrm{Var}(r_{\ell})
+
+(B.1.8)
+
+=(1+αℓ​ρℓ)2​Var​(rℓ).\displaystyle=\Bigl(1+\sqrt{\alpha_{\ell}\rho_{\ell}}\Bigr)^{2}\mathrm{Var}(r_{\ell}).
+
+Iterate (B.1.8) for ℓ=0,…,L−1\ell=0,\dots,L-1:
+
+Var⁡(rL)≤Var⁡(r0)​∏ℓ=0L−1(1+αℓ​ρℓ)2\mathrm{Var}(r_{L})\leq\mathrm{Var}(r_{0})\prod_{\ell=0}^{L-1}\Bigl(1+\sqrt{\alpha_{\ell}\rho_{\ell}}\Bigr)^{2}
+
+(B.1.9)
+
+In particular, if αℓ≤α\alpha_{\ell}\leq\alpha and ρℓ≤ρ<1\rho_{\ell}\leq\rho<1 for all ℓ\ell, then
+
+Var⁡(rL)\displaystyle\mathrm{Var}(r_{L})
+≤Var⁡(r0)​(1+α​ρ)2​L\displaystyle\leq\mathrm{Var}(r_{0})\Bigl(1+\sqrt{\alpha\rho}\Bigr)^{2L}
+
+(B.1.10)
+
+=O​(1+α​ρ)2​L\displaystyle=O\Bigl(1+\sqrt{\alpha\rho}\Bigr)^{2L}
+
+so smaller ρ\rho (more sparsity) gives a smaller per-layer variance gain. which is (3.3). The uniform bound with (α,ρ)(\alpha,\rho) follows directly.
+∎
+
+Theorem 1 depends on sparsity only through ρℓ\rho_{\ell}, the (second-moment) energy retention of the mask DℓD_{\ell}. Any mechanism that makes the effective mask sparser (smaller ρℓ\rho_{\ell}), even if it is not an explicit architectural constraint, yields a smaller per-layer gain (1+αℓ​ρℓ)2\bigl(1+\sqrt{\alpha_{\ell}\rho_{\ell}}\bigr)^{2} and thus a smaller global variance growth across depth.
+
+B.2 Attention Based Sparsity as variance Regularizer
+
+Let Rℓ∈ℝn×dR_{\ell}\in\mathbb{R}^{n\times d} be the token matrix at 2 ℓ\ell.
+Fix a single feature mask Dℓ∈ℝd×dD_{\ell}\in\mathbb{R}^{d\times d} (diagonal, 00–11), which is used by both the attention and FFN sublayers at depth ℓ\ell.
+Define the two residual sublayers (no LayerNorm) in the standard sequential form
+
+Zℓ=Rℓ+MHAℓ​(Rℓ​Dℓ),Rℓ+1=Zℓ+FFNℓ​(Zℓ​Dℓ),Z_{\ell}=R_{\ell}+\mathrm{MHA}_{\ell}(R_{\ell}D_{\ell}),\qquad R_{\ell+1}=Z_{\ell}+\mathrm{FFN}_{\ell}(Z_{\ell}D_{\ell}),
+
+(B.2.1)
+
+for ℓ=0,…,L−1\ell=0,\dots,L-1.
+
+Let the number of heads be HH, head width be dhd_{h} with H​dh=dHd_{h}=d.
+For X∈ℝn×dX\in\mathbb{R}^{n\times d}, define for each head h∈{1,…,H}h\in\{1,\dots,H\}:
+
+Qℓ,h​(X)=X​Wℓ,hQ,Kℓ,h​(X)=X​Wℓ,hK,Vℓ,h​(X)=X​Wℓ,hV,Q_{\ell,h}(X)=XW_{\ell,h}^{Q},\quad K_{\ell,h}(X)=XW_{\ell,h}^{K},\quad V_{\ell,h}(X)=XW_{\ell,h}^{V},
+
+(B.2.2)
+
+with Wℓ,hQ,Wℓ,hK,Wℓ,hV∈ℝd×dhW_{\ell,h}^{Q},W_{\ell,h}^{K},W_{\ell,h}^{V}\in\mathbb{R}^{d\times d_{h}}.
+Let
+
+Sℓ,h​(X)=Qℓ,h​(X)​Kℓ,h​(X)⊤dh∈ℝn×n,Pℓ,h​(X)=Softmax⁡(Sℓ,h​(X))∈ℝn×n,S_{\ell,h}(X)=\frac{Q_{\ell,h}(X)K_{\ell,h}(X)^{\top}}{\sqrt{d_{h}}}\in\mathbb{R}^{n\times n},\qquad P_{\ell,h}(X)=\mathrm{Softmax}\bigl(S_{\ell,h}(X)\bigr)\in\mathbb{R}^{n\times n},
+
+(B.2.3)
+
+where Softmax\mathrm{Softmax} applies softmax to each row.
+The head output is
+
+Hℓ,h​(X)=Pℓ,h​(X)​Vℓ,h​(X)∈ℝn×dh.H_{\ell,h}(X)=P_{\ell,h}(X)V_{\ell,h}(X)\in\mathbb{R}^{n\times d_{h}}.
+
+(B.2.4)
+
+Concatenate heads along features:
+
+Hℓ​(X)=[Hℓ,1​(X);…;Hℓ,H​(X)]∈ℝn×(H​dh)=ℝn×d,H_{\ell}(X)=\bigl[H_{\ell,1}(X);\dots;H_{\ell,H}(X)\bigr]\in\mathbb{R}^{n\times(Hd_{h})}=\mathbb{R}^{n\times d},
+
+(B.2.5)
+
+and apply the output projection WℓO∈ℝd×dW_{\ell}^{O}\in\mathbb{R}^{d\times d}:
+
+MHAℓ​(X)=Hℓ​(X)​WℓO∈ℝn×d.\mathrm{MHA}_{\ell}(X)=H_{\ell}(X)W_{\ell}^{O}\in\mathbb{R}^{n\times d}.
+
+(B.2.6)
+
+Theorem 2 establishes that, for a residual recursion, variance propagation across depth is controlled by a per-layer gain factor that depends on sparsity only through a second-moment energy retention parameter. We now specialize this principle to a Transformer residual block composed of multi-head self-attention (MHA) and feed-forward network (FFN), without LayerNorm.
+Unlike the linear ResNet recursion, MSA includes the nonlinear Softmax\mathrm{Softmax} coupling across tokens. Our goal is to isolate a sufficient condition under which the same conclusion holds: using a common feature mask DℓD_{\ell} for both MSA and FFN yields a variance bound whose dependence on sparsity appears only via the mask retention factor ρℓ\rho_{\ell}.
+
+Assumption 1 (Common sparsity mask with bounded energy retention).
+
+For each layer ℓ\ell, there exists a diagonal 00–11 mask Dℓ∈ℝd×dD_{\ell}\in\mathbb{R}^{d\times d} shared by the MSA and FFN sublayers, and a constant ρℓ∈[0,1]\rho_{\ell}\in[0,1] such that for all X∈ℝn×dX\in\mathbb{R}^{n\times d},
+
+𝔼​‖X​Dℓ‖F2≤ρℓ​‖X‖F2.\mathbb{E}\|XD_{\ell}\|_{F}^{2}\leq\rho_{\ell}\|X\|_{F}^{2}.
+
+(B.2.7)
+
+Assumption 2 (MSA second-moment gain via explicit Q​K​V/OQKV/O control).
+
+For each layer ℓ\ell and head h∈{1,…,H}h\in\{1,\dots,H\}, let
+
+Qℓ,h​(X)=X​Wℓ,hQ,Kℓ,h​(X)=X​Wℓ,hK,Vℓ,h​(X)=X​Wℓ,hV,Pℓ,h​(X)=Softmax⁡(Qℓ,h​(X)​Kℓ,h​(X)⊤dh),Q_{\ell,h}(X)=XW_{\ell,h}^{Q},~K_{\ell,h}(X)=XW_{\ell,h}^{K},~V_{\ell,h}(X)=XW_{\ell,h}^{V},~P_{\ell,h}(X)=\mathrm{Softmax}\left(\frac{Q_{\ell,h}(X)K_{\ell,h}(X)^{\top}}{\sqrt{d_{h}}}\right),
+
+(B.2.8)
+
+and define MHAℓ​(X)=[Pℓ,1​(X)​Vℓ,1​(X);…;Pℓ,H​(X)​Vℓ,H​(X)]​WℓO\mathrm{MHA}_{\ell}(X)=\bigl[P_{\ell,1}(X)V_{\ell,1}(X);\dots;P_{\ell,H}(X)V_{\ell,H}(X)\bigr]W_{\ell}^{O}.
+Assume there exist nonnegative constants κℓ,h\kappa_{\ell,h}, νℓ,h\nu_{\ell,h}, and ωℓ\omega_{\ell} such that for all X∈ℝn×dX\in\mathbb{R}^{n\times d},
+
+‖Pℓ,h​(X)‖2≤κℓ,h,‖Wℓ,hV‖2≤νℓ,h,‖WℓO‖2≤ωℓ.\|P_{\ell,h}(X)\|_{2}\leq\kappa_{\ell,h},\qquad\|W_{\ell,h}^{V}\|_{2}\leq\nu_{\ell,h},\qquad\|W_{\ell}^{O}\|_{2}\leq\omega_{\ell}.
+
+(B.2.9)
+
+Define
+
+αℓattn:=ωℓ2​∑h=1Hκℓ,h2​νℓ,h2.\alpha_{\ell}^{\mathrm{attn}}:=\omega_{\ell}^{2}\sum_{h=1}^{H}\kappa_{\ell,h}^{2}\nu_{\ell,h}^{2}.
+
+(B.2.10)
+
+Assumption 3 (FFN second-moment gain).
+
+For each layer ℓ\ell, FFNℓ:ℝn×d→ℝn×d\mathrm{FFN}_{\ell}:\mathbb{R}^{n\times d}\to\mathbb{R}^{n\times d} satisfies: there exists αℓffn≥0\alpha_{\ell}^{\mathrm{ffn}}\geq 0 such that for all X∈ℝn×dX\in\mathbb{R}^{n\times d},
+
+‖FFNℓ​(X)‖F2≤αℓffn​‖X‖F2.\|\mathrm{FFN}_{\ell}(X)\|_{F}^{2}\leq\alpha_{\ell}^{\mathrm{ffn}}\|X\|_{F}^{2}.
+
+(B.2.11)
+
+For example, if FFNℓ​(X)=σ⁡(X​Wℓ,1)​Wℓ,2\mathrm{FFN}_{\ell}(X)=\sigma(XW_{\ell,1})W_{\ell,2} with σ\sigma being LσL_{\sigma}-Lipschitz and ‖Wℓ,1‖2≤sℓ,1\|W_{\ell,1}\|_{2}\leq s_{\ell,1}, ‖Wℓ,2‖2≤sℓ,2\|W_{\ell,2}\|_{2}\leq s_{\ell,2}, then one may take αℓffn=(Lσ​sℓ,1​sℓ,2)2\alpha_{\ell}^{\mathrm{ffn}}=(L_{\sigma}s_{\ell,1}s_{\ell,2})^{2}.
+
+Theorem 2 (Sparsity reduces variance propagation in Transformer).
+
+Let {Rℓ}ℓ=0L\{R_{\ell}\}_{\ell=0}^{L} follow the no-LayerNorm Transformer recursion (B.2.1). Under Assumptions 1–3, the depth-LL variance satisfies
+
+Var⁡(RL)≤Var⁡(R0)​∏ℓ=0L−1(1+αℓattn​ρℓ)2​(1+αℓffn​ρℓ)2.\mathrm{Var}(R_{L})\leq\mathrm{Var}(R_{0})\prod_{\ell=0}^{L-1}\Bigl(1+\sqrt{\alpha_{\ell}^{\mathrm{attn}}\rho_{\ell}}\Bigr)^{2}\Bigl(1+\sqrt{\alpha_{\ell}^{\mathrm{ffn}}\rho_{\ell}}\Bigr)^{2}.
+
+(B.2.12)
+
+In particular, if αℓattn≤αattn\alpha_{\ell}^{\mathrm{attn}}\leq\alpha^{\mathrm{attn}}, αℓffn≤αffn\alpha_{\ell}^{\mathrm{ffn}}\leq\alpha^{\mathrm{ffn}} and ρℓ≤ρ<1\rho_{\ell}\leq\rho<1 for all ℓ\ell, then
+
+Var⁡(RL)\displaystyle\mathrm{Var}(R_{L})
+≤Var⁡(R0)​(1+αattn​ρ)2​L​(1+αffn​ρ)2​L\displaystyle\leq\mathrm{Var}(R_{0})\Bigl(1+\sqrt{\alpha^{\mathrm{attn}}\rho}\Bigr)^{2L}\Bigl(1+\sqrt{\alpha^{\mathrm{ffn}}\rho}\Bigr)^{2L}
+
+(B.2.13)
+
+=O⁡((1+αffn​ρ)2​L​(1+αattn​ρ)2​L).\displaystyle=O\Bigl(\Bigl(1+\sqrt{\alpha^{\mathrm{ffn}}\rho}\Bigr)^{2L}\Bigl(1+\sqrt{\alpha^{\mathrm{attn}}\rho}\Bigr)^{2L}\Bigr).
+
+The proof is provided in Section B.3. Theorem 2 shows that, even with the nonlinear Softmax\mathrm{Softmax} in MHA, the depth-wise variance propagation can be controlled by a multiplicative gain whose dependence on sparsity appears only through the common retention factor ρℓ\rho_{\ell}. In this sense, feature sparsity acts as a variance regularizer: smaller ρℓ\rho_{\ell} reduces both the attention-branch gain (1+αℓattn​ρℓ)2(1+\sqrt{\alpha_{\ell}^{\mathrm{attn}}\rho_{\ell}})^{2} and the FFN-branch gain (1+αℓffn​ρℓ)2(1+\sqrt{\alpha_{\ell}^{\mathrm{ffn}}\rho_{\ell}})^{2}, hence decreases the overall variance growth across depth. The theorem therefore applies directly only to mechanisms that can be represented by such an independent mask model. For training-induced or data-dependent sparsity, the same expression should be viewed as an analogy based on an empirical retention factor, not as a formal implication. When effective sparsity is induced by training dynamics, this interpretation becomes heuristic because the mask, activations, and weights are coupled.
+
+B.3 Proof of Theorem 2
+
+Proof.
+
+Let Uℓattn:=MHAℓ​(Rℓ​Dℓ)U_{\ell}^{\mathrm{attn}}:=\mathrm{MHA}_{\ell}(R_{\ell}D_{\ell}), so Zℓ=Rℓ+UℓattnZ_{\ell}=R_{\ell}+U_{\ell}^{\mathrm{attn}}.
+Expand
+
+Var⁡(Zℓ)=𝔼​‖Zℓ‖F2=𝔼​‖Rℓ‖F2+𝔼​‖Uℓattn‖F2+2​𝔼​⟨Rℓ,Uℓattn⟩F,\mathrm{Var}(Z_{\ell})=\mathbb{E}\|Z_{\ell}\|_{F}^{2}=\mathbb{E}\|R_{\ell}\|_{F}^{2}+\mathbb{E}\|U_{\ell}^{\mathrm{attn}}\|_{F}^{2}+2\mathbb{E}\langle R_{\ell},U_{\ell}^{\mathrm{attn}}\rangle_{F},
+
+(B.3.1)
+
+where ⟨A,B⟩F=trace⁡(A⊤​B)\langle A,B\rangle_{F}=\mathrm{trace}(A^{\top}B).
+
+We first bound 𝔼​‖Uℓattn‖F2\mathbb{E}\|U_{\ell}^{\mathrm{attn}}\|_{F}^{2} using the explicit Q​K​V/OQKV/O structure.
+Fix any X∈ℝn×dX\in\mathbb{R}^{n\times d} and consider MHAℓ​(X)\mathrm{MHA}_{\ell}(X).
+By (B.2.6) and the spectral norm bound on WℓOW_{\ell}^{O},
+
+‖MHAℓ​(X)‖F\displaystyle\|\mathrm{MHA}_{\ell}(X)\|_{F}
+=‖Hℓ​(X)​WℓO‖F≤‖WℓO‖2​‖Hℓ​(X)‖F\displaystyle=\|H_{\ell}(X)W_{\ell}^{O}\|_{F}\leq\|W_{\ell}^{O}\|_{2}\|H_{\ell}(X)\|_{F}
+
+(B.3.2)
+
+≤ωℓ​‖Hℓ​(X)‖F.\displaystyle\leq\omega_{\ell}\|H_{\ell}(X)\|_{F}.
+
+By (B.2.5), ‖Hℓ​(X)‖F2=∑h=1H‖Hℓ,h​(X)‖F2\|H_{\ell}(X)\|_{F}^{2}=\sum_{h=1}^{H}\|H_{\ell,h}(X)\|_{F}^{2}.
+For each head, using (B.2.4) and ‖A​B‖F≤‖A‖2​‖B‖F\|AB\|_{F}\leq\|A\|_{2}\|B\|_{F},
+
+‖Hℓ,h​(X)‖F\displaystyle\|H_{\ell,h}(X)\|_{F}
+=‖Pℓ,h​(X)​Vℓ,h​(X)‖F≤‖Pℓ,h​(X)‖2​‖Vℓ,h​(X)‖F\displaystyle=\|P_{\ell,h}(X)V_{\ell,h}(X)\|_{F}\leq\|P_{\ell,h}(X)\|_{2}\|V_{\ell,h}(X)\|_{F}
+
+(B.3.3)
+
+≤κℓ,h​‖Vℓ,h​(X)‖F.\displaystyle\leq\kappa_{\ell,h}\|V_{\ell,h}(X)\|_{F}.
+
+Also, Vℓ,h​(X)=X​Wℓ,hVV_{\ell,h}(X)=XW_{\ell,h}^{V} and ‖X​W‖F≤‖W‖2​‖X‖F\|XW\|_{F}\leq\|W\|_{2}\|X\|_{F}, so
+
+‖Vℓ,h​(X)‖F≤‖Wℓ,hV‖2​‖X‖F≤νℓ,h​‖X‖F.\|V_{\ell,h}(X)\|_{F}\leq\|W_{\ell,h}^{V}\|_{2}\|X\|_{F}\leq\nu_{\ell,h}\|X\|_{F}.
+
+(B.3.4)
+
+Combining (B.3.2)–(B.3.4) yields
+
+‖MHAℓ​(X)‖F2\displaystyle\|\mathrm{MHA}_{\ell}(X)\|_{F}^{2}
+≤ωℓ2​∑h=1Hκℓ,h2​νℓ,h2​‖X‖F2\displaystyle\leq\omega_{\ell}^{2}\sum_{h=1}^{H}\kappa_{\ell,h}^{2}\nu_{\ell,h}^{2}\|X\|_{F}^{2}
+
+(B.3.5)
+
+=αℓattn​‖X‖F2,\displaystyle=\alpha_{\ell}^{\mathrm{attn}}\|X\|_{F}^{2},
+
+with αℓattn\alpha_{\ell}^{\mathrm{attn}} from (B.2.10).
+Applying (B.3.5) to X=Rℓ​DℓX=R_{\ell}D_{\ell} and taking expectation gives
+
+𝔼​‖Uℓattn‖F2=𝔼​‖MHAℓ​(Rℓ​Dℓ)‖F2≤αℓattn​𝔼​‖Rℓ​Dℓ‖F2.\mathbb{E}\|U_{\ell}^{\mathrm{attn}}\|_{F}^{2}=\mathbb{E}\|\mathrm{MHA}_{\ell}(R_{\ell}D_{\ell})\|_{F}^{2}\leq\alpha_{\ell}^{\mathrm{attn}}\mathbb{E}\|R_{\ell}D_{\ell}\|_{F}^{2}.
+
+(B.3.6)
+
+Using the Assumption 1 with X=RℓX=R_{\ell} yields
+
+𝔼​‖Rℓ​Dℓ‖F2≤ρℓ​𝔼​‖Rℓ‖F2=ρℓ​Var​(Rℓ),\mathbb{E}\|R_{\ell}D_{\ell}\|_{F}^{2}\leq\rho_{\ell}\mathbb{E}\|R_{\ell}\|_{F}^{2}=\rho_{\ell}\mathrm{Var}(R_{\ell}),
+
+(B.3.7)
+
+so
+
+𝔼​‖Uℓattn‖F2≤αℓattn​ρℓ​Var​(Rℓ).\mathbb{E}\|U_{\ell}^{\mathrm{attn}}\|_{F}^{2}\leq\alpha_{\ell}^{\mathrm{attn}}\rho_{\ell}\mathrm{Var}(R_{\ell}).
+
+(B.3.8)
+
+Using Cauchy–Schwarz gives
+
+𝔼​⟨Rℓ,Uℓattn⟩F\displaystyle\mathbb{E}\langle R_{\ell},U_{\ell}^{\mathrm{attn}}\rangle_{F}
+≤𝔼​‖Rℓ‖F2​𝔼​‖Uℓattn‖F2\displaystyle\leq\sqrt{\mathbb{E}\|R_{\ell}\|_{F}^{2}}\sqrt{\mathbb{E}\|U_{\ell}^{\mathrm{attn}}\|_{F}^{2}}
+
+(B.3.9)
+
+≤αℓattn​ρℓ​Var​(Rℓ).\displaystyle\leq\sqrt{\alpha_{\ell}^{\mathrm{attn}}\rho_{\ell}}\mathrm{Var}(R_{\ell}).
+
+Substitute (B.3.8) and (B.3.9) into (B.3.1) to obtain
+
+Var⁡(Zℓ)≤(1+αℓattn​ρℓ)2​Var​(Rℓ).\mathrm{Var}(Z_{\ell})\leq\Bigl(1+\sqrt{\alpha_{\ell}^{\mathrm{attn}}\rho_{\ell}}\Bigr)^{2}\mathrm{Var}(R_{\ell}).
+
+(B.3.10)
+
+Following Theorem 1, let Uℓffn:=FFNℓ​(Zℓ​Dℓ)U_{\ell}^{\mathrm{ffn}}:=\mathrm{FFN}_{\ell}(Z_{\ell}D_{\ell}).
+Repeating the same variance expansion and Cauchy–Schwarz argument, and using (3) plus (1), we get
+
+Var⁡(Rℓ+1)≤(1+αℓffn​ρℓ)2​Var​(Zℓ).\mathrm{Var}(R_{\ell+1})\leq\Bigl(1+\sqrt{\alpha_{\ell}^{\mathrm{ffn}}\rho_{\ell}}\Bigr)^{2}\mathrm{Var}(Z_{\ell}).
+
+(B.3.11)
+
+Combine (B.3.10) and (B.3.11):
+
+Var⁡(Rℓ+1)\displaystyle\mathrm{Var}(R_{\ell+1})
+≤(1+αℓattn​ρℓ)2​(1+αℓffn​ρℓ)2​Var​(Rℓ)\displaystyle\leq\Bigl(1+\sqrt{\alpha_{\ell}^{\mathrm{attn}}\rho_{\ell}}\Bigr)^{2}\Bigl(1+\sqrt{\alpha_{\ell}^{\mathrm{ffn}}\rho_{\ell}}\Bigr)^{2}\mathrm{Var}(R_{\ell})
+
+(B.3.12)
+
+=O⁡((1+αffn​ρ)2​L​(1+αattn​ρ)2​L).\displaystyle=O\Bigl(\Bigl(1+\sqrt{\alpha^{\mathrm{ffn}}\rho}\Bigr)^{2L}\Bigl(1+\sqrt{\alpha^{\mathrm{attn}}\rho}\Bigr)^{2L}\Bigr).
+
+Iterating (B.3.12) for ℓ=0,…,L−1\ell=0,\dots,L-1 yields (B.2.12).
+The uniform bound (B.2.13) follows by αℓattn≤αattn\alpha_{\ell}^{\mathrm{attn}}\leq\alpha^{\mathrm{attn}}, αℓffn≤αffn\alpha_{\ell}^{\mathrm{ffn}}\leq\alpha^{\mathrm{ffn}}, and ρℓ≤ρ\rho_{\ell}\leq\rho.
+∎
+
+B.4 Weight Decay Variance Control: Theory and Proof
+
+We provide the formal theoretical analysis showing that weight decay contracts parameter variance and reduces layer output variance. This result is a linearized variance-control calculation. In full Transformer training, gradients, weights, and activations are coupled, so the theorem should be interpreted as explaining one possible regularizing effect of weight decay rather than as a complete model.
+
+Theorem 3 (Weight decay contracts parameter variance and reduces layer-output variance).
+
+Let Wt∈ℝdout×dinW_{t}\in\mathbb{R}^{d_{\mathrm{out}}\times d_{\mathrm{in}}} follow the decoupled weight-decay update Wt+1=(1−η​λ)​Wt−η​GtW_{t+1}=(1-\eta\lambda)W_{t}-\eta G_{t}, Assume 0<η​λ<20<\eta\lambda<2, and that the gradient noise is independent of the weight. If Var⁡(Gt)≤σG2\mathrm{Var}(G_{t})\leq\sigma_{G}^{2} for all tt, then for a linear layer output utu_{t} , we have
+
+Var⁡(ut)\displaystyle\mathrm{Var}(u_{t})
+≤‖Σx‖2​(Var⁡(Wt)+‖𝔼⁡[Wt]‖F2),\displaystyle\leq\|\Sigma_{x}\|_{2}\Bigl(\mathrm{Var}(W_{t})+\|\mathbb{E}[W_{t}]\|_{F}^{2}\Bigr),
+
+(B.4.1)
+
+=O⁡((1−η​λ)2​t+η​σG2λ).\displaystyle=O\left((1-\eta\lambda)^{2t}+\frac{\eta\sigma_{G}^{2}}{\lambda}\right).
+
+where Σx=𝔼⁡[x​x⊤]\Sigma_{x}=\mathbb{E}[xx^{\top}] is the covariance matrix of xx, and xx independent of WtW_{t}
+
+Under 0<η​λ≤10<\eta\lambda\leq 1, the bound in (B.4.1) is decreasing in λ\lambda term-by-term:
+(1−η​λ)2​t(1-\eta\lambda)^{2t} decreases monotonically with λ\lambda and captures contraction of the initialization contribution, while η​σG2/λ\eta\sigma_{G}^{2}/\lambda decreases with λ\lambda and captures the steady-state variance induced by gradient noise. Hence, larger weight decay λ\lambda yields a smaller upper bound on Var⁡(ut)\mathrm{Var}(u_{t}). Since weight decay is applied during training and continuously shrinks parameter magnitude, this variance reduction can be viewed as an implicit regularization effect induced by optimization.
+
+Proof.
+
+Let W¯t:=𝔼⁡[Wt]\bar{W}_{t}:=\mathbb{E}[W_{t}] and W~t:=Wt−W¯t\widetilde{W}_{t}:=W_{t}-\bar{W}_{t}, and similarly G¯t:=𝔼⁡[Gt]\bar{G}_{t}:=\mathbb{E}[G_{t}], G~t:=Gt−G¯t\widetilde{G}_{t}:=G_{t}-\bar{G}_{t}.
+Taking expectation of Wt+1=(1−η​λ)​Wt−η​GtW_{t+1}=(1-\eta\lambda)W_{t}-\eta G_{t} gives
+
+W¯t+1=(1−η​λ)​W¯t−η​G¯t.\bar{W}_{t+1}=(1-\eta\lambda)\bar{W}_{t}-\eta\bar{G}_{t}.
+
+(B.4.2)
+
+Subtract (B.4.2) from Wt+1=(1−η​λ)​Wt−η​GtW_{t+1}=(1-\eta\lambda)W_{t}-\eta G_{t} to obtain the centered update
+
+W~t+1=(1−η​λ)​W~t−η​G~t.\widetilde{W}_{t+1}=(1-\eta\lambda)\widetilde{W}_{t}-\eta\widetilde{G}_{t}.
+
+(B.4.3)
+
+By definition,
+
+Var⁡(Wt+1)=𝔼⁡[‖W~t+1‖F2]=𝔼⁡[‖(1−η​λ)​W~t−η​G~t‖F2].\mathrm{Var}(W_{t+1})=\mathbb{E}\left[\|\widetilde{W}_{t+1}\|_{F}^{2}\right]=\mathbb{E}\left[\|(1-\eta\lambda)\widetilde{W}_{t}-\eta\widetilde{G}_{t}\|_{F}^{2}\right].
+
+(B.4.4)
+
+Thus we have:
+
+‖(1−η​λ)​W~t−η​G~t‖F2=(1−η​λ)2​‖W~t‖F2+η2​‖G~t‖F2−2​η​(1−η​λ)​⟨W~t,G~t⟩F.\|(1-\eta\lambda)\widetilde{W}_{t}-\eta\widetilde{G}_{t}\|_{F}^{2}=(1-\eta\lambda)^{2}\|\widetilde{W}_{t}\|_{F}^{2}+\eta^{2}\|\widetilde{G}_{t}\|_{F}^{2}-2\eta(1-\eta\lambda)\langle\widetilde{W}_{t},\widetilde{G}_{t}\rangle_{F}.
+
+(B.4.5)
+
+Taking expectation and by the assumption that WtW_{t} and GtG_{t} are independent:
+
+Var⁡(Wt+1)\displaystyle\mathrm{Var}(W_{t+1})
+=(1−η​λ)2​𝔼​[‖W~t‖F2]+η2​𝔼​[‖G~t‖F2]\displaystyle=(1-\eta\lambda)^{2}\mathbb{E}\left[\|\widetilde{W}_{t}\|_{F}^{2}\right]+\eta^{2}\mathbb{E}\left[\|\widetilde{G}_{t}\|_{F}^{2}\right]
+
+(B.4.6)
+
+=(1−η​λ)2​Var​(Wt)+η2​Var​(Gt),\displaystyle=(1-\eta\lambda)^{2}\mathrm{Var}(W_{t})+\eta^{2}\mathrm{Var}(G_{t}),
+
+Let ρ:=(1−η​λ)2\rho:=(1-\eta\lambda)^{2}. Under 0<η​λ<20<\eta\lambda<2, we have 0≤ρ<10\leq\rho<1. If Var⁡(Gt)≤σG2\mathrm{Var}(G_{t})\leq\sigma_{G}^{2}, then we have:
+
+Var⁡(Wt+1)≤ρ​Var​(Wt)+η2​σG2.\mathrm{Var}(W_{t+1})\leq\rho\mathrm{Var}(W_{t})+\eta^{2}\sigma_{G}^{2}.
+
+(B.4.7)
+
+Iterating the inequality gives
+
+Var⁡(Wt)\displaystyle\mathrm{Var}(W_{t})
+≤ρt​Var​(W0)+η2​σG2​∑s=0t−1ρs\displaystyle\leq\rho^{t}\mathrm{Var}(W_{0})+\eta^{2}\sigma_{G}^{2}\sum_{s=0}^{t-1}\rho^{s}
+
+(B.4.8)
+
+=ρt​Var​(W0)+η2​σG2​1−ρt1−ρ\displaystyle=\rho^{t}\mathrm{Var}(W_{0})+\eta^{2}\sigma_{G}^{2}\frac{1-\rho^{t}}{1-\rho}
+
+≤ρt​Var​(W0)+η2​σG21−ρ,\displaystyle\leq\rho^{t}\mathrm{Var}(W_{0})+\frac{\eta^{2}\sigma_{G}^{2}}{1-\rho},
+
+Let ut=Wt​xu_{t}=W_{t}x. Since 𝔼⁡[x]=0\mathbb{E}[x]=0 and xx is independent of WtW_{t},
+
+𝔼⁡[ut]\displaystyle\mathbb{E}[u_{t}]
+=𝔼⁡[Wt]​𝔼​[x]=0,\displaystyle=\mathbb{E}[W_{t}]\mathbb{E}[x]=0,
+
+(B.4.9)
+
+Var⁡(ut)\displaystyle\mathrm{Var}(u_{t})
+=𝔼⁡[‖ut‖22]=𝔼⁡[x⊤​Wt⊤​Wt​x].\displaystyle=\mathbb{E}\left[\|u_{t}\|_{2}^{2}\right]=\mathbb{E}\left[x^{\top}W_{t}^{\top}W_{t}x\right].
+
+Condition on WtW_{t} and use 𝔼⁡[x​x⊤]=Σx\mathbb{E}[xx^{\top}]=\Sigma_{x}:
+
+𝔼⁡[‖ut‖22∣Wt]\displaystyle\mathbb{E}\left[\|u_{t}\|_{2}^{2}\mid W_{t}\right]
+=tr⁡(Wt⊤​Wt​Σx)\displaystyle=\mathrm{tr}\left(W_{t}^{\top}W_{t}\Sigma_{x}\right)
+
+(B.4.10)
+
+≤‖Σx‖2​tr​(Wt⊤​Wt)\displaystyle\leq\|\Sigma_{x}\|_{2}\mathrm{tr}(W_{t}^{\top}W_{t})
+
+=‖Σx‖2​‖Wt‖F2.\displaystyle=\|\Sigma_{x}\|_{2}\|W_{t}\|_{F}^{2}.
+
+Decomposing ‖Wt‖F2\|W_{t}\|_{F}^{2} into mean and variance terms,
+
+𝔼⁡[‖Wt‖F2]=𝔼⁡[‖W~t+W¯t‖F2]=𝔼⁡[‖W~t‖F2]+‖W¯t‖F2=Var⁡(Wt)+‖𝔼⁡[Wt]‖F2,\mathbb{E}\left[\|W_{t}\|_{F}^{2}\right]=\mathbb{E}\left[\|\widetilde{W}_{t}+\bar{W}_{t}\|_{F}^{2}\right]=\mathbb{E}\left[\|\widetilde{W}_{t}\|_{F}^{2}\right]+\|\bar{W}_{t}\|_{F}^{2}=\mathrm{Var}(W_{t})+\|\mathbb{E}[W_{t}]\|_{F}^{2},
+
+(B.4.11)
+
+where the cross term vanishes since 𝔼⁡[W~t]=0\mathbb{E}[\widetilde{W}_{t}]=0. Therefore,
+
+Var⁡(ut)≤‖Σx‖2​(Var⁡(Wt)+‖𝔼⁡[Wt]‖F2),\mathrm{Var}(u_{t})\leq\|\Sigma_{x}\|_{2}\Bigl(\mathrm{Var}(W_{t})+\|\mathbb{E}[W_{t}]\|_{F}^{2}\Bigr),
+
+(B.4.12)
+
+By 𝔼⁡[Gt]=0\mathbb{E}[G_{t}]=0, the mean recursion (B.4.2) becomes
+
+𝔼⁡[Wt+1]=(1−η​λ)​𝔼​[Wt],\mathbb{E}[W_{t+1}]=(1-\eta\lambda)\mathbb{E}[W_{t}],
+
+(B.4.13)
+
+hence
+
+‖𝔼⁡[Wt]‖F2=(1−η​λ)2​t​‖𝔼⁡[W0]‖F2.\|\mathbb{E}[W_{t}]\|_{F}^{2}=(1-\eta\lambda)^{2t}\|\mathbb{E}[W_{0}]\|_{F}^{2}.
+
+(B.4.14)
+
+From the assumption in Theorem 3, Var⁡(Gt)≤σG2\mathrm{Var}(G_{t})\leq\sigma_{G}^{2},
+
+Var⁡(Wt)≤(1−η​λ)2​t​Var​(W0)+η2​σG21−(1−η​λ)2.\mathrm{Var}(W_{t})\leq(1-\eta\lambda)^{2t}\mathrm{Var}(W_{0})+\frac{\eta^{2}\sigma_{G}^{2}}{1-(1-\eta\lambda)^{2}}.
+
+(B.4.15)
+
+Substituting (B.4.15) and (B.4.14) into (B.4.12), we obtain
+
+Var⁡(ut)\displaystyle\mathrm{Var}(u_{t})
+≤‖Σx‖2​((1−η​λ)2​t​(Var⁡(W0)+‖𝔼⁡[W0]‖F2)+η2​σG21−(1−η​λ)2)\displaystyle\leq\|\Sigma_{x}\|_{2}\left((1-\eta\lambda)^{2t}\Bigl(\mathrm{Var}(W_{0})+\|\mathbb{E}[W_{0}]\|_{F}^{2}\Bigr)+\frac{\eta^{2}\sigma_{G}^{2}}{1-(1-\eta\lambda)^{2}}\right)
+
+(B.4.16)
+
+=‖Σx‖2​((1−η​λ)2​t​(Var⁡(W0)+‖𝔼⁡[W0]‖F2)+η​σG2λ⁡(2−η​λ))\displaystyle=\|\Sigma_{x}\|_{2}\left((1-\eta\lambda)^{2t}\Bigl(\mathrm{Var}(W_{0})+\|\mathbb{E}[W_{0}]\|_{F}^{2}\Bigr)+\frac{\eta\sigma_{G}^{2}}{\lambda(2-\eta\lambda)}\right)
+
+=O⁡((1−η​λ)2​t+η​σG2λ),\displaystyle=O\left((1-\eta\lambda)^{2t}+\frac{\eta\sigma_{G}^{2}}{\lambda}\right),
+
+where the last step uses 0<η​λ≤10<\eta\lambda\leq 1 so that 2−η​λ=Θ⁡(1)2-\eta\lambda=\Theta(1).
+
+The bound is the sum of two terms with different decay behaviors in λ\lambda. First, (1−η​λ)2​t(1-\eta\lambda)^{2t} decreases monotonically in λ\lambda and captures exponential contraction of the initialization contribution under weight decay. Second, η​σG2λ\frac{\eta\sigma_{G}^{2}}{\lambda} also decreases in λ\lambda and corresponds to the steady-state variance induced by gradient noise. Therefore, increasing λ\lambda tightens both parts of the upper bound, implying smaller Var⁡(ut)\mathrm{Var}(u_{t}) under the stated assumptions.
+
+∎
+
+B.5 Sequence Length Variance Control: Theory and Proof
+
+Theorem 4 (Sequence length reduces attention-output variance).
+
+Assume the attention output is the uniform average x=1T​∑i=1Thix=\frac{1}{T}\sum_{i=1}^{T}h_{i}, where {hi}i=1T\{h_{i}\}_{i=1}^{T} are scalar random variables (e.g., one fixed coordinate of the value vectors) that are zero-mean and mutually independent, with Var⁡(hi)=σ2\mathrm{Var}(h_{i})=\sigma^{2} for all ii. Then Var⁡(x)=σ2T\mathrm{Var}(x)=\frac{\sigma^{2}}{T}.
+
+Proof.
+
+Let x=∑i=1Tai​hix=\sum_{i=1}^{T}a_{i}h_{i} with ai≥0a_{i}\geq 0 and ∑i=1Tai=1\sum_{i=1}^{T}a_{i}=1. Assume {hi}i=1T\{h_{i}\}_{i=1}^{T} are independent and 𝔼⁡[hi]=0\mathbb{E}[h_{i}]=0 for all ii, with Var⁡(hi)=σ2\mathrm{Var}(h_{i})=\sigma^{2}. Then 𝔼⁡[x]=0\mathbb{E}[x]=0 and
+
+Var⁡(x)\displaystyle\mathrm{Var}(x)
+=𝔼⁡[x2]=𝔼⁡[(∑i=1Tai​hi)2]\displaystyle=\mathbb{E}\big[x^{2}\big]=\mathbb{E}\left[\left(\sum_{i=1}^{T}a_{i}h_{i}\right)^{2}\right]
+
+(B.5.1)
+
+=∑i=1Tai2​𝔼​[hi2]+2​∑1≤i<j≤Tai​aj​𝔼​[hi​hj].\displaystyle=\sum_{i=1}^{T}a_{i}^{2}\mathbb{E}[h_{i}^{2}]+2\sum_{1\leq i<j\leq T}a_{i}a_{j}\mathbb{E}[h_{i}h_{j}].
+
+By independence and 𝔼⁡[hi]=0\mathbb{E}[h_{i}]=0, for i≠ji\neq j we have
+
+𝔼⁡[hi​hj]=𝔼⁡[hi]​𝔼​[hj]=0,\mathbb{E}[h_{i}h_{j}]=\mathbb{E}[h_{i}]\mathbb{E}[h_{j}]=0,
+
+(B.5.2)
+
+so all cross terms vanish. Also 𝔼⁡[hi2]=Var⁡(hi)=σ2\mathbb{E}[h_{i}^{2}]=\mathrm{Var}(h_{i})=\sigma^{2}. Hence,
+
+Var⁡(x)=∑i=1Tai2​σ2=σ2​∑i=1Tai2.\mathrm{Var}(x)=\sum_{i=1}^{T}a_{i}^{2}\sigma^{2}=\sigma^{2}\sum_{i=1}^{T}a_{i}^{2}.
+
+(B.5.3)
+
+If ai=1/Ta_{i}=1/T, then ∑i=1Tai2=1/T\sum_{i=1}^{T}a_{i}^{2}=1/T, giving Var⁡(x)=σ2/T\mathrm{Var}(x)=\sigma^{2}/T.
+∎
+
+Theorem 4 captures only an averaging effect under uniform independent values. It does not by itself prove that longer-context training produces sparse attention; that claim is evaluated empirically through thresholded sparsity and entropy measurements.
+
+B.6 Mixture of Experts Variance Analysis: Theory and Proof
+
+We formally characterize how Top-kk MoE routing reduces variance through selective averaging.
+
+We write the gating-based MoE update in Top-kk set notation. Let S⁡(x):=Top-​k​(𝐖g​x)S(x):=\text{Top-}k(\mathbf{W}_{g}x) be the selected experts, so
+
+MoE⁡(x)=∑i∈S⁡(x)gi​(x)​FFNi​(x),|S⁡(x)|=k.\mathrm{MoE}(x)=\sum_{i\in S(x)}g_{i}(x)\mathrm{FFN}_{i}(x),\qquad|S(x)|=k.
+
+(B.6.1)
+
+In the uniform-gating case gi​(x)=1/kg_{i}(x)=1/k (for i∈S⁡(x)i\in S(x)), this reduces to MoE⁡(x)=1k​∑i∈S⁡(x)FFNi​(x)\mathrm{MoE}(x)=\frac{1}{k}\sum_{i\in S(x)}\mathrm{FFN}_{i}(x), which is the form used in Theorem 5. These assumptions are intentionally idealized. In trained MoE layers, routing is input-dependent, gates are unequal, and experts are statistically coupled through joint training; hence the 1/k1/k factor should be read as a limiting intuition rather than a predictive law.
+
+Theorem 5 (Top-kk MoE reduces layer-output and Jacobian variance).
+
+Fix a Top-kk MoE layer with uniform gating
+
+MoE⁡(x)=1k​∑i∈S⁡(x)FFNi​(x),|S⁡(x)|=k,\mathrm{MoE}(x)=\frac{1}{k}\sum_{i\in S(x)}\mathrm{FFN}_{i}(x),\qquad|S(x)|=k,
+
+(B.6.2)
+
+and assume the routing set S⁡(x)S(x) is locally constant around xx.
+
+(Output variance). If {FFNi​(x)}i∈S⁡(x)\{\mathrm{FFN}_{i}(x)\}_{i\in S(x)} are mutually independent with common mean and variance, then
+
+Var⁡[MoE⁡(x)]=1k​Var​[FFN1​(x)].\mathrm{Var}\left[\mathrm{MoE}(x)\right]=\frac{1}{k}\mathrm{Var}\left[\mathrm{FFN}_{1}(x)\right].
+
+(B.6.3)
+
+(Jacobian variance). Let Ji​(x):=∂FFNi​(x)∂xJ_{i}(x):=\frac{\partial\mathrm{FFN}_{i}(x)}{\partial x} and
+JMoE​(x):=∂MoE⁡(x)∂x=1k​∑i∈S⁡(x)Ji​(x)J^{\mathrm{MoE}}(x):=\frac{\partial\mathrm{MoE}(x)}{\partial x}=\frac{1}{k}\sum_{i\in S(x)}J_{i}(x).
+If {Ji​(x)}i∈S⁡(x)\{J_{i}(x)\}_{i\in S(x)} are mutually independent with common mean and variance, then
+
+Var⁡[JMoE​(x)]=1k​Var​[J1​(x)].\mathrm{Var}\left[J^{\mathrm{MoE}}(x)\right]=\frac{1}{k}\mathrm{Var}\left[J_{1}(x)\right].
+
+(B.6.4)
+
+Theorem 5 shows that Top-kk MoE reduces variance by an averaging effect: under uniform gating, the MoE output and Jacobian are averages over kk selected experts, and under independence the variance decreases by a factor 1/k1/k.
+
+Proof.
+
+First we want to prove the output variance in Equation (B.6.3). Let ui​(xℓ):=FFNi​(xℓ)∈ℝdu_{i}(x_{\ell}):=\mathrm{FFN}_{i}(x_{\ell})\in\mathbb{R}^{d} denote the ii-th expert output, and
+
+uMoE​(xℓ):=MoE⁡(xℓ)=1k​∑i∈Top​-​kui​(xℓ).u^{\mathrm{MoE}}(x_{\ell}):=\mathrm{MoE}(x_{\ell})=\frac{1}{k}\sum_{i\in\mathrm{Top}\text{-}k}u_{i}(x_{\ell}).
+
+(B.6.5)
+
+By the assumption that the selected expert outputs {ui​(xℓ)}i∈Top​-​k\{u_{i}(x_{\ell})\}_{i\in\mathrm{Top}\text{-}k} are mutually independent, with common mean 𝔼⁡[ui​(xℓ)]=mℓ\mathbb{E}[u_{i}(x_{\ell})]=m_{\ell} and common second moment, then 𝔼⁡[uMoE​(xℓ)]=mℓ\mathbb{E}[u^{\mathrm{MoE}}(x_{\ell})]=m_{\ell}, and
+
+uMoE​(xℓ)−mℓ=1k​∑i∈Top​-​k(ui​(xℓ)−mℓ).u^{\mathrm{MoE}}(x_{\ell})-m_{\ell}=\frac{1}{k}\sum_{i\in\mathrm{Top}\text{-}k}\big(u_{i}(x_{\ell})-m_{\ell}\big).
+
+(B.6.6)
+
+Therefore,
+
+Var⁡[uMoE​(xℓ)]\displaystyle\mathrm{Var}\left[u^{\mathrm{MoE}}(x_{\ell})\right]
+=𝔼⁡[‖1k​∑i∈Top​-​k(ui​(xℓ)−mℓ)‖22]\displaystyle=\mathbb{E}\left[\left\|\frac{1}{k}\sum_{i\in\mathrm{Top}\text{-}k}\big(u_{i}(x_{\ell})-m_{\ell}\big)\right\|_{2}^{2}\right]
+
+(B.6.7)
+
+=1k2​𝔼​[‖∑i∈Top​-​k(ui​(xℓ)−mℓ)‖22].\displaystyle=\frac{1}{k^{2}}\mathbb{E}\left[\left\|\sum_{i\in\mathrm{Top}\text{-}k}\big(u_{i}(x_{\ell})-m_{\ell}\big)\right\|_{2}^{2}\right].
+
+Expanding the Equation (B.6.7) yields
+
+‖∑i∈Top​-​k(ui​(xℓ)−mℓ)‖22=∑i∈Top​-​k‖ui​(xℓ)−mℓ‖22+2​∑i,j∈Top​-​ki<j⟨ui​(xℓ)−mℓ,uj​(xℓ)−mℓ⟩.\left\|\sum_{i\in\mathrm{Top}\text{-}k}\big(u_{i}(x_{\ell})-m_{\ell}\big)\right\|_{2}^{2}=\sum_{i\in\mathrm{Top}\text{-}k}\|u_{i}(x_{\ell})-m_{\ell}\|_{2}^{2}+2\sum_{\begin{subarray}{c}i,j\in\mathrm{Top}\text{-}k\\
+i<j\end{subarray}}\left\langle u_{i}(x_{\ell})-m_{\ell},u_{j}(x_{\ell})-m_{\ell}\right\rangle.
+
+(B.6.8)
+
+Using independence with zero-mean centered terms gives
+
+𝔼⁡[⟨ui​(xℓ)−mℓ,uj​(xℓ)−mℓ⟩]=⟨𝔼⁡[ui​(xℓ)−mℓ],𝔼⁡[uj​(xℓ)−mℓ]⟩=0,(i≠j),\mathbb{E}\left[\left\langle u_{i}(x_{\ell})-m_{\ell},u_{j}(x_{\ell})-m_{\ell}\right\rangle\right]=\left\langle\mathbb{E}[u_{i}(x_{\ell})-m_{\ell}],\mathbb{E}[u_{j}(x_{\ell})-m_{\ell}]\right\rangle=0,\qquad(i\neq j),
+
+(B.6.9)
+
+so all cross terms vanish. Hence
+
+Var⁡[uMoE​(xℓ)]\displaystyle\mathrm{Var}\left[u^{\mathrm{MoE}}(x_{\ell})\right]
+=1k2​∑i∈Top​-​k𝔼⁡[‖ui​(xℓ)−mℓ‖22]\displaystyle=\frac{1}{k^{2}}\sum_{i\in\mathrm{Top}\text{-}k}\mathbb{E}\big[\|u_{i}(x_{\ell})-m_{\ell}\|_{2}^{2}\big]
+
+(B.6.10)
+
+=1k2⋅k​Var​[u1​(xℓ)]\displaystyle=\frac{1}{k^{2}}\cdot k\mathrm{Var}\left[u_{1}(x_{\ell})\right]
+
+=1k​Var​[FFN1​(xℓ)].\displaystyle=\frac{1}{k}\mathrm{Var}\left[\mathrm{FFN}_{1}(x_{\ell})\right].
+
+Next we want to prove the Jacobian variance in Equation (B.6.4). For the variance, in a standard feed-forward network (FFN), the Jacobian variance at layer ℓ\ell is
+
+Var⁡[Jℓ]=Var⁡(∂FFN⁡(xℓ)∂xℓ).\mathrm{Var}\left[J_{\ell}\right]=\mathrm{Var}\left(\frac{\partial\mathrm{FFN}(x_{\ell})}{\partial x_{\ell}}\right).
+
+(B.6.11)
+
+For a mixture-of-experts (MoE) layer with Top-kk routing, the output is
+
+MoE⁡(xℓ)=1k​∑i∈Top​-​kFFNi​(xℓ),\mathrm{MoE}(x_{\ell})=\frac{1}{k}\sum_{i\in\mathrm{Top}\text{-}k}\mathrm{FFN}_{i}(x_{\ell}),
+
+(B.6.12)
+
+with Jacobian
+
+JℓMoE=∂MoE⁡(xℓ)∂xℓ=1k​∑i∈Top​-​k∂FFNi​(xℓ)∂xℓ=1k​∑i∈Top​-​kJℓ,i.J_{\ell}^{\mathrm{MoE}}=\frac{\partial\mathrm{MoE}(x_{\ell})}{\partial x_{\ell}}=\frac{1}{k}\sum_{i\in\mathrm{Top}\text{-}k}\frac{\partial\mathrm{FFN}_{i}(x_{\ell})}{\partial x_{\ell}}=\frac{1}{k}\sum_{i\in\mathrm{Top}\text{-}k}J_{\ell,i}.
+
+(B.6.13)
+
+Assume the selected experts have mutually independent Jacobians and identical second-moment structure, we have
+
+Var⁡[JℓMoE]=Var⁡(1k​∑i∈Top​-​kJℓ,i)=1k2​∑i∈Top​-​kVar⁡[Jℓ,i].\mathrm{Var}\left[J_{\ell}^{\mathrm{MoE}}\right]=\mathrm{Var}\left(\frac{1}{k}\sum_{i\in\mathrm{Top}\text{-}k}J_{\ell,i}\right)=\frac{1}{k^{2}}\sum_{i\in\mathrm{Top}\text{-}k}\mathrm{Var}\left[J_{\ell,i}\right].
+
+(B.6.14)
+
+If each expert has the same variance as a standard FFN, then
+
+Var⁡[JℓMoE]=1k​Var​[JℓFFN].\mathrm{Var}\left[J_{\ell}^{\mathrm{MoE}}\right]=\frac{1}{k}\mathrm{Var}\left[J_{\ell}^{\mathrm{FFN}}\right].
+
+(B.6.15)
+
+Thus, under these assumptions, the MoE layer introduces a variance reduction factor 1/k1/k compared with a single FFN layer.
+∎
+
+B.7 MoE Jacobian Norm Scaling under Uniform Top-kk Routing
+
+By [Sun et al., 2025], we can estimate the upper bound of the gradient norm of ∂yℓ∂x1\frac{\partial y_{\ell}}{\partial x_{1}}:
+
+‖∂yℓ∂xℓ′‖2≤1+‖∂FFN⁡(LN⁡(xℓ′))∂LN⁡(xℓ′)‖2​‖∂LN⁡(xℓ′)∂xℓ′‖2.\left\|\frac{\partial y_{\ell}}{\partial x^{\prime}_{\ell}}\right\|_{2}\leq 1+\left\|\frac{\partial\mathrm{FFN}(\mathrm{LN}(x^{\prime}_{\ell}))}{\partial\mathrm{LN}(x^{\prime}_{\ell})}\right\|_{2}\left\|\frac{\partial\mathrm{LN}(x^{\prime}_{\ell})}{\partial x^{\prime}_{\ell}}\right\|_{2}.
+
+(B.7.1)
+
+For MoE systems [Shazeer et al., 2017], based on Equation (B.7.1), we have
+
+yℓ\displaystyle y_{\ell}
+=xℓ′+MoE⁡(LN⁡(xℓ′))\displaystyle=x^{\prime}_{\ell}+\mathrm{MoE}\left(\mathrm{LN}(x^{\prime}_{\ell})\right)
+
+(B.7.2)
+
+=xℓ′+∑i∈Top​-​kgi​FFNi​(LN⁡(xℓ′))\displaystyle=x^{\prime}_{\ell}+\sum_{i\in\mathrm{Top}\text{-}k}g_{i}\mathrm{FFN}_{i}\left(\mathrm{LN}(x^{\prime}_{\ell})\right)
+
+=xℓ′+1k​∑i∈Top​-​kFFNi​(LN⁡(xℓ′)),(since ​gi=1k).\displaystyle=x^{\prime}_{\ell}+\frac{1}{k}\sum_{i\in\mathrm{Top}\text{-}k}\mathrm{FFN}_{i}\left(\mathrm{LN}(x^{\prime}_{\ell})\right),\qquad(\text{since }g_{i}=\frac{1}{k}).
+
+Assuming the routing set Top​-​k\mathrm{Top}\text{-}k is locally constant around xℓ′x^{\prime}_{\ell}, the Jacobian satisfies
+
+‖∂yℓ∂xℓ′‖2\displaystyle\left\|\frac{\partial y_{\ell}}{\partial x^{\prime}_{\ell}}\right\|_{2}
+=‖I+1k​∑i∈Top​-​k∂FFNi​(LN⁡(xℓ′))∂xℓ′‖2\displaystyle=\left\|I+\frac{1}{k}\sum_{i\in\mathrm{Top}\text{-}k}\frac{\partial\mathrm{FFN}_{i}(\mathrm{LN}(x^{\prime}_{\ell}))}{\partial x^{\prime}_{\ell}}\right\|_{2}
+
+(B.7.3)
+
+≤1+1k​‖∑i∈Top​-​k∂FFNi​(LN⁡(xℓ′))∂xℓ′‖2.\displaystyle\leq 1+\frac{1}{k}\left\|\sum_{i\in\mathrm{Top}\text{-}k}\frac{\partial\mathrm{FFN}_{i}(\mathrm{LN}(x^{\prime}_{\ell}))}{\partial x^{\prime}_{\ell}}\right\|_{2}.
+
+We know that,
+
+∂FFNi​(LN⁡(xℓ′))∂xℓ′=∂FFNi​(LN⁡(xℓ′))∂LN⁡(xℓ′)​∂LN⁡(xℓ′)∂xℓ′,\frac{\partial\mathrm{FFN}_{i}(\mathrm{LN}(x^{\prime}_{\ell}))}{\partial x^{\prime}_{\ell}}=\frac{\partial\mathrm{FFN}_{i}(\mathrm{LN}(x^{\prime}_{\ell}))}{\partial\mathrm{LN}(x^{\prime}_{\ell})}\frac{\partial\mathrm{LN}(x^{\prime}_{\ell})}{\partial x^{\prime}_{\ell}},
+
+(B.7.4)
+
+hence
+
+‖∂yℓ∂xℓ′‖2≤1+1k​‖∑i∈Top​-​k∂FFNi​(LN⁡(xℓ′))∂LN⁡(xℓ′)‖2​‖∂LN⁡(xℓ′)∂xℓ′‖2.\left\|\frac{\partial y_{\ell}}{\partial x^{\prime}_{\ell}}\right\|_{2}\leq 1+\frac{1}{k}\left\|\sum_{i\in\mathrm{Top}\text{-}k}\frac{\partial\mathrm{FFN}_{i}(\mathrm{LN}(x^{\prime}_{\ell}))}{\partial\mathrm{LN}(x^{\prime}_{\ell})}\right\|_{2}\left\|\frac{\partial\mathrm{LN}(x^{\prime}_{\ell})}{\partial x^{\prime}_{\ell}}\right\|_{2}.
+
+(B.7.5)
+
+After adding a scaling factor, we obtain
+
+‖∂yℓ∂xℓ′‖2\displaystyle\left\|\frac{\partial y_{\ell}}{\partial x^{\prime}_{\ell}}\right\|_{2}
+≤1+1k​‖∑i∈Top​-​k∂FFNi​(LN⁡(xℓ′))∂LN⁡(xℓ′)‖2​‖1ℓ‖2​‖∂LN⁡(xℓ′)∂xℓ′‖2.\displaystyle\leq 1+\frac{1}{k}\left\|\sum_{i\in\mathrm{Top}\text{-}k}\frac{\partial\mathrm{FFN}_{i}(\mathrm{LN}(x^{\prime}_{\ell}))}{\partial\mathrm{LN}(x^{\prime}_{\ell})}\right\|_{2}\left\|\frac{1}{\sqrt{\ell}}\right\|_{2}\left\|\frac{\partial\mathrm{LN}(x^{\prime}_{\ell})}{\partial x^{\prime}_{\ell}}\right\|_{2}.
+
+(B.7.6)
+
+For layers with MoE-FFN, we apply this MoE-specific scaling factor; for layers other than MoE-FFN, we use the original scaling factor.
+
+Appendix C Experimental Settings
+
+Across all our experiments, we implement a standard LLM transformer architecture with RoPE [Su et al., 2024], SwiGLU [Shazeer, 2020], and RMSNorm [Zhang and Sennrich, 2019].
+We utilize the FineWeb-Edu dataset11
+            1
+            
+            
+            
+            
+            
+            
+            
+          https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu for training models across all our experiments and tokenize the dataset with the GPT-NeoX tokenizer22
+            2
+            
+            
+            
+            
+            
+            
+            
+          https://github.com/EleutherAI/gpt-neox.
+Although different experiment groups may utilize different data sizes, all our evaluation perplexities are computed on the same held-out evaluation set from FineWeb-Edu.
+In our experiments, we adapt the training framework from OLMo33
+            3
+            
+            
+            
+            
+            
+            
+            
+          https://github.com/allenai/OLMo and use the AdamW optimizer with mixed precision training.
+All our experiments are run on Hopper-series GPUs.
+
+C.1 Depth Control Experiments
+
+Table 8: Model configuration for Section 2.
+
+DepthLL
+# of Param.
+Hidden Dim
+MLP Hidden Dim
+Query Head
+Key-Value Head
+Max Training Length
+
+L=12
+900M
+2048
+8192
+16
+16
+1024
+
+L=16
+1.2B
+
+L=24
+1.7B
+
+L=32
+2.3B
+
+In Section 2, we vary the model depths to verify the phenomenon of CoD.
+Specific details about each model are in Table 8.
+In all runs, we keep the weight decay at 0.1 and warmup iterations at 1000 with a warmup cosine learning rate scheduler.
+We sweep the learning rate over
+{5×10−5,1×10−4,5×10−4,8×10−4,1×10−3}\{5\times 10^{-5},1\times 10^{-4},5\times 10^{-4},8\times 10^{-4},1\times 10^{-3}\} and choose
+1×10−31\times 10^{-3} for L∈{12,16,24}L\in\{12,16,24\}, and 8×−48\times{-4} for L=32L=32.
+All runs are trained on 10B tokens with global batch size of 256, and we evaluate the downstream performance on MMLU, ARC-Easy, ARC-Challenge, and Hellaswag using the implementation from lm-eval-harness44
+              4
+              
+              
+              
+              
+              
+              
+              
+            https://github.com/EleutherAI/lm-evaluation-harness with zero-shot settings, reporting accuracy for MMLU and normalized accuracy (acc_norm) for other tasks.
+
+C.2 Weight Decay Experiments
+
+All of the experiments in Section 4.1.1 are trained with a model of L=16L=16 layers, d=2048d=2048 hidden dimensions, MLP dimension of 8192, and h=16h=16 attention heads (with the same number of key-value heads).
+We vary the weight decay strength of the AdamW optimizer and use the same learning rate of 1×10−31\times 10^{-3}, 1000 warmup iterations, and a warmup cosine learning rate scheduler.
+All models are trained on 5B tokens with a global batch size of 128.
+
+C.3 Sequence Length Experiments
+
+All of the experiments regarding sequence length in Section 4.1.2 are trained with a model of L=16L=16 layers, d=2048d=2048 hidden dimensions, MLP dimension of 8192, and h=16h=16 attention heads (with the same number of key-value heads).
+We keep the weight decay at 0.1, learning rate at
+1×10−31\times 10^{-3}, 1000 warmup iterations, and a warmup cosine learning rate scheduler.
+All models are trained on 5B tokens with a global batch size of 256.
+
+C.4 Group Query Attention Experiments
+
+The experiments regarding GQA in Section 4.2.1 are trained with a model of L=16L=16 layers, d=2048d=2048 hidden dimensions, MLP dimension of 8192, and h=16h=16 attention heads.
+The group size settings G∈{1,4,16}G\in\{1,4,16\} correspond to key-value head sizes of 16, 4, and 1, respectively.
+With this configuration, the model sizes are approximately 1.2B (1.176B), 1.1B (1.076B), and 1.051B parameters.
+We keep the training sequence length at 4096, weight decay at 0.1, learning rate at
+1×10−31\times 10^{-3}, 1000 warmup iterations, and a warmup cosine learning rate scheduler.
+The G=1G=1 models are trained on 5B tokens, while G=4G=4 and G=16G=16 are trained on 5.35B and 5.6B tokens, respectively, to keep the training FLOPs constant.
+All experiments are trained with a global batch size of 256.
+
+C.5 Mixture of Expert Experiments
+
+Table 9: Model configuration for Section 4.2.2.
+
+Depth
+Hidden Dim
+MLP Hidden Dim
+Query Head
+Key-Value Head
+Total Experts
+Activated Experts
+Shared Experts
+
+Dense-400M
+16
+1536
+3072
+12
+-
+-
+-
+
+MoE-2BA400M
+768
+1536
+12
+32
+4
+1
+
+Dense-1B
+2048
+8192
+16
+-
+-
+-
+
+MoE-7BA1B
+2048
+2048
+16
+64
+8
+-
+
+We adopt the kernel and MoE implementation from OLMo-core55
+              5
+              
+              
+              
+              
+              
+              
+              
+            https://github.com/allenai/OLMo-core and utilize the implementation of DropLess MLP [Gale et al., 2022].
+For both size configurations of MoE training, we set the load balancing loss [Shazeer et al., 2017] to 0.01 and router z-loss to 0.001 [Zoph et al., 2022] according to the practice of OLMoE [Muennighoff et al., 2024].
+The detailed configurations of the models for the two setups are presented in Table 9.
+For all runs, we set the training sequence length at 4096, weight decay at 0.1, and 1000 warmup iterations with a warmup cosine learning rate scheduler, training on 5B total tokens with a global batch size of 256.
+We set the learning rate to 1×10−31\times 10^{-3} for Dense-400M, MoE-2BA400M, and Dense-1B experimental runs, but set the learning rate for MoE-7BA1B to 4×10−44\times 10^{-4} according to learning rate sweep results.
+
+C.6 Ablation Experiments
+
+Table 10: Model configuration for Section 5
+
+Depth
+Hidden Dim
+MLP Hidden Dim
+Query Head
+Key-Value Head
+Total Experts
+Activated Experts
+Shared Experts
+
+L=16L=16
+16
+2048
+8192
+16
+-
+-
+-
+
+L=32L=32
+32
+1536
+6144
+16
+-
+-
+-
+
+MoE-L=32L=32
+32
+1120
+1120
+16
+64
+8
+-
+
+For all experiments in Section 5, we use 1.2B parameter models with configurations detailed in Table 10.
+We train on 10B tokens from FineWeb-Edu and report evaluation perplexity on a held-out dataset, along with zero-shot accuracy on ARC-Challenge [Clark et al., 2018] and HellaSwag [Zellers et al., 2019].
+
+All experiments use the AdamW optimizer with a global batch size of 256.
+Unless otherwise specified, models are trained with weight decay of 0.1, context length of 1024, 1000 warmup iterations, and a cosine learning rate scheduler.
+We use a learning rate of 4×10−44\times 10^{-4} for MoE models and 1×10−31\times 10^{-3} for all other configurations.
+
+C.7 Weight Decay
+
+(a) Causal score
+
+(b) Permutation score
+
+(c) Loss increase
+
+Figure 20: 
+Score visualziation for weight decay λ=0.1\lambda=0.1.
+
+(a) Causal score
+
+(b) Permutation score
+
+(c) Loss increase
+
+Figure 21: 
+Score visualziation for weight decay λ=1\lambda=1.
+
+(a) Causal score
+
+(b) Permutation score
+
+(c) Loss increase
+
+Figure 22: 
+Score visualziation for weight decay λ=3\lambda=3.
+
+Visualizations of each score for λ∈{0.1,1,3}\lambda\in\{0.1,1,3\} are provided in Figures 20, 21 and 22, respectively.
+
+C.8 Sequence Length
+
+(a) Causal score
+
+(b) Permutation score
+
+(c) Loss increase
+
+Figure 23: 
+Score visualziation for sequence length T=1024T=1024.
+
+(a) Causal score
+
+(b) Permutation score
+
+(c) Loss increase
+
+Figure 24: 
+Score visualziation for sequence length T=4096T=4096.
+
+(a) Causal score
+
+(b) Permutation score
+
+(c) Loss increase
+
+Figure 25: 
+Score visualziation for sequence length T=8192T=8192.
+
+Visualizations of each score for T∈{1024,4096,8192}T\in\{1024,4096,8192\} are provided in Figures 23, 24 and 25, respectively.
+
+C.9 Grouped Query Attention
+
+(a) Causal score
+
+(b) Permutation score
+
+(c) Loss increase
+
+Figure 26: 
+Score visualziation for MHA G=1G=1.
+
+(a) Causal score
+
+(b) Permutation score
+
+(c) Loss increase
+
+Figure 27: 
+Score visualziation for MQA G=16G=16.
+
+Visualizations of each score for G∈{1,16}G\in\{1,16\} are provided in Figures 26 and 27, respectively.
+
+C.10 Mixture of Experts
+
+(a) Causal score
+
+(b) Permutation score
+
+(c) Loss increase
+
+Figure 28: 
+Score visualziation for Dense-1B.
+
+(a) Causal score
+
+(b) Permutation score
+
+(c) Loss increase
+
+Figure 29: 
+Score visualziation for MoE-7BA1B.
+
+Visualizations of Dense-1B and MoE-7BA1B are provided in Figures 28 and 29, respectively.
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+
+  
+    Instructions for reporting errors
+
+    We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+
+    
+      Click the "Report Issue" (
+            
+          ) button, located in the page header.
+
+    
+    Tip: You can select the relevant text first, to include it in your report.
+
+    Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+
+    Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)

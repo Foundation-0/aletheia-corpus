@@ -1,0 +1,1581 @@
+1Introduction
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+    
+    arXiv is now an independent nonprofit!
+    Learn more
+    ×
+  
+
+  
+    
+      Back to arXiv
+    
+  
+
+  
+  
+    Why HTML?
+    
+      
+        
+      
+      Report Issue
+    
+    
+      
+        
+        
+      
+      Back to Abstract
+    
+    
+    
+      
+        
+      
+      Download PDF
+    
+    
+      
+        
+        
+      
+    
+    
+    
+      
+        
+      
+    
+    
+    
+      
+        
+          
+          
+        
+      
+      
+        
+          
+          
+        
+      
+      
+        
+          
+          
+        
+      
+    
+  
+
+1 Introduction
+
+2 Latent Overthinking: Deeper Loops Undo Earlier Progress
+
+Accuracy peaks and then falls with depth.
+
+Correct intermediate predictions are lost.
+
+Learning what to carry forward.
+
+3 Loop-Native Attention Residuals
+
+3.1 Attention Residuals Across Recurrent Steps
+
+3.2 Exact Recurrence with Constant Memory
+
+3.3 Interpretation as an Adaptive Residual Update
+
+3.4 Computational and Memory Complexity
+
+4 Experiments
+
+4.1 Dataset description
+
+Sudoku-Extreme.
+
+Maze-Hard.
+
+ARC-AGI-1 and ARC-AGI-2.
+
+4.2 Evaluation protocol
+
+Model architecture.
+
+Baselines.
+
+Training configuration.
+
+4.3 Reasoning performance across puzzle benchmarks
+
+4.4 Test-time depth and compute efficiency
+
+Comparison with FPRM under test-time scaling.
+
+Accuracy across puzzle difficulties.
+
+4.5 What the connection learns to carry
+
+The step size surges when the solution appears.
+
+The content score reflects solution correctness.
+
+State stability under recurrent perturbation.
+
+4.6 Connection placement and decay initialization
+
+Applying the connection to both axes.
+
+Forward decay over the loop trajectory.
+
+5 Conclusion
+
+References
+
+A Compute and Persistent-State Accounting
+
+Layer evaluations.
+
+Profiling setup and FLOP convention.
+
+Counted FLOPs.
+
+Persistent state.
+
+B Related Work
+
+Reasoning through recurrent depth.
+
+Overthinking in recurrent networks.
+
+Stabilizing deep and looped Transformers.
+
+Learned residual connections.
+
+Gated recurrent updates.
+
+Relation to Attention Residuals.
+
+C Qualitative analysis on ARC-AGI-2.
+
+D Removing the Content Score
+
+Removing the score during training.
+
+Removing the score at test time.
+
+  
+    License: CC BY 4.0
+  
+  
+arXiv:2610.11570v2 [cs.AI] 16 Oct 2026
+
+marginparsep has been altered.
+topmargin has been altered.
+marginparpush has been altered.
+
+The page layout violates the ICML style.
+
+Please do not change the page layout, or include packages like geometry,
+savetrees, or fullpage, which change it for you.
+
+We’re not able to reliably undo arbitrary changes to the style. Please remove
+the offending package(s), or layout-changing commands and try again.
+
+Scaling to Tens of Thousands of Test-Time Iterations
+with Loop-Native Attention Residuals
+Pengxiang Li1,
+Dilxat Muhtar2,
+Di He3,4,5,
+Guinan Su6,7,8,
+Lu Yin9,
+Shiwei Liu6,7,8,†
+1The Hong Kong Polytechnic University,
+2Independent Researcher,
+3Shenzhen Institutes of Advanced Technology, Chinese Academy of Sciences,
+4Peng Cheng Laboratory,
+5University of Chinese Academy of Sciences,
+6ELLIS Institute Tübingen,
+7Max Planck Institute for Intelligent Systems,
+8Tübingen AI Center,
+9Shenzhen University of Advanced Technology
+†Corresponding author: sliu@tue.ellis.eu
+In this paper, we argue that Looped Transformers need their own residual connections to prevent performance degradation as the number of iterations grows. We first introduce an interesting phenomenon we observed in Looped Transformers, called latent overthinking: noisy state updates overwrite correct intermediate deductions and even undo completed solutions. This leaves subsequent iterations to recover lost information from an already degraded representation: once an error arises in an earlier loop, often as a result of long-range propagation through the recurrence, later loops find it difficult to correct. In this paper, we introduce InfiLoop, a loop-native residual connection that learns which past computations to retain and how much to accept from each new update. InfiLoop combines content-based weighting with learned temporal decay to maintain a running summary of recurrent states. An exact streaming recurrence keeps its persistent aggregation memory constant as the loop count grows. The resulting adaptive update suppresses unreliable proposals and preserves useful intermediate states. Across extensive reasoning tasks, a 7M-parameter InfiLoop model outperforms existing recursive architectures, reaching 97.9% exact accuracy on Sudoku-Extreme, and 13.6% pass@2 on ARC-AGI-2. Notably, on Sudoku-Extreme, InfiLoop continues to improve with test-time looping beyond 20,000 effective steps, showing that added depth translates directly into stronger reasoning. Our code is available at https://github.com/pixeli99/InfiLoop.
+
+1 Introduction
+
+Looped Transformers address complex reasoning tasks by repeatedly applying a shared Transformer block (Dehghani et al., 2019; Wang et al., 2025; Jolicoeur-Martineau, 2025).
+Each iteration adds another sequence of layer transformations, increasing computational depth without introducing additional parameters.
+This allows models to devote more computation to reasoning by executing more loops at test time (Saunshi et al., 2025; Geiping et al., 2025).
+A common way to connect consecutive iterations is to feed the final output of one loop directly into the next, a strategy we refer to as the carry-last rule.
+Although effective, this rule makes the unrolled computation equivalent to a deep network with weights shared across repeated blocks.
+Increasing the loop count therefore returns us to a familiar question: does adding more depth lead to more useful computation?
+
+Standard deep Transformers suffer from the curse of depth (Sun et al., 2025), where the contribution of deeper layers progressively diminishes.
+Repeatedly applying a shared block can compound this limitation, as the same transformations are applied at every iteration and the residual stream grows with the loop count.
+Related limitations have also been examined in fixed-point looping (Movahedi et al., 2026).
+Existing remedies use decay or layer scaling to control residual growth and regulate update magnitudes (Sun et al., 2025; Wang et al., 2026; Movahedi et al., 2026).
+These interventions address how strongly each update affects the representation, but leave a central architectural choice unchanged: the next loop still receives only the latest recurrent state.
+
+We argue that this state-replacement rule is a key bottleneck in deep looped transformers.
+Under carry-last, earlier computations remain accessible only through the information preserved in the latest state.
+Standard Pre-LN or Post-LN residual connections provide paths for this information to propagate, but do not explicitly retain and select among outputs from earlier loops.
+Consequently, a noisy or undesirable iteration can degrade useful representations throughout propagation, leading to sub-optimal performance, as shown in Figure 1. We call this phenomenon latent overthinking: additional loops lower accuracy because later updates overwrite useful intermediate states in the latent recurrent state. The term follows the overthinking that Bansal et al. (2022) observed in recurrent networks, here arising in the latent state of looped Transformers. This motivates changing how information is combined across loops, so that further computation can build on useful intermediate states without relying exclusively on the most recent output.
+
+To this end, we introduce InfiLoop, a loop-native residual connection that replaces the carry-last rule with learned attention over recurrent outputs.
+A shared pseudo-query scores each candidate when it is produced, while a learned exponential decay discounts earlier contributions.
+The resulting normalized aggregation forms the input to the next iteration.
+Crucially, shared scoring and geometric decay admit an exact streaming recurrence, requiring only a weighted-state vector and a normalization scalar per token, with persistent aggregation memory independent of the loop count.
+This recurrence is equivalent to an adaptive residual update that balances the accumulated state against each new candidate, allowing the model to regulate how strongly subsequent computations alter its reasoning state.
+
+This paper establishes four findings.
+First, empirical diagnosis reveals that carry-last destabilizes solved states at large depth, while InfiLoop preserves solutions indefinitely.
+Second, the exact recurrence guarantees constant-memory state combination across arbitrarily long reasoning trajectories.
+Third, on extensive reasoning benchmarks, InfiLoop surpasses strong damping baselines while requiring substantially fewer layer evaluations.
+Fourth, inspection of the learned step size reveals an emergent self-verification behavior: the connection discounts outputs produced during unsolved search, accepts the output that completes the solution, and freezes the state once solved.
+
+2 Latent Overthinking: Deeper Loops Undo Earlier Progress
+
+We measure where a looped reasoner breaks as depth grows.
+On Sudoku-Extreme, we compare InfiLoop with the self-attention TRM, a carry-last model.
+Both checkpoints are trained with the same loop schedule, and we run both for 72 outer updates.
+After each outer update, we decode the predicted board and measure the relative change of the outer state, ‖𝐡t−𝐡t−1‖/‖𝐡t−1‖\|\mathbf{h}_{t}-\mathbf{h}_{t-1}\|/\|\mathbf{h}_{t-1}\|.
+We average this change over initially empty cells.
+Figure 1 plots exact accuracy against effective depth, the number of executed Transformer layers, and tracks the state change after solving.
+
+Figure 1: Carry-last keeps changing its state after solving and loses solutions.
+(a) Exact accuracy against effective depth, the number of executed Transformer layers, on Sudoku-Extreme.
+Each outer update executes 26 layers.
+TRM peaks at 468 layers and then loses accuracy as depth grows.
+(b) Relative state change after the update at which each model first solves a puzzle, for the puzzles that both models solve within 36 updates.
+TRM settles briefly and then moves its state again.
+(c) Share of those puzzles whose solution is still correct.
+
+Accuracy peaks and then falls with depth.
+
+TRM reaches its best exact accuracy of 62.2% at 468 layers, but its accuracy declines to 58.1% at 1,872 layers.
+InfiLoop keeps improving over the same depth and reaches 90.9%.
+The predictions show the same pattern.
+During updates 36 to 72, TRM changes 77.0 predictions per puzzle on initially empty cells, and its number of incorrect cells rises by 0.21 per puzzle.
+Repeated changes to the same cell count separately.
+Over the same window, InfiLoop makes 24.0 changes and removes 1.25 incorrect cells per puzzle.
+
+Correct intermediate predictions are lost.
+
+TRM overwrites correct predictions in later updates.
+At update 36, both models predict 1.42 million initially empty cells correctly.
+During the remaining updates, TRM turns 20.9% of these predictions into an incorrect value at least once, and InfiLoop turns 2.4% of them.
+The right two panels of Figure 1 align each puzzle to its first solving update.
+Within 5 updates after solving, TRM reduces its state change to 3% of the state norm, but the change then climbs back to 10% per update and stays there.
+TRM begins to lose solutions after 9 updates and has lost 19.7% of them after 36 updates.
+The state change of InfiLoop instead falls to 0.3% per update, and every puzzle solved by InfiLoop remains solved 36 updates later.
+
+Learning what to carry forward.
+
+A newer output is not necessarily a better output, yet carry-last passes every new block output to the next iteration in full.
+Earlier outputs reach later iterations only through the newest output, so the connection between iterations decides what the loop keeps.
+We therefore replace carry-last with a learned residual connection.
+A running summary holds the contributions of earlier outputs, and the connection learns how much of each new output to add to it.
+The summary becomes the input to the next iteration, so the learned connection acts during reasoning and not on predictions after reasoning ends.
+A shared scorer weights each output once, at its own iteration, and a learned decay reduces the contributions of older outputs.
+The weighted summary has an exact recurrent form, and its persistent memory does not grow with the number of iterations.
+Section 3 defines the connection and derives its recurrence.
+
+3 Loop-Native Attention Residuals
+
+Figure 2: Connecting successive applications of a shared block.
+(a) TRM uses the carry-last rule: the candidate ztz_{t} becomes the next recurrent state, ht=zth_{t}=z_{t}.
+(b) InfiLoop combines earlier candidates into the state hth_{t} passed to the next block application, using content weights and exponential temporal decay.
+Colors identify candidates from different iterations; the illustrated contributions are schematic.
+The same block parameters are reused at every recurrent step.
+
+A looped Transformer applies a shared block fθf_{\theta} for TT recurrent steps, conditioned on an input representation xx.
+Under the commonly used carry-last rule, each step produces a candidate state ztz_{t} and passes it directly to the next iteration:
+
+zt=fθ​(ht−1,x),ht=zt,z_{t}=f_{\theta}(h_{t-1};x),\qquad h_{t}=z_{t},
+
+(1)
+
+where h0h_{0} is the initial recurrent state.
+Earlier computations remain accessible only through the information retained in the latest state.
+Figure 2 contrasts this connection with the learned aggregation used by InfiLoop.
+
+3.1 Attention Residuals Across Recurrent Steps
+
+Attention Residuals constructs the residual stream by attending over representations from earlier layers (Kimi Team et al., 2026).
+We adapt this principle to recurrent steps, combining content-based weighting with temporal decay.
+The aggregation operates independently at each token position; below, we omit the token index and write zi,ht∈ℝdz_{i},h_{t}\in\mathbb{R}^{d}, where dd is the hidden dimension.
+Let z0=h0z_{0}=h_{0} denote the initial representation and ziz_{i} the candidate produced at step i≥1i\geq 1.
+The state passed to the next iteration is
+
+ht=∑i=0tαt,i​zi,αt,i=exp⁡(si−λ⁡(t−i))∑j=0texp⁡(sj−λ⁡(t−j)).h_{t}=\sum_{i=0}^{t}\alpha_{t,i}z_{i},\qquad\alpha_{t,i}=\frac{\exp(s_{i}-\lambda(t-i))}{\sum_{j=0}^{t}\exp(s_{j}-\lambda(t-j))}.
+
+(2)
+
+Here αt,i\alpha_{t,i} is the normalized weight assigned to candidate ziz_{i} at step tt.
+Its content score is si=q⊤​RMSNorm⁡(zi)s_{i}=q^{\top}\operatorname{RMSNorm}(z_{i}), where q∈ℝdq\in\mathbb{R}^{d} is a learned pseudo-query shared across iterations and RMSNorm⁡(⋅)\operatorname{RMSNorm}(\cdot) denotes RMS normalization (Zhang and Sennrich, 2019).
+Each candidate is therefore scored once, when it is produced.
+The temporal bias −λ⁡(t−i)-\lambda(t-i) discounts older candidates using a learned decay rate λ>0\lambda>0.
+The unnormalized weight factors as exp⁡(si)​exp⁡(−λ⁡(t−i))\exp(s_{i})\exp(-\lambda(t-i)), combining content-based relevance with recency.
+In the no-decay case λ=0\lambda=0, the aggregation recovers the Full Attention Residuals rule over recurrent outputs, with the pseudo-query tied across iterations.
+
+Equivalently, the aggregated state can be expressed as the ratio of an unnormalized weighted sum Nt∈ℝdN_{t}\in\mathbb{R}^{d} to a normalization mass Dt∈ℝ>0D_{t}\in\mathbb{R}_{>0}:
+
+Nt=∑i=0texp⁡(si−λ⁡(t−i))​zi,Dt=∑i=0texp⁡(si−λ⁡(t−i)),ht=NtDt.N_{t}=\sum_{i=0}^{t}\exp(s_{i}-\lambda(t-i))z_{i},\qquad D_{t}=\sum_{i=0}^{t}\exp(s_{i}-\lambda(t-i)),\qquad h_{t}=\frac{N_{t}}{D_{t}}.
+
+(3)
+
+These quantities admit an exact streaming update, derived below.
+
+3.2 Exact Recurrence with Constant Memory
+
+Directly evaluating the sums in Equation 3 would require retaining the full candidate history.
+The shared scorer and exponential temporal decay make this unnecessary: historical content scores remain unchanged, and their weights decay by the same factor at each step.
+Specifically, let ei=exp⁡(si)e_{i}=\exp(s_{i}) and β=e−λ∈(0,1)\beta=e^{-\lambda}\in(0,1), so that
+exp⁡(si−λ⁡(t−i))=ei​βt−i\exp(s_{i}-\lambda(t-i))=e_{i}\beta^{t-i}.
+Separating the newest contribution gives
+
+Nt\displaystyle N_{t}
+=∑i=0t−1βt−i​ei​zi+et​zt=β​Nt−1+et​zt,\displaystyle=\sum_{i=0}^{t-1}\beta^{t-i}e_{i}z_{i}+e_{t}z_{t}=\beta N_{t-1}+e_{t}z_{t},
+
+(4)
+
+Dt\displaystyle D_{t}
+=∑i=0t−1βt−i​ei+et=β​Dt−1+et.\displaystyle=\sum_{i=0}^{t-1}\beta^{t-i}e_{i}+e_{t}=\beta D_{t-1}+e_{t}.
+
+We initialize N0=e0​z0N_{0}=e_{0}z_{0} and D0=e0D_{0}=e_{0}, which yields h0=z0h_{0}=z_{0}, and recover the state at each step as ht=Nt/Dth_{t}=N_{t}/D_{t}.
+The recurrence is algebraically identical to Equation 2; no approximation to the attention weights is introduced.
+
+3.3 Interpretation as an Adaptive Residual Update
+
+Substituting Nt−1=Dt−1​ht−1N_{t-1}=D_{t-1}h_{t-1} into Equation 4 and dividing by DtD_{t} yields
+
+ht=ht−1+γt​(zt−ht−1),γt=etβ​Dt−1+et∈(0,1).h_{t}=h_{t-1}+\gamma_{t}(z_{t}-h_{t-1}),\qquad\gamma_{t}=\frac{e_{t}}{\beta D_{t-1}+e_{t}}\in(0,1).
+
+(5)
+
+The attention aggregation thus implements an adaptive step toward the new candidate.
+The step size γt\gamma_{t} compares the candidate’s content weight ete_{t} with the retained historical mass β​Dt−1\beta D_{t-1}.
+When et≫β​Dt−1e_{t}\gg\beta D_{t-1}, γt\gamma_{t} approaches one and the new candidate dominates.
+When et≪β​Dt−1e_{t}\ll\beta D_{t-1}, γt\gamma_{t} approaches zero and the previous state is largely preserved.
+The learned scorer can therefore suppress low-scoring proposals while accepting high-scoring ones. Because the attention weights are positive and sum to one, hth_{t} lies in the convex hull of the candidate states, i.e., ‖ht‖≤max0≤i≤t⁡‖zi‖\|h_{t}\|\leq\max_{0\leq i\leq t}\|z_{i}\|.
+Thus, aggregation does not amplify the norm beyond that of the largest candidate.
+A uniform bound over arbitrarily many iterations additionally requires the candidate norms to remain bounded.
+
+Moreover, our framework applies to both standard looped Transformers (Dehghani et al., 2019) and nested recurrent reasoners like TRM (Jolicoeur-Martineau, 2025) and HRM (Wang et al., 2025).
+For a standard looped Transformer, we replace the carry-last assignment with Equation 4.
+For nested looped architectures, we apply the same rule independently to each recurrent axis.
+The inner and outer states each have a separate scorer–decay pair (q,β)(q,\beta) and accumulators (N,D)(N,D), adding d+1d+1 learned parameters per axis while keeping the aggregation state independent of the loop count.
+
+3.4 Computational and Memory Complexity
+
+Our aggregation stores only a vector Nt∈ℝdN_{t}\in\mathbb{R}^{d} and a scalar DtD_{t} per token, requiring O⁡(d)O(d) persistent memory and O⁡(d)O(d) computation per iteration.
+Over TT iterations, its total aggregation cost is O⁡(T​d)O(Td), while its memory footprint remains independent of the loop count.
+In contrast, Full Attention Residuals with iteration-specific queries stores and attends over all preceding representations, requiring O⁡(t​d)O(td) memory and computation at step tt (Kimi Team et al., 2026).
+Our recurrence therefore reduces peak persistent memory from O⁡(T​d)O(Td) to O⁡(d)O(d) and total aggregation cost from O⁡(T2​d)O(T^{2}d) to O⁡(T​d)O(Td).
+
+4 Experiments
+
+We evaluate InfiLoop against recursive and looped reasoning models across symbolic puzzle benchmarks and abstract visual transformation tasks.
+Our implementation builds upon the public TRM codebase (Jolicoeur-Martineau, 2025) and adopts its deep-supervision training procedure.
+We first describe the benchmarks and evaluation protocol, then report complete system performance, examine test-time compute and depth scaling, and analyze the emergent verification dynamics of the learned connection.
+
+4.1 Dataset description
+
+In the following, we provide a structured description of each dataset used in this paper.
+We refer the reader to the cited literature for further information.
+
+Sudoku-Extreme.
+
+The task consists of exceptionally challenging, partially filled 9×99\times 9 Sudoku puzzles with unique solutions, introduced by Wang et al. (2025).
+Each board is flattened into a sequence of length 81.
+The training set contains 1,000 unique base puzzles, each augmented 1,000 times through digit permutations and spatial symmetries, yielding approximately 1M training samples.
+The test data contains 422,786 unique puzzles.
+The evaluation metric is exact sequence accuracy, requiring all 81 board cells to match the ground truth.
+
+Maze-Hard.
+
+The task consists of 30×3030\times 30 shortest-path maze puzzles, introduced by Wang et al. (2025).
+Each grid contains open navigable cells, impassable walls, an origin, and a destination.
+The model predicts a flattened grid marking the reference shortest path.
+The training and test sets each contain 1,000 unique samples.
+Following Wang et al. (2025), we apply no data augmentation to this task.
+The evaluation metric is exact sequence accuracy.
+
+ARC-AGI-1 and ARC-AGI-2.
+
+The Abstraction and Reasoning Corpus assesses whether a reasoning system can induce an underlying transformation rule from minimal demonstrations (Chollet, 2019; Chollet et al., 2024).
+ARC-AGI-1 provides two or more demonstration pairs (typically three) of coloured 2D grids with variable dimensions up to 30×3030\times 30, and requires generating the output grid for a held-out test input.
+ARC-AGI-2 keeps this format while presenting substantially more intricate problems that compose multiple transformations and resist brute-force search (Chollet et al., 2025).
+ARC-AGI-1 has 400 public training tasks and 400 public evaluation tasks; ARC-AGI-2 has 1,000 public training tasks and 120 public evaluation tasks.11
+                1
+                
+                
+                
+              Official ARC-AGI-2 dataset: https://github.com/arcprize/ARC-AGI-2.
+The evaluation metric is pass@2 accuracy, selecting the top two candidate outputs aggregated across augmented test-time views.
+Pretrained reasoning language models with chain-of-thought struggle on both benchmarks: DeepSeek-R1 with 671B parameters attains 15.8% on ARC-AGI-1 and 1.3% on ARC-AGI-2, while Claude 3.7 Sonnet (16K) attains 28.6% and 0.7%, respectively, as reported in Table 1.
+
+4.2 Evaluation protocol
+
+Model architecture.
+
+We evaluate a compact 7M-parameter recursive reasoner that implements the nested looping architecture in Section 3.3.
+Its shared recursive block contains two Transformer layers with hidden dimension 512, eight attention heads, SwiGLU activations (Shazeer, 2020) with an expansion factor of four, and a depthwise 3×33\times 3 convolution.
+Across both the inner and outer recurrent loops, the model replaces standard carry-last state replacement with our loop-native attention residual connection, parameterized by a 513-parameter scorer–decay pair (q,β)(q,\beta) per axis.
+
+Baselines.
+
+We benchmark InfiLoop against the primary looped reasoning paradigms:
+(1) TRM-Att (7M parameters) (Jolicoeur-Martineau, 2025), the standard self-attention recursive reasoner using carry-last state propagation;
+(2) FPRM (7M parameters) (Movahedi et al., 2026), a released looped model that stabilizes iterations via pre-norm, learned residual scaling, and damped fixed-point updates;
+(3) HRM (Wang et al., 2025), Attractor Models (Fein-Ashley and Rashidinejad, 2026), EqR (Huang et al., 2026), and URM (Gao et al., 2025), spanning parameter budgets from 7M to 27M;
+and (4) Frontier reasoning LLMs using test-time chain-of-thought.
+For direct controlled comparisons, we evaluate the official released checkpoint of FPRM on Sudoku-Extreme and retrain the TRM baseline with the authors’ published recipe.
+
+Training configuration.
+
+For Sudoku-Extreme, we train InfiLoop on 1,000 base puzzles with 1,000 augmentations per puzzle.
+We optimize using AdamW (Loshchilov and Hutter, 2019) with peak learning rate 10−410^{-4}, weight decay 1.0, and batch size 768.
+The training schedule executes H=3H=3 outer loops and L=6L=6 inner updates across 12 deep-supervision segments.
+Each segment executes 21 shared-block applications, with gradients backpropagated through the final seven.
+For Maze-Hard and ARC benchmarks, training employs H=3,L=6H=3,L=6 across up to 16 supervision segments with peak learning rate 3×10−43\times 10^{-4}.
+Appendix A provides complete hyperparameter and resource accounting.
+
+4.3 Reasoning performance across puzzle benchmarks
+
+The complete InfiLoop reasoner achieves the highest performance among the 7M-parameter configurations listed in Table 1 across the four benchmarks.
+On Sudoku-Extreme, InfiLoop achieves 97.9% exact accuracy, surpassing FPRM at 94.2% and reported TRM-Att at 74.7%.
+On Maze-Hard, InfiLoop achieves 87.4% accuracy, exceeding both TRM-Att at 85.3% and FPRM at 87.0%.
+On ARC-AGI-1, InfiLoop reaches 49.1% pass@2, improving upon FPRM at 47.5% and TRM-Att at 44.6%.
+On the challenging ARC-AGI-2 benchmark, InfiLoop attains 13.6% pass@2, nearly doubling TRM-Att at 7.8% and outperforming FPRM at 6.2%.
+We also reproduce the TRM baseline ourselves, marked † in Table 1.
+Retraining TRM on Sudoku-Extreme with the authors’ published recipe gives 73.6%, close to the 74.7% they report.
+Evaluating the released ARC-AGI-2 verification checkpoint under our protocol yields 4.6% pass@2.
+All baseline comparisons in the following sections use the retrained checkpoint.
+
+Table 1: Reasoning benchmark results (%) for complete systems under their respective inference procedures.
+Sudoku and Maze use exact solution accuracy.
+ARC uses pass@2.
+Best results are bold, and the best among the listed 7M-parameter models are underlined.
+Results for DeepSeek R1 (DeepSeek-AI, 2025), Claude 3.7 Sonnet (Anthropic, 2025), o3-mini (OpenAI, 2025), and Gemini 2.5 Pro (Comanici et al., 2025) follow Jolicoeur-Martineau (2025); URM and EqR parameter counts follow Movahedi et al. (2026).
+‡URM reports ARC pass@1.
+†Reproduced by us: TRM retrained on Sudoku-Extreme with the authors’ published recipe, and the released ARC-AGI-2 verification checkpoint evaluated under our protocol.
+
+Puzzles (exact acc.)
+ARC-AGI (pass@2)
+
+Method
+Params
+Sudoku-Ext.
+Maze-Hard
+ARC-1
+ARC-2
+
+Large language models
+
+DeepSeek R1
+671B
+0.0
+0.0
+15.8
+1.3
+
+Claude 3.7 Sonnet
+–
+0.0
+0.0
+28.6
+0.7
+
+o3-mini-high
+–
+0.0
+0.0
+34.5
+3.0
+
+Gemini 2.5 Pro (32K)
+–
+–
+–
+37.0
+4.9
+
+Reproduced by us
+
+TRM†
+7M
+73.6
+–
+–
+4.6
+
+Recursive reasoning models (reported)
+
+HRM
+27M
+55.0
+74.5
+40.3
+5.0
+
+Attractor Model
+27M
+91.4
+93.1
+–
+–
+
+URM
+14M
+77.6
+–
+≥\geq53.8‡
+≥\geq16.0‡
+
+TRM
+7M
+74.7
+85.3
+44.6
+7.8
+
+EqR
+7M
+93.0
+–
+–
+–
+
+Attractor Model
+7M
+54.3
+46.7
+–
+–
+
+FPRM
+7M
+94.2
+87.0
+47.5
+6.2
+
+InfiLoop (ours)
+7M
+97.9
+87.4
+49.1
+13.6
+
+4.4 Test-time depth and compute efficiency
+
+We next evaluate how InfiLoop translates recurrent computation into reasoning accuracy.
+We conduct controlled evaluations on a fixed sample of Sudoku-Extreme test puzzles across varying layer budgets without retraining.
+With two Transformer layers per shared block, executing SS supervision segments, HH outer cycles, and LL inner updates corresponds to 2​S​H​(L+1)2SH(L+1) layer evaluations.
+
+Figure 3: Test-time scaling and accuracy across puzzle difficulty.
+Left: Exact accuracy against executed Transformer layers (logarithmic axis), with all three models evaluated to 24,960 layers.
+InfiLoop reaches 90.9% at 1,872 layers, exceeding FPRM’s 90.1% at 3,744 layers with half the layer evaluations.
+Right: Exact accuracy by empty-cell count at matched 1,872 layers.
+
+Comparison with FPRM under test-time scaling.
+
+Figure 3 (left) compares InfiLoop against the released FPRM checkpoint and retrained TRM across executed layers up to 24,960.
+At 1,872 layer evaluations, InfiLoop achieves 90.9% exact accuracy overall.
+This exceeds FPRM’s 90.1% accuracy at 3,744 layer evaluations, cutting the required computation in half.
+When matched at 3,744 layer evaluations, InfiLoop reaches 92.4% overall, maintaining a steady advantage over FPRM at 90.1%.
+Furthermore, the accuracy that InfiLoop achieves at 936 layer evaluations (86.5%) is never matched by TRM even when evaluated at 24,960 layers (83.65%), more than 26 times deeper.
+At 24,960 layer evaluations, exact accuracy is 92.74% for InfiLoop, 91.63% for FPRM, and 83.65% for TRM.
+
+Accuracy across puzzle difficulties.
+
+Figure 3 (right) evaluates accuracy as a function of the number of empty cells in the input grid, an established proxy for Sudoku difficulty.
+We evaluate all difficulty levels from 45 to 60 empty cells on the 32,768 test puzzles at matched 1,872 layer evaluations.
+For easy puzzles with 45 to 51 empty cells, both InfiLoop and FPRM achieve 100.0% exact accuracy.
+From 52 empty cells onward, the margin of InfiLoop over FPRM stays between 1.5 and 6.2 percentage points, while the margin over TRM rises from 4.2 percentage points at 52 empty cells to 23.4 at 60.
+At 52 empty cells, InfiLoop attains 100.0% accuracy against 96.5% for FPRM (+3.5 percentage points) and 95.8% for TRM (+4.2 percentage points).
+At 55 empty cells, InfiLoop scores 93.4% against 90.3% for FPRM (+3.2 percentage points) and 84.2% for TRM (+9.3 percentage points).
+At 58 empty cells, the margin over FPRM peaks at +6.2+6.2 percentage points (84.1% versus 77.9%), while the margin over TRM widens to +19.6+19.6 percentage points.
+At the most difficult count of 60 empty cells, InfiLoop maintains 59.5% accuracy against 56.5% for FPRM (+3.0 percentage points) and 36.0% for TRM (+23.4 percentage points).
+Learned state reuse shields intermediate deductions precisely when search paths are deep and complex.
+
+4.5 What the connection learns to carry
+
+Section 2 demonstrated that carry-last destabilizes solutions because later iterations overwrite earlier correct states.
+Equation 5 reveals how InfiLoop regulates state propagation through the adaptive step size γt=et/(β​Dt−1+et)\gamma_{t}=e_{t}/(\beta D_{t-1}+e_{t}).
+If the scorer assigned equal weight to every block output, γt\gamma_{t} would converge to 1−β=0.561-\beta=0.56.
+Any divergence from 0.56 reflects learned content preferences.
+Figure 4 analyzes how the step size and write scores behave across test puzzles.
+
+Figure 4: Learned adaptive updates reflect solution milestones and board correctness.
+(a) Mean adaptive step size γt\gamma_{t} aligned to the update at which the puzzle is first solved (for puzzles solved at update 13 or later). The step size remains suppressed (γt≈0.40\gamma_{t}\approx 0.40) during search, peaks at 0.910.91 when the puzzle is completed, and settles to the equal-weight baseline 1−β=0.561-\beta=0.56 thereafter.
+(b) Median clipped content score ln⁡et=clip⁡(st,−8,8)\ln e_{t}=\operatorname{clip}(s_{t},-8,8) for block outputs produced after update 12, plotted against the number of incorrect cells in the decoded board. The shaded band denotes the interquartile range. High weights are assigned exclusively to valid configurations without explicit correctness supervision.
+
+The step size surges when the solution appears.
+
+Figure 4a aligns puzzles solved at update 13 or later to their solving update.
+Prior to finding the solution, the mean step size remains suppressed at approximately 0.40, below the equal-weight baseline of 0.56.
+At the exact update that completes the puzzle, the step size surges to 0.91, giving dominant weight to the newly found solution.
+Within six subsequent updates, it returns to the baseline value of 0.56.
+This surge is strictly contingent on finding the solution; for puzzles that remain unsolved, the step size stays suppressed across all iterations.
+
+The content score reflects solution correctness.
+
+The scorer receives no external hints or task labels during reasoning.
+Figure 4b plots the clipped content score ln⁡et=clip⁡(st,−8,8)\ln e_{t}=\operatorname{clip}(s_{t},-8,8) for outputs after update 12 against the number of wrong cells in the decoded board.
+The candidate states that decoding to a fully correct board achieves a median score of 7.25, close to the upper clipping bound of 8.0.
+The assigned score drops monotonically as prediction errors increase: the median score falls to 2.75 at 20 wrong cells, and drops below zero to −0.58-0.58 at 33 wrong cells.
+Valid candidate states receive high write weights and dominate the recurrent summary.
+Candidate states with errors receive lower weights, limiting their influence on the reasoning trajectory.
+Appendix D shows that removing the content score, during training or at test time, lowers accuracy by 6 to 7 percentage points.
+
+Figure 5: State stability and solution retention under recurrent state perturbation.
+At outer update 36, a relative perturbation ϵ∈[10−4,0.3]\epsilon\in[10^{-4},0.3] is injected into the recurrent state, followed by 36 additional updates.
+(a) Proportion of puzzles solved at update 36 that remain solved at update 72 as a function of perturbation magnitude ϵ\epsilon. The horizontal dashed line marks the unperturbed baseline.
+(b) Evolution of the median relative Euclidean distance between the perturbed and unperturbed states, log10⁡(‖h36+k′−h36+k‖/‖h36+k‖)\log_{10}(\|h^{\prime}_{36+k}-h_{36+k}\|/\|h_{36+k}\|), across subsequent updates kk. Different line shades denote perturbation magnitudes ϵ\epsilon. While perturbations in TRM quickly diverge to O⁡(1)O(1) relative distance, InfiLoop constrains trajectory drift and retains all solved states.
+
+State stability under recurrent perturbation.
+
+Because candidate states with constraint violations receive small content weights ete_{t}, the recurrence limits the influence of noisy updates on the accumulated state.
+To test whether this mechanism stabilizes the trajectory against perturbations, we inject a relative perturbation ϵ∈[10−4,0.3]\epsilon\in[10^{-4},0.3] into the recurrent state at update 36 and unroll the model for another 36 updates.
+As shown in Figure 5a, InfiLoop retains 100% of its solved puzzles at update 72 across all tested perturbation scales, while TRM loses 15–20% of solutions even without perturbation.
+Figure 5b tracks the relative Euclidean distance to the unperturbed trajectory over subsequent updates kk.
+For TRM, even a minimal perturbation of ϵ=10−4\epsilon=10^{-4} causes the trajectory to diverge to a relative distance of order one within 12 updates.
+In contrast, InfiLoop keeps the displacement bounded throughout subsequent iterations, showing that the learned aggregation prevents chaotic drift in the recurrent state.
+
+4.6 Connection placement and decay initialization
+
+We evaluate the design choices underlying InfiLoop: the placement of the learned connection across recurrent loops, and the initialization of the temporal decay β0\beta_{0}.
+Table 2 summarizes both ablations on 7,680 puzzles sampled uniformly at random from the Sudoku-Extreme test set.
+
+Applying the connection to both axes.
+
+The nested reasoner maintains two distinct recurrent trajectories: an inner loop for iterative candidate refinement, and an outer loop for context updates.
+Table 2 compares applying InfiLoop to the inner loop alone, the outer loop alone, and both loops simultaneously.
+The dual-axis configuration achieves the highest accuracy across all evaluated budgets.
+At the training depth of H​3​L​6H3\,L6, dual-axis aggregation reaches 82.1% accuracy, compared with an inner connection alone at 72.6% and an outer connection alone at 75.1%.
+This margin widens as the reasoning budget expands to H​32​L​6H32\,L6, reaching 89.7% against 79.4% and 80.0%.
+Both recurrent trajectories benefit from learned state reuse.
+
+Table 2: Component and initialization ablations on Sudoku-Extreme.
+Exact solution accuracy (%) on 7,680 test puzzles.
+Top: placement of the connection across recurrent axes at training depth H​3​L​6H3\,L6 and three larger budgets.
+Bottom: temporal decay on the two-axis model. The left group fixes β\beta during training. The right group learns β\beta from the initialization β0\beta_{0}.
+
+Connection placement across budgets
+
+Configuration
+H​3​L​6H3\,L6
+H​3​L​12H3\,L12
+H​3​L​96H3\,L96
+H​32​L​6H32\,L6
+
+Inner axis alone
+72.6
+75.2
+77.2
+79.4
+
+Outer axis alone
+75.1
+76.3
+76.2
+80.0
+
+Both axes (ours)
+82.1
+85.3
+87.4
+89.7
+
+Temporal decay
+Fixed β\beta
+Learned β0\beta_{0}
+
+Budget
+Reverse
+Uniform
+Forward
+0.100.10
+0.900.90
+0.550.55 (ours)
+
+1.821.82
+11
+0.550.55
+
+H​3​L​6H3\,L6
+2.0
+38.4
+74.0
+66.3
+63.3
+82.1
+
+H​32​L​6H32\,L6
+2.0
+40.2
+77.9
+72.2
+66.0
+89.7
+
+Forward decay over the loop trajectory.
+
+The decay β=e−λ\beta=e^{-\lambda} sets how fast older block outputs lose weight in the aggregated state.
+Forward decay uses β<1\beta<1, so older outputs weigh less.
+Uniform weights use β=1\beta=1, which is the Full Attention Residuals case λ=0\lambda=0.
+Reverse decay uses β>1\beta>1, so older outputs weigh more.
+We first fix β\beta during training for the two-axis model.
+Reverse decay with β=1.82\beta=1.82 solves only 2.0% of the puzzles at H​3​L​6H3\,L6.
+Uniform weights reach 38.4%, and forward decay with β=0.55\beta=0.55 reaches 74.0%.
+The gap grows with the budget: at H​32​L​6H32\,L6, forward decay reaches 77.9%, uniform weights reach 40.2%, and reverse decay stays at 2.0%.
+Learning β\beta from β0=0.55\beta_{0}=0.55 gives the best accuracy, 82.1% at H​3​L​6H3\,L6 and 89.7% at H​32​L​6H32\,L6.
+The initialization also matters: β0=0.10\beta_{0}=0.10 reaches 66.3% and β0=0.90\beta_{0}=0.90 reaches 63.3% at H​3​L​6H3\,L6.
+We therefore learn a forward decay from β0=0.55\beta_{0}=0.55 on all benchmarks.
+
+5 Conclusion
+
+We discuss related work in Appendix B.
+In this paper, we identify state replacement under the carry-last rule as a primary bottleneck in deep looped Transformers: repeatedly replacing the recurrent state with the latest block output overwrites correct intermediate deductions and destabilizes solved configurations. To address this, we introduce InfiLoop, a loop-native residual connection that combines content-based pseudo-query scoring with exponential temporal decay across iterations.
+Its exact recurrence needs only O⁡(d)O(d) persistent memory per token and keeps the aggregated state within the convex hull of the candidate representations.
+On Sudoku-Extreme, Maze-Hard, ARC-AGI-1, and ARC-AGI-2, InfiLoop outperforms carry-last and fixed-point damping baselines, and it reaches their accuracy with fewer layers under test-time depth scaling.
+Furthermore, analysis of the learned connection reveals that it operates as an adaptive residual update: the model suppresses proposals with constraint violations, increases update magnitude upon reaching a valid solution, and resists state drift under perturbations.
+These findings show that learning how to selectively aggregate recurrent states is an effective mechanism for scaling test-time reasoning depth.
+
+References
+
+Anthropic (2025)
+Anthropic
+
+Claude 3.7 Sonnet system card.
+
+Note: Official system card
+
+External Links: Link
+
+Cited by: Table 1.
+
+Bachlechner et al. (2021)
+T. Bachlechner, B. P. Majumder, H. Mao, G. Cottrell, and J. McAuley
+
+ReZero is all you need: fast convergence at large depth.
+
+In Proceedings of the Thirty-Seventh Conference on Uncertainty in Artificial Intelligence,
+
+Vol. 161, pp. 1352–1361.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Bae et al. (2025)
+S. Bae, Y. Kim, R. Bayat, S. Kim, J. Ha, T. Schuster, A. Fisch, H. Harutyunyan, Z. Ji, A. C. Courville, and S. Yun
+
+Mixture-of-recursions: learning dynamic recursive depths for adaptive token-level computation.
+
+In Advances in Neural Information Processing Systems,
+
+Vol. 38.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Bai et al. (2019)
+S. Bai, J. Z. Kolter, and V. Koltun
+
+Deep equilibrium models.
+
+In Advances in Neural Information Processing Systems,
+
+Vol. 32.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Banino et al. (2021)
+A. Banino, J. Balaguer, and C. Blundell
+
+PonderNet: learning to ponder.
+
+In 8th ICML Workshop on Automated Machine Learning (AutoML),
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Bansal et al. (2022)
+A. Bansal, A. Schwarzschild, E. Borgnia, Z. Emam, F. Huang, M. Goldblum, and T. Goldstein
+
+End-to-end algorithm synthesis with recurrent networks: extrapolation without overthinking.
+
+In Advances in Neural Information Processing Systems,
+
+Vol. 35, pp. 20232–20242.
+
+External Links: Link
+
+Cited by: Appendix B,
+§1.
+
+Cho et al. (2014)
+K. Cho, B. van Merriënboer, C. Gulcehre, D. Bahdanau, F. Bougares, H. Schwenk, and Y. Bengio
+
+Learning phrase representations using RNN encoder–decoder for statistical machine translation.
+
+In Proceedings of the 2014 Conference on Empirical Methods in Natural Language Processing,
+
+pp. 1724–1734.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Chollet et al. (2025)
+F. Chollet, M. Knoop, G. Kamradt, B. Landers, and H. Pinkard
+
+ARC-AGI-2: a new challenge for frontier AI reasoning systems.
+
+Note: arXiv preprint arXiv:2505.11831
+
+External Links: 2505.11831,
+Link
+
+Cited by: §4.1.
+
+Chollet et al. (2024)
+F. Chollet, M. Knoop, G. Kamradt, and B. Landers
+
+ARC prize 2024: technical report.
+
+Note: arXiv preprint arXiv:2412.04604
+
+External Links: 2412.04604,
+Link
+
+Cited by: §4.1.
+
+Chollet (2019)
+F. Chollet
+
+On the measure of intelligence.
+
+Note: arXiv preprint arXiv:1911.01547
+
+External Links: 1911.01547,
+Link
+
+Cited by: §4.1.
+
+Comanici et al. (2025)
+G. Comanici, E. Bieber, M. Schaekermann, I. Pasupat, N. Sachdeva, I. Dhillon, et al.
+
+Gemini 2.5: pushing the frontier with advanced reasoning, multimodality, long context, and next generation agentic capabilities.
+
+Note: arXiv preprint arXiv:2507.06261
+
+External Links: 2507.06261,
+Link
+
+Cited by: Table 1.
+
+DeepSeek-AI (2025)
+DeepSeek-AI
+
+DeepSeek-R1: incentivizing reasoning capability in LLMs via reinforcement learning.
+
+Note: arXiv preprint arXiv:2501.12948
+
+External Links: 2501.12948,
+Link
+
+Cited by: Table 1.
+
+Dehghani et al. (2019)
+M. Dehghani, S. Gouws, O. Vinyals, J. Uszkoreit, and Ł. Kaiser
+
+Universal transformers.
+
+In International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix B,
+§1,
+§3.3.
+
+Fan et al. (2025)
+Y. Fan, Y. Du, K. Ramchandran, and K. Lee
+
+Looped transformers for length generalization.
+
+In International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Fein-Ashley and Rashidinejad (2026)
+J. Fein-Ashley and P. Rashidinejad
+
+Solve the loop: attractor models for language and reasoning.
+
+In First FoGen Workshop at ICML 2026,
+
+External Links: Link
+
+Cited by: Appendix B,
+§4.2.
+
+Gao et al. (2025)
+Z. Gao, L. Chen, Y. Xiao, H. Xing, R. Tao, H. Luo, J. Zhou, and B. Dai
+
+Universal reasoning model.
+
+Note: arXiv preprint arXiv:2512.14693
+
+External Links: 2512.14693,
+Link
+
+Cited by: Appendix B,
+§4.2.
+
+Geiping et al. (2025)
+J. Geiping, S. McLeish, N. Jain, J. Kirchenbauer, S. Singh, B. R. Bartoldson, B. Kailkhura, A. Bhatele, and T. Goldstein
+
+Scaling up test-time compute with latent reasoning: a recurrent depth approach.
+
+In Advances in Neural Information Processing Systems,
+
+Vol. 38.
+
+External Links: Link
+
+Cited by: Appendix B,
+§1.
+
+Giannou et al. (2023)
+A. Giannou, S. Rajput, J. Sohn, K. Lee, J. D. Lee, and D. Papailiopoulos
+
+Looped transformers as programmable computers.
+
+In Proceedings of the 40th International Conference on Machine Learning,
+
+Proceedings of Machine Learning Research, Vol. 202, pp. 11398–11442.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Graves (2016)
+A. Graves
+
+Adaptive computation time for recurrent neural networks.
+
+Note: arXiv preprint arXiv:1603.08983
+
+External Links: 1603.08983,
+Link
+
+Cited by: Appendix B.
+
+He et al. (2016)
+K. He, X. Zhang, S. Ren, and J. Sun
+
+Deep residual learning for image recognition.
+
+In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition,
+
+pp. 770–778.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Huang et al. (2026)
+B. Huang, Z. Geng, and Z. Kolter
+
+Equilibrium reasoners: learning attractors enables scalable reasoning.
+
+In International Conference on Machine Learning,
+
+External Links: Link
+
+Cited by: Appendix B,
+§4.2.
+
+Huang et al. (2017)
+G. Huang, Z. Liu, L. van der Maaten, and K. Q. Weinberger
+
+Densely connected convolutional networks.
+
+In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition,
+
+pp. 4700–4708.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Jolicoeur-Martineau (2025)
+A. Jolicoeur-Martineau
+
+Less is more: recursive reasoning with tiny networks.
+
+Note: arXiv preprint arXiv:2510.04871
+
+External Links: 2510.04871,
+Link
+
+Cited by: Appendix B,
+§1,
+§3.3,
+§4.2,
+Table 1,
+§4.
+
+Kimi Team et al. (2026)
+Kimi Team, G. Chen, Y. Zhang, J. Su, W. Xu, S. Pan, Y. Wang, Y. Wang, G. Chen, B. Yin, Y. Chen, J. Yan, M. Wei, Y. Zhang, F. Meng, C. Hong, X. Xie, S. Liu, E. Lu, Y. Tai, Y. Chen, X. Men, H. Guo, Y. Charles, H. Lu, L. Sui, J. Zhu, Z. Zhou, W. He, W. Huang, X. Xu, Y. Wang, G. Lai, Y. Du, Y. Wu, Z. Yang, and X. Zhou
+
+Attention residuals.
+
+Note: arXiv preprint arXiv:2603.15031
+
+External Links: 2603.15031,
+Link
+
+Cited by: Appendix B,
+§3.1,
+§3.4.
+
+Loshchilov and Hutter (2019)
+I. Loshchilov and F. Hutter
+
+Decoupled weight decay regularization.
+
+In International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: §4.2.
+
+Movahedi et al. (2026)
+S. Movahedi, V. Milovanović, S. L. Feigin, A. Theus, T. Hofmann, V. Boeva, T. K. Rusch, and A. Orvieto
+
+Fixed-point reasoners: stable and adaptive deep looped transformers.
+
+Note: arXiv preprint arXiv:2606.18206
+
+External Links: 2606.18206,
+Link
+
+Cited by: Appendix B,
+§1,
+§4.2,
+Table 1.
+
+OpenAI (2025)
+OpenAI
+
+OpenAI o3-mini system card.
+
+Note: Official system card
+
+External Links: Link
+
+Cited by: Table 1.
+
+Pagliardini et al. (2024)
+M. Pagliardini, A. Mohtashami, F. Fleuret, and M. Jaggi
+
+DenseFormer: enhancing information flow in transformers via depth weighted averaging.
+
+In Advances in Neural Information Processing Systems,
+
+Vol. 37, pp. 136479–136508.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Press et al. (2022)
+O. Press, N. A. Smith, and M. Lewis
+
+Train short, test long: attention with linear biases enables input length extrapolation.
+
+In International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Saunshi et al. (2025)
+N. Saunshi, N. Dikkala, Z. Li, S. Kumar, and S. J. Reddi
+
+Reasoning with latent thoughts: on the power of looped transformers.
+
+In The Thirteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix B,
+§1.
+
+Schwarzschild et al. (2021)
+A. Schwarzschild, E. Borgnia, A. Gupta, F. Huang, U. Vishkin, M. Goldblum, and T. Goldstein
+
+Can you learn an algorithm? generalizing from easy to hard problems with recurrent networks.
+
+In Advances in Neural Information Processing Systems,
+
+Vol. 34, pp. 6695–6706.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Shazeer (2020)
+N. Shazeer
+
+GLU variants improve transformer.
+
+Note: arXiv preprint arXiv:2002.05202
+
+External Links: 2002.05202,
+Link
+
+Cited by: §4.2.
+
+Srivastava et al. (2015)
+R. K. Srivastava, K. Greff, and J. Schmidhuber
+
+Training very deep networks.
+
+In Advances in Neural Information Processing Systems,
+
+Vol. 28.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Su et al. (2024)
+J. Su, M. Ahmed, Y. Lu, S. Pan, W. Bo, and Y. Liu
+
+RoFormer: enhanced transformer with rotary position embedding.
+
+Neurocomputing 568, pp. 127063.
+
+External Links: Link
+
+Cited by: Appendix A.
+
+Sun et al. (2025)
+W. Sun, X. Song, P. Li, L. Yin, Y. Zheng, and S. Liu
+
+The curse of depth in large language models.
+
+In Advances in Neural Information Processing Systems,
+
+Vol. 38, pp. 163104–163136.
+
+External Links: Link
+
+Cited by: Appendix B,
+§1.
+
+Sun et al. (2023)
+Y. Sun, L. Dong, S. Huang, S. Ma, Y. Xia, J. Xue, J. Wang, and F. Wei
+
+Retentive network: a successor to transformer for large language models.
+
+Note: arXiv preprint arXiv:2307.08621
+
+External Links: 2307.08621,
+Link
+
+Cited by: Appendix B.
+
+Touvron et al. (2021)
+H. Touvron, M. Cord, A. Sablayrolles, G. Synnaeve, and H. Jégou
+
+Going deeper with image transformers.
+
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+
+pp. 32–42.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Wang et al. (2025)
+G. Wang, J. Li, Y. Sun, X. Chen, C. Liu, Y. Wu, M. Lu, S. Song, and Y. Abbasi Yadkori
+
+Hierarchical reasoning model.
+
+Note: arXiv preprint arXiv:2506.21734
+
+External Links: 2506.21734,
+Link
+
+Cited by: Appendix B,
+§1,
+§3.3,
+§4.1,
+§4.1,
+§4.2.
+
+Wang et al. (2024)
+H. Wang, S. Ma, L. Dong, S. Huang, D. Zhang, and F. Wei
+
+DeepNet: scaling transformers to 1,000 layers.
+
+IEEE Transactions on Pattern Analysis and Machine Intelligence 46 (10), pp. 6761–6774.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Wang et al. (2026)
+S. Wang, B. Li, G. Zhang, W. Huang, and J. Li
+
+On the residual scaling of looped transformers: stability and transferability.
+
+In Latent & Implicit Thinking Workshop at ICLR 2026,
+
+External Links: Link
+
+Cited by: Appendix B,
+§1.
+
+Xiong et al. (2020)
+R. Xiong, Y. Yang, D. He, K. Zheng, S. Zheng, C. Xing, H. Zhang, Y. Lan, L. Wang, and T. Liu
+
+On layer normalization in the transformer architecture.
+
+In Proceedings of the 37th International Conference on Machine Learning,
+
+Proceedings of Machine Learning Research, Vol. 119, pp. 10524–10533.
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Yang et al. (2024)
+L. Yang, K. Lee, R. Nowak, and D. Papailiopoulos
+
+Looped transformers are better at learning learning algorithms.
+
+In International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Zhang and Sennrich (2019)
+B. Zhang and R. Sennrich
+
+Root mean square layer normalization.
+
+In Advances in Neural Information Processing Systems,
+
+Vol. 32.
+
+External Links: Link
+
+Cited by: §3.1.
+
+Zhu et al. (2025)
+D. Zhu, H. Huang, Z. Huang, Y. Zeng, Y. Mao, B. Wu, Q. Min, and X. Zhou
+
+Hyper-connections.
+
+In International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: Appendix B.
+
+Appendix A Compute and Persistent-State Accounting
+
+We quantify the computation and persistent state of InfiLoop.
+It stores 582.8 KiB of persistent state per puzzle, independent of the loop budget.
+
+Layer evaluations.
+
+Each outer cycle applies the shared block LL times to the inner state and once to the outer state.
+With SS supervision segments, HH outer cycles per segment, and KK layers per block, the number of Transformer layer evaluations is
+
+C⁡(H,L)=S​H​(L+1)​K.C(H,L)=SH(L+1)K.
+
+(6)
+
+Training uses S=12S{=}12, H=3H{=}3, L=6L{=}6, and K=2K{=}2, which gives 504 layer evaluations.
+The depth study in Section 4.4 fixes H=6H{=}6 and L=12L{=}12, so each segment executes 156 layers, and varies SS from 1 to 160, which gives 156 to 24,960 layer evaluations.
+This count omits the connection and the prediction heads, which we add below.
+The embedding is a table lookup and adds no multiply-accumulates.
+FPRM also uses a two-layer block with width 512 and the same sequence length.
+Layer evaluations therefore match the dominant Transformer arithmetic across the two models.
+FPRM’s solver operations are outside the InfiLoop FLOP accounting below.
+These counts do not compare measured runtime.
+
+Profiling setup and FLOP convention.
+
+We profile the InfiLoop Sudoku checkpoint at batch size one under the 12-segment inference protocol.
+Each sequence has 81 board cells and 16 prefix positions, so the shared block processes n=97n{=}97 positions.
+The SwiGLU intermediate width is m=1,536m{=}1{,}536: the implementation takes two thirds of the expansion 4​d4d and rounds it up to a multiple of 256.
+We count two FLOPs per multiply-accumulate in linear projections, attention matrix products, the depthwise convolution, and the content scores of the connection.
+Normalization, activation functions, rotary embeddings (Su et al., 2024), other elementwise arithmetic, and data movement are not counted.
+
+Counted FLOPs.
+
+Let dd be the hidden width, gg the number of board cells, and kck_{c} the convolution kernel width.
+One application of the shared block costs
+
+Fblock=K⁡(8​n​d2+4​n2​d+6​n​d​m)+2​g​d​kc2,F_{\mathrm{block}}=K(8nd^{2}+4n^{2}d+6ndm)+2gdk_{c}^{2},
+
+(7)
+
+where the convolution applies once per block to the gg board cells and the attention and feed-forward projections apply to all nn positions.
+For n=97n{=}97, d=512d{=}512, m=1536m{=}1536, K=2K{=}2, g=81g{=}81, kc=3k_{c}{=}3, this is 1.36154 GFLOPs per block application in InfiLoop.
+The prediction head has V=11V{=}11 outputs per position.
+The halting head of the adaptive computation procedure has two outputs and reads one position.
+With T=S​H​(L+1)T{=}SH(L+1) block applications, the counted total is
+
+FInfiLoop=T​Fblock+S⁡(2​n​d​V+4​d)+2​n​d​(T+I),I=S​H+2​S.F_{\mathrm{InfiLoop}}=TF_{\mathrm{block}}+S(2ndV+4d)+2nd(T+I),\qquad I=SH+2S.
+
+(8)
+
+The term 2​n​d​T2ndT is the content score of every block output.
+The term 2​n​d​I2ndI counts the content scores of initialization writes.
+These comprise one write per outer cycle and two writes per segment in the carry reset.
+The carry reset replaces the recurrent state of a puzzle that halted in the previous segment with the learned initial state.
+The carry reset is scored for every puzzle, because the implementation builds both the reset and the retained state before selecting one.
+We count the operators of one segment in the InfiLoop checkpoint and multiply by S=12S{=}12.
+This count matches the formula at four profiled depths: 0.34, 0.92, 2.55, and 25.6 TFLOPs per puzzle at H=3,L=6H{=}3,L{=}6, H=8,L=6H{=}8,L{=}6, H=12,L=12H{=}12,L{=}12, and H=32,L=48H{=}32,L{=}48.
+At the depth-study setting H=6,L=12H{=}6,L{=}12, the formula gives 1.27 TFLOPs at 1,872 layers and 17.0 TFLOPs at 24,960 layers.
+
+The content scores are the only operations of the connection in the totals above.
+The remaining arithmetic of the connection is elementwise.
+We charge each arithmetic primitive or unary function once and exclude comparisons, casts, indexing, and memory traffic.
+Under this convention, the remaining arithmetic adds T⁡[n⁡(7​d+6)+1]+I​n​(4​d+4)T[n(7d+6)+1]+In(4d+4) scalar operations.
+
+Persistent state.
+
+The shared block attends bidirectionally over the whole input and recomputes keys and values at every application.
+InfiLoop keeps no KV cache between iterations.
+What persists between block applications is the recurrent carry.
+At batch size one, the two BF16 carries occupy 2​n​d⋅22nd\cdot 2 bytes, or 194.0 KiB.
+A carry-last TRM keeps the same two carries.
+InfiLoop adds an FP32 numerator and denominator per position on each axis, 2​n​(d+1)⋅42n(d+1)\cdot 4 bytes or 388.8 KiB, for a total of 582.8 KiB.
+None of these sizes depends on HH, LL, or SS.
+They scale linearly with batch size and sequence length.
+Model weights, input tensors, and temporary operator workspaces are not part of this accounting.
+
+Appendix B Related Work
+
+Reasoning through recurrent depth.
+
+Universal Transformers apply one shared block repeatedly (Dehghani et al., 2019).
+Later work studied the computational capabilities of looped Transformers and their use for latent reasoning (Giannou et al., 2023; Saunshi et al., 2025; Geiping et al., 2025).
+Looped Transformers have also been studied as learners of iterative algorithms (Yang et al., 2024) and for generalization to longer input sequences (Fan et al., 2025).
+HRM and TRM build compact reasoners from nested latent updates (Wang et al., 2025; Jolicoeur-Martineau, 2025).
+URM studies architecture and optimization choices for recursive reasoning (Gao et al., 2025).
+Adaptive Computation Time, PonderNet, and Mixture-of-Recursions learn how much computation to spend (Graves, 2016; Banino et al., 2021; Bae et al., 2025).
+InfiLoop modifies the connection between iterations of a nested TRM-style reasoner.
+
+Overthinking in recurrent networks.
+
+Schwarzschild et al. (2021) showed that recurrent networks trained on easier problems can generalize to harder ones by taking more iterations at test time.
+Bansal et al. (2022) identified degradation under excessive iteration and addressed it with input recall and progressive training.
+Their recall connection preserves access to the original problem instance, while InfiLoop aggregates candidate states produced during reasoning.
+Both address behavior beyond the training iteration budget, but act on different information in the recurrence.
+
+Stabilizing deep and looped Transformers.
+
+A looped Transformer at many iterations is a very deep weight-shared network.
+Section 2 measures one consequence: carry-last TRM accuracy peaks and then falls with depth.
+Normalization placement affects gradient stability at initialization (Xiong et al., 2020), while depth-dependent normalization scaling controls activation growth (Sun et al., 2025).
+ReZero uses a zero-initialized residual gate (Bachlechner et al., 2021), LayerScale learns channel-wise residual scaling (Touvron et al., 2021), and DeepNet combines residual scaling with a tailored initialization (Wang et al., 2024).
+Residual scaling for looped Transformers controls residual growth under weight sharing (Wang et al., 2026).
+Deep Equilibrium Models formulate weight-tied networks through fixed-point root finding and implicit differentiation (Bai et al., 2019).
+FPRM combines pre-norm, learned residual scaling, and damped fixed-point updates, with convergence-based halting (Movahedi et al., 2026).
+Attractor Models and equilibrium reasoners use fixed-point formulations for latent reasoning (Fein-Ashley and Rashidinejad, 2026; Huang et al., 2026).
+At a fixed point the update size is zero.
+These approaches stabilize recurrent computation through normalization, update scaling, or fixed-point formulations.
+InfiLoop instead learns from the task loss which earlier outputs the next state keeps and by how much.
+
+Learned residual connections.
+
+ResNet propagates features through identity skip connections (He et al., 2016), while DenseNet concatenates features from preceding layers (Huang et al., 2017).
+DenseFormer learns weights for averaging current and earlier layer outputs (Pagliardini et al., 2024).
+Hyper-Connections learn how to mix features across depth and parallel residual streams (Zhu et al., 2025).
+These works establish learned cross-layer information flow as a broader design space.
+InfiLoop specializes this idea to a shared recurrent block: content-dependent weights and exponential age decay admit a running numerator and denominator whose size is independent of the number of iterations.
+
+Gated recurrent updates.
+
+The interpolation in Equation 5 has the same form as an update gate in a GRU (Cho et al., 2014) or the coupled transform and carry gates in a Highway Network (Srivastava et al., 2015).
+The distinction is the gate parameterization: γt\gamma_{t} is the ratio of the new content weight to the sum of that weight and the decayed historical mass, rather than the output of a separate gating network.
+One shared content scorer and one decay parameter add d+1d+1 parameters per recurrence axis.
+This parameterization gives the exact normalized history aggregation in Equation 2.
+
+Relation to Attention Residuals.
+
+Full Attention Residuals learns input-dependent weights over the outputs of earlier layers (Kimi Team et al., 2026).
+Each layer has its own pseudo-query and attends to the stored outputs of earlier layers, so memory grows with depth.
+A blockwise variant stores block-level summaries to reduce this history.
+A looped model has no fixed number of iterations, and a loop-native connection therefore cannot store the full activation history.
+InfiLoop scores each output once, at its own iteration, with one scorer shared by every iteration.
+A learned exponential decay then ages this weight.
+The connection keeps only a running weighted sum and a running normalization mass, so its memory does not grow with the loop count and the same rule applies at any depth.
+Retention networks also combine exponential age weighting with a recurrent form (Sun et al., 2023), and ALiBi demonstrates input-length extrapolation with linear relative-position biases (Press et al., 2022).
+In InfiLoop, the recurrence runs over reasoning iterations and yields the next recurrent state.
+
+Appendix C Qualitative analysis on ARC-AGI-2.
+
+Figure 6 visualizes the qualitative predictions of InfiLoop and TRM on two held-out ARC-AGI-2 evaluation tasks.
+In Task 5961cc34, which demands geometric expansion of spatial components, InfiLoop produces the exact target structure, while TRM produces 30 erroneous cells with distorted boundaries.
+In Task 80a900e0, the model must extend colored diagonal rays across an alternating checkerboard background.
+InfiLoop preserves the underlying background regularity while drawing sharp diagonal rays.
+TRM introduces 14 corrupted cells that break the checkerboard pattern and fragment the rays.
+These qualitative results demonstrate that learned state reuse provides stability across complex spatial rules where carry-last propagation degrades structural coherence.
+
+Figure 6: Qualitative comparison on ARC-AGI-2.
+Each row shows a demonstration input–output pair, a test input, and the predictions of InfiLoop and TRM.
+The top and bottom rows correspond to tasks 5961cc34 and 80a900e0, respectively.
+As in the pass@2 evaluation, we show the best of each model’s two submitted attempts.
+InfiLoop matches the target exactly in both cases; TRM makes 30 and 14 cell errors, respectively.
+
+Appendix D Removing the Content Score
+
+Section 4.5 shows that the content score tracks board correctness.
+We test whether this score also matters for accuracy by removing it in two ways.
+Setting q=0q=0 gives every candidate the same score si=0s_{i}=0, and Equation 5 then reduces the connection to an exponential moving average whose step size approaches 1−β1-\beta.
+All results in this section use the Sudoku-Extreme test puzzles of Section 4.4, evaluated at H​6​L​12H6\,L12 with S=12S{=}12, or 1,872 layers.
+Table 3 summarizes them.
+
+Table 3: Exact accuracy (%) on Sudoku-Extreme at H​6​L​12H6\,L12, S=12S{=}12, or 1,872 layers.
+
+InfiLoop
+q=0q=0 in training
+q=0q=0 at test time
+β=0\beta=0 at test time
+
+90.9
+84.1
+84.8
+1.5
+
+Removing the score during training.
+
+We train a second model with the same recipe, seed, and number of training steps, and with qq fixed to zero on both axes.
+It reaches 84.1% against 90.9% for InfiLoop, so the content score is worth 6.8 percentage points when the model is trained with it.
+
+Removing the score at test time.
+
+We also set qq to zero in the trained InfiLoop checkpoint without retraining, and accuracy falls from 90.9% to 84.8%.
+Setting β\beta to zero instead turns the connection into carry-last, and accuracy falls to 1.5%, because the block weights are trained to operate on the aggregated state rather than on raw block outputs.
+
+Both ways of removing the score lower accuracy by 6 to 7 percentage points.
+The gain of InfiLoop therefore does not come from damping alone: a fixed exponential average also damps the updates but lacks the content score, and it is less accurate.
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+
+  
+    Instructions for reporting errors
+
+    We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+
+    
+      Click the "Report Issue" (
+            
+          ) button, located in the page header.
+
+    
+    Tip: You can select the relevant text first, to include it in your report.
+
+    Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+
+    Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+  
+
+  
+    
+      
+        We gratefully acknowledge support from
+        our major funders,
+        member institutions, ,
+        and all contributors.
+      
+
+      
+        About
+        ·
+        Help
+        ·
+        Contact
+        ·
+        Subscribe
+        ·
+        Copyright
+        ·
+        Privacy
+        ·
+        Accessibility
+        ·
+        Operational Status (opens in new tab)
+      
+    
+
+    
+      Major funding support from

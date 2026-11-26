@@ -1,9 +1,9 @@
 diff --git a/.github/workflows/verify-periodic-table.yml b/.github/workflows/verify-periodic-table.yml
 new file mode 100644
-index 0000000..b986bb3
+index 0000000..ce93cd9
 --- /dev/null
 +++ b/.github/workflows/verify-periodic-table.yml
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,130 @@
 +name: Verify Periodic Table of Invariants
 +
 +on:
@@ -34,6 +34,21 @@ index 0000000..b986bb3
 +        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
 +        with:
 +          python-version: ${{ matrix.python-version }}
++
++      - name: Verify pinned SHA-256 of verifier and test suite before execution
++        working-directory: periodic-table-invariants
++        shell: bash
++        # Pins live here (not in the scripts) to avoid self-hashing circularity; update both lines
++        # deliberately whenever either script changes. The workflow file itself is not self-hashed.
++        run: |
++          set -euo pipefail
++          printf '%s  %s\n' \
++            "${PINNED_VERIFIER_SHA256}" verify_periodic_table_invariants.py \
++            "${PINNED_TEST_SHA256}" test_periodic_table_invariants.py \
++            | sha256sum --check --strict -
++        env:
++          PINNED_VERIFIER_SHA256: "6bfd6a83add46178ced79a0a8d66ae279879eddd6c060c5bd37eb6270a606ede"
++          PINNED_TEST_SHA256: "d5f46fe6c19365673c17d28560dc2174a00b1cedd32088c176ba74d6b53997bb"
 +
 +      - name: Verify live math & committed JSON byte parity across 3 isolated modes
 +        working-directory: periodic-table-invariants
@@ -70,25 +85,90 @@ index 0000000..b986bb3
 +            test "$BYTES" -eq 0
 +          done
 +
-+      - name: Verify zero CRLF, zero symlinks, and zero bytecode artifacts recursively
++      - name: Verify zero CRLF, zero symlinks, zero non-regular files, and zero bytecode artifacts recursively
 +        shell: bash
 +        run: |
 +          set -euo pipefail
 +          python3 -I -B -c '
++          import os
++          import stat
 +          from pathlib import Path
-+          root = Path(".")
-+          for p in sorted(root.rglob("*")):
++
++          MAX_FILE_BYTES = 1048576  # mirrors verify_periodic_table_invariants.MAX_FILE_BYTES
++
++          def read_regular_capped(p):
++              # O_NOFOLLOW: never follow a final-component symlink; O_NONBLOCK: a FIFO cannot hang open().
++              fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++              try:
++                  st = os.fstat(fd)
++                  if not stat.S_ISREG(st.st_mode):
++                      raise SystemExit(f"Non-regular file forbidden: {p}")
++                  if st.st_size > MAX_FILE_BYTES:
++                      raise SystemExit(f"Oversized file forbidden ({st.st_size} > {MAX_FILE_BYTES} bytes): {p}")
++                  chunks = []
++                  total = 0
++                  while True:
++                      buf = os.read(fd, 65536)
++                      if not buf:
++                          break
++                      total += len(buf)
++                      if total > MAX_FILE_BYTES:
++                          raise SystemExit(f"Oversized file forbidden (streamed > {MAX_FILE_BYTES} bytes): {p}")
++                      chunks.append(buf)
++                  return b"".join(chunks)
++              finally:
++                  os.close(fd)
++
++          for p in sorted(Path(".").rglob("*")):
 +              if ".git" in p.parts:
 +                  continue
 +              if p.is_symlink():
 +                  raise SystemExit(f"Symlink forbidden: {p}")
 +              if p.name == "__pycache__" or p.suffix in (".pyc", ".pyo"):
 +                  raise SystemExit(f"Bytecode artifact forbidden: {p}")
-+              if p.is_file() and b"\r" in p.read_bytes():
++              mode = os.lstat(p).st_mode
++              if stat.S_ISDIR(mode):
++                  continue
++              if not stat.S_ISREG(mode):
++                  raise SystemExit(f"Non-regular file forbidden: {p}")
++              if b"\r" in read_regular_capped(p):
 +                  raise SystemExit(f"CRLF detected in {p}")
 +          '
+diff --git a/README.md b/README.md
+index 1b59b97..e833ea2 100644
+--- a/README.md
++++ b/README.md
+@@ -1,2 +1,27 @@
+ # continuum
+-theory of reality as transformations within a single continuum 
++theory of reality as transformations within a single continuum
++
++## Contents
++
++| Path | What it is |
++|---|---|
++| [`periodic-table-invariants/`](periodic-table-invariants/README.md) | Self-contained, standard-library-only Python verifier for a 16-entry "Periodic Table of Invariants" (`PT-01`..`PT-16`), its standalone test suite, and the two committed JSON artifacts the verifier recomputes and checks byte-for-byte. |
++| [`.github/workflows/verify-periodic-table.yml`](.github/workflows/verify-periodic-table.yml) | CI job (Python 3.11 / 3.12 / 3.13) that runs the verifier and test suite. |
++
++## Scope (what is and is not verified)
++
++- **Verified in-module:** `82` exact integer/`Fraction` checks (`54` four-class obstruction + `13` opposing-pair + `15` modular-flow) that back all `16` table entries. No floats, true division, or logarithms are used; a static AST allowlist scan over both Python files enforces this, and the result is recorded in the certificate.
++- **Verified on disk:** `--check` recomputes everything and requires `periodic_table_certificate.json` and `periodic_table_of_invariants.json` to match the canonical build byte-for-byte. Malformed input (symlinks, FIFOs or other non-regular files, files over `1 MiB`, BOM/CRLF/invalid UTF-8, float/NaN literals, duplicate keys, integers over `1024` digits, nesting deeper than `64`) is refused with exit code `2` and a single `FAIL ...` line on stderr, never a traceback.
++- **Not verified by the code:** the verifier checks only the exact arithmetic. It does not check the historical attributions attached to each entry, and it makes no empirical, physical, or power/energy claims. Nothing is fetched over the network, and there are no external dependencies.
++
++## Run locally
++
++Requires Python 3.11+ on a POSIX system (the file reader uses `O_NOFOLLOW` / `O_NONBLOCK`).
++
++```bash
++cd periodic-table-invariants
++python3 -I -B verify_periodic_table_invariants.py --check     # prints PASS ... on success, exit code 0
++python3 -I -B test_periodic_table_invariants.py               # prints nothing on success, exit code 0
++```
++
++CI runs both commands in three interpreter modes (`-I -B`, `-I -O -B`, `-I -B -W error`) and requires the three `--check` outputs to be byte-identical. Before running anything, CI checks both scripts against SHA-256 hashes pinned in the workflow file, so changing either script means updating those pins in the same change. The pins catch accidental or partial edits. They are not a signature: anyone who can edit the scripts in a PR can edit the workflow too.
 diff --git a/periodic-table-invariants/README.md b/periodic-table-invariants/README.md
-index be0070e..1da17b9 100644
+index be0070e..1a61e48 100644
 --- a/periodic-table-invariants/README.md
 +++ b/periodic-table-invariants/README.md
 @@ -2,19 +2,19 @@
@@ -96,7 +176,7 @@ index be0070e..1da17b9 100644
  Self-contained, pure-Python standard-library verification module and machine-readable **Periodic Table of Invariants** for `Foundation-0/continuum`, organizing cross-civilizational and modern mathematical structures by shared operator morphology rather than disciplinary labels.
  
 -All proofs execute strictly in exact integer (`int`) and rational (`Fraction`) arithmetic with **zero floating-point or complex operations**, **zero `/` or `/=` true-division AST nodes**, **zero negative-exponent powers (`2**-1`)**, **zero `pow()`/`getattr()`/`builtins` escapes**, **zero `math.*` calls outside `{gcd, isqrt}` (including import aliases)**, **zero string/float/1-arg/`from_float` `Fraction(...)` calls**, **zero external dependencies**, **zero unbound external provenance hashes**, and **zero empirical power or energy telemetry claims** (`CPU_ONLY_PURE_Q_NO_ENERGY_CLAIMS`; mechanical hysteresis loop areas are dimensionless geometric quantities).
-+All in-module computations execute in exact integer (`int`) and rational (`Fraction`) arithmetic, backed by a static AST allowlist scan (`check_source_zero_floats_and_logs`) over both `verify_periodic_table_invariants.py` and `test_periodic_table_invariants.py` plus runtime boundary guards (`loads_strict_no_float_json`, `assert_no_floats_recursive`, `q_str`, `z_int`): the AST scan enforces a fixed standard-library import allowlist, **zero float or complex literals**, **zero `/`, `//`, or `%` AST division/modulo nodes**, **zero negative or non-constant `**` powers**, **zero references to `float`/`complex`/`pow`/`divmod`/`getattr`/`vars`/`eval`/`exec`/`compile`/`memoryview`/`format`/`open`** (allowing `float`/`complex` solely as the type tuple of `isinstance(...)`), **zero dunder attribute accesses (`__getattribute__`, `__dict__`, `__float__`, `__truediv__`, `__floordiv__`, etc.)**, **zero unguarded rebindings of `Fraction`, `math`, or `sys` aliases**, **zero format-spec f-strings**, and **zero bare `assert` statements**, with **zero external dependencies**, **zero unbound external provenance hashes**, and **zero empirical power or energy telemetry claims** (`CPU_ONLY_PURE_Q_NO_ENERGY_CLAIMS`; mechanical hysteresis loop areas are dimensionless geometric quantities).
++All in-module computations execute in exact integer (`int`) and rational (`Fraction`) arithmetic, backed by a static AST allowlist scan (`check_source_zero_floats_and_logs`) over both `verify_periodic_table_invariants.py` and `test_periodic_table_invariants.py` plus runtime boundary guards (`loads_strict_no_float_json` with bounded `parse_int`/nesting depth, `assert_no_floats_recursive`, `q_str`, `z_int`): the AST scan enforces a fixed standard-library import allowlist, **zero float or complex literals**, **zero `/`, `//`, or `%` AST division/modulo nodes**, **zero negative or non-constant `**` powers**, **zero references to `float`/`complex`/`pow`/`divmod`/`getattr`/`vars`/`eval`/`exec`/`compile`/`memoryview`/`format`/`open`** (allowing `float`/`complex` solely as the type tuple of `isinstance(...)`), **zero dunder attribute accesses (`__getattribute__`, `__dict__`, `__float__`, `__truediv__`, `__floordiv__`, etc.)**, **zero unguarded rebindings of `Fraction`, `math`, or `sys` aliases**, **zero format-spec f-strings**, and **zero bare `assert` statements**, with **zero external dependencies**, **zero unbound external provenance hashes**, and **zero empirical power or energy telemetry claims** (`CPU_ONLY_PURE_Q_NO_ENERGY_CLAIMS`; mechanical hysteresis loop areas are dimensionless geometric quantities).
  
  ---
  
@@ -117,7 +197,7 @@ index be0070e..1da17b9 100644
  | **Class D: Commutation, Sylvester Inertia & Coarse-Graining Defect** | Schur shift, certified inertia separation, Kemeny–Snell Markov defect, or Lie–Trotter commutator | Ibn al-Nafīs readable-record 3×3 Schur complement (`det: 34/625 -> 688/15625`, `trace_drop = 81/1250`); self-certifying $8 \times 8$ congruence $P^\top M P = \operatorname{diag}(d)$ proving passive hydraulic Laplacian inertia `(7, 0, 1)` is non-congruent to indefinite $H_8$ stress $2I_8 + H_8$ inertia `(4, 4, 0)`; explicit $4 \times 4$ row-stochastic Kemeny–Snell strong Markov lumpability (`0/1` vs `1/2`); $SU(2)$ half-angle Cayley Lie–Trotter defect (`262144/17850625`) vs exact palindromic Strang quaternion `(4032063/4293185, 205632/858637, 16/65, 0)`. | **`8 / 8`** |
  
  ---
-@@ -29,18 +29,20 @@ Separates Abelian/commutative **`0/1`** cancellation from non-Abelian / curved-m
+@@ -29,18 +29,25 @@ Separates Abelian/commutative **`0/1`** cancellation from non-Abelian / curved-m
  
  ## 3. Intrinsic Modular Flow & Minimal Sufficient Partition (`15 / 15` In-Module Checks)
  
@@ -137,7 +217,12 @@ index be0070e..1da17b9 100644
 -## 5. Offline Verification
 +## 5. Offline & CI Verification
 +
-+GitHub Actions (`.github/workflows/verify-periodic-table.yml`) runs both `--check` and `test_periodic_table_invariants.py` across Python `3.11`, `3.12`, and `3.13` in all three isolated modes (`-I -B`, `-I -O -B`, `-I -B -W error`), confirming exact raw byte-for-byte `cmp -s` `--check` output parity, `0` stdout bytes and captured `rc=0` on the test suite (including planted AST/runtime float escapes, symlink/BOM/oversized-JSON rejections, $C_{2,6}$ mis-wired ring rejection, morphism-grade degradation, and on-disk JSON tamper controls), and recursive repository-wide symlink/CRLF/bytecode cleanliness. No external mutation harness is bundled in this repository.
++GitHub Actions (`.github/workflows/verify-periodic-table.yml`) first checks `verify_periodic_table_invariants.py` and `test_periodic_table_invariants.py` against SHA-256 hashes pinned in the workflow file. The pins live in the workflow rather than in the scripts, so no file has to hash itself. They catch accidental drift, not a malicious PR, which could edit the workflow too. CI then runs both `--check` and `test_periodic_table_invariants.py` across Python `3.11`, `3.12`, and `3.13` in all three isolated modes (`-I -B`, `-I -O -B`, `-I -B -W error`), confirming exact raw byte-for-byte `cmp -s` `--check` output parity, `0` stdout bytes and captured `rc=0` on the test suite (including planted AST/runtime float escapes, symlink/FIFO/BOM/oversized-file rejections, $C_{2,6}$ mis-wired ring rejection, morphism-grade degradation, and on-disk JSON tamper controls), and recursive repository-wide symlink/non-regular-file/CRLF/bytecode cleanliness using the same `O_NOFOLLOW | O_NONBLOCK` + `S_ISREG` + `MAX_FILE_BYTES` read discipline. No external mutation harness is bundled in this repository.
++
++**Fail-closed input bounds.** These bounds apply to every file the verifier reads: both committed JSON files, plus both Python sources for the AST scan.
++- Reads go through `_read_regular_file_bytes_nofollow`: an `is_symlink` pre-check, then `os.open(O_RDONLY | O_NOFOLLOW | O_NONBLOCK)` so a FIFO cannot hang `open()`, then `fstat` `S_ISREG`, then `st_size <= MAX_FILE_BYTES` (`1 MiB`), then a streaming byte cap for files whose `st_size` under-reports, such as procfs or a file growing mid-read.
++- JSON is parsed with an explicit `parse_int` hook enforcing `MAX_JSON_INT_DIGITS = 1024`, which holds even under `PYTHONINTMAXSTRDIGITS=0` / `-X int_max_str_digits=0`. A pre-parse bracket-depth scan caps nesting at `MAX_JSON_NESTING_DEPTH = 64`.
++- Any `OSError`, including an `EPIPE` on stdout, or any `ValueError`/`KeyError`/`TypeError`/`RecursionError` reaching `main()` produces a single `FAIL CONTINUUM_PERIODIC_TABLE_INVARIANTS error=...` stderr line and exit code `2`, never a traceback.
  
  ```bash
  cd periodic-table-invariants
@@ -371,10 +456,10 @@ index b5c081d..9596252 100644
    "schema_version": "continuum.periodic_table_of_invariants.v2"
  }
 diff --git a/periodic-table-invariants/test_periodic_table_invariants.py b/periodic-table-invariants/test_periodic_table_invariants.py
-index 6d31cfe..8b9e47f 100755
+index 6d31cfe..ec91c70 100755
 --- a/periodic-table-invariants/test_periodic_table_invariants.py
 +++ b/periodic-table-invariants/test_periodic_table_invariants.py
-@@ -14,10 +14,12 @@ import copy
+@@ -14,10 +14,16 @@ import copy
  import hashlib
  import io
  import json
@@ -383,11 +468,15 @@ index 6d31cfe..8b9e47f 100755
  import tempfile
  from contextlib import redirect_stderr, redirect_stdout
  from fractions import Fraction
++from os import O_NONBLOCK, O_RDONLY
++from os import close as os_close
++from os import mkfifo as os_mkfifo
++from os import open as os_open
 +from os import symlink as os_symlink
  from pathlib import Path
  from typing import Any, Callable
  
-@@ -37,6 +39,10 @@ def check(cond: bool, msg: str) -> None:
+@@ -37,6 +43,10 @@ def check(cond: bool, msg: str) -> None:
          fail(msg)
  
  
@@ -398,7 +487,7 @@ index 6d31cfe..8b9e47f 100755
  def check_raises_val(fn: Callable[[], Any], label: str, match: str) -> None:
      raised = False
      text = ""
-@@ -51,18 +57,38 @@ def check_raises_val(fn: Callable[[], Any], label: str, match: str) -> None:
+@@ -51,18 +61,38 @@ def check_raises_val(fn: Callable[[], Any], label: str, match: str) -> None:
          fail(f"Message mismatch for {label}: expected {match!r} in {text!r}")
  
  
@@ -444,7 +533,7 @@ index 6d31cfe..8b9e47f 100755
          ("pow_neg", "x = 2 ** -1\n"),
          ("pow_var", "k = 1\nx = 2 ** k\n"),
          ("pow_bool", "x = 2 ** True\n"),
-@@ -70,50 +96,131 @@ def test_ast_and_runtime_float_guards() -> None:
+@@ -70,50 +100,131 @@ def test_ast_and_runtime_float_guards() -> None:
          ("pow_call_neg", "x = pow(2, -1)\n"),
          ("pow_call_none3", "x = pow(2, -1, None)\n"),
          ("pow_call_mod3", "x = pow(3, -1, 7)\n"),
@@ -577,7 +666,7 @@ index 6d31cfe..8b9e47f 100755
  
      # Recursive runtime float/complex traps (constructed without forbidden AST nodes)
      rt_float = json.loads("0.5")
-@@ -122,10 +229,25 @@ def test_ast_and_runtime_float_guards() -> None:
+@@ -122,10 +233,71 @@ def test_ast_and_runtime_float_guards() -> None:
      check_raises_val(lambda: ptv.assert_no_floats_recursive({rt_float: "k"}), "runtime float key", "Runtime float or complex forbidden")
      check_raises_val(lambda: ptv.assert_no_floats_recursive([rt_complex]), "runtime complex", "Runtime float or complex forbidden")
  
@@ -592,19 +681,65 @@ index 6d31cfe..8b9e47f 100755
 +    check_raises_val(
 +        lambda: ptv.loads_strict_no_float_json('{"big": ' + ("9" * 4400) + "}"),
 +        "json 4400-digit int",
-+        "Strict JSON parse failed",
++        "Strict JSON parse failed: JSON integer literal exceeds 1024 digits",
 +    )
 +    check_raises_val(lambda: ptv.loads_strict_no_float_json('{"broken": '), "json syntax", "Strict JSON parse failed")
++
++    # Explicit MAX_JSON_INT_DIGITS parse_int bound (exact 1024 / 1025 boundary, signed and unsigned)
++    check(ptv.MAX_JSON_INT_DIGITS == 1024, "MAX_JSON_INT_DIGITS != 1024")
++    check(ptv.loads_strict_no_float_json('{"n": ' + ("9" * 1024) + "}")["n"] == int("9" * 1024), "1024-digit int rejected")
++    check(ptv.loads_strict_no_float_json('{"n": -' + ("9" * 1024) + "}")["n"] == -int("9" * 1024), "-1024-digit int rejected")
++    check(ptv.loads_strict_no_float_json("[0, -7, 42]") == [0, -7, 42], "small ints altered by parse_int hook")
++    check_raises_val(
++        lambda: ptv.loads_strict_no_float_json('{"n": ' + ("9" * 1025) + "}"),
++        "json 1025-digit int",
++        "JSON integer literal exceeds 1024 digits",
++    )
++    check_raises_val(
++        lambda: ptv.loads_strict_no_float_json('{"n": -' + ("9" * 1025) + "}"),
++        "json -1025-digit int",
++        "JSON integer literal exceeds 1024 digits",
++    )
++    check(ptv._parse_bounded_json_int("-" + ("1" * 1024)) == -int("1" * 1024), "parse_int signed boundary")
++    check_raises_val(lambda: ptv._parse_bounded_json_int("1" * 1025), "parse_int 1025", "exceeds 1024 digits")
++
++    # Pre-parse JSON nesting depth bound (64 OK / 65 refused, brackets inside strings ignored)
++    check(ptv.MAX_JSON_NESTING_DEPTH == 64, "MAX_JSON_NESTING_DEPTH != 64")
 +    check(isinstance(ptv.loads_strict_no_float_json("[" * 64 + "1" + "]" * 64), list), "json depth 64 boundary rejected")
++    check(isinstance(ptv.loads_strict_no_float_json('{"a":' * 64 + "1" + "}" * 64), dict), "json obj depth 64 rejected")
 +    check_raises_val(
 +        lambda: ptv.loads_strict_no_float_json("[" * 65 + "1" + "]" * 65),
 +        "json depth 65",
-+        "Maximum payload nesting depth exceeded",
++        "Maximum JSON nesting depth exceeded",
 +    )
++    check_raises_val(
++        lambda: ptv.loads_strict_no_float_json('{"a":' * 65 + "1" + "}" * 65),
++        "json obj depth 65",
++        "Maximum JSON nesting depth exceeded",
++    )
++    check_raises_val(lambda: ptv.loads_strict_no_float_json("[" * 100000), "json depth 100000", "Maximum JSON nesting depth exceeded")
++    check(len(ptv.loads_strict_no_float_json("[" + ", ".join(["[[]]"] * 200) + "]")) == 200, "sibling brackets miscounted as depth")
++    bracket_str = "[" * 100 + "{" * 100
++    check(ptv.loads_strict_no_float_json('{"s": "' + bracket_str + '"}')["s"] == bracket_str, "brackets in string counted as depth")
++    esc_json = '{"s": "\\"' + bracket_str + '", "t": "\\\\"}'
++    check(ptv.loads_strict_no_float_json(esc_json)["s"] == '"' + bracket_str, "escaped quote ended string in depth scan")
++    check_raises_val(
++        lambda: ptv.loads_strict_no_float_json('["\\\\", ' + "[" * 64 + "1" + "]" * 64 + "]"),
++        "json escaped backslash then depth 65",
++        "Maximum JSON nesting depth exceeded",
++    )
++
++    # Post-parse payload depth guard (independent of the JSON pre-scan)
++    nested_ok: Any = 1
++    for _ in range(64):
++        nested_ok = [nested_ok]
++    ptv.assert_no_floats_recursive(nested_ok)
++    check_raises_val(lambda: ptv.assert_no_floats_recursive([nested_ok]), "payload depth 65", "Maximum payload nesting depth exceeded")
++    check_raises_val(lambda: ptv.assert_no_floats_recursive({"k": nested_ok}), "payload dict depth 65", "Maximum payload nesting depth exceeded")
  
      # Pillar-boundary runtime type guards
      check(ptv.q_str(Fraction(3, 4)) == "3/4", "q_str valid failed")
-@@ -139,6 +261,26 @@ def test_primitives_and_boundaries() -> None:
+@@ -139,6 +311,26 @@ def test_primitives_and_boundaries() -> None:
      check(ptv.q_div(Fraction(3, 4), Fraction(2, 5)) == Fraction(15, 8), "q_div basic")
      check_raises_val(lambda: ptv.q_div(ptv.ONE, ptv.ZERO), "q_div zero", "Rational division by zero")
  
@@ -631,7 +766,7 @@ index 6d31cfe..8b9e47f 100755
      check(ptv.is_hex64("0123456789abcdef" * 4) is True, "valid 64-hex rejected")
      check(ptv.is_hex64(123) is False, "non-str accepted by is_hex64")
      check(ptv.is_hex64("0" * 63) is False, "63-hex accepted by is_hex64")
-@@ -197,6 +339,9 @@ def test_primitives_and_boundaries() -> None:
+@@ -197,6 +389,9 @@ def test_primitives_and_boundaries() -> None:
      check_raises_val(lambda: ptv.stereographic_forward_r2_q(ptv.ZERO, ptv.ZERO, ptv.ONE), "stereo north pole", "North Pole")
      check_raises_val(lambda: ptv.cayley_s3_inverse_q((ptv.ONE, ptv.ONE, ptv.ZERO, ptv.ZERO)), "cayley off s3", "unit S^3")
      check_raises_val(lambda: ptv.cayley_s3_inverse_q((Fraction(-1, 1), ptv.ZERO, ptv.ZERO, ptv.ZERO)), "cayley south", "South Pole")
@@ -641,7 +776,7 @@ index 6d31cfe..8b9e47f 100755
  
      check(ptv.pingala_nasta(1, 1) == (0,) and ptv.pingala_nasta(1, 2) == (1,), "pingala n=1")
      check_raises_val(lambda: ptv.pingala_nasta(0, 1), "pingala n=0", "Pingala n must be >= 1")
-@@ -210,6 +355,8 @@ def test_primitives_and_boundaries() -> None:
+@@ -210,6 +405,8 @@ def test_primitives_and_boundaries() -> None:
      check_raises_val(lambda: ptv.fwht_int([1, 2, 3]), "fwht non-pow2", "FWHT length must be a power of 2")
  
      slots, mend = ptv.build_sivasutra_slots()
@@ -650,7 +785,7 @@ index 6d31cfe..8b9e47f 100755
      check_raises_val(lambda: ptv.decode_pratyahara_interval(slots, mend, "a", "BAD"), "panini bad marker", "Unknown it-marker")
      check_raises_val(lambda: ptv.decode_pratyahara_interval(slots, mend, "h", "N1"), "panini missing start", "not found before")
  
-@@ -243,6 +390,27 @@ def test_primitives_and_boundaries() -> None:
+@@ -243,6 +440,27 @@ def test_primitives_and_boundaries() -> None:
      check_raises_val(lambda: ptv.graph_connected_components(2, ((0, -1),)), "graph v<0", "v < 0")
      check_raises_val(lambda: ptv.graph_connected_components(2, ((0, 2),)), "graph v>=n", "v >= n_verts")
  
@@ -678,7 +813,7 @@ index 6d31cfe..8b9e47f 100755
      check_raises_val(lambda: ptv.schur_3x3_elim_last(((ptv.ONE,),)), "schur 1x1", "exactly 3 rows")
      check_raises_val(
          lambda: ptv.schur_3x3_elim_last(((ptv.ONE, ptv.ZERO), (ptv.ZERO, ptv.ONE), (ptv.ZERO, ptv.ZERO))),
-@@ -372,11 +540,16 @@ def test_dynamic_morphism_evidence_degradation() -> None:
+@@ -372,11 +590,16 @@ def test_dynamic_morphism_evidence_degradation() -> None:
      r5 = _entry_by_id(ptv.build_periodic_table_from_pillars(h1_base, h2_base, h3), "PT-05")
      check(r5["morphism_grade"] == "EXACT_SHARED_OPERATOR", "PT-05 grade did not flip on degraded CRT bijection")
  
@@ -698,7 +833,7 @@ index 6d31cfe..8b9e47f 100755
  
      # PT-09: degrading Tucker C_3 single-copy orders flips PROVABLE_OBSTRUCTION -> EXACT_SHARED_OPERATOR
      h1 = copy.deepcopy(h1_base)
-@@ -390,6 +563,15 @@ def test_dynamic_morphism_evidence_degradation() -> None:
+@@ -390,6 +613,15 @@ def test_dynamic_morphism_evidence_degradation() -> None:
      r10 = _entry_by_id(ptv.build_periodic_table_from_pillars(h1, h2_base, h3_base), "PT-10")
      check(r10["morphism_grade"] == "EXACT_SHARED_OPERATOR", "PT-10 grade did not flip on degraded A_16 d_min")
  
@@ -714,7 +849,7 @@ index 6d31cfe..8b9e47f 100755
      # PT-13: equating H_8 inertia with hydraulic inertia flips NON_CONGRUENT -> EXACT_SHARED_OPERATOR
      h1 = copy.deepcopy(h1_base)
      h1["class_d_inertia_h8_vs_hydraulic8"][0] = [7, 0, 1]
-@@ -464,25 +646,100 @@ def test_cli_on_disk_binding_and_tampers() -> None:
+@@ -464,25 +696,102 @@ def test_cli_on_disk_binding_and_tampers() -> None:
              mux_exited = exc.code != 0
      check(mux_exited, "CLI mutually exclusive flags were not rejected")
  
@@ -733,6 +868,8 @@ index 6d31cfe..8b9e47f 100755
 +        os_symlink(str(real_sub), str(sym_dir))
 +        check_raises_val(lambda: ptv.verify_committed_artifacts(sym_dir, cert, table), "symlink artifact dir", "Artifact directory must not be a symlink")
 +        check_raises_val(lambda: ptv.write_committed_artifacts(sym_dir, cert, table), "write symlink artifact dir", "Artifact directory must not be a symlink")
++        check(not real_sub.joinpath("periodic_table_certificate.json").exists(), "symlink artifact dir wrote cert before failing")
++        check(not real_sub.joinpath("periodic_table_of_invariants.json").exists(), "symlink artifact dir wrote table before failing")
 +        check_cli_rc2(["--check", "--artifact-dir", str(sym_dir)], "cli symlink dir", "Artifact directory must not be a symlink")
 +        check_cli_rc2(["--write", "--artifact-dir", str(sym_dir)], "cli write symlink dir", "Artifact directory must not be a symlink")
 +
@@ -820,7 +957,7 @@ index 6d31cfe..8b9e47f 100755
  
          # Rehashed forged JSON on disk (even with recomputed result_sha256) MUST fail closed
          tdp.joinpath("periodic_table_certificate.json").write_text(json.dumps(cert, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-@@ -499,16 +756,41 @@ def test_cli_on_disk_binding_and_tampers() -> None:
+@@ -499,16 +808,41 @@ def test_cli_on_disk_binding_and_tampers() -> None:
          tdp.joinpath("periodic_table_certificate.json").write_text(json.dumps(forged_disk_c, sort_keys=True, indent=2) + "\n", encoding="utf-8")
          check_raises_val(lambda: ptv.verify_committed_artifacts(tdp, cert, table), "rehashed forged disk cert", "Certificate payload does not match recomputed build")
  
@@ -868,7 +1005,7 @@ index 6d31cfe..8b9e47f 100755
          tdp.joinpath("periodic_table_of_invariants.json").write_bytes((json.dumps(table, sort_keys=True, indent=2) + "\n").replace("\n", "\r\n").encode("utf-8"))
          check_raises_val(lambda: ptv.verify_committed_artifacts(tdp, cert, table), "disk table crlf", "CRLF forbidden in periodic_table_of_invariants.json")
          tdp.joinpath("periodic_table_of_invariants.json").write_bytes((json.dumps(table, sort_keys=True, indent=2) + "\n").encode("utf-8"))
-@@ -520,6 +802,15 @@ def test_cli_on_disk_binding_and_tampers() -> None:
+@@ -520,6 +854,15 @@ def test_cli_on_disk_binding_and_tampers() -> None:
          tdp.joinpath("periodic_table_of_invariants.json").write_text(json.dumps(table, sort_keys=True, indent=2) + "\n\n", encoding="utf-8")
          check_raises_val(lambda: ptv.verify_committed_artifacts(tdp, cert, table), "table non-canonical bytes", "periodic_table_of_invariants.json bytes differ")
  
@@ -884,7 +1021,7 @@ index 6d31cfe..8b9e47f 100755
      # Forged-hash refusals
      bad_cert_hash = copy.deepcopy(cert)
      bad_cert_hash["result_sha256"] = "0" * 64
-@@ -535,10 +826,10 @@ def test_cli_on_disk_binding_and_tampers() -> None:
+@@ -535,10 +878,10 @@ def test_cli_on_disk_binding_and_tampers() -> None:
          bad["result_sha256"] = ptv.canonical_sha256(bad)
          check_raises_val(lambda: ptv.validate_certificate(bad), label, match)
  
@@ -899,7 +1036,7 @@ index 6d31cfe..8b9e47f 100755
  
      def _set_pair(sec: str, tot_k: str, ok_k: str, val: int) -> Callable[[dict[str, Any]], None]:
          def _fn(d: dict[str, Any]) -> None:
-@@ -547,64 +838,68 @@ def test_cli_on_disk_binding_and_tampers() -> None:
+@@ -547,64 +890,68 @@ def test_cli_on_disk_binding_and_tampers() -> None:
          return _fn
  
      tamper_cert(_set_pair("four_class_obstructions", "class_a_diophantine_checks_total", "class_a_diophantine_checks_ok", 14), "h1_a_tot", "Expected 15 Class-A checks")
@@ -1017,7 +1154,7 @@ index 6d31cfe..8b9e47f 100755
  
      def tamper_pt(mutator: Callable[[dict[str, Any]], None], label: str, match: str) -> None:
          bad = copy.deepcopy(table)
-@@ -612,8 +907,8 @@ def test_cli_on_disk_binding_and_tampers() -> None:
+@@ -612,8 +959,8 @@ def test_cli_on_disk_binding_and_tampers() -> None:
          bad["result_sha256"] = ptv.canonical_sha256(bad)
          check_raises_val(lambda: ptv.validate_periodic_table(bad), label, match)
  
@@ -1028,7 +1165,7 @@ index 6d31cfe..8b9e47f 100755
  
      def _pt_15(d: dict[str, Any]) -> None:
          d["entry_count"] = 15
-@@ -621,17 +916,17 @@ def test_cli_on_disk_binding_and_tampers() -> None:
+@@ -621,17 +968,17 @@ def test_cli_on_disk_binding_and_tampers() -> None:
  
      tamper_pt(_pt_15, "pt_entry_count", "Expected 16 entries in periodic table")
      tamper_pt(lambda d: d["entries"].pop(), "pt_entries_len", "Periodic table entries length mismatch")
@@ -1055,7 +1192,7 @@ index 6d31cfe..8b9e47f 100755
  
      def _drop_family(d: dict[str, Any]) -> None:
          for row in d["entries"]:
-@@ -639,8 +934,8 @@ def test_cli_on_disk_binding_and_tampers() -> None:
+@@ -639,8 +986,266 @@ def test_cli_on_disk_binding_and_tampers() -> None:
                  row["family"] = "DIOPHANTINE_RESONANCE_LATTICE"
  
      tamper_pt(_drop_family, "pt_missing_family_coverage", "Entries do not cover all 5 families")
@@ -1063,11 +1200,277 @@ index 6d31cfe..8b9e47f 100755
 -    tamper_pt(lambda d: d.__setitem__("forged_extra_field", 1), "pt_forged_extra", "Periodic table payload does not match recomputed build")
 +    tamper_pt(lambda d: _set_item(d["entries"][0], "exact_witness", "FORGED_TEXT"), "pt_forged_witness", "Periodic table payload does not match recomputed build")
 +    tamper_pt(lambda d: _set_item(d, "forged_extra_field", 1), "pt_forged_extra", "Periodic table payload does not match recomputed build")
++
++
++class _BrokenStream:
++    """Text stream whose writes fail like a closed pipe (EPIPE)."""
++
++    def write(self, _text: str) -> int:
++        raise BrokenPipeError(32, "planted EPIPE")
++
++    def flush(self) -> None:
++        raise BrokenPipeError(32, "planted EPIPE")
++
++
++class _ShrunkStat:
++    """fstat() result proxy that under-reports st_size (as procfs or a growing file can)."""
++
++    def __init__(self, real: Any) -> None:
++        self.st_mode = real.st_mode
++        self.st_size = 0
++
++
++def test_bounded_nonblocking_io_and_exit_hygiene() -> None:
++    """MAX_FILE_BYTES (st_size + streaming), FIFO/O_NONBLOCK, OSError -> RC=2, and int_max_str_digits=0 regressions."""
++    here = Path(__file__).resolve().parent
++    verifier_py = here.joinpath("verify_periodic_table_invariants.py")
++    check(ptv.MAX_FILE_BYTES == 1048576, "MAX_FILE_BYTES != 1 MiB")
++    check(verifier_py.stat().st_size <= ptv.MAX_FILE_BYTES, "Shipped verifier exceeds MAX_FILE_BYTES")
++    real_fstat = ptv.fstat
++    real_os_read = ptv.os_read
++    real_os_write = ptv.os_write
++    real_build_certificate = ptv.build_certificate
++
++    with tempfile.TemporaryDirectory() as td:
++        tdp = Path(td)
++
++        # st_size cap: exact boundary accepted, boundary + 1 refused (explicit max_bytes and default MAX_FILE_BYTES)
++        exact16 = tdp.joinpath("exact16.bin")
++        exact16.write_bytes(b"x" * 16)
++        over16 = tdp.joinpath("over16.bin")
++        over16.write_bytes(b"x" * 17)
++        check(ptv._read_regular_file_bytes_nofollow(exact16, "exact16", 16) == b"x" * 16, "st_size == max_bytes refused")
++        check_raises_val(
++            lambda: ptv._read_regular_file_bytes_nofollow(over16, "over16", 16),
++            "st_size max+1",
++            "Oversized file forbidden for over16: st_size exceeds 16 bytes",
++        )
++        empty = tdp.joinpath("empty.bin")
++        empty.write_bytes(b"")
++        check(ptv._read_regular_file_bytes_nofollow(empty, "empty", 0) == b"", "empty file refused at max_bytes=0")
++        big_ok = tdp.joinpath("big_ok.bin")
++        big_ok.write_bytes(b"y" * ptv.MAX_FILE_BYTES)
++        check(len(ptv._read_regular_file_bytes_nofollow(big_ok, "big_ok")) == ptv.MAX_FILE_BYTES, "MAX_FILE_BYTES file refused")
++        big_bad = tdp.joinpath("big_bad.bin")
++        big_bad.write_bytes(b"y" * (ptv.MAX_FILE_BYTES + 1))
++        check_raises_val(
++            lambda: ptv._read_regular_file_bytes_nofollow(big_bad, "big_bad"),
++            "default st_size cap",
++            "Oversized file forbidden for big_bad: st_size exceeds 1048576 bytes",
++        )
++
++        # Streaming cap: st_size under-reported as 0 -> exact boundary accepted, boundary + 1 refused mid-stream
++        ptv.fstat = lambda fd: _ShrunkStat(real_fstat(fd))
++        try:
++            check(ptv._read_regular_file_bytes_nofollow(exact16, "exact16", 16) == b"x" * 16, "streamed == max_bytes refused")
++            check_raises_val(
++                lambda: ptv._read_regular_file_bytes_nofollow(over16, "over16", 16),
++                "stream max+1",
++                "Oversized file forbidden for over16: streamed bytes exceed 16 bytes",
++            )
++            check(len(ptv._read_regular_file_bytes_nofollow(big_ok, "big_ok")) == ptv.MAX_FILE_BYTES, "streamed MAX_FILE_BYTES refused")
++            check_raises_val(
++                lambda: ptv._read_regular_file_bytes_nofollow(big_bad, "big_bad"),
++                "default stream cap",
++                "Oversized file forbidden for big_bad: streamed bytes exceed 1048576 bytes",
++            )
++        finally:
++            ptv.fstat = real_fstat
++        proc_status = Path("/proc/self/status")
++        if proc_status.is_file():
++            # Real-world st_size == 0 regular file whose content is larger than the cap (Linux procfs)
++            check_raises_val(
++                lambda: ptv._read_regular_file_bytes_nofollow(proc_status, "procfs", 16),
++                "procfs stream cap",
++                "streamed bytes exceed 16 bytes",
++            )
++
++        # Oversized committed JSON on disk -> structured RC=2 (in-process and subprocess, zero tracebacks)
++        cert_bytes = verifier_py.with_name("periodic_table_certificate.json").read_bytes()
++        table_bytes = verifier_py.with_name("periodic_table_of_invariants.json").read_bytes()
++        huge_dir = tdp.joinpath("huge")
++        huge_dir.mkdir()
++        huge_dir.joinpath("periodic_table_certificate.json").write_bytes(b"{" + b" " * ptv.MAX_FILE_BYTES + b"}\n")
++        huge_dir.joinpath("periodic_table_of_invariants.json").write_bytes(table_bytes)
++        check_cli_rc2(["--check", "--artifact-dir", str(huge_dir)], "cli oversized cert", "Oversized file forbidden for periodic_table_certificate.json")
++        proc_huge = subprocess.run(
++            [sys.executable, "-I", "-B", str(verifier_py), "--check", "--artifact-dir", str(huge_dir)],
++            capture_output=True,
++            text=True,
++            check=False,
++            timeout=120,
++        )
++        check(proc_huge.returncode == 2, f"Subprocess oversized cert expected RC=2, got {proc_huge.returncode}")
++        check(
++            "Oversized file forbidden for periodic_table_certificate.json" in proc_huge.stderr and "Traceback" not in proc_huge.stderr,
++            f"Subprocess oversized cert stderr malformed: {proc_huge.stderr!r}",
++        )
++
++        # Oversized Python source fails the AST guard closed (> 0) instead of being parsed
++        huge_py = tdp.joinpath("huge.py")
++        huge_py.write_bytes(b"x = 1\n" + b"#" * ptv.MAX_FILE_BYTES + b"\n")
++        check(ptv.check_source_zero_floats_and_logs(huge_py) > 0, "AST guard accepted oversized source")
++
++        # FIFO at a committed-JSON path: O_NONBLOCK open must not hang; S_ISREG must refuse it (RC=2).
++        # Subprocess with a timeout first so a regression to blocking open() fails instead of hanging CI.
++        fifo_dir = tdp.joinpath("fifo")
++        fifo_dir.mkdir()
++        fifo_cert = fifo_dir.joinpath("periodic_table_certificate.json")
++        os_mkfifo(str(fifo_cert))
++        fifo_dir.joinpath("periodic_table_of_invariants.json").write_bytes(table_bytes)
++        for mode_flag in ("--check", "--write"):
++            proc_fifo = subprocess.run(
++                [sys.executable, "-I", "-B", str(verifier_py), mode_flag, "--artifact-dir", str(fifo_dir)],
++                capture_output=True,
++                text=True,
++                check=False,
++                timeout=120,
++            )
++            check(proc_fifo.returncode == 2, f"Subprocess FIFO {mode_flag} expected RC=2, got {proc_fifo.returncode}")
++            check(proc_fifo.stdout == "", f"Subprocess FIFO {mode_flag} wrote stdout")
++            check(
++                "FAIL CONTINUUM_PERIODIC_TABLE_INVARIANTS" in proc_fifo.stderr and "Traceback" not in proc_fifo.stderr,
++                f"Subprocess FIFO {mode_flag} stderr malformed: {proc_fifo.stderr!r}",
++            )
++        check_raises_val(
++            lambda: ptv._read_regular_file_bytes_nofollow(fifo_cert, "fifo_cert"),
++            "fifo read",
++            "Non-regular file forbidden for fifo_cert",
++        )
++        check_cli_rc2(["--check", "--artifact-dir", str(fifo_dir)], "cli fifo cert", "Non-regular file forbidden for periodic_table_certificate.json")
++        # No reader: non-blocking write open fails with ENXIO instead of blocking
++        check_cli_rc2(["--write", "--artifact-dir", str(fifo_dir)], "cli write fifo no reader", "OS write refused for periodic_table_certificate.json")
++        # Reader present: non-blocking write open succeeds, so the post-open S_ISREG guard must refuse it
++        reader_fd = os_open(str(fifo_cert), O_RDONLY | O_NONBLOCK)
++        try:
++            check_cli_rc2(["--write", "--artifact-dir", str(fifo_dir)], "cli write fifo with reader", "Non-regular file forbidden for periodic_table_certificate.json")
++            check_raises_val(
++                lambda: ptv._write_regular_file_bytes_nofollow(fifo_cert, b"{}", "fifo_cert"),
++                "fifo direct write with reader",
++                "Non-regular file forbidden for fifo_cert",
++            )
++        finally:
++            os_close(reader_fd)
++
++        # Symlinked file refused by both the is_symlink pre-check and the read helper
++        sym_bin = tdp.joinpath("sym.bin")
++        os_symlink(str(exact16), str(sym_bin))
++        check_raises_val(lambda: ptv._read_regular_file_bytes_nofollow(sym_bin, "sym_bin"), "symlink read", "Symlink path forbidden for sym_bin")
++        check_raises_val(lambda: ptv._write_regular_file_bytes_nofollow(sym_bin, b"z", "sym_bin"), "symlink write", "Symlink path forbidden for sym_bin")
++        check(exact16.read_bytes() == b"x" * 16, "symlink write modified its target")
++
++        # OSError mid-read / mid-write is converted to structured ValueError (and RC=2 via the CLI)
++        def _eio_read(_fd: int, _n: int) -> bytes:
++            raise OSError(5, "planted EIO")
++
++        def _enospc_write(_fd: int, _data: bytes) -> int:
++            raise OSError(28, "planted ENOSPC")
++
++        def _eacces_open(*_args: Any) -> int:
++            raise OSError(13, "planted open EACCES")
++
++        real_os_open = ptv.os_open
++        ptv.os_open = _eacces_open
++        try:
++            check_raises_val(
++                lambda: ptv._read_regular_file_bytes_nofollow(exact16, "exact16"),
++                "open EACCES",
++                "OS open refused for exact16: [Errno 13] planted open EACCES",
++            )
++        finally:
++            ptv.os_open = real_os_open
++
++        ptv.os_read = _eio_read
++        try:
++            check_raises_val(lambda: ptv._read_regular_file_bytes_nofollow(exact16, "exact16"), "read EIO", "OS read refused for exact16: [Errno 5] planted EIO")
++        finally:
++            ptv.os_read = real_os_read
++        ok_dir = tdp.joinpath("ok")
++        ok_dir.mkdir()
++        ptv.os_write = _enospc_write
++        try:
++            check_raises_val(
++                lambda: ptv._write_regular_file_bytes_nofollow(ok_dir.joinpath("w.bin"), b"data", "w.bin"),
++                "write ENOSPC",
++                "OS write refused for w.bin: [Errno 28] planted ENOSPC",
++            )
++            check_cli_rc2(["--write", "--artifact-dir", str(ok_dir)], "cli write ENOSPC", "OS write refused for periodic_table_certificate.json")
++        finally:
++            ptv.os_write = real_os_write
++
++        # Non-VerifyError OSError / RecursionError reaching main() -> structured RC=2, zero tracebacks
++        def _raise_eacces() -> dict[str, Any]:
++            raise PermissionError(13, "planted EACCES")
++
++        def _raise_recursion() -> dict[str, Any]:
++            raise RecursionError("planted recursion")
++
++        ptv.build_certificate = _raise_eacces
++        try:
++            check_cli_rc2(["--check"], "main OSError", "OS I/O error: [Errno 13] planted EACCES")
++            # A broken stderr must not turn the failure into an unhandled exception
++            with redirect_stdout(io.StringIO()), redirect_stderr(_BrokenStream()):
++                rc_broken_err = ptv.main(["--check"])
++            check(rc_broken_err == 2, f"main with broken stderr expected rc=2, got {rc_broken_err}")
++            ptv.build_certificate = _raise_recursion
++            check_cli_rc2(["--check"], "main RecursionError", "planted recursion")
++        finally:
++            ptv.build_certificate = real_build_certificate
++
++        # Broken stdout (EPIPE) on a success path -> structured RC=2 instead of a traceback
++        err_pipe = io.StringIO()
++        with redirect_stdout(_BrokenStream()), redirect_stderr(err_pipe):
++            rc_pipe = ptv.main(["--periodic-table-json"])
++        check(rc_pipe == 2, f"main with broken stdout expected rc=2, got {rc_pipe}")
++        check("FAIL CONTINUUM_PERIODIC_TABLE_INVARIANTS error=OS I/O error: [Errno 32] planted EPIPE" in err_pipe.getvalue(), "broken stdout not reported")
++
++        # PYTHONINTMAXSTRDIGITS=0 / -X int_max_str_digits=0 disable CPython's int limit; the explicit
++        # MAX_JSON_INT_DIGITS parse_int bound must still refuse a 4400-digit committed integer.
++        int_dir = tdp.joinpath("bigint")
++        int_dir.mkdir()
++        int_dir.joinpath("periodic_table_certificate.json").write_bytes(('{"big": ' + ("9" * 4400) + "}\n").encode("utf-8"))
++        int_dir.joinpath("periodic_table_of_invariants.json").write_bytes(table_bytes)
++        unlimited_runs = (
++            ([sys.executable, "-I", "-B", "-X", "int_max_str_digits=0", str(verifier_py)], None),
++            ([sys.executable, "-B", str(verifier_py)], {"PYTHONINTMAXSTRDIGITS": "0", "PYTHONDONTWRITEBYTECODE": "1"}),
++        )
++        for base_cmd, env in unlimited_runs:
++            proc_int = subprocess.run(
++                base_cmd + ["--check", "--artifact-dir", str(int_dir)],
++                capture_output=True,
++                text=True,
++                check=False,
++                timeout=120,
++                env=env,
++                cwd=td,
++            )
++            check(proc_int.returncode == 2, f"int_max_str_digits=0 run expected RC=2, got {proc_int.returncode}: {proc_int.stderr!r}")
++            check(
++                "JSON integer literal exceeds 1024 digits" in proc_int.stderr and "Traceback" not in proc_int.stderr,
++                f"int_max_str_digits=0 run did not hit explicit parse_int bound: {proc_int.stderr!r}",
++            )
++        int_dir.joinpath("periodic_table_certificate.json").write_bytes(cert_bytes)
++        proc_int_ok = subprocess.run(
++            [sys.executable, "-I", "-B", "-X", "int_max_str_digits=0", str(verifier_py), "--check", "--artifact-dir", str(int_dir)],
++            capture_output=True,
++            text=True,
++            check=False,
++            timeout=120,
++        )
++        check(proc_int_ok.returncode == 0 and "PASS CONTINUUM_PERIODIC_TABLE_INVARIANTS" in proc_int_ok.stdout, "int_max_str_digits=0 PASS run failed")
  
  
  def main() -> int:
+@@ -648,6 +1253,7 @@ def main() -> int:
+     test_primitives_and_boundaries()
+     test_dynamic_morphism_evidence_degradation()
+     test_cli_on_disk_binding_and_tampers()
++    test_bounded_nonblocking_io_and_exit_hygiene()
+     return 0
+ 
+ 
 diff --git a/periodic-table-invariants/verify_periodic_table_invariants.py b/periodic-table-invariants/verify_periodic_table_invariants.py
-index f1c29ca..96cb228 100755
+index f1c29ca..b478df1 100755
 --- a/periodic-table-invariants/verify_periodic_table_invariants.py
 +++ b/periodic-table-invariants/verify_periodic_table_invariants.py
 @@ -2,11 +2,12 @@
@@ -1130,7 +1533,7 @@ index f1c29ca..96cb228 100755
         isomorphism Z/37960Z <-> compatible subgroup of Z/260Z x Z/365Z x Z/584Z
         (r1=r2 mod 5, r2=r3 mod 73, r1=r3 mod 4; compression 1460x, Dresden 2392/81,
         inconsistent triple refused), Antikythera gear trains (254/19, 235/19, 477/4237,
-@@ -73,8 +79,22 @@ import hashlib
+@@ -73,8 +79,23 @@ import hashlib
  import hmac
  import json
  import math
@@ -1139,6 +1542,7 @@ index f1c29ca..96cb228 100755
 +from os import (
 +    O_CREAT,
 +    O_NOFOLLOW,
++    O_NONBLOCK,
 +    O_RDONLY,
 +    O_TRUNC,
 +    O_WRONLY,
@@ -1153,7 +1557,24 @@ index f1c29ca..96cb228 100755
  from typing import Any
  
  SCHEMA_VERSION = "continuum.universal_invariants_certificate.v2"
-@@ -188,8 +208,8 @@ CANONICAL_PRATYAHARAS: tuple[tuple[str, str, str, int], ...] = (
+@@ -88,6 +109,16 @@ FOUR = Fraction(4, 1)
+ 
+ HEX_DIGITS = frozenset("0123456789abcdef")
+ 
++# Fail-closed I/O and JSON resource bounds (independent of interpreter flags / environment):
++#   MAX_FILE_BYTES      : hard cap on any file read via _read_regular_file_bytes_nofollow (fstat st_size AND
++#                         streamed byte count); the largest shipped file is ~140 KB, so 1 MiB leaves 7x headroom.
++#   MAX_JSON_INT_DIGITS : explicit json parse_int digit cap, enforced even when PYTHONINTMAXSTRDIGITS=0 or
++#                         -X int_max_str_digits=0 disables CPython's built-in int/str conversion limit.
++#   MAX_JSON_NESTING_DEPTH : pre-parse bracket-depth cap (and post-parse payload depth cap) for JSON inputs.
++MAX_FILE_BYTES = 1048576
++MAX_JSON_INT_DIGITS = 1024
++MAX_JSON_NESTING_DEPTH = 64
++
+ ALLOWED_FAMILIES = frozenset(
+     (
+         "COMMUTATION_SCHUR_STRATUM",
+@@ -188,8 +219,8 @@ CANONICAL_PRATYAHARAS: tuple[tuple[str, str, str, int], ...] = (
      ("zal", "sh", "l", 4),
  )
  
@@ -1164,7 +1585,7 @@ index f1c29ca..96cb228 100755
  
  
  def require_ok(cond: bool, msg: str) -> None:
-@@ -204,6 +224,45 @@ def q_div(a: Fraction, b: Fraction) -> Fraction:
+@@ -204,6 +235,45 @@ def q_div(a: Fraction, b: Fraction) -> Fraction:
      return Fraction(a.numerator * b.denominator, a.denominator * b.numerator)
  
  
@@ -1210,7 +1631,7 @@ index f1c29ca..96cb228 100755
  def is_hex64(value: Any) -> bool:
      """Return True iff value is a 64-character lowercase hexadecimal SHA-256 string."""
      if not isinstance(value, str):
-@@ -229,15 +288,19 @@ def z_int(val: int) -> int:
+@@ -229,15 +299,19 @@ def z_int(val: int) -> int:
  
  
  def assert_no_floats_recursive(obj: Any) -> None:
@@ -1227,7 +1648,7 @@ index f1c29ca..96cb228 100755
 +    stack: list[tuple[Any, int]] = [(obj, 0)]
 +    while stack:
 +        cur, depth = stack.pop()
-+        require_ok(depth <= 64, "Maximum payload nesting depth exceeded")
++        require_ok(depth <= MAX_JSON_NESTING_DEPTH, "Maximum payload nesting depth exceeded")
 +        require_ok(not isinstance(cur, (float, complex)), "Runtime float or complex forbidden in serialized payload")
 +        if isinstance(cur, dict):
 +            for k, v in cur.items():
@@ -1239,9 +1660,47 @@ index f1c29ca..96cb228 100755
  
  
  def _reject_json_float(token: str) -> Any:
-@@ -257,13 +320,68 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+@@ -256,14 +330,123 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+     return out
  
  
++def _parse_bounded_json_int(token: str) -> int:
++    """Explicit JSON parse_int hook: refuse integer literals longer than MAX_JSON_INT_DIGITS digits.
++
++    Enforced before int() conversion so the bound holds regardless of PYTHONINTMAXSTRDIGITS /
++    -X int_max_str_digits (including 0 = unlimited) and costs O(len(token)) rather than O(len(token)^2).
++    """
++    digits = token[1:] if token.startswith("-") else token
++    require_ok(len(digits) <= MAX_JSON_INT_DIGITS, f"JSON integer literal exceeds {MAX_JSON_INT_DIGITS} digits")
++    return int(token)
++
++
++def _require_json_nesting_depth(raw: str) -> None:
++    """Pre-parse scan refusing JSON whose array/object bracket depth exceeds MAX_JSON_NESTING_DEPTH.
++
++    Brackets inside string literals (including escaped quotes) are ignored, so the bound is checked
++    before the recursive json scanner runs instead of relying on RecursionError.
++    """
++    depth = 0
++    in_str = False
++    escaped = False
++    for ch in raw:
++        if in_str:
++            if escaped:
++                escaped = False
++            elif ch == "\\":
++                escaped = True
++            elif ch == '"':
++                in_str = False
++        elif ch == '"':
++            in_str = True
++        elif ch == "[" or ch == "{":
++            depth = depth + 1
++            require_ok(depth <= MAX_JSON_NESTING_DEPTH, "Maximum JSON nesting depth exceeded")
++        elif ch == "]" or ch == "}":
++            depth = depth - 1
++
++
  def loads_strict_no_float_json(raw: str) -> Any:
 -    """Parse JSON while failing closed on floats, NaN/Infinity tokens, or duplicate keys."""
 -    return json.loads(
@@ -1253,10 +1712,12 @@ index f1c29ca..96cb228 100755
 +    """Parse JSON while failing closed on BOM, oversized ints, syntax/depth errors, floats, NaN/Inf, or duplicate keys."""
 +    require_ok(type(raw) is str, "Strict JSON input must be str")
 +    require_ok(not raw.startswith("\ufeff"), "UTF-8 BOM forbidden in JSON")
++    _require_json_nesting_depth(raw)
 +    try:
 +        parsed = json.loads(
 +            raw,
 +            parse_float=_reject_json_float,
++            parse_int=_parse_bounded_json_int,
 +            parse_constant=_reject_json_constant,
 +            object_pairs_hook=_reject_duplicate_json_keys,
 +        )
@@ -1266,11 +1727,17 @@ index f1c29ca..96cb228 100755
 +    return parsed
 +
 +
-+def _read_regular_file_bytes_nofollow(path: Path, label: str) -> bytes:
-+    """Read regular file bytes without following symlinks (is_symlink + O_NOFOLLOW + S_ISREG)."""
++def _read_regular_file_bytes_nofollow(path: Path, label: str, max_bytes: int = MAX_FILE_BYTES) -> bytes:
++    """Read at most max_bytes of regular-file bytes without following symlinks or blocking.
++
++    Layers: is_symlink pre-check; os.open(O_RDONLY | O_NOFOLLOW | O_NONBLOCK) so a FIFO/device at the
++    path cannot hang open(); fstat S_ISREG on the opened fd; fstat st_size <= max_bytes; and a streaming
++    byte cap (st_size can under-report, e.g. procfs or a file growing mid-read). Every OSError is
++    converted into a structured ValueError.
++    """
 +    require_ok(not path.is_symlink(), f"Symlink path forbidden for {label}")
 +    try:
-+        fd = os_open(str(path), O_RDONLY | O_NOFOLLOW)
++        fd = os_open(str(path), O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
 +    except FileNotFoundError:
 +        raise ValueError(f"Missing committed {label} on disk") from None
 +    except OSError as exc:
@@ -1278,13 +1745,19 @@ index f1c29ca..96cb228 100755
 +    try:
 +        st = fstat(fd)
 +        require_ok(S_ISREG(st.st_mode), f"Non-regular file forbidden for {label}")
++        require_ok(st.st_size <= max_bytes, f"Oversized file forbidden for {label}: st_size exceeds {max_bytes} bytes")
 +        chunks: list[bytes] = []
++        total = 0
 +        while True:
 +            buf = os_read(fd, 65536)
 +            if not buf:
 +                break
++            total = total + len(buf)
++            require_ok(total <= max_bytes, f"Oversized file forbidden for {label}: streamed bytes exceed {max_bytes} bytes")
 +            chunks.append(buf)
 +        return b"".join(chunks)
++    except OSError as exc:
++        raise ValueError(f"OS read refused for {label}: {exc}") from None
 +    finally:
 +        os_close(fd)
 +
@@ -1300,22 +1773,25 @@ index f1c29ca..96cb228 100755
 +
 +
 +def _write_regular_file_bytes_nofollow(path: Path, data: bytes, label: str) -> None:
-+    """Write canonical file bytes without following symlinks (is_symlink + O_NOFOLLOW)."""
++    """Write canonical file bytes without following symlinks or blocking (O_NOFOLLOW | O_NONBLOCK + S_ISREG)."""
 +    require_ok(not path.is_symlink(), f"Symlink path forbidden for {label}")
 +    try:
-+        fd = os_open(str(path), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0o644)
++        fd = os_open(str(path), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_NONBLOCK, 0o644)
 +    except OSError as exc:
 +        raise ValueError(f"OS write refused for {label}: {exc}") from None
 +    try:
++        require_ok(S_ISREG(fstat(fd).st_mode), f"Non-regular file forbidden for {label}")
 +        rem = data
 +        while rem:
 +            rem = rem[os_write(fd, rem) :]
++    except OSError as exc:
++        raise ValueError(f"OS write refused for {label}: {exc}") from None
 +    finally:
 +        os_close(fd)
  
  
  def _arctan_inv_bracket_q(m: int, pairs: int) -> tuple[Fraction, Fraction]:
-@@ -290,8 +408,8 @@ def machin_pi_bracket_q(pairs: int = 7) -> tuple[int, int, int]:
+@@ -290,8 +473,8 @@ def machin_pi_bracket_q(pairs: int = 7) -> tuple[int, int, int]:
      m_lo = Fraction(16, 1) * a5_lo - FOUR * a239_hi
      m_hi = Fraction(16, 1) * a5_hi - FOUR * a239_lo
      pi_den = 10**18
@@ -1326,7 +1802,7 @@ index f1c29ca..96cb228 100755
      return (pi_lo_n, pi_hi_n, pi_den)
  
  
-@@ -330,7 +448,7 @@ def find_first_pi_beater(zu: Fraction, q_min: int, q_max: int) -> tuple[int, int
+@@ -330,7 +513,7 @@ def find_first_pi_beater(zu: Fraction, q_min: int, q_max: int) -> tuple[int, int
      zu_err_lo_num = zu.numerator * pi_den - zu.denominator * pi_hi_n
      zu_d = zu.denominator
      for q in range(q_min, q_max + 1):
@@ -1335,7 +1811,7 @@ index f1c29ca..96cb228 100755
          for p in (p0, p0 + 1):
              lhs_lo = p * pi_den
              if lhs_lo < q * pi_lo_n:
-@@ -349,7 +467,7 @@ def greedy_sylvester_egyptian(target: Fraction) -> tuple[int, ...]:
+@@ -349,7 +532,7 @@ def greedy_sylvester_egyptian(target: Fraction) -> tuple[int, ...]:
      denoms: list[int] = []
      rem = target
      while rem > ZERO:
@@ -1344,7 +1820,7 @@ index f1c29ca..96cb228 100755
          denoms.append(d)
          rem = rem - Fraction(1, d)
      return tuple(denoms)
-@@ -415,7 +533,7 @@ def cancellation_kappa_q(x: Fraction) -> tuple[Fraction, int]:
+@@ -415,7 +598,7 @@ def cancellation_kappa_q(x: Fraction) -> tuple[Fraction, int]:
      require_ok(x > ZERO, "x must be > 0")
      require_ok(x < ONE, "x must be < 1")
      kappa = q_div(x, ONE - x)
@@ -1353,7 +1829,7 @@ index f1c29ca..96cb228 100755
      bit_loss = 0 if q_int == 0 else q_int.bit_length() - 1
      return (kappa, bit_loss)
  
-@@ -467,6 +585,153 @@ def cayley_s3_inverse_q(q: QuatQ) -> Vec3Q:
+@@ -467,6 +650,153 @@ def cayley_s3_inverse_q(q: QuatQ) -> Vec3Q:
      return (q_div(q1, op0), q_div(q2, op0), q_div(q3, op0))
  
  
@@ -1507,7 +1983,7 @@ index f1c29ca..96cb228 100755
  def pingala_nasta(n: int, k: int) -> tuple[int, ...]:
      """Authentic Pingala Chandasastra (nasta): 1-based rank k -> n-bit (0=guru, 1=laghu)."""
      require_ok(n >= 1, "Pingala n must be >= 1")
-@@ -477,10 +742,10 @@ def pingala_nasta(n: int, k: int) -> tuple[int, ...]:
+@@ -477,10 +807,10 @@ def pingala_nasta(n: int, k: int) -> tuple[int, ...]:
      for _ in range(n):
          if (cur & 1) == 0:
              bits.append(1)
@@ -1520,7 +1996,7 @@ index f1c29ca..96cb228 100755
      return tuple(bits)
  
  
-@@ -532,14 +797,20 @@ def decode_pratyahara_interval(
+@@ -532,14 +862,20 @@ def decode_pratyahara_interval(
      start_phoneme: str,
      end_marker: str,
  ) -> tuple[int, int, frozenset[str]]:
@@ -1543,7 +2019,7 @@ index f1c29ca..96cb228 100755
      require_ok(start_idx >= 0, f"Start phoneme {start_phoneme!r} not found before {end_marker!r}")
      return (start_idx, end_idx, frozenset(slots[start_idx : end_idx + 1]))
  
-@@ -562,18 +833,18 @@ def is_c1p_interval_on_order(order: tuple[str, ...], target: frozenset[str]) ->
+@@ -562,18 +898,18 @@ def is_c1p_interval_on_order(order: tuple[str, ...], target: frozenset[str]) ->
  
  
  def mod_inv_int(a: int, m: int) -> int:
@@ -1567,7 +2043,7 @@ index f1c29ca..96cb228 100755
  
  
  def solve_noncoprime_crt(congruences: tuple[tuple[int, int], ...]) -> tuple[int, int]:
-@@ -581,18 +852,19 @@ def solve_noncoprime_crt(congruences: tuple[tuple[int, int], ...]) -> tuple[int,
+@@ -581,18 +917,19 @@ def solve_noncoprime_crt(congruences: tuple[tuple[int, int], ...]) -> tuple[int,
      require_ok(len(congruences) >= 1, "congruences must be non-empty")
      r0, m0 = congruences[0]
      require_ok(m0 >= 1, "CRT modulus must be >= 1")
@@ -1594,7 +2070,7 @@ index f1c29ca..96cb228 100755
          mod = mod_r * mi
      return (x, mod)
  
-@@ -732,7 +1004,7 @@ def sona_loop_count_with_wall(m: int, n: int, split_wall: bool, wall_y: int = 1)
+@@ -732,7 +1069,7 @@ def sona_loop_count_with_wall(m: int, n: int, split_wall: bool, wall_y: int = 1)
              key = (x << 12) | (y << 2) | (2 if dx < 0 else 0) | (1 if dy < 0 else 0)
          if key in visited:
              loops += 1
@@ -1603,7 +2079,7 @@ index f1c29ca..96cb228 100755
  
  
  def graph_connected_components(n_verts: int, edges: tuple[tuple[int, int], ...]) -> int:
-@@ -768,6 +1040,47 @@ def graph_betti1(n_verts: int, edges: tuple[tuple[int, int], ...]) -> int:
+@@ -768,6 +1105,47 @@ def graph_betti1(n_verts: int, edges: tuple[tuple[int, int], ...]) -> int:
      return len(edges) - n_verts + graph_connected_components(n_verts, edges)
  
  
@@ -1651,7 +2127,7 @@ index f1c29ca..96cb228 100755
  def verify_khipu_tree_checksum(node: dict[str, Any]) -> bool:
      """Recursively check that every internal node value equals the exact integer sum of its children."""
      children = node["children"]
-@@ -951,8 +1264,8 @@ def pont_beta_sq_h34_q(bin_n: int, total_l: int) -> Fraction:
+@@ -951,8 +1329,8 @@ def pont_beta_sq_h34_q(bin_n: int, total_l: int) -> Fraction:
      """Exact finite-baseline Hurst-3/4 variance factor beta^2(N, L) = sqrt(N)*(1-(L/N)^(-1/2))/(1-L^(-1/2))."""
      require_ok(bin_n >= 1, "bin_n must be >= 1")
      require_ok(total_l > bin_n, "total_l must exceed bin_n")
@@ -1662,7 +2138,7 @@ index f1c29ca..96cb228 100755
      rn = math.isqrt(bin_n)
      rm = math.isqrt(m_bins)
      require_ok(rn * rn == bin_n, "bin_n must be a perfect square for exact Q")
-@@ -966,14 +1279,14 @@ def pont_beta_sq_h12_q(bin_n: int, total_l: int) -> Fraction:
+@@ -966,14 +1344,14 @@ def pont_beta_sq_h12_q(bin_n: int, total_l: int) -> Fraction:
  
      Explicitly constructs all L orthogonal +-1 sequences of length L (power of 2), computes
      each sequence's empirical mean, contiguous bin_n-block sums, and unbiased sample variance
@@ -1680,7 +2156,7 @@ index f1c29ca..96cb228 100755
      rows: list[list[int]] = [[1]]
      cur = 1
      while cur < total_l:
-@@ -1080,20 +1393,20 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1080,20 +1458,20 @@ def certify_four_class_obstructions() -> dict[str, Any]:
          sum(
              (
                  1 if math.gcd(12, 11) == 1 else 0,
@@ -1706,7 +2182,7 @@ index f1c29ca..96cb228 100755
      first_beater_p, first_beater_q = find_first_pi_beater(zu, 114, 16604)
  
      # 3. Rhind 2/17 and non-2/n Egyptian 5/21 vs computed greedy Sylvester algorithm
-@@ -1138,7 +1451,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1138,7 +1516,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
      pi_50 = [madhava_accelerated_pi_q(50, order) for order in range(4)]
      e0_lo_50, _ = interval_abs_err_bounds(pi_50[0], PI_LO, PI_HI)
      _, e3_hi_50 = interval_abs_err_bounds(pi_50[3], PI_LO, PI_HI)
@@ -1715,7 +2191,7 @@ index f1c29ca..96cb228 100755
      madhava_enclosure_ok = (
          sum(
              (
-@@ -1153,7 +1466,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1153,7 +1531,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
      class_a_checks = sum(
          (
              1 if farabi_obstructed else 0,
@@ -1724,7 +2200,7 @@ index f1c29ca..96cb228 100755
              1 if zu == Fraction(355, 113) else 0,
              1 if zu_beats_22_7_floor == 4740 else 0,
              1 if (first_beater_p, first_beater_q) == (52163, 16604) else 0,
-@@ -1179,7 +1492,10 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1179,7 +1557,10 @@ def certify_four_class_obstructions() -> dict[str, Any]:
      _, zoom_14_b = cancellation_kappa_q(multiscale_zoom_arg_q(14))
      _, zoom_16_b = cancellation_kappa_q(multiscale_zoom_arg_q(16))
  
@@ -1736,7 +2212,7 @@ index f1c29ca..96cb228 100755
      stereo_pts = (
          (ZERO, ZERO),
          (ONE, ZERO),
-@@ -1224,6 +1540,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1224,6 +1605,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
              1 if zoom_13_b == 51 else 0,
              1 if zoom_14_b == 55 else 0,
              1 if zoom_16_b == 63 else 0,
@@ -1744,7 +2220,7 @@ index f1c29ca..96cb228 100755
              1 if stereo_bijection_ok == 5 else 0,
              1 if stereo_cayley_embed_ok == 5 else 0,
              1 if cayley_s3_bijection_ok == 5 else 0,
-@@ -1289,7 +1606,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1289,7 +1671,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
              if pingala_uddista(bits) == k:
                  if sum(bits[j] << j for j in range(n)) == k - 1:
                      pingala_510_exact += 1
@@ -1753,7 +2229,7 @@ index f1c29ca..96cb228 100755
      hat = fwht_int(sig)
      inv = fwht_int(hat)
      fwht_involution_exact = sum(1 for a, b in zip(sig, inv) if b == 256 * a)
-@@ -1308,7 +1625,9 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1308,7 +1690,9 @@ def certify_four_class_obstructions() -> dict[str, Any]:
      a16_matrix = certify_a16_secded_matrix(A16_H_ROWS)
      a16_masks = tuple(sum(bit << j for j, bit in enumerate(row)) for row in A16_H_ROWS)
  
@@ -1764,7 +2240,7 @@ index f1c29ca..96cb228 100755
      bamana_a16_exact = 0
      for w in range(65536):
          m0 = w & 0xF
-@@ -1324,7 +1643,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1324,7 +1708,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
          wr = m0 ^ m1 ^ n1
          wl = d0 ^ d1 ^ n3
          if ((wr ^ wl).bit_count() & 1) == 0:
@@ -1773,7 +2249,7 @@ index f1c29ca..96cb228 100755
          p0 = (w & a16_masks[0]).bit_count() & 1
          a16_match = (
              (p0 ^ (wr.bit_count() & 1))
-@@ -1350,16 +1669,24 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1350,16 +1734,24 @@ def certify_four_class_obstructions() -> dict[str, Any]:
                          if s2 * s0 == 1:
                              untwisted_sections += 1
  
@@ -1801,7 +2277,7 @@ index f1c29ca..96cb228 100755
      casarabe_betti1 = graph_betti1(13, casarabe_edges)
      tree_betti1 = graph_betti1(13, tree_edges)
      casarabe_cut_comps = graph_connected_components(13, casarabe_edges[1:])
-@@ -1392,13 +1719,14 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1392,13 +1784,14 @@ def certify_four_class_obstructions() -> dict[str, Any]:
              1 if pingala_510_exact == 510 else 0,
              1 if fwht_involution_exact == 256 else 0,
              1 if fwht_parity_exact == 256 else 0,
@@ -1817,7 +2293,7 @@ index f1c29ca..96cb228 100755
              1 if (casarabe_betti1, tree_betti1) == (12, 0) else 0,
              1 if (casarabe_cut_comps, tree_cut_comps) == (1, 2) else 0,
              1 if (khipu_valid_ok, khipu_tamper_caught) == (True, True) else 0,
-@@ -1483,7 +1811,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1483,7 +1876,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
          "class_a_diophantine_checks_ok": z_int(class_a_checks),
          "class_a_diophantine_checks_total": 15,
          "class_a_farabi_obstructed": farabi_obstructed,
@@ -1826,7 +2302,7 @@ index f1c29ca..96cb228 100755
          "class_a_farabi_gap": str(z_int(farabi_gap)),
          "class_a_zu_beats_22_7_floor": z_int(zu_beats_22_7_floor),
          "class_a_zu_first_beater": f"{z_int(first_beater_p)}/{z_int(first_beater_q)}",
-@@ -1496,7 +1824,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1496,7 +1889,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
          "class_a_madhava_telescoping_counts": [z_int(d1_exact), z_int(d2_exact), z_int(d3_exact)],
          "class_a_madhava_r3_n50_speedup_floor": z_int(madhava_r3_speedup),
          "class_b_cancellation_checks_ok": z_int(class_b_checks),
@@ -1835,7 +2311,7 @@ index f1c29ca..96cb228 100755
          "class_b_biruni_kappa": q_str(kb),
          "class_b_bit_losses": {
              "biruni": z_int(bb),
-@@ -1506,11 +1834,12 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1506,11 +1899,12 @@ def certify_four_class_obstructions() -> dict[str, Any]:
              "zoom_14": z_int(zoom_14_b),
              "zoom_16": z_int(zoom_16_b),
          },
@@ -1851,7 +2327,7 @@ index f1c29ca..96cb228 100755
          "class_c_sona_576_exact_count": z_int(sona_576_exact),
          "class_c_sona_wall_surgery_2x2_2x3": [
              z_int(sona_2_2_plain),
-@@ -1523,9 +1852,11 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1523,9 +1917,11 @@ def certify_four_class_obstructions() -> dict[str, Any]:
          "class_c_dup_h_resolves": dup_h_resolves,
          "class_c_pingala_510_bijection_count": z_int(pingala_510_exact),
          "class_c_fwht256_involution_and_parity": [z_int(fwht_involution_exact), z_int(fwht_parity_exact)],
@@ -1864,7 +2340,7 @@ index f1c29ca..96cb228 100755
          "class_c_casarabe_graph_counts": [13, z_int(len(casarabe_edges)), z_int(len(tree_edges))],
          "class_c_casarabe_vs_tree_betti1": [z_int(casarabe_betti1), z_int(tree_betti1)],
          "class_c_casarabe_vs_tree_cut_comps": [z_int(casarabe_cut_comps), z_int(tree_cut_comps)],
-@@ -1538,7 +1869,12 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+@@ -1538,7 +1934,12 @@ def certify_four_class_obstructions() -> dict[str, Any]:
          "class_d_kemeny_snell_lumpability_defects": [q_str(delta_lumpable), q_str(delta_nonlumpable)],
          "class_d_trotter_defect_eps_1_4": q_str(trotter_defect),
          "class_d_strang_quaternion_eps_1_4": [q_str(c) for c in strang_q],
@@ -1878,7 +2354,7 @@ index f1c29ca..96cb228 100755
      }
  
  
-@@ -1680,27 +2016,31 @@ def certify_modular_flow_and_partition(panini_counts: list[int]) -> dict[str, An
+@@ -1680,27 +2081,31 @@ def certify_modular_flow_and_partition(panini_counts: list[int]) -> dict[str, An
      maya_moduli = (260, 365, 584)
      maya_residues = (125, 300, 81)
      x_maya, lcm_maya = solve_noncoprime_crt(((125, 260), (300, 365), (81, 584)))
@@ -1919,7 +2395,7 @@ index f1c29ca..96cb228 100755
      dresden_gcd = math.gcd(11960, 405)
      dresden_ratio = Fraction(11960, 405)
  
-@@ -1725,11 +2065,19 @@ def certify_modular_flow_and_partition(panini_counts: list[int]) -> dict[str, An
+@@ -1725,11 +2130,19 @@ def certify_modular_flow_and_partition(panini_counts: list[int]) -> dict[str, An
      beta2_white_t2 = pont_beta_sq_h12_q(256, 1024)
      delta_beta2_white = beta2_white_t2 - beta2_white_t1
  
@@ -1943,7 +2419,7 @@ index f1c29ca..96cb228 100755
      panini_desc_ratio = Fraction(naive_bits, desc_bits)
      panini_total_ratio = Fraction(naive_bits, total_bits)
  
-@@ -1768,6 +2116,15 @@ def certify_modular_flow_and_partition(panini_counts: list[int]) -> dict[str, An
+@@ -1768,6 +2181,15 @@ def certify_modular_flow_and_partition(panini_counts: list[int]) -> dict[str, An
          "two_clock_record_shift_delta_beta2": q_str(delta_beta2_record),
          "two_clock_white_noise_beta2_n16_n256": [q_str(beta2_white_t1), q_str(beta2_white_t2)],
          "two_clock_white_noise_delta_beta2": q_str(delta_beta2_white),
@@ -1959,7 +2435,7 @@ index f1c29ca..96cb228 100755
          "panini_c1p_descriptor_ratio": q_str(panini_desc_ratio),
          "panini_c1p_total_ratio": q_str(panini_total_ratio),
      }
-@@ -1857,7 +2214,7 @@ def build_periodic_table_from_pillars(
+@@ -1857,7 +2279,7 @@ def build_periodic_table_from_pillars(
  
      ev_pt01 = _ev(
          False,
@@ -1968,7 +2444,7 @@ index f1c29ca..96cb228 100755
          False,
          h1["class_a_farabi_gap"] != "0",
      )
-@@ -1919,11 +2276,12 @@ def build_periodic_table_from_pillars(
+@@ -1919,11 +2341,12 @@ def build_periodic_table_from_pillars(
      )
      ev_pt08 = _ev(
          (
@@ -1984,7 +2460,7 @@ index f1c29ca..96cb228 100755
          False,
          False,
          h1["class_b_stereo_cayley_embed_count"] == 5,
-@@ -1938,7 +2296,7 @@ def build_periodic_table_from_pillars(
+@@ -1938,7 +2361,7 @@ def build_periodic_table_from_pillars(
          (
              h1["class_c_pingala_510_bijection_count"],
              h1["class_c_fwht256_involution_and_parity"],
@@ -1993,7 +2469,7 @@ index f1c29ca..96cb228 100755
              a16m["distinct_1bit_syndromes"],
              a16m["nonzero_disjoint_2bit_syndromes"],
              a16m["codeword_count"],
-@@ -1964,7 +2322,15 @@ def build_periodic_table_from_pillars(
+@@ -1964,7 +2387,15 @@ def build_periodic_table_from_pillars(
          False,
          False,
          False,
@@ -2010,7 +2486,7 @@ index f1c29ca..96cb228 100755
      )
      ev_pt13 = _ev(
          False,
-@@ -2017,7 +2383,7 @@ def build_periodic_table_from_pillars(
+@@ -2017,7 +2448,7 @@ def build_periodic_table_from_pillars(
              "DIOPHANTINE_RESONANCE_LATTICE",
              "Islamicate (Al-Farabi 53-TET)",
              "Exact Integer Power Obstruction (12^53 != 2^7 * 11^53)",
@@ -2019,7 +2495,7 @@ index f1c29ca..96cb228 100755
              "CLASS_A_DIOPHANTINE",
              ev_pt01,
              {"farabi_gap": h1["class_a_farabi_gap"], "farabi_obstructed": h1["class_a_farabi_obstructed"]},
-@@ -2104,14 +2470,16 @@ def build_periodic_table_from_pillars(
+@@ -2104,14 +2535,16 @@ def build_periodic_table_from_pillars(
              "SUBTRACTIVE_CANCELLATION_WALL",
              "Islamicate (Al-Biruni Isti'ab Stereographic) <-> Rational S^3(Q) Cayley Lift",
              "Division-Only Rational Stereographic & Cayley Spinor Bijections",
@@ -2041,7 +2517,7 @@ index f1c29ca..96cb228 100755
              },
          ),
          _make_entry(
-@@ -2119,12 +2487,14 @@ def build_periodic_table_from_pillars(
+@@ -2119,12 +2552,14 @@ def build_periodic_table_from_pillars(
              "TOPOLOGICAL_PARTITION_OBSTRUCTION",
              "South Asian (Panini 14 Sivasutras) <-> Minimal Sufficient Partition",
              "C1P Contiguous Interval Compression & Tucker C_3 Obstruction",
@@ -2057,7 +2533,7 @@ index f1c29ca..96cb228 100755
                  "tucker_orders": h1["class_c_tucker_c3_single_copy_orders"],
                  "dup_h_resolves": h1["class_c_dup_h_resolves"],
              },
-@@ -2136,14 +2506,15 @@ def build_periodic_table_from_pillars(
+@@ -2136,14 +2571,15 @@ def build_periodic_table_from_pillars(
              "F_2^n Hypercube Bijection & Explicit 5x16 GF(2) SECDED Parity-Check Matrix H",
              f"Pingala {h1['class_c_pingala_510_bijection_count']}/510 bijection; FWHT_256 {h1['class_c_fwht256_involution_and_parity']}; "
              f"A_16 5x16 H: {a16m['distinct_1bit_syndromes']}/16 distinct 1-bit, {a16m['nonzero_disjoint_2bit_syndromes']}/120 disjoint 2-bit, "
@@ -2075,7 +2551,7 @@ index f1c29ca..96cb228 100755
              },
          ),
          _make_entry(
-@@ -2161,12 +2532,14 @@ def build_periodic_table_from_pillars(
+@@ -2161,12 +2597,14 @@ def build_periodic_table_from_pillars(
              "TOPOLOGICAL_PARTITION_OBSTRUCTION",
              "Andean Tree-Sum Checksums & Amazonian Casarabe C_{2,6} Radial-Ring Topology",
              "Hierarchical Tree-Sum Integrity & Casarabe C_{2,6} Cycle Cut Resilience (beta_1)",
@@ -2091,7 +2567,7 @@ index f1c29ca..96cb228 100755
                  "graph_counts_v_ec_et": cg,
                  "betti1_casarabe_vs_tree": h1["class_c_casarabe_vs_tree_betti1"],
                  "cut_comps_casarabe_vs_tree": cc,
-@@ -2260,22 +2633,137 @@ def _is_nonneg_int_const(expr: ast.expr) -> bool:
+@@ -2260,22 +2698,139 @@ def _is_nonneg_int_const(expr: ast.expr) -> bool:
      return False
  
  
@@ -2153,11 +2629,13 @@ index f1c29ca..96cb228 100755
 +                "O_CREAT",
 +                "O_EXCL",
 +                "O_NOFOLLOW",
++                "O_NONBLOCK",
 +                "O_RDONLY",
 +                "O_TRUNC",
 +                "O_WRONLY",
 +                "close",
 +                "fstat",
++                "mkfifo",
 +                "open",
 +                "read",
 +                "replace",
@@ -2238,7 +2716,7 @@ index f1c29ca..96cb228 100755
      frac_cls_aliases: set[str] = {"Fraction"}
      bad_nodes = 0
  
-@@ -2285,35 +2773,129 @@ def check_source_zero_floats_and_logs(py_path: Path) -> int:
+@@ -2285,35 +2840,129 @@ def check_source_zero_floats_and_logs(py_path: Path) -> int:
                  local = alias.asname if alias.asname is not None else alias.name
                  if alias.name == "math":
                      math_aliases.add(local)
@@ -2385,7 +2863,7 @@ index f1c29ca..96cb228 100755
                  bad_nodes += 1
          elif isinstance(node, ast.BinOp):
              if isinstance(node.op, ast.Pow):
-@@ -2323,38 +2905,15 @@ def check_source_zero_floats_and_logs(py_path: Path) -> int:
+@@ -2323,38 +2972,15 @@ def check_source_zero_floats_and_logs(py_path: Path) -> int:
              if isinstance(node.op, ast.Pow):
                  if not _is_nonneg_int_const(node.value):
                      bad_nodes += 1
@@ -2427,7 +2905,7 @@ index f1c29ca..96cb228 100755
  
      cert: dict[str, Any] = {
          "schema_version": SCHEMA_VERSION,
-@@ -2378,34 +2937,37 @@ def build_certificate() -> dict[str, Any]:
+@@ -2378,34 +3004,37 @@ def build_certificate() -> dict[str, Any]:
  
  def validate_certificate(cert: dict[str, Any]) -> None:
      """Hardened fail-closed certificate validator (rejects floats & forged witnesses even with recomputed hash)."""
@@ -2474,7 +2952,7 @@ index f1c29ca..96cb228 100755
      require_ok(
          h1["class_c_a16_secded_matrix"] == {
              "parity_check_rows": 5,
-@@ -2418,6 +2980,11 @@ def validate_certificate(cert: dict[str, Any]) -> None:
+@@ -2418,6 +3047,11 @@ def validate_certificate(cert: dict[str, Any]) -> None:
          "A_16 SECDED 5x16 matrix witness mismatch",
      )
      require_ok(h1["class_c_z2_twisted_vs_untwisted_sections"] == [0, 2], "Z_2 sheaf section witness mismatch")
@@ -2486,7 +2964,7 @@ index f1c29ca..96cb228 100755
      require_ok(h1["class_c_casarabe_vs_tree_betti1"] == [12, 0], "Casarabe Betti_1 witness mismatch")
  
      require_ok(h1["class_d_commutation_checks_total"] == 8, "Expected 8 Class-D checks")
-@@ -2483,10 +3050,11 @@ def validate_certificate(cert: dict[str, Any]) -> None:
+@@ -2483,10 +3117,11 @@ def validate_certificate(cert: dict[str, Any]) -> None:
  
  def validate_periodic_table(table: dict[str, Any]) -> None:
      """Hardened fail-closed validator for periodic_table_of_invariants.json."""
@@ -2501,7 +2979,7 @@ index f1c29ca..96cb228 100755
      entries = table["entries"]
      require_ok(len(entries) == table["entry_count"], "Periodic table entries length mismatch")
      require_ok(table["family_count"] == 5, "Expected 5 families in periodic table")
-@@ -2521,17 +3089,17 @@ def verify_committed_artifacts(
+@@ -2521,17 +3156,17 @@ def verify_committed_artifacts(
      live_table: dict[str, Any],
  ) -> tuple[str, str]:
      """Fail-closed validation of committed periodic_table_certificate.json and periodic_table_of_invariants.json."""
@@ -2527,7 +3005,7 @@ index f1c29ca..96cb228 100755
  
      validate_certificate(disk_cert)
      validate_periodic_table(disk_table)
-@@ -2547,6 +3115,23 @@ def verify_committed_artifacts(
+@@ -2547,6 +3182,23 @@ def verify_committed_artifacts(
      )
  
  
@@ -2551,7 +3029,7 @@ index f1c29ca..96cb228 100755
  def format_summary(cert: dict[str, Any]) -> str:
      h1 = cert["four_class_obstructions"]
      h2 = cert["opposing_pair_conservation"]
-@@ -2556,8 +3141,8 @@ def format_summary(cert: dict[str, Any]) -> str:
+@@ -2556,8 +3208,8 @@ def format_summary(cert: dict[str, Any]) -> str:
          (
              "Foundation-0/continuum: Self-Contained Cross-Civilizational Periodic Table of Invariants",
              f"AST_FLOAT_DIV_LOG={cert['ast_float_div_and_log_count']} "
@@ -2562,7 +3040,23 @@ index f1c29ca..96cb228 100755
              f"OPPOSING_PAIRS={h2['opposing_pair_checks_ok']}/13 MODULAR_FLOW={h3['modular_flow_checks_ok']}/15",
              f"PERIODIC_TABLE: entries={pts['entry_count']} in_module={pts['in_module_verified_entries']} "
              f"families={pts['family_count']} sha256={pts['periodic_table_sha256']}",
-@@ -2572,34 +3157,48 @@ def main(argv: list[str] | None = None) -> int:
+@@ -2566,40 +3218,64 @@ def format_summary(cert: dict[str, Any]) -> str:
+     )
+ 
+ 
++def _emit_structured_failure(msg: str) -> int:
++    """Emit a single-line FAIL record on stderr (no traceback) and return RC=2."""
++    err_msg = msg.replace("\r", " ").replace("\n", " ")
++    try:
++        print(f"FAIL CONTINUUM_PERIODIC_TABLE_INVARIANTS error={err_msg}", file=sys.stderr)
++    except OSError:
++        pass
++    return 2
++
++
+ def main(argv: list[str] | None = None) -> int:
+     parser = argparse.ArgumentParser(description="Self-Contained Pure-Q/Z Verifier for Foundation-0/continuum Periodic Table.")
+     mode_grp = parser.add_mutually_exclusive_group()
      mode_grp.add_argument("--json", action="store_true", help="Emit canonical certificate JSON.")
      mode_grp.add_argument("--periodic-table-json", action="store_true", help="Emit periodic_table_of_invariants.json.")
      mode_grp.add_argument("--check", action="store_true", help="Validate live math AND committed JSON files on disk.")
@@ -2624,10 +3118,10 @@ index f1c29ca..96cb228 100755
 +        else:
 +            print(format_summary(cert))
 +        return 0
-+    except (ValueError, KeyError, TypeError, UnicodeDecodeError) as exc:
-+        err_msg = str(exc).replace("\r", " ").replace("\n", " ")
-+        print(f"FAIL CONTINUUM_PERIODIC_TABLE_INVARIANTS error={err_msg}", file=sys.stderr)
-+        return 2
++    except OSError as exc:
++        return _emit_structured_failure(f"OS I/O error: {exc}")
++    except (ValueError, KeyError, TypeError, UnicodeDecodeError, RecursionError) as exc:
++        return _emit_structured_failure(str(exc))
  
  
  if __name__ == "__main__":

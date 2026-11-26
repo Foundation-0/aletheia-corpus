@@ -1,0 +1,1820 @@
+Predicting LLM Reasoning Performance with Small Proxy Model
+
+Skip to main content
+
+  
+    
+      Report GitHub Issue
+      ×
+    
+
+    
+      Title:
+      
+
+      Content selection saved. Describe the issue below:
+
+      Description:
+      
+    
+
+    
+      Submit without GitHub
+      Submit in GitHub
+    
+  
+
+  
+  
+    
+  
+  
+    
+      
+    
+  
+    Why HTML?
+    
+      Report Issue
+        
+      Back to Abstract
+    
+    
+      Download PDF
+        
+      Contents
+    
+    
+      Reading mode
+    
+    
+      Colour theme
+    
+
+Abstract
+
+1 Introduction
+
+Contribution.
+
+2 Problem Setting
+
+3 Bridging Small and Large Model Scale Evaluation
+
+3.1 Prior Approach Limitation
+
+(1) Evaluation Objective Misalignment.
+
+(1.a) Misaligned Evaluation Metric.
+
+(1.b) Not All NLL are Equal: Distributional Alignment.
+
+(2) Target Task Alignment of Gold Label Y∗Y^{*} and at the Token Level.
+
+3.2 rBridge: Improving Evaluation Objective Alignment and Task Alignment
+
+Reasoning Trace RϕR^{\phi} as Y∗Y^{*}.
+
+Weighted NLL on RϕR^{\phi}’s Tokens for
+Further Task Alignment.
+
+4 Empirical Study
+
+4.1 Experimental Protocol
+
+(i) Dataset Ranking at <<100M →\rightarrow 1.2B.
+
+(ii) Proxy-target Relationship Across Different Amounts of Training Data at 1B →\rightarrow 32B.
+
+(iii) Zero-shot Functional Relationship Transfer Across Dataset at 1B →\rightarrow 7B.
+
+Setup.
+
+4.2 Results
+
+(iii) Successful Zero-shot Functional Relationship Transfer at 1B→\rightarrow7B.
+
+5 Discussion
+
+Additional Related Work.
+
+Minimal Compute Overhead.
+
+rBridge is a Better Predictor of Large Scale Pre-training Performance on Reasoning.
+
+Significant Compute and Economic Cost Reduction.
+
+Enabling Zero-shot Functional Relationship Transfer Across Datasets.
+
+Practical Potential Application: Two-stage Dataset Optimization.
+
+5.1 Limitation and Future Direction
+
+6 Ethics Statement
+
+7 Reproducibility Statement
+
+8 Acknowledgment
+
+References
+
+A Additional results on noisy small scale models
+
+B rBridge Pseudocode
+
+Pseudocode.
+
+Prompt.
+
+C Further Experimental Details
+
+Common Evaluation Setting.
+
+C.1 Hardware
+
+C.2 Experiment (i) Additional Details
+
+C.3 Experiment (ii) Additional Details
+
+Additional Baseline Details.
+
+Frontier Model’s RϕR^{\phi}.
+
+Pre-training and Post-training Details.
+
+C.4 Experiment (iii) Additional Details
+
+Alternative Pre-training Dataset 𝒟′\mathcal{D}^{\prime}.
+
+Benchmark Choice.
+
+D Additional Experimental Results
+
+E Proxy Benchmarks are Unreliable
+
+F Attribution
+
+  
+    License: CC BY 4.0
+  
+  
+arXiv:2509.21013v4 [cs.LG] 01 Jul 2026
+
+Predicting LLM Reasoning Performance with Small Proxy Model
+
+Woosung Koh
+
+  
+Juyoung Suk
+
+  
+Sungjun Han
+
+  
+Se-Young Yun
+
+  
+Jamin Shin
+
+Affiliation: Trillion Labs
+
+Affiliation: KAIST AI
+
+Affiliation: Correspondence to: yunseyoung@kaist.ac.kr, {sungjun.han, jay}@trillionlabs.co
+
+Abstract
+    
+Given the prohibitive cost of pre-training large language models, it is essential to leverage smaller proxy models to optimize datasets before scaling up. However, this approach becomes challenging for reasoning capabilities, which exhibit emergent behavior that only appear reliably at larger model sizes, often exceeding 7B parameters. To address this, we introduce rBridge, showing that small proxies (≤\leq1B) can effectively predict large-model reasoning by aligning more closely with (1) the pre-training objective and (2) the target task. rBridge achieves this by weighting negative log-likelihood with task alignment, using reasoning traces from frontier models as gold labels. In our experiments, rBridge (i) reduces dataset ranking costs by over 100×\times relative to the best baseline, (ii) achieves the strongest correlation across six reasoning benchmarks at 1B to 32B scale, and (iii) zero-shot transfers predictive relationships across pre-training datasets at 1B to 7B scale. These findings indicate that rBridge offers a practical path for exploring reasoning-oriented pre-training at lower cost.
+
+    
+ rBridge
+
+  
+
+1 Introduction
+
+Figure 1: Schematic overview of rBridge, which is used to predict and rank performance at much larger model size. We use a frontier model πϕ\pi^{\phi}’s reasoning trace (Wei et al., 2022b) as the gold label Y∗Y^{*} and compute weighted NLL for evaluation. Each token ii’s NLL is weighted by the frontier model’s confidence in that token (MinMax normalized). To handle tokenizer mismatches between proxy and frontier models, we compute weights at the letter level and average within tokens.
+
+Pre-training modern language models at scale requires enormous computational and data resources, making it infeasible to exhaustively explore pre-training design choices directly at large scale (Radford et al., 2018; Radford et al., 2019; Brown et al., 2020; Dong et al., 2019; Hoffmann et al., 2022a; Cottier et al., 2024; Hu et al., 2024; Khandelwal et al., 2024; Han et al., 2025). In response, leveraging smaller models as a proxy for larger model performance has been a key direction through the establishment of empirical scaling laws for prediction (Kaplan et al., 2020; Hoffmann et al., 2022b) or derivation of pre-training dataset rank invariance across scale (Magnusson et al., 2025).
+
+However, the literature on the emergence of reasoning performance as we scale model size (Wei et al., 2022a; Almazrouei et al., 2023; Du et al., 2024) suggests that there may be a limit to how small theses proxy models can be. They demonstrate that reasoning capabilities only appear when models are sufficiently large in size. Du et al. (2024)’s granular study demonstrates random accuracy on small scale models of size 300M - 3B benchmarked on reasoning tasks like MMLU (Hendrycks et al., 2021a) and GSM8K (Cobbe et al., 2021). Contrarily, other non-reasoning benchmarks like TriviaQA (Joshi et al., 2017) and HellaSwag (Zellers et al., 2019) show smooth signs of improvement even at small scale.
+
+We further visualize this challenge of using small models to proxy large model especially for reasoning in Fig. 2. While larger models exhibit stable Accuracy (Acc.) improvement (Fig. 2(b)), smaller models are highly noisy, and in the case of the smallest 1B model, sloping in the wrong direction (Fig. 2(a)).
+
+Due to this limitation, practitioners are often constrained to relatively larger proxy models up to 15B to capture reasoning performance, which incurs substantial computational and economic costs (Grattafiori et al., 2024; DeepSeek-AI et al., 2025). For example, a single training run of a 7B model with 500B tokens can reportedly exceed 50K USD in cost (Han et al., 2025).
+
+(a) Pre-training progress on 1B and 7B model
+
+(b) Pre-training progress on 13B and 32B model
+
+Figure 2: Using MATH500 as an example benchmark, given the same data source OLMo-Mix-1124 (OLMo et al., 2024), smaller models exhibit more noise and get the direction wrong, making it challenging to use smaller models to proxy larger model performance. R2 values are derived from linear curve fitting. Extended visualization across other reasoning benchmarks are available in Appendix A.
+
+Contribution.
+
+To bridge the evaluation scheme at small proxy to large target scale, we first analyze limitations of past approaches (§ 3.1). Our analysis uncovers that existing methods fail to (§ 3.1 (1)) align with the pre-training objective, and (§ 3.1 (2)) align with the target task. (1) Alignment with the pre-training objective is required as small pre-trained models lack strong generalization capabilities. (2) Ensuring that the evaluation scheme is aligned with the target task is necessary to fulfil our ultimate goal of proxying task performance at large scale. To achieve (1, 2), we use frontier-model generated gold reasoning traces (Wei et al., 2022b) for negative log-likelihood (NLL) (Fig. 1). Then, we further task alignment at the token-level by automatically weighting tokens based on their level of task-alignment (Fig. 1). We empirically validate our method rBridge (§ 4) in the following five ways:
+
+1. 
+
+On a pre-training dataset ranking benchmark with target 1.2B scale, rBridge achieves 80.8% decision accuracy across 25 pre-training datasets, outperforming 5 baselines, reducing dataset ranking compute cost by at least 100.2×\times against the best .
+
+2. 
+
+rBridge achieves best average proxy (1B) to target (13B, 32B) relationship across 6 benchmarks (mathematics, science, engineering, commonsense, and coding tasks), against 6 baselines.
+
+3. 
+
+rBridge achieves best average 1B →\rightarrow 13B relationship after a supervised fine-tuning (SFT) stage at target scale across 4 benchmarks, against 6 baselines.
+
+4. 
+
+rBridge outperforms proxy models 7 - 13×\times larger using the target metric (e.g. Acc., Pass@K).
+
+5. 
+
+Finally, we demonstrate that rBridge-target relationship on one pre-trained dataset can be zero-shot transferred to an alternative dataset for low-error performance prediction and ranking using a fraction of experimental compute cost.
+
+2 Problem Setting
+
+Let πp,πt\pi^{\text{p}},\pi^{\text{t}} denote small proxy and large target model, respectively. The target metric metrict\text{metric}^{\text{t}} (e.g., Acc., Pass@k) is fixed. Our objective is to design a proxy evaluation metricp\text{metric}^{\text{p}} such that considering f:metricp↦metrictf:\text{metric}^{\text{p}}\mapsto\text{metric}^{\text{t}}, find metricp:=maxmetric⁡corr​(metric​(πp),metrict​(πt))\text{metric}^{\text{p}}:=\max_{\text{metric}}\text{corr}(\text{metric}(\pi^{\text{p}}),\text{metric}^{\text{t}}(\pi^{\text{t}})). We discuss the corr(⋅\cdot) function we use in future sections. That is, improvements observed at proxy scale should reliably predict improvements at target scale. We denote scaling experiments as n→mn\rightarrow m, where n,mn,m is the proxy, target model size, respectively; e.g., 1​B→32​B1\text{B}\rightarrow 32\text{B}. Performance changes can arise from either (I) varying the training dataset at fixed data size, or (II) varying the training data size given a fixed dataset. This enables two key applications: (I) comparing alternative training datasets without training large models on each, and (II) predicting whether scaling up training data (e.g., 3000B → 3500B tokens) is worthwhile. This is important because it enables us to predict the return on investment for large-scale training before committing resources. A practical proxy evaluation scheme must therefore be reliable at small scale and achieve high correlation.
+
+3 Bridging Small and Large Model Scale Evaluation
+
+(a) In-distribution Y∗Y^{*} provides smooth signal.
+
+(b) Out-of-Distribution Y∗Y^{*} provides no signal.
+
+Figure 3: When evaluating a 1B pre-trained model with next token prediction, πp​(yτ|x,y<τ∗)\pi^{\text{p}}(y_{\tau}|x,y^{*}_{<\tau}), whether the target Y∗Y^{*} is in-distribution becomes important. All visualized benchmarks demonstrate smooth improvements at larger (13×\times, 32×\times) scale with target metric Acc./p@k. For clarity, we visualize the benchmarks in our empirical study with the two smallest and largest average NLL values.
+
+We find that small models become strong proxies for large models when achieving alignment along two axes: alignment with the pre-training evaluation objective (§ 3.1 (1)), and alignment with the target task (§ 3.1 (2)). In response, we introduce our method, rBridge (§ 3.2).
+
+3.1 Prior Approach Limitation
+
+(1) Evaluation Objective Misalignment.
+
+We find that the first limitation of existing approaches is their lack of evaluation objective alignment with πp\pi^{\text{p}}. This is required as small pre-trained models lack strong generalization capabilities. Concretely, (a) Acc. and Pass@K (p@k) is misaligned with the pre-training objective function, and (b) even if we use an objective function aligned evaluation scheme like NLL, we must stay aligned with the pre-trained model’s distribution.
+
+(1.a) Misaligned Evaluation Metric.
+
+Existing target metrics like Acc./p@k are misaligned with the proxy model’s next token prediction (NTP) NLL learning objective (Brown et al., 1992).
+
+            
+
+              
+
+Y∗Y^{*}:
+𝒟\mathcal{D}
+ScB = RϕR^{\phi} + AϕA^{\phi}
+RϕR^{\phi}
+
+Min NLL (↓\downarrow)
+1.168
+1.285
+0.925
+
+Average NLL (↓\downarrow)
+1.228
+1.351
+0.981
+
+Max NLL (↓\downarrow)
+1.307
+1.405
+1.060
+
+1B →\rightarrow 13B
+
+Train R2R^{2} (↑\uparrow)
+0.861
+0.814
+0.886
+
+Test MAE (↓\downarrow)
+0.593
+0.637
+0.524
+
+1B →\rightarrow 32B
+
+Train R2R^{2} (↑\uparrow)
+0.823
+0.809
+0.832
+
+Test MAE (↓\downarrow)
+0.815
+0.933
+0.739
+
+              
+
+Table 1: We observe a direct relationship between degree of in-distribution (as presented as NLL) and performance. Best to worst in each row labeled as green orange, red.
+
+            
+
+            
+
+              
+
+              
+
+Figure 4: Using reasoning trace RϕR^{\phi} over benchmark test set’s Y∗Y^{*} significantly reduces NLL, suggesting that RϕR^{\phi} is more in-distribution. Error bars indicate one standard deviation.
+
+            
+
+          
+
+Consider Fig. 3(a), where NLL shows smooth improvement with correct slope at 1B on MATH500 while Acc. in Fig. 2 is noisy and sloping the wrong direction.
+
+(1.b) Not All NLL are Equal: Distributional Alignment.
+
+Furthermore, we find that the quality of the NLL signal hinges on the gold label Y∗Y^{*}. We define gold label as the string used for NLL on our proxy model. We observe that it should be closer to the pre-training distribution p⁡(yτ|x,y<τ∗)∼πpp(y_{\tau}|x,y^{*}_{<\tau})\sim\pi^{\text{p}} where xx is the input, and τ\tau is the decoded token. Following Arora et al. (2021), Gonen et al. (2023), we measure how in-distribution (ID) Y∗Y^{*} is via NLL, −log⁡(p⁡(Y∗))-\log(p(Y^{*})). The more out-of-distribution (OOD), the more lacking in signal the proxy model becomes (Fig. 3). Benchmarks with an ID Y∗Y^{*} (lower NLL) show smooth and predictable progress at smaller model scale (1B) (Fig. 3(a)). Contrarily, benchmarks with OOD Y∗Y^{*} (higher NLL) is at least as noisy as the target metric Acc. (Fig. 3(b)).
+
+We also observe this distributional misalignment in ScalingBench (ScB; Xiao et al. (2024); Team (2025)). ScB proposes we set the reasoning trace RϕR^{\phi} (Wei et al., 2022b) and the final answer label AϕA^{\phi} of a frontier model πϕ\pi^{\phi} as Y∗Y^{*}. ScB’s gold labels include formatting artifacts like “\\backslashn”, “Final Answer:”, and “I hope it is correct.” that rarely appear in pre-training data, making them OOD, hurting proxy performance (Tab. 1). The proxy evaluation protocol is detailed in § 4.1 (ii).
+
+(2) Target Task Alignment of Gold Label Y∗Y^{*} and at the Token Level.
+
+Secondly, we hypothesize that the evaluation scheme should be task aligned. Here, target task refers to, e.g., correctly solving math problems for GSM8K (Cobbe et al., 2021), and MATH500 (Hendrycks et al., 2021b). Ensuring that Y∗Y^{*} is aligned with the target task is necessary to fulfilling our ultimate goal of proxying task performance at large scale. While we could achieve maximal ID by setting the greedy decoded tokens of πp​(yτ|x,y<τ∗)\pi^{\text{p}}(y_{\tau}|x,y^{*}_{<\tau}) as Y∗Y^{*}, this would provide no signal, as it would fail to be task aligned.
+
+We further observe that standard NLL on Y∗Y^{*} does not distinguish between tokens that are important for task alignment, and others that are less task critical. Consider, Fig. 1, where frontier model πϕ\pi^{\phi} decoding produces both task critical and formatting/creative tokens. For example, newlines and numbering are not essential, while steps like “sum modulo 9” are crucial. To further achieve task alignment, tokens should not be arbitrarily given equal weight as is in NLL.
+
+3.2 rBridge: Improving Evaluation Objective Alignment and Task Alignment
+
+Reasoning Trace RϕR^{\phi} as Y∗Y^{*}.
+
+We show that using only the reasoning trace RϕR^{\phi} of a frontier model πϕ\pi^{\phi} as Y∗Y^{*} satisfies both being (1) ID and (2) task alignment. (1) We hypothesize that RϕR^{\phi} is more distributionally aligned (ID) with the pre-training distribution comprised predominantly of a collection of continuous long texts (Penedo et al., 2024; Kydlíček et al., 2025). We verify this empirically in Fig. 4, where we visualize average NLL across 250 to 3750B trained tokens on a 1B model, on the provided Y∗Y^{*} by the benchmark dataset 𝒟\mathcal{D} against the frontier model πϕ\pi^{\phi} generated RϕR^{\phi}. We observe an average NLL decline of 74.7% when using RϕR^{\phi} across five reasoning benchmarks, providing supportive evidence that RϕR^{\phi} is more ID. (2) RϕR^{\phi} is well aligned with the target task as RϕR^{\phi} is the reasoning trace that leads to the correct final answer for Acc./p@k. Intuitively, evaluating how well the model πp\pi^{\text{p}} reasons towards the final answer is a good ID proxy for achieving the target Acc./p@k. Empirically, using only RϕR^{\phi} achieves the best relationship on MATH500 which we are able to replicate as the exact ScB Y∗Y^{*} gold labels have been released for MATH500 (Tab. 1).
+
+Weighted NLL on RϕR^{\phi}’s Tokens for
+Further Task Alignment.
+
+rBridge takes a final step for further task alignment by weighting each token by its level of task-alignment. We hypothesize that frontier model token probability pϕ​(tokeni)∼πϕp^{\phi}(\text{token}_{i})\sim\pi^{\phi} provide automatic task-alignment weights:
+
+rBridge NLL​(tokeni):=−log​(pp​(tokeni))⏟standard NLL⋅1|tokeni|​∑letter∈tokenipϕ​(letter)⏟Automatic tokenizer-agnostic task-alignment weight.\text{{rBridge} NLL}(\text{token}_{i}):=\underbrace{-\text{log}(p^{\text{p}}(\text{token}_{i}))}_{\text{standard NLL}}\cdot\underbrace{\frac{1}{|\text{token}_{i}|}\sum_{\text{letter}\in\text{token}_{i}}p^{\phi}(\text{letter})}_{\text{Automatic tokenizer-agnostic task-alignment weight}}.
+
+(1)
+
+Our method weighs each token ii’s NLL by the frontier model’s confidence in that token pϕ​(tokeni)p^{\phi}(\text{token}_{i}). To handle different tokenizers, we average letter-level probabilities within each token. Finally, we apply MinMax normalization (Witten and Frank, 2002) on the weight factor in Eq. (1) to amplify the effect. Consider Fig. 1 for an intuitive visualization of Eq. (1) with the MinMax normalized form unpacked in full. The pseudocode and prompt is available at Appendix B.
+
+4 Empirical Study
+
+Our experiments are organized in three stages: (i) first, we show that rBridge can be used to rank datasets from proxy scale of <<100M to target scale 1.2B, (ii) next, we examine the rBridge-target relationship across different amounts of training data at 1B to 32B scale, and (iii) finally, demonstrate that the relationship derived in (ii) can be effectively transferred to a different dataset, allowing us to predict and rank large-scale datasets’ reasoning performance at a fraction of the cost.
+
+4.1 Experimental Protocol
+
+All experimental settings are set a priori, and all methods are evaluated in the same manner. Detailed experimental details are available in Appendix C.
+
+(i) Dataset Ranking at <<100M →\rightarrow 1.2B.
+
+We evaluate whether rBridge scores from proxy models can effectively rank pre-training datasets for target model performance. Following DataDecide’s protocol (Magnusson et al., 2025), we rank 25 datasets using proxy models and assess alignment with target model rankings. We measure effectiveness using Decision Accuracy (DAcc.; fraction of correctly ordered dataset pairs; Magnusson et al. (2025)) and Kendall’s Tau correlation. Compute cost is measured as FLOPs = 6​N​D6ND, where NN is model size, and DD is dataset size, following Kaplan et al. (2020).
+
+Setup. Proxy models range n∈[3.7​M,97.9​M]n\in[3.7\text{M},97.9\text{M}], with a 1.2B target model. As discussed in § 1, noisy benchmarks such as MATH500 and MMLU Pro are excluded at this scale. Instead, we use ARC-C (Clark et al., 2018) and CQA (Talmor et al., 2019), which yield stable cloze-form (CF) accuracy (Gu et al., 2025) when averaged across three pre-training seeds (Magnusson et al., 2025). Reported results are the average over these two benchmarks.
+
+(a) Target metric Acc. as the proxy metric at 1B.
+
+(b) rBridge as the proxy metric at 1B.
+
+Figure 5: Example visualization from a fold of proxy-target relationship study at 1B →\rightarrow 13B on MMLU Pro (STEM). Each data point represents equal trained tokens for the proxy and target model. Extended visualizations for all other benchmarks available in Appendix D.
+
+Baselines. Alongside rBridge, we compare five dataset-ranking metrics commonly used with proxy models: Correct Probability, Normalized Correct Probability, Total Probability, Margin, and CF Accuracy (Xie et al., 2023; Liu et al., 2025; Magnusson et al., 2025).
+
+(ii) Proxy-target Relationship Across Different Amounts of Training Data at 1B →\rightarrow 32B.
+
+We test whether proxy-scale metrics can predict changes in target-scale Acc. and p@k across different training data sizes. Each data point corresponds to a specific data size from the same source (Fig. 5). Following Che et al. (2018), Lee et al. (2020), we evaluate using 5-fold cross validation on the setup visualized in Fig. 5, reporting average train R2R^{2} and test Mean Absolute Error (MAE; Chai and Draxler (2014)). Curve fitting selects the best function based on train R2R^{2} from our hypothesis space: linear, quadratic, exponential, and logarithmic. This hypothesis space was defined a priori to avoid overfitting. FLOPs
+
+Setup. We examine model scales of 1B →\rightarrow 13B and 1B →\rightarrow 32B, pre-trained on 250B to 3750B tokens in 250B token intervals using the OLMo-Mix-1124 dataset (OLMo et al., 2024). Evaluation spans six reasoning benchmarks: GSM8K, MATH500, ARC-C, MMLU Pro (STEM subset; Wang et al. (2024)), CQA, and HumanEval (Chen et al., 2021).
+
+Baselines. We cover six alternative metrics that examine the relationship of small and large models given the same data source, and metrics that have shown non-emergent continuity at small scale. First, we include the most naïve approach, the target metric: Accuracy and Pass@1 (Acc./p@1; Kulal et al. (2019)). Second, we include intermediate supervised fine-tuning (iSFT; Snell et al. (2024)) which demonstrates that including a SFT stage throughout the intermediate pre-training checkpoints helps target metric (Acc./p@1) be used as signals. Third is Token Edit Distance (TED; Schaeffer et al. (2023)) which argue that emergence occurs due to discontinuous metrics, and correspondingly proposes their continuous metric. Fourth is Model Probability of Correct Answer (MPCA) as demonstrated in Schaeffer et al. (2023), Snell et al. (2024) as a continuous metric. Last is ScB which visualizes the relationship between ScB and target metric using numerous smaller proxy models (similar to the scaling law literature). As mentioned in § 3, we use our proposed improved version of ScB, Rϕ, as there were insufficient details to replicate ScB on all of our benchmarks.
+
+(iii) Zero-shot Functional Relationship Transfer Across Dataset at 1B →\rightarrow 7B.
+
+Finally, we ask: if we fit an empirical function on a single pre-training dataset 𝒟pre\mathcal{D}_{\text{pre}} as in (ii), can this function transfer directly to a different dataset 𝒟pre′\mathcal{D}_{\text{pre}}^{\prime}? Concretely, once we fit Acc./p@k =f⁡(rBridge)=f(\textsc{rBridge}) on 𝒟pre\mathcal{D}_{\text{pre}}, can this learned function transfer zero-shot (i.e., with no additional fitting) to 𝒟pre′\mathcal{D}_{\text{pre}}^{\prime} where 𝒟pre≠𝒟pre′\mathcal{D}_{\text{pre}}\neq\mathcal{D}_{\text{pre}}^{\prime}? If so, we could predict the performance (Acc./p@k) of 𝒟pre′\mathcal{D}_{\text{pre}}^{\prime} at target scale using only the proxy model πp\pi^{\text{p}}, reducing compute by a factor of m/nm/n, recalling that mm, nn are the target and proxy sizes, respectively. This allows us to both estimate performance for any number of additional datasets and rank them at a given pre-training size Dpre′∈ℕ+D_{\text{pre}}^{\prime}\in\mathbb{N}^{+}, simply by inputting the rBridge score in f⁡(⋅)f(\cdot) after training on Dpre′D_{\text{pre}}^{\prime} tokens from 𝒟pre′\mathcal{D}_{\text{pre}}^{\prime}.
+
+(a) Decision Accuracy results across 3.7 - 97.9M proxy model size, and across intermediary checkpoints.
+
+(b) rBridge saves FLOPs by a factor of 100.2×\times to 733.4×\times.
+
+Figure 6: rBridge improves the pareto frontier in pre-training dataset ranking for 1.2B target model size. Values are averages aggregated across ARC-C and CQA. For intuitive reference, the two most compute efficient points in rBridge’s pareto frontier is (1) 3.7M model size trained on 87.3M tokens, and (2) 6M model size trained on 81.6M tokens.
+
+Setup.
+
+We curate an additional pre-training dataset 𝒟pre′\mathcal{D}_{\text{pre}}^{\prime} described in Appendix C. Then, we examine how accurate such function as described in (ii), zero-shot transfers from the OLMo-Mix-1124 to our alternative dataset at 1B →\rightarrow 7B at 1T tokens. While larger-scale studies across more model sizes and pre-training datasets would be ideal, training an additional 1B and 7B model for 1T tokens required thousands of H100 hours, making further comparisons prohibitively expensive.
+
+4.2 Results
+
+(i) Over 100×\times Dataset Ranking Compute Saving at <<100M →\rightarrow 1.2B. rBridge significantly improves DAcc. given equivalent compute (Fig. 6(a)). For example, at the most compute-efficient point (3.7M model trained on 87.3M tokens), rBridge achieves up to 27% higher DAcc. than baseline metrics. This is remarkable as at this proxy compute level, CF Accuracy and Norm Correct Prob displays random decision levels (∼\sim 50%). To achieve the same level of DAcc., rBridge uses 100.2×\times to 733.4×\times less FLOPs (Fig. 6(b)).
+Kendall’s Tau results are reported in Appendix D. As the two evaluation metric are intimately related, the results are highly similar.
+
+(ii) Consistently Strongest Relationship at 1B→\rightarrow13B, 32B. In 1B →\rightarrow13B, rBridge achieves the best R2R^{2} and MAE in 10/12 cases, and ranks near the top in the remaining two (Tab. 2). Similar performance occurs in 1B→\rightarrow13B+SFT where we include a single epoch SFT stage at target scale, and 1B→\rightarrow32B. For 1B→\rightarrow13B+SFT and 1B→\rightarrow32B, granular benchmark-level results appear in Appendix D. Aligned with the literature on emergence, discontinuous metrics (Acc./p@1, iSFT) demonstrated worst performance. The remaining continuous metrics performed better, with rBridge’s state-of-the-art performance achieving train R2R^{2} of 0.826 - 0.874 and test MAE of 1.304 - 1.481.
+
+Benchmark
+Method:
+Acc./p@1
+iSFT
+TED
+MPCA
+NLL
+Rϕ
+rBridge
+
+1B →\rightarrow 13B (Pre-to-Pre)
+
+GSM8K
+Train R2
+0.402
+0.385
+0.558
+0.116
+0.853
+0.947
+0.944
+
+Test MAE
+5.189
+4.848
+5.961
+84.006
+3.210
+1.837
+1.751
+
+MATH500
+Train R2
+0.127
+0.076
+0.213
+0.025
+0.861
+0.864
+0.890
+
+Test MAE
+1.276
+1.008
+1.134
+3.943
+0.593
+0.526
+0.525
+
+ARC-C
+Train R2
+0.200
+0.166
+0.547
+0.319
+0.166
+0.950
+0.969
+
+Test MAE
+7.287
+8.750
+6.197
+25.970
+7.058
+1.546
+1.246
+
+ 
+
+MMLU Pro
+
+(STEM)
+
+Train R2
+0.167
+—
+0.199
+0.200
+0.207
+0.897
+0.897
+
+Test MAE
+1.624
+—
+1.572
+1.495
+12.582
+0.575
+0.574
+
+CQA
+Train R2
+0.666
+0.534
+0.677
+0.323
+0.139
+0.890
+0.890
+
+Test MAE
+3.989
+5.885
+3.010
+1697.096
+5.483
+2.203
+2.182
+
+HumanEval
+Train R2
+0.260
+—
+0.057
+0.179
+0.685
+0.655
+0.652
+
+Test MAE
+2.889
+—
+2.389
+3.341
+2.111
+2.041
+2.025
+
+Average Train R2 (↑\uparrow)
+0.304
+0.290
+0.375
+0.194
+0.485
+0.867
+0.874
+
+Average Test MAE (↓\downarrow)
+3.709
+5.123
+3.377
+302.642
+5.173
+1.455
+1.384
+
+1B →\rightarrow 13B + SFT (Pre-to-Post)
+
+Average Train R2 (↑\uparrow)
+0.329
+0.302
+0.517
+0.257
+0.413
+0.820
+0.846
+
+Average Test MAE (↓\downarrow)
+4.375
+5.251
+4.236
+27.062
+3.932
+1.549
+1.304
+
+1B →\rightarrow 32B (Pre-to-Pre)
+
+Average Train R2 (↑\uparrow)
+0.312
+0.349
+0.352
+0.205
+0.488
+0.820
+0.826
+
+Average Test MAE (↓\downarrow)
+19.785
+5.165
+3.546
+21.833
+3.276
+1.540
+1.481
+
+Table 2: 1B→\rightarrow13B and 1B→\rightarrow32B performance across mathematics, science, engineering, commonsense, and coding benchmarks. Train fitting and test is done using 5-fold cross validation (§ 4.1). Best value across methods is bolded, and second best is underlined.
+
+Additionally, even as we increase the proxy model size by 7×\times, 13×\times, the target metric fails to out-perform rBridge (Fig. 7(a)). Notably, rBridge’s and best alternative box-and-whisker’s box does not overlap, suggesting a meaningful improvement. To understand where these gains originate, we ablate the components of rBridge in Fig. 7(b), showing that each part of the rBridge NLL (Eq. 1) plays an important role to its effectiveness across all three experimental settings. Note that we have an ablation study on going from NLL to ScB to Rϕ in § 3.2, therefore, skip this part here.
+
+(iii) Successful Zero-shot Functional Relationship Transfer at 1B→\rightarrow7B.
+
+We demonstrate that functions fitted on dataset 𝒟pre\mathcal{D}_{\text{pre}} with rBridge (from (ii)) can zero-shot transfer to alternative pre-training dataset 𝒟pre′\mathcal{D}_{\text{pre}}^{\prime}, reducing additional experimental compute cost by factor mn\frac{m}{n} (Tab. 3). In our experiment setting of 1B→\rightarrow7B, this yields a 7×\times compute reduction since only a proxy model of 17\frac{1}{7} the target size is required. The transferred function achieves low MAE of 0.043 - 1.417 across most benchmarks (one outlier at 9.716), outperforming RϕR^{\phi}. For dataset ranking using predicted accuracy, rBridge achieves perfect 5/5 performance versus RϕR^{\phi}’s 4/5. This demonstrates that improved function fitting from (ii) translates to superior zero-shot transfer performance across datasets.
+
+(a) rBridge outperforms proxy models 7 - 13×\times larger using the target metric (Acc./p@1).
+
+(b) Ablation shows that rBridge NLL and normalization results in consistent improvement.
+
+Figure 7: Additional experimental results demonstrate clear advantages of our proposed method.
+
+1B →\rightarrow 7B Zero-shot Functional Relationship Transfer from 𝒟pre\mathcal{D}_{\text{pre}} to 𝒟pre′\mathcal{D}^{\prime}_{\text{pre}}
+
+Method
+Benchmark:
+GSM8K
+MATH500
+ARC-C
+MMLU Pro
+CQA
+Average
+
+Ground Truth
+Acc. (%) of 𝒟pre\mathcal{D}_{\text{pre}}
+10.538
+2.800
+56.911
+10.225
+60.442
+28.183
+
+Acc. (%) of 𝒟pre′\mathcal{D}_{\text{pre}}^{\prime}
+8.264
+3.600
+51.536
+9.578
+44.554
+23.506
+
+Rϕ
+Acc. (%) Prediction of 𝒟pre′\mathcal{D}_{\text{pre}}^{\prime}
+9.886
+3.116
+52.558
+10.649
+57.479
+26.738
+
+Rank(𝒟pre\mathcal{D}_{\text{pre}}, 𝒟pre′\mathcal{D}_{\text{pre}}^{\prime}) w. Prediction (↑\uparrow)
+✓
+✓
+✓
+×
+✓
+4/5
+
+MAE (↓\downarrow)
+1.622
+0.484
+1.022
+1.071
+12.926
+3.425
+
+rBridge
+Acc. (%) Prediction of 𝒟pre′\mathcal{D}_{\text{pre}}^{\prime}
+8.220
+3.044
+52.254
+8.161
+54.269
+25.190
+
+Rank(𝒟pre\mathcal{D}_{\text{pre}}, 𝒟pre′\mathcal{D}_{\text{pre}}^{\prime}) w. Prediction (↑\uparrow)
+✓
+✓
+✓
+✓
+✓
+5/5
+
+MAE (↓\downarrow)
+0.043
+0.556
+0.718
+1.417
+9.716
+2.490
+
+Table 3: rBridge demonstrates strong zero-shot functional relationship transfer across datasets. Ground Truth rows are the Acc. performance and ranking (rank 1, rank 2) that the prediction is aiming to attain. rBridge achieves 0 - 1.5 (%) error-rate excluding one outlier, and perfectly ranks the datasets on all five benchmarks. Average values are aggregated across the row. 
+
+5 Discussion
+
+Additional Related Work.
+
+Zhang et al. (2024) uses proxy benchmarks with small proxy models to predict pre-training performance of larger target models. However, their approach suffers from several limitations. First, it is computationally expensive, requiring global search over 42 benchmarks and 34 models. Second, the required size of the search space (number of benchmarks and models) lacks principled justification. Third, using fundamentally different test distributions introduces suboptimal noise, as we empirically demonstrate in Appendix E.
+
+Xie et al. (2023) and Liu et al. (2025) leverage small proxy models (1 to 280M parameters) to optimize pre-training data mixture weights for larger target models (∼\sim7B), operating under the assumption that small-scale performance meaningfully correlates with large-scale performance. Both works rely on standard NLL or perplexity metrics, which we demonstrate to be suboptimal in § 3.1. Furthermore, their experiments are predominantly on non-emergent benchmarks (e.g., TriviaQA and HellaSwag), whereas our work specifically targets reasoning benchmarks that exhibit emergent behavior. Lastly, their approaches are specialized for optimizing pre-training data mixtures, whereas our method addresses the more general problem of predicting large model performance with small proxy models, enabling broader applications.
+
+Moreover, readers can view Prudêncio et al. (2024), Schellaert et al. (2025), Kipnis et al. (2025), and Pacchiardi et al. (2025) for some past works on LLM performance prediction, and evaluation. We acknowledge that alternative branches of the literature have studied predicting LLM performance.
+
+Minimal Compute Overhead.
+
+While rBridge introduces some additional costs, these are minor. First, is generating the gold reasoning trace RϕR^{\phi} via the frontier model. However, this represents a small one-time cost of under $10 per benchmark. To help the research community we plan to open-sourced our dataset, allowing future researchers to skip this cost for benchmarks we examine. Second, the automatic weighting mechanism (Fig. 1) incurs only a few seconds of CPU runtime per benchmark. Both overheads are negligible compared to the computational savings our method provides.
+
+rBridge is a Better Predictor of Large Scale Pre-training Performance on Reasoning.
+
+While we would expect the same metric to yield the greatest relationship and predictive power, our paper demonstrates that this is not the case. As visualized in Fig. 7(a) even as we scale the proxy model by 7×\times, 13×\times, it fails to achieve the performance levels of rBridge. Our work empirically demonstrates that improved alignment with the (1) pre-training evaluation objective, and the (2) task is key to successfully leveraging small models to proxy large model’s reasoning performance. Our ablative studies clearly indicate that each component (1, 2) of rBridge is valuable
+(Tab. 1, Fig. 7(b)).
+
+Significant Compute and Economic Cost Reduction.
+
+We observe definitive computational cost saving gains through rBridge. In our first experiment (i), we demonstrate that through rBridge proxy models that are 324.3×\times (proxy models 3.71200\frac{3.7}{1200} the size of target) smaller can be strong proxies for dataset ranking. From a computational perspective, rBridge achieve at least 100.2×\times compute savings against the best baseline in achieving the same ranking performance. In our second experiment (ii), we demonstrate that 13×\times and 32×\times smaller proxy models can be effectively used as proxies. We believe that rBridge’s utility extrapolates to much greater proxy-target model scale differences. It is also important to note that, by extension, rBridge has the potential to significantly reduce environmental footprint. This has meaningful societal impact as foundation model development has consequential environmental costs (Winsta, 2025; Morrison et al., 2025).
+
+Enabling Zero-shot Functional Relationship Transfer Across Datasets.
+
+To our knowledge, we are the first to show that the proxy-target function fitted on one pre-training dataset (as shown in experiment (ii)) can be successfully transferred to an alternative one, with no additional fitting. We observe that the improved relationship fitting of rBridge in experiment (ii)’s Tab. 2 extends to improved prediction (MAE) and ranking performance in Tab. 3. This saves mn×\frac{m}{n}\times compute as any additional pre-training dataset’s performance can be reasonably approximated.
+
+Practical Potential Application: Two-stage Dataset Optimization.
+
+Practitioners optimizing pre-training data navigate a vast candidate space of data sources and mixtures (Xie et al., 2023; Han et al., 2025; Liu et al., 2025). The experiments in § 4 provide a practically applicable framework for such dataset optimization that can be derived as a strong future work. [Stage 1] Given NN candidate datasets, following the setting of experiment (i) offers a cost-effective way to filter out N−kN-k poor datasets at e.g. <<100M proxy scale, reducing the candidate space to kk. With high decision accuracy of ∼\sim80% (Fig. 6), we can expect bad datasets to have been filtered out correctly. Using relatively easier reasoning benchmarks (e.g., ARC-C) suffices for filtering out weak datasets. This approach works because (1) strong candidates must also perform well on these tasks, and (2) their performance still correlates with more difficult ones (Fig. 12), even if they are not strong enough to serve as accurate predictors for ranking the downstream reasoning task. [Stage 2] For the remaining kk datasets, we train larger 1B-scale proxies following (ii) and (iii) to accurately rank them by predicting performance at the target scale (e.g., 32B). Although one training run at the target scale mm is needed, it is rare for practitioners to work without a baseline target model to improve upon.
+
+Denoting the required proxy and target compute as C1pC^{\text{p}}_{1} and C2pC^{\text{p}}_{2} for proxies and CtC^{\text{t}} for target, it can be assumed that these costs CC are directly proportional to model size (Kaplan et al., 2020). The required total compute under this framework is N​C1p+k​C2p+CtNC^{\text{p}}_{1}+kC^{\text{p}}_{2}+C^{\text{t}} compared to the naïve approach cost N​CtNC^{\text{t}}. Given that the cost reduction factor is N​CtN​C1p+k​C2p+Ct\frac{NC^{\text{t}}}{NC^{\text{p}}_{1}+kC^{\text{p}}_{2}+C^{\text{t}}}, and C1p,C2p≪CtC^{\text{p}}_{1},C^{\text{p}}_{2}\ll C^{\text{t}}, we can see how cost savings improve as the number of candidate datasets NN enlarge. Considering that the candidate space NN is very large in the real-world, this framework enables practitioners to optimize pre-training datasets at a fraction of the cost.
+
+5.1 Limitation and Future Direction
+
+We discuss several limitations of rBridge that present opportunities for future research. First, frontier models do not achieve perfect accuracy on reasoning tasks, potentially resulting in imperfect extracted reasoning trace RϕR^{\phi}. While we utilize all available RϕR^{\phi} without filtering and demonstrate substantial performance and efficiency gains. Our preliminary experiments showed minimal improvements from post-hoc filtering of incorrect generations. Future work could investigate more sophisticated quality assurance mechanisms, such as ensemble methods leveraging multiple frontier models.
+
+Second, frontier models occasionally fail to produce outputs in the required format for reasoning trace RϕR^{\phi} extraction. Our current approach provides one additional generation attempt before excluding the sample from training. This represents a limitation that future research could address through more robust prompt engineering, or ensembling multiple frontier models.
+
+Finally, while we present a potential framework for further practical application in § 5, the efficient and effective implementation of this system remains an open challenge. Future work can further explore how to best leverage the methodological contribution of rBridge (§ 3) and experimental robustness (§ 4) on more complex frameworks.
+
+6 Ethics Statement
+
+Our work conforms to the ICLR Code of Ethics. We report minor use of LLMs for polishing writing. All LLM-generated content has been reviewed and verified by the authors, who take full responsibility for the accuracy and integrity of the work presented.
+
+7 Reproducibility Statement
+
+Our method rBridge is fully reproducible using the information provided in this paper. The approach follows a straightforward process: applying a specific prompt to a frontier model, then computing our proposed negative log-likelihood as presented in Eq. (1) and illustrated in Fig. 1. We provide the exact prompt in Appendix B along with pseudocode (Alg. 1) for implementation. To further support reproducibility and benefit the research community, we open-sourced our dataset.
+
+8 Acknowledgment
+
+This research was fully funded by Trillion Labs. Se-Young Yun was partially supported by the Institute of Information & communications Technology Planning & Evaluation (IITP) grant funded by the Korea government (MSIT) (No. 2022-0-00871, Development of AI Autonomy and Knowledge Enhancement for AI Agent Collaboration).
+
+References
+
+Almazrouei et al. (2023)
+E. Almazrouei, H. Alobeidli, A. Alshamsi, A. Cappelli, R. Cojocaru, M. Debbah, É. Goffinet, D. Hesslow, J. Launay, Q. Malartic, et al.
+
+The falcon series of open language models.
+
+arXiv preprint arXiv:2311.16867.
+
+Cited by: §1.
+
+Arora et al. (2021)
+U. Arora, W. Huang, and H. He
+
+Types of out-of-distribution texts and how to detect them.
+
+In Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing,  M. Moens, X. Huang, L. Specia, and S. W. Yih (Eds.),
+
+Online and Punta Cana, Dominican Republic, pp. 10687–10701.
+
+External Links: Link,
+Document
+
+Cited by: §3.1.
+
+Brown et al. (1992)
+P. F. Brown, V. J. Della Pietra, P. V. deSouza, J. C. Lai, and R. L. Mercer
+
+Class-based n-gram models of natural language.
+
+Computational Linguistics 18 (4), pp. 467–480.
+
+External Links: Link
+
+Cited by: §3.1.
+
+Brown et al. (2020)
+T. B. Brown, B. Mann, N. Ryder, M. Subbiah, J. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, et al.
+
+Language models are few-shot learners.
+
+Advances in Neural Information Processing Systems 33, pp. 1877–1901.
+
+Cited by: §1.
+
+Chai and Draxler (2014)
+T. Chai and R. R. Draxler
+
+Root mean square error (rmse) or mean absolute error (mae)?–arguments against avoiding rmse in the literature.
+
+Geoscientific model development 7 (3), pp. 1247–1250.
+
+Cited by: §4.1.
+
+Che et al. (2018)
+Z. Che, S. Purushotham, K. Cho, D. Sontag, and Y. Liu
+
+Recurrent neural networks for multivariate time series with missing values.
+
+Scientific reports 8 (1), pp. 6085.
+
+Cited by: §4.1.
+
+Chen et al. (2021)
+M. Chen, J. Tworek, H. Jun, Q. Yuan, H. P. D. O. Pinto, J. Kaplan, H. Edwards, Y. Burda, N. Joseph, G. Brockman, et al.
+
+Evaluating large language models trained on code.
+
+arXiv preprint arXiv:2107.03374.
+
+Cited by: §4.1.
+
+Clark et al. (2018)
+P. Clark, I. Cowhey, O. Etzioni, T. Khot, A. Sabharwal, C. Schoenick, and O. Tafjord
+
+Think you have solved question answering? try arc, the ai2 reasoning challenge.
+
+arXiv preprint arXiv:1803.05457.
+
+Cited by: §4.1.
+
+Cobbe et al. (2021)
+K. Cobbe, V. Kosaraju, M. Bavarian, M. Chen, H. Jun, L. Kaiser, M. Plappert, J. Tworek, J. Hilton, R. Nakano, et al.
+
+Training verifiers to solve math word problems.
+
+arXiv preprint arXiv:2110.14168.
+
+Cited by: §1,
+§3.1.
+
+Cottier et al. (2024)
+B. Cottier, R. Rahman, L. Fattorini, N. Maslej, T. Besiroglu, and D. Owen
+
+The rising costs of training frontier ai models.
+
+arXiv preprint arXiv:2405.21015.
+
+Cited by: §1.
+
+DeepSeek-AI et al. (2025)
+DeepSeek-AI, A. Liu, B. Feng, B. Xue, B. Wang, B. Wu, C. Lu, C. Zhao, C. Deng, C. Zhang, C. Ruan, D. Dai, D. Guo, D. Yang, D. Chen, D. Ji, E. Li, F. Lin, F. Dai, F. Luo, G. Hao, G. Chen, G. Li, H. Zhang, H. Bao, H. Xu, H. Wang, H. Zhang, H. Ding, H. Xin, H. Gao, H. Li, H. Qu, J. L. Cai, J. Liang, J. Guo, J. Ni, J. Li, J. Wang, J. Chen, J. Chen, J. Yuan, J. Qiu, J. Li, J. Song, K. Dong, K. Hu, K. Gao, K. Guan, K. Huang, K. Yu, L. Wang, L. Zhang, L. Xu, L. Xia, L. Zhao, L. Wang, L. Zhang, M. Li, M. Wang, M. Zhang, M. Zhang, M. Tang, M. Li, N. Tian, P. Huang, P. Wang, P. Zhang, Q. Wang, Q. Zhu, Q. Chen, Q. Du, R. J. Chen, R. L. Jin, R. Ge, R. Zhang, R. Pan, R. Wang, R. Xu, R. Zhang, R. Chen, S. S. Li, S. Lu, S. Zhou, S. Chen, S. Wu, S. Ye, S. Ye, S. Ma, S. Wang, S. Zhou, S. Yu, S. Zhou, S. Pan, T. Wang, T. Yun, T. Pei, T. Sun, W. L. Xiao, W. Zeng, W. Zhao, W. An, W. Liu, W. Liang, W. Gao, W. Yu, W. Zhang, X. Q. Li, X. Jin, X. Wang, X. Bi, X. Liu, X. Wang, X. Shen, X. Chen, X. Zhang, X. Chen, X. Nie, X. Sun, X. Wang, X. Cheng, X. Liu, X. Xie, X. Liu, X. Yu, X. Song, X. Shan, X. Zhou, X. Yang, X. Li, X. Su, X. Lin, Y. K. Li, Y. Q. Wang, Y. X. Wei, Y. X. Zhu, Y. Zhang, Y. Xu, Y. Xu, Y. Huang, Y. Li, Y. Zhao, Y. Sun, Y. Li, Y. Wang, Y. Yu, Y. Zheng, Y. Zhang, Y. Shi, Y. Xiong, Y. He, Y. Tang, Y. Piao, Y. Wang, Y. Tan, Y. Ma, Y. Liu, Y. Guo, Y. Wu, Y. Ou, Y. Zhu, Y. Wang, Y. Gong, Y. Zou, Y. He, Y. Zha, Y. Xiong, Y. Ma, Y. Yan, Y. Luo, Y. You, Y. Liu, Y. Zhou, Z. F. Wu, Z. Z. Ren, Z. Ren, Z. Sha, Z. Fu, Z. Xu, Z. Huang, Z. Zhang, Z. Xie, Z. Zhang, Z. Hao, Z. Gou, Z. Ma, Z. Yan, Z. Shao, Z. Xu, Z. Wu, Z. Zhang, Z. Li, Z. Gu, Z. Zhu, Z. Liu, Z. Li, Z. Xie, Z. Song, Z. Gao, and Z. Pan
+
+DeepSeek-v3 technical report.
+
+External Links: 2412.19437,
+Link
+
+Cited by: §1.
+
+Dong et al. (2019)
+L. Dong, N. Yang, W. Wang, F. Wei, X. Liu, Y. Wang, J. Gao, M. Zhou, and H. Hon
+
+Unified language model pre-training for natural language understanding and generation.
+
+In Advances in Neural Information Processing Systems,  H. Wallach, H. Larochelle, A. Beygelzimer, F. d'Alché-Buc, E. Fox, and R. Garnett (Eds.),
+
+Vol. 32, pp. .
+
+External Links: Link
+
+Cited by: §1.
+
+Du et al. (2024)
+Z. Du, A. Zeng, Y. Dong, and J. Tang
+
+Understanding emergent abilities of language models from the loss perspective.
+
+In Advances in Neural Information Processing Systems,  A. Globerson, L. Mackey, D. Belgrave, A. Fan, U. Paquet, J. Tomczak, and C. Zhang (Eds.),
+
+Vol. 37, pp. 53138–53167.
+
+External Links: Link
+
+Cited by: §1.
+
+Gonen et al. (2023)
+H. Gonen, S. Iyer, T. Blevins, N. A. Smith, and L. Zettlemoyer
+
+Demystifying prompts in language models via perplexity estimation.
+
+In The 2023 Conference on Empirical Methods in Natural Language Processing,
+
+External Links: Link
+
+Cited by: §3.1.
+
+Grattafiori et al. (2024)
+A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan, A. Yang, A. Fan, A. Goyal, A. Hartshorn, A. Yang, A. Mitra, A. Sravankumar, A. Korenev, A. Hinsvark, A. Rao, A. Zhang, A. Rodriguez, A. Gregerson, A. Spataru, B. Roziere, B. Biron, B. Tang, B. Chern, C. Caucheteux, C. Nayak, C. Bi, C. Marra, C. McConnell, C. Keller, C. Touret, C. Wu, C. Wong, C. C. Ferrer, C. Nikolaidis, D. Allonsius, D. Song, D. Pintz, D. Livshits, D. Wyatt, D. Esiobu, D. Choudhary, D. Mahajan, D. Garcia-Olano, D. Perino, D. Hupkes, E. Lakomkin, E. AlBadawy, E. Lobanova, E. Dinan, E. M. Smith, F. Radenovic, F. Guzmán, F. Zhang, G. Synnaeve, G. Lee, G. L. Anderson, G. Thattai, G. Nail, G. Mialon, G. Pang, G. Cucurell, H. Nguyen, H. Korevaar, H. Xu, H. Touvron, I. Zarov, I. A. Ibarra, I. Kloumann, I. Misra, I. Evtimov, J. Zhang, J. Copet, J. Lee, J. Geffert, J. Vranes, J. Park, J. Mahadeokar, J. Shah, J. van der Linde, J. Billock, J. Hong, J. Lee, J. Fu, J. Chi, J. Huang, J. Liu, J. Wang, J. Yu, J. Bitton, J. Spisak, J. Park, J. Rocca, J. Johnstun, J. Saxe, J. Jia, K. V. Alwala, K. Prasad, K. Upasani, K. Plawiak, K. Li, K. Heafield, K. Stone, K. El-Arini, K. Iyer, K. Malik, K. Chiu, K. Bhalla, K. Lakhotia, L. Rantala-Yeary, L. van der Maaten, L. Chen, L. Tan, L. Jenkins, L. Martin, L. Madaan, L. Malo, L. Blecher, L. Landzaat, L. de Oliveira, M. Muzzi, M. Pasupuleti, M. Singh, M. Paluri, M. Kardas, M. Tsimpoukelli, M. Oldham, M. Rita, M. Pavlova, M. Kambadur, M. Lewis, M. Si, M. K. Singh, M. Hassan, N. Goyal, N. Torabi, N. Bashlykov, N. Bogoychev, N. Chatterji, N. Zhang, O. Duchenne, O. Çelebi, P. Alrassy, P. Zhang, P. Li, P. Vasic, P. Weng, P. Bhargava, P. Dubal, P. Krishnan, P. S. Koura, P. Xu, Q. He, Q. Dong, R. Srinivasan, R. Ganapathy, R. Calderer, R. S. Cabral, R. Stojnic, R. Raileanu, R. Maheswari, R. Girdhar, R. Patel, R. Sauvestre, R. Polidoro, R. Sumbaly, R. Taylor, R. Silva, R. Hou, R. Wang, S. Hosseini, S. Chennabasappa, S. Singh, S. Bell, S. S. Kim, S. Edunov, S. Nie, S. Narang, S. Raparthy, S. Shen, S. Wan, S. Bhosale, S. Zhang, S. Vandenhende, S. Batra, S. Whitman, S. Sootla, S. Collot, S. Gururangan, S. Borodinsky, T. Herman, T. Fowler, T. Sheasha, T. Georgiou, T. Scialom, T. Speckbacher, T. Mihaylov, T. Xiao, U. Karn, V. Goswami, V. Gupta, V. Ramanathan, V. Kerkez, V. Gonguet, V. Do, V. Vogeti, V. Albiero, V. Petrovic, W. Chu, W. Xiong, W. Fu, W. Meers, X. Martinet, X. Wang, X. Wang, X. E. Tan, X. Xia, X. Xie, X. Jia, X. Wang, Y. Goldschlag, Y. Gaur, Y. Babaei, Y. Wen, Y. Song, Y. Zhang, Y. Li, Y. Mao, Z. D. Coudert, Z. Yan, Z. Chen, Z. Papakipos, A. Singh, A. Srivastava, A. Jain, A. Kelsey, A. Shajnfeld, A. Gangidi, A. Victoria, A. Goldstand, A. Menon, A. Sharma, A. Boesenberg, A. Baevski, A. Feinstein, A. Kallet, A. Sangani, A. Teo, A. Yunus, A. Lupu, A. Alvarado, A. Caples, A. Gu, A. Ho, A. Poulton, A. Ryan, A. Ramchandani, A. Dong, A. Franco, A. Goyal, A. Saraf, A. Chowdhury, A. Gabriel, A. Bharambe, A. Eisenman, A. Yazdan, B. James, B. Maurer, B. Leonhardi, B. Huang, B. Loyd, B. D. Paola, B. Paranjape, B. Liu, B. Wu, B. Ni, B. Hancock, B. Wasti, B. Spence, B. Stojkovic, B. Gamido, B. Montalvo, C. Parker, C. Burton, C. Mejia, C. Liu, C. Wang, C. Kim, C. Zhou, C. Hu, C. Chu, C. Cai, C. Tindal, C. Feichtenhofer, C. Gao, D. Civin, D. Beaty, D. Kreymer, D. Li, D. Adkins, D. Xu, D. Testuggine, D. David, D. Parikh, D. Liskovich, D. Foss, D. Wang, D. Le, D. Holland, E. Dowling, E. Jamil, E. Montgomery, E. Presani, E. Hahn, E. Wood, E. Le, E. Brinkman, E. Arcaute, E. Dunbar, E. Smothers, F. Sun, F. Kreuk, F. Tian, F. Kokkinos, F. Ozgenel, F. Caggioni, F. Kanayet, F. Seide, G. M. Florez, G. Schwarz, G. Badeer, G. Swee, G. Halpern, G. Herman, G. Sizov, Guangyi, Zhang, G. Lakshminarayanan, H. Inan, H. Shojanazeri, H. Zou, H. Wang, H. Zha, H. Habeeb, H. Rudolph, H. Suk, H. Aspegren, H. Goldman, H. Zhan, I. Damlaj, I. Molybog, I. Tufanov, I. Leontiadis, I. Veliche, I. Gat, J. Weissman, J. Geboski, J. Kohli, J. Lam, J. Asher, J. Gaya, J. Marcus, J. Tang, J. Chan, J. Zhen, J. Reizenstein, J. Teboul, J. Zhong, J. Jin, J. Yang, J. Cummings, J. Carvill, J. Shepard, J. McPhie, J. Torres, J. Ginsburg, J. Wang, K. Wu, K. H. U, K. Saxena, K. Khandelwal, K. Zand, K. Matosich, K. Veeraraghavan, K. Michelena, K. Li, K. Jagadeesh, K. Huang, K. Chawla, K. Huang, L. Chen, L. Garg, L. A, L. Silva, L. Bell, L. Zhang, L. Guo, L. Yu, L. Moshkovich, L. Wehrstedt, M. Khabsa, M. Avalani, M. Bhatt, M. Mankus, M. Hasson, M. Lennie, M. Reso, M. Groshev, M. Naumov, M. Lathi, M. Keneally, M. Liu, M. L. Seltzer, M. Valko, M. Restrepo, M. Patel, M. Vyatskov, M. Samvelyan, M. Clark, M. Macey, M. Wang, M. J. Hermoso, M. Metanat, M. Rastegari, M. Bansal, N. Santhanam, N. Parks, N. White, N. Bawa, N. Singhal, N. Egebo, N. Usunier, N. Mehta, N. P. Laptev, N. Dong, N. Cheng, O. Chernoguz, O. Hart, O. Salpekar, O. Kalinli, P. Kent, P. Parekh, P. Saab, P. Balaji, P. Rittner, P. Bontrager, P. Roux, P. Dollar, P. Zvyagina, P. Ratanchandani, P. Yuvraj, Q. Liang, R. Alao, R. Rodriguez, R. Ayub, R. Murthy, R. Nayani, R. Mitra, R. Parthasarathy, R. Li, R. Hogan, R. Battey, R. Wang, R. Howes, R. Rinott, S. Mehta, S. Siby, S. J. Bondu, S. Datta, S. Chugh, S. Hunt, S. Dhillon, S. Sidorov, S. Pan, S. Mahajan, S. Verma, S. Yamamoto, S. Ramaswamy, S. Lindsay, S. Lindsay, S. Feng, S. Lin, S. C. Zha, S. Patil, S. Shankar, S. Zhang, S. Zhang, S. Wang, S. Agarwal, S. Sajuyigbe, S. Chintala, S. Max, S. Chen, S. Kehoe, S. Satterfield, S. Govindaprasad, S. Gupta, S. Deng, S. Cho, S. Virk, S. Subramanian, S. Choudhury, S. Goldman, T. Remez, T. Glaser, T. Best, T. Koehler, T. Robinson, T. Li, T. Zhang, T. Matthews, T. Chou, T. Shaked, V. Vontimitta, V. Ajayi, V. Montanez, V. Mohan, V. S. Kumar, V. Mangla, V. Ionescu, V. Poenaru, V. T. Mihailescu, V. Ivanov, W. Li, W. Wang, W. Jiang, W. Bouaziz, W. Constable, X. Tang, X. Wu, X. Wang, X. Wu, X. Gao, Y. Kleinman, Y. Chen, Y. Hu, Y. Jia, Y. Qi, Y. Li, Y. Zhang, Y. Zhang, Y. Adi, Y. Nam, Yu, Wang, Y. Zhao, Y. Hao, Y. Qian, Y. Li, Y. He, Z. Rait, Z. DeVito, Z. Rosnbrick, Z. Wen, Z. Yang, Z. Zhao, and Z. Ma
+
+The llama 3 herd of models.
+
+External Links: 2407.21783,
+Link
+
+Cited by: §1.
+
+Gu et al. (2025)
+Y. Gu, O. Tafjord, B. Kuehl, D. Haddad, J. Dodge, and H. Hajishirzi
+
+OLMES: a standard for language model evaluations.
+
+In Findings of the Association for Computational Linguistics: NAACL 2025,  L. Chiruzzo, A. Ritter, and L. Wang (Eds.),
+
+Albuquerque, New Mexico, pp. 5005–5033.
+
+External Links: Link,
+Document,
+ISBN 979-8-89176-195-7
+
+Cited by: §4.1.
+
+Han et al. (2025)
+S. Han, J. Suk, S. An, H. Kim, K. Kim, W. Yang, S. Choi, and J. Shin
+
+Trillion 7b technical report.
+
+arXiv preprint arXiv:2504.15431.
+
+Cited by: §C.4,
+§1,
+§1,
+§5.
+
+Hendrycks et al. (2021a)
+D. Hendrycks, C. Burns, S. Basart, A. Zou, M. Mazeika, D. Song, and J. Steinhardt
+
+Measuring massive multitask language understanding.
+
+In International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: §1.
+
+Hendrycks et al. (2021b)
+D. Hendrycks, C. Burns, S. Kadavath, A. Arora, S. Basart, E. Tang, D. Song, and J. Steinhardt
+
+Measuring mathematical problem solving with the MATH dataset.
+
+In Thirty-fifth Conference on Neural Information Processing Systems Datasets and Benchmarks Track (Round 2),
+
+External Links: Link
+
+Cited by: §3.1.
+
+Hoffmann et al. (2022a)
+J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. de las Casas, L. A. Hendricks, J. Welbl, A. Clark, T. Hennigan, E. Noland, K. Millican, G. van den Driessche, B. Damoc, A. Guy, S. Osindero, K. Simonyan, E. Elsen, O. Vinyals, J. W. Rae, and L. Sifre
+
+An empirical analysis of compute-optimal large language model training.
+
+In Advances in Neural Information Processing Systems,  A. H. Oh, A. Agarwal, D. Belgrave, and K. Cho (Eds.),
+
+External Links: Link
+
+Cited by: §1.
+
+Hoffmann et al. (2022b)
+J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. de Las Casas, L. A. Hendricks, J. Welbl, J. Uesato, J. Bae, J. Gbp, S. Gowal, A. Gane, A. Lazaridou, A. Mckinnon, T. Roman, O. Vinyals, L. Sifre, A. van den Oord, E. Elsen, R. Clark, T. Ring, and H. Hrorbjartsson
+
+Training compute-optimal large language models.
+
+In Advances in Neural Information Processing Systems,  S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (Eds.),
+
+Vol. 35, pp. 30433–30448.
+
+External Links: Link
+
+Cited by: §1.
+
+Hu et al. (2024)
+S. Hu, Y. Tu, X. Han, G. Cui, C. He, W. Zhao, X. Long, Z. Zheng, Y. Fang, Y. Huang, X. Zhang, Z. L. Thai, C. Wang, Y. Yao, C. Zhao, J. Zhou, J. Cai, Z. Zhai, N. Ding, C. Jia, G. Zeng, dahai li, Z. Liu, and M. Sun
+
+MiniCPM: unveiling the potential of small language models with scalable training strategies.
+
+In First Conference on Language Modeling,
+
+External Links: Link
+
+Cited by: §1.
+
+Joshi et al. (2017)
+M. Joshi, E. Choi, D. Weld, and L. Zettlemoyer
+
+TriviaQA: a large scale distantly supervised challenge dataset for reading comprehension.
+
+In Proceedings of the 55th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),  R. Barzilay and M. Kan (Eds.),
+
+Vancouver, Canada, pp. 1601–1611.
+
+External Links: Link,
+Document
+
+Cited by: §1.
+
+Kaplan et al. (2020)
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei
+
+Scaling laws for neural language models.
+
+arXiv preprint arXiv:2001.08361.
+
+Cited by: §1,
+§4.1,
+§5.
+
+Khandelwal et al. (2024)
+A. Khandelwal, T. Yun, N. V. Nayak, J. Merullo, S. H. Bach, C. Sun, and E. Pavlick
+
+100 k or 100 days: trade-offs when pre-training with academic resources.
+
+arXiv preprint arXiv:2410.23261.
+
+Cited by: §1.
+
+Kipnis et al. (2025)
+A. Kipnis, K. Voudouris, L. M. S. Buschoff, and E. Schulz
+
+Metabench - a sparse benchmark of reasoning and knowledge in large language models.
+
+In The Thirteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: §5.
+
+Kulal et al. (2019)
+S. Kulal, P. Pasupat, K. Chandra, M. Lee, O. Padon, A. Aiken, and P. S. Liang
+
+SPoC: search-based pseudocode to code.
+
+In Advances in Neural Information Processing Systems,  H. Wallach, H. Larochelle, A. Beygelzimer, F. d'Alché-Buc, E. Fox, and R. Garnett (Eds.),
+
+Vol. 32, pp. .
+
+External Links: Link
+
+Cited by: §4.1.
+
+Kydlíček et al. (2025)
+H. Kydlíček, G. Penedo, and L. von Werra
+
+FinePDFs.
+
+ Hugging Face.
+
+Note: https://huggingface.co/datasets/HuggingFaceFW/finepdfs
+
+Cited by: §3.2.
+
+Lee et al. (2020)
+J. Lee, W. Yoon, S. Kim, D. Kim, S. Kim, C. H. So, and J. Kang
+
+BioBERT: a pre-trained biomedical language representation model for biomedical text mining.
+
+Bioinformatics 36 (4), pp. 1234–1240.
+
+Cited by: §4.1.
+
+Liu et al. (2025)
+Q. Liu, X. Zheng, N. Muennighoff, G. Zeng, L. Dou, T. Pang, J. Jiang, and M. Lin
+
+RegMix: data mixture as regression for language model pre-training.
+
+In The Thirteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: §4.1,
+§5,
+§5.
+
+Magnusson et al. (2025)
+I. Magnusson, N. Tai, B. Bogin, D. Heineman, J. D. Hwang, L. Soldaini, A. Bhagia, J. Liu, D. Groeneveld, O. Tafjord, N. A. Smith, P. W. Koh, and J. Dodge
+
+DataDecide: how to predict best pretraining data with small experiments.
+
+In Forty-second International Conference on Machine Learning,
+
+External Links: Link
+
+Cited by: §C.2,
+§1,
+§4.1,
+§4.1,
+§4.1.
+
+Morrison et al. (2025)
+J. Morrison, C. Na, J. Fernandez, T. Dettmers, E. Strubell, and J. Dodge
+
+Holistically evaluating the environmental impact of creating language models.
+
+In The Thirteenth International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: §5.
+
+OLMo et al. (2024)
+T. OLMo, P. Walsh, L. Soldaini, D. Groeneveld, K. Lo, S. Arora, A. Bhagia, Y. Gu, S. Huang, M. Jordan, et al.
+
+2 olmo 2 furious.
+
+arXiv preprint arXiv:2501.00656.
+
+Cited by: §C.3,
+Figure 2,
+§4.1.
+
+Pacchiardi et al. (2025)
+L. Pacchiardi, K. Voudouris, B. Slater, F. Martínez-Plumed, J. Hernandez-Orallo, L. Zhou, and W. Schellaert
+
+PredictaBoard: benchmarking LLM score predictability.
+
+In Findings of the Association for Computational Linguistics: ACL 2025,  W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+
+Vienna, Austria, pp. 15245–15266.
+
+External Links: Link,
+Document,
+ISBN 979-8-89176-256-5
+
+Cited by: §5.
+
+Penedo et al. (2024)
+G. Penedo, H. Kydlíček, L. B. allal, A. Lozhkov, M. Mitchell, C. Raffel, L. Von Werra, and T. Wolf
+
+The fineweb datasets: decanting the web for the finest text data at scale.
+
+In Advances in Neural Information Processing Systems,  A. Globerson, L. Mackey, D. Belgrave, A. Fan, U. Paquet, J. Tomczak, and C. Zhang (Eds.),
+
+Vol. 37, pp. 30811–30849.
+
+External Links: Link
+
+Cited by: §3.2.
+
+Prudêncio et al. (2024)
+R. B. C. Prudêncio, A. C. Lorena, T. Silva-Filho, P. Drapal, and M. G. Valeriano
+
+Assessor models for explaining instance hardness in classification problems.
+
+In 2024 International Joint Conference on Neural Networks (IJCNN),
+
+Vol. , pp. 1–8.
+
+External Links: Document
+
+Cited by: §5.
+
+Radford et al. (2018)
+A. Radford, K. Narasimhan, T. Salimans, and I. Sutskever
+
+Improving language understanding by generative pre-training.
+
+Cited by: §1.
+
+Radford et al. (2019)
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, and I. Sutskever
+
+Language models are unsupervised multitask learners.
+
+OpenAI.
+
+Cited by: §1.
+
+Schaeffer et al. (2023)
+R. Schaeffer, B. Miranda, and S. Koyejo
+
+Are emergent abilities of large language models a mirage?.
+
+In Advances in Neural Information Processing Systems,  A. Oh, T. Naumann, A. Globerson, K. Saenko, M. Hardt, and S. Levine (Eds.),
+
+Vol. 36, pp. 55565–55581.
+
+External Links: Link
+
+Cited by: §4.1.
+
+Schellaert et al. (2025)
+W. Schellaert, F. Martínez-Plumed, and J. Hernández-Orallo
+
+Analysing the predictability of language model performance.
+
+ACM Trans. Intell. Syst. Technol. 16 (2).
+
+External Links: ISSN 2157-6904,
+Link,
+Document
+
+Cited by: §5.
+
+Snell et al. (2024)
+C. V. Snell, E. Wallace, D. Klein, and S. Levine
+
+Predicting emergent capabilities by finetuning.
+
+In First Conference on Language Modeling,
+
+External Links: Link
+
+Cited by: §4.1.
+
+Talmor et al. (2019)
+A. Talmor, J. Herzig, N. Lourie, and J. Berant
+
+CommonsenseQA: a question answering challenge targeting commonsense knowledge.
+
+In Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers),  J. Burstein, C. Doran, and T. Solorio (Eds.),
+
+Minneapolis, Minnesota, pp. 4149–4158.
+
+External Links: Link,
+Document
+
+Cited by: §4.1.
+
+Team (2025)
+M. Team
+
+MiniCPM4: ultra-efficient llms on end devices.
+
+arXiv preprint arXiv:2506.07900.
+
+Cited by: §C.3,
+§3.1.
+
+Wang et al. (2024)
+Y. Wang, X. Ma, G. Zhang, Y. Ni, A. Chandra, S. Guo, W. Ren, A. Arulraj, X. He, Z. Jiang, T. Li, M. Ku, K. Wang, A. Zhuang, R. Fan, X. Yue, and W. Chen
+
+MMLU-pro: a more robust and challenging multi-task language understanding benchmark.
+
+In The Thirty-eight Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+
+External Links: Link
+
+Cited by: §4.1.
+
+Wei et al. (2022a)
+J. Wei, Y. Tay, R. Bommasani, C. Raffel, B. Zoph, S. Borgeaud, D. Yogatama, M. Bosma, D. Zhou, D. Metzler, E. H. Chi, T. Hashimoto, O. Vinyals, P. Liang, J. Dean, and W. Fedus
+
+Emergent abilities of large language models.
+
+Transactions on Machine Learning Research.
+
+Note: Survey Certification
+
+External Links: ISSN 2835-8856,
+Link
+
+Cited by: §1.
+
+Wei et al. (2022b)
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, b. ichter, F. Xia, E. Chi, Q. V. Le, and D. Zhou
+
+Chain-of-thought prompting elicits reasoning in large language models.
+
+In Advances in Neural Information Processing Systems,  S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (Eds.),
+
+Vol. 35, pp. 24824–24837.
+
+External Links: Link
+
+Cited by: Appendix C,
+Figure 1,
+§1,
+§3.1.
+
+Winsta (2025)
+J. Winsta
+
+The hidden costs of ai: a review of energy, e-waste, and inequality in model development.
+
+arXiv preprint arXiv:2507.09611.
+
+Cited by: §5.
+
+Witten and Frank (2002)
+I. H. Witten and E. Frank
+
+Data mining: practical machine learning tools and techniques with java implementations.
+
+Acm Sigmod Record 31 (1), pp. 76–77.
+
+Cited by: §3.2.
+
+Xiao et al. (2024)
+C. Xiao, J. Cai, W. Zhao, G. Zeng, B. Lin, J. Zhou, Z. Zheng, X. Han, Z. Liu, and M. Sun
+
+Densing law of llms.
+
+arXiv preprint arXiv:2412.04315.
+
+Cited by: §3.1.
+
+Xie et al. (2023)
+S. M. Xie, H. Pham, X. Dong, N. Du, H. Liu, Y. Lu, P. S. Liang, Q. V. Le, T. Ma, and A. W. Yu
+
+Doremi: optimizing data mixtures speeds up language model pretraining.
+
+Advances in Neural Information Processing Systems 36, pp. 69798–69818.
+
+Cited by: §4.1,
+§5,
+§5.
+
+Zellers et al. (2019)
+R. Zellers, A. Holtzman, Y. Bisk, A. Farhadi, and Y. Choi
+
+HellaSwag: can a machine really finish your sentence?.
+
+In Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics,  A. Korhonen, D. Traum, and L. Màrquez (Eds.),
+
+Florence, Italy, pp. 4791–4800.
+
+External Links: Link,
+Document
+
+Cited by: §1.
+
+Zhang et al. (2024)
+B. Zhang, Y. Yan, B. Yang, Y. Xue, and G. Liu
+
+Predictable emergent abilities of llms: proxy tasks are all you need.
+
+arXiv preprint arXiv:2412.07111.
+
+Cited by: §5.
+
+Appendix
+
+Appendix A Additional results on noisy small scale models
+
+Refer to Fig. 8.
+
+(a) Pre-training progress on 1B and 7B model
+
+(b) Pre-training progress on 13B and 32B model
+
+Figure 8: Given the same data source, smaller models exhibit significantly more noise and occasionally provide the wrong direction, making it challenging to use smaller models to proxy larger model performance. R2 values are derived from linear curve fitting. MMLU corresponds to MMLU Pro (STEM).
+
+Appendix B rBridge Pseudocode
+
+Pseudocode.
+
+The pseudocode is available in Alg. 1. We recommend viewing with Fig. 1 to build intuition. Recall that xx is an input from the benchmark dataset’s validation or test we want to evaluate. Recall that πp,πϕ\pi^{\text{p}},\pi^{\phi} are the proxy, and frontier LMs, respectively. ii denotes index of token τ\tau. τp\tau^{\text{p}} denotes the token tokenized using πp\pi^{\text{p}}’s tokenizer. Exact prompt and extraction used in Line 1 is available in prompt.
+
+Algorithm 1  rBridge
+
+Input: x,πp,πϕx,\pi^{\text{p}},\pi^{\phi}
+
+/* Step 1: Extract reasoning trace and token-level confidence from frontier model  */
+
+              1
+            Rϕ,p⁡(Rϕ),Aϕ←πϕ​(x)R^{\phi},p(R^{\phi}),A^{\phi}\leftarrow\pi^{\phi}(x) ;
+
+/* Step 2: Discard answer label, and compute normalized rBridge NLL  */
+
+              2
+            w←[]w\leftarrow[];
+
+              3
+            for each token τip\tau_{i}^{\text{p}} tokenizing RϕR^{\phi} do
+
+   
+              4
+            wi←w_{i}\leftarrowMean (pϕ(letter∈τip{}_{\text{letter}\in\tau_{i}^{\text{p}}}(p^{\phi}(letter)) from OPENp⁡(Rϕ))p(R^{\phi})) ;
+
+   
+              5
+            w.append​(wi)w.\text{append}(w_{i})
+
+              6
+            rBridge ←[]\leftarrow[];
+
+              7
+            for each token τip\tau_{i}^{\text{p}} tokenizing RϕR^{\phi} do
+
+   
+              8
+            NLL←−log ​pp​(τip)∼πp\textnormal{NLL}\leftarrow-\textnormal{log }p^{\text{p}}(\tau_{i}^{\text{p}})\sim\pi^{\text{p}} ;
+
+   
+              9
+            rBridge.append(NLL⋅w​[i]−min​(w)max​(w)−min​(w))(\text{NLL}\cdot\frac{w[i]-\text{min}(w)}{\text{max}(w)-\text{min}(w)});
+
+              10
+            rBridge ←Mean​(rBridge)\leftarrow\text{Mean}(\textsc{rBridge});
+
+Return: rBridge
+
+Prompt.
+
+Here is the prompt we use to generate RϕR^{\phi}. We use greedy decoding. Brackets [] indicate dynamic insertions depending on the benchmark and question. We extract the value for key “reasoning” to attain RϕR^{\phi}.
+
+Prompt to Frontier Model
+
+System: You are a helpful assistant that solves [task] problems.
+User: [question]
+Respond ONLY with a JSON object in this exact format:
+{ “reasoning”: “your step by step reasoning”, “final_answer”: “your final answer” }
+
+Appendix C Further Experimental Details
+
+Common Evaluation Setting.
+
+All evaluations are done using 5-shot CoT (Wei et al., 2022b).
+
+C.1 Hardware
+
+We use A100 80G, H100 and H200 nodes and numerous terabytes of disk storage for experiments. For pre-training, we use 256 H100 GPUs with HBM3. For other hardware like CPU and RAM we use commonly available ones, as these hardware did not induce any bottlenecks.
+
+C.2 Experiment (i) Additional Details
+
+All proxy models used is the default seed as provided in Magnusson et al. (2025). We do not use multi-seed averaging for the proxy as this significantly increases compute cost. We exactly follow Magnusson et al. (2025) on every other aspect of experiments, using their open-source assets where available. All intermediary checkpoints are as available from Magnusson et al. (2025).
+
+C.3 Experiment (ii) Additional Details
+
+Additional Baseline Details.
+
+iSFT results are unavailable for MMLU Pro (STEM) and HumanEval as these benchmarks do not provide an SFT set.
+
+Frontier Model’s RϕR^{\phi}.
+
+Following Team (2025), we use GPT 4o to generate RϕR^{\phi}. We tested Claude 3.5 Sonnet and Gemini 2.5 Pro and found no meaningful performance difference. We have not tested this method on long CoT models.
+
+Pre-training and Post-training Details.
+
+Unless stated otherwise, for pre-training, we fully follow OLMo 2 (OLMo et al., 2024), and use their checkpoints where available. For SFT post-training we use the settings in Tab. 4.
+
+Table 4: Hyperparameters for SFT
+
+Hyperparameter
+Value
+
+Epoch
+1
+
+Learning Rate
+1×10−51\times 10^{-5}
+
+Warmup Ratio
+0.1
+
+Batch Size
+64
+
+C.4 Experiment (iii) Additional Details
+
+Alternative Pre-training Dataset 𝒟′\mathcal{D}^{\prime}.
+
+For the alternative pre-training dataset 𝒟′\mathcal{D}^{\prime} described in experiment (iii), we closely follow the setup described in Han et al. (2025), but exclusively use publicly-available datasets. The training data follows an 8.5:1:0.5 ratio of English:multilingual:math/code, where the English portion consists of DCLM and FineWeb-Edu in equal proportions, and the multilingual portion comprises Korean, Chinese, and Japanese dumps of FineWeb and DCLM pipeline-processed Common Crawl filtered for Korean.
+
+Benchmark Choice.
+
+We use the same benchmarks presented in (ii), excluding HumanEval, as our extraction method on the alternative dataset 𝒟′\mathcal{D}^{\prime} achieved 0% p@1.
+
+Appendix D Additional Experimental Results
+
+Refer to Fig. 9 and 10 for extended curve fitting visualization examples. Refer to Tab. 5 for all 1B →\rightarrow 13B (Pre-to-Post) benchmark results. MMLU Pro (STEM) and HumanEval are not included as they do not have a designated SFT set. Refer to Tab. 6 for all 1B →\rightarrow 32B (Pre-to-Pre) benchmark results. Refer to Fig. 11 for Kendall Tau results.
+
+(a) Target metric Acc. as the proxy metric at 1B on CQA.
+
+(b) rBridge as the proxy metric at 1B on CQA.
+ 
+
+(c) Target metric Acc. as the proxy metric at 1B on ARC-C.
+
+(d) rBridge as the proxy metric at 1B on ARC-C.
+ 
+
+(e) Target metric Acc. as the proxy metric at 1B on MATH500.
+
+(f) rBridge as the proxy metric at 1B on MATH500.
+ 
+
+(g) Target metric Acc. as the proxy metric at 1B on GSM8K.
+
+(h) rBridge as the proxy metric at 1B on GSM8K.
+ 
+
+Figure 9: Example visualization from a fold of proxy-target relationship study at 1B →\rightarrow 13B on CQA, ARC-C, MATH500, and GSM8K. Each data point represents equal trained tokens for the proxy and target model.
+
+(a) Target metric Acc. as the proxy metric at 1B.
+
+(b) rBridge as the proxy metric at 1B.
+
+Figure 10: Example visualization from a fold of proxy-target relationship study at 1B →\rightarrow 13B on HumanEval. Each data point represents equal trained tokens for the proxy and target model.
+
+Benchmark
+Method:
+Acc./p@1
+iSFT
+TED
+MPCA
+NLL
+RϕR^{\phi}
+rBridge
+
+GSM8K
+Train R2
+0.363
+0.385
+0.565
+0.129
+0.868
+0.951
+0.956
+
+Test MAE
+5.807
+5.536
+7.054
+79.761
+3.302
+1.715
+1.616
+
+MATH500
+Train R2
+0.088
+0.128
+0.199
+0.182
+0.557
+0.544
+0.555
+
+Test MAE
+1.178
+0.888
+0.805
+0.849
+0.692
+0.609
+0.605
+
+ARC-C
+Train R2
+0.187
+0.153
+0.522
+0.331
+0.160
+0.938
+0.964
+
+Test MAE
+6.921
+8.317
+6.248
+22.685
+6.679
+1.590
+1.279
+
+CQA
+Train R2
+0.677
+0.543
+0.783
+0.385
+0.068
+0.845
+0.910
+
+Test MAE
+3.593
+6.264
+2.837
+4.952
+5.055
+2.283
+1.715
+
+Average Train R2 (↑\uparrow)
+0.329
+0.302
+0.517
+0.257
+0.413
+0.820
+0.846
+
+Average Test MAE (↓\downarrow)
+4.375
+5.251
+4.236
+27.062
+3.932
+1.549
+1.304
+
+Table 5: Detailed results of 1B →\rightarrow 13B+SFT (Pre-to-Post). Train fitting and test is done using 5-fold cross validation (§ 4.1). Best value across methods is bolded, and second best is underlined.
+
+Benchmark
+Method:
+Acc./p@1
+iSFT
+TED
+MPCA
+NLL
+RϕR^{\phi}
+rBridge
+
+GSM8K
+Train R2
+0.281
+0.398
+0.706
+0.076
+0.814
+0.972
+0.972
+
+Test MAE
+7.755
+7.299
+6.505
+107.493
+6.935
+1.676
+1.601
+
+MATH500
+Train R2
+0.193
+0.196
+0.166
+0.019
+0.823
+0.832
+0.834
+
+Test MAE
+98.093
+1.869
+1.985
+6.907
+0.815
+0.739
+0.718
+
+ARC-C
+Train R2
+0.206
+0.169
+0.582
+0.346
+0.144
+0.926
+0.949
+
+Test MAE
+4.734
+5.976
+4.491
+7.588
+4.985
+1.560
+1.384
+
+ 
+
+MMLU Pro
+
+(STEM)
+
+Train R2
+0.057
+—
+0.031
+0.210
+0.344
+0.756
+0.756
+
+Test MAE
+2.075
+—
+1.930
+1.864
+2.133
+1.326
+1.326
+
+CQA
+Train R2
+0.624
+0.634
+0.528
+0.332
+0.046
+0.765
+0.766
+
+Test MAE
+4.105
+5.516
+3.630
+4.199
+3.664
+2.382
+2.384
+
+HumanEval
+Train R2
+0.514
+—
+0.101
+0.245
+0.759
+0.666
+0.679
+
+Test MAE
+1.946
+—
+2.733
+2.947
+1.424
+1.555
+1.474
+
+Average Train R2 (↑\uparrow)
+0.312
+0.349
+0.352
+0.205
+0.488
+0.820
+0.826
+
+Average Test MAE (↓\downarrow)
+19.785
+5.165
+3.546
+21.833
+3.276
+1.540
+1.481
+
+Table 6: Detailed results of 1B →\rightarrow 32B (Pre-to-Pre). Train fitting and test is done using 5-fold cross validation (§ 4.1). Best value across methods is bolded, and second best is underlined.
+
+(a) Kendal Tau results across 3.7 - 97.9M proxy model size, and across intermediary checkpoints.
+
+(b) rBridge saves FLOPs by a factor of 200.8×\times to 920.2×\times.
+
+Figure 11: rBridge improves the pareto frontier in pre-training dataset ranking for 1.2B target model size. Values are averages aggregated across ARC-C and CQA. The two most compute efficient points in rBridge’s pareto frontier is (1) 3.7M model size trained on 87.3M tokens, and (2) 6M model size trained on 81.6M tokens.
+
+Appendix E Proxy Benchmarks are Unreliable
+
+Refer to Fig. 12.
+
+Figure 12: Correlation and decision accuracy performance using the same benchmark vs. different benchmark on 97.9M →\rightarrow 1.2B. Error bars indicate one standard deviation. On average, different benchmarks performs sub-optimally and are noisy.
+
+Appendix F Attribution
+
+We attribute the neural network icon in Fig. 1 as taken from Freepik (flaticon.com). Their guideline indicates that it can be used with attribution.
+
+  
+    Experimental support, please
+    view the build logs
+    for errors. Generated by
+    
+      
+        L
+        A
+        T
+        E
+      
+      xml
+      
+    .
+  
+
+  
+    Instructions for reporting errors
+
+    We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+
+    
+      Click the "Report Issue" (
+            
+          ) button, located in the page header.
+
+    
+    Tip: You can select the relevant text first, to include it in your report.
+
+    Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+
+    Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+
+  
+
+  
+    
+      
+        We gratefully acknowledge support from our major funders,
+        member institutions, ,
+        and all contributors.
+      
+
+      
+        About ·
+        Help ·
+        Contact ·
+        Subscribe ·
+        Copyright ·
+        Privacy ·
+        Accessibility ·
+        Operational Status (opens in new tab)

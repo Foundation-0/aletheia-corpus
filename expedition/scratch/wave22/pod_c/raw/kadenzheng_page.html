@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <!--
+    Page URL assumed throughout: https://kadenzheng.com/model-carving/
+    If you host it elsewhere, search for "kadenzheng.com/model-carving" and replace it.
+  -->
+
+  <!-- Primary Meta Tags -->
+  <meta name="title" content="Model Carving: Training Transformers That Optimize Their Own Topology">
+  <meta name="description" content="Model Carving learns a Transformer's topology while it trains: gated sublayers that don't earn their FLOPs are removed, giving lower loss with up to 34% fewer inference FLOPs.">
+  <meta name="keywords" content="Model Carving, Transformer, looped Transformer, topology, architecture learning, gating, residual stream, inference efficiency, compute-optimal, structured sparsity">
+  <meta name="author" content="Kaden Zheng, Pratyusha Sharma">
+  <meta name="robots" content="index, follow">
+  <meta name="language" content="English">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Kaden Zheng">
+  <meta property="og:title" content="Model Carving: Training Transformers That Optimize Their Own Topology">
+  <meta property="og:description" content="Model Carving learns a Transformer's topology while it trains: gated sublayers that don't earn their FLOPs are removed, giving lower loss with up to 34% fewer inference FLOPs.">
+  <meta property="og:url" content="https://kadenzheng.com/model-carving/">
+  <meta property="og:image" content="https://kadenzheng.com/model-carving/static/images/social_preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Model Carving: an overparameterized Transformer is carved during training into a smaller, heterogeneous one">
+  <meta property="article:author" content="Kaden Zheng">
+  <meta property="article:section" content="Research">
+  <meta property="article:tag" content="Transformers">
+  <meta property="article:tag" content="Architecture learning">
+
+  <!-- Twitter / X -->
+  <meta name="twitter:card" content="summary_large_image">
+  <!-- TODO: add your X handle, e.g. <meta name="twitter:creator" content="@yourhandle"> -->
+  <meta name="twitter:title" content="Model Carving: Training Transformers That Optimize Their Own Topology">
+  <meta name="twitter:description" content="Model Carving learns a Transformer's topology while it trains: gated sublayers that don't earn their FLOPs are removed, giving lower loss with up to 34% fewer inference FLOPs.">
+  <meta name="twitter:image" content="https://kadenzheng.com/model-carving/static/images/social_preview.png">
+  <meta name="twitter:image:alt" content="Model Carving: an overparameterized Transformer is carved during training into a smaller, heterogeneous one">
+
+  <!-- Google Scholar -->
+  <meta name="citation_title" content="Model Carving: Training Transformers That Optimize Their Own Topology">
+  <meta name="citation_author" content="Zheng, Kaden">
+  <meta name="citation_author" content="Sharma, Pratyusha">
+  <meta name="citation_publication_date" content="2026">
+  <meta name="citation_pdf_url" content="https://arxiv.org/pdf/2611.27962">
+
+  <meta name="theme-color" content="#161719">
+  <script src="static/js/theme.js"></script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+
+  <title>Model Carving: Training Transformers That Optimize Their Own Topology</title>
+
+  <link rel="icon" type="image/x-icon" href="static/images/favicon.ico">
+  <link rel="apple-touch-icon" href="static/images/apple-touch-icon.png">
+
+  <link rel="stylesheet" href="static/css/bulma.min.css">
+  <link rel="stylesheet" href="static/css/index.css">
+  <link rel="stylesheet" href="static/figures/common.css">
+  <link rel="stylesheet" href="static/css/carving.css">
+  <link rel="stylesheet" href="static/css/theme.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/jpswalsh/academicons@1/css/academicons.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <script defer src="static/js/fontawesome.all.min.js"></script>
+  <script defer src="static/js/index.js"></script>
+  <script defer src="static/js/teaser-video.js?v=2"></script>
+
+  <!-- Equations -->
+  <script>
+    // display equations wider than their column (phones) shrink to fit, down to 70%, instead of scrolling sideways
+    function fitDisplayMath() {
+      document.querySelectorAll(".math-block mjx-container[display='true']").forEach((c) => {
+        // MathJax sizes each equation to the text around it (an inline font-size); scale relative to that size
+        const base = parseFloat(c.dataset.fitBase ?? (c.dataset.fitBase = parseFloat(c.style.fontSize) || 100));
+        c.style.fontSize = `${base}%`;
+        const need = c.firstElementChild.getBoundingClientRect().width, have = c.parentElement.clientWidth;
+        if (need > have) c.style.fontSize = `${base * Math.max(0.7, (have - 4) / need)}%`;
+      });
+    }
+    window.MathJax = {
+      tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] },
+      chtml: { scale: 1.0 },
+      startup: {
+        ready() {
+          MathJax.startup.defaultReady();
+          MathJax.startup.promise.then(() => { fitDisplayMath(); window.addEventListener("resize", fitDisplayMath); });
+        },
+      },
+    };
+    // edit mode (?edit) typesets equations too; a block shows its TeX source only while it is being edited (static/js/edit.js)
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js"></script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "ScholarlyArticle",
+    "headline": "Model Carving: Training Transformers That Optimize Their Own Topology",
+    "description": "Model Carving learns a Transformer's topology while it trains: gated sublayers that don't earn their FLOPs are removed, giving lower loss with up to 34% fewer inference FLOPs.",
+    "author": [
+      { "@type": "Person", "name": "Kaden Zheng", "affiliation": { "@type": "Organization", "name": "Harvard University" } },
+      { "@type": "Person", "name": "Pratyusha Sharma", "affiliation": { "@type": "Organization", "name": "New York University" } }
+    ],
+    "datePublished": "2026",
+    "url": "https://kadenzheng.com/model-carving/",
+    "image": "https://kadenzheng.com/model-carving/static/images/social_preview.png",
+    "keywords": ["Model Carving", "Transformer", "looped Transformer", "topology", "architecture learning"],
+    "isAccessibleForFree": true
+  }
+  </script>
+</head>
+<body>
+
+  <button class="scroll-to-top" onclick="scrollToTop()" title="Scroll to top" aria-label="Scroll to top">
+    <i class="fas fa-chevron-up"></i>
+  </button>
+
+  <main id="main-content">
+
+  <!-- Title -->
+  <section class="hero masthead" aria-labelledby="publication-title">
+    <div class="theme-controls container is-max-desktop">
+      <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to light mode" hidden>
+        <svg class="theme-sun" aria-hidden="true"><use href="static/images/theme-icons.svg#sun"></use></svg>
+        <svg class="theme-moon" aria-hidden="true"><use href="static/images/theme-icons.svg#moon"></use></svg>
+      </button>
+    </div>
+    <div class="hero-body">
+      <div class="container is-max-desktop">
+        <div class="columns is-centered">
+          <div class="column has-text-centered">
+            <h1 class="title is-1 publication-title" id="publication-title">
+              <span data-edit-id="title">Model Carving</span><span class="is-sr-only">: </span>
+              <span class="publication-subtitle" data-edit-id="subtitle">Training Transformers That Optimize Their Own Topology</span>
+            </h1>
+
+            <div class="is-size-5 publication-authors">
+              <span class="author-block"><a href="https://kadenzheng.com" target="_blank">Kaden Zheng</a><sup>1</sup>,</span>
+              <!-- TODO: confirm Pratyusha's preferred homepage -->
+              <span class="author-block"><a href="https://pratyushasharma.github.io/" target="_blank">Pratyusha Sharma</a><sup>2</sup></span>
+            </div>
+            <div class="affiliations">
+              <span class="author-block"><sup>1</sup>Harvard University</span>
+              <span class="author-block"><sup>2</sup>New York University</span>
+            </div>
+
+            <div class="publication-links" style="margin-top: 1.75rem;">
+              <span class="link-block">
+                <a href="https://arxiv.org/pdf/2611.27962" class="external-link button is-normal is-rounded is-dark" target="_blank" rel="noopener">
+                  <span class="icon"><i class="fas fa-file-pdf"></i></span>
+                  <span>Paper</span>
+                </a>
+              </span>
+              <span class="link-block">
+                <a href="https://arxiv.org/abs/2611.27962" class="external-link button is-normal is-rounded is-dark" target="_blank" rel="noopener">
+                  <span class="icon"><i class="ai ai-arxiv"></i></span>
+                  <span>arXiv</span>
+                </a>
+              </span>
+              <span class="link-block">
+                <a href="https://github.com/KadenZheng/model-carving" class="external-link button is-normal is-rounded is-dark" target="_blank" rel="noopener">
+                  <span class="icon"><i class="fab fa-github"></i></span>
+                  <span>Code</span>
+                </a>
+              </span>
+              <span class="link-block">
+                <a href="#BibTeX" class="button is-normal is-rounded is-dark">
+                  <span class="icon"><i class="fas fa-quote-right"></i></span>
+                  <span>Cite</span>
+                </a>
+              </span>
+            </div>
+
+            <p class="tldr" data-edit-id="tldr">
+              <strong>Model Carving</strong> learns a Transformer's topology while it trains. Every sublayer writes to the residual stream through a learned gate, and when a gate falls to zero, we remove that computation.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="hero teaser" aria-label="Model Carving animation">
+    <div class="container is-max-desktop">
+      <div class="hero-body">
+        <video class="teaser-video" width="1920" height="1080"
+               src="static/videos/model-carving-animation-dark.mp4"
+               data-light-src="static/videos/model-carving-animation-light.mp4"
+               data-dark-poster="static/images/model-carving-animation-dark.jpg"
+               data-light-poster="static/images/model-carving-animation-light.jpg"
+               muted loop playsinline controls preload="none"
+               aria-label="Model Carving animation with narration"></video>
+      </div>
+    </div>
+  </section>
+
+  <!-- Abstract -->
+  <section class="section hero is-light">
+    <div class="container is-max-desktop">
+      <div class="columns is-centered has-text-centered">
+        <div class="column is-four-fifths">
+          <h2 class="title is-3" data-edit-id="abstract-h2-abstract">Abstract</h2>
+          <div class="content has-text-justified">
+            <p data-edit-id="abstract-p1">
+              Machine learning has largely kept separate the choice of architecture and the process of training. A classic Transformer, for instance, trains a fixed set of attention and MLP sublayers at every layer, in the same order, and optimizes the weights within. This uniformity is a convention rather than a principled design choice, and it is likely suboptimal: the best architecture for a given task may be smaller, more efficient, and far from uniform. We believe that, ideally, training itself should shape the model’s topology. To this end, we introduce Model Carving, which learns both a Transformer’s weights and its architecture in a single run. By applying learnable, scalar gates to each sublayer, we allow the training loss to remove the model’s own components during training – freeing a smaller heterogeneous network inside. We evaluate Model Carving by pre-training standard Transformers from 140M to 2.7B parameters and looped Transformers from 140M to 1.3B. At equal training compute, carved models reach a lower validation loss than dense models trained with up to 1.7 times more compute. Furthermore, carved models also outperform size-matched models produced by pruning or distillation, suggesting that the best way to obtain small models for edge devices is to carve them during training, not to compress a large one afterwards. This advantage both grows with scale and carries over to downstream tasks such as few-shot evaluation and generation. Because the removed sublayers no longer run, carved models also cost up to 34% fewer FLOPs per token and decode up to 1.6 times faster without cost in quality. Our results show that architecture, like weights, should be learned and not fixed in advance, and that inside every large transformer is a smaller, faster, stronger one waiting to be carved out.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Method -->
+  <section class="section" id="method">
+    <div class="container is-max-desktop">
+      <h2 class="title is-3 has-text-centered" data-edit-id="method-h2-how-model-carving-works">How Model Carving works</h2>
+
+
+      <div class="section-intro prose">
+        <h3 class="result-title" data-edit-id="method-h3-every-sublayer-writes-through-a-gate">Every sublayer writes through a gate</h3>
+        <p data-edit-id="method-p1">
+          Every attention and MLP sublayer \(u\) writes its output \(\mathbf y_u\) to the residual stream \(\mathbf z\) through a learned gate \(g_u \ge 0\), and learned skip connections allow the model to reuse the outputs of earlier layers in the current residual stream.
+        </p>
+        <div class="math-block">
+          \[ \mathbf z \;\leftarrow\; \mathbf z + g_u\,\frac{\operatorname{rms}(\mathbf z)}{\operatorname{rms}(\mathbf y_u)}\,\mathbf y_u \]
+        </div>
+        <p data-edit-id="method-p2">
+          We normalize each write to let the gate alone scale the write to the stream. In a looped Transformer, each sublayer per loop has its own gate, so a layer's sublayers are kept or removed separately in each loop.
+        </p>
+      </div>
+      <!--FIG:carve-->
+      <figure class="cf" data-fig="carve">
+    <div class="cf-panels cf-split">
+      <div>
+        <div class="cf-head">
+          <span class="cf-title">Model</span>
+          <span class="cf-stat"><b data-v="removed">0</b> of 192 removed</span>
+        </div>
+        <div class="cf-key">
+          <span><i class="sq" style="color:var(--attn)"></i>Attention</span>
+          <span><i class="sq" style="color:var(--mlp)"></i>MLP</span>
+        </div>
+        <canvas data-panel="model" style="--ar:0.9" role="img"
+          aria-label="The looped 1.3B model, 24 layers looped four times. During training, 20 attention and 25 MLP sublayer applications are removed."></canvas>
+      </div>
+      <div>
+        <div class="cf-head"><span class="cf-title">Gates</span></div>
+        <div class="cf-key">
+          <span><i class="band"></i>Kept, middle 80%</span>
+          <span><i style="color:var(--closing)"></i>Removed</span>
+        </div>
+        <canvas data-panel="gates" style="--ar:1.6" role="img"
+          aria-label="Gate values over training on a log scale. 45 of the 192 gates fall to zero, the first at update 510 and the last at update 40,920."></canvas>
+      </div>
+    </div>
+    <div class="cf-controls">
+      <button class="cf-btn" data-act="play" aria-label="Play"></button>
+      <button class="cf-btn" data-act="restart" aria-label="Restart"></button>
+      <div class="cf-scrub"><div class="cf-ticks" aria-hidden="true"></div><input type="range" min="0" max="1000" value="0" aria-label="Training progress"></div>
+      <div class="cf-readout">update <b data-v="step">0</b> of 78,840</div>
+    </div>
+    <figcaption data-edit-id="caption-carve">
+      Left: the looped 1.3B model has 24 layers looped four times, with sublayer computations being carved away when its gates shrink to zero. Right: gates and closures on a log scale over training.
+    </figcaption>
+  </figure>
+      <!--/FIG:carve-->
+
+      <div class="section-intro prose">
+        <h3 class="result-title" data-edit-id="method-h3-the-pressure-on-each-gate">The pressure on each gate</h3>
+        <p data-edit-id="method-p3">
+          Each sublayer application that stays in the graph carries a pressure \(\pi_u\), which we construct as the loss its FLOPs would save if they were spent on more training tokens instead. We estimate it online from the run's own rate of learning, forecasting that rate to the end of training with a known power law.
+        </p>
+        <div class="math-block">
+          \[ \pi_u(t) \;=\; v(T)\,\ln\!\Big(1 + \rho_t\,\frac{\phi_u}{1-\phi_u}\Big) \]
+        </div>
+        <p data-edit-id="method-p4">
+          Here \(v(T)\) is the forecast rate of learning at the end of the run (the loss reduction every e-fold of tokens), \(\phi_u\) is the sublayer application's share of the training FLOPs per token, and \(\rho_t\) is the fraction of tokens still to come. Weights and gates train jointly on the same loss.
+        </p>
+        <div class="math-block">
+          \[ \mathcal L_t \;=\; \mathcal L(\theta, c, g;\, B_t) \;+\; \sum_u \pi_u(t)\, \mathbf 1[g_u > 0] \]
+        </div>
+        <p data-edit-id="method-loss">
+          The first term is the next-token loss on batch \(B_t\), with weights \(\theta\), skip-connection coefficients \(c\) and gates \(g\). The second adds the pressure \(\pi_u(t)\) for each sublayer application whose gate is above zero.
+        </p>
+        <p data-edit-id="method-p5">
+          A gate falls while its sublayer application's gain is below its pressure, and holds or rises when the gain is back above it. Therefore, Model Carving does <em>not</em> require a penalty sweep! From 770M up, the pressure on an MLP sublayer application peaks between 6% and 12% of training and then falls as fewer tokens remain. The pressure is withheld during the cooldown.
+        </p>
+      </div>
+      <!--FIG:rule-->
+      <figure class="cf" data-fig="rule">
+    <div class="cf-chips" role="group" aria-label="Sublayer"></div>
+    <div class="cf-panels">
+      <div>
+        <div class="cf-head"><span class="cf-title">Gain and pressure</span></div>
+        <canvas data-panel="gainpressure" style="--ar:1.3" role="img"
+          aria-label="One sublayer's gain and pressure over training, from the training log, in units of 1e-4 nats, shaded where the gain is below the pressure."></canvas>
+      </div>
+      <div>
+        <div class="cf-head"><span class="cf-title">Gate</span></div>
+        <canvas data-panel="gate" style="--ar:1.3" role="img"
+          aria-label="The same sublayer's gate over training on a log scale, with a lane for zero."></canvas>
+      </div>
+    </div>
+    <div class="cf-controls">
+      <button class="cf-btn" data-act="play" aria-label="Play"></button>
+      <button class="cf-btn" data-act="restart" aria-label="Restart"></button>
+      <div class="cf-scrub">
+        <div class="cf-ticks" aria-hidden="true"></div>
+        <input type="range" min="0" max="1000" value="0" aria-label="Training progress">
+      </div>
+      <div class="cf-readout">update <b data-v="step">0</b></div>
+    </div>
+    <figcaption data-edit-id="caption-rule">
+      Left: we derive the gain (the loss a sublayer's application saves) and the pressure (the loss its FLOPs would save as more training tokens) from the current training curve, averaging over the previous 1,000 updates. Right: the same sublayer application's gate.
+    </figcaption>
+  </figure>
+      <!--/FIG:rule-->
+    </div>
+  </section>
+
+  <!-- Results -->
+  <section class="section hero is-light" id="results">
+    <div class="container is-max-desktop">
+      <h2 class="title is-3 has-text-centered" data-edit-id="results-h2-results">Results</h2>
+
+      <h3 class="result-title" data-edit-id="results-h3-same-compute-lower-loss">Better models at lower inference cost</h3>
+      <div class="prose">
+        <p data-edit-id="results-p1">
+          Carved models reach lower validation loss than larger, dense models trained with the same FLOPs and shallower models with the same inference cost. The compute multiplier \(k\) is the training compute at which regular training reaches the carved loss, divided by the carved run's training compute. In looped Transformers, \(k\) grows from 1.33 at 140M to 1.71 at 1.3B.
+        </p>
+      </div>
+      <!--FIG:compute-->
+      <figure class="cf" data-fig="compute">
+    <div class="cf-panels">
+      <div>
+        <div class="cf-head"><span class="cf-title">Validation loss</span></div>
+        <canvas data-panel="loss" role="img" style="--ar:1.2"
+          aria-label="Validation bits per byte against training compute for the looped 1.3B models, with the same training compute: Carving ends at 0.683, the regular model at 0.704 and the shallower model at 0.710."></canvas>
+      </div>
+      <div>
+        <div class="cf-head"><span class="cf-title">Compute multiplier</span></div>
+        <canvas data-panel="law" role="img" style="--ar:1.2"
+          aria-label="Final validation bits per byte against training compute for the regular looped models from 140M to 1.3B, a law fitted to them, and the carved models below it. The law reaches the carved 1.3B model's loss at 1.71 times its compute."></canvas>
+      </div>
+    </div>
+    <div class="cf-controls">
+      <button class="cf-btn" data-act="play" aria-label="Play"></button>
+      <button class="cf-btn" data-act="restart" aria-label="Restart"></button>
+      <div class="cf-scrub"><div class="cf-ticks" aria-hidden="true"></div><input type="range" min="0" max="1000" value="0" aria-label="Training compute"></div>
+      <div class="cf-readout"><b data-v="compute">0.0</b> × 10²⁰ FLOPs</div>
+    </div>
+    <figcaption data-edit-id="caption-compute">
+      Left: the looped 1.3B models train with the same compute budget, compared with Carving. Right: we fit L = E + A·C<sup>−α</sup> to the final losses of the regular looped models at 140M, 370M and 1.3B. Standard looped 1.3B models reach carved 1.3B model's loss at 1.71 times the compute.
+    </figcaption>
+  </figure>
+      <!--/FIG:compute-->
+
+      <div class="table-wrap">
+        <table class="table results-table is-narrow is-hoverable">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>Inference GFLOPs / token</th>
+              <th>Val. bpb &darr;</th>
+              <th>CORE-22 &uarr;</th>
+              <th>Compute multiplier \(k\)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="group"><td colspan="5">Looped Transformer (four loops)</td></tr>
+            <tr><td>140M</td><td>1.18 &rarr; 1.09 <span class="gain">(&minus;8%)</span></td><td>0.899 &rarr; 0.883</td><td>18.9 &rarr; 19.9</td><td class="gain">1.33</td></tr>
+            <tr><td>370M</td><td>3.04 &rarr; 2.36 <span class="gain">(&minus;22%)</span></td><td>0.808 &rarr; 0.788</td><td>25.7 &rarr; 28.5</td><td class="gain">1.55</td></tr>
+            <tr><td>770M</td><td>6.47 &rarr; 4.76 <span class="gain">(&minus;26%)</span></td><td>0.743 &rarr; 0.723</td><td>31.1 &rarr; 33.5</td><td class="gain">1.62</td></tr>
+            <tr><td>1.3B</td><td>10.67 &rarr; 8.17 <span class="gain">(&minus;23%)</span></td><td>0.704 &rarr; 0.683</td><td>35.2 &rarr; 36.0</td><td class="gain">1.71</td></tr>
+            <tr class="group"><td colspan="5">Standard Transformer</td></tr>
+            <tr><td>140M</td><td>0.35 &rarr; 0.31 <span class="gain">(&minus;13%)</span></td><td>0.926 &rarr; 0.922</td><td>15.7 &rarr; 16.5</td><td class="gain">1.07</td></tr>
+            <tr><td>370M</td><td>0.84 &rarr; 0.67 <span class="gain">(&minus;20%)</span></td><td>0.835 &rarr; 0.832</td><td>22.1 &rarr; 22.0</td><td class="gain">1.07</td></tr>
+            <tr><td>770M</td><td>1.74 &rarr; 1.37 <span class="gain">(&minus;22%)</span></td><td>0.769 &rarr; 0.767</td><td>26.7 &rarr; 27.2</td><td class="gain">1.05</td></tr>
+            <tr><td>1.3B</td><td>2.82 &rarr; 2.03 <span class="gain">(&minus;28%)</span></td><td>0.729 &rarr; 0.727</td><td>29.8 &rarr; 31.2</td><td class="gain">1.05</td></tr>
+            <tr><td>2.7B</td><td>5.62 &rarr; 3.74 <span class="gain">(&minus;34%)</span></td><td>0.676 &rarr; 0.675</td><td>36.0 &rarr; 37.0</td><td>&ndash;</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-note" data-edit-id="results-table-note">
+        Regular &rarr; carved, trained on the same data with the same training FLOPs.
+      </p>
+
+      <h3 class="result-title" data-edit-id="results-h3-cheaper-to-run">Cheaper to run</h3>
+      <div class="prose">
+        <p data-edit-id="results-p2">
+          Carved models use 8&ndash;34% fewer inference FLOPs per token. They decode up to 1.45&times; faster at equal batch size and keep 5&ndash;31% less KV cache per token.
+        </p>
+      </div>
+      <!--FIG:decode-->
+      <figure class="cf" data-fig="decode">
+    <div class="cf-panels">
+      <div>
+        <div class="cf-head">
+          <span class="cf-title">Carving</span>
+          <span class="cf-stat"><b data-v="t-carving">0.00</b> s</span>
+        </div>
+        <div class="dc-text" data-arm="carving" role="region" aria-label="Carved model output" tabindex="0"></div>
+      </div>
+      <div>
+        <div class="cf-head">
+          <span class="cf-title">Regular</span>
+          <span class="cf-stat"><b data-v="t-full_depth">0.00</b> s</span>
+        </div>
+        <div class="dc-text" data-arm="full_depth" role="region" aria-label="Regular model output" tabindex="0"></div>
+      </div>
+    </div>
+    <div class="cf-controls cf-controls-short">
+      <button class="cf-btn" data-act="play" aria-label="Play"></button>
+      <button class="cf-btn" data-act="restart" aria-label="Restart"></button>
+      <div class="cf-scrub"><div class="cf-ticks" aria-hidden="true"></div><input type="range" min="0" max="1000" value="0" aria-label="Decoding time"></div>
+    </div>
+    <figcaption data-edit-id="caption-decode">
+      Carved vs. regular looped 1.3B models on 200 tokens from the same prompt with batch 1, greedy decoding, one H100.
+    </figcaption>
+  </figure>
+      <!--/FIG:decode-->
+
+      <h3 class="result-title" data-edit-id="results-h3-higher-scores-with-less-training-compute">Higher scores with less training compute</h3>
+      <div class="prose">
+        <p data-edit-id="results-p3">
+          We rescore released models with our own evaluation harness for fairness. The carved standard 1.3B scores higher on CORE-22 than OPT-1.3B and Pythia-1.4B, while using only 37% and 22% of their respective training compute.
+        </p>
+      </div>
+      <!--FIG:released-->
+      <figure class="cf" data-fig="released">
+    <canvas class="cf-wide" style="--ar:2.1" role="img"
+      aria-label="CORE-22 against training compute. The carved standard Transformers score higher than released models of similar scale trained with more compute; the carved 1.3B scores 31.2 with 5.9e20 FLOPs, against 26.2 for OPT-1.3B with 1.6e21 and 27.0 for Pythia-1.4B with 2.7e21."></canvas>
+    <figcaption data-edit-id="caption-released">
+      CORE-22 against training compute for carved standard Transformers (blue) and released standard models of similar scale (gray), all scored with our evaluation harness.
+    </figcaption>
+  </figure>
+      <!--/FIG:released-->
+    </div>
+  </section>
+
+  <!-- Synthetic tasks -->
+  <section class="section hero is-light" id="synthetic">
+    <div class="container is-max-desktop">
+      <h2 class="title is-3 has-text-centered" data-edit-id="synthetic-h2-synthetic-tasks">Synthetic tasks</h2>
+      <div class="section-intro prose">
+        <p data-edit-id="synthetic-p1">
+          We also carve a looped Transformer with three layers and four loops on S5 composition, ListOps and modular addition modulo 113 to evaluate whether it finds minimal circuits.
+        </p>
+        <p data-edit-id="synthetic-p2">
+          On S5, we keep 11 of 24 sublayer applications and reach 100% test exact match. On modular addition, we keep only 2 of 24, <em>both attention</em>!
+        </p>
+      </div>
+      <!--FIG:tasks-->
+      <figure class="cf" data-fig="tasks">
+    <div class="cf-chips" role="group" aria-label="Task"></div>
+    <div class="cf-panels">
+      <div>
+        <div class="cf-head">
+          <span class="cf-title">Model</span>
+          <span class="cf-stat"><b data-v="removed">0</b> of 24 removed</span>
+        </div>
+        <div class="cf-key">
+          <span><i class="sq" style="color:var(--attn)"></i>Attention</span>
+          <span><i class="sq" style="color:var(--mlp)"></i>MLP</span>
+          <span><i class="sq hollow"></i>Removed</span>
+        </div>
+        <canvas data-panel="model" style="--ar:1.25" role="img"
+          aria-label="The 24 sublayer applications of a looped Transformer with three layers and four loops, at the selected pressure; a dashed outline marks each one we remove."></canvas>
+      </div>
+      <div>
+        <div class="cf-head">
+          <span class="cf-title">Validation exact match</span>
+        </div>
+        <div class="cf-key" aria-hidden="true"></div>
+        <div style="position:relative">
+          <canvas data-panel="sweep" style="--ar:1.25" role="img"
+            aria-label="Validation exact match against pressure for the selected task, seed 0; the ring marks the pressure shown on the left."></canvas>
+          <div class="tk-points" role="radiogroup" aria-label="Pressure"></div>
+        </div>
+      </div>
+    </div>
+    <div class="cf-controls">
+      <button class="cf-btn" data-act="play" aria-label="Play"></button>
+      <button class="cf-btn" data-act="restart" aria-label="Restart"></button>
+      <div class="cf-scrub">
+        <div class="cf-ticks" aria-hidden="true"></div>
+        <input type="range" min="0" max="1000" value="0" aria-label="Training progress">
+      </div>
+      <div class="cf-readout"></div>
+    </div>
+    <figcaption data-edit-id="caption-tasks">
+      Left: the sublayer applications and removal during training. Right: validation exact match accuracy.
+    </figcaption>
+  </figure>
+      <!--/FIG:tasks-->
+    </div>
+  </section>
+
+  </main>
+
+  <!-- BibTeX -->
+  <section class="section" id="BibTeX">
+    <div class="container is-max-desktop content">
+      <div class="bibtex-header">
+        <h2 class="title">BibTeX</h2>
+        <button class="copy-bibtex-btn" onclick="copyBibTeX()" title="Copy BibTeX to clipboard">
+          <i class="fas fa-copy"></i>
+          <span class="copy-text">Copy</span>
+        </button>
+      </div>
+      <pre id="bibtex-code"><code>@article{zheng2026modelcarving,
+  title   = {Model Carving: Training Transformers That Optimize Their Own Topology},
+  author  = {Zheng, Kaden and Sharma, Pratyusha},
+  journal = {arXiv preprint arXiv:2611.27962},
+  year    = {2026},
+  url     = {https://kadenzheng.com/model-carving/}
+}</code></pre>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="columns is-centered">
+        <div class="column is-8">
+          <div class="content">
+            <p>
+              This page was built using the <a href="https://github.com/eliahuhorwitz/Academic-project-page-template" target="_blank">Academic Project Page Template</a> which was adopted from the <a href="https://nerfies.github.io" target="_blank">Nerfies</a> project page.
+              You are free to borrow the source code of this website, we just ask that you link back to this page in the footer. <br> This website is licensed under a <a rel="license" href="http://creativecommons.org/licenses/by-sa/4.0/" target="_blank">Creative
+              Commons Attribution-ShareAlike 4.0 International License</a>.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!--CARVE-SCRIPTS-->
+  <script src="static/figures/common.js"></script>
+  <script src="static/data/carve.js"></script>
+  <script src="static/figures/carve.js"></script>
+  <script src="static/data/rule.js"></script>
+  <script src="static/figures/rule.js"></script>
+  <script src="static/data/compute.js"></script>
+  <script src="static/figures/compute.js"></script>
+  <script src="static/data/decode.js"></script>
+  <script src="static/figures/decode.js"></script>
+  <script src="static/data/released.js"></script>
+  <script src="static/figures/released.js"></script>
+  <script src="static/data/tasks.js"></script>
+  <script src="static/figures/tasks.js"></script>
+  <!--/CARVE-SCRIPTS-->
+  <script src="static/js/edit.js"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a60c231fd940145e',t:'MTc5NTczMDEyNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a60c231fd940145e',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>

@@ -1,0 +1,691 @@
+Larger Tokenizers Suffer More Multi-Epoch Regret | Wenhao Chai
+
+Skip to content
+
+  Blog›Larger Tokenizers Suffer More Multi-Epoch Regret
+
+  Nov 3, 2026
+    EN中文
+
+  
+
+  Larger Tokenizers Suffer More Multi-Epoch Regret分词器越大，multi-epoch regret 越高
+
+  On a fixed amount of text trained for 8 epochs, larger tokenizers suffer more multi-epoch regret.
+
+  同样多的文本训 8 个 epoch，分词器越大，multi-epoch regret 越高。
+
+  By Wenhao Chai作者 Wenhao Chai
+
+  Contents
+目录
+
+  
+    Byte-level BPE builds a vocabulary by merging frequent pairs字节级 BPE 靠合并高频对建出词表
+
+    Matched 1-epoch and 8-epoch runs compare 256-byte to 128K vocabularies成对跑 1-epoch 和 8-epoch，对比 256 字节到 128K 词表
+
+    Larger tokenizers suffer more multi-epoch regret at 8 epochs训 8 个 epoch，分词器越大，multi-epoch regret 越高
+
+    Multi-epoch regret lands on unfamiliar text and rarely seen tokensmulti-epoch regret 集中在陌生文本和很少出现的 token 上
+
+    The 256-byte vocabulary holds through 8 epochs and degrades from 16256 字节词表扛得住 8 个 epoch，16 个起开始变差
+
+    Window length and step count do not explain the gap窗口长度和步数解释不了词表差距
+
+    With smaller tables, 128K's multi-epoch regret nears that of smaller vocabularies把 128K 的表变小，multi-epoch regret 就接近小词表
+
+    Regularizing rare input rows and weights removes about half of 128K's multi-epoch regret约束少见输入行和权重，能消掉约一半 128K multi-epoch regret
+
+    Optimal weight decay grows with the epoch count训练 epoch 越多，最优权重衰减越大
+
+    What if we mix the tokenizer during training?训练时混合分词器会怎样？
+
+    Why does H-Net have less regret?H-Net 的 regret 为什么低？
+
+    Limitations局限性
+
+    Takeaways核心结论
+
+    Open questions开放问题
+
+    Related work相关工作
+
+    Acknowledgements致谢
+
+    References参考文献
+
+    Citation
+
+  
+
+Wenhao Chai@wenhaocha1 · Nov 3, 2026n-gram dominates recent pre-training speedruns, however, it totally sucks under multi-epoch setup. small vocabs survive.  
+
+larger tokenizers suffer more multi-epoch regret, the extra loss from repeating data instead of training on unique data.
+
+Blog: wenhaochai.com/blogs/vocab-mu…311View on X ↗
+Wenhao Chai@wenhaocha1 · Nov 6, 2026have some insightful discussion after the first version and here I update some 🆕 results: multi-epoch regret comes from each text being coupled to the same token embeddings every epoch. mixing tokenizers can cut regret. and H-Net is promising.  
+
+Blog: wenhaochai.com/blogs/vocab-mu…84View on X ↗
+
+  
+
+  
+  
+    Read more · Experiment page延伸阅读 · 实验主页
+    How Vocabulary Size Shapes Overfitting
+    The full record of this study: code, training curves, and every question we tested, both finished and still running.这项研究的完整记录：代码、运行的训练曲线，还有我们测过的每一个问题（包括已有结论的和还在跑的）。
+  
+
+  Byte-level BPE builds a vocabulary by merging frequent pairs字节级 BPE 靠合并高频对建出词表
+
+  
+    A tokenizer turns text into token ids from a fixed vocabulary. Each token gets an input embedding row (an input vector) and an output softmax row (weights to predict the next token). Byte-level BPE1 starts from the 256 single bytes. First, a pre-tokenizer splits text into words, numbers, and spaces. Then BPE repeatedly merges the most common adjacent pair until the vocabulary is full. To encode new text, it applies these merges in the same order. The diagram below shows this for the Marin tokenizer (Llama 3's BPE, with 128,000 ordinary tokens ranked by merge order).
+
+    分词器把文本转成固定词表里的 token 编号。每个 token 在输入端有一行 embedding（输入行），在输出端有一行预测下一个 token 的 softmax 权重（输出行）。字节级 BPE1 从 256 个单字节起步：预分词器先把文本切成词、数字和空格，BPE 再反复合并出现最多的相邻对，直到填满词表。编码新文本时，就按训练时的顺序依次做这些合并。下面的示意图用 Marin 分词器演示了这个过程（即 Llama 3 的 BPE，有 128,000 个按合并顺序编号的普通 token）。
+
+    Sennrich, Haddow, and Birch. Neural Machine Translation of Rare Words with Subword Units. ACL 2016.
+  
+
+  
+    
+      
+      ␣
+      
+      m
+      
+      e
+      
+      m
+      
+      o
+      
+      r
+      
+      i
+      
+      z
+      
+      e
+      
+      s
+      bytes
+      字节
+      
+      ␣
+      
+      m
+      
+      e
+      
+      m
+      
+      or
+      
+      i
+      
+      z
+      
+      e
+      
+      s
+      #269
+      
+      ␣
+      
+      m
+      
+      e
+      
+      m
+      
+      or
+      
+      i
+      
+      z
+      
+      es
+      #288
+      
+      ␣m
+      
+      e
+      
+      m
+      
+      or
+      
+      i
+      
+      z
+      
+      es
+      #296
+      
+      ␣m
+      
+      em
+      
+      or
+      
+      i
+      
+      z
+      
+      es
+      #336
+      
+      ␣m
+      
+      em
+      
+      or
+      
+      iz
+      
+      es
+      #450
+      
+      ␣mem
+      
+      or
+      
+      iz
+      
+      es
+      #1,871
+      
+      ␣mem
+      
+      or
+      
+      izes
+      #4,861
+      8K
+      8K
+      
+      8K stops here: it keeps ids below 8,000
+      8K 在这里停下：只保留编号小于 8,000 的 token
+      
+      ␣memor
+      
+      izes
+      #16,420
+      128K
+      128K
+    
+    Encoding " memorizes" (with its leading space) from 10 bytes into 2 tokens in 8 merges: or (#269), es (#288), ␣m (#296), em (#336), iz (#450), ␣mem (#1,871), izes (#4,861), and ␣memor (#16,420). The 8K vocabulary keeps ids under 8,000 and stops after 7 merges at ␣mem|or|izes; 128K merges one step further to get ␣memor.把带前导空格的 " memorizes" 从 10 个字节经 8 次合并编成 2 个 token：or（#269）、es（#288）、␣m（#296）、em（#336）、iz（#450）、␣mem（#1,871）、izes（#4,861）和 ␣memor（#16,420）。8K 词表只留编号小于 8,000 的 token，7 次合并后停在 ␣mem|or|izes；128K 多合一步得到 ␣memor。
+  
+
+  Keeping only the K lowest-ranked tokens of the 128K vocabulary (for K from 1K to 64K) is the same as stopping BPE at K tokens. We call any token outside the first 8K a rare token. Take " memor" (#16,420) as our running example. The 128K vocabulary gives it its own input and output rows. The 8K vocabulary splits it into " mem" and "or", and the byte vocabulary reads six bytes. Next, we measure what those dedicated rows do across multiple epochs.
+
+  只留 128K 词表里编号最小的 K 个 token（K 从 1K 到 64K），就等于让 BPE 在合出 K 个 token 时停手。我们把前 8K 之外的 token 叫作少见 token。全文拿 " memor"（#16,420）举例：128K 给它单独分了输入行和输出行；8K 词表把它拆成 " mem" 和 "or"；字节词表则直接读六个字节。下面我们就来测一测，多训几个 epoch 时，这些专属行会带来什么影响。
+
+  Matched 1-epoch and 8-epoch runs compare 256-byte to 128K vocabularies成对跑 1-epoch 和 8-epoch，对比 256 字节到 128K 词表
+
+  
+    Training for multiple epochs on a small dataset hurts validation loss on unseen text2. The opening video shows how we measure this from the 256-byte vocabulary upward. Using FineWeb-Edu documents, we train a matched pair of runs for the same number of steps at each vocabulary size. The 1-epoch run trains for 1 epoch on unique text, while the 8-epoch run trains for 8 epochs on a random eighth of the text. We measure validation loss in macro bits per byte across the 16 Paloma domains, converting loss to bytes so we can compare vocabularies fairly. We define multi-epoch regret as the validation loss of the 8-epoch run, trained on one eighth of the text, minus the validation loss of the 1-epoch run on unique text, with the same steps. The word comes from online learning; here it means a gap in validation loss at the same training step, not a running sum. At 128K, this regret is about 0.08 bits per byte. We use a 300m model, untied input and output tables, and MuonH, a Muon variant that fixes weight norms on a sphere. Our experiment page has the code and recipe and the runs with their training curves. Next, we track how regret changes as vocabularies add rare tokens like " memor".
+
+    拿小份数据训多个 epoch，模型在没见过的文本上验证损失会变差2。开头的视频展示了我们怎么从 256 字节词表开始测量这一点。在同样的 FineWeb-Edu 文档上，每个词表都训一对步数相同的模型：1-epoch 跑在不重复文本上训 1 个 epoch；8-epoch 随机抽八分之一文本训 8 个 epoch。我们用 Paloma 16 个领域的宏平均比特/字节来算损失（也就是把损失折算到每个字节上，方便跨词表比较）。我们把 multi-epoch regret 定义为：在八分之一文本上训 8 个 epoch 的验证损失，减去步数相同、在不重复文本上训 1 个 epoch 的验证损失。regret 这个词来自在线学习，但这里指同一训练步上的验证损失之差，不是累积量。在 128K 上，regret 约 0.08 比特/字节。实验用 300m 模型、MuonH 优化器（一种把权重范数固定在球面上的 Muon 变体），输入表和输出表不共享。实验主页放了代码和配方，还有运行记录与训练曲线。下面看看词表加入 " memor" 这类少见 token 后，regret 怎么变。
+
+    Muennighoff, Rush, Barak, Le Scao, Piktus, Tazi, Pyysalo, Wolf, and Raffel. Scaling Data-Constrained Language Models. NeurIPS 2023.
+  
+
+  Larger tokenizers suffer more multi-epoch regret at 8 epochs训 8 个 epoch，分词器越大，multi-epoch regret 越高
+
+  This study grew out of an earlier experiment. The hashed 2-gram and 3-gram input tables of the Over-Tokenized Transformer (Huang et al., 2025) lower the loss up to 520m and overfit when the data repeats. At 1.2B, which trains for 2.4 epochs, the gain becomes a loss. We therefore asked whether the vocabulary of a plain tokenizer has the same problem.
+
+  这项研究源于我们更早的一个实验。Over-Tokenized Transformer（Huang 等人，2025）的哈希 2-gram 和 3-gram 输入表在 520m 及以下能降低损失，但数据一重复就过拟合。到了 1.2B，数据要训 2.4 个 epoch，收益就变成了损失。所以我们想知道，普通分词器的词表是不是也有同样的问题。
+
+  
+    
+    
+      Read more · Experiment page延伸阅读 · 实验主页
+      Sampled Softmax with Over-Tokenized Transformer
+      The earlier experiment: a sampled softmax from 130m to 1.2B, and the over-tokenized input tables that overfit repeated data.更早的实验：130m 到 1.2B 上的采样 softmax，以及在重复数据上过拟合的 over-tokenized 输入表。
+    
+  
+
+  Figure 1 shows that multi-epoch regret grows with vocabulary size at 300m. With fixed 4096-token windows (dashed line), regret rises from near zero on the 256-byte vocabulary to about 0.08 bits per byte at 128K. Vocabularies from 512 to 8K sit on a flat plateau. Above 8K, every doubling pushes regret higher and wipes out most of 128K's 1-epoch lead over 8K. Over 8 epochs, 128K lowers training loss only slightly more, yet every memorized bit hurts unseen text much more.
+
+  图 1 测了 300m 模型下不同词表的 multi-epoch regret。虚线是固定 4096 token 窗口的结果：regret 从 256 字节词表的几乎为零，涨到 128K 的约 0.08 比特/字节。512 到 8K 词表停在一个平缓的平台上。过了 8K，词表每翻一倍，regret 就往上涨一截，几乎吃掉了 128K 在 1 个 epoch 下对 8K 的优势。训 8 个 epoch 时，128K 的训练损失只多降了一点点，但它每多背下 1 比特，在未见文本上损失都多得多。
+
+  Even when every window holds the same text (solid line), multi-epoch regret still rises above 4K. With 4096-token windows, a smaller vocabulary packs less text per window and takes more steps to read the corpus, nearly five times as many for bytes as for 128K. Matching the text per window puts every run at the same step count. Then vocabularies from 256 bytes to 4K sit level, at 0.02 to 0.03 bits per byte, so bytes no longer sit near zero. Above 4K, regret still climbs with vocabulary size. 16K and 32K swap order compared with the 4096-token windows. Changing the window length replaces almost all the documents in the 8-epoch subset, which may explain that swap and the rise at bytes.
+
+  词表越小，4096 token 窗口装的文本就越少，读完同样多的文本要走更多步数：字节词表的步数接近 128K 的五倍。图里的实线改成让每个窗口装同样的文本，每个 run 的步数就都一样了。这么对齐后，256 字节到 4K 词表的 multi-epoch regret 都在 0.02 到 0.03 比特/字节，字节词表不再接近零。4K 往上，regret 还是随词表变大而上升。16K 和 32K 的顺序跟 4096 token 窗口时反了过来。换个窗口长度，8-epoch 子集里几乎全换了一批文档，这可能解释了这个颠倒，也可能解释字节词表的上升。
+
+  In the right panel of Figure 1, we test an over-vocab setup on 128K. It adds hashed 2- and 3-gram input tables (tens of millions of rows that map adjacent token groups to vectors) and a second 2-gram output head. Its 1-epoch loss drops a little, but its multi-epoch regret jumps to about nine times 128K's. The same panel shows a one-stage H-Net (Hwang, Wang and Gu, 2025). H-Net learns byte chunks directly from bytes without giving them lookup rows. It aims at the length of 128K tokens and reaches somewhat shorter chunks on the training text. Its regret is about a third of 128K's. With a longer target, its chunks grow longer than 128K's tokens and its regret stays low, although its 1-epoch loss is higher. So compressing the sequence as far as 128K does not by itself create 128K's regret.
+
+  在图 1 右栏，我们给 128K 加上哈希 2-gram 和 3-gram 输入表（共两千多万行，把相邻两三个 token 哈希到表里查向量），再加第二个预测 2-gram 的输出头，记作 over-vocab。它的 1-epoch 损失略有下降，但 multi-epoch regret 暴涨到 128K 的约 9 倍。同一栏还画了单阶段 H-Net（Hwang、Wang 和 Gu，2025）。它直接从字节学出块，但不给这些块建查表行。它的目标是 128K token 的长度，在训练文本上实际的块稍短一些。它的 regret 约为 128K 的三分之一。把目标调长后，块比 128K 的 token 还长，regret 仍然很低，不过 1-epoch 损失更高。所以把序列压得和 128K 一样短，本身并不会带来 128K 那样的 regret。
+
+  
+
+  Figure 2 tests 130m and 520m models and finds the same vocabulary ordering as 300m. At 520m, multi-epoch regret wipes out 128K's 1-epoch lead over 8K, leaving them tied. Still, this overall average does not tell us where the regret lands: on common tokens, or on rare tokens like " memor" and unfamiliar domains.
+
+  图 2 测了 130m 和 520m 两个规模，词表的排序跟 300m 一样。在 520m 上，multi-epoch regret 抹平了 128K 在 1 个 epoch 下对 8K 的领先，最后两者打平。不过光看整体平均分，还看不出 regret 到底是落在常见 token 上，还是落在 " memor" 这类少见 token 和陌生领域上。
+
+  
+
+  Multi-epoch regret lands on unfamiliar text and rarely seen tokensmulti-epoch regret 集中在陌生文本和很少出现的 token 上
+
+  
+    Unfamiliar domains suffer much higher multi-epoch regret at 128K. Following Bergsma et al.3, Figure 3 breaks regret down by domain. On the 8-epoch training subset, 128K memorizes about 1.8 times as many bits per byte as the 256-byte vocabulary. On unseen text, 128K's regret grows from about 0.02 bits per byte on unread training-distribution text to about 0.32 on code. Meanwhile, 8K and the 256-byte vocabulary barely move.
+
+    照着 Bergsma 等人3的做法，图 3 看 multi-epoch regret 落在哪些领域。在训了 8 个 epoch 的那份数据上，128K 每字节背下的比特数约为 256 字节词表的 1.8 倍。到了没见过的文本上，同分布的未读训练文本只让 128K 多出约 0.02 比特/字节的 regret，到了代码上就涨到约 0.32；而 8K 和 256 字节词表几乎没动。
+
+    Bergsma, Dey, and Hestness. Predicting Training Re-evaluation Curves Enables Effective Data Curriculums for LLMs. ICLR 2026.
+  
+
+  
+
+  Much of 128K's multi-epoch regret sits on tokens that the 8-epoch subset rarely holds. Figure 4 groups evaluation positions by how often the target token appears in the 8-epoch subset. Two effects stand out. First, 128K puts many targets into low-count bins, whereas nearly all byte targets appear over 10,000 times. Second, at the same count (from a few hundred upward), 128K has up to twice the regret per byte of 8K. Splitting tokens into ten frequency bins shows the same spike in 128K's rarest tenth, whether grouped by input token or predicted token. At 128K, tokens seen fewer than 1,000 times make up under a tenth of the text, yet hold nearly half of the regret. The 8K rank cutoff itself matters less: tokens outside the first 8K hold about as much of the regret as of the text, and half of them appear far less often than " memor". Next, we ask whether the byte vocabulary also degrades if we shrink the subset and run more epochs.
+
+  图 4 按目标 token 在 8-epoch 训练子集里的出现次数，把评测位置分组。这里能拆出两件事：第一，128K 把很多目标切进了低频档，而字节词表几乎所有目标都出现超过一万次；第二，就算出现次数一样（几百次往上），128K 每字节的 multi-epoch regret 最高也是 8K 的两倍。按训练词频分成十等份，不管是按输入 token 还是预测 token 分，128K 最少见的十分之一都会冒出同样的尖峰。在 128K 里，出现不到 1,000 次的 token 占文本不到十分之一，却占了近一半的 regret。前 8K 这条分界线本身反倒没那么关键：8K 之外的 token 占 regret 的比例和占文本的比例差不多，其中一半出现得远比 " memor" 少。看到这儿还有个问题：要是把训练子集缩得更小、训更多 epoch，字节词表自己会不会也跟着变差？
+
+  
+
+  The 256-byte vocabulary holds through 8 epochs and degrades from 16256 字节词表扛得住 8 个 epoch，16 个起开始变差
+
+  Does the byte vocabulary ever overfit? Yes, just later. In Figure 5, we fix the step count and shrink the training subset to run more epochs. The 256-byte vocabulary stays flat through 8 epochs and degrades from 16 epochs onward. Still, a smaller vocabulary packs fewer bytes into a window and takes more steps on the corpus. Next, we check whether window length or step count explains the vocabulary gap.
+
+  字节词表也会过拟合吗？会，只是来得更晚。图 5 固定总步数，不断缩小训练子集：256 字节词表在 8 个 epoch 以内一直很稳，从 16 个 epoch 开始变差。不过小词表每个窗口装的字节少，跑完语料走的步数多。我们还得排查一下，前面看到的词表差距是不是窗口长度或者步数搞出来的。
+
+  
+
+  Window length and step count do not explain the gap窗口长度和步数解释不了词表差距
+
+  Neither a shorter window nor taking more steps explains the multi-epoch regret gap. An 8K token has about a quarter fewer bytes than a 128K token, so an 8K window holds a quarter less text and takes a third more steps. Figure 6 tests both factors. On the left, giving 128K the window bytes or step count of 8K leaves 128K's regret at about 0.08 bits per byte. Also, where in the window the regret sits is flat across positions. On the right, stretching the byte window to match a 128K window's text and step count raises 256-byte regret to about 0.02 bits per byte, still under a quarter of 128K's regret. And as Figure 1 showed, at equal steps the byte vocabulary sits level with every vocabulary up to 4K. Even with matched windows and steps, though, the main network sees " memor" as one token instead of six bytes. We still need to check whether sequence compression causes the regret.
+
+  差距不是窗口更短或步数更多造成的。8K 的每个 token 比 128K 少约四分之一字节，所以 8K 的窗口少装四分之一文本，步数多出三分之一。图 6 排查了这两个因素。左栏把 128K 的窗口字节数或步数改成跟 8K 一样，128K 的 multi-epoch regret 还是停在约 0.08 比特/字节，regret 在窗口各个位置上的分布也是平的。右栏反过来，把字节窗口拉长，让它装的文本和走的步数都跟 128K 差不多；256 字节词表的 regret 涨到了约 0.02 比特/字节，还是不到 128K 的四分之一。在图 1 里，步数拉平后，字节词表跟 4K 以内的词表处在同一水平。不过就算对齐了窗口和步数，主干网络看到的 " memor" 还是一个 token，而不是六个字节。还得看看是不是序列压短本身惹的祸。
+
+  
+
+  With smaller tables, 128K's multi-epoch regret nears that of smaller vocabularies把 128K 的表变小，multi-epoch regret 就接近小词表
+
+  Does multi-epoch regret come from the vocabulary itself or from the extra embedding parameters? Truncating a vocabulary shrinks both at once. Figure 7 shrinks only the parameters by giving 128K low-rank input and output tables (factoring each large table into two smaller matrices). This keeps 128K's tokens, windows, steps, and 8-epoch document subset intact. Tables of rank 96, 192 and 384 match the parameter counts of the 16K, 32K, and 64K tables, and they cut regret by up to half. That drop is the firm part. The match to a specific vocabulary size is looser, because the gaps between each rank and its matching vocabulary lie within what a different subset of documents can move. Because the compressed sequences stay identical while regret drops, sequence compression alone does not set the regret. Also, rank 96 fits unique text worse than 16K yet has about the same regret, pointing to parameter count rather than fit quality. Low-rank tables are no fix, though. After 8 epochs, ranks 96 and 192 end up worse in validation loss than plain 128K, and rank 384 finishes about even.
+
+  multi-epoch regret 来自词表变大本身，还是来自多出来的 embedding 参数？直接截断词表会把词表和参数一起变小，分不清是谁的作用。所以图 7 只砍参数：给 128K 换上低秩输入表和输出表（把大矩阵拆成两个小矩阵相乘来省参数），保留原本的 token、窗口、步数和 8-epoch 文档。秩为 96、192 和 384 的表，参数量分别跟 16K、32K 和 64K 的表一样，regret 最多降了一半。这个下降是可靠的。但具体跟哪个词表对齐就没那么准了：各个秩跟对应词表的差距，都在换一批文档就能挪动的范围内。序列压得一样短，regret 却降了下来，说明光靠序列压短定不了 regret。另外，秩 96 在不重复文本上比 16K 差，但两者的 regret 差不多，这更支持参数量的解释，而不是拟合好坏的解释。不过低秩表不能拿来救场：训完 8 个 epoch，秩 96 和 192 的验证损失比普通 128K 更差，秩 384 与它大致持平。
+
+  
+
+  Regularizing rare input rows and weights removes about half of 128K's multi-epoch regret约束少见输入行和权重，能消掉约一半 128K multi-epoch regret
+
+  We suspect that much of 128K's multi-epoch regret comes from rare tokens' input rows. The intuition is simple: the input row of " memor" updates only when " memor" appears, so across epochs it sees the exact same contexts over and over. To test this, we build each rare input row from the mean of its 8K pieces' rows (using " mem" and "or" for " memor"). This removes nearly half of the regret 128K has beyond 8K. Freezing rare input rows after epoch 1 removes nearly two fifths. However, both fixes get much of this by fitting unique text worse: piece-built rows barely move the 8-epoch loss. Technique D below barely changes 1-epoch loss. Yet an untargeted control that swaps in random input tokens starting at epoch 5 reaches nearly the same 8-epoch loss. So these runs do not isolate the rare input rows. Figure 8 shows the 81 remedy setups we tested at 128K. The two fixes above use each setup's own 1-epoch loss. In Figure 8 and the rest of this section, a setup's regret is instead its 8-epoch loss minus plain 128K's 1-epoch loss, so a setup cannot cut regret by fitting unique text worse.
+
+  我们猜 128K 的 multi-epoch regret 有很大一部分出在少见 token 的输入行上。道理很简单：" memor" 的输入行只有碰到 " memor" 才更新，多训几个 epoch 就会反复看同一批上下文。为了验证，我们试着拿 8K 片段输入行的均值拼出少见输入行（比如 " memor" 就取 " mem" 和 "or" 的均值），这能消掉 128K 超出 8K 那部分 regret 的近一半；在第 1 个 epoch 后冻住少见输入行，也能消掉近五分之二。但这两种固定做法之所以能缩窄差距，很大程度是因为把不重复文本的拟合搞差了：用片段拼出来的输入行几乎没有降低 8-epoch 损失。下面要讲的技术 D 几乎不改变 1-epoch 损失；但我们还跑了个不挑少见 token 的对照，从第 5 个 epoch 起随机换掉输入 token，8-epoch 损失也差不多。所以这些实验还没有把少见输入行单独区分出来。图 8 画了我们在 128K 上试过的 81 种补救配置。上面两种做法用的是各自的 1-epoch 损失。在图 8 和本节余下的部分里，一个配置的 regret 改为它的 8-epoch 损失减去普通 128K 的 1-epoch 损失，这样配置就不能靠把不重复文本拟合得更差来压低 regret。
+
+  
+
+  ARare rows from 8K pieces拿 8K 片段拼出少见输入行
+
+  
+    
+    tokenization
+    
+    
+    token
+    
+    ization
+    
+    
+    
+    
+    avg
+    平均
+    
+    
+    + slow residual
+    + 慢速残差
+  
+  A rare token's input row is the mean of its 8K pieces' rows, plus a slowly learned residual.少见 token 的输入行等于它各个 8K 片段输入行的均值，再加一个慢速学习的残差。
+
+  BNew split each epoch每个 epoch 重新切分
+
+  
+    Epoch 1epoch 1
+    Epoch 2epoch 2
+    Epoch 3epoch 3
+    
+      un
+      believ
+      able
+      unbeliev
+      able
+      unbe
+      liev
+      able
+    
+  
+  Each epoch splits the same text into slightly different tokens, so a rare token does not appear the exact same way 8 times.每个 epoch 把同一段话切成略有不同的 token，免得少见 token 8 次都按同一种切法露面。
+
+  CNew order each epoch每个 epoch 打乱顺序
+
+  
+    Epoch 1epoch 1
+    Epoch 2epoch 2
+    
+      1
+      2
+      3
+      4
+      5
+      6
+      4
+      1
+      6
+      3
+      5
+      2
+    
+  
+  Each epoch shuffles the documents and reads them in a new order.每个 epoch 把同一批文档洗牌，换个顺序读。
+
+  DRandom replacement in training训练时随机替换
+
+  
+    Training训练
+    Evaluation评测
+    
+      
+      
+      
+      
+      
+      
+    
+    
+    own row自己的词向量
+    
+    pieces' mean片段平均
+  
+  In training, half of a rare token's occurrences use its 8K pieces' mean instead of its own row; evaluation always uses its own row.训练时，少见 token 有一半机会改用 8K 片段的均值，另一半用自己的输入行；评测时一律用自己的输入行。
+
+  EMoving average of the weights权重滑动平均
+
+  
+    
+    
+    
+    weights during training训练中的权重
+    evaluated用于评测
+  
+  Evaluate a moving average of the weights instead of the final weights.评测时不用最后一步的权重，改用权重的滑动平均。
+
+  Five techniques drive the progress in Figure 8. Technique A adds a slowly updated residual to each piece-built rare input row. Technique B resamples token splits each epoch using BPE-dropout (randomly skipping merges so the same text splits into different tokens) without hurting 1-epoch fit. Technique C shuffles document order each epoch. Used alone, Technique A still hurts unique-text fit, and Techniques B and C each cut less than a fifth of the multi-epoch regret. Technique D replaces a rare input row with the mean of its 8K pieces (" mem" and "or" for " memor") on half of its training occurrences, blocks gradients to the pieces, and uses the token's own row at evaluation. Most of D's gain comes from blocking the rare row's own gradient on that half of occurrences. The pieces' mean keeps the context intact.
+
+  图 8 的进展靠五项技术推进。技术 A 在拼好的少见输入行上加一个慢速更新的残差；技术 B 每个 epoch 用 BPE-dropout（合并时随机跳过一些规则，让同一句话每次切出不同的 token）重新切分，且不伤 1-epoch 拟合；技术 C 每个 epoch 打乱文档顺序。单拉出来用时，技术 A 还是会伤不重复文本的拟合，技术 B 和 C 各自只能消掉不到五分之一的 multi-epoch regret。技术 D 在训练时把少见输入行一半的出现位置换成 8K 片段的均值（" memor" 就换 " mem" 和 "or" 的均值），同时拦住传向片段的梯度，评测时再换回它自己的输入行。主要收益其实来自在那一半位置拦住了少见输入行自己的梯度，片段均值则让上下文保持完整。
+
+  Our two best setups cut about half of 128K's multi-epoch regret. The first is Technique E, which adds an exponential moving average of the weights at evaluation on top of C and D. The second combines tied input-output tables, a warmup-stable-decay learning-rate schedule (warmup, constant plateau, then decay), and the same weight averaging. The gap between them is within noise, so we treat the two setups as tied. Both slightly hurt unique-text fit, and both leave about half the regret intact. On the output side, freezing rare output rows after epoch 1 hurt 1-epoch fit, while self-distillation and tied tables helped a bit. Our experiment page lists each technique's individual results. All these runs use MuonH, which has no weight decay.
+
+  目前最好的两套方案能消掉约一半的 128K multi-epoch regret。一套是技术 E：在 C 和 D 的基础上，评测时改用权重的指数滑动平均。另一套把共享输入输出表、warmup-stable-decay 学习率调度（先预热、再恒定、最后衰减）和同样的权重平均绑在一起。两者的差距在噪声以内，我们算它们打平。这两套方案都会轻微拉低不重复文本的拟合，也都还剩下一半左右的 regret。在输出端，第 1 个 epoch 后冻住少见输出行会伤 1-epoch 拟合，自蒸馏和共享输入输出表能帮上一点忙。实验主页记下了每项技术单跑的结果，全都用的没有权重衰减的 MuonH。
+
+  Optimal weight decay grows with the epoch count训练 epoch 越多，最优权重衰减越大
+
+  
+    Raising weight decay also cuts multi-epoch regret by about half, and the best weight decay climbs with the epoch count. Because MuonH locks weight norms on a sphere and has no weight decay to tune, Figure 9 switches to standard Muon using the setup of Wen et al.4 Standard Muon also changes the learning-rate schedule, so its losses cannot be compared directly with MuonH. In the left panel, raising weight decay on the 8-epoch run from the 1-epoch best to eight times that value cuts its regret against the best 1-epoch run by about half. However, the stronger decay needed for multiple epochs hurts unique-text loss, and even picking the best decay at each epoch count leaves over half the regret. In the right panel, the fitted optimal weight decay grows with the epoch count $R$: slowly up to 4 epochs, then roughly as $R^{1.44}$, close to the $R^{1.53}$ empirical fit of Baron et al.5 at fixed text. At 32 epochs, the optimum sits above the highest decay we tried. Zhai et al.6 reported the same direction on ImageNet in 2019. Sweeping the learning rate puts the 8-epoch optimum near half the 1-epoch optimum, matching Baron et al., although the 1-epoch rates score too closely to pin down that optimum.
+
+    直接调大权重衰减也能砍掉约一半 multi-epoch regret，但同样救不回全部。MuonH 把权重范数锁在球面上，没法调权重衰减，所以图 9 换成了 Wen 等人4配好的标准 Muon。标准 Muon 顺带改了学习率调度，所以绝对分数不能跟 MuonH 直接比。看左栏，把 8-epoch 的权重衰减从 1-epoch 的最优值调到它的 8 倍，它相对最优 1-epoch run 的 regret 能砍掉约一半。代价是多 epoch 需要的强衰减会拉差不重复文本的损失，而且就算每个 epoch 数都挑最优衰减，还是会留下一半以上的 regret。看右栏，拟合出来的最优权重衰减随 epoch 数 $R$ 一路涨：到 4 个 epoch 之前涨得慢，之后大概按 $R^{1.44}$ 增长，跟 Baron 等人5在固定文本量下拟合出的 $R^{1.53}$ 很接近。到了 32 个 epoch，最优值已经超过我们试过的最大衰减。Zhai 等人6早在 2019 年就在 ImageNet 上报告过同样的趋势。另外，扫学习率发现 8-epoch 的最优学习率大概是 1-epoch 的一半，这也符合 Baron 等人的结论，不过 1-epoch 各个学习率的分数太接近，最优点定不准。
+
+    Wen, Hall, Ma, and Liang. Fantastic Pretraining Optimizers and Where to Find Them. ICLR 2026.
+    Baron, Berman, Satheesh, Vegesna, Dahal, and Wilson. Improving Data-Constrained Scaling with Hyperparameter Transfer and Ensembling. 2026.
+    Zhai, Oliver, Kolesnikov, and Beyer. S4L: Self-Supervised Semi-Supervised Learning. ICCV 2019.
+  
+
+  
+
+  New · Added Nov 5, 2026新增 · 2026 年 11 月 5 日
+
+  What if we mix the tokenizer during training?训练时混合分词器会怎样？
+
+  Qian Liu asked whether to shrink the vocabulary as data starts repeating, and proposed two ways. Drawing on Proxy Compression, Path 1 tokenizes each window with one of five nested tokenizers, with shares that shift toward smaller ones. Path 2 starts at 128K and cuts the vocabulary each time the epoch count doubles, dropping the cut rows and ending at 32K. In Path 1, all five tokenizers share one 128K table, so after training we score the same model with each of them (figure below).
+
+  Qian Liu 问数据开始重复时要不要缩小词表，并提了两种做法。Path 1 参考 Proxy Compression，每个窗口从五个嵌套分词器里抽一个来切分，比例逐渐偏向小分词器。Path 2 从 128K 开始，epoch 数每翻一倍就砍一次词表，砍掉的行不再训练，最后停在 32K。Path 1 的五个分词器共用一张 128K 表，所以训练完以后，我们可以用每个分词器分别给同一个模型打分（见下图）。
+
+  Two ways to shrink the vocab as data starts repeating数据开始重复时缩小词表的两种做法
+Path 1: a shifting mix of vocab sizesPath 1：词表大小的渐变混合
+Share of windows tokenized at each nested vocab size按各嵌套词表切分的窗口占比
+8K16K32K64K128Kepoch 1248Same text; a smaller tokenizer just does fewer BPE merges.文本相同，小分词器只是少做 BPE 合并。
+
+Path 2: cut the big vocab graduallyPath 2：逐步把大词表砍小
+Vocab size on a log scale drops each time the epoch count doubles词表大小（对数刻度）在 epoch 数每翻倍时砍一次
+cut砍cut砍128K64K32Kfinal vocab最后的词表epoch 1248Keeping the first K tokens is stopping BPE at K, so each cut drops roughly the rarest tokens first.保留前 K 个 token 等于让 BPE 停在 K，所以每次大致先砍最少见的 token。
+
+Redrawn from a figure by Qian Liu, with the 8-epoch schedules we trained.重绘自 Qian Liu 的图，标出了我们训练的 8-epoch 调度。
+  Train once and score with each tokenizer训练一次后用每个分词器打分
+1. Training1. 训练
+A window gets a new tokenizer each epoch. One 128K table holds all five, and every row stays in the softmax.每个 epoch 给窗口换一个分词器。一张 128K 表装下全部五个分词器，所有行都留在 softmax 里。
+
+epoch 1128K␣often␣memorized
+epoch 28K␣often␣memorized
+epoch 332K␣often␣memorized
+epoch 416K␣often␣memorized
+epoch 564K␣often␣memorized
+
+2. Scoring2. 打分
+The same model reads Paloma cut by each tokenizer. The softmax keeps only that tokenizer's rows.同一个模型读按各分词器切好的 Paloma，softmax 只保留该分词器的行。
+rows in use用到的行bits/byte比特/字节
+128K␣often␣memorized1.509
+64K␣often␣memorized1.460
+32K␣often␣memorized1.433
+16K␣often␣memorized1.425
+8K␣often␣memorized1.432
+
+One Path 1 model gets one score per tokenizer. The splits are the real ones for this sentence, the tokenizers drawn in training are an example, and the scores are Path 1's after 8 epochs. Figures 10 and 11 plot such scores against the scoring tokenizer.一个 Path 1 模型对每个分词器各得到一个分数。切分是这句话的真实切分，训练时抽到的分词器只是举例，分数是 Path 1 训完 8 个 epoch 的结果。图 10 和图 11 画的就是这种分数随打分分词器的变化。
+  Path 1 cuts regret, and Path 2 does not (Figure 10). From 16K up, Path 1's regret stays near 0.025, about a third of a fixed 128K's. Path 2 ends with more regret than a fixed 32K.
+
+  Path 1 降低了 regret，Path 2 没有（图 10）。从 16K 起，Path 1 的 regret 都在 0.025 左右，约为固定 128K 的三分之一。Path 2 最后的 regret 比固定 32K 还高。
+
+  
+  The shares of Path 1, 1a and 1c in each epochPath 1、1a 和 1c 每个 epoch 的比例
+Path 1Path 1
+Shares shift toward small tokenizers.比例逐渐偏向小分词器。
+epoch 1: 8K 5%epoch 1: 16K 7%epoch 1: 32K 10%epoch 1: 64K 18%epoch 1: 128K 60%1epoch 2: 8K 8%epoch 2: 16K 11%epoch 2: 32K 19%epoch 2: 64K 27%epoch 2: 128K 35%2epoch 3: 8K 16%epoch 3: 16K 17%epoch 3: 32K 23%epoch 3: 64K 22%epoch 3: 128K 22%3epoch 4: 8K 21%epoch 4: 16K 22%epoch 4: 32K 25%epoch 4: 64K 19%epoch 4: 128K 13%4epoch 5: 8K 30%epoch 5: 16K 24%epoch 5: 32K 22%epoch 5: 64K 14%epoch 5: 128K 9%5epoch 6: 8K 38%epoch 6: 16K 26%epoch 6: 32K 20%epoch 6: 64K 11%epoch 6: 128K 5%6epoch 7: 8K 44%epoch 7: 16K 28%epoch 7: 32K 18%epoch 7: 64K 8%epoch 7: 128K 3%7epoch 8: 8K 50%epoch 8: 16K 29%epoch 8: 32K 16%epoch 8: 64K 5%8
+Path 1aPath 1a
+Every epoch gets Path 1's average shares.每个 epoch 都用 Path 1 的平均比例。
+epoch 1: 8K 27%epoch 1: 16K 21%epoch 1: 32K 19%epoch 1: 64K 16%epoch 1: 128K 18%1epoch 2: 8K 27%epoch 2: 16K 21%epoch 2: 32K 19%epoch 2: 64K 16%epoch 2: 128K 18%2epoch 3: 8K 27%epoch 3: 16K 21%epoch 3: 32K 19%epoch 3: 64K 16%epoch 3: 128K 18%3epoch 4: 8K 27%epoch 4: 16K 21%epoch 4: 32K 19%epoch 4: 64K 16%epoch 4: 128K 18%4epoch 5: 8K 27%epoch 5: 16K 21%epoch 5: 32K 19%epoch 5: 64K 16%epoch 5: 128K 18%5epoch 6: 8K 27%epoch 6: 16K 21%epoch 6: 32K 19%epoch 6: 64K 16%epoch 6: 128K 18%6epoch 7: 8K 27%epoch 7: 16K 21%epoch 7: 32K 19%epoch 7: 64K 16%epoch 7: 128K 18%7epoch 8: 8K 27%epoch 8: 16K 21%epoch 8: 32K 19%epoch 8: 64K 16%epoch 8: 128K 18%8
+Path 1cPath 1c
+Path 1's shares in reverse order.按相反的顺序用 Path 1 的比例。
+epoch 1: 8K 50%epoch 1: 16K 29%epoch 1: 32K 16%epoch 1: 64K 5%1epoch 2: 8K 44%epoch 2: 16K 28%epoch 2: 32K 18%epoch 2: 64K 8%epoch 2: 128K 3%2epoch 3: 8K 38%epoch 3: 16K 26%epoch 3: 32K 20%epoch 3: 64K 11%epoch 3: 128K 5%3epoch 4: 8K 30%epoch 4: 16K 24%epoch 4: 32K 22%epoch 4: 64K 14%epoch 4: 128K 9%4epoch 5: 8K 21%epoch 5: 16K 22%epoch 5: 32K 25%epoch 5: 64K 19%epoch 5: 128K 13%5epoch 6: 8K 16%epoch 6: 16K 17%epoch 6: 32K 23%epoch 6: 64K 22%epoch 6: 128K 22%6epoch 7: 8K 8%epoch 7: 16K 11%epoch 7: 32K 19%epoch 7: 64K 27%epoch 7: 128K 35%7epoch 8: 8K 5%epoch 8: 16K 7%epoch 8: 32K 10%epoch 8: 64K 18%epoch 8: 128K 60%8
+
+128K64K32K16K8K
+Each column is one epoch: the share of windows given each tokenizer, as set in our runs.每根柱子是一个 epoch：我们 run 里各分词器分到的窗口比例。
+  The shift is not what works. Path 1a gives every epoch Path 1's average shares, and Path 1c runs Path 1's shift in reverse, from small tokenizers to large. From 16K up, both have about the same regret as Path 1 (Figure 11).
+
+  起作用的不是比例变化。Path 1a 在每个 epoch 都用 Path 1 的平均比例，Path 1c 把 Path 1 的比例变化倒过来，先用小分词器，后用大分词器。从 16K 起，两者的 regret 都和 Path 1 差不多（图 11）。
+
+  How Path 1a and 1b cut one window each epochPath 1a 和 1b 每个 epoch 怎样切同一个窗口
+Path 1aPath 1a
+Windows and tokenizers are paired anew each epoch, so a window's tokens change.每个 epoch 重新分配窗口和分词器的对应关系，所以窗口的 token 会变。
+epoch 164K␣often␣memorized
+epoch 28K␣often␣memorized
+epoch 332K␣often␣memorized
+epoch 48K␣often␣memorized
+
+Path 1bPath 1b
+The pairing is fixed for all epochs, so the same tokens come back.对应关系在 8 个 epoch 里固定不变，所以同样的 token 反复出现。
+epoch 116K␣often␣memorized
+epoch 216K␣often␣memorizedsame相同
+epoch 316K␣often␣memorizedsame相同
+epoch 416K␣often␣memorizedsame相同
+
+The tokenizers are one window's draws in each of our runs, and the phrase is an example. Over all windows, Path 1a and Path 1b give each tokenizer the same share, the average of Path 1's.分词器是我们 run 里某一个窗口的真实抽样，例句只是举例。在所有窗口上，Path 1a 和 Path 1b 给各分词器的比例相同，都是 Path 1 比例的平均值。
+  What lowers regret is letting the same rare tokens come back less often. Path 1b uses the same shares but keeps each window's first tokenizer, so its rare tokens come back on every epoch. Its text repeats no more than Path 1a's, yet its regret climbs back to a fixed 128K's (Figure 11). In Path 1a, a window's rare tokens appear in only about 2 of the 8 epochs. BPE-dropout cuts the text differently on every epoch but leaves about nine in ten rare tokens unchanged, so its regret barely falls.
+
+  降低 regret 的，是让同样的少见 token 少重复几次。Path 1b 的比例和 1a 相同，但每个窗口一直用第一次抽到的分词器，所以少见 token 每个 epoch 都会回来。它的文本并不比 1a 重复得多，regret 却回到固定 128K 的水平（图 11）。在 Path 1a 里，一个窗口的少见 token 在 8 个 epoch 里只出现约 2 次。BPE-dropout 每个 epoch 都换切法，但约九成少见 token 不变，所以 regret 几乎不降。
+
+  
+  The price is paid on unique text, where Path 1a scores nearly flat across sizes and loses to a fixed vocabulary above 32K. Measured as in Figure 8, against plain 128K's unique-text loss, Path 1a at 128K closes only about a fifth of the gap, and our best setup closes half.
+
+  代价在不重复文本上：Path 1a 在各个大小上分数差不多，32K 以上就输给固定词表。按图 8 的算法，也就是和普通 128K 在不重复文本上的损失比，Path 1a 在 128K 上只缩小了约五分之一的差距，我们最好的方案缩小了一半。
+
+  Path 2 looks like a failure: it ends with more regret than a fixed 32K and barely beats it after 8 epochs. We think the mix pays off most at inference. A model trained on Path 1a's mix can serve with its largest tokenizer, which writes the same text in about a sixth fewer tokens than 16K, and at 128K it still beats a fixed 128K after 8 epochs.
+
+  Path 2 看起来失败了：它最后的 regret 比固定 32K 还高，训完 8 个 epoch 也只比固定 32K 好一点点。我们认为混合分词器的主要好处在推理阶段。按 Path 1a 的方式混合训练的模型可以用最大的分词器推理，同样的文本比 16K 少用约六分之一的 token；用 128K 推理时，它训完 8 个 epoch 仍然比固定 128K 好。
+
+  New · Added Nov 5, 2026新增 · 2026 年 11 月 5 日
+
+  Why does H-Net have less regret?H-Net 的 regret 为什么低？
+
+  H-Net reads raw bytes and learns where to cut them into chunks. It has no lookup row per chunk: it computes each chunk's vector from the bytes (figure below). Its regret is about a third of 128K's. Is that because it has no lookup rows, or because it learns its chunks?
+
+  H-Net 直接读字节，自己学怎么把字节切成块。它不给块建查表行，每个块的向量都由字节算出来（见下图）。它的 regret 约为 128K 的三分之一。原因是它没有查表行，还是它的块是学出来的？
+
+  How a 128K model and H-Net read the same word128K 模型和 H-Net 怎样读同一个词
+128K BPE128K BPEtokenizer分词器→␣memorized→one lookup row per token每个 token 查一行→main network主网络
+H-NetH-Netlearned chunker学出来的分块器→␣memorized→vector computed from bytes由字节算出向量→main network主网络→moving average and decoder滑动平均、解码器
+The word is cut as each model cut it. The 128K model looks up a row for each token; H-Net computes each chunk's vector from the bytes, so a rare chunk has no row of its own to memorize.词的切法是两个模型的真实切法。128K 模型为每个 token 查一行；H-Net 由字节算出每个块的向量，所以少见的块没有自己的一行可以去背。
+  It is the lookup rows. We give H-Net 128K's tokens as its chunks, so it cuts text exactly as 128K does but computes each chunk's vector from the bytes instead of looking up a row. Its regret falls to about a fifth of 128K's, near plain bytes, and rare tokens fall furthest (Figure 12). These boundaries tell the model a little about the bytes ahead, since where a BPE token ends depends on the whole word. H-Net's own chunks and cuts at spaces have no such leak and also stay far below 128K. Together with the mix above, 128K's regret needs both a row per token and the same tokens coming back.
+
+  原因是查表行。我们让 H-Net 直接用 128K 的 token 当块，所以它切文本的方式和 128K 完全一样，只是每个块由字节算出来，不再查表。regret 降到 128K 的约五分之一，接近字节词表，少见 token 降得最多（图 12）。这组的边界会透露一点后面的字节，因为 BPE token 在哪里结束要看整个词。H-Net 自己的块和按空格切都没有这种泄露，regret 也都远低于 128K。结合上一节的混合实验，128K 的 regret 要两个条件同时成立：每个 token 有自己的行，同样的 token 又反复出现。
+
+  The learned chunks are not the reason. Cutting at every space, or freezing the chunker after the first epoch, keeps H-Net's regret. Cutting every 5 bytes lowers it, at a worse 1-epoch loss.
+
+  学出来的块不是原因。按空格切，或者第 1 个 epoch 后冻住分块器，regret 都和 H-Net 一样。每 5 个字节切一次 regret 更低，但 1-epoch 损失更差。
+
+  How H-Net learns where to cutH-Net 怎样学会在哪里切
+Next-byte lossDecoder on each bytez1z2z3×(1−p)×(1−p)Moving average✂ No moving average×p×p×pMain network on each chunkten␣memorizedChunksChunker● p > 0.5Encoder on each byteten␣memorizedBytesGradientthrough p in themoving average✂Chunk countloss onlyChunk count loss
+预测下一个字节的损失解码器（每个字节）z1z2z3×(1−p)×(1−p)滑动平均✂ 无滑动平均×p×p×p主网络（每个块）ten␣memorized块分块器● p > 0.5编码器（每个字节）ten␣memorized字节梯度经过滑动平均里的 p✂只用块数损失块数损失
+The 1-epoch H-Net's real chunks of the bytes “ten memorized”. Each chunk's vector is the encoder's output at its first byte. Solid arrows compute the prediction, and dashed arrows are the gradients that train the chunker. ✂ marks where each change in the text acts.1-epoch H-Net 对字节 “ten memorized” 的真实切法。每个块的向量取自编码器在它第一个字节上的输出。实线是预测时的计算，虚线是训练分块器的梯度。✂ 标出正文两处改动各作用在哪里。
+  What regret H-Net has takes two things at once, both marked in the figure above: chunks that follow the text, and the moving average that blends them. Removing the average keeps the chunks much the same and takes regret to about zero. Keeping the average but stopping the gradient it sends to the chunker lowers regret far less than removing the average, so the blend itself does most of the work. Training the chunker with the chunk-count loss alone stops its chunks from following the text, and regret falls by more than half. Cutting at spaces fixes where chunks start, so the average does not blend, yet keeps H-Net's regret, more than half of it on one-byte whitespace chunks in code. Joining each run of whitespace into the chunk before it removes those chunks, yet code keeps nearly all of its regret, about four times plain bytes'. So the one-byte chunks are not the cause, and we have not found what is. The sentence below shows how each setup cuts the same text.
+
+  H-Net 自己的那部分 regret，要两样东西同时存在，上图标出了这两处：跟着文本走的块，以及把块混在一起的滑动平均。去掉滑动平均，块基本不变，regret 降到约为零。保留滑动平均、只切断它传给分块器的梯度，regret 的降幅远小于去掉滑动平均，所以起作用的主要是混合本身。只用块数损失训练分块器，块不再跟着文本走，regret 降了一半以上。按空格切时块的起点是固定的，所以滑动平均不混合，regret 却和 H-Net 一样，一半以上落在代码里只有一个字节的空白块上。把每一串连续空白并进它前面的块，这些单字节块就没有了，但代码的 regret 几乎没降，仍是字节词表的约四倍。所以原因不在这些单字节块上，真正的原因我们还没有找到。下图是各个设置对同一句话的切法。
+
+  Six ways cut one sentence同一句话的六种切法
+
+Regretregret
+
+128K tokens128K token
+␣The␣algorithm␣was␣often␣memorized␣with␣the␣aid␣of␣mnemonics,
+0.081
+
+H-NetH-Net
+␣The␣algorithm␣was␣often␣memorized␣with␣the␣aid␣of␣mnemonics,
+0.025
+
+No moving average无滑动平均
+␣The␣algorithm␣was␣often␣memorized␣with␣the␣aid␣of␣mnemonics,
+-0.003
+
+Chunk count loss only只用块数损失
+␣The␣algorithm␣was␣often␣memorized␣with␣the␣aid␣of␣mnemonics,
+0.011
+
+At whitespace在空白处切
+␣The␣algorithm␣was␣often␣memorized␣with␣the␣aid␣of␣mnemonics,
+0.031
+
+Every 5 bytes每 5 个字节
+␣The␣algorithm␣was␣often␣memorized␣with␣the␣aid␣of␣mnemonics,
+0.007
+
+A sentence from Paloma's C4 subset, cut by the 128K tokenizer and by the 1-epoch model of each H-Net setup. Each box is one chunk, ␣ marks a space, and the word memorized is in bold. Right: each setup's regret, as in the figure below.Paloma 里 C4 子集的一句话，分别用 128K 分词器和各个 H-Net 设置的 1-epoch 模型切分。每个框是一个块，␣ 表示空格，粗体是 memorized 这个词。右栏：各设置的 regret，和下图相同。
+  
+
+  Limitations局限性
+
+  Our experiments have clear limits. Most runs use a 300m model on FineWeb-Edu for 8 epochs with MuonH, evaluated only on Paloma macro bits per byte. Our smaller BPE vocabularies simply truncate the 128K tokenizer, which also shrinks embedding parameter counts when tables are untied. Both runs in a setup use the same subset of documents, so gaps below about 0.02 bits per byte across vocabularies can come from which documents fall in that subset. Gaps below about 0.01 sit within the noise. Finally, we pick our best setup using the same Paloma score we report.
+
+  说一下实验的局限。大部分运行都只跑了 300m 模型、FineWeb-Edu 数据、8 个 epoch 和 MuonH。打分只看 Paloma 宏平均比特/字节。小号 BPE 词表都是直接截断 128K 分词器得来的，在不共享输入输出表时 embedding 参数也跟着变少。同一套配置的两次运行重复的是同一批文档，所以不同词表之间小于约 0.02 比特/字节的差距，可能只是因为 8-epoch 子集抽到了不同的文档。小于约 0.01 的差距在噪声以内，分不出高下。另外，挑最优配置和报最终结果用的是同一个 Paloma 分数。
+
+  Takeaways核心结论
+
+  To sum up: a large vocabulary gives rare strings like " memor" their own rows, which helps on unique text, but much of the multi-epoch regret lands on rarely seen tokens. On a 300m model trained for 8 epochs on fixed text with equal text per window, vocabularies from 256 bytes to 4K have 0.02 to 0.03 bits per byte of regret, while 128K BPE has about 0.08. This regret opens up in the second half of training. It needs both a lookup row per token and the same tokens coming back: remove either, and three fifths or more of it goes. Our two best setups each cut about half of the 128K regret.
+
+  小结一下：大词表给 " memor" 这种少见字符串分了专属行，在不重复文本上确实有用；但多训几个 epoch 后，multi-epoch regret 有很大一部分落在了很少出现的 token 上。300m 模型在固定文本量上训 8 个 epoch、且每个窗口装同样文本时，256 字节到 4K 词表的 regret 是 0.02 到 0.03 比特/字节，128K BPE 约 0.08。这个差距在训练后半程拉开。它要两个条件同时成立：每个 token 有自己的查表行，同样的 token 又反复出现。去掉任何一个，它至少少掉五分之三。我们最好的两套方案各消掉了约一半的 128K regret。
+
+  Our practical advice: pick your vocabulary size with the epoch count in mind. If you must train a large vocabulary for many epochs, randomly replace rare input rows with the mean of their 8K pieces during training, shuffle the text each epoch, and average the weights. Together, those three steps cut nearly half of the multi-epoch regret. Alternatively, tying the input and output tables, using a warmup-stable-decay schedule, and averaging the weights cut about half. A mix of tokenizers redrawn each epoch (Path 1a) also helps, but less than these setups.
+
+  给实际训练的建议：定词表大小时，先想想数据要重复训几个 epoch。如果非得拿大词表训很多个 epoch，可以在训练时随机把少见输入行换成 8K 片段的均值、每个 epoch 重新打乱文本，再做权重滑动平均；这三招合起来消掉了近一半的 multi-epoch regret。或者共享输入输出表、用 warmup-stable-decay 学习率调度再加权重滑动平均，也能消掉约一半。每个 epoch 重抽分词器的混合（Path 1a）也有用，但效果不如这两套方案。
+
+  Open questions开放问题
+
+  Beyond these regularization techniques, what else can lower multi-epoch regret in this setup? Even our best setups leave about half of it.
+
+  除了这些正则化技术，还有什么办法能在这个设置下降低 multi-epoch regret？最好的方案仍然留下了约一半。
+
+  Why does blending chunks raise H-Net's regret? Keeping the moving average but stopping its gradient lowers regret far less than removing the average, so the blend itself matters most, and we do not know how it helps the model memorize. Cutting at spaces has no blend and still keeps H-Net's regret. On code, it and a cut that joins runs of whitespace into one chunk both keep about four times plain bytes' regret, at 4 and at 10 bytes per chunk, while chunks every 5 bytes keep none. Regret per byte along each chunk would show which part of a chunk the model memorizes.
+
+  为什么把块混在一起会抬高 H-Net 的 regret？保留滑动平均、只切断它的梯度，regret 的降幅远小于去掉滑动平均，所以起作用的主要是混合本身，但我们还不知道混合怎样帮模型记住重复的文本。按空格切时没有混合，regret 也和 H-Net 一样。在代码上，按空格切和把连续空白并成一个块这两种切法，regret 都约为字节词表的四倍，块长分别是 4 字节和 10 字节；每 5 字节切一块时，代码上没有 regret。按块内位置统计每个字节的 regret，可以看出模型记住的是块里的哪一部分。
+
+  Would a model that reads raw bits lower regret further? Bytes are the smallest unit we tried, and we found no language model trained on the bits of text. Work below the byte either splits bytes to shorten the sequence, as Bit-level BPE does, or writes each token's id in bits so that the model predicts bits instead of a softmax over the vocabulary, as CoBit and BitLM do. Compressors such as PAQ predict one bit at a time, but they adapt to a single file rather than learn from a corpus. A byte model already has no rare rows, so a bit model would test whether its last 256 rows matter at all. The test is to train our byte setup on two symbols, with sequences eight times longer, and compare its regret with that of plain bytes.
+
+  直接读比特的模型能不能把 regret 再降一些？我们试过的最小单位是字节，也没有找到在文本比特上训练的语言模型。已有的低于字节的工作分两种。一种是 Bit-level BPE，把字节拆开重组，为的是缩短序列。另一种是 CoBit 和 BitLM，把每个 token 的 id 写成比特，让模型预测比特，而不是在整个词表上做 softmax。PAQ 这类压缩器也是一次预测一个比特，但它们只在单个文件上在线适应，不从语料里学习。字节模型本来就没有少见的查表行，所以比特模型要检验的是，这最后 256 行到底有没有影响。做法是把我们的字节设置换成两个符号，序列变成 8 倍长，再和字节词表比 regret。
+
+  Related work相关工作
+
+  
+    The multi-epoch studies we know of keep the vocabulary fixed. Muennighoff et al.2 found that training for up to about 4 epochs loses almost nothing compared to unique data, with gains fading after that. Using the GPT-2 tokenizer, Chai and Xiong7 fit the excess loss to a single number: extra epochs times parameters per unique token, counting embedding tables as parameters. A larger vocabulary pushes that number up from both ends, by enlarging the tables and splitting the same text into fewer tokens. Our low-rank tables test the table-size side directly.
+
+    我们知道的多 epoch 研究都没动过词表。Muennighoff 等人2发现，训到 4 个 epoch 左右基本不输同量的不重复数据，再往后加 epoch 收益才开始衰减。Chai 和 Xiong7 在 GPT-2 分词器上把超额损失拟合成一个变量：多出来的 epoch 数乘以每个不重复 token 分到的参数量（embedding 表也算在内）。换大词表会同时从两头推高这个数：表变大了，同样一段话切出的 token 也变少了。我们的低秩表直接测了表变大这一半。
+
+    Chai and Xiong. What Is a Repeated Token Worth? The Scaling Geometry of Multi-Epoch Pretraining. 2026.
+  
+
+  
+    Other work tunes regularization for multi-epoch training. On a fraction of the ImageNet labels, Zhai et al.6 found that weight decay and the number of epochs matter most: their best supervised model used a weight decay of $10^{-3}$ for 200 epochs on 10 percent of the labels and $10^{-2}$ for 1000 epochs on 1 percent. With fixed data and ample compute, Kim et al.8 found the best weight decay is about 30 times the standard value, matching Figure 9. On NanoGPT Slowrun9, Q Labs combines strong weight decay, dropout, shuffling, and model ensembling; they also replace value-embedding tables (token-indexed lookup rows like our input rows) with learned projections, and in q010 they spread epochs across a population of models. Baron et al.5 fit the weight-decay power laws that we test in Figure 9.
+
+    只用一部分 ImageNet 标签时，Zhai 等人6发现最要紧的是权重衰减和 epoch 数：他们最好的监督模型在 10% 的标签上用 $10^{-3}$ 的权重衰减训 200 个 epoch，在 1% 的标签上用 $10^{-2}$ 训 1000 个 epoch。在数据固定、算力管够的设定下，Kim 等人8发现最优权重衰减大概是常规值的 30 倍，跟图 9 对得上。Q Labs 在 NanoGPT Slowrun9 里把强权重衰减、dropout、打乱顺序和模型集成绑在一起用，还把跟输入行一样按 token 查表的 value-embedding 表换成了可学习的投影层；到了 q010，他们又把多个 epoch 摊到一群模型上训。Baron 等人5拟合了权重衰减的幂律，也就是图 9 检验的那条规律。
+
+    Kim, Kotha, Liang, and Hashimoto. Pre-training under infinite compute. ICLR 2026.
+    Q Labs. NanoGPT Slowrun, code. March 2026.
+    Mandal, Berman, Vegesna, and Dahal. q0: Primitives for Hyper-Epoch Pretraining. 2026.
+  
+
+  
+    Kharitonov et al.11 found that larger BPE vocabularies memorize more training data even at fixed total parameters, guessing shorter sequences are the cause, though they test neither byte models nor held-out loss. On held-out loss in our runs, low-rank tables cut multi-epoch regret without changing 128K's sequences, and an H-Net run whose chunks are longer than 128K's tokens has low regret, so in our runs sequence length alone does not set regret. Tao et al.12 showed that the optimal vocabulary shrinks when data is scarce; when that scarce data is trained for multiple epochs, our results show one reason. Sander Land13 rebuilt Claude's tokenizer from the token counts its API returns. By this unofficial reconstruction, the vocabulary shrank from about 49K pieces to about 16K with Opus 4.7, and the write-up gives no reason for the change. ByT514, H-Net, and the Byte Latent Transformer15 show raw-byte models can match or beat BPE, though none compares 1-epoch and multi-epoch runs. Al-Rfou et al.16 needed 0.55 dropout for a character model with more parameters than training characters, showing byte models can overfit too, just as Figure 5 shows.
+
+    Kharitonov 等人11发现，就算卡死总参数量，BPE 词表越大还是会背下越多训练数据，他们猜是因为序列变短了；不过他们没测字节词表，也没看留出集上的验证损失。在我们这儿看留出集损失，低秩表没动 128K 的序列长度就把 multi-epoch regret 降了下来，H-Net 有一次运行的块比 128K 的 token 还长，regret 也很低，说明在我们的运行里，序列长度本身定不了 regret。Tao 等人12证明数据不够用时最优词表会变小；如果这份稀缺数据还要翻来覆去训好几个 epoch，我们的实验就给出了词表该变小的一个原因。Sander Land13 根据 Claude 的 API 返回的 token 数反推出了它的分词器。按这个非官方的推断，从 Opus 4.7 起，词表从约 49K 个片段缩到约 16K 个，原文没有说原因。ByT514、H-Net 和 Byte Latent Transformer15 证明直接吃原始字节也能追平甚至赢过 BPE，但它们都没对比不重复文本和重复文本。Al-Rfou 等人16训过一个参数量比训练字符数还多的字符模型，得开到 0.55 的 dropout 才压得住过拟合，说明字节模型也不是天生免疫过拟合，这跟图 5 一致。
+
+    Kharitonov, Baroni, and Hupkes. How BPE Affects Memorization in Transformers. 2021.
+    Tao, Liu, Dou, Muennighoff, Wan, Luo, Lin, and Wong. Scaling Laws with Vocabulary: Larger Models Deserve Larger Vocabularies. NeurIPS 2024.
+    Sander Land. On the Biology of Claude's Tokenizer, code. Blog post, July 2026.
+    Xue, Barua, Constant, Al-Rfou, Narang, Kale, Roberts, and Raffel. ByT5: Towards a token-free future with pre-trained byte-to-byte models. TACL 2022.
+    Pagnoni, Pasunuru, Rodriguez, et al. Byte Latent Transformer: Patches Scale Better Than Tokens. ACL 2025.
+    Al-Rfou, Choe, Constant, Guo, and Jones. Character-Level Language Modeling with Deeper Self-Attention. AAAI 2019.
+  
+
+  
+    Land and Bartolo17 spotted under-trained tokens in large vocabularies; their rows are the same kind of parameter as the rare input rows we regularize. Yu et al.18 found that n-gram memory tables make training and validation loss split at epoch boundaries across multiple epochs; low-frequency contexts drive most of that gap, and masking them shrinks it, much like our Technique D. Huang et al.19 showed hashed n-gram tables lower 1-epoch loss, while the right panel of Figure 1 shows that gain flips into huge multi-epoch regret over 8 epochs. Jha et al.20 showed mixture-of-experts models overfit across epochs faster than dense models, driven by total rather than active parameters; a rare token's input row similarly sits idle until its token appears. And on a toy bigram task, Ziming Liu21 found larger vocabularies need more data to close the generalization gap.
+
+    Land 和 Bartolo17在大词表里揪出过一批没训透的 token，它们对应的行跟我们约束的少见输入行是一类参数。Yu 等人18发现，重复训练时 n-gram 记忆表会让训练损失和验证损失在 epoch 交界处分叉，差距主要来自低频上下文，把低频项遮掉就能缓解；我们的技术 D 跟这种遮挡很像。Huang 等人19证明哈希 n-gram 表能压低 1-epoch 损失，而图 1 右栏说明一上多 epoch，这点收益就变成了一大笔 multi-epoch regret。Jha 等人20发现多 epoch 下混合专家模型（MoE）比稠密模型过拟合更快，快慢由总参数量而不是激活参数量决定；少见 token 的输入行也一样，平时闲着，只有撞见自己那个 token 才激活。Ziming Liu21 在一个二元语法玩具任务上也看到，词表越大，抹平泛化差距要喂的数据就越多。
+
+    Land and Bartolo. Fishing for Magikarp: Automatically Detecting Under-trained Tokens in Large Language Models. EMNLP 2024.
+    Yu, Guo, Zhao, Yu, and Liu. Forking: Sudden Overfitting Under Replay. 2026.
+    Huang, Zhu, Wu, Zeng, Wang, Min, and Zhou. Over-Tokenized Transformer: Vocabulary is Generally Worth Scaling. ICML 2025.
+    Jha, Li, Leskovec, Liang, and Zettlemoyer. Data Scarcity and Model Sparsity: Mixtures-of-Experts Overfit More to Repeated Data. 2026.
+    Ziming Liu. Data efficiency of Bi-gram data. Blog post, May 2026.
+  
+
+  
+    Provilkov et al.22 introduced BPE-dropout (our Technique B), and Chai and Xiong7 showed it lowers that excess loss from 8 epochs onward. Cosma et al.23 pushed overfitting past 16 epochs using homotokens (alternative splits of the same text). On a 151,646-token vocabulary, Chen et al.24 swap 15 percent of input tokens for random ones across all tokens alike, whereas our Technique D targets rare input rows. Zheng et al.25 train one model on two forms of the same corpus, 90 percent compressed symbols such as BPE tokens and 10 percent raw bytes, and serve it on bytes alone. None of these studies compares vocabularies from 256 bytes to 128K in bits per byte on the same multi-epoch text.
+
+    Provilkov 等人22提出了 BPE-dropout（也就是我们的技术 B），Chai 和 Xiong7 证明从 8 个 epoch 起它能压低这种超额损失；Cosma 等人23用同义 token（homotokens，同一段文本的另一种切分）把过拟合推迟到了 16 个 epoch 之后。Chen 等人24在 151,646 的词表上随机换掉 15% 的输入 token，对所有 token 一视同仁，而我们的技术 D 只针对少见输入行。Zheng 等人25用同一份语料的两种形式训同一个模型，九成样本是 BPE token 这类压缩符号，一成是原始字节，推理时只用字节。以上这些工作，都没在同一份多 epoch 文本上，用比特/字节把从字节到 128K 的词表拉通比过一遍。
+
+    Provilkov, Emelianenko, and Voita. BPE-Dropout: Simple and Effective Subword Regularization. ACL 2020.
+    Cosma, Ruseti, Radoi, and Dascalu. Training Language Models with homotokens Leads to Delayed Overfitting. 2026.
+    Chen, Zhang, Bai, Hu, and Wang. Demystifying Training-Time Augmentation for Data-Constrained Language Model Pretraining. 2026.
+    Zheng, Li, Liu, Feng, and Kong. Proxy Compression for Language Modeling. ICML 2026.
+  
+
+  Acknowledgements致谢
+
+  Compute came from Princeton Language and Intelligence on the Della cluster. We thank the Marin project for its codebase, tokenizer, and training recipe, Xingyu Dang for suggestions on the weight decay runs, and Qian Liu for proposing a vocabulary that shrinks as data repeats.
+
+  实验算力来自普林斯顿语言与智能中心（PLI）的 Della 集群。感谢 Marin 项目的代码库、分词器和训练配方，感谢 Xingyu Dang 对权重衰减实验的建议，感谢 Qian Liu 提出让词表随数据重复而缩小的想法。
+
+  References参考文献
+
+  Citation
+
+  @misc{chai2026vocabmultiepoch,
+  title        = {Larger Tokenizers Suffer More Multi-Epoch Regret},
+  author       = {Chai, Wenhao},
+  year         = {2026},
+  howpublished = {Blog post},
+  url          = {https://wenhaochai.com/blogs/vocab-multi-epoch.html}
+}
+
+  
+    All posts全部文章
+    Back to top回到顶部

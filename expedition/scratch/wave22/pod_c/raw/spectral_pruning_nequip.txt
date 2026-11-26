@@ -1,0 +1,856 @@
+Spectral methods for E(3)-equivariant graph neural
+network pruning
+
+Laasya Nagumalli
+Harvard University
+Cambridge, MA 02138
+laasyanagumalli@college.harvard.edu
+
+Kaden Zheng
+Harvard University
+Cambridge, MA 02138
+kadenzheng@college.harvard.edu
+
+Laura Zichi
+Harvard University
+Cambridge, MA 02138
+lzichi@g.harvard.edu
+
+Abstract
+Recently, machine learning interatomic potentials have emerged as powerful tools
+for modeling materials with near quantum-mechanical accuracy. In particular,
+E(3)-equivariant graph neural networks (GNNs), pioneered by the NequIP architecture, achieve state-of-the-art performance with remarkable data-efficiency by
+incorporating physical symmetries directly into the model operations. However,
+their computational cost and memory constraints prohibit their application to largescale and long-timescale molecular simulations. To address this challenge, we
+introduce a pruning framework for E(3)-equivariant GNNs inspired by spectral
+pruning methods developed for simple neural networks and GNNs. To do so, we
+construct an input-independent graph that captures interactions between irreducible
+representations of NequIP features. We then apply spectral sparsification and
+spectral gap optimization methods to determine subgraphs which represent pruned
+models. We demonstrate that our pruned models have increased inference speed
+while maintaining predictive accuracy.
+
+1
+
+Introduction
+
+Designing and controlling the properties of materials requires understanding the underlying atomistic interactions that govern them. Computational techniques like molecular dynamics (MD) can
+provide this by numerically integrating Newton’s equations of motion, where forces and energies
+between atoms are predicted using interatomic potentials [Frenkel and Smit, 2023]. Historically,
+MD simulations faced a tradeoff between accuracy and efficiency; classical interatomic potentials
+lack predictive accuracy, while costly ab initio methods, quantum mechanical approaches that explicitly solve for the electronic structure of a system, provide high accuracy at a significantly higher
+computational cost [Frenkel and Smit, 2023]. As a result, ab initio MD simulations are generally
+limited to picosecond timescales and systems of only hundreds of atoms. Only very recently, machine
+learning interatomic potentials (MLIP) have been introduced to overcome these limitations. MLIPs
+are machine learning models which predict interaction energies and forces for a given configuration
+of atoms. They are training on reference data from expensive physics-based methods [Batzner et al.,
+2022].
+Recently, MLIPs have been dominated by E(3)-equivariant graph neural networks (GNNs), with
+the NequIP model as a seminal example [Batzner et al., 2022]. These models achieve state-of-theart accuracy and remarkable data efficiency [Batzner et al., 2022]. Their success results from the
+Preprint.
+
+incorporation of fundamental physical symmetries directly into the model architecture. Specifically,
+all model operations on features preserve the symmetries that form the Euclidean group—rotation,
+inversion, and translation. To do so, features are geometric objects comprised of tensors with
+corresponding irreducible representations (irreps) that describe how they transform under symmetry
+operations [Batzner et al., 2022]. Although accurate, NequIP suffers from high computational
+complexity and memory requirements constraining simulations to small length- and time-scales.
+To address these limitations, we propose an acceleration workflow based on spectral pruning techniques originally developed for traditional neural networks (NNs) and GNNs. Neural network pruning
+has been extensively studied as a way to reduce computational cost during model inference while
+preserving performance [Blalock et al., 2020]. Recently, representing a NN or GNN as a graph of
+neurons, or nodes, with edges corresponding to learned connections and applying spectral graph
+theory methods to prune low-important connections has shown success [Laenen, 2023, Yao et al.,
+2023, Buffoni et al., 2022, Jamadandi et al., 2024, Liang et al., 2025].
+However, these methods rely on a key assumption: the underlying graph structure is fixed and
+independent of the model input. This assumption holds for standard NNs and many GNN architectures,
+but is violated in NequIP. In NequIP, graph nodes correspond to atoms and edges depend on atomic
+distances. Thus, the graph structure changes with each input configuration and during a MD
+simulations where atom positions change. As a result, directly applying standard spectral pruning
+would require dynamic, per-input pruning during inference. Aside from computational limitations,
+this could break the energy conservation of NequIP as the potential energy surface the model learns
+is continually changing.
+To overcome this, we instead construct a fixed, input-independent graph that represents interactions
+between the irreps that correspond to the features of the trained NequIP model. The graph abstracts
+away the atomic configurations and captures how information flows through the model’s internal
+equivariant feature space. We then investigate whether spectral graph methods applied to this graph
+can be used to prune feature components to yield a more efficient NequIP model while maintaining
+predictive accuracy.
+1.1
+
+Contributions
+
+Graph representation of feature irreps. We introduce a systematic method for constructing an
+input-independent graph that captures interactions between feature irreps in NequIP. This graph
+provides a structured representation of how equivariant features interact across layers. By decoupling
+the representations from input-dependent atomic configurations, it enables the application of global
+spectral graph theory tools for model analysis and optimization. Furthermore, this construction is
+extensible to other equivariant architectures and can serve as a general framework for studying feature
+interactions in symmetry-preserving NNs.
+Spectral pruning of E(3)-equivariant GNNs. We develop pruning algorithms for E(3)-equivariant
+GNNs by adapting spectral methods from graph theory. We introduce modified spectral sparsification
+and spectral gap-based algorithms that identify subgraphs corresponding to pruned models. Our
+pruning methods focus on remove components of NequIP features.
+
+2
+
+Related work
+
+2.1
+
+NequIP: E(3)-equivariant graph neural network interatomic potential
+
+NequIP is a supervised machine learning model designed to predict the energy and forces of a given
+input configuration of atoms. Its purpose is to replace expensive quantum mechanical calculations
+during MD simulations as a fast surrogate model that still produces accurate energies and forces. The
+input to NequIP is an atomic configuration. This consist of: a set of atoms and their corresponding
+atomic species (chemical types) and 3D atomic positions, ri ∈ R3 . The output of the model is the
+total energy of the atomic system and the atomic forces for each atom (Figure 1). The model is
+trained on datasets generated from computationally expensive quantum mechanical methods. Each
+training example consists of atomic configurations paired with corresponding reference energies and
+forces. The learning objective is to minimize the error between the predicted and reference energy
+and force values.
+2
+
+To achieve high prediction accuracy, NequIP incorporates the physical constraints of atomistic systems
+directly into the network architecture. Specifically, in atomistic systems, physical properties remain
+unchanged under the geometric transformations that collectively form the Euclidean group E(3):
+rotation, inversion, and translation. Scalar quantities, such as potential energy, are invariant under
+these transformations, while vector quantities, such as atomic forces or displacements, transform
+equivariantly. An equivariant-function is one that commutes with a symmetry transformation: if you
+transform the input, then apply the function, you achieve the same result as applying the function first
+then transforming the output. The definition of an equivariant function, f , between two vector spaces,
+X → Y , with respect to a group G is given by
+f (Dx [g]x) = DY [g]f (x)
+
+∀g ∈ G, ∀x ∈ X
+
+where Dx [g] is the representation of the group element g acting on space X and DY [g] is the
+representation of the group element g acting on space Y [Musaelian et al., 2023]. If DY [g] is the
+identity operator, the function is called invariant [Musaelian et al., 2023].
+Equivariant neural networks use only E(3)-equivariant operations to ensure that their features are
+equivariant with respect to the 3D Euclidean group. In NequIP, each atom has an associated feature.
+These features are initialized from the input atomic configuration which contains atomic types and
+positions. Features are then updated through a sequence of NequIP layers where the goal of each
+update is to modify the feature to be expressive enough to predict accurate energies and forces. In
+NequIP, features are geometric objects comprised of tensors of different orders—scalars, vectors,
+and higher-order tensors. Each tensor has a corresponding irreducible representations (irreps) of
+O(3) that describe how they transform under symmetry operations [Batzner et al., 2022]. While
+the overall model is equivariant to the Euclidean group E(3), the internal feature representations
+transform under irreps of O(3). This is because translation equivariance is handled explicitly through
+relative displacement vectors between atoms, so the learned representations only need to encode
+rotation and inversion symmetries.
+These irreps, and thus the features, are indexed by keys l, p, where l is a non-negative integer
+(l,p)
+representing the rotation order, l ≥ 0, and p is the parity, p ∈ {−1, 1}. Let Vacm denote a feature
+vector, the indices a, c, and m correspond to the atom index, channels (or multiplicity) index, and
+irrep component index. The channel index, c, distinguishes different copies of the same irrep type
+(l, p), while the representation index m labels the 2l + 1 components of that irrep, with m ∈ [−l, l].
+The fundamental operation in NequIP is an equivariant convolution that maps input features to
+updated features while preserving symmetry structure. To maintain rotation equivariance in this
+(l)
+convolution, the convolution filters, Sm (⃗rij ), consist of learnable radial functions, denoted R(rij ),
+(l)
+and spherical harmonics, denoted Ym (r̂ij ),
+(l)
+Sm
+(⃗rij ) = R(rij )Ym(l) (r̂ij )
+
+where ⃗rij is the displacement vector between atom i and neighboring atom j. Here, the radial
+function R : R≥0 → R maps the scalar interatomic distance rij = ||⃗rij || to a learnable scalar
+coefficient; Bessel functions are a common choice for the radial basis. The spherical harmonic,
+(l)
+Ym : S 2 = {x ∈ R3 : ||x|| = 1} → R maps the unit direction vector r̂ij = ⃗rij /||⃗rij || to the m-th
+component of the degree-l spherical harmonic basis. The learnable weights of the filter are contained
+in the radial function which is implemented as a multi-layer perceptron [Batzner et al., 2022].
+A full convolutional layer L combines an input irrep of order li with a filter irrep of order lf through
+a tensor product decomposition that produces an output irrep of order lo , where the allowed output
+orders satisfy |li − lf | ≤ lo ≤ |li + lf | with parity po = pi pf . All tensor product operations with
+irreps, lo > lmax , are discarded [Batzner et al., 2022]. The convolution is as follows,
+X l ,m
+X
+
+lo ,po ,lf ,pf ,li ,pi
+l
+li ,pi
+li ,pi
+⃗ra , Vacm
+=
+Lacm
+Clio,mio,lf ,mf
+(R(rab )c,lo ,po ,lf ,pf ,li ,pi )Ymff (r̂a,b )Vbcm
+o
+i
+i
+mf ,mi
+
+b∈S
+
+where a and b are the indices of a central and neighboring atom and C denotes the Clebsch-Gordan
+coefficients.
+In addition to this equivariant convolution operation, NequIP further transforms features through the
+following. A linear atom-wise self-interaction layer mixes features from different tensor product
+interactions that result in the same rotation and parity. There is also a residual connection,
+xk+1 = f (xk ) + SelfInteration(xk )
+3
+
+where f consists of self-interaction, convolution, concatenation of tensor product outputs, and selfinteraction [Batzner et al., 2022]. NequIP also applies an equivariant gated nonlinearity, where scalar
+features are passed through standard activations, such as ReLU, and higher-order tensor features
+are multiplied by scalar gates, learned scale values that control their magnitude without breaking
+symmetry. The output irreps of layer k define the input irreps of layer k + 1 [Batzner et al., 2022].
+2.2
+
+Spectral pruning of NNs and GNNs
+
+Compression of NNs by removing parameters, a technique known as pruning, is broadly divided into
+structured and unstructured approaches. Unstructured pruning offers flexibility in pruning strategy
+but results in irregular sparsity patterns. In contrast, structured pruning enforces regular sparsity that
+is more amenable to hardware accelerations, at the expensive of constraints on how pruning can be
+applied [Blalock et al., 2020]. In this work, we focus on unstructured pruning.
+It is natural to represent NNs and GNNs as graphs, which has led to a myriad of successful pruning
+methods based on spectral graph theory. Spectral methods provide theoretical guarantees and a
+principled frameworks for understanding global connectivity and how information flows in graphs.
+This renders it particularly well-suited for identifying and removing edges or nodes which are
+redundant, low-importance or contribute to bottlenecks, the goal of pruning.
+The work of Laenen [2023] demonstrates that the classic spectral sparsification algorithm of Spielman
+and Srivastava [2008] can be used for one-shot pruning of neural networks. From this perspective,
+the lottery ticket hypothesis [Frankle and Carbin, 2018]—which posits that dense networks contain
+sparse subnetworks that achieve comparable accuracy—can be interpreted as the existence of highly
+connected sparse subnetworks, i.e, graphs that exhibit high graph expansion [Laenen, 2023]. Building
+on this idea, Liang et al. [2025] demonstrate that spectral sparsification can also reduce over-squashing
+in GNN. Over-squashing refers to the difficulty of information flow between highly separated nodes
+due to bottlenecks in the graph [Alon and Yahav, 2020]. Similarly, over-smoothing, where node
+representations become indistinguishable in deep GNNs, can be mitigated through edge pruning
+strategies based on spectral gap optimization [Jamadandi et al., 2024].
+Other works explore spectral graph theory approaches beyond spectral sparsification. The pruning
+method of Yao et al. [2023] focuses on preserving spectrum by sampling based on the principal
+components of truncated singular value decomposition of weight matrices. Additionally, Buffoni
+et al. [2022] introduce a simple spectral pruning strategy for fully connected layers by ranking nodes
+according to eigenvalue-based importance scores.
+2.3
+
+E(3)-equivariant GNNs pruning
+
+To our knowledge, the work of Kong et al. [2026] provides the first pruning method for E(3)equivariant GNN MLIPs. Their pruning strategy removes low-contribution message-passing layers
+allowing million-atom simulations on single and multiple GPUs on nanosecond timescales [Kong
+et al., 2026]. We do not compare our results with the work of Kong et al. [2026] as their pruning
+methodology has not yet been implemented in the NequIP framework. It has only been implemented
+for other E(3)-equivariant GNN MLIPs.
+2.4
+
+Preliminaries on spectral graph theory
+
+In this work, we use the standard notation for graphs. Let G = (V, E, w) denote an undirected
+weighted graph, where V is a finite set of vertices with |V | = n, a set of edges E ⊆ V × V with
+m = |E|, and a weight function w : E → R+ which assigns positive edge weights. An unweighted
+graph can be considered a special case of weighted graphs were all weights are one. We denote the
+weighted adjacency matrix of G by A ∈ Rn×n .
+It is often convenient to analyze graphs through the spectrum of their Laplacian matrices. The graph
+Laplacian is defined as L = D − A, where D is the diagonal degree matrix. We also consider the
+normalized Laplacian, N = D−1/2 LD−1/2 = I − B, where B = D−1/2 AD−1/2 is the normalized
+adjacency matrix. The normalized Laplacian has eigenvalues,
+0 = ν1 ≤ ν2 ≤ · · · ≤ νn .
+The second-smallest eigenvalue of the normalized graph Laplacian, ν2 , is referred to as the spectral
+gap and is used to characterize graph connectivity and expansion properties.
+4
+
+3
+
+Spectral pruning of E(3)-equivariant GNNs
+
+Before introducing our pruning methods, we first define the objective of pruning in the context
+of E(3)-equivariant GNN interatomic potentials. An effective pruning strategy should reduce the
+computational cost of the model while preserving the accuracy of predicted energies and forces.
+Ideally, pruning removes redundant or low-importance components of features. Previous work has
+shown that spectral graph theory methods are well suited for this objective in standard NNs and GNNs
+because they efficiently identify subgraphs that preserve global connectivity and spectral properties
+while removing redundant or low-important components. [Laenen, 2023, Yao et al., 2023, Buffoni
+et al., 2022, Jamadandi et al., 2024, Liang et al., 2025].
+To apply these methods we first construct an input-independent graph representation of NequIP, as
+described in Section 3.1. We then develop and apply spectral graph-based methods to identify a
+subset of vertices of this graph to retain, as described in Section 3.2 and Section 3.3. These keep
+vertices define a sparse subgraph, which directly represent the pruned NequIP model. In particular,
+we focus on vertex pruning since removing specific NequIP operations, which correspond to edges in
+our graph construction, would require significant modifications to NequIP.
+3.1
+
+Graph representation of NequIP
+
+The first step of applying spectral pruning methods to E(3)-equivariant GNNs is to construct a
+graph representation of the model that is fixed after training and independent of input. Because
+NequIP is used for modeling materials, nodes in the GNN correspond to atoms and edges form
+between neighboring atoms; so creating a graph of NequIP following the same procedure as previous
+works, direct translation of the GNN structure, would be input dependent [Laenen, 2023, Yao et al.,
+2023, Buffoni et al., 2022, Jamadandi et al., 2024, Liang et al., 2025]. Therefore, instead of using
+the standard node-level interaction graph, we construct a graph that captures how feature irreps
+interact through internal model operations. This aligns the graph structure with the goal of pruning
+low-important feature components (each feature component has a corresponding irrep).
+We construct a graph where each node corresponds to a single channel, or copy, of an irrep at the
+input and output of layers in the NequIP model. In NequIP, each irrep type (l, p) can appear multiple
+times within a feature; these repeated copies are referred to as channels. Edges connect channels at
+adjacent layers only, so that nodes correspond one-to-one with model channels and pruning a node
+matches removing one model channel. This gives us an undirected, weighted graph representative of
+feature interactions in the model, Figure 1.
+Edge weights approximate the interaction strength between irreps introduced by the operations within
+a NequIP layer (Section 2.1). For layer L, we combine the learned model parameters from all linear
+transformations and equivariant operations into a single matrix ML , where ML [j, i] measures the
+influence of input channel i on output channel j. We then define the edge weight between these
+channels as,
+(L)
+
+wij = |ML [j, i]|2
+Intuitively, large weights correspond to strong information flow between channels, while small
+weights correspond to weak or redundant interactions. Since ML depends only on the trained model
+parameters, the resulting irrep-interaction graph is fixed after training and independent of the atomic
+input configuration.
+3.2
+
+Spielman-Srivastava spectral sparsifier pruning
+
+Spectral sparsification techniques approximate a graph G with a sparse graph H, called the spectral
+sparsifier of G, satisfying LH ≈ε LG . Formally,
+(1 − ε)LG ⪯ LH ⪯ (1 + ε)LG ,
+where Loewner order is used to compare the Laplacians of G and H and ε is an error parameter.
+Now that we have defined the irrep-interaction graph of Section 3.1, we now describe the classical
+Spielman–Srivastava sparsification construction and adapt it into a vertex-level pruning strategy that
+removes model channels from NequIP.
+5
+
+Figure 1: Overview of the construction of the graph of irrep interactions in a NequIP model. a)
+The NequIP model receives as input pairs of atomic configurations and associated forces and energies
+from which it predicts an energy and force estimation. b) Irreps corresponding to tensors of different
+orders are concatenated to create the c) internal features of the model. d) These irreps, which become
+the nodes in the final graph, interact across layers through various operations, which determine the
+edges in the graph. For clarity of illustration, irrep parity is omitted and not all possible interactions
+between irreps are shown.
+
+Classical Spielman–Srivastava [Spielman and Srivastava, 2008, 2011] is a randomized polynomialtime construction of a spectral sparsifier H on the same vertex set as G with O(n log n/ε2 ) edges.
+Each edge e ∈ E is retained independently in H with probability pe = min(1, c le ) and re-weighted
+by we /pe , where the leverage score le = we · Reff (e) combines the edge weight with its effective
+resistance Reff , and c = O(log n/ε2 ). The matrix Chernoff bound guarantees that LH satisfies the
+Loewner bound above with probability at least 1 − δ provided c ≥ 3 ln(2n/δ)/ε2 . (This guarantee
+concerns the reweighted sparsifier H on the full vertex set of G, not any vertex-deleted subgraph.)
+Our goal is to reduce the parameter count of NequIP at inference time, which means removing model
+channels. Under the construction of Section 3.1, each channel corresponds to one vertex of G, so
+channel pruning is vertex pruning. Classical Spielman–Srivastava only removes edges—it leaves the
+vertex set unchanged—and therefore doesn’t by itself yield a smaller model. We adapt it by lifting
+the per-edge leverage scores to a per-vertex importance score,
+imp(v) =
+
+X
+
+le ,
+
+e∋v
+
+which we construct in this way because leverage scores quantify how much each edge contributes to
+the spectral structure of G, so a vertex incident to many high-leverage edges is more important to that
+structure. Aggregating incident-edge measures into a vertex measure is a standard construction in
+network analysis, but the specific use of Spielman–Srivastava leverage scores for vertex selection in
+neural network pruning is, to our knowledge, novel to this work.
+Within each (layer, irrep) bucket, we retain the top f -fraction of vertices by imp. We use the
+leverage scores deterministically rather than as sampling probabilities, which gives a reproducible
+channel mask at the cost of the matrix Chernoff guarantee above. Two structural boundaries are
+kept unconditionally: the type-embedding channels, which encode the per-species input embedding
+that seeds layer 0 and whose multiplicity is fixed by the architecture and the system’s chemical
+composition; and the scalar channels of the final layer, which are used for the energy readout. The
+full procedure is given in Algorithm 1.
+6
+
+Algorithm 1 Spielman–Srivastava Pruning of NequIP
+Require: Graph G = (V, E, w), keep fraction f ∈ (0, 1]
++
+1: Build Laplacian LG and compute its pseudoinverse LG
+2: for each edge e = (u, v) ∈ E do
++
++
+3:
+Reff (e) ← L+
+G (u, u) + LG (v, v) − 2 LG (u, v)
+4:
+le ← we · Reff (e)
+5: end for
+6: for each v ∈ V P
+do
+7:
+imp(v) ← e∋v le
+8: end for
+9: for each bucket B over (layer, irrep) do
+B
+10:
+Vkeep
+← top ⌈f · |B|⌉ vertices in B by imp
+11: end for S
+B
+12: Vkeep ← B Vkeep
+∪ {type-embed channels} ∪ {final-layer scalar channels}
+13: return Vkeep
+
+Given Vkeep , we construct the pruned model by restricting the weight tensors of the original model
+to the kept channels along each channel axis. A small rescaling of the sliced weights is needed to
+account for an internal normalization in the e3nn library, that NequIP code uses, that depends on
+the number of input channels per irrep, so that the pruned model at initialization is exactly the base
+model restricted to Vkeep . Full implementation details are given in Appendix B.
+We note finally that the lift from per-edge leverage to per-vertex importance is a heuristic: the (1 ± ε)
+Loewner guarantee of classical Spielman–Srivastava applies to the reweighted sparsifier H on the
+full vertex set V , not to the induced subgraph on Vkeep nor to the sliced, fine-tuned NequIP predictor.
+Whether the pruned model preserves the interaction strengths encoded in LG in a useful sense is an
+empirical question which we test in Section 4.
+3.3
+
+Spectral gap optimization pruning
+
+We also develop and explore a spectral graph-based pruning method based on spectral gap optimization strategies. The work of Jamadandi et al. [2024] introduces a method for pruning GNNs to prevent
+over-squashing and over-smoothing by optimizing the spectral gap, ν2 , of the graph representation.
+The approach is motivated by the Cheeger inequality and the Braess paradox [Braess, 1968, Eldan
+et al., 2017]. The Cheeger inequality relates the spectral gap to graph conductance, Φ(G), which
+measures connectivity, and is given by
+√
+ν2
+≤ Φ(G) ≤ 2ν2 .
+2
+Intuitively, if ν2 is small, the graph expansion, or its connectivity, is low and if ν2 is large, then
+expansion, or its connectivity, is high. This provides a principled method for graph pruning using
+spectral properties. The Braess paradox [Braess, 1968, Eldan et al., 2017] states that some edges can
+create bottlenecks, so removing them can increase the spectral gap and thus create a graph with better
+connectivity. Thus, Jamadandi et al. [2024] propose iteratively adding and removing edges to optimize
+the spectral gap to create a model that mitigates over-squashing and over-smoothing. To guide these
+modifications, they rank candidate edge additions and deletions by approximating the resulting
+change in the spectral gap. This approximation, shown below, is inspired by perturbation-based
+expression originally introduced in Bojchevski and Günnemann [2019],
+2
+2
+ν2′ ≈ ν2 + ∆wij ((f2i − f2j )2 − ν2 (f2i
++ f2j
+))
+
+where f is the second eigenvector of the normalized Laplacian and ∆wij = −1 when removing an
+edge and ∆wij = +1 when adding an edge. After adding or removing an edge, the power method is
+used to update ν2 and f [Jamadandi et al., 2024].
+The original expression for estimating the change in an eigenvalue due to the addition or removal of
+an edge from Bojchevski and Günnemann [2019] begins with the generalized eigen-problem. Let
+Lrw = D−1 L = I − D−1 A be the normalized random walk Laplacian. Then, λ is an eigenvalue
+of Lrw with eigenvector u if and only if λ is an eigenvalue of N with eigenvector f = D1/2 u
+7
+
+[Bojchevski and Günnemann, 2019]. Also, λ is an eigenvalue of Lrw with eigenvector u if and only
+if λ and u solve the generalized eigen-problem Lu = λDu [Bojchevski and Günnemann, 2019]. The
+change in N can be estimated by estimating the eigenvalues solving the generalized eigen-problem
+Lu = λDu [Bojchevski and Günnemann, 2019]. After performing a single edge flip, on edge (i, j),
+let ∆L = L′ − L be the change in the unnormalized graph Laplacian and ∆D be the corresponding
+change in the degree matrix. Let ei be defined as the vector of all zeros and a single one at position
+i [Bojchevski and Günnemann, 2019]. Then,
+∆L = (1 − 2Aij )(ei − ej )(ei − ej )T ,
+
+∆D = (1 − 2Aij )(ei eTi + ej eTj ),
+
+∆wij = (1 − 2Aij )
+
+Here ∆wij encodes whether the edge is added (+1) or removed (−1). The Laplacian updated reflects
+how both diagonal and off-diagonal entries change when an edge is modified while the degree update
+corresponds to a change in node degrees i and j only. Based on the theory of eigenvalue perturbation
+we have λ′y ≈ λy + uTy (∆L − λy ∆D)uy [Bojchevski and Günnemann, 2019]. Finally, we substitute
+∆L and ∆D,
+
+
+λ′y ≈ λy + uTy (1 − 2Aij )(ei − ej )(ei − ej )T − λy (1 − 2Aij )(ei eTi + ej eTj ) uy
+
+
+≈ λy + ∆wij uTy (ei − ej )(ei − ej )T uy − λy uTy (ei eTi + ej eTj )uy
+Note that uTy (ei − ej ) = (uyi − uyj ) and uTy ei = uyi . Thus,
+
+λ′y ≈ λy + ∆wij (uyi − uyj )2 − λy (u2yi + u2yj ) .
+The work of Jamadandi et al. [2024] employs this expression using the eigenvectors of the symmetric
+normalized Laplacian. This substitution may be motivated by the fact that Lrw and N share the
+same eigenvalues. For graphs with relatively uniform degree distributions, the eigenvectors of
+both Laplacians are closely related, allowing the symmetric version to serve as a computationally
+convenient proxy for ranking connectivity changes.
+In this work, we adapt the edge-level pruning strategy of Jamadandi et al. [2024] to a vertexlevel pruning strategy. To rank the vertices for removal, we aggregate the approximate change
+in the spectral gap associated with removing each incident edge individually. This provides a
+computationally feasible heuristic for ranking vertices. We consider two variants of the method that
+differ in the choice of Laplacian used to compute the eigenvalues and eigenvectors: the normalized
+Laplacian, following Jamadandi et al. [2024] and the random walk Laplacian following Bojchevski
+and Günnemann [2019],
+X
+
+ν̂2 (i) = ν2 −
+wij (fi − fj )2 − ν2 (fi2 + fj2 )
+j∈N (i)
+
+ν̂2 (i) = ν2 −
+
+X
+
+
+wij (ui − uj )2 − ν2 (u2i + u2j )
+
+j∈N (i)
+
+We update the estimates for the eigenvalues and eigenvectors using the power method after each
+removal of a node. If the graph becomes disconnected during pruning, we restrict the graph to its
+largest connected component and continue pruning on this component only. Algorithm 2 summarizes
+the procedure for the random walk Laplacian variant; the normalized Laplacian variant is identical
+except for the choice of Laplacian used to compute the eigenvalues and eigenvectors.
+
+4
+
+Experiments
+
+We examine our pruning strategy on a NequIP model trained for heterogeneous catalysis simulations
+of carbon monoxide–platinum interfaces [Owen et al., 2024]. The work of Owen et al. [2024]
+provides a dataset for training a NequIP model on carbon monoxide-platinum interfaces. This dataset
+consists of atomic configurations along with corresponding energies and forces computed using
+Density Functional Theory (DFT). DFT is a widely used quantum method that provides high accuracy
+but is very computationally expensive [Owen et al., 2024]. We partition this dataset into a training
+set, used to fit the NequIP model parameters, and a validation set, used to evaluate the predictive
+accuracy of the trained model with respect to the DFT reference values.
+We evaluate the effectiveness of our pruning strategies using two criteria: improved inference
+efficiency and preservation of predictive accuracy relative to the baseline model. Here, the baseline
+8
+
+Algorithm 2 Spectral Gap Optimization Pruning
+Require: Graph G = (V, E), number of nodes to remove R
+1: Vkeep ← V
+2: Compute spectral gap ν2 and second eigenvector u of the Random Walk Laplacian
+3: for t = 1, . . . , R do
+4:
+for all i ∈ Vkeep do
+5:
+Compute proxy score for removing node i:
+X
+
+ν̂2 (i) = ν2 −
+Wij (ui − uj )2 − ν2 (u2i + u2j )
+j∈N (i)
+
+end for
+Select node to remove: i∗ = arg maxi∈Vkeep ν̂2 (i)
+8:
+Remove node i∗ and all incident edges (i∗ , j) from the graph.
+9:
+Vkeep ← Vkeep \{i∗ }
+10:
+Update ν2 and u via power iteration
+11: end for
+12: return Vkeep
+6:
+7:
+
+denotes the original unpruned NequIP model from which the pruned models are derived. For
+inference efficiency, we measure timesteps per GPU wall-clock time during MD simulations of
+carbon monoxide gas and a platinum slab with the Large-scale Atomic/Molecular Massively Parallel
+Simulator [Thompson et al., 2022]. This allows an estimation of computational savings during
+realistic usage of NequIP in a molecular simulation. For predictive accuracy, we evaluate the mean
+absolute error (MAE) of the per-atom energy and force predictions of the NequIP model with
+respect to the DFT values on the validation dataset. A lower MAE in both per atom energy and
+force predictions is a better model. Following the standard practice in neural network pruning, we
+retrain the pruned model before evaluation to allow the remaining parameters to adapt to the reduced
+architecture [Blalock et al., 2020].
+Table 1: Performance evaluation of spectrally pruned NequIP Models. Speedup is measured
+relative to the corresponding baseline within each model size—small (S), medium (M) or large (L).
+Lower MAE is better. For the spectral gap method, N denotes the symmetric normalized Laplacian
+and Lrw denotes the random-walk Laplacian used to compute the spectral gap and associated
+eigenvectors during pruning. Bold values indicate the best value for that column per model size.
+Model
+
+Pruning Method
+
+Params
+
+Speedup ↑
+
+Per Atom Energy↓
+MAE (ev)
+
+Force MAE ↓
+(eV/Å)
+
+0.0038
+0.0062
+0.0032
+0.0042
+
+0.0937
+0.1124
+0.0825
+0.0953
+
+0.0032
+0.0029
+0.0023
+0.0017
+0.0017
+0.0018
+
+0.0785
+0.0765
+0.0728
+0.0620
+0.0606
+0.0611
+
+0.0012
+0.0015
+0.0016
+
+0.0440
+0.0539
+0.0542
+
+Small Models
+Baseline
+Spielman–Srivastava
+Spectral Gap Lrw
+Spectral Gap N
+
+66.7 K
+41.7 K
+49.9 K
+28.5 K
+
+1.00 ×
+1.1007 ×
+1.1320 ×
+1.1405 ×
+
+Medium Models
+Baseline
+Spielman–Srivastava
+Spectral Gap Lrw
+Spectral Gap Lrw
+Spectral Gap N
+Spectral Gap N
+
+2.4 M
+709 K
+830 K
+1.6 M
+1.4 M
+2.1 M
+
+1.00×
+1.3921 ×
+1.3926 ×
+1.1743 ×
+1.2682 ×
+1.0750 ×
+
+Large Models
+Baseline
+Spielman–Srivastava
+Spectral Gap Lrw
+
+54.1 M
+14.4 M
+25.0 M
+
+1.00 ×
+1.9667 ×
+3.4045 ×
+
+9
+
+We investigate the effectiveness of spectral pruning across three model regimes—small, medium, and
+large—to evaluate how pruning behavior changes with model capacity and redundancy. Table 1 shows
+that spectral pruning of the irrep-interaction graph is effective across all three model scales and for both
+spectral graph-based pruning methods, although the achievable balance between inference speedup
+and predictive accuracy depends on the baseline model size. Among the spectral gap optimization
+variants, the random-walk Laplacian achieved a more favorable tradeoff between predictive accuracy
+and inference speedup, and was therefore used for experiments on the large-model regime.
+Small models are the most difficult regime to prune effectively. Of the three pruning configurations,
+only the random-walk spectral gap variant improves on the baseline per-atom energy and force MAE,
+and inference speedups are modest at ≈ 1.1×. This is consistent with the small baseline carrying
+little redundancy as most channels appear to contribute information that is needed to fit the potential
+energy surface well.
+Medium models are the most amenable to pruning. Every pruned configuration matches or improves
+on the baseline per-atom energy and force MAE while delivering 1.07–1.39× speedups. The best
+pruned model reduces force MAE by ≈ 23% and per-atom energy MAE by ≈ 47% relative to the
+unpruned baseline. We interpret this as the medium baseline being over-parameterized for the task,
+with spectral pruning removing noisy feature interactions that were harmful to the original model.
+Large models yield the largest speedups with up to 3.40× for the spectral gap method at 25.0 M
+parameters, but both pruning methods incur a modest accuracy cost of around 20% in force MAE
+relative to the baseline. Thus, we believe substantial redundancy exists in heavily over-parameterized
+models but that the current spectral importance scores may be too coarse to identify what to remove
+without information loss.
+
+5
+
+Conclusion
+
+In this work, we introduced a spectral graph theory based pruning framework for E(3)-equivariant
+GNNs. In particular, we focus on the state-of-the-art MLIP NequIP. We construct an input agnostic
+graph over feature irrep interactions induced by model operations. This reformulation enables
+the application of spectral graph theory methods for pruning the model, prohibited if we adapted
+the standard direct translation of a GNN. By assigning edge weights derived from learned model
+parameters, we obtain a graph that reflects how information flows between equivariant features of the
+network.
+We adapt spectral sparsification and spectral gap optimization pruning for a node-level pruning
+strategy. Our experiments demonstrate that this approach can significantly reduce computational
+cost while maintaining competitive accuracy in energy and force prediction tasks. In particular, we
+observe that intermediate pruning regimes achieve the best tradeoff between efficiency and accuracy.
+More broadly, this work suggests that spectral properties of internal representations of E(3)equivariant models may serve as a general tool for analyzing and compressing symmetry-preserving
+architectures. Future work should systematically examine if the pruning strategy remains successful across E(3)-equivariant model architectures, atomistic systems, and model sizes, as well as
+vertex-reducing sparsification algorithms rather than vertex-preserving ones.
+
+6
+
+Group contributions
+
+All authors contributed to the project conceptualization and manuscript. L.Z. and K.Z. developed the
+irrep interaction graph and the method for constructing a pruned model based on the subgraphs of the
+irrep interaction graph determined by the spectral methods. L.Z. trained the baseline NequIP models
+and developed, implemented, and evaluated the spectral gap optimization pruning strategies. K.Z.
+developed, implemented, and evaluated the classical SS edge sampler and top-K vertex selection.
+L.N. contributed the theoretical ideas behind the heuristic vertex importance from spectral leverage
+scores to introduce a node-level pruning criterion by lifting edge leverage scores from spectral
+sparsification to a vertex importance measure.
+10
+
+7
+
+Generative AI usage
+
+L.Z. used ChatGPT to debug the code for extracting the tensor product, linear layer, and
+self-interactions, from a NequIP model to construct the interaction graph and for creating a
+checkpoint file for the pruned NequIP model (https://drive.google.com/drive/folders/
+1eBlKEPeHDjueF_-9Gmz9rVM2PxZoe6tK?usp=drive_link). Successful code corrections from
+the AI tool resulted in extracting model weights of sizes that corresponded with model irreps and
+a checkpoint file for a NequIP model that could be loaded and fine tuned. K.Z. used Cursor with
+ChatGPT for code-debugging assistance during the implementation of the per-channel interaction
+graph and the Spielman–Srivastava sampler which was primarily syntax fixes and small refactors. (https://drive.google.com/file/d/11Y7i__bv6HbBVeHOt8t3Uq8jBLaYbc1V/view?
+usp=sharing) He made the algorithmic and design decisions according to Lecture 18, the NequIP
+documentation, and without AI assistance.
+
+11
+
+References
+Uri Alon and Eran Yahav. On the bottleneck of graph neural networks and its practical implications.
+arXiv preprint arXiv:2006.05205, 2020.
+Simon Batzner, Albert Musaelian, Lixin Sun, Mario Geiger, Jonathan P Mailoa, Mordechai Kornbluth,
+Nicola Molinari, Tess E Smidt, and Boris Kozinsky. E (3)-equivariant graph neural networks for
+data-efficient and accurate interatomic potentials. Nature communications, 13(1):2453, 2022.
+Davis Blalock, Jose Javier Gonzalez Ortiz, Jonathan Frankle, and John Guttag. What is the state of
+neural network pruning? Proceedings of machine learning and systems, 2:129–146, 2020.
+Aleksandar Bojchevski and Stephan Günnemann. Adversarial attacks on node embeddings via graph
+poisoning. In International conference on machine learning, pages 695–704. PMLR, 2019.
+Dietrich Braess. Über ein paradoxon aus der verkehrsplanung. Unternehmensforschung, 12(1):
+258–268, 1968.
+Lorenzo Buffoni, Enrico Civitelli, Lorenzo Giambagli, Lorenzo Chicchi, and Duccio Fanelli. Spectral
+pruning of fully connected layers. Scientific Reports, 12(1):11201, 2022.
+Ronen Eldan, Miklós Z Rácz, and Tselil Schramm. Braess’s paradox for the spectral gap in random
+graphs and delocalization of eigenvectors. Random Structures & Algorithms, 50(4):584–611, 2017.
+Jonathan Frankle and Michael Carbin. The lottery ticket hypothesis: Finding sparse, trainable neural
+networks. arXiv preprint arXiv:1803.03635, 2018.
+Daan Frenkel and Berend Smit. Understanding molecular simulation: from algorithms to applications.
+Elsevier, 2023.
+Adarsh Jamadandi, Celia Rubio-Madrigal, and Rebekka Burkholz. Spectral graph pruning against
+over-squashing and over-smoothing. Advances in Neural Information Processing Systems, 37:
+10348–10379, 2024.
+Lingyu Kong, Jaeheon Shim, Guoxiang Hu, and Victor Fung. Scalable foundation interatomic
+potentials via message-passing pruning and graph partitioning. npj Computational Materials,
+2026.
+Steinar Laenen. One-shot neural network pruning via spectral graph sparsification. In Topological,
+Algebraic and Geometric Learning Workshops 2023, pages 60–71. PMLR, 2023.
+Langzhang Liang, Fanchen Bu, Zixing Song, Zenglin Xu, Shirui Pan, and Kijung Shin. Mitigating
+over-squashing in graph neural networks by spectrum-preserving sparsification. arXiv preprint
+arXiv:2506.16110, 2025.
+Albert Musaelian, Simon Batzner, Anders Johansson, Lixin Sun, Cameron J Owen, Mordechai
+Kornbluth, and Boris Kozinsky. Learning local equivariant representations for large-scale atomistic
+dynamics. Nature Communications, 14(1):579, 2023.
+Cameron J Owen, Nicholas Marcella, Christopher R O’Connor, Taek-Seung Kim, Ryuichi Shimogawa, Clare Yijia Xie, Ralph G Nuzzo, Anatoly I Frenkel, Christian Reece, and Boris Kozinsky.
+Surface roughening in nanoparticle catalysts. arXiv preprint arXiv:2407.13643, 2024.
+Daniel A Spielman and Nikhil Srivastava. Graph sparsification by effective resistances. In Proceedings
+of the fortieth annual ACM symposium on Theory of computing, pages 563–568, 2008.
+Daniel A Spielman and Nikhil Srivastava. Graph sparsification by effective resistances. SIAM Journal
+on Computing, 40(6):1913–1926, 2011. doi: 10.1137/080734029.
+Aidan P Thompson, H Metin Aktulga, Richard Berger, Dan S Bolintineanu, W Michael Brown,
+Paul S Crozier, Pieter J In’t Veld, Axel Kohlmeyer, Stan G Moore, Trung Dac Nguyen, et al.
+Lammps-a flexible simulation tool for particle-based materials modeling at the atomic, meso, and
+continuum scales. Computer physics communications, 271:108171, 2022.
+Shibo Yao, Dantong Yu, and Ioannis Koutis. Neural network pruning as spectrum preserving process.
+arXiv preprint arXiv:2307.08982, 2023.
+12
+
+A
+
+Graph representation of NequIP variants
+
+Our initial graph for representing irrep interactions in NequIP was significantly more detailed than the
+simplified representation presented in the main methods and experiments. In this original formulation,
+nodes corresponded to irreps at every intermediate computation stage within the NequIP model.
+Consequently, separate nodes were introduced before and after each linear layer, tensor product
+operation, nonlinearity, self-connection, and output projection.
+This detailed graph representation was first evaluated using the spectral gap optimization pruning
+strategy based on the normalized Laplacian eigenvalues and eigenvectors. The resulting pruning procedure successfully identified subnetworks that achieved increased inference speed while maintaining
+predictive accuracy. In several cases, the pruned model even improved the accuracy, suggesting that
+pruning removed redundant or noisy feature interactions, Table 2.
+However, the computational cost of constructing and processing this graph scaled poorly with
+model size. To address this limitation, we introduced the simplified graph construction where nodes
+correspond only to the input and output irrep channel of each layer. All experiments reported in
+Table 1 of the main paper use this simplified graph representation. We include these results and
+discussion for consistency with earlier versions of the manuscript and our presentation.
+Table 2: Performance evaluation of spectrally pruned NequIP Models. Speedup is measured
+relative to the original model which pruning is applied to. Lower MAE is better. Bold values indicate
+the best value for that column.
+Model
+
+Pruning Method
+
+Params
+
+Speedup ↑
+
+Per Atom Energy↓
+MAE (ev)
+
+Force MAE ↓
+(eV/Å)
+
+Spectral gap
+Spectral gap
+Spectral gap
+
+2.4 M
+599 K
+659 K
+2M
+
+1.00×
+2.2969 ×
+1.7009 ×
+1.1340 ×
+
+0.0032
+0.0028
+0.0023
+0.0017
+
+0.0785
+0.0803
+0.0711
+0.0604
+
+Baseline
+
+B
+
+Construction of the pruned NequIP model from Vkeep
+
+Given the set of kept channels Vkeep returned by Algorithm 1, the pruned model is constructed by
+index-aware slicing of the base model parameters. The intra-irrep linear layers, the self-interaction
+tensor product, and the radial multi-layer perceptron that produces the convolution tensor product
+weights are each sliced along the kept-channel indices.
+√
+Because e3nn normalizes each instruction’s contribution by 1/ min , where min is the input multiplicity, this normalization
+changes when channels are removed. To compensate, we rescale each
+q
+old , so that the pruned model is behaviorally identical to the base model
+sliced block by mnew
+/m
+in
+in
+at initialization just restricted to the kept channels. Fine-tuning then adapts the remaining parameters
+to the architecture.
+
+13
+
+

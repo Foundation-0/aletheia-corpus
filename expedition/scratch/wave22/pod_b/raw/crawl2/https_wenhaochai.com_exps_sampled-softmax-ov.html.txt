@@ -1,0 +1,217 @@
+Sampled Softmax with Over-Tokenized Transformer | Wenhao Chai
+
+Skip to content
+
+  Experiments›Sampled Softmax with Over-Tokenized Transformer
+
+  Oct 3, 2026
+    EN中文
+
+  
+
+  Sampled Softmax with Over-Tokenized Transformer
+
+  A sampled softmax trains the Marin recipe 1.07–1.30× faster from 130m to 1.2B at no cost in loss; the Over-Tokenized Transformer's input tables lower the loss up to 520m but overfit repeated data, which turns the gain into a loss at 1.2B, and a real 2-gram output head adds at most a small gain.
+
+  采样 softmax 让 Marin 配方在 130m 到 1.2B 上训练快 1.07–1.30 倍，损失不变；Over-Tokenized Transformer 的输入表在 520m 及以下降低损失，但会在重复数据上过拟合，使 1.2B 上的增益变成损失；真正的 2-gram 输出头最多只带来很小的增益。
+
+  By Wenhao Chai作者 Wenhao Chai
+
+  Contents
+目录
+
+  
+    Setup设置
+
+    Experiments实验Do the sampled softmax and OT-H make pretraining cheaper or better?采样 softmax 和 OT-H 能让预训练更省或更好吗？
+Does a change to the training loss help OT-H further?改训练损失能让 OT-H 更好吗？
+Why does OT-H lose at 1.2B?OT-H 为什么在 1.2B 上变差？
+Does a real 2-gram output vocabulary beat the head of OT-H?真正的 2-gram 输出词表能胜过 OT-H 的头吗？
+
+    Takeaways核心结论
+
+    Related work相关工作
+
+    Acknowledgements致谢
+
+    Experiment record实验记录
+
+    Citation
+
+  
+
+  
+    
+    
+  
+
+  Setup设置
+
+  The baseline is the MuonH Qwen3 recipe of the Marin speedrun at its four sizes, 130m to 1.2B, which train on 2.6B to 24B tokens of fineweb-edu-10B, so 1.2B makes 2.4 passes over the data. We replace the softmax of the training loss with a sampled softmax and add the input and output vocabularies of the Over-Tokenized Transformer, or OT. OT adds hashed 2-gram and 3-gram embeddings to each input token; on the output side, OT-H keeps the paper's second head, which predicts the token two positions ahead, and OT-2 uses a real output vocabulary of hashed 2-grams. We compare training speed and Paloma loss, the mean cross-entropy on Paloma's held-out text, against backbone compute 6ND: N counts the parameters of the transformer layers without the embedding and the heads, and D the training tokens. The runs use this code.
+
+  基线是 Marin speedrun 的 MuonH Qwen3 配方的四个规模，从 130m 到 1.2B，分别在 fineweb-edu-10B 上训练 2.6B 到 24B token，所以 1.2B 要把数据过 2.4 遍。我们把训练损失中的 softmax 换成采样 softmax，并加上 Over-Tokenized Transformer 的输入和输出词表，简称 OT。OT 给每个输入词加上 2-gram 和 3-gram 的 hash embedding；输出端有两种形式：OT-H 沿用论文的第二个头，预测往后第二个位置的词，OT-2 用真正的 hash 2-gram 输出词表。我们比较训练速度，以及 Paloma 损失随骨干算力 6ND 的变化；Paloma 损失是 Paloma held-out 文本上交叉熵的平均，N 是 transformer 各层的参数量，不含 embedding 和输出头，D 是训练 token 数。所有 run 使用这份代码。
+
+  Details详细说明
+    The baseline is the MuonH Qwen3 recipe of the Marin speedrun, which covers 130m to 1.2B parameters. We replace the softmax of the training loss with a sampled softmax and add the input and output vocabularies of the Over-Tokenized Transformer, or OT. OT adds hashed 2-gram and 3-gram embeddings to each input token, and we test two forms of its output side: OT-H (head), the paper's form, a second head that predicts the token two positions ahead; and OT-2 (2-gram), a real output vocabulary of hashed 2-grams. Each setup is judged by its training speed and by its Paloma loss against backbone compute 6ND, where N counts the parameters of the transformer layers without the embedding and the heads, and D the training tokens. Code
+
+    基线是 Marin speedrun 的 MuonH Qwen3 配方，覆盖 130m 到 1.2B 参数。我们把训练损失中的 softmax 换成采样 softmax，并在输入端和输出端加上 Over-Tokenized Transformer 的输入和输出词表，简称 OT。OT 给每个输入词加上 2-gram 和 3-gram 的 hash embedding；输出端我们测试两种形式：OT-H（head），即论文的形式，用第二个头预测往后第二个位置的词；OT-2（2-gram），真正的 hash 2-gram 输出词表。每种做法看训练速度，以及 Paloma 损失随骨干算力 6ND 的变化，其中 N 是 transformer 各层的参数量，不含 embedding 和输出头，D 是训练 token 数。代码
+
+  
+
+  Experiments实验
+
+  Answered已有结论Do the sampled softmax and OT-H make pretraining cheaper or better?采样 softmax 和 OT-H 能让预训练更省或更好吗？
+
+  Yes, except OT-H at 1.2B: the sampled softmax trains faster at every size and ends level with the baseline, and OT-H lowers the loss up to 520m. At 1.2B, the one size that repeats most of its data, OT-H raises the loss.
+
+  是，只有 1.2B 上的 OT-H 例外：采样 softmax 在每个规模上都训练得更快，最终损失与基线持平；OT-H 在 520m 及以下降低损失。1.2B 是唯一把大部分数据重复使用的规模，OT-H 在这里反而升高损失。
+
+  
+    Baseline基线 Baseline基线
+The MuonH Qwen3 recipe, unchanged: the softmax scores all 128K tokens.MuonH Qwen3 配方，不做改动：softmax 给全部 128K 个词打分。
+
+    Sampled softmax采样 softmax
+Training scores a sample of the vocabulary that grows from 19% to 51%, and the last 7% of steps use the full softmax.训练时只给词表的一部分打分，比例从 19% 增加到 51%，最后 7% 的步数用完整 softmax。
+
+    OT-HOT-H
+Hashed 2-gram and 3-gram embeddings join each input token, and a second head predicts the token two positions ahead.每个输入词加上 2-gram 和 3-gram 的 hash embedding，第二个头预测往后第二个位置的词。
+
+    OT-H + sampled softmaxOT-H + 采样 softmax Main主做法
+Both changes, with the sampled softmax on both heads.两处改动都用，两个头都用采样 softmax。
+
+  
+  
+  
+  
+  Details详细说明
+    The sampled softmax trains faster at every size and ends level with the baseline; OT-H lowers the loss up to 520m and raises it at 1.2B, the one size that repeats most of its data.
+
+    采样 softmax 在每个规模上都训练得更快，最终损失与基线持平；OT-H 在 520m 及以下降低损失，在 1.2B 上反而升高损失，而 1.2B 是唯一把大部分数据重复使用的规模。
+
+  
+  Answered已有结论Does a change to the training loss help OT-H further?改训练损失能让 OT-H 更好吗？
+
+  Not much: focal loss changes the loss of OT-H little, and the sampled softmax helps OT-H only at 130m.
+
+  帮助不大：focal loss 对 OT-H 的损失影响很小；采样 softmax 只在 130m 上让 OT-H 更好。
+
+  
+    OT-H + focal lossOT-H + focal loss
+OT-H with each token's loss weighted by how badly the model predicts it, at 130m.在 130m 上给 OT-H 加 focal loss：模型预测得越差的词，损失权重越大。
+
+  
+  
+  Details详细说明
+    Not much: focal loss changes the loss of OT-H little, and the sampled softmax helps OT-H only at 130m, not at the larger sizes.
+
+    帮助不大：focal loss 对 OT-H 的损失影响很小；采样 softmax 只在 130m 上让 OT-H 更好，在更大的规模上没有帮助。
+
+  
+  Answered已有结论Why does OT-H lose at 1.2B?OT-H 为什么在 1.2B 上变差？
+
+  Because the data repeats: at 300m too, OT-H falls behind after each new pass over repeated data, and its large n-gram input tables cause it. Smaller tables, or tables frozen after the first pass, shrink the damage.
+
+  因为数据重复：在 300m 上，OT-H 同样在重复数据的每一遍开始后落后，原因是它大的 n-gram 输入表。把表缩小，或在第一遍后冻结表，都能减轻损失。
+
+  
+    OT-H with 1.28M-row tablesOT-H，表 1.28M 行
+OT-H with each n-gram embedding table cut from 12.8M to 1.28M rows.OT-H 的每张 n-gram embedding 表从 12.8M 行减到 1.28M 行。
+
+    OT-H without the second headOT-H 去掉第二个头
+OT-H with only its n-gram input tables: one head predicts the next token.OT-H 只保留输入端的 n-gram 表：只有一个头预测下一个词。
+
+    OT-H with tables frozen from pass 2OT-H 从第 2 遍起冻结表
+OT-H whose n-gram tables stop updating when the second pass over the data begins.OT-H 的 n-gram 表从第二遍数据开始不再更新。
+
+  
+  
+  To tell repetition from model size, 300m trains for 2.4 passes over a random 2.5B-token part of fineweb-edu-10B, as 1.2B does over all of it.
+
+  为了区分数据重复和模型规模的影响，我们让 300m 在 fineweb-edu-10B 中随机抽取的 2.5B token 上训练 2.4 遍，和 1.2B 在全部数据上一样。
+
+  
+  
+  Details详细说明
+    Because the data repeats: at 300m with 2.4 passes OT-H falls behind after each new pass, the large n-gram input tables cause it, and tables ten times smaller, or frozen after the first pass, shrink the damage.
+
+    因为数据重复：在 300m 上训练 2.4 遍时，每开始新的一遍，OT-H 都会落后；原因是大的 n-gram 输入表；把表缩小 10 倍，或在第一遍后冻结表，都能减轻损失。
+
+  
+  Answered已有结论Does a real 2-gram output vocabulary beat the head of OT-H?真正的 2-gram 输出词表能胜过 OT-H 的头吗？
+
+  Slightly: at 300m both forms of OT-2 end a little ahead of both forms of OT-H. At 130m OT-H with the sampled softmax ends about level with OT-2, so the gain there may come from the sampled softmax.
+
+  略好一点：在 300m 上，两种 OT-2 最终都略微领先两种 OT-H。在 130m 上，加采样 softmax 的 OT-H 最终和 OT-2 差不多，所以那里的增益可能来自采样 softmax。
+
+  
+    OT-2OT-2
+The second head scores whole 2-grams, hashed into 12.8M classes with their own output embeddings, by a sampled softmax.第二个头直接给整个 2-gram 打分：2-gram hash 到 12.8M 类，每类有自己的输出 embedding，用采样 softmax 训练。
+
+    OT-2 + sampled softmaxOT-2 + 采样 softmax
+OT-2 with the sampled softmax on its main head as well, as OT-H + sampled softmax has on both of its heads.OT-2 的主头也用采样 softmax，和 OT-H + 采样 softmax 两个头都用采样 softmax 一样。
+
+  
+  
+  Details详细说明
+    Weakly: at 300m OT-2 ends ahead of OT-H with and without the sampled softmax, by a margin close to the noise of single runs; at 130m the four setups end within noise of each other.
+
+    证据较弱：在 300m 上，无论是否用采样 softmax，OT-2 最终都领先 OT-H，但领先的幅度接近单个 run 的噪声；在 130m 上，四种做法的最终结果都在噪声范围内。
+
+  
+
+  Takeaways核心结论
+
+  A sampled softmax trains the Marin recipe 1.07–1.30× faster from 130m to 1.2B at no cost in loss; the Over-Tokenized Transformer's input tables lower the loss up to 520m but overfit repeated data, which turns the gain into a loss at 1.2B, and a real 2-gram output head adds at most a small gain.
+
+  采样 softmax 让 Marin 配方在 130m 到 1.2B 上训练快 1.07–1.30 倍，损失不变；Over-Tokenized Transformer 的输入表在 520m 及以下降低损失，但会在重复数据上过拟合，使 1.2B 上的增益变成损失；真正的 2-gram 输出头最多只带来很小的增益。
+
+  Related work相关工作
+
+  
+    Over-Tokenized Transformer, Huang et al. 2025 separates the input and output vocabularies and finds that a larger input vocabulary helps at every model size it tests. We train its form, OT-H, on the Marin recipe: it helps up to 520m and hurts at 1.2B, the one size that repeats most of its data; OT-2 replaces its second head with a real 2-gram output vocabulary, which the paper avoids for its cost.
+
+    Jean et al. 2015 train translation models with a softmax over a sampled part of a very large target vocabulary. We use the same idea for speed in pretraining and return to the full softmax before training ends.
+
+    Record #92 of the nanoGPT speedrun uses a sampled softmax in the early stages of training, together with a hashed n-gram table close to the input side of OT. We take its schedule and test it from 130m to 1.2B.
+
+    Zhang et al. 2022 find that click-through-rate models with sparse ID features lose accuracy sharply at the start of each new epoch when trained with fast optimizers such as Adam, and that hashing the IDs into far fewer rows removes the drop at some cost in accuracy. OT-H shows the same jump at each new pass, and its 10 times smaller tables barely suffer from repetition.
+
+    Jha et al. 2026 find that mixture-of-experts language models degrade more than dense ones under repeated data, as set by total rather than active parameters. The n-gram tables of OT-H at 300m hold 6.5B parameters, more than the 2.5B tokens they repeat.
+
+  
+  
+    Over-Tokenized Transformer，Huang et al. 2025 把输入词表和输出词表分开，发现更大的输入词表在它测试的每个规模上都有帮助。我们在 Marin 配方上训练它的形式 OT-H：在 520m 及以下有帮助，在 1.2B 反而有害，而 1.2B 是唯一把大部分数据重复使用的规模；OT-2 把它的第二个头换成真正的 2-gram 输出词表，论文因为代价高而没有这样做。
+
+    Jean et al. 2015 训练翻译模型时，只对很大目标词表中采样出的一部分算 softmax。我们在预训练里用同样的思路来提速，并在训练结束前换回完整 softmax。
+
+    nanoGPT speedrun 第 92 号记录 在训练的前几个阶段用采样 softmax，同时用一张 hash n-gram 表，和 OT 的输入端很接近。我们沿用它的采样计划，并从 130m 到 1.2B 检验它。
+
+    Zhang et al. 2022 发现，ID 特征稀疏、用 Adam 这类快速优化器训练的点击率模型，在每个新 epoch 开始时准确率都会急剧下降；把 ID hash 到少得多的行可以消除这个下降，但会损失一些准确率。OT-H 在每一遍开始时也出现同样的跳变，而行数少 10 倍的表几乎不受重复数据影响。
+
+    Jha et al. 2026 发现，在重复数据上，mixture-of-experts 语言模型比稠密模型退化得更多，决定退化程度的是总参数量而不是激活参数量。300m 的 OT-H 的 n-gram 表有 6.5B 参数，比被重复的 2.5B token 还多。
+
+  
+
+  Acknowledgements致谢
+
+  The author is pleased to acknowledge that the work reported on in this post was substantially performed using the Princeton Research Computing resources at Princeton University. Princeton Research Computing is a consortium of groups including the Princeton Institute for Computational Science and Engineering (PICSciE) and Research Computing at Princeton University.
+
+  本文报告的工作主要使用普林斯顿大学 Princeton Research Computing 的计算资源完成。Princeton Research Computing 是由普林斯顿计算科学与工程研究所（PICSciE）和普林斯顿大学 Research Computing 等团队组成的联合体。
+
+  Experiment record实验记录
+
+  
+
+  Citation
+
+  @misc{chai2026ssov,
+  title        = {Sampled Softmax with Over-Tokenized Transformer},
+  author       = {Chai, Wenhao},
+  year         = {2026},
+  howpublished = {Blog post},
+  url          = {https://wenhaochai.com/exps/sampled-softmax-ov.html}
+}
+
+  
+    Experiments
+    Back to top回到顶部
