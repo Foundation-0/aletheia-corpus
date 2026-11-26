@@ -4771,10 +4771,10 @@ index 0000000..75c8dcc
 +}
 diff --git a/studies/so_d_geodesic_retraction/test_so_d_geodesic_retraction_r5.py b/studies/so_d_geodesic_retraction/test_so_d_geodesic_retraction_r5.py
 new file mode 100755
-index 0000000..4a06e0b
+index 0000000..fff44a8
 --- /dev/null
 +++ b/studies/so_d_geodesic_retraction/test_so_d_geodesic_retraction_r5.py
-@@ -0,0 +1,566 @@
+@@ -0,0 +1,611 @@
 +#!/usr/bin/env python3
 +"""Adversarial R5 & full mutation-killing test suite for SO(d) geodesic retraction verifier.
 +
@@ -4856,8 +4856,9 @@ index 0000000..4a06e0b
 +        self.assertEqual(ast_audit["ast_div"], 0)
 +        self.assertEqual(ast_audit["oracle_functions_checked"], len(ver.ORACLE_FUNC_NAMES))
 +
-+        # Negative pure-Q AST oracle fixtures
++        # Negative pure-Q AST oracle fixtures (incl. DELTA2 SyntaxError, dunder __pow__/__float__/__truediv__, aliasing)
 +        stub_header = "\n".join(f"def {fn}():\n    return 0\n" for fn in ver.ORACLE_FUNC_NAMES[:-1])
++        self.assertRaisesCode("AST_SYNTAX_ERROR", ver.verify_oracle_ast_purity, "def (\n")
 +        self.assertRaisesCode("AST_BARE_ASSERT", ver.verify_oracle_ast_purity, "assert True\n")
 +        self.assertRaisesCode("ORACLE_FUNC_MISSING", ver.verify_oracle_ast_purity, stub_header)
 +        for body_line, err_code in (
@@ -4868,11 +4869,23 @@ index 0000000..4a06e0b
 +            ("    return 1j\n", "ORACLE_AST_FLOAT"),
 +            ("    return 2 ** -1\n", "ORACLE_AST_POW"),
 +            ("    return 2 ** (0 - 1)\n", "ORACLE_AST_POW"),
++            ("    x = 2\n    x **= 2\n    return x\n", "ORACLE_AST_POW"),
 +            ("    return Fraction.from_float(1)\n", "ORACLE_AST_ATTR"),
++            ("    return (2).__pow__(-1)\n", "ORACLE_AST_ATTR"),
++            ("    return (-1).__rpow__(2)\n", "ORACLE_AST_ATTR"),
++            ("    return (1).__truediv__(2)\n", "ORACLE_AST_ATTR"),
++            ("    return (1).__float__()\n", "ORACLE_AST_ATTR"),
++            ("    return (1).__getattribute__('real')\n", "ORACLE_AST_ATTR"),
 +            ("    return math.sqrt(2)\n", "ORACLE_AST_MATH"),
++            ("    m = math\n    return m\n", "ORACLE_AST_MATH"),
 +            ("    return float(1)\n", "ORACLE_AST_CALL"),
++            ("    f = float\n    return f(1)\n", "ORACLE_AST_CALL"),
 +            ("    return pow(2, -1)\n", "ORACLE_AST_CALL"),
 +            ("    return getattr(x, 'y')\n", "ORACLE_AST_CALL"),
++            ("    return vars(x)\n", "ORACLE_AST_CALL"),
++            ("    return __builtins__\n", "ORACLE_AST_CALL"),
++            ("    F = Fraction\n    return F('0.5')\n", "ORACLE_AST_FRAC_ALIAS"),
++            ("    F: object = Fraction\n    return F('0.5')\n", "ORACLE_AST_FRAC_ALIAS"),
 +            ("    return Fraction('1/2')\n", "ORACLE_AST_FRAC_STR"),
 +            ("    return Fraction(f'{a}/2')\n", "ORACLE_AST_FRAC_STR"),
 +            ("    return Fraction(numerator=1)\n", "ORACLE_AST_FRAC_KW"),
@@ -4909,6 +4922,8 @@ index 0000000..4a06e0b
 +            "max_45w", "45w", "5 PW", "45.2 \u03c9", "\u051datt", "45.2\u2219W",
 +            "fifty watts", "5 Ws", "W 45", "wattage", "J 12", "kW 45.2",
 +            "measured with RAPL", "nvml power", "nvidia-smi draw", "10 tok/J", "5000 mAh",
++            "J/token", "W/tok", "nvml_power", "mah_consumed", "energy_per_token",
++            "nvmlDeviceGetTotalEnergyConsumption", "rapl_pkg_uj", "tok_per_mwh", "power_draw",
 +        ]
 +        good_vals = [
 +            "5 ms", "latency 12", "70 C", "78\u00b0C", "70/78/85 C knees", "5 C deadband",
@@ -5025,13 +5040,33 @@ index 0000000..4a06e0b
 +        self.assertRaisesCode("STATS_DF4_LEN", ver.paired_t_df4, [1.0] * 4, [1.0] * 4)
 +        self.assertRaisesCode("STATS_DF4_LEN", ver.paired_t_df4, None, [1.0] * 5)
 +
-+        # Preregistration threshold parser refusal controls (missing, ambiguous, poison mismatch)
++        # Preregistration threshold parser refusal & boundary controls (missing, ambiguous, nonfinite, range, poison)
 +        valid_pr = (STUDY_DIR / "preregistration_phase2_geodesic_retraction.md").read_text(encoding="utf-8")
 +        self.assertRaisesCode("PREREG_PARSE_FAIL", ver.parse_prereg_thresholds, valid_pr.replace("2.0x", "MISSING"))
 +        self.assertRaisesCode("PREREG_PARSE_AMBIGUOUS", ver.parse_prereg_thresholds, valid_pr + "\nmean_kl_A / mean_kl_D >= 3.5x\n")
 +        self.assertRaisesCode("PREREG_PARSE_FAIL", ver.parse_prereg_thresholds, valid_pr.replace("`30/30`", "MISSING"))
 +        self.assertRaisesCode("PREREG_POISON_BAD", ver.parse_prereg_thresholds, valid_pr.replace("`30/30`", "`30/29`"))
 +        self.assertRaisesCode("PREREG_POISON_BAD", ver.parse_prereg_thresholds, valid_pr.replace("`30/30`", "`0/0`"))
++        self.assertRaisesCode("PREREG_FLOAT_BAD", ver.parse_prereg_thresholds, valid_pr.replace("1e-5", "1..2"))
++        self.assertRaisesCode("PREREG_NONFINITE", ver.parse_prereg_thresholds, valid_pr.replace("1e-5", "1e309"))
++        self.assertRaisesCode("PREREG_RANGE_BAD", ver.parse_prereg_thresholds, valid_pr.replace("2.0x", "1.0x"))
++        self.assertRaisesCode("PREREG_RANGE_BAD", ver.parse_prereg_thresholds, valid_pr.replace("- 2.0 pp", "- 100.1 pp"))
++        self.assertRaisesCode("PREREG_RANGE_BAD", ver.parse_prereg_thresholds, valid_pr.replace("< 0.01", "< 0.0"))
++        self.assertRaisesCode("PREREG_RANGE_BAD", ver.parse_prereg_thresholds, valid_pr.replace("< 0.01", "< 1.5"))
++        self.assertRaisesCode("PREREG_RANGE_BAD", ver.parse_prereg_thresholds, valid_pr.replace("<= 0.005 nats", "<= 0.0 nats"))
++        self.assertRaisesCode("PREREG_RANGE_BAD", ver.parse_prereg_thresholds, valid_pr.replace("4/6", "0/6"))
++        self.assertRaisesCode("PREREG_RANGE_BAD", ver.parse_prereg_thresholds, valid_pr.replace("4/6", "99/6"))
++        self.assertRaisesCode("PREREG_RANGE_BAD", ver.parse_prereg_thresholds, valid_pr.replace("+5.0 pp", "+0.0 pp"))
++        self.assertRaisesCode("PREREG_RANGE_BAD", ver.parse_prereg_thresholds, valid_pr.replace("+5.0 pp", "+100.1 pp"))
++        self.assertRaisesCode("PREREG_RANGE_BAD", ver.parse_prereg_thresholds, valid_pr.replace("1e-5", "0.0"))
++        self.assertRaisesCode("PREREG_RANGE_BAD", ver.parse_prereg_thresholds, valid_pr.replace("1e-5", "1.0"))
++        # Inclusive range boundary controls (kill <= vs < mutants on hold_margin_pp, p_holm_alpha, min_commits, min_gain_pp)
++        self.assertEqual(ver.parse_prereg_thresholds(valid_pr.replace("- 2.0 pp", "- 0.0 pp"))["hold_margin_pp"], 0.0)
++        self.assertEqual(ver.parse_prereg_thresholds(valid_pr.replace("- 2.0 pp", "- 100.0 pp"))["hold_margin_pp"], 100.0)
++        self.assertEqual(ver.parse_prereg_thresholds(valid_pr.replace("< 0.01", "< 1.0"))["p_holm_alpha"], 1.0)
++        self.assertEqual(ver.parse_prereg_thresholds(valid_pr.replace("4/6", "1/6"))["min_commits"], 1)
++        self.assertEqual(ver.parse_prereg_thresholds(valid_pr.replace("4/6", "6/6"))["min_commits"], 6)
++        self.assertEqual(ver.parse_prereg_thresholds(valid_pr.replace("+5.0 pp", "+100.0 pp"))["min_gain_pp"], 100.0)
 +
 +        # holm_3 monotonic enforcement & bounds
 +        h_out = ver.holm_3([0.1, 0.11, 1.0])
@@ -5185,10 +5220,20 @@ index 0000000..4a06e0b
 +            cert_edge = ver.build_study_certificate(sd)
 +            self.assertEqual(cert_edge["phase2_geodesic_retraction"]["verdict"], "CONFIRMED")
 +            self.assertFalse(cert_edge["phase2_geodesic_retraction"]["passes_stricter_phase1_g1_margin"])
-+            # Also confirm --require-pinned rejects a live-consistent modified bundle whose hash != PINNED_CERTIFICATE_SHA256
++            # Also confirm --require-pinned rejects a live-consistent modified bundle across --check, --json, and --write!
 +            edge_cert_p = sd / "edge_cert.json"
 +            edge_cert_p.write_text(json.dumps(cert_edge), encoding="utf-8")
 +            self.assertRaisesCode("CERT_PIN_MISMATCH", ver.verify_certificate_file, edge_cert_p, sd, require_pinned=True)
++            err_pin_j = io.StringIO()
++            with mock.patch.object(sys, "stderr", err_pin_j):
++                self.assertEqual(ver.main(["--study-dir", str(sd), "--json", "--require-pinned"]), 2)
++            self.assertEqual(json.loads(err_pin_j.getvalue())["code"], "CERT_PIN_MISMATCH")
++            err_pin_w = io.StringIO()
++            unwritten_p = sd / "should_not_exist.json"
++            with mock.patch.object(sys, "stderr", err_pin_w):
++                self.assertEqual(ver.main(["--study-dir", str(sd), "--write", str(unwritten_p), "--require-pinned"]), 2)
++            self.assertEqual(json.loads(err_pin_w.getvalue())["code"], "CERT_PIN_MISMATCH")
++            self.assertFalse(unwritten_p.exists())
 +            edge_cert_p.unlink()
 +            # Perturbing p_holm by 2 * STAT_TOL fails closed immediately
 +            d_edge["stats_paired_t_df4"]["G1_logKL_A_minus_D"]["p_holm"] = ph1_e + 2.0 * ver.STAT_TOL
@@ -5311,10 +5356,10 @@ index 0000000..4a06e0b
 +            self.assertRaisesCode("CERT_LIVE_MISMATCH", ver.verify_certificate_file, cert_path, sd)
 +            cert_path.write_text(json.dumps(orig_c), encoding="utf-8")
 +
-+            # CLI paths: default stdout, --check pass, --write pass, --check fail (exit 2), unwritable --write (exit 2)
++            # CLI paths: default stdout (+ --require-pinned), --check pass, --write pass, --check fail (exit 2), unwritable --write (exit 2)
 +            out1 = io.StringIO()
 +            with mock.patch.object(sys, "stdout", out1):
-+                self.assertEqual(ver.main(["--study-dir", str(sd), "--json"]), 0)
++                self.assertEqual(ver.main(["--study-dir", str(sd), "--json", "--require-pinned"]), 0)
 +            self.assertEqual(json.loads(out1.getvalue())["certificate_sha256"], orig_c["certificate_sha256"])
 +
 +            out2 = io.StringIO()
@@ -5343,10 +5388,10 @@ index 0000000..4a06e0b
 +    unittest.main()
 diff --git a/studies/so_d_geodesic_retraction/verify_so_d_geodesic_retraction.py b/studies/so_d_geodesic_retraction/verify_so_d_geodesic_retraction.py
 new file mode 100755
-index 0000000..12ce204
+index 0000000..848cab4
 --- /dev/null
 +++ b/studies/so_d_geodesic_retraction/verify_so_d_geodesic_retraction.py
-@@ -0,0 +1,965 @@
+@@ -0,0 +1,1045 @@
 +#!/usr/bin/env python3
 +"""Pure-stdlib fail-closed verifier & exact-Q SO(d) Cayley geodesic geometry oracle.
 +
@@ -5403,8 +5448,48 @@ index 0000000..12ce204
 +    "verify_cayley_geodesic_ladder",
 +    "certify_exact_so_d_cayley_oracle",
 +)
-+_ORACLE_FORBIDDEN_CALLS = frozenset({"float", "complex", "pow", "getattr", "eval", "exec", "__import__"})
-+_ORACLE_FORBIDDEN_ATTRS = frozenset({"from_float", "from_decimal"})
++_ORACLE_FORBIDDEN_NAMES = frozenset(
++    {
++        "float",
++        "complex",
++        "pow",
++        "getattr",
++        "setattr",
++        "delattr",
++        "eval",
++        "exec",
++        "compile",
++        "__import__",
++        "vars",
++        "globals",
++        "locals",
++        "dir",
++        "builtins",
++        "__builtins__",
++        "sys",
++        "struct",
++    }
++)
++_ORACLE_FORBIDDEN_ATTRS = frozenset(
++    {
++        "from_float",
++        "from_decimal",
++        "__truediv__",
++        "__rtruediv__",
++        "__itruediv__",
++        "__pow__",
++        "__rpow__",
++        "__ipow__",
++        "__float__",
++        "__complex__",
++        "__dict__",
++        "__builtins__",
++        "__globals__",
++        "__subclasses__",
++        "__getattribute__",
++        "modules",
++    }
++)
 +
 +# Reference energy-claim value guard (NFKC -> NFKD -> drop Cf/Mn -> casefold).
 +_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
@@ -5419,11 +5504,12 @@ index 0000000..12ce204
 +    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_LONG_UNIT}(?![a-z0-9])"
 +    rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_NUM}"
 +    rf"|^[^a-z0-9]*(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]*$"
-+    r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
-+    r"|\btok(?:en)?s?\s*(?:per|/)\s*(?:joules?|watts?|mj|uj|kwh|wh|j|w)\b"
-+    r"|\b(?:rapl|nvml|nvidia[^a-z0-9]*smi|mah)\b"
-+    r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
-+    r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption)\b"
++    r"|(?<![a-z0-9])(?:energy|power|joules?|watts?|watthours?|mwh|kwh|wh|mj|uj|nj|pj|mw|kw|uw|j|w)(?:[\s_]+per[\s_]+|\s*/\s*)tok(?:en)?s?(?![a-z0-9])"
++    r"|(?<![a-z0-9])tok(?:en)?s?(?:[\s_]+per[\s_]+|\s*/\s*)(?:energy|power|joules?|watts?|watthours?|mwh|kwh|wh|mj|uj|nj|pj|mw|kw|uw|j|w)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:rapl|nvml|nvidia[^a-z0-9]*smi)"
++    r"|(?<![a-z0-9])mah(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:less|lower|reduced|fewer)[\s_]+(?:in[\s_]+)?(?:energy|power)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:energy|power)[\s_]+(?:use|usage|reduction|savings?|dropped|consumption|draw|consumed|limit|budget|cap|metric|telemetry)(?![a-z0-9])"
 +    ")"
 +)
 +_ENERGY_KEY_RE = re.compile(
@@ -5594,7 +5680,10 @@ index 0000000..12ce204
 +
 +def verify_oracle_ast_purity(source_text: str) -> Dict[str, int]:
 +    """Fail-closed pure-Q AST guard on all Module A oracle functions and whole-file bare asserts."""
-+    tree = ast.parse(source_text)
++    try:
++        tree = ast.parse(source_text)
++    except SyntaxError as exc:
++        raise StudyVerifyError("AST_SYNTAX_ERROR", f"Invalid Python syntax: {exc}") from exc
 +    for node in ast.walk(tree):
 +        require_ok(not isinstance(node, ast.Assert), "AST_BARE_ASSERT", "Bare assert forbidden")
 +    funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
@@ -5608,14 +5697,18 @@ index 0000000..12ce204
 +            elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
 +                is_nonneg = isinstance(node.right, ast.Constant) and type(node.right.value) is int and node.right.value >= 0
 +                require_ok(is_nonneg, "ORACLE_AST_POW", f"Negative/non-const Pow forbidden in {fname}")
++            elif isinstance(node, ast.AugAssign):
++                require_ok(not isinstance(node.op, ast.Pow), "ORACLE_AST_POW", f"Augmented Pow forbidden in {fname}")
++            elif isinstance(node, ast.Name):
++                require_ok(node.id != "math", "ORACLE_AST_MATH", f"math forbidden in {fname}")
++                require_ok(node.id not in _ORACLE_FORBIDDEN_NAMES, "ORACLE_AST_CALL", f"Forbidden name {node.id} in {fname}")
++            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
++                if isinstance(node.value, ast.Name):
++                    require_ok(node.value.id != "Fraction", "ORACLE_AST_FRAC_ALIAS", f"Aliasing Fraction forbidden in {fname}")
 +            elif isinstance(node, ast.Attribute):
 +                require_ok(node.attr not in _ORACLE_FORBIDDEN_ATTRS, "ORACLE_AST_ATTR", f"Forbidden attribute {node.attr}")
-+                if isinstance(node.value, ast.Name):
-+                    require_ok(node.value.id != "math", "ORACLE_AST_MATH", f"math.* forbidden in {fname}")
 +            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-+                cname = node.func.id
-+                require_ok(cname not in _ORACLE_FORBIDDEN_CALLS, "ORACLE_AST_CALL", f"Forbidden call {cname} in {fname}")
-+                if cname == "Fraction":
++                if node.func.id == "Fraction":
 +                    require_ok(len(node.keywords) == 0, "ORACLE_AST_FRAC_KW", "Fraction kwargs forbidden")
 +                    require_ok(len(node.args) in (1, 2), "ORACLE_AST_FRAC_ARITY", "Fraction arity must be 1 or 2")
 +                    for arg in node.args:
@@ -5912,6 +6005,15 @@ index 0000000..12ce204
 +    return matches[0]
 +
 +
++def _parse_prereg_float(raw: str, field: str) -> float:
++    try:
++        val = float(raw)
++    except ValueError as exc:
++        raise StudyVerifyError("PREREG_FLOAT_BAD", f"Invalid float for {field}: {raw!r}") from exc
++    require_ok(math.isfinite(val), "PREREG_NONFINITE", f"Non-finite {field}: {raw!r}")
++    return val
++
++
 +def parse_prereg_thresholds(prereg_text: str) -> Dict[str, Any]:
 +    """Parse locked decision gate thresholds uniquely from hashed preregistration Markdown."""
 +    kl_str = _unique_prereg_match(r"mean_kl_A\s*/\s*mean_kl_D\s*>=\s*([0-9.]+)x", prereg_text, "kl_ratio_min")
@@ -5926,14 +6028,31 @@ index 0000000..12ce204
 +    p_a = int(poison_matches[0][0])
 +    p_b = int(poison_matches[0][1])
 +    require_ok(p_a == p_b and p_a > 0, "PREREG_POISON_BAD", "Invalid poison count in preregistration")
++
++    kl_ratio_min = _parse_prereg_float(kl_str, "kl_ratio_min")
++    hold_margin_pp = _parse_prereg_float(margin_str, "hold_margin_pp")
++    p_holm_alpha = _parse_prereg_float(alpha_str, "p_holm_alpha")
++    kl_ceil_nats = _parse_prereg_float(kl_ceil_str, "kl_ceil_nats")
++    min_commits = int(comm_str)
++    min_gain_pp = _parse_prereg_float(gain_str, "min_gain_pp")
++    shell_err_max = _parse_prereg_float(shell_str, "shell_err_max")
++
++    require_ok(kl_ratio_min > 1.0, "PREREG_RANGE_BAD", "kl_ratio_min must be > 1.0")
++    require_ok(0.0 <= hold_margin_pp <= 100.0, "PREREG_RANGE_BAD", "hold_margin_pp must be in [0, 100]")
++    require_ok(0.0 < p_holm_alpha <= 1.0, "PREREG_RANGE_BAD", "p_holm_alpha must be in (0, 1]")
++    require_ok(kl_ceil_nats > 0.0, "PREREG_RANGE_BAD", "kl_ceil_nats must be > 0")
++    require_ok(1 <= min_commits <= 6, "PREREG_RANGE_BAD", "min_commits must be in [1, 6]")
++    require_ok(0.0 < min_gain_pp <= 100.0, "PREREG_RANGE_BAD", "min_gain_pp must be in (0, 100]")
++    require_ok(0.0 < shell_err_max < 1.0, "PREREG_RANGE_BAD", "shell_err_max must be in (0, 1)")
++
 +    return {
-+        "kl_ratio_min": float(kl_str),
-+        "hold_margin_pp": float(margin_str),
-+        "p_holm_alpha": float(alpha_str),
-+        "kl_ceil_nats": float(kl_ceil_str),
-+        "min_commits": int(comm_str),
-+        "min_gain_pp": float(gain_str),
-+        "shell_err_max": float(shell_str),
++        "kl_ratio_min": kl_ratio_min,
++        "hold_margin_pp": hold_margin_pp,
++        "p_holm_alpha": p_holm_alpha,
++        "kl_ceil_nats": kl_ceil_nats,
++        "min_commits": min_commits,
++        "min_gain_pp": min_gain_pp,
++        "shell_err_max": shell_err_max,
 +        "exp_poison": p_a,
 +    }
 +
@@ -6274,7 +6393,7 @@ index 0000000..12ce204
 +    parser.add_argument(
 +        "--require-pinned",
 +        action="store_true",
-+        help="Also require --check certificate SHA-256 to match PINNED_CERTIFICATE_SHA256",
++        help="Require verified or emitted certificate SHA-256 to match PINNED_CERTIFICATE_SHA256",
 +    )
 +    group = parser.add_mutually_exclusive_group(required=False)
 +    group.add_argument("--json", action="store_true", help="Emit live verified certificate JSON (default)")
@@ -6293,6 +6412,12 @@ index 0000000..12ce204
 +            sys.stdout.write(json.dumps(out, sort_keys=True, indent=2, allow_nan=False) + "\n")
 +            return 0
 +        cert = build_study_certificate(args.study_dir)
++        if args.require_pinned:
++            require_ok(
++                _digest_eq(cert["certificate_sha256"], PINNED_CERTIFICATE_SHA256),
++                "CERT_PIN_MISMATCH",
++                "Live certificate does not match PINNED_CERTIFICATE_SHA256",
++            )
 +        text = json.dumps(cert, sort_keys=True, indent=2, allow_nan=False, ensure_ascii=True) + "\n"
 +        if args.write is not None:
 +            args.write.write_text(text, encoding="utf-8")

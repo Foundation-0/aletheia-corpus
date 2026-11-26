@@ -1,6 +1,6 @@
 diff --git a/studies/exact_farkas_delsarte_bench/README.md b/studies/exact_farkas_delsarte_bench/README.md
 new file mode 100644
-index 0000000..fe153eb
+index 0000000..8c33dc6
 --- /dev/null
 +++ b/studies/exact_farkas_delsarte_bench/README.md
 @@ -0,0 +1,31 @@
@@ -14,7 +14,7 @@ index 0000000..fe153eb
 +
 +## Key Security, Purity, & Benchmarking Highlights
 +
-+- **Hardened Pure-$\mathbb{Z}/\mathbb{Q}$ AST Self-Audit:** Counts visited AST nodes and rejects `ast.Div` (`/` and `/=`), `float`/`complex` literals and bare `Name` bindings (`float`, `complex`, `eval`, `exec`, `getattr`, `__import__`, `__builtins__`), negative or non-constant exponents in `ast.Pow` (`**` and `**=`) and `pow(...)`, dunder float/division attributes (`__truediv__`, `__rtruediv__`, `__float__`, `__complex__`, `from_float`, `from_decimal`), `sys.modules` / `from sys import ...`, aliased `import ... as ...`, bare `import fractions` or aliased `from fractions import Fraction as ...`, 1-arg or string `Fraction(...)`, `time.*` outside `perf_counter_ns`, `math.*` outside `gcd`/`isqrt`, and bare `assert`s.
++- **Hardened Pure-$\mathbb{Z}/\mathbb{Q}$ AST Self-Audit:** Counts visited AST nodes, wraps malformed-source `SyntaxError`/`ValueError` fail-closed (`AST_SYNTAX_ERROR`), and rejects `ast.Div` (`/` and `/=`), `float`/`complex` literals and bare `Name` bindings (`float`, `complex`, `eval`, `exec`, `getattr`, `__import__`, `__builtins__`), negative or non-constant exponents in `ast.Pow` (`**` and `**=`) and 2-argument positional `pow(...)`, dunder float/division/power/reflection attributes (`__truediv__`, `__rtruediv__`, `__itruediv__`, `__pow__`, `__rpow__`, `__ipow__`, `__float__`, `__complex__`, `__getattribute__`, `__getattr__`, `__dict__`, `from_float`, `from_decimal`, `modules`, `time`, `perf_counter`, `sleep`), `sys.modules` / `from sys import ...`, aliased `import ... as ...`, local value-position aliasing or rebinding of `Fraction`/`pow`/`sys`/`time`/`math` (`F = Fraction`, `s = sys`, `t = time`), bare `import fractions` or aliased `from fractions import Fraction as ...`, 1-arg or string `Fraction(...)`, `time.*` outside `perf_counter_ns`, `math.*` outside `gcd`/`isqrt`, and bare `assert`s.
 +- **Strict JSON, Closed Allowlists, Depth Cap, & Pinned Raw-Bytes Binding:** Enforces `object_pairs_hook` duplicate-key rejection, iterative `MAX_JSON_DEPTH = 32` depth capping, strict top-level and nested key allowlists, zero floats, canonical ASCII rational parsing, host path leak rejection, NUL/control-char-stripped power/energy telemetry rejection (`energy_power_status = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"`), exact nanosecond accounting (`total_benchmark_ns == measured_components_sum_ns + unmeasured_setup_and_verify_ns`), `--require-pinned` SHA-256 verification, and exact raw-bytes SHA-256 parity.
 +- **Honest Monotonic Wall-Clock Results (`wallclock_benchmark_receipt.json`, `time.perf_counter_ns`, `0.562 s << 300 s` budget; `0.497 s` measured loops + `0.065 s` warm-up/setup/residual verification):**
 +  - On dense integer basis systems (`dim = 12, 16, 20`, 1 untimed warm-up + 5 repeats), checked-divisibility fraction-free integer elimination beats naive dense `Fraction` pivoting by **`3.15x` -> `3.74x` -> `4.15x`** and exact `O(n^2)` residual verification reaches **`10.09x`** at `dim = 20`.
@@ -37,7 +37,7 @@ index 0000000..fe153eb
 +```
 diff --git a/studies/exact_farkas_delsarte_bench/REPORT.md b/studies/exact_farkas_delsarte_bench/REPORT.md
 new file mode 100644
-index 0000000..445fb1e
+index 0000000..0ace496
 --- /dev/null
 +++ b/studies/exact_farkas_delsarte_bench/REPORT.md
 @@ -0,0 +1,79 @@
@@ -54,8 +54,8 @@ index 0000000..445fb1e
 +## 1. Hardened Pure-$\mathbb{Z}/\mathbb{Q}$ AST Purity & Strict JSON Binding
 +
 +`verify_exact_farkas_delsarte.py` runs an internal AST self-audit (`verify_ast_purity`) during every `--write` and `--check`:
-+- Counts all visited AST nodes (`visited_nodes > 0`) and rejects `ast.Div` (`/` and `/=`), `float`/`complex` literals, bare `Name` bindings for `float`/`complex`/`eval`/`exec`/`getattr`/`__import__`/`__builtins__`, negative or non-constant exponents in `ast.Pow` (`**` and `**=`) and `pow(...)`, dunder division/float attributes (`__truediv__`, `__rtruediv__`, `__itruediv__`, `__float__`, `__complex__`, `from_float`, `from_decimal`), `sys.modules` / `from sys import ...`, aliased `import ... as ...`, bare `import fractions`, aliased `from fractions import Fraction as ...`, 1-argument or string `Fraction(...)`, `time.*` outside `perf_counter_ns`, `math.*` outside `gcd`/`isqrt`, forbidden numeric/reflection imports (`numpy`, `scipy`, `decimal`, `cmath`, `statistics`, `operator`, `importlib`, `ctypes`), and bare `assert`s.
-+- Strict JSON loading (`load_strict_json`) enforces `object_pairs_hook` duplicate-key rejection, iterative `MAX_JSON_DEPTH = 32` depth capping (zero `RecursionError`), closed top-level and nested key allowlists, zero floats, canonical reduced ASCII rational strings (`parse_q_str`), host path leak rejection, NUL/control-char-stripped power/energy telemetry rejection (`RAPL`/`NVML`/`nvidia-smi`/`j/tok`/`energy per token`/SI units), `--require-pinned` SHA-256 verification, and exact raw-bytes SHA-256 verification against canonical serialization.
++- Counts all visited AST nodes (`visited_nodes > 0`), wraps malformed-source `SyntaxError`/`ValueError` fail-closed (`AST_SYNTAX_ERROR`), and rejects `ast.Div` (`/` and `/=`), `float`/`complex` literals, bare `Name` bindings for `float`/`complex`/`eval`/`exec`/`getattr`/`__import__`/`__builtins__`, negative or non-constant exponents in `ast.Pow` (`**` and `**=`) and 2-argument positional `pow(...)`, dunder division/power/float/reflection attributes (`__truediv__`, `__rtruediv__`, `__itruediv__`, `__pow__`, `__rpow__`, `__ipow__`, `__float__`, `__complex__`, `__getattribute__`, `__getattr__`, `__dict__`, `from_float`, `from_decimal`, `modules`, `time`, `perf_counter`, `sleep`), `sys.modules` / `from sys import ...`, aliased `import ... as ...`, local value-position aliasing or rebinding of `Fraction`/`pow`/`sys`/`time`/`math` (`F = Fraction`, `s = sys`, `t = time`), bare `import fractions`, aliased `from fractions import Fraction as ...`, 1-argument or string `Fraction(...)`, `time.*` outside `perf_counter_ns`, `math.*` outside `gcd`/`isqrt`, forbidden numeric/reflection imports (`numpy`, `scipy`, `decimal`, `cmath`, `statistics`, `operator`, `importlib`, `ctypes`), and bare `assert`s.
++- Strict JSON loading (`load_strict_json`) enforces `object_pairs_hook` duplicate-key rejection, iterative `MAX_JSON_DEPTH = 32` depth capping (zero `RecursionError`), closed top-level and nested key allowlists, zero floats, canonical reduced ASCII rational strings (`parse_q_str`), host path leak rejection, NUL/control-char-stripped power/energy telemetry rejection (`RAPL`/`NVML`/`nvidia-smi`/`j/tok`/`energy per token`/SI units), `--require-pinned` SHA-256 verification across CLI modes (rejected fail-closed on live `--benchmark`), and exact raw-bytes SHA-256 verification against canonical serialization.
 +
 +---
 +
@@ -117,8 +117,8 @@ index 0000000..445fb1e
 +
 +## 4. Adversarial Refusal & Mutation Verification Summary
 +
-+- **Refusal Suite (`test_exact_farkas_delsarte_r5.py`):** Kills sign-flipped duals (`-1/10^9`), `1/10^9` primal/dual/gap violations (both `"max_le"` and `"min_ge"` + sparse Quotient-LP + Farkas), ragged Farkas matrices, negative/duplicate `active_cols`/`active_rows`, out-of-range sparse goal/edge vertices, non-`Fraction` float injection across all inputs, inexact Bareiss division, non-canonical `parse_q_str`, exact `1/1` permutation retention, all `51` AST impurity fixtures, `82` forbidden energy-claim payloads (`0` false positives on `47` clean values), iterative JSON depth cap (`32` pass / `33` & `500` fail), duplicate JSON keys, closed nested allowlists, pinned SHA mismatches, exact nanosecond accounting tampers, and `rc == 2` I/O failures.
-+- **Exhaustive Mutation & `BoolOp` Coverage (External Verifier Runs):** `259 / 259 = 100.0%` killed (`0` survived, `null_mutant = passed`, `truncated = False`) on both default and `--guards require_ok`, plus `56 / 56 = 100.0%` whole-file AST `BoolOp` kill rate.
++- **Refusal Suite (`test_exact_farkas_delsarte_r5.py`):** Kills sign-flipped duals (`-1/10^9`), `1/10^9` primal/dual/gap violations (both `"max_le"` and `"min_ge"` + sparse Quotient-LP + Farkas), ragged Farkas matrices, negative/duplicate `active_cols`/`active_rows`, out-of-range sparse goal/edge vertices, non-`Fraction` float injection across all inputs, inexact Bareiss division, non-canonical `parse_q_str`, exact `1/1` permutation retention, all `77` AST impurity controls (`76` source snippets + non-string rejection), `82` forbidden energy-claim payloads (`0` false positives on `47` clean values), iterative JSON depth cap (`32` pass / `33` & `500` fail), duplicate JSON keys, closed nested allowlists, pinned SHA mismatches across all CLI modes, exact nanosecond accounting tampers, and `rc == 2` I/O failures.
++- **Exhaustive Mutation & `BoolOp` Coverage (External Verifier Runs):** `268 / 268 = 100.0%` killed (`0` survived, `null_mutant = passed`, `truncated = False`) on both default and `--guards require_ok`, plus `61 / 61 = 100.0%` whole-file AST `BoolOp` kill rate.
 +- **CI Integration:** `tests/test_exact_farkas_delsarte_bench.py` runs automatically under `.github/workflows/verify.yml` with `--require-pinned` without modifying any existing repository file or `SHA256SUMS`.
 diff --git a/studies/exact_farkas_delsarte_bench/exact_farkas_delsarte_certificate.json b/studies/exact_farkas_delsarte_bench/exact_farkas_delsarte_certificate.json
 new file mode 100644
@@ -318,10 +318,10 @@ index 0000000..6f89c43
 +}
 diff --git a/studies/exact_farkas_delsarte_bench/test_exact_farkas_delsarte_r5.py b/studies/exact_farkas_delsarte_bench/test_exact_farkas_delsarte_r5.py
 new file mode 100644
-index 0000000..5bf4cab
+index 0000000..fc76c50
 --- /dev/null
 +++ b/studies/exact_farkas_delsarte_bench/test_exact_farkas_delsarte_r5.py
-@@ -0,0 +1,807 @@
+@@ -0,0 +1,863 @@
 +"""Adversarial R5 and full mutation-killing test suite for verify_exact_farkas_delsarte.py.
 +
 +Pure Python 3 stdlib, zero bare asserts, runs cleanly under -I -B, -I -O -B, and -I -B -W error.
@@ -449,8 +449,13 @@ index 0000000..5bf4cab
 +        self.assertEqual(self_audit["negative_pow"], 0)
 +        self.assertEqual(self_audit["fraction_str_or_from_float"], 0)
 +
++        with self.assertRaisesRegex(mod.CertVerifyError, "AST_SOURCE_NOT_STR"):
++            mod.verify_ast_purity(123)  # type: ignore[arg-type]
++
 +        bad_cases = [
 +            ("", "AST_EMPTY_SOURCE"),
++            ("def (\n", "AST_SYNTAX_ERROR"),
++            ("x = 1\x00\n", "AST_SYNTAX_ERROR"),
 +            ("x = 1 / 2\n", "AST_FORBIDDEN_DIV"),
 +            ("x /= 2\n", "AST_FORBIDDEN_DIV"),
 +            ("p = Path('a') / 'b'\n", "AST_FORBIDDEN_DIV"),
@@ -464,6 +469,8 @@ index 0000000..5bf4cab
 +            ("x **= k\n", "AST_FORBIDDEN_NEG_POW"),
 +            ("x = pow(2, -1)\n", "AST_FORBIDDEN_NEG_POW"),
 +            ("x = pow(2)\n", "AST_FORBIDDEN_NEG_POW"),
++            ("x = pow(2, 3, 5)\n", "AST_FORBIDDEN_NEG_POW"),
++            ("x = pow(2, 3, mod=5)\n", "AST_FORBIDDEN_NEG_POW"),
 +            ("import math\n", "AST_FORBIDDEN_IMPORT"),
 +            ("import math as m\n", "AST_FORBIDDEN_IMPORT"),
 +            ("import fractions\n", "AST_FORBIDDEN_IMPORT"),
@@ -487,8 +494,28 @@ index 0000000..5bf4cab
 +            ("x = Fraction.from_decimal(1)\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (1).__truediv__(2)\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (1).__rtruediv__(2)\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (1).__itruediv__(2)\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (2).__pow__(-1)\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (2).__rpow__(-1)\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (2).__ipow__(-1)\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (1).__float__()\n", "AST_FORBIDDEN_ATTR"),
 +            ("x = (1).__complex__()\n", "AST_FORBIDDEN_ATTR"),
++            ("x = (1).__getattribute__('real')\n", "AST_FORBIDDEN_ATTR"),
++            ("def f(s):\n    return s.modules['math']\n", "AST_FORBIDDEN_ATTR"),
++            ("def f(t):\n    return t.time()\n", "AST_FORBIDDEN_ATTR"),
++            ("from fractions import Fraction\nF = Fraction\nx = F('0.5')\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("from fractions import Fraction\nF, G = Fraction, 1\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("from fractions import Fraction\nF: object = Fraction\nx = F('0.5')\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("from fractions import Fraction\nx = (F := Fraction)('0.5')\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("from fractions import Fraction\nx = [Fraction][0]('0.5')\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("import sys\ns = sys\nx = s.modules['math'].pi\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("import time\nt = time\nx = t.time()\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("p = pow\nx = p(2, -1)\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("x = pow.__doc__\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("import sys\nx: sys = 1\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("from fractions import Fraction\nx = max(1, Fraction)\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("import sys\nx = isinstance(1, sys)\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
++            ("def Fraction(x):\n    return x\n", "AST_FORBIDDEN_SYMBOL_ALIAS"),
 +            ("x = float(1)\n", "AST_FORBIDDEN_NAME"),
 +            ("f = float\n", "AST_FORBIDDEN_NAME"),
 +            ("x = complex(1, 2)\n", "AST_FORBIDDEN_NAME"),
@@ -497,6 +524,7 @@ index 0000000..5bf4cab
 +            ("g = getattr\n", "AST_FORBIDDEN_NAME"),
 +            ("from fractions import Fraction\nx = Fraction('1/2')\n", "AST_FORBIDDEN_FRACTION_STR"),
 +            ("from fractions import Fraction\nx = Fraction(f'{a}/2')\n", "AST_FORBIDDEN_FRACTION_STR"),
++            ("from fractions import Fraction\nx = Fraction(*a, *b)\n", "AST_FORBIDDEN_FRACTION_STR"),
 +            ("from fractions import Fraction\nx = Fraction(numerator=1)\n", "AST_FORBIDDEN_FRACTION_KWARGS"),
 +            ("from fractions import Fraction\nx = Fraction()\n", "AST_FORBIDDEN_FRACTION_ARITY"),
 +            ("from fractions import Fraction\nx = Fraction(var)\n", "AST_FORBIDDEN_FRACTION_ARITY"),
@@ -911,7 +939,7 @@ index 0000000..5bf4cab
 +            cpath = Path(td).joinpath("cert.json")
 +            buf = io.StringIO()
 +            with patch("sys.stdout", buf):
-+                self.assertEqual(mod.main(["--write", str(cpath)]), 0)
++                self.assertEqual(mod.main(["--write", str(cpath), "--require-pinned"]), 0)
 +            self.assertEqual(json.loads(buf.getvalue())["certificate_sha256"], cert["certificate_sha256"])
 +
 +            buf2 = io.StringIO()
@@ -921,8 +949,26 @@ index 0000000..5bf4cab
 +
 +            buf3 = io.StringIO()
 +            with patch("sys.stdout", buf3):
-+                self.assertEqual(mod.main([]), 0)
++                self.assertEqual(mod.main(["--require-pinned"]), 0)
 +            self.assertEqual(json.loads(buf3.getvalue())["certificate_sha256"], cert["certificate_sha256"])
++
++            # --require-pinned enforced fail-closed across --write, --check, and stdout default mode
++            unwritten = Path(td).joinpath("unwritten_pin.json")
++            with patch.object(mod, "PINNED_CERTIFICATE_SHA256", "0" * 64):
++                for pin_argv in (
++                    ["--write", str(unwritten), "--require-pinned"],
++                    ["--check", str(cpath), "--require-pinned"],
++                    ["--require-pinned"],
++                ):
++                    err_pin = io.StringIO()
++                    with patch("sys.stderr", err_pin):
++                        self.assertEqual(mod.main(pin_argv), 2)
++                    self.assertIn("CERT_PIN_MISMATCH", err_pin.getvalue())
++            self.assertFalse(unwritten.exists())
++            with patch("sys.stdout", io.StringIO()):
++                self.assertEqual(mod.main(["--write", str(cpath)]), 0)
++            with patch("sys.stdout", io.StringIO()):
++                self.assertEqual(mod.main([]), 0)
 +
 +            # IO error on unwritable destination exits cleanly with rc == 2
 +            bad_out = Path(td).joinpath("missing_dir", "cert.json")
@@ -1002,6 +1048,12 @@ index 0000000..5bf4cab
 +                self.assertEqual(exact_bench["payload"]["total_benchmark_ns"], 15)
 +
 +            bpath = Path(td).joinpath("bench.json")
++            err_bpin = io.StringIO()
++            with patch("sys.stderr", err_bpin):
++                self.assertEqual(mod.main(["--benchmark", str(bpath), "--repeats", "2", "--require-pinned"]), 2)
++            self.assertIn("BENCH_LIVE_CANNOT_REQUIRE_PINNED", err_bpin.getvalue())
++            self.assertFalse(bpath.exists())
++
 +            buf = io.StringIO()
 +            with patch("sys.stdout", buf):
 +                self.assertEqual(mod.main(["--benchmark", str(bpath), "--repeats", "2"]), 0)
@@ -1012,6 +1064,10 @@ index 0000000..5bf4cab
 +            with patch("sys.stdout", buf2):
 +                self.assertEqual(mod.main(["--check-bench", str(bpath)]), 0)
 +            self.assertEqual(json.loads(buf2.getvalue())["benchmark_sha256"], out["benchmark_sha256"])
++            err_cbpin = io.StringIO()
++            with patch("sys.stderr", err_cbpin):
++                self.assertEqual(mod.main(["--check-bench", str(bpath), "--require-pinned"]), 2)
++            self.assertIn("BENCH_PIN_MISMATCH", err_cbpin.getvalue())
 +
 +            orig = json.loads(bpath.read_text(encoding="utf-8"))
 +
@@ -1131,10 +1187,10 @@ index 0000000..5bf4cab
 +    unittest.main()
 diff --git a/studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py b/studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py
 new file mode 100644
-index 0000000..b66a7f1
+index 0000000..c6c026c
 --- /dev/null
 +++ b/studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py
-@@ -0,0 +1,1466 @@
+@@ -0,0 +1,1522 @@
 +"""Exact-Q Farkas & Delsarte Dual-Certificate Verifier and Wall-Clock Benchmark.
 +
 +Pure Python 3 stdlib, zero-float, zero-ast.Div verifier and monotonic wall-clock CPU benchmark unifying:
@@ -1236,8 +1292,15 @@ index 0000000..b66a7f1
 +    "compile", "globals", "locals", "vars", "builtins", "__builtins__",
 +})
 +FORBIDDEN_ATTR_NAMES = frozenset({
-+    "from_float", "from_decimal", "__truediv__", "__rtruediv__", "__itruediv__", "__float__", "__complex__",
++    "from_float", "from_decimal",
++    "__truediv__", "__rtruediv__", "__itruediv__",
++    "__pow__", "__rpow__", "__ipow__",
++    "__float__", "__complex__",
++    "__getattribute__", "__getattr__", "__dict__",
++    "modules", "time", "perf_counter", "process_time", "process_time_ns",
++    "monotonic", "monotonic_ns", "thread_time", "thread_time_ns", "sleep",
 +})
++RESTRICTED_SYMBOL_NAMES = frozenset({"Fraction", "pow", "math", "sys", "time"})
 +FORBIDDEN_PATH_TOKENS = ("/" + "home" + "/", "/" + "users" + "/", "/" + "root" + "/", "c:/users/", "c:\\users\\")
 +ALLOWLISTED_POLICY_KEYS = frozenset({"energy_power_status"})
 +
@@ -1407,10 +1470,43 @@ index 0000000..b66a7f1
 +    return isinstance(node, ast.Constant) and type(node.value) is int and node.value >= 0
 +
 +
++def _mark_annotation_fractions(ann: Optional[ast.AST], allowed_ids: set[int]) -> None:
++    if ann is not None:
++        for sub in ast.walk(ann):
++            if isinstance(sub, ast.Name) and sub.id == "Fraction":
++                allowed_ids.add(id(sub))
++
++
++def _collect_allowed_restricted_name_ids(tree: ast.AST) -> set[int]:
++    allowed_ids: set[int] = set()
++    for node in ast.walk(tree):
++        if isinstance(node, ast.FunctionDef):
++            _mark_annotation_fractions(node.returns, allowed_ids)
++        elif isinstance(node, ast.arg):
++            _mark_annotation_fractions(node.annotation, allowed_ids)
++        elif isinstance(node, ast.AnnAssign):
++            _mark_annotation_fractions(node.annotation, allowed_ids)
++        elif isinstance(node, ast.Attribute):
++            if isinstance(node.value, ast.Name) and node.value.id in ("Fraction", "math", "sys", "time"):
++                allowed_ids.add(id(node.value))
++        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
++            if node.func.id in ("Fraction", "pow"):
++                allowed_ids.add(id(node.func))
++            elif node.func.id == "isinstance" and len(node.args) == 2:
++                if isinstance(node.args[1], ast.Name) and node.args[1].id == "Fraction":
++                    allowed_ids.add(id(node.args[1]))
++    return allowed_ids
++
++
 +def verify_ast_purity(source_text: str) -> Dict[str, int]:
-+    """Hardened pure-Z/Q AST guard banning ast.Div, floats, neg Pow/**=, dunder div, sys.modules, aliased Fraction."""
-+    tree = ast.parse(source_text)
++    """Hardened pure-Z/Q AST guard banning ast.Div, floats, neg Pow/**=, dunder div/pow, sys.modules, aliased Fraction/sys/time."""
++    require_ok(type(source_text) is str, "AST_SOURCE_NOT_STR")
++    try:
++        tree = ast.parse(source_text)
++    except (SyntaxError, ValueError) as exc:
++        raise CertVerifyError("AST_SYNTAX_ERROR") from exc
 +    require_ok(len(tree.body) > 0, "AST_EMPTY_SOURCE")
++    allowed_restricted_ids = _collect_allowed_restricted_name_ids(tree)
 +    visited_nodes = 0
 +    for node in ast.walk(tree):
 +        visited_nodes += 1
@@ -1418,8 +1514,12 @@ index 0000000..b66a7f1
 +        require_ok(not isinstance(node, ast.Assert), "AST_FORBIDDEN_BARE_ASSERT")
 +        if isinstance(node, ast.Constant):
 +            require_ok(not _is_float_or_complex(node.value), "AST_FORBIDDEN_FLOAT_LITERAL")
++        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
++            require_ok(node.name not in RESTRICTED_SYMBOL_NAMES, "AST_FORBIDDEN_SYMBOL_ALIAS")
 +        elif isinstance(node, ast.Name):
 +            require_ok(node.id not in FORBIDDEN_NAMES, "AST_FORBIDDEN_NAME")
++            if node.id in RESTRICTED_SYMBOL_NAMES:
++                require_ok(id(node) in allowed_restricted_ids, "AST_FORBIDDEN_SYMBOL_ALIAS")
 +        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
 +            require_ok(_is_nonneg_int_const(node.right), "AST_FORBIDDEN_NEG_POW")
 +        elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Pow):
@@ -1445,26 +1545,29 @@ index 0000000..b66a7f1
 +            else:
 +                require_ok(mod_root not in FORBIDDEN_IMPORTS, "AST_FORBIDDEN_IMPORT")
 +        elif isinstance(node, ast.Attribute):
-+            require_ok(node.attr not in FORBIDDEN_ATTR_NAMES, "AST_FORBIDDEN_ATTR")
 +            if isinstance(node.value, ast.Name) and node.value.id == "math":
 +                require_ok(node.attr in ALLOWED_MATH_NAMES, "AST_FORBIDDEN_MATH_ATTR")
 +            if isinstance(node.value, ast.Name) and node.value.id == "sys":
 +                require_ok(node.attr in ALLOWED_SYS_ATTRS, "AST_FORBIDDEN_SYS_ATTR")
 +            if isinstance(node.value, ast.Name) and node.value.id == "time":
 +                require_ok(node.attr in ALLOWED_TIME_ATTRS, "AST_FORBIDDEN_TIME_ATTR")
++            require_ok(node.attr not in FORBIDDEN_ATTR_NAMES, "AST_FORBIDDEN_ATTR")
 +        elif isinstance(node, ast.Call):
 +            if isinstance(node.func, ast.Name):
 +                fname = node.func.id
 +                if fname == "pow":
 +                    require_ok(
-+                        len(node.args) >= 2 and _is_nonneg_int_const(node.args[1]),
++                        len(node.keywords) == 0 and len(node.args) == 2 and _is_nonneg_int_const(node.args[1]),
 +                        "AST_FORBIDDEN_NEG_POW",
 +                    )
 +                if fname == "Fraction":
 +                    require_ok(len(node.keywords) == 0, "AST_FORBIDDEN_FRACTION_KWARGS")
 +                    for arg in node.args:
 +                        is_bad_str = isinstance(arg, ast.Constant) and type(arg.value) is str
-+                        require_ok(not is_bad_str and not isinstance(arg, ast.JoinedStr), "AST_FORBIDDEN_FRACTION_STR")
++                        require_ok(
++                            not is_bad_str and not isinstance(arg, (ast.JoinedStr, ast.Starred)),
++                            "AST_FORBIDDEN_FRACTION_STR",
++                        )
 +                    require_ok(len(node.args) == 2, "AST_FORBIDDEN_FRACTION_ARITY")
 +    return {
 +        "visited_nodes": visited_nodes,
@@ -2565,7 +2668,11 @@ index 0000000..b66a7f1
 +    group.add_argument("--benchmark", type=Path, help="Run live CPU wall-clock benchmark and write JSON.")
 +    group.add_argument("--check-bench", type=Path, help="Verify wall-clock benchmark JSON receipt.")
 +    parser.add_argument("--repeats", type=int, default=5, help="Benchmark repeat count (>= 2, default: 5).")
-+    parser.add_argument("--require-pinned", action="store_true", help="Require committed pinned SHA-256 on --check/--check-bench.")
++    parser.add_argument(
++        "--require-pinned",
++        action="store_true",
++        help="Require PINNED_CERTIFICATE_SHA256 / PINNED_BENCHMARK_SHA256 (rejected on --benchmark).",
++    )
 +    return parser.parse_args(argv)
 +
 +
@@ -2575,6 +2682,8 @@ index 0000000..b66a7f1
 +    try:
 +        if args.write is not None:
 +            cert = build_deterministic_certificate()
++            if args.require_pinned:
++                require_ok(cert["certificate_sha256"] == PINNED_CERTIFICATE_SHA256, "CERT_PIN_MISMATCH")
 +            args.write.write_bytes(formatted_json_bytes(cert))
 +            print(json.dumps({"status": "WROTE_CERT", "certificate_sha256": cert["certificate_sha256"]}))
 +            return 0
@@ -2583,6 +2692,7 @@ index 0000000..b66a7f1
 +            print(json.dumps({"status": "PASS_CERT", "certificate_sha256": cert["certificate_sha256"]}))
 +            return 0
 +        if args.benchmark is not None:
++            require_ok(not args.require_pinned, "BENCH_LIVE_CANNOT_REQUIRE_PINNED")
 +            bench = run_wallclock_benchmark(repeats=args.repeats)
 +            args.benchmark.write_bytes(formatted_json_bytes(bench))
 +            print(json.dumps({"status": "WROTE_BENCH", "benchmark_sha256": bench["benchmark_sha256"]}))
@@ -2592,6 +2702,8 @@ index 0000000..b66a7f1
 +            print(json.dumps({"status": "PASS_BENCH", "benchmark_sha256": bench["benchmark_sha256"]}))
 +            return 0
 +        cert = build_deterministic_certificate()
++        if args.require_pinned:
++            require_ok(cert["certificate_sha256"] == PINNED_CERTIFICATE_SHA256, "CERT_PIN_MISMATCH")
 +        print(json.dumps(cert, indent=2, sort_keys=True))
 +        return 0
 +    except (CertVerifyError, OSError) as exc:

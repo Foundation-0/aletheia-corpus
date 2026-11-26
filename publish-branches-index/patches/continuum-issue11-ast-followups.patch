@@ -1,0 +1,1167 @@
+diff --git a/.github/workflows/verify-periodic-table.yml b/.github/workflows/verify-periodic-table.yml
+new file mode 100644
+index 0000000..35e50f9
+--- /dev/null
++++ b/.github/workflows/verify-periodic-table.yml
+@@ -0,0 +1,65 @@
++name: Verify Periodic Table of Invariants
++
++on:
++  push:
++    branches: [main]
++  pull_request:
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++jobs:
++  verify-3mode:
++    name: Pure-Q/Z 3-Mode Isolated Verification (Python ${{ matrix.python-version }})
++    runs-on: ubuntu-latest
++    strategy:
++      fail-fast: false
++      matrix:
++        python-version: ["3.11", "3.12", "3.13"]
++    steps:
++      - name: Checkout repository
++        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
++
++      - name: Set up Python ${{ matrix.python-version }}
++        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
++        with:
++          python-version: ${{ matrix.python-version }}
++
++      - name: Verify live math & committed JSON parity across 3 isolated modes
++        working-directory: periodic-table-invariants
++        shell: bash
++        run: |
++          set -euo pipefail
++          export PYTHONDONTWRITEBYTECODE=1
++          OUT1=$(python3 -I -B verify_periodic_table_invariants.py --check)
++          OUT2=$(python3 -I -O -B verify_periodic_table_invariants.py --check)
++          OUT3=$(python3 -I -B -W error verify_periodic_table_invariants.py --check)
++          printf '%s\n' "$OUT1"
++          test "$OUT1" = "$OUT2"
++          test "$OUT1" = "$OUT3"
++
++      - name: Run assertion-free unit, AST-guard & tamper suite across 3 isolated modes
++        working-directory: periodic-table-invariants
++        shell: bash
++        run: |
++          set -euo pipefail
++          export PYTHONDONTWRITEBYTECODE=1
++          for flags in "-I -B" "-I -O -B" "-I -B -W error"; do
++            BYTES=$(python3 $flags test_periodic_table_invariants.py | wc -c)
++            echo "test_periodic_table_invariants.py [$flags]: rc=0 stdout_bytes=$BYTES"
++            test "$BYTES" -eq 0
++          done
++
++      - name: Verify zero CRLF and zero bytecode artifacts
++        shell: bash
++        run: |
++          set -euo pipefail
++          PYC_COUNT=$(find periodic-table-invariants -name '*.pyc' -o -name '__pycache__' | wc -l)
++          test "$PYC_COUNT" -eq 0
++          python3 -I -B -c '
++          from pathlib import Path
++          for p in sorted(Path("periodic-table-invariants").iterdir()):
++              if p.is_file() and b"\r" in p.read_bytes():
++                  raise SystemExit(f"CRLF detected in {p}")
++          '
+diff --git a/periodic-table-invariants/README.md b/periodic-table-invariants/README.md
+index be0070e..9c38d29 100644
+--- a/periodic-table-invariants/README.md
++++ b/periodic-table-invariants/README.md
+@@ -2,19 +2,19 @@
+ 
+ Self-contained, pure-Python standard-library verification module and machine-readable **Periodic Table of Invariants** for `Foundation-0/continuum`, organizing cross-civilizational and modern mathematical structures by shared operator morphology rather than disciplinary labels.
+ 
+-All proofs execute strictly in exact integer (`int`) and rational (`Fraction`) arithmetic with **zero floating-point or complex operations**, **zero `/` or `/=` true-division AST nodes**, **zero negative-exponent powers (`2**-1`)**, **zero `pow()`/`getattr()`/`builtins` escapes**, **zero `math.*` calls outside `{gcd, isqrt}` (including import aliases)**, **zero string/float/1-arg/`from_float` `Fraction(...)` calls**, **zero external dependencies**, **zero unbound external provenance hashes**, and **zero empirical power or energy telemetry claims** (`CPU_ONLY_PURE_Q_NO_ENERGY_CLAIMS`; mechanical hysteresis loop areas are dimensionless geometric quantities).
++All proofs execute strictly in exact integer (`int`) and rational (`Fraction`) arithmetic with **zero floating-point or complex operations**, **zero `/` or `/=` true-division AST nodes**, **zero negative-exponent powers (`2**-1`)**, **zero `pow()`/`getattr()`/`builtins` escapes**, **zero `__float__`/`__complex__`/`__truediv__`/`__rtruediv__`/`__itruediv__`/`__pow__` attribute references**, **zero `math.<attr>` calls or constant references outside `{gcd, isqrt}` (including import aliases)**, **zero string/float/1-arg/`from_float` `Fraction(...)` calls**, **zero bare `assert` statements**, **zero external dependencies**, **zero unbound external provenance hashes**, and **zero empirical power or energy telemetry claims** (`CPU_ONLY_PURE_Q_NO_ENERGY_CLAIMS`; mechanical hysteresis loop areas are dimensionless geometric quantities).
+ 
+ ---
+ 
+-## 1. Four-Class $\aleph_0 \to \mathfrak{c}$ Finite-Net Obstruction Taxonomy (`52 / 52` In-Module Checks)
++## 1. Four-Class $\aleph_0 \to \mathfrak{c}$ Finite-Net Obstruction Taxonomy (`54 / 54` In-Module Checks)
+ 
+-Every countable symbolic net cutting a continuum encounters exact, frame-invariant obstructions. `verify_periodic_table_invariants.py` computes and certifies **`52 / 52`** pure-$\mathbb{Q}/\mathbb{Z}$ witness checks directly in-module across four disjoint classes:
++Every countable symbolic net cutting a continuum encounters exact, frame-invariant obstructions. `verify_periodic_table_invariants.py` computes and certifies **`54 / 54`** pure-$\mathbb{Q}/\mathbb{Z}$ witness checks directly in-module across four disjoint classes:
+ 
+ | Class | Exact Structural Signature | Self-Contained In-Module Certified Witnesses | Checks |
+ |---|---|---|---:|
+ | **Class A: Diophantine / Prime-Lattice Incommensurability** | Non-vanishing integer power or best-rational floor ($r^p \neq 2^k$, Hurwitz convergent gap, telescoping $O(1/n^7)$ remainder) | Al-Fārābī `53-TET` ($\gcd(12,11)=1 \implies 12^{53} \neq 2^7 \cdot 11^{53}$, exact gap certified; Holder comma $3^{53} > 2^{84}$); Zu Chongzhi `[3; 7, 15, 1] = 355/113` beats `22/7` by `>= 4,740×` with exhaustive denominator scan over $q \in [114, 16604]$ proving `52163/16604` is the earliest rational beater against a first-principles pure-$\mathbb{Q}$ Machin alternating-series $\pi$ bracket (`0` embedded decimal $\pi$ literals); Rhind `2/17` (`max 68 < 153`) & non-`2/n` Egyptian `5/21` (`max 14 < 945`) compared against live greedy Sylvester decompositions; Antikythera additive beat $254\cdot 223 - 239\cdot 235 = 477 = 9\cdot 53$; Kerala School Mādhava $R_1, R_2, R_3$ telescoping identities (`49/49` each for $n=2..50$) and exact $n=50$ speedup floor `>= 27,872,151,775×` over Leibniz. | **`15 / 15`** |
+-| **Class B: Finite-Precision Subtractive Cancellation & Rational Sphere Lift** | $\kappa_{\mathrm{sub}}(x) = \frac{x}{1-x}$ clamped bit loss & division-only stereographic/Cayley maps | Al-Bīrūnī Nandana ($\kappa = 215989/11$, `14` bits lost, $R = 28167341479/2200$ cubits); Al-Kāshī chord-doubling wall derived from $k$ ($k=25 \to 51$ bits, $k=26 \to 53$ bits); multiscale quadratic zoom derived from $\ell$ ($\ell=13 \to 51$, $\ell=14 \to 55$, $\ell=16 \to 63$ bits); Al-Bīrūnī *Istīʿāb* stereographic $\mathbb{Q}^2 \leftrightarrow S^2(\mathbb{Q})\setminus\{N\}$ (`5/5` two-sided bijection), rational Cayley $\mathbb{Q}^3 \leftrightarrow S^3(\mathbb{Q})\setminus\{-1\}$ (`5/5` two-sided bijection), and exact equatorial embedding `(-z, x, y, 0) == cayley_s3(u, v, 0)` (`5/5`). | **`11 / 11`** |
+-| **Class C: Topological Winding, `C1P` Partition, $\mathbb{F}_2^n$ Hypercube & Sheaf $\check{H}^1$** | Coprimality cycle count, forbidden incidence minor, $\mathbb{F}_2^n$ duality, explicit $H \in \mathbb{F}_2^{5\times 16}$, or twisted coboundary | Chokwe *Sona* exhaustive `576/576` sweep over $(m,n) \in [1,24]^2$ proving `loop_count(m,n) == gcd(m,n)` + 2-opt internal mirror surgery (`(2,2): 2 -> 1`, `(2,3): 1 -> 2`); Pāṇini `14` *Śivasūtras* `43/43` *pratyāhāra* `C1P` decoding + Tucker $C_3$ (`0/6` single-copy orders, resolved by duplicate `h`); Piṅgala `naṣṭa`/`uddiṣṭa` `510/510` bijection ($n=1..8$) + `FWHT_256` `256/256` involution & parity + explicit `5 × 16` Extended Hamming `[16,11,4]` `A_16` SECDED parity-check matrix $H$ (`16/16` distinct nonzero 1-bit syndromes, `120/120` nonzero 2-bit syndromes disjoint from all 1-bit syndromes, `2,048` codewords in $\ker(H)$, $d_{\min} = 4$) + *Bamana* `65,536/65,536` tableau syndrome correspondence; $\mathbb{Z}_2$ twisted 3-cycle sheaf (`0/8` vs `2/8`); explicit *Casarabe* $C_{2,6}$ (`13` vertices: hub `0`, inner 6-ring `1..6`, outer 6-ring `7..12`; `24` edges: `6+6` spokes + `6+6` ring edges; $\beta_1 = 24 - 13 + 1 = 12$, 1-cut connected) vs spanning tree $T_{13}$ (`12` edges, $\beta_1 = 0$, 1-cut disconnected) + hierarchical khipu tree-sum checksum & 1-cord tamper detection. | **`18 / 18`** |
++| **Class B: Finite-Precision Subtractive Cancellation & Rational Sphere Lift** | $\kappa_{\mathrm{sub}}(x) = \frac{x}{1-x}$ clamped bit loss & division-only stereographic/Cayley maps | Al-Bīrūnī Nandana ($\kappa = 215989/11$, `14` bits lost, $R = 28167341479/2200$ cubits); Al-Kāshī chord-doubling wall derived from $k$ ($k=25 \to 51$ bits, $k=26 \to 53$ bits); multiscale quadratic zoom derived from $\ell$ ($\ell=13 \to 51$, $\ell=14 \to 55$, $\ell=16 \to 63$ bits); **generic multivariate integer-polynomial bijection proof (`19/19` identities over $\mathbb{Z}[u,v]$, $\mathbb{Z}[x,y,z]$, $\mathbb{Z}[w_1,w_2,w_3]$, $\mathbb{Z}[q_0,q_1,q_2,q_3]$)** plus `5`-point numerical round-trips for Al-Bīrūnī *Istīʿāb* stereographic $\mathbb{Q}^2 \leftrightarrow S^2(\mathbb{Q})\setminus\{N\}$, rational Cayley $\mathbb{Q}^3 \leftrightarrow S^3(\mathbb{Q})\setminus\{-1\}$, and exact equatorial embedding `(-z, x, y, 0) == cayley_s3(u, v, 0)`. | **`12 / 12`** |
++| **Class C: Topological Winding, `C1P` Partition, $\mathbb{F}_2^n$ Hypercube & Sheaf $\check{H}^1$** | Coprimality cycle count, forbidden incidence minor, $\mathbb{F}_2^n$ duality, explicit $H \in \mathbb{F}_2^{5\times 16}$, or twisted coboundary | Chokwe *Sona* exhaustive `576/576` sweep over $(m,n) \in [1,24]^2$ proving `loop_count(m,n) == gcd(m,n)` + 2-opt internal mirror surgery (`(2,2): 2 -> 1`, `(2,3): 1 -> 2`); Pāṇini `14` *Śivasūtras* `43/43` *pratyāhāra* `C1P` decoding + Tucker $C_3$ (`0/6` single-copy orders, resolved by duplicate `h`); Piṅgala `naṣṭa`/`uddiṣṭa` `510/510` bijection ($n=1..8$) + `FWHT_256` `256/256` involution & parity + explicit `5 × 16` Extended Hamming `[16,11,4]` `A_16` SECDED parity-check matrix $H$ (`16/16` distinct nonzero 1-bit syndromes, `120/120` nonzero 2-bit syndromes disjoint from all 1-bit syndromes, `2,048` codewords in $\ker(H)$, $d_{\min} = 4$) + *Bamana* `65,536/65,536` even-Judge parity-conservation identity check and 5-bit `A_16` syndrome correspondence; $\mathbb{Z}_2$ twisted 3-cycle sheaf (`0/8` vs `2/8`); explicit *Casarabe* $C_{2,6}$ (`13` vertices, pinned canonical `24`-edge simple adjacency & degree sequence `[6, 4×6, 3×6]`, $\beta_1 = 12$, 1-cut connected) vs spanning tree $T_{13}$ (pinned `12`-edge adjacency & degrees `[6, 2×6, 1×6]`, $\beta_1 = 0$, 1-cut disconnected) + hierarchical khipu tree-sum checksum & 1-cord tamper detection. | **`19 / 19`** |
+ | **Class D: Commutation, Sylvester Inertia & Coarse-Graining Defect** | Schur shift, certified inertia separation, Kemeny–Snell Markov defect, or Lie–Trotter commutator | Ibn al-Nafīs readable-record 3×3 Schur complement (`det: 34/625 -> 688/15625`, `trace_drop = 81/1250`); self-certifying $8 \times 8$ congruence $P^\top M P = \operatorname{diag}(d)$ proving passive hydraulic Laplacian inertia `(7, 0, 1)` is non-congruent to indefinite $H_8$ stress $2I_8 + H_8$ inertia `(4, 4, 0)`; explicit $4 \times 4$ row-stochastic Kemeny–Snell strong Markov lumpability (`0/1` vs `1/2`); $SU(2)$ half-angle Cayley Lie–Trotter defect (`262144/17850625`) vs exact palindromic Strang quaternion `(4032063/4293185, 205632/858637, 16/65, 0)`. | **`8 / 8`** |
+ 
+ ---
+@@ -29,18 +29,20 @@ Separates Abelian/commutative **`0/1`** cancellation from non-Abelian / curved-m
+ 
+ ## 3. Intrinsic Modular Flow & Minimal Sufficient Partition (`15 / 15` In-Module Checks)
+ 
+-- **Zero-Defect Minimal Partition:** Derived directly from the decoded `43` *pratyāhāras*, `42` distinct phonemes, and `43` *Śivasūtra* slots: `21/5` (`4.20×`) per-class descriptor compression and `21/8` (`2.625×`) total compression with zero false inclusions, while single-copy `{y, sh, h}` encounters the `0/6` Tucker $C_3$ obstruction.
++- **Zero-Defect Minimal Partition & Fixed-Width Bit Costs:** Derived directly from the decoded `43` *pratyāhāras*, `42` distinct phonemes, `43` *Śivasūtra* slots, and `14` *it*-markers: storing a naive dense `42`-bit membership vector per class costs `43 × 42 = 1,806` bits; fixed-width binary indexing requires $\lceil \log_2 42 \rceil = 6$ bits per phoneme ID and $\lceil \log_2 14 \rceil = 4$ bits per *it*-marker ID, giving `6 + 4 = 10` bits per `(start_phoneme, end_marker)` descriptor (`43 × 10 = 430` bits $\implies$ `1806/430 = 21/5 = 4.20×`) plus `43 × 6 = 258` bits for the linear slot table (`430 + 258 = 688` bits $\implies$ `1806/688 = 21/8 = 2.625×`) with zero false inclusions, while single-copy `{y, sh, h}` encounters the `0/6` Tucker $C_3$ obstruction.
+ - **Discrete Rational Modular Sections & Two-Clock Shift:** Qin Jiushao non-coprime CRT **exhaustive `37,960 / 37,960` isomorphism** $\mathbb{Z}/37960\mathbb{Z} \cong G_{\mathrm{compat}} \subset \mathbb{Z}/260\mathbb{Z} \times \mathbb{Z}/365\mathbb{Z} \times \mathbb{Z}/584\mathbb{Z}$ onto the compatible residue subgroup $G_{\mathrm{compat}} = \{(r_1, r_2, r_3) : r_1 \equiv r_2 \pmod 5,\; r_2 \equiv r_3 \pmod{73},\; r_1 \equiv r_3 \pmod 4\}$ ($|G_{\mathrm{compat}}| = 260\cdot 365\cdot 584 / 1460 = 37960$, $x = 12345$, phase compression `1,460×`, Dresden `11960/405 = 2392/81`, inconsistent triple `(0 mod 260, 1 mod 365)` refused), Antikythera gear trains computed via `gear_train_ratio` (`254/19`, `235/19`, `477/4237`, anomalistic `56165/4237`), and exact finite-baseline two-clock Hurst-3/4 variance shift (`112/31 -> 256/31`, $\Delta\beta^2 = 144/31$) contrasted against the explicit `1,024`-sequence Walsh–Rademacher white-noise finite-sample block-variance estimator (`1/1 -> 1/1`, $\Delta\beta^2 = 0/1$).
+ 
+ ---
+ 
+ ## 4. Machine-Readable Periodic Table (`periodic_table_of_invariants.json`)
+ 
+-Contains **`16` self-contained entries (`PT-01`..`PT-16`)** backed by **`80 / 80` in-module exact pure-$\mathbb{Q}/\mathbb{Z}$ checks** (`52 + 13 + 15`) across **`5` morphological families**, with **zero unbound external digests**. Every entry's `morphism_evidence` flags (`has_forward_inverse_bijection`, `has_non_congruent_inertia_separation`, `has_impossibility_counterexample`, `has_shared_operator_witness`), `morphism_grade` (`EXACT_ISOMORPHISM`, `EXACT_SHARED_OPERATOR`, `SHARED_BLOCK_ELIMINATION_NON_CONGRUENT`, `PROVABLE_OBSTRUCTION`), and `witness_metrics` are derived dynamically from live pillar outputs (degrading any pillar flips its evidence dict and grade), and `--check` validates both live recomputation and exact byte-for-byte equality of both committed JSON files on disk (with `parse_float`/`parse_constant` rejection before canonicalization).
++Contains **`16` self-contained entries (`PT-01`..`PT-16`)** backed by **`82 / 82` in-module exact pure-$\mathbb{Q}/\mathbb{Z}$ checks** (`54 + 13 + 15`) across **`5` morphological families**, with **zero unbound external digests**. Every entry's `morphism_evidence` flags (`has_forward_inverse_bijection`, `has_non_congruent_inertia_separation`, `has_impossibility_counterexample`, `has_shared_operator_witness`), `morphism_grade` (`EXACT_ISOMORPHISM`, `EXACT_SHARED_OPERATOR`, `SHARED_BLOCK_ELIMINATION_NON_CONGRUENT`, `PROVABLE_OBSTRUCTION`), and `witness_metrics` are derived dynamically from live pillar outputs (degrading any pillar flips its evidence dict and grade), and `--check` validates both live recomputation and exact byte-for-byte equality of both committed JSON files on disk (with `parse_float`/`parse_constant`/duplicate-key/CRLF rejection before canonicalization).
+ 
+ ---
+ 
+-## 5. Offline Verification
++## 5. Offline & CI Verification
++
++GitHub Actions (`.github/workflows/verify-periodic-table.yml`) runs both `--check` and `test_periodic_table_invariants.py` across Python `3.11`, `3.12`, and `3.13` in all three isolated modes (`-I -B`, `-I -O -B`, `-I -B -W error`), confirming bit-identical `--check` output and `0` stdout bytes on the test suite (including planted AST/runtime float escapes, $C_{2,6}$ mis-wired ring rejection, morphism-grade degradation, and on-disk JSON tamper controls). No external mutation harness is bundled in this repository.
+ 
+ ```bash
+ cd periodic-table-invariants
+diff --git a/periodic-table-invariants/periodic_table_certificate.json b/periodic-table-invariants/periodic_table_certificate.json
+index 6d0ed72..d5a09ec 100644
+--- a/periodic-table-invariants/periodic_table_certificate.json
++++ b/periodic-table-invariants/periodic_table_certificate.json
+@@ -44,11 +44,12 @@
+       "zoom_14": 55,
+       "zoom_16": 63
+     },
+-    "class_b_cancellation_checks_ok": 11,
+-    "class_b_cancellation_checks_total": 11,
+-    "class_b_cayley_s3_bijection_count": 5,
++    "class_b_cancellation_checks_ok": 12,
++    "class_b_cancellation_checks_total": 12,
++    "class_b_cayley_s3_roundtrip_count": 5,
+     "class_b_stereo_cayley_embed_count": 5,
+-    "class_b_stereo_s2_bijection_count": 5,
++    "class_b_stereo_cayley_poly_proof_identities": 19,
++    "class_b_stereo_s2_roundtrip_count": 5,
+     "class_c_a16_secded_matrix": {
+       "code_length": 16,
+       "codeword_count": 2048,
+@@ -57,10 +58,26 @@
+       "nonzero_disjoint_2bit_syndromes": 120,
+       "parity_check_rows": 5
+     },
+-    "class_c_bamana_65536_even_and_a16": [
++    "class_c_bamana_65536_parity_identity_and_a16": [
+       65536,
+       65536
+     ],
++    "class_c_casarabe_adjacency_exact": true,
++    "class_c_casarabe_degree_sequence": [
++      6,
++      4,
++      4,
++      4,
++      4,
++      4,
++      4,
++      3,
++      3,
++      3,
++      3,
++      3,
++      3
++    ],
+     "class_c_casarabe_graph_counts": [
+       13,
+       24,
+@@ -92,8 +109,8 @@
+       1,
+       2
+     ],
+-    "class_c_topological_checks_ok": 18,
+-    "class_c_topological_checks_total": 18,
++    "class_c_topological_checks_ok": 19,
++    "class_c_topological_checks_total": 19,
+     "class_c_tucker_c3_single_copy_orders": 0,
+     "class_c_z2_twisted_vs_untwisted_sections": [
+       0,
+@@ -132,7 +149,8 @@
+     "panini_slot_and_phoneme_counts": [
+       43,
+       42,
+-      43
++      43,
++      14
+     ]
+   },
+   "modular_flow_and_partition": {
+@@ -149,6 +167,15 @@
+     "modular_flow_checks_total": 15,
+     "panini_c1p_descriptor_ratio": "21/5",
+     "panini_c1p_total_ratio": "21/8",
++    "panini_encoding_bit_widths": {
++      "descriptor_bits_per_class": 10,
++      "descriptor_bits_total": 430,
++      "encoded_bits_total": 688,
++      "it_marker_id_bits": 4,
++      "naive_bits_total": 1806,
++      "phoneme_id_bits": 6,
++      "sivasutra_table_bits": 258
++    },
+     "two_clock_record_shift_delta_beta2": "144/31",
+     "two_clock_white_noise_beta2_n16_n256": [
+       "1",
+@@ -185,10 +212,10 @@
+     "entry_count": 16,
+     "family_count": 5,
+     "in_module_verified_entries": 16,
+-    "periodic_table_sha256": "a598201702143fcb3c9e7cb45bfb7a68db724061b2d1698421b330f176e4f0f9",
++    "periodic_table_sha256": "32889667412ca4348632c7482d33ec3283b9bc7a31747cc35d7ca8483837e5db",
+     "schema_version": "continuum.periodic_table_of_invariants.v2"
+   },
+-  "result_sha256": "1647446d6808623db4adfb37bd645da2b89f0110def0224694de07cc39122776",
++  "result_sha256": "6e6222fc26c926df85e43e5b7c657792345a5412477712fababf366d9b5fca05",
+   "schema_version": "continuum.universal_invariants_certificate.v2",
+   "target_repo": "Foundation-0/continuum"
+ }
+diff --git a/periodic-table-invariants/periodic_table_of_invariants.json b/periodic-table-invariants/periodic_table_of_invariants.json
+index b5c081d..985bc51 100644
+--- a/periodic-table-invariants/periodic_table_of_invariants.json
++++ b/periodic-table-invariants/periodic_table_of_invariants.json
+@@ -173,7 +173,7 @@
+     },
+     {
+       "entry_id": "PT-08",
+-      "exact_witness": "S^2<->Q^2 two-sided bijection 5/5; S^3<->Q^3 Cayley two-sided bijection 5/5; equatorial embedding 5/5",
++      "exact_witness": "Generic Z-polynomial bijection proof (19/19 identities over Z[u,v], Z[x,y,z], Z[w1,w2,w3], Z[q0,q1,q2,q3]) + 5-point numerical round-trips S^2<->Q^2 (5/5), S^3<->Q^3 (5/5), equatorial embedding (5/5)",
+       "family": "SUBTRACTIVE_CANCELLATION_WALL",
+       "morphism_evidence": {
+         "has_forward_inverse_bijection": true,
+@@ -187,14 +187,15 @@
+       "tradition": "Islamicate (Al-Biruni Isti'ab Stereographic) <-> Rational S^3(Q) Cayley Lift",
+       "verification_scope": "IN_MODULE_EXACT",
+       "witness_metrics": {
+-        "embed_matches": 5,
+-        "s2_bijection": 5,
+-        "s3_bijection": 5
++        "embed_5pt_matches": 5,
++        "poly_bijection_identities": 19,
++        "s2_5pt_roundtrip": 5,
++        "s3_5pt_roundtrip": 5
+       }
+     },
+     {
+       "entry_id": "PT-09",
+-      "exact_witness": "43/43 C1P classes decoded; compression 21/5 (21/8 w/ table); Tucker C_3 0/6 single-copy orders, dup-h resolved=True",
++      "exact_witness": "43/43 C1P classes decoded; fixed-width bit costs (6b phoneme ID + 4b it-marker ID = 10b descriptor, 43x6b table) yield 21/5 (21/8 w/ table); Tucker C_3 0/6 single-copy orders, dup-h resolved=True",
+       "family": "TOPOLOGICAL_PARTITION_OBSTRUCTION",
+       "morphism_evidence": {
+         "has_forward_inverse_bijection": false,
+@@ -209,13 +210,22 @@
+       "verification_scope": "IN_MODULE_EXACT",
+       "witness_metrics": {
+         "dup_h_resolves": true,
++        "encoding_bit_widths": {
++          "descriptor_bits_per_class": 10,
++          "descriptor_bits_total": 430,
++          "encoded_bits_total": 688,
++          "it_marker_id_bits": 4,
++          "naive_bits_total": 1806,
++          "phoneme_id_bits": 6,
++          "sivasutra_table_bits": 258
++        },
+         "panini_c1p_exact": 43,
+         "tucker_orders": 0
+       }
+     },
+     {
+       "entry_id": "PT-10",
+-      "exact_witness": "Pingala 510/510 bijection; FWHT_256 [256, 256]; A_16 5x16 H: 16/16 distinct 1-bit, 120/120 disjoint 2-bit, 2048 codewords, d_min=4; Bamana correspondence [65536, 65536]",
++      "exact_witness": "Pingala 510/510 bijection; FWHT_256 [256, 256]; A_16 5x16 H: 16/16 distinct 1-bit, 120/120 disjoint 2-bit, 2048 codewords, d_min=4; Bamana parity-conservation identity & A_16 syndrome correspondence [65536, 65536]",
+       "family": "TOPOLOGICAL_PARTITION_OBSTRUCTION",
+       "morphism_evidence": {
+         "has_forward_inverse_bijection": true,
+@@ -237,7 +247,7 @@
+           "nonzero_disjoint_2bit_syndromes": 120,
+           "parity_check_rows": 5
+         },
+-        "bamana_even_and_a16": [
++        "bamana_parity_identity_and_a16": [
+           65536,
+           65536
+         ],
+@@ -275,7 +285,7 @@
+     },
+     {
+       "entry_id": "PT-12",
+-      "exact_witness": "Casarabe C_{2,6} (13 vertices: hub 0 + inner 6-ring 1..6 + outer 6-ring 7..12; 24 edges: 12 spokes + 12 ring edges; beta_1=12, 1-cut comps=1) vs spanning tree T_13 (12 edges; beta_1=0, 1-cut comps=2); khipu tree valid=True, 1-cord tamper caught=True",
++      "exact_witness": "Casarabe C_{2,6} (13 vertices, pinned 24-edge adjacency=True, degrees=[6, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3], beta_1=12, 1-cut comps=1) vs spanning tree T_13 (12 edges; beta_1=0, 1-cut comps=2); khipu tree valid=True, 1-cord tamper caught=True",
+       "family": "TOPOLOGICAL_PARTITION_OBSTRUCTION",
+       "morphism_evidence": {
+         "has_forward_inverse_bijection": false,
+@@ -293,6 +303,22 @@
+           12,
+           0
+         ],
++        "casarabe_adjacency_exact": true,
++        "casarabe_degree_sequence": [
++          6,
++          4,
++          4,
++          4,
++          4,
++          4,
++          4,
++          3,
++          3,
++          3,
++          3,
++          3,
++          3
++        ],
+         "cut_comps_casarabe_vs_tree": [
+           1,
+           2
+@@ -417,6 +443,6 @@
+     "TOPOLOGICAL_PARTITION_OBSTRUCTION"
+   ],
+   "family_count": 5,
+-  "result_sha256": "a598201702143fcb3c9e7cb45bfb7a68db724061b2d1698421b330f176e4f0f9",
++  "result_sha256": "32889667412ca4348632c7482d33ec3283b9bc7a31747cc35d7ca8483837e5db",
+   "schema_version": "continuum.periodic_table_of_invariants.v2"
+ }
+diff --git a/periodic-table-invariants/test_periodic_table_invariants.py b/periodic-table-invariants/test_periodic_table_invariants.py
+index 6d31cfe..b2a67b2 100755
+--- a/periodic-table-invariants/test_periodic_table_invariants.py
++++ b/periodic-table-invariants/test_periodic_table_invariants.py
+@@ -75,11 +75,27 @@ def test_ast_and_runtime_float_guards() -> None:
+         ("getattr_math", "import math\nx = getattr(math, 'sqrt')(2)\n"),
+         ("getattr_builtins", "x = getattr(__builtins__, 'float')(1)\n"),
+         ("dunder_truediv", "x = (1).__truediv__(2)\n"),
++        ("dunder_rtruediv", "x = (1).__rtruediv__(2)\n"),
++        ("dunder_itruediv", "x = (1).__itruediv__(2)\n"),
++        ("dunder_float_frac", "from fractions import Fraction\nx = Fraction(1, 2).__float__()\n"),
++        ("dunder_float_var", "_y = 1\nx = _y.__float__()\n"),
++        ("dunder_float_ref", "_y = 1\nf = _y.__float__\n"),
++        ("dunder_complex", "x = (1).__complex__()\n"),
++        ("dunder_pow", "x = (2).__pow__(-1)\n"),
++        ("dunder_rpow", "x = (2).__rpow__(1)\n"),
++        ("dunder_ipow", "x = (2).__ipow__(-1)\n"),
+         ("rel_import", "from . import helper\n"),
++        ("dotted_import_importlib", "import importlib.util\n"),
++        ("dotted_from_importlib", "from importlib.util import find_spec\n"),
++        ("bare_assert", "assert True\n"),
+         ("math_sqrt", "import math\nx = math.sqrt(2)\n"),
+         ("math_sin", "import math\nx = math.sin(1)\n"),
++        ("math_const_e", "import math\nx = math.e\n"),
++        ("math_const_pi", "import math\nx = math.pi\n"),
+         ("math_alias_sin", "import math as m\nx = m.sin(1)\n"),
++        ("math_alias_e", "import math as m\nx = m.e\n"),
+         ("from_math_sqrt", "from math import sqrt\nx = sqrt(2)\n"),
++        ("from_math_e", "from math import e\nx = e\n"),
+         ("import_decimal", "import decimal\n"),
+         ("from_decimal", "from decimal import Decimal\n"),
+         ("from_frac_star", "from fractions import *\n"),
+@@ -95,6 +111,7 @@ def test_ast_and_runtime_float_guards() -> None:
+         ("frac_from_float", "from fractions import Fraction\nx = Fraction.from_float(1)\n"),
+         ("frac_from_decimal", "from fractions import Fraction\nx = Fraction.from_decimal(1)\n"),
+         ("attr_frac", "import fractions\nx = fractions.Fraction(1, 2)\n"),
++        ("attr_frac_ref", "import fractions\nF = fractions.Fraction\n"),
+         ("attr_frac_alias", "import fractions as fr\nx = fr.Fraction(1, 2)\n"),
+     )
+     with tempfile.TemporaryDirectory() as td:
+@@ -197,6 +214,9 @@ def test_primitives_and_boundaries() -> None:
+     check_raises_val(lambda: ptv.stereographic_forward_r2_q(ptv.ZERO, ptv.ZERO, ptv.ONE), "stereo north pole", "North Pole")
+     check_raises_val(lambda: ptv.cayley_s3_inverse_q((ptv.ONE, ptv.ONE, ptv.ZERO, ptv.ZERO)), "cayley off s3", "unit S^3")
+     check_raises_val(lambda: ptv.cayley_s3_inverse_q((Fraction(-1, 1), ptv.ZERO, ptv.ZERO, ptv.ZERO)), "cayley south", "South Pole")
++    check(ptv._poly_const(2, 0) == {}, "poly_const zero")
++    check(ptv._poly_const(2, 3) == {(0, 0): 3}, "poly_const nonzero")
++    check(ptv.certify_stereo_cayley_polynomial_bijections() == 19, "generic poly bijection proof != 19")
+ 
+     check(ptv.pingala_nasta(1, 1) == (0,) and ptv.pingala_nasta(1, 2) == (1,), "pingala n=1")
+     check_raises_val(lambda: ptv.pingala_nasta(0, 1), "pingala n=0", "Pingala n must be >= 1")
+@@ -243,6 +263,27 @@ def test_primitives_and_boundaries() -> None:
+     check_raises_val(lambda: ptv.graph_connected_components(2, ((0, -1),)), "graph v<0", "v < 0")
+     check_raises_val(lambda: ptv.graph_connected_components(2, ((0, 2),)), "graph v>=n", "v >= n_verts")
+ 
++    # Simple graph adjacency & degree pinning + planted mis-wired Casarabe C_{2,6} ring (i % 7) control
++    check(ptv.graph_simple_edges_and_degrees(1, ()) == (frozenset(), (0,)), "simple graph 1 vert")
++    check(ptv.graph_simple_edges_and_degrees(2, ((1, 0),)) == (frozenset(((0, 1),)), (1, 1)), "simple graph norm edge")
++    check_raises_val(lambda: ptv.graph_simple_edges_and_degrees(0, ()), "simple 0 verts", "Simple graph must have >= 1 vertex")
++    check_raises_val(lambda: ptv.graph_simple_edges_and_degrees(2, ((-1, 0),)), "simple u<0", "Simple graph vertex u < 0")
++    check_raises_val(lambda: ptv.graph_simple_edges_and_degrees(2, ((2, 0),)), "simple u>=n", "Simple graph vertex u >= n_verts")
++    check_raises_val(lambda: ptv.graph_simple_edges_and_degrees(2, ((0, -1),)), "simple v<0", "Simple graph vertex v < 0")
++    check_raises_val(lambda: ptv.graph_simple_edges_and_degrees(2, ((0, 2),)), "simple v>=n", "Simple graph vertex v >= n_verts")
++    check_raises_val(lambda: ptv.graph_simple_edges_and_degrees(2, ((0, 0),)), "simple self-loop", "forbids self-loops")
++    check_raises_val(lambda: ptv.graph_simple_edges_and_degrees(2, ((0, 1), (1, 0))), "simple dup edge", "forbids duplicate edges")
++    miswired_casarabe = (
++        tuple((0, i) for i in range(1, 7))
++        + tuple((i, i + 6) for i in range(1, 7))
++        + tuple((i, (i % 7) + 1) for i in range(1, 7))
++        + tuple((i + 6, (i % 6) + 7) for i in range(1, 7))
++    )
++    bad_eset, bad_degs = ptv.graph_simple_edges_and_degrees(13, miswired_casarabe)
++    check(ptv.graph_betti1(13, miswired_casarabe) == 12, "miswired ring still has beta1=12")
++    check(bad_eset != ptv.CASARABE_C2_6_EXPECTED_EDGES, "miswired C_{2,6} ring matched canonical edge set")
++    check(bad_degs != ptv.CASARABE_C2_6_EXPECTED_DEGREES, "miswired C_{2,6} ring matched canonical degrees")
++
+     check_raises_val(lambda: ptv.schur_3x3_elim_last(((ptv.ONE,),)), "schur 1x1", "exactly 3 rows")
+     check_raises_val(
+         lambda: ptv.schur_3x3_elim_last(((ptv.ONE, ptv.ZERO), (ptv.ZERO, ptv.ONE), (ptv.ZERO, ptv.ZERO))),
+@@ -372,11 +413,16 @@ def test_dynamic_morphism_evidence_degradation() -> None:
+     r5 = _entry_by_id(ptv.build_periodic_table_from_pillars(h1_base, h2_base, h3), "PT-05")
+     check(r5["morphism_grade"] == "EXACT_SHARED_OPERATOR", "PT-05 grade did not flip on degraded CRT bijection")
+ 
+-    # PT-08: degrading stereographic S^2 bijection flips EXACT_ISOMORPHISM -> EXACT_SHARED_OPERATOR
++    # PT-08: degrading generic polynomial proof OR stereographic S^2 round-trip flips EXACT_ISOMORPHISM -> EXACT_SHARED_OPERATOR
+     h1 = copy.deepcopy(h1_base)
+-    h1["class_b_stereo_s2_bijection_count"] = 4
++    h1["class_b_stereo_cayley_poly_proof_identities"] = 18
++    r8p = _entry_by_id(ptv.build_periodic_table_from_pillars(h1, h2_base, h3_base), "PT-08")
++    check(r8p["morphism_grade"] == "EXACT_SHARED_OPERATOR", "PT-08 grade did not flip on degraded poly proof")
++
++    h1 = copy.deepcopy(h1_base)
++    h1["class_b_stereo_s2_roundtrip_count"] = 4
+     r8 = _entry_by_id(ptv.build_periodic_table_from_pillars(h1, h2_base, h3_base), "PT-08")
+-    check(r8["morphism_grade"] == "EXACT_SHARED_OPERATOR", "PT-08 grade did not flip on degraded S^2 bijection")
++    check(r8["morphism_grade"] == "EXACT_SHARED_OPERATOR", "PT-08 grade did not flip on degraded S^2 roundtrip")
+ 
+     # PT-09: degrading Tucker C_3 single-copy orders flips PROVABLE_OBSTRUCTION -> EXACT_SHARED_OPERATOR
+     h1 = copy.deepcopy(h1_base)
+@@ -390,6 +436,15 @@ def test_dynamic_morphism_evidence_degradation() -> None:
+     r10 = _entry_by_id(ptv.build_periodic_table_from_pillars(h1, h2_base, h3_base), "PT-10")
+     check(r10["morphism_grade"] == "EXACT_SHARED_OPERATOR", "PT-10 grade did not flip on degraded A_16 d_min")
+ 
++    # PT-12: degrading Casarabe C_{2,6} adjacency leaves zero true evidence flags -> fail closed
++    h1 = copy.deepcopy(h1_base)
++    h1["class_c_casarabe_adjacency_exact"] = False
++    check_raises_val(
++        lambda: ptv.build_periodic_table_from_pillars(h1, h2_base, h3_base),
++        "PT-12 degraded Casarabe adjacency",
++        "at least one verified",
++    )
++
+     # PT-13: equating H_8 inertia with hydraulic inertia flips NON_CONGRUENT -> EXACT_SHARED_OPERATOR
+     h1 = copy.deepcopy(h1_base)
+     h1["class_d_inertia_h8_vs_hydraulic8"][0] = [7, 0, 1]
+@@ -553,22 +608,25 @@ def test_cli_on_disk_binding_and_tampers() -> None:
+     tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_a_antikythera_beat_9_times_53", 476), "forged_beat", "Antikythera beat witness mismatch")
+     tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_a_madhava_r3_n50_speedup_floor", 99999999999999), "C6_forged_madhava", "Madhava R3 n=50 speedup witness mismatch")
+ 
+-    tamper_cert(_set_pair("four_class_obstructions", "class_b_cancellation_checks_total", "class_b_cancellation_checks_ok", 10), "h1_b_tot", "Expected 11 Class-B checks")
+-    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_b_cancellation_checks_ok", 10), "h1_b_ok", "Class-B check mismatch")
++    tamper_cert(_set_pair("four_class_obstructions", "class_b_cancellation_checks_total", "class_b_cancellation_checks_ok", 11), "h1_b_tot", "Expected 12 Class-B checks")
++    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_b_cancellation_checks_ok", 11), "h1_b_ok", "Class-B check mismatch")
+     tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_b_biruni_kappa", "1/1"), "forged_kappa", "Al-Biruni kappa witness mismatch")
+-    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_b_stereo_s2_bijection_count", 4), "forged_stereo", "Stereographic S^2 bijection count mismatch")
+-    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_b_cayley_s3_bijection_count", 4), "forged_cayley", "Cayley S^3 bijection count mismatch")
++    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_b_stereo_cayley_poly_proof_identities", 18), "forged_poly_proof", "Generic polynomial bijection proof count mismatch")
++    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_b_stereo_s2_roundtrip_count", 4), "forged_stereo", "Stereographic S^2 5-point round-trip mismatch")
++    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_b_cayley_s3_roundtrip_count", 4), "forged_cayley", "Cayley S^3 5-point round-trip mismatch")
+ 
+-    tamper_cert(_set_pair("four_class_obstructions", "class_c_topological_checks_total", "class_c_topological_checks_ok", 17), "h1_c_tot", "Expected 18 Class-C checks")
+-    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_topological_checks_ok", 17), "h1_c_ok", "Class-C check mismatch")
++    tamper_cert(_set_pair("four_class_obstructions", "class_c_topological_checks_total", "class_c_topological_checks_ok", 18), "h1_c_tot", "Expected 19 Class-C checks")
++    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_topological_checks_ok", 18), "h1_c_ok", "Class-C check mismatch")
+     tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_sona_576_exact_count", 575), "forged_sona576", "Sona 576/576 sweep mismatch")
+     tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_panini_43_c1p_count", 42), "forged_panini43", "Panini 43/43 C1P count mismatch")
+     tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_tucker_c3_single_copy_orders", 1), "forged_tucker", "Tucker C_3 witness mismatch")
+     tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_pingala_510_bijection_count", 509), "forged_pingala", "Pingala 510/510 bijection mismatch")
+     tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_fwht256_involution_and_parity", [255, 256]), "forged_fwht", "FWHT_256 witness mismatch")
+-    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_bamana_65536_even_and_a16", [1, 65536]), "C6_forged_bamana", "Bamana 65536 A_16 witness mismatch")
++    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_bamana_65536_parity_identity_and_a16", [1, 65536]), "C6_forged_bamana", "Bamana 65536 parity identity and A_16 mismatch")
+     tamper_cert(lambda d: d["four_class_obstructions"]["class_c_a16_secded_matrix"].__setitem__("min_nonzero_weight", 3), "forged_a16_matrix", "A_16 SECDED 5x16 matrix witness mismatch")
+     tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_z2_twisted_vs_untwisted_sections", [1, 2]), "forged_z2", "Z_2 sheaf section witness mismatch")
++    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_casarabe_adjacency_exact", False), "forged_casarabe_adj", "Casarabe C_{2,6} adjacency mismatch")
++    tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_casarabe_degree_sequence", [6, 3, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3]), "forged_casarabe_deg", "Casarabe C_{2,6} degree sequence mismatch")
+     tamper_cert(lambda d: d["four_class_obstructions"].__setitem__("class_c_casarabe_vs_tree_betti1", [1, 0]), "forged_betti1", "Casarabe Betti_1 witness mismatch")
+ 
+     tamper_cert(_set_pair("four_class_obstructions", "class_d_commutation_checks_total", "class_d_commutation_checks_ok", 7), "h1_d_tot", "Expected 8 Class-D checks")
+diff --git a/periodic-table-invariants/verify_periodic_table_invariants.py b/periodic-table-invariants/verify_periodic_table_invariants.py
+index f1c29ca..2c7ddfe 100755
+--- a/periodic-table-invariants/verify_periodic_table_invariants.py
++++ b/periodic-table-invariants/verify_periodic_table_invariants.py
+@@ -4,9 +4,10 @@
+ Self-contained Python 3 standard-library verifier for Foundation-0/continuum.
+ Contains ZERO float or complex literals, ZERO ast.Div ('/' or '/=') true divisions,
+ ZERO negative-exponent powers (2**-1), ZERO pow()/getattr()/builtins escapes,
+-ZERO float()/complex() calls, ZERO math.* calls outside {gcd, isqrt} (including aliases),
+-ZERO string/float/1-arg/from_float Fraction(...) calls, ZERO bare assert statements,
+-and ZERO unbound external provenance digests.
++ZERO __float__/__complex__/__truediv__/__rtruediv__/__itruediv__/__pow__ attribute refs,
++ZERO float()/complex() calls, ZERO math.<attr> calls or constant refs outside {gcd, isqrt}
++(including aliases), ZERO string/float/1-arg/from_float Fraction(...) calls, ZERO bare
++assert statements, and ZERO unbound external provenance digests.
+ 
+ Every one of the 16 Periodic Table entries (PT-01..PT-16) is computed and certified
+ directly in-module in exact integer (int) and rational (Fraction) arithmetic:
+@@ -21,8 +22,10 @@ directly in-module in exact integer (int) and rational (Fraction) arithmetic:
+          exact n = 50 speedup floor (>= 27,872,151,775x over Leibniz).
+        - Class B (Subtractive Cancellation & Rational Sphere Lift): kappa_sub(x) = x/(1-x)
+          for Al-Biruni Nandana (215989/11, 14b), Al-Kashi chord wall derived from k (k=25 vs 26),
+-         multiscale quadratic zoom derived from ell (ell=13, 14, 16), plus Al-Biruni Isti'ab
+-         stereographic S^2(Q) <-> Q^2 and Cayley S^3(Q) <-> Q^3 two-sided rational bijections.
++         multiscale quadratic zoom derived from ell (ell=13, 14, 16), plus generic multivariate
++         polynomial bijection proof (19/19 exact identities over Z[u,v], Z[x,y,z], Z[w1,w2,w3],
++         Z[q0,q1,q2,q3]) and 5-point numerical round-trips for Al-Biruni Isti'ab stereographic
++         S^2(Q)\\{N} <-> Q^2 and Cayley S^3(Q)\\{-1} <-> Q^3.
+        - Class C (Topological Winding, C1P Partition, GF(2) Hypercube & Sheaf H^1):
+          Chokwe Sona mirror-curve exhaustive sweep across all 576/576 grids in [1,24]^2 plus
+          2-opt internal mirror surgery ((2,2): 2->1; (2,3): 1->2), Panini 14-Sivasutra
+@@ -30,10 +33,11 @@ directly in-module in exact integer (int) and rational (Fraction) arithmetic:
+          Pingala nasta/uddista 510/510 bijection + FWHT_256 256/256 involution & parity +
+          explicit 5x16 Extended Hamming [16,11,4] A_16 SECDED parity-check matrix H
+          (16/16 distinct nonzero 1-bit syndromes, 120/120 disjoint nonzero 2-bit syndromes,
+-         2,048 codewords, d_min = 4) + Bamana 65,536/65,536 tableau syndrome correspondence,
+-         Z_2 twisted 3-cycle sheaf (0/8 vs 2/8), explicit Casarabe C_{2,6} (13 vertices:
+-         hub 0 + inner/outer 6-rings; 24 edges: 12 spokes + 12 ring edges; beta_1 = 12)
+-         vs spanning tree T_13 (beta_1 = 0) cut resilience, and hierarchical tree-sum checksums.
++         2,048 codewords, d_min = 4) + Bamana 65,536/65,536 even-Judge parity-conservation
++         identity check and A_16 syndrome correspondence, Z_2 twisted 3-cycle sheaf (0/8 vs 2/8),
++         explicit Casarabe C_{2,6} (13 vertices, pinned canonical 24-edge set & degree sequence
++         [6, 4*6, 3*6], beta_1 = 12) vs spanning tree T_13 (pinned 12-edge set & degrees
++         [6, 2*6, 1*6], beta_1 = 0) cut resilience, and hierarchical tree-sum checksums.
+        - Class D (Commutation, Schur Inertia & Coarse-Graining Defect): Ibn al-Nafis
+          readable-record 3x3 covariance Schur complement (det 34/625 -> 688/15625, drop 81/1250),
+          self-certifying 8x8 Sylvester congruence P^T M P = diag(d) separating passive hydraulic
+@@ -48,8 +52,10 @@ directly in-module in exact integer (int) and rational (Fraction) arithmetic:
+        Cayley steering matrix vs state-dependent xz-plane rotation, dimensionless Dougong
+        Coulomb hysteresis loop area (96/1, pi*zeta = 2/3), and Housner rocking loss (111/400).
+   3. Intrinsic Modular Flow & Minimal Sufficient Partition:
+-       Panini C1P compression derived from decoded 43 classes / 42 phonemes / 43 slots
+-       (21/5 and 21/8), Qin Jiushao non-coprime CRT exhaustive 37,960/37,960 forward+inverse
++       Panini C1P compression derived from decoded 43 classes / 42 phonemes / 43 slots / 14
++       it-markers using fixed-width index bit lengths ceil(log2(42))=6 bits per phoneme ID and
++       ceil(log2(14))=4 bits per it-marker ID (6+4=10-bit descriptor -> 21/5; + 43*6-bit slot
++       table -> 21/8), Qin Jiushao non-coprime CRT exhaustive 37,960/37,960 forward+inverse
+        isomorphism Z/37960Z <-> compatible subgroup of Z/260Z x Z/365Z x Z/584Z
+        (r1=r2 mod 5, r2=r3 mod 73, r1=r3 mod 4; compression 1460x, Dresden 2392/81,
+        inconsistent triple refused), Antikythera gear trains (254/19, 235/19, 477/4237,
+@@ -467,6 +473,153 @@ def cayley_s3_inverse_q(q: QuatQ) -> Vec3Q:
+     return (q_div(q1, op0), q_div(q2, op0), q_div(q3, op0))
+ 
+ 
++PolyZ = dict[tuple[int, ...], int]
++
++
++def poly_clean(terms: dict[tuple[int, ...], int]) -> PolyZ:
++    return {exp: coeff for exp, coeff in terms.items() if coeff != 0}
++
++
++def poly_add(a: PolyZ, b: PolyZ) -> PolyZ:
++    out = dict(a)
++    for exp, coeff in b.items():
++        out[exp] = out.get(exp, 0) + coeff
++    return poly_clean(out)
++
++
++def poly_sub(a: PolyZ, b: PolyZ) -> PolyZ:
++    out = dict(a)
++    for exp, coeff in b.items():
++        out[exp] = out.get(exp, 0) - coeff
++    return poly_clean(out)
++
++
++def poly_mul(a: PolyZ, b: PolyZ) -> PolyZ:
++    out: dict[tuple[int, ...], int] = {}
++    for ea, ca in a.items():
++        for eb, cb in b.items():
++            exp = tuple(x + y for x, y in zip(ea, eb))
++            out[exp] = out.get(exp, 0) + ca * cb
++    return poly_clean(out)
++
++
++def _poly_const(nvars: int, coeff: int) -> PolyZ:
++    if coeff == 0:
++        return {}
++    return {tuple(0 for _ in range(nvars)): coeff}
++
++
++def _poly_var(nvars: int, idx: int) -> PolyZ:
++    return {tuple(1 if j == idx else 0 for j in range(nvars)): 1}
++
++
++def certify_stereo_cayley_polynomial_bijections() -> int:
++    """Generically prove S^2(Q)\\{N}<->Q^2, S^3(Q)\\{-1}<->Q^3, and equatorial embedding via exact Z-polynomials.
++
++    Returns exact count of verified polynomial identities (19 when all hold identically over Q):
++      - Z[u, v]: unit sphere, North Pole exclusion (D - Nz == 2), left inverse Pi(Phi(u,v)) == (u,v) (4 ids)
++      - Z[x, y, z] mod (x^2+y^2+z^2-1): right inverse Phi(Pi(x,y,z)) == (x,y,z) for z != 1 (4 ids)
++      - Z[w1, w2, w3]: unit S^3, South Pole exclusion (D + N0 == 2), left inverse C^-1(C(w)) == w (5 ids)
++      - Z[q0, q1, q2, q3] mod (q0^2+q1^2+q2^2+q3^2-1): right inverse C(C^-1(q)) == q for q0 != -1 (5 ids)
++      - Z[u, v]: equatorial embedding cayley_s3(u, v, 0) == (-z, x, y, 0) (1 id)
++    """
++    # Part A & E: Z[u, v] stereographic S^2 image, pole exclusion, left inverse, and equatorial embedding
++    u, v = _poly_var(2, 0), _poly_var(2, 1)
++    c1_2, c2_2 = _poly_const(2, 1), _poly_const(2, 2)
++    r2_uv = poly_add(poly_mul(u, u), poly_mul(v, v))
++    d_uv = poly_add(c1_2, r2_uv)
++    nx_uv = poly_mul(c2_2, u)
++    ny_uv = poly_mul(c2_2, v)
++    nz_uv = poly_sub(r2_uv, c1_2)
++    s2_norm_id = poly_sub(
++        poly_add(poly_add(poly_mul(nx_uv, nx_uv), poly_mul(ny_uv, ny_uv)), poly_mul(nz_uv, nz_uv)),
++        poly_mul(d_uv, d_uv),
++    )
++    d_minus_nz = poly_sub(d_uv, nz_uv)
++    s2_left_u = poly_sub(nx_uv, poly_mul(u, d_minus_nz))
++    s2_left_v = poly_sub(ny_uv, poly_mul(v, d_minus_nz))
++    n0_eq = poly_sub(c1_2, r2_uv)
++    eq_embed_id = poly_add(n0_eq, nz_uv)
++
++    # Part B: Z[x, y, z] right inverse Phi(Pi(x, y, z)) == (x, y, z) modulo S2 = x^2 + y^2 + z^2 - 1
++    x, y, z = _poly_var(3, 0), _poly_var(3, 1), _poly_var(3, 2)
++    c1_3, c2_3 = _poly_const(3, 1), _poly_const(3, 2)
++    omz = poly_sub(c1_3, z)
++    omz2 = poly_mul(omz, omz)
++    x2y2 = poly_add(poly_mul(x, x), poly_mul(y, y))
++    s2_ideal = poly_sub(poly_add(x2y2, poly_mul(z, z)), c1_3)
++    d2_clr = poly_add(omz2, x2y2)
++    nz_clr = poly_sub(x2y2, omz2)
++    d2_on_s2 = poly_sub(d2_clr, s2_ideal)
++    two_omz = poly_mul(c2_3, omz)
++    s2_right_d = poly_sub(d2_on_s2, two_omz)
++    s2_right_x = poly_sub(poly_mul(c2_3, poly_mul(x, omz)), poly_mul(x, d2_on_s2))
++    s2_right_y = poly_sub(poly_mul(c2_3, poly_mul(y, omz)), poly_mul(y, d2_on_s2))
++    s2_right_z = poly_sub(poly_sub(nz_clr, s2_ideal), poly_mul(z, d2_on_s2))
++
++    # Part C: Z[w1, w2, w3] Cayley spinor S^3 image, pole exclusion, and left inverse
++    w1, w2, w3 = _poly_var(3, 0), _poly_var(3, 1), _poly_var(3, 2)
++    r2_w = poly_add(poly_add(poly_mul(w1, w1), poly_mul(w2, w2)), poly_mul(w3, w3))
++    d_w = poly_add(c1_3, r2_w)
++    # Exact symbolic quaternion square (1 + w)^2 = (1 - ||w||^2, 2*w1, 2*w2, 2*w3)
++    n0_w = poly_sub(c1_3, r2_w)
++    n1_w = poly_add(poly_mul(c1_3, w1), poly_mul(w1, c1_3))
++    n2_w = poly_add(poly_mul(c1_3, w2), poly_mul(w2, c1_3))
++    n3_w = poly_add(poly_mul(c1_3, w3), poly_mul(w3, c1_3))
++    s3_norm_id = poly_sub(
++        poly_add(
++            poly_add(poly_mul(n0_w, n0_w), poly_mul(n1_w, n1_w)),
++            poly_add(poly_mul(n2_w, n2_w), poly_mul(n3_w, n3_w)),
++        ),
++        poly_mul(d_w, d_w),
++    )
++    d_plus_n0 = poly_add(d_w, n0_w)
++    s3_left_w1 = poly_sub(n1_w, poly_mul(w1, d_plus_n0))
++    s3_left_w2 = poly_sub(n2_w, poly_mul(w2, d_plus_n0))
++    s3_left_w3 = poly_sub(n3_w, poly_mul(w3, d_plus_n0))
++
++    # Part D: Z[q0, q1, q2, q3] right inverse C(C^-1(q)) == q modulo S3 = q0^2 + q1^2 + q2^2 + q3^2 - 1
++    q0, q1, q2, q3 = _poly_var(4, 0), _poly_var(4, 1), _poly_var(4, 2), _poly_var(4, 3)
++    c1_4, c2_4 = _poly_const(4, 1), _poly_const(4, 2)
++    op0 = poly_add(c1_4, q0)
++    op02 = poly_mul(op0, op0)
++    qvec2 = poly_add(poly_add(poly_mul(q1, q1), poly_mul(q2, q2)), poly_mul(q3, q3))
++    s3_ideal = poly_sub(poly_add(poly_mul(q0, q0), qvec2), c1_4)
++    d3_clr = poly_add(op02, qvec2)
++    n0_clr = poly_sub(op02, qvec2)
++    d3_on_s3 = poly_sub(d3_clr, s3_ideal)
++    two_op0 = poly_mul(c2_4, op0)
++    s3_right_d = poly_sub(d3_on_s3, two_op0)
++    s3_right_q0 = poly_sub(poly_add(n0_clr, s3_ideal), poly_mul(q0, d3_on_s3))
++    s3_right_q1 = poly_sub(poly_mul(c2_4, poly_mul(q1, op0)), poly_mul(q1, d3_on_s3))
++    s3_right_q2 = poly_sub(poly_mul(c2_4, poly_mul(q2, op0)), poly_mul(q2, d3_on_s3))
++    s3_right_q3 = poly_sub(poly_mul(c2_4, poly_mul(q3, op0)), poly_mul(q3, d3_on_s3))
++
++    return sum(
++        (
++            1 if s2_norm_id == {} else 0,
++            1 if d_minus_nz == c2_2 else 0,
++            1 if s2_left_u == {} else 0,
++            1 if s2_left_v == {} else 0,
++            1 if s2_right_d == {} else 0,
++            1 if s2_right_x == {} else 0,
++            1 if s2_right_y == {} else 0,
++            1 if s2_right_z == {} else 0,
++            1 if s3_norm_id == {} else 0,
++            1 if d_plus_n0 == c2_3 else 0,
++            1 if s3_left_w1 == {} else 0,
++            1 if s3_left_w2 == {} else 0,
++            1 if s3_left_w3 == {} else 0,
++            1 if s3_right_d == {} else 0,
++            1 if s3_right_q0 == {} else 0,
++            1 if s3_right_q1 == {} else 0,
++            1 if s3_right_q2 == {} else 0,
++            1 if s3_right_q3 == {} else 0,
++            1 if eq_embed_id == {} else 0,
++        )
++    )
++
++
+ def pingala_nasta(n: int, k: int) -> tuple[int, ...]:
+     """Authentic Pingala Chandasastra (nasta): 1-based rank k -> n-bit (0=guru, 1=laghu)."""
+     require_ok(n >= 1, "Pingala n must be >= 1")
+@@ -768,6 +921,47 @@ def graph_betti1(n_verts: int, edges: tuple[tuple[int, int], ...]) -> int:
+     return len(edges) - n_verts + graph_connected_components(n_verts, edges)
+ 
+ 
++# Canonical Casarabe C_{2,6} (hub 0 + inner 6-ring 1..6 + outer 6-ring 7..12) and spanning tree T_13 adjacency pins
++CASARABE_C2_6_EXPECTED_EDGES: frozenset[tuple[int, int]] = frozenset(
++    (
++        (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6),
++        (1, 7), (2, 8), (3, 9), (4, 10), (5, 11), (6, 12),
++        (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (1, 6),
++        (7, 8), (8, 9), (9, 10), (10, 11), (11, 12), (7, 12),
++    )
++)
++CASARABE_C2_6_EXPECTED_DEGREES: tuple[int, ...] = (6, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3)
++TREE_T13_EXPECTED_EDGES: frozenset[tuple[int, int]] = frozenset(
++    (
++        (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6),
++        (1, 7), (2, 8), (3, 9), (4, 10), (5, 11), (6, 12),
++    )
++)
++TREE_T13_EXPECTED_DEGREES: tuple[int, ...] = (6, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1)
++
++
++def graph_simple_edges_and_degrees(
++    n_verts: int,
++    edges: tuple[tuple[int, int], ...],
++) -> tuple[frozenset[tuple[int, int]], tuple[int, ...]]:
++    """Validate simple undirected graph (no self-loops or duplicate edges) and return (canonical_edges, degrees)."""
++    require_ok(n_verts >= 1, "Simple graph must have >= 1 vertex")
++    degrees = [0] * n_verts
++    canon: set[tuple[int, int]] = set()
++    for u, v in edges:
++        require_ok(0 <= u, "Simple graph vertex u < 0")
++        require_ok(u < n_verts, "Simple graph vertex u >= n_verts")
++        require_ok(0 <= v, "Simple graph vertex v < 0")
++        require_ok(v < n_verts, "Simple graph vertex v >= n_verts")
++        require_ok(u != v, "Simple graph forbids self-loops")
++        edge = (u, v) if u < v else (v, u)
++        require_ok(edge not in canon, "Simple graph forbids duplicate edges")
++        canon.add(edge)
++        degrees[u] += 1
++        degrees[v] += 1
++    return (frozenset(canon), tuple(degrees))
++
++
+ def verify_khipu_tree_checksum(node: dict[str, Any]) -> bool:
+     """Recursively check that every internal node value equals the exact integer sum of its children."""
+     children = node["children"]
+@@ -1179,7 +1373,10 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+     _, zoom_14_b = cancellation_kappa_q(multiscale_zoom_arg_q(14))
+     _, zoom_16_b = cancellation_kappa_q(multiscale_zoom_arg_q(16))
+ 
+-    # Al-Biruni Isti'ab stereographic S^2 <-> Q^2 and Cayley S^3 <-> Q^3 two-sided rational bijections + embedding
++    # Generic multivariate polynomial bijection proof over Z[u,v], Z[x,y,z], Z[w1,w2,w3], Z[q0,q1,q2,q3]
++    stereo_cayley_poly_proof = certify_stereo_cayley_polynomial_bijections()
++
++    # Plus 5-point numerical round-trips exercising the runtime Q^2 <-> S^2(Q) and Q^3 <-> S^3(Q) maps
+     stereo_pts = (
+         (ZERO, ZERO),
+         (ONE, ZERO),
+@@ -1224,6 +1421,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+             1 if zoom_13_b == 51 else 0,
+             1 if zoom_14_b == 55 else 0,
+             1 if zoom_16_b == 63 else 0,
++            1 if stereo_cayley_poly_proof == 19 else 0,
+             1 if stereo_bijection_ok == 5 else 0,
+             1 if stereo_cayley_embed_ok == 5 else 0,
+             1 if cayley_s3_bijection_ok == 5 else 0,
+@@ -1308,7 +1506,9 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+     a16_matrix = certify_a16_secded_matrix(A16_H_ROWS)
+     a16_masks = tuple(sum(bit << j for j, bit in enumerate(row)) for row in A16_H_ROWS)
+ 
+-    bamana_even_judge = 0
++    # Bamana 4x4 tableau: (wr ^ wl) has even weight by F_2 parity-conservation identity
++    # (row-XOR parity == col-XOR parity == total bit-weight mod 2), paired with 5-bit A_16 syndrome correspondence.
++    bamana_even_judge_parity_identity = 0
+     bamana_a16_exact = 0
+     for w in range(65536):
+         m0 = w & 0xF
+@@ -1324,7 +1524,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+         wr = m0 ^ m1 ^ n1
+         wl = d0 ^ d1 ^ n3
+         if ((wr ^ wl).bit_count() & 1) == 0:
+-            bamana_even_judge += 1
++            bamana_even_judge_parity_identity += 1
+         p0 = (w & a16_masks[0]).bit_count() & 1
+         a16_match = (
+             (p0 ^ (wr.bit_count() & 1))
+@@ -1350,7 +1550,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+                         if s2 * s0 == 1:
+                             untwisted_sections += 1
+ 
+-    # 5. Explicit Casarabe C_{2,6} graph (13 verts, 24 edges) vs spanning tree T_13 + cut resilience & khipu tree checksum
++    # 5. Explicit Casarabe C_{2,6} graph (13 verts, pinned 24-edge adjacency & degrees) vs spanning tree T_13 + cut resilience & khipu tree checksum
+     casarabe_edges: tuple[tuple[int, int], ...] = (
+         tuple((0, i) for i in range(1, 7))
+         + tuple((i, i + 6) for i in range(1, 7))
+@@ -1360,6 +1560,14 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+     tree_edges: tuple[tuple[int, int], ...] = (
+         tuple((0, i) for i in range(1, 7)) + tuple((i, i + 6) for i in range(1, 7))
+     )
++    casarabe_edge_set, casarabe_degrees = graph_simple_edges_and_degrees(13, casarabe_edges)
++    tree_edge_set, tree_degrees = graph_simple_edges_and_degrees(13, tree_edges)
++    casarabe_adjacency_exact = (
++        casarabe_edge_set == CASARABE_C2_6_EXPECTED_EDGES,
++        casarabe_degrees == CASARABE_C2_6_EXPECTED_DEGREES,
++        tree_edge_set == TREE_T13_EXPECTED_EDGES,
++        tree_degrees == TREE_T13_EXPECTED_DEGREES,
++    ) == (True, True, True, True)
+     casarabe_betti1 = graph_betti1(13, casarabe_edges)
+     tree_betti1 = graph_betti1(13, tree_edges)
+     casarabe_cut_comps = graph_connected_components(13, casarabe_edges[1:])
+@@ -1392,13 +1600,14 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+             1 if pingala_510_exact == 510 else 0,
+             1 if fwht_involution_exact == 256 else 0,
+             1 if fwht_parity_exact == 256 else 0,
+-            1 if bamana_even_judge == 65536 else 0,
++            1 if bamana_even_judge_parity_identity == 65536 else 0,
+             1 if bamana_a16_exact == 65536 else 0,
+             1 if a16_matrix["distinct_1bit_syndromes"] == 16 else 0,
+             1 if a16_matrix["nonzero_disjoint_2bit_syndromes"] == 120 else 0,
+             1 if a16_matrix["codeword_count"] == 2048 else 0,
+             1 if a16_matrix["min_nonzero_weight"] == 4 else 0,
+             1 if (twisted_sections, untwisted_sections) == (0, 2) else 0,
++            1 if casarabe_adjacency_exact else 0,
+             1 if (casarabe_betti1, tree_betti1) == (12, 0) else 0,
+             1 if (casarabe_cut_comps, tree_cut_comps) == (1, 2) else 0,
+             1 if (khipu_valid_ok, khipu_tamper_caught) == (True, True) else 0,
+@@ -1496,7 +1705,7 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+         "class_a_madhava_telescoping_counts": [z_int(d1_exact), z_int(d2_exact), z_int(d3_exact)],
+         "class_a_madhava_r3_n50_speedup_floor": z_int(madhava_r3_speedup),
+         "class_b_cancellation_checks_ok": z_int(class_b_checks),
+-        "class_b_cancellation_checks_total": 11,
++        "class_b_cancellation_checks_total": 12,
+         "class_b_biruni_kappa": q_str(kb),
+         "class_b_bit_losses": {
+             "biruni": z_int(bb),
+@@ -1506,11 +1715,12 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+             "zoom_14": z_int(zoom_14_b),
+             "zoom_16": z_int(zoom_16_b),
+         },
+-        "class_b_stereo_s2_bijection_count": z_int(stereo_bijection_ok),
++        "class_b_stereo_cayley_poly_proof_identities": z_int(stereo_cayley_poly_proof),
++        "class_b_stereo_s2_roundtrip_count": z_int(stereo_bijection_ok),
+         "class_b_stereo_cayley_embed_count": z_int(stereo_cayley_embed_ok),
+-        "class_b_cayley_s3_bijection_count": z_int(cayley_s3_bijection_ok),
++        "class_b_cayley_s3_roundtrip_count": z_int(cayley_s3_bijection_ok),
+         "class_c_topological_checks_ok": z_int(class_c_checks),
+-        "class_c_topological_checks_total": 18,
++        "class_c_topological_checks_total": 19,
+         "class_c_sona_576_exact_count": z_int(sona_576_exact),
+         "class_c_sona_wall_surgery_2x2_2x3": [
+             z_int(sona_2_2_plain),
+@@ -1523,9 +1733,11 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+         "class_c_dup_h_resolves": dup_h_resolves,
+         "class_c_pingala_510_bijection_count": z_int(pingala_510_exact),
+         "class_c_fwht256_involution_and_parity": [z_int(fwht_involution_exact), z_int(fwht_parity_exact)],
+-        "class_c_bamana_65536_even_and_a16": [z_int(bamana_even_judge), z_int(bamana_a16_exact)],
++        "class_c_bamana_65536_parity_identity_and_a16": [z_int(bamana_even_judge_parity_identity), z_int(bamana_a16_exact)],
+         "class_c_a16_secded_matrix": a16_matrix,
+         "class_c_z2_twisted_vs_untwisted_sections": [z_int(twisted_sections), z_int(untwisted_sections)],
++        "class_c_casarabe_adjacency_exact": casarabe_adjacency_exact,
++        "class_c_casarabe_degree_sequence": [z_int(d) for d in casarabe_degrees],
+         "class_c_casarabe_graph_counts": [13, z_int(len(casarabe_edges)), z_int(len(tree_edges))],
+         "class_c_casarabe_vs_tree_betti1": [z_int(casarabe_betti1), z_int(tree_betti1)],
+         "class_c_casarabe_vs_tree_cut_comps": [z_int(casarabe_cut_comps), z_int(tree_cut_comps)],
+@@ -1538,7 +1750,12 @@ def certify_four_class_obstructions() -> dict[str, Any]:
+         "class_d_kemeny_snell_lumpability_defects": [q_str(delta_lumpable), q_str(delta_nonlumpable)],
+         "class_d_trotter_defect_eps_1_4": q_str(trotter_defect),
+         "class_d_strang_quaternion_eps_1_4": [q_str(c) for c in strang_q],
+-        "panini_slot_and_phoneme_counts": [z_int(len(slots)), z_int(len(distinct_phonemes)), z_int(len(CANONICAL_PRATYAHARAS))],
++        "panini_slot_and_phoneme_counts": [
++            z_int(len(slots)),
++            z_int(len(distinct_phonemes)),
++            z_int(len(CANONICAL_PRATYAHARAS)),
++            z_int(len(SIVASUTRAS)),
++        ],
+     }
+ 
+ 
+@@ -1725,11 +1942,19 @@ def certify_modular_flow_and_partition(panini_counts: list[int]) -> dict[str, An
+     beta2_white_t2 = pont_beta_sq_h12_q(256, 1024)
+     delta_beta2_white = beta2_white_t2 - beta2_white_t1
+ 
+-    # 4. Panini C1P compression ratios derived directly from decoded counts
+-    n_slots, n_phonemes, n_classes = panini_counts
++    # 4. Panini C1P fixed-width binary encoding costs derived from decoded Sivasutra counts:
++    #    - Naive dense bitmask: 1 bit per distinct phoneme (42 bits/class -> 43 * 42 = 1,806 bits).
++    #    - Fixed-width phoneme ID: ceil(log2(42)) = 6 bits/slot (2^5 < 42 <= 2^6) -> 43 * 6 = 258-bit slot table.
++    #    - Fixed-width it-marker ID: ceil(log2(14)) = 4 bits/marker (2^3 < 14 <= 2^4).
++    #    - Pratyahara descriptor (start_phoneme_id, end_marker_id): 6 + 4 = 10 bits/class -> 43 * 10 = 430 bits.
++    n_slots, n_phonemes, n_classes, n_markers = panini_counts
++    phoneme_id_bits = (n_phonemes - 1).bit_length()
++    marker_id_bits = (n_markers - 1).bit_length()
++    descriptor_bits_per_class = phoneme_id_bits + marker_id_bits
+     naive_bits = n_classes * n_phonemes
+-    desc_bits = n_classes * 10
+-    total_bits = desc_bits + n_slots * 6
++    desc_bits = n_classes * descriptor_bits_per_class
++    table_bits = n_slots * phoneme_id_bits
++    total_bits = desc_bits + table_bits
+     panini_desc_ratio = Fraction(naive_bits, desc_bits)
+     panini_total_ratio = Fraction(naive_bits, total_bits)
+ 
+@@ -1768,6 +1993,15 @@ def certify_modular_flow_and_partition(panini_counts: list[int]) -> dict[str, An
+         "two_clock_record_shift_delta_beta2": q_str(delta_beta2_record),
+         "two_clock_white_noise_beta2_n16_n256": [q_str(beta2_white_t1), q_str(beta2_white_t2)],
+         "two_clock_white_noise_delta_beta2": q_str(delta_beta2_white),
++        "panini_encoding_bit_widths": {
++            "phoneme_id_bits": z_int(phoneme_id_bits),
++            "it_marker_id_bits": z_int(marker_id_bits),
++            "descriptor_bits_per_class": z_int(descriptor_bits_per_class),
++            "naive_bits_total": z_int(naive_bits),
++            "descriptor_bits_total": z_int(desc_bits),
++            "sivasutra_table_bits": z_int(table_bits),
++            "encoded_bits_total": z_int(total_bits),
++        },
+         "panini_c1p_descriptor_ratio": q_str(panini_desc_ratio),
+         "panini_c1p_total_ratio": q_str(panini_total_ratio),
+     }
+@@ -1919,11 +2153,12 @@ def build_periodic_table_from_pillars(
+     )
+     ev_pt08 = _ev(
+         (
+-            h1["class_b_stereo_s2_bijection_count"],
+-            h1["class_b_cayley_s3_bijection_count"],
++            h1["class_b_stereo_cayley_poly_proof_identities"],
++            h1["class_b_stereo_s2_roundtrip_count"],
++            h1["class_b_cayley_s3_roundtrip_count"],
+             h1["class_b_stereo_cayley_embed_count"],
+         )
+-        == (5, 5, 5),
++        == (19, 5, 5, 5),
+         False,
+         False,
+         h1["class_b_stereo_cayley_embed_count"] == 5,
+@@ -1938,7 +2173,7 @@ def build_periodic_table_from_pillars(
+         (
+             h1["class_c_pingala_510_bijection_count"],
+             h1["class_c_fwht256_involution_and_parity"],
+-            h1["class_c_bamana_65536_even_and_a16"],
++            h1["class_c_bamana_65536_parity_identity_and_a16"],
+             a16m["distinct_1bit_syndromes"],
+             a16m["nonzero_disjoint_2bit_syndromes"],
+             a16m["codeword_count"],
+@@ -1964,7 +2199,15 @@ def build_periodic_table_from_pillars(
+         False,
+         False,
+         False,
+-        (h1["class_c_casarabe_vs_tree_betti1"], cg, cc, kh) == ([12, 0], [13, 24, 12], [1, 2], [True, True]),
++        (
++            h1["class_c_casarabe_adjacency_exact"],
++            h1["class_c_casarabe_degree_sequence"],
++            h1["class_c_casarabe_vs_tree_betti1"],
++            cg,
++            cc,
++            kh,
++        )
++        == (True, list(CASARABE_C2_6_EXPECTED_DEGREES), [12, 0], [13, 24, 12], [1, 2], [True, True]),
+     )
+     ev_pt13 = _ev(
+         False,
+@@ -2104,14 +2347,16 @@ def build_periodic_table_from_pillars(
+             "SUBTRACTIVE_CANCELLATION_WALL",
+             "Islamicate (Al-Biruni Isti'ab Stereographic) <-> Rational S^3(Q) Cayley Lift",
+             "Division-Only Rational Stereographic & Cayley Spinor Bijections",
+-            f"S^2<->Q^2 two-sided bijection {h1['class_b_stereo_s2_bijection_count']}/5; S^3<->Q^3 Cayley two-sided bijection {h1['class_b_cayley_s3_bijection_count']}/5; "
+-            f"equatorial embedding {h1['class_b_stereo_cayley_embed_count']}/5",
++            f"Generic Z-polynomial bijection proof ({h1['class_b_stereo_cayley_poly_proof_identities']}/19 identities over Z[u,v], Z[x,y,z], Z[w1,w2,w3], Z[q0,q1,q2,q3]) + "
++            f"5-point numerical round-trips S^2<->Q^2 ({h1['class_b_stereo_s2_roundtrip_count']}/5), S^3<->Q^3 ({h1['class_b_cayley_s3_roundtrip_count']}/5), "
++            f"equatorial embedding ({h1['class_b_stereo_cayley_embed_count']}/5)",
+             "CLASS_B_CANCELLATION",
+             ev_pt08,
+             {
+-                "s2_bijection": h1["class_b_stereo_s2_bijection_count"],
+-                "s3_bijection": h1["class_b_cayley_s3_bijection_count"],
+-                "embed_matches": h1["class_b_stereo_cayley_embed_count"],
++                "poly_bijection_identities": h1["class_b_stereo_cayley_poly_proof_identities"],
++                "s2_5pt_roundtrip": h1["class_b_stereo_s2_roundtrip_count"],
++                "s3_5pt_roundtrip": h1["class_b_cayley_s3_roundtrip_count"],
++                "embed_5pt_matches": h1["class_b_stereo_cayley_embed_count"],
+             },
+         ),
+         _make_entry(
+@@ -2119,12 +2364,14 @@ def build_periodic_table_from_pillars(
+             "TOPOLOGICAL_PARTITION_OBSTRUCTION",
+             "South Asian (Panini 14 Sivasutras) <-> Minimal Sufficient Partition",
+             "C1P Contiguous Interval Compression & Tucker C_3 Obstruction",
+-            f"{h1['class_c_panini_43_c1p_count']}/43 C1P classes decoded; compression {h3['panini_c1p_descriptor_ratio']} ({h3['panini_c1p_total_ratio']} w/ table); "
++            f"{h1['class_c_panini_43_c1p_count']}/43 C1P classes decoded; fixed-width bit costs "
++            f"(6b phoneme ID + 4b it-marker ID = 10b descriptor, 43x6b table) yield {h3['panini_c1p_descriptor_ratio']} ({h3['panini_c1p_total_ratio']} w/ table); "
+             f"Tucker C_3 {h1['class_c_tucker_c3_single_copy_orders']}/6 single-copy orders, dup-h resolved={h1['class_c_dup_h_resolves']}",
+             "CLASS_C_TOPOLOGICAL",
+             ev_pt09,
+             {
+                 "panini_c1p_exact": h1["class_c_panini_43_c1p_count"],
++                "encoding_bit_widths": h3["panini_encoding_bit_widths"],
+                 "tucker_orders": h1["class_c_tucker_c3_single_copy_orders"],
+                 "dup_h_resolves": h1["class_c_dup_h_resolves"],
+             },
+@@ -2136,14 +2383,15 @@ def build_periodic_table_from_pillars(
+             "F_2^n Hypercube Bijection & Explicit 5x16 GF(2) SECDED Parity-Check Matrix H",
+             f"Pingala {h1['class_c_pingala_510_bijection_count']}/510 bijection; FWHT_256 {h1['class_c_fwht256_involution_and_parity']}; "
+             f"A_16 5x16 H: {a16m['distinct_1bit_syndromes']}/16 distinct 1-bit, {a16m['nonzero_disjoint_2bit_syndromes']}/120 disjoint 2-bit, "
+-            f"{a16m['codeword_count']} codewords, d_min={a16m['min_nonzero_weight']}; Bamana correspondence {h1['class_c_bamana_65536_even_and_a16']}",
++            f"{a16m['codeword_count']} codewords, d_min={a16m['min_nonzero_weight']}; "
++            f"Bamana parity-conservation identity & A_16 syndrome correspondence {h1['class_c_bamana_65536_parity_identity_and_a16']}",
+             "CLASS_C_TOPOLOGICAL",
+             ev_pt10,
+             {
+                 "pingala_bijection": h1["class_c_pingala_510_bijection_count"],
+                 "fwht256_involution_and_parity": h1["class_c_fwht256_involution_and_parity"],
+                 "a16_secded_matrix": a16m,
+-                "bamana_even_and_a16": h1["class_c_bamana_65536_even_and_a16"],
++                "bamana_parity_identity_and_a16": h1["class_c_bamana_65536_parity_identity_and_a16"],
+             },
+         ),
+         _make_entry(
+@@ -2161,12 +2409,14 @@ def build_periodic_table_from_pillars(
+             "TOPOLOGICAL_PARTITION_OBSTRUCTION",
+             "Andean Tree-Sum Checksums & Amazonian Casarabe C_{2,6} Radial-Ring Topology",
+             "Hierarchical Tree-Sum Integrity & Casarabe C_{2,6} Cycle Cut Resilience (beta_1)",
+-            f"Casarabe C_{{2,6}} ({cg[0]} vertices: hub 0 + inner 6-ring 1..6 + outer 6-ring 7..12; {cg[1]} edges: 12 spokes + 12 ring edges; "
++            f"Casarabe C_{{2,6}} ({cg[0]} vertices, pinned 24-edge adjacency={h1['class_c_casarabe_adjacency_exact']}, degrees={h1['class_c_casarabe_degree_sequence']}, "
+             f"beta_1={h1['class_c_casarabe_vs_tree_betti1'][0]}, 1-cut comps={cc[0]}) vs spanning tree T_13 ({cg[2]} edges; "
+             f"beta_1={h1['class_c_casarabe_vs_tree_betti1'][1]}, 1-cut comps={cc[1]}); khipu tree valid={kh[0]}, 1-cord tamper caught={kh[1]}",
+             "CLASS_C_TOPOLOGICAL",
+             ev_pt12,
+             {
++                "casarabe_adjacency_exact": h1["class_c_casarabe_adjacency_exact"],
++                "casarabe_degree_sequence": h1["class_c_casarabe_degree_sequence"],
+                 "graph_counts_v_ec_et": cg,
+                 "betti1_casarabe_vs_tree": h1["class_c_casarabe_vs_tree_betti1"],
+                 "cut_comps_casarabe_vs_tree": cc,
+@@ -2261,14 +2511,25 @@ def _is_nonneg_int_const(expr: ast.expr) -> bool:
+ 
+ 
+ def check_source_zero_floats_and_logs(py_path: Path) -> int:
+-    """Parse Python AST and count forbidden float/complex/div/pow/getattr/builtins/alias/Fraction constructs (must be 0)."""
++    """Parse Python AST and count forbidden float/complex/div/pow/getattr/builtins/alias/math/Fraction constructs (must be 0)."""
+     src = py_path.read_text(encoding="utf-8")
+     tree = ast.parse(src, filename=str(py_path))
+     forbidden_names = frozenset(
+         ("float", "log", "log2", "log10", "sqrt", "complex", "pow", "getattr", "eval", "exec", "__import__")
+     )
+     forbidden_attrs = forbidden_names | frozenset(
+-        ("from_float", "from_decimal", "__truediv__", "__rtruediv__", "__itruediv__", "__pow__")
++        (
++            "from_float",
++            "from_decimal",
++            "__float__",
++            "__complex__",
++            "__truediv__",
++            "__rtruediv__",
++            "__itruediv__",
++            "__pow__",
++            "__rpow__",
++            "__ipow__",
++        )
+     )
+     forbidden_mods = frozenset(("cmath", "decimal", "statistics", "builtins", "operator", "importlib", "ctypes"))
+     forbidden_refs = frozenset(("builtins", "__builtins__"))
+@@ -2283,13 +2544,15 @@ def check_source_zero_floats_and_logs(py_path: Path) -> int:
+         if isinstance(node, ast.Import):
+             for alias in node.names:
+                 local = alias.asname if alias.asname is not None else alias.name
++                root_mod = alias.name.split(".")[0]
+                 if alias.name == "math":
+                     math_aliases.add(local)
+                 elif alias.name == "fractions":
+                     frac_mod_aliases.add(local)
+-                elif alias.name in forbidden_mods:
++                elif root_mod in forbidden_mods:
+                     bad_nodes += 1
+         elif isinstance(node, ast.ImportFrom):
++            root_mod = (node.module or "").split(".")[0]
+             if node.level > 0:
+                 bad_nodes += 1
+             elif node.module == "math":
+@@ -2303,7 +2566,7 @@ def check_source_zero_floats_and_logs(py_path: Path) -> int:
+                         frac_cls_aliases.add(local)
+                     elif alias.name == "*":
+                         bad_nodes += 1
+-            elif node.module in forbidden_mods:
++            elif root_mod in forbidden_mods:
+                 bad_nodes += 1
+ 
+     for node in ast.walk(tree):
+@@ -2312,9 +2575,21 @@ def check_source_zero_floats_and_logs(py_path: Path) -> int:
+                 bad_nodes += 1
+         elif isinstance(node, ast.Div):
+             bad_nodes += 1
++        elif isinstance(node, ast.Assert):
++            bad_nodes += 1
+         elif isinstance(node, ast.Name):
+             if node.id in forbidden_refs:
+                 bad_nodes += 1
++        elif isinstance(node, ast.Attribute):
++            if node.attr in forbidden_attrs:
++                bad_nodes += 1
++            elif isinstance(node.value, ast.Name):
++                if node.value.id in math_aliases:
++                    if node.attr not in allowed_math:
++                        bad_nodes += 1
++                elif node.value.id in frac_mod_aliases:
++                    if node.attr == "Fraction":
++                        bad_nodes += 1
+         elif isinstance(node, ast.BinOp):
+             if isinstance(node.op, ast.Pow):
+                 if not _is_nonneg_int_const(node.right):
+@@ -2338,16 +2613,6 @@ def check_source_zero_floats_and_logs(py_path: Path) -> int:
+                             if isinstance(arg, ast.Constant):
+                                 if isinstance(arg.value, (str, float, complex)):
+                                     bad_nodes += 1
+-            elif isinstance(fn, ast.Attribute):
+-                if fn.attr in forbidden_attrs:
+-                    bad_nodes += 1
+-                elif isinstance(fn.value, ast.Name):
+-                    if fn.value.id in math_aliases:
+-                        if fn.attr not in allowed_math:
+-                            bad_nodes += 1
+-                    elif fn.value.id in frac_mod_aliases:
+-                        if fn.attr == "Fraction":
+-                            bad_nodes += 1
+     return bad_nodes
+ 
+ 
+@@ -2392,20 +2657,21 @@ def validate_certificate(cert: dict[str, Any]) -> None:
+     require_ok(h1["class_a_antikythera_beat_9_times_53"] == 477, "Antikythera beat witness mismatch")
+     require_ok(h1["class_a_madhava_r3_n50_speedup_floor"] == 27872151775, "Madhava R3 n=50 speedup witness mismatch")
+ 
+-    require_ok(h1["class_b_cancellation_checks_total"] == 11, "Expected 11 Class-B checks")
++    require_ok(h1["class_b_cancellation_checks_total"] == 12, "Expected 12 Class-B checks")
+     require_ok(h1["class_b_cancellation_checks_ok"] == h1["class_b_cancellation_checks_total"], "Class-B check mismatch")
+     require_ok(h1["class_b_biruni_kappa"] == "215989/11", "Al-Biruni kappa witness mismatch")
+-    require_ok(h1["class_b_stereo_s2_bijection_count"] == 5, "Stereographic S^2 bijection count mismatch")
+-    require_ok(h1["class_b_cayley_s3_bijection_count"] == 5, "Cayley S^3 bijection count mismatch")
++    require_ok(h1["class_b_stereo_cayley_poly_proof_identities"] == 19, "Generic polynomial bijection proof count mismatch")
++    require_ok(h1["class_b_stereo_s2_roundtrip_count"] == 5, "Stereographic S^2 5-point round-trip mismatch")
++    require_ok(h1["class_b_cayley_s3_roundtrip_count"] == 5, "Cayley S^3 5-point round-trip mismatch")
+ 
+-    require_ok(h1["class_c_topological_checks_total"] == 18, "Expected 18 Class-C checks")
++    require_ok(h1["class_c_topological_checks_total"] == 19, "Expected 19 Class-C checks")
+     require_ok(h1["class_c_topological_checks_ok"] == h1["class_c_topological_checks_total"], "Class-C check mismatch")
+     require_ok(h1["class_c_sona_576_exact_count"] == 576, "Sona 576/576 sweep mismatch")
+     require_ok(h1["class_c_panini_43_c1p_count"] == 43, "Panini 43/43 C1P count mismatch")
+     require_ok(h1["class_c_tucker_c3_single_copy_orders"] == 0, "Tucker C_3 witness mismatch")
+     require_ok(h1["class_c_pingala_510_bijection_count"] == 510, "Pingala 510/510 bijection mismatch")
+     require_ok(h1["class_c_fwht256_involution_and_parity"] == [256, 256], "FWHT_256 witness mismatch")
+-    require_ok(h1["class_c_bamana_65536_even_and_a16"] == [65536, 65536], "Bamana 65536 A_16 witness mismatch")
++    require_ok(h1["class_c_bamana_65536_parity_identity_and_a16"] == [65536, 65536], "Bamana 65536 parity identity and A_16 mismatch")
+     require_ok(
+         h1["class_c_a16_secded_matrix"] == {
+             "parity_check_rows": 5,
+@@ -2418,6 +2684,11 @@ def validate_certificate(cert: dict[str, Any]) -> None:
+         "A_16 SECDED 5x16 matrix witness mismatch",
+     )
+     require_ok(h1["class_c_z2_twisted_vs_untwisted_sections"] == [0, 2], "Z_2 sheaf section witness mismatch")
++    require_ok(h1["class_c_casarabe_adjacency_exact"] is True, "Casarabe C_{2,6} adjacency mismatch")
++    require_ok(
++        h1["class_c_casarabe_degree_sequence"] == list(CASARABE_C2_6_EXPECTED_DEGREES),
++        "Casarabe C_{2,6} degree sequence mismatch",
++    )
+     require_ok(h1["class_c_casarabe_vs_tree_betti1"] == [12, 0], "Casarabe Betti_1 witness mismatch")
+ 
+     require_ok(h1["class_d_commutation_checks_total"] == 8, "Expected 8 Class-D checks")
+@@ -2556,8 +2827,8 @@ def format_summary(cert: dict[str, Any]) -> str:
+         (
+             "Foundation-0/continuum: Self-Contained Cross-Civilizational Periodic Table of Invariants",
+             f"AST_FLOAT_DIV_LOG={cert['ast_float_div_and_log_count']} "
+-            f"OBSTRUCTIONS: A={h1['class_a_diophantine_checks_ok']}/15 B={h1['class_b_cancellation_checks_ok']}/11 "
+-            f"C={h1['class_c_topological_checks_ok']}/18 D={h1['class_d_commutation_checks_ok']}/8",
++            f"OBSTRUCTIONS: A={h1['class_a_diophantine_checks_ok']}/15 B={h1['class_b_cancellation_checks_ok']}/12 "
++            f"C={h1['class_c_topological_checks_ok']}/19 D={h1['class_d_commutation_checks_ok']}/8",
+             f"OPPOSING_PAIRS={h2['opposing_pair_checks_ok']}/13 MODULAR_FLOW={h3['modular_flow_checks_ok']}/15",
+             f"PERIODIC_TABLE: entries={pts['entry_count']} in_module={pts['in_module_verified_entries']} "
+             f"families={pts['family_count']} sha256={pts['periodic_table_sha256']}",

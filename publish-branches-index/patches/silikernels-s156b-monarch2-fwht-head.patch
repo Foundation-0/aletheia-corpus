@@ -1,9 +1,9 @@
 diff --git a/.github/workflows/verify-monarch2-fwht-head.yml b/.github/workflows/verify-monarch2-fwht-head.yml
 new file mode 100644
-index 0000000..8b6f32d
+index 0000000..6476432
 --- /dev/null
 +++ b/.github/workflows/verify-monarch2-fwht-head.yml
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,86 @@
 +# SPDX-License-Identifier: Apache-2.0
 +name: Verify Monarch-2 + Byte-Bias FWHT Head Receipts
 +
@@ -45,6 +45,7 @@ index 0000000..8b6f32d
 +            cuda/sm86/holosphere_monarch2_fwht_head_sm86.cu
 +            cuda/sm86/holosphere_monarch2_fwht_head_bench.cu
 +            cuda/sm86/holosphere_monarch2_fwht_head.mk
++            cuda/sm86/monarch2_fwht_head_bpb_study.py
 +            cuda/sm86/README_MONARCH2_FWHT_HEAD.md
 +            receipts/monarch2_fwht_head_ptxas_receipt.json
 +            receipts/monarch2_fwht_head_results.json
@@ -55,6 +56,7 @@ index 0000000..8b6f32d
 +            cuda/sm86/holosphere_monarch2_fwht_head_sm86.cu
 +            cuda/sm86/holosphere_monarch2_fwht_head_bench.cu
 +            cuda/sm86/holosphere_monarch2_fwht_head.mk
++            cuda/sm86/monarch2_fwht_head_bpb_study.py
 +            cuda/sm86/README_MONARCH2_FWHT_HEAD.md
 +            receipts/monarch2_fwht_head_ptxas_receipt.json
 +            receipts/monarch2_fwht_head_results.json
@@ -82,7 +84,7 @@ index 0000000..8b6f32d
 +
 +          python3 -I -B -c '
 +          import ast, pathlib, sys
-+          for p in ("verify/verify_monarch2_fwht_head.py", "verify/test_monarch2_fwht_head_r5.py"):
++          for p in ("cuda/sm86/monarch2_fwht_head_bpb_study.py", "verify/verify_monarch2_fwht_head.py", "verify/test_monarch2_fwht_head_r5.py"):
 +              for n in ast.walk(ast.parse(pathlib.Path(p).read_text(encoding="utf-8"))):
 +                  if isinstance(n, ast.Assert):
 +                      sys.exit(f"ERROR: bare assert in {p}:{n.lineno}")
@@ -90,37 +92,43 @@ index 0000000..8b6f32d
 +          '
 diff --git a/cuda/sm86/README_MONARCH2_FWHT_HEAD.md b/cuda/sm86/README_MONARCH2_FWHT_HEAD.md
 new file mode 100644
-index 0000000..a509d38
+index 0000000..ece39ae
 --- /dev/null
 +++ b/cuda/sm86/README_MONARCH2_FWHT_HEAD.md
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,63 @@
 +# Bare-Metal `sm_86` 2-Stage Monarch-`16x16` + `+512 B` Byte-Bias `FWHT_256 x bent4` LM Head (`0 B` HBM Table)
 +
-+Additive Ampere `sm_86` (`RTX 3080 Laptop GPU`, `GA104M`, `nvcc 13.4.92`) structured zero-HBM-table output head kernels closing **`92.63%`** of the `262 KiB` dense vocabulary ceiling gap inside **`16,896 B` (`16.5 KiB`)** of CTA-SMEM-resident FP16 weights (`Refs Moissanite-Labs/silikernels#2`).
++Additive Ampere `sm_86` (`uncontrolled RTX 3080 Laptop (GA104M)`, `nvcc 13.4.92`) structured zero-HBM-table output head kernels closing **`92.63%`** of the `262 KiB` dense vocabulary ceiling gap inside **`16,896 B` (`16.5 KiB`)** of CTA-SMEM-resident FP16 weights (`Refs Moissanite-Labs/silikernels#2`).
 +
-+- **Telemetry Policy:** `energy_power_status = UNCONTROLLED_LAPTOP_NOT_CLAIMED` — zero uncontrolled laptop power or energy claims are published. All receipts record exact `ptxas`/SASS register and spill counts, NaN-safe FP64 parity error, CUDA-Graph decode latency (`us/tok`), and held-out UTF-8 BPB.
-+- **Self-Bound On-Disk Verification:** Every SHA-256 digest in [`receipts/monarch2_fwht_head_ptxas_receipt.json`](../../receipts/monarch2_fwht_head_ptxas_receipt.json) and [`receipts/monarch2_fwht_head_results.json`](../../receipts/monarch2_fwht_head_results.json) binds directly to committed files on disk in this repository, enforced with duplicate-key rejection, closed key allowlists, `--require-verdict CONFIRMED`, and exact canonical raw-byte checking.
++- **Telemetry & Uncontrolled Laptop Policy:** `energy_power_status = UNCONTROLLED_LAPTOP_NOT_CLAIMED` — zero uncontrolled laptop power or energy claims are published. All decode latency (`us/tok`) figures below are **uncontrolled RTX 3080 Laptop (`GA104M`)** measurements self-attested in the committed JSON receipts alongside `ptxas`/SASS register and spill counts (`nvcc 13.4.92`), NaN-safe FP32-vs-FP64 parity on FP16-rounded head weights, and held-out UTF-8 BPB.
++- **Transform Scale Specification (`1/sqrt(32)` vs Orthonormal `1/16`):** Plain `fwht256_plain_8warp` (`holosphere_monarch2_fwht_head_sm86.cu:48`) scales by orthonormal `1/16 = 0.0625f` (`||y||_2^2 = ||u||_2^2`). The output `bent4` transform `fwht256_bent4_from_smem_8warp` (`holosphere_monarch2_fwht_head_sm86.cu:86`), the FP64 bench reference (`holosphere_monarch2_fwht_head_bench.cu:58`), and the PyTorch BPB study script (`cuda/sm86/monarch2_fwht_head_bpb_study.py`) all scale by **`1/sqrt(32) = 0.17677669529663688f`** (`sqrt(8) * orthonormal`, yielding `sum y^2 = 8 * sum u^2` — matching the per-warp logit gain; note that line 4 of the unchanged `.cu` header comment reads `"Orthonormal FWHT_256 x bent4"`, while line 86 implements the `1/sqrt(32)` scale). All three scale constants are verified on disk by `verify/verify_monarch2_fwht_head.py`.
++- **Self-Bound On-Disk Verification & Provenance:** Every SHA-256 digest in [`receipts/monarch2_fwht_head_ptxas_receipt.json`](../../receipts/monarch2_fwht_head_ptxas_receipt.json) and [`receipts/monarch2_fwht_head_results.json`](../../receipts/monarch2_fwht_head_results.json) binds directly to committed files on disk (`holosphere_monarch2_fwht_head_sm86.cu`, `holosphere_monarch2_fwht_head_bench.cu`, `monarch2_fwht_head_bpb_study.py`, and both receipts) plus the pinned external corpus SHA-256s (`holosphere-v3-flagship-corpus`), enforced with duplicate-key & integer-digit-cap rejection, closed key allowlists, `--require-verdict CONFIRMED`, and exact canonical raw-byte checking. Hardware `ptxas`/SASS counts (`nvcc 13.4.92`) and uncontrolled RTX 3080 Laptop (`GA104M`) latency/BPB numbers are self-attested in the receipts; `ptxas` zero-spill compilation can be re-checked with any local `nvcc` via `check-monarch2-head-zero-spill`, and offline CI verifies receipts, source bindings, scale constants, and pure-`Z` oracles without a GPU.
 +
 +---
 +
-+## 1. Zero-Spill `sm_86` `ptxas`, SASS, FP64 Parity & Live Latency (`4 / 4` Kernels)
++## 1. Zero-Spill `sm_86` `ptxas`, SASS, FP32-vs-FP64 Parity & Uncontrolled RTX 3080 Laptop (`GA104M`) Latency (`4 / 4` Kernels)
 +
-+Compiled from [`cuda/sm86/holosphere_monarch2_fwht_head_sm86.cu`](holosphere_monarch2_fwht_head_sm86.cu) under `nvcc -O3 -std=c++17 -arch=sm_86 --ptxas-options=-v --Werror all-warnings --shared -Xcompiler -fPIC,-Wall,-Wextra,-Werror` (zero unions, zero `reinterpret_cast`, raw `alignas(16)` byte-backed `memcpy` SMEM tiles), benchmarked live on `RTX 3080 Laptop GPU` (`sm_86`) with NaN-poisoned output buffers, NaN-safe FP64 reference checks, and P0-warmed `3`-trial interleaved CUDA-Graph replay (`16,384` launches/trial):
++Compiled from [`cuda/sm86/holosphere_monarch2_fwht_head_sm86.cu`](holosphere_monarch2_fwht_head_sm86.cu) under `nvcc -O3 -std=c++17 -arch=sm_86 --ptxas-options=-v --Werror all-warnings --shared -Xcompiler -fPIC,-Wall,-Wextra,-Werror` (zero unions, zero `reinterpret_cast`, raw `alignas(16)` byte-backed `memcpy` SMEM tiles), benchmarked on an **uncontrolled RTX 3080 Laptop (`GA104M`, `sm_86`)** with NaN-poisoned output buffers, NaN-safe FP32-vs-FP64 parity checks on the FP16-rounded head weights, and P0-warmed `3`-trial interleaved CUDA-Graph replay (`16,384` launches/trial; gate `<= 3.0 us/tok` on uncontrolled RTX 3080 Laptop `GA104M`):
 +
-+| Kernel (`holosphere_monarch2_head::*`) | Head FP16 (B) | Regs | Barriers | SMEM (B) | Stack / Spill (B) | `LDL` / `STL` | FP64 Max Err | Live Latency (`us/tok`) |
++| Kernel (`holosphere_monarch2_head::*`) | Head FP16 (B) | Regs | Barriers | SMEM (B) | Stack / Spill (B) | `LDL` / `STL` | FP32-vs-FP64 Max Err (FP16 Weights) | Uncontrolled RTX 3080 Laptop Latency (`us/tok`) |
 +| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 +| `holosphere_arm2b_bias_514b_sm86` | `514` | `18` | `1` | `3,072` | `0 / 0 / 0` | `0 / 0` | `1.4137e-7` | `1.2614` |
 +| `holosphere_arm5_bias_2p5kib_sm86` | `2,560` | `22` | `1` | `3,072` | `0 / 0 / 0` | `0 / 0` | `1.3427e-7` | `1.8036` |
 +| `holosphere_arm7_bias_8p5kib_sm86` | `8,704` | `26` | `1` | `12,288` | `0 / 0 / 0` | `0 / 0` | `1.4565e-7` | `2.1912` |
 +| **`holosphere_arm9_monarch2_bias_16p5kib_sm86`** | **`16,896`** | **`27`** | **`1`** | **`20,480`** | **`0 / 0 / 0`** | **`0 / 0`** | **`1.6907e-7`** | **`2.6702`** |
 +
-+All four kernels execute `H_256` and `FWHT_256 x bent4` using warp-shuffle butterflies + a single CTA barrier, and `holosphere_arm9_monarch2_bias_16p5kib_sm86` loads all `16 KiB` of both Monarch-`16x16` stages (`B_1` + `B_2`) in `2` coalesced `LDG.128` (`uint4`) loads per thread (`512` threads/CTA), keeping `100%` of the head resident in CTA shared memory (`20,480 B`) with `0 B` HBM vocabulary table reads.
++All four kernels execute `H_256` (`1/16` orthonormal) and `FWHT_256 x bent4` (`1/sqrt(32)` = `sqrt(8) * orthonormal`) using warp-shuffle butterflies + a single CTA barrier, and `holosphere_arm9_monarch2_bias_16p5kib_sm86` loads all `16 KiB` of both Monarch-`16x16` stages (`B_1` + `B_2`) in `2` coalesced `LDG.128` (`uint4`) loads per thread (`512` threads/CTA), keeping `100%` of the head resident in CTA shared memory (`20,480 B`) with `0 B` HBM vocabulary table reads.
 +
 +---
 +
 +## 2. Controlled 6-Arm x 3-Seed UTF-8 BPB Showdown (Exact FP16 Head Eval)
 +
-+Iso-budget 4-layer `d_model = 512`, `d_ff = 800`, `n_heads = 16` backbone across `3` seeds `{42, 137, 2026}` (`300` steps x `4,096` tokens/step, evaluated on `32,768` held-out UTF-8 bytes under exact FP16 head weights matching `sm_86` kernel inputs; external UTF-8 corpus binary is not checked into this kernel repo). Unbiased `1`-scalar reference baseline (`2 B`, `0 B` HBM table): `5.3706 BPB` (`399633111796751/74411611509180`).
++Executed by the committed standalone script [`cuda/sm86/monarch2_fwht_head_bpb_study.py`](monarch2_fwht_head_bpb_study.py) (`bpb_study_script_sha256 = 1d1d662099a0cc48229c21d6d532c7fbfe62a28b96ff1e508cda20cb3e921341`) on an iso-budget 4-layer `d_model = 512`, `d_ff = 800`, `n_heads = 16` backbone across `3` seeds `{42, 137, 2026}` (`300` steps x `4,096` tokens/step, evaluated on `32,768` held-out UTF-8 bytes under exact FP16 head weights matching `sm_86` kernel inputs). External corpus identifier & SHA-256 bindings (`holosphere-v3-flagship-corpus`, raw binary not checked into this kernel repo):
++- `corpus_sha256` (`flagship_corpus_manifest.json`): `a05e415f7d33ef32376ff3d9da1eede0e3f561b64094b5b91147b2696a99e9d4`
++- `corpus_train_bin_sha256` (`train.bin`, `18,402,047 B`): `528c6c792d2a563d82d21ce213b26209441b39fa5e76b8595607bab2ca853b7b`
++- `corpus_eval_bin_sha256` (`eval.bin`, `2,927,192 B`): `31fd132d888a21ecebe9e907b6c4b82e3e68e42b5a29e2839584447dcca631a0`
++
++Unbiased `1`-scalar reference baseline (`2 B`, `0 B` HBM table): `5.3706 BPB` (`399633111796751/74411611509180`).
 +
 +| Head Configuration | Head Params | Head FP16 (B) | HBM Table (B) | Seed 42 | Seed 137 | Seed 2026 | Mean BPB | Lift vs Unbiased Scalar | Lift vs `arm2b_bias` | Max FP16 Quant Diff |
 +| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -134,7 +142,7 @@ index 0000000..a509d38
 +### Mechanistic Attribution & Scope
 +1. **Pure `+512 B` Byte-Unigram Bias:** Adding `256` FP16 byte biases to the unbiased scalar baseline lifts held-out BPB by `+0.3864` (`5.3706 -> 4.9841`).
 +2. **Full-Rank Structured Pre-Mixing vs Low-Rank Bottleneck:** Even `2.5 KiB` `arm5_bias` (`4.3163`) and `8.5 KiB` `arm7_bias` (`4.2932`) beat `16.9 KiB` rank-16 low-rank `arm8a` (`4.5241`) on `3/3` seeds because rank-16 confines logits to a 16-dimensional subspace of `R^256`.
-+3. **Why 2-Stage Monarch (`arm9`) Jumps from `4.2932` to `3.6617` (`92.63%` Dense Gap Closed):** A single Monarch-`16x16` stage (`B_1 P_{16x16}`) only reaches `16` of `256` input coordinates per output before `FWHT_256`, whereas completing the second `16x16` stage (`B_2 P_{16x16} B_1 P_{16x16}`) achieves exact **`256 / 256` all-to-all bipartite connectivity** (certified in pure `Z` by `verify_monarch2_fwht_head.py`). At exact `1:1` byte/parameter parity with rank-16 low-rank (`8,448` params / `16,896 B`), `arm9` beats `arm8a` by **`0.8623 BPB`** (`3/3` seeds), closes **`92.63%`** of the `1.8448 BPB` dense gap, and trails the `15.5x` larger `262,658 B` dense head by just **`0.1360 BPB`** with `0 B` HBM vocab table reads.
++3. **Why 2-Stage Monarch (`arm9`) Jumps from `4.2932` to `3.6617` (`92.63%` Dense Gap Closed):** A single Monarch-`16x16` stage (`B_1 P_{16x16}`) only reaches `16` of `256` input coordinates per output before `FWHT_256`, whereas completing the second `16x16` stage (`B_2 P_{16x16} B_1 P_{16x16}`) achieves exact **`256 / 256` all-to-all bipartite connectivity** (certified in pure `Z` alongside `6` fixed known-answer delta-to-signed-Hadamard columns by `verify_monarch2_fwht_head.py`). At exact `1:1` byte/parameter parity with rank-16 low-rank (`8,448` params / `16,896 B`), `arm9` beats `arm8a` by **`0.8623 BPB`** (`3/3` seeds), closes **`92.63%`** of the `1.8448 BPB` dense gap, and trails the `15.5x` larger `262,658 B` dense head by just **`0.1360 BPB`** with `0 B` HBM vocab table reads.
 +4. **Honest Scope:** Measurements are at `d_model = 512`, `V = 256` UTF-8 bytes, and `300` steps (`1.23M` tokens/seed); scaling to larger BPE vocabularies via factored radix-`64`/`128` Monarch-FWHT and longer training horizons remains open follow-on work.
 +
 +---
@@ -142,11 +150,14 @@ index 0000000..a509d38
 +## 3. Build & Offline Verification
 +
 +```bash
-+# Pure-stdlib 3-mode isolated -I receipt + pure-Z oracle + tamper-refusal verification (no GPU required)
++# Pure-stdlib 3-mode isolated -I receipt + pure-Z oracle + scale-token + tamper-refusal verification (no GPU required)
 +make -f cuda/sm86/holosphere_monarch2_fwht_head.mk verify-monarch2-head
 +
 +# On NVIDIA Ampere sm_86 with nvcc: compile (--Werror all-warnings) and verify 4/4 zero-spill kernels
 +make -f cuda/sm86/holosphere_monarch2_fwht_head.mk check-monarch2-head-zero-spill
++
++# On CUDA with PyTorch and pinned holosphere-v3-flagship-corpus: reproduce the 6-arm x 3-seed UTF-8 BPB study
++python3 cuda/sm86/monarch2_fwht_head_bpb_study.py --corpus-dir /path/to/holosphere-v3-flagship-corpus
 +```
 diff --git a/cuda/sm86/holosphere_monarch2_fwht_head.mk b/cuda/sm86/holosphere_monarch2_fwht_head.mk
 new file mode 100644
@@ -797,6 +808,505 @@ index 0000000..30a6796
 +}
 +
 +} // namespace holosphere_monarch2_head
+diff --git a/cuda/sm86/monarch2_fwht_head_bpb_study.py b/cuda/sm86/monarch2_fwht_head_bpb_study.py
+new file mode 100644
+index 0000000..34fd153
+--- /dev/null
++++ b/cuda/sm86/monarch2_fwht_head_bpb_study.py
+@@ -0,0 +1,493 @@
++#!/usr/bin/env python3
++"""Standalone 6-Arm x 3-Seed UTF-8 Byte-LM Training & Exact FP16 Head Evaluation Script.
++
++Reproduces the controlled iso-budget UTF-8 bits-per-byte (BPB) study comparing:
++  1. arm2b_bias_514B              : 2 B logit scalar + 512 B FP16 byte-unigram bias (514 B, 0 B HBM table)
++  2. arm5_bias_2p5KiB             : 2 KiB Walsh-Hadamard conv + 512 B FP16 bias (2,560 B, 0 B HBM table)
++  3. arm7_bias_8p5KiB             : 8 KiB 1-stage Monarch-16x16 + 512 B FP16 bias (8,704 B, 0 B HBM table)
++  4. arm9_monarch2_bias_16p5KiB   : 16 KiB 2-stage Monarch-16x16 + 512 B FP16 bias (16,896 B, 0 B HBM table)
++  5. arm8a_lowrank16_bias_16p9KiB : 16 KiB rank-16 low-rank + 512 B FP16 bias (16,896 B HBM)
++  6. arm4_dense_bias_262KiB       : 262 KiB dense 256x512 linear + 512 B FP16 bias ceiling (262,658 B HBM)
++
++Mathematical Scale Alignment:
++  - Plain 256-point Hadamard (`h256_mat`) uses orthonormal scale `1/16 = 0.0625` (`||H u||_2^2 = ||u||_2^2`).
++  - Bent-4 256-point FWHT head (`fwht_mat`) uses scale `1/sqrt(32) = 0.17677669529663688`
++    (`sqrt(8) * orthonormal`, so `||y||_2^2 = 8 * ||u||_2^2`), matching both
++    `cuda/sm86/holosphere_monarch2_fwht_head_sm86.cu` and
++    `cuda/sm86/holosphere_monarch2_fwht_head_bench.cu` bit-for-bit.
++
++Telemetry Policy (`UNCONTROLLED_LAPTOP_NOT_CLAIMED`):
++  - Zero device power or energy telemetry is read, logged, or emitted by this script.
++
++SPDX-License-Identifier: Apache-2.0
++"""
++
++from __future__ import annotations
++
++import argparse
++from fractions import Fraction
++import hashlib
++import json
++import math
++from pathlib import Path
++import sys
++import time
++from typing import Any, Dict, List, Optional, Tuple
++
++ENERGY_POLICY_STATUS = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"
++CORPUS_ID = "holosphere-v3-flagship-corpus"
++EXPECTED_CORPUS_MANIFEST_SHA256 = "a05e415f7d33ef32376ff3d9da1eede0e3f561b64094b5b91147b2696a99e9d4"
++EXPECTED_TRAIN_BIN_SHA256 = "528c6c792d2a563d82d21ce213b26209441b39fa5e76b8595607bab2ca853b7b"
++EXPECTED_EVAL_BIN_SHA256 = "31fd132d888a21ecebe9e907b6c4b82e3e68e42b5a29e2839584447dcca631a0"
++UNBIASED_SCALAR_REF_BPB_Q = "399633111796751/74411611509180"
++
++
++class Monarch2BpbStudyError(RuntimeError):
++    """Fail-closed typed error for the Monarch-2 UTF-8 BPB study runner."""
++
++    def __init__(self, code: str, message: str) -> None:
++        super().__init__(f"[{code}] {message}")
++        self.code = code
++        self.message = message
++
++
++def require_ok(cond: bool, code: str, message: str) -> None:
++    if cond is not True:
++        raise Monarch2BpbStudyError(code, message)
++
++
++def sha256_file(path: Path) -> str:
++    require_ok(path.is_file(), "MISSING_FILE", path.name)
++    h = hashlib.sha256()
++    with path.open("rb") as fh:
++        while True:
++            blk = fh.read(1 << 20)
++            if not blk:
++                break
++            h.update(blk)
++    return h.hexdigest()
++
++
++def to_q_str(val: float, max_den: int = 1_000_000) -> str:
++    require_ok(math.isfinite(val), "NON_FINITE", f"val={val!r}")
++    f = Fraction(val).limit_denominator(max_den)
++    return f"{f.numerator}/{f.denominator}"
++
++
++def parse_q(raw: str) -> Fraction:
++    num_s, den_s = raw.split("/", 1)
++    return Fraction(int(num_s), int(den_s))
++
++
++def format_q(val: Fraction) -> str:
++    return f"{val.numerator}/{val.denominator}"
++
++
++def run_bpb_study(
++    corpus_dir: Path,
++    *,
++    steps: int = 300,
++    batch_size: int = 8,
++    seq_len: int = 512,
++    eval_chunks: int = 64,
++    seeds: Optional[List[int]] = None,
++    verify_pinned_corpus: bool = True,
++) -> Dict[str, Any]:
++    """Run the 6-arm x 3-seed iso-budget UTF-8 byte-LM study with exact FP16 head eval."""
++    import torch
++    import torch.nn as nn
++    import torch.nn.functional as F
++
++    seed_list = [42, 137, 2026] if seeds is None else list(seeds)
++    require_ok(torch.cuda.is_available(), "NO_CUDA", "CUDA device required for GPU training")
++    device = torch.device("cuda:0")
++    d_model, n_heads, d_ff, n_layers = 512, 16, 800, 4
++
++    man_path = corpus_dir.joinpath("flagship_corpus_manifest.json")
++    tr_path = corpus_dir.joinpath("train.bin")
++    ev_path = corpus_dir.joinpath("eval.bin")
++    require_ok(man_path.is_file() and tr_path.is_file() and ev_path.is_file(), "CORPUS_MISSING", corpus_dir.name)
++    man = json.loads(man_path.read_text(encoding="utf-8"))
++    man_sha = sha256_file(man_path)
++    tr_raw = tr_path.read_bytes()
++    ev_raw = ev_path.read_bytes()
++    tr_sha = hashlib.sha256(tr_raw).hexdigest()
++    ev_sha = hashlib.sha256(ev_raw).hexdigest()
++    require_ok(tr_sha == man["train"]["sha256"], "TRAIN_SHA_MISMATCH", tr_sha)
++    require_ok(ev_sha == man["eval"]["sha256"], "EVAL_SHA_MISMATCH", ev_sha)
++    require_ok(man["strict_sha256_doc_overlap_count"] == 0, "CORPUS_OVERLAP", "overlap != 0")
++    if verify_pinned_corpus:
++        require_ok(man_sha == EXPECTED_CORPUS_MANIFEST_SHA256, "CORPUS_MANIFEST_PIN_MISMATCH", man_sha)
++        require_ok(tr_sha == EXPECTED_TRAIN_BIN_SHA256, "TRAIN_PIN_MISMATCH", tr_sha)
++        require_ok(ev_sha == EXPECTED_EVAL_BIN_SHA256, "EVAL_PIN_MISMATCH", ev_sha)
++
++    # Orthonormal 256-point Hadamard (scale 1/16 = 0.0625)
++    h256_fp64 = torch.tensor(
++        [[(-0.0625 if ((k & j).bit_count() & 1) else 0.0625) for j in range(256)] for k in range(256)],
++        dtype=torch.float64,
++    )
++    h256_cpu = h256_fp64.float()
++    h256_ortho_err = float((h256_fp64 @ h256_fp64 - torch.eye(256, dtype=torch.float64)).abs().max().item())
++    require_ok(h256_ortho_err < 1e-14, "H256_ORTHO_FAIL", f"err={h256_ortho_err}")
++
++    # Bent-4 signed-Hadamard head transform scaled by 1/sqrt(32) = sqrt(8) * orthonormal
++    inv_sqrt32 = 1.0 / math.sqrt(32.0)
++    m_rows = []
++    for tok in range(256):
++        row = []
++        for d in range(256):
++            lane = d & 31
++            db = d ^ ((lane & 7) << 5)
++            b4 = ((lane & 3) & ((lane >> 2) & 3)).bit_count() & 1
++            par = ((tok & db).bit_count() ^ b4) & 1
++            row.append((-1.0 if par else 1.0) * inv_sqrt32)
++        m_rows.append(row)
++    fwht_bent_cpu = torch.tensor(m_rows, dtype=torch.float64).float()
++
++    inj_rows = []
++    for tok in range(257):
++        b_u8 = tok & 0xFF
++        sp_tag = (tok >> 8) & 3
++        row512 = []
++        for d in range(512):
++            bank = d >> 8
++            d256 = d & 255
++            lane = d256 & 31
++            db = d256 ^ ((lane & 7) << 5)
++            b4 = ((lane & 3) & ((lane >> 2) & 3)).bit_count() & 1
++            sp_flip = sp_tag & ((d256 >> 5) & 1)
++            par = ((b_u8 & db).bit_count() ^ b4 ^ sp_flip) & 1
++            sgn = -1.0 if bank == 1 else 1.0
++            row512.append((-1.0 if par else 1.0) * inv_sqrt32 * sgn)
++        inj_rows.append(row512)
++    inj_mat_cpu = torch.tensor(inj_rows, dtype=torch.float32)
++
++    def _unit_norm(t: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
++        return t * torch.rsqrt((t * t).sum(dim=-1, keepdim=True) + eps * eps)
++
++    class CausalDepthwiseByteConv4(nn.Module):
++        def __init__(self, dim: int) -> None:
++            super().__init__()
++            self.weight = nn.Parameter(torch.zeros(dim, 1, 4))
++            with torch.no_grad():
++                self.weight[:, 0, 3] = 1.0
++
++        def forward(self, x: torch.Tensor) -> torch.Tensor:
++            xt = x.transpose(1, 2)
++            out = F.conv1d(F.pad(xt, (3, 0)), self.weight, groups=xt.shape[1]).transpose(1, 2)
++            return _unit_norm(out)
++
++    class HoloSphereBlock(nn.Module):
++        def __init__(self, dim: int, heads: int, ff: int) -> None:
++            super().__init__()
++            self.heads = heads
++            self.hdim = dim // heads
++            self.qkv = nn.Linear(dim, 3 * dim, bias=False)
++            self.out_proj = nn.Linear(dim, dim, bias=False)
++            self.alpha_attn = nn.Parameter(torch.full((dim,), 0.1))
++            self.w_gate = nn.Linear(dim, ff, bias=False)
++            self.w_up = nn.Linear(dim, ff, bias=False)
++            self.w_down = nn.Linear(ff, dim, bias=False)
++            self.alpha_ff = nn.Parameter(torch.full((dim,), 0.1))
++
++        def forward(self, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
++            bsz, seq, dim = x.shape
++            qkv = self.qkv(x).view(bsz, seq, 3, self.heads, self.hdim)
++            q = qkv[:, :, 0].transpose(1, 2)
++            k = qkv[:, :, 1].transpose(1, 2)
++            v = qkv[:, :, 2].transpose(1, 2)
++            q1, q2 = q[..., 0::2], q[..., 1::2]
++            k1, k2 = k[..., 0::2], k[..., 1::2]
++            q = _unit_norm(torch.stack((q1 * cos - q2 * sin, q1 * sin + q2 * cos), dim=-1).flatten(-2))
++            k = _unit_norm(torch.stack((k1 * cos - k2 * sin, k1 * sin + k2 * cos), dim=-1).flatten(-2))
++            y = _unit_norm(
++                self.out_proj(
++                    F.scaled_dot_product_attention(q, k, v, is_causal=True)
++                    .transpose(1, 2)
++                    .contiguous()
++                    .view(bsz, seq, dim)
++                )
++            )
++            x = _unit_norm(x + self.alpha_attn.abs().clamp(max=0.95) * (y - x))
++            ff = _unit_norm(self.w_down(F.silu(self.w_gate(x)) * self.w_up(x)))
++            return _unit_norm(x + self.alpha_ff.abs().clamp(max=0.95) * (ff - x))
++
++    class HoloSphereMonarch2HeadLM(nn.Module):
++        def __init__(self, head_kind: str) -> None:
++            super().__init__()
++            self.head_kind = head_kind
++            self.register_buffer("inj_table", inj_mat_cpu.clone(), persistent=False)
++            self.register_buffer("h256_mat", h256_cpu.clone(), persistent=False)
++            self.register_buffer("fwht_mat", fwht_bent_cpu.clone(), persistent=False)
++            self.byte_conv = CausalDepthwiseByteConv4(d_model)
++            self.blocks = nn.ModuleList([HoloSphereBlock(d_model, n_heads, d_ff) for _ in range(n_layers)])
++
++            hdim = d_model // n_heads
++            inv_freq = 1.0 / (10000.0 ** (torch.arange(0, hdim, 2, dtype=torch.float32) / float(hdim)))
++            freqs = torch.outer(torch.arange(seq_len, dtype=torch.float32), inv_freq)
++            self.register_buffer("rot_cos", freqs.cos().view(1, 1, seq_len, hdim // 2), persistent=False)
++            self.register_buffer("rot_sin", freqs.sin().view(1, 1, seq_len, hdim // 2), persistent=False)
++
++            # Shared +512 B FP16 byte-unigram bias across all 6 arms
++            self.byte_bias = nn.Parameter(torch.zeros(256))
++
++            if head_kind == "arm2b_bias_514B":
++                self.logit_scale = nn.Parameter(torch.tensor(1.0))
++            elif head_kind == "arm5_bias_2p5KiB":
++                self.fold_alpha = nn.Parameter(torch.ones(256))
++                self.fold_beta = nn.Parameter(-torch.ones(256))
++                self.d1 = nn.Parameter(torch.ones(256))
++                self.d2 = nn.Parameter(torch.ones(256))
++            elif head_kind == "arm7_bias_8p5KiB":
++                self.monarch_b1 = nn.Parameter(torch.eye(16).unsqueeze(0).repeat(16, 1, 1).clone())
++            elif head_kind == "arm9_monarch2_bias_16p5KiB":
++                self.monarch_b1 = nn.Parameter(torch.eye(16).unsqueeze(0).repeat(16, 1, 1).clone())
++                self.monarch_b2 = nn.Parameter(torch.eye(16).unsqueeze(0).repeat(16, 1, 1).clone())
++            elif head_kind == "arm8a_lowrank16_bias_16p9KiB":
++                self.lr_down = nn.Linear(256, 16, bias=False)
++                self.lr_up = nn.Linear(16, 256, bias=False)
++                with torch.no_grad():
++                    self.lr_up.weight.mul_(8.0)
++            elif head_kind == "arm4_dense_bias_262KiB":
++                self.lm_head = nn.Linear(d_model, 256, bias=False)
++                self.logit_scale = nn.Parameter(torch.tensor(8.0))
++            else:
++                raise Monarch2BpbStudyError("BAD_HEAD_KIND", head_kind)
++
++        def head_spec(self) -> Tuple[int, int, int]:
++            specs = {
++                "arm2b_bias_514B": (257, 514, 0),
++                "arm5_bias_2p5KiB": (1280, 2560, 0),
++                "arm7_bias_8p5KiB": (4352, 8704, 0),
++                "arm9_monarch2_bias_16p5KiB": (8448, 16896, 0),
++                "arm8a_lowrank16_bias_16p9KiB": (8448, 16896, 16896),
++                "arm4_dense_bias_262KiB": (131329, 262658, 262658),
++            }
++            return specs[self.head_kind]
++
++        def forward(self, tok_ids: torch.Tensor, *, fp16_head_eval: bool = False) -> torch.Tensor:
++            x = self.byte_conv(F.embedding(tok_ids, self.inj_table))
++            seq = tok_ids.shape[1]
++            cos = self.rot_cos[:, :, :seq, :].to(x.dtype)
++            sin = self.rot_sin[:, :, :seq, :].to(x.dtype)
++            for blk in self.blocks:
++                x = blk(x, cos, sin)
++            x = _unit_norm(x)
++
++            def _p(t: torch.Tensor) -> torch.Tensor:
++                return t.half().to(x.dtype) if fp16_head_eval else t.to(x.dtype)
++
++            bias = _p(self.byte_bias)
++            if self.head_kind == "arm2b_bias_514B":
++                u = x[..., :256] - x[..., 256:]
++                return F.linear(u, self.fwht_mat.to(u.dtype)) * _p(self.logit_scale) + bias
++
++            if self.head_kind == "arm5_bias_2p5KiB":
++                u = x[..., :256] * _p(self.fold_alpha) + x[..., 256:] * _p(self.fold_beta)
++                hmat = self.h256_mat.to(u.dtype)
++                z1 = F.linear(u, hmat) * _p(self.d1)
++                z2 = F.linear(z1, hmat) * _p(self.d2)
++                return F.linear(z2, self.fwht_mat.to(u.dtype)) + bias
++
++            if self.head_kind == "arm7_bias_8p5KiB":
++                bsz, sq, _ = x.shape
++                u = x[..., :256] - x[..., 256:]
++                z1 = F.linear(u, self.h256_mat.to(u.dtype))
++                z2 = z1.view(bsz, sq, 16, 16).transpose(-1, -2).contiguous()
++                z3 = torch.einsum("grc,bsgc->bsgr", _p(self.monarch_b1), z2).reshape(bsz, sq, 256)
++                return F.linear(z3, self.fwht_mat.to(z3.dtype)) + bias
++
++            if self.head_kind == "arm9_monarch2_bias_16p5KiB":
++                bsz, sq, _ = x.shape
++                u = x[..., :256] - x[..., 256:]
++                z1 = F.linear(u, self.h256_mat.to(u.dtype))
++                z2 = z1.view(bsz, sq, 16, 16).transpose(-1, -2).contiguous()
++                z3 = torch.einsum("grc,bsgc->bsgr", _p(self.monarch_b1), z2)
++                z4 = z3.transpose(-1, -2).contiguous()
++                z5 = torch.einsum("grc,bsgc->bsgr", _p(self.monarch_b2), z4).reshape(bsz, sq, 256)
++                return F.linear(z5, self.fwht_mat.to(z5.dtype)) + bias
++
++            if self.head_kind == "arm8a_lowrank16_bias_16p9KiB":
++                u = x[..., :256] - x[..., 256:]
++                return F.linear(F.linear(u, _p(self.lr_down.weight)), _p(self.lr_up.weight)) + bias
++
++            return self.lm_head(x) * _p(self.logit_scale) + bias
++
++    ev_batch_all = torch.stack(
++        [
++            torch.tensor([256] + list(ev_raw[ci * seq_len : (ci + 1) * seq_len]), dtype=torch.long)
++            for ci in range(eval_chunks)
++        ],
++        dim=0,
++    )
++
++    def _eval_bpb(mod: HoloSphereMonarch2HeadLM, *, fp16_head_eval: bool) -> Tuple[float, int]:
++        mod.eval()
++        tot_nll, tot_toks = 0.0, 0
++        with torch.no_grad():
++            for i in range(0, ev_batch_all.shape[0], batch_size):
++                b = ev_batch_all[i : i + batch_size].to(device)
++                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
++                    lg = mod(b[:, :-1], fp16_head_eval=fp16_head_eval)
++                tot_nll += float(
++                    F.cross_entropy(lg.float().reshape(-1, 256), b[:, 1:].reshape(-1), reduction="sum").item()
++                )
++                tot_toks += int(b[:, 1:].numel())
++        return ((tot_nll / float(tot_toks)) / math.log(2.0), tot_toks)
++
++    arm_names = [
++        "arm2b_bias_514B",
++        "arm5_bias_2p5KiB",
++        "arm7_bias_8p5KiB",
++        "arm9_monarch2_bias_16p5KiB",
++        "arm8a_lowrank16_bias_16p9KiB",
++        "arm4_dense_bias_262KiB",
++    ]
++    max_start = len(tr_raw) - seq_len - 1
++    backbone_init_by_seed: Dict[int, Dict[str, torch.Tensor]] = {}
++    train_starts_by_seed: Dict[int, List[List[int]]] = {}
++    for sd in seed_list:
++        torch.manual_seed(sd)
++        torch.cuda.manual_seed_all(sd)
++        ref_m = HoloSphereMonarch2HeadLM("arm2b_bias_514B")
++        backbone_init_by_seed[sd] = {
++            k: v.detach().cpu().clone()
++            for k, v in ref_m.state_dict().items()
++            if k.startswith("byte_conv.") or k.startswith("blocks.")
++        }
++        g_dat = torch.Generator(device="cpu").manual_seed(sd * 7919 + 17)
++        train_starts_by_seed[sd] = torch.randint(0, max_start, (steps, batch_size), generator=g_dat).tolist()
++
++    arm_results: Dict[str, Dict[str, Any]] = {}
++    for arm in arm_names:
++        per_seed: List[Dict[str, Any]] = []
++        head_params, head_bytes, hbm_bytes = (0, 0, 0)
++        total_params = 0
++        for sd in seed_list:
++            torch.manual_seed(sd)
++            torch.cuda.manual_seed_all(sd)
++            model = HoloSphereMonarch2HeadLM(arm).to(device)
++            cur_sd = model.state_dict()
++            for k, v in backbone_init_by_seed[sd].items():
++                cur_sd[k].copy_(v)
++            model.load_state_dict(cur_sd, strict=True)
++            head_params, head_bytes, hbm_bytes = model.head_spec()
++            total_params = int(sum(p.numel() for p in model.parameters()))
++            require_ok(total_params == 9_115_648 + head_params, "PARAM_COUNT_MISMATCH", f"{arm}: {total_params}")
++
++            opt = torch.optim.AdamW(model.parameters(), lr=1.5e-3, betas=(0.9, 0.95), weight_decay=0.01)
++            t0 = time.perf_counter()
++            model.train()
++            starts_sd = train_starts_by_seed[sd]
++            for st in range(steps):
++                w_steps = max(1, steps // 10)
++                if st < w_steps:
++                    lr_now = 1.5e-3 * float(st + 1) / float(w_steps)
++                else:
++                    prog = float(st - w_steps) / float(max(1, steps - w_steps))
++                    lr_now = 1.5e-3 * (0.1 + 0.45 * (1.0 + math.cos(math.pi * prog)))
++                for pg in opt.param_groups:
++                    pg["lr"] = lr_now
++
++                rows = [[256] + list(tr_raw[p : p + seq_len]) for p in starts_sd[st]]
++                batch = torch.tensor(rows, dtype=torch.long, device=device)
++                opt.zero_grad(set_to_none=True)
++                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
++                    lg = model(batch[:, :-1], fp16_head_eval=False)
++                    loss = F.cross_entropy(lg.float().reshape(-1, 256), batch[:, 1:].reshape(-1))
++                loss.backward()
++                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
++                opt.step()
++
++            torch.cuda.synchronize(device)
++            wall_s = time.perf_counter() - t0
++            bpb_bf16, n_eval_toks = _eval_bpb(model, fp16_head_eval=False)
++            bpb_fp16, _ = _eval_bpb(model, fp16_head_eval=True)
++            q_fp16 = parse_q(to_q_str(bpb_fp16, 100_000))
++            q_bf16 = parse_q(to_q_str(bpb_bf16, 100_000))
++            per_seed.append(
++                {
++                    "seed": int(sd),
++                    "eval_bpb_q": format_q(q_fp16),
++                    "eval_bpb_bf16_q": format_q(q_bf16),
++                    "fp16_quant_bpb_diff_q": format_q(abs(q_fp16 - q_bf16)),
++                    "eval_tokens": int(n_eval_toks),
++                    "train_wall_s_q": to_q_str(wall_s, 1000),
++                }
++            )
++            del model, opt
++            torch.cuda.empty_cache()
++
++        mean_bpb_q = sum((parse_q(r["eval_bpb_q"]) for r in per_seed), Fraction(0, 1)) / Fraction(len(per_seed), 1)
++        arm_results[arm] = {
++            "head_params": head_params,
++            "head_fp16_bytes": head_bytes,
++            "hbm_vocab_table_bytes": hbm_bytes,
++            "total_params": total_params,
++            "mean_eval_bpb_q": format_q(mean_bpb_q),
++            "seeds": per_seed,
++        }
++
++    return {
++        "energy_power_status": ENERGY_POLICY_STATUS,
++        "corpus_id": CORPUS_ID,
++        "corpus_sha256": man_sha,
++        "corpus_train_bin_sha256": tr_sha,
++        "corpus_eval_bin_sha256": ev_sha,
++        "d_model": d_model,
++        "d_ff": d_ff,
++        "n_heads": n_heads,
++        "n_layers": n_layers,
++        "batch_size": batch_size,
++        "seq_len": seq_len,
++        "steps_per_seed": steps,
++        "tokens_per_seed": steps * batch_size * seq_len,
++        "eval_chunks": eval_chunks,
++        "eval_bytes": eval_chunks * seq_len,
++        "seeds": seed_list,
++        "h256_ortho_fp64_max_err_q": to_q_str(h256_ortho_err, 10**12),
++        "arms": arm_results,
++    }
++
++
++def main(argv: Optional[List[str]] = None) -> int:
++    parser = argparse.ArgumentParser(
++        description="6-Arm x 3-Seed UTF-8 Byte-LM Study Runner for Monarch-2 + Byte-Bias FWHT Head"
++    )
++    parser.add_argument(
++        "--corpus-dir",
++        type=Path,
++        required=True,
++        help="Directory containing flagship_corpus_manifest.json, train.bin, and eval.bin",
++    )
++    parser.add_argument("--steps", type=int, default=300)
++    parser.add_argument("--batch-size", type=int, default=8)
++    parser.add_argument("--seq-len", type=int, default=512)
++    parser.add_argument("--eval-chunks", type=int, default=64)
++    parser.add_argument("--skip-corpus-pin", action="store_true", help="Skip pinned corpus SHA-256 check")
++    parser.add_argument("--out", type=Path, default=None, help="Optional JSON output path")
++    args = parser.parse_args(argv)
++
++    try:
++        study = run_bpb_study(
++            args.corpus_dir,
++            steps=args.steps,
++            batch_size=args.batch_size,
++            seq_len=args.seq_len,
++            eval_chunks=args.eval_chunks,
++            seeds=[42, 137, 2026],
++            verify_pinned_corpus=not args.skip_corpus_pin,
++        )
++    except Monarch2BpbStudyError as exc:
++        sys.stderr.write(json.dumps({"status": "ERROR", "code": exc.code, "message": exc.message}, sort_keys=True) + "\n")
++        return 2
++
++    payload = json.dumps(study, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n"
++    if args.out is not None:
++        args.out.write_text(payload, encoding="utf-8")
++    sys.stdout.write(payload)
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
 diff --git a/receipts/monarch2_fwht_head_ptxas_receipt.json b/receipts/monarch2_fwht_head_ptxas_receipt.json
 new file mode 100644
 index 0000000..2a32713
@@ -860,10 +1370,10 @@ index 0000000..2a32713
 +}
 diff --git a/receipts/monarch2_fwht_head_results.json b/receipts/monarch2_fwht_head_results.json
 new file mode 100644
-index 0000000..8118b58
+index 0000000..bfc94df
 --- /dev/null
 +++ b/receipts/monarch2_fwht_head_results.json
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,281 @@
 +{
 +  "bpb_summary": {
 +    "arm5_lift_over_2b_bias_q": "83117402676579603292110127/124466254939608251687830800",
@@ -897,7 +1407,7 @@ index 0000000..8118b58
 +    "nvcc_version": "Cuda compilation tools, release 13.4, V13.4.92",
 +    "sm": "8.6"
 +  },
-+  "result_sha256": "f350ee4374ace46f6ea6b80613f0a9fddbfe4752b1f735a2a161ff89eaeaa80f",
++  "result_sha256": "28a96067221f8150f1183cffad352ecd4f266605b04b80ae2a7fefb898d1b926",
 +  "schema": "silikernels.sm86.monarch2_fwht_head_results.v1",
 +  "silicon_sm86_bench": {
 +    "arm2b_bias_fp64_max_err_q": "1413652289/10000000000000000",
@@ -912,6 +1422,12 @@ index 0000000..8118b58
 +  "source_bindings": {
 +    "bench_cu_path": "cuda/sm86/holosphere_monarch2_fwht_head_bench.cu",
 +    "bench_cu_sha256": "80a0bcdc0f43106282cff33ce77af9feb84470d93805277100c40645ec0c8d8e",
++    "bpb_study_script_path": "cuda/sm86/monarch2_fwht_head_bpb_study.py",
++    "bpb_study_script_sha256": "1d1d662099a0cc48229c21d6d532c7fbfe62a28b96ff1e508cda20cb3e921341",
++    "corpus_eval_bin_sha256": "31fd132d888a21ecebe9e907b6c4b82e3e68e42b5a29e2839584447dcca631a0",
++    "corpus_id": "holosphere-v3-flagship-corpus",
++    "corpus_sha256": "a05e415f7d33ef32376ff3d9da1eede0e3f561b64094b5b91147b2696a99e9d4",
++    "corpus_train_bin_sha256": "528c6c792d2a563d82d21ce213b26209441b39fa5e76b8595607bab2ca853b7b",
 +    "kernel_cu_path": "cuda/sm86/holosphere_monarch2_fwht_head_sm86.cu",
 +    "kernel_cu_sha256": "eb8a6e5a7ca5f4e5974b27a094a296b894ffc4718084a1d62bb9766a0a10ebc6",
 +    "ptxas_receipt_path": "receipts/monarch2_fwht_head_ptxas_receipt.json",
@@ -1127,7 +1643,7 @@ index 0000000..8118b58
 +    "h256_ortho_fp64_max_err_q": "0/1",
 +    "n_heads": 16,
 +    "n_layers": 4,
-+    "scope_note": "Controlled 6-arm x 3-seed iso-budget UTF-8 byte-LM evaluation (external UTF-8 corpus binary not checked into this kernel repo). All 6 arms evaluate exact FP16 head weights (matching sm_86 kernel inputs) alongside BF16 references (fp16_quant_bpb_diff_q = abs(fp16 - bf16)). Reference unbiased 1-scalar baseline (5.3706 BPB) is compared against +512 B byte-unigram bias, 2 KiB Walsh conv, 1-stage Monarch-16x16, matched-byte rank-16 low-rank, 2-stage Monarch-16x16 (16,896 B CTA SMEM, 0 B HBM table), and the 262 KiB dense+bias ceiling.",
++    "scope_note": "Controlled 6-arm x 3-seed iso-budget UTF-8 byte-LM evaluation executed via cuda/sm86/monarch2_fwht_head_bpb_study.py on external holosphere-v3-flagship-corpus (manifest, train.bin, and eval.bin SHA-256 digests bound in source_bindings; raw corpus binary is not checked into this kernel repo). Plain H_256 uses orthonormal 1/16 (0.0625) scale while bent4 FWHT_256 uses 1/sqrt(32) (sqrt(8) * orthonormal, sum y^2 = 8 * sum u^2) consistently across CUDA kernels, FP64 bench, and PyTorch study script. All 6 arms evaluate exact FP16 head weights alongside BF16 references (fp16_quant_bpb_diff_q = abs(fp16 - bf16)). Hardware ptxas/SASS counts (nvcc 13.4.92), FP32-vs-FP64 parity on FP16-rounded weights, and uncontrolled RTX 3080 Laptop (GA104M) latency figures are self-attested in this receipt.",
 +    "seeds": [
 +      42,
 +      137,
@@ -1141,10 +1657,10 @@ index 0000000..8118b58
 +}
 diff --git a/verify/test_monarch2_fwht_head_r5.py b/verify/test_monarch2_fwht_head_r5.py
 new file mode 100644
-index 0000000..f08747c
+index 0000000..aa55bd1
 --- /dev/null
 +++ b/verify/test_monarch2_fwht_head_r5.py
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,547 @@
 +#!/usr/bin/env python3
 +"""Causality, Tamper-Refusal, Pure-Q AST, & Energy-Policy Test Suite for Monarch-2 + Byte-Bias FWHT Head.
 +
@@ -1159,8 +1675,10 @@ index 0000000..f08747c
 +import io
 +import json
 +from pathlib import Path
++import subprocess
 +import sys
 +import tempfile
++import time
 +import unittest
 +
 +VERIFY_DIR = Path(__file__).resolve().parent
@@ -1186,14 +1704,23 @@ index 0000000..f08747c
 +    def test_01_hardened_pure_q_ast_audit_and_negatives(self) -> None:
 +        src = VERIFY_DIR.joinpath("verify_monarch2_fwht_head.py").read_text(encoding="utf-8")
 +        vm.verify_pure_q_ast(src)
-+        vm.verify_pure_q_ast("from fractions import Fraction\nx = Fraction(1, 2)\n")
++        vm.verify_pure_q_ast(
++            "from __future__ import annotations\n"
++            "from fractions import Fraction\n"
++            "def f(a: Fraction) -> Fraction:\n"
++            "    b: Fraction = Fraction(1, 2)\n"
++            "    return b\n"
++        )
 +
 +        for code, bad_code in (
 +            ("AST_SYNTAX_ERROR", "def (\n"),
 +            ("AST_DIV_FORBIDDEN", "x = 1 / 2\n"),
 +            ("AST_DIV_FORBIDDEN", "x /= 2\n"),
++            ("AST_FLOORDIV_FORBIDDEN", "x = 1 // 2\n"),
++            ("AST_FLOORDIV_FORBIDDEN", "x //= 2\n"),
 +            ("AST_POW_FORBIDDEN", "x = 2 ** -1\n"),
 +            ("AST_BARE_ASSERT", "assert True\n"),
++            ("AST_FORMAT_SPEC_FORBIDDEN", "x = f'{1:.3f}'\n"),
 +            ("AST_FLOAT_LITERAL", "x = 1.5\n"),
 +            ("AST_FLOAT_LITERAL", "x = 1j\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import math\n"),
@@ -1206,16 +1733,23 @@ index 0000000..f08747c
 +            ("AST_WILDCARD_IMPORT", "from os import *\n"),
 +            ("AST_FRACTION_ALIAS", "from fractions import Fraction as F\n"),
 +            ("AST_FRACTION_ALIAS", "from fractions import gcd\n"),
++            ("AST_FRACTION_REBIND", "from fractions import Fraction\nF = Fraction\nx = F('0.5')\n"),
++            ("AST_FRACTION_REBIND", "from fractions import Fraction\nF: object = Fraction\nx = F('0.5')\n"),
++            ("AST_FRACTION_REBIND", "from fractions import Fraction\nx = (F := Fraction)('0.5')\n"),
++            ("AST_FRACTION_REBIND", "from fractions import Fraction\nx = [Fraction][0]('0.5')\n"),
 +            ("AST_FORBIDDEN_NAME", "x = float(1)\n"),
 +            ("AST_FORBIDDEN_NAME", "x = pow(2, -1)\n"),
 +            ("AST_FORBIDDEN_NAME", "x = __import__('math')\n"),
 +            ("AST_FORBIDDEN_NAME", "k = 'float'\nx = getattr(__builtins__, k)(1)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = Fraction.from_float(1)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = (1).__truediv__(2)\n"),
++            ("AST_FORBIDDEN_ATTR", "x = (2).__pow__(-1)\n"),
++            ("AST_FORBIDDEN_ATTR", "x = (1).__float__()\n"),
 +            ("AST_FORBIDDEN_ATTR", "import sys\nm = sys.modules['math']\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = b.float(1)\n"),
 +            ("AST_FRACTION_ARGS", "x = Fraction(1)\n"),
 +            ("AST_FRACTION_ARGS", "x = Fraction(1, 2, k=3)\n"),
++            ("AST_FRACTION_ARGS", "a = (1,)\nb = 2\nx = Fraction(*a, b)\n"),
 +            ("AST_FRACTION_ARGS", "x = mod.Fraction('1.5')\n"),
 +            ("AST_FRACTION_STR", "x = Fraction('1', 2)\n"),
 +            ("AST_FRACTION_STR", "x = Fraction(b'1', 2)\n"),
@@ -1243,6 +1777,11 @@ index 0000000..f08747c
 +        self.assertCode("BAD_JSON", vm.canonical_json_bytes, {"x": object()})
 +        self.assertFalse(vm.is_hex64("z" * 64))
 +        self.assertFalse(vm.is_hex64(123))
++
++        # Integer digit-cap boundaries (kills <= vs < and sign stripping)
++        self.assertEqual(vm._parse_strict_json_int("9" * vm.MAX_JSON_INT_DIGITS), int("9" * vm.MAX_JSON_INT_DIGITS))
++        self.assertEqual(vm._parse_strict_json_int("-" + "9" * vm.MAX_JSON_INT_DIGITS), -int("9" * vm.MAX_JSON_INT_DIGITS))
++        self.assertCode("INT_DIGIT_LIMIT", vm._parse_strict_json_int, "9" * (vm.MAX_JSON_INT_DIGITS + 1))
 +
 +        # Independent FIPS 180-4 SHA-256 KAT ("abc")
 +        with tempfile.TemporaryDirectory() as td:
@@ -1288,6 +1827,11 @@ index 0000000..f08747c
 +        for good in good_values:
 +            self.assertFalse(vm.is_forbidden_energy_value(good), f"false positive on {good!r}")
 +
++        # ReDoS regression guard: linear-time on pathological punctuation
++        t0 = time.perf_counter()
++        self.assertFalse(vm.is_forbidden_energy_value("1" + "." * 10000))
++        self.assertLess(time.perf_counter() - t0, 0.05)
++
 +        self.assertFalse(
 +            vm.has_forbidden_energy_claim(
 +                {
@@ -1318,18 +1862,55 @@ index 0000000..f08747c
 +        ):
 +            self.assertTrue(vm.has_forbidden_energy_claim(bad_obj), f"must reject {bad_obj!r}")
 +
-+    def test_03_pure_z_monarch2_and_fwht_oracles(self) -> None:
++    def test_03_pure_z_monarch2_fwht_oracles_and_scale_tokens(self) -> None:
 +        o = vm.verify_monarch2_and_fwht_oracle()
 +        self.assertTrue(o["h256_involution_verified"])
++        self.assertEqual(o["bent4_scaled_norm_sq_multiplier"], 8)
++        self.assertEqual(o["bent4_kat_delta_vectors_verified"], 6)
 +        self.assertEqual(o["monarch1_reach_count"], 16)
 +        self.assertEqual(o["monarch2_full_reach_count"], 256)
 +        self.assertEqual(o["monarch2_bias_fp16_bytes"], 16896)
++
++        # Scale-token binding across kernel, bench, and BPB study script
++        k_txt = REPO_ROOT.joinpath(vm.KERNEL_CU_REL).read_text(encoding="utf-8")
++        b_txt = REPO_ROOT.joinpath(vm.BENCH_CU_REL).read_text(encoding="utf-8")
++        s_txt = REPO_ROOT.joinpath(vm.BPB_STUDY_SCRIPT_REL).read_text(encoding="utf-8")
++        sc = vm.verify_cuda_scale_tokens(k_txt, b_txt, s_txt)
++        self.assertEqual(sc["plain_fwht_scale_q"], "1/16")
++        self.assertEqual(sc["bent4_fwht_scale_sq_q"], "1/32")
++        self.assertEqual(sc["bent4_norm_sq_multiplier"], 8)
++        self.assertCode("CU_SCALE_TOKEN_MISSING", vm.verify_cuda_scale_tokens, "v *= 0.0625f;", b_txt, s_txt)
++        self.assertCode("BENCH_SCALE_TOKEN_MISSING", vm.verify_cuda_scale_tokens, k_txt, "acc * 0.0625;", s_txt)
++        self.assertCode("BPB_SCRIPT_SCALE_TOKEN_MISSING", vm.verify_cuda_scale_tokens, k_txt, b_txt, "0.0625")
 +
 +        self.assertCode("BAD_FWHT_LEN", vm.fwht256_plain_int, [0] * 16)
 +        self.assertCode("BAD_FWHT_LEN", vm.fwht256_bent4_int, [0] * 16)
 +        self.assertCode("BAD_MONARCH_LEN", vm.monarch16_stage_allones_int, [0] * 16)
 +        self.assertCode("ORACLE_H256_INVOLUTION", vm.verify_monarch2_and_fwht_oracle, plain_fn=lambda u: [0] * 256)
 +        self.assertCode("ORACLE_PARSEVAL_FAIL", vm.verify_monarch2_and_fwht_oracle, bent4_fn=lambda u: [0] * 256)
++
++        # Planted wrong isometric FWHTs (all satisfy Parseval; ALL MUST fail ORACLE_BENT4_KAT_FAIL!)
++        def _drop_bent4_signs(u):
++            buf = [0] * 256
++            for idx in range(256):
++                w, lane = idx >> 5, idx & 31
++                buf[idx] = u[((w ^ (lane & 7)) << 5) | lane]
++            return vm.fwht256_plain_int(buf)
++
++        def _drop_warp_xor(u):
++            buf = [0] * 256
++            for idx in range(256):
++                lane = idx & 31
++                b4 = ((lane & 3) & ((lane >> 2) & 3)).bit_count() & 1
++                buf[idx] = -u[idx] if b4 else u[idx]
++            return vm.fwht256_plain_int(buf)
++
++        self.assertCode("ORACLE_BENT4_KAT_FAIL", vm.verify_monarch2_and_fwht_oracle, bent4_fn=_drop_bent4_signs)
++        self.assertCode("ORACLE_BENT4_KAT_FAIL", vm.verify_monarch2_and_fwht_oracle, bent4_fn=_drop_warp_xor)
++        self.assertCode("ORACLE_BENT4_KAT_FAIL", vm.verify_monarch2_and_fwht_oracle, bent4_fn=lambda u: vm.fwht256_bent4_int(list(reversed(u))))
++        self.assertCode("ORACLE_BENT4_KAT_FAIL", vm.verify_monarch2_and_fwht_oracle, bent4_fn=lambda u: (lambda y: y[1:] + y[:1])(vm.fwht256_bent4_int(u)))
++        self.assertCode("ORACLE_BENT4_KAT_FAIL", vm.verify_monarch2_and_fwht_oracle, bent4_fn=lambda u: [-v for v in vm.fwht256_bent4_int(u)])
++
 +        self.assertCode("ORACLE_MONARCH2_REACH", vm.verify_monarch2_and_fwht_oracle, stage_fn=lambda u: [0] * 256)
 +        calls = {"n": 0}
 +        def _stage1_only(u):
@@ -1341,6 +1922,7 @@ index 0000000..f08747c
 +        summary = vm.verify_on_disk(REPO_ROOT)
 +        self.assertEqual(summary["status"], "PASS")
 +        self.assertEqual(summary["verdict"], "CONFIRMED")
++        self.assertTrue(summary["cuda_scale_binding"]["scale_tokens_verified"])
 +
 +        ptx = vm.load_strict_canonical_json(REPO_ROOT.joinpath(vm.PTXAS_RECEIPT_REL))
 +        res = vm.load_strict_canonical_json(REPO_ROOT.joinpath(vm.RESULTS_RECEIPT_REL))
@@ -1396,9 +1978,15 @@ index 0000000..f08747c
 +            ("RESULTS_HARDWARE", True, lambda d: d["hardware"].__setitem__("device", "")),
 +            ("RESULTS_BINDINGS", True, lambda d: d.__setitem__("source_bindings", [])),
 +            ("RESULTS_BINDING_PATHS", True, lambda d: d["source_bindings"].__setitem__("kernel_cu_path", "wrong.cu")),
++            ("RESULTS_BINDING_PATHS", True, lambda d: d["source_bindings"].__setitem__("bpb_study_script_path", "wrong.py")),
 +            ("RESULTS_CU_BIND", True, lambda d: d["source_bindings"].__setitem__("kernel_cu_sha256", "0" * 64)),
 +            ("RESULTS_PTX_BIND", True, lambda d: d["source_bindings"].__setitem__("ptxas_receipt_sha256", "0" * 64)),
 +            ("RESULTS_BENCH_SHA", True, lambda d: d["source_bindings"].__setitem__("bench_cu_sha256", "bad")),
++            ("RESULTS_BPB_SCRIPT_SHA", True, lambda d: d["source_bindings"].__setitem__("bpb_study_script_sha256", "bad")),
++            ("RESULTS_CORPUS_ID", True, lambda d: d["source_bindings"].__setitem__("corpus_id", "other")),
++            ("RESULTS_CORPUS_SHA", True, lambda d: d["source_bindings"].__setitem__("corpus_sha256", "bad")),
++            ("RESULTS_CORPUS_SHA", True, lambda d: d["source_bindings"].__setitem__("corpus_train_bin_sha256", "bad")),
++            ("RESULTS_CORPUS_SHA", True, lambda d: d["source_bindings"].__setitem__("corpus_eval_bin_sha256", "bad")),
 +            ("RESULTS_REF2B_POS", True, lambda d: d.__setitem__("unbiased_scalar_ref_bpb_q", "0/1")),
 +            ("RESULTS_SILICON", True, lambda d: d.__setitem__("silicon_sm86_bench", [])),
 +            ("RESULTS_PARITY_BOUND", True, lambda d: d["silicon_sm86_bench"].__setitem__("arm9_monarch2_bias_fp64_max_err_q", "1/100000")),
@@ -1406,6 +1994,11 @@ index 0000000..f08747c
 +            ("RESULTS_BPB", True, lambda d: d.__setitem__("utf8_bpb_study", [])),
 +            ("RESULTS_BPB_META", True, lambda d: d["utf8_bpb_study"].__setitem__("seeds", [42, 137, 999])),
 +            ("RESULTS_BPB_META", True, lambda d: d["utf8_bpb_study"].__setitem__("d_model", 256)),
++            ("RESULTS_BPB_META", True, lambda d: d["utf8_bpb_study"].__setitem__("eval_chunks", True)),
++            ("RESULTS_BPB_META", True, lambda d: d["utf8_bpb_study"].__setitem__("seq_len", True)),
++            ("RESULTS_BPB_META", True, lambda d: d["utf8_bpb_study"].__setitem__("batch_size", True)),
++            ("RESULTS_BPB_META", True, lambda d: d["utf8_bpb_study"].__setitem__("steps_per_seed", True)),
++            ("RESULTS_BPB_META", True, lambda d: (d["utf8_bpb_study"].__setitem__("eval_chunks", 0), d["utf8_bpb_study"].__setitem__("eval_bytes", 0))),
 +            ("RESULTS_BPB_META", True, lambda d: d["utf8_bpb_study"].__setitem__("eval_bytes", 1024)),
 +            ("RESULTS_BPB_META", True, lambda d: d["utf8_bpb_study"].__setitem__("tokens_per_seed", 1)),
 +            ("RESULTS_H256_BOUND", True, lambda d: d["utf8_bpb_study"].__setitem__("h256_ortho_fp64_max_err_q", "1/10")),
@@ -1448,6 +2041,7 @@ index 0000000..f08747c
 +            self.assertCode(code, vm.verify_results_receipt, r2, ptx)
 +
 +        self.assertCode("RESULTS_BENCH_DISK", vm.verify_results_receipt, res, ptx, expected_bench_cu_sha="0" * 64)
++        self.assertCode("RESULTS_BPB_SCRIPT_DISK", vm.verify_results_receipt, res, ptx, expected_bpb_script_sha="0" * 64)
 +
 +        # Boundary tests: parity=0/1, h256=1e-11, latency=3/1 (PASS) vs >3/1 (FALSIFIED)
 +        r_bnd = copy.deepcopy(res)
@@ -1518,7 +2112,18 @@ index 0000000..f08747c
 +        ptx_spill["nonzero_spill_kernels"] = 1
 +        self.assertCode("RESULTS_GATES_MISMATCH", vm.verify_results_receipt, res, ptx_spill)
 +
-+    def test_05_cli_and_on_disk_raw_byte_tamper_handling(self) -> None:
++    def test_05_cli_subprocess_and_on_disk_raw_byte_tamper_handling(self) -> None:
++        # Real isolated subprocess test verifying `if __name__ == "__main__":` & PASS CONFIRMED stdout
++        verifier_script = str(VERIFY_DIR.joinpath("verify_monarch2_fwht_head.py"))
++        proc_ok = subprocess.run(
++            [sys.executable, "-I", "-B", verifier_script, "--check", "--require-verdict", "CONFIRMED"],
++            capture_output=True,
++            text=True,
++            timeout=20,
++        )
++        self.assertEqual(proc_ok.returncode, 0)
++        self.assertIn("PASS CONFIRMED", proc_ok.stdout)
++
 +        buf = io.StringIO()
 +        with contextlib.redirect_stdout(buf):
 +            self.assertEqual(vm.main(["--check", "--require-verdict", "CONFIRMED", "--json"]), 0)
@@ -1543,11 +2148,30 @@ index 0000000..f08747c
 +                self.assertEqual(vm.main(["--check", "--repo-root", str(tdp)]), 2)
 +            self.assertEqual(json.loads(err.getvalue())["code"], "MISSING_FILE")
 +
-+            for rel in (vm.KERNEL_CU_REL, vm.BENCH_CU_REL, vm.PTXAS_RECEIPT_REL, vm.RESULTS_RECEIPT_REL):
++            for rel in (
++                vm.KERNEL_CU_REL,
++                vm.BENCH_CU_REL,
++                vm.BPB_STUDY_SCRIPT_REL,
++                vm.PTXAS_RECEIPT_REL,
++                vm.RESULTS_RECEIPT_REL,
++            ):
 +                dst = tdp.joinpath(rel)
 +                dst.parent.mkdir(parents=True, exist_ok=True)
 +                dst.write_bytes(REPO_ROOT.joinpath(rel).read_bytes())
 +            self.assertEqual(vm.verify_on_disk(tdp)["status"], "PASS")
++
++            # 4,400-digit integer JSON MUST exit RC=2 structured JSON (never uncaught RC=1 ValueError!)
++            huge_int_json = "{\n  \"x\": " + ("9" * 4400) + "\n}\n"
++            tdp.joinpath(vm.RESULTS_RECEIPT_REL).write_text(huge_int_json, encoding="ascii")
++            self.assertCode("INT_DIGIT_LIMIT", vm.verify_on_disk, tdp)
++            proc_huge = subprocess.run(
++                [sys.executable, "-I", "-B", verifier_script, "--check", "--repo-root", str(tdp)],
++                capture_output=True,
++                text=True,
++                timeout=20,
++            )
++            self.assertEqual(proc_huge.returncode, 2)
++            self.assertEqual(json.loads(proc_huge.stderr)["code"], "INT_DIGIT_LIMIT")
 +
 +            # Duplicate-key JSON bypass attempt fails closed!
 +            res_raw = REPO_ROOT.joinpath(vm.RESULTS_RECEIPT_REL).read_text(encoding="utf-8")
@@ -1570,8 +2194,11 @@ index 0000000..f08747c
 +                self.assertEqual(vm.main(["--check", "--repo-root", str(tdp)]), 2)
 +            self.assertEqual(json.loads(err2.getvalue())["code"], "READ_OR_PARSE_ERROR")
 +
-+            # Restore receipts and verify 1-byte tamper of either committed .cu file fails closed
++            # Restore receipts and verify 1-byte tamper of .cu or BPB study script fails closed
 +            tdp.joinpath(vm.RESULTS_RECEIPT_REL).write_bytes(REPO_ROOT.joinpath(vm.RESULTS_RECEIPT_REL).read_bytes())
++            tdp.joinpath(vm.BPB_STUDY_SCRIPT_REL).write_bytes(REPO_ROOT.joinpath(vm.BPB_STUDY_SCRIPT_REL).read_bytes() + b"\n")
++            self.assertCode("RESULTS_BPB_SCRIPT_DISK", vm.verify_on_disk, tdp)
++            tdp.joinpath(vm.BPB_STUDY_SCRIPT_REL).write_bytes(REPO_ROOT.joinpath(vm.BPB_STUDY_SCRIPT_REL).read_bytes())
 +            tdp.joinpath(vm.BENCH_CU_REL).write_bytes(REPO_ROOT.joinpath(vm.BENCH_CU_REL).read_bytes() + b"\n")
 +            self.assertCode("RESULTS_BENCH_DISK", vm.verify_on_disk, tdp)
 +            tdp.joinpath(vm.BENCH_CU_REL).write_bytes(REPO_ROOT.joinpath(vm.BENCH_CU_REL).read_bytes())
@@ -1583,31 +2210,40 @@ index 0000000..f08747c
 +    unittest.main()
 diff --git a/verify/verify_monarch2_fwht_head.py b/verify/verify_monarch2_fwht_head.py
 new file mode 100644
-index 0000000..67bc3af
+index 0000000..a0d50dc
 --- /dev/null
 +++ b/verify/verify_monarch2_fwht_head.py
-@@ -0,0 +1,826 @@
+@@ -0,0 +1,953 @@
 +#!/usr/bin/env python3
 +"""Pure-Q / Pure-Z Fail-Closed Verifier for Ampere sm_86 Monarch-2 + Byte-Bias FWHT Head.
 +
-+Zero-float, zero-ast.Div, pure-stdlib, self-bound on-disk verifier for:
-+  1. Strict canonical-JSON & duplicate-key-free loading with exact key allowlists and
-+     on-disk SHA-256 bindings across both CUDA sources and both JSON receipts (zero
-+     unbound external hashes; fails closed on any 1-byte tamper, duplicate key, extra
-+     key, whitespace/key-order edit, or trailing byte).
-+  2. Built-in pure-Q AST self-audit banning ast.Div, ast.Pow, ast.Assert, float/complex
-+     constants, float-producing imports/relative imports/wildcard imports, dunder float
-+     escapes (__truediv__, sys.modules, getattr, __builtins__), and aliased/str Fraction.
++Zero-float, zero-ast.Div, zero-ast.FloorDiv, pure-stdlib, self-bound on-disk verifier for:
++  1. Strict canonical-JSON & duplicate-key-free loading (with integer digit cap & ValueError
++     handling so 4,400-digit integers fail closed with RC=2 structured JSON) with exact key
++     allowlists and on-disk SHA-256 bindings across both CUDA sources, the standalone UTF-8
++     BPB study script, external corpus SHA-256 bindings, and both JSON receipts.
++  2. Built-in pure-Q AST self-audit banning ast.Div, ast.FloorDiv, ast.Pow, ast.Assert,
++     f-string format_spec, float/complex constants, float-producing/relative/wildcard imports,
++     dunder float escapes (__truediv__, __pow__, __float__, sys.modules, getattr, __builtins__),
++     local Fraction rebinding (F = Fraction, walrus, annotated), starred Fraction(*args),
++     and aliased/str Fraction.
 +  3. sm_86 ptxas & cuobjdump SASS zero-spill / exact register, barrier, SMEM, LDL, and
-+     STL verification (4/4 kernels, 0 B spills, 0 LDL/STL, --Werror all-warnings).
++     STL verification (4/4 kernels, 0 B spills, 0 LDL/STL, --Werror all-warnings) plus
++     on-disk CUDA/bench/study-script scale-constant binding (`0.0625f` orthonormal `1/16`
++     for plain `H_256` and `0.17677669529663688f` / `1/sqrt(32)` = `sqrt(8) * orthonormal`
++     for `bent4` `FWHT_256`, yielding `sum y^2 = 8 * sum u^2`).
 +  4. Exact pure-Z algebraic oracles: H_256 involution (H_256^2 = 256 I), FWHT_256 x bent4
-+     Parseval identity (sum y^2 = 256 sum u^2), and 1-stage (16/256) vs 2-stage (256/256)
-+     Monarch-16x16 bipartite reachability + exact FP16 byte count (16,896 B, 0 B HBM).
++     unscaled Parseval identity (sum y^2 = 256 sum u^2 -> 8 * sum u^2 at 1/sqrt(32) scale),
++     6 fixed known-answer delta -> signed-Hadamard multi-vector tests (rejecting sign-drop,
++     permutation-reversal, output-rotation, negation, and warp-XOR bugs), and 1-stage (16/256)
++     vs 2-stage (256/256) Monarch-16x16 bipartite reachability + exact FP16 byte count
++     (16,896 B, 0 B HBM).
 +  5. Exact pure-Q recomputation of 6-arm x 3-seed UTF-8 BPB means (with strict seed order
-+     alignment), FP16 quantization deltas, lifts over unbiased scalar & byte-bias baselines,
-+     matched-byte rank-16 low-rank beat, dense gap closure fraction, gates G1/G2, and
-+     overall verdict (--require-verdict).
-+  6. Fail-closed uncontrolled-laptop energy/power telemetry guard (83/83 bad / 50/50 good).
++     alignment and strict int metadata checks), FP16 quantization deltas, lifts over unbiased
++     scalar & byte-bias baselines, matched-byte rank-16 low-rank beat, dense gap closure
++     fraction, gates G1/G2, and overall verdict (--require-verdict).
++  6. Fail-closed linear-time (ReDoS-free) uncontrolled-laptop energy/power telemetry guard
++     (83/83 bad / 50/50 good).
 +
 +SPDX-License-Identifier: Apache-2.0
 +"""
@@ -1637,8 +2273,16 @@ index 0000000..67bc3af
 +
 +KERNEL_CU_REL = "cuda/sm86/holosphere_monarch2_fwht_head_sm86.cu"
 +BENCH_CU_REL = "cuda/sm86/holosphere_monarch2_fwht_head_bench.cu"
++BPB_STUDY_SCRIPT_REL = "cuda/sm86/monarch2_fwht_head_bpb_study.py"
 +PTXAS_RECEIPT_REL = "receipts/monarch2_fwht_head_ptxas_receipt.json"
 +RESULTS_RECEIPT_REL = "receipts/monarch2_fwht_head_results.json"
++EXPECTED_CORPUS_ID = "holosphere-v3-flagship-corpus"
++MAX_JSON_INT_DIGITS = 1024
++
++_KERNEL_REQUIRED_SCALE_TOKENS: Tuple[str, ...] = ("0.0625f", "0.17677669529663688f")
++_BENCH_REQUIRED_SCALE_TOKENS: Tuple[str, ...] = ("0.0625", "1.0 / std::sqrt(32.0)")
++_BPB_SCRIPT_REQUIRED_SCALE_TOKENS: Tuple[str, ...] = ("0.0625", "1.0 / math.sqrt(32.0)")
++_KAT_DELTA_INDICES: Tuple[int, ...] = (0, 5, 15, 37, 74, 250)
 +
 +ARM2B_BIAS_SYMBOL = "_ZN24holosphere_monarch2_head31holosphere_arm2b_bias_514b_sm86EPKfPK6__halfS4_Pf"
 +ARM5_BIAS_SYMBOL = "_ZN24holosphere_monarch2_head32holosphere_arm5_bias_2p5kib_sm86EPKfPK7__half2S4_PK6__halfPf"
@@ -1678,6 +2322,8 @@ index 0000000..67bc3af
 +_SOURCE_BINDINGS_KEYS: frozenset[str] = frozenset(
 +    {
 +        "kernel_cu_path", "kernel_cu_sha256", "bench_cu_path", "bench_cu_sha256",
++        "bpb_study_script_path", "bpb_study_script_sha256",
++        "corpus_id", "corpus_sha256", "corpus_train_bin_sha256", "corpus_eval_bin_sha256",
 +        "ptxas_receipt_path", "ptxas_receipt_sha256",
 +    }
 +)
@@ -1695,6 +2341,11 @@ index 0000000..67bc3af
 +        "batch_size", "seq_len", "steps_per_seed", "tokens_per_seed",
 +        "eval_chunks", "eval_bytes", "seeds", "h256_ortho_fp64_max_err_q", "arms",
 +    }
++)
++_BPB_POS_INT_KEYS: Tuple[str, ...] = (
++    "d_model", "d_ff", "n_heads", "n_layers",
++    "batch_size", "seq_len", "steps_per_seed",
++    "eval_chunks", "eval_bytes", "tokens_per_seed",
 +)
 +_ARM_KEYS: frozenset[str] = frozenset(
 +    {"head_params", "head_fp16_bytes", "hbm_vocab_table_bytes", "total_params", "mean_eval_bpb_q", "seeds"}
@@ -1776,7 +2427,8 @@ index 0000000..67bc3af
 +_ENERGY_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
 +_ENERGY_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
 +_ENERGY_SEP = r"[^a-z0-9]*"
-+_ENERGY_NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
++# Disjoint tail (never ends in '.' or ',') so _ENERGY_NUM + _ENERGY_SEP is ReDoS-free
++_ENERGY_NUM = r"\d+(?:[.,]\d+)*(?:e[+-]?\d+)?"
 +_FORBIDDEN_ENERGY_VALUE_RE = re.compile(
 +    "(?:"
 +    rf"{_ENERGY_NUM}{_ENERGY_SEP}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}(?![a-z0-9])(?!/\s)"
@@ -1828,15 +2480,26 @@ index 0000000..67bc3af
 +    raise Monarch2HeadVerifyError("NON_FINITE_JSON", f"non-finite constant: {token!r}")
 +
 +
++def _parse_strict_json_int(token: str) -> int:
++    digits = token[1:] if token.startswith("-") else token
++    require_ok(len(digits) <= MAX_JSON_INT_DIGITS, "INT_DIGIT_LIMIT", f"digits={len(digits)}")
++    return int(token)
++
++
 +def load_strict_canonical_json(path: Path) -> Any:
 +    require_ok(path.is_file(), "MISSING_FILE", path.name)
-+    raw_bytes = path.read_bytes()
 +    try:
++        raw_bytes = path.read_bytes()
 +        text = raw_bytes.decode("ascii")
-+        parsed = json.loads(text, object_pairs_hook=_no_dup_object_pairs, parse_constant=_reject_non_finite)
++        parsed = json.loads(
++            text,
++            object_pairs_hook=_no_dup_object_pairs,
++            parse_constant=_reject_non_finite,
++            parse_int=_parse_strict_json_int,
++        )
 +    except Monarch2HeadVerifyError:
 +        raise
-+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
++    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
 +        raise Monarch2HeadVerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
 +    expected_raw = (json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n").encode("ascii")
 +    require_ok(raw_bytes == expected_raw, "RAW_JSON_NOT_CANONICAL", f"non-canonical bytes in {path.name}")
@@ -1844,15 +2507,34 @@ index 0000000..67bc3af
 +
 +
 +def verify_pure_q_ast(source_text: str) -> None:
-+    """Enforce zero-float, zero-ast.Div, zero-ast.Pow, zero-assert, and zero-escape discipline."""
++    """Enforce zero-float, zero-ast.Div, zero-ast.FloorDiv, zero-ast.Pow, zero-assert, and zero-escape discipline."""
 +    try:
 +        tree = ast.parse(source_text)
 +    except SyntaxError as exc:
 +        raise Monarch2HeadVerifyError("AST_SYNTAX_ERROR", str(exc)) from exc
++
++    allowed_fraction_name_ids: set[int] = set()
++    annotation_node_ids: set[int] = set()
++    for node in ast.walk(tree):
++        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Fraction":
++            allowed_fraction_name_ids.add(id(node.func))
++        if isinstance(node, ast.arg) and node.annotation is not None:
++            for sub in ast.walk(node.annotation):
++                annotation_node_ids.add(id(sub))
++        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns is not None:
++            for sub in ast.walk(node.returns):
++                annotation_node_ids.add(id(sub))
++        if isinstance(node, ast.AnnAssign) and node.annotation is not None:
++            for sub in ast.walk(node.annotation):
++                annotation_node_ids.add(id(sub))
++
 +    for node in ast.walk(tree):
 +        require_ok(not isinstance(node, ast.Div), "AST_DIV_FORBIDDEN", "ast.Div forbidden")
++        require_ok(not isinstance(node, ast.FloorDiv), "AST_FLOORDIV_FORBIDDEN", "ast.FloorDiv forbidden")
 +        require_ok(not isinstance(node, ast.Pow), "AST_POW_FORBIDDEN", "ast.Pow forbidden")
 +        require_ok(not isinstance(node, ast.Assert), "AST_BARE_ASSERT", "ast.Assert forbidden")
++        if isinstance(node, ast.FormattedValue):
++            require_ok(node.format_spec is None, "AST_FORMAT_SPEC_FORBIDDEN", "f-string format_spec forbidden")
 +        if isinstance(node, ast.Constant):
 +            tname = type(node.value).__name__
 +            require_ok(tname not in ("float", "complex"), "AST_FLOAT_LITERAL", f"literal {tname}")
@@ -1870,13 +2552,25 @@ index 0000000..67bc3af
 +                    require_ok(alias.name == "Fraction" and alias.asname is None, "AST_FRACTION_ALIAS", alias.name)
 +        if isinstance(node, ast.Name):
 +            require_ok(node.id not in _FORBIDDEN_AST_NAMES, "AST_FORBIDDEN_NAME", node.id)
++            if node.id == "Fraction":
++                require_ok(
++                    id(node) in allowed_fraction_name_ids or id(node) in annotation_node_ids,
++                    "AST_FRACTION_REBIND",
++                    "Fraction may only be called directly or used in type annotations",
++                )
 +        if isinstance(node, ast.Attribute):
 +            require_ok(node.attr not in _FORBIDDEN_AST_ATTRS, "AST_FORBIDDEN_ATTR", node.attr)
 +        if isinstance(node, ast.Call):
 +            if (isinstance(node.func, ast.Name) and node.func.id == "Fraction") or (
 +                isinstance(node.func, ast.Attribute) and node.func.attr == "Fraction"
 +            ):
-+                require_ok(len(node.args) == 2 and not node.keywords, "AST_FRACTION_ARGS", "Fraction requires 2 int args")
++                require_ok(
++                    len(node.args) == 2
++                    and not node.keywords
++                    and not any(isinstance(arg, ast.Starred) for arg in node.args),
++                    "AST_FRACTION_ARGS",
++                    "Fraction requires 2 non-starred positional int args",
++                )
 +                for arg in node.args:
 +                    require_ok(
 +                        not isinstance(arg, ast.JoinedStr)
@@ -2022,6 +2716,7 @@ index 0000000..67bc3af
 +
 +
 +def fwht256_bent4_int(u256: Sequence[int]) -> List[int]:
++    """Unscaled integer FWHT_256 x bent4 (CUDA kernel scales output by 1/sqrt(32), giving sum y^2 = 8 * sum u^2)."""
 +    require_ok(len(u256) == 256, "BAD_FWHT_LEN", f"len={len(u256)}")
 +    buf: List[int] = [0] * 256
 +    for idx in range(256):
@@ -2046,13 +2741,29 @@ index 0000000..67bc3af
 +    return z_out
 +
 +
++def verify_cuda_scale_tokens(kernel_src: str, bench_src: str, bpb_script_src: str) -> Dict[str, Any]:
++    """Verify exact scaling literals across CUDA kernel, FP64 bench, and PyTorch BPB study script."""
++    for tok in _KERNEL_REQUIRED_SCALE_TOKENS:
++        require_ok(tok in kernel_src, "CU_SCALE_TOKEN_MISSING", f"kernel missing {tok!r}")
++    for tok in _BENCH_REQUIRED_SCALE_TOKENS:
++        require_ok(tok in bench_src, "BENCH_SCALE_TOKEN_MISSING", f"bench missing {tok!r}")
++    for tok in _BPB_SCRIPT_REQUIRED_SCALE_TOKENS:
++        require_ok(tok in bpb_script_src, "BPB_SCRIPT_SCALE_TOKEN_MISSING", f"bpb script missing {tok!r}")
++    return {
++        "plain_fwht_scale_q": "1/16",
++        "bent4_fwht_scale_sq_q": "1/32",
++        "bent4_norm_sq_multiplier": 8,
++        "scale_tokens_verified": True,
++    }
++
++
 +def verify_monarch2_and_fwht_oracle(
 +    *,
 +    plain_fn: Any = fwht256_plain_int,
 +    bent4_fn: Any = fwht256_bent4_int,
 +    stage_fn: Any = monarch16_stage_allones_int,
 +) -> Dict[str, Any]:
-+    """Certify H_256 involution, FWHT_256 x bent4 Parseval, and 1-stage (16) vs 2-stage (256) reach."""
++    """Certify H_256 involution, FWHT_256 x bent4 Parseval + 6 delta KAT columns, and Monarch reach."""
 +    u = [((i * 19 + 3) % 11) - 5 for i in range(256)]
 +    h1 = plain_fn(u)
 +    h2 = plain_fn(h1)
@@ -2062,6 +2773,16 @@ index 0000000..67bc3af
 +    energy_u = sum(x * x for x in u)
 +    energy_y = sum(v * v for v in y)
 +    require_ok(energy_y == 256 * energy_u, "ORACLE_PARSEVAL_FAIL", "Parseval mismatch")
++
++    # Known-answer delta -> signed-Hadamard multi-vector tests (blocks sign-drop, reversal, rotation, negation, warp-XOR drop)
++    for src_pos in _KAT_DELTA_INDICES:
++        delta = [1 if i == src_pos else 0 for i in range(256)]
++        got_col = bent4_fn(delta)
++        lane = src_pos & 31
++        db = src_pos ^ ((lane & 7) << 5)
++        b4 = ((lane & 3) & ((lane >> 2) & 3)).bit_count() & 1
++        exp_col = [-1 if (((tok & db).bit_count() ^ b4) & 1) else 1 for tok in range(256)]
++        require_ok(got_col == exp_col, "ORACLE_BENT4_KAT_FAIL", f"delta s={src_pos} mismatch")
 +
 +    e0 = [1 if i == 0 else 0 for i in range(256)]
 +    z1 = stage_fn(e0)
@@ -2073,6 +2794,8 @@ index 0000000..67bc3af
 +        "h256_involution_verified": True,
 +        "bent4_parseval_input_l2_sq": energy_u,
 +        "bent4_parseval_output_l2_sq": energy_y,
++        "bent4_scaled_norm_sq_multiplier": 8,
++        "bent4_kat_delta_vectors_verified": len(_KAT_DELTA_INDICES),
 +        "monarch1_reach_count": stage1_reach,
 +        "monarch2_full_reach_count": stage2_reach,
 +        "monarch2_bias_param_count": 8448,
@@ -2146,6 +2869,7 @@ index 0000000..67bc3af
 +    ptx: Dict[str, Any],
 +    *,
 +    expected_bench_cu_sha: Optional[str] = None,
++    expected_bpb_script_sha: Optional[str] = None,
 +) -> Dict[str, Any]:
 +    require_ok(type(res) is dict, "RESULTS_TYPE", "results must be dict")
 +    require_ok(res.get("schema") == SCHEMA_RESULTS, "RESULTS_SCHEMA", "bad results schema")
@@ -2178,6 +2902,7 @@ index 0000000..67bc3af
 +    require_ok(
 +        sb["kernel_cu_path"] == KERNEL_CU_REL
 +        and sb["bench_cu_path"] == BENCH_CU_REL
++        and sb["bpb_study_script_path"] == BPB_STUDY_SCRIPT_REL
 +        and sb["ptxas_receipt_path"] == PTXAS_RECEIPT_REL,
 +        "RESULTS_BINDING_PATHS",
 +        "unexpected source binding paths",
@@ -2187,6 +2912,21 @@ index 0000000..67bc3af
 +    require_ok(is_hex64(sb["bench_cu_sha256"]), "RESULTS_BENCH_SHA", "bad bench_cu_sha256")
 +    if expected_bench_cu_sha is not None:
 +        require_ok(sb["bench_cu_sha256"] == expected_bench_cu_sha, "RESULTS_BENCH_DISK", "bench cu disk mismatch")
++    require_ok(is_hex64(sb["bpb_study_script_sha256"]), "RESULTS_BPB_SCRIPT_SHA", "bad bpb_study_script_sha256")
++    if expected_bpb_script_sha is not None:
++        require_ok(
++            sb["bpb_study_script_sha256"] == expected_bpb_script_sha,
++            "RESULTS_BPB_SCRIPT_DISK",
++            "bpb study script disk mismatch",
++        )
++    require_ok(sb["corpus_id"] == EXPECTED_CORPUS_ID, "RESULTS_CORPUS_ID", "unexpected corpus_id")
++    require_ok(
++        is_hex64(sb["corpus_sha256"])
++        and is_hex64(sb["corpus_train_bin_sha256"])
++        and is_hex64(sb["corpus_eval_bin_sha256"]),
++        "RESULTS_CORPUS_SHA",
++        "bad corpus sha256 bindings",
++    )
 +
 +    ref2b = parse_q(res["unbiased_scalar_ref_bpb_q"], code="RESULTS_REF2B")
 +    require_ok(ref2b > Fraction(0, 1), "RESULTS_REF2B_POS", "ref2b must be > 0")
@@ -2213,10 +2953,9 @@ index 0000000..67bc3af
 +        type(expected_seeds) is list
 +        and expected_seeds == [42, 137, 2026]
 +        and all(is_strict_int(s) for s in expected_seeds)
++        and all(is_strict_int(bpb[k]) and bpb[k] > 0 for k in _BPB_POS_INT_KEYS)
 +        and bpb["d_model"] == 512
-+        and is_strict_int(bpb["eval_bytes"])
 +        and bpb["eval_bytes"] == bpb["eval_chunks"] * bpb["seq_len"]
-+        and bpb["eval_bytes"] > 0
 +        and bpb["tokens_per_seed"] == bpb["batch_size"] * bpb["seq_len"] * bpb["steps_per_seed"],
 +        "RESULTS_BPB_META",
 +        "invalid bpb study metadata",
@@ -2353,16 +3092,28 @@ index 0000000..67bc3af
 +    verify_pure_q_ast(Path(__file__).resolve().read_text(encoding="utf-8"))
 +    kernel_cu = repo_root.joinpath(KERNEL_CU_REL)
 +    bench_cu = repo_root.joinpath(BENCH_CU_REL)
++    bpb_script = repo_root.joinpath(BPB_STUDY_SCRIPT_REL)
 +    ptx_path = repo_root.joinpath(PTXAS_RECEIPT_REL)
 +    res_path = repo_root.joinpath(RESULTS_RECEIPT_REL)
 +
 +    kernel_sha = sha256_file(kernel_cu)
 +    bench_sha = sha256_file(bench_cu)
++    bpb_script_sha = sha256_file(bpb_script)
++    scale_binding = verify_cuda_scale_tokens(
++        kernel_cu.read_text(encoding="utf-8"),
++        bench_cu.read_text(encoding="utf-8"),
++        bpb_script.read_text(encoding="utf-8"),
++    )
 +    ptx = load_strict_canonical_json(ptx_path)
 +    res = load_strict_canonical_json(res_path)
 +
 +    verify_ptxas_receipt(ptx, expected_cu_sha=kernel_sha)
-+    verify_results_receipt(res, ptx, expected_bench_cu_sha=bench_sha)
++    verify_results_receipt(
++        res,
++        ptx,
++        expected_bench_cu_sha=bench_sha,
++        expected_bpb_script_sha=bpb_script_sha,
++    )
 +    oracle = verify_monarch2_and_fwht_oracle()
 +
 +    summary: Dict[str, Any] = {
@@ -2373,10 +3124,13 @@ index 0000000..67bc3af
 +        "gates": res["gates"],
 +        "kernel_cu_sha256": kernel_sha,
 +        "bench_cu_sha256": bench_sha,
++        "bpb_study_script_sha256": bpb_script_sha,
++        "corpus_sha256": res["source_bindings"]["corpus_sha256"],
 +        "ptxas_file_sha256": sha256_file(ptx_path),
 +        "results_file_sha256": sha256_file(res_path),
 +        "ptxas_receipt_sha256": ptx["receipt_sha256"],
 +        "result_sha256": res["result_sha256"],
++        "cuda_scale_binding": scale_binding,
 +        "monarch2_fwht_oracle": oracle,
 +    }
 +    summary["summary_sha256"] = canonical_sha256(summary)
