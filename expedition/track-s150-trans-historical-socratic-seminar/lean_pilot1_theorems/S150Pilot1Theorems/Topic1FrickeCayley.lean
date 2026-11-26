@@ -15,19 +15,20 @@ namespace S150Pilot1Theorems
 def frickeDisc (a b x y z : Int) : Int :=
   4 * a * b - b * x * x - a * y * y - z * z + x * y * z
 
+private def frickeDiscE (pa pb px py pz : PExpr) : PExpr :=
+  4 * pa * pb - pb * px * px - pa * py * py - pz * pz + px * py * pz
+
+private def hom16Pair : PExpr × PExpr :=
+  let va := PExpr.var 0; let vb := PExpr.var 1
+  let vx := PExpr.var 2; let vy := PExpr.var 3; let vz := PExpr.var 4
+  (frickeDiscE (4 * va) (4 * vb) (2 * vx) (2 * vy) (4 * vz),
+   16 * frickeDiscE va vb vx vy vz)
+
 /-- Exact homogeneity under doubled Hurwitz coordinates:
     `kappa(4a, 4b, 2x, 2y, 4z) = 16 * kappa(a, b, x, y, z)`. -/
 theorem t1_fricke_homogeneity_16 (a b x y z : Int) :
-    frickeDisc (4 * a) (4 * b) (2 * x) (2 * y) (4 * z) = 16 * frickeDisc a b x y z := by
-  let env := [a, b, x, y, z]
-  let va := PExpr.var 0; let vb := PExpr.var 1
-  let vx := PExpr.var 2; let vy := PExpr.var 3; let vz := PExpr.var 4
-  let disc (pa pb px py pz : PExpr) : PExpr :=
-    4 * pa * pb - pb * px * px - pa * py * py - pz * pz + px * py * pz
-  exact poly_eq_of_norm_eq env
-    (disc (4 * va) (4 * vb) (2 * vx) (2 * vy) (4 * vz))
-    (16 * disc va vb vx vy vz)
-    rfl
+    frickeDisc (4 * a) (4 * b) (2 * x) (2 * y) (4 * z) = 16 * frickeDisc a b x y z :=
+  poly_eq_of_norm_eq [a, b, x, y, z] hom16Pair.1 hom16Pair.2 rfl
 
 /-! ### Part 1A: Definite Hurwitz / `SU(2)` Quaternion Order Side -/
 
@@ -60,6 +61,51 @@ def crossSq3 (p q : Quat4Z) : Int :=
   let cz := p.x * q.y - p.y * q.x
   cx * cx + cy * cy + cz * cz
 
+private abbrev QuatE := PExpr × PExpr × PExpr × PExpr
+
+private def qmulE (p q : QuatE) : QuatE :=
+  (p.1 * q.1     - p.2.1 * q.2.1   - p.2.2.1 * q.2.2.1 - p.2.2.2 * q.2.2.2,
+   p.1 * q.2.1   + p.2.1 * q.1     + p.2.2.1 * q.2.2.2 - p.2.2.2 * q.2.2.1,
+   p.1 * q.2.2.1 - p.2.1 * q.2.2.2 + p.2.2.1 * q.1     + p.2.2.2 * q.2.1,
+   p.1 * q.2.2.2 + p.2.1 * q.2.2.1 - p.2.2.1 * q.2.1   + p.2.2.2 * q.1)
+
+private def qconjE (q : QuatE) : QuatE := (q.1, -q.2.1, -q.2.2.1, -q.2.2.2)
+
+private def qnormE (q : QuatE) : PExpr :=
+  q.1 * q.1 + q.2.1 * q.2.1 + q.2.2.1 * q.2.2.1 + q.2.2.2 * q.2.2.2
+
+private def qdotE (p q : QuatE) : PExpr :=
+  p.1 * q.1 + p.2.1 * q.2.1 + p.2.2.1 * q.2.2.1 + p.2.2.2 * q.2.2.2
+
+private def qsubE (p q : QuatE) : QuatE :=
+  (p.1 - q.1, p.2.1 - q.2.1, p.2.2.1 - q.2.2.1, p.2.2.2 - q.2.2.2)
+
+private def crossSq3E (p q : QuatE) : PExpr :=
+  let cx := p.2.2.1 * q.2.2.2 - p.2.2.2 * q.2.2.1
+  let cy := p.2.2.2 * q.2.1   - p.2.1   * q.2.2.2
+  let cz := p.2.1   * q.2.2.1 - p.2.2.1 * q.2.1
+  cx * cx + cy * cy + cz * cz
+
+private def lagrange3Pair : PExpr × PExpr :=
+  let ax := PExpr.var 0; let ay := PExpr.var 1; let az := PExpr.var 2
+  let bx := PExpr.var 3; let by_ := PExpr.var 4; let bz := PExpr.var 5
+  let na3 := ax*ax + ay*ay + az*az
+  let nb3 := bx*bx + by_*by_ + bz*bz
+  let dt3 := ax*bx + ay*by_ + az*bz
+  let cx := ay*bz - az*by_; let cy := az*bx - ax*bz; let cz := ax*by_ - ay*bx
+  (na3 * nb3 - dt3 * dt3, cx*cx + cy*cy + cz*cz)
+
+private def frickeToLagrangePair : PExpr × PExpr :=
+  let aw := PExpr.var 0; let bw := PExpr.var 1
+  let na3 := PExpr.var 2; let nb3 := PExpr.var 3; let dt3 := PExpr.var 4
+  (frickeDiscE (aw*aw + na3) (bw*bw + nb3) (2*aw) (2*bw) (2*(aw*bw - dt3)),
+   4 * (na3 * nb3 - dt3 * dt3))
+
+private def commNormToCrossPair : PExpr × PExpr :=
+  let a : QuatE := (.var 0, .var 1, .var 2, .var 3)
+  let b : QuatE := (.var 4, .var 5, .var 6, .var 7)
+  (qnormE (qsubE (qmulE a b) (qmulE b a)), 4 * crossSq3E a b)
+
 /-- **Definite Fricke–Quaternion Commutator Identity**:
     For all doubled-coordinate quaternions `A, B ∈ Z^4`,
     `frickeDisc ||A||^2 ||B||^2 (2*A.w) (2*B.w) (2*(AB).w) = ||AB - BA||^2 = 4 * ||A_vec × B_vec||^2`. -/
@@ -69,21 +115,35 @@ theorem t1_fricke_definite_commutator_exact (A B : Quat4Z) :
     let z2 := (quatMul4 A B).w
     frickeDisc nA nB (2 * A.w) (2 * B.w) (2 * z2) = quatNormSq4 (quatSub4 (quatMul4 A B) (quatMul4 B A)) ∧
     quatNormSq4 (quatSub4 (quatMul4 A B) (quatMul4 B A)) = 4 * crossSq3 A B := by
-  let env := [A.w, A.x, A.y, A.z, B.w, B.x, B.y, B.z]
-  let a0 := PExpr.var 0; let a1 := PExpr.var 1; let a2 := PExpr.var 2; let a3 := PExpr.var 3
-  let b0 := PExpr.var 4; let b1 := PExpr.var 5; let b2 := PExpr.var 6; let b3 := PExpr.var 7
-  let pnA := a0*a0 + a1*a1 + a2*a2 + a3*a3
-  let pnB := b0*b0 + b1*b1 + b2*b2 + b3*b3
-  let pz2 := a0*b0 - a1*b1 - a2*b2 - a3*b3
-  let px := 2 * a0; let py := 2 * b0; let pz := 2 * pz2
-  let lhs := 4 * pnA * pnB - pnB * px * px - pnA * py * py - pz * pz + px * py * pz
-  let d1 := (a0*b1 + a1*b0 + a2*b3 - a3*b2) - (b0*a1 + b1*a0 + b2*a3 - b3*a2)
-  let d2 := (a0*b2 - a1*b3 + a2*b0 + a3*b1) - (b0*a2 - b1*a3 + b2*a0 + b3*a1)
-  let d3 := (a0*b3 + a1*b2 - a2*b1 + a3*b0) - (b0*a3 + b1*a2 - b2*a1 + b3*a0)
-  let mid := (pz2 - (b0*a0 - b1*a1 - b2*a2 - b3*a3)) * (pz2 - (b0*a0 - b1*a1 - b2*a2 - b3*a3)) + d1*d1 + d2*d2 + d3*d3
-  let cx := a2*b3 - a3*b2; let cy := a3*b1 - a1*b3; let cz := a1*b2 - a2*b1
-  let rhs := 4 * (cx*cx + cy*cy + cz*cz)
-  exact ⟨poly_eq_of_norm_eq env lhs mid rfl, poly_eq_of_norm_eq env mid rhs rfl⟩
+  dsimp only
+  let na3 := A.x*A.x + A.y*A.y + A.z*A.z
+  let nb3 := B.x*B.x + B.y*B.y + B.z*B.z
+  let dt3 := A.x*B.x + A.y*B.y + A.z*B.z
+  have hnA : quatNormSq4 A = A.w * A.w + na3 := by
+    unfold quatNormSq4; omega
+  have hnB : quatNormSq4 B = B.w * B.w + nb3 := by
+    unfold quatNormSq4; omega
+  have hz2 : (quatMul4 A B).w = A.w * B.w - dt3 := by
+    unfold quatMul4; dsimp only; omega
+  have hlag : na3 * nb3 - dt3 * dt3 = crossSq3 A B :=
+    poly_eq_of_norm_eq [A.x, A.y, A.z, B.x, B.y, B.z] lagrange3Pair.1 lagrange3Pair.2 rfl
+  have hfr : frickeDisc (A.w * A.w + na3) (B.w * B.w + nb3) (2 * A.w) (2 * B.w) (2 * (A.w * B.w - dt3)) =
+      4 * (na3 * nb3 - dt3 * dt3) :=
+    poly_eq_of_norm_eq [A.w, B.w, na3, nb3, dt3] frickeToLagrangePair.1 frickeToLagrangePair.2 rfl
+  have hcomm : quatNormSq4 (quatSub4 (quatMul4 A B) (quatMul4 B A)) = 4 * crossSq3 A B :=
+    poly_eq_of_norm_eq [A.w, A.x, A.y, A.z, B.w, B.x, B.y, B.z] commNormToCrossPair.1 commNormToCrossPair.2 rfl
+  rw [hnA, hnB, hz2, hfr, hlag, hcomm]
+  exact ⟨rfl, rfl⟩
+
+private def groupCommW_eq_dot_Pair : PExpr × PExpr :=
+  let a : QuatE := (.var 0, .var 1, .var 2, .var 3)
+  let b : QuatE := (.var 4, .var 5, .var 6, .var 7)
+  ((qmulE (qmulE a b) (qmulE (qconjE a) (qconjE b))).1, qdotE (qmulE a b) (qmulE b a))
+
+private def dotAB_BA_Pair : PExpr × PExpr :=
+  let a : QuatE := (.var 0, .var 1, .var 2, .var 3)
+  let b : QuatE := (.var 4, .var 5, .var 6, .var 7)
+  (qdotE (qmulE a b) (qmulE b a), qnormE a * qnormE b - 2 * crossSq3E a b)
 
 /-- **Multiplicative Group-Commutator Scalar Part & Norm Law**:
     `Re(A B conj(A) conj(B)) = ||A||^2 ||B||^2 - 2 * ||A_vec × B_vec||^2`, so in Hurwitz
@@ -95,34 +155,25 @@ theorem t1_hurwitz_group_commutator_trace (A B : Quat4Z) :
     quatDot4 (quatMul4 A B) (quatMul4 B A) =
       quatNormSq4 A * quatNormSq4 B - 2 * crossSq3 A B := by
   let env := [A.w, A.x, A.y, A.z, B.w, B.x, B.y, B.z]
-  let a0 := PExpr.var 0; let a1 := PExpr.var 1; let a2 := PExpr.var 2; let a3 := PExpr.var 3
-  let b0 := PExpr.var 4; let b1 := PExpr.var 5; let b2 := PExpr.var 6; let b3 := PExpr.var 7
-  let ab0 := a0*b0 - a1*b1 - a2*b2 - a3*b3
-  let ab1 := a0*b1 + a1*b0 + a2*b3 - a3*b2
-  let ab2 := a0*b2 - a1*b3 + a2*b0 + a3*b1
-  let ab3 := a0*b3 + a1*b2 - a2*b1 + a3*b0
-  let ba0 := b0*a0 - b1*a1 - b2*a2 - b3*a3
-  let ba1 := b0*a1 + b1*a0 + b2*a3 - b3*a2
-  let ba2 := b0*a2 - b1*a3 + b2*a0 + b3*a1
-  let ba3 := b0*a3 + b1*a2 - b2*a1 + b3*a0
-  let ca0 := a0; let ca1 := -a1; let ca2 := -a2; let ca3 := -a3
-  let cb0 := b0; let cb1 := -b1; let cb2 := -b2; let cb3 := -b3
-  let cab0 := ca0*cb0 - ca1*cb1 - ca2*cb2 - ca3*cb3
-  let cab1 := ca0*cb1 + ca1*cb0 + ca2*cb3 - ca3*cb2
-  let cab2 := ca0*cb2 - ca1*cb3 + ca2*cb0 + ca3*cb1
-  let cab3 := ca0*cb3 + ca1*cb2 - ca2*cb1 + ca3*cb0
-  let lhs1 := ab0*cab0 - ab1*cab1 - ab2*cab2 - ab3*cab3
-  let lhs2 := ab0*ba0 + ab1*ba1 + ab2*ba2 + ab3*ba3
-  let pnA := a0*a0 + a1*a1 + a2*a2 + a3*a3
-  let pnB := b0*b0 + b1*b1 + b2*b2 + b3*b3
-  let cx := a2*b3 - a3*b2; let cy := a3*b1 - a1*b3; let cz := a1*b2 - a2*b1
-  let rhs := pnA * pnB - 2 * (cx*cx + cy*cy + cz*cz)
-  exact ⟨poly_eq_of_norm_eq env lhs1 rhs rfl, poly_eq_of_norm_eq env lhs2 rhs rfl⟩
+  have h1 : (quatMul4 (quatMul4 A B) (quatMul4 (quatConj4 A) (quatConj4 B))).w =
+      quatDot4 (quatMul4 A B) (quatMul4 B A) :=
+    poly_eq_of_norm_eq env groupCommW_eq_dot_Pair.1 groupCommW_eq_dot_Pair.2 rfl
+  have h2 : quatDot4 (quatMul4 A B) (quatMul4 B A) =
+      quatNormSq4 A * quatNormSq4 B - 2 * crossSq3 A B :=
+    poly_eq_of_norm_eq env dotAB_BA_Pair.1 dotAB_BA_Pair.2 rfl
+  rw [h1, h2]
+  exact ⟨rfl, rfl⟩
 
 structure Mat3Z where
-  m00 : Int; m01 : Int; m02 : Int
-  m10 : Int; m11 : Int; m12 : Int
-  m20 : Int; m21 : Int; m22 : Int
+  m00 : Int
+  m01 : Int
+  m02 : Int
+  m10 : Int
+  m11 : Int
+  m12 : Int
+  m20 : Int
+  m21 : Int
+  m22 : Int
   deriving Repr, DecidableEq
 
 /-- Unnormalized integer `SO(3)` rotation numerator matrix (`||q||^2 * R_q`). -/
@@ -153,39 +204,55 @@ def frobSq3 (A : Mat3Z) : Int :=
   A.m10*A.m10 + A.m11*A.m11 + A.m12*A.m12 +
   A.m20*A.m20 + A.m21*A.m21 + A.m22*A.m22
 
+private def mat3Transpose (A : Mat3Z) : Mat3Z :=
+  { m00 := A.m00, m01 := A.m10, m02 := A.m20
+  , m10 := A.m01, m11 := A.m11, m12 := A.m21
+  , m20 := A.m02, m21 := A.m12, m22 := A.m22 }
+
+private def mat3Tr (A : Mat3Z) : Int := A.m00 + A.m11 + A.m22
+
+private abbrev Mat3E :=
+  (PExpr × PExpr × PExpr) × (PExpr × PExpr × PExpr) × (PExpr × PExpr × PExpr)
+
+private def so3E (q : QuatE) : Mat3E :=
+  let w := q.1; let x := q.2.1; let y := q.2.2.1; let z := q.2.2.2
+  ((w*w + x*x - y*y - z*z, 2*(x*y - w*z),         2*(x*z + w*y)),
+   (2*(x*y + w*z),         w*w - x*x + y*y - z*z, 2*(y*z - w*x)),
+   (2*(x*z - w*y),         2*(y*z + w*x),         w*w - x*x - y*y + z*z))
+
+private def mmul3E (A B : Mat3E) : Mat3E :=
+  let ((a00, a01, a02), (a10, a11, a12), (a20, a21, a22)) := A
+  let ((b00, b01, b02), (b10, b11, b12), (b20, b21, b22)) := B
+  ((a00*b00 + a01*b10 + a02*b20, a00*b01 + a01*b11 + a02*b21, a00*b02 + a01*b12 + a02*b22),
+   (a10*b00 + a11*b10 + a12*b20, a10*b01 + a11*b11 + a12*b21, a10*b02 + a11*b12 + a12*b22),
+   (a20*b00 + a21*b10 + a22*b20, a20*b01 + a21*b11 + a22*b21, a20*b02 + a21*b12 + a22*b22))
+
+private def so3HomPair : Mat3E × Mat3E :=
+  let a : QuatE := (.var 0, .var 1, .var 2, .var 3)
+  let b : QuatE := (.var 4, .var 5, .var 6, .var 7)
+  (so3E (qmulE a b), mmul3E (so3E a) (so3E b))
+
 private theorem so3Unnorm_hom (A B : Quat4Z) :
     so3Unnorm (quatMul4 A B) = matMul3 (so3Unnorm A) (so3Unnorm B) := by
   let env := [A.w, A.x, A.y, A.z, B.w, B.x, B.y, B.z]
-  let a0 := PExpr.var 0; let a1 := PExpr.var 1; let a2 := PExpr.var 2; let a3 := PExpr.var 3
-  let b0 := PExpr.var 4; let b1 := PExpr.var 5; let b2 := PExpr.var 6; let b3 := PExpr.var 7
-  let p0 := a0*b0 - a1*b1 - a2*b2 - a3*b3
-  let p1 := a0*b1 + a1*b0 + a2*b3 - a3*b2
-  let p2 := a0*b2 - a1*b3 + a2*b0 + a3*b1
-  let p3 := a0*b3 + a1*b2 - a2*b1 + a3*b0
-  let ra00 := a0*a0 + a1*a1 - a2*a2 - a3*a3; let ra01 := 2*(a1*a2 - a0*a3); let ra02 := 2*(a1*a3 + a0*a2)
-  let ra10 := 2*(a1*a2 + a0*a3); let ra11 := a0*a0 - a1*a1 + a2*a2 - a3*a3; let ra12 := 2*(a2*a3 - a0*a1)
-  let ra20 := 2*(a1*a3 - a0*a2); let ra21 := 2*(a2*a3 + a0*a1); let ra22 := a0*a0 - a1*a1 - a2*a2 + a3*a3
-  let rb00 := b0*b0 + b1*b1 - b2*b2 - b3*b3; let rb01 := 2*(b1*b2 - b0*b3); let rb02 := 2*(b1*b3 + b0*b2)
-  let rb10 := 2*(b1*b2 + b0*b3); let rb11 := b0*b0 - b1*b1 + b2*b2 - b3*b3; let rb12 := 2*(b2*b3 - b0*b1)
-  let rb20 := 2*(b1*b3 - b0*b2); let rb21 := 2*(b2*b3 + b0*b1); let rb22 := b0*b0 - b1*b1 - b2*b2 + b3*b3
   have e00 : (so3Unnorm (quatMul4 A B)).m00 = (matMul3 (so3Unnorm A) (so3Unnorm B)).m00 :=
-    poly_eq_of_norm_eq env (p0*p0 + p1*p1 - p2*p2 - p3*p3) (ra00*rb00 + ra01*rb10 + ra02*rb20) rfl
+    poly_eq_of_norm_eq env so3HomPair.1.1.1 so3HomPair.2.1.1 rfl
   have e01 : (so3Unnorm (quatMul4 A B)).m01 = (matMul3 (so3Unnorm A) (so3Unnorm B)).m01 :=
-    poly_eq_of_norm_eq env (2*(p1*p2 - p0*p3)) (ra00*rb01 + ra01*rb11 + ra02*rb21) rfl
+    poly_eq_of_norm_eq env so3HomPair.1.1.2.1 so3HomPair.2.1.2.1 rfl
   have e02 : (so3Unnorm (quatMul4 A B)).m02 = (matMul3 (so3Unnorm A) (so3Unnorm B)).m02 :=
-    poly_eq_of_norm_eq env (2*(p1*p3 + p0*p2)) (ra00*rb02 + ra01*rb12 + ra02*rb22) rfl
+    poly_eq_of_norm_eq env so3HomPair.1.1.2.2 so3HomPair.2.1.2.2 rfl
   have e10 : (so3Unnorm (quatMul4 A B)).m10 = (matMul3 (so3Unnorm A) (so3Unnorm B)).m10 :=
-    poly_eq_of_norm_eq env (2*(p1*p2 + p0*p3)) (ra10*rb00 + ra11*rb10 + ra12*rb20) rfl
+    poly_eq_of_norm_eq env so3HomPair.1.2.1.1 so3HomPair.2.2.1.1 rfl
   have e11 : (so3Unnorm (quatMul4 A B)).m11 = (matMul3 (so3Unnorm A) (so3Unnorm B)).m11 :=
-    poly_eq_of_norm_eq env (p0*p0 - p1*p1 + p2*p2 - p3*p3) (ra10*rb01 + ra11*rb11 + ra12*rb21) rfl
+    poly_eq_of_norm_eq env so3HomPair.1.2.1.2.1 so3HomPair.2.2.1.2.1 rfl
   have e12 : (so3Unnorm (quatMul4 A B)).m12 = (matMul3 (so3Unnorm A) (so3Unnorm B)).m12 :=
-    poly_eq_of_norm_eq env (2*(p2*p3 - p0*p1)) (ra10*rb02 + ra11*rb12 + ra12*rb22) rfl
+    poly_eq_of_norm_eq env so3HomPair.1.2.1.2.2 so3HomPair.2.2.1.2.2 rfl
   have e20 : (so3Unnorm (quatMul4 A B)).m20 = (matMul3 (so3Unnorm A) (so3Unnorm B)).m20 :=
-    poly_eq_of_norm_eq env (2*(p1*p3 - p0*p2)) (ra20*rb00 + ra21*rb10 + ra22*rb20) rfl
+    poly_eq_of_norm_eq env so3HomPair.1.2.2.1 so3HomPair.2.2.2.1 rfl
   have e21 : (so3Unnorm (quatMul4 A B)).m21 = (matMul3 (so3Unnorm A) (so3Unnorm B)).m21 :=
-    poly_eq_of_norm_eq env (2*(p2*p3 + p0*p1)) (ra20*rb01 + ra21*rb11 + ra22*rb21) rfl
+    poly_eq_of_norm_eq env so3HomPair.1.2.2.2.1 so3HomPair.2.2.2.2.1 rfl
   have e22 : (so3Unnorm (quatMul4 A B)).m22 = (matMul3 (so3Unnorm A) (so3Unnorm B)).m22 :=
-    poly_eq_of_norm_eq env (p0*p0 - p1*p1 - p2*p2 + p3*p3) (ra20*rb02 + ra21*rb12 + ra22*rb22) rfl
+    poly_eq_of_norm_eq env so3HomPair.1.2.2.2.2 so3HomPair.2.2.2.2.2 rfl
   cases hs1 : so3Unnorm (quatMul4 A B)
   cases hs2 : matMul3 (so3Unnorm A) (so3Unnorm B)
   rw [hs1, hs2] at e00 e01 e02 e10 e11 e12 e20 e21 e22
@@ -193,42 +260,126 @@ private theorem so3Unnorm_hom (A B : Quat4Z) :
   subst e00 e01 e02 e10 e11 e12 e20 e21 e22
   rfl
 
+private def so3FrobSinglePair : PExpr × PExpr :=
+  let q : QuatE := (.var 0, .var 1, .var 2, .var 3)
+  let ((r00, r01, r02), (r10, r11, r12), (r20, r21, r22)) := so3E q
+  (r00*r00 + r01*r01 + r02*r02 + r10*r10 + r11*r11 + r12*r12 + r20*r20 + r21*r21 + r22*r22,
+   3 * qnormE q * qnormE q)
+
+private def so3ConjTransposePair : Mat3E × Mat3E :=
+  let q : QuatE := (.var 0, .var 1, .var 2, .var 3)
+  let ((r00, r01, r02), (r10, r11, r12), (r20, r21, r22)) := so3E q
+  (so3E (qconjE q), ((r00, r10, r20), (r01, r11, r21), (r02, r12, r22)))
+
+private def so3TracePair : PExpr × PExpr :=
+  let q : QuatE := (.var 0, .var 1, .var 2, .var 3)
+  let ((r00, _, _), (_, r11, _), (_, _, r22)) := so3E q
+  (r00 + r11 + r22, 4 * q.1 * q.1 - qnormE q)
+
+private def frobSubExpandPair : PExpr × PExpr :=
+  let a0 := PExpr.var 0; let a1 := PExpr.var 1; let a2 := PExpr.var 2
+  let a3 := PExpr.var 3; let a4 := PExpr.var 4; let a5 := PExpr.var 5
+  let a6 := PExpr.var 6; let a7 := PExpr.var 7; let a8 := PExpr.var 8
+  let b0 := PExpr.var 9; let b1 := PExpr.var 10; let b2 := PExpr.var 11
+  let b3 := PExpr.var 12; let b4 := PExpr.var 13; let b5 := PExpr.var 14
+  let b6 := PExpr.var 15; let b7 := PExpr.var 16; let b8 := PExpr.var 17
+  ((a0-b0)*(a0-b0) + (a1-b1)*(a1-b1) + (a2-b2)*(a2-b2) +
+   (a3-b3)*(a3-b3) + (a4-b4)*(a4-b4) + (a5-b5)*(a5-b5) +
+   (a6-b6)*(a6-b6) + (a7-b7)*(a7-b7) + (a8-b8)*(a8-b8),
+   (a0*a0 + a1*a1 + a2*a2 + a3*a3 + a4*a4 + a5*a5 + a6*a6 + a7*a7 + a8*a8) +
+   (b0*b0 + b1*b1 + b2*b2 + b3*b3 + b4*b4 + b5*b5 + b6*b6 + b7*b7 + b8*b8) -
+   2 * ((a0*b0 + a3*b3 + a6*b6) + (a1*b1 + a4*b4 + a7*b7) + (a2*b2 + a5*b5 + a8*b8)))
+
+private def qNormMulPair : PExpr × PExpr :=
+  let p : QuatE := (.var 0, .var 1, .var 2, .var 3)
+  let q : QuatE := (.var 4, .var 5, .var 6, .var 7)
+  (qnormE (qmulE p q), qnormE p * qnormE q)
+
+private theorem quatNormSq4_mul (A B : Quat4Z) :
+    quatNormSq4 (quatMul4 A B) = quatNormSq4 A * quatNormSq4 B :=
+  poly_eq_of_norm_eq [A.w, A.x, A.y, A.z, B.w, B.x, B.y, B.z] qNormMulPair.1 qNormMulPair.2 rfl
+
+private theorem quatNormSq4_conj (A : Quat4Z) : quatNormSq4 (quatConj4 A) = quatNormSq4 A :=
+  poly_eq_of_norm_eq [A.w, A.x, A.y, A.z] (qnormE (qconjE (.var 0, .var 1, .var 2, .var 3)))
+    (qnormE (.var 0, .var 1, .var 2, .var 3)) rfl
+
+private def conjMulW_Pair : PExpr × PExpr :=
+  let p : QuatE := (.var 0, .var 1, .var 2, .var 3)
+  let q : QuatE := (.var 4, .var 5, .var 6, .var 7)
+  ((qmulE (qconjE p) q).1, qdotE p q)
+
+private theorem so3Unnorm_conj (q : Quat4Z) : so3Unnorm (quatConj4 q) = mat3Transpose (so3Unnorm q) := by
+  let env := [q.w, q.x, q.y, q.z]
+  have e00 : (so3Unnorm (quatConj4 q)).m00 = (mat3Transpose (so3Unnorm q)).m00 :=
+    poly_eq_of_norm_eq env so3ConjTransposePair.1.1.1 so3ConjTransposePair.2.1.1 rfl
+  have e01 : (so3Unnorm (quatConj4 q)).m01 = (mat3Transpose (so3Unnorm q)).m01 :=
+    poly_eq_of_norm_eq env so3ConjTransposePair.1.1.2.1 so3ConjTransposePair.2.1.2.1 rfl
+  have e02 : (so3Unnorm (quatConj4 q)).m02 = (mat3Transpose (so3Unnorm q)).m02 :=
+    poly_eq_of_norm_eq env so3ConjTransposePair.1.1.2.2 so3ConjTransposePair.2.1.2.2 rfl
+  have e10 : (so3Unnorm (quatConj4 q)).m10 = (mat3Transpose (so3Unnorm q)).m10 :=
+    poly_eq_of_norm_eq env so3ConjTransposePair.1.2.1.1 so3ConjTransposePair.2.2.1.1 rfl
+  have e11 : (so3Unnorm (quatConj4 q)).m11 = (mat3Transpose (so3Unnorm q)).m11 :=
+    poly_eq_of_norm_eq env so3ConjTransposePair.1.2.1.2.1 so3ConjTransposePair.2.2.1.2.1 rfl
+  have e12 : (so3Unnorm (quatConj4 q)).m12 = (mat3Transpose (so3Unnorm q)).m12 :=
+    poly_eq_of_norm_eq env so3ConjTransposePair.1.2.1.2.2 so3ConjTransposePair.2.2.1.2.2 rfl
+  have e20 : (so3Unnorm (quatConj4 q)).m20 = (mat3Transpose (so3Unnorm q)).m20 :=
+    poly_eq_of_norm_eq env so3ConjTransposePair.1.2.2.1 so3ConjTransposePair.2.2.2.1 rfl
+  have e21 : (so3Unnorm (quatConj4 q)).m21 = (mat3Transpose (so3Unnorm q)).m21 :=
+    poly_eq_of_norm_eq env so3ConjTransposePair.1.2.2.2.1 so3ConjTransposePair.2.2.2.2.1 rfl
+  have e22 : (so3Unnorm (quatConj4 q)).m22 = (mat3Transpose (so3Unnorm q)).m22 :=
+    poly_eq_of_norm_eq env so3ConjTransposePair.1.2.2.2.2 so3ConjTransposePair.2.2.2.2.2 rfl
+  cases hs1 : so3Unnorm (quatConj4 q)
+  cases hs2 : mat3Transpose (so3Unnorm q)
+  rw [hs1, hs2] at e00 e01 e02 e10 e11 e12 e20 e21 e22
+  dsimp only at e00 e01 e02 e10 e11 e12 e20 e21 e22
+  subst e00 e01 e02 e10 e11 e12 e20 e21 e22
+  rfl
+
+private def frobBridgePair : PExpr × PExpr :=
+  let nP := PExpr.var 0; let nQ := PExpr.var 1; let dt := PExpr.var 2
+  (3 * nP * nP + 3 * nQ * nQ - 2 * (4 * dt * dt - nP * nQ),
+   3 * (nP - nQ) * (nP - nQ) + 8 * (nP * nQ - dt * dt))
+
 private theorem frobSq3_so3Unnorm_diff (P Q : Quat4Z) :
     let nP := quatNormSq4 P
     let nQ := quatNormSq4 Q
     let dPQ := quatDot4 P Q
     frobSq3 (matSub3 (so3Unnorm P) (so3Unnorm Q)) =
       3 * (nP - nQ) * (nP - nQ) + 8 * (nP * nQ - dPQ * dPQ) := by
-  let env := [P.w, P.x, P.y, P.z, Q.w, Q.x, Q.y, Q.z]
-  let p0 := PExpr.var 0; let p1 := PExpr.var 1; let p2 := PExpr.var 2; let p3 := PExpr.var 3
-  let q0 := PExpr.var 4; let q1 := PExpr.var 5; let q2 := PExpr.var 6; let q3 := PExpr.var 7
-  let d00 := (p0*p0 + p1*p1 - p2*p2 - p3*p3) - (q0*q0 + q1*q1 - q2*q2 - q3*q3)
-  let d01 := 2*(p1*p2 - p0*p3) - 2*(q1*q2 - q0*q3)
-  let d02 := 2*(p1*p3 + p0*p2) - 2*(q1*q3 + q0*q2)
-  let d10 := 2*(p1*p2 + p0*p3) - 2*(q1*q2 + q0*q3)
-  let d11 := (p0*p0 - p1*p1 + p2*p2 - p3*p3) - (q0*q0 - q1*q1 + q2*q2 - q3*q3)
-  let d12 := 2*(p2*p3 - p0*p1) - 2*(q2*q3 - q0*q1)
-  let d20 := 2*(p1*p3 - p0*p2) - 2*(q1*q3 - q0*q2)
-  let d21 := 2*(p2*p3 + p0*p1) - 2*(q2*q3 + q0*q1)
-  let d22 := (p0*p0 - p1*p1 - p2*p2 + p3*p3) - (q0*q0 - q1*q1 - q2*q2 + q3*q3)
-  let lhs := d00*d00 + d01*d01 + d02*d02 + d10*d10 + d11*d11 + d12*d12 + d20*d20 + d21*d21 + d22*d22
-  let nP := p0*p0 + p1*p1 + p2*p2 + p3*p3
-  let nQ := q0*q0 + q1*q1 + q2*q2 + q3*q3
-  let dt := p0*q0 + p1*q1 + p2*q2 + p3*q3
-  let rhs := 3 * (nP - nQ) * (nP - nQ) + 8 * (nP * nQ - dt * dt)
-  exact poly_eq_of_norm_eq env lhs rhs rfl
+  dsimp only
+  let RP := so3Unnorm P
+  let RQ := so3Unnorm Q
+  have hexp : frobSq3 (matSub3 RP RQ) =
+      frobSq3 RP + frobSq3 RQ - 2 * mat3Tr (matMul3 (mat3Transpose RP) RQ) :=
+    poly_eq_of_norm_eq
+      [RP.m00, RP.m01, RP.m02, RP.m10, RP.m11, RP.m12, RP.m20, RP.m21, RP.m22,
+       RQ.m00, RQ.m01, RQ.m02, RQ.m10, RQ.m11, RQ.m12, RQ.m20, RQ.m21, RQ.m22]
+      frobSubExpandPair.1 frobSubExpandPair.2 rfl
+  have hfP : frobSq3 RP = 3 * quatNormSq4 P * quatNormSq4 P :=
+    poly_eq_of_norm_eq [P.w, P.x, P.y, P.z] so3FrobSinglePair.1 so3FrobSinglePair.2 rfl
+  have hfQ : frobSq3 RQ = 3 * quatNormSq4 Q * quatNormSq4 Q :=
+    poly_eq_of_norm_eq [Q.w, Q.x, Q.y, Q.z] so3FrobSinglePair.1 so3FrobSinglePair.2 rfl
+  have htr1 : matMul3 (mat3Transpose RP) RQ = so3Unnorm (quatMul4 (quatConj4 P) Q) := by
+    change matMul3 (mat3Transpose (so3Unnorm P)) (so3Unnorm Q) = so3Unnorm (quatMul4 (quatConj4 P) Q)
+    rw [← so3Unnorm_conj P, ← so3Unnorm_hom (quatConj4 P) Q]
+  let C := quatMul4 (quatConj4 P) Q
+  have htr2 : mat3Tr (so3Unnorm C) = 4 * C.w * C.w - quatNormSq4 C :=
+    poly_eq_of_norm_eq [C.w, C.x, C.y, C.z] so3TracePair.1 so3TracePair.2 rfl
+  have hcw : C.w = quatDot4 P Q :=
+    poly_eq_of_norm_eq [P.w, P.x, P.y, P.z, Q.w, Q.x, Q.y, Q.z] conjMulW_Pair.1 conjMulW_Pair.2 rfl
+  have hcn : quatNormSq4 C = quatNormSq4 P * quatNormSq4 Q := by
+    change quatNormSq4 (quatMul4 (quatConj4 P) Q) = quatNormSq4 P * quatNormSq4 Q
+    rw [quatNormSq4_mul, quatNormSq4_conj]
+  rw [hexp, hfP, hfQ, htr1]
+  change 3 * quatNormSq4 P * quatNormSq4 P + 3 * quatNormSq4 Q * quatNormSq4 Q -
+      2 * mat3Tr (so3Unnorm C) = _
+  rw [htr2, hcw, hcn]
+  exact poly_eq_of_norm_eq [quatNormSq4 P, quatNormSq4 Q, quatDot4 P Q] frobBridgePair.1 frobBridgePair.2 rfl
 
-private theorem quatNormSq4_mul (A B : Quat4Z) :
-    quatNormSq4 (quatMul4 A B) = quatNormSq4 A * quatNormSq4 B := by
-  let env := [A.w, A.x, A.y, A.z, B.w, B.x, B.y, B.z]
-  let a0 := PExpr.var 0; let a1 := PExpr.var 1; let a2 := PExpr.var 2; let a3 := PExpr.var 3
-  let b0 := PExpr.var 4; let b1 := PExpr.var 5; let b2 := PExpr.var 6; let b3 := PExpr.var 7
-  let p0 := a0*b0 - a1*b1 - a2*b2 - a3*b3
-  let p1 := a0*b1 + a1*b0 + a2*b3 - a3*b2
-  let p2 := a0*b2 - a1*b3 + a2*b0 + a3*b1
-  let p3 := a0*b3 + a1*b2 - a2*b1 + a3*b0
-  exact poly_eq_of_norm_eq env (p0*p0 + p1*p1 + p2*p2 + p3*p3)
-    ((a0*a0 + a1*a1 + a2*a2 + a3*a3) * (b0*b0 + b1*b1 + b2*b2 + b3*b3)) rfl
+private def frobFinalPair : PExpr × PExpr :=
+  let vN := PExpr.var 0; let vC := PExpr.var 1
+  (3 * (vN - vN) * (vN - vN) + 8 * (vN * vN - (vN - 2 * vC) * (vN - 2 * vC)),
+   32 * vC * (vN - vC))
 
 /-- **Exact `SO(3)` Frobenius Commutator Law**:
     `||R_A R_B - R_B R_A||_F^2 = 32 * crossSq3(A, B) * (||A||^2 ||B||^2 - crossSq3(A, B))`,
@@ -240,39 +391,35 @@ theorem t1_so3_frobenius_commutator_exact (A B : Quat4Z) :
   rw [frobSq3_so3Unnorm_diff (quatMul4 A B) (quatMul4 B A)]
   rw [quatNormSq4_mul A B, quatNormSq4_mul B A, Int.mul_comm (quatNormSq4 B) (quatNormSq4 A)]
   rw [(t1_hurwitz_group_commutator_trace A B).2]
-  let N := quatNormSq4 A * quatNormSq4 B
-  let C := crossSq3 A B
-  let env := [N, C]
-  let vN := PExpr.var 0; let vC := PExpr.var 1
-  exact poly_eq_of_norm_eq env
-    (3 * (vN - vN) * (vN - vN) + 8 * (vN * vN - (vN - 2 * vC) * (vN - 2 * vC)))
-    (32 * vC * (vN - vC))
-    rfl
+  exact poly_eq_of_norm_eq [quatNormSq4 A * quatNormSq4 B, crossSq3 A B] frobFinalPair.1 frobFinalPair.2 rfl
+
+private def parityMod16Pair : PExpr × PExpr :=
+  (8 * PExpr.var 1 * (2 * PExpr.var 0 - PExpr.var 1),
+   16 * (PExpr.var 1 * PExpr.var 0) - 8 * (PExpr.var 1 * PExpr.var 1))
+
+private def evenSqPair : PExpr × PExpr := ((2 * PExpr.var 0) * (2 * PExpr.var 0), 4 * (PExpr.var 0 * PExpr.var 0))
+private def oddSqPair  : PExpr × PExpr :=
+  ((2 * PExpr.var 0 + 1) * (2 * PExpr.var 0 + 1), 4 * (PExpr.var 0 * PExpr.var 0 + PExpr.var 0) + 1)
 
 /-- **`SO(3)` Parity-Transfer Law**:
     `F_cleared = 8 * D * (2 * ab - D)` satisfies `F_cleared % 16 = (8 * D) % 16` for all `ab, D ∈ Z`. -/
 theorem t1_so3_parity_transfer_mod16 (ab D : Int) :
     (8 * D * (2 * ab - D)) % 16 = (8 * D) % 16 := by
-  have hexp : 8 * D * (2 * ab - D) = 16 * (D * ab) - 8 * (D * D) := by
-    let env := [ab, D]
-    exact poly_eq_of_norm_eq env (8 * PExpr.var 1 * (2 * PExpr.var 0 - PExpr.var 1))
-      (16 * (PExpr.var 1 * PExpr.var 0) - 8 * (PExpr.var 1 * PExpr.var 1)) rfl
+  have hexp : 8 * D * (2 * ab - D) = 16 * (D * ab) - 8 * (D * D) :=
+    poly_eq_of_norm_eq [ab, D] parityMod16Pair.1 parityMod16Pair.2 rfl
   rw [hexp]
+  let q := D / 2
   have hd_par : D % 2 = 0 ∨ D % 2 = 1 := by omega
   rcases hd_par with h0 | h1
-  · have h2 : D = 2 * (D / 2) := by omega
-    have hsq : D * D = 4 * ((D / 2) * (D / 2)) := by
-      rw [h2]
-      exact poly_eq_of_norm_eq [D / 2] ((2 * PExpr.var 0) * (2 * PExpr.var 0))
-        (4 * (PExpr.var 0 * PExpr.var 0)) rfl
-    rw [hsq, h2]
+  · have h2 : D = 2 * q := by omega
+    have hsq : (2 * q) * (2 * q) = 4 * (q * q) :=
+      poly_eq_of_norm_eq [q] evenSqPair.1 evenSqPair.2 rfl
+    rw [h2, hsq]
     omega
-  · have h2 : D = 2 * (D / 2) + 1 := by omega
-    have hsq : D * D = 4 * ((D / 2) * (D / 2) + (D / 2)) + 1 := by
-      rw [h2]
-      exact poly_eq_of_norm_eq [D / 2] ((2 * PExpr.var 0 + 1) * (2 * PExpr.var 0 + 1))
-        (4 * (PExpr.var 0 * PExpr.var 0 + PExpr.var 0) + 1) rfl
-    rw [hsq, h2]
+  · have h2 : D = 2 * q + 1 := by omega
+    have hsq : (2 * q + 1) * (2 * q + 1) = 4 * (q * q + q) + 1 :=
+      poly_eq_of_norm_eq [q] oddSqPair.1 oddSqPair.2 rfl
+    rw [h2, hsq]
     omega
 
 /-- **Certified Definite Witnesses (`[]` zero axioms)**:
@@ -297,8 +444,10 @@ theorem t1_hurwitz_witnesses_and_spin_kernel :
 /-! ### Part 1B: Split `GL_2(Z)` Continued-Fraction Transpose-Pair Side -/
 
 structure Mat2Z where
-  p : Int; q : Int
-  r : Int; s : Int
+  p : Int
+  q : Int
+  r : Int
+  s : Int
   deriving Repr, DecidableEq
 
 def mat2Det (M : Mat2Z) : Int := M.p * M.s - M.q * M.r
@@ -314,6 +463,22 @@ def mat2Mul (A B : Mat2Z) : Mat2Z :=
 def mat2Sub (A B : Mat2Z) : Mat2Z :=
   ⟨A.p - B.p, A.q - B.q, A.r - B.r, A.s - B.s⟩
 
+private def splitFactorPair1 : PExpr × PExpr :=
+  let vp := PExpr.var 0; let vq := PExpr.var 1; let vr := PExpr.var 2; let vs := PExpr.var 3
+  let dW := vp * vs - vq * vr
+  let vt := vp + vs
+  let vz := (vp * vp + vq * vq) + (vr * vr + vs * vs)
+  let wv00 := vp*vp + vq*vq; let wv01 := vp*vr + vq*vs; let wv10 := vr*vp + vs*vq; let wv11 := vr*vr + vs*vs
+  let vw00 := vp*vp + vr*vr; let vw01 := vp*vq + vr*vs; let vw10 := vq*vp + vs*vr; let vw11 := vq*vq + vs*vs
+  (frickeDiscE dW dW vt vt vz, (wv00 - vw00) * (wv11 - vw11) - (wv01 - vw01) * (wv10 - vw10))
+
+private def splitFactorPair2 : PExpr × PExpr :=
+  let vp := PExpr.var 0; let vq := PExpr.var 1; let vr := PExpr.var 2; let vs := PExpr.var 3
+  let wv00 := vp*vp + vq*vq; let wv01 := vp*vr + vq*vs; let wv10 := vr*vp + vs*vq; let wv11 := vr*vr + vs*vs
+  let vw00 := vp*vp + vr*vr; let vw01 := vp*vq + vr*vs; let vw10 := vq*vp + vs*vr; let vw11 := vq*vq + vs*vs
+  ((wv00 - vw00) * (wv11 - vw11) - (wv01 - vw01) * (wv10 - vw10),
+   - (((vp - vs) * (vp - vs) + (vq + vr) * (vq + vr)) * ((vq - vr) * (vq - vr))))
+
 /-- **Split Fricke Transpose Factorization**:
     For every `W = [[p, q], [r, s']] ∈ M_2(Z)` and `V = W^T`, with `detW = p*s' - q*r`,
     `t = tr W`, and `z = tr(W V)`,
@@ -325,18 +490,10 @@ theorem t1_fricke_split_transpose_factorization (W : Mat2Z) :
     let z := mat2Tr (mat2Mul W V)
     frickeDisc detW detW t t z = mat2Det (mat2Sub (mat2Mul W V) (mat2Mul V W)) ∧
     mat2Det (mat2Sub (mat2Mul W V) (mat2Mul V W)) =
-      - (((W.p - W.s) * (W.p - W.s) + (W.q + W.r) * (W.q + W.r)) * ((W.q - W.r) * (W.q - W.r))) := by
+      - (((W.p - W.s) * (W.p - W.s) + (W.q + W.r) * (W.q + W.r)) * ((W.q - W.r) * (W.q - W.r))) :=
   let env := [W.p, W.q, W.r, W.s]
-  let vp := PExpr.var 0; let vq := PExpr.var 1; let vr := PExpr.var 2; let vs := PExpr.var 3
-  let dW := vp * vs - vq * vr
-  let vt := vp + vs
-  let vz := (vp * vp + vq * vq) + (vr * vr + vs * vs)
-  let lhs := 4 * dW * dW - dW * vt * vt - dW * vt * vt - vz * vz + vt * vt * vz
-  let wv00 := vp*vp + vq*vq; let wv01 := vp*vr + vq*vs; let wv10 := vr*vp + vs*vq; let wv11 := vr*vr + vs*vs
-  let vw00 := vp*vp + vr*vr; let vw01 := vp*vq + vr*vs; let vw10 := vq*vp + vs*vr; let vw11 := vq*vq + vs*vs
-  let mid := (wv00 - vw00) * (wv11 - vw11) - (wv01 - vw01) * (wv10 - vw10)
-  let rhs := - (((vp - vs) * (vp - vs) + (vq + vr) * (vq + vr)) * ((vq - vr) * (vq - vr)))
-  exact ⟨poly_eq_of_norm_eq env lhs mid rfl, poly_eq_of_norm_eq env mid rhs rfl⟩
+  ⟨poly_eq_of_norm_eq env splitFactorPair1.1 splitFactorPair1.2 rfl,
+   poly_eq_of_norm_eq env splitFactorPair2.1 splitFactorPair2.2 rfl⟩
 
 /-- **Universal Nonpositivity of Split Transpose Fricke Discriminant**:
     `frickeDisc (det W) (det W) (tr W) (tr W) (tr (W W^T)) ≤ 0` for all `W ∈ M_2(Z)`. -/
@@ -356,7 +513,7 @@ theorem t1_fricke_split_nonpos (W : Mat2Z) :
     nonneg_mul_nonneg h1 h2
   omega
 
-/-- **Palindromic SymmetryVanishing Criterion**:
+/-- **Palindromic Symmetry Vanishing Criterion**:
     Whenever `q + r ≠ 0` (which holds for every non-empty positive CF matrix `W`),
     `frickeDisc (det W) (det W) (tr W) (tr W) (tr (W W^T)) = 0 ↔ W = W^T`. -/
 theorem t1_fricke_split_vanishes_iff_symmetric (W : Mat2Z) (hqr : W.q + W.r ≠ 0) :
@@ -382,6 +539,36 @@ theorem t1_fricke_split_vanishes_iff_symmetric (W : Mat2Z) (hqr : W.q + W.r ≠ 
     have heq : W.q = W.r := by cases W; injection hsym
     rw [heq]; simp
 
+private def adjProdTrPair : PExpr × PExpr :=
+  let vp := PExpr.var 0; let vq := PExpr.var 1; let vr := PExpr.var 2; let vs := PExpr.var 3
+  let ps := vp * vs - vq * vr
+  let pt := vp + vs
+  let pz := (vp*vp + vq*vq) + (vr*vr + vs*vs)
+  let wv00 := vp*vp + vq*vq; let wv01 := vp*vr + vq*vs; let wv10 := vr*vp + vs*vq; let wv11 := vr*vr + vs*vs
+  let u00 := vs*vs + (-vq)*(-vq); let u01 := vs*(-vr) + (-vq)*vp
+  let u10 := (-vr)*vs + vp*(-vq); let u11 := (-vr)*(-vr) + vp*vp
+  ((wv00*u00 + wv01*u10) + (wv10*u01 + wv11*u11),
+   2 * (ps * ps) - frickeDiscE ps ps pt pt pz)
+
+private def scaleMulTrPair : PExpr × PExpr :=
+  let s := PExpr.var 0
+  let a00 := PExpr.var 1; let a01 := PExpr.var 2; let a10 := PExpr.var 3; let a11 := PExpr.var 4
+  let b00 := PExpr.var 5; let b01 := PExpr.var 6; let b10 := PExpr.var 7; let b11 := PExpr.var 8
+  let c00 := PExpr.var 9; let c01 := PExpr.var 10; let c10 := PExpr.var 11; let c11 := PExpr.var 12
+  let sb00 := s*b00; let sb01 := s*b01; let sb10 := s*b10; let sb11 := s*b11
+  let sc00 := s*c00; let sc01 := s*c01; let sc10 := s*c10; let sc11 := s*c11
+  let m1_00 := sb00*sc00 + sb01*sc10; let m1_01 := sb00*sc01 + sb01*sc11
+  let m1_10 := sb10*sc00 + sb11*sc10; let m1_11 := sb10*sc01 + sb11*sc11
+  let bc00 := b00*c00 + b01*c10; let bc01 := b00*c01 + b01*c11
+  let bc10 := b10*c00 + b11*c10; let bc11 := b10*c01 + b11*c11
+  ((a00*m1_00 + a01*m1_10) + (a10*m1_01 + a11*m1_11),
+   (s * s) * ((a00*bc00 + a01*bc10) + (a10*bc01 + a11*bc11)))
+
+private def overshootPair : PExpr × PExpr :=
+  let vs := PExpr.var 0; let vt := PExpr.var 1; let vz := PExpr.var 2
+  ((2 * vt * vt + vz * vz - vt * vt * vz - 2) - (2 - frickeDiscE vs vs vt vt vz),
+   2 * (1 - vs) * vt * vt + 4 * (vs * vs - 1))
+
 /-- **`GL_2(Z)` Group-Commutator Trace & Naive-`SL_2(Z)` Overshoot Theorem**:
     For any `W ∈ GL_2(Z)` (`(det W)^2 = 1`, `W^{-1} = det(W) * adj(W)`), the group commutator
     `C = W W^T W^{-1} (W^T)^{-1}` satisfies `tr C = 2 - kappa`, and the naive `SL_2(Z)` polynomial
@@ -399,50 +586,35 @@ theorem t1_fricke_split_group_commutator_and_overshoot (W : Mat2Z) (hgl : mat2De
     mat2Tr C = 2 - kappa ∧
     naiveSL2 - mat2Tr C = 2 * (1 - s) * t * t := by
   dsimp only
-  have htr_poly :
-      let V := mat2Transpose W
-      let s := mat2Det W
-      let t := mat2Tr W
-      let z := mat2Tr (mat2Mul W V)
-      let wInv := mat2Scale s (mat2Adj W)
-      let vInv := mat2Scale s (mat2Adj V)
-      let C := mat2Mul (mat2Mul W V) (mat2Mul wInv vInv)
-      mat2Tr C = (s * s) * (2 * (s * s) - frickeDisc s s t t z) := by
-    let env := [W.p, W.q, W.r, W.s]
-    let vp := PExpr.var 0; let vq := PExpr.var 1; let vr := PExpr.var 2; let vs := PExpr.var 3
-    let ps := vp * vs - vq * vr
-    let pt := vp + vs
-    let pz := (vp*vp + vq*vq) + (vr*vr + vs*vs)
-    let wv00 := vp*vp + vq*vq; let wv01 := vp*vr + vq*vs; let wv10 := vr*vp + vs*vq; let wv11 := vr*vr + vs*vs
-    -- wInv * vInv = s^2 * adj(W) * adj(V)
-    let wi00 := ps * vs; let wi01 := ps * (-vq); let wi10 := ps * (-vr); let wi11 := ps * vp
-    let vi00 := ps * vs; let vi01 := ps * (-vr); let vi10 := ps * (-vq); let vi11 := ps * vp
-    let u00 := wi00*vi00 + wi01*vi10; let u01 := wi00*vi01 + wi01*vi11
-    let u10 := wi10*vi00 + wi11*vi10; let u11 := wi10*vi01 + wi11*vi11
-    let trC := (wv00*u00 + wv01*u10) + (wv10*u01 + wv11*u11)
-    let pkap := 4 * ps * ps - ps * pt * pt - ps * pt * pt - pz * pz + pt * pt * pz
-    exact poly_eq_of_norm_eq env trC ((ps * ps) * (2 * (ps * ps) - pkap)) rfl
-  dsimp only at htr_poly
-  have htr : mat2Tr (mat2Mul (mat2Mul W (mat2Transpose W))
-      (mat2Mul (mat2Scale (mat2Det W) (mat2Adj W)) (mat2Scale (mat2Det W) (mat2Adj (mat2Transpose W))))) =
-      2 - frickeDisc (mat2Det W) (mat2Det W) (mat2Tr W) (mat2Tr W) (mat2Tr (mat2Mul W (mat2Transpose W))) := by
-    rw [htr_poly, hgl, Int.one_mul]
+  let V := mat2Transpose W
+  let s := mat2Det W
+  let WV := mat2Mul W V
+  let AW := mat2Adj W
+  let AV := mat2Adj V
+  have hsc : mat2Tr (mat2Mul WV (mat2Mul (mat2Scale s AW) (mat2Scale s AV))) =
+      (s * s) * mat2Tr (mat2Mul WV (mat2Mul AW AV)) :=
+    poly_eq_of_norm_eq
+      [s, WV.p, WV.q, WV.r, WV.s, AW.p, AW.q, AW.r, AW.s, AV.p, AV.q, AV.r, AV.s]
+      scaleMulTrPair.1 scaleMulTrPair.2 rfl
+  have hadj : mat2Tr (mat2Mul WV (mat2Mul AW AV)) =
+      2 * (s * s) - frickeDisc s s (mat2Tr W) (mat2Tr W) (mat2Tr WV) :=
+    poly_eq_of_norm_eq [W.p, W.q, W.r, W.s] adjProdTrPair.1 adjProdTrPair.2 rfl
+  have htr : mat2Tr (mat2Mul WV (mat2Mul (mat2Scale s AW) (mat2Scale s AV))) =
+      2 - frickeDisc s s (mat2Tr W) (mat2Tr W) (mat2Tr WV) := by
+    rw [hsc, hadj]
+    change (mat2Det W * mat2Det W) * (2 * (mat2Det W * mat2Det W) - _) = _
+    rw [hgl, Int.one_mul, Int.mul_one]
   refine ⟨htr, ?_⟩
+  change (2 * mat2Tr W * mat2Tr W + mat2Tr WV * mat2Tr WV - mat2Tr W * mat2Tr W * mat2Tr WV - 2) -
+      mat2Tr (mat2Mul WV (mat2Mul (mat2Scale s AW) (mat2Scale s AV))) = _
   rw [htr]
-  have hov_poly :
-      let s := mat2Det W
-      let t := mat2Tr W
-      let z := mat2Tr (mat2Mul W (mat2Transpose W))
-      (2 * t * t + z * z - t * t * z - 2) - (2 - frickeDisc s s t t z) =
-        2 * (1 - s) * t * t + 4 * (s * s - 1) := by
-    let s := mat2Det W; let t := mat2Tr W; let z := mat2Tr (mat2Mul W (mat2Transpose W))
-    let env := [s, t, z]
-    let vs := PExpr.var 0; let vt := PExpr.var 1; let vz := PExpr.var 2
-    let pkap := 4 * vs * vs - vs * vt * vt - vs * vt * vt - vz * vz + vt * vt * vz
-    exact poly_eq_of_norm_eq env ((2 * vt * vt + vz * vz - vt * vt * vz - 2) - (2 - pkap))
-      (2 * (1 - vs) * vt * vt + 4 * (vs * vs - 1)) rfl
-  dsimp only at hov_poly
-  rw [hov_poly, hgl]
+  have hov : (2 * mat2Tr W * mat2Tr W + mat2Tr WV * mat2Tr WV - mat2Tr W * mat2Tr W * mat2Tr WV - 2) -
+      (2 - frickeDisc s s (mat2Tr W) (mat2Tr W) (mat2Tr WV)) =
+      2 * (1 - s) * mat2Tr W * mat2Tr W + 4 * (s * s - 1) :=
+    poly_eq_of_norm_eq [s, mat2Tr W, mat2Tr WV] overshootPair.1 overshootPair.2 rfl
+  rw [hov]
+  dsimp only [s]
+  rw [hgl]
   omega
 
 /-- Continued-fraction matrix product `∏ Q(a_i)` with `Q(a) = [[a, 1], [1, 0]]`. -/

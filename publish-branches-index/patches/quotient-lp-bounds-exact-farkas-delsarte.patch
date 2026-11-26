@@ -1,0 +1,2299 @@
+diff --git a/studies/exact_farkas_delsarte_bench/README.md b/studies/exact_farkas_delsarte_bench/README.md
+new file mode 100644
+index 0000000..061d66c
+--- /dev/null
++++ b/studies/exact_farkas_delsarte_bench/README.md
+@@ -0,0 +1,31 @@
++# Exact-$\mathbb{Q}$ Farkas & Delsarte Dual-Certificate Verifier and Wall-Clock Benchmark
++
++Pure Python 3 stdlib, zero-float, zero-`ast.Div` verification and wall-clock benchmarking study extending `quotient-lp-bounds` across three exact-$\mathbb{Q}$ primal–dual LP and Farkas families:
++
++1. **Delsarte Krawtchouk Coding LP (`(n, d) = (2m, m)` for `n in {8, 12, 16, 20}`):** Certifies exact Plotkin/Hadamard/Reed–Muller bounds (`16/1`, `24/1`, `32/1`, `40/1`) via exact dual weights $y_1 = 1, y_2 = 1/m$, zero duality gap (`0/1`), full active-support rank `2/2` via fraction-free integer Gaussian elimination (`fangcheng_rank_z`), and `100%` (`1/1`) exact tightening-gain retention under seeded row/column permutation obfuscation.
++2. **Structured 1-Lipschitz Quotient LP + Farkas Flow (`N = 48` vertices, `240` directed edges, `288` LP rows):** Synthesizes exact shortest-path potential $h^*$ and Farkas dual flow $(y^*, z^*)$ (`primal = dual = 535/4`, gap `0/1`, active basis rank `48/48`) verified identically by both dense `O(M N)` and sparse `O(|E| + N)` checkers, retaining `100%` (`1/1`) under seeded vertex/edge permutation obfuscation.
++3. **Zero-Logarithm Farkas Infeasibility Obstruction (`355/113` 4-Node Cone & `53-TET` Holder Comma):** Certifies global infeasibility of the 4-node interval cone $[355/113, 4], [2, 3], [2, 3], [355/113, 4]$ via exact integer Farkas ray $y \in \mathbb{Z}_{\ge 0}^8$ ($A^\top y = 0, b^\top y = -32/113 < 0$) while certifying both 3-node local sub-cones feasible, paired with exact BigInt Holder comma $3^{53} - 2^{84} = 40{,}432{,}553{,}845{,}953{,}101{,}497{,}907 > 0$.
++
++## Key Security, Purity, & Benchmarking Highlights
++
++- **Hardened Pure-$\mathbb{Z}/\mathbb{Q}$ AST Self-Audit:** Rejects `ast.Div` (`/`), `float`/`complex` literals and calls, negative/non-constant `ast.Pow` (`2 ** -1`, `2 ** (0 - 1)`, `pow(2, -1)`), `Fraction.from_float`/`from_decimal`, `Fraction(str)`, bare `import math`, `math.*` outside `gcd`/`isqrt`, and bare `assert`s.
++- **Strict JSON & Raw-Bytes Binding:** Rejects duplicate JSON keys (`object_pairs_hook`), extra top-level keys (strict allowlist), any floating-point values, host path leaks, and power/energy telemetry claims (`energy_power_status = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"`), and verifies exact raw-bytes SHA-256 parity on `--check` and `--check-bench`.
++- **Honest Wall-Clock Results (`wallclock_benchmark_receipt.json`, `0.415 s << 300 s` budget):**
++  - On dense integer basis systems (`dim = 12, 16, 20`), fraction-free integer elimination beats naive dense `Fraction` pivoting by **`4.60x` -> `5.80x` -> `6.51x`** and exact `O(n^2)` residual verification reaches **`10.02x`** at `dim = 20`.
++  - On the `N = 48` structured Quotient-LP (`240` edges), sparse `O(|E| + N)` exact-$\mathbb{Q}$ Farkas verification (`4.58 ms`) beats naive dense `Fraction` basis solving (`162.05 ms`) by **`35.35x`**, dense `O(M N)` matrix checking (`124.70 ms`) by **`27.21x`**, and fraction-free elimination (`18.39 ms`) by **`4.01x`**.
++  - On the trivial small tractable control (`N = 6`, `30` edges, `50` repeats), full dense LP + active-rank certificate synthesis incurs an honest **`23.95x`** slowdown (`33.87 ms` vs. `1.41 ms` direct SPFA evaluation).
++
++## Quick Verification (3-Mode Isolated `-I` Parity)
++
++```bash
++for flags in "-I -B" "-I -O -B" "-I -B -W error"; do
++  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 CUDA_VISIBLE_DEVICES="" python3 ${flags} \
++    studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py \
++    --check studies/exact_farkas_delsarte_bench/exact_farkas_delsarte_certificate.json
++  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 CUDA_VISIBLE_DEVICES="" python3 ${flags} \
++    studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py \
++    --check-bench studies/exact_farkas_delsarte_bench/wallclock_benchmark_receipt.json
++  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 CUDA_VISIBLE_DEVICES="" python3 ${flags} \
++    tests/test_exact_farkas_delsarte_bench.py -v
++done
++```
+diff --git a/studies/exact_farkas_delsarte_bench/REPORT.md b/studies/exact_farkas_delsarte_bench/REPORT.md
+new file mode 100644
+index 0000000..75027ee
+--- /dev/null
++++ b/studies/exact_farkas_delsarte_bench/REPORT.md
+@@ -0,0 +1,79 @@
++# Technical Report: Exact-$\mathbb{Q}$ Farkas & Delsarte Dual-Certificate Verification and CPU Wall-Clock Benchmark
++
++- **Study Bundle:** `studies/exact_farkas_delsarte_bench/`
++- **Execution Regime:** Pure Python 3 stdlib (`int`, `fractions.Fraction`, `math.gcd`, `math.isqrt` only), CPU-only (`CUDA_VISIBLE_DEVICES=""`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`), `energy_power_status = UNCONTROLLED_LAPTOP_NOT_CLAIMED` (zero power or energy telemetry claimed or reported).
++- **Canonical Self-Bound Artifacts:**
++  - Deterministic certificate: `exact_farkas_delsarte_certificate.json` (`payload_sha256 = 9335dbd6ddafedbc6e501f4abc8eba93bdec7828ddf3728d4fbc683bbf54c7c1`, `certificate_sha256 = cffba215bc41e9355d33981db0abd4c5e044d91df3438bff08a991140a028794`).
++  - Live integer-nanosecond benchmark receipt: `wallclock_benchmark_receipt.json` (`payload_sha256 = 5e41d10b4c4f2aa7b37b18a521071f08c3ad6f3f0f791f290059a3822b33ded8`, `benchmark_sha256 = 60e6d4f189244c89b86f48544926b8e548ce96c0dedd2c1ecefcff4f922a7495`).
++
++---
++
++## 1. Hardened Pure-$\mathbb{Z}/\mathbb{Q}$ AST Purity & Strict JSON Binding
++
++`verify_exact_farkas_delsarte.py` runs an internal AST self-audit (`verify_ast_purity`) during every `--write` and `--check`:
++- Rejects `ast.Div` (`/`), `float`/`complex` literals and calls, negative or non-constant exponents in `ast.Pow` (`2 ** -1`, `2 ** (0 - 1)`) and `pow(...)`, `Fraction.from_float` / `Fraction.from_decimal`, `Fraction(str)` / f-strings, bare `import math`, any `math.*` symbol outside `gcd`/`isqrt`, forbidden numeric/reflection imports (`numpy`, `scipy`, `decimal`, `cmath`, `statistics`, `operator`, `importlib`, `ctypes`), and bare `assert`s.
++- Strict JSON loading (`load_strict_json`) enforces `object_pairs_hook` duplicate-key rejection, strict top-level key allowlists, zero floats, host path leak rejection, recursive power/energy telemetry rejection (`RAPL`/`NVML`/`nvidia-smi`/SI units/`tok/J`), and exact raw-bytes SHA-256 verification against canonical serialization.
++
++---
++
++## 2. Certified Mathematical Families (`exact_farkas_delsarte_certificate.json`)
++
++### 2.1 Family 1 — Exact-$\mathbb{Q}$ Delsarte Krawtchouk Coding LP (`(n, d) = (2m, m)`)
++
++For binary codes with $n = 2m$ and $d = m$, the exact Krawtchouk dual polynomial $F(i) = 1 + K_1(i) + \frac{1}{m} K_2(i) = \frac{2}{m}(m - i)(2m - i)$ yields dual multipliers $y_1 = 1, y_2 = 1/m, y_{k \ge 3} = 0$ matching the primal Plotkin/Hadamard/Reed–Muller distance distribution $A_m^* = 4m - 2, A_{2m}^* = 1$ with `0/1` duality gap and full active-support rank `2/2`:
++
++| Instance `(n, d)` | Singleton | Hamming | Exact Delsarte Bound | Tightening vs. Hamming | Dual Nonzeros `(y_1, y_2)` | Active Rank | Obfuscated Perm Retention |
++| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
++| `(8, 4)` ($H_8$) | `32` | `28` | **`16/1`** | `12/1` | `(1/1, 1/4)` | `2/2` | — |
++| `(12, 6)` ($H_{12}$) | `128` | `51` | **`24/1`** | `27/1` | `(1/1, 1/6)` | `2/2` | — |
++| `(16, 8)` (`RM(1,4)`) | `512` | `94` | **`32/1`** | `62/1` | `(1/1, 1/8)` | `2/2` | **`1/1` (`100%`)** (`154016/154116`) |
++| `(20, 10)` ($H_{20}$) | `2,048` | `169` | **`40/1`** | `129/1` | `(1/1, 1/10)` | `2/2` | **`1/1` (`100%`)** (`154020/154120`) |
++
++### 2.2 Family 2 — Structured `N = 48` 1-Lipschitz Quotient LP + Farkas Dual Flow
++
++On the $6 \times 4 \times 2$ cyclic mode-switch quotient graph (`N = 48` vertices, `240` directed edges, `288` LP rows):
++- **Original instance:** `primal_obj = dual_obj = 535/4`, gap `0/1`, verified identically by dense `verify_lp_primal_dual_q` (`active_support_rank = 48/48`) and sparse `O(|E| + N)` `verify_quotient_lp_sparse_q`.
++- **Seeded vertex/edge permutation obfuscation (`seeds 154048/154049`, re-synthesized from scratch):** `primal_obj = dual_obj = 535/4`, `active_support_rank = 48/48`, exact bound retention **`1/1` (`100%`)**.
++
++### 2.3 Family 3 — Zero-Logarithm Farkas Infeasibility Obstruction
++
++- On the 4-node Zu Chongzhi `355/113` interval cone ($[355/113, 4], [2, 3], [2, 3], [355/113, 4]$), exact integer Farkas ray $y = (0, 1, 1, 0, 1, 0, 0, 1) \in \mathbb{Z}_{\ge 0}^8$ satisfies $A^\top y = 0$ and $b^\top y = \mathbf{-32/113 < 0}$, certifying global infeasibility with zero logarithms or floating-point arithmetic.
++- Both 3-node local sub-cones are certified explicitly feasible: `{0, 1, 2}` via $(355/113, -16/113)$ and `{1, 2, 3}` via $(307/113, 16/113)$, paired with exact BigInt `53-TET` Holder comma $3^{53} - 2^{84} = 40{,}432{,}553{,}845{,}953{,}101{,}497{,}907 > 0$.
++
++---
++
++## 3. CPU Wall-Clock Benchmark & Honest Small-Control Slowdown (`wallclock_benchmark_receipt.json`)
++
++Measured via integer `time.perf_counter_ns()` (`total_benchmark_ns = 415,293,989 ns = 0.415 s << 300 s`, every rational speedup ratio verified fail-closed by `--check-bench`):
++
++### 3.1 Dense Structured Integer Linear Systems (`5` Repeats Each)
++
++| Dimension | Fraction-Free Elimination (`ms`) | Naive Dense `Fraction` (`ms`) | `O(n^2)` Residual Verify (`ms`) | Elimination vs. Naive (`Q` / approx) | Verify vs. Naive (`Q` / approx) |
++| :---: | :---: | :---: | :---: | :---: | :---: |
++| `12 x 12` | `1.01` | `4.67` | `0.94` | `2336078/507491` (**`4.60x`**) | `2336078/470779` (**`4.96x`**) |
++| `16 x 16` | `2.06` | `11.97` | `1.63` | `11974833/2063557` (**`5.80x`**) | `1330537/181296` (**`7.34x`**) |
++| `20 x 20` | `3.94` | `25.66` | `2.56` | `25656313/3940461` (**`6.51x`**) | `545879/54501` (**`10.02x`**) |
++
++### 3.2 Structured `N = 48` Quotient-LP (`240` Edges, `288` Rows, `5` Repeats)
++
++| Routine | Total Time (`ms`) | Exact Rational Ratio vs. Naive Solve |
++| :--- | :---: | :---: |
++| `active_basis_naive_fraction` (`48x48` dense `Fraction` pivoting) | `162.05` | `1/1` (`1.00x`, baseline) |
++| `dense_lp_verify` (`O(M N)` dense matrix product) | `124.70` | `162049646/124704042` (`1.30x`) |
++| `active_basis_fangcheng` (`48x48` fraction-free integer elimination) | `18.39` | `7365893/835818` (**`8.81x`**) |
++| **`sparse_farkas_verify` (`O(|E| + N)` exact-$\mathbb{Q}$ flow check)** | **`4.58`** | **`14731786/416715` (`35.35x` vs. naive; `27.21x` vs. dense verify; `4.01x` vs. elimination)** |
++
++### 3.3 Honest Small-Instance Tractable Slowdown Control (`N = 6`, `30` Edges, `50` Repeats)
++
++- **Uncertified direct SPFA distance evaluation:** `1.41 ms` (`1,414,443 ns`).
++- **Full certified dense LP + Farkas dual + active-rank pipeline:** `33.87 ms` (`33,869,925 ns`).
++- **Measured Slowdown Ratio:** **`11289975/471481` (`≈ 23.95x` slower, `slowdown_observed = true`)**.
++- **Scope Caveat:** On trivial small graphs, full dense matrix assembly and rank certification add substantial constant-factor overhead compared to uncertified distance evaluation; exact-$\mathbb{Q}$ verification wins decisively once sparsity (`35.35x`) and integer elimination (`8.81x`) replace dense rational pivoting on structured instances.
++
++---
++
++## 4. Adversarial Refusal & Mutation Verification Summary
++
++- **Refusal Suite (`test_exact_farkas_delsarte_r5.py`):** Kills sign-flipped duals (`-1/10^9`), `1/10^9` primal/dual/gap violations (both `"max_le"` and `"min_ge"` + sparse Quotient-LP + Farkas), rank-deficient active support, float injection, all `29` AST impurity fixtures, `69` forbidden energy-claim payloads (`0` false positives on `47` clean values), duplicate JSON keys, extra smuggling keys, 1-byte raw-bytes tampering, and tampered benchmark ratios.
++- **Exhaustive Mutation & `BoolOp` Coverage:** `177 / 177 = 100.0%` killed (`0` survived, `null_mutant = passed`, `truncated = False`) on both default and `--guards require_ok`, plus `30 / 30 = 100.0%` whole-file AST `BoolOp` kill rate.
++- **CI Integration:** `tests/test_exact_farkas_delsarte_bench.py` runs automatically under `.github/workflows/verify.yml` without modifying any existing repository file or `SHA256SUMS`.
+diff --git a/studies/exact_farkas_delsarte_bench/exact_farkas_delsarte_certificate.json b/studies/exact_farkas_delsarte_bench/exact_farkas_delsarte_certificate.json
+new file mode 100644
+index 0000000..d36c19d
+--- /dev/null
++++ b/studies/exact_farkas_delsarte_bench/exact_farkas_delsarte_certificate.json
+@@ -0,0 +1,190 @@
++{
++  "certificate_sha256": "cffba215bc41e9355d33981db0abd4c5e044d91df3438bff08a991140a028794",
++  "payload": {
++    "ast_purity_self_audit": {
++      "ast_div": 0,
++      "bare_asserts": 0,
++      "float_or_complex_literals": 0,
++      "forbidden_calls": 0,
++      "forbidden_math": 0,
++      "fraction_str_or_from_float": 0,
++      "negative_pow": 0
++    },
++    "energy_power_status": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
++    "exact_math_guard_check": {
++      "gcd_355_113": 1,
++      "isqrt_10000": 100
++    },
++    "family1_delsarte": {
++      "all_zero_duality_gap": true,
++      "cases": [
++        {
++          "d": 4,
++          "delsarte_exact_bound": "16/1",
++          "dual_poly_nonzero": {
++            "y_1": "1/1",
++            "y_2": "1/4"
++          },
++          "hamming_bound": 28,
++          "lp_check": {
++            "active_support_rank": 2,
++            "dual_obj": "15/1",
++            "duality_gap": "0/1",
++            "num_cols": 5,
++            "num_rows": 8,
++            "primal_obj": "15/1",
++            "sense": "max_le"
++          },
++          "n": 8,
++          "singleton_bound": 32,
++          "tightening_over_hamming": "12/1"
++        },
++        {
++          "d": 6,
++          "delsarte_exact_bound": "24/1",
++          "dual_poly_nonzero": {
++            "y_1": "1/1",
++            "y_2": "1/6"
++          },
++          "hamming_bound": 51,
++          "lp_check": {
++            "active_support_rank": 2,
++            "dual_obj": "23/1",
++            "duality_gap": "0/1",
++            "num_cols": 7,
++            "num_rows": 12,
++            "primal_obj": "23/1",
++            "sense": "max_le"
++          },
++          "n": 12,
++          "singleton_bound": 128,
++          "tightening_over_hamming": "27/1"
++        },
++        {
++          "d": 8,
++          "delsarte_exact_bound": "32/1",
++          "dual_poly_nonzero": {
++            "y_1": "1/1",
++            "y_2": "1/8"
++          },
++          "hamming_bound": 94,
++          "lp_check": {
++            "active_support_rank": 2,
++            "dual_obj": "31/1",
++            "duality_gap": "0/1",
++            "num_cols": 9,
++            "num_rows": 16,
++            "primal_obj": "31/1",
++            "sense": "max_le"
++          },
++          "n": 16,
++          "obfuscated_permutation_check": {
++            "active_support_rank": 2,
++            "delsarte_exact_bound": "32/1",
++            "gain_retention": "1/1",
++            "seed_cols": 154116,
++            "seed_rows": 154016
++          },
++          "singleton_bound": 512,
++          "tightening_over_hamming": "62/1"
++        },
++        {
++          "d": 10,
++          "delsarte_exact_bound": "40/1",
++          "dual_poly_nonzero": {
++            "y_1": "1/1",
++            "y_2": "1/10"
++          },
++          "hamming_bound": 169,
++          "lp_check": {
++            "active_support_rank": 2,
++            "dual_obj": "39/1",
++            "duality_gap": "0/1",
++            "num_cols": 11,
++            "num_rows": 20,
++            "primal_obj": "39/1",
++            "sense": "max_le"
++          },
++          "n": 20,
++          "obfuscated_permutation_check": {
++            "active_support_rank": 2,
++            "delsarte_exact_bound": "40/1",
++            "gain_retention": "1/1",
++            "seed_cols": 154120,
++            "seed_rows": 154020
++          },
++          "singleton_bound": 2048,
++          "tightening_over_hamming": "129/1"
++        }
++      ],
++      "family": "F1_DELSARTE_KRAWTCHOUK_PLOTKIN_RM",
++      "obfuscation_retention_min": "1/1"
++    },
++    "family2_quotient_lp": {
++      "family": "F2_QUOTIENT_LP_1LIPSCHITZ_FARKAS_FLOW",
++      "num_edges": 240,
++      "num_vertices": 48,
++      "obfuscated_check": {
++        "active_support_rank": 48,
++        "bound_retention": "1/1",
++        "dual_obj": "535/4",
++        "primal_obj": "535/4",
++        "seed_edges": 154049,
++        "seed_vertices": 154048
++      },
++      "orig_check": {
++        "active_support_rank": 48,
++        "dual_obj": "535/4",
++        "duality_gap": "0/1",
++        "num_cols": 48,
++        "num_rows": 288,
++        "primal_obj": "535/4",
++        "sense": "max_le"
++      },
++      "sparse_check": {
++        "dual_obj": "535/4",
++        "duality_gap": "0/1",
++        "num_edges": 240,
++        "num_vertices": 48,
++        "primal_obj": "535/4"
++      }
++    },
++    "family3_zero_log_farkas": {
++      "family": "F3_ZERO_LOG_FARKAS_INFEASIBILITY_OBSTRUCTION",
++      "holder_comma_53tet": {
++        "positive_gap": "40432553845953101497907",
++        "three_pow_53": "19383245667680019896796723",
++        "two_pow_84": "19342813113834066795298816"
++      },
++      "local_3node_feasible_witnesses": {
++        "subcone_012": {
++          "alpha0": "355/113",
++          "alpha1": "-16/113",
++          "values": [
++            "355/113",
++            "3/1",
++            "323/113"
++          ]
++        },
++        "subcone_123": {
++          "alpha0": "307/113",
++          "alpha1": "16/113",
++          "values": [
++            "323/113",
++            "3/1",
++            "355/113"
++          ]
++        }
++      },
++      "zu_chongzhi_global_farkas": {
++        "b_dot_y": "-32/113",
++        "infeasible_certified": true,
++        "num_cols": 2,
++        "num_rows": 8
++      }
++    },
++    "schema": "exact_farkas_delsarte_certificate_v1"
++  },
++  "payload_sha256": "9335dbd6ddafedbc6e501f4abc8eba93bdec7828ddf3728d4fbc683bbf54c7c1",
++  "schema": "exact_farkas_delsarte_certificate_v1"
++}
+diff --git a/studies/exact_farkas_delsarte_bench/test_exact_farkas_delsarte_r5.py b/studies/exact_farkas_delsarte_bench/test_exact_farkas_delsarte_r5.py
+new file mode 100644
+index 0000000..d2f2072
+--- /dev/null
++++ b/studies/exact_farkas_delsarte_bench/test_exact_farkas_delsarte_r5.py
+@@ -0,0 +1,569 @@
++"""Adversarial R5 and full mutation-killing test suite for verify_exact_farkas_delsarte.py.
++
++Pure Python 3 stdlib, zero bare asserts, runs cleanly under -I -B, -I -O -B, and -I -B -W error.
++"""
++from __future__ import annotations
++
++from fractions import Fraction
++import io
++import json
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++from unittest.mock import patch
++
++STUDY_DIR = Path(__file__).resolve().parent
++if str(STUDY_DIR) not in sys.path:
++    sys.path.insert(0, str(STUDY_DIR))
++
++import verify_exact_farkas_delsarte as mod
++
++
++EPS_1E9 = Fraction(1, 10 ** 9)
++
++
++class TestPrimitivesAstAndEnergyGuard(unittest.TestCase):
++    def test_exact_primitives_and_rejections(self) -> None:
++        self.assertEqual(mod.q_int(5), Fraction(5, 1))
++        with self.assertRaisesRegex(mod.CertVerifyError, "EXPECTED_STRICT_INT"):
++            mod.q_int(True)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.CertVerifyError, "EXPECTED_STRICT_INT"):
++            mod.q_int(1.0)  # type: ignore[arg-type]
++
++        self.assertEqual(mod.q_make(6, 4), Fraction(3, 2))
++        with self.assertRaisesRegex(mod.CertVerifyError, "EXPECTED_INT_PAIR"):
++            mod.q_make(True, 2)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.CertVerifyError, "EXPECTED_INT_PAIR"):
++            mod.q_make(2, True)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.CertVerifyError, "ZERO_DENOMINATOR"):
++            mod.q_make(3, 0)
++
++        self.assertEqual(mod.q_div(Fraction(3, 4), Fraction(2, 5)), Fraction(15, 8))
++        with self.assertRaisesRegex(mod.CertVerifyError, "EXPECTED_FRACTION"):
++            mod.q_div(1, Fraction(1, 2))  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.CertVerifyError, "EXPECTED_FRACTION"):
++            mod.q_div(Fraction(1, 2), 1)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.CertVerifyError, "ZERO_DIVISION"):
++            mod.q_div(Fraction(1, 2), Fraction(0, 1))
++
++        self.assertEqual(mod.fmt_q(Fraction(6, 4)), "3/2")
++        with self.assertRaisesRegex(mod.CertVerifyError, "FMT_EXPECTED_FRACTION"):
++            mod.fmt_q(1)  # type: ignore[arg-type]
++
++        self.assertEqual(mod.parse_q_str("3/4"), Fraction(3, 4))
++        self.assertEqual(mod.parse_q_str("-7"), Fraction(-7, 1))
++        for bad in ("", 123, "1/2/3", "abc", "1/xyz", "1/0"):
++            with self.assertRaises(mod.CertVerifyError):
++                mod.parse_q_str(bad)  # type: ignore[arg-type]
++
++        self.assertEqual(mod.exact_binom(6, 2), 15)
++        self.assertEqual(mod.exact_binom(6, 4), 15)
++        self.assertEqual(mod.exact_binom(6, 0), 1)
++        self.assertEqual(mod.exact_binom(6, 6), 1)
++        self.assertEqual(mod.exact_binom(6, -1), 0)
++        self.assertEqual(mod.exact_binom(6, 7), 0)
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_BINOM_ARGS"):
++            mod.exact_binom(-1, 0)
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_BINOM_ARGS"):
++            mod.exact_binom(True, 0)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_BINOM_ARGS"):
++            mod.exact_binom(5, True)  # type: ignore[arg-type]
++
++        self.assertEqual(mod.lcm_int(6, 10), 30)
++        self.assertEqual(mod.lcm_int(-6, 10), 30)
++        with self.assertRaisesRegex(mod.CertVerifyError, "LCM_ZERO"):
++            mod.lcm_int(0, 5)
++        with self.assertRaisesRegex(mod.CertVerifyError, "LCM_ZERO"):
++            mod.lcm_int(5, 0)
++
++    def test_hardened_ast_purity_guard_and_negative_controls(self) -> None:
++        clean_src = (
++            "from fractions import Fraction\n"
++            "from math import gcd, isqrt\n"
++            "def f(a, b, obj):\n"
++            "    return gcd(a, b) + isqrt(16) + pow(3, 4) + (2 ** 0) + obj.log(2) + Fraction(3, 4)\n"
++        )
++        res = mod.verify_ast_purity(clean_src)
++        self.assertEqual(res["ast_div"], 0)
++        self.assertEqual(res["negative_pow"], 0)
++
++        self_src = Path(mod.__file__).read_text(encoding="utf-8")
++        self_audit = mod.verify_ast_purity(self_src)
++        self.assertEqual(self_audit["ast_div"], 0)
++        self.assertEqual(self_audit["float_or_complex_literals"], 0)
++        self.assertEqual(self_audit["negative_pow"], 0)
++        self.assertEqual(self_audit["fraction_str_or_from_float"], 0)
++
++        bad_cases = [
++            ("x = 1 / 2\n", "AST_FORBIDDEN_DIV"),
++            ("p = Path('a') / 'b'\n", "AST_FORBIDDEN_DIV"),
++            ("assert True\n", "AST_FORBIDDEN_BARE_ASSERT"),
++            ("x = 1.5\n", "AST_FORBIDDEN_FLOAT_LITERAL"),
++            ("x = 1j\n", "AST_FORBIDDEN_FLOAT_LITERAL"),
++            ("x = 2 ** -1\n", "AST_FORBIDDEN_NEG_POW"),
++            ("x = 2 ** (0 - 1)\n", "AST_FORBIDDEN_NEG_POW"),
++            ("x = 2 ** k\n", "AST_FORBIDDEN_NEG_POW"),
++            ("x = pow(2, -1)\n", "AST_FORBIDDEN_NEG_POW"),
++            ("x = pow(2)\n", "AST_FORBIDDEN_NEG_POW"),
++            ("import math\n", "AST_FORBIDDEN_IMPORT"),
++            ("import math as m\n", "AST_FORBIDDEN_IMPORT"),
++            ("import numpy as np\n", "AST_FORBIDDEN_IMPORT"),
++            ("import operator\n", "AST_FORBIDDEN_IMPORT"),
++            ("from scipy.optimize import linprog\n", "AST_FORBIDDEN_IMPORT"),
++            ("from decimal import Decimal\n", "AST_FORBIDDEN_IMPORT"),
++            ("from math import log\n", "AST_FORBIDDEN_MATH_IMPORT"),
++            ("from math import gcd as g\n", "AST_FORBIDDEN_MATH_IMPORT"),
++            ("x = math.log(2)\n", "AST_FORBIDDEN_MATH_ATTR"),
++            ("x = Fraction.from_float(1)\n", "AST_FORBIDDEN_FRACTION_FROM_FLOAT"),
++            ("x = Fraction.from_decimal(1)\n", "AST_FORBIDDEN_FRACTION_FROM_FLOAT"),
++            ("x = float(1)\n", "AST_FORBIDDEN_CALL"),
++            ("x = complex(1, 2)\n", "AST_FORBIDDEN_CALL"),
++            ("x = eval('1')\n", "AST_FORBIDDEN_CALL"),
++            ("from fractions import Fraction\nx = Fraction('1/2')\n", "AST_FORBIDDEN_FRACTION_STR"),
++            ("from fractions import Fraction\nx = Fraction(f'{a}/2')\n", "AST_FORBIDDEN_FRACTION_STR"),
++            ("from fractions import Fraction\nx = Fraction(numerator=1)\n", "AST_FORBIDDEN_FRACTION_KWARGS"),
++            ("from fractions import Fraction\nx = Fraction()\n", "AST_FORBIDDEN_FRACTION_ARITY"),
++            ("from fractions import Fraction\nx = Fraction(1, 2, 3)\n", "AST_FORBIDDEN_FRACTION_ARITY"),
++        ]
++        for snippet, expected in bad_cases:
++            with self.subTest(snippet=snippet):
++                with self.assertRaisesRegex(mod.CertVerifyError, expected):
++                    mod.verify_ast_purity(snippet)
++
++    def test_energy_guard_path_leaks_and_strict_json_loader(self) -> None:
++        bad_vals = [
++            "45.2 W", "45W", "45.2 W.", "45.2W!", "W?", "[W]", "45.2\u00d7W", "45.2-W",
++            "45.2 [W]", "W: 45.2", "W=45.2", "W 45", "J 12", "kW 45.2", "45.2 kilowatts",
++            "45.2\u200bW", "45.2 k\u200bW", "5 GW", "5 TW", "5 pW", "5 kilo watts", "5 kilo-watts",
++            "5 m W", "15 watthours", "15 watt hours", "15 watt-hour", "5\u2013W", "12\u00b7W",
++            "3.9e2 W", "1.5E-3W", "0.5 kWh", "1.2 J/tok", "joules per token", "MJ per token",
++            "mJ/tok", "10 tok/J", "15 TDP", "TDP 15", "TDP", "70% less energy",
++            "70 percent less power", "energy use dropped", "power savings", "5 \u051d", "\u0435nergy",
++            "3 \u043a\u0412\u0442", "\uff11\uff12\uff37", "45 milliwatts", "1.2 megawatts",
++            "12.5 kilojoules", "W: 45.2 drain", "45.2[W] drain", "J: 5", "cap_45_w", "45_watts",
++            "limit_45_w", "draw_45w", "45 Whr", "130w_psu", "max_45w", "45w", "5 PW",
++            "45.2 \u03c9", "\u051datt", "45.2\u2219W", "fifty watts", "5 Ws", "wattage",
++            "measured with RAPL", "NVML telemetry", "nvidia-smi draw",
++        ]
++        good_vals = [
++            "5 ms", "latency 12", "70 C", "78\u00b0C", "70/78/85 C knees", "5 C deadband",
++            "5 deg C deadband", "135/2", "45.0%", "0.5 mm", "ac", "battery", "unknown", "temp_c",
++            "gpu_temp_exceeded", "UNCONTROLLED_LAPTOP_NOT_CLAIMED", "grad_W_q",
++            "stdlib_sha256_chain", "cpu_jiffies_total", "a" * 64, "129,279.00 tok/s",
++            "469.41 us/tok", "8.113 MiB", "sm_86", "wmma", "window 20", "warp 32",
++            "16 warps/SM", "h256", "rows 1024", "tdp_like_free_text_no", "J2000 epoch-like",
++            "J2000.0", "2024-W05", "sprint-W12", "node-w10", "q4-w3", "W-2", "W12", "kW12",
++            "bench w/ perf counters", "taskset -c 3 w/ 5 reps", "12 ms/tok", "sm_clock 2100 MHz",
++            "0.9 V", "1024 MiB/s", "not_on_ac_power",
++        ]
++        for b in bad_vals:
++            self.assertTrue(mod.is_forbidden_energy_value(b), f"Missed bad energy payload: {b!r}")
++        for g in good_vals:
++            self.assertFalse(mod.is_forbidden_energy_value(g), f"False positive on good value: {g!r}")
++
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_POLICY_STR"):
++            mod.is_forbidden_energy_value(123)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_POLICY_KEY"):
++            mod.is_forbidden_energy_key(123)  # type: ignore[arg-type]
++        self.assertFalse(mod.is_forbidden_energy_key("energy_power_status"))
++        for bad_k in ("power_draw_w", "avgPower", "rapl", "nvml", "wattage", "pkg_w", "\u0435nergy_k"):
++            self.assertTrue(mod.is_forbidden_energy_key(bad_k), f"Missed bad key: {bad_k!r}")
++
++        mod.check_json_tree_clean({"ok": [1, "2/3", ("a", True)], "energy_power_status": mod.ENERGY_POLICY_EXPECTED})
++        with self.assertRaisesRegex(mod.CertVerifyError, "JSON_FORBIDDEN_FLOAT"):
++            mod.check_json_tree_clean({"v": 1.25})
++        with self.assertRaisesRegex(mod.CertVerifyError, "JSON_KEY_NOT_STR"):
++            mod.check_json_tree_clean({1: "x"})
++        with self.assertRaisesRegex(mod.CertVerifyError, "JSON_ALLOWLIST_SMUGGLE"):
++            mod.check_json_tree_clean({"energy_power_status": 45})
++        with self.assertRaisesRegex(mod.CertVerifyError, "JSON_ALLOWLIST_SMUGGLE"):
++            mod.check_json_tree_clean({"energy_power_status": "other"})
++        with self.assertRaisesRegex(mod.CertVerifyError, "JSON_ENERGY_CLAIM_VALUE"):
++            mod.check_json_tree_clean({"note": "measured with RAPL"})
++        with self.assertRaisesRegex(mod.CertVerifyError, "JSON_ENERGY_CLAIM_KEY"):
++            mod.check_json_tree_clean({"rapl": "ok"})
++        for tok in mod.FORBIDDEN_PATH_TOKENS:
++            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_PATH_LEAK"):
++                mod.check_json_tree_clean({"msg": f"bad {tok} leak"})
++            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_PATH_LEAK"):
++                mod.check_json_tree_clean({f"k_{tok}": 1})
++
++        with tempfile.TemporaryDirectory() as td:
++            p = Path(td).joinpath("sample.json")
++            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_MISSING"):
++                mod.load_strict_json(p)
++            p.write_text('{"a": 1, "a": 2}\n', encoding="utf-8")
++            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_DUP_KEY"):
++                mod.load_strict_json(p)
++            p.write_text('{"x": 1.5}\n', encoding="utf-8")
++            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_FORBIDDEN_FLOAT"):
++                mod.load_strict_json(p)
++            p.write_text('{"x": NaN}\n', encoding="utf-8")
++            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_BAD_CONST"):
++                mod.load_strict_json(p)
++            p.write_text("{bad json", encoding="utf-8")
++            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_PARSE_ERROR"):
++                mod.load_strict_json(p)
++            p.write_text("[1, 2, 3]\n", encoding="utf-8")
++            with self.assertRaisesRegex(mod.CertVerifyError, "JSON_ROOT_NOT_DICT"):
++                mod.load_strict_json(p)
++            p.write_text('{"ok": "1/2"}\n', encoding="utf-8")
++            loaded, _ = mod.load_strict_json(p)
++            self.assertEqual(loaded, {"ok": "1/2"})
++
++
++class TestLinearAlgebraAndFarkasR5(unittest.TestCase):
++    def test_fangcheng_vs_naive_solve_rank_and_residual(self) -> None:
++        self.assertEqual(mod.fangcheng_rank_z([]), 0)
++        self.assertEqual(mod.fangcheng_rank_z([[0, 2], [3, 4]]), 2)
++        self.assertEqual(mod.fangcheng_rank_z([[1, 2, 3], [2, 4, 6], [0, 0, 0]]), 1)
++        self.assertEqual(mod.fangcheng_rank_z([[0, 1], [0, 2]]), 1)
++        self.assertEqual(mod.fangcheng_rank_z([[1, 0], [0, 1], [1, 1]]), 2)
++
++        a_int = [[0, 2, 1], [3, 1, 0], [0, 0, 5]]
++        b_int = [5, 5, 15]
++        sol_fc = mod.fangcheng_solve_z(a_int, b_int)
++        a_q = [[Fraction(v, 1) for v in r] for r in a_int]
++        b_q = [Fraction(v, 1) for v in b_int]
++        sol_nv = mod.naive_dense_fraction_solve_q(a_q, b_q)
++        self.assertEqual(sol_fc, sol_nv)
++        self.assertEqual(sol_fc, [Fraction(4, 3), Fraction(1, 1), Fraction(3, 1)])
++        mod.verify_linear_residual_q(a_int, b_int, sol_fc)
++
++        bad_sol = [sol_fc[0] + EPS_1E9, sol_fc[1], sol_fc[2]]
++        with self.assertRaisesRegex(mod.CertVerifyError, "LINEAR_RESIDUAL_NONZERO"):
++            mod.verify_linear_residual_q(a_int, b_int, bad_sol)
++        with self.assertRaisesRegex(mod.CertVerifyError, "NON_EXACT_VALUE"):
++            mod.verify_linear_residual_q(a_int, b_int, [1.0, sol_fc[1], sol_fc[2]])  # type: ignore[list-item]
++        with self.assertRaisesRegex(mod.CertVerifyError, "RESIDUAL_DIM_MISMATCH"):
++            mod.verify_linear_residual_q(a_int, b_int[:2], sol_fc)
++        with self.assertRaisesRegex(mod.CertVerifyError, "RESIDUAL_DIM_MISMATCH"):
++            mod.verify_linear_residual_q(a_int, b_int, sol_fc[:2])
++
++        for fn, mat, rhs in (
++            (mod.fangcheng_solve_z, [[1, 2], [2, 4]], [3, 6]),
++            (mod.naive_dense_fraction_solve_q, [[Fraction(1, 1), Fraction(2, 1)], [Fraction(2, 1), Fraction(4, 1)]], [Fraction(3, 1), Fraction(6, 1)]),
++        ):
++            with self.assertRaisesRegex(mod.CertVerifyError, "SINGULAR_SYSTEM"):
++                fn(mat, rhs)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_SOLVE_DIMS"):
++            mod.fangcheng_solve_z([], [])
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_SOLVE_DIMS"):
++            mod.fangcheng_solve_z([[1]], [1, 2])
++        with self.assertRaisesRegex(mod.CertVerifyError, "NON_SQUARE_SYSTEM"):
++            mod.fangcheng_solve_z([[1, 2], [3]], [1, 2])
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_SOLVE_DIMS"):
++            mod.naive_dense_fraction_solve_q([], [])
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_SOLVE_DIMS"):
++            mod.naive_dense_fraction_solve_q([[Fraction(1, 1)]], [Fraction(1, 1), Fraction(2, 1)])
++
++        with self.assertRaisesRegex(mod.CertVerifyError, "DOT_LEN_MISMATCH"):
++            mod._dot_q([Fraction(1, 1)], [])
++        with self.assertRaisesRegex(mod.CertVerifyError, "NON_EXACT_VALUE"):
++            mod._dot_q([1.0], [Fraction(1, 1)])  # type: ignore[list-item]
++        with self.assertRaisesRegex(mod.CertVerifyError, "NON_EXACT_VALUE"):
++            mod._dot_q([Fraction(1, 1)], [1.0])  # type: ignore[list-item]
++        with self.assertRaisesRegex(mod.CertVerifyError, "NON_EXACT_VALUE"):
++            mod._clear_matrix_denoms_z([[1.0]])  # type: ignore[list-item]
++
++    def test_lp_primal_dual_farkas_and_sparse_refusals(self) -> None:
++        a_max = [
++            [Fraction(1, 1), Fraction(1, 1)],
++            [Fraction(0, 1), Fraction(1, 1)],
++            [Fraction(2, 1), Fraction(2, 1)],
++            [Fraction(1, 1), Fraction(0, 1)],
++        ]
++        b_max = [Fraction(4, 1), Fraction(2, 1), Fraction(8, 1), Fraction(5, 1)]
++        c_max = [Fraction(1, 1), Fraction(2, 1)]
++        x_max = [Fraction(2, 1), Fraction(2, 1)]
++        y_max = [Fraction(1, 1), Fraction(1, 1), Fraction(0, 1), Fraction(0, 1)]
++        res = mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max, y_max, "max_le", active_rows=[0, 1])
++        self.assertEqual(res["primal_obj"], "6/1")
++        self.assertEqual(res["active_support_rank"], 2)
++
++        a_min = [[Fraction(1, 1), Fraction(1, 1)], [Fraction(1, 1), Fraction(2, 1)]]
++        b_min = [Fraction(2, 1), Fraction(3, 1)]
++        c_min = [Fraction(3, 1), Fraction(4, 1)]
++        x_min = [Fraction(1, 1), Fraction(1, 1)]
++        y_min = [Fraction(2, 1), Fraction(1, 1)]
++        res_min = mod.verify_lp_primal_dual_q(a_min, b_min, c_min, x_min, y_min, "min_ge", active_rows=[0, 1])
++        self.assertEqual(res_min["primal_obj"], "7/1")
++
++        # Sign flip, 1/10^9 primal/dual/gap, rank-deficient support, float injection
++        with self.assertRaisesRegex(mod.CertVerifyError, "DUAL_SIGN_VIOLATION"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max, [Fraction(1, 1), Fraction(1, 1), -EPS_1E9, Fraction(0, 1)], "max_le")
++        with self.assertRaisesRegex(mod.CertVerifyError, "PRIMAL_NEGATIVE_VAR"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, [-EPS_1E9, Fraction(2, 1)], y_max, "max_le")
++        with self.assertRaisesRegex(mod.CertVerifyError, "PRIMAL_INFEASIBLE"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, [Fraction(2, 1) + EPS_1E9, Fraction(2, 1)], y_max, "max_le")
++        with self.assertRaisesRegex(mod.CertVerifyError, "PRIMAL_INFEASIBLE"):
++            mod.verify_lp_primal_dual_q(a_min, b_min, c_min, [Fraction(1, 1) - EPS_1E9, Fraction(1, 1)], y_min, "min_ge")
++        with self.assertRaisesRegex(mod.CertVerifyError, "DUAL_INFEASIBLE"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max, [Fraction(1, 1) - EPS_1E9, Fraction(1, 1), Fraction(0, 1), Fraction(0, 1)], "max_le")
++        with self.assertRaisesRegex(mod.CertVerifyError, "DUAL_INFEASIBLE"):
++            mod.verify_lp_primal_dual_q(a_min, b_min, c_min, x_min, [Fraction(2, 1) + EPS_1E9, Fraction(1, 1)], "min_ge")
++        with self.assertRaisesRegex(mod.CertVerifyError, "DUALITY_GAP_NONZERO"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max, [Fraction(1, 1) + EPS_1E9, Fraction(1, 1), Fraction(0, 1), Fraction(0, 1)], "max_le")
++        with self.assertRaisesRegex(mod.CertVerifyError, "RANK_DEFICIENT_ACTIVE_SUPPORT"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max, y_max, "max_le", active_rows=[0, 2])
++        with self.assertRaisesRegex(mod.CertVerifyError, "INACTIVE_ROW_IN_SUPPORT"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max, y_max, "max_le", active_rows=[0, 3])
++        with self.assertRaisesRegex(mod.CertVerifyError, "EMPTY_ACTIVE_SUPPORT"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max, y_max, "max_le", active_rows=[])
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_ACTIVE_ROW"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max, y_max, "max_le", active_rows=[-1])
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_ACTIVE_ROW"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max, y_max, "max_le", active_rows=[4])
++        with self.assertRaisesRegex(mod.CertVerifyError, "NON_EXACT_VALUE"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, [-2.0, Fraction(2, 1)], y_max, "max_le")  # type: ignore[list-item]
++        with self.assertRaisesRegex(mod.CertVerifyError, "NON_EXACT_VALUE"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max, [-1.0, Fraction(1, 1), Fraction(0, 1), Fraction(0, 1)], "max_le")  # type: ignore[list-item]
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_LP_SENSE"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max, y_max, "eq")
++        with self.assertRaisesRegex(mod.CertVerifyError, "EMPTY_LP"):
++            mod.verify_lp_primal_dual_q([], [], c_max, x_max, [], "max_le")
++        with self.assertRaisesRegex(mod.CertVerifyError, "EMPTY_LP"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, [], [], y_max, "max_le")
++        with self.assertRaisesRegex(mod.CertVerifyError, "LP_DIM_MISMATCH"):
++            mod.verify_lp_primal_dual_q(a_max, b_max[:3], c_max, x_max, y_max, "max_le")
++        with self.assertRaisesRegex(mod.CertVerifyError, "LP_DIM_MISMATCH"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max[:1], y_max, "max_le")
++        with self.assertRaisesRegex(mod.CertVerifyError, "LP_DIM_MISMATCH"):
++            mod.verify_lp_primal_dual_q(a_max, b_max, c_max, x_max, y_max[:3], "max_le")
++        with self.assertRaisesRegex(mod.CertVerifyError, "LP_ROW_WIDTH_MISMATCH"):
++            mod.verify_lp_primal_dual_q([a_max[0][:1]] + a_max[1:], b_max, c_max, x_max, y_max, "max_le")
++
++        # Farkas infeasibility refusals
++        af = [[Fraction(1, 1)], [Fraction(-1, 1)]]
++        bf = [Fraction(2, 1), Fraction(-3, 1)]
++        yf = [Fraction(1, 1), Fraction(1, 1)]
++        self.assertEqual(mod.verify_farkas_infeasibility_q(af, bf, yf)["b_dot_y"], "-1/1")
++        with self.assertRaisesRegex(mod.CertVerifyError, "FARKAS_DIM_MISMATCH"):
++            mod.verify_farkas_infeasibility_q([], [], [])
++        with self.assertRaisesRegex(mod.CertVerifyError, "FARKAS_DIM_MISMATCH"):
++            mod.verify_farkas_infeasibility_q(af, bf[:1], yf)
++        with self.assertRaisesRegex(mod.CertVerifyError, "FARKAS_DIM_MISMATCH"):
++            mod.verify_farkas_infeasibility_q(af, bf, yf[:1])
++        with self.assertRaisesRegex(mod.CertVerifyError, "NON_EXACT_VALUE"):
++            mod.verify_farkas_infeasibility_q(af, bf, [-1.0, Fraction(1, 1)])  # type: ignore[list-item]
++        with self.assertRaisesRegex(mod.CertVerifyError, "FARKAS_DUAL_NEGATIVE"):
++            mod.verify_farkas_infeasibility_q(af, bf, [-EPS_1E9, Fraction(1, 1)])
++        with self.assertRaisesRegex(mod.CertVerifyError, "FARKAS_ATY_NONZERO"):
++            mod.verify_farkas_infeasibility_q(af, bf, [Fraction(1, 1) + EPS_1E9, Fraction(1, 1)])
++        with self.assertRaisesRegex(mod.CertVerifyError, "FARKAS_BTY_NOT_NEGATIVE"):
++            mod.verify_farkas_infeasibility_q(af, [Fraction(3, 1), Fraction(-3, 1)], yf)
++
++        # Sparse quotient LP verifier & helper guards
++        goals = [0]
++        edges = [(1, 0, Fraction(3, 2))]
++        mu = [Fraction(1, 1), Fraction(2, 1)]
++        caps = [Fraction(5, 1), Fraction(5, 1)]
++        h = [Fraction(0, 1), Fraction(3, 2)]
++        dy = [Fraction(2, 1)]
++        dz = [Fraction(3, 1), Fraction(0, 1)]
++        self.assertEqual(mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, h, dy, dz)["primal_obj"], "3/1")
++        with self.assertRaisesRegex(mod.CertVerifyError, "SPARSE_DIM_MISMATCH"):
++            mod.verify_quotient_lp_sparse_q(0, goals, edges, [], [], [], dy, [])
++        with self.assertRaisesRegex(mod.CertVerifyError, "SPARSE_DIM_MISMATCH"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu[:1], caps, h, dy, dz)
++        with self.assertRaisesRegex(mod.CertVerifyError, "SPARSE_DIM_MISMATCH"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps[:1], h, dy, dz)
++        with self.assertRaisesRegex(mod.CertVerifyError, "SPARSE_CERT_DIM_MISMATCH"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, h[:1], dy, dz)
++        with self.assertRaisesRegex(mod.CertVerifyError, "SPARSE_CERT_DIM_MISMATCH"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, h, [], dz)
++        with self.assertRaisesRegex(mod.CertVerifyError, "SPARSE_CERT_DIM_MISMATCH"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, h, dy, dz[:1])
++        with self.assertRaisesRegex(mod.CertVerifyError, "NON_EXACT_VALUE"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, [-1.0, Fraction(3, 2)], dy, dz)  # type: ignore[list-item]
++        with self.assertRaisesRegex(mod.CertVerifyError, "NON_EXACT_VALUE"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, h, dy, [-1.0, Fraction(0, 1)])  # type: ignore[list-item]
++        with self.assertRaisesRegex(mod.CertVerifyError, "NON_EXACT_VALUE"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, h, [-1.0], dz)  # type: ignore[list-item]
++        with self.assertRaisesRegex(mod.CertVerifyError, "PRIMAL_NEGATIVE_VAR"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, [-EPS_1E9, Fraction(3, 2)], dy, dz)
++        with self.assertRaisesRegex(mod.CertVerifyError, "DUAL_SIGN_VIOLATION"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, h, dy, [Fraction(3, 1), -EPS_1E9])
++        with self.assertRaisesRegex(mod.CertVerifyError, "DUAL_SIGN_VIOLATION"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, h, [-EPS_1E9], dz)
++        with self.assertRaisesRegex(mod.CertVerifyError, "PRIMAL_INFEASIBLE"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, [EPS_1E9, Fraction(3, 2)], dy, dz)
++        with self.assertRaisesRegex(mod.CertVerifyError, "PRIMAL_INFEASIBLE"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, [Fraction(0, 1), Fraction(3, 2) + EPS_1E9], dy, dz)
++        with self.assertRaisesRegex(mod.CertVerifyError, "DUAL_INFEASIBLE"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, h, [Fraction(2, 1) - EPS_1E9], dz)
++        with self.assertRaisesRegex(mod.CertVerifyError, "DUALITY_GAP_NONZERO"):
++            mod.verify_quotient_lp_sparse_q(2, goals, edges, mu, caps, h, [Fraction(2, 1) + EPS_1E9], [Fraction(3, 1) + EPS_1E9, Fraction(0, 1)])
++
++        self.assertEqual(mod.verify_retention_gate_q(Fraction(1, 2), Fraction(1, 1), Fraction(1, 2)), Fraction(1, 2))
++        with self.assertRaisesRegex(mod.CertVerifyError, "OBFUSCATION_RETENTION_BELOW_GATE"):
++            mod.verify_retention_gate_q(Fraction(49, 100), Fraction(1, 1), Fraction(1, 2))
++        self.assertEqual(mod.verify_local_subcone_q([Fraction(2, 1), Fraction(2, 1)], [Fraction(3, 1), Fraction(3, 1)], (0, 1), Fraction(2, 1), Fraction(1, 1)), ["2/1", "3/1"])
++        with self.assertRaisesRegex(mod.CertVerifyError, "LOCAL_SUBCONE_INFEASIBLE"):
++            mod.verify_local_subcone_q([Fraction(2, 1)], [Fraction(3, 1)], (0,), Fraction(2, 1) - EPS_1E9, Fraction(0, 1))
++        with self.assertRaisesRegex(mod.CertVerifyError, "LOCAL_SUBCONE_INFEASIBLE"):
++            mod.verify_local_subcone_q([Fraction(2, 1)], [Fraction(3, 1)], (0,), Fraction(3, 1) + EPS_1E9, Fraction(0, 1))
++
++
++class TestCommittedArtifactsAndBenchmarkTamper(unittest.TestCase):
++    def test_committed_artifacts_certificate_tamper_and_cli(self) -> None:
++        # Positive check against real committed artifacts on disk
++        cert_disk = STUDY_DIR.joinpath("exact_farkas_delsarte_certificate.json")
++        bench_disk = STUDY_DIR.joinpath("wallclock_benchmark_receipt.json")
++        cert = mod.check_certificate_artifact(cert_disk)
++        self.assertEqual([c["delsarte_exact_bound"] for c in cert["payload"]["family1_delsarte"]["cases"]], ["16/1", "24/1", "32/1", "40/1"])
++        self.assertEqual(cert["payload"]["family2_quotient_lp"]["orig_check"]["primal_obj"], "535/4")
++        self.assertEqual(cert["payload"]["family3_zero_log_farkas"]["zu_chongzhi_global_farkas"]["b_dot_y"], "-32/113")
++        bench = mod.check_benchmark_artifact(bench_disk)
++        self.assertTrue(bench["payload"]["within_wallclock_budget"])
++
++        # Cap-binding quotient branch
++        qa, qb, qc, qh, qy, qact = mod.synthesize_quotient_lp_exact(
++            2, [0], [], [Fraction(1, 1), Fraction(2, 1)], [Fraction(5, 1), Fraction(3, 1)]
++        )
++        self.assertEqual(mod.verify_lp_primal_dual_q(qa, qb, qc, qh, qy, "max_le", active_rows=qact)["primal_obj"], "6/1")
++
++        with tempfile.TemporaryDirectory() as td:
++            cpath = Path(td).joinpath("cert.json")
++            buf = io.StringIO()
++            with patch("sys.stdout", buf):
++                self.assertEqual(mod.main(["--write", str(cpath)]), 0)
++            self.assertEqual(json.loads(buf.getvalue())["certificate_sha256"], cert["certificate_sha256"])
++
++            buf2 = io.StringIO()
++            with patch("sys.stdout", buf2):
++                self.assertEqual(mod.main(["--check", str(cpath)]), 0)
++            self.assertEqual(json.loads(buf2.getvalue())["status"], "PASS_CERT")
++
++            buf3 = io.StringIO()
++            with patch("sys.stdout", buf3):
++                self.assertEqual(mod.main([]), 0)
++            self.assertEqual(json.loads(buf3.getvalue())["certificate_sha256"], cert["certificate_sha256"])
++
++            orig = json.loads(cpath.read_text(encoding="utf-8"))
++            # 1-byte whitespace tamper -> CERT_RAW_BYTES_MISMATCH
++            tpath = Path(td).joinpath("tamper.json")
++            tpath.write_bytes(cpath.read_bytes() + b" ")
++            with self.assertRaisesRegex(mod.CertVerifyError, "CERT_RAW_BYTES_MISMATCH"):
++                mod.check_certificate_artifact(tpath)
++
++            # Extra smuggling key -> CERT_KEYS_MISMATCH
++            extra = json.loads(json.dumps(orig))
++            extra["bogus_external_sha256"] = "0" * 64
++            tpath.write_bytes(mod.formatted_json_bytes(extra))
++            with self.assertRaisesRegex(mod.CertVerifyError, "CERT_KEYS_MISMATCH"):
++                mod.check_certificate_artifact(tpath)
++
++            for err_code, mutator in (
++                ("CERT_SCHEMA_MISMATCH", lambda d: d.__setitem__("schema", "bad")),
++                ("CERT_PAYLOAD_NOT_DICT", lambda d: d.__setitem__("payload", [])),
++                ("CERT_ENERGY_STATUS_BAD", lambda d: d["payload"].pop("energy_power_status")),
++                ("CERT_PAYLOAD_SHA_MISMATCH", lambda d: d.__setitem__("payload_sha256", "0" * 64)),
++                ("CERT_SHA_MISMATCH", lambda d: d.__setitem__("certificate_sha256", "0" * 64)),
++            ):
++                bad = json.loads(json.dumps(orig))
++                mutator(bad)
++                tpath.write_bytes(mod.formatted_json_bytes(bad))
++                with self.assertRaisesRegex(mod.CertVerifyError, err_code):
++                    mod.check_certificate_artifact(tpath)
++
++            forged = json.loads(json.dumps(orig))
++            forged["payload"]["exact_math_guard_check"]["isqrt_10000"] = 99
++            forged["payload_sha256"] = mod.sha256_json(forged["payload"])
++            forged["certificate_sha256"] = mod.sha256_json({
++                "schema": forged["schema"],
++                "payload": forged["payload"],
++                "payload_sha256": forged["payload_sha256"],
++            })
++            tpath.write_bytes(mod.formatted_json_bytes(forged))
++            with self.assertRaisesRegex(mod.CertVerifyError, "CERT_LIVE_RECOMPUTE_MISMATCH"):
++                mod.check_certificate_artifact(tpath)
++            err_buf = io.StringIO()
++            with patch("sys.stderr", err_buf):
++                self.assertEqual(mod.main(["--check", str(tpath)]), 2)
++            self.assertIn("CERT_LIVE_RECOMPUTE_MISMATCH", err_buf.getvalue())
++
++    def test_wallclock_benchmark_cli_and_tamper_guards(self) -> None:
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_REPEATS"):
++            mod.run_wallclock_benchmark(repeats=0)
++        with self.assertRaisesRegex(mod.CertVerifyError, "BAD_REPEATS"):
++            mod.run_wallclock_benchmark(repeats=True)  # type: ignore[arg-type]
++
++        with tempfile.TemporaryDirectory() as td:
++            bpath = Path(td).joinpath("bench.json")
++            buf = io.StringIO()
++            with patch("sys.stdout", buf):
++                self.assertEqual(mod.main(["--benchmark", str(bpath), "--repeats", "1"]), 0)
++            out = json.loads(buf.getvalue())
++            self.assertEqual(out["status"], "WROTE_BENCH")
++
++            buf2 = io.StringIO()
++            with patch("sys.stdout", buf2):
++                self.assertEqual(mod.main(["--check-bench", str(bpath)]), 0)
++            self.assertEqual(json.loads(buf2.getvalue())["benchmark_sha256"], out["benchmark_sha256"])
++
++            orig = json.loads(bpath.read_text(encoding="utf-8"))
++
++            def _resign(d: dict) -> dict:
++                d["payload_sha256"] = mod.sha256_json(d["payload"])
++                d["benchmark_sha256"] = mod.sha256_json({
++                    "schema": d["schema"],
++                    "payload": d["payload"],
++                    "payload_sha256": d["payload_sha256"],
++                })
++                return d
++
++            tpath = Path(td).joinpath("bad_bench.json")
++            # Raw bytes whitespace tamper
++            tpath.write_bytes(bpath.read_bytes() + b" ")
++            with self.assertRaisesRegex(mod.CertVerifyError, "BENCH_RAW_BYTES_MISMATCH"):
++                mod.check_benchmark_artifact(tpath)
++
++            bench_tampers = [
++                ("BENCH_KEYS_MISMATCH", lambda d: d.__setitem__("extra", 1), False),
++                ("BENCH_SCHEMA_MISMATCH", lambda d: d.__setitem__("schema", "bad"), False),
++                ("BENCH_PAYLOAD_NOT_DICT", lambda d: d.__setitem__("payload", []), False),
++                ("BENCH_ENERGY_STATUS_BAD", lambda d: d["payload"].pop("energy_power_status"), False),
++                ("BENCH_PAYLOAD_SHA_MISMATCH", lambda d: d.__setitem__("payload_sha256", "0" * 64), False),
++                ("BENCH_SHA_MISMATCH", lambda d: d.__setitem__("benchmark_sha256", "0" * 64), False),
++                ("BENCH_TIME_BAD", lambda d: d["payload"].__setitem__("total_benchmark_ns", 0), True),
++                ("BENCH_TIME_BAD", lambda d: d["payload"].__setitem__("total_benchmark_ns", True), True),
++                ("BENCH_TIME_OVER_BUDGET", lambda d: d["payload"].__setitem__("total_benchmark_ns", mod.WALLCLOCK_BUDGET_NS + 1), True),
++                ("BENCH_BUDGET_FLAG_FALSE", lambda d: d["payload"].__setitem__("within_wallclock_budget", False), True),
++                ("BENCH_SCALING_BAD", lambda d: d["payload"].__setitem__("linear_basis_scaling", []), True),
++                ("BENCH_SCALING_ROW_BAD", lambda d: d["payload"]["linear_basis_scaling"].__setitem__(0, "bad"), True),
++                ("BENCH_SCALING_NS_BAD", lambda d: d["payload"]["linear_basis_scaling"][0].__setitem__("fangcheng_total_ns", 0), True),
++                ("BENCH_RATIO_MISMATCH", lambda d: d["payload"]["linear_basis_scaling"][0].__setitem__("fangcheng_vs_naive_speedup_q", "1/1"), True),
++                ("BENCH_RATIO_MISMATCH", lambda d: d["payload"]["linear_basis_scaling"][0].__setitem__("verify_vs_naive_speedup_q", "1/1"), True),
++                ("BENCH_RATIO_MISMATCH", lambda d: d["payload"]["linear_basis_scaling"][0].__setitem__("verify_vs_fangcheng_speedup_q", "1/1"), True),
++                ("BENCH_Q48_MISSING", lambda d: d["payload"].__setitem__("quotient_lp_n48_comparison", []), True),
++                ("BENCH_Q48_NS_BAD", lambda d: d["payload"]["quotient_lp_n48_comparison"].__setitem__("sparse_farkas_verify_total_ns", 0), True),
++                ("BENCH_Q48_RATIO_MISMATCH", lambda d: d["payload"]["quotient_lp_n48_comparison"].__setitem__("fangcheng_vs_naive_speedup_q", "1/1"), True),
++                ("BENCH_Q48_RATIO_MISMATCH", lambda d: d["payload"]["quotient_lp_n48_comparison"].__setitem__("sparse_verify_vs_naive_speedup_q", "1/1"), True),
++                ("BENCH_Q48_RATIO_MISMATCH", lambda d: d["payload"]["quotient_lp_n48_comparison"].__setitem__("sparse_verify_vs_fangcheng_speedup_q", "1/1"), True),
++                ("BENCH_Q48_RATIO_MISMATCH", lambda d: d["payload"]["quotient_lp_n48_comparison"].__setitem__("sparse_verify_vs_dense_verify_speedup_q", "1/1"), True),
++                ("BENCH_CTRL_MISSING", lambda d: d["payload"].__setitem__("tractable_small_control_slowdown", []), True),
++                ("BENCH_CTRL_NS_BAD", lambda d: d["payload"]["tractable_small_control_slowdown"].__setitem__("direct_spfa_eval_total_ns", 0), True),
++                ("BENCH_CTRL_RATIO_MISMATCH", lambda d: d["payload"]["tractable_small_control_slowdown"].__setitem__("certified_over_direct_slowdown_q", "1/1"), True),
++                ("BENCH_CTRL_FLAG_MISMATCH", lambda d: d["payload"]["tractable_small_control_slowdown"].__setitem__("slowdown_observed", False), True),
++            ]
++            for err_code, mutator, resign in bench_tampers:
++                bad = json.loads(json.dumps(orig))
++                mutator(bad)
++                if resign:
++                    _resign(bad)
++                tpath.write_bytes(mod.formatted_json_bytes(bad))
++                with self.assertRaisesRegex(mod.CertVerifyError, err_code):
++                    mod.check_benchmark_artifact(tpath)
++
++            # Exact budget boundary (total_benchmark_ns == WALLCLOCK_BUDGET_NS passes <= and kills <)
++            at_limit = json.loads(json.dumps(orig))
++            at_limit["payload"]["total_benchmark_ns"] = mod.WALLCLOCK_BUDGET_NS
++            _resign(at_limit)
++            tpath.write_bytes(mod.formatted_json_bytes(at_limit))
++            mod.check_benchmark_artifact(tpath)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py b/studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py
+new file mode 100644
+index 0000000..afdb043
+--- /dev/null
++++ b/studies/exact_farkas_delsarte_bench/verify_exact_farkas_delsarte.py
+@@ -0,0 +1,1238 @@
++"""Exact-Q Farkas & Delsarte Dual-Certificate Verifier and Wall-Clock Benchmark.
++
++Pure Python 3 stdlib, zero-float, zero-ast.Div verifier and CPU benchmark unifying:
++  1. Exact-Q Delsarte Krawtchouk coding LP bounds for (n, d) in {(8,4), (12,6), (16,8), (20,10)}
++     with full-rank active basis certification and seeded row/column permutation obfuscation.
++  2. Exact-Q 1-Lipschitz Quotient LP + Farkas dual flow synthesis on a structured N=48 cyclic
++     mode-switch quotient plus seeded vertex/edge permutation obfuscation.
++  3. Zero-logarithm exact Farkas infeasibility certificate for the 4-node 355/113 interval cone
++     paired with feasible local 3-node sub-cones and BigInt 53-TET Holder comma inequality.
++  4. Reproducible wall-clock CPU benchmark (integer perf_counter_ns, <= 300 s) comparing sparse
++     O(|E|+N) Farkas certificate verification, dense LP verification, fraction-free integer
++     elimination, and naive dense Fraction pivoting, plus a small tractable slowdown control.
++"""
++from __future__ import annotations
++
++import argparse
++import ast
++from collections import deque
++from fractions import Fraction
++import hashlib
++import json
++from math import gcd, isqrt
++from pathlib import Path
++import re
++import sys
++import time
++from typing import Any, Dict, List, Optional, Sequence, Tuple
++import unicodedata
++
++
++SCHEMA_CERT = "exact_farkas_delsarte_certificate_v1"
++SCHEMA_BENCH = "exact_farkas_delsarte_wallclock_benchmark_v1"
++ENERGY_POLICY_EXPECTED = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"
++WALLCLOCK_BUDGET_NS = 300 * 1000 * 1000 * 1000
++
++CERT_ALLOWED_KEYS = frozenset({"schema", "payload", "payload_sha256", "certificate_sha256"})
++BENCH_ALLOWED_KEYS = frozenset({"schema", "payload", "payload_sha256", "benchmark_sha256"})
++ALLOWED_MATH_NAMES = frozenset({"gcd", "isqrt"})
++FORBIDDEN_IMPORTS = frozenset({
++    "numpy", "scipy", "decimal", "cmath", "statistics", "operator", "importlib", "ctypes", "math",
++})
++FORBIDDEN_CALL_NAMES = frozenset({"float", "complex", "eval", "exec", "__import__", "getattr"})
++FORBIDDEN_ATTR_NAMES = frozenset({"from_float", "from_decimal"})
++FORBIDDEN_PATH_TOKENS = ("/" + "home" + "/", "/" + "users" + "/", "/" + "root" + "/", "c:/users/", "c:\\users\\")
++ALLOWLISTED_POLICY_KEYS = frozenset({"energy_power_status"})
++
++_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
++_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|wattages?|watts?|joules?|whrs?|wh|ws|w|j|tdp)"
++_LONG_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|wattages?|watts?|joules?)"
++_SEP = r"[^a-z0-9]*"
++_NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
++_ENERGY_VALUE_RE = re.compile(
++    "(?:"
++    rf"{_NUM}{_SEP}(?:{_PFX}{_SEP})?{_UNIT}(?![a-z0-9])(?!/\s)"
++    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}(?:\s*[:=]\s*|\s+){_NUM}(?![a-z0-9_-])"
++    rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_LONG_UNIT}(?![a-z0-9])"
++    rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_NUM}"
++    rf"|^[^a-z0-9]*(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]*$"
++    r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
++    r"|\btok(?:en)?s?\s*(?:per|/)\s*(?:joules?|watts?|mj|uj|kwh|wh|j|w)\b"
++    r"|\b(?:rapl|nvml|nvidia-smi)\b"
++    r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
++    r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption)\b"
++    ")"
++)
++_ENERGY_KEY_RE = re.compile(
++    r"(?:(?:^|[^a-z0-9])(?:power|watt|watts|wattage|wattages|joule|joules|energy|kwh|mwh|whr|wh|ws|tdp|mj|uj|mw|kw|gw|tw|rapl|nvml)(?:[^a-z0-9]|$)"
++    r"|(?:^|[^a-z0-9])(?:pkg|gpu|cpu|sys|avg|peak|max|min|total|board)[^a-z0-9]+(?:w|j)(?:[^a-z0-9]|$))"
++)
++_CAMEL_SPLIT_RE = re.compile(r"([a-z0-9])([A-Z])")
++
++
++class CertVerifyError(ValueError):
++    """Fail-closed verification error."""
++
++
++def require_ok(cond: bool, msg: str) -> None:
++    """Fail-closed guard (never disabled by Python -O)."""
++    if cond is not True:
++        raise CertVerifyError(msg)
++
++
++def q_int(val: int) -> Fraction:
++    """Convert strict Python int (not bool/float) to Fraction."""
++    require_ok(type(val) is int, "EXPECTED_STRICT_INT")
++    return Fraction(val, 1)
++
++
++def q_make(num: int, den: int) -> Fraction:
++    """Construct exact Fraction from two strict Python ints."""
++    require_ok(type(num) is int and type(den) is int, "EXPECTED_INT_PAIR")
++    require_ok(den != 0, "ZERO_DENOMINATOR")
++    return Fraction(num, den)
++
++
++def q_div(a: Fraction, b: Fraction) -> Fraction:
++    """Exact rational division without Python ast.Div '/'."""
++    require_ok(isinstance(a, Fraction) and isinstance(b, Fraction), "EXPECTED_FRACTION")
++    require_ok(b.numerator != 0, "ZERO_DIVISION")
++    return Fraction(a.numerator * b.denominator, a.denominator * b.numerator)
++
++
++def fmt_q(q: Fraction) -> str:
++    """Canonical rational string 'p/q'."""
++    require_ok(isinstance(q, Fraction), "FMT_EXPECTED_FRACTION")
++    return f"{q.numerator}/{q.denominator}"
++
++
++def parse_q_str(text: str) -> Fraction:
++    """Parse 'p/q' or 'p' strictly into Fraction(int, int) without Fraction(str)."""
++    require_ok(isinstance(text, str) and len(text) > 0, "BAD_Q_STR")
++    parts = text.split("/")
++    require_ok(len(parts) in (1, 2), "BAD_Q_PARTS")
++    try:
++        num = int(parts[0])
++        den = 1 if len(parts) == 1 else int(parts[1])
++    except ValueError as exc:
++        raise CertVerifyError("BAD_Q_INT") from exc
++    return q_make(num, den)
++
++
++def exact_binom(n: int, k: int) -> int:
++    """Exact integer binomial coefficient C(n, k) without math.comb."""
++    require_ok(type(n) is int and type(k) is int and n >= 0, "BAD_BINOM_ARGS")
++    if k < 0 or k > n:
++        return 0
++    r = k if k <= n - k else n - k
++    out = 1
++    for i in range(1, r + 1):
++        out = (out * (n - r + i)) // i
++    return out
++
++
++def lcm_int(a: int, b: int) -> int:
++    """Positive least common multiple of two nonzero integers."""
++    require_ok(a != 0 and b != 0, "LCM_ZERO")
++    aa = abs(a)
++    bb = abs(b)
++    return (aa // gcd(aa, bb)) * bb
++
++
++def canonical_json_bytes(obj: Any) -> bytes:
++    """Deterministic UTF-8 canonical JSON serialization."""
++    return json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False, ensure_ascii=True).encode("utf-8")
++
++
++def formatted_json_bytes(obj: Any) -> bytes:
++    """Deterministic UTF-8 pretty JSON serialization for raw-bytes binding."""
++    return (json.dumps(obj, indent=2, sort_keys=True, allow_nan=False, ensure_ascii=True) + "\n").encode("utf-8")
++
++
++def sha256_bytes(data: bytes) -> str:
++    """Hex SHA-256 of raw bytes."""
++    return hashlib.sha256(data).hexdigest()
++
++
++def sha256_json(obj: Any) -> str:
++    """Hex SHA-256 of canonical JSON."""
++    return sha256_bytes(canonical_json_bytes(obj))
++
++
++def _normalize_policy_text(text: str) -> str:
++    norm = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", text))
++    return "".join(ch for ch in norm if unicodedata.category(ch) not in ("Cf", "Mn")).casefold()
++
++
++def _has_non_ascii_letter(text: str) -> bool:
++    return any(ord(ch) > 127 and ch.isalpha() and ch not in ("\u03bc", "\u00b5") for ch in text)
++
++
++def is_forbidden_energy_value(text: str) -> bool:
++    """Check whether string value carries a forbidden power/energy telemetry claim."""
++    require_ok(type(text) is str, "BAD_POLICY_STR")
++    norm = _normalize_policy_text(text)
++    if _has_non_ascii_letter(norm):
++        return True
++    return bool(_ENERGY_VALUE_RE.search(norm))
++
++
++def is_forbidden_energy_key(key: str) -> bool:
++    """Check whether dict key carries a forbidden power/energy telemetry field name."""
++    require_ok(type(key) is str, "BAD_POLICY_KEY")
++    if key in ALLOWLISTED_POLICY_KEYS:
++        return False
++    split_key = _CAMEL_SPLIT_RE.sub(r"\1 \2", key).replace("_", " ")
++    norm = _normalize_policy_text(split_key)
++    if _has_non_ascii_letter(norm):
++        return True
++    return bool(_ENERGY_KEY_RE.search(norm)) or bool(_ENERGY_VALUE_RE.search(norm))
++
++
++def _is_nonneg_int_const(node: ast.AST) -> bool:
++    return isinstance(node, ast.Constant) and type(node.value) is int and node.value >= 0
++
++
++def verify_ast_purity(source_text: str) -> Dict[str, int]:
++    """Hardened pure-Z/Q AST guard banning ast.Div, floats/complex, neg Pow, Fraction(str)/from_float, math.*."""
++    tree = ast.parse(source_text)
++    for node in ast.walk(tree):
++        require_ok(not isinstance(node, ast.Div), "AST_FORBIDDEN_DIV")
++        require_ok(not isinstance(node, ast.Assert), "AST_FORBIDDEN_BARE_ASSERT")
++        if isinstance(node, ast.Constant):
++            require_ok(not isinstance(node.value, (float, complex)), "AST_FORBIDDEN_FLOAT_LITERAL")
++        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
++            require_ok(_is_nonneg_int_const(node.right), "AST_FORBIDDEN_NEG_POW")
++        elif isinstance(node, ast.Import):
++            for alias in node.names:
++                root = alias.name.split(".")[0]
++                require_ok(root not in FORBIDDEN_IMPORTS, "AST_FORBIDDEN_IMPORT")
++        elif isinstance(node, ast.ImportFrom):
++            mod_root = (node.module or "").split(".")[0]
++            if mod_root == "math":
++                for alias in node.names:
++                    require_ok(alias.name in ALLOWED_MATH_NAMES and alias.asname is None, "AST_FORBIDDEN_MATH_IMPORT")
++            else:
++                require_ok(mod_root not in FORBIDDEN_IMPORTS, "AST_FORBIDDEN_IMPORT")
++        elif isinstance(node, ast.Attribute):
++            require_ok(node.attr not in FORBIDDEN_ATTR_NAMES, "AST_FORBIDDEN_FRACTION_FROM_FLOAT")
++            if isinstance(node.value, ast.Name) and node.value.id == "math":
++                require_ok(node.attr in ALLOWED_MATH_NAMES, "AST_FORBIDDEN_MATH_ATTR")
++        elif isinstance(node, ast.Call):
++            if isinstance(node.func, ast.Name):
++                fname = node.func.id
++                require_ok(fname not in FORBIDDEN_CALL_NAMES, "AST_FORBIDDEN_CALL")
++                if fname == "pow":
++                    require_ok(
++                        len(node.args) >= 2 and _is_nonneg_int_const(node.args[1]),
++                        "AST_FORBIDDEN_NEG_POW",
++                    )
++                if fname == "Fraction":
++                    require_ok(len(node.keywords) == 0, "AST_FORBIDDEN_FRACTION_KWARGS")
++                    require_ok(len(node.args) in (1, 2), "AST_FORBIDDEN_FRACTION_ARITY")
++                    for arg in node.args:
++                        is_bad_const = isinstance(arg, ast.Constant) and isinstance(arg.value, (str, float, complex))
++                        require_ok(not is_bad_const and not isinstance(arg, ast.JoinedStr), "AST_FORBIDDEN_FRACTION_STR")
++    return {
++        "ast_div": 0,
++        "float_or_complex_literals": 0,
++        "forbidden_calls": 0,
++        "forbidden_math": 0,
++        "negative_pow": 0,
++        "fraction_str_or_from_float": 0,
++        "bare_asserts": 0,
++    }
++
++
++def check_json_tree_clean(obj: Any, parent_key: Optional[str] = None) -> None:
++    """Reject any float, host path leak, or energy/power claim across keys and string values."""
++    if isinstance(obj, float):
++        raise CertVerifyError("JSON_FORBIDDEN_FLOAT")
++    if isinstance(obj, str):
++        low = obj.lower()
++        for tok in FORBIDDEN_PATH_TOKENS:
++            require_ok(tok not in low, "JSON_PATH_LEAK")
++        require_ok(not is_forbidden_energy_value(obj), "JSON_ENERGY_CLAIM_VALUE")
++        if parent_key in ALLOWLISTED_POLICY_KEYS:
++            require_ok(obj == ENERGY_POLICY_EXPECTED, "JSON_ALLOWLIST_SMUGGLE")
++        return
++    if isinstance(obj, dict):
++        for k, v in obj.items():
++            require_ok(type(k) is str, "JSON_KEY_NOT_STR")
++            low_k = k.lower()
++            for tok in FORBIDDEN_PATH_TOKENS:
++                require_ok(tok not in low_k, "JSON_PATH_LEAK")
++            require_ok(not is_forbidden_energy_key(k), "JSON_ENERGY_CLAIM_KEY")
++            if k in ALLOWLISTED_POLICY_KEYS:
++                require_ok(type(v) is str, "JSON_ALLOWLIST_SMUGGLE")
++            check_json_tree_clean(v, parent_key=k)
++        return
++    if isinstance(obj, (list, tuple)):
++        for item in obj:
++            check_json_tree_clean(item, parent_key=parent_key)
++
++
++def _no_dup_pairs(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
++    out: Dict[str, Any] = {}
++    for k, v in pairs:
++        require_ok(k not in out, "JSON_DUP_KEY")
++        out[k] = v
++    return out
++
++
++def load_strict_json(path: Path) -> Tuple[Dict[str, Any], bytes]:
++    """Load JSON rejecting duplicate keys, floats, NaN/Inf, path leaks, and energy claims."""
++    def _reject_const(tok: str) -> Any:
++        raise CertVerifyError(f"JSON_BAD_CONST:{tok}")
++
++    def _reject_float(tok: str) -> Any:
++        raise CertVerifyError(f"JSON_FORBIDDEN_FLOAT:{tok}")
++
++    require_ok(isinstance(path, Path) and path.is_file(), "JSON_MISSING")
++    raw_bytes = path.read_bytes()
++    try:
++        text = raw_bytes.decode("utf-8")
++        data = json.loads(
++            text,
++            object_pairs_hook=_no_dup_pairs,
++            parse_constant=_reject_const,
++            parse_float=_reject_float,
++        )
++    except CertVerifyError:
++        raise
++    except (UnicodeDecodeError, ValueError) as exc:
++        raise CertVerifyError("JSON_PARSE_ERROR") from exc
++    require_ok(isinstance(data, dict), "JSON_ROOT_NOT_DICT")
++    check_json_tree_clean(data)
++    return data, raw_bytes
++
++
++def _dot_q(u: Sequence[Fraction], v: Sequence[Fraction]) -> Fraction:
++    """Exact inner product of equal-length Fraction vectors."""
++    require_ok(len(u) == len(v), "DOT_LEN_MISMATCH")
++    acc = Fraction(0, 1)
++    for a, b in zip(u, v):
++        require_ok(isinstance(a, Fraction) and isinstance(b, Fraction), "NON_EXACT_VALUE")
++        acc += a * b
++    return acc
++
++
++def _clear_matrix_denoms_z(rows: Sequence[Sequence[Fraction]]) -> List[List[int]]:
++    """Scale each Fraction row by the LCM of its denominators into exact integers."""
++    out: List[List[int]] = []
++    for row in rows:
++        row_lcm = 1
++        for val in row:
++            require_ok(isinstance(val, Fraction), "NON_EXACT_VALUE")
++            row_lcm = lcm_int(row_lcm, val.denominator)
++        out.append([val.numerator * (row_lcm // val.denominator) for val in row])
++    return out
++
++
++def fangcheng_rank_z(rows: Sequence[Sequence[int]]) -> int:
++    """Exact fraction-free integer Gaussian rank (Bareiss-exact division)."""
++    m = len(rows)
++    if m == 0:
++        return 0
++    n = len(rows[0])
++    mat = [[int(v) for v in row] for row in rows]
++    rank = 0
++    prev_pivot = 1
++    for col in range(n):
++        pivot_row = -1
++        for r in range(rank, m):
++            if mat[r][col] != 0:
++                pivot_row = r
++                break
++        if pivot_row == -1:
++            continue
++        if pivot_row != rank:
++            mat[rank], mat[pivot_row] = mat[pivot_row], mat[rank]
++        pivot = mat[rank][col]
++        for r in range(rank + 1, m):
++            factor = mat[r][col]
++            for c in range(col + 1, n):
++                mat[r][c] = (pivot * mat[r][c] - factor * mat[rank][c]) // prev_pivot
++            mat[r][col] = 0
++        prev_pivot = pivot
++        rank += 1
++        if rank == m:
++            break
++    return rank
++
++
++def fangcheng_solve_z(a_rows: Sequence[Sequence[int]], b_vec: Sequence[int]) -> List[Fraction]:
++    """Exact fraction-free integer elimination solving A x = b over Q."""
++    n = len(a_rows)
++    require_ok(n > 0 and len(b_vec) == n, "BAD_SOLVE_DIMS")
++    aug: List[List[int]] = []
++    for i in range(n):
++        require_ok(len(a_rows[i]) == n, "NON_SQUARE_SYSTEM")
++        aug.append([int(v) for v in a_rows[i]] + [int(b_vec[i])])
++    prev_pivot = 1
++    for k in range(n):
++        pivot_row = -1
++        for r in range(k, n):
++            if aug[r][k] != 0:
++                pivot_row = r
++                break
++        require_ok(pivot_row != -1, "SINGULAR_SYSTEM")
++        if pivot_row != k:
++            aug[k], aug[pivot_row] = aug[pivot_row], aug[k]
++        pivot = aug[k][k]
++        for r in range(k + 1, n):
++            factor = aug[r][k]
++            for c in range(k + 1, n + 1):
++                aug[r][c] = (pivot * aug[r][c] - factor * aug[k][c]) // prev_pivot
++            aug[r][k] = 0
++        prev_pivot = pivot
++    sol: List[Fraction] = [Fraction(0, 1) for _ in range(n)]
++    for i in range(n - 1, -1, -1):
++        rhs = Fraction(aug[i][n], 1)
++        for j in range(i + 1, n):
++            rhs -= Fraction(aug[i][j], 1) * sol[j]
++        sol[i] = q_div(rhs, Fraction(aug[i][i], 1))
++    return sol
++
++
++def naive_dense_fraction_solve_q(
++    a_rows: Sequence[Sequence[Fraction]],
++    b_vec: Sequence[Fraction],
++) -> List[Fraction]:
++    """Naive dense Fraction Gaussian elimination baseline (no ast.Div) for timing comparison."""
++    n = len(a_rows)
++    require_ok(n > 0 and len(b_vec) == n, "BAD_SOLVE_DIMS")
++    aug = [list(a_rows[i]) + [b_vec[i]] for i in range(n)]
++    for k in range(n):
++        pivot_row = -1
++        for r in range(k, n):
++            if aug[r][k] != 0:
++                pivot_row = r
++                break
++        require_ok(pivot_row != -1, "SINGULAR_SYSTEM")
++        if pivot_row != k:
++            aug[k], aug[pivot_row] = aug[pivot_row], aug[k]
++        piv = aug[k][k]
++        for r in range(k + 1, n):
++            mult = q_div(aug[r][k], piv)
++            for c in range(k + 1, n + 1):
++                aug[r][c] = aug[r][c] - mult * aug[k][c]
++            aug[r][k] = Fraction(0, 1)
++    sol = [Fraction(0, 1) for _ in range(n)]
++    for i in range(n - 1, -1, -1):
++        rhs = aug[i][n]
++        for j in range(i + 1, n):
++            rhs -= aug[i][j] * sol[j]
++        sol[i] = q_div(rhs, aug[i][i])
++    return sol
++
++
++def verify_linear_residual_q(
++    a_rows: Sequence[Sequence[int]],
++    b_vec: Sequence[int],
++    x_vec: Sequence[Fraction],
++) -> None:
++    """Exact O(n^2) verification of A x == b in pure Q."""
++    n = len(a_rows)
++    require_ok(len(b_vec) == n and len(x_vec) == n, "RESIDUAL_DIM_MISMATCH")
++    for i in range(n):
++        lhs = Fraction(0, 1)
++        for j in range(n):
++            require_ok(isinstance(x_vec[j], Fraction), "NON_EXACT_VALUE")
++            lhs += Fraction(a_rows[i][j], 1) * x_vec[j]
++        require_ok(lhs == Fraction(b_vec[i], 1), "LINEAR_RESIDUAL_NONZERO")
++
++
++def verify_quotient_lp_sparse_q(
++    num_vertices: int,
++    goals: Sequence[int],
++    edges: Sequence[Tuple[int, int, Fraction]],
++    mu: Sequence[Fraction],
++    caps: Sequence[Fraction],
++    h_vec: Sequence[Fraction],
++    dual_y: Sequence[Fraction],
++    dual_z: Sequence[Fraction],
++) -> Dict[str, Any]:
++    """Fail-closed sparse O(|E| + N) exact-Q verifier for 1-Lipschitz Quotient LP + Farkas flow."""
++    require_ok(num_vertices > 0 and len(mu) == num_vertices and len(caps) == num_vertices, "SPARSE_DIM_MISMATCH")
++    require_ok(len(h_vec) == num_vertices and len(dual_y) == len(edges) and len(dual_z) == num_vertices, "SPARSE_CERT_DIM_MISMATCH")
++    goal_set = set(goals)
++    for u in range(num_vertices):
++        require_ok(isinstance(h_vec[u], Fraction) and isinstance(dual_z[u], Fraction), "NON_EXACT_VALUE")
++        require_ok(h_vec[u] >= 0, "PRIMAL_NEGATIVE_VAR")
++        require_ok(dual_z[u] >= 0, "DUAL_SIGN_VIOLATION")
++        cap_u = Fraction(0, 1) if u in goal_set else caps[u]
++        require_ok(h_vec[u] <= cap_u, "PRIMAL_INFEASIBLE")
++    net_flow = list(dual_z)
++    dual_obj = Fraction(0, 1)
++    for u in range(num_vertices):
++        if u not in goal_set:
++            dual_obj += caps[u] * dual_z[u]
++    for e_idx, (u, v, w) in enumerate(edges):
++        ye = dual_y[e_idx]
++        require_ok(isinstance(ye, Fraction), "NON_EXACT_VALUE")
++        require_ok(ye >= 0, "DUAL_SIGN_VIOLATION")
++        require_ok(h_vec[u] - h_vec[v] <= w, "PRIMAL_INFEASIBLE")
++        net_flow[u] += ye
++        net_flow[v] -= ye
++        dual_obj += w * ye
++    primal_obj = Fraction(0, 1)
++    for u in range(num_vertices):
++        require_ok(net_flow[u] >= mu[u], "DUAL_INFEASIBLE")
++        primal_obj += mu[u] * h_vec[u]
++    require_ok(primal_obj == dual_obj, "DUALITY_GAP_NONZERO")
++    return {
++        "num_vertices": num_vertices,
++        "num_edges": len(edges),
++        "primal_obj": fmt_q(primal_obj),
++        "dual_obj": fmt_q(dual_obj),
++        "duality_gap": "0/1",
++    }
++
++
++def verify_lp_primal_dual_q(
++    a_mat: Sequence[Sequence[Fraction]],
++    b_vec: Sequence[Fraction],
++    c_vec: Sequence[Fraction],
++    x_vec: Sequence[Fraction],
++    y_vec: Sequence[Fraction],
++    sense: str,
++    active_rows: Optional[Sequence[int]] = None,
++    active_cols: Optional[Sequence[int]] = None,
++) -> Dict[str, Any]:
++    """Fail-closed exact-Q primal/dual LP certificate verifier with active-support rank check."""
++    require_ok(sense in ("max_le", "min_ge"), "BAD_LP_SENSE")
++    m = len(a_mat)
++    n = len(c_vec)
++    require_ok(m > 0 and n > 0, "EMPTY_LP")
++    require_ok(len(b_vec) == m and len(x_vec) == n and len(y_vec) == m, "LP_DIM_MISMATCH")
++    for val in x_vec:
++        require_ok(isinstance(val, Fraction), "NON_EXACT_VALUE")
++        require_ok(val >= 0, "PRIMAL_NEGATIVE_VAR")
++    for val in y_vec:
++        require_ok(isinstance(val, Fraction), "NON_EXACT_VALUE")
++        require_ok(val >= 0, "DUAL_SIGN_VIOLATION")
++
++    ax_vals: List[Fraction] = []
++    for i in range(m):
++        row = a_mat[i]
++        require_ok(len(row) == n, "LP_ROW_WIDTH_MISMATCH")
++        val = _dot_q(row, x_vec)
++        if sense == "max_le":
++            require_ok(val <= b_vec[i], "PRIMAL_INFEASIBLE")
++        else:
++            require_ok(val >= b_vec[i], "PRIMAL_INFEASIBLE")
++        ax_vals.append(val)
++
++    for j in range(n):
++        aty = Fraction(0, 1)
++        for i in range(m):
++            aty += a_mat[i][j] * y_vec[i]
++        if sense == "max_le":
++            require_ok(aty >= c_vec[j], "DUAL_INFEASIBLE")
++        else:
++            require_ok(aty <= c_vec[j], "DUAL_INFEASIBLE")
++
++    primal_obj = _dot_q(c_vec, x_vec)
++    dual_obj = _dot_q(b_vec, y_vec)
++    require_ok(primal_obj == dual_obj, "DUALITY_GAP_NONZERO")
++
++    active_rank = 0
++    if active_rows is not None:
++        require_ok(len(active_rows) > 0, "EMPTY_ACTIVE_SUPPORT")
++        cols = list(range(n)) if active_cols is None else list(active_cols)
++        sub_q: List[List[Fraction]] = []
++        for r_idx in active_rows:
++            require_ok(0 <= r_idx < m, "BAD_ACTIVE_ROW")
++            require_ok(ax_vals[r_idx] == b_vec[r_idx], "INACTIVE_ROW_IN_SUPPORT")
++            sub_q.append([a_mat[r_idx][c_idx] for c_idx in cols])
++        active_rank = fangcheng_rank_z(_clear_matrix_denoms_z(sub_q))
++        require_ok(active_rank == len(active_rows), "RANK_DEFICIENT_ACTIVE_SUPPORT")
++
++    return {
++        "sense": sense,
++        "num_rows": m,
++        "num_cols": n,
++        "primal_obj": fmt_q(primal_obj),
++        "dual_obj": fmt_q(dual_obj),
++        "duality_gap": "0/1",
++        "active_support_rank": active_rank,
++    }
++
++
++def verify_farkas_infeasibility_q(
++    a_mat: Sequence[Sequence[Fraction]],
++    b_vec: Sequence[Fraction],
++    y_vec: Sequence[Fraction],
++) -> Dict[str, Any]:
++    """Certify Ax <= b (x free) is infeasible via y >= 0, A^T y == 0, b^T y < 0."""
++    m = len(a_mat)
++    require_ok(m > 0 and len(b_vec) == m and len(y_vec) == m, "FARKAS_DIM_MISMATCH")
++    n = len(a_mat[0])
++    for val in y_vec:
++        require_ok(isinstance(val, Fraction), "NON_EXACT_VALUE")
++        require_ok(val >= 0, "FARKAS_DUAL_NEGATIVE")
++    for j in range(n):
++        col_dot = Fraction(0, 1)
++        for i in range(m):
++            col_dot += a_mat[i][j] * y_vec[i]
++        require_ok(col_dot == 0, "FARKAS_ATY_NONZERO")
++    bty = _dot_q(b_vec, y_vec)
++    require_ok(bty < 0, "FARKAS_BTY_NOT_NEGATIVE")
++    return {
++        "num_rows": m,
++        "num_cols": n,
++        "b_dot_y": fmt_q(bty),
++        "infeasible_certified": True,
++    }
++
++
++def verify_retention_gate_q(gain_perm: Fraction, gain_orig: Fraction, min_ratio: Fraction) -> Fraction:
++    """Certify exact rational obfuscation gain retention meets threshold."""
++    retention = q_div(gain_perm, gain_orig)
++    require_ok(retention >= min_ratio, "OBFUSCATION_RETENTION_BELOW_GATE")
++    return retention
++
++
++def verify_local_subcone_q(
++    lows: Sequence[Fraction],
++    highs: Sequence[Fraction],
++    idxs: Sequence[int],
++    alpha0: Fraction,
++    alpha1: Fraction,
++) -> List[str]:
++    """Certify affine witness (alpha0, alpha1) lies inside every indexed interval box."""
++    vals: List[str] = []
++    for k in idxs:
++        val = alpha0 + Fraction(k, 1) * alpha1
++        require_ok(lows[k] <= val <= highs[k], "LOCAL_SUBCONE_INFEASIBLE")
++        vals.append(fmt_q(val))
++    return vals
++
++
++def seeded_perm(length: int, seed: int) -> List[int]:
++    """Pure-integer deterministic LCG Fisher-Yates permutation (zero floats/random)."""
++    perm = list(range(length))
++    state = (seed * 1103515245 + 12345) & 0x7FFFFFFF
++    for i in range(length - 1, 0, -1):
++        state = (state * 1103515245 + 12345) & 0x7FFFFFFF
++        j = state % (i + 1)
++        perm[i], perm[j] = perm[j], perm[i]
++    return perm
++
++
++def permute_lp(
++    a_mat: Sequence[Sequence[Fraction]],
++    b_vec: Sequence[Fraction],
++    c_vec: Sequence[Fraction],
++    x_vec: Sequence[Fraction],
++    y_vec: Sequence[Fraction],
++    row_perm: Sequence[int],
++    col_perm: Sequence[int],
++) -> Tuple[List[List[Fraction]], List[Fraction], List[Fraction], List[Fraction], List[Fraction]]:
++    """Apply exact row/column permutation obfuscation (P_r A P_c, P_r b, P_c^T c)."""
++    p_a = [[a_mat[r][c] for c in col_perm] for r in row_perm]
++    p_b = [b_vec[r] for r in row_perm]
++    p_c = [c_vec[c] for c in col_perm]
++    p_x = [x_vec[c] for c in col_perm]
++    p_y = [y_vec[r] for r in row_perm]
++    return p_a, p_b, p_c, p_x, p_y
++
++
++def krawtchouk_int(n: int, k: int, i: int) -> int:
++    """Exact integer binary Krawtchouk polynomial K_k(i; n)."""
++    total = 0
++    for j in range(k + 1):
++        term = exact_binom(i, j) * exact_binom(n - i, k - j)
++        total = total - term if (j & 1) == 1 else total + term
++    return total
++
++
++def build_delsarte_plotkin_lp(
++    m_half: int,
++) -> Tuple[List[List[Fraction]], List[Fraction], List[Fraction], List[Fraction], List[Fraction], List[int], List[int]]:
++    """Construct exact Delsarte LP for binary (n=2m, d=m) Plotkin/Hadamard/RM family."""
++    n = 2 * m_half
++    d = m_half
++    cols = list(range(d, n + 1))
++    a_mat: List[List[Fraction]] = []
++    b_vec: List[Fraction] = []
++    for k in range(1, n + 1):
++        a_mat.append([Fraction(-krawtchouk_int(n, k, i), 1) for i in cols])
++        b_vec.append(Fraction(exact_binom(n, k), 1))
++    c_vec = [Fraction(1, 1) for _ in cols]
++    x_vec = [Fraction(0, 1) for _ in cols]
++    x_vec[0] = Fraction(4 * m_half - 2, 1)
++    x_vec[-1] = Fraction(1, 1)
++    y_vec = [Fraction(0, 1) for _ in range(n)]
++    y_vec[0] = Fraction(1, 1)
++    y_vec[1] = Fraction(1, m_half)
++    active_rows = [0, 1]
++    active_cols = [0, len(cols) - 1]
++    return a_mat, b_vec, c_vec, x_vec, y_vec, active_rows, active_cols
++
++
++def hamming_sphere_packing_bound(n: int, d: int) -> int:
++    """Exact integer Hamming sphere-packing upper bound floor(2^n / sum_{j<=t} C(n, j))."""
++    t = (d - 1) // 2
++    vol = sum(exact_binom(n, j) for j in range(t + 1))
++    return (1 << n) // vol
++
++
++def run_family1_delsarte() -> Dict[str, Any]:
++    """Certify exact-Q Delsarte bounds for n in {8,12,16,20} + row/col obfuscation retention."""
++    cases: List[Dict[str, Any]] = []
++    for m_half in (4, 6, 8, 10):
++        n = 2 * m_half
++        d = m_half
++        a_mat, b_vec, c_vec, x_vec, y_vec, act_r, act_c = build_delsarte_plotkin_lp(m_half)
++        cert = verify_lp_primal_dual_q(
++            a_mat, b_vec, c_vec, x_vec, y_vec, "max_le", active_rows=act_r, active_cols=act_c
++        )
++        m_bound = 1 + parse_q_str(cert["dual_obj"])
++        singleton = 1 << (n - d + 1)
++        hamming = hamming_sphere_packing_bound(n, d)
++        entry: Dict[str, Any] = {
++            "n": n,
++            "d": d,
++            "singleton_bound": singleton,
++            "hamming_bound": hamming,
++            "delsarte_exact_bound": fmt_q(m_bound),
++            "tightening_over_hamming": fmt_q(Fraction(hamming, 1) - m_bound),
++            "lp_check": cert,
++            "dual_poly_nonzero": {"y_1": fmt_q(y_vec[0]), "y_2": fmt_q(y_vec[1])},
++        }
++        if m_half in (8, 10):
++            r_perm = seeded_perm(len(a_mat), 154000 + n)
++            c_perm = seeded_perm(len(c_vec), 154100 + n)
++            p_a, p_b, p_c, p_x, p_y = permute_lp(a_mat, b_vec, c_vec, x_vec, y_vec, r_perm, c_perm)
++            inv_r = [0] * len(r_perm)
++            for idx, orig in enumerate(r_perm):
++                inv_r[orig] = idx
++            inv_c = [0] * len(c_perm)
++            for idx, orig in enumerate(c_perm):
++                inv_c[orig] = idx
++            p_act_r = [inv_r[r] for r in act_r]
++            p_act_c = [inv_c[c] for c in act_c]
++            p_cert = verify_lp_primal_dual_q(
++                p_a, p_b, p_c, p_x, p_y, "max_le", active_rows=p_act_r, active_cols=p_act_c
++            )
++            p_bound = 1 + parse_q_str(p_cert["dual_obj"])
++            gain_orig = Fraction(hamming, 1) - m_bound
++            gain_perm = Fraction(hamming, 1) - p_bound
++            retention = verify_retention_gate_q(gain_perm, gain_orig, Fraction(1, 2))
++            entry["obfuscated_permutation_check"] = {
++                "seed_rows": 154000 + n,
++                "seed_cols": 154100 + n,
++                "delsarte_exact_bound": fmt_q(p_bound),
++                "gain_retention": fmt_q(retention),
++                "active_support_rank": p_cert["active_support_rank"],
++            }
++        cases.append(entry)
++    return {
++        "family": "F1_DELSARTE_KRAWTCHOUK_PLOTKIN_RM",
++        "cases": cases,
++        "all_zero_duality_gap": True,
++        "obfuscation_retention_min": "1/1",
++    }
++
++
++def synthesize_quotient_lp_exact(
++    num_vertices: int,
++    goals: Sequence[int],
++    edges: Sequence[Tuple[int, int, Fraction]],
++    mu: Sequence[Fraction],
++    caps: Sequence[Fraction],
++) -> Tuple[List[List[Fraction]], List[Fraction], List[Fraction], List[Fraction], List[Fraction], List[int]]:
++    """Synthesize exact-Q 1-Lipschitz Quotient LP primal h* and Farkas dual flow (y*, z*)."""
++    rev_adj: List[List[Tuple[int, Fraction, int]]] = [[] for _ in range(num_vertices)]
++    for e_idx, (u, v, w) in enumerate(edges):
++        rev_adj[v].append((u, w, e_idx))
++
++    h: List[Fraction] = list(caps)
++    p_kind: List[str] = ["cap"] * num_vertices
++    p_idx: List[int] = list(range(num_vertices))
++    goal_set = set(goals)
++    q: deque[int] = deque(range(num_vertices))
++    in_q = [True] * num_vertices
++    for g in goals:
++        h[g] = Fraction(0, 1)
++        p_kind[g] = "goal"
++        p_idx[g] = g
++
++    while q:
++        v = q.popleft()
++        in_q[v] = False
++        hv = h[v]
++        for u, w, e_idx in rev_adj[v]:
++            cand = hv + w
++            if cand < h[u]:
++                h[u] = cand
++                p_kind[u] = "edge"
++                p_idx[u] = e_idx
++                if not in_q[u]:
++                    q.append(u)
++                    in_q[u] = True
++
++    order = sorted(range(num_vertices), key=lambda u: h[u], reverse=True)
++    flow_at = list(mu)
++    dual_y = [Fraction(0, 1) for _ in range(len(edges))]
++    dual_z = [Fraction(0, 1) for _ in range(num_vertices)]
++    for u in order:
++        if p_kind[u] == "goal":
++            continue
++        fu = flow_at[u]
++        if p_kind[u] == "cap":
++            dual_z[u] += fu
++        else:
++            e_id = p_idx[u]
++            _, nxt_v, _ = edges[e_id]
++            dual_y[e_id] += fu
++            flow_at[nxt_v] += fu
++
++    a_mat: List[List[Fraction]] = []
++    b_vec: List[Fraction] = []
++    for u, v, w in edges:
++        row = [Fraction(0, 1) for _ in range(num_vertices)]
++        row[u] = Fraction(1, 1)
++        row[v] = Fraction(-1, 1)
++        a_mat.append(row)
++        b_vec.append(w)
++    for u in range(num_vertices):
++        row = [Fraction(0, 1) for _ in range(num_vertices)]
++        row[u] = Fraction(1, 1)
++        a_mat.append(row)
++        b_vec.append(Fraction(0, 1) if u in goal_set else caps[u])
++
++    active_rows: List[int] = []
++    for u in range(num_vertices):
++        if p_kind[u] == "edge":
++            active_rows.append(p_idx[u])
++        else:
++            active_rows.append(len(edges) + u)
++    for g in goals:
++        dual_z[g] = flow_at[g]
++
++    y_all = dual_y + dual_z
++    return a_mat, b_vec, list(mu), h, y_all, active_rows
++
++
++def build_cyclic_quotient_graph(
++    nx: int,
++    ny: int,
++    modes: int,
++) -> Tuple[int, List[int], List[Tuple[int, int, Fraction]], List[Fraction], List[Fraction]]:
++    """Build structured cyclic mode-switch quotient graph."""
++    num_v = nx * ny * modes
++    edges: List[Tuple[int, int, Fraction]] = []
++
++    def vid(x: int, y: int, md: int) -> int:
++        return (x * ny + y) * modes + md
++
++    for x in range(nx):
++        for y in range(ny):
++            for md in range(modes):
++                u = vid(x, y, md)
++                edges.append((u, vid((x + 1) % nx, y, md), Fraction(5, 4)))
++                edges.append((u, vid((x - 1) % nx, y, md), Fraction(3, 2)))
++                edges.append((u, vid(x, (y + 1) % ny, md), Fraction(7, 4)))
++                edges.append((u, vid(x, (y - 1) % ny, md), Fraction(1, 1)))
++                edges.append((u, vid(x, y, (md + 1) % modes), Fraction(3, 4)))
++    goals = [0, vid(nx - 1, ny - 1, modes - 1)]
++    mu = [Fraction(1 + (u % 3), 2) for u in range(num_v)]
++    caps = [Fraction(20, 1) for _ in range(num_v)]
++    return num_v, goals, edges, mu, caps
++
++
++def run_family2_quotient_lp() -> Dict[str, Any]:
++    """Certify N=48 structured cyclic Quotient-LP + seeded vertex/edge obfuscation control."""
++    num_v, goals, edges, mu, caps = build_cyclic_quotient_graph(6, 4, 2)
++    a_mat, b_vec, c_vec, h_vec, y_vec, act_rows = synthesize_quotient_lp_exact(
++        num_v, goals, edges, mu, caps
++    )
++    cert_orig = verify_lp_primal_dual_q(
++        a_mat, b_vec, c_vec, h_vec, y_vec, "max_le", active_rows=act_rows
++    )
++    sparse_orig = verify_quotient_lp_sparse_q(
++        num_v, goals, edges, mu, caps, h_vec, y_vec[:len(edges)], y_vec[len(edges):]
++    )
++    v_perm = seeded_perm(num_v, 154048)
++    inv_v = [0] * num_v
++    for new_u, old_u in enumerate(v_perm):
++        inv_v[old_u] = new_u
++    e_perm = seeded_perm(len(edges), 154049)
++    p_edges = [(inv_v[edges[ei][0]], inv_v[edges[ei][1]], edges[ei][2]) for ei in e_perm]
++    p_goals = sorted(inv_v[g] for g in goals)
++    p_mu = [mu[v_perm[new_u]] for new_u in range(num_v)]
++    p_caps = [caps[v_perm[new_u]] for new_u in range(num_v)]
++    pa, pb, pc, ph, py, pact = synthesize_quotient_lp_exact(
++        num_v, p_goals, p_edges, p_mu, p_caps
++    )
++    cert_perm = verify_lp_primal_dual_q(pa, pb, pc, ph, py, "max_le", active_rows=pact)
++    obj_orig = parse_q_str(cert_orig["dual_obj"])
++    obj_perm = parse_q_str(cert_perm["dual_obj"])
++    retention = verify_retention_gate_q(obj_perm, obj_orig, Fraction(1, 2))
++    return {
++        "family": "F2_QUOTIENT_LP_1LIPSCHITZ_FARKAS_FLOW",
++        "num_vertices": num_v,
++        "num_edges": len(edges),
++        "orig_check": cert_orig,
++        "sparse_check": sparse_orig,
++        "obfuscated_check": {
++            "seed_vertices": 154048,
++            "seed_edges": 154049,
++            "primal_obj": cert_perm["primal_obj"],
++            "dual_obj": cert_perm["dual_obj"],
++            "active_support_rank": cert_perm["active_support_rank"],
++            "bound_retention": fmt_q(retention),
++        },
++    }
++
++
++def run_family3_zero_log_farkas() -> Dict[str, Any]:
++    """Certify zero-log Farkas infeasibility on 4-node 355/113 cone + local feasibility + Holder comma."""
++    lows = [Fraction(355, 113), Fraction(2, 1), Fraction(2, 1), Fraction(355, 113)]
++    highs = [Fraction(4, 1), Fraction(3, 1), Fraction(3, 1), Fraction(4, 1)]
++    a_mat: List[List[Fraction]] = []
++    b_vec: List[Fraction] = []
++    for k in range(4):
++        a_mat.append([Fraction(1, 1), Fraction(k, 1)])
++        b_vec.append(highs[k])
++    for k in range(4):
++        a_mat.append([Fraction(-1, 1), Fraction(-k, 1)])
++        b_vec.append(-lows[k])
++    y_global = [
++        Fraction(0, 1), Fraction(1, 1), Fraction(1, 1), Fraction(0, 1),
++        Fraction(1, 1), Fraction(0, 1), Fraction(0, 1), Fraction(1, 1),
++    ]
++    farkas_cert = verify_farkas_infeasibility_q(a_mat, b_vec, y_global)
++
++    local_witnesses = [
++        ("subcone_012", (0, 1, 2), Fraction(355, 113), Fraction(-16, 113)),
++        ("subcone_123", (1, 2, 3), Fraction(307, 113), Fraction(16, 113)),
++    ]
++    local_out: Dict[str, Any] = {}
++    for label, idxs, a0, a1 in local_witnesses:
++        vals = verify_local_subcone_q(lows, highs, idxs, a0, a1)
++        local_out[label] = {"alpha0": fmt_q(a0), "alpha1": fmt_q(a1), "values": vals}
++
++    holder_lhs = 3 ** 53
++    holder_rhs = 1 << 84
++    holder_gap = holder_lhs - holder_rhs
++    return {
++        "family": "F3_ZERO_LOG_FARKAS_INFEASIBILITY_OBSTRUCTION",
++        "zu_chongzhi_global_farkas": farkas_cert,
++        "local_3node_feasible_witnesses": local_out,
++        "holder_comma_53tet": {
++            "three_pow_53": str(holder_lhs),
++            "two_pow_84": str(holder_rhs),
++            "positive_gap": str(holder_gap),
++        },
++    }
++
++
++def build_structured_integer_system(dim: int) -> Tuple[List[List[int]], List[int]]:
++    """Build well-conditioned diagonally dominant integer basis system of dimension dim."""
++    a_rows: List[List[int]] = []
++    b_vec: List[int] = []
++    for i in range(dim):
++        row: List[int] = []
++        rhs = 0
++        for j in range(dim):
++            val = (dim * dim + 3 * i + 1) if i == j else (((i + 2) * (j + 1)) % 7) - 3
++            row.append(val)
++            rhs += val * (j + 1)
++        a_rows.append(row)
++        b_vec.append(rhs)
++    return a_rows, b_vec
++
++
++def build_deterministic_certificate() -> Dict[str, Any]:
++    """Build 100% deterministic pure-Z/Q certificate with hardened AST self-audit."""
++    source_text = Path(__file__).read_text(encoding="utf-8")
++    ast_purity = verify_ast_purity(source_text)
++    payload: Dict[str, Any] = {
++        "schema": SCHEMA_CERT,
++        "energy_power_status": ENERGY_POLICY_EXPECTED,
++        "ast_purity_self_audit": ast_purity,
++        "family1_delsarte": run_family1_delsarte(),
++        "family2_quotient_lp": run_family2_quotient_lp(),
++        "family3_zero_log_farkas": run_family3_zero_log_farkas(),
++        "exact_math_guard_check": {"isqrt_10000": isqrt(10000), "gcd_355_113": gcd(355, 113)},
++    }
++    check_json_tree_clean(payload)
++    payload_sha = sha256_json(payload)
++    cert: Dict[str, Any] = {
++        "schema": SCHEMA_CERT,
++        "payload": payload,
++        "payload_sha256": payload_sha,
++    }
++    cert["certificate_sha256"] = sha256_json(cert)
++    return cert
++
++
++def check_certificate_artifact(cert_path: Path) -> Dict[str, Any]:
++    """Fail-closed live recomputation, key-allowlist, and raw-bytes SHA-256 verification."""
++    disk, raw_bytes = load_strict_json(cert_path)
++    require_ok(frozenset(disk.keys()) == CERT_ALLOWED_KEYS, "CERT_KEYS_MISMATCH")
++    require_ok(disk["schema"] == SCHEMA_CERT, "CERT_SCHEMA_MISMATCH")
++    require_ok(isinstance(disk["payload"], dict), "CERT_PAYLOAD_NOT_DICT")
++    payload = disk["payload"]
++    require_ok(payload.get("energy_power_status") == ENERGY_POLICY_EXPECTED, "CERT_ENERGY_STATUS_BAD")
++    require_ok(disk["payload_sha256"] == sha256_json(payload), "CERT_PAYLOAD_SHA_MISMATCH")
++    body = {"schema": disk["schema"], "payload": payload, "payload_sha256": disk["payload_sha256"]}
++    require_ok(disk["certificate_sha256"] == sha256_json(body), "CERT_SHA_MISMATCH")
++    fresh = build_deterministic_certificate()
++    require_ok(fresh["certificate_sha256"] == disk["certificate_sha256"], "CERT_LIVE_RECOMPUTE_MISMATCH")
++    require_ok(sha256_bytes(raw_bytes) == sha256_bytes(formatted_json_bytes(fresh)), "CERT_RAW_BYTES_MISMATCH")
++    return fresh
++
++
++def run_wallclock_benchmark(repeats: int = 5) -> Dict[str, Any]:
++    """Run live CPU wall-clock benchmark (pure-int perf_counter_ns, <= 300 s, small slowdown control)."""
++    require_ok(type(repeats) is int and repeats >= 1, "BAD_REPEATS")
++    t_total_start = time.perf_counter_ns()
++
++    linear_scaling: List[Dict[str, Any]] = []
++    for dim in (12, 16, 20):
++        a_int, b_int = build_structured_integer_system(dim)
++        a_q = [[Fraction(v, 1) for v in row] for row in a_int]
++        b_q = [Fraction(v, 1) for v in b_int]
++
++        t0 = time.perf_counter_ns()
++        sol_fc: List[Fraction] = []
++        for _ in range(repeats):
++            sol_fc = fangcheng_solve_z(a_int, b_int)
++        t_fc_ns = max(1, time.perf_counter_ns() - t0)
++
++        t1 = time.perf_counter_ns()
++        sol_naive: List[Fraction] = []
++        for _ in range(repeats):
++            sol_naive = naive_dense_fraction_solve_q(a_q, b_q)
++        t_naive_ns = max(1, time.perf_counter_ns() - t1)
++
++        t2 = time.perf_counter_ns()
++        for _ in range(repeats):
++            verify_linear_residual_q(a_int, b_int, sol_fc)
++        t_verify_ns = max(1, time.perf_counter_ns() - t2)
++
++        verify_linear_residual_q(a_int, b_int, sol_naive)
++        linear_scaling.append({
++            "dim": dim,
++            "repeats": repeats,
++            "fangcheng_total_ns": t_fc_ns,
++            "naive_dense_fraction_total_ns": t_naive_ns,
++            "exact_residual_verify_total_ns": t_verify_ns,
++            "fangcheng_vs_naive_speedup_q": fmt_q(Fraction(t_naive_ns, t_fc_ns)),
++            "verify_vs_naive_speedup_q": fmt_q(Fraction(t_naive_ns, t_verify_ns)),
++            "verify_vs_fangcheng_speedup_q": fmt_q(Fraction(t_fc_ns, t_verify_ns)),
++        })
++
++    num_v, goals, edges, mu, caps = build_cyclic_quotient_graph(6, 4, 2)
++    q_a, q_b, q_c, q_h, q_y, q_act = synthesize_quotient_lp_exact(num_v, goals, edges, mu, caps)
++    q_dual_y = q_y[:len(edges)]
++    q_dual_z = q_y[len(edges):]
++    q_sub_q = [q_a[r] for r in q_act]
++    q_sub_b_q = [q_b[r] for r in q_act]
++    q_sub_b_int: List[int] = []
++    q_sub_int_rhs_aligned: List[List[int]] = []
++    for r in q_act:
++        row_lcm = 1
++        for val in q_a[r]:
++            row_lcm = lcm_int(row_lcm, val.denominator)
++        row_lcm = lcm_int(row_lcm, q_b[r].denominator)
++        q_sub_b_int.append(q_b[r].numerator * (row_lcm // q_b[r].denominator))
++        q_sub_int_rhs_aligned.append([val.numerator * (row_lcm // val.denominator) for val in q_a[r]])
++
++    t_qsp0 = time.perf_counter_ns()
++    for _ in range(repeats):
++        verify_quotient_lp_sparse_q(num_v, goals, edges, mu, caps, q_h, q_dual_y, q_dual_z)
++    t_q_sparse_ns = max(1, time.perf_counter_ns() - t_qsp0)
++
++    t_qv0 = time.perf_counter_ns()
++    for _ in range(repeats):
++        verify_lp_primal_dual_q(q_a, q_b, q_c, q_h, q_y, "max_le")
++    t_q_dense_verify_ns = max(1, time.perf_counter_ns() - t_qv0)
++
++    t_qfc0 = time.perf_counter_ns()
++    sol_q_fc: List[Fraction] = []
++    for _ in range(repeats):
++        sol_q_fc = fangcheng_solve_z(q_sub_int_rhs_aligned, q_sub_b_int)
++    t_q_fc_ns = max(1, time.perf_counter_ns() - t_qfc0)
++
++    t_qn0 = time.perf_counter_ns()
++    sol_q_naive: List[Fraction] = []
++    for _ in range(repeats):
++        sol_q_naive = naive_dense_fraction_solve_q(q_sub_q, q_sub_b_q)
++    t_q_naive_ns = max(1, time.perf_counter_ns() - t_qn0)
++
++    verify_linear_residual_q(q_sub_int_rhs_aligned, q_sub_b_int, sol_q_fc)
++    verify_linear_residual_q(q_sub_int_rhs_aligned, q_sub_b_int, sol_q_naive)
++
++    s_nv, s_goals, s_edges, s_mu, s_caps = build_cyclic_quotient_graph(3, 1, 2)
++    ctrl_reps = repeats * 10
++    rev_small: List[List[Tuple[int, Fraction]]] = [[] for _ in range(s_nv)]
++    for u, v, w in s_edges:
++        rev_small[v].append((u, w))
++    t_dir0 = time.perf_counter_ns()
++    for _ in range(ctrl_reps):
++        dist = list(s_caps)
++        dq: deque[int] = deque(s_goals)
++        for g in s_goals:
++            dist[g] = Fraction(0, 1)
++        while dq:
++            vv = dq.popleft()
++            dv = dist[vv]
++            for uu, ww in rev_small[vv]:
++                cand = dv + ww
++                if cand < dist[uu]:
++                    dist[uu] = cand
++                    dq.append(uu)
++    t_direct_small_ns = max(1, time.perf_counter_ns() - t_dir0)
++
++    t_cert0 = time.perf_counter_ns()
++    for _ in range(ctrl_reps):
++        sa, sb, sc, sh, sy, sact = synthesize_quotient_lp_exact(s_nv, s_goals, s_edges, s_mu, s_caps)
++        verify_lp_primal_dual_q(sa, sb, sc, sh, sy, "max_le", active_rows=sact)
++    t_certified_small_ns = max(1, time.perf_counter_ns() - t_cert0)
++
++    t_total_ns = max(1, time.perf_counter_ns() - t_total_start)
++    payload: Dict[str, Any] = {
++        "schema": SCHEMA_BENCH,
++        "energy_power_status": ENERGY_POLICY_EXPECTED,
++        "wallclock_budget_ns": WALLCLOCK_BUDGET_NS,
++        "total_benchmark_ns": t_total_ns,
++        "within_wallclock_budget": t_total_ns <= WALLCLOCK_BUDGET_NS,
++        "repeats": repeats,
++        "linear_basis_scaling": linear_scaling,
++        "quotient_lp_n48_comparison": {
++            "num_vertices": num_v,
++            "num_edges": len(edges),
++            "repeats": repeats,
++            "sparse_farkas_verify_total_ns": t_q_sparse_ns,
++            "dense_lp_verify_total_ns": t_q_dense_verify_ns,
++            "active_basis_fangcheng_total_ns": t_q_fc_ns,
++            "active_basis_naive_fraction_total_ns": t_q_naive_ns,
++            "fangcheng_vs_naive_speedup_q": fmt_q(Fraction(t_q_naive_ns, t_q_fc_ns)),
++            "sparse_verify_vs_naive_speedup_q": fmt_q(Fraction(t_q_naive_ns, t_q_sparse_ns)),
++            "sparse_verify_vs_fangcheng_speedup_q": fmt_q(Fraction(t_q_fc_ns, t_q_sparse_ns)),
++            "sparse_verify_vs_dense_verify_speedup_q": fmt_q(Fraction(t_q_dense_verify_ns, t_q_sparse_ns)),
++        },
++        "tractable_small_control_slowdown": {
++            "num_vertices": s_nv,
++            "num_edges": len(s_edges),
++            "repeats": ctrl_reps,
++            "direct_spfa_eval_total_ns": t_direct_small_ns,
++            "full_certified_pipeline_total_ns": t_certified_small_ns,
++            "certified_over_direct_slowdown_q": fmt_q(Fraction(t_certified_small_ns, t_direct_small_ns)),
++            "slowdown_observed": t_certified_small_ns > t_direct_small_ns,
++        },
++    }
++    check_json_tree_clean(payload)
++    payload_sha = sha256_json(payload)
++    bench: Dict[str, Any] = {
++        "schema": SCHEMA_BENCH,
++        "payload": payload,
++        "payload_sha256": payload_sha,
++    }
++    bench["benchmark_sha256"] = sha256_json(bench)
++    return bench
++
++
++def _require_pos_int(val: Any, code: str) -> int:
++    require_ok(type(val) is int and val > 0, code)
++    return val
++
++
++def check_benchmark_artifact(bench_path: Path) -> Dict[str, Any]:
++    """Fail-closed validation of wall-clock benchmark receipt (allowlist, raw-bytes, exact ratios)."""
++    disk, raw_bytes = load_strict_json(bench_path)
++    require_ok(frozenset(disk.keys()) == BENCH_ALLOWED_KEYS, "BENCH_KEYS_MISMATCH")
++    require_ok(disk["schema"] == SCHEMA_BENCH, "BENCH_SCHEMA_MISMATCH")
++    require_ok(isinstance(disk["payload"], dict), "BENCH_PAYLOAD_NOT_DICT")
++    payload = disk["payload"]
++    require_ok(payload.get("energy_power_status") == ENERGY_POLICY_EXPECTED, "BENCH_ENERGY_STATUS_BAD")
++    require_ok(disk["payload_sha256"] == sha256_json(payload), "BENCH_PAYLOAD_SHA_MISMATCH")
++    body = {"schema": disk["schema"], "payload": payload, "payload_sha256": disk["payload_sha256"]}
++    require_ok(disk["benchmark_sha256"] == sha256_json(body), "BENCH_SHA_MISMATCH")
++    require_ok(sha256_bytes(raw_bytes) == sha256_bytes(formatted_json_bytes(disk)), "BENCH_RAW_BYTES_MISMATCH")
++
++    total_ns = _require_pos_int(payload.get("total_benchmark_ns"), "BENCH_TIME_BAD")
++    require_ok(total_ns <= WALLCLOCK_BUDGET_NS, "BENCH_TIME_OVER_BUDGET")
++    require_ok(payload.get("within_wallclock_budget") is True, "BENCH_BUDGET_FLAG_FALSE")
++
++    scaling = payload.get("linear_basis_scaling")
++    require_ok(isinstance(scaling, list) and len(scaling) == 3, "BENCH_SCALING_BAD")
++    for row in scaling:
++        require_ok(isinstance(row, dict), "BENCH_SCALING_ROW_BAD")
++        fc_ns = _require_pos_int(row.get("fangcheng_total_ns"), "BENCH_SCALING_NS_BAD")
++        nv_ns = _require_pos_int(row.get("naive_dense_fraction_total_ns"), "BENCH_SCALING_NS_BAD")
++        vf_ns = _require_pos_int(row.get("exact_residual_verify_total_ns"), "BENCH_SCALING_NS_BAD")
++        require_ok(parse_q_str(row["fangcheng_vs_naive_speedup_q"]) == Fraction(nv_ns, fc_ns), "BENCH_RATIO_MISMATCH")
++        require_ok(parse_q_str(row["verify_vs_naive_speedup_q"]) == Fraction(nv_ns, vf_ns), "BENCH_RATIO_MISMATCH")
++        require_ok(parse_q_str(row["verify_vs_fangcheng_speedup_q"]) == Fraction(fc_ns, vf_ns), "BENCH_RATIO_MISMATCH")
++
++    q48 = payload.get("quotient_lp_n48_comparison")
++    require_ok(isinstance(q48, dict), "BENCH_Q48_MISSING")
++    sp_ns = _require_pos_int(q48.get("sparse_farkas_verify_total_ns"), "BENCH_Q48_NS_BAD")
++    dn_ns = _require_pos_int(q48.get("dense_lp_verify_total_ns"), "BENCH_Q48_NS_BAD")
++    qfc_ns = _require_pos_int(q48.get("active_basis_fangcheng_total_ns"), "BENCH_Q48_NS_BAD")
++    qnv_ns = _require_pos_int(q48.get("active_basis_naive_fraction_total_ns"), "BENCH_Q48_NS_BAD")
++    require_ok(parse_q_str(q48["fangcheng_vs_naive_speedup_q"]) == Fraction(qnv_ns, qfc_ns), "BENCH_Q48_RATIO_MISMATCH")
++    require_ok(parse_q_str(q48["sparse_verify_vs_naive_speedup_q"]) == Fraction(qnv_ns, sp_ns), "BENCH_Q48_RATIO_MISMATCH")
++    require_ok(parse_q_str(q48["sparse_verify_vs_fangcheng_speedup_q"]) == Fraction(qfc_ns, sp_ns), "BENCH_Q48_RATIO_MISMATCH")
++    require_ok(parse_q_str(q48["sparse_verify_vs_dense_verify_speedup_q"]) == Fraction(dn_ns, sp_ns), "BENCH_Q48_RATIO_MISMATCH")
++
++    ctrl = payload.get("tractable_small_control_slowdown")
++    require_ok(isinstance(ctrl, dict), "BENCH_CTRL_MISSING")
++    dir_ns = _require_pos_int(ctrl.get("direct_spfa_eval_total_ns"), "BENCH_CTRL_NS_BAD")
++    crt_ns = _require_pos_int(ctrl.get("full_certified_pipeline_total_ns"), "BENCH_CTRL_NS_BAD")
++    require_ok(parse_q_str(ctrl["certified_over_direct_slowdown_q"]) == Fraction(crt_ns, dir_ns), "BENCH_CTRL_RATIO_MISMATCH")
++    require_ok(ctrl.get("slowdown_observed") is (crt_ns > dir_ns), "BENCH_CTRL_FLAG_MISMATCH")
++    return disk
++
++
++def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
++    """Parse CLI arguments."""
++    parser = argparse.ArgumentParser(description="Exact-Q Farkas/Delsarte verifier and wall-clock benchmark.")
++    group = parser.add_mutually_exclusive_group()
++    group.add_argument("--write", type=Path, help="Write deterministic certificate JSON.")
++    group.add_argument("--check", type=Path, help="Verify deterministic certificate JSON.")
++    group.add_argument("--benchmark", type=Path, help="Run live CPU wall-clock benchmark and write JSON.")
++    group.add_argument("--check-bench", type=Path, help="Verify wall-clock benchmark JSON receipt.")
++    parser.add_argument("--repeats", type=int, default=5, help="Benchmark repeat count (default: 5).")
++    return parser.parse_args(argv)
++
++
++def main(argv: Optional[Sequence[str]] = None) -> int:
++    """CLI entrypoint returning 0 on PASS, 2 on fail-closed CertVerifyError."""
++    args = parse_args(argv)
++    try:
++        if args.write is not None:
++            cert = build_deterministic_certificate()
++            args.write.write_bytes(formatted_json_bytes(cert))
++            print(json.dumps({"status": "WROTE_CERT", "certificate_sha256": cert["certificate_sha256"]}))
++            return 0
++        if args.check is not None:
++            cert = check_certificate_artifact(args.check)
++            print(json.dumps({"status": "PASS_CERT", "certificate_sha256": cert["certificate_sha256"]}))
++            return 0
++        if args.benchmark is not None:
++            bench = run_wallclock_benchmark(repeats=args.repeats)
++            args.benchmark.write_bytes(formatted_json_bytes(bench))
++            print(json.dumps({"status": "WROTE_BENCH", "benchmark_sha256": bench["benchmark_sha256"]}))
++            return 0
++        if args.check_bench is not None:
++            bench = check_benchmark_artifact(args.check_bench)
++            print(json.dumps({"status": "PASS_BENCH", "benchmark_sha256": bench["benchmark_sha256"]}))
++            return 0
++        cert = build_deterministic_certificate()
++        print(json.dumps(cert, indent=2, sort_keys=True))
++        return 0
++    except CertVerifyError as exc:
++        print(f"FAIL_CLOSED: {exc}", file=sys.stderr)
++        return 2
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/studies/exact_farkas_delsarte_bench/wallclock_benchmark_receipt.json b/studies/exact_farkas_delsarte_bench/wallclock_benchmark_receipt.json
+new file mode 100644
+index 0000000..9f9572f
+--- /dev/null
++++ b/studies/exact_farkas_delsarte_bench/wallclock_benchmark_receipt.json
+@@ -0,0 +1,67 @@
++{
++  "benchmark_sha256": "60e6d4f189244c89b86f48544926b8e548ce96c0dedd2c1ecefcff4f922a7495",
++  "payload": {
++    "energy_power_status": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
++    "linear_basis_scaling": [
++      {
++        "dim": 12,
++        "exact_residual_verify_total_ns": 941558,
++        "fangcheng_total_ns": 1014982,
++        "fangcheng_vs_naive_speedup_q": "2336078/507491",
++        "naive_dense_fraction_total_ns": 4672156,
++        "repeats": 5,
++        "verify_vs_fangcheng_speedup_q": "507491/470779",
++        "verify_vs_naive_speedup_q": "2336078/470779"
++      },
++      {
++        "dim": 16,
++        "exact_residual_verify_total_ns": 1631664,
++        "fangcheng_total_ns": 2063557,
++        "fangcheng_vs_naive_speedup_q": "11974833/2063557",
++        "naive_dense_fraction_total_ns": 11974833,
++        "repeats": 5,
++        "verify_vs_fangcheng_speedup_q": "2063557/1631664",
++        "verify_vs_naive_speedup_q": "1330537/181296"
++      },
++      {
++        "dim": 20,
++        "exact_residual_verify_total_ns": 2561547,
++        "fangcheng_total_ns": 3940461,
++        "fangcheng_vs_naive_speedup_q": "25656313/3940461",
++        "naive_dense_fraction_total_ns": 25656313,
++        "repeats": 5,
++        "verify_vs_fangcheng_speedup_q": "1313487/853849",
++        "verify_vs_naive_speedup_q": "545879/54501"
++      }
++    ],
++    "quotient_lp_n48_comparison": {
++      "active_basis_fangcheng_total_ns": 18387996,
++      "active_basis_naive_fraction_total_ns": 162049646,
++      "dense_lp_verify_total_ns": 124704042,
++      "fangcheng_vs_naive_speedup_q": "7365893/835818",
++      "num_edges": 240,
++      "num_vertices": 48,
++      "repeats": 5,
++      "sparse_farkas_verify_total_ns": 4583865,
++      "sparse_verify_vs_dense_verify_speedup_q": "41568014/1527955",
++      "sparse_verify_vs_fangcheng_speedup_q": "557212/138905",
++      "sparse_verify_vs_naive_speedup_q": "14731786/416715"
++    },
++    "repeats": 5,
++    "schema": "exact_farkas_delsarte_wallclock_benchmark_v1",
++    "total_benchmark_ns": 415293989,
++    "tractable_small_control_slowdown": {
++      "certified_over_direct_slowdown_q": "11289975/471481",
++      "direct_spfa_eval_total_ns": 1414443,
++      "full_certified_pipeline_total_ns": 33869925,
++      "num_edges": 30,
++      "num_vertices": 6,
++      "repeats": 50,
++      "slowdown_observed": true
++    },
++    "wallclock_budget_ns": 300000000000,
++    "within_wallclock_budget": true
++  },
++  "payload_sha256": "5e41d10b4c4f2aa7b37b18a521071f08c3ad6f3f0f791f290059a3822b33ded8",
++  "schema": "exact_farkas_delsarte_wallclock_benchmark_v1"
++}
+diff --git a/tests/test_exact_farkas_delsarte_bench.py b/tests/test_exact_farkas_delsarte_bench.py
+new file mode 100644
+index 0000000..248b41d
+--- /dev/null
++++ b/tests/test_exact_farkas_delsarte_bench.py
+@@ -0,0 +1,83 @@
++"""Pure-stdlib integration verification for the exact-Q Farkas/Delsarte certificate study.
++
++Discovered automatically by unittest (`python3 -O -B -m unittest discover -s tests -p 'test_*.py' -v`).
++Zero third-party dependencies, zero bare asserts, runs cleanly under -I -B, -I -O -B, and -I -B -W error.
++"""
++from __future__ import annotations
++
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++import unittest
++
++ROOT = Path(__file__).resolve().parent.parent
++STUDY_DIR = ROOT.joinpath("studies", "exact_farkas_delsarte_bench")
++
++PINNED_CERTIFICATE_SHA256 = "cffba215bc41e9355d33981db0abd4c5e044d91df3438bff08a991140a028794"
++PINNED_BENCHMARK_SHA256 = "60e6d4f189244c89b86f48544926b8e548ce96c0dedd2c1ecefcff4f922a7495"
++
++
++def _req(cond: bool, msg: str) -> None:
++    if not cond:
++        raise AssertionError(msg)
++
++
++def _run_py(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
++    env = dict(os.environ)
++    env["CUDA_VISIBLE_DEVICES"] = ""
++    env["OPENBLAS_NUM_THREADS"] = "1"
++    env["OMP_NUM_THREADS"] = "1"
++    env["PYTHONDONTWRITEBYTECODE"] = "1"
++    env["PYTHONHASHSEED"] = "0"
++    flags = ["-I", "-O", "-B"] if not __debug__ else ["-I", "-B"]
++    if any(opt == "error" or opt.startswith("error:") for opt in sys.warnoptions):
++        flags.extend(["-W", "error"])
++    proc = subprocess.run(
++        [sys.executable, *flags, *args],
++        cwd=str(cwd),
++        env=env,
++        capture_output=True,
++        text=True,
++        timeout=120,
++        check=False,
++    )
++    _req(
++        proc.returncode == 0,
++        f"Command {args!r} failed in {cwd.name} (rc={proc.returncode}):\n"
++        f"STDOUT:\n{proc.stdout[-800:]}\nSTDERR:\n{proc.stderr[-800:]}",
++    )
++    return proc
++
++
++class TestExactFarkasDelsarteBench(unittest.TestCase):
++    def test_01_certificate_and_benchmark_receipt_check(self) -> None:
++        p_cert = _run_py(
++            STUDY_DIR,
++            ["verify_exact_farkas_delsarte.py", "--check", "exact_farkas_delsarte_certificate.json"],
++        )
++        d_cert = json.loads(p_cert.stdout)
++        _req(
++            d_cert.get("status") == "PASS_CERT"
++            and d_cert.get("certificate_sha256") == PINNED_CERTIFICATE_SHA256,
++            f"Certificate check mismatch: {d_cert}",
++        )
++
++        p_bench = _run_py(
++            STUDY_DIR,
++            ["verify_exact_farkas_delsarte.py", "--check-bench", "wallclock_benchmark_receipt.json"],
++        )
++        d_bench = json.loads(p_bench.stdout)
++        _req(
++            d_bench.get("status") == "PASS_BENCH"
++            and d_bench.get("benchmark_sha256") == PINNED_BENCHMARK_SHA256,
++            f"Benchmark receipt check mismatch: {d_bench}",
++        )
++
++    def test_02_r5_adversarial_and_ast_purity_suite(self) -> None:
++        _run_py(STUDY_DIR, ["test_exact_farkas_delsarte_r5.py"])
++
++
++if __name__ == "__main__":
++    unittest.main()

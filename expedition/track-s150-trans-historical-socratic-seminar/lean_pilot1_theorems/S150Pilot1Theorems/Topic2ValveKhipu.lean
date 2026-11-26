@@ -50,36 +50,36 @@ private def valvePotential (lo hi : Int) (s : Bool) (x : Int) : Int :=
 private theorem valvePotential_nonneg (lo hi : Int) (s : Bool) (x : Int) :
     0 ≤ valvePotential lo hi s x := by
   unfold valvePotential intMax0
-  cases s <;> dsimp only <;> split <;> omega
+  cases s <;> split <;> omega
 
-private theorem step_anchored_potential_ineq {lo hi : Int} (hband : lo < hi)
+private theorem step_anchored_potential_ineq {lo hi : Int} (_hband : lo < hi)
     (s : Bool) (x y : Int) :
     let s' := valveStep lo hi s y
     (if s' == s then (0 : Int) else hi - lo) + valvePotential lo hi s' y - valvePotential lo hi s x ≤
       intAbs (y - x) := by
   dsimp only
   unfold valveStep valvePotential intMax0 intAbs
-  cases s <;> dsimp only
+  cases s
   · -- s = false
     rcases Decidable.em (y ≥ hi) with hy_hi | hy_hi
-    · simp only [hy_hi, ↓reduceIte]; dsimp only
-      split <;> split <;> split <;> omega
-    · simp only [hy_hi, ↓reduceIte]
+    · simp only [hy_hi, Bool.false_eq_true, ↓reduceIte]; dsimp [BEq.beq]
+      repeat (first | split | omega)
+    · simp only [hy_hi, Bool.false_eq_true, ↓reduceIte]
       rcases Decidable.em (y ≤ lo) with hy_lo | hy_lo
-      · simp only [hy_lo, ↓reduceIte]; dsimp only
-        split <;> split <;> split <;> omega
-      · simp only [hy_lo, ↓reduceIte]; dsimp only
-        split <;> split <;> split <;> omega
+      · simp only [hy_lo, Bool.false_eq_true, ↓reduceIte]; dsimp [BEq.beq]
+        repeat (first | split | omega)
+      · simp only [hy_lo, Bool.false_eq_true, ↓reduceIte]; dsimp [BEq.beq]
+        repeat (first | split | omega)
   · -- s = true
     rcases Decidable.em (y ≥ hi) with hy_hi | hy_hi
-    · simp only [hy_hi, ↓reduceIte]; dsimp only
-      split <;> split <;> split <;> omega
+    · simp only [hy_hi, ↓reduceIte]; dsimp [BEq.beq]
+      repeat (first | split | omega)
     · simp only [hy_hi, ↓reduceIte]
       rcases Decidable.em (y ≤ lo) with hy_lo | hy_lo
-      · simp only [hy_lo, ↓reduceIte]; dsimp only
-        split <;> split <;> split <;> omega
-      · simp only [hy_lo, ↓reduceIte]; dsimp only
-        split <;> split <;> split <;> omega
+      · simp only [hy_lo, Bool.false_eq_true, ↓reduceIte]; dsimp [BEq.beq]
+        repeat (first | split | omega)
+      · simp only [hy_lo, ↓reduceIte]; dsimp [BEq.beq]
+        repeat (first | split | omega)
 
 /-- Telescoping bound once anchored at sample `x` in state `s`. -/
 private theorem valveFlips_anchored_bound {lo hi : Int} (hband : lo < hi) :
@@ -88,32 +88,33 @@ private theorem valveFlips_anchored_bound {lo hi : Int} (hband : lo < hi) :
         totalVariation (x :: ys)
   | [], s, x => by
     have hp := valvePotential_nonneg lo hi s x
-    simp only [valveFlips, totalVariation]
+    have hz : Int.ofNat (valveFlips lo hi s []) * (hi - lo) = 0 := Int.zero_mul (hi - lo)
+    rw [hz]
+    simp only [totalVariation]
     omega
   | y :: rest, s, x => by
-    have hstep := step_anchored_potential_ineq hband s x y
-    dsimp only at hstep
     let s' := valveStep lo hi s y
+    have hstep : (if s' == s then (0 : Int) else hi - lo) + valvePotential lo hi s' y -
+        valvePotential lo hi s x ≤ intAbs (y - x) := step_anchored_potential_ineq hband s x y
     have ih := valveFlips_anchored_bound hband rest s' y
     simp only [valveFlips, totalVariation]
     change Int.ofNat ((if s' == s then 0 else 1) + valveFlips lo hi s' rest) * (hi - lo) -
         valvePotential lo hi s x ≤ intAbs (y - x) + totalVariation (y :: rest)
     cases hbeq : (s' == s)
-    · rw [hbeq] at hstep ⊢
+    · rw [hbeq] at hstep
       simp only [Bool.false_eq_true, ↓reduceIte] at hstep ⊢
-      have hmul : Int.ofNat (1 + valveFlips lo hi s' rest) * (hi - lo) =
-          (hi - lo) + Int.ofNat (valveFlips lo hi s' rest) * (hi - lo) := by
-        rw [Int.ofNat_add, Int.add_mul, Int.one_mul]
-      rw [hmul]
+      have hadd : Int.ofNat (1 + valveFlips lo hi s' rest) = 1 + Int.ofNat (valveFlips lo hi s' rest) := rfl
+      rw [hadd, Int.add_mul, Int.one_mul]
       omega
-    · rw [hbeq] at hstep ⊢
+    · rw [hbeq] at hstep
       simp only [↓reduceIte, Nat.zero_add] at hstep ⊢
       omega
 
-private theorem first_flip_zero_potential {lo hi : Int} (hband : lo < hi)
+private theorem first_flip_zero_potential {lo hi : Int} (_hband : lo < hi)
     (cur : Bool) (x : Int) (hflip : (valveStep lo hi cur x == cur) = false) :
     valvePotential lo hi (valveStep lo hi cur x) x = 0 := by
-  unfold valveStep valvePotential intMax0 at hflip ⊢
+  unfold valveStep at hflip ⊢
+  unfold valvePotential intMax0
   cases cur
   · rcases Decidable.em (x ≥ hi) with hx_hi | hx_hi
     · simp only [hx_hi, ↓reduceIte]
@@ -124,7 +125,7 @@ private theorem first_flip_zero_potential {lo hi : Int} (hband : lo < hi)
     · simp [hx_hi] at hflip
     · simp only [hx_hi, ↓reduceIte] at hflip ⊢
       rcases Decidable.em (x ≤ lo) with hx_lo | hx_lo
-      · simp only [hx_lo, ↓reduceIte]
+      · simp only [hx_lo, Bool.false_eq_true, ↓reduceIte]
         split <;> omega
       · simp [hx_lo] at hflip
 
@@ -139,13 +140,17 @@ private theorem totalVariation_nonneg : ∀ xs : List Int, 0 ≤ totalVariation 
 
 /-- **Universal Bounded-Chatter Total-Variation Theorem (`(F - 1) * (hi - lo) ≤ TV`)**:
     For every deadband `lo < hi`, initial state `init`, and stream `xs : List Int`,
-    `(valveFlips lo hi init xs - 1) * (hi - lo) ≤ totalVariation xs`. -/
+    `(Int.ofNat (valveFlips lo hi init xs) - 1) * (hi - lo) ≤ totalVariation xs`. -/
 theorem t2_valve_bounded_chatter_tv_universal {lo hi : Int} (hband : lo < hi)
     (init : Bool) (xs : List Int) :
     (Int.ofNat (valveFlips lo hi init xs) - 1) * (hi - lo) ≤ totalVariation xs := by
   induction xs generalizing init with
   | nil =>
-    simp only [valveFlips, totalVariation]
+    have hz : (Int.ofNat (valveFlips lo hi init []) - 1) * (hi - lo) = -(hi - lo) := by
+      change ((0 : Int) - 1) * (hi - lo) = -(hi - lo)
+      omega
+    rw [hz]
+    simp only [totalVariation]
     omega
   | cons x rest ih =>
     simp only [valveFlips]
@@ -153,22 +158,22 @@ theorem t2_valve_bounded_chatter_tv_universal {lo hi : Int} (hband : lo < hi)
     change (Int.ofNat ((if nxt == init then 0 else 1) + valveFlips lo hi nxt rest) - 1) * (hi - lo) ≤
       totalVariation (x :: rest)
     cases hbeq : (nxt == init)
-    · -- First flip occurs at `x`, anchoring `valvePotential lo hi nxt x = 0`!
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      have hsub : Int.ofNat (1 + valveFlips lo hi nxt rest) - 1 = Int.ofNat (valveFlips lo hi nxt rest) := by omega
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      have hadd : Int.ofNat (1 + valveFlips lo hi nxt rest) = 1 + Int.ofNat (valveFlips lo hi nxt rest) := rfl
+      rw [hadd]
+      have hsub : (1 + Int.ofNat (valveFlips lo hi nxt rest)) - 1 = Int.ofNat (valveFlips lo hi nxt rest) := by omega
       rw [hsub]
       have hp0 : valvePotential lo hi nxt x = 0 := first_flip_zero_potential hband init x hbeq
       have hanch := valveFlips_anchored_bound hband rest nxt x
       rw [hp0] at hanch
       omega
-    · -- No flip at `x`: invoke IH on `rest` and use nonnegativity of initial step `|y - x| ≥ 0`.
-      simp only [↓reduceIte, Nat.zero_add]
+    · simp only [↓reduceIte, Nat.zero_add]
       have ih_rest := ih nxt
       cases rest with
       | nil =>
-        have htv := totalVariation_nonneg [x]
-        simp only [valveFlips] at ih_rest ⊢
-        omega
+        have htv0 : totalVariation [x] = totalVariation [] := rfl
+        rw [htv0]
+        exact ih_rest
       | cons y ys =>
         have habs : 0 ≤ intAbs (y - x) := by unfold intAbs; split <;> omega
         simp only [totalVariation]
@@ -183,7 +188,8 @@ theorem t2_valve_zero_chatter_when_tv_lt_band {lo hi : Int} (hband : lo < hi)
   have hmain := t2_valve_bounded_chatter_tv_universal hband init xs
   rcases Decidable.em (valveFlips lo hi init xs ≤ 1) with hle | hle
   · exact hle
-  · have hge2 : (2 : Int) ≤ Int.ofNat (valveFlips lo hi init xs) := by omega
+  · have hge2_nat : 2 ≤ valveFlips lo hi init xs := by omega
+    have hge2 : (2 : Int) ≤ Int.ofNat (valveFlips lo hi init xs) := Int.ofNat_le.mpr hge2_nat
     have hmul : 1 * (hi - lo) ≤ (Int.ofNat (valveFlips lo hi init xs) - 1) * (hi - lo) :=
       Int.mul_le_mul_of_nonneg_right (by omega) (by omega)
     omega
@@ -216,12 +222,12 @@ theorem t2_valve_flips_le_hi_plus_lo_hits (lo hi : Int) (init : Bool) (xs : List
     rcases Decidable.em (x ≥ hi) with h1 | h1
     · simp only [h1, ↓reduceIte, not_true_eq_false, false_and]
       have ih' := ih true
-      cases init <;> simp only [Bool.true_beq, Bool.false_beq, ↓reduceIte] <;> omega
+      cases init <;> dsimp [BEq.beq] <;> omega
     · simp only [h1, ↓reduceIte, not_false_eq_true, true_and]
       rcases Decidable.em (x ≤ lo) with h2 | h2
       · simp only [h2, ↓reduceIte]
         have ih' := ih false
-        cases init <;> simp only [Bool.beq_false, Bool.false_eq_true, Bool.not_true, Bool.not_false, ↓reduceIte] <;> omega
+        cases init <;> dsimp [BEq.beq] <;> omega
       · simp only [h2, ↓reduceIte, beq_self_eq_true]
         have ih' := ih init
         omega
@@ -302,7 +308,7 @@ def chiralRightDepth : KhipuTree → CordPath → Nat
   | .cord _, _ => 0
   | .branch l _, .here => chiralRightDepth l .here
   | .branch l _, .goLeft p => chiralRightDepth l p
-  | .branch _ r, .goRight p => 1 + chiralRightDepth r p
+  | .branch _ r, .goRight p => chiralRightDepth r p + 1
 
 def pow3 : Nat → Int
   | 0 => 1
@@ -361,15 +367,15 @@ theorem t2_crt_two_moduli_necessity (x r1 r2 m1 m2 k1 k2 d : Int)
 
 /-- **Certified Topic-2 `CRTVALVESEAL` Witnesses (`[]` zero axioms)**:
     Verifies the 3 seminar streams (`c0`: `flips=2, tv=6, root=15`; `c2`: `flips=2, tv=10, root=13`;
-    `c7` tight band scaled by `×6`: `flips=4, 6*tv=38, root=123`). -/
+    `c7` tight band scaled by `×6`: `flips=4, 6*tv=38, leaves=[3,2,5,2,3], root=123`). -/
 theorem t2_seminar_crt_valve_seal_witnesses :
     let s0 := [3, -1, 1]
     let t0 : KhipuTree := .branch (.cord (2 * 1 + 1)) (.cord (2 * 2 + 0))
     let s2 := [4, 2, 5, 0]
     let t2 : KhipuTree := .branch (.cord (2 * 3 + 1)) (.cord (2 * 1 + 0))
-    let s7_x6 := [6, 0, 12, 6, 2, 12] -- c7 orbit `[5,4,3,2,1,0]` scaled by common denom `6` (`lo=3, hi=9`)
+    let s7_x6 := [6, 0, 12, 6, 2, 12]
     let t7 : KhipuTree :=
-      .branch (.branch (.cord 2) (.cord 3)) (.branch (.cord 4) (.branch (.cord 3) (.cord 3)))
+      .branch (.branch (.cord 3) (.cord 2)) (.branch (.cord 5) (.branch (.cord 2) (.cord 3)))
     valveFlips 0 2 false s0 = 2 ∧ totalVariation s0 = 6 ∧ chiralChecksum t0 = 15 ∧
     valveFlips 1 3 false s2 = 2 ∧ totalVariation s2 = 10 ∧ chiralChecksum t2 = 13 ∧
     valveFlips 3 9 true s7_x6 = 4 ∧ totalVariation s7_x6 = 38 ∧ chiralChecksum t7 = 123 := by

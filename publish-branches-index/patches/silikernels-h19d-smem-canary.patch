@@ -1,9 +1,9 @@
 diff --git a/.github/workflows/verify-smem-canary-folded-fwht.yml b/.github/workflows/verify-smem-canary-folded-fwht.yml
 new file mode 100644
-index 0000000..3876ec4
+index 0000000..0d4200b
 --- /dev/null
 +++ b/.github/workflows/verify-smem-canary-folded-fwht.yml
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,53 @@
 +# SPDX-License-Identifier: Apache-2.0
 +name: Verify CTA-SMEM Canary & Folded FWHT Receipts
 +
@@ -28,7 +28,7 @@ index 0000000..3876ec4
 +        with:
 +          python-version: ${{ matrix.python-version }}
 +
-+      - name: Pure-stdlib 3-mode isolated -I receipt & R5 verification
++      - name: Pure-stdlib 3-mode isolated -I receipt & tamper-refusal verification
 +        env:
 +          CUDA_VISIBLE_DEVICES: ""
 +          PYTHONDONTWRITEBYTECODE: "1"
@@ -38,30 +38,37 @@ index 0000000..3876ec4
 +            python3 $flags verify/test_smem_canary_folded_fwht_r5.py
 +          done
 +
-+      - name: Hygiene & leak check across CTA-SMEM canary & folded FWHT files
++      - name: Hygiene, leak, bare-assert, & internal-tag check
 +        run: |
-+          if grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' \
++          if grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}|\b(Track[[:space:]]+S[0-9]+|EXP-Q[0-9]+|CS-[0-9]+|AUDIT-[A-Z0-9-]+|H19[a-d]?|PREREG-[A-Z0-9-]+|W1[0-9]-OBS)\b' \
 +            cuda/sm86/holosphere_smem_canary_folded_fwht* \
 +            cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md \
 +            receipts/smem_canary_folded_fwht_* \
 +            verify/verify_smem_canary_folded_fwht.py \
 +            verify/test_smem_canary_folded_fwht_r5.py; then
-+            echo "ERROR: leak detected" >&2
++            echo "ERROR: leak or internal tag detected" >&2
 +            exit 1
 +          fi
-+          echo "SMEM_CANARY_HYGIENE_PASS=1"
++          python3 -I -B -c '
++          import ast, pathlib, sys
++          for p in ("verify/verify_smem_canary_folded_fwht.py", "verify/test_smem_canary_folded_fwht_r5.py"):
++              for n in ast.walk(ast.parse(pathlib.Path(p).read_text(encoding="utf-8"))):
++                  if isinstance(n, ast.Assert):
++                      sys.exit(f"ERROR: bare assert in {p}:{n.lineno}")
++          print("SMEM_CANARY_HYGIENE_PASS=1")
++          '
 diff --git a/cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md b/cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md
 new file mode 100644
-index 0000000..1b574e8
+index 0000000..a80bc30
 --- /dev/null
 +++ b/cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,74 @@
 +# Bare-Metal `sm_86` CTA-SMEM Packed `.sys` BER Canary & `1 KiB` FP16 Folded `FWHT_256 x bent4` Head
 +
 +Additive Ampere `sm_86` (`RTX 3080 Laptop GPU`, `GA104M`, `nvcc 13.4.92`) kernel upgrades for the 16-warp `d_model = 512` HoloSphere cell and `0 B` HBM-table `FWHT_256 x bent4` byte head (`Refs Moissanite-Labs/silikernels#2`).
 +
 +- **Telemetry Policy:** `energy_power_status = UNCONTROLLED_LAPTOP_NOT_CLAIMED` — zero uncontrolled laptop power or energy claims are published. All receipts record exact PTX/SASS register/spill counts, PCIe `.sys` atomic counts, FP64 parity error, latency (`us/tok`), and held-out UTF-8 BPB.
-+- **Self-Bound On-Disk Verification:** Every SHA-256 digest in [`receipts/smem_canary_folded_fwht_ptxas_receipt.json`](../../receipts/smem_canary_folded_fwht_ptxas_receipt.json) and [`receipts/smem_canary_folded_fwht_results.json`](../../receipts/smem_canary_folded_fwht_results.json) binds directly to committed files on disk in this repository.
++- **Self-Bound On-Disk Verification:** Every SHA-256 digest in [`receipts/smem_canary_folded_fwht_ptxas_receipt.json`](../../receipts/smem_canary_folded_fwht_ptxas_receipt.json) and [`receipts/smem_canary_folded_fwht_results.json`](../../receipts/smem_canary_folded_fwht_results.json) binds directly to committed files on disk in this repository, enforced with duplicate-key rejection, closed key allowlists, and exact canonical raw-byte checking.
 +
 +---
 +
@@ -83,20 +90,23 @@ index 0000000..1b574e8
 +
 +Rather than issuing per-warp PCIe `.sys` atomics against one mapped host cacheline during multi-warp error storms, each warp reduces its `[16, 11, 4]` Extended Hamming SEC/DED counts into `12 B` of CTA shared memory (`smem_cta_sec`, `smem_cta_ded`, `smem_cta_diag`). Thread `0` reuses the existing final layer-loop `__syncthreads()` (`0` extra barriers) and emits at most **one** predicated `RED.E.ADD.STRONG.SYS` per CTA (`0` writes when `sec_tot | ded_tot == 0`), with fail-closed 16-bit lane saturation and MSB overflow escalation (`0x80000000`) if either counter exceeds `65,535`.
 +
-+### Live RTX 3080 (`GA104M`, `sm_86`) Verification & Storm Sweep
++- **Host-Drain Contract Across Multiple CTAs/Launches:** Saturation in `pack_sec_ded_fail_closed` applies per CTA prior to `atom.release.sys.global.add.u32`. Across multiple concurrent CTAs or repeated kernel launches without intermediate host drain, summing into the low 16-bit SEC field carries into the upper 16-bit DED field if cumulative un-drained SEC counts reach `65,536` (which safely escalates to non-zero DED rollback); host callers should drain and reset the mapped word between steps when exact cumulative SEC counts above `65,535` are required.
++- **PCIe Atomic Capability:** On the benchmarked `RTX 3080 Laptop GPU` host, `cudaDeviceProp::hostNativeAtomicSupported == false` (recorded in the receipt), so each `.sys` atomic traverses full GPU-host PCIe coherence — explaining both the steep per-warp storm penalty and the `2.40x`–`5.07x` speedup from CTA-SMEM aggregation.
++
++### Live RTX 3080 (`GA104M`, `sm_86`) Verification & Mixed `w_lo`/`w_hi` Storm Sweep
 +
 +- **FP64 Parity:** Fused cell + `1 KiB` FP16 fold max abs error `2.257e-7` (`152/673491607`); standalone `1 KiB` FP16 head max abs error `3.417e-7` (`56/163878513`).
 +- **Bit-Exact SEC/DED Recovery:** Clean step (`0` atomics, `packed = 0`); **`16 / 16`** single-bit SEC flips (`sec = 16`, `ded = 0`, `sys_atomics = 1`, `0.0` hidden and logit error); **`120 / 120`** double-bit DED pairs (`sec = 0`, `ded = 120`, `packed = 120 << 16`, `sys_atomics = 1`).
 +- **Fail-Closed Overflow Probe:** `(sec = 70000, ded = 0, diag = 0x15) -> packed = 0x0001FFFF, diag = 0x80000015`; `(sec = 12, ded = 70000, diag = 0x22) -> packed = 0xFFFF000C, diag = 0x80000022`.
 +
-+| Fault-Storm Rate | Injected `(SEC, DED)` | Per-Warp `.sys` Atomics | CTA-SMEM `.sys` Atomics | Atomic Reduction | Per-Warp (`us/tok`) | CTA-SMEM + `1 KiB` Fold (`us/tok`) | Live Speedup |
++| Fault-Storm Rate (`w_lo` + `w_hi`) | Injected `(SEC, DED)` | Per-Warp `.sys` Atomics | CTA-SMEM `.sys` Atomics | Atomic Reduction | Per-Warp (`us/tok`) | CTA-SMEM + `1 KiB` Fold (`us/tok`) | Live Speedup |
 +| ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
-+| `0%` (clean) | `(0, 0)` | `0` | `0` | `0.0x` (zero writes) | `21.5865` | `21.6567` (`+0.0702 us/tok`) | `0.9968x` |
-+| `1%` storm | `(55, 18)` | `57` | `1` | **`57.0x`** | `69.2025` | `28.7957` | **`2.4032x`** |
-+| `10%` storm | `(468, 163)` | `187` | `1` | **`187.0x`** | `159.6837` | `31.5760` | **`5.0571x`** |
-+| `100%` storm | `(4608, 1536)` | `192` | `1` | **`192.0x`** | `166.3948` | `33.2485` | **`5.0046x`** |
++| `0%` (clean) | `(0, 0)` | `0` | `0` | `0.0x` (zero writes) | `21.5888` | `21.6580` (`+0.0692 us/tok`) | `0.9968x` |
++| `1%` storm | `(55, 17)` | `55` | `1` | **`55.0x`** | `69.6790` | `29.0135` | **`2.4016x`** |
++| `10%` storm | `(459, 162)` | `185` | `1` | **`185.0x`** | `166.0140` | `32.7369` | **`5.0712x`** |
++| `100%` storm | `(4646, 1498)` | `192` | `1` | **`192.0x`** | `174.3540` | `37.1365` | **`4.6950x`** |
 +
-+- **Standalone `1 KiB` FP16 Head Latency (`holosphere_lm_head_folded1k_sm86` vs `unfolded`):** `1.2909 -> 1.4251 us/tok` (**`+0.1341 us/tok`**, `0 B` HBM vocab table reads).
++- **Standalone `1 KiB` FP16 Head Latency (`holosphere_lm_head_folded1k_sm86` vs `unfolded`):** `1.2913 -> 1.4246 us/tok` (**`+0.1332 us/tok`**, `0 B` HBM vocab table reads). Note: CUDA-graph timing loops pass `nullptr` for `d_logits`, `d_diag_canary`, and `d_sys_cnt` to isolate hot-path decode + `.sys` atomic latency, while single-step correctness checks validate all outputs and exit non-zero on any mismatch.
 +
 +---
 +
@@ -108,20 +118,20 @@ index 0000000..1b574e8
 +| :--- | ---: | ---: | ---: | ---: | ---: |
 +| `arm1_prefix_fwht` (`u = h[:256]`, upper-half grad `= 0.0`) | `0` | `0` | `0` | `6.3894` | `-1.0175` (`3/3` wins) |
 +| `arm2_fixed_diff_fwht` (`u = h[:256] - h[256:]`) | `0` | `0` | `0` | `5.8068` | `-0.4349` (`3/3` wins) |
-+| `arm2b_fixed_diff_1scalar_fwht` (`2 B` **1-scalar steelman**) | `1` | `2` | `0` | `5.3761` | `-0.0042` (`2/3` wins) |
++| `arm2b_fixed_diff_1scalar_fwht` (`2 B` **1-scalar steelman**) | `1` | `2` | `0` | `5.3761` | `-0.0042` (`2/3` wins, statistical tie) |
 +| `arm3_learned_1kib_fp16_fold_fwht` (`u = alpha*h[:256] + beta*h[256:]`) | `512` | `1,024` | `0` | **`5.3719`** | `0.0000` (FP16 quant diff `<= 2.5e-5`) |
 +| `arm4_dense_256x512` (dense ceiling) | `131,073` | `262,146` | `262,146` | `3.5269` | `+1.8450` (ceiling gap) |
 +
 +**Honest Scope & Steelman Takeaway:**
-+1. The `1 KiB` learned FP16 fold beats both unscaled `FWHT_256 x bent4` baselines across `3/3` seeds (`-1.0175` vs prefix slice, `-0.4349` vs fixed subtraction) at `+0.1341 us/tok` head latency and `0 B` HBM vocab table reads.
-+2. However, the **`2 B` single-scalar logit-temperature control (`arm2b_fixed_diff_1scalar_fwht`, `5.3761` BPB)** captures **`99.0%`** (`-0.4307` of `-0.4349` BPB) of the gain over unscaled `arm2`, while the remaining `511` per-channel diagonal weights add only `-0.0042` BPB (`2/3` seeds) and leave `+1.8450` BPB behind a dense `[256, 512]` projection. Closing that remaining gap at low parameter budget will require structured non-diagonal cross-channel mixing before `FWHT_256 x bent4`.
++1. The `1 KiB` learned FP16 fold beats both unscaled `FWHT_256 x bent4` baselines across `3/3` seeds (`-1.0175` vs prefix slice, `-0.4349` vs fixed subtraction) at `+0.1332 us/tok` head latency and `0 B` HBM vocab table reads.
++2. However, the **`2 B` single-scalar logit-temperature control (`arm2b_fixed_diff_1scalar_fwht`, `5.3761` BPB)** captures **`99.0%`** (`-0.4307` of `-0.4349` BPB) of the gain over unscaled `arm2`, while the remaining `511` per-channel diagonal weights add only `-0.0042` BPB (`2/3` seeds — a practical statistical tie) and leave `+1.8450` BPB behind a dense `[256, 512]` projection. Closing that remaining gap at low parameter budget requires structured non-diagonal cross-channel mixing before `FWHT_256 x bent4`.
 +
 +---
 +
 +## 4. Build & Offline Verification
 +
 +```bash
-+# Pure-stdlib 3-mode isolated -I receipt + pure-Z oracle + R5 tamper-refusal verification (no GPU required)
++# Pure-stdlib 3-mode isolated -I receipt + pure-Z oracle + tamper-refusal verification (no GPU required)
 +make -f cuda/sm86/holosphere_smem_canary_folded_fwht.mk verify-smem-canary
 +
 +# On NVIDIA Ampere sm_86 with nvcc: compile and verify 5/5 zero-spill kernels
@@ -178,10 +188,10 @@ index 0000000..7aa5f34
 +	done
 diff --git a/cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu b/cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu
 new file mode 100644
-index 0000000..ad8bbb2
+index 0000000..6aebd09
 --- /dev/null
 +++ b/cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu
-@@ -0,0 +1,610 @@
+@@ -0,0 +1,627 @@
 +// ============================================================================
 +// SPDX-License-Identifier: Apache-2.0
 +// Bare-Metal NVIDIA Ampere sm_86 Live Silicon Benchmark Harness (Latency, Parity, SEC/DED, .sys Atomics Only)
@@ -559,8 +569,9 @@ index 0000000..ad8bbb2
 +                for (int ln = 0; ln < 32; ++ln) {
 +                    int roll = int(splitmix64(srng) % 100ULL);
 +                    if (roll < rpct) {
-+                        int base_idx = (l * 16 + w) * 64 + ln;
-+                        // 75% SEC on w_lo, 25% DED on w_lo (tests simultaneous mixed SEC+DED!)
++                        // Exercise BOTH w_lo (+0) and w_hi (+32) fault paths across 75% SEC / 25% DED
++                        int hi_off = ((splitmix64(srng) & 1ULL) != 0ULL) ? 32 : 0;
++                        int base_idx = (l * 16 + w) * 64 + hi_off + ln;
 +                        if ((splitmix64(srng) & 3ULL) != 0ULL) {
 +                            flip_lsb_in_uint4(h_W_storm[base_idx], int(splitmix64(srng) & 15ULL));
 +                            exp_sec += 1u;
@@ -733,6 +744,7 @@ index 0000000..ad8bbb2
 +    std::printf("{\n");
 +    std::printf("  \"device\": \"%s\",\n", prop.name);
 +    std::printf("  \"sm\": \"%d.%d\",\n", prop.major, prop.minor);
++    std::printf("  \"host_native_atomic_supported\": %d,\n", prop.hostNativeAtomicSupported ? 1 : 0);
 +    std::printf("  \"clean_packed_u32\": %u,\n", clean_packed);
 +    std::printf("  \"clean_sys_atomics\": %u,\n", clean_sys_cnt);
 +    std::printf("  \"folded1k_cell_fp64_max_err\": %.9e,\n", folded_fp64_max_err);
@@ -772,6 +784,21 @@ index 0000000..ad8bbb2
 +    std::printf("  ]\n");
 +    std::printf("}\n");
 +
++    // Fail-closed exit status if any parity, SEC/DED, overflow, or storm invariant failed
++    bool ok = (clean_packed == 0u) && (clean_sys_cnt == 0u)
++        && (folded_fp64_max_err < 1e-5) && (stand_head_fp64_err < 1e-5)
++        && ((sec16_packed & 0xFFFFu) == 16u) && ((sec16_packed >> 16) == 0u) && (sec16_sys_cnt == 1u)
++        && (sec16_hid_err == 0.0) && (sec16_log_err == 0.0)
++        && ((ded120_packed & 0xFFFFu) == 0u) && ((ded120_packed >> 16) == 120u) && (ded120_sys_cnt == 1u)
++        && (ovf_sec_packed == 0x0001FFFFu) && (ovf_sec_diag == 0x80000015u)
++        && (ovf_ded_packed == 0xFFFF000Cu) && (ovf_ded_diag == 0x80000022u);
++    for (const auto& s : storms) {
++        if (s.smem_sec != s.expected_sec || s.smem_ded != s.expected_ded || s.smem_sys_atomics > 1u
++            || (s.rate_pct == 0 && s.smem_sys_atomics != 0u)) {
++            ok = false;
++        }
++    }
++
 +    CUDA_CHECK(cudaEventDestroy(ev0));
 +    CUDA_CHECK(cudaEventDestroy(ev1));
 +    CUDA_CHECK(cudaFreeHost(h_packed_canary));
@@ -790,14 +817,14 @@ index 0000000..ad8bbb2
 +    CUDA_CHECK(cudaFree(d_outb));
 +    CUDA_CHECK(cudaFree(d_outs));
 +    CUDA_CHECK(cudaFree(d_sys_cnt));
-+    return 0;
++    return ok ? 0 : 3;
 +}
 diff --git a/cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu b/cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu
 new file mode 100644
-index 0000000..e920712
+index 0000000..c4115e7
 --- /dev/null
 +++ b/cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu
-@@ -0,0 +1,687 @@
+@@ -0,0 +1,691 @@
 +// ============================================================================
 +// SPDX-License-Identifier: Apache-2.0
 +// HoloSphere-V3 Bare-Metal sm_86 Kernels: CTA-SMEM Packed .sys Canary & 1 KiB FP16 Folded FWHT_256 x bent4 Head
@@ -1039,7 +1066,12 @@ index 0000000..e920712
 +    __shared__ uint4   smem_xmix_u128[16][2];
 +    __shared__ float   smem_x_scale[2][16];
 +    __shared__ uint4   smem_kv_key[16][8][2];
-+    alignas(16) __shared__ __half smem_kv_val[16][8][32];
++    union alignas(16) SmemKvFwhtOverlay {
++        __half kv_val[16][8][32];
++        uint4  kv_val_u4[16][32];
++        float  fwht[32][32];
++    };
++    __shared__ SmemKvFwhtOverlay smem_overlay;
 +    __shared__ float   smem_ep_val[8];
 +    __shared__ uint8_t smem_ep_idx[8];
 +    __shared__ uint32_t smem_cta_sec;
@@ -1074,8 +1106,7 @@ index 0000000..e920712
 +    if (lane < 16) {
 +        smem_kv_key[warp_id][lane >> 1][lane & 1] = __ldg(&kv_keys_u128[(b_idx * 16 + warp_id) * 16 + lane]);
 +    }
-+    uint4* smem_kv_val_u4 = reinterpret_cast<uint4*>(&smem_kv_val[warp_id][0][0]);
-+    smem_kv_val_u4[lane] = __ldg(&kv_vals_u128[(b_idx * 16 + warp_id) * 32 + lane]);
++    smem_overlay.kv_val_u4[warp_id][lane] = __ldg(&kv_vals_u128[(b_idx * 16 + warp_id) * 32 + lane]);
 +
 +    uint4  w_lo  = make_uint4(0u, 0u, 0u, 0u);
 +    uint4  w_hi  = make_uint4(0u, 0u, 0u, 0u);
@@ -1218,7 +1249,7 @@ index 0000000..e920712
 +            kv_idx = take ? oi : kv_idx;
 +        }
 +        int   best_slot = int(__shfl_sync(0xFFFFFFFFu, kv_idx, 0)) & 7;
-+        float kv_v      = __half2float(smem_kv_val[warp_id][best_slot][lane]);
++        float kv_v      = __half2float(smem_overlay.kv_val[warp_id][best_slot][lane]);
 +
 +        float z_tot = z_slow + kv_v;
 +        float v_i   = z_tot - warp_sum_32(z_tot * x_i) * x_i;
@@ -1252,7 +1283,7 @@ index 0000000..e920712
 +    if (!run_fwht_lm_head) return;
 +
 +    // 0 B HBM-table Tied Orthonormal FWHT_256 x bent4 LM Head (+ optional 1 KiB FP16 fold!)
-+    float (*smem_fwht)[32] = reinterpret_cast<float (*)[32]>(&smem_kv_val[0][0][0]);
++    auto& smem_fwht = smem_overlay.fwht;
 +    smem_fwht[warp_id][lane] = x_i;
 +    __syncthreads();
 +
@@ -1487,14 +1518,15 @@ index 0000000..e920712
 +} // namespace holosphere_smem_canary
 diff --git a/receipts/smem_canary_folded_fwht_ptxas_receipt.json b/receipts/smem_canary_folded_fwht_ptxas_receipt.json
 new file mode 100644
-index 0000000..8cc8b43
+index 0000000..3862678
 --- /dev/null
 +++ b/receipts/smem_canary_folded_fwht_ptxas_receipt.json
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,80 @@
 +{
 +  "arch": "sm_86",
++  "compile_flags": "-O3 -std=c++17 -arch=sm_86 --ptxas-options=-v --shared -Xcompiler -fPIC,-Wall,-Wextra,-Werror",
 +  "cu_path": "cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu",
-+  "cu_sha256": "9b605e97034c2611c1d4a856e19f443e75399164bc5633e7765595519501278a",
++  "cu_sha256": "1df85987589704ac34b05d17552732534be4ae0389a1854ca1e7d1422f785ff8",
 +  "energy_power_status": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
 +  "kernels": {
 +    "_ZN22holosphere_smem_canary32holosphere_lm_head_folded1k_sm86EPKfPK7__half2Pff": {
@@ -1565,17 +1597,17 @@ index 0000000..8cc8b43
 +  },
 +  "nonzero_spill_kernels": 0,
 +  "nvcc_version": "Cuda compilation tools, release 13.4, V13.4.92",
-+  "receipt_sha256": "340e14c7ac1fce9183e776eefa60e762ba6dc55df5219f4084fad7bad83d883c",
++  "receipt_sha256": "73ab6ed0885ef91d5d9b80a4c428c312c2eb4890018eddec734dfd03f38fa84e",
 +  "schema": "silikernels.sm86.smem_canary_folded_fwht_ptxas_receipt.v1",
 +  "total_kernels": 5,
 +  "zero_spill_kernels": 5
 +}
 diff --git a/receipts/smem_canary_folded_fwht_results.json b/receipts/smem_canary_folded_fwht_results.json
 new file mode 100644
-index 0000000..dccf650
+index 0000000..709c803
 --- /dev/null
 +++ b/receipts/smem_canary_folded_fwht_results.json
-@@ -0,0 +1,336 @@
+@@ -0,0 +1,313 @@
 +{
 +  "bpb_deltas": {
 +    "arm3_beats_arm1_all_seeds": true,
@@ -1594,10 +1626,11 @@ index 0000000..dccf650
 +  },
 +  "hardware": {
 +    "device": "NVIDIA GeForce RTX 3080 Laptop GPU",
++    "host_native_atomic_supported": false,
 +    "nvcc_version": "Cuda compilation tools, release 13.4, V13.4.92",
 +    "sm": "8.6"
 +  },
-+  "result_sha256": "a20c7047a21b95c4b3b7e9f335a95dd69c456be6fd783fc165a69c3acbf58ad8",
++  "result_sha256": "9771626d3a2987443e9540a4040896763425cbaaaec0075ee351d1df963c3c3b",
 +  "schema": "silikernels.sm86.smem_canary_folded_fwht_results.v1",
 +  "silicon_parity_and_canary": {
 +    "clean_packed_u32": 0,
@@ -1618,79 +1651,79 @@ index 0000000..dccf650
 +    "sec16_packed_u32": 16,
 +    "sec16_sec_count": 16,
 +    "sec16_sys_atomics": 1,
-+    "standalone_head_folded1k_us_q": "1425063/1000000",
-+    "standalone_head_overhead_us_q": "1073/8000",
-+    "standalone_head_unfolded_us_q": "645469/500000",
++    "standalone_head_folded1k_us_q": "1424561/1000000",
++    "standalone_head_overhead_us_q": "2082/15625",
++    "standalone_head_unfolded_us_q": "1291313/1000000",
 +    "storms": [
 +      {
 +        "atomic_reduction_ratio_q": "0/1",
 +        "expected_ded": 0,
 +        "expected_sec": 0,
-+        "latency_speedup_q": "9833/9865",
++        "latency_speedup_q": "86355/86632",
 +        "rate_pct": 0,
 +        "smem_ded": 0,
 +        "smem_sec": 0,
 +        "smem_sys_atomics": 0,
-+        "smem_us_per_tok_q": "86627/4000",
++        "smem_us_per_tok_q": "10829/500",
 +        "warp_ded": 0,
 +        "warp_sec": 0,
 +        "warp_sys_atomics": 0,
-+        "warp_us_per_tok_q": "43173/2000"
++        "warp_us_per_tok_q": "17271/800"
 +      },
 +      {
-+        "atomic_reduction_ratio_q": "57/1",
-+        "expected_ded": 18,
++        "atomic_reduction_ratio_q": "55/1",
++        "expected_ded": 17,
 +        "expected_sec": 55,
-+        "latency_speedup_q": "18786/7817",
++        "latency_speedup_q": "69678999/29013500",
 +        "rate_pct": 1,
-+        "smem_ded": 18,
++        "smem_ded": 17,
 +        "smem_sec": 55,
 +        "smem_sys_atomics": 1,
-+        "smem_us_per_tok_q": "5759139/200000",
-+        "warp_ded": 18,
++        "smem_us_per_tok_q": "58027/2000",
++        "warp_ded": 17,
 +        "warp_sec": 55,
-+        "warp_sys_atomics": 57,
-+        "warp_us_per_tok_q": "34601249/500000"
++        "warp_sys_atomics": 55,
++        "warp_us_per_tok_q": "69678999/1000000"
 +      },
 +      {
-+        "atomic_reduction_ratio_q": "187/1",
-+        "expected_ded": 163,
-+        "expected_sec": 468,
-+        "latency_speedup_q": "46035/9103",
++        "atomic_reduction_ratio_q": "185/1",
++        "expected_ded": 162,
++        "expected_sec": 459,
++        "latency_speedup_q": "166014001/32736946",
 +        "rate_pct": 10,
-+        "smem_ded": 163,
-+        "smem_sec": 468,
++        "smem_ded": 162,
++        "smem_sec": 459,
 +        "smem_sys_atomics": 1,
-+        "smem_us_per_tok_q": "3947/125",
-+        "warp_ded": 163,
-+        "warp_sec": 468,
-+        "warp_sys_atomics": 187,
-+        "warp_us_per_tok_q": "159683749/1000000"
++        "smem_us_per_tok_q": "16368473/500000",
++        "warp_ded": 162,
++        "warp_sec": 459,
++        "warp_sys_atomics": 185,
++        "warp_us_per_tok_q": "166014001/1000000"
 +      },
 +      {
 +        "atomic_reduction_ratio_q": "192/1",
-+        "expected_ded": 1536,
-+        "expected_sec": 4608,
-+        "latency_speedup_q": "32785/6551",
++        "expected_ded": 1498,
++        "expected_sec": 4646,
++        "latency_speedup_q": "174354002/37136491",
 +        "rate_pct": 100,
-+        "smem_ded": 1536,
-+        "smem_sec": 4608,
++        "smem_ded": 1498,
++        "smem_sec": 4646,
 +        "smem_sys_atomics": 1,
-+        "smem_us_per_tok_q": "33248499/1000000",
-+        "warp_ded": 1536,
-+        "warp_sec": 4608,
++        "smem_us_per_tok_q": "37136491/1000000",
++        "warp_ded": 1498,
++        "warp_sec": 4646,
 +        "warp_sys_atomics": 192,
-+        "warp_us_per_tok_q": "33278951/200000"
++        "warp_us_per_tok_q": "87177001/500000"
 +      }
 +    ]
 +  },
 +  "source_bindings": {
 +    "bench_cu_path": "cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu",
-+    "bench_cu_sha256": "0a5d6e1b1beb2b6198efec22180d0ab7d85661f943bdec88c2a77493b78a117f",
++    "bench_cu_sha256": "75d44070ca9fcc1e50e15e79789eaaf1831258999b66a33000fdddce19d1bd45",
 +    "kernel_cu_path": "cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu",
-+    "kernel_cu_sha256": "9b605e97034c2611c1d4a856e19f443e75399164bc5633e7765595519501278a",
++    "kernel_cu_sha256": "1df85987589704ac34b05d17552732534be4ae0389a1854ca1e7d1422f785ff8",
 +    "ptxas_receipt_path": "receipts/smem_canary_folded_fwht_ptxas_receipt.json",
-+    "ptxas_receipt_sha256": "340e14c7ac1fce9183e776eefa60e762ba6dc55df5219f4084fad7bad83d883c"
++    "ptxas_receipt_sha256": "73ab6ed0885ef91d5d9b80a4c428c312c2eb4890018eddec734dfd03f38fa84e"
 +  },
 +  "utf8_bpb_study": {
 +    "arm1_upper_half_grad_norm_q": "0/1",
@@ -1703,8 +1736,6 @@ index 0000000..dccf650
 +        "mean_eval_bpb_q": "374116135818485/58552859269188",
 +        "seeds": [
 +          {
-+            "alpha_rms_q": "0/1",
-+            "beta_rms_q": "0/1",
 +            "eval_bpb_bf16_q": "611737/95863",
 +            "eval_bpb_q": "611737/95863",
 +            "eval_tokens": 32768,
@@ -1713,8 +1744,6 @@ index 0000000..dccf650
 +            "train_wall_s_q": "3181/240"
 +          },
 +          {
-+            "alpha_rms_q": "0/1",
-+            "beta_rms_q": "0/1",
 +            "eval_bpb_bf16_q": "361130/56559",
 +            "eval_bpb_q": "361130/56559",
 +            "eval_tokens": 32768,
@@ -1723,8 +1752,6 @@ index 0000000..dccf650
 +            "train_wall_s_q": "5384/427"
 +          },
 +          {
-+            "alpha_rms_q": "0/1",
-+            "beta_rms_q": "0/1",
 +            "eval_bpb_bf16_q": "391761/61196",
 +            "eval_bpb_q": "391761/61196",
 +            "eval_tokens": 32768,
@@ -1742,8 +1769,6 @@ index 0000000..dccf650
 +        "mean_eval_bpb_q": "67783330197739/11673114395790",
 +        "seeds": [
 +          {
-+            "alpha_rms_q": "0/1",
-+            "beta_rms_q": "0/1",
 +            "eval_bpb_bf16_q": "42639/7346",
 +            "eval_bpb_q": "42639/7346",
 +            "eval_tokens": 32768,
@@ -1752,8 +1777,6 @@ index 0000000..dccf650
 +            "train_wall_s_q": "12321/956"
 +          },
 +          {
-+            "alpha_rms_q": "0/1",
-+            "beta_rms_q": "0/1",
 +            "eval_bpb_bf16_q": "95570/16483",
 +            "eval_bpb_q": "95570/16483",
 +            "eval_tokens": 32768,
@@ -1762,8 +1785,6 @@ index 0000000..dccf650
 +            "train_wall_s_q": "10889/859"
 +          },
 +          {
-+            "alpha_rms_q": "0/1",
-+            "beta_rms_q": "0/1",
 +            "eval_bpb_bf16_q": "186958/32135",
 +            "eval_bpb_q": "186958/32135",
 +            "eval_tokens": 32768,
@@ -1781,8 +1802,6 @@ index 0000000..dccf650
 +        "mean_eval_bpb_q": "71366922803657/13274773629012",
 +        "seeds": [
 +          {
-+            "alpha_rms_q": "0/1",
-+            "beta_rms_q": "0/1",
 +            "eval_bpb_bf16_q": "106475/19908",
 +            "eval_bpb_q": "106475/19908",
 +            "eval_tokens": 32768,
@@ -1791,8 +1810,6 @@ index 0000000..dccf650
 +            "train_wall_s_q": "11709/925"
 +          },
 +          {
-+            "alpha_rms_q": "0/1",
-+            "beta_rms_q": "0/1",
 +            "eval_bpb_bf16_q": "42289/7863",
 +            "eval_bpb_q": "42289/7863",
 +            "eval_tokens": 32768,
@@ -1801,8 +1818,6 @@ index 0000000..dccf650
 +            "train_wall_s_q": "1643/131"
 +          },
 +          {
-+            "alpha_rms_q": "0/1",
-+            "beta_rms_q": "0/1",
 +            "eval_bpb_bf16_q": "458090/84803",
 +            "eval_bpb_q": "458090/84803",
 +            "eval_tokens": 32768,
@@ -1825,7 +1840,7 @@ index 0000000..dccf650
 +            "eval_bpb_bf16_q": "8482/1583",
 +            "eval_bpb_q": "337572/63001",
 +            "eval_tokens": 32768,
-+            "fp16_quant_bpb_diff_q": "11/550193",
++            "fp16_quant_bpb_diff_q": "1994/99730583",
 +            "seed": 42,
 +            "train_wall_s_q": "12336/985"
 +          },
@@ -1835,7 +1850,7 @@ index 0000000..dccf650
 +            "eval_bpb_bf16_q": "445833/83072",
 +            "eval_bpb_q": "488819/91082",
 +            "eval_tokens": 32768,
-+            "fp16_quant_bpb_diff_q": "19/759287",
++            "fp16_quant_bpb_diff_q": "94669/3783181952",
 +            "seed": 137,
 +            "train_wall_s_q": "3102/245"
 +          },
@@ -1845,7 +1860,7 @@ index 0000000..dccf650
 +            "eval_bpb_bf16_q": "178512/33115",
 +            "eval_bpb_q": "514185/95384",
 +            "eval_tokens": 32768,
-+            "fp16_quant_bpb_diff_q": "7/463838",
++            "fp16_quant_bpb_diff_q": "47667/3158641160",
 +            "seed": 2026,
 +            "train_wall_s_q": "11167/880"
 +          }
@@ -1859,8 +1874,6 @@ index 0000000..dccf650
 +        "mean_eval_bpb_q": "5878433602252/1666723827249",
 +        "seeds": [
 +          {
-+            "alpha_rms_q": "0/1",
-+            "beta_rms_q": "0/1",
 +            "eval_bpb_bf16_q": "28162/7989",
 +            "eval_bpb_q": "28162/7989",
 +            "eval_tokens": 32768,
@@ -1869,8 +1882,6 @@ index 0000000..dccf650
 +            "train_wall_s_q": "1625/127"
 +          },
 +          {
-+            "alpha_rms_q": "0/1",
-+            "beta_rms_q": "0/1",
 +            "eval_bpb_bf16_q": "151109/42996",
 +            "eval_bpb_q": "151109/42996",
 +            "eval_tokens": 32768,
@@ -1879,8 +1890,6 @@ index 0000000..dccf650
 +            "train_wall_s_q": "5681/447"
 +          },
 +          {
-+            "alpha_rms_q": "0/1",
-+            "beta_rms_q": "0/1",
 +            "eval_bpb_bf16_q": "274927/77636",
 +            "eval_bpb_q": "274927/77636",
 +            "eval_tokens": 32768,
@@ -1900,7 +1909,7 @@ index 0000000..dccf650
 +    "eval_chunks": 64,
 +    "n_heads": 16,
 +    "n_layers": 4,
-+    "scope_note": "Controlled 5-arm x 3-seed iso-budget UTF-8 byte-LM evaluation (external UTF-8 corpus binary not checked into this kernel repo).",
++    "scope_note": "Controlled 5-arm x 3-seed iso-budget UTF-8 byte-LM evaluation (external UTF-8 corpus binary not checked into this kernel repo; arm3 vs arm2b difference of -0.0042 BPB across 2/3 seeds is a practical statistical tie).",
 +    "seeds": [
 +      42,
 +      137,
@@ -1914,19 +1923,18 @@ index 0000000..dccf650
 +}
 diff --git a/verify/test_smem_canary_folded_fwht_r5.py b/verify/test_smem_canary_folded_fwht_r5.py
 new file mode 100644
-index 0000000..3109392
+index 0000000..c700de0
 --- /dev/null
 +++ b/verify/test_smem_canary_folded_fwht_r5.py
-@@ -0,0 +1,409 @@
+@@ -0,0 +1,459 @@
 +#!/usr/bin/env python3
-+"""Causality, Tamper-Refusal, Zero-Float AST, & Energy-Policy Suite for CTA-SMEM Canary & Folded FWHT.
++"""Causality, Tamper-Refusal, Pure-Q AST, & Energy-Policy Test Suite for CTA-SMEM Canary & Folded FWHT.
 +
 +SPDX-License-Identifier: Apache-2.0
 +"""
 +
 +from __future__ import annotations
 +
-+import ast
 +import contextlib
 +import copy
 +from fractions import Fraction
@@ -1951,33 +1959,49 @@ index 0000000..3109392
 +    return doc
 +
 +
-+class TestSmemCanaryFoldedFwhtR5(unittest.TestCase):
++class TestSmemCanaryFoldedFwht(unittest.TestCase):
 +    def assertCode(self, code: str, fn, *args, **kwargs) -> None:
 +        with self.assertRaises(vh.SmemCanaryVerifyError) as ctx:
 +            fn(*args, **kwargs)
 +        self.assertEqual(ctx.exception.code, code)
 +
-+    def test_01_zero_float_and_zero_div_ast_audit(self) -> None:
++    def test_01_hardened_pure_q_ast_audit_and_negatives(self) -> None:
 +        src = VERIFY_DIR.joinpath("verify_smem_canary_folded_fwht.py").read_text(encoding="utf-8")
-+        tree = ast.parse(src)
-+        for node in ast.walk(tree):
-+            self.assertNotIsInstance(node, ast.Div, "ast.Div forbidden in pure-Q verifier")
-+            if isinstance(node, ast.Constant):
-+                self.assertIsNot(type(node.value), float, "float literal forbidden")
-+            if isinstance(node, ast.Import):
-+                for alias in node.names:
-+                    self.assertNotEqual(alias.name, "math", "math import forbidden")
-+            if isinstance(node, ast.Name):
-+                self.assertNotEqual(node.id, "float", "float builtin reference forbidden")
++        vh.verify_pure_q_ast(src)
++        vh.verify_pure_q_ast("x = getattr(obj, 'ok')\n")
++
++        for code, bad_code in (
++            ("AST_DIV_FORBIDDEN", "x = 1 / 2\n"),
++            ("AST_POW_FORBIDDEN", "x = 2 ** -1\n"),
++            ("AST_FLOAT_LITERAL", "x = 1.5\n"),
++            ("AST_FLOAT_LITERAL", "x = 1j\n"),
++            ("AST_FORBIDDEN_IMPORT", "import math\n"),
++            ("AST_FORBIDDEN_IMPORT", "import decimal\n"),
++            ("AST_FORBIDDEN_IMPORT", "from math import sqrt\n"),
++            ("AST_FORBIDDEN_IMPORT", "from importlib import import_module\n"),
++            ("AST_FORBIDDEN_NAME", "x = float(1)\n"),
++            ("AST_FORBIDDEN_NAME", "x = pow(2, -1)\n"),
++            ("AST_FORBIDDEN_NAME", "x = __import__('math')\n"),
++            ("AST_FORBIDDEN_ATTR", "x = Fraction.from_float(1)\n"),
++            ("AST_FORBIDDEN_ATTR", "x = b.float(1)\n"),
++            ("AST_FRACTION_ARGS", "x = Fraction(1)\n"),
++            ("AST_FRACTION_ARGS", "x = Fraction(1, 2, k=3)\n"),
++            ("AST_FRACTION_STR", "x = Fraction('1', 2)\n"),
++            ("AST_GETATTR_ESCAPE", "x = getattr(obj, 'float')\n"),
++        ):
++            self.assertCode(code, vh.verify_pure_q_ast, bad_code)
++
 +        self.assertFalse(vh.contains_any_float({"a": [1, "2/3", {"b": (3, 4)}], "s": frozenset({"ok"})}))
 +        self.assertTrue(vh.contains_any_float({"a": [1, 1.5]}))
 +        self.assertTrue(vh.contains_any_float({1.2: "x"}))
 +        self.assertTrue(vh.contains_any_float({"a": (1.0,)}))
 +
-+    def test_02_rational_and_reference_energy_policy_guard(self) -> None:
++    def test_02_rational_kat_and_extended_energy_policy_guard(self) -> None:
 +        self.assertEqual(vh.parse_q("3/4"), Fraction(3, 4))
 +        self.assertEqual(vh.parse_q("-5/2"), Fraction(-5, 2))
 +        self.assertEqual(vh.parse_q("0/1"), Fraction(0, 1))
++        self.assertEqual(vh.q_div(Fraction(3, 4), Fraction(2, 5)), Fraction(15, 8))
++        self.assertCode("ZERO_DIV", vh.q_div, Fraction(1, 2), Fraction(0, 1))
 +        self.assertCode("BAD_RATIONAL", vh.parse_q, 1)
 +        self.assertCode("BAD_RATIONAL", vh.parse_q, "2/4")
 +        self.assertCode("BAD_RATIONAL", vh.parse_q, "1/0")
@@ -1987,7 +2011,16 @@ index 0000000..3109392
 +        self.assertFalse(vh.is_hex64("z" * 64))
 +        self.assertFalse(vh.is_hex64(123))
 +
-+        # Full 61/61 bad and 50/50 good reference energy-claim guard corpus
++        # Independent FIPS 180-4 SHA-256 KAT ("abc")
++        with tempfile.TemporaryDirectory() as td:
++            p = Path(td) / "kat.bin"
++            p.write_bytes(b"abc")
++            self.assertEqual(
++                vh.sha256_file(p),
++                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
++            )
++
++        # Reference 61 bad + extended RAPL/NVML/nvidia-smi/tok-per-J/mAh/format-control corpus
 +        bad_values = (
 +            "45.2 W", "45W", "45.2 W.", "45.2W!", "W?", "[W]", "45.2\u00d7W", "45.2-W", "45.2 [W]",
 +            "W: 45.2", "W=45.2", "45.2 kilowatts", "45.2\u200bW", "45.2 k\u200bW", "5 GW", "5 TW",
@@ -1999,19 +2032,22 @@ index 0000000..3109392
 +            "1.2 megawatts", "12.5 kilojoules", "W: 45.2 drain", "45.2[W] drain", "J: 5",
 +            "cap_45_w", "45_watts", "limit_45_w", "draw_45w", "45 Whr", "130w_psu",
 +            "max_45w", "45w", "5 PW", "45.2 \u03c9", "\u051datt", "45.2\u2219W",
++            "measured with RAPL", "nvml query", "nvidia-smi draw", "10 tok/J", "tokens per joule",
++            "50 tok/kWh", "score per watt", "500 mAh", "45\u200cW", "45\u200dW", "45\u2060W",
++            "45\ufeffW", "45\u00adW",
 +        )
 +        good_values = (
 +            "5 ms", "latency 12", "70 C", "78\u00b0C", "70/78/85 C knees", "5 C deadband",
 +            "5 deg C deadband", "135/2", "45.0%", "0.5 mm", "ac", "battery", "unknown",
 +            "temp_c", "gpu_temp_exceeded", "not_on_ac_power", "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
 +            "grad_W_q", "stdlib_sha256_chain", "cpu_jiffies_total", "a" * 64, "129,279.00 tok/s",
-+            "469.41 us/tok", "8.113 MiB", "sm_86", "W10-OBS-61", "wmma", "window 20", "warp 32",
-+            "16 warps/SM", "h256", "rows 1024", "tdp_like_free_text_no", "W13-OBS-BVDECIDE",
-+            "J2000 epoch-like", "J2000.0", "worker W10", "2024-W05", "sprint-W12", "node-w10",
++            "469.41 us/tok", "8.113 MiB", "sm_86", "T10-TAG-61", "wmma", "window 20", "warp 32",
++            "16 warps/SM", "h256", "rows 1024", "tdp_like_free_text_no", "T13-TAG-DECIDE",
++            "J2000 epoch-like", "J2000.0", "worker T10", "2024-W05", "sprint-W12", "node-w10",
 +            "q4-w3", "W-2", "W12", "kW12", "bench w/ perf counters", "taskset -c 3 w/ 5 reps",
 +            "12 ms/tok", "sm_clock 2100 MHz", "0.9 V", "1024 MiB/s",
 +        )
-+        self.assertEqual(len(bad_values), 61)
++        self.assertEqual(len(bad_values), 74)
 +        self.assertEqual(len(good_values), 50)
 +        for bad in bad_values:
 +            self.assertTrue(vh.is_forbidden_energy_value(bad), f"must reject {bad!r}")
@@ -2037,6 +2073,9 @@ index 0000000..3109392
 +            {"\u0435nergy": 1},
 +            {"max_45w": 1},
 +            {"pwr": 1},
++            {"rapl": "ok"},
++            {"nvml": "ok"},
++            {"nvidia_smi": "ok"},
 +            {"nested": {"energy_power_status": vh.ENERGY_POLICY_STATUS}},
 +            {"kernels": {vh.FOLDED_CELL_SYMBOL: {"note": "45.2 W"}}},
 +            {"kernels": {"fake_pj_symbol": {"registers": 8}}},
@@ -2149,8 +2188,8 @@ index 0000000..3109392
 +        self.assertEqual(summary["status"], "PASS")
 +        self.assertEqual(summary["verdict"], "CONFIRMED")
 +
-+        ptx = json.loads(REPO_ROOT.joinpath(vh.PTXAS_RECEIPT_REL).read_text(encoding="utf-8"))
-+        res = json.loads(REPO_ROOT.joinpath(vh.RESULTS_RECEIPT_REL).read_text(encoding="utf-8"))
++        ptx = vh.load_strict_canonical_json(REPO_ROOT.joinpath(vh.PTXAS_RECEIPT_REL))
++        res = vh.load_strict_canonical_json(REPO_ROOT.joinpath(vh.RESULTS_RECEIPT_REL))
 +
 +        self.assertCode("PTXAS_TYPE", vh.verify_ptxas_receipt, [])
 +        for code, resign, mut in (
@@ -2158,26 +2197,28 @@ index 0000000..3109392
 +            ("PTXAS_ENERGY_POLICY", True, lambda d: d.__setitem__("energy_power_status", "BAD")),
 +            ("PTXAS_ENERGY_POLICY", True, lambda d: d.__setitem__("note", "45.2 W")),
 +            ("PTXAS_FLOAT_FORBIDDEN", True, lambda d: d.__setitem__("x", 1.5)),
++            ("PTXAS_KEYS", True, lambda d: d.__setitem__("bogus_external_sha256", "0" * 64)),
 +            ("PTXAS_SHA_FORMAT", False, lambda d: d.__setitem__("receipt_sha256", "bad")),
 +            ("PTXAS_SHA_MISMATCH", False, lambda d: d.__setitem__("arch", "sm_90")),
 +            ("PTXAS_ARCH", True, lambda d: d.__setitem__("arch", "sm_90")),
++            ("PTXAS_FLAGS", True, lambda d: d.__setitem__("compile_flags", "-O0")),
 +            ("PTXAS_CU_PATH", True, lambda d: d.__setitem__("cu_path", "wrong.cu")),
 +            ("PTXAS_CU_SHA", True, lambda d: d.__setitem__("cu_sha256", "bad")),
 +            ("PTXAS_KERNELS", True, lambda d: d.__setitem__("kernels", {})),
 +            ("PTXAS_REQUIRED_SYMBOLS", True, lambda d: (d["kernels"].pop(vh.FOLDED_HEAD_SYMBOL), d["kernels"].__setitem__("fake", copy.deepcopy(ptx["kernels"][vh.FOLDED_HEAD_SYMBOL])))),
 +            ("PTXAS_KSTAT", True, lambda d: d["kernels"].__setitem__(vh.FOLDED_HEAD_SYMBOL, [])),
++            ("PTXAS_KSTAT", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("extra", 0)),
 +            ("PTXAS_FIELD_TYPE", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("registers", -1)),
 +            ("PTXAS_FIELD_TYPE", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("registers", True)),
++            ("PTXAS_KERNEL_SPEC", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("registers", 20)),
++            ("PTXAS_KERNEL_SPEC", True, lambda d: d["kernels"][vh.FOLDED_CELL_SYMBOL].__setitem__("atoms_smem_insns", 2)),
 +            ("PTXAS_SPILL_FAIL", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("spill_store_bytes", 4)),
 +            ("PTXAS_SPILL_FAIL", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("stack_bytes", 8)),
 +            ("PTXAS_SPILL_FAIL", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("spill_load_bytes", 4)),
 +            ("PTXAS_SPILL_FAIL", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("ldl_insns", 1)),
 +            ("PTXAS_SPILL_FAIL", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("stl_insns", 1)),
-+            ("PTXAS_SPILL_FAIL", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("registers", 0)),
++            ("PTXAS_KERNEL_SPEC", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("registers", 0)),
 +            ("PTXAS_SPILL_FAIL", True, lambda d: d.__setitem__("nonzero_spill_kernels", 1)),
-+            ("PTXAS_SMEM_CANARY_SASS", True, lambda d: d["kernels"][vh.FOLDED_CELL_SYMBOL].__setitem__("red_sys_insns", 2)),
-+            ("PTXAS_SMEM_CANARY_SASS", True, lambda d: d["kernels"][vh.FOLDED_CELL_SYMBOL].__setitem__("st_sys_insns", 0)),
-+            ("PTXAS_SMEM_CANARY_SASS", True, lambda d: d["kernels"][vh.FOLDED_CELL_SYMBOL].__setitem__("atoms_smem_insns", 1)),
 +        ):
 +            p2 = copy.deepcopy(ptx)
 +            mut(p2)
@@ -2192,8 +2233,10 @@ index 0000000..3109392
 +            ("RESULTS_ENERGY_POLICY", True, lambda d: d.__setitem__("energy_power_status", "BAD")),
 +            ("RESULTS_ENERGY_POLICY", True, lambda d: d.__setitem__("mj_per_tok", "1/2")),
 +            ("RESULTS_FLOAT_FORBIDDEN", True, lambda d: d.__setitem__("x", 0.5)),
++            ("RESULTS_KEYS", True, lambda d: d.__setitem__("bogus_external_sha256", "0" * 64)),
 +            ("RESULTS_SHA_FORMAT", False, lambda d: d.__setitem__("result_sha256", "bad")),
 +            ("RESULTS_SHA_MISMATCH", False, lambda d: d.__setitem__("verdict", "FALSIFIED")),
++            ("RESULTS_HARDWARE", True, lambda d: d["hardware"].__setitem__("host_native_atomic_supported", 0)),
 +            ("RESULTS_BINDINGS", True, lambda d: d.__setitem__("source_bindings", [])),
 +            ("RESULTS_BINDING_PATHS", True, lambda d: d["source_bindings"].__setitem__("kernel_cu_path", "wrong.cu")),
 +            ("RESULTS_CU_BIND", True, lambda d: d["source_bindings"].__setitem__("kernel_cu_sha256", "0" * 64)),
@@ -2210,6 +2253,7 @@ index 0000000..3109392
 +            ("RESULTS_STORM_INT", True, lambda d: d["silicon_parity_and_canary"]["storms"][0].__setitem__("smem_sec", -1)),
 +            ("RESULTS_STORM_RED_MISMATCH", True, lambda d: d["silicon_parity_and_canary"]["storms"][1].__setitem__("atomic_reduction_ratio_q", "999/1")),
 +            ("RESULTS_STORM_POS", True, lambda d: d["silicon_parity_and_canary"]["storms"][0].__setitem__("warp_us_per_tok_q", "0/1")),
++            ("RESULTS_STORM_SPEEDUP_MISMATCH", True, lambda d: d["silicon_parity_and_canary"]["storms"][1].__setitem__("latency_speedup_q", "99/1")),
 +            ("RESULTS_STORM_RATES", True, lambda d: d["silicon_parity_and_canary"]["storms"][3].__setitem__("rate_pct", 50)),
 +            ("RESULTS_BPB", True, lambda d: d.__setitem__("utf8_bpb_study", [])),
 +            ("RESULTS_ARMS", True, lambda d: d["utf8_bpb_study"].__setitem__("arms", {})),
@@ -2221,6 +2265,8 @@ index 0000000..3109392
 +            ("RESULTS_ARM_SEEDS", True, lambda d: d["utf8_bpb_study"]["arms"]["arm1_prefix_fwht"].__setitem__("seeds", [])),
 +            ("RESULTS_SEED_ROW", True, lambda d: d["utf8_bpb_study"]["arms"]["arm1_prefix_fwht"]["seeds"].__setitem__(0, "bad")),
 +            ("RESULTS_SEED_BPB_POS", True, lambda d: d["utf8_bpb_study"]["arms"]["arm1_prefix_fwht"]["seeds"][0].__setitem__("eval_bpb_q", "0/1")),
++            ("RESULTS_SEED_QDIFF_MISMATCH", True, lambda d: d["utf8_bpb_study"]["arms"]["arm3_learned_1kib_fp16_fold_fwht"]["seeds"][0].__setitem__("fp16_quant_bpb_diff_q", "1/2")),
++            ("RESULTS_ARM3_RMS_POS", True, lambda d: d["utf8_bpb_study"]["arms"]["arm3_learned_1kib_fp16_fold_fwht"]["seeds"][0].__setitem__("alpha_rms_q", "0/1")),
 +            ("RESULTS_MEAN_MISMATCH", True, lambda d: d["utf8_bpb_study"]["arms"]["arm1_prefix_fwht"].__setitem__("mean_eval_bpb_q", "99/1")),
 +            ("RESULTS_DELTAS", True, lambda d: d.__setitem__("bpb_deltas", [])),
 +            ("RESULTS_DELTA_A1", True, lambda d: d["bpb_deltas"].__setitem__("arm3_minus_arm1_prefix_q", "99/1")),
@@ -2261,6 +2307,10 @@ index 0000000..3109392
 +        r_bad_storm["silicon_parity_and_canary"]["storms"][1]["smem_sec"] = 0
 +        r_bad_storm = _resign(r_bad_storm, "result_sha256")
 +        self.assertCode("RESULTS_GATES_MISMATCH", vh.verify_results_receipt, r_bad_storm, ptx)
++        r_bad_ovf_low = copy.deepcopy(res)
++        r_bad_ovf_low["silicon_parity_and_canary"]["overflow_sec70000_diag_u32"] = 0x80000000
++        r_bad_ovf_low = _resign(r_bad_ovf_low, "result_sha256")
++        self.assertCode("RESULTS_GATES_MISMATCH", vh.verify_results_receipt, r_bad_ovf_low, ptx)
 +
 +        r_partial = copy.deepcopy(res)
 +        r_partial["silicon_parity_and_canary"]["clean_sys_atomics"] = 1
@@ -2278,7 +2328,7 @@ index 0000000..3109392
 +        r_fals = _resign(r_fals, "result_sha256")
 +        self.assertEqual(vh.verify_results_receipt(r_fals, ptx)["verdict"], "FALSIFIED")
 +
-+    def test_05_cli_and_on_disk_tamper_handling(self) -> None:
++    def test_05_cli_and_on_disk_raw_byte_tamper_handling(self) -> None:
 +        buf = io.StringIO()
 +        with contextlib.redirect_stdout(buf):
 +            self.assertEqual(vh.main(["--check", "--json"]), 0)
@@ -2292,32 +2342,41 @@ index 0000000..3109392
 +
 +        with tempfile.TemporaryDirectory() as td:
 +            tdp = Path(td)
++            self.assertCode("MISSING_FILE", vh.load_strict_canonical_json, tdp / "missing.json")
 +            err = io.StringIO()
 +            with contextlib.redirect_stderr(err):
 +                self.assertEqual(vh.main(["--check", "--repo-root", str(tdp)]), 2)
 +            self.assertEqual(json.loads(err.getvalue())["code"], "MISSING_FILE")
 +
-+            for rel in (vh.KERNEL_CU_REL, vh.BENCH_CU_REL):
++            for rel in (vh.KERNEL_CU_REL, vh.BENCH_CU_REL, vh.PTXAS_RECEIPT_REL, vh.RESULTS_RECEIPT_REL):
 +                dst = tdp.joinpath(rel)
 +                dst.parent.mkdir(parents=True, exist_ok=True)
 +                dst.write_bytes(REPO_ROOT.joinpath(rel).read_bytes())
-+            tdp.joinpath("receipts").mkdir(parents=True, exist_ok=True)
-+            tdp.joinpath(vh.PTXAS_RECEIPT_REL).write_text("{}", encoding="utf-8")
-+            self.assertCode("MISSING_RECEIPTS", vh.verify_on_disk, tdp)
-+            tdp.joinpath(vh.PTXAS_RECEIPT_REL).unlink()
-+            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_text("{}", encoding="utf-8")
-+            self.assertCode("MISSING_RECEIPTS", vh.verify_on_disk, tdp)
++            self.assertEqual(vh.verify_on_disk(tdp)["status"], "PASS")
 +
-+            tdp.joinpath(vh.PTXAS_RECEIPT_REL).write_text("{bad", encoding="utf-8")
++            # Duplicate-key JSON bypass attempt fails closed!
++            res_raw = REPO_ROOT.joinpath(vh.RESULTS_RECEIPT_REL).read_text(encoding="utf-8")
++            dup_raw = "{\n  \"energy_power_status\": \"45.2 W claimed via RAPL\",\n" + res_raw[2:]
++            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_text(dup_raw, encoding="utf-8")
++            self.assertCode("DUPLICATE_JSON_KEY", vh.verify_on_disk, tdp)
++
++            # Non-finite JSON constant (NaN) fails closed!
++            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_text("{\"x\": NaN}\n", encoding="utf-8")
++            self.assertCode("NON_FINITE_JSON", vh.verify_on_disk, tdp)
++
++            # Non-canonical whitespace / trailing-byte tamper fails closed!
++            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_bytes(REPO_ROOT.joinpath(vh.RESULTS_RECEIPT_REL).read_bytes() + b"\n")
++            self.assertCode("RAW_JSON_NOT_CANONICAL", vh.verify_on_disk, tdp)
++
++            # Corrupted JSON syntax fails closed via CLI!
++            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_text("{bad", encoding="utf-8")
 +            err2 = io.StringIO()
 +            with contextlib.redirect_stderr(err2):
 +                self.assertEqual(vh.main(["--check", "--repo-root", str(tdp)]), 2)
 +            self.assertEqual(json.loads(err2.getvalue())["code"], "READ_OR_PARSE_ERROR")
 +
-+            # Verify 1-byte tamper of either committed .cu file fails closed on disk
-+            for rel in (vh.PTXAS_RECEIPT_REL, vh.RESULTS_RECEIPT_REL):
-+                tdp.joinpath(rel).write_bytes(REPO_ROOT.joinpath(rel).read_bytes())
-+            self.assertEqual(vh.verify_on_disk(tdp)["status"], "PASS")
++            # Restore receipts and verify 1-byte tamper of either committed .cu file fails closed
++            tdp.joinpath(vh.RESULTS_RECEIPT_REL).write_bytes(REPO_ROOT.joinpath(vh.RESULTS_RECEIPT_REL).read_bytes())
 +            tdp.joinpath(vh.BENCH_CU_REL).write_bytes(REPO_ROOT.joinpath(vh.BENCH_CU_REL).read_bytes() + b"\n")
 +            self.assertCode("RESULTS_BENCH_DISK", vh.verify_on_disk, tdp)
 +            tdp.joinpath(vh.BENCH_CU_REL).write_bytes(REPO_ROOT.joinpath(vh.BENCH_CU_REL).read_bytes())
@@ -2329,24 +2388,29 @@ index 0000000..3109392
 +    unittest.main()
 diff --git a/verify/verify_smem_canary_folded_fwht.py b/verify/verify_smem_canary_folded_fwht.py
 new file mode 100644
-index 0000000..269c90d
+index 0000000..978582f
 --- /dev/null
 +++ b/verify/verify_smem_canary_folded_fwht.py
-@@ -0,0 +1,702 @@
+@@ -0,0 +1,886 @@
 +#!/usr/bin/env python3
 +"""Pure-Q / Pure-Z Fail-Closed Verifier for Ampere sm_86 CTA-SMEM Canary & Folded FWHT Head.
 +
-+Zero-float, pure-stdlib, self-bound on-disk verifier for:
-+  1. On-disk SHA-256 bindings across both CUDA sources and both JSON receipts
-+     (zero unbound external hashes; fails closed on any 1-byte tamper).
-+  2. sm_86 ptxas & cuobjdump SASS zero-spill / RED.E.ADD.STRONG.SYS receipt
-+     (5/5 kernels, 0 B stack/spills, 0 LDL/STL, <= 1 RED_SYS & >= 2 ATOMS SMEM).
-+  3. Exact pure-Z [16,11,4] SECDED (16/16 SEC + 120/120 DED) & CTA-SMEM fail-closed
-+     (ded_count << 16) | sec_count saturation/overflow packer oracle.
-+  4. Exact pure-Z FWHT_256 x bent4 + 1 KiB FP16 channel-fold Parseval & gradient oracle.
-+  5. Exact pure-Q recomputation of latency deltas, storm atomic reduction ratios,
-+     5-arm x 3-seed UTF-8 BPB means/deltas, gates G1/G2/G3, and overall verdict.
-+  6. Fail-closed uncontrolled-laptop energy-claim guard (zero mJ/tok, W, or power claims).
++Zero-float, zero-ast.Div, pure-stdlib, self-bound on-disk verifier for:
++  1. Strict canonical-JSON & duplicate-key-free loading with exact key allowlists and
++     on-disk SHA-256 bindings across both CUDA sources and both JSON receipts (zero
++     unbound external hashes; fails closed on any 1-byte tamper, duplicate key, extra
++     key, whitespace/key-order edit, or trailing byte).
++  2. Built-in pure-Q AST self-audit banning ast.Div, ast.Pow, float/complex constants,
++     float-producing imports/ImportFrom, builtins/getattr float escapes, and Fraction(str).
++  3. sm_86 ptxas & cuobjdump SASS zero-spill / exact register, barrier, SMEM, RED_SYS,
++     ST_SYS, and ATOMS_SMEM receipt verification (5/5 kernels, 0 B spills, 0 LDL/STL).
++  4. Exact pure-Z [16,11,4] SECDED (16/16 SEC + 120/120 DED), fail-closed overflow packer,
++     and FWHT_256 x bent4 Parseval/gradient-routing oracles.
++  5. Exact pure-Q recomputation of head overhead, exact storm speedup (warp_us / smem_us),
++     exact FP16 quantization delta (abs(fp16 - bf16)), 5-arm x 3-seed UTF-8 BPB means/deltas,
++     gates G1/G2/G3, and overall verdict.
++  6. Fail-closed uncontrolled-laptop energy/power telemetry guard (rejecting W/J/Wh/TDP,
++     RAPL, NVML, nvidia-smi, tok/J, per watt, mAh, homoglyphs, and invisible format marks).
 +
 +SPDX-License-Identifier: Apache-2.0
 +"""
@@ -2354,6 +2418,7 @@ index 0000000..269c90d
 +from __future__ import annotations
 +
 +import argparse
++import ast
 +from collections.abc import Mapping, Sequence as AbcSequence, Set as AbcSet
 +from fractions import Fraction
 +import hashlib
@@ -2368,6 +2433,9 @@ index 0000000..269c90d
 +SCHEMA_RESULTS = "silikernels.sm86.smem_canary_folded_fwht_results.v1"
 +SCHEMA_VERIFY = "silikernels.sm86.smem_canary_folded_fwht_verification.v1"
 +ENERGY_POLICY_STATUS = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"
++EXPECTED_COMPILE_FLAGS = (
++    "-O3 -std=c++17 -arch=sm_86 --ptxas-options=-v --shared -Xcompiler -fPIC,-Wall,-Wextra,-Werror"
++)
 +
 +KERNEL_CU_REL = "cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu"
 +BENCH_CU_REL = "cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu"
@@ -2385,20 +2453,105 @@ index 0000000..269c90d
 +FOLDED_HEAD_SYMBOL = "_ZN22holosphere_smem_canary32holosphere_lm_head_folded1k_sm86EPKfPK7__half2Pff"
 +UNFOLDED_HEAD_SYMBOL = "_ZN22holosphere_smem_canary32holosphere_lm_head_unfolded_sm86EPKfPff"
 +OVERFLOW_PROBE_SYMBOL = "_ZN22holosphere_smem_canary42holosphere_smem_canary_overflow_probe_sm86EjjjPjS0_"
-+_EXPECTED_KERNEL_SYMBOLS: frozenset[str] = frozenset(
++
++# Exact expected (registers, barriers, smem_bytes, red_sys_insns, st_sys_insns, atoms_smem_insns)
++_EXPECTED_KERNEL_SPECS: Dict[str, Tuple[int, int, int, int, int, int]] = {
++    FOLDED_CELL_SYMBOL: (54, 1, 14004, 1, 1, 3),
++    UNFOLDED_CELL_SYMBOL: (54, 1, 13992, 1, 1, 0),
++    FOLDED_HEAD_SYMBOL: (19, 1, 4096, 0, 0, 0),
++    UNFOLDED_HEAD_SYMBOL: (18, 1, 4096, 0, 0, 0),
++    OVERFLOW_PROBE_SYMBOL: (8, 0, 0, 1, 1, 0),
++}
++_EXPECTED_KERNEL_SYMBOLS: frozenset[str] = frozenset(_EXPECTED_KERNEL_SPECS.keys())
++
++# Strict closed key allowlists (zero extra/unbound keys or digests allowed)
++_PTXAS_KEYS: frozenset[str] = frozenset(
 +    {
-+        FOLDED_CELL_SYMBOL,
-+        UNFOLDED_CELL_SYMBOL,
-+        FOLDED_HEAD_SYMBOL,
-+        UNFOLDED_HEAD_SYMBOL,
-+        OVERFLOW_PROBE_SYMBOL,
++        "schema", "energy_power_status", "arch", "nvcc_version", "compile_flags",
++        "cu_path", "cu_sha256", "total_kernels", "zero_spill_kernels",
++        "nonzero_spill_kernels", "kernels", "receipt_sha256",
 +    }
++)
++_KERNEL_STAT_KEYS: frozenset[str] = frozenset(
++    {
++        "stack_bytes", "spill_store_bytes", "spill_load_bytes",
++        "registers", "barriers", "smem_bytes",
++        "ldl_insns", "stl_insns", "red_sys_insns", "st_sys_insns", "atoms_smem_insns",
++    }
++)
++_RESULTS_KEYS: frozenset[str] = frozenset(
++    {
++        "schema", "energy_power_status", "hardware", "source_bindings",
++        "silicon_parity_and_canary", "utf8_bpb_study", "bpb_deltas",
++        "gates", "verdict", "result_sha256",
++    }
++)
++_HARDWARE_KEYS: frozenset[str] = frozenset({"device", "sm", "host_native_atomic_supported", "nvcc_version"})
++_SOURCE_BINDINGS_KEYS: frozenset[str] = frozenset(
++    {
++        "kernel_cu_path", "kernel_cu_sha256", "bench_cu_path", "bench_cu_sha256",
++        "ptxas_receipt_path", "ptxas_receipt_sha256",
++    }
++)
++_SILICON_KEYS: frozenset[str] = frozenset(
++    {
++        "clean_packed_u32", "clean_sys_atomics",
++        "folded1k_cell_fp64_max_err_q", "folded1k_head_fp64_max_err_q",
++        "sec16_packed_u32", "sec16_sec_count", "sec16_ded_count", "sec16_sys_atomics",
++        "sec16_hidden_max_abs_err_q", "sec16_logits_max_abs_err_q",
++        "ded120_packed_u32", "ded120_sec_count", "ded120_ded_count", "ded120_sys_atomics",
++        "overflow_sec70000_packed_u32", "overflow_sec70000_diag_u32",
++        "overflow_ded70000_packed_u32", "overflow_ded70000_diag_u32",
++        "standalone_head_unfolded_us_q", "standalone_head_folded1k_us_q",
++        "standalone_head_overhead_us_q", "storms",
++    }
++)
++_STORM_KEYS: frozenset[str] = frozenset(
++    {
++        "rate_pct", "expected_sec", "expected_ded",
++        "warp_sec", "warp_ded", "warp_sys_atomics",
++        "smem_sec", "smem_ded", "smem_sys_atomics",
++        "atomic_reduction_ratio_q", "warp_us_per_tok_q", "smem_us_per_tok_q", "latency_speedup_q",
++    }
++)
++_BPB_STUDY_KEYS: frozenset[str] = frozenset(
++    {
++        "scope_note", "d_model", "d_ff", "n_heads", "n_layers",
++        "batch_size", "seq_len", "steps_per_seed", "tokens_per_seed",
++        "eval_chunks", "eval_bytes", "seeds",
++        "butterfly_vs_matrix_fp64_max_err_q",
++        "arm1_upper_half_grad_norm_q", "arm3_upper_half_grad_norm_q", "arms",
++    }
++)
++_ARM_KEYS: frozenset[str] = frozenset(
++    {"head_params", "head_fp16_bytes", "hbm_vocab_table_bytes", "total_params", "mean_eval_bpb_q", "seeds"}
++)
++_SEED_KEYS: frozenset[str] = frozenset(
++    {"seed", "eval_bpb_q", "eval_bpb_bf16_q", "fp16_quant_bpb_diff_q", "eval_tokens", "train_wall_s_q"}
++)
++_ARM3_SEED_KEYS: frozenset[str] = _SEED_KEYS | frozenset({"alpha_rms_q", "beta_rms_q"})
++_BPB_DELTAS_KEYS: frozenset[str] = frozenset(
++    {
++        "arm3_minus_arm1_prefix_q", "arm3_minus_arm2_fixed_diff_q",
++        "arm3_minus_arm2b_1scalar_q", "arm3_minus_arm4_dense_q",
++        "arm3_beats_arm1_all_seeds", "arm3_beats_arm2_all_seeds", "arm3_beats_arm2b_all_seeds",
++    }
++)
++_GATES_KEYS: frozenset[str] = frozenset(
++    {"G1_zero_spill_sm86", "G2_fold1k_bpb_and_latency", "G3_smem_canary_atomic_and_recovery"}
 +)
 +
 +_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 +_Q_STR_RE = re.compile(r"^-?[0-9]+/[1-9][0-9]*$")
 +_ALNUM_TOKEN_RE = re.compile(r"[a-z0-9]+")
 +_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
++
++_FORBIDDEN_AST_MODULES: frozenset[str] = frozenset(
++    {"math", "cmath", "decimal", "statistics", "numpy", "scipy", "torch", "operator", "importlib", "builtins"}
++)
++_FORBIDDEN_AST_NAMES: frozenset[str] = frozenset(
++    {"float", "complex", "pow", "__import__", "from_float", "from_decimal", "truediv", "itruediv", "eval", "exec"}
++)
 +
 +_FORBIDDEN_ENERGY_KEYS: frozenset[str] = frozenset(
 +    {
@@ -2407,11 +2560,12 @@ index 0000000..269c90d
 +        "j", "pj", "nj", "uj", "mj", "kj", "gj", "tj",
 +        "tdp", "pwr", "watt", "watts", "joule", "joules",
 +        "millijoule", "millijoules", "energy", "power", "edp",
++        "rapl", "nvml", "nvidiasmi", "mah",
 +    }
 +)
 +_FORBIDDEN_COMPACT_KEY_RE = re.compile(
 +    r"(?:(?:tera|giga|mega|kilo|milli|micro|nano|pico)?(?:watt|joule)"
-+    r"|power|energy|mjpertok|mjtok|jpertok|ujpertok|kwh|mwh|whpertok|tdp)"
++    r"|power|energy|mjpertok|mjtok|jpertok|ujpertok|kwh|mwh|whpertok|tdp|rapl|nvml|nvidiasmi)"
 +)
 +_ENERGY_PFX = r"(?:p|n|u|\u03bc|m|k|g|t|pico|nano|micro|milli|kilo|mega|giga|tera)"
 +_ENERGY_UNIT = r"(?:watt[^a-z0-9]*hours?|watthours?|watts?|joules?|whrs?|wh|w|j|tdp)"
@@ -2424,6 +2578,9 @@ index 0000000..269c90d
 +    rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_ENERGY_NUM}"
 +    rf"|^[^a-z0-9]*(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}[^a-z0-9]*$"
 +    r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
++    r"|\btok(?:en)?s?\s*(?:per|/)\s*(?:(?:p|n|u|\u03bc|m|k|g|t)?j|joules?|watts?|wh|kwh|mwh)\b"
++    r"|\bper\s+(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:watts?|joules?)|w|j)\b"
++    r"|\b(?:rapl|nvml|nvidia[^a-z0-9]*smi|mah)\b"
 +    r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
 +    r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption)\b"
 +    ")"
@@ -2467,6 +2624,67 @@ index 0000000..269c90d
 +    return type(val) is str and bool(_HEX64_RE.match(val))
 +
 +
++def _no_dup_object_pairs(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
++    out: Dict[str, Any] = {}
++    for k, v in pairs:
++        require_ok(k not in out, "DUPLICATE_JSON_KEY", f"duplicate key: {k!r}")
++        out[k] = v
++    return out
++
++
++def _reject_non_finite(token: str) -> Any:
++    raise SmemCanaryVerifyError("NON_FINITE_JSON", f"non-finite constant: {token!r}")
++
++
++def load_strict_canonical_json(path: Path) -> Any:
++    require_ok(path.is_file(), "MISSING_FILE", path.name)
++    raw_bytes = path.read_bytes()
++    try:
++        text = raw_bytes.decode("ascii")
++        parsed = json.loads(text, object_pairs_hook=_no_dup_object_pairs, parse_constant=_reject_non_finite)
++    except SmemCanaryVerifyError:
++        raise
++    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
++        raise SmemCanaryVerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
++    expected_raw = (json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n").encode("ascii")
++    require_ok(raw_bytes == expected_raw, "RAW_JSON_NOT_CANONICAL", f"non-canonical bytes in {path.name}")
++    return parsed
++
++
++def verify_pure_q_ast(source_text: str) -> None:
++    """Enforce zero-float, zero-ast.Div, zero-ast.Pow, and zero-float-import discipline."""
++    tree = ast.parse(source_text)
++    for node in ast.walk(tree):
++        require_ok(not isinstance(node, ast.Div), "AST_DIV_FORBIDDEN", "ast.Div forbidden")
++        require_ok(not isinstance(node, ast.Pow), "AST_POW_FORBIDDEN", "ast.Pow forbidden")
++        if isinstance(node, ast.Constant):
++            tname = type(node.value).__name__
++            require_ok(tname != "float" and tname != "complex", "AST_FLOAT_LITERAL", f"literal {tname}")
++        if isinstance(node, ast.Import):
++            for alias in node.names:
++                root_mod = alias.name.split(".", 1)[0]
++                require_ok(root_mod not in _FORBIDDEN_AST_MODULES, "AST_FORBIDDEN_IMPORT", alias.name)
++        if isinstance(node, ast.ImportFrom):
++            mod = (node.module or "").split(".", 1)[0]
++            require_ok(mod not in _FORBIDDEN_AST_MODULES, "AST_FORBIDDEN_IMPORT", str(node.module))
++        if isinstance(node, ast.Name):
++            require_ok(node.id not in _FORBIDDEN_AST_NAMES, "AST_FORBIDDEN_NAME", node.id)
++        if isinstance(node, ast.Attribute):
++            require_ok(node.attr not in _FORBIDDEN_AST_NAMES, "AST_FORBIDDEN_ATTR", node.attr)
++        if isinstance(node, ast.Call):
++            if isinstance(node.func, ast.Name) and node.func.id == "Fraction":
++                require_ok(len(node.args) == 2 and not node.keywords, "AST_FRACTION_ARGS", "Fraction requires 2 int args")
++                for arg in node.args:
++                    require_ok(not (isinstance(arg, ast.Constant) and type(arg.value) is str), "AST_FRACTION_STR", "Fraction(str) forbidden")
++            if isinstance(node.func, ast.Name) and node.func.id == "getattr" and len(node.args) >= 2:
++                a1 = node.args[1]
++                require_ok(
++                    not (isinstance(a1, ast.Constant) and type(a1.value) is str and a1.value in _FORBIDDEN_AST_NAMES),
++                    "AST_GETATTR_ESCAPE",
++                    "getattr forbidden name",
++                )
++
++
 +def canonical_json_bytes(obj: Any) -> bytes:
 +    try:
 +        return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
@@ -2475,10 +2693,7 @@ index 0000000..269c90d
 +
 +
 +def canonical_sha256(obj: Any, *, exclude_key: Optional[str] = None) -> str:
-+    if exclude_key is None:
-+        payload = obj
-+    else:
-+        payload = {k: v for k, v in obj.items() if k != exclude_key}
++    payload = obj if exclude_key is None else {k: v for k, v in obj.items() if k != exclude_key}
 +    return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
 +
 +
@@ -2504,6 +2719,11 @@ index 0000000..269c90d
 +    q = Fraction(int(num_s), int(den_s))
 +    require_ok(format_q(q) == raw, code, f"non-canonical rational: {raw!r}")
 +    return q
++
++
++def q_div(a: Fraction, b: Fraction) -> Fraction:
++    require_ok(b != Fraction(0, 1), "ZERO_DIV", "division by zero")
++    return Fraction(a.numerator * b.denominator, a.denominator * b.numerator)
 +
 +
 +def q_div_int(q: Fraction, n: int) -> Fraction:
@@ -2749,29 +2969,27 @@ index 0000000..269c90d
 +        "ptxas receipt violates energy policy",
 +    )
 +    require_ok(not contains_any_float(ptx), "PTXAS_FLOAT_FORBIDDEN", "ptxas receipt contains float")
-+    rsha = ptx.get("receipt_sha256")
++    require_ok(frozenset(ptx.keys()) == _PTXAS_KEYS, "PTXAS_KEYS", "unexpected or missing ptxas keys")
++    rsha = ptx["receipt_sha256"]
 +    require_ok(is_hex64(rsha), "PTXAS_SHA_FORMAT", "bad receipt_sha256")
 +    require_ok(canonical_sha256(ptx, exclude_key="receipt_sha256") == rsha, "PTXAS_SHA_MISMATCH", "sha mismatch")
-+    require_ok(ptx.get("arch") == "sm_86", "PTXAS_ARCH", "arch != sm_86")
-+    require_ok(ptx.get("cu_path") == KERNEL_CU_REL, "PTXAS_CU_PATH", "unexpected cu_path")
-+    cu_sha = ptx.get("cu_sha256")
++    require_ok(ptx["arch"] == "sm_86", "PTXAS_ARCH", "arch != sm_86")
++    require_ok(ptx["compile_flags"] == EXPECTED_COMPILE_FLAGS, "PTXAS_FLAGS", "compile_flags mismatch")
++    require_ok(ptx["cu_path"] == KERNEL_CU_REL, "PTXAS_CU_PATH", "unexpected cu_path")
++    cu_sha = ptx["cu_sha256"]
 +    require_ok(is_hex64(cu_sha), "PTXAS_CU_SHA", "bad cu_sha256")
 +    if expected_cu_sha is not None:
 +        require_ok(cu_sha == expected_cu_sha, "PTXAS_CU_SHA_DISK", "cu_sha256 mismatch vs disk")
 +
-+    kernels = ptx.get("kernels")
++    kernels = ptx["kernels"]
 +    require_ok(type(kernels) is dict and len(kernels) == 5, "PTXAS_KERNELS", "expected 5 kernels")
-+    require_ok(set(kernels.keys()) == _EXPECTED_KERNEL_SYMBOLS, "PTXAS_REQUIRED_SYMBOLS", "kernel symbols mismatch")
++    require_ok(frozenset(kernels.keys()) == _EXPECTED_KERNEL_SYMBOLS, "PTXAS_REQUIRED_SYMBOLS", "kernel symbols mismatch")
 +
 +    nonzero = 0
 +    for name, st in kernels.items():
-+        require_ok(type(st) is dict, "PTXAS_KSTAT", name)
-+        for field in (
-+            "stack_bytes", "spill_store_bytes", "spill_load_bytes",
-+            "registers", "barriers", "smem_bytes",
-+            "ldl_insns", "stl_insns", "red_sys_insns", "st_sys_insns", "atoms_smem_insns",
-+        ):
-+            require_ok(is_strict_int(st.get(field)) and st[field] >= 0, "PTXAS_FIELD_TYPE", f"{name}.{field}")
++        require_ok(type(st) is dict and frozenset(st.keys()) == _KERNEL_STAT_KEYS, "PTXAS_KSTAT", name)
++        for field in _KERNEL_STAT_KEYS:
++            require_ok(is_strict_int(st[field]) and st[field] >= 0, "PTXAS_FIELD_TYPE", f"{name}.{field}")
 +        if (
 +            st["stack_bytes"] != 0
 +            or st["spill_store_bytes"] != 0
@@ -2781,21 +2999,24 @@ index 0000000..269c90d
 +            or st["registers"] <= 0
 +        ):
 +            nonzero += 1
++        exp_regs, exp_bar, exp_smem, exp_red, exp_st, exp_atoms = _EXPECTED_KERNEL_SPECS[name]
++        require_ok(
++            st["registers"] == exp_regs
++            and st["barriers"] == exp_bar
++            and st["smem_bytes"] == exp_smem
++            and st["red_sys_insns"] == exp_red
++            and st["st_sys_insns"] == exp_st
++            and st["atoms_smem_insns"] == exp_atoms,
++            "PTXAS_KERNEL_SPEC",
++            f"unexpected ptxas/SASS spec for {name}",
++        )
 +    require_ok(
-+        ptx.get("total_kernels") == 5
-+        and ptx.get("zero_spill_kernels") == 5
-+        and ptx.get("nonzero_spill_kernels") == 0
++        ptx["total_kernels"] == 5
++        and ptx["zero_spill_kernels"] == 5
++        and ptx["nonzero_spill_kernels"] == 0
 +        and nonzero == 0,
 +        "PTXAS_SPILL_FAIL",
 +        f"nonzero_spills={nonzero}",
-+    )
-+    folded_cell = kernels[FOLDED_CELL_SYMBOL]
-+    require_ok(
-+        folded_cell["red_sys_insns"] == 1
-+        and folded_cell["st_sys_insns"] == 1
-+        and folded_cell["atoms_smem_insns"] >= 2,
-+        "PTXAS_SMEM_CANARY_SASS",
-+        "CTA-SMEM canary kernel must emit 1 RED_SYS, 1 ST_SYS, and >=2 ATOMS_SMEM",
 +    )
 +    return ptx
 +
@@ -2814,116 +3035,141 @@ index 0000000..269c90d
 +        "results violates uncontrolled-laptop energy policy",
 +    )
 +    require_ok(not contains_any_float(res), "RESULTS_FLOAT_FORBIDDEN", "results contains float")
++    require_ok(frozenset(res.keys()) == _RESULTS_KEYS, "RESULTS_KEYS", "unexpected or missing results keys")
 +
-+    rsha = res.get("result_sha256")
++    rsha = res["result_sha256"]
 +    require_ok(is_hex64(rsha), "RESULTS_SHA_FORMAT", "bad result_sha256")
 +    require_ok(canonical_sha256(res, exclude_key="result_sha256") == rsha, "RESULTS_SHA_MISMATCH", "sha mismatch")
 +
-+    sb = res.get("source_bindings")
-+    require_ok(type(sb) is dict, "RESULTS_BINDINGS", "missing source_bindings")
++    hw = res["hardware"]
 +    require_ok(
-+        sb.get("kernel_cu_path") == KERNEL_CU_REL
-+        and sb.get("bench_cu_path") == BENCH_CU_REL
-+        and sb.get("ptxas_receipt_path") == PTXAS_RECEIPT_REL,
++        type(hw) is dict
++        and frozenset(hw.keys()) == _HARDWARE_KEYS
++        and type(hw["host_native_atomic_supported"]) is bool,
++        "RESULTS_HARDWARE",
++        "invalid hardware block",
++    )
++
++    sb = res["source_bindings"]
++    require_ok(type(sb) is dict and frozenset(sb.keys()) == _SOURCE_BINDINGS_KEYS, "RESULTS_BINDINGS", "bad source_bindings")
++    require_ok(
++        sb["kernel_cu_path"] == KERNEL_CU_REL
++        and sb["bench_cu_path"] == BENCH_CU_REL
++        and sb["ptxas_receipt_path"] == PTXAS_RECEIPT_REL,
 +        "RESULTS_BINDING_PATHS",
 +        "unexpected source binding paths",
 +    )
-+    require_ok(sb.get("kernel_cu_sha256") == ptx["cu_sha256"], "RESULTS_CU_BIND", "kernel cu sha mismatch")
-+    require_ok(sb.get("ptxas_receipt_sha256") == ptx["receipt_sha256"], "RESULTS_PTX_BIND", "ptxas sha mismatch")
-+    require_ok(is_hex64(sb.get("bench_cu_sha256")), "RESULTS_BENCH_SHA", "bad bench_cu_sha256")
++    require_ok(sb["kernel_cu_sha256"] == ptx["cu_sha256"], "RESULTS_CU_BIND", "kernel cu sha mismatch")
++    require_ok(sb["ptxas_receipt_sha256"] == ptx["receipt_sha256"], "RESULTS_PTX_BIND", "ptxas sha mismatch")
++    require_ok(is_hex64(sb["bench_cu_sha256"]), "RESULTS_BENCH_SHA", "bad bench_cu_sha256")
 +    if expected_bench_cu_sha is not None:
 +        require_ok(sb["bench_cu_sha256"] == expected_bench_cu_sha, "RESULTS_BENCH_DISK", "bench cu disk mismatch")
 +
-+    sil = res.get("silicon_parity_and_canary")
-+    require_ok(type(sil) is dict, "RESULTS_SILICON", "missing silicon section")
-+    cell_err = parse_q(sil.get("folded1k_cell_fp64_max_err_q"), code="RESULTS_PARITY_Q")
-+    head_err = parse_q(sil.get("folded1k_head_fp64_max_err_q"), code="RESULTS_PARITY_Q")
++    sil = res["silicon_parity_and_canary"]
++    require_ok(type(sil) is dict and frozenset(sil.keys()) == _SILICON_KEYS, "RESULTS_SILICON", "bad silicon section")
++    cell_err = parse_q(sil["folded1k_cell_fp64_max_err_q"], code="RESULTS_PARITY_Q")
++    head_err = parse_q(sil["folded1k_head_fp64_max_err_q"], code="RESULTS_PARITY_Q")
 +    require_ok(Fraction(0, 1) <= cell_err <= Fraction(1, 100000), "RESULTS_CELL_PARITY", f"cell_err={cell_err}")
 +    require_ok(Fraction(0, 1) <= head_err <= Fraction(1, 100000), "RESULTS_HEAD_PARITY", f"head_err={head_err}")
 +
-+    sec16_hid_err = parse_q(sil.get("sec16_hidden_max_abs_err_q"), code="RESULTS_SEC_ERR")
-+    sec16_log_err = parse_q(sil.get("sec16_logits_max_abs_err_q"), code="RESULTS_SEC_ERR")
-+    head_unf_q = parse_q(sil.get("standalone_head_unfolded_us_q"), code="RESULTS_HEAD_US")
-+    head_fld_q = parse_q(sil.get("standalone_head_folded1k_us_q"), code="RESULTS_HEAD_US")
-+    head_ovh_q = parse_q(sil.get("standalone_head_overhead_us_q"), code="RESULTS_HEAD_US")
-+    require_ok(head_unf_q > 0 and head_fld_q > 0, "RESULTS_HEAD_POS", "head latency must be > 0")
++    sec16_hid_err = parse_q(sil["sec16_hidden_max_abs_err_q"], code="RESULTS_SEC_ERR")
++    sec16_log_err = parse_q(sil["sec16_logits_max_abs_err_q"], code="RESULTS_SEC_ERR")
++    head_unf_q = parse_q(sil["standalone_head_unfolded_us_q"], code="RESULTS_HEAD_US")
++    head_fld_q = parse_q(sil["standalone_head_folded1k_us_q"], code="RESULTS_HEAD_US")
++    head_ovh_q = parse_q(sil["standalone_head_overhead_us_q"], code="RESULTS_HEAD_US")
++    require_ok(head_unf_q > Fraction(0, 1) and head_fld_q > Fraction(0, 1), "RESULTS_HEAD_POS", "head latency must be > 0")
 +    require_ok(head_fld_q - head_unf_q == head_ovh_q, "RESULTS_HEAD_DELTA", "head overhead delta mismatch")
 +
-+    storms = sil.get("storms")
++    storms = sil["storms"]
 +    require_ok(type(storms) is list and len(storms) == 4, "RESULTS_STORMS_LEN", "expected 4 storm rates")
 +    seen_rates: List[int] = []
 +    for st in storms:
-+        require_ok(type(st) is dict, "RESULTS_STORM_TYPE", "storm entry must be dict")
-+        rate = st.get("rate_pct")
++        require_ok(type(st) is dict and frozenset(st.keys()) == _STORM_KEYS, "RESULTS_STORM_TYPE", "bad storm entry")
++        rate = st["rate_pct"]
 +        require_ok(is_strict_int(rate), "RESULTS_STORM_RATE", "bad rate_pct")
 +        seen_rates.append(rate)
 +        for k in ("expected_sec", "expected_ded", "warp_sec", "warp_ded", "warp_sys_atomics", "smem_sec", "smem_ded", "smem_sys_atomics"):
-+            require_ok(is_strict_int(st.get(k)) and st[k] >= 0, "RESULTS_STORM_INT", k)
-+        red_q = parse_q(st.get("atomic_reduction_ratio_q"), code="RESULTS_STORM_RED")
++            require_ok(is_strict_int(st[k]) and st[k] >= 0, "RESULTS_STORM_INT", k)
++        red_q = parse_q(st["atomic_reduction_ratio_q"], code="RESULTS_STORM_RED")
 +        expected_red = Fraction(st["warp_sys_atomics"], st["smem_sys_atomics"]) if st["smem_sys_atomics"] > 0 else Fraction(0, 1)
 +        require_ok(red_q == expected_red, "RESULTS_STORM_RED_MISMATCH", f"rate={rate}")
-+        w_us = parse_q(st.get("warp_us_per_tok_q"), code="RESULTS_STORM_US")
-+        s_us = parse_q(st.get("smem_us_per_tok_q"), code="RESULTS_STORM_US")
-+        sp_q = parse_q(st.get("latency_speedup_q"), code="RESULTS_STORM_US")
-+        require_ok(w_us > 0 and s_us > 0 and sp_q > 0, "RESULTS_STORM_POS", f"rate={rate}")
++        w_us = parse_q(st["warp_us_per_tok_q"], code="RESULTS_STORM_US")
++        s_us = parse_q(st["smem_us_per_tok_q"], code="RESULTS_STORM_US")
++        sp_q = parse_q(st["latency_speedup_q"], code="RESULTS_STORM_US")
++        require_ok(w_us > Fraction(0, 1) and s_us > Fraction(0, 1), "RESULTS_STORM_POS", f"rate={rate}")
++        require_ok(sp_q == q_div(w_us, s_us), "RESULTS_STORM_SPEEDUP_MISMATCH", f"rate={rate}")
 +    require_ok(seen_rates == [0, 1, 10, 100], "RESULTS_STORM_RATES", f"rates={seen_rates}")
 +
-+    bpb = res.get("utf8_bpb_study")
-+    require_ok(type(bpb) is dict, "RESULTS_BPB", "missing utf8_bpb_study")
-+    arms = bpb.get("arms")
++    bpb = res["utf8_bpb_study"]
++    require_ok(type(bpb) is dict and frozenset(bpb.keys()) == _BPB_STUDY_KEYS, "RESULTS_BPB", "bad utf8_bpb_study")
++    arms = bpb["arms"]
 +    require_ok(type(arms) is dict and tuple(sorted(arms.keys())) == tuple(sorted(_EXPECTED_ARMS)), "RESULTS_ARMS", "bad arms")
-+    but_err = parse_q(bpb.get("butterfly_vs_matrix_fp64_max_err_q"), code="RESULTS_BUT_ERR")
-+    g1_norm = parse_q(bpb.get("arm1_upper_half_grad_norm_q"), code="RESULTS_GRAD_Q")
-+    g3_norm = parse_q(bpb.get("arm3_upper_half_grad_norm_q"), code="RESULTS_GRAD_Q")
-+    require_ok(Fraction(0, 1) <= but_err <= Fraction(1, 10**11), "RESULTS_BUT_BOUND", f"err={but_err}")
++    but_err = parse_q(bpb["butterfly_vs_matrix_fp64_max_err_q"], code="RESULTS_BUT_ERR")
++    g1_norm = parse_q(bpb["arm1_upper_half_grad_norm_q"], code="RESULTS_GRAD_Q")
++    g3_norm = parse_q(bpb["arm3_upper_half_grad_norm_q"], code="RESULTS_GRAD_Q")
++    require_ok(Fraction(0, 1) <= but_err <= Fraction(1, 100000000000), "RESULTS_BUT_BOUND", f"err={but_err}")
 +    require_ok(g1_norm == Fraction(0, 1) and g3_norm > Fraction(0, 1), "RESULTS_GRAD_ROUTING", "bad grad routing")
 +
 +    arm_means: Dict[str, Fraction] = {}
 +    arm_seed_bpbs: Dict[str, List[Fraction]] = {}
 +    for arm_name in _EXPECTED_ARMS:
 +        entry = arms[arm_name]
-+        require_ok(type(entry) is dict, "RESULTS_ARM_TYPE", arm_name)
++        require_ok(type(entry) is dict and frozenset(entry.keys()) == _ARM_KEYS, "RESULTS_ARM_TYPE", arm_name)
 +        exp_p, exp_b, exp_hbm = _EXPECTED_HEAD_PARAMS[arm_name]
 +        require_ok(
-+            entry.get("head_params") == exp_p
-+            and entry.get("head_fp16_bytes") == exp_b
-+            and entry.get("hbm_vocab_table_bytes") == exp_hbm,
++            entry["head_params"] == exp_p
++            and entry["head_fp16_bytes"] == exp_b
++            and entry["hbm_vocab_table_bytes"] == exp_hbm,
 +            "RESULTS_ARM_BYTES",
 +            arm_name,
 +        )
-+        seeds_list = entry.get("seeds")
++        seeds_list = entry["seeds"]
 +        require_ok(type(seeds_list) is list and len(seeds_list) == 3, "RESULTS_ARM_SEEDS", arm_name)
++        exp_seed_keys = _ARM3_SEED_KEYS if arm_name == "arm3_learned_1kib_fp16_fold_fwht" else _SEED_KEYS
 +        vals: List[Fraction] = []
 +        for row in seeds_list:
-+            require_ok(type(row) is dict and is_strict_int(row.get("seed")), "RESULTS_SEED_ROW", arm_name)
-+            v = parse_q(row.get("eval_bpb_q"), code="RESULTS_SEED_BPB")
-+            require_ok(v > 0, "RESULTS_SEED_BPB_POS", arm_name)
-+            vals.append(v)
++            require_ok(
++                type(row) is dict
++                and frozenset(row.keys()) == exp_seed_keys
++                and is_strict_int(row["seed"]),
++                "RESULTS_SEED_ROW",
++                arm_name,
++            )
++            v_fp16 = parse_q(row["eval_bpb_q"], code="RESULTS_SEED_BPB")
++            v_bf16 = parse_q(row["eval_bpb_bf16_q"], code="RESULTS_SEED_BPB")
++            qdiff = parse_q(row["fp16_quant_bpb_diff_q"], code="RESULTS_SEED_BPB")
++            require_ok(v_fp16 > Fraction(0, 1) and v_bf16 > Fraction(0, 1), "RESULTS_SEED_BPB_POS", arm_name)
++            require_ok(qdiff == abs(v_fp16 - v_bf16), "RESULTS_SEED_QDIFF_MISMATCH", arm_name)
++            if arm_name == "arm3_learned_1kib_fp16_fold_fwht":
++                a_rms = parse_q(row["alpha_rms_q"], code="RESULTS_ARM3_RMS")
++                b_rms = parse_q(row["beta_rms_q"], code="RESULTS_ARM3_RMS")
++                require_ok(a_rms > Fraction(0, 1) and b_rms > Fraction(0, 1), "RESULTS_ARM3_RMS_POS", arm_name)
++            vals.append(v_fp16)
 +        calc_mean = q_div_int(sum(vals, Fraction(0, 1)), len(vals))
-+        stored_mean = parse_q(entry.get("mean_eval_bpb_q"), code="RESULTS_MEAN_BPB")
++        stored_mean = parse_q(entry["mean_eval_bpb_q"], code="RESULTS_MEAN_BPB")
 +        require_ok(stored_mean == calc_mean, "RESULTS_MEAN_MISMATCH", arm_name)
 +        arm_means[arm_name] = calc_mean
 +        arm_seed_bpbs[arm_name] = vals
 +
-+    deltas = res.get("bpb_deltas")
-+    require_ok(type(deltas) is dict, "RESULTS_DELTAS", "missing bpb_deltas")
++    deltas = res["bpb_deltas"]
++    require_ok(type(deltas) is dict and frozenset(deltas.keys()) == _BPB_DELTAS_KEYS, "RESULTS_DELTAS", "bad bpb_deltas")
 +    a1 = arm_means["arm1_prefix_fwht"]
 +    a2 = arm_means["arm2_fixed_diff_fwht"]
 +    a2b = arm_means["arm2b_fixed_diff_1scalar_fwht"]
 +    a3 = arm_means["arm3_learned_1kib_fp16_fold_fwht"]
 +    a4 = arm_means["arm4_dense_256x512"]
-+    require_ok(parse_q(deltas.get("arm3_minus_arm1_prefix_q")) == a3 - a1, "RESULTS_DELTA_A1", "a3-a1 mismatch")
-+    require_ok(parse_q(deltas.get("arm3_minus_arm2_fixed_diff_q")) == a3 - a2, "RESULTS_DELTA_A2", "a3-a2 mismatch")
-+    require_ok(parse_q(deltas.get("arm3_minus_arm2b_1scalar_q")) == a3 - a2b, "RESULTS_DELTA_A2B", "a3-a2b mismatch")
-+    require_ok(parse_q(deltas.get("arm3_minus_arm4_dense_q")) == a3 - a4, "RESULTS_DELTA_A4", "a3-a4 mismatch")
++    require_ok(parse_q(deltas["arm3_minus_arm1_prefix_q"]) == a3 - a1, "RESULTS_DELTA_A1", "a3-a1 mismatch")
++    require_ok(parse_q(deltas["arm3_minus_arm2_fixed_diff_q"]) == a3 - a2, "RESULTS_DELTA_A2", "a3-a2 mismatch")
++    require_ok(parse_q(deltas["arm3_minus_arm2b_1scalar_q"]) == a3 - a2b, "RESULTS_DELTA_A2B", "a3-a2b mismatch")
++    require_ok(parse_q(deltas["arm3_minus_arm4_dense_q"]) == a3 - a4, "RESULTS_DELTA_A4", "a3-a4 mismatch")
 +
 +    beats_a1 = all(x < y for x, y in zip(arm_seed_bpbs["arm3_learned_1kib_fp16_fold_fwht"], arm_seed_bpbs["arm1_prefix_fwht"]))
 +    beats_a2 = all(x < y for x, y in zip(arm_seed_bpbs["arm3_learned_1kib_fp16_fold_fwht"], arm_seed_bpbs["arm2_fixed_diff_fwht"]))
 +    beats_a2b = all(x < y for x, y in zip(arm_seed_bpbs["arm3_learned_1kib_fp16_fold_fwht"], arm_seed_bpbs["arm2b_fixed_diff_1scalar_fwht"]))
 +    require_ok(
-+        deltas.get("arm3_beats_arm1_all_seeds") is beats_a1
-+        and deltas.get("arm3_beats_arm2_all_seeds") is beats_a2
-+        and deltas.get("arm3_beats_arm2b_all_seeds") is beats_a2b,
++        deltas["arm3_beats_arm1_all_seeds"] is beats_a1
++        and deltas["arm3_beats_arm2_all_seeds"] is beats_a2
++        and deltas["arm3_beats_arm2b_all_seeds"] is beats_a2b,
 +        "RESULTS_BEATS_FLAGS",
 +        "per-seed win flags mismatch",
 +    )
@@ -2931,22 +3177,20 @@ index 0000000..269c90d
 +    g1_calc = ptx["nonzero_spill_kernels"] == 0 and ptx["total_kernels"] == 5
 +    g2_calc = a3 < a1 and a3 < a2 and beats_a1 and beats_a2 and head_ovh_q <= Fraction(1, 2)
 +    g3_calc = (
-+        sil.get("clean_packed_u32") == 0
-+        and sil.get("clean_sys_atomics") == 0
-+        and sil.get("sec16_sec_count") == 16
-+        and sil.get("sec16_ded_count") == 0
-+        and sil.get("sec16_sys_atomics") == 1
++        sil["clean_packed_u32"] == 0
++        and sil["clean_sys_atomics"] == 0
++        and sil["sec16_sec_count"] == 16
++        and sil["sec16_ded_count"] == 0
++        and sil["sec16_sys_atomics"] == 1
 +        and sec16_hid_err == Fraction(0, 1)
 +        and sec16_log_err == Fraction(0, 1)
-+        and sil.get("ded120_sec_count") == 0
-+        and sil.get("ded120_ded_count") == 120
-+        and sil.get("ded120_sys_atomics") == 1
-+        and sil.get("overflow_sec70000_packed_u32") == ((1 << 16) | 0xFFFF)
-+        and is_strict_int(sil.get("overflow_sec70000_diag_u32"))
-+        and (sil["overflow_sec70000_diag_u32"] & 0x80000000) != 0
-+        and sil.get("overflow_ded70000_packed_u32") == ((0xFFFF << 16) | 12)
-+        and is_strict_int(sil.get("overflow_ded70000_diag_u32"))
-+        and (sil["overflow_ded70000_diag_u32"] & 0x80000000) != 0
++        and sil["ded120_sec_count"] == 0
++        and sil["ded120_ded_count"] == 120
++        and sil["ded120_sys_atomics"] == 1
++        and sil["overflow_sec70000_packed_u32"] == ((1 << 16) | 0xFFFF)
++        and sil["overflow_sec70000_diag_u32"] == (0x80000000 | 0x15)
++        and sil["overflow_ded70000_packed_u32"] == ((0xFFFF << 16) | 12)
++        and sil["overflow_ded70000_diag_u32"] == (0x80000000 | 0x22)
 +        and all(
 +            st["smem_sec"] == st["expected_sec"]
 +            and st["smem_ded"] == st["expected_ded"]
@@ -2955,12 +3199,13 @@ index 0000000..269c90d
 +            for st in storms
 +        )
 +    )
-+    gates = res.get("gates")
++    gates = res["gates"]
 +    require_ok(
 +        type(gates) is dict
-+        and gates.get("G1_zero_spill_sm86") is g1_calc
-+        and gates.get("G2_fold1k_bpb_and_latency") is g2_calc
-+        and gates.get("G3_smem_canary_atomic_and_recovery") is g3_calc,
++        and frozenset(gates.keys()) == _GATES_KEYS
++        and gates["G1_zero_spill_sm86"] is g1_calc
++        and gates["G2_fold1k_bpb_and_latency"] is g2_calc
++        and gates["G3_smem_canary_atomic_and_recovery"] is g3_calc,
 +        "RESULTS_GATES_MISMATCH",
 +        "recomputed gates mismatch",
 +    )
@@ -2970,11 +3215,12 @@ index 0000000..269c90d
 +        expected_verdict = "PARTIAL"
 +    else:
 +        expected_verdict = "FALSIFIED"
-+    require_ok(res.get("verdict") == expected_verdict, "RESULTS_VERDICT_MISMATCH", f"expected={expected_verdict}")
++    require_ok(res["verdict"] == expected_verdict, "RESULTS_VERDICT_MISMATCH", f"expected={expected_verdict}")
 +    return res
 +
 +
 +def verify_on_disk(repo_root: Path) -> Dict[str, Any]:
++    verify_pure_q_ast(Path(__file__).resolve().read_text(encoding="utf-8"))
 +    kernel_cu = repo_root.joinpath(KERNEL_CU_REL)
 +    bench_cu = repo_root.joinpath(BENCH_CU_REL)
 +    ptx_path = repo_root.joinpath(PTXAS_RECEIPT_REL)
@@ -2982,13 +3228,8 @@ index 0000000..269c90d
 +
 +    kernel_sha = sha256_file(kernel_cu)
 +    bench_sha = sha256_file(bench_cu)
-+    require_ok(ptx_path.is_file() and res_path.is_file(), "MISSING_RECEIPTS", "missing json receipts")
-+
-+    try:
-+        ptx = json.loads(ptx_path.read_text(encoding="utf-8"))
-+        res = json.loads(res_path.read_text(encoding="utf-8"))
-+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-+        raise SmemCanaryVerifyError("READ_OR_PARSE_ERROR", str(exc)) from exc
++    ptx = load_strict_canonical_json(ptx_path)
++    res = load_strict_canonical_json(res_path)
 +
 +    verify_ptxas_receipt(ptx, expected_cu_sha=kernel_sha)
 +    verify_results_receipt(res, ptx, expected_bench_cu_sha=bench_sha)
@@ -3003,6 +3244,8 @@ index 0000000..269c90d
 +        "gates": res["gates"],
 +        "kernel_cu_sha256": kernel_sha,
 +        "bench_cu_sha256": bench_sha,
++        "ptxas_file_sha256": sha256_file(ptx_path),
++        "results_file_sha256": sha256_file(res_path),
 +        "ptxas_receipt_sha256": ptx["receipt_sha256"],
 +        "result_sha256": res["result_sha256"],
 +        "secded_oracle": secded_oracle,
