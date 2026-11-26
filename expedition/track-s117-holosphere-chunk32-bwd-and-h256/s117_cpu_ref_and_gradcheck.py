@@ -1032,6 +1032,60 @@ def verify_w10_obs_60_woodbury_bwd_stdlib(seed: int = 11760) -> Dict[str, Any]:
 # ============================================================================
 
 
+def verify_fwht256_tied_lm_head_and_swar_lsb4(seed: int = 117256) -> Dict[str, Any]:
+    """Verify exact 0 B VRAM FWHT_256 x bent4 LM head == E_byte^T @ hidden AND 2-op SWAR LSB4."""
+    # 1. Exhaustive 2-op SWAR extract_lsb4_u32 check over all 16 LSB patterns x seeded upper bits
+    rng = random.Random(seed)
+    for pat in range(16):
+        b0 = ((rng.randrange(128) << 1) | ((pat >> 0) & 1)) & 0xFF
+        b1 = ((rng.randrange(128) << 1) | ((pat >> 1) & 1)) & 0xFF
+        b2 = ((rng.randrange(128) << 1) | ((pat >> 2) & 1)) & 0xFF
+        b3 = ((rng.randrange(128) << 1) | ((pat >> 3) & 1)) & 0xFF
+        w4 = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+        got = (((w4 & 0x01010101) * 0x01020408) & 0xFFFFFFFF) >> 24
+        require_ok(got == pat, "SWAR_LSB4_MISMATCH", f"pat={pat} got={got}")
+
+    # 2. Exact FWHT_256 x bent4 tied LM head parity against dense 256x512 E_byte^T @ x
+    x512 = [rng.gauss(0.0, 1.0) for _ in range(512)]
+    inv_sqrt32 = 1.0 / math.sqrt(32.0)
+
+    # Dense reference: E[b, d] = inv_sqrt32 * sgn(b, d) for d<256, -E[b, d-256] for d>=256
+    dense = []
+    for b in range(256):
+        s = 0.0
+        for d in range(256):
+            sgn = 1.0 if h256_bent4_byte_inject_s8(b, d >> 5, d & 31) > 0 else -1.0
+            s += sgn * (x512[d] - x512[256 + d])
+        dense.append(s * inv_sqrt32)
+
+    # Exact O(256 log 256) FWHT_256 x bent4 fold (matching s117_uniform_cell_16warp_d512_v2_sm86!)
+    z = [0.0] * 256
+    for k in range(256):
+        w = k >> 5
+        lane = k & 31
+        src_w = w ^ (lane & 7)
+        diff = x512[src_w * 32 + lane] - x512[(src_w + 8) * 32 + lane]
+        b4 = ((lane & 3) & ((lane >> 2) & 3)).bit_count() & 1
+        z[k] = -diff if b4 else diff
+    step = 1
+    while step < 256:
+        for i in range(0, 256, step * 2):
+            for j in range(step):
+                a, b_val = z[i + j], z[i + j + step]
+                z[i + j] = a + b_val
+                z[i + j + step] = a - b_val
+        step <<= 1
+    fwht_logits = [v * inv_sqrt32 for v in z]
+
+    max_err = max(abs(a - b_val) for a, b_val in zip(dense, fwht_logits))
+    require_ok(max_err < 1e-12, "FWHT256_LM_HEAD_ERR", f"FWHT_256 tied LM head max_err={max_err:.3e}")
+    return {
+        "swar_lsb4_patterns_verified": 16,
+        "fwht256_vs_dense_max_err": float(f"{max_err:.3e}"),
+        "lm_head_weight_vram_bytes": 0,
+    }
+
+
 def verify_ptxas_receipt(track_dir: Path = TRACK_DIR) -> Dict[str, Any]:
     cu_path = track_dir / CU_FILENAME
     rec_path = track_dir / PTXAS_FILENAME
@@ -1041,7 +1095,7 @@ def verify_ptxas_receipt(track_dir: Path = TRACK_DIR) -> Dict[str, Any]:
     require_ok(rec.get("arch") == "sm_86", "PTXAS_ARCH", "Receipt arch must be sm_86")
     require_ok(rec.get("cu_sha256") == cu_sha, "PTXAS_CU_SHA", "Receipt cu_sha256 != .cu SHA-256")
     kernels = rec.get("kernels")
-    require_ok(isinstance(kernels, list) and len(kernels) == 10, "PTXAS_KERNEL_COUNT", "Expected 10 sm_86 kernels")
+    require_ok(isinstance(kernels, list) and len(kernels) == 11, "PTXAS_KERNEL_COUNT", "Expected 11 sm_86 kernels")
     require_ok(type(rec.get("nonzero_spill_kernels")) is int and rec["nonzero_spill_kernels"] == 0, "PTXAS_NONZERO", "Nonzero spills found")
 
     fused_4imma_regs = -1
@@ -1053,6 +1107,10 @@ def verify_ptxas_receipt(track_dir: Path = TRACK_DIR) -> Dict[str, Any]:
     cell16_regs = -1
     cell16_smem = -1
     cell16_red_sys = -1
+    cell16_v2_regs = -1
+    cell16_v2_smem = -1
+    cell16_v2_idp4a = -1
+    cell16_v2_red_sys = -1
 
     for k in kernels:
         require_ok(
@@ -1073,6 +1131,11 @@ def verify_ptxas_receipt(track_dir: Path = TRACK_DIR) -> Dict[str, Any]:
         elif "s117_sfast_geo_chunk32_bwd_sm86" in sym:
             bwd_a_regs = k["registers"]
             bwd_a_smem = k["smem_bytes"]
+        elif "s117_uniform_cell_16warp_d512_v2_sm86" in sym:
+            cell16_v2_regs = k["registers"]
+            cell16_v2_smem = k["smem_bytes"]
+            cell16_v2_idp4a = int(k.get("sass", {}).get("IDP4A", -1))
+            cell16_v2_red_sys = int(k.get("sass", {}).get("RED_SYS", -1))
         elif "s117_uniform_cell_16warp_d512_sm86" in sym:
             cell16_regs = k["registers"]
             cell16_smem = k["smem_bytes"]
@@ -1082,13 +1145,15 @@ def verify_ptxas_receipt(track_dir: Path = TRACK_DIR) -> Dict[str, Any]:
     require_ok(fused_4imma_smem == 1056, "FUSED_4IMMA_SMEM", f"Expected fused 4-IMMA 1056 B SMEM, got {fused_4imma_smem}")
     require_ok(0 < bwd_a_regs <= 128 and bwd_a_smem == 4224, "BWD_CHOICE_A", f"Choice A bad regs={bwd_a_regs} smem={bwd_a_smem}")
     require_ok(0 < bwd_b_regs <= 128 and bwd_b_smem == 6336, "BWD_CHOICE_B", f"Choice B bad regs={bwd_b_regs} smem={bwd_b_smem}")
-    require_ok(0 < cell16_regs <= 75 and 0 < cell16_smem <= 10240, "CELL16_BUDGET", f"16-warp d512 regs={cell16_regs} smem={cell16_smem}")
-    require_ok(cell16_red_sys == 1, "CELL16_BER_CANARY", f"Expected 1 .sys BER canary atomic, got {cell16_red_sys}")
+    require_ok(0 < cell16_regs <= 75 and 0 < cell16_smem <= 10240, "CELL16_BUDGET", f"16-warp d512 v1 regs={cell16_regs} smem={cell16_smem}")
+    require_ok(cell16_red_sys == 1, "CELL16_BER_CANARY", f"Expected 1 .sys BER canary atomic in v1, got {cell16_red_sys}")
+    require_ok(0 < cell16_v2_regs <= 75 and 0 < cell16_v2_smem <= 16384, "CELL16_V2_BUDGET", f"16-warp d512 v2 regs={cell16_v2_regs} smem={cell16_v2_smem}")
+    require_ok(cell16_v2_idp4a == 16 and cell16_v2_red_sys == 1, "CELL16_V2_SASS", f"v2 bad IDP4A={cell16_v2_idp4a} RED_SYS={cell16_v2_red_sys}")
 
     sass = rec["sass_instruction_counts"]
     require_ok(sass["LDL"] == 0 and sass["STL"] == 0, "SASS_LOCAL_MEM", "SASS LDL/STL must be 0")
     require_ok(sass["ATOMG_GPU"] == 0 and sass["MEMBAR_GL"] == 0, "SASS_CROSS_CTA_BAR", "Expected 0 cross-CTA GPU barriers")
-    require_ok(sass["IMMA_16832"] >= 6 and sass["FMNMX"] >= 8 and sass["MUFU_LG2"] >= 2, "SASS_OPS_MISSING", "Expected IMMA.16832/FMNMX/MUFU.LG2")
+    require_ok(sass["IMMA_16832"] >= 6 and sass["IDP4A"] >= 16 and sass["FMNMX"] >= 8 and sass["MUFU_LG2"] >= 2, "SASS_OPS_MISSING", "Expected IMMA.16832/IDP.4A/FMNMX/MUFU.LG2")
     return {
         "cu_sha256": cu_sha,
         "total_kernels": len(kernels),
@@ -1103,11 +1168,16 @@ def verify_ptxas_receipt(track_dir: Path = TRACK_DIR) -> Dict[str, Any]:
         "uniform_cell_16warp_d512_registers": cell16_regs,
         "uniform_cell_16warp_d512_smem_bytes": cell16_smem,
         "uniform_cell_16warp_d512_red_sys": cell16_red_sys,
+        "uniform_cell_16warp_d512_v2_registers": cell16_v2_regs,
+        "uniform_cell_16warp_d512_v2_smem_bytes": cell16_v2_smem,
+        "uniform_cell_16warp_d512_v2_idp4a": cell16_v2_idp4a,
+        "uniform_cell_16warp_d512_v2_red_sys": cell16_v2_red_sys,
         "sass_LDL": sass["LDL"],
         "sass_STL": sass["STL"],
         "sass_ATOMG_GPU": sass["ATOMG_GPU"],
         "sass_MEMBAR_GL": sass["MEMBAR_GL"],
         "sass_RED_SYS": sass["RED_SYS"],
+        "sass_IDP4A": sass["IDP4A"],
         "sass_IMMA_16832": sass["IMMA_16832"],
         "sass_FMNMX": sass["FMNMX"],
         "sass_MUFU_LG2": sass["MUFU_LG2"],
@@ -1271,13 +1341,14 @@ def verify_pytorch_fp64_gradcheck_t64() -> Dict[str, Any]:
 
 def run_all_stdlib_verifications(track_dir: Path = TRACK_DIR) -> Dict[str, Any]:
     return {
-        "schema": "holosphere.track_s117.cpu_ref_verification.v2",
+        "schema": "holosphere.track_s117.cpu_ref_verification.v3",
         "h256_bent4": verify_h256_bent4_exhaustive(),
         "gumbel_23bit": verify_gumbel_23bit_finite(),
         "chunk32_t64_gradcheck_stdlib": verify_chunk32_t64_fp64_gradcheck_stdlib(),
         "spec8_woodbury_shadow_imma": verify_spec8_woodbury_and_shadow_imma(),
         "a16_secded_canary": verify_a16_secded_canary(),
         "w10_obs_60_woodbury_bwd": verify_w10_obs_60_woodbury_bwd_stdlib(),
+        "fwht256_tied_lm_head": verify_fwht256_tied_lm_head_and_swar_lsb4(),
         "ptxas_sm86": verify_ptxas_receipt(track_dir),
     }
 

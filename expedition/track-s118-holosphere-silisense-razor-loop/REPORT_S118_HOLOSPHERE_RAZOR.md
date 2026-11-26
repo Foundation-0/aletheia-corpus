@@ -1,7 +1,7 @@
-# Track S118 (`HoloSphere-Razor`): Closed-Loop `30 kHz` Self-Healing, Energy-Thermodynamic $SU(2)$ Silicon Computer
+# Track S118 (`HoloSphere-Razor` v2): Closed-Loop `30 kHz` Self-Healing, Hysteresis-Stabilized, Krein-Holonomy $SU(2)$ Silicon Computer
 
-- **Track:** `track-s118-holosphere-silisense-razor-loop`
-- **Novelty Scope:** `N1` (`n2_claims = 0`) — architectural convergence & exact-rational ($\mathbb{Q}$) specification/simulator uniting four verified Aletheia/HoloSphere/SiliSense primitives (`Track S114/S116/S117`, `Moissanite-Labs/holosphere`, `Moissanite-Labs/silisense`, `Moissanite-Labs/silikernels`).
+- **Track:** `track-s118-holosphere-silisense-razor-loop` (v2 — incorporating 4-Family Frontier Council Inquiries 1 & 4)
+- **Novelty Scope:** `N1` (`n2_claims = 0`) — exact-rational ($\mathbb{Q}$) architectural synthesis uniting `Track S114/S116/S117`, `Moissanite-Labs/holosphere`, `Moissanite-Labs/silisense`, and `Moissanite-Labs/silikernels`.
 - **Verification Mode:** Strictly CPU-only (`CUDA_VISIBLE_DEVICES=""`, `PYTHONDONTWRITEBYTECODE=1`, pure Python stdlib, `0` `/dev/video*` or `/dev/snd/*` opens, `0` bare `assert`s, `0` floats on the exact trust path).
 
 ---
@@ -10,7 +10,7 @@
 
 Live `Track S115` (`Moissanite-Labs/silisense`) hardware metrology on `GA104M` (RTX 3080 Laptop `8 GiB`) established **`OBS-S115-01`**: NVML power/telemetry registers refresh at only `~10 Hz` zero-order hold (`tau_NVML = 100,000 us = 100 ms`), creating a `100 ms` blind window during which a `30 kHz` (`33.333... us/tok`, exact `Fraction(100, 3) us`) persistent `CellOp` decode kernel executes **`3,000` tokens** blind.
 
-By contrast, `Track S117` (`s117_uniform_cell_16warp_d512_sm86`) computes the `[16, 11, 4]` extended Hamming LSB syndrome inline per `16`-lane weight group (`5 × __popc`, `0` extra HBM traffic) and aggregates faults across the warp via `__ballot_sync(0xFFFFFFFFu, fault != 0u)`:
+By contrast, `Track S117` (`s117_uniform_cell_16warp_d512_sm86`) computes the `[16, 11, 4]` extended Hamming syndrome inline (`5 × __popc`, `0` extra HBM traffic) and aggregates faults across the warp via `__ballot_sync(0xFFFFFFFFu, fault != 0u)`:
 - **Clean cycles (`syndrome == 0u`):** **ZERO PCIe transactions** (`__ballot_sync` exits immediately!).
 - **Fault cycles (`syndrome != 0u`):** Lane `0` emits `atom.release.sys.global.add.u32` (strictly `.sys` scope, never `.gpu`) into a cacheline-aligned `64 B` cacheable `cudaHostAllocMapped` D2H struct (`HoloSphereRazorCanary64` in `razor_abi_4byte_sys.h`, drop-in offset-`0` compatible with `uint32_t* host_ber_canary`).
 
@@ -23,40 +23,49 @@ By contrast, `Track S117` (`s117_uniform_cell_16warp_d512_sm86`) computes the `[
 
 ---
 
-## 2. Exact `64 B` `.sys` Canary ABI (`razor_abi_4byte_sys.h`) & Three-Tier Exact-$\mathbb{Q}$ State Machine
+## 2. Closing the `Vmin` Carry-Path Hole (`Bits 1..3`) & Exact-$\mathbb{Q}$ `N = 256`-Token Epoch Hysteresis (Council Inquiry 1)
 
-`HoloSphereRazorCanary64` (`alignas(64)`, `sizeof == 64`, verified by compile-time `static_assert` across `gcc -std=c11`, `g++ -std=c++17`, and `nvcc -std=c++17 -arch=sm_86`):
+### 2.1 Closing Upper Nibble Bits `1..3` (Honest Law-4/Law-5 Coverage vs Overhead Matrix)
 
-| Byte Offset | Field (`uint32_t`) | Role |
-| :---: | :--- | :--- |
-| `0..3` | `sec_count_u32` | Tier-1 1-bit LSB SEC counter (`synd != 0 && (synd & 1) == 1`; drop-in offset-`0` match for `4 B` `host_ber_canary`) |
-| `4..7` | `ded_count_u32` | Tier-2 2-bit LSB DED counter (`synd != 0 && (synd & 1) == 0`) |
-| `8..11` | `epoch_u32` | Monotonic `C=32` chunk / rollback epoch |
-| `12..15` | `rollback_token_u32` | Token index $t_0$ of last clean `C=32` `16 B` $\Pi_{t_0}$ holonomy snapshot |
-| `16..19` | `non_lsb_canary_u32` | Upper-bit (`bits 1..3`) dual-channel CRC-16-CCITT fault counter (triggers Tier 2) |
-| `20..23` | `last_syndrome_u32` | Diagnostic word `(lane_group << 8) \| (is_ded << 5) \| (synd & 0x1F)` |
-| `24..63` | `reserved_u32[10]` | Explicit zero padding to `64 B` (`1` L1 cacheline, zero false sharing) |
+Under `L*di/dt` `Vmin` droop on simultaneous Tensor-Core / INT columns, long adder carry chains violate timing first — flipping nibble **bits `1..3`** while leaving LSB bit `0` clean (`0/48` direct coverage by LSB-only `[16, 11, 4]`!). Track S118 provides three complementary exact closures (all verified `48/48 = 100%` on single upper-bit flips):
 
-### Three-Tier Self-Healing Transition Law (`holosphere_razor_controller.py`, 100% Exact `Fraction`)
-- **Tier 0 (`NOMINAL_RAZOR_DESCENT` vs `NOMINAL_HOLD`):** Requires `sec_delta == 0`, `ded_delta == 0`, `non_lsb_delta == 0`. Permits bounded margin (`-2 mV`) and power-cap (`-1 W`, strictly `< 110 W` `SwPowerCap` cliff) descent **if and only if** all `SiliSense` health invariants hold (`OP1` leverage `<= 1/2`, `OP2` ordinal Hodge-curl `<= 1/4`, `OP3` Gram negative inertia `== 0`, AND pure-`Fraction` `FiveGateAntiGoodhartRatchetQ` `accepted == True`). Any health/ratchet failure holds margin safely.
-- **Tier 1 (`TIER1_SEC_INLINE_HEALED_MARGIN_UP`):** Triggered on `sec_delta > 0` (`synd != 0, parity == 1`). Inline lane fix `j = (synd >> 1) & 0xF` flips the corrupted LSB BEFORE `IMMA.16832` (**`16/16` single-bit LSB positions healed with `0` numerical error**); `HoloSphereRazorController` immediately steps margin UP (`+12 mV`) `3,000×` faster than NVML before a 2-bit fault can develop.
-- **Tier 2 (`TIER2_DED_ROLLBACK_AND_MARGIN_UP`):** Triggered on `ded_delta > 0` (**`120/120` distinct 2-bit LSB pairs detected with `0` false miscorrections**) OR `non_lsb_delta > 0` (**`48/48` upper-bit `1..3` single flips caught by block CRC-16-CCITT**). Executes `Weft` `16 B` $\Pi_{t_0}$ rollback (`HoloSpherePiRollback16`, `sizeof == 16`) snapping $SU(2)$ holonomy $U_t$ + `S_fast` back to the last clean `C=32` boundary, increments `epoch_u32`, raises margin (`+25 mV`), and replays the clean chunk — curing `W10-OBS-43` infinite-half-life right-coset poisoning with **exact `Fraction(0)` post-replay drift** (`U_replayed == U_clean`).
+| Mechanism | Extra Metadata / DRAM Overhead | Runtime Cost | Single Upper-Bit (`Bits 1..3`) Coverage | Multi-Bit Upper Coverage |
+| :--- | :---: | :---: | :---: | :---: |
+| **LSB-Only `[16, 11, 4]` Baseline** | `0 B` (embedded in LSB plane) | `1` ballot + `5 POPC` | **`0/48` (`0%` — honest blindspot)** | `0%` on bits `1..3` (`120/120` on bit `0`) |
+| **Folded `bit1 ^ bit2 ^ bit3` Parity** (`a16_folded_upper_parity_bit`) | `1` spare `[16,11,4]` payload bit (`0 B` extra DRAM!) | `1` ballot + `1 POPC` | **`48/48` (`100%`)** | All odd-weight upper-bit faults |
+| **Epoch-Rotated Bit-Plane (`b = epoch & 3`)** (`a16_rotate_bitplane_idx`) | `5 b`/plane (`20 b` per 4 planes) | `0` extra POPCs/epoch (1 plane/epoch) | **`48/48` (`100%` over 4 epochs)** | `100%` of 2-bit pairs within plane `b` |
+| **Dual-Channel `block_crc16_ccitt`** (`block_crc16_ccitt`) | `16 b` / `64 b` (`25%` on 16 nibbles; `12.5%` on 32-weight group) | Host/post-block CRC-16 | **`48/48` (`100%`)** | `100%` of 2-bit, 3-bit, & `<= 16`-bit burst faults |
 
----
+### 2.2 Exact-$\mathbb{Q}$ `N = 256`-Token Epoch Hysteresis State Machine (`step_epoch`)
 
-## 3. Security Invariant (`BRIDGE_07` + `W10-OBS-51`) & Honest Law-4/Law-5 Boundary
-
-| Attack / Fault Channel | Defense Mechanism | Exact Coverage / Honest Law-4 Boundary |
-| :--- | :--- | :--- |
-| **Channel-1 Embedding Poisoning** | `H_256 × bent4` Zero-VRAM Byte Injection (`W10-OBS-51`) | `0 B` VRAM embedding table (`0` mutable `token_embd` rows to poison; `0/2048` constant warps). |
-| **Single-Bit LSB Hardware Fault Injection** | Inline `[16, 11, 4]` Extended Hamming SECDED (`j = (s >> 1) & 0xF`) | **`16/16` (`100%`)** single-bit LSB flips corrected inline before `IMMA.16832` + `.sys` Tier-1 margin recovery. |
-| **2-Bit LSB Fault / Channel-2B Holonomy Poisoning (`W10-OBS-43`)** | `[16, 11, 4]` DED + `Weft` `16 B` $\Pi_{t_0}$ `C=32` Rollback | **`120/120` (`100%`)** 2-bit LSB pairs trigger `16 B` rollback + clean chunk replay (`Fraction(0)` drift). |
-| **Honest Law-4/Law-5 Boundary: Upper Bits `1..3` of `A_16` Nibbles** | **LSB-only `[16, 11, 4]` has `0%` (`0/48`) direct coverage on bits `1..3`!** | **Closed via explicit Dual-Channel Extension:** `block_crc16_ccitt` (16-bit CRC over all `4 × 16 = 64` nibble bits, `12.5%` metadata on `32`-weight `128 b` scale group — or second parity plane) catches **`48/48` (`100%`)** single upper-bit flips, incrementing `non_lsb_canary_u32` and tripping Tier 2 rollback. |
+Prevents PLL / `Vmin` hunting and chattering at the silicon razor edge using zero-float `Fraction` arithmetic:
+- **EWMA Update (`N = 256` tokens/epoch, `alpha = 1/32`):** $e_k = \frac{31}{32} e_{k-1} + \frac{1}{32} \cdot \frac{\Delta\text{SEC}_k}{256}$.
+- **Tier 2 (`TIER2_DED_ROLLBACK_LATCH64`):** Any `ded_delta > 0` OR `non_lsb_delta > 0` -> executes `Weft` `16 B` $\Pi_{t_0}$ rollback (snapping $U_t$ + `S_fast` to last clean `C=32` boundary with **exact `Fraction(0)` post-replay drift** curing `W10-OBS-43`), raises margin (`+25 mV`), and **latches recovery for `64` consecutive clean epochs (`16,384` tokens)** (any fault during latch resets the counter to `64`!).
+- **Tier 1 Step-Up (`TIER1_SEC_STEP_UP_HOLD4`):** `sec_delta >= 2` OR `e_k >= 2/256` (`1/128`) -> inline LSB already healed (`0` numerical error), raises margin (`+12 mV`), imposes **`4`-epoch minimum dwell hold (`1,024` tokens)**.
+- **Tier 1 Deadband (`TIER1_SEC_DEADBAND_HOLD`):** Single isolated SEC (`sec_delta == 1` and `e_k < 2/256`) -> resets clean streak and holds margin steady without oscillation.
+- **Tier 0 Clean Descent (`TIER0_NOMINAL_RAZOR_DESCENT`):** Permitted **only** when `ded_latch_remaining == 0`, `hold_remaining == 0`, `clean_streak >= 16` (`4,096` consecutive clean tokens), AND `SiliSense` exact-$\mathbb{Q}$ health (`OP1 <= 1/2`, `OP2 <= 1/4`, `OP3 neg_inertia == 0`, `FiveGateAntiGoodhartRatchetQ` `accepted == True`) passes!
 
 ---
 
-## 4. Direct Integration Path (`Moissanite-Labs/holosphere`, `silisense`, & `silikernels`)
+## 3. Exact-$\mathbb{Q}$ Non-Scalar Krein–Holonomy Phase Detector $K_t$ (Council Inquiry 4 — Spine I $\longleftrightarrow$ Spine IV)
 
-1. **`Moissanite-Labs/silikernels` & `holosphere/kernels/csrc/`:** `#include "razor_abi_4byte_sys.h"` and pass `&canary->sec_count_u32` (offset `0` drop-in compatible) or full `HoloSphereRazorCanary64*` to `s117_uniform_cell_16warp_d512_sm86` using `razor_canary_emit_sys(...)`.
-2. **`Moissanite-Labs/silisense` (`silisense/holosphere_bridge.py`):** Poll `holosphere_razor_poll_acquire(...)` on host mapped memory at `30 kHz`, feed `RazorCanary64` + `SiliSenseHealthSnapshotQ` (`OP1/OP2/OP3` + `FiveGateAntiGoodhartRatchet`) into `HoloSphereRazorController.step(...)`, and emit canonical `HoloSphereStepProfile` (verified **bit-identical `profile_sha256()`** to both `silisense.holosphere_bridge.HoloSphereTuningProfile` and `holosphere.telemetry.HoloSphereTuningProfile`).
-3. **`Moissanite-Labs/holosphere` (`holosphere/models/weft_shell.py`):** Store `HoloSpherePiRollback16` (`16 B`) at every `C=32` chunk boundary to execute `O(1)` Tier-2 rewind without touching `O(L·T·d)` KV caches.
+`nonscalar_krein_holonomy_detector(u_rot, l_mat, g_metric, delta_u)` computes the exact rational Sylvester inertia `(n_pos, n_zero, n_neg)` (via Descartes' Rule of Signs on the exact `Fraction` characteristic polynomial of real symmetric $3\times 3$ blocks) of:
+
+$$K_t = \operatorname{diag}\!\Big(G - (\rho(U_t)\, L_t)^\top G\, (\rho(U_t)\, L_t),\;\; 3 - |\operatorname{tr}(\Delta U_t)|^2\Big)$$
+
+- **Verified Exact Order-Sensitivity Witness (`krein_holonomy_order_witness_q`):** For order-3 rotation $U = (0\;1\;2) \in A_5 \subset SO(3)$ (`tr = 0`, phase slot `3 - 0 = +3`) and $L = \operatorname{diag}(3/5, 6/5, 3/5)$:
+  - **Scalar $G = I_3$ (Schur-blind):** $n_-(I_3 - (UL)^\top(UL)) = 1$ and $n_-(I_3 - (LU)^\top(LU)) = 1$ — **completely blind to non-Abelian order `(1, 1)`**!
+  - **Non-Scalar SPD $G_3 = \operatorname{diag}(3, 1, 1)$ (Schur-broken):**
+    - $G_3 - (UL)^\top G_3 (UL) = \operatorname{diag}(66/25, -83/25, 16/25) \implies \mathbf{n_-(UL) = 1}$,
+    - $G_3 - (LU)^\top G_3 (LU) = \operatorname{diag}(66/25, -2/25, -11/25) \implies \mathbf{n_-(LU) = 2}$!
+  - Turns `SiliSense`'s `OP3_F3` Krein inertia into an **exact order-sensitive non-Abelian holonomy stability & grokking phase detector**!
+
+---
+
+## 4. `64 B` `.sys` Canary ABI (`razor_abi_4byte_sys.h`) & Direct Integration Path
+
+`HoloSphereRazorCanary64` (`sizeof == 64`, `alignof == 64`, ABI v2 — verified under `gcc -std=c11 -Wall -Wextra -Werror`, `g++ -std=c++17 -Wall -Wextra -Werror`, and `nvcc -O3 -std=c++17 -arch=sm_86` with `0 B` spills):
+- Offsets `0..23` (100% backward-compatible with v1 & offset-`0` `4 B` `host_ber_canary`): `sec_count_u32`, `ded_count_u32`, `epoch_u32`, `rollback_token_u32`, `non_lsb_canary_u32`, `last_syndrome_u32`.
+- Offsets `24..39` (on-line epoch hysteresis state): `ewma_ber_q16_u32`, `clean_streak_u32`, `hold_remaining_u32`, `ded_latch_remaining_u32`.
+- Offsets `40..63`: `reserved_u32[6]` (explicit zero padding to `64 B`).
+- **Cross-Repo Wire Parity:** `HoloSphereStepProfile.profile_sha256()` is verified **bit-identical** against BOTH `Moissanite-Labs/silisense` (`silisense/holosphere_bridge.py`) and `Moissanite-Labs/holosphere` (`holosphere/telemetry.py`).

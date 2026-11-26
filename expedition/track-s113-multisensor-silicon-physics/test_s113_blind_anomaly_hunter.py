@@ -21,6 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from s113_blind_anomaly_hunter import (
     _analyze_2d_stack_blind,
+    apply_pooled_lens_family_holm,
+    extract_phase_tested_candidates,
     lens_a1_bicoherence_and_pac,
     lens_a2_chiral_cross_spectrum,
     lens_a3_time_reversal_and_afterglow,
@@ -148,6 +150,79 @@ class BlindAnomalyHunterTests(unittest.TestCase):
         r7 = lens_a7_nonlinear_residual_structure({"dmic_a": xa, "dark_w": xb}, rng, n_screen=200, n_confirm=799)
         if len(r7["surviving_anomalies"]) < 1:
             raise AssertionError("A7 failed to detect zero-covariance nonlinear residual coupling")
+
+    def test_pooled_lens_family_holm_and_raw_p_lookup(self) -> None:
+        # 2-member IAAFT family (A3) at p=1/800 survives (< 0.005: 2/800 = 0.0025),
+        # while 4-member family (A1/A4) at p=1/800 is rejected (4/800 = 0.005 >= 0.005).
+        phase_rows = {
+            "A": [
+                {"lens": "A3_TIME_REVERSAL_ASYMMETRY", "half2_p_iaaft": 0.00125, "replicated_anomaly": True},
+                {"lens": "A1_BICOHERENCE", "half2_p_iaaft": 0.00125, "replicated_anomaly": True},
+                {"lens": "A1_BICOHERENCE", "half2_p_iaaft": 0.00125, "replicated_anomaly": True},
+            ],
+            "E2": [
+                {"lens": "A3_TIME_REVERSAL_ASYMMETRY", "half2_p_iaaft": 0.00125, "replicated_anomaly": True},
+                {"lens": "A1_BICOHERENCE", "half2_p_iaaft": 0.00125, "replicated_anomaly": True},
+                {"lens": "A1_BICOHERENCE", "half2_p_iaaft": 0.00125, "replicated_anomaly": True},
+            ],
+        }
+        surv_by_ph, rej, counts, summary, diag = apply_pooled_lens_family_holm(["A", "E2"], phase_rows)
+        if counts != {"A3_TIME_REVERSAL_ASYMMETRY": 2}:
+            raise AssertionError(f"Unexpected pooled counts: {counts}")
+        if len(rej) != 4 or any(r["replicated_anomaly"] is not False for r in rej):
+            raise AssertionError(f"Expected 4 rejected A1 rows, got {rej}")
+        if abs(surv_by_ph["A"][0]["half2_p_holm"] - 0.0025) > 1e-9:
+            raise AssertionError(f"Bad pooled Holm p for A3: {surv_by_ph['A'][0]}")
+        if abs(rej[0]["half2_p_holm"] - 0.005) > 1e-9:
+            raise AssertionError(f"Bad pooled Holm p for A1: {rej[0]}")
+        if summary["A1_BICOHERENCE"]["family_size"] != 4 or diag["total_surviving_all_lenses"] != 6:
+            raise AssertionError(f"Unexpected summary/diag: {summary} / {diag}")
+
+        # Verify extract_phase_tested_candidates includes non-surviving tested_candidates,
+        # nested subphases, afterglow rep2_p_iaaft, cocycle_probes, and intermod_probes.
+        phase_a_mock = {
+            "phase": "A",
+            "lenses": {
+                "A3": {
+                    "tested_candidates": [
+                        {"lens": "A3_TIME_REVERSAL_ASYMMETRY", "half2_p_iaaft": 0.00125, "same_sign_replicated": True, "half2_z_iaaft": 4.2, "replicated_anomaly": True},
+                        {"lens": "A3_TIME_REVERSAL_ASYMMETRY", "half2_p_iaaft": 0.60, "same_sign_replicated": True, "half2_z_iaaft": -0.2, "replicated_anomaly": False},
+                        {"lens": "A3_TIME_REVERSAL_ASYMMETRY", "half2_p_iaaft": 0.70, "same_sign_replicated": False, "half2_z_iaaft": -0.5, "replicated_anomaly": False},
+                        {"lens": "A3_POST_LOAD_AFTERGLOW", "rep2_p_iaaft": 0.42625, "rep2_p_holm": 0.42625, "rep2_z_iaaft": 0.27, "replicated_anomaly": False},
+                    ],
+                    "surviving_anomalies": [],
+                }
+            },
+        }
+        phase_e2_mock = {
+            "phase": "E2",
+            "subphases": {
+                "E2B": {
+                    "lenses": {
+                        "A3": {
+                            "tested_candidates": [
+                                {"lens": "A3_TIME_REVERSAL_ASYMMETRY", "half2_p_iaaft": 0.00125, "same_sign_replicated": True, "half2_z_iaaft": 8.1, "replicated_anomaly": True},
+                            ]
+                        },
+                        "A1_A2_STRUCTURED_PROBES": {
+                            "cocycle_probes": [{"lens": "A2_TDOA_COCYCLE_AND_HOLONOMY", "half2_p_surr": 0.965, "half1_phase_holonomy_rad": 0.1, "half2_phase_holonomy_rad": 0.1, "half2_cocycle_defect_us": 25.0, "half2_z_surr": -1.2}],
+                            "intermod_probes": [{"lens": "A1_CPU_GPU_INTERMODULATION", "half2_p_surr": 0.45875, "half1_prominence_x_median": 1.1, "half2_z_surr": 0.03}],
+                        },
+                    }
+                }
+            },
+        }
+        rows_full = {
+            "A": extract_phase_tested_candidates(phase_a_mock),
+            "E2": extract_phase_tested_candidates(phase_e2_mock),
+        }
+        surv2, rej2, counts2, summary2, _ = apply_pooled_lens_family_holm(["A", "E2"], rows_full)
+        # Because A3_TIME_REVERSAL_ASYMMETRY has 4 Half-2-tested candidates (not 2 pre-filtered survivors),
+        # min p_Holm = 4 * 0.00125 = 0.005 >= 0.005 -> 0 pooled survivors!
+        if counts2 != {} or sum(len(v) for v in surv2.values()) != 0 or len(rej2) != 7:
+            raise AssertionError(f"Unfiltered m=4 A3 family must yield 0 survivors: {counts2} / {surv2}")
+        if summary2["A3_TIME_REVERSAL_ASYMMETRY"]["min_p_holm"] != 0.005:
+            raise AssertionError(f"Expected min_p_holm=0.005 for m=4 A3, got {summary2['A3_TIME_REVERSAL_ASYMMETRY']}")
 
 
 if __name__ == "__main__":

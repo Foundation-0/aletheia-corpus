@@ -20,8 +20,9 @@ Verifies:
    - Exact K_4 Hodge-1 cohomological obstruction (U+29C7) rational recomputation.
 4. Literal preregistered verdict gate consistency across S113-H1..H5, E1b, E1c, E2b
    (zero goalpost shifting).
-5. Anti-CS-09 split-half + N_confirm=799 + step-down Holm-Bonferroni (< 0.005)
-   integrity across all 193 surviving anomalies in s113_blind_anomalies_receipt.json.
+5. Anti-CS-09 split-half + N_confirm >= 200 + full pooled lens-family step-down
+   Holm-Bonferroni (< 0.005) recomputation and receipt-to-certificate digest binding
+   across all surviving and holm_rejected rows in s113_blind_anomalies_receipt.json.
 """
 from __future__ import annotations
 
@@ -41,6 +42,31 @@ SCHEMA_ID = "aletheia.track_s113.multisensor_silicon_certificate.v1"
 PREREG_ID = "PREREG-S113"
 AMENDMENT_ID = "PREREG-S113-AMENDMENT1"
 EXPECTED_PARENT_PREREG_SHA256 = "cebe48326461ef048c6e8ccfb51f76f661f33b44c32d7e0178777d2ad8221e67"
+EXPECTED_LIVE_CERT_PAYLOAD_SHA256 = "e8e3da5f45cb3331e0b29ac51d08496d6c3ef1b17e9bf27c9e5ad213908ac574"
+EXPECTED_POOLED_LENS_FAMILY_SIZES: dict[str, int] = {
+    "A1_BICOHERENCE": 51,
+    "A1_CPU_GPU_INTERMODULATION": 8,
+    "A1_SLOW_TO_ULTRASONIC_PAC": 26,
+    "A2_CHIRAL_4X4_CSD": 45,
+    "A2_TDOA_COCYCLE_AND_HOLONOMY": 21,
+    "A3_POST_LOAD_AFTERGLOW": 2,
+    "A3_TIME_REVERSAL_ASYMMETRY": 13,
+    "A4_2D_SPATIAL_WAVE_PEAK": 48,
+    "A4_PERSISTENT_TELEGRAPHER_PIXELS": 16,
+    "A4_SYNCHRONIZED_MULTIPIXEL_BURSTS": 16,
+    "A5_RARE_EVENT_COINCIDENCE": 24,
+    "A6_UNINVITED_SPECTRAL_LINE": 127,
+    "A7_NONLINEAR_RESIDUAL_COPULA_MI": 24,
+}
+EXPECTED_SOURCE_PHASE_JSON_SHA256S: dict[str, str] = {
+    "phase_a_json_sha256": "9c8883719611a5158d8c827aa60ba073299a11158bcaefc627c34146a99d2269",
+    "phase_b_json_sha256": "75e2d13e6abfcdae63770e32cb2b5d0a04dfe9fd3d564756493d77541a9e6761",
+    "phase_c_json_sha256": "7c51d682a7990af0a389e5f7bf0dd0afa545be0ce48568d94fdae2b6bedb0d09",
+    "phase_d_json_sha256": "f723f6cf739e567694c489aefebc5ae0ff95a40a5de94b2d5366c7c84d8af526",
+    "phase_e1_json_sha256": "cc39d5cb950d8e52612e231414b7bf29298675f1de4959900e20fa3bc73bb40c",
+    "phase_e2_json_sha256": "aa47bc39451f5c530c6a271d5d76c178a78c3c88c56c4672999110942b2f3695",
+    "phase_idle_json_sha256": "e6279fabfadf865e9d1e18333c9eb7d4ba7a67ee4234be6a7637a981a4277e12",
+}
 MAX_SERIALIZED_INT_BITS = 14000
 
 QMat = tuple[tuple[Fraction, ...], ...]
@@ -513,11 +539,60 @@ def _verify_prereg_verdict_rules(payload: dict[str, Any]) -> None:
         h1 = mods["H1"]
         v_h1 = str(h1.get("verdict", ""))
         require_ok(vsum.get("H1") == v_h1, "VERDICT_SUMMARY_MISMATCH", "H1 verdict_summary mismatch")
+        # Verdict must be one of the preregistered outcome names (no free-text CONFIRMED*).
+        H1_VERDICTS = {"FALSIFIED", "CONFIRMED_H1_EMI", "CONFIRMED_H1_CHASSIS_PIEZO", "CONFIRMED_AIRBORNE_ACOUSTIC"}
+        H1_TAU_BANDS = {
+            "CONFIRMED_H1_EMI": (0.0, 2.0),
+            "CONFIRMED_H1_CHASSIS_PIEZO": (5.0, 80.0),
+            "CONFIRMED_AIRBORNE_ACOUSTIC": (100.0, 500.0),
+        }
+        require_ok(v_h1 in H1_VERDICTS, "H1_VERDICT_NOT_ENUMERATED", f"H1 verdict {v_h1!r} not in preregistered outcome set")
+        # Preregistered H1 surrogate gate is strictly N=500 (no OR-bypass via posthoc key).
+        require_ok(
+            is_exact_int(h1.get("n_surrogates")) and h1["n_surrogates"] == 500,
+            "H1_N_NOT_PREREG",
+            "H1 module n_surrogates must equal preregistered 500",
+        )
+        # Recompute N=500 Holm-Bonferroni directly from present carriers' p_raw_n500.
+        carriers = h1.get("prime_carriers")
+        require_ok(isinstance(carriers, dict) and len(carriers) >= 1, "H1_MISSING_CARRIERS", "H1 prime_carriers missing")
+        present_keys = [k for k, c in carriers.items() if isinstance(c, dict) and c.get("present") is True]
+        require_ok(len(present_keys) >= 1, "H1_NO_PRESENT_CARRIERS", "H1 has no present prime carriers")
+        raw_n500 = []
+        for k in present_keys:
+            cstat = carriers[k]
+            require_ok("p_raw_n500" in cstat and "p_holm_n500" in cstat, "H1_MISSING_N500_P", f"Carrier {k} missing p_raw_n500/p_holm_n500")
+            raw_n500.append(float(cstat["p_raw_n500"]))
+        recomp_holm = holm_bonferroni_list(raw_n500)
+        for k, exp_h in zip(present_keys, recomp_holm):
+            stored_h = float(carriers[k]["p_holm_n500"])
+            require_ok(
+                abs(stored_h - exp_h) <= 1e-6,
+                "H1_CARRIER_HOLM_MISMATCH",
+                f"Carrier {k} p_holm_n500={stored_h} != recomputed {exp_h}",
+            )
+        exp_min_p = min(recomp_holm)
         min_p = float(h1["min_holm_p"])
+        require_ok(abs(min_p - exp_min_p) <= 1e-6, "H1_MIN_HOLM_MISMATCH", f"H1 min_holm_p={min_p} != recomputed {exp_min_p}")
+        prbs_p = float(h1.get("prbs7_p", 1.0))
+        exp_passes_null = (exp_min_p < 0.005) or (prbs_p < 0.005)
+        require_ok(
+            h1.get("passes_null_gate") is exp_passes_null,
+            "H1_PASSES_NULL_GATE_MISMATCH",
+            f"H1 passes_null_gate={h1.get('passes_null_gate')!r} != derived {exp_passes_null!r}",
+        )
         if v_h1.startswith("CONFIRMED"):
-            require_ok(min_p < 0.005 and h1.get("passes_null_gate") is True, "H1_GATE_SPOOF", "H1 confirmed despite failing p_Holm < 0.005")
+            require_ok(exp_passes_null, "H1_GATE_SPOOF", "H1 confirmed despite failing N=500 null gate")
+            require_ok(prbs_p < 0.005, "H1_LAG_NOT_MEASURED", "CONFIRMED requires measured stimulus-to-audio lag (prbs7_p < 0.005)")
+            band = H1_TAU_BANDS[v_h1]
+            tau = float(h1["hf_6_22khz_max_abs_tau_us"])
+            require_ok(
+                band[0] <= tau <= band[1],
+                "H1_TAU_BAND_MISMATCH",
+                f"mechanism {v_h1} requires max |tau| in {band} us, got {tau}",
+            )
         else:
-            require_ok(v_h1 == "FALSIFIED" and min_p >= 0.005, "H1_FALSE_NEGATIVE", "H1 falsified despite passing gate")
+            require_ok(not exp_passes_null, "H1_FALSE_NEGATIVE", "H1 falsified despite passing N=500 null gate")
 
     if "H2" in mods:
         h2 = mods["H2"]
@@ -626,6 +701,17 @@ def verify_certificate_dict(cert: dict[str, Any]) -> dict[str, Any]:
 
     mods = payload.get("modules", {})
     require_ok(isinstance(mods, dict) and len(mods) >= 1, "EMPTY_MODULES", "No hypothesis modules in certificate")
+    require_ok(
+        is_exact_int(payload.get("h1_prereg_n_surrogates")) and payload["h1_prereg_n_surrogates"] == 500,
+        "PREREG_N_MISMATCH",
+        "payload.h1_prereg_n_surrogates must equal preregistered 500",
+    )
+    if payload.get("exploratory_and_h2_to_h5_n_surrogates", 500) != 500:
+        require_ok(
+            isinstance(payload.get("prereg_deviation_note"), str) and len(payload["prereg_deviation_note"].strip()) > 0,
+            "PREREG_DEVIATION_MISSING",
+            "Non-500 exploratory/H2-H5 surrogate count requires a non-empty prereg_deviation_note",
+        )
 
     if "H5" in mods:
         h5 = mods["H5"]
@@ -663,8 +749,21 @@ def verify_certificate_dict(cert: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def verify_blind_receipt_dict(receipt: dict[str, Any], prereg_md_path: Path | None = None) -> dict[str, Any]:
-    """Verify PREREG-S113-AMENDMENT1 split-half + N=799 + Holm (< 0.005) receipt integrity."""
+def _extract_raw_confirm_p(row: dict[str, Any]) -> float:
+    for key in ("half2_p_surr", "half2_p_shift", "half2_p_iaaft", "rep2_p_iaaft", "rep2_p"):
+        if key in row and row[key] is not None:
+            return float(row[key])
+    raise S113AuditError("BLIND_MISSING_RAW_P", f"Missing raw Half-2 confirm p field in row: {sorted(row.keys())}")
+
+
+def verify_blind_receipt_dict(
+    receipt: dict[str, Any],
+    prereg_md_path: Path | None = None,
+    *,
+    expected_cert_payload_sha256: str | None = None,
+    expected_manifest_digests: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Verify PREREG-S113-AMENDMENT1 split-half + N>=200 + exact pooled lens-family Holm (< 0.005)."""
     require_ok(receipt.get("prereg_amendment") == AMENDMENT_ID, "BLIND_BAD_PREREG", "Unexpected prereg_amendment")
     require_ok(
         receipt.get("parent_prereg_sha256") == EXPECTED_PARENT_PREREG_SHA256,
@@ -678,39 +777,152 @@ def verify_blind_receipt_dict(receipt: dict[str, Any], prereg_md_path: Path | No
     leaks = scan_text_for_privacy_leaks(canonical_json(receipt))
     require_ok(not leaks, "BLIND_PRIVACY_LEAK", f"Blind receipt contains forbidden leak pattern: {leaks}")
 
+    # Verify cryptographic self-seal of the blind receipt
+    stored_rsha = receipt.get("receipt_payload_sha256")
+    require_ok(isinstance(stored_rsha, str) and len(stored_rsha) == 64, "BLIND_MISSING_HASH", "Missing receipt_payload_sha256")
+    unsigned_receipt = {k: v for k, v in receipt.items() if k != "receipt_payload_sha256"}
+    exp_rsha = sha256_text(canonical_json(unsigned_receipt))
+    require_ok(stored_rsha == exp_rsha, "BLIND_PAYLOAD_HASH_MISMATCH", "receipt_payload_sha256 mismatch")
+
+    if expected_cert_payload_sha256 is not None:
+        require_ok(
+            receipt.get("certificate_payload_sha256") == expected_cert_payload_sha256,
+            "BLIND_CERT_BINDING_MISMATCH",
+            "Blind receipt certificate_payload_sha256 does not match certificate",
+        )
+    if expected_manifest_digests is not None:
+        src_mans = receipt.get("source_phase_manifests_sha256")
+        require_ok(
+            isinstance(src_mans, dict) and src_mans == expected_manifest_digests,
+            "BLIND_MANIFEST_BINDING_MISMATCH",
+            "Blind receipt source_phase_manifests_sha256 does not match certificate manifest_digests",
+        )
+
+    require_ok(
+        receipt.get("holm_family_scope") == "pooled_across_all_phases",
+        "BLIND_BAD_HOLM_SCOPE",
+        f"Expected holm_family_scope='pooled_across_all_phases', got {receipt.get('holm_family_scope')!r}",
+    )
+
     phases = receipt.get("phases_analyzed")
     by_phase = receipt.get("anomalies_by_phase")
     counts_by_lens = receipt.get("counts_by_lens")
+    rejected = receipt.get("holm_rejected")
     require_ok(isinstance(phases, list) and len(phases) >= 1, "BLIND_EMPTY_PHASES", "phases_analyzed empty")
-    require_ok(isinstance(by_phase, dict) and isinstance(counts_by_lens, dict), "BLIND_BAD_STRUCT", "Missing anomalies_by_phase or counts_by_lens")
+    require_ok(
+        isinstance(by_phase, dict) and isinstance(counts_by_lens, dict) and isinstance(rejected, list),
+        "BLIND_BAD_STRUCT",
+        "Missing anomalies_by_phase, counts_by_lens, or holm_rejected",
+    )
 
     recounted_total = 0
     recounted_lenses: dict[str, int] = {}
+    # Collect every surviving AND holm_rejected row into its pooled per-lens family
+    pooled_by_lens: dict[str, list[tuple[dict[str, Any], bool]]] = {}
+
     for ph in phases:
         require_ok(ph in by_phase and isinstance(by_phase[ph], list), "BLIND_MISSING_PHASE", f"Missing phase list {ph}")
         for row in by_phase[ph]:
             require_ok(isinstance(row, dict), "BLIND_BAD_ROW", "Anomaly row must be a dict")
-            require_ok(row.get("replicated_anomaly") is True, "BLIND_UNREPLICATED_ROW", "Non-replicated row in surviving receipt")
-            n_conf = row.get("n_surrogates_confirm")
-            require_ok(is_exact_int(n_conf) and n_conf >= 200, "BLIND_LOW_SURROGATES", f"n_surrogates_confirm={n_conf} < 200")
-            p_holm = float(row.get("half2_p_holm", row.get("rep2_p_holm", 1.0)))
-            require_ok(0.0 < p_holm < 0.005, "BLIND_HOLM_THRESHOLD", f"Surviving row violates p_Holm < 0.005: {p_holm}")
-            # Verify exact empirical rank denominator n_conf + 1 (e.g., 799 + 1 = 800)
-            scaled_rank = p_holm * float(n_conf + 1)
-            nearest_int = round(scaled_rank)
-            require_ok(
-                nearest_int >= 1 and abs(scaled_rank - float(nearest_int)) <= 2e-3,
-                "BLIND_NONINTEGER_EMPIRICAL_RANK",
-                f"p_Holm={p_holm} incompatible with empirical denominator {n_conf + 1}",
-            )
             lens = str(row.get("lens", ""))
             require_ok(len(lens) > 0, "BLIND_EMPTY_LENS", "Missing lens identifier")
+            pooled_by_lens.setdefault(lens, []).append((row, True))
             recounted_lenses[lens] = recounted_lenses.get(lens, 0) + 1
             recounted_total += 1
 
+    for row in rejected:
+        require_ok(isinstance(row, dict), "BLIND_BAD_ROW", "Rejected row must be a dict")
+        lens = str(row.get("lens", ""))
+        require_ok(len(lens) > 0, "BLIND_EMPTY_LENS", "Missing lens identifier in holm_rejected")
+        pooled_by_lens.setdefault(lens, []).append((row, False))
+
+    summary_obj = receipt.get("pooled_lens_family_summary")
+    require_ok(
+        isinstance(summary_obj, dict) and set(summary_obj.keys()) == set(pooled_by_lens.keys()),
+        "BLIND_SUMMARY_MISMATCH",
+        "pooled_lens_family_summary missing or lens key set mismatch",
+    )
+
+    # Full exact step-down Holm-Bonferroni recomputation per pooled lens family
+    for lens, items in pooled_by_lens.items():
+        fam_n = len(items)
+        raw_pvals: list[float] = []
+        for row, _ in items:
+            n_conf = row.get("n_surrogates_confirm")
+            require_ok(is_exact_int(n_conf) and n_conf >= 200, "BLIND_LOW_SURROGATES", f"n_surrogates_confirm={n_conf} < 200")
+            raw_p = _extract_raw_confirm_p(row)
+            scaled_raw = raw_p * float(n_conf + 1)
+            nearest_raw = round(scaled_raw)
+            require_ok(
+                nearest_raw >= 1 and abs(scaled_raw - float(nearest_raw)) <= 2e-3,
+                "BLIND_NONINTEGER_EMPIRICAL_RANK",
+                f"raw_p={raw_p} incompatible with empirical denominator {n_conf + 1}",
+            )
+            raw_pvals.append(raw_p)
+
+        exp_holm_list = holm_bonferroni_list(raw_pvals)
+        for (row, is_surviving), exp_holm in zip(items, exp_holm_list):
+            require_ok(
+                row.get("holm_family") == lens and row.get("holm_family_size") == fam_n,
+                "BLIND_HOLM_FAMILY_MISMATCH",
+                f"Row holm_family/size mismatch for lens {lens} (expected size {fam_n})",
+            )
+            stored_holm = float(row.get("half2_p_holm", row.get("rep2_p_holm", 1.0)))
+            require_ok(
+                abs(stored_holm - exp_holm) <= 1e-6,
+                "BLIND_HOLM_RECOMPUTE_MISMATCH",
+                f"Lens {lens} stored half2_p_holm={stored_holm} != recomputed pooled Holm {exp_holm}",
+            )
+            passes_holm = exp_holm < 0.005
+            require_ok(
+                passes_holm == is_surviving and (row.get("replicated_anomaly") is is_surviving),
+                "BLIND_HOLM_GATE_MISMATCH",
+                f"Lens {lens} survival/replicated_anomaly contradicts recomputed p_Holm={exp_holm}",
+            )
+
+        s_entry = summary_obj[lens]
+        n_surv_lens = recounted_lenses.get(lens, 0)
+        require_ok(
+            isinstance(s_entry, dict)
+            and s_entry.get("family_size") == fam_n
+            and s_entry.get("surviving_count") == n_surv_lens
+            and s_entry.get("rejected_count") == fam_n - n_surv_lens
+            and "min_raw_p" in s_entry
+            and abs(float(s_entry["min_raw_p"]) - min(raw_pvals)) <= 1e-6
+            and "min_p_holm" in s_entry
+            and abs(float(s_entry["min_p_holm"]) - min(exp_holm_list)) <= 1e-6,
+            "BLIND_SUMMARY_MISMATCH",
+            f"pooled_lens_family_summary mismatch for lens {lens}",
+        )
+
+    if expected_cert_payload_sha256 == EXPECTED_LIVE_CERT_PAYLOAD_SHA256:
+        recomputed_family_sizes = {lens: len(items) for lens, items in pooled_by_lens.items()}
+        require_ok(
+            recomputed_family_sizes == EXPECTED_POOLED_LENS_FAMILY_SIZES,
+            "BLIND_FAMILY_SIZE_PIN_MISMATCH",
+            "Pooled per-lens tested candidate counts do not match pinned Track S113 family sizes",
+        )
+        require_ok(
+            receipt.get("source_phase_json_sha256s") == EXPECTED_SOURCE_PHASE_JSON_SHA256S,
+            "BLIND_PHASE_JSON_PIN_MISMATCH",
+            "Blind receipt source_phase_json_sha256s does not match pinned phase JSON digests",
+        )
+
     require_ok(receipt.get("total_surviving_anomalies") == recounted_total, "BLIND_TOTAL_MISMATCH", "total_surviving_anomalies mismatch")
+    require_ok(receipt.get("total_holm_rejected") == len(rejected), "BLIND_REJECTED_TOTAL_MISMATCH", "total_holm_rejected mismatch")
+    require_ok(
+        receipt.get("total_candidates_evaluated") == recounted_total + len(rejected),
+        "BLIND_CANDIDATE_TOTAL_MISMATCH",
+        "total_candidates_evaluated mismatch",
+    )
     require_ok(counts_by_lens == recounted_lenses, "BLIND_LENS_COUNTS_MISMATCH", "counts_by_lens mismatch")
-    return {"ok": True, "total_surviving_anomalies": recounted_total, "phases": len(phases)}
+    return {
+        "ok": True,
+        "total_surviving_anomalies": recounted_total,
+        "holm_rejected": len(rejected),
+        "phases": len(phases),
+        "receipt_payload_sha256": exp_rsha,
+    }
 
 
 def main(argv: list[str] | tuple[str, ...] | None = None) -> int:
@@ -735,7 +947,12 @@ def main(argv: list[str] | tuple[str, ...] | None = None) -> int:
     if blind_path is not None:
         prereg_md = cert_path.resolve().parent / "PREREG_S113_MULTISENSOR_SILICON_PHYSICS.md"
         blind_obj = load_strict_json_file(blind_path)
-        blind_res = verify_blind_receipt_dict(blind_obj, prereg_md if prereg_md.is_file() else None)
+        blind_res = verify_blind_receipt_dict(
+            blind_obj,
+            prereg_md if prereg_md.is_file() else None,
+            expected_cert_payload_sha256=cert_res["payload_sha256"],
+            expected_manifest_digests=cert["payload"].get("manifest_digests"),
+        )
 
     out = {
         "ok": True,
@@ -743,6 +960,8 @@ def main(argv: list[str] | tuple[str, ...] | None = None) -> int:
         "certificate_sha256": cert_res["certificate_sha256"],
         "verdict_summary": cert_res["verdict_summary"],
         "blind_surviving_anomalies": blind_res["total_surviving_anomalies"] if blind_res else None,
+        "blind_holm_rejected": blind_res["holm_rejected"] if blind_res else None,
+        "blind_receipt_payload_sha256": blind_res["receipt_payload_sha256"] if blind_res else None,
     }
     if args.json:
         print(canonical_json(out))

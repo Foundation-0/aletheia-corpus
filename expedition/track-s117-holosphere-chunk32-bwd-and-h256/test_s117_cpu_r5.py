@@ -63,7 +63,7 @@ class TestS117CpuR5(unittest.TestCase):
         self.assertLess(res["mask4816_s31_norm_err"], 1e-10)
         self.assertEqual(res["mask4816_cross_branch_bleed"], 0.0)
 
-    def test_05_a16_secded_canary_and_w10_obs_60_woodbury_bwd_parity(self) -> None:
+    def test_05_a16_secded_canary_w10_obs_60_and_fwht256_tied_lm_head(self) -> None:
         sec = ref.verify_a16_secded_canary()
         self.assertEqual(sec["valid_codewords"], 2048)
         self.assertEqual(sec["single_bit_flips_corrected"], 32768)
@@ -73,6 +73,11 @@ class TestS117CpuR5(unittest.TestCase):
         self.assertTrue(w60["pow_gamma_zero_safe"])
         self.assertLess(w60["max_diff_vs_ref"]["choice_a_4224B"], 1e-13)
         self.assertLess(w60["max_diff_vs_ref"]["choice_b_6336B"], 1e-13)
+
+        fwht = ref.verify_fwht256_tied_lm_head_and_swar_lsb4()
+        self.assertEqual(fwht["swar_lsb4_patterns_verified"], 16)
+        self.assertLess(fwht["fwht256_vs_dense_max_err"], 1e-12)
+        self.assertEqual(fwht["lm_head_weight_vram_bytes"], 0)
 
     def test_06_track_a_t8192_vram_budget_blueprint_and_refusals(self) -> None:
         bud = track_a.estimate_t8192_vram_budget()
@@ -99,10 +104,10 @@ class TestS117CpuR5(unittest.TestCase):
             track_a.estimate_t8192_vram_budget(seq_len=100, chunk_size=32)
         self.assertEqual(ctx_c.exception.code, "BAD_CHUNK")
 
-    def test_07_ptxas_10_kernel_zero_spill_receipt_and_refusal_controls(self) -> None:
+    def test_07_ptxas_11_kernel_zero_spill_receipt_and_refusal_controls(self) -> None:
         res = ref.verify_ptxas_receipt(TRACK_DIR)
-        self.assertEqual(res["total_kernels"], 10)
-        self.assertEqual(res["zero_spill_kernels"], 10)
+        self.assertEqual(res["total_kernels"], 11)
+        self.assertEqual(res["zero_spill_kernels"], 11)
         self.assertLessEqual(res["fused_4imma_registers"], 64)
         self.assertEqual(res["fused_4imma_smem_bytes"], 1056)
         self.assertLessEqual(res["bwd_choice_a_registers"], 128)
@@ -112,11 +117,16 @@ class TestS117CpuR5(unittest.TestCase):
         self.assertLessEqual(res["uniform_cell_16warp_d512_registers"], 75)
         self.assertLessEqual(res["uniform_cell_16warp_d512_smem_bytes"], 10240)
         self.assertEqual(res["uniform_cell_16warp_d512_red_sys"], 1)
+        self.assertLessEqual(res["uniform_cell_16warp_d512_v2_registers"], 75)
+        self.assertLessEqual(res["uniform_cell_16warp_d512_v2_smem_bytes"], 16384)
+        self.assertEqual(res["uniform_cell_16warp_d512_v2_idp4a"], 16)
+        self.assertEqual(res["uniform_cell_16warp_d512_v2_red_sys"], 1)
         self.assertEqual(res["sass_LDL"], 0)
         self.assertEqual(res["sass_STL"], 0)
         self.assertEqual(res["sass_ATOMG_GPU"], 0)
         self.assertEqual(res["sass_MEMBAR_GL"], 0)
-        self.assertEqual(res["sass_RED_SYS"], 1)
+        self.assertEqual(res["sass_RED_SYS"], 2)
+        self.assertEqual(res["sass_IDP4A"], 16)
         self.assertGreaterEqual(res["sass_IMMA_16832"], 6)
         self.assertGreaterEqual(res["sass_FMNMX"], 8)
         self.assertGreaterEqual(res["sass_MUFU_LG2"], 2)

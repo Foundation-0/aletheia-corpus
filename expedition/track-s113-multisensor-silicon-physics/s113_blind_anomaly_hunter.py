@@ -16,6 +16,7 @@ safeguards:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -63,6 +64,188 @@ def wait_for_capture_quiet(max_wait_s: float = 120.0) -> bool:
             return False
         time.sleep(0.5)
     return True
+
+
+def _extract_raw_confirm_p(row: dict[str, Any]) -> float:
+    """Return the raw Half-2 empirical confirm p-value for a blind-hunter row."""
+    for key in ("half2_p_surr", "half2_p_shift", "half2_p_iaaft", "rep2_p_iaaft", "rep2_p"):
+        if key in row and row[key] is not None:
+            return float(row[key])
+    raise ValueError(f"Missing raw Half-2 confirm p field in row: {sorted(row.keys())}")
+
+
+def _passes_secondary_effect_gate(row: dict[str, Any]) -> bool:
+    """Evaluate non-p-value Half-1/Half-2 effect-size and sign criteria from raw row fields."""
+    lens = str(row.get("lens", ""))
+    if lens == "A3_TIME_REVERSAL_ASYMMETRY" and "same_sign_replicated" in row and "half2_z_iaaft" in row:
+        return bool(row["same_sign_replicated"]) and float(row["half2_z_iaaft"]) >= 3.5
+    if lens == "A3_POST_LOAD_AFTERGLOW" and "rep2_z_iaaft" in row:
+        return float(row["rep2_z_iaaft"]) >= 3.5
+    if lens in (
+        "A1_BICOHERENCE",
+        "A1_SLOW_TO_ULTRASONIC_PAC",
+        "A2_CHIRAL_4X4_CSD",
+        "A7_NONLINEAR_RESIDUAL_COPULA_MI",
+        "A7_TAKENS_NONLINEAR_PREDICTABILITY",
+    ) and "half2_z_iaaft" in row:
+        return float(row["half2_z_iaaft"]) >= 3.5
+    if lens in ("A4_2D_SPATIAL_WAVE_PEAK", "A4_SYNCHRONIZED_MULTIPIXEL_BURSTS") and "half2_z_surr" in row:
+        return float(row["half2_z_surr"]) >= 4.0
+    if lens == "A4_PERSISTENT_TELEGRAPHER_PIXELS" and "half2_z_surr" in row and "half2_locked_excess_kurtosis" in row:
+        return float(row["half2_z_surr"]) >= 4.0 and float(row["half2_locked_excess_kurtosis"]) >= 1.0
+    if lens == "A4_INVERTED_SHOT_NOISE_VARIANCE" and "half2_z_surr" in row and "half2_off_over_on_var_ratio" in row:
+        return float(row["half2_z_surr"]) >= 4.0 and float(row["half2_off_over_on_var_ratio"]) > 2.0
+    if lens == "A5_RARE_EVENT_COINCIDENCE" and "half2_z_shift" in row:
+        return float(row["half2_z_shift"]) >= 3.5
+    if lens == "A6_UNINVITED_SPECTRAL_LINE" and "half2_z_surr" in row and "half2_prominence_x_median" in row:
+        return float(row["half2_z_surr"]) >= 4.0 and float(row["half2_prominence_x_median"]) >= 5.0
+    if (
+        lens == "A2_TDOA_COCYCLE_AND_HOLONOMY"
+        and "half1_phase_holonomy_rad" in row
+        and "half2_phase_holonomy_rad" in row
+        and "half2_cocycle_defect_us" in row
+        and "half2_z_surr" in row
+    ):
+        same_hol = float(row["half1_phase_holonomy_rad"]) * float(row["half2_phase_holonomy_rad"]) > 0.0
+        return (same_hol or abs(float(row["half2_cocycle_defect_us"])) >= 20.0) and float(row["half2_z_surr"]) >= 3.5
+    if lens == "A1_CPU_GPU_INTERMODULATION" and "half1_prominence_x_median" in row and "half2_z_surr" in row:
+        return float(row["half1_prominence_x_median"]) >= 3.5 and float(row["half2_z_surr"]) >= 4.0
+    return bool(row.get("replicated_anomaly", True))
+
+
+def extract_phase_tested_candidates(res: dict[str, Any]) -> list[dict[str, Any]]:
+    """Collect every Half-2-tested candidate across all lenses and subphases of a phase result."""
+    collected: list[dict[str, Any]] = []
+
+    def _collect_lenses(lenses_obj: Any, subphase_tag: str | None = None) -> None:
+        if not isinstance(lenses_obj, dict):
+            return
+        for lens_val in lenses_obj.values():
+            if not isinstance(lens_val, dict):
+                continue
+            for list_key in ("tested_candidates", "cocycle_probes", "intermod_probes"):
+                rows = lens_val.get(list_key)
+                if not isinstance(rows, list):
+                    continue
+                for row in rows:
+                    if isinstance(row, dict):
+                        cloned = json.loads(json.dumps(row))
+                        if subphase_tag is not None and "subphase" not in cloned:
+                            cloned["subphase"] = subphase_tag
+                        collected.append(cloned)
+
+    if isinstance(res.get("lenses"), dict):
+        _collect_lenses(res["lenses"])
+    elif isinstance(res.get("subphases"), dict):
+        for sub_key, sub_val in res["subphases"].items():
+            if isinstance(sub_val, dict):
+                _collect_lenses(sub_val.get("lenses"), subphase_tag=str(sub_key))
+    return collected
+
+
+def _apply_lens_family_holm(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Apply Holm-Bonferroni across each lens family and return only rows surviving
+    p_Holm < 0.005. Raw surrogate p is never reported as Holm."""
+    fams: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        fams.setdefault(str(row.get("lens", "")), []).append(row)
+    surviving: list[dict[str, Any]] = []
+    for lens, members in fams.items():
+        pvals = [_extract_raw_confirm_p(m) for m in members]
+        adj = holm_bonferroni(pvals)
+        for m, a in zip(members, adj):
+            m["half2_p_holm"] = round(a, 8)
+            if "rep2_p_holm" in m:
+                m["rep2_p_holm"] = round(a, 8)
+            m["holm_family"] = lens
+            m["holm_family_size"] = len(members)
+            if a < 0.005 and _passes_secondary_effect_gate(m):
+                m["replicated_anomaly"] = True
+                surviving.append(m)
+            else:
+                m["replicated_anomaly"] = False
+    return surviving
+
+
+def apply_pooled_lens_family_holm(
+    phase_order: list[str],
+    rows_by_phase: dict[str, list[dict[str, Any]]],
+) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]], dict[str, int], dict[str, Any], dict[str, Any]]:
+    """Apply exact step-down Holm-Bonferroni pooled per lens across ALL analyzed phases.
+
+    Input rows_by_phase must contain every Half-2-tested candidate per phase (not pre-filtered
+    first-stage survivors). Returns (surviving_by_phase, holm_rejected, counts_by_lens,
+    pooled_summary, per_phase_diag).
+    """
+    tagged: list[tuple[str, dict[str, Any]]] = []
+    for ph in phase_order:
+        for row in rows_by_phase.get(ph, []):
+            cloned = json.loads(json.dumps(row))
+            cloned["phase"] = ph
+            tagged.append((ph, cloned))
+
+    # 1. Exact per-(phase, lens) diagnostic reference over all Half-2-tested candidates in (phase, lens)
+    per_phase_fams: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for ph, row in tagged:
+        per_phase_fams.setdefault((ph, str(row.get("lens", ""))), []).append(row)
+    per_phase_surv_by_lens: dict[str, int] = {}
+    for (_, lens), members in per_phase_fams.items():
+        adj_ph = holm_bonferroni([_extract_raw_confirm_p(m) for m in members])
+        n_ok = sum(1 for m, a in zip(members, adj_ph) if a < 0.005 and _passes_secondary_effect_gate(m))
+        if n_ok > 0:
+            per_phase_surv_by_lens[lens] = per_phase_surv_by_lens.get(lens, 0) + n_ok
+    non_rts_burst = {
+        k: v
+        for k, v in per_phase_surv_by_lens.items()
+        if k not in ("A4_PERSISTENT_TELEGRAPHER_PIXELS", "A4_SYNCHRONIZED_MULTIPIXEL_BURSTS")
+    }
+    per_phase_diag = {
+        "scope": "per_phase_and_lens_diagnostic_only",
+        "total_surviving_all_lenses": sum(per_phase_surv_by_lens.values()),
+        "total_surviving_excluding_a4_rts_burst": sum(non_rts_burst.values()),
+        "surviving_by_lens": dict(sorted(per_phase_surv_by_lens.items())),
+    }
+
+    # 2. Primary pooled per-lens Holm across ALL Half-2-tested candidates in ALL phases
+    pooled_fams: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    for ph, row in tagged:
+        pooled_fams.setdefault(str(row.get("lens", "")), []).append((ph, row))
+
+    surviving_by_phase: dict[str, list[dict[str, Any]]] = {ph: [] for ph in phase_order}
+    holm_rejected: list[dict[str, Any]] = []
+    counts_by_lens: dict[str, int] = {}
+    pooled_summary: dict[str, Any] = {}
+
+    for lens in sorted(pooled_fams.keys()):
+        items = pooled_fams[lens]
+        raw_pvals = [_extract_raw_confirm_p(row) for _, row in items]
+        adj_pvals = holm_bonferroni(raw_pvals)
+        n_surv = 0
+        n_rej = 0
+        for (ph, row), a in zip(items, adj_pvals):
+            row["half2_p_holm"] = round(a, 8)
+            if "rep2_p_holm" in row:
+                row["rep2_p_holm"] = round(a, 8)
+            row["holm_family"] = lens
+            row["holm_family_size"] = len(items)
+            if a < 0.005 and _passes_secondary_effect_gate(row):
+                row["replicated_anomaly"] = True
+                surviving_by_phase[ph].append(row)
+                counts_by_lens[lens] = counts_by_lens.get(lens, 0) + 1
+                n_surv += 1
+            else:
+                row["replicated_anomaly"] = False
+                holm_rejected.append(row)
+                n_rej += 1
+        pooled_summary[lens] = {
+            "family_size": len(items),
+            "min_raw_p": round(min(raw_pvals), 8),
+            "min_p_holm": round(min(adj_pvals), 8),
+            "surviving_count": n_surv,
+            "rejected_count": n_rej,
+        }
+
+    return surviving_by_phase, holm_rejected, dict(sorted(counts_by_lens.items())), pooled_summary, per_phase_diag
 
 
 def holm_bonferroni(pvals: list[float]) -> list[float]:
@@ -873,6 +1056,8 @@ def _analyze_2d_stack_blind(
             "half2_locked_excess_kurtosis": round(obs_k2, 4),
             "half2_random_px_mean_kurtosis": round(muk, 4),
             "half2_p_surr": round(pk, 6),
+            # raw p only here; lens-family Holm-Bonferroni is applied in main()'s post-pass
+            # (never store raw p as half2_p_holm in a multi-member family)
             "half2_p_holm": round(pk, 6),
             "half2_z_surr": round(zk, 2),
             "n_surrogates_confirm": n_confirm,
@@ -911,6 +1096,7 @@ def _analyze_2d_stack_blind(
             "half2_sub_obs": round(obs_sub, 6),
             "half2_surr_mean": round(mub, 6),
             "half2_p_surr": round(pb, 6),
+            # raw p only here; lens-family Holm-Bonferroni is applied in main()'s post-pass
             "half2_p_holm": round(pb, 6),
             "half2_z_surr": round(zb, 2),
             "n_surrogates_confirm": n_confirm,
@@ -2156,10 +2342,99 @@ def analyze_phase(track_dir: Path, phase: str, seed: int = 20261125, polite: boo
     return merged
 
 
+def _canonical_json(obj: Any) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def finalize_pooled_blind_receipt(
+    phase_order: list[str],
+    raw_rows_by_phase: dict[str, list[dict[str, Any]]],
+    *,
+    source_phase_manifests_sha256: dict[str, str],
+    source_phase_json_sha256s: dict[str, str],
+    certificate_payload_sha256: str | None = None,
+    generated_utc: str | None = None,
+) -> dict[str, Any]:
+    """Assemble and hash-seal the pooled lens-family Holm blind-discovery receipt."""
+    surviving_by_phase, holm_rejected, counts_by_lens, pooled_summary, per_phase_diag = (
+        apply_pooled_lens_family_holm(phase_order, raw_rows_by_phase)
+    )
+    total_surv = sum(len(v) for v in surviving_by_phase.values())
+    total_rej = len(holm_rejected)
+
+    min_pooled_holm = min((v["min_p_holm"] for v in pooled_summary.values()), default=1.0)
+    unsigned: dict[str, Any] = {
+        "prereg_amendment": "PREREG-S113-AMENDMENT1",
+        "parent_prereg_sha256": "cebe48326461ef048c6e8ccfb51f76f661f33b44c32d7e0178777d2ad8221e67",
+        "generated_utc": generated_utc or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "holm_family_scope": "pooled_across_all_phases",
+        "holm_candidate_universe": "all_half2_tested_candidates",
+        "holm_family_note": (
+            "Step-down Holm-Bonferroni is applied across each lens family pooled over ALL Half-2-tested "
+            "candidates (tested_candidates + cocycle_probes + intermod_probes, unfiltered by Half-2 significance) "
+            f"across all {len(phase_order)} analyzed phases ({len(pooled_summary)} lens families, "
+            f"{total_surv + total_rej} total Half-2-tested hypotheses). At N_confirm=799 (empirical floor "
+            "p_min=1/800=0.00125), any lens family with m>=4 has minimum possible Holm p >= 4/800 = 0.005 "
+            f"and cannot clear p_Holm < 0.005. Under the full tested candidate universe, {total_surv} rows "
+            f"survive pooled p_Holm < 0.005 (smallest pooled min_p_holm={min_pooled_holm:.6f}) and "
+            f"{total_rej} Half-2-tested candidates are recorded in holm_rejected. For transparency, "
+            "per_phase_lens_holm_diagnostic also reports per-(phase, lens) Holm counts over the same "
+            f"unfiltered tested candidates ({per_phase_diag['total_surviving_all_lenses']} across all lenses; "
+            f"{per_phase_diag['total_surviving_excluding_a4_rts_burst']} excluding A4 RTS/burst rows)."
+        ),
+        "phase_e_reentry_caveat": (
+            "PREREG-S113-AMENDMENT1 specified that surviving blind anomalies should immediately trigger "
+            "targeted Phase-E confirmatory probes before the 2026-11-25T14:44:00Z sensor shutoff. In practice, "
+            "per-phase blind-hunter execution finished after shutoff (14:50:09Z-15:17:54Z), and Phases E1/E2 "
+            "targeted H1/H3/H4 physics probes rather than blind-hunter triggers; the Phase-E re-entry rule was "
+            "therefore not executed from blind-hunter survivors."
+        ),
+        "sigma_framing_note": (
+            "All z (sigma) values in this receipt are parametric extrapolations (obs - mean_surr) / sd_surr "
+            "from the surrogate sample, NOT empirical tail probabilities; at N_confirm=799 the empirical "
+            "p-value floor is strictly 1/800 = 0.00125."
+        ),
+        "reproducibility_scope": (
+            "Raw physical captures and binary telemetry arrays are NOT shipped in this repository (AV=0 "
+            "privacy-preserving policy). Raw per-phase physical anomaly rows are therefore not independently "
+            "reproducible from the repository alone; pooled lens-family Holm-Bonferroni recomputation, "
+            "receipt cryptographic binding, and synthetic positive/null lens tests ARE independently reproducible."
+        ),
+        "phases_analyzed": list(phase_order),
+        "total_candidates_evaluated": total_surv + total_rej,
+        "total_surviving_anomalies": total_surv,
+        "total_holm_rejected": total_rej,
+        "counts_by_lens": counts_by_lens,
+        "pooled_lens_family_summary": pooled_summary,
+        "per_phase_lens_holm_diagnostic": per_phase_diag,
+        "source_phase_manifests_sha256": dict(sorted(source_phase_manifests_sha256.items())),
+        "source_phase_json_sha256s": dict(sorted(source_phase_json_sha256s.items())),
+        "anomalies_by_phase": surviving_by_phase,
+        "holm_rejected": holm_rejected,
+    }
+    if certificate_payload_sha256 is not None:
+        unsigned["certificate_payload_sha256"] = certificate_payload_sha256
+
+    receipt = dict(unsigned)
+    receipt["receipt_payload_sha256"] = _sha256_text(_canonical_json(unsigned))
+    return receipt
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(description="PREREG-S113-AMENDMENT1 Blind Residual & Non-Textbook Anomaly Hunter")
+    ap = argparse.ArgumentParser(description="PREREG-S113-AMENDMENT1 Blind Residual Exploratory Pattern Hunter")
     ap.add_argument("--track-dir", type=Path, default=Path(__file__).resolve().parent)
     ap.add_argument("--phases", nargs="+", default=["IDLE", "A", "B", "C", "D", "E1", "E2"])
+    ap.add_argument("--from-phase-jsons", action="store_true", help="Offline re-aggregation from existing data/s113_blind_anomalies_phase_*.json (zero sensor/AV reads)")
+    ap.add_argument("--certificate", type=Path, default=None, help="Optional S113 certificate JSON whose payload_sha256 binds this receipt")
+    ap.add_argument("--out", type=Path, default=None, help="Optional explicit output path for s113_blind_anomalies_receipt.json")
     ap.add_argument("--polite", action="store_true", help="Lower CPU priority (nice 15) and yield during active capture")
     ap.add_argument("--max-wait-s", type=float, default=90.0)
     args = ap.parse_args()
@@ -2171,41 +2446,58 @@ def main() -> int:
             pass
 
     track_dir = args.track_dir.resolve()
-    summary: dict[str, Any] = {
-        "prereg_amendment": "PREREG-S113-AMENDMENT1",
-        "parent_prereg_sha256": "cebe48326461ef048c6e8ccfb51f76f661f33b44c32d7e0178777d2ad8221e67",
-        "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "phases_analyzed": [],
-        "total_surviving_anomalies": 0,
-        "counts_by_lens": {},
-        "anomalies_by_phase": {},
-    }
+    phase_order: list[str] = []
+    raw_rows_by_phase: dict[str, list[dict[str, Any]]] = {}
+    manifest_shas: dict[str, str] = {}
+    phase_json_shas: dict[str, str] = {}
 
     for ph in args.phases:
+        ph_up = ph.upper()
         mfile = track_dir / f"phase_{ph.lower()}_manifest.json"
         if not mfile.is_file():
             continue
-        if args.polite:
-            wait_for_capture_quiet(args.max_wait_s)
-        res = analyze_phase(track_dir, ph, polite=args.polite, max_wait_s=args.max_wait_s)
-        summary["phases_analyzed"].append(ph.upper())
-        summary["anomalies_by_phase"][ph.upper()] = res["all_surviving_anomalies"]
-        summary["total_surviving_anomalies"] += res["n_surviving_anomalies"]
-        for anom in res["all_surviving_anomalies"]:
-            lk = str(anom.get("lens", "UNKNOWN"))
-            summary["counts_by_lens"][lk] = summary["counts_by_lens"].get(lk, 0) + 1
-        print(
-            f"[BLIND HUNTER] Phase {ph.upper():4s} | elapsed={res['elapsed_s']:5.2f}s | "
-            f"surviving_anomalies={res['n_surviving_anomalies']}",
-            flush=True,
-        )
-        for anom in res["all_surviving_anomalies"]:
-            print(f"  -> {json.dumps(anom, sort_keys=True)}", flush=True)
+        manifest_shas[f"phase_{ph.lower()}_manifest_sha256"] = _sha256_bytes(mfile.read_bytes())
+        pjson = track_dir / "data" / f"s113_blind_anomalies_phase_{ph.lower()}.json"
+        if args.from_phase_jsons:
+            _require(pjson.is_file(), f"Missing offline phase JSON: {pjson.name}")
+            res = json.loads(pjson.read_text(encoding="utf-8"))
+        else:
+            if args.polite:
+                wait_for_capture_quiet(args.max_wait_s)
+            res = analyze_phase(track_dir, ph, polite=args.polite, max_wait_s=args.max_wait_s)
+        phase_json_shas[f"phase_{ph.lower()}_json_sha256"] = _sha256_bytes(pjson.read_bytes())
+        phase_order.append(ph_up)
+        raw_rows_by_phase[ph_up] = extract_phase_tested_candidates(res)
 
-    (track_dir / "data").mkdir(parents=True, exist_ok=True)
-    summary_text = json.dumps(summary, indent=2, sort_keys=False) + "\n"
-    (track_dir / "data" / "s113_blind_anomalies_summary.json").write_text(summary_text, encoding="utf-8")
-    (track_dir / "s113_blind_anomalies_receipt.json").write_text(summary_text, encoding="utf-8")
+    cert_payload_sha: str | None = None
+    if args.certificate is not None:
+        cert_obj = json.loads(args.certificate.read_text(encoding="utf-8"))
+        cert_payload_sha = str(cert_obj["payload_sha256"])
+
+    receipt = finalize_pooled_blind_receipt(
+        phase_order,
+        raw_rows_by_phase,
+        source_phase_manifests_sha256=manifest_shas,
+        source_phase_json_sha256s=phase_json_shas,
+        certificate_payload_sha256=cert_payload_sha,
+    )
+
+    print(
+        f"[BLIND HUNTER] Pooled Lens-Family Holm | phases={len(phase_order)} | "
+        f"candidates={receipt['total_candidates_evaluated']} | "
+        f"surviving={receipt['total_surviving_anomalies']} | "
+        f"holm_rejected={receipt['total_holm_rejected']} | "
+        f"receipt_payload_sha256={receipt['receipt_payload_sha256']}",
+        flush=True,
+    )
+
+    summary_text = json.dumps(receipt, indent=2, sort_keys=False) + "\n"
+    if args.out is not None:
+        args.out.write_text(summary_text, encoding="utf-8")
+    else:
+        (track_dir / "data").mkdir(parents=True, exist_ok=True)
+        (track_dir / "data" / "s113_blind_anomalies_summary.json").write_text(summary_text, encoding="utf-8")
+        (track_dir / "s113_blind_anomalies_receipt.json").write_text(summary_text, encoding="utf-8")
     return 0
 
 

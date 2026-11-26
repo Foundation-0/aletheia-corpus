@@ -270,19 +270,24 @@ if HAS_TORCH:
             self.w_k = nn.Linear(d_model, d_model, bias=False)
             self.w_v = nn.Linear(d_model, d_model, bias=False)
             self.cayley_head = BoundedCayleySU2Head(d_model, self.n_q, r_max=1.5)
+            # Dedicated Lie-algebra generator for the relational macro-definition prefix scan U_pre
+            # so U_pre macro writes and U_exec local generators never fight over shared Cayley weights.
+            self.cayley_ring = BoundedCayleySU2Head(d_model, self.n_q, r_max=1.5)
             self.decay_logit = nn.Parameter(torch.zeros(n_heads, 1))
             self.logit_scale = nn.Parameter(torch.tensor(math.sqrt(float(d_model))))
 
             # Learned operator-routing gate (0 hardcoded positions!):
-            #   0 -> direct local dq_exec_raw = cayley_head(x) (RAW(g) / BIND -> I on U_exec!)
-            #   1 -> retrieved relational macro Delta_U = U_pre[tau1]*conj(U_pre[tau0]) from V_ring!
+            #   0 -> direct local dq_exec_raw = cayley_head(x) (RAW(g) / BIND -> I on U_exec)
+            #   1 -> retrieved relational macro Delta_U = U_pre[tau1]*conj(U_pre[tau0]) from V_ring
             self.w_gate_kv = nn.Linear(d_model, 1, bias=True)
             nn.init.zeros_(self.w_gate_kv.weight)
             nn.init.constant_(self.w_gate_kv.bias, -1.0)
 
             # Analytical CS-08 <= 0.5% non-embedding param match vs A0/A3/A4/A5!
             so3_dim = self.n_q * 9
-            target_tail = 2 * d_model * d_model + d_model * self.num_classes - ((d_model + 1) + 1)
+            cayley_ring_params = d_model * (self.n_q * 3) + (self.n_q * 3)
+            used_extra = (d_model + 1) + 1 + cayley_ring_params
+            target_tail = 2 * d_model * d_model + d_model * self.num_classes - used_extra
             d_so3 = max(16, int(round(target_tail / float(so3_dim + d_model + self.num_classes))))
             self.w_so3 = nn.Linear(so3_dim, d_so3, bias=False)
             self.w_sfast_proj = nn.Linear(d_model, d_so3, bias=False)
@@ -313,10 +318,10 @@ if HAS_TORCH:
             if kv_window is not None and kv_window < seq_len:
                 causal_ok = causal_ok & ((idx_t.unsqueeze(1) - idx_t.unsqueeze(0)) < kv_window)
 
-            # 1. Decoupled macro-definition left-action scan U_pre from W_v(x) -> relational Delta_U in V_ring!
-            #    BIND tokens write true non-identity macro operators q(g) into U_pre while keeping
-            #    dq_exec_raw = cayley_head(x) free to emit identity I on the main execution scan!
-            dq_ring_step = self.cayley_head(v_flat)  # [B, T, n_q, 4] exact unit quaternions
+            # 1. Decoupled macro-definition left-action scan U_pre from cayley_ring(W_v(x)) -> Delta_U in V_ring!
+            #    Northern-hemisphere canonicalization (w >= 0) removes ±q double-cover sign cancellation
+            #    while preserving 100% of SO(3) including 180-deg involutions (w == 0).
+            dq_ring_step = self.cayley_ring(v_flat)  # [B, T, n_q, 4] exact unit quaternions
             u_pre = _torch_parallel_su2_left_scan(dq_ring_step)  # [B, T, n_q, 4]
             span = self.macro_span
             u_ident = torch.zeros(bsz, span, self.n_q, 4, device=x.device, dtype=x.dtype)
@@ -324,6 +329,7 @@ if HAS_TORCH:
             u_pre_prev = torch.cat([u_ident, u_pre[:, :-span]], dim=1) if seq_len > span else u_ident[:, :seq_len]
             # Gauge-invariant relational macro holonomy: Delta_U_tau = U_pre[tau] * conj(U_pre[tau - span])!
             delta_u_vring = F.normalize(_torch_q_mul(u_pre, _torch_q_conj(u_pre_prev)), p=2, dim=-1, eps=1e-6)
+            delta_u_vring = torch.where(delta_u_vring[..., :1] < 0.0, -delta_u_vring, delta_u_vring)
 
             # 2. Hard-FMNMX direct SU(2) operator retrieval with exact 4D T_{Delta_U^*} S^3 tangent STE!
             raw_kq = torch.einsum("bqhd,bkhd->bhqk", q, k) / math.sqrt(float(self.d_head))
@@ -332,13 +338,25 @@ if HAS_TORCH:
             du_ret_h, _ = HardFMNMXS3TangentSTE.apply(scores, du_ring_h, cur_beta, 0.25)
             du_ret = du_ret_h.permute(0, 2, 1, 3, 4).reshape(bsz, seq_len, self.n_q, 4)
 
-            # 3. Sign-aligned S^3 operator gating:
-            #    RAW(g)/BIND route dq_exec_raw = cayley_head(x); CALL(L_k) routes exact Delta_U_Lk!
+            # 3. Exact identity-anchored SU(2) multiplicative geodesic gating (zero antipodal cut at 180 deg!):
+            #    g_kv=0 -> dq_macro=I, dq_local=dq_exec_raw; g_kv=1 -> dq_macro=Delta_U, dq_local=I.
             dq_exec_raw = self.cayley_head(x)  # [B, T, n_q, 4]
             g_kv = torch.sigmoid(self.w_gate_kv(x)).view(bsz, seq_len, 1, 1)
-            dot_kv = (dq_exec_raw * du_ret).sum(dim=-1, keepdim=True)
-            du_ret_aligned = torch.where(dot_kv < 0.0, -du_ret, du_ret)
-            dq_eff = F.normalize((1.0 - g_kv) * dq_exec_raw + g_kv * du_ret_aligned, p=2, dim=-1, eps=1e-6)
+            du_ret_pos = torch.where(du_ret[..., :1] < 0.0, -du_ret, du_ret)
+            dq_ex_pos = torch.where(dq_exec_raw[..., :1] < 0.0, -dq_exec_raw, dq_exec_raw)
+            dq_macro = F.normalize(
+                torch.cat([(1.0 - g_kv) + g_kv * du_ret_pos[..., :1], g_kv * du_ret_pos[..., 1:]], dim=-1),
+                p=2,
+                dim=-1,
+                eps=1e-6,
+            )
+            dq_local = F.normalize(
+                torch.cat([g_kv + (1.0 - g_kv) * dq_ex_pos[..., :1], (1.0 - g_kv) * dq_ex_pos[..., 1:]], dim=-1),
+                p=2,
+                dim=-1,
+                eps=1e-6,
+            )
+            dq_eff = F.normalize(_torch_q_mul(dq_macro, dq_local), p=2, dim=-1, eps=1e-6)
 
             # 4. Exact left-action execution holonomy U_t = dq_eff_t * U_{t-1} -> ±I-invariant SO(3) + S_fast!
             u_exec = _torch_parallel_su2_left_scan(dq_eff)
@@ -547,9 +565,12 @@ def run_h16e_v3_gpu_suite(
 
     results: Dict[str, Any] = {
         "schema": "s116_h16e_v3_relational_gpu_results_v1",
-        "prereg_amendment": "PREREG-S116-AMENDMENT4-RELATIONAL-MACRO-HOLONOMY-V1",
+        "prereg_amendment": "PREREG-S116-AMENDMENT4B-STEP-PARITY-V1",
         "device": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu",
         "seeds": list(seeds),
+        "steps_ms3": int(steps_ms3),
+        "steps_ma5": int(steps_ma5),
+        "steps_m2a5": int(steps_m2a5),
         "d_model": d_model,
         "n_heads": n_heads,
         "tasks": {},
@@ -676,9 +697,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--run-h16e-v3-gpu", action="store_true")
     parser.add_argument("--out-json", default="")
     parser.add_argument("--seeds", default="42,137,2026")
-    parser.add_argument("--steps-ms3", type=int, default=1200)
+    parser.add_argument("--steps-ms3", type=int, default=2000)
     parser.add_argument("--steps-ma5", type=int, default=2000)
-    parser.add_argument("--steps-m2a5", type=int, default=1200)
+    parser.add_argument("--steps-m2a5", type=int, default=2000)
     args = parser.parse_args(argv)
     if args.cpu_preflight:
         res = run_h16e_v3_cpu_preflight()

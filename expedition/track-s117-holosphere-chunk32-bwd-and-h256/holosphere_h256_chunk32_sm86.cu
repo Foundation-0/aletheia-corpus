@@ -1207,9 +1207,9 @@ void s117_uniform_cell_16warp_d512_sm86(
     int n_layers,
     int batch_size
 ) {
-    // 8,912 B total SMEM (576 + 64 + 8,192 + 64 + 16 = 8,912 B <= 9.4 KB, 0 cross-CTA barriers!)
-    __shared__ int8_t  smem_x_s8[16][36];        //  576 B: 16-head cross-head exchange (+4 padded)
-    __shared__ float   smem_x_scale[16];         //   64 B: per-head S^31 absmax/127
+    // 9,552 B total SMEM (double-buffered smem_x_s8/scale -> 0 cross-warp WAR races, 0 cross-CTA barriers!)
+    __shared__ int8_t  smem_x_s8[2][16][36];     // 1152 B: double-buffered 16-head exchange (+4 padded)
+    __shared__ float   smem_x_scale[2][16];      //  128 B: double-buffered per-head S^31 absmax/127
     __shared__ __half  smem_kv_val[16][8][32];   // 8192 B: 16-head 1-in-8 KV-ring values
     __shared__ float   smem_ep_val[16];          //   64 B: epilogue 8-warp tournament scores
     __shared__ uint8_t smem_ep_idx[16];          //   16 B: epilogue winning byte indices
@@ -1231,8 +1231,8 @@ void s117_uniform_cell_16warp_d512_sm86(
     const float inv_sqrt32 = 0.176776695f;
     float x_i = (inj_q > 0) ? inv_sqrt32 : -inv_sqrt32;
 
-    smem_x_s8[warp_id][lane] = inj_q;
-    if (lane == 0) smem_x_scale[warp_id] = inv_sqrt32 * (1.0f / 127.0f);
+    smem_x_s8[0][warp_id][lane] = inj_q;
+    if (lane == 0) smem_x_scale[0][warp_id] = inv_sqrt32 * (1.0f / 127.0f);
 
     // Stage 8-slot KV-ring values into SMEM once per token
     #pragma unroll 1
@@ -1247,18 +1247,20 @@ void s117_uniform_cell_16warp_d512_sm86(
     float  c_st  = (1.0f - t2) * inv_t;
     float  s_st  = (2.0f * cayley_t) * inv_t;
 
-    // 2. Fused L-layer single-CTA CellOp loop (0 cross-CTA L2 barriers!)
+    // 2. Fused L-layer single-CTA CellOp loop (0 cross-CTA L2 barriers, 0 WAR races!)
     #pragma unroll 1
     for (int layer = 0; layer < n_layers; ++layer) {
+        int cur_buf = layer & 1;
+        int nxt_buf = cur_buf ^ 1;
         // A. Cayley SU(2) holonomy rotation on x_i -> x_tilde
         float3 w_s = w_su2_layer[(layer * 16 + warp_id) * 8 + spin_id];
         U_cur      = quat_nr_polish(quat_mul(cayley_su2(w_s), U_cur));
         float4 xs  = gather_spinor4(x_i, base);
         float  xt  = select_lane4(quat_mul(quat_conj(U_cur), xs), lmod4);
 
-        // B. Cross-head partner read via smem_x_s8[16][36] (butterfly partner flip per layer)
+        // B. Cross-head partner read via double-buffered smem_x_s8[cur_buf][partner]
         int   partner   = warp_id ^ (1 << (layer & 3));
-        float x_partner = float(smem_x_s8[partner][lane]) * smem_x_scale[partner];
+        float x_partner = float(smem_x_s8[cur_buf][partner][lane]) * smem_x_scale[cur_buf][partner];
         float x_mix     = 0.75f * xt + 0.25f * x_partner;
 
         // C. Per-head int8 trunk dot product + inline [16, 11, 4] LSB SECDED BER Canary
@@ -1304,7 +1306,7 @@ void s117_uniform_cell_16warp_d512_sm86(
         }
         float kv_v = __half2float(smem_kv_val[warp_id][best_slot][lane]);
 
-        // E. Cayley S^31 geodesic update + S^31 re-quant into smem_x_s8[16][36]
+        // E. Cayley S^31 geodesic update + S^31 re-quant into smem_x_s8[nxt_buf]
         float z_tot = z_slow + kv_v;
         float v_i   = z_tot - warp_sum_32(z_tot * x_i) * x_i;
         float v_inv = rsqrtf(warp_sum_32(v_i * v_i) + 1e-12f);
@@ -1312,8 +1314,8 @@ void s117_uniform_cell_16warp_d512_sm86(
 
         float amax   = warp_max_abs_32(x_i);
         float inv_sc = (amax > 1e-12f) ? (127.0f / amax) : 0.0f;
-        smem_x_s8[warp_id][lane] = quant_f32_to_s8(x_i * inv_sc);
-        if (lane == 0) smem_x_scale[warp_id] = amax * (1.0f / 127.0f);
+        smem_x_s8[nxt_buf][warp_id][lane] = quant_f32_to_s8(x_i * inv_sc);
+        if (lane == 0) smem_x_scale[nxt_buf][warp_id] = amax * (1.0f / 127.0f);
         __syncthreads();
     }
 
@@ -1322,17 +1324,305 @@ void s117_uniform_cell_16warp_d512_sm86(
     if (lmod4 == 0) U_state_io[(b_idx * 16 + warp_id) * 8 + spin_id] = U_cur;
 
     // 3. Epilogue: 23-bit finite Gumbel + 8-warp FMNMX byte argmax (warps 0..7)
+    int final_buf = n_layers & 1;
     if (warp_id < 8) {
         float logit = 0.0f;
         const float* row_w = lm_head_w + tid * 512;
         #pragma unroll 1
         for (int h = 0; h < 16; ++h) {
-            float sc_h = smem_x_scale[h];
+            float sc_h = smem_x_scale[final_buf][h];
             #pragma unroll 4
             for (int c = 0; c < 32; ++c) {
-                logit = fmaf(row_w[h * 32 + c], float(smem_x_s8[h][c]) * sc_h, logit);
+                logit = fmaf(row_w[h * 32 + c], float(smem_x_s8[final_buf][h][c]) * sc_h, logit);
             }
         }
+        float    score = logit + gumbel_23bit_finite(rng_u32[b_idx * 256 + tid], temperature);
+        uint32_t idx   = uint32_t(tid);
+        warp_fmnmx_argmax_32(score, idx);
+        if (lane == 0) {
+            smem_ep_val[warp_id] = score;
+            smem_ep_idx[warp_id] = uint8_t(idx);
+        }
+    }
+    __syncthreads();
+
+    if (warp_id == 0) {
+        float    w_val = (lane < 8) ? smem_ep_val[lane] : -3.402823466e38f;
+        uint32_t w_idx = (lane < 8) ? uint32_t(smem_ep_idx[lane]) : 256u;
+        #pragma unroll
+        for (int mask = 4; mask >= 1; mask >>= 1) {
+            float    ov = __shfl_xor_sync(0xFFFFFFFFu, w_val, mask);
+            uint32_t oi = __shfl_xor_sync(0xFFFFFFFFu, w_idx, mask);
+            float    bv = fmaxf(w_val, ov);
+            bool     take_other = (ov > w_val) || ((ov == w_val) && (oi < w_idx));
+            w_val = bv;
+            w_idx = take_other ? oi : w_idx;
+        }
+        if (lane == 0) {
+            out_byte[b_idx]  = uint8_t(w_idx);
+            out_score[b_idx] = w_val;
+        }
+    }
+}
+
+// 2-op SWAR extraction of the 4 int8 LSBs (bits 0, 8, 16, 24) into bits 0..3
+__device__ __forceinline__ uint32_t extract_lsb4_u32(uint32_t w4) {
+    return ((w4 & 0x01010101u) * 0x01020408u) >> 24;
+}
+
+// Inline 1-bit [16, 11, 4] LSB SECDED check & bit-exact repair on 4 packed int32s (16 int8 weights)
+__device__ __forceinline__ uint32_t a16_secded_fix_4words(
+    uint32_t& w0, uint32_t& w1, uint32_t& w2, uint32_t& w3
+) {
+    uint32_t w16 = extract_lsb4_u32(w0)
+                 | (extract_lsb4_u32(w1) << 4)
+                 | (extract_lsb4_u32(w2) << 8)
+                 | (extract_lsb4_u32(w3) << 12);
+    uint32_t synd = a16_secded_syndrome(w16);
+    if ((synd & 1u) != 0u) {
+        uint32_t j    = (synd >> 1) & 0xFu;
+        uint32_t mask = 1u << ((j & 3u) << 3);
+        uint32_t widx = j >> 2;
+        if (widx == 0u)      w0 ^= mask;
+        else if (widx == 1u) w1 ^= mask;
+        else if (widx == 2u) w2 ^= mask;
+        else                 w3 ^= mask;
+    }
+    return synd;
+}
+
+// ============================================================================
+// Kernel 10: Single-CTA 16-Warp d_model=512 V2 Megakernel (__dp4a + 0 B FWHT_256 LM Head!)
+//   Eliminates OBS-S117-01 bottlenecks cleanly:
+//   - Packed int32 [L, 16, 8, 32] weights -> 8 coalesced LDG.32 + 8 hardware __dp4a/layer
+//     (ZERO warp_sum_32 shuffles in trunk matvec; 1 lane = 1 full output row!)
+//   - Inline [16, 11, 4] LSB SECDED directly in registers on w0..w3 & w4..w7 (0 ballots in inner loop!)
+//     + cold __ballot_sync -> @P0 RED.E.ADD.STRONG.SYS 4 B .sys BER canary (0 PCIe traffic when clean!)
+//   - Pre-staged int8 KV-ring keys in SMEM -> parallel 1-in-8 Hard-FMNMX via __dp4a (0 global loads!)
+//   - Tied Orthonormal FWHT_256 x bent4 Zero-VRAM LM Head (0 B weight memory reads!
+//     5 in-register warp butterflies + 3 cross-warp SMEM butterflies = exact E_byte^T @ hidden!)
+//   - Supports BOTH CellOp-only (run_fwht_lm_head=0, apples-to-apples vs S116 68.22 us/tok)
+//     AND Full End-to-End (run_fwht_lm_head=1: H_256 inject + 12L CellOp + SECDED + FWHT_256 + Gumbel!)
+// ============================================================================
+
+__global__ __launch_bounds__(512, 1)
+void s117_uniform_cell_16warp_d512_v2_sm86(
+    const uint8_t* __restrict__ byte_in,          // [B]
+    const uint32_t* __restrict__ W_packed_u32,    // [L, 16, 8, 32] coalesced 4x int8 packed weights
+    const float* __restrict__ W_layer_scale,      // [L, 16, 32]
+    const float3* __restrict__ w_su2_layer,       // [L, 16, 8]
+    const uint32_t* __restrict__ kv_keys_u32,     // [B, 16, 8, 8] int8 packed 1-in-8 KV-ring keys
+    const __half* __restrict__ kv_vals_init,      // [B, 16, 8, 32] 1-in-8 KV-ring values
+    const uint32_t* __restrict__ rng_u32,         // [B, 256]
+    float4* __restrict__ U_state_io,              // [B, 16, 8] persistent SU(2) holonomy
+    float* __restrict__ hidden_out,               // [B, 512] final S^31x16 state
+    float* __restrict__ logits_out,               // [B, 256] optional FWHT_256 logits (NULL-safe)
+    uint8_t* __restrict__ out_byte,               // [B]
+    float* __restrict__ out_score,                // [B]
+    uint32_t* __restrict__ host_ber_canary,       // 4 B cudaHostAllocMapped SiliSense BER counter (NULL-safe)
+    float cayley_t,
+    float temperature,
+    int n_layers,
+    int run_fwht_lm_head,
+    int batch_size
+) {
+    // 16,040 B total SMEM (double-buffered smem_x_s8/scale -> 0 cross-warp WAR races, 0 cross-CTA barriers!)
+    __shared__ int8_t   smem_x_s8[2][16][32];     // 1,024 B: double-buffered cross-head int8 exchange
+    __shared__ uint32_t smem_xmix_u32[16][8];     //   512 B: packed 4x int8 x_mix for __dp4a
+    __shared__ float    smem_x_scale[2][16];      //   128 B: double-buffered per-head S^31 absmax/127
+    __shared__ uint32_t smem_kv_key[16][8][8];    // 4,096 B: pre-staged int8 KV-ring keys
+    __shared__ __half   smem_kv_val[16][8][32];   // 8,192 B: pre-staged fp16 KV-ring values
+    __shared__ float    smem_fwht[16][32];        // 2,048 B: final hidden + 3-stage cross-warp FWHT_256
+    __shared__ float    smem_ep_val[8];           //    32 B: 8-warp tournament scores
+    __shared__ uint8_t  smem_ep_idx[8];           //     8 B: 8-warp tournament byte ids
+
+    int b_idx = blockIdx.x;
+    if (b_idx >= batch_size) return;
+
+    int tid     = threadIdx.x; // 0..511
+    int warp_id = tid >> 5;    // 0..15
+    int lane    = tid & 31;    // 0..31
+    int spin_id = lane >> 2;   // 0..7
+    int base    = spin_id << 2;
+    int lmod4   = lane & 3;
+
+    // 1. Prologue: Zero-VRAM H_256 x bent4 byte injection (d_model = 512)
+    uint8_t tok_b = byte_in[b_idx];
+    int8_t  inj_q = h256_bent4_byte_inject_s8(tok_b, warp_id & 7, lane);
+    if (warp_id >= 8) inj_q = int8_t(-inj_q);
+    const float inv_sqrt32 = 0.176776695f;
+    float x_i = (inj_q > 0) ? inv_sqrt32 : -inv_sqrt32;
+
+    smem_x_s8[0][warp_id][lane] = inj_q;
+    if (lane == 0) smem_x_scale[0][warp_id] = inv_sqrt32 * (1.0f / 127.0f);
+
+    // Stage 8-slot KV-ring keys (64 u32/head) & values (256 f16/head) into SMEM ONCE
+    const uint32_t* kv_k_base = kv_keys_u32 + (b_idx * 16 + warp_id) * 64;
+    smem_kv_key[warp_id][lane >> 3][lane & 7]            = kv_k_base[lane];
+    smem_kv_key[warp_id][(lane + 32) >> 3][(lane + 32) & 7] = kv_k_base[lane + 32];
+    #pragma unroll 1
+    for (int slot = 0; slot < 8; ++slot) {
+        smem_kv_val[warp_id][slot][lane] = kv_vals_init[((b_idx * 16 + warp_id) * 8 + slot) * 32 + lane];
+    }
+    __syncthreads();
+
+    float4 U_cur = U_state_io[(b_idx * 16 + warp_id) * 8 + spin_id];
+    float  t2    = cayley_t * cayley_t;
+    float  inv_t = 1.0f / (1.0f + t2);
+    float  c_st  = (1.0f - t2) * inv_t;
+    float  s_st  = (2.0f * cayley_t) * inv_t;
+
+    // 2. Fused L-Layer Single-CTA __dp4a + SECDED + Parallel Hard-FMNMX Loop (0 WAR races, 0 L2 barriers!)
+    #pragma unroll 1
+    for (int layer = 0; layer < n_layers; ++layer) {
+        int cur_buf = layer & 1;
+        int nxt_buf = cur_buf ^ 1;
+        // A. Cayley SU(2) holonomy rotation
+        float3 w_s = w_su2_layer[(layer * 16 + warp_id) * 8 + spin_id];
+        U_cur      = quat_nr_polish(quat_mul(cayley_su2(w_s), U_cur));
+        float4 xs  = gather_spinor4(x_i, base);
+        float  xt  = select_lane4(quat_mul(quat_conj(U_cur), xs), lmod4);
+
+        // B. Cross-head butterfly exchange via double-buffered smem_x_s8[cur_buf] + int8 pack
+        int   partner   = warp_id ^ (1 << (layer & 3));
+        float x_partner = float(smem_x_s8[cur_buf][partner][lane]) * smem_x_scale[cur_buf][partner];
+        float x_mix     = fmaf(0.75f, xt, 0.25f * x_partner);
+
+        float x_amax    = warp_max_abs_32(x_mix);
+        float x_scale   = x_amax * (1.0f / 127.0f);
+        float x_inv_sc  = (x_amax > 1e-12f) ? (127.0f / x_amax) : 0.0f;
+        int8_t xq       = quant_f32_to_s8(x_mix * x_inv_sc);
+        uint32_t xq_b   = uint32_t(uint8_t(xq));
+        uint32_t xq_p0  = __shfl_sync(0xFFFFFFFFu, xq_b, (lane & ~3) + 0);
+        uint32_t xq_p1  = __shfl_sync(0xFFFFFFFFu, xq_b, (lane & ~3) + 1);
+        uint32_t xq_p2  = __shfl_sync(0xFFFFFFFFu, xq_b, (lane & ~3) + 2);
+        uint32_t xq_p3  = __shfl_sync(0xFFFFFFFFu, xq_b, (lane & ~3) + 3);
+        if (lmod4 == 0) {
+            smem_xmix_u32[warp_id][lane >> 2] = xq_p0 | (xq_p1 << 8) | (xq_p2 << 16) | (xq_p3 << 24);
+        }
+        __syncwarp();
+
+        uint32_t x0 = smem_xmix_u32[warp_id][0], x1 = smem_xmix_u32[warp_id][1];
+        uint32_t x2 = smem_xmix_u32[warp_id][2], x3 = smem_xmix_u32[warp_id][3];
+        uint32_t x4 = smem_xmix_u32[warp_id][4], x5 = smem_xmix_u32[warp_id][5];
+        uint32_t x6 = smem_xmix_u32[warp_id][6], x7 = smem_xmix_u32[warp_id][7];
+
+        // C. Coalesced 8x LDG.32 + Inline [16,11,4] SECDED (w0..w3, w4..w7) + 8x __dp4a!
+        //    1 lane = 1 complete output row (ZERO warp_sum_32 shuffles!)
+        const uint32_t* w_head = W_packed_u32 + (layer * 16 + warp_id) * 256;
+        uint32_t w0 = __ldg(&w_head[0 * 32 + lane]);
+        uint32_t w1 = __ldg(&w_head[1 * 32 + lane]);
+        uint32_t w2 = __ldg(&w_head[2 * 32 + lane]);
+        uint32_t w3 = __ldg(&w_head[3 * 32 + lane]);
+        uint32_t w4 = __ldg(&w_head[4 * 32 + lane]);
+        uint32_t w5 = __ldg(&w_head[5 * 32 + lane]);
+        uint32_t w6 = __ldg(&w_head[6 * 32 + lane]);
+        uint32_t w7 = __ldg(&w_head[7 * 32 + lane]);
+
+        uint32_t synd_lo = a16_secded_fix_4words(w0, w1, w2, w3);
+        uint32_t synd_hi = a16_secded_fix_4words(w4, w5, w6, w7);
+        uint32_t err_mask = __ballot_sync(0xFFFFFFFFu, (synd_lo | synd_hi) != 0u);
+        if (err_mask != 0u && lane == 0 && host_ber_canary != nullptr) {
+            silisense_ber_canary_add_sys(host_ber_canary, uint32_t(__popc(err_mask)));
+        }
+
+        int acc = 0;
+        acc = __dp4a(int(w0), int(x0), acc);
+        acc = __dp4a(int(w1), int(x1), acc);
+        acc = __dp4a(int(w2), int(x2), acc);
+        acc = __dp4a(int(w3), int(x3), acc);
+        acc = __dp4a(int(w4), int(x4), acc);
+        acc = __dp4a(int(w5), int(x5), acc);
+        acc = __dp4a(int(w6), int(x6), acc);
+        acc = __dp4a(int(w7), int(x7), acc);
+        float z_slow = float(acc) * W_layer_scale[(layer * 16 + warp_id) * 32 + lane] * x_scale;
+
+        // D. Parallel 1-in-8 Hard-FMNMX KV-ring via __dp4a (lanes 0..7 score all 8 slots at once!)
+        float kv_sc = -3.402823466e38f;
+        uint32_t kv_idx = uint32_t(lane);
+        if (lane < 8) {
+            int kacc = 0;
+            kacc = __dp4a(int(smem_kv_key[warp_id][lane][0]), int(x0), kacc);
+            kacc = __dp4a(int(smem_kv_key[warp_id][lane][1]), int(x1), kacc);
+            kacc = __dp4a(int(smem_kv_key[warp_id][lane][2]), int(x2), kacc);
+            kacc = __dp4a(int(smem_kv_key[warp_id][lane][3]), int(x3), kacc);
+            kacc = __dp4a(int(smem_kv_key[warp_id][lane][4]), int(x4), kacc);
+            kacc = __dp4a(int(smem_kv_key[warp_id][lane][5]), int(x5), kacc);
+            kacc = __dp4a(int(smem_kv_key[warp_id][lane][6]), int(x6), kacc);
+            kacc = __dp4a(int(smem_kv_key[warp_id][lane][7]), int(x7), kacc);
+            kv_sc = float(kacc);
+        }
+        #pragma unroll
+        for (int mask = 4; mask >= 1; mask >>= 1) {
+            float    ov = __shfl_xor_sync(0xFFFFFFFFu, kv_sc, mask);
+            uint32_t oi = __shfl_xor_sync(0xFFFFFFFFu, kv_idx, mask);
+            float    bv = fmaxf(kv_sc, ov);
+            bool     take = (ov > kv_sc) || ((ov == kv_sc) && (oi < kv_idx));
+            kv_sc  = bv;
+            kv_idx = take ? oi : kv_idx;
+        }
+        int   best_slot = int(__shfl_sync(0xFFFFFFFFu, kv_idx, 0)) & 7;
+        float kv_v      = __half2float(smem_kv_val[warp_id][best_slot][lane]);
+
+        // E. Cayley S^31 geodesic update + re-quant into double-buffered smem_x_s8[nxt_buf]
+        float z_tot = z_slow + kv_v;
+        float v_i   = z_tot - warp_sum_32(z_tot * x_i) * x_i;
+        float v_inv = rsqrtf(warp_sum_32(v_i * v_i) + 1e-12f);
+        x_i         = fmaf(c_st, x_i, s_st * (v_i * v_inv));
+
+        float amax   = warp_max_abs_32(x_i);
+        float inv_sc = (amax > 1e-12f) ? (127.0f / amax) : 0.0f;
+        smem_x_s8[nxt_buf][warp_id][lane] = quant_f32_to_s8(x_i * inv_sc);
+        if (lane == 0) smem_x_scale[nxt_buf][warp_id] = amax * (1.0f / 127.0f);
+        __syncthreads();
+    }
+
+    // Store final state & persistent SU(2) holonomy
+    hidden_out[b_idx * 512 + tid] = x_i;
+    if (lmod4 == 0) U_state_io[(b_idx * 16 + warp_id) * 8 + spin_id] = U_cur;
+
+    if (!run_fwht_lm_head) return;
+
+    // 3. Tied Orthonormal 0 B VRAM FWHT_256 x bent4 LM Head + 23-Bit Gumbel-FMNMX!
+    //    Exact transpose E_byte^T @ hidden:
+    //      z_k = (-1)^{bent4(k)} * (x_{pi(k)} - x_{256 + pi(k)}),  pi(k) = k ^ ((k & 7) << 5)
+    //      logits = (1 / sqrt(32)) * H_256 @ z   (0 B weight reads!)
+    smem_fwht[warp_id][lane] = x_i;
+    __syncthreads();
+
+    float v_fwht = 0.0f;
+    if (warp_id < 8) {
+        int      src_w = warp_id ^ (lane & 7);
+        float    diff  = smem_fwht[src_w][lane] - smem_fwht[src_w + 8][lane];
+        uint32_t b4    = uint32_t(__popc((lane & 3) & ((lane >> 2) & 3))) & 1u;
+        v_fwht         = b4 ? -diff : diff;
+
+        // Stages 0..4 (mask = 1..16): 100% in-register warp butterflies!
+        #pragma unroll
+        for (int mask = 1; mask <= 16; mask <<= 1) {
+            float o = __shfl_xor_sync(0xFFFFFFFFu, v_fwht, mask);
+            v_fwht  = (lane & mask) ? (o - v_fwht) : (v_fwht + o);
+        }
+    }
+    __syncthreads();
+    if (warp_id < 8) smem_fwht[warp_id][lane] = v_fwht;
+    __syncthreads();
+
+    // Stages 5..7 (wm = 1, 2, 4): 3 cross-warp butterflies in SMEM (all 16 warps hit __syncthreads!)
+    #pragma unroll
+    for (int wm = 1; wm <= 4; wm <<= 1) {
+        if (warp_id < 8) {
+            float o = smem_fwht[warp_id ^ wm][lane];
+            v_fwht  = (warp_id & wm) ? (o - v_fwht) : (v_fwht + o);
+        }
+        __syncthreads();
+        if (warp_id < 8) smem_fwht[warp_id][lane] = v_fwht;
+        __syncthreads();
+    }
+
+    if (warp_id < 8) {
+        float logit = v_fwht * inv_sqrt32;
+        if (logits_out != nullptr) logits_out[b_idx * 256 + tid] = logit;
         float    score = logit + gumbel_23bit_finite(rng_u32[b_idx * 256 + tid], temperature);
         uint32_t idx   = uint32_t(tid);
         warp_fmnmx_argmax_32(score, idx);
@@ -1511,6 +1801,25 @@ int launch_s117_uniform_cell_16warp_d512(
         lm_head_w, rng_u32, reinterpret_cast<float4*>(U_state_io),
         hidden_out, out_byte, out_score, host_ber_canary,
         cayley_t, temperature, n_layers, batch_size
+    );
+    return int(cudaGetLastError());
+}
+
+int launch_s117_uniform_cell_16warp_d512_v2(
+    const uint8_t* byte_in, const uint32_t* W_packed_u32, const float* W_layer_scale,
+    const float* w_su2_layer, const uint32_t* kv_keys_u32, const void* kv_vals_init,
+    const uint32_t* rng_u32, float* U_state_io, float* hidden_out, float* logits_out,
+    uint8_t* out_byte, float* out_score, uint32_t* host_ber_canary,
+    float cayley_t, float temperature, int n_layers, int run_fwht_lm_head,
+    int batch_size, cudaStream_t stream
+) {
+    if (batch_size <= 0) return 0;
+    s117_sm86::s117_uniform_cell_16warp_d512_v2_sm86<<<batch_size, 512, 0, stream>>>(
+        byte_in, W_packed_u32, W_layer_scale, reinterpret_cast<const float3*>(w_su2_layer),
+        kv_keys_u32, reinterpret_cast<const __half*>(kv_vals_init),
+        rng_u32, reinterpret_cast<float4*>(U_state_io),
+        hidden_out, logits_out, out_byte, out_score, host_ber_canary,
+        cayley_t, temperature, n_layers, run_fwht_lm_head, batch_size
     );
     return int(cudaGetLastError());
 }
