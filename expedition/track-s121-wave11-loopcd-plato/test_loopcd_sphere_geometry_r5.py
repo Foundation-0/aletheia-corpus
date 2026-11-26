@@ -119,6 +119,18 @@ class TestLoopCDSphereGeometryR5(unittest.TestCase):
         with self.assertRaises(mod.LoopCDGeometryError):
             mod.validate_certificate(bad_rr)
 
+        bad_miss_sha = json.loads(json.dumps(cert))
+        del bad_miss_sha["payload_sha256"]
+        with self.assertRaises(mod.LoopCDGeometryError) as cm_ms:
+            mod.validate_certificate(bad_miss_sha)
+        self.assertEqual(cm_ms.exception.code, "CERT_SHA_MISSING")
+
+        bad_sha = json.loads(json.dumps(cert))
+        bad_sha["payload_sha256"] = "0" * 64
+        with self.assertRaises(mod.LoopCDGeometryError) as cm_bs:
+            mod.validate_certificate(bad_sha)
+        self.assertEqual(cm_bs.exception.code, "CERT_SHA_MISMATCH")
+
         for flag_list, token in (([], "S121_LOOPCD_GEOMETRY_OK"), (["--check"], "PASS S121_LOOPCD_GEOMETRY"), (["--json"], '"schema_version"')):
             buf = io.StringIO()
             old = sys.stdout

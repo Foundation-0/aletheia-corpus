@@ -1,0 +1,113 @@
+=== Dolaporr/3sat :: audit/five-slot-a1c4285/AUDIT.md ===
+# Independent partial audit: the five-instruction DIMACS SAT bound
+
+Repository: `aeyakovenko/3sat` at `a1c4285` (2026-11-25). Audited with AI assistance (Claude).
+
+**Result.** No error found in the parts checked. The headline theorem is a manuscript proof. It is not formalized in the Lean files linked from its proof notes. This is not a verification of the theorem.
+
+## What the statement needs
+
+Short form: "no program with at most five stored instructions decides DIMACS SAT in N^(1.5−ε)". The notes prove something narrower, and these conditions matter:
+
+- Time bound is O(N^(3/2−ε)), for every fixed ε > 0.
+- A *separate-operation* RAM: LOAD/STORE take a register or immediate address; no indexed or auto-increment addressing, fused operations, indirect jumps or memory-valued verdicts. The listed ALU set has no division.
+- Byte-aligned width w = 16⌈D·log2(N+2)/16⌉, little-endian input, ASCII DIMACS.
+- Accept/reject exits are terminals and are not among the five slots (as I read the control-graph argument).
+- `research-steering.md` says no correct SAT program in the five-slot model has been exhibited.
+
+## Lean (4.19.0)
+
+All five files linked from the proof notes compile. A text scan found no `sorry`, `native_decide` or declared `axiom`. `#print axioms` reports at most `propext`, `Classical.choice`, `Quot.sound`.
+
+| File | What its theorems cover |
+|---|---|
+| `ResetEpisodePacking.lean` | counting bound for reset episodes |
+| `BoundedRamWitnesses.lean` | quantifier and accounting lemmas |
+| `CrossedScanAncestry.lean` | last-writer links, 0/1 offsets |
+| `AdaptiveCrossedCommunication.lean` | the same for bounded offsets |
+| `SparseDecimalNames.lean` | window capacity and exponent arithmetic (for the 6/5 refinement) |
+
+None of these defines the RAM, a five-slot program, DIMACS SAT, the communication protocol or the final lower bound. The case analysis, the equality reduction and the protocol are prose. The communication note says so itself for the last two.
+
+## Independent tests (written from the prose, no repository code)
+
+1. `check_dichotomy.py`: the crossed-scan read-pair dichotomy. 671,460 exhaustive small schedules and 200,000 random ones, no counterexample. With the payload restriction removed, the same checker finds 17,719 violating runs out of 20,000.
+2. `check_layout.py`: the DIMACS layout behind "Property 1" at w = 256, 512, 1024. All words even, small word alphabet, tail words above the norm threshold, each full tail word holds a whole clause, and in one sampled flip per case only that word changed. This is my reconstruction of the layout. It does not test the SAT/UNSAT claim, and these lengths do not follow the width rule.
+
+## Other checks
+
+- Final step of the 3/2 argument: with h ≤ N^η and η < 2ε, the protocol cost is o(k). Consistent.
+- Time-space step: the threshold ((c+2)/c² − c)/2 is 0.7286 at c = 1.101 and 0.0265 at c = 1.501, matching the notes. I saw FLMV Corollary 5.8 only through an automated extract with a garbled exponent, so check it against the PDF.
+
+## Not checked
+
+Completeness of the five-slot case analysis line by line; the sparse-name alphabet bound; the virtual-input simulation; the 6/5 refinement; the one-register N²/log²N claim.
+
+## Open question
+
+Is any five-slot program correct on SAT at all, at any speed? Some instruction allocations are shown to fail regardless of time. If all of them do, the time bound still holds, but the exponent is not what excludes them. A proof either way would sharpen the result.
+
+## Reproduce
+
+    lean <file>.lean                      # Lean 4.19.0, then append #print axioms <name>
+    python3 check_dichotomy.py
+    python3 check_layout.py
+
+=== Dolaporr/3sat :: audit/five-slot-a1c4285/lean_axioms.log ===
+== AdaptiveCrossedCommunication.lean
+'AdaptiveCrossedCommunication.two_links' does not depend on any axioms
+'AdaptiveCrossedCommunication.root_endpoint' depends on axioms: [propext, Quot.sound]
+'AdaptiveCrossedCommunication.short_group' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AdaptiveCrossedCommunication.transported_displacement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AdaptiveCrossedCommunication.long_count' depends on axioms: [propext, Classical.choice, Quot.sound]
+exit=0
+== BoundedRamWitnesses.lean
+'BoundedRamWitnesses.finite_suite_iff' depends on axioms: [propext, Quot.sound]
+'BoundedRamWitnesses.no_eventual_clock_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'BoundedRamWitnesses.address_charge' depends on axioms: [propext, Quot.sound]
+'BoundedRamWitnesses.extend_required_words' depends on axioms: [propext, Quot.sound]
+exit=0
+== CrossedScanAncestry.lean
+'CrossedScanAncestry.two_links' does not depend on any axioms
+'CrossedScanAncestry.root_endpoint' depends on axioms: [propext, Quot.sound]
+'CrossedScanAncestry.two_link_cost' depends on axioms: [propext, Quot.sound]
+'CrossedScanAncestry.paired_span' depends on axioms: [propext, Quot.sound]
+'CrossedScanAncestry.ceil_links_le_passes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'CrossedScanAncestry.destination_bound' depends on axioms: [propext, Quot.sound]
+exit=0
+== ResetEpisodePacking.lean
+'_private.ax_ResetEpisodePacking.0.ResetEpisodePacking.capacity' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'_private.ax_ResetEpisodePacking.0.ResetEpisodePacking.poolLength' depends on axioms: [propext]
+'_private.ax_ResetEpisodePacking.0.ResetEpisodePacking.inPool' depends on axioms: [propext, Quot.sound]
+'ResetEpisodePacking.resetPacking' depends on axioms: [propext, Classical.choice, Quot.sound]
+exit=0
+== SparseDecimalNames.lean
+'SparseDecimalNames.window_capacity' depends on axioms: [propext, Quot.sound]
+'SparseDecimalNames.explicit_slack' does not depend on any axioms
+exit=0
+
+=== ashhart/TensorFold PR #5170 [sass-no-aslr] ===
+5170 sass identity: nvcc under setarch -R, so unchanged rebuilds repeat
+## What this changes
+
+`cuda_sass_compare.py` builds every image with its usual nvcc command, now under `setarch <machine> -R`, and stops before any build when setarch is refused. Before, unchanged rebuilds on a GB10 could disagree because nvcc's front end emits PTX whose form follows heap addresses (#5123), so the control stage failed as unstable.
+
+- Issue: Refs #5123 and #5068 (agreed there as a separate PR). The note in #5157 stays true: this makes a run's builds repeat on one machine, it does not pick a canonical form. @Bizuayeu showed on #5157 that with randomization off the form a compile repeats depends on the memory layout (environment, paths), so base, head and control builds have to run in one environment, which the tool already does.
+- Stacked on: main.
+- `atc overlap --json`: n/a for the files here; the only related work is #5157 (docs, merged) and the router-tiles source proposal on #5123, neither touches `tools/zig`.
+
+Measurements on the GB10, nvcc 13.3.73 in the TensorFold build image, `zig/kernels/cuda/inkling2/ops.cu` with the image's glue flags:
+
+| build | repeats | distinct |
+|---|---:|---:|
+| `nvcc -ptx`, `compute_120`, randomization on | 6 | 3 PTX |
+| the same under `setarch aarch64 -R` | 6 | 1 PTX |
+| the tool's `nvcc -fatbin`, five SMs, under `setarch -R` | 5 | 1 SASS on every SM |
+
+## Checks on this head
+
+- Head commit: add26f868 on main 67ae36c4d.
+- Lean checker, `python3 tools/zig/lean_check.py`, on the base and on this head: 152 and 152, 0 new.
+- Tes

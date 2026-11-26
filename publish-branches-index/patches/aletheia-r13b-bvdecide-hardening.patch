@@ -1,0 +1,1178 @@
+diff --git a/aletheia/audit_check.py b/aletheia/audit_check.py
+index 1716061..ab5b1be 100644
+--- a/aletheia/audit_check.py
++++ b/aletheia/audit_check.py
+@@ -31,6 +31,18 @@ import subprocess
+ import sys
+ from typing import Any, Mapping, Sequence
+ 
++from .lean_r13b import (
++    audit_lean4_axiom_log,
++    audit_lean4_directory_r13b_artifacts,
++    audit_lean4_lake_manifest,
++    audit_lean4_lake_manifest_text,
++    is_lean4_id_first,
++    is_lean4_id_rest,
++    match_lean4_char_literal_end,
++    scan_lean4_axiom_log_text,
++    scan_lean4_bv_decide_source,
++    scan_lean4_numeric_literal_end,
++)
+ from .safety import scan_directory_safety_surface
+ from .strict_io import (
+     AletheiaError,
+@@ -728,16 +740,18 @@ _LEAN4_EXISTS_IMP_RE = re.compile(r"∃[^,\n]+,\s*(?!.*(?:∀|∧))[^,\n]*(?:→
+ 
+ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+     """
+-    Char-literal-safe, raw-string-safe (`r#"..."#`), and nested-block-comment-safe Lean 4
+-    stripper preserving line count. Reports one finding per block comment or string still
+-    open at end of file so callers treat unterminated escapes as failed audits (R1).
++    Char-literal-safe, raw-string-safe (`r"..."` and `r#"..."#`), numeric-literal-blanked
++    (`W10-OBS-32`), and nested-block-comment-safe Lean 4 stripper preserving line count.
++    Reports one finding per block comment or string still open at end of file so callers
++    treat unterminated escapes as failed audits (R1).
+     """
+     out: list[str] = []
+     i = 0
+     n = len(source)
+     depth = 0
+     in_str = False
+-    raw_hashes = 0
++    in_ident = False
++    raw_hashes = -1
+     opened_at = 0
+     unterminated: list[dict[str, Any]] = []
+     while i < n:
+@@ -756,19 +770,19 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+                 out.append("\n" if ch == "\n" else " ")
+                 i += 1
+             continue
+-        if raw_hashes > 0:
++        if raw_hashes >= 0:
+             close_seq = '"' + ("#" * raw_hashes)
+             if source.startswith(close_seq, i):
+                 out.append(" " * len(close_seq))
+                 i += len(close_seq)
+-                raw_hashes = 0
++                raw_hashes = -1
+             else:
+                 out.append("\n" if ch == "\n" else " ")
+                 i += 1
+             continue
+         if in_str:
+             if ch == "\\" and i + 1 < n:
+-                out.append("  ")
++                out.append(" \n" if nxt == "\n" else "  ")
+                 i += 2
+             elif ch == '"':
+                 in_str = False
+@@ -779,46 +793,58 @@ def _strip_lean4_with_report(source: str) -> tuple[str, list[dict[str, Any]]]:
+                 i += 1
+             continue
+         if ch == "/" and nxt == "-":
++            in_ident = False
+             depth = 1
+             opened_at = i
+             out.append("  ")
+             i += 2
+         elif ch == "-" and nxt == "-":
++            in_ident = False
+             while i < n and source[i] != "\n":
+                 out.append(" ")
+                 i += 1
+-        elif ch == "r" and nxt == "#" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
++        elif ch.isspace():
++            in_ident = False
++            out.append(ch)
++            i += 1
++        elif ch == "r" and not in_ident and (i == 0 or source[i - 1] != "."):
+             j = i + 1
+             while j < n and source[j] == "#":
+                 j += 1
+             if j < n and source[j] == '"':
++                in_ident = False
+                 raw_hashes = j - (i + 1)
+                 opened_at = i
+                 out.append(" " * (j - i + 1))
+                 i = j + 1
+             else:
++                in_ident = True
+                 out.append(ch)
+                 i += 1
+         elif ch == '"':
++            in_ident = False
+             in_str = True
+             opened_at = i
+             out.append(" ")
+             i += 1
+-        elif ch == "'":
+-            # Lean 4 char literals ('"', '\n', 'a') without disturbing identifier primes x'
+-            if i + 2 < n and source[i + 1] != "\\" and source[i + 2] == "'":
+-                out.append("   ")
+-                i += 3
+-            elif i + 3 < n and source[i + 1] == "\\" and source[i + 3] == "'":
+-                out.append("    ")
+-                i += 4
++        elif ch == "'" and not in_ident:
++            # Lean 4 char literals ('"', '\n', '\x27', '\u0027') without disturbing identifier primes x'
++            char_end = match_lean4_char_literal_end(source, i, n)
++            if char_end is not None:
++                out.append(" \n " if source[i + 1] == "\n" else " " * (char_end - i))
++                i = char_end
+             else:
+                 out.append(ch)
+                 i += 1
++        elif not in_ident and "0" <= ch <= "9":
++            num_end = scan_lean4_numeric_literal_end(source, i, n)
++            out.append(" " * (num_end - i))
++            i = num_end
+         else:
++            in_ident = is_lean4_id_rest(ch) if in_ident else is_lean4_id_first(ch)
+             out.append(ch)
+             i += 1
+-    if depth > 0 or in_str or raw_hashes > 0:
++    if depth > 0 or in_str or raw_hashes >= 0:
+         lineno = source.count("\n", 0, opened_at) + 1
+         excerpt = source.splitlines()[lineno - 1].strip()[:100]
+         unterminated.append(
+@@ -886,10 +912,12 @@ def audit_lean4_source(
+             )
+ 
+     # Full-buffer Lean 4.22 module-aware import scan (handles multiline `public\n import Foo`)
++    import_entries: list[tuple[int, str]] = []
+     for m_imp in _LEAN4_IMPORT_FULL_RE.finditer(cleaned):
+         mod = m_imp.group(1)
+         lineno = cleaned[: m_imp.start(1)].count("\n") + 1
+         imports.append(mod)
++        import_entries.append((lineno, mod))
+         for pref in forbidden_import_prefixes:
+             if mod == pref or mod.startswith(pref + "."):
+                 findings.append(
+@@ -903,6 +931,10 @@ def audit_lean4_source(
+             if root_pkg not in ("Init", "Std") and not is_allowed_proj:
+                 findings.append({"line": lineno, "code": "LEAN4_NON_INIT_IMPORT", "excerpt": mod})
+ 
++    # R13b (`W13-OBS-BVDECIDE`): `bv_decide` tactic calls, `Std.Tactic.BVDecide` /
++    # `Lean.Elab.Tactic.BVDecide` imports & references, and `_native.bv_decide` axiom artifacts.
++    findings.extend(scan_lean4_bv_decide_source(cleaned, import_entries=import_entries))
++
+     # Multiline declaration-scoped `partial` check (`partial\n def ...`, zero FP on `.partial`)
+     for m_part in _LEAN4_PARTIAL_DECL_RE.finditer(cleaned):
+         lineno = cleaned[: m_part.start()].count("\n") + 1
+@@ -933,11 +965,12 @@ def audit_lean4_directory(
+     allow_project_imports: Sequence[str] = (),
+     allowed_axioms: frozenset[str] = frozenset(),
+     forbidden_import_prefixes: Sequence[str] = (),
++    allow_external_packages: bool = False,
+ ) -> dict[str, Any]:
+-    """Scan all `.lean` files under `root` with the hardened v1.2 static Lean 4 auditor."""
++    """Scan all `.lean` files, `lake-manifest.json` manifests, and axiom-audit logs under `root`."""
+     lean_files = [root] if root.is_file() and root.suffix == ".lean" else [
+         p for p in sorted(root.rglob("*.lean"))
+-        if p.is_file() and not any(part in SKIP_DIRS for part in p.relative_to(root).parts)
++        if p.is_file() and not any(part in SKIP_DIRS or part == ".lake" for part in p.relative_to(root).parts)
+     ]
+     all_findings: list[dict[str, Any]] = []
+     all_notices: list[dict[str, Any]] = []
+@@ -954,8 +987,16 @@ def audit_lean4_directory(
+             all_findings.append({"file": rel, **f})
+         for n in res["notices"]:
+             all_notices.append({"file": rel, **n})
++    r13b_extra = audit_lean4_directory_r13b_artifacts(
++        root,
++        skip_dirs=frozenset(SKIP_DIRS),
++        allow_external_packages=allow_external_packages,
++    )
++    all_findings.extend(r13b_extra["findings"])
+     return {
+         "files_checked": len(lean_files),
++        "manifests_checked": r13b_extra["manifests_checked"],
++        "axiom_logs_checked": r13b_extra["axiom_logs_checked"],
+         "clean": len(all_findings) == 0,
+         "findings": all_findings,
+         "notices": all_notices,
+diff --git a/aletheia/lean_r13b.py b/aletheia/lean_r13b.py
+new file mode 100644
+index 0000000..7fc36e3
+--- /dev/null
++++ b/aletheia/lean_r13b.py
+@@ -0,0 +1,476 @@
++"""
++Aletheia R13b Lean 4.36.0 Trust-Boundary Hardening (`W13-OBS-BVDECIDE` + `lake-manifest.json`).
++
++Pure Python 3 standard library. Zero floats on exact checks. Zero bare `assert`s.
++
++Closes two live Lean 4.36.0 audit gaps surfaced in Wave-12/Wave-13 cold kernel replays:
++  1. `W13-OBS-BVDECIDE`: In Lean 4.36.0, `by bv_decide` does not emit `Lean.ofReduceBool`
++     or `native_decide`; instead it injects per-goal native-C LRAT verification axioms
++     (`<decl>._native.bv_decide.ax_* : Std.Tactic.BVDecide.Reflect.verifyBVExpr ... = true`),
++     and `import Std.Tactic.BVDecide` previously bypassed `LEAN4_NON_INIT_IMPORT` because
++     `Std` is in the standard root allowlist. This module detects:
++       - `bv_decide` tactic calls (including `bv_decide?` and numeric-adjacent
++         `by iterate 1bv_decide` / `0b1bv_decide` / `0o1bv_decide` via W10-OBS-32 numeric
++         literal blanking), while respecting Lean comments and string/char literals;
++       - `Std.Tactic.BVDecide` and `Lean.Elab.Tactic.BVDecide` imports and code references;
++       - `._native.bv_decide.ax_*` and `_native.bv_decide` axiom artifacts in `.lean` files
++         and `#print axioms` / `Lean.collectAxioms` audit logs.
++  2. `lake-manifest.json` zero-dependency verification: When a `lake-manifest.json` is
++     present in an audited Lean project, fails closed on malformed/non-regular/symlinked
++     manifests (`LEAN4_LAKE_MANIFEST_INVALID`) or non-empty `"packages"` lists
++     (`LEAN4_LAKE_MANIFEST_NONEMPTY_PACKAGES`), blocking hidden external Lean dependencies.
++"""
++from __future__ import annotations
++
++import os
++from pathlib import Path
++import re
++import stat
++from typing import Any, Sequence
++
++from .strict_io import AletheiaError, parse_strict_json_text
++
++# ---------------------------------------------------------------------------
++# W10-OBS-32 Lean 4.36.0 identifier & numeric/char literal lexing helpers
++# ---------------------------------------------------------------------------
++
++_LEAN4_HEX_DIGITS: frozenset[str] = frozenset("0123456789abcdefABCDEF")
++_LEAN4_DEC_NUM_CHARS: frozenset[str] = frozenset("0123456789_")
++_LEAN4_BIN_NUM_CHARS: frozenset[str] = frozenset("01_")
++_LEAN4_OCT_NUM_CHARS: frozenset[str] = frozenset("01234567_")
++_LEAN4_HEX_NUM_CHARS: frozenset[str] = _LEAN4_HEX_DIGITS | frozenset("_")
++
++# Exact Lean 4.36.0 `Lean.isIdFirst` / `Lean.isIdRest` character classes (excludes non-ident
++# alphanumerics like λ, Π, Σ and separates digit-led numeric literals from identifiers).
++_LEAN4_ID_FIRST_CHARS: frozenset[str] = frozenset(
++    chr(cp)
++    for lo, hi in (
++        (65, 90), (95, 95), (97, 122),
++        (192, 214), (216, 246), (248, 383),
++        (913, 927), (929, 930), (932, 937),
++        (945, 954), (956, 969),
++        (970, 1019), (7936, 8190),
++        (8448, 8527), (119964, 120223),
++    )
++    for cp in range(lo, hi + 1)
++)
++_LEAN4_ID_SUBSCRIPT_AND_DIGITS: frozenset[str] = frozenset(
++    chr(cp)
++    for lo, hi in ((48, 57), (7522, 7530), (8320, 8329), (8336, 8348), (11388, 11388))
++    for cp in range(lo, hi + 1)
++)
++_LEAN4_ID_REST_CHARS: frozenset[str] = (
++    _LEAN4_ID_FIRST_CHARS | _LEAN4_ID_SUBSCRIPT_AND_DIGITS | frozenset("'!?")
++)
++
++
++def is_lean4_id_first(ch: str) -> bool:
++    """Return True iff `ch` can start a Lean 4 identifier."""
++    return ch in _LEAN4_ID_FIRST_CHARS
++
++
++def is_lean4_id_rest(ch: str) -> bool:
++    """Return True iff `ch` can continue a Lean 4 identifier."""
++    return ch in _LEAN4_ID_REST_CHARS
++
++
++def match_lean4_char_literal_end(source: str, i: int, n: int) -> int | None:
++    """Return end index of a Lean 4 Char literal starting at `source[i] == \"'\"`, or None."""
++    if i + 2 < n and source[i + 1] not in ("\\", "'") and source[i + 2] == "'":
++        return i + 3
++    if i + 3 < n and source[i + 1] == "\\":
++        if source[i + 3] == "'" and source[i + 2] != "\n":
++            return i + 4
++        esc = source[i + 2]
++        if (
++            esc == "x"
++            and i + 5 < n
++            and source[i + 5] == "'"
++            and all(c in _LEAN4_HEX_DIGITS for c in source[i + 3 : i + 5])
++        ):
++            return i + 6
++        if (
++            esc == "u"
++            and i + 7 < n
++            and source[i + 7] == "'"
++            and all(c in _LEAN4_HEX_DIGITS for c in source[i + 3 : i + 7])
++        ):
++            return i + 8
++    return None
++
++
++def scan_lean4_numeric_literal_end(source: str, i: int, n: int) -> int:
++    """
++    Advance past a Lean 4 numeric/scientific literal starting at digit `source[i]` (`W10-OBS-32`).
++
++    Enforces exact per-base digit charsets (`0b`/`0B` -> `[01_]`, `0o`/`0O` -> `[0-7_]`,
++    `0x`/`0X` -> `[0-9a-fA-F_]`) and decimal/scientific exponents so immediately adjacent
++    identifiers like `by iterate 1bv_decide`, `0b1bv_decide`, or `0o1bv_decide` retain a
++    clean token boundary once the numeric literal is blanked to spaces.
++    """
++    nxt = source[i + 1] if i + 1 < n else ""
++    num_end = i + 1
++    if source[i] == "0" and nxt in "xXbBoO":
++        num_end += 1
++        if nxt in "xX":
++            base_chars = _LEAN4_HEX_NUM_CHARS
++        elif nxt in "bB":
++            base_chars = _LEAN4_BIN_NUM_CHARS
++        else:
++            base_chars = _LEAN4_OCT_NUM_CHARS
++        while num_end < n and source[num_end] in base_chars:
++            num_end += 1
++        return num_end
++
++    while num_end < n and source[num_end] in _LEAN4_DEC_NUM_CHARS:
++        num_end += 1
++    has_dot = False
++    if num_end < n and source[num_end] == "." and num_end + 1 < n and "0" <= source[num_end + 1] <= "9":
++        has_dot = True
++        num_end += 2
++        while num_end < n and source[num_end] in _LEAN4_DEC_NUM_CHARS:
++            num_end += 1
++    exp_start = num_end + 1 if (not has_dot and num_end < n and source[num_end] == ".") else num_end
++    if exp_start < n and source[exp_start] in "eE":
++        exp_pos = exp_start + 1
++        if exp_pos < n and source[exp_pos] in "+-":
++            exp_pos += 1
++        if exp_pos < n and "0" <= source[exp_pos] <= "9":
++            while exp_pos < n and source[exp_pos] in _LEAN4_DEC_NUM_CHARS:
++                exp_pos += 1
++            num_end = exp_pos
++    return num_end
++
++
++# ---------------------------------------------------------------------------
++# W13-OBS-BVDECIDE static Lean 4 & axiom-audit log detection
++# ---------------------------------------------------------------------------
++
++BV_DECIDE_MODULE_PREFIXES: tuple[str, ...] = (
++    "Std.Tactic.BVDecide",
++    "Lean.Elab.Tactic.BVDecide",
++)
++
++# Matches `bv_decide` tactic calls (including `bv_decide?`, `by iterate 1bv_decide` after
++# numeric blanking, and qualified `Tactic.bv_decide`), without matching `_native.bv_decide`
++# (handled separately as `LEAN4_BV_DECIDE_AXIOM`) or longer identifiers like `my_bv_decide`.
++_LEAN4_BV_DECIDE_CALL_RE = re.compile(
++    r"(?<!_native\.)(?<![A-Za-z0-9_'])bv_decide(?![A-Za-z0-9_'])"
++)
++
++# Matches `Std.Tactic.BVDecide` or `Lean.Elab.Tactic.BVDecide` references in Lean code
++# (including whitespace/newline-split dot chains like `Std\n  .Tactic.BVDecide`).
++_LEAN4_BV_DECIDE_REF_RE = re.compile(
++    r"(?<![A-Za-z0-9_'])(?:Std\s*\.\s*Tactic|Lean\s*\.\s*Elab\s*\.\s*Tactic)\s*\.\s*BVDecide(?![A-Za-z0-9_'])",
++    flags=re.DOTALL,
++)
++
++# Matches native LRAT axiom artifacts emitted by Lean 4.36.0 `bv_decide`:
++# `<decl>._native.bv_decide.ax_1_15` or bare `_native.bv_decide`.
++_LEAN4_BV_DECIDE_AXIOM_RE = re.compile(
++    r"(?:\.\s*)?(?<![A-Za-z0-9_'])_native\s*\.\s*bv_decide(?:\s*\.\s*ax_[A-Za-z0-9_]*)?",
++    flags=re.DOTALL,
++)
++
++# Axiom-audit log line rules (e.g. `#print axioms` / `Lean.collectAxioms` output files).
++_LEAN4_AXIOM_LOG_BV_RE = re.compile(
++    r"(?:\._native\.bv_decide(?:\.ax_[A-Za-z0-9_]*)?|(?<![A-Za-z0-9_'])_native\.bv_decide(?:\.ax_[A-Za-z0-9_]*)?)"
++)
++_LEAN4_AXIOM_LOG_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
++    (_LEAN4_AXIOM_LOG_BV_RE, "LEAN4_BV_DECIDE_AXIOM"),
++    (re.compile(r"\bsorryAx\b"), "LEAN4_SORRY_AX"),
++    (re.compile(r"\bLean\.ofReduceBool\b|\bofReduceBool\b"), "LEAN4_OF_REDUCE_BOOL"),
++    (re.compile(r"\bLean\.trustCompiler\b|\btrustCompiler\b"), "LEAN4_TRUST_COMPILER"),
++)
++
++_AXIOM_LOG_SUFFIXES: frozenset[str] = frozenset({".log", ".txt", ".out"})
++_PACKAGES_KEY_RE = re.compile(r'"packages"\s*:')
++
++
++def is_bv_decide_module(module_name: str) -> bool:
++    """Return True when `module_name` is `Std.Tactic.BVDecide` or `Lean.Elab.Tactic.BVDecide` (or a submodule)."""
++    return any(
++        module_name == pref or module_name.startswith(pref + ".")
++        for pref in BV_DECIDE_MODULE_PREFIXES
++    )
++
++
++def scan_lean4_bv_decide_source(
++    cleaned: str,
++    *,
++    import_entries: Sequence[tuple[int, str]] = (),
++) -> list[dict[str, Any]]:
++    """
++    Scan comment/literal-stripped Lean 4 source (`cleaned`) for `W13-OBS-BVDECIDE` trust escapes:
++      - `LEAN4_BV_DECIDE_IMPORT`: `import Std.Tactic.BVDecide*` / `import Lean.Elab.Tactic.BVDecide*`
++      - `LEAN4_BV_DECIDE`: `bv_decide` tactic calls (including numeric-adjacent after blanking)
++      - `LEAN4_BV_DECIDE_REF`: non-import references to `Std.Tactic.BVDecide` / `Lean.Elab.Tactic.BVDecide`
++      - `LEAN4_BV_DECIDE_AXIOM`: `._native.bv_decide.ax_*` / `_native.bv_decide` axiom artifacts
++    """
++    findings: list[dict[str, Any]] = []
++    bv_import_lines: set[int] = set()
++
++    for lineno, mod in import_entries:
++        if is_bv_decide_module(mod):
++            bv_import_lines.add(lineno)
++            findings.append({"line": lineno, "code": "LEAN4_BV_DECIDE_IMPORT", "excerpt": mod[:100]})
++
++    for lineno, line in enumerate(cleaned.splitlines(), start=1):
++        if _LEAN4_BV_DECIDE_CALL_RE.search(line) is not None:
++            findings.append({"line": lineno, "code": "LEAN4_BV_DECIDE", "excerpt": line.strip()[:100]})
++
++    ref_line, ref_pos = 1, 0
++    for m_ref in _LEAN4_BV_DECIDE_REF_RE.finditer(cleaned):
++        pos = m_ref.start()
++        ref_line += cleaned.count("\n", ref_pos, pos)
++        ref_pos = pos
++        if ref_line not in bv_import_lines:
++            findings.append(
++                {
++                    "line": ref_line,
++                    "code": "LEAN4_BV_DECIDE_REF",
++                    "excerpt": " ".join(m_ref.group(0).split())[:100],
++                }
++            )
++
++    ax_line, ax_pos = 1, 0
++    for m_ax in _LEAN4_BV_DECIDE_AXIOM_RE.finditer(cleaned):
++        pos = m_ax.start()
++        ax_line += cleaned.count("\n", ax_pos, pos)
++        ax_pos = pos
++        findings.append(
++            {
++                "line": ax_line,
++                "code": "LEAN4_BV_DECIDE_AXIOM",
++                "excerpt": " ".join(m_ax.group(0).split())[:100],
++            }
++        )
++
++    return findings
++
++
++def scan_lean4_axiom_log_text(text: str) -> list[dict[str, Any]]:
++    """
++    Scan Lean 4 `#print axioms` / `Lean.collectAxioms` output text for non-pure-kernel axioms,
++    specifically catching `._native.bv_decide.ax_*` / `_native.bv_decide` (`LEAN4_BV_DECIDE_AXIOM`),
++    `sorryAx`, `Lean.ofReduceBool`, and `Lean.trustCompiler`.
++    """
++    findings: list[dict[str, Any]] = []
++    for lineno, line in enumerate(text.splitlines(), start=1):
++        for pat, code in _LEAN4_AXIOM_LOG_RULES:
++            if pat.search(line) is not None:
++                findings.append({"line": lineno, "code": code, "excerpt": line.strip()[:100]})
++    return findings
++
++
++def audit_lean4_axiom_log(path: Path) -> dict[str, Any]:
++    """Fail-closed scanner for a Lean 4 axiom-audit log file on disk."""
++    findings: list[dict[str, Any]] = []
++    try:
++        st = os.lstat(path)
++    except OSError as exc:
++        findings.append({"line": 1, "code": "LEAN4_AXIOM_LOG_INVALID", "excerpt": f"unreadable axiom log: {exc}"[:100]})
++        return {"clean": False, "findings": findings}
++    if not stat.S_ISREG(st.st_mode):
++        findings.append({"line": 1, "code": "LEAN4_AXIOM_LOG_INVALID", "excerpt": "non-regular or symlinked axiom log"})
++        return {"clean": False, "findings": findings}
++    try:
++        text = path.read_bytes().decode("utf-8")
++    except (OSError, UnicodeDecodeError) as exc:
++        findings.append({"line": 1, "code": "LEAN4_AXIOM_LOG_INVALID", "excerpt": f"invalid UTF-8/IO in axiom log: {exc}"[:100]})
++        return {"clean": False, "findings": findings}
++    findings.extend(scan_lean4_axiom_log_text(text))
++    return {"clean": len(findings) == 0, "findings": findings}
++
++
++# ---------------------------------------------------------------------------
++# lake-manifest.json zero-dependency verification (`packages: []`)
++# ---------------------------------------------------------------------------
++
++def _packages_line_number(text: str) -> int:
++    m = _PACKAGES_KEY_RE.search(text)
++    if m is None:
++        return 1
++    return text.count("\n", 0, m.start()) + 1
++
++
++def _format_package_names(packages: list[Any]) -> str:
++    names: list[str] = []
++    for item in packages:
++        if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip():
++            names.append(item["name"].strip())
++        else:
++            names.append(repr(item))
++    return ", ".join(names)
++
++
++def audit_lean4_lake_manifest_text(
++    text: str,
++    *,
++    allow_external_packages: bool = False,
++) -> dict[str, Any]:
++    """
++    Strictly validate a `lake-manifest.json` payload for zero-dependency pure-`Init` Lean projects.
++
++    Fail-closed rules:
++      - Must parse as a strict RFC-8259 JSON object (no syntax errors, duplicate keys, NaN/Inf,
++        or lone surrogates) -> else `LEAN4_LAKE_MANIFEST_INVALID`.
++      - Must contain key `"packages"` whose value is a JSON list -> else `LEAN4_LAKE_MANIFEST_INVALID`.
++      - Unless `allow_external_packages=True`, `"packages"` must be empty (`[]`) -> else
++        `LEAN4_LAKE_MANIFEST_NONEMPTY_PACKAGES`.
++    """
++    findings: list[dict[str, Any]] = []
++    try:
++        data = parse_strict_json_text(text, allow_float=True, require_object=True)
++    except AletheiaError as exc:
++        findings.append(
++            {
++                "line": 1,
++                "code": "LEAN4_LAKE_MANIFEST_INVALID",
++                "excerpt": f"{exc.code}: {exc.message}"[:100],
++            }
++        )
++        return {"clean": False, "findings": findings, "package_count": None}
++
++    if "packages" not in data:
++        findings.append(
++            {
++                "line": 1,
++                "code": "LEAN4_LAKE_MANIFEST_INVALID",
++                "excerpt": "lake-manifest.json missing required 'packages' field",
++            }
++        )
++        return {"clean": False, "findings": findings, "package_count": None}
++
++    packages = data["packages"]
++    if not isinstance(packages, list):
++        findings.append(
++            {
++                "line": _packages_line_number(text),
++                "code": "LEAN4_LAKE_MANIFEST_INVALID",
++                "excerpt": f"lake-manifest.json 'packages' must be a list, got {type(packages).__name__}",
++            }
++        )
++        return {"clean": False, "findings": findings, "package_count": None}
++
++    if not allow_external_packages:
++        if len(packages) > 0:
++            pkg_summary = _format_package_names(packages)
++            findings.append(
++                {
++                    "line": _packages_line_number(text),
++                    "code": "LEAN4_LAKE_MANIFEST_NONEMPTY_PACKAGES",
++                    "excerpt": f"packages ({len(packages)}): {pkg_summary}"[:100],
++                }
++            )
++            return {"clean": False, "findings": findings, "package_count": len(packages)}
++
++    return {"clean": True, "findings": findings, "package_count": len(packages)}
++
++
++def audit_lean4_lake_manifest(
++    path: Path,
++    *,
++    allow_external_packages: bool = False,
++) -> dict[str, Any]:
++    """Fail-closed validation of a `lake-manifest.json` file on disk."""
++    try:
++        st = os.lstat(path)
++    except OSError as exc:
++        return {
++            "clean": False,
++            "findings": [
++                {"line": 1, "code": "LEAN4_LAKE_MANIFEST_INVALID", "excerpt": f"unreadable manifest: {exc}"[:100]}
++            ],
++            "package_count": None,
++        }
++    if not stat.S_ISREG(st.st_mode):
++        return {
++            "clean": False,
++            "findings": [
++                {"line": 1, "code": "LEAN4_LAKE_MANIFEST_INVALID", "excerpt": "non-regular or symlinked lake-manifest.json"}
++            ],
++            "package_count": None,
++        }
++    try:
++        text = path.read_bytes().decode("utf-8")
++    except (OSError, UnicodeDecodeError) as exc:
++        return {
++            "clean": False,
++            "findings": [
++                {"line": 1, "code": "LEAN4_LAKE_MANIFEST_INVALID", "excerpt": f"invalid UTF-8/IO in manifest: {exc}"[:100]}
++            ],
++            "package_count": None,
++        }
++    return audit_lean4_lake_manifest_text(text, allow_external_packages=allow_external_packages)
++
++
++def _is_axiom_log_filename(name: str) -> bool:
++    lower = name.lower()
++    return "axiom" in lower and Path(lower).suffix in _AXIOM_LOG_SUFFIXES
++
++
++def audit_lean4_directory_r13b_artifacts(
++    root: Path,
++    *,
++    skip_dirs: frozenset[str] = frozenset(),
++    allow_external_packages: bool = False,
++) -> dict[str, Any]:
++    """
++    Discover and validate `lake-manifest.json` files and `*axiom*.{log,txt,out}` axiom-audit
++    logs under `root` (skipping `skip_dirs` and `.lake`, never following directory symlinks).
++    """
++    skip = set(skip_dirs) | {".lake"}
++    manifest_paths: list[Path] = []
++    axiom_log_paths: list[Path] = []
++
++    if root.is_file():
++        if root.name == "lake-manifest.json":
++            manifest_paths.append(root)
++        elif _is_axiom_log_filename(root.name):
++            axiom_log_paths.append(root)
++        elif root.suffix == ".lean":
++            sib_manifest = root.parent / "lake-manifest.json"
++            if os.path.lexists(sib_manifest):
++                manifest_paths.append(sib_manifest)
++    else:
++        stack: list[Path] = [root]
++        while stack:
++            cur = stack.pop()
++            try:
++                entries = sorted(os.scandir(cur), key=lambda e: e.name)
++            except OSError:
++                continue
++            for entry in entries:
++                name = entry.name
++                p = Path(entry.path)
++                if entry.is_dir(follow_symlinks=False):
++                    if name not in skip:
++                        stack.append(p)
++                    continue
++                if name == "lake-manifest.json":
++                    manifest_paths.append(p)
++                elif _is_axiom_log_filename(name):
++                    axiom_log_paths.append(p)
++
++    manifest_paths.sort()
++    axiom_log_paths.sort()
++
++    findings: list[dict[str, Any]] = []
++    for mp in manifest_paths:
++        rel = mp.name if root.is_file() else str(mp.relative_to(root))
++        res = audit_lean4_lake_manifest(mp, allow_external_packages=allow_external_packages)
++        for f in res["findings"]:
++            findings.append({"file": rel, **f})
++
++    for ap in axiom_log_paths:
++        rel = ap.name if root.is_file() else str(ap.relative_to(root))
++        res = audit_lean4_axiom_log(ap)
++        for f in res["findings"]:
++            findings.append({"file": rel, **f})
++
++    return {
++        "manifests_checked": len(manifest_paths),
++        "axiom_logs_checked": len(axiom_log_paths),
++        "findings": findings,
++    }
+diff --git a/tests/test_lean_r13b_r5.py b/tests/test_lean_r13b_r5.py
+new file mode 100644
+index 0000000..6db0656
+--- /dev/null
++++ b/tests/test_lean_r13b_r5.py
+@@ -0,0 +1,496 @@
++"""
++R5 adversarial & mutation-killing test suite for Aletheia R13b Lean 4.36.0 trust-boundary
++hardening (`W13-OBS-BVDECIDE` + `lake-manifest.json` `packages: []` verification).
++
++Zero external dependencies (Python 3 stdlib only). Zero bare `assert` statements.
++Zero skipped tests (100% pure-Python R4 parity across `-I -B`, `-I -O -B`, `-I -B -W error`).
++"""
++from __future__ import annotations
++
++from contextlib import redirect_stderr, redirect_stdout
++import io
++import json
++import os
++from pathlib import Path
++import stat
++import sys
++import tempfile
++import unittest
++
++ROOT = Path(__file__).resolve().parent.parent
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++from aletheia.audit_check import (
++    audit_lean4_axiom_log,
++    audit_lean4_directory,
++    audit_lean4_lake_manifest,
++    audit_lean4_lake_manifest_text,
++    audit_lean4_source,
++    run_audit_check,
++    scan_lean4_axiom_log_text,
++    scan_lean4_bv_decide_source,
++)
++from aletheia.cli import main as cli_main
++from aletheia.lean_r13b import (
++    is_bv_decide_module,
++    is_lean4_id_first,
++    is_lean4_id_rest,
++    match_lean4_char_literal_end,
++    scan_lean4_numeric_literal_end,
++)
++from aletheia.strict_io import parse_strict_json_text
++
++
++def _req(cond: bool, msg: str) -> None:
++    if not cond:
++        raise AssertionError(msg)
++
++
++def _write_lf(path: Path, text: str) -> None:
++    path.parent.mkdir(parents=True, exist_ok=True)
++    path.write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
++
++
++def _run_cli(argv: list[str]) -> tuple[int, str, str]:
++    out_buf = io.StringIO()
++    err_buf = io.StringIO()
++    with redirect_stdout(out_buf), redirect_stderr(err_buf):
++        rc = cli_main(argv)
++    return rc, out_buf.getvalue(), err_buf.getvalue()
++
++
++class TestLeanR13bBVDecideAndManifestR5(unittest.TestCase):
++    def test_01_bv_decide_tactic_calls_and_numeric_adjacent_bypasses(self) -> None:
++        """Must-fail: plain, trace `?`, parenthesized, and W10-OBS-32 numeric-adjacent `bv_decide`."""
++        attacks = [
++            ("plain", "theorem t (x : Bool) : (x && true) = x := by bv_decide\n"),
++            ("qmark", "theorem t (x : Bool) : (x && true) = x := by bv_decide?\n"),
++            ("parens", "theorem t (x : Bool) : (x && true) = x := by (bv_decide)\n"),
++            ("config", "theorem t (x : Bool) : (x && true) = x := by bv_decide (config := { acNf := false })\n"),
++            ("iter_dec", "theorem t (x : Bool) : (x && true) = x := by iterate 1bv_decide\n"),
++            ("iter_dec_us", "theorem t (x : Bool) : (x && true) = x := by iterate 1_0bv_decide\n"),
++            ("iter_bin", "theorem t (x : Bool) : (x && true) = x := by iterate 0b1bv_decide\n"),
++            ("iter_bin_upper", "theorem t (x : Bool) : (x && true) = x := by iterate 0B1_0bv_decide\n"),
++            ("iter_oct", "theorem t (x : Bool) : (x && true) = x := by iterate 0o7bv_decide\n"),
++            ("iter_oct_upper", "theorem t (x : Bool) : (x && true) = x := by iterate 0O1_7bv_decide\n"),
++            ("iter_float", "theorem t (x : Bool) : (x && true) = x := by iterate 1.0bv_decide\n"),
++            ("iter_sci", "theorem t (x : Bool) : (x && true) = x := by iterate 1e0bv_decide\n"),
++            ("iter_sci_sign", "theorem t (x : Bool) : (x && true) = x := by iterate 1.e+2bv_decide\n"),
++            ("qualified", "theorem t : True := by Tactic.bv_decide\n"),
++            ("after_char_quote", "def q : Char := '\"'\ntheorem t : True := by bv_decide\n"),
++            ("after_hex_char", "def q : Char := '\\x22'\ntheorem t : True := by bv_decide\n"),
++            ("after_uni_char", "def q : Char := '\\u0022'\ntheorem t : True := by bv_decide\n"),
++        ]
++        for label, src in attacks:
++            res = audit_lean4_source(src)
++            codes = [f["code"] for f in res["findings"]]
++            _req(
++                not res["clean"] and "LEAN4_BV_DECIDE" in codes,
++                f"attack {label!r} missed LEAN4_BV_DECIDE: {res}",
++            )
++
++        # W10-OBS-32 numeric-adjacent also unmasks existing `sorry`/`admit`/`native_decide`
++        for src, want in (
++            ("theorem t : True := by iterate 1sorry\n", "LEAN4_SORRY"),
++            ("theorem t : True := by iterate 0b1admit\n", "LEAN4_ADMIT"),
++            ("theorem t : True := by iterate 0o1admit\n", "LEAN4_ADMIT"),
++            ("theorem t : True := by iterate 0x1sorry\n", "LEAN4_SORRY"),
++            ("theorem t : 1 + 1 = 2 := by iterate 1native_decide\n", "LEAN4_NATIVE_DECIDE"),
++        ):
++            res = audit_lean4_source(src)
++            codes = {f["code"] for f in res["findings"]}
++            _req(not res["clean"] and want in codes, f"numeric-adjacent {want} missed: {res}")
++
++        # Exact hex boundary check: in Lean 4, `0x1bv_decide` lexes `0x1b` + `v_decide` (not `bv_decide`).
++        _req(scan_lean4_numeric_literal_end("0x1bv_decide", 0, 12) == 4, "hex must consume 0x1b")
++        _req(scan_lean4_numeric_literal_end("0b1bv_decide", 0, 12) == 3, "bin must stop before 'b'")
++        _req(scan_lean4_numeric_literal_end("0o7bv_decide", 0, 12) == 3, "oct must stop before 'b'")
++        _req(is_lean4_id_first("a") and not is_lean4_id_first("1"), "id_first check")
++        _req(is_lean4_id_rest("'") and is_lean4_id_rest("1") and not is_lean4_id_rest(" "), "id_rest check")
++        _req(match_lean4_char_literal_end("'a'", 0, 3) == 3, "simple char literal")
++        _req(match_lean4_char_literal_end("'\\n'", 0, 4) == 4, "escaped char literal")
++        _req(match_lean4_char_literal_end("'\\x27'", 0, 6) == 6, "hex char literal")
++        _req(match_lean4_char_literal_end("'\\u0027'", 0, 8) == 8, "unicode char literal")
++        _req(match_lean4_char_literal_end("'bad", 0, 4) is None, "unclosed char literal")
++
++    def test_02_bv_decide_imports_references_and_native_axioms(self) -> None:
++        """Must-fail: `Std.Tactic.BVDecide` / `Lean.Elab.Tactic.BVDecide` imports & refs + `_native.bv_decide` axioms."""
++        # 1. Imports must fail CLOSED even when `allow_non_init_imports=True` or `Std` is allowed.
++        for mod in (
++            "Std.Tactic.BVDecide",
++            "Std.Tactic.BVDecide.LRAT",
++            "Std.Tactic.BVDecide.Reflect",
++            "Lean.Elab.Tactic.BVDecide",
++            "Lean.Elab.Tactic.BVDecide.Frontend",
++        ):
++            _req(is_bv_decide_module(mod), f"expected BVDecide module: {mod}")
++            for prefix in ("import ", "public import ", "private\n  import ", "meta import "):
++                src = f"{prefix}{mod}\ntheorem ok : True := trivial\n"
++                res = audit_lean4_source(src, allow_non_init_imports=True)
++                codes = [f["code"] for f in res["findings"]]
++                _req(
++                    not res["clean"] and codes == ["LEAN4_BV_DECIDE_IMPORT"],
++                    f"import {prefix}{mod} expected only LEAN4_BV_DECIDE_IMPORT, got {res}",
++                )
++
++        # Default (strict pure-Init): `import Std.Tactic.BVDecide` MUST fail (previously bypassed `Std` allowlist!).
++        res_std_bv = audit_lean4_source("import Std.Tactic.BVDecide\ntheorem ok : True := trivial\n")
++        _req(
++            not res_std_bv["clean"]
++            and [f["code"] for f in res_std_bv["findings"]] == ["LEAN4_BV_DECIDE_IMPORT"],
++            f"import Std.Tactic.BVDecide bypassed pure-Init default: {res_std_bv}",
++        )
++
++        # Negative control on module predicate: non-BVDecide Std modules stay clean.
++        _req(not is_bv_decide_module("Std.Data.HashMap"), "Std.Data.HashMap must not match")
++        _req(not is_bv_decide_module("Std.Tactic.BVDecideHelper"), "prefix without dot must not match")
++
++        # 2. Non-import references (single-line and multiline dot chains).
++        for src in (
++            "open Std.Tactic.BVDecide\n",
++            "open Lean.Elab.Tactic.BVDecide\n",
++            "def f := Std.Tactic.BVDecide.Reflect.verifyBVExpr\n",
++            "def f := Std\n  .Tactic\n  .BVDecide.Reflect.verifyBVExpr\n",
++            "def f := Lean.Elab.Tactic.BVDecide.Frontend.bvDecide\n",
++        ):
++            res = audit_lean4_source(src)
++            codes = [f["code"] for f in res["findings"]]
++            _req(not res["clean"] and "LEAN4_BV_DECIDE_REF" in codes, f"ref missed in {src!r}: {res}")
++
++        # 3. Native LRAT axiom artifacts inside Lean source.
++        for src in (
++            "def a := LeanSVM.Proofs.t._native.bv_decide.ax_1_15\n",
++            "def b := _native.bv_decide\n",
++            "def c := foo._native.bv_decide.ax_0\n",
++            "def d := _native . bv_decide . ax_2\n",
++        ):
++            res = audit_lean4_source(src)
++            codes = [f["code"] for f in res["findings"]]
++            _req(
++                not res["clean"] and "LEAN4_BV_DECIDE_AXIOM" in codes,
++                f"native bv_decide axiom missed in {src!r}: {res}",
++            )
++
++        # Direct call to scan_lean4_bv_decide_source confirms exact dedup between import & ref lines.
++        direct = scan_lean4_bv_decide_source(
++            "import Std.Tactic.BVDecide\nopen Std.Tactic.BVDecide\n",
++            import_entries=[(1, "Std.Tactic.BVDecide")],
++        )
++        _req(
++            [(f["line"], f["code"]) for f in direct]
++            == [(1, "LEAN4_BV_DECIDE_IMPORT"), (2, "LEAN4_BV_DECIDE_REF")],
++            f"unexpected direct findings: {direct}",
++        )
++
++    def test_03_comments_strings_and_benign_identifiers_have_zero_false_positives(self) -> None:
++        """Must-pass: comments, nested comments, regular/raw strings, and benign identifiers stay clean."""
++        clean_src = "\n".join([
++            "import Init",
++            "import Std.Data.HashMap",
++            "-- by bv_decide",
++            "-- import Std.Tactic.BVDecide",
++            "-- foo._native.bv_decide.ax_1_15",
++            "/- block comment mentioning bv_decide, Lean.Elab.Tactic.BVDecide, and _native.bv_decide -/",
++            "/- outer /- nested bv_decide -/ still comment Std.Tactic.BVDecide -/",
++            'def s1 : String := "by bv_decide Std.Tactic.BVDecide ._native.bv_decide.ax_1"',
++            'def s2 : String := r"by bv_decide Lean.Elab.Tactic.BVDecide"',
++            'def s3 : String := r#"by iterate 1bv_decide _native.bv_decide"#',
++            "def q : Char := '\"'",
++            "def my_bv_decide_note : Nat := 1",
++            "def bv_decide_count : Nat := 0",
++            "def bv_decide' : Nat := 2",
++            "def x1bv_decide : Nat := 3",
++            "def hex_val : Nat := 0x1bv_decide",
++            "theorem ok (x : Nat) : x + 0 = x := by simp",
++        ]) + "\n"
++        res = audit_lean4_source(clean_src)
++        _req(res["clean"] and res["findings"] == [], f"false positive on clean Lean source: {res}")
++
++    def test_04_axiom_audit_logs_catch_native_bv_decide_and_unsound_axioms(self) -> None:
++        """Must-fail & must-pass on `#print axioms` / `Lean.collectAxioms` logs."""
++        clean_log = (
++            "'MatMul94.ok' depends on axioms: [propext, Quot.sound]\n"
++            "'MatMul94.classical' depends on axioms: [propext, Classical.choice, Quot.sound]\n"
++        )
++        _req(scan_lean4_axiom_log_text(clean_log) == [], "clean axiom log flagged")
++
++        dirty_cases = [
++            (
++                "'LeanSVM.Compiler.Proofs.loadBytes_storeBytes_b8_same' depends on axioms: "
++                "[propext, Classical.choice, Quot.sound, "
++                "LeanSVM.Compiler.Proofs.loadBytes_storeBytes_b8_same._native.bv_decide.ax_1_15]\n",
++                "LEAN4_BV_DECIDE_AXIOM",
++            ),
++            ("'t' depends on axioms: [_native.bv_decide]\n", "LEAN4_BV_DECIDE_AXIOM"),
++            ("'t' depends on axioms: [propext, sorryAx]\n", "LEAN4_SORRY_AX"),
++            ("'t' depends on axioms: [Lean.ofReduceBool]\n", "LEAN4_OF_REDUCE_BOOL"),
++            ("'t' depends on axioms: [Lean.trustCompiler]\n", "LEAN4_TRUST_COMPILER"),
++        ]
++        for log_txt, want in dirty_cases:
++            hits = scan_lean4_axiom_log_text(log_txt)
++            _req([h["code"] for h in hits] == [want], f"axiom log {log_txt!r} expected [{want}], got {hits}")
++
++        with tempfile.TemporaryDirectory(prefix="aletheia_r13b_ax_") as td:
++            root = Path(td)
++            # Clean log on disk
++            good_log = root / "axioms.log"
++            _write_lf(good_log, clean_log)
++            r_ok = audit_lean4_axiom_log(good_log)
++            _req(r_ok["clean"] and r_ok["findings"] == [], f"clean axiom log file failed: {r_ok}")
++
++            # Missing log fails closed
++            r_miss = audit_lean4_axiom_log(root / "missing_axioms.log")
++            _req(
++                not r_miss["clean"] and r_miss["findings"][0]["code"] == "LEAN4_AXIOM_LOG_INVALID",
++                f"missing axiom log did not fail closed: {r_miss}",
++            )
++
++            # Non-regular (directory / symlink) fails closed
++            dir_log = root / "dir_axioms.log"
++            dir_log.mkdir()
++            r_dir = audit_lean4_axiom_log(dir_log)
++            _req(
++                not r_dir["clean"] and r_dir["findings"][0]["code"] == "LEAN4_AXIOM_LOG_INVALID",
++                f"dir axiom log did not fail closed: {r_dir}",
++            )
++
++            sym_log = root / "sym_axioms.log"
++            os.symlink(good_log, sym_log)
++            r_sym = audit_lean4_axiom_log(sym_log)
++            _req(
++                not r_sym["clean"] and r_sym["findings"][0]["code"] == "LEAN4_AXIOM_LOG_INVALID",
++                f"symlink axiom log did not fail closed: {r_sym}",
++            )
++
++            # Invalid UTF-8 fails closed
++            bad_utf8 = root / "bad_utf8_axioms.log"
++            bad_utf8.write_bytes(b"\xff\xfeinvalid\n")
++            r_utf = audit_lean4_axiom_log(bad_utf8)
++            _req(
++                not r_utf["clean"] and r_utf["findings"][0]["code"] == "LEAN4_AXIOM_LOG_INVALID",
++                f"bad utf8 axiom log did not fail closed: {r_utf}",
++            )
++
++    def test_05_lake_manifest_empty_vs_nonempty_and_malformed(self) -> None:
++        """Must-pass on `packages: []`; must-fail on non-empty, missing, wrong-type, duplicate-key, or corrupt JSON."""
++        valid_manifest = json.dumps(
++            {"version": "1.1.0", "packagesDir": ".lake/packages", "packages": [], "lakeDir": ".lake"},
++            indent=2,
++        ) + "\n"
++        r_ok = audit_lean4_lake_manifest_text(valid_manifest)
++        _req(r_ok["clean"] and r_ok["findings"] == [] and r_ok["package_count"] == 0, f"valid manifest failed: {r_ok}")
++
++        # Non-empty packages (dict entries with name, and non-dict / nameless entries)
++        nonempty_named = json.dumps(
++            {
++                "version": "1.1.0",
++                "packages": [
++                    {"name": "mathlib", "type": "git"},
++                    {"name": "batteries", "type": "git"},
++                ],
++            },
++            indent=2,
++        ) + "\n"
++        r_ne = audit_lean4_lake_manifest_text(nonempty_named)
++        _req(
++            not r_ne["clean"]
++            and r_ne["package_count"] == 2
++            and [f["code"] for f in r_ne["findings"]] == ["LEAN4_LAKE_MANIFEST_NONEMPTY_PACKAGES"]
++            and "mathlib" in r_ne["findings"][0]["excerpt"]
++            and "batteries" in r_ne["findings"][0]["excerpt"]
++            and r_ne["findings"][0]["line"] == 3,
++            f"non-empty named packages failed check: {r_ne}",
++        )
++
++        # Explicit opt-in allow_external_packages=True allows non-empty list
++        r_ne_allow = audit_lean4_lake_manifest_text(nonempty_named, allow_external_packages=True)
++        _req(r_ne_allow["clean"] and r_ne_allow["package_count"] == 2, f"allow_external_packages failed: {r_ne_allow}")
++
++        # Non-dict package item fallback formatting
++        r_ne_str = audit_lean4_lake_manifest_text('{"version": 7, "packages": ["std4"]}\n')
++        _req(
++            not r_ne_str["clean"]
++            and r_ne_str["findings"][0]["code"] == "LEAN4_LAKE_MANIFEST_NONEMPTY_PACKAGES"
++            and "std4" in r_ne_str["findings"][0]["excerpt"],
++            f"non-dict package item check failed: {r_ne_str}",
++        )
++
++        # Malformed / missing / wrong-type / duplicate-key / NaN manifests -> LEAN4_LAKE_MANIFEST_INVALID
++        invalid_payloads = [
++            ("empty", ""),
++            ("syntax_err", "{not json\n"),
++            ("root_array", "[]\n"),
++            ("missing_packages", '{"version": "1.1.0"}\n'),
++            ("packages_null", '{"version": "1.1.0", "packages": null}\n'),
++            ("packages_empty_dict", '{"version": "1.1.0", "packages": {}}\n'),
++            ("packages_nonempty_dict", '{"version": "1.1.0", "packages": {"mathlib": 1}}\n'),
++            ("packages_str", '{"version": "1.1.0", "packages": "[]"}\n'),
++            ("packages_int", '{"version": "1.1.0", "packages": 0}\n'),
++            ("dup_key_shadow", '{"packages": [{"name": "mathlib"}], "packages": []}\n'),
++            ("nan_const", '{"packages": [], "bad": NaN}\n'),
++        ]
++        for label, payload in invalid_payloads:
++            r_inv = audit_lean4_lake_manifest_text(payload)
++            _req(
++                not r_inv["clean"]
++                and r_inv["package_count"] is None
++                and [f["code"] for f in r_inv["findings"]] == ["LEAN4_LAKE_MANIFEST_INVALID"],
++                f"invalid manifest {label!r} did not fail with LEAN4_LAKE_MANIFEST_INVALID: {r_inv}",
++            )
++
++        # Disk-level fail-closed checks: missing, directory, symlink, FIFO (if POSIX), invalid UTF-8
++        with tempfile.TemporaryDirectory(prefix="aletheia_r13b_mf_") as td:
++            root = Path(td)
++            mf_good = root / "lake-manifest.json"
++            _write_lf(mf_good, valid_manifest)
++            _req(audit_lean4_lake_manifest(mf_good)["clean"], "good manifest on disk failed")
++
++            r_miss = audit_lean4_lake_manifest(root / "missing.json")
++            _req(
++                not r_miss["clean"] and r_miss["findings"][0]["code"] == "LEAN4_LAKE_MANIFEST_INVALID",
++                f"missing manifest failed: {r_miss}",
++            )
++
++            mf_dir = root / "dir_manifest"
++            mf_dir.mkdir()
++            r_dir = audit_lean4_lake_manifest(mf_dir)
++            _req(
++                not r_dir["clean"] and r_dir["findings"][0]["code"] == "LEAN4_LAKE_MANIFEST_INVALID",
++                f"dir manifest failed: {r_dir}",
++            )
++
++            mf_sym = root / "sym_manifest.json"
++            os.symlink(mf_good, mf_sym)
++            r_sym = audit_lean4_lake_manifest(mf_sym)
++            _req(
++                not r_sym["clean"] and r_sym["findings"][0]["code"] == "LEAN4_LAKE_MANIFEST_INVALID",
++                f"symlink manifest failed: {r_sym}",
++            )
++
++            mf_utf8 = root / "bad_utf8.json"
++            mf_utf8.write_bytes(b"\xff\xfe{}\n")
++            r_utf = audit_lean4_lake_manifest(mf_utf8)
++            _req(
++                not r_utf["clean"] and r_utf["findings"][0]["code"] == "LEAN4_LAKE_MANIFEST_INVALID",
++                f"bad utf8 manifest failed: {r_utf}",
++            )
++
++            if hasattr(os, "mkfifo"):
++                mf_fifo = root / "fifo_manifest.json"
++                os.mkfifo(mf_fifo)
++                r_fifo = audit_lean4_lake_manifest(mf_fifo)
++                _req(
++                    not r_fifo["clean"] and r_fifo["findings"][0]["code"] == "LEAN4_LAKE_MANIFEST_INVALID",
++                    f"fifo manifest failed: {r_fifo}",
++                )
++
++    def test_06_end_to_end_audit_directory_and_cli_integration(self) -> None:
++        """End-to-end `audit_lean4_directory`, `run_audit_check`, and `aletheia audit-check --lean-audit` CLI."""
++        with tempfile.TemporaryDirectory(prefix="aletheia_r13b_e2e_") as td:
++            base = Path(td)
++
++            # 1. Clean pure-Init Lean project with `packages: []` + clean `axioms.log` + ignored `.lake/` manifest
++            clean_proj = base / "clean_proj"
++            _write_lf(clean_proj / "Main.lean", "import Init\ntheorem id_nat (n : Nat) : n = n := rfl\n")
++            _write_lf(
++                clean_proj / "lake-manifest.json",
++                '{"version": "1.1.0", "packagesDir": ".lake/packages", "packages": [], "lakeDir": ".lake"}\n',
++            )
++            _write_lf(clean_proj / "axioms.log", "'id_nat' depends on axioms: [propext, Quot.sound]\n")
++            # A non-empty manifest buried inside `.lake/` must be skipped by directory walk.
++            _write_lf(
++                clean_proj / ".lake" / "packages" / "dep" / "lake-manifest.json",
++                '{"version": "1.1.0", "packages": [{"name": "ignored_in_dotlake"}]}\n',
++            )
++            rc_ok, out_ok, err_ok = _run_cli(["audit-check", str(clean_proj), "--lean-audit", "--json"])
++            _req(rc_ok == 0, f"clean project CLI failed: rc={rc_ok} out={out_ok} err={err_ok}")
++            obj_ok = parse_strict_json_text(out_ok)
++            _req(
++                obj_ok["passed"]
++                and obj_ok["lean_audit"]["clean"]
++                and obj_ok["lean_audit"]["files_checked"] == 1
++                and obj_ok["lean_audit"]["manifests_checked"] == 1
++                and obj_ok["lean_audit"]["axiom_logs_checked"] == 1,
++                f"unexpected clean report: {obj_ok['lean_audit']}",
++            )
++
++            # Single-file audit on Main.lean checks sibling lake-manifest.json
++            sf_ok = audit_lean4_directory(clean_proj / "Main.lean")
++            _req(sf_ok["clean"] and sf_ok["manifests_checked"] == 1, f"single-file ok failed: {sf_ok}")
++            # Direct single-file audit on lake-manifest.json and axioms.log
++            _req(audit_lean4_directory(clean_proj / "lake-manifest.json")["manifests_checked"] == 1, "direct manifest file")
++            _req(audit_lean4_directory(clean_proj / "axioms.log")["axiom_logs_checked"] == 1, "direct axiom log file")
++
++            # 2. Project with non-empty lake-manifest.json fails closed via CLI
++            bad_mf = base / "bad_manifest_proj"
++            _write_lf(bad_mf / "Main.lean", "theorem ok : True := trivial\n")
++            _write_lf(
++                bad_mf / "lake-manifest.json",
++                '{"version": "1.1.0", "packages": [{"name": "mathlib", "type": "git"}]}\n',
++            )
++            rc_mf, out_mf, _ = _run_cli(["audit-check", str(bad_mf), "--lean-audit", "--json"])
++            obj_mf = parse_strict_json_text(out_mf)
++            _req(
++                rc_mf == 1
++                and not obj_mf["passed"]
++                and any(f["code"] == "LEAN4_LAKE_MANIFEST_NONEMPTY_PACKAGES" for f in obj_mf["lean_audit"]["findings"]),
++                f"non-empty manifest CLI did not fail closed: {obj_mf}",
++            )
++            # Single-file audit on Main.lean also catches sibling bad lake-manifest.json
++            sf_bad = audit_lean4_directory(bad_mf / "Main.lean")
++            _req(
++                not sf_bad["clean"]
++                and sf_bad["findings"][0]["code"] == "LEAN4_LAKE_MANIFEST_NONEMPTY_PACKAGES",
++                f"single-file sibling manifest check missed bad manifest: {sf_bad}",
++            )
++
++            # 3. Project with `bv_decide` (incl. numeric-adjacent) + `Std.Tactic.BVDecide` + dirty `axiom_audit.txt`
++            bad_bv = base / "bad_bv_proj"
++            _write_lf(
++                bad_bv / "Proofs.lean",
++                "import Std.Tactic.BVDecide\n"
++                "theorem t1 (x : Bool) : (x && true) = x := by iterate 1bv_decide\n"
++                "theorem t2 (x : Bool) : (x && true) = x := by iterate 0b1bv_decide\n",
++            )
++            _write_lf(
++                bad_bv / "axiom_audit.txt",
++                "'Proofs.t1' depends on axioms: [propext, Proofs.t1._native.bv_decide.ax_1_1]\n",
++            )
++            _write_lf(bad_bv / "lake-manifest.json", '{"version": "1.1.0", "packages": []}\n')
++            rc_bv, out_bv, _ = _run_cli(["audit-check", str(bad_bv), "--lean-audit", "--json"])
++            obj_bv = parse_strict_json_text(out_bv)
++            bv_codes = {f["code"] for f in obj_bv["lean_audit"]["findings"]}
++            _req(
++                rc_bv == 1
++                and not obj_bv["passed"]
++                and {"LEAN4_BV_DECIDE_IMPORT", "LEAN4_BV_DECIDE", "LEAN4_BV_DECIDE_AXIOM"}.issubset(bv_codes),
++                f"bv_decide project CLI missed expected codes: {bv_codes}",
++            )
++
++            # 4. Malformed lake-manifest.json inside subdirectory fails closed via audit_lean4_directory & run_audit_check
++            bad_sub = base / "bad_sub_proj"
++            _write_lf(bad_sub / "lean" / "Ok.lean", "theorem ok : True := trivial\n")
++            _write_lf(bad_sub / "lean" / "lake-manifest.json", "{corrupt json\n")
++            r_sub = run_audit_check(bad_sub, lean_audit=True)
++            _req(
++                not r_sub["passed"]
++                and any(f["code"] == "LEAN4_LAKE_MANIFEST_INVALID" for f in r_sub["lean_audit"]["findings"]),
++                f"corrupt nested lake-manifest.json missed: {r_sub['lean_audit']}",
++            )
++
++            # 5. Directory walk skips symlinked subdirs (never follows directory symlinks)
++            outside = base / "outside"
++            _write_lf(outside / "lake-manifest.json", '{"packages": [{"name": "escape"}]}\n')
++            sym_proj = base / "sym_proj"
++            _write_lf(sym_proj / "Ok.lean", "theorem ok : True := trivial\n")
++            os.symlink(outside, sym_proj / "ext_link")
++            r_sym_dir = audit_lean4_directory(sym_proj)
++            _req(
++                r_sym_dir["clean"] and r_sym_dir["manifests_checked"] == 0,
++                f"directory symlink should not be followed by r13b walk: {r_sym_dir}",
++            )
++
++
++if __name__ == "__main__":
++    unittest.main()

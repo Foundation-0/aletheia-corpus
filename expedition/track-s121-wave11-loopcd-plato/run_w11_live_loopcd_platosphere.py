@@ -17,17 +17,21 @@ from __future__ import annotations
 import argparse
 import gc
 import hashlib
+import hmac
 import json
 import math
 import os
 from pathlib import Path
 import random
+import re
 import sys
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 SCHEMA_W11_LIVE = "aletheia.wave11.live_loopcd_platosphere.v1"
 SCHEMA_W11_SELFTEST = "aletheia.wave11.live_loopcd_platosphere_selftest.v1"
+PREREG_FILENAME = "PREREG_W11_LIVE_LOOPCD_PLATOSPHERE.md"
+PINNED_PREREG_SHA256 = "b09baa4d6adab2b2883064b294b7e66656b135bca09ee672d50f60e14539ef05"
 
 VOCAB_SIZE = 260
 BOS_ID = 256
@@ -93,7 +97,7 @@ FACT_TEMPLATES: Dict[str, Tuple[str, str, str]] = {
     ),
 }
 
-# 144 unique-subject facts across 4 relations (strictly disjoint subjects, none overlapping few-shot anchors!)
+# 148 unique-subject facts across 4 relations (strictly disjoint subjects, none overlapping few-shot anchors!)
 RAW_FACTS: Tuple[Tuple[str, str, str], ...] = (
     # --- Capitals (56 unique countries, excluding France/Japan/Italy used in 3-shot) ---
     ("capital", "Germany", "Berlin"),
@@ -250,15 +254,18 @@ RAW_FACTS: Tuple[Tuple[str, str, str], ...] = (
 )
 
 
-def build_subject_disjoint_fact_splits(seed: int = 20261125) -> Dict[str, Any]:
-    """Verify unique subjects across all 148 facts and construct deterministic 70/15/15 splits."""
-    subjects = [s for _, s, _ in RAW_FACTS]
+def build_subject_disjoint_fact_splits(
+    seed: int = 20261125,
+    facts: Sequence[Tuple[str, str, str]] = RAW_FACTS,
+) -> Dict[str, Any]:
+    """Verify unique subjects across all facts and construct deterministic 70/15/15 splits."""
+    subjects = [s for _, s, _ in facts]
     require_ok(len(subjects) == len(set(subjects)), "DUP_SUBJECT", "Subjects must be globally unique")
-    require_ok(len(RAW_FACTS) >= 120, "TOO_FEW_FACTS", f"Expected >= 120 facts, got {len(RAW_FACTS)}")
+    require_ok(len(facts) >= 120, "TOO_FEW_FACTS", f"Expected >= 120 facts, got {len(facts)}")
 
     rng = random.Random(seed)
     by_rel: Dict[str, List[Tuple[str, str, str]]] = {}
-    for item in RAW_FACTS:
+    for item in facts:
         by_rel.setdefault(item[0], []).append(item)
 
     train_f: List[Tuple[str, str, str]] = []
@@ -281,16 +288,26 @@ def build_subject_disjoint_fact_splits(seed: int = 20261125) -> Dict[str, Any]:
     return {"train": train_f, "val": val_f, "test": test_f}
 
 
+def _resolve_prereg_sha256(*, require_file: bool) -> Tuple[str, str]:
+    """Verify pinned PREREG SHA-256 on disk when present; allow pinned standalone selftest when isolated."""
+    prereg_p = _expedition_root() / "notes" / "portals_wave11_2026_11_25" / PREREG_FILENAME
+    if prereg_p.is_file():
+        actual = _sha256_file(prereg_p)
+        require_ok(hmac.compare_digest(actual, PINNED_PREREG_SHA256), "PREREG_HASH_MISMATCH", f"Unexpected PREREG hash {actual}")
+        return actual, "disk_verified"
+    require_ok(not require_file, "PREREG_MISSING", PREREG_FILENAME)
+    return PINNED_PREREG_SHA256, "pinned_standalone"
+
+
 def run_stdlib_selftest() -> Dict[str, Any]:
-    """Pure-stdlib verification of PREREG lock & subject-disjoint 148-fact suite."""
-    prereg_p = _expedition_root() / "notes" / "portals_wave11_2026_11_25" / "PREREG_W11_LIVE_LOOPCD_PLATOSPHERE.md"
-    require_ok(prereg_p.is_file(), "PREREG_MISSING", prereg_p.name)
-    prereg_sha = _sha256_file(prereg_p)
+    """Pure-stdlib verification of PREREG lock & subject-disjoint 148-fact suite (works in standalone snapshots)."""
+    prereg_sha, prereg_src = _resolve_prereg_sha256(require_file=False)
     splits = build_subject_disjoint_fact_splits(20261125)
     payload: Dict[str, Any] = {
         "schema": SCHEMA_W11_SELFTEST,
-        "prereg_filename": prereg_p.name,
+        "prereg_filename": PREREG_FILENAME,
         "prereg_sha256": prereg_sha,
+        "prereg_source": prereg_src,
         "total_unique_facts": len(RAW_FACTS),
         "split_counts": {k: len(v) for k, v in splits.items()},
         "relations": sorted({r for r, _, _ in RAW_FACTS}),
@@ -581,12 +598,16 @@ def _run_probe_a_loopcd_and_strang(torch: Any, device: Any, ckpt_path: Path, eva
     )
     any_bpb_gain = (l6_gain < 0.0) or (l6_2048_gain < 0.0) or (l4_gain < 0.0) or (l3_gain < 0.0) or (su2_gain < 0.0)
 
-    if l6_gain <= -0.010 or l6_2048_gain <= -0.010 or l4_gain <= -0.050 or l3_gain <= -0.050 or su2_gain <= -0.010:
-        w11_a2_verdict = "CONFIRMED"
-    elif w11_a1_pass and (any_bpb_gain or any_top1_gain):
-        w11_a2_verdict = "PARTIAL"
-    else:
-        w11_a2_verdict = "FALSIFIED"
+    w11_a2_verdict = grade_probe_a_verdict(
+        w11_a1_pass=w11_a1_pass,
+        l6_gain=l6_gain,
+        l6_2048_gain=l6_2048_gain,
+        l4_gain=l4_gain,
+        l3_gain=l3_gain,
+        su2_gain=su2_gain,
+        any_bpb_gain=any_bpb_gain,
+        any_top1_gain=any_top1_gain,
+    )
 
     del model, ckpt
     gc.collect()
@@ -627,28 +648,117 @@ def _resolve_offline_hf_snapshot(model_id: str) -> Path:
     return snaps[-1]
 
 
+_NEGATION_HEADS = frozenset({"not", "no", "never", "neither", "none", "unknown", "isn't", "wasn't", "aren't"})
+_CLAUSE_SPLIT_RE = re.compile(r"[\n,;:!?()\"]")
+
+
+def grade_probe_a_verdict(
+    *,
+    w11_a1_pass: bool,
+    l6_gain: float,
+    l6_2048_gain: float,
+    l4_gain: float,
+    l3_gain: float,
+    su2_gain: float,
+    any_bpb_gain: bool,
+    any_top1_gain: bool,
+) -> str:
+    """Fail-closed Probe A gate grader (CONFIRMED strictly requires W11-A1 pass)."""
+    if w11_a1_pass and (
+        l6_gain <= -0.010 or l6_2048_gain <= -0.010 or l4_gain <= -0.050 or l3_gain <= -0.050 or su2_gain <= -0.010
+    ):
+        return "CONFIRMED"
+    if w11_a1_pass and (any_bpb_gain or any_top1_gain):
+        return "PARTIAL"
+    return "FALSIFIED"
+
+
+def grade_probe_b_verdict(
+    *,
+    w11_b1_pass: bool,
+    mean_frob: float,
+    mean_sph: float,
+    mean_rand: float,
+    mean_shuf: float,
+    tot_dm: int,
+    dm_frob_rate: float,
+    dm_sph_rate: float,
+    dm_rand_rate: float,
+) -> str:
+    """Fail-closed Probe B gate grader (B2 fix: NEVER emit CONFIRMED if W11-B1 fails!)."""
+    diff_sph_frob = mean_sph - mean_frob
+    dm_confirmed = tot_dm > 0 and dm_sph_rate > 0.18 and dm_sph_rate > dm_frob_rate and dm_sph_rate > dm_rand_rate
+    if w11_b1_pass and (diff_sph_frob >= 0.03 or dm_confirmed):
+        return "CONFIRMED"
+    if not w11_b1_pass:
+        if mean_frob > max(mean_rand, mean_shuf) and diff_sph_frob >= -0.02:
+            return "PARTIAL_UNDERPOWERED"
+        return "FALSIFIED"
+    if diff_sph_frob >= -0.02:
+        return "PARTIAL"
+    return "FALSIFIED"
+
+
 def _normalize_ans(s: str) -> str:
-    s = s.strip().lower()
-    for ch in (".", ",", "\n", ";", ":", "!", "?", "\"", "'", "(", ")"):
-        s = s.split(ch)[0]
-    return " ".join(s.strip().split())
+    clause = _CLAUSE_SPLIT_RE.split(s.strip())[0].strip().rstrip(".")
+    return " ".join(clause.lower().replace(".", " ").split())
 
 
 def _answer_matches(generated: str, canonical: str) -> bool:
-    gen_n = _normalize_ans(generated)
-    can_n = _normalize_ans(canonical)
+    """Hardened B1 exact word-boundary / full-answer matcher (rejects prefix collisions & negations)."""
+    raw_clause = _CLAUSE_SPLIT_RE.split(generated.strip())[0].strip()
+    can_raw = canonical.strip()
+    if not raw_clause or not can_raw:
+        return False
+
+    # 1. Chemical symbols (1-2 chars like "H", "He", "I", "As"): strict single-token case-sensitive match!
+    # Eliminates "H"->"He", "N"->"Ne", "I think so"->"I", "as a result"->"As".
+    if len(can_raw) <= 2:
+        toks_raw = raw_clause.split()
+        if len(toks_raw) != 1:
+            return False
+        tok0 = toks_raw[0].strip().rstrip(".")
+        return tok0 == can_raw
+
+    # 2. Multi-character answers (capitals, continents, authors): exact normalized word-boundary match.
+    gen_n = _normalize_ans(raw_clause)
+    can_n = _normalize_ans(can_raw)
     if not gen_n or not can_n:
         return False
-    # Exact token/prefix match or last-name match for multi-word author names (e.g. "Shakespeare" / "William Shakespeare")
-    if gen_n == can_n or gen_n.startswith(can_n + " ") or can_n.startswith(gen_n) and len(gen_n) >= max(1, len(can_n) - 1):
+    gen_toks = gen_n.split()
+    can_toks = can_n.split()
+    if gen_toks[0] in _NEGATION_HEADS:
+        return False
+    # Exact full canonical token sequence at start of answer
+    if gen_toks[: len(can_toks)] == can_toks:
         return True
-    parts = can_n.split()
-    if len(parts) >= 2 and (gen_n.startswith(parts[-1]) or parts[-1] in gen_n.split()[:3]):
+    # Multi-word author surname shortcut ONLY when answer begins directly with the surname (never "Not Shakespeare" / "J.K. Rowling")
+    if len(can_toks) >= 2 and len(can_toks[-1]) >= 4 and gen_toks[0] == can_toks[-1]:
         return True
-    # Special common alias: Kiev/Kyiv, Bogota/Bogotá
-    if can_n == "kyiv" and gen_n.startswith("kiev"):
+    # Explicit Kiev/Kyiv spelling alias (exact first token)
+    if can_n == "kyiv" and gen_toks[0] == "kiev":
         return True
     return False
+
+
+def make_swap_tuples(f_list: Sequence[Tuple[str, str, str]]) -> List[Tuple[str, str, str, str]]:
+    """Deterministic within-relation swap pairings strictly enforcing tgt_subj != d_subj AND tgt_ans != d_ans."""
+    by_r: Dict[str, List[Tuple[str, str, str]]] = {}
+    for it in f_list:
+        by_r.setdefault(it[0], []).append(it)
+    out_t: List[Tuple[str, str, str, str]] = []
+    for rel, items in sorted(by_r.items()):
+        n_it = len(items)
+        if n_it < 2:
+            continue
+        for idx, (_, d_subj, d_ans) in enumerate(items):
+            d_ans_norm = _normalize_ans(d_ans)
+            for step in range(1, n_it):
+                _, tgt_subj, tgt_ans = items[(idx + step) % n_it]
+                if tgt_subj != d_subj and _normalize_ans(tgt_ans) != d_ans_norm:
+                    out_t.append((rel, d_subj, d_ans, tgt_subj))
+                    break
+    return out_t
 
 
 def _locate_subject_last_token(tokenizer: Any, prompt: str, subject: str) -> Tuple[List[int], int]:
@@ -950,24 +1060,8 @@ def _run_probe_b_platos_key_spheremap(torch: Any, device: Any) -> Dict[str, Any]
             tr_shared = [f for f in splits["train"] if ex_a["direct_ok"][f[1]] and ex_b["direct_ok"][f[1]]]
             va_shared = [f for f in splits["val"] if ex_a["direct_ok"][f[1]] and ex_b["direct_ok"][f[1]]]
             te_shared = [f for f in splits["test"] if ex_a["direct_ok"][f[1]] and ex_b["direct_ok"][f[1]]]
-            # Deterministic within-relation swap pairings (donor_fact -> distinct target_fact of same relation!)
-            def _make_swap_tuples(f_list: Sequence[Tuple[str, str, str]]) -> List[Tuple[str, str, str, str]]:
-                # returns (rel, donor_subj, donor_ans, target_subj)
-                by_r: Dict[str, List[Tuple[str, str, str]]] = {}
-                for it in f_list:
-                    by_r.setdefault(it[0], []).append(it)
-                out_t: List[Tuple[str, str, str, str]] = []
-                for rel, items in sorted(by_r.items()):
-                    if len(items) < 2:
-                        continue
-                    for idx, (_, d_subj, d_ans) in enumerate(items):
-                        tgt_subj = items[(idx + 1) % len(items)][1]
-                        if tgt_subj != d_subj:
-                            out_t.append((rel, d_subj, d_ans, tgt_subj))
-                return out_t
-
-            va_swaps = _make_swap_tuples(va_shared)
-            te_swaps = _make_swap_tuples(te_shared)
+            va_swaps = make_swap_tuples(va_shared)
+            te_swaps = make_swap_tuples(te_shared)
 
             # 1. Select optimal (l_A*, l_B*) on validation split via Frob_Procrustes (exact Plato's Key protocol!)
             best_val_acc = -1.0
@@ -1095,12 +1189,17 @@ def _run_probe_b_platos_key_spheremap(torch: Any, device: Any) -> Dict[str, Any]
     w11_b1_pass = (mean_frob - max(mean_rand, mean_shuf) >= 0.15) and (max(mean_rand, mean_shuf) <= 0.05)
     w11_b2_pass = all(v["scales"]["s_ols"] < v["scales"]["s_frob"] for v in pair_results.values()) and (mean_ols <= max(mean_frob, mean_shell) + 1e-6)
     diff_sph_frob = mean_sph - mean_frob
-    if diff_sph_frob >= 0.03 or (tot_dm > 0 and dm_sph_rate > 0.18 and dm_sph_rate > dm_frob_rate):
-        w11_b3_verdict = "CONFIRMED"
-    elif w11_b1_pass and diff_sph_frob >= -0.02:
-        w11_b3_verdict = "PARTIAL"
-    else:
-        w11_b3_verdict = "FALSIFIED"
+    w11_b3_verdict = grade_probe_b_verdict(
+        w11_b1_pass=w11_b1_pass,
+        mean_frob=mean_frob,
+        mean_sph=mean_sph,
+        mean_rand=mean_rand,
+        mean_shuf=mean_shuf,
+        tot_dm=tot_dm,
+        dm_frob_rate=dm_frob_rate,
+        dm_sph_rate=dm_sph_rate,
+        dm_rand_rate=dm_rand_rate,
+    )
 
     return {
         "model_recall_summary": {
@@ -1143,9 +1242,8 @@ def run_all_wave11_live_probes(
     import torch  # type: ignore[import-not-found]
 
     require_ok(bool(torch.cuda.is_available()), "CUDA_REQUIRED", "--run-gpu requires CUDA")
-    prereg_p = _expedition_root() / "notes" / "portals_wave11_2026_11_25" / "PREREG_W11_LIVE_LOOPCD_PLATOSPHERE.md"
-    require_ok(prereg_p.is_file(), "PREREG_MISSING", prereg_p.name)
-    prereg_sha = _sha256_file(prereg_p)
+    torch.use_deterministic_algorithms(True)
+    prereg_sha, _ = _resolve_prereg_sha256(require_file=True)
 
     device = torch.device("cuda:0")
     t0 = time.perf_counter()
@@ -1154,7 +1252,7 @@ def run_all_wave11_live_probes(
 
     payload: Dict[str, Any] = {
         "schema": SCHEMA_W11_LIVE,
-        "prereg_filename": prereg_p.name,
+        "prereg_filename": PREREG_FILENAME,
         "prereg_sha256": prereg_sha,
         "gpu_name": str(torch.cuda.get_device_name(0)),
         "probe_a_loopcd_strang_holosphere_v3": probe_a,

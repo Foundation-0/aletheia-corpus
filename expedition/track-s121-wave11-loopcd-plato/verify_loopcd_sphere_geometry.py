@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 from fractions import Fraction
 import hashlib
+import hmac
 import json
 import sys
 from typing import Any
@@ -545,6 +546,11 @@ def validate_certificate(cert: dict[str, Any]) -> None:
         "SU2_CERT_INVALID",
         "SU(2) spinor-holonomy extrapolation theorem counts failed",
     )
+    sha_val = cert.get("payload_sha256")
+    require_ok(type(sha_val) is str, "CERT_SHA_MISSING", "payload_sha256 must be a string")
+    body = {k: v for k, v in cert.items() if k != "payload_sha256"}
+    expected_sha = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    require_ok(hmac.compare_digest(sha_val, expected_sha), "CERT_SHA_MISMATCH", "payload_sha256 digest mismatch")
 
 
 def main(argv: list[str] | None = None) -> int:

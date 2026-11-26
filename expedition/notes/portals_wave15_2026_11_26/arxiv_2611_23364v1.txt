@@ -1,0 +1,814 @@
+URL: https://arxiv.org/html/2611.23364v1
+LEN_RAW: 451003 LEN_TXT: 126315
+
+Neural Circuit Architectural Priorsfor Rat Locomotion
+
+Skip to main content
+
+ 
+ 
+ Report GitHub Issue
+ ×
+ 
+
+ 
+
+ Title:
+ 
+
+ 
+Content selection saved. Describe the issue below:
+
+ Description:
+ 
+ 
+
+ 
+ Submit without GitHub
+ Submit in GitHub
+ 
+ 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+
+ Why HTML?
+ 
+ Report Issue
+ 
+ Back to Abstract
+ 
+ 
+ Download PDF
+ 
+ Contents
+ 
+ 
+ Reading mode
+ 
+ 
+ Colour theme
+ 
+
+Abstract
+
+1 Introduction
+
+2 Related Work
+
+Biomechanical bodies
+
+Neural circuit models
+
+3 Methods
+
+3.1 Biomechanical body
+
+3.2 Neural circuit model
+
+Rhythm generation
+
+Brainstem command
+
+Afferent feedback
+
+Pattern formation
+
+3.3 Neuromechanical interfaces
+
+3.4 Training setup
+
+4 Results
+
+4.1 Rat NCAP produces variable-speed locomotion and gait transitions
+
+4.2 Trained behavior matches experimental data on rat locomotion
+
+4.3 Neuromechanical interfaces strongly influence trainability and gait quality
+
+4.4 Cell-type ablations reproduce known phenotypes and produce testable predictions
+
+5 Discussion
+
+References
+
+A Biomechanical Body
+
+A.1 MuJoCo specification
+
+A.2 Rendering skins
+
+A.3 Environment framework
+
+Entity tree
+
+Environment state
+
+Lifecycle methods
+
+Physics backends
+
+B Neural Circuit Model
+
+B.1 Neurons
+
+Basic neuron
+
+Bursting neuron
+
+B.2 Rhythm generation
+
+Tuning protocol
+
+Cell-type activity
+
+B.3 Brainstem command
+
+B.4 Afferent feedback
+
+Modules
+
+Sensor layer
+
+Reset layer
+
+Initialization and constraints
+
+B.5 Pattern formation
+
+Modules
+
+Delay layer
+
+Synergy layer
+
+Motor layer
+
+Initialization and constraints
+
+B.6 Parameter counts
+
+C Neuromechanical Interfaces
+
+C.1 Observation transform
+
+C.2 Flexor-extensor control
+
+Geometric interpretation
+
+Control law
+
+Parameter matching
+
+Comparison to Ekeberg model
+
+Extensions
+
+D Training Setup
+
+D.1 Tasks
+
+Initialization
+
+Termination
+
+Subtasks
+
+Rewards
+
+D.2 Training algorithm
+
+D.3 Computational resources
+
+E Analysis Methods
+
+E.1 Behavioral measures
+
+Evaluation protocol
+
+Step statistics
+
+Gait classification
+
+Kinetics and kinematics
+
+Mechanical power
+
+E.2 Circuit perturbations
+
+Evaluation protocol
+
+RG weight noise
+
+Cell-type activity scaling
+
+F Architecture Baselines
+
+F.1 MLP training
+
+F.2 MLP behavior
+
+F.3 MLP generalization
+
+F.4 Quadruped NCAP training
+
+G Body Ablations
+
+G.1 DOF ablations
+
+G.2 Lumbar kinematics
+
+ 
+ License: CC BY 4.0
+ 
+ 
+
+arXiv:2611.23364v1 [q-bio.NC] 17 Nov 2026
+
+Neural Circuit Architectural Priors
+
+for Rat Locomotion
+
+Nikhil X. Bhattasali
+††thanks: Equal contribution.
+Email: nikhilxb@nyu.edu
+
+  
+Jaron Cui11footnotemark: 
+ 1
+ 
+ 
+ 
+ 
+
+  
+Lerrel Pinto
+
+  
+Grace W. Lindsay
+
+Affiliation: Department of Computer Science, Department of Psychology, Center for Data ScienceNew York University
+
+Abstract
+ 
+
+Animals generate behavior through continuous interactions between their neural circuits, bodies, and environment.
+Embodied simulations provide a means to study these interactions by testing neural circuit models in biologically realistic settings.
+Recent efforts have developed embodied simulations of diverse animals, and emerging work on biologically grounded neural architectures has begun to integrate circuit connectivity and single-unit dynamics from experimental data into artificial neural networks, introducing stronger inductive biases and closer mechanistic alignment with biology.
+How can we develop embodied simulations that enable the study of increasingly complex bodies and neural circuits?
+In this work, we address the challenge through coordinated advances in the simulated body, neural architecture, and training infrastructure.
+We introduce Rat v2, a biomechanical model that provides an efficient and flexible tool for simulating rat behavior.
+To control this body, we develop Rat NCAP, a biologically grounded neural architecture for locomotion based on mammalian spinal circuits that incorporates cell-type-specific connectivity and a novel flexor-extensor neuromechanical interface.
+To optimize circuit parameters, we develop GPU-accelerated simulation and training infrastructure.
+The integrated system learns to locomote at different speeds and transition between gaits without imitation learning, producing locomotion statistics, kinematics, and cell-type-specific neural activity consistent with experimental data.
+Systematic analyses reveal that the neuromechanical interface substantially affects trainability and gait quality, and in silico cell-type ablations reproduce known gait phenotypes and predict gait changes under graded perturbations.
+Together, these findings support the view that embodied simulations at an intermediate level of abstraction can simultaneously reproduce complex behavior and yield mechanistic insights into the neural circuits that generate it.
+ 
+
+1 Introduction
+
+Animals generate behavior through continuous interactions between their neural circuits, bodies, and environment.
+Embodied simulations provide a means to study these interactions by testing neural circuit models in biologically realistic settings, thereby complementing and extending experimental work [Ausborn et al., 2021].
+Recent efforts have developed simulated body models of diverse animals, including the nematode [Sarma et al., 2018], fly [Lobato-Rios et al., 2022, Wang-Chen et al., 2024], salamander [Ijspeert et al., 2007], mouse [Ramalingasetty et al., 2021], and rat [Merel et al., 2019].
+These models span a wide range of complexity and biorealism, raising a fundamental question about abstraction:
+How much biological detail should be incorporated into body models and neural circuit models if we aim to simultaneously reproduce complex behavior and gain mechanistic insights?At the detailed end, we can build neuromusculoskeletal bodies with overactuated Hill-type muscular control, driven by conductance-based neurons arranged in biologically grounded circuits [Ramalingasetty et al., 2024].
+This approach provides mechanistic insights and captures fine-grained phenomena that are crucial for certain questions, but the resulting models can be costly to simulate, difficult to optimize, and often underconstrained by available data, especially for complex behaviors.
+At the abstract end, we can use simplified bodies with joint position control, driven by standard artificial neural networks (ANNs) trained with reinforcement or imitation learning [Merel et al., 2019, Aldarondo et al., 2024].
+This approach is more tractable to optimize and can scale to complex behaviors, but trained model mechanisms are difficult to relate to experimentally identified neural circuits, and producing naturalistic behavior often relies on imitation learning, which is biologically unrealistic and requires costly data collection.
+This motivates embodied simulations at an intermediate level of abstraction that balance scientific fidelity with computational tractability.
+
+ANNs offer desirable features as neural models by abstracting away complex biophysical details like spikes and ion channels, and they can be flexibly trained to reproduce behavior and neural activity.
+Emerging work has begun to integrate biological structure from experimental data into ANNs, including circuit connectivity and single-unit dynamics.
+In the fly, where connectomic data is especially complete [Dorkenwald et al., 2024, Scheffer et al., 2020], this approach has yielded models that can reproduce and predict neural activity with cell-type specificity, while maintaining the trainability and abstraction of ANNs [Lappalainen et al., 2024, Duan et al., 2025].
+In mammals, this approach is challenging because relevant neuronal and circuit information must be integrated from diverse sources, but a long history of anatomical, physiological, and genetic studies has characterized key circuits with sufficient resolution to motivate structured neural models.
+
+In previous work on Neural Circuit Architectural Priors (NCAP), Bhattasali et al. [2024] showed that mammalian spinal cord circuits can constrain a biologically grounded neural architecture with cell-type-specific connectivity to control quadruped locomotion.
+The architecture introduced stronger inductive biases than standard ANNs, leading to efficient training and robust gaits in addition to closer mechanistic alignment with biology.
+However, that study used a simplified quadruped body with 12 actuated degrees of freedom, designed to isolate architectural principles rather than match biological reality.
+Scaling to biorealistic bodies matters for neuroscience, as richer bodies enable direct comparison to animal data and more convincing validation of circuit hypotheses.
+Yet achieving this scaling is far from straightforward.
+Biorealistic bodies are inherently harder to control, with higher-dimensional action spaces, more complex dynamics, and narrower stability margins.
+They also raise new questions about the neuromechanical interface—the way in which neural activity maps to body actuation, which can include joint torques, joint positions, or muscle activations.
+Finally, these bodies are costly to simulate and train, slowing hypothesis testing.
+How can we develop embodied simulations that enable the study of increasingly complex bodies and neural circuits?
+
+In this work, we address the challenge through coordinated advances in the simulated body, neural architecture, and training infrastructure.
+We introduce Rat v2, a biomechanical rat body with 38 actuated degrees of freedom based on Merel et al. [2019] that improves anatomical fidelity while serving as a more efficient and flexible tool through GPU-accelerated simulation and a modular environment builder.
+To control this body, we develop Rat NCAP, a biologically grounded neural architecture for locomotion that scales mammalian spinal architectural priors from Bhattasali et al. [2024] to the rat by incorporating more complete neural connectivity and a novel flexor-extensor neuromechanical interface that enables more muscle-like control.
+To optimize circuit parameters, we develop GPU-accelerated simulation and training infrastructure that makes evolutionary optimization in this body efficient.
+Together, these components enable the study of increasingly complex bodies and neural circuits within embodied simulations at an intermediate level of abstraction.
+
+The trained Rat NCAP produces locomotion at various speeds within a single model and transitions naturalistically between gaits.
+Importantly, the model produces naturalistic behavior without imitation learning, demonstrating the power of architectural priors to guide training.
+The trained model produces locomotion statistics, kinematics, and cell-type-specific neural activity consistent with experimental data.
+Systematic analyses reveal that the neuromechanical interface substantially affects trainability and gait quality.
+Finally, in silico cell-type ablations reproduce known gait phenotypes and predict gait changes under graded perturbations.
+Together, these findings support the view that embodied simulations at an intermediate level of abstraction can simultaneously reproduce complex behavior and yield mechanistic insights into the neural circuits that generate it.
+
+The key contributions of this work are:
+
+1. 
+
+Develop the biologically grounded Rat NCAP controller from locomotion circuits.
+
+2. 
+
+Validate trained behavior and neural activity against experimental data on rat locomotion.
+
+3. 
+
+Evaluate how neuromechanical interface affects trainability and gait quality.
+
+4. 
+
+Probe cell-type contributions and generate testable predictions via in silico ablations.
+
+5. 
+
+Introduce the Rat v2 body and open-source simulation and training infrastructure.
+
+Our open-source code and videos are available at: https://rat-ncap.github.io/
+
+2 Related Work
+
+Biomechanical bodies
+
+Frameworks for embodied simulation now assemble diverse body models across organisms for comparative study [Arreguit et al., 2023, Zhang et al., 2025].
+For rodent models specifically (i.e. mouse and rat), two prior bodies bracket the relevant abstraction space.
+At the detailed end, Ramalingasetty et al. [2024] developed a mouse neuromusculoskeletal body with Hill-type muscles anchored to measured attachment points, afferent feedback pathways (muscle spindle Ia and II, Golgi tendon Ib, and cutaneous afferents), and low-level reflex circuits.
+This level of detail enables fine-grained physiological comparisons while making optimization more demanding: their work produced a distribution of fixed-speed trotting solutions, while continuous speed modulation and gait transitions within a single model remained open.
+At the abstract end, Merel et al. [2019] developed a rat body with anatomically accurate proportions and mass distributions, actuated through joint positions without explicit muscles, and paired with an LSTM controller to support visually guided behaviors including gap crossing and maze foraging.
+Aldarondo et al. [2024] used this body with MLP and LSTM controllers trained through imitation learning on recorded rat kinematics, yielding neural representations predictive of brain activity.
+Both works demonstrated the expressive capacity of joint-level bodies with generic controllers rather than biologically grounded circuit structure, and naturalistic behavior was achieved by imitating recorded kinematics.
+
+Our work builds on the Merel et al. [2019] rat body by improving its anatomical fidelity and extending it with a novel flexor-extensor neuromechanical interface that provides an intermediate level of abstraction between joint-level and muscle-level control, enabling systematic comparison of actuation abstractions.
+Meanwhile, we view detailed neuromusculoskeletal approaches and our approach as synergistic. An open question is whether the same locomotor phenomena can be modeled across different levels of abstraction, and progress at each level can inform the other.
+
+Neural circuit models
+
+Locomotion is a useful testbed for biologically grounded control models because the underlying neural circuits are comparatively well characterized, and locomotion requires continuous interactions between neural circuits, the body, and the environment.
+There is a long history of biologically inspired locomotion controllers based on central pattern generators (CPGs) [Ijspeert, 2008, Yu et al., 2014].
+This broad family includes stance-swing transition rules [Ekeberg and Pearson, 2005], parameterized trajectories and footfall templates [Iscen et al., 2019], learned oscillator policies [Bellegarda and Ijspeert, 2022, Shafiee et al., 2023], and reduced circuit motifs [Lodi et al., 2018].
+Most are biologically inspired rather than tightly constrained in cell types and connectivity.
+
+Both Ramalingasetty et al. [2024] and Bhattasali et al. [2024] built on cell-type-specific spinal circuit models of mammalian locomotion [Danner et al., 2016, Danner et al., 2017].
+A key difference between them is neuronal abstraction: the former used biophysical neurons with bursting dynamics arising from ionic mechanisms of a persistent sodium current, whereas the latter used simplified neurons with bursting dynamics arising from an abstract relaxation oscillator [Bhattasali et al., 2026].
+Also, the former specified more circuitry from biological data, while the latter learned certain modules.
+
+Our work builds on Bhattasali et al. [2024] with substantial architectural and algorithmic changes that we found were crucial for scaling up to our biorealistic body.
+On the architectural side, major additions include a 2-layer afferent feedback module that learns sensory transformations and provides both resetting and non-resetting feedback, and a 3-layer pattern formation module that supports multiple stance/swing subphases, local reflexes, muscle synergies, and trunk actuation.
+On the algorithmic side, we rebuild the simulation and training infrastructure from the ground up to support GPU acceleration and modular components for biomechanical and neural circuit models.
+
+3 Methods
+
+3.1 Biomechanical body
+
+Figure 1: 
+Biomechanical body.
+(A) Rat v2 has anatomically realistic kinematics, collision geometry, and rendering skins.
+(B) Actions are torque commands 𝝉{\bm{\tau}} for 38 actuated DOFs.
+(C) Observations are proprioceptive positions 𝒒{\bm{q}}, velocities 𝒒˙\dot{{\bm{q}}}, and applied torques 𝝉{\bm{\tau}}; tactile contact forces 𝒇{\bm{f}}; vestibular roll ϕ\phi, pitch θ\theta, angular velocity 𝝎{\bm{\omega}}, and linear acceleration 𝒙¨\ddot{{\bm{x}}}; visual RGB image 𝑰{\bm{I}} and depth map 𝑫{\bm{D}}.
+
+We build Rat v2 (Figure 1A) from the biomechanical rat body of Merel et al. [2019], constructed through anatomical measurements of Long-Evans rats (Rattus norvegicus) and implemented in the MuJoCo physics engine [Todorov et al., 2012].
+We refine the body to improve biological fidelity, extend it with biologically realistic skins to facilitate qualitative behavior evaluation, and integrate it into a new JAX-based environment framework to substantially increase efficiency and configurability.
+
+Actions 𝒂t{\bm{a}}_{t} are torque commands 𝝉{\bm{\tau}} for 38 actuated degrees of freedom (DOFs) spanning the head, cervical spine, forelimbs, lumbar spine, hindlimbs, and tail (Figure 1B).
+The cervical, lumbar, and tail DOFs use tendons to co-actuate multiple vertebral joints.
+Switching the original model from position to torque actuators enables modularly evaluating neuromechanical interfaces (Section 3.3).
+
+Observations 𝒐t{\bm{o}}_{t} have 4 modalities (Figure 1C).
+Proprioceptive observations provide positions 𝒒{\bm{q}}, velocities 𝒒˙\dot{{\bm{q}}}, and applied torques 𝝉{\bm{\tau}} for each actuated DOF.
+Tactile observations provide contact forces 𝒇{\bm{f}} at the forelimb finger and palm or hindlimb toe and heel.
+Vestibular observations provide head roll ϕ\phi, pitch θ\theta, angular velocity 𝝎{\bm{\omega}}, and linear acceleration 𝒙¨\ddot{{\bm{x}}}.
+Visual observations provide an RGB image 𝑰{\bm{I}} and depth map 𝑫{\bm{D}} from a head-mounted camera.
+
+We refine the body specification to improve its ability to reproduce biological behavior, including changes in joint ranges/axes, actuator forces, collision geometry, sensor coverage, default poses, and naming.
+For a list of changes and their biological significance, see Section A.1.
+
+We design biologically realistic rendering skins in 3 coat patterns: gray, black-hooded, and cinnamon.
+Skins do not affect physics simulation, but they facilitate qualitative visual comparison with experimental observations.
+For images and the creation pipeline, see Section A.2.
+
+We build an environment framework in JAX [Bradbury et al., 2018] that yields orders-of-magnitude speedups in parallel simulation, while also enabling modular configuration of observation and action spaces, reward functions, and task logic.
+This framework enables large-scale embodied simulation for the neuroscientific community, and we are releasing a separate whitepaper along with the open-source code.
+For a software architecture overview, see Section A.3.
+
+3.2 Neural circuit model
+
+We develop Rat NCAP (Figure 2) by extending the neural circuit architectural prior from Bhattasali et al. [2024], which builds on spinal circuit models from Danner et al. [2017], Ausborn et al. [2019], Kim et al. [2022].
+Scaling to the rat body requires substantial architectural advances as a rat’s limb geometry is more complex than a quadruped robot’s and requires producing phase-offset joint motions.
+Moreover, passive stiffness is not negligible, and trunk joints lie outside the previous 4-limb framework.
+We address these challenges by introducing richer RG half-center dynamics, a 2-layer AF module, and a 3-layer PF module with delays, reflexes, and synergies.
+
+The architecture uses 2 neuron types: Basic and Bursting.
+The Basic neuron is a standard neuron with internal voltage vv that evolves through leaky-integrator dynamics and produces rate-coded activity with a threshold activation function f​(v)=clip​(v,0,1)f(v)=\text{clip}(v,0,1).
+The Bursting neuron adds an adaptation variable aa that interacts with vv to produce intrinsic bursting that drives half-center oscillations even without rhythmic input.
+For equations and hyperparameters, see Section B.1.
+
+The architecture is composed of 4 modules:
+Rhythm Generation (RG) coordinates gaits between limbs,
+Brainstem Command (BC) provides speed-dependent control of step frequency and gait,
+Afferent Feedback (AF) transforms sensory observations into half-center and reflex inputs, and
+Pattern Formation (PF) transforms half-center outputs to motor actions.
+
+ct\displaystyle c_{t}
+=BrainstemCommand​(vttarget)\displaystyle=\text{BrainstemCommand}(v^{\text{target}}_{t})
+
+(𝒐treset,𝒐tnon-reset)\displaystyle({\bm{o}}^{\text{reset}}_{t},{\bm{o}}^{\text{non-reset}}_{t})
+=AfferentFeedback​(𝒐tinterface)\displaystyle=\text{AfferentFeedback}({\bm{o}}^{\text{interface}}_{t})
+
+(𝒚t,𝒉t+1)\displaystyle({\bm{y}}_{t},{\bm{h}}_{t+1})
+=RhythmGeneration​(𝒐treset,𝒉t,ct)\displaystyle=\text{RhythmGeneration}({\bm{o}}^{\text{reset}}_{t},{\bm{h}}_{t},c_{t})
+
+𝒂tinterface\displaystyle{\bm{a}}^{\text{interface}}_{t}
+=PatternFormation​(𝒚t,𝒐tnon-reset,ct)\displaystyle=\text{PatternFormation}({\bm{y}}_{t},{\bm{o}}^{\text{non-reset}}_{t},c_{t})
+
+with neuromechanical interface-specific observations 𝒐tinterface{\bm{o}}^{\text{interface}}_{t} and actions 𝒂tinterface{\bm{a}}^{\text{interface}}_{t} (Section 3.3),
+task-specific target speed vttargetv^{\text{target}}_{t},
+brainstem command ctc_{t},
+resetting feedback 𝒐treset{\bm{o}}^{\text{reset}}_{t},
+non-resetting feedback 𝒐tnon-reset{\bm{o}}^{\text{non-reset}}_{t},
+central rhythm 𝒚t{\bm{y}}_{t},
+and neuron hidden states 𝒉t{\bm{h}}_{t}.
+Rat NCAP controls 31 of 38 active DOFs for locomotion (the limbs and trunk), while passive DOFs are held near default poses.
+Parameters are indexed by body part p∈{FL, FR, HL, HR, T}p\in\{\text{FL, FR, HL, HR, T}\} and shared to exploit symmetries.
+
+Figure 2: 
+Neural circuit model.
+(A) RG organizes limbs into reciprocally inhibiting flexor/extensor half-centers, connected through cross, side, and diagonal commissural interneurons.
+(B) BC converts target speed vttargetv^{\text{target}}_{t} into brainstem command ctc_{t}, modulating half-center frequency/amplitude and interneuron activity in RG to alter gait speed and pattern.
+(C) AF transforms interface observations 𝒐tinterface{\bm{o}}^{\text{interface}}_{t} into resetting feedback 𝒐treset{\bm{o}}^{\text{reset}}_{t} and non-resetting feedback 𝒐tnon-reset{\bm{o}}^{\text{non-reset}}_{t} passed to RG and PF, respectively.
+(D) PF combines central rhythm 𝒚t{\bm{y}}_{t} and non-resetting feedback 𝒐tnon-reset{\bm{o}}^{\text{non-reset}}_{t} to produce interface actions 𝒂tinterface{\bm{a}}^{\text{interface}}_{t} through delay, synergy, and motor layers.
+Modules are indexed as forelimb (F), hindlimb (H), or trunk (T), with parameter sharing where possible to exploit body symmetries.
+
+Figure 3: 
+Neuromechanical interfaces.
+Control laws show applied torque τ\tau as a function of the current position qq, with control variables reshaping the torque profile.
+(A) Torque control uses circuit outputs directly as torque τ\tau and does not include spring-like negative feedback.
+(B) Position control only adjusts equilibrium position qeqq_{\text{eq}} while using a fixed stiffness.
+(C) Position-stiffness control explicitly adjusts both equilibrium position qeqq_{\text{eq}} and stiffness keqk_{\text{eq}}.
+(D) Flexor-extensor control uses antagonistic muscle activations aflx,aexta_{\text{flx}},a_{\text{ext}} to implicitly adjust both equilibrium position and stiffness.
+
+Rhythm generation
+
+The RG module coordinates limb rhythms to produce speed-dependent gaits.
+Each limb is governed by a bursting flexor unit and basic extensor unit that are reciprocally inhibiting.
+These limb half-center oscillators are connected through cross, side, and diagonal commissural interneurons, with excitatory synapses promoting synchronization and inhibitory synapses promoting alternation [Bhattasali et al., 2024].
+To generate larger and stronger steps at higher speeds, we introduce amplitude modulation of half-center activity by BC input in addition to existing frequency modulation, which reflects recruitment of larger neural populations [Shevtsova et al., 2015] that was not modeled in Danner et al. [2017].
+We tune burst durations to match rat timescales and freeze synaptic weights during training.
+For the RG circuit diagram and tuning protocol, see Section B.2.
+
+Brainstem command
+
+The BC module produces brainstem command ct∈[0,1]c_{t}\in[0,1] to modulate RG half-center frequency/amplitude and interneuron activity.
+It uses a linear mapping with hyperparameters wBC,bBCw^{\text{BC}},b^{\text{BC}} to align the command range with the target speed range:
+
+ct=f⁡(wBC​vttarget+bBC)c_{t}=f(w^{\text{BC}}\,v^{\text{target}}_{t}+b^{\text{BC}})
+
+Afferent feedback
+
+The AF module produces sensory feedback for RG and PF through 2 layers.
+The sensor layer applies per-element gains and thresholds, modeling tunable sensory receptors:
+
+𝒐tsensor,p=f⁡(𝒘sensor,p∘𝒐tinterface,p+𝒃sensor,p),𝒘sensor,p≥0,𝒃sensor,p≤0{\bm{o}}^{\text{sensor},p}_{t}=f({\bm{w}}^{\text{sensor},p}\circ{\bm{o}}^{\text{interface},p}_{t}+{\bm{b}}^{\text{sensor},p}),\qquad{\bm{w}}^{\text{sensor},p}\geq 0,\;{\bm{b}}^{\text{sensor},p}\leq 0
+
+The reset layer produces signed feedback 𝒐treset,p∈ℝ{flx,ext}{\bm{o}}^{\text{reset},p}_{t}\in\mathbb{R}^{\{\text{flx},\text{ext}\}} that resets or entrains the RG rhythm:
+
+𝒐treset,p=𝑾reset,p​𝒐tsensor,p+𝒃reset,p{\bm{o}}^{\text{reset},p}_{t}={\bm{W}}^{\text{reset},p}\,{\bm{o}}^{\text{sensor},p}_{t}+{\bm{b}}^{\text{reset},p}
+
+The sensor outputs also pass directly to PF as non-resetting feedback 𝒐tnon-reset,p=𝒐tsensor,p{\bm{o}}^{\text{non-reset},p}_{t}={\bm{o}}^{\text{sensor},p}_{t}, which triggers reflexes without affecting the rhythm.
+For AF details, see Section B.4.
+
+Pattern formation
+
+The PF module produces interface-specific actions from RG through 3 layers.
+The delay layer produces copies k∈{early,late}k\in\{\text{early},\text{late}\} of each half-center output h∈{flx,ext}h\in\{\text{flx},\text{ext}\}, which have distinct time constants Tk≥0T_{k}\geq 0 and biases bk≤0b_{k}\leq 0 that set their delays:
+
+zth,k,p=Basic​(yth,p+bk,Tk)z^{h,k,p}_{t}=\text{Basic}(y^{h,p}_{t}+b_{k};\,T_{k})
+
+The synergy layer selects synergies by central rhythm, sensory feedback, and brainstem command:
+
+𝒔tp=f⁡(𝑾syn,p​𝒛tp+𝑾reflex,p​𝒐tnon-reset,p+𝒘BC,p​ct){\bm{s}}^{p}_{t}=f({\bm{W}}^{\text{syn},p}\,{\bm{z}}^{p}_{t}+{\bm{W}}^{\text{reflex},p}\,{\bm{o}}^{\text{non-reset},p}_{t}+{\bm{w}}^{\text{BC},p}\,c_{t})
+
+The motor layer maps synergy activations to interface-specific actions:
+
+𝒂tinterface,p=f⁡(𝑾motor,p​𝒔tp+𝒃motor,p){\bm{a}}^{\text{interface},p}_{t}=f({\bm{W}}^{\text{motor},p}{\bm{s}}^{p}_{t}+{\bm{b}}^{\text{motor},p})
+
+The motor weights 𝑾motor,p{\bm{W}}^{\text{motor},p} are sign-constrained following biological priors, and biases 𝒃motor,p{\bm{b}}^{\text{motor},p} are initialized to produce the default standing pose.
+For PF details, see Section B.5.
+
+3.3 Neuromechanical interfaces
+
+We design 4 neuromechanical interfaces to explore how biorealistic circuits may benefit from biorealistic actuation.
+All interfaces share an observation transform from body observations 𝒐t{\bm{o}}_{t} to interface observations 𝒐tinterface{\bm{o}}^{\text{interface}}_{t}, rectifying proprioceptive and tactile signals into positive and negative components like afferents.
+The interfaces differ in the action transform from interface actions 𝒂tinterface{\bm{a}}^{\text{interface}}_{t} to body actions 𝒂t{\bm{a}}_{t}, applying a per-DOF control law with control variables output by the circuit.
+
+Torque control (Figure 3A) sets torques directly: τ=τ\tau={\color[rgb]{0.9063,0.6406,0.2539}\tau}
+
+Position control (Figure 3B) adjusts only equilibrium position with a fixed stiffness: τ=keq⋅(qeq−q)\tau=k_{\text{eq}}\cdot({\color[rgb]{0.0234,0.6523,0.4219}q_{\text{eq}}}-q)
+
+Position-stiffness control (Figure 3C) explicitly adjusts both equilibrium position and stiffness, which biological limbs regulate to stabilize posture and movement [Shadmehr, 1993]: τ=keq⋅(qeq−q)\tau={\color[rgb]{0.5195,0.5352,0.8828}k_{\text{eq}}}\cdot({\color[rgb]{0.5195,0.5352,0.8828}q_{\text{eq}}}-q)
+
+Flexor-extensor control (Figure 3D) uses antagonistic muscles to implicitly adjust both equilibrium position and stiffness: differential activation shifts the equilibrium, and co-activation scales stiffness.
+For the derivation and biological motivation, see Appendix C.
+The circuit controls flexor and extensor muscle activations: τ=aext⋅kext⋅(qext−q)+aflx⋅kflx⋅(qflx−q)\tau={\color[rgb]{0.8828,0.3867,0.6953}a_{\text{ext}}}\cdot k_{\text{ext}}\cdot(q_{\text{ext}}-q)\;+\;{\color[rgb]{0.8828,0.3867,0.6953}a_{\text{flx}}}\cdot k_{\text{flx}}\cdot(q_{\text{flx}}-q)
+
+3.4 Training setup
+
+We jointly train a single model on flat-ground locomotion with 6 subtasks, each tracking a fixed target speed (vtarget∈{0.0,0.2,0.4,0.6,0.8,1.0}v^{\text{target}}\in\{0.0,0.2,0.4,0.6,0.8,1.0\} m/s), using velocity-tracking rewards and a pose reward for standing.
+We use Augmented Random Search (ARS) [Mania et al., 2018] to optimize AF and PF parameters, which avoids backpropagation through neural dynamics and the simulator and is highly parallelizable on a GPU.
+For task, reward, and algorithm details, see Appendix D.
+
+4 Results
+
+4.1 Rat NCAP produces variable-speed locomotion and gait transitions
+
+Figure 4: 
+Locomotion behavior.
+(A) Timelapse frames and footsteps over 2 s at each target speed.
+(B) Footfall pattern as brainstem command increases within an episode to produce gait transitions.
+
+Figure 5: 
+Experimental validation.
+(A–C) Step statistics across target speeds: stance (black) and swing (gray) durations, step frequency, and step length.
+Speed increases mainly through shorter stance, as in rats.
+(D) Footfall patterns and interlimb phases for representative walk, trot, and bound.
+Gaits shift from left-right alternation to synchrony as speed increases.
+(E) RG cell-type activity for the same gaits.
+V0d and V0v activity decline and V3 activity rises with speed.
+(F) Ground reaction forces of the HR limb: forward X, lateral Y, and vertical Z, with stance shaded and liftoff marked.
+Forward force shows braking then propulsion.
+(G) Joint kinematics of the HR and FR limbs.
+Model data over 3 seeds, mean ±\pm SD.
+Rat data (dashed) from (A) Gillis and Biewener [2001], (B, C) Clarke and Parker [1986], (F, G hind) Dienes et al. [2022], and (G fore) Bonnan et al. [2016].
+
+Rat NCAP learns to stand, walk, trot, and bound in a single model, with naturalistic, speed-dependent gaits (Figure 4A, Video 1).
+Although trained only at fixed speeds, Rat NCAP transitions from walk to trot to bound as brainstem command increases mid-episode (Figure 4B, Video 2).
+Prior work in this rat relied on imitation learning for naturalistic behavior [Aldarondo et al., 2024, Zhang et al., 2025] or produced less naturalistic movement without it [Merel et al., 2019].
+Rat NCAP uses only simple rewards, suggesting that its biologically grounded architecture provides an effective inductive bias.
+
+Comparisons with an MLP and Quadruped NCAP [Bhattasali et al., 2024] support this interpretation.
+Rat NCAP achieves return comparable to or higher than MLPs trained with deep reinforcement learning or the same ARS algorithm (Figure F.1), yet both MLPs produce unnatural poses and gaits (Figure F.2).
+Rat NCAP also generalizes at least as well to unseen bumpy terrain (Figure F.3).
+Finally, it achieves dramatically higher return than Quadruped NCAP, demonstrating that its architectural additions are critical for scaling to the more complex, biorealistic body (Figure F.4).
+
+4.2 Trained behavior matches experimental data on rat locomotion
+
+Producing forward locomotion is necessary but not sufficient for a biologically grounded model, so we compare the trained behavior and neural activity with experimental data.
+Rat NCAP modulates speed as rats do: stance shortens while swing remains roughly constant (Figure 5A), raising step frequency within the experimentally reported range (Figure 5B).
+This asymmetry is consistent with flexor-dominated rhythm generation, in which flexor bursts driving swing remain brief while extensor bursts driving stance shorten with speed (Figure 5E).
+Step length matches reported values at the slowest and fastest speeds but exceeds them at intermediate speeds (Figure 5C).
+
+Gait patterns change with speed, as interlimb phases shift from alternation in walk and trot to synchrony in bound (Figure 5D).
+RG activity shifts accordingly (Figure 5E): from walk to trot, V0d activity declines and V0v activity sustains diagonal alternation; in bound, both vanish as V3 activity promotes left-right synchrony, matching data-constrained biophysical models [Zhang et al., 2022].
+
+Limb kinetics and kinematics are also consistent with experimental data.
+Vertical force peaks early in stance, forward force shows braking then propulsion (Figure 5F), and joint angles follow experimental profiles, including phase offsets between proximal and distal joints (Figure 5G).
+Agreement is closest during stance; during swing, the knee and elbow flex less than in rats, which may reflect limitations of the circuit or body model.
+Constraining non-planar limb DOFs substantially lowers return, whereas constraining lumbar DOFs has less effect, likely due to compensation (Figure G.1), though they are recruited in a speed-dependent manner when available (Figure G.2).
+Together, these results indicate that biologically grounded architecture shapes features of locomotion beyond the training rewards.
+
+4.3 Neuromechanical interfaces strongly influence trainability and gait quality
+
+Figure 6: 
+Neuromechanical interface comparison.
+(A) Test return over training epochs for all 4 interfaces.
+Flexor-extensor achieves the highest return, and torque the lowest.
+(B) Speed as brainstem command increases from 0 to 1.
+Flexor-extensor tracks target speed most closely, while torque fails at high commands.
+(C, D) Positive (propulsion) and negative (braking) mechanical power, summed over actuators and averaged over timesteps.
+Flexor-extensor matches torque in propulsion and absorbs more energy than position-based interfaces, consistent with spring-like compliance.
+(E) Sagittal trajectories of the HR and FR limbs at slow and fast speeds.
+Flexor-extensor produces rounded trajectories, while position produces sharp arcs.
+Model data over 3 seeds, mean ±\pm SD.
+
+We test whether a biologically grounded neural circuit benefits from biorealistic actuation by training Rat NCAP with each neuromechanical interface.
+Flexor-extensor control achieves the highest test return and tracks target speed most accurately, followed by position-stiffness and position control, while torque control achieves the lowest return with this architecture (Figure 6A, B).
+
+Flexor-extensor control also produces qualitatively different gaits from the common choice of position control.
+It generates greater propulsion (Figure 6C) and absorbs substantially more energy (Figure 6D), as its antagonistic springs store and return energy analogous to tendon compliance.
+Correspondingly, its limb trajectories are rounded, with extended stance as the paw follows the ground, whereas position control produces sharp arcs with brief ground contact (Figure 6E, Video 3).
+Torque control absorbs the most energy, though its disorganized trajectories suggest uncoordinated braking rather than compliance.
+The benefits of flexor-extensor control are consistent with the view that animals act through muscles whose intrinsic mechanics provide stabilizing feedback rather than commanding joint torques [Dickinson et al., 2000].
+Embodied models of motor circuits may thus benefit from muscle-like actuation even in this simple form, at little added complexity over position control.
+
+4.4 Cell-type ablations reproduce known phenotypes and produce testable predictions
+
+Figure 7: 
+Cell-type ablations.
+Fraction of step cycles classified as each gait by idealized interlimb phase ranges at 0.4 m/s, with footfalls for the indicated condition.
+(A) RG weights scaled by multiplicative Gaussian noise of standard deviation σ\sigma.
+Trot remains dominant at all noise levels.
+(B) V0v and V0d activity scaled by factor kk.
+Trot switches abruptly to bound, reproducing the knockout phenotype at k=0k=0.
+(C) V3f and V3a activity scaled by factor kk.
+Trot persists, so not all populations are equally critical.
+Model data over 3 seeds and 30 trials, mean ±\pm SD.
+
+A central advantage of biologically grounded circuit models is the ability to ablate identified cell types in silico.
+Since training does not include RG ablations and RG remains fixed, these experiments test whether phenotypes of the non-embodied RG model persist when it drives a body through learned AF and PF modules.
+As in other biologically grounded and connectome-constrained models, RG synaptic strengths are not identifiable from experimental data, so we first test sensitivity to them.
+Under sign-preserving multiplicative noise, trot degrades only gradually and remains the dominant gait even at σ=0.5\sigma=0.5 (Figure 7A), indicating that the gaits do not depend on finely tuned weights.
+
+In mice, ablating V0v neurons eliminates trot, and additionally ablating V0d neurons leaves bound as the only coordinated gait [Bellardita and
+Kiehn, 2015].
+Rat NCAP reproduces this combined phenotype: scaling V0v and V0d activity to zero replaces trot with bound (Figure 7B, Video 4).
+Removing V0-mediated alternation likely leaves V3-mediated synchrony unopposed, so the remaining commissural drive produces bound.
+Graded scaling further predicts a threshold-like transition, as trot persists until k≈0.35k\approx 0.35 and then gives way to bound by k≈0.1k\approx 0.1, consistent with abrupt gait changes in biophysical models as commissural drive varies [Danner et al., 2017].
+Such graded reductions could be tested experimentally by partially reducing cell counts, intrinsic excitability, or synaptic efficacy in these populations.
+In contrast, scaling V3f and V3a activity to zero leaves trot intact (Figure 7C), so not all commissural populations are equally critical for trot.
+Together, these results show that RG cell-type phenotypes persist in an embodied setting and yield experimentally testable predictions.
+
+5 Discussion
+
+This work asked how to develop embodied simulations that enable the study of increasingly complex bodies and neural circuits.
+Our results support an intermediate level of abstraction: a biorealistic rat body controlled by a biologically grounded architecture and trained with simple rewards produces naturalistic locomotion and enables circuit-level analyses.
+A cell-type-specific spinal circuit model, previously studied in non-embodied settings, retains its gait-generating function when coupled to realistic body dynamics and closed-loop feedback.
+The resulting model supports validation against behavioral and neural data, reveals benefits of muscle-like actuation for circuit function, and predicts responses to perturbations not yet tested experimentally.
+This balance is practically useful for building embodied simulations and scientifically useful for evaluating circuit hypotheses in complex animals.
+
+Our work has several limitations.
+First, behavior does not yet match rats in all respects, including step length at intermediate speeds and distal joint kinematics during swing.
+These discrepancies may arise from the circuit model, the neuromechanical interface, or the body, including the difficulty of representing compliance in rigid-body physics engines.
+Comparing the behavior of Rat NCAP with that of imitation-learned policies on the same body could separate these factors, since such policies approximate rat behavior within the kinematic limits of Rat v2.
+Second, circuit parameters are underconstrained: RG weights are not identifiable from available data, and the learned AF and PF modules find plausible rather than unique solutions.
+How much these connections vary across animals is unknown; if they vary little, future work could identify the tasks or rewards under which they reliably emerge, and if they vary widely, how developmental plasticity organizes them.
+
+Our work can also be extended in several directions.
+Actuation could be refined by augmenting the flexor-extensor interface with force-velocity relationships and activation dynamics.
+Additional spinal and brainstem circuits could enable new behaviors, such as turning, postural adjustments, and non-periodic movements like rearing, jumping, and grooming.
+More complex environments with uneven terrain and perturbation forces could test robustness beyond flat-ground locomotion.
+A higher-level controller could sequence the resulting motor primitives to perform cognitive tasks such as navigation and foraging.
+Together, this work lays a foundation for embodied simulations that move from spinal locomotion toward naturalistic whole-body behavior in increasingly complex animals, while yielding mechanistic insights into the neural circuits that generate it.
+
+Acknowledgments and Disclosure of Funding
+
+Thanks to Charles Zhang and Josh Merel for assistance with the biomechanical body model.
+Thanks to Jonathan Arreguit, Elliot Abe, Eric Leonardis, Simon Danner, Shravan Ramalingasetty, Gizem Özdil, Pavel Tolmachev, and many others for insightful discussions and feedback.
+
+This work was supported by the Fannie and John Hertz Foundation Fellowship (NXB);
+the Packard Fellowship for Science and Engineering (LP);
+the Institute of Information & Communications Technology Planning & Evaluation (IITP) with a grant by the Ministry of Science and ICT (MSIT) of the Republic of Korea in connection with the Global AI Frontier Lab International Collaborative Research Agreement (RS-2024-00469482, RS-2024-00509279) (LP);
+and the National Science Foundation AI Research Institute on Interaction for AI Assistants (ARIA) (No. 2433429) (JC, GWL).
+
+Author Contributions
+
+Conceptualization (NXB, JC, GWL). Investigation (NXB, JC). Software (NXB, JC). Supervision (GWL, LP). Writing: original draft (NXB, JC), review and editing (NXB, JC, GWL, LP).
+
+References
+
+ 
+
+Aldarondo et al. [2024]
+
+D. Aldarondo, J. Merel, J. D. Marshall, L. Hasenclever, U. Klibaite, A. Gellis,
+Y. Tassa, G. Wayne, M. Botvinick, and B. P. Ölveczky.
+
+A virtual rodent predicts the structure of neural activity across
+behaviours.
+
+Nature, 632(8025):594–602, Aug. 2024.
+
+doi: 10.1038/s41586-024-07633-4.
+
+ 
+
+Arreguit et al. [2023]
+
+J. Arreguit, S. Tata Ramalingasetty, and A. Ijspeert.
+
+FARMS: Framework for animal and robot modeling and
+simulation, Sept. 2023.
+
+ 
+
+Ausborn et al. [2019]
+
+J. Ausborn, N. A. Shevtsova, V. Caggiano, S. M. Danner, and I. A. Rybak.
+
+Computational modeling of brainstem circuits controlling locomotor
+frequency and gait.
+
+eLife, 8:e43587, Jan. 2019.
+
+doi: 10.7554/eLife.43587.
+
+ 
+
+Ausborn et al. [2021]
+
+J. Ausborn, N. A. Shevtsova, and S. M. Danner.
+
+Computational modeling of spinal locomotor circuitry in the age of
+molecular genetics.
+
+IJMS, 22(13):6835, June 2021.
+
+doi: 10.3390/ijms22136835.
+
+ 
+
+Bellardita and
+Kiehn [2015]
+
+C. Bellardita and O. Kiehn.
+
+Phenotypic characterization of speed-associated gait changes in mice
+reveals modular organization of locomotor networks.
+
+Current Biology, 25(11):1426–1436, June
+2015.
+
+doi: 10.1016/j.cub.2015.04.005.
+
+ 
+
+Bellegarda and Ijspeert [2022]
+
+G. Bellegarda and A. Ijspeert.
+
+CPG-RL: Learning central pattern generators for quadruped
+locomotion, Nov. 2022.
+
+ 
+
+Bhattasali et al. [2024]
+
+N. X. Bhattasali, V. Pattabiraman, L. Pinto, and G. W. Lindsay.
+
+Neural circuit architectural priors for quadruped locomotion, Oct.
+2024.
+
+ 
+
+Bhattasali et al. [2026]
+
+N. X. Bhattasali, L. Pinto, and G. W. Lindsay.
+
+Simplified model of intrinsically bursting neurons, May 2026.
+
+ 
+
+Bonnan et al. [2016]
+
+M. F. Bonnan, J. Shulman, R. Varadharajan, C. Gilbert, M. Wilkes, A. Horner,
+and E. Brainerd.
+
+Forelimb kinematics of rats using XROMM, with implications for
+small eutherians and their fossil relatives.
+
+PLoS ONE, 11(3):e0149377, Mar. 2016.
+
+doi: 10.1371/journal.pone.0149377.
+
+ 
+
+Bradbury et al. [2018]
+
+J. Bradbury, R. Frostig, P. Hawkins, M. J. Johnson, C. Leary, D. Maclaurin,
+G. Necula, A. Paszke, J. VanderPlas, S. Wanderman-Milne, and Q. Zhang.
+
+JAX: Composable transformations of Python+NumPy
+programs, 2018.
+
+ 
+
+Cao and Yamins [2024]
+
+R. Cao and D. Yamins.
+
+Explanatory models in neuroscience, Part 1: Taking
+mechanistic abstraction seriously.
+
+Cognitive Systems Research, 87:101244, Sept. 2024.
+
+doi: 10.1016/j.cogsys.2024.101244.
+
+ 
+
+Clarke and Parker [1986]
+
+K. A. Clarke and A. J. Parker.
+
+A quantitative study of normal locomotion in the rat.
+
+Physiology & Behavior, 38(3):345–351,
+Jan. 1986.
+
+doi: 10.1016/0031-9384(86)90105-8.
+
+ 
+
+Danner et al. [2016]
+
+S. M. Danner, S. D. Wilshin, N. A. Shevtsova, and I. A. Rybak.
+
+Central control of interlimb coordination and speed-dependent gait
+expression in quadrupeds.
+
+The J

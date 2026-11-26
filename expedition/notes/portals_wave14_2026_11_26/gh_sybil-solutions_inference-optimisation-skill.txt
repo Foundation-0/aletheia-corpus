@@ -1,0 +1,235 @@
+=== REPO: sybil-solutions/inference-optimisation-skill ===
+{"defaultBranchRef":{"name":"main"},"description":"Agent skill for hill-climbing local LLM serving speed (decode, speculative decoding, prefill, KV, startup, TTFT) on any hardware and quantization","isPrivate":false,"licenseInfo":{"key":"mit","name":"MIT License","nickname":""},"nameWithOwner":"sybil-solutions/inference-optimisation-skill","pushedAt":"2026-11-16T18:40:08Z","stargazerCount":2723,"url":"https://github.com/sybil-solutions/inference-optimisation-skill"}
+--- BRANCHES & ANCESTRY vs main (SOP-9) ---
+  [default] main fda968e7fc
+--- OPEN PRS (SOP-9) ---
+  #26 [fix-on-ac-device-batteries] (2026-11-25): bench.py: on_ac() ignores peripheral batteries (wireless mouse flagged ON_BATTERY)
+  #25 [ours-v1] (2026-11-25): Forecast-first hill-climbing, per-component rooflines, shared hosts and blocking launches
+  #24 [fix/open-issues-1-21] (2026-11-24): fix: resolve open issues and add Mac onboarding harness
+  #23 [results/m2-max-inkling-2-mini] (2026-11-24): Results: Inkling-2-Mini on a 64 GB M2 Max at 37 tok/s decode
+  #22 [ceilings-loops-sparsity-rowcaps] (2026-11-24): ceilings.md: looped models, sparse FP4 peaks, engine row caps
+  #20 [results-qwen36-35b-a3b-and-llamacpp-upgrade] (2026-11-23): Results: Qwen3.6-35B-A3B (experts in RAM) levers + llama.cpp v0.7.0→8d60873 on three models; vision-OOM gate gotcha
+  #19 [results-mtp-draft-count-by-output] (2026-11-23): Results: MTP draft count by output type: code edits (+15-22% at 5 drafts) vs fresh text vs replayed agent turns (3 ≈ best)
+  #18 [results-inkling-2mini-2x-rtx3060-upstream] (2026-11-22): Results: Inkling 2 Mini on 2x RTX 3060, upstream llama.cpp: -ot multi-GPU placement and compute-buffer limits (complements #12)
+  #17 [results-qwen38-27b-q4kxl-2x-rtx3060] (2026-11-22): Results: Qwen3.8-27B Q4_K_XL native MTP on 2x RTX 3060; tensor split forces CPU sampling; health-check OOM gotcha
+  #16 [results-arete-2x-rtx3060] (2026-11-22): Results: Arete-27B on 2x RTX 3060 (llama.cpp); KV-dtype counterexample; MTP draft count vs output type; bench api_key_env
+  #15 [results/a100-flash-next-mtp] (2026-11-22): Results: Qwen3.8-Flash-Next W4A16 on 2x A100-80GB, vLLM + MTP (+43% c1, gates pass)
+  #14 [feat/macos-metal-memory-and-arabic-bench] (2026-11-22): feat(scripts): add Apple Silicon Metal memory probe & Arabic/bilingual benchmark panel
+  #13 [kesku/fix-draft-weight-reads] (2026-11-23): Count draft weight reads once per batched decode step
+  #12 [levers/loop-aware-moe-placement] (2026-11-22): levers: loop-aware MoE tensor placement (-ot) on VRAM-constrained GPUs (Inkling-2-Mini RTX 4070)
+  #11 [aa-noise-floor-and-prompt-sizing] (2026-11-22): A/A noise-floor check for the accept rule; size bench prompts per tokenizer
+  #10 [multinode] (2026-11-21): references: multinode.md for models split over GPUs or hosts
+  #9 [fix/bench-coalesced-and-degenerate-guards] (2026-11-21): bench: stop recording coalesced/degenerate samples as speed (fake 863k tok/s)
+  #8 [results/apple-m4-max-qwen-pi] (2026-11-21): Add Qwen Pi MTP benchmark results on Apple M4 Max
+  #7 [apple-m4-pro-inkling-2-mini-results] (2026-11-23): Results: Inkling 2 Mini on Apple M4 Pro (Mac mini 48 GB) + macOS queue.sh fix
+  #6 [agent-task-gate] (2026-11-19): Gates: an optional agent-task check for lossy trades
+  #5 [fix-queue-sh-macos-lock] (2026-11-18): Serialize the GPU queue without flock: a portable lock for macOS
+  #4 [harness-fixes] (2026-11-18): Fix ceiling concurrency bug and mem.sh units; add compare/soak/equiv, env guard, tests and CI
+  #3 [patch-2] (2026-11-22): Fix double-counted concurrency in the decode ceiling
+--- FULL FILE TREE ---
+blob	43	.gitignore
+blob	1085	LICENSE
+blob	4867	PROMPT.md
+blob	9233	README.md
+tree	0	skills
+tree	0	skills/inference-optimisation
+blob	10064	skills/inference-optimisation/SKILL.md
+tree	0	skills/inference-optimisation/examples
+blob	469	skills/inference-optimisation/examples/ceiling-ornith-b390.json
+blob	173	skills/inference-optimisation/examples/config-existing-server.json
+blob	1318	skills/inference-optimisation/examples/config-sglang-docker.json
+tree	0	skills/inference-optimisation/references
+blob	4429	skills/inference-optimisation/references/ceilings.md
+blob	3936	skills/inference-optimisation/references/gotchas.md
+blob	6755	skills/inference-optimisation/references/levers.md
+blob	4616	skills/inference-optimisation/references/methodology.md
+blob	3566	skills/inference-optimisation/references/publishing.md
+tree	0	skills/inference-optimisation/scripts
+blob	12779	skills/inference-optimisation/scripts/bench.py
+blob	2663	skills/inference-optimisation/scripts/ceiling.py
+blob	1588	skills/inference-optimisation/scripts/mem.sh
+blob	786	skills/inference-optimisation/scripts/queue.sh
+--- TOP README ---
+# inference-optimisation
+
+An agent skill for **hill-climbing the speed of a local LLM server** on any hardware and any quantization. It covers:
+
+- single-user and concurrent decode
+- speculative decoding
+- prefill
+- KV cache size
+- startup time and time to first token
+
+It works under a memory cap, and every result has to survive a full-context stability check.
+
+It encodes how we actually got these speedups. It is not a list of flags. The workflow:
+
+1. Compute the theoretical ceiling.
+2. Change one thing at a time.
+3. Measure against interleaved controls.
+4. Log every result, including the failures.
+5. Gate on long-context retrieval.
+6. Qualify a clean, pinned build before publishing.
+
+It works with Claude Code and any agent that loads `SKILL.md`-style skills. Any model can also follow it from [`PROMPT.md`](PROMPT.md).
+
+## What we've been able to accomplish
+
+Results from the hill-climbs this skill was distilled from. Every number was measured on the hardware named; see the linked sources for methods and raw data.
+
+| Hardware | Model / quant / engine | Before → after |
+|---|---|---|
+| **Intel Arc B390 iGPU** (laptop, 64 GB unified LPDDR5X, ~115 GB/s) | Ornith-1.5-35B-A3B, EXL3 4 bpw, SGLang XPU + MTP | Decode, 1 user: 43.6 → **53 tok/s** (median)<br>Decode, 4 users: 84.7 → **103 tok/s**<br>Prefill 32K: 1,037 → **1,660 tok/s**<br>Prefill 256K: 297 → **628 tok/s** (2.1×)<br>KV cache: 264K tokens → **4 × 256K**<br>Startup: 113 → **43 s**<br>Registry Lab gates: decode 28.6 → **41.0**, prefill 255 → **667** |
+| **Intel Arc Pro B70** | Qwen3.8-27B, EXL3 4 bpw, vLLM + custom XPU kernels | Decode: **91.2 tok/s** at 1 user, **365** at 16 (prose, thinking on)<br>Same card with llama.cpp Q4_K_M: 25.0<br>Prefill 4K/32K/128K/254K: 1,654/1,434/928/650 → **2,421/2,259/1,415/911**<br>Agent-session replay: 193 → **147 s** |
+| **Intel Arc Pro B70** | Same model, SGLang + the same kernels | Decode, 1 user: **82.6 tok/s**, vs vLLM 75.7 on the same card and day |
+| **RTX 3090** | Qwen3.8-27B EXL3 3 bpw + MTP | **96.2 tok/s** prose / **141.1** code, 1 user |
+| **RTX 3090** | Qwen3.6-35B-A3B EXL3 3 bpw + MTP | **251.7 / 357.9 tok/s**, 1 user |
+| **RTX 3090** | Flash-Next EXL3, 256K context | MTP: 45.5 → **65.6 tok/s** |
+| **4× H200 NVL** | DeepSeek-V4.1-Flash, vLLM + speculative decoding | Crashed under load → **229.1 tok/s** decode, **17,546 tok/s** prefill; all six gates pass |
+
+Sources:
+
+- [local-ai-registry](https://github.com/sybil-solutions/local-ai-registry):
+  - [Ornith B390 recipe](https://github.com/sybil-solutions/local-ai-registry/tree/main/data/sources/ornith-b390-exl3), with the full hill-climb log in [PR #453](https://github.com/sybil-solutions/local-ai-registry/pull/453)
+  - the RTX 3090 and H200 recipes
+- [trellis-serve](https://github.com/sybil-solutions/trellis-serve):
+  - `xpu/README.md`, `xpu/docs/PROGRESS.md` and `xpu/docs/SGLANG.md` for B70
+  - `cuda/README.md` for the RTX 3090
+- [qwen-serve](https://github.com/sybil-solutions/qwen-serve)
+
+### Reading the B390 result
+
+That run is the one this skill grew out of. Its ceiling calculation said:
+
+- **Decode:** 100 tok/s for one user was only reachable with two useful speculative drafts. This model's draft head accepts ~14% at depth 2, so the practical target was ~88–97 tok/s. We reached ~55% of it; the rest is GEMV kernel efficiency.
+- **Prefill at 256K:** we reached 628 tok/s against a ~670–684 tok/s ceiling.
+
+The skill makes the agent compute this up front, so it can tell you early when a target is above the physics.
+
+## How it works
+
+```
+                ┌────────────────────────────────────────────────────────────────┐
+  measure HW ─▶ │ THEORY.md: bytes/token ÷ bandwidth, FLOPs/token ÷ 50% peak, KV │
+                └────────────────────────────────────────────────────────────────┘
+                                         │
+    baseline ─▶ profile ─▶ pick lever (ceiling gap × likelihood) ─▶ configs/NEW.json
+                    ▲                                                     │
+                    │                                    queue.sh ctl NEW ctl (serialized, AC-only,
+                    │                                    memory watchdog, ≥6 samples, medians)
+                    │                                                     │
+   PLAN.md + ledger.jsonl ◀── accept only if it beats BOTH neighbouring controls ──┘
+          │                    and regresses nothing by >3%
+          ▼
+  long-context needle gate ─▶ concurrent full-KV soak ─▶ plateau? ─▶ pinned clean build
+                                                                      ─▶ acceptance gates ─▶ publish
+```
+
+The skill has three parts:
+
+**[`SKILL.md`](skills/inference-optimisation/SKILL.md): the procedure.**
+- Inventory, ceilings, ground rules, the loop and lever order.
+- When to stop, how to qualify and publish, and how to report.
+
+**[`references/`](skills/inference-optimisation/references): loaded only when needed.**
+- [`ceilings.md`](skills/inference-optimisation/references/ceilings.md): how to compute decode, prefill, TTFT, startup and KV maxima, with a worked example.
+- [`methodology.md`](skills/inference-optimisation/references/methodology.md): measurement traps. Chunk-counted tokens, mis-sized prompts, acceptance counters, drift, unified-memory accounting.
+- [`levers.md`](skills/inference-optimisation/references/levers.md): every lever with measured evidence. It is tagged general vs stack-specific.
+- [`gotchas.md`](skills/inference-optimisation/references/gotchas.md): known traps in vLLM, SGLang, llama.cpp and ExLlama, and on Intel, NVIDIA, Apple and AMD hardware.
+- [`publishing.md`](skills/inference-optimisation/references/publishing.md): pinning, clean builds, the six acceptance gates, proving the build matches the best, results cards.
+
+**[`scripts/`](skills/inference-optimisation/scripts): a small, engine-agnostic harness.** It is standard-library Python plus bash.
+- `bench.py` benchmarks any OpenAI-compatible server. It measures:
+  - startup and short-prompt TTFT;
+  - c1 decode (median of N) and cN aggregate decode;
+  - cold prefill at several lengths;
+  - long-context needle retrieval;
+  - peak memory, with a cap watchdog.
+
+  It flags looping output, failed requests and runs on battery. Token counts come from server usage stats, never from streamed chunks, and everything lands in `ledger.jsonl`.
+- `ceiling.py` computes the theoretical ceilings from a JSON of measured bandwidth and FLOPs plus component sizes.
+- `queue.sh` is a serialized, detachable run queue, for interleaving control/candidate/control runs.
+- `mem.sh` reports a container's real footprint. That includes driver residency on unified-memory GPUs, which cgroups don't see.
+
+## Install
+
+Claude Code (user-level):
+
+```bash
+git clone https://github.com/sybil-solutions/inference-optimisation-skill
+mkdir -p ~/.claude/skills
+cp -r inference-optimisation-skill/skills/inference-optimisation ~/.claude/skills/
+```
+
+Then ask, for example:
+
+- "hill-climb decode and prefill for the model on :8000 under a 40 GiB cap"
+- "what's the theoretical max tok/s for this model on this machine?"
+
+Other agents: point them at `skills/inference-optimisation/SKILL.md`, or paste [`PROMPT.md`](PROMPT.md) as the task prompt.
+
+## Quick start without an agent
+
+```bash
+S=skills/inference-optimisation
+python3 $S/scripts/ceiling.py $S/examples/ceiling-ornith-b390.json        # ceilings
+mkdir -p configs && cp $S/examples/config-existing-server.json configs/base.json   # edit base_url/model
+python3 $S/scripts/bench.py run configs/base.json --long 131072            # one run
+bash $S/scripts/queue.sh base cand base                                     # interleaved A/B
+python3 $S/scripts/bench.py show                                            # ledger table
+```
+
+## Principles that carried the most weight
+
+- **Ceilings first.** If you don't know the maximum, you can't tell whether 53 tok/s is great or bad, or whether "100 tok/s" is possible.
+- **Noise is ±5–10%.** Most single-run "wins" are drift. Interleave controls and use medians.
+- **Measure what matters:**
+  - real tokens, not stream chunks;
+  - real prompt lengths, from the tokenizer;
+  - real memory, including GPU residency on unified memory.
+- **Speculative decoding is about per-step cost, not acceptance.**
+  - Prune the draft head's vocabulary.
+  - Sweep draft length per concurrency and context.
+  - Keep sampling on the GPU.
+- **Prove full-context stability** with exact-match needles and a concurrent full-KV soak before calling anything "best".
+- **Write down failures.** Most of the value in `PLAN.md` is the list of things that did *not* work and why.
+
+## Contributing
+
+PRs with new levers, gotchas or results are welcome. Each needs the hardware, model, quantization, engine version, before → after numbers, how they were measured, and a link to raw data.
+
+## License
+
+MIT
+
+--- AUTHOR/ORG PUBLIC REPOS (SOP-10: sybil-solutions, isPrivate==false) ---
+  inference-optimisation-skill (★2723, fork=false, lic=mit, 2026-11-16): Agent skill for hill-climbing local LLM serving speed (decode, speculative decoding, prefill, KV, startup, TTFT) on any 
+  local-studio (★1863, fork=false, lic=mit, 2026-10-26): Control panel for VLLM, Sglang, llama.cpp, exllamav3
+  ai-data-extraction (★1361, fork=false, lic=none, 2026-10-07): extract all your personal data history from cursor, codex, claude-code, windsurf, and trae
+  codex-shim (★1070, fork=false, lic=mit, 2026-10-12): Local Responses-API shim that exposes Factory BYOK models (and optional ChatGPT GPT-5.5 passthrough) to Codex Desktop.
+  skill-distill (★818, fork=false, lic=mit, 2026-11-21): Distill a good Claude Code / Codex session into a skill an open-weight model can follow to reproduce the task
+  local-ai-registry (★502, fork=false, lic=mit, 2026-11-26): Local AI registry: one validated recipe per machine, with the evidence attached
+  glm-flash-lite (★353, fork=false, lic=mit, 2026-10-18): GLM-5.3-Flash EXL3 on one 24 GB RTX 3090 + DDR4: elastic GPU expert cache, zero-copy experts, AVX2 CPU tier, OpenAI API
+  all-historical-evidence-of-jesus-christ (★250, fork=false, lic=none, 2026-10-27): Evidence archive for Jesus of Nazareth: research dossier (PDF), New Testament, gnostic and extracanonical gospels, churc
+  dsv41-flash-offload (★160, fork=false, lic=mit, 2026-10-12): DeepSeek-V4.1-Flash EXL3 on one 24 GB RTX 3090 + DDR4 + NVMe: staged-DMA prefill, AVX2 CPU expert tier, elastic VRAM exp
+  deepseek-v4.1-flash-4x-rtx-pro-6000 (★96, fork=false, lic=mit, 2026-10-17): DeepSeek V4.1 Flash on 4x RTX PRO 6000 Blackwell: native weights, DSpark, vision, NVMe or locked RAM Engram offload.
+  qwen-serve (★67, fork=false, lic=none, 2026-10-17): Fastest validated sglang recipe for Qwen3.8-27B (AWQ-INT4 + DSpark) on RTX 3090s — 1×/2×/4× GPU presets, image+video, fu
+  exl3xpu (★38, fork=false, lic=mit, 2026-09-26): EXL3 (exllamav3 trellis) inference on Intel Arc Battlemage: bit-exact ESIMD kernels as a vLLM XPU plugin
+  local-ai-recipe-kit (★27, fork=false, lic=mit, 2026-11-02): Run a big model on your own GPU, measure it with one protocol, and submit the result. Intake for local-ai-registry recip
+  qwen38-flash-next-b70-offload (★22, fork=false, lic=mit, 2026-10-08): Qwen3.8-Flash-Next on one Intel Arc Pro B70 with experts on NVMe and 32 GB host RAM: SGLang + exl3xpu tier, staged NVMe 
+  trellis-serve (★19, fork=false, lic=mit, 2026-11-22): EXL3 (ExLlamaV3 trellis quantization) in stock SGLang and vLLM on RTX 3090 and Intel Arc B70, bit-exact with ExLlamaV3
+  gnostic-gospels (★18, fork=false, lic=none, 2026-10-20): Eleven gnostic gospels as phone-readable PDFs, in reading order
+  local-ai-images (★10, fork=false, lic=none, 2026-11-23): Attested container images pinned by the local-ai registry
+  qwen38-flash-next-3090-usb-offload (★10, fork=false, lic=mit, 2026-11-01): Qwen3.8-Flash-Next EXL3 3bpw on one RTX 3090 over USB plus a Mac mini M4: patches, shim, kernels, results
+  historical-evidence-for-john-the-baptist (★10, fork=false, lic=none, 2026-10-27): Evidence archive for John the Baptist: the research dossier (PDF), Josephus and Origen, the Gospels in the World English
+  moetier (★7, fork=false, lic=mit, 2026-10-12): Minimal data-first standard for MoE expert placement and scheduling across VRAM, RAM and NVMe (records + 500-line core +
+  deepseek-v4.1-flash-1017-exl3-spark (★4, fork=false, lic=apache-2.0, 2026-10-18): DeepSeek-V4.1-Flash-1017 EXL3 2.7 bpw for 2x DGX Spark: full recipe (sudoingX method), calibration builder, plan, logs, 
+  local-ai-releases (★3, fork=false, lic=none, 2026-11-15): Downloads for Local AI: the Mac app and the Linux installer
+  prefill-cost (★1, fork=false, lic=mit, 2026-10-29): Every measured prefill in the sybil-solutions campaigns: what a prompt costs to process when the weights live on M.2, RA
+  scripture-art-galleries (★1, fork=false, lic=other, 2026-10-07): Six galleries of public-domain paintings with a short line of scripture set into each plate
+  omarchy-bible (★0, fork=false, lic=other, 2026-10-27): A fast, typeset Bible reader in the Omarchy bar — seven public-domain translations, search, highlights, notes and bookma
+  spark-stack (★0, fork=false, lic=none, 2026-10-22): One container that prepares, serves, frees, and reports on three models across two DGX Sparks, wired to the DeepSeek har
+  .github (★0, fork=false, lic=none, 2026-10-18): Organization profile and dashboard for Sybil Solutions
+  glm53-flash-tensorfold-4x-spark (★0, fork=true, lic=apache-2.0, 2026-10-12): GLM-5.3-Flash EXL3 on 2x DGX Spark with TensorFold
+  local-ai-usage (★0, fork=false, lic=none, 2026-10-10): Install counter for the Local AI Omarchy plugin (Cloudflare Worker + D1)
+  local-studio-site (★0, fork=false, lic=none, 2026-10-05): Frontend https://localstudio.ai
