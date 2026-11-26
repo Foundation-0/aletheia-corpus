@@ -115,25 +115,57 @@ index 6cf5d05..b8c6222 100644
 +            python3 $flags lean/test_holosphere_lean_r5.py
 +          done
 diff --git a/Makefile b/Makefile
-index 126e72e..44b0d5f 100644
+index 126e72e..12e7020 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -59,3 +59,13 @@ clean:
+@@ -2,19 +2,21 @@ PYTHON ?= python3
+ NVCC ?= nvcc
+ CUDA_ARCH ?= sm_86
+ 
+-.PHONY: help test test-3mode bench-cpu lean-verify lean-test cuda-build cuda-verify-e2e audit-hygiene clean
++.PHONY: help test test-3mode bench-cpu lean-verify lean-test cuda-build cuda-build-all cuda-verify-ptxas cuda-verify-e2e audit-hygiene clean
+ 
+ help:
+ 	@echo "HoloSphere targets:"
+-	@echo "  make test            Run CPU unit test suite (CUDA_VISIBLE_DEVICES='')"
+-	@echo "  make test-3mode      Run 3-mode isolated -I parity (-I -B, -I -O -B, -I -B -W error)"
+-	@echo "  make bench-cpu       Run PREREG-S114 CPU preflight parity & gradcheck benchmark"
+-	@echo "  make lean-verify     Verify pure-Init Lean 4.36.0 suite (5 modules, 51 theorems, 0 sorryAx)"
+-	@echo "  make lean-test       Run 3-mode isolated -I Lean R5 verification test suite"
+-	@echo "  make cuda-build      Compile bare-metal sm_86 CUDA kernel (printing ptxas register & spill stats)"
+-	@echo "  make cuda-verify-e2e Verify 16/16 zero-spill E2E engine ptxas + Zone-B live receipts & stdlib ABI"
+-	@echo "  make audit-hygiene   Verify 0 bare asserts, 0 /home/ leaks, 0 weights, 0 __pycache__"
+-	@echo "  make clean           Remove build artifacts and bytecode"
++	@echo "  make test              Run CPU unit test suite (CUDA_VISIBLE_DEVICES='')"
++	@echo "  make test-3mode        Run 3-mode isolated -I parity (-I -B, -I -O -B, -I -B -W error)"
++	@echo "  make bench-cpu         Run PREREG-S114 CPU preflight parity & gradcheck benchmark"
++	@echo "  make lean-verify       Verify pure-Init Lean 4.36.0 suite (5 modules, 51 theorems, 0 sorryAx)"
++	@echo "  make lean-test         Run 3-mode isolated -I Lean R5 verification test suite"
++	@echo "  make cuda-build        Compile 27-kernel su2_holonomy_scan_sm86.cu unit (printing ptxas register & spill stats)"
++	@echo "  make cuda-build-all    Compile all 40/40 core/S117/V3 sm_86 kernels offline via local nvcc (0 B spills enforced)"
++	@echo "  make cuda-verify-ptxas Verify 13 pinned nvcc 13.4.92 ptxas receipts (S117 11/11 + V3 2/2) + 27-kernel SU(2) source SHA"
++	@echo "  make cuda-verify-e2e   Verify 16/16 zero-spill E2E engine ptxas + Zone-B live receipts & stdlib ABI"
++	@echo "  make audit-hygiene     Verify 0 bare asserts, 0 /home/ leaks, 0 weights, 0 __pycache__"
++	@echo "  make clean             Remove build artifacts and bytecode"
+ 
+ test:
+ 	CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -B -m unittest discover -s tests -p "test_*.py" -v
+@@ -59,3 +61,13 @@ clean:
  	rm -rf build dist *.egg-info holosphere/kernels/csrc/*.so holosphere/kernels/csrc/*.o
  	find . -name "__pycache__" -type d -prune -exec rm -rf {} +
  	find . -name "*.pyc" -delete
 +
-+.PHONY: cuda-build-all cuda-verify-ptxas
-+
++# Local offline nvcc compile of all 40/40 core/S117/V3 sm_86 kernels (27 + 11 + 2, 0 B spills enforced)
 +cuda-build-all:
 +	CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -I -B holosphere/kernels/ptxas_check.py \
 +		--nvcc "$(NVCC)" --arch "$(CUDA_ARCH)" --compile --json
 +
++# CPU receipt check: verifies 13 committed nvcc 13.4.92 receipts (S117 11/11 + V3 2/2) + 27-kernel SU(2) source presence/SHA
 +cuda-verify-ptxas:
 +	CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -I -B holosphere/kernels/ptxas_check.py \
 +		--verify-receipts --json
 diff --git a/README.md b/README.md
-index f373729..35697b5 100644
+index f373729..60eca7c 100644
 --- a/README.md
 +++ b/README.md
 @@ -57,9 +57,11 @@ Input x_t in S^{d-1}
@@ -144,7 +176,7 @@ index f373729..35697b5 100644
 +HoloSphere retains **only** mechanisms that survived preregistered RTX 3080 experiments (with `mlos` Zone-B receipts certifying **source binding and functional/determinism provenance only** — never controlled laptop energy or power) and explicit falsification audits — and transparently documents every falsified hypothesis and structural obstruction in [`research/SCORECARD_S106_S114.md`](research/SCORECARD_S106_S114.md).
  
 -| Track | Mechanism / Experiment | Literal Locked Verdict | Headline Verified Result (`WEIGHTS=0`, Zone-B Stamped) | Provenance |
-+> **Verification & Energy Scope Note:** The `51/51` pure-`Init` `Lean 4.36.0` proofs (`lean/`), the `128/128` vendored `silisense` `profile_sha256()` digests (`tests/fixtures/silisense_128_profile_digests.json`), and the offline `nvcc 13.4.92` `ptxas` zero-spill receipts (`make cuda-verify-ptxas` for `40/40` core/S117/V3 kernels, locally re-compilable via `make cuda-build-all`, plus `make cuda-verify-e2e` for `+16/16` E2E kernels) are mechanically checked in CI/locally. Live RTX 3080 Laptop (`GA104M`) runtime figures in the table below (including `148,382 tok/s`, `2.409×`, `20.51` / `21.52 us/tok`, `135,250.38` / `47,781.41` / `24,053.71 tok/s`, `3.064×` / `2.513×`, `2,768.90 MiB`, `466.24` / `464.62 us/tok`, `1.431e-6` logit parity, and BER canary `0` clean / `16/16` SEC `0.0` / `1/1` DED) are **author-reported GPU measurement claims**, not re-run in CPU CI and not bound by the offline `ptxas` receipts. **Uncontrolled Laptop Telemetry Exclusion:** `mlos` Zone-B receipts certify source binding and functional/determinism provenance only — never controlled energy or power; any pre-existing RTX 3080 Laptop (`GA104M`) `mJ/tok†` / `W†` readings retained in historical table rows below (specifically `S117` `0.4105 mJ/tok†`, `S117` E2E `0.725` / `1.1728` / `3.1432 mJ/tok†`, and `S114` `1.431 mJ/tok†` / `-40.1%†` `mJ/tok†`) are **uncontrolled mobile-GPU laptop telemetry**, explicitly excluded from Zone-B certificates and not claimed as controlled energy measurements. `include/razor_abi_4byte_sys.h` (`Apache-2.0`) is **layout-compatible** with `Moissanite-Labs/silisense` (`MIT`, distinct include guard).
++> **Verification & Energy Scope Note:** The `51/51` pure-`Init` `Lean 4.36.0` proofs (`lean/`, verified live by the required `verify-lean-51` CI job and `make lean-verify`; note `verify_holosphere_lean.py --check` alone replays the certificate envelope without re-scanning `.lean` sources), the `128/128` vendored `silisense` `profile_sha256()` digests (`tests/fixtures/silisense_128_profile_digests.json`), and the offline `nvcc 13.4.92` `ptxas` checks (`make cuda-verify-ptxas` verifies `13` committed zero-spill kernel receipts — `S117` `11/11` + `V3` `2/2` — plus source presence and SHA-256 `8171710f…` of the `27`-kernel core `SU(2)` unit, while full `40/40` core/S117/V3 `0 B`-spill compilation holds locally via `make cuda-build-all` with `nvcc`; separately, `make cuda-verify-e2e` verifies the `+16/16` E2E kernel receipts) are mechanically checked in CI/locally. Live RTX 3080 Laptop (`GA104M`) runtime figures in the table below (including `148,382 tok/s`, `2.409×`, `20.51` / `21.52 us/tok`, `135,250.38` / `47,781.41` / `24,053.71 tok/s`, `3.064×` / `2.513×`, `2,768.90 MiB`, `466.24` / `464.62 us/tok`, `1.431e-6` logit parity, and BER canary `0` clean / `16/16` SEC `0.0` / `1/1` DED) are **author-reported GPU measurement claims**, not re-run in CPU CI and not bound by the offline `ptxas` receipts. **Uncontrolled Laptop Telemetry Exclusion:** `mlos` Zone-B receipts certify source binding and functional/determinism provenance only — never controlled energy or power; any pre-existing RTX 3080 Laptop (`GA104M`) `mJ/tok†` / `W†` readings retained in historical table rows below (specifically `S117` `0.4105 mJ/tok†`, `S117` E2E `0.725` / `1.1728` / `3.1432 mJ/tok†`, and `S114` `1.431 mJ/tok†` / `-40.1%†` `mJ/tok†`) are **uncontrolled mobile-GPU laptop telemetry**, explicitly excluded from Zone-B certificates and not claimed as controlled energy measurements. `include/razor_abi_4byte_sys.h` (`Apache-2.0`) is **layout-compatible** with `Moissanite-Labs/silisense` (`MIT`, distinct include guard).
 +
 +| Track | Mechanism / Experiment | Literal Locked Verdict | Headline Verified Result (`WEIGHTS=0`, Zone-B = Source & Determinism Provenance Only) | Provenance |
  | :--- | :--- | :---: | :--- | :--- |
@@ -159,13 +191,14 @@ index f373729..35697b5 100644
  | **`S114` (`H14c`)** | Full Covariant $(Q,K,V)$ + $\Pi_t^{-1} O_t$ on Non-Abelian $S_3$ / $A_5$ (`5` arms × `3` seeds) | **`FALSIFIED`** | `Full-Covariant-QKV` ranked **`#1/5` on $S_3$ (`35.30%` OOD, `+15.81 pp` vs `RoPE` `p_t=0.00943`)**, below locked `>= 50%` gate (`+4.24 pp` vs `QK-Only`); $A_5$ remained near chance (`2.58%` vs `2.42%` `RoPE`). Directly confirms the **softmax convex-hull group-closure obstruction**. | `research/SCORECARD_S106_S114.md` |
  
  † Energy figures (mJ/tok, W, and energy ratios) come from RTX 3080 laptop NVML readings in sessions that were not controlled (machine moved, in use, or unplugged). They are uncontrolled and provisional, not controlled results.
-@@ -110,6 +112,10 @@ make bench-cpu
+@@ -110,6 +112,11 @@ make bench-cpu
  
  # Verify all 51 pure-Init Lean 4.36.0 invariants across 5 modules (requires lean 4.36.0)
  make lean-verify
 +
-+# Verify pinned nvcc 13.4.92 ptxas receipts on CPU (or compile all 40/40 sm_86 kernels offline via nvcc)
++# Verify 13 pinned nvcc 13.4.92 ptxas kernel receipts (S117 11/11 + V3 2/2) + 27-kernel SU(2) source SHA on CPU
 +make cuda-verify-ptxas
++# Compile all 40/40 core/S117/V3 sm_86 kernels offline via local nvcc (0 B spills enforced)
 +make cuda-build-all
  ```
  

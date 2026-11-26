@@ -1,18 +1,19 @@
 diff --git a/bin/aletheion_exoskeleton_plugins.py b/bin/aletheion_exoskeleton_plugins.py
-index 27f23d0..f4f3f9e 100755
+index 27f23d0..a646196 100755
 --- a/bin/aletheion_exoskeleton_plugins.py
 +++ b/bin/aletheion_exoskeleton_plugins.py
-@@ -23,7 +23,9 @@ import hashlib
+@@ -23,7 +23,10 @@ import hashlib
  import itertools
  import json
  import math
 +import os
  from pathlib import Path
++import re
 +import stat
  import sys
  from typing import Any, Dict, List, Optional, Sequence, Tuple
  
-@@ -32,6 +34,19 @@ MAX_INT_ABS = 10**18
+@@ -32,6 +35,19 @@ MAX_INT_ABS = 10**18
  MAX_KHIPU_DEPTH = 64
  MAX_KHIPU_NODES = 10_000
  MAX_TORUS_CELLS = 100_000
@@ -32,21 +33,27 @@ index 27f23d0..f4f3f9e 100755
  
  # Reproduced literature summation constants from published Open Khipu Repository (OKR) records:
  DEFAULT_KHIPU_WITNESSES: Dict[str, Any] = {
-@@ -504,13 +519,40 @@ def run_plugin_selftest(
+@@ -504,13 +520,47 @@ def run_plugin_selftest(
      return payload
  
  
 -def _load_json(path: Path) -> Any:
 +def _is_forbidden_system_path(path_str: str) -> bool:
-+    if path_str == "/":
++    norm = re.sub(r"^/+", "/", path_str)
++    if norm == "/":
 +        return True
-+    return any(path_str == pfx or path_str.startswith(pfx + "/") for pfx in _FORBIDDEN_SYS_PREFIXES)
++    return any(norm == pfx or norm.startswith(pfx + "/") for pfx in _FORBIDDEN_SYS_PREFIXES)
 +
 +
 +def _check_safe_path(path: Path, label: str) -> Path:
++    require_ok(isinstance(path, Path), "UNSAFE_PATH", f"{label} must be Path")
      raw = str(path)
 -    require_ok("\x00" not in raw and ".." not in path.parts, "UNSAFE_PATH", "khipu cert path unsafe")
-+    require_ok("\x00" not in raw and ".." not in path.parts, "UNSAFE_PATH", f"{label} contains NUL or '..'")
++    require_ok(
++        "\x00" not in raw and ".." not in path.parts and not raw.startswith("//"),
++        "UNSAFE_PATH",
++        f"{label} contains NUL, '..', or leading '//'",
++    )
 +    abs_path = Path(os.path.abspath(raw))
 +    require_ok(not _is_forbidden_system_path(abs_path.as_posix()), "UNSAFE_PATH", f"{label} targets forbidden system path")
 +    require_ok(not abs_path.is_symlink(), "UNSAFE_PATH", f"{label} symlink target forbidden")
@@ -60,9 +67,10 @@ index 27f23d0..f4f3f9e 100755
 +    fd = -1
      try:
 -        return json.loads(path.read_text(encoding="utf-8"))
-+        fd = os.open(str(safe), os.O_RDONLY | os.O_NOFOLLOW)
++        fd = os.open(str(safe), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
 +        st = os.fstat(fd)
 +        require_ok(stat.S_ISREG(st.st_mode), "UNSAFE_PATH", "khipu_cert must be a regular file")
++        os.set_blocking(fd, True)
 +        with os.fdopen(fd, "r", encoding="utf-8") as fh:
 +            fd = -1
 +            return json.loads(fh.read())
@@ -77,7 +85,7 @@ index 27f23d0..f4f3f9e 100755
  
  def main(argv: Optional[Sequence[str]] = None) -> int:
 diff --git a/bin/aletheion_hysteresis_governor.py b/bin/aletheion_hysteresis_governor.py
-index 3812191..a0325d7 100755
+index 3812191..b132639 100755
 --- a/bin/aletheion_hysteresis_governor.py
 +++ b/bin/aletheion_hysteresis_governor.py
 @@ -19,8 +19,10 @@ from fractions import Fraction
@@ -111,18 +119,22 @@ index 3812191..a0325d7 100755
  _SEP = r"[^a-z0-9]*"
  _NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
  _FORBIDDEN_VALUE_RE = re.compile(
-@@ -116,10 +122,29 @@ _FORBIDDEN_VALUE_RE = re.compile(
+@@ -115,11 +121,30 @@ _FORBIDDEN_VALUE_RE = re.compile(
+     rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}\s*[:=_]\s*{_NUM}"
      rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_NUM}"
      rf"|^[^a-z0-9]*(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]*$"
-     r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
-+    rf"|\btok(?:en)?s?\s*(?:per|/)\s*(?:{_PFX}\s*)?(?:joules?|watts?|whrs?|wh|j|w)(?![a-z0-9])"
-+    r"|\bwattage\b"
-+    r"|\b(?:intel[- ]?)?rapl\b"
-+    r"|\bnvml\s*(?:device\s*get\s*)?(?:power|energy|watt|mw|uj)\b"
-+    r"|\bnvmldevicegetpowerusage\b"
-+    r"|\bnvidia[- ]?smi\b[^;\n]{0,60}\b(?:power|watt|energy|draw|tdp)\b"
-     r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
-     r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption|draw)\b"
+-    r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
+-    r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
+-    r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption|draw)\b"
++    rf"|(?<![a-z0-9])(?:(?:{_PFX}\s*)?(?:joules?|watts?|whrs?|wh|j|w)|energy|power)\s*(?:per|/)\s*tok(?:en)?s?(?![a-z0-9])"
++    rf"|(?<![a-z0-9])tok(?:en)?s?\s*(?:per|/)\s*(?:(?:{_PFX}\s*)?(?:joules?|watts?|whrs?|wh|j|w)|energy|power)(?![a-z0-9])"
++    r"|(?<![a-z0-9])wattage(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:intel[-_ ]?)?rapl(?![a-z0-9])"
++    r"|(?<![a-z0-9])nvml[-_ ]*(?:device[-_ ]*get[-_ ]*)?(?:power|energy|watt|mw|uj)(?![a-z0-9])"
++    r"|(?<![a-z0-9])nvmldevicegetpowerusage(?![a-z0-9])"
++    r"|(?<![a-z0-9])nvidia[-_ ]?smi(?![a-z0-9])(?:(?:\s*$)|[^;\n]{0,60}(?<![a-z0-9])(?:power|watt|energy|draw|tdp)(?![a-z0-9]))"
++    r"|(?<![a-z0-9])(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption|draw)(?![a-z0-9])"
      ")"
  )
 +_FORBIDDEN_SYS_PREFIXES: Tuple[str, ...] = (
@@ -150,22 +162,27 @@ index 3812191..a0325d7 100755
      raw = [check_frac(x, f"trace[{i}]") for i, x in enumerate(trace_c)]
      filtered = petra_stepped_filter_q(raw, k1=k1, k2=k2)
  
-@@ -454,12 +479,69 @@ def validate_governor_certificate(cert: Any) -> None:
+@@ -454,12 +479,77 @@ def validate_governor_certificate(cert: Any) -> None:
      require_ok(is_hex64(got_c) and hmac.compare_digest(got_c, exp_c), "CERT_SHA_MISMATCH", "certificate_sha256 mismatch")
  
  
 -def check_certificate_file(path: Path) -> Dict[str, Any]:
 -    require_ok(isinstance(path, Path), "BAD_CERT_PATH", "path must be Path")
 +def _is_forbidden_system_path(path_str: str) -> bool:
-+    if path_str == "/":
++    norm = re.sub(r"^/+", "/", path_str)
++    if norm == "/":
 +        return True
-+    return any(path_str == pfx or path_str.startswith(pfx + "/") for pfx in _FORBIDDEN_SYS_PREFIXES)
++    return any(norm == pfx or norm.startswith(pfx + "/") for pfx in _FORBIDDEN_SYS_PREFIXES)
 +
 +
 +def _check_safe_path(path: Path, label: str) -> Path:
 +    require_ok(isinstance(path, Path), "BAD_CERT_PATH", f"{label} must be Path")
 +    raw = str(path)
-+    require_ok("\x00" not in raw and ".." not in path.parts, "UNSAFE_PATH", f"{label} contains NUL or '..'")
++    require_ok(
++        "\x00" not in raw and ".." not in path.parts and not raw.startswith("//"),
++        "UNSAFE_PATH",
++        f"{label} contains NUL, '..', or leading '//'",
++    )
 +    abs_path = Path(os.path.abspath(raw))
 +    require_ok(not _is_forbidden_system_path(abs_path.as_posix()), "UNSAFE_PATH", f"{label} targets forbidden system path")
 +    require_ok(not abs_path.is_symlink(), "UNSAFE_PATH", f"{label} symlink target forbidden")
@@ -181,9 +198,10 @@ index 3812191..a0325d7 100755
 -        data = json.loads(path.read_text(encoding="utf-8"))
 -    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
 -        raise ThermalGovError("READ_OR_JSON_ERR", f"Failed to read/parse governor cert: {exc}") from exc
-+        fd = os.open(str(safe), os.O_RDONLY | os.O_NOFOLLOW)
++        fd = os.open(str(safe), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
 +        st = os.fstat(fd)
 +        require_ok(stat.S_ISREG(st.st_mode), "UNSAFE_PATH", f"{label} must be a regular file")
++        os.set_blocking(fd, True)
 +        with os.fdopen(fd, "r", encoding="utf-8") as fh:
 +            fd = -1
 +            return fh.read()
@@ -201,9 +219,11 @@ index 3812191..a0325d7 100755
 +    require_ok(safe.parent.is_dir(), "BAD_WRITE_PARENT", "Write target parent directory must exist")
 +    fd = -1
 +    try:
-+        fd = os.open(str(safe), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
++        fd = os.open(str(safe), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)
 +        st = os.fstat(fd)
 +        require_ok(stat.S_ISREG(st.st_mode), "UNSAFE_PATH", "Write target must be a regular file")
++        os.ftruncate(fd, 0)
++        os.set_blocking(fd, True)
 +        with os.fdopen(fd, "w", encoding="utf-8") as fh:
 +            fd = -1
 +            fh.write(text)
@@ -225,7 +245,7 @@ index 3812191..a0325d7 100755
      validate_governor_certificate(data)
      expected = certify_thermal_governor()
      require_ok(
-@@ -485,7 +567,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
+@@ -485,7 +575,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
          cert = certify_thermal_governor()
          out_text = json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n"
          if args.write is not None:
@@ -235,10 +255,10 @@ index 3812191..a0325d7 100755
              return 0
          sys.stdout.write(out_text)
 diff --git a/bin/hyperspheric-hud.py b/bin/hyperspheric-hud.py
-index 9670961..ea5637e 100755
+index 9670961..6859e82 100755
 --- a/bin/hyperspheric-hud.py
 +++ b/bin/hyperspheric-hud.py
-@@ -19,9 +19,11 @@ from fractions import Fraction
+@@ -19,13 +19,16 @@ from fractions import Fraction
  import hashlib
  import hmac
  import json
@@ -250,7 +270,12 @@ index 9670961..ea5637e 100755
  import sys
  import time
  from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
-@@ -96,13 +98,17 @@ _FORBIDDEN_KEY_TOKENS: FrozenSet[str] = frozenset(
+ import unicodedata
++import urllib.parse
+ 
+ SCHEMA_HUD = "aletheion.hyperspheric_hud.v1"
+ TELEMETRY_SCOPE_POLICY = "TEMPERATURE_AND_CHATTER_ONLY"
+@@ -96,13 +99,17 @@ _FORBIDDEN_KEY_TOKENS: FrozenSet[str] = frozenset(
          "power",
          "energy",
          "wattage",
@@ -270,18 +295,22 @@ index 9670961..ea5637e 100755
  _SEP = r"[^a-z0-9]*"
  _NUM = r"\d[\d.,]*(?:e[+-]?\d+)?"
  _FORBIDDEN_VALUE_RE = re.compile(
-@@ -112,10 +118,29 @@ _FORBIDDEN_VALUE_RE = re.compile(
+@@ -111,11 +118,30 @@ _FORBIDDEN_VALUE_RE = re.compile(
+     rf"|(?<![a-z0-9])(?:{_PFX}{_SEP})?{_UNIT}\s*[:=_]\s*{_NUM}"
      rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_NUM}"
      rf"|^[^a-z0-9]*(?:{_PFX}{_SEP})?{_UNIT}[^a-z0-9]*$"
-     r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
-+    rf"|\btok(?:en)?s?\s*(?:per|/)\s*(?:{_PFX}\s*)?(?:joules?|watts?|whrs?|wh|j|w)(?![a-z0-9])"
-+    r"|\bwattage\b"
-+    r"|\b(?:intel[- ]?)?rapl\b"
-+    r"|\bnvml\s*(?:device\s*get\s*)?(?:power|energy|watt|mw|uj)\b"
-+    r"|\bnvmldevicegetpowerusage\b"
-+    r"|\bnvidia[- ]?smi\b[^;\n]{0,60}\b(?:power|watt|energy|draw|tdp)\b"
-     r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
-     r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption|draw)\b"
+-    r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
+-    r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
+-    r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption|draw)\b"
++    rf"|(?<![a-z0-9])(?:(?:{_PFX}\s*)?(?:joules?|watts?|whrs?|wh|j|w)|energy|power)\s*(?:per|/)\s*tok(?:en)?s?(?![a-z0-9])"
++    rf"|(?<![a-z0-9])tok(?:en)?s?\s*(?:per|/)\s*(?:(?:{_PFX}\s*)?(?:joules?|watts?|whrs?|wh|j|w)|energy|power)(?![a-z0-9])"
++    r"|(?<![a-z0-9])wattage(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:intel[-_ ]?)?rapl(?![a-z0-9])"
++    r"|(?<![a-z0-9])nvml[-_ ]*(?:device[-_ ]*get[-_ ]*)?(?:power|energy|watt|mw|uj)(?![a-z0-9])"
++    r"|(?<![a-z0-9])nvmldevicegetpowerusage(?![a-z0-9])"
++    r"|(?<![a-z0-9])nvidia[-_ ]?smi(?![a-z0-9])(?:(?:\s*$)|[^;\n]{0,60}(?<![a-z0-9])(?:power|watt|energy|draw|tdp)(?![a-z0-9]))"
++    r"|(?<![a-z0-9])(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)(?![a-z0-9])"
++    r"|(?<![a-z0-9])(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption|draw)(?![a-z0-9])"
      ")"
  )
 +_FORBIDDEN_SYS_PREFIXES: Tuple[str, ...] = (
@@ -300,20 +329,27 @@ index 9670961..ea5637e 100755
  
  
  class HypersphericHudError(ValueError):
-@@ -223,9 +248,21 @@ def validate_no_floats_or_energy_claims(root: Any, max_depth: int = MAX_JSON_DEP
+@@ -223,9 +249,27 @@ def validate_no_floats_or_energy_claims(root: Any, max_depth: int = MAX_JSON_DEP
              raise HypersphericHudError("BAD_JSON_TYPE", f"Unsupported container/value type {t.__name__}")
  
  
 -def _check_safe_path(path: Path, label: str) -> None:
 +def _is_forbidden_system_path(path_str: str) -> bool:
-+    if path_str == "/":
++    norm = re.sub(r"^/+", "/", path_str)
++    if norm == "/":
 +        return True
-+    return any(path_str == pfx or path_str.startswith(pfx + "/") for pfx in _FORBIDDEN_SYS_PREFIXES)
++    return any(norm == pfx or norm.startswith(pfx + "/") for pfx in _FORBIDDEN_SYS_PREFIXES)
 +
 +
 +def _check_safe_path(path: Path, label: str) -> Path:
++    require_ok(isinstance(path, Path), "UNSAFE_PATH", f"{label} must be Path")
      raw = str(path)
-     require_ok("\x00" not in raw and ".." not in path.parts, "UNSAFE_PATH", f"{label} contains NUL or '..'")
+-    require_ok("\x00" not in raw and ".." not in path.parts, "UNSAFE_PATH", f"{label} contains NUL or '..'")
++    require_ok(
++        "\x00" not in raw and ".." not in path.parts and not raw.startswith("//"),
++        "UNSAFE_PATH",
++        f"{label} contains NUL, '..', or leading '//'",
++    )
 +    abs_path = Path(os.path.abspath(raw))
 +    require_ok(not _is_forbidden_system_path(abs_path.as_posix()), "UNSAFE_PATH", f"{label} targets forbidden system path")
 +    require_ok(not abs_path.is_symlink(), "UNSAFE_PATH", f"{label} symlink target forbidden")
@@ -323,35 +359,58 @@ index 9670961..ea5637e 100755
  
  
  def summarize_epistemic_web_index(data: Any) -> Dict[str, Any]:
-@@ -359,12 +396,24 @@ def inspect_rag_sqlite_hook(db_path: Optional[Path], query: Optional[str] = None
+@@ -359,15 +403,32 @@ def inspect_rag_sqlite_hook(db_path: Optional[Path], query: Optional[str] = None
          return empty
      require_ok(isinstance(db_path, Path), "BAD_RAG_PATH", "rag_db must be Path or None")
      require_ok(query is None or type(query) is str, "BAD_RAG_QUERY", "rag_query must be str or None")
 -    _check_safe_path(db_path, "rag_db")
 -    if not db_path.is_file():
 +    safe_db = _check_safe_path(db_path, "rag_db")
++    safe_s = safe_db.as_posix()
++    require_ok(
++        "?" not in safe_s and "#" not in safe_s and "%" not in safe_s,
++        "UNSAFE_PATH",
++        "rag_db path contains forbidden URI characters",
++    )
 +    if not safe_db.exists():
          missing = dict(empty)
          missing["status"] = "missing_db"
          return missing
 -    uri = f"file:{db_path.resolve()}?mode=ro"
 +    fd = -1
-+    try:
-+        fd = os.open(str(safe_db), os.O_RDONLY | os.O_NOFOLLOW)
+     try:
++        fd = os.open(safe_s, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
 +        st = os.fstat(fd)
 +        require_ok(stat.S_ISREG(st.st_mode), "UNSAFE_PATH", "rag_db must be a regular file")
++        uri = f"file:{urllib.parse.quote(safe_s, safe='/')}?mode=ro"
+         conn = sqlite3.connect(uri, uri=True)
+         try:
++            st_after = os.stat(safe_s, follow_symlinks=False)
++            require_ok(
++                st_after.st_dev == st.st_dev and st_after.st_ino == st.st_ino,
++                "UNSAFE_PATH",
++                "rag_db inode changed during open",
++            )
++            conn.execute("PRAGMA query_only = ON")
+             cur = conn.cursor()
+             tables = {row[0] for row in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+             n_nodes = 0
+@@ -405,8 +466,13 @@ def inspect_rag_sqlite_hook(db_path: Optional[Path], query: Optional[str] = None
+                     q_matches = [str(r[0]) for r in rows]
+         finally:
+             conn.close()
+-    except sqlite3.Error as exc:
 +    except HypersphericHudError:
 +        raise
-+    except OSError as exc:
-+        raise HypersphericHudError("BAD_RAG_SQLITE", f"Failed opening RAG sqlite: {exc}") from exc
++    except (OSError, sqlite3.Error) as exc:
+         raise HypersphericHudError("BAD_RAG_SQLITE", f"Failed reading RAG sqlite: {exc}") from exc
 +    finally:
 +        if fd >= 0:
 +            os.close(fd)
-+    uri = f"file:{safe_db}?mode=ro"
-     try:
-         conn = sqlite3.connect(uri, uri=True)
-         try:
-@@ -585,20 +634,35 @@ def run_selftest() -> Dict[str, Any]:
+     return {
+         "status": "wired",
+         "tables": len(tables),
+@@ -585,20 +651,36 @@ def run_selftest() -> Dict[str, Any]:
      )
  
  
@@ -363,9 +422,10 @@ index 9670961..ea5637e 100755
      try:
 -        return json.loads(path.read_text(encoding="utf-8"))
 -    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
-+        fd = os.open(str(safe), os.O_RDONLY | os.O_NOFOLLOW)
++        fd = os.open(str(safe), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
 +        st = os.fstat(fd)
 +        require_ok(stat.S_ISREG(st.st_mode), "UNSAFE_PATH", f"{label} must be a regular file")
++        os.set_blocking(fd, True)
 +        with os.fdopen(fd, "r", encoding="utf-8") as fh:
 +            fd = -1
 +            return fh.read()
@@ -397,7 +457,7 @@ index 9670961..ea5637e 100755
  
  def main(argv: Optional[Sequence[str]] = None) -> int:
 diff --git a/docs/HYPERSPHERIC_EXOSKELETON.md b/docs/HYPERSPHERIC_EXOSKELETON.md
-index 8f971b9..3966055 100644
+index 8f971b9..a84f4fc 100644
 --- a/docs/HYPERSPHERIC_EXOSKELETON.md
 +++ b/docs/HYPERSPHERIC_EXOSKELETON.md
 @@ -2,7 +2,9 @@
@@ -407,7 +467,7 @@ index 8f971b9..3966055 100644
 -> **Telemetry Scope Policy (`TEMPERATURE_AND_CHATTER_ONLY`):** All thermal and HUD modules in this package strictly model and report temperature stability (`deg C`) and state-switch chatter counts. Uncontrolled laptop energy or wattage claims are forbidden and rejected fail-closed across both `bin/hyperspheric-hud.py` and `bin/aletheion_hysteresis_governor.py` via NFKC + NFKD + `Cf`/`Mn` stripped, non-ASCII-letter-rejecting, camelCase/underscore-aware key and value validation covering the W/J/Wh/Whr/TDP family, per-token claims, and relative energy/power-saving prose. Unit-first forms require an explicit `:`/`=`/`_` delimiter so standard identifiers (`J2000`, `2024-W05`, `worker W10`, `W12`) are not false-flagged; non-W/J units (`kcal`, `BTU`, `hp`, `eV`) and spelled-out numbers (`forty-five watts`) are outside automated regex scope by design.
 +> **Telemetry Scope Policy (`TEMPERATURE_AND_CHATTER_ONLY`):** All thermal and HUD modules in this package strictly model and report temperature stability (`deg C`) and state-switch chatter counts. Uncontrolled laptop energy or wattage claims are forbidden and rejected fail-closed across both `bin/hyperspheric-hud.py` and `bin/aletheion_hysteresis_governor.py` via NFKC + NFKD + `Cf`/`Mn` stripped, non-ASCII-letter-rejecting, camelCase/underscore-aware key and value validation covering the W/J/Wh/Whr/TDP/wattage family, forward and inverse per-token claims (`mJ/tok`, `J/tok`, `tok/J`, `tokens/mJ`, `tok/W`), `RAPL` / `intel-rapl`, `NVML` power calls (`nvmlDeviceGetPowerUsage`, `nvml_power`), `nvidia-smi` power/draw queries, and relative energy/power-saving prose. Unit-first forms require an explicit `:`/`=`/`_` delimiter so standard identifiers (`J2000`, `2024-W05`, `worker W10`, `W12`) and non-energy GPU telemetry (`nvidia-smi memory.used 0 MiB`, `nvidia-smi temperature.gpu 68 C`) are not false-flagged; non-W/J units (`kcal`, `BTU`, `hp`, `eV`) and spelled-out numbers (`forty-five watts`) are outside automated regex scope by design.
 +>
-+> **Path Safety Policy (`UNSAFE_PATH`, Read & Write Parity):** All file reads and writes across `bin/aletheion_hysteresis_governor.py` (`--write`, `--check`), `bin/hyperspheric-hud.py` (`--web-index`, `--board`, `--members`, `--contention-json`, `--rag-db`), and `bin/aletheion_exoskeleton_plugins.py` (`--khipu-cert`) are routed through `_check_safe_path` and `O_NOFOLLOW` + regular-file (`S_ISREG`) checks, refusing NUL bytes, `..` traversal, root `/`, system prefixes (`/etc/`, `/proc/`, `/sys/`, `/dev/`, `/boot/`, `/usr/`, `/bin/`, `/sbin/`, `/lib/`, `/lib64/`, `/var/`), symlink targets, and symlinked parent directories.
++> **Path Safety Policy (`UNSAFE_PATH`, Read & Write Parity):** All file reads and writes across `bin/aletheion_hysteresis_governor.py` (`--write`, `--check`), `bin/hyperspheric-hud.py` (`--web-index`, `--board`, `--members`, `--contention-json`, `--rag-db`), and `bin/aletheion_exoskeleton_plugins.py` (`--khipu-cert`) are routed through `_check_safe_path` and `O_NOFOLLOW | O_NONBLOCK` + regular-file (`S_ISREG`) checks (with post-`S_ISREG` `ftruncate` on writes and URI-character refusal, percent-encoding, `PRAGMA query_only = ON`, and `st_dev`/`st_ino` identity checks on read-only SQLite hooks), refusing NUL bytes, `..` traversal, leading `//`, root `/`, system prefixes (`/etc/`, `/proc/`, `/sys/`, `/dev/`, `/boot/`, `/usr/`, `/bin/`, `/sbin/`, `/lib/`, `/lib64/`, `/var/`), FIFOs, symlink targets, and symlinked parent directories.
  
  ---
  
@@ -418,10 +478,10 @@ index 8f971b9..3966055 100644
 +
 +## Verification Provenance (In-Repo vs. External Checks)
 +
-+- **In-Repo Standard-Library Suite (`tests/test_hyperspheric_exoskeleton_r5.py`):** Runs with zero external dependencies across all three isolated Python modes (`-I -B`, `-I -O -B`, `-I -B -W error`). Includes AST zero-float / zero-bare-assert enforcement on all three `bin/` modules, the full in-repo **`74`-case adversarial energy-claim corpus** (keys, values, `RAPL`, `NVML` power, `nvidia-smi` power, `tok/J`, `wattage`, homoglyphs, `Cf`/`Mn`), the full in-repo **`50`-case benign telemetry control corpus**, and fail-closed path-guard refusal tests (`..`, NUL, `/etc/passwd` & system prefixes, symlink targets, symlink parents, non-regular files) across all three modules.
++- **In-Repo Standard-Library Suite (`tests/test_hyperspheric_exoskeleton_r5.py`):** Runs with zero external dependencies across all three isolated Python modes (`-I -B`, `-I -O -B`, `-I -B -W error`). Includes AST zero-float / zero-bare-assert enforcement on all three `bin/` modules, the full in-repo **`79`-case adversarial energy-claim corpus** (keys, values, `W/token`, `millijoules per token`, `energy per token`, `RAPL`/`intel_rapl`, `NVML` power, `nvidia-smi`/`nvidia_smi` power, `tok/J`, `wattage`, homoglyphs, `Cf`/`Mn`), the full in-repo **`50`-case benign telemetry control corpus**, and fail-closed path-guard refusal tests (`..`, NUL, leading `//`, `/etc/passwd` & system prefixes, live FIFOs, SQLite URI injection `x?mode=rwc#`, post-`S_ISREG` write truncation, symlink targets, symlink parents, non-regular files) across all three modules.
 +- **External Mutation & Static Hygiene Runners (Not Bundled in This Repo):** AST mutation testing and static security/hygiene checks are executed using external verification tooling outside this repository; any mutation-kill counts reported in review notes or PR descriptions reflect external runs rather than an in-repo mutant runner.
 diff --git a/tests/test_hyperspheric_exoskeleton_r5.py b/tests/test_hyperspheric_exoskeleton_r5.py
-index 211f112..1943948 100644
+index 211f112..53a27d9 100644
 --- a/tests/test_hyperspheric_exoskeleton_r5.py
 +++ b/tests/test_hyperspheric_exoskeleton_r5.py
 @@ -17,8 +17,10 @@ import hashlib
@@ -435,11 +495,11 @@ index 211f112..1943948 100644
  import sys
  import tempfile
  import unittest
-@@ -52,6 +54,142 @@ def _resign_hud_snap(snap: dict) -> dict:
+@@ -52,6 +54,147 @@ def _resign_hud_snap(snap: dict) -> dict:
      return out
  
  
-+# Full in-repo 74-case adversarial energy-claim corpus: (payload_dict, expected_error_code)
++# Full in-repo 79-case adversarial energy-claim corpus: (payload_dict, expected_error_code)
 +ADVERSARIAL_ENERGY_CASES: tuple[tuple[dict, str], ...] = (
 +    # --- Forbidden energy/power keys, units, RAPL, NVML, tok/J, camelCase, Cf/Mn, fullwidth (27) ---
 +    ({"mj_per_tok": 1}, "FORBIDDEN_ENERGY_KEY"),
@@ -518,6 +578,11 @@ index 211f112..1943948 100644
 +    ({"note": "intel-rapl package counter 14"}, "FORBIDDEN_ENERGY_VAL"),
 +    ({"note": "nvmlDeviceGetPowerUsage 45000"}, "FORBIDDEN_ENERGY_VAL"),
 +    ({"note": "nvidia-smi --query-gpu=power.draw"}, "FORBIDDEN_ENERGY_VAL"),
++    ({"note": "W/token"}, "FORBIDDEN_ENERGY_VAL"),
++    ({"note": "millijoules per token"}, "FORBIDDEN_ENERGY_VAL"),
++    ({"note": "intel_rapl"}, "FORBIDDEN_ENERGY_VAL"),
++    ({"note": "nvidia_smi"}, "FORBIDDEN_ENERGY_VAL"),
++    ({"note": "energy per token"}, "FORBIDDEN_ENERGY_VAL"),
 +)
 +
 +# Full in-repo 50-case benign thermal/chatter/identifier/non-energy telemetry control corpus
@@ -578,7 +643,7 @@ index 211f112..1943948 100644
  class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
      # ------------------------------------------------------------------
      # 0. AST Purity: Zero Float Literals & Zero Bare Asserts Across All 3 Modules
-@@ -303,7 +441,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+@@ -303,7 +446,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
          # B4: Reject non-hex, uppercase, short, non-str index_sha256
          for k, bad_val, code in [
              ("org_counts", {}, "BAD_ORG_COUNTS"),
@@ -587,7 +652,7 @@ index 211f112..1943948 100644
              ("cross_org_bridge_matrix", [], "BAD_BRIDGE_MATRIX"),
              ("index_sha256", "short", "BAD_INDEX_SHA"),
              ("index_sha256", "z" * 64, "BAD_INDEX_SHA"),
-@@ -917,7 +1055,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+@@ -917,7 +1060,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
              ([(1, "N1", ())], plug.CANONICAL_PRATYAHARAS, "BAD_PHONES"),
              ([(1, "N1", ("",))], plug.CANONICAL_PRATYAHARAS, "BAD_PHONEME"),
              ([(1, "N1", (123,))], plug.CANONICAL_PRATYAHARAS, "BAD_PHONEME"),
@@ -596,7 +661,7 @@ index 211f112..1943948 100644
              (plug.SIVASUTRAS, [("a", "b", "c")], "BAD_PRATYAHARA_ENTRY"),
              (plug.SIVASUTRAS, [("bad", "a", "NO_SUCH_MARKER", 1)], "UNKNOWN_MARKER"),
              (plug.SIVASUTRAS, [("bad", "a", ["b"], 1)], "UNKNOWN_MARKER"),
-@@ -940,7 +1078,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+@@ -940,7 +1083,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
          with self.assertRaises(plug.PluginError) as cm:
              plug.encode_panini_c1p_registry(["a", "a"], {"t": ["a"]})
          self.assertEqual(cm.exception.code, "DUP_SPINE")
@@ -605,15 +670,15 @@ index 211f112..1943948 100644
              with self.assertRaises(plug.PluginError) as cm:
                  plug.encode_panini_c1p_registry(["a", "b"], bad_ts)  # type: ignore[arg-type]
              self.assertEqual(cm.exception.code, "BAD_TAG_SETS")
-@@ -994,6 +1132,186 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+@@ -994,6 +1137,251 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
                  self.assertEqual(plug.main(["--repo-rows", "1000000", "--repo-cols", "1"]), 2)
              self.assertIn("GRID_TOO_LARGE", err_big.getvalue())
  
 +    # ------------------------------------------------------------------
-+    # 4. Issue #16: Full In-Repo 74-Adversarial / 50-Benign Corpora & Path Guards
++    # 4. Issue #16: Full In-Repo 79-Adversarial / 50-Benign Corpora & Path Guards
 +    # ------------------------------------------------------------------
-+    def test_07_in_repo_74_adversarial_50_benign_and_path_guards(self) -> None:
-+        self.assertEqual(len(ADVERSARIAL_ENERGY_CASES), 74)
++    def test_07_in_repo_79_adversarial_50_benign_and_path_guards(self) -> None:
++        self.assertEqual(len(ADVERSARIAL_ENERGY_CASES), 79)
 +        self.assertEqual(len(BENIGN_TELEMETRY_CONTROLS), 50)
 +
 +        for idx, (payload, expected_code) in enumerate(ADVERSARIAL_ENERGY_CASES):
@@ -629,13 +694,27 @@ index 211f112..1943948 100644
 +            hud.validate_no_floats_or_energy_claims(control)
 +            gov.validate_json_tree_no_floats(control)
 +
-+        # Forbidden system paths, root, NUL, and '..' traversal refused across ALL 3 modules
++        # Non-Path type checks across ALL 3 modules
++        with self.assertRaises(gov.ThermalGovError) as cm_gt:
++            gov._check_safe_path("/tmp/x", "gov")  # type: ignore[arg-type]
++        self.assertEqual(cm_gt.exception.code, "BAD_CERT_PATH")
++        with self.assertRaises(hud.HypersphericHudError) as cm_ht:
++            hud._check_safe_path("/tmp/x", "hud")  # type: ignore[arg-type]
++        self.assertEqual(cm_ht.exception.code, "UNSAFE_PATH")
++        with self.assertRaises(plug.PluginError) as cm_pt:
++            plug._check_safe_path("/tmp/x", "plug")  # type: ignore[arg-type]
++        self.assertEqual(cm_pt.exception.code, "UNSAFE_PATH")
++
++        # Forbidden system paths, root, leading '//', NUL, and '..' traversal refused across ALL 3 modules
 +        forbidden_paths = (
 +            Path("a\x00b"),
 +            Path("../escape.json"),
 +            Path("/"),
++            Path("//"),
 +            Path("/etc"),
 +            Path("/etc/passwd"),
++            Path("//etc/passwd"),
++            Path("///etc/passwd"),
 +            Path("/proc/self/environ"),
 +            Path("/sys/class/thermal/thermal_zone0/temp"),
 +            Path("/dev/null"),
@@ -658,7 +737,11 @@ index 211f112..1943948 100644
 +                plug._check_safe_path(bad_p, "plug")
 +            self.assertEqual(cm_p.exception.code, "UNSAFE_PATH")
 +
-+        # Exact-prefix boundary: /etcetera/ok.json is NOT inside /etc/
++        # Direct _is_forbidden_system_path checks for leading '//' normalization and exact-prefix boundary
++        for p_norm in ("//etc/passwd", "///etc", "//"):
++            self.assertTrue(gov._is_forbidden_system_path(p_norm))
++            self.assertTrue(hud._is_forbidden_system_path(p_norm))
++            self.assertTrue(plug._is_forbidden_system_path(p_norm))
 +        self.assertFalse(gov._is_forbidden_system_path("/etcetera/ok.json"))
 +        self.assertFalse(hud._is_forbidden_system_path("/etcetera/ok.json"))
 +        self.assertFalse(plug._is_forbidden_system_path("/etcetera/ok.json"))
@@ -694,8 +777,12 @@ index 211f112..1943948 100644
 +                gov.check_certificate_file(bad_utf8)
 +            self.assertEqual(cm_gu.exception.code, "READ_OR_JSON_ERR")
 +
-+            # NUL and '..' traversal anchored inside clean temp dir (independent of cwd)
-+            for bad_rel in (Path(f"{tdp}/a\x00b"), tdp / "real" / ".." / "escape.json"):
++            # NUL, '..', and leading '//' anchored inside clean temp dir (independent of system prefixes)
++            for bad_rel in (
++                Path(f"{tdp}/a\x00b"),
++                tdp / "real" / ".." / "escape.json",
++                Path(f"/{tdp}/real/ok.json"),
++            ):
 +                with self.assertRaises(gov.ThermalGovError) as cm_g:
 +                    gov._check_safe_path(bad_rel, "gov")
 +                self.assertEqual(cm_g.exception.code, "UNSAFE_PATH")
@@ -740,26 +827,60 @@ index 211f112..1943948 100644
 +                plug._load_json(real_dir)
 +            self.assertEqual(cm_pr.exception.code, "UNSAFE_PATH")
 +
-+            # Governor --write missing parent, non-regular fstat (FIFO), and OSError on open
++            # Live non-blocking FIFO refusal across ALL 3 modules (must NOT deadlock)
++            fifo_path = tdp / "fifo_live"
++            os.mkfifo(fifo_path)
++            try:
++                with self.assertRaises(gov.ThermalGovError) as cm_gf:
++                    gov._read_text_safe(fifo_path, "lbl")
++                self.assertEqual(cm_gf.exception.code, "UNSAFE_PATH")
++                with self.assertRaises(hud.HypersphericHudError) as cm_hf:
++                    hud._read_text_safe(fifo_path, "lbl", "READ_OR_JSON_ERR")
++                self.assertEqual(cm_hf.exception.code, "UNSAFE_PATH")
++                with self.assertRaises(hud.HypersphericHudError) as cm_hrf:
++                    hud.inspect_rag_sqlite_hook(fifo_path)
++                self.assertEqual(cm_hrf.exception.code, "UNSAFE_PATH")
++                with self.assertRaises(plug.PluginError) as cm_pf:
++                    plug._load_json(fifo_path)
++                self.assertEqual(cm_pf.exception.code, "UNSAFE_PATH")
++                # Non-blocking write open on readerless FIFO fails immediately (ENXIO -> WRITE_ERR)
++                with self.assertRaises(gov.ThermalGovError) as cm_gwf:
++                    gov._write_text_safe(fifo_path, "{}")
++                self.assertEqual(cm_gwf.exception.code, "WRITE_ERR")
++            finally:
++                fifo_path.unlink()
++
++            # Governor --write missing parent, post-S_ISREG truncation preservation, overwrite truncate, and OSError
 +            with self.assertRaises(gov.ThermalGovError) as cm_mp:
 +                gov._write_text_safe(tdp / "no_such_dir" / "out.json", "{}")
 +            self.assertEqual(cm_mp.exception.code, "BAD_WRITE_PARENT")
-+            fifo_path = tdp / "fifo_out"
-+            os.mkfifo(fifo_path)
-+            try:
-+                fake_fifo_stat = mock.Mock(st_mode=stat.S_IFIFO | 0o600)
-+                with mock.patch.object(gov.os, "fstat", return_value=fake_fifo_stat):
-+                    with self.assertRaises(gov.ThermalGovError) as cm_fw:
-+                        gov._write_text_safe(tdp / "target.json", "{}")
-+                    self.assertEqual(cm_fw.exception.code, "UNSAFE_PATH")
-+            finally:
-+                fifo_path.unlink()
++            preserve_target = tdp / "preserve_target.json"
++            preserve_target.write_text("LONG_ORIGINAL_CONTENT_MUST_SURVIVE", encoding="utf-8")
++            fake_fifo_stat = mock.Mock(st_mode=stat.S_IFIFO | 0o600)
++            with mock.patch.object(gov.os, "fstat", return_value=fake_fifo_stat):
++                with self.assertRaises(gov.ThermalGovError) as cm_fw:
++                    gov._write_text_safe(preserve_target, "{}")
++                self.assertEqual(cm_fw.exception.code, "UNSAFE_PATH")
++            # Confirm O_TRUNC was NOT applied prior to S_ISREG rejection
++            self.assertEqual(preserve_target.read_text(encoding="utf-8"), "LONG_ORIGINAL_CONTENT_MUST_SURVIVE")
++            # Confirm legitimate shorter overwrite DOES truncate tail via post-S_ISREG ftruncate
++            gov._write_text_safe(preserve_target, "{}")
++            self.assertEqual(preserve_target.read_text(encoding="utf-8"), "{}")
 +            with mock.patch.object(gov.os, "open", side_effect=OSError("permission denied")):
 +                with self.assertRaises(gov.ThermalGovError) as cm_we:
 +                    gov._write_text_safe(tdp / "blocked.json", "{}")
 +                self.assertEqual(cm_we.exception.code, "WRITE_ERR")
 +
-+            # HUD inspect_rag_sqlite_hook OSError on os.open against valid SQLite DB -> BAD_RAG_SQLITE
++            # HUD inspect_rag_sqlite_hook SQLite URI injection ('?', '#', '%') must refuse and NEVER create 'x'
++            uri_dummy = tdp / "x?mode=rwc#"
++            uri_dummy.write_bytes(b"not a db")
++            for uri_bad in (uri_dummy, tdp / "x?q", tdp / "x#frag", tdp / "x%3f"):
++                with self.assertRaises(hud.HypersphericHudError) as cm_uri:
++                    hud.inspect_rag_sqlite_hook(uri_bad)
++                self.assertEqual(cm_uri.exception.code, "UNSAFE_PATH")
++            self.assertFalse((tdp / "x").exists(), "SQLite URI injection must never create side-effect file 'x'")
++
++            # HUD inspect_rag_sqlite_hook OSError + TOCTOU st_dev/st_ino identity checks
 +            valid_rag = tdp / "valid_rag.sqlite"
 +            c_vr = sqlite3.connect(valid_rag)
 +            c_vr.execute("CREATE TABLE nodes (id TEXT)")
@@ -769,6 +890,15 @@ index 211f112..1943948 100644
 +                with self.assertRaises(hud.HypersphericHudError) as cm_re:
 +                    hud.inspect_rag_sqlite_hook(valid_rag)
 +                self.assertEqual(cm_re.exception.code, "BAD_RAG_SQLITE")
++            real_st = os.stat(valid_rag, follow_symlinks=False)
++            for bad_st in (
++                mock.Mock(st_dev=real_st.st_dev + 1, st_ino=real_st.st_ino),
++                mock.Mock(st_dev=real_st.st_dev, st_ino=real_st.st_ino + 1),
++            ):
++                with mock.patch.object(hud.os, "stat", return_value=bad_st):
++                    with self.assertRaises(hud.HypersphericHudError) as cm_toctou:
++                        hud.inspect_rag_sqlite_hook(valid_rag)
++                    self.assertEqual(cm_toctou.exception.code, "UNSAFE_PATH")
 +
 +            # End-to-end CLI exit code 2 on unsafe --write, --check, --web-index, --rag-db, --khipu-cert
 +            for cli_fn, cli_argv in (
