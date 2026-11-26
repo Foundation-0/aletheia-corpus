@@ -172,9 +172,9 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
-    "track-s115",
     "track-s117",
     "track-s118",
+    "track-s119",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -915,6 +915,47 @@ class CorpusBuilder:
             vkind = "json" if extra_name.endswith(".json") else None
             self._emit_bytes(f"tasks/{extra_name}", "tasks", src.read_bytes(), validate_json_kind=vkind)
 
+    def _copy_tracked_git_tree(self, src_root: Path, dest_prefix: str, section: str) -> None:
+        """Copy only git-tracked files from a standalone repository, immune to transient untracked temp files."""
+        ls_proc = subprocess.run(
+            ["git", "-C", str(src_root), "ls-files", "-z"],
+            capture_output=True,
+            check=False,
+        )
+        require_ok(ls_proc.returncode == 0, "GIT_LS_FILES_FAIL", f"git ls-files failed in {src_root}")
+        rels = sorted(
+            e.decode("utf-8", errors="surrogateescape")
+            for e in ls_proc.stdout.split(b"\x00")
+            if e
+        )
+        for rel in rels:
+            parts = Path(rel).parts
+            if any(seg in EXCLUDED_DIR_NAMES or seg.startswith("intake-") or is_private_isolated_segment(seg) for seg in parts[:-1]):
+                self._note_excluded("tracked_git:excluded_dir")
+                continue
+            fn = parts[-1]
+            if is_excluded_secret_filename(fn) or is_private_isolated_segment(fn):
+                self._note_excluded("tracked_git:secret_or_private")
+                continue
+            if fn.lower().endswith(EXCLUDED_FILE_SUFFIXES) or is_excluded_weight_filename(fn):
+                self._note_excluded(f"ext:{Path(fn).suffix.lower()}")
+                continue
+            fp = src_root / rel
+            try:
+                st = fp.lstat()
+                if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                    self._note_excluded("non_regular_or_symlink")
+                    continue
+                raw = fp.read_bytes()
+            except FileNotFoundError:
+                self._note_excluded("vanished_concurrent_file")
+                continue
+            if is_elf_bytes(raw):
+                self._note_excluded("elf_binary")
+                continue
+            is_exec = bool(st.st_mode & stat.S_IXUSR) and fn.endswith((".sh", ".py"))
+            self._emit_bytes(f"{dest_prefix}/{rel}", section, raw, executable=is_exec)
+
     def _copy_filtered_tree(self, src_root: Path, dest_prefix: str, section: str) -> None:
         require_ok(src_root.is_dir(), "MISSING_SRC_TREE", f"missing source tree: {src_root}")
         for root, dirs, files in os.walk(src_root):
@@ -1024,11 +1065,18 @@ class CorpusBuilder:
         for standalone_name in ("holosphere", "silikernels", "silisense"):
             standalone_src = self.expedition_root.parent / standalone_name
             if standalone_src.is_dir() and not is_private_isolated_segment(standalone_name):
-                self._copy_filtered_tree(
-                    standalone_src,
-                    f"expedition/standalone-projects/{standalone_name}",
-                    "expedition",
-                )
+                if (standalone_src / ".git").exists():
+                    self._copy_tracked_git_tree(
+                        standalone_src,
+                        f"expedition/standalone-projects/{standalone_name}",
+                        "expedition",
+                    )
+                else:
+                    self._copy_filtered_tree(
+                        standalone_src,
+                        f"expedition/standalone-projects/{standalone_name}",
+                        "expedition",
+                    )
 
         self._carry_forward_missing_expedition_subtrees()
 
@@ -1503,6 +1551,7 @@ class CorpusBuilder:
             "sync-s20-s113-holosphere-shell10-25agents": "Incremental Rule-8 Sync Snapshot (25 Agents incl. os-deck + Project HoloSphere Manifesto [HOLOSPHERE_SILICON_GEOMETRY_MANIFESTO.md] + SHARED_WORKSPACE.md + aletheia-shell#10 & aletheia#101 Merge + AUDIT-209/AUDIT-EXPQ17-SHELL + VALUE_CAPTURE_LEDGER v1.2.9 + Living Docs)",
             "sync-s20-s114-h14a-s110complete": "Incremental Rule-8 Sync Snapshot (25 Agents + Track S114 H14a Live sm_86 Breakthrough [0.6765x RoPE, 146.99x Fiber-Major @ 97.69% STREAM Triad] + Complete Track S110 [42/42 GPU Runs] + HoloSphere Standalone Repo [S110_S111_SURGICAL_INTEGRATION.md] & SiliKernels + PREREG-S114-AMENDMENT1 + S109 PR#107 & S108 PR#106 Fix + Living Docs)",
             "sync-s20-s116-h14b-silisense-portal120": "Incremental Rule-8 Sync Snapshot (25 Agents + Track S114 H14b CONFIRMED [51/51 Zone-B Runs, CayleySU2 -11.31% @ 4x] + Track S116 Persistent CellOp Megakernel [7/7 0B Spills] + Standalone silisense/ [22 files], holosphere/ [36/36 Lean 4.36.0] & silikernels#3 + aletheia#109 + Fold Pass 36 Portal 120 + Living Docs)",
+            "sync-s20-s116-s115gpu-s114r2-portal122": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S116 incl. S114 R2 [131/131], S115 Live Mode-1 RTX 3080 [128/128, OBS-S115-01] & S116 + Lean 4.36.0 #37-#40b + silikernels#2 Co-Design & Parsed @orda-aska Notes + Fold Pass 38 Portal 122 + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1532,7 +1581,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, complete contiguous `track-s20a..s114` incl. `S106` Sphere/Hypersphere/Denominator-pi Phase 2/3 (`aletheia#102`, `H6c` -11.5% BPB), `S107..S111` pre-flight harnesses (code/JSON/MD only), `S110` Geosphere/Weft Conservation, `S112` Natural-Systems Stage-B Lean (`918/918` live pure-Init Lean 4.36.0 kernel theorems, `aletheia#103`), `S113` Multi-Sensor Live Silicon Physics (scripts, reports, certificates & JSON manifests only; raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` captures and compiled binaries strictly excluded), and shipped 5-org public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/`, `notes/natural_systems_stage_b_2026_11_25/`, `notes/multisensor_silicon_2026_11_25/`, `notes/minimal_medium_terracore_2026_11_25/`, `notes/holosphere_kernel_transformer_2026_11_25/`, `notes/portal_a_bimatrix_crocswap_2026_11_25/`, `notes/portal_b_cogentic_papers_2026_11_25/`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{aletheia_value_capture_audit.py,test_aletheia_value_capture_audit.py,alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/` incl. `SOP-14` `ALETHEIA_POST_COMPACTION_RUNBOOK.md`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `COLLAB-*` pre-flight audits & `AUDIT-205..213, AUDIT-AL-LEANGATES-R14, AUDIT-100R2-EXT`, `cartography/` incl. `SHARED_WORKSPACE.md`, `EXPERIMENTATION_QUEUE.md`, `VALUE_CAPTURE_LEDGER.json`, `VALUE_RECOVERY_PROBE1..3`, `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Poloidal Fold Pass 36 Portals 1-120), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding active WIP `track-s115+`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, raw sensor captures, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, complete contiguous `track-s20a..s116` incl. `S106` Sphere/Hypersphere/Denominator-pi Phase 2/3 (`aletheia#102`, `H6c` -11.5% BPB), `S107..S111` pre-flight harnesses (code/JSON/MD only), `S110` Geosphere/Weft Conservation, `S112` Natural-Systems Stage-B Lean (`918/918` live pure-Init Lean 4.36.0 kernel theorems, `aletheia#103`), `S113` Multi-Sensor Live Silicon Physics (scripts, reports, certificates & JSON manifests only; raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` captures and compiled binaries strictly excluded), and shipped 5-org public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/`, `notes/natural_systems_stage_b_2026_11_25/`, `notes/multisensor_silicon_2026_11_25/`, `notes/minimal_medium_terracore_2026_11_25/`, `notes/holosphere_kernel_transformer_2026_11_25/`, `notes/portal_a_bimatrix_crocswap_2026_11_25/`, `notes/portal_b_cogentic_papers_2026_11_25/`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{aletheia_value_capture_audit.py,test_aletheia_value_capture_audit.py,alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/` incl. `SOP-14` `ALETHEIA_POST_COMPACTION_RUNBOOK.md`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `COLLAB-*` pre-flight audits & `AUDIT-205..213, AUDIT-AL-LEANGATES-R14, AUDIT-100R2-EXT`, `cartography/` incl. `SHARED_WORKSPACE.md`, `EXPERIMENTATION_QUEUE.md`, `VALUE_CAPTURE_LEDGER.json`, `VALUE_RECOVERY_PROBE1..3`, `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, Poloidal Fold Pass 38 Portals 1-122), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding active WIP `track-s117+`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, raw sensor captures, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }

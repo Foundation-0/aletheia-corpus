@@ -73,3 +73,33 @@ All checks read-only and CPU-only (`PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVIC
 2. Full reads: `holosphere/telemetry.py`, `holosphere/geometry/su2.py`, `holosphere/geometry/hopf.py`, `holosphere/geometry/beltrami.py`, `holosphere/errors.py`, `holosphere/__init__.py`, `holosphere/kernels/csrc/README.md`, `holosphere/kernels/dispatch.py`, `holosphere/kernels/torch_ops.py`, `holosphere/models/controls.py`, `README.md`, `docs/MANIFESTO.md`, `research/SCORECARD_S106_S114.md`.
 3. Targeted greps & slices: `cuda_bridge.py`, `su2_holonomy_scan_sm86.cu`, `blocks.py`, `config.py`, `transformer.py`, `tests/test_repo_hygiene.py`, `holosphere/benchmarks/prereg_s114_suite.py`, `lean/HoloSphereInvariants.lean`.
 4. Read-only `python3 -I -B` probe confirming `holosphere.telemetry` imports without `torch`, `0` vs `0.0` cooldown `profile_sha256()` mismatch (`D2`), and unhashable `backend` `TypeError`.
+
+---
+
+## Delta Sign-Off (`AUDIT-HOLOSPHERE-DELTA` @ `1fab6806ada52592f32abafcb3a3cf0bd0025f34`, `2026-11-25`)
+
+- **Verifier & Harness:** External collaborator via Mistral Vibe CLI (`vibe 3.1.4`, `--model zai-glm-5-3`, session `adc2cef2-e896-b7c9-ed52-02952a15d422`), zero-model-pollution `SOP-11` prompt, strictly read-only & CPU-only (`PYTHONDONTWRITEBYTECODE=1`, `CUDA_VISIBLE_DEVICES=""`, `56/56` pre/post SHA-256 `OK`, `git status --short` clean pre/post, temporary compile dir under `/dev/shm` removed and verified absent).
+- **Delta Audited:** `0dd34190eb89..1fab6806ada5` (`bf1bd1e` hardening + `1fab680` live H14b/H14c scorecard sync, `14` changed files).
+- **Delta Verdict:** **`VERIFIED_WITH_NITS`** (**`0` blockers**, ready to create & push public `Moissanite-Labs/holosphere`!; `DCO=1` across all `10` commits, `ELF=0`, `WEIGHTS=0`, `PYC=0`).
+
+### Closure Matrix (`0dd34190eb89..1fab6806ada5`)
+| Prior Item | Target | Status | Delta Verification Summary |
+| :--- | :--- | :--- | :--- |
+| **`D1`** Bounded cumulative phase | `holosphere/geometry/hopf.py` | **CLOSED** | `cayley_decay` docstring states per-pass `phi_r -> 0`, `c_r >= (1-t_max^2)/(1+t_max^2) > 0`, cumulative sum `~ 2*t_max*tau*ln(R)`, plus `isfinite` guards on `t_max`/`tau`. |
+| **`D2` + `N12`** `0`/`0.0`/`-0.0` & `backend=[]` | `holosphere/telemetry.py`, `tests/test_telemetry_cayley_vardepth.py` | **CLOSED** | `_require_finite_float` maps `0.0 if fval == 0.0` + `__post_init__` canonicalization; `_require_str` rejects unhashable `backend=[]` with `HoloSphereError` in both `validate()` & `from_dict()`; regression tests pass in-suite. |
+| **`N6`** `omega.shape` validation | `holosphere/kernels/cuda_bridge.py:257-267,568-576` | **CLOSED** | `QKV_SHAPE`/`QKV_DIM`/`OMEGA_SHAPE` guards verified on V2 BHTD autograd path & V1 `cuda_su2_holonomy_transport`. |
+| **`N8`** Zero-fallback grad mask | `holosphere/kernels/torch_ops.py:53-83`, tests | **CLOSED** | `active = n2 > eps^2` masks chain-rule term to exact `0.0` on fallback lanes; autograd finite-grad regression passes. |
+| Kernel & doc sync (`N14` + Triad + Lean paths/scope) | `su2_holonomy_scan_sm86.cu`, `README.md`, `docs/MANIFESTO.md`, `research/SCORECARD_S106_S114.md`, `S110_S111*`, `csrc/README.md` | **CLOSED** | `.cu` SHA-256 `8171710f675fbc0f...` byte-identical to `publish/silikernels-su2-holonomy/cuda/sm86/su2_holonomy_scan_sm86.cu`; SMEM comments match (`float4 sh_q[4][34]` = `2,176 B`, `sh_m{x,y,z}[4][40]` = `1,920 B`); all paths fixed to `lean/HoloSphereInvariants.lean`; `36/36` `QuatZ` scope separated from external `34` S112 & empirical FP32 parity; `V1 97.69%` vs `V2 92.37%` STREAM Triad cleanly attributed; `.cu` internal tags & S110/S111 refs scrubbed. |
+| **`H14b = CONFIRMED` & `H14c = FALSIFIED` Sync** | `README.md`, `research/SCORECARD_S106_S114.md` | **CLOSED** | Cross-checked against `track-s114-silisphere-fused-kernel-transformer/s114_h14bc_gpu_results.json` (`34ade51f44c513657bd9fbe190e791982649e9abb94092ddb1024af24527e6bc`) & `mlos_zone_b_s114_h14bc.json`: `21` H14b runs (`CayleySU2` `-11.31%` T2048 `2.6098` `t=-15.4256` `p_t=0.004176`, `-20.16%` vs Std, `T512 -4.80%` `p_t=0.00228`, Eq-Step `-7.14%`, `0.80x`/`0.84x` mJ/tok; `Stage1a -10.81%`/`-7.40%`; `SU2-Unlooped -10.00%` `0.76x`/`0.83x`; Full-Entity C3 fail `1.31x`/`1.36x`; `MTP8 +0.66%`; half-span `0.1616%`) and `30` H14c runs (`Full-Covariant 35.30%` S3 OOD `t=10.2225` `p_t=0.009434`, A5 `2.58%` vs `2.42%` RoPE, softmax convex-hull framing) transcribe honestly. |
+| Packaging (`pyproject.toml`, `ci.yml`, `Makefile`) | PEP 639 + CI matrix | **CLOSED** (advisory `N2`) | `license = "Apache-2.0"` + `license-files`, csrc `package-data`, CI `3.11/3.12/3.13`. |
+
+### Fresh Gate Results (`@ 1fab6806ada5`)
+- **Tests (`tests/run_all.py` via repo venv, `-I -B`, `-I -O -B`, `-I -B -W error`):** **`24/24 OK ×3`** (`skipped=0`), bit-identical `summary_sha256 = d4a034a68cac546f5ac9f8ba4c03a6d24b3308d2c03f75f8abfd3e2979736bc2`.
+- **Lean 4:** `make lean-verify` `rc=0`, `status: "OK"`, `full_replay: true`, cert `94c60c74f5891729ed84131304f25ca860ebddb4a2ff936e7e6205400907d819`, `36/36` `^theorem` declarations, `0` warnings/`sorry`; `python3 -I -B lean/test_holosphere_lean_r5.py` `14/14 OK`.
+- **Offline `nvcc 13.4 V13.4.92` (`sm_86`, `/dev/shm` scratch, `0` GPU runs):** **`27/27` kernels `0 B` stack / `0 B` spill stores / `0 B` spill loads**.
+- **Black-Box Audit (`aletheia audit-check . --lean-audit --strict-ancestors --safety-scan --strict-unseeded --json`):** **`PASS`** (`files_scanned=56, crlf=0, leak=0, safety=0, pycache=0, bare_assert=0, unseeded=0, lean=0, ancestors=0, symlinks=0`).
+
+### Residual Advisory Nits (`0` Blockers)
+1. **`N1` (Non-Blocking):** `README.md:18,43,80,97` & `docs/MANIFESTO.md:4,30` retain documented protocol anchors (`W10-OBS-31` / `PREREG-S114` / `Track S114`); zero emails or user-home paths remain.
+2. **`N2` (Advisory):** `.github/workflows/ci.yml` pins `setuptools>=68` while `pyproject.toml` uses PEP 639 SPDX `license = "Apache-2.0"` (formally stabilized in `setuptools>=77`).
+

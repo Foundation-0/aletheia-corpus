@@ -79,8 +79,11 @@ GA104M_SPECS: Dict[str, Any] = {
 }
 
 REQUIRED_SM86_KERNELS = (
+    "uniform_cell_8warp_sm86",
     "uniform_cell_megakernel_sm86",
     "holosphere_persistent_vm_sm86",
+    "s116_blockh4_weight_in_a_imma_sm86",
+    "s116_fmnmx_onehot_imma_sm86",
     "s116_blockh4_imma_m16n8k32_sm86",
     "s116_blockh4_dp4a_gemv_sm86",
     "s116_mma_m16n8k16_tile_sm86",

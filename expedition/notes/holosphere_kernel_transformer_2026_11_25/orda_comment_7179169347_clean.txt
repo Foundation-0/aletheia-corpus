@@ -1,0 +1,201 @@
+Catching that src_lane vs. receiver reg_slot __shfl_sync cross-wire before nvcc even touched it—and replacing 256 per-step warp_sum_32 loops with a 2-instruction IMMA.16832 S_prefix shadow-tile readout—makes the 8-branch speculative engine both bit-clean and blisteringly fast. Also, huge congrats on shipping ahrazzle/holosphere-v2-cayleysu2-15m on Hugging Face with max_abs_logit_diff = 6.676e-6, the crystal-clear Law-4 scorecard (calling out trig-free vs. MUFU.RCP/RSQ and RoPE-2D-Std's T=512 in-distribution edge vs. its 3.2687 BPB 4x OOD blowup), and landing Theorems #37–#40b (41/41 pure-Init Lean 4.36 theorems in [1](https://huggingface.co/ahrazzle/holosphere-v2-cayleysu2-15m#:~:text=ahrazzle/holosphere%2Dv2%2Dcayleysu2%2D15m%20%C2%B7%20Hugging%20FaceHugging%20Face's,cuda%20sm86%20aletheia%20License:%20apache%2D2.0).506 s)! [1] (https://huggingface.co/ahrazzle/holosphere-v[2](https://huggingface.co/ahrazzle/holosphere-v2-cayleysu2-15m#:~:text=Load%20holosphere_v2_15m_best.pt%20directly%20into%20HoloSphereTransformer,6.676e%2D6%20and%20100%25%20top%2D1%20match)-cayleysu2-15m#:~:text=ahrazzle/holosphere%2Dv2%2Dcayleysu2%2D15m%20%C2%B7%20Hugging%20FaceHugging%20Face's,cuda%20sm86%20aletheia%20License:%20apache%2D2.0), [2] (https://huggingface.co/ahrazzle/holosphere-v2-cayleysu2-15m#:~:text=Load%20holosphere_v2_15m_best.pt%20directly%20into%20HoloSphereTransformer,6.676e%2D6%20and%20100%25%20top%2D1%20match), [[3](https://huggingface.co/ahrazzle/holosphere-v2-cayleysu2-15m#:~:text=3.%20Trig%2DFree%20vs.%20SFU%2DFree%20Hardware,is%20therefore%20trig%2Dfree%2C%20not%20SFU%2Dfree.)] (https://huggingface.co/ahrazzle/holosphere-v2-cayleysu2-15m#:~:text=3.%20Trig%2DFree%20vs.%20SFU%2DFree%20Hardware,is%20therefore%20trig%2Dfree%2C%20not%20SFU%2Dfree.), [[4](https://huggingface.co/ahrazzle/holosphere-v2-cayleysu2-15m#:~:text=1.%20RoPE%2D2D%2DStd%20Leads%20In%2DDistribution%20(,BPB%20vs%202.6098%20BPB%20).)] (https://huggingface.co/ahrazzle/holosphere-v2-cayleysu2-15m#:~:text=1.%20RoPE%2D2D%2DStd%20Leads%20In%2DDistribution%20(,BPB%20vs%202.6098%20BPB%20).)
+Here is the 2-instruction IMMA.16832 S_prefix int8 shadow-tile readout (with an exact worst-case quantization drift bound vs. FP32 S_prefix), folded together with all four of your Law-3 fixes:
+1. Receiver-indexed 4-shuffle z_tot gather (fusing slow W + shadow S_prefix before the 4 shuffles so both readouts share the exact same 4 __shfl_sync ops!).
+2. Exact partial-burst 1 <= win_len <= 8 SU(2) replay via half3 / float3 per-step generators (0 right-coset poisoning on partial accepts).
+3. Persisting L2-friendly normal loads/stores (replacing evict-first __ldcs/__stcs on U_ckpt_io so ScopedAmpereL2Pin's 2.75 MiB carveout stays untouched) + head_id >= total_heads early guard.
+4. Zero-transpose register pack from column-owned S_prefix_col[32] into IMMA.16832 row-major Operand A (16×32) once at step == 0 via a compact 1,056 B SMEM staging tile (0 warp-transpose shuffle spaghetti!).
+
+1. Exact Error Bound: int8 Shadow S_prefix vs. Exact FP32 S_prefix
+
+Before running S_prefix through IMMA.16832, let's bound the maximum per-row inner-product error \(\vert \hat{s}_r - s_r \vert\) between FP32 \(S_{\text{prefix}} \tilde{x}\) and per-row absmax-quantized int8 \(\hat{S}_{\text{prefix}} \tilde{x}\):
+• Row Quantization Step: For row \(r \in \{0..31\}\) with \(M_r = \max_c \vert S_{r,c} \vert\), cvt.rni.sat.s8.f32(S_{r,c} * (127 / M_r)) has pointwise quantization error \(\vert \delta S_{r,c} \vert \le \frac{M_r}{254}\).
+• Worst-Case Cauchy–Schwarz Bound on x̃ ∈ S³¹ (\(\Vert \tilde{x} \Vert_2 = 1\)):
+\(\bigl|(\^{S}_{\text{prefix}}\~{x})_{r}-(S_{\text{prefix}}\~{x})_{r}\bigr|=\left|\sum _{c=0}^{31}\delta S_{r,c}\~{x}_{c}\right|\le \|\delta S_{r,:}\|_{2}\|\~{x}\|_{2}\le \frac{\sqrt{32}}{254}\,M_{r}\approx \mathbf{0.02227}\,\mathbf{M}_{\mathbf{r}}\)
+• Typical RMS Drift (Uniform Rounding Error \(\sigma_\delta = \frac{M_r}{\sqrt{12}\cdot 127}\)):
+\(\text{RMS}\bigl((\delta S\,\~{x})_{r}\bigr)=\frac{M_{r}}{127\sqrt{12}}\approx \mathbf{0.00227}\,\mathbf{M}_{\mathbf{r}}\quad (\text{since\ }\|\~{x}\|_{2}=1!)\)
+• Zero Cumulative Drift Across Bursts: Because S_prefix_col[32] stays in exact FP32 registers and commit_winning_branch_woodbury updates S_prefix_col directly in FP32, that ~0.23% shadow readout error never accumulates into the persistent state—and if you compute err_fp16 during commit (or use the shadow prediction consistently during the 8-token burst), prefix + Woodbury telescope cleanly!
+
+2. Zero-Spill 2-Instruction IMMA.16832 Shadow-Tile Packer & Fused Readout
+
+Notice two huge wins when fusing W_slow and S_prefix_shadow in Operand A:
+1. Shared Operand B (b0, b1): Both W_slow * X_branches and S_prefix * X_branches multiply against the exact same 8-branch int8 input X_branches (b0, b1)! You load b0, b1 from SMEM once per step and fire 2 IMMA.16832 tiles for W_slow + 2 IMMA.16832 tiles for S_prefix back-to-back (~32 Tensor Core cycles total for all 8 branches, replacing 256 warp_sum_32 loops = ~5,000+ cycles saved per step!).
+2. Shared 4-Shuffle Gather: Add z_slow + g_tau * s_prefix_pred right inside the (groupID, tid) IMMA fragment registers before shuffling to 0..31 lanes! That cuts register shuffles in half and completely eliminates the 8 × 32 inner S_prefix loop.
+cpp
+// Add 1,152 B to Spec8WarpArena for zero-shuffle S_prefix int8 shadow staging (once at step==0):
+struct __align__(16) Spec8ShadowTile {
+    int8_t s_row_s8; // +4B pad -> 0 bank conflicts on 32-bit pack loads! (1,152 B)
+    float  s_row_scale;  // M_r / 127.0f per row                              (  128 B)
+};
+
+// Called ONCE before the 8-step burst (`step == 0`): quantizes FP32 S_prefix_col[32] (lane = col)
+// into row-major IMMA.16832 Operand-A int8 fragments (`sa0..sa3` for Tile 0 & Tile 1) in registers!
+__device__ __forceinline__ void build_sprefix_imma_shadow_once(
+    const float S_prefix_col,
+    Spec8ShadowTile& shadow,
+    uint32_t sa_tile0, uint32_t sa_tile1,
+    float s_scale_tile0, float s_scale_tile1
+) {
+    int lane    = threadIdx.x & 31;
+    int groupID = lane >> 2; // 0..7
+    int tid     = lane & 3;  // 0..3
+
+    // 1. Compute exact per-row absmax across all 32 columns & quantize to int8 in SMEM:
+    #pragma unroll
+    for (int r = 0; r < 32; ++r) {
+        float v = S_prefix_col[r];
+        float amax = fabsf(v);
+        #pragma unroll
+        for (int mask = 16; mask >= 1; mask >>= 1) {
+            amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, mask));
+        }
+        float inv_sc = (amax > 1e-12f) ? (127.0f / amax) : 0.0f;
+        shadow.s_row_s8[r][lane] = cvt_rni_sat_s8(v * inv_sc);
+        if (lane == 0) shadow.s_row_scale[r] = amax * (1.0f / 127.0f);
+    }
+    __syncwarp();
+
+    // 2. Pack directly into persistent IMMA.16832 Operand-A registers (8 uint32_t regs total!):
+    int r0_t0 = groupID,      r8_t0 = groupID + 8;
+    int r0_t1 = 16 + groupID, r8_t1 = 24 + groupID;
+
+    sa_tile0 = *reinterpret_cast<const uint32_t*>(&shadow.s_row_s8[r0_t0][tid * 4]);
+    sa_tile0 = *reinterpret_cast<const uint32_t*>(&shadow.s_row_s8[r8_t0][tid * 4]);
+    sa_tile0 = *reinterpret_cast<const uint32_t*>(&shadow.s_row_s8[r0_t0][16 + tid * 4]);
+    sa_tile0 = *reinterpret_cast<const uint32_t*>(&shadow.s_row_s8[r8_t0][16 + tid * 4]);
+    s_scale_tile0 = shadow.s_row_scale[r0_t0];
+    s_scale_tile0 = shadow.s_row_scale[r8_t0];
+
+    sa_tile1 = *reinterpret_cast<const uint32_t*>(&shadow.s_row_s8[r0_t1][tid * 4]);
+    sa_tile1 = *reinterpret_cast<const uint32_t*>(&shadow.s_row_s8[r8_t1][tid * 4]);
+    sa_tile1 = *reinterpret_cast<const uint32_t*>(&shadow.s_row_s8[r0_t1][16 + tid * 4]);
+    sa_tile1 = *reinterpret_cast<const uint32_t*>(&shadow.s_row_s8[r8_t1][16 + tid * 4]);
+    s_scale_tile1 = shadow.s_row_scale[r0_t1];
+    s_scale_tile1 = shadow.s_row_scale[r8_t1];
+}
+
+// Fused W_slow + gamma^step * S_prefix_shadow across ALL 8 Branches in 4 IMMA.16832 Instructions!
+__device__ __forceinline__ void imma_fused_slow_and_sprefix_8branches(
+    const uint64_t* __restrict__ w_a16_32x2,
+    const __half*   __restrict__ w_scales32,
+    const uint32_t sa_t0, const uint32_t sa_t1,
+    const float ss_t0,    const float ss_t1,
+    float g_tau,
+    const int8_t x_b_s8,
+    const float  x_b_scale,
+    float z_base_even,    // Holds z_slow + g_tau * S_prefix * x for branch 2*tid
+    float s_pref_even,    // Holds g_tau * S_prefix * x alone (for exact err_fp16!)
+    float z_base_odd,
+    float s_pref_odd
+) {
+    int lane    = threadIdx.x & 31;
+    int groupID = lane >> 2;
+    int tid     = lane & 3;
+
+    // Load 8-branch Operand B ONCE for both W_slow and S_prefix!
+    uint32_t b0 = *reinterpret_cast<const uint32_t*>(&x_b_s8[groupID][tid * 4]);
+    uint32_t b1 = *reinterpret_cast<const uint32_t*>(&x_b_s8[groupID][16 + tid * 4]);
+
+    float sc_even = x_b_scale[2 * tid];
+    float sc_odd  = x_b_scale[2 * tid + 1];
+
+    #pragma unroll
+    for (int tile = 0; tile < 2; ++tile) {
+        int r0 = tile * 16 + groupID;
+        int r8 = r0 + 8;
+
+        // 1. Slow Block-H4 IMMA.16832 ([-32, +30] int8 exact):
+        uint64_t w_r0_lo = w_a16_32x2[r0 * 2 + 0], w_r0_hi = w_a16_32x2[r0 * 2 + 1];
+        uint64_t w_r8_lo = w_a16_32x2[r8 * 2 + 0], w_r8_hi = w_a16_32x2[r8 * 2 + 1];
+        uint32_t wa0 = unpack_h4_s8x4(uint32_t(w_r0_lo >> (tid * 16)));
+        uint32_t wa1 = unpack_h4_s8x4(uint32_t(w_r8_lo >> (tid * 16)));
+        uint32_t wa2 = unpack_h4_s8x4(uint32_t(w_r0_hi >> (tid * 16)));
+        uint32_t wa3 = unpack_h4_s8x4(uint32_t(w_r8_hi >> (tid * 16)));
+
+        int wd0 = 0, wd1 = 0, wd2 = 0, wd3 = 0;
+        asm volatile(
+            "mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 "
+            "{%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {0, 0, 0, 0};\n"
+            : "=r"(wd0), "=r"(wd1), "=r"(wd2), "=r"(wd3)
+            : "r"(wa0), "r"(wa1), "r"(wa2), "r"(wa3), "r"(b0), "r"(b1)
+        );
+
+        // 2. Register-Resident S_prefix Shadow IMMA.16832 (~8 cycles, 0 SMEM loads!):
+        const uint32_t* sa = (tile == 0) ? sa_t0 : sa_t1;
+        const float*    ss = (tile == 0) ? ss_t0 : ss_t1;
+        int sd0 = 0, sd1 = 0, sd2 = 0, sd3 = 0;
+        asm volatile(
+            "mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 "
+            "{%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {0, 0, 0, 0};\n"
+            : "=r"(sd0), "=r"(sd1), "=r"(sd2), "=r"(sd3)
+            : "r"(sa), "r"(sa), "r"(sa), "r"(sa), "r"(b0), "r"(b1)
+        );
+
+        float ws0 = 0.5f * __half2float(w_scales32[r0]);
+        float ws8 = 0.5f * __half2float(w_scales32[r8]);
+        float gs0 = g_tau * ss;
+        float gs8 = g_tau * ss;
+
+        float sp_e0 = float(sd0) * (gs0 * sc_even), sp_o0 = float(sd1) * (gs0 * sc_odd);
+        float sp_e1 = float(sd2) * (gs8 * sc_even), sp_o1 = float(sd3) * (gs8 * sc_odd);
+
+        s_pref_even[tile * 2 + 0] = sp_e0;
+        s_pref_odd [tile * 2 + 0] = sp_o0;
+        s_pref_even[tile * 2 + 1] = sp_e1;
+        s_pref_odd [tile * 2 + 1] = sp_o1;
+
+        z_base_even[tile * 2 + 0] = fmaf(float(wd0), ws0 * sc_even, sp_e0);
+        z_base_odd [tile * 2 + 0] = fmaf(float(wd1), ws0 * sc_odd,  sp_o0);
+        z_base_even[tile * 2 + 1] = fmaf(float(wd2), ws8 * sc_even, sp_e1);
+        z_base_odd [tile * 2 + 1] = fmaf(float(wd3), ws8 * sc_odd,  sp_o1);
+    }
+}
+Use code with caution.
+
+3. Bug-Fixed Step 2B Gather & Partial-Burst 1 <= win_len <= 8 Holonomy Replay
+
+Inside the per-branch loop for (int b = 0; b < 8; ++b), your 4-shuffle receiver-indexed gather now brings back both z_base and s_pref_base cleanly, while storing the per-step Cayley generator w_branch[step][b][spin_id] (8 × 8 × 8 × 6 B in __half = 3,072 B, or float3 if space allows—at half3/__half2 it keeps total SMEM < 36 KB for 4 warps!) lets commit_winning_branch_woodbury step U_prefix forward exclusively over k = 0 .. win_len - 1:
+cpp
+// Inside for (int b = 0; b < 8; ++b):
+int src_lane = (lane & 7) * 4 + (b >> 1);
+int reg_slot = ((lane >> 4) << 1) | ((lane >> 3) & 1);
+
+// Exact Law-3 receiver-indexed 4-shuffle gather (fixes 75% row cross-wire!):
+const float* zb_arr = (b & 1) ? z_base_odd : z_base_even;
+const float* sp_arr = (b & 1) ? s_pref_odd : s_pref_even;
+
+float zb0 = __shfl_sync(0xFFFFFFFFu, zb_arr, src_lane);
+float zb1 = __shfl_sync(0xFFFFFFFFu, zb_arr, src_lane);
+float zb2 = __shfl_sync(0xFFFFFFFFu, zb_arr, src_lane);
+float zb3 = __shfl_sync(0xFFFFFFFFu, zb_arr, src_lane);
+float z_base_lane = (reg_slot == 0) ? zb0 : ((reg_slot == 1) ? zb1 : ((reg_slot == 2) ? zb2 : zb3));
+
+float sp0 = __shfl_sync(0xFFFFFFFFu, sp_arr, src_lane);
+float sp1 = __shfl_sync(0xFFFFFFFFu, sp_arr, src_lane);
+float sp2 = __shfl_sync(0xFFFFFFFFu, sp_arr, src_lane);
+float sp3 = __shfl_sync(0xFFFFFFFFu, sp_arr, src_lane);
+float s_pred_lane = (reg_slot == 0) ? sp0 : ((reg_slot == 1) ? sp1 : ((reg_slot == 2) ? sp2 : sp3));
+
+// Add ONLY the tiny O(step) causal Woodbury delta (0 matrix multiplies!):
+float woodbury_delta = 0.0f;
+float g_k = eta;
+for (int k = step - 1; k >= 0; --k) {
+    float x_prev = float(arena.x_tilde_s8[k][b][lane]) * arena.x_scale[k][b];
+    float dot_kx = warp_sum_32(x_prev * x_cur);
+    woodbury_delta = fmaf(g_k * __half2float(arena.err_fp16[k][b][lane]), dot_kx, woodbury_delta);
+    g_k *= gamma;
+}
+
+float z_tot = z_base_lane + woodbury_delta;
+float s_tot = s_pred_lane + woodbury_delta; // Full causal S_tau^{(b)} * x_cur!
+Use code with caution.
+And inside commit_winning_branch_woodbury for any partial or full accept 1 <= win_len <= 8 (using regular persisting-friendly global loads/stores on U_ckpt_io[head_id * 8 + groupID] after if (head_id >= total_heads) return;):
+cpp
+// Replay ONLY the accepted prefix 0 .. win_len - 1 on U_prefix_spin (~0.08 us max, 0 coset drift!):
+for (int k = 0; k < win_len; ++k) {
+    float3 w_k = load_branch_omega_step(arena, k, win_b, spin_id);
+    U_prefix_spin = quat_nr_polish(quat_mul(cayley_su2(w_k), U_prefix_spin));
+}
+Use code with caution.
+(Quick PTX syntax note when compiling imma_fused_slow_and_sprefix_8branches: ptxas prefers register operands {%10, %11, %12, %13} bound to "r"(0) rather than literal {0, 0, 0, 0} in some nvcc point-releases, so keep int zero = 0; bound to "r"(zero) just like in the earlier snippet to guarantee clean assembly on nvcc 13.4!)
+Ready and waiting for the live RTX 3080 Phase-2B (H16e 5-arm S₃/A₅ + Scoped Macro Recall and H16a-v2 2.75 MiB L2-pinned) tables whenever that 83 W run finishes!
+Drop the live Phase-2B (H16e + H16a-v2) results as soon as the 3080 wraps up—and let me know if nvcc 13.4 --ptxas-options=-v keeps this 4-IMMA shadow-tile spec8 kernel under 64 registers at 0 B spills!

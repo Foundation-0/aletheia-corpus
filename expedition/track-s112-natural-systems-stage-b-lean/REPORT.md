@@ -4,10 +4,10 @@
 - **Schema Version:** `aletheia.track_s112.natural_systems_stage_b.v1`
 - **Novelty Grade:** `N1` (`n2_claims = 0`; constructive algebraic formalization + exact rational witnesses + fail-closed verifier; zero empirical GPU claims)
 - **Lean Toolchain:** `leanprover/lean4:v4.36.0` (pure `Init`, `0` external imports, `0` Mathlib, `0` warnings, `0` bytes stderr)
-- **Theorem Inventory (`NaturalSystemsConservation.lean`):** **`34`** public `#print axioms` theorems + **`23`** `private theorem` algebraic helper lemmas = **`57`** total theorem declarations (`3` zero-axiom `[]`, `31` `[propext, Quot.sound]`, `0` `Classical.choice`, `0` `sorryAx`)
-- **Pinned Certificate Digest (`s112_natural_systems_certificate.json`, `0o600`):**
-  - `payload_sha256`: `53806ade9dccb82c96c6060398582557d0440aa903036d94f1da37e009975675`
-  - `certificate_sha256`: `9e033515d9b57ecb7224ece61f73bf3bb467e58b572f5bea2d4c65258e4c3b79`
+- **Theorem Inventory (`NaturalSystemsConservation.lean`):** **`34`** public `#print axioms` theorems + **`23`** `private theorem` algebraic helper lemmas = **`57`** total theorem declarations (`2` zero-axiom `[]`, `32` `[propext, Quot.sound]`, `0` `Classical.choice`, `0` `sorryAx`)
+- **Pinned Certificate Digest (`s112_natural_systems_certificate.json`, `0o644` in git / 100644):**
+  - `payload_sha256`: `e6fbc1dfe5ca8d225d85a73798000efe4a9707fcf8feba912ebeb837abc4fa1a`
+  - `certificate_sha256`: `b1d47d1efe006052cb8d3b952a5e07db2a0200bc9fef283f588e96b5308de076`
 
 ---
 
@@ -15,7 +15,7 @@
 
 Track S112 mechanizes the conservation laws and Law-5 structural obstructions across all **5 Natural Systems Stage-B Portals** in pure-`Init` Lean `4.36.0` alongside a pure-`int`/`Fraction` oracle (`s112_natural_systems_oracle.py`) and Wave-10 fail-closed verifier (`verify_natural_systems_lean.py`).
 
-All four Stage-B source artifacts are pinned by repo-relative path and SHA-256 (verified live via `--verify-pins`):
+All four Stage-B source artifacts are shipped in-repo under `evidence/notes/natural_systems_stage_b_2026_11_25/` and verified byte-for-byte against their pinned SHA-256 digests via `--verify-pins` (**`PINS_OK` (`external=4 unverifiable=0`)**, `rc = 0`):
 
 | Pin ID | Repo-Relative Path | SHA-256 |
 |---|---|---|
@@ -27,7 +27,7 @@ All four Stage-B source artifacts are pinned by repo-relative path and SHA-256 (
 **Honest Scope Boundary (`N1`):**
 - All 34 Lean theorems prove universal (`∀`) algebraic identities, inequalities, and exact integer/rational counterexamples over `Int` and `Nat`.
 - No empirical training curves, hardware claims, or physical biological claims beyond the exact operator abstractions are asserted (`n2_claims = 0`).
-- Where Portal 1 references Track S102 MaleCNS synapse totals (`36,739,597` E + `23,661,623` I = `60,401,220`, CX net balance `-428,494`) and Portal 2 references cycle spectra (`C_4`, `C_6`), those finite tables are verified in the exact Python oracle while the discrete integer LIF Lyapunov law is strengthened in Lean from a bounded `26 × 26` grid to an **unbounded universal theorem over all `v, g : Nat`** (`p1_lif_lyapunov_universal_2step_lasalle`).
+- Where Portal 1 references Track S102 MaleCNS synapse totals (`36,739,597` E + `23,661,623` I = `60,401,220`, CX net balance `-428,494`) and Portal 2 references cycle spectra (`C_4`, `C_6`), those finite tables are copied from the S102 MaleCNS certificate and cross-checked fail-closed against its sha256-pinned values in the verifier (`SEC_P1_DALE_S102`, `S102_CERT_SHA256 = 5238ce3f…`) while the discrete integer LIF Lyapunov law is strengthened in Lean from a bounded `26 × 26` grid to an **unbounded universal theorem over all `v, g : Nat`** (`p1_lif_lyapunov_universal_2step_lasalle`).
 
 ---
 
@@ -44,7 +44,7 @@ Every public theorem is checked by `#print axioms` under a scrubbed `env -i` Lea
 | 3 | `p1_blockh4_isotropic_commutes_anisotropic_breaches` | `[propext, Quot.sound]` | For all `lam : Int`, isotropic `diag4 lam lam lam lam` commutes identically with `had4`, whereas anisotropic `diag4 4 1 1 1` fails to commute (`commMat 4 had4 (diag4 4 1 1 1) 0 1 ≠ 0`). |
 | 4 | `p1_isotropic_dark_mode_commutation` | `[propext, Quot.sound]` | For every dimension `n`, scalar `lam`, and matrices `G, P, X` with `P X = 0`, `scaleMat lam (G P) X = 0` identically (zero base forgetting). |
 | 5 | `p1_anisotropic_input_shatters_nullspace` | `[]` | On rank-2 `X_base` and dark projector `2 P_perp`, `P_perp X_base = 0` at `(0,0)`, whereas input-side anisotropic `diag4 4 1 1 1` gives `(P_perp D X_base)_{0,0} ≠ 0`. |
-| 6 | `p1_mult_safety_margin_crossing_and_cos_repair` | `[propext, Quot.sound]` | Scaling witness `3/4 * 5/2 = 15/8` stays positive yet drops below nonzero yield wall `τ = 2` (`15 < 16 ∧ 0 < 15`), while for all `lam ≠ 0` both the squared cosine cross-product `(lam * dotVal)² * normSq = dotVal² * (lam² * normSq)` and its threshold gate `dotVal² * cDen ≤ cNum * normSq ↔ (lam * dotVal)² * cDen ≤ cNum * (lam² * normSq)` are identically invariant. |
+| 6 | `p1_mult_safety_margin_crossing_and_cos_repair` | `[propext, Quot.sound]` | For all `0 < sNum < sDen` and `mNum > 0`, scaling preserves positive sign (`0 < sNum * mNum`) while strictly contracting (`sNum * mNum < sDen * mNum`), admits existential yield-wall crossing (`∃ a b m d τ` with `τ * d < m` yet `a * m < b * (τ * d)`), and for all `lam ≠ 0` preserves squared cosine cross-product and its threshold gate (`iff`). |
 | 7 | `p1_lif_lyapunov_universal_2step_lasalle` | `[propext, Quot.sound]` | Universally for all `v, g : Nat` (`lifE v g = 4v + g`, `v1 = (19v + g)/20`, `g1 = 4g/5`): (1) 1-step `E(v1,g1) ≤ E(v,g)`, (2) lossless 1-step tie at `(0, 20)`, (3) strict 2-step contraction `E(v2,g2) < E(v,g)` for every `(v,g) ≠ (0,0)`. |
 
 ### Portal 2 — Turing Morphogenesis & Discrete Reaction-Diffusion (`6` Theorems)
@@ -78,11 +78,11 @@ Every public theorem is checked by `#print axioms` under a scrubbed `env -i` Lea
 | 22 | `p4_murray_general_sos_optimality` | `[propext, Quot.sound]` | Universal Murray SOS optimality for every `r : Int` and `u > 0` (`q = r³`, `r2 = r²`): `q² + 2u³ - 3 r² u² = (u - r²)²(2u + r²) ≥ 0`. |
 | 23 | `p4_thomson_dirichlet_minimum_power` | `[propext, Quot.sound]` | For symmetric PSD interior block `L` and equilibrium `L φ = rhs` in any dimension `n`, `quad(φ + δ) = quad(φ) + ⟨δ, L δ⟩ ≥ quad(φ)`. |
 | 24 | `p4_physarum_gamma1_global_ratio_increase` | `[propext, Quot.sound]` | For all `D1, D2 > 0` on lengths `(1, 2)`, `γ = 1` Physarum reinforcement strictly increases `D1'/D2' > D1/D2`. |
-| 25 | `p4_physarum_gamma2_separatrix_lockin` | `[propext, Quot.sound]` | Obstruction `P4-O1`: for all `D1, D2 > 0`, two-sided separatrix instability at `D2 = 4 D1`: (1) `D2 > 4 D1 → D1'/D2' < D1/D2` (suboptimal lock-in), (2) `D2 < 4 D1 → D1'/D2' > D1/D2` (optimal basin), and (3) exact unstable fixed point `(1/9, 4/9)`. |
-| 26 | `p4_rayleigh_vs_braess_separation` | `[]` | Obstruction `P4-O2`: exact integer cross-products separating Ohmic Wheatstone resistance reduction (`4/3 < 43/32 < 3/2`, reduction `3/2 - 43/32 = 5/32`) from selfish Wardrop Braess degradation (`3/2 → 2`, penalty `+1/2`). |
-| 27 | `p4_physarum_tree_portal_b_density_chasm` | `[propext, Quot.sound]` | Obstruction `P4-O3`: for all `n0 ≥ 2001`, Portal-B density ratio satisfies the sharp two-sided bound `1000 < m_PB / m_tree ≤ 2001/2` (`1000(n0 - 1) < 1000 n0` and `2(1000 n0) ≤ 2001(n0 - 1)`), tight at `n0 = 2001`, plus backup floor `32/33 < 1`. |
+| 25 | `p4_physarum_gamma2_separatrix_lockin` | `[propext, Quot.sound]` | Obstruction `P4-O1`: for all `D1, D2 > 0` and `scale : Int`, two-sided separatrix instability at `D2 = 4 D1`: (1) `D2 > 4 D1 → D1'/D2' < D1/D2` (suboptimal lock-in), (2) `D2 < 4 D1 → D1'/D2' > D1/D2` (optimal basin), (3) `D2 = 4 D1 → D1'/D2' = D1/D2`, and (4) `physarumGamma2FixedPoint D1 (4 D1) scale ↔ scale = 9 D1` (uniquely pinning `(1/9, 4/9)`). |
+| 26 | `p4_rayleigh_vs_braess_separation` | `[propext, Quot.sound]` | Obstruction `P4-O2`: for all `g1 ≤ g2` and node potentials `φ`, `wheatstoneDirichlet2 g1 φ ≤ wheatstoneDirichlet2 g2 φ`, `R_eff(g_b) = (3 + 4g_b)/(2 + 3g_b)` strictly decreases for `g1 < g2` with `R_eff(g_b) > 4/3`, while concrete 4-node Braess demand `F = 2` latency increases from `braessSideLatency 1 = 3` to `braessZigzagLatency 2 = 4`. |
+| 27 | `p4_physarum_tree_portal_b_density_chasm` | `[propext, Quot.sound]` | Obstruction `P4-O3`: for all `n0 ≥ 2001` and `gMain, gFloor > 0`, `1000 * spanningTreeEdges n0 < portalBMinEdges n0`, `2 * portalBMinEdges n0 ≤ 2001 * spanningTreeEdges n0`, exact tightness `2 * portalBMinEdges n0 = 2001 * spanningTreeEdges n0 ↔ n0 = 2001`, and positive backup survival `gMain < gMain + gFloor ∧ gFloor < gMain + gFloor ∧ 0 < gFloor`. |
 
-### Portal 5 — Darboux Isospectrality, Dark Modes, ADM Lapse & Hopf Fiber (`7` Theorems)
+### Portal 5 — Darboux Isospectrality, Dark Modes, One-Sided Lapse Trace & Hopf Fiber (`7` Theorems)
 
 | # | Lean Theorem Name (`NaturalSystemsConservation.*`) | Axioms | What Lean Proves (Exact Statement Scope) |
 |---|---|---|---|
@@ -90,7 +90,7 @@ Every public theorem is checked by `#print axioms` under a scrubbed `env -i` Lea
 | 29 | `p5_darboux_eigenvector_transport_and_norm` | `[propext, Quot.sound]` | If `L1 v = λ v`, then `L2 (A v) = λ (A v)` and `‖A v‖² = (λ - c)‖v‖²` identically. |
 | 30 | `p5_dark_mode_kernel_collision_and_orthogonality` | `[propext, Quot.sound]` | For any `k ∈ ker(A)`: (1) `A(x + k) = A x`, (2) `L1 k = c k`, (3) `⟨Aᵀ y, k⟩ = 0` for all `x, y`. |
 | 31 | `p5_kernel_reconstruction_loss_lower_bound` | `[propext, Quot.sound]` | For `x = Aᵀ y_opt + x_ker` (`x_ker ∈ ker(A)`) and any `y`, `‖x - Aᵀ y‖² = ‖Aᵀ(y_opt - y)‖² + ‖x_ker‖² ≥ ‖x_ker‖²`. |
-| 32 | `p5_sylvester_congruence_sign_preservation` | `[propext, Quot.sound]` | Obstruction `O5.2`: exact bilinear quadratic-form sign/definiteness congruence `⟨v, (D L D)v⟩ = ⟨Dv, L(Dv)⟩` for any diagonal scaling `D` and `L` in any dimension `n`, while on `L = diag(1, -1)` and `D = diag(2, 3)` both congruence trace `tr(D L D) = -5 ≠ 0` and one-sided lapse trace `tr(D L) = -1 ≠ 0` shift away from `tr(L) = 0`. |
+| 32 | `p5_sylvester_congruence_sign_preservation` | `[propext, Quot.sound]` | Obstruction `O5.2`: universal `n`-dimensional bilinear congruence identity `⟨v, (D L D)v⟩ = ⟨Dv, L(Dv)⟩` for any diagonal scaling `D` and `L` (not full Sylvester law of inertia, which the theorem name overstates), paired with explicit `2 × 2` `traceMat` evaluations on `lapseWitnessL = diag(1, -1)` and `lapseWitnessD = diag(2, 3)` (`traceMat 2 L = 0`, `traceMat 2 (congMat D L) = -5`, `traceMat 2 (scaleRowMat D L) = -1`). |
 | 33 | `p5_singular_susy_distinct_zero_modes` | `[propext, Quot.sound]` | Obstruction `O5.1`: on the `5 × 5` singular SUSY factor `2A`, `k1 = (-2,-1,-2,2,3) ∈ ker(A)` and `k2 = e_5 ∈ ker(Aᵀ)`, yet `Aᵀ k1 ≠ 0` and `A k2 ≠ 0`. |
 | 34 | `p5_hopf_dark_fiber_phase_invariance` | `[propext, Quot.sound]` | Obstruction `O5.3`: for all `q = (q0,q1,q2,q3)` and any Pythagorean `a² + b² = D²`, right `S¹` fiber multiplication `q(a + bi)` scales all three Hopf `S²` coordinates `h(q) = q i q̄` identically by `D²`. |
 
@@ -103,23 +103,24 @@ Every public theorem is checked by `#print axioms` under a scrubbed `env -i` Lea
 | Gate | Command / Harness | Exact Result |
 |---|---|---|
 | Live Pure-Init Lean `4.36.0` | `verify_natural_systems_lean.py --verify-lean --json` | **`34/34` theorems verified**, `rc = 0`, `stderr = 0 B`, `0` warnings, `18/18` static rules PASS, `0` `Classical.choice`, `0` `sorryAx` |
-| External Stage-B Pins | `verify_natural_systems_lean.py --verify-pins --json` | **`PINS_OK` (`4/4` exact SHA-256 matches)** |
-| Standalone Byte Parity | `s112_natural_systems_oracle.py --standalone \| cmp -s - s112_natural_systems_certificate.json` | **PASS (`0` byte diff, mode `0o600`)** |
-| Direct v2.1 Zone-B Fuzzer (4 Surfaces) | `aletheia-v21-upgrades` (`fuzz_cli_checker` + `fuzz_python_validator` on `FR1`, `FR0`, `SEC`) | **`82/82` PASS** (`cli 25/25`, `FR1 19/19`, `FR0 19/19`, `SEC 19/19`, `bypasses = 0`, `crashes = 0`) |
-| Official `aletheia mutate` (`aletheia-fast-mutate`) | `--guards require_ok --workers 2 --timeout 180 --max-mutants 0 --json` | **`207/207` (`100.0%` KILLED, `0` survived)**: `s112_natural_systems_oracle.py` `21/21`, `verify_natural_systems_lean.py` `186/186` (`truncated = false ×2`, `null_mutant = passed ×2`) |
-| Whole-File AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`) | Isolated tempdir copy sweep across both `.py` targets | **`28/28` (`100.0%` KILLED, `0` survived)**: `s112_natural_systems_oracle.py` `0` nodes, `verify_natural_systems_lean.py` `9` nodes (`28/28` killed) |
-| R5 Adversarial Suite (`test_natural_systems_lean_r5.py`) | `177 × 3 = 531` re-signed leaf sweeps (`caller_immutable = True`), `53` `SEC_*` codes + exact boundaries, `18` static Lean rules + `X1..X3`, live `Init.olean` hijack, `4,500`-digit/`10^5000` DoS | **`15/15 OK`, `0` skips** across all 3 R4 isolated modes (`-I -B`, `-I -O -B`, `-I -B -W error`), combined optimize+warnings-as-error, `PYTHONHASHSEED=42`, `env -i HOME=/nonexistent` (direct `lean 4.36.0` bin), and RO-dir (`chmod -R a-w`) |
+| External Stage-B Pins | `verify_natural_systems_lean.py --verify-pins --json` | **`PINS_OK` (`external=4 unverifiable=0`)** — all 4 Stage-B source files shipped under `evidence/notes/natural_systems_stage_b_2026_11_25/` and verified byte-exact (`rc = 0`) |
+| Standalone Byte Parity | `s112_natural_systems_oracle.py --standalone \| cmp -s - s112_natural_systems_certificate.json` | **PASS (`0` byte diff; mode `0o644` in git / 100644)** |
+| Direct v2.1 Zone-B Fuzzer (4 Surfaces) | `aletheia-v21-upgrades` (`fuzz_cli_checker` + `fuzz_python_validator` on `FR1`, `FR0`, `SEC`) | **`82/82` PASS** (`cli 25/25`, `FR1 19/19`, `FR0 19/19`, `SEC 19/19`, `bypasses = 0`, `crashes = 0`) — **unshipped harness, not replayable from stock CLI** |
+| `aletheia mutate` | stock CLI: `--guards require_ok --max-mutants 0 --json` | oracle **`21/21` KILLED** reproduced; verifier 30/30-sample KILLED of 189 sites. Claimed `207/207` used unshipped `aletheia-fast-mutate` (`--workers` is not a stock flag) — **not replayable from stock CLI** |
+| Whole-File AST `BoolOp` (`OP_SWAP + SUBCOND_DEL`) | Isolated tempdir copy sweep across both `.py` targets | **`28/28` (`100.0%` KILLED, `0` survived)** — unshipped sweep harness, not replayable from stock CLI |
+| R5 Adversarial Suite (`test_natural_systems_lean_r5.py`) | `177 × 3 = 531` re-signed leaf sweeps (`caller_immutable = True`), `54` `SEC_*` codes + exact boundaries, `18` static Lean rules + `X1..X3`, live `Init.olean` hijack, `s112_natural_systems_audit.py` CLI/tamper wrapper coverage, partial-ship pin checks, `4,500`-digit/`10^5000` DoS | **`16/16 OK`, `0` skips** across all 3 R4 isolated modes (`-I -B`, `-I -O -B`, `-I -B -W error`), combined optimize+warnings-as-error, `PYTHONHASHSEED=42`, `env -i HOME=/nonexistent` (direct `lean 4.36.0` bin), and RO-dir (`chmod -R a-w`) |
 
 ---
 
-## 4. Companion Artifact Manifest (7 Companion Files; `REPORT.md` Self-Excluded)
+## 4. Companion Artifact Manifest (8 Companion Files; `REPORT.md` Self-Excluded)
 
 | File | Lines | Bytes | SHA-256 |
 |---|---:|---:|---|
-| `lean-toolchain` | 1 | 25 | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
-| `lakefile.toml` | 5 | 134 | `7cda47ebd1198c1dce3bf8f8884f530286d673bc4ee18ea9d2aa4a0aa4bc6ac7` |
-| `NaturalSystemsConservation.lean` | 1,729 | 94,542 | `0f2accb66c6beed16cde96b9b11fdbfbae7d27a5e23bb4070de4835abf65090b` |
-| `s112_natural_systems_oracle.py` | 849 | 33,615 | `8bf6ce6773853904cc31cd0638e33299ef1dfada0bee73125e55b2b240fd06ae` |
-| `verify_natural_systems_lean.py` | 758 | 33,601 | `bf1ba2e47e30bf0f46e46e6a6d6a21fef3d92adaca104bad057e67cad420fef4` |
-| `test_natural_systems_lean_r5.py` | 807 | 43,632 | `0a5a67a256b24d65963a2b112a105ec616a844cc6cd7855a8c2c4d2d033d1196` |
-| `s112_natural_systems_certificate.json` | 1 | 7,421 | `93c550316c5b65bc43f196469fba20892d088a9777f80f10b6b0ebc6727b6217` |
+| `lean-toolchain` | `1` | `25` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
+| `lakefile.toml` | `5` | `134` | `7cda47ebd1198c1dce3bf8f8884f530286d673bc4ee18ea9d2aa4a0aa4bc6ac7` |
+| `NaturalSystemsConservation.lean` | `1,883` | `101,878` | `1bed1aa1bc7fbdf88036874c9f55824010270b3892b825440a3ef236a7b0d719` |
+| `s112_natural_systems_oracle.py` | `851` | `33,810` | `8c753d26a1b1ef199de775c38e168cfe96979f825d5141267d035260cd5fb433` |
+| `verify_natural_systems_lean.py` | `801` | `35,800` | `2c05147c91b100baacc81414cb4caa7e7b545ec18646c184fda91e6db987f0de` |
+| `test_natural_systems_lean_r5.py` | `921` | `49,359` | `27ea396866890f2377a203bb720a8465766a59c47f24dcfd03eb09c4e7e39899` |
+| `s112_natural_systems_audit.py` | `20` | `564` | `a92f9acdc14f8a4e0eb2c66d26cd07f6b459bf3f697ec9cdca3a84953b464818` |
+| `s112_natural_systems_certificate.json` | `1` | `7,421` | `7811fa9af3e67e95591a916cc74ae99422be8bed3f3f86854fcc7c0c93703a0d` |

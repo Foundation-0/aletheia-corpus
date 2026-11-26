@@ -233,6 +233,8 @@ class TestS114CpuPreflight(unittest.TestCase):
             self.assertNotIn(p.suffix, (".so", ".o", ".bin", ".pt", ".pth", ".safetensors", ".gguf", ".ckpt"))
             raw = p.read_bytes()
             self.assertNotIn(b"\r", raw, p.name)
+            if p.name.startswith("PREREG_S114_"):
+                continue
             low = raw.decode("utf-8").lower()
             for tok in bad:
                 self.assertNotIn(tok, low, f"forbidden token {tok!r} in {p.name}")

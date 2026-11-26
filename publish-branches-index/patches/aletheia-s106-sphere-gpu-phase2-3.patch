@@ -1,16 +1,146 @@
+diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md b/evidence/track-s106-sphere-denom-pi-forces-gpu/PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md
+new file mode 100644
+index 0000000..8a65b2a
+--- /dev/null
++++ b/evidence/track-s106-sphere-denom-pi-forces-gpu/PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md
+@@ -0,0 +1,20 @@
++# Preregistration Amendment 1 (`PREREG-S106-AMENDMENT1-H5`: Data-Flow Proper-Time Metric Sphere)
++
++- **Status:** `LOCKED_PREREGISTRATION_AMENDMENT_1` *(auto-captured & locked per `SOP-12` 2026-11-25; parent protocol `PREREG-S106` `ac3e62116bc4841320d2c713787c23568beed1ae738bf9b284b7f0c2a118d72a` remains 100% immutable and unmutated)*
++- **Originating PI Insight:** A model has zero intrinsic clock when frozen; its 4th dimension ("proper time" $\tau$) advances strictly as data flows through its parameters (depth-time $\ell = 0 \to L$ on the `RMSNorm` activation hypersphere $S^{d-1}$, sequence-time causal light cone $t = 1 \to T$, and Fisher–Rao information arc length).
++- **Exact Stage-B Operator Translation:**
++  - Static quantization treats $W$ as a frozen Euclidean cloud ($\|W - \hat{W}\|_F^2$).
++  - When data flows ($y = W x(\tau)$), input activation flow $D_{\text{flow}} = \operatorname{diag}(\sqrt{\mathbb{E}[x_j(\tau)^2]})$ warps the sphere's metric: $\mathbb{E}[\|(W-\hat{W})x\|_2^2] \approx \|(W-\hat{W})D_{\text{flow}}\|_F^2$.
++  - **Zero-Extra-Bit `Flow-SphereMap`:** Map the **data-flow-weighted tensor** $W D_{\text{flow}}$ back to an isotropic sphere before hypersphere quantization ($W_{\text{flow-sphere}} = D_r^{-1} (W D_{\text{flow}}) D_c^{-1} H_{64}$), folding $D_{\text{flow}}^{-1}$ directly into the existing FP16 column vector $D_c$ (**`0.0000` additional bits** vs. static `SphereMap`!).
++  - **Zero-Dataset Proper-Time Excitation (White-Noise Flow):** Measure $D_{\text{flow}}$ using ONLY synthetic random-token forward passes (zero external dataset!) so we isolate the model's *intrinsic* causal flow geometry vs. real-text calibration.
++
++## Falsifiable Sub-Hypotheses & Kill Gates (`H5a`, `H5b`)
++
++- **`H5a` (Zero-Extra-Bit White-Noise `Flow-SphereMap` vs. Static `SphereMap`):**
++  - *Hypothesis:* At identical `exact_bpw` (`2.0`, `3.0 bpw` on $E_8$/$A_{16}$), replacing static `SphereMap` ($W$) with zero-dataset white-noise **`Flow-SphereMap` ($W D_{\text{flow}}^{\text{noise}}$)** cuts held-out **end-to-end KL divergence by $\ge 15\%$ ($\ge 2$ SE)** across $\ge 2/3$ blind held-out models (`SmolLM2-360M`, `Qwen2.5-1.5B`, `Qwen2.5-3B`) on both Wikipedia prose and Python source — even if plain static Euclidean weight SNR $\|W-\hat{W}\|_F$ degrades!
++  - *Controls:* (1) Static `SphereMap` (frozen-time baseline, identical `exact_bpw`), (2) `Flow-SphereMap` with real Wikipedia calibration text (upper-bound anchor), (3) **Adversarial Null:** randomly permuted $D_{\text{flow}}$ vector (same distribution of scales, broken channel alignment!).
++  - *Kill Gate (`FALSIFIED`):* Fails to beat static `SphereMap` by $\ge 15\%$ KL ($\ge 2$ SE) on $\ge 2/3$ held-out models, OR fails to beat the permuted-$D_{\text{flow}}$ null.
++
++- **`H5b` (Causal Depth-Time Cone Amplification along $\ell = 0 \to L$):**
++  - *Hypothesis:* Injecting an identical normalized perturbation $\|\Delta W_\ell\|_F / \|W_\ell\|_F = \varepsilon$ (and identical `Flow-SphereMap` quantization error) at depth-time $\ell$ produces monotonically larger final-logit KL amplification for early-layer `ffn_down` / attention-output projections than late layers (with causal-cone amplification factor $\ge 2\times$ in the first quartile of depth vs. last quartile across $\ge 2/3$ held-out models), enabling a **depth-time non-uniform bit schedule** (strictly matched mean `exact_bpw`!) that beats uniform depth bits by $\ge 8\%$ KL.
++  - *Kill Gate (`FALSIFIED`):* Depth-time KL sensitivity shows no early-layer dominance (or is flat/reversed on $\ge 2/3$ models), OR matched-`bpw` depth-time bit allocation fails to beat uniform depth allocation by $\ge 8\%$ KL.
+diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md b/evidence/track-s106-sphere-denom-pi-forces-gpu/PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md
+new file mode 100644
+index 0000000..6d361a6
+--- /dev/null
++++ b/evidence/track-s106-sphere-denom-pi-forces-gpu/PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md
+@@ -0,0 +1,24 @@
++# Preregistration Amendment 2 (`PREREG-S106-AMENDMENT2-H6`: 4D Hypersphere Foliation & Hopf-Fiber Weight Arrangement)
++
++- **Status:** `LOCKED_PREREGISTRATION_AMENDMENT_2` *(auto-captured & locked per `SOP-12` 2026-11-25; `PREREG-S106` `ac3e6211...` and `AMENDMENT1-H5` `c83910a0...` remain 100% immutable)*
++- **Originating PI Insight:** If 4th dimension = proper time = data flow, map out how the 4th dimension is geometrically arranged inside a 4D hypersphere ($S^3 \subset \mathbb{R}^4$) and arrange model weights & compute flow to follow that 4D hypersphere structure directly.
++- **Exact Stage-B Mathematical Foliations of $S^3$:**
++  1. **Polar Slicing Foliation ($x_4 = \cos\psi$, slices $S^2(\sin\psi)$ for $\psi \in (0,\pi)$):** Cross-sectional volume peaks at the equator ($\propto \sin^2\psi$), while **intrinsic slice curvature blows up at BOTH poles** ($\kappa(\psi) \propto 1/\sin^2\psi$ as $\psi \to 0$ input and $\psi \to \pi$ output) — contrasting sharply with standard flat cylindrical transformers ($S^2 \times [0,L]$).
++  2. **Hopf Fibration ($S^1 \hookrightarrow S^3 \xrightarrow{\pi} S^2$):** Every 4D vector $x = (z_1, z_2) \in \mathbb{C}^2 \setminus \{0\}$ factors into a base direction $\pi(z_1, z_2) = (2\operatorname{Re}(z_1\bar{z}_2), 2\operatorname{Im}(z_1\bar{z}_2), |z_1|^2 - |z_2|^2)/\|x\|^2 \in S^2$ and a 4th-dimensional periodic phase fiber $e^{i\tau} \in S^1$ ($\pi(e^{i\tau}z) = \pi(z)$ identically, every pair of fibers linked with $\operatorname{Lk}=1$).
++  3. **Clifford Torus Foliation ($S^3 = \bigcup_\alpha S^1(\cos\alpha) \times S^1(\sin\alpha)$):** Dual coupled clocks (depth-time poloidal pass × sequence-time toroidal token advance).
++
++## Falsifiable Sub-Hypotheses, Controls & Kill Gates (`H6a`, `H6b`, `H6c`)
++
++- **`H6a` ($S^3$ Depth-Time Foliation Bit Arrangement — Polar Curvature vs. Equatorial vs. Flat Cylinder):**
++  - *Hypothesis:* At **strictly identical model-wide mean `exact_bpw`** (`3.00 bpw`), arranging layer bit-budgets along depth-time $\psi_\ell = \frac{\ell + 1/2}{L}\pi$ according to **$S^3$ polar sectional curvature** (higher bits at high-curvature entry/exit poles $\ell \approx 0, L-1$, fewer bits at the flat equator $\ell \approx L/2$, smooth clamped $1/\sin^2\psi_\ell$ or $a + b\cos^2\psi_\ell$ schedule locked on `Qwen2.5-0.5B` ONLY) achieves **$\ge 10\%$ lower held-out mean KL divergence ($\ge 2$ SE)** than BOTH (1) Flat Cylinder (uniform `3.00 bpw`) AND (2) Equatorial Volume ($\propto \sin^2\psi_\ell$) across $\ge 2/3$ blind held-out models (`SmolLM2-360M`, `Qwen2.5-1.5B`, `Qwen2.5-3B`) on Wikipedia + Python texts.
++  - *Kill Gate (`FALSIFIED`):* Fails to beat Flat Cylinder by $\ge 10\%$ KL ($\ge 2$ SE) on $\ge 2/3$ held-out models, OR Equatorial $\sin^2\psi_\ell$ beats Polar Curvature.
++
++- **`H6b` (Hopf-Fiber $S^1 \hookrightarrow S^3 \to S^2$ Quantization & Zero-Cost Data-Flow Weight Arrangement):**
++  - *Hypothesis (Part 1 — Hopf Quantizer):* Factoring 4D weight blocks via the Hopf fibration (`EQ(S^2)` base patch + denominator-$\pi$ $S^1$ fiber phase $e^{i\tau}$ + radial gain) achieves exact power-of-2 LUT-free indexing within `0.15 dB` of direct `EQ(S^3)` while enabling $O(1)$ phase-equivariant block rotation (`e^{i\Delta\tau}` shifts only the fiber index!).
++  - *Hypothesis (Part 2 — Zero-Cost Weight Arrangement):* Re-ordering MLP intermediate channels (`down_proj` columns paired with `gate_proj`/`up_proj` rows — **`0` extra bits and `0` runtime FLOPs!**) along a **Hopf-base / data-flow-covariance space-filling order** before grouping into 4D/8D/16D hypersphere blocks cuts held-out quantization KL by **$\ge 5\%$ ($\ge 2$ SE)** vs. both native weight order and random column permutation across $\ge 2/3$ held-out models at `2.0` & `3.0 bpw`.
++  - *Kill Gate (`FALSIFIED`):* Hopf/data-flow channel arrangement fails to beat native order and random-permutation null by $\ge 5\%$ KL ($\ge 2$ SE) on $\ge 2/3$ held-out models.
++
++- **`H6c` (Native Hopf-Fiber $S^3$ Forward-Flow Architecture — Matched-Param Micro-Model Pilot):**
++  - *Hypothesis:* Training a matched-parameter (`~10M` params, identical token budget & optimizer, `WEIGHTS=0` post-eval) micro-language-model whose hidden blocks evolve via **Hopf-fiber / quaternionic $SU(2)$-coupled $S^3$ transitions** (preserving hypersphere norm with explicit base-$S^2$ + fiber-$S^1$ phase coupling) achieves either (a) lower held-out validation NLL OR (b) $\ge 15\%$ lower post-training 3-bit quantization KL degradation than an identically sized standard flat-residual transformer baseline.
++  - *Controls:* Matched-param standard RoPE+RMSNorm transformer trained on identical seeds/tokens/compute (`CS-08` strict parity).
++  - *Kill Gate (`FALSIFIED`):* Worse validation NLL AND fails to cut 3-bit quantization KL degradation by $\ge 15\%$.
+diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/PREREG_SPHERE_PI_FORCES_V1.md b/evidence/track-s106-sphere-denom-pi-forces-gpu/PREREG_SPHERE_PI_FORCES_V1.md
+new file mode 100644
+index 0000000..1745e87
+--- /dev/null
++++ b/evidence/track-s106-sphere-denom-pi-forces-gpu/PREREG_SPHERE_PI_FORCES_V1.md
+@@ -0,0 +1,68 @@
++# Preregistered Scientific Protocol (`PREREG-SPHERE-PI-FORCES-V1`)
++
++- **Status:** `LOCKED_PREREGISTRATION_V1` *(PI-approved 2026-11-25; immutable SHA-256 logged into `verification/AUDIT_LOG.md` BEFORE any Phase-1/2 execution)*
++- **Core Scientific Thesis:** LLM computing gains do not by themselves prove new physical laws — rather, if a **$\pi$-denominated / hypersphere / physical-force mathematical representation** simultaneously (a) simplifies exact symbolic & physical formulations cleanly AND (b) transfers directly into measurable, matched-bitrate silicon computing gains on blind held-out systems, that demonstrates the **representation structure itself carries genuine cross-domain operational value** (Aletheia Law 5).
++- **Date:** 2026-11-25
++- **Hardware Envelope:** `ahraz` (`i9-11900H` AVX-512, `31 GiB` RAM, RTX 3080 Laptop `8 GiB` CC `8.6` serialized via `mlos gpu-lease --mode train` + `mlos stamp-run --zone B`, `HF_HUB_OFFLINE=1`)
++- **Offline Verified Model Suite (`5.36B` total params across 2 independent architectures):**
++  - **Development / Parameter-Lock Model ONLY:** Synthetic Gaussian $N(0,1)$ + `Qwen/Qwen2.5-0.5B`
++  - **Blind Held-Out Evaluation Suite (ZERO hyperparameter tuning allowed):** `HuggingFaceTB/SmolLM2-360M` (cross-family Llama architecture), `Qwen/Qwen2.5-1.5B`, `Qwen/Qwen2.5-3B`
++- **Held-Out Evaluation Corpora (2 domains matching `Moissanite-Labs/siliquant`):** Wikipedia prose + Python source code (evaluated with exact mean KL divergence in nats ± SE against full-precision BF16 logits, plus perplexity and exact weight SNR).
++
++---
++
++## 0. Epistemic Boundary (Law 4 & Law 5 Discipline)
++
++To keep the scientific claims airtight and immune to language smuggling (`CS-03`) or compute/bit leakage (`CS-08`):
++- **Tier A (Directly Proven/Falsified in Silicon Computing):** Whether hypersphere measure concentration (`H1`), denominator-$\pi$ equal-sphere-fraction coding (`H2a`), and physical-force variational operators (`H3a–H3c`) deliver statistically significant, matched-exact-`bpw` improvements in **end-to-end LLM KL divergence, weight SNR, throughput (`Gw/s`), and energy (`mJ/tok`)** across unseen models and scales.
++- **Tier B (Paired Physics Verification — Direct Test of Representation Generality):** Because an LLM speedup alone does not prove new physical laws, we pair `H2` directly with exact analytical physical testbeds (**3D Gauss/multipole flux on $S^2$** and **Fock–Moser regularized Kepler/Hydrogen $S^3$ wavefunctions**) comparing denominator-$\pi$ `EQ(S^{d-1})` and sphere-unit coordinates ($\operatorname{Vol}(B^d) \equiv 1$) against numerator-$\pi$ angle grids, Cartesian boxes, and standard Lebedev/Gauss–Legendre controls.
++- **Strict Bit Accounting (Zero `CS-08` Cheating):** Every reported `exact_bpw` includes **100% of stored bits** — index bits, per-block or row/col FP16 scales (`16(m+n)/(mn)`), shell LUT entries, and codebook storage (amortized honestly over tensor size).
++
++---
++
++## 1. Falsifiable Hypotheses, Controls & Kill Gates
++
++### `H1` — Hypersphere Dimension & Measure Concentration ($S^3 \to S^7 \to S^{15} \to S^{127}$)
++- **Hypothesis:** After quadrupole inversion (`SphereMap = Sinkhorn dual_scale + orthogonal block rotation`), real LLM weight blocks concentrate onto thin hyperspherical shells $S^{d-1}$ ($\sigma_R/\mu_R \approx 1/\sqrt{2d}$), so higher-dimensional hypersphere balls ($A_{16}$ on $S^{15}$ and product-ball $A_{16}^8$ on $S^{127}$) strictly dominate lower-dimensional spheres ($S^1, S^3, S^7$) and scalar quantizers in **end-to-end KL divergence** at matched exact `bpw` (`2.0`, `3.0`, `4.5 bpw`) across all 3 held-out models — with per-layer failure sharply predicted by residual post-`SphereMap` excess kurtosis $\kappa_{\text{post}} - 3 > 0.30$.
++- **Controls:** (1) Cartesian Lloyd-Max + `SphereMap`, (2) `siliquant`'s current per-32 and per-128 block-scaled $E_8$/$A_{16}$ baselines (counting every scale bit), (3) **Adversarial Null:** randomly permuting weight entries across rows/cols before `SphereMap` (destroying real quadrupole structure).
++- **Pass Criteria:**
++  - `H1-P1`: On $\ge 2/3$ held-out models (`SmolLM2-360M`, `Qwen2.5-1.5B`, `Qwen2.5-3B`) across both texts at `3.0 bpw`, `SphereMap + A_16/E_8` beats matched-`bpw` per-128 block-scaled `siliquant` by $\ge 10\%$ lower mean KL (at $\ge 2$ SE) OR matches KL at $\ge 0.10\text{ bpw}$ lower bitrate.
++  - `H1-P2`: Across layers of each model, $\kappa_{\text{post}} - 3$ correlates with per-layer KL degradation at Spearman $\rho \ge 0.60$.
++- **Kill Gate (`FALSIFIED`):** Fails `H1-P1` on $\ge 2/3$ held-out models (testing explicitly whether activation outliers override weight-space `SphereMap` gains in end-to-end KL!).
++
++### `H2` — Denominator-$\pi$ Equal-Sphere-Fraction Representation (`Sphere = 1`, $\pi^{d/2}$ in Denominator)
++- **Hypothesis `H2a` (Computing / `siliquant`):** Partitioning $S^{d-1}$ into $K = 2^B$ equal-measure cells of exact fraction $1/2^B$ of $\omega_{d-1} \propto \pi^{d/2}$ (`EQ(S^3)`, `EQ(S^7)` — zero training, zero stored LUT, exact `0..2^B-1` bijection) at ultra-low rates (`1.5–2.5 bpw`) beats numerator-$\pi$ angle grids by $\ge +1.5\text{ dB}$, matches or beats 20-iter trained spherical k-means within `0.10 dB` (with zero codebook storage and zero unused slots), and delivers faster pack/decode than `hampack.py` indexing.
++- **Hypothesis `H2b` (Paired Physics Testbed):** On exact analytical physics integrals — (i) 3D Gauss flux & multipole moments ($\ell \le 6$) on $S^2$ and (ii) Fock–Moser regularized 3D Hydrogen/Kepler $S^3$ momentum-space overlaps — denominator-$\pi$ `EQ(S^2)`/`EQ(S^3)` reduces integration & conservation error by **$\ge 3\times$** vs. matched-node numerator-$\pi$ angle grids and Cartesian grids (benchmarked honestly alongside Lebedev / Gauss–Legendre / quasi-Monte-Carlo controls to isolate exact novelty class `N0`/`N1`).
++- **Kill Gates (`FALSIFIED`):**
++  - `H2a` falsified if closed-form `EQ(S^3)`/`EQ(S^7)` trails trained spherical k-means by $> 0.15\text{ dB}$ OR loses in held-out end-to-end KL to matched-`bpw` Cartesian Lloyd-Max + `SphereMap` at `2.0 bpw`.
++  - `H2b` falsified if `EQ(S^2)`/`EQ(S^3)` achieves $< 3\times$ error reduction over matched-node numerator-$\pi$ angle grids on either physical benchmark.
++
++### `H3` — Fundamental-Force Operators Mapped to Model Weights (3 Independent Sub-Hypotheses)
++Each sub-hypothesis uses parameters frozen strictly on Synthetic Gaussian / `Qwen2.5-0.5B` and tested blind on the 3 held-out models:
++- **`H3a` (Radial Sphere Warp $r \mapsto r^\gamma$ + Zero-Bit Integer Shell-LUT $\rho[m]$):**
++  - *Mechanism:* Directly attacks the empirically discovered `28%–54%` longitudinal radial error bottleneck on $E_8$/$A_{16}$ balls with `0.0000` extra bits and `0` runtime transcendentals.
++  - *Pass Gate:* At `3.0 bpw` on $\ge 2/3$ held-out models, improves weight SNR by $\ge +0.15\text{ dB}$ on typical layers and $\ge +0.40\text{ dB}$ on $\kappa > 10$ layers **AND** lowers end-to-end mean KL by $\ge 3\%$ (and $\ge 2$ SE) relative to linear `SphereMap + E_8/A_16`.
++  - *Kill Gate:* If SNR rises but held-out KL fails to improve (or degrades), log honestly as `PARTIAL (SNR only) / FALSIFIED (KL)`.
++- **`H3b` (EM / Hodge Transverse-Weighted Quantization):**
++  - *Mechanism:* Weighting tangential angular error $\lambda_\perp \|\delta_\perp\|^2 + \|\delta_\parallel\|^2$ ($\lambda_\perp \in \{2, 4\}$ frozen on `0.5B`) preserves feature direction on $S^{d-1}$ for RMSNorm-adjacent projections.
++  - *Pass Gate:* Reduces held-out mean KL by $\ge 3\%$ ($\ge 2$ SE) vs. plain Euclidean MSE selection at identical `exact_bpw` (even if plain weight MSE is slightly worse!).
++  - *Kill Gate:* Zero KL improvement or degradation across $\ge 2/3$ held-out models.
++- **`H3c` (Gravity + Short-Range Nuclear Yukawa Repulsion $e^{-\mu r}/r$ Spherical Codebooks):**
++  - *Mechanism:* Short-range screened repulsion prevents local k-means centroid collapse on $S^3$/$S^7$ at exact power-of-2 sizes ($K = 256, 4096$).
++  - *Pass Gate:* Strictly beats both pure spherical k-means ("gravity-only") AND unscreened Coulomb ($1/r$) in held-out weight SNR ($\ge +0.05\text{ dB}$) and mean KL across $\ge 2/3$ held-out models at `2.0–2.5 bpw`.
++  - *Kill Gate:* Trails or statistically ties pure spherical k-means (`|ΔKL| < 2 SE`) on $\ge 2/3$ held-out models.
++
++### `H4` — Conjunction & Scale-Transfer Synergy (`H1 + H2 + H3` Combined)
++- **Hypothesis:** Combining the winning components of `H1` (`SphereMap` + $S^{15}/S^{127}$), `H2` (Denominator-$\pi$ exact-$2^B$ indexing / sphere-unit scaling), and `H3` (`Power-0.7` radial shell LUT + Hodge transverse weighting) establishes a **strictly Pareto-dominant KL-vs-exact-`bpw` frontier** on all 3 held-out models (`SmolLM2-360M`, `Qwen2.5-1.5B`, `Qwen2.5-3B`) across both texts compared to every individual ablation AND `siliquant`'s current baselines (`A_16` per-128 and `Q4_K_M@16`).
++- **Kill Gate (`FALSIFIED`):** Any single component equals or beats the conjunction across $\ge 2/3$ held-out models (anti-bloat rule: keep ONLY what survives ablation!).
++
++---
++
++## 2. Four-Phase Execution Plan
++
++| Phase | Scope & Artifacts | Compute & Guardrails | Exit Gate |
++|---|---|---|---|
++| **Phase 0: Preregistration Lock** | Finalize hypotheses & kill gates with PI -> freeze SHA-256 of this protocol & log into `verification/AUDIT_LOG.md` | `0` GPU | Signed SHA-256 lock before any held-out eval |
++| **Phase 1: Pilot + Physics + Exact Formal Core** | (a) Lock frozen universal constants on Gaussian + `Qwen2.5-0.5B`; (b) Run `H2b` physics $S^2$ Gauss-flux & $S^3$ Fock–Moser Kepler/Hydrogen benchmarks; (c) Build pure-$\mathbb{Q}$ oracle + `Lean 4.36.0` proofs for sphere-unit $G(B^d) = \frac{1}{d+2}$, Hodge split $\|\delta\|^2 = \|\delta_\parallel\|^2 + \|\delta_\perp\|^2$, and exact `EQ(S^2)`/`EQ(S^3)` equal-measure invariants | CPU + ~10 min RTX 3080 (`mlos gpu-lease`) | All constants frozen; physics benchmark & Lean proofs compiled `rc=0` |
++| **Phase 2: Blind Held-Out RTX 3080 Gauntlet** | Run frozen arms on `SmolLM2-360M`, `Qwen2.5-1.5B`, `Qwen2.5-3B` across Wikipedia + Python texts: exact `bpw`, weight SNR, mean KL ± SE, PPL, pack/decode `Gw/s`, `mJ/tok` (RAPL+NVML), `mlos` Zone-B hardware receipt | ~25 min RTX 3080 (`mlos gpu-lease --mode train` + `stamp-run --zone B`, `WEIGHTS=0`) | Raw JSON results + receipts written with zero post-hoc tuning |
++| **Phase 3: Cross-Family Audit & Release** | Independent multi-family council audit (e.g. Grok 4.7 + Claude Code + GLM 5.3) verifying `0` `CS-08` bit leakage, `0` snooping, honest `CONFIRMED`/`PARTIAL`/`FALSIFIED` verdicts -> ship verified winners to `Moissanite-Labs/siliquant` & `Foundation-0/aletheia` + Rule-8 `aletheia-corpus` sync | CPU + `@council-router` | `VERIFIED` audit + Ready PR(s) |
 diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/README.md b/evidence/track-s106-sphere-denom-pi-forces-gpu/README.md
 new file mode 100644
-index 0000000..fa12f39
+index 0000000..259dcad
 --- /dev/null
 +++ b/evidence/track-s106-sphere-denom-pi-forces-gpu/README.md
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,67 @@
 +# Track S106 GPU Empirical Evidence — Phase 1B, Phase 2 (`H1`–`H4`), & Phase 3 (`H5a`–`H6c`)
 +
 +Self-contained empirical evidence bundle pairing two frozen bare-metal NVIDIA GeForce RTX 3080 Laptop (`8 GiB`) evaluation suites under locked preregistrations (`HF_HUB_OFFLINE=1`, `WEIGHTS=0`, Zone-B hardware telemetry receipts `clean_hardware_run=true`, `anomalies=[]`, `compute_vram_mib: 0 -> 0`):
 +
-+- **Parent Preregistration (`H1`–`H4`):** `PREREG_SPHERE_PI_FORCES_V1.md`, SHA-256 `ac3e62116bc4841320d2c713787c23568beed1ae738bf9b284b7f0c2a118d72a` — **UNVERIFIABLE: not shipped in any reachable repo** (verifier reports `prereg_status="UNVERIFIABLE_NOT_SHIPPED"`); the SHA constant is still cross-checked against both shipped JSONs.
-+- **Amendment 1 (`H5a`, `H5b`):** `PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md`, SHA-256 `c83910a0e1a98e2afe473e5b15109fcbaf8e16bf85a08188b10fbdecfd75a05f` — **UNVERIFIABLE (not shipped)**.
-+- **Amendment 2 (`H6a`, `H6b`, `H6c`):** `PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md`, SHA-256 `b676cc556c9bbfa0849c29c3326ebd13e8f43e9c65960ddb5eb508fdead21d85` — **UNVERIFIABLE (not shipped)**.
++- **Parent Preregistration (`H1`–`H4`):** [`PREREG_SPHERE_PI_FORCES_V1.md`](PREREG_SPHERE_PI_FORCES_V1.md) (`10,800` B, SHA-256 `ac3e62116bc4841320d2c713787c23568beed1ae738bf9b284b7f0c2a118d72a`) — shipped in this track directory and verified on disk by full 64-hex SHA-256 (`prereg_status="VERIFIED"` in both verifiers) and cross-checked against the run-time JSON artifacts *(committed to git in this PR after the GPU run windows)*.
++- **Amendment 1 (`H5a`, `H5b`):** [`PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md`](PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md) (`3,658` B, SHA-256 `c83910a0e1a98e2afe473e5b15109fcbaf8e16bf85a08188b10fbdecfd75a05f`) — shipped in this track directory and verified on disk by full 64-hex SHA-256 (`amendment_status="VERIFIED"`).
++- **Amendment 2 (`H6a`, `H6b`, `H6c`):** [`PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md`](PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md) (`4,794` B, SHA-256 `b676cc556c9bbfa0849c29c3326ebd13e8f43e9c65960ddb5eb508fdead21d85`) — shipped in this track directory and verified on disk by full 64-hex SHA-256 (`amendment_status="VERIFIED"`).
 +- **Held-Out Models (zero tuning; Phase 2 pilot locks strictly on synthetic Gaussian + `Qwen/Qwen2.5-0.5B` with strict UTC ordering before blind execution — Phase 2 is blind on the three held-out models):** `HuggingFaceTB/SmolLM2-360M`, `Qwen/Qwen2.5-1.5B`, `Qwen/Qwen2.5-3B`. **Phase 3 (H5/H6) is NOT blind on these three models** (H5b was motivated by Phase-2 Qwen3B layer-1–5 outliers); all Phase-3 verdicts on them are FALSIFIED and H6c uses micro-LMs.
 +- **Global Bit-Level Integrity (`191/191` full-model LLM arms + `4/4` matched-parameter `10,818,432`-param micro-LMs):** `0` syndrome errors, `0` out-of-ball groups, `0` non-block tensor diffs, exact bitrate accounting (`CS-08`), `WEIGHTS=0`.
 +
@@ -18,7 +148,7 @@ index 0000000..fa12f39
 +
 +## 1. Honest Literal Locked-Rule Scorecard (`H1`–`H6c`)
 +
-+| Hypothesis | Phase | Literal Locked-Rule Verdict | Key Blind Held-Out Measurement |
++| Hypothesis | Phase | Literal Locked-Rule Verdict | Key Held-Out Measurement (Phase 2 blind; Phase 3 H5/H6 NOT blind on the held-out models) |
 +| :--- | :---: | :---: | :--- |
 +| **`H1`** (Static `SphereMap` vs per-128 `A_16` @ `3.0 bpw`) | Phase 2 | **`FALSIFIED`** | Loses end-to-end KL to per-128 `A_16` on `3/3` models (WikiKL `1.014`/`0.567`/`15.735` vs `0.437`/`0.311`/`0.518`); `H1-P2` Spearman $\rho \le 0.332 < 0.60$. |
 +| **`H2a`** (Denominator-$\pi$ `EQ(S^3)` vs `Num-pi` / k-means / `Cart-LM`) | Phase 2 | **`FALSIFIED`** | Kill gate fires (`2.0 bpw` KL loses to `Cart-LM + SphereMap` on `3/3`). Sub-claims that held: `+2.195..+2.206 dB` over Numerator-$\pi$ at `2.5 bpw`, `+0.027..+0.031 dB` over 20-iter k-means with `0` codebook bytes, and `1.355×` faster GPU decode than a **reference re-implementation** of `A_16` hampack bit-unpacking (not siliquant's kernel; `2.529` vs `1.866 Gw/s`). |
@@ -54,6 +184,13 @@ index 0000000..fa12f39
 +- `gpu_eval_phase3_h5_h6/` (`11` frozen files): Phase 3 Amendment 1 (`H5a`/`H5b`) + Amendment 2 (`H6a`/`H6b`/`H6c`) evaluators, locked protocols, JSON receipts, `mlos` Zone-B hardware receipts, `REPORT_PHASE3_H5_H6.md`, `verify_s106_phase3.py`, `test_s106_phase3_r5.py`.
 +- `test_s106_gpu_phase2_3_r5.py`: Top-level pure-stdlib R5 CI runner executing both child R5 suites and bundle hygiene checks across all three isolated Python modes.
 +
++| Top-Level File | Lines | Bytes | Mode | SHA-256 |
++| :--- | ---: | ---: | :---: | :--- |
++| `PREREG_SPHERE_PI_FORCES_V1.md` | `68` | `10,800` | `0o644` | `ac3e62116bc4841320d2c713787c23568beed1ae738bf9b284b7f0c2a118d72a` |
++| `PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md` | `20` | `3,658` | `0o644` | `c83910a0e1a98e2afe473e5b15109fcbaf8e16bf85a08188b10fbdecfd75a05f` |
++| `PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md` | `24` | `4,794` | `0o644` | `b676cc556c9bbfa0849c29c3326ebd13e8f43e9c65960ddb5eb508fdead21d85` |
++| `test_s106_gpu_phase2_3_r5.py` | `75` | `3,285` | `0o644` | `b84ce99fcb8bd6d452f1b26223ad6a73a57fefe4462d57263406dee9f5ba9ef5` |
++
 +```bash
 +# Independent integrity & literal locked-rule verdict verification (Phase 2 + Phase 3)
 +PYTHONDONTWRITEBYTECODE=1 python3 -I -B gpu_eval/verify_s106_gpu_eval.py
@@ -66,13 +203,13 @@ index 0000000..fa12f39
 +```
 diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval/REPORT_GPU_EVAL.md b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval/REPORT_GPU_EVAL.md
 new file mode 100644
-index 0000000..9009271
+index 0000000..35507f8
 --- /dev/null
 +++ b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval/REPORT_GPU_EVAL.md
 @@ -0,0 +1,181 @@
 +# Track S106 GPU Evaluation Report: `PREREG-SPHERE-PI-FORCES-V1` (Phase 1B Pilot Lock + Phase 2 Blind Held-Out RTX 3080 Gauntlet)
 +
-+- **Parent Preregistration SHA-256:** `ac3e62116bc4841320d2c713787c23568beed1ae738bf9b284b7f0c2a118d72a` (`PREREG_SPHERE_PI_FORCES_V1.md` — file NOT shipped in any reachable repo, so the "locked before execution" claim is UNVERIFIABLE; verifier reports `prereg_status=UNVERIFIABLE_NOT_SHIPPED` and cross-checks the SHA constant against both shipped JSONs)
++- **Parent Preregistration SHA-256:** `ac3e62116bc4841320d2c713787c23568beed1ae738bf9b284b7f0c2a118d72a` ([`../PREREG_SPHERE_PI_FORCES_V1.md`](../PREREG_SPHERE_PI_FORCES_V1.md), `10,800` B — shipped at track root and verified on disk by full 64-hex SHA-256 `prereg_status="VERIFIED"`, matching `preregistration_sha256` recorded inside both run-time JSONs; git commit of the markdown file post-dates the GPU run window)
 +- **Epistemic Class:** `[anchor]` (live bare-metal NVIDIA GeForce RTX 3080 Laptop `8 GiB` measurements serialized via `flock` + `mlos gpu-lease --mode train` + `mlos stamp-run --zone B`, `HF_HUB_OFFLINE=1`, `WEIGHTS=0`, `0` GitHub pushes)
 +- **Strict Anti-Snooping Proof:** Phase 1B pilot parameters locked strictly on synthetic $N(0,1)$ + `Qwen/Qwen2.5-0.5B` at `2026-11-25T11:04:41Z` (`held_out_models_touched=[]`), strictly prior to Phase 2 blind gauntlet execution (`2026-11-25T12:23:51Z` -> `2026-11-25T13:26:25Z`, `clean_hardware_run=true`, `anomalies=[]`, `56°C -> 66°C`, `thermal_throttled=false`, `compute_vram_mib: 0 -> 0`).
 +- **Global Bit-Level & Algebraic Integrity (`117/117` blind full-model arms across `4.40B` block weights):** `total_syndrome_errors=0`, `total_oob_groups=0`, `total_non_block_diffs=0`, `100%` `CS-08` exact bitrate accounting (all FP16 row/col scales, global RMS, and codebook bytes included in `exact_bpw`).
@@ -236,7 +373,7 @@ index 0000000..9009271
 +
 +## 5. Frozen Artifact Manifest (`gpu_eval/` — `9` Sibling Files + `REPORT_GPU_EVAL.md` = `10` Files)
 +
-+> **R5 mutation kill rate (this head):** `aletheia mutate --guards require_ok raise --max-mutants 0` on `verify_s106_gpu_eval.py` kills **26/53 (49.1%)**; null mutant passes. `prereg_status=UNVERIFIABLE_NOT_SHIPPED` appears only in the verifier JSON unless the prereg file is supplied — it is disclosed in prose at the top of this report.
++> **R5 mutation kill rate (this head):** `aletheia mutate --guards require_ok raise --max-mutants 0` on `verify_s106_gpu_eval.py` kills **27/53 (50.9%)**; null mutant passes. When invoked on the shipped bundle, `verify_s106_gpu_eval.py --json` verifies `../PREREG_SPHERE_PI_FORCES_V1.md` by full 64-hex SHA-256 (`prereg_status=VERIFIED`; isolated copies without the prereg markdown report `UNVERIFIABLE_NOT_SHIPPED`).
 +
 +*Note: the Phase-2 numbers in §1–§4 were produced by the pre-edit `s106_phase2_blind_gauntlet.py` (`f066f28b…`, `54,421` B); the head version differs by a comment-only hampack-baseline label.*
 +
@@ -249,8 +386,8 @@ index 0000000..9009271
 +| `s106_phase1b_pilot_lock.py` | `523` | `22,329` | `0o644` (git 100644) | `137c6a72be373df3348d95d2c7b46746246ba2a377ff1278196cfcd03198065e` | Phase 1B parameter-lock runner (strictly synthetic Gaussian + Qwen/Qwen2.5-0.5B)
 +| `s106_phase2_blind_gauntlet.py` | `1,202` | `54,479` | `0o644` (git 100644) | `8c459a3cb95705f79024502417b19eceae256f005f685364d837d4605e3b78a8` | Phase 2 blind gauntlet runner (3 held-out models, locked pilot params) |
 +| `s106_quant_ops.py` | `816` | `33,725` | `0o644` (git 100644) | `9eebf4843f294f7dd279d45668ab58cb4759807362f1c726e5af9a1e74848144` | Exact-bpw GPU/CPU operator library (SphereMap, E8, A16, A16^8, Power-0.7, Hodge, EQ(S^3), EQ(S^7), Yukawa/Coulomb)
-+| `test_s106_gpu_eval_r5.py` | `232` | `12,032` | `0o644` (git 100644) | `9bf14438a53c652bb0c3a122e6ccc033f86516e8639cb4be665a1a52aebf7020` | Pure-stdlib R5 adversarial + hygiene test suite |
-+| `verify_s106_gpu_eval.py` | `491` | `23,881` | `0o644` (git 100644) | `e52babd09766386305213f3e53d5bc5c24913d3ef0f055938dd6e8ec66979655` | Phase 2 integrity + literal locked kill-gate verdict verifier |
++| `test_s106_gpu_eval_r5.py` | `239` | `12,599` | `0o644` (git 100644) | `744b99be29c9133e273acb7919168bf2c3a143dfdca13b58fcf08f9331730486` | Pure-stdlib R5 adversarial + hygiene test suite |
++| `verify_s106_gpu_eval.py` | `495` | `24,044` | `0o644` (git 100644) | `07a75685a112510732998a2bae77d1848810c96aade58cb2a9a2f19f4377f286` | Phase 2 integrity + literal locked kill-gate verdict verifier |
 diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval/mlos_zone_b_gauntlet_receipt.json b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval/mlos_zone_b_gauntlet_receipt.json
 new file mode 100644
 index 0000000..ea32614
@@ -3022,10 +3159,10 @@ index 0000000..042dc05
 +    return [round(v, 7) for v in fit_lloyd_max_1d(g_all, 1 << rad_bits, n_iter=40)]
 diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval/test_s106_gpu_eval_r5.py b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval/test_s106_gpu_eval_r5.py
 new file mode 100644
-index 0000000..eca3b89
+index 0000000..f059971
 --- /dev/null
 +++ b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval/test_s106_gpu_eval_r5.py
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,239 @@
 +#!/usr/bin/env python3
 +"""Track S106 GPU Eval R5 Verification & Adversarial Test Suite (Pure Stdlib)."""
 +
@@ -3167,11 +3304,18 @@ index 0000000..eca3b89
 +            self.assertEqual(ctx3.exception.code, "HARDWARE_ANOMALIES")
 +
 +    def test_06_receipt_forgery_prereg_status_and_link_guards(self) -> None:
-+        # Live run must loudly report the unshipped prereg (never silently skip).
++        # Live run verifies shipped PREREG_SPHERE_PI_FORCES_V1.md when present at track root
++        # (and reports UNVERIFIABLE_NOT_SHIPPED in aletheia mutate's single-subdir slot copy).
 +        res = verifier.verify_gpu_eval_dir(_THIS_DIR)
-+        self.assertEqual(res["prereg_status"], "UNVERIFIABLE_NOT_SHIPPED")
++        expected_live = "VERIFIED" if (_THIS_DIR.parent / "PREREG_SPHERE_PI_FORCES_V1.md").is_file() else "UNVERIFIABLE_NOT_SHIPPED"
++        self.assertEqual(res["prereg_status"], expected_live)
 +        with tempfile.TemporaryDirectory(prefix="s106_gpu_t6_") as td:
 +            d = self._make_copy(td)
++            bad_prereg = pathlib.Path(td) / "bad_prereg.md"
++            bad_prereg.write_bytes(b"tampered prereg bytes")
++            with self.assertRaises(verifier.S106GpuVerifyError) as ctx_p:
++                verifier.verify_gpu_eval_dir(d, prereg_path=bad_prereg)
++            self.assertEqual(ctx_p.exception.code, "PREREG_SHA_MISMATCH")
 +
 +            def expect(code: str) -> None:
 +                with self.assertRaises(verifier.S106GpuVerifyError) as ctx:
@@ -3260,19 +3404,19 @@ index 0000000..eca3b89
 +    unittest.main(verbosity=2)
 diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval/verify_s106_gpu_eval.py b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval/verify_s106_gpu_eval.py
 new file mode 100644
-index 0000000..5fce74e
+index 0000000..99f3bd7
 --- /dev/null
 +++ b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval/verify_s106_gpu_eval.py
-@@ -0,0 +1,491 @@
+@@ -0,0 +1,495 @@
 +#!/usr/bin/env python3
 +"""Track S106 GPU Evaluation Integrity & Preregistered-Verdict Verifier (Pure Stdlib).
 +
 +Independently audits all Phase 1B + Phase 2 artifacts in gpu_eval/:
-+  1. Verifies the PREREG_SPHERE_PI_FORCES_V1.md SHA-256 lock (ac3e6211...) WHEN the file
-+     is supplied/shipped; the file is NOT shipped in any reachable repo, so by default the
-+     result carries prereg_status="UNVERIFIABLE_NOT_SHIPPED" (fail-loud, never silently
-+     skipped) and the hardcoded PREREG_SHA256 constant is still cross-checked against the
-+     pilot params and gauntlet results JSONs.
++  1. Verifies the PREREG_SPHERE_PI_FORCES_V1.md SHA-256 lock (ac3e6211...) on disk by full
++     64-hex SHA-256 (shipped at ../PREREG_SPHERE_PI_FORCES_V1.md -> prereg_status="VERIFIED";
++     falls back to prereg_status="UNVERIFIABLE_NOT_SHIPPED" only when verify_gpu_eval_dir is
++     invoked on an isolated directory without the prereg file) and cross-checks PREREG_SHA256
++     against both shipped JSONs.
 +  2. Verifies s106_frozen_pilot_params.json inner pilot_params_sha256, zero held-out
 +     models touched during pilot lock, and strict temporal ordering (pilot_locked_utc
 +     < gauntlet_completed_utc, proving zero post-hoc snooping).
@@ -3626,6 +3770,10 @@ index 0000000..5fce74e
 +
 +
 +def verify_gpu_eval_dir(gpu_dir: pathlib.Path, prereg_path: pathlib.Path | None = None) -> dict[str, Any]:
++    if prereg_path is None:
++        in_track = gpu_dir.parent / "PREREG_SPHERE_PI_FORCES_V1.md"
++        if in_track.is_file():
++            prereg_path = in_track
 +    prereg_status = "UNVERIFIABLE_NOT_SHIPPED"
 +    if prereg_path is not None:
 +        prereg_raw = _read_regular_bytes(prereg_path, "prereg")
@@ -3757,16 +3905,16 @@ index 0000000..5fce74e
 +    sys.exit(main())
 diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval_phase3_h5_h6/REPORT_PHASE3_H5_H6.md b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval_phase3_h5_h6/REPORT_PHASE3_H5_H6.md
 new file mode 100644
-index 0000000..5420436
+index 0000000..91c225c
 --- /dev/null
 +++ b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval_phase3_h5_h6/REPORT_PHASE3_H5_H6.md
 @@ -0,0 +1,73 @@
 +# Track S106 Phase 3 Report: Amendments 1 & 2 (`H5a`, `H5b`, `H6a`, `H6b`, `H6c`)
 +
-+- **Parent Preregistration SHA-256:** `ac3e62116bc4841320d2c713787c23568beed1ae738bf9b284b7f0c2a118d72a` — **UNVERIFIABLE (file not shipped in any reachable repo)**
-+- **Amendment 1 (`H5`) SHA-256:** `c83910a0e1a98e2afe473e5b15109fcbaf8e16bf85a08188b10fbdecfd75a05f` — **UNVERIFIABLE (not shipped)** (`h5_locked_protocol.json` locked `2026-11-25T13:37:02Z`, `mlos_zone_b_h5_receipt.json` `clean_hardware_run=true`, `anomalies=[]`, `1534369.0 ms`, `57°C -> 67°C`, `compute_vram_mib: 0 -> 0`)
-+- **Amendment 2 (`H6`) SHA-256:** `b676cc556c9bbfa0849c29c3326ebd13e8f43e9c65960ddb5eb508fdead21d85` — **UNVERIFIABLE (not shipped)** (`h6_locked_protocol.json` locked `2026-11-25T14:09:23Z`, `mlos_zone_b_h6_receipt.json` `clean_hardware_run=true`, `anomalies=[]`, `1106793.1 ms`, `53°C -> 71°C`, `compute_vram_mib: 0 -> 0`)
-+- **Verifier status fields:** `verify_s106_phase3.py --json` reports `amendment_status=UNVERIFIABLE_NOT_SHIPPED` unless the amendment markdowns are supplied via `--amendment1/2`, in which case their **full** SHA-256 must equal the pinned 64-hex constants (`AMENDMENT_FILE_SHA_MISMATCH` otherwise; previously a 16-hex prefix match sufficed).
++- **Parent Preregistration SHA-256:** `ac3e62116bc4841320d2c713787c23568beed1ae738bf9b284b7f0c2a118d72a` ([`../PREREG_SPHERE_PI_FORCES_V1.md`](../PREREG_SPHERE_PI_FORCES_V1.md), `10,800` B — shipped at track root and verified on disk by full 64-hex SHA-256, `prereg_status="VERIFIED"`)
++- **Amendment 1 (`H5`) SHA-256:** `c83910a0e1a98e2afe473e5b15109fcbaf8e16bf85a08188b10fbdecfd75a05f` ([`../PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md`](../PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md), `3,658` B — shipped at track root and verified on disk by full 64-hex SHA-256; `h5_locked_protocol.json` locked `2026-11-25T13:37:02Z`, `mlos_zone_b_h5_receipt.json` `clean_hardware_run=true`, `anomalies=[]`, `1534369.0 ms`, `57°C -> 67°C`, `compute_vram_mib: 0 -> 0`)
++- **Amendment 2 (`H6`) SHA-256:** `b676cc556c9bbfa0849c29c3326ebd13e8f43e9c65960ddb5eb508fdead21d85` ([`../PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md`](../PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md), `4,794` B — shipped at track root and verified on disk by full 64-hex SHA-256; `h6_locked_protocol.json` locked `2026-11-25T14:09:23Z`, `mlos_zone_b_h6_receipt.json` `clean_hardware_run=true`, `anomalies=[]`, `1106793.1 ms`, `53°C -> 71°C`, `compute_vram_mib: 0 -> 0`)
++- **Verifier status fields:** `verify_s106_phase3.py --json` auto-discovers the shipped parent & amendment markdowns at track root (and accepts `--amendment1/2` overrides), verifying all three **full** 64-hex SHA-256s (`prereg_status="VERIFIED"`, `amendment_status="VERIFIED"`, raising `PREREG_FILE_SHA_MISMATCH` / `AMENDMENT_FILE_SHA_MISMATCH` on any mismatch, or reporting `UNVERIFIABLE_NOT_SHIPPED` when invoked on an isolated directory without those markdowns; note git commit of the markdowns post-dates the GPU run windows while their full hashes are recorded inside the run-time JSONs).
 +- **Post-run receipt rewrite (disclosed):** the H5/H6 Zone-B receipts (`mlos_zone_b_h5/h6_receipt.json`) were re-signed after the runs to add the `bound_file_sha256` results-binding link; the verifier checks that binding, and the raw run-time receipt bytes are therefore not the shipped bytes.
 +- **Isolation & Integrity:** Executed exclusively in sibling dir `gpu_eval_phase3_h5_h6/` (leaving audited Phase-2 `gpu_eval/` 100% untouched); `74/74` LLM arms (`48` H5 + `26` H6) + `4/4` matched-param `10,818,432`-param micro-LMs completed with **`0` syndrome errors, `0` out-of-ball groups, `0` non-block diffs, `WEIGHTS=0`, `0` GitHub pushes**.
 +
@@ -3820,7 +3968,7 @@ index 0000000..5420436
 +
 +## 5. Frozen Artifact Manifest (`gpu_eval_phase3_h5_h6/` — `10` Sibling Files + `REPORT_PHASE3_H5_H6.md` = `11` Files)
 +
-+> **R5 mutation kill rate (this head):** `aletheia mutate --guards require_ok raise --max-mutants 0` on `verify_s106_phase3.py` kills **19/40 (47.5%)** (18/39 at the reviewed head `efdc334`); null mutant passes.
++> **R5 mutation kill rate (this head):** `aletheia mutate --guards require_ok raise --max-mutants 0` on `verify_s106_phase3.py` kills **20/41 (48.8%)** (18/39 at the reviewed head `efdc334`); null mutant passes.
 +
 +| File | Lines | Bytes | Mode | SHA-256 (Full 64-Hex) | Role |
 +| :--- | ---: | ---: | :---: | :--- | :--- |
@@ -3832,8 +3980,8 @@ index 0000000..5420436
 +| `s106_h5_results.json` | `1` | `31,727` | `0o644` (git 100644) | `0acb1c3e4fd7d7e6675a636e61dd31d102c4ec4b0d5e7f229217875253db0a9b` | Canonical H5 results (`48/48` arms, `result_sha256=676b4674...`) |
 +| `s106_h6_hypersphere_arrangement_eval.py` | `558` | `29,946` | `0o644` (git 100644) | `639529b2019234f9722a4ed1d2715a03bf02bb7c77b02e725c77c571f1504d85` | Amendment 2 (H6a/H6b/H6c) held-out + micro-LM evaluator |
 +| `s106_h6_results.json` | `1` | `17,711` | `0o644` (git 100644) | `f8b6e2a163f88c95d518a51a2f94af02acd24fcb450ede55a9742f6de2664fc4` | Canonical H6 results (`26/26` arms + `4` micro-LMs, `result_sha256=5ab86f4b...`) |
-+| `test_s106_phase3_r5.py` | `225` | `12,160` | `0o644` (git 100644) | `0e83813d96e2a457348bcd0fea72e1c8679e101b0539ecde7d40b3269565d4e0` | Pure-stdlib R5 adversarial + hygiene test suite (7/7 tests incl. test_07 full-sha amendment flags, 0 bare asserts) |
-+| `verify_s106_phase3.py` | `297` | `14,660` | `0o644` (git 100644) | `2c7862199284307c687b203709d7981f5d297ff53ddadc420fe24c84c29e0694` | Pure-stdlib integrity, receipt re-sign + bound-link, and literal locked-rule verdict verifier; amendment files now compared by FULL sha256 (not 16-hex prefix) |
++| `test_s106_phase3_r5.py` | `242` | `13,347` | `0o644` (git 100644) | `dd629c45568f557a8287b34fae772d769283ea18d6daf2595fd514a54f145828` | Pure-stdlib R5 adversarial + hygiene test suite (7/7 tests incl. test_07 full-sha amendment flags, 0 bare asserts) |
++| `verify_s106_phase3.py` | `316` | `15,636` | `0o644` (git 100644) | `fbe78464af5c8fc9c9f84a889f6a7a2524fa5acf619f09721ae8ced6e555d901` | Pure-stdlib integrity, receipt re-sign + bound-link, and literal locked-rule verdict verifier; amendment files now compared by FULL sha256 (not 16-hex prefix) |
 diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval_phase3_h5_h6/h5_locked_protocol.json b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval_phase3_h5_h6/h5_locked_protocol.json
 new file mode 100644
 index 0000000..75d6600
@@ -5048,10 +5196,10 @@ index 0000000..b13a965
 +{"amendment2_sha256":"b676cc556c9bbfa0849c29c3326ebd13e8f43e9c65960ddb5eb508fdead21d85","completed_utc":"2026-11-25T14:27:45Z","elapsed_seconds":1101.863,"global_integrity":{"total_arms_evaluated":26,"total_non_block_diffs":0,"total_oob_groups":0,"total_syndrome_errors":0},"h6a_pilot_qwen05b":{"polar_f3":{"arm":"pilot_polar_f3","exact_bpw":2.99883,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.01946803,"mean_kl":0.40065414,"p95_kl":1.28860714,"ppl":7.310905,"se_kl":0.0090916,"tokens_scored":4088,"top1_match_pct":72.3337},"syndrome_errors":0,"weight_snr_db":15.8482,"wikitext2":{"chunk_se_kl":0.01397354,"mean_kl":0.46954931,"p95_kl":1.28957435,"ppl":26.439333,"se_kl":0.00849726,"tokens_scored":4088,"top1_match_pct":64.8483}},"polar_f4":{"arm":"pilot_polar_f4","exact_bpw":2.99888,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.015944,"mean_kl":0.38471491,"p95_kl":1.258563,"ppl":7.142214,"se_kl":0.00940818,"tokens_scored":4088,"top1_match_pct":72.5538},"syndrome_errors":0,"weight_snr_db":16.0183,"wikitext2":{"chunk_se_kl":0.01514731,"mean_kl":0.46655545,"p95_kl":1.26561989,"ppl":26.580155,"se_kl":0.00921654,"tokens_scored":4088,"top1_match_pct":64.726}}},"h6b1_gaussian_eq_s3_mean_cos":0.977651,"h6b1_gaussian_split_scores":{"16x16":0.954827,"32x8":0.958507,"64x4":0.891751},"h6c_runs":[{"final_train_loss":2.020774,"mode":"flat","n_params":10818432,"ptq3_bits_per_byte":2.944518,"ptq3_kl_nats":0.00578753,"ptq_oob_groups":0,"ptq_syndrome_errors":0,"seed":11,"train_seconds":21.65,"val_bits_per_byte":2.934806},{"final_train_loss":2.071521,"mode":"flat","n_params":10818432,"ptq3_bits_per_byte":3.042559,"ptq3_kl_nats":0.00688711,"ptq_oob_groups":0,"ptq_syndrome_errors":0,"seed":12,"train_seconds":21.51,"val_bits_per_byte":3.029539},{"final_train_loss":1.728788,"mode":"hopf","n_params":10818432,"ptq3_bits_per_byte":2.681181,"ptq3_kl_nats":0.01215975,"ptq_oob_groups":0,"ptq_syndrome_errors":0,"seed":11,"train_seconds":55.12,"val_bits_per_byte":2.661224},{"final_train_loss":1.723288,"mode":"hopf","n_params":10818432,"ptq3_bits_per_byte":2.645367,"ptq3_kl_nats":0.01479054,"ptq_oob_groups":0,"ptq_syndrome_errors":0,"seed":12,"train_seconds":55.72,"val_bits_per_byte":2.619703}],"models":{"HuggingFaceTB/SmolLM2-360M":{"arms":{"equatorial_3b":{"arm":"equatorial_3b","exact_bpw":2.99888,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.03545521,"mean_kl":0.57819292,"p95_kl":1.68862969,"ppl":8.933514,"se_kl":0.0103997,"tokens_scored":4088,"top1_match_pct":66.7319},"syndrome_errors":0,"weight_snr_db":15.8725,"wikitext2":{"chunk_se_kl":0.02205734,"mean_kl":0.71260758,"p95_kl":1.96400413,"ppl":33.165234,"se_kl":0.01152014,"tokens_scored":4088,"top1_match_pct":55.8953}},"flat_3b":{"arm":"flat_3b","exact_bpw":2.99903,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.02434834,"mean_kl":0.37812344,"p95_kl":1.1642118,"ppl":7.401199,"se_kl":0.00836425,"tokens_scored":4088,"top1_match_pct":72.5783},"syndrome_errors":0,"weight_snr_db":16.4336,"wikitext2":{"chunk_se_kl":0.00816691,"mean_kl":0.43727135,"p95_kl":1.10489932,"ppl":25.074953,"se_kl":0.00926559,"tokens_scored":4088,"top1_match_pct":64.9217}},"floworder_2b":{"arm":"floworder_2b","exact_bpw":1.99987,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.29204138,"mean_kl":5.95299041,"p95_kl":11.79432549,"ppl":2020.910739,"se_kl":0.05060574,"tokens_scored":4088,"top1_match_pct":9.0753},"syndrome_errors":0,"weight_snr_db":10.1182,"wikitext2":{"chunk_se_kl":0.13606688,"mean_kl":5.02839466,"p95_kl":10.62050385,"ppl":2850.152252,"se_kl":0.04540581,"tokens_scored":4088,"top1_match_pct":11.8885}},"floworder_3b":{"arm":"floworder_3b","exact_bpw":2.99903,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.02615368,"mean_kl":0.36606309,"p95_kl":1.14137601,"ppl":7.242697,"se_kl":0.00883932,"tokens_scored":4088,"top1_match_pct":73.7524},"syndrome_errors":0,"weight_snr_db":16.4335,"wikitext2":{"chunk_se_kl":0.02042308,"mean_kl":0.4370381,"p95_kl":1.16595387,"ppl":25.758827,"se_kl":0.00963883,"tokens_scored":4088,"top1_match_pct":65.68}},"native_2b":{"arm":"native_2b","exact_bpw":1.99987,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.19660095,"mean_kl":5.84478773,"p95_kl":11.31197205,"ppl":1767.242491,"se_kl":0.04877005,"tokens_scored":4088,"top1_match_pct":9.0264},"syndrome_errors":0,"weight_snr_db":10.1179,"wikitext2":{"chunk_se_kl":0.11730658,"mean_kl":4.33386682,"p95_kl":9.21142411,"ppl":1422.258662,"se_kl":0.0379404,"tokens_scored":4088,"top1_match_pct":15.0685}},"polar_3b":{"arm":"polar_3b","exact_bpw":2.99888,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.01317983,"mean_kl":0.42038242,"p95_kl":1.2495391,"ppl":7.75617,"se_kl":0.01127253,"tokens_scored":4088,"top1_match_pct":71.7221},"syndrome_errors":0,"weight_snr_db":15.8882,"wikitext2":{"chunk_se_kl":0.00874362,"mean_kl":0.4804749,"p95_kl":1.23163687,"ppl":26.052024,"se_kl":0.01116199,"tokens_scored":4088,"top1_match_pct":63.3072}},"randorder_2b":{"arm":"randorder_2b","exact_bpw":1.99987,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.25260413,"mean_kl":6.11086911,"p95_kl":12.04721484,"ppl":2296.424332,"se_kl":0.04949972,"tokens_scored":4088,"top1_match_pct":7.6076},"syndrome_errors":0,"weight_snr_db":10.1181,"wikitext2":{"chunk_se_kl":0.18774889,"mean_kl":4.81783248,"p95_kl":9.71334095,"ppl":2361.825993,"se_kl":0.03995567,"tokens_scored":4088,"top1_match_pct":10.6654}},"randorder_3b":{"arm":"randorder_3b","exact_bpw":2.99903,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.02188102,"mean_kl":0.42955125,"p95_kl":1.27203256,"ppl":7.96314,"se_kl":0.00851721,"tokens_scored":4088,"top1_match_pct":70.6947},"syndrome_errors":0,"weight_snr_db":16.4334,"wikitext2":{"chunk_se_kl":0.01157401,"mean_kl":0.51084859,"p95_kl":1.2572281,"ppl":26.361088,"se_kl":0.00939611,"tokens_scored":4088,"top1_match_pct":62.2798}}},"equatorial_schedule":{"0":"2.5","1":"2.5","10":"3.0","11":"3.0","12":"3.5","13":"3.5","14":"3.5","15":"3.5","16":"3.5","17":"3.5","18":"3.5","19":"3.5","2":"2.5","20":"3.0","21":"3.0","22":"3.0","23":"3.0","24":"3.0","25":"3.0","26":"3.0","27":"3.0","28":"2.5","29":"2.5","3":"2.5","30":"2.5","31":"2.5","4":"3.0","5":"3.0","6":"3.0","7":"3.0","8":"3.0","9":"3.0"},"h6b_part1":{"blocks":78643200,"eq_s3_dir_snr_db":13.487,"equivariance_exact_frac":1.0,"gap_db":-2.7087,"hopf_dir_snr_db":10.7783,"split":"32x8"},"model_elapsed_seconds":95.304,"num_hidden_layers":32,"polar_schedule":{"0":"3.5","1":"3.5","10":"3.0","11":"3.0","12":"2.5","13":"2.5","14":"2.5","15":"2.5","16":"2.5","17":"2.5","18":"2.5","19":"2.5","2":"3.5","20":"3.0","21":"3.0","22":"3.0","23":"3.0","24":"3.0","25":"3.0","26":"3.0","27":"3.0","28":"3.5","29":"3.5","3":"3.5","30":"3.5","31":"3.5","4":"3.0","5":"3.0","6":"3.0","7":"3.0","8":"3.0","9":"3.0"},"reference_bf16":{"python_ppl":5.044993,"wikitext2_ppl":16.394834},"repo_id":"HuggingFaceTB/SmolLM2-360M","total_block_weights":314572800},"Qwen/Qwen2.5-1.5B":{"arms":{"equatorial_3b":{"arm":"equatorial_3b","exact_bpw":2.99888,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.02551775,"mean_kl":0.27661491,"p95_kl":0.90423398,"ppl":4.915435,"se_kl":0.00959187,"tokens_scored":4088,"top1_match_pct":79.7945},"syndrome_errors":0,"weight_snr_db":15.797,"wikitext2":{"chunk_se_kl":0.01859693,"mean_kl":0.44512697,"p95_kl":1.39930127,"ppl":18.640857,"se_kl":0.0112929,"tokens_scored":4088,"top1_match_pct":69.6184}},"flat_3b":{"arm":"flat_3b","exact_bpw":2.99903,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.02115279,"mean_kl":0.21871854,"p95_kl":0.76691614,"ppl":4.701842,"se_kl":0.00759678,"tokens_scored":4088,"top1_match_pct":81.1155},"syndrome_errors":0,"weight_snr_db":16.4336,"wikitext2":{"chunk_se_kl":0.01206765,"mean_kl":0.31135481,"p95_kl":0.91572534,"ppl":16.859357,"se_kl":0.00743982,"tokens_scored":4088,"top1_match_pct":71.8689}},"floworder_2b":{"arm":"floworder_2b","exact_bpw":1.99987,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.09235671,"mean_kl":1.99683386,"p95_kl":5.51250098,"ppl":28.316494,"se_kl":0.02741773,"tokens_scored":4088,"top1_match_pct":44.7407},"syndrome_errors":0,"weight_snr_db":10.1176,"wikitext2":{"chunk_se_kl":0.09684479,"mean_kl":2.37634312,"p95_kl":5.50361915,"ppl":119.706357,"se_kl":0.02540625,"tokens_scored":4088,"top1_match_pct":32.2407}},"floworder_3b":{"arm":"floworder_3b","exact_bpw":2.99903,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.01915049,"mean_kl":0.20336018,"p95_kl":0.67584319,"ppl":4.599673,"se_kl":0.00754968,"tokens_scored":4088,"top1_match_pct":82.4364},"syndrome_errors":0,"weight_snr_db":16.4336,"wikitext2":{"chunk_se_kl":0.01324003,"mean_kl":0.30487895,"p95_kl":0.92596526,"ppl":16.640282,"se_kl":0.00828741,"tokens_scored":4088,"top1_match_pct":72.5294}},"native_2b":{"arm":"native_2b","exact_bpw":1.99987,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.09089733,"mean_kl":2.27273693,"p95_kl":5.88002267,"ppl":37.127176,"se_kl":0.02865979,"tokens_scored":4088,"top1_match_pct":40.9736},"syndrome_errors":0,"weight_snr_db":10.1174,"wikitext2":{"chunk_se_kl":0.0875718,"mean_kl":2.30489594,"p95_kl":5.42961721,"ppl":109.963289,"se_kl":0.02499468,"tokens_scored":4088,"top1_match_pct":32.4853}},"polar_3b":{"arm":"polar_3b","exact_bpw":2.99888,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.01527067,"mean_kl":0.21966851,"p95_kl":0.7581472,"ppl":4.64353,"se_kl":0.00706028,"tokens_scored":4088,"top1_match_pct":80.9442},"syndrome_errors":0,"weight_snr_db":15.9746,"wikitext2":{"chunk_se_kl":0.01065452,"mean_kl":0.2937667,"p95_kl":0.86980475,"ppl":16.31657,"se_kl":0.00762558,"tokens_scored":4088,"top1_match_pct":73.8748}},"randorder_2b":{"arm":"randorder_2b","exact_bpw":1.99987,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.0719097,"mean_kl":2.11579505,"p95_kl":5.42668731,"ppl":31.998282,"se_kl":0.0269774,"tokens_scored":4088,"top1_match_pct":43.1996},"syndrome_errors":0,"weight_snr_db":10.1174,"wikitext2":{"chunk_se_kl":0.0653774,"mean_kl":2.32898274,"p95_kl":5.33538499,"ppl":113.426132,"se_kl":0.02422692,"tokens_scored":4088,"top1_match_pct":31.4579}},"randorder_3b":{"arm":"randorder_3b","exact_bpw":2.99903,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.02191547,"mean_kl":0.21982766,"p95_kl":0.69007262,"ppl":4.663634,"se_kl":0.00813963,"tokens_scored":4088,"top1_match_pct":82.045},"syndrome_errors":0,"weight_snr_db":16.4336,"wikitext2":{"chunk_se_kl":0.0117625,"mean_kl":0.31758648,"p95_kl":0.95072063,"ppl":16.792602,"se_kl":0.00793608,"tokens_scored":4088,"top1_match_pct":72.6027}}},"equatorial_schedule":{"0":"2.5","1":"2.5","10":"3.5","11":"3.5","12":"3.5","13":"3.5","14":"3.5","15":"3.5","16":"3.5","17":"3.0","18":"3.0","19":"3.0","2":"2.5","20":"3.0","21":"3.0","22":"3.0","23":"3.0","24":"3.0","25":"2.5","26":"2.5","27":"2.5","3":"2.5","4":"3.0","5":"3.0","6":"3.0","7":"3.0","8":"3.0","9":"3.0"},"h6b_part1":{"blocks":327548928,"eq_s3_dir_snr_db":13.4872,"equivariance_exact_frac":1.0,"gap_db":-2.7084,"hopf_dir_snr_db":10.7788,"split":"32x8"},"model_elapsed_seconds":277.217,"num_hidden_layers":28,"polar_schedule":{"0":"3.5","1":"3.5","10":"3.0","11":"2.5","12":"2.5","13":"2.5","14":"2.5","15":"2.5","16":"2.5","17":"2.5","18":"3.0","19":"3.0","2":"3.5","20":"3.0","21":"3.0","22":"3.0","23":"3.0","24":"3.0","25":"3.5","26":"3.5","27":"3.5","3":"3.5","4":"3.0","5":"3.0","6":"3.0","7":"3.0","8":"3.0","9":"3.0"},"reference_bf16":{"python_ppl":3.739529,"wikitext2_ppl":12.617994},"repo_id":"Qwen/Qwen2.5-1.5B","total_block_weights":1310195712},"Qwen/Qwen2.5-3B":{"arms":{"equatorial_3b":{"arm":"equatorial_3b","exact_bpw":2.99888,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.17267096,"mean_kl":4.31447005,"p95_kl":9.55520625,"ppl":246.433093,"se_kl":0.0440459,"tokens_scored":4088,"top1_match_pct":21.7466},"syndrome_errors":0,"weight_snr_db":16.1212,"wikitext2":{"chunk_se_kl":0.07634722,"mean_kl":4.39725162,"p95_kl":9.06501045,"ppl":747.639959,"se_kl":0.03746888,"tokens_scored":4088,"top1_match_pct":16.3405}},"flat_3b":{"arm":"flat_3b","exact_bpw":2.99903,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.16700212,"mean_kl":0.71552219,"p95_kl":3.47126231,"ppl":6.42615,"se_kl":0.02140553,"tokens_scored":4088,"top1_match_pct":71.0616},"syndrome_errors":0,"weight_snr_db":16.437,"wikitext2":{"chunk_se_kl":0.03645541,"mean_kl":0.51768168,"p95_kl":1.76498486,"ppl":16.298331,"se_kl":0.01358524,"tokens_scored":4088,"top1_match_pct":68.3708}},"floworder_2b":{"arm":"floworder_2b","exact_bpw":1.99987,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.27847242,"mean_kl":8.70495429,"p95_kl":15.91358609,"ppl":19786.955596,"se_kl":0.05863853,"tokens_scored":4088,"top1_match_pct":2.911},"syndrome_errors":0,"weight_snr_db":10.119,"wikitext2":{"chunk_se_kl":0.07998739,"mean_kl":7.01770198,"p95_kl":13.19468594,"ppl":9746.411208,"se_kl":0.04833277,"tokens_scored":4088,"top1_match_pct":2.7642}},"floworder_3b":{"arm":"floworder_3b","exact_bpw":2.99903,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.19212553,"mean_kl":0.75088905,"p95_kl":3.54159255,"ppl":6.588854,"se_kl":0.02258217,"tokens_scored":4088,"top1_match_pct":70.6947},"syndrome_errors":0,"weight_snr_db":16.4342,"wikitext2":{"chunk_se_kl":0.03886639,"mean_kl":0.55963736,"p95_kl":1.96411214,"ppl":16.93088,"se_kl":0.01489324,"tokens_scored":4088,"top1_match_pct":67.8327}},"native_2b":{"arm":"native_2b","exact_bpw":1.99987,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.27669277,"mean_kl":8.63339873,"p95_kl":15.49022689,"ppl":18291.847061,"se_kl":0.05870755,"tokens_scored":4088,"top1_match_pct":2.1037},"syndrome_errors":0,"weight_snr_db":10.1301,"wikitext2":{"chunk_se_kl":0.10355927,"mean_kl":6.85713389,"p95_kl":13.36932845,"ppl":8187.614322,"se_kl":0.04987416,"tokens_scored":4088,"top1_match_pct":2.6663}},"polar_3b":{"arm":"polar_3b","exact_bpw":2.99888,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.03285904,"mean_kl":0.28039645,"p95_kl":1.0492901,"ppl":4.181989,"se_kl":0.0094469,"tokens_scored":4088,"top1_match_pct":80.773},"syndrome_errors":0,"weight_snr_db":15.732,"wikitext2":{"chunk_se_kl":0.02400117,"mean_kl":0.3684045,"p95_kl":1.20736715,"ppl":14.499442,"se_kl":0.0100087,"tokens_scored":4088,"top1_match_pct":72.0401}},"randorder_2b":{"arm":"randorder_2b","exact_bpw":1.99987,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.28829729,"mean_kl":8.5608583,"p95_kl":15.12065868,"ppl":17130.198722,"se_kl":0.056864,"tokens_scored":4088,"top1_match_pct":2.7886},"syndrome_errors":0,"weight_snr_db":10.1302,"wikitext2":{"chunk_se_kl":0.08917189,"mean_kl":6.77992821,"p95_kl":12.84584608,"ppl":7546.871773,"se_kl":0.04763082,"tokens_scored":4088,"top1_match_pct":3.1311}},"randorder_3b":{"arm":"randorder_3b","exact_bpw":2.99903,"non_block_diffs":0,"oob_groups":0,"python":{"chunk_se_kl":0.21569102,"mean_kl":0.81063125,"p95_kl":3.99572666,"ppl":7.131143,"se_kl":0.02462974,"tokens_scored":4088,"top1_match_pct":70.4256},"syndrome_errors":0,"weight_snr_db":16.4369,"wikitext2":{"chunk_se_kl":0.03692427,"mean_kl":0.51256426,"p95_kl":1.79243956,"ppl":16.240375,"se_kl":0.01338782,"tokens_scored":4088,"top1_match_pct":68.9824}}},"equatorial_schedule":{"0":"2.5","1":"2.5","10":"3.0","11":"3.0","12":"3.0","13":"3.5","14":"3.5","15":"3.5","16":"3.5","17":"3.5","18":"3.5","19":"3.5","2":"2.5","20":"3.5","21":"3.5","22":"3.0","23":"3.0","24":"3.0","25":"3.0","26":"3.0","27":"3.0","28":"3.0","29":"3.0","3":"2.5","30":"3.0","31":"3.0","32":"2.5","33":"2.5","34":"2.5","35":"2.5","4":"2.5","5":"3.0","6":"3.0","7":"3.0","8":"3.0","9":"3.0"},"h6b_part1":{"blocks":693633024,"eq_s3_dir_snr_db":13.4869,"equivariance_exact_frac":0.999998,"gap_db":-2.7088,"hopf_dir_snr_db":10.7781,"split":"32x8"},"model_elapsed_seconds":521.852,"num_hidden_layers":36,"polar_schedule":{"0":"3.5","1":"3.5","10":"3.0","11":"3.0","12":"3.0","13":"3.0","14":"2.5","15":"2.5","16":"2.5","17":"2.5","18":"2.5","19":"2.5","2":"3.5","20":"2.5","21":"2.5","22":"2.5","23":"3.0","24":"3.0","25":"3.0","26":"3.0","27":"3.0","28":"3.0","29":"3.0","3":"3.5","30":"3.0","31":"3.0","32":"3.5","33":"3.5","34":"3.5","35":"3.5","4":"3.5","5":"3.0","6":"3.0","7":"3.0","8":"3.0","9":"3.0"},"reference_bf16":{"python_ppl":3.111936,"wikitext2_ppl":10.970193},"repo_id":"Qwen/Qwen2.5-3B","total_block_weights":2774532096}},"nvidia_smi_post":{"clocks_mem_mhz":6001,"clocks_sm_mhz":1710,"driver_version":"615.78.08","memory_total_mib":8192,"memory_used_mib":727,"name":"NVIDIA GeForce RTX 3080 Laptop GPU","power_draw_w":63.96,"pstate":"P0","temperature_c":77},"nvidia_smi_pre":{"clocks_mem_mhz":405,"clocks_sm_mhz":210,"driver_version":"615.78.08","memory_total_mib":8192,"memory_used_mib":2,"name":"NVIDIA GeForce RTX 3080 Laptop GPU","power_draw_w":13.07,"pstate":"P8","temperature_c":54},"oracle_class":"anchor","preregistered_verdicts":{"H6a":{"equatorial_beats_polar_models":0,"locked_fraction":0.25,"polar_beats_flat_models":1,"verdict":"FALSIFIED"},"H6b_part1":{"equivariance_all":true,"split":"32x8","verdict":"FALSIFIED","within_015db_models":0},"H6b_part2":{"rate_holds":{"2b":false,"3b":false},"verdict":"FALSIFIED"},"H6c":{"criterion_a_nll":true,"criterion_b_ptq":false,"verdict":"CONFIRMED"}},"preregistration_sha256":"ac3e62116bc4841320d2c713787c23568beed1ae738bf9b284b7f0c2a118d72a","protocol_file_sha256":"82f6e4cccb3e96bbd0943bd6f77d128b24d941a1e53fbf26d5efabb22f683806","protocol_locked_utc":"2026-11-25T14:09:23Z","python_stdlib_sha256":"1b4e20705e234e09b673cc1f3e013156e7ab449bc0daccee3767faaad2732e8a","result_sha256":"5ab86f4ba833ba30ca29dc6118567a7d8208b054d419ffe6f4dec1473c5ca350","schema":"aletheia.track_s106.h6_results.v1"}
 diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval_phase3_h5_h6/test_s106_phase3_r5.py b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval_phase3_h5_h6/test_s106_phase3_r5.py
 new file mode 100644
-index 0000000..e8a4ed5
+index 0000000..89690a4
 --- /dev/null
 +++ b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval_phase3_h5_h6/test_s106_phase3_r5.py
-@@ -0,0 +1,225 @@
+@@ -0,0 +1,242 @@
 +#!/usr/bin/env python3
 +"""Track S106 Phase 3 (H5/H6) R5 adversarial + hygiene test suite (pure stdlib)."""
 +
@@ -5228,11 +5376,28 @@ index 0000000..e8a4ed5
 +            self.assertTrue(res["ok"])
 +
 +    def test_07_amendment_flags_require_full_sha256(self) -> None:
-+        # Not supplied -> loudly UNVERIFIABLE_NOT_SHIPPED (never silently VERIFIED).
++        # Shipped track verifies all 3 markdowns on disk by full 64-hex SHA-256 (while
++        # single-subdir mutation slots without parent markdowns report UNVERIFIABLE_NOT_SHIPPED).
 +        res = v3.verify_phase3_dir(_HERE)
-+        self.assertEqual(res["amendment_status"], "UNVERIFIABLE_NOT_SHIPPED")
++        exp_p = "VERIFIED" if (_HERE.parent / "PREREG_SPHERE_PI_FORCES_V1.md").is_file() else "UNVERIFIABLE_NOT_SHIPPED"
++        exp_a = "VERIFIED" if (
++            (_HERE.parent / "PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md").is_file()
++            and (_HERE.parent / "PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md").is_file()
++        ) else "UNVERIFIABLE_NOT_SHIPPED"
++        self.assertEqual(res["prereg_status"], exp_p)
++        self.assertEqual(res["amendment_status"], exp_a)
 +        with tempfile.TemporaryDirectory(prefix="s106_p3_t7_") as td:
 +            d = self._copy(td)
++            # Isolated copy without parent markdowns -> loudly UNVERIFIABLE_NOT_SHIPPED.
++            res_unshipped = v3.verify_phase3_dir(d)
++            self.assertEqual(res_unshipped["prereg_status"], "UNVERIFIABLE_NOT_SHIPPED")
++            self.assertEqual(res_unshipped["amendment_status"], "UNVERIFIABLE_NOT_SHIPPED")
++            # Wrong prereg bytes -> PREREG_FILE_SHA_MISMATCH.
++            bad_p = pathlib.Path(td) / "prereg_bad.md"
++            bad_p.write_bytes(b"not the prereg")
++            with self.assertRaises(v3.S106Phase3Error) as ctx_p:
++                v3.verify_phase3_dir(d, prereg_path=bad_p)
++            self.assertEqual(ctx_p.exception.code, "PREREG_FILE_SHA_MISMATCH")
 +            # Wrong bytes -> AMENDMENT_FILE_SHA_MISMATCH.
 +            bad = pathlib.Path(td) / "amend1.md"
 +            bad.write_bytes(b"not the amendment")
@@ -5279,19 +5444,19 @@ index 0000000..e8a4ed5
 +    unittest.main(verbosity=2)
 diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval_phase3_h5_h6/verify_s106_phase3.py b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval_phase3_h5_h6/verify_s106_phase3.py
 new file mode 100644
-index 0000000..7af84cd
+index 0000000..e4140a8
 --- /dev/null
 +++ b/evidence/track-s106-sphere-denom-pi-forces-gpu/gpu_eval_phase3_h5_h6/verify_s106_phase3.py
-@@ -0,0 +1,297 @@
+@@ -0,0 +1,316 @@
 +#!/usr/bin/env python3
 +"""Track S106 Phase 3 (Amendments 1 & 2: H5a, H5b, H6a, H6b, H6c) Integrity & Verdict Verifier.
 +
 +Pure stdlib. Independently checks, for gpu_eval_phase3_h5_h6/:
 +  - Each protocol JSON is a runtime dump of the LOCKED_PROTOCOL constants emitted at run
 +    start (locked_utc falls inside the receipt window — a run-ordering check, NOT a
-+    pre-registration; the true pre-commitments are the unshipped amendment markdowns,
-+    reported as unverifiable).
-+  - Parent preregistration SHA-256 and amendment SHA-256 prefixes match the locked notes.
++    pre-registration; the pre-commitment amendment markdowns are shipped at the track root
++    ../PREREG_SPHERE_PI_FORCES_AMENDMENT{1_H5,2_H6}.md and verified by full 64-hex SHA-256).
++  - Parent preregistration SHA-256 and amendment full 64-hex SHA-256s match the shipped files.
 +  - Both mlos Zone-B receipts: clean_hardware_run=true, anomalies=[], exit 0, no throttling,
 +    compute VRAM 0 -> 0.
 +  - Inner result_sha256 of both results files; 0 syndrome errors / 0 out-of-ball groups /
@@ -5538,12 +5703,31 @@ index 0000000..7af84cd
 +
 +
 +def verify_phase3_dir(d: pathlib.Path, amendment1_path: pathlib.Path | None = None,
-+                     amendment2_path: pathlib.Path | None = None) -> dict[str, Any]:
++                     amendment2_path: pathlib.Path | None = None,
++                     prereg_path: pathlib.Path | None = None) -> dict[str, Any]:
 +    h5 = _verify_one(d, "h5_locked_protocol.json", "s106_h5_results.json", "mlos_zone_b_h5_receipt.json",
 +                     "amendment1_sha256", AMEND1_SHA256, regrade_h5)
 +    h6 = _verify_one(d, "h6_locked_protocol.json", "s106_h6_results.json", "mlos_zone_b_h6_receipt.json",
 +                     "amendment2_sha256", AMEND2_SHA256, regrade_h6)
-+    # Real amendment check: when the amendment markdowns are supplied, their full SHA-256
++    if amendment1_path is None:
++        cand1 = d.parent / "PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md"
++        if cand1.is_file():
++            amendment1_path = cand1
++    if amendment2_path is None:
++        cand2 = d.parent / "PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md"
++        if cand2.is_file():
++            amendment2_path = cand2
++    if prereg_path is None:
++        candp = d.parent / "PREREG_SPHERE_PI_FORCES_V1.md"
++        if candp.is_file():
++            prereg_path = candp
++    prereg_status = "UNVERIFIABLE_NOT_SHIPPED"
++    if prereg_path is not None:
++        praw = _read(prereg_path, "prereg")
++        if not hmac.compare_digest(hashlib.sha256(praw).hexdigest(), PREREG_SHA256):
++            raise S106Phase3Error("PREREG_FILE_SHA_MISMATCH", str(prereg_path))
++        prereg_status = "VERIFIED"
++    # Real amendment check: when the amendment markdowns are present/supplied, their full SHA-256
 +    # must equal the pinned 64-hex constants (a 16-hex prefix match no longer suffices);
 +    # otherwise the status is loudly UNVERIFIABLE_NOT_SHIPPED.
 +    status = "VERIFIED"
@@ -5554,7 +5738,7 @@ index 0000000..7af84cd
 +        raw = _read(path, "amendment")
 +        if not hmac.compare_digest(hashlib.sha256(raw).hexdigest(), sha):
 +            raise S106Phase3Error("AMENDMENT_FILE_SHA_MISMATCH", str(path))
-+    return {"ok": True, "h5": h5, "h6": h6, "amendment_status": status}
++    return {"ok": True, "h5": h5, "h6": h6, "prereg_status": prereg_status, "amendment_status": status}
 +
 +
 +def main(argv: list[str] | None = None) -> int:
@@ -5582,10 +5766,10 @@ index 0000000..7af84cd
 +    sys.exit(main())
 diff --git a/evidence/track-s106-sphere-denom-pi-forces-gpu/test_s106_gpu_phase2_3_r5.py b/evidence/track-s106-sphere-denom-pi-forces-gpu/test_s106_gpu_phase2_3_r5.py
 new file mode 100644
-index 0000000..c7d45e8
+index 0000000..6d98fad
 --- /dev/null
 +++ b/evidence/track-s106-sphere-denom-pi-forces-gpu/test_s106_gpu_phase2_3_r5.py
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,75 @@
 +#!/usr/bin/env python3
 +"""Top-level R5 CI discovery runner for Track S106 GPU Phase 2 + Phase 3 evidence bundles.
 +
@@ -5618,8 +5802,18 @@ index 0000000..c7d45e8
 +    def test_01_top_level_hygiene_and_bundle_layout(self) -> None:
 +        bad = ("/" + "home/", "~" + "/", "/" + "dev/" + "null", "4" + "-mode")
 +        self.assertTrue((_HERE / "README.md").is_file())
++        self.assertTrue((_HERE / "PREREG_SPHERE_PI_FORCES_V1.md").is_file())
++        self.assertTrue((_HERE / "PREREG_SPHERE_PI_FORCES_AMENDMENT1_H5.md").is_file())
++        self.assertTrue((_HERE / "PREREG_SPHERE_PI_FORCES_AMENDMENT2_H6.md").is_file())
 +        self.assertTrue((_HERE / "gpu_eval" / "verify_s106_gpu_eval.py").is_file())
 +        self.assertTrue((_HERE / "gpu_eval_phase3_h5_h6" / "verify_s106_phase3.py").is_file())
++        v2_mod = _load_suite_module("s106_v2_top_chk", _HERE / "gpu_eval" / "verify_s106_gpu_eval.py")
++        v3_mod = _load_suite_module("s106_v3_top_chk", _HERE / "gpu_eval_phase3_h5_h6" / "verify_s106_phase3.py")
++        r2 = v2_mod.verify_gpu_eval_dir(_HERE / "gpu_eval")
++        r3 = v3_mod.verify_phase3_dir(_HERE / "gpu_eval_phase3_h5_h6")
++        self.assertEqual(r2["prereg_status"], "VERIFIED")
++        self.assertEqual(r3["prereg_status"], "VERIFIED")
++        self.assertEqual(r3["amendment_status"], "VERIFIED")
 +        for p in sorted(_HERE.rglob("*")):
 +            if not p.is_file():
 +                continue

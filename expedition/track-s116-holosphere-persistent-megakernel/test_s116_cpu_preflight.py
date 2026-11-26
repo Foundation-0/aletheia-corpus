@@ -321,7 +321,7 @@ class TestS116MegakernelPreflight(unittest.TestCase):
         verified = verify_ptxas_receipt(receipt_path, cu_path)
         self.assertTrue(verified["verified"])
         self.assertEqual(verified["total_spill_bytes"], 0)
-        self.assertEqual(verified["kernel_count"], 7)
+        self.assertEqual(verified["kernel_count"], 10)
         self.assertLess(verified["uniform_cell_registers"], verified["switch_vm_registers"])
         for m in ("IMMA.16832", "HMMA.16816", "IDP", "LDGSTS", "SHFL", "POPC", "SEL", "FMNMX", "MEMBAR"):
             self.assertGreater(verified["sass_instruction_counts"][m], 0)
