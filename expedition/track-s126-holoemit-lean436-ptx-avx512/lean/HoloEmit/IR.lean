@@ -15,6 +15,10 @@ abbrev VReg := Nat
 /-- Bounded 32-register hardware bank (`%r0..%r31` in `sm_86` PTX, `zmm0..zmm31` in `AVX-512`). -/
 abbrev PReg := Fin 32
 
+/-- Dedicated NVIDIA `sm_86` PTX scratch register `%r31` reserved for masked variable shifts
+    (`and.b32 %r31, r, 31; shl.b32 d, l, %r31`). General-purpose allocation uses `%r0..%r30`. -/
+def ptxScratchReg : PReg := ⟨31, by decide⟩
+
 /-- Constructive (`0`-axiom) equality test on `UInt8` via `Nat.beq`
     (avoids `Classical.choice` in `Init`'s `instBEqOfDecidableEq` on `UInt8`). -/
 def u8Eq (x y : UInt8) : Bool :=
@@ -162,7 +166,7 @@ def evalProg {Reg : Type} [DecidableEq Reg] (prog : HoloProg Reg) (args : List U
 def foldedUpperParitySpec (w : UInt32) : UInt32 :=
   (((w >>> 1) ^^^ (w >>> 2) ^^^ (w >>> 3)) &&& 1)
 
-/-- Pure reference spec for `razor_a16_secded_syndrome` (`include/razor_abi_4byte_sys.h:185-192`). -/
+/-- Pure reference spec for `razor_a16_secded_syndrome` (`include/razor_abi_4byte_sys.h:177-212`). -/
 def a16SyndromeSpec (w16 : UInt32) : UInt32 :=
   let p0 := popc32 (w16 &&& 0xFFFF) &&& 1
   let p1 := popc32 (w16 &&& 0xAAAA) &&& 1

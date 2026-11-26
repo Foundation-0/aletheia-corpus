@@ -217,8 +217,13 @@ class TestS126HoloEmitR5(unittest.TestCase):
             vmod.strip_lean_comments_and_strings("/- unterminated comment")
         with self.assertRaises(vmod.HoloEmitVerifyError):
             vmod.strip_lean_comments_and_strings('def s := "unterminated string')
-        with self.assertRaises(vmod.HoloEmitVerifyError):
-            vmod.detect_lean4_bv_decide_escapes("", ["'Foo.x' depends on axioms: propext"])
+        self.assertIn(
+            "LEAN4_BV_DECIDE_NATIVE",
+            vmod.detect_lean4_bv_decide_escapes("theorem sub_ok : 2 - 1 = 1 := by bv_decide\n", []),
+        )
+        for bad_rhs in ("propext", "[propext", "propext]"):
+            with self.assertRaises(vmod.HoloEmitVerifyError):
+                vmod.detect_lean4_bv_decide_escapes("", [f"'Foo.x' depends on axioms: {bad_rhs}"])
 
     def test_05_require_and_static_tree_negative_controls(self) -> None:
         with self.assertRaises(vmod.HoloEmitVerifyError):
@@ -228,7 +233,7 @@ class TestS126HoloEmitR5(unittest.TestCase):
         self.assertEqual(full["track"], "S126")
         self.assertEqual(full["artifact"], "HoloEmit")
         self.assertEqual(full["lean_static"]["lean_files"], 8)
-        self.assertEqual(full["lean_static"]["public_theorems_audited"], 23)
+        self.assertEqual(full["lean_static"]["public_theorems_audited"], 24)
         self.assertEqual(len(full["payload_sha256"]), 64)
 
         with tempfile.TemporaryDirectory() as td:
@@ -274,14 +279,14 @@ class TestS126HoloEmitR5(unittest.TestCase):
                 vmod.verify_lean_sources_static(tmp_track)
             (tmp_track / "lean" / "HoloEmit.lean").write_text(orig_holo, encoding="utf-8")
 
-            # Mismatched AxiomAudit.lean theorem list (same Proofs.lean count=23, broken AxiomAudit.lean)
+            # Mismatched AxiomAudit.lean theorem list (same Proofs.lean count=24, broken AxiomAudit.lean)
             orig_ax = (tmp_track / "lean" / "AxiomAudit.lean").read_text(encoding="utf-8")
             (tmp_track / "lean" / "AxiomAudit.lean").write_text("#print axioms HoloEmit.lop3_0x96_exact\n", encoding="utf-8")
             with self.assertRaises(vmod.HoloEmitVerifyError):
                 vmod.verify_lean_sources_static(tmp_track)
             (tmp_track / "lean" / "AxiomAudit.lean").write_text(orig_ax, encoding="utf-8")
 
-            # Mismatched public theorem count (24 != 23) while keeping AxiomAudit.lean in 1-to-1 sync
+            # Mismatched public theorem count (25 != 24) while keeping AxiomAudit.lean in 1-to-1 sync
             proofs_p = tmp_track / "lean" / "HoloEmit" / "Proofs.lean"
             proofs_p.write_text(proofs_p.read_text(encoding="utf-8") + "\ntheorem extra_pub : 1 = 1 := rfl\n", encoding="utf-8")
             (tmp_track / "lean" / "AxiomAudit.lean").write_text(

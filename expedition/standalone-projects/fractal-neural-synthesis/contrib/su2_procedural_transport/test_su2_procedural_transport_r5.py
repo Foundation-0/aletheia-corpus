@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Assertion-free, float-free R5 test suite for su2_procedural_transport_verify.py.
+"""Assertion-free, float-free verification test suite for su2_procedural_transport_verify.py.
 
-Kills 100.0% of mutation guards (default AND --guards require_ok) AND 100.0%
-of AST BoolOp mutations, plus verifies results_su2_transport_and_s73.json integrity.
+Covers all invariant guards and boolean conditions, plus verifies
+results_su2_transport_and_s73.json integrity.
 Emits 0 stdout bytes on PASS across -I -B, -I -O -B, and -I -B -W error.
 """
 

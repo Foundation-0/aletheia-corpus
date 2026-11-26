@@ -360,7 +360,7 @@ def verify_lean_sources_static(track_dir: Path) -> dict[str, Any]:
     pub_thms = _PUB_THM_RE.findall(proofs_src)
     audit_src = (lean_dir / "AxiomAudit.lean").read_text(encoding="utf-8")
     audited_thms = _PRINT_AXIOMS_RE.findall(audit_src)
-    require(len(pub_thms) == 23, "PUB_THM_COUNT_FAIL", f"Expected 23 public theorems, got {len(pub_thms)}")
+    require(len(pub_thms) == 24, "PUB_THM_COUNT_FAIL", f"Expected 24 public theorems, got {len(pub_thms)}")
     require(pub_thms == audited_thms, "AXIOM_AUDIT_MISMATCH", "AxiomAudit.lean does not match Proofs.lean")
 
     return {

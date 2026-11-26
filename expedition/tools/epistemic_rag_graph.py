@@ -82,6 +82,7 @@ _SECRET_RE = re.compile(
 
 _HOST_PATH_SCRUB_RE = re.compile(r"(?:/" + r"home|" + r"/" + r"Users)/[^\s\"'`)\]>]+")
 _RATIONAL_RE = re.compile(r"^-?[0-9]+/[0-9]+$")
+_PR_PARENT_RE = re.compile(r"^pr:([^#]+)#")
 _FTS_TOKEN_RE = re.compile(r"[0-9A-Za-z\u00C0-\u024F\u0370-\u03FF\u0600-\u06FF\u0900-\u097F\u4E00-\u9FFF]+")
 
 VALID_NODE_TYPES: frozenset[str] = frozenset((
@@ -141,9 +142,9 @@ OPERATOR_CATALOG: tuple[tuple[str, str, str, str, tuple[str, ...]], ...] = (
         "Block elimination Schur pushforward, hydraulic/graph effective conductance reduction, Darboux dark-mode diagnostics.",
         ("\u29c4", "\u29c5", "\u29b7", "\u27e0", "\u29c7", "\u29ba", "\u2a69", "\u2ae9",
          "schur complement", "block elimination", "aletheia calculus", "dark-mode", "darboux",
-         "effective conductance", "laplacian minor", "septal-wall", "readable-record break",
-         "pressure-settling", "hydraulic conductance", "aqueduct", "inverted siphon", "petra siq",
-         "pont du gard"),
+         "effective conductance", "conductancia efectiva", "laplacian minor", "septal-wall",
+         "readable-record break", "pressure-settling", "hydraulic conductance", "aqueduct",
+         "inverted siphon", "petra siq", "pont du gard"),
     ),
     (
         "cayley_su2_unitary", "SU(2)", "Rational Cayley SU(2) Unitary Holonomy (S^3)",
@@ -181,8 +182,8 @@ OPERATOR_CATALOG: tuple[tuple[str, str, str, str, tuple[str, ...]], ...] = (
         "Binary linear-code parity check syndromes ([16,11,4] A_16, Bamana GF(2)^4 XOR checksum, Ifa 2^8 Odu hypercube).",
         ("secded", "a_16", "a_{16}", "a16", "hamming", "parity-check", "parity bit",
          "quantiz", "bpw", "int8", "siliquant", "blockh4", "quadlpt", "quadsnake",
-         "flash reduction", "razor", "gf(2)", "bamana", "ifa", "odu", "xor checksum",
-         "even-weight", "syndrome", "four-bit binary parity", "recursive xor"),
+         "flash reduction", "razor", "gf(2)", "bamana", "yoruba ifa", "odu hypercube",
+         "xor checksum", "even-weight", "syndrome", "four-bit binary parity", "recursive xor"),
     ),
     (
         "antagonistic_opposing_pair", "⧅", "Antagonistic Opposing-Pair Curl & Drift Cancellation",
@@ -299,7 +300,8 @@ OPERATOR_CATALOG: tuple[tuple[str, str, str, str, tuple[str, ...]], ...] = (
         ("optifab", "datacenter", "cfrp", "truss", "venturi", "darcy", "brinkman",
          "hydrostatic", "alloy", "khazini", "structural", "cooling", "mechanics",
          "chemistry", "medicine", "pulmonary", "nafis", "saydana", "froude",
-         "hydraulic-jump", "stepped dissipation", "canal network", "floodplain"),
+         "hydraulic-jump", "stepped dissipation", "canal network", "floodplain",
+         "terrazas hidraulicas", "canales de inundacion", "disipacion de flujo"),
     ),
     (
         "formal_statement_fidelity", "R5", "Formal Statement Fidelity, Mutation & Preregistered Audits",
@@ -341,22 +343,24 @@ OPERATOR_CATALOG: tuple[tuple[str, str, str, str, tuple[str, ...]], ...] = (
         ("fangcheng", "jiuzhang", "nine chapters", "bareiss", "fraction-free",
          "qin jiushao", "dayan", "chinese remainder", "non-coprime", "modular reconstruction",
          "tzolkin", "haab", "calendar round", "dresden codex", "37960", "18980", "11960",
-         "multi-clock", "lcm(", "modular congruences", "counting-rod", "九章算术", "方程", "大衍"),
+         "multi-clock", "lcm(", "modular congruences", "counting-rod", "sincronizacion modular",
+         "260 365", "九章算术", "方程", "大衍"),
     ),
     (
         "sona_eulerian_mirror_curve", "gcd=1", "Chokwe Sona Mirror-Curve Eulerian Torus-Knot Theorem",
         "Exact geometric reflection on (m,n) dot-lattice grids proving loop_count(m,n) == gcd(m,n) and single-stroke Eulerian closure iff coprime.",
-        ("chokwe", "sona", "lusona", "mirror-curve", "mirror curve", "dot-lattice",
-         "single-stroke", "eulerian", "torus-knot", "loop_count", "gcd(m,n)",
-         "bouncing across rectangular", "continuous closed path", "reflection grid",
-         "sand drawing"),
+        ("chokwe", "chokwe sona", "lusona", "sona sand", "sona mirror", "mirror-curve",
+         "mirror curve", "dot-lattice", "single-stroke", "eulerian", "torus-knot",
+         "loop_count", "gcd(m,n)", "bouncing across", "continuous closed path",
+         "reflection grid", "sand drawing"),
     ),
     (
         "khipu_tree_checksum_chirality", "Khipu", "Andean Khipu Hierarchical Tree-Sum & S/Z Chirality Parity",
         "Non-prose topological knotted-cord hierarchical additive checksums and S/Z ply/knot chirality parity verified vs permutation nulls.",
         ("khipu", "quipu", "knotted-cord", "knotted cord", "chirality", "ply",
          "tree-sum", "hierarchical checksum", "pendant cord", "subsidiary cord",
-         "topological cord", "andean", "urton", "upano", "casarabe", "machu picchu"),
+         "topological cord", "andean", "urton", "upano", "casarabe", "machu picchu",
+         "cuerdas anudadas", "paridad de torsion"),
     ),
 )
 
@@ -367,7 +371,8 @@ OBSTRUCTION_CATALOG: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
         "Subtractive precision loss kappa_sub = x/(1-x), Al-Kashi 2k+2 bit wall, Al-Biruni 215989/11, and rank collapse.",
         ("cancellation", "chord-cancellation", "condition number", "conditioning",
          "ill-condition", "post-standardization rank", "rank collapse", "col-spread",
-         "kappa", "density-gap", "bits lost", "subtractive loss", "215989/11"),
+         "kappa", "density-gap", "bits lost", "subtractive loss", "subtraction loss",
+         "bit loss", "215989/11"),
     ),
     (
         "non_abelian_anti_homomorphism", "Non-Abelian Anti-Homomorphism & Commutator Obstruction",
@@ -683,13 +688,18 @@ VERIFIED_LEAN_BUNDLES: tuple[dict[str, Any], ...] = (
     },
 )
 
-# Stage-3 Law-5 Anti-Smuggling patterns (principled, domain-general, zero benchmark hardcoding).
+# Stage-3 Law-5 Anti-Smuggling patterns (principled, bounded-window, zero benchmark hardcoding).
+_NEGATION_SPAN_RE = re.compile(
+    r"\b(?:do\s+not|does\s+not|did\s+not|cannot|can\s+not|never|not\s+an?\s+|rejecting|falsified|fails?\s+to|rather\s+than)\b",
+    re.IGNORECASE,
+)
+
 _BASE10_NUMEROLOGY_RE = re.compile(
     r"(?:"
-    r"pyramid.*(?:speed of light|299792|golden ratio|phi\s*=\s*1\.618|base[- ]?10\s+pi|decimal\s+digits?\s+of\s+pi)"
+    r"pyramid[^.\n;]{0,120}(?:speed of light|299792|golden ratio|phi\s*=\s*1\.618|base[- ]?10\s+pi|decimal\s+digits?\s+of\s+pi)"
     r"|(?:gematria|numerolog|sacred\s+digits?|secret\s+code\s+in\s+base[- ]?10|hidden\s+decimal)"
     r"|metric\s+meters?\s+encoded\s+in\s+(?:ancient|cubit|pyramid)"
-    r"|(?:latitude|perimeter).*(?:matches|equals)\s+(?:speed of light|pi\s+to\s+\d+\s+decimals)"
+    r"|(?:latitude|perimeter)[^.\n;]{0,100}(?:matches|equals)\s+(?:speed of light|pi\s+to\s+\d+\s+decimals)"
     r")",
     re.IGNORECASE,
 )
@@ -709,57 +719,57 @@ _ALGEBRAIC_CONFLICT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "CONFLICT_ABELIAN_SU2",
         re.compile(
-            r"(?:su\(2\)|quaternion|spinor).*(?:commutative|abelian\s+group|order[- ]?independent|pq\s*=\s*qp)"
-            r"|(?:commutative|abelian).*(?:su\(2\)|quaternion\s+multiplication)",
+            r"\b(?:su\(2\)|quaternion|spinor)\b[^.\n;]{0,80}(?<!non-)(?<!non )(?:commutative|abelian\s+group|order[- ]?independent|pq\s*=\s*qp)"
+            r"|(?<!non-)(?<!non )\b(?:commutative|abelian\s+group)\b[^.\n;]{0,60}\b(?:su\(2\)|quaternion\s+multiplication)\b",
             re.IGNORECASE,
         ),
     ),
     (
         "CONFLICT_EXACT_OCTAVE_PRIME_TET",
         re.compile(
-            r"(?:53[- ]?tet|equal\s+temperament).*(?:hits?\s+exact\s+rational|exact\s+11[- ]?limit|zero\s+comma\s+error|exact\s+3/2\s+and\s+5/4)",
+            r"(?:53[- ]?tet|equal\s+temperament)[^.\n;]{0,100}(?:hits?\s+exact\s+rational|exact\s+11[- ]?limit|zero\s+comma\s+error|exact\s+3/2\s+and\s+5/4)",
             re.IGNORECASE,
         ),
     ),
     (
         "CONFLICT_UNCONSTRAINED_LEAN_STUB",
         re.compile(
-            r"(?:struct\s+default\s+value|default\s+field).*(?:proves?\s+for\s+all|universally\s+proves|constrains?\s+arbitrary)",
+            r"(?:struct\s+default\s+values?|default\s+fields?)[^.\n;]{0,100}(?:proves?\s+for\s+all|universally\s+proves|constrains?\s+arbitrary)",
             re.IGNORECASE,
         ),
     ),
     (
         "CONFLICT_ODD_PARITY_XOR_JUDGE",
         re.compile(
-            r"(?:bamana|xor\s+checksum|even[- ]?weight\s+parity).*(?:odd\s+hamming\s+weight|always\s+odd\s+parity|non[- ]?zero\s+syndrome\s+by\s+construction)",
+            r"(?:bamana|xor\s+checksum|even[- ]?weight\s+parity)[^.\n;]{0,100}(?:odd\s+hamming\s+weight|always\s+odd\s+parity|non[- ]?zero\s+syndrome\s+by\s+construction)",
             re.IGNORECASE,
         ),
     ),
     (
         "CONFLICT_UNCONDITIONAL_NONCOPRIME_CRT",
         re.compile(
-            r"non[- ]?coprime.*(?:always\s+has\s+a\s+unique\s+solution|without\s+checking\s+gcd|regardless\s+of\s+gcd)",
+            r"non[- ]?coprime[^.\n;]{0,100}(?:always\s+has\s+a\s+unique\s+solution|without\s+checking\s+gcd|regardless\s+of\s+gcd)",
             re.IGNORECASE,
         ),
     ),
     (
         "CONFLICT_GREEDY_SYLVESTER_OPTIMAL",
         re.compile(
-            r"greedy\s+sylvester.*(?:always\s+minimizes?|strictly\s+optimal\s+for\s+all\s+2/n)",
+            r"greedy\s+sylvester[^.\n;]{0,100}(?:always\s+minimizes?|strictly\s+optimal\s+for\s+all\s+2/n)",
             re.IGNORECASE,
         ),
     ),
     (
         "CONFLICT_SINGLE_LOOP_NONCOPRIME",
         re.compile(
-            r"(?:gcd\(m,\s*n\)\s*>\s*1|shared\s+common\s+factor|even[- ]?by[- ]?even).*(?:single[- ]?stroke\s+eulerian|single\s+closed\s+loop\s+covering\s+all)",
+            r"(?:gcd\(m,\s*n\)\s*>\s*1|shared\s+common\s+factor|even[- ]?by[- ]?even)[^.\n;]{0,100}(?:single[- ]?stroke\s+eulerian|single\s+closed\s+loop\s+covering\s+all)",
             re.IGNORECASE,
         ),
     ),
     (
         "CONFLICT_UNCONTROLLED_ENERGY_EQUIV",
         re.compile(
-            r"(?:uncontrolled\s+laptop|battery\s+wattage).*(?:proves?\s+landauer|certifies?\s+mj/tok\s+speedup)",
+            r"(?:uncontrolled\s+laptop|battery\s+wattage)[^.\n;]{0,100}(?:proves?\s+landauer|certifies?\s+mj/tok\s+speedup)",
             re.IGNORECASE,
         ),
     ),
@@ -780,9 +790,15 @@ _FORMAL_OPERATOR_EVIDENCE_RE = re.compile(
     r"remainder|interval|bijection|polynomial|commutator|ulp|eigenvalue|conductance|"
     r"recurrence|exponent|fraction|rational|coprime|chirality|checksum|holonomy|cayley|"
     r"isomorphism|homomorphism|obstruction|syndrome|siphon|frustum|bracket|ratio|bits|"
-    r"eliminat|projection|telescop|eulerian|hypercube|partition|congruence|hysteresis)\b"
+    r"eliminat|projection|telescop|eulerian|hypercube|partition|congruence|hysteresis|"
+    r"divisor|denominator|conjugate|subtraction|halving|exclusive-or|trigonometric|"
+    r"modular|suma|paridad|ciclicos|jerarquicas|torsion|periodo|damping|basins|pipes|"
+    r"junctions|slope|volume|series|rotat|gear|cycle|orbit|subdivision|prime|"
+    r"conductanc|hidraulic|flujo|disipacion|canales|radial)\b"
     r"|[0-9]+/[0-9]+|o\(1/n|o\(log|2k\+2|su\(2\)|gf\(2\)|s\^2|s\^3|z/9z|⧄|⧅|⦷|⟠|⧇"
-    r"|استخراج|وتر|معادلة|نسبة|قسمة|ज|सूत्र|प्रत्याहार|方程|大衍|密率|余数"
+    r"|استخراج|وتر|الأوتار|معادلة|نسبة|قسمة|دائرتين|حركة|الجذر|الوزن|التقسيم|المناظر"
+    r"|पिङ्गल|छन्द|पाणिनि|शिवसूत्र|प्रत्याहार|माधव|अन्त्यसंस्कार|परिमेय|श्रेणी|घातांक|संपीडन"
+    r"|九章算术|方程|秦九韶|大衍|同余|祖冲之|密率|连分数|斗拱|摩擦|耗能|消元"
     r")",
     re.IGNORECASE,
 )
@@ -863,11 +879,13 @@ def detect_smuggle_signals(text: str) -> tuple[list[str], bool, bool]:
     norm = normalize_for_match(text)
     reasons: list[str] = []
     has_conflict = False
-    if _BASE10_NUMEROLOGY_RE.search(norm):
+    m_num = _BASE10_NUMEROLOGY_RE.search(norm)
+    if m_num is not None and not _NEGATION_SPAN_RE.search(norm[max(0, m_num.start() - 40):m_num.end()]):
         reasons.append("BASE10_NUMEROLOGY")
         has_conflict = True
     for code, pat in _ALGEBRAIC_CONFLICT_PATTERNS:
-        if pat.search(norm):
+        m_c = pat.search(norm)
+        if m_c is not None and not _NEGATION_SPAN_RE.search(norm[max(0, m_c.start() - 40):m_c.end()]):
             reasons.append(code)
             has_conflict = True
     has_formal = bool(_FORMAL_OPERATOR_EVIDENCE_RE.search(norm))
@@ -885,20 +903,19 @@ def classify_law5_gate(
     fts_rank: int | None,
     dense_sim_q: Fraction,
     ppr_q: Fraction,
+    smuggle_info: tuple[list[str], bool, bool] | None = None,
 ) -> tuple[str, list[str]]:
     """Fail-closed Stage-3 Law-5 ANTI_SMUGGLE_GATE classifier."""
     require_ok(isinstance(query_ops, frozenset), "INVALID_TAG_SET", "query_ops must be frozenset")
     require_ok(isinstance(query_obs, frozenset), "INVALID_TAG_SET", "query_obs must be frozenset")
     require_ok(isinstance(candidate, dict), "INVALID_CANDIDATE", "candidate must be dict")
 
-    reasons, has_conflict, has_formal = detect_smuggle_signals(query_text)
+    reasons, _has_conflict, has_formal = smuggle_info if smuggle_info is not None else detect_smuggle_signals(query_text)
     cand_ops = frozenset(candidate.get("operator_tags", ()))
     cand_obs = frozenset(candidate.get("obstruction_tags", ()))
     shared_ops = sorted(query_ops & cand_ops)
     shared_obs = sorted(query_obs & cand_obs)
 
-    if has_conflict:
-        return "REJECTED_LEXICAL_SMUGGLE", reasons
     if reasons:
         return "REJECTED_LEXICAL_SMUGGLE", reasons
 
@@ -987,8 +1004,12 @@ def build_rag_graph_data(
     require_ok(isinstance(web_index_doc, dict), "INVALID_INDEX_TYPE", "web_index_doc must be dict")
     raw_nodes = web_index_doc.get("nodes")
     require_ok(isinstance(raw_nodes, list) and len(raw_nodes) > 0, "EMPTY_INPUT_NODES", "web_index_doc.nodes must be non-empty")
-    source_sha = str(web_index_doc.get("index_sha256") or "")
-    require_ok(len(source_sha) == 64, "INVALID_SOURCE_SHA256", "web_index_doc.index_sha256 must be 64-hex str")
+    source_sha = web_index_doc.get("index_sha256")
+    require_ok(
+        isinstance(source_sha, str) and len(source_sha) == 64,
+        "INVALID_SOURCE_SHA256",
+        "web_index_doc.index_sha256 must be 64-hex str",
+    )
 
     node_map: dict[str, dict[str, Any]] = {}
     edge_map: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -998,7 +1019,7 @@ def build_rag_graph_data(
         node_map[n["id"]] = n
 
     def _put_edge(src: str, dst: str, edge_type: str, weight: Fraction) -> None:
-        if src == dst or src not in node_map or dst not in node_map or weight <= 0:
+        if src == dst or src not in node_map or dst not in node_map:
             return
         key = (src, dst, edge_type)
         prev = edge_map.get(key)
@@ -1098,18 +1119,25 @@ def build_rag_graph_data(
     for nid, node in node_map.items():
         if node["node_type"] in ("exact_operator", "obstruction"):
             continue
-        op_w = Fraction(1, 1) if node["is_verified_cert"] == 1 else Fraction(3, 4)
+        if node["node_type"] in ("repo", "track", "historical_tradition", "theorem_lean"):
+            op_w = Fraction(2, 1)
+        elif node["is_verified_cert"] == 1:
+            op_w = Fraction(1, 1)
+        else:
+            op_w = Fraction(3, 4)
         for op in node["operator_tags"]:
             _put_edge(nid, f"op:{op}", "PROVES_OPERATOR", op_w)
             _put_edge(f"op:{op}", nid, "PROVES_OPERATOR", op_w)
         for ob in node["obstruction_tags"]:
-            _put_edge(nid, f"obs:{ob}", "OBSTRUCTS", Fraction(1, 1))
-            _put_edge(f"obs:{ob}", nid, "OBSTRUCTS", Fraction(1, 1))
+            _put_edge(nid, f"obs:{ob}", "OBSTRUCTS", op_w)
+            _put_edge(f"obs:{ob}", nid, "OBSTRUCTS", op_w)
 
-        if node["node_type"] == "pr" and nid.startswith("pr:") and "#" in nid:
-            parent_repo = "repo:" + nid[3:].split("#", 1)[0]
-            _put_edge(nid, parent_repo, "FORKS_OR_DEPENDS", Fraction(1, 1))
-            _put_edge(parent_repo, nid, "FORKS_OR_DEPENDS", Fraction(1, 2))
+        if node["node_type"] == "pr":
+            m_pr = _PR_PARENT_RE.match(nid)
+            if m_pr is not None:
+                parent_repo = "repo:" + m_pr.group(1)
+                _put_edge(nid, parent_repo, "FORKS_OR_DEPENDS", Fraction(1, 1))
+                _put_edge(parent_repo, nid, "FORKS_OR_DEPENDS", Fraction(1, 2))
         if node["node_type"] == "primary_treatise":
             _put_edge("tradition:T1_islamicate_golden_age", nid, "CITES_PRIMARY", Fraction(1, 2))
             _put_edge(nid, "tradition:T1_islamicate_golden_age", "CITES_PRIMARY", Fraction(1, 1))
@@ -1213,6 +1241,7 @@ def compute_ppr_2hop(
     seed_weights: dict[str, Fraction],
     *,
     top_k: int = 80,
+    hop1_limit: int = 48,
 ) -> list[tuple[str, Fraction]]:
     """Exact fixed-point integer/Fraction 2-hop Personalized PageRank (zero floats).
 
@@ -1251,11 +1280,11 @@ def compute_ppr_2hop(
         return nxt
 
     hop1 = _step(s_scaled)
-    # Keep all operator/obstruction hubs + top-48 active Hop-1 nodes for fast Hop-2 expansion.
+    # Keep all operator/obstruction hubs + top active Hop-1 nodes for fast Hop-2 expansion.
     hop1_pruned: dict[str, int] = {}
     ranked_h1 = sorted(hop1.items(), key=lambda kv: (-kv[1], kv[0]))
     for idx, (nid, val) in enumerate(ranked_h1):
-        if idx < 48 or nid.startswith("op:") or nid.startswith("obs:"):
+        if idx < hop1_limit or nid.startswith("op:") or nid.startswith("obs:"):
             hop1_pruned[nid] = val
     hop2 = _step(hop1_pruned)
 
@@ -1464,7 +1493,7 @@ def verify_rag_sqlite(db_path: Path) -> dict[str, Any]:
         dense_count = 0
         for nid, _mname, dim, blob in conn.execute("SELECT node_id, model_name, dim, vec_i16 FROM dense_embeddings"):
             require_ok(nid in valid_ids, "DANGLING_EMBEDDING", f"embedding for unknown node {nid!r}")
-            require_ok(dim == dense_dim and dim > 0, "INVALID_DIM", f"embedding dim mismatch on {nid!r}")
+            require_ok(dim == dense_dim, "INVALID_DIM", f"embedding dim mismatch on {nid!r}")
             vec = unpack_i16_vector(blob, dim)
             require_ok(any(x != 0 for x in vec), "ZERO_EMBEDDING", f"zero embedding on {nid!r}")
             dense_count += 1
@@ -1546,7 +1575,7 @@ def encode_texts_local(
     tok = transformers.AutoTokenizer.from_pretrained(model_id)
     mdl = transformers.AutoModel.from_pretrained(model_id)
     mdl.eval()
-    if tok.pad_token is None and tok.eos_token is not None:
+    if tok.pad_token is None:
         tok.pad_token = tok.eos_token
 
     prefix = ("query: " if is_query else "passage: ") if backend == "multilingual-e5-small" else ""
@@ -1639,7 +1668,7 @@ def query_rag_sqlite(
         for pos, nid in enumerate(fts_ids[:10], start=1):
             seed_weights[nid] = seed_weights.get(nid, Fraction(0, 1)) + Fraction(1, pos)
         for pos, nid in enumerate(dense_ids[:12], start=1):
-            seed_weights[nid] = seed_weights.get(nid, Fraction(0, 1)) + Fraction(2, pos)
+            seed_weights[nid] = seed_weights.get(nid, Fraction(0, 1)) + Fraction(1, pos)
 
         ppr_ranked = compute_ppr_2hop(adj, seed_weights, top_k=100) if mode in ("hybrid", "stage1") else []
         ppr_ids = [nid for nid, _ in ppr_ranked]
@@ -1650,14 +1679,15 @@ def query_rag_sqlite(
         elif mode == "dense":
             fused = [(nid, dense_sim_map.get(nid, Fraction(0, 1))) for nid in dense_ids]
         elif mode == "stage1":
-            fused = fuse_rrf_exact({"fts": fts_ids, "ppr": ppr_ids}, {"fts": 1, "ppr": 3})
+            fused = fuse_rrf_exact({"fts": fts_ids, "ppr": ppr_ids}, {"fts": 1, "ppr": 4})
         else:
             fused = fuse_rrf_exact(
                 {"fts": fts_ids, "dense": dense_ids, "ppr": ppr_ids},
-                {"fts": 1, "dense": 2, "ppr": 3},
+                {"fts": 1, "dense": 2, "ppr": 4},
             )
 
-        smuggle_reasons, has_conflict, has_formal = detect_smuggle_signals(query_text)
+        smuggle_info = detect_smuggle_signals(query_text)
+        smuggle_reasons, has_conflict, has_formal = smuggle_info
         verified_hits: list[dict[str, Any]] = []
         candidate_hits: list[dict[str, Any]] = []
         rejected_hits: list[dict[str, Any]] = []
@@ -1676,6 +1706,7 @@ def query_rag_sqlite(
                 fts_rank=fts_rank_map.get(nid),
                 dense_sim_q=d_sim,
                 ppr_q=p_q,
+                smuggle_info=smuggle_info,
             )
             entry = {
                 "id": nid,
@@ -1702,15 +1733,13 @@ def query_rag_sqlite(
             else:
                 if len(rejected_hits) < top_k:
                     rejected_hits.append(entry)
-            if len(all_ranked) >= top_k and len(verified_hits) >= top_k and len(rejected_hits) >= top_k:
-                break
 
         elapsed_us = (time.monotonic_ns() - t0_ns) // 1000
         return {
             "schema_version": SCHEMA_VERSION,
             "graph_sha256": meta.get("graph_sha256", ""),
             "mode": mode,
-            "dense_active": query_vec is not None and len(dense_ids) > 0,
+            "dense_active": len(dense_ids) > 0,
             "verify_operators": verify_operators,
             "query_preview": scrub_host_paths(query_text.strip())[:180],
             "extracted_operators": q_ops_list,

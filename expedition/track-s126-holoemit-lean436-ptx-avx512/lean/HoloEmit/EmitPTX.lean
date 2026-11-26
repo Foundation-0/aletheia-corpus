@@ -2,8 +2,10 @@
   HoloEmit/EmitPTX.lean
 
   Formal `sm_86` PTX 7.5 target machine semantics (`PTXInsn`, `PTXState`) and
-  textual `.visible .func` PTX emitter (`renderPTXModule`) directly assemblable
+  textual `.visible .entry` PTX emitter (`renderPTXModule`) directly assemblable
   offline by `ptxas -arch=sm_86 -v` with `0 B` stack frame and `0 B` spill.
+  `%r31` (`ptxScratchReg`) is explicitly modeled as scratch in `shlB32Reg`, and
+  all non-parameter general-purpose registers `%r0..%r30` are zero-initialized at entry.
 -/
 
 import HoloEmit.RegAlloc
@@ -44,7 +46,9 @@ def execPTXInsn (insn : PTXInsn) (st : PTXState) : PTXState :=
   | .xorB32 dst l r      => { st with regs := writeReg st.regs dst (st.regs l ^^^ st.regs r) }
   | .shlB32Imm dst s sh  => { st with regs := writeReg st.regs dst (st.regs s <<< (sh &&& 31)) }
   | .shrU32Imm dst s sh  => { st with regs := writeReg st.regs dst (st.regs s >>> (sh &&& 31)) }
-  | .shlB32Reg dst l r   => { st with regs := writeReg st.regs dst (st.regs l <<< (st.regs r &&& 31)) }
+  | .shlB32Reg dst l r   =>
+    let regs1 := writeReg st.regs ptxScratchReg (st.regs r &&& 31)
+    { st with regs := writeReg regs1 dst (regs1 l <<< regs1 ptxScratchReg) }
   | .lop3B32 imm8 d a b c=> { st with regs := writeReg st.regs d (evalLop3 imm8 (st.regs a) (st.regs b) (st.regs c)) }
   | .popcB32 dst s       => { st with regs := writeReg st.regs dst (popc32 (st.regs s)) }
   | .setpEqU32 l r       => { st with p0 := u32Eq (st.regs l) (st.regs r) }
@@ -114,15 +118,18 @@ private def renderParamLoads : Nat → List PReg → List String
 def renderPTXFunction (fnName : String) (prog : HoloProg PReg) : String :=
   let extraParams := renderParamDecl 0 prog.params
   let allDecls := String.intercalate ", " (".param .u64 out_ptr" :: extraParams)
+  let zeroInits :=
+    ((List.range 31).filter (fun k => !prog.params.any (fun p => Nat.beq p.val k))).map
+      fun k => s!"  mov.u32 %r{k}, 0;"
   let paramLoads := renderParamLoads 0 prog.params
   let bodyLines := (lowerInsnsPTX prog.body).map formatPTXInsn
   let allLines :=
     [ s!".visible .entry {fnName}({allDecls}) \{"
     , "  .reg .b32 %r<32>;"
-    , "  .reg .b64 %rd<2>;"
-    , "  .reg .pred %p<2>;"
+    , "  .reg .b64 %rd<1>;"
+    , "  .reg .pred %p<1>;"
     , "  ld.param.u64 %rd0, [out_ptr];"
-    ] ++ paramLoads ++ bodyLines ++
+    ] ++ zeroInits ++ paramLoads ++ bodyLines ++
     [ s!"  st.global.u32 [%rd0], {ptxReg prog.retReg};"
     , "  ret;"
     , "}"

@@ -69,7 +69,7 @@ class TestS126LiveToolchainSilicon(unittest.TestCase):
             )
             self.assertEqual(r_lc.returncode, 0, msg=r_lc.stdout + "\n" + r_lc.stderr)
 
-            # 3. AxiomAudit.lean: 23/23 theorems, 0 Classical.choice, 0 _native.bv_decide, 0 sorryAx
+            # 3. AxiomAudit.lean: 24/24 theorems, 0 Classical.choice, 0 _native.bv_decide, 0 sorryAx
             r_ax = subprocess.run(
                 ["lake", "env", "lean", "AxiomAudit.lean"],
                 cwd=tmp_lean,
@@ -81,7 +81,7 @@ class TestS126LiveToolchainSilicon(unittest.TestCase):
             )
             self.assertEqual(r_ax.returncode, 0, msg=r_ax.stdout + "\n" + r_ax.stderr)
             ax_lines = [ln for ln in r_ax.stdout.splitlines() if ln.strip()]
-            self.assertEqual(len(ax_lines), 23, msg=r_ax.stdout)
+            self.assertEqual(len(ax_lines), 24, msg=r_ax.stdout)
             self.assertEqual(vmod.detect_lean4_bv_decide_escapes("", ax_lines), [], msg=r_ax.stdout)
 
             # 4. Dump sm_86 PTX & assemble offline via ptxas -arch=sm_86 -v (0 B stack, 0 B spill!)
@@ -96,38 +96,80 @@ class TestS126LiveToolchainSilicon(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(r_ptx.returncode, 0, msg=r_ptx.stderr)
+            self.assertIn("mov.u32 %r1, 0;", r_ptx.stdout)
+            self.assertIn("mov.u32 %r30, 0;", r_ptx.stdout)
+            self.assertNotIn("mov.u32 %r31, 0;", r_ptx.stdout)
+            self.assertIn(".reg .b64 %rd<1>;", r_ptx.stdout)
+            self.assertIn(".reg .pred %p<1>;", r_ptx.stdout)
+
+            # Verify B2 parameterless kernel emits mov.u32 %r0, 0; before st.global.u32
+            b2_lean = tmp_lean / "B2Check.lean"
+            b2_lean.write_text(
+                'import HoloEmit\n#eval IO.println (HoloEmit.renderPTXModule [("b2_zero", { params := [], body := [], retReg := ⟨0, by decide⟩ })])\n',
+                encoding="utf-8",
+            )
+            r_b2 = subprocess.run(
+                ["lake", "env", "lean", "B2Check.lean"],
+                cwd=tmp_lean,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(r_b2.returncode, 0, msg=r_b2.stdout + "\n" + r_b2.stderr)
+            self.assertIn("mov.u32 %r0, 0;", r_b2.stdout)
+            self.assertNotIn("mov.u32 %r31, 0;", r_b2.stdout)
             ptx_path = Path(td) / "holoemit.ptx"
             cubin_path = Path(td) / "holoemit.cubin"
             ptx_path.write_text(r_ptx.stdout, encoding="utf-8")
-            if Path("/opt/cuda/bin/ptxas").is_file():
-                r_ptxas = subprocess.run(
-                    ["/opt/cuda/bin/ptxas", "-arch=sm_86", "-v", str(ptx_path), "-o", str(cubin_path)],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                    check=False,
-                )
-                self.assertEqual(r_ptxas.returncode, 0, msg=r_ptxas.stdout + "\n" + r_ptxas.stderr)
-                ptxas_log = r_ptxas.stdout + "\n" + r_ptxas.stderr
-                spill_matches = re.findall(r"(\d+)\s+bytes\s+spill\s+(?:stores|loads)", ptxas_log)
-                self.assertEqual(len(spill_matches), 6, msg=ptxas_log)
-                for sm in spill_matches:
-                    self.assertEqual(int(sm), 0, msg=ptxas_log)
-                if Path("/opt/cuda/bin/cuobjdump").is_file():
-                    r_sass = subprocess.run(
-                        ["/opt/cuda/bin/cuobjdump", "-sass", str(cubin_path)],
-                        env=env,
-                        capture_output=True,
-                        text=True,
-                        timeout=30,
-                        check=False,
-                    )
-                    self.assertEqual(r_sass.returncode, 0, msg=r_sass.stderr)
-                    self.assertIn("LOP3.LUT", r_sass.stdout)
-                    self.assertIn("POPC", r_sass.stdout)
-                    self.assertNotIn("LDL", r_sass.stdout)
-                    self.assertNotIn("STL", r_sass.stdout)
+            ptxas_bin = Path("/opt/cuda/bin/ptxas")
+            cuobjdump_bin = Path("/opt/cuda/bin/cuobjdump")
+            self.assertTrue(ptxas_bin.is_file(), msg="Missing /opt/cuda/bin/ptxas")
+            self.assertTrue(cuobjdump_bin.is_file(), msg="Missing /opt/cuda/bin/cuobjdump")
+
+            r_ptxas = subprocess.run(
+                [str(ptxas_bin), "-arch=sm_86", "-v", str(ptx_path), "-o", str(cubin_path)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(r_ptxas.returncode, 0, msg=r_ptxas.stdout + "\n" + r_ptxas.stderr)
+            ptxas_log = r_ptxas.stdout + "\n" + r_ptxas.stderr
+            spill_matches = re.findall(r"(\d+)\s+bytes\s+spill\s+(?:stores|loads)", ptxas_log)
+            self.assertEqual(len(spill_matches), 6, msg=ptxas_log)
+            for sm in spill_matches:
+                self.assertEqual(int(sm), 0, msg=ptxas_log)
+            reg_pairs = re.findall(
+                r"Compiling entry function '([^']+)'[\s\S]*?Used\s+(\d+)\s+registers",
+                ptxas_log,
+            )
+            self.assertEqual(
+                {fn: int(rc) for fn, rc in reg_pairs},
+                {
+                    "holo_a16_folded_parity": 8,
+                    "holo_a16_syndrome": 8,
+                    "holo_a16_secded_heal": 10,
+                },
+                msg=ptxas_log,
+            )
+
+            r_sass = subprocess.run(
+                [str(cuobjdump_bin), "-sass", str(cubin_path)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(r_sass.returncode, 0, msg=r_sass.stderr)
+            self.assertEqual(len(re.findall(r"\bLOP3\.LUT\b", r_sass.stdout)), 21, msg=r_sass.stdout)
+            self.assertEqual(r_sass.stdout.count("LOP3.LUT"), 30, msg=r_sass.stdout)
+            self.assertEqual(len(re.findall(r"\bPOPC\b", r_sass.stdout)), 6, msg=r_sass.stdout)
+            self.assertEqual(len(re.findall(r"\bLDL\b", r_sass.stdout)), 0, msg=r_sass.stdout)
+            self.assertEqual(len(re.findall(r"\bSTL\b", r_sass.stdout)), 0, msg=r_sass.stdout)
 
             # 5. Dump AVX-512 C11 header, compile with -Wall -Wextra -Werror, and execute all 65,536 words!
             r_avx = subprocess.run(

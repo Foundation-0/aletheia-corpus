@@ -5922,3 +5922,125 @@ Chronological ledger of adversarial verification audits performed by `verifier` 
   - **Blocker `B1` (`silisense/contention.py:63-70, 139-154, 878-883`):** Energy policy bypassable end-to-end via `bind_receipt_with_environment -> json -> verify_bound_receipt` (accepted `metric_unit="W"/"mW"/"mJ"/"mJ/token"`, `"45.2 W"`, `"45200 mW"`, `"0.0452 kWh"`, `"1.2 J/tok"`, keys `power`, `avg_power`, `power_mw`, `tdp_w`, `kwh`, `mwh_per_tok`, `energy_mj`, `energy_j`, `pkg_w`, `mJ.per.tok`, plus in-memory tuples/non-dict containers).
   - **Blocker `B2` (`silisense/contention.py:929-955`):** Threshold shopping breaks contention-band stratification (`contention_band_key` & `compare_bound_receipts` omit `thresholds` equality check, allowing contended load with loosened thresholds to compare as `COMPARABLE_SAME_BAND` `'quiet_ac'` `'65/102'`).
   - **Advisories `A1`–`A5` & Passing Gates:** `A1` missing env range/median<=max/closed-schema checks (`:788-831`), `A2` unused `FORBIDDEN_ENERGY_KEYS` (`:52`), `A3` `compute_spread_stats_q` lacks `n>=3` & `NaN` raises raw `ValueError`, `A4` `sanitize_proc_name` path-arg trailing segment (`:132`) & live `test_07` CLI host dependency (`:743-749`), `A5` pre-existing `origin/main` README `78-79`. Passing gates (`28/28 PRE == POST`, `DIRTY=0, PYC=0, ELF=0`): `24/24 OK ×3 -I` (`4bb18414...`, `81ce3332...`), `129/129 = 100.0%` mutate (both default & `--guards require_ok`), `32` `BoolOp`, `audit-check PASS` (`28` files), `2/2 git merge-tree RC=0` (`origin/main` `6aa8a2ad...`, `origin/pr-6` `761893ba...`).
+| `PREREG-W19-AMENDMENT2` | `2026-11-26` | `SEAT-0: Aletheia Scholar Chair, Method Steward & Live Epistemic-Web Interposer for Trans-Historical Operator Socratic Seminar (7-Seat Bidirectional Bridge + Arm A+ vs Arm A- Ablation)` | `notes/portals_wave19_2026_11_26/PREREG_W19_AMENDMENT2_ALETHEIA_SCHOLAR_SEAT.md` (`sha256=0afbe97519b87aef1f0688debb1b381195c2df7aad770a57d5f066a120761007`) | `PREREGISTERED` (`SOP-12` amendment without mutating PREREG-W19/AMENDMENT1; adds SEAT-0 with live EPISTEMIC_WEB_INDEX/RAG interposition, Law 1-5/2b counterexample steelmanning, S150-G5 bidirectional pollination gate, and matched Arm A+ vs Arm A- control) |
+| `PREREG-W20` | `2026-11-26` | `90-Minute Authorized Open-Room Multi-Modal Sensor Window (Visible + Near-IR + 4ch 48kHz Passive Mic + Dual Fans/Thermal + Hinge/RF) x Global Historical Exact-Operator Interposition (Track S151 / EXP-Q38a..c)` | `notes/portals_wave20_2026_11_26/PREREG_W20_OPEN_ROOM_SENSOR_HISTORICAL_INTERPOSITION.md` (`sha256=5afbdf43e53669268ab9b6c7896a3565a5e9af3e12a7ff559290524ea2fd725b`) | `PREREGISTERED` (`04:30:07-06:00:07 CST` PI-authorized window; hard shutoff <= 05:45 CST; 100% passive, zero raw frames/audio/SSIDs/MACs saved, anonymized mathematical invariants only in chmod-700 local cache, zero laptop energy claims) |
+
+
+### Cross-Architecture External Audit — `AUDIT-ALETHEIA-WAVE11-15-DELTA` (`Foundation-0/aletheia`, `feat/evidence-tracks-s121-s124-s127 @ 6d233c64`, `#3600`)
+- **Timestamp (UTC):** `2026-11-26T10:33:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-ALETHEIA-WAVE11-15-DELTA.md`
+- **Verdict:** **`PASS`** (with `2` minor polish advisories; across `opencode v2.4.1 -m opencode-go/kimi-k3.1-pro` & `hermes v0.23.4` + direct PyTorch-venv & torch-free router verification)
+- **Key Findings & Gate Summary:**
+  - All prior `B1`–`B3` & `A1` from `#3562` verified **CLOSED**: `0` collaborator `@` handles, `0` literal `CS-\d\d` tokens, explicit host-qualified mutation documentation, live `-W error` child forwarding probe (`WARN_RAISED=yes`, `sys.warnoptions == ['error']`), `5` updated file SHA-256s match `HEAD` blobs.
+  - All executed gates PASS (`745/745 PRE == POST`, `DIRTY=0`, `PYC=0`, `ELF=0`): `6/6 OK ×3 -I` (`2.665s`/`2.687s`/`2.601s`), `204/204 OK ×3 -I` (`b0964f9c...`, `13/13` R5 self-check), **`bench_gegenbauer_vs_monomial_attn.py` mutate `17/17 = 100.0% PASS` (PyTorch venv)** & `13/17 = 76.47%` (torch-free), dual `audit-check PASS` (`30`f + `1`f, `safety_findings_count: 0`), `git merge-tree origin/main RC=0` (`5e6af0b4...` / `2af7ce27...`), `0` `mJ/tok` claims.
+  - **Advisories (`A1`–`A2`):** `A1` `REPORT_S122_XPI_GEGENBAUER_ATTN.md:5` unqualified `17/17` shorthand; `A2` `CS08_PARAM_MISMATCH` / `cs08_param_counts` identifier at `bench_gegenbauer_vs_monomial_attn.py:143,148`.
+
+### Cross-Architecture External Audit — `AUDIT-FNS-FORK-EXT` (`Moissanite-Labs/fractal-neural-synthesis`, `feat/su2-procedural-transport-and-s73-audit @ 0a29666d`, `#3596` / `#3601(2)`)
+- **Timestamp (UTC):** `2026-11-26T10:33:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-FNS-FORK-EXT.md`
+- **Verdict:** **`NEEDS_FIX`** (`1` doc-integrity blocker `B1` + `3` advisories; all executable gates PASS across `opencode v2.4.1 -m opencode-go/kimi-k3.1-pro` & `qwen 0.28.4 -m qwen4-max` + direct verification)
+- **Key Findings & Gate Summary:**
+  - **Blocker `B1` (`contrib/su2_procedural_transport/README.md:39`):** Claims `59,428` verified rollbacks whereas summing `checkpoint_16b_rollbacks_executed` in pinned `results_su2_transport_and_s73.json` yields **`59,358`** (`A5 = 29,409`, `S3 = 29,949`, `Δ = -70`); all `0.0` max-drift claims hold.
+  - **Executable & Isolation Gates PASS (`443/443 PRE == POST`, `DIRTY=0`, `PYC=0`, `ELF=0`):** Purely additive `5` files (`+4,045/-0`), `isPrivate == false`, BSL-1.1 / `TR 2026/016285` clean-room compatible, pure-$\mathbb{Q}$/log-free verifier AST (`0` floats/`log`/bare `assert`), `9/9` `-I` runs (`sha d7248724...`), **`88/88 = 100.0%` mutate (both default & `--guards require_ok`)**, **`14/14` AST `BoolOp`**, `audit-check PASS`, `git merge-tree origin/master RC=0` (`a972b4d7...`), `CPU_ONLY_NO_LAPTOP_ENERGY_CLAIMS`, honest Law-4 (`FALSIFIED` S7.3 `0/3`, zoom-matched caveat scoped).
+  - **Advisories (`A1`–`A3`):** `A1` `su2_procedural_transport_verify.py:648-649` standalone monotonicity total counts unpinned (runner cross-check closes live); `A2` `test_su2_procedural_transport_r5.py:4` mentions `--guards require_ok`; `A3` `README.md:3` could name BSL-1.1 / `TR 2026/016285` explicitly.
+
+
+### Cross-Architecture External Audit — `AUDIT-HOLOSPHERE-PR5-R2-DELTA2` (`Moissanite-Labs/holosphere#5`, `feat/holosphere-v3-e2e-cuda-engine @ e1b3d87c`, `#3599`)
+- **Timestamp (UTC):** `2026-11-26T10:37:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-HOLOSPHERE-PR5-R2-DELTA2.md`
+- **Verdict:** **`NEEDS_FIX`** (`3` remaining re-signed energy-guard bypasses `B1`–`B3`; all prior `233+` payloads & all executable gates `PASS` across `claude 2.1.332` & `grok 1.0.92 -m grok-4.7-build-fast` + direct router execution)
+- **Key Findings & Gate Summary:**
+  - **Prior Gaps Closed & Gates PASS (`PRE == POST`, `DIRTY=0`, `PYC=0`, `ELF=0`):** Strict-FF `+1` DCO commit (`0` `.cu` diff lines), all `233+` prior payloads rejected (`E2E_ENERGY_POLICY`), `33/33 OK ×3 -I` (`8c0cf8e6...`), byte-identical `make cuda-verify-e2e` across both Pythons (`6d3e0849...`), **`e2e_engine.py` mutate `125/125 = 100.0% PASS` (default & `--guards require_ok`)**, **`e2e_inference.py` mutate `11/11 = 100.0% PASS` (default & `--guards require_ok`)**, `audit-check PASS` (`5/5` Lean clean), `2/2 git merge-tree RC=0` (vs `origin/main` `e4fe2bb3...` & vs PR #4 local `holosphere-issue4-followups` `54b885a9...`).
+  - **Blockers `B1`–`B3` (`holosphere/e2e_engine.py:56-71, 388-409`):** Re-signed Zone-B/training/inference/`ptxas` receipts bypass `_has_forbidden_energy_claim` via (`B1`) omitted keys (`power_mw`, `kwh`, `energy_j`, `energy_mj`, `avg_power`, `j_per_tok`, `uJ_per_tok`, `tdp`), (`B2`) omitted unit strings (`"45.2 W"`, `"45W"`, `"0.001 J/tok"`, `"0.5 kWh"`, `"45.2 mW"`, `"12.5 joules"`, `metric_unit="W"`), and (`B3`) untyped allowlisted `_ZONE_B_ALLOWED_TELEMETRY_PATHS` accepting arbitrary dicts/lists/strings under `start_gpu_telemetry.power_draw_w = {"note": "45.2 W"}`.
+  - **Advisory `A1`:** Older pre-e2e scorecard rows (`README.md:68,70-71`, `holosphere/kernels/csrc/README.md:16,22`) still cite `0.4105`/`1.431`/`0.989` `mJ/tok`.
+
+### Cross-Architecture External Audit — `AUDIT-ALETHEIA-R13B-DELTA3` (`Foundation-0/aletheia`, `feat/r13b-bv-decide-and-manifest-hardening @ 3c557e82`, `#3609`)
+- **Timestamp (UTC):** `2026-11-26T10:37:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-ALETHEIA-R13B-DELTA3.md`
+- **Verdict:** **`PASS`** (zero working bypasses across `96` live `Lean 4.36.0` probes; `4` non-blocking advisories `A1`–`A4`; across `claude 2.1.332` & `vibe 3.1.4 --model zai-glm-5-3` + direct router execution)
+- **Key Findings & Gate Summary:**
+  - **Zero Live Bypass Rate:** `70` live sources + `4` log lines (`vibe`) & `26` probes + transitive `.olean` closure (`claude`) confirm all prior blockers/advisories (`E1`/`C3`/`B1`/`B3`/`B4`/`B5`/`B6`/`A1'`/`A2'`/`D1`/`D2`) CLOSED; PR #34 & PR #35 rebase invariants intact.
+  - **All Gates PASS (`724/724 PRE == POST`, `DIRTY=0`, `PYC=0`, `ELF=0`):** `253/253 OK ×3 -I` (`13/13` R5, normalized stdout `8fe5ead4...`), `aletheia/lean_r13b.py` mutate **`18/18 = 100.0% PASS` (default & `--guards require_ok`)**, `M036/M037` tests present & green (`tests/test_lean_r13b_r5.py:832-866`), `3/3` `audit-check PASS`, `2/2 git merge-tree RC=0` (`9ed777ff...` vs `origin/main`, `22ebb998...` vs Wave 11-15 `6d233c64`).
+  - **Advisories `A1`–`A4`:** `A1` dead shadowed lexer tables (`aletheia/audit_check.py:884-922, 981-1003`, `:907` omits `'`); `A2` `#check«x»'"'+"` scanner blind spot (`lean_r13b.py:128,152`, non-exploitable since `lean rc=1`); `A3` ASCII-only `_LEAN4_GUILLEMET_IDENT_RE` (`:759`); `A4` all-or-nothing dual projection under non-Init mode & C-style comment stripping note.
+
+
+### Cross-Architecture External Audit — `AUDIT-FNS-FORK-DELTA` (`Moissanite-Labs/fractal-neural-synthesis`, `feat/su2-procedural-transport-and-s73-audit @ bdbd568a`, `#3628`)
+- **Timestamp (UTC):** `2026-11-26T10:44:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-FNS-FORK-DELTA.md`
+- **Verdict:** **`PASS`** (Ready to push & open PR; `0` blockers; `2` optional polish advisories; across `opencode v2.4.1 -m opencode-go/kimi-k3.1-pro` & `vibe 3.1.4 --model deepseek-v4-1-flash-1017` + direct router verification)
+- **Key Findings & Gate Summary:**
+  - Closed `B1` (`README.md:39` updated `59,428` -> `59,358`, exact sum `A5=29,409 + S3=29,949`), `A3` (`README.md:3` `BSL-1.1 / TR 2026/016285`), and `A2` (`test_su2_procedural_transport_r5.py` removed `--guards require_ok`).
+  - Verified all `5` SHA-256 digests (`README.md 0f5d9cbd...`, `test_su2_procedural_transport_r5.py 2c24654a...`, unchanged verify/runner/json), strict 5-file additive diff (`+4,045/-0`), DCO signature, `git merge-tree origin/master HEAD RC=0` (`78621ad6...`), `9/9` `-I` isolated parity (`0 B` R5 stdout, `d349b93d...` verify, `d7248724...` receipt), **`88/88 = 100.0%` mutate (default & `--guards require_ok`)**, `14/14` `BoolOp` `And`/`Or`+subcondition kills, `audit-check PASS` (`safety_findings_count: 0`, `leak_count: 0`), and `443/443 PRE == POST` (`DIRTY=0, PYC=0, ELF=0`).
+  - **Advisories (`A1`–`A2`):** `A1` benign generic `R5_SU2_FAIL`/`BoolOp`/`mutants` wording in `test_su2_procedural_transport_r5.py` (`0` safety leaks); `A2` standalone `validate_certificate` unpinned monotonicity counts (`:648-649`, closed by runner SHA cross-check).
+
+### Continual Hyperspheric Fold Pass 54 (`S^3` Epistemic Integration) — Session Cartography, Epistemic Web, Hybrid RAG & Value-Capture Gate (`#3596`–`#3653`, `@session-cartographer`)
+- **Timestamp (UTC):** `2026-11-26T10:59:00Z`
+- **Epistemic Web & Hybrid RAG State:**
+  - `cartography/EPISTEMIC_WEB_INDEX.json` (`index_sha256 = 468afaf6779b25e5e2934a7324935915f0689d98ad936eb8762a4aafd482c7cc`): **`780` public nodes** (`0` private/host-path leaks).
+  - `cartography/epistemic_rag.sqlite` (`graph_sha256 = 39908142cf9dd4d98aed97163ab7e13d964abd3b84f48667311a66f16f524ad1`): **`833` typed nodes**, **`11484` rational-weighted edges**, `dense_model = multilingual-e5-small` (`Recall@5 = 87.50%` Hybrid / `91.66%` Stage-1, `24/24` lexical-smuggle decoys rejected).
+- **Folded Scope:** Portals `160–162` (`PREREG-W18` `1440fa5f...`, `PREREG-W19` `45b69817...` + `AMENDMENT1` `f84d4514...` + `AMENDMENT2` `0afbe975...`, `PREREG-W20` `5afbdf43...` -> `107/107` `EXP-Q*` rows), `22` public PRs merged today (`silikernels#8 @ 7f7932f7`, `aletheia#35/#34/#32`), live Ready PRs `Foundation-0/aletheia#120 @ 6d233c64`, `Foundation-0/aletheia#121 @ 3c557e82`, & upstream `pCwOrM/fractal-neural-synthesis#9 @ bdbd568a` (`#3650`), `Foundation-0/aletheia-corpus#1 @ 85328f62` (`5,158` files `#3622`), staged `continuum-periodic-table-invariants @ dfa9c94c` (`6/6 merge-tree RC=0`, `75/75` mutate `#3651`) & `silisense-s128 @ eee65c07` (`142/142` mutate `#3646`), completed `Tracks S126-R2 / S130 / S132b / S140 / S141 / S143 / S144 / S145 / S146 / S147 / S148-S1 / S150`, live 7-Seat Multi-Architecture *Bayt al-Ḥikma S³* Pilot 1 (`#3645`), & live 90-min passive sensor `Track S151` (`#3639`) (`0` uncontrolled laptop energy claims, `0` `BSL-1.1` cross-copies, `0` personal-path leaks).
+- **Prefix Locks & CS-25:** `31/31` `cartography/frontier_portals.md` prefix locks intact (`772,377` B `c7cb32b0...` -> `782,559` B `00dedff45ceb91c0...` -> `784,821` B `ca9706c7126aa38e...`); `VALUE_CAPTURE_LEDGER.json` `v1.2.35` (`214,572` B, `90c9405ae06c28d6...`) passes `tools/aletheia_value_capture_audit.py --json` ×3 `-I` (`status = "PASS"`, `total_violations = 0`, `107/107` queue items).
+
+
+### Cross-Architecture External Audit — `AUDIT-CONTINUUM-PERIODIC-TABLE-EXT` (`Foundation-0/continuum`, `feat/cross-civilizational-periodic-table-of-invariants @ dfa9c94c`, `#3651`/`#3652`)
+- **Timestamp (UTC):** `2026-11-26T11:16:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-CONTINUUM-PERIODIC-TABLE-EXT.md`
+- **Verdict:** **`NEEDS_FIX`** (`3` Blockers `B1`–`B3` + `4` Advisories `A1`–`A4`; across `vibe 3.1.4 --model mistral-large-4-0`, `vibe 3.1.4 --model zai-glm-5-3-flash`, `opencode -m opencode-go/gpt-6-luna` + direct router verification; all `61/61` math checks & `75/75` mutate PASS)
+- **Blockers Found (`0` Push):**
+  - **`B1` (`verify_periodic_table_invariants.py:68`, `periodic_table_of_invariants.json:90,198`):** `PROVENANCE_DIGESTS["primary_heritage_engines_cert"]` (`d0d2e98a...dfd8eeb7c`) is **63 hex chars instead of 64**!
+  - **`B2` (`README.md`, `periodic_table_of_invariants.json`, `verify_periodic_table_invariants.py`):** Exposes internal tags `AUDIT-002/004/008R/018/019`, cites missing `continuum.md`, and uses undefined internal jargon `"SFU-free"` on `PT-08`.
+  - **`B3` (`verify_periodic_table_invariants.py:769-816`):** `validate_certificate` & `validate_periodic_table` check self-computable `canonical_sha256` without enforcing 64-hex digest format, entry cross-consistency, unique `entry_id`, allowed `morphism_grade`, or equality with recomputed `build_*()` (`REPRO_CERT_FORGERY_ACCEPTED=True`, `REPRO_TABLE_FORGERY_ACCEPTED=True`).
+- **Passing Infrastructure Gates:** `62/62` independent from-scratch math checks, `3`-mode `-I` parity (`0 B` test stdout; verifier SHA `bb0ae54d...`), `75/75` `aletheia mutate`, `aletheia audit-check PASS` (`0` leaks/bare asserts/`__pycache__`), and `13/13` `git merge-tree --write-tree RC=0`.
+
+
+### Cross-Architecture External Audit — `AUDIT-226-HOLOEMIT-DELTA` (`Track S126: HoloEmit`, `#3653`)
+- **Timestamp (UTC):** `2026-11-26T11:20:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-226-HOLOEMIT-DELTA.md`
+- **Verdict:** **`PASS`** (`0` Blockers; `4` Optional Advisories `A1`–`A4`; Ready for `SOP-14` Public Release; across `vibe --model mistral-large-4-0`, `vibe --model zai-glm-5-3-flash`, `opencode -m opencode-go/gpt-6-luna` + direct live verification)
+- **Verified Closures & Gates:** `B1` (`ptxScratchReg = %r31`, `checkBudget`/`applyAllocInsn_noScratch`, `shlB32Reg` scratch model, `ptx_r31_scratch_clobber_rejected`), `B2` (`renderPTXFunction` `%r0..%r30` zero-init, `%rd<1>`/`%p<1>`), `F1`/`F2`/`A1`–`A3` (`a16_clean_codeword_exact` 16-lane quantification, fail-closed `/opt/cuda/bin/{ptxas,cuobjdump}` guards); `test_s126_live_toolchain_silicon.py` **`1/1 OK (92.048s, RESIDUE=0)`**, `3`-mode `-I` parity (`5/5 OK ×3`, verify SHA `70dd35ea...`), **`56/56 = 100.0%` `aletheia mutate`**, `audit-check --lean-audit PASS` (`16` files, `8` `.lean`), `16/16` SHA-256 match.
+
+
+### Cross-Architecture External Delta Audit — `AUDIT-CONTINUUM-PERIODIC-TABLE-DELTA1` (`Foundation-0/continuum`, `feat/cross-civilizational-periodic-table-of-invariants @ 73ebf5bf`, `#3667`)
+- **Timestamp (UTC):** `2026-11-26T11:32:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-CONTINUUM-PERIODIC-TABLE-DELTA1.md`
+- **Verdict:** **`PASS`** (`0` Blockers, `0` Advisories — Ready to Push & Open Ready PR; unanimous across `opencode -m opencode-go/gpt-6-luna` & `grok -m grok-4.7-build-fast` + direct router gate verification)
+- **Verified Closures & Gates:** `B1` (`is_hex64()`, valid 64-hex `d0d2e98a6469ae6fff7954cb8b8bfd7222a2d6a549ad17bdd59d669dfd8eeb7c` across code/JSON), `B2` (`0` `AUDIT-*`/home-path/`continuum.md`/secret/`"SFU-free"` leaks), `B3` (`validate_certificate` & `validate_periodic_table` strict equality against freshly recomputed `build_*()` + R5 negative tamper tests with recomputed `result_sha256`), `A1`–`A4` (`16` cataloged entries / `61` checks vs `10` digests, `schur_3x3_elim_last` shape/pivot guards, `zu >= 4740`, dimensionless `dougong_loop_area`, mutually exclusive CLI group, unconditional JSON match); `3`-mode `-I` parity (`0 B` test stdout ×3, `result_sha256=a5ac291c...` ×3), **`145/145 = 100.0%` `aletheia mutate`**, `audit-check PASS`, `6/6 git merge-tree RC=0`, `5/5` SHA-256 match (`DIRTY=0, PYC=0`).
+
+
+### Cross-Architecture External Audit — `AUDIT-ALETHEION-EXOSKELETON-EXT` (`Foundation-0/aletheion`, `feat/hyperspheric-exoskeleton-hud @ 651ffcd1`, `#3663`)
+- **Timestamp (UTC):** `2026-11-26T11:32:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-ALETHEION-EXOSKELETON-EXT.md`
+- **Verdict:** **`NEEDS_FIX`** (`5` Blockers `B1`–`B5` + `6` Advisories `A1`–`A6` across `opencode -m opencode-go/gpt-6-luna`, `vibe --model mistral-large-4-0`, `vibe --model zai-glm-5-3-flash` + direct router reproduction)
+- **Blockers Found (`0` Push):** `B1` energy-policy filter misses `Cf` zero-width (`45.2\u200bW`, `45.2 k\u200bW`), spelled prefixes (`45.2 kilowatts`), separators/unit-first/e-notation (`45.2-W`, `45.2 [W]`, `W: 45.2`, `W`, `3.9e2 W`), prose (`70% less energy`), compact compound keys (`totalenergyreduction`, `avgpowermw`), and non-str `unit` dicts (`{"unit": {"name": "kW"}}`); `B2` raw `TypeError`/`AttributeError` (`validate_knee_ladder(None,None)`, `simulate_hysteresis_vs_bangbang(None)`, `summarize_board_and_members([123])`, Panini unhashables); `B3` `validate_hud_snapshot` accepts invalid `hyperspheric_web` string -> `render_screenpad_panel` crashes `TypeError`; `B4` `summarize_epistemic_web_index` accepts non-hex `"z"*64` `index_sha256`; `B5` unbounded `bytearray(m*n)` (`count_sona_torus_cycles(10**10,10**10) -> OverflowError`) & recursive `build_khipu_tree_checksum(depth=1500) -> RecursionError`. Passing baseline: `6/6 OK ×3 -I`, `audit-check PASS`, `4/4 merge-tree RC=0`, `99/99` mutate (`DIRTY=0, PYC=0`).
+
+
+### Cross-Architecture External Delta Audit — `AUDIT-SILISENSE-S128-DELTA2` (`Moissanite-Labs/silisense`, `feat/host-contention-control-sentinel @ e7d28419`, `#3665`)
+- **Timestamp (UTC):** `2026-11-26T11:34:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-SILISENSE-S128-DELTA2.md`
+- **Verdict:** **`NEEDS_FIX`** (`3` Blockers `B1`–`B3` + `1` Documentation Fix `D1` + `4` Advisories `A1`–`A4` across `opencode -m opencode-go/gpt-6-luna` & `vibe --model deepseek-v4-1-flash-1017` + direct router reproduction)
+- **Closed & Confirmed Gates:** All `23/23` prior enumerated policy bypasses, `arm_name`/`metric_name`/`metric_unit` labels (`RECEIPT_ENERGY_POLICY`/`RECEIPT_METRIC_TYPE`), `thresholds` non-dict types in JSON (`ENV_THRESHOLDS_TYPE`), `7/7 OK ×3 -I` (`0 B` stdout), **`140/140 = 100.0%` `aletheia mutate`**, `audit-check PASS`, and `2/2 merge-tree RC=0` (`DIRTY=0, PYC=0`) **PASS**.
+- **Remaining Blockers & Doc Fix Found (`0` Push):** `B1` (`silisense/contention.py:261,275-279,1084,1380`) `verify_bound_receipt` / `verify_live_probe` accept pair-list `metadata=[["mJ_per_tok", 1.2], ["avgPower", 45.2]]` with recomputed hash (`SS_B1_PAIRLIST_META_ACCEPTED=True`); `B2` (`:1046,1056`) `bind_receipt_with_environment` leaks raw `TypeError`/`ValueError` on `metadata=[1, 2]/'ab'/45` and `repeat_values_q=None`; `B3` (`:162-173,242-245`) `_FORBIDDEN_ENERGY_VALUE_RE` misses terminal punctuation (`"45.2 W."`, `"45.2W!"`, `"W?"`); `D1` (`docs/HOST_CONTENTION_CONTROL.md:14,17,25,29`) documented `python3 -I -B -m silisense.contention` fails `ModuleNotFoundError`, `:14` lists `13/17` env keys, and clarify `validate_contention_thresholds(None)` defaults vs JSON `null` rejection.
+
+
+### Cross-Architecture External Delta Audit — `AUDIT-HOLOSPHERE-PR5-R2-DELTA3` (`Moissanite-Labs/holosphere#5`, `feat/holosphere-v3-e2e-cuda-engine @ 35924dc8`, `#3665`)
+- **Timestamp (UTC):** `2026-11-26T11:41:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-HOLOSPHERE-PR5-R2-DELTA3.md`
+- **Verdict:** **`NEEDS_FIX`** (`1` small blocker; across `opencode -m opencode-go/kimi-k3.1-pro` (`NEEDS_FIX`) & `grok -m grok-4.7-build-fast` (`PASS`, same residual flagged) + direct router reproduction)
+- **Closed & Gates:** prior `B1`–`B3` closed (`22/22` re-signed payloads rejected, allowlisted receipt shape clean), strict-FF single parent `dede69cb`, `0` `.cu` diff, `2/2 merge-tree RC=0`, `3`-mode `-I` parity, torch-venv `4/4` + `33/33` (`0` skips), **`119/119` + `11/11 = 100.0%` mutate** (torch venv), `audit-check PASS` (`79` files).
+- **Blocker `B1` (`holosphere/e2e_engine.py:85-96`):** terminal punctuation (`"45.2 W."`, `"45.2W!"`, `"W?"`) bypasses `_FORBIDDEN_ENERGY_VALUE_RE` (lookahead at `:89` omits `.!?`; bare-unit branch anchors `\s*$`).
+
+
+### Cross-Architecture External Delta Audit — `AUDIT-ALETHEION-EXOSKELETON-DELTA1` (`Foundation-0/aletheion @ 0bcb2a41`, `#3686`/`#3687`)
+- **Timestamp (UTC):** `2026-11-26T11:55:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-ALETHEION-EXOSKELETON-DELTA1.md`
+- **Verdict:** **`NEEDS_FIX`** (unanimous across `vibe --model deepseek-v4-1-flash-1017` & `grok -m grok-4.7-build-fast` + direct router reproduction)
+- **Closed:** original `B3`/`B4`/`B5` and all original `B2` probes (typed errors); `30/31` original `B1` payloads rejected by both validators with `0` false positives; `4/4 merge-tree RC=0`, `6/6 OK ×3 -I`, mutate `40/40 + 42/42 + 41/41`, `audit-check PASS`.
+- **Remaining:** `B1` `13/13` new payloads accepted by both validators (`"5 GW"`, `"5 kilo watts"`, `"15 watthours"`, `"5–W"`, `"joules per token"`, `"MJ per token"`, `"watt-hour"`, Cyrillic `"5 ԝ"`, `"45.2×W"`, …; reviewers add `"W12"`, `"15 TDP"`, `"12·W"`); `B2` raw `TypeError`/`AttributeError` from `summarize_board_and_members(...,None,None)`, `verify_panini_sivasutra_c1p(None)`, `inspect_rag_sqlite_hook(str)` (+ reviewer-reported `check_certificate_file(str)`, `max_depth=None`, non-ASCII digest in `compare_digest`).
+
+
+### Cross-Architecture External Audit — `AUDIT-BAYT-AL-HIKMA-HERITAGE-EXT` (`Foundation-0/bayt-al-hikma @ c03fd317`, `#3689`/`#3690`)
+- **Timestamp (UTC):** `2026-11-26T12:00:00Z`
+- **Report Artifact:** `verification/reports/AUDIT-BAYT-AL-HIKMA-HERITAGE-EXT.md`
+- **Verdict:** **`NEEDS_FIX`** (`vibe --model mistral-large-4-0` `PASS` with advisories; `grok -m grok-4.7-build-fast` `NEEDS_FIX`; router reproduced all blockers)
+- **Holds:** full-replay verifiers reject re-hashed tampering, `0` Lean shortcuts, all headline figures match pinned data, issues `#8`/`#9` accurate, `verify_all_standalone.py` bit-identical ×3 modes + `env -i`, R5 suites OK, `audit-check PASS` (`109` files), `2/2 merge-tree RC=0`.
+- **Blockers:** `B1` `98` added lines with internal `Track S…` codenames (`0` on `origin/main`); `B2` S89/S92 labelled `N0` in README/PREREG but certificates lock `N1`; `B3` `verify_certificate_dict(..., full_replay=False)` accepts a re-hashed S89 tamper (S92 likewise, reviewer-reported); `B4` README:118 claims offline Lean gating that `verify_all_standalone.py` does not perform.

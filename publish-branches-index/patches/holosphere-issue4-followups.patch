@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index 6cf5d05..5a3f01a 100644
+index 6cf5d05..b8c6222 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
 @@ -1,10 +1,13 @@
@@ -17,6 +17,17 @@ index 6cf5d05..5a3f01a 100644
  jobs:
    verify-cpu:
      runs-on: ubuntu-latest
+@@ -12,8 +15,8 @@ jobs:
+       matrix:
+         python-version: ["3.11", "3.12", "3.13"]
+     steps:
+-      - uses: actions/checkout@v4
+-      - uses: actions/setup-python@v5
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+         with:
+           python-version: ${{ matrix.python-version }}
+       - name: Install PyTorch CPU, setuptools, & HoloSphere (editable)
 @@ -21,7 +24,7 @@ jobs:
            python3 -m pip install --upgrade pip "setuptools>=77" numpy
            python3 -m pip install --index-url https://download.pytorch.org/whl/cpu torch
@@ -26,7 +37,7 @@ index 6cf5d05..5a3f01a 100644
          env:
            CUDA_VISIBLE_DEVICES: ""
            PYTHONDONTWRITEBYTECODE: "1"
-@@ -29,25 +32,62 @@ jobs:
+@@ -29,25 +32,64 @@ jobs:
            python3 -I -B tests/run_all.py
            python3 -I -O -B tests/run_all.py
            python3 -I -B -W error tests/run_all.py
@@ -60,8 +71,8 @@ index 6cf5d05..5a3f01a 100644
 +    runs-on: ubuntu-latest
 +    timeout-minutes: 15
 +    steps:
-+      - uses: actions/checkout@v4
-+      - uses: actions/setup-python@v5
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
 +        with:
 +          python-version: "3.12"
 +      - name: Cache Lean 4.36.0 toolchain
@@ -91,8 +102,10 @@ index 6cf5d05..5a3f01a 100644
 +          CUDA_VISIBLE_DEVICES: ""
 +          PYTHONDONTWRITEBYTECODE: "1"
 +          LEAN_DIR: ${{ runner.tool_cache }}/lean-4.36.0
++          LEAN_BIN_SHA256: "db7f559d05795e7af52e42bc966c90240a39dcb9712161c54c97afa546e20c00"
 +        run: |
 +          set -euo pipefail
++          printf '%s  %s\n' "$LEAN_BIN_SHA256" "$LEAN_DIR/bin/lean" | sha256sum -c -
 +          export PATH="$LEAN_DIR/bin:$PATH"
 +          lean --version
 +          lean --version | grep -Fq "version 4.36.0,"
@@ -120,18 +133,32 @@ index 9e471e5..84ca5a4 100644
 +	CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -I -B holosphere/kernels/ptxas_check.py \
 +		--verify-receipts --json
 diff --git a/README.md b/README.md
-index b559388..b078639 100644
+index b559388..da4d272 100644
 --- a/README.md
 +++ b/README.md
-@@ -55,6 +55,8 @@ Input x_t in S^{d-1}
+@@ -53,9 +53,11 @@ Input x_t in S^{d-1}
  
- HoloSphere retains **only** mechanisms that survived preregistered RTX 3080 (`mlos` Zone-B hardware-stamped) experiments and explicit falsification audits — and transparently documents every falsified hypothesis and structural obstruction in [`research/SCORECARD_S106_S114.md`](research/SCORECARD_S106_S114.md).
+ ## Verified Empirical & Formal Foundation (`S106–S114`, Honest Law-4 Scorecard)
  
-+> **Verification Scope Note:** The `51/51` pure-`Init` `Lean 4.36.0` proofs (`lean/`), the `128/128` vendored `silisense` `profile_sha256()` digests (`tests/fixtures/silisense_128_profile_digests.json`), and the offline `nvcc 13.4.92` `ptxas` zero-spill receipts (`make cuda-verify-ptxas`; locally re-compilable across all `40/40` kernels via `make cuda-build-all`) are mechanically checked in CI/locally. Live RTX 3080 runtime figures in the table below (including `148,382.09 tok/s`, `0.4105 mJ/tok`, `2.409×` / `3.022×`, `20.51` / `21.52 us/tok`, `46,468 tok/s`, `598.83 MiB`, `1.24e-14` compile parity, BER canary `0 / 16 / 0.0 / 1`, and `1.96e-7` vs FP64) are **author-reported GPU measurement claims**, not re-run in CPU CI and not bound by the offline `ptxas` receipts. `include/razor_abi_4byte_sys.h` (`Apache-2.0`) is **layout-compatible** with `Moissanite-Labs/silisense` (`MIT`, distinct include guard).
+-HoloSphere retains **only** mechanisms that survived preregistered RTX 3080 (`mlos` Zone-B hardware-stamped) experiments and explicit falsification audits — and transparently documents every falsified hypothesis and structural obstruction in [`research/SCORECARD_S106_S114.md`](research/SCORECARD_S106_S114.md).
++HoloSphere retains **only** mechanisms that survived preregistered RTX 3080 experiments (with `mlos` Zone-B receipts certifying **source binding and functional/determinism provenance only** — never controlled laptop energy or power) and explicit falsification audits — and transparently documents every falsified hypothesis and structural obstruction in [`research/SCORECARD_S106_S114.md`](research/SCORECARD_S106_S114.md).
+ 
+-| Track | Mechanism / Experiment | Literal Locked Verdict | Headline Verified Result (`WEIGHTS=0`, Zone-B Stamped) | Provenance |
++> **Verification & Energy Scope Note:** The `51/51` pure-`Init` `Lean 4.36.0` proofs (`lean/`), the `128/128` vendored `silisense` `profile_sha256()` digests (`tests/fixtures/silisense_128_profile_digests.json`), and the offline `nvcc 13.4.92` `ptxas` zero-spill receipts (`make cuda-verify-ptxas`; locally re-compilable across all `40/40` kernels via `make cuda-build-all`) are mechanically checked in CI/locally. Live RTX 3080 Laptop (`GA104M`) runtime figures in the table below (including `148,382.09 tok/s`, `2.409×` / `3.022×`, `20.51` / `21.52 us/tok`, `46,468 tok/s`, `598.83 MiB`, `1.24e-14` compile parity, BER canary `0 / 16 / 0.0 / 1`, and `1.96e-7` vs FP64) are **author-reported GPU measurement claims**, not re-run in CPU CI and not bound by the offline `ptxas` receipts. **Uncontrolled Laptop Telemetry Exclusion:** `mlos` Zone-B receipts certify source binding and functional/determinism provenance only — never controlled energy or power; any pre-existing RTX 3080 Laptop (`GA104M`) `mJ/tok` / `W` readings retained in historical table rows below (specifically `S117` `0.4105 mJ/tok` and `S114` `1.431 mJ/tok` / `-40.1%` `mJ/tok`) are **uncontrolled mobile-GPU laptop telemetry**, explicitly excluded from Zone-B certificates and not claimed as controlled energy measurements. `include/razor_abi_4byte_sys.h` (`Apache-2.0`) is **layout-compatible** with `Moissanite-Labs/silisense` (`MIT`, distinct include guard).
 +
- | Track | Mechanism / Experiment | Literal Locked Verdict | Headline Verified Result (`WEIGHTS=0`, Zone-B Stamped) | Provenance |
++| Track | Mechanism / Experiment | Literal Locked Verdict | Headline Verified Result (`WEIGHTS=0`, Zone-B = Source & Determinism Provenance Only) | Provenance |
  | :--- | :--- | :---: | :--- | :--- |
  | **`S106 H6c`** | Native Hopf-$S^3$ coupled quaternion residual (`0` extra params) | **`CONFIRMED`** | **`-11.5%` Val BPB** (`2.6612` & `2.6197` vs flat `2.9348` & `3.0295`) at exact `10,818,432`-param parity; even 3-bit PTQ Hopf (`2.663`) beats FP32 flat (`2.982`). *(Caveat: unfused eager ops `2.57×` slower — motivating HoloSphere fusion.)* | `Foundation-0/aletheia#102` |
+ | **`S107 H7b`** | Path-ordered $SU(2)$ holonomy scan (`T=512` train $\to$ `T=2048` zero-shot) | **`PARTIAL`** | **`-7.37%` (`z=-13.32`)** `4×` `T=2048` BPB vs `RoPE-2D-nGPT`, **`-8.13%`** vs `Block4-RandOrtho`, **`-15.38%`** vs `RoPE-2D-Std`, **`-4.93%`** vs `LieRE-4D` (`N0`). *(Eager `3.913×` slowdown & QK-only $S_3/A_5$ floor motivated `H14a`/`H14c`!)* | `Foundation-0/aletheia#105` |
+@@ -67,7 +69,7 @@ HoloSphere retains **only** mechanisms that survived preregistered RTX 3080 (`ml
+ | **`lean/`** *(5 pure-`Init` modules)* | Pure-`Init` `Lean 4.36.0` Algebraic, Chunk32, SECDED, Spinor-Barrington, & Cross-Spine Proofs | **`51/51` In-Repo `VERIFIED`** | **`51/51`** public theorems (`HoloSphereInvariants` `#1–#36`, `HoloSphereCellOpInvariants` `#37–#40b`, `HoloSphereConvergenceTheorems` `#41–#45`, `HoloSphereSpinorBarrington` `#46–#48` w/ `#46` **zero-axiom `[]`**, `HoloSphereCrossSpineBridges` `#49–#50`; `0` Mathlib, `0` `Classical.choice`, `0` `sorryAx`, `0` warnings). | `lean/` |
+ | **`S117` + `S118` + `S119` + `S120`** | Chunk32 Woodbury Ops + `W10-OBS-61` `HMMA.16816` + `16`-Warp `d=512` CellOp `.sys` Canary + `2I` Spinor-Barrington + Cross-Spine Bridges | **`40/40` `0 B`-Spill Kernels + Live Zone-B** | Live RTX 3080 (`sm_86`) `d=512, L=12`: **`W10-OBS-61` `HMMA.16816` backward `148,382 tok/s` (`220.84 ms`, `2.409×` over Choice B, `0.4105 mJ/tok`)**; V3 `d=512` CellOp **`20.51 us/tok`** / **`21.52 us/tok`** E2E (`0`-`POPC` dual-SWAR, `0 B` tied `FWHT_256 × bent4`, **`16/16` live `.sys` BER canary `0.0` bit-exact**, `0` clean PCIe writes, `1/1` DED); `include/razor_abi_4byte_sys.h` (UB-free `64 B` `.sys` ABI + `48/48` upper-bit closure); `holosphere/barrington_su2.py`; `holosphere/bridges.py`. | [`Moissanite-Labs/silisense`](https://github.com/Moissanite-Labs/silisense) · [`ahrazzle/holosphere-v2-cayleysu2-15m`](https://huggingface.co/ahrazzle/holosphere-v2-cayleysu2-15m) |
+ | **`S114` (`H14a` + `V2`)** | Fused `sm_86` `SU(2)` Holonomy + `Cayley2x2` + `cayley_su2` | **`H14a CONFIRMED` + `V2` Live** | **`27/27` `0 B`-spill `sm_86` kernels**: **`0.6313×` `RoPE-2D-nGPT`** (`71.57 ms`, **`-13.4%` VRAM**, **`-40.1%` `mJ/tok` at `1.431 mJ/tok`**, `6.35×` vs eager `H7b`); `Cayley2x2` **`9.77×`**, `Hopf-S^3+Cayley2x2` **`28.58×`**; measured FP32 parity `<= 5.87e-6` (V1 fiber-major `348.37 GB/s` = `97.69%` Triad; V2 zero-permute `329.40 GB/s` = `92.37%` Triad). | `Moissanite-Labs/silikernels#3` |
+-| **`S114` (`H14b`)** | Equal-Wall-Clock (`CS-08`) + Equal-Step `15M` Showdown (`7` arms × `3` seeds) | **`CONFIRMED`** | **`3/3` unlooped `HoloSphere-V2` arms pass ALL gates (`C1/C2/C3`)**: **`#1` SFU-free `CayleySU2`** **`-11.31%`** Eq-WC `T=2048` (`t=-15.43, p_t=0.00418`; **`-20.16%`** vs `RoPE-2D-Std`), **`-4.80%`** Eq-WC `T=512` (`p_t=0.00228`), **`0.80×`** `mJ/tok`; **`#2` `Stage1a-Cayley2x2`** **`-10.81%`** (`p_t=0.00155`, **`#1` Eq-Step `-7.40%` `p_t=0.000079`**); **`#3` `SU2-Unlooped`** **`-10.00%`**, **`0.76×`** `mJ/tok`. `RoPE+MarkovMTP8` control `+0.66%` (zero MTP confound). | `research/SCORECARD_S106_S114.md` |
++| **`S114` (`H14b`)** | Equal-Wall-Clock (`CS-08`) + Equal-Step `15M` Showdown (`7` arms × `3` seeds) | **`CONFIRMED`** | **`3/3` unlooped `HoloSphere-V2` arms pass ALL gates (`C1/C2/C3`)**: **`#1` SFU-free `CayleySU2`** **`-11.31%`** Eq-WC `T=2048` (`t=-15.43, p_t=0.00418`; **`-20.16%`** vs `RoPE-2D-Std`), **`-4.80%`** Eq-WC `T=512` (`p_t=0.00228`); **`#2` `Stage1a-Cayley2x2`** **`-10.81%`** (`p_t=0.00155`, **`#1` Eq-Step `-7.40%` `p_t=0.000079`**); **`#3` `SU2-Unlooped`** **`-10.00%`**. `RoPE+MarkovMTP8` control `+0.66%` (zero MTP confound). | `research/SCORECARD_S106_S114.md` |
+ | **`S114` (`H14c`)** | Full Covariant $(Q,K,V)$ + $\Pi_t^{-1} O_t$ on Non-Abelian $S_3$ / $A_5$ (`5` arms × `3` seeds) | **`FALSIFIED`** | `Full-Covariant-QKV` ranked **`#1/5` on $S_3$ (`35.30%` OOD, `+15.81 pp` vs `RoPE` `p_t=0.00943`)**, below locked `>= 50%` gate (`+4.24 pp` vs `QK-Only`); $A_5$ remained near chance (`2.58%` vs `2.42%` `RoPE`). Directly confirms the **softmax convex-hull group-closure obstruction**. | `research/SCORECARD_S106_S114.md` |
+ 
+ ---
 @@ -102,6 +104,10 @@ make bench-cpu
  
  # Verify all 51 pure-Init Lean 4.36.0 invariants across 5 modules (requires lean 4.36.0)
@@ -172,14 +199,16 @@ index 25f7e2c..ac6400f 100644
          "sass_HMMA_16816": hmma,
          "sass_IDP4A": idp4a,
 diff --git a/holosphere/kernels/csrc/README.md b/holosphere/kernels/csrc/README.md
-index 0e3045c..9410de2 100644
+index 0e3045c..0b5e401 100644
 --- a/holosphere/kernels/csrc/README.md
 +++ b/holosphere/kernels/csrc/README.md
-@@ -11,7 +11,7 @@ This directory hosts **40 bare-metal zero-spill NVIDIA Ampere `sm_86` CUDA/PTX k
+@@ -10,8 +10,8 @@ This directory hosts **40 bare-metal zero-spill NVIDIA Ampere `sm_86` CUDA/PTX k
+ ## Track S117 Full-Stack Collapse & Razor `.sys` Canary (`holosphere_h256_chunk32_sm86.cu`)
  
  - **Zero-Spill Gate (`ptxas_s117_zero_spill_receipt.json`):** **`11/11` kernels `0 B` stack / `0 B` spills** (`LDL: 0, STL: 0, ATOMG_GPU: 0, MEMBAR_GL: 0, IDP4A: 16, IMMA_16832: 6, RED_SYS: 2, MEMBAR_SYS: 2`).
- - **Single-CTA `16`-Warp `d_model = 512` V2 CellOp (`s117_uniform_cell_16warp_d512_v2_sm86`):** `48` regs, `16,040 B` SMEM, `0` cross-CTA barriers; live RTX 3080 (`GA104M`) **`26.23 us/tok`** CellOp-only and **`27.43 us/tok` / `0.989 mJ/tok`** full E2E with `0 B`-VRAM tied `FWHT_256 x bent4` LM head (`1.83e-7` parity vs FP64 dense) + double-buffered inline `[16, 11, 4]` LSB SECDED `.sys` BER canary (**`0` clean PCIe writes, `16/16` SEC `0.0` bit-exact across all `512` hidden floats & `256` logits, `1/1` DED flagged**).
+-- **Single-CTA `16`-Warp `d_model = 512` V2 CellOp (`s117_uniform_cell_16warp_d512_v2_sm86`):** `48` regs, `16,040 B` SMEM, `0` cross-CTA barriers; live RTX 3080 (`GA104M`) **`26.23 us/tok`** CellOp-only and **`27.43 us/tok` / `0.989 mJ/tok`** full E2E with `0 B`-VRAM tied `FWHT_256 x bent4` LM head (`1.83e-7` parity vs FP64 dense) + double-buffered inline `[16, 11, 4]` LSB SECDED `.sys` BER canary (**`0` clean PCIe writes, `16/16` SEC `0.0` bit-exact across all `512` hidden floats & `256` logits, `1/1` DED flagged**).
 -- **Razor `64 B` `.sys` Telemetry ABI (`include/razor_abi_4byte_sys.h`):** Cacheline-aligned `HoloSphereRazorCanary64` (`sizeof=64, alignof=64`) + `16 B` `HoloSpherePiRollback16` (`Apache-2.0` SPDX) bridging `30 kHz` BER detection to [`Moissanite-Labs/silisense`](https://github.com/Moissanite-Labs/silisense). *Scope boundary:* `[16, 11, 4]` LSB SECDED covers `16/16` LSB flips and `120/120` 2-bit LSB pairs (`0/48` on signed-nibble upper bits `1..3` alone); `include/razor_abi_4byte_sys.h` closes `48/48` upper-bit single faults via folded `bit1^bit2^bit3` parity (`0` extra DRAM B) and epoch-rotated bit-plane checks (`b = epoch & 3`).
++- **Single-CTA `16`-Warp `d_model = 512` V2 CellOp (`s117_uniform_cell_16warp_d512_v2_sm86`):** `48` regs, `16,040 B` SMEM, `0` cross-CTA barriers; live RTX 3080 Laptop (`GA104M`) **`26.23 us/tok`** CellOp-only and **`27.43 us/tok`** full E2E with `0 B`-VRAM tied `FWHT_256 x bent4` LM head (`1.83e-7` parity vs FP64 dense) + double-buffered inline `[16, 11, 4]` LSB SECDED `.sys` BER canary (**`0` clean PCIe writes, `16/16` SEC `0.0` bit-exact across all `512` hidden floats & `256` logits, `1/1` DED flagged**).
 +- **Razor `64 B` `.sys` Telemetry ABI (`include/razor_abi_4byte_sys.h`):** Cacheline-aligned `HoloSphereRazorCanary64` (`sizeof=64, alignof=64`) + `16 B` `HoloSpherePiRollback16` (`Apache-2.0` SPDX; **layout-compatible** with [`Moissanite-Labs/silisense`](https://github.com/Moissanite-Labs/silisense) — matching struct layout, field offsets, and helper semantics, while `silisense` uses `MIT` SPDX and its own include guard). *Scope boundary:* `[16, 11, 4]` LSB SECDED covers `16/16` LSB flips and `120/120` 2-bit LSB pairs (`0/48` on signed-nibble upper bits `1..3` alone); `include/razor_abi_4byte_sys.h` closes `48/48` upper-bit single faults via folded `bit1^bit2^bit3` parity (`0` extra DRAM B) and epoch-rotated bit-plane checks (`b = epoch & 3`).
  
  ## Core Isomorphism: `1` Unit Quaternion `q ∈ SU(2)` = `1` `float4` (`LDG.E.128`)
@@ -192,7 +221,7 @@ index 0e3045c..9410de2 100644
 +## Receipt Scope vs. Live RTX 3080 Measurement Claims
 +
 +- **Offline `ptxas` Toolchain Scope (`40/40` `0 B`-Spill Kernels):** The pinned JSON receipts (`ptxas_s117_zero_spill_receipt.json` `11/11` + `ptxas_v3_frontier_zero_spill_receipt.json` `2/2`) record `nvcc 13.4.92` (`Build cuda_13.4.r13.4/compiler.38855100_0`, `sm_86`) register and SASS counts. On other CUDA 13.x toolchains (e.g., `nvcc 13.0` / `13.2`), per-kernel register counts may vary by `±1` while preserving `0 B` stack frame and `0 B` spill stores/loads. Run `make cuda-build-all` (offline `nvcc`, no GPU required) to verify all `40/40` kernels (`27 + 11 + 2`) have `0 B` spill on your local `nvcc`, or `make cuda-verify-ptxas` to check the pinned receipts on CPU.
-+- **Measurement Claims vs. Receipt-Certified Results:** Live RTX 3080 (`GA104M`) runtime figures cited above (`148,382.09 tok/s`, `0.4105 mJ/tok`, `2.409×` / `3.022×`, `20.51` / `21.52 us/tok`, `46,468 tok/s`, `598.83 MiB`, `1.24e-14` compile parity, BER canary `0 / 16 / 0.0 / 1`, `1.96e-7` vs FP64) are **author-reported live RTX 3080 measurement claims** — they are not re-executed in CPU CI and are **not** cryptographically bound by the offline `ptxas` zero-spill receipts.
++- **Measurement Claims vs. Receipt-Certified Results (Uncontrolled Laptop Telemetry Exclusion):** Live RTX 3080 Laptop (`GA104M`) runtime figures cited above (`148,382.09 tok/s`, `2.409×` / `3.022×`, `20.51` / `21.52 us/tok`, `46,468 tok/s`, `598.83 MiB`, `1.24e-14` compile parity, BER canary `0 / 16 / 0.0 / 1`, `1.96e-7` vs FP64) are **author-reported live RTX 3080 Laptop measurement claims** — they are not re-executed in CPU CI and are **not** cryptographically bound by the offline `ptxas` zero-spill receipts. The pre-existing `0.4105 mJ/tok NVML` figure retained in the `S117 V3 Frontier` bullet above is **uncontrolled mobile-GPU laptop telemetry**, explicitly excluded from `mlos` Zone-B provenance certificates (which certify **source binding and functional/determinism provenance only** — never controlled energy or power).
 diff --git a/holosphere/kernels/csrc/ptxas_s117_zero_spill_receipt.json b/holosphere/kernels/csrc/ptxas_s117_zero_spill_receipt.json
 index 7709ac9..9e76a6a 100644
 --- a/holosphere/kernels/csrc/ptxas_s117_zero_spill_receipt.json
@@ -220,10 +249,10 @@ index 0c3183c..9c80592 100644
  }
 diff --git a/holosphere/kernels/ptxas_check.py b/holosphere/kernels/ptxas_check.py
 new file mode 100644
-index 0000000..6306cf4
+index 0000000..f31921b
 --- /dev/null
 +++ b/holosphere/kernels/ptxas_check.py
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,270 @@
 +#!/usr/bin/env python3
 +"""Offline 40-kernel Ampere sm_86 ptxas zero-spill compiler & receipt checker (pure stdlib).
 +
@@ -288,15 +317,31 @@ index 0000000..6306cf4
 +            }
 +            kernels.append(cur)
 +            continue
-+        if cur is None:
-+            continue
 +        m_sp = _SPILL_RE.search(line)
 +        if m_sp is not None:
-+            cur["stack_frame_bytes"] = int(m_sp.group(1))
-+            cur["spill_store_bytes"] = int(m_sp.group(2))
-+            cur["spill_load_bytes"] = int(m_sp.group(3))
++            sf, ss, sl = int(m_sp.group(1)), int(m_sp.group(2)), int(m_sp.group(3))
++            require_ok(
++                sf == 0 and ss == 0 and sl == 0,
++                f"Non-zero stack/spill detected in {cur['symbol'] if cur is not None else '<orphan>'}: {sf}/{ss}/{sl}",
++                code="PTXAS_SPILL_DETECTED",
++            )
++            require_ok(cur is not None, "Spill stats appeared before any entry function header", code="PTXAS_ORPHAN_STATS")
++            require_ok(
++                cur["stack_frame_bytes"] is None,
++                f"Duplicate spill stats for {cur['symbol']}",
++                code="PTXAS_DUPLICATE_STATS",
++            )
++            cur["stack_frame_bytes"] = sf
++            cur["spill_store_bytes"] = ss
++            cur["spill_load_bytes"] = sl
 +        m_rg = _REGS_RE.search(line)
 +        if m_rg is not None:
++            require_ok(cur is not None, "Register stats appeared before any entry function header", code="PTXAS_ORPHAN_STATS")
++            require_ok(
++                cur["registers"] is None,
++                f"Duplicate register stats for {cur['symbol']}",
++                code="PTXAS_DUPLICATE_STATS",
++            )
 +            cur["registers"] = int(m_rg.group(1))
 +
 +    require_ok(len(kernels) > 0, "No compiled kernels found in ptxas output", code="PTXAS_NO_KERNELS")
@@ -311,19 +356,9 @@ index 0000000..6306cf4
 +    max_regs = 0
 +    for k in kernels:
 +        require_ok(
-+            k["stack_frame_bytes"] is not None
-+            and k["spill_store_bytes"] is not None
-+            and k["spill_load_bytes"] is not None
-+            and k["registers"] is not None,
++            k["stack_frame_bytes"] is not None and k["registers"] is not None,
 +            f"Incomplete ptxas stats for {k['symbol']}",
 +            code="PTXAS_INCOMPLETE_STATS",
-+        )
-+        require_ok(
-+            k["stack_frame_bytes"] == 0
-+            and k["spill_store_bytes"] == 0
-+            and k["spill_load_bytes"] == 0,
-+            f"Non-zero stack/spill detected in {k['symbol']}: {k}",
-+            code="PTXAS_SPILL_DETECTED",
 +        )
 +        zero_spill += 1
 +        if k["registers"] > max_regs:
@@ -657,7 +692,7 @@ index 9ecf80f..2032860 100644
          "certificate_sha256": cert["certificate_sha256"],
      }
 diff --git a/lean/test_holosphere_lean_r5.py b/lean/test_holosphere_lean_r5.py
-index ca363ee..dab9cf0 100644
+index ca363ee..c6c5bfd 100644
 --- a/lean/test_holosphere_lean_r5.py
 +++ b/lean/test_holosphere_lean_r5.py
 @@ -105,6 +105,12 @@ class Test01OraclePrimitivesAndCLI(unittest.TestCase):
@@ -684,15 +719,28 @@ index ca363ee..dab9cf0 100644
          self.assertEqual(summary["certificate_sha256"], FROZEN_CERT["certificate_sha256"])
          self.assertEqual(buf_std.getvalue().encode("utf-8"), CERT_PATH.read_bytes())
          with self.assertRaises(oracle.HoloSphereOracleError) as cm_arg:
-@@ -251,6 +259,7 @@ class Test03R13bLeanLexerAndStaticGate(unittest.TestCase):
+@@ -245,13 +253,20 @@ class Test03R13bLeanLexerAndStaticGate(unittest.TestCase):
+             ("R01_LITERAL_OR_GUILLEMET", "def «bad» := 1"),
+             ("R02_IMPORT", "import Init"),
+             ("R03_SORRY_ADMIT", "theorem t : True := sorry"),
++            ("R03_SORRY_ADMIT", "def f := Lean.ofReduceBool"),
++            ("R03_SORRY_ADMIT", "def f := Lean.trustCompiler"),
+             ("R04_AXIOM_DECL", "axiom bad : False"),
++            ("R04_AXIOM_DECL", "@[simp] axiom bad : False"),
+             ("R05_UNSAFE_EXTERN", "unsafe def f := 1"),
+             ("R05_UNSAFE_EXTERN", "@[implemented_by foo] def f := 1"),
++            ("R05_UNSAFE_EXTERN", "attribute [implemented_by foo] bar"),
              ("R06_OPAQUE_PARTIAL", "partial def f : Nat := f"),
              ("R06_OPAQUE_PARTIAL", "opaque g : Nat"),
              ("R07_NATIVE_DECIDE", "theorem t : True := by native_decide"),
 +            ("R07_NATIVE_DECIDE", "theorem t : True := by bv_decide"),
++            ("R07_NATIVE_DECIDE", "theorem t : True := by bv_check"),
              ("R07_NATIVE_DECIDE", "theorem t : True := by decide +native"),
++            ("R07_NATIVE_DECIDE", "theorem t : True := by decide (native := true)"),
              ("R08_DBG_TRACE", "def f := dbg_trace 1"),
              ("R08_DBG_TRACE", "def f := dbgSleep 1"),
-@@ -385,6 +394,13 @@ class Test04SemanticAndShapeAudits(unittest.TestCase):
+             ("R09_INIT_EXPORT_ATTR", "@[export foo] def f := 1"),
+@@ -385,6 +400,13 @@ class Test04SemanticAndShapeAudits(unittest.TestCase):
              (["n2_claims"], 1, "SEC_N2_ZERO"),
              (["lean_companion", "named_theorem_count"], 35, "SEC_LEAN_CNT"),
              (["lean_companion", "total_theorem_declarations"], 99, "SEC_LEAN_TOTAL"),
@@ -706,7 +754,7 @@ index ca363ee..dab9cf0 100644
              (["pillar1_su2_scan_and_suffix_adjoint", "assoc_diff_sq_q"], "1", "SEC_P1_ASSOC"),
              (["pillar1_su2_scan_and_suffix_adjoint", "nonabelian_commutator_norm_sq_q"], "0", "SEC_P1_NONABELIAN"),
              (["pillar1_su2_scan_and_suffix_adjoint", "final_pi7_norm_sq_q"], "2", "SEC_P1_UNIT_NORM"),
-@@ -453,6 +469,33 @@ class Test04SemanticAndShapeAudits(unittest.TestCase):
+@@ -453,6 +475,33 @@ class Test04SemanticAndShapeAudits(unittest.TestCase):
              ver.secondary_audit_payload({"wrong_key": 1})
          self.assertEqual(cm_sh.exception.code, "SCHEMA_SHAPE_MISMATCH")
  
@@ -741,19 +789,35 @@ index ca363ee..dab9cf0 100644
  class Test05ExhaustiveLeafSweepAndEnvelope(unittest.TestCase):
      def test_10_envelope_and_replay_rejection(self) -> None:
 diff --git a/lean/verify_holosphere_lean.py b/lean/verify_holosphere_lean.py
-index 967b825..8ab37da 100644
+index 967b825..636e93d 100644
 --- a/lean/verify_holosphere_lean.py
 +++ b/lean/verify_holosphere_lean.py
-@@ -56,7 +56,7 @@ LEAN4_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-     ("R04_AXIOM_DECL", re.compile(r"(?m)^\s*(?:private\s+|protected\s+)?axiom\b")),
-     ("R05_UNSAFE_EXTERN", re.compile(r"\bunsafe\b|@\[[^\]]*\b(?:extern|implemented_by|csimp)\b")),
+@@ -52,13 +52,19 @@ _LEAN4_ID_REST = _LEAN4_ID_FIRST | frozenset("0123456789'!?")
+ LEAN4_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+     ("R01_LITERAL_OR_GUILLEMET", re.compile(r'["«»]')),
+     ("R02_IMPORT", re.compile(r"(?m)^\s*import\b")),
+-    ("R03_SORRY_ADMIT", re.compile(r"\b(?:sorry|admit|sorryAx)\b")),
+-    ("R04_AXIOM_DECL", re.compile(r"(?m)^\s*(?:private\s+|protected\s+)?axiom\b")),
+-    ("R05_UNSAFE_EXTERN", re.compile(r"\bunsafe\b|@\[[^\]]*\b(?:extern|implemented_by|csimp)\b")),
++    ("R03_SORRY_ADMIT", re.compile(r"\b(?:sorry|admit|sorryAx|ofReduceBool|trustCompiler)\b")),
++    ("R04_AXIOM_DECL", re.compile(r"(?<!\.)\baxiom\b")),
++    ("R05_UNSAFE_EXTERN", re.compile(r"\bunsafe\b|(?:@|attribute\s+)\[[^\]]*\b(?:extern|implemented_by|csimp)\b")),
      ("R06_OPAQUE_PARTIAL", re.compile(r"\b(?:opaque|partial|noncomputable)\b")),
 -    ("R07_NATIVE_DECIDE", re.compile(r"\bnative_decide\b|\bdecide\s*\+\s*(?:native|revert)\b")),
-+    ("R07_NATIVE_DECIDE", re.compile(r"\bnative_decide\b|\bbv_decide\b|\bdecide\s*\+\s*(?:native|revert)\b")),
++    (
++        "R07_NATIVE_DECIDE",
++        re.compile(r"\bnative_decide\b|\bbv_(?:decide|check)\b|\bdecide\s*\+\s*(?:native|revert)\b|\bdecide\s*\([^)]*\bnative\b"),
++    ),
      ("R08_DBG_TRACE", re.compile(r"\b(?:dbg_trace|dbgTrace|dbgTraceVal|dbgTraceIfShared|dbgSleep|dbgStackTrace)\b")),
-     ("R09_INIT_EXPORT_ATTR", re.compile(r"@\[[^\]]*\b(?:export|init|builtin_init)\b|\b(?:initialize|builtin_initialize)\b")),
+-    ("R09_INIT_EXPORT_ATTR", re.compile(r"@\[[^\]]*\b(?:export|init|builtin_init)\b|\b(?:initialize|builtin_initialize)\b")),
++    (
++        "R09_INIT_EXPORT_ATTR",
++        re.compile(r"(?:@|attribute\s+)\[[^\]]*\b(?:export|init|builtin_init)\b|\b(?:initialize|builtin_initialize)\b"),
++    ),
      ("R10_GUARD_MSGS", re.compile(r"#guard_msgs\b")),
-@@ -75,52 +75,8 @@ _LEAN4_VALID_PRINT_RE = re.compile(r"^#print\s+axioms\s+(HoloSphereInvariants\.[
+     ("R11_WARN_SORRY_OPT", re.compile(r"\b(?:warn\.sorry|terminalTacticsAsSorry|allowUnsafeReducibility)\b")),
+     ("R12_META_EVAL_CMD", re.compile(r"#(?:eval|reduce|synth|check_failure)\b|\brun_cmd\b|\brun_meta\b")),
+@@ -75,52 +81,8 @@ _LEAN4_VALID_PRINT_RE = re.compile(r"^#print\s+axioms\s+(HoloSphereInvariants\.[
  _LEAN4_AXIOM_NONE_RE = re.compile(r"^'(HoloSphereInvariants\.[A-Za-z0-9_]+)' does not depend on any axioms$")
  _LEAN4_AXIOM_DEP_RE = re.compile(r"^'(HoloSphereInvariants\.[A-Za-z0-9_]+)' depends on axioms: \[([^\]]*)\]$")
  
@@ -808,7 +872,7 @@ index 967b825..8ab37da 100644
  
  _EXPECTED_PAYLOAD_CACHE: dict[str, Any] | None = None
  
-@@ -596,6 +552,29 @@ def _independent_semantics(p: dict[str, Any]) -> None:
+@@ -596,6 +558,29 @@ def _independent_semantics(p: dict[str, Any]) -> None:
          "SEC_LEAN_TOTAL",
          "theorem declaration sum mismatch",
      )
@@ -982,7 +1046,7 @@ index 0000000..6c4a5c9
 +  "silisense_repo": "Moissanite-Labs/silisense"
 +}
 diff --git a/tests/test_s117_chunk32_and_h256.py b/tests/test_s117_chunk32_and_h256.py
-index 2bf04ca..18ff1f8 100644
+index 2bf04ca..0ca624b 100644
 --- a/tests/test_s117_chunk32_and_h256.py
 +++ b/tests/test_s117_chunk32_and_h256.py
 @@ -206,6 +206,7 @@ class TestS117Chunk32AndH256(unittest.TestCase):
@@ -993,7 +1057,7 @@ index 2bf04ca..18ff1f8 100644
              ("PTXAS_SYMBOLS", lambda r: r.__setitem__("kernels", [copy.deepcopy(r["kernels"][0])] * 2)),
              ("SASS_V3_OPS", lambda r: r["sass_instruction_counts"].__setitem__("HMMA_16816", 27)),
              ("SASS_V3_OPS", lambda r: r["sass_instruction_counts"].__setitem__("IDP4A", 23)),
-@@ -325,6 +326,159 @@ class TestS117Chunk32AndH256(unittest.TestCase):
+@@ -325,6 +326,207 @@ class TestS117Chunk32AndH256(unittest.TestCase):
                  c32.chunk32_holosphere_layer(x_ok, w_ok, W_ok, S_ok, U_ok, chunk_size=2, **bad_pkw)  # type: ignore[arg-type]
              self.assertEqual(ctx_bp.exception.code, "BAD_PARAM")
  
@@ -1030,6 +1094,12 @@ index 2bf04ca..18ff1f8 100644
 +        with self.assertRaises(HoloSphereError) as cm_inc:
 +            pc.parse_ptxas_verbose("ptxas info : Compiling entry function 'k1' for 'sm_86'\n")
 +        self.assertEqual(cm_inc.exception.code, "PTXAS_INCOMPLETE_STATS")
++        with self.assertRaises(HoloSphereError) as cm_inc2:
++            pc.parse_ptxas_verbose(
++                "ptxas info : Compiling entry function 'k1' for 'sm_86'\n"
++                "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n"
++            )
++        self.assertEqual(cm_inc2.exception.code, "PTXAS_INCOMPLETE_STATS")
 +        for bad_sp in (
 +            "    16 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n",
 +            "    0 bytes stack frame, 16 bytes spill stores, 0 bytes spill loads\n",
@@ -1043,6 +1113,48 @@ index 2bf04ca..18ff1f8 100644
 +            with self.assertRaises(HoloSphereError) as cm_sp:
 +                pc.parse_ptxas_verbose(bad_log, expected_kernels=1)
 +            self.assertEqual(cm_sp.exception.code, "PTXAS_SPILL_DETECTED")
++            # A1: non-zero spill BEFORE first entry header must fail closed immediately
++            with self.assertRaises(HoloSphereError) as cm_pre:
++                pc.parse_ptxas_verbose(bad_sp + ok_log)
++            self.assertEqual(cm_pre.exception.code, "PTXAS_SPILL_DETECTED")
++            # A1: non-zero spill overwritten by later 0/0/0 line on same kernel must fail closed
++            overwritten = (
++                "ptxas info : Compiling entry function 'k1' for 'sm_86'\n"
++                + bad_sp
++                + "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n"
++                + "ptxas info : Used 48 registers\n"
++            )
++            with self.assertRaises(HoloSphereError) as cm_ov:
++                pc.parse_ptxas_verbose(overwritten, expected_kernels=1)
++            self.assertEqual(cm_ov.exception.code, "PTXAS_SPILL_DETECTED")
++
++        # A1: orphan 0/0/0 spill or register line before first entry header -> PTXAS_ORPHAN_STATS
++        with self.assertRaises(HoloSphereError) as cm_osp:
++            pc.parse_ptxas_verbose("    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n" + ok_log)
++        self.assertEqual(cm_osp.exception.code, "PTXAS_ORPHAN_STATS")
++        with self.assertRaises(HoloSphereError) as cm_org:
++            pc.parse_ptxas_verbose("ptxas info : Used 32 registers\n" + ok_log)
++        self.assertEqual(cm_org.exception.code, "PTXAS_ORPHAN_STATS")
++
++        # A1: duplicate spill or register stats on same kernel -> PTXAS_DUPLICATE_STATS
++        dup_sp = (
++            "ptxas info : Compiling entry function 'k1' for 'sm_86'\n"
++            "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n"
++            "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n"
++            "ptxas info : Used 48 registers\n"
++        )
++        with self.assertRaises(HoloSphereError) as cm_dsp:
++            pc.parse_ptxas_verbose(dup_sp, expected_kernels=1)
++        self.assertEqual(cm_dsp.exception.code, "PTXAS_DUPLICATE_STATS")
++        dup_rg = (
++            "ptxas info : Compiling entry function 'k1' for 'sm_86'\n"
++            "    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\n"
++            "ptxas info : Used 48 registers\n"
++            "ptxas info : Used 48 registers\n"
++        )
++        with self.assertRaises(HoloSphereError) as cm_drg:
++            pc.parse_ptxas_verbose(dup_rg, expected_kernels=1)
++        self.assertEqual(cm_drg.exception.code, "PTXAS_DUPLICATE_STATS")
 +
 +        # 2. verify_all_40_receipts positive & missing-core control
 +        rec40 = pc.verify_all_40_receipts()

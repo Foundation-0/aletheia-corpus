@@ -22,10 +22,10 @@ index 324d01a..01ce51e 100644
  
 diff --git a/docs/HOST_CONTENTION_CONTROL.md b/docs/HOST_CONTENTION_CONTROL.md
 new file mode 100644
-index 0000000..c8de824
+index 0000000..3957b75
 --- /dev/null
 +++ b/docs/HOST_CONTENTION_CONTROL.md
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,32 @@
 +# Host Contention Control Sentinel (`silisense.contention`)
 +
 +`silisense.contention` implements process, GPU-application, and power-source control-variable telemetry, canonical receipt binding, and pure-$\mathbb{Q}$ contention-band stratification (addressing [`Moissanite-Labs/silikernels#7`](https://github.com/Moissanite-Labs/silikernels/issues/7)).
@@ -39,22 +39,23 @@ index 0000000..c8de824
 +   - Polls instantaneous external host CPU utilization (`/proc/stat` busy ticks minus excluded benchmark-PID ticks), 1-minute load ratio, AC mains state, and read-only GPU utilization, SM clock, temperature, and fault throttle mask (`NVML_FAULT_THROTTLE_MASK = 0xFC`, excluding benign `0x1 GPU_IDLE` and `0x2 APP_CLOCKS`).
 +   - All OS readers are injectable for deterministic offline and CI testing.
 +3. **Canonical Receipt Binding (`build_environment_block`, `bind_receipt_with_environment`):**
-+   - Emits a canonical `environment` block (`schema_version`, `pre_snapshot_sha256`, `post_snapshot_sha256`, `in_run_summary`, `ac_online_all`, `power_band`, `external_gpu_apps_detected`, `cpu_load_max_ratio`, `bg_cpu_util_max_ratio`, `contended`, `contention_reasons`, `thresholds`, and `environment_sha256`) folded directly into the enclosing benchmark receipt's `result_sha256`.
++   - Emits a canonical 17-key `environment` block (`schema_version`, `energy_power_status`, `pre_snapshot_sha256`, `post_snapshot_sha256`, `in_run_summary`, `ac_online_all`, `power_band`, `external_gpu_apps_detected`, `cpu_load_max_ratio`, `cpu_load_max_ratio_q`, `bg_cpu_util_max_ratio`, `bg_cpu_util_max_ratio_q`, `foreground_apps`, `thresholds`, `contended`, `contention_reasons`, and `environment_sha256`) folded directly into the enclosing benchmark receipt's `result_sha256`.
++   - In Python, `validate_contention_thresholds(thresholds=None)` intentionally falls back to `DEFAULT_CONTENTION_THRESHOLDS`, whereas `verify_environment_block()` strictly requires a JSON object (`dict`) for `environment["thresholds"]` and rejects serialized `null` or non-`dict` values with `SiliSenseValueError("THRESH_TYPE")`.
 +4. **Fail-Closed Verification & Pure-$\mathbb{Q}$ Band Stratification (`verify_environment_block`, `verify_bound_receipt`, `compare_bound_receipts`, `stratify_receipts`):**
-+   - Rejects missing or tampered hashes, `bool`-as-`int` and float-vs-int type confusion, inconsistent contention labels, and cross-band comparisons (`quiet_ac` vs. `contended_ac` or `AC` vs. `battery` raise `COMPARE_BAND_MISMATCH` by default, or return `status = "STRATIFIED_UNCOMPARABLE"` with `ratio_q = null` when `allow_stratified=True`).
-+   - **Uncontrolled-Laptop Energy Policy:** Enforces `energy_power_status == "UNCONTROLLED_LAPTOP_NOT_CLAIMED"` and recursively rejects uncontrolled laptop `mJ/tok`, watt, or energy-reduction keys (`FORBIDDEN_ENERGY_KEYS`).
++   - Rejects missing or tampered hashes, unpinned extra keys (`RECEIPT_KEYS`), non-`dict` `metadata` (`RECEIPT_METADATA_TYPE`), `bool`-as-`int` and float-vs-int type confusion, inconsistent contention labels, and cross-band comparisons (`quiet_ac` vs. `contended_ac` or `AC` vs. `battery` raise `COMPARE_BAND_MISMATCH` by default, or return `status = "STRATIFIED_UNCOMPARABLE"` with `ratio_q = null` when `allow_stratified=True`).
++   - **Uncontrolled-Laptop Energy Policy:** Enforces `energy_power_status == "UNCONTROLLED_LAPTOP_NOT_CLAIMED"`, strict `dict` `metadata` typing in both bind and verify paths, and recursive rejection of uncontrolled laptop `mJ/tok`, watt, joule, and energy-reduction keys, metric labels, unit strings, and nested `metadata` entries (`FORBIDDEN_ENERGY_KEYS`).
 +5. **Mandatory Spread Reporting (`compute_spread_stats_q`):**
 +   - Requires `n_repeats >= 3` per arm and reports exact pure-$\mathbb{Q}$ `min_q`, `q1_q`, `median_q`, `q3_q`, `max_q`, `iqr_q`, `mad_q`, and `rel_iqr_q` alongside exact `non_overlapping_iqr` comparisons within matched bands.
 +
 +## CLI Usage
 +
 +```bash
-+# Run a CPU-only quiet vs. synthetic-contention self-test probe
-+CUDA_VISIBLE_DEVICES="" python3 -I -B -m silisense.contention \
++# Run a CPU-only quiet vs. synthetic-contention self-test probe from the repo root
++CUDA_VISIBLE_DEVICES="" PYTHONPATH=. python3 -B silisense/contention.py \
 +  --run-live-probe /tmp/silisense_contention_probe.json --repeats 5
 +
 +# Verify a saved probe receipt deterministically
-+python3 -I -B -m silisense.contention \
++PYTHONPATH=. python3 -B silisense/contention.py \
 +  --verify-probe /tmp/silisense_contention_probe.json
 +```
 diff --git a/silisense/__init__.py b/silisense/__init__.py
@@ -158,10 +159,10 @@ index d9f797b..05179fe 100644
  ]
 diff --git a/silisense/contention.py b/silisense/contention.py
 new file mode 100644
-index 0000000..2889b13
+index 0000000..dab472a
 --- /dev/null
 +++ b/silisense/contention.py
-@@ -0,0 +1,1254 @@
+@@ -0,0 +1,1491 @@
 +"""HostContentionSentinel: Process, GPU-app, and power control-variable metrology.
 +
 +Pure-stdlib Linux process, GPU-app, and power-source control-variable collector,
@@ -175,13 +176,14 @@ index 0000000..2889b13
 +- NEVER reads /proc/<pid>/cmdline, full file paths, window titles, user secrets,
 +  or audio/video devices.
 +- Enforces the uncontrolled-laptop energy policy: rejects uncontrolled laptop
-+  mJ/tok, watt, or energy-reduction claim keys inside bound receipts
++  energy/power keys, units, and string claims across all receipt structures
 +  (energy_power_status == "UNCONTROLLED_LAPTOP_NOT_CLAIMED").
 +"""
 +
 +from __future__ import annotations
 +
 +import argparse
++from collections.abc import Mapping, Sequence as AbcSequence, Set as AbcSet
 +from fractions import Fraction
 +import hashlib
 +import json
@@ -193,6 +195,7 @@ index 0000000..2889b13
 +import threading
 +import time
 +from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
++import unicodedata
 +
 +from silisense.errors import SiliSenseValueError, require_ok
 +
@@ -209,14 +212,100 @@ index 0000000..2889b13
 +
 +FORBIDDEN_ENERGY_KEYS: frozenset[str] = frozenset(
 +    {
-+        "mj_per_tok",
-+        "mj_per_tok_6L_fwd_bwd",
-+        "cuda_graph_mj_per_tok",
-+        "energy_reduction_x",
-+        "energy_reduction_vs_slot6_3p89mj_x",
-+        "mean_watts",
-+        "claimed_watts",
-+        "claimed_energy_mj_per_tok",
++        "w",
++        "mw",
++        "uw",
++        "kw",
++        "wh",
++        "mwh",
++        "kwh",
++        "j",
++        "mj",
++        "uj",
++        "kj",
++        "tdp",
++        "watt",
++        "watts",
++        "joule",
++        "joules",
++        "millijoule",
++        "millijoules",
++        "energy",
++        "power",
++        "edp",
++    }
++)
++
++_ALLOWED_SCHEMA_POLICY_PATHS: frozenset[Tuple[str, ...]] = frozenset(
++    {
++        ("energy_power_status",),
++        ("power_band",),
++        ("environment", "energy_power_status"),
++        ("environment", "power_band"),
++        ("quiet_receipt", "energy_power_status"),
++        ("quiet_receipt", "environment", "energy_power_status"),
++        ("quiet_receipt", "environment", "power_band"),
++        ("contended_receipt", "energy_power_status"),
++        ("contended_receipt", "environment", "energy_power_status"),
++        ("contended_receipt", "environment", "power_band"),
++    }
++)
++_VALID_POWER_BANDS: frozenset[str] = frozenset({"ac", "battery", "unknown"})
++
++_ENV_REQUIRED_KEYS: frozenset[str] = frozenset(
++    {
++        "schema_version",
++        "energy_power_status",
++        "pre_snapshot_sha256",
++        "post_snapshot_sha256",
++        "in_run_summary",
++        "ac_online_all",
++        "power_band",
++        "external_gpu_apps_detected",
++        "cpu_load_max_ratio",
++        "cpu_load_max_ratio_q",
++        "bg_cpu_util_max_ratio",
++        "bg_cpu_util_max_ratio_q",
++        "foreground_apps",
++        "thresholds",
++        "contended",
++        "contention_reasons",
++        "environment_sha256",
++    }
++)
++
++_SUMMARY_REQUIRED_KEYS: frozenset[str] = frozenset(
++    {
++        "sample_count",
++        "cpu_load_ratio_median_q",
++        "cpu_load_ratio_max_q",
++        "bg_cpu_util_median_q",
++        "bg_cpu_util_max_q",
++        "ac_online_observations",
++        "ac_offline_observations",
++        "ac_unknown_observations",
++        "gpu_status",
++        "gpu_util_max_pct",
++        "gpu_sm_clock_min_mhz",
++        "gpu_sm_clock_max_mhz",
++        "gpu_temp_max_c",
++        "gpu_throttle_fault_any",
++        "external_gpu_apps_max",
++    }
++)
++
++_RECEIPT_REQUIRED_KEYS: frozenset[str] = frozenset(
++    {
++        "schema_version",
++        "energy_power_status",
++        "arm_name",
++        "metric_name",
++        "metric_unit",
++        "repeat_values_q",
++        "spread",
++        "environment",
++        "metadata",
++        "result_sha256",
 +    }
 +)
 +
@@ -224,12 +313,21 @@ index 0000000..2889b13
 +_Q_STR_RE = re.compile(r"^-?[0-9]+/[1-9][0-9]*$")
 +_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._+-]+")
 +_LOADAVG_NUM_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
-+_FORBIDDEN_ENERGY_KEY_RE = re.compile(
-+    r"(?:mj[\s_/-]*per[\s_/-]*tok|mj[\s_/-]*tok|millijoule|joule|watt|power[\s_/-]*draw|power[\s_/-]*limit|power[\s_/-]*w\b|energy[\s_/-]*reduction|less[\s_/-]*energy|energy[\s_/-]*saving|energy[\s_/-]*per[\s_/-]*tok)",
-+    re.IGNORECASE,
++_ALNUM_TOKEN_RE = re.compile(r"[a-z0-9]+")
++_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
++_FORBIDDEN_COMPACT_KEY_RE = re.compile(
++    r"(?:(?:giga|mega|kilo|milli|micro|nano)?(?:watt|joule)|power|energy|mjpertok|mjtok|jpertok|ujpertok|kwh|mwh|whpertok|tdp)"
 +)
++_ENERGY_UNIT_EXPR = r"(?:(?:giga|mega|kilo|milli|micro|nano)?(?:watts?|joules?|watt[\s_-]*hours?)|[gmk\u03bcun]?(?:wh?|j))"
 +_FORBIDDEN_ENERGY_VALUE_RE = re.compile(
-+    r"(?:\d[\d.,]*\s*(?:mj\s*/\s*tok|mj\s+per\s+tok|millijoules?\b|joules?\s*/\s*tok|watts?\b|w\s*/\s*tok)|\d[\d.,]*\s*[x\u00d7]\s*(?:less\s+energy|energy\s+reduction|lower\s+energy)|\bmj\s*/\s*tok\b)",
++    r"(?:"
++    rf"^\s*[\[\(\{{]*{_ENERGY_UNIT_EXPR}[\]\)\}}\s.!?,;:]*$"
++    rf"|\d[\d.,]*[\s_\-/:.\[\(\{{\u00d7\*]*{_ENERGY_UNIT_EXPR}(?![a-z0-9_])"
++    rf"|\b{_ENERGY_UNIT_EXPR}\s*[:=]\s*\d"
++    r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
++    r"|\b(?:energy|power)\s+(?:reduction|savings?)\b"
++    rf"|\b{_ENERGY_UNIT_EXPR}\s*/\s*tok(?:en)?s?\b"
++    r")",
 +    re.IGNORECASE,
 +)
 +
@@ -259,8 +357,11 @@ index 0000000..2889b13
 +
 +
 +def canonical_json_bytes(obj: Any) -> bytes:
-+    """Deterministic UTF-8 JSON serialization (rejects NaN/Infinity)."""
-+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
++    """Deterministic UTF-8 JSON serialization (rejects NaN/Infinity as SiliSenseValueError)."""
++    try:
++        return json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
++    except (TypeError, ValueError) as exc:
++        raise SiliSenseValueError("BAD_JSON_PAYLOAD", f"non-canonical JSON payload: {exc}") from exc
 +
 +
 +def canonical_sha256(obj: Any, *, exclude_key: Optional[str] = None) -> str:
@@ -287,45 +388,91 @@ index 0000000..2889b13
 +
 +
 +def sanitize_proc_name(raw: Any) -> str:
-+    """Scrub process or desktop class string to a short privacy-safe basename."""
++    """Scrub process or desktop class string to a short privacy-safe executable basename."""
 +    if type(raw) is not str:
 +        return "unknown"
 +    text = raw.strip()
 +    if not text:
 +        return "unknown"
-+    base = text.replace("\\", "/").rsplit("/", 1)[-1]
++    first_tok = text.split()[0]
++    base = first_tok.replace("\\", "/").rsplit("/", 1)[-1]
 +    cleaned = _SAFE_NAME_RE.sub("_", base).strip("_")
 +    if not cleaned:
 +        return "unknown"
 +    return cleaned[:32]
 +
 +
-+def has_forbidden_energy_key(obj: Any) -> bool:
-+    """Recursively reject uncontrolled laptop energy/watt keys and string claims."""
-+    if type(obj) is dict:
-+        for k, v in obj.items():
-+            if type(k) is str and bool(_FORBIDDEN_ENERGY_KEY_RE.search(k.strip())):
-+                return True
-+            if has_forbidden_energy_key(v):
-+                return True
-+    elif type(obj) is list:
-+        for item in obj:
-+            if has_forbidden_energy_key(item):
-+                return True
-+    elif type(obj) is str:
-+        if _FORBIDDEN_ENERGY_VALUE_RE.search(obj):
++def _strip_nfkd_marks(raw: str) -> str:
++    nfkd = unicodedata.normalize("NFKD", raw)
++    return "".join(ch for ch in nfkd if unicodedata.category(ch) not in ("Cf", "Mn"))
++
++
++def _is_forbidden_energy_label(raw: str) -> bool:
++    """Check a normalized key, arm_name, metric_name, or metric_unit against forbidden terms."""
++    cleaned = _strip_nfkd_marks(raw)
++    split_camel = _CAMEL_BOUNDARY_RE.sub("_", cleaned).casefold()
++    tokens = _ALNUM_TOKEN_RE.findall(split_camel)
++    for tok in tokens:
++        if tok in FORBIDDEN_ENERGY_KEYS:
 +            return True
++    compact = "".join(tokens)
++    return bool(_FORBIDDEN_COMPACT_KEY_RE.search(compact))
++
++
++def _is_forbidden_energy_value_str(raw: str) -> bool:
++    """Check a string value for uncontrolled laptop energy/power quantity or unit claims."""
++    norm = _strip_nfkd_marks(raw).casefold()
++    return bool(_FORBIDDEN_ENERGY_VALUE_RE.search(norm))
++
++
++def _is_allowed_schema_policy_entry(path: Tuple[str, ...], value: Any) -> bool:
++    if path not in _ALLOWED_SCHEMA_POLICY_PATHS:
++        return False
++    leaf = path[-1]
++    if leaf == "energy_power_status":
++        return value == ENERGY_POLICY_STATUS
++    return type(value) is str and value in _VALID_POWER_BANDS
++
++
++def has_forbidden_energy_key(obj: Any, *, _path: Tuple[str, ...] = ()) -> bool:
++    """Recursively reject uncontrolled laptop energy/power keys, units, and string claims."""
++    if isinstance(obj, str):
++        if _is_forbidden_energy_value_str(obj):
++            return True
++        return "metadata" in _path and _is_forbidden_energy_label(obj)
++    if isinstance(obj, Mapping):
++        for k, v in obj.items():
++            if isinstance(k, str):
++                child_path = _path + (k,)
++                if _is_allowed_schema_policy_entry(child_path, v):
++                    continue
++                if _is_forbidden_energy_label(k):
++                    return True
++                if has_forbidden_energy_key(v, _path=child_path):
++                    return True
++            else:
++                if has_forbidden_energy_key(v, _path=_path):
++                    return True
++        return False
++    if isinstance(obj, (AbcSequence, AbcSet)) and not isinstance(obj, (bytes, bytearray)):
++        for item in obj:
++            if has_forbidden_energy_key(item, _path=_path):
++                return True
 +    return False
 +
 +
 +def validate_contention_thresholds(thresholds: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
 +    """Validate and normalize contention threshold configuration."""
-+    cfg = dict(DEFAULT_CONTENTION_THRESHOLDS) if thresholds is None else dict(thresholds)
++    if thresholds is None:
++        cfg = dict(DEFAULT_CONTENTION_THRESHOLDS)
++    else:
++        require_ok(type(thresholds) is dict, "THRESH_TYPE", "thresholds must be a JSON object")
++        cfg = dict(thresholds)
 +    req_keys = set(DEFAULT_CONTENTION_THRESHOLDS.keys())
 +    require_ok(set(cfg.keys()) == req_keys, "THRESH_KEYS", "threshold keys mismatch")
 +    max_load = parse_q(cfg["max_cpu_load_ratio_q"], code="THRESH_RATIONAL")
 +    max_bg = parse_q(cfg["max_bg_cpu_util_ratio_q"], code="THRESH_RATIONAL")
-+    require_ok(max_load > 0, "THRESH_RANGE", "max_cpu_load_ratio_q must be > 0")
++    require_ok(Fraction(0) < max_load <= Fraction(4), "THRESH_RANGE", "max_cpu_load_ratio_q out of (0,4]")
 +    require_ok(Fraction(0) < max_bg <= Fraction(1), "THRESH_RANGE", "max_bg_cpu_util_ratio_q out of (0,1]")
 +    require_ok(
 +        _is_strict_int(cfg["max_external_gpu_util_pct"]) and 0 <= cfg["max_external_gpu_util_pct"] <= 100,
@@ -711,6 +858,7 @@ index 0000000..2889b13
 +def compute_spread_stats_q(values: Sequence[Fraction]) -> Dict[str, Any]:
 +    """Compute exact pure-Q spread statistics (min, Q1, median, Q3, max, IQR, MAD, rel_IQR)."""
 +    svals = sorted(values)
++    require_ok(len(svals) >= 3, "SPREAD_MIN_REPEATS", "at least 3 repeats required for spread reporting")
 +    q1 = exact_quantile_q(svals, 1, 4)
 +    med = exact_quantile_q(svals, 1, 2)
 +    q3 = exact_quantile_q(svals, 3, 4)
@@ -908,6 +1056,7 @@ index 0000000..2889b13
 +        "ENV_ENERGY_POLICY",
 +        "environment violates uncontrolled-laptop energy policy",
 +    )
++    require_ok(set(env.keys()) == _ENV_REQUIRED_KEYS, "ENV_KEYS", "environment keys mismatch")
 +    for sha_key in ("pre_snapshot_sha256", "post_snapshot_sha256", "environment_sha256"):
 +        val = env.get(sha_key)
 +        require_ok(type(val) is str and bool(_HEX64_RE.match(val)), "ENV_HASH_FORMAT", f"bad {sha_key}")
@@ -931,6 +1080,7 @@ index 0000000..2889b13
 +    )
 +    summary = env.get("in_run_summary")
 +    require_ok(type(summary) is dict, "ENV_SUMMARY_TYPE", "in_run_summary must be a dict")
++    require_ok(set(summary.keys()) == _SUMMARY_REQUIRED_KEYS, "ENV_SUMMARY_KEYS", "in_run_summary keys mismatch")
 +    require_ok(
 +        _is_strict_int(summary.get("sample_count")) and summary["sample_count"] >= 1,
 +        "ENV_STRICT_TYPES",
@@ -947,10 +1097,14 @@ index 0000000..2889b13
 +        "ENV_STRICT_TYPES",
 +        "gpu_throttle_fault_any must be strict bool",
 +    )
-+    cfg = validate_contention_thresholds(env.get("thresholds"))
++    raw_thresholds = env.get("thresholds")
++    require_ok(type(raw_thresholds) is dict, "THRESH_TYPE", "environment thresholds must be a JSON object")
++    cfg = validate_contention_thresholds(raw_thresholds)
 +
 +    cpu_load_max_q = parse_q(env.get("cpu_load_max_ratio_q"), code="ENV_RATIONAL")
 +    bg_cpu_max_q = parse_q(env.get("bg_cpu_util_max_ratio_q"), code="ENV_RATIONAL")
++    cpu_load_med_q = parse_q(summary.get("cpu_load_ratio_median_q"), code="ENV_RATIONAL")
++    bg_cpu_med_q = parse_q(summary.get("bg_cpu_util_median_q"), code="ENV_RATIONAL")
 +    require_ok(
 +        parse_q(summary.get("cpu_load_ratio_max_q"), code="ENV_RATIONAL") == cpu_load_max_q,
 +        "ENV_SUMMARY_MISMATCH",
@@ -960,6 +1114,12 @@ index 0000000..2889b13
 +        parse_q(summary.get("bg_cpu_util_max_q"), code="ENV_RATIONAL") == bg_cpu_max_q,
 +        "ENV_SUMMARY_MISMATCH",
 +        "summary bg_cpu_util_max_q mismatch",
++    )
++    require_ok(
++        Fraction(0) <= cpu_load_med_q <= cpu_load_max_q
++        and Fraction(0) <= bg_cpu_med_q <= bg_cpu_max_q <= Fraction(1),
++        "ENV_RANGE",
++        "CPU load or background utilization ratio out of physical bounds",
 +    )
 +    require_ok(
 +        abs(env["cpu_load_max_ratio"] - float(cpu_load_max_q)) <= 1e-5
@@ -993,6 +1153,23 @@ index 0000000..2889b13
 +    if gpu_status == "available":
 +        for gk in ("gpu_util_max_pct", "gpu_sm_clock_min_mhz", "gpu_sm_clock_max_mhz", "gpu_temp_max_c"):
 +            require_ok(_is_strict_int(summary.get(gk)), "ENV_STRICT_TYPES", f"{gk} must be strict int")
++        require_ok(
++            0 <= summary["gpu_util_max_pct"] <= 100
++            and 0 <= summary["gpu_sm_clock_min_mhz"] <= summary["gpu_sm_clock_max_mhz"]
++            and 0 <= summary["gpu_temp_max_c"] <= 130,
++            "ENV_GPU_RANGE",
++            "GPU telemetry fields out of physical bounds",
++        )
++    else:
++        require_ok(
++            summary["gpu_util_max_pct"] is None
++            and summary["gpu_sm_clock_min_mhz"] is None
++            and summary["gpu_sm_clock_max_mhz"] is None
++            and summary["gpu_temp_max_c"] is None
++            and summary["gpu_throttle_fault_any"] is False,
++            "ENV_GPU_UNAVAILABLE",
++            "unavailable GPU must have null metrics and gpu_throttle_fault_any == False",
++        )
 +    require_ok(
 +        env["external_gpu_apps_detected"] == (summary["external_gpu_apps_max"] > 0),
 +        "ENV_GPU_APPS_MISMATCH",
@@ -1015,6 +1192,26 @@ index 0000000..2889b13
 +    return env
 +
 +
++def _verify_metric_labels_allowed(arm_name: Any, metric_name: Any, metric_unit: Any) -> None:
++    require_ok(
++        type(arm_name) is str
++        and bool(arm_name.strip())
++        and type(metric_name) is str
++        and bool(metric_name.strip())
++        and type(metric_unit) is str
++        and bool(metric_unit.strip()),
++        "RECEIPT_METRIC_TYPE",
++        "arm_name, metric_name, and metric_unit must be non-empty strings",
++    )
++    require_ok(
++        not _is_forbidden_energy_label(arm_name)
++        and not _is_forbidden_energy_label(metric_name)
++        and not _is_forbidden_energy_label(metric_unit),
++        "RECEIPT_ENERGY_POLICY",
++        "forbidden energy/power arm_name, metric_name, or metric_unit",
++    )
++
++
 +def bind_receipt_with_environment(
 +    *,
 +    arm_name: str,
@@ -1028,6 +1225,12 @@ index 0000000..2889b13
 +    verify_environment_block(environment)
 +    min_rep = environment["thresholds"]["min_repeats"]
 +    require_ok(
++        isinstance(repeat_values_q, AbcSequence)
++        and not isinstance(repeat_values_q, (str, bytes, bytearray)),
++        "RECEIPT_VALUES_TYPE",
++        "repeat_values_q must be a sequence of Fractions",
++    )
++    require_ok(
 +        len(repeat_values_q) >= min_rep,
 +        "RECEIPT_MIN_REPEATS",
 +        f"at least {min_rep} repeats required for spread reporting",
@@ -1038,13 +1241,18 @@ index 0000000..2889b13
 +            "RECEIPT_BAD_VALUE",
 +            "repeat values must be positive Fractions",
 +        )
-+    meta = dict(metadata) if metadata is not None else {}
-+    require_ok(not has_forbidden_energy_key(meta), "RECEIPT_ENERGY_POLICY", "forbidden energy key in metadata")
 +    require_ok(
-+        not has_forbidden_energy_key({metric_name: metric_unit}),
-+        "RECEIPT_ENERGY_POLICY",
-+        "forbidden energy metric_name or metric_unit",
++        metadata is None or type(metadata) is dict,
++        "RECEIPT_METADATA_TYPE",
++        "metadata must be a dict or None",
 +    )
++    meta = dict(metadata) if metadata is not None else {}
++    require_ok(
++        not has_forbidden_energy_key(meta, _path=("metadata",)),
++        "RECEIPT_ENERGY_POLICY",
++        "forbidden energy key or claim in metadata",
++    )
++    _verify_metric_labels_allowed(arm_name, metric_name, metric_unit)
 +    spread = compute_spread_stats_q(repeat_values_q)
 +    receipt: Dict[str, Any] = {
 +        "schema_version": RECEIPT_SCHEMA,
@@ -1066,10 +1274,21 @@ index 0000000..2889b13
 +    require_ok(type(receipt) is dict, "RECEIPT_TYPE", "receipt must be a JSON object")
 +    require_ok(receipt.get("schema_version") == RECEIPT_SCHEMA, "RECEIPT_SCHEMA", "invalid receipt schema")
 +    require_ok(
++        type(receipt.get("metadata")) is dict,
++        "RECEIPT_METADATA_TYPE",
++        "receipt metadata must be a JSON object",
++    )
++    require_ok(
 +        receipt.get("energy_power_status") == ENERGY_POLICY_STATUS and not has_forbidden_energy_key(receipt),
 +        "RECEIPT_ENERGY_POLICY",
 +        "receipt violates uncontrolled-laptop energy policy",
 +    )
++    require_ok(
++        set(receipt.keys()) == _RECEIPT_REQUIRED_KEYS,
++        "RECEIPT_KEYS",
++        "receipt keys mismatch required schema",
++    )
++    _verify_metric_labels_allowed(receipt.get("arm_name"), receipt.get("metric_name"), receipt.get("metric_unit"))
 +    rsha = receipt.get("result_sha256")
 +    require_ok(type(rsha) is str and bool(_HEX64_RE.match(rsha)), "RECEIPT_SHA_FORMAT", "bad result_sha256 format")
 +    require_ok(
@@ -1091,9 +1310,10 @@ index 0000000..2889b13
 +
 +
 +def contention_band_key(env: Dict[str, Any]) -> str:
-+    """Return canonical contention-band stratification key."""
++    """Return canonical contention-band stratification key bound to threshold profile hash."""
 +    prefix = "contended" if env["contended"] else "quiet"
-+    return f"{prefix}_{env['power_band']}"
++    thresh_tag = canonical_sha256(env["thresholds"])[:12]
++    return f"{prefix}_{env['power_band']}_{thresh_tag}"
 +
 +
 +def compare_bound_receipts(
@@ -1102,7 +1322,7 @@ index 0000000..2889b13
 +    *,
 +    allow_stratified: bool = False,
 +) -> Dict[str, Any]:
-+    """Compare two verified receipts in pure-Q, failing closed across different contention bands."""
++    """Compare two verified receipts in pure-Q, failing closed across contention bands or thresholds."""
 +    verify_bound_receipt(baseline)
 +    verify_bound_receipt(candidate)
 +    require_ok(
@@ -1115,6 +1335,24 @@ index 0000000..2889b13
 +    cand_band = contention_band_key(candidate["environment"])
 +    base_med = parse_q(baseline["spread"]["median_q"], code="COMPARE_RATIONAL")
 +    cand_med = parse_q(candidate["spread"]["median_q"], code="COMPARE_RATIONAL")
++
++    if baseline["environment"]["thresholds"] != candidate["environment"]["thresholds"]:
++        require_ok(
++            allow_stratified,
++            "COMPARE_THRESHOLD_MISMATCH",
++            f"cross-threshold comparison forbidden ({base_band} vs {cand_band})",
++        )
++        return {
++            "schema_version": COMPARISON_SCHEMA,
++            "status": "STRATIFIED_UNCOMPARABLE",
++            "baseline_band": base_band,
++            "candidate_band": cand_band,
++            "baseline_median_q": format_q(base_med),
++            "candidate_median_q": format_q(cand_med),
++            "ratio_q": None,
++            "delta_q": None,
++            "non_overlapping_iqr": None,
++        }
 +
 +    if base_band != cand_band:
 +        require_ok(
@@ -1155,7 +1393,7 @@ index 0000000..2889b13
 +
 +
 +def stratify_receipts(receipts: Sequence[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
-+    """Verify and partition receipts into separate contention bands."""
++    """Verify and partition receipts into separate contention+threshold bands."""
 +    bands: Dict[str, List[Dict[str, Any]]] = {}
 +    for rec in receipts:
 +        verify_bound_receipt(rec)
@@ -1418,14 +1656,15 @@ index 0000000..2889b13
 +    raise SystemExit(main())
 diff --git a/tests/test_contention_sentinel_r5.py b/tests/test_contention_sentinel_r5.py
 new file mode 100644
-index 0000000..57c303d
+index 0000000..d51a303
 --- /dev/null
 +++ b/tests/test_contention_sentinel_r5.py
-@@ -0,0 +1,761 @@
+@@ -0,0 +1,1001 @@
 +"""R1-R5 Test Suite for silisense.contention (HostContentionSentinel).
 +
 +Targets 100.0% guard/boundary mutation kill rate, 100.0% AST BoolOp coverage,
-+3-mode isolated -I parity, zero sensor opens, zero skips, and zero bare asserts.
++3-mode isolated -I parity, hermetic execution, zero sensor opens, zero skips,
++and zero bare asserts.
 +"""
 +
 +from __future__ import annotations
@@ -1440,6 +1679,7 @@ index 0000000..57c303d
 +import sys
 +import tempfile
 +import unittest
++from unittest import mock
 +from typing import Any, Dict, List, Optional, Sequence, Tuple
 +
 +REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -1549,6 +1789,7 @@ index 0000000..57c303d
 +    ac_online: Optional[str] = "1\n",
 +    loadavg: str = "1.60 1.40 1.20 1/500 9999\n",
 +    stat_series: Optional[List[Tuple[int, int]]] = None,
++    self_ticks_series: Optional[List[int]] = None,
 +    gpu_apps_rc: int = 0,
 +    gpu_apps_out: str = "",
 +    gpu_tel_rc: int = 0,
@@ -1561,6 +1802,7 @@ index 0000000..57c303d
 +        ac_online=ac_online,
 +        loadavg=loadavg,
 +        stat_series=stat_series if stat_series is not None else [(1000, 900), (2000, 1800), (3000, 2700)],
++        self_ticks_series=self_ticks_series,
 +        gpu_apps_rc=gpu_apps_rc,
 +        gpu_apps_out=gpu_apps_out,
 +        gpu_tel_rc=gpu_tel_rc,
@@ -1605,9 +1847,12 @@ index 0000000..57c303d
 +        self.assertEqual(hc.sanitize_proc_name(123), "unknown")
 +        self.assertEqual(hc.sanitize_proc_name("   "), "unknown")
 +        self.assertEqual(hc.sanitize_proc_name("/usr/bin/python3.13"), "python3.13")
-+        self.assertEqual(hc.sanitize_proc_name("C:\\Apps\\my app@1"), "my_app_1")
++        self.assertEqual(hc.sanitize_proc_name("/usr/bin/firefox --profile /tmp/secret"), "firefox")
++        self.assertEqual(hc.sanitize_proc_name("C:\\Apps\\my_app@1"), "my_app_1")
 +        self.assertEqual(hc.sanitize_proc_name("///@@@"), "unknown")
 +        self.assertEqual(len(hc.sanitize_proc_name("a" * 64)), 32)
++
++        self.assertSentinelCode("BAD_JSON_PAYLOAD", hc.canonical_json_bytes, {"x": float("nan")})
 +
 +        self.assertEqual(hc.parse_q("3/4"), Fraction(3, 4))
 +        self.assertEqual(hc.parse_q("-5/2"), Fraction(-5, 2))
@@ -1617,11 +1862,53 @@ index 0000000..57c303d
 +        self.assertSentinelCode("BAD_RATIONAL", hc.parse_q, "2/4")
 +        self.assertSentinelCode("BAD_RATIONAL", hc.parse_q, "+1/2")
 +
-+        self.assertFalse(hc.has_forbidden_energy_key({"ok": [1, {"safe": "ops/s"}]}))
++        self.assertFalse(
++            hc.has_forbidden_energy_key(
++                {
++                    "energy_power_status": hc.ENERGY_POLICY_STATUS,
++                    "power_band": "ac",
++                    "contention_reasons": ["not_on_ac_power", "gpu_temp_exceeded"],
++                    "metadata": {"workload": "stdlib_sha256_chain", "repeats": 5},
++                    "ok": [1, {"safe": "ops/s"}],
++                    "raw": b"123",
++                    "tup": ("ops/s",),
++                    "fset": frozenset({"ms"}),
++                }
++            )
++        )
 +        for bad_obj in [
 +            {"mJ_per_tok": 1.2},
 +            {"MJ_PER_TOK": 1.2},
 +            {" mj_per_tok": 1.2},
++            {"mJ.per.tok": 1.2},
++            {"m\u200bj_per_tok": 1.2},
++            {"po\u0301wer": 45},
++            {"avgPower": 45.2},
++            {"powerMw": 45200},
++            {"powermw": 45200},
++            {"energymj": 1.2},
++            {"pkgW": 35},
++            {"energyJ": 0.1},
++            {"totalEnergy": 1.2},
++            {"metadata": {"power_band": 45.2}},
++            {"metadata": {"energy_power_status": hc.ENERGY_POLICY_STATUS}},
++            {"metadata": [["mJ_per_tok", 1.2], ["avgPower", 45.2]]},
++            {"metadata": {"nested": [["avgPower", 45.2]]}},
++            {"power_band": 45.2},
++            {"power_band": "45.2 W"},
++            {"power_band": "turbo"},
++            {"w": 45.0},
++            {"mw": 45000},
++            {"kwh": 0.1},
++            {"power": 45.2},
++            {"avg_power": 45.2},
++            {"power_mw": 45200},
++            {"tdp_w": 90},
++            {"pkg_w": 35},
++            {"mwh_per_tok": 0.01},
++            {"wh_per_tok": 0.01},
++            {"energy_mj": 1.2},
++            {"energy_j": 0.01},
 +            {"watts": 45.0},
 +            {"watt": 45.0},
 +            {"power_draw_w": 29.3},
@@ -1629,7 +1916,34 @@ index 0000000..57c303d
 +            {"energy_reduction_x": 3.3},
 +            {"nested": [{"cuda_graph_mj_per_tok": 20.0}]},
 +            {1: {"mean_watts": 30.0}},
-+            {"note": "1.1728 mJ/tok"},
++            {"tup": ("1.1728 mJ/tok",)},
++            {"fset": frozenset({"45.2 W"})},
++            {"note": "45.2W"},
++            {"note": "45.2 W."},
++            {"note": "45.2W!"},
++            {"note": "W?"},
++            {"note": "[W]"},
++            {"note": "45.2\u00d7W"},
++            {"note": "3.9e2 W"},
++            {"note": "45.2\u200bW"},
++            {"note": "45.2 kilowatts."},
++            {"note": "45.2-W"},
++            {"note": "45.2 [W]"},
++            {"note": "W: 45.2"},
++            {"note": "45.2 kilowatts"},
++            {"note": "45 milliwatts"},
++            {"note": "1.2 megawatts"},
++            {"note": "12.5 kilojoules"},
++            {"note": "12.5 megajoules"},
++            {"note": "70% less energy"},
++            {"note": "energy saving"},
++            {"note": "45200 mW"},
++            {"note": "measured 45.2 mW"},
++            {"note": "0.0452 kWh"},
++            {"note": "1.2 J/tok"},
++            {"note": "12.5 joules"},
++            {"note": "mJ/token"},
++            {"metric_unit": "W"},
 +            {"note": "3.318x less energy"},
 +            {"note": "45.2 watts"},
 +        ]:
@@ -1645,6 +1959,7 @@ index 0000000..57c303d
 +        cfg = hc.validate_contention_thresholds()
 +        self.assertEqual(cfg["min_repeats"], 3)
 +        boundary_ok = dict(cfg)
++        boundary_ok["max_cpu_load_ratio_q"] = "4/1"
 +        boundary_ok["max_bg_cpu_util_ratio_q"] = "1/1"
 +        boundary_ok["max_external_gpu_util_pct"] = 0
 +        boundary_ok["max_gpu_temp_c"] = 30
@@ -1654,11 +1969,14 @@ index 0000000..57c303d
 +        boundary_hi["max_gpu_temp_c"] = 105
 +        self.assertEqual(hc.validate_contention_thresholds(boundary_hi)["max_gpu_temp_c"], 105)
 +
++        self.assertSentinelCode("THRESH_TYPE", hc.validate_contention_thresholds, [["min_repeats", 3]])
++        self.assertSentinelCode("THRESH_TYPE", hc.validate_contention_thresholds, "abc")
 +        bad = dict(cfg)
 +        bad["extra"] = 1
 +        self.assertSentinelCode("THRESH_KEYS", hc.validate_contention_thresholds, bad)
 +        for key, val, code in [
 +            ("max_cpu_load_ratio_q", "0/1", "THRESH_RANGE"),
++            ("max_cpu_load_ratio_q", "1000/1", "THRESH_RANGE"),
 +            ("max_bg_cpu_util_ratio_q", "0/1", "THRESH_RANGE"),
 +            ("max_bg_cpu_util_ratio_q", "11/10", "THRESH_RANGE"),
 +            ("max_external_gpu_util_pct", -1, "THRESH_RANGE"),
@@ -1776,7 +2094,10 @@ index 0000000..57c303d
 +        self.assertEqual(samp0["bg_cpu_util_ratio_q"], "0/1")
 +
 +        self.assertIsNone(hc._default_read_text("/proc/0/nonexistent_silisense_probe"))
-+        self.assertGreater(len(hc._default_list_proc_pids()), 0)
++        with tempfile.TemporaryDirectory() as fake_proc:
++            Path(fake_proc, "12").mkdir()
++            Path(fake_proc, "self").mkdir()
++            self.assertEqual(hc._default_list_proc_pids(fake_proc), [12])
 +        self.assertEqual(hc._default_list_proc_pids("/nonexistent_silisense_proc"), [])
 +        self.assertGreaterEqual(hc.HostContentionCollector().cpu_count, 1)
 +        rc_bad, _ = hc._default_run_cmd(["nonexistent_silisense_binary_xyz"])
@@ -1786,11 +2107,17 @@ index 0000000..57c303d
 +
 +    def test_04_spread_and_quantiles_pure_q(self) -> None:
 +        self.assertSentinelCode("EMPTY_SAMPLES", hc.exact_quantile_q, [], 1, 2)
-+        self.assertSentinelCode("EMPTY_SAMPLES", hc.compute_spread_stats_q, [])
-+        self.assertSentinelCode("NONPOSITIVE_MEDIAN", hc.compute_spread_stats_q, [Fraction(0, 1), Fraction(0, 1)])
-+        st1 = hc.compute_spread_stats_q([Fraction(7, 1)])
-+        self.assertEqual(st1["median_q"], "7/1")
-+        self.assertEqual(st1["iqr_q"], "0/1")
++        self.assertEqual(hc.exact_quantile_q([Fraction(7, 1)], 1, 2), Fraction(7, 1))
++        self.assertSentinelCode("SPREAD_MIN_REPEATS", hc.compute_spread_stats_q, [])
++        self.assertSentinelCode("SPREAD_MIN_REPEATS", hc.compute_spread_stats_q, [Fraction(1, 1), Fraction(2, 1)])
++        self.assertSentinelCode(
++            "NONPOSITIVE_MEDIAN",
++            hc.compute_spread_stats_q,
++            [Fraction(0, 1), Fraction(0, 1), Fraction(0, 1)],
++        )
++        st3 = hc.compute_spread_stats_q([Fraction(7, 1), Fraction(7, 1), Fraction(7, 1)])
++        self.assertEqual(st3["median_q"], "7/1")
++        self.assertEqual(st3["iqr_q"], "0/1")
 +
 +        st4 = hc.compute_spread_stats_q([Fraction(10, 1), Fraction(20, 1), Fraction(30, 1), Fraction(40, 1)])
 +        self.assertEqual(st4["median_q"], "25/1")
@@ -1819,6 +2146,20 @@ index 0000000..57c303d
 +        )
 +        hc.verify_bound_receipt(rec_edge)
 +        self.assertFalse(rec_edge["environment"]["contended"])
++
++        # Physical boundary zeros and maxes (0 util, 0 temp, 0 clock, 100 util, 130 temp, 0 load, 1 bg)
++        rec_phys_zero = _build_sample_receipt(
++            loadavg="0.00 0.00 0.00 1/500 9999\n",
++            stat_series=[(1000, 1000), (2000, 2000), (3000, 3000)],
++            gpu_tel_out="0, 0, 0, 0x0000000000000001\n",
++        )
++        hc.verify_bound_receipt(rec_phys_zero)
++        rec_phys_hi = _build_sample_receipt(
++            stat_series=[(1000, 1000), (2000, 1000), (3000, 1000)],
++            self_ticks_series=[0, 0, 0],
++            gpu_tel_out="100, 2000, 130, 0x0000000000000001\n",
++        )
++        hc.verify_bound_receipt(rec_phys_hi)
 +
 +        rec_all_bad = _build_sample_receipt(
 +            ac_online="0\n",
@@ -1899,6 +2240,7 @@ index 0000000..57c303d
 +            ("ENV_SCHEMA", False, lambda e: e.__setitem__("schema_version", "bad")),
 +            ("ENV_ENERGY_POLICY", True, lambda e: e.__setitem__("energy_power_status", "CLAIMED")),
 +            ("ENV_ENERGY_POLICY", True, lambda e: e.__setitem__("mj_per_tok", 1.2)),
++            ("ENV_KEYS", True, lambda e: e.__setitem__("extra_unknown", 1)),
 +            ("ENV_HASH_FORMAT", False, lambda e: e.__setitem__("pre_snapshot_sha256", "short")),
 +            ("ENV_HASH_FORMAT", False, lambda e: e.__setitem__("environment_sha256", 123)),
 +            ("ENV_HASH_MISMATCH", False, lambda e: e.__setitem__("contended", True)),
@@ -1908,13 +2250,37 @@ index 0000000..57c303d
 +            ("ENV_STRICT_TYPES", True, lambda e: e.__setitem__("cpu_load_max_ratio", True)),
 +            ("ENV_STRICT_TYPES", True, lambda e: e.__setitem__("bg_cpu_util_max_ratio", "0.1")),
 +            ("ENV_SUMMARY_TYPE", True, lambda e: e.__setitem__("in_run_summary", [])),
++            ("ENV_SUMMARY_KEYS", True, lambda e: e["in_run_summary"].__setitem__("extra_field", 1)),
 +            ("ENV_STRICT_TYPES", True, lambda e: e["in_run_summary"].__setitem__("sample_count", 0)),
 +            ("ENV_STRICT_TYPES", True, lambda e: e["in_run_summary"].__setitem__("sample_count", True)),
 +            ("ENV_STRICT_TYPES", True, lambda e: e["in_run_summary"].__setitem__("ac_online_observations", -1)),
 +            ("ENV_STRICT_TYPES", True, lambda e: e["in_run_summary"].__setitem__("external_gpu_apps_max", False)),
 +            ("ENV_STRICT_TYPES", True, lambda e: e["in_run_summary"].__setitem__("gpu_throttle_fault_any", 0)),
++            ("THRESH_TYPE", True, lambda e: e.__setitem__("thresholds", None)),
++            ("THRESH_TYPE", True, lambda e: e.__setitem__("thresholds", [["min_repeats", 3]])),
++            ("THRESH_TYPE", True, lambda e: e.__setitem__("thresholds", "abc")),
 +            ("ENV_SUMMARY_MISMATCH", True, lambda e: e["in_run_summary"].__setitem__("cpu_load_ratio_max_q", "1/100")),
 +            ("ENV_SUMMARY_MISMATCH", True, lambda e: e["in_run_summary"].__setitem__("bg_cpu_util_max_q", "1/100")),
++            (
++                "ENV_RANGE",
++                True,
++                lambda e: (
++                    e.__setitem__("cpu_load_max_ratio_q", "-1/1"),
++                    e["in_run_summary"].__setitem__("cpu_load_ratio_max_q", "-1/1"),
++                    e["in_run_summary"].__setitem__("cpu_load_ratio_median_q", "-1/1"),
++                ),
++            ),
++            ("ENV_RANGE", True, lambda e: e["in_run_summary"].__setitem__("cpu_load_ratio_median_q", "9/1")),
++            ("ENV_RANGE", True, lambda e: e["in_run_summary"].__setitem__("bg_cpu_util_median_q", "-1/10")),
++            ("ENV_RANGE", True, lambda e: e["in_run_summary"].__setitem__("bg_cpu_util_median_q", "9/10")),
++            (
++                "ENV_RANGE",
++                True,
++                lambda e: (
++                    e.__setitem__("bg_cpu_util_max_ratio_q", "11/10"),
++                    e["in_run_summary"].__setitem__("bg_cpu_util_max_q", "11/10"),
++                ),
++            ),
 +            ("ENV_FLOAT_MISMATCH", True, lambda e: e.__setitem__("cpu_load_max_ratio", 0.99)),
 +            ("ENV_FLOAT_MISMATCH", True, lambda e: e.__setitem__("bg_cpu_util_max_ratio", 0.99)),
 +            ("ENV_POWER_BAND", True, lambda e: e["in_run_summary"].__setitem__("ac_online_observations", 99)),
@@ -1930,6 +2296,12 @@ index 0000000..57c303d
 +            ("ENV_POWER_BAND", True, lambda e: e.__setitem__("power_band", "battery")),
 +            ("ENV_GPU_STATUS", True, lambda e: e["in_run_summary"].__setitem__("gpu_status", "maybe")),
 +            ("ENV_STRICT_TYPES", True, lambda e: e["in_run_summary"].__setitem__("gpu_temp_max_c", 55.0)),
++            ("ENV_GPU_RANGE", True, lambda e: e["in_run_summary"].__setitem__("gpu_util_max_pct", -1)),
++            ("ENV_GPU_RANGE", True, lambda e: e["in_run_summary"].__setitem__("gpu_util_max_pct", 101)),
++            ("ENV_GPU_RANGE", True, lambda e: e["in_run_summary"].__setitem__("gpu_sm_clock_min_mhz", -1)),
++            ("ENV_GPU_RANGE", True, lambda e: e["in_run_summary"].__setitem__("gpu_sm_clock_min_mhz", 9999)),
++            ("ENV_GPU_RANGE", True, lambda e: e["in_run_summary"].__setitem__("gpu_temp_max_c", -500)),
++            ("ENV_GPU_RANGE", True, lambda e: e["in_run_summary"].__setitem__("gpu_temp_max_c", 131)),
 +            ("ENV_GPU_APPS_MISMATCH", True, lambda e: e["in_run_summary"].__setitem__("external_gpu_apps_max", 2)),
 +            ("ENV_CONTENTION_MISMATCH", True, lambda e: e.__setitem__("contention_reasons", ["fake"])),
 +            ("ENV_CONTENTION_MISMATCH", True, lambda e: e.__setitem__("contended", True)),
@@ -1940,6 +2312,20 @@ index 0000000..57c303d
 +            if resign:
 +                e = _resign_env(e)
 +            self.assertSentinelCode(code, hc.verify_environment_block, e)
++
++        # Unavailable GPU tamper checks (non-null metrics or throttle=True)
++        env_nogpu = rec_cpu_only["environment"]
++        for mut in [
++            lambda e: e["in_run_summary"].__setitem__("gpu_util_max_pct", 10),
++            lambda e: e["in_run_summary"].__setitem__("gpu_sm_clock_min_mhz", 210),
++            lambda e: e["in_run_summary"].__setitem__("gpu_sm_clock_max_mhz", 210),
++            lambda e: e["in_run_summary"].__setitem__("gpu_temp_max_c", 50),
++            lambda e: e["in_run_summary"].__setitem__("gpu_throttle_fault_any", True),
++        ]:
++            e = _resign_env(copy.deepcopy(env_nogpu))
++            mut(e)
++            e = _resign_env(e)
++            self.assertSentinelCode("ENV_GPU_UNAVAILABLE", hc.verify_environment_block, e)
 +
 +    def test_06_receipt_binding_comparison_and_stratification(self) -> None:
 +        base = _build_sample_receipt(arm_name="base", values=[Fraction(100, 1), Fraction(102, 1), Fraction(104, 1)])
@@ -1952,6 +2338,89 @@ index 0000000..57c303d
 +        )
 +        batt = _build_sample_receipt(arm_name="batt", ac_online="0\n", values=[Fraction(80, 1), Fraction(82, 1), Fraction(84, 1)])
 +
++        # B2 threshold-shopping proof: hot workload with loosened thresholds must NEVER compare as same band!
++        loose_thresh = dict(hc.DEFAULT_CONTENTION_THRESHOLDS)
++        loose_thresh["max_cpu_load_ratio_q"] = "2/1"
++        loose_thresh["max_bg_cpu_util_ratio_q"] = "1/1"
++        hot_loose = _build_sample_receipt(
++            arm_name="hot_loose",
++            loadavg="24.00 24.00 24.00 1/500 9999\n",
++            stat_series=[(1000, 900), (2000, 1000), (3000, 1100)],
++            thresholds=loose_thresh,
++            values=[Fraction(60, 1), Fraction(65, 1), Fraction(70, 1)],
++        )
++        self.assertFalse(hot_loose["environment"]["contended"])
++        self.assertSentinelCode("COMPARE_THRESHOLD_MISMATCH", hc.compare_bound_receipts, base, hot_loose)
++        strat_loose = hc.compare_bound_receipts(base, hot_loose, allow_stratified=True)
++        self.assertEqual(strat_loose["status"], "STRATIFIED_UNCOMPARABLE")
++        self.assertIsNone(strat_loose["ratio_q"])
++
++        # B1 end-to-end bare unit / arm_name / power metric_name / metadata rejections
++        for bad_arm, bad_name, bad_unit, bad_meta in [
++            ("45.2 W", "ops", "ops/s", {}),
++            ("avgPower", "ops", "ops/s", {}),
++            ("x", "throughput", "W", {}),
++            ("x", "energy", "mJ", {}),
++            ("x", "avg_power", "W", {}),
++            ("x", "avgPower", "ops/s", {}),
++            ("x", "latency", "ms", {"power": 45.2, "note": "45.2 W"}),
++            ("x", "latency", "ms", {"po\u0301wer": 45}),
++            ("x", "latency", "ms", {"power_band": 45.2}),
++            ("x", "eff", "mJ/token", {"kwh": 0.1}),
++            ("x", "ops", "ops/s", {"note": ("1.1728 mJ/tok",)}),
++            ("x", "45.2 W", "ops/s", {}),
++            ("x", "ops", "1.2 J/tok", {}),
++        ]:
++            self.assertSentinelCode(
++                "RECEIPT_ENERGY_POLICY",
++                hc.bind_receipt_with_environment,
++                arm_name=bad_arm,
++                metric_name=bad_name,
++                metric_unit=bad_unit,
++                repeat_values_q=[Fraction(1, 1), Fraction(2, 1), Fraction(3, 1)],
++                environment=base["environment"],
++                metadata=bad_meta,
++            )
++
++        for bad_arm, bad_name, bad_unit in [
++            ("", "ops", "ops/s"),
++            (123, "ops", "ops/s"),
++            ("x", "", "ops/s"),
++            ("x", "ops", ""),
++            ("x", 123, "ops/s"),
++            ("x", "ops", 123),
++        ]:
++            self.assertSentinelCode(
++                "RECEIPT_METRIC_TYPE",
++                hc.bind_receipt_with_environment,
++                arm_name=bad_arm,  # type: ignore[arg-type]
++                metric_name=bad_name,  # type: ignore[arg-type]
++                metric_unit=bad_unit,  # type: ignore[arg-type]
++                repeat_values_q=[Fraction(1, 1), Fraction(2, 1), Fraction(3, 1)],
++                environment=base["environment"],
++            )
++
++        for bad_vals in (None, "123", b"123", 123):
++            self.assertSentinelCode(
++                "RECEIPT_VALUES_TYPE",
++                hc.bind_receipt_with_environment,
++                arm_name="x",
++                metric_name="ops",
++                metric_unit="ops/s",
++                repeat_values_q=bad_vals,  # type: ignore[arg-type]
++                environment=base["environment"],
++            )
++        for bad_meta_type in ([1, 2], "ab", 45, [["mJ_per_tok", 1.2]]):
++            self.assertSentinelCode(
++                "RECEIPT_METADATA_TYPE",
++                hc.bind_receipt_with_environment,
++                arm_name="x",
++                metric_name="ops",
++                metric_unit="ops/s",
++                repeat_values_q=[Fraction(1, 1), Fraction(2, 1), Fraction(3, 1)],
++                environment=base["environment"],
++                metadata=bad_meta_type,  # type: ignore[arg-type]
++            )
 +        self.assertSentinelCode(
 +            "RECEIPT_MIN_REPEATS",
 +            hc.bind_receipt_with_environment,
@@ -1979,31 +2448,18 @@ index 0000000..57c303d
 +            repeat_values_q=[1, Fraction(2, 1), Fraction(3, 1)],  # type: ignore[list-item]
 +            environment=base["environment"],
 +        )
-+        self.assertSentinelCode(
-+            "RECEIPT_ENERGY_POLICY",
-+            hc.bind_receipt_with_environment,
-+            arm_name="x",
-+            metric_name="ops",
-+            metric_unit="ops/s",
-+            repeat_values_q=[Fraction(1, 1), Fraction(2, 1), Fraction(3, 1)],
-+            environment=base["environment"],
-+            metadata={"mean_watts": 45.0},
-+        )
-+        self.assertSentinelCode(
-+            "RECEIPT_ENERGY_POLICY",
-+            hc.bind_receipt_with_environment,
-+            arm_name="x",
-+            metric_name="mj_per_tok",
-+            metric_unit="mJ/tok",
-+            repeat_values_q=[Fraction(1, 1), Fraction(2, 1), Fraction(3, 1)],
-+            environment=base["environment"],
-+        )
 +
 +        self.assertSentinelCode("RECEIPT_TYPE", hc.verify_bound_receipt, "not-a-dict")
 +        for code, resign, mut in [
 +            ("RECEIPT_SCHEMA", False, lambda r: r.__setitem__("schema_version", "bad")),
++            ("RECEIPT_METADATA_TYPE", True, lambda r: r.__setitem__("metadata", [["mJ_per_tok", 1.2], ["avgPower", 45.2]])),
++            ("RECEIPT_METADATA_TYPE", True, lambda r: r.__setitem__("metadata", [["safe", 1]])),
++            ("RECEIPT_ENERGY_POLICY", True, lambda r: r.__setitem__("metadata", {"nested": [["mJ_per_tok", 1.2]]})),
 +            ("RECEIPT_ENERGY_POLICY", True, lambda r: r.__setitem__("energy_power_status", "CLAIMED")),
 +            ("RECEIPT_ENERGY_POLICY", True, lambda r: r["metadata"].__setitem__("mj_per_tok", 0.5)),
++            ("RECEIPT_ENERGY_POLICY", True, lambda r: r.__setitem__("metric_unit", "W")),
++            ("RECEIPT_KEYS", True, lambda r: r.__setitem__("unpinned_extra", 1)),
++            ("RECEIPT_METRIC_TYPE", True, lambda r: r.__setitem__("metric_name", "")),
 +            ("RECEIPT_SHA_FORMAT", False, lambda r: r.__setitem__("result_sha256", "bad")),
 +            ("RECEIPT_SHA_MISMATCH", False, lambda r: r.__setitem__("arm_name", "forged")),
 +            ("RECEIPT_VALUES_TYPE", True, lambda r: r.__setitem__("repeat_values_q", "1/1")),
@@ -2041,10 +2497,11 @@ index 0000000..57c303d
 +        self.assertEqual(strat_cmp["status"], "STRATIFIED_UNCOMPARABLE")
 +        self.assertIsNone(strat_cmp["ratio_q"])
 +
-+        bands = hc.stratify_receipts([contended, base, batt])
-+        self.assertEqual(list(bands.keys()), ["contended_ac", "contended_battery", "quiet_ac"])
++        bands = hc.stratify_receipts([contended, base, batt, hot_loose])
++        self.assertEqual(len(bands), 4)
++        self.assertTrue(all(k.startswith(("contended_ac_", "contended_battery_", "quiet_ac_")) for k in bands))
 +
-+    def test_07_monitored_arm_probe_and_cli_roundtrip(self) -> None:
++    def test_07_monitored_arm_probe_and_hermetic_cli_roundtrip(self) -> None:
 +        col = _make_mock_collector(
 +            stat_series=[(1000, 900), (2000, 1800), (3000, 2700), (4000, 3600)],
 +        )
@@ -2117,6 +2574,22 @@ index 0000000..57c303d
 +            ("PROBE_SCHEMA", False, lambda p: p.__setitem__("schema_version", "bad")),
 +            ("PROBE_ENERGY_POLICY", True, lambda p: p.__setitem__("energy_power_status", "CLAIMED")),
 +            ("PROBE_ENERGY_POLICY", True, lambda p: p.__setitem__("mean_watts", 55.0)),
++            (
++                "PROBE_ENERGY_POLICY",
++                True,
++                lambda p: p.__setitem__(
++                    "quiet_receipt",
++                    _resign_receipt({**p["quiet_receipt"], "metadata": [["mJ_per_tok", 1.2]]}),
++                ),
++            ),
++            (
++                "RECEIPT_METADATA_TYPE",
++                True,
++                lambda p: p.__setitem__(
++                    "quiet_receipt",
++                    _resign_receipt({**p["quiet_receipt"], "metadata": [["safe", 1]]}),
++                ),
++            ),
 +            ("PROBE_SHA_FORMAT", False, lambda p: p.__setitem__("probe_sha256", "bad")),
 +            ("PROBE_SHA_MISMATCH", False, lambda p: p.__setitem__("cpu_count", 99)),
 +            ("PROBE_CMP_MISMATCH", True, lambda p: p.__setitem__("cross_band_comparison", {})),
@@ -2156,6 +2629,7 @@ index 0000000..57c303d
 +        )
 +        hc.verify_live_probe(mock_probe)
 +
++        # Hermetic CLI roundtrip (zero live /proc, nvidia-smi, or hyprctl calls)
 +        with tempfile.TemporaryDirectory() as td:
 +            p_path = os.path.join(td, "probe.json")
 +            with open(p_path, "w", encoding="utf-8") as fh:
@@ -2164,13 +2638,17 @@ index 0000000..57c303d
 +            with contextlib.redirect_stdout(buf):
 +                self.assertEqual(hc.main(["--verify-probe", p_path]), 0)
 +            self.assertEqual(json.loads(buf.getvalue())["status"], "PASS")
-+            out_path = os.path.join(td, "live_out.json")
++            out_path = os.path.join(td, "hermetic_out.json")
 +            buf2 = io.StringIO()
-+            with contextlib.redirect_stdout(buf2):
-+                self.assertEqual(
-+                    hc.main(["--run-live-probe", out_path, "--repeats", "3", "--rounds", "20", "--burners", "1"]),
-+                    0,
-+                )
++            hermetic_col = _make_mock_collector(
++                stat_series=[(1000, 900), (2000, 1800), (3000, 2700), (4000, 3600), (5000, 4500), (6000, 5400)]
++            )
++            with mock.patch.object(hc, "HostContentionCollector", return_value=hermetic_col):
++                with contextlib.redirect_stdout(buf2):
++                    self.assertEqual(
++                        hc.main(["--run-live-probe", out_path, "--repeats", "3", "--rounds", "20", "--burners", "1"]),
++                        0,
++                    )
 +            self.assertEqual(json.loads(buf2.getvalue())["status"], "WROTE")
 +            buf3 = io.StringIO()
 +            with contextlib.redirect_stdout(buf3):

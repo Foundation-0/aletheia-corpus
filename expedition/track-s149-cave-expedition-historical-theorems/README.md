@@ -1,0 +1,14 @@
+# Track S149 — Historical Applications & Exact Gate-5 Congruence Boundaries on `Foundation-0/cave-expedition`
+
+Pure Python 3 stdlib (`int`, `fractions.Fraction`, `math.isqrt`; zero AST float literals, zero `float()` calls, zero `math.log`, zero bare `assert`s, CPU-only) verification of three theorem families (`W19-P3-T1..T3`) linking seven verified historical exact-operator tracks (`S138`–`S145`) to `Foundation-0/cave-expedition` (`AUDIT-002..020R`) while strictly honoring the outside Gate-5 ruling and leaving `check_003_seam01_ropt.py` untouched:
+
+- **`W19-P3-T1` (Physical Schur Pushforwards & Gate-5 Congruence Classification):** Petra *Siq* (`1/3 -> 64/1365`), Lyon *Gier* (`9/1, 8/9, 7/9`), Amazonian *Casarabe* `C_{2,6}` (`2755/1806` vs. `13/42` ring & `1/12` tree), and Ibn al-Nafīs (`34/625 -> 688/15625`), paired with self-certifying $GL_n(\mathbb{Q})$ congruence proving `[4, 4, 0]` equivalence of `AUDIT-017`/`AUDIT-019` $H_8$ operators and provable Gate-5 non-congruence against PSD hydraulic M-matrix Laplacians (`n_neg == 0`).
+- **`W19-P3-T2` (Discrete Parity, Chokwe *Sona* Sheaf Nullity & Al-Bīrūnī Stereographic Folds):** Piṅgala `naṣṭa` $\leftrightarrow H_8$, `128` even-parity *Ifá* words $\leftrightarrow 128$ $E_8$ spinor roots (`240` total), *Bamana* `RM(1, 4)` (`32` codewords) $\perp$ `[16, 11, 4]` `A_16`, Chokwe *Sona* coboundary rank proving $\dim \ker \Delta_{\mathcal{F}} = \gcd(m, n)$ (`[2 -> 1]` merge, `[1 -> 2]` split), and exact $\mathbb{Q}(\sqrt{2})$ identity proving `AUDIT-009` ($F_n \to D_n$) and `AUDIT-017` ($F_8 \to E_8$) are Al-Bīrūnī stereographic meridian lifts.
+- **`W19-P3-T3` (Zero-Log Multiplicative Farkas & Mādhava–Hankel Spectral Tightening):** Al-Fārābī `53-TET` pairwise Farkas sheaf obstruction + Zu Chongzhi `355/113` 4-ray Farkas log-concavity refutation (cross-checked against $\mathbb{Q}$ Fourier–Motzkin), and Mādhava $(R_2, R_3)$ rational tail closure tightening `AUDIT-014` $R_{H,4}$ (`ceil == 3` at $n = 2$ vs. `ceil == 2` for both `AUDIT-002` $R_{\text{opt}}$ and raw $n = 2$ Leibniz; `1,314,575×` tighter enclosure at $n = 20$).
+
+## Files
+
+- `verify_s149_cave_expedition_historical_theorems.py` — Pure-$\mathbb{Z}/\mathbb{Q}/\mathbb{Q}(\sqrt{2})$ verifier and certificate builder/validator.
+- `test_s149_cave_expedition_historical_theorems_r5.py` — Fail-closed R5, AST hygiene, truth-table, re-signed tamper, and monkeypatch refusal suite.
+- `s149_cave_expedition_historical_certificate.json` — Sealed JSON certificate (`payload_sha256 = dde7d411a15ebb67fb968bd2d0b7a379e4d47af0fd7bf92e7be202b8bab5bb2d`, `certificate_sha256 = 68bf857e34eb249426c200edf0ec8d2ad8325b14557a19b9b9bc16e3c2928698`).
+- `REPORT_S149_CAVE_EXPEDITION_HISTORICAL_THEOREMS.md` — Complete mathematical proofs, Gate-5 classification table, and reproduction commands.

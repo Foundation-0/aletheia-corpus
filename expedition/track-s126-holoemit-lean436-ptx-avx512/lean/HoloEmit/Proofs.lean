@@ -441,13 +441,134 @@ private theorem bindParams_agree_sound (m : AllocMap) (params : List VReg) (live
             dsimp only [bindParams]; unfold writeReg
             simp [hpv_ne, hvp, hval]
 
-/-- Zero-spill & physical-register budget guarantee of `checkValidAlloc`. -/
+/-- Zero-spill & physical-register budget guarantee of `checkValidAlloc` (`%r31` reserved scratch). -/
 theorem checkValidAlloc_zero_spill (prog : HoloProg VReg) (m : AllocMap)
     (hvalid : checkValidAlloc prog m = true) :
-    m.spillCount = 0 ∧ m.maxRegs ≤ 32 := by
+    m.spillCount = 0 ∧ m.maxRegs ≤ 31 := by
   unfold checkValidAlloc at hvalid
   simp only [Bool.and_eq_true, nat_beq_true_iff, Nat.ble_eq] at hvalid
   exact ⟨hvalid.1.1.1.1.1.1, hvalid.1.1.1.1.1.2⟩
+
+private theorem checkBudget_lookup_ne_scratch {maxRegs : Nat} {pairs : List (VReg × PReg)}
+    (hb : checkBudget maxRegs pairs = true) :
+    ∀ v p, lookupPhysPairs pairs v = some p → p ≠ ptxScratchReg := by
+  induction pairs with
+  | nil => intro _ _ h; cases h
+  | cons hd rest ih =>
+    rcases hd with ⟨k, q⟩
+    unfold checkBudget at hb
+    simp only [Bool.and_eq_true] at hb
+    rcases hb with ⟨⟨_, hlt31⟩, hrest⟩
+    intro v p hlook
+    unfold lookupPhysPairs at hlook
+    cases hvk : Nat.beq v k <;> rw [hvk] at hlook
+    · simp only [Bool.false_eq_true, ↓reduceIte] at hlook
+      exact ih hrest v p hlook
+    · simp only [↓reduceIte] at hlook
+      injection hlook with hpq
+      intro hp31
+      rw [hpq, hp31] at hlt31
+      cases hlt31
+
+private theorem mem1_prop {P : PReg → Prop} {a : PReg} (ha : P a) : ∀ u ∈ [a], P u := by
+  intro u hu; cases hu with | head => exact ha | tail _ h => cases h
+
+private theorem mem2_prop {P : PReg → Prop} {a b : PReg} (ha : P a) (hb : P b) : ∀ u ∈ [a, b], P u := by
+  intro u hu; cases hu with | head => exact ha | tail _ h => exact mem1_prop hb u h
+
+private theorem mem3_prop {P : PReg → Prop} {a b c : PReg} (ha : P a) (hb : P b) (hc : P c) : ∀ u ∈ [a, b, c], P u := by
+  intro u hu; cases hu with | head => exact ha | tail _ h => exact mem2_prop hb hc u h
+
+private theorem applyAllocInsn_noScratch {m : AllocMap} {i : Insn VReg} {pi : Insn PReg}
+    (hb : checkBudget m.maxRegs m.physOf = true)
+    (happ : applyAllocInsn m i = some pi) :
+    pi.defReg ≠ ptxScratchReg ∧ ∀ u ∈ pi.usedRegs, u ≠ ptxScratchReg := by
+  have ne31 := checkBudget_lookup_ne_scratch hb
+  cases i with
+  | constU32 dst imm =>
+    dsimp only [applyAllocInsn] at happ
+    cases hd : m.lookup dst <;> rw [hd] at happ <;> try contradiction
+    rename_i pd; injection happ with hpi; rw [← hpi]
+    exact ⟨ne31 dst pd hd, fun _ h => by cases h⟩
+  | mov dst s =>
+    dsimp only [applyAllocInsn] at happ
+    cases hd : m.lookup dst <;> cases hs : m.lookup s <;> rw [hd, hs] at happ <;> try contradiction
+    rename_i pd ps; injection happ with hpi; rw [← hpi]
+    exact ⟨ne31 dst pd hd, mem1_prop (ne31 s ps hs)⟩
+  | and32 dst l r =>
+    dsimp only [applyAllocInsn] at happ
+    cases hd : m.lookup dst <;> cases hl : m.lookup l <;> cases hr : m.lookup r <;>
+      rw [hd, hl, hr] at happ <;> try contradiction
+    rename_i pd pl pr; injection happ with hpi; rw [← hpi]
+    exact ⟨ne31 dst pd hd, mem2_prop (ne31 l pl hl) (ne31 r pr hr)⟩
+  | or32 dst l r =>
+    dsimp only [applyAllocInsn] at happ
+    cases hd : m.lookup dst <;> cases hl : m.lookup l <;> cases hr : m.lookup r <;>
+      rw [hd, hl, hr] at happ <;> try contradiction
+    rename_i pd pl pr; injection happ with hpi; rw [← hpi]
+    exact ⟨ne31 dst pd hd, mem2_prop (ne31 l pl hl) (ne31 r pr hr)⟩
+  | xor32 dst l r =>
+    dsimp only [applyAllocInsn] at happ
+    cases hd : m.lookup dst <;> cases hl : m.lookup l <;> cases hr : m.lookup r <;>
+      rw [hd, hl, hr] at happ <;> try contradiction
+    rename_i pd pl pr; injection happ with hpi; rw [← hpi]
+    exact ⟨ne31 dst pd hd, mem2_prop (ne31 l pl hl) (ne31 r pr hr)⟩
+  | shlImm dst s sh =>
+    dsimp only [applyAllocInsn] at happ
+    cases hd : m.lookup dst <;> cases hs : m.lookup s <;> rw [hd, hs] at happ <;> try contradiction
+    rename_i pd ps; injection happ with hpi; rw [← hpi]
+    exact ⟨ne31 dst pd hd, mem1_prop (ne31 s ps hs)⟩
+  | shrImm dst s sh =>
+    dsimp only [applyAllocInsn] at happ
+    cases hd : m.lookup dst <;> cases hs : m.lookup s <;> rw [hd, hs] at happ <;> try contradiction
+    rename_i pd ps; injection happ with hpi; rw [← hpi]
+    exact ⟨ne31 dst pd hd, mem1_prop (ne31 s ps hs)⟩
+  | shlReg dst l r =>
+    dsimp only [applyAllocInsn] at happ
+    cases hd : m.lookup dst <;> cases hl : m.lookup l <;> cases hr : m.lookup r <;>
+      rw [hd, hl, hr] at happ <;> try contradiction
+    rename_i pd pl pr; injection happ with hpi; rw [← hpi]
+    exact ⟨ne31 dst pd hd, mem2_prop (ne31 l pl hl) (ne31 r pr hr)⟩
+  | lop3 imm8 dst a b c =>
+    dsimp only [applyAllocInsn] at happ
+    cases hd : m.lookup dst <;> cases ha : m.lookup a <;> cases hb1 : m.lookup b <;> cases hc : m.lookup c <;>
+      rw [hd, ha, hb1, hc] at happ <;> try contradiction
+    rename_i pd pa pb pc; injection happ with hpi; rw [← hpi]
+    exact ⟨ne31 dst pd hd, mem3_prop (ne31 a pa ha) (ne31 b pb hb1) (ne31 c pc hc)⟩
+  | popc dst s =>
+    dsimp only [applyAllocInsn] at happ
+    cases hd : m.lookup dst <;> cases hs : m.lookup s <;> rw [hd, hs] at happ <;> try contradiction
+    rename_i pd ps; injection happ with hpi; rw [← hpi]
+    exact ⟨ne31 dst pd hd, mem1_prop (ne31 s ps hs)⟩
+  | cmpEq dst l r =>
+    dsimp only [applyAllocInsn] at happ
+    cases hd : m.lookup dst <;> cases hl : m.lookup l <;> cases hr : m.lookup r <;>
+      rw [hd, hl, hr] at happ <;> try contradiction
+    rename_i pd pl pr; injection happ with hpi; rw [← hpi]
+    exact ⟨ne31 dst pd hd, mem2_prop (ne31 l pl hl) (ne31 r pr hr)⟩
+  | selp dst c t f =>
+    dsimp only [applyAllocInsn] at happ
+    cases hd : m.lookup dst <;> cases hc : m.lookup c <;> cases ht : m.lookup t <;> cases hf : m.lookup f <;>
+      rw [hd, hc, ht, hf] at happ <;> try contradiction
+    rename_i pd pc pt pf; injection happ with hpi; rw [← hpi]
+    exact ⟨ne31 dst pd hd, mem3_prop (ne31 c pc hc) (ne31 t pt ht) (ne31 f pf hf)⟩
+
+private theorem applyAllocInsns_noScratch {m : AllocMap} {body : List (Insn VReg)} {pBody : List (Insn PReg)}
+    (hb : checkBudget m.maxRegs m.physOf = true)
+    (happ : applyAllocInsns m body = some pBody) :
+    ∀ pi ∈ pBody, pi.defReg ≠ ptxScratchReg ∧ ∀ u ∈ pi.usedRegs, u ≠ ptxScratchReg := by
+  induction body generalizing pBody with
+  | nil =>
+    injection happ with hp; rw [← hp]; intro _ h; cases h
+  | cons i is ih =>
+    unfold applyAllocInsns at happ
+    cases hi : applyAllocInsn m i <;> cases his : applyAllocInsns m is <;>
+      rw [hi, his] at happ <;> try contradiction
+    rename_i pi pis; injection happ with hp; rw [← hp]
+    intro q hq
+    cases hq with
+    | head => exact applyAllocInsn_noScratch hb hi
+    | tail _ hqs => exact ih his q hqs
 
 /-- **THEOREM (`checkValidAlloc_sound` — Closes Unverified `RegAlloc` TCB!)**:
     For EVERY `HoloIR` program `prog` and allocation map `m`, if `checkValidAlloc prog m = true`,
@@ -485,36 +606,92 @@ private theorem execPTXInsns_append (xs ys : List PTXInsn) (st : PTXState) :
   | nil => rfl
   | cons x xs ih => exact ih (execPTXInsn x st)
 
-/-- Every physical `HoloIR` instruction lowered via `lowerInsnPTX` preserves exact `PReg` state. -/
-theorem lowerInsnPTX_sound (insn : Insn PReg) (st : PTXState) :
-    (execPTXInsns (lowerInsnPTX insn) st).regs = evalInsn insn st.regs := by
+/-- Every physical `HoloIR` instruction avoiding reserved `%r31` (`ptxScratchReg`) preserves
+    exact general-purpose register agreement with `evalInsn` across all `q ≠ ptxScratchReg`
+    (with `%r31` scratch clobber explicitly modeled in `execPTXInsn`). -/
+theorem lowerInsnPTX_sound (insn : Insn PReg) (st : PTXState) (stIR : PReg → UInt32)
+    (hd : insn.defReg ≠ ptxScratchReg)
+    (hu : ∀ u ∈ insn.usedRegs, u ≠ ptxScratchReg)
+    (hagree : ∀ r : PReg, r ≠ ptxScratchReg → st.regs r = stIR r) :
+    ∀ q : PReg, q ≠ ptxScratchReg →
+      (execPTXInsns (lowerInsnPTX insn) st).regs q = evalInsn insn stIR q := by
   have hsh31 : ∀ sh : UInt32, ((sh &&& 31) &&& 31) = (sh &&& 31) := by
     intro sh; apply UInt32.eq_of_toBitVec_eq; simp [UInt32.toBitVec_and, BitVec.and_assoc]
+  intro q hq
+  have _ := hd
   cases insn with
-  | constU32 d imm => rfl
-  | mov d s => rfl
-  | and32 d l r => rfl
-  | or32 d l r => rfl
-  | xor32 d l r => rfl
+  | constU32 d imm =>
+    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg, writeReg]
+    if hqd : q = d then simp [hqd] else simp [hqd, hagree q hq]
+  | mov d s =>
+    have hs := hagree s (hu s (.head _))
+    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg, writeReg]
+    if hqd : q = d then simp [hqd, hs] else simp [hqd, hagree q hq]
+  | and32 d l r =>
+    have hl := hagree l (hu l (.head _))
+    have hr := hagree r (hu r (.tail _ (.head _)))
+    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg, writeReg]
+    if hqd : q = d then simp [hqd, hl, hr] else simp [hqd, hagree q hq]
+  | or32 d l r =>
+    have hl := hagree l (hu l (.head _))
+    have hr := hagree r (hu r (.tail _ (.head _)))
+    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg, writeReg]
+    if hqd : q = d then simp [hqd, hl, hr] else simp [hqd, hagree q hq]
+  | xor32 d l r =>
+    have hl := hagree l (hu l (.head _))
+    have hr := hagree r (hu r (.tail _ (.head _)))
+    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg, writeReg]
+    if hqd : q = d then simp [hqd, hl, hr] else simp [hqd, hagree q hq]
   | shlImm d s sh =>
-    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg]
-    rw [hsh31 sh]
+    have hs := hagree s (hu s (.head _))
+    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg, writeReg]
+    if hqd : q = d then simp [hqd, hs, hsh31 sh] else simp [hqd, hagree q hq]
   | shrImm d s sh =>
-    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg]
-    rw [hsh31 sh]
-  | shlReg d l r => rfl
-  | lop3 imm8 d a b c => rfl
-  | popc d s => rfl
-  | cmpEq d l r => rfl
-  | selp d c t f => rfl
+    have hs := hagree s (hu s (.head _))
+    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg, writeReg]
+    if hqd : q = d then simp [hqd, hs, hsh31 sh] else simp [hqd, hagree q hq]
+  | shlReg d l r =>
+    have hl_ne : l ≠ ptxScratchReg := hu l (.head _)
+    have hl := hagree l hl_ne
+    have hr := hagree r (hu r (.tail _ (.head _)))
+    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg, writeReg]
+    if hqd : q = d then simp [hqd, hl_ne, hl, hr] else simp [hqd, hq, hagree q hq]
+  | lop3 imm8 d a b c =>
+    have ha := hagree a (hu a (.head _))
+    have hb := hagree b (hu b (.tail _ (.head _)))
+    have hc := hagree c (hu c (.tail _ (.tail _ (.head _))))
+    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg, writeReg]
+    if hqd : q = d then simp [hqd, ha, hb, hc] else simp [hqd, hagree q hq]
+  | popc d s =>
+    have hs := hagree s (hu s (.head _))
+    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg, writeReg]
+    if hqd : q = d then simp [hqd, hs] else simp [hqd, hagree q hq]
+  | cmpEq d l r =>
+    have hl := hagree l (hu l (.head _))
+    have hr := hagree r (hu r (.tail _ (.head _)))
+    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg, writeReg]
+    if hqd : q = d then simp only [hqd, ↓reduceIte, hl, hr] else simp only [hqd, ↓reduceIte, hagree q hq]
+  | selp d c t f =>
+    have hc := hagree c (hu c (.head _))
+    have ht := hagree t (hu t (.tail _ (.head _)))
+    have hf := hagree f (hu f (.tail _ (.tail _ (.head _))))
+    dsimp only [lowerInsnPTX, execPTXInsns, execPTXInsn, evalInsn, evalInsnRhs, Insn.defReg, writeReg]
+    if hqd : q = d then simp only [hqd, ↓reduceIte, hc, ht, hf] else simp only [hqd, ↓reduceIte, hagree q hq]
 
-private theorem lowerInsnsPTX_sound (body : List (Insn PReg)) (st : PTXState) :
-    (execPTXInsns (lowerInsnsPTX body) st).regs = evalInsns body st.regs := by
-  induction body generalizing st with
-  | nil => rfl
+private theorem lowerInsnsPTX_sound (body : List (Insn PReg)) (st : PTXState) (stIR : PReg → UInt32)
+    (hno31 : ∀ pi ∈ body, pi.defReg ≠ ptxScratchReg ∧ ∀ u ∈ pi.usedRegs, u ≠ ptxScratchReg)
+    (hagree : ∀ r : PReg, r ≠ ptxScratchReg → st.regs r = stIR r) :
+    ∀ q : PReg, q ≠ ptxScratchReg →
+      (execPTXInsns (lowerInsnsPTX body) st).regs q = evalInsns body stIR q := by
+  induction body generalizing st stIR with
+  | nil => exact hagree
   | cons i is ih =>
     unfold lowerInsnsPTX evalInsns
-    rw [execPTXInsns_append, ih, lowerInsnPTX_sound]
+    rcases hno31 i (.head _) with ⟨hd, hu⟩
+    have hstep := lowerInsnPTX_sound i st stIR hd hu hagree
+    intro q hq
+    rw [execPTXInsns_append]
+    exact ih (execPTXInsns (lowerInsnPTX i) st) (evalInsn i stIR) (fun pi hpi => hno31 pi (.tail _ hpi)) hstep q hq
 
 /-- **THEOREM (End-to-End `HoloIR -> RegAlloc -> sm_86 PTX` Soundness)**:
     Verified zero-spill compilation from `HoloProg VReg` to `PTXState` preserves exact semantics! -/
@@ -524,12 +701,48 @@ theorem compileToPTX_end_to_end_sound (prog : HoloProg VReg) (m : AllocMap) (arg
       m.spillCount = 0 ∧
       applyAlloc prog m = some physProg ∧
       evalPTXProg physProg args = evalProg prog args := by
+  have hbudget : checkBudget m.maxRegs m.physOf = true := by
+    unfold checkValidAlloc at hvalid
+    simp only [Bool.and_eq_true] at hvalid
+    exact hvalid.1.1.1.1.2
   rcases checkValidAlloc_sound prog m args hvalid with ⟨physProg, hspill, happ, heval⟩
   refine ⟨physProg, hspill, happ, ?_⟩
-  change (execPTXInsns (lowerInsnsPTX physProg.body) { regs := bindParams physProg.params args, p0 := false }).regs physProg.retReg =
+  have happ' := happ
+  unfold applyAlloc at happ'
+  cases hpP : applyAllocParams m prog.params <;> cases hpB : applyAllocInsns m prog.body <;>
+    cases hpR : m.lookup prog.retReg <;> rw [hpP, hpB, hpR] at happ' <;> try contradiction
+  rename_i pParams pBody pRet
+  injection happ' with hphys
+  have hbody_no31 := applyAllocInsns_noScratch hbudget hpB
+  have hret_no31 := checkBudget_lookup_ne_scratch hbudget prog.retReg pRet hpR
+  rw [← hphys] at heval ⊢
+  change (execPTXInsns (lowerInsnsPTX pBody) { regs := bindParams pParams args, p0 := false }).regs pRet =
     evalProg prog args
-  rw [lowerInsnsPTX_sound]
+  have hrun := lowerInsnsPTX_sound pBody { regs := bindParams pParams args, p0 := false } (bindParams pParams args)
+    hbody_no31 (fun _ _ => rfl) pRet hret_no31
+  rw [hrun]
   exact heval
+
+/-- **REGRESSION THEOREM (`AUDIT-226-HOLOEMIT-EXT` `B1` Closed)**:
+    1. Allocating `v0 ↦ %r31` on `[shlReg 2 0 1]` is rejected (`checkValidAlloc = false`) under BOTH `maxRegs = 32` AND `maxRegs = 31`,
+    2. `allocateZeroSpill 32` rejects `maxRegs = 32` at entry, and
+    3. `execPTXInsn` faithfully models hardware `%r31` scratch clobber (`64` when `lhs = %r31`). -/
+theorem ptx_r31_scratch_clobber_rejected :
+    let badProg : HoloProg VReg := { params := [0, 1], body := [.shlReg 2 0 1], retReg := 2 }
+    let badMap32 : AllocMap :=
+      { physOf := [(0, ⟨31, by decide⟩), (1, ⟨1, by decide⟩), (2, ⟨2, by decide⟩)]
+      , spillCount := 0
+      , maxRegs := 32 }
+    let badMap31 : AllocMap := { badMap32 with maxRegs := 31 }
+    let unverifiedPhys : HoloProg PReg :=
+      { params := [⟨31, by decide⟩, ⟨1, by decide⟩]
+      , body := [.shlReg ⟨2, by decide⟩ ⟨31, by decide⟩ ⟨1, by decide⟩]
+      , retReg := ⟨2, by decide⟩ }
+    checkValidAlloc badProg badMap32 = false ∧
+    checkValidAlloc badProg badMap31 = false ∧
+    (allocateZeroSpill 32 badProg).isOk = false ∧
+    evalPTXProg unverifiedPhys [1, 4] = 64 := by
+  decide
 
 private theorem execAVX512Insns_append (xs ys : List AVX512Insn) (st : AVX512State) :
     execAVX512Insns (xs ++ ys) st = execAVX512Insns ys (execAVX512Insns xs st) := by
@@ -959,29 +1172,30 @@ theorem a16Syndrome_compiled_sound (w : UInt32) (zw : Vec16U32) (lane : Fin 16) 
   · rw [hp1, hptx, hir w]
   · rw [hp2, havx, hir (zw lane)]
 
-/-- **THEOREM 1 (Clean Codewords — 0 False Alarms, Exact Identity)**:
+/-- **THEOREM 1 (Clean Codewords — 0 False Alarms, Exact Identity Across All 16 Lanes)**:
     For EVERY 11-bit message `msg : UInt32`, both compiled zero-spill `sm_86` PTX and 16-lane `AVX-512`
     `secdedHealPhys` return `isDed = 0`, `isSec = 0`, and exact `encodeA16 msg`! -/
 theorem a16_clean_codeword_exact (msg : UInt32) :
     secdedHealAlloc.spillCount = 0 ∧
     evalPTXProg secdedHealPhys [encodeA16 msg] = encodeA16 msg ∧
-    evalAVX512Prog secdedHealPhys [fun _ => encodeA16 msg] ⟨0, by decide⟩ = encodeA16 msg := by
+    ∀ (zIn : Vec16U32) (lane : Fin 16),
+      zIn lane = encodeA16 msg → evalAVX512Prog secdedHealPhys [zIn] lane = encodeA16 msg := by
   rcases compileToPTX_end_to_end_sound a16SecdedHealIR secdedHealAlloc [encodeA16 msg] secdedHealAlloc_valid
     with ⟨p1, hsp, hap1, hptx⟩
-  rcases compileToAVX512_end_to_end_sound a16SecdedHealIR secdedHealAlloc [fun _ => encodeA16 msg] ⟨0, by decide⟩ secdedHealAlloc_valid
-    with ⟨p2, _, hap2, havx⟩
   have hp1 : secdedHealPhys = p1 := by unfold secdedHealPhys; rw [hap1]
-  have hp2 : secdedHealPhys = p2 := by unfold secdedHealPhys; rw [hap2]
   rcases encodeA16_syndrome_zero msg with ⟨hs0, hmask⟩
   have hir : evalProg a16SecdedHealIR [encodeA16 msg] = encodeA16 msg := by
     rw [eval_a16SecdedHealIR_spec]; dsimp only
     rw [hs0, hmask]
     change encodeA16 msg ||| 0 ||| 0 = encodeA16 msg
     rw [UInt32.or_zero, UInt32.or_zero]
-  simp only [List.map] at havx
-  refine ⟨hsp, ?_, ?_⟩
-  · rw [hp1, hptx, hir]
-  · rw [hp2, havx, hir]
+  refine ⟨hsp, by rw [hp1, hptx, hir], ?_⟩
+  intro zIn lane hlane
+  rcases compileToAVX512_end_to_end_sound a16SecdedHealIR secdedHealAlloc [zIn] lane secdedHealAlloc_valid
+    with ⟨p2, _, hap2, havx⟩
+  have hp2 : secdedHealPhys = p2 := by unfold secdedHealPhys; rw [hap2]
+  simp only [List.map, hlane] at havx
+  rw [hp2, havx, hir]
 
 /-- **THEOREM 2 (100% Single-Bit Error Correction Across All `2,048 × 16 = 32,768` States)**:
     For EVERY message `msg : UInt32` and EVERY bit flip `i : Fin 16`, both compiled zero-spill

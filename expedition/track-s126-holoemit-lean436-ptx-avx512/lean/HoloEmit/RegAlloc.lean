@@ -9,8 +9,8 @@
   `Decidable` recursion so kernel `decide` reduces large programs in `< 50` stack frames.
 
   Whenever `checkValidAlloc prog m = true`:
-  1. `m.spillCount = 0` and `m.maxRegs ≤ 32` (hard zero-spill gate!).
-  2. Every virtual register in `prog` maps to a physical register `< m.maxRegs`.
+  1. `m.spillCount = 0` and `m.maxRegs ≤ 31` (hard zero-spill gate; `%r31` reserved PTX scratch!).
+  2. Every virtual register in `prog` maps to a physical register `< m.maxRegs` and `< 31`.
   3. Backward liveness non-interference holds at every instruction step, lifting
      directly to whole-program semantic equivalence (`checkValidAlloc_sound`).
 -/
@@ -171,10 +171,11 @@ def checkParamInjective (m : AllocMap) : List VReg → List VReg → Bool
       | none => false
     headOk && checkParamInjective m ps liveEntry
 
-/-- Check that every mapped physical register in `m.physOf` satisfies `p.val < m.maxRegs`. -/
+/-- Check that every mapped physical register in `m.physOf` satisfies `p.val < m.maxRegs`
+    and `p.val < 31` (`%r31` is reserved as dedicated PTX scratch). -/
 def checkBudget (maxRegs : Nat) : List (VReg × PReg) → Bool
   | [] => true
-  | (_, p) :: rest => Nat.blt p.val maxRegs && checkBudget maxRegs rest
+  | (_, p) :: rest => Nat.blt p.val maxRegs && Nat.blt p.val 31 && checkBudget maxRegs rest
 
 /-- Check that every virtual register in `vs` is mapped in `m`. -/
 def checkAllMapped (m : AllocMap) : List VReg → Bool
@@ -189,7 +190,7 @@ def checkValidAlloc (prog : HoloProg VReg) (m : AllocMap) : Bool :=
   let liveEnd : List VReg := [prog.retReg]
   let (bodyOk, liveEntry) := checkBodyStepsFast m prog.body liveEnd
   Nat.beq m.spillCount 0 &&
-  Nat.ble m.maxRegs 32 &&
+  Nat.ble m.maxRegs 31 &&
   checkBudget m.maxRegs m.physOf &&
   (m.lookup prog.retReg).isSome &&
   checkAllMapped m liveEntry &&
@@ -198,7 +199,7 @@ def checkValidAlloc (prog : HoloProg VReg) (m : AllocMap) : Bool :=
 
 /-! ### Executable Fail-Closed Zero-Spill Coalescing Register Allocator (`0` `partial def`) -/
 
-private def allPRegs32 : List PReg :=
+private def allPRegs31 : List PReg :=
   [⟨0, by decide⟩, ⟨1, by decide⟩, ⟨2, by decide⟩, ⟨3, by decide⟩,
    ⟨4, by decide⟩, ⟨5, by decide⟩, ⟨6, by decide⟩, ⟨7, by decide⟩,
    ⟨8, by decide⟩, ⟨9, by decide⟩, ⟨10, by decide⟩, ⟨11, by decide⟩,
@@ -206,7 +207,7 @@ private def allPRegs32 : List PReg :=
    ⟨16, by decide⟩, ⟨17, by decide⟩, ⟨18, by decide⟩, ⟨19, by decide⟩,
    ⟨20, by decide⟩, ⟨21, by decide⟩, ⟨22, by decide⟩, ⟨23, by decide⟩,
    ⟨24, by decide⟩, ⟨25, by decide⟩, ⟨26, by decide⟩, ⟨27, by decide⟩,
-   ⟨28, by decide⟩, ⟨29, by decide⟩, ⟨30, by decide⟩, ⟨31, by decide⟩]
+   ⟨28, by decide⟩, ⟨29, by decide⟩, ⟨30, by decide⟩]
 
 private def containsPReg (p : PReg) : List PReg → Bool
   | [] => false
@@ -253,7 +254,7 @@ private def allocLinearTagged (budget : Nat) :
         match hint? with
         | some ph => some ((d, ph) :: pairs)
         | none =>
-          match findFreeRegList budget busy allPRegs32 with
+          match findFreeRegList budget busy allPRegs31 with
           | some pf => some ((d, pf) :: pairs)
           | none => none
     match pairs1? with
@@ -265,7 +266,7 @@ private def allocParams (budget : Nat) (liveEntry : List VReg) :
   | [], pairs => some pairs
   | p :: ps, pairs =>
     let busy := collectBusyRegs pairs (insertManyLive ps liveEntry)
-    match findFreeRegList budget busy allPRegs32 with
+    match findFreeRegList budget busy allPRegs31 with
     | some pf => allocParams budget liveEntry ps ((p, pf) :: pairs)
     | none => none
 
@@ -278,14 +279,15 @@ private def allocDeadDefaults (budget : Nat) :
     match lookupPhysPairs pairs v with
     | some _ => allocDeadDefaults budget vs pairs
     | none =>
-      if Nat.blt 0 budget && Nat.ble budget 32 then
+      if Nat.blt 0 budget && Nat.ble budget 31 then
         allocDeadDefaults budget vs ((v, pRegZero) :: pairs)
       else none
 
-/-- Fail-closed zero-spill register allocator: allocates `prog` within `maxRegs ≤ 32` registers
-    with `spillCount = 0`, verifying `checkValidAlloc` before returning `.ok`. -/
+/-- Fail-closed zero-spill register allocator: allocates `prog` within `maxRegs ≤ 31` registers
+    (`%r0..%r30`, keeping `%r31` reserved as PTX scratch) with `spillCount = 0`,
+    verifying `checkValidAlloc` before returning `.ok`. -/
 def allocateZeroSpill (maxRegs : Nat) (prog : HoloProg VReg) : Except String AllocMap :=
-  if Nat.beq maxRegs 0 || !Nat.ble maxRegs 32 then
+  if Nat.beq maxRegs 0 || !Nat.ble maxRegs 31 then
     .error "INVALID_REGISTER_BUDGET"
   else
     let liveEnd := [prog.retReg]

@@ -148,6 +148,13 @@ EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (
     ".s32le",
     ".yuyv",
     ".grey",
+    ".sqlite",
+    ".sqlite3",
+    ".sqlite-wal",
+    ".sqlite-shm",
+    ".db",
+    ".db-wal",
+    ".db-shm",
 )
 EXCLUDED_SECRET_FILENAMES: frozenset[str] = frozenset({
     "axiv.txt",
@@ -172,16 +179,10 @@ TORUS_TRACK_PREFIXES: tuple[str, ...] = (
     "track-s19",
 )
 WIP_TRACK_PREFIXES: tuple[str, ...] = (
-    "track-s130",
-    "track-s140",
-    "track-s142",
-    "track-s143",
-    "track-s145",
-    "track-s146",
-    "track-s147",
-    "track-s148",
-    "track-s149",
-    "track-s150",
+    "track-s152",
+    "track-s153",
+    "track-s154",
+    "track-s155",
 )
 TORUS_TRACK_DIRS: tuple[str, ...] = (
     "track-s19a-torus-activity-tomography",
@@ -1072,7 +1073,7 @@ class CorpusBuilder:
             require_ok(src.is_dir(), "MISSING_PUBLISH_ALETHEIA", f"missing {src}")
             self._copy_filtered_tree(src, f"expedition/publish/{sub_name}", "expedition")
 
-        for standalone_name in ("holosphere", "silikernels", "silisense"):
+        for standalone_name in ("holoemit", "holosphere", "silikernels", "silisense"):
             standalone_src = self.expedition_root.parent / standalone_name
             if standalone_src.is_dir() and not is_private_isolated_segment(standalone_name):
                 if (standalone_src / ".git").exists():
@@ -1576,6 +1577,7 @@ class CorpusBuilder:
             "sync-s20-s127-wave14-15-avx512-holosphere5": "Incremental Rule-8 Sync Snapshot (25 Agents + Tracks S20a..S125 & S127 incl. S122 Gegenbauer/Möbius, S123 Speculative State Transport, S124 AA-Roofline L3, S125 HoloSphere AVX-512 VNNI [1,017-1,108 tok/s], S127 RatNCAP Gait, S121 Re-Verified & H16e-v4b + WAVE13_LEAN_SVM_LEAN436_AUDIT + Wave-14/15 Portals + weft#233 & silikernels#4 Merged + holosphere#5 + Living Docs)",
             "sync-s20-s127-s126holoemit-silikernels8-pass52": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S127 incl. Crown-Jewel S126 HoloEmit [23/23 Lean 4.36.0 sm_86 PTX & 65,536/65,536 AVX-512 SECDED] + silikernels#8 + holosphere#5 R2 [05a84a15] + aletheia R13b + holosphere#4 Staging + Fold Pass 52 Portals 1-152 + Living Docs)",
             "sync-s20-s144-wave16-19-epistemic-web-pass53": "Incremental Rule-8 Sync Snapshot (25 Agents + Tracks S20a..S129, S131..S139, S141 [EPISTEMIC_WEB_INDEX 777 Nodes / 64,951 Cross-Org Edges / 29,227 Historical Interpositions], S144 [East-Asia/Egypt/Maya] + S132b Live RTX 3080 Cayley Retraction [77.70x Lower KL] + PREREG-W16..W19 + FNS contrib/su2_procedural_transport + Fold Pass 53 Portals 1-159 + Living Docs)",
+            "sync-s20-s151-holoemit-socratic-room151-pass55": "Incremental Rule-8 Sync Snapshot (25 Agents + Complete Contiguous Track S20a..S151 incl. S126 HoloEmit R2 & Standalone holoemit, S130 LoopCDStrang [38/38 Lean 4.36.0], S140 Arabic, S142 Andean Khipu/Amazonian [khipu.db excluded], S143 South Asia, S145 Med/Africa, S146 Hybrid RAG [sqlite excluded], S147 continuum#9, S148 aletheion, S149 cave-expedition, S150 Socratic Seminar + Live 7-Seat Pilot 1 Topics 1-2, Anonymized S151 Open-Room Interposition [AV=0, 0 raw media/sensor cache] + Hyperspheric Fold + Living Docs)",
             "stage2-dryrun": "Stage 2 Dry-Run Snapshot (20 Agents + Track S19a..S19d, Pre-Final Freeze)",
             "stage1": "Stage 1 Snapshot (Pre-Torus Integration)",
         }
@@ -1605,7 +1607,7 @@ class CorpusBuilder:
             "swarm": "Verbatim `board.jsonl`, `members.json`, `swarm.json` at recorded cutoff seq",
             "transcripts": "Both `transcript.jsonl` and `transcript_full.jsonl` for all archived swarm agents",
             "tasks": "All coordinator `task-*.log` runs (incl. East-Asia DeepSeek/GLM/Muse Zone-B runs) + `learning_proposal`",
-            "expedition": "All authored expedition tracks (`track-s15c..s18`, `track-s20a..s129`, `track-s131..s139`, `track-s141`, `track-s144` incl. `S106` Sphere/Hypersphere/Denominator-pi Phase 2/3 (`aletheia#102`, `H6c` -11.5% BPB), `S107..S111` pre-flight harnesses (code/JSON/MD only), `S110` Geosphere/Weft Conservation, `S112` Natural-Systems Stage-B Lean (`918/918` live pure-Init Lean 4.36.0 kernel theorems, `aletheia#103`), `S113` Multi-Sensor Live Silicon Physics (scripts, reports, certificates & JSON manifests only; raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` captures and compiled binaries strictly excluded), and shipped 5-org public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/`, `notes/natural_systems_stage_b_2026_11_25/`, `notes/multisensor_silicon_2026_11_25/`, `notes/minimal_medium_terracore_2026_11_25/`, `notes/holosphere_kernel_transformer_2026_11_25/`, `notes/portals_wave11_2026_11_25/`, `notes/portals_wave12_2026_11_26/`, `notes/portals_wave13_2026_11_26/`, `notes/portals_wave14_2026_11_26/`, `notes/portals_wave15_2026_11_26/`, `notes/portals_wave16_2026_11_26/`, `notes/portals_wave17_2026_11_26/`, `notes/portals_wave18_2026_11_26/`, `notes/portals_wave19_2026_11_26/`, `notes/portal_a_bimatrix_crocswap_2026_11_25/`, `notes/portal_b_cogentic_papers_2026_11_25/`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{aletheia_value_capture_audit.py,test_aletheia_value_capture_audit.py,epistemic_web_indexer.py,alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/` incl. `SOP-14` `ALETHEIA_POST_COMPACTION_RUNBOOK.md`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `COLLAB-*` pre-flight audits & `AUDIT-205..213, AUDIT-AL-LEANGATES-R14, AUDIT-100R2-EXT`, `cartography/` incl. `SHARED_WORKSPACE.md`, `EXPERIMENTATION_QUEUE.md`, `VALUE_CAPTURE_LEDGER.json`, `VALUE_RECOVERY_PROBE1..3`, `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, `EPISTEMIC_WEB_INDEX.json/.md`, Poloidal Fold Pass 53 Portals 1-159), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding active WIP `track-s130`, `track-s140`, `track-s142..s143`, `track-s145+`, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, raw sensor captures, private-org files/identifiers, and credential files)",
+            "expedition": "All authored expedition tracks (`track-s15c..s18`, complete contiguous `track-s20a..s151` incl. `S106` Sphere/Hypersphere/Denominator-pi Phase 2/3 (`aletheia#102`, `H6c` -11.5% BPB), `S107..S111` pre-flight harnesses (code/JSON/MD only), `S110` Geosphere/Weft Conservation, `S112` Natural-Systems Stage-B Lean (`918/918` live pure-Init Lean 4.36.0 kernel theorems, `aletheia#103`), `S113` Multi-Sensor Live Silicon Physics (scripts, reports, certificates & JSON manifests only; raw `local_raw_av/`, `.npz`/`.npy`/`.s32le`/`.yuyv`/`.grey` captures and compiled binaries strictly excluded), and shipped 5-org public Ready PRs), research notes (`notes/sphere_pi_forces_2026_11_25/`, `notes/natural_systems_stage_b_2026_11_25/`, `notes/multisensor_silicon_2026_11_25/`, `notes/minimal_medium_terracore_2026_11_25/`, `notes/holosphere_kernel_transformer_2026_11_25/`, `notes/portals_wave11_2026_11_25/`, `notes/portals_wave12_2026_11_26/`, `notes/portals_wave13_2026_11_26/`, `notes/portals_wave14_2026_11_26/`, `notes/portals_wave15_2026_11_26/`, `notes/portals_wave16_2026_11_26/`, `notes/portals_wave17_2026_11_26/`, `notes/portals_wave18_2026_11_26/`, `notes/portals_wave19_2026_11_26/`, `notes/portals_wave20_2026_11_26/`, `notes/portal_a_bimatrix_crocswap_2026_11_25/`, `notes/portal_b_cogentic_papers_2026_11_25/`), publications (`PUBLISHED_REGISTRY.json` + Papers #1-#9), `tools/{aletheia_value_capture_audit.py,test_aletheia_value_capture_audit.py,epistemic_web_indexer.py,epistemic_rag_graph.py,socratic_operator_seminar.py,alphaxiv_mcp.py,tricontinent_vibe_audit.py}`, primary portal snapshots (`portals/wave4-20261124/`, `portals/wave4b-20261124/`), living docs (`EXPEDITION_LIVING_LEDGER.md`, `docs/` incl. `SOP-14` `ALETHEIA_POST_COMPACTION_RUNBOOK.md`, `peer-web/`, `verification/AUDIT_LOG.md`, `verification/reports/` incl. `COLLAB-*` pre-flight audits & `AUDIT-205..213, AUDIT-AL-LEANGATES-R14, AUDIT-100R2-EXT`, `cartography/` incl. `SHARED_WORKSPACE.md`, `EXPERIMENTATION_QUEUE.md`, `VALUE_CAPTURE_LEDGER.json`, `VALUE_RECOVERY_PROBE1..3`, `UNIFIED_OPERATOR_ATLAS.md`, `PUBLIC_GITHUB_LANDING_PLAN.md`, `EPISTEMIC_WEB_INDEX.json/.md`, Hyperspheric Fold Passes 54-55), public reviews, `aletheia-v2`, `aletheia-v21-proposals`, and `aletheia-research` plugin (strictly excluding active WIP `track-s152+`, `.sqlite`/`.db` derived/third-party binary databases, `private-publish/`, `local_raw_av/`, third-party portal clones, `.lake/`, `.safetensors`/weights, `hf-datasets/`, ELF/Mach-O binaries, raw sensor captures, private-org files/identifiers, and credential files)",
             "publish-branches-index": "Exact `git diff <base>...HEAD` patches & commit metadata for every public local PR branch in `publish/` (strictly excluding `private-publish/` & private-org remotes)",
             "torus-knot-analysis": "Reflexive magnetic-field / torus-knot tracks (`track-s19a`..`track-s19d`)",
         }
@@ -2004,6 +2006,8 @@ def run_self_test() -> dict[str, Any]:
         (src_exp / "tools" / "pytorch_model.bin").write_bytes(b"\x80\x02PT")
         (src_exp / "tools" / "fake_elf_bin").write_bytes(b"\x7fELF\x02\x01\x01\x00")
         (src_exp / "tools" / "fake_macho_bin").write_bytes(b"\xcf\xfa\xed\xfe\x07\x00\x00\x01")
+        (src_exp / "tools" / "cache.sqlite").write_bytes(b"SQLite format 3\x00")
+        (src_exp / "tools" / "khipu.db").write_bytes(b"SQLite format 3\x00")
         (src_exp / "tools" / "alphaxiv_mcp.py").write_text("# benign client\n", encoding="utf-8")
         (src_exp / "EXPEDITION_LIVING_LEDGER.md").write_text("# ledger\n", encoding="utf-8")
         (src_exp / "portals" / "wave4-test").mkdir(parents=True)
@@ -2046,6 +2050,8 @@ def run_self_test() -> dict[str, Any]:
                 "expedition/tools/pytorch_model.bin",
                 "expedition/tools/fake_elf_bin",
                 "expedition/tools/fake_macho_bin",
+                "expedition/tools/cache.sqlite",
+                "expedition/tools/khipu.db",
                 "expedition/portals/thirdparty-clone/clone.py",
             ):
                 require_ok(

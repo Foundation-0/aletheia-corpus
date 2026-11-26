@@ -10,6 +10,7 @@ import HoloEmit
 #print axioms HoloEmit.checkValidAlloc_sound
 #print axioms HoloEmit.lowerInsnPTX_sound
 #print axioms HoloEmit.compileToPTX_end_to_end_sound
+#print axioms HoloEmit.ptx_r31_scratch_clobber_rejected
 #print axioms HoloEmit.lowerInsnAVX512_lane_sound
 #print axioms HoloEmit.compileToAVX512_end_to_end_sound
 #print axioms HoloEmit.foldedParityAlloc_valid
