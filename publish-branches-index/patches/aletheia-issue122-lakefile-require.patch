@@ -37,7 +37,7 @@ index 84b65d8..1ecc001 100644
          "clean": len(all_findings) == 0,
          "findings": all_findings,
 diff --git a/aletheia/lean_r13b.py b/aletheia/lean_r13b.py
-index 911aa21..21526ce 100644
+index 911aa21..cb3f44f 100644
 --- a/aletheia/lean_r13b.py
 +++ b/aletheia/lean_r13b.py
 @@ -23,10 +23,16 @@ Closes two live Lean 4.36.0 audit gaps surfaced in Wave-12/Wave-13 cold kernel r
@@ -151,7 +151,7 @@ index 911aa21..21526ce 100644
          }
      try:
          text = path.read_bytes().decode("utf-8")
-@@ -572,10 +600,680 @@ def audit_lean4_lake_manifest(
+@@ -572,10 +600,710 @@ def audit_lean4_lake_manifest(
                  {"line": 1, "code": "LEAN4_LAKE_MANIFEST_INVALID", "excerpt": f"invalid UTF-8/IO in manifest: {exc}"[:100]}
              ],
              "package_count": None,
@@ -191,12 +191,22 @@ index 911aa21..21526ce 100644
 +        "elab",
 +        "elab_rules",
 +        "syntax",
++        "declare_syntax_cat",
 +        "notation",
++        "prefix",
++        "infix",
++        "infixl",
++        "infixr",
++        "postfix",
 +        "run_cmd",
 +        "run_elab",
++        "run_meta",
 +        "initialize",
 +        "builtin_initialize",
 +    }
++)
++_LEAN_LAKEFILE_FORBIDDEN_HASH_CMDS: frozenset[str] = frozenset(
++    {"#eval", "#eval!", "#run_cmd", "#run_elab", "#run_meta"}
 +)
 +_LEAN_LAKEFILE_FORBIDDEN_ATTRS: frozenset[str] = frozenset(
 +    {
@@ -207,8 +217,19 @@ index 911aa21..21526ce 100644
 +        "builtin_macro",
 +        "command_elab",
 +        "builtin_command_elab",
++        "term_elab",
++        "builtin_term_elab",
++        "tactic",
++        "builtin_tactic",
++        "command_parser",
++        "builtin_command_parser",
++        "extern",
++        "implemented_by",
++        "export",
++        "csimp",
 +    }
 +)
++_DELIM_CLOSE: dict[str, str] = {"(": ")", "[": "]", "{": "}"}
 +_LEAN_STR_SIMPLE_ESCAPES: dict[str, str] = {
 +    "\\": "\\",
 +    '"': '"',
@@ -341,14 +362,15 @@ index 911aa21..21526ce 100644
 +    return None, n, nl
 +
 +
-+def _tokenize_lakefile_lean(text: str) -> tuple[list[tuple[str, str, int]], list[dict[str, Any]]]:
++def _tokenize_lakefile_lean(text: str) -> tuple[list[tuple[str, str, int, int, int]], list[dict[str, Any]]]:
 +    """
-+    Tokenize a Lean 4 `lakefile.lean` respecting `--` line comments, nested `/- ... -/` block
-+    comments, regular/raw/interpolated strings, char literals, numeric literals, `#commands`,
-+    and French-quoted `«...»` identifiers. Fails closed (`LEAN4_LAKEFILE_INVALID`) on unclosed
-+    comments, strings, raw strings, or guillemet identifiers.
++    Tokenize a Lean 4 `lakefile.lean` respecting `--` line comments, nested `/- ... -/` (and
++    3-character `/--` / `/-!` doc-comment openers), regular/raw/interpolated strings, char
++    literals, numeric literals, `#commands`, and French-quoted `«...»` identifiers.
++    Emits `(kind, value, line, start_offset, end_offset)` tokens and fails closed
++    (`LEAN4_LAKEFILE_INVALID`) on unclosed comments, strings, raw strings, or guillemets.
 +    """
-+    tokens: list[tuple[str, str, int]] = []
++    tokens: list[tuple[str, str, int, int, int]] = []
 +    findings: list[dict[str, Any]] = []
 +    i = 0
 +    n = len(text)
@@ -371,7 +393,7 @@ index 911aa21..21526ce 100644
 +                i += 2
 +            elif ch == "{":
 +                interp_stack.append(1)
-+                tokens.append(("SYM", "{", line))
++                tokens.append(("SYM", "{", line, i, i + 1))
 +                in_interp_str = False
 +                i += 1
 +            elif ch == '"':
@@ -386,7 +408,10 @@ index 911aa21..21526ce 100644
 +        if ch == "/" and nxt == "-":
 +            start_line = line
 +            depth = 1
-+            i += 2
++            if i + 2 < n and text[i + 2] in ("-", "!"):
++                i += 3
++            else:
++                i += 2
 +            while i < n and depth > 0:
 +                if text[i] == "/" and i + 1 < n and text[i + 1] == "-":
 +                    depth += 1
@@ -430,10 +455,10 @@ index 911aa21..21526ce 100644
 +            in_ident = False
 +            if ch == "{":
 +                interp_stack[-1] += 1
-+                tokens.append(("SYM", "{", line))
++                tokens.append(("SYM", "{", line, i, i + 1))
 +            else:
 +                interp_stack[-1] -= 1
-+                tokens.append(("SYM", "}", line))
++                tokens.append(("SYM", "}", line, i, i + 1))
 +                if interp_stack[-1] == 0:
 +                    interp_stack.pop()
 +                    in_interp_str = True
@@ -452,6 +477,7 @@ index 911aa21..21526ce 100644
 +            was_ambig_interp = pending_ambig_interp
 +            pending_ambig_interp = False
 +            start_line = line
++            start_pos = i
 +            decoded, next_i, nl = _decode_lean_string_literal(text, i, n)
 +            line += nl
 +            in_ident = False
@@ -473,11 +499,12 @@ index 911aa21..21526ce 100644
 +                        "excerpt": "ambiguous non-builtin interpolated string prefix in lakefile.lean",
 +                    }
 +                )
-+            tokens.append(("STR", decoded, start_line))
++            tokens.append(("STR", decoded, start_line, start_pos, next_i))
 +            continue
 +
 +        if ch == "«":
 +            start_line = line
++            start_pos = i
 +            end_g = text.find("»", i + 1)
 +            if end_g == -1:
 +                findings.append(
@@ -490,32 +517,33 @@ index 911aa21..21526ce 100644
 +                break
 +            inner = text[i + 1 : end_g]
 +            line += inner.count("\n")
-+            tokens.append(("GUIL", inner, start_line))
-+            in_ident = True
++            tokens.append(("GUIL", inner, start_line, start_pos, end_g + 1))
++            in_ident = False
 +            i = end_g + 1
 +            continue
 +
 +        if ch == "'" and not in_ident:
++            start_line = line
 +            char_end = match_lean4_char_literal_end(text, i, n)
 +            if char_end is not None:
 +                line += text.count("\n", i, char_end)
-+                tokens.append(("CHAR", text[i:char_end], line))
++                tokens.append(("CHAR", text[i:char_end], start_line, i, char_end))
 +                i = char_end
 +                continue
-+            tokens.append(("SYM", "'", line))
++            tokens.append(("SYM", "'", line, i, i + 1))
 +            i += 1
 +            continue
 +
 +        if ch == "#" and not in_ident and i + 1 < n and is_lean4_id_first(text[i + 1]):
 +            cmd_end = match_lean4_hash_command_end(text, i, n)
-+            tokens.append(("SYM", text[i:cmd_end], line))
++            tokens.append(("SYM", text[i:cmd_end], line, i, cmd_end))
 +            in_ident = False
 +            i = cmd_end
 +            continue
 +
 +        if not in_ident and "0" <= ch <= "9":
 +            num_end = scan_lean4_numeric_literal_end(text, i, n)
-+            tokens.append(("NUM", text[i:num_end], line))
++            tokens.append(("NUM", text[i:num_end], line, i, num_end))
 +            i = num_end
 +            continue
 +
@@ -526,6 +554,7 @@ index 911aa21..21526ce 100644
 +                j += 1
 +            if j < n and text[j] == '"':
 +                start_line = line
++                start_pos = i
 +                close_seq = '"' + ("#" * (j - (i + 1)))
 +                close_pos = text.find(close_seq, j + 1)
 +                if close_pos == -1:
@@ -538,9 +567,10 @@ index 911aa21..21526ce 100644
 +                    )
 +                    break
 +                line += text.count("\n", j + 1, close_pos)
-+                tokens.append(("STR", text[j + 1 : close_pos], start_line))
++                end_pos = close_pos + len(close_seq)
++                tokens.append(("STR", text[j + 1 : close_pos], start_line, start_pos, end_pos))
 +                in_ident = False
-+                i = close_pos + len(close_seq)
++                i = end_pos
 +                continue
 +
 +        if not in_ident and is_lean4_id_first(ch):
@@ -558,12 +588,12 @@ index 911aa21..21526ce 100644
 +                        pending_ambig_interp = True
 +                elif word in LEAN4_INTERP_KEYWORDS:
 +                    pending_ambig_interp = True
-+            tokens.append(("IDENT", word, line))
-+            in_ident = True
++            tokens.append(("IDENT", word, line, i, w_end))
++            in_ident = word[-1] not in "!?"
 +            i = w_end
 +            continue
 +
-+        tokens.append(("SYM", ch, line))
++        tokens.append(("SYM", ch, line, i, i + 1))
 +        in_ident = False
 +        i += 1
 +
@@ -579,6 +609,22 @@ index 911aa21..21526ce 100644
 +    return tokens, findings
 +
 +
++def _is_adjacent_dot_projection(tokens: list[tuple[str, str, int, int, int]], idx: int) -> bool:
++    """Return True iff `tokens[idx]` is directly adjacent to `<ident|guil|')'>.<tok>` with zero whitespace."""
++    if idx < 2:
++        return False
++    dot = tokens[idx - 1]
++    lhs = tokens[idx - 2]
++    tok = tokens[idx]
++    return (
++        dot[0] == "SYM"
++        and dot[1] == "."
++        and dot[4] == tok[3]
++        and lhs[4] == dot[3]
++        and (lhs[0] in ("IDENT", "GUIL") or lhs[:2] == ("SYM", ")"))
++    )
++
++
 +def parse_lakefile_lean_requires(text: str) -> dict[str, Any]:
 +    """
 +    Parse Lake DSL `require` declarations from a `lakefile.lean` payload.
@@ -590,35 +636,35 @@ index 911aa21..21526ce 100644
 +      - `require "scope" / "pkg" ...`, `require "scope" / pkg ...`, `require "scope" / «pkg» ...`
 +      - multiline and conditional (`meta if ... then require ...`) declarations
 +
-+    Ignores `--` line comments, nested `/- ... -/` block comments, regular/raw/interpolated
-+    strings, dot-projections (`obj.require`), and non-command declarations (`def require := ...`).
-+    Fails closed (`LEAN4_LAKEFILE_INVALID`) on unclosed lexemes, unbalanced delimiters,
-+    malformed scoped/empty `require`, build-time metaprogramming commands/syntax quotations,
-+    ambiguous non-builtin interpolated string prefixes, and raw `@[package_dep]`/`@[init]`
-+    attribute bypasses.
++    Ignores `--` line comments, nested `/- ... -/` (and `/--`/`/-!`) comments, regular/raw/
++    interpolated strings, adjacent dot-projections (`obj.require`), and non-command declarations
++    (`def require := ...`). Fails closed (`LEAN4_LAKEFILE_INVALID`) on unclosed lexemes,
++    mismatched/unbalanced delimiters (`([)]`, EOF), malformed scoped/empty/bare `require`,
++    build-time metaprogramming/operator/evaluation commands (`macro`, `elab`, `syntax`, `infix*`,
++    `#eval`, `run_cmd`, `initialize`, `register_*`, syntax quotations `` `( ``), ambiguous
++    non-builtin interpolated string prefixes, and forbidden attributes (`@[package_dep]`, `@[init]`,
++    `@[term_elab]`, `@[extern]`, etc.).
 +    """
 +    text = text.removeprefix("\ufeff")
 +    tokens, findings = _tokenize_lakefile_lean(text)
 +    requires: list[dict[str, Any]] = []
 +    n = len(tokens)
-+    paren_d = 0
-+    brack_d = 0
-+    brace_d = 0
++    delim_stack: list[str] = []
 +    idx = 0
 +
 +    while idx < n:
-+        kind, val, line = tokens[idx]
++        kind, val, line, _spos, _epos = tokens[idx]
 +
-+        # Reject raw `@[... package_dep/init/macro ...]` and `attribute [...]` smuggling.
++        # Reject raw `@[... package_dep/init/macro/term_elab/extern ...]` and `attribute [...]`.
 +        if (
-+            (kind == "SYM" and val == "@" or kind == "IDENT" and val == "attribute")
++            (kind == "SYM" and val == "@" or kind in ("IDENT", "GUIL") and val == "attribute")
 +            and idx + 1 < n
 +            and tokens[idx + 1][:2] == ("SYM", "[")
 +        ):
 +            j = idx + 2
 +            depth_b = 1
 +            while j < n and depth_b > 0:
-+                tk_k, tk_v, tk_ln = tokens[j]
++                tk_k, tk_v, tk_ln, _ts, _te = tokens[j]
 +                if tk_k == "SYM" and tk_v == "[":
 +                    depth_b += 1
 +                elif tk_k == "SYM" and tk_v == "]":
@@ -655,59 +701,38 @@ index 911aa21..21526ce 100644
 +            idx += 1
 +            continue
 +
-+        if kind == "SYM":
-+            if val == "(":
-+                paren_d += 1
-+            elif val == ")":
-+                if paren_d == 0:
-+                    findings.append(
-+                        {
-+                            "line": line,
-+                            "code": "LEAN4_LAKEFILE_INVALID",
-+                            "excerpt": "unbalanced ')' delimiter in lakefile.lean",
-+                        }
-+                    )
-+                else:
-+                    paren_d -= 1
-+            elif val == "[":
-+                brack_d += 1
-+            elif val == "]":
-+                if brack_d == 0:
-+                    findings.append(
-+                        {
-+                            "line": line,
-+                            "code": "LEAN4_LAKEFILE_INVALID",
-+                            "excerpt": "unbalanced ']' delimiter in lakefile.lean",
-+                        }
-+                    )
-+                else:
-+                    brack_d -= 1
-+            elif val == "{":
-+                brace_d += 1
-+            elif val == "}":
-+                if brace_d == 0:
-+                    findings.append(
-+                        {
-+                            "line": line,
-+                            "code": "LEAN4_LAKEFILE_INVALID",
-+                            "excerpt": "unbalanced '}' delimiter in lakefile.lean",
-+                        }
-+                    )
-+                else:
-+                    brace_d -= 1
++        # Reject build-time evaluation hash commands (`#eval`, `#eval!`, `#run_cmd`, etc.).
++        if kind == "SYM" and val in _LEAN_LAKEFILE_FORBIDDEN_HASH_CMDS:
++            findings.append(
++                {
++                    "line": line,
++                    "code": "LEAN4_LAKEFILE_INVALID",
++                    "excerpt": f"disallowed build-time command {val!r} in lakefile.lean",
++                }
++            )
 +            idx += 1
 +            continue
 +
-+        # Reject build-time metaprogramming commands (`B1`) at command level.
-+        if (
-+            paren_d == 0
-+            and brack_d == 0
-+            and brace_d == 0
-+            and kind == "IDENT"
-+            and val in _LEAN_LAKEFILE_METAPROG_COMMANDS
-+        ):
-+            prev = tokens[idx - 1] if idx > 0 else None
-+            if prev is None or prev[:2] != ("SYM", "."):
++        if kind == "SYM":
++            if val in _DELIM_CLOSE:
++                delim_stack.append(_DELIM_CLOSE[val])
++            elif val in (")", "]", "}"):
++                if not delim_stack or delim_stack[-1] != val:
++                    findings.append(
++                        {
++                            "line": line,
++                            "code": "LEAN4_LAKEFILE_INVALID",
++                            "excerpt": f"unbalanced {val!r} delimiter in lakefile.lean",
++                        }
++                    )
++                else:
++                    delim_stack.pop()
++            idx += 1
++            continue
++
++        # Reject build-time metaprogramming & custom operator commands at ANY delimiter depth (`B1`/`H2`).
++        if kind == "IDENT" and (val in _LEAN_LAKEFILE_METAPROG_COMMANDS or val.startswith("register_")):
++            if not _is_adjacent_dot_projection(tokens, idx):
 +                findings.append(
 +                    {
 +                        "line": line,
@@ -718,18 +743,15 @@ index 911aa21..21526ce 100644
 +                idx += 1
 +                continue
 +
-+        if (
-+            paren_d == 0
-+            and brack_d == 0
-+            and brace_d == 0
-+            and kind == "IDENT"
-+            and val == "require"
-+        ):
-+            prev = tokens[idx - 1] if idx > 0 else None
-+            is_non_cmd = prev is not None and (
-+                prev[:2] == ("SYM", ".")
-+                or (prev[0] == "IDENT" and prev[1] in _LEAN_DECL_BEFORE_REQUIRE)
++        if kind == "IDENT" and val == "require":
++            is_dot_proj = _is_adjacent_dot_projection(tokens, idx)
++            prev_is_decl_kw = (
++                idx > 0
++                and tokens[idx - 1][0] == "IDENT"
++                and tokens[idx - 1][1] in _LEAN_DECL_BEFORE_REQUIRE
++                and not _is_adjacent_dot_projection(tokens, idx - 1)
 +            )
++            is_non_cmd = is_dot_proj or prev_is_decl_kw
 +            nxt = tokens[idx + 1] if idx + 1 < n else None
 +            if not is_non_cmd and nxt is not None and nxt[0] in ("IDENT", "GUIL", "STR"):
 +                if nxt[0] == "STR" and idx + 2 < n and tokens[idx + 2][:2] == ("SYM", "/"):
@@ -771,10 +793,18 @@ index 911aa21..21526ce 100644
 +                    requires.append({"name": pkg_name, "line": line})
 +                idx = end_idx
 +                continue
++            if not is_non_cmd and not delim_stack:
++                findings.append(
++                    {
++                        "line": line,
++                        "code": "LEAN4_LAKEFILE_INVALID",
++                        "excerpt": "malformed require declaration missing package name",
++                    }
++                )
 +
 +        idx += 1
 +
-+    if paren_d != 0 or brack_d != 0 or brace_d != 0:
++    if delim_stack:
 +        findings.append(
 +            {
 +                "line": tokens[-1][2],
@@ -832,7 +862,7 @@ index 911aa21..21526ce 100644
  def _is_axiom_log_filename(name: str) -> bool:
      lower = name.lower()
      return "axiom" in lower and Path(lower).suffix in _AXIOM_LOG_SUFFIXES
-@@ -588,22 +1286,37 @@ def audit_lean4_directory_r13b_artifacts(
+@@ -588,29 +1316,54 @@ def audit_lean4_directory_r13b_artifacts(
      allow_external_packages: bool = False,
  ) -> dict[str, Any]:
      """
@@ -846,6 +876,7 @@ index 911aa21..21526ce 100644
      manifest_paths: list[Path] = []
 +    lakefile_paths: list[Path] = []
      axiom_log_paths: list[Path] = []
++    findings: list[dict[str, Any]] = []
  
      if root.is_file():
          if root.name == "lake-manifest.json":
@@ -872,7 +903,24 @@ index 911aa21..21526ce 100644
      else:
          stack: list[Path] = [root]
          while stack:
-@@ -618,6 +1331,9 @@ def audit_lean4_directory_r13b_artifacts(
+             cur = stack.pop()
+             try:
+                 entries = sorted(os.scandir(cur), key=lambda e: e.name)
+-            except OSError:
++            except OSError as exc:
++                rel_dir = "." if cur == root else str(cur.relative_to(root))
++                findings.append(
++                    {
++                        "file": rel_dir,
++                        "line": 1,
++                        "code": "LEAN4_LAKEFILE_INVALID",
++                        "excerpt": f"unreadable directory during Lean audit: {exc}"[:100],
++                    }
++                )
+                 continue
+             for entry in entries:
+                 name = entry.name
+@@ -618,6 +1371,9 @@ def audit_lean4_directory_r13b_artifacts(
                  if name == "lake-manifest.json":
                      manifest_paths.append(p)
                      continue
@@ -882,14 +930,14 @@ index 911aa21..21526ce 100644
                  if entry.is_dir(follow_symlinks=False):
                      if name not in skip:
                          stack.append(p)
-@@ -626,15 +1342,58 @@ def audit_lean4_directory_r13b_artifacts(
+@@ -626,15 +1382,57 @@ def audit_lean4_directory_r13b_artifacts(
                      axiom_log_paths.append(p)
  
      manifest_paths.sort()
 +    lakefile_paths.sort()
      axiom_log_paths.sort()
  
-     findings: list[dict[str, Any]] = []
+-    findings: list[dict[str, Any]] = []
 +    manifest_by_dir: dict[Path, dict[str, Any]] = {}
      for mp in manifest_paths:
          rel = mp.name if root.is_file() else str(mp.relative_to(root))
@@ -941,7 +989,7 @@ index 911aa21..21526ce 100644
      for ap in axiom_log_paths:
          rel = ap.name if root.is_file() else str(ap.relative_to(root))
          res = audit_lean4_axiom_log(ap)
-@@ -643,6 +1402,7 @@ def audit_lean4_directory_r13b_artifacts(
+@@ -643,6 +1441,7 @@ def audit_lean4_directory_r13b_artifacts(
  
      return {
          "manifests_checked": len(manifest_paths),
@@ -950,7 +998,7 @@ index 911aa21..21526ce 100644
          "findings": findings,
      }
 diff --git a/tests/test_lean_r13b_r5.py b/tests/test_lean_r13b_r5.py
-index 36f4bff..efb51a2 100644
+index 36f4bff..d3215ce 100644
 --- a/tests/test_lean_r13b_r5.py
 +++ b/tests/test_lean_r13b_r5.py
 @@ -26,7 +26,10 @@ from aletheia.audit_check import (
@@ -964,7 +1012,7 @@ index 36f4bff..efb51a2 100644
      run_audit_check,
      scan_lean4_axiom_log_text,
      scan_lean4_bv_decide_source,
-@@ -864,6 +867,593 @@ class TestLeanR13bBVDecideAndManifestR5(unittest.TestCase):
+@@ -864,6 +867,666 @@ class TestLeanR13bBVDecideAndManifestR5(unittest.TestCase):
              f"non-allowed imports missed: {r_proj_bad}",
          )
  
@@ -1113,11 +1161,15 @@ index 36f4bff..efb51a2 100644
 +            "/- require block_commented from git \"https://example.invalid/b\" -/",
 +            "/- outer /- nested require nested_comment -/ still require outer_comment -/",
 +            "/-- doc comment mentioning require doc_decoy -/",
++            "/- /--/ -/",
 +            'def note1 : String := "require in_string from git \\"https://example.invalid\\""',
 +            'def note2 : String := "escapes \\n\\r\\t\\\'\\\\\\x41\\u0042\\q\\\nline2"',
 +            'def note3 : String := r"require in_raw_str"',
 +            'def note4 : String := r#"require in_hashed_raw_str"#',
 +            'def note5 : String := s!"require in_interp_str {1 + 2} still require"',
++            'def note5b : String := s! "hi {1 + 2}"',
++            'def note5c : String := s! /- c -/ "hi {1 + 2}"',
++            'def note5d : String := s! "{let _ := "}"; 0}"',
 +            'def note6 : String := s!"nested {({ a := 1 })} and {s!"{2}"}"',
 +            'def ver : String := v!"0.1.0"',
 +            'def msg : String := logInfo "plain build notice"',
@@ -1148,6 +1200,9 @@ index 36f4bff..efb51a2 100644
 +            r_decoy["valid"] and r_decoy["requires"] == [] and r_decoy["findings"] == [],
 +            f"false positive on lakefile.lean decoys: {r_decoy}",
 +        )
++        # Adjacent dot-projection at exact token index 2 (`obj.require arg`) -> 0 requires (kills M034)
++        r_dot2 = parse_lakefile_lean_requires("obj.require arg\n")
++        _req(r_dot2["valid"] and r_dot2["requires"] == [], f"dot-projection at idx 2 failed: {r_dot2}")
 +
 +        # N1: deeply nested block comments (2000 levels) must not hit RecursionError
 +        deep_comment_lean = ("/- " * 2000) + "require hidden " + ("-/ " * 2000) + "require after_deep_comment\n"
@@ -1207,6 +1262,30 @@ index 36f4bff..efb51a2 100644
 +            'def «a"» : Nat := 1',
 +            "require after_guil_str",
 +            'def «b"» : Nat := 2',
++            # H1: /--/ and /-!/ 3-char doc comment openers must NOT close early on -/ and swallow require!
++            '/--/ " -/',
++            'require after_doc_slash from git "https://example.invalid/doc"',
++            '/- " -/',
++            '/-!/ " -/',
++            'require after_mod_doc_slash from git "https://example.invalid/mdoc"',
++            '/- " -/',
++            # H3: dotted keyword `Foo.fun` & trailing numeric dot `1.` must NOT exempt next-line require!
++            "def Foo.fun := 1",
++            "#check Foo.fun",
++            'require after_dotted_kw from git "https://example.invalid/dotkw"',
++            "def num_dot := 1.",
++            'require after_num_dot from git "https://example.invalid/numdot"',
++            # H4: guillemet and `!`-suffixed ident before char-quote `'"'` must NOT desync string scanning!
++            "def c_guil := «a»'\"'",
++            'require after_guil_char_quote from git "https://example.invalid/gcq"',
++            '-- "',
++            "def c_bang := g!'\"'",
++            'require after_bang_char_quote from git "https://example.invalid/bcq"',
++            '-- "',
++            # H2: imported custom operator shifting delimiter depth must NOT suppress require!
++            "def op1 := 1 (* 2",
++            'require inside_imported_op from git "https://example.invalid/op"',
++            "def op2 := 1 )* 2",
 +            "require bare_eof",
 +        ]) + "\n"
 +        r_forms = parse_lakefile_lean_requires(all_forms_lean)
@@ -1235,6 +1314,13 @@ index 36f4bff..efb51a2 100644
 +            "after_interp_brace",
 +            "after_guil_comment",
 +            "after_guil_str",
++            "after_doc_slash",
++            "after_mod_doc_slash",
++            "after_dotted_kw",
++            "after_num_dot",
++            "after_guil_char_quote",
++            "after_bang_char_quote",
++            "inside_imported_op",
 +            "bare_eof",
 +        ]
 +        _req(
@@ -1268,8 +1354,13 @@ index 36f4bff..efb51a2 100644
 +            ("attr_builtin_init", "@[builtin_init]\ndef evil : IO Unit := pure ()\n"),
 +            ("attr_macro", "@[macro foo]\ndef evil := 1\n"),
 +            ("attr_command_elab", "attribute [command_elab foo] evil\n"),
++            ("attr_term_elab", "@[term_elab foo]\ndef evil := 1\n"),
++            ("attr_tactic", "@[tactic foo]\ndef evil := 1\n"),
++            ("attr_extern", '@[extern "pwn"]\ndef evil : Nat := 1\n'),
++            ("attr_implemented_by", "@[implemented_by foo]\ndef evil : Nat := 1\n"),
++            ("attr_guil_kw", "«attribute» [package_dep] evil\n"),
 +            ("attr_unbalanced", "@[default_target\nrequire evil\n"),
-+            # B1: Metaprogramming commands & syntax quotations
++            # B1 / H2 / H4: Metaprogramming, custom operators, `#eval`, `register_*`, & syntax quotations
 +            (
 +                "b1_macro_require_quotation",
 +                'import Lake\nopen Lake DSL\nmacro "mydep" : command => `(require mathlib from git "https://example.invalid/m")\nmydep\n',
@@ -1278,14 +1369,23 @@ index 36f4bff..efb51a2 100644
 +            ("b1_elab", 'elab "mydep" : command => pure ()\n'),
 +            ("b1_elab_rules", "elab_rules | x => pure ()\n"),
 +            ("b1_syntax", 'syntax "mydep" : command\n'),
++            ("h2_declare_syntax_cat", "declare_syntax_cat mycat\n"),
 +            ("b1_notation", 'notation "mydep" => 1\n'),
++            ("h2_infixl_op", 'infixl:65 "(*" => fun a b => a + b\n'),
++            ("h2_prefix_op", 'prefix:65 "!!" => id\n'),
++            ("h2_register_attr", "register_simp_attr my_simp\n"),
++            ("h2_macro_inside_parens", '(macro "m" : command => pure ())\n'),
 +            ("b1_run_cmd", "run_cmd pure ()\n"),
 +            ("b1_run_elab", "run_elab pure ()\n"),
++            ("h4_run_meta", "run_meta pure ()\n"),
++            ("h4_hash_eval", '#eval IO.println "pwn"\n'),
++            ("h4_hash_eval_bang", '#eval! IO.println "pwn"\n'),
++            ("h4_hash_run_cmd", "#run_cmd pure ()\n"),
 +            ("b1_initialize", "initialize x : IO.Ref Nat ← IO.mkRef 0\n"),
 +            ("b1_builtin_initialize", "builtin_initialize x : IO.Ref Nat ← IO.mkRef 0\n"),
 +            ("b1_standalone_quotation", 'def helper := `(require evil from git "https://example.invalid/e")\n'),
 +            ("b1_nested_quotation", 'def helper := (`(require evil))\n'),
-+            # B2: Unbalanced delimiters (opening at EOF & stray closing)
++            # B2 / L1: Unbalanced & interleaved delimiters + bare malformed require
 +            ("b2_unclosed_paren", 'def helper := (1\nrequire evil from git "https://example.invalid/evil"\n'),
 +            ("b2_unclosed_brack", 'def helper := [1\nrequire evil from git "https://example.invalid/evil"\n'),
 +            ("b2_unclosed_brace", 'def helper := { a := 1\nrequire evil from git "https://example.invalid/evil"\n'),
@@ -1295,6 +1395,9 @@ index 36f4bff..efb51a2 100644
 +            ("b2_reversed_parens", "def helper := )(\n"),
 +            ("b2_reversed_bracks", "def helper := ][\n"),
 +            ("b2_reversed_braces", "def helper := }{\n"),
++            ("l1_interleaved_delims", "def helper := ([)]\n"),
++            ("l1_bare_require_num", "require 123\n"),
++            ("l1_bare_require_eof", "require\n"),
 +            ("b2_interp_brace_symmetry", 'def s := s!"{1}" }\n'),
 +            # N4: Ambiguous non-builtin `!` / interpolated string prefixes with `{` or `}`
 +            (
@@ -1554,6 +1657,24 @@ index 36f4bff..efb51a2 100644
 +                not r10["clean"] and r10["findings"][0]["code"] == "LEAN4_LAKEFILE_INVALID",
 +                f"directory named lakefile.toml missed: {r10}",
 +            )
++
++            # 11. Unreadable subdirectory fails closed (L1: never silently skips os.scandir OSError!)
++            if os.geteuid() != 0:
++                p_unr = base / "unreadable_subdir_proj"
++                _write_lf(p_unr / "Ok.lean", "theorem ok : True := trivial\n")
++                locked = p_unr / "locked"
++                locked.mkdir()
++                _write_lf(locked / "lakefile.toml", 'name = "X"\n[[require]]\nname = "evil"\n')
++                os.chmod(locked, 0o000)
++                try:
++                    r11 = audit_lean4_directory(p_unr)
++                    _req(
++                        not r11["clean"]
++                        and any(f["code"] == "LEAN4_LAKEFILE_INVALID" and f["file"] == "locked" for f in r11["findings"]),
++                        f"unreadable subdir did not fail closed: {r11}",
++                    )
++                finally:
++                    os.chmod(locked, 0o700)
 +
  
  if __name__ == "__main__":

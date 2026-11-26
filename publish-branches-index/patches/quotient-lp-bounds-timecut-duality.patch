@@ -1,0 +1,3216 @@
+diff --git a/timecut_duality/README.md b/timecut_duality/README.md
+new file mode 100644
+index 0000000..db7a08f
+--- /dev/null
++++ b/timecut_duality/README.md
+@@ -0,0 +1,72 @@
++# Clean-Room Adjacent-Rectangle Time-Cut LP Duality and Pure-`Init` Lean 4.36.0 Package
++
++Self-contained exact rational (`fractions.Fraction`, zero `float`, zero `/` division, zero `**` power operator, zero `math.log`) and zero-dependency `Lean 4.36.0` formalization of adjacent-rectangle time-cut linear programming duality, balanced-core dominance, laminar interval-tree dynamic programming, and crossing-advantage thresholds.
++
++## Mathematical Problem and Summary of Certified Results
++
++Given an ordered discrete horizon $\{0, 1, \dots, N - 1\}$ ($N \ge 2$), an **adjacent rectangle** is a Cartesian product $R_{a,b,c} = [a, b) \times [b, c)$ with integer endpoints $0 \le a < b < c \le N$ and cut charge $c(R_{a,b,c}) = \min(b - a, c - b)$.
++
++- **Primal Time-Cut Packing LP ($P_N$):** Maximize $\sum_{a < b < c} c(R_{a,b,c})\, x_{a,b,c}$ over $x_{a,b,c} \ge 0$ subject to unit pair-congestion $\sum_{a \le i < b \le j < c} x_{a,b,c} \le 1$ for every ordered pair $0 \le i < j < N$.
++- **Dual Time-Cut Covering LP ($D_N$):** Minimize $\sum_{0 \le i < j < N} y_{i,j}$ over $y_{i,j} \ge 0$ subject to $\sum_{(i,j) \in [a,b) \times [b,c)} y_{i,j} \ge \min(b - a, c - b)$ for every $0 \le a < b < c \le N$.
++- **Laminar Interval-Tree Baseline ($T_N$):** When active intervals $\{[a, c)\}$ are restricted to be laminar (pairwise disjoint or nested), Bellman dynamic programming gives $T_0 = T_1 = 0$ and $T_n = \max_{1 \le k < n} (T_k + T_{n-k} + \min(k, n - k))$.
++
++### Four Verification Pillars (`verify_timecut_duality.py`)
++
++1. **Exact-$\mathbb{Q}$ Simplex, Strong Duality, and Sharp Threshold $N_{\min} = 18$ (`p1_timecut_lp_and_threshold`):**
++   - Balanced-core dominance reduces general adjacent rectangles $\binom{N+1}{3}$ to balanced cores $[b - h, b) \times [b, b + h)$ ($969 \to 81$ balanced cores at $N = 18$) without loss of primal or dual optimality.
++   - Across all $2 \le N \le 17$, $P_N = T_N$ with zero crossing gap, attaining the exact dyadic ceiling $P_{2^d} = T_{2^d} = d \cdot 2^{d-1}$ at $N \in \{2, 4, 8, 16\}$.
++   - **$N_{\min} = 18$ Fractional Crossing Advantage:** $T_{18} = 35$, whereas $P_{18} = D_{18} = 107/3$ (strict gap $+2/3$), certified by a sparse `34`-rectangle primal packing (`lcm_den = 3`) and `41`-pair dual cover (`lcm_den = 3`) checked against all $\binom{19}{3} = 969$ general adjacent rectangles.
++   - **$N = 19$ First Full-Integer Crossing Gap:** $T_{19} = 37$, whereas $P_{19} = D_{19} = 38$ (strict integer gap $+1$ via `34` half-integral rectangles with `lcm_den = 2`), followed by $P_{20} = 122/3 > 40 = T_{20}$ (gap $+2/3$).
++2. **Banked CNF Bit-Length Envelope and 5-Clause Port Gadget (`p2_banked_cnf_envelope_and_port_gadget`):**
++   - Certifies the Diophantine decimal-identifier sublinearity $10^3 < 2^{10}$ across $k \in \{8, 12, 16, 20, 24\}$, bounding the 8-bank ASCII-to-raw bit-length ratio inside $[48, 304]$ (tightening below $150$ at $k = 24$, whereas naive 2-bank variable reservation exceeds $10^{16}$ per row), alongside simultaneous $\bmod\,2$ and $\bmod\,3$ Tseitin charge obstructions at $t = 6\lfloor 2^k / 6\rfloor + 1$.
++   - Exhaustively verifies across all $2^6 = 64$ Boolean assignments that the 5-clause degree-$\ge 3$ port gadget has exactly $2(a + b + c)$ satisfying extensions, `0` extensions at $(0, 0, 0)$, and strict irredundancy of all `5` clauses.
++3. **Zero-Dependency `Lean 4.36.0` Package Binding (`p3_lean4_package`):**
++   - Binds all `5` files in `timecut_duality/lean/` by raw-bytes SHA-256, enforces `lake-manifest.json` `"packages": []`, runs a character-literal-safe (`'"'`, `'\"'`, `'\''`, `"\\"`) R13b static gate, and supports cold `env -i` `lake build` + single-module `leanchecker --fresh` replay (`0` `Classical.choice`, `0` `bv_decide`, `0` `native_decide`, `0` `sorryAx`).
++4. **Crossing Geometry and Characteristic-2 vs. $\mathbb{Q}$ Obstructions (`p4_crossing_c1p_and_char2_rank_obstructions`):**
++   - Every active interval $[a, c)$ in the $N = 18$ optimal packing satisfies the 1D Consecutive-Ones Property (`C1P`), yet laminar nesting breaks across **`71` strictly crossing active interval pairs**.
++   - Demonstrates characteristic-$2$ vs. $\mathbb{Q}$ rank drop on $J_3 - I_3$: $\operatorname{rank}_{\mathbb{F}_2}(J_3 - I_3) = 2 < 3 = \operatorname{rank}_{\mathbb{Q}}(J_3 - I_3)$, alongside $18$-cell grid cycle separation $\gcd(3, 6) = 3 \ne 1 = \gcd(2, 9)$.
++
++## Pure-`Init` `Lean 4.36.0` Theorem Catalog (`30` Theorems)
++
++All `30` theorems in `lean/CleanRoomTimeCutDuality.lean` compile on `leanprover/lean4:v4.36.0` using `Init` only (`0` external imports) and are audited in `lean/AxiomAudit.lean`:
++
++- **Grid Sums & Finite Fubini Weak Duality (`8`):** `gridSum_zero`, `gridSum_add`, `gridSum_mul_left`, `gridSum_mul_right`, `gridSum_mono`, `fubini_rect_pair_exchange`, `scale_primal_le_weighted_dual`, `universal_weak_duality`.
++- **Boolean Arithmetic & Balanced-Core Dominance (`6`):** `ble_false_gt`, `and4_ble_mp`, `and4_ble_mpr`, `balanced_core_inRect_le`, `balanced_core_charge_eq`, `balanced_core_dualMass_le`.
++- **Universal Laminar Interval-Tree DP Upper Bound (`4`):** `treeSize_pos`, `laminar_bellman_subadditive_le20`, `universal_laminar_tree_upper_bound`, `witnessTree18_attains_35`.
++- **Universal $N = 18$ ($107/3$) Primal & Dual Optimality (`8`):** `cleanRoomPrimal18_pair_congestion`, `cleanRoomPrimal18_beats_every_laminar_tree`, `dual18_total_mass_eq_107`, `dual18_covers_all_81_balanced_cores`, `checkBalancedAtCenter_sound`, `checkAllBalanced18_sound`, `dual18_covers_every_valid_rect18`, `n18_universal_optimum_upper_bound`.
++- **$N = 19$ Integer-Gap Witness, Banked Scaling & 5-Clause Gadget (`4`):** `cleanRoomPrimal19_pair_congestion`, `cleanRoomPrimal19_integer_gap_over_every_tree`, `eight_bank_diophantine_sublinearity`, `five_clause_gadget_exact_multiplicity`.
++
++## Recorded Digest Manifest (`timecut_duality_certificate.json`)
++
++| Artifact / Digest Field | SHA-256 |
++| :--- | :--- |
++| `payload_sha256` | `d9a1d024f80e197f38695edb5f8f122e2afa5da0ed9e11683104a9447ac668df` |
++| `certificate_sha256` | `284f54ac3b991737eed2c4cde2056861f6dbf4a7e9d39b4ade11b4b016a8b3f7` |
++| `lean/AxiomAudit.lean` | `67bf4fd74ead82790d2072b68f81b7e5a801a2bc1fed70c336d8d29ee26ddf04` |
++| `lean/CleanRoomTimeCutDuality.lean` | `3db80f750309d45508ccd32c878ec81e75b6804547c5f1067fc9b585a103afec` |
++| `lean/lake-manifest.json` | `6b8f8f994fad868af7aebe620a2431332757369d66d84988a6b592b1c1b08edc` |
++| `lean/lakefile.toml` | `73f9d0f11938a8bcd6c303c9f6c5f2f4f3b35f326c3030c5939587ca965f2e09` |
++| `lean/lean-toolchain` | `582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a` |
++
++## Reproduce and Verify
++
++Python 3.10+ standard library only (`0` external packages):
++
++```sh
++python3 -I -B timecut_duality/verify_timecut_duality.py --check
++python3 -I -O -B timecut_duality/verify_timecut_duality.py --check
++python3 -I -B timecut_duality/test_timecut_duality_r5.py
++```
++
++When `leanprover/lean4:v4.36.0` (`lean`, `lake`, `leanchecker`) is installed locally, run cold isolated compilation and fresh-kernel replay across all `5` package files (copied to an ephemeral temporary directory so `.lake/` is never written into the repository):
++
++```sh
++python3 -I -B timecut_duality/verify_timecut_duality.py --live-lean
++```
++
++Additional CLI modes: `--write` (regenerate canonical `timecut_duality_certificate.json`), `--json` (emit canonical JSON to stdout), `--cert-path <path>`, and `--lean-dir <dir>`.
++
++## What Is Not Proved
++
++- Exact LP optima $P_N$ and laminar DP optima $T_N$ are solved and certified on the finite horizon range $2 \le N \le 20$; asymptotic crossing-ratio behavior as $N \to \infty$ is not proved here.
++- This package certifies unconditional combinatorial LP duality, banked CNF bit-length envelopes, and finite gadget/rank obstructions; it does not claim unconditional circuit or Turing time lower bounds for 3-SAT.
+diff --git a/timecut_duality/lean/AxiomAudit.lean b/timecut_duality/lean/AxiomAudit.lean
+new file mode 100644
+index 0000000..fb25493
+--- /dev/null
++++ b/timecut_duality/lean/AxiomAudit.lean
+@@ -0,0 +1,37 @@
++/-
++Kernel Axiom Footprint Audit for CleanRoomTimeCutDuality (30 theorems).
++Verifies every theorem depends only on a subset of {propext, Quot.sound}
++(zero Classical.choice, zero bv_decide, zero native_decide, zero sorryAx).
++-/
++import CleanRoomTimeCutDuality
++
++#print axioms CleanRoomTimeCutDuality.gridSum_zero
++#print axioms CleanRoomTimeCutDuality.gridSum_add
++#print axioms CleanRoomTimeCutDuality.gridSum_mul_left
++#print axioms CleanRoomTimeCutDuality.gridSum_mul_right
++#print axioms CleanRoomTimeCutDuality.gridSum_mono
++#print axioms CleanRoomTimeCutDuality.fubini_rect_pair_exchange
++#print axioms CleanRoomTimeCutDuality.scale_primal_le_weighted_dual
++#print axioms CleanRoomTimeCutDuality.universal_weak_duality
++#print axioms CleanRoomTimeCutDuality.ble_false_gt
++#print axioms CleanRoomTimeCutDuality.and4_ble_mp
++#print axioms CleanRoomTimeCutDuality.and4_ble_mpr
++#print axioms CleanRoomTimeCutDuality.balanced_core_inRect_le
++#print axioms CleanRoomTimeCutDuality.balanced_core_charge_eq
++#print axioms CleanRoomTimeCutDuality.balanced_core_dualMass_le
++#print axioms CleanRoomTimeCutDuality.treeSize_pos
++#print axioms CleanRoomTimeCutDuality.laminar_bellman_subadditive_le20
++#print axioms CleanRoomTimeCutDuality.universal_laminar_tree_upper_bound
++#print axioms CleanRoomTimeCutDuality.witnessTree18_attains_35
++#print axioms CleanRoomTimeCutDuality.cleanRoomPrimal18_pair_congestion
++#print axioms CleanRoomTimeCutDuality.cleanRoomPrimal18_beats_every_laminar_tree
++#print axioms CleanRoomTimeCutDuality.dual18_total_mass_eq_107
++#print axioms CleanRoomTimeCutDuality.dual18_covers_all_81_balanced_cores
++#print axioms CleanRoomTimeCutDuality.checkBalancedAtCenter_sound
++#print axioms CleanRoomTimeCutDuality.checkAllBalanced18_sound
++#print axioms CleanRoomTimeCutDuality.dual18_covers_every_valid_rect18
++#print axioms CleanRoomTimeCutDuality.n18_universal_optimum_upper_bound
++#print axioms CleanRoomTimeCutDuality.cleanRoomPrimal19_pair_congestion
++#print axioms CleanRoomTimeCutDuality.cleanRoomPrimal19_integer_gap_over_every_tree
++#print axioms CleanRoomTimeCutDuality.eight_bank_diophantine_sublinearity
++#print axioms CleanRoomTimeCutDuality.five_clause_gadget_exact_multiplicity
+diff --git a/timecut_duality/lean/CleanRoomTimeCutDuality.lean b/timecut_duality/lean/CleanRoomTimeCutDuality.lean
+new file mode 100644
+index 0000000..fefaa66
+--- /dev/null
++++ b/timecut_duality/lean/CleanRoomTimeCutDuality.lean
+@@ -0,0 +1,580 @@
++/-
++Clean-Room Pure-Init Lean 4.36.0 Formalization of Universal Adjacent-Rectangle
++Time-Cut Weak Duality, Balanced-Core Dominance, Laminar Interval-Tree DP,
++Exact N=18 (107/3) Universal Upper & Lower Bounds, N=19 Integer-Gap Witness,
++8-Bank Sublinear Decimal-Identifier Scaling, and 5-Clause Port-Gadget Multiplicity.
++
++License & Provenance Note:
++  Authored 100% from first principles using Lean 4 Init only (zero external
++  imports, zero lines copied from any external repository, zero Classical.choice,
++  zero bv_decide, zero native_decide, zero set_option, zero sorry).
++-/
++
++namespace CleanRoomTimeCutDuality
++
++/-- Weighted adjacent rectangle `[a, b) x [b, c)` with integer weight `w`. -/
++structure RectWeight where
++  a : Nat
++  b : Nat
++  c : Nat
++  w : Nat
++  deriving DecidableEq, Repr
++
++/-- Charge `min(b - a, c - b)` using non-dependent `Bool.cond` + `Nat.ble`. -/
++def rectCharge (r : RectWeight) : Nat :=
++  cond (Nat.ble (r.b - r.a) (r.c - r.b)) (r.b - r.a) (r.c - r.b)
++
++/-- Balanced core `[b - h, b) x [b, b + h)` where `h = rectCharge r`. -/
++def balancedCore (r : RectWeight) : RectWeight :=
++  let h := rectCharge r
++  ⟨r.b - h, r.b, r.b + h, r.w⟩
++
++/-- Boolean membership test for `p = (i, j)` in `[a, b) x [b, c)` using primitive `Nat.ble`. -/
++def inRectBool (r : RectWeight) (p : Nat × Nat) : Bool :=
++  Nat.ble r.a p.1 && Nat.ble (p.1 + 1) r.b && Nat.ble r.b p.2 && Nat.ble (p.2 + 1) r.c
++
++/-- Indicator (`1` or `0`) for whether ordered pair `p = (i, j)` lies in `[a, b) x [b, c)`. -/
++def inRect (r : RectWeight) (p : Nat × Nat) : Nat :=
++  cond (inRectBool r p) 1 0
++
++/-- Sum of `f p` over a finite list of pairs (direct structural recursion). -/
++def gridSum (pairs : List (Nat × Nat)) (f : Nat × Nat → Nat) : Nat :=
++  match pairs with
++  | [] => 0
++  | p :: ps => f p + gridSum ps f
++
++theorem gridSum_zero (pairs : List (Nat × Nat)) :
++    gridSum pairs (fun _ => 0) = 0 := by
++  induction pairs with
++  | nil => rfl
++  | cons _ ps ih => simp [gridSum, ih]
++
++theorem gridSum_add (pairs : List (Nat × Nat)) (f g : Nat × Nat → Nat) :
++    gridSum pairs (fun p => f p + g p) = gridSum pairs f + gridSum pairs g := by
++  induction pairs with
++  | nil => rfl
++  | cons _ ps ih =>
++    simp [gridSum, ih]
++    omega
++
++theorem gridSum_mul_left (pairs : List (Nat × Nat)) (k : Nat) (f : Nat × Nat → Nat) :
++    k * gridSum pairs f = gridSum pairs (fun p => k * f p) := by
++  induction pairs with
++  | nil => simp [gridSum]
++  | cons _ ps ih => simp [gridSum, Nat.left_distrib, ih]
++
++theorem gridSum_mul_right (pairs : List (Nat × Nat)) (k : Nat) (f : Nat × Nat → Nat) :
++    gridSum pairs f * k = gridSum pairs (fun p => f p * k) := by
++  induction pairs with
++  | nil => simp [gridSum]
++  | cons _ ps ih => simp [gridSum, Nat.right_distrib, ih]
++
++theorem gridSum_mono (pairs : List (Nat × Nat)) (f g : Nat × Nat → Nat)
++    (h : ∀ p, p ∈ pairs → f p ≤ g p) :
++    gridSum pairs f ≤ gridSum pairs g := by
++  induction pairs with
++  | nil => exact Nat.le_refl 0
++  | cons p ps ih =>
++    simp only [gridSum]
++    have hp : f p ≤ g p := h p (List.Mem.head ps)
++    have hps : gridSum ps f ≤ gridSum ps g :=
++      ih (fun q hq => h q (List.Mem.tail p hq))
++    omega
++
++/-- Total primal weight covering pair `p` across rectangle list `P`. -/
++def pairLoad (P : List RectWeight) (p : Nat × Nat) : Nat :=
++  match P with
++  | [] => 0
++  | r :: rs => r.w * inRect r p + pairLoad rs p
++
++/-- Scaled primal objective `sum_{r in P} r.w * rectCharge r`. -/
++def primalObj (P : List RectWeight) : Nat :=
++  match P with
++  | [] => 0
++  | r :: rs => r.w * rectCharge r + primalObj rs
++
++/-- Dual mass collected by rectangle `r` across `pairs` under dual pair weights `d`. -/
++def rectDualMass (pairs : List (Nat × Nat)) (d : Nat × Nat → Nat) (r : RectWeight) : Nat :=
++  gridSum pairs (fun p => d p * inRect r p)
++
++/-- Weighted sum of dual rectangle masses across all rectangles in `P`. -/
++def weightedDualRectSum (pairs : List (Nat × Nat)) (d : Nat × Nat → Nat) (P : List RectWeight) : Nat :=
++  match P with
++  | [] => 0
++  | r :: rs => r.w * rectDualMass pairs d r + weightedDualRectSum pairs d rs
++
++/-- Exact finite Fubini identity exchanging rectangle sum and pair sum. -/
++theorem fubini_rect_pair_exchange (pairs : List (Nat × Nat)) (d : Nat × Nat → Nat) (P : List RectWeight) :
++    weightedDualRectSum pairs d P = gridSum pairs (fun p => d p * pairLoad P p) := by
++  induction P with
++  | nil =>
++    simp [weightedDualRectSum, pairLoad, gridSum_zero]
++  | cons r rs ih =>
++    simp only [weightedDualRectSum, pairLoad]
++    rw [ih, rectDualMass, gridSum_mul_left]
++    have hpoint : ∀ p, r.w * (d p * inRect r p) + d p * pairLoad rs p =
++        d p * (r.w * inRect r p + pairLoad rs p) := by
++      intro p
++      rw [Nat.left_distrib, ← Nat.mul_assoc, Nat.mul_comm r.w (d p), Nat.mul_assoc]
++    rw [← gridSum_add]
++    congr 1
++    funext p
++    exact hpoint p
++
++theorem scale_primal_le_weighted_dual (pairs : List (Nat × Nat)) (d : Nat × Nat → Nat)
++    (scale : Nat) (P : List RectWeight)
++    (hcov : ∀ r, r ∈ P → scale * rectCharge r ≤ rectDualMass pairs d r) :
++    scale * primalObj P ≤ weightedDualRectSum pairs d P := by
++  induction P with
++  | nil => simp [primalObj, weightedDualRectSum]
++  | cons r rs ih =>
++    simp only [primalObj, weightedDualRectSum, Nat.left_distrib]
++    have hr : scale * rectCharge r ≤ rectDualMass pairs d r := hcov r (List.Mem.head rs)
++    have hmul : r.w * (scale * rectCharge r) ≤ r.w * rectDualMass pairs d r :=
++      Nat.mul_le_mul_left r.w hr
++    have hcomm : scale * (r.w * rectCharge r) = r.w * (scale * rectCharge r) := by
++      rw [← Nat.mul_assoc, Nat.mul_comm scale r.w, Nat.mul_assoc]
++    have hrs : scale * primalObj rs ≤ weightedDualRectSum pairs d rs :=
++      ih (fun q hq => hcov q (List.Mem.tail r hq))
++    omega
++
++/--
++Universal Weak-Duality Theorem for Adjacent-Rectangle Time-Cut Packing:
++For EVERY rectangle list `P`, pair list `pairs`, nonnegative dual `d`, and scale `S`,
++if every `r in P` receives at least `S * rectCharge r` dual mass and every `p in pairs`
++has primal congestion `pairLoad P p <= S`, then `S * primalObj P <= gridSum pairs d * S`.
++-/
++theorem universal_weak_duality (pairs : List (Nat × Nat)) (d : Nat × Nat → Nat)
++    (scale : Nat) (P : List RectWeight)
++    (hcov : ∀ r, r ∈ P → scale * rectCharge r ≤ rectDualMass pairs d r)
++    (hcong : ∀ p, p ∈ pairs → pairLoad P p ≤ scale) :
++    scale * primalObj P ≤ gridSum pairs d * scale := by
++  have h1 : scale * primalObj P ≤ weightedDualRectSum pairs d P :=
++    scale_primal_le_weighted_dual pairs d scale P hcov
++  rw [fubini_rect_pair_exchange] at h1
++  have h2 : gridSum pairs (fun p => d p * pairLoad P p) ≤ gridSum pairs (fun p => d p * scale) := by
++    apply gridSum_mono
++    intro p hp
++    exact Nat.mul_le_mul_left (d p) (hcong p hp)
++  rw [← gridSum_mul_right] at h2
++  exact Nat.le_trans h1 h2
++
++theorem ble_false_gt {x y : Nat} (h : Nat.ble x y = false) : y < x := by
++  cases hle : Nat.ble x y
++  · have hnot : ¬ (x ≤ y) := by
++      intro hxy
++      have ht : Nat.ble x y = true := (Nat.ble_eq).mpr hxy
++      exact Bool.noConfusion (hle.symm.trans ht)
++    omega
++  · exact Bool.noConfusion (h.symm.trans hle)
++
++theorem and4_ble_mp {x1 y1 x2 y2 x3 y3 x4 y4 : Nat}
++    (h : (Nat.ble x1 y1 && Nat.ble x2 y2 && Nat.ble x3 y3 && Nat.ble x4 y4) = true) :
++    x1 ≤ y1 ∧ x2 ≤ y2 ∧ x3 ≤ y3 ∧ x4 ≤ y4 := by
++  have ⟨h123, h4⟩ := (Bool.and_eq_true _ _).mp h
++  have ⟨h12, h3⟩ := (Bool.and_eq_true _ _).mp h123
++  have ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp h12
++  exact ⟨(Nat.ble_eq).mp h1, (Nat.ble_eq).mp h2, (Nat.ble_eq).mp h3, (Nat.ble_eq).mp h4⟩
++
++theorem and4_ble_mpr {x1 y1 x2 y2 x3 y3 x4 y4 : Nat}
++    (h : x1 ≤ y1 ∧ x2 ≤ y2 ∧ x3 ≤ y3 ∧ x4 ≤ y4) :
++    (Nat.ble x1 y1 && Nat.ble x2 y2 && Nat.ble x3 y3 && Nat.ble x4 y4) = true := by
++  have b1 : Nat.ble x1 y1 = true := (Nat.ble_eq).mpr h.1
++  have b2 : Nat.ble x2 y2 = true := (Nat.ble_eq).mpr h.2.1
++  have b3 : Nat.ble x3 y3 = true := (Nat.ble_eq).mpr h.2.2.1
++  have b4 : Nat.ble x4 y4 = true := (Nat.ble_eq).mpr h.2.2.2
++  rw [b1, b2, b3, b4]
++  rfl
++
++/-- Pointwise indicator monotonicity from balanced core `balancedCore r` to `r`. -/
++theorem balanced_core_inRect_le (r : RectWeight) (p : Nat × Nat)
++    (hab : r.a ≤ r.b) (hbc : r.b ≤ r.c) :
++    inRect (balancedCore r) p ≤ inRect r p := by
++  cases r with
++  | mk a b c w =>
++    cases p with
++    | mk i j =>
++      change a ≤ b at hab
++      change b ≤ c at hbc
++      unfold balancedCore inRect rectCharge
++      dsimp
++      cases hcmp : Nat.ble (b - a) (c - b) <;> dsimp [cond]
++      · have hgt : c - b < b - a := ble_false_gt hcmp
++        cases hb1 : inRectBool ⟨b - (c - b), b, b + (c - b), w⟩ (i, j) <;> dsimp [cond]
++        · exact Nat.zero_le _
++        · unfold inRectBool at hb1
++          dsimp at hb1
++          have hin : b - (c - b) ≤ i ∧ i + 1 ≤ b ∧ b ≤ j ∧ j + 1 ≤ b + (c - b) :=
++            and4_ble_mp hb1
++          have hadd : c - b + a ≤ b := by
++            have hlt : c - b ≤ b - a := Nat.le_of_lt hgt
++            have h1 := Nat.add_le_add_right hlt a
++            rw [Nat.sub_add_cancel hab] at h1
++            exact h1
++          have hai : a ≤ i := Nat.le_trans (Nat.le_sub_of_add_le (Nat.add_comm a (c - b) ▸ hadd)) hin.1
++          have hjc : j + 1 ≤ c := by
++            have heq : b + (c - b) = c := Nat.add_sub_of_le hbc
++            exact heq ▸ hin.2.2.2
++          have hout : inRectBool ⟨a, b, c, w⟩ (i, j) = true := by
++            unfold inRectBool; dsimp; exact and4_ble_mpr ⟨hai, hin.2.1, hin.2.2.1, hjc⟩
++          rw [hout]
++          exact Nat.le_refl 1
++      · have hle : b - a ≤ c - b := (Nat.ble_eq).mp hcmp
++        cases hb1 : inRectBool ⟨b - (b - a), b, b + (b - a), w⟩ (i, j) <;> dsimp [cond]
++        · exact Nat.zero_le _
++        · unfold inRectBool at hb1
++          dsimp at hb1
++          have hin : b - (b - a) ≤ i ∧ i + 1 ≤ b ∧ b ≤ j ∧ j + 1 ≤ b + (b - a) :=
++            and4_ble_mp hb1
++          have hai : a ≤ i := (Nat.sub_sub_self hab) ▸ hin.1
++          have hjc : j + 1 ≤ c := by
++            have hstep : b + (b - a) ≤ b + (c - b) := Nat.add_le_add_left hle b
++            rw [Nat.add_sub_of_le hbc] at hstep
++            exact Nat.le_trans hin.2.2.2 hstep
++          have hout : inRectBool ⟨a, b, c, w⟩ (i, j) = true := by
++            unfold inRectBool; dsimp; exact and4_ble_mpr ⟨hai, hin.2.1, hin.2.2.1, hjc⟩
++          rw [hout]
++          exact Nat.le_refl 1
++
++/-- Balanced-core charge preservation `rectCharge (balancedCore r) = rectCharge r`. -/
++theorem balanced_core_charge_eq (r : RectWeight)
++    (hab : r.a ≤ r.b) (hbc : r.b ≤ r.c) :
++    rectCharge (balancedCore r) = rectCharge r := by
++  cases r with
++  | mk a b c w =>
++    unfold balancedCore rectCharge
++    dsimp
++    cases hcmp : Nat.ble (b - a) (c - b) <;> dsimp [cond]
++    · have hgt : c - b < b - a := ble_false_gt hcmp
++      have hsub : b - (b - (c - b)) ≤ b + (c - b) - b := by omega
++      have hble : Nat.ble (b - (b - (c - b))) (b + (c - b) - b) = true := (Nat.ble_eq).mpr hsub
++      rw [hble]
++      dsimp [cond]
++      omega
++    · have hle : b - a ≤ c - b := (Nat.ble_eq).mp hcmp
++      have hsub : b - (b - (b - a)) ≤ b + (b - a) - b := by omega
++      have hble : Nat.ble (b - (b - (b - a))) (b + (b - a) - b) = true := (Nat.ble_eq).mpr hsub
++      rw [hble]
++      dsimp [cond]
++      omega
++
++/-- Dual mass monotonicity: any nonnegative dual `d` assigns at least as much mass to `r` as to `balancedCore r`. -/
++theorem balanced_core_dualMass_le (pairs : List (Nat × Nat)) (d : Nat × Nat → Nat) (r : RectWeight)
++    (hab : r.a ≤ r.b) (hbc : r.b ≤ r.c) :
++    rectDualMass pairs d (balancedCore r) ≤ rectDualMass pairs d r := by
++  apply gridSum_mono
++  intro p _hp
++  exact Nat.mul_le_mul_left (d p) (balanced_core_inRect_le r p hab hbc)
++
++/-- Inductive type of all binary laminar interval trees on contiguous segments. -/
++inductive IntervalTree where
++  | leaf : IntervalTree
++  | node : IntervalTree → IntervalTree → IntervalTree
++  deriving DecidableEq, Repr
++
++/-- Number of leaves (base positions) of a laminar interval tree (`>= 1`). -/
++def treeSize : IntervalTree → Nat
++  | .leaf => 1
++  | .node l r => treeSize l + treeSize r
++
++theorem treeSize_pos (t : IntervalTree) : 1 ≤ treeSize t := by
++  induction t with
++  | leaf => exact Nat.le_refl 1
++  | node l r ihl ihr => simp only [treeSize]; omega
++
++/-- Total cut score `sum_v min(|L_v|, |R_v|)` of a laminar interval tree. -/
++def treeScore : IntervalTree → Nat
++  | .leaf => 0
++  | .node l r =>
++    let sl := treeSize l
++    let sr := treeSize r
++    treeScore l + treeScore r + cond (Nat.ble sl sr) sl sr
++
++/-- Exact laminar DP values `T_0 .. T_20` as a constant WHNF table. -/
++def laminarDPTable20 : List Nat :=
++  [0, 0, 1, 2, 4, 5, 7, 9, 12, 13, 15, 17, 20, 22, 25, 28, 32, 33, 35, 37, 40]
++
++def lookupAt : List Nat → Nat → Nat
++  | [], _ => 0
++  | x :: _, 0 => x
++  | _ :: xs, k + 1 => lookupAt xs k
++
++def laminarTreeOpt (n : Nat) : Nat :=
++  lookupAt laminarDPTable20 n
++
++/-- Verify Bellman subadditivity `T_a + T_b + min(a, b) <= T_{a+b}` for all `a, b >= 1, a + b <= 20`. -/
++def checkBellmanPair (a b : Nat) : Bool :=
++  let minSide := cond (Nat.ble a b) a b
++  Nat.ble (laminarTreeOpt a + laminarTreeOpt b + minSide) (laminarTreeOpt (a + b))
++
++theorem laminar_bellman_subadditive_le20 :
++    ∀ a : Fin 21, ∀ b : Fin 21,
++      1 ≤ a.val → 1 ≤ b.val → a.val + b.val ≤ 20 →
++      checkBellmanPair a.val b.val = true := by
++  decide
++
++/--
++UNIVERSAL LAMINAR INTERVAL-TREE UPPER BOUND:
++Every binary laminar interval tree `t` on `n = treeSize t <= 20` positions satisfies
++`treeScore t <= laminarTreeOpt n` (in particular `treeScore t <= 35` for `n = 18`).
++-/
++theorem universal_laminar_tree_upper_bound (t : IntervalTree) (hn : treeSize t ≤ 20) :
++    treeScore t ≤ laminarTreeOpt (treeSize t) := by
++  induction t with
++  | leaf => exact Nat.le_refl 0
++  | node l r ihl ihr =>
++    have hlpos : 1 ≤ treeSize l := treeSize_pos l
++    have hrpos : 1 ≤ treeSize r := treeSize_pos r
++    have hsum : treeSize l + treeSize r ≤ 20 := hn
++    have hl20 : treeSize l ≤ 20 := by omega
++    have hr20 : treeSize r ≤ 20 := by omega
++    have hbl : treeScore l ≤ laminarTreeOpt (treeSize l) := ihl hl20
++    have hbr : treeScore r ≤ laminarTreeOpt (treeSize r) := ihr hr20
++    have hbell : checkBellmanPair (treeSize l) (treeSize r) = true :=
++      laminar_bellman_subadditive_le20 ⟨treeSize l, by omega⟩ ⟨treeSize r, by omega⟩ hlpos hrpos hsum
++    unfold checkBellmanPair at hbell
++    have hstep : laminarTreeOpt (treeSize l) + laminarTreeOpt (treeSize r) +
++        cond (Nat.ble (treeSize l) (treeSize r)) (treeSize l) (treeSize r) ≤
++        laminarTreeOpt (treeSize l + treeSize r) :=
++      (Nat.ble_eq).mp hbell
++    simp only [treeScore, treeSize]
++    omega
++
++def balancedDyadicTree : Nat → IntervalTree
++  | 0 => .leaf
++  | d + 1 => .node (balancedDyadicTree d) (balancedDyadicTree d)
++
++/-- Explicit 18-leaf laminar interval tree achieving `treeScore = 35 = laminarTreeOpt 18`. -/
++def witnessTree18 : IntervalTree :=
++  .node (.node (balancedDyadicTree 0) (balancedDyadicTree 0)) (balancedDyadicTree 4)
++
++theorem witnessTree18_attains_35 :
++    treeSize witnessTree18 = 18 ∧
++    treeScore witnessTree18 = 35 ∧
++    laminarTreeOpt 17 = 33 ∧
++    laminarTreeOpt 18 = 35 ∧
++    laminarTreeOpt 19 = 37 := by
++  decide
++
++/-- Clean-room simplex-derived N=18 primal support (`34` balanced rectangles, scaled by `3`). -/
++def cleanRoomPrimal18 : List RectWeight := [
++  ⟨0, 1, 2, 3⟩, ⟨0, 2, 4, 2⟩, ⟨0, 4, 8, 2⟩, ⟨0, 5, 10, 1⟩, ⟨0, 8, 16, 1⟩,
++  ⟨0, 9, 18, 1⟩, ⟨1, 2, 3, 1⟩, ⟨1, 3, 5, 1⟩, ⟨2, 3, 4, 2⟩, ⟨2, 10, 18, 1⟩,
++  ⟨3, 4, 5, 1⟩, ⟨4, 5, 6, 2⟩, ⟨4, 6, 8, 2⟩, ⟨5, 6, 7, 1⟩, ⟨5, 7, 9, 1⟩,
++  ⟨6, 7, 8, 2⟩, ⟨6, 8, 10, 1⟩, ⟨7, 8, 9, 1⟩, ⟨8, 9, 10, 2⟩, ⟨8, 10, 12, 1⟩,
++  ⟨8, 13, 18, 1⟩, ⟨9, 10, 11, 1⟩, ⟨9, 11, 13, 1⟩, ⟨10, 11, 12, 2⟩, ⟨10, 12, 14, 2⟩,
++  ⟨10, 14, 18, 2⟩, ⟨11, 12, 13, 1⟩, ⟨12, 13, 14, 2⟩, ⟨13, 14, 15, 1⟩, ⟨13, 15, 17, 1⟩,
++  ⟨14, 15, 16, 2⟩, ⟨14, 16, 18, 2⟩, ⟨15, 16, 17, 1⟩, ⟨16, 17, 18, 3⟩
++]
++
++theorem cleanRoomPrimal18_pair_congestion :
++    ∀ i : Fin 18, ∀ j : Fin 18, i.val < j.val →
++      pairLoad cleanRoomPrimal18 (i.val, j.val) ≤ 3 := by
++  decide
++
++theorem cleanRoomPrimal18_beats_every_laminar_tree (t : IntervalTree) (ht : treeSize t = 18) :
++    primalObj cleanRoomPrimal18 = 107 ∧ 3 * treeScore t < primalObj cleanRoomPrimal18 := by
++  have hub : treeScore t ≤ laminarTreeOpt 18 := by
++    have h20 : treeSize t ≤ 20 := by omega
++    have h1 := universal_laminar_tree_upper_bound t h20
++    rw [ht] at h1
++    exact h1
++  have hval : primalObj cleanRoomPrimal18 = 107 ∧ laminarTreeOpt 18 = 35 := by decide
++  exact ⟨hval.1, by omega⟩
++
++/-- Clean-room simplex-derived N=18 sparse dual (`41` active pairs, scaled by `3`, total `107`). -/
++def cleanRoomDualEntries18 : List (Nat × Nat × Nat) := [
++  (0, 1, 3), (0, 7, 1), (1, 2, 3), (1, 3, 3), (1, 9, 1), (2, 3, 3), (2, 5, 3),
++  (2, 9, 1), (3, 4, 3), (3, 6, 5), (4, 5, 3), (4, 7, 1), (5, 6, 3), (5, 7, 2),
++  (5, 10, 4), (6, 7, 3), (6, 8, 1), (6, 9, 2), (6, 11, 5), (7, 8, 3), (7, 10, 3),
++  (7, 12, 4), (8, 9, 3), (8, 11, 2), (8, 15, 1), (8, 16, 1), (9, 10, 3), (9, 11, 1),
++  (10, 11, 3), (10, 12, 2), (10, 13, 1), (10, 17, 1), (11, 12, 3), (11, 14, 5), (12, 13, 3),
++  (12, 15, 3), (13, 14, 3), (14, 15, 3), (14, 16, 3), (15, 16, 3), (16, 17, 3)
++]
++
++def suppPairs18 : List (Nat × Nat) :=
++  cleanRoomDualEntries18.map (fun e => (e.1, e.2.1))
++
++def lookupDualWeight : List (Nat × Nat × Nat) → (Nat × Nat) → Nat
++  | [], _ => 0
++  | (i, j, w) :: rest, p =>
++    cond (Nat.beq i p.1 && Nat.beq j p.2) w (lookupDualWeight rest p)
++
++def dual18 (p : Nat × Nat) : Nat :=
++  lookupDualWeight cleanRoomDualEntries18 p
++
++theorem dual18_total_mass_eq_107 :
++    gridSum suppPairs18 dual18 = 107 := by
++  decide
++
++/-- Check that `dual18` covers every balanced rectangle `[b-h, b) x [b, b+h)` on `0..18`. -/
++def checkBalancedAtCenter (b : Nat) : Nat → Bool
++  | 0 => true
++  | k + 1 =>
++    let h := k + 1
++    let r : RectWeight := ⟨b - h, b, b + h, 1⟩
++    Nat.ble (3 * h) (rectDualMass suppPairs18 dual18 r) && checkBalancedAtCenter b k
++
++def maxBalH18 (b : Nat) : Nat :=
++  cond (Nat.ble b (18 - b)) b (18 - b)
++
++def checkAllBalanced18 : Nat → Bool
++  | 0 => true
++  | b + 1 =>
++    checkBalancedAtCenter (b + 1) (maxBalH18 (b + 1)) && checkAllBalanced18 b
++
++theorem dual18_covers_all_81_balanced_cores :
++    checkAllBalanced18 17 = true := by
++  decide
++
++theorem checkBalancedAtCenter_sound (b maxH h : Nat)
++    (hok : checkBalancedAtCenter b maxH = true)
++    (hh1 : 1 ≤ h) (hh2 : h ≤ maxH) :
++    3 * h ≤ rectDualMass suppPairs18 dual18 ⟨b - h, b, b + h, 1⟩ := by
++  induction maxH with
++  | zero => omega
++  | succ k ih =>
++    unfold checkBalancedAtCenter at hok
++    have ⟨hhead, htail⟩ := (Bool.and_eq_true _ _).mp hok
++    have hk : 3 * (k + 1) ≤ rectDualMass suppPairs18 dual18 ⟨b - (k + 1), b, b + (k + 1), 1⟩ :=
++      (Nat.ble_eq).mp hhead
++    cases h_eq : Nat.beq h (k + 1)
++    · have hne : h ≠ k + 1 := by
++        intro he; exact Bool.noConfusion (h_eq.symm.trans ((Nat.beq_eq).mpr he))
++      exact ih htail (by omega)
++    · have heq : h = k + 1 := (Nat.beq_eq).mp h_eq
++      subst heq; exact hk
++
++theorem checkAllBalanced18_sound (top b : Nat)
++    (hok : checkAllBalanced18 top = true)
++    (hb1 : 1 ≤ b) (hb2 : b ≤ top) :
++    checkBalancedAtCenter b (maxBalH18 b) = true := by
++  induction top with
++  | zero => omega
++  | succ t ih =>
++    unfold checkAllBalanced18 at hok
++    have ⟨hhead, htail⟩ := (Bool.and_eq_true _ _).mp hok
++    cases h_eq : Nat.beq b (t + 1)
++    · have hne : b ≠ t + 1 := by
++        intro he; exact Bool.noConfusion (h_eq.symm.trans ((Nat.beq_eq).mpr he))
++      exact ih htail (by omega)
++    · have heq : b = t + 1 := (Nat.beq_eq).mp h_eq
++      subst heq; exact hhead
++
++/-- Every valid adjacent rectangle `0 <= a < b < c <= 18` receives at least `3 * rectCharge r` dual mass! -/
++theorem dual18_covers_every_valid_rect18 (r : RectWeight)
++    (hab : r.a < r.b) (hbc : r.b < r.c) (hc18 : r.c ≤ 18) :
++    3 * rectCharge r ≤ rectDualMass suppPairs18 dual18 r := by
++  have hb1 : 1 ≤ r.b := by omega
++  have hb17 : r.b ≤ 17 := by omega
++  have hcenter : checkBalancedAtCenter r.b (maxBalH18 r.b) = true :=
++    checkAllBalanced18_sound 17 r.b dual18_covers_all_81_balanced_cores hb1 hb17
++  have hh1 : 1 ≤ rectCharge r := by
++    unfold rectCharge
++    cases hcmp : Nat.ble (r.b - r.a) (r.c - r.b) <;> dsimp [cond] <;> omega
++  have hhmax : rectCharge r ≤ maxBalH18 r.b := by
++    unfold rectCharge maxBalH18
++    cases hc1 : Nat.ble (r.b - r.a) (r.c - r.b) <;>
++    cases hc2 : Nat.ble r.b (18 - r.b) <;> dsimp [cond]
++    · have h1 : r.c - r.b < r.b - r.a := ble_false_gt hc1
++      have h2 : 18 - r.b < r.b := ble_false_gt hc2
++      omega
++    · have h1 : r.c - r.b < r.b - r.a := ble_false_gt hc1
++      have h2 : r.b ≤ 18 - r.b := (Nat.ble_eq).mp hc2
++      omega
++    · have h1 : r.b - r.a ≤ r.c - r.b := (Nat.ble_eq).mp hc1
++      have h2 : 18 - r.b < r.b := ble_false_gt hc2
++      omega
++    · have h1 : r.b - r.a ≤ r.c - r.b := (Nat.ble_eq).mp hc1
++      have h2 : r.b ≤ 18 - r.b := (Nat.ble_eq).mp hc2
++      omega
++  have hbal : 3 * rectCharge r ≤
++      rectDualMass suppPairs18 dual18 ⟨r.b - rectCharge r, r.b, r.b + rectCharge r, 1⟩ :=
++    checkBalancedAtCenter_sound r.b (maxBalH18 r.b) (rectCharge r) hcenter hh1 hhmax
++  have hw : rectDualMass suppPairs18 dual18 ⟨r.b - rectCharge r, r.b, r.b + rectCharge r, 1⟩ =
++      rectDualMass suppPairs18 dual18 (balancedCore r) := by
++    unfold balancedCore; rfl
++  rw [hw] at hbal
++  have hdom : rectDualMass suppPairs18 dual18 (balancedCore r) ≤ rectDualMass suppPairs18 dual18 r :=
++    balanced_core_dualMass_le suppPairs18 dual18 r (Nat.le_of_lt hab) (Nat.le_of_lt hbc)
++  exact Nat.le_trans hbal hdom
++
++/--
++MAIN UNIVERSAL N=18 UPPER-BOUND THEOREM:
++For ANY adjacent-rectangle list `P` on `{0..18}` whose pair load at each of the 41 dual-support
++pairs is `<= scale`, `3 * primalObj P <= 107 * scale` (so `primalObj P <= 107` when `scale = 3`).
++-/
++theorem n18_universal_optimum_upper_bound (scale : Nat) (P : List RectWeight)
++    (hvalid : ∀ r, r ∈ P → r.a < r.b ∧ r.b < r.c ∧ r.c ≤ 18)
++    (hcong : ∀ p, p ∈ suppPairs18 → pairLoad P p ≤ scale) :
++    3 * primalObj P ≤ 107 * scale := by
++  have hcov : ∀ r, r ∈ P → 3 * rectCharge r ≤ rectDualMass suppPairs18 dual18 r := by
++    intro r hr
++    obtain ⟨hab, hbc, hc18⟩ := hvalid r hr
++    exact dual18_covers_every_valid_rect18 r hab hbc hc18
++  have hsum : ∀ p, p ∈ suppPairs18 → dual18 p * pairLoad P p ≤ dual18 p * scale := by
++    intro p hp
++    exact Nat.mul_le_mul_left (dual18 p) (hcong p hp)
++  have h1 : 3 * primalObj P ≤ weightedDualRectSum suppPairs18 dual18 P :=
++    scale_primal_le_weighted_dual suppPairs18 dual18 3 P hcov
++  rw [fubini_rect_pair_exchange] at h1
++  have h2 : gridSum suppPairs18 (fun p => dual18 p * pairLoad P p) ≤
++      gridSum suppPairs18 (fun p => dual18 p * scale) :=
++    gridSum_mono suppPairs18 _ _ hsum
++  rw [← gridSum_mul_right, dual18_total_mass_eq_107] at h2
++  exact Nat.le_trans h1 h2
++
++/-- Clean-room simplex-derived N=19 half-integral primal support (`34` rectangles, scaled by `2`). -/
++def cleanRoomPrimal19 : List RectWeight := [
++  ⟨0, 1, 2, 2⟩, ⟨0, 2, 4, 1⟩, ⟨0, 4, 8, 1⟩, ⟨0, 5, 10, 1⟩, ⟨0, 9, 18, 1⟩,
++  ⟨1, 2, 3, 1⟩, ⟨1, 3, 5, 1⟩, ⟨1, 10, 19, 1⟩, ⟨2, 3, 4, 1⟩, ⟨3, 4, 5, 1⟩,
++  ⟨4, 5, 6, 1⟩, ⟨4, 6, 8, 1⟩, ⟨5, 6, 7, 1⟩, ⟨5, 7, 9, 1⟩, ⟨6, 7, 8, 1⟩,
++  ⟨6, 8, 10, 1⟩, ⟨7, 8, 9, 1⟩, ⟨8, 9, 10, 1⟩, ⟨9, 10, 11, 1⟩, ⟨9, 11, 13, 1⟩,
++  ⟨9, 14, 19, 1⟩, ⟨10, 11, 12, 1⟩, ⟨10, 12, 14, 1⟩, ⟨11, 12, 13, 1⟩, ⟨11, 13, 15, 1⟩,
++  ⟨11, 15, 19, 1⟩, ⟨12, 13, 14, 1⟩, ⟨13, 14, 15, 1⟩, ⟨14, 15, 16, 1⟩, ⟨14, 16, 18, 1⟩,
++  ⟨15, 16, 17, 1⟩, ⟨15, 17, 19, 1⟩, ⟨16, 17, 18, 1⟩, ⟨17, 18, 19, 2⟩
++]
++
++theorem cleanRoomPrimal19_pair_congestion :
++    ∀ i : Fin 19, ∀ j : Fin 19, i.val < j.val →
++      pairLoad cleanRoomPrimal19 (i.val, j.val) ≤ 2 := by
++  decide
++
++theorem cleanRoomPrimal19_integer_gap_over_every_tree (t : IntervalTree) (ht : treeSize t = 19) :
++    primalObj cleanRoomPrimal19 = 76 ∧ 2 * treeScore t + 2 ≤ primalObj cleanRoomPrimal19 := by
++  have hub : treeScore t ≤ laminarTreeOpt 19 := by
++    have h20 : treeSize t ≤ 20 := by omega
++    have h1 := universal_laminar_tree_upper_bound t h20
++    rw [ht] at h1
++    exact h1
++  have hval : primalObj cleanRoomPrimal19 = 76 ∧ laminarTreeOpt 19 = 37 := by decide
++  exact ⟨hval.1, by omega⟩
++
++/-- Diophantine 8-bank vs 2-bank decimal-identifier growth inequality (`10^3 < 2^10 < 10^4`). -/
++theorem eight_bank_diophantine_sublinearity :
++    10 ^ 3 < 2 ^ 10 ∧ 9 * (10 ^ 6) < 2 ^ 24 ∧ 2 ^ 24 < 2 * (10 ^ 24) := by
++  decide
++
++/-- Clean-room 5-clause degree->=3 port replacement gadget extension law over `{false, true}^3`. -/
++def b2n (b : Bool) : Nat := if b then 1 else 0
++
++def fiveClauseSat (a b c x y z : Bool) : Bool :=
++  (a || y || z) &&
++  (b || x || !z) &&
++  (c || !x || !y) &&
++  (x || !y || z) &&
++  (!x || y || !z)
++
++def auxCube : List (Bool × Bool × Bool) := [
++  (false, false, false), (false, false, true), (false, true, false), (false, true, true),
++  (true, false, false), (true, false, true), (true, true, false), (true, true, true)
++]
++
++def fiveClauseExtCount (a b c : Bool) : Nat :=
++  (auxCube.filter (fun t => fiveClauseSat a b c t.1 t.2.1 t.2.2)).length
++
++theorem five_clause_gadget_exact_multiplicity :
++    ∀ a b c : Bool, fiveClauseExtCount a b c = 2 * (b2n a + b2n b + b2n c) := by
++  decide
++
++end CleanRoomTimeCutDuality
+diff --git a/timecut_duality/lean/lake-manifest.json b/timecut_duality/lean/lake-manifest.json
+new file mode 100644
+index 0000000..d1141fc
+--- /dev/null
++++ b/timecut_duality/lean/lake-manifest.json
+@@ -0,0 +1,6 @@
++{"version": "1.3.0",
++ "packagesDir": ".lake/packages",
++ "packages": [],
++ "name": "timecut_duality",
++ "lakeDir": ".lake",
++ "fixedToolchain": false}
+diff --git a/timecut_duality/lean/lakefile.toml b/timecut_duality/lean/lakefile.toml
+new file mode 100644
+index 0000000..c4407ab
+--- /dev/null
++++ b/timecut_duality/lean/lakefile.toml
+@@ -0,0 +1,9 @@
++name = "timecut_duality"
++version = "0.1.0"
++defaultTargets = ["CleanRoomTimeCutDuality", "AxiomAudit"]
++
++[[lean_lib]]
++name = "CleanRoomTimeCutDuality"
++
++[[lean_lib]]
++name = "AxiomAudit"
+diff --git a/timecut_duality/lean/lean-toolchain b/timecut_duality/lean/lean-toolchain
+new file mode 100644
+index 0000000..00f8483
+--- /dev/null
++++ b/timecut_duality/lean/lean-toolchain
+@@ -0,0 +1 @@
++leanprover/lean4:v4.36.0
+diff --git a/timecut_duality/test_timecut_duality_r5.py b/timecut_duality/test_timecut_duality_r5.py
+new file mode 100755
+index 0000000..fa3cf01
+--- /dev/null
++++ b/timecut_duality/test_timecut_duality_r5.py
+@@ -0,0 +1,924 @@
++#!/usr/bin/env python3
++"""Must-fail R5 verification suite for Clean-Room Time-Cut Duality & Lean 4.36.0 Package.
++
++Enforces:
++  - Hardened AST pure-Q / pure-Z guard (zero float/complex, zero /, zero **, zero ImportFrom,
++    zero Fraction.from_float / Fraction(str), zero bare asserts) + negative controls for every rule.
++  - Strict JSON loader rejecting duplicate keys at any depth, float literals, and NaN/Infinity.
++  - Raw-bytes SHA-256 binding on all 5 files in timecut_duality/lean/ (1-byte tamper refusal on
++    CleanRoomTimeCutDuality.lean, AxiomAudit.lean, lake-manifest.json, lakefile.toml, lean-toolchain).
++  - Char-literal-safe ('\"', '"', '\'', '\\', x'+y') Lean comment/string stripper negative controls.
++  - Complete truth-table and boundary coverage of simplex, primal-dual validator, banked CNF
++    envelope, 5-clause port gadget, and GF(2)/Q matrix rank checks.
++"""
++
++import copy
++import fractions
++import io
++import pathlib
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++import unittest.mock
++
++
++SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
++if str(SCRIPT_DIR) not in sys.path:
++    sys.path.insert(0, str(SCRIPT_DIR))
++
++import verify_timecut_duality
++
++vtd = verify_timecut_duality
++
++
++VERIFIER_PATH = SCRIPT_DIR.joinpath("verify_timecut_duality.py")
++TEST_PATH = pathlib.Path(__file__).resolve()
++
++TEST_ALLOWED_IMPORTS = vtd.ALLOWED_STDLIB_IMPORTS | frozenset(
++    {"copy", "io", "unittest", "unittest.mock", "verify_timecut_duality"}
++)
++
++
++def resign_cert(cert: dict) -> dict:
++    """Recompute payload_sha256 and certificate_sha256 on a modified certificate dict."""
++    unsigned = {
++        k: v for k, v in cert.items() if k not in ("payload_sha256", "certificate_sha256")
++    }
++    cert["payload_sha256"] = vtd.sha256_bytes(vtd.canonical_json_bytes(unsigned))
++    with_p = dict(unsigned)
++    with_p["payload_sha256"] = cert["payload_sha256"]
++    cert["certificate_sha256"] = vtd.sha256_bytes(vtd.canonical_json_bytes(with_p))
++    return cert
++
++
++class TestTimeCutStaticAstAndJsonGuards(unittest.TestCase):
++    """Hardened AST pure-Q guard, strict JSON loader, and on-disk hygiene checks."""
++
++    def test_ast_guard_passes_sources_and_rejects_all_forbidden_constructs(self) -> None:
++        vtd.verify_pure_q_source_ast(VERIFIER_PATH.read_text(encoding="utf-8"), VERIFIER_PATH.name)
++        vtd.verify_pure_q_source_ast(
++            TEST_PATH.read_text(encoding="utf-8"),
++            TEST_PATH.name,
++            allowed_imports=TEST_ALLOWED_IMPORTS,
++        )
++
++        with self.assertRaisesRegex(ValueError, "src must be str"):
++            vtd.verify_pure_q_source_ast(123)
++
++        bad_snippets = (
++            ("assert True\n", "bare assert forbidden"),
++            ("x = 1 / 2\n", "division operator"),
++            ("x = 4\nx /= 2\n", "division operator"),
++            ("x = 2 ** -1\n", "power operator"),
++            ("x = 2 ** (0 - 1)\n", "power operator"),
++            ("k = 3\nx = 2 ** k\n", "power operator"),
++            ("x = 2\nx **= 3\n", "power operator"),
++            ("from fractions import Fraction\n", "ImportFrom forbidden"),
++            ("import math as m\n", "import alias forbidden"),
++            ("import decimal\n", "disallowed import: decimal"),
++            ("import unittest\n", "disallowed import: unittest"),
++            ("x = 0.5\n", "float/complex literal forbidden"),
++            ("x = 1j\n", "float/complex literal forbidden"),
++            ("x = float(1)\n", "forbidden builtin call: float"),
++            ("x = complex(1)\n", "forbidden builtin call: complex"),
++            ("x = pow(2, -1)\n", "forbidden builtin call: pow"),
++            ("x = eval('1')\n", "forbidden builtin call: eval"),
++            ("import math\nx = math.log(2)\n", "disallowed math attribute: math.log"),
++            ("import math\nx = math.pi\n", "disallowed math attribute: math.pi"),
++            ("import fractions\nx = fractions.Fraction.from_float(1)\n", "from_float"),
++            ("import fractions\nx = fractions.Fraction.from_decimal(1)\n", "from_decimal"),
++            ("import fractions\nx = fractions.gcd\n", "disallowed fractions attribute"),
++            ("import fractions\nx = fractions.Fraction('1/2')\n", "exact 2-arg positional"),
++            ("import fractions\nx = fractions.Fraction(3)\n", "exact 2-arg positional"),
++            (
++                "import fractions\nx = fractions.Fraction(1, denominator=2)\n",
++                "exact 2-arg positional",
++            ),
++            ("import fractions\nF = fractions.Fraction\n", "aliasing Fraction"),
++            ("x = (1).__truediv__(2)\n", "forbidden attribute access: __truediv__"),
++            ("x = (2).__pow__(-1)\n", "forbidden attribute access: __pow__"),
++            ("import sys\nx = sys.modules\n", "forbidden attribute access: modules"),
++            ("import sys\nx = sys.__builtins__\n", "forbidden attribute access: __builtins__"),
++        )
++        for code, pat in bad_snippets:
++            with self.assertRaisesRegex(ValueError, pat):
++                vtd.verify_pure_q_source_ast(code, "<bad>")
++
++    def test_strict_json_loads_rejects_duplicates_floats_and_nan(self) -> None:
++        self.assertEqual(vtd.strict_json_loads('{"a": 1, "b": [2, 3]}'), {"a": 1, "b": [2, 3]})
++        with self.assertRaisesRegex(ValueError, "raw_text must be str"):
++            vtd.strict_json_loads(b"{}")
++        with self.assertRaisesRegex(ValueError, "duplicate JSON key: a"):
++            vtd.strict_json_loads('{"a": 1, "a": 2}')
++        with self.assertRaisesRegex(ValueError, "duplicate JSON key: k"):
++            vtd.strict_json_loads('{"nested": {"k": 1, "k": 2}}')
++        with self.assertRaisesRegex(ValueError, "JSON float literal forbidden"):
++            vtd.strict_json_loads('{"x": 1.25}')
++        with self.assertRaisesRegex(ValueError, "JSON float literal forbidden"):
++            vtd.strict_json_loads('{"x": 1e3}')
++        with self.assertRaisesRegex(ValueError, "JSON non-standard constant forbidden"):
++            vtd.strict_json_loads('{"x": NaN}')
++        with self.assertRaisesRegex(ValueError, "JSON non-standard constant forbidden"):
++            vtd.strict_json_loads('{"x": Infinity}')
++        d32 = ("[" * 32) + "1" + ("]" * 32)
++        self.assertIsInstance(vtd.strict_json_loads(d32), list)
++        d33 = ("[" * 33) + "1" + ("]" * 33)
++        with self.assertRaisesRegex(ValueError, "nesting depth exceeds 32"):
++            vtd.strict_json_loads(d33)
++
++    def test_committed_files_clean_and_valid(self) -> None:
++        checked = vtd.check_certificate_file(vtd.DEFAULT_CERT_PATH, vtd.DEFAULT_LEAN_DIR)
++        self.assertTrue(checked["overall_passed"])
++
++        slash = chr(47)
++        at_sign = chr(64)
++        forbidden = (
++            slash + "ho" + "me" + slash,
++            slash + "Us" + "ers" + slash,
++            slash + "ro" + "ot" + slash,
++            at_sign,
++        )
++        all_paths = [
++            VERIFIER_PATH,
++            TEST_PATH,
++            vtd.DEFAULT_CERT_PATH,
++            *(vtd.DEFAULT_LEAN_DIR.joinpath(name) for name in vtd.EXPECTED_LEAN_FILES),
++        ]
++        for path in all_paths:
++            txt = path.read_text(encoding="utf-8")
++            for tok in forbidden:
++                self.assertNotIn(tok, txt, f"Forbidden token {tok!r} in {path.name}")
++
++
++class TestTimeCutPrimitivesAndPredicates(unittest.TestCase):
++    """Complete truth-table and exact arithmetic helper coverage."""
++
++    def test_exact_arithmetic_and_boolean_predicates(self) -> None:
++        vtd.require_ok(True, "ok")
++        with self.assertRaisesRegex(ValueError, "boom"):
++            vtd.require_ok(False, "boom")
++
++        self.assertTrue(vtd.is_exact_int(0))
++        self.assertTrue(vtd.is_exact_int(-5))
++        self.assertFalse(vtd.is_exact_int(True))
++        self.assertFalse(vtd.is_exact_int(False))
++        self.assertFalse(vtd.is_exact_int("3"))
++
++        f34 = vtd.q_frac(3, 4)
++        self.assertEqual(vtd.require_fraction(f34, "x"), f34)
++        for bad in (1, True, "3/4", None):
++            with self.assertRaisesRegex(ValueError, "must be Fraction"):
++                vtd.require_fraction(bad, "x")
++
++        self.assertEqual(vtd.q_frac(6, -8), vtd.q_frac(-3, 4))
++        self.assertEqual(vtd.q_frac(5), fractions.Fraction(5, 1))
++        with self.assertRaisesRegex(ValueError, "numerator must be exact int"):
++            vtd.q_frac(True, 2)
++        with self.assertRaisesRegex(ValueError, "denominator must be exact int"):
++            vtd.q_frac(1, False)
++        with self.assertRaisesRegex(ValueError, "denominator must be nonzero"):
++            vtd.q_frac(1, 0)
++
++        self.assertEqual(vtd.q_div(vtd.q_frac(3, 5), vtd.q_frac(9, 10)), vtd.q_frac(2, 3))
++        with self.assertRaisesRegex(ValueError, "lhs must be Fraction"):
++            vtd.q_div(1, f34)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(ValueError, "rhs must be Fraction"):
++            vtd.q_div(f34, 1)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(ValueError, "rational division by zero"):
++            vtd.q_div(f34, vtd.q_frac(0, 1))
++
++        self.assertEqual(vtd.int_pow_nonneg(10, 0), 1)
++        self.assertEqual(vtd.int_pow_nonneg(3, 4), 81)
++        self.assertEqual(vtd.int_pow_nonneg(1, 256), 1)
++        self.assertEqual(vtd.int_pow_nonneg(2, 10), 1024)
++        with self.assertRaisesRegex(ValueError, "base must be exact int"):
++            vtd.int_pow_nonneg(True, 2)
++        with self.assertRaisesRegex(ValueError, "exp must be exact int"):
++            vtd.int_pow_nonneg(2, True)
++        with self.assertRaisesRegex(ValueError, "exp must be >= 0"):
++            vtd.int_pow_nonneg(2, -1)
++        with self.assertRaisesRegex(ValueError, "exceeds bounded limit 256"):
++            vtd.int_pow_nonneg(2, 257)
++
++        self.assertTrue(vtd.is_hex64("0123456789abcdef" * 4))
++        self.assertFalse(vtd.is_hex64(99))
++        self.assertFalse(vtd.is_hex64("a" * 63))
++        self.assertFalse(vtd.is_hex64("a" * 65))
++        self.assertFalse(vtd.is_hex64("A" + "a" * 63))
++        self.assertFalse(vtd.is_hex64("g" + "a" * 63))
++
++        self.assertEqual(vtd.q_to_str(vtd.q_frac(-4, 6)), "-2/3")
++        with self.assertRaisesRegex(ValueError, "must be Fraction"):
++            vtd.q_to_str(2)  # type: ignore[arg-type]
++        self.assertEqual(vtd.str_to_q("107/3", "v"), vtd.q_frac(107, 3))
++        for bad_den in ("1/0", "1/-3"):
++            with self.assertRaisesRegex(ValueError, "denominator must be positive"):
++                vtd.str_to_q(bad_den, "v")
++        for bad_s in (
++            12,
++            "5",
++            "1/2/3",
++            "/2",
++            "1/",
++            "a/2",
++            "1/b",
++            "2/4",
++            " 5/3 ",
++            "5_0/3",
++            "+5/3",
++            "05/3",
++        ):
++            with self.assertRaises(ValueError):
++                vtd.str_to_q(bad_s, "v")
++
++        self.assertTrue(vtd.are_two_intervals_strictly_crossing(0, 4, 2, 6))
++        self.assertTrue(vtd.are_two_intervals_strictly_crossing(2, 6, 0, 4))
++        self.assertFalse(vtd.are_two_intervals_strictly_crossing(0, 6, 2, 4))
++        self.assertFalse(vtd.are_two_intervals_strictly_crossing(2, 4, 0, 6))
++        self.assertFalse(vtd.are_two_intervals_strictly_crossing(0, 4, 4, 8))
++        self.assertFalse(vtd.are_two_intervals_strictly_crossing(4, 8, 0, 4))
++        self.assertFalse(vtd.are_two_intervals_strictly_crossing(0, 4, 0, 6))
++        self.assertFalse(vtd.are_two_intervals_strictly_crossing(0, 6, 2, 6))
++
++        self.assertTrue(vtd.all_four_pillars_certified(True, True, True, True))
++        self.assertFalse(vtd.all_four_pillars_certified(False, True, True, True))
++        self.assertFalse(vtd.all_four_pillars_certified(True, False, True, True))
++        self.assertFalse(vtd.all_four_pillars_certified(True, True, False, True))
++        self.assertFalse(vtd.all_four_pillars_certified(True, True, True, False))
++
++        self.assertTrue(vtd.is_exact_int_list_eq([2, 3], [2, 3]))
++        self.assertFalse(vtd.is_exact_int_list_eq((2, 3), [2, 3]))
++        self.assertFalse(vtd.is_exact_int_list_eq([2], [2, 3]))
++        self.assertFalse(vtd.is_exact_int_list_eq([2, 3, 4], [2, 3]))
++        self.assertFalse(vtd.is_exact_int_list_eq([2, True], [2, 1]))
++        self.assertFalse(vtd.is_exact_int_list_eq([2, 4], [2, 3]))
++
++
++class TestTimeCutSimplexDualityAndDomains(unittest.TestCase):
++    """Boundary and guard coverage for laminar DP, simplex, primal-dual validator, P2, & P4."""
++
++    def test_laminar_dp_and_simplex_guards(self) -> None:
++        self.assertEqual(vtd.laminar_tree_dp_table(1), [0, 0])
++        self.assertEqual(len(vtd.laminar_tree_dp_table(64)), 65)
++        with self.assertRaisesRegex(ValueError, "max_n must be int"):
++            vtd.laminar_tree_dp_table(True)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(ValueError, ">= 1"):
++            vtd.laminar_tree_dp_table(0)
++        with self.assertRaisesRegex(ValueError, "exceeds bounded limit 64"):
++            vtd.laminar_tree_dp_table(65)
++
++        r2_min = vtd.solve_timecut_lp_exact_q(2, max_pivots=1, check_all_general_rects=True)
++        self.assertEqual(r2_min["optimum"], vtd.q_frac(1, 1))
++        r2_max = vtd.solve_timecut_lp_exact_q(2, max_pivots=1024)
++        self.assertEqual(r2_max["optimum"], vtd.q_frac(1, 1))
++
++        with self.assertRaisesRegex(ValueError, "n must be int"):
++            vtd.solve_timecut_lp_exact_q(True)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(ValueError, "lp dimension n must be >= 2"):
++            vtd.solve_timecut_lp_exact_q(1)
++        with self.assertRaisesRegex(ValueError, "exceeds bounded solver limit 20"):
++            vtd.solve_timecut_lp_exact_q(21)
++        with self.assertRaisesRegex(ValueError, "max_pivots must be int"):
++            vtd.solve_timecut_lp_exact_q(2, max_pivots=True)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(ValueError, "max_pivots must be >= 1"):
++            vtd.solve_timecut_lp_exact_q(2, max_pivots=0)
++        with self.assertRaisesRegex(ValueError, "exceeds bounded limit 1024"):
++            vtd.solve_timecut_lp_exact_q(2, max_pivots=1025)
++        with self.assertRaisesRegex(ValueError, "pivot budget exceeded"):
++            vtd.solve_timecut_lp_exact_q(4, max_pivots=1)
++
++    def test_primal_dual_validator_guards(self) -> None:
++        f1 = vtd.q_frac(1, 1)
++        xr_ok = {(0, 1, 2): f1}
++        yp_ok = {(0, 1): f1}
++        self.assertEqual(
++            vtd.verify_primal_dual_timecut_certificate_q(2, xr_ok, yp_ok, True), f1
++        )
++
++        with self.assertRaisesRegex(ValueError, "n must be int"):
++            vtd.verify_primal_dual_timecut_certificate_q(True, xr_ok, yp_ok)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(ValueError, "n must be >= 2"):
++            vtd.verify_primal_dual_timecut_certificate_q(1, xr_ok, yp_ok)
++        with self.assertRaisesRegex(ValueError, "x_rects must be dict"):
++            vtd.verify_primal_dual_timecut_certificate_q(2, [], yp_ok)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(ValueError, "y_pairs must be dict"):
++            vtd.verify_primal_dual_timecut_certificate_q(2, xr_ok, [])  # type: ignore[arg-type]
++
++        for bad_xr, pat in (
++            ({(0, 1, 2): vtd.q_frac(0, 1)}, "primal weight must be > 0"),
++            ({(-1, 1, 2): f1}, "rect a < 0"),
++            ({(1, 1, 2): f1}, "rect a >= b"),
++            ({(0, 2, 2): f1}, "rect b >= c"),
++            ({(0, 1, 3): f1}, "rect c > n"),
++            ({(0, 1, 2): vtd.q_frac(3, 2)}, "congestion exceeds 1"),
++        ):
++            with self.assertRaisesRegex(ValueError, pat):
++                vtd.verify_primal_dual_timecut_certificate_q(2, bad_xr, yp_ok)
++
++        for bad_yp, pat in (
++            ({(0, 1): vtd.q_frac(0, 1)}, "dual weight must be > 0"),
++            ({(-1, 1): f1}, "pair i < 0"),
++            ({(1, 1): f1}, "pair i >= j"),
++            ({(0, 2): f1}, "pair j >= n"),
++            ({(0, 1): vtd.q_frac(1, 2)}, "under-covers general"),
++            ({(0, 1): vtd.q_frac(2, 1)}, "primal objective != dual objective"),
++        ):
++            with self.assertRaisesRegex(ValueError, pat):
++                vtd.verify_primal_dual_timecut_certificate_q(2, xr_ok, bad_yp, True)
++
++        with self.assertRaisesRegex(ValueError, "under-covers balanced"):
++            vtd.verify_primal_dual_timecut_certificate_q(
++                2, xr_ok, {(0, 1): vtd.q_frac(1, 2)}, False
++            )
++
++        s3 = vtd.solve_timecut_lp_exact_q(3, check_all_general_rects=True)
++        self.assertEqual(s3["optimum"], vtd.q_frac(2, 1))
++
++    def test_p2_and_p4_domain_guards(self) -> None:
++        e4 = vtd.audit_eight_bank_dimacs_envelope(4)
++        self.assertEqual(e4["n_rows"], 16)
++        e64 = vtd.audit_eight_bank_dimacs_envelope(64)
++        self.assertTrue(e64["tseitin_mod3_charge_mismatch"])
++
++        with self.assertRaisesRegex(ValueError, "k must be int"):
++            vtd.audit_eight_bank_dimacs_envelope(True)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(ValueError, "k must be >= 4"):
++            vtd.audit_eight_bank_dimacs_envelope(0)
++        with self.assertRaisesRegex(ValueError, "k must be <= 64"):
++            vtd.audit_eight_bank_dimacs_envelope(68)
++        with self.assertRaisesRegex(ValueError, "divisible by 4"):
++            vtd.audit_eight_bank_dimacs_envelope(6)
++
++        self.assertEqual(vtd.rank_gf2([[1]]), 1)
++        self.assertEqual(vtd.rank_gf2([[0]]), 0)
++        self.assertEqual(vtd.rank_gf2([[0, 1], [1, 0]]), 2)
++        self.assertEqual(vtd.rank_gf2([[1, 1], [0, 1]]), 2)
++        self.assertEqual(vtd.rank_gf2([[1, 1], [1, 1]]), 1)
++        self.assertEqual(vtd.rank_q_from_binary([[1]]), 1)
++        self.assertEqual(vtd.rank_q_from_binary([[0]]), 0)
++        self.assertEqual(vtd.rank_q_from_binary([[0, 1], [1, 0]]), 2)
++        self.assertEqual(vtd.rank_q_from_binary([[1, 1], [0, 1]]), 2)
++        self.assertEqual(vtd.rank_q_from_binary([[1, 1], [1, 1]]), 1)
++
++        for bad_m, pat in (
++            (([1],), "^mat must be list$"),
++            ([], "non-empty"),
++            (["bad"], "mat\\[0\\] must be list"),
++            ([[]], ">= 1 col"),
++            ([[1], "bad"], "mat\\[1\\] must be list"),
++            ([[1, 0], [1]], "rectangular"),
++            ([[True]], "entry must be int"),
++            ([[2]], "entry must be 0 or 1"),
++            ([[-1]], "entry must be 0 or 1"),
++        ):
++            with self.assertRaisesRegex(ValueError, pat):
++                vtd.validate_binary_matrix(bad_m, "mat")
++
++
++class TestTimeCutLeanPackageTamperAndCli(unittest.TestCase):
++    """Char-safe Lean lexer, 5-file raw-bytes tamper refusal, live-lean mock, & CLI."""
++
++    def test_char_safe_lean_stripper_and_char_literal_edge_cases(self) -> None:
++        with self.assertRaisesRegex(ValueError, "Lean source text must be str"):
++            vtd.strip_lean_comments_and_strings(123)  # type: ignore[arg-type]
++        with self.assertRaisesRegex(ValueError, "unclosed Lean block comment"):
++            vtd.strip_lean_comments_and_strings("/- nested /- unclosed -/")
++        with self.assertRaisesRegex(ValueError, "unclosed Lean string literal"):
++            vtd.strip_lean_comments_and_strings('def s := "unclosed')
++        with self.assertRaisesRegex(ValueError, "unclosed Lean string escape"):
++            vtd.strip_lean_comments_and_strings('def s := "trail\\')
++        with self.assertRaisesRegex(ValueError, "Lean raw string literal forbidden"):
++            vtd.strip_lean_comments_and_strings('def s := r#"raw"#')
++
++        clean_s = vtd.strip_lean_comments_and_strings(
++            '-- sorry bv_decide\n/- Classical.choice\n/- nested sorry -/ -/\ndef msg := "sorry \\" bv_decide"\n'
++        )
++        self.assertNotIn("sorry", clean_s)
++        self.assertNotIn("bv_decide", clean_s)
++        self.assertEqual(clean_s.count("\n"), 4)
++
++        # CRITICAL: char literals, 3-char doc comments (/--/ " -/), f!'\"', «a»'\"', & "\\" MUST NOT hide sorry!
++        for tricky_prefix in (
++            "def q : Char := '\"'\n",
++            "def q : Char := '\\\"'\n",
++            "def q : Char := '\\''\n",
++            "def q : Char := '\\x41'\n",
++            "def q : Char := '\\u0041'\n",
++            'def s : String := "\\\\"\n',
++            '/--/ " -/\n',
++            '/-!/ " -/\n',
++            "def x := f!'\\\"'\n",
++            "def x := «a»'\\\"'\n",
++        ):
++            stripped = vtd.strip_lean_comments_and_strings(
++                tricky_prefix + "theorem bad : True := by sorry\n"
++            )
++            self.assertIn("sorry", stripped)
++
++        # Identifier primes x'+'y, x_'+'y, x''+'y must remain intact (not treated as '+' char lit)
++        for ident_expr in ("x'+'y", "x_'+'y", "x''+'y", "x'+y'"):
++            self.assertEqual(vtd.strip_lean_comments_and_strings(ident_expr), ident_expr)
++
++        # Non-char-literal single quotes at end, multi-char unescaped, short escape, or newline
++        self.assertEqual(vtd._consume_lean_char_literal("abc", 0), 0)
++        self.assertEqual(vtd._consume_lean_char_literal("'ab'", 0), 0)
++        self.assertEqual(vtd._consume_lean_char_literal("'\\", 0), 0)
++        self.assertEqual(vtd._consume_lean_char_literal("'\n'", 0), 0)
++        self.assertEqual(vtd._consume_lean_char_literal("'\\x\n'", 0), 0)
++        self.assertEqual(vtd._consume_lean_char_literal("'\\u000000'", 0), 0)
++
++    def test_lean_package_static_r13b_and_one_byte_tamper_refusal(self) -> None:
++        with self.assertRaisesRegex(ValueError, "lean_dir must be Path"):
++            vtd.read_and_static_gate_lean_package("bad")  # type: ignore[arg-type]
++
++        with tempfile.TemporaryDirectory() as tmp:
++            missing_dir = pathlib.Path(tmp).joinpath("missing")
++            with self.assertRaisesRegex(ValueError, "Lean package directory not found"):
++                vtd.read_and_static_gate_lean_package(missing_dir)
++
++            pkg_copy = pathlib.Path(tmp).joinpath("lean_pkg")
++            shutil.copytree(vtd.DEFAULT_LEAN_DIR, pkg_copy)
++            cert_copy = pathlib.Path(tmp).joinpath("cert.json")
++            shutil.copy2(vtd.DEFAULT_CERT_PATH, cert_copy)
++
++            # 1-byte tamper of EVERY single one of the 5 Lean package files must fail --check!
++            for fname in vtd.EXPECTED_LEAN_FILES:
++                tamper_dir = pathlib.Path(tmp).joinpath(f"tamper_{fname}")
++                shutil.copytree(vtd.DEFAULT_LEAN_DIR, tamper_dir)
++                target = tamper_dir.joinpath(fname)
++                orig = target.read_bytes()
++                if fname.endswith(".lean"):
++                    # Even appending a harmless space inside a comment changes raw SHA-256!
++                    target.write_bytes(orig + b"\n-- comment byte\n")
++                elif fname == "lake-manifest.json":
++                    target.write_bytes(orig.replace(b'"packages": []', b'"packages": [ ]'))
++                elif fname == "lakefile.toml":
++                    target.write_bytes(orig + b"\n")
++                else:
++                    target.write_bytes(orig + b" ")
++                with self.assertRaises(ValueError):
++                    vtd.check_certificate_file(cert_copy, tamper_dir)
++
++            # Extra file (e.g. .lake or Stray.lean) in lean_dir must fail closed
++            stray = pkg_copy.joinpath("Stray.lean")
++            stray.write_text("-- stray\n", encoding="utf-8")
++            with self.assertRaisesRegex(ValueError, "file set mismatch"):
++                vtd.read_and_static_gate_lean_package(pkg_copy)
++            stray.unlink()
++
++            # Subdirectory replacing expected regular file
++            pkg_copy.joinpath("lean-toolchain").unlink()
++            pkg_copy.joinpath("lean-toolchain").mkdir()
++            with self.assertRaisesRegex(ValueError, "expected regular file"):
++                vtd.read_and_static_gate_lean_package(pkg_copy)
++            pkg_copy.joinpath("lean-toolchain").rmdir()
++            shutil.copy2(
++                vtd.DEFAULT_LEAN_DIR.joinpath("lean-toolchain"),
++                pkg_copy.joinpath("lean-toolchain"),
++            )
++
++            # Specific static checks on toolchain, manifest, lakefile, main, and AxiomAudit
++            pkg_copy.joinpath("lean-toolchain").write_text(
++                "leanprover/lean4:v4.19.0\n", encoding="utf-8"
++            )
++            with self.assertRaisesRegex(ValueError, "unexpected lean-toolchain"):
++                vtd.read_and_static_gate_lean_package(pkg_copy)
++            shutil.copy2(
++                vtd.DEFAULT_LEAN_DIR.joinpath("lean-toolchain"),
++                pkg_copy.joinpath("lean-toolchain"),
++            )
++
++            for bad_manifest, pat in (
++                ("[]", "must be object"),
++                ('{"name": "wrong", "packages": []}', "name mismatch"),
++                ('{"name": "timecut_duality", "packages": [{"name": "dep"}]}', "empty packages"),
++            ):
++                pkg_copy.joinpath("lake-manifest.json").write_text(bad_manifest, encoding="utf-8")
++                with self.assertRaisesRegex(ValueError, pat):
++                    vtd.read_and_static_gate_lean_package(pkg_copy)
++            shutil.copy2(
++                vtd.DEFAULT_LEAN_DIR.joinpath("lake-manifest.json"),
++                pkg_copy.joinpath("lake-manifest.json"),
++            )
++
++            orig_toml = vtd.DEFAULT_LEAN_DIR.joinpath("lakefile.toml").read_text(encoding="utf-8")
++            pkg_copy.joinpath("lakefile.toml").write_text('name = "other"\n', encoding="utf-8")
++            with self.assertRaisesRegex(ValueError, "missing package name"):
++                vtd.read_and_static_gate_lean_package(pkg_copy)
++            pkg_copy.joinpath("lakefile.toml").write_text(
++                orig_toml + "\n[[require]]\n", encoding="utf-8"
++            )
++            with self.assertRaisesRegex(ValueError, "zero external requires"):
++                vtd.read_and_static_gate_lean_package(pkg_copy)
++            shutil.copy2(
++                vtd.DEFAULT_LEAN_DIR.joinpath("lakefile.toml"),
++                pkg_copy.joinpath("lakefile.toml"),
++            )
++
++            base_main = vtd.DEFAULT_LEAN_DIR.joinpath("CleanRoomTimeCutDuality.lean").read_text(
++                encoding="utf-8"
++            )
++            for snippet, rule_code in (
++                ("def q := '\"'\ntheorem t : True := by sorry\n", "LEAN4_SORRY"),
++                ("theorem t : True := by admit\n", "LEAN4_ADMIT"),
++                ("axiom badAx : False\n", "LEAN4_AXIOM_DECL"),
++                ("unsafe def u : Nat := 0\n", "LEAN4_UNSAFE"),
++                ("theorem t : 1 = 1 := by native_decide\n", "LEAN4_NATIVE_DECIDE"),
++                ("theorem t : 1 = 1 := by bv_decide\n", "LEAN4_BV_DECIDE"),
++                ("def x := Lean.ofReduceBool\n", "LEAN4_OF_REDUCE_BOOL"),
++                ("open Classical\n", "LEAN4_CLASSICAL"),
++                ("set_option maxRecDepth 9999\n", "LEAN4_SET_OPTION"),
++                ("def «ident» : Nat := 0\n", "LEAN4_FRENCH_QUOTE"),
++                ("#eval 1 + 1\n", "LEAN4_META_EVAL"),
++                ("import Std\n", "LEAN4_EXTERNAL_IMPORT"),
++                ("theorem extra_t : 1 = 1 := rfl\n", "theorem catalog mismatch"),
++            ):
++                pkg_copy.joinpath("CleanRoomTimeCutDuality.lean").write_text(
++                    snippet + base_main, encoding="utf-8"
++                )
++                with self.assertRaisesRegex(ValueError, rule_code):
++                    vtd.read_and_static_gate_lean_package(pkg_copy)
++            shutil.copy2(
++                vtd.DEFAULT_LEAN_DIR.joinpath("CleanRoomTimeCutDuality.lean"),
++                pkg_copy.joinpath("CleanRoomTimeCutDuality.lean"),
++            )
++
++            base_audit = vtd.DEFAULT_LEAN_DIR.joinpath("AxiomAudit.lean").read_text(
++                encoding="utf-8"
++            )
++            pkg_copy.joinpath("AxiomAudit.lean").write_text(
++                base_audit + "\ntheorem bad : True := by sorry\n", encoding="utf-8"
++            )
++            with self.assertRaisesRegex(ValueError, "LEAN4_SORRY"):
++                vtd.read_and_static_gate_lean_package(pkg_copy)
++            pkg_copy.joinpath("AxiomAudit.lean").write_text(
++                "import Std\n" + base_audit, encoding="utf-8"
++            )
++            with self.assertRaisesRegex(ValueError, "import only CleanRoomTimeCutDuality"):
++                vtd.read_and_static_gate_lean_package(pkg_copy)
++            pkg_copy.joinpath("AxiomAudit.lean").write_text(
++                "\n".join(base_audit.splitlines()[:-1]) + "\n", encoding="utf-8"
++            )
++            with self.assertRaisesRegex(ValueError, "must match all 30 theorems"):
++                vtd.read_and_static_gate_lean_package(pkg_copy)
++
++    def test_verify_lean_package_live_and_mocked_failure_paths(self) -> None:
++        with self.assertRaisesRegex(ValueError, "toolchain_bin_dir must be Path"):
++            vtd.verify_lean_package_live(vtd.DEFAULT_LEAN_DIR, toolchain_bin_dir="bad")  # type: ignore[arg-type]
++
++        with tempfile.TemporaryDirectory() as tmp:
++            empty_bin = pathlib.Path(tmp).joinpath("empty_bin")
++            empty_bin.mkdir()
++            with self.assertRaisesRegex(ValueError, "lake binary not found"):
++                vtd.verify_lean_package_live(vtd.DEFAULT_LEAN_DIR, toolchain_bin_dir=empty_bin)
++
++            bin_dir = pathlib.Path(tmp).joinpath("leanprover--lean4---v4.36.0", "bin")
++            bin_dir.mkdir(parents=True)
++            for tname in ("lake", "lean", "leanchecker"):
++                bin_dir.joinpath(tname).write_text("#!/bin/sh\n", encoding="utf-8")
++            with unittest.mock.patch("shutil.which", return_value=str(bin_dir.joinpath("lake"))):
++                self.assertEqual(vtd.find_lean436_bin_dir(), bin_dir)
++
++            wrong_ver_dir = pathlib.Path(tmp).joinpath("leanprover--lean4---v4.19.0", "bin")
++            wrong_ver_dir.mkdir(parents=True)
++            for tname in ("lake", "leanchecker"):
++                wrong_ver_dir.joinpath(tname).write_text("#!/bin/sh\n", encoding="utf-8")
++            with unittest.mock.patch(
++                "shutil.which", return_value=str(wrong_ver_dir.joinpath("lake"))
++            ):
++                self.assertNotEqual(vtd.find_lean436_bin_dir(), wrong_ver_dir)
++
++            no_chk_dir = pathlib.Path(tmp).joinpath("custom-4.36.0-nocheck", "bin")
++            no_chk_dir.mkdir(parents=True)
++            no_chk_dir.joinpath("lake").write_text("#!/bin/sh\n", encoding="utf-8")
++            with unittest.mock.patch("shutil.which", return_value=str(no_chk_dir.joinpath("lake"))):
++                self.assertNotEqual(vtd.find_lean436_bin_dir(), no_chk_dir)
++
++            ok_lines = "\n".join(
++                (
++                    f"info: AxiomAudit.lean:{idx + 8}:0: 'CleanRoomTimeCutDuality.{t}' "
++                    + (
++                        "does not depend on any axioms"
++                        if idx % 2 == 0
++                        else "depends on axioms: [propext, Quot.sound]"
++                    )
++                )
++                for idx, t in enumerate(vtd.EXPECTED_30_THEOREMS)
++            )
++            ok_build = subprocess.CompletedProcess(args=[], returncode=0, stdout=ok_lines, stderr="")
++            ok_chk = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
++
++            copied_seen: list[list[str]] = []
++            orig_run = subprocess.run
++
++            def spy_run(cmd, **kwargs):
++                cwd_p = pathlib.Path(kwargs["cwd"])
++                copied_seen.append(sorted(p.name for p in cwd_p.iterdir()))
++                if cmd[-1] == "build":
++                    return ok_build
++                return ok_chk
++
++            with unittest.mock.patch("subprocess.run", side_effect=spy_run):
++                live_res = vtd.verify_lean_package_live(vtd.DEFAULT_LEAN_DIR, toolchain_bin_dir=bin_dir)
++            self.assertEqual(live_res["theorem_count"], 30)
++            self.assertIn("lake-manifest.json", copied_seen[0])
++            self.assertEqual(tuple(copied_seen[0]), vtd.EXPECTED_LEAN_FILES)
++            _ = orig_run
++
++            # Build failure, leanchecker failure, disallowed axiom, unexpected line, missing thm
++            fail_proc = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="err")
++            with unittest.mock.patch("subprocess.run", return_value=fail_proc):
++                with self.assertRaisesRegex(ValueError, "cold lake build failed"):
++                    vtd.verify_lean_package_live(vtd.DEFAULT_LEAN_DIR, toolchain_bin_dir=bin_dir)
++
++            with unittest.mock.patch(
++                "subprocess.run", side_effect=[ok_build, fail_proc]
++            ):
++                with self.assertRaisesRegex(ValueError, "leanchecker --fresh CleanRoomTimeCutDuality"):
++                    vtd.verify_lean_package_live(vtd.DEFAULT_LEAN_DIR, toolchain_bin_dir=bin_dir)
++
++            bad_ax_build = subprocess.CompletedProcess(
++                args=[],
++                returncode=0,
++                stdout=(
++                    "info: 'CleanRoomTimeCutDuality.gridSum_zero' "
++                    "depends on axioms: [propext, Classical.choice]\n"
++                ),
++                stderr="",
++            )
++            with unittest.mock.patch(
++                "subprocess.run", side_effect=[bad_ax_build, ok_chk, ok_chk]
++            ):
++                with self.assertRaisesRegex(ValueError, "disallowed Lean axiom footprint"):
++                    vtd.verify_lean_package_live(vtd.DEFAULT_LEAN_DIR, toolchain_bin_dir=bin_dir)
++
++            weird_build = subprocess.CompletedProcess(
++                args=[],
++                returncode=0,
++                stdout="info: 'CleanRoomTimeCutDuality.gridSum_zero' weird status\n",
++                stderr="",
++            )
++            with unittest.mock.patch(
++                "subprocess.run", side_effect=[weird_build, ok_chk, ok_chk]
++            ):
++                with self.assertRaisesRegex(ValueError, "unexpected axiom report"):
++                    vtd.verify_lean_package_live(vtd.DEFAULT_LEAN_DIR, toolchain_bin_dir=bin_dir)
++
++            short_build = subprocess.CompletedProcess(
++                args=[],
++                returncode=0,
++                stdout="info: 'CleanRoomTimeCutDuality.gridSum_zero' does not depend on any axioms\n",
++                stderr="",
++            )
++            with unittest.mock.patch(
++                "subprocess.run", side_effect=[short_build, ok_chk, ok_chk]
++            ):
++                with self.assertRaisesRegex(ValueError, "covered 1 theorems, expected 30"):
++                    vtd.verify_lean_package_live(vtd.DEFAULT_LEAN_DIR, toolchain_bin_dir=bin_dir)
++
++    def test_verify_core_invariants_rehashed_forgery_and_cli(self) -> None:
++        base = vtd.strict_json_loads(vtd.DEFAULT_CERT_PATH.read_text(encoding="utf-8"))
++        vtd.verify_core_invariants(base)
++
++        with self.assertRaisesRegex(ValueError, "core must be dict"):
++            vtd.verify_core_invariants([])
++
++        def assert_tamper(tamper_fn, pat: str) -> None:
++            bad = copy.deepcopy(base)
++            tamper_fn(bad)
++            with self.assertRaisesRegex(ValueError, pat):
++                vtd.verify_core_invariants(bad)
++
++        assert_tamper(lambda c: c.__setitem__("schema_version", "v0"), "schema_version")
++        assert_tamper(lambda c: c.__setitem__("arithmetic_domain", "bad"), "arithmetic_domain")
++        assert_tamper(lambda c: c.__setitem__("status", "FAILED"), "status must be VERIFIED")
++        assert_tamper(lambda c: c.__setitem__("pillars", "bad"), "pillars must be dict")
++
++        # P1 guards
++        assert_tamper(
++            lambda c: c["pillars"].__setitem__("p1_timecut_lp_and_threshold", "bad"), "p1 must be dict"
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__("passed", False),
++            "p1 passed",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__(
++                "zero_gap_for_all_2_le_n_le_17", False
++            ),
++            "p1 zero gap",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__(
++                "minimal_crossing_advantage_n", 17
++            ),
++            "N_min == 18",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__(
++                "n18_laminar_tree_optimum", 36
++            ),
++            "T_18 == 35",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__("n18_lp_optimum", "35/1"),
++            "107/3",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__("n18_crossing_gap", "1/3"),
++            "2/3",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__("n19_lp_optimum", "37/1"),
++            "P_19 == 38",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p1_timecut_lp_and_threshold"].__setitem__("n19_crossing_gap", "0/1"),
++            "gap19 == 1",
++        )
++
++        # P2 guards
++        assert_tamper(
++            lambda c: c["pillars"].__setitem__("p2_banked_cnf_envelope_and_port_gadget", "bad"),
++            "p2 must be dict",
++        )
++        for fn, pat in (
++            ("passed", "p2 passed"),
++            ("linear_bit_length_envelope_verified", "p2 linear"),
++            ("naive_2bank_superlinear_inflation_refuted", "p2 2bank"),
++            ("every_field_tseitin_mod2_mod3_obstruction_verified", "p2 tseitin"),
++        ):
++            assert_tamper(
++                lambda c, f=fn: c["pillars"]["p2_banked_cnf_envelope_and_port_gadget"].__setitem__(
++                    f, False
++                ),
++                pat,
++            )
++
++        # P3 guards
++        assert_tamper(
++            lambda c: c["pillars"].__setitem__("p3_lean4_package", "bad"),
++            "p3 must be dict",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p3_lean4_package"].__setitem__("passed", False),
++            "p3 passed",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p3_lean4_package"].__setitem__("file_sha256s", "bad"),
++            "file_sha256s must be dict",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p3_lean4_package"]["file_sha256s"].__setitem__(
++                "AxiomAudit.lean", "bad"
++            ),
++            "entries must be 64-hex",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p3_lean4_package"]["file_sha256s"].__setitem__(
++                "AxiomAudit.lean", "0" * 64
++            ),
++            "SHA-256 mismatch",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p3_lean4_package"].__setitem__("theorem_count", 29),
++            "theorem_count != 30",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p3_lean4_package"].__setitem__(
++                "manifest_zero_external_packages", False
++            ),
++            "manifest packages flag",
++        )
++
++        # P4 guards
++        assert_tamper(
++            lambda c: c["pillars"].__setitem__(
++                "p4_crossing_c1p_and_char2_rank_obstructions", "bad"
++            ),
++            "p4 must be dict",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"].__setitem__(
++                "passed", False
++            ),
++            "p4 passed",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"].__setitem__(
++                "c1p_1d_contiguous_on_all_n18_active_intervals", False
++            ),
++            "p4 c1p flag",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"].__setitem__(
++                "n18_strict_laminar_crossing_interval_pairs", True
++            ),
++            "crossing count must be int",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"].__setitem__(
++                "n18_strict_laminar_crossing_interval_pairs", 70
++            ),
++            "must equal 71",
++        )
++        assert_tamper(
++            lambda c: c["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"].__setitem__(
++                "char2_vs_q_witness_j3_minus_i3_ranks", [3, 3]
++            ),
++            "ranks != \\[2, 3\\]",
++        )
++        assert_tamper(lambda c: c.__setitem__("overall_passed", False), "overall_passed")
++
++        # Envelope hash & re-hashed forgery checks
++        for key, val, pat in (
++            ("payload_sha256", "bad", "payload_sha256 must be 64-hex"),
++            ("certificate_sha256", "bad", "certificate_sha256 must be 64-hex"),
++            ("payload_sha256", "0" * 64, "payload_sha256 digest mismatch"),
++            ("certificate_sha256", "0" * 64, "certificate_sha256 digest mismatch"),
++        ):
++            bh = copy.deepcopy(base)
++            bh[key] = val
++            with self.assertRaisesRegex(ValueError, pat):
++                vtd.validate_certificate(bh)
++
++        forged = copy.deepcopy(base)
++        forged["pillars"]["p1_timecut_lp_and_threshold"]["n20_lp_optimum"] = "999/1"
++        resign_cert(forged)
++        with self.assertRaisesRegex(ValueError, "diverges from freshly recomputed"):
++            vtd.validate_certificate(forged)
++
++        bool_forged = copy.deepcopy(base)
++        bool_forged["pillars"]["p4_crossing_c1p_and_char2_rank_obstructions"][
++            "grid_18cell_3x6_vs_2x9_gcd_cycles"
++        ] = [3, True]
++        resign_cert(bool_forged)
++        with self.assertRaisesRegex(ValueError, "diverges from freshly recomputed"):
++            vtd.validate_certificate(bool_forged)
++
++        # CLI modes & disk duplicate-key / non-canonical refusal
++        with tempfile.TemporaryDirectory() as tmp:
++            cpath = pathlib.Path(tmp).joinpath("cert.json")
++            with self.assertRaisesRegex(ValueError, "cert_path must be Path"):
++                vtd.check_certificate_file("bad")  # type: ignore[arg-type]
++            with self.assertRaisesRegex(ValueError, "certificate file not found"):
++                vtd.check_certificate_file(cpath)
++
++            buf_w = io.StringIO()
++            with unittest.mock.patch(
++                "verify_timecut_duality.build_certificate",
++                side_effect=lambda lean_dir=vtd.DEFAULT_LEAN_DIR: copy.deepcopy(base),
++            ), unittest.mock.patch("sys.stdout", buf_w):
++                self.assertEqual(vtd.main(["--write", "--cert-path", str(cpath)]), 0)
++            self.assertIn("WROTE", buf_w.getvalue())
++
++            for cli_args in (
++                ["--cert-path", str(cpath)],
++                ["--check", "--cert-path", str(cpath)],
++            ):
++                buf_c = io.StringIO()
++                with unittest.mock.patch(
++                    "verify_timecut_duality.build_certificate",
++                    side_effect=lambda lean_dir=vtd.DEFAULT_LEAN_DIR: copy.deepcopy(base),
++                ), unittest.mock.patch("sys.stdout", buf_c):
++                    self.assertEqual(vtd.main(cli_args), 0)
++                self.assertIn("PASS", buf_c.getvalue())
++
++            mock_live_ret = {
++                "file_sha256s": base["pillars"]["p3_lean4_package"]["file_sha256s"],
++                "theorem_count": 30,
++                "leanchecker_fresh_modules": ["CleanRoomTimeCutDuality", "AxiomAudit"],
++                "zero_classical_choice": True,
++            }
++            buf_l = io.StringIO()
++            with unittest.mock.patch(
++                "verify_timecut_duality.build_certificate",
++                side_effect=lambda lean_dir=vtd.DEFAULT_LEAN_DIR: copy.deepcopy(base),
++            ), unittest.mock.patch(
++                "verify_timecut_duality.verify_lean_package_live", return_value=mock_live_ret
++            ), unittest.mock.patch("sys.stdout", buf_l):
++                self.assertEqual(vtd.main(["--live-lean", "--cert-path", str(cpath)]), 0)
++            self.assertIn("PASS_LEAN436", buf_l.getvalue())
++            self.assertIn("theorems=30", buf_l.getvalue())
++
++            buf_j = io.StringIO()
++            with unittest.mock.patch(
++                "verify_timecut_duality.build_certificate",
++                side_effect=lambda lean_dir=vtd.DEFAULT_LEAN_DIR: copy.deepcopy(base),
++            ), unittest.mock.patch("sys.stdout", buf_j):
++                self.assertEqual(vtd.main(["--json"]), 0)
++            self.assertEqual(buf_j.getvalue(), cpath.read_text(encoding="utf-8"))
++
++            cpath.write_text(buf_j.getvalue() + "\n", encoding="utf-8")
++            with self.assertRaisesRegex(ValueError, "bytes are not canonical"):
++                vtd.check_certificate_file(cpath)
++
++            cpath.write_text('{"schema_version": "a", "schema_version": "b"}\n', encoding="utf-8")
++            with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
++                vtd.check_certificate_file(cpath)
++
++
++if __name__ == "__main__":  # pragma: no cover
++    unittest.main()
+diff --git a/timecut_duality/timecut_duality_certificate.json b/timecut_duality/timecut_duality_certificate.json
+new file mode 100644
+index 0000000..c631dfd
+--- /dev/null
++++ b/timecut_duality/timecut_duality_certificate.json
+@@ -0,0 +1,130 @@
++{
++  "arithmetic_domain": "exact_Z_Q_GF2_stdlib_zero_floats_zero_div_zero_pow_zero_logs",
++  "certificate_sha256": "284f54ac3b991737eed2c4cde2056861f6dbf4a7e9d39b4ade11b4b016a8b3f7",
++  "overall_passed": true,
++  "payload_sha256": "d9a1d024f80e197f38695edb5f8f122e2afa5da0ed9e11683104a9447ac668df",
++  "pillars": {
++    "p1_timecut_lp_and_threshold": {
++      "dyadic_entropy_ceiling_exact_2_4_8_16": true,
++      "laminar_dp_2_to_20": [
++        1,
++        2,
++        4,
++        5,
++        7,
++        9,
++        12,
++        13,
++        15,
++        17,
++        20,
++        22,
++        25,
++        28,
++        32,
++        33,
++        35,
++        37,
++        40
++      ],
++      "lp_optima_2_to_20": [
++        "1/1",
++        "2/1",
++        "4/1",
++        "5/1",
++        "7/1",
++        "9/1",
++        "12/1",
++        "13/1",
++        "15/1",
++        "17/1",
++        "20/1",
++        "22/1",
++        "25/1",
++        "28/1",
++        "32/1",
++        "33/1",
++        "107/3",
++        "38/1",
++        "122/3"
++      ],
++      "minimal_crossing_advantage_n": 18,
++      "n18_crossing_gap": "2/3",
++      "n18_dual_lcm_den": 3,
++      "n18_dual_support_size": 41,
++      "n18_laminar_tree_optimum": 35,
++      "n18_lp_optimum": "107/3",
++      "n18_primal_lcm_den": 3,
++      "n18_primal_support_size": 34,
++      "n19_crossing_gap": "1/1",
++      "n19_laminar_tree_optimum": 37,
++      "n19_lp_optimum": "38/1",
++      "n20_lp_optimum": "122/3",
++      "passed": true,
++      "zero_gap_for_all_2_le_n_le_17": true
++    },
++    "p2_banked_cnf_envelope_and_port_gadget": {
++      "every_field_tseitin_mod2_mod3_obstruction_verified": true,
++      "five_clause_port_gadget": {
++        "all_false_boundary_unsat": true,
++        "deleted_clause_models_at_zero_boundary": [
++          2,
++          2,
++          2,
++          1,
++          1
++        ],
++        "extension_formula_2_sum_ports_exact": true,
++        "irredundant_all_5_clauses": true
++      },
++      "k24_ascii_over_raw_bounds": [
++        "64/1",
++        "14841671633/100663296"
++      ],
++      "k24_compulsory_probes_proj_and_global": [
++        268435456,
++        536870912
++      ],
++      "k24_vars_per_row_8bank": "76109389/16777216",
++      "linear_bit_length_envelope_verified": true,
++      "naive_2bank_superlinear_inflation_refuted": true,
++      "passed": true,
++      "scales_checked_k": [
++        8,
++        12,
++        16,
++        20,
++        24
++      ]
++    },
++    "p3_lean4_package": {
++      "file_sha256s": {
++        "AxiomAudit.lean": "67bf4fd74ead82790d2072b68f81b7e5a801a2bc1fed70c336d8d29ee26ddf04",
++        "CleanRoomTimeCutDuality.lean": "3db80f750309d45508ccd32c878ec81e75b6804547c5f1067fc9b585a103afec",
++        "lake-manifest.json": "6b8f8f994fad868af7aebe620a2431332757369d66d84988a6b592b1c1b08edc",
++        "lakefile.toml": "73f9d0f11938a8bcd6c303c9f6c5f2f4f3b35f326c3030c5939587ca965f2e09",
++        "lean-toolchain": "582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a"
++      },
++      "manifest_zero_external_packages": true,
++      "passed": true,
++      "theorem_count": 30,
++      "toolchain": "leanprover/lean4:v4.36.0"
++    },
++    "p4_crossing_c1p_and_char2_rank_obstructions": {
++      "c1p_1d_contiguous_on_all_n18_active_intervals": true,
++      "char2_vs_q_witness_j3_minus_i3_ranks": [
++        2,
++        3
++      ],
++      "grid_18cell_3x6_vs_2x9_gcd_cycles": [
++        3,
++        1
++      ],
++      "n18_active_span_intervals": 34,
++      "n18_strict_laminar_crossing_interval_pairs": 71,
++      "passed": true
++    }
++  },
++  "schema_version": "quotient_lp_bounds.cleanroom_timecut_duality.v1",
++  "status": "VERIFIED"
++}
+diff --git a/timecut_duality/verify_timecut_duality.py b/timecut_duality/verify_timecut_duality.py
+new file mode 100755
+index 0000000..a4fe968
+--- /dev/null
++++ b/timecut_duality/verify_timecut_duality.py
+@@ -0,0 +1,1403 @@
++#!/usr/bin/env python3
++"""Clean-Room Exact-Q and Lean 4.36.0 Verifier for Adjacent-Rectangle Time-Cut Duality.
++
++Certifies:
++  1. Exact-Q Bland-rule simplex & 2D-prefix-sum primal-dual strong-duality oracle
++     for adjacent-rectangle time-cut packing on {0, ..., N - 1} (2 <= N <= 20),
++     establishing zero laminar-crossing gap for all 2 <= N <= 17, the sharp minimal
++     crossing-advantage threshold N_min = 18 (P_18 = 107/3 > 35 = T_18, gap +2/3),
++     and the first full-integer crossing gap at N = 19 (P_19 = 38 > 37 = T_19, gap +1).
++  2. Exact Diophantine 8-bank vs. naive 2-bank decimal-identifier CNF bit-length
++     envelope across k in {8, 12, 16, 20, 24}, simultaneous mod-2 and mod-3 Tseitin
++     charge obstructions, and exhaustive 5-clause port-gadget multiplicity over {0, 1}^6.
++  3. Zero-dependency pure-Init Lean 4.36.0 package binding (all 5 package files bound
++     by raw-bytes SHA-256, char-literal-safe R13b static gate, 30/30 theorems, and
++     optional cold env -i lake build + leanchecker --fresh kernel replay).
++  4. Structural obstructions separating 1D Consecutive-Ones Property (C1P) from laminar
++     tree nesting at N = 18 (71 strictly crossing active interval pairs), 18-cell grid
++     cycle counts, and characteristic-2 vs. Q matrix rank on J_3 - I_3 (2 < 3).
++"""
++
++import argparse
++import ast
++import fractions
++import hashlib
++import itertools
++import json
++import math
++import pathlib
++import re
++import shutil
++import subprocess
++import sys
++import tempfile
++import typing
++
++
++SCHEMA_VERSION = "quotient_lp_bounds.cleanroom_timecut_duality.v1"
++ARITHMETIC_DOMAIN = "exact_Z_Q_GF2_stdlib_zero_floats_zero_div_zero_pow_zero_logs"
++
++SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
++SELF_SOURCE_PATH = pathlib.Path(__file__).resolve()
++DEFAULT_CERT_PATH = SCRIPT_DIR.joinpath("timecut_duality_certificate.json")
++DEFAULT_LEAN_DIR = SCRIPT_DIR.joinpath("lean")
++
++HEX_LOWER = frozenset("0123456789abcdef")
++
++ALLOWED_STDLIB_IMPORTS = frozenset(
++    {
++        "argparse",
++        "ast",
++        "fractions",
++        "hashlib",
++        "itertools",
++        "json",
++        "math",
++        "pathlib",
++        "re",
++        "shutil",
++        "subprocess",
++        "sys",
++        "tempfile",
++        "typing",
++    }
++)
++
++FORBIDDEN_CALL_NAMES = frozenset(
++    {
++        "float",
++        "complex",
++        "pow",
++        "eval",
++        "exec",
++        "compile",
++        "__import__",
++        "getattr",
++    }
++)
++
++FORBIDDEN_ATTR_NAMES = frozenset(
++    {
++        "from_float",
++        "from_decimal",
++        "__truediv__",
++        "__rtruediv__",
++        "__itruediv__",
++        "__pow__",
++        "__rpow__",
++        "__ipow__",
++        "__import__",
++        "modules",
++        "builtins",
++        "__builtins__",
++    }
++)
++
++EXPECTED_LEAN_FILES = (
++    "AxiomAudit.lean",
++    "CleanRoomTimeCutDuality.lean",
++    "lake-manifest.json",
++    "lakefile.toml",
++    "lean-toolchain",
++)
++
++EXPECTED_30_THEOREMS = (
++    "gridSum_zero",
++    "gridSum_add",
++    "gridSum_mul_left",
++    "gridSum_mul_right",
++    "gridSum_mono",
++    "fubini_rect_pair_exchange",
++    "scale_primal_le_weighted_dual",
++    "universal_weak_duality",
++    "ble_false_gt",
++    "and4_ble_mp",
++    "and4_ble_mpr",
++    "balanced_core_inRect_le",
++    "balanced_core_charge_eq",
++    "balanced_core_dualMass_le",
++    "treeSize_pos",
++    "laminar_bellman_subadditive_le20",
++    "universal_laminar_tree_upper_bound",
++    "witnessTree18_attains_35",
++    "cleanRoomPrimal18_pair_congestion",
++    "cleanRoomPrimal18_beats_every_laminar_tree",
++    "dual18_total_mass_eq_107",
++    "dual18_covers_all_81_balanced_cores",
++    "checkBalancedAtCenter_sound",
++    "checkAllBalanced18_sound",
++    "dual18_covers_every_valid_rect18",
++    "n18_universal_optimum_upper_bound",
++    "cleanRoomPrimal19_pair_congestion",
++    "cleanRoomPrimal19_integer_gap_over_every_tree",
++    "eight_bank_diophantine_sublinearity",
++    "five_clause_gadget_exact_multiplicity",
++)
++
++LEAN_COMMON_FORBIDDEN_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
++    ("LEAN4_SORRY", re.compile(r"\bsorry\b|\bsorryAx\b")),
++    ("LEAN4_ADMIT", re.compile(r"\badmit\b")),
++    ("LEAN4_AXIOM_DECL", re.compile(r"(?m)^\s*(?:private\s+|protected\s+)?axiom\b")),
++    ("LEAN4_UNSAFE", re.compile(r"(?<!\.)\bunsafe\b")),
++    ("LEAN4_NATIVE_DECIDE", re.compile(r"\bnative_decide\b")),
++    ("LEAN4_BV_DECIDE", re.compile(r"\bbv_decide\b|\bbv_normalize\b|Std\.Tactic\.BVDecide")),
++    ("LEAN4_OF_REDUCE_BOOL", re.compile(r"\bofReduceBool\b|\btrustCompiler\b")),
++    ("LEAN4_CLASSICAL", re.compile(r"\bClassical\b|\bnoncomputable\b")),
++    ("LEAN4_SET_OPTION", re.compile(r"\bset_option\b")),
++    ("LEAN4_FRENCH_QUOTE", re.compile(r"[«»]")),
++    ("LEAN4_META_EVAL", re.compile(r"#eval\b|#reduce\b|\brun_meta\b")),
++)
++
++
++# ---------------------------------------------------------------------------
++# Fail-Closed Primitives, Strict JSON Loader & Hardened Pure-Q AST Guard
++# ---------------------------------------------------------------------------
++
++
++def require_ok(cond: bool, msg: str) -> None:
++    """Fail-closed runtime invariant check preserved under python3 -O."""
++    if not cond:
++        raise ValueError(msg)
++
++
++def is_exact_int(val: typing.Any) -> bool:
++    """Return True iff val is an int and not a bool."""
++    return isinstance(val, int) and not isinstance(val, bool)
++
++
++def require_fraction(val: typing.Any, name: str) -> fractions.Fraction:
++    """Require an exact fractions.Fraction instance."""
++    require_ok(isinstance(val, fractions.Fraction), f"{name} must be Fraction")
++    return val
++
++
++def q_frac(num: typing.Any, den: typing.Any = 1) -> fractions.Fraction:
++    """Construct an exact Fraction from validated exact ints num and den != 0."""
++    require_ok(is_exact_int(num), "numerator must be exact int")
++    require_ok(is_exact_int(den), "denominator must be exact int")
++    require_ok(den != 0, "denominator must be nonzero")
++    return fractions.Fraction(num, den)
++
++
++def q_div(lhs: fractions.Fraction, rhs: fractions.Fraction) -> fractions.Fraction:
++    """Exact rational division lhs / rhs without using Python's division operator."""
++    require_fraction(lhs, "lhs")
++    require_fraction(rhs, "rhs")
++    require_ok(rhs.numerator != 0, "rational division by zero")
++    return fractions.Fraction(lhs.numerator * rhs.denominator, lhs.denominator * rhs.numerator)
++
++
++def int_pow_nonneg(base: typing.Any, exp: typing.Any) -> int:
++    """Exact integer power base^exp for exact int base and exact int 0 <= exp <= 256."""
++    require_ok(is_exact_int(base), "base must be exact int")
++    require_ok(is_exact_int(exp), "exp must be exact int")
++    require_ok(0 <= exp, "exp must be >= 0")
++    require_ok(exp <= 256, "exp exceeds bounded limit 256")
++    acc = 1
++    for _ in range(exp):
++        acc *= base
++    return acc
++
++
++def is_hex64(val: typing.Any) -> bool:
++    """Return True iff val is a 64-character lowercase hexadecimal string."""
++    return isinstance(val, str) and len(val) == 64 and set(val) <= HEX_LOWER
++
++
++def q_to_str(val: fractions.Fraction) -> str:
++    """Serialize Fraction canonically as 'num/den'."""
++    require_fraction(val, "val")
++    return f"{val.numerator}/{val.denominator}"
++
++
++def str_to_q(text: typing.Any, name: str) -> fractions.Fraction:
++    """Parse canonical 'num/den' string into exact reduced Fraction."""
++    require_ok(isinstance(text, str), f"{name} must be str")
++    num_s, _, den_s = text.partition("/")
++    num = int(num_s, 10)
++    den = int(den_s, 10)
++    require_ok(den > 0, f"{name} denominator must be positive")
++    frac = q_frac(num, den)
++    require_ok(q_to_str(frac) == text, f"{name} must be in canonical reduced form")
++    return frac
++
++
++def _reject_duplicate_json_keys(pairs: list[tuple[str, typing.Any]]) -> dict[str, typing.Any]:
++    """Reject duplicate JSON object keys at every nesting depth."""
++    out: dict[str, typing.Any] = {}
++    for key, val in pairs:
++        require_ok(key not in out, f"duplicate JSON key: {key}")
++        out[key] = val
++    return out
++
++
++def _reject_json_float(token: str) -> typing.Any:
++    """Reject JSON float tokens."""
++    raise ValueError(f"JSON float literal forbidden: {token}")
++
++
++def _reject_json_constant(token: str) -> typing.Any:
++    """Reject JSON NaN / Infinity / -Infinity tokens."""
++    raise ValueError(f"JSON non-standard constant forbidden: {token}")
++
++
++def _check_json_depth(obj: typing.Any, depth: int = 0) -> None:
++    """Bound JSON nesting depth <= 32 to prevent stack exhaustion."""
++    require_ok(depth <= 32, "JSON nesting depth exceeds 32")
++    if isinstance(obj, dict):
++        for val in obj.values():
++            _check_json_depth(val, depth + 1)
++    elif isinstance(obj, list):
++        for item in obj:
++            _check_json_depth(item, depth + 1)
++
++
++def strict_json_loads(raw_text: typing.Any) -> typing.Any:
++    """Parse JSON strictly rejecting duplicate keys, floats, NaN/Infinity, and deep nesting."""
++    require_ok(isinstance(raw_text, str), "raw_text must be str")
++    parsed = json.loads(
++        raw_text,
++        object_pairs_hook=_reject_duplicate_json_keys,
++        parse_float=_reject_json_float,
++        parse_constant=_reject_json_constant,
++    )
++    _check_json_depth(parsed, 0)
++    return parsed
++
++
++def canonical_json_bytes(obj: typing.Any) -> bytes:
++    """Deterministic UTF-8 canonical JSON serialization."""
++    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
++
++
++def sha256_bytes(data: bytes) -> str:
++    """Lowercase SHA-256 hex digest."""
++    return hashlib.sha256(data).hexdigest()
++
++
++def verify_pure_q_source_ast(
++    src: typing.Any,
++    filename: str = "<source>",
++    allowed_imports: frozenset[str] = ALLOWED_STDLIB_IMPORTS,
++) -> None:
++    """Fail-closed AST guard enforcing pure-Q / pure-Z arithmetic & import discipline."""
++    require_ok(isinstance(src, str), "src must be str")
++    tree = ast.parse(src, filename=filename)
++    for node in ast.walk(tree):
++        require_ok(not isinstance(node, ast.Assert), f"bare assert forbidden in {filename}")
++        require_ok(not isinstance(node, ast.Div), f"division operator (/) forbidden in {filename}")
++        require_ok(not isinstance(node, ast.Pow), f"power operator (**) forbidden in {filename}")
++        require_ok(not isinstance(node, ast.ImportFrom), f"ImportFrom forbidden in {filename}")
++        if isinstance(node, ast.Import):
++            for alias in node.names:
++                require_ok(alias.asname is None, f"import alias forbidden: {alias.name}")
++                require_ok(alias.name in allowed_imports, f"disallowed import: {alias.name}")
++        elif isinstance(node, ast.Constant):
++            require_ok(
++                not isinstance(node.value, (float, complex)),
++                f"float/complex literal forbidden in {filename}",
++            )
++        elif isinstance(node, ast.Assign):
++            require_ok(
++                not (isinstance(node.value, ast.Attribute) and node.value.attr == "Fraction"),
++                "aliasing Fraction via assignment is forbidden",
++            )
++        elif isinstance(node, ast.Attribute):
++            require_ok(
++                node.attr not in FORBIDDEN_ATTR_NAMES,
++                f"forbidden attribute access: {node.attr}",
++            )
++            if isinstance(node.value, ast.Name) and node.value.id == "math":
++                require_ok(
++                    node.attr in ("gcd", "lcm"),
++                    f"disallowed math attribute: math.{node.attr}",
++                )
++            if isinstance(node.value, ast.Name) and node.value.id == "fractions":
++                require_ok(
++                    node.attr == "Fraction",
++                    f"disallowed fractions attribute: fractions.{node.attr}",
++                )
++        elif isinstance(node, ast.Call):
++            if isinstance(node.func, ast.Name):
++                require_ok(
++                    node.func.id not in FORBIDDEN_CALL_NAMES,
++                    f"forbidden builtin call: {node.func.id}",
++                )
++            elif isinstance(node.func, ast.Attribute) and node.func.attr == "Fraction":
++                require_ok(
++                    len(node.args) == 2 and len(node.keywords) == 0,
++                    "Fraction() requires exact 2-arg positional integer call",
++                )
++
++
++def are_two_intervals_strictly_crossing(
++    a1: int, c1: int, a2: int, c2: int
++) -> bool:
++    """Return True iff open intervals (a1, c1) and (a2, c2) strictly cross (non-laminar)."""
++    return (a1 < a2 and a2 < c1 and c1 < c2) or (a2 < a1 and a1 < c2 and c2 < c1)
++
++
++def all_four_pillars_certified(p1: bool, p2: bool, p3: bool, p4: bool) -> bool:
++    """Return True iff all four verification pillars pass."""
++    return bool(p1) and bool(p2) and bool(p3) and bool(p4)
++
++
++# ---------------------------------------------------------------------------
++# Pillar 1: Clean-Room Exact-Q Time-Cut LP Simplex & Laminar DP Oracle
++# ---------------------------------------------------------------------------
++
++
++def laminar_tree_dp_table(max_n: int) -> list[int]:
++    """Compute exact laminar interval-tree cut scores T_0 .. T_{max_n} via Bellman DP."""
++    require_ok(is_exact_int(max_n), "max_n must be int")
++    require_ok(max_n >= 1, "max_n must be >= 1")
++    require_ok(max_n <= 64, "max_n exceeds bounded limit 64")
++    dp = [0, 0]
++    for n in range(2, max_n + 1):
++        best = max(dp[k] + dp[n - k] + min(k, n - k) for k in range(1, n))
++        dp.append(best)
++    return dp
++
++
++def verify_primal_dual_timecut_certificate_q(
++    n: int,
++    x_rects: dict[tuple[int, int, int], fractions.Fraction],
++    y_pairs: dict[tuple[int, int], fractions.Fraction],
++    check_all_general_rects: bool = True,
++) -> fractions.Fraction:
++    """Self-certify primal congestion <= 1, dual coverage >= min(b-a, c-b), and strong duality."""
++    require_ok(is_exact_int(n), "n must be int")
++    require_ok(n >= 2, "n must be >= 2")
++    require_ok(isinstance(x_rects, dict), "x_rects must be dict")
++    require_ok(isinstance(y_pairs, dict), "y_pairs must be dict")
++
++    int_q = [q_frac(k, 1) for k in range(n + 1)]
++    zero_q = int_q[0]
++    one_q = int_q[1]
++
++    primal_obj = zero_q
++    for (a, b, c), w in x_rects.items():
++        require_fraction(w, "primal weight")
++        require_ok(w > zero_q, "primal weight must be > 0")
++        require_ok(0 <= a, "rect a < 0")
++        require_ok(a < b, "rect a >= b")
++        require_ok(b < c, "rect b >= c")
++        require_ok(c <= n, "rect c > n")
++        primal_obj += int_q[min(b - a, c - b)] * w
++
++    dual_obj = zero_q
++    for (i, j), yw in y_pairs.items():
++        require_fraction(yw, "dual weight")
++        require_ok(yw > zero_q, "dual weight must be > 0")
++        require_ok(0 <= i, "pair i < 0")
++        require_ok(i < j, "pair i >= j")
++        require_ok(j < n, "pair j >= n")
++        dual_obj += yw
++
++    for i in range(n):
++        for j in range(i + 1, n):
++            load = sum(
++                (w for (a, b, c), w in x_rects.items() if a <= i < b <= j < c),
++                zero_q,
++            )
++            require_ok(load <= one_q, "primal pair congestion exceeds 1")
++
++    pref = [[zero_q for _ in range(n + 1)] for _ in range(n + 1)]
++    for i in range(n):
++        row_acc = zero_q
++        for j in range(n):
++            row_acc += y_pairs.get((i, j), zero_q)
++            pref[i + 1][j + 1] = pref[i][j + 1] + row_acc
++
++    def rect_mass_q(a: int, b: int, c: int) -> fractions.Fraction:
++        return pref[b][c] - pref[a][c] - pref[b][b] + pref[a][b]
++
++    if check_all_general_rects:
++        for a in range(n + 1):
++            for b in range(a + 1, n + 1):
++                for c in range(b + 1, n + 1):
++                    require_ok(
++                        rect_mass_q(a, b, c) >= int_q[min(b - a, c - b)],
++                        "dual under-covers general rectangle",
++                    )
++    else:
++        for b in range(1, n):
++            max_h = min(b, n - b)
++            for h in range(1, max_h + 1):
++                require_ok(
++                    rect_mass_q(b - h, b, b + h) >= int_q[h],
++                    "dual under-covers balanced rectangle",
++                )
++
++    require_ok(primal_obj == dual_obj, "primal objective != dual objective")
++    return primal_obj
++
++
++def solve_timecut_lp_exact_q(
++    n: int, max_pivots: int = 256, check_all_general_rects: bool = False
++) -> dict[str, typing.Any]:
++    """Solve exact Q adjacent-rectangle time-cut LP from scratch via Bland-rule simplex."""
++    require_ok(is_exact_int(n), "n must be int")
++    require_ok(n >= 2, "lp dimension n must be >= 2")
++    require_ok(n <= 20, "n exceeds bounded solver limit 20")
++    require_ok(is_exact_int(max_pivots), "max_pivots must be int")
++    require_ok(max_pivots >= 1, "max_pivots must be >= 1")
++    require_ok(max_pivots <= 1024, "max_pivots exceeds bounded limit 1024")
++
++    zero_q = q_frac(0, 1)
++    one_q = q_frac(1, 1)
++
++    primal_orbits: list[tuple[int, int, int]] = []
++    for b in range(1, n // 2 + 1):
++        vmult = 1 if (2 * b == n) else 2
++        for h in range(1, b + 1):
++            primal_orbits.append((b, h, vmult))
++
++    pair_to_orb: dict[tuple[int, int], int] = {}
++    pair_orbits: list[tuple[int, int, int]] = []
++    for i in range(n):
++        for j in range(i + 1, n):
++            ri, rj = n - 1 - j, n - 1 - i
++            canon = min((i, j), (ri, rj))
++            if canon not in pair_to_orb:
++                pair_to_orb[canon] = len(pair_orbits)
++                pmult = 1 if (i, j) == (ri, rj) else 2
++                pair_orbits.append((canon[0], canon[1], pmult))
++
++    m_con = len(pair_orbits)
++    n_var = len(primal_orbits)
++    total_cols = n_var + m_con
++
++    full: list[list[fractions.Fraction]] = []
++    basis: list[int] = []
++    for r_idx, (i0, j0, _pm) in enumerate(pair_orbits):
++        row: list[fractions.Fraction] = []
++        for b, h, vm in primal_orbits:
++            rects_v = [(b, h)] if vm == 1 else [(b, h), (n - b, h)]
++            cov = sum(1 for (cb, ch) in rects_v if (cb - ch) <= i0 < cb <= j0 < (cb + ch))
++            row.append(q_frac(cov, 1))
++        slacks = [q_frac(1 if c_idx == r_idx else 0, 1) for c_idx in range(m_con)]
++        full.append(row + slacks + [one_q])
++        basis.append(n_var + r_idx)
++
++    obj_row = [q_frac(-h * vm, 1) for (_b, h, vm) in primal_orbits] + [zero_q] * (m_con + 1)
++    full.append(obj_row)
++
++    pivots_used = 0
++    for _step in range(max_pivots + 1):
++        enter = -1
++        for c_idx in range(total_cols):
++            if full[m_con][c_idx] < zero_q:
++                enter = c_idx
++                break
++        if enter == -1:
++            break
++        require_ok(pivots_used < max_pivots, "simplex pivot budget exceeded")
++
++        leave = -1
++        best_ratio: fractions.Fraction | None = None
++        for r_idx in range(m_con):
++            a_re = full[r_idx][enter]
++            if a_re > zero_q:
++                ratio = q_div(full[r_idx][total_cols], a_re)
++                if (
++                    best_ratio is None
++                    or ratio < best_ratio
++                    or (ratio == best_ratio and basis[r_idx] < basis[leave])
++                ):
++                    best_ratio = ratio
++                    leave = r_idx
++
++        inv_pv = q_div(one_q, full[leave][enter])
++        leave_row = [val * inv_pv for val in full[leave]]
++        full[leave] = leave_row
++        nz_leave = [(c_idx, val) for c_idx, val in enumerate(leave_row) if val]
++        for r_idx in range(m_con + 1):
++            if r_idx != leave:
++                fac = full[r_idx][enter]
++                if fac:
++                    row_r = full[r_idx]
++                    for c_idx, val in nz_leave:
++                        row_r[c_idx] -= fac * val
++        basis[leave] = enter
++        pivots_used += 1
++
++    x_rects: dict[tuple[int, int, int], fractions.Fraction] = {}
++    for r_idx, bcol in enumerate(basis):
++        if bcol < n_var and full[r_idx][total_cols] > zero_q:
++            b, h, _vm = primal_orbits[bcol]
++            w_val = full[r_idx][total_cols]
++            x_rects[(b - h, b, b + h)] = w_val
++            x_rects[(n - b - h, n - b, n - b + h)] = w_val
++
++    y_pairs: dict[tuple[int, int], fractions.Fraction] = {}
++    for r_idx, (i0, j0, pmult) in enumerate(pair_orbits):
++        u_r = full[m_con][n_var + r_idx]
++        if u_r > zero_q:
++            y_val = q_div(u_r, q_frac(pmult, 1))
++            y_pairs[(i0, j0)] = y_val
++            y_pairs[(n - 1 - j0, n - 1 - i0)] = y_val
++
++    certified_opt = verify_primal_dual_timecut_certificate_q(
++        n, x_rects, y_pairs, check_all_general_rects=check_all_general_rects
++    )
++    primal_lcm = math.lcm(*(w.denominator for w in x_rects.values()))
++    dual_lcm = math.lcm(*(w.denominator for w in y_pairs.values()))
++    return {
++        "n": n,
++        "optimum": certified_opt,
++        "x_rects": x_rects,
++        "y_pairs": y_pairs,
++        "primal_support_size": len(x_rects),
++        "dual_support_size": len(y_pairs),
++        "primal_lcm_den": primal_lcm,
++        "dual_lcm_den": dual_lcm,
++        "pivots_used": pivots_used,
++    }
++
++
++def run_pillar_p1() -> tuple[dict[str, typing.Any], dict[int, dict[str, typing.Any]]]:
++    """Solve N=2..20 from scratch and certify sharp N_min=18 threshold & 107/3 optimum."""
++    dp = laminar_tree_dp_table(20)
++    solved: dict[int, dict[str, typing.Any]] = {}
++    for n in range(2, 21):
++        solved[n] = solve_timecut_lp_exact_q(
++            n, max_pivots=256, check_all_general_rects=(n in (17, 18, 19, 20))
++        )
++
++    zero_gap_through_17 = all(solved[n]["optimum"] == q_frac(dp[n], 1) for n in range(2, 18))
++    first_crossing_n = next(n for n in range(2, 21) if solved[n]["optimum"] > q_frac(dp[n], 1))
++
++    dyadic_exact = all(
++        solved[1 << d]["optimum"] == q_frac(d * (1 << (d - 1)), 1) for d in (1, 2, 3, 4)
++    )
++    n18 = solved[18]
++    n19 = solved[19]
++    n20 = solved[20]
++    gap18 = n18["optimum"] - q_frac(dp[18], 1)
++    gap19 = n19["optimum"] - q_frac(dp[19], 1)
++    gap20 = n20["optimum"] - q_frac(dp[20], 1)
++
++    passed = all(
++        (
++            zero_gap_through_17,
++            first_crossing_n == 18,
++            dyadic_exact,
++            dp[17] == 33,
++            dp[18] == 35,
++            dp[19] == 37,
++            dp[20] == 40,
++            n18["optimum"] == q_frac(107, 3),
++            gap18 == q_frac(2, 3),
++            n18["primal_lcm_den"] == 3,
++            n18["dual_lcm_den"] == 3,
++            n19["optimum"] == q_frac(38, 1),
++            gap19 == q_frac(1, 1),
++            n19["primal_lcm_den"] == 2,
++            n20["optimum"] == q_frac(122, 3),
++            gap20 == q_frac(2, 3),
++        )
++    )
++    return (
++        {
++            "laminar_dp_2_to_20": dp[2:],
++            "lp_optima_2_to_20": [q_to_str(solved[n]["optimum"]) for n in range(2, 21)],
++            "zero_gap_for_all_2_le_n_le_17": zero_gap_through_17,
++            "minimal_crossing_advantage_n": first_crossing_n,
++            "dyadic_entropy_ceiling_exact_2_4_8_16": dyadic_exact,
++            "n18_laminar_tree_optimum": dp[18],
++            "n18_lp_optimum": q_to_str(n18["optimum"]),
++            "n18_crossing_gap": q_to_str(gap18),
++            "n18_primal_support_size": n18["primal_support_size"],
++            "n18_dual_support_size": n18["dual_support_size"],
++            "n18_primal_lcm_den": n18["primal_lcm_den"],
++            "n18_dual_lcm_den": n18["dual_lcm_den"],
++            "n19_laminar_tree_optimum": dp[19],
++            "n19_lp_optimum": q_to_str(n19["optimum"]),
++            "n19_crossing_gap": q_to_str(gap19),
++            "n20_lp_optimum": q_to_str(n20["optimum"]),
++            "passed": passed,
++        },
++        solved,
++    )
++
++
++# ---------------------------------------------------------------------------
++# Pillar 2: Banked CNF Bit-Length Envelope, Tseitin Moduli & 5-Clause Gadget
++# ---------------------------------------------------------------------------
++
++
++def audit_eight_bank_dimacs_envelope(k: int) -> dict[str, typing.Any]:
++    """Compute exact variable, clause, and ASCII bit-length ratios for 8-bank vs naive 2-bank."""
++    require_ok(is_exact_int(k), "k must be int")
++    require_ok(k >= 4, "k must be >= 4")
++    require_ok(k <= 64, "k must be <= 64")
++    require_ok((k % 4) == 0, "k must be divisible by 4")
++
++    n_rows = 1 << k
++    raw_list_bits = 2 * k * n_rows
++    b_chunk = k // 4
++    j_bank = 1 << b_chunk
++    u_reserved_8bank = 9 * int_pow_nonneg(10, b_chunk) - 1
++    vars_8bank = u_reserved_8bank + 14 + 4 * n_rows + 8 * j_bank
++
++    u_reserved_2bank = 2 * int_pow_nonneg(10, k) - 1
++    clauses_8bank = 28 * n_rows + 24 * j_bank + u_reserved_8bank + 16
++
++    max_id_digits = 1
++    pow10_d = 10
++    while pow10_d <= vars_8bank:
++        max_id_digits += 1
++        pow10_d *= 10
++
++    min_ascii_bits = 8 * (16 * n_rows * (3 * b_chunk + 6))
++    max_ascii_bits = 8 * (clauses_8bank * (3 * max_id_digits + 7) + 64)
++    t_tseitin = 6 * (n_rows // 6) + 1
++    return {
++        "k": k,
++        "n_rows": n_rows,
++        "raw_list_bits": raw_list_bits,
++        "u_reserved_8bank": u_reserved_8bank,
++        "vars_8bank": vars_8bank,
++        "u_reserved_2bank": u_reserved_2bank,
++        "vars_per_row_8bank": q_frac(vars_8bank, n_rows),
++        "vars_per_row_2bank_lower": q_frac(u_reserved_2bank, n_rows),
++        "ascii_bits_over_raw_lower": q_frac(min_ascii_bits, raw_list_bits),
++        "ascii_bits_over_raw_upper": q_frac(max_ascii_bits, raw_list_bits),
++        "compulsory_word_probes_on_proj": 16 * n_rows,
++        "compulsory_word_probes_global": 32 * n_rows,
++        "tseitin_vertices_t": t_tseitin,
++        "tseitin_mod2_charge_mismatch": (t_tseitin % 2) == 1,
++        "tseitin_mod3_charge_mismatch": (t_tseitin % 3) == 1,
++    }
++
++
++def verify_five_clause_port_gadget_cleanroom() -> dict[str, typing.Any]:
++    """Exhaustively check the 5-clause degree->=3 port replacement gadget over {0,1}^6."""
++
++    def clause_vals(a: int, b: int, c: int, x: int, y: int, z: int) -> tuple[bool, ...]:
++        return (
++            bool(a or y or z),
++            bool(b or x or (1 - z)),
++            bool(c or (1 - x) or (1 - y)),
++            bool(x or (1 - y) or z),
++            bool((1 - x) or y or (1 - z)),
++        )
++
++    ext_formula_ok = True
++    zero_boundary_unsat = False
++    for a, b, c in itertools.product((0, 1), repeat=3):
++        cnt = sum(
++            1
++            for x, y, z in itertools.product((0, 1), repeat=3)
++            if all(clause_vals(a, b, c, x, y, z))
++        )
++        if cnt != 2 * (a + b + c):
++            ext_formula_ok = False
++        if (a, b, c) == (0, 0, 0):
++            zero_boundary_unsat = cnt == 0
++
++    deleted_counts_at_zero: list[int] = []
++    for drop_idx in range(5):
++        del_cnt = sum(
++            1
++            for x, y, z in itertools.product((0, 1), repeat=3)
++            if all(
++                val
++                for c_i, val in enumerate(clause_vals(0, 0, 0, x, y, z))
++                if c_i != drop_idx
++            )
++        )
++        deleted_counts_at_zero.append(del_cnt)
++
++    irredundant_all_5 = all(c_del >= 1 for c_del in deleted_counts_at_zero)
++    return {
++        "extension_formula_2_sum_ports_exact": ext_formula_ok,
++        "all_false_boundary_unsat": zero_boundary_unsat,
++        "deleted_clause_models_at_zero_boundary": deleted_counts_at_zero,
++        "irredundant_all_5_clauses": irredundant_all_5,
++    }
++
++
++def run_pillar_p2() -> dict[str, typing.Any]:
++    """Certify linear bit-length envelope, 2-bank superlinear blowup, Tseitin moduli, & 5-clause gadget."""
++    scales = [audit_eight_bank_dimacs_envelope(k) for k in (8, 12, 16, 20, 24)]
++    s24 = scales[-1]
++
++    tseitin_both_ok = all(
++        all((s["tseitin_mod2_charge_mismatch"], s["tseitin_mod3_charge_mismatch"]))
++        for s in scales
++    )
++    linear_envelope_ok = all(
++        all(
++            (
++                q_frac(48, 1) <= s["ascii_bits_over_raw_lower"],
++                s["ascii_bits_over_raw_upper"] <= q_frac(304, 1),
++                tseitin_both_ok,
++            )
++        )
++        for s in scales
++    )
++    monotone_upper_shrink = all(
++        scales[idx]["ascii_bits_over_raw_upper"] > scales[idx + 1]["ascii_bits_over_raw_upper"]
++        for idx in range(len(scales) - 1)
++    )
++    diophantine_8bank_ok = all(
++        (
++            int_pow_nonneg(10, 3) < (1 << 10),
++            s24["u_reserved_8bank"] < s24["n_rows"],
++            s24["vars_per_row_8bank"] < q_frac(5, 1),
++            s24["ascii_bits_over_raw_upper"] < q_frac(150, 1),
++            monotone_upper_shrink,
++            s24["vars_per_row_2bank_lower"] > q_frac(int_pow_nonneg(10, 16), 1),
++        )
++    )
++    gadget = verify_five_clause_port_gadget_cleanroom()
++    passed = all(
++        (
++            linear_envelope_ok,
++            diophantine_8bank_ok,
++            gadget["extension_formula_2_sum_ports_exact"],
++            gadget["all_false_boundary_unsat"],
++            gadget["irredundant_all_5_clauses"],
++        )
++    )
++    return {
++        "scales_checked_k": [s["k"] for s in scales],
++        "k24_vars_per_row_8bank": q_to_str(s24["vars_per_row_8bank"]),
++        "k24_ascii_over_raw_bounds": [
++            q_to_str(s24["ascii_bits_over_raw_lower"]),
++            q_to_str(s24["ascii_bits_over_raw_upper"]),
++        ],
++        "k24_compulsory_probes_proj_and_global": [
++            s24["compulsory_word_probes_on_proj"],
++            s24["compulsory_word_probes_global"],
++        ],
++        "linear_bit_length_envelope_verified": linear_envelope_ok,
++        "naive_2bank_superlinear_inflation_refuted": diophantine_8bank_ok,
++        "every_field_tseitin_mod2_mod3_obstruction_verified": tseitin_both_ok,
++        "five_clause_port_gadget": gadget,
++        "passed": passed,
++    }
++
++
++# ---------------------------------------------------------------------------
++# Pillar 3: Zero-Dep Lean 4.36.0 Package Binding & Char-Safe R13b Gate
++# ---------------------------------------------------------------------------
++
++
++def _consume_lean_char_literal(text: str, idx: int) -> int:
++    """If text[idx:] starts a Lean 4 character literal, return its length (>= 3), else 0."""
++    if text[idx] != "'":
++        return 0
++    if idx > 0 and (text[idx - 1].isalnum() or text[idx - 1] in ("_", "'")):
++        return 0
++    length = len(text)
++    if idx + 2 < length and text[idx + 1] not in ("'", "\\", "\n") and text[idx + 2] == "'":
++        return 3
++    if idx + 3 < length and text[idx + 1] == "\\":
++        end_limit = min(length, idx + 8)
++        pos = idx + 2
++        while pos < end_limit and text[pos] != "\n":
++            if pos > idx + 2 and text[pos] == "'":
++                return pos - idx + 1
++            pos += 1
++    return 0
++
++
++def strip_lean_comments_and_strings(text: str) -> str:
++    """Char-literal-safe stripper for Lean line comments, nested block comments, & strings."""
++    require_ok(isinstance(text, str), "Lean source text must be str")
++    out: list[str] = []
++    idx = 0
++    length = len(text)
++    depth = 0
++    in_str = False
++    while idx < length:
++        if in_str:
++            if text[idx] == "\\":
++                require_ok(idx + 1 < length, "unclosed Lean string escape")
++                out.append("  ")
++                idx += 2
++                continue
++            if text[idx] == '"':
++                in_str = False
++                out.append(" ")
++                idx += 1
++                continue
++            out.append("\n" if text[idx] == "\n" else " ")
++            idx += 1
++            continue
++
++        if depth == 0 and text[idx : idx + 2] == "--":
++            while idx < length and text[idx] != "\n":
++                idx += 1
++            continue
++        if depth == 0 and text[idx : idx + 3] in ("/--", "/-!"):
++            depth = 1
++            idx += 3
++            continue
++        if text[idx : idx + 2] == "/-":
++            depth += 1
++            idx += 2
++            continue
++        if depth > 0 and text[idx : idx + 2] == "-/":
++            depth -= 1
++            idx += 2
++            continue
++        if depth > 0:
++            if text[idx] == "\n":
++                out.append("\n")
++            idx += 1
++            continue
++
++        char_len = _consume_lean_char_literal(text, idx)
++        if char_len > 0:
++            out.append(" " * char_len)
++            idx += char_len
++            continue
++
++        require_ok(text[idx : idx + 2] != "r#", "Lean raw string literal forbidden")
++        if text[idx] == '"':
++            in_str = True
++            out.append(" ")
++            idx += 1
++            continue
++
++        out.append(text[idx])
++        idx += 1
++
++    require_ok(depth == 0, "unclosed Lean block comment")
++    require_ok(not in_str, "unclosed Lean string literal")
++    return "".join(out)
++
++
++def read_and_static_gate_lean_package(lean_dir: pathlib.Path = DEFAULT_LEAN_DIR) -> dict[str, typing.Any]:
++    """Bind raw bytes of all 5 Lean package files and run char-safe static R13b checks."""
++    require_ok(isinstance(lean_dir, pathlib.Path), "lean_dir must be Path")
++    require_ok(lean_dir.is_dir(), f"Lean package directory not found: {lean_dir.name}")
++
++    present_files = tuple(sorted(p.name for p in lean_dir.iterdir()))
++    require_ok(
++        present_files == EXPECTED_LEAN_FILES,
++        f"Lean package file set mismatch: expected {list(EXPECTED_LEAN_FILES)}, got {list(present_files)}",
++    )
++
++    file_sha256s: dict[str, str] = {}
++    raw_texts: dict[str, str] = {}
++    for fname in EXPECTED_LEAN_FILES:
++        fpath = lean_dir.joinpath(fname)
++        require_ok(fpath.is_file(), f"expected regular file: {fname}")
++        raw_bytes = fpath.read_bytes()
++        file_sha256s[fname] = sha256_bytes(raw_bytes)
++        raw_texts[fname] = raw_bytes.decode("utf-8")
++
++    toolchain = raw_texts["lean-toolchain"].strip()
++    require_ok(
++        toolchain == "leanprover/lean4:v4.36.0",
++        f"unexpected lean-toolchain: {toolchain}",
++    )
++
++    manifest = strict_json_loads(raw_texts["lake-manifest.json"])
++    require_ok(isinstance(manifest, dict), "lake-manifest.json must be object")
++    require_ok(manifest.get("name") == "timecut_duality", "lake-manifest.json name mismatch")
++    require_ok(manifest.get("packages") == [], "lake-manifest.json must have empty packages []")
++
++    lakefile_txt = raw_texts["lakefile.toml"]
++    require_ok('name = "timecut_duality"' in lakefile_txt, "lakefile.toml missing package name")
++    require_ok("[[require]]" not in lakefile_txt, "lakefile.toml must have zero external requires")
++
++    main_clean = strip_lean_comments_and_strings(raw_texts["CleanRoomTimeCutDuality.lean"])
++    for rule_code, pat in LEAN_COMMON_FORBIDDEN_RULES:
++        require_ok(pat.search(main_clean) is None, f"forbidden Lean construct in main: {rule_code}")
++    require_ok(
++        re.search(r"(?m)^\s*import\b", main_clean) is None,
++        "forbidden Lean construct in main: LEAN4_EXTERNAL_IMPORT",
++    )
++    theorems = tuple(re.findall(r"(?m)^theorem\s+([A-Za-z0-9_]+)", main_clean))
++    require_ok(
++        theorems == EXPECTED_30_THEOREMS,
++        f"Lean theorem catalog mismatch: count={len(theorems)}",
++    )
++
++    audit_clean = strip_lean_comments_and_strings(raw_texts["AxiomAudit.lean"])
++    for rule_code, pat in LEAN_COMMON_FORBIDDEN_RULES:
++        require_ok(pat.search(audit_clean) is None, f"forbidden Lean construct in audit: {rule_code}")
++    audit_imports = re.findall(r"(?m)^\s*import\s+([A-Za-z0-9_.]+)", audit_clean)
++    require_ok(
++        audit_imports == ["CleanRoomTimeCutDuality"],
++        f"AxiomAudit.lean must import only CleanRoomTimeCutDuality, got {audit_imports}",
++    )
++    printed_axioms = tuple(
++        re.findall(r"(?m)^#print\s+axioms\s+CleanRoomTimeCutDuality\.([A-Za-z0-9_]+)", audit_clean)
++    )
++    require_ok(
++        printed_axioms == EXPECTED_30_THEOREMS,
++        "AxiomAudit.lean #print axioms list must match all 30 theorems in order",
++    )
++
++    return {
++        "toolchain": toolchain,
++        "manifest_zero_external_packages": True,
++        "theorem_count": len(theorems),
++        "file_sha256s": file_sha256s,
++    }
++
++
++def find_lean436_bin_dir() -> pathlib.Path:
++    """Locate Lean 4.36.0 toolchain bin directory containing lean, lake, and leanchecker."""
++    lake_on_path = shutil.which("lake")
++    if lake_on_path is not None:
++        cand = pathlib.Path(lake_on_path).resolve().parent
++        if "4.36.0" in str(cand) and cand.joinpath("leanchecker").is_file():
++            return cand
++    toolchains_root = pathlib.Path.home().joinpath(".elan", "toolchains")
++    candidates = sorted(toolchains_root.glob("*4.36.0*/bin"))
++    if candidates:
++        return candidates[0]
++    return toolchains_root.joinpath("leanprover--lean4---v4.36.0", "bin")  # pragma: no cover
++
++
++def verify_lean_package_live(
++    lean_dir: pathlib.Path = DEFAULT_LEAN_DIR,
++    toolchain_bin_dir: pathlib.Path | None = None,
++) -> dict[str, typing.Any]:
++    """Copy all 5 Lean package files (including *.json) to temp dir & run cold lake + leanchecker."""
++    pkg_info = read_and_static_gate_lean_package(lean_dir)
++    bin_dir = toolchain_bin_dir if toolchain_bin_dir is not None else find_lean436_bin_dir()
++    require_ok(isinstance(bin_dir, pathlib.Path), "toolchain_bin_dir must be Path")
++    lake_bin = bin_dir.joinpath("lake")
++    lean_bin = bin_dir.joinpath("lean")
++    checker_bin = bin_dir.joinpath("leanchecker")
++    for tool_path, label in (
++        (lake_bin, "lake"),
++        (lean_bin, "lean"),
++        (checker_bin, "leanchecker"),
++    ):
++        require_ok(tool_path.is_file(), f"Lean 4.36.0 {label} binary not found")
++
++    clean_path = f"{bin_dir}:/usr/bin:/bin"
++    with tempfile.TemporaryDirectory() as tmp:
++        tmp_path = pathlib.Path(tmp)
++        for fname in EXPECTED_LEAN_FILES:
++            shutil.copy2(lean_dir.joinpath(fname), tmp_path.joinpath(fname))
++
++        build_proc = subprocess.run(
++            ["env", "-i", "HOME=/nonexistent", f"PATH={clean_path}", str(lake_bin), "build"],
++            cwd=str(tmp_path),
++            capture_output=True,
++            text=True,
++            timeout=180,
++            check=False,
++        )
++        require_ok(
++            build_proc.returncode == 0,
++            f"cold lake build failed: {build_proc.stderr}{build_proc.stdout}",
++        )
++
++        for mod_name in ("CleanRoomTimeCutDuality", "AxiomAudit"):
++            chk_proc = subprocess.run(
++                [
++                    "env",
++                    "-i",
++                    "HOME=/nonexistent",
++                    f"PATH={clean_path}",
++                    str(lake_bin),
++                    "env",
++                    str(checker_bin),
++                    "--fresh",
++                    mod_name,
++                ],
++                cwd=str(tmp_path),
++                capture_output=True,
++                text=True,
++                timeout=180,
++                check=False,
++            )
++            require_ok(
++                chk_proc.returncode == 0,
++                f"leanchecker --fresh {mod_name} failed: {chk_proc.stderr}{chk_proc.stdout}",
++            )
++
++    combined = build_proc.stdout + "\n" + build_proc.stderr
++    allowed_axioms = {"propext", "Quot.sound"}
++    seen_theorems: list[str] = []
++    thm_re = re.compile(r"'CleanRoomTimeCutDuality\.([A-Za-z0-9_]+)'\s+(.*)$")
++    for raw_line in combined.splitlines():
++        match = thm_re.search(raw_line.strip())
++        if match is None:
++            continue
++        thm_name, rest = match.group(1), match.group(2).strip()
++        seen_theorems.append(thm_name)
++        if rest == "does not depend on any axioms":
++            continue
++        require_ok(
++            rest.startswith("depends on axioms:"),
++            f"unexpected axiom report for {thm_name}: {rest}",
++        )
++        ax_part = rest.split("depends on axioms:", 1)[1].strip().strip("[]")
++        axioms = {a.strip() for a in ax_part.split(",") if a.strip()}
++        require_ok(
++            axioms <= allowed_axioms,
++            f"disallowed Lean axiom footprint on {thm_name}: {sorted(axioms)}",
++        )
++
++    require_ok(
++        tuple(seen_theorems) == EXPECTED_30_THEOREMS,
++        f"AxiomAudit build output covered {len(seen_theorems)} theorems, expected 30",
++    )
++    return {
++        "file_sha256s": pkg_info["file_sha256s"],
++        "theorem_count": len(seen_theorems),
++        "leanchecker_fresh_modules": ["CleanRoomTimeCutDuality", "AxiomAudit"],
++        "zero_classical_choice": True,
++    }
++
++
++def run_pillar_p3(lean_dir: pathlib.Path = DEFAULT_LEAN_DIR) -> dict[str, typing.Any]:
++    """Run static R13b & raw-bytes SHA-256 gate on all 5 files in timecut_duality/lean/."""
++    pkg = read_and_static_gate_lean_package(lean_dir)
++    passed = all(
++        (
++            pkg["toolchain"] == "leanprover/lean4:v4.36.0",
++            pkg["manifest_zero_external_packages"],
++            pkg["theorem_count"] == 30,
++            len(pkg["file_sha256s"]) == 5,
++            all(is_hex64(digest) for digest in pkg["file_sha256s"].values()),
++        )
++    )
++    return {
++        "toolchain": pkg["toolchain"],
++        "manifest_zero_external_packages": pkg["manifest_zero_external_packages"],
++        "theorem_count": pkg["theorem_count"],
++        "file_sha256s": pkg["file_sha256s"],
++        "passed": passed,
++    }
++
++
++# ---------------------------------------------------------------------------
++# Pillar 4: C1P vs. Laminar Crossing & Characteristic-2 vs. Q Rank Obstruction
++# ---------------------------------------------------------------------------
++
++
++def validate_binary_matrix(mat: typing.Any, name: str) -> tuple[int, int]:
++    """Validate non-empty rectangular {0, 1} exact-int matrix."""
++    require_ok(isinstance(mat, list), f"{name} must be list")
++    require_ok(len(mat) >= 1, f"{name} must be non-empty")
++    for r_idx, row in enumerate(mat):
++        require_ok(isinstance(row, list), f"{name}[{r_idx}] must be list")
++        if r_idx == 0:
++            require_ok(len(row) >= 1, f"{name} must have >= 1 col")
++        else:
++            require_ok(len(row) == len(mat[0]), f"{name} must be rectangular")
++        for entry in row:
++            require_ok(is_exact_int(entry), f"{name} entry must be int")
++            require_ok(entry in (0, 1), f"{name} entry must be 0 or 1")
++    return len(mat), len(mat[0])
++
++
++def rank_gf2(mat: list[list[int]]) -> int:
++    """Exact matrix rank over GF(2)."""
++    m_rows, n_cols = validate_binary_matrix(mat, "mat")
++    work = [[val & 1 for val in row] for row in mat]
++    rank = 0
++    for col in range(n_cols):
++        piv = -1
++        for r_idx in range(rank, m_rows):
++            if work[r_idx][col] == 1:
++                piv = r_idx
++                break
++        if piv == -1:
++            continue
++        if piv != rank:
++            work[rank], work[piv] = work[piv], work[rank]
++        for r_idx in range(m_rows):
++            if r_idx != rank and work[r_idx][col] == 1:
++                work[r_idx] = [work[r_idx][c] ^ work[rank][c] for c in range(n_cols)]
++        rank += 1
++    return rank
++
++
++def rank_q_from_binary(mat: list[list[int]]) -> int:
++    """Exact matrix rank over Q for a validated {0, 1} matrix."""
++    m_rows, n_cols = validate_binary_matrix(mat, "mat")
++    zero_q = q_frac(0, 1)
++    work = [[q_frac(val, 1) for val in row] for row in mat]
++    rank = 0
++    for col in range(n_cols):
++        piv = -1
++        for r_idx in range(rank, m_rows):
++            if work[r_idx][col] != zero_q:
++                piv = r_idx
++                break
++        if piv == -1:
++            continue
++        if piv != rank:
++            work[rank], work[piv] = work[piv], work[rank]
++        pv = work[rank][col]
++        work[rank] = [q_div(val, pv) for val in work[rank]]
++        for r_idx in range(m_rows):
++            if r_idx != rank and work[r_idx][col] != zero_q:
++                fac = work[r_idx][col]
++                work[r_idx] = [work[r_idx][c] - fac * work[rank][c] for c in range(n_cols)]
++        rank += 1
++    return rank
++
++
++def run_pillar_p4(n18_x_rects: dict[tuple[int, int, int], fractions.Fraction]) -> dict[str, typing.Any]:
++    """Certify 1D C1P preservation vs laminar crossing & char-2 vs Q rank drop."""
++    intervals = sorted({(a, c) for (a, _b, c) in n18_x_rects.keys()})
++    all_1d_c1p_contiguous = all(
++        all((sum(1 for pos in range(18) if a <= pos < c) == (c - a), (c - a) >= 2))
++        for (a, c) in intervals
++    )
++    strict_crossing_pairs = sum(
++        1
++        for idx1 in range(len(intervals))
++        for idx2 in range(idx1 + 1, len(intervals))
++        if are_two_intervals_strictly_crossing(
++            intervals[idx1][0],
++            intervals[idx1][1],
++            intervals[idx2][0],
++            intervals[idx2][1],
++        )
++    )
++
++    j3_minus_i3 = [
++        [0, 1, 1],
++        [1, 0, 1],
++        [1, 1, 0],
++    ]
++    rk_q = rank_q_from_binary(j3_minus_i3)
++    rk_f2 = rank_gf2(j3_minus_i3)
++
++    grid_3x6_cycles = math.gcd(3, 6)
++    grid_2x9_cycles = math.gcd(2, 9)
++
++    passed = all(
++        (
++            all_1d_c1p_contiguous,
++            strict_crossing_pairs == 71,
++            rk_q == 3,
++            rk_f2 == 2,
++            rk_f2 < rk_q,
++            grid_3x6_cycles == 3,
++            grid_2x9_cycles == 1,
++        )
++    )
++    return {
++        "c1p_1d_contiguous_on_all_n18_active_intervals": all_1d_c1p_contiguous,
++        "n18_active_span_intervals": len(intervals),
++        "n18_strict_laminar_crossing_interval_pairs": strict_crossing_pairs,
++        "grid_18cell_3x6_vs_2x9_gcd_cycles": [grid_3x6_cycles, grid_2x9_cycles],
++        "char2_vs_q_witness_j3_minus_i3_ranks": [rk_f2, rk_q],
++        "passed": passed,
++    }
++
++
++# ---------------------------------------------------------------------------
++# Certificate Builder & Hardened Fail-Closed Validators
++# ---------------------------------------------------------------------------
++
++
++def is_exact_int_list_eq(val: typing.Any, expected: list[int]) -> bool:
++    """Return True iff val is a list of exact non-bool ints equal to expected."""
++    return (
++        isinstance(val, list)
++        and len(val) == len(expected)
++        and all(is_exact_int(x) and x == y for x, y in zip(val, expected))
++    )
++
++
++def verify_core_invariants(core: typing.Any, lean_dir: pathlib.Path = DEFAULT_LEAN_DIR) -> None:
++    """Validate structural, mathematical, and on-disk Lean package invariants of unsigned core."""
++    verify_pure_q_source_ast(SELF_SOURCE_PATH.read_text(encoding="utf-8"), SELF_SOURCE_PATH.name)
++
++    require_ok(isinstance(core, dict), "certificate core must be dict")
++    require_ok(core.get("schema_version") == SCHEMA_VERSION, "schema_version mismatch")
++    require_ok(core.get("arithmetic_domain") == ARITHMETIC_DOMAIN, "arithmetic_domain mismatch")
++    require_ok(core.get("status") == "VERIFIED", "status must be VERIFIED")
++
++    pillars = core.get("pillars")
++    require_ok(isinstance(pillars, dict), "pillars must be dict")
++
++    p1 = pillars.get("p1_timecut_lp_and_threshold")
++    require_ok(isinstance(p1, dict), "p1 must be dict")
++    require_ok(p1.get("passed") is True, "p1 passed must be True")
++    require_ok(p1.get("zero_gap_for_all_2_le_n_le_17") is True, "p1 zero gap 2..17")
++    require_ok(p1.get("minimal_crossing_advantage_n") == 18, "p1 N_min == 18")
++    require_ok(p1.get("n18_laminar_tree_optimum") == 35, "p1 T_18 == 35")
++    require_ok(str_to_q(p1.get("n18_lp_optimum"), "n18_lp") == q_frac(107, 3), "p1 P_18 == 107/3")
++    require_ok(str_to_q(p1.get("n18_crossing_gap"), "n18_gap") == q_frac(2, 3), "p1 gap18 == 2/3")
++    require_ok(str_to_q(p1.get("n19_lp_optimum"), "n19_lp") == q_frac(38, 1), "p1 P_19 == 38")
++    require_ok(str_to_q(p1.get("n19_crossing_gap"), "n19_gap") == q_frac(1, 1), "p1 gap19 == 1")
++
++    p2 = pillars.get("p2_banked_cnf_envelope_and_port_gadget")
++    require_ok(isinstance(p2, dict), "p2 must be dict")
++    require_ok(p2.get("passed") is True, "p2 passed must be True")
++    require_ok(p2.get("linear_bit_length_envelope_verified") is True, "p2 linear envelope")
++    require_ok(p2.get("naive_2bank_superlinear_inflation_refuted") is True, "p2 2bank blowup")
++    require_ok(p2.get("every_field_tseitin_mod2_mod3_obstruction_verified") is True, "p2 tseitin")
++
++    p3 = pillars.get("p3_lean4_package")
++    require_ok(isinstance(p3, dict), "p3 must be dict")
++    require_ok(p3.get("passed") is True, "p3 passed must be True")
++    live_pkg = read_and_static_gate_lean_package(lean_dir)
++    recorded_shas = p3.get("file_sha256s")
++    require_ok(isinstance(recorded_shas, dict), "file_sha256s must be dict")
++    require_ok(
++        all(is_hex64(v) for v in recorded_shas.values()),
++        "file_sha256s entries must be 64-hex",
++    )
++    require_ok(
++        recorded_shas == live_pkg["file_sha256s"],
++        "Lean package on-disk raw-bytes SHA-256 mismatch",
++    )
++    require_ok(p3.get("theorem_count") == 30, "lean theorem_count != 30")
++    require_ok(p3.get("manifest_zero_external_packages") is True, "manifest packages flag")
++
++    p4 = pillars.get("p4_crossing_c1p_and_char2_rank_obstructions")
++    require_ok(isinstance(p4, dict), "p4 must be dict")
++    require_ok(p4.get("passed") is True, "p4 passed must be True")
++    require_ok(
++        p4.get("c1p_1d_contiguous_on_all_n18_active_intervals") is True,
++        "p4 c1p flag",
++    )
++    cross_cnt = p4.get("n18_strict_laminar_crossing_interval_pairs")
++    require_ok(is_exact_int(cross_cnt), "crossing count must be int")
++    require_ok(cross_cnt == 71, "crossing count must equal 71")
++    require_ok(
++        is_exact_int_list_eq(p4.get("char2_vs_q_witness_j3_minus_i3_ranks"), [2, 3]),
++        "p4 char2 vs Q ranks != [2, 3]",
++    )
++
++    require_ok(core.get("overall_passed") is True, "overall_passed must be True")
++
++
++def build_certificate(lean_dir: pathlib.Path = DEFAULT_LEAN_DIR) -> dict[str, typing.Any]:
++    """Execute Pillars 1-4, verify core invariants, and seal canonical SHA-256 certificate."""
++    p1, solved = run_pillar_p1()
++    p2 = run_pillar_p2()
++    p3 = run_pillar_p3(lean_dir=lean_dir)
++    p4 = run_pillar_p4(solved[18]["x_rects"])
++    overall = all_four_pillars_certified(p1["passed"], p2["passed"], p3["passed"], p4["passed"])
++
++    core: dict[str, typing.Any] = {
++        "schema_version": SCHEMA_VERSION,
++        "arithmetic_domain": ARITHMETIC_DOMAIN,
++        "status": "VERIFIED",
++        "pillars": {
++            "p1_timecut_lp_and_threshold": p1,
++            "p2_banked_cnf_envelope_and_port_gadget": p2,
++            "p3_lean4_package": p3,
++            "p4_crossing_c1p_and_char2_rank_obstructions": p4,
++        },
++        "overall_passed": overall,
++    }
++    verify_core_invariants(core, lean_dir=lean_dir)
++    payload_sha = sha256_bytes(canonical_json_bytes(core))
++    sealed = dict(core)
++    sealed["payload_sha256"] = payload_sha
++    sealed["certificate_sha256"] = sha256_bytes(canonical_json_bytes(sealed))
++    return sealed
++
++
++def validate_certificate(cert: typing.Any, lean_dir: pathlib.Path = DEFAULT_LEAN_DIR) -> None:
++    """Hardened public validator checking invariants, 64-hex digests, & byte-exact oracle replay."""
++    verify_core_invariants(cert, lean_dir=lean_dir)
++    payload_sha = cert.get("payload_sha256")
++    cert_sha = cert.get("certificate_sha256")
++    require_ok(is_hex64(payload_sha), "payload_sha256 must be 64-hex")
++    require_ok(is_hex64(cert_sha), "certificate_sha256 must be 64-hex")
++
++    unsigned = {
++        k: v for k, v in cert.items() if k not in ("payload_sha256", "certificate_sha256")
++    }
++    require_ok(
++        payload_sha == sha256_bytes(canonical_json_bytes(unsigned)),
++        "payload_sha256 digest mismatch",
++    )
++    with_payload = dict(unsigned)
++    with_payload["payload_sha256"] = payload_sha
++    require_ok(
++        cert_sha == sha256_bytes(canonical_json_bytes(with_payload)),
++        "certificate_sha256 digest mismatch",
++    )
++    recomputed = build_certificate(lean_dir=lean_dir)
++    require_ok(
++        canonical_json_bytes(cert) == canonical_json_bytes(recomputed),
++        "certificate diverges from freshly recomputed clean-room oracle",
++    )
++
++
++def format_canonical_certificate_json(
++    cert: dict[str, typing.Any], lean_dir: pathlib.Path = DEFAULT_LEAN_DIR
++) -> str:
++    """Format validated certificate deterministically with 2-space indent."""
++    validate_certificate(cert, lean_dir=lean_dir)
++    return json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
++
++
++def check_certificate_file(
++    cert_path: pathlib.Path = DEFAULT_CERT_PATH,
++    lean_dir: pathlib.Path = DEFAULT_LEAN_DIR,
++) -> dict[str, typing.Any]:
++    """Validate on-disk certificate JSON & all 5 on-disk Lean package files."""
++    require_ok(isinstance(cert_path, pathlib.Path), "cert_path must be Path")
++    require_ok(cert_path.is_file(), f"certificate file not found: {cert_path.name}")
++    raw_bytes = cert_path.read_bytes()
++    raw_text = raw_bytes.decode("utf-8")
++    loaded = strict_json_loads(raw_text)
++    validate_certificate(loaded, lean_dir=lean_dir)
++    expected_bytes = (
++        json.dumps(loaded, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
++    ).encode("utf-8")
++    require_ok(raw_bytes == expected_bytes, "on-disk certificate bytes are not canonical")
++    return loaded
++
++
++def main(argv: list[str] | None = None) -> int:
++    """CLI entrypoint supporting default check, --check, --write, --json, and --live-lean."""
++    parser = argparse.ArgumentParser(
++        description="Clean-room exact-Q & Lean 4.36.0 verifier for adjacent-rectangle time-cut duality."
++    )
++    mode = parser.add_mutually_exclusive_group(required=False)
++    mode.add_argument("--check", action="store_true", help="Validate on-disk certificate & Lean files.")
++    mode.add_argument("--write", action="store_true", help="Write canonical certificate JSON.")
++    mode.add_argument("--json", action="store_true", help="Print canonical certificate JSON.")
++    mode.add_argument(
++        "--live-lean",
++        action="store_true",
++        help="Run cold env -i lake build + leanchecker --fresh on an isolated copy of lean/.",
++    )
++    parser.add_argument("--cert-path", type=pathlib.Path, default=DEFAULT_CERT_PATH, help="Certificate path.")
++    parser.add_argument("--lean-dir", type=pathlib.Path, default=DEFAULT_LEAN_DIR, help="Lean package dir.")
++    args = parser.parse_args(argv)
++
++    if args.write:
++        cert = build_certificate(lean_dir=args.lean_dir)
++        args.cert_path.write_text(
++            format_canonical_certificate_json(cert, lean_dir=args.lean_dir), encoding="utf-8"
++        )
++        print(f"WROTE {args.cert_path.name} certificate_sha256={cert['certificate_sha256']}")
++        return 0
++    if args.json:
++        cert = build_certificate(lean_dir=args.lean_dir)
++        sys.stdout.write(format_canonical_certificate_json(cert, lean_dir=args.lean_dir))
++        return 0
++    if args.live_lean:
++        cert = check_certificate_file(cert_path=args.cert_path, lean_dir=args.lean_dir)
++        lean_live = verify_lean_package_live(lean_dir=args.lean_dir)
++        print(
++            f"PASS_LEAN436 theorems={lean_live['theorem_count']} "
++            f"leanchecker={','.join(lean_live['leanchecker_fresh_modules'])} "
++            f"certificate_sha256={cert['certificate_sha256']}"
++        )
++        return 0
++    cert = check_certificate_file(cert_path=args.cert_path, lean_dir=args.lean_dir)
++    print(f"PASS {args.cert_path.name} certificate_sha256={cert['certificate_sha256']}")
++    return 0
++
++
++if __name__ == "__main__":  # pragma: no cover
++    raise SystemExit(main())

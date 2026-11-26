@@ -165,8 +165,7 @@ theorem t3_schur_fraction_free_congruence_3x3 (a11 a12 a22 b1 b2 d : Int) :
       (PExpr.var 0 * PExpr.var 0 * PExpr.var 2) rfl
   have r12 : 0 * 0 + detA * 0 + 0 * detM = 0 := by omega
   have r20 : (-u1) * (a11 * detA) + (-u2) * (a12 * detA) + detA * (b1 * detA) = 0 := by
-    have h := congrArg (fun z => z * detA) hcol0
-    dsimp only at h
+    have h : (a11 * (-u1) + a12 * (-u2) + b1 * detA) * detA = 0 * detA := congrArg (fun z => z * detA) hcol0
     have hl : ((-u1) * (a11 * detA) + (-u2) * (a12 * detA) + detA * (b1 * detA)) =
         (a11 * (-u1) + a12 * (-u2) + b1 * detA) * detA :=
       poly_eq_of_norm_eq [a11, a12, b1, u1, u2, detA]
@@ -174,8 +173,7 @@ theorem t3_schur_fraction_free_congruence_3x3 (a11 a12 a22 b1 b2 d : Int) :
         ((PExpr.var 0 * (-PExpr.var 3) + PExpr.var 1 * (-PExpr.var 4) + PExpr.var 2 * PExpr.var 5) * PExpr.var 5) rfl
     rw [hl, h, Int.zero_mul]
   have r21 : (-u1) * (a12 * detA) + (-u2) * (a22 * detA) + detA * (b2 * detA) = 0 := by
-    have h := congrArg (fun z => z * detA) hcol1
-    dsimp only at h
+    have h : (a12 * (-u1) + a22 * (-u2) + b2 * detA) * detA = 0 * detA := congrArg (fun z => z * detA) hcol1
     have hl : ((-u1) * (a12 * detA) + (-u2) * (a22 * detA) + detA * (b2 * detA)) =
         (a12 * (-u1) + a22 * (-u2) + b2 * detA) * detA :=
       poly_eq_of_norm_eq [a12, a22, b2, u1, u2, detA]
@@ -318,7 +316,8 @@ theorem t3_block_drop_1x1_iff_square_class (a b d : Int)
         · rcases Int.mul_eq_zero.mp h2 with hk0 | hk0 <;> exact hk hk0
         · exact ha ha0
       · exact hd hd0
-    · have hmul_ad := congrArg (fun z => z * (a * d)) hdet_lhs
+    · have hmul_ad : (mat2Det Q * mat2Det Q * (a * d - b * b)) * (a * d) =
+          ((k * k) * (k * k) * (a * d)) * (a * d) := congrArg (fun z => z * (a * d)) hdet_lhs.symm
       have hl_simp : (mat2Det Q * mat2Det Q * (a * d - b * b)) * (a * d) =
           mat2Det Q * mat2Det Q * a * (a * d - b * b) * d :=
         poly_eq_of_norm_eq [mat2Det Q, a, b, d]
@@ -328,7 +327,6 @@ theorem t3_block_drop_1x1_iff_square_class (a b d : Int)
         poly_eq_of_norm_eq [k, a, d]
           (((PExpr.var 0 * PExpr.var 0) * (PExpr.var 0 * PExpr.var 0) * (PExpr.var 1 * PExpr.var 2)) * (PExpr.var 1 * PExpr.var 2))
           ((PExpr.var 0 * PExpr.var 0 * PExpr.var 1 * PExpr.var 2) * (PExpr.var 0 * PExpr.var 0 * PExpr.var 1 * PExpr.var 2)) rfl
-      change (mat2Det Q * mat2Det Q * (a * d - b * b)) * (a * d) = ((k * k) * (k * k) * (a * d)) * (a * d) at hmul_ad
       rw [hl_simp, hr_simp] at hmul_ad
       exact hmul_ad
   · rintro ⟨u, v, hv, hu, hsq⟩
@@ -480,25 +478,31 @@ theorem t3_gf2_schur_preserves_even_diagonal (u1 u2 c b1 b2 w : Int) :
   rw [htwo]
   omega
 
-/-- Single doubled-coordinate mirror-billiard step on `[0, 2p] × [0, 2q]`. -/
-def billiardStep (w h : Int) (st : Int × Int × Int × Int) : Int × Int × Int × Int :=
-  let (x, y, dx, dy) := st
-  let nx := x + dx
-  let ny := y + dy
-  let ndx := if nx == 0 || nx == w then -dx else dx
-  let ndy := if ny == 0 || ny == h then -dy else dy
-  (nx, ny, ndx, ndy)
+structure BilliardState where
+  x  : Int
+  y  : Int
+  dx : Int
+  dy : Int
+  deriving Repr, DecidableEq
 
-def billiardIter (w h : Int) : Nat → (Int × Int × Int × Int) → (Int × Int × Int × Int)
+/-- Single doubled-coordinate mirror-billiard step on `[0, 2p] × [0, 2q]`. -/
+def billiardStep (w h : Int) (st : BilliardState) : BilliardState :=
+  let nx := st.x + st.dx
+  let ny := st.y + st.dy
+  let ndx := if intIsZero nx || intIsZero (nx - w) then -st.dx else st.dx
+  let ndy := if intIsZero ny || intIsZero (ny - h) then -st.dy else st.dy
+  ⟨nx, ny, ndx, ndy⟩
+
+def billiardIter (w h : Int) : Nat → BilliardState → BilliardState
   | 0, st => st
   | k + 1, st => billiardIter w h k (billiardStep w h st)
 
-/-- **Mirror Billiard `(2, 3)` Eulerian Cycle & Unimodular Euclid Refutation (`[]` zero axioms)**:
+/-- **Mirror Billiard `(2, 3)` Eulerian Cycle & Unimodular Euclid Refutation (`[propext]` only)**:
     On `(p, q) = (2, 3)` (`W = 4, H = 6`, `24` directed boundary-and-interior half-edges = `1` closed
     24-step curve), the trajectory returns in period `24` (`1` Eulerian curve = `gcd(2, 3)`),
     `3 % 2 ≠ 0` refutes single-shear divisibility (`p ∣ q`), and `U = [[-1, 1], [3, -2]]` is unimodular (`det U = -1`). -/
 theorem t3_mirror_billiard_2_3_refutes_single_shear :
-    let st0 : Int × Int × Int × Int := (1, 0, 1, 1)
+    let st0 : BilliardState := ⟨1, 0, 1, 1⟩
     let U : Mat2Z := ⟨-1, 1, 3, -2⟩
     billiardIter 4 6 24 st0 = st0 ∧
     billiardIter 4 6 12 st0 ≠ st0 ∧

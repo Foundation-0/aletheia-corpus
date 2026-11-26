@@ -1,9 +1,9 @@
 diff --git a/.github/workflows/verify-smem-canary-folded-fwht.yml b/.github/workflows/verify-smem-canary-folded-fwht.yml
 new file mode 100644
-index 0000000..0d4200b
+index 0000000..92a4607
 --- /dev/null
 +++ b/.github/workflows/verify-smem-canary-folded-fwht.yml
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,84 @@
 +# SPDX-License-Identifier: Apache-2.0
 +name: Verify CTA-SMEM Canary & Folded FWHT Receipts
 +
@@ -34,21 +34,52 @@ index 0000000..0d4200b
 +          PYTHONDONTWRITEBYTECODE: "1"
 +        run: |
 +          for flags in "-I -B" "-I -O -B" "-I -B -W error"; do
-+            python3 $flags verify/verify_smem_canary_folded_fwht.py --check --json
++            python3 $flags verify/verify_smem_canary_folded_fwht.py --check --require-verdict CONFIRMED --json
 +            python3 $flags verify/test_smem_canary_folded_fwht_r5.py
 +          done
 +
-+      - name: Hygiene, leak, bare-assert, & internal-tag check
++      - name: Fail-closed hygiene, leak, telemetry, bare-assert, & internal-tag check
 +        run: |
-+          if grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}|\b(Track[[:space:]]+S[0-9]+|EXP-Q[0-9]+|CS-[0-9]+|AUDIT-[A-Z0-9-]+|H19[a-d]?|PREREG-[A-Z0-9-]+|W1[0-9]-OBS)\b' \
-+            cuda/sm86/holosphere_smem_canary_folded_fwht* \
-+            cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md \
-+            receipts/smem_canary_folded_fwht_* \
-+            verify/verify_smem_canary_folded_fwht.py \
-+            verify/test_smem_canary_folded_fwht_r5.py; then
-+            echo "ERROR: leak or internal tag detected" >&2
++          set -eu
++          ALL_FILES=(
++            cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu
++            cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu
++            cuda/sm86/holosphere_smem_canary_folded_fwht.mk
++            cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md
++            receipts/smem_canary_folded_fwht_ptxas_receipt.json
++            receipts/smem_canary_folded_fwht_results.json
++            verify/verify_smem_canary_folded_fwht.py
++            verify/test_smem_canary_folded_fwht_r5.py
++          )
++          NON_GUARD_FILES=(
++            cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu
++            cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu
++            cuda/sm86/holosphere_smem_canary_folded_fwht.mk
++            cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md
++            receipts/smem_canary_folded_fwht_ptxas_receipt.json
++            receipts/smem_canary_folded_fwht_results.json
++          )
++          for f in "${ALL_FILES[@]}"; do
++            if [ ! -f "$f" ]; then
++              echo "ERROR: expected file missing: $f" >&2
++              exit 1
++            fi
++          done
++
++          rc=0
++          grep -rnEi '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}|\b(Track[[:space:]]+S[0-9]+|EXP-Q[0-9]+|CS-[0-9]+|AUDIT-[A-Z0-9-]+|H19[a-d]?|PREREG-[A-Z0-9-]+|W1[0-9]-OBS)\b' "${ALL_FILES[@]}" || rc=$?
++          if [ "$rc" -ne 1 ]; then
++            echo "ERROR: leak, internal tag, or grep error detected (rc=$rc)" >&2
 +            exit 1
 +          fi
++
++          rc=0
++          grep -rnEi '(RAPL|NVML|nvidia-smi|\b(mJ|uJ|J)[[:space:]]*/[[:space:]]*tok|\btok(en)?s?[[:space:]]*/[[:space:]]*(m|u|k)?J\b|\b(watts?|joules?|kWh|MWh|TDP|mAh)\b)' "${NON_GUARD_FILES[@]}" || rc=$?
++          if [ "$rc" -ne 1 ]; then
++            echo "ERROR: forbidden power/energy telemetry claim or grep error detected (rc=$rc)" >&2
++            exit 1
++          fi
++
 +          python3 -I -B -c '
 +          import ast, pathlib, sys
 +          for p in ("verify/verify_smem_canary_folded_fwht.py", "verify/test_smem_canary_folded_fwht_r5.py"):
@@ -59,54 +90,58 @@ index 0000000..0d4200b
 +          '
 diff --git a/cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md b/cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md
 new file mode 100644
-index 0000000..a80bc30
+index 0000000..8c4a464
 --- /dev/null
 +++ b/cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,78 @@
 +# Bare-Metal `sm_86` CTA-SMEM Packed `.sys` BER Canary & `1 KiB` FP16 Folded `FWHT_256 x bent4` Head
 +
 +Additive Ampere `sm_86` (`RTX 3080 Laptop GPU`, `GA104M`, `nvcc 13.4.92`) kernel upgrades for the 16-warp `d_model = 512` HoloSphere cell and `0 B` HBM-table `FWHT_256 x bent4` byte head (`Refs Moissanite-Labs/silikernels#2`).
 +
 +- **Telemetry Policy:** `energy_power_status = UNCONTROLLED_LAPTOP_NOT_CLAIMED` — zero uncontrolled laptop power or energy claims are published. All receipts record exact PTX/SASS register/spill counts, PCIe `.sys` atomic counts, FP64 parity error, latency (`us/tok`), and held-out UTF-8 BPB.
-+- **Self-Bound On-Disk Verification:** Every SHA-256 digest in [`receipts/smem_canary_folded_fwht_ptxas_receipt.json`](../../receipts/smem_canary_folded_fwht_ptxas_receipt.json) and [`receipts/smem_canary_folded_fwht_results.json`](../../receipts/smem_canary_folded_fwht_results.json) binds directly to committed files on disk in this repository, enforced with duplicate-key rejection, closed key allowlists, and exact canonical raw-byte checking.
++- **Self-Bound On-Disk Verification:** Every SHA-256 digest in [`receipts/smem_canary_folded_fwht_ptxas_receipt.json`](../../receipts/smem_canary_folded_fwht_ptxas_receipt.json) and [`receipts/smem_canary_folded_fwht_results.json`](../../receipts/smem_canary_folded_fwht_results.json) binds directly to committed files on disk in this repository, enforced with duplicate-key rejection, closed key allowlists, `--require-verdict CONFIRMED`, and exact canonical raw-byte checking.
 +
 +---
 +
 +## 1. Zero-Spill `sm_86` `ptxas` & `cuobjdump -sass` Proof (`5 / 5` Kernels)
 +
-+Compiled from [`cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu`](holosphere_smem_canary_folded_fwht_sm86.cu) under `nvcc -O3 -std=c++17 -arch=sm_86 --ptxas-options=-v --shared -Xcompiler -fPIC,-Wall,-Wextra,-Werror`:
++Compiled from [`cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu`](holosphere_smem_canary_folded_fwht_sm86.cu) under `nvcc -O3 -std=c++17 -arch=sm_86 --ptxas-options=-v --Werror all-warnings --shared -Xcompiler -fPIC,-Wall,-Wextra,-Werror` (zero unions, zero `reinterpret_cast`, raw byte-backed `memcpy` SMEM overlay):
 +
-+| Kernel (`holosphere_smem_canary::*`) | Regs | Barriers | SMEM (B) | Stack / Spill (B) | `LDL` / `STL` | `RED.E.ADD.STRONG.SYS` | `STG.E.STRONG.SYS` | `ATOMS` (SMEM) |
++| Kernel (`holosphere_smem_canary::*`) | Regs | Barriers | SMEM (B) | Stack / Spill (B) | `LDL` / `STL` | `ATOMG.E.CAS.STRONG.SYS` | `RED.E.OR.STRONG.SYS` | `ATOMS` (SMEM) |
 +| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-+| `holosphere_cell_folded1k_smem_canary_sm86` | `54` | `1` | `14,004` (`+12 B`) | `0 / 0 / 0` | `0 / 0` | `1` | `1` | `3` |
-+| `holosphere_cell_unfolded_warp_canary_sm86` | `54` | `1` | `13,992` | `0 / 0 / 0` | `0 / 0` | `1` | `1` | `0` |
++| `holosphere_cell_folded1k_smem_canary_sm86` | `55` | `1` | `14,004` (`+12 B`) | `0 / 0 / 0` | `0 / 0` | `1` | `1` | `3` |
++| `holosphere_cell_unfolded_warp_canary_sm86` | `56` | `1` | `13,992` | `0 / 0 / 0` | `0 / 0` | `1` | `1` | `0` |
 +| `holosphere_lm_head_folded1k_sm86` | `19` (`+1`) | `1` | `4,096` (`+0 B`) | `0 / 0 / 0` | `0 / 0` | `0` | `0` | `0` |
 +| `holosphere_lm_head_unfolded_sm86` | `18` | `1` | `4,096` | `0 / 0 / 0` | `0 / 0` | `0` | `0` | `0` |
 +| `holosphere_smem_canary_overflow_probe_sm86` | `8` | `0` | `0` | `0 / 0 / 0` | `0 / 0` | `1` | `1` | `0` |
 +
 +---
 +
-+## 2. CTA-SMEM-Aggregated Packed `(ded_count << 16) | sec_count` `.sys` Canary
++## 2. CTA-SMEM-Aggregated Per-Lane Saturating `.sys` CAS Canary
 +
-+Rather than issuing per-warp PCIe `.sys` atomics against one mapped host cacheline during multi-warp error storms, each warp reduces its `[16, 11, 4]` Extended Hamming SEC/DED counts into `12 B` of CTA shared memory (`smem_cta_sec`, `smem_cta_ded`, `smem_cta_diag`). Thread `0` reuses the existing final layer-loop `__syncthreads()` (`0` extra barriers) and emits at most **one** predicated `RED.E.ADD.STRONG.SYS` per CTA (`0` writes when `sec_tot | ded_tot == 0`), with fail-closed 16-bit lane saturation and MSB overflow escalation (`0x80000000`) if either counter exceeds `65,535`.
++Rather than issuing per-warp PCIe `.sys` atomics against one mapped host cacheline during multi-warp error storms, each warp reduces its `[16, 11, 4]` Extended Hamming SEC/DED counts into `12 B` of CTA shared memory (`smem_cta_sec`, `smem_cta_ded`, `smem_cta_diag`). Thread `0` reuses the existing final layer-loop `__syncthreads()` (`0` extra barriers) and commits at most **one** predicated per-lane saturating `atom.release.sys.global.cas.b32` (`ATOMG.E.CAS.STRONG.SYS`) per CTA (`0` writes when `sec_tot | ded_tot == 0`), plus monotonic `atom.release.sys.global.or.b32` (`RED.E.OR.STRONG.SYS`) for diagnostic and overflow bits:
 +
-+- **Host-Drain Contract Across Multiple CTAs/Launches:** Saturation in `pack_sec_ded_fail_closed` applies per CTA prior to `atom.release.sys.global.add.u32`. Across multiple concurrent CTAs or repeated kernel launches without intermediate host drain, summing into the low 16-bit SEC field carries into the upper 16-bit DED field if cumulative un-drained SEC counts reach `65,536` (which safely escalates to non-zero DED rollback); host callers should drain and reset the mapped word between steps when exact cumulative SEC counts above `65,535` are required.
-+- **PCIe Atomic Capability:** On the benchmarked `RTX 3080 Laptop GPU` host, `cudaDeviceProp::hostNativeAtomicSupported == false` (recorded in the receipt), so each `.sys` atomic traverses full GPU-host PCIe coherence — explaining both the steep per-warp storm penalty and the `2.40x`–`5.07x` speedup from CTA-SMEM aggregation.
++- **Zero Cross-CTA Carry or Wrap-to-Zero:** Unlike raw 32-bit `atom.add`, `silisense_ber_canary_sat_add_sys` saturates the low 16-bit SEC lane `[15:0]` and high 16-bit DED lane `[31:16]` independently at `0xFFFF` across arbitrarily many concurrent CTAs, warps, or un-drained launches — eliminating both SEC-to-DED bit-16 carry and DED bit-31 wrap-to-zero, while escalating `DED >= 1` and setting bit `31` (`0x80000000`) in `host_diag_out` whenever either lane saturates.
++- **PCIe Atomic Capability:** On the benchmarked `RTX 3080 Laptop GPU` host, `cudaDevAttrHostNativeAtomicSupported == 0` (`host_native_atomic_supported = false` in the receipt), so each `.sys` CAS traverses full GPU-host PCIe coherence — causing heavy contention when 16 warps hammer one cacheline and yielding `6.87x`–`9.75x` live speedup under CTA-SMEM aggregation.
 +
 +### Live RTX 3080 (`GA104M`, `sm_86`) Verification & Mixed `w_lo`/`w_hi` Storm Sweep
 +
-+- **FP64 Parity:** Fused cell + `1 KiB` FP16 fold max abs error `2.257e-7` (`152/673491607`); standalone `1 KiB` FP16 head max abs error `3.417e-7` (`56/163878513`).
-+- **Bit-Exact SEC/DED Recovery:** Clean step (`0` atomics, `packed = 0`); **`16 / 16`** single-bit SEC flips (`sec = 16`, `ded = 0`, `sys_atomics = 1`, `0.0` hidden and logit error); **`120 / 120`** double-bit DED pairs (`sec = 0`, `ded = 120`, `packed = 120 << 16`, `sys_atomics = 1`).
-+- **Fail-Closed Overflow Probe:** `(sec = 70000, ded = 0, diag = 0x15) -> packed = 0x0001FFFF, diag = 0x80000015`; `(sec = 12, ded = 70000, diag = 0x22) -> packed = 0xFFFF000C, diag = 0x80000022`.
++- **NaN-Safe FP64 Parity (NaN-Poisoned Output Buffers):** Fused cell + `1 KiB` FP16 fold max abs error `2.257e-7` (`2256895237/10000000000000000`); standalone `1 KiB` FP16 head max abs error `3.417e-7` (`683433099/2000000000000000`).
++- **Bit-Exact SEC/DED Recovery:** Clean step (`0` atomics, `packed = 0`); **`16 / 16`** single-bit SEC flips (`sec = 16`, `ded = 0`, `packed = 16`, `sys_atomics = 1`, `0.0` hidden and logit error); **`120 / 120`** double-bit DED pairs (`sec = 0`, `ded = 120`, `packed = 7864320 = 120 << 16`, `sys_atomics = 1`).
++- **Single-CTA & Multi-CTA Fail-Closed Saturation Probes (Live GPU):**
++  - Single-CTA SEC overflow (`<<<1, 32>>>`, `sec = 70000, ded = 0, diag = 0x15`): `packed = 0x0001FFFF` (`131071`), `diag = 0x80000015`.
++  - Single-CTA DED overflow (`<<<1, 32>>>`, `sec = 12, ded = 70000, diag = 0x22`): `packed = 0xFFFF000C` (`4294901772`), `diag = 0x80000022`.
++  - Multi-CTA SEC carry defense (`<<<2, 32>>>`, `2 x (sec = 40000, ded = 0)`): `packed = 0x0001FFFF` (`131071`), `diag = 0x80000015` (zero SEC-to-DED carry).
++  - Multi-CTA DED wrap defense (`<<<2, 32>>>`, `2 x (sec = 7, ded = 0x8000)`): `packed = 0xFFFF000E` (`4294901774`), `diag = 0x80000022` (zero bit-31 wrap-to-zero; exact `sec = 14`, saturated `ded = 0xFFFF`).
 +
 +| Fault-Storm Rate (`w_lo` + `w_hi`) | Injected `(SEC, DED)` | Per-Warp `.sys` Atomics | CTA-SMEM `.sys` Atomics | Atomic Reduction | Per-Warp (`us/tok`) | CTA-SMEM + `1 KiB` Fold (`us/tok`) | Live Speedup |
 +| ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
-+| `0%` (clean) | `(0, 0)` | `0` | `0` | `0.0x` (zero writes) | `21.5888` | `21.6580` (`+0.0692 us/tok`) | `0.9968x` |
-+| `1%` storm | `(55, 17)` | `55` | `1` | **`55.0x`** | `69.6790` | `29.0135` | **`2.4016x`** |
-+| `10%` storm | `(459, 162)` | `185` | `1` | **`185.0x`** | `166.0140` | `32.7369` | **`5.0712x`** |
-+| `100%` storm | `(4646, 1498)` | `192` | `1` | **`192.0x`** | `174.3540` | `37.1365` | **`4.6950x`** |
++| `0%` (clean) | `(0, 0)` | `0` | `0` | `0.0x` (zero writes) | `21.7707` | `21.4898` | `1.0131x` |
++| `1%` storm | `(55, 17)` | `55` | `1` | **`55.0x`** | `218.2510` | `31.7643` | **`6.8710x`** |
++| `10%` storm | `(459, 162)` | `185` | `1` | **`185.0x`** | `349.6432` | `35.8625` | **`9.7495x`** |
++| `100%` storm | `(4646, 1498)` | `192` | `1` | **`192.0x`** | `368.2915` | `39.9738` | **`9.2133x`** |
 +
-+- **Standalone `1 KiB` FP16 Head Latency (`holosphere_lm_head_folded1k_sm86` vs `unfolded`):** `1.2913 -> 1.4246 us/tok` (**`+0.1332 us/tok`**, `0 B` HBM vocab table reads). Note: CUDA-graph timing loops pass `nullptr` for `d_logits`, `d_diag_canary`, and `d_sys_cnt` to isolate hot-path decode + `.sys` atomic latency, while single-step correctness checks validate all outputs and exit non-zero on any mismatch.
++- **Standalone `1 KiB` FP16 Head Latency (`holosphere_lm_head_folded1k_sm86` vs `unfolded`):** `1.2917 -> 1.4252 us/tok` (**`+0.1335 us/tok`**, `0 B` HBM vocab table reads). Note: CUDA-graph timing loops pass `nullptr` for `d_logits`, `d_diag_canary`, and `d_sys_cnt` to isolate hot-path decode + `.sys` atomic latency, while single-step correctness checks poison output buffers with NaN, validate all outputs via NaN-safe FP64 comparison, and exit non-zero on any mismatch.
 +
 +---
 +
@@ -122,9 +157,9 @@ index 0000000..a80bc30
 +| `arm3_learned_1kib_fp16_fold_fwht` (`u = alpha*h[:256] + beta*h[256:]`) | `512` | `1,024` | `0` | **`5.3719`** | `0.0000` (FP16 quant diff `<= 2.5e-5`) |
 +| `arm4_dense_256x512` (dense ceiling) | `131,073` | `262,146` | `262,146` | `3.5269` | `+1.8450` (ceiling gap) |
 +
-+**Honest Scope & Steelman Takeaway:**
-+1. The `1 KiB` learned FP16 fold beats both unscaled `FWHT_256 x bent4` baselines across `3/3` seeds (`-1.0175` vs prefix slice, `-0.4349` vs fixed subtraction) at `+0.1332 us/tok` head latency and `0 B` HBM vocab table reads.
-+2. However, the **`2 B` single-scalar logit-temperature control (`arm2b_fixed_diff_1scalar_fwht`, `5.3761` BPB)** captures **`99.0%`** (`-0.4307` of `-0.4349` BPB) of the gain over unscaled `arm2`, while the remaining `511` per-channel diagonal weights add only `-0.0042` BPB (`2/3` seeds — a practical statistical tie) and leave `+1.8450` BPB behind a dense `[256, 512]` projection. Closing that remaining gap at low parameter budget requires structured non-diagonal cross-channel mixing before `FWHT_256 x bent4`.
++**Honest Scope, Gate Contract & Steelman Takeaway:**
++1. Gate `G2` (`verdict = CONFIRMED`) explicitly tests `arm3 < arm1` and `arm3 < arm2` on all `3/3` seeds plus standalone head overhead `<= 0.5 us/tok` (`+0.1335 us/tok`). Only `arm3` applies an explicit FP16 head-weight round-trip against BF16 during evaluation (`fp16_quant_bpb_diff_q <= 2.5e-5`), whereas the baseline/reference arms evaluate unmodified BF16 head weights (`fp16_quant_bpb_diff_q = 0/1`).
++2. As an un-gated steelman attribution control, the **`2 B` single-scalar logit-temperature control (`arm2b_fixed_diff_1scalar_fwht`, `5.3761` BPB)** captures **`99.0%`** (`-0.4307` of `-0.4349` BPB) of the gain over unscaled `arm2`, while the remaining `511` per-channel diagonal weights add only `-0.0042` BPB (`2/3` seeds — a practical statistical tie) and leave `+1.8450` BPB behind a dense `[256, 512]` projection. Closing that remaining gap at low parameter budget requires structured non-diagonal cross-channel mixing before `FWHT_256 x bent4`.
 +
 +---
 +
@@ -134,12 +169,12 @@ index 0000000..a80bc30
 +# Pure-stdlib 3-mode isolated -I receipt + pure-Z oracle + tamper-refusal verification (no GPU required)
 +make -f cuda/sm86/holosphere_smem_canary_folded_fwht.mk verify-smem-canary
 +
-+# On NVIDIA Ampere sm_86 with nvcc: compile and verify 5/5 zero-spill kernels
++# On NVIDIA Ampere sm_86 with nvcc: compile (--Werror all-warnings) and verify 5/5 zero-spill kernels
 +make -f cuda/sm86/holosphere_smem_canary_folded_fwht.mk check-smem-canary-zero-spill
 +```
 diff --git a/cuda/sm86/holosphere_smem_canary_folded_fwht.mk b/cuda/sm86/holosphere_smem_canary_folded_fwht.mk
 new file mode 100644
-index 0000000..7aa5f34
+index 0000000..8d395d1
 --- /dev/null
 +++ b/cuda/sm86/holosphere_smem_canary_folded_fwht.mk
 @@ -0,0 +1,43 @@
@@ -152,7 +187,7 @@ index 0000000..7aa5f34
 +PYTHON ?= python3
 +BUILD  ?= build
 +
-+CUDA_FLAGS ?= -O3 -std=c++17 -arch=$(ARCH) --ptxas-options=-v
++CUDA_FLAGS ?= -O3 -std=c++17 -arch=$(ARCH) --ptxas-options=-v --Werror all-warnings
 +
 +.PHONY: cuda-smem-canary check-smem-canary-zero-spill verify-smem-canary
 +
@@ -183,27 +218,30 @@ index 0000000..7aa5f34
 +verify-smem-canary:
 +	@set -e; \
 +	for flags in "-I -B" "-I -O -B" "-I -B -W error"; do \
-+		CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) $$flags verify/verify_smem_canary_folded_fwht.py --check --json; \
++		CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) $$flags verify/verify_smem_canary_folded_fwht.py --check --require-verdict CONFIRMED --json; \
 +		CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 $(PYTHON) $$flags verify/test_smem_canary_folded_fwht_r5.py; \
 +	done
 diff --git a/cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu b/cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu
 new file mode 100644
-index 0000000..6aebd09
+index 0000000..1e3fa03
 --- /dev/null
 +++ b/cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu
-@@ -0,0 +1,627 @@
+@@ -0,0 +1,700 @@
 +// ============================================================================
 +// SPDX-License-Identifier: Apache-2.0
 +// Bare-Metal NVIDIA Ampere sm_86 Live Silicon Benchmark Harness (Latency, Parity, SEC/DED, .sys Atomics Only)
 +//   Measures:
-+//     1. Exact FP64 parity of 1 KiB FP16 channel-folded FWHT_256 x bent4 LM head
++//     1. Exact FP64 parity of 1 KiB FP16 channel-folded FWHT_256 x bent4 LM head (NaN-safe, poisoned buffers)
 +//     2. Exact 16/16 single-bit SEC heal (0.0 bit-exact hidden & logits + packed==16)
 +//     3. Exact 120/120 double-bit DED pair detection ((packed>>16)==120, (packed&0xFFFF)==0)
-+//     4. Exact fail-closed overflow/saturation verification on GPU (sec=70000, ded=0 -> 0x0001FFFF + ovf bit)
++//     4. Exact fail-closed single-CTA AND multi-CTA saturation/overflow probes on GPU:
++//        - Single-CTA SEC/DED overflow (70000,0) & (12,70000)
++//        - Multi-CTA SEC carry defense: 2 CTAs x (40000, 0) -> 0x0001FFFF + ovf bit (0 SEC->DED carry!)
++//        - Multi-CTA DED bit-31 wrap defense: 2 CTAs x (7, 0x8000) -> 0xFFFF000E + ovf bit (0 wrap-to-zero!)
 +//     5. Multi-warp brownout storm sweep (0%, 1%, 10%, 100% fault rates across 16 warps x 12 layers):
 +//        - Exact (ded << 16) | sec recovery (warp-level vs CTA-SMEM)
-+//        - Exact hardware .sys RED.E.ADD.STRONG.SYS atomic count (warp vs CTA-SMEM)
-+//        - Exact CUDA-event & CUDA-Graph decode latency (us/tok, tok/s)
++//        - Exact hardware .sys CAS atomic transaction count (warp vs CTA-SMEM)
++//        - Exact CUDA-event & CUDA-Graph decode latency (us/tok)
 +//     6. Standalone LM-head latency overhead: unfolded vs 1 KiB FP16 fold (us/tok)
 +// ============================================================================
 +
@@ -214,6 +252,7 @@ index 0000000..6aebd09
 +#include <cstdio>
 +#include <cstdlib>
 +#include <cstring>
++#include <limits>
 +#include <vector>
 +
 +#define CUDA_CHECK(call)                                                                 \
@@ -275,6 +314,18 @@ index 0000000..6aebd09
 +    std::memcpy(&v, b, 16);
 +}
 +
++// NaN-safe max absolute error update: any non-finite input propagates +inf
++static double update_max_err_nan_safe(double cur_max, double ref_val, double got_val) {
++    if (!std::isfinite(cur_max) || !std::isfinite(ref_val) || !std::isfinite(got_val)) {
++        return std::numeric_limits<double>::infinity();
++    }
++    double err = std::fabs(ref_val - got_val);
++    if (!std::isfinite(err)) {
++        return std::numeric_limits<double>::infinity();
++    }
++    return (err > cur_max) ? err : cur_max;
++}
++
 +static double dense_folded1k_fwht256_max_err(
 +    const std::vector<float>& h512,
 +    const std::vector<__half2>& ab256,
@@ -298,8 +349,7 @@ index 0000000..6aebd09
 +            }
 +        }
 +        acc *= logit_scale;
-+        double err = std::fabs(acc - double(gpu_logits256[tok]));
-+        if (err > max_err) max_err = err;
++        max_err = update_max_err_nan_safe(max_err, acc, double(gpu_logits256[tok]));
 +    }
 +    return max_err;
 +}
@@ -329,6 +379,8 @@ index 0000000..6aebd09
 +
 +    cudaDeviceProp prop{};
 +    CUDA_CHECK(cudaGetDeviceProperties(&prop, 0));
++    int host_native_atomic_attr = 0;
++    CUDA_CHECK(cudaDeviceGetAttribute(&host_native_atomic_attr, cudaDevAttrHostNativeAtomicSupported, 0));
 +
 +    std::vector<uint8_t> h_byte(B, 73);
 +    std::vector<uint4>   h_W_clean(L * 16 * 2 * 32);
@@ -430,6 +482,13 @@ index 0000000..6aebd09
 +    CUDA_CHECK(cudaMemcpy(d_ab, h_ab.data(), h_ab.size() * sizeof(__half2), cudaMemcpyHostToDevice));
 +    CUDA_CHECK(cudaMemcpy(d_rng, h_rng.data(), h_rng.size() * sizeof(uint32_t), cudaMemcpyHostToDevice));
 +
++    // Poison output buffers with NaN (0xFFFFFFFF) before every checked launch
++    auto poison_outputs = [&]() {
++        CUDA_CHECK(cudaMemset(d_hid, 0xFF, B * 512 * sizeof(float)));
++        CUDA_CHECK(cudaMemset(d_logits, 0xFF, B * 256 * sizeof(float)));
++        CUDA_CHECK(cudaMemset(d_outs, 0xFF, B * sizeof(float)));
++    };
++
 +    // ------------------------------------------------------------------------
 +    // 1. Clean run + FP64 parity of 1 KiB FP16 channel-folded FWHT_256 x bent4
 +    // ------------------------------------------------------------------------
@@ -437,12 +496,14 @@ index 0000000..6aebd09
 +    *h_diag_canary = 0u;
 +    CUDA_CHECK(cudaMemset(d_sys_cnt, 0, sizeof(uint32_t)));
 +    CUDA_CHECK(cudaMemcpy(d_U, h_U.data(), h_U.size() * sizeof(float4), cudaMemcpyHostToDevice));
++    poison_outputs();
 +    holosphere_smem_canary::holosphere_cell_folded1k_smem_canary_sm86<<<B, 512>>>(
 +        d_byte, d_W, d_Wsc, d_wsu2, d_kvk, d_kvv, d_ab, d_rng,
 +        d_U, d_hid, d_logits, d_outb, d_outs,
 +        d_packed_canary, d_diag_canary, d_sys_cnt,
 +        cayley_t, temperature, L, 1, B
 +    );
++    CUDA_CHECK(cudaGetLastError());
 +    CUDA_CHECK(cudaDeviceSynchronize());
 +
 +    std::vector<float> h_hid_clean(512), h_logits_clean(256);
@@ -466,20 +527,26 @@ index 0000000..6aebd09
 +    *h_diag_canary = 0u;
 +    CUDA_CHECK(cudaMemset(d_sys_cnt, 0, sizeof(uint32_t)));
 +    CUDA_CHECK(cudaMemcpy(d_U, h_U.data(), h_U.size() * sizeof(float4), cudaMemcpyHostToDevice));
++    poison_outputs();
 +    holosphere_smem_canary::holosphere_cell_folded1k_smem_canary_sm86<<<B, 512>>>(
 +        d_byte, d_W, d_Wsc, d_wsu2, d_kvk, d_kvv, d_ab, d_rng,
 +        d_U, d_hid, d_logits, d_outb, d_outs,
 +        d_packed_canary, d_diag_canary, d_sys_cnt,
 +        cayley_t, temperature, L, 1, B
 +    );
++    CUDA_CHECK(cudaGetLastError());
 +    CUDA_CHECK(cudaDeviceSynchronize());
 +
 +    std::vector<float> h_hid_sec16(512), h_logits_sec16(256);
 +    CUDA_CHECK(cudaMemcpy(h_hid_sec16.data(), d_hid, 512 * sizeof(float), cudaMemcpyDeviceToHost));
 +    CUDA_CHECK(cudaMemcpy(h_logits_sec16.data(), d_logits, 256 * sizeof(float), cudaMemcpyDeviceToHost));
 +    double sec16_hid_err = 0.0, sec16_log_err = 0.0;
-+    for (int i = 0; i < 512; ++i) sec16_hid_err = std::fmax(sec16_hid_err, std::fabs(double(h_hid_clean[i]) - double(h_hid_sec16[i])));
-+    for (int i = 0; i < 256; ++i) sec16_log_err = std::fmax(sec16_log_err, std::fabs(double(h_logits_clean[i]) - double(h_logits_sec16[i])));
++    for (int i = 0; i < 512; ++i) {
++        sec16_hid_err = update_max_err_nan_safe(sec16_hid_err, double(h_hid_clean[i]), double(h_hid_sec16[i]));
++    }
++    for (int i = 0; i < 256; ++i) {
++        sec16_log_err = update_max_err_nan_safe(sec16_log_err, double(h_logits_clean[i]), double(h_logits_sec16[i]));
++    }
 +    uint32_t sec16_packed = *h_packed_canary;
 +    uint32_t sec16_sys_cnt = 0u;
 +    CUDA_CHECK(cudaMemcpy(&sec16_sys_cnt, d_sys_cnt, sizeof(uint32_t), cudaMemcpyDeviceToHost));
@@ -504,25 +571,28 @@ index 0000000..6aebd09
 +    *h_diag_canary = 0u;
 +    CUDA_CHECK(cudaMemset(d_sys_cnt, 0, sizeof(uint32_t)));
 +    CUDA_CHECK(cudaMemcpy(d_U, h_U.data(), h_U.size() * sizeof(float4), cudaMemcpyHostToDevice));
++    poison_outputs();
 +    holosphere_smem_canary::holosphere_cell_folded1k_smem_canary_sm86<<<B, 512>>>(
 +        d_byte, d_W, d_Wsc, d_wsu2, d_kvk, d_kvv, d_ab, d_rng,
 +        d_U, d_hid, d_logits, d_outb, d_outs,
 +        d_packed_canary, d_diag_canary, d_sys_cnt,
 +        cayley_t, temperature, L, 1, B
 +    );
++    CUDA_CHECK(cudaGetLastError());
 +    CUDA_CHECK(cudaDeviceSynchronize());
 +    uint32_t ded120_packed = *h_packed_canary;
 +    uint32_t ded120_sys_cnt = 0u;
 +    CUDA_CHECK(cudaMemcpy(&ded120_sys_cnt, d_sys_cnt, sizeof(uint32_t), cudaMemcpyDeviceToHost));
 +
 +    // ------------------------------------------------------------------------
-+    // 4. Fail-Closed Overflow / Saturation Probe on GPU
++    // 4. Fail-Closed Single-CTA AND Multi-CTA Saturation / Overflow Probes on GPU
 +    // ------------------------------------------------------------------------
 +    *h_packed_canary = 0u;
 +    *h_diag_canary = 0u;
 +    holosphere_smem_canary::holosphere_smem_canary_overflow_probe_sm86<<<1, 32>>>(
 +        70000u, 0u, 0x15u, d_packed_canary, d_diag_canary
 +    );
++    CUDA_CHECK(cudaGetLastError());
 +    CUDA_CHECK(cudaDeviceSynchronize());
 +    uint32_t ovf_sec_packed = *h_packed_canary;
 +    uint32_t ovf_sec_diag = *h_diag_canary;
@@ -532,9 +602,32 @@ index 0000000..6aebd09
 +    holosphere_smem_canary::holosphere_smem_canary_overflow_probe_sm86<<<1, 32>>>(
 +        12u, 70000u, 0x22u, d_packed_canary, d_diag_canary
 +    );
++    CUDA_CHECK(cudaGetLastError());
 +    CUDA_CHECK(cudaDeviceSynchronize());
 +    uint32_t ovf_ded_packed = *h_packed_canary;
 +    uint32_t ovf_ded_diag = *h_diag_canary;
++
++    // 4c. Multi-CTA SEC carry defense: 2 concurrent CTAs each adding sec=40000, ded=0 (sum=80000 > 65535)
++    *h_packed_canary = 0u;
++    *h_diag_canary = 0u;
++    holosphere_smem_canary::holosphere_smem_canary_overflow_probe_sm86<<<2, 32>>>(
++        40000u, 0u, 0x15u, d_packed_canary, d_diag_canary
++    );
++    CUDA_CHECK(cudaGetLastError());
++    CUDA_CHECK(cudaDeviceSynchronize());
++    uint32_t multi_cta_sec_carry_packed = *h_packed_canary;
++    uint32_t multi_cta_sec_carry_diag = *h_diag_canary;
++
++    // 4d. Multi-CTA DED bit-31 wrap-to-zero defense: 2 concurrent CTAs each adding sec=7, ded=0x8000 (sum=65536)
++    *h_packed_canary = 0u;
++    *h_diag_canary = 0u;
++    holosphere_smem_canary::holosphere_smem_canary_overflow_probe_sm86<<<2, 32>>>(
++        7u, 0x8000u, 0x22u, d_packed_canary, d_diag_canary
++    );
++    CUDA_CHECK(cudaGetLastError());
++    CUDA_CHECK(cudaDeviceSynchronize());
++    uint32_t multi_cta_ded_wrap_packed = *h_packed_canary;
++    uint32_t multi_cta_ded_wrap_diag = *h_diag_canary;
 +
 +    // ------------------------------------------------------------------------
 +    // 5. Brownout Storm Sweep (0%, 1%, 10%, 100% fault rate across 16 warps x 12 layers)
@@ -557,6 +650,7 @@ index 0000000..6aebd09
 +            cayley_t, temperature, L, 1, B
 +        );
 +    }
++    CUDA_CHECK(cudaGetLastError());
 +    CUDA_CHECK(cudaDeviceSynchronize());
 +
 +    for (int ri = 0; ri < 4; ++ri) {
@@ -599,6 +693,7 @@ index 0000000..6aebd09
 +            d_packed_canary, d_diag_canary, d_sys_cnt,
 +            cayley_t, temperature, L, 1, B
 +        );
++        CUDA_CHECK(cudaGetLastError());
 +        CUDA_CHECK(cudaDeviceSynchronize());
 +        uint32_t warp_pk = *h_packed_canary;
 +        uint32_t warp_sc = 0u;
@@ -615,6 +710,7 @@ index 0000000..6aebd09
 +            d_packed_canary, d_diag_canary, d_sys_cnt,
 +            cayley_t, temperature, L, 1, B
 +        );
++        CUDA_CHECK(cudaGetLastError());
 +        CUDA_CHECK(cudaDeviceSynchronize());
 +        uint32_t smem_pk = *h_packed_canary;
 +        uint32_t smem_sc = 0u;
@@ -733,8 +829,10 @@ index 0000000..6aebd09
 +    double head_folded1k_us = med3h(hf_t[0], hf_t[1], hf_t[2]);
 +    CUDA_CHECK(cudaStreamDestroy(hst));
 +
-+    // Verify standalone folded head FP64 parity against h_hid_clean
++    // Verify standalone folded head FP64 parity against h_hid_clean (poisoned output buffer)
++    CUDA_CHECK(cudaMemset(d_logits, 0xFF, 256 * sizeof(float)));
 +    holosphere_smem_canary::holosphere_lm_head_folded1k_sm86<<<1, 512>>>(d_hid, d_ab, d_logits, 1.25f);
++    CUDA_CHECK(cudaGetLastError());
 +    CUDA_CHECK(cudaDeviceSynchronize());
 +    std::vector<float> h_stand_logits(256);
 +    CUDA_CHECK(cudaMemcpy(h_stand_logits.data(), d_logits, 256 * sizeof(float), cudaMemcpyDeviceToHost));
@@ -744,7 +842,7 @@ index 0000000..6aebd09
 +    std::printf("{\n");
 +    std::printf("  \"device\": \"%s\",\n", prop.name);
 +    std::printf("  \"sm\": \"%d.%d\",\n", prop.major, prop.minor);
-+    std::printf("  \"host_native_atomic_supported\": %d,\n", prop.hostNativeAtomicSupported ? 1 : 0);
++    std::printf("  \"host_native_atomic_supported\": %d,\n", (host_native_atomic_attr != 0) ? 1 : 0);
 +    std::printf("  \"clean_packed_u32\": %u,\n", clean_packed);
 +    std::printf("  \"clean_sys_atomics\": %u,\n", clean_sys_cnt);
 +    std::printf("  \"folded1k_cell_fp64_max_err\": %.9e,\n", folded_fp64_max_err);
@@ -763,6 +861,10 @@ index 0000000..6aebd09
 +    std::printf("  \"overflow_sec70000_diag_u32\": %u,\n", ovf_sec_diag);
 +    std::printf("  \"overflow_ded70000_packed_u32\": %u,\n", ovf_ded_packed);
 +    std::printf("  \"overflow_ded70000_diag_u32\": %u,\n", ovf_ded_diag);
++    std::printf("  \"multi_cta_sec_carry_packed_u32\": %u,\n", multi_cta_sec_carry_packed);
++    std::printf("  \"multi_cta_sec_carry_diag_u32\": %u,\n", multi_cta_sec_carry_diag);
++    std::printf("  \"multi_cta_ded_wrap_packed_u32\": %u,\n", multi_cta_ded_wrap_packed);
++    std::printf("  \"multi_cta_ded_wrap_diag_u32\": %u,\n", multi_cta_ded_wrap_diag);
 +    std::printf("  \"standalone_head_unfolded_us\": %.6f,\n", head_unfolded_us);
 +    std::printf("  \"standalone_head_folded1k_us\": %.6f,\n", head_folded1k_us);
 +    std::printf("  \"standalone_head_overhead_us\": %.6f,\n", head_folded1k_us - head_unfolded_us);
@@ -784,17 +886,23 @@ index 0000000..6aebd09
 +    std::printf("  ]\n");
 +    std::printf("}\n");
 +
-+    // Fail-closed exit status if any parity, SEC/DED, overflow, or storm invariant failed
++    // Fail-closed exit status if any parity, SEC/DED, single/multi-CTA overflow, or storm invariant failed
 +    bool ok = (clean_packed == 0u) && (clean_sys_cnt == 0u)
-+        && (folded_fp64_max_err < 1e-5) && (stand_head_fp64_err < 1e-5)
++        && std::isfinite(folded_fp64_max_err) && (folded_fp64_max_err < 1e-5)
++        && std::isfinite(stand_head_fp64_err) && (stand_head_fp64_err < 1e-5)
 +        && ((sec16_packed & 0xFFFFu) == 16u) && ((sec16_packed >> 16) == 0u) && (sec16_sys_cnt == 1u)
-+        && (sec16_hid_err == 0.0) && (sec16_log_err == 0.0)
++        && std::isfinite(sec16_hid_err) && (sec16_hid_err == 0.0)
++        && std::isfinite(sec16_log_err) && (sec16_log_err == 0.0)
 +        && ((ded120_packed & 0xFFFFu) == 0u) && ((ded120_packed >> 16) == 120u) && (ded120_sys_cnt == 1u)
 +        && (ovf_sec_packed == 0x0001FFFFu) && (ovf_sec_diag == 0x80000015u)
-+        && (ovf_ded_packed == 0xFFFF000Cu) && (ovf_ded_diag == 0x80000022u);
++        && (ovf_ded_packed == 0xFFFF000Cu) && (ovf_ded_diag == 0x80000022u)
++        && (multi_cta_sec_carry_packed == 0x0001FFFFu) && (multi_cta_sec_carry_diag == 0x80000015u)
++        && (multi_cta_ded_wrap_packed == 0xFFFF000Eu) && (multi_cta_ded_wrap_diag == 0x80000022u);
 +    for (const auto& s : storms) {
-+        if (s.smem_sec != s.expected_sec || s.smem_ded != s.expected_ded || s.smem_sys_atomics > 1u
-+            || (s.rate_pct == 0 && s.smem_sys_atomics != 0u)) {
++        if (s.smem_sec != s.expected_sec || s.smem_ded != s.expected_ded
++            || s.warp_sec != s.expected_sec || s.warp_ded != s.expected_ded
++            || (s.rate_pct == 0 && s.smem_sys_atomics != 0u)
++            || (s.rate_pct > 0 && s.smem_sys_atomics != 1u)) {
 +            ok = false;
 +        }
 +    }
@@ -821,10 +929,10 @@ index 0000000..6aebd09
 +}
 diff --git a/cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu b/cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu
 new file mode 100644
-index 0000000..c4115e7
+index 0000000..bb49b13
 --- /dev/null
 +++ b/cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu
-@@ -0,0 +1,691 @@
+@@ -0,0 +1,722 @@
 +// ============================================================================
 +// SPDX-License-Identifier: Apache-2.0
 +// HoloSphere-V3 Bare-Metal sm_86 Kernels: CTA-SMEM Packed .sys Canary & 1 KiB FP16 Folded FWHT_256 x bent4 Head
@@ -833,14 +941,17 @@ index 0000000..c4115e7
 +//      (256 x __half2 = 1,024 B L1-resident; 0 extra barriers; 0 B spills).
 +//   2. CTA-SMEM-Aggregated Packed (ded_count << 16) | sec_count .sys BER Canary:
 +//      warps reduce [16,11,4] SEC/DED counts in CTA SMEM (12 B) so thread 0 emits
-+//      <= 1 predicated RED.E.ADD.STRONG.SYS per CTA (0 on clean steps; fail-closed
-+//      saturation + overflow escalation if sec_tot > 65535 or ded_tot > 65535).
-+//   Compiled cleanly under nvcc -O3 -arch=sm_86 -Werror with 0 B stack/register spills.
++//      <= 1 predicated per-lane saturating atom.release.sys.global.cas.b32 per CTA
++//      (0 on clean steps; independent 16-bit lane saturation across arbitrarily many
++//      CTAs/warps/launches with zero SEC->DED carry and zero DED bit-31 wrap-to-zero,
++//      plus monotonic atom.release.sys.global.or.b32 diagnostic/overflow escalation).
++//   Compiled cleanly under nvcc -O3 -arch=sm_86 --Werror all-warnings with 0 B spills.
 +// ============================================================================
 +
 +#include <cuda_fp16.h>
 +#include <cuda_runtime.h>
 +#include <cstdint>
++#include <cstring>
 +#include <cmath>
 +
 +namespace holosphere_smem_canary {
@@ -997,45 +1108,68 @@ index 0000000..c4115e7
 +    }
 +}
 +
-+__device__ __forceinline__ void silisense_ber_canary_add_sys(uint32_t* host_mapped_ptr, uint32_t delta) {
-+    asm volatile(
-+        "atom.release.sys.global.add.u32 _, [%0], %1;"
-+        :
-+        : "l"(host_mapped_ptr), "r"(delta)
-+        : "memory"
-+    );
-+}
-+
-+__device__ __forceinline__ void silisense_st_release_sys_u32(uint32_t* host_mapped_ptr, uint32_t val) {
-+    asm volatile(
-+        "st.release.sys.global.u32 [%0], %1;"
-+        :
-+        : "l"(host_mapped_ptr), "r"(val)
-+        : "memory"
-+    );
-+}
-+
-+// Fail-closed packer: saturates both 16-bit lanes to 0xFFFF and escalates DED >= 1
-+// + sets overflow bit (0x80000000) in diag if either lane exceeded 16-bit capacity.
-+__device__ __forceinline__ uint32_t pack_sec_ded_fail_closed(
-+    uint32_t sec_tot, uint32_t ded_tot, uint32_t& diag_io
++// Per-lane saturating .sys atomic CAS accumulator for packed (ded << 16) | sec:
++// Saturates SEC [15:0] and DED [31:16] independently at 0xFFFF across arbitrarily
++// many concurrent CTAs, warps, or un-drained launches (zero SEC->DED carry,
++// zero DED bit-31 wrap-to-zero). Escalates DED >= 1 and sets diag_io |= 0x80000000u
++// whenever either lane saturates.
++__device__ __forceinline__ void silisense_ber_canary_sat_add_sys(
++    uint32_t* host_mapped_ptr,
++    uint32_t sec_delta,
++    uint32_t ded_delta,
++    uint32_t& diag_io
 +) {
-+    bool ovf = (sec_tot > 0xFFFFu) || (ded_tot > 0xFFFFu);
-+    uint32_t sec_sat = (sec_tot > 0xFFFFu) ? 0xFFFFu : sec_tot;
-+    uint32_t ded_sat = (ded_tot > 0xFFFFu) ? 0xFFFFu : ded_tot;
-+    if (ovf) {
-+        if (ded_sat == 0u) ded_sat = 1u;
-+        diag_io |= 0x80000000u;
++    uint32_t s_add = (sec_delta > 0xFFFFu) ? 0x10000u : sec_delta;
++    uint32_t d_add = (ded_delta > 0xFFFFu) ? 0x10000u : ded_delta;
++    uint32_t assumed = 0u;
++    for (;;) {
++        uint32_t old_sec = assumed & 0xFFFFu;
++        uint32_t old_ded = assumed >> 16;
++        uint32_t sec_sum = old_sec + s_add;
++        uint32_t ded_sum = old_ded + d_add;
++        bool ovf_sec = sec_sum > 0xFFFFu;
++        bool ovf_ded = ded_sum > 0xFFFFu;
++        uint32_t new_sec = ovf_sec ? 0xFFFFu : sec_sum;
++        uint32_t new_ded = ovf_ded ? 0xFFFFu : ded_sum;
++        bool ovf = ovf_sec || ovf_ded;
++        if (ovf && new_ded == 0u) {
++            new_ded = 1u;
++        }
++        uint32_t desired = (new_ded << 16) | new_sec;
++        uint32_t prev = 0u;
++        asm volatile(
++            "atom.release.sys.global.cas.b32 %0, [%1], %2, %3;"
++            : "=r"(prev)
++            : "l"(host_mapped_ptr), "r"(assumed), "r"(desired)
++            : "memory"
++        );
++        if (prev == assumed) {
++            if (ovf) {
++                diag_io |= 0x80000000u;
++            }
++            return;
++        }
++        assumed = prev;
 +    }
-+    return (ded_sat << 16) | sec_sat;
++}
++
++// Monotonic .sys atomic OR for diagnostic/overflow bits so a concurrent non-overflowing
++// CTA can never clobber the 0x80000000u overflow flag or a DED syndrome bit.
++__device__ __forceinline__ void silisense_or_release_sys_u32(uint32_t* host_mapped_ptr, uint32_t bits) {
++    asm volatile(
++        "atom.release.sys.global.or.b32 _, [%0], %1;"
++        :
++        : "l"(host_mapped_ptr), "r"(bits)
++        : "memory"
++    );
 +}
 +
 +// ============================================================================
 +// Templated Single-CTA 16-Warp d_model=512 Megakernel (A/B Paired Warp-Canary vs CTA-SMEM + 1 KiB Fold)
 +//   USE_FOLD_1K   = false: fixed unweighted diff (h[:256] - h[256:512])
 +//                 = true : 1 KiB learned FP16 fold (alpha*h[:256] + beta*h[256:])
-+//   USE_SMEM_CTA  = false: per-warp predicated RED.E.ADD.STRONG.SYS (baseline)
-+//                 = true : CTA-SMEM-aggregated <= 1 RED.E.ADD.STRONG.SYS / CTA
++//   USE_SMEM_CTA  = false: per-warp predicated saturating .sys CAS (baseline)
++//                 = true : CTA-SMEM-aggregated <= 1 saturating .sys CAS / CTA
 +// ============================================================================
 +
 +template <bool USE_FOLD_1K, bool USE_SMEM_CTA>
@@ -1055,7 +1189,7 @@ index 0000000..c4115e7
 +    float* __restrict__ out_score,
 +    uint32_t* __restrict__ host_packed_canary,   // 4 B mapped host word: (ded<<16)|sec (NULL-safe)
 +    uint32_t* __restrict__ host_diag_out,        // 4 B mapped host diag (NULL-safe)
-+    uint32_t* __restrict__ dev_sys_atomic_cnt,   // instrumentation: exact .sys RED count (NULL-safe)
++    uint32_t* __restrict__ dev_sys_atomic_cnt,   // instrumentation: committed .sys canary updates (NULL-safe)
 +    float cayley_t,
 +    float temperature,
 +    int n_layers,
@@ -1063,15 +1197,13 @@ index 0000000..c4115e7
 +    int batch_size
 +) {
 +    __shared__ int8_t  smem_x_s8[2][16][32];
-+    __shared__ uint4   smem_xmix_u128[16][2];
++    __shared__ alignas(16) unsigned char smem_xmix_raw[16][32];
 +    __shared__ float   smem_x_scale[2][16];
 +    __shared__ uint4   smem_kv_key[16][8][2];
-+    union alignas(16) SmemKvFwhtOverlay {
-+        __half kv_val[16][8][32];
-+        uint4  kv_val_u4[16][32];
-+        float  fwht[32][32];
-+    };
-+    __shared__ SmemKvFwhtOverlay smem_overlay;
++    // Raw byte-backed shared overlay (8,192 B, barrier-ordered, memcpy-accessed — zero union/aliasing UB):
++    //   Phase 1 (layer loop): kv_val[16][8][32] as __half (loaded via uint4) = 8,192 B
++    //   Phase 2 (FWHT head):  fwht[32][32] as float = 4,096 B
++    __shared__ alignas(16) unsigned char smem_overlay_raw[8192];
 +    __shared__ float   smem_ep_val[8];
 +    __shared__ uint8_t smem_ep_idx[8];
 +    __shared__ uint32_t smem_cta_sec;
@@ -1106,7 +1238,8 @@ index 0000000..c4115e7
 +    if (lane < 16) {
 +        smem_kv_key[warp_id][lane >> 1][lane & 1] = __ldg(&kv_keys_u128[(b_idx * 16 + warp_id) * 16 + lane]);
 +    }
-+    smem_overlay.kv_val_u4[warp_id][lane] = __ldg(&kv_vals_u128[(b_idx * 16 + warp_id) * 32 + lane]);
++    uint4 kv_val_in = __ldg(&kv_vals_u128[(b_idx * 16 + warp_id) * 32 + lane]);
++    std::memcpy(&smem_overlay_raw[(warp_id * 32 + lane) * 16], &kv_val_in, sizeof(uint4));
 +
 +    uint4  w_lo  = make_uint4(0u, 0u, 0u, 0u);
 +    uint4  w_hi  = make_uint4(0u, 0u, 0u, 0u);
@@ -1150,13 +1283,14 @@ index 0000000..c4115e7
 +        uint32_t xq_p1 = __shfl_sync(0xFFFFFFFFu, xq_b, (lane & ~3) + 1);
 +        uint32_t xq_p2 = __shfl_sync(0xFFFFFFFFu, xq_b, (lane & ~3) + 2);
 +        uint32_t xq_p3 = __shfl_sync(0xFFFFFFFFu, xq_b, (lane & ~3) + 3);
-+        uint32_t* xmix_u32 = reinterpret_cast<uint32_t*>(&smem_xmix_u128[warp_id][0]);
 +        if (lmod4 == 0) {
-+            xmix_u32[lane >> 2] = xq_p0 | (xq_p1 << 8) | (xq_p2 << 16) | (xq_p3 << 24);
++            uint32_t packed_x = xq_p0 | (xq_p1 << 8) | (xq_p2 << 16) | (xq_p3 << 24);
++            std::memcpy(&smem_xmix_raw[warp_id][(lane >> 2) * 4], &packed_x, sizeof(uint32_t));
 +        }
 +        __syncwarp();
-+        uint4 x_lo = smem_xmix_u128[warp_id][0];
-+        uint4 x_hi = smem_xmix_u128[warp_id][1];
++        uint4 x_lo, x_hi;
++        std::memcpy(&x_lo, &smem_xmix_raw[warp_id][0], sizeof(uint4));
++        std::memcpy(&x_hi, &smem_xmix_raw[warp_id][16], sizeof(uint4));
 +
 +        int acc = 0;
 +        acc = __dp4a(int(w_lo.x), int(x_lo.x), acc);
@@ -1203,9 +1337,8 @@ index 0000000..c4115e7
 +                } else {
 +                    if (host_packed_canary != nullptr) {
 +                        uint32_t d_tmp = diag_out;
-+                        uint32_t packed = pack_sec_ded_fail_closed(w_sec, w_ded, d_tmp);
-+                        silisense_ber_canary_add_sys(host_packed_canary, packed);
-+                        if (host_diag_out != nullptr) silisense_st_release_sys_u32(host_diag_out, d_tmp);
++                        silisense_ber_canary_sat_add_sys(host_packed_canary, w_sec, w_ded, d_tmp);
++                        if (host_diag_out != nullptr) silisense_or_release_sys_u32(host_diag_out, d_tmp);
 +                        if (dev_sys_atomic_cnt != nullptr) atomicAdd(dev_sys_atomic_cnt, 1u);
 +                    }
 +                }
@@ -1249,7 +1382,9 @@ index 0000000..c4115e7
 +            kv_idx = take ? oi : kv_idx;
 +        }
 +        int   best_slot = int(__shfl_sync(0xFFFFFFFFu, kv_idx, 0)) & 7;
-+        float kv_v      = __half2float(smem_overlay.kv_val[warp_id][best_slot][lane]);
++        __half kv_h;
++        std::memcpy(&kv_h, &smem_overlay_raw[((warp_id * 8 + best_slot) * 32 + lane) * 2], sizeof(__half));
++        float kv_v      = __half2float(kv_h);
 +
 +        float z_tot = z_slow + kv_v;
 +        float v_i   = z_tot - warp_sum_32(z_tot * x_i) * x_i;
@@ -1264,15 +1399,14 @@ index 0000000..c4115e7
 +    }
 +
 +    // CTA-SMEM canary flush: reuses final layer-loop __syncthreads() (0 extra barriers!)
-+    // Emits <= 1 predicated RED.E.ADD.STRONG.SYS per CTA (0 on clean steps!).
++    // Emits <= 1 predicated saturating .sys CAS per CTA (0 on clean steps!).
 +    if (USE_SMEM_CTA && tid == 0 && host_packed_canary != nullptr) {
 +        uint32_t sec_tot = smem_cta_sec;
 +        uint32_t ded_tot = smem_cta_ded;
 +        if ((sec_tot | ded_tot) != 0u) {
 +            uint32_t diag_w = smem_cta_diag;
-+            uint32_t packed = pack_sec_ded_fail_closed(sec_tot, ded_tot, diag_w);
-+            silisense_ber_canary_add_sys(host_packed_canary, packed);
-+            if (host_diag_out != nullptr) silisense_st_release_sys_u32(host_diag_out, diag_w);
++            silisense_ber_canary_sat_add_sys(host_packed_canary, sec_tot, ded_tot, diag_w);
++            if (host_diag_out != nullptr) silisense_or_release_sys_u32(host_diag_out, diag_w);
 +            if (dev_sys_atomic_cnt != nullptr) atomicAdd(dev_sys_atomic_cnt, 1u);
 +        }
 +    }
@@ -1283,8 +1417,16 @@ index 0000000..c4115e7
 +    if (!run_fwht_lm_head) return;
 +
 +    // 0 B HBM-table Tied Orthonormal FWHT_256 x bent4 LM Head (+ optional 1 KiB FP16 fold!)
-+    auto& smem_fwht = smem_overlay.fwht;
-+    smem_fwht[warp_id][lane] = x_i;
++    auto fwht_store = [&](int row, int col, float val) {
++        std::memcpy(&smem_overlay_raw[(row * 32 + col) * 4], &val, sizeof(float));
++    };
++    auto fwht_load = [&](int row, int col) -> float {
++        float val;
++        std::memcpy(&val, &smem_overlay_raw[(row * 32 + col) * 4], sizeof(float));
++        return val;
++    };
++
++    fwht_store(warp_id, lane, x_i);
 +    __syncthreads();
 +
 +    float v_fwht = 0.0f;
@@ -1294,9 +1436,9 @@ index 0000000..c4115e7
 +        if (USE_FOLD_1K) {
 +            int src_idx = (src_w << 5) | lane;
 +            float2 ab = __half22float2(__ldg(&fold_ab_f16[src_idx]));
-+            u_val = fmaf(ab.x, smem_fwht[src_w][lane], ab.y * smem_fwht[src_w + 8][lane]);
++            u_val = fmaf(ab.x, fwht_load(src_w, lane), ab.y * fwht_load(src_w + 8, lane));
 +        } else {
-+            u_val = smem_fwht[src_w][lane] - smem_fwht[src_w + 8][lane];
++            u_val = fwht_load(src_w, lane) - fwht_load(src_w + 8, lane);
 +        }
 +        uint32_t b4 = uint32_t(__popc((lane & 3) & ((lane >> 2) & 3))) & 1u;
 +        v_fwht = b4 ? -u_val : u_val;
@@ -1305,26 +1447,26 @@ index 0000000..c4115e7
 +            float o = __shfl_xor_sync(0xFFFFFFFFu, v_fwht, mask);
 +            v_fwht  = (lane & mask) ? (o - v_fwht) : (v_fwht + o);
 +        }
-+        smem_fwht[16 + warp_id][lane] = v_fwht;
++        fwht_store(16 + warp_id, lane, v_fwht);
 +    }
 +    __syncthreads();
 +
 +    if (warp_id < 8) {
-+        float o = smem_fwht[16 + (warp_id ^ 1)][lane];
++        float o = fwht_load(16 + (warp_id ^ 1), lane);
 +        v_fwht  = (warp_id & 1) ? (o - v_fwht) : (v_fwht + o);
-+        smem_fwht[24 + warp_id][lane] = v_fwht;
++        fwht_store(24 + warp_id, lane, v_fwht);
 +    }
 +    __syncthreads();
 +
 +    if (warp_id < 8) {
-+        float o = smem_fwht[24 + (warp_id ^ 2)][lane];
++        float o = fwht_load(24 + (warp_id ^ 2), lane);
 +        v_fwht  = (warp_id & 2) ? (o - v_fwht) : (v_fwht + o);
-+        smem_fwht[16 + warp_id][lane] = v_fwht;
++        fwht_store(16 + warp_id, lane, v_fwht);
 +    }
 +    __syncthreads();
 +
 +    if (warp_id < 8) {
-+        float o     = smem_fwht[16 + (warp_id ^ 4)][lane];
++        float o     = fwht_load(16 + (warp_id ^ 4), lane);
 +        v_fwht      = (warp_id & 4) ? (o - v_fwht) : (v_fwht + o);
 +        float logit = v_fwht * inv_sqrt32;
 +        if (logits_out != nullptr) logits_out[b_idx * 256 + tid] = logit;
@@ -1496,7 +1638,7 @@ index 0000000..c4115e7
 +    holosphere_lm_head_impl<true>(x_in, fold_ab_f16, logits_out, logit_scale);
 +}
 +
-+// Fail-closed saturation/overflow probe kernel for CTA-SMEM packed canary
++// Fail-closed single-CTA and multi-CTA saturation/overflow probe kernel for packed .sys canary
 +__global__ __launch_bounds__(32, 1)
 +void holosphere_smem_canary_overflow_probe_sm86(
 +    uint32_t sec_tot,
@@ -1505,109 +1647,106 @@ index 0000000..c4115e7
 +    uint32_t* __restrict__ host_packed_canary,
 +    uint32_t* __restrict__ host_diag_out
 +) {
-+    if (threadIdx.x == 0 && host_packed_canary != nullptr) {
++    if (threadIdx.x == 0 && host_packed_canary != nullptr && (sec_tot | ded_tot) != 0u) {
 +        uint32_t d = diag_in;
-+        uint32_t packed = pack_sec_ded_fail_closed(sec_tot, ded_tot, d);
-+        if (packed != 0u) {
-+            silisense_ber_canary_add_sys(host_packed_canary, packed);
-+            if (host_diag_out != nullptr) silisense_st_release_sys_u32(host_diag_out, d);
-+        }
++        silisense_ber_canary_sat_add_sys(host_packed_canary, sec_tot, ded_tot, d);
++        if (host_diag_out != nullptr) silisense_or_release_sys_u32(host_diag_out, d);
 +    }
 +}
 +
 +} // namespace holosphere_smem_canary
 diff --git a/receipts/smem_canary_folded_fwht_ptxas_receipt.json b/receipts/smem_canary_folded_fwht_ptxas_receipt.json
 new file mode 100644
-index 0000000..3862678
+index 0000000..c619d84
 --- /dev/null
 +++ b/receipts/smem_canary_folded_fwht_ptxas_receipt.json
 @@ -0,0 +1,80 @@
 +{
 +  "arch": "sm_86",
-+  "compile_flags": "-O3 -std=c++17 -arch=sm_86 --ptxas-options=-v --shared -Xcompiler -fPIC,-Wall,-Wextra,-Werror",
++  "compile_flags": "-O3 -std=c++17 -arch=sm_86 --ptxas-options=-v --Werror all-warnings --shared -Xcompiler -fPIC,-Wall,-Wextra,-Werror",
 +  "cu_path": "cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu",
-+  "cu_sha256": "1df85987589704ac34b05d17552732534be4ae0389a1854ca1e7d1422f785ff8",
++  "cu_sha256": "80f983ef9cf71f78a4735cf60c30662eabce3ef77da9c2f4b94824cf9aa6fc23",
 +  "energy_power_status": "UNCONTROLLED_LAPTOP_NOT_CLAIMED",
 +  "kernels": {
 +    "_ZN22holosphere_smem_canary32holosphere_lm_head_folded1k_sm86EPKfPK7__half2Pff": {
++      "atom_cas_sys_insns": 0,
 +      "atoms_smem_insns": 0,
 +      "barriers": 1,
 +      "ldl_insns": 0,
-+      "red_sys_insns": 0,
++      "red_or_sys_insns": 0,
 +      "registers": 19,
 +      "smem_bytes": 4096,
 +      "spill_load_bytes": 0,
 +      "spill_store_bytes": 0,
-+      "st_sys_insns": 0,
 +      "stack_bytes": 0,
 +      "stl_insns": 0
 +    },
 +    "_ZN22holosphere_smem_canary32holosphere_lm_head_unfolded_sm86EPKfPff": {
++      "atom_cas_sys_insns": 0,
 +      "atoms_smem_insns": 0,
 +      "barriers": 1,
 +      "ldl_insns": 0,
-+      "red_sys_insns": 0,
++      "red_or_sys_insns": 0,
 +      "registers": 18,
 +      "smem_bytes": 4096,
 +      "spill_load_bytes": 0,
 +      "spill_store_bytes": 0,
-+      "st_sys_insns": 0,
 +      "stack_bytes": 0,
 +      "stl_insns": 0
 +    },
 +    "_ZN22holosphere_smem_canary41holosphere_cell_folded1k_smem_canary_sm86EPKhPK5uint4PKfPK6float3S4_S4_PK7__half2PKjP6float4PfSH_PhSH_PjSJ_SJ_ffiii": {
++      "atom_cas_sys_insns": 1,
 +      "atoms_smem_insns": 3,
 +      "barriers": 1,
 +      "ldl_insns": 0,
-+      "red_sys_insns": 1,
-+      "registers": 54,
++      "red_or_sys_insns": 1,
++      "registers": 55,
 +      "smem_bytes": 14004,
 +      "spill_load_bytes": 0,
 +      "spill_store_bytes": 0,
-+      "st_sys_insns": 1,
 +      "stack_bytes": 0,
 +      "stl_insns": 0
 +    },
 +    "_ZN22holosphere_smem_canary41holosphere_cell_unfolded_warp_canary_sm86EPKhPK5uint4PKfPK6float3S4_S4_PKjP6float4PfSE_PhSE_PjSG_SG_ffiii": {
++      "atom_cas_sys_insns": 1,
 +      "atoms_smem_insns": 0,
 +      "barriers": 1,
 +      "ldl_insns": 0,
-+      "red_sys_insns": 1,
-+      "registers": 54,
++      "red_or_sys_insns": 1,
++      "registers": 56,
 +      "smem_bytes": 13992,
 +      "spill_load_bytes": 0,
 +      "spill_store_bytes": 0,
-+      "st_sys_insns": 1,
 +      "stack_bytes": 0,
 +      "stl_insns": 0
 +    },
 +    "_ZN22holosphere_smem_canary42holosphere_smem_canary_overflow_probe_sm86EjjjPjS0_": {
++      "atom_cas_sys_insns": 1,
 +      "atoms_smem_insns": 0,
 +      "barriers": 0,
 +      "ldl_insns": 0,
-+      "red_sys_insns": 1,
++      "red_or_sys_insns": 1,
 +      "registers": 8,
 +      "smem_bytes": 0,
 +      "spill_load_bytes": 0,
 +      "spill_store_bytes": 0,
-+      "st_sys_insns": 1,
 +      "stack_bytes": 0,
 +      "stl_insns": 0
 +    }
 +  },
 +  "nonzero_spill_kernels": 0,
 +  "nvcc_version": "Cuda compilation tools, release 13.4, V13.4.92",
-+  "receipt_sha256": "73ab6ed0885ef91d5d9b80a4c428c312c2eb4890018eddec734dfd03f38fa84e",
++  "receipt_sha256": "9eb4969632caadc3b08c17b06e8652273fd948e8d44b9b0d5e012cfeca21ddcb",
 +  "schema": "silikernels.sm86.smem_canary_folded_fwht_ptxas_receipt.v1",
 +  "total_kernels": 5,
 +  "zero_spill_kernels": 5
 +}
 diff --git a/receipts/smem_canary_folded_fwht_results.json b/receipts/smem_canary_folded_fwht_results.json
 new file mode 100644
-index 0000000..709c803
+index 0000000..cbf023a
 --- /dev/null
 +++ b/receipts/smem_canary_folded_fwht_results.json
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,317 @@
 +{
 +  "bpb_deltas": {
 +    "arm3_beats_arm1_all_seeds": true,
@@ -1630,7 +1769,7 @@ index 0000000..709c803
 +    "nvcc_version": "Cuda compilation tools, release 13.4, V13.4.92",
 +    "sm": "8.6"
 +  },
-+  "result_sha256": "9771626d3a2987443e9540a4040896763425cbaaaec0075ee351d1df963c3c3b",
++  "result_sha256": "d02515363934dd4fba7ad3d79fd3eae0c328ae41089d4799ba43c7ff0f7593a1",
 +  "schema": "silikernels.sm86.smem_canary_folded_fwht_results.v1",
 +  "silicon_parity_and_canary": {
 +    "clean_packed_u32": 0,
@@ -1639,8 +1778,12 @@ index 0000000..709c803
 +    "ded120_packed_u32": 7864320,
 +    "ded120_sec_count": 0,
 +    "ded120_sys_atomics": 1,
-+    "folded1k_cell_fp64_max_err_q": "152/673491607",
-+    "folded1k_head_fp64_max_err_q": "56/163878513",
++    "folded1k_cell_fp64_max_err_q": "2256895237/10000000000000000",
++    "folded1k_head_fp64_max_err_q": "683433099/2000000000000000",
++    "multi_cta_ded_wrap_diag_u32": 2147483682,
++    "multi_cta_ded_wrap_packed_u32": 4294901774,
++    "multi_cta_sec_carry_diag_u32": 2147483669,
++    "multi_cta_sec_carry_packed_u32": 131071,
 +    "overflow_ded70000_diag_u32": 2147483682,
 +    "overflow_ded70000_packed_u32": 4294901772,
 +    "overflow_sec70000_diag_u32": 2147483669,
@@ -1651,79 +1794,79 @@ index 0000000..709c803
 +    "sec16_packed_u32": 16,
 +    "sec16_sec_count": 16,
 +    "sec16_sys_atomics": 1,
-+    "standalone_head_folded1k_us_q": "1424561/1000000",
-+    "standalone_head_overhead_us_q": "2082/15625",
-+    "standalone_head_unfolded_us_q": "1291313/1000000",
++    "standalone_head_folded1k_us_q": "1425187/1000000",
++    "standalone_head_overhead_us_q": "267/2000",
++    "standalone_head_unfolded_us_q": "1291687/1000000",
 +    "storms": [
 +      {
 +        "atomic_reduction_ratio_q": "0/1",
 +        "expected_ded": 0,
 +        "expected_sec": 0,
-+        "latency_speedup_q": "86355/86632",
++        "latency_speedup_q": "21770688/21489751",
 +        "rate_pct": 0,
 +        "smem_ded": 0,
 +        "smem_sec": 0,
 +        "smem_sys_atomics": 0,
-+        "smem_us_per_tok_q": "10829/500",
++        "smem_us_per_tok_q": "21489751/1000000",
 +        "warp_ded": 0,
 +        "warp_sec": 0,
 +        "warp_sys_atomics": 0,
-+        "warp_us_per_tok_q": "17271/800"
++        "warp_us_per_tok_q": "340167/15625"
 +      },
 +      {
 +        "atomic_reduction_ratio_q": "55/1",
 +        "expected_ded": 17,
 +        "expected_sec": 55,
-+        "latency_speedup_q": "69678999/29013500",
++        "latency_speedup_q": "6235743/907550",
 +        "rate_pct": 1,
 +        "smem_ded": 17,
 +        "smem_sec": 55,
 +        "smem_sys_atomics": 1,
-+        "smem_us_per_tok_q": "58027/2000",
++        "smem_us_per_tok_q": "127057/4000",
 +        "warp_ded": 17,
 +        "warp_sec": 55,
 +        "warp_sys_atomics": 55,
-+        "warp_us_per_tok_q": "69678999/1000000"
++        "warp_us_per_tok_q": "43650201/200000"
 +      },
 +      {
 +        "atomic_reduction_ratio_q": "185/1",
 +        "expected_ded": 162,
 +        "expected_sec": 459,
-+        "latency_speedup_q": "166014001/32736946",
++        "latency_speedup_q": "174821615/17931251",
 +        "rate_pct": 10,
 +        "smem_ded": 162,
 +        "smem_sec": 459,
 +        "smem_sys_atomics": 1,
-+        "smem_us_per_tok_q": "16368473/500000",
++        "smem_us_per_tok_q": "17931251/500000",
 +        "warp_ded": 162,
 +        "warp_sec": 459,
 +        "warp_sys_atomics": 185,
-+        "warp_us_per_tok_q": "166014001/1000000"
++        "warp_us_per_tok_q": "34964323/100000"
 +      },
 +      {
 +        "atomic_reduction_ratio_q": "192/1",
 +        "expected_ded": 1498,
 +        "expected_sec": 4646,
-+        "latency_speedup_q": "174354002/37136491",
++        "latency_speedup_q": "368291497/39973751",
 +        "rate_pct": 100,
 +        "smem_ded": 1498,
 +        "smem_sec": 4646,
 +        "smem_sys_atomics": 1,
-+        "smem_us_per_tok_q": "37136491/1000000",
++        "smem_us_per_tok_q": "39973751/1000000",
 +        "warp_ded": 1498,
 +        "warp_sec": 4646,
 +        "warp_sys_atomics": 192,
-+        "warp_us_per_tok_q": "87177001/500000"
++        "warp_us_per_tok_q": "368291497/1000000"
 +      }
 +    ]
 +  },
 +  "source_bindings": {
 +    "bench_cu_path": "cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu",
-+    "bench_cu_sha256": "75d44070ca9fcc1e50e15e79789eaaf1831258999b66a33000fdddce19d1bd45",
++    "bench_cu_sha256": "7a647bf7ffa7b61aa67ee2ca44288c184ca31ef0c70735fd35adfd753b89b67f",
 +    "kernel_cu_path": "cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu",
-+    "kernel_cu_sha256": "1df85987589704ac34b05d17552732534be4ae0389a1854ca1e7d1422f785ff8",
++    "kernel_cu_sha256": "80f983ef9cf71f78a4735cf60c30662eabce3ef77da9c2f4b94824cf9aa6fc23",
 +    "ptxas_receipt_path": "receipts/smem_canary_folded_fwht_ptxas_receipt.json",
-+    "ptxas_receipt_sha256": "73ab6ed0885ef91d5d9b80a4c428c312c2eb4890018eddec734dfd03f38fa84e"
++    "ptxas_receipt_sha256": "9eb4969632caadc3b08c17b06e8652273fd948e8d44b9b0d5e012cfeca21ddcb"
 +  },
 +  "utf8_bpb_study": {
 +    "arm1_upper_half_grad_norm_q": "0/1",
@@ -1909,7 +2052,7 @@ index 0000000..709c803
 +    "eval_chunks": 64,
 +    "n_heads": 16,
 +    "n_layers": 4,
-+    "scope_note": "Controlled 5-arm x 3-seed iso-budget UTF-8 byte-LM evaluation (external UTF-8 corpus binary not checked into this kernel repo; arm3 vs arm2b difference of -0.0042 BPB across 2/3 seeds is a practical statistical tie).",
++    "scope_note": "Controlled 5-arm x 3-seed iso-budget UTF-8 byte-LM evaluation (external UTF-8 corpus binary not checked into this kernel repo). Gate G2 tests arm3 < arm1 and arm3 < arm2 on all 3 seeds plus standalone head overhead <= 0.5 us/tok; arm2b (1 scalar) is an un-gated attribution control showing a -0.0042 BPB tie across 2/3 seeds. Only arm3 applies an explicit FP16 head-weight round-trip vs BF16 (fp16_quant_bpb_diff_q > 0); the other arms evaluate identical BF16 head weights (fp16_quant_bpb_diff_q = 0/1).",
 +    "seeds": [
 +      42,
 +      137,
@@ -1923,10 +2066,10 @@ index 0000000..709c803
 +}
 diff --git a/verify/test_smem_canary_folded_fwht_r5.py b/verify/test_smem_canary_folded_fwht_r5.py
 new file mode 100644
-index 0000000..c700de0
+index 0000000..79d0ea8
 --- /dev/null
 +++ b/verify/test_smem_canary_folded_fwht_r5.py
-@@ -0,0 +1,459 @@
+@@ -0,0 +1,530 @@
 +#!/usr/bin/env python3
 +"""Causality, Tamper-Refusal, Pure-Q AST, & Energy-Policy Test Suite for CTA-SMEM Canary & Folded FWHT.
 +
@@ -1968,26 +2111,41 @@ index 0000000..c700de0
 +    def test_01_hardened_pure_q_ast_audit_and_negatives(self) -> None:
 +        src = VERIFY_DIR.joinpath("verify_smem_canary_folded_fwht.py").read_text(encoding="utf-8")
 +        vh.verify_pure_q_ast(src)
-+        vh.verify_pure_q_ast("x = getattr(obj, 'ok')\n")
++        vh.verify_pure_q_ast("from fractions import Fraction\nx = Fraction(1, 2)\n")
 +
 +        for code, bad_code in (
++            ("AST_SYNTAX_ERROR", "def (\n"),
 +            ("AST_DIV_FORBIDDEN", "x = 1 / 2\n"),
++            ("AST_DIV_FORBIDDEN", "x /= 2\n"),
 +            ("AST_POW_FORBIDDEN", "x = 2 ** -1\n"),
++            ("AST_BARE_ASSERT", "assert True\n"),
 +            ("AST_FLOAT_LITERAL", "x = 1.5\n"),
 +            ("AST_FLOAT_LITERAL", "x = 1j\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import math\n"),
 +            ("AST_FORBIDDEN_IMPORT", "import decimal\n"),
++            ("AST_FORBIDDEN_IMPORT", "import fractions\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from math import sqrt\n"),
 +            ("AST_FORBIDDEN_IMPORT", "from importlib import import_module\n"),
++            ("AST_RELATIVE_IMPORT", "from . import helper\n"),
++            ("AST_RELATIVE_IMPORT", "from .foo import bar\n"),
++            ("AST_WILDCARD_IMPORT", "from os import *\n"),
++            ("AST_FRACTION_ALIAS", "from fractions import Fraction as F\n"),
++            ("AST_FRACTION_ALIAS", "from fractions import gcd\n"),
 +            ("AST_FORBIDDEN_NAME", "x = float(1)\n"),
 +            ("AST_FORBIDDEN_NAME", "x = pow(2, -1)\n"),
 +            ("AST_FORBIDDEN_NAME", "x = __import__('math')\n"),
++            ("AST_FORBIDDEN_NAME", "k = 'float'\nx = getattr(__builtins__, k)(1)\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = Fraction.from_float(1)\n"),
++            ("AST_FORBIDDEN_ATTR", "x = (1).__truediv__(2)\n"),
++            ("AST_FORBIDDEN_ATTR", "import sys\nm = sys.modules['math']\n"),
 +            ("AST_FORBIDDEN_ATTR", "x = b.float(1)\n"),
 +            ("AST_FRACTION_ARGS", "x = Fraction(1)\n"),
 +            ("AST_FRACTION_ARGS", "x = Fraction(1, 2, k=3)\n"),
++            ("AST_FRACTION_ARGS", "x = mod.Fraction('1.5')\n"),
 +            ("AST_FRACTION_STR", "x = Fraction('1', 2)\n"),
-+            ("AST_GETATTR_ESCAPE", "x = getattr(obj, 'float')\n"),
++            ("AST_FRACTION_STR", "x = Fraction(b'1', 2)\n"),
++            ("AST_FRACTION_STR", "x = Fraction(f'{1}', 2)\n"),
++            ("AST_FRACTION_STR", "x = mod.Fraction('1', 2)\n"),
 +        ):
 +            self.assertCode(code, vh.verify_pure_q_ast, bad_code)
 +
@@ -2020,7 +2178,7 @@ index 0000000..c700de0
 +                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
 +            )
 +
-+        # Reference 61 bad + extended RAPL/NVML/nvidia-smi/tok-per-J/mAh/format-control corpus
++        # Reference 61 + extended RAPL/NVML/nvidia-smi/j-tok/NUL/stock-power/space-unit corpus (83 bad)
 +        bad_values = (
 +            "45.2 W", "45W", "45.2 W.", "45.2W!", "W?", "[W]", "45.2\u00d7W", "45.2-W", "45.2 [W]",
 +            "W: 45.2", "W=45.2", "45.2 kilowatts", "45.2\u200bW", "45.2 k\u200bW", "5 GW", "5 TW",
@@ -2035,6 +2193,8 @@ index 0000000..c700de0
 +            "measured with RAPL", "nvml query", "nvidia-smi draw", "10 tok/J", "tokens per joule",
 +            "50 tok/kWh", "score per watt", "500 mAh", "45\u200cW", "45\u200dW", "45\u2060W",
 +            "45\ufeffW", "45\u00adW",
++            "j/tok", "1 j/ tok", "tokens_per_joule", "x_nvml_y", "wa\u0000tt",
++            "45.0% of stock power", "energy per token", "power-savings", "W 45.2",
 +        )
 +        good_values = (
 +            "5 ms", "latency 12", "70 C", "78\u00b0C", "70/78/85 C knees", "5 C deadband",
@@ -2047,7 +2207,7 @@ index 0000000..c700de0
 +            "q4-w3", "W-2", "W12", "kW12", "bench w/ perf counters", "taskset -c 3 w/ 5 reps",
 +            "12 ms/tok", "sm_clock 2100 MHz", "0.9 V", "1024 MiB/s",
 +        )
-+        self.assertEqual(len(bad_values), 74)
++        self.assertEqual(len(bad_values), 83)
 +        self.assertEqual(len(good_values), 50)
 +        for bad in bad_values:
 +            self.assertTrue(vh.is_forbidden_energy_value(bad), f"must reject {bad!r}")
@@ -2058,7 +2218,7 @@ index 0000000..c700de0
 +            vh.has_forbidden_energy_claim(
 +                {
 +                    "energy_power_status": vh.ENERGY_POLICY_STATUS,
-+                    "kernels": {vh.FOLDED_CELL_SYMBOL: {"registers": 54}},
++                    "kernels": {vh.FOLDED_CELL_SYMBOL: {"registers": 55}},
 +                    "ok": list(good_values),
 +                    "t": ("sm_86",),
 +                    "f": frozenset({"1024 B"}),
@@ -2088,6 +2248,8 @@ index 0000000..c700de0
 +        sec_o = vh.verify_secded_and_smem_packer_oracle()
 +        self.assertEqual(sec_o["sec_healed"], 16)
 +        self.assertEqual(sec_o["ded_caught"], 120)
++        self.assertEqual(sec_o["multi_cta_sec_carry_packed_u32"], 0x0001FFFF)
++        self.assertEqual(sec_o["multi_cta_ded_wrap_packed_u32"], 0xFFFF000E)
 +        fw_o = vh.verify_fwht256_fold_oracle()
 +        self.assertEqual(fw_o["prefix_upper_half_delta_l1"], 0)
 +        self.assertGreater(fw_o["fold1k_upper_half_delta_l1"], 0)
@@ -2098,15 +2260,17 @@ index 0000000..c700de0
 +        self.assertCode("BAD_DATA11", vh.a16_encode_u16, True)
 +        self.assertCode("BAD_W16", vh.a16_syndrome_u5, -1)
 +        self.assertCode("BAD_W16", vh.a16_syndrome_u5, 65536)
-+        self.assertCode("BAD_PACK_ARGS", vh.pack_sec_ded_fail_closed_int, -1, 0, 0)
-+        self.assertCode("BAD_PACK_ARGS", vh.pack_sec_ded_fail_closed_int, 0, -1, 0)
-+        self.assertCode("BAD_PACK_ARGS", vh.pack_sec_ded_fail_closed_int, 0, 0, -1)
-+        self.assertCode("BAD_PACK_ARGS", vh.pack_sec_ded_fail_closed_int, 0, 0, 0x100000000)
-+        self.assertCode("BAD_PACK_ARGS", vh.pack_sec_ded_fail_closed_int, True, 0, 0)
-+        pk_max, dg_max = vh.pack_sec_ded_fail_closed_int(0xFFFF, 0xFFFF, 0x10)
++        self.assertCode("BAD_PACK_ARGS", vh.sat_add_packed_int, -1, 0, 0, 0)
++        self.assertCode("BAD_PACK_ARGS", vh.sat_add_packed_int, 0x100000000, 0, 0, 0)
++        self.assertCode("BAD_PACK_ARGS", vh.sat_add_packed_int, 0, -1, 0, 0)
++        self.assertCode("BAD_PACK_ARGS", vh.sat_add_packed_int, 0, 0, -1, 0)
++        self.assertCode("BAD_PACK_ARGS", vh.sat_add_packed_int, 0, 0, 0, -1)
++        self.assertCode("BAD_PACK_ARGS", vh.sat_add_packed_int, 0, 0, 0, 0x100000000)
++        self.assertCode("BAD_PACK_ARGS", vh.sat_add_packed_int, True, 0, 0, 0)
++        pk_max, dg_max = vh.sat_add_packed_int(0, 0xFFFF, 0xFFFF, 0x10)
 +        self.assertEqual(pk_max, 0xFFFFFFFF)
 +        self.assertEqual(dg_max, 0x10)
-+        pk_ovf_both, dg_ovf_both = vh.pack_sec_ded_fail_closed_int(70000, 5, 0x10)
++        pk_ovf_both, dg_ovf_both = vh.sat_add_packed_int(0, 70000, 5, 0x10)
 +        self.assertEqual(pk_ovf_both, (5 << 16) | 0xFFFF)
 +        self.assertEqual(dg_ovf_both, 0x80000010)
 +        self.assertCode("BAD_FWHT_LEN", vh.fwht256_bent4_int, [0] * 16)
@@ -2136,32 +2300,52 @@ index 0000000..c700de0
 +        self.assertCode(
 +            "ORACLE_PACK_CLEAN",
 +            vh.verify_secded_and_smem_packer_oracle,
-+            pack_fn=lambda s, d, g: (1, 0) if s == 0 and d == 0 else vh.pack_sec_ded_fail_closed_int(s, d, g),
++            sat_add_fn=lambda o, s, d, g: (1, 0) if o == 0 and s == 0 and d == 0 else vh.sat_add_packed_int(o, s, d, g),
 +        )
 +        self.assertCode(
 +            "ORACLE_PACK_CLEAN",
 +            vh.verify_secded_and_smem_packer_oracle,
-+            pack_fn=lambda s, d, g: (0, 1) if s == 0 and d == 0 else vh.pack_sec_ded_fail_closed_int(s, d, g),
++            sat_add_fn=lambda o, s, d, g: (0, 1) if o == 0 and s == 0 and d == 0 else vh.sat_add_packed_int(o, s, d, g),
 +        )
 +        self.assertCode(
 +            "ORACLE_PACK_OVF_SEC",
 +            vh.verify_secded_and_smem_packer_oracle,
-+            pack_fn=lambda s, d, g: (0, 0x80000015) if s == 70000 else vh.pack_sec_ded_fail_closed_int(s, d, g),
++            sat_add_fn=lambda o, s, d, g: (0, 0x80000015) if s == 70000 else vh.sat_add_packed_int(o, s, d, g),
 +        )
 +        self.assertCode(
 +            "ORACLE_PACK_OVF_SEC",
 +            vh.verify_secded_and_smem_packer_oracle,
-+            pack_fn=lambda s, d, g: (((1 << 16) | 0xFFFF), 0) if s == 70000 else vh.pack_sec_ded_fail_closed_int(s, d, g),
++            sat_add_fn=lambda o, s, d, g: (((1 << 16) | 0xFFFF), 0) if s == 70000 else vh.sat_add_packed_int(o, s, d, g),
 +        )
 +        self.assertCode(
 +            "ORACLE_PACK_OVF_DED",
 +            vh.verify_secded_and_smem_packer_oracle,
-+            pack_fn=lambda s, d, g: (0, 0x80000022) if d == 70000 else vh.pack_sec_ded_fail_closed_int(s, d, g),
++            sat_add_fn=lambda o, s, d, g: (0, 0x80000022) if d == 70000 else vh.sat_add_packed_int(o, s, d, g),
 +        )
 +        self.assertCode(
 +            "ORACLE_PACK_OVF_DED",
 +            vh.verify_secded_and_smem_packer_oracle,
-+            pack_fn=lambda s, d, g: (((0xFFFF << 16) | 12), 0) if d == 70000 else vh.pack_sec_ded_fail_closed_int(s, d, g),
++            sat_add_fn=lambda o, s, d, g: (((0xFFFF << 16) | 12), 0) if d == 70000 else vh.sat_add_packed_int(o, s, d, g),
++        )
++        self.assertCode(
++            "ORACLE_MULTI_CTA_SEC",
++            vh.verify_secded_and_smem_packer_oracle,
++            sat_add_fn=lambda o, s, d, g: (0, 0x80000015) if o == 40000 and s == 40000 else vh.sat_add_packed_int(o, s, d, g),
++        )
++        self.assertCode(
++            "ORACLE_MULTI_CTA_SEC",
++            vh.verify_secded_and_smem_packer_oracle,
++            sat_add_fn=lambda o, s, d, g: (((1 << 16) | 0xFFFF), 0) if o == 40000 and s == 40000 else vh.sat_add_packed_int(o, s, d, g),
++        )
++        self.assertCode(
++            "ORACLE_MULTI_CTA_DED",
++            vh.verify_secded_and_smem_packer_oracle,
++            sat_add_fn=lambda o, s, d, g: (14, 0x80000022) if o == ((0x8000 << 16) | 7) and d == 0x8000 else vh.sat_add_packed_int(o, s, d, g),
++        )
++        self.assertCode(
++            "ORACLE_MULTI_CTA_DED",
++            vh.verify_secded_and_smem_packer_oracle,
++            sat_add_fn=lambda o, s, d, g: (((0xFFFF << 16) | 14), 0) if o == ((0x8000 << 16) | 7) and d == 0x8000 else vh.sat_add_packed_int(o, s, d, g),
 +        )
 +        self.assertCode("ORACLE_PARSEVAL_FAIL", vh.verify_fwht256_fold_oracle, fwht_fn=lambda u: [0] * 256)
 +        call_n = {"n": 0}
@@ -2202,6 +2386,7 @@ index 0000000..c700de0
 +            ("PTXAS_SHA_MISMATCH", False, lambda d: d.__setitem__("arch", "sm_90")),
 +            ("PTXAS_ARCH", True, lambda d: d.__setitem__("arch", "sm_90")),
 +            ("PTXAS_FLAGS", True, lambda d: d.__setitem__("compile_flags", "-O0")),
++            ("PTXAS_NVCC", True, lambda d: d.__setitem__("nvcc_version", "")),
 +            ("PTXAS_CU_PATH", True, lambda d: d.__setitem__("cu_path", "wrong.cu")),
 +            ("PTXAS_CU_SHA", True, lambda d: d.__setitem__("cu_sha256", "bad")),
 +            ("PTXAS_KERNELS", True, lambda d: d.__setitem__("kernels", {})),
@@ -2211,6 +2396,8 @@ index 0000000..c700de0
 +            ("PTXAS_FIELD_TYPE", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("registers", -1)),
 +            ("PTXAS_FIELD_TYPE", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("registers", True)),
 +            ("PTXAS_KERNEL_SPEC", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("registers", 20)),
++            ("PTXAS_KERNEL_SPEC", True, lambda d: d["kernels"][vh.FOLDED_CELL_SYMBOL].__setitem__("atom_cas_sys_insns", 0)),
++            ("PTXAS_KERNEL_SPEC", True, lambda d: d["kernels"][vh.FOLDED_CELL_SYMBOL].__setitem__("red_or_sys_insns", 0)),
 +            ("PTXAS_KERNEL_SPEC", True, lambda d: d["kernels"][vh.FOLDED_CELL_SYMBOL].__setitem__("atoms_smem_insns", 2)),
 +            ("PTXAS_SPILL_FAIL", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("spill_store_bytes", 4)),
 +            ("PTXAS_SPILL_FAIL", True, lambda d: d["kernels"][vh.FOLDED_HEAD_SYMBOL].__setitem__("stack_bytes", 8)),
@@ -2237,6 +2424,9 @@ index 0000000..c700de0
 +            ("RESULTS_SHA_FORMAT", False, lambda d: d.__setitem__("result_sha256", "bad")),
 +            ("RESULTS_SHA_MISMATCH", False, lambda d: d.__setitem__("verdict", "FALSIFIED")),
 +            ("RESULTS_HARDWARE", True, lambda d: d["hardware"].__setitem__("host_native_atomic_supported", 0)),
++            ("RESULTS_HARDWARE", True, lambda d: d["hardware"].__setitem__("sm", "9.0")),
++            ("RESULTS_HARDWARE", True, lambda d: d["hardware"].__setitem__("nvcc_version", "other")),
++            ("RESULTS_HARDWARE", True, lambda d: d["hardware"].__setitem__("device", "")),
 +            ("RESULTS_BINDINGS", True, lambda d: d.__setitem__("source_bindings", [])),
 +            ("RESULTS_BINDING_PATHS", True, lambda d: d["source_bindings"].__setitem__("kernel_cu_path", "wrong.cu")),
 +            ("RESULTS_CU_BIND", True, lambda d: d["source_bindings"].__setitem__("kernel_cu_sha256", "0" * 64)),
@@ -2256,15 +2446,23 @@ index 0000000..c700de0
 +            ("RESULTS_STORM_SPEEDUP_MISMATCH", True, lambda d: d["silicon_parity_and_canary"]["storms"][1].__setitem__("latency_speedup_q", "99/1")),
 +            ("RESULTS_STORM_RATES", True, lambda d: d["silicon_parity_and_canary"]["storms"][3].__setitem__("rate_pct", 50)),
 +            ("RESULTS_BPB", True, lambda d: d.__setitem__("utf8_bpb_study", [])),
++            ("RESULTS_BPB_META", True, lambda d: d["utf8_bpb_study"].__setitem__("seeds", [42, 137, 999])),
++            ("RESULTS_BPB_META", True, lambda d: d["utf8_bpb_study"].__setitem__("d_model", 256)),
++            ("RESULTS_BPB_META", True, lambda d: d["utf8_bpb_study"].__setitem__("eval_bytes", 1024)),
++            ("RESULTS_BPB_META", True, lambda d: d["utf8_bpb_study"].__setitem__("tokens_per_seed", 1)),
 +            ("RESULTS_ARMS", True, lambda d: d["utf8_bpb_study"].__setitem__("arms", {})),
 +            ("RESULTS_BUT_BOUND", True, lambda d: d["utf8_bpb_study"].__setitem__("butterfly_vs_matrix_fp64_max_err_q", "1/10")),
 +            ("RESULTS_GRAD_ROUTING", True, lambda d: d["utf8_bpb_study"].__setitem__("arm1_upper_half_grad_norm_q", "1/10")),
 +            ("RESULTS_GRAD_ROUTING", True, lambda d: d["utf8_bpb_study"].__setitem__("arm3_upper_half_grad_norm_q", "0/1")),
 +            ("RESULTS_ARM_TYPE", True, lambda d: d["utf8_bpb_study"]["arms"].__setitem__("arm1_prefix_fwht", [])),
 +            ("RESULTS_ARM_BYTES", True, lambda d: d["utf8_bpb_study"]["arms"]["arm3_learned_1kib_fp16_fold_fwht"].__setitem__("head_fp16_bytes", 2048)),
++            ("RESULTS_ARM_BYTES", True, lambda d: d["utf8_bpb_study"]["arms"]["arm1_prefix_fwht"].__setitem__("total_params", 0)),
 +            ("RESULTS_ARM_SEEDS", True, lambda d: d["utf8_bpb_study"]["arms"]["arm1_prefix_fwht"].__setitem__("seeds", [])),
 +            ("RESULTS_SEED_ROW", True, lambda d: d["utf8_bpb_study"]["arms"]["arm1_prefix_fwht"]["seeds"].__setitem__(0, "bad")),
++            ("RESULTS_SEED_ROW", True, lambda d: d["utf8_bpb_study"]["arms"]["arm1_prefix_fwht"]["seeds"][0].__setitem__("eval_tokens", 100)),
++            ("RESULTS_SEED_ORDER", True, lambda d: d["utf8_bpb_study"]["arms"]["arm1_prefix_fwht"]["seeds"][0].__setitem__("seed", 99)),
 +            ("RESULTS_SEED_BPB_POS", True, lambda d: d["utf8_bpb_study"]["arms"]["arm1_prefix_fwht"]["seeds"][0].__setitem__("eval_bpb_q", "0/1")),
++            ("RESULTS_SEED_BPB_POS", True, lambda d: d["utf8_bpb_study"]["arms"]["arm1_prefix_fwht"]["seeds"][0].__setitem__("train_wall_s_q", "0/1")),
 +            ("RESULTS_SEED_QDIFF_MISMATCH", True, lambda d: d["utf8_bpb_study"]["arms"]["arm3_learned_1kib_fp16_fold_fwht"]["seeds"][0].__setitem__("fp16_quant_bpb_diff_q", "1/2")),
 +            ("RESULTS_ARM3_RMS_POS", True, lambda d: d["utf8_bpb_study"]["arms"]["arm3_learned_1kib_fp16_fold_fwht"]["seeds"][0].__setitem__("alpha_rms_q", "0/1")),
 +            ("RESULTS_MEAN_MISMATCH", True, lambda d: d["utf8_bpb_study"]["arms"]["arm1_prefix_fwht"].__setitem__("mean_eval_bpb_q", "99/1")),
@@ -2303,14 +2501,25 @@ index 0000000..c700de0
 +        ptx_spill = copy.deepcopy(ptx)
 +        ptx_spill["nonzero_spill_kernels"] = 1
 +        self.assertCode("RESULTS_GATES_MISMATCH", vh.verify_results_receipt, res, ptx_spill)
-+        r_bad_storm = copy.deepcopy(res)
-+        r_bad_storm["silicon_parity_and_canary"]["storms"][1]["smem_sec"] = 0
-+        r_bad_storm = _resign(r_bad_storm, "result_sha256")
-+        self.assertCode("RESULTS_GATES_MISMATCH", vh.verify_results_receipt, r_bad_storm, ptx)
-+        r_bad_ovf_low = copy.deepcopy(res)
-+        r_bad_ovf_low["silicon_parity_and_canary"]["overflow_sec70000_diag_u32"] = 0x80000000
-+        r_bad_ovf_low = _resign(r_bad_ovf_low, "result_sha256")
-+        self.assertCode("RESULTS_GATES_MISMATCH", vh.verify_results_receipt, r_bad_ovf_low, ptx)
++
++        # Pin sec16_packed_u32, ded120_packed_u32, multi-CTA overflow probes, and smem_sys_atomics == 1 on nonzero storms
++        for mut in (
++            lambda d: d["silicon_parity_and_canary"].__setitem__("sec16_packed_u32", 0),
++            lambda d: d["silicon_parity_and_canary"].__setitem__("ded120_packed_u32", 0),
++            lambda d: d["silicon_parity_and_canary"].__setitem__("overflow_sec70000_diag_u32", 0x80000000),
++            lambda d: d["silicon_parity_and_canary"].__setitem__("multi_cta_sec_carry_packed_u32", 0),
++            lambda d: d["silicon_parity_and_canary"].__setitem__("multi_cta_ded_wrap_packed_u32", 14),
++            lambda d: d["silicon_parity_and_canary"]["storms"][1].__setitem__("smem_sec", 0),
++            lambda d: d["silicon_parity_and_canary"]["storms"][1].__setitem__("warp_sec", 0),
++            lambda d: (
++                d["silicon_parity_and_canary"]["storms"][1].__setitem__("smem_sys_atomics", 0),
++                d["silicon_parity_and_canary"]["storms"][1].__setitem__("atomic_reduction_ratio_q", "0/1"),
++            ),
++        ):
++            r_bad = copy.deepcopy(res)
++            mut(r_bad)
++            r_bad = _resign(r_bad, "result_sha256")
++            self.assertCode("RESULTS_GATES_MISMATCH", vh.verify_results_receipt, r_bad, ptx)
 +
 +        r_partial = copy.deepcopy(res)
 +        r_partial["silicon_parity_and_canary"]["clean_sys_atomics"] = 1
@@ -2331,9 +2540,14 @@ index 0000000..c700de0
 +    def test_05_cli_and_on_disk_raw_byte_tamper_handling(self) -> None:
 +        buf = io.StringIO()
 +        with contextlib.redirect_stdout(buf):
-+            self.assertEqual(vh.main(["--check", "--json"]), 0)
++            self.assertEqual(vh.main(["--check", "--require-verdict", "CONFIRMED", "--json"]), 0)
 +        parsed = json.loads(buf.getvalue())
 +        self.assertEqual(parsed["status"], "PASS")
++
++        err_v = io.StringIO()
++        with contextlib.redirect_stderr(err_v):
++            self.assertEqual(vh.main(["--check", "--require-verdict", "PARTIAL"]), 2)
++        self.assertEqual(json.loads(err_v.getvalue())["code"], "VERDICT_REQUIREMENT_FAILED")
 +
 +        buf2 = io.StringIO()
 +        with contextlib.redirect_stdout(buf2):
@@ -2388,10 +2602,10 @@ index 0000000..c700de0
 +    unittest.main()
 diff --git a/verify/verify_smem_canary_folded_fwht.py b/verify/verify_smem_canary_folded_fwht.py
 new file mode 100644
-index 0000000..978582f
+index 0000000..e002a93
 --- /dev/null
 +++ b/verify/verify_smem_canary_folded_fwht.py
-@@ -0,0 +1,886 @@
+@@ -0,0 +1,990 @@
 +#!/usr/bin/env python3
 +"""Pure-Q / Pure-Z Fail-Closed Verifier for Ampere sm_86 CTA-SMEM Canary & Folded FWHT Head.
 +
@@ -2400,17 +2614,21 @@ index 0000000..978582f
 +     on-disk SHA-256 bindings across both CUDA sources and both JSON receipts (zero
 +     unbound external hashes; fails closed on any 1-byte tamper, duplicate key, extra
 +     key, whitespace/key-order edit, or trailing byte).
-+  2. Built-in pure-Q AST self-audit banning ast.Div, ast.Pow, float/complex constants,
-+     float-producing imports/ImportFrom, builtins/getattr float escapes, and Fraction(str).
-+  3. sm_86 ptxas & cuobjdump SASS zero-spill / exact register, barrier, SMEM, RED_SYS,
-+     ST_SYS, and ATOMS_SMEM receipt verification (5/5 kernels, 0 B spills, 0 LDL/STL).
-+  4. Exact pure-Z [16,11,4] SECDED (16/16 SEC + 120/120 DED), fail-closed overflow packer,
-+     and FWHT_256 x bent4 Parseval/gradient-routing oracles.
++  2. Built-in pure-Q AST self-audit banning ast.Div, ast.Pow, ast.Assert, float/complex
++     constants, float-producing imports/relative imports/wildcard imports, dunder float
++     escapes (__truediv__, sys.modules, getattr, __builtins__), and aliased/str Fraction.
++  3. sm_86 ptxas & cuobjdump SASS zero-spill / exact register, barrier, SMEM,
++     ATOMG.E.CAS.STRONG.SYS, RED.E.OR.STRONG.SYS, and ATOMS_SMEM receipt verification
++     (5/5 kernels, 0 B spills, 0 LDL/STL, --Werror all-warnings).
++  4. Exact pure-Z [16,11,4] SECDED (16/16 SEC + 120/120 DED), single-CTA and multi-CTA
++     per-lane saturating CAS accumulator oracle (zero SEC->DED carry, zero DED bit-31
++     wrap-to-zero), and FWHT_256 x bent4 Parseval/gradient-routing oracles.
 +  5. Exact pure-Q recomputation of head overhead, exact storm speedup (warp_us / smem_us),
-+     exact FP16 quantization delta (abs(fp16 - bf16)), 5-arm x 3-seed UTF-8 BPB means/deltas,
-+     gates G1/G2/G3, and overall verdict.
++     exact FP16 quantization delta (abs(fp16 - bf16)), 5-arm x 3-seed UTF-8 BPB means/deltas
++     with strict seed alignment, gates G1/G2/G3, and overall verdict (--require-verdict).
 +  6. Fail-closed uncontrolled-laptop energy/power telemetry guard (rejecting W/J/Wh/TDP,
-+     RAPL, NVML, nvidia-smi, tok/J, per watt, mAh, homoglyphs, and invisible format marks).
++     RAPL, NVML, nvidia-smi, j/tok, tok/J, per watt, energy per token, stock power,
++     power-savings, mAh, homoglyphs, NUL/control chars, and invisible format marks).
 +
 +SPDX-License-Identifier: Apache-2.0
 +"""
@@ -2434,7 +2652,8 @@ index 0000000..978582f
 +SCHEMA_VERIFY = "silikernels.sm86.smem_canary_folded_fwht_verification.v1"
 +ENERGY_POLICY_STATUS = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"
 +EXPECTED_COMPILE_FLAGS = (
-+    "-O3 -std=c++17 -arch=sm_86 --ptxas-options=-v --shared -Xcompiler -fPIC,-Wall,-Wextra,-Werror"
++    "-O3 -std=c++17 -arch=sm_86 --ptxas-options=-v --Werror all-warnings "
++    "--shared -Xcompiler -fPIC,-Wall,-Wextra,-Werror"
 +)
 +
 +KERNEL_CU_REL = "cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu"
@@ -2454,10 +2673,10 @@ index 0000000..978582f
 +UNFOLDED_HEAD_SYMBOL = "_ZN22holosphere_smem_canary32holosphere_lm_head_unfolded_sm86EPKfPff"
 +OVERFLOW_PROBE_SYMBOL = "_ZN22holosphere_smem_canary42holosphere_smem_canary_overflow_probe_sm86EjjjPjS0_"
 +
-+# Exact expected (registers, barriers, smem_bytes, red_sys_insns, st_sys_insns, atoms_smem_insns)
++# Exact expected (registers, barriers, smem_bytes, atom_cas_sys_insns, red_or_sys_insns, atoms_smem_insns)
 +_EXPECTED_KERNEL_SPECS: Dict[str, Tuple[int, int, int, int, int, int]] = {
-+    FOLDED_CELL_SYMBOL: (54, 1, 14004, 1, 1, 3),
-+    UNFOLDED_CELL_SYMBOL: (54, 1, 13992, 1, 1, 0),
++    FOLDED_CELL_SYMBOL: (55, 1, 14004, 1, 1, 3),
++    UNFOLDED_CELL_SYMBOL: (56, 1, 13992, 1, 1, 0),
 +    FOLDED_HEAD_SYMBOL: (19, 1, 4096, 0, 0, 0),
 +    UNFOLDED_HEAD_SYMBOL: (18, 1, 4096, 0, 0, 0),
 +    OVERFLOW_PROBE_SYMBOL: (8, 0, 0, 1, 1, 0),
@@ -2476,7 +2695,7 @@ index 0000000..978582f
 +    {
 +        "stack_bytes", "spill_store_bytes", "spill_load_bytes",
 +        "registers", "barriers", "smem_bytes",
-+        "ldl_insns", "stl_insns", "red_sys_insns", "st_sys_insns", "atoms_smem_insns",
++        "ldl_insns", "stl_insns", "atom_cas_sys_insns", "red_or_sys_insns", "atoms_smem_insns",
 +    }
 +)
 +_RESULTS_KEYS: frozenset[str] = frozenset(
@@ -2502,6 +2721,8 @@ index 0000000..978582f
 +        "ded120_packed_u32", "ded120_sec_count", "ded120_ded_count", "ded120_sys_atomics",
 +        "overflow_sec70000_packed_u32", "overflow_sec70000_diag_u32",
 +        "overflow_ded70000_packed_u32", "overflow_ded70000_diag_u32",
++        "multi_cta_sec_carry_packed_u32", "multi_cta_sec_carry_diag_u32",
++        "multi_cta_ded_wrap_packed_u32", "multi_cta_ded_wrap_diag_u32",
 +        "standalone_head_unfolded_us_q", "standalone_head_folded1k_us_q",
 +        "standalone_head_overhead_us_q", "storms",
 +    }
@@ -2546,11 +2767,24 @@ index 0000000..978582f
 +_ALNUM_TOKEN_RE = re.compile(r"[a-z0-9]+")
 +_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 +
-+_FORBIDDEN_AST_MODULES: frozenset[str] = frozenset(
-+    {"math", "cmath", "decimal", "statistics", "numpy", "scipy", "torch", "operator", "importlib", "builtins"}
++_FORBIDDEN_AST_FROM_MODULES: frozenset[str] = frozenset(
++    {"math", "cmath", "decimal", "statistics", "numpy", "scipy", "torch", "operator", "importlib", "builtins", "ctypes"}
 +)
++_FORBIDDEN_AST_IMPORT_MODULES: frozenset[str] = _FORBIDDEN_AST_FROM_MODULES | frozenset({"fractions"})
 +_FORBIDDEN_AST_NAMES: frozenset[str] = frozenset(
-+    {"float", "complex", "pow", "__import__", "from_float", "from_decimal", "truediv", "itruediv", "eval", "exec"}
++    {
++        "float", "complex", "pow", "__import__", "eval", "exec", "compile",
++        "getattr", "setattr", "globals", "locals", "vars", "builtins", "__builtins__",
++    }
++)
++_FORBIDDEN_AST_ATTRS: frozenset[str] = (_FORBIDDEN_AST_NAMES - frozenset({"compile"})) | frozenset(
++    {
++        "from_float", "from_decimal", "truediv", "itruediv",
++        "__truediv__", "__rtruediv__", "__itruediv__",
++        "__floordiv__", "__rfloordiv__", "__float__", "__complex__",
++        "__pow__", "__rpow__", "__ipow__",
++        "modules", "__dict__", "__subclasses__", "__globals__", "__loader__", "__spec__",
++    }
 +)
 +
 +_FORBIDDEN_ENERGY_KEYS: frozenset[str] = frozenset(
@@ -2574,15 +2808,16 @@ index 0000000..978582f
 +_FORBIDDEN_ENERGY_VALUE_RE = re.compile(
 +    "(?:"
 +    rf"{_ENERGY_NUM}{_ENERGY_SEP}(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}(?![a-z0-9])(?!/\s)"
-+    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}\s*[:=]\s*{_ENERGY_NUM}"
++    rf"|(?<![a-z0-9])(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}\s*(?:[:=]\s*|\s+){_ENERGY_NUM}(?![a-z0-9])"
 +    rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_ENERGY_NUM}"
 +    rf"|^[^a-z0-9]*(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}[^a-z0-9]*$"
-+    r"|\b(?:joules?|watts?|mj|uj|kwh|wh)\s*(?:per|/)\s*tok(?:en)?s?\b"
-+    r"|\btok(?:en)?s?\s*(?:per|/)\s*(?:(?:p|n|u|\u03bc|m|k|g|t)?j|joules?|watts?|wh|kwh|mwh)\b"
-+    r"|\bper\s+(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:watts?|joules?)|w|j)\b"
-+    r"|\b(?:rapl|nvml|nvidia[^a-z0-9]*smi|mah)\b"
-+    r"|\b(?:less|lower|reduced|fewer)\s+(?:in\s+)?(?:energy|power)\b"
-+    r"|\b(?:energy|power)\s+(?:use|usage|reduction|savings?|dropped|consumption)\b"
++    r"|(?:^|[^a-z0-9])(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:joules?|watts?|j|wh)|kwh|mwh|energy|power)[\s_-]*(?:per|/)[\s_-]*tok(?:en)?s?(?:$|[^a-z0-9])"
++    r"|(?:^|[^a-z0-9])tok(?:en)?s?[\s_-]*(?:per|/)[\s_-]*(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:j|joules?|watts?)|wh|kwh|mwh)(?:$|[^a-z0-9])"
++    r"|(?:^|[^a-z0-9])per[\s_-]+(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:watts?|joules?)|w|j)(?:$|[^a-z0-9])"
++    r"|(?:rapl|nvml|nvidia[\s_-]*smi|(?:^|[^a-z0-9])mah(?:$|[^a-z0-9]))"
++    r"|(?:^|[^a-z0-9])(?:less|lower|reduced|fewer)[\s_-]+(?:in[\s_-]+)?(?:energy|power)(?:$|[^a-z0-9])"
++    r"|(?:^|[^a-z0-9])(?:energy|power)[\s_-]+(?:use|usage|reduction|savings?|dropped|consumption)(?:$|[^a-z0-9])"
++    r"|(?:%|percent)[\s_-]+(?:of[\s_-]+)?(?:(?:stock|baseline|nominal|peak|idle|full|total|gpu|cpu)[\s_-]+)?(?:energy|power)(?:$|[^a-z0-9])"
 +    ")"
 +)
 +
@@ -2652,37 +2887,46 @@ index 0000000..978582f
 +
 +
 +def verify_pure_q_ast(source_text: str) -> None:
-+    """Enforce zero-float, zero-ast.Div, zero-ast.Pow, and zero-float-import discipline."""
-+    tree = ast.parse(source_text)
++    """Enforce zero-float, zero-ast.Div, zero-ast.Pow, zero-assert, and zero-escape discipline."""
++    try:
++        tree = ast.parse(source_text)
++    except SyntaxError as exc:
++        raise SmemCanaryVerifyError("AST_SYNTAX_ERROR", str(exc)) from exc
 +    for node in ast.walk(tree):
 +        require_ok(not isinstance(node, ast.Div), "AST_DIV_FORBIDDEN", "ast.Div forbidden")
 +        require_ok(not isinstance(node, ast.Pow), "AST_POW_FORBIDDEN", "ast.Pow forbidden")
++        require_ok(not isinstance(node, ast.Assert), "AST_BARE_ASSERT", "ast.Assert forbidden")
 +        if isinstance(node, ast.Constant):
 +            tname = type(node.value).__name__
-+            require_ok(tname != "float" and tname != "complex", "AST_FLOAT_LITERAL", f"literal {tname}")
++            require_ok(tname not in ("float", "complex"), "AST_FLOAT_LITERAL", f"literal {tname}")
 +        if isinstance(node, ast.Import):
 +            for alias in node.names:
 +                root_mod = alias.name.split(".", 1)[0]
-+                require_ok(root_mod not in _FORBIDDEN_AST_MODULES, "AST_FORBIDDEN_IMPORT", alias.name)
++                require_ok(root_mod not in _FORBIDDEN_AST_IMPORT_MODULES, "AST_FORBIDDEN_IMPORT", alias.name)
 +        if isinstance(node, ast.ImportFrom):
-+            mod = (node.module or "").split(".", 1)[0]
-+            require_ok(mod not in _FORBIDDEN_AST_MODULES, "AST_FORBIDDEN_IMPORT", str(node.module))
++            require_ok(node.level == 0 and node.module is not None, "AST_RELATIVE_IMPORT", "relative import forbidden")
++            mod = node.module.split(".", 1)[0]
++            require_ok(mod not in _FORBIDDEN_AST_FROM_MODULES, "AST_FORBIDDEN_IMPORT", node.module)
++            for alias in node.names:
++                require_ok(alias.name != "*", "AST_WILDCARD_IMPORT", "wildcard import forbidden")
++                if node.module == "fractions":
++                    require_ok(alias.name == "Fraction" and alias.asname is None, "AST_FRACTION_ALIAS", alias.name)
 +        if isinstance(node, ast.Name):
 +            require_ok(node.id not in _FORBIDDEN_AST_NAMES, "AST_FORBIDDEN_NAME", node.id)
 +        if isinstance(node, ast.Attribute):
-+            require_ok(node.attr not in _FORBIDDEN_AST_NAMES, "AST_FORBIDDEN_ATTR", node.attr)
++            require_ok(node.attr not in _FORBIDDEN_AST_ATTRS, "AST_FORBIDDEN_ATTR", node.attr)
 +        if isinstance(node, ast.Call):
-+            if isinstance(node.func, ast.Name) and node.func.id == "Fraction":
++            if (isinstance(node.func, ast.Name) and node.func.id == "Fraction") or (
++                isinstance(node.func, ast.Attribute) and node.func.attr == "Fraction"
++            ):
 +                require_ok(len(node.args) == 2 and not node.keywords, "AST_FRACTION_ARGS", "Fraction requires 2 int args")
 +                for arg in node.args:
-+                    require_ok(not (isinstance(arg, ast.Constant) and type(arg.value) is str), "AST_FRACTION_STR", "Fraction(str) forbidden")
-+            if isinstance(node.func, ast.Name) and node.func.id == "getattr" and len(node.args) >= 2:
-+                a1 = node.args[1]
-+                require_ok(
-+                    not (isinstance(a1, ast.Constant) and type(a1.value) is str and a1.value in _FORBIDDEN_AST_NAMES),
-+                    "AST_GETATTR_ESCAPE",
-+                    "getattr forbidden name",
-+                )
++                    require_ok(
++                        not isinstance(arg, ast.JoinedStr)
++                        and not (isinstance(arg, ast.Constant) and type(arg.value) in (str, bytes)),
++                        "AST_FRACTION_STR",
++                        "Fraction(str) forbidden",
++                    )
 +
 +
 +def canonical_json_bytes(obj: Any) -> bytes:
@@ -2748,7 +2992,7 @@ index 0000000..978582f
 +
 +def _strip_nfkd_marks(raw: str) -> str:
 +    nfkd = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", raw))
-+    return "".join(ch for ch in nfkd if unicodedata.category(ch) not in ("Cf", "Mn"))
++    return "".join(ch for ch in nfkd if unicodedata.category(ch) not in ("Cf", "Mn", "Cc", "Cs", "Co"))
 +
 +
 +def _has_non_ascii_letter(norm: str) -> bool:
@@ -2801,7 +3045,7 @@ index 0000000..978582f
 +
 +
 +# ============================================================================
-+# Pure-Z Exact Algebraic Oracles ([16,11,4] SECDED, CTA-SMEM Packer, FWHT_256)
++# Pure-Z Exact Algebraic Oracles ([16,11,4] SECDED, Saturating CAS, FWHT_256)
 +# ============================================================================
 +
 +def a16_encode_u16(data11: int) -> int:
@@ -2830,29 +3074,43 @@ index 0000000..978582f
 +    return p0 | (p1 << 1) | (p2 << 2) | (p3 << 3) | (p4 << 4)
 +
 +
-+def pack_sec_ded_fail_closed_int(sec_tot: int, ded_tot: int, diag_in: int) -> Tuple[int, int]:
++def sat_add_packed_int(old_packed: int, sec_delta: int, ded_delta: int, diag_in: int) -> Tuple[int, int]:
++    """Exact pure-Z model of silisense_ber_canary_sat_add_sys + monotonic OR diag."""
 +    require_ok(
-+        is_strict_int(sec_tot) and is_strict_int(ded_tot) and is_strict_int(diag_in)
-+        and sec_tot >= 0 and ded_tot >= 0 and 0 <= diag_in <= 0xFFFFFFFF,
++        is_strict_int(old_packed)
++        and is_strict_int(sec_delta)
++        and is_strict_int(ded_delta)
++        and is_strict_int(diag_in)
++        and 0 <= old_packed <= 0xFFFFFFFF
++        and sec_delta >= 0
++        and ded_delta >= 0
++        and 0 <= diag_in <= 0xFFFFFFFF,
 +        "BAD_PACK_ARGS",
-+        "pack_sec_ded_fail_closed_int requires non-negative ints",
++        "sat_add_packed_int requires valid u32/non-negative ints",
 +    )
-+    ovf = sec_tot > 0xFFFF or ded_tot > 0xFFFF
-+    sec_sat = 0xFFFF if sec_tot > 0xFFFF else sec_tot
-+    ded_sat = 0xFFFF if ded_tot > 0xFFFF else ded_tot
++    old_sec = old_packed & 0xFFFF
++    old_ded = old_packed >> 16
++    s_add = 0x10000 if sec_delta > 0xFFFF else sec_delta
++    d_add = 0x10000 if ded_delta > 0xFFFF else ded_delta
++    sec_sum = old_sec + s_add
++    ded_sum = old_ded + d_add
++    ovf_sec = sec_sum > 0xFFFF
++    ovf_ded = ded_sum > 0xFFFF
++    new_sec = 0xFFFF if ovf_sec else sec_sum
++    new_ded = 0xFFFF if ovf_ded else ded_sum
 +    diag_out = diag_in
-+    if ovf:
-+        if ded_sat == 0:
-+            ded_sat = 1
++    if ovf_sec or ovf_ded:
++        if new_ded == 0:
++            new_ded = 1
 +        diag_out |= 0x80000000
-+    return ((ded_sat << 16) | sec_sat, diag_out)
++    return ((new_ded << 16) | new_sec, diag_out)
 +
 +
 +def verify_secded_and_smem_packer_oracle(
 +    *,
 +    encode_fn: Any = a16_encode_u16,
 +    syndrome_fn: Any = a16_syndrome_u5,
-+    pack_fn: Any = pack_sec_ded_fail_closed_int,
++    sat_add_fn: Any = sat_add_packed_int,
 +) -> Dict[str, Any]:
 +    cw = encode_fn(0x5A3)
 +    require_ok(syndrome_fn(cw) == 0, "ORACLE_CLEAN_SYND", "clean codeword nonzero syndrome")
@@ -2875,9 +3133,15 @@ index 0000000..978582f
 +            require_ok(s != 0 and (s & 1) == 0, "ORACLE_DED_DETECT", f"pair=({i},{j})")
 +            ded_caught += 1
 +
-+    pk_clean, dg_clean = pack_fn(0, 0, 0)
-+    pk_ovf_sec, dg_ovf_sec = pack_fn(70000, 0, 0x15)
-+    pk_ovf_ded, dg_ovf_ded = pack_fn(12, 70000, 0x22)
++    pk_clean, dg_clean = sat_add_fn(0, 0, 0, 0)
++    pk_ovf_sec, dg_ovf_sec = sat_add_fn(0, 70000, 0, 0x15)
++    pk_ovf_ded, dg_ovf_ded = sat_add_fn(0, 12, 70000, 0x22)
++    # Multi-CTA accumulation tests: 2 CTAs x (40000, 0) and 2 CTAs x (7, 0x8000)
++    mc1_pk, mc1_dg = sat_add_fn(0, 40000, 0, 0x15)
++    mc_sec_pk, mc_sec_dg = sat_add_fn(mc1_pk, 40000, 0, mc1_dg | 0x15)
++    mc2_pk, mc2_dg = sat_add_fn(0, 7, 0x8000, 0x22)
++    mc_ded_pk, mc_ded_dg = sat_add_fn(mc2_pk, 7, 0x8000, mc2_dg | 0x22)
++
 +    require_ok(pk_clean == 0 and dg_clean == 0, "ORACLE_PACK_CLEAN", "clean mismatch")
 +    require_ok(
 +        pk_ovf_sec == ((1 << 16) | 0xFFFF) and dg_ovf_sec == (0x80000000 | 0x15),
@@ -2889,6 +3153,16 @@ index 0000000..978582f
 +        "ORACLE_PACK_OVF_DED",
 +        "ded overflow mismatch",
 +    )
++    require_ok(
++        mc_sec_pk == ((1 << 16) | 0xFFFF) and mc_sec_dg == (0x80000000 | 0x15),
++        "ORACLE_MULTI_CTA_SEC",
++        "multi-cta sec carry mismatch",
++    )
++    require_ok(
++        mc_ded_pk == ((0xFFFF << 16) | 14) and mc_ded_dg == (0x80000000 | 0x22),
++        "ORACLE_MULTI_CTA_DED",
++        "multi-cta ded wrap mismatch",
++    )
 +    return {
 +        "sec_healed": sec_healed,
 +        "ded_caught": ded_caught,
@@ -2896,6 +3170,10 @@ index 0000000..978582f
 +        "overflow_sec70000_diag_u32": dg_ovf_sec,
 +        "overflow_ded70000_packed_u32": pk_ovf_ded,
 +        "overflow_ded70000_diag_u32": dg_ovf_ded,
++        "multi_cta_sec_carry_packed_u32": mc_sec_pk,
++        "multi_cta_sec_carry_diag_u32": mc_sec_dg,
++        "multi_cta_ded_wrap_packed_u32": mc_ded_pk,
++        "multi_cta_ded_wrap_diag_u32": mc_ded_dg,
 +    }
 +
 +
@@ -2975,6 +3253,7 @@ index 0000000..978582f
 +    require_ok(canonical_sha256(ptx, exclude_key="receipt_sha256") == rsha, "PTXAS_SHA_MISMATCH", "sha mismatch")
 +    require_ok(ptx["arch"] == "sm_86", "PTXAS_ARCH", "arch != sm_86")
 +    require_ok(ptx["compile_flags"] == EXPECTED_COMPILE_FLAGS, "PTXAS_FLAGS", "compile_flags mismatch")
++    require_ok(type(ptx["nvcc_version"]) is str and len(ptx["nvcc_version"]) > 0, "PTXAS_NVCC", "bad nvcc_version")
 +    require_ok(ptx["cu_path"] == KERNEL_CU_REL, "PTXAS_CU_PATH", "unexpected cu_path")
 +    cu_sha = ptx["cu_sha256"]
 +    require_ok(is_hex64(cu_sha), "PTXAS_CU_SHA", "bad cu_sha256")
@@ -2999,13 +3278,13 @@ index 0000000..978582f
 +            or st["registers"] <= 0
 +        ):
 +            nonzero += 1
-+        exp_regs, exp_bar, exp_smem, exp_red, exp_st, exp_atoms = _EXPECTED_KERNEL_SPECS[name]
++        exp_regs, exp_bar, exp_smem, exp_cas, exp_or, exp_atoms = _EXPECTED_KERNEL_SPECS[name]
 +        require_ok(
 +            st["registers"] == exp_regs
 +            and st["barriers"] == exp_bar
 +            and st["smem_bytes"] == exp_smem
-+            and st["red_sys_insns"] == exp_red
-+            and st["st_sys_insns"] == exp_st
++            and st["atom_cas_sys_insns"] == exp_cas
++            and st["red_or_sys_insns"] == exp_or
 +            and st["atoms_smem_insns"] == exp_atoms,
 +            "PTXAS_KERNEL_SPEC",
 +            f"unexpected ptxas/SASS spec for {name}",
@@ -3045,6 +3324,10 @@ index 0000000..978582f
 +    require_ok(
 +        type(hw) is dict
 +        and frozenset(hw.keys()) == _HARDWARE_KEYS
++        and type(hw["device"]) is str
++        and len(hw["device"]) > 0
++        and hw["sm"] == "8.6"
++        and hw["nvcc_version"] == ptx["nvcc_version"]
 +        and type(hw["host_native_atomic_supported"]) is bool,
 +        "RESULTS_HARDWARE",
 +        "invalid hardware block",
@@ -3102,6 +3385,19 @@ index 0000000..978582f
 +
 +    bpb = res["utf8_bpb_study"]
 +    require_ok(type(bpb) is dict and frozenset(bpb.keys()) == _BPB_STUDY_KEYS, "RESULTS_BPB", "bad utf8_bpb_study")
++    expected_seeds = bpb["seeds"]
++    require_ok(
++        type(expected_seeds) is list
++        and expected_seeds == [42, 137, 2026]
++        and all(is_strict_int(s) for s in expected_seeds)
++        and bpb["d_model"] == 512
++        and is_strict_int(bpb["eval_bytes"])
++        and bpb["eval_bytes"] == bpb["eval_chunks"] * bpb["seq_len"]
++        and bpb["eval_bytes"] > 0
++        and bpb["tokens_per_seed"] == bpb["batch_size"] * bpb["seq_len"] * bpb["steps_per_seed"],
++        "RESULTS_BPB_META",
++        "invalid bpb study metadata",
++    )
 +    arms = bpb["arms"]
 +    require_ok(type(arms) is dict and tuple(sorted(arms.keys())) == tuple(sorted(_EXPECTED_ARMS)), "RESULTS_ARMS", "bad arms")
 +    but_err = parse_q(bpb["butterfly_vs_matrix_fp64_max_err_q"], code="RESULTS_BUT_ERR")
@@ -3119,7 +3415,9 @@ index 0000000..978582f
 +        require_ok(
 +            entry["head_params"] == exp_p
 +            and entry["head_fp16_bytes"] == exp_b
-+            and entry["hbm_vocab_table_bytes"] == exp_hbm,
++            and entry["hbm_vocab_table_bytes"] == exp_hbm
++            and is_strict_int(entry["total_params"])
++            and entry["total_params"] > 0,
 +            "RESULTS_ARM_BYTES",
 +            arm_name,
 +        )
@@ -3127,24 +3425,30 @@ index 0000000..978582f
 +        require_ok(type(seeds_list) is list and len(seeds_list) == 3, "RESULTS_ARM_SEEDS", arm_name)
 +        exp_seed_keys = _ARM3_SEED_KEYS if arm_name == "arm3_learned_1kib_fp16_fold_fwht" else _SEED_KEYS
 +        vals: List[Fraction] = []
++        row_seeds: List[int] = []
 +        for row in seeds_list:
 +            require_ok(
 +                type(row) is dict
 +                and frozenset(row.keys()) == exp_seed_keys
-+                and is_strict_int(row["seed"]),
++                and is_strict_int(row["seed"])
++                and is_strict_int(row["eval_tokens"])
++                and row["eval_tokens"] == bpb["eval_bytes"],
 +                "RESULTS_SEED_ROW",
 +                arm_name,
 +            )
++            row_seeds.append(row["seed"])
 +            v_fp16 = parse_q(row["eval_bpb_q"], code="RESULTS_SEED_BPB")
 +            v_bf16 = parse_q(row["eval_bpb_bf16_q"], code="RESULTS_SEED_BPB")
 +            qdiff = parse_q(row["fp16_quant_bpb_diff_q"], code="RESULTS_SEED_BPB")
-+            require_ok(v_fp16 > Fraction(0, 1) and v_bf16 > Fraction(0, 1), "RESULTS_SEED_BPB_POS", arm_name)
++            wall_s = parse_q(row["train_wall_s_q"], code="RESULTS_SEED_WALL")
++            require_ok(v_fp16 > Fraction(0, 1) and v_bf16 > Fraction(0, 1) and wall_s > Fraction(0, 1), "RESULTS_SEED_BPB_POS", arm_name)
 +            require_ok(qdiff == abs(v_fp16 - v_bf16), "RESULTS_SEED_QDIFF_MISMATCH", arm_name)
 +            if arm_name == "arm3_learned_1kib_fp16_fold_fwht":
 +                a_rms = parse_q(row["alpha_rms_q"], code="RESULTS_ARM3_RMS")
 +                b_rms = parse_q(row["beta_rms_q"], code="RESULTS_ARM3_RMS")
 +                require_ok(a_rms > Fraction(0, 1) and b_rms > Fraction(0, 1), "RESULTS_ARM3_RMS_POS", arm_name)
 +            vals.append(v_fp16)
++        require_ok(row_seeds == expected_seeds, "RESULTS_SEED_ORDER", arm_name)
 +        calc_mean = q_div_int(sum(vals, Fraction(0, 1)), len(vals))
 +        stored_mean = parse_q(entry["mean_eval_bpb_q"], code="RESULTS_MEAN_BPB")
 +        require_ok(stored_mean == calc_mean, "RESULTS_MEAN_MISMATCH", arm_name)
@@ -3179,11 +3483,13 @@ index 0000000..978582f
 +    g3_calc = (
 +        sil["clean_packed_u32"] == 0
 +        and sil["clean_sys_atomics"] == 0
++        and sil["sec16_packed_u32"] == 16
 +        and sil["sec16_sec_count"] == 16
 +        and sil["sec16_ded_count"] == 0
 +        and sil["sec16_sys_atomics"] == 1
 +        and sec16_hid_err == Fraction(0, 1)
 +        and sec16_log_err == Fraction(0, 1)
++        and sil["ded120_packed_u32"] == (120 << 16)
 +        and sil["ded120_sec_count"] == 0
 +        and sil["ded120_ded_count"] == 120
 +        and sil["ded120_sys_atomics"] == 1
@@ -3191,11 +3497,16 @@ index 0000000..978582f
 +        and sil["overflow_sec70000_diag_u32"] == (0x80000000 | 0x15)
 +        and sil["overflow_ded70000_packed_u32"] == ((0xFFFF << 16) | 12)
 +        and sil["overflow_ded70000_diag_u32"] == (0x80000000 | 0x22)
++        and sil["multi_cta_sec_carry_packed_u32"] == ((1 << 16) | 0xFFFF)
++        and sil["multi_cta_sec_carry_diag_u32"] == (0x80000000 | 0x15)
++        and sil["multi_cta_ded_wrap_packed_u32"] == ((0xFFFF << 16) | 14)
++        and sil["multi_cta_ded_wrap_diag_u32"] == (0x80000000 | 0x22)
 +        and all(
 +            st["smem_sec"] == st["expected_sec"]
 +            and st["smem_ded"] == st["expected_ded"]
-+            and st["smem_sys_atomics"] <= 1
-+            and (st["rate_pct"] != 0 or st["smem_sys_atomics"] == 0)
++            and st["warp_sec"] == st["expected_sec"]
++            and st["warp_ded"] == st["expected_ded"]
++            and ((st["rate_pct"] == 0 and st["smem_sys_atomics"] == 0) or (st["rate_pct"] > 0 and st["smem_sys_atomics"] == 1))
 +            for st in storms
 +        )
 +    )
@@ -3260,11 +3571,18 @@ index 0000000..978582f
 +    parser.add_argument("--check", action="store_true", help="Verify on-disk receipts and oracles")
 +    parser.add_argument("--json", action="store_true", help="Emit canonical JSON summary")
 +    parser.add_argument("--repo-root", type=str, default=None, help="Override repository root directory")
++    parser.add_argument("--require-verdict", type=str, default=None, help="Fail closed unless verdict matches this exact value")
 +    args = parser.parse_args(argv)
 +
 +    root = Path(args.repo_root) if args.repo_root is not None else Path(__file__).resolve().parent.parent
 +    try:
 +        summary = verify_on_disk(root)
++        if args.require_verdict is not None:
++            require_ok(
++                summary["verdict"] == args.require_verdict,
++                "VERDICT_REQUIREMENT_FAILED",
++                f"expected={args.require_verdict} got={summary['verdict']}",
++            )
 +    except SmemCanaryVerifyError as exc:
 +        sys.stderr.write(json.dumps({"status": "ERROR", "code": exc.code, "message": exc.message}, sort_keys=True) + "\n")
 +        return 2

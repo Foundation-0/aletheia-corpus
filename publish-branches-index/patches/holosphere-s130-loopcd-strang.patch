@@ -60,7 +60,7 @@ index 0000000..fe71181
 +import LoopCDStrang.QuatStrang
 diff --git a/lean/loopcd_strang/LoopCDStrang/IntPoly.lean b/lean/loopcd_strang/LoopCDStrang/IntPoly.lean
 new file mode 100644
-index 0000000..1d9e79c
+index 0000000..0d46942
 --- /dev/null
 +++ b/lean/loopcd_strang/LoopCDStrang/IntPoly.lean
 @@ -0,0 +1,402 @@
@@ -169,7 +169,7 @@ index 0000000..1d9e79c
 +  | [], _ => []
 +  | (m, c) :: ps, q => addPoly (mulTermPoly m c q) (mulPoly ps q)
 +
-+/-- Canonical sparse multivariate polynomial normal form. -/
++/-- Sound sparse multivariate polynomial normalizer. -/
 +def norm : PExpr → Poly
 +  | .const c => if intIsZero c then [] else [([], c)]
 +  | .var i   => [([i], 1)]
@@ -1667,10 +1667,10 @@ index 0000000..c3ccec0
 +end LoopCDStrang
 diff --git a/lean/loopcd_strang/LoopCDStrang/SphereChord.lean b/lean/loopcd_strang/LoopCDStrang/SphereChord.lean
 new file mode 100644
-index 0000000..9f4c6c7
+index 0000000..accca7d
 --- /dev/null
 +++ b/lean/loopcd_strang/LoopCDStrang/SphereChord.lean
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,258 @@
 +/-
 +  LoopCDStrang/SphereChord.lean
 +
@@ -1858,10 +1858,10 @@ index 0000000..9f4c6c7
 +/-- **THEOREM 1 (`LoopCD` Spherical Chord Self-Damping Saturation Gap)**:
 +    For ALL rational half-angle tangents `s = p / q > 0` (`p > 0, q > 0`) and ALL guidance
 +    strengths `ω = u / v ≥ 0` (`u ≥ 0, v > 0`):
-+    1. `tan((π - θ)/2) - tan(α) == (1 + s^2) / (s * (1 + (1 + 2ω) s^2))` (`QEq`),
++    1. `cot(θ/2) - tan(α) == (1 + s^2) / (s * (1 + (1 + 2ω) s^2))` (`QEq`),
 +    2. Both numerator and denominator of the gap are strictly positive (`> 0`),
-+    3. `tan(α) < tan((π - θ)/2)` (`QLt`), proving `θ + α < (π + θ)/2 < π` (spherical chord
-+       guidance NEVER wraps past the chord normal or `π`)! -/
++    3. `tan(α) < cot(θ/2)` (`QLt`), proving algebraically in rational half-angle tangents
++       that spherical chord guidance maintains a strictly positive margin below the chord normal `cot(θ/2)`. -/
 +theorem thm1_loopcd_chord_saturation_gap_exact (p q u v : Int)
 +    (hp : 0 < p) (hq : 0 < q) (hu : 0 ≤ u) (hv : 0 < v) :
 +    (cotHalfTheta p q).Wf ∧
@@ -1907,14 +1907,23 @@ index 0000000..9f4c6c7
 +  rw [← hdiff] at hprod
 +  exact Int.lt_of_sub_pos hprod
 +
-+/-- Constructive contrast witness at `s = 1` (`θ = π/2`) and `ω = 1`:
-+    geodesic SLERP reaches `2θ = π` (`h_SLERP = -h_1`, inner product `-1`), whereas
-+    `LoopCD` yields `tan α = 1/2 < 1 = cot(π/4)`. -/
++/-- Geodesic doubling operator (`SLERP` at `ω = 1`, reflecting `h_1` across `h_R` on `S^1`
++    cleared by `||h_R||^2 = scDen^2`): `2 * ⟨h_R, h_1⟩ * h_R - scDen^2 * h_1`. -/
++def slerpDoubledScaled (hR h1 : Int × Int) (scDen : Int) : Int × Int :=
++  let dot := hR.1 * h1.1 + hR.2 * h1.2
++  (2 * dot * hR.1 - (scDen * scDen) * h1.1, 2 * dot * hR.2 - (scDen * scDen) * h1.2)
++
++/-- Derived geodesic-doubling antipodal wraparound at `s = 1` (`cos θ = 0, sin θ = 1`) and `ω = 1`:
++    applying `slerpDoubledScaled` to `h_R = (scDen, 0)` and `h_1 = (stereoCos(1,1).num, -stereoSin(1,1).num)`
++    yields `scDen^2 * (-h_1)` (strictly negative inner product `-scDen^4` with `h_1`), whereas
++    `LoopCD` yields `tan α = 1/2 < 1 = cotHalfTheta(1, 1)`. -/
 +theorem slerp_wraps_antipode_at_90deg_vs_loopcd :
-+    let h1 := ((stereoCos 1 1).num, -(stereoSin 1 1).num)
-+    let hSlerp := (-h1.1, -h1.2)
 +    let scDen := (stereoCos 1 1).den
-+    (hSlerp.1 * h1.1 + hSlerp.2 * h1.2 = -(scDen * scDen)) ∧
++    let hR := (scDen, (0 : Int))
++    let h1 := ((stereoCos 1 1).num, -(stereoSin 1 1).num)
++    let hSlerp := slerpDoubledScaled hR h1 scDen
++    hSlerp = (-(scDen * scDen) * h1.1, -(scDen * scDen) * h1.2) ∧
++    (hSlerp.1 * h1.1 + hSlerp.2 * h1.2 = -(scDen * scDen * scDen * scDen)) ∧
 +    QEq (loopcdTanAlpha 1 1 1 1) ⟨1, 2⟩ ∧
 +    QLt (loopcdTanAlpha 1 1 1 1) (cotHalfTheta 1 1) := by
 +  decide
@@ -1922,7 +1931,7 @@ index 0000000..9f4c6c7
 +end LoopCDStrang
 diff --git a/lean/loopcd_strang/README.md b/lean/loopcd_strang/README.md
 new file mode 100644
-index 0000000..64dc843
+index 0000000..fee731b
 --- /dev/null
 +++ b/lean/loopcd_strang/README.md
 @@ -0,0 +1,81 @@
@@ -1939,7 +1948,7 @@ index 0000000..64dc843
 +1. **Spherical Chord Self-Damping Saturation Gap (`thm1_loopcd_chord_saturation_gap_exact`, `[propext]`):**
 +   - For any unit vectors $h_1, h_R \in S^{d-1}$ with half-angle tangent $s = \tan(\theta/2) = p/q > 0$ ($p, q \in \mathbb{Z}_{>0}$) and any guidance weight $\omega = u/v \ge 0$ ($u \ge 0, v > 0$), Euclidean chord extrapolation $h_{\mathrm{raw}} = (1 + \omega) h_R - \omega h_1$ followed by radial projection satisfies:
 +     $$\tan\alpha = \frac{\omega \sin\theta}{1 + \omega(1 - \cos\theta)} = \frac{2 \omega s}{1 + (1 + 2\omega) s^2}, \qquad \tan\!\left(\frac{\pi - \theta}{2}\right) - \tan\alpha = \frac{1 + s^2}{s\bigl(1 + (1 + 2\omega) s^2\bigr)} > 0.$$
-+   - Consequently $\theta + \alpha < (\pi + \theta)/2 < \pi$ for all $\omega \ge 0$ (strictly avoiding antipodal wraparound, unlike geodesic SLERP at $\theta = \pi/2, \omega = 1$: `slerp_wraps_antipode_at_90deg_vs_loopcd`, `[]`).
++   - Consequently `tan α < cot(θ/2)` strictly for all `ω ≥ 0` (maintaining a strictly positive rational tangent margin below the chord normal, whereas geodesic doubling `slerpDoubledScaled` at `s = 1, ω = 1` reflects `h_1` to `-h_1`: `slerp_wraps_antipode_at_90deg_vs_loopcd`, `[]`).
 +2. **Right-Ordered Palindromic Strang vs. Left-Ordered `SU(2, Q)` BCH Quadratic Cancellation (`thm2a_right_strang_bch_quadratic_zero` & `thm2b_left_ordered_bch_quadratic_defect_nonzero`, `[propext]`):**
 +   - Constructs a multivariate commutative-ring normalizer (`poly_eq_of_norm_eq`) and non-perturbative cubic-remainder jet algebra (`Jet3`: $c_0 + t c_1 + t^2 c_2 + t^3 \mathrm{rem}$ over $\mathbb{Z}$) with zero Taylor truncation error.
 +   - Proves universally that right-ordered palindromic Strang extrapolation $U_R (U_1^{-1} U_R)^\omega$ (`w_R ⊕_C (ω ((-w_1) ⊕_C w_R))`) against linear Cayley guidance $w_{\mathrm{guide}} = (1 + \omega) w_R - \omega w_1$ cancels degree-0, degree-1, **and** degree-2 Lie-commutator defects identically ($t^3 \cdot \mathrm{rem}$), whereas left ordering $(U_1^{-1} U_R)^\omega U_R$ retains an exact nonzero quadratic commutator defect $-4 v^2 u S^9 (a \times b)$ (`thm2c_dyadic_su2_chordal_hierarchy_witness`, `[]`).
@@ -2039,7 +2048,7 @@ index 0000000..00f8483
 +leanprover/lean4:v4.36.0
 diff --git a/lean/loopcd_strang/loopcd_strang_certificate.json b/lean/loopcd_strang/loopcd_strang_certificate.json
 new file mode 100644
-index 0000000..56f0f5a
+index 0000000..c41b69e
 --- /dev/null
 +++ b/lean/loopcd_strang/loopcd_strang_certificate.json
 @@ -0,0 +1,45 @@
@@ -2051,12 +2060,12 @@ index 0000000..56f0f5a
 +      "zero_axiom_theorems": 3
 +    },
 +    "lean_files": 5,
-+    "lean_loc": 1892,
++    "lean_loc": 1901,
 +    "lean_toolchain": "leanprover/lean4:v4.36.0",
 +    "public_theorems_audited": 38
 +  },
 +  "module": "LoopCDStrang",
-+  "payload_sha256": "3b3193d7075505cf76ec21eeb17df2211deb621035b88b3ee05f269ede8883f8",
++  "payload_sha256": "155b94e216b42601f1c1d6325ee7fe23ce9b7ff013c3594e5b52e1f98eae83dc",
 +  "pure_q_ast": {
 +    "pure_q_ast_clean": true
 +  },
@@ -2064,9 +2073,9 @@ index 0000000..56f0f5a
 +  "source_files_sha256": {
 +    "AxiomAudit.lean": "43775e2730b1c7d8c464c45ad79461367a3971a662fa93e557fe7b86f2232d6e",
 +    "LoopCDStrang.lean": "cd067e930862bf628fe88aad30bbbffb00bf0375c0c9f34034c0c55e70b07006",
-+    "LoopCDStrang/IntPoly.lean": "5c2ceb678d00239739b7e3483cde7cf0b8a8c8653cd0f993547385d09c42c972",
++    "LoopCDStrang/IntPoly.lean": "4d1a7c54f188baef931e0f3863672bf6dd5034813b0f970de634776a4a4b5603",
 +    "LoopCDStrang/QuatStrang.lean": "6465e4f71f2557dbdb217aa5abc3e88d71cbb9e8d0287c0e5dd637f1293e1e5b",
-+    "LoopCDStrang/SphereChord.lean": "09a26d0a6e48c2c56b9fa97facc4941066741adefed4dcebfac7a90015c82c9c",
++    "LoopCDStrang/SphereChord.lean": "8b71fad44937bbf4dfc226a7c8ad7363e470548addc5a6ec5fa0e2291a1b9f2f",
 +    "lake-manifest.json": "f664f84ffe4b7ee66a9e116d7c6a1d62d55d429830c8432501a439bdbc36c511",
 +    "lakefile.toml": "aae789c28d8021d751bf40bfb3fd72d9e82bf793218cf03b2f53cf83a0f83a67",
 +    "lean-toolchain": "582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a"
@@ -2090,18 +2099,19 @@ index 0000000..56f0f5a
 +}
 diff --git a/lean/loopcd_strang/verify_loopcd_strang.py b/lean/loopcd_strang/verify_loopcd_strang.py
 new file mode 100644
-index 0000000..66b2a49
+index 0000000..2b6c636
 --- /dev/null
 +++ b/lean/loopcd_strang/verify_loopcd_strang.py
-@@ -0,0 +1,786 @@
+@@ -0,0 +1,965 @@
 +#!/usr/bin/env python3
 +"""
 +Fail-Closed Pure-Q + Lean 4.36.0 Verifier & Self-Bound Certificate Gate for
 +`LoopCDStrang` (Spherical Chord Self-Damping Gap, Palindromic Strang Quadratic BCH
 +Cancellation, Acute-Ball `9/25` & `81/625` Floors, and Commutative Exact Collapse).
 +
-+Zero IEEE-754 floats in AST, zero `ast.Div` operators, zero bare asserts,
-+zero external dependencies, and 100% on-disk SHA-256 source binding.
++Zero IEEE-754 floats in AST, zero `ast.Div` or negative-exponent `ast.Pow` operators,
++zero bare asserts, zero external dependencies, and 100% on-disk SHA-256 binding of all
++8 Lean package files (`BOUND_PACKAGE_FILES`).
 +"""
 +from __future__ import annotations
 +
@@ -2113,18 +2123,31 @@ index 0000000..66b2a49
 +import os
 +from pathlib import Path
 +import re
-+import shutil
 +import subprocess
 +import sys
 +import tempfile
++import tomllib
 +from typing import Any
 +
 +
 +PURE_CONSTRUCTIVE_AXIOMS: frozenset[str] = frozenset({"propext", "Quot.sound"})
++EXPLICIT_BANNED_AXIOMS: frozenset[str] = frozenset(
++    {"Classical.choice", "sorryAx", "Lean.ofReduceBool", "Lean.trustCompiler"}
++)
 +EXPECTED_PUBLIC_THEOREMS: int = 38
 +ALLOWED_MATH_ATTRS: frozenset[str] = frozenset({"gcd", "isqrt"})
-+FORBIDDEN_IMPORTS: frozenset[str] = frozenset({"decimal", "numpy", "torch", "scipy"})
++FORBIDDEN_IMPORTS: frozenset[str] = frozenset(
++    {"builtins", "cmath", "ctypes", "decimal", "importlib", "mpmath", "numpy", "operator", "scipy", "sympy", "torch"}
++)
++FORBIDDEN_DYNAMIC_CALLS: frozenset[str] = frozenset(
++    {"Decimal", "__import__", "complex", "eval", "exec", "float", "getattr", "pow"}
++)
++FORBIDDEN_RATIONAL_METHODS: frozenset[str] = frozenset(
++    {"__itruediv__", "__pow__", "__rpow__", "__rtruediv__", "__truediv__", "from_decimal", "from_float", "modules"}
++)
 +HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
++_IDENT_PRECEDING_RE = re.compile(r"[A-Za-z0-9_']")
++_RAW_STR_START_RE = re.compile(r'r(#*)"')
 +
 +BOUND_PACKAGE_FILES: tuple[str, ...] = (
 +    "AxiomAudit.lean",
@@ -2180,9 +2203,12 @@ index 0000000..66b2a49
 +
 +_FORBIDDEN_LEAN_CODE_RE = re.compile(
 +    r"[«»]"
++    r"|\br#*\""
 +    r"|\b(?:sorry|admit|sorryAx|unsafe|native_decide|ofReduceBool|trustCompiler|"
 +    r"bv_decide|bv_check|bv_normalize|Classical|by_cases|grind|"
-+    r"implemented_by|extern|csimp|macro|macro_rules|elab|syntax)\b"
++    r"implemented_by|extern|csimp|macro|macro_rules|elab|syntax|"
++    r"run_cmd|run_elab|initialize|builtin_initialize|opaque|set_option|"
++    r"notation|infix|infixl|infixr|prefix|postfix)\b"
 +    r"|\b[msf]!"
 +    r"|decide[ \t]*\+native"
 +    r"|native[ \t]*:="
@@ -2218,21 +2244,34 @@ index 0000000..66b2a49
 +    return Fraction(num.numerator * den.denominator, num.denominator * den.numerator)
 +
 +
-+def _is_disallowed_fraction_const(node: ast.AST) -> bool:
-+    target = node.operand if isinstance(node, ast.UnaryOp) else node
-+    if isinstance(target, ast.Constant):
-+        return (not isinstance(target.value, int)) or isinstance(target.value, bool)
++def _is_safe_int_ast(node: ast.AST) -> bool:
++    if isinstance(node, ast.Constant):
++        return type(node.value) is int
++    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
++        return _is_safe_int_ast(node.operand)
++    if isinstance(node, ast.Attribute) and node.attr in ("numerator", "denominator"):
++        return True
++    if isinstance(node, ast.BinOp):
++        if isinstance(node.op, (ast.Add, ast.Sub, ast.Mult)):
++            return _is_safe_int_ast(node.left) and _is_safe_int_ast(node.right)
++        if isinstance(node.op, ast.LShift):
++            return _is_safe_int_ast(node.left) and (
++                isinstance(node.right, ast.Name) or _is_safe_int_ast(node.right)
++            )
 +    return False
 +
 +
 +def verify_pure_q_ast(source_text: str) -> dict[str, Any]:
 +    """
-+    Fail-closed AST guard rejecting `ast.Div` (`/`), `float`/`complex` literals,
-+    `float(...)`/`Decimal(...)` calls, `math.*` outside `gcd`/`isqrt`, and
-+    string/float/boolean/keyword `Fraction` arguments.
++    Fail-closed AST guard rejecting `ast.Div` (`/`), negative/non-int `ast.Pow` (`**`),
++    `float`/`complex` literals, `float`/`Decimal`/`getattr`/`eval` calls, `.from_float`/`.from_decimal`,
++    wildcard imports, `math.*` outside `gcd`/`isqrt`, and non-integer `Fraction` arguments
++    (including aliased `Fraction` bindings).
 +    """
 +    tree = ast.parse(source_text)
 +    math_aliases: set[str] = set()
++    fraction_aliases: set[str] = {"Fraction"}
++
 +    for node in ast.walk(tree):
 +        if isinstance(node, ast.Import):
 +            for alias in node.names:
@@ -2241,26 +2280,48 @@ index 0000000..66b2a49
 +                if root == "math":
 +                    math_aliases.add(alias.asname or alias.name)
 +        elif isinstance(node, ast.ImportFrom):
++            require_ok(node.level == 0, "AST_REL_IMPORT_FORBIDDEN", "Relative imports forbidden")
 +            mod_root = (node.module or "").split(".")[0]
 +            require_ok(mod_root not in FORBIDDEN_IMPORTS, "AST_FORBIDDEN_IMPORT", f"Forbidden import from {node.module}")
-+            if mod_root == "math":
-+                for alias in node.names:
++            for alias in node.names:
++                require_ok(alias.name != "*", "AST_WILDCARD_IMPORT", f"Wildcard import from {node.module} forbidden")
++                if mod_root == "math":
 +                    require_ok(
 +                        alias.name in ALLOWED_MATH_ATTRS,
 +                        "AST_FORBIDDEN_MATH_SYM",
 +                        f"Forbidden math symbol {alias.name}",
 +                    )
++                elif mod_root == "fractions":
++                    require_ok(
++                        alias.name == "Fraction",
++                        "AST_FORBIDDEN_FRACTIONS_SYM",
++                        f"Forbidden fractions symbol {alias.name}",
++                    )
++                    fraction_aliases.add(alias.asname or alias.name)
 +
 +    for node in ast.walk(tree):
 +        require_ok(not isinstance(node, ast.Div), "AST_DIV_FORBIDDEN", "Use qdiv(a, b) instead of '/' operator")
-+        if isinstance(node, ast.Constant):
++        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
++            require_ok(
++                isinstance(node.right, ast.Constant)
++                and type(node.right.value) is int
++                and node.right.value >= 0,
++                "AST_POW_EXP_FORBIDDEN",
++                "Exponent in '**' must be a non-negative integer literal",
++            )
++        elif isinstance(node, ast.Constant):
 +            require_ok(
 +                not isinstance(node.value, (float, complex)),
 +                "AST_FLOAT_LITERAL",
 +                f"Forbidden float/complex literal {node.value!r}",
 +            )
-+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-+            if node.value.id in math_aliases:
++        elif isinstance(node, ast.Attribute):
++            require_ok(
++                node.attr not in FORBIDDEN_RATIONAL_METHODS,
++                "AST_FROM_FLOAT_FORBIDDEN",
++                f"Forbidden attribute .{node.attr}",
++            )
++            if isinstance(node.value, ast.Name) and node.value.id in math_aliases:
 +                require_ok(
 +                    node.attr in ALLOWED_MATH_ATTRS,
 +                    "AST_FORBIDDEN_MATH_ATTR",
@@ -2268,21 +2329,133 @@ index 0000000..66b2a49
 +                )
 +        elif isinstance(node, ast.Call):
 +            fn_name = ""
++            is_frac_call = False
 +            if isinstance(node.func, ast.Name):
 +                fn_name = node.func.id
++                if fn_name in fraction_aliases:
++                    is_frac_call = True
 +            elif isinstance(node.func, ast.Attribute):
 +                fn_name = node.func.attr
-+            require_ok(fn_name not in ("float", "Decimal"), "AST_FLOAT_CALL", f"Forbidden call to {fn_name}()")
-+            if fn_name == "Fraction":
++                if fn_name == "Fraction":
++                    is_frac_call = True
++            require_ok(fn_name not in FORBIDDEN_DYNAMIC_CALLS, "AST_FLOAT_CALL", f"Forbidden call to {fn_name}()")
++            if is_frac_call:
 +                require_ok(len(node.keywords) == 0, "AST_FRACTION_KW", "Keyword args to Fraction() forbidden")
 +                require_ok(1 <= len(node.args) <= 2, "AST_FRACTION_ARITY", "Fraction() must take 1 or 2 integer args")
 +                for arg in node.args:
 +                    require_ok(
-+                        not _is_disallowed_fraction_const(arg),
-+                        "AST_FRACTION_CONST_TYPE",
-+                        "String, float, or bool constant passed to Fraction()",
++                        _is_safe_int_ast(arg),
++                        "AST_FRACTION_ARG_UNSAFE",
++                        "Fraction() arguments must be proven integer AST expressions",
 +                    )
 +    return {"pure_q_ast_clean": True}
++
++
++def _match_lean_char_literal_end(src: str, pos: int) -> int:
++    """
++    If `src[pos] == "'"` starts a valid Lean 4 character literal (`'c'` or `'\\...'`),
++    return the index immediately after the closing `'`, else `-1`.
++    Identifier primes (`x'`, `ih'`) are excluded via preceding-character check.
++    """
++    n = len(src)
++    if pos > 0 and _IDENT_PRECEDING_RE.fullmatch(src[pos - 1]) is not None:
++        return -1
++    if pos + 2 >= n:
++        return -1
++    nxt = src[pos + 1]
++    if nxt in ("\n", "'"):
++        return -1
++    if nxt != "\\":
++        return pos + 3 if src[pos + 2] == "'" else -1
++    esc = src[pos + 2]
++    close_idx = -1
++    if esc in ("\\", "'", '"', "n", "t", "r", "0"):
++        close_idx = pos + 3
++    elif esc == "x":
++        close_idx = pos + 5
++    elif esc == "u":
++        close_idx = pos + 7
++    if close_idx > 0 and src[close_idx : close_idx + 1] == "'":
++        return close_idx + 1
++    return -1
++
++
++def strip_lean_comments_and_strings(src: str) -> str:
++    """
++    Blank Lean 4 line comments (`--`), nested block comments (`/- ... -/`),
++    character literals (`'"'`, `'\\''`, etc.), and string literals (`"..."`)
++    while preserving raw raw-string markers (`r"..."`) so `_FORBIDDEN_LEAN_CODE_RE` catches them.
++    """
++    out: list[str] = []
++    i = 0
++    n = len(src)
++    depth = 0
++    in_str = False
++    while i < n:
++        ch = src[i]
++        nxt = src[i + 1] if i + 1 < n else ""
++        if depth > 0:
++            if ch == "/" and nxt == "-":
++                depth += 1
++                out.append("  ")
++                i += 2
++            elif ch == "-" and nxt == "/":
++                depth -= 1
++                out.append("  ")
++                i += 2
++            else:
++                out.append("\n" if ch == "\n" else " ")
++                i += 1
++        elif in_str:
++            if ch == "\\" and i + 1 < n:
++                out.append("  ")
++                i += 2
++            elif ch == '"':
++                in_str = False
++                out.append(" ")
++                i += 1
++            else:
++                out.append("\n" if ch == "\n" else " ")
++                i += 1
++        elif ch == "-" and nxt == "-":
++            while i < n and src[i] != "\n":
++                out.append(" ")
++                i += 1
++        elif ch == "/" and nxt == "-":
++            depth = 1
++            out.append("  ")
++            i += 2
++        elif ch == "'":
++            end_pos = _match_lean_char_literal_end(src, i)
++            if end_pos > i:
++                out.append(" " * (end_pos - i))
++                i = end_pos
++            else:
++                out.append(ch)
++                i += 1
++        elif ch == "r":
++            m_raw = _RAW_STR_START_RE.match(src, i) if _IDENT_PRECEDING_RE.fullmatch(src[i - 1 : i]) is None else None
++            if m_raw is not None:
++                hashes = m_raw.group(1)
++                closer = '"' + hashes
++                end_raw = src.find(closer, m_raw.end())
++                require_ok(end_raw != -1, "UNTERMINATED_STRING_LITERAL", "Unterminated raw string literal")
++                out.append(m_raw.group(0))
++                out.append(" " * (end_raw + len(closer) - m_raw.end()))
++                i = end_raw + len(closer)
++            else:
++                out.append(ch)
++                i += 1
++        elif ch == '"':
++            in_str = True
++            out.append(" ")
++            i += 1
++        else:
++            out.append(ch)
++            i += 1
++    require_ok(depth == 0, "UNTERMINATED_BLOCK_COMMENT", "Unterminated Lean block comment")
++    require_ok(not in_str, "UNTERMINATED_STRING_LITERAL", "Unterminated Lean string literal")
++    return "".join(out)
 +
 +
 +def dot3_q(a: tuple[Fraction, Fraction, Fraction], b: tuple[Fraction, Fraction, Fraction]) -> Fraction:
@@ -2350,58 +2523,6 @@ index 0000000..66b2a49
 +        qdiv(ca * a[1] + cb * b[1] + Fraction(2) * cr[1], den),
 +        qdiv(ca * a[2] + cb * b[2] + Fraction(2) * cr[2], den),
 +    )
-+
-+
-+def strip_lean_comments_and_strings(src: str) -> str:
-+    out: list[str] = []
-+    i = 0
-+    n = len(src)
-+    depth = 0
-+    in_str = False
-+    while i < n:
-+        ch = src[i]
-+        nxt = src[i + 1] if i + 1 < n else ""
-+        if depth > 0:
-+            if ch == "/" and nxt == "-":
-+                depth += 1
-+                out.append("  ")
-+                i += 2
-+            elif ch == "-" and nxt == "/":
-+                depth -= 1
-+                out.append("  ")
-+                i += 2
-+            else:
-+                out.append("\n" if ch == "\n" else " ")
-+                i += 1
-+        elif in_str:
-+            if ch == "\\" and i + 1 < n:
-+                out.append("  ")
-+                i += 2
-+            elif ch == '"':
-+                in_str = False
-+                out.append(" ")
-+                i += 1
-+            else:
-+                out.append("\n" if ch == "\n" else " ")
-+                i += 1
-+        elif ch == "-" and nxt == "-":
-+            while i < n and src[i] != "\n":
-+                out.append(" ")
-+                i += 1
-+        elif ch == "/" and nxt == "-":
-+            depth = 1
-+            out.append("  ")
-+            i += 2
-+        elif ch == '"':
-+            in_str = True
-+            out.append(" ")
-+            i += 1
-+        else:
-+            out.append(ch)
-+            i += 1
-+    require_ok(depth == 0, "UNTERMINATED_BLOCK_COMMENT", "Unterminated Lean block comment")
-+    require_ok(not in_str, "UNTERMINATED_STRING_LITERAL", "Unterminated Lean string literal")
-+    return "".join(out)
 +
 +
 +def verify_thm1_chord_saturation_q(
@@ -2614,7 +2735,36 @@ index 0000000..66b2a49
 +    return {"collinear_collapse_checks": checks}
 +
 +
-+def default_live_lean_runner(lean_dir: Path) -> dict[str, Any]:
++def read_package_snapshot(pkg_dir: Path) -> dict[str, bytes]:
++    """Read all 8 bound Lean package files into memory in a single atomic pass."""
++    require_ok(pkg_dir.is_dir(), "MISSING_LEAN_DIR", "loopcd_strang package directory missing")
++    lean_on_disk = sorted(str(p.relative_to(pkg_dir)).replace("\\", "/") for p in pkg_dir.rglob("*.lean"))
++    expected_lean = sorted(r for r in BOUND_PACKAGE_FILES if r.endswith(".lean"))
++    require_ok(
++        lean_on_disk == expected_lean,
++        "LEAN_FILE_SET_FAIL",
++        f"Expected .lean files {expected_lean}, found {lean_on_disk}",
++    )
++    snap: dict[str, bytes] = {}
++    for rel in BOUND_PACKAGE_FILES:
++        fpath = Path(pkg_dir, rel)
++        require_ok(fpath.is_file(), "MISSING_BOUND_FILE", f"Missing bound file: {rel}")
++        snap[rel] = fpath.read_bytes()
++    return snap
++
++
++def compute_bound_source_hashes(pkg_dir: Path, snap: dict[str, bytes] | None = None) -> dict[str, str]:
++    data = snap if snap is not None else read_package_snapshot(pkg_dir)
++    return {rel: hashlib.sha256(data[rel]).hexdigest() for rel in BOUND_PACKAGE_FILES}
++
++
++def default_live_lean_runner(pkg_dir: Path, snap: dict[str, bytes] | None = None) -> dict[str, Any]:
++    """
++    Materialize the exact in-memory `BOUND_PACKAGE_FILES` snapshot (including
++    `lake-manifest.json`, `lakefile.toml`, and `lean-toolchain`) into an isolated
++    temp directory and run cold `lake build` + `leanchecker --fresh` + `AxiomAudit.lean`.
++    """
++    data = snap if snap is not None else read_package_snapshot(pkg_dir)
 +    home = os.path.expanduser("~")
 +    elan_bin = str(Path(home, ".elan", "bin"))
 +    extra_path = os.environ.get("PATH", "")
@@ -2628,12 +2778,12 @@ index 0000000..66b2a49
 +    }
 +    with tempfile.TemporaryDirectory() as td:
 +        tmp_lean = Path(td, "loopcd_strang")
-+        shutil.copytree(
-+            lean_dir,
-+            tmp_lean,
-+            ignore=shutil.ignore_patterns(".lake", "__pycache__", "*.pyc", "*.json", "*.py", "*.md"),
-+        )
++        for rel, raw in data.items():
++            dst = Path(tmp_lean, rel)
++            dst.parent.mkdir(parents=True, exist_ok=True)
++            dst.write_bytes(raw)
 +        r_build = subprocess.run(["lake", "build"], cwd=tmp_lean, env=env, capture_output=True, text=True, timeout=90, check=False)
++        manifest_after = Path(tmp_lean, "lake-manifest.json").read_bytes()
 +        r_lc = subprocess.run(
 +            ["lake", "env", "leanchecker", "--fresh", "LoopCDStrang"],
 +            cwd=tmp_lean,
@@ -2653,6 +2803,8 @@ index 0000000..66b2a49
 +            check=False,
 +        )
 +        return {
++            "manifest_present": True,
++            "manifest_unchanged": manifest_after == data["lake-manifest.json"],
 +            "build_rc": r_build.returncode,
 +            "build_output": r_build.stdout + "\n" + r_build.stderr,
 +            "leanchecker_rc": r_lc.returncode,
@@ -2682,6 +2834,11 @@ index 0000000..66b2a49
 +        require_ok(rhs.endswith("]"), "MALFORMED_AXIOM_RBRACKET", f"Missing ']': {ln}")
 +        axs = [a.strip() for a in rhs[1:-1].split(",") if a.strip()]
 +        for ax in axs:
++            require_ok(
++                ax not in EXPLICIT_BANNED_AXIOMS and "._native." not in ax,
++                "BANNED_AXIOM",
++                f"Explicitly banned axiom {ax} in {ln}",
++            )
 +            require_ok(ax in PURE_CONSTRUCTIVE_AXIOMS, "FORBIDDEN_AXIOM", f"Forbidden axiom {ax} in {ln}")
 +        if set(axs) == {"propext"}:
 +            propext_only += 1
@@ -2690,57 +2847,62 @@ index 0000000..66b2a49
 +    return {"zero_axiom_theorems": zero_ax, "propext_only_theorems": propext_only, "propext_quot_theorems": propext_quot}
 +
 +
-+def compute_bound_source_hashes(pkg_dir: Path) -> dict[str, str]:
-+    hashes: dict[str, str] = {}
-+    for rel in BOUND_PACKAGE_FILES:
-+        fpath = Path(pkg_dir, rel)
-+        require_ok(fpath.is_file(), "MISSING_BOUND_FILE", f"Missing bound file: {rel}")
-+        hashes[rel] = hashlib.sha256(fpath.read_bytes()).hexdigest()
-+    return hashes
++def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    out: dict[str, Any] = {}
++    for k, v in pairs:
++        require_ok(k not in out, "CERT_DUPLICATE_KEY", f"Duplicate JSON key: {k}")
++        out[k] = v
++    return out
++
++
++def canonical_json_bytes(obj: dict[str, Any]) -> bytes:
++    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
 +
 +
 +def verify_lean_package(
 +    pkg_dir: Path,
 +    run_live_lean: bool = False,
 +    lean_runner: Any = None,
++    snap: dict[str, bytes] | None = None,
 +) -> dict[str, Any]:
-+    require_ok(pkg_dir.is_dir(), "MISSING_LEAN_DIR", "loopcd_strang package directory missing")
++    data = snap if snap is not None else read_package_snapshot(pkg_dir)
 +
-+    tc_path = Path(pkg_dir, "lean-toolchain")
-+    require_ok(tc_path.is_file(), "MISSING_TOOLCHAIN", "lean-toolchain missing")
-+    toolchain = tc_path.read_text(encoding="utf-8").strip()
++    toolchain = data["lean-toolchain"].decode("utf-8").strip()
 +    require_ok(toolchain == "leanprover/lean4:v4.36.0", "BAD_TOOLCHAIN", f"Unexpected toolchain: {toolchain}")
 +
-+    mf_path = Path(pkg_dir, "lake-manifest.json")
-+    require_ok(mf_path.is_file(), "MISSING_MANIFEST", "lake-manifest.json missing")
-+    manifest = json.loads(mf_path.read_text(encoding="utf-8"))
++    manifest = json.loads(data["lake-manifest.json"].decode("utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
 +    require_ok(manifest.get("packages") == [], "NONEMPTY_LAKE_PACKAGES", "lake-manifest.json packages must be []")
 +
-+    lean_files = sorted(pkg_dir.rglob("*.lean"))
-+    require_ok(len(lean_files) == 5, "LEAN_FILE_COUNT_FAIL", f"Expected 5 .lean files, found {len(lean_files)}")
++    lake_cfg = tomllib.loads(data["lakefile.toml"].decode("utf-8"))
++    require_ok(
++        lake_cfg.get("require", []) == [],
++        "NONEMPTY_LAKEFILE_REQUIRE",
++        "lakefile.toml must declare zero external [[require]] dependencies",
++    )
 +
++    lean_rels = sorted(r for r in BOUND_PACKAGE_FILES if r.endswith(".lean"))
 +    total_loc = 0
 +    pub_thms: list[str] = []
-+    for lf in lean_files:
-+        src = lf.read_text(encoding="utf-8")
++    for rel in lean_rels:
++        src = data[rel].decode("utf-8")
 +        total_loc += len(src.splitlines())
 +        cleaned = strip_lean_comments_and_strings(src)
 +        require_ok(
 +            _FORBIDDEN_LEAN_CODE_RE.search(cleaned) is None,
 +            "LEAN_STATIC_ESCAPE",
-+            f"Forbidden tactic, axiom, or macro escape in {lf.name}",
++            f"Forbidden tactic, axiom, or macro escape in {rel}",
 +        )
 +        for m_imp in _ANY_IMPORT_RE.finditer(cleaned):
 +            mod = m_imp.group(1).strip()
 +            require_ok(
 +                _VALID_IMPORT_MOD_RE.fullmatch(mod) is not None,
 +                "FORBIDDEN_IMPORT",
-+                f"Non-Init or non-project import {mod} in {lf.name}",
++                f"Non-Init or non-project import {mod} in {rel}",
 +            )
-+        if lf.parent.name == "LoopCDStrang":
++        if rel.startswith("LoopCDStrang/"):
 +            pub_thms.extend(_PUB_THM_RE.findall(cleaned))
 +
-+    audit_cleaned = strip_lean_comments_and_strings(Path(pkg_dir, "AxiomAudit.lean").read_text(encoding="utf-8"))
++    audit_cleaned = strip_lean_comments_and_strings(data["AxiomAudit.lean"].decode("utf-8"))
 +    audited_thms = _PRINT_AXIOMS_RE.findall(audit_cleaned)
 +    require_ok(
 +        len(pub_thms) == EXPECTED_PUBLIC_THEOREMS,
@@ -2754,26 +2916,31 @@ index 0000000..66b2a49
 +        f"Expected {EXPECTED_PUBLIC_THEOREMS} #print axioms, got {len(audited_thms)}",
 +    )
 +
++    pinned_counts = validate_axiom_audit_lines(EXPECTED_AXIOM_AUDIT_LINES, EXPECTED_PUBLIC_THEOREMS)
 +    if run_live_lean or lean_runner is not None:
-+        runner = lean_runner if lean_runner is not None else default_live_lean_runner
-+        run_res = runner(pkg_dir)
++        if lean_runner is not None:
++            run_res = lean_runner(pkg_dir)
++        else:
++            run_res = default_live_lean_runner(pkg_dir, snap=data)
++        require_ok(run_res.get("manifest_present", True) is True, "MISSING_SANDBOX_MANIFEST", "Sandbox omitted lake-manifest.json")
++        require_ok(run_res.get("manifest_unchanged", True) is True, "SANDBOX_MANIFEST_MUTATED", "lake build mutated lake-manifest.json")
 +        require_ok(run_res["build_rc"] == 0, "LAKE_BUILD_FAIL", "lake build exited non-zero")
 +        require_ok("warning:" not in run_res["build_output"].lower(), "LAKE_BUILD_WARNING", "lake build emitted warning")
 +        require_ok(run_res["leanchecker_rc"] == 0, "LEANCHECKER_FAIL", "leanchecker --fresh failed")
 +        require_ok(run_res["axiom_rc"] == 0, "AXIOM_AUDIT_EXEC_FAIL", "AxiomAudit.lean failed")
 +        live_lines = [ln.strip() for ln in run_res["axiom_stdout"].splitlines() if ln.strip()]
++        ax_counts = validate_axiom_audit_lines(live_lines, EXPECTED_PUBLIC_THEOREMS)
 +        require_ok(
 +            tuple(live_lines) == EXPECTED_AXIOM_AUDIT_LINES,
 +            "AXIOM_PIN_MISMATCH",
 +            "Live #print axioms output drifted from pinned 38-theorem axiom profile",
 +        )
-+        ax_counts = validate_axiom_audit_lines(live_lines, EXPECTED_PUBLIC_THEOREMS)
 +    else:
-+        ax_counts = validate_axiom_audit_lines(EXPECTED_AXIOM_AUDIT_LINES, EXPECTED_PUBLIC_THEOREMS)
++        ax_counts = pinned_counts
 +
 +    return {
 +        "lean_toolchain": toolchain,
-+        "lean_files": len(lean_files),
++        "lean_files": len(lean_rels),
 +        "lean_loc": total_loc,
 +        "public_theorems_audited": len(pub_thms),
 +        "axiom_breakdown": ax_counts,
@@ -2786,14 +2953,15 @@ index 0000000..66b2a49
 +    lean_runner: Any = None,
 +) -> dict[str, Any]:
 +    base = pkg_dir if pkg_dir is not None else Path(__file__).resolve().parent
++    snap = read_package_snapshot(base)
 +    verifier_src = Path(base, "verify_loopcd_strang.py").read_text(encoding="utf-8")
 +    ast_info = verify_pure_q_ast(verifier_src)
 +    t1 = verify_thm1_chord_saturation_q()
 +    t2 = verify_thm2_palindromic_strang_bch_q()
 +    t3 = verify_thm3_acute_ball_floors_q()
 +    t4 = verify_thm4_commutative_collapse_q()
-+    lean_info = verify_lean_package(base, run_live_lean=run_live_lean, lean_runner=lean_runner)
-+    source_hashes = compute_bound_source_hashes(base)
++    lean_info = verify_lean_package(base, run_live_lean=run_live_lean, lean_runner=lean_runner, snap=snap)
++    source_hashes = compute_bound_source_hashes(base, snap=snap)
 +
 +    payload: dict[str, Any] = {
 +        "schema_version": "holosphere.loopcd_strang_lean436.v1",
@@ -2806,7 +2974,7 @@ index 0000000..66b2a49
 +        "lean_verification": lean_info,
 +        "source_files_sha256": source_hashes,
 +    }
-+    canon = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
++    canon = canonical_json_bytes(payload)
 +    payload["payload_sha256"] = hashlib.sha256(canon).hexdigest()
 +    return payload
 +
@@ -2823,8 +2991,7 @@ index 0000000..66b2a49
 +    require_ok(is_hex64(claimed_sha), "CERT_BAD_PAYLOAD_HEX64", "Missing or malformed 64-hex payload_sha256")
 +
 +    body = {k: v for k, v in cert_obj.items() if k != "payload_sha256"}
-+    canon = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
-+    recomputed_sha = hashlib.sha256(canon).hexdigest()
++    recomputed_sha = hashlib.sha256(canonical_json_bytes(body)).hexdigest()
 +    require_ok(claimed_sha == recomputed_sha, "CERT_SELF_HASH_MISMATCH", "Certificate payload_sha256 self-hash mismatch")
 +
 +    src_map = cert_obj.get("source_files_sha256")
@@ -2834,16 +3001,24 @@ index 0000000..66b2a49
 +        "CERT_SOURCE_KEYS_MISMATCH",
 +        "source_files_sha256 keys do not match BOUND_PACKAGE_FILES",
 +    )
-+    live_hashes = compute_bound_source_hashes(base)
++    snap = read_package_snapshot(base)
++    live_hashes = compute_bound_source_hashes(base, snap=snap)
 +    for rel, digest in src_map.items():
 +        require_ok(is_hex64(digest), "CERT_BAD_FILE_HEX64", f"Malformed SHA-256 for {rel}")
 +        require_ok(digest == live_hashes[rel], "SOURCE_SHA256_MISMATCH", f"On-disk file {rel} drifted from certificate")
 +
 +    fresh = build_certificate(base, run_live_lean=run_live_lean, lean_runner=lean_runner)
-+    require_ok(cert_obj == fresh, "CERTIFICATE_DRIFT", "Committed certificate drifted from freshly recomputed witnesses")
++    require_ok(
++        canonical_json_bytes(cert_obj) == canonical_json_bytes(fresh),
++        "CERTIFICATE_DRIFT",
++        "Committed certificate drifted from freshly recomputed witnesses",
++    )
++    live_flag = bool(run_live_lean or lean_runner is not None)
 +    return {
 +        "status": "PASS",
 +        "module": "LoopCDStrang",
++        "lean_live_replayed": live_flag,
++        "verification_mode": "live_lean_kernel_and_pure_q" if live_flag else "offline_static_and_pure_q",
 +        "public_theorems_verified": fresh["lean_verification"]["public_theorems_audited"],
 +        "payload_sha256": fresh["payload_sha256"],
 +    }
@@ -2855,7 +3030,7 @@ index 0000000..66b2a49
 +    mode = parser.add_mutually_exclusive_group()
 +    mode.add_argument("--json", action="store_true", help="Emit freshly computed certificate JSON to stdout.")
 +    mode.add_argument("--check", nargs="?", const="", default=None, help="Verify committed certificate JSON on disk.")
-+    mode.add_argument("--write-cert", nargs="?", const="", default=None, help="Write freshly computed certificate JSON.")
++    mode.add_argument("--write-cert", nargs="?", const="", default=None, help="Write certificate JSON (requires --live-lean).")
 +    args = parser.parse_args(argv)
 +
 +    base = Path(__file__).resolve().parent
@@ -2864,17 +3039,30 @@ index 0000000..66b2a49
 +    if args.check is not None:
 +        cpath = Path(args.check) if args.check else default_cert
 +        require_ok(cpath.is_file(), "MISSING_CERT_FILE", f"Certificate file not found: {cpath.name}")
-+        cert_data = json.loads(cpath.read_text(encoding="utf-8"))
++        raw_bytes = cpath.read_bytes()
++        raw_text = raw_bytes.decode("utf-8")
++        cert_data = json.loads(raw_text, object_pairs_hook=_reject_duplicate_json_keys)
 +        res = validate_certificate(cert_data, pkg_dir=base, run_live_lean=args.live_lean)
++        expected_bytes = (json.dumps(cert_data, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
++        require_ok(raw_bytes == expected_bytes, "CERT_RAW_FORMAT_DRIFT", "Certificate raw file bytes are non-canonical")
 +        sys.stdout.write(json.dumps(res, indent=2, sort_keys=True, ensure_ascii=True) + "\n")
 +        return 0
 +
-+    cert = build_certificate(pkg_dir=base, run_live_lean=args.live_lean)
-+    rendered = json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
 +    if args.write_cert is not None:
++        require_ok(
++            args.live_lean,
++            "WRITE_CERT_REQUIRES_LIVE_LEAN",
++            "--write-cert requires --live-lean so committed certificates always reflect a live kernel replay",
++        )
++        cert = build_certificate(pkg_dir=base, run_live_lean=True)
++        rendered = json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
 +        out_path = Path(args.write_cert) if args.write_cert else default_cert
 +        out_path.write_text(rendered, encoding="utf-8")
-+    sys.stdout.write(rendered)
++        sys.stdout.write(rendered)
++        return 0
++
++    cert = build_certificate(pkg_dir=base, run_live_lean=args.live_lean)
++    sys.stdout.write(json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True) + "\n")
 +    return 0
 +
 +
@@ -2882,10 +3070,10 @@ index 0000000..66b2a49
 +    raise SystemExit(main())
 diff --git a/tests/test_loopcd_strang_r5.py b/tests/test_loopcd_strang_r5.py
 new file mode 100644
-index 0000000..25b9c89
+index 0000000..2f12821
 --- /dev/null
 +++ b/tests/test_loopcd_strang_r5.py
-@@ -0,0 +1,417 @@
+@@ -0,0 +1,516 @@
 +#!/usr/bin/env python3
 +"""
 +Deterministic Negative-Control & Certificate-Binding Test Suite for `LoopCDStrang`
@@ -2902,6 +3090,7 @@ index 0000000..25b9c89
 +import json
 +from pathlib import Path
 +import shutil
++import subprocess
 +import sys
 +import tempfile
 +import unittest
@@ -2933,7 +3122,10 @@ index 0000000..25b9c89
 +            "from fractions import Fraction\n"
 +            "import math\n"
 +            "from math import gcd, isqrt\n"
-+            "x = Fraction(3, 5) * Fraction(-2)\n"
++            "k = 2\n"
++            "x = Fraction(3, 5) * Fraction(-2) * Fraction(+1, 1 << 3) * Fraction(1, 1 << k)\n"
++            "p = (2 ** 9) + (1 << 4)\n"
++            "y = Fraction(x.numerator * 2 + 1 - 0, x.denominator)\n"
 +            "g = math.gcd(6, 9) + isqrt(16) + gcd(4, 8)\n"
 +        )
 +        res_ast = vmod.verify_pure_q_ast(good_src)
@@ -2941,23 +3133,48 @@ index 0000000..25b9c89
 +
 +        bad_snippets = (
 +            ("x = 1 / 2\n", r"^AST_DIV_FORBIDDEN:"),
++            ("x = 2 ** -1\n", r"^AST_POW_EXP_FORBIDDEN:"),
++            ("x = 2 ** (-2)\n", r"^AST_POW_EXP_FORBIDDEN:"),
++            ("k = 3\nx = 2 ** k\n", r"^AST_POW_EXP_FORBIDDEN:"),
++            ("x = 2 ** True\n", r"^AST_POW_EXP_FORBIDDEN:"),
 +            ("x = 0.25\n", r"^AST_FLOAT_LITERAL:"),
-+            ("x = 1j\n", r"^AST_FLOAT_LITERAL:"),
++            (f"x = {chr(49)}{chr(106)}\n", r"^AST_FLOAT_LITERAL:"),
 +            ("x = float(1)\n", r"^AST_FLOAT_CALL:"),
 +            ("x = Decimal(1)\n", r"^AST_FLOAT_CALL:"),
 +            ("x = mod.Decimal(1)\n", r"^AST_FLOAT_CALL:"),
-+            ("x = mod.Fraction('1/2')\n", r"^AST_FRACTION_CONST_TYPE:"),
++            ("x = getattr(obj, 'a')\n", r"^AST_FLOAT_CALL:"),
++            ("x = eval('1')\n", r"^AST_FLOAT_CALL:"),
++            ("x = pow(2, -1)\n", r"^AST_FLOAT_CALL:"),
++            ("x = (1).__truediv__(2)\n", r"^AST_FROM_FLOAT_FORBIDDEN:"),
++            ("import sys\nm = sys.modules['math']\n", r"^AST_FROM_FLOAT_FORBIDDEN:"),
++            ("from . import foo\n", r"^AST_REL_IMPORT_FORBIDDEN:"),
++            ("import builtins\n", r"^AST_FORBIDDEN_IMPORT:"),
++            ("import operator\n", r"^AST_FORBIDDEN_IMPORT:"),
++            ("import importlib\n", r"^AST_FORBIDDEN_IMPORT:"),
++            ("from fractions import Fraction\ny = Fraction.from_float(1)\n", r"^AST_FROM_FLOAT_FORBIDDEN:"),
++            ("from fractions import Fraction\ny = Fraction.from_decimal(1)\n", r"^AST_FROM_FLOAT_FORBIDDEN:"),
 +            ("import decimal\n", r"^AST_FORBIDDEN_IMPORT:"),
++            ("import sympy\n", r"^AST_FORBIDDEN_IMPORT:"),
++            ("import mpmath\n", r"^AST_FORBIDDEN_IMPORT:"),
 +            ("import numpy as np\n", r"^AST_FORBIDDEN_IMPORT:"),
 +            ("from decimal import Decimal\n", r"^AST_FORBIDDEN_IMPORT:"),
++            ("from math import *\n", r"^AST_WILDCARD_IMPORT:"),
 +            ("from math import cos\n", r"^AST_FORBIDDEN_MATH_SYM:"),
++            ("from fractions import gcd\n", r"^AST_FORBIDDEN_FRACTIONS_SYM:"),
 +            ("import math\nx = math.sin(0)\n", r"^AST_FORBIDDEN_MATH_ATTR:"),
 +            ("import math as m\nx = m.log(2)\n", r"^AST_FORBIDDEN_MATH_ATTR:"),
-+            ("from fractions import Fraction\nx = Fraction('1/2')\n", r"^AST_FRACTION_CONST_TYPE:"),
-+            ("from fractions import Fraction\nx = Fraction(1.5)\n", r"^AST_FRACTION_CONST_TYPE:"),
-+            ("from fractions import Fraction\nx = Fraction(-1.5)\n", r"^AST_FRACTION_CONST_TYPE:"),
-+            ("from fractions import Fraction\nx = Fraction(True, 2)\n", r"^AST_FRACTION_CONST_TYPE:"),
-+            ("from fractions import Fraction\nx = Fraction(-True, 2)\n", r"^AST_FRACTION_CONST_TYPE:"),
++            ("from fractions import Fraction\nx = Fraction('1/2')\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("from fractions import Fraction as F\nx = F('1/2')\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("import fractions as fr\nx = fr.Fraction('1/2')\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("from fractions import Fraction\ns = '1/2'\nx = Fraction(s)\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("from fractions import Fraction\nx = Fraction(~1)\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("from fractions import Fraction\nx = Fraction(y.real)\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("from fractions import Fraction\nx = Fraction(1 + s)\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("from fractions import Fraction\nx = Fraction(s + 1)\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("from fractions import Fraction\nx = Fraction(True, 2)\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("from fractions import Fraction\nx = Fraction(-True, 2)\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("from fractions import Fraction\nx = Fraction(s << 1)\n", r"^AST_FRACTION_ARG_UNSAFE:"),
++            ("from fractions import Fraction\nx = Fraction(1 << 'a')\n", r"^AST_FRACTION_ARG_UNSAFE:"),
 +            ("from fractions import Fraction\nx = Fraction()\n", r"^AST_FRACTION_ARITY:"),
 +            ("from fractions import Fraction\nx = Fraction(1, 2, 3)\n", r"^AST_FRACTION_ARITY:"),
 +            ("from fractions import Fraction\nx = Fraction(numerator=1)\n", r"^AST_FRACTION_KW:"),
@@ -3074,18 +3291,37 @@ index 0000000..25b9c89
 +
 +            vmod.verify_thm4_commutative_collapse_q(compose_fn=_bad_cayley_sum)
 +
-+    def test_04_lean_lexer_and_axiom_validator_controls(self) -> None:
++    def test_04_lean_char_lexer_and_axiom_validator_controls(self) -> None:
 +        cleaned = vmod.strip_lean_comments_and_strings(
-+            "-- sorry in line comment\n/- nested /- bv_decide -/ comment -/\ndef s := \"quote \\\" sorry\"\n"
++            "-- sorry in line comment\n/- nested /- bv_decide -/ comment -/\ndef s := \"quote \\\" sorry\"\ndef xr\"sorry\" := 1\n"
 +        )
 +        self.assertNotIn("sorry", cleaned)
 +        self.assertNotIn("bv_decide", cleaned)
 +        sub_cleaned = vmod.strip_lean_comments_and_strings("theorem t : 2 - 1 = 1 := by bv_decide\n")
 +        self.assertIn("bv_decide", sub_cleaned)
++
++        # Char-literal quote desync regression controls ('"', '\'', '\\', '\x41', '\u0041', identifier primes)
++        char_desync_payloads = (
++            "def x := '\"'\ntheorem cheat : 1 = 2 := by sorry\ndef y := '\"'\n",
++            "def x := '\\\"'\ntheorem cheat : 1 = 2 := by sorry\ndef y := '\\''\n",
++            "def x := '\\x22'\ntheorem cheat : 1 = 2 := by sorry\ndef y := '\\u0022'\n",
++            "theorem t' (x' : Nat) : x' = x' := by sorry\n",
++            'def raw := r#"sorry"#\n',
++        )
++        for payload in char_desync_payloads:
++            sc = vmod.strip_lean_comments_and_strings(payload)
++            self.assertIsNotNone(vmod._FORBIDDEN_LEAN_CODE_RE.search(sc), msg=payload)
++
 +        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^UNTERMINATED_BLOCK_COMMENT:"):
 +            vmod.strip_lean_comments_and_strings("/- open comment")
 +        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^UNTERMINATED_STRING_LITERAL:"):
 +            vmod.strip_lean_comments_and_strings('def x := "open')
++        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^UNTERMINATED_STRING_LITERAL:"):
++            vmod.strip_lean_comments_and_strings("def x' := \"open")
++        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^UNTERMINATED_STRING_LITERAL:"):
++            vmod.strip_lean_comments_and_strings('def p := \'\\"x"ok"\n')
++        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^UNTERMINATED_STRING_LITERAL:"):
++            vmod.strip_lean_comments_and_strings('def raw := r#"open\n')
 +
 +        good_lines = [
 +            "'A.t0' does not depend on any axioms",
@@ -3105,9 +3341,11 @@ index 0000000..25b9c89
 +            vmod.validate_axiom_audit_lines(["'A.t' depends on axioms: propext]"], 1)
 +        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^MALFORMED_AXIOM_RBRACKET:"):
 +            vmod.validate_axiom_audit_lines(["'A.t' depends on axioms: [propext"], 1)
-+        for bad_ax in ("Classical.choice", "Foo._native.bv_decide.ax_1", "sorryAx", "Lean.ofReduceBool"):
-+            with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^FORBIDDEN_AXIOM:"):
-+                vmod.validate_axiom_audit_lines([f"'A.t' depends on axioms: [propext, {bad_ax}]"], 1)
++        for banned_ax in ("Classical.choice", "Foo._native.bv_decide.ax_1", "sorryAx", "Lean.ofReduceBool", "Lean.trustCompiler"):
++            with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^BANNED_AXIOM:"):
++                vmod.validate_axiom_audit_lines([f"'A.t' depends on axioms: [propext, {banned_ax}]"], 1)
++        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^FORBIDDEN_AXIOM:"):
++            vmod.validate_axiom_audit_lines(["'A.t' depends on axioms: [propext, customAx]"], 1)
 +
 +    def test_05_on_disk_certificate_self_binding_and_tamper_controls(self) -> None:
 +        cert_path = Path(PKG_DIR, "loopcd_strang_certificate.json")
@@ -3116,13 +3354,17 @@ index 0000000..25b9c89
 +
 +        check_res = vmod.validate_certificate(on_disk_cert, pkg_dir=PKG_DIR)
 +        self.assertEqual(check_res["status"], "PASS")
++        self.assertFalse(check_res["lean_live_replayed"])
++        self.assertEqual(check_res["verification_mode"], "offline_static_and_pure_q")
 +        self.assertEqual(check_res["public_theorems_verified"], 38)
 +
 +        buf_check = io.StringIO()
 +        with patch("sys.stdout", buf_check):
 +            rc_check = vmod.main(["--check"])
 +        self.assertEqual(rc_check, 0)
-+        self.assertEqual(json.loads(buf_check.getvalue())["payload_sha256"], on_disk_cert["payload_sha256"])
++        parsed_check = json.loads(buf_check.getvalue())
++        self.assertFalse(parsed_check["lean_live_replayed"])
++        self.assertEqual(parsed_check["payload_sha256"], on_disk_cert["payload_sha256"])
 +
 +        buf_json = io.StringIO()
 +        with patch("sys.stdout", buf_json):
@@ -3130,9 +3372,23 @@ index 0000000..25b9c89
 +        self.assertEqual(rc_json, 0)
 +        self.assertEqual(json.loads(buf_json.getvalue()), on_disk_cert)
 +
-+        # CLI missing cert file & mutually exclusive flags
++        # --write-cert without --live-lean must fail closed
++        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^WRITE_CERT_REQUIRES_LIVE_LEAN:"):
++            vmod.main(["--write-cert"])
++
++        # CLI missing cert file, duplicate JSON keys, raw formatting drift, & mutually exclusive flags
 +        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^MISSING_CERT_FILE:"):
 +            vmod.main(["--check", str(Path(PKG_DIR, "nonexistent_cert.json"))])
++        with tempfile.TemporaryDirectory() as td_c:
++            dup_p = Path(td_c, "dup.json")
++            dup_p.write_text('{"module": "A", "module": "B"}\n', encoding="utf-8")
++            with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^CERT_DUPLICATE_KEY:"):
++                vmod.main(["--check", str(dup_p)])
++            noncanon_p = Path(td_c, "noncanon.json")
++            noncanon_p.write_bytes(cert_path.read_bytes().replace(b"\n", b"\r\n"))
++            with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^CERT_RAW_FORMAT_DRIFT:"):
++                vmod.main(["--check", str(noncanon_p)])
++
 +        with patch("sys.stderr", io.StringIO()):
 +            with self.assertRaises(SystemExit):
 +                vmod.main(["--check", "--json"])
@@ -3171,17 +3427,19 @@ index 0000000..25b9c89
 +        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^SOURCE_SHA256_MISMATCH:"):
 +            vmod.validate_certificate(_rehash_cert(wrong_file_sha), pkg_dir=PKG_DIR)
 +
-+        # Re-hashed forged witness (all file SHA-256s valid, payload_sha256 recomputed, witness altered)
 +        forged_witness = copy.deepcopy(on_disk_cert)
 +        forged_witness["thm3_acute_ball_floors"]["min_spinor_denom"] = "1/2"
 +        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^CERTIFICATE_DRIFT:"):
 +            vmod.validate_certificate(_rehash_cert(forged_witness), pkg_dir=PKG_DIR)
 +
-+    def test_06_lean_package_and_mock_runner_negative_controls(self) -> None:
++    def test_06_lean_package_sandbox_manifest_and_negative_controls(self) -> None:
 +        ax_stdout = "\n".join(vmod.EXPECTED_AXIOM_AUDIT_LINES) + "\n"
 +
-+        def _ok_runner(_p: Path) -> dict[str, object]:
++        def _ok_runner(_p: Path, snap: object = None) -> dict[str, object]:
++            _ = snap
 +            return {
++                "manifest_present": True,
++                "manifest_unchanged": True,
 +                "build_rc": 0,
 +                "build_output": "Build completed successfully.",
 +                "leanchecker_rc": 0,
@@ -3190,12 +3448,44 @@ index 0000000..25b9c89
 +                "axiom_stdout": ax_stdout,
 +            }
 +
-+        live_mock = vmod.build_certificate(PKG_DIR, run_live_lean=True, lean_runner=_ok_runner)
-+        self.assertEqual(live_mock["lean_verification"]["public_theorems_audited"], 38)
-+        with patch.object(vmod, "default_live_lean_runner", _ok_runner):
-+            live_patched = vmod.build_certificate(PKG_DIR, run_live_lean=True)
-+        self.assertEqual(live_patched["payload_sha256"], live_mock["payload_sha256"])
++        on_disk_cert = json.loads(Path(PKG_DIR, "loopcd_strang_certificate.json").read_text(encoding="utf-8"))
++        live_check = vmod.validate_certificate(on_disk_cert, pkg_dir=PKG_DIR, run_live_lean=False, lean_runner=_ok_runner)
++        self.assertTrue(live_check["lean_live_replayed"])
++        self.assertEqual(live_check["verification_mode"], "live_lean_kernel_and_pure_q")
 +
++        # Verify default_live_lean_runner materializes lake-manifest.json into temp sandbox
++        observed_files: list[str] = []
++
++        def _fake_subproc_run(cmd: list[str], cwd: Path, **kwargs: object) -> subprocess.CompletedProcess[str]:
++            _ = kwargs
++            if cmd[:2] == ["lake", "build"]:
++                observed_files.extend(sorted(str(p.relative_to(cwd)).replace("\\", "/") for p in cwd.rglob("*") if p.is_file()))
++                return subprocess.CompletedProcess(cmd, 0, stdout="Build completed.", stderr="")
++            if "leanchecker" in cmd:
++                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
++            return subprocess.CompletedProcess(cmd, 0, stdout=ax_stdout, stderr="")
++
++        with patch.object(vmod.subprocess, "run", side_effect=_fake_subproc_run):
++            res_sandbox = vmod.default_live_lean_runner(PKG_DIR)
++        self.assertIn("lake-manifest.json", observed_files)
++        self.assertEqual(observed_files, sorted(vmod.BOUND_PACKAGE_FILES))
++        self.assertTrue(res_sandbox["manifest_unchanged"])
++
++        with patch.object(vmod, "default_live_lean_runner", _ok_runner):
++            out_cert_tmp = Path(tempfile.gettempdir(), "loopcd_test_write_cert.json")
++            try:
++                with patch("sys.stdout", io.StringIO()):
++                    rc_w = vmod.main(["--live-lean", "--write-cert", str(out_cert_tmp)])
++                self.assertEqual(rc_w, 0)
++                self.assertTrue(out_cert_tmp.is_file())
++            finally:
++                if out_cert_tmp.exists():
++                    out_cert_tmp.unlink()
++
++        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^MISSING_SANDBOX_MANIFEST:"):
++            vmod.verify_lean_package(PKG_DIR, lean_runner=lambda p: {**_ok_runner(p), "manifest_present": False})
++        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^SANDBOX_MANIFEST_MUTATED:"):
++            vmod.verify_lean_package(PKG_DIR, lean_runner=lambda p: {**_ok_runner(p), "manifest_unchanged": False})
 +        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^LAKE_BUILD_FAIL:"):
 +            vmod.verify_lean_package(PKG_DIR, lean_runner=lambda p: {**_ok_runner(p), "build_rc": 1})
 +        with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^LAKE_BUILD_WARNING:"):
@@ -3217,14 +3507,6 @@ index 0000000..25b9c89
 +            cp = Path(td, "pkg")
 +            shutil.copytree(PKG_DIR, cp)
 +
-+            # Write-cert roundtrip test in temp copy
-+            out_cert_p = Path(td, "written_cert.json")
-+            with patch("sys.stdout", io.StringIO()):
-+                rc_w = vmod.main(["--write-cert", str(out_cert_p)])
-+            self.assertEqual(rc_w, 0)
-+            self.assertTrue(out_cert_p.is_file())
-+
-+            # On-disk 1-byte comment edit must fail validate_certificate immediately
 +            orig_cert = json.loads(Path(cp, "loopcd_strang_certificate.json").read_text(encoding="utf-8"))
 +            root_lean = Path(cp, "LoopCDStrang.lean")
 +            orig_root = root_lean.read_text(encoding="utf-8")
@@ -3233,12 +3515,9 @@ index 0000000..25b9c89
 +                vmod.validate_certificate(orig_cert, pkg_dir=cp)
 +            root_lean.write_text(orig_root, encoding="utf-8")
 +
-+            # Missing bound file
 +            tc_p = Path(cp, "lean-toolchain")
 +            tc_p.unlink()
 +            with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^MISSING_BOUND_FILE:"):
-+                vmod.compute_bound_source_hashes(cp)
-+            with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^MISSING_TOOLCHAIN:"):
 +                vmod.verify_lean_package(cp)
 +            tc_p.write_text("leanprover/lean4:v4.35.0\n", encoding="utf-8")
 +            with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^BAD_TOOLCHAIN:"):
@@ -3247,17 +3526,21 @@ index 0000000..25b9c89
 +
 +            mf_p = Path(cp, "lake-manifest.json")
 +            orig_mf = mf_p.read_text(encoding="utf-8")
-+            mf_p.unlink()
-+            with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^MISSING_MANIFEST:"):
-+                vmod.verify_lean_package(cp)
 +            mf_p.write_text('{"packages": [{"name": "mathlib"}]}', encoding="utf-8")
 +            with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^NONEMPTY_LAKE_PACKAGES:"):
 +                vmod.verify_lean_package(cp)
 +            mf_p.write_text(orig_mf, encoding="utf-8")
 +
++            lk_p = Path(cp, "lakefile.toml")
++            orig_lk = lk_p.read_text(encoding="utf-8")
++            lk_p.write_text(orig_lk + '\n[[require]]\nname = "mathlib"\n', encoding="utf-8")
++            with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^NONEMPTY_LAKEFILE_REQUIRE:"):
++                vmod.verify_lean_package(cp)
++            lk_p.write_text(orig_lk, encoding="utf-8")
++
 +            ex = Path(cp, "Extra.lean")
 +            ex.write_text("def x : Nat := 0\n", encoding="utf-8")
-+            with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^LEAN_FILE_COUNT_FAIL:"):
++            with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^LEAN_FILE_SET_FAIL:"):
 +                vmod.verify_lean_package(cp)
 +            ex.unlink()
 +
@@ -3269,6 +3552,10 @@ index 0000000..25b9c89
 +                "@[implemented_by foo] def bar : Nat := 0\n",
 +                "@[csimp] theorem bad_c : 1 = 1 := rfl\n",
 +                "open Classical\n",
++                "def x := '\"'\ntheorem cheat : 1 = 2 := by sorry\ndef y := '\"'\n",
++                "run_cmd pure ()\n",
++                "opaque secretVal : Nat\n",
++                "set_option maxRecDepth 999999\n",
 +            ):
 +                root_lean.write_text(esc_snippet, encoding="utf-8")
 +                with self.assertRaisesRegex(vmod.LoopCDStrangVerifyError, r"^LEAN_STATIC_ESCAPE:"):

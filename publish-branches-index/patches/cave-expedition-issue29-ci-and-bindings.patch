@@ -1,0 +1,508 @@
+diff --git a/.github/workflows/verify.yml b/.github/workflows/verify.yml
+index 2e305f6..c3b3bb5 100644
+--- a/.github/workflows/verify.yml
++++ b/.github/workflows/verify.yml
+@@ -41,6 +41,30 @@ jobs:
+           echo "${src_pin}  verification/checks/check_003_seam01_ropt.py" | sha256sum -c -
+           echo "${out_pin}  ${RUNNER_TEMP}/mode1.txt" | sha256sum -c -
+ 
++  historical-operators:
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++      - name: Run historical-operators verifier and R5 tests in three isolated parity modes
++        run: |
++          set -euo pipefail
++          python3 -I -B symbiosis/historical-operators/verify_historical_operators.py --check > "${RUNNER_TEMP}/ho_mode1.txt"
++          python3 -I -O -B symbiosis/historical-operators/verify_historical_operators.py --check > "${RUNNER_TEMP}/ho_mode2.txt"
++          python3 -I -B -W error symbiosis/historical-operators/verify_historical_operators.py --check > "${RUNNER_TEMP}/ho_mode3.txt"
++          sha256sum "${RUNNER_TEMP}/ho_mode1.txt" "${RUNNER_TEMP}/ho_mode2.txt" "${RUNNER_TEMP}/ho_mode3.txt"
++          cmp "${RUNNER_TEMP}/ho_mode1.txt" "${RUNNER_TEMP}/ho_mode2.txt"
++          cmp "${RUNNER_TEMP}/ho_mode1.txt" "${RUNNER_TEMP}/ho_mode3.txt"
++          cat "${RUNNER_TEMP}/ho_mode1.txt"
++          python3 -I -B symbiosis/historical-operators/verify_historical_operators.py --json > "${RUNNER_TEMP}/ho_cert.json"
++          cmp "${RUNNER_TEMP}/ho_cert.json" symbiosis/historical-operators/historical_operators_certificate.json
++          python3 -I -B symbiosis/historical-operators/test_historical_operators_r5.py
++          python3 -I -O -B symbiosis/historical-operators/test_historical_operators_r5.py
++          python3 -I -B -W error symbiosis/historical-operators/test_historical_operators_r5.py
++
+   aletheia-audit:
+     # Repository-wide checks by Foundation-0/aletheia. It is installed into the runner at a
+     # pinned commit, not vendored into this repository (README section 3), so this job needs
+@@ -69,6 +93,8 @@ jobs:
+           verification/tests/test_check_expedition_root.py
+           verification/check_tracked_private_paths.py
+           verification/tests/test_check_tracked_private_paths.py
++          symbiosis/historical-operators/verify_historical_operators.py
++          symbiosis/historical-operators/test_historical_operators_r5.py
+       - name: Mutation check of the fast verifiers (exhaustive)
+         # check_003 takes about 7 minutes; its command is in README section 5.
+         run: |
+diff --git a/symbiosis/historical-operators/HISTORICAL_OPERATORS_REPORT.md b/symbiosis/historical-operators/HISTORICAL_OPERATORS_REPORT.md
+index 15ceb83..afc9d89 100644
+--- a/symbiosis/historical-operators/HISTORICAL_OPERATORS_REPORT.md
++++ b/symbiosis/historical-operators/HISTORICAL_OPERATORS_REPORT.md
+@@ -1,9 +1,9 @@
+ # Historical Exact-Operator Applications & Gate-5 Congruence Boundaries
+ 
+-- **Schema Version:** `cave-expedition.historical-operators-gate5.v1`
++- **Schema Version:** `cave-expedition.historical-operators-gate5.v2`
+ - **Arithmetic Domain:** `exact_Z_Q_Qs2_stdlib_zero_floats_zero_logs` (`int`, `fractions.Fraction`, `math.gcd`, exact $\mathbb{Q}(\sqrt{2})$ pairs; zero AST float literals, zero `float()` calls, zero `math.log`, zero bare `assert` statements)
+-- **Certificate Payload SHA-256:** `dfb35d6970f6157169919f823f16e43ed65ae1c70f9d1a342ee7be34a7d217ae`
+-- **Sealed Certificate SHA-256:** `af95a89d192ae20fbe239e7ac441fa8b81fd922e8cc0ae9da86e79b7bfa3b933`
++- **Certificate Payload SHA-256:** `5972c872e0c918c7d229ed0fa3f17a8209beb70b697f1cf32efe8cd614a254bb`
++- **Sealed Certificate SHA-256:** `e5351a09b023619f71cf4819cbdbe5ff7755a0ab2fd1e5d97cf23d12156f3e31`
+ - **Related Ledger Entries:** `AUDIT-002`, `AUDIT-004`, `AUDIT-009`, `AUDIT-010`, `AUDIT-014`, `AUDIT-017`, `AUDIT-018`, `AUDIT-019`, `AUDIT-020R`
+ 
+ ---
+@@ -62,11 +62,15 @@ All network models are constructed directly in memory over $\mathbb{Q}$ (`n_node
+ 
+ ---
+ 
+-## 5. Provenance Anchors & Hardened Validation Contract
++## 5. On-Disk Anchor Binding, Hardened Validation & Verification Scope
+ 
+-`PROVENANCE_ARTIFACT_DIGESTS` pins eight `64`-hex SHA-256 reference digests (`andean_khipu_amazonian_networks_cert`, `east_asian_egyptian_maya_operators_cert`, `logfree_53tet_power_unifier_cert`, `mediterranean_african_operators_cert`, `outside_anchor_check_003_seam01_ropt_py`, `primary_arabic_heritage_engines_cert`, `south_asian_prosody_panini_madhava_cert`, and `spinor_hippopede_readable_records_cert`). `validate_certificate()` enforces:
++`on_disk_anchor_digests` binds exclusively to in-repository files hashed live from raw disk bytes: `outside_anchor_check_003_seam01_ropt_py` hashes `verification/checks/check_003_seam01_ropt.py` (`ae239507fecea4fdd9d5d0ef2e298483ddf040067b5987dffdeb684873feac86`) on every run and refuses any 1-byte modification or missing file. Zero unhashed off-repo digests are included in the certificate (`external_references_status = "CITED_EXTERNAL_NOT_REHASHED_HERE"`). `check_certificate_file()` and `validate_certificate()` enforce:
+ 
+-1. Schema, arithmetic-domain, Gate-5 scope, and `is_hex64()` validation across all provenance and envelope digests;
+-2. Per-theorem invariant checks (`verify_core_invariants`);
+-3. Canonical UTF-8 SHA-256 verification of `payload_sha256` and `certificate_sha256`; and
+-4. Byte-exact canonical JSON identity (`canonical_json_bytes(cert) == canonical_json_bytes(build_certificate())`) against a fresh pure-$\mathbb{Q}$ oracle run, rejecting both re-hashed forged numerical witnesses and Python `bool`-for-`int` (`True == 1`) type confusion.
++1. Strict JSON parsing rejecting duplicate keys (`object_pairs_hook`), JSON float literals (`parse_float`), and non-finite constants (`NaN`, `Infinity`, `-Infinity`);
++2. Schema, arithmetic-domain, Gate-5 scope, `external_references_status`, `is_hex64()`, and live on-disk `hmac.compare_digest` anchor verification;
++3. Per-theorem invariant checks (`verify_core_invariants`);
++4. Canonical UTF-8 SHA-256 verification of `payload_sha256` and `certificate_sha256` (via `hmac.compare_digest` after `is_hex64()`);
++5. Byte-exact canonical JSON identity (`canonical_json_bytes(cert) == canonical_json_bytes(build_certificate())`) against a fresh pure-$\mathbb{Q}$ oracle run, rejecting both re-hashed forged numerical witnesses and Python `bool`-for-`int` (`True == 1`) type confusion; and
++6. Raw-bytes SHA-256 verification between the on-disk certificate bytes and `format_canonical_certificate_json(loaded).encode("utf-8")`.
++
++Continuous integration runs three-mode isolated parity (`-I -B`, `-I -O -B`, `-I -B -W error`) and `aletheia audit-check` via `.github/workflows/verify.yml`. Exhaustive mutation testing (`aletheia mutate`, both default and `--guards require_ok`) is performed as an external verification run rather than an in-tree receipt (commands documented in `README.md`).
+diff --git a/symbiosis/historical-operators/README.md b/symbiosis/historical-operators/README.md
+index c68d280..2d3a741 100644
+--- a/symbiosis/historical-operators/README.md
++++ b/symbiosis/historical-operators/README.md
+@@ -13,7 +13,7 @@ In accordance with `README.md` §1 (*"What an outside check found"*), this direc
+ 
+ - `verify_historical_operators.py` — Standalone pure-$\mathbb{Z}/\mathbb{Q}/\mathbb{Q}(\sqrt{2})$ verifier and hardened certificate validator for Theorems 1–3.
+ - `test_historical_operators_r5.py` — Isolated `unittest` suite covering static AST hygiene, predicate truth tables, bounded domain guards, per-field invariant checks, and re-hashed certificate forgery refusal (including boolean-for-integer type confusion).
+-- `historical_operators_certificate.json` — Canonical deterministic JSON certificate (`payload_sha256 = dfb35d6970f6157169919f823f16e43ed65ae1c70f9d1a342ee7be34a7d217ae`, `certificate_sha256 = af95a89d192ae20fbe239e7ac441fa8b81fd922e8cc0ae9da86e79b7bfa3b933`).
++- `historical_operators_certificate.json` — Canonical deterministic JSON certificate (`schema_version = cave-expedition.historical-operators-gate5.v2`, `payload_sha256 = 5972c872e0c918c7d229ed0fa3f17a8209beb70b697f1cf32efe8cd614a254bb`, `certificate_sha256 = e5351a09b023619f71cf4819cbdbe5ff7755a0ab2fd1e5d97cf23d12156f3e31`).
+ - `HISTORICAL_OPERATORS_REPORT.md` — Detailed mathematical specification, derivations, witness tables, and provenance documentation.
+ 
+ ## CLI Usage & Verification
+@@ -37,6 +37,16 @@ python3 -I -B symbiosis/historical-operators/verify_historical_operators.py --wr
+ python3 -I -B symbiosis/historical-operators/test_historical_operators_r5.py
+ ```
+ 
+-### Provenance vs. In-Module Execution
++### On-Disk Anchor Binding & Strict Parsing
+ 
+-All algebraic, graph-theoretic, Diophantine, and spectral-enclosure witnesses in Theorems 1–3 are constructed and verified directly in memory by `verify_historical_operators.py` with zero external file dependencies. The eight `64`-character lowercase hexadecimal SHA-256 entries in `PROVENANCE_ARTIFACT_DIGESTS` record immutable upstream reference digests (including `verification/checks/check_003_seam01_ropt.py`) and are validated for exact `64`-hex format and pinned equality.
++All algebraic, graph-theoretic, Diophantine, and spectral-enclosure witnesses in Theorems 1–3 are constructed and verified directly in memory by `verify_historical_operators.py` with zero external file dependencies. `on_disk_anchor_digests` binds exclusively to files actually present in this repository—specifically `verification/checks/check_003_seam01_ropt.py` (`outside_anchor_check_003_seam01_ropt_py`), which is actively re-hashed from raw on-disk bytes and verified via `hmac.compare_digest` after `64`-hex validation. No unhashed off-repo digests are carried in the certificate (`external_references_status = "CITED_EXTERNAL_NOT_REHASHED_HERE"`). On-disk certificate loading (`check_certificate_file`) rejects duplicate JSON keys, JSON float literals, and non-finite constants (`NaN`, `Infinity`, `-Infinity`) and verifies exact raw-bytes SHA-256 equality (including LF line endings) against the canonical serialized certificate.
++
++### CI & External Mutation Verification
++
++- **GitHub Actions CI (`.github/workflows/verify.yml`):** The `historical-operators` job runs `verify_historical_operators.py --check` across all three isolated modes (`-I -B`, `-I -O -B`, `-I -B -W error`) with `cmp` bit-identical stdout checks, compares `--json` byte-for-byte against `historical_operators_certificate.json`, and runs `test_historical_operators_r5.py` across all three isolated modes. Both scripts are also included in `aletheia-audit`'s `audit-check --scripts` check.
++- **External Mutation Testing (`Foundation-0/aletheia`):** Exhaustive mutation testing is executed as an external verification run (not stored as an in-tree receipt and not executed inside the fast `verify.yml` job, matching `check_003_seam01_ropt.py` in root `README.md` §5):
++
++```bash
++aletheia mutate symbiosis/historical-operators/verify_historical_operators.py --work-root . --max-mutants 0 --test-cmd "python3 -I -B symbiosis/historical-operators/test_historical_operators_r5.py"
++aletheia mutate symbiosis/historical-operators/verify_historical_operators.py --work-root . --max-mutants 0 --guards require_ok --test-cmd "python3 -I -B symbiosis/historical-operators/test_historical_operators_r5.py"
++```
+diff --git a/symbiosis/historical-operators/historical_operators_certificate.json b/symbiosis/historical-operators/historical_operators_certificate.json
+index e4f7ffb..569b27d 100644
+--- a/symbiosis/historical-operators/historical_operators_certificate.json
++++ b/symbiosis/historical-operators/historical_operators_certificate.json
+@@ -1,20 +1,14 @@
+ {
+   "arithmetic_domain": "exact_Z_Q_Qs2_stdlib_zero_floats_zero_logs",
+-  "certificate_sha256": "af95a89d192ae20fbe239e7ac441fa8b81fd922e8cc0ae9da86e79b7bfa3b933",
++  "certificate_sha256": "e5351a09b023619f71cf4819cbdbe5ff7755a0ab2fd1e5d97cf23d12156f3e31",
++  "external_references_status": "CITED_EXTERNAL_NOT_REHASHED_HERE",
+   "gate5_scope_statement": "Eight frontiers each use block elimination; AUDIT-017 and AUDIT-019 share an exact Sylvester congruence [4,4,0], whereas passive hydraulic M-matrix Laplacians have n_neg == 0 and share block elimination only.",
+-  "overall_passed": true,
+-  "payload_sha256": "dfb35d6970f6157169919f823f16e43ed65ae1c70f9d1a342ee7be34a7d217ae",
+-  "provenance_digests": {
+-    "andean_khipu_amazonian_networks_cert": "b1ba3bd1a07616e16ec5a9c5b18b29c5f1fd589806f712abf3b1a5fcf76dff23",
+-    "east_asian_egyptian_maya_operators_cert": "73e94f1377b250397cfde80f3224a97b53fb275154e161457149a35aa3c4f707",
+-    "logfree_53tet_power_unifier_cert": "e9f692bde32df8b8e3c7adffb3a73233ada299f2ef906157106cc21706db1f0f",
+-    "mediterranean_african_operators_cert": "ec1c3c9feeebed1c7ae7e926113d2eca46c84386fa32ef574f8591b8f857b9ab",
+-    "outside_anchor_check_003_seam01_ropt_py": "ae239507fecea4fdd9d5d0ef2e298483ddf040067b5987dffdeb684873feac86",
+-    "primary_arabic_heritage_engines_cert": "d0d2e98a6469ae6fff7954cb8b8bfd7222a2d6a549ad17bdd59d669dfd8eeb7c",
+-    "south_asian_prosody_panini_madhava_cert": "6128ab702a65bb117aa1feb12c0e660aaca5029c289823bf5f4304ff007155ba",
+-    "spinor_hippopede_readable_records_cert": "0223cd356d5ed7fa031c75000b9566a3ef1e163be3d7dabb9906f0f11c93fd2b"
++  "on_disk_anchor_digests": {
++    "outside_anchor_check_003_seam01_ropt_py": "ae239507fecea4fdd9d5d0ef2e298483ddf040067b5987dffdeb684873feac86"
+   },
+-  "schema_version": "cave-expedition.historical-operators-gate5.v1",
++  "overall_passed": true,
++  "payload_sha256": "5972c872e0c918c7d229ed0fa3f17a8209beb70b697f1cf32efe8cd614a254bb",
++  "schema_version": "cave-expedition.historical-operators-gate5.v2",
+   "theorems": {
+     "t1_schur_and_gate5": {
+       "casarabe_conductance": "2755/1806",
+diff --git a/symbiosis/historical-operators/test_historical_operators_r5.py b/symbiosis/historical-operators/test_historical_operators_r5.py
+index 76685bd..3b0f61e 100644
+--- a/symbiosis/historical-operators/test_historical_operators_r5.py
++++ b/symbiosis/historical-operators/test_historical_operators_r5.py
+@@ -522,19 +522,27 @@ class TestHistoricalOperatorsForgedCertificateAndCli(unittest.TestCase):
+         assert_core_tamper(lambda c: c.__setitem__("schema_version", "v0"), "schema_version")
+         assert_core_tamper(lambda c: c.__setitem__("arithmetic_domain", "bad"), "arithmetic_domain")
+         assert_core_tamper(lambda c: c.__setitem__("gate5_scope_statement", "bad"), "gate5_scope")
+-        assert_core_tamper(lambda c: c.__setitem__("provenance_digests", "bad"), "provenance_digests must be dict")
+         assert_core_tamper(
+-            lambda c: c["provenance_digests"].__setitem__("extra", "a" * 64), "provenance keys"
++            lambda c: c.__setitem__("external_references_status", "UNVERIFIED"),
++            "external_references_status",
+         )
+         assert_core_tamper(
+-            lambda c: c["provenance_digests"].__setitem__(
+-                "primary_arabic_heritage_engines_cert", "a" * 63
++            lambda c: c.__setitem__("on_disk_anchor_digests", "bad"),
++            "on_disk_anchor_digests must be dict",
++        )
++        assert_core_tamper(
++            lambda c: c["on_disk_anchor_digests"].__setitem__("extra", "a" * 64),
++            "on_disk_anchor_digests keys",
++        )
++        assert_core_tamper(
++            lambda c: c["on_disk_anchor_digests"].__setitem__(
++                vho.OUTSIDE_ANCHOR_KEY, "a" * 63
+             ),
+             "must be 64-hex",
+         )
+         assert_core_tamper(
+-            lambda c: c["provenance_digests"].__setitem__(
+-                "primary_arabic_heritage_engines_cert", "0" * 64
++            lambda c: c["on_disk_anchor_digests"].__setitem__(
++                vho.OUTSIDE_ANCHOR_KEY, "0" * 64
+             ),
+             "mismatch",
+         )
+@@ -742,8 +750,52 @@ class TestHistoricalOperatorsForgedCertificateAndCli(unittest.TestCase):
+                 with self.assertRaises(SystemExit):
+                     vho.main(["--write", "--check"])
+ 
++            # Strict JSON parser must reject non-str, duplicate keys, floats, and non-finite constants
++            with self.assertRaisesRegex(ValueError, "raw_text must be str"):
++                vho.loads_strict_json(123)  # type: ignore[arg-type]
++            with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
++                vho.loads_strict_json('{"a": 1, "a": 2}')
++            with self.assertRaisesRegex(ValueError, "forbidden JSON float literal"):
++                vho.loads_strict_json('{"x": 1.5}')
++            for bad_const in ("NaN", "Infinity", "-Infinity"):
++                with self.assertRaisesRegex(ValueError, "forbidden non-finite JSON constant"):
++                    vho.loads_strict_json(f'{{"x": {bad_const}}}')
++
++            # Live on-disk anchor hashing must reject invalid types, missing file, and 1-byte tamper
++            with self.assertRaisesRegex(ValueError, "path must be Path"):
++                vho.sha256_file_raw("not_a_path")  # type: ignore[arg-type]
++            with self.assertRaisesRegex(ValueError, "file not found"):
++                vho.sha256_file_raw(Path(tmp) / "missing_anchor.py")
++            with self.assertRaisesRegex(ValueError, "repo_root must be Path"):
++                vho.compute_on_disk_anchor_digests(str(vho.REPO_ROOT))  # type: ignore[arg-type]
++
++            fake_root = Path(tmp) / "fake_repo"
++            fake_anchor = fake_root / vho.OUTSIDE_ANCHOR_RELPATH
++            fake_anchor.parent.mkdir(parents=True, exist_ok=True)
++            real_anchor_bytes = (vho.REPO_ROOT / vho.OUTSIDE_ANCHOR_RELPATH).read_bytes()
++            fake_anchor.write_bytes(real_anchor_bytes + b"\n")
++            with self.assertRaisesRegex(ValueError, "on-disk anchor digest mismatch"):
++                vho.compute_on_disk_anchor_digests(repo_root=fake_root)
++            with self.assertRaisesRegex(ValueError, "on-disk anchor digest mismatch"):
++                vho.check_certificate_file(cpath, repo_root=fake_root)
++            fake_anchor.write_bytes(real_anchor_bytes)
++            self.assertEqual(
++                vho.compute_on_disk_anchor_digests(repo_root=fake_root)[vho.OUTSIDE_ANCHOR_KEY],
++                vho.OUTSIDE_ANCHOR_SHA256,
++            )
++
++            # Duplicate-key on-disk JSON file must be refused by check_certificate_file
++            dup_path = Path(tmp) / "dup_cert.json"
++            dup_path.write_text('{"schema_version": "bad", "schema_version": "bad"}\n', encoding="utf-8")
++            with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
++                vho.check_certificate_file(dup_path)
++
++            # 1-byte non-canonical formatting tamper AND CRLF line-ending tamper must fail raw-bytes SHA-256 check
+             cpath.write_text(buf_j.getvalue() + "\n", encoding="utf-8")
+-            with self.assertRaisesRegex(ValueError, "formatting is not canonical"):
++            with self.assertRaisesRegex(ValueError, "raw-bytes SHA-256"):
++                vho.check_certificate_file(cpath)
++            cpath.write_bytes(buf_j.getvalue().replace("\n", "\r\n").encode("utf-8"))
++            with self.assertRaisesRegex(ValueError, "raw-bytes SHA-256"):
+                 vho.check_certificate_file(cpath)
+ 
+             cmd = [sys.executable, "-I", "-B"]
+diff --git a/symbiosis/historical-operators/verify_historical_operators.py b/symbiosis/historical-operators/verify_historical_operators.py
+index 2c6c76c..3f6f171 100644
+--- a/symbiosis/historical-operators/verify_historical_operators.py
++++ b/symbiosis/historical-operators/verify_historical_operators.py
+@@ -13,7 +13,7 @@ elimination, without modifying verification/checks/check_003_seam01_ropt.py):
+ 
+   1. Physical Schur Pushforwards & Machine-Checked Gate-5 Congruence Theorem:
+      - Petra Siq 6-stage terracotta conduit vented surge attenuation (1/3 -> 64/1365).
+-     - Roman Lyon Gier 9-pipe inverted siphon fault tolerance (9/1, 8/9, 7/9).
++     - Roman Lyon Gier 9-pipe inverted siphon fault tolerance (conductances 9/1, 8/1, 7/1; ratios 8/9, 7/9).
+      - Amazonian Casarabe radial-ring canal graph C_{2,6} (13 nodes, 24 edges,
+        betti_1 = 12): hub-to-rim Schur conductance 2755/1806 > 13/42 (ring C_13)
+        > 1/12 (tree T_13), retaining 427248/498655 after primary spoke cut.
+@@ -57,6 +57,7 @@ from __future__ import annotations
+ import argparse
+ from fractions import Fraction
+ import hashlib
++import hmac
+ import itertools
+ import json
+ import math
+@@ -65,44 +66,26 @@ import sys
+ from typing import Any
+ 
+ 
+-SCHEMA_VERSION = "cave-expedition.historical-operators-gate5.v1"
++SCHEMA_VERSION = "cave-expedition.historical-operators-gate5.v2"
+ ARITHMETIC_DOMAIN = "exact_Z_Q_Qs2_stdlib_zero_floats_zero_logs"
+ GATE5_SCOPE_STATEMENT = (
+     "Eight frontiers each use block elimination; AUDIT-017 and AUDIT-019 share an "
+     "exact Sylvester congruence [4,4,0], whereas passive hydraulic M-matrix "
+     "Laplacians have n_neg == 0 and share block elimination only."
+ )
++EXTERNAL_REFERENCES_STATUS = "CITED_EXTERNAL_NOT_REHASHED_HERE"
+ 
+ SCRIPT_DIR = Path(__file__).resolve().parent
++REPO_ROOT = SCRIPT_DIR.parent.parent
+ DEFAULT_CERT_PATH = SCRIPT_DIR / "historical_operators_certificate.json"
+ 
+ HEX_LOWER = frozenset("0123456789abcdef")
+ 
+-PROVENANCE_ARTIFACT_DIGESTS: dict[str, str] = {
+-    "andean_khipu_amazonian_networks_cert": (
+-        "b1ba3bd1a07616e16ec5a9c5b18b29c5f1fd589806f712abf3b1a5fcf76dff23"
+-    ),
+-    "east_asian_egyptian_maya_operators_cert": (
+-        "73e94f1377b250397cfde80f3224a97b53fb275154e161457149a35aa3c4f707"
+-    ),
+-    "logfree_53tet_power_unifier_cert": (
+-        "e9f692bde32df8b8e3c7adffb3a73233ada299f2ef906157106cc21706db1f0f"
+-    ),
+-    "mediterranean_african_operators_cert": (
+-        "ec1c3c9feeebed1c7ae7e926113d2eca46c84386fa32ef574f8591b8f857b9ab"
+-    ),
+-    "outside_anchor_check_003_seam01_ropt_py": (
+-        "ae239507fecea4fdd9d5d0ef2e298483ddf040067b5987dffdeb684873feac86"
+-    ),
+-    "primary_arabic_heritage_engines_cert": (
+-        "d0d2e98a6469ae6fff7954cb8b8bfd7222a2d6a549ad17bdd59d669dfd8eeb7c"
+-    ),
+-    "south_asian_prosody_panini_madhava_cert": (
+-        "6128ab702a65bb117aa1feb12c0e660aaca5029c289823bf5f4304ff007155ba"
+-    ),
+-    "spinor_hippopede_readable_records_cert": (
+-        "0223cd356d5ed7fa031c75000b9566a3ef1e163be3d7dabb9906f0f11c93fd2b"
+-    ),
++OUTSIDE_ANCHOR_KEY = "outside_anchor_check_003_seam01_ropt_py"
++OUTSIDE_ANCHOR_RELPATH = "verification/checks/check_003_seam01_ropt.py"
++OUTSIDE_ANCHOR_SHA256 = "ae239507fecea4fdd9d5d0ef2e298483ddf040067b5987dffdeb684873feac86"
++ON_DISK_ANCHOR_SPECS: dict[str, tuple[str, str]] = {
++    OUTSIDE_ANCHOR_KEY: (OUTSIDE_ANCHOR_RELPATH, OUTSIDE_ANCHOR_SHA256),
+ }
+ 
+ 
+@@ -251,6 +234,57 @@ def sha256_bytes(data: bytes) -> str:
+     return hashlib.sha256(data).hexdigest()
+ 
+ 
++def sha256_file_raw(path: Path) -> str:
++    """Compute lowercase SHA-256 hex digest over exact raw bytes of an on-disk file."""
++    require_ok(isinstance(path, Path), "path must be Path")
++    require_ok(path.is_file(), f"file not found: {path.name}")
++    return sha256_bytes(path.read_bytes())
++
++
++def compute_on_disk_anchor_digests(repo_root: Path = REPO_ROOT) -> dict[str, str]:
++    """Hash every pinned in-repo anchor file on disk and verify against its expected SHA-256."""
++    require_ok(isinstance(repo_root, Path), "repo_root must be Path")
++    digests: dict[str, str] = {}
++    for key, (rel_path, expected_sha) in ON_DISK_ANCHOR_SPECS.items():
++        actual_sha = sha256_file_raw(repo_root / rel_path)
++        require_ok(
++            hmac.compare_digest(actual_sha, expected_sha),
++            f"on-disk anchor digest mismatch for {rel_path}",
++        )
++        digests[key] = actual_sha
++    return digests
++
++
++def _no_duplicate_keys_object_pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
++    """Strict JSON object hook rejecting duplicate keys."""
++    out: dict[str, Any] = {}
++    for key, value in pairs:
++        require_ok(key not in out, f"duplicate JSON key: {key}")
++        out[key] = value
++    return out
++
++
++def _reject_json_constant(token: str) -> Any:
++    """Strict JSON parse_constant hook rejecting NaN/Infinity/-Infinity."""
++    raise ValueError(f"forbidden non-finite JSON constant: {token}")
++
++
++def _reject_json_float(token: str) -> Any:
++    """Strict JSON parse_float hook rejecting floating-point JSON literals."""
++    raise ValueError(f"forbidden JSON float literal: {token}")
++
++
++def loads_strict_json(raw_text: str) -> Any:
++    """Parse JSON text while rejecting duplicate keys, floats, and non-finite constants."""
++    require_ok(isinstance(raw_text, str), "raw_text must be str")
++    return json.loads(
++        raw_text,
++        object_pairs_hook=_no_duplicate_keys_object_pairs_hook,
++        parse_constant=_reject_json_constant,
++        parse_float=_reject_json_float,
++    )
++
++
+ # ---------------------------------------------------------------------------
+ # Exact Q(sqrt(2)) Field Arithmetic (Zero Floats, Zero math.sqrt)
+ # ---------------------------------------------------------------------------
+@@ -1319,19 +1353,30 @@ def run_theorem_t3() -> dict[str, Any]:
+ # ---------------------------------------------------------------------------
+ 
+ 
+-def verify_core_invariants(core: Any) -> None:
+-    """Validate structural, 64-hex provenance, and mathematical invariants of unsigned core."""
++def verify_core_invariants(core: Any, repo_root: Path = REPO_ROOT) -> None:
++    """Validate structural, live on-disk anchor SHA-256, and mathematical invariants of unsigned core."""
+     require_ok(isinstance(core, dict), "certificate core must be dict")
+     require_ok(core.get("schema_version") == SCHEMA_VERSION, "schema_version mismatch")
+     require_ok(core.get("arithmetic_domain") == ARITHMETIC_DOMAIN, "arithmetic_domain mismatch")
+     require_ok(core.get("gate5_scope_statement") == GATE5_SCOPE_STATEMENT, "gate5_scope mismatch")
++    require_ok(
++        core.get("external_references_status") == EXTERNAL_REFERENCES_STATUS,
++        "external_references_status mismatch",
++    )
+ 
+-    prov = core.get("provenance_digests")
+-    require_ok(isinstance(prov, dict), "provenance_digests must be dict")
+-    require_ok(set(prov.keys()) == set(PROVENANCE_ARTIFACT_DIGESTS.keys()), "provenance keys mismatch")
+-    for key, val in prov.items():
+-        require_ok(is_hex64(val), f"provenance digest {key} must be 64-hex")
+-        require_ok(val == PROVENANCE_ARTIFACT_DIGESTS[key], f"provenance digest {key} mismatch")
++    anchors = core.get("on_disk_anchor_digests")
++    require_ok(isinstance(anchors, dict), "on_disk_anchor_digests must be dict")
++    live_anchors = compute_on_disk_anchor_digests(repo_root=repo_root)
++    require_ok(
++        set(anchors.keys()) == set(live_anchors.keys()),
++        "on_disk_anchor_digests keys mismatch",
++    )
++    for key, val in anchors.items():
++        require_ok(is_hex64(val), f"on-disk anchor digest {key} must be 64-hex")
++        require_ok(
++            hmac.compare_digest(val, live_anchors[key]),
++            f"on-disk anchor digest {key} mismatch",
++        )
+ 
+     thms = core.get("theorems")
+     require_ok(isinstance(thms, dict), "theorems must be dict")
+@@ -1381,9 +1426,9 @@ def verify_core_invariants(core: Any) -> None:
+     require_ok(core.get("overall_passed") is True, "overall_passed must be True")
+ 
+ 
+-def build_certificate() -> dict[str, Any]:
+-    """Execute T1, T2, T3, verify invariants, and seal canonical certificate."""
+-    prov = dict(PROVENANCE_ARTIFACT_DIGESTS)
++def build_certificate(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
++    """Execute T1, T2, T3, hash on-disk anchors, verify invariants, and seal canonical certificate."""
++    anchors = compute_on_disk_anchor_digests(repo_root=repo_root)
+     t1 = run_theorem_t1()
+     t2 = run_theorem_t2()
+     t3 = run_theorem_t3()
+@@ -1393,7 +1438,8 @@ def build_certificate() -> dict[str, Any]:
+         "schema_version": SCHEMA_VERSION,
+         "arithmetic_domain": ARITHMETIC_DOMAIN,
+         "gate5_scope_statement": GATE5_SCOPE_STATEMENT,
+-        "provenance_digests": prov,
++        "external_references_status": EXTERNAL_REFERENCES_STATUS,
++        "on_disk_anchor_digests": anchors,
+         "theorems": {
+             "t1_schur_and_gate5": t1,
+             "t2_parity_sona_biruni": t2,
+@@ -1401,7 +1447,7 @@ def build_certificate() -> dict[str, Any]:
+         },
+         "overall_passed": overall,
+     }
+-    verify_core_invariants(core)
++    verify_core_invariants(core, repo_root=repo_root)
+     payload_sha = sha256_bytes(canonical_json_bytes(core))
+     sealed = dict(core)
+     sealed["payload_sha256"] = payload_sha
+@@ -1409,9 +1455,9 @@ def build_certificate() -> dict[str, Any]:
+     return sealed
+ 
+ 
+-def validate_certificate(cert: Any) -> None:
+-    """Hardened public validator checking invariants, 64-hex digests, & live-oracle equality."""
+-    verify_core_invariants(cert)
++def validate_certificate(cert: Any, repo_root: Path = REPO_ROOT) -> None:
++    """Hardened public validator checking invariants, on-disk anchors, 64-hex digests, & live-oracle equality."""
++    verify_core_invariants(cert, repo_root=repo_root)
+     payload_sha = cert.get("payload_sha256")
+     cert_sha = cert.get("certificate_sha256")
+     require_ok(is_hex64(payload_sha), "payload_sha256 must be 64-hex")
+@@ -1421,38 +1467,40 @@ def validate_certificate(cert: Any) -> None:
+         k: v for k, v in cert.items() if k not in ("payload_sha256", "certificate_sha256")
+     }
+     require_ok(
+-        payload_sha == sha256_bytes(canonical_json_bytes(unsigned)),
++        hmac.compare_digest(payload_sha, sha256_bytes(canonical_json_bytes(unsigned))),
+         "payload_sha256 digest mismatch",
+     )
+     with_payload = dict(unsigned)
+     with_payload["payload_sha256"] = payload_sha
+     require_ok(
+-        cert_sha == sha256_bytes(canonical_json_bytes(with_payload)),
++        hmac.compare_digest(cert_sha, sha256_bytes(canonical_json_bytes(with_payload))),
+         "certificate_sha256 digest mismatch",
+     )
+-    recomputed = build_certificate()
++    recomputed = build_certificate(repo_root=repo_root)
+     require_ok(
+         canonical_json_bytes(cert) == canonical_json_bytes(recomputed),
+         "certificate diverges from freshly recomputed pure-Q oracle",
+     )
+ 
+ 
+-def format_canonical_certificate_json(cert: dict[str, Any]) -> str:
++def format_canonical_certificate_json(cert: dict[str, Any], repo_root: Path = REPO_ROOT) -> str:
+     """Format validated certificate deterministically with 2-space indent."""
+-    validate_certificate(cert)
++    validate_certificate(cert, repo_root=repo_root)
+     return json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+ 
+ 
+-def check_certificate_file(cert_path: Path) -> dict[str, Any]:
+-    """Validate on-disk certificate JSON against hardened validator & canonical formatting."""
++def check_certificate_file(cert_path: Path, repo_root: Path = REPO_ROOT) -> dict[str, Any]:
++    """Validate on-disk certificate JSON (strict duplicate-key parse & raw-bytes SHA-256 binding)."""
+     require_ok(isinstance(cert_path, Path), "cert_path must be Path")
+     require_ok(cert_path.is_file(), f"certificate file not found: {cert_path.name}")
+-    raw_text = cert_path.read_text(encoding="utf-8")
+-    loaded = json.loads(raw_text)
+-    validate_certificate(loaded)
++    raw_bytes = cert_path.read_bytes()
++    raw_text = raw_bytes.decode("utf-8")
++    loaded = loads_strict_json(raw_text)
++    validate_certificate(loaded, repo_root=repo_root)
++    expected_bytes = format_canonical_certificate_json(loaded, repo_root=repo_root).encode("utf-8")
+     require_ok(
+-        raw_text == format_canonical_certificate_json(loaded),
+-        "on-disk certificate formatting is not canonical",
++        hmac.compare_digest(sha256_bytes(raw_bytes), sha256_bytes(expected_bytes)),
++        "on-disk certificate raw-bytes SHA-256 does not match canonical certificate",
+     )
+     return loaded
+ 
