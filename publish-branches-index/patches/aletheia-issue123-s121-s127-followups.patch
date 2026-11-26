@@ -1,5 +1,5 @@
 diff --git a/studies/tracks_s121_s124_s127/README.md b/studies/tracks_s121_s124_s127/README.md
-index e2abb5d..5f093bc 100644
+index e2abb5d..4e55a99 100644
 --- a/studies/tracks_s121_s124_s127/README.md
 +++ b/studies/tracks_s121_s124_s127/README.md
 @@ -20,21 +20,42 @@ Under the repository's `PROVEN / VERIFIED / KNOWN / CONJECTURE` claim taxonomy (
@@ -39,14 +39,14 @@ index e2abb5d..5f093bc 100644
 +| Track | Module (`studies/tracks_s121_s124_s127/...`) | R5 Test Suite (`--work-root studies/tracks_s121_s124_s127`) | Verified Mutate Kill Count (`--max-mutants 0`) | Runtime Dependency |
 +| :--- | :--- | :--- | :---: | :--- |
 +| **`S121`** | `track_s121_loopcd_platosphere/verify_loopcd_sphere_geometry.py` | `track_s121_loopcd_platosphere/test_loopcd_sphere_geometry_r5.py` | **`44 / 44` (`100.0%`)** | Pure stdlib (`-I -B`) |
-+| **`S121`** | `track_s121_loopcd_platosphere/run_w11_live_loopcd_platosphere.py` | `track_s121_loopcd_platosphere/test_w11_live_loopcd_platosphere_r5.py` | **`49 / 49` (`100.0%`)** | Pure stdlib (`-I -B`) |
++| **`S121`** | `track_s121_loopcd_platosphere/run_w11_live_loopcd_platosphere.py` | `track_s121_loopcd_platosphere/test_w11_live_loopcd_platosphere_r5.py` | **`51 / 51` (`100.0%`)** | Pure stdlib (`-I -B`) |
 +| **`S122`** | `track_s122_xpi_gegenbauer/verify_xpi_gegenbauer_attention.py` | `track_s122_xpi_gegenbauer/test_xpi_gegenbauer_attention_r5.py` | **`53 / 53` (`100.0%`)** | Pure stdlib (`-I -B`) |
 +| **`S122`** | `track_s122_xpi_gegenbauer/bench_gegenbauer_vs_monomial_attn.py` | `track_s122_xpi_gegenbauer/test_bench_gegenbauer_r5.py` | **`37 / 37` (`100.0%`)** w/ PyTorch CPU (`33 / 37` torch-free) | PyTorch CPU (4 torch-loop guards) |
 +| **`S123`** | `track_s123_sfast_state_transport/verify_state_transport_geometry.py` | `track_s123_sfast_state_transport/test_state_transport_geometry_r5.py` | **`54 / 54` (`100.0%`)** | Pure stdlib (`-I -B`) |
 +| **`S123`** | `track_s123_sfast_state_transport/bench_sfast_cross_seed_transport.py` | `track_s123_sfast_state_transport/test_bench_sfast_transport_r5.py` | **`19 / 19` (`100.0%`)** | Pure stdlib (`-I -B`) |
 +| **`S124`** | `track_s124_aa_roofline_l3/verify_s124_aa_roofline_l3.py` | `track_s124_aa_roofline_l3/test_s124_aa_roofline_l3_r5.py` | **`47 / 47` (`100.0%`)** | Pure stdlib (`-I -B`) |
 +| **`S127`** | `track_s127_ratncap_cone_gait/verify_ratncap_cone_gait.py` | `track_s127_ratncap_cone_gait/test_ratncap_cone_gait_r5.py` | **`51 / 51` (`100.0%`)** | Pure stdlib (`-I -B`) |
-+| **Total** | **7 pure-stdlib modules / 8 total modules** | All `--work-root studies/tracks_s121_s124_s127` | **`317 / 317` stdlib (`354 / 354` w/ PyTorch CPU)** | `0` survived (`truncated = False`) in full runs; `4` torch-loop guards require PyTorch |
++| **Total** | **7 pure-stdlib modules / 8 total modules** | All `--work-root studies/tracks_s121_s124_s127` | **`319 / 319` stdlib (`356 / 356` w/ PyTorch CPU)** | `0` survived (`truncated = False`) in full runs; `4` torch-loop guards require PyTorch |
  
  ## Quick Verification (3-Mode Isolated `-I` Parity)
  
@@ -72,9 +72,20 @@ index 2a443e1..4b67b14 100644
    "start_gpu_telemetry": {
      "clocks_event_reasons": {
 diff --git a/studies/tracks_s121_s124_s127/track_s121_loopcd_platosphere/run_w11_live_loopcd_platosphere.py b/studies/tracks_s121_s124_s127/track_s121_loopcd_platosphere/run_w11_live_loopcd_platosphere.py
-index a920885..344c7e5 100644
+index a920885..5c6e2f6 100644
 --- a/studies/tracks_s121_s124_s127/track_s121_loopcd_platosphere/run_w11_live_loopcd_platosphere.py
 +++ b/studies/tracks_s121_s124_s127/track_s121_loopcd_platosphere/run_w11_live_loopcd_platosphere.py
+@@ -7,8 +7,8 @@
+     Base LLMs (`Qwen2.5-0.5B`, `Qwen2.5-1.5B`, `SmolLM2-360M`, strict `HF_HUB_OFFLINE=1`).
+ 
+ Pure-stdlib `--selftest-stdlib --json` runs cleanly under stock `/usr/bin/python3 -I` (verifying
+-PREREG SHA-256 pin, factual suite subject-disjointness >= 120 facts, and exact closed-form
+-Procrustes/SphereMap algebra without torch).
++PREREG SHA-256 pin, factual suite subject-disjointness >= 120 facts, and Zone-B bundle
++provenance when present, without torch).
+ Zero bare asserts; strictly seeded RNG; zero host-path leaks; WEIGHTS = 0 inside expedition/.
+ """
+ 
 @@ -24,6 +24,8 @@ import os
  from pathlib import Path
  import random
@@ -84,7 +95,13 @@ index a920885..344c7e5 100644
  import sys
  import time
  from typing import Any, Dict, List, Optional, Sequence, Tuple
-@@ -35,6 +37,10 @@ PINNED_PREREG_SHA256 = "b09baa4d6adab2b2883064b294b7e66656b135bca09ee672d50f60e1
+@@ -32,9 +34,31 @@ SCHEMA_W11_LIVE = "aletheia.wave11.live_loopcd_platosphere.v1"
+ SCHEMA_W11_SELFTEST = "aletheia.wave11.live_loopcd_platosphere_selftest.v1"
+ PREREG_FILENAME = "PREREG_W11_LIVE_LOOPCD_PLATOSPHERE.md"
+ PINNED_PREREG_SHA256 = "b09baa4d6adab2b2883064b294b7e66656b135bca09ee672d50f60e14539ef05"
++PINNED_PROFILE_ID = "ux582hs-rtx3080-8gb"
++PINNED_PROFILE_SHA256 = "566c9192d38682a0ec4d652a63a3510aaefb9dc20ef91ae9bdc6d4abbbf5cbe2"
++EXPECTED_GPU_NAME = "NVIDIA GeForce RTX 3080 Laptop GPU"
  
  VOCAB_SIZE = 260
  BOS_ID = 256
@@ -92,10 +109,25 @@ index a920885..344c7e5 100644
 +MAX_JSON_INT_DIGITS = 1024
 +MAX_JSON_DEPTH = 64
 +_HEX40_RE = re.compile(r"^[0-9a-f]{40}\Z")
++_GIT_LOCAL_ENV_VARS = frozenset(
++    {
++        "GIT_DIR",
++        "GIT_WORK_TREE",
++        "GIT_INDEX_FILE",
++        "GIT_OBJECT_DIRECTORY",
++        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
++        "GIT_COMMON_DIR",
++        "GIT_CONFIG",
++        "GIT_CONFIG_GLOBAL",
++        "GIT_CONFIG_SYSTEM",
++        "GIT_CONFIG_PARAMETERS",
++        "GIT_CONFIG_COUNT",
++    }
++)
  
  
  class Wave11ProbeError(RuntimeError):
-@@ -61,8 +67,46 @@ def _canonical_json_bytes(obj: Any) -> bytes:
+@@ -61,8 +85,49 @@ def _canonical_json_bytes(obj: Any) -> bytes:
      ).encode("ascii")
  
  
@@ -108,8 +140,8 @@ index a920885..344c7e5 100644
 +    max_bytes: int = MAX_ZONE_B_FILE_BYTES,
 +    check_parents: Sequence[Path] = (),
 +) -> bytes:
-+    """Read a regular non-symlink file via O_NOFOLLOW | O_NONBLOCK with strict size cap."""
-+    for p in (*check_parents, path):
++    """Read a regular non-symlink file via O_NOFOLLOW | O_NONBLOCK with ancestor symlink and byte-cap checks."""
++    for p in (*check_parents, path, *path.parents):
 +        require_ok(not p.is_symlink(), code, f"Symlink refused: {p.name}")
 +    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 +    try:
@@ -121,12 +153,15 @@ index a920885..344c7e5 100644
 +        require_ok(stat.S_ISREG(st.st_mode), code, f"Non-regular file refused: {path.name}")
 +        chunks: List[bytes] = []
 +        remaining = max_bytes + 1
-+        while remaining > 0:
-+            chunk = os.read(fd, min(65536, remaining))
-+            if not chunk:
-+                break
-+            chunks.append(chunk)
-+            remaining -= len(chunk)
++        try:
++            while remaining > 0:
++                chunk = os.read(fd, min(65536, remaining))
++                if not chunk:
++                    break
++                chunks.append(chunk)
++                remaining -= len(chunk)
++        except OSError as exc:
++            raise Wave11ProbeError(code, f"Unable to read regular file: {path.name}") from exc
 +        data = b"".join(chunks)
 +        require_ok(len(data) <= max_bytes, code, f"File exceeds byte cap: {path.name}")
 +        return data
@@ -144,7 +179,7 @@ index a920885..344c7e5 100644
  
  
  def _expedition_root() -> Path:
-@@ -254,6 +298,18 @@ RAW_FACTS: Tuple[Tuple[str, str, str], ...] = (
+@@ -254,6 +319,18 @@ RAW_FACTS: Tuple[Tuple[str, str, str], ...] = (
  )
  
  
@@ -163,7 +198,7 @@ index a920885..344c7e5 100644
  def build_subject_disjoint_fact_splits(
      seed: int = 20261125,
      facts: Sequence[Tuple[str, str, str]] = RAW_FACTS,
-@@ -281,43 +337,170 @@ def build_subject_disjoint_fact_splits(
+@@ -281,57 +358,248 @@ def build_subject_disjoint_fact_splits(
          val_f.extend(items[n_tr : n_tr + n_va])
          test_f.extend(items[n_tr + n_va :])
  
@@ -177,17 +212,23 @@ index a920885..344c7e5 100644
  
 -def _resolve_prereg_sha256(*, require_file: bool) -> Tuple[str, str]:
 -    """Verify pinned PREREG SHA-256 on disk when present; allow pinned standalone selftest when isolated."""
++def _clean_git_env() -> Dict[str, str]:
++    return {k: v for k, v in os.environ.items() if k not in _GIT_LOCAL_ENV_VARS}
++
++
 +def _capture_git_head(repo_dir: Path) -> Tuple[Optional[str], str]:
 +    """Capture live 40-char lowercase hex git HEAD + clean/dirty status, or not_captured_at_run_time."""
++    env = _clean_git_env()
 +    try:
 +        head_p = subprocess.run(
 +            ["git", "-C", str(repo_dir), "rev-parse", "--verify", "HEAD"],
 +            capture_output=True,
 +            text=True,
 +            timeout=5,
++            env=env,
 +            check=False,
 +        )
-+    except OSError:
++    except (OSError, subprocess.TimeoutExpired):
 +        return None, "not_captured_at_run_time"
 +    if head_p.returncode != 0:
 +        return None, "not_captured_at_run_time"
@@ -200,9 +241,10 @@ index a920885..344c7e5 100644
 +            capture_output=True,
 +            text=True,
 +            timeout=5,
++            env=env,
 +            check=False,
 +        )
-+    except OSError:
++    except (OSError, subprocess.TimeoutExpired):
 +        return sha, "captured_dirty"
 +    if st_p.returncode != 0:
 +        return sha, "captured_dirty"
@@ -217,9 +259,10 @@ index a920885..344c7e5 100644
 +            capture_output=True,
 +            text=True,
 +            timeout=5,
++            env=_clean_git_env(),
 +            check=False,
 +        )
-+    except OSError:
++    except (OSError, subprocess.TimeoutExpired):
 +        return False
 +    return chk.returncode == 0
 +
@@ -248,10 +291,15 @@ index a920885..344c7e5 100644
 +
 +
 +def _parse_json_dict_bytes(raw_bytes: bytes, name: str, code: str) -> Dict[str, Any]:
-+    """Strictly parse UTF-8 JSON bytes rejecting NaN/Inf, duplicate keys, oversized ints, and deep nesting."""
++    """Strictly parse UTF-8 JSON bytes rejecting NaN/Inf, overflow floats, duplicate keys, oversized ints, and deep nesting."""
 +
 +    def _reject_constant(token: str) -> Any:
 +        raise Wave11ProbeError(code, f"Non-finite JSON constant in {name}: {token!r}")
++
++    def _parse_strict_float(token: str) -> float:
++        val = float(token)
++        require_ok(math.isfinite(val), code, f"Non-finite JSON float in {name}: {token!r}")
++        return val
 +
 +    def _reject_dup_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
 +        out: Dict[str, Any] = {}
@@ -270,13 +318,14 @@ index a920885..344c7e5 100644
 +        obj = json.loads(
 +            raw,
 +            parse_constant=_reject_constant,
++            parse_float=_parse_strict_float,
 +            parse_int=_parse_bounded_int,
 +            object_pairs_hook=_reject_dup_keys,
 +        )
++        require_ok(isinstance(obj, dict), code, f"Expected JSON object in {name}")
++        _check_json_depth(obj, 0, code, name)
 +    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
 +        raise Wave11ProbeError(code, f"Invalid JSON in {name}") from exc
-+    require_ok(isinstance(obj, dict), code, f"Expected JSON object in {name}")
-+    _check_json_depth(obj, 0, code, name)
 +    return obj
 +
 +
@@ -352,9 +401,17 @@ index a920885..344c7e5 100644
      rec_payload_sha = results_obj.get("payload_sha256")
      require_ok(type(rec_payload_sha) is str and len(rec_payload_sha) == 64, "RESULTS_SHA_MISSING", "missing payload_sha256")
      results_body = {k: v for k, v in results_obj.items() if k != "payload_sha256"}
-@@ -325,13 +508,29 @@ def verify_w11_zone_b_bundle(track_dir: Optional[Path] = None) -> Dict[str, Any]
+     exp_results_sha = hashlib.sha256(_canonical_json_bytes(results_body)).hexdigest()
      require_ok(hmac.compare_digest(rec_payload_sha, exp_results_sha), "RESULTS_SHA_MISMATCH", exp_results_sha)
-     require_ok(results_obj.get("prereg_sha256") == PINNED_PREREG_SHA256, "RESULTS_PREREG_MISMATCH", "results prereg_sha256 mismatch")
+-    require_ok(results_obj.get("prereg_sha256") == PINNED_PREREG_SHA256, "RESULTS_PREREG_MISMATCH", "results prereg_sha256 mismatch")
++    require_ok(
++        results_obj.get("schema") == SCHEMA_W11_LIVE
++        and results_obj.get("prereg_filename") == PREREG_FILENAME
++        and results_obj.get("prereg_sha256") == PINNED_PREREG_SHA256
++        and results_obj.get("gpu_name") == EXPECTED_GPU_NAME,
++        "RESULTS_PREREG_MISMATCH",
++        "results schema, prereg_sha256, or gpu_name mismatch",
++    )
  
 -    receipt_obj = json.loads(receipt_p.read_text(encoding="utf-8"))
 +    receipt_obj = _parse_json_dict_bytes(receipt_raw, receipt_p.name, "RECEIPT_JSON_INVALID")
@@ -365,6 +422,33 @@ index a920885..344c7e5 100644
 +    exp_rec_sha = hashlib.sha256(_canonical_json_bytes(receipt_body)).hexdigest()
      require_ok(hmac.compare_digest(rec_sha, exp_rec_sha), "RECEIPT_SHA_MISMATCH", exp_rec_sha)
  
++    exe_obj = receipt_obj.get("execution")
++    start_tel = receipt_obj.get("start_gpu_telemetry")
++    end_tel = receipt_obj.get("end_gpu_telemetry")
++    start_reasons = start_tel.get("clocks_event_reasons") if isinstance(start_tel, dict) else None
++    end_reasons = end_tel.get("clocks_event_reasons") if isinstance(end_tel, dict) else None
++    require_ok(
++        receipt_obj.get("schema") == "mlos-run-receipt/v0.1"
++        and receipt_obj.get("determinism_zone") == "B"
++        and receipt_obj.get("clean_hardware_run") is True
++        and receipt_obj.get("anomalies") == []
++        and receipt_obj.get("profile_id") == PINNED_PROFILE_ID
++        and hmac.compare_digest(profile_sha, PINNED_PROFILE_SHA256)
++        and isinstance(exe_obj, dict)
++        and type(exe_obj.get("exit_code")) is int
++        and exe_obj.get("exit_code") == 0
++        and isinstance(start_tel, dict)
++        and isinstance(end_tel, dict)
++        and start_tel.get("gpu_name") == EXPECTED_GPU_NAME
++        and end_tel.get("gpu_name") == EXPECTED_GPU_NAME
++        and isinstance(start_reasons, dict)
++        and isinstance(end_reasons, dict)
++        and start_reasons.get("thermal_throttled") is False
++        and end_reasons.get("thermal_throttled") is False,
++        "RECEIPT_HARDWARE_INVALID",
++        "Zone-B receipt schema, hardware, GPU identity, or clean-run invariants failed",
++    )
++
 +    git_head = receipt_obj.get("git_head")
 +    git_head_status = receipt_obj.get("git_head_status")
 +    if git_head is None:
@@ -384,7 +468,7 @@ index a920885..344c7e5 100644
      require_ok(
          receipt_obj.get("bound_results_file") == "w11_live_loopcd_platosphere_results.json"
          and receipt_obj.get("bound_results_payload_sha256") == rec_payload_sha
-@@ -339,12 +538,14 @@ def verify_w11_zone_b_bundle(track_dir: Optional[Path] = None) -> Dict[str, Any]
+@@ -339,12 +607,14 @@ def verify_w11_zone_b_bundle(track_dir: Optional[Path] = None) -> Dict[str, Any]
          and receipt_obj.get("bound_prereg_sha256") == PINNED_PREREG_SHA256
          and receipt_obj.get("bound_profile_file") == "ux582hs-rtx3080-8gb.toml"
          and receipt_obj.get("profile_sha256") == profile_sha
@@ -399,7 +483,7 @@ index a920885..344c7e5 100644
          "prereg_sha256": prereg_sha,
          "profile_sha256": profile_sha,
          "results_payload_sha256": rec_payload_sha,
-@@ -353,11 +554,25 @@ def verify_w11_zone_b_bundle(track_dir: Optional[Path] = None) -> Dict[str, Any]
+@@ -353,11 +623,25 @@ def verify_w11_zone_b_bundle(track_dir: Optional[Path] = None) -> Dict[str, Any]
      }
  
  
@@ -428,7 +512,7 @@ index a920885..344c7e5 100644
      zb_verified = False
      if zb_present:
          zb = verify_w11_zone_b_bundle(here)
-@@ -366,17 +581,14 @@ def run_stdlib_selftest() -> Dict[str, Any]:
+@@ -366,17 +650,14 @@ def run_stdlib_selftest() -> Dict[str, Any]:
      tr_s = {s for _, s, _ in splits["train"]}
      va_s = {s for _, s, _ in splits["val"]}
      te_s = {s for _, s, _ in splits["test"]}
@@ -454,7 +538,7 @@ index a920885..344c7e5 100644
      )
      payload: Dict[str, Any] = {
          "schema": SCHEMA_W11_SELFTEST,
-@@ -399,6 +611,78 @@ def run_stdlib_selftest() -> Dict[str, Any]:
+@@ -399,6 +680,78 @@ def run_stdlib_selftest() -> Dict[str, Any]:
  # ---------------------------------------------------------------------------
  
  
@@ -533,7 +617,7 @@ index a920885..344c7e5 100644
  def _run_probe_a_loopcd_and_strang(torch: Any, device: Any, ckpt_path: Path, eval_bin_path: Path) -> Dict[str, Any]:
      """Probe A (EXP-Q25a / EXP-Q26b) on converged holosphere_v3_15m_flagship.pt (read-only!)."""
      import torch.nn.functional as F  # type: ignore[import-not-found]
-@@ -415,7 +699,7 @@ def _run_probe_a_loopcd_and_strang(torch: Any, device: Any, ckpt_path: Path, eva
+@@ -415,7 +768,7 @@ def _run_probe_a_loopcd_and_strang(torch: Any, device: Any, ckpt_path: Path, eva
      import holosphere_v3_cuda_engine as v3_eng  # type: ignore[import-not-found]
      import run_holosphere_v3_flagship_train as fl_mod  # type: ignore[import-not-found]
  
@@ -542,7 +626,7 @@ index a920885..344c7e5 100644
      ckpt = torch.load(str(ckpt_path), map_location="cpu", weights_only=True)
      _, s116_a16, s117_op = v3_ab._import_torch_stack()
      orig_sq = s116_a16.SiliquantA16BlockH4STE
-@@ -596,7 +880,7 @@ def _run_probe_a_loopcd_and_strang(torch: Any, device: Any, ckpt_path: Path, eva
+@@ -596,7 +949,7 @@ def _run_probe_a_loopcd_and_strang(torch: Any, device: Any, ckpt_path: Path, eva
                          raw_w5 * blk5.omega_scale.view(1, 1, model.d_model // 4, 1), float(v3_ab.CAYLEY_W_MAX_NORM)
                      ).view(inp.shape[0], seq_l, model.n_heads, 8, 3).float()
  
@@ -551,7 +635,7 @@ index a920885..344c7e5 100644
                  w_delta = _compose_cayley_vec(-w_k_ref, w5_base)
  
                  def _finish_blk5_and_score(w_use: Any, key_name: str) -> None:
-@@ -633,57 +917,7 @@ def _run_probe_a_loopcd_and_strang(torch: Any, device: Any, ckpt_path: Path, eva
+@@ -633,57 +986,7 @@ def _run_probe_a_loopcd_and_strang(torch: Any, device: Any, ckpt_path: Path, eva
      grid_8192, strang_8192 = _eval_loopcd_grid(ev_8192, tail_tokens=1024, bsz=2)
      su2_live_2048 = _eval_su2_guidance_live(ev_2048, tail_tokens=512, bsz=2)
  
@@ -610,7 +694,7 @@ index a920885..344c7e5 100644
  
      del model, ckpt
      gc.collect()
-@@ -695,19 +929,7 @@ def _run_probe_a_loopcd_and_strang(torch: Any, device: Any, ckpt_path: Path, eva
+@@ -695,19 +998,7 @@ def _run_probe_a_loopcd_and_strang(torch: Any, device: Any, ckpt_path: Path, eva
          "t2048_strang_cancellation_real_weights": strang_2048,
          "t8192_strang_cancellation_real_weights": strang_8192,
          "t2048_live_su2_guidance_layer5": su2_live_2048,
@@ -631,7 +715,7 @@ index a920885..344c7e5 100644
      }
  
  
-@@ -717,7 +939,8 @@ def _run_probe_a_loopcd_and_strang(torch: Any, device: Any, ckpt_path: Path, eva
+@@ -717,7 +1008,8 @@ def _run_probe_a_loopcd_and_strang(torch: Any, device: Any, ckpt_path: Path, eva
  
  
  def _resolve_offline_hf_snapshot(model_id: str) -> Path:
@@ -641,7 +725,7 @@ index a920885..344c7e5 100644
      key = "models--" + model_id.replace("/", "--")
      snaps = sorted((hub / key / "snapshots").glob("*"))
      require_ok(len(snaps) > 0, "OFFLINE_MODEL_MISSING", f"No cached snapshot for {model_id}")
-@@ -1010,7 +1233,7 @@ def _fit_procrustes_maps(
+@@ -1010,7 +1302,7 @@ def _fit_procrustes_maps(
  
      def _apply_linear_r(z_a: Any, r_mat: Any, scale: float, shell_norm: bool = False) -> Any:
          c = z_a - mu_a
@@ -650,7 +734,7 @@ index a920885..344c7e5 100644
              proj = (c @ pa) @ r_mat.T
              mapped = proj @ pb.T
          else:
-@@ -1085,6 +1308,37 @@ def _eval_swap_accuracy_on_recipient(
+@@ -1085,6 +1377,37 @@ def _eval_swap_accuracy_on_recipient(
      return hits / float(len(eval_pairs))
  
  
@@ -688,7 +772,7 @@ index a920885..344c7e5 100644
  def _run_probe_b_platos_key_spheremap(torch: Any, device: Any) -> Dict[str, Any]:
      """Probe B (EXP-Q25b / EXP-Q26a) across Qwen2.5-0.5B, Qwen2.5-1.5B, and SmolLM2-360M."""
      from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore[import-not-found]
-@@ -1133,9 +1387,7 @@ def _run_probe_b_platos_key_spheremap(torch: Any, device: Any) -> Dict[str, Any]
+@@ -1133,9 +1456,7 @@ def _run_probe_b_platos_key_spheremap(torch: Any, device: Any) -> Dict[str, Any]
              sys.stderr.flush()
  
              # Filter splits to facts recalled directly by BOTH donor & recipient
@@ -699,7 +783,7 @@ index a920885..344c7e5 100644
              va_swaps = make_swap_tuples(va_shared)
              te_swaps = make_swap_tuples(te_shared)
  
-@@ -1192,10 +1444,6 @@ def _run_probe_b_platos_key_spheremap(torch: Any, device: Any) -> Dict[str, Any]
+@@ -1192,10 +1513,6 @@ def _run_probe_b_platos_key_spheremap(torch: Any, device: Any) -> Dict[str, Any]
              rank_curve["full"] = test_accs["Frob_Procrustes"]
  
              # 4. Dark-Memory Recovery Test (facts donor recalls directly, recipient misses directly, recipient passes 3-shot/paraphrase!)
@@ -710,7 +794,7 @@ index a920885..344c7e5 100644
              dm_recovery: Dict[str, Any] = {"n_dark_memories": len(dm_facts)}
              if dm_facts:
                  for mname in ("Frob_Procrustes", "OLS_Procrustes", "ShellNorm_Procrustes", "SphereMap_Quadrupole_Procrustes", "Random_Orthogonal_Null"):
-@@ -1262,8 +1510,7 @@ def _run_probe_b_platos_key_spheremap(torch: Any, device: Any) -> Dict[str, Any]
+@@ -1262,8 +1579,7 @@ def _run_probe_b_platos_key_spheremap(torch: Any, device: Any) -> Dict[str, Any]
      dm_sph_rate = dm_sph_hits / float(max(1, tot_dm))
      dm_rand_rate = dm_rand_hits / float(max(1, tot_dm))
  
@@ -720,7 +804,7 @@ index a920885..344c7e5 100644
      diff_sph_frob = mean_sph - mean_frob
      w11_b3_verdict = grade_probe_b_verdict(
          w11_b1_pass=w11_b1_pass,
-@@ -1314,12 +1561,22 @@ def run_all_wave11_live_probes(
+@@ -1314,12 +1630,22 @@ def run_all_wave11_live_probes(
      ckpt_path: Path,
      eval_bin_path: Path,
      out_json: Path,
@@ -746,7 +830,7 @@ index a920885..344c7e5 100644
  
      device = torch.device("cuda:0")
      t0 = time.perf_counter()
-@@ -1330,6 +1587,7 @@ def run_all_wave11_live_probes(
+@@ -1330,6 +1656,7 @@ def run_all_wave11_live_probes(
          "schema": SCHEMA_W11_LIVE,
          "prereg_filename": PREREG_FILENAME,
          "prereg_sha256": prereg_sha,
@@ -754,7 +838,7 @@ index a920885..344c7e5 100644
          "gpu_name": str(torch.cuda.get_device_name(0)),
          "probe_a_loopcd_strang_holosphere_v3": probe_a,
          "probe_b_platos_key_spheremap_procrustes": probe_b,
-@@ -1344,27 +1602,46 @@ def run_all_wave11_live_probes(
+@@ -1344,27 +1671,46 @@ def run_all_wave11_live_probes(
  
  def main(argv: Optional[Sequence[str]] = None) -> int:
      parser = argparse.ArgumentParser(description="Wave-11 Live RTX 3080 Probes: LoopCD/Strang + Plato's Key/SphereMap")
@@ -816,7 +900,7 @@ index a920885..344c7e5 100644
      if args.json or args.selftest_stdlib:
          sys.stdout.write(json.dumps(res, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n")
 diff --git a/studies/tracks_s121_s124_s127/track_s121_loopcd_platosphere/test_w11_live_loopcd_platosphere_r5.py b/studies/tracks_s121_s124_s127/track_s121_loopcd_platosphere/test_w11_live_loopcd_platosphere_r5.py
-index 034b3f1..4487872 100644
+index 034b3f1..a2768aa 100644
 --- a/studies/tracks_s121_s124_s127/track_s121_loopcd_platosphere/test_w11_live_loopcd_platosphere_r5.py
 +++ b/studies/tracks_s121_s124_s127/track_s121_loopcd_platosphere/test_w11_live_loopcd_platosphere_r5.py
 @@ -7,13 +7,15 @@ from __future__ import annotations
@@ -956,13 +1040,20 @@ index 034b3f1..4487872 100644
          with tempfile.TemporaryDirectory() as td_zb:
              base = Path(td_zb)
              pr_dir = base / "preregistrations"
-@@ -77,6 +168,229 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
+@@ -77,6 +168,255 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
              _reset_zb()
              self.assertTrue(w11.verify_w11_zone_b_bundle(tr_dir)["passed"])
  
-+            # Non-git dir: _capture_git_head -> (None, "not_captured_at_run_time"), forged 40-hex rejected!
++            # Non-git dir: _capture_git_head -> (None, "not_captured_at_run_time"), forged 40-hex rejected, ambient GIT_* stripped & TimeoutExpired handled!
 +            self.assertEqual(w11._capture_git_head(base), (None, "not_captured_at_run_time"))
++            with patch.dict(os.environ, {"GIT_DIR": "/nonexistent/gitdir", "GIT_WORK_TREE": "/nonexistent/wt"}):
++                cleaned_env = w11._clean_git_env()
++                self.assertNotIn("GIT_DIR", cleaned_env)
++                self.assertNotIn("GIT_WORK_TREE", cleaned_env)
 +            with patch.object(w11.subprocess, "run", side_effect=OSError("git unavailable")):
++                self.assertEqual(w11._capture_git_head(base), (None, "not_captured_at_run_time"))
++                self.assertFalse(w11._verify_git_commit_exists(base, "a" * 40))
++            with patch.object(w11.subprocess, "run", side_effect=subprocess.TimeoutExpired(["git"], 5)):
 +                self.assertEqual(w11._capture_git_head(base), (None, "not_captured_at_run_time"))
 +                self.assertFalse(w11._verify_git_commit_exists(base, "a" * 40))
 +            with patch.object(w11.subprocess, "run", return_value=subprocess.CompletedProcess(["git"], 1, stdout="a" * 40 + "\n", stderr="")):
@@ -1039,6 +1130,8 @@ index 034b3f1..4487872 100644
 +                    '{"nan_probe": NaN}',
 +                    '{"inf_probe": Infinity}',
 +                    '{"neg_inf": -Infinity}',
++                    '{"ovf_pos": 1e999}',
++                    '{"ovf_neg": -1e999}',
 +                    '{"dup": 1, "dup": 2}',
 +                    big_int,
 +                    big_neg_int,
@@ -1062,10 +1155,14 @@ index 034b3f1..4487872 100644
 +            exact_depth_bytes = ('{"a":' + "[" * (w11.MAX_JSON_DEPTH - 1) + "1" + "]" * (w11.MAX_JSON_DEPTH - 1) + "}").encode("utf-8")
 +            self.assertIsInstance(w11._parse_json_dict_bytes(exact_depth_bytes, "exact_depth.json", "TEST_CODE"), dict)
 +
-+            # Direct _load_json_dict, _read_regular_file_bytes byte-cap boundary (<= vs <), symlink, ancestor symlink, & FIFO refusal!
++            # Direct _load_json_dict, _read_regular_file_bytes byte-cap boundary (<= vs <), os.read OSError, symlink, ancestor symlink, & FIFO refusal!
 +            cap_file = base / "cap_probe.bin"
 +            cap_file.write_bytes(b"x" * 16)
 +            self.assertEqual(len(w11._read_regular_file_bytes(cap_file, "CAP_ERR", max_bytes=16)), 16)
++            with patch.object(w11.os, "read", side_effect=OSError("EIO")):
++                with self.assertRaises(w11.Wave11ProbeError) as cm_eio:
++                    w11._read_regular_file_bytes(cap_file, "CAP_ERR", max_bytes=16)
++                self.assertEqual(cm_eio.exception.code, "CAP_ERR")
 +            cap_file.write_bytes(b"x" * 17)
 +            with self.assertRaises(w11.Wave11ProbeError) as cm_cap:
 +                w11._read_regular_file_bytes(cap_file, "CAP_ERR", max_bytes=16)
@@ -1103,13 +1200,26 @@ index 034b3f1..4487872 100644
 +            self.assertEqual(sym_out["code"], "ZONEB_FILE_MISSING")
 +            self.assertNotIn(str(real_res_bak), sym_out["message"])
 +
-+            # Ancestor symlink on track_dir -> refused!
++            # Ancestor & grandparent symlink above track_dir -> refused!
 +            _reset_zb()
 +            sym_tr = base / "sym_track_dir"
 +            os.symlink(tr_dir, sym_tr)
 +            with self.assertRaises(w11.Wave11ProbeError) as cm_anc:
 +                w11.verify_w11_zone_b_bundle(sym_tr)
 +            self.assertEqual(cm_anc.exception.code, "ZONEB_PREREG_MISSING")
++
++            with tempfile.TemporaryDirectory() as td_gp:
++                gp_base = Path(td_gp)
++                real_root = gp_base / "real_gp" / "bundle"
++                (real_root / "preregistrations").mkdir(parents=True)
++                (real_root / "track_s121_loopcd_platosphere").mkdir(parents=True)
++                shutil.copyfile(_HERE.parent / "preregistrations" / w11.PREREG_FILENAME, real_root / "preregistrations" / w11.PREREG_FILENAME)
++                for fn in ("w11_live_loopcd_platosphere_results.json", "mlos_zone_b_w11_loopcd_platosphere.json", "ux582hs-rtx3080-8gb.toml"):
++                    shutil.copyfile(_HERE / fn, real_root / "track_s121_loopcd_platosphere" / fn)
++                os.symlink(gp_base / "real_gp", gp_base / "sym_gp")
++                with self.assertRaises(w11.Wave11ProbeError) as cm_gp:
++                    w11.verify_w11_zone_b_bundle(gp_base / "sym_gp" / "bundle" / "track_s121_loopcd_platosphere")
++                self.assertEqual(cm_gp.exception.code, "ZONEB_PREREG_MISSING")
 +
 +            # FIFO replacing results.json -> O_NONBLOCK + S_ISREG fails immediately without hanging!
 +            _reset_zb()
@@ -1186,7 +1296,73 @@ index 034b3f1..4487872 100644
              (pr_dir / w11.PREREG_FILENAME).unlink()
              with self.assertRaises(w11.Wave11ProbeError) as cm_z1:
                  w11.verify_w11_zone_b_bundle(tr_dir)
-@@ -135,53 +449,162 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
+@@ -110,15 +450,58 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
+                 w11.verify_w11_zone_b_bundle(tr_dir)
+             self.assertEqual(cm_rs2.exception.code, "RESULTS_SHA_MISMATCH")
+ 
++            for bad_res_updates in (
++                {"prereg_sha256": "0" * 64},
++                {"schema": "bad.schema"},
++                {"prereg_filename": "WRONG.md"},
++                {"gpu_name": "FAKE_GPU_9999"},
++            ):
++                _reset_zb()
++                r_obj = json.loads((tr_dir / "w11_live_loopcd_platosphere_results.json").read_text(encoding="utf-8"))
++                r_obj.update(bad_res_updates)
++                r_body = {k: v for k, v in r_obj.items() if k != "payload_sha256"}
++                r_obj["payload_sha256"] = hashlib.sha256(w11._canonical_json_bytes(r_body)).hexdigest()
++                (tr_dir / "w11_live_loopcd_platosphere_results.json").write_text(json.dumps(r_obj), encoding="utf-8")
++                with self.assertRaises(w11.Wave11ProbeError) as cm_rp:
++                    w11.verify_w11_zone_b_bundle(tr_dir)
++                self.assertEqual(cm_rp.exception.code, "RESULTS_PREREG_MISMATCH")
++
++            # Finding 2 (HIGH): coherently re-signed receipt tampering GPU/hardware/schema/clean_hardware_run/anomalies/exit_code/profile MUST fail!
++            for hw_mut in (
++                lambda o: o.__setitem__("schema", "bad-schema"),
++                lambda o: o.__setitem__("determinism_zone", "A"),
++                lambda o: o.__setitem__("clean_hardware_run", False),
++                lambda o: o.__setitem__("anomalies", ["thermal_event"]),
++                lambda o: o.__setitem__("profile_id", "fake-profile"),
++                lambda o: o.__setitem__("execution", []),
++                lambda o: o["execution"].__setitem__("exit_code", False),
++                lambda o: o["execution"].__setitem__("exit_code", 1),
++                lambda o: o.__setitem__("start_gpu_telemetry", []),
++                lambda o: o.__setitem__("end_gpu_telemetry", []),
++                lambda o: o["start_gpu_telemetry"].__setitem__("gpu_name", "FAKE_GPU_9999"),
++                lambda o: o["end_gpu_telemetry"].__setitem__("gpu_name", "FAKE_GPU_9999"),
++                lambda o: o["start_gpu_telemetry"].__setitem__("clocks_event_reasons", []),
++                lambda o: o["end_gpu_telemetry"].__setitem__("clocks_event_reasons", []),
++                lambda o: o["start_gpu_telemetry"]["clocks_event_reasons"].__setitem__("thermal_throttled", True),
++                lambda o: o["end_gpu_telemetry"]["clocks_event_reasons"].__setitem__("thermal_throttled", True),
++            ):
++                _reset_zb()
++                rec_hw = json.loads((tr_dir / "mlos_zone_b_w11_loopcd_platosphere.json").read_text(encoding="utf-8"))
++                hw_mut(rec_hw)
++                (tr_dir / "mlos_zone_b_w11_loopcd_platosphere.json").write_text(json.dumps(_resign_rec(rec_hw)), encoding="utf-8")
++                with self.assertRaises(w11.Wave11ProbeError) as cm_hw:
++                    w11.verify_w11_zone_b_bundle(tr_dir)
++                self.assertEqual(cm_hw.exception.code, "RECEIPT_HARDWARE_INVALID")
++
++            # Tampered profile file on disk (even if coherently re-signed in receipt) -> RECEIPT_HARDWARE_INVALID!
+             _reset_zb()
+-            r_obj = json.loads((tr_dir / "w11_live_loopcd_platosphere_results.json").read_text(encoding="utf-8"))
+-            r_obj["prereg_sha256"] = "0" * 64
+-            r_body = {k: v for k, v in r_obj.items() if k != "payload_sha256"}
+-            r_obj["payload_sha256"] = hashlib.sha256(w11._canonical_json_bytes(r_body)).hexdigest()
+-            (tr_dir / "w11_live_loopcd_platosphere_results.json").write_text(json.dumps(r_obj), encoding="utf-8")
+-            with self.assertRaises(w11.Wave11ProbeError) as cm_rp:
++            (tr_dir / "ux582hs-rtx3080-8gb.toml").write_text("tampered = true\n", encoding="utf-8")
++            rec_prof = json.loads((tr_dir / "mlos_zone_b_w11_loopcd_platosphere.json").read_text(encoding="utf-8"))
++            rec_prof["profile_sha256"] = hashlib.sha256(b"tampered = true\n").hexdigest()
++            (tr_dir / "mlos_zone_b_w11_loopcd_platosphere.json").write_text(json.dumps(_resign_rec(rec_prof)), encoding="utf-8")
++            with self.assertRaises(w11.Wave11ProbeError) as cm_prof:
+                 w11.verify_w11_zone_b_bundle(tr_dir)
+-            self.assertEqual(cm_rp.exception.code, "RESULTS_PREREG_MISMATCH")
++            self.assertEqual(cm_prof.exception.code, "RECEIPT_HARDWARE_INVALID")
+ 
+             _reset_zb()
+             rec_obj = json.loads((tr_dir / "mlos_zone_b_w11_loopcd_platosphere.json").read_text(encoding="utf-8"))
+@@ -135,53 +518,162 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
              with self.assertRaises(w11.Wave11ProbeError) as cm_rc2:
                  w11.verify_w11_zone_b_bundle(tr_dir)
              self.assertEqual(cm_rc2.exception.code, "RECEIPT_SHA_MISMATCH")
@@ -1369,7 +1545,7 @@ index 034b3f1..4487872 100644
  
      def test_02_b1_hardened_answer_matcher_and_all_six_attack_controls(self) -> None:
          # Positive controls
-@@ -195,7 +618,7 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
+@@ -195,7 +687,7 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
          self.assertTrue(w11._answer_matches(" South America.", "South America"))
          self.assertTrue(w11._answer_matches(" J. R. R. Tolkien.", "J. R. R. Tolkien"))
  
@@ -1378,7 +1554,7 @@ index 034b3f1..4487872 100644
          self.assertFalse(w11._answer_matches("H", "He"))
          self.assertFalse(w11._answer_matches("N", "Ne"))
          self.assertFalse(w11._answer_matches("I think so", "I"))
-@@ -205,18 +628,21 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
+@@ -205,18 +697,21 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
          self.assertFalse(w11._answer_matches("North America", "South America"))
          self.assertFalse(w11._answer_matches("South Africa", "Africa"))
          self.assertFalse(w11._answer_matches(" Paris", "Berlin"))
@@ -1402,7 +1578,7 @@ index 034b3f1..4487872 100644
          mixed = [
              ("continent", "Slovenia", "Europe"),
              ("continent", "Estonia", "Europe"),
-@@ -230,7 +656,6 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
+@@ -230,7 +725,6 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
              self.assertNotEqual(d_s, t_s)
              self.assertNotEqual(w11._normalize_ans(d_a), w11._normalize_ans(ans_by_subj[t_s]))
  
@@ -1410,7 +1586,7 @@ index 034b3f1..4487872 100644
          splits = w11.build_subject_disjoint_fact_splits(20261125)
          all_ans = {s: a for _, s, a in w11.RAW_FACTS}
          for sp_name in ("val", "test"):
-@@ -241,7 +666,7 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
+@@ -241,7 +735,7 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
                  self.assertNotEqual(w11._normalize_ans(d_a), w11._normalize_ans(all_ans[t_s]))
  
      def test_04_b2_fail_closed_gate_graders_and_refusal_guards(self) -> None:
@@ -1419,7 +1595,7 @@ index 034b3f1..4487872 100644
          v_under = w11.grade_probe_b_verdict(
              w11_b1_pass=False,
              mean_frob=0.2902,
-@@ -254,9 +679,7 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
+@@ -254,9 +748,7 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
              dm_rand_rate=0.0254,
          )
          self.assertEqual(v_under, "PARTIAL_UNDERPOWERED")
@@ -1429,7 +1605,7 @@ index 034b3f1..4487872 100644
          v_fail_b = w11.grade_probe_b_verdict(
              w11_b1_pass=False,
              mean_frob=0.20,
-@@ -270,45 +693,276 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
+@@ -270,45 +762,276 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
          )
          self.assertEqual(v_fail_b, "FALSIFIED")
  
@@ -1740,7 +1916,7 @@ index 034b3f1..4487872 100644
          with self.assertRaises(w11.Wave11ProbeError) as cm_dup:
              w11.build_subject_disjoint_fact_splits(facts=[("capital", "Germany", "Berlin"), ("capital", "Germany", "Berlin")])
          self.assertEqual(cm_dup.exception.code, "DUP_SUBJECT")
-@@ -317,13 +971,27 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
+@@ -317,13 +1040,27 @@ class TestW11LiveProbesStdlib(unittest.TestCase):
              w11.build_subject_disjoint_fact_splits(facts=[("capital", f"Country{i}", f"City{i}") for i in range(10)])
          self.assertEqual(cm_few.exception.code, "TOO_FEW_FACTS")
  

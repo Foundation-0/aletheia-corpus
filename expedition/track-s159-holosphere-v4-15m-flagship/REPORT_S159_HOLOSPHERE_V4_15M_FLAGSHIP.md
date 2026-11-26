@@ -2,20 +2,20 @@
 
 - **Protocol ID:** `PREREG-S159` ([PREREG_S159.md](PREREG_S159.md), `SHA-256 = 6e14ec9c783cffc422cbe785b137ff75e10fea75fa81956b0318e13ce47accde`; pre-GPU lock prior to host-path redaction of lines 8 and 46: `b2628e0b82969de74f01db3f8d600c21dac3e7279504b0bf53eca346f6c8a611`, zero changes to hypothesis, corpus, baselines, gates, or verdict rule)
 - **Verdict:** **`CONFIRMED`** (`G1_flagship_quality = True`, `G2_a16_secded_export_and_rollback = True`)
-- **Result Digest (`result_sha256`):** `0c7d3cfb9a1c85bcb8abcf8952ba5fb575779d275feb690ab7c2ddea44be81c0`
+- **Result Digest (`result_sha256`):** `2fead7161657a206976d4629eaf8f57879c2b9c6f3cc6bb12071ce0a90fdc7cd`
 - **Hardware Platform:** Uncontrolled `NVIDIA GeForce RTX 3080 Laptop GPU` (`GA104M`, `sm_86`, `8 GiB` GDDR6, `nvcc 13.4.92`), serialized under Ring-0 GPU lease
 - **Telemetry & Policy Invariant:** `energy_power_status = "UNCONTROLLED_LAPTOP_NOT_CLAIMED"` — zero uncontrolled laptop telemetry claims are measured, persisted, or published anywhere in this track or its staged `SOP-13` candidate bundle.
 - **Weight & Release Hygiene:** `WEIGHTS = 0`, `ELF = 0`, `PYC = 0` inside `expedition/`; the `SOP-13` candidate bundle is staged strictly outside `expedition/` under `<EXTERNAL_HF_RELEASES_DIR>/holosphere-v4-monarch2-sm86-15m/` with `hf_uploaded = false` (`0` Hugging Face uploads) and `hf_leak_hits = 0`.
 
 ---
 
-## 1. Architectural Milestone: Zero HBM Input & Zero HBM Output Vocabulary Tables
+## 1. Architectural Milestone: Zero Stored HBM Input & Output Vocabulary Tables
 
-`HoloSphere-V4` (`15,110,144` total parameters; `D=512, H=16, L=6, d_ff=800, C=32, v_ring=8, V_out=256, input_vocab_size=260`) eliminates **100% of HBM vocabulary lookup tables on both ends of the language model** while training end-to-end from Step 0 under Extended Hamming `[16, 11, 4]` `A_16 Block-H4` (`4.5 bpw`) SECDED quantization-aware training:
+`HoloSphere-V4` (`15,110,144` total parameters; `D=512, H=16, L=6, d_ff=800, C=32, v_ring=8, vocab_size=256, unique_input_vectors=256`) eliminates **100% of stored HBM vocabulary lookup tables on both ends of the language model** while training end-to-end from Step 0 under Extended Hamming `[16, 11, 4]` `A_16 Block-H4` (`4.5 bpw`) SECDED quantization-aware training:
 
-1. **Input Injection (`0 B` HBM table, `input_vocab_size = 260`):** Exact analytical `1/sqrt(32)`-scaled (`sqrt(8) * orthonormal`, `M M^T = 8 I`) `H_256 x bent4` byte injection (`0` embedding lookup parameters; verified FP64 orthogonality error `0/1`, covering `0..255`, `BOS = 256`, and `3` reserved analytical special-tag slots `[257..259]`) followed by a `2,048`-parameter strictly causal depthwise byte convolution (`kernel = 4`).
+1. **Input Injection (`0 B` stored HBM table, `256` unique basis vectors):** Exact analytical `1/sqrt(32)`-scaled (`sqrt(8) * orthonormal`, `M M^T = 8 I`) `H_256 x bent4` byte injection (`0` embedding lookup parameters; verified FP64 orthogonality error `0/1`) followed by a `2,048`-parameter strictly causal depthwise byte convolution (`kernel = 4`). Input IDs are bounded fail-closed to `[0, 259]` (`input_vocab_size = 260`), where special IDs `256..259` (including `BOS = 256`) are exact bit-identical algebraic aliases of UTF-8 bytes `33 ('!'), 32 (' '), 35 ('#'), 34 ('"')` (see Section 4).
 2. **Backbone (`54` `A_16` layers, `936,960` `[16, 11, 4]` blocks):** `6` `HoloSphere CellOp` layers with trig-free rational Cayley `SU(2)` holonomy (`cayley_t = 0.25, gamma = 0.90, eta = 0.15`), `O(1)` FP32 `S_fast` `Chunk32` `HMMA.16816` Woodbury state, feature-space `V_ring`, Step-0 `FusedA16BlockH4STECuda`, `CayleyInverseFisherPrecond` (`r_max = 8.0`), and `A16Int8ErrorFeedbackAdamW` (final step `max |ef|/s = 2/1` across all `54` quantized tensors).
-3. **Output Head (`0 B` HBM table, `16,896 B` CTA-SMEM):** `8,448` FP16 parameters (`monarch_b1 [16,16,16]` `8,192 B` + `monarch_b2 [16,16,16]` `8,192 B` + `byte_bias [256]` `512 B`) resident in CTA shared memory, preceded by unit-orthonormal `H_256` (`+-1/16 = +-0.0625`) and followed by zero-table `1/sqrt(32)`-scaled (`sqrt(8) * orthonormal`, `M M^T = 8 I`) `FWHT_256 x bent4` (`u = x[:256] - x[256:] -> H_256 -> B1 P -> B2 P -> FWHT_256 x bent4 + b`).
+3. **Output Head (`0 B` stored HBM table, `16,896 B` CTA-SMEM):** `8,448` FP16 parameters (`monarch_b1 [16,16,16]` `8,192 B` + `monarch_b2 [16,16,16]` `8,192 B` + `byte_bias [256]` `512 B`) resident in CTA shared memory, preceded by unit-orthonormal `H_256` (`+-1/16 = +-0.0625`) and followed by zero-table `1/sqrt(32)`-scaled (`sqrt(8) * orthonormal`, `M M^T = 8 I`) `FWHT_256 x bent4` (`u = x[:256] - x[256:] -> H_256 -> B1 P -> B2 P -> FWHT_256 x bent4 + b`). The bare-metal `sm_86` head executes both transforms matrix-free via warp shuffles (`0 B` HBM matrix storage); the standalone PyTorch reference `modeling_holosphere_v4.py` caches two non-persistent `256 x 256` FP32 convenience buffers (`512 KiB` runtime memory) for portable `F.linear` evaluation.
 4. **Zero-Spill Bare-Metal `sm_86` Head Kernel (`s159_monarch2_head_launcher_sm86.cu`):** Cold `nvcc 13.4.92 -O3 -std=c++17 -arch=sm_86 --ptxas-options=-v --Werror all-warnings` compile achieves **`27` registers**, `1` barrier, **`20,480 B` SMEM**, **`0 B` stack**, **`0 B` spill stores/loads**, and **`0` `LDL`/`STL`** SASS instructions (`ptxas` `receipt_sha256 = 5292901e0fac86928d6d5bfd625586794dbb0d5a988c73bdee83180a5fd25c8a`; pre-train FP16 `sm_86` vs PyTorch parity `9/4194304 = 2.146e-06`).
 
 ---
@@ -59,7 +59,7 @@ Trained on the exact pinned `holosphere-v3-flagship-corpus` (`manifest_sha256 = 
 
 Staged strictly outside `expedition/` under `<EXTERNAL_HF_RELEASES_DIR>/holosphere-v4-monarch2-sm86-15m/` (`0` HF uploads, `hf_leak_hits = 0`):
 
-- **`model.safetensors`:** `8,904,848 B`, `SHA-256 = aaf36f6772d39a3527055fe66170181cb3826c44246be787d04e23c34b8783d3` (`config.json` SHA-256 `d37a1c9e1959e26467e3fa0e1d877f2bafdf11c1ee32ed42a927e43fb5cd826a`, `verification_receipt.json` SHA-256 `4d568d4764856d70357e678bc861c4823ac164585cbb5a4a3e34f59eddd0e99a`).
+- **`model.safetensors`:** `8,904,848 B`, `SHA-256 = aaf36f6772d39a3527055fe66170181cb3826c44246be787d04e23c34b8783d3` (`config.json` SHA-256 `3dcd938395dbd7083a9aecd7d9745cff813d8e8ce618fd88870bd74d450fc741`, `verification_receipt.json` SHA-256 `b59eac61f618271963eaaeaa8f36b01748f482dce2a4d4b9d4cb5edbdd296a15`).
 - **`[16, 11, 4]` `A_16` SECDED Packing Audit:** `54` packed layers, `8,432,640 B` packed payload, `936,960` blocks, **`0 / 936,960`** export syndromes, **`0 / 936,960`** reload syndromes, `max_ste_dequant_abs_err = 0/1`.
 - **Export Round-Trip Parity (`64` held-out UTF-8 bytes, `16,384` logits):** `max |delta_logit| = 3/1048576 = 2.861e-06` (`< 1e-4`), **`64/64` exact greedy match**.
 - **Live Bare-Metal `sm_86` `54`-Layer + CTA-SMEM Monarch-2 Parity:** `max |delta_logit| = 1/524288 = 1.907e-06` (`< 1e-4`), **`64/64` exact greedy match**, `clean_canary_sec = 0`, `clean_canary_ded = 0`.
@@ -68,15 +68,15 @@ Staged strictly outside `expedition/` under `<EXTERNAL_HF_RELEASES_DIR>/holosphe
 - **Live `sm_86` `54`-Layer + CTA-SMEM Monarch-2 Decode Latency (Uncontrolled RTX 3080 Laptop `GA104M`):**
   - Raw E2E launch: `536.720 us/tok` (`527059/982`), `1,863.17 tok/s` (`982000000/527059`)
   - CUDA-Graph replay: **`466.020 us/tok` (`443185/951`), `2,145.83 tok/s` (`190200000/88637`)**
-- **Standalone Staging Verification (`run_e2e_inference.py`):** Fail-closed `O_NOFOLLOW`/`S_ISLNK` refusal on symlinked `--model-dir` and `model.safetensors` (`RC = 2`), unconditional `verification_receipt.json` + `config.json` + `model.safetensors` SHA-256 verification before `--verify`, `--weft-rollback-demo`, and `--generate`, `try/finally` restoration in the host PyTorch smoke test, and `passed = true` (`0` syndromes, `receipt_sha256_match = true`, `0.0` drift).
+- **Standalone Staging Verification (`modeling_holosphere_v4.py` & `run_e2e_inference.py`):** Single-pass TOCTOU-free in-memory `safetensors.torch.load(st_bytes)` with strict JSON + receipt/config/weights/`ptxas` SHA-256 enforcement inside `from_pretrained`, default `O_NOFOLLOW` symlink refusal + opt-in strictly-scoped `--allow-hf-hub-cache-symlinks` (`snapshots/<rev>/ -> ../../blobs/` only), honest `--backend auto|pytorch` (rejecting unwired `sm86` with `RC=2`), fail-closed input ID bounds `[0, 259]`, `try/finally` restoration in the host PyTorch smoke test, and `passed = true` (`0` syndromes, `receipt_sha256_match = true`, `0.0` drift).
 
 ---
 
 ## 4. Honest Scope & Limitations (Law-4)
 
-1. **Gap vs Dense-Head `Row3_HoloSphereV3`:** Eliminating the `74,880 B` `A_16` HBM output table (`133,121` dense params -> `8,448` CTA-SMEM Monarch-2 params) incurs `+0.1197 BPB` (`T=512`), `+0.1349 BPB` exact (`+0.1350` at 4dp, `T=2048`), and `+0.1581 BPB` exact (`+0.1580` at 4dp, `T=8192`) relative to `Row3_HoloSphereV3`, staying within the `<= 0.25 BPB` gate at `T=8192`.
-2. **Single Seed (`seed = 2026`):** This flagship `19.66M`-token run uses `seed = 2026` to match the exact single-seed batch stream of the pinned `Row0_RoPE_nGPT` and `Row3_HoloSphereV3` baselines on `holosphere-v3-flagship-corpus`. Multi-seed variance at `15M` scale was not measured here.
-3. **Output Vocabulary (`V_out = 256` vs `input_vocab_size = 260`):** `HoloSphere-V4`'s CTA-SMEM Monarch-2 + `FWHT_256 x bent4` head predicts over all `256` UTF-8 bytes (`0..255`), matching the exact `256`-byte target support of `eval.bin`; `BOS = 256` and `3` reserved analytical special-tag slots (`257..259`) are handled on the input path with `0` parameters. By contrast, `Row0` and `Row3` allocated `260`-row tables whose top `4` control-token logits (`256..259`) never appear as targets in `eval.bin`.
+1. **Input Basis Size & `256..259` Aliasing:** Because `H_256 x bent4` spans a complete `256`-element basis of `R^256` and `db = d_idx ^ ((lane & 7) << 5)` satisfies `popcount(33 & db) mod 2 == (d_idx >> 5) & 1`, the `sp_flip` term maps input IDs **`256` (`BOS`), `257`, `258`, `259` bit-identically onto UTF-8 bytes `33 ('!'), 32 (' '), 35 ('#'), 34 ('"')`** across all `512` coordinates. Exactly `256` unique input vectors exist; `forward()` rejects out-of-range IDs outside `[0, 259]` fail-closed.
+2. **Gap vs Dense-Head `Row3_HoloSphereV3`:** Eliminating the `74,880 B` `A_16` HBM output table (`133,121` dense params -> `8,448` CTA-SMEM Monarch-2 params) incurs `+0.1197 BPB` (`T=512`), `+0.1349 BPB` exact (`+0.1350` at 4dp, `T=2048`), and `+0.1581 BPB` exact (`+0.1580` at 4dp, `T=8192`) relative to `Row3_HoloSphereV3`, staying within the `<= 0.25 BPB` gate at `T=8192`.
+3. **Single Seed (`seed = 2026`):** This flagship `19.66M`-token run uses `seed = 2026` to match the exact single-seed batch stream of the pinned `Row0_RoPE_nGPT` and `Row3_HoloSphereV3` baselines on `holosphere-v3-flagship-corpus`. Multi-seed variance at `15M` scale was not measured here.
 4. **Uncontrolled Laptop Measurements:** All training, prefill, and CUDA-Graph decode latency/throughput numbers are single-machine operational observations on an uncontrolled `RTX 3080 Laptop GPU` (`GA104M`) and carry zero thermal-steady-state or telemetry-efficiency claims (`energy_power_status = UNCONTROLLED_LAPTOP_NOT_CLAIMED`).
 5. **Release Hold:** The `SOP-13` bundle in `<EXTERNAL_HF_RELEASES_DIR>/holosphere-v4-monarch2-sm86-15m/` is staged locally (`hf_uploaded = false`) pending explicit release approval and external audit.
 
@@ -85,13 +85,13 @@ Staged strictly outside `expedition/` under `<EXTERNAL_HF_RELEASES_DIR>/holosphe
 ## 5. Verification Gates & Complete SHA-256 Manifest
 
 - **`3× -I` Determinism (`-I -B`, `-I -O -B`, `-I -B -W error`):**
-  - `verify_s159_holosphere_v4_15m_flagship.py --check --require-verdict CONFIRMED --json`: bit-identical output digest `6f95be3132ec7dcae27470708375f50d3be9aeb3ae725ab6004f1a7175248b9d` ×3 (`summary_sha256 = c4bf54febae448292dac491ff97c4787efff38dacbf08057fb167eec09bf63d3`).
-  - `test_s159_r5.py`: **`5 / 5 OK ×3`** (zero warnings, zero bare asserts, linear-time ReDoS regression guard, symlink refusal, `1024`-digit integer cap + `4400`-digit `RC=2` zero-traceback check, `90/90` bad & `52/52` good policy vectors, 4-impulse `bent4` wrong-FWHT KATs).
+  - `verify_s159_holosphere_v4_15m_flagship.py --check --require-verdict CONFIRMED --json`: bit-identical output digest `f6a9c3c2554e73ee72cb41471064255bd394603978c05f1e8125187f551ee095` ×3 (`summary_sha256 = d1e442b85b38ea30df3d3fae6b0809248eb5047d6f77f5f196eeb72ac5157809`).
+  - `test_s159_r5.py`: **`5 / 5 OK ×3`** (zero warnings, zero bare asserts, atomic `O_NOFOLLOW` TOCTOU-free file loader, `parse_float` JSON float refusal, `1024`-digit integer cap + `4400`-digit `RC=2` zero-traceback check, hardened pure-$\mathbb{Q}$ AST blocking `ast.Mod`, `__getattribute__`, `.real`, `format`, `divmod`, `_operator`, `time`, `random`, unguarded `json.loads`, and non-`Name` `Fraction` shadowing, linear-time ReDoS guard, `91/91` bad & `52/52` good policy vectors, and 4-impulse `bent4` wrong-FWHT KATs).
 - **External Mutation Testing (`aletheia mutate --max-mutants 0 --timeout 25 --workers 4`, not bundled in-tree):**
-  - Default mode: **`129 / 129 = 100.0%` KILLED** (`0` survived, `truncated = False`, `null_mutant = passed`).
-  - Guard-aware mode (`--guards require_ok`): **`129 / 129 = 100.0%` KILLED** (`0` survived, `truncated = False`, `null_mutant = passed`).
+  - Default mode: **`140 / 140 = 100.0%` KILLED** (`0` survived, `truncated = False`, `null_mutant = passed`).
+  - Guard-aware mode (`--guards require_ok`): **`140 / 140 = 100.0%` KILLED** (`0` survived, `truncated = False`, `null_mutant = passed`).
 - **Whole-File AST `BoolOp` & `__main__` Mutant Sweeps:**
-  - AST `BoolOp` flip sweep (`and <-> or`, identity-unparse control passed): **`64 / 64 = 100.0%` KILLED** (`0` survived).
+  - AST `BoolOp` flip sweep (`and <-> or`, identity-unparse control passed): **`68 / 68 = 100.0%` KILLED** (`0` survived).
   - Direct `__main__` mutants (`!=` and `pass`): **`2 / 2 = 100.0%` KILLED** (`rc = 1`).
 - **Dual External `aletheia audit-check --strict-ancestors --safety-scan --strict-unseeded`:** **`PASS ×2`** (`0` leaks, `0` safety findings, `0` bare asserts, `2/2` R4 scripts passed).
 
@@ -103,6 +103,6 @@ Staged strictly outside `expedition/` under `<EXTERNAL_HF_RELEASES_DIR>/holosphe
 | `s159_monarch2_head_launcher_sm86.cu` | `c31ec24de0522c4bac4162732cd2d689acd22ab4a71bdf67a1412ad1b9df5464` |
 | `ptxas_s159_zero_spill_receipt.json` | `6381f331c606585e89c8068c08bd87b30b88550691150f109bc81c32cde9c011` |
 | `run_s159_flagship_v4_train_and_export.py` | `d2f7028a677d10adb27fbd4ccc0c2863a0e1fddf19d4b10add654f0fda93b470` |
-| `s159_holosphere_v4_15m_flagship_results.json` | `0d576d65c480d85dd440ddbc47e79d9ef18ff9d3909d5c84238b9c991206fd31` |
-| `verify_s159_holosphere_v4_15m_flagship.py` | `36546c31aef218c518784ec7b81abf941ee6e1435d774d56202218054a82db09` |
-| `test_s159_r5.py` | `5fcf305f650687fd21d3e33e9f37f06e4a649451ee4d2bb85c996b24c1781c07` |
+| `s159_holosphere_v4_15m_flagship_results.json` | `2323d3734e2c6da7467e3629476c32b31a7abec8f3a3cac1c84e1b5aa71f565c` |
+| `verify_s159_holosphere_v4_15m_flagship.py` | `90d5094c0f989609ed34a42fb8c7b9ce57d13f704ef3d8dc39c330d78af96b40` |
+| `test_s159_r5.py` | `475c66b27fad6a025e38551cb21182b4efc533fc991817164e50aaad78d7c6f0` |

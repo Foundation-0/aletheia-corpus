@@ -1,5 +1,5 @@
 diff --git a/bin/aletheion_exoskeleton_plugins.py b/bin/aletheion_exoskeleton_plugins.py
-index 27f23d0..6758f11 100755
+index 27f23d0..ff8be77 100755
 --- a/bin/aletheion_exoskeleton_plugins.py
 +++ b/bin/aletheion_exoskeleton_plugins.py
 @@ -23,7 +23,10 @@ import hashlib
@@ -35,7 +35,7 @@ index 27f23d0..6758f11 100755
  
  # Reproduced literature summation constants from published Open Khipu Repository (OKR) records:
  DEFAULT_KHIPU_WITNESSES: Dict[str, Any] = {
-@@ -504,13 +521,58 @@ def run_plugin_selftest(
+@@ -504,13 +521,86 @@ def run_plugin_selftest(
      return payload
  
  
@@ -60,6 +60,7 @@ index 27f23d0..6758f11 100755
 +    )
      try:
 -        return json.loads(path.read_text(encoding="utf-8"))
+-    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
 +        raw.encode("utf-8")
 +        abs_path = Path(os.path.abspath(raw))
 +        real_parent = Path(os.path.realpath(str(abs_path.parent)))
@@ -69,6 +70,33 @@ index 27f23d0..6758f11 100755
 +    require_ok(not _is_forbidden_system_path(resolved.as_posix()), "UNSAFE_PATH", f"{label} targets forbidden system path")
 +    require_ok(not resolved.is_symlink(), "UNSAFE_PATH", f"{label} symlink target forbidden")
 +    return resolved
++
++
++def _loads_strict_json(raw_text: str, label: str) -> Any:
++    def _reject_const(tok: str) -> Any:
++        raise PluginError("NON_FINITE_JSON", f"{label}: non-finite JSON constant {tok!r} forbidden")
++
++    def _reject_float(tok: str) -> Any:
++        raise PluginError("FLOAT_FORBIDDEN", f"{label}: float literal {tok!r} forbidden")
++
++    def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> Dict[str, Any]:
++        out: Dict[str, Any] = {}
++        for k, v in pairs:
++            require_ok(k not in out, "DUPLICATE_JSON_KEY", f"{label}: duplicate JSON key {k!r}")
++            out[k] = v
++        return out
++
++    try:
++        return json.loads(
++            raw_text,
++            parse_constant=_reject_const,
++            parse_float=_reject_float,
++            object_pairs_hook=_reject_dup_keys,
++        )
++    except PluginError:
++        raise
++    except (ValueError, RecursionError) as exc:
++        raise PluginError("READ_OR_JSON_ERR", f"Failed loading {label} JSON: {exc}") from exc
 +
 +
 +def _load_json(path: Path) -> Any:
@@ -84,10 +112,11 @@ index 27f23d0..6758f11 100755
 +        os.set_blocking(fd, True)
 +        with os.fdopen(fd, "r", encoding="utf-8") as fh:
 +            fd = -1
-+            return json.loads(fh.read(MAX_INPUT_BYTES))
++            raw_text = fh.read(MAX_INPUT_BYTES)
++        return _loads_strict_json(raw_text, "khipu_cert")
 +    except PluginError:
 +        raise
-     except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
++    except (OSError, UnicodeDecodeError) as exc:
          raise PluginError("READ_OR_JSON_ERR", f"Failed loading khipu witness JSON: {exc}") from exc
 +    finally:
 +        if fd >= 0:
@@ -98,7 +127,7 @@ index 27f23d0..6758f11 100755
  
  def main(argv: Optional[Sequence[str]] = None) -> int:
 diff --git a/bin/aletheion_hysteresis_governor.py b/bin/aletheion_hysteresis_governor.py
-index 3812191..36cde31 100755
+index 3812191..de9d622 100755
 --- a/bin/aletheion_hysteresis_governor.py
 +++ b/bin/aletheion_hysteresis_governor.py
 @@ -19,8 +19,11 @@ from fractions import Fraction
@@ -225,7 +254,7 @@ index 3812191..36cde31 100755
      raw = [check_frac(x, f"trace[{i}]") for i, x in enumerate(trace_c)]
      filtered = petra_stepped_filter_q(raw, k1=k1, k2=k2)
  
-@@ -454,12 +495,112 @@ def validate_governor_certificate(cert: Any) -> None:
+@@ -454,12 +495,136 @@ def validate_governor_certificate(cert: Any) -> None:
      require_ok(is_hex64(got_c) and hmac.compare_digest(got_c, exp_c), "CERT_SHA_MISMATCH", "certificate_sha256 mismatch")
  
  
@@ -334,16 +363,40 @@ index 3812191..36cde31 100755
 +            os.close(parent_fd)
 +
 +
++def _loads_strict_json(raw_text: str, label: str) -> Any:
++    def _reject_const(tok: str) -> Any:
++        raise ThermalGovError("NON_FINITE_JSON", f"{label}: non-finite JSON constant {tok!r} forbidden")
++
++    def _reject_float(tok: str) -> Any:
++        raise ThermalGovError("FLOAT_FORBIDDEN", f"{label}: float literal {tok!r} forbidden")
++
++    def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> Dict[str, Any]:
++        out: Dict[str, Any] = {}
++        for k, v in pairs:
++            require_ok(k not in out, "DUPLICATE_JSON_KEY", f"{label}: duplicate JSON key {k!r}")
++            out[k] = v
++        return out
++
++    try:
++        return json.loads(
++            raw_text,
++            parse_constant=_reject_const,
++            parse_float=_reject_float,
++            object_pairs_hook=_reject_dup_keys,
++        )
++    except ThermalGovError:
++        raise
++    except (ValueError, RecursionError) as exc:
++        raise ThermalGovError("READ_OR_JSON_ERR", f"Failed to parse {label}: {exc}") from exc
++
++
 +def check_certificate_file(path: Path) -> Dict[str, Any]:
 +    raw_text = _read_text_safe(path, "check")
-+    try:
-+        data = json.loads(raw_text)
-+    except (ValueError, RecursionError) as exc:
-+        raise ThermalGovError("READ_OR_JSON_ERR", f"Failed to parse governor cert: {exc}") from exc
++    data = _loads_strict_json(raw_text, "governor cert")
      validate_governor_certificate(data)
      expected = certify_thermal_governor()
      require_ok(
-@@ -485,7 +626,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
+@@ -485,7 +650,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
          cert = certify_thermal_governor()
          out_text = json.dumps(cert, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n"
          if args.write is not None:
@@ -353,7 +406,7 @@ index 3812191..36cde31 100755
              return 0
          sys.stdout.write(out_text)
 diff --git a/bin/hyperspheric-hud.py b/bin/hyperspheric-hud.py
-index 9670961..12dfa25 100755
+index 9670961..9210e64 100755
 --- a/bin/hyperspheric-hud.py
 +++ b/bin/hyperspheric-hud.py
 @@ -19,9 +19,11 @@ from fractions import Fraction
@@ -472,7 +525,7 @@ index 9670961..12dfa25 100755
          or _FORBIDDEN_VALUE_RE.search(spaced_k) is not None
          or any(tok in _FORBIDDEN_KEY_TOKENS for tok in tokens)
      ):
-@@ -223,9 +264,33 @@ def validate_no_floats_or_energy_claims(root: Any, max_depth: int = MAX_JSON_DEP
+@@ -223,9 +264,60 @@ def validate_no_floats_or_energy_claims(root: Any, max_depth: int = MAX_JSON_DEP
              raise HypersphericHudError("BAD_JSON_TYPE", f"Unsupported container/value type {t.__name__}")
  
  
@@ -505,10 +558,59 @@ index 9670961..12dfa25 100755
 +    require_ok(not _is_forbidden_system_path(resolved.as_posix()), "UNSAFE_PATH", f"{label} targets forbidden system path")
 +    require_ok(not resolved.is_symlink(), "UNSAFE_PATH", f"{label} symlink target forbidden")
 +    return resolved
++
++
++def _loads_strict_json(raw_text: str, label: str, err_code: str = "READ_OR_JSON_ERR") -> Any:
++    def _reject_const(tok: str) -> Any:
++        raise HypersphericHudError("NON_FINITE_JSON", f"{label}: non-finite JSON constant {tok!r} forbidden")
++
++    def _reject_float(tok: str) -> Any:
++        raise HypersphericHudError("FLOAT_FORBIDDEN", f"{label}: float literal {tok!r} forbidden")
++
++    def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> Dict[str, Any]:
++        out: Dict[str, Any] = {}
++        for k, v in pairs:
++            require_ok(k not in out, "DUPLICATE_JSON_KEY", f"{label}: duplicate JSON key {k!r}")
++            out[k] = v
++        return out
++
++    try:
++        return json.loads(
++            raw_text,
++            parse_constant=_reject_const,
++            parse_float=_reject_float,
++            object_pairs_hook=_reject_dup_keys,
++        )
++    except HypersphericHudError:
++        raise
++    except (ValueError, RecursionError) as exc:
++        raise HypersphericHudError(err_code, f"{label}: {exc}") from exc
  
  
  def summarize_epistemic_web_index(data: Any) -> Dict[str, Any]:
-@@ -359,15 +424,38 @@ def inspect_rag_sqlite_hook(db_path: Optional[Path], query: Optional[str] = None
+@@ -240,6 +332,9 @@ def summarize_epistemic_web_index(data: Any) -> Dict[str, Any]:
+     bridge_matrix = data.get("cross_org_bridge_matrix")
+     idx_sha = data.get("index_sha256")
+     require_ok(type(org_counts) is dict and len(org_counts) >= 1, "BAD_ORG_COUNTS", "org_counts must be non-empty dict")
++    for ok, ov in org_counts.items():
++        require_ok(type(ok) is str and len(ok) > 0, "BAD_ORG_KEY", "org_counts key must be non-empty str")
++        check_nonneg_int(ov, f"org_counts[{ok}]")
+     require_ok(type(bridge_matrix) is dict, "BAD_BRIDGE_MATRIX", "cross_org_bridge_matrix must be dict")
+     require_ok(is_hex64(idx_sha), "BAD_INDEX_SHA", "index_sha256 must be 64-char lowercase hex")
+ 
+@@ -290,10 +385,7 @@ def summarize_board_and_members(
+         stripped = line.strip()
+         if not stripped:
+             continue
+-        try:
+-            rec = json.loads(stripped)
+-        except ValueError as exc:
+-            raise HypersphericHudError("BAD_BOARD_JSONL", f"Malformed board JSONL line: {exc}") from exc
++        rec = _loads_strict_json(stripped, "board_line", err_code="BAD_BOARD_JSONL")
+         require_ok(type(rec) is dict, "BAD_BOARD_REC", "Board line must be JSON object")
+         total_msgs += 1
+         agent = str(rec.get("agent", ""))
+@@ -359,15 +451,38 @@ def inspect_rag_sqlite_hook(db_path: Optional[Path], query: Optional[str] = None
          return empty
      require_ok(isinstance(db_path, Path), "BAD_RAG_PATH", "rag_db must be Path or None")
      require_ok(query is None or type(query) is str, "BAD_RAG_QUERY", "rag_query must be str or None")
@@ -554,7 +656,7 @@ index 9670961..12dfa25 100755
              cur = conn.cursor()
              tables = {row[0] for row in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
              n_nodes = 0
-@@ -405,7 +493,7 @@ def inspect_rag_sqlite_hook(db_path: Optional[Path], query: Optional[str] = None
+@@ -405,7 +520,7 @@ def inspect_rag_sqlite_hook(db_path: Optional[Path], query: Optional[str] = None
                      q_matches = [str(r[0]) for r in rows]
          finally:
              conn.close()
@@ -563,7 +665,7 @@ index 9670961..12dfa25 100755
          raise HypersphericHudError("BAD_RAG_SQLITE", f"Failed reading RAG sqlite: {exc}") from exc
      return {
          "status": "wired",
-@@ -585,20 +673,41 @@ def run_selftest() -> Dict[str, Any]:
+@@ -585,20 +700,38 @@ def run_selftest() -> Dict[str, Any]:
      )
  
  
@@ -576,6 +678,7 @@ index 9670961..12dfa25 100755
      try:
 -        return json.loads(path.read_text(encoding="utf-8"))
 -    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
+-        raise HypersphericHudError("READ_OR_JSON_ERR", f"{label}: {exc}") from exc
 +        parent_fd = os.open(str(safe.parent), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 +        fd = os.open(safe.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
 +        st = os.fstat(fd)
@@ -598,10 +701,7 @@ index 9670961..12dfa25 100755
 +
 +def _load_json_file(path: Path, label: str) -> Any:
 +    raw_text = _read_text_safe(path, label, "READ_OR_JSON_ERR")
-+    try:
-+        return json.loads(raw_text)
-+    except (ValueError, RecursionError) as exc:
-         raise HypersphericHudError("READ_OR_JSON_ERR", f"{label}: {exc}") from exc
++    return _loads_strict_json(raw_text, label, err_code="READ_OR_JSON_ERR")
  
  
  def _load_text_lines(path: Path, label: str) -> List[str]:
@@ -615,18 +715,317 @@ index 9670961..12dfa25 100755
  
  def main(argv: Optional[Sequence[str]] = None) -> int:
 diff --git a/bin/restore-and-verify.sh b/bin/restore-and-verify.sh
-index c9a8f08..8b87b42 100755
+index c9a8f08..45c0d55 100755
 --- a/bin/restore-and-verify.sh
 +++ b/bin/restore-and-verify.sh
-@@ -135,10 +135,25 @@ fi
+@@ -72,76 +72,296 @@ fi
+ MANIFEST="${SRC}/MIGRATION_SHA256SUMS"
+ RECEIPT="${SRC}/MIGRATION_RECEIPT.json"
+ PAYLOAD="${SRC}/payload"
+-
+-if [[ ! -f "${MANIFEST}" || ! -d "${PAYLOAD}" ]]; then
+-  printf '[restore-and-verify] ERROR: invalid bundle (missing MIGRATION_SHA256SUMS or payload/): %s\n' "${SRC}" >&2
+-  exit 2
+-fi
+-
+-if [[ -z "${CID}" && -f "${RECEIPT}" ]]; then
+-  CID="$(python3 -I -B - "${RECEIPT}" <<'PY'
+-import json, sys
+-from pathlib import Path
+-obj = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+-cid = obj.get("cid", "")
+-if isinstance(cid, str) and cid:
+-    print(cid)
+-PY
+-)"
+-fi
+-
+-if [[ -z "${CID}" ]]; then
+-  printf '[restore-and-verify] ERROR: could not determine CID; pass --cid <CID>\n' >&2
+-  exit 2
+-fi
+-
+ TARGET_AG="${GEMINI_DIR}/antigravity-cli"
+ TARGET_CFG="${GEMINI_DIR}/config"
++PRESENCE_DIR="${TARGET_AG}/presence"
++
++# Fail-closed path, symlink, receipt JSON, and CID preflight BEFORE any mkdir/rsync or disk writes.
++CID="$(python3 -I -B - "${SRC}" "${MANIFEST}" "${RECEIPT}" "${PAYLOAD}" "${GEMINI_DIR}" "${TARGET_AG}" "${TARGET_CFG}" "${EXPEDITION_DIR}" "${PRESENCE_DIR}" "${CID}" <<'PY'
++import json
++import os
++from pathlib import Path
++import re
++import stat
++import sys
++
++(
++    src_raw,
++    manifest_raw,
++    receipt_raw,
++    payload_raw,
++    gemini_raw,
++    target_ag_raw,
++    target_cfg_raw,
++    expedition_raw,
++    presence_raw,
++    cli_cid,
++) = sys.argv[1:11]
++
++FORBIDDEN_SYS_PREFIXES = (
++    "/etc",
++    "/proc",
++    "/sys",
++    "/dev",
++    "/boot",
++    "/usr",
++    "/bin",
++    "/sbin",
++    "/lib",
++    "/lib64",
++    "/var",
++)
++CID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
++MAX_RECEIPT_BYTES = 1048576
++
++
++def fail(msg: str) -> None:
++    sys.stderr.write(f"[restore-and-verify] ERROR: {msg}\n")
++    raise SystemExit(2)
++
++
++def is_forbidden_system_path(path_str: str) -> bool:
++    norm = re.sub(r"^/+", "/", path_str)
++    if norm == "/":
++        return True
++    if norm.startswith("/dev/shm/"):
++        return False
++    return any(norm == pfx or norm.startswith(pfx + "/") for pfx in FORBIDDEN_SYS_PREFIXES)
++
++
++def check_safe_path(raw: str, label: str) -> Path:
++    if not raw or "\x00" in raw or raw.startswith("//"):
++        fail(f"{label} contains empty value, NUL, or leading '//'")
++    p = Path(raw)
++    if ".." in p.parts:
++        fail(f"{label} contains parent traversal '..'")
++    try:
++        raw.encode("utf-8")
++        abs_path = Path(os.path.abspath(raw))
++        if os.path.islink(abs_path):
++            fail(f"refusing symlink for {label}: {raw}")
++        real_parent = Path(os.path.realpath(str(abs_path.parent)))
++    except (OSError, UnicodeEncodeError) as exc:
++        fail(f"{label} path resolution failed: {exc}")
++    resolved = real_parent / abs_path.name
++    if is_forbidden_system_path(resolved.as_posix()):
++        fail(f"{label} targets forbidden system path: {resolved}")
++    if os.path.islink(resolved):
++        fail(f"refusing symlink for {label}: {resolved}")
++    return resolved
++
++
++def check_dir_nofol(path: Path, label: str, *, required: bool) -> None:
++    if not os.path.lexists(path):
++        if required:
++            fail(f"missing required directory for {label}: {path}")
++        return
++    try:
++        dfd = os.open(str(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
++    except OSError as exc:
++        fail(f"{label} must be a non-symlink directory: {exc}")
++    os.close(dfd)
++
++
++def check_reg_nofol(path: Path, label: str, *, required: bool) -> None:
++    if not os.path.lexists(path):
++        if required:
++            fail(f"missing required regular file for {label}: {path}")
++        return
++    fd = -1
++    try:
++        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++        st = os.fstat(fd)
++        if not stat.S_ISREG(st.st_mode):
++            fail(f"{label} must be a regular file: {path}")
++    except OSError as exc:
++        fail(f"{label} open failed: {exc}")
++    finally:
++        if fd >= 0:
++            os.close(fd)
++
++
++def load_strict_receipt(path: Path) -> dict:
++    fd = -1
++    try:
++        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++        st = os.fstat(fd)
++        if not stat.S_ISREG(st.st_mode):
++            fail("MIGRATION_RECEIPT.json must be a regular file")
++        if st.st_size > MAX_RECEIPT_BYTES:
++            fail("MIGRATION_RECEIPT.json exceeds max size cap")
++        os.set_blocking(fd, True)
++        with os.fdopen(fd, "r", encoding="utf-8") as fh:
++            fd = -1
++            raw_text = fh.read(MAX_RECEIPT_BYTES)
++    except OSError as exc:
++        fail(f"MIGRATION_RECEIPT.json read failed: {exc}")
++    except UnicodeDecodeError as exc:
++        fail(f"MIGRATION_RECEIPT.json invalid UTF-8: {exc}")
++    finally:
++        if fd >= 0:
++            os.close(fd)
++
++    def reject_const(tok: str) -> None:
++        fail(f"MIGRATION_RECEIPT.json non-finite constant forbidden: {tok!r}")
++
++    def reject_float(tok: str) -> None:
++        fail(f"MIGRATION_RECEIPT.json float literal forbidden: {tok!r}")
++
++    def reject_dup_keys(pairs: list[tuple[str, object]]) -> dict:
++        out: dict = {}
++        for k, v in pairs:
++            if k in out:
++                fail(f"MIGRATION_RECEIPT.json duplicate key forbidden: {k!r}")
++            out[k] = v
++        return out
++
++    try:
++        obj = json.loads(
++            raw_text,
++            parse_constant=reject_const,
++            parse_float=reject_float,
++            object_pairs_hook=reject_dup_keys,
++        )
++    except (ValueError, RecursionError) as exc:
++        fail(f"MIGRATION_RECEIPT.json invalid JSON: {exc}")
++    if type(obj) is not dict:
++        fail("MIGRATION_RECEIPT.json root must be a JSON object")
++    return obj
++
++
++src_p = check_safe_path(src_raw, "--src")
++manifest_p = check_safe_path(manifest_raw, "MIGRATION_SHA256SUMS")
++receipt_p = check_safe_path(receipt_raw, "MIGRATION_RECEIPT.json")
++payload_p = check_safe_path(payload_raw, "payload")
++payload_ag_p = check_safe_path(str(Path(payload_raw) / "gemini-antigravity-cli"), "payload/gemini-antigravity-cli")
++payload_cfg_p = check_safe_path(str(Path(payload_raw) / "gemini-config"), "payload/gemini-config")
++payload_exp_p = check_safe_path(str(Path(payload_raw) / "expedition"), "payload/expedition")
++
++gemini_p = check_safe_path(gemini_raw, "--gemini-dir")
++target_ag_p = check_safe_path(target_ag_raw, "target antigravity-cli")
++target_cfg_p = check_safe_path(target_cfg_raw, "target config")
++expedition_p = check_safe_path(expedition_raw, "--expedition-dir")
++presence_p = check_safe_path(presence_raw, "target presence")
++install_id_p = check_safe_path(str(Path(target_ag_raw) / "installation_id"), "target installation_id")
++oauth_p = check_safe_path(str(Path(gemini_raw) / "oauth_creds.json"), "target oauth_creds.json")
++
++check_dir_nofol(src_p, "--src", required=True)
++check_reg_nofol(manifest_p, "MIGRATION_SHA256SUMS", required=True)
++check_dir_nofol(payload_p, "payload", required=True)
++check_dir_nofol(payload_ag_p, "payload/gemini-antigravity-cli", required=True)
++check_dir_nofol(payload_cfg_p, "payload/gemini-config", required=False)
++check_dir_nofol(payload_exp_p, "payload/expedition", required=True)
++
++check_dir_nofol(gemini_p, "--gemini-dir", required=False)
++check_dir_nofol(target_ag_p, "target antigravity-cli", required=False)
++check_dir_nofol(target_cfg_p, "target config", required=False)
++check_dir_nofol(expedition_p, "--expedition-dir", required=False)
++check_dir_nofol(presence_p, "target presence", required=False)
++check_reg_nofol(install_id_p, "target installation_id", required=False)
++check_reg_nofol(oauth_p, "target oauth_creds.json", required=False)
++
++if cli_cid and not CID_RE.match(cli_cid):
++    fail(f"invalid --cid format: {cli_cid!r}")
++
++resolved_cid = cli_cid
++if os.path.lexists(receipt_p):
++    receipt_obj = load_strict_receipt(receipt_p)
++    receipt_cid = receipt_obj.get("cid")
++    if type(receipt_cid) is not str or not CID_RE.match(receipt_cid):
++        fail(f"MIGRATION_RECEIPT.json invalid cid: {receipt_cid!r}")
++    if cli_cid and cli_cid != receipt_cid:
++        fail(f"--cid ({cli_cid}) does not match MIGRATION_RECEIPT.json cid ({receipt_cid})")
++    resolved_cid = receipt_cid
++
++if not resolved_cid:
++    fail("could not determine CID; pass --cid <CID>")
++
++print(resolved_cid)
++PY
++)"
  
- rsync -a "${PAYLOAD}/expedition/" "${EXPEDITION_DIR}/"
+ if [[ "${DRY_RUN}" -eq 1 ]]; then
+   printf '[restore-and-verify] DRY-RUN: src=%s cid=%s include_auth=%d\n' "${SRC}" "${CID}" "${INCLUDE_AUTH}"
+-  printf '[restore-and-verify] DRY-RUN: would restore to %s, %s, and %s\n' "${TARGET_AG}" "${TARGET_CFG}" "${EXPEDITION_DIR}"
++  printf '[restore-and-verify] DRY-RUN: would run pre-restore verify_epistemic_integrity.py against %s\n' "${PAYLOAD}"
++  printf '[restore-and-verify] DRY-RUN: would restore (--no-links) to %s, %s, and %s\n' "${TARGET_AG}" "${TARGET_CFG}" "${EXPEDITION_DIR}"
+   printf '[restore-and-verify] DRY-RUN: would strip stale locks in %s/presence\n' "${TARGET_AG}"
+-  printf '[restore-and-verify] DRY-RUN: would run verify_epistemic_integrity.py fail-closed\n'
++  printf '[restore-and-verify] DRY-RUN: would run post-restore verify_epistemic_integrity.py fail-closed\n'
+   printf '[restore-and-verify] DRY-RUN: launch command -> agy --resume %s\n' "${CID}"
+   exit 0
+ fi
+ 
++# Step 1: Fail-closed PRE-RESTORE verification against source payload BEFORE creating or writing any target files.
++PRE_CFG_ARG=()
++if [[ -d "${PAYLOAD}/gemini-config" ]]; then
++  PRE_CFG_ARG=(--config-dir "${PAYLOAD}/gemini-config")
++fi
++if ! PRE_OUT="$(
++  python3 -I -B "${SCRIPT_DIR}/verify_epistemic_integrity.py" \
++    --manifest "${MANIFEST}" \
++    --root-dir "${PAYLOAD}" \
++    --gemini-dir "${PAYLOAD}/gemini-antigravity-cli" \
++    "${PRE_CFG_ARG[@]}" \
++    --expedition-dir "${PAYLOAD}/expedition" \
++    --cid "${CID}" \
++    --json 2>&1
++)"; then
++  printf '[restore-and-verify] ERROR: pre-restore verification failed; aborting before target writes\n' >&2
++  printf '%s\n' "${PRE_OUT}" >&2
++  exit 2
++fi
++printf '[restore-and-verify] Pre-restore payload verification PASS\n'
++
++# Step 2: Hydrate verified payload to targets with --no-links --no-devices --no-specials.
+ mkdir -p "${TARGET_AG}" "${TARGET_CFG}" "${EXPEDITION_DIR}"
+ 
+ # Preserve existing target host OAuth / installation identity unless --include-auth is explicitly passed.
+ PRESERVE_AUTH_FLAGS=()
+ SKIP_AUTH_ARG=()
+ if [[ "${INCLUDE_AUTH}" -eq 0 ]]; then
+-  if [[ -f "${TARGET_AG}/installation_id" ]]; then
++  if [[ -f "${TARGET_AG}/installation_id" && ! -L "${TARGET_AG}/installation_id" ]]; then
+     PRESERVE_AUTH_FLAGS+=(--exclude='installation_id')
+     SKIP_AUTH_ARG+=(--skip-auth-files)
+     printf '[restore-and-verify] Preserving existing target %s/installation_id\n' "${TARGET_AG}"
+   fi
+-  if [[ -f "${GEMINI_DIR}/oauth_creds.json" ]]; then
++  if [[ -f "${GEMINI_DIR}/oauth_creds.json" && ! -L "${GEMINI_DIR}/oauth_creds.json" ]]; then
+     PRESERVE_AUTH_FLAGS+=(--exclude='oauth_creds.json')
+     printf '[restore-and-verify] Preserving existing target %s/oauth_creds.json\n' "${GEMINI_DIR}"
+   fi
+ fi
+ 
+-rsync -a \
++rsync -a --no-links --no-devices --no-specials \
+   --exclude='presence/*.lock' \
+   "${PRESERVE_AUTH_FLAGS[@]}" \
+   "${PAYLOAD}/gemini-antigravity-cli/" "${TARGET_AG}/"
+ 
+ if [[ -d "${PAYLOAD}/gemini-config" ]]; then
+-  rsync -a "${PAYLOAD}/gemini-config/" "${TARGET_CFG}/"
++  rsync -a --no-links --no-devices --no-specials "${PAYLOAD}/gemini-config/" "${TARGET_CFG}/"
+ fi
+ 
+-rsync -a "${PAYLOAD}/expedition/" "${EXPEDITION_DIR}/"
++rsync -a --no-links --no-devices --no-specials "${PAYLOAD}/expedition/" "${EXPEDITION_DIR}/"
  
 -# Strip any stale presence lock files cleanly without recursive force-delete.
-+# Strip any stale presence lock files cleanly without find -delete or following symlinks.
- PRESENCE_DIR="${TARGET_AG}/presence"
+-PRESENCE_DIR="${TARGET_AG}/presence"
 -if [[ -d "${PRESENCE_DIR}" ]]; then
 -  find "${PRESENCE_DIR:?}" -maxdepth 1 -type f -name '*.lock' -delete
++# Step 3: Strip any stale presence lock files cleanly without find -delete or following symlinks.
 +if [[ -L "${PRESENCE_DIR}" ]]; then
 +  printf '[restore-and-verify] ERROR: refusing symlinked presence dir %s\n' "${PRESENCE_DIR}" >&2
 +  exit 2
@@ -646,7 +1045,11 @@ index c9a8f08..8b87b42 100755
 +' "${PRESENCE_DIR}"
  fi
  
- # Run fail-closed epistemic integrity verifier against restored files.
+-# Run fail-closed epistemic integrity verifier against restored files.
++# Step 4: Run fail-closed POST-RESTORE epistemic integrity verifier against restored targets.
+ python3 -I -B "${SCRIPT_DIR}/verify_epistemic_integrity.py" \
+   --manifest "${MANIFEST}" \
+   --gemini-dir "${TARGET_AG}" \
 diff --git a/docs/HYPERSPHERIC_EXOSKELETON.md b/docs/HYPERSPHERIC_EXOSKELETON.md
 index 8f971b9..72df744 100644
 --- a/docs/HYPERSPHERIC_EXOSKELETON.md
@@ -671,11 +1074,185 @@ index 8f971b9..72df744 100644
 +
 +- **In-Repo Standard-Library Suite (`tests/test_hyperspheric_exoskeleton_r5.py`):** Runs with zero external dependencies across all three isolated Python modes (`-I -B`, `-I -O -B`, `-I -B -W error`). Includes AST zero-float / zero-bare-assert enforcement on all three `bin/` modules, the full in-repo **`89`-case adversarial energy-claim corpus** (token-exact keys, glued compounds, `W/token`, `100 W/ token`, `100 W/ s`, `forty-five watts`, `energy: 12`, `millijoules per token`, `J per generated token`, `joules_per_token`, `tok_per_mwh`, `energy per token`, `RAPL`/`intel_rapl`, `NVML` power/energy calls, long `nvidia-smi`/`nvidia_smi` power queries, `tok/J`, wattage telemetry, homoglyphs, `Cf`/`Mn`), the full in-repo **`60`-case benign telemetry control corpus** (including `tokens_per_window`, `tokens_per_worker`, `tokens_per_job`, `nvml_warnings`, `wrapLimit`, `scrapLog`, `w/ tokens`, `3 w/o pinning`, `W = 4`, `wattage design review`), policy string length caps (`4,096` chars) + linear-time ReDoS timing checks, and fail-closed path-guard refusal tests (`..`, NUL, surrogates, leading `//`, `/etc/passwd` & system prefixes, `/dev/shm/` allowlist, symlinked ancestor resolution, live FIFOs, hardlinks, atomic writes, bounded size caps, and in-memory SQLite `deserialize()` zero-side-effect tests) across all three modules.
 +- **External Mutation & Static Hygiene Runners (Not Bundled in This Repo):** AST mutation testing and static security/hygiene checks are executed using external verification tooling outside this repository; any mutation-kill counts reported in review notes or PR descriptions reflect external runs rather than an in-repo mutant runner.
+diff --git a/docs/index.html b/docs/index.html
+index a8768ee..c651dcd 100644
+--- a/docs/index.html
++++ b/docs/index.html
+@@ -3,6 +3,7 @@
+ <head>
+   <meta charset="UTF-8" />
+   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'self';" />
+   <title>ALETHEION — Inside the Gigaoptimized Digital Realm</title>
+ 
+   <!-- Typography: Precision Display Sans + Monumental Serif Accent + Silicon Monospace -->
+@@ -10,84 +11,8 @@
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400;1,600&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+ 
+-  <!-- Tailwind CSS CDN -->
+-  <script src="https://cdn.tailwindcss.com"></script>
+-
+-  <!-- Tailwind Design Tokens: Silicon Obsidian, Toroid Cyan, Ampere Copper, Epistemic Violet & Verified Emerald -->
+-  <script>
+-    tailwind.config = {
+-      darkMode: 'class',
+-      theme: {
+-        extend: {
+-          fontFamily: {
+-            display: ['"Space Grotesk"', '"Inter"', 'system-ui', 'sans-serif'],
+-            serif: ['"Cormorant Garamond"', 'Georgia', 'serif'],
+-            sans: ['"Inter"', 'system-ui', '-apple-system', 'sans-serif'],
+-            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+-          },
+-          colors: {
+-            silicon: {
+-              950: '#04060A',
+-              900: '#080C14',
+-              850: '#0D1320',
+-              800: '#131C2E',
+-              700: '#1E2A42',
+-            },
+-            chrome: {
+-              50: '#F4F7FC',
+-              100: '#E2E9F4',
+-              200: '#C0CCE0',
+-              400: '#7D8DA8',
+-              500: '#56647E',
+-            },
+-            toroid: {
+-              300: '#8CF4FF',
+-              400: '#38E8FF',
+-              500: '#0FC4E0',
+-              900: '#092B36',
+-            },
+-            ampere: {
+-              300: '#FFD099',
+-              400: '#FF9E44',
+-              500: '#E07B22',
+-              900: '#331D0A',
+-            },
+-            epistemic: {
+-              300: '#C4B5FD',
+-              400: '#A78BFA',
+-              500: '#8B5CF6',
+-              900: '#21163D',
+-            },
+-            verified: {
+-              300: '#6EE7B7',
+-              400: '#34D399',
+-              500: '#10B981',
+-              900: '#0A291F',
+-            },
+-          },
+-          keyframes: {
+-            pulseSlow: {
+-              '0%, 100%': { opacity: '0.45' },
+-              '50%': { opacity: '1' },
+-            },
+-            dashFlow: {
+-              '0%': { strokeDashoffset: '48' },
+-              '100%': { strokeDashoffset: '0' },
+-            },
+-            scanline: {
+-              '0%': { transform: 'translateY(-100%)' },
+-              '100%': { transform: 'translateY(100%)' },
+-            },
+-          },
+-          animation: {
+-            'pulse-slow': 'pulseSlow 3.6s ease-in-out infinite',
+-            'dash-flow': 'dashFlow 2.2s linear infinite',
+-            'scanline': 'scanline 7s linear infinite',
+-          },
+-        },
+-      },
+-    };
+-  </script>
++  <!-- Precompiled static Tailwind CSS v3.4.17 bundle (zero remote third-party JS execution) -->
++  <style id="tailwind-static-css">*,:after,:before{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/*! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com*/*,:after,:before{box-sizing:border-box;border:0 solid #e5e7eb}:after,:before{--tw-content:""}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;-o-tab-size:4;tab-size:4;font-family:Inter,system-ui,-apple-system,sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:JetBrains Mono,ui-monospace,SFMono-Regular,monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0}fieldset,legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::-moz-placeholder,textarea::-moz-placeholder{opacity:1;color:#9ca3af}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border-width:0}.pointer-events-none{pointer-events:none}.\!visible{visibility:visible!important}.visible{visibility:visible}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.inset-0{inset:0}.inset-x-0{left:0;right:0}.bottom-5{bottom:1.25rem}.left-3\.5{left:.875rem}.right-0{right:0}.right-5{right:1.25rem}.top-0{top:0}.top-3\.5{top:.875rem}.z-0{z-index:0}.z-10{z-index:10}.z-50{z-index:50}.mx-auto{margin-left:auto;margin-right:auto}.my-auto{margin-top:auto;margin-bottom:auto}.-mr-14{margin-right:-3.5rem}.-mt-14{margin-top:-3.5rem}.mb-1\.5{margin-bottom:.375rem}.mb-10{margin-bottom:2.5rem}.mb-12{margin-bottom:3rem}.mb-14{margin-bottom:3.5rem}.mb-2{margin-bottom:.5rem}.mb-3{margin-bottom:.75rem}.mb-4{margin-bottom:1rem}.mb-5{margin-bottom:1.25rem}.mb-6{margin-bottom:1.5rem}.mb-7{margin-bottom:1.75rem}.ml-1{margin-left:.25rem}.ml-2{margin-left:.5rem}.mr-1{margin-right:.25rem}.mt-0\.5{margin-top:.125rem}.mt-1{margin-top:.25rem}.mt-1\.5{margin-top:.375rem}.mt-3{margin-top:.75rem}.mt-4{margin-top:1rem}.mt-5{margin-top:1.25rem}.mt-6{margin-top:1.5rem}.mt-7{margin-top:1.75rem}.mt-8{margin-top:2rem}.mt-9{margin-top:2.25rem}.block{display:block}.inline-block{display:inline-block}.flex{display:flex}.inline-flex{display:inline-flex}.table{display:table}.grid{display:grid}.hidden{display:none}.h-1\.5{height:.375rem}.h-16{height:4rem}.h-2{height:.5rem}.h-2\.5{height:.625rem}.h-3\.5{height:.875rem}.h-4{height:1rem}.h-44{height:11rem}.h-5{height:1.25rem}.h-6{height:1.5rem}.h-9{height:2.25rem}.h-\[125px\]{height:125px}.h-\[225px\]{height:225px}.h-auto{height:auto}.h-full{height:100%}.h-px{height:1px}.min-h-screen{min-height:100vh}.w-1\.5{width:.375rem}.w-2{width:.5rem}.w-2\.5{width:.625rem}.w-3\.5{width:.875rem}.w-4{width:1rem}.w-44{width:11rem}.w-5{width:1.25rem}.w-6{width:1.5rem}.w-9{width:2.25rem}.w-full{width:100%}.min-w-\[620px\]{min-width:620px}.max-w-2xl{max-width:42rem}.max-w-3xl{max-width:48rem}.max-w-4xl{max-width:56rem}.max-w-7xl{max-width:80rem}.max-w-lg{max-width:32rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.translate-y-0{--tw-translate-y:0px}.translate-y-0,.translate-y-3{transform:translate(var(--tw-translate-x),var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.translate-y-3{--tw-translate-y:0.75rem}.transform{transform:translate(var(--tw-translate-x),var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@keyframes dashFlow{0%{stroke-dashoffset:48}to{stroke-dashoffset:0}}.animate-dash-flow{animation:dashFlow 2.2s linear infinite}@keyframes ping{75%,to{transform:scale(2);opacity:0}}.animate-ping{animation:ping 1s cubic-bezier(0,0,.2,1) infinite}@keyframes pulse{50%{opacity:.5}}.animate-pulse{animation:pulse 2s cubic-bezier(.4,0,.6,1) infinite}@keyframes pulseSlow{0%,to{opacity:.45}50%{opacity:1}}.animate-pulse-slow{animation:pulseSlow 3.6s ease-in-out infinite}.cursor-pointer{cursor:pointer}.select-none{-webkit-user-select:none;-moz-user-select:none;user-select:none}.resize{resize:both}.appearance-none{-webkit-appearance:none;-moz-appearance:none;appearance:none}.grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-end{align-items:flex-end}.items-center{align-items:center}.items-baseline{align-items:baseline}.items-stretch{align-items:stretch}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1{gap:.25rem}.gap-1\.5{gap:.375rem}.gap-2{gap:.5rem}.gap-2\.5{gap:.625rem}.gap-3{gap:.75rem}.gap-4{gap:1rem}.gap-6{gap:1.5rem}.gap-8{gap:2rem}.space-y-1>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.25rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.25rem*var(--tw-space-y-reverse))}.space-y-2>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.5rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.5rem*var(--tw-space-y-reverse))}.space-y-4>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem*var(--tw-space-y-reverse))}.space-y-5>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1.25rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1.25rem*var(--tw-space-y-reverse))}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-x-hidden{overflow-x:hidden}.scroll-smooth{scroll-behavior:smooth}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.whitespace-pre-wrap{white-space:pre-wrap}.break-all{word-break:break-all}.rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:.5rem}.rounded-md{border-radius:.375rem}.rounded-xl{border-radius:.75rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-l-2{border-left-width:2px}.border-t{border-top-width:1px}.border-ampere-400\/25{border-color:rgba(255,158,68,.25)}.border-ampere-400\/30{border-color:rgba(255,158,68,.3)}.border-ampere-400\/35{border-color:rgba(255,158,68,.35)}.border-chrome-100\/10{border-color:rgba(226,233,244,.1)}.border-chrome-100\/15{border-color:rgba(226,233,244,.15)}.border-chrome-100\/20{border-color:rgba(226,233,244,.2)}.border-epistemic-400\/25{border-color:rgba(167,139,250,.25)}.border-epistemic-400\/35{border-color:rgba(167,139,250,.35)}.border-toroid-400{--tw-border-opacity:1;border-color:rgb(56 232 255/var(--tw-border-opacity,1))}.border-toroid-400\/20{border-color:rgba(56,232,255,.2)}.border-toroid-400\/25{border-color:rgba(56,232,255,.25)}.border-toroid-400\/30{border-color:rgba(56,232,255,.3)}.border-toroid-400\/35{border-color:rgba(56,232,255,.35)}.border-toroid-400\/40{border-color:rgba(56,232,255,.4)}.border-toroid-400\/45{border-color:rgba(56,232,255,.45)}.border-toroid-400\/55{border-color:rgba(56,232,255,.55)}.border-toroid-400\/60{border-color:rgba(56,232,255,.6)}.border-verified-400\/25{border-color:rgba(52,211,153,.25)}.border-verified-400\/30{border-color:rgba(52,211,153,.3)}.border-verified-400\/35{border-color:rgba(52,211,153,.35)}.border-verified-400\/40{border-color:rgba(52,211,153,.4)}.bg-ampere-400{--tw-bg-opacity:1;background-color:rgb(255 158 68/var(--tw-bg-opacity,1))}.bg-ampere-400\/5{background-color:rgba(255,158,68,.05)}.bg-ampere-400\/70{background-color:rgba(255,158,68,.7)}.bg-ampere-900\/80{background-color:rgba(51,29,10,.8)}.bg-chrome-100\/10{background-color:rgba(226,233,244,.1)}.bg-chrome-100\/5{background-color:rgba(226,233,244,.05)}.bg-chrome-50{--tw-bg-opacity:1;background-color:rgb(244 247 252/var(--tw-bg-opacity,1))}.bg-epistemic-400{--tw-bg-opacity:1;background-color:rgb(167 139 250/var(--tw-bg-opacity,1))}.bg-epistemic-900\/80{background-color:rgba(33,22,61,.8)}.bg-epistemic-900\/90{background-color:rgba(33,22,61,.9)}.bg-rose-400{--tw-bg-opacity:1;background-color:rgb(251 113 133/var(--tw-bg-opacity,1))}.bg-rose-400\/70{background-color:rgba(251,113,133,.7)}.bg-silicon-700{--tw-bg-opacity:1;background-color:rgb(30 42 66/var(--tw-bg-opacity,1))}.bg-silicon-850{--tw-bg-opacity:1;background-color:rgb(13 19 32/var(--tw-bg-opacity,1))}.bg-silicon-900{--tw-bg-opacity:1;background-color:rgb(8 12 20/var(--tw-bg-opacity,1))}.bg-silicon-900\/40{background-color:rgba(8,12,20,.4)}.bg-silicon-900\/50{background-color:rgba(8,12,20,.5)}.bg-silicon-900\/70{background-color:rgba(8,12,20,.7)}.bg-silicon-900\/75{background-color:rgba(8,12,20,.75)}.bg-silicon-900\/80{background-color:rgba(8,12,20,.8)}.bg-silicon-900\/90{background-color:rgba(8,12,20,.9)}.bg-silicon-900\/95{background-color:rgba(8,12,20,.95)}.bg-silicon-950{--tw-bg-opacity:1;background-color:rgb(4 6 10/var(--tw-bg-opacity,1))}.bg-silicon-950\/60{background-color:rgba(4,6,10,.6)}.bg-silicon-950\/75{background-color:rgba(4,6,10,.75)}.bg-silicon-950\/85{background-color:rgba(4,6,10,.85)}.bg-toroid-400{--tw-bg-opacity:1;background-color:rgb(56 232 255/var(--tw-bg-opacity,1))}.bg-toroid-400\/5{background-color:rgba(56,232,255,.05)}.bg-toroid-900\/35{background-color:rgba(9,43,54,.35)}.bg-toroid-900\/80{background-color:rgba(9,43,54,.8)}.bg-verified-400{--tw-bg-opacity:1;background-color:rgb(52 211 153/var(--tw-bg-opacity,1))}.bg-verified-400\/5{background-color:rgba(52,211,153,.05)}.bg-verified-400\/70{background-color:rgba(52,211,153,.7)}.bg-verified-900\/80{background-color:rgba(10,41,31,.8)}.bg-gradient-to-b{background-image:linear-gradient(to bottom,var(--tw-gradient-stops))}.bg-gradient-to-br{background-image:linear-gradient(to bottom right,var(--tw-gradient-stops))}.bg-gradient-to-r{background-image:linear-gradient(to right,var(--tw-gradient-stops))}.from-silicon-900{--tw-gradient-from:#080c14 var(--tw-gradient-from-position);--tw-gradient-to:rgba(8,12,20,0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from),var(--tw-gradient-to)}.from-silicon-950\/75{--tw-gradient-from:rgba(4,6,10,.75) var(--tw-gradient-from-position);--tw-gradient-to:rgba(4,6,10,0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from),var(--tw-gradient-to)}.from-silicon-950\/90{--tw-gradient-from:rgba(4,6,10,.9) var(--tw-gradient-from-position);--tw-gradient-to:rgba(4,6,10,0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from),var(--tw-gradient-to)}.from-toroid-300{--tw-gradient-from:#8cf4ff var(--tw-gradient-from-position);--tw-gradient-to:rgba(140,244,255,0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from),var(--tw-gradient-to)}.from-transparent{--tw-gradient-from:transparent var(--tw-gradient-from-position);--tw-gradient-to:transparent var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from),var(--tw-gradient-to)}.via-chrome-100\/20{--tw-gradient-to:rgba(226,233,244,0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from),rgba(226,233,244,.2) var(--tw-gradient-via-position),var(--tw-gradient-to)}.via-chrome-50{--tw-gradient-to:rgba(244,247,252,0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from),#f4f7fc var(--tw-gradient-via-position),var(--tw-gradient-to)}.via-silicon-950\/30{--tw-gradient-to:rgba(4,6,10,0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from),rgba(4,6,10,.3) var(--tw-gradient-via-position),var(--tw-gradient-to)}.via-silicon-950\/35{--tw-gradient-to:rgba(4,6,10,0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from),rgba(4,6,10,.35) var(--tw-gradient-via-position),var(--tw-gradient-to)}.to-ampere-300{--tw-gradient-to:#ffd099 var(--tw-gradient-to-position)}.to-silicon-950{--tw-gradient-to:#04060a var(--tw-gradient-to-position)}.to-silicon-950\/60{--tw-gradient-to:rgba(4,6,10,.6) var(--tw-gradient-to-position)}.to-transparent{--tw-gradient-to:transparent var(--tw-gradient-to-position)}.bg-clip-text{-webkit-background-clip:text;background-clip:text}.p-2{padding:.5rem}.p-2\.5{padding:.625rem}.p-3\.5{padding:.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}.p-7{padding:1.75rem}.px-2{padding-left:.5rem;padding-right:.5rem}.px-2\.5{padding-left:.625rem;padding-right:.625rem}.px-3\.5{padding-left:.875rem;padding-right:.875rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}.py-0\.5{padding-top:.125rem;padding-bottom:.125rem}.py-1{padding-top:.25rem;padding-bottom:.25rem}.py-1\.5{padding-top:.375rem;padding-bottom:.375rem}.py-12{padding-top:3rem;padding-bottom:3rem}.py-14{padding-top:3.5rem;padding-bottom:3.5rem}.py-2{padding-top:.5rem;padding-bottom:.5rem}.py-2\.5{padding-top:.625rem;padding-bottom:.625rem}.py-20{padding-top:5rem;padding-bottom:5rem}.py-3{padding-top:.75rem;padding-bottom:.75rem}.py-3\.5{padding-top:.875rem;padding-bottom:.875rem}.py-4{padding-top:1rem;padding-bottom:1rem}.py-5{padding-top:1.25rem;padding-bottom:1.25rem}.pb-10{padding-bottom:2.5rem}.pb-2{padding-bottom:.5rem}.pb-3{padding-bottom:.75rem}.pb-4{padding-bottom:1rem}.pb-5{padding-bottom:1.25rem}.pl-10{padding-left:2.5rem}.pr-4{padding-right:1rem}.pt-24{padding-top:6rem}.pt-3{padding-top:.75rem}.pt-4{padding-top:1rem}.pt-5{padding-top:1.25rem}.pt-6{padding-top:1.5rem}.text-left{text-align:left}.text-center{text-align:center}.font-display{font-family:Space Grotesk,Inter,system-ui,sans-serif}.font-mono{font-family:JetBrains Mono,ui-monospace,SFMono-Regular,monospace}.font-sans{font-family:Inter,system-ui,-apple-system,sans-serif}.font-serif{font-family:Cormorant Garamond,Georgia,serif}.text-2xl{font-size:1.5rem;line-height:2rem}.text-3xl{font-size:1.875rem;line-height:2.25rem}.text-4xl{font-size:2.25rem;line-height:2.5rem}.text-5xl{font-size:3rem;line-height:1}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-\[9px\]{font-size:9px}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:.875rem;line-height:1.25rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-xs{font-size:.75rem;line-height:1rem}.font-light{font-weight:300}.font-medium{font-weight:500}.font-normal{font-weight:400}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.italic{font-style:italic}.leading-\[0\.98\]{line-height:.98}.leading-\[1\.05\]{line-height:1.05}.leading-relaxed{line-height:1.625}.leading-tight{line-height:1.25}.tracking-\[0\.22em\]{letter-spacing:.22em}.tracking-\[0\.24em\]{letter-spacing:.24em}.tracking-\[0\.25em\]{letter-spacing:.25em}.tracking-\[0\.26em\]{letter-spacing:.26em}.tracking-\[0\.3em\]{letter-spacing:.3em}.tracking-tight{letter-spacing:-.025em}.tracking-wide{letter-spacing:.025em}.tracking-wider{letter-spacing:.05em}.tracking-widest{letter-spacing:.1em}.text-ampere-300{--tw-text-opacity:1;color:rgb(255 208 153/var(--tw-text-opacity,1))}.text-ampere-400{--tw-text-opacity:1;color:rgb(255 158 68/var(--tw-text-opacity,1))}.text-chrome-100{--tw-text-opacity:1;color:rgb(226 233 244/var(--tw-text-opacity,1))}.text-chrome-200{--tw-text-opacity:1;color:rgb(192 204 224/var(--tw-text-opacity,1))}.text-chrome-200\/75{color:rgba(192,204,224,.75)}.text-chrome-200\/80{color:rgba(192,204,224,.8)}.text-chrome-200\/85{color:rgba(192,204,224,.85)}.text-chrome-200\/90{color:rgba(192,204,224,.9)}.text-chrome-400{--tw-text-opacity:1;color:rgb(125 141 168/var(--tw-text-opacity,1))}.text-chrome-50{--tw-text-opacity:1;color:rgb(244 247 252/var(--tw-text-opacity,1))}.text-chrome-500{--tw-text-opacity:1;color:rgb(86 100 126/var(--tw-text-opacity,1))}.text-epistemic-300{--tw-text-opacity:1;color:rgb(196 181 253/var(--tw-text-opacity,1))}.text-rose-300{--tw-text-opacity:1;color:rgb(253 164 175/var(--tw-text-opacity,1))}.text-rose-400{--tw-text-opacity:1;color:rgb(251 113 133/var(--tw-text-opacity,1))}.text-silicon-950{--tw-text-opacity:1;color:rgb(4 6 10/var(--tw-text-opacity,1))}.text-toroid-300{--tw-text-opacity:1;color:rgb(140 244 255/var(--tw-text-opacity,1))}.text-toroid-300\/90{color:rgba(140,244,255,.9)}.text-toroid-400{--tw-text-opacity:1;color:rgb(56 232 255/var(--tw-text-opacity,1))}.text-transparent{color:transparent}.text-verified-300{--tw-text-opacity:1;color:rgb(110 231 183/var(--tw-text-opacity,1))}.text-verified-400{--tw-text-opacity:1;color:rgb(52 211 153/var(--tw-text-opacity,1))}.antialiased{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}.accent-ampere-400{accent-color:#ff9e44}.accent-rose-400{accent-color:#fb7185}.accent-toroid-400{accent-color:#38e8ff}.accent-verified-400{accent-color:#34d399}.opacity-0{opacity:0}.opacity-100{opacity:1}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgba(0,0,0,.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color)}.shadow-2xl,.shadow-inner{box-shadow:var(--tw-ring-offset-shadow,0 0 #0000),var(--tw-ring-shadow,0 0 #0000),var(--tw-shadow)}.shadow-inner{--tw-shadow:inset 0 2px 4px 0 rgba(0,0,0,.05);--tw-shadow-colored:inset 0 2px 4px 0 var(--tw-shadow-color)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgba(0,0,0,.1),0 4px 6px -4px rgba(0,0,0,.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color),0 4px 6px -4px var(--tw-shadow-color)}.shadow-lg,.shadow-xl{box-shadow:var(--tw-ring-offset-shadow,0 0 #0000),var(--tw-ring-shadow,0 0 #0000),var(--tw-shadow)}.shadow-xl{--tw-shadow:0 20px 25px -5px rgba(0,0,0,.1),0 8px 10px -6px rgba(0,0,0,.1);--tw-shadow-colored:0 20px 25px -5px var(--tw-shadow-color),0 8px 10px -6px var(--tw-shadow-color)}.shadow-toroid-500\/10{--tw-shadow-color:rgba(15,196,224,.1);--tw-shadow:var(--tw-shadow-colored)}.shadow-toroid-500\/20{--tw-shadow-color:rgba(15,196,224,.2);--tw-shadow:var(--tw-shadow-colored)}.blur{--tw-blur:blur(8px)}.blur,.blur-3xl{filter:var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow)}.blur-3xl{--tw-blur:blur(64px)}.filter{filter:var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow)}.backdrop-blur-md{--tw-backdrop-blur:blur(12px)}.backdrop-blur-md,.backdrop-blur-xl{-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.backdrop-blur-xl{--tw-backdrop-blur:blur(24px)}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(.4,0,.2,1);transition-duration:.15s}.transition-colors{transition-property:color,background-color,border-color,text-decoration-color,fill,stroke;transition-timing-function:cubic-bezier(.4,0,.2,1);transition-duration:.15s}.transition-opacity{transition-property:opacity;transition-timing-function:cubic-bezier(.4,0,.2,1);transition-duration:.15s}.duration-200{transition-duration:.2s}.duration-300{transition-duration:.3s}.ease-in-out{transition-timing-function:cubic-bezier(.4,0,.2,1)}.selection\:bg-toroid-400\/25 ::-moz-selection{background-color:rgba(56,232,255,.25)}.selection\:bg-toroid-400\/25 ::selection{background-color:rgba(56,232,255,.25)}.selection\:text-toroid-300 ::-moz-selection{--tw-text-opacity:1;color:rgb(140 244 255/var(--tw-text-opacity,1))}.selection\:text-toroid-300 ::selection{--tw-text-opacity:1;color:rgb(140 244 255/var(--tw-text-opacity,1))}.selection\:bg-toroid-400\/25::-moz-selection{background-color:rgba(56,232,255,.25)}.selection\:bg-toroid-400\/25::selection{background-color:rgba(56,232,255,.25)}.selection\:text-toroid-300::-moz-selection{--tw-text-opacity:1;color:rgb(140 244 255/var(--tw-text-opacity,1))}.selection\:text-toroid-300::selection{--tw-text-opacity:1;color:rgb(140 244 255/var(--tw-text-opacity,1))}.placeholder\:text-chrome-500::-moz-placeholder{--tw-text-opacity:1;color:rgb(86 100 126/var(--tw-text-opacity,1))}.placeholder\:text-chrome-500::placeholder{--tw-text-opacity:1;color:rgb(86 100 126/var(--tw-text-opacity,1))}.hover\:border-ampere-400\/50:hover{border-color:rgba(255,158,68,.5)}.hover\:border-ampere-400\/60:hover{border-color:rgba(255,158,68,.6)}.hover\:border-chrome-100\/25:hover{border-color:rgba(226,233,244,.25)}.hover\:border-chrome-100\/30:hover{border-color:rgba(226,233,244,.3)}.hover\:border-chrome-100\/35:hover{border-color:rgba(226,233,244,.35)}.hover\:border-chrome-100\/40:hover{border-color:rgba(226,233,244,.4)}.hover\:border-epistemic-400\/60:hover{border-color:rgba(167,139,250,.6)}.hover\:border-rose-400\/60:hover{border-color:rgba(251,113,133,.6)}.hover\:border-toroid-400\/40:hover{border-color:rgba(56,232,255,.4)}.hover\:border-toroid-400\/45:hover{border-color:rgba(56,232,255,.45)}.hover\:border-toroid-400\/50:hover{border-color:rgba(56,232,255,.5)}.hover\:border-toroid-400\/60:hover{border-color:rgba(56,232,255,.6)}.hover\:border-verified-400\/50:hover{border-color:rgba(52,211,153,.5)}.hover\:border-verified-400\/60:hover{border-color:rgba(52,211,153,.6)}.hover\:bg-chrome-100\/5:hover{background-color:rgba(226,233,244,.05)}.hover\:bg-toroid-300:hover{--tw-bg-opacity:1;background-color:rgb(140 244 255/var(--tw-bg-opacity,1))}.hover\:bg-toroid-400\/15:hover{background-color:rgba(56,232,255,.15)}.hover\:bg-toroid-400\/20:hover{background-color:rgba(56,232,255,.2)}.hover\:bg-verified-400\/15:hover{background-color:rgba(52,211,153,.15)}.hover\:text-ampere-300:hover{--tw-text-opacity:1;color:rgb(255 208 153/var(--tw-text-opacity,1))}.hover\:text-chrome-100:hover{--tw-text-opacity:1;color:rgb(226 233 244/var(--tw-text-opacity,1))}.hover\:text-chrome-50:hover{--tw-text-opacity:1;color:rgb(244 247 252/var(--tw-text-opacity,1))}.hover\:text-toroid-300:hover{--tw-text-opacity:1;color:rgb(140 244 255/var(--tw-text-opacity,1))}.hover\:text-toroid-400:hover{--tw-text-opacity:1;color:rgb(56 232 255/var(--tw-text-opacity,1))}.focus\:border-toroid-400\/60:focus{border-color:rgba(56,232,255,.6)}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.group:hover .group-hover\:border-toroid-400\/60{border-color:rgba(56,232,255,.6)}.group:hover .group-hover\:bg-ampere-400\/15{background-color:rgba(255,158,68,.15)}.group:hover .group-hover\:bg-toroid-400\/15{background-color:rgba(56,232,255,.15)}.group:hover .group-hover\:bg-verified-400\/15{background-color:rgba(52,211,153,.15)}.group:hover .group-hover\:text-toroid-300{--tw-text-opacity:1;color:rgb(140 244 255/var(--tw-text-opacity,1))}@media (min-width:640px){.sm\:block{display:block}.sm\:inline{display:inline}.sm\:inline-flex{display:inline-flex}.sm\:hidden{display:none}.sm\:h-\[145px\]{height:145px}.sm\:h-\[260px\]{height:260px}.sm\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.sm\:flex-row{flex-direction:row}.sm\:gap-4{gap:1rem}.sm\:p-10{padding:2.5rem}.sm\:p-5{padding:1.25rem}.sm\:p-6{padding:1.5rem}.sm\:px-6{padding-left:1.5rem;padding-right:1.5rem}.sm\:py-16{padding-top:4rem;padding-bottom:4rem}.sm\:py-28{padding-top:7rem;padding-bottom:7rem}.sm\:text-3xl{font-size:1.875rem;line-height:2.25rem}.sm\:text-4xl{font-size:2.25rem;line-height:2.5rem}.sm\:text-5xl{font-size:3rem;line-height:1}.sm\:text-7xl{font-size:4.5rem;line-height:1}.sm\:text-base{font-size:1rem;line-height:1.5rem}.sm\:text-lg{font-size:1.125rem;line-height:1.75rem}.sm\:text-sm{font-size:.875rem;line-height:1.25rem}}@media (min-width:768px){.md\:col-span-3{grid-column:span 3/span 3}.md\:col-span-6{grid-column:span 6/span 6}.md\:flex{display:flex}.md\:grid-cols-12{grid-template-columns:repeat(12,minmax(0,1fr))}.md\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}}@media (min-width:1024px){.lg\:sticky{position:sticky}.lg\:top-24{top:6rem}.lg\:col-span-3{grid-column:span 3/span 3}.lg\:col-span-4{grid-column:span 4/span 4}.lg\:col-span-5{grid-column:span 5/span 5}.lg\:col-span-6{grid-column:span 6/span 6}.lg\:col-span-7{grid-column:span 7/span 7}.lg\:col-span-8{grid-column:span 8/span 8}.lg\:flex{display:flex}.lg\:hidden{display:none}.lg\:w-80{width:20rem}.lg\:grid-cols-12{grid-template-columns:repeat(12,minmax(0,1fr))}.lg\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.lg\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}.lg\:grid-cols-5{grid-template-columns:repeat(5,minmax(0,1fr))}.lg\:flex-row{flex-direction:row}.lg\:flex-col{flex-direction:column}.lg\:items-end{align-items:flex-end}.lg\:overflow-visible{overflow:visible}.lg\:border-b-0{border-bottom-width:0}.lg\:border-r{border-right-width:1px}.lg\:px-8{padding-left:2rem;padding-right:2rem}.lg\:pb-0{padding-bottom:0}.lg\:text-6xl{font-size:3.75rem;line-height:1}.lg\:text-\[5\.2rem\]{font-size:5.2rem}.lg\:text-xl{font-size:1.25rem;line-height:1.75rem}}</style>
+ </head>
+ 
+ <body class="bg-silicon-950 text-chrome-100 font-sans antialiased selection:bg-toroid-400/25 selection:text-toroid-300 overflow-x-hidden">
+@@ -623,7 +548,7 @@
+             </div>
+ 
+             <div class="p-3.5 rounded-2xl bg-silicon-950 border border-chrome-100/10">
+-              <div class="text-[10px] font-mono uppercase tracking-wider text-chrome-400">Display Power Clamp</div>
++              <div class="text-[10px] font-mono uppercase tracking-wider text-chrome-400">Display Luminance Clamp</div>
+               <div id="tel-clamp" class="mt-1 font-mono text-lg text-toroid-300">0% (Full)</div>
+               <div class="text-[10px] font-mono text-chrome-500 mt-0.5">therm_display_guard</div>
+             </div>
+@@ -1563,7 +1488,7 @@
+ 
+             const stages = [
+               { msg: 'Stage 1/4: Probing RTX 3080 SM_86 silicon & UX582HS hardware rails...', edges: [['sm86', 'rosen'], ['sm86', 'toroid-hud'], ['boot', 'display'], ['boot', 'hypr']] },
+-              { msg: 'Stage 2/4: Evaluating Rosen thermal margins & coupled OLED power guard...', edges: [['rosen', 'therm-disp'], ['therm-disp', 'display'], ['therm-disp', 'systemd'], ['display', 'hypr']] },
++              { msg: 'Stage 2/4: Evaluating Rosen thermal margins & coupled OLED luminance guard...', edges: [['rosen', 'therm-disp'], ['therm-disp', 'display'], ['therm-disp', 'systemd'], ['display', 'hypr']] },
+               { msg: 'Stage 3/4: Updating ScreenPad Plus Toroid HUD & systemd watchdogs...', edges: [['rosen', 'toroid-hud'], ['display', 'toroid-hud'], ['hypr', 'toroid-hud'], ['systemd', 'toroid-hud']] },
+               { msg: 'Stage 4/4: Locking verify_epistemic_integrity.py + R5 suites (PASS ✓)', edges: [['toroid-hud', 'epistemic'], ['systemd', 'epistemic'], ['epistemic', 'r5-shell'], ['therm-disp', 'r5-guard'], ['r5-shell', 'migrate']] },
+             ];
+@@ -1750,7 +1675,7 @@
+             badge.className = 'font-mono text-xs font-semibold uppercase tracking-widest text-rose-400';
+             badge.textContent = 'ROSEN BOUNDARY INTERVENTION · THERMAL GUARD ACTIVE';
+             edp1.textContent = `48 Hz · ${effectiveNits} nits (CLAMP)`;
+-            edp2.textContent = 'ALERT MODE · FAN & POWER CAP';
++            edp2.textContent = 'ALERT MODE · THERMAL CLAMP GUARD';
+             edp2.className = 'text-rose-400';
+             logLine.textContent = `[aletheion_thermal_rosen_guard] Critical silicon flux (${sim.temp.toFixed(1)} °C). Enforcing Rosen boundary clamp on SM_86 and holding epistemic lock.`;
+           }
+@@ -2015,7 +1940,7 @@
+           index: 'Movement 01 / 05',
+           title: 'Aletheia in Silicon: The Unconcealed Workstation',
+           paragraphs: [
+-            'In Greek philosophy, aletheia means unconcealment—bringing hidden reality into clear view. ALETHEION applies that ethos to personal and research supercomputing: tearing away opaque OS defaults so every watt, thermal gradient, pixel plane, and CUDA warp becomes legible and controllable.',
++            'In Greek philosophy, aletheia means unconcealment—bringing hidden reality into clear view. ALETHEION applies that ethos to personal and research supercomputing: tearing away opaque OS defaults so every thermal gradient, hysteresis gear, pixel plane, and CUDA warp becomes legible and controllable.',
+             'Rather than treating a laptop workstation as a disposable black box, ALETHEION elevates the ZenBook Pro Duo UX582HS into a sovereign, self-auditing instrument—bridging bare-metal physics with formal verification discipline.',
+             'Every script, daemon, compositor rule, and test vector inside aletheion-main exists to guarantee that the machine operates at peak silicon efficiency without ever sacrificing stability or epistemic truth.'
+           ],
+@@ -2031,7 +1956,7 @@
+           title: 'Bare-Metal Truth: The RTX 3080 SM_86 Silicon Probe',
+           paragraphs: [
+             'High-level benchmarks lie through averaging. Our 17.7 KB CUDA kernel (rtx3080_sm86_silicon_probe.cu) targets NVIDIA Ampere SM_86 architecture directly—probing real Streaming Multiprocessor occupancy, cache hierarchy latency, and transient thermal signatures right at the die.',
+-            'By grounding our optimization policies in direct silicon telemetry rather than synthetic guesses, ALETHEION knows the exact inflection point where additional wattage stops yielding compute throughput and begins creating destructive heat.',
++            'By grounding our optimization policies in direct silicon telemetry rather than synthetic guesses, ALETHEION knows the exact inflection point where rising thermal load stops yielding compute throughput and crosses the Rosen stability boundary.',
+             'Those empirical silicon bounds feed directly upward into the thermal guard daemons and the live ScreenPad Plus visualizer.'
+           ],
+           axiomLabel: 'Ampere SM_86 Probing Invariant',
+@@ -2058,14 +1983,14 @@
+         {
+           source: 'docs/ALETHEION_DISPLAY_THERMAL_GUARD.md & Guards · 56,475 bytes',
+           index: 'Movement 04 / 05',
+-          title: 'Coupled Homeostasis: Rosen Thermal & Display Power Guards',
++          title: 'Coupled Homeostasis: Rosen Thermal & Display Luminance Guards',
+           paragraphs: [
+             'In dense dual-OLED mobile workstations, GPU compute heat and high-luminance display heat share the same thin thermal chassis. Treating them separately causes oscillating fans and sudden performance cliffs.',
+             'ALETHEION solves this with two tightly coupled Python daemons totaling over 53 KB: aletheion_thermal_rosen_guard.py tracks smooth Rosen stability boundaries across silicon temperatures, while aletheion_therm_display_guard.py modulates OLED luminance smoothly when thermal pressure climbs.',
+             'Supervised by systemd (aletheion-therm-display-guard.service), the workstation glides smoothly along its maximum sustainable performance envelope instead of slamming into emergency hardware throttling.'
+           ],
+           axiomLabel: 'Coupled Display-Thermal Contraction',
+-          axiom: 'ΔT_chassis(t) → 0  via  SmoothClamp(P_OLED, P_SM86)  s.t.  Margin_Rosen(t) > 0',
++          axiom: 'ΔT_chassis(t) → 0  via  SmoothClamp(L_OLED, T_SM86)  s.t.  Margin_Rosen(t) > 0',
+           marginalia: '“True optimization is silent stability at the edge of physics—never the violent thrashing of panicked fans.”',
+           artifacts: ['docs/ALETHEION_DISPLAY_THERMAL_GUARD.md', 'bin/aletheion_thermal_rosen_guard.py', 'bin/aletheion_therm_display_guard.py', 'systemd/aletheion-therm-display-guard.service'],
+           status: 'Verified against extreme thermal excursions by test_aletheion_display_thermal_guard_r5.py (22.9 KB).',
+@@ -2172,9 +2097,9 @@
+         },
+         {
+           cmd: 'aletheion@ux582hs:~/aletheion-main/bin$ ./restore-and-verify.sh',
+-          badge: 'RESURRECTION · 4,821 BYTES',
+-          desc: 'Restores the frozen ALETHEION environment onto target hardware and automatically executes verify_epistemic_integrity.py + R5 checks before unlocking full operation.',
+-          checks: ['✓ Cryptographic bundle hash matched pre-freeze seal', '✓ Systemd guards & Toroid HUD resurrected', '✓ verify_epistemic_integrity.py returned EXIT 0'],
++          badge: 'RESURRECTION · PRE-RESTORE VERIFIED',
++          desc: 'Verifies MIGRATION_SHA256SUMS, SQLite DBs, and swarm state fail-closed against the source payload BEFORE writing to target hardware, restores with --no-links, and re-verifies post-restore.',
++          checks: ['✓ Pre-restore cryptographic seal verified before target writes', '✓ Non-symlink hydration (--no-links) & lock pruning', '✓ Post-restore verify_epistemic_integrity.py returned EXIT 0'],
+           output: `[restore-and-verify] Verifying archive cryptographic seal... MATCH
+ [restore-and-verify] Hydrating UX582HS configs, bin daemons & systemd units
+ [restore-and-verify] Invoking bin/verify_epistemic_integrity.py...
 diff --git a/tests/test_hyperspheric_exoskeleton_r5.py b/tests/test_hyperspheric_exoskeleton_r5.py
-index 211f112..01b5e0b 100644
+index 211f112..3e039e6 100644
 --- a/tests/test_hyperspheric_exoskeleton_r5.py
 +++ b/tests/test_hyperspheric_exoskeleton_r5.py
-@@ -17,10 +17,13 @@ import hashlib
+@@ -17,10 +17,14 @@ import hashlib
  import importlib.util
  import io
  import json
@@ -683,13 +1260,14 @@ index 211f112..01b5e0b 100644
  from pathlib import Path
  import sqlite3
 +import stat
++import subprocess
  import sys
  import tempfile
 +import time
  import unittest
  from unittest import mock
  
-@@ -52,6 +55,170 @@ def _resign_hud_snap(snap: dict) -> dict:
+@@ -52,6 +56,170 @@ def _resign_hud_snap(snap: dict) -> dict:
      return out
  
  
@@ -860,7 +1438,29 @@ index 211f112..01b5e0b 100644
  class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
      # ------------------------------------------------------------------
      # 0. AST Purity: Zero Float Literals & Zero Bare Asserts Across All 3 Modules
-@@ -303,7 +470,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+@@ -300,10 +468,29 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+                 hud.summarize_epistemic_web_index(w_bm)
+             self.assertEqual(cm.exception.code, code)
+ 
++        for bad_org, code in [
++            ({"": 1}, "BAD_ORG_KEY"),
++            ({1: 1}, "BAD_ORG_KEY"),
++            ({("a",): 1}, "BAD_ORG_KEY"),
++            ({"org_a": -1}, "BAD_NONNEG_INT"),
++            ({"org_a": True}, "BAD_NONNEG_INT"),
++            ({"org_a": "x"}, "BAD_NONNEG_INT"),
++        ]:
++            w_org = copy.deepcopy(base_web)
++            w_org["org_counts"] = bad_org
++            with self.assertRaises(hud.HypersphericHudError) as cm:
++                hud.summarize_epistemic_web_index(w_org)
++            self.assertEqual(cm.exception.code, code)
++
++        # Valid 1-char org key with zero count passes exact boundary
++        w_org_ok = copy.deepcopy(base_web)
++        w_org_ok["org_counts"] = {"a": 0}
++        self.assertEqual(hud.summarize_epistemic_web_index(w_org_ok)["org_bucket_count"], 1)
++
          # B4: Reject non-hex, uppercase, short, non-str index_sha256
          for k, bad_val, code in [
              ("org_counts", {}, "BAD_ORG_COUNTS"),
@@ -869,7 +1469,7 @@ index 211f112..01b5e0b 100644
              ("cross_org_bridge_matrix", [], "BAD_BRIDGE_MATRIX"),
              ("index_sha256", "short", "BAD_INDEX_SHA"),
              ("index_sha256", "z" * 64, "BAD_INDEX_SHA"),
-@@ -917,7 +1084,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+@@ -917,7 +1104,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
              ([(1, "N1", ())], plug.CANONICAL_PRATYAHARAS, "BAD_PHONES"),
              ([(1, "N1", ("",))], plug.CANONICAL_PRATYAHARAS, "BAD_PHONEME"),
              ([(1, "N1", (123,))], plug.CANONICAL_PRATYAHARAS, "BAD_PHONEME"),
@@ -878,7 +1478,7 @@ index 211f112..01b5e0b 100644
              (plug.SIVASUTRAS, [("a", "b", "c")], "BAD_PRATYAHARA_ENTRY"),
              (plug.SIVASUTRAS, [("bad", "a", "NO_SUCH_MARKER", 1)], "UNKNOWN_MARKER"),
              (plug.SIVASUTRAS, [("bad", "a", ["b"], 1)], "UNKNOWN_MARKER"),
-@@ -940,7 +1107,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+@@ -940,7 +1127,7 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
          with self.assertRaises(plug.PluginError) as cm:
              plug.encode_panini_c1p_registry(["a", "a"], {"t": ["a"]})
          self.assertEqual(cm.exception.code, "DUP_SPINE")
@@ -887,7 +1487,7 @@ index 211f112..01b5e0b 100644
              with self.assertRaises(plug.PluginError) as cm:
                  plug.encode_panini_c1p_registry(["a", "b"], bad_ts)  # type: ignore[arg-type]
              self.assertEqual(cm.exception.code, "BAD_TAG_SETS")
-@@ -994,6 +1161,322 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
+@@ -994,6 +1181,570 @@ class TestAletheionHypersphericExoskeletonR5(unittest.TestCase):
                  self.assertEqual(plug.main(["--repo-rows", "1000000", "--repo-cols", "1"]), 2)
              self.assertIn("GRID_TOO_LARGE", err_big.getvalue())
  
@@ -1206,6 +1806,254 @@ index 211f112..01b5e0b 100644
 +                with mock.patch("sys.stderr", err_b):
 +                    self.assertEqual(cli_fn(cli_argv), 2, msg=f"CLI failed to refuse {cli_argv!r}")
 +                self.assertIn("UNSAFE_PATH", err_b.getvalue(), msg=f"Missing UNSAFE_PATH for {cli_argv!r}")
++
++            # Strict JSON refusal (malformed syntax, NaN, Infinity, -Infinity, float literal, duplicate keys) across ALL 3 modules
++            for raw_bad, expected_code in (
++                ("{broken", "READ_OR_JSON_ERR"),
++                ('{"x": NaN}', "NON_FINITE_JSON"),
++                ('{"x": Infinity}', "NON_FINITE_JSON"),
++                ('{"x": -Infinity}', "NON_FINITE_JSON"),
++                ('{"x": 1.5}', "FLOAT_FORBIDDEN"),
++                ('{"x": 1, "x": 2}', "DUPLICATE_JSON_KEY"),
++            ):
++                bad_jf = tdp / "strict_bad.json"
++                bad_jf.write_text(raw_bad, encoding="utf-8")
++                with self.assertRaises(plug.PluginError) as cm_p:
++                    plug._load_json(bad_jf)
++                self.assertEqual(cm_p.exception.code, expected_code)
++                with self.assertRaises(hud.HypersphericHudError) as cm_h:
++                    hud._load_json_file(bad_jf, "web_index")
++                self.assertEqual(cm_h.exception.code, expected_code)
++                with self.assertRaises(hud.HypersphericHudError) as cm_hb:
++                    hud.summarize_board_and_members([raw_bad])
++                self.assertEqual(
++                    cm_hb.exception.code,
++                    "BAD_BOARD_JSONL" if expected_code == "READ_OR_JSON_ERR" else expected_code,
++                )
++                with self.assertRaises(gov.ThermalGovError) as cm_g:
++                    gov.check_certificate_file(bad_jf)
++                self.assertEqual(cm_g.exception.code, expected_code)
++
++            # Valid strict JSON preserves exact key-value pairs across ALL 3 modules
++            valid_kv = '{"a": 1, "b": "ok"}'
++            self.assertEqual(plug._loads_strict_json(valid_kv, "p"), {"a": 1, "b": "ok"})
++            self.assertEqual(hud._loads_strict_json(valid_kv, "h"), {"a": 1, "b": "ok"})
++            self.assertEqual(gov._loads_strict_json(valid_kv, "g"), {"a": 1, "b": "ok"})
++
++    # ------------------------------------------------------------------
++    # 5. bin/restore-and-verify.sh Pre-Restore Guards & docs/index.html CSP/Scope
++    # ------------------------------------------------------------------
++    def test_08_restore_and_verify_pre_restore_guards_and_docs_csp(self) -> None:
++        restore_sh = BIN_DIR / "restore-and-verify.sh"
++        verifier_mod = _load_hyphen_module("verify_epistemic_integrity", BIN_DIR / "verify_epistemic_integrity.py")
++        cid = "00000000-0000-4000-8000-000000000001"
++        wcid = "00000000-0000-4000-8000-000000000002"
++
++        with tempfile.TemporaryDirectory() as td:
++            tdp = Path(td)
++
++            # 1. Tampered bundle MUST fail BEFORE creating or writing ANY file to target dirs
++            bad_bundle = tdp / "tampered_bundle"
++            bad_payload = bad_bundle / "payload"
++            (bad_payload / "gemini-antigravity-cli").mkdir(parents=True)
++            (bad_payload / "expedition").mkdir(parents=True)
++            (bad_payload / "expedition" / "TAMPER.txt").write_text("pwned_before_verify", encoding="utf-8")
++            (bad_bundle / "MIGRATION_SHA256SUMS").write_text(
++                f"{'deadbeef' * 8}  expedition/TAMPER.txt\n", encoding="utf-8"
++            )
++            tamper_gem = tdp / "tamper_target_gem"
++            tamper_exp = tdp / "tamper_target_exp"
++            r_tamper = subprocess.run(
++                [
++                    "bash",
++                    str(restore_sh),
++                    "--src",
++                    str(bad_bundle),
++                    "--gemini-dir",
++                    str(tamper_gem),
++                    "--expedition-dir",
++                    str(tamper_exp),
++                    "--cid",
++                    cid,
++                ],
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(r_tamper.returncode, 2)
++            self.assertFalse((tamper_exp / "TAMPER.txt").exists(), "Tampered bundle wrote to target before verification!")
++            self.assertFalse(tamper_exp.exists(), "Target expedition dir created before pre-restore verification!")
++            self.assertFalse(tamper_gem.exists(), "Target gemini dir created before pre-restore verification!")
++
++            # 2. Build a valid sealed bundle matching verify_epistemic_integrity._build_fixture layout
++            good_bundle = tdp / "good_bundle"
++            good_payload = good_bundle / "payload"
++            good_payload.mkdir(parents=True)
++            m_src, _, _, _ = verifier_mod._build_fixture(good_payload, cid, wcid)
++            (good_bundle / "MIGRATION_SHA256SUMS").write_text(m_src.read_text(encoding="utf-8"), encoding="utf-8")
++            m_src.unlink()
++            receipt_path = good_bundle / "MIGRATION_RECEIPT.json"
++            receipt_path.write_text(json.dumps({"cid": cid, "version": 1}) + "\n", encoding="utf-8")
++            # Add an unlisted symlink inside payload to prove rsync --no-links refuses to copy it
++            (good_payload / "expedition" / "evil_link").symlink_to("/etc/passwd")
++
++            # 3. Symlinked target dirs refused fail-closed before touching targets
++            real_dir = tdp / "real_target"
++            real_dir.mkdir()
++            sym_exp = tdp / "sym_exp"
++            sym_exp.symlink_to(real_dir)
++            r_sym_exp = subprocess.run(
++                [
++                    "bash",
++                    str(restore_sh),
++                    "--src",
++                    str(good_bundle),
++                    "--gemini-dir",
++                    str(tdp / "sym_test_gem"),
++                    "--expedition-dir",
++                    str(sym_exp),
++                ],
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(r_sym_exp.returncode, 2)
++            self.assertIn("symlink", r_sym_exp.stderr.lower())
++
++            sym_gem = tdp / "sym_gem"
++            sym_gem.symlink_to(real_dir)
++            r_sym_gem = subprocess.run(
++                [
++                    "bash",
++                    str(restore_sh),
++                    "--src",
++                    str(good_bundle),
++                    "--gemini-dir",
++                    str(sym_gem),
++                    "--expedition-dir",
++                    str(tdp / "sym_test_exp"),
++                ],
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(r_sym_gem.returncode, 2)
++            self.assertIn("symlink", r_sym_gem.stderr.lower())
++
++            # 4. Bad MIGRATION_RECEIPT.json (NaN, float, dup key, bad cid) & mismatched --cid refused
++            saved_receipt = receipt_path.read_text(encoding="utf-8")
++            for bad_rec in (
++                '{"cid": "' + cid + '", "x": NaN}',
++                '{"cid": "' + cid + '", "x": 1.5}',
++                '{"cid": "' + cid + '", "cid": "' + cid + '"}',
++                '{"cid": "../evil"}',
++                '{"cid": ""}',
++            ):
++                receipt_path.write_text(bad_rec, encoding="utf-8")
++                r_bad_rec = subprocess.run(
++                    [
++                        "bash",
++                        str(restore_sh),
++                        "--src",
++                        str(good_bundle),
++                        "--gemini-dir",
++                        str(tdp / "rec_gem"),
++                        "--expedition-dir",
++                        str(tdp / "rec_exp"),
++                    ],
++                    capture_output=True,
++                    text=True,
++                    check=False,
++                )
++                self.assertEqual(r_bad_rec.returncode, 2, msg=f"Bad receipt not refused: {bad_rec}")
++            receipt_path.write_text(saved_receipt, encoding="utf-8")
++
++            r_mismatch = subprocess.run(
++                [
++                    "bash",
++                    str(restore_sh),
++                    "--src",
++                    str(good_bundle),
++                    "--gemini-dir",
++                    str(tdp / "mis_gem"),
++                    "--expedition-dir",
++                    str(tdp / "mis_exp"),
++                    "--cid",
++                    "00000000-0000-4000-8000-000000000099",
++                ],
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(r_mismatch.returncode, 2)
++
++            # 5. --dry-run succeeds without modifying disk
++            ok_gem = tdp / "ok_gem"
++            ok_exp = tdp / "ok_exp"
++            r_dry = subprocess.run(
++                [
++                    "bash",
++                    str(restore_sh),
++                    "--src",
++                    str(good_bundle),
++                    "--gemini-dir",
++                    str(ok_gem),
++                    "--expedition-dir",
++                    str(ok_exp),
++                    "--dry-run",
++                ],
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(r_dry.returncode, 0, msg=r_dry.stderr)
++            self.assertFalse(ok_gem.exists())
++            self.assertFalse(ok_exp.exists())
++
++            # 6. Full valid restore succeeds, prunes stale presence/*.lock, and refuses payload symlinks
++            pres = ok_gem / "antigravity-cli" / "presence"
++            pres.mkdir(parents=True)
++            stale_lock = pres / "stale.lock"
++            stale_lock.write_text("old", encoding="utf-8")
++            r_ok = subprocess.run(
++                [
++                    "bash",
++                    str(restore_sh),
++                    "--src",
++                    str(good_bundle),
++                    "--gemini-dir",
++                    str(ok_gem),
++                    "--expedition-dir",
++                    str(ok_exp),
++                ],
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(r_ok.returncode, 0, msg=f"STDOUT:\n{r_ok.stdout}\nSTDERR:\n{r_ok.stderr}")
++            self.assertIn("Pre-restore payload verification PASS", r_ok.stdout)
++            self.assertIn("RESTORE VERIFIED PASS", r_ok.stdout)
++            self.assertEqual((ok_exp / "README.md").read_text(encoding="utf-8"), "# Expedition\n")
++            self.assertFalse(os.path.lexists(ok_exp / "evil_link"), "rsync copied symlink despite --no-links!")
++            self.assertFalse(stale_lock.exists(), "stale presence/*.lock was not pruned!")
++
++        # 7. docs/index.html strict CSP meta, static precompiled Tailwind CSS (zero remote JS), and zero energy prose
++        html = (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
++        self.assertIn('<meta http-equiv="Content-Security-Policy"', html)
++        self.assertIn("script-src 'self' 'unsafe-inline';", html)
++        self.assertIn('<style id="tailwind-static-css">', html)
++        self.assertNotIn("cdn.tailwindcss.com", html)
++        self.assertNotIn('<script src="http', html)
++        for forbidden_prose in (
++            "every watt",
++            "additional wattage",
++            "OLED power guard",
++            "FAN & POWER CAP",
++            "Display Power Clamp",
++            "Display Power Guards",
++            "SmoothClamp(P_OLED, P_SM86)",
++        ):
++            self.assertNotIn(forbidden_prose, html)
 +
  
  if __name__ == "__main__":

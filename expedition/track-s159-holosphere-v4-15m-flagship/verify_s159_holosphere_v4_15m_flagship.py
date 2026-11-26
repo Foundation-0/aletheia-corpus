@@ -13,7 +13,7 @@ Zero-float, zero-ast.Div, pure-stdlib, self-bound on-disk verifier enforcing:
      2-stage (256/256) Monarch reachability, and [16,11,4] SECDED 16/16 SEC heal + DED detect.
   5. Exact pure-Q recomputation of Row0/Row3 comparisons across T=512/2048/8192, FP16 quant diff,
      decode tok/s = 1e6 / us, G1_flagship_quality, G2_a16_secded_export_and_rollback, verdict
-     (--require-verdict), and 90/90 bad / 52/52 good uncontrolled-laptop energy guard.
+     (--require-verdict), and 91/91 bad / 52/52 good uncontrolled-laptop energy guard.
 
 SPDX-License-Identifier: Apache-2.0
 """
@@ -23,11 +23,14 @@ from __future__ import annotations
 import argparse
 import ast
 from collections.abc import Mapping, Sequence as AbcSequence, Set as AbcSet
+import errno
 from fractions import Fraction
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import unicodedata
@@ -159,12 +162,16 @@ _ALNUM_TOKEN_RE = re.compile(r"[a-z0-9]+")
 _CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
 _FORBIDDEN_AST_FROM_MODULES: frozenset[str] = frozenset(
-    {"math", "cmath", "decimal", "statistics", "numpy", "scipy", "torch", "operator", "importlib", "builtins", "ctypes"}
+    {
+        "math", "cmath", "decimal", "statistics", "numpy", "scipy", "torch",
+        "operator", "_operator", "importlib", "builtins", "ctypes", "time", "random",
+    }
 )
 _FORBIDDEN_AST_IMPORT_MODULES: frozenset[str] = _FORBIDDEN_AST_FROM_MODULES | frozenset({"fractions"})
 _FORBIDDEN_AST_NAMES: frozenset[str] = frozenset(
     {
-        "float", "complex", "pow", "__import__", "eval", "exec", "compile",
+        "float", "complex", "pow", "format", "divmod", "round",
+        "__import__", "eval", "exec", "compile",
         "getattr", "setattr", "globals", "locals", "vars", "builtins", "__builtins__",
     }
 )
@@ -174,6 +181,8 @@ _FORBIDDEN_AST_ATTRS: frozenset[str] = (_FORBIDDEN_AST_NAMES - frozenset({"compi
         "__truediv__", "__rtruediv__", "__itruediv__",
         "__floordiv__", "__rfloordiv__", "__float__", "__complex__",
         "__pow__", "__rpow__", "__ipow__",
+        "__getattribute__", "__getattr__",
+        "real", "imag", "conjugate", "fromhex", "hex", "as_integer_ratio", "is_integer",
         "modules", "__dict__", "__subclasses__", "__globals__", "__loader__", "__spec__",
     }
 )
@@ -212,7 +221,7 @@ _FORBIDDEN_ENERGY_VALUE_RE = re.compile(
     rf"|(?<![a-z0-9])tdp[^a-z0-9]*{_ENERGY_NUM}"
     rf"|^[^a-z0-9]*(?:{_ENERGY_PFX}{_ENERGY_SEP})?{_ENERGY_UNIT}[^a-z0-9]*$"
     r"|(?:^|[^a-z0-9])(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:joules?|watts?|j|wh)|kwh|mwh|energy|power)[\s_-]*(?:per|/)[\s_-]*tok(?:en)?s?(?:$|[^a-z0-9])"
-    r"|(?:^|[^a-z0-9])(?:p|n|u|\u03bc|m|k|g|t)?w/tok(?:en)?s?(?:$|[^a-z0-9])"
+    r"|(?:^|[^a-z0-9])(?:p|n|u|\u03bc|m|k|g|t)?w[\s_-]*(?:per|/)[\s_-]*tok(?:en)?s?(?:$|[^a-z0-9])"
     r"|(?:^|[^a-z0-9])tok(?:en)?s?[\s_-]*(?:per|/)[\s_-]*(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:j|joules?|watts?|wh)|kwh|mwh)(?:$|[^a-z0-9])"
     r"|(?:^|[^a-z0-9])per[\s_-]+(?:(?:p|n|u|\u03bc|m|k|g|t)?(?:watts?|joules?)|w|j)(?:$|[^a-z0-9])"
     r"|(?:rapl|nvml|nvidia[\s_-]*smi|(?:^|[^a-z0-9])mah(?:$|[^a-z0-9]))"
@@ -264,10 +273,25 @@ def _parse_strict_json_int(raw: str) -> int:
     return int(raw)
 
 
+def _reject_json_float(raw: str) -> Any:
+    raise S159VerifyError("FLOAT_JSON_FORBIDDEN", f"float literal forbidden in JSON: {raw!r}")
+
+
+def _read_regular_bytes_nofollow(path: Path) -> bytes:
+    try:
+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        code = "SYMLINK_FORBIDDEN" if exc.errno == errno.ELOOP else "MISSING_FILE"
+        raise S159VerifyError(code, path.name) from exc
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise S159VerifyError("MISSING_FILE", path.name)
+    with os.fdopen(fd, "rb") as fh:
+        return fh.read()
+
+
 def load_strict_canonical_json(path: Path) -> Any:
-    require_ok(not path.is_symlink(), "SYMLINK_FORBIDDEN", path.name)
-    require_ok(path.is_file(), "MISSING_FILE", path.name)
-    raw_bytes = path.read_bytes()
+    raw_bytes = _read_regular_bytes_nofollow(path)
     try:
         text = raw_bytes.decode("ascii")
         parsed = json.loads(
@@ -275,6 +299,7 @@ def load_strict_canonical_json(path: Path) -> Any:
             object_pairs_hook=_no_dup_object_pairs,
             parse_constant=_reject_non_finite,
             parse_int=_parse_strict_json_int,
+            parse_float=_reject_json_float,
         )
         expected_raw = (json.dumps(parsed, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n").encode("ascii")
     except S159VerifyError:
@@ -328,6 +353,7 @@ def verify_pure_q_ast(source_text: str) -> None:
     for node in ast.walk(tree):
         require_ok(not isinstance(node, ast.Div), "AST_DIV_FORBIDDEN", "ast.Div forbidden")
         require_ok(not isinstance(node, ast.FloorDiv), "AST_FLOORDIV_FORBIDDEN", "ast.FloorDiv forbidden")
+        require_ok(not isinstance(node, ast.Mod), "AST_MOD_FORBIDDEN", "ast.Mod forbidden")
         require_ok(not isinstance(node, ast.Pow), "AST_POW_FORBIDDEN", "ast.Pow forbidden")
         require_ok(not isinstance(node, ast.Assert), "AST_BARE_ASSERT", "ast.Assert forbidden")
         if isinstance(node, ast.FormattedValue) and node.format_spec is not None:
@@ -335,16 +361,29 @@ def verify_pure_q_ast(source_text: str) -> None:
         if isinstance(node, ast.Constant):
             tname = type(node.value).__name__
             require_ok(tname not in ("float", "complex"), "AST_FLOAT_LITERAL", f"literal {tname}")
+        if isinstance(node, ast.arg):
+            require_ok(node.arg != "Fraction", "AST_FRACTION_SHADOW", "parameter shadowing Fraction forbidden")
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            require_ok(node.name != "Fraction", "AST_FRACTION_SHADOW", "definition shadowing Fraction forbidden")
+        if isinstance(node, ast.ExceptHandler):
+            require_ok(node.name != "Fraction", "AST_FRACTION_SHADOW", "except handler shadowing Fraction forbidden")
         if isinstance(node, ast.Import):
             for alias in node.names:
                 root_mod = alias.name.split(".", 1)[0]
                 require_ok(root_mod not in _FORBIDDEN_AST_IMPORT_MODULES, "AST_FORBIDDEN_IMPORT", alias.name)
+                require_ok(alias.asname != "Fraction", "AST_FRACTION_SHADOW", "import alias shadowing Fraction forbidden")
         if isinstance(node, ast.ImportFrom):
             require_ok(node.level == 0 and node.module is not None, "AST_RELATIVE_IMPORT", "relative import forbidden")
             mod = node.module.split(".", 1)[0]
             require_ok(mod not in _FORBIDDEN_AST_FROM_MODULES, "AST_FORBIDDEN_IMPORT", node.module)
             for alias in node.names:
                 require_ok(alias.name != "*", "AST_WILDCARD_IMPORT", "wildcard import forbidden")
+                require_ok(
+                    alias.name not in _FORBIDDEN_AST_NAMES and alias.name not in _FORBIDDEN_AST_ATTRS,
+                    "AST_FORBIDDEN_IMPORT",
+                    f"{node.module}.{alias.name}",
+                )
+                require_ok(alias.asname != "Fraction", "AST_FRACTION_SHADOW", "from-import alias shadowing Fraction forbidden")
                 if node.module == "fractions":
                     require_ok(alias.name == "Fraction" and alias.asname is None, "AST_FRACTION_ALIAS", alias.name)
         if isinstance(node, ast.Name):
@@ -356,6 +395,14 @@ def verify_pure_q_ast(source_text: str) -> None:
             if node.attr == "Fraction":
                 require_ok(id(node) in allowed_fraction_ids, "AST_FRACTION_REBIND", "Fraction rebinding forbidden")
         if isinstance(node, ast.Call):
+            if (isinstance(node.func, ast.Name) and node.func.id == "loads") or (
+                isinstance(node.func, ast.Attribute) and node.func.attr == "loads"
+            ):
+                require_ok(
+                    any(kw.arg == "parse_float" for kw in node.keywords),
+                    "AST_JSON_PARSE_FLOAT",
+                    "json.loads must specify parse_float",
+                )
             if (isinstance(node.func, ast.Name) and node.func.id == "Fraction") or (
                 isinstance(node.func, ast.Attribute) and node.func.attr == "Fraction"
             ):
@@ -383,16 +430,7 @@ def canonical_sha256(obj: Any, *, exclude_key: Optional[str] = None) -> str:
 
 
 def sha256_file(path: Path) -> str:
-    require_ok(not path.is_symlink(), "SYMLINK_FORBIDDEN", path.name)
-    require_ok(path.is_file(), "MISSING_FILE", path.name)
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        while True:
-            blk = fh.read(1 << 20)
-            if not blk:
-                break
-            h.update(blk)
-    return h.hexdigest()
+    return hashlib.sha256(_read_regular_bytes_nofollow(path)).hexdigest()
 
 
 def format_q(val: Fraction) -> str:
@@ -565,7 +603,7 @@ def verify_holosphere_v4_oracles(
     encode_fn: Any = a16_encode_u16,
     syndrome_fn: Any = a16_syndrome_u5,
 ) -> Dict[str, Any]:
-    u = [((i * 19 + 3) % 11) - 5 for i in range(256)]
+    u = [((i * 19 + 3) & 7) - 4 for i in range(256)]
     h2 = plain_fn(plain_fn(u))
     require_ok(h2 == [256 * x for x in u], "ORACLE_H256_INVOLUTION", "H_256^2 != 256 I")
 

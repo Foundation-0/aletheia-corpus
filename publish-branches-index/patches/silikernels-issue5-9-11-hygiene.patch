@@ -1,19 +1,39 @@
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index 1662646..7f0828f 100644
+index 1662646..b0d71d7 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -13,7 +13,7 @@ jobs:
+@@ -5,6 +5,9 @@ on:
+     branches: [main]
+   pull_request:
+ 
++permissions:
++  contents: read
++
+ jobs:
+   cpu-build-and-hygiene:
+     runs-on: ubuntu-latest
+@@ -13,17 +16,54 @@ jobs:
  
        - name: Leak & hygiene check
          run: |
 -          if grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' cuda/ cpu/ receipts/ lean/ README.md Makefile; then
-+          if grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' cuda/ cpu/ include/ verify/ receipts/ lean/ README.md Makefile; then
++          set -euo pipefail
++          set +e
++          grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' .github/ cuda/ cpu/ include/ verify/ receipts/ lean/ README.md Makefile
++          rc=$?
++          set -e
++          if [ "$rc" -eq 0 ]; then
              echo "ERROR: leak detected" >&2
              exit 1
++          elif [ "$rc" -ne 1 ]; then
++            echo "ERROR: hygiene grep failed with exit code $rc" >&2
++            exit "$rc"
            fi
-@@ -22,8 +22,36 @@ jobs:
+           echo "HYGIENE_PASS=1"
+ 
        - name: Compile portable & AVX-512 C targets
          run: |
++          set -euo pipefail
            mkdir -p build
 -          gcc -O3 -mavx512f -mavx512bw -mavx512vl -mavx512vbmi -mavx512vpopcntdq -mavx512vnni -fopenmp -shared -fPIC cpu/avx512/qwen25_avx512_a16_engine.c -lm -o build/libqwen25_avx512_a16_engine.so
 -          gcc -O3 -mavx512f -mavx512bw -mavx512vl -mavx512vbmi -mavx512vpopcntdq -mavx512vnni -fopenmp cpu/avx512/aletheion_avx512_a16_decoder.c -lm -o build/aletheion_avx512_a16_decoder
@@ -52,7 +72,7 @@ index 1662646..7f0828f 100644
 +          make verify-holosphere-avx512
 +          make verify-readme-figures
 diff --git a/.github/workflows/verify-holosphere-kernels.yml b/.github/workflows/verify-holosphere-kernels.yml
-index 4371298..5490ea2 100644
+index 4371298..828342e 100644
 --- a/.github/workflows/verify-holosphere-kernels.yml
 +++ b/.github/workflows/verify-holosphere-kernels.yml
 @@ -1,3 +1,8 @@
@@ -64,8 +84,26 @@ index 4371298..5490ea2 100644
  name: Verify HoloSphere S116/S117/V3 Receipts & Razor ABI
  
  on:
+@@ -38,8 +43,16 @@ jobs:
+ 
+       - name: Hygiene & leak check across new HoloSphere kernel files
+         run: |
+-          if grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' include/ verify/ cuda/sm86/holosphere_*.cu cuda/sm86/holosphere_s116_s117.mk receipts/s116_* receipts/s117_* receipts/v3_frontier_* receipts/mlos_zone_b_s11*; then
++          set -euo pipefail
++          set +e
++          grep -rnE '[/]home/|[/]Users/|hf_[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]{20}|gho_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' include/ verify/ cuda/sm86/holosphere_*.cu cuda/sm86/holosphere_s116_s117.mk receipts/s116_* receipts/s117_* receipts/v3_frontier_* receipts/mlos_zone_b_s11*
++          rc=$?
++          set -e
++          if [ "$rc" -eq 0 ]; then
+             echo "ERROR: leak detected" >&2
+             exit 1
++          elif [ "$rc" -ne 1 ]; then
++            echo "ERROR: hygiene grep failed with exit code $rc" >&2
++            exit "$rc"
+           fi
+           echo "HOLOSPHERE_HYGIENE_PASS=1"
 diff --git a/Makefile b/Makefile
-index b8cd216..15d35c1 100644
+index b8cd216..ef9a837 100644
 --- a/Makefile
 +++ b/Makefile
 @@ -22,7 +22,7 @@ CUDA_BINS := \
@@ -99,7 +137,7 @@ index b8cd216..15d35c1 100644
 +		echo "ERROR: non-zero register/stack spill detected in SU(2) sm_86 kernels" >&2; \
 +		exit 1; \
 +	fi; \
-+	SU2_COUNT=$$(grep -c '0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads' "$$LOG"); \
++	SU2_COUNT=$$(grep -cE '(^|[^0-9])0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads' "$$LOG"); \
 +	if [ "$$SU2_COUNT" -ne 27 ]; then \
 +		echo "ERROR: expected 27 zero-spill SU(2) kernels, got $$SU2_COUNT" >&2; \
 +		exit 1; \
@@ -233,18 +271,21 @@ index 974a103..de148c8 100644
  
 diff --git a/verify/check_readme_figures.py b/verify/check_readme_figures.py
 new file mode 100644
-index 0000000..b437eeb
+index 0000000..10601eb
 --- /dev/null
 +++ b/verify/check_readme_figures.py
-@@ -0,0 +1,864 @@
+@@ -0,0 +1,1563 @@
 +#!/usr/bin/env python3
 +# SPDX-License-Identifier: Apache-2.0
-+"""Pure-stdlib fail-closed verifier that parses README.md and checks every
-+quoted figure, receipt SHA-256 pin, and public-hygiene policy directly against
-+the committed JSON receipts in receipts/.
++"""Pure-stdlib fail-closed verifier that parses README.md and cpu/avx512/README.md
++and checks every quoted figure, receipt SHA-256 pin, and public-hygiene policy
++directly against the committed JSON receipts in receipts/.
 +
 +Zero external dependencies, zero bare assert statements (safe under python3 -O),
-+strict JSON loading (rejects duplicate keys, NaN/Inf, symlinks, excessive depth).
++strict regular-file I/O (O_NOFOLLOW | O_NONBLOCK, S_ISREG, byte cap, ancestor
++symlink checks), HTML-comment stripping + unique-match enforcement, and strict
++JSON parsing (rejects duplicate keys, NaN/Inf, overflow floats like 1e999,
++oversized integers, and excessive nesting depth).
 +"""
 +
 +from __future__ import annotations
@@ -258,10 +299,12 @@ index 0000000..b437eeb
 +import re
 +import stat
 +import sys
-+from typing import Any, Callable
++from typing import Any, Callable, Sequence
 +
 +REPO_ROOT = Path(__file__).resolve().parent.parent
++MAX_FILE_BYTES = 16 * 1024 * 1024
 +MAX_JSON_DEPTH = 32
++MAX_JSON_INT_DIGITS = 1024
 +
 +EXPECTED_EIGHT_PIN_FILES: frozenset[str] = frozenset(
 +    {
@@ -285,25 +328,44 @@ index 0000000..b437eeb
 +    }
 +)
 +
-+FORBIDDEN_README_PATTERNS: tuple[tuple[str, str], ...] = (
++_NUM_TOK = r"(?<![A-Za-z0-9_.])\d{1,12}(?:,\d{3}){0,4}(?:\.\d{1,12})?(?:[eE][+-]?\d{1,4})?"
++
++FORBIDDEN_README_PATTERNS: tuple[tuple[str, str, int], ...] = (
 +    (
-+        "energy_figure",
-+        r"\b\d+(?:,\d{3})*(?:\.\d+)?\s*(?:mJ(?:/tok)?|µJ(?:/tok)?|uJ(?:/tok)?|J/tok|mW|Watts?)\b"
-+        r"|\b\d+(?:,\d{3})*(?:\.\d+)?\s*W(?=\s|[,).;]|$)",
++        "energy_units_ci",
++        rf"{_NUM_TOK}[ \t]*(?:(?:m|u|\u00b5|\u03bc|k|g)?(?:j|wh)(?:/tok(?:en)?)?|watts?)\b",
++        re.IGNORECASE,
 +    ),
 +    (
-+        "fp16_equiv_throughput",
-+        r"\b\d+(?:,\d{3})*(?:\.\d+)?\s*(?:TB/s|GB/s)\s+FP16",
++        "watt_units_cs",
++        rf"{_NUM_TOK}[ \t]*(?:m|k|M|G)?W(?:/tok(?:en)?)?(?=\s|[,).;]|$)",
++        0,
++    ),
++    (
++        "spelled_energy_ci",
++        r"\b(?:energy|power|wattage)(?:[ \t]*:[ \t]*|[ \t]+)\d"
++        r"|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)"
++        r"(?:[-\s]?(?:one|two|three|four|five|six|seven|eight|nine))?[ \t]+(?:watts?|joules?|milliwatts?|millijoules?)\b",
++        re.IGNORECASE,
++    ),
++    (
++        "fp16_equiv_throughput_ci",
++        rf"{_NUM_TOK}[ \t]*(?:TB/s|GB/s|MB/s)[ \t]*\(?(?:fp-?16|bf-?16)",
++        re.IGNORECASE,
 +    ),
 +    (
 +        "raw_json_field_name",
 +        r"\bspeedup_vs_choice_b_532ms\b",
++        0,
 +    ),
 +    (
 +        "removed_transcode_row",
 +        r"rtx3080_live_llm_transcode_kernels",
++        0,
 +    ),
 +)
++
++_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 +
 +
 +class ReadmeFigureError(ValueError):
@@ -325,6 +387,18 @@ index 0000000..b437eeb
 +    raise ReadmeFigureError("ERR_JSON_NONFINITE", f"Non-finite JSON constant forbidden: {token!r}")
 +
 +
++def _parse_strict_float(token: str) -> float:
++    val = float(token)
++    require_ok(math.isfinite(val), "ERR_JSON_NONFINITE", f"Non-finite JSON float forbidden: {token!r}")
++    return val
++
++
++def _parse_strict_int(token: str) -> int:
++    digits = token[1:] if token.startswith("-") else token
++    require_ok(len(digits) <= MAX_JSON_INT_DIGITS, "ERR_BAD_JSON", f"JSON integer exceeds {MAX_JSON_INT_DIGITS} digits")
++    return int(token)
++
++
 +def _reject_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 +    out: dict[str, Any] = {}
 +    for k, v in pairs:
@@ -343,48 +417,76 @@ index 0000000..b437eeb
 +            _check_depth(item, depth + 1)
 +
 +
-+def read_regular_bytes(path: Path) -> bytes:
-+    """Read a regular non-symlink file via O_NOFOLLOW or fail closed."""
-+    require_ok(not path.is_symlink(), "ERR_SYMLINK", f"Symlink refused: {path}")
-+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
++def _check_no_symlink_ancestors(path: Path) -> None:
++    """Reject symlinks on path itself or any of its ancestor directories."""
++    for candidate in (path, *path.parents):
++        require_ok(not candidate.is_symlink(), "ERR_SYMLINK", f"Symlink refused: {candidate.name}")
++
++
++def read_regular_bytes(path: Path, *, max_bytes: int = MAX_FILE_BYTES) -> bytes:
++    """Read a regular non-symlink file via O_NOFOLLOW | O_NONBLOCK with strict byte cap."""
++    require_ok(not path.is_symlink(), "ERR_SYMLINK", f"Symlink refused: {path.name}")
++    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 +    try:
 +        fd = os.open(str(path), flags)
 +    except OSError as exc:
-+        raise ReadmeFigureError("ERR_MISSING_FILE", f"Unable to open regular file {path}: {exc}") from exc
++        raise ReadmeFigureError("ERR_MISSING_FILE", f"Unable to open regular file: {path.name}") from exc
 +    try:
 +        st = os.fstat(fd)
-+        require_ok(stat.S_ISREG(st.st_mode), "ERR_NOT_REGULAR", f"Non-regular file refused: {path}")
-+        with os.fdopen(fd, "rb") as fh:
-+            fd = -1
-+            return fh.read()
++        require_ok(stat.S_ISREG(st.st_mode), "ERR_NOT_REGULAR", f"Non-regular file refused: {path.name}")
++        chunks: list[bytes] = []
++        remaining = max_bytes + 1
++        try:
++            while remaining > 0:
++                chunk = os.read(fd, min(65536, remaining))
++                if not chunk:
++                    break
++                chunks.append(chunk)
++                remaining -= len(chunk)
++        except OSError as exc:
++            raise ReadmeFigureError("ERR_READ_ERROR", f"Unable to read regular file: {path.name}") from exc
++        data = b"".join(chunks)
++        require_ok(len(data) <= max_bytes, "ERR_FILE_TOO_LARGE", f"File exceeds byte cap: {path.name}")
++        return data
 +    finally:
-+        if fd >= 0:
-+            os.close(fd)
++        os.close(fd)
 +
 +
 +def load_strict_json(path: Path) -> dict[str, Any]:
-+    """Load a regular JSON object rejecting symlinks, syntax errors, dup keys, NaN/Inf, and deep nesting."""
++    """Load a regular JSON object rejecting symlinks, syntax errors, dup keys, NaN/Inf, overflow floats, oversized ints, and deep nesting."""
 +    raw = read_regular_bytes(path)
 +    try:
 +        obj = json.loads(
 +            raw.decode("utf-8"),
 +            parse_constant=_reject_nonfinite,
++            parse_float=_parse_strict_float,
++            parse_int=_parse_strict_int,
 +            object_pairs_hook=_reject_dup_keys,
 +        )
 +    except ReadmeFigureError:
 +        raise
 +    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError) as exc:
-+        raise ReadmeFigureError("ERR_BAD_JSON", f"Malformed JSON in {path}: {exc}") from exc
-+    require_ok(isinstance(obj, dict), "ERR_JSON_OBJECT", f"Expected top-level JSON object in {path}")
++        raise ReadmeFigureError("ERR_BAD_JSON", f"Malformed JSON in {path.name}") from exc
++    require_ok(isinstance(obj, dict), "ERR_JSON_OBJECT", f"Expected top-level JSON object in {path.name}")
 +    _check_depth(obj, 0)
 +    return obj
 +
 +
 +def _parse_number(token: str) -> float:
 +    cleaned = token.replace(",", "")
-+    val = float(cleaned)
++    try:
++        val = float(cleaned)
++    except ValueError as exc:
++        raise ReadmeFigureError("ERR_BAD_NUMBER", f"Unparseable numeric figure: {token!r}") from exc
 +    require_ok(math.isfinite(val), "ERR_NONFINITE_VAL", f"Non-finite parsed figure: {token!r}")
 +    return val
++
++
++def _strip_html_comments(text: str, doc_name: str) -> str:
++    """Remove balanced HTML comments and reject unclosed comment markers so decoys cannot spoof figures."""
++    stripped = _HTML_COMMENT_RE.sub("", text)
++    require_ok("<!--" not in stripped, "ERR_README_COMMENT", f"Unclosed HTML comment in {doc_name}")
++    return stripped
 +
 +
 +def _s71_ratio_dual_vs_stride8(r: dict[str, Any]) -> float:
@@ -408,7 +510,16 @@ index 0000000..b437eeb
 +    return 100.0 * (base - ver) / base
 +
 +
-+# Each spec: (id, anchored regex with 1 numeric capture group, receipt_rel, extractor(receipt)->float, tol)
++def _s125_ctl_runs(r: dict[str, Any], key: str) -> list[float]:
++    triples = r["interleaved_benchmarks"][key]["triples"]
++    return [float(t["ctl_pre_tok_s"]) for t in triples] + [float(t["ctl_post_tok_s"]) for t in triples]
++
++
++def _s125_cand_runs(r: dict[str, Any], key: str) -> list[float]:
++    return [float(t["cand_tok_s"]) for t in r["interleaved_benchmarks"][key]["triples"]]
++
++
++# Each spec: (id, unique anchored regex with 1 numeric capture group, receipt_rel, extractor(receipt)->float, tol)
 +FigureSpec = tuple[str, str, str, Callable[[dict[str, Any]], float], float]
 +
 +README_FIGURE_SPECS: tuple[FigureSpec, ...] = (
@@ -898,7 +1009,35 @@ index 0000000..b437eeb
 +        lambda r: float(r["kernel_count"]),
 +        0.0,
 +    ),
-+    # Core Techniques & Honest Scope
++    # Core Techniques & Honest Scope (including all headline prose metrics)
++    (
++        "core_verify_overhead_min_pct",
++        r"overhead to \*\*`([0-9][0-9.,]*)%–[0-9.]+%`\*\*",
++        "receipts/s52_sm86_ptx_foundry_results.json",
++        _s52_verify_overhead_pct,
++        0.05,
++    ),
++    (
++        "core_verify_overhead_max_pct",
++        r"overhead to \*\*`[0-9.]+%–([0-9][0-9.,]*)%`\*\*",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["arm_b_sm86_ptx_a16_gpu"]["b2_live_5popc_verify"]["verify_overhead_backbone_pct"]),
++        0.05,
++    ),
++    (
++        "core_verify_overhead_min_note_pct",
++        r"\(`([0-9][0-9.,]*)%`:\s+`s52_sm86_ptx_foundry_results\.json`",
++        "receipts/s52_sm86_ptx_foundry_results.json",
++        _s52_verify_overhead_pct,
++        0.05,
++    ),
++    (
++        "core_verify_overhead_max_note_pct",
++        r";\s+`([0-9][0-9.,]*)%`:\s+`s58_qwen25_live_engine_results\.json`",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["arm_b_sm86_ptx_a16_gpu"]["b2_live_5popc_verify"]["verify_overhead_backbone_pct"]),
++        0.05,
++    ),
 +    (
 +        "s58_verify_overhead_backbone_pct",
 +        r"verify_overhead_backbone_pct = ([0-9][0-9.,]*)`",
@@ -956,6 +1095,20 @@ index 0000000..b437eeb
 +        0.005,
 +    ),
 +    (
++        "scope_e2e_vs_backbone_e2e_tok_s",
++        r"backbone latency \(`([0-9][0-9.,]*)`\s+vs\.\s+`[0-9.]+\s+tok/s`\)",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["pareto_latency_energy_summary"]["decode_full_e2e_with_bf16_lm_head"]["arm_b1_a16_sm86_tok_s"]),
++        0.005,
++    ),
++    (
++        "scope_e2e_vs_backbone_bb_tok_s",
++        r"backbone latency \(`[0-9.]+`\s+vs\.\s+`([0-9][0-9.,]*)\s+tok/s`\)",
++        "receipts/s58_qwen25_live_engine_results.json",
++        lambda r: float(r["pareto_latency_energy_summary"]["decode_backbone_24layers"]["arm_b1_a16_sm86_tok_s"]),
++        0.005,
++    ),
++    (
 +        "scope_v3_cellop_graph_precise_us",
 +        r"for CellOp \(`([0-9][0-9.,]*)\s+µs/tok`\)",
 +        "receipts/s117_v3_frontier_live_gpu_results.json",
@@ -968,6 +1121,13 @@ index 0000000..b437eeb
 +        "receipts/s117_v3_frontier_live_gpu_results.json",
 +        lambda r: float(r["v3_d512"]["e2e_graph_us_per_tok_16384"]),
 +        0.00005,
++    ),
++    (
++        "scope_v3_e2e_graph_precise_tok_s",
++        r"for E2E \(`[0-9.]+\s+µs/tok`,\s+`([0-9][0-9.,]*)\s+tok/s`\)",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["e2e_graph_tok_per_sec_16384"]),
++        0.005,
 +    ),
 +    (
 +        "scope_v3_nongraph_cellop_precise_us",
@@ -983,6 +1143,553 @@ index 0000000..b437eeb
 +        lambda r: float(r["v3_d512"]["e2e_us_per_tok_8192"]),
 +        0.00005,
 +    ),
++    (
++        "scope_v3_nongraph_diff_precise_us",
++        r"\(`([0-9][0-9.,]*)\s+µs/tok`\s+difference\)",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["v3_d512"]["e2e_us_per_tok_8192"]) - float(r["v3_d512"]["cellop_us_per_tok_8192"]),
++        0.00005,
++    ),
++    (
++        "scope_v3_bwd_tok_s",
++        r"`s117_chunk32_bwd_wmma_sm86`\s+\(`([0-9][0-9.,]*)\s+tok/s`",
++        "receipts/s117_v3_frontier_live_gpu_results.json",
++        lambda r: float(r["chunk32_bwd_wmma"]["B4_T8192_D512_L12_tok_per_sec"]),
++        0.005,
++    ),
++)
++
++_S125_REC = "receipts/s125_avx512_l3_benchmark_results.json"
++
++AVX512_README_FIGURE_SPECS: tuple[FigureSpec, ...] = (
++    # Footprint & L3 occupancy
++    (
++        "s125_arena_mib_heading",
++        r"L3-Resident Arena \(`([0-9][0-9.,]*)\s+MiB`\s+=",
++        _S125_REC,
++        lambda r: float(r["footprint"]["total_live_mib"]),
++        0.0005,
++    ),
++    (
++        "s125_l3_occupancy_pct",
++        r"L3-Resident Arena \(`[0-9.]+\s+MiB`\s+=\s+`([0-9][0-9.,]*)%`\s+of `24 MiB` L3\)",
++        _S125_REC,
++        lambda r: float(r["footprint"]["l3_occupancy_pct"]),
++        0.0005,
++    ),
++    (
++        "s125_weight_bytes",
++        r"holds `([0-9][0-9,]*)\s+B`\s+\(`[0-9.]+\s+MiB`\)\s+synthetic weights",
++        _S125_REC,
++        lambda r: float(r["footprint"]["weight_bytes"]),
++        0.0,
++    ),
++    (
++        "s125_weight_mib",
++        r"holds `[0-9,]+\s+B`\s+\(`([0-9][0-9.,]*)\s+MiB`\)\s+synthetic weights",
++        _S125_REC,
++        lambda r: float(r["footprint"]["weight_mib"]),
++        0.0005,
++    ),
++    (
++        "s125_state_bytes",
++        r"\+ `([0-9][0-9,]*)\s+B`\s+\(`[0-9.]+\s+MiB`\)\s+\$O\(1\)\$",
++        _S125_REC,
++        lambda r: float(r["footprint"]["state_bytes"]),
++        0.0,
++    ),
++    (
++        "s125_state_mib",
++        r"\+ `[0-9,]+\s+B`\s+\(`([0-9][0-9.,]*)\s+MiB`\)\s+\$O\(1\)\$",
++        _S125_REC,
++        lambda r: float(r["footprint"]["state_mib"]),
++        0.0005,
++    ),
++    (
++        "s125_total_live_bytes",
++        r"= \*\*`([0-9][0-9,]*)\s+B`\s+\(`[0-9.]+\s+MiB`\)\*\*",
++        _S125_REC,
++        lambda r: float(r["footprint"]["total_live_bytes"]),
++        0.0,
++    ),
++    (
++        "s125_total_live_mib",
++        r"= \*\*`[0-9,]+\s+B`\s+\(`([0-9][0-9.,]*)\s+MiB`\)\*\*",
++        _S125_REC,
++        lambda r: float(r["footprint"]["total_live_mib"]),
++        0.0005,
++    ),
++    # ISA counts (scope bullet & table)
++    (
++        "s125_objdump_vpdpbusd_scope",
++        r"instruction counts \(`vpdpbusd=(\d+)`,",
++        _S125_REC,
++        lambda r: float(r["build_and_isa"]["objdump_vpdpbusd_count"]),
++        0.0,
++    ),
++    (
++        "s125_objdump_vpopcntq_scope",
++        r"instruction counts \(`vpdpbusd=\d+`, `vpopcntq=(\d+)`,",
++        _S125_REC,
++        lambda r: float(r["build_and_isa"]["objdump_vpopcntq_count"]),
++        0.0,
++    ),
++    (
++        "s125_objdump_vpermt2d_scope",
++        r"instruction counts \(`vpdpbusd=\d+`, `vpopcntq=\d+`, `vpermt2d=(\d+)`\)",
++        _S125_REC,
++        lambda r: float(r["build_and_isa"]["objdump_vpermt2d_count"]),
++        0.0,
++    ),
++    (
++        "s125_objdump_vpdpbusd_table",
++        r"`objdump -d`: `vpdpbusd=(\d+)`,",
++        _S125_REC,
++        lambda r: float(r["build_and_isa"]["objdump_vpdpbusd_count"]),
++        0.0,
++    ),
++    (
++        "s125_objdump_vpopcntq_table",
++        r"`objdump -d`: `vpdpbusd=\d+`, `vpopcntq=(\d+)`,",
++        _S125_REC,
++        lambda r: float(r["build_and_isa"]["objdump_vpopcntq_count"]),
++        0.0,
++    ),
++    (
++        "s125_objdump_vpermt2d_table",
++        r"`objdump -d`: `vpdpbusd=\d+`, `vpopcntq=\d+`, `vpermt2d=(\d+)`",
++        _S125_REC,
++        lambda r: float(r["build_and_isa"]["objdump_vpermt2d_count"]),
++        0.0,
++    ),
++    # FP64 parity residuals
++    (
++        "s125_fp64_logit_diff",
++        r"`max_abs_logit_diff = ([0-9.]+e-[0-9]+)`",
++        _S125_REC,
++        lambda r: float(r["parity_and_ecc"]["fp64_oracle_max_abs_logit_diff"]),
++        5e-13,
++    ),
++    (
++        "s125_fp64_hidden_diff",
++        r"`max_abs_hidden_diff = ([0-9.]+e-[0-9]+)`",
++        _S125_REC,
++        lambda r: float(r["parity_and_ecc"]["fp64_oracle_max_abs_hidden_diff"]),
++        5e-13,
++    ),
++    # 12-run A/A control noise floor (1T)
++    (
++        "s125_aa_1t_median",
++        r"`1T`: median `([0-9][0-9.,]*)\s+tok/s`",
++        _S125_REC,
++        lambda r: float(r["aa_noise_floor"]["avx512_1t_4k"]["median_tok_per_s"]),
++        0.005,
++    ),
++    (
++        "s125_aa_1t_min",
++        r"`1T`: median `[0-9.,]+\s+tok/s` \(min–max `([0-9][0-9.,]*)–[0-9.,]+`",
++        _S125_REC,
++        lambda r: min(float(x) for x in r["aa_noise_floor"]["avx512_1t_4k"]["tok_per_s_runs"]),
++        0.005,
++    ),
++    (
++        "s125_aa_1t_max",
++        r"`1T`: median `[0-9.,]+\s+tok/s` \(min–max `[0-9.,]+–([0-9][0-9.,]*)`",
++        _S125_REC,
++        lambda r: max(float(x) for x in r["aa_noise_floor"]["avx512_1t_4k"]["tok_per_s_runs"]),
++        0.005,
++    ),
++    (
++        "s125_aa_1t_stdev",
++        r"`1T`: median `[0-9.,]+\s+tok/s` \(min–max `[0-9.,]+–[0-9.,]+`, `stdev=([0-9][0-9.,]*)`",
++        _S125_REC,
++        lambda r: float(r["aa_noise_floor"]["avx512_1t_4k"]["stdev_tok_per_s"]),
++        0.005,
++    ),
++    (
++        "s125_aa_1t_cv",
++        r"`1T`: median `[0-9.,]+\s+tok/s` [^;]+`CV=([0-9][0-9.,]*)%`",
++        _S125_REC,
++        lambda r: float(r["aa_noise_floor"]["avx512_1t_4k"]["cv_pct"]),
++        0.0005,
++    ),
++    (
++        "s125_aa_1t_iqr",
++        r"`1T`: median `[0-9.,]+\s+tok/s` [^;]+`IQR=([0-9][0-9.,]*)%`",
++        _S125_REC,
++        lambda r: float(r["aa_noise_floor"]["avx512_1t_4k"]["iqr_pct"]),
++        0.0005,
++    ),
++    (
++        "s125_aa_1t_spread",
++        r"`1T`: median `[0-9.,]+\s+tok/s` [^;]+`max_rel_spread=([0-9][0-9.,]*)%`",
++        _S125_REC,
++        lambda r: float(r["aa_noise_floor"]["avx512_1t_4k"]["max_rel_spread_pct"]),
++        0.0005,
++    ),
++    (
++        "s125_aa_1t_floor",
++        r"`1T`: median `[0-9.,]+\s+tok/s` [^;]+floor \*\*`([0-9][0-9.,]*)%`\*\*",
++        _S125_REC,
++        lambda r: float(r["aa_noise_floor"]["avx512_1t_4k"]["noise_floor_pct"]),
++        0.0005,
++    ),
++    # 12-run A/A control noise floor (8T)
++    (
++        "s125_aa_8t_median",
++        r"`8T`: median `([0-9][0-9.,]*)\s+tok/s`",
++        _S125_REC,
++        lambda r: float(r["aa_noise_floor"]["avx512_8t_4k"]["median_tok_per_s"]),
++        0.005,
++    ),
++    (
++        "s125_aa_8t_min",
++        r"`8T`: median `[0-9.,]+\s+tok/s` \(min–max `([0-9][0-9.,]*)–[0-9.,]+`",
++        _S125_REC,
++        lambda r: min(float(x) for x in r["aa_noise_floor"]["avx512_8t_4k"]["tok_per_s_runs"]),
++        0.005,
++    ),
++    (
++        "s125_aa_8t_max",
++        r"`8T`: median `[0-9.,]+\s+tok/s` \(min–max `[0-9.,]+–([0-9][0-9.,]*)`",
++        _S125_REC,
++        lambda r: max(float(x) for x in r["aa_noise_floor"]["avx512_8t_4k"]["tok_per_s_runs"]),
++        0.005,
++    ),
++    (
++        "s125_aa_8t_stdev",
++        r"`8T`: median `[0-9.,]+\s+tok/s` \(min–max `[0-9.,]+–[0-9.,]+`, `stdev=([0-9][0-9.,]*)`",
++        _S125_REC,
++        lambda r: float(r["aa_noise_floor"]["avx512_8t_4k"]["stdev_tok_per_s"]),
++        0.005,
++    ),
++    (
++        "s125_aa_8t_cv",
++        r"`8T`: median `[0-9.,]+\s+tok/s` [^|]+`CV=([0-9][0-9.,]*)%`",
++        _S125_REC,
++        lambda r: float(r["aa_noise_floor"]["avx512_8t_4k"]["cv_pct"]),
++        0.0005,
++    ),
++    (
++        "s125_aa_8t_iqr",
++        r"`8T`: median `[0-9.,]+\s+tok/s` [^|]+`IQR=([0-9][0-9.,]*)%`",
++        _S125_REC,
++        lambda r: float(r["aa_noise_floor"]["avx512_8t_4k"]["iqr_pct"]),
++        0.0005,
++    ),
++    (
++        "s125_aa_8t_spread",
++        r"`8T`: median `[0-9.,]+\s+tok/s` [^|]+`max_rel_spread=([0-9][0-9.,]*)%`",
++        _S125_REC,
++        lambda r: float(r["aa_noise_floor"]["avx512_8t_4k"]["max_rel_spread_pct"]),
++        0.0005,
++    ),
++    (
++        "s125_aa_8t_floor",
++        r"`8T`: median `[0-9.,]+\s+tok/s` [^|]+floor \*\*`([0-9][0-9.,]*)%`\*\*",
++        _S125_REC,
++        lambda r: float(r["aa_noise_floor"]["avx512_8t_4k"]["noise_floor_pct"]),
++        0.0005,
++    ),
++    # G2 scalar vs avx512 (1T)
++    (
++        "s125_g2_1t_ctl_med",
++        r"`G2` `scalar` vs `avx512` \(`1T`, `4 KiB`, `6` triples\) \| `([0-9][0-9.,]*) ->",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_1t_4k"]["ctl_median_tok_per_s"]),
++        0.0005,
++    ),
++    (
++        "s125_g2_1t_cand_med",
++        r"`G2` `scalar` vs `avx512` \(`1T`, `4 KiB`, `6` triples\) \| `[0-9.,]+ -> ([0-9][0-9.,]*) tok/s`",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_1t_4k"]["cand_median_tok_per_s"]),
++        0.0005,
++    ),
++    (
++        "s125_g2_1t_speedup",
++        r"`G2` `scalar` vs `avx512` \(`1T`, `4 KiB`, `6` triples\) \| [^|]+ = \*\*`([0-9][0-9.,]*)x`\*\*",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_1t_4k"]["median_speedup"]),
++        0.00005,
++    ),
++    (
++        "s125_g2_1t_delta_pct",
++        r"`G2` `scalar` vs `avx512` \(`1T`, `4 KiB`, `6` triples\) \| [^|]+\(`\+([0-9][0-9.,]*)%` median",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_1t_4k"]["delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_g2_1t_paired_pct",
++        r"`G2` `scalar` vs `avx512` \(`1T`, `4 KiB`, `6` triples\) \| [^|]+`\+([0-9][0-9.,]*)%` paired",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_1t_4k"]["median_paired_delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_g2_1t_paired_min",
++        r"`G2` `scalar` vs `avx512` \(`1T`, `4 KiB`, `6` triples\) \| [^|]+range `\+([0-9][0-9.,]*)%\.\.",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_1t_4k"]["min_paired_delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_g2_1t_paired_max",
++        r"`G2` `scalar` vs `avx512` \(`1T`, `4 KiB`, `6` triples\) \| [^|]+\.\.\+([0-9][0-9.,]*)%`",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_1t_4k"]["max_paired_delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_g2_1t_cand_min",
++        r"`G2` `scalar` vs `avx512` \(`1T`, `4 KiB`, `6` triples\) \| [^|]+`avx512` runs `([0-9][0-9.,]*)–[0-9.,]+ tok/s`",
++        _S125_REC,
++        lambda r: min(_s125_cand_runs(r, "scalar_vs_avx512_1t_4k")),
++        0.005,
++    ),
++    (
++        "s125_g2_1t_cand_max",
++        r"`G2` `scalar` vs `avx512` \(`1T`, `4 KiB`, `6` triples\) \| [^|]+`avx512` runs `[0-9.,]+–([0-9][0-9.,]*) tok/s`",
++        _S125_REC,
++        lambda r: max(_s125_cand_runs(r, "scalar_vs_avx512_1t_4k")),
++        0.005,
++    ),
++    # G2 scalar vs avx512 (8T)
++    (
++        "s125_g2_8t_ctl_med",
++        r"`G2` `scalar` vs `avx512` \(`8T`, `4 KiB`, `6` triples\) \| `([0-9][0-9.,]*) ->",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_8t_4k"]["ctl_median_tok_per_s"]),
++        0.0005,
++    ),
++    (
++        "s125_g2_8t_cand_med",
++        r"`G2` `scalar` vs `avx512` \(`8T`, `4 KiB`, `6` triples\) \| `[0-9.,]+ -> ([0-9][0-9.,]*) tok/s`",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_8t_4k"]["cand_median_tok_per_s"]),
++        0.0005,
++    ),
++    (
++        "s125_g2_8t_speedup",
++        r"`G2` `scalar` vs `avx512` \(`8T`, `4 KiB`, `6` triples\) \| [^|]+ = \*\*`([0-9][0-9.,]*)x`\*\*",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_8t_4k"]["median_speedup"]),
++        0.00005,
++    ),
++    (
++        "s125_g2_8t_delta_pct",
++        r"`G2` `scalar` vs `avx512` \(`8T`, `4 KiB`, `6` triples\) \| [^|]+\(`\+([0-9][0-9.,]*)%` median",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_8t_4k"]["delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_g2_8t_paired_pct",
++        r"`G2` `scalar` vs `avx512` \(`8T`, `4 KiB`, `6` triples\) \| [^|]+`\+([0-9][0-9.,]*)%` paired",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_8t_4k"]["median_paired_delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_g2_8t_paired_min",
++        r"`G2` `scalar` vs `avx512` \(`8T`, `4 KiB`, `6` triples\) \| [^|]+range `\+([0-9][0-9.,]*)%\.\.",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_8t_4k"]["min_paired_delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_g2_8t_paired_max",
++        r"`G2` `scalar` vs `avx512` \(`8T`, `4 KiB`, `6` triples\) \| [^|]+\.\.\+([0-9][0-9.,]*)%`",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_8t_4k"]["max_paired_delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_g2_8t_cand_min",
++        r"`G2` `scalar` vs `avx512` \(`8T`, `4 KiB`, `6` triples\) \| [^|]+`avx512` runs `([0-9][0-9.,]*)–[0-9.,]+ tok/s`",
++        _S125_REC,
++        lambda r: min(_s125_cand_runs(r, "scalar_vs_avx512_8t_4k")),
++        0.005,
++    ),
++    (
++        "s125_g2_8t_cand_max",
++        r"`G2` `scalar` vs `avx512` \(`8T`, `4 KiB`, `6` triples\) \| [^|]+`avx512` runs `[0-9.,]+–([0-9][0-9.,]*) tok/s`",
++        _S125_REC,
++        lambda r: max(_s125_cand_runs(r, "scalar_vs_avx512_8t_4k")),
++        0.005,
++    ),
++    (
++        "s125_g2_8t_ctl_min",
++        r"vs `scalar` `([0-9][0-9.,]*)–[0-9.,]+ tok/s`",
++        _S125_REC,
++        lambda r: min(_s125_ctl_runs(r, "scalar_vs_avx512_8t_4k")),
++        0.005,
++    ),
++    (
++        "s125_g2_8t_ctl_max",
++        r"vs `scalar` `[0-9.,]+–([0-9][0-9.,]*) tok/s`",
++        _S125_REC,
++        lambda r: max(_s125_ctl_runs(r, "scalar_vs_avx512_8t_4k")),
++        0.005,
++    ),
++    # 4 KiB vs 2 MiB (1T)
++    (
++        "s125_hp_1t_ctl_med",
++        r"trace\) \(`1T`, `6` triples\) \| `([0-9][0-9.,]*) ->",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["pages_4k_vs_2m_1t_avx512"]["ctl_median_tok_per_s"]),
++        0.0005,
++    ),
++    (
++        "s125_hp_1t_cand_med",
++        r"trace\) \(`1T`, `6` triples\) \| `[0-9.,]+ -> ([0-9][0-9.,]*) tok/s`",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["pages_4k_vs_2m_1t_avx512"]["cand_median_tok_per_s"]),
++        0.0005,
++    ),
++    (
++        "s125_hp_1t_delta_pct",
++        r"trace\) \(`1T`, `6` triples\) \| [^|]+\(`(-?[0-9][0-9.,]*)%` median",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["pages_4k_vs_2m_1t_avx512"]["delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_hp_1t_paired_pct",
++        r"trace\) \(`1T`, `6` triples\) \| [^|]+`\+?(-?[0-9][0-9.,]*)%` paired",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["pages_4k_vs_2m_1t_avx512"]["median_paired_delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_hp_1t_paired_min",
++        r"trace\) \(`1T`, `6` triples\) \| [^|]+range `(-?[0-9][0-9.,]*)%\.\.",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["pages_4k_vs_2m_1t_avx512"]["min_paired_delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_hp_1t_paired_max",
++        r"trace\) \(`1T`, `6` triples\) \| [^|]+\.\.\+?(-?[0-9][0-9.,]*)%`",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["pages_4k_vs_2m_1t_avx512"]["max_paired_delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_hp_1t_ctl_min",
++        r"trace\) \(`1T`, `6` triples\) \| [^|]+`4 KiB` `([0-9][0-9.,]*)–[0-9.,]+`",
++        _S125_REC,
++        lambda r: min(_s125_ctl_runs(r, "pages_4k_vs_2m_1t_avx512")),
++        0.005,
++    ),
++    (
++        "s125_hp_1t_ctl_max",
++        r"trace\) \(`1T`, `6` triples\) \| [^|]+`4 KiB` `[0-9.,]+–([0-9][0-9.,]*)`",
++        _S125_REC,
++        lambda r: max(_s125_ctl_runs(r, "pages_4k_vs_2m_1t_avx512")),
++        0.005,
++    ),
++    (
++        "s125_hp_1t_cand_min",
++        r"trace\) \(`1T`, `6` triples\) \| [^|]+`2 MiB` `([0-9][0-9.,]*)–[0-9.,]+ tok/s`",
++        _S125_REC,
++        lambda r: min(_s125_cand_runs(r, "pages_4k_vs_2m_1t_avx512")),
++        0.005,
++    ),
++    (
++        "s125_hp_1t_cand_max",
++        r"trace\) \(`1T`, `6` triples\) \| [^|]+`2 MiB` `[0-9.,]+–([0-9][0-9.,]*) tok/s`",
++        _S125_REC,
++        lambda r: max(_s125_cand_runs(r, "pages_4k_vs_2m_1t_avx512")),
++        0.005,
++    ),
++    # 4 KiB vs 2 MiB (8T)
++    (
++        "s125_hp_8t_ctl_med",
++        r"trace\) \(`8T`, `6` triples\) \| `([0-9][0-9.,]*) ->",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["pages_4k_vs_2m_8t_avx512"]["ctl_median_tok_per_s"]),
++        0.0005,
++    ),
++    (
++        "s125_hp_8t_cand_med",
++        r"trace\) \(`8T`, `6` triples\) \| `[0-9.,]+ -> ([0-9][0-9.,]*) tok/s`",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["pages_4k_vs_2m_8t_avx512"]["cand_median_tok_per_s"]),
++        0.0005,
++    ),
++    (
++        "s125_hp_8t_delta_pct",
++        r"trace\) \(`8T`, `6` triples\) \| [^|]+\(`(-?[0-9][0-9.,]*)%` median",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["pages_4k_vs_2m_8t_avx512"]["delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_hp_8t_paired_pct",
++        r"trace\) \(`8T`, `6` triples\) \| [^|]+`\+?(-?[0-9][0-9.,]*)%` paired",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["pages_4k_vs_2m_8t_avx512"]["median_paired_delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_hp_8t_paired_min",
++        r"trace\) \(`8T`, `6` triples\) \| [^|]+range `(-?[0-9][0-9.,]*)%\.\.",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["pages_4k_vs_2m_8t_avx512"]["min_paired_delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_hp_8t_paired_max",
++        r"trace\) \(`8T`, `6` triples\) \| [^|]+\.\.\+?(-?[0-9][0-9.,]*)%`",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["pages_4k_vs_2m_8t_avx512"]["max_paired_delta_pct"]),
++        0.005,
++    ),
++    (
++        "s125_hp_8t_ctl_min",
++        r"trace\) \(`8T`, `6` triples\) \| [^|]+`4 KiB` `([0-9][0-9.,]*)–[0-9.,]+`",
++        _S125_REC,
++        lambda r: min(_s125_ctl_runs(r, "pages_4k_vs_2m_8t_avx512")),
++        0.005,
++    ),
++    (
++        "s125_hp_8t_ctl_max",
++        r"trace\) \(`8T`, `6` triples\) \| [^|]+`4 KiB` `[0-9.,]+–([0-9][0-9.,]*)`",
++        _S125_REC,
++        lambda r: max(_s125_ctl_runs(r, "pages_4k_vs_2m_8t_avx512")),
++        0.005,
++    ),
++    (
++        "s125_hp_8t_cand_min",
++        r"trace\) \(`8T`, `6` triples\) \| [^|]+`2 MiB` `([0-9][0-9.,]*)–[0-9.,]+ tok/s`",
++        _S125_REC,
++        lambda r: min(_s125_cand_runs(r, "pages_4k_vs_2m_8t_avx512")),
++        0.005,
++    ),
++    (
++        "s125_hp_8t_cand_max",
++        r"trace\) \(`8T`, `6` triples\) \| [^|]+`2 MiB` `[0-9.,]+–([0-9][0-9.,]*) tok/s`",
++        _S125_REC,
++        lambda r: max(_s125_cand_runs(r, "pages_4k_vs_2m_8t_avx512")),
++        0.005,
++    ),
++    # Prose takeaway speedups
++    (
++        "s125_prose_1t_speedup",
++        r"delivers `([0-9][0-9.,]*)x` \(`1T`\)",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_1t_4k"]["median_speedup"]),
++        0.005,
++    ),
++    (
++        "s125_prose_8t_speedup",
++        r"`1T`\) / `([0-9][0-9.,]*)x` \(`8T`\) speedup over scalar C11",
++        _S125_REC,
++        lambda r: float(r["interleaved_benchmarks"]["scalar_vs_avx512_8t_4k"]["median_speedup"]),
++        0.005,
++    ),
 +)
 +
 +_PIN_LINE_RE = re.compile(
@@ -992,18 +1699,50 @@ index 0000000..b437eeb
 +)
 +
 +
-+def verify_readme_policy(readme_text: str) -> None:
++def verify_readme_policy(raw_text: str, visible_text: str, doc_name: str) -> None:
 +    """Reject forbidden energy figures, FP16-equiv throughput claims, raw JSON field names, and removed rows."""
-+    for rule_id, pattern in FORBIDDEN_README_PATTERNS:
-+        hit = re.search(pattern, readme_text)
-+        require_ok(hit is None, "ERR_README_POLICY", f"Forbidden README pattern {rule_id!r} matched: {hit.group(0) if hit else ''!r}")
++    for rule_id, pattern, flags in FORBIDDEN_README_PATTERNS:
++        for view in (raw_text, visible_text):
++            hit = re.search(pattern, view, flags=flags)
++            require_ok(
++                hit is None,
++                "ERR_README_POLICY",
++                f"Forbidden pattern {rule_id!r} matched in {doc_name}: {hit.group(0) if hit else ''!r}",
++            )
 +
 +
-+def verify_readme_receipt_pins(repo_root: Path, readme_text: str, cache: dict[str, dict[str, Any]]) -> dict[str, str]:
-+    """Parse all 8 b3712675 receipt file SHA-256 pins from README.md and check them against disk."""
++def _verify_specs_on_text(
++    repo_root: Path,
++    visible_text: str,
++    specs: Sequence[FigureSpec],
++    cache: dict[str, dict[str, Any]],
++) -> list[dict[str, Any]]:
++    checked: list[dict[str, Any]] = []
++    for spec_id, pattern, receipt_rel, extractor, tol in specs:
++        matches = list(re.finditer(pattern, visible_text))
++        require_ok(
++            len(matches) == 1,
++            "ERR_README_FIGURE_COUNT",
++            f"Expected exactly 1 match for README figure {spec_id!r}, found {len(matches)}",
++        )
++        found_val = _parse_number(matches[0].group(1))
++        if receipt_rel not in cache:
++            cache[receipt_rel] = load_strict_json(repo_root / receipt_rel)
++        expected_val = float(extractor(cache[receipt_rel]))
++        require_ok(
++            math.isfinite(expected_val) and abs(found_val - expected_val) <= tol,
++            "ERR_README_FIGURE",
++            f"README figure {spec_id!r} mismatch: readme={found_val} vs receipt={expected_val} (tol={tol})",
++        )
++        checked.append({"id": spec_id, "readme": found_val, "receipt": expected_val})
++    return checked
++
++
++def verify_readme_receipt_pins(repo_root: Path, visible_text: str, cache: dict[str, dict[str, Any]]) -> dict[str, str]:
++    """Parse all 8 b3712675 receipt file SHA-256 pins from visible README.md text and check them against disk."""
 +    parsed_file_pins: dict[str, str] = {}
 +    parsed_canonical_pins: dict[str, str] = {}
-+    for m in _PIN_LINE_RE.finditer(readme_text):
++    for m in _PIN_LINE_RE.finditer(visible_text):
 +        rel, file_sha, canon_sha = m.group(1), m.group(2), m.group(3)
 +        require_ok(rel not in parsed_file_pins, "ERR_PIN_DUP", f"Duplicate pin line in README.md for {rel}")
 +        parsed_file_pins[rel] = file_sha
@@ -1041,33 +1780,30 @@ index 0000000..b437eeb
 +
 +
 +def verify_readme_figures(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
-+    """Parse README.md and fail-closed verify every quoted figure, policy rule, and receipt SHA-256 pin."""
-+    require_ok(not repo_root.is_symlink(), "ERR_SYMLINK", f"Symlink repo root refused: {repo_root}")
-+    require_ok(not (repo_root / "receipts").is_symlink(), "ERR_SYMLINK", f"Symlink receipts dir refused: {repo_root / 'receipts'}")
-+    readme_text = read_regular_bytes(repo_root / "README.md").decode("utf-8")
-+    verify_readme_policy(readme_text)
++    """Parse README.md and cpu/avx512/README.md and fail-closed verify every quoted figure, policy rule, and receipt pin."""
++    _check_no_symlink_ancestors(repo_root)
++    for subdir in (repo_root / "receipts", repo_root / "cpu", repo_root / "cpu" / "avx512"):
++        require_ok(not subdir.is_symlink(), "ERR_SYMLINK", f"Symlink directory refused: {subdir.name}")
++
++    root_raw = read_regular_bytes(repo_root / "README.md").decode("utf-8")
++    root_visible = _strip_html_comments(root_raw, "README.md")
++    verify_readme_policy(root_raw, root_visible, "README.md")
++
++    avx_raw = read_regular_bytes(repo_root / "cpu" / "avx512" / "README.md").decode("utf-8")
++    avx_visible = _strip_html_comments(avx_raw, "cpu/avx512/README.md")
++    verify_readme_policy(avx_raw, avx_visible, "cpu/avx512/README.md")
 +
 +    cache: dict[str, dict[str, Any]] = {}
-+    checked: list[dict[str, Any]] = []
-+    for spec_id, pattern, receipt_rel, extractor, tol in README_FIGURE_SPECS:
-+        match = re.search(pattern, readme_text)
-+        require_ok(match is not None, "ERR_README_MISSING_FIGURE", f"Missing expected README figure: {spec_id}")
-+        found_val = _parse_number(match.group(1))  # type: ignore[union-attr]
-+        if receipt_rel not in cache:
-+            cache[receipt_rel] = load_strict_json(repo_root / receipt_rel)
-+        expected_val = float(extractor(cache[receipt_rel]))
-+        require_ok(
-+            math.isfinite(expected_val) and abs(found_val - expected_val) <= tol,
-+            "ERR_README_FIGURE",
-+            f"README figure {spec_id!r} mismatch: readme={found_val} vs receipt={expected_val} (tol={tol})",
-+        )
-+        checked.append({"id": spec_id, "readme": found_val, "receipt": expected_val})
++    root_checked = _verify_specs_on_text(repo_root, root_visible, README_FIGURE_SPECS, cache)
++    avx_checked = _verify_specs_on_text(repo_root, avx_visible, AVX512_README_FIGURE_SPECS, cache)
++    pins = verify_readme_receipt_pins(repo_root, root_visible, cache)
 +
-+    pins = verify_readme_receipt_pins(repo_root, readme_text, cache)
 +    payload = {
-+        "schema": "silikernels.readme_figure_check.v1",
++        "schema": "silikernels.readme_figure_check.v2",
 +        "status": "PASS",
-+        "figures_checked": len(checked),
++        "figures_checked": len(root_checked),
++        "avx512_figures_checked": len(avx_checked),
++        "total_figures_checked": len(root_checked) + len(avx_checked),
 +        "receipt_pins_verified": len(pins),
 +        "receipts_loaded": len(cache),
 +    }
@@ -1078,7 +1814,7 @@ index 0000000..b437eeb
 +
 +
 +def main(argv: list[str] | None = None) -> int:
-+    parser = argparse.ArgumentParser(description="Parse README.md and verify every figure and pin against receipts/.")
++    parser = argparse.ArgumentParser(description="Parse README.md and cpu/avx512/README.md and verify every figure and pin against receipts/.")
 +    parser.add_argument("--check", action="store_true", help="Run fail-closed README figure verification.")
 +    parser.add_argument("--json", action="store_true", help="Emit canonical JSON summary.")
 +    parser.add_argument("--repo-root", type=Path, default=REPO_ROOT, help="Repository root path.")
@@ -1093,6 +1829,7 @@ index 0000000..b437eeb
 +    else:
 +        sys.stdout.write(
 +            f"PASS silikernels readme_figures={res['figures_checked']} "
++            f"avx512_figures={res['avx512_figures_checked']} "
 +            f"receipt_pins={res['receipt_pins_verified']} "
 +            f"summary_sha256={res['summary_sha256']}\n"
 +        )
@@ -1103,18 +1840,20 @@ index 0000000..b437eeb
 +    raise SystemExit(main())
 diff --git a/verify/test_check_readme_figures_r5.py b/verify/test_check_readme_figures_r5.py
 new file mode 100644
-index 0000000..ba9cc9f
+index 0000000..850f746
 --- /dev/null
 +++ b/verify/test_check_readme_figures_r5.py
-@@ -0,0 +1,272 @@
+@@ -0,0 +1,359 @@
 +#!/usr/bin/env python3
 +# SPDX-License-Identifier: Apache-2.0
 +"""Pure-stdlib assertion-free R5 test suite for verify/check_readme_figures.py.
 +
-+Verifies live README.md parsing against receipts/, dynamic tampering of every
-+single README figure, forbidden energy/FP16-equiv/field-name/transcode rules,
-+all 8 receipt file SHA-256 & 4 canonical receipt_sha256 pins, strict JSON
-+defenses, and zero bare assert statements.
++Verifies live README.md and cpu/avx512/README.md parsing against receipts/,
++HTML-comment decoy & duplicate-match refusal, dynamic tampering of every single
++README figure across both docs, case-insensitive energy/FP16-equiv/field-name/
++transcode policy rules, all 8 receipt file SHA-256 & 4 canonical pins, FIFO/
++byte-cap/ancestor-symlink/1e999/4400-digit-int/depth strict I/O defenses, and
++zero bare assert statements.
 +"""
 +
 +from __future__ import annotations
@@ -1131,6 +1870,7 @@ index 0000000..ba9cc9f
 +import sys
 +import tempfile
 +import unittest
++from unittest.mock import patch
 +
 +VERIFY_DIR = Path(__file__).resolve().parent
 +REPO_ROOT = VERIFY_DIR.parent
@@ -1140,8 +1880,11 @@ index 0000000..ba9cc9f
 +import check_readme_figures as crf
 +
 +
-+def _copy_readme_and_receipts(dst: Path) -> None:
++def _copy_docs_and_receipts(dst: Path) -> None:
 +    shutil.copy2(REPO_ROOT / "README.md", dst / "README.md")
++    avx_dst = dst / "cpu" / "avx512"
++    avx_dst.mkdir(parents=True, exist_ok=True)
++    shutil.copy2(REPO_ROOT / "cpu" / "avx512" / "README.md", avx_dst / "README.md")
 +    rec_dst = dst / "receipts"
 +    rec_dst.mkdir(parents=True, exist_ok=True)
 +    for p in (REPO_ROOT / "receipts").glob("*.json"):
@@ -1153,8 +1896,10 @@ index 0000000..ba9cc9f
 +        res = crf.verify_readme_figures(REPO_ROOT)
 +        self.assertEqual(res["status"], "PASS")
 +        self.assertEqual(res["figures_checked"], len(crf.README_FIGURE_SPECS))
++        self.assertEqual(res["avx512_figures_checked"], len(crf.AVX512_README_FIGURE_SPECS))
++        self.assertEqual(res["total_figures_checked"], len(crf.README_FIGURE_SPECS) + len(crf.AVX512_README_FIGURE_SPECS))
 +        self.assertEqual(res["receipt_pins_verified"], 8)
-+        self.assertGreaterEqual(res["receipts_loaded"], 10)
++        self.assertGreaterEqual(res["receipts_loaded"], 11)
 +
 +        buf_json = io.StringIO()
 +        with redirect_stdout(buf_json):
@@ -1168,6 +1913,7 @@ index 0000000..ba9cc9f
 +            rc_t = crf.main(["--check", "--repo-root", str(REPO_ROOT)])
 +        self.assertEqual(rc_t, 0)
 +        self.assertIn(f"readme_figures={len(crf.README_FIGURE_SPECS)}", buf_txt.getvalue())
++        self.assertIn(f"avx512_figures={len(crf.AVX512_README_FIGURE_SPECS)}", buf_txt.getvalue())
 +        self.assertIn("receipt_pins=8", buf_txt.getvalue())
 +
 +        proc = subprocess.run(
@@ -1179,51 +1925,74 @@ index 0000000..ba9cc9f
 +        self.assertEqual(proc.returncode, 0, proc.stderr)
 +        self.assertEqual(json.loads(proc.stdout)["summary_sha256"], res["summary_sha256"])
 +
-+    def test_02_every_readme_figure_tamper_fails_closed(self) -> None:
++    def test_02_every_readme_and_avx512_figure_tamper_and_decoy_bypass_fail_closed(self) -> None:
 +        td = Path(tempfile.mkdtemp(prefix="silikernels_readme_fig_"))
 +        self.addCleanup(lambda: shutil.rmtree(td, ignore_errors=True))
-+        _copy_readme_and_receipts(td)
-+        orig_readme = (td / "README.md").read_text(encoding="utf-8")
++        _copy_docs_and_receipts(td)
++        orig_root = (td / "README.md").read_text(encoding="utf-8")
++        orig_avx = (td / "cpu" / "avx512" / "README.md").read_text(encoding="utf-8")
 +
-+        # Tamper EVERY SINGLE figure parsed from README.md and confirm fail-closed rejection!
-+        for spec_id, pattern, _receipt_rel, _extractor, tol in crf.README_FIGURE_SPECS:
-+            m = re.search(pattern, orig_readme)
-+            self.assertIsNotNone(m, f"Spec {spec_id} must match live README.md")
-+            assert_m = m
-+            if assert_m is None:
-+                self.fail(f"Unmatched {spec_id}")
-+            start, end = assert_m.span(1)
-+            raw_tok = assert_m.group(1)
-+            val = float(raw_tok.replace(",", ""))
-+            if "e-" in raw_tok:
-+                tampered_tok = f"{val + max(tol * 20.0, 1e-6):.2e}"
-+            elif "." in raw_tok:
-+                tampered_tok = f"{val + max(tol * 10.0, 1.0):.4f}"
-+            else:
-+                tampered_tok = str(int(val) + 1)
-+            tampered_readme = orig_readme[:start] + tampered_tok + orig_readme[end:]
-+            (td / "README.md").write_text(tampered_readme, encoding="utf-8")
-+            with self.assertRaises(crf.ReadmeFigureError, msg=f"Tampered {spec_id} must fail") as cm:
-+                crf.verify_readme_figures(td)
-+            self.assertEqual(cm.exception.code, "ERR_README_FIGURE", f"{spec_id}: {cm.exception}")
++        def _tamper_all_specs(doc_path: Path, orig_text: str, specs: tuple[crf.FigureSpec, ...]) -> None:
++            for spec_id, pattern, _receipt_rel, _extractor, tol in specs:
++                matches = list(re.finditer(pattern, orig_text))
++                self.assertEqual(len(matches), 1, f"Spec {spec_id} must match uniquely in {doc_path.name}")
++                start, end = matches[0].span(1)
++                raw_tok = matches[0].group(1)
++                val = float(raw_tok.replace(",", ""))
++                if "e-" in raw_tok:
++                    tampered_tok = f"{val + max(tol * 20.0, 1e-6):.2e}"
++                elif "." in raw_tok:
++                    tampered_tok = f"{val + max(tol * 10.0, 1.0):.4f}"
++                else:
++                    tampered_tok = str(int(val) + 1)
++                doc_path.write_text(orig_text[:start] + tampered_tok + orig_text[end:], encoding="utf-8")
++                with self.assertRaises(crf.ReadmeFigureError, msg=f"Tampered {spec_id} must fail") as cm:
++                    crf.verify_readme_figures(td)
++                self.assertEqual(cm.exception.code, "ERR_README_FIGURE", f"{spec_id}: {cm.exception}")
++            doc_path.write_text(orig_text, encoding="utf-8")
 +
-+        # Missing figure fails with ERR_README_MISSING_FIGURE and CLI returns rc == 2
++        _tamper_all_specs(td / "README.md", orig_root, crf.README_FIGURE_SPECS)
++        _tamper_all_specs(td / "cpu" / "avx512" / "README.md", orig_avx, crf.AVX512_README_FIGURE_SPECS)
++
++        # Finding 1 (HIGH): HTML comment decoy above corrupted rendered figure MUST fail closed (ERR_README_FIGURE)!
++        decoy_corrupt = (
++            "<!-- **`33.37 µs/tok`** `12L, d=256` `CellOp` -->\n"
++            + orig_root.replace("**`33.37 µs/tok`** `12L, d=256` `CellOp`", "**`999999.99 µs/tok`** `12L, d=256` `CellOp`", 1)
++        )
++        (td / "README.md").write_text(decoy_corrupt, encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_decoy:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_decoy.exception.code, "ERR_README_FIGURE")
++
++        # Visible duplicate figure line MUST fail closed (ERR_README_FIGURE_COUNT, len == 2 != 1)!
++        dup_visible = "**`33.37 µs/tok`** `12L, d=256` `CellOp`\n" + orig_root
++        (td / "README.md").write_text(dup_visible, encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_dupv:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_dupv.exception.code, "ERR_README_FIGURE_COUNT")
++
++        # Unclosed HTML comment MUST fail closed (ERR_README_COMMENT)!
++        (td / "README.md").write_text(orig_root + "\n<!-- unclosed comment\n", encoding="utf-8")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_unc:
++            crf.verify_readme_figures(td)
++        self.assertEqual(cm_unc.exception.code, "ERR_README_COMMENT")
++
++        # Missing figure fails with ERR_README_FIGURE_COUNT and CLI returns rc == 2
 +        (td / "README.md").write_text("# Silikernels\nEmpty stub.\n", encoding="utf-8")
 +        with self.assertRaises(crf.ReadmeFigureError) as cm_miss:
 +            crf.verify_readme_figures(td)
-+        self.assertEqual(cm_miss.exception.code, "ERR_README_MISSING_FIGURE")
++        self.assertEqual(cm_miss.exception.code, "ERR_README_FIGURE_COUNT")
 +
 +        err_buf = io.StringIO()
 +        with redirect_stderr(err_buf):
 +            rc_err = crf.main(["--check", "--repo-root", str(td)])
 +        self.assertEqual(rc_err, 2)
-+        self.assertIn("ERR_README_MISSING_FIGURE", err_buf.getvalue())
++        self.assertIn("ERR_README_FIGURE_COUNT", err_buf.getvalue())
 +
 +        # Exact tolerance boundary check (abs(found - expected) == tol must PASS -> kills <= to <)
-+        (td / "README.md").write_text(orig_readme, encoding="utf-8")
++        (td / "README.md").write_text(orig_root, encoding="utf-8")
 +        s52_path = td / "receipts" / "s52_sm86_ptx_foundry_results.json"
 +        s52_obj = json.loads(s52_path.read_text(encoding="utf-8"))
-+        # README says 356.68 GB/s STREAM Triad, tol is 0.005 -> 356.685 gives abs == 0.005 exactly
 +        s52_obj["device"]["stream_triad_gb_s"] = 356.685
 +        s52_path.write_text(json.dumps(s52_obj), encoding="utf-8")
 +        self.assertEqual(crf.verify_readme_figures(td)["status"], "PASS")
@@ -1233,24 +2002,36 @@ index 0000000..ba9cc9f
 +            crf.verify_readme_figures(td)
 +        self.assertEqual(cm_tol.exception.code, "ERR_README_FIGURE")
 +
-+    def test_03_policy_rules_pins_strict_json_and_zero_bare_asserts(self) -> None:
++    def test_03_policy_rules_pins_strict_io_json_and_zero_bare_asserts(self) -> None:
 +        td = Path(tempfile.mkdtemp(prefix="silikernels_readme_pol_"))
 +        self.addCleanup(lambda: shutil.rmtree(td, ignore_errors=True))
-+        _copy_readme_and_receipts(td)
++        _copy_docs_and_receipts(td)
 +        orig_readme = (td / "README.md").read_text(encoding="utf-8")
 +
-+        # Forbidden policy patterns
++        # Forbidden policy patterns (including all Finding 3 case-insensitive & Greek-mu & comment-split vectors!)
 +        for bad_line in (
 +            "\nMeasured 1.25 mJ/tok on laptop.\n",
 +            "\nMeasured 140.5 mJ total energy.\n",
 +            "\nMeasured 67.3 W power draw.\n",
 +            "\nMeasured 450 mW power draw.\n",
-+            "\nThroughput 1.29 TB/s FP16-equiv.\n",
++            "\nMeasured 5 watts steady.\n",
++            "\nMeasured 5 MJ total.\n",
++            "\nMeasured 5 J total.\n",
++            "\nMeasured 5 kWh total.\n",
++            "\nMeasured 5e3 mJ total.\n",
++            "\nMeasured 5 \u03bcJ total.\n",
++            "\nMeasured 5<!-- split --> mJ/tok.\n",
++            "\nMeasured forty-five watts.\n",
++            "\nRecorded energy: 12 units.\n",
++            "\nThroughput 1.29 TB/s fp16.\n",
++            "\nThroughput 1.29 TB/s (FP16).\n",
++            "\nThroughput 1.29 TB/s FP-16.\n",
++            "\nThroughput 500 MB/s FP16.\n",
 +            "\nField speedup_vs_choice_b_532ms quoted.\n",
 +            "\n| rtx3080_live_llm_transcode_kernels |\n",
 +        ):
 +            (td / "README.md").write_text(orig_readme + bad_line, encoding="utf-8")
-+            with self.assertRaises(crf.ReadmeFigureError) as cm_pol:
++            with self.assertRaises(crf.ReadmeFigureError, msg=f"Must reject: {bad_line!r}") as cm_pol:
 +                crf.verify_readme_figures(td)
 +            self.assertEqual(cm_pol.exception.code, "ERR_README_POLICY")
 +        (td / "README.md").write_text(orig_readme, encoding="utf-8")
@@ -1299,13 +2080,24 @@ index 0000000..ba9cc9f
 +        self.assertEqual(cm_cm.exception.code, "ERR_CANON_PIN_MISMATCH")
 +        (td / "README.md").write_text(orig_readme, encoding="utf-8")
 +
-+        # Strict JSON & helper defenses: symlink root/dir/file, non-regular dir, missing, dup key, NaN, bad JSON, 4400-digit int, array, depth boundary, nonfinite parse
++        # Strict I/O & symlink defenses: symlink root, symlink ancestor above root, symlink subdirs, FIFO (O_NONBLOCK), byte cap (<= vs <)
 +        sym_root = td.parent / (td.name + "_symroot")
 +        os.symlink(td, sym_root)
 +        self.addCleanup(lambda: sym_root.unlink(missing_ok=True))
 +        with self.assertRaises(crf.ReadmeFigureError) as cm_sr:
 +            crf.verify_readme_figures(sym_root)
 +        self.assertEqual(cm_sr.exception.code, "ERR_SYMLINK")
++
++        # Intermediate ancestor symlink above repo_root
++        td_anc = Path(tempfile.mkdtemp(prefix="silikernels_anc_"))
++        self.addCleanup(lambda: shutil.rmtree(td_anc, ignore_errors=True))
++        nested_real = td_anc / "real_parent" / "repo"
++        nested_real.mkdir(parents=True)
++        _copy_docs_and_receipts(nested_real)
++        os.symlink(td_anc / "real_parent", td_anc / "sym_parent")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_anc:
++            crf.verify_readme_figures(td_anc / "sym_parent" / "repo")
++        self.assertEqual(cm_anc.exception.code, "ERR_SYMLINK")
 +
 +        td_symrec = Path(tempfile.mkdtemp(prefix="silikernels_symrec_"))
 +        self.addCleanup(lambda: shutil.rmtree(td_symrec, ignore_errors=True))
@@ -1315,9 +2107,29 @@ index 0000000..ba9cc9f
 +            crf.verify_readme_figures(td_symrec)
 +        self.assertEqual(cm_srd.exception.code, "ERR_SYMLINK")
 +
++        # FIFO must fail immediately without hanging (O_NONBLOCK + S_ISREG)
++        fifo_p = td / "pipe.json"
++        os.mkfifo(fifo_p)
++        with self.assertRaises(crf.ReadmeFigureError) as cm_fifo:
++            crf.read_regular_bytes(fifo_p)
++        self.assertEqual(cm_fifo.exception.code, "ERR_NOT_REGULAR")
++
 +        with self.assertRaises(crf.ReadmeFigureError) as cm_nr:
 +            crf.read_regular_bytes(td / "receipts")
 +        self.assertEqual(cm_nr.exception.code, "ERR_NOT_REGULAR")
++
++        # Exact byte-cap boundary: 16 B passes (kills <= to <), 17 B fails ERR_FILE_TOO_LARGE, os.read OSError -> ERR_READ_ERROR
++        cap_f = td / "cap.bin"
++        cap_f.write_bytes(b"a" * 16)
++        self.assertEqual(len(crf.read_regular_bytes(cap_f, max_bytes=16)), 16)
++        with patch.object(crf.os, "read", side_effect=OSError("EIO")):
++            with self.assertRaises(crf.ReadmeFigureError) as cm_eio:
++                crf.read_regular_bytes(cap_f, max_bytes=16)
++            self.assertEqual(cm_eio.exception.code, "ERR_READ_ERROR")
++        cap_f.write_bytes(b"a" * 17)
++        with self.assertRaises(crf.ReadmeFigureError) as cm_cap:
++            crf.read_regular_bytes(cap_f, max_bytes=16)
++        self.assertEqual(cm_cap.exception.code, "ERR_FILE_TOO_LARGE")
 +
 +        target_f = td / "valid.json"
 +        target_f.write_text('{"a": 1}\n', encoding="utf-8")
@@ -1331,11 +2143,19 @@ index 0000000..ba9cc9f
 +            crf.load_strict_json(td / "missing.json")
 +        self.assertEqual(cm_nf.exception.code, "ERR_MISSING_FILE")
 +
++        # Strict JSON checks: dup key, NaN, overflow float 1e999, syntax, 1025-digit & 4400-digit int, array, exact 1024-digit passes!
++        exact_int_f = td / "exact_int.json"
++        exact_int_f.write_text('{"big": -' + ("9" * crf.MAX_JSON_INT_DIGITS) + "}\n", encoding="utf-8")
++        self.assertEqual(crf.load_strict_json(exact_int_f)["big"], -(10**crf.MAX_JSON_INT_DIGITS - 1))
++
 +        bad_f = td / "bad.json"
 +        for text, code in (
 +            ('{"a": 1, "a": 2}', "ERR_JSON_DUP_KEY"),
 +            ('{"a": NaN}', "ERR_JSON_NONFINITE"),
++            ('{"a": 1e999}', "ERR_JSON_NONFINITE"),
++            ('{"a": -1e999}', "ERR_JSON_NONFINITE"),
 +            ("{bad", "ERR_BAD_JSON"),
++            ('{"big": ' + ("9" * (crf.MAX_JSON_INT_DIGITS + 1)) + "}", "ERR_BAD_JSON"),
 +            ('{"big": ' + ("9" * 4400) + "}", "ERR_BAD_JSON"),
 +            ("[1, 2]", "ERR_JSON_OBJECT"),
 +        ):
@@ -1366,9 +2186,13 @@ index 0000000..ba9cc9f
 +            crf._check_depth(too_deep_dict, 0)
 +        self.assertEqual(cm_dd.exception.code, "ERR_JSON_DEPTH")
 +
++        # _parse_number rejects both non-finite and malformed tokens with ReadmeFigureError (zero uncaught ValueError!)
 +        with self.assertRaises(crf.ReadmeFigureError) as cm_pnf:
 +            crf._parse_number("nan")
 +        self.assertEqual(cm_pnf.exception.code, "ERR_NONFINITE_VAL")
++        with self.assertRaises(crf.ReadmeFigureError) as cm_pbad:
++            crf._parse_number("not_a_number")
++        self.assertEqual(cm_pbad.exception.code, "ERR_BAD_NUMBER")
 +
 +        # Zero bare assert statements in check_readme_figures.py and this test file
 +        for pyf in (VERIFY_DIR / "check_readme_figures.py", Path(__file__).resolve()):

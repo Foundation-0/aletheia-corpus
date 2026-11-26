@@ -51,6 +51,7 @@ class TestS159R5(unittest.TestCase):
             ("AST_DIV_FORBIDDEN", "x = 1 / 2\n"),
             ("AST_DIV_FORBIDDEN", "x /= 2\n"),
             ("AST_FLOORDIV_FORBIDDEN", "x = 5 // 2\n"),
+            ("AST_MOD_FORBIDDEN", "x = '%f' % 1\n"),
             ("AST_POW_FORBIDDEN", "x = 2 ** -1\n"),
             ("AST_FORMAT_SPEC", "x = f'{1:.3f}'\n"),
             ("AST_BARE_ASSERT", "assert True\n"),
@@ -59,21 +60,38 @@ class TestS159R5(unittest.TestCase):
             ("AST_FORBIDDEN_IMPORT", "import math\n"),
             ("AST_FORBIDDEN_IMPORT", "import decimal\n"),
             ("AST_FORBIDDEN_IMPORT", "import fractions\n"),
+            ("AST_FORBIDDEN_IMPORT", "import time\n"),
+            ("AST_FORBIDDEN_IMPORT", "import random\n"),
             ("AST_FORBIDDEN_IMPORT", "from math import sqrt\n"),
+            ("AST_FORBIDDEN_IMPORT", "from _operator import truediv\n"),
+            ("AST_FORBIDDEN_IMPORT", "from sys import modules\n"),
             ("AST_FORBIDDEN_IMPORT", "from importlib import import_module\n"),
             ("AST_RELATIVE_IMPORT", "from . import helper\n"),
             ("AST_RELATIVE_IMPORT", "from .foo import bar\n"),
             ("AST_WILDCARD_IMPORT", "from os import *\n"),
             ("AST_FRACTION_ALIAS", "from fractions import Fraction as F\n"),
             ("AST_FRACTION_ALIAS", "from fractions import gcd\n"),
+            ("AST_FRACTION_SHADOW", "def f(Fraction):\n    return 1\n"),
+            ("AST_FRACTION_SHADOW", "def Fraction(a, b):\n    return 1\n"),
+            ("AST_FRACTION_SHADOW", "class Fraction:\n    pass\n"),
+            ("AST_FRACTION_SHADOW", "import os as Fraction\n"),
+            ("AST_FRACTION_SHADOW", "from os import path as Fraction\n"),
+            ("AST_FRACTION_SHADOW", "try:\n    pass\nexcept Exception as Fraction:\n    pass\n"),
             ("AST_FORBIDDEN_NAME", "x = float(1)\n"),
             ("AST_FORBIDDEN_NAME", "x = pow(2, -1)\n"),
+            ("AST_FORBIDDEN_NAME", "x = format(1, '.3f')\n"),
+            ("AST_FORBIDDEN_NAME", "x = divmod(5, 2)\n"),
+            ("AST_FORBIDDEN_NAME", "x = round(1)\n"),
             ("AST_FORBIDDEN_NAME", "x = __import__('math')\n"),
             ("AST_FORBIDDEN_NAME", "k = 'float'\nx = getattr(__builtins__, k)(1)\n"),
             ("AST_FORBIDDEN_ATTR", "x = Fraction.from_float(1)\n"),
             ("AST_FORBIDDEN_ATTR", "x = (1).__truediv__(2)\n"),
+            ("AST_FORBIDDEN_ATTR", "x = (1).__getattribute__('__truediv__')(2)\n"),
+            ("AST_FORBIDDEN_ATTR", "x = (1).real\n"),
             ("AST_FORBIDDEN_ATTR", "import sys\nm = sys.modules['math']\n"),
             ("AST_FORBIDDEN_ATTR", "x = b.float(1)\n"),
+            ("AST_JSON_PARSE_FLOAT", "import json\nx = json.loads('1.5')\n"),
+            ("AST_JSON_PARSE_FLOAT", "from json import loads\nx = loads('1.5')\n"),
             ("AST_FRACTION_ARGS", "x = Fraction(1)\n"),
             ("AST_FRACTION_ARGS", "x = Fraction(1, 2, k=3)\n"),
             ("AST_FRACTION_ARGS", "x = mod.Fraction('1.5')\n"),
@@ -149,7 +167,7 @@ class TestS159R5(unittest.TestCase):
             "j/tok", "1 j/ tok", "tokens_per_joule", "x_nvml_y", "wa\u0000tt",
             "45.0% of stock power", "energy per token", "power-savings", "W 45.2", "W/tok",
             "forty-five watts", "energy: 12", "power = 45", "nvmlDeviceGetTotalEnergyConsumption",
-            "tok_per_mwh", "J/token",
+            "tok_per_mwh", "J/token", "100 W/ token",
         )
         good_values = (
             "5 ms", "latency 12", "70 C", "78\u00b0C", "70/78/85 C knees", "5 C deadband",
@@ -163,7 +181,7 @@ class TestS159R5(unittest.TestCase):
             "12 ms/tok", "sm_clock 2100 MHz", "0.9 V", "1024 MiB/s",
             "j = 3", "3 w/o pinning",
         )
-        self.assertEqual(len(bad_values), 90)
+        self.assertEqual(len(bad_values), 91)
         self.assertEqual(len(good_values), 52)
         for bad in bad_values:
             self.assertTrue(v159.is_forbidden_energy_value(bad), f"must reject {bad!r}")
@@ -472,7 +490,13 @@ class TestS159R5(unittest.TestCase):
                 tdp.joinpath(fn).write_bytes(TRACK_DIR.joinpath(fn).read_bytes())
             self.assertEqual(v159.verify_on_disk(tdp)["status"], "PASS")
 
-            # Symlink refusal on both sha256_file and load_strict_canonical_json
+            # Directory, FIFO (non-blocking), and symlink refusal on sha256_file / load_strict_canonical_json
+            sub_dir = tdp / "subdir"
+            sub_dir.mkdir()
+            self.assertCode("MISSING_FILE", v159.sha256_file, sub_dir)
+            fifo_p = tdp / "nonreg.fifo"
+            os.mkfifo(fifo_p)
+            self.assertCode("MISSING_FILE", v159.load_strict_canonical_json, fifo_p)
             sym_prereg = tdp / "sym_prereg.md"
             os.symlink(tdp.joinpath(v159.PREREG_FILENAME), sym_prereg)
             self.assertCode("SYMLINK_FORBIDDEN", v159.sha256_file, sym_prereg)
@@ -488,8 +512,11 @@ class TestS159R5(unittest.TestCase):
             tdp.joinpath(v159.RESULTS_FILENAME).write_text("{\"x\": NaN}\n", encoding="utf-8")
             self.assertCode("NON_FINITE_JSON", v159.verify_on_disk, tdp)
 
+            tdp.joinpath(v159.RESULTS_FILENAME).write_text("{\"x\": 1.5}\n", encoding="utf-8")
+            self.assertCode("FLOAT_JSON_FORBIDDEN", v159.verify_on_disk, tdp)
+
             tdp.joinpath(v159.RESULTS_FILENAME).write_text("{\"x\": 1e400}\n", encoding="utf-8")
-            self.assertCode("READ_OR_PARSE_ERROR", v159.verify_on_disk, tdp)
+            self.assertCode("FLOAT_JSON_FORBIDDEN", v159.verify_on_disk, tdp)
 
             tdp.joinpath(v159.RESULTS_FILENAME).write_text("{\"x\": " + ("9" * 4400) + "}\n", encoding="utf-8")
             self.assertCode("INT_DIGIT_LIMIT", v159.verify_on_disk, tdp)

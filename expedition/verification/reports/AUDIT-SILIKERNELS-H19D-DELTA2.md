@@ -1,49 +1,57 @@
-# External & Deterministic Audit — `Moissanite-Labs/silikernels` `H19d` (`DELTA2`)
+# External & Deterministic Delta-2 Audit Report — `AUDIT-SILIKERNELS-H19D-DELTA2`
 
-- **Target:** `Moissanite-Labs/silikernels` (`H19d` CTA-SMEM Canary & Folded FWHT Head, `isPrivate == false`)
-- **Commit Reviewed:** `2c8181f8290fb2769a5da466453991342bb390e1`
-- **Auditor Provenance:** External deterministic/silicon suite (`nvcc --Werror all-warnings -Xcompiler -Wall,-Wextra,-Werror` on `sm_86`, `ptxas`, `3× -I`, `aletheia` audit-check / mutate / BoolOp) + external reviews (`claude 2.1.332` `sonnet`, `grok 1.0.92` `grok-4.7-build-fast`, `vibe 3.1.4` `deepseek-v4-1-flash-1017`) with live verification
-- **Verdict:** **`PASS`**
+- **Audit ID / Queue Item:** `AUDIT-SILIKERNELS-H19D-DELTA2` (`#4037`)
+- **Repository / Branch / Commit:** `publish/silikernels-h19d-smem-canary` (`HEAD = cd0af3ba623dcbd6ea376661f04d58a350909915`, `git merge-tree --write-tree origin/main HEAD` `RC=0`)
+- **Timestamp (UTC):** `2026-11-26T18:27:00Z`
+- **Provenance (recorded externally, zero model/harness identity inside external prompts):**
+  - Read-only external review via **`muse 1.4.25` (`muse-wonder-full-1.0`, `--reasoning-effort high`)** (`10,774 B`), independently verified via `3× -I` `verify_smem_canary_folded_fwht.py`, `test_smem_canary_folded_fwht_r5.py`, `aletheia audit-check --strict-ancestors`, and live AST/FIFO/energy repro probes (`CUDA_VISIBLE_DEVICES=""`, `PYTHONDONTWRITEBYTECODE=1`).
+- **Overall Verdict:** **`NEEDS-FIX`**
 
 ---
 
-## 1. 9-File Delta SHA-256 Manifest
+## 1. Verified Artifact Manifest (`10` Changed Files)
 
 | File | SHA-256 |
 |---|---|
-| `.github/workflows/verify-smem-canary-folded-fwht.yml` | `df38e7f2336efac69fe0c4e58a95d7d875ebc7b93dd748d6df4a0c69032496d4` |
-| `cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md` | `6bc830a74a3d5fcd3126cacb776d309abb36e43c406ff37e3b3c97dad7c71ffc` |
+| `.github/workflows/verify-smem-canary-folded-fwht.yml` | `76363501fde7b5cca7ab7578b691e501a2604caeaf1be44658ceaf0713dcd31d` |
+| `cuda/sm86/README_SMEM_CANARY_FOLDED_FWHT.md` | `071fb23f79dc5e06c73ed9d0836dffd364702b6dc821b1fbda6a13c99a21875d` |
 | `cuda/sm86/holosphere_smem_canary_folded_fwht.mk` | `085168339d6f37d4a08c28deb4b9978abf9c973892aec4785eda1a6b9280099d` |
 | `cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu` | `7a647bf7ffa7b61aa67ee2ca44288c184ca31ef0c70735fd35adfd753b89b67f` |
 | `cuda/sm86/holosphere_smem_canary_folded_fwht_sm86.cu` | `80f983ef9cf71f78a4735cf60c30662eabce3ef77da9c2f4b94824cf9aa6fc23` |
+| `cuda/sm86/run_smem_canary_folded_fwht_bpb_study.py` | `2f31cba742b52a0af6741e569da5b8b3109b7ec753e3e19d10153ea00c4b50f2` |
 | `receipts/smem_canary_folded_fwht_ptxas_receipt.json` | `42cdcd74097ef520390c7db5133deffee8057b70fc412feff2c826a0341b1b07` |
-| `receipts/smem_canary_folded_fwht_results.json` | `bd4cd27f8caf415c8fda7d1ded51ba0ae62b4e7b2f48585fb52e11f3f7f9a0d0` |
-| `verify/test_smem_canary_folded_fwht_r5.py` | `f4078e8693a6960787ba8fe7dd349c0642d1037049812c65156adb280191a4d0` |
-| `verify/verify_smem_canary_folded_fwht.py` | `94fd0b13736020c595dc853a7e5c5d20aa12dd25d537869401897dace0b1b7f7` |
+| `receipts/smem_canary_folded_fwht_results.json` | `36953f904f68517423bf897457b304582a0ccf5b87975455b7a7f82f388efb8f` |
+| `verify/test_smem_canary_folded_fwht_r5.py` | `259693737f87cf4e72b56127fd70593b37679a5a21140ba9d943e5d474e5beba` |
+| `verify/verify_smem_canary_folded_fwht.py` | `556b76ff753a444e617ed009d9e107bb3a0d8095ceaead72b232a95500172e1f` |
 
 ---
 
-## 2. Deterministic, Mutation & Live Silicon Verification (`ALL PASS`)
+## 2. Deterministic Verification & Positive Checks
 
-1. **Mergeability:** `4 / 4` live `git merge-tree --write-tree RC=0` against `origin/main`, `docs/github-pages-site`, `feat/holosphere-v3-avx512-l3-cpu-engine`, and `smith/silikernels-readme-energy-rows`.
-2. **Scoped `aletheia audit-check`:** `3 / 3 PASS` across `verify/`, `receipts/`, and `cuda/sm86/`.
-3. **Isolated `3× -I` Parity & R5 Suite:** `verify_smem_canary_folded_fwht.py --check --require-verdict CONFIRMED --json` produces bit-identical output across `-I -B`, `-I -O -B`, and `-I -B -W error` (`69a90943...`, `summary_sha256 = d8862daa...`); `test_smem_canary_folded_fwht_r5.py` bootstraps `VERIFY_DIR` into `sys.path` cleanly under `-I` and passes `5 / 5 OK` across `3× -I` (`1.540s`).
-4. **Mutation & `BoolOp` Gates:** `154 / 154 = 100.0%` `aletheia mutate` (`0` survived, `truncated: False`) + `70 / 70 = 100.0%` AST `BoolOp` (`0` survived).
-5. **Live `RTX 3080 Laptop GPU` (`sm_86`) Silicon & Canary Replay (`flock`):**
-   - `SMEM_CANARY_ZERO_SPILL_VERIFIED=1 (5 kernels)`
-   - Direct `nvcc -O3 -std=c++17 -arch=sm_86 --Werror all-warnings -Xcompiler -Wall,-Wextra,-Werror cuda/sm86/holosphere_smem_canary_folded_fwht_bench.cu` + execution: **`RC=0`**, matching `ptxas`/results receipts across all clean (`0`/`0`), `sec16` (`16`/`1`), `ded120` (`7864320`/`1`), overflow (`sec70000` `131071`/`2147483669`, `ded70000` `4294901772`/`2147483682`), multi-CTA (`sec_carry` `131071`/`2147483669`, `ded_wrap` `4294901774`/`2147483682`), and `0%`/`1%`/`10%`/`100%` storm rows (`21.77->21.49`, `215.88->31.65` [`55->1`], `343.84->35.39` [`185->1`], `359.44->39.83` [`192->1`]).
-6. **R1 Security & Energy Closures Verified Live (`ALL CLOSED`):**
-   - `verify_pure_q_ast` now rejects `(1).__truediv__(2)`, `sys.modules['math']`, `from fractions import Fraction as F`, `import fractions`, and `getattr(__builtins__, k)`.
-   - `has_forbidden_energy_claim` / `is_forbidden_energy_value` blocks all `9 / 9` R1 probe strings while exempting `("energy_power_status",) == "UNCONTROLLED_LAPTOP_NOT_CLAIMED"` (`False`), and blocks `"power consumption"` (`True`).
-   - CI `grep -rnEi` handles exit `rc == 1` vs `rc != 1` (fail-closed on `0`/`2`/`127`) and passes `--require-verdict CONFIRMED`; intentional SEC saturation carry into `new_ded = 1` (`sm86.cu:179`, `README.md:28`) is explicitly modeled in `sat_add_packed_int` (`verify_smem_canary_folded_fwht.py:483-498`) and verified on hardware.
+- **Mergeability:** `git merge-tree --write-tree origin/main HEAD` exited `RC=0`.
+- **3-Mode Isolated Parity (`-I -B`, `-I -O -B`, `-I -B -W error`):** `verify_smem_canary_folded_fwht.py --check --json` produced bit-identical output (`SHA-256 = 9a2297c3...`).
+- **R5 & Hygiene:** `verify/test_smem_canary_folded_fwht_r5.py` passed (`Ran 5 tests in 4.339s — OK`, earlier `1.468s`); `aletheia audit-check --strict-ancestors` returned **`PASS`**.
+- **Verified Positives:** `_read_regular_bytes_nofollow` (`:289-306`) rejected a non-regular FIFO cleanly without blocking via `O_NOFOLLOW | O_NONBLOCK` (`[NOT_REGULAR_FILE]`), `.__class__` and `import struct` were caught by `verify_pure_q_ast` (`SK12_AST_CAUGHT`), and executable SMEM / folded-FWHT invariants align across CUDA and receipts.
 
 ---
 
-## 3. Non-Blocking Hardening & Defense-in-Depth Notes
+## 3. Blocking Findings (External Audit + Live Reproductions)
 
-Two external reviews (`claude sonnet` on CUDA, `deepseek-v4-1-flash-1017` on Python/CI; `grok-4.7-build-fast` also reviewed CUDA) flagged candidate follow-ups. After checking lines `1–990` and running live Python probes (ruling out false positives such as unpinned `sec16_*`/`ded120_*`/`storms`, which are enforced in `g3_calc` at lines `875–904`, and `energy_power_status`, which is exempted at lines `418–419`), the following minor optional improvements remain non-blocking:
+### Finding 1 (HIGH): `verify_pure_q_ast` Bypassable via Floating/Conversion Escapes
+- **Locations:** `verify/verify_smem_canary_folded_fwht.py:173-196, :328-396`
+- **Live Reproduction:** `SK12_AST_BYPASSED` succeeded without error for `'%.2f' % Fraction(1, 3)` (`ast.Mod`), `type(Fraction(1,1))('1.5')`, `from _operator import truediv`, and `json.loads(s, parse_float=None)` (`import _decimal` / `random.random()` / `format()` / `Fraction(s, 2)` via variable `ast.Name` / `json.load()` also evade `:173-185, :383-395`).
 
-1. **JSON Loader Exception Boundary (`verify_smem_canary_folded_fwht.py:266-278`):** `json.dumps(..., allow_nan=False).encode("ascii")` runs outside the `try:` block; a synthetic `1e400` input parses as `inf` and raises an uncaught `ValueError` instead of `SmemCanaryVerifyError` (traceback vs JSON error exit `2`).
-2. **`_HEX64_RE` Anchor (`:157`):** `r"^[0-9a-f]{64}$"` accepts a trailing newline (`is_hex64("a"*64 + "\n") == True`), though digest equality against canonical SHA-256 still rejects invalid digests; switching to `\Z` / `re.fullmatch` closes this cleanly.
-3. **AST & CI Polish:** Extending `verify_pure_q_ast` for local alias rebinding (`F = Fraction; F("0.1")`), `ast.FloorDiv` (`Fraction // 1`), and `"{0.__class__.__mro__[1].__subclasses__()}".format(1)`, plus adding `sk-proj-`/`github_pat_` patterns and a standalone `verify_pure_q_ast` check on the R5 test in `.github/workflows/verify-smem-canary-folded-fwht.yml`.
-4. **CUDA Kernel Polish (`cu_claude`):** Guarding or documenting the `assumed=0u` second PCIe atomic read-back, single `blockDim.x == 512` check, OR-reduction vs `smem_cta_diag` monotonicity semantics, device-side `fmaxf` NaN behavior (`bench.cu` checks `std::isfinite` on host), and adding a `.mk` rule for the `_bench` binary.
+### Finding 2 (HIGH): Unpinned Corpus Digests in Receipt Verification
+- **Locations:** `verify/verify_smem_canary_folded_fwht.py:828-834`; `cuda/sm86/run_smem_canary_folded_fwht_bpb_study.py:37, :473`
+- **Details:** `verify_results_receipt` checks only `is_hex64(...)` on `corpus_manifest_sha256`, `corpus_train_bin_sha256`, and `corpus_eval_bin_sha256` (`:828-834`) without checking them against expected corpus hashes (`--allow-custom-corpus` exists in `bpb_study.py`).
+
+### Finding 3 (HIGH): Missing Ancestor Symlink Protection & Unhardened Verifier Self-Read
+- **Locations:** `verify/verify_smem_canary_folded_fwht.py:289-306, :1019-1025`
+- **Details:** `_read_regular_bytes_nofollow` enforces `O_NOFOLLOW` on leaf opens only, while `verify_on_disk` builds paths directly (`repo_root.joinpath(...)`, `:1020-1024`) with no ancestor symlink checks and self-reads its own source via followed, uncapped `Path(__file__).resolve().read_text()` (`:1019`).
+
+### Finding 4 (MED/LOW): Error-Exit Escape Paths, Energy Guard Misses/FPs, & Minor CUDA/Workflow Nits
+- **Locations:** `verify/verify_smem_canary_folded_fwht.py:208-232, :321-325, :1019, :1079`; `.github/workflows/verify-smem-canary-folded-fwht.yml:19, :38`
+- **Live Reproduction & Details:**
+  1. `is_forbidden_energy_value` returned **`False`** on `'wattage: 45'` and `'2.25 A at 20 V'`, while flagging `'w/ tokens'` as **`True`**, and `is_forbidden_energy_key_name('empowerment_score')` returned **`True`** (`:208`).
+  2. `main()` catches only `SmemCanaryVerifyError` (`:1079`), leaving self-read `:1019`, `json.dumps(..., indent=2)` (`:323`) `RecursionError`, and post-open `fstat`/`read` `OSError` unwrapped (`RC=1`).
+  3. Workflow uses tag-pinned actions (`:19`) and omits itself from hygiene scans (`:38`); `_sm86.cu` reports first-lane/first-CAS diagnostic ordering and logical atomic counter semantics.
